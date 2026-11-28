@@ -21,6 +21,9 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import urllib.error
+import urllib.parse
+import urllib.request
 from typing import Any
 
 try:
@@ -42,6 +45,9 @@ JOBS_DIR = Path("/home/dev/.gemini/outputs/video-studio/jobs")
 HISTORY_PATH = Path("/home/dev/.gemini/outputs/video-studio/youtube_analytics_history.json")
 STRATEGY_PATH = Path("/home/dev/.gemini/outputs/video-studio/youtube_strategy.json")
 LOCK_PATH = "/tmp/youtube-analytics-tuner.lock"
+FB_TOKEN_PATH = Path("/home/dev/.config/lab-social/facebook_token.json")
+FB_POSTED_PATH = Path("/home/dev/.gemini/outputs/video-studio/facebook_posted.json")
+FB_GRAPH = "https://graph.facebook.com/v21.0"
 STUDIO_SESSION = "yt-tuner"
 AGY_TIMEOUT_SEC = 90
 MAX_HISTORY_DAYS = 90
@@ -462,6 +468,82 @@ def collect_studio_analytics(videos: list[dict[str, Any]], max_videos: int) -> d
     return studio_summary
 
 
+def _fb_get(path: str, token: str, **params: str) -> dict[str, Any]:
+    q = urllib.parse.urlencode({**params, "access_token": token})
+    try:
+        with urllib.request.urlopen(f"{FB_GRAPH}/{path}?{q}", timeout=30) as resp:
+            return json.loads(resp.read().decode("utf-8", errors="replace"))
+    except urllib.error.HTTPError as exc:
+        msg = ""
+        try:
+            msg = json.loads(exc.read().decode("utf-8", errors="replace")).get("error", {}).get("message", "")
+        except Exception:
+            pass
+        raise RuntimeError(f"Graph HTTP {exc.code}: {msg[:160]}") from exc
+
+
+def collect_facebook_stats(videos: list[dict[str, Any]]) -> dict[str, Any]:
+    """Attach Facebook views/likes/comments to each YouTube video that was mirrored to the Page.
+
+    Uses only pages_read_engagement (views/likes/comments counts). Retention/swipe metrics need the
+    read_insights permission, which the current Page token does not have. Never raises.
+    """
+    summary: dict[str, Any] = {"attempted": False, "ok": False}
+    try:
+        cfg = read_json_safe(FB_TOKEN_PATH)
+        if not isinstance(cfg, dict) or not cfg.get("page_access_token"):
+            return summary
+        summary["attempted"] = True
+        token, page_id = str(cfg["page_access_token"]), str(cfg.get("page_id") or "")
+
+        fb_by_yt: dict[str, str] = {}
+        posted = read_json_safe(FB_POSTED_PATH)
+        if isinstance(posted, dict):
+            for yt_id, rec in posted.items():
+                if isinstance(rec, dict) and rec.get("id"):
+                    fb_by_yt[str(yt_id)] = str(rec["id"])
+        if JOBS_DIR.exists():
+            for jdir in JOBS_DIR.iterdir():
+                jdata = read_json_safe(jdir / "job.json") if jdir.is_dir() else None
+                out = jdata.get("outputs") if isinstance(jdata, dict) else None
+                if isinstance(out, dict) and out.get("youtubeId") and out.get("facebookId"):
+                    fb_by_yt.setdefault(str(out["youtubeId"]), str(out["facebookId"]))
+
+        totals = {"views": 0, "likes": 0, "comments": 0, "videos": 0, "failed": 0}
+        for v in videos:
+            fb_id = fb_by_yt.get(v["id"])
+            if not fb_id:
+                continue
+            try:
+                r = _fb_get(
+                    fb_id, token,
+                    fields="views,likes.summary(true).limit(0),comments.summary(true).limit(0)",
+                )
+            except Exception as exc:
+                totals["failed"] += 1
+                summary["error"] = str(exc)
+                continue
+            v["fbId"] = fb_id
+            v["fbViews"] = int(r.get("views") or 0)
+            v["fbLikes"] = int(((r.get("likes") or {}).get("summary") or {}).get("total_count") or 0)
+            v["fbComments"] = int(((r.get("comments") or {}).get("summary") or {}).get("total_count") or 0)
+            totals["views"] += v["fbViews"]
+            totals["likes"] += v["fbLikes"]
+            totals["comments"] += v["fbComments"]
+            totals["videos"] += 1
+        summary.update(totals)
+        if page_id:
+            try:
+                pg = _fb_get(page_id, token, fields="followers_count,fan_count")
+                summary["followers"] = int(pg.get("followers_count") or pg.get("fan_count") or 0)
+            except Exception as exc:
+                summary.setdefault("error", str(exc))
+        summary["ok"] = totals["videos"] > 0 or totals["failed"] == 0
+    except Exception as exc:  # never break the YouTube flow
+        summary["error"] = str(exc)
+    return summary
+
+
 def finalize_metrics_and_deltas(
     channel: dict[str, Any],
     videos: list[dict[str, Any]],
@@ -473,7 +555,11 @@ def finalize_metrics_and_deltas(
         v["views"] = max(int(v.get("apiViews") or 0), int(v.get("studioViews") or 0))
         stayed = v.get("stayedPct")
         stayed_val = float(stayed) if stayed is not None else 25.0
-        v["score"] = round(v["views"] + int(v.get("likes") or 0) * 15 + stayed_val * 4, 2)
+        v["score"] = round(
+            v["views"] + int(v.get("likes") or 0) * 15 + stayed_val * 4
+            + int(v.get("fbViews") or 0) + int(v.get("fbLikes") or 0) * 15 + int(v.get("fbComments") or 0) * 20,
+            2,
+        )
 
     videos.sort(key=lambda x: (x["score"], x["views"]), reverse=True)
 
@@ -626,6 +712,7 @@ def synthesize_strategy(
     channel_totals: dict[str, Any],
     studio_summary: dict[str, Any],
     videos: list[dict[str, Any]],
+    fb_summary: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], str]:
     baseline = _compute_empirical_baseline(videos)
 
@@ -640,6 +727,7 @@ def synthesize_strategy(
             "likes": v.get("likes", 0),
             "stayedPct": v.get("stayedPct"),
             "swipedPct": v.get("swipedPct"),
+            "facebook": {"views": v.get("fbViews"), "likes": v.get("fbLikes"), "comments": v.get("fbComments")} if v.get("fbId") else None,
             "hookTitle": v.get("hookTitle") or "",
             "traffic60m": v.get("traffic60m") or {},
         }
@@ -651,6 +739,7 @@ def synthesize_strategy(
         "(ข่าวเช้า, เทคโนโลยีเที่ยง #Shorts, สุขภาพเย็น #Shorts) ให้ดึงดูดผู้ชมและหยุดนิ้วได้ดียิ่งขึ้น\n\n"
         f"สรุปช่องวันนี้ ({today_iso}): {json.dumps(channel_totals, ensure_ascii=False)}\n"
         f"ภาพรวม Shorts Studio: {json.dumps(studio_summary, ensure_ascii=False)}\n"
+        f"ภาพรวมเพจ Facebook (คลิปเดียวกันโพสต์เป็น Reels/วิดีโอ; คะแนนรวมนับยอดวิว/ไลก์/คอมเมนต์ Facebook ด้วย): {json.dumps(fb_summary or {}, ensure_ascii=False)}\n"
         f"สถิติรายคลิปเรียงตามประสิทธิภาพ:\n{json.dumps(video_rows, ensure_ascii=False, indent=2)}\n\n"
         f"สไตล์สะอาดที่อนุญาตให้เลือกสำหรับ tech: {json.dumps(STYLE_POOLS['tech'])}\n"
         f"สไตล์สะอาดที่อนุญาตให้เลือกสำหรับ health: {json.dumps(STYLE_POOLS['health'])}\n\n"
@@ -782,6 +871,7 @@ def save_history(
     channel_totals: dict[str, Any],
     studio_summary: dict[str, Any],
     videos: list[dict[str, Any]],
+    fb_summary: dict[str, Any] | None = None,
 ) -> None:
     snaps = history.get("snapshots") if isinstance(history.get("snapshots"), list) else []
     compact_videos = [
@@ -796,6 +886,9 @@ def save_history(
             "likes": v.get("likes", 0),
             "stayedPct": v.get("stayedPct"),
             "swipedPct": v.get("swipedPct"),
+            "fbViews": v.get("fbViews"),
+            "fbLikes": v.get("fbLikes"),
+            "fbComments": v.get("fbComments"),
             "score": v.get("score"),
         }
         for v in videos
@@ -813,6 +906,7 @@ def save_history(
             "trafficPct": studio_summary.get("trafficPct"),
             "inspectedVideos": studio_summary.get("inspectedVideos"),
         },
+        "facebook": fb_summary or {},
         "videos": compact_videos,
     }
     replaced = False
@@ -836,6 +930,7 @@ def format_telegram_report(
     studio_summary: dict[str, Any],
     videos: list[dict[str, Any]],
     strategy: dict[str, Any],
+    fb_summary: dict[str, Any] | None = None,
 ) -> str:
     stayed_str = (
         f"{studio_summary['channelStayedPct']:.1f}%"
@@ -858,15 +953,24 @@ def format_telegram_report(
         f"<b>ดูมีส่วนร่วม:</b> {html.escape(engaged_str)} · <b>หยุดดู:</b> {html.escape(stayed_str)}",
         f"👍 <b>ไลก์รวม:</b> {channel_totals['totalLikes']:,} · "
         f"<b>ผู้ติดตาม:</b> {channel_totals['subscribers']:,} ({ds_sign})",
-        "",
-        "<b>🏆 Top 3 คลิปที่ดึงคนดูดีที่สุด:</b>",
     ]
+    if fb_summary and fb_summary.get("attempted"):
+        if fb_summary.get("videos"):
+            lines.append(
+                f"📘 <b>Facebook:</b> วิว {fb_summary.get('views', 0):,} · ไลก์ {fb_summary.get('likes', 0):,} · "
+                f"คอมเมนต์ {fb_summary.get('comments', 0):,} · ผู้ติดตามเพจ {fb_summary.get('followers', 0):,} "
+                f"({fb_summary['videos']} คลิป)"
+            )
+        else:
+            lines.append(f"📘 <i>Facebook: ยังไม่มีสถิติ ({html.escape(str(fb_summary.get('error') or 'ยังไม่มีคลิปที่โพสต์'))[:120]})</i>")
+    lines.extend(["", "<b>🏆 Top 3 คลิปที่ดึงคนดูดีที่สุด:</b>"])
     for i, v in enumerate(videos[:3], 1):
         st_pct = f" · หยุดดู {v['stayedPct']:.1f}%" if v.get("stayedPct") is not None else ""
         style_tag = f" [{v['styleId']}]" if v.get("styleId") else ""
         lines.append(
             f"{i}. {html.escape(v['title'][:58])}{html.escape(style_tag)} — "
             f"<b>{v['views']:,} วิว</b> (+{v.get('deltaViews', 0)}){html.escape(st_pct)}"
+            + (f" · 📘 {v['fbViews']:,} วิว" if v.get("fbId") else "")
         )
 
     tech = strategy["slots"]["tech"]
@@ -937,6 +1041,7 @@ def main(argv: list[str] | None = None) -> int:
         channel = api_data["channel"]
         videos = api_data["videos"]
         correlate_local_metadata(videos)
+        fb_summary = collect_facebook_stats(videos)
 
         if args.no_browser:
             studio_summary: dict[str, Any] = {
@@ -962,9 +1067,11 @@ def main(argv: list[str] | None = None) -> int:
             channel_totals=channel_totals,
             studio_summary=studio_summary,
             videos=videos,
+            fb_summary=fb_summary,
         )
 
         if args.dry_run:
+            print("[dry-run] Facebook:", json.dumps(fb_summary, ensure_ascii=False))
             print("[dry-run] Channel totals:", json.dumps(channel_totals, ensure_ascii=False))
             print("[dry-run] Studio summary:", json.dumps(studio_summary, ensure_ascii=False))
             print("[dry-run] Strategy:", json.dumps(strategy, ensure_ascii=False, indent=2))
@@ -976,6 +1083,7 @@ def main(argv: list[str] | None = None) -> int:
             channel_totals=channel_totals,
             studio_summary=studio_summary,
             videos=videos,
+            fb_summary=fb_summary,
         )
         atomic_write_json(STRATEGY_PATH, strategy)
         print(
@@ -990,6 +1098,7 @@ def main(argv: list[str] | None = None) -> int:
                 studio_summary=studio_summary,
                 videos=videos,
                 strategy=strategy,
+                fb_summary=fb_summary,
             )
             ok, out = send_telegram_html(msg)
             if not ok:

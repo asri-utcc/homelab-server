@@ -1,0 +1,2 @@
+#!/bin/bash
+exec /usr/bin/python3 /home/dev/projects/homelab-server/facebook-upload/fb_upload.py "$@"

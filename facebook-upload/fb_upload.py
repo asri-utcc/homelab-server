@@ -1,0 +1,311 @@
+#!/usr/bin/env python3
+"""Facebook Page Reels & Video uploader (Meta Graph API v21.0).
+
+  fb-upload save-token --token TOK [--app-id ID --app-secret SEC] [--page-id PID]
+  fb-upload whoami
+  fb-upload upload VIDEO --title T [--description D] [--privacy draft|public] [--mode auto|reel|video]
+
+Secrets live outside the repo: /home/dev/.config/lab-social/facebook_token.json (chmod 600)
+Uses Python 3 standard library + ffprobe only.
+"""
+from __future__ import annotations
+
+import argparse
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+
+_home_cfg = Path.home() / ".config" / "lab-social"
+_dev_cfg = Path("/home/dev/.config/lab-social")
+CFG = Path(os.environ["LAB_SOCIAL_CFG"]) if os.environ.get("LAB_SOCIAL_CFG") else (_home_cfg if _home_cfg.exists() else _dev_cfg)
+TOKEN_FILE = CFG / "facebook_token.json"
+GRAPH_VER = "v21.0"
+GRAPH_BASE = f"https://graph.facebook.com/{GRAPH_VER}"
+GRAPH_VIDEO_BASE = f"https://graph-video.facebook.com/{GRAPH_VER}"
+
+
+def _http_json(url: str, *, method: str = "GET", data: bytes | None = None, headers: dict[str, str] | None = None, timeout: int = 120) -> dict:
+    req = urllib.request.Request(url, data=data, headers=headers or {}, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+            return json.loads(raw) if raw.strip() else {}
+    except urllib.error.HTTPError as exc:
+        body = exc.read().decode("utf-8", errors="replace")
+        raise SystemExit(f"Graph API HTTP {exc.code}: {body}") from exc
+
+
+def _post_form(url: str, params: dict[str, str], timeout: int = 120) -> dict:
+    encoded = urllib.parse.urlencode(params).encode("utf-8")
+    return _http_json(url, method="POST", data=encoded, headers={"Content-Type": "application/x-www-form-urlencoded"}, timeout=timeout)
+
+
+def _load_cfg() -> dict:
+    if not TOKEN_FILE.exists():
+        raise SystemExit(f"not authorised yet: missing {TOKEN_FILE} (run `fb-upload save-token ...`)")
+    data = json.loads(TOKEN_FILE.read_text(encoding="utf-8"))
+    if not data.get("page_id") or not data.get("page_access_token"):
+        raise SystemExit(f"invalid token file {TOKEN_FILE}: missing page_id or page_access_token")
+    return data
+
+
+def _probe_duration(video_path: str) -> float:
+    try:
+        res = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "json", video_path],
+            capture_output=True, text=True, timeout=20, check=False,
+        )
+        obj = json.loads(res.stdout or "{}")
+        return float((obj.get("format") or {}).get("duration") or 0.0)
+    except Exception:
+        return 0.0
+
+
+def cmd_save_token(a: argparse.Namespace) -> None:
+    token = a.token.strip()
+    if a.app_id and a.app_secret:
+        # Exchange short-lived user token -> long-lived user token (60 days), which yields a never-expiring Page token!
+        q = urllib.parse.urlencode({
+            "grant_type": "fb_exchange_token",
+            "client_id": a.app_id.strip(),
+            "client_secret": a.app_secret.strip(),
+            "fb_exchange_token": token,
+        })
+        ex = _http_json(f"{GRAPH_BASE}/oauth/access_token?{q}")
+        if ex.get("access_token"):
+            token = ex["access_token"]
+            print("exchanged for long-lived user token", file=sys.stderr)
+
+    # Check if token is a User token (has /me/accounts) or already a Page token
+    me = _http_json(f"{GRAPH_BASE}/me?fields=id,name&access_token={urllib.parse.quote(token)}")
+    pages_resp = {}
+    try:
+        pages_resp = _http_json(f"{GRAPH_BASE}/me/accounts?fields=id,name,access_token,category&limit=50&access_token={urllib.parse.quote(token)}")
+    except SystemExit:
+        pages_resp = {}
+
+    pages = pages_resp.get("data") or []
+    chosen = None
+    if pages:
+        if a.page_id:
+            chosen = next((p for p in pages if p.get("id") == a.page_id), None)
+        if not chosen and a.page_name:
+            chosen = next((p for p in pages if a.page_name.lower() in (p.get("name") or "").lower()), None)
+        if not chosen:
+            chosen = next((p for p in pages if "ย่อโลกมายำ" in (p.get("name") or "")), None) or pages[0]
+    elif a.page_id:
+        # Query page directly using the provided token
+        pinfo = _http_json(f"{GRAPH_BASE}/{a.page_id}?fields=id,name,access_token&access_token={urllib.parse.quote(token)}")
+        chosen = {
+            "id": pinfo["id"],
+            "name": pinfo.get("name", ""),
+            "access_token": pinfo.get("access_token") or token,
+        }
+    else:
+        # Token itself might already be a Page Access Token
+        chosen = {"id": me["id"], "name": me.get("name", ""), "access_token": token}
+
+    CFG.mkdir(parents=True, exist_ok=True)
+    CFG.chmod(0o700)
+    payload = {
+        "page_id": chosen["id"],
+        "page_name": chosen.get("name", ""),
+        "page_access_token": chosen["access_token"],
+        "app_id": (a.app_id or "").strip() or None,
+        "saved_at": datetime.now(timezone.utc).isoformat(),
+    }
+    TOKEN_FILE.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    TOKEN_FILE.chmod(0o600)
+    print(json.dumps({"ok": True, "page_id": payload["page_id"], "page_name": payload["page_name"]}, ensure_ascii=False))
+
+
+def cmd_whoami(_: argparse.Namespace) -> None:
+    cfg = _load_cfg()
+    pid = cfg["page_id"]
+    tok = cfg["page_access_token"]
+    q = urllib.parse.urlencode({"fields": "id,name,link,followers_count,fan_count", "access_token": tok})
+    info = _http_json(f"{GRAPH_BASE}/{pid}?{q}")
+    print(json.dumps({
+        "id": info.get("id"),
+        "name": info.get("name"),
+        "link": info.get("link"),
+        "followers": info.get("followers_count"),
+        "fans": info.get("fan_count"),
+    }, ensure_ascii=False))
+
+
+def _upload_reel(video_path: Path, page_id: str, tok: str, title: str, description: str, privacy: str) -> dict:
+    size = video_path.stat().st_size
+    # Phase 1: Initialize Reel upload session
+    init = _post_form(f"{GRAPH_BASE}/{page_id}/video_reels", {
+        "upload_phase": "start",
+        "access_token": tok,
+    })
+    video_id = init.get("video_id")
+    upload_url = init.get("upload_url") or f"https://rupload.facebook.com/video-upload/{GRAPH_VER}/{video_id}"
+    if not video_id:
+        raise SystemExit(f"Reel start failed: {init}")
+
+    # Phase 2: Binary upload to rupload.facebook.com
+    print(f"uploading reel ({size / 1e6:.1f} MB) -> video_id={video_id}", file=sys.stderr)
+    video_bytes = video_path.read_bytes()
+    up_res = _http_json(
+        upload_url,
+        method="POST",
+        data=video_bytes,
+        headers={
+            "Authorization": f"OAuth {tok}",
+            "offset": "0",
+            "file_size": str(size),
+            "Content-Type": "application/octet-stream",
+        },
+        timeout=600,
+    )
+    if not up_res.get("success", True):
+        raise SystemExit(f"Reel binary transfer failed: {up_res}")
+
+    # Phase 3: Finish & publish (or save as unpublished draft)
+    caption = f"{title}\n\n{description}".strip() if description else title
+    finish_params = {
+        "upload_phase": "finish",
+        "video_id": str(video_id),
+        "video_state": "PUBLISHED" if privacy == "public" else "DRAFT",
+        "description": caption[:2200],
+        "title": title[:100],
+        "access_token": tok,
+    }
+    fin = _post_form(f"{GRAPH_BASE}/{page_id}/video_reels", finish_params, timeout=180)
+    post_id = fin.get("post_id") or video_id
+    return {
+        "ok": True,
+        "mode": "reel",
+        "id": str(video_id),
+        "post_id": str(post_id),
+        "url": f"https://www.facebook.com/reel/{video_id}",
+        "privacy": privacy,
+    }
+
+
+def _multipart_chunk(fields: dict[str, str], file_field: str, filename: str, chunk: bytes) -> tuple[bytes, str]:
+    boundary = f"----LabSocialBoundary{uuid.uuid4().hex}"
+    parts: list[bytes] = []
+    for k, v in fields.items():
+        parts.append(f"--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n".encode("utf-8"))
+    parts.append(
+        f"--{boundary}\r\nContent-Disposition: form-data; name=\"{file_field}\"; filename=\"{filename}\"\r\n"
+        f"Content-Type: application/octet-stream\r\n\r\n".encode("utf-8")
+        + chunk
+        + b"\r\n"
+    )
+    parts.append(f"--{boundary}--\r\n".encode("utf-8"))
+    return b"".join(parts), f"multipart/form-data; boundary={boundary}"
+
+
+def _upload_video(video_path: Path, page_id: str, tok: str, title: str, description: str, privacy: str) -> dict:
+    size = video_path.stat().st_size
+    init = _post_form(f"{GRAPH_VIDEO_BASE}/{page_id}/videos", {
+        "upload_phase": "start",
+        "file_size": str(size),
+        "access_token": tok,
+    })
+    session_id = init["upload_session_id"]
+    video_id = init["video_id"]
+    start = int(init["start_offset"])
+    end = int(init["end_offset"])
+
+    with video_path.open("rb") as f:
+        while start < end:
+            f.seek(start)
+            chunk = f.read(end - start)
+            body, ctype = _multipart_chunk(
+                {
+                    "upload_phase": "transfer",
+                    "upload_session_id": str(session_id),
+                    "start_offset": str(start),
+                    "access_token": tok,
+                },
+                "video_file_chunk",
+                video_path.name,
+                chunk,
+            )
+            tr = _http_json(
+                f"{GRAPH_VIDEO_BASE}/{page_id}/videos",
+                method="POST",
+                data=body,
+                headers={"Content-Type": ctype},
+                timeout=600,
+            )
+            start = int(tr["start_offset"])
+            end = int(tr["end_offset"])
+            print(f"uploaded {int(start * 100 / max(1, size))}%", file=sys.stderr)
+
+    fin = _post_form(f"{GRAPH_VIDEO_BASE}/{page_id}/videos", {
+        "upload_phase": "finish",
+        "upload_session_id": str(session_id),
+        "title": title[:100],
+        "description": (f"{title}\n\n{description}".strip() if description else title)[:5000],
+        "published": "true" if privacy == "public" else "false",
+        "access_token": tok,
+    }, timeout=180)
+    return {
+        "ok": bool(fin.get("success", True)),
+        "mode": "video",
+        "id": str(video_id),
+        "url": f"https://www.facebook.com/{page_id}/videos/{video_id}",
+        "privacy": privacy,
+    }
+
+
+def cmd_upload(a: argparse.Namespace) -> None:
+    cfg = _load_cfg()
+    video_path = Path(a.video)
+    if not video_path.exists():
+        raise SystemExit(f"video not found: {video_path}")
+
+    mode = a.mode
+    if mode == "auto":
+        dur = _probe_duration(str(video_path))
+        mode = "reel" if (dur <= 0 or dur <= 90.0) else "video"
+
+    if mode == "reel":
+        out = _upload_reel(video_path, cfg["page_id"], cfg["page_access_token"], a.title, a.description, a.privacy)
+    else:
+        out = _upload_video(video_path, cfg["page_id"], cfg["page_access_token"], a.title, a.description, a.privacy)
+    print(json.dumps(out, ensure_ascii=False))
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(prog="fb-upload")
+    sp = p.add_subparsers(dest="cmd", required=True)
+
+    st = sp.add_parser("save-token")
+    st.set_defaults(f=cmd_save_token)
+    st.add_argument("--token", required=True, help="User or Page access token")
+    st.add_argument("--app-id", default="")
+    st.add_argument("--app-secret", default="")
+    st.add_argument("--page-id", default="")
+    st.add_argument("--page-name", default="ย่อโลกมายำ")
+
+    sp.add_parser("whoami").set_defaults(f=cmd_whoami)
+
+    u = sp.add_parser("upload")
+    u.set_defaults(f=cmd_upload)
+    u.add_argument("video")
+    u.add_argument("--title", required=True)
+    u.add_argument("--description", default="")
+    u.add_argument("--privacy", choices=["draft", "public"], default="draft")
+    u.add_argument("--mode", choices=["auto", "reel", "video"], default="auto")
+
+    a = p.parse_args()
+    a.f(a)
+
+
+if __name__ == "__main__":
+    main()

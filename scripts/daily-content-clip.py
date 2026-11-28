@@ -1247,6 +1247,104 @@ def upload_to_youtube(
     return {"ok": False, "error": err_short}
 
 
+FB_TOKEN_PATH = Path("/home/dev/.config/lab-social/facebook_token.json")
+
+
+def upload_to_facebook(
+    *,
+    slot: str,
+    video_path: str,
+    topic: str,
+    yt_title: str,
+    tags: list[str],
+    job_dir: Path,
+    job_data: dict[str, Any],
+    env: dict[str, str],
+    privacy: str = "public",
+) -> dict[str, Any] | None:
+    if not FB_TOKEN_PATH.exists():
+        return None
+    outputs = job_data.get("outputs") if isinstance(job_data.get("outputs"), dict) else {}
+    existing_url = str(outputs.get("facebookUrl") or "").strip()
+    if existing_url:
+        return {
+            "ok": True,
+            "id": str(outputs.get("facebookId") or "").strip(),
+            "url": existing_url,
+            "privacy": str(outputs.get("facebookPrivacy") or privacy).strip(),
+            "cached": True,
+        }
+
+    title, desc, tag_csv = build_youtube_metadata(
+        slot=slot, topic=topic, yt_title=yt_title, tags=tags, job_dir=job_dir
+    )
+    fb_title = re.sub(r"\s*#shorts\b", "", title, flags=re.IGNORECASE).strip() or topic
+    hashtags = " ".join(f"#{re.sub(r'\\s+', '', t)}" for t in tag_csv.split(",") if t.strip() and t.strip().lower() != "shorts")
+    fb_desc = f"{desc}\n\n{hashtags}".strip() if hashtags else desc
+
+    cmd = [
+        MOTION_STUDIO_BIN,
+        "send-facebook",
+        video_path,
+        "--title",
+        fb_title[:100],
+        "--description",
+        fb_desc[:2200],
+        "--privacy",
+        privacy,
+        "--mode",
+        "auto",
+    ]
+    append_log_line(job_dir, f"Uploading to Facebook (privacy={privacy}): {fb_title}")
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=600, env=env, check=False)
+    except Exception as exc:
+        err = f"send-facebook exception: {exc}"
+        append_log_line(job_dir, f"WARN: {err}")
+        return {"ok": False, "error": err}
+
+    parsed = None
+    for line in reversed((res.stdout or "").strip().splitlines()):
+        obj = _extract_json_object(line)
+        if obj and obj.get("url"):
+            parsed = obj
+            break
+
+    job_path = job_dir / "job.json"
+    latest_job = read_json_safe(job_path) if isinstance(read_json_safe(job_path), dict) else dict(job_data)
+    out_obj = latest_job.setdefault("outputs", {})
+    if not isinstance(out_obj, dict):
+        out_obj = {}
+        latest_job["outputs"] = out_obj
+
+    if res.returncode == 0 and parsed:
+        fb_id = str(parsed.get("id") or "").strip()
+        fb_url = str(parsed.get("url") or "").strip()
+        fb_priv = str(parsed.get("privacy") or privacy).strip()
+        out_obj["facebookId"] = fb_id
+        out_obj["facebookUrl"] = fb_url
+        out_obj["facebookPrivacy"] = fb_priv
+        out_obj.pop("facebookError", None)
+        latest_job["updatedAt"] = now_utc_iso()
+        try:
+            atomic_write_json(job_path, latest_job)
+        except Exception:
+            pass
+        append_log_line(job_dir, f"Facebook upload OK: {fb_url} ({fb_priv})")
+        return {"ok": True, "id": fb_id, "url": fb_url, "privacy": fb_priv}
+
+    err_msg = (res.stderr or res.stdout or f"send-facebook exited {res.returncode}").strip()
+    err_short = err_msg.splitlines()[-1][:300] if err_msg else f"exit {res.returncode}"
+    out_obj["facebookError"] = err_short
+    latest_job["updatedAt"] = now_utc_iso()
+    try:
+        atomic_write_json(job_path, latest_job)
+    except Exception:
+        pass
+    append_log_line(job_dir, f"WARN: Facebook upload failed: {err_short}")
+    return {"ok": False, "error": err_short}
+
+
 def send_telegram_html(html_message: str, env: dict[str, str]) -> tuple[bool, str]:
     try:
         res = subprocess.run(
@@ -1274,6 +1372,7 @@ def format_success_html(
     info: dict[str, Any],
     credit: dict[str, Any],
     yt_info: dict[str, Any] | None = None,
+    fb_info: dict[str, Any] | None = None,
 ) -> str:
     meta = SLOT_DEFAULTS[slot]
     clip_title = info.get("title") or topic
@@ -1332,6 +1431,17 @@ def format_success_html(
             )
         elif yt_err:
             lines.append(f"⚠️ <i>อัปโหลด YouTube ไม่สำเร็จ: {html.escape(yt_err[:300])}</i>")
+
+    if fb_info:
+        fb_url = str(fb_info.get("url") or "").strip()
+        fb_priv = str(fb_info.get("privacy") or "public").strip()
+        fb_err = str(fb_info.get("error") or "").strip()
+        if fb_url:
+            lines.append(
+                f'📘 <b>Facebook Reel ({html.escape(fb_priv)}):</b> <a href="{html.escape(fb_url, quote=True)}">{html.escape(fb_url)}</a>'
+            )
+        elif fb_err:
+            lines.append(f"⚠️ <i>อัปโหลด Facebook ไม่สำเร็จ: {html.escape(fb_err[:300])}</i>")
 
     lines.append(f"💸 <b>ค่าเสียงพากย์:</b> {html.escape(cost_str)}")
     lines.append(f"💳 <b>เครดิต Gemini คงเหลือ:</b> {html.escape(credit_str)}")
@@ -1406,6 +1516,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         choices=["private", "unlisted", "public"],
         default="public",
         help="ระดับความเป็นส่วนตัวบน YouTube (ค่าเริ่มต้น: public)",
+    )
+    parser.add_argument("--no-facebook", action="store_true", help="ปิดการอัปโหลดขึ้น Facebook Reels อัตโนมัติ")
+    parser.add_argument(
+        "--facebook-privacy",
+        choices=["draft", "public"],
+        default="public",
+        help="ระดับการเผยแพร่บน Facebook Reels (ค่าเริ่มต้น: public)",
     )
     return parser.parse_args(argv)
 
@@ -1717,6 +1834,21 @@ def main(argv: list[str] | None = None) -> int:
                 privacy=args.youtube_privacy,
             )
 
+        fb_info: dict[str, Any] | None = None
+        if not args.no_facebook:
+            latest_after_yt = read_json_safe(job_dir / "job.json")
+            fb_info = upload_to_facebook(
+                slot=slot,
+                video_path=video_path,
+                topic=topic,
+                yt_title=yt_title,
+                tags=tags,
+                job_dir=job_dir,
+                job_data=latest_after_yt if isinstance(latest_after_yt, dict) else job_data,
+                env=env,
+                privacy=args.facebook_privacy,
+            )
+
         record_topic_history(
             slot=slot,
             target_date=target_date,
@@ -1732,11 +1864,11 @@ def main(argv: list[str] | None = None) -> int:
             job_dir,
             f"Completed: video={video_path} dur={info.get('durationSec')}s "
             f"costThb={info.get('clipTotalThb')} remainingThb={credit.get('remainingThb')} "
-            f"youtubeUrl={(yt_info or {}).get('url', '')}",
+            f"youtubeUrl={(yt_info or {}).get('url', '')} facebookUrl={(fb_info or {}).get('url', '')}",
         )
         print(
             f"[done] {job_id}: {video_path} "
-            f"(youtube={(yt_info or {}).get('url', '-')}, costThb={info.get('clipTotalThb')})"
+            f"(youtube={(yt_info or {}).get('url', '-')}, facebook={(fb_info or {}).get('url', '-')}, costThb={info.get('clipTotalThb')})"
         )
 
         if send_telegram:
@@ -1749,6 +1881,7 @@ def main(argv: list[str] | None = None) -> int:
                 info=info,
                 credit=credit,
                 yt_info=yt_info,
+                fb_info=fb_info,
             )
             tg_ok, tg_out = send_telegram_html(html_summary, env)
             if not tg_ok:

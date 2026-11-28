@@ -4244,7 +4244,7 @@ body::before {
         </div>
 
         <div class="input-box">
-          <button type="button" id="btn-mic" class="btn-mic" title="สั่งการด้วยเสียง (คลิกเพื่อพูด)" aria-label="สั่งการด้วยเสียง">🎙️</button>
+          <button type="button" id="btn-mic" class="btn-mic" title="สั่งการด้วยเสียง (คลิก หรือกด Alt+M เพื่อพูด/ส่ง)" aria-label="สั่งการด้วยเสียง">🎙️</button>
           <button type="button" id="btn-attach" class="btn-attach" title="แนบรูปภาพ (เลือกไฟล์, ลากวาง, หรือ Ctrl+V)" aria-label="แนบรูปภาพ">🖼️</button>
           <div class="prompt-input-wrap">
             <textarea id="prompt-input" class="prompt-input" placeholder="พิมพ์คำสั่ง หรือวางรูปภาพ (Ctrl+V)..."></textarea>
@@ -10329,6 +10329,21 @@ body::before {
       startListening();
     }
   });
+  // Alt+M hotkey: works even while typing in the prompt box (uses e.code so it works on the Thai layout too)
+  document.addEventListener('keydown', (e) => {
+    if (e.code !== 'KeyM' || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.repeat) return;
+    if (document.querySelector('.modal-overlay.is-open')) return;
+    e.preventDefault();
+    if (isVoiceListening) {
+      autoSendAfterVoice = true;
+      stopListening(false);
+    } else if (isTranscribing) {
+      autoSendAfterVoice = true;
+    } else {
+      autoSendAfterVoice = false;
+      startListening();
+    }
+  }, true);
   // Enter when focus is on the mic button / body (not a text field): send instead of re-toggling the mic
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.isComposing) return;

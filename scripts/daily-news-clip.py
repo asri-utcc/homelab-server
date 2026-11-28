@@ -34,6 +34,7 @@ STUDIO_JOB = BASE_DIR / "scripts" / "studio_job.py"
 MOTION_STUDIO_BIN = "/home/dev/.local/bin/motion-studio"
 NOTIFY_TELEGRAM = "/home/dev/projects/notify-telegram.py"
 JOBS_DIR = Path("/home/dev/.gemini/outputs/video-studio/jobs")
+STRATEGY_PATH = Path("/home/dev/.gemini/outputs/video-studio/youtube_strategy.json")
 LOCK_PATH = "/tmp/daily-news-clip.lock"
 DASHBOARD_ORIGIN = "https://homelab.tail285279.ts.net"
 
@@ -72,6 +73,21 @@ THAI_MONTHS = (
     "ธันวาคม",
 )
 
+THAI_MONTHS_SHORT = (
+    "ม.ค.",
+    "ก.พ.",
+    "มี.ค.",
+    "เม.ย.",
+    "พ.ค.",
+    "มิ.ย.",
+    "ก.ค.",
+    "ส.ค.",
+    "ก.ย.",
+    "ต.ค.",
+    "พ.ย.",
+    "ธ.ค.",
+)
+
 
 def now_utc_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
@@ -101,7 +117,30 @@ def build_topic(target_date: date) -> str:
     return f"สรุปข่าวเด็ดประจำวันที่ {format_thai_date(target_date)}"
 
 
-def build_notes(target_date: date) -> str:
+def _strip_religious_keywords(text: str) -> str:
+    cleaned = re.sub(r"\s+", " ", (text or "").strip())
+    for kw in RELIGIOUS_KEYWORDS:
+        cleaned = re.sub(re.escape(kw), "", cleaned, flags=re.IGNORECASE)
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def load_news_strategy() -> dict[str, Any]:
+    data = read_json_safe(STRATEGY_PATH)
+    if not isinstance(data, dict):
+        return {}
+    slots = data.get("slots") if isinstance(data.get("slots"), dict) else {}
+    raw = slots.get("news") if isinstance(slots.get("news"), dict) else {}
+    if not raw:
+        return {}
+    return {
+        "date": str(data.get("date") or "").strip(),
+        "hookGuidance": _strip_religious_keywords(str(raw.get("hookGuidance") or ""))[:140],
+        "titleGuidance": _strip_religious_keywords(str(raw.get("titleGuidance") or ""))[:140],
+        "pacingGuidance": _strip_religious_keywords(str(raw.get("pacingGuidance") or ""))[:140],
+    }
+
+
+def build_notes(target_date: date, news_strategy: dict[str, Any] | None = None) -> str:
     thai_date = format_thai_date(target_date)
     iso_date = target_date.isoformat()
     notes = (
@@ -115,6 +154,21 @@ def build_notes(target_date: date) -> str:
         "ห้ามเขียนสั้นห้วนแบบสไลด์ผู้บริหารหรือสรุปให้นักเรียนท่องจำ ห้ามมีคำคมหรือสรุป 3 คำ "
         "มีซีนเปิดทักทายบอกวันที่และภาพรวมข่าวเด่น และซีนปิดสั้นๆ น้ำเสียงผู้ประกาศข่าวชัดเจน น่าฟัง"
     )
+    hints = [
+        x for x in (
+            (news_strategy or {}).get("hookGuidance"),
+            (news_strategy or {}).get("pacingGuidance"),
+        )
+        if x
+    ]
+    if hints:
+        budget = MAX_NOTES_LEN - len(notes) - 1
+        if budget > 36:
+            joined = " · ".join(hints)
+            suffix = f" [แนวทางดึงผู้ชมจากสถิติช่อง: {joined}]"
+            if len(suffix) > budget:
+                suffix = suffix[: budget - 1].rstrip() + "]"
+            notes = notes + suffix
     if len(notes) > MAX_NOTES_LEN:
         notes = notes[:MAX_NOTES_LEN]
     return notes
@@ -557,6 +611,7 @@ def build_youtube_metadata(
     tags = "ข่าวเช้า,สรุปข่าว,ข่าววันนี้,ข่าวไทย,ข่าวต่างประเทศ,ข่าวเด่น,ย่อโลกมายำ"
 
     headlines: list[str] = []
+    lead_headline = ""
     script_data = read_json_safe(job_dir / "script.json") or {}
     scenes = script_data.get("scenes") if isinstance(script_data.get("scenes"), list) else []
     # Pair every 2 news scenes (skipping opening & closing scenes)
@@ -566,7 +621,17 @@ def build_youtube_metadata(
         if isinstance(sc, dict):
             heading = str(sc.get("title") or sc.get("heading") or "").strip()
             if heading:
+                if not lead_headline:
+                    lead_headline = heading
                 headlines.append(f"{len(headlines) + 1}. {heading}")
+
+    if lead_headline:
+        short_date = f"{target_date.day} {THAI_MONTHS_SHORT[target_date.month - 1]} {(target_date.year + 543) % 100:02d}"
+        prefix = f"ข่าวเช้า {short_date}: "
+        suffix = " (+6 ข่าวเด่น) | ย่อโลกมายำ"
+        max_lead = max(12, 100 - len(prefix) - len(suffix))
+        trimmed_lead = lead_headline if len(lead_headline) <= max_lead else (lead_headline[: max_lead - 1].rstrip() + "…")
+        title = f"{prefix}{trimmed_lead}{suffix}"[:100]
 
     desc_lines = [f"สรุปข่าวเด่นประจำวันที่ {thai_date} (ในประเทศและต่างประเทศ)"]
     if headlines:
@@ -787,8 +852,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Error: jobId '{job_id}' ไม่ตรงรูปแบบ ^[a-z0-9-]{{6,40}}$", file=sys.stderr)
         return 1
 
+    news_strategy = load_news_strategy()
     topic = build_topic(target_date)
-    notes = build_notes(target_date)
+    notes = build_notes(target_date, news_strategy=news_strategy)
     assert_non_religious(topic, notes)
 
     job_dir = JOBS_DIR / job_id

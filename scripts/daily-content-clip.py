@@ -39,6 +39,7 @@ PROFILES_DIR = Path("/home/dev/.agy-profiles")
 NOTIFY_TELEGRAM = "/home/dev/projects/notify-telegram.py"
 JOBS_DIR = Path("/home/dev/.gemini/outputs/video-studio/jobs")
 HISTORY_PATH = Path("/home/dev/.gemini/outputs/video-studio/daily_topics_history.json")
+STRATEGY_PATH = Path("/home/dev/.gemini/outputs/video-studio/youtube_strategy.json")
 DASHBOARD_ORIGIN = "https://homelab.tail285279.ts.net"
 
 DEFAULT_DURATION = 50
@@ -498,8 +499,56 @@ def parse_date_arg(raw: str | None) -> date:
         raise ValueError(f"วันที่ไม่ถูกต้อง: '{raw}' ({exc})") from exc
 
 
-def pick_style_for_slot(slot: str, target_date: date) -> str:
-    pool = STYLE_POOLS[slot]
+def _strip_religious_keywords(text: str) -> str:
+    cleaned = re.sub(r"\s+", " ", (text or "").strip())
+    for kw in RELIGIOUS_KEYWORDS:
+        cleaned = re.sub(re.escape(kw), "", cleaned, flags=re.IGNORECASE)
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def load_strategy_for_slot(slot: str) -> dict[str, Any]:
+    data = read_json_safe(STRATEGY_PATH)
+    if not isinstance(data, dict):
+        return {}
+    slots = data.get("slots") if isinstance(data.get("slots"), dict) else {}
+    raw = slots.get(slot) if isinstance(slots.get(slot), dict) else {}
+    if not raw:
+        return {}
+
+    allowed = set(STYLE_POOLS[slot])
+    raw_styles = raw.get("preferredStyles") if isinstance(raw.get("preferredStyles"), list) else []
+    preferred_styles = [str(s).strip() for s in raw_styles if str(s).strip() in allowed]
+    # Deduplicate preserving order
+    dedup_styles: list[str] = []
+    for st in preferred_styles:
+        if st not in dedup_styles:
+            dedup_styles.append(st)
+
+    target_dur = None
+    if raw.get("targetDurationSec") is not None:
+        try:
+            target_dur = max(28, min(55, int(round(float(raw["targetDurationSec"])))))
+        except (TypeError, ValueError):
+            target_dur = None
+
+    top_perf = raw.get("topPerformers") if isinstance(raw.get("topPerformers"), list) else []
+    return {
+        "date": str(data.get("date") or "").strip(),
+        "preferredStyles": dedup_styles,
+        "targetDurationSec": target_dur,
+        "hookGuidance": _strip_religious_keywords(str(raw.get("hookGuidance") or ""))[:220],
+        "topicGuidance": _strip_religious_keywords(str(raw.get("topicGuidance") or ""))[:220],
+        "titleGuidance": _strip_religious_keywords(str(raw.get("titleGuidance") or ""))[:220],
+        "topPerformers": [x for x in top_perf if isinstance(x, dict)][:3],
+    }
+
+
+def pick_style_for_slot(
+    slot: str,
+    target_date: date,
+    preferred_styles: list[str] | None = None,
+) -> str:
+    pool = preferred_styles if preferred_styles and len(preferred_styles) >= 3 else STYLE_POOLS[slot]
     offset = 0 if slot == "tech" else 3
     return pool[(target_date.toordinal() + offset) % len(pool)]
 
@@ -801,21 +850,44 @@ def _ensure_shorts_title(title: str) -> str:
     return t[:100]
 
 
-def pick_fresh_topic(slot: str, target_date: date, exclusion_topics: list[str]) -> dict[str, Any]:
+def pick_fresh_topic(
+    slot: str,
+    target_date: date,
+    exclusion_topics: list[str],
+    slot_strategy: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     slot_desc = (
         "เทคโนโลยี คอมพิวเตอร์ ไอที AI ฮาร์ดแวร์ เครือข่าย ความปลอดภัยไซเบอร์ หรือวิทยาศาสตร์ประยุกต์ใกล้ตัว"
         if slot == "tech"
         else "สุขภาพ การดูแลร่างกาย โภชนาการ การนอน การออกกำลังกาย หรือการป้องกันโรคตามหลักการแพทย์มาตรฐาน (WHO/CDC)"
     )
     past_block = "\n".join(f"- {t}" for t in exclusion_topics[-60:])
+
+    strategy_block = ""
+    if slot_strategy:
+        top_lines = []
+        for tp in slot_strategy.get("topPerformers") or []:
+            stayed = f", หยุดดู {tp['stayedPct']:.1f}%" if tp.get("stayedPct") is not None else ""
+            top_lines.append(f"  * {tp.get('title', '')} ({tp.get('views', 0)} วิว{stayed})")
+        hints = []
+        if top_lines:
+            hints.append("คลิปที่ดึงดูดผู้ชมได้ดีในช่อง:\n" + "\n".join(top_lines))
+        if slot_strategy.get("topicGuidance"):
+            hints.append(f"แนวทางหัวข้อที่ได้ผล: {slot_strategy['topicGuidance']}")
+        if slot_strategy.get("titleGuidance"):
+            hints.append(f"แนวทางตั้งชื่อคลิป: {slot_strategy['titleGuidance']}")
+        if hints:
+            strategy_block = "\n[แนวทางปรับแต่งจากข้อมูลเชิงลึก YouTube ล่าสุด]\n" + "\n".join(hints) + "\n"
+
     prompt = (
         f"ช่วยคิด 1 หัวข้อสำหรับทำคลิปสั้น YouTube #Shorts ภาษาไทย ประจำวันที่ {target_date.isoformat()} "
         f"หมวด: {slot_desc}\n\n"
         "ข้อกำหนดบังคับ:\n"
-        "1. ต้องเข้าใจง่าย น่าสนใจ ชวนติดตามตั้งแต่ 3 วินาทีแรก อธิบายจบได้ใน 45-55 วินาที\n"
+        "1. ต้องเข้าใจง่าย น่าสนใจ ชวนติดตามตั้งแต่ 3 วินาทีแรก อธิบายจบได้ใน 30-55 วินาที\n"
         "2. ข้อมูลต้องอ้างอิงหลักฐานหรือกลไกทางวิทยาศาสตร์/การแพทย์ที่ตรวจสอบได้ ห้ามแต่งสถิติเอง ห้ามเรื่องการเงิน/คริปโต ห้ามเคลมรักษาโรคเกินจริง ห้ามเรื่องศาสนา\n"
         "3. ห้ามซ้ำหรือคล้ายกับหัวข้อที่เคยทำไปแล้วด้านล่างนี้เด็ดขาด:\n"
-        f"{past_block}\n\n"
+        f"{past_block}\n"
+        f"{strategy_block}\n"
         "ตอบเป็น JSON object เดียวเท่านั้น (ห้ามอธิบายนอก JSON):\n"
         '{"topic": "หัวข้อคลิปสั้นกระชับ", "ytTitle": "ชื่อคลิป YouTube น่าคลิกไม่เกิน 90 ตัวอักษร ลงท้าย #Shorts", '
         '"angle": "สรุปมุมเล่าเรื่อง Hook -> กลไก/วิธีใช้ 3 จุด -> บทสรุป", "tags": ["แท็ก1", "แท็ก2", "แท็ก3", "Shorts", "ย่อโลกมายำ"]}'
@@ -903,22 +975,30 @@ def pick_fresh_topic(slot: str, target_date: date, exclusion_topics: list[str]) 
     }
 
 
-def build_slot_notes(slot: str, topic: str, angle: str, duration_sec: int) -> str:
+def build_slot_notes(
+    slot: str,
+    topic: str,
+    angle: str,
+    duration_sec: int,
+    slot_strategy: dict[str, Any] | None = None,
+) -> str:
     angle_part = f" แนวทางเล่า: {angle}" if angle else ""
+    hook_hint = str((slot_strategy or {}).get("hookGuidance") or "").strip()
+    hook_part = f" [สถิติช่องแนะนำ Hook: {hook_hint}]" if hook_hint else ""
     if slot == "tech":
         return (
             f"คลิปสั้นอธิบายเทคโนโลยีเรื่อง '{topic}' สำหรับ YouTube Shorts ความยาวเป้าหมาย {duration_sec} วินาที "
             "โครงสร้าง: 1) Hook ที่น่าสนใจใน 3 วินาทีแรก 2) อธิบายกลไกการทำงานหรือเทคนิคที่ใช้จริง 3 ประเด็นให้คนทั่วไปเข้าใจง่าย "
             "3) บทสรุปที่นำไปใช้ได้ทันที อ้างอิงข้อเท็จจริงทางเทคนิคที่ตรวจสอบได้เท่านั้น ห้ามแต่งตัวเลขสถิติเอง "
             "ห้ามทำเป็นข่าวหรือคำคมลอยๆ โทนเสียงกระชับ ชัดเจน น่าฟัง"
-            f"{angle_part}"
+            f"{hook_part}{angle_part}"
         )[:1000]
     return (
         f"คลิปสั้นให้ความรู้ด้านสุขภาพเรื่อง '{topic}' สำหรับ YouTube Shorts ความยาวเป้าหมาย {duration_sec} วินาที "
         "โครงสร้าง: 1) Hook ปัญหาใกล้ตัวที่คนเจอบ่อย 2) อธิบายกลไกของร่างกายและวิธีดูแลตัวเองที่ใช้ได้จริง อ้างอิงหลักฐานทางการแพทย์ที่ยอมรับทั่วไป (เช่น WHO/CDC/งานวิจัยมาตรฐาน) "
         "3) ข้อควรระวังและสรุปสั้นๆ ห้ามวินิจฉัยโรค ห้ามสั่งยา ห้ามโฆษณาเกินจริง ห้ามแต่งตัวเลขสถิติเอง "
         "โทนเสียงอบอุ่น ชัดเจน น่าเชื่อถือ"
-        f"{angle_part}"
+        f"{hook_part}{angle_part}"
     )[:1000]
 
 
@@ -1312,8 +1392,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--duration",
         type=int,
-        default=DEFAULT_DURATION,
-        help=f"ความยาวเป้าหมายเป็นวินาที ({MIN_DURATION}-{MAX_DURATION}, ค่าเริ่มต้น: {DEFAULT_DURATION})",
+        default=None,
+        help=f"ความยาวเป้าหมายเป็นวินาที ({MIN_DURATION}-{MAX_DURATION}, ค่าเริ่มต้น: อัตโนมัติตามกลยุทธ์ช่อง หรือ {DEFAULT_DURATION})",
     )
     parser.add_argument("--style", default=None, help="ระบุสไตล์ Video Studio เอง (ค่าเริ่มต้น: หมุนเวียนอัตโนมัติ)")
     parser.add_argument("--bgm", default=None, help="ระบุพรีเซ็ตเพลงประกอบเอง")
@@ -1339,12 +1419,15 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     slot: str = args.slot
-    duration_sec = int(args.duration)
+    slot_strategy = load_strategy_for_slot(slot)
+    duration_sec = int(args.duration) if args.duration is not None else int(slot_strategy.get("targetDurationSec") or DEFAULT_DURATION)
     if duration_sec < MIN_DURATION or duration_sec > MAX_DURATION:
         print(f"Error: --duration ต้องอยู่ระหว่าง {MIN_DURATION} ถึง {MAX_DURATION} วินาที", file=sys.stderr)
         return 1
 
-    style_id = str(args.style or pick_style_for_slot(slot, target_date)).strip()
+    style_id = str(
+        args.style or pick_style_for_slot(slot, target_date, slot_strategy.get("preferredStyles"))
+    ).strip()
     if not JOB_ID_RE.fullmatch(style_id):
         print(f"Error: --style ไม่ตรงรูปแบบ ^[a-z0-9-]{{6,40}}$ (ได้รับ '{style_id}')", file=sys.stderr)
         return 1
@@ -1461,14 +1544,14 @@ def main(argv: list[str] | None = None) -> int:
                 tags = list(SLOT_DEFAULTS[slot]["defaultTags"])
                 topic_source = "manual"
             else:
-                picked = pick_fresh_topic(slot, target_date, exclusion_topics)
+                picked = pick_fresh_topic(slot, target_date, exclusion_topics, slot_strategy=slot_strategy)
                 topic = picked["topic"]
                 yt_title = picked["ytTitle"]
                 angle = picked["angle"]
                 tags = picked["tags"]
                 topic_source = picked["source"]
 
-        notes = build_slot_notes(slot, topic, angle, duration_sec)
+        notes = build_slot_notes(slot, topic, angle, duration_sec, slot_strategy=slot_strategy)
         assert_non_religious(topic, notes)
 
         created_at = now_utc_iso()
@@ -1485,6 +1568,7 @@ def main(argv: list[str] | None = None) -> int:
             "newsMedia": False,
             "slot": slot,
             "storyDate": target_date.isoformat(),
+            "strategyDate": slot_strategy.get("date") or None,
             "ytTitle": yt_title,
             "ytTags": tags,
             "angle": angle,
@@ -1496,7 +1580,10 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[dry-run] {job_id} ({SLOT_DEFAULTS[slot]['labelTh']})")
             print(f"  topic ({topic_source}): {topic}")
             print(f"  ytTitle: {yt_title}")
-            print(f"  styleId: {style_id} | durationSec: {duration_sec} | bgm: {bgm} | sendTelegram: {send_telegram}")
+            print(
+                f"  styleId: {style_id} | durationSec: {duration_sec} | bgm: {bgm} | "
+                f"strategyDate: {slot_strategy.get('date') or 'none'} | sendTelegram: {send_telegram}"
+            )
             print(f"  tags: {', '.join(tags)}")
             print(f"  notes ({len(notes)} chars): {notes}")
             return 0

@@ -5087,7 +5087,8 @@ html, body {
 .sidebar__item:hover .ico3d-gear {
   transform: rotate(90deg);
 }
-.sidebar__item.is-active .ico3d-gear {
+.sidebar__item.is-active .ico3d-gear,
+.mobile-nav-btn.is-active .ico3d-gear {
   animation: sbGearSpin 14s linear infinite;
 }
 

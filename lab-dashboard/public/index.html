@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="color-scheme" content="dark light">
 <title>Home-lab Control Panel</title>
-<link rel="stylesheet" href="/styles.css?v=20261121-bgstar">
+<link rel="stylesheet" href="/styles.css?v=20261129-mobsettings">
 <link rel="stylesheet" href="/launcher-bar.css?v=20261129-mobkpi">
 <link rel="stylesheet" href="/hub-workspace.css?v=20261127-hub1">
 <link rel="stylesheet" href="/overview-v2.css?v=20261129-mobkpi">
@@ -2280,10 +2280,6 @@
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
-<script src="/ai-think-sounds.js?v=20261121-think"></script>
-<script src="/warp-fx.js?v=20261120-vaultdoor"></script>
-<script src="/app.js?v=20261127-ov2"></script>
-
 <!-- ── mobile bottom navigation bar ──────────────────────────────────────── -->
 <nav class="mobile-bottom-nav" id="mobile-bottom-nav" aria-label="Mobile Navigation">
   <button type="button" class="mobile-nav-btn is-active" data-view="overview" aria-label="หน้าหลัก">
@@ -2375,12 +2371,39 @@
     </span>
     <span class="mob-nav-lbl">แชท</span>
   </a>
+  <button type="button" class="mobile-nav-btn" data-view="settings" aria-label="ตั้งค่าระบบ">
+    <span class="mob-ico3d" aria-hidden="true">
+      <svg viewBox="0 0 24 24" class="ico3d-svg">
+        <defs>
+          <linearGradient id="mg-st-gear" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#fde68a"/>
+            <stop offset="50%" stop-color="#f59e0b"/>
+            <stop offset="100%" stop-color="#b45309"/>
+          </linearGradient>
+          <radialGradient id="mg-st-hub" cx="35%" cy="35%" r="70%">
+            <stop offset="0%" stop-color="#ffffff"/>
+            <stop offset="60%" stop-color="#38bdf8"/>
+            <stop offset="100%" stop-color="#0369a1"/>
+          </radialGradient>
+        </defs>
+        <g class="ico3d-gear">
+          <path d="M19.4 13.5c.04-.49.04-1.01 0-1.5l2.06-1.6a.5.5 0 0 0 .12-.64l-1.95-3.38a.5.5 0 0 0-.6-.22l-2.43.98c-.5-.39-1.05-.71-1.65-.96L14.58 3.6a.5.5 0 0 0-.49-.42h-3.9a.5.5 0 0 0-.49.42l-.37 2.58c-.6.25-1.15.57-1.65.96l-2.43-.98a.5.5 0 0 0-.6.22L2.7 9.76a.5.5 0 0 0 .12.64l2.06 1.6c-.04.49-.04 1.01 0 1.5l-2.06 1.6a.5.5 0 0 0-.12.64l1.95 3.38a.5.5 0 0 0 .6.22l2.43-.98c.5.39 1.05.71 1.65.96l.37 2.58a.5.5 0 0 0 .49.42h3.9a.5.5 0 0 0 .49-.42l.37-2.58c.6-.25 1.15-.57 1.65-.96l2.43.98a.5.5 0 0 0 .6-.22l1.95-3.38a.5.5 0 0 0-.12-.64l-2.06-1.6z" fill="url(#mg-st-gear)"/>
+          <circle cx="12" cy="12" r="4.3" fill="#0f172a" stroke="#fef3c7" stroke-width="0.9" opacity="0.95"/>
+        </g>
+        <circle class="ico3d-core" cx="12" cy="12" r="2.2" fill="url(#mg-st-hub)"/>
+      </svg>
+    </span>
+    <span class="mob-nav-lbl">ตั้งค่า</span>
+  </button>
   <button type="button" class="mobile-nav-btn" data-launcher-open="1" aria-label="แอปทั้งหมด">
     <span class="mob-ico3d" aria-hidden="true" style="font-size:17px;line-height:1;">🚀</span>
     <span class="mob-nav-lbl">🚀 แอป</span>
   </button>
 </nav>
 
+<script src="/ai-think-sounds.js?v=20261121-think"></script>
+<script src="/warp-fx.js?v=20261120-vaultdoor"></script>
+<script src="/app.js?v=20261129-mobsettings4"></script>
 <script src="/pixel-office-art.js?v=20261128-po3"></script>
 <script src="/pixel-office.js?v=20261128-po4"></script>
 <script src="/pixel-office-panels.js?v=20261128-po4"></script>

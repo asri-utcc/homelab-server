@@ -2896,7 +2896,7 @@ initMagneticPhysics();
 // Restore view from URL hash or path
 const initHash = location.hash.replace('#', '');
 const initPath = location.pathname.replace('/', '');
-const validViews = ['overview', 'services', 'ports', 'vpn', 'terminal', 'gemini', 'energy'];
+const validViews = ['overview', 'services', 'ports', 'vpn', 'terminal', 'gemini', 'energy', 'settings'];
 const startView = validViews.includes(initHash) ? initHash : (validViews.includes(initPath) ? initPath : 'overview');
 switchView(startView, false);
 state.isReady = true;
@@ -3356,7 +3356,7 @@ document.querySelectorAll('.sec-subtab').forEach((btn) => {
 });
 
 // ── Integrated System & AI Settings View ──────────────────────────────────
-let settingsInitialized = false;
+var settingsInitialized = false;
 function loadSettingsView() {
     const selModel = document.getElementById('set-model');
     const selCwd = document.getElementById('set-cwd');
@@ -3753,7 +3753,7 @@ function initPrayerSettingsUI(notify) {
 }
 
 // ── Warp FX Studio (Settings card #card-warp-studio) ────────────────────────
-const warpEsc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function warpEsc(v) { return String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
 function warpSceneLabel(name) {
     const scene = window.WarpFX && window.WarpFX.scenes[name];

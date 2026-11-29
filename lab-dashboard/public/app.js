@@ -4426,6 +4426,11 @@ function initCentralBrainSettingsUI(notify) {
     const elCtMaxWorkers = document.getElementById('brain-ct-max-workers');
     const elCtWorkerModel = document.getElementById('brain-ct-worker-model');
     const elClaudeEffort = document.getElementById('brain-claude-effort');
+    const elCtMinSubtasks = document.getElementById('brain-ct-min-subtasks');
+    const elTeamCost = document.getElementById('brain-team-cost');
+    const elSoloReview = document.getElementById('brain-solo-review');
+    const elStepDown = document.getElementById('brain-step-down');
+    const elQualityLearning = document.getElementById('brain-quality-learning');
     const elCtAllowNeon = document.getElementById('brain-ct-allow-neon');
     const elCtMaxRework = document.getElementById('brain-ct-max-rework');
     const elContMax = document.getElementById('brain-cont-max');
@@ -4504,6 +4509,11 @@ function initCentralBrainSettingsUI(notify) {
             fiveHourCriticalPct: clampNum(el5hCritical?.value, 2, maxCrit, Math.min(8, maxCrit)),
             economyMode: getEconVal(),
             claudeCodeEffort: elClaudeEffort?.value || 'auto',
+            crossTeamMinSubtasks: clampNum(elCtMinSubtasks?.value, 2, 6, 3),
+            teamEstCostPct: clampNum(elTeamCost?.value, 5, 60, 25),
+            soloReviewEnabled: elSoloReview ? !!elSoloReview.checked : true,
+            executorStepDown: elStepDown ? !!elStepDown.checked : true,
+            qualityLearning: elQualityLearning ? !!elQualityLearning.checked : true,
             continuationMaxComplexity: clampNum(elContMax?.value, 40, 100, 74),
             burnAlertEnabled: !!elBurnEnabled?.checked,
             burnAlertDropPct: clampNum(elBurnDrop?.value, 10, 80, 30),
@@ -4564,6 +4574,11 @@ function initCentralBrainSettingsUI(notify) {
         if (el5hConserve) el5hConserve.value = String(cfg.fiveHourConservePct ?? 15);
         if (el5hCritical) el5hCritical.value = String(cfg.fiveHourCriticalPct ?? 8);
         setEconVal(cfg.economyMode || 'balanced');
+        if (elCtMinSubtasks && cfg.crossTeamMinSubtasks !== undefined) elCtMinSubtasks.value = String(cfg.crossTeamMinSubtasks);
+        if (elTeamCost && cfg.teamEstCostPct !== undefined) elTeamCost.value = String(cfg.teamEstCostPct);
+        if (elSoloReview && cfg.soloReviewEnabled !== undefined) elSoloReview.checked = Boolean(cfg.soloReviewEnabled);
+        if (elStepDown && cfg.executorStepDown !== undefined) elStepDown.checked = Boolean(cfg.executorStepDown);
+        if (elQualityLearning && cfg.qualityLearning !== undefined) elQualityLearning.checked = Boolean(cfg.qualityLearning);
         if (elClaudeEffort && cfg.claudeCodeEffort !== undefined) elClaudeEffort.value = cfg.claudeCodeEffort || 'auto';
         if (elBurnEnabled) elBurnEnabled.checked = cfg.burnAlertEnabled !== false;
         if (elBurnDrop) elBurnDrop.value = String(cfg.burnAlertDropPct ?? 30);
@@ -4598,7 +4613,7 @@ function initCentralBrainSettingsUI(notify) {
         updateVisuals();
     });
 
-    [elCtEnabled, elCtMaxWorkers, elCtWorkerModel, elClaudeEffort, elCtAllowNeon, elCtMaxRework, elContMax,
+    [elCtEnabled, elCtMaxWorkers, elCtWorkerModel, elClaudeEffort, elCtMinSubtasks, elTeamCost, elSoloReview, elStepDown, elQualityLearning, elCtAllowNeon, elCtMaxRework, elContMax,
         elGeminiWeekly, elGeminiSoftgate, elMinWorkerQuota, el5hConserve, el5hCritical,
         elBurnEnabled, elBurnDrop, elBurnWindow].forEach((el) => {
         if (!el) return;

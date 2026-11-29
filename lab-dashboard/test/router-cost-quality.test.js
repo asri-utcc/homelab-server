@@ -1,0 +1,280 @@
+'use strict';
+// สมองกลาง v5 (2026-11-30): เดี่ยว+ตรวจ, ด่านต้นทุน/โควตากลางงาน, ไต่ระดับ, สัญญาณคุณภาพ
+// ไม่เรียก AI ไม่ใช้โควตา:  node --test test/router-cost-quality.test.js
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'router-v5-'));
+process.env.AI_ROUTER_OUTCOMES_FILE = path.join(tmp, 'outcomes.jsonl');
+process.env.AI_ROUTER_CONFIG_FILE = path.join(tmp, 'router-config.json');
+process.env.AUDIT_DIR = path.join(tmp, 'audit');
+const quality = require('../router-quality');
+const router = require('../ai-router');
+const ct = require('../cross-team-orchestrator');
+
+const win = (pct, hoursLeft, minutes) => ({ remainingPct: pct, resetTime: new Date(Date.now() + hoursLeft * 3600e3).toISOString(), usedPct: 100 - pct, windowMinutes: minutes });
+router.setQuotaProvider(async () => ({ ok: false, error: 'stub' }));
+router.setProviderQuotaProvider(async () => ({ claudeWeb: { ok: true, fiveHour: win(50, 2.5, 300), weekly: win(50, 84, 10080) }, deepseek: null }));
+
+// ── ① สัญญาณจากข้อความ ────────────────────────────────────────────────────────
+test('detectFeedback: จับคำบ่น/คำชมที่ต้นข้อความ ไม่จับคำสั่งงานใหม่', () => {
+    assert.equal(quality.detectFeedback('ยังไม่ได้เลย error เหมือนเดิม'), 'bad');
+    assert.equal(quality.detectFeedback('แก้ใหม่หน่อย ปุ่มไม่ทำงาน'), 'bad');
+    assert.equal(quality.detectFeedback('still not working'), 'bad');
+    assert.equal(quality.detectFeedback('ขอบคุณมากครับ'), 'good');
+    assert.equal(quality.detectFeedback('ได้แล้ว เยี่ยม'), 'good');
+    assert.equal(quality.detectFeedback('ช่วยสร้างหน้าใหม่ให้หน่อย'), null);
+    assert.equal(quality.detectFeedback('ไม่ถูกใจสีเท่าไหร่ ลองโทนฟ้า'), null);
+    assert.equal(quality.detectFeedback(''), null);
+});
+
+// ── ② บันทึกคุณภาพ + ยกระดับห้อง ──────────────────────────────────────────────
+const fakeDecision = (tier = 'medium') => ({ classification: { type: 'code', tier, complexity: 50, risk: 0 }, promptSnippet: 'x' });
+
+test('recordQuality: ต้องมีงานก่อนหน้า, 👎 ยกระดับ 1→2 ขั้น (เพดาน 2), 👍 ล้างการยกระดับ', () => {
+    quality._resetForTests();
+    assert.equal(quality.recordQuality({ sessionId: 's-none', quality: 'bad' }), null, 'ไม่มีงานให้ผูก');
+    router.noteOutcome({ sessionId: 's1', decision: fakeDecision(), steps: 5, durationMs: 30000, model: 'gemini-4-hydrogen-medium' });
+    const r1 = quality.recordQuality({ sessionId: 's1', quality: 'bad', source: 'explicit' });
+    assert.equal(r1.event, 'quality');
+    assert.equal(r1.ref.model, 'gemini-4-hydrogen-medium');
+    assert.equal(quality.getEscalation('s1'), 1);
+    quality.recordQuality({ sessionId: 's1', quality: 'bad' });
+    quality.recordQuality({ sessionId: 's1', quality: 'bad' });
+    assert.equal(quality.getEscalation('s1'), 2);
+    quality.recordQuality({ sessionId: 's1', quality: 'good' });
+    assert.equal(quality.getEscalation('s1'), 0);
+    // implicit หลังหมดเวลา 45 นาที → ไม่ผูก
+    assert.equal(quality.recordQuality({ sessionId: 's1', quality: 'bad', source: 'implicit', now: Date.now() + quality.FEEDBACK_WINDOW_MS + 60000 }), null);
+    // การยกระดับหมดอายุเอง
+    quality.recordQuality({ sessionId: 's1', quality: 'bad' });
+    assert.equal(quality.getEscalation('s1', Date.now() + quality.ESCALATION_TTL_MS + 1000), 0);
+});
+
+test('recordQuality: ให้คะแนนข้อความเก่า (refTs) → เรียนรู้ แต่ไม่ยกระดับห้อง', () => {
+    quality._resetForTests();
+    const old = Date.now() - 20 * 60 * 1000;
+    fs.appendFileSync(process.env.AI_ROUTER_OUTCOMES_FILE, JSON.stringify({ ts: new Date(old).toISOString(), sessionId: 's-old', model: 'claude-code-opus-high', ok: true, predicted: { tier: 'high' } }) + '\n');
+    router.noteOutcome({ sessionId: 's-old', decision: fakeDecision(), steps: 3, durationMs: 20000, model: 'gemini-4-hydrogen-medium' });
+    const rec = quality.recordQuality({ sessionId: 's-old', quality: 'bad', refTs: old + 5000 });
+    assert.equal(rec.ref.model, 'claude-code-opus-high');
+    assert.equal(quality.getEscalation('s-old'), 0);
+});
+
+test('qualityStats/penaltyFor: ตระกูลที่ล้ม/👎 เกิน 15% (n≥6) ถูกหักคะแนน · ไม่แยก effort', () => {
+    quality._resetForTests();
+    fs.writeFileSync(process.env.AI_ROUTER_OUTCOMES_FILE, '');
+    const now = Date.now();
+    const lines = [];
+    for (let i = 0; i < 8; i++) lines.push({ ts: new Date(now - i * 1000).toISOString(), sessionId: `q${i}`, model: i % 2 ? 'gemini-4-neon-high' : 'gemini-4-neon-xhigh', ok: i >= 3, predicted: { tier: 'high' } });
+    for (let i = 0; i < 8; i++) lines.push({ ts: new Date(now - i * 1000).toISOString(), sessionId: `h${i}`, model: 'gemini-4-hydrogen-medium', ok: true, predicted: { tier: 'medium' } });
+    lines.push({ event: 'quality', ts: new Date(now).toISOString(), sessionId: 'q9', quality: 'bad', ref: { model: 'gemini-4-neon-high' } });
+    fs.writeFileSync(process.env.AI_ROUTER_OUTCOMES_FILE, lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
+    const st = quality.qualityStats(now);
+    assert.equal(st.families['gemini-4-neon'].runs, 8);
+    assert.equal(st.families['gemini-4-neon'].badRate, 0.5);          // (3 ล้ม + 1 👎) / 8
+    assert.equal(quality.penaltyFor('gemini-4-neon-medium'), 11);       // 30 × (0.5 − 0.15)
+    assert.equal(quality.penaltyFor('gemini-4-hydrogen-high'), 0);
+    assert.equal(quality.penaltyFor('unknown-model'), 0);
+});
+
+// ── ③ ต้นทุนจาก audit ────────────────────────────────────────────────────────
+test('estimateCostPct: เทียบ token ใหม่กับงานทีม (ข้อมูลน้อย → ค่าเริ่มต้น)', () => {
+    quality._resetForTests();
+    assert.equal(quality.estimateCostPct('team', { teamRefPct: 25 }), 25);
+    assert.equal(quality.estimateCostPct('orchestrator', { teamRefPct: 25 }), 20);   // ยังไม่มี audit
+    const runs = path.join(process.env.AUDIT_DIR, 'runs');
+    fs.mkdirSync(runs, { recursive: true });
+    const row = (model, fresh) => JSON.stringify({ source: 'chat', model, tokenUsage: { inputTokens: fresh, outputTokens: 0 } });
+    const lines = [];
+    for (let i = 0; i < 6; i++) lines.push(row('cross-team', 400000), row('gemini-pro-orchestrator', 200000), row('gemini-4-hydrogen-medium', 8000));
+    fs.writeFileSync(path.join(runs, '2026-11.jsonl'), lines.join('\n') + '\n');
+    quality._resetForTests();
+    assert.equal(quality.estimateCostPct('orchestrator', { teamRefPct: 25 }), 12.5);
+    assert.equal(quality.estimateCostPct('single', { teamRefPct: 25 }), 0.5);
+    assert.equal(quality.estimateCostPct('review', { teamRefPct: 25 }), 8, 'โหมดที่ยังไม่มีข้อมูลใช้ค่าเริ่มต้น');
+});
+
+// ── ④ เดี่ยว + ตรวจ ───────────────────────────────────────────────────────────
+const cand = (over) => ({ budget: { mode: 'normal', windows: [] }, remainingPct: 80, score: 50, ...over });
+const opus = cand({ engine: 'claude-code', family: 'claude-code-opus', model: 'claude-code-opus-xhigh', effort: 'xhigh', account: 'claude-pro', accountLabel: 'Claude Pro', label: 'Claude Code · Opus (XHigh)' });
+const hyd = cand({ engine: 'agy', family: 'gemini-hydrogen', model: 'gemini-4-hydrogen-high', effort: 'high', account: 'g1', accountLabel: 'Google#1', label: 'Gemini 4 Hydrogen (High)' });
+
+test('planSoloReview: เปิดเฉพาะงานโค้ดยากในแชท · ผู้ตรวจ Claude ใช้ effort medium/high · ผู้ลงมือถอยลง 1 ขั้น', async () => {
+    router.resetConfig();
+    const cls = { type: 'code', tier: 'high', complexity: 70, risk: 20 };
+    const rp = await router.planSoloReview(cls, [hyd, opus], {}, 'chat', {});
+    assert.equal(rp.enabled, true);
+    assert.equal(rp.reviewers[0].family, 'claude-code-opus', 'Opus เป็นผู้ตรวจลำดับแรก');
+    assert.equal(rp.reviewers[0].model, 'claude-code-opus-medium');
+    assert.equal(rp.executorTier, 'medium');
+    assert.deepEqual(rp.reworkCandidates.map((c) => c.model), ['gemini-4-hydrogen-high', 'claude-code-opus-xhigh'], 'รอบแก้ไขใช้ผู้สมัครระดับเต็ม');
+    const rpX = await router.planSoloReview({ ...cls, tier: 'xhigh', complexity: 88 }, [hyd, opus], {}, 'chat', {});
+    assert.equal(rpX.reviewers[0].model, 'claude-code-opus-high');
+    assert.equal(rpX.executorTier, 'high');
+
+    assert.equal((await router.planSoloReview({ ...cls, type: 'analysis' }, [hyd, opus], {}, 'chat', {})).enabled, false);
+    assert.equal((await router.planSoloReview({ ...cls, tier: 'medium' }, [hyd, opus], {}, 'chat', {})).enabled, false);
+    assert.equal((await router.planSoloReview({ ...cls, complexity: 55 }, [hyd, opus], {}, 'chat', {})).enabled, false);
+    assert.equal((await router.planSoloReview(cls, [hyd, opus], {}, 'cron', {})).enabled, false);
+    assert.equal((await router.planSoloReview(cls, [hyd, opus], { single: true }, 'chat', {})).enabled, false);
+    // ยกระดับแล้ว / ผู้ใช้ระบุระดับเอง → ไม่ถอยผู้ลงมือ
+    assert.equal((await router.planSoloReview(cls, [hyd, opus], { escalated: 1 }, 'chat', {})).executorTier, 'high');
+    // ผู้ตรวจโควตาวิกฤตทั้งหมด → ปิด
+    const critOpus = { ...opus, budget: { mode: 'critical', windows: [] }, remainingPct: 6 };
+    const critHyd = { ...hyd, budget: { mode: 'critical', windows: [] }, remainingPct: 6 };
+    assert.equal((await router.planSoloReview(cls, [critHyd, critOpus], {}, 'chat', {})).enabled, false);
+    // ปิดในตั้งค่า
+    router.updateConfig({ soloReviewEnabled: false });
+    assert.equal((await router.planSoloReview(cls, [hyd, opus], {}, 'chat', {})).enabled, false);
+    router.resetConfig();
+});
+
+test('parseSoloVerdict: PASS พร้อมข้อสังเกต / REWORK พร้อม issues', () => {
+    const pass = ct.parseSoloVerdict('[[VERDICT:PASS]]\n- โค้ดถูกต้อง');
+    assert.equal(pass.verdict, 'pass');
+    assert.equal(pass.notes, '- โค้ดถูกต้อง');
+    const rw = ct.parseSoloVerdict('[[VERDICT:REWORK]]\n```json\n{"issues":["ลืม import fs"],"fix_instructions":"เพิ่ม require(\'fs\') ใน a.js"}\n```');
+    assert.equal(rw.verdict, 'rework');
+    assert.deepEqual(rw.issues, ['ลืม import fs']);
+    assert.match(rw.fixInstructions, /require/);
+    assert.equal(ct.parseSoloVerdict('[[VERDICT:REWORK]] ไม่มี json', { allowRework: true }).verdict, 'pass', 'REWORK ที่ไม่บอกปัญหา = ผ่าน');
+    assert.equal(ct.parseSoloVerdict('[[VERDICT:REWORK]]\n```json\n{"issues":["x"]}\n```', { allowRework: false }).verdict, 'pass');
+});
+
+test('runSoloReview: ส่งพรอมต์ read-only ให้ผู้ตรวจ พร้อมไฟล์ที่แก้ และคืนผลตรวจ', async () => {
+    const seen = [];
+    const runner = async (c, o) => {
+        seen.push({ model: c.model, readOnly: o.readOnly, prompt: o.prompt });
+        return { ok: true, output: '[[VERDICT:REWORK]]\n```json\n{"issues":["บั๊ก"],"fix_instructions":"แก้"}\n```', stepsCount: 2, durationMs: 1000, usage: { inputTokens: 10, outputTokens: 5 } };
+    };
+    const decision = { reviewPlan: { enabled: true, reviewers: [{ ...opus, model: 'claude-code-opus-medium' }] } };
+    const h = ct.runSoloReview({
+        decision, prompt: 'แก้บั๊ก', cwd: tmp, executorLabel: 'Hydrogen', executorOutput: 'แก้แล้ว',
+        changedFiles: [{ path: '/x/a.js', action: 'modify', deltaBytes: 12 }], _deps: { runner }
+    });
+    const rv = await h.promise;
+    assert.equal(rv.ok, true);
+    assert.equal(rv.verdict, 'rework');
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0].readOnly, true);
+    assert.match(seen[0].prompt, /\/x\/a\.js/);
+    assert.match(seen[0].prompt, /ห้ามแก้ไฟล์/);
+});
+
+test('runSoloReview: ไม่มีผู้ตรวจ → error ไม่ throw', async () => {
+    const rv = await ct.runSoloReview({ decision: { reviewPlan: { reviewers: [] } }, prompt: 'x', cwd: tmp }).promise;
+    assert.equal(rv.ok, false);
+});
+
+// ── ⑤ ทีม: ตรวจโควตาซ้ำก่อนรอบแก้ไข ─────────────────────────────────────────
+test('ทีมข้ามค่าย: โควตา Worker ต่ำกลางงาน → งดรอบแก้ไข ให้ Reviewer สรุปรอบเดียว', async () => {
+    const calls = [];
+    // runner ได้ rolePrefix ไม่ได้ stageName → แยกบทบาทจาก prefix
+    const stageOf = (o) => (/Architect/.test(o.rolePrefix) ? 'architect' : /Reviewer/.test(o.rolePrefix) ? 'reviewer' : /Worker\[r\d/.test(o.rolePrefix) ? 'rework' : 'worker');
+    const runner = async (c, o) => {
+        const stage = stageOf(o);
+        calls.push(stage);
+        if (stage === 'architect') {
+            return { ok: true, output: '```json\n{"direct_answer":false,"summary":"s","acceptance_criteria":["a"],"tasks":[{"id":"t1","title":"ทำ","model":"hydrogen","access":"write","files":[],"depends_on":[],"instructions":"ทำ"}]}\n```', stepsCount: 1, durationMs: 10 };
+        }
+        if (stage === 'reviewer') {
+            const final = /Final Review|รอบตรวจสุดท้าย/.test(o.prompt);
+            return { ok: true, output: final ? '[[VERDICT:PASS]]\nสรุป' : '[[VERDICT:REWORK]]\n```json\n{"issues":["x"],"rework_tasks":[{"id":"r1","title":"แก้","model":"hydrogen","access":"write","files":[],"depends_on":[],"instructions":"แก้"}]}\n```', stepsCount: 1, durationMs: 10 };
+        }
+        return { ok: true, output: 'เสร็จ', stepsCount: 3, durationMs: 10 };
+    };
+    const decision = {
+        classification: { type: 'code', tier: 'xhigh', complexity: 90 },
+        overrides: {},
+        teamPlan: {
+            enabled: true, reason: 'test', architects: [opus], reviewers: [opus],
+            workerAccounts: [{ account: 'g1', accountLabel: 'Google#1', remainingPct: 80 }],
+            maxParallelWorkers: 1, maxWorkers: 3, maxReworkRounds: 1, minWorkerQuotaPct: 20
+        }
+    };
+    let out = '';
+    const done = await new Promise((resolve) => {
+        ct.runCrossTeamPipeline({
+            decision, prompt: 'งาน', mode: 'exec', cwd: tmp, job: { output: '' },
+            onChunk: (t, p) => { if (t === 'stdout') out += p; },
+            onDone: (code, err, meta) => resolve({ code, err, meta }),
+            _deps: { runner, buildWorkersFn: async () => [hyd], workerQuotaFn: async () => ({ ok: false, bestPct: 9 }) }
+        });
+    });
+    assert.equal(done.code, 0, String(done.err));
+    assert.match(out, /🪫/);
+    assert.deepEqual(calls.filter((s) => s === 'rework'), [], 'ต้องไม่มีรอบแก้ไข');
+    assert.equal(calls.filter((s) => s === 'reviewer').length, 1);
+    assert.equal(calls.filter((s) => s === 'worker').length, 1);
+});
+
+test('ทีมข้ามค่าย (กลุ่มควบคุม): โควตาพอ → มีรอบแก้ไขตามที่ Reviewer สั่ง', async () => {
+    const calls = [];
+    // runner ได้ rolePrefix ไม่ได้ stageName → แยกบทบาทจาก prefix
+    const stageOf = (o) => (/Architect/.test(o.rolePrefix) ? 'architect' : /Reviewer/.test(o.rolePrefix) ? 'reviewer' : /Worker\[r\d/.test(o.rolePrefix) ? 'rework' : 'worker');
+    const runner = async (c, o) => {
+        const stage = stageOf(o);
+        calls.push(stage);
+        if (stage === 'architect') {
+            return { ok: true, output: '```json\n{"direct_answer":false,"summary":"s","acceptance_criteria":["a"],"tasks":[{"id":"t1","title":"ทำ","model":"hydrogen","access":"write","files":[],"depends_on":[],"instructions":"ทำ"}]}\n```', stepsCount: 1, durationMs: 10 };
+        }
+        if (stage === 'reviewer') {
+            const final = /Final Review|รอบตรวจสุดท้าย/.test(o.prompt);
+            return { ok: true, output: final ? '[[VERDICT:PASS]]\nสรุป' : '[[VERDICT:REWORK]]\n```json\n{"issues":["x"],"rework_tasks":[{"id":"r1","title":"แก้","model":"hydrogen","access":"write","files":[],"depends_on":[],"instructions":"แก้"}]}\n```', stepsCount: 1, durationMs: 10 };
+        }
+        return { ok: true, output: 'เสร็จ', stepsCount: 3, durationMs: 10 };
+    };
+    const decision = {
+        classification: { type: 'code', tier: 'xhigh', complexity: 90 },
+        overrides: {},
+        teamPlan: {
+            enabled: true, reason: 'test', architects: [opus], reviewers: [opus],
+            workerAccounts: [{ account: 'g1', accountLabel: 'Google#1', remainingPct: 80 }],
+            maxParallelWorkers: 1, maxWorkers: 3, maxReworkRounds: 1, minWorkerQuotaPct: 20
+        }
+    };
+    let out = '';
+    const done = await new Promise((resolve) => {
+        ct.runCrossTeamPipeline({
+            decision, prompt: 'งาน', mode: 'exec', cwd: tmp, job: { output: '' },
+            onChunk: (t, p) => { if (t === 'stdout') out += p; },
+            onDone: (code, err, meta) => resolve({ code, err, meta }),
+            _deps: { runner, buildWorkersFn: async () => [hyd], workerQuotaFn: async () => ({ ok: true, bestPct: 70 }) }
+        });
+    });
+    assert.equal(done.code, 0, String(done.err));
+    assert.doesNotMatch(out, /🪫/);
+    assert.equal(calls.filter((s) => s === 'rework').length, 1);
+    assert.equal(calls.filter((s) => s === 'reviewer').length, 2);
+});
+
+// ── ⑥ routeTask: ข้อความยืนยัน + ยกระดับจากคำบ่น ──────────────────────────────
+test('routeTask: "ยังไม่ได้" หลังงานก่อนหน้า → บันทึก 👎 อัตโนมัติ และยกระดับงานนี้ +1', async () => {
+    quality._resetForTests();
+    router.resetConfig();
+    router.noteOutcome({ sessionId: 'esc-1', decision: fakeDecision('low'), steps: 4, durationMs: 20000, model: 'claude-code-sonnet-low' });
+    const d = await router.routeTask({ prompt: 'ok ยังไม่ได้', source: 'chat', sessionId: 'esc-1' });
+    assert.equal(d.overrides.escalated, 1);
+    assert.equal(d.classification.tier, 'medium');
+    assert.equal(d.classification.escalatedFrom, 'low');
+    const rows = fs.readFileSync(process.env.AI_ROUTER_OUTCOMES_FILE, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    assert.ok(rows.some((r) => r.event === 'quality' && r.sessionId === 'esc-1' && r.source === 'implicit' && r.quality === 'bad'));
+    // ปิดการเรียนรู้ → ไม่ยกระดับ
+    quality._resetForTests();
+    router.updateConfig({ qualityLearning: false });
+    router.noteOutcome({ sessionId: 'esc-2', decision: fakeDecision('low'), steps: 4, durationMs: 20000, model: 'x' });
+    const d2 = await router.routeTask({ prompt: 'ok ยังไม่ได้', source: 'chat', sessionId: 'esc-2' });
+    assert.equal(d2.overrides.escalated, undefined);
+    router.resetConfig();
+});
+
+test('noteOutcome: บันทึกโหมด (single/solo-review/team) และผลตรวจ', () => {
+    const e = router.noteOutcome({ sessionId: 'm1', decision: fakeDecision('high'), steps: 9, durationMs: 60000, model: 'gemini-4-hydrogen-medium', mode: 'solo-review', review: { verdict: 'pass' } });
+    assert.equal(e.mode, 'solo-review');
+    assert.equal(e.review.verdict, 'pass');
+    assert.equal(router.noteOutcome({ sessionId: 'm2', decision: fakeDecision(), team: true }).mode, 'team');
+});

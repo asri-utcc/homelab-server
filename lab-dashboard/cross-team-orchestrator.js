@@ -1483,6 +1483,104 @@ function createAbortContext() {
     };
 }
 
+// ── Mid-job quota gate (ตรวจโควตาซ้ำระหว่างงานยาว) ─────────────────────────────
+// เหตุการณ์ 2026-11-27: router เช็กโควตาแค่ตอนเริ่ม งานที่ยาว 30+ นาทีจึงกินบัญชีจนหมดกลางทาง
+async function workerQuotaHealthy(workerAccounts, minPct, quotaFn = null) {
+    const fn = quotaFn || (typeof aiRouter.hasQuotaProvider === 'function' && aiRouter.hasQuotaProvider() && typeof aiRouter.getFreshAccountQuota === 'function'
+        ? aiRouter.getFreshAccountQuota
+        : null);
+    if (!fn || !Array.isArray(workerAccounts) || !workerAccounts.length) return { ok: true, bestPct: null };
+    let best = null;
+    for (const w of workerAccounts) {
+        try {
+            const q = await fn(w.account);
+            const pct = aiRouter.agyRemainingPct(q, 'gemini-4-hydrogen-medium');
+            if (typeof pct === 'number') best = best === null ? pct : Math.max(best, pct);
+        } catch (_) {}
+    }
+    if (best === null) return { ok: true, bestPct: null };
+    return { ok: best >= minPct, bestPct: best };
+}
+
+// ── Solo + Review (เดี่ยว + ตรวจ) ─────────────────────────────────────────────
+function buildSoloReviewPrompt({ originalPrompt, history, executorLabel, executorOutput, changedFiles, diffText, cwd, allowRework }) {
+    const fileLines = (changedFiles || []).slice(0, 40).map((f) => `- [${f.action}] ${f.path}${Number.isFinite(f.deltaBytes) ? ` (${f.deltaBytes >= 0 ? '+' : ''}${f.deltaBytes} bytes)` : ''}`);
+    const sections = [
+        'คุณคือ 🔍 Reviewer ของโหมด "เดี่ยว + ตรวจ" — มีผู้ลงมือ 1 ตัวทำงานเสร็จแล้ว หน้าที่คุณคือตรวจผลงานจริงบนดิสก์ให้เร็วและแม่น',
+        `Workspace (cwd): ${cwd}`,
+        '',
+        'กฎ:',
+        '1. **ห้ามแก้ไฟล์เด็ดขาด** (read-only) — อ่านไฟล์ที่เปลี่ยน, เช็ก syntax/เทสต์สั้นๆ ได้ (เช่น node --check, python -m py_compile) แต่ห้ามรันงานหนักหรือแก้ระบบ',
+        '2. ตรวจเฉพาะสิ่งที่สำคัญ: ทำตามคำสั่งครบไหม, มีบั๊ก/syntax พัง/ลืมไฟล์ไหม, มีอะไรเสี่ยงต่อระบบ production ไหม — ไม่ต้องติเรื่องสไตล์',
+        '3. ประหยัด: อย่าอ่านทั้งโปรเจกต์ ดูเฉพาะไฟล์ในรายการด้านล่างและจุดที่เกี่ยวข้องโดยตรง',
+        allowRework
+            ? '4. ตอบบรรทัดแรกเป็น `[[VERDICT:PASS]]` ถ้าใช้ได้ (ตามด้วยข้อสังเกตสั้นๆ ไม่เกิน 3 ข้อ ภาษาไทย) หรือ `[[VERDICT:REWORK]]` ถ้ามีบั๊กจริง/ทำไม่ครบ แล้วตามด้วย JSON บล็อกเดียว ```json {"issues":["..."],"fix_instructions":"บอกสิ่งที่ต้องแก้ให้ชัด ระบุไฟล์/บรรทัด"} ```'
+            : '4. ตอบบรรทัดแรกเป็น `[[VERDICT:PASS]]` แล้วสรุปข้อสังเกต/ข้อจำกัดที่ยังเหลือแบบตรงไปตรงมา ไม่เกิน 4 ข้อ ภาษาไทย'
+    ];
+    const hist = formatRecentHistory(history);
+    if (hist) sections.push('', hist);
+    sections.push(
+        '',
+        '=== คำสั่งของผู้ใช้ ===',
+        truncateMiddle(originalPrompt, 4000),
+        '',
+        `=== คำตอบ/รายงานของผู้ลงมือ (${executorLabel || 'executor'}) ===`,
+        truncateMiddle(executorOutput || '(ไม่มีข้อความ)', 6000),
+        '',
+        '=== ไฟล์ที่เปลี่ยนจริงบนดิสก์ ===',
+        fileLines.length ? fileLines.join('\n') : '(ไม่พบไฟล์ที่เปลี่ยน)',
+        diffText ? `\n=== git diff (ตัดย่อ) ===\n${truncateMiddle(diffText, 9000)}` : ''
+    );
+    return truncateMiddle(sections.join('\n'), MAX_PROMPT_CHARS);
+}
+
+function parseSoloVerdict(rawOutput, { allowRework = true } = {}) {
+    const clean = stripAnsi(rawOutput || '').trim();
+    if (allowRework && /\[\[VERDICT\s*:\s*REWORK\]\]/i.test(clean)) {
+        const obj = extractJsonObject(clean, ['issues', 'fix_instructions']);
+        const issues = obj && Array.isArray(obj.issues) ? obj.issues.map((x) => String(x || '').trim()).filter(Boolean).slice(0, 6) : [];
+        const fix = obj && obj.fix_instructions ? String(obj.fix_instructions).trim() : '';
+        if (issues.length || fix) return { verdict: 'rework', issues, fixInstructions: fix, notes: '' };
+    }
+    const notes = clean.replace(/^\s*\[\[VERDICT\s*:\s*(?:PASS|REWORK)\]\]\s*/i, '').trim();
+    return { verdict: 'pass', issues: [], fixInstructions: '', notes };
+}
+
+/**
+ * ตรวจงานของผู้ลงมือคนเดียว (read-only) · คืน { ok, verdict, issues, fixInstructions, notes, reviewer, usage, durationMs }
+ * ไม่สตรีมผลตรวจลงแชทเอง — ผู้เรียก (gemini-manager) เป็นคนเขียนสรุป
+ */
+function runSoloReview({ decision, prompt, history = [], cwd, mode = 'exec', executorLabel, executorOutput, changedFiles = [], diffText = '', allowRework = true, onThoughtEvent = () => {}, _deps = {} }) {
+    const abortCtx = createAbortContext();
+    const runner = _deps.runner || runSingleCandidate;
+    const reviewers = (decision && decision.reviewPlan && decision.reviewPlan.reviewers) || [];
+    const promise = (async () => {
+        if (!reviewers.length) return { ok: false, verdict: 'error', error: 'ไม่มีผู้ตรวจ' };
+        const revPrompt = buildSoloReviewPrompt({ originalPrompt: prompt, history, executorLabel, executorOutput, changedFiles, diffText, cwd, allowRework });
+        const res = await runWithFailover(reviewers, {
+            stageName: 'solo-reviewer',
+            prompt: revPrompt,
+            cwd,
+            readOnly: true,
+            mode,
+            timeoutMs: STAGE_TIMEOUT_MS.reviewer,
+            idleMs: STAGE_IDLE_MS.reviewer,
+            rolePrefix: '🔍 Reviewer',
+            decision,
+            originalPrompt: prompt,
+            onThoughtEvent,
+            abortCtx,
+            claimedBrains: new Set(),
+            runner
+        });
+        if (res.aborted || abortCtx.aborted) return { ok: false, verdict: 'aborted', aborted: true, usage: res.usage || null };
+        if (!res.ok) return { ok: false, verdict: 'error', error: res.error, usage: res.usage || null, durationMs: res.durationMs };
+        const v = parseSoloVerdict(res.output, { allowRework });
+        return { ok: true, ...v, reviewer: res.candidate, usage: res.usage || null, durationMs: res.durationMs };
+    })().catch((err) => ({ ok: false, verdict: 'error', error: err.message || String(err) }));
+    return { promise, abort: () => abortCtx.abortAll() };
+}
+
 /**
  * Execute the full 3-Stage Cross-Provider Pipeline.
  *
@@ -1729,7 +1827,18 @@ function runCrossTeamPipeline({
         let reviewerUsed = null;
         let reviewDurationMs = 0;
 
-        for (let reworkRound = 0; reworkRound <= maxReworkRounds; reworkRound++) {
+        // ตรวจโควตาซ้ำก่อนเปิดสิทธิ์รอบแก้ไข: ถ้า Worker ทุกบัญชีเหลือต่ำกว่าเกณฑ์ → ให้ Reviewer สรุปรอบเดียวจบ
+        let effectiveMaxRework = maxReworkRounds;
+        if (maxReworkRounds > 0 && mode === 'exec') {
+            const qh = await (_deps.workerQuotaFn ? _deps.workerQuotaFn(teamPlan.workerAccounts, minWorkerQuotaPct) : workerQuotaHealthy(teamPlan.workerAccounts, minWorkerQuotaPct));
+            if (!qh.ok) {
+                effectiveMaxRework = 0;
+                appendOut(`> 🪫 โควตา Worker เหลือ ${qh.bestPct}% (< ${minWorkerQuotaPct}%) — งดรอบแก้ไข ให้ Reviewer สรุปรอบเดียวเพื่อถนอมโควตา\n\n`);
+                aiRouter.logDecision({ source: 'cross-team', prompt, decision, event: 'rework-skipped-quota', extra: { bestPct: qh.bestPct, minPct: minWorkerQuotaPct } });
+            }
+        }
+
+        for (let reworkRound = 0; reworkRound <= effectiveMaxRework; reworkRound++) {
             const changesSummary = await summarizeWorkspaceChanges(cwd, snapshot, allTargetFiles);
             emitThought('status', `🔍 ด่าน 3/3 · Reviewer กำลังตรวจงาน${reworkRound > 0 ? ' (รอบสุดท้ายหลังแก้ไข)' : ''}...`);
 
@@ -1742,7 +1851,7 @@ function runCrossTeamPipeline({
                 cwd,
                 mode,
                 reworkRound,
-                maxReworkRounds
+                maxReworkRounds: effectiveMaxRework
             });
 
             const revRes = await runWithFailover(teamPlan.reviewers, {
@@ -1785,12 +1894,12 @@ function runCrossTeamPipeline({
             const verdict = parseReviewerVerdict(revRes.output, {
                 cwd,
                 mode,
-                allowRework: reworkRound < maxReworkRounds && mode === 'exec',
+                allowRework: reworkRound < effectiveMaxRework && mode === 'exec',
                 allowNeonWorkers,
                 defaultWorkerModel
             });
 
-            if (verdict.verdict === 'rework' && verdict.reworkTasks.length > 0 && reworkRound < maxReworkRounds) {
+            if (verdict.verdict === 'rework' && verdict.reworkTasks.length > 0 && reworkRound < effectiveMaxRework) {
                 const revWho = reviewerUsed ? `${reviewerUsed.label} (${reviewerUsed.accountLabel})` : 'Reviewer';
                 const issueTxt = verdict.issues.length ? ` (${verdict.issues.slice(0, 2).join('; ')})` : '';
                 appendOut(`> 🔁 **ด่าน 3 (Reviewer · ${revWho}) พบจุดต้องแก้ไข${issueTxt}** → ส่งกลับทีม Gemini แก้ไข ${verdict.reworkTasks.length} ข้อ...\n\n`);
@@ -1871,6 +1980,10 @@ function runCrossTeamPipeline({
 
 module.exports = {
     runCrossTeamPipeline,
+    runSoloReview,
+    buildSoloReviewPrompt,
+    parseSoloVerdict,
+    workerQuotaHealthy,
     // Export pure helpers for unit testing
     tasksConflict,
     pathsOverlap,

@@ -283,6 +283,39 @@
         </div>
         <label class="switch"><input type="checkbox" id="brain-ct-allow-neon"><span class="slider"></span></label>
       </div>
+      <div class="grid-2" style="margin-top:14px;">
+        <div class="field">
+          <label for="brain-ct-min-subtasks">แตกทีมเฉพาะงานที่แบ่งได้อย่างน้อย (ส่วน)</label>
+          <input type="number" id="brain-ct-min-subtasks" class="input" min="2" max="6" value="3" autocomplete="off" data-lpignore="true" />
+          <span class="hint">สมองกลางตัดสินเองว่างานแบ่งเป็นส่วนอิสระได้กี่ส่วน · คำสั่งยืนยันสั้นๆ ("ทำเลย") ไม่แตกทีม</span>
+        </div>
+        <div class="field">
+          <label for="brain-team-cost">ต้นทุนงานทีม 1 งาน (% ของรอบ 5 ชม.)</label>
+          <input type="number" id="brain-team-cost" class="input" min="5" max="60" value="25" autocomplete="off" data-lpignore="true" />
+          <span class="hint">ใช้กันโควตาหมดกลางทาง: แตกทีมได้เมื่อบัญชี Worker เหลือ ≥ ค่านี้ + ขั้นต่ำโควตา Worker</span>
+        </div>
+      </div>
+      <div class="toggle-row">
+        <div>
+          <div class="title">🔍 เดี่ยว + ตรวจ (แทนการแตกทีม)</div>
+          <div class="sub">งานโค้ดระดับสูงที่ไม่แตกทีม: ผู้ลงมือคนเดียว แล้วให้ Opus/Neon ตรวจไฟล์ที่แก้ 1 รอบ · ไม่ผ่าน = แก้ 1 รอบด้วยโมเดลระดับเต็ม</div>
+        </div>
+        <label class="switch"><input type="checkbox" id="brain-solo-review"><span class="slider"></span></label>
+      </div>
+      <div class="toggle-row">
+        <div>
+          <div class="title">ผู้ลงมือเริ่มต่ำกว่าระดับงาน 1 ขั้น (เมื่อมีผู้ตรวจ)</div>
+          <div class="sub">ประหยัดโควตา — ผู้ตรวจเป็นตาข่ายนิรภัย และรอบแก้ไขจะไต่กลับไปใช้ระดับเต็ม</div>
+        </div>
+        <label class="switch"><input type="checkbox" id="brain-step-down"><span class="slider"></span></label>
+      </div>
+      <div class="toggle-row" style="margin-bottom:0;">
+        <div>
+          <div class="title">เรียนรู้จาก 👍/👎 และคำว่า "ยังไม่ได้ / แก้ใหม่"</div>
+          <div class="sub">ห้องที่งานยังไม่ผ่าน → งานถัดไปขยับระดับขึ้น · โมเดลที่พลาดบ่อยถูกหักคะแนน</div>
+        </div>
+        <label class="switch"><input type="checkbox" id="brain-quality-learning"><span class="slider"></span></label>
+      </div>
     </section>
 
     <section class="card">
@@ -504,6 +537,11 @@
     const elContMax = document.getElementById('brain-cont-max');
     const elEconomy = document.getElementById('brain-economy');
     const elClaudeEffort = document.getElementById('brain-claude-effort');
+    const elCtMinSubtasks = document.getElementById('brain-ct-min-subtasks');
+    const elTeamCost = document.getElementById('brain-team-cost');
+    const elSoloReview = document.getElementById('brain-solo-review');
+    const elStepDown = document.getElementById('brain-step-down');
+    const elQualityLearning = document.getElementById('brain-quality-learning');
     const elGeminiWeekly = document.getElementById('brain-gemini-weekly');
     const elGeminiSoftgate = document.getElementById('brain-gemini-softgate');
     const elMinWorkerQuota = document.getElementById('brain-min-worker-quota');
@@ -548,6 +586,11 @@
         fiveHourCriticalPct: clamp(el5hCritical.value, 2, maxCrit, Math.min(8, maxCrit)),
         economyMode: elEconomy.value || 'balanced',
         claudeCodeEffort: elClaudeEffort.value || 'auto',
+        crossTeamMinSubtasks: clamp(elCtMinSubtasks.value, 2, 6, 3),
+        teamEstCostPct: clamp(elTeamCost.value, 5, 60, 25),
+        soloReviewEnabled: !!elSoloReview.checked,
+        executorStepDown: !!elStepDown.checked,
+        qualityLearning: !!elQualityLearning.checked,
         continuationMaxComplexity: clamp(elContMax.value, 40, 100, 74),
         burnAlertEnabled: !!elBurnEnabled.checked,
         burnAlertDropPct: clamp(elBurnDrop.value, 10, 80, 30),
@@ -584,6 +627,11 @@
       elCtMaxRework.value = String(cfg.crossTeamMaxReworkRounds ?? 1);
       elContMax.value = String(cfg.continuationMaxComplexity ?? 74);
       elEconomy.value = cfg.economyMode || 'balanced';
+      if (cfg.crossTeamMinSubtasks !== undefined) elCtMinSubtasks.value = String(cfg.crossTeamMinSubtasks);
+      if (cfg.teamEstCostPct !== undefined) elTeamCost.value = String(cfg.teamEstCostPct);
+      if (cfg.soloReviewEnabled !== undefined) elSoloReview.checked = Boolean(cfg.soloReviewEnabled);
+      if (cfg.executorStepDown !== undefined) elStepDown.checked = Boolean(cfg.executorStepDown);
+      if (cfg.qualityLearning !== undefined) elQualityLearning.checked = Boolean(cfg.qualityLearning);
       if (cfg.claudeCodeEffort !== undefined) elClaudeEffort.value = cfg.claudeCodeEffort || 'auto'; // โปรไฟล์สำเร็จรูปไม่มีค่านี้ → คงค่าเดิม
       elGeminiWeekly.checked = cfg.geminiUseWeeklyLimit !== false;
       elGeminiSoftgate.checked = cfg.geminiWeeklySoftGate !== false;
@@ -606,7 +654,7 @@
 
     elCtMinRange.addEventListener('input', () => { elCtMinNum.value = elCtMinRange.value; updateVisuals(); });
     elCtMinNum.addEventListener('input', () => { elCtMinRange.value = String(clamp(elCtMinNum.value, 40, 100, 85)); updateVisuals(); });
-    [elCtEnabled, elCtMaxWorkers, elCtWorkerModel, elCtAllowNeon, elCtMaxRework, elContMax, elEconomy, elClaudeEffort, elGeminiWeekly, elGeminiSoftgate, elMinWorkerQuota, el5hConserve, el5hCritical, elBurnEnabled, elBurnDrop, elBurnWindow].forEach((el) => {
+    [elCtEnabled, elCtMaxWorkers, elCtWorkerModel, elCtAllowNeon, elCtMaxRework, elContMax, elEconomy, elClaudeEffort, elCtMinSubtasks, elTeamCost, elSoloReview, elStepDown, elQualityLearning, elGeminiWeekly, elGeminiSoftgate, elMinWorkerQuota, el5hConserve, el5hCritical, elBurnEnabled, elBurnDrop, elBurnWindow].forEach((el) => {
       el.addEventListener('change', updateVisuals);
       el.addEventListener('input', updateVisuals);
     });

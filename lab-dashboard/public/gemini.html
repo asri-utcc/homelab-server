@@ -3983,6 +3983,7 @@ body::before {
   .mob-bottom-nav a .mn-ico { font-size: 18px; line-height: 1.2; }
   .mob-bottom-nav a.is-active { color: #00e5ff; }
 }
+.btn-msg-rate.is-rated { opacity: 1; filter: drop-shadow(0 0 4px rgba(251,191,36,.7)); border-color: rgba(251,191,36,.6) !important; }
 </style>
 <script src="/ai-think-sounds.js?v=20261121-think"></script>
 <script>window.agyState = window.agyState || { accounts: [], chosen: (function(){ try { return localStorage.getItem('agy_account') || ''; } catch (_) { return ''; } })(), quotas: {} };</script>
@@ -8746,6 +8747,37 @@ body::before {
         }
       });
       metaRight.appendChild(speakBtn);
+      // 👍/👎 → สมองกลางเรียนรู้ (👎 ข้อความล่าสุด = ยกระดับงานถัดไปของห้องนี้)
+      if (!pendingStartedAt && currentSessionId) {
+        const rateBtns = [];
+        const sendRating = async (rating, btn) => {
+          if (btn.classList.contains('is-rated')) return;
+          try {
+            const r = await fetch('/api/ai-router/feedback', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ sessionId: currentSessionId, rating, jobId: auditJobId || null, timestamp: msgTime })
+            });
+            const d = await r.json().catch(() => ({}));
+            rateBtns.forEach((b) => b.classList.remove('is-rated'));
+            if (d && d.ok) {
+              btn.classList.add('is-rated');
+              btn.title = rating === 'good' ? 'บันทึกแล้ว: คำตอบนี้ใช้ได้' : 'บันทึกแล้ว: งานถัดไปในห้องนี้จะใช้โมเดลระดับสูงขึ้น';
+            } else {
+              btn.title = (d && d.error) || 'บันทึกไม่สำเร็จ';
+            }
+          } catch (_) { btn.title = 'บันทึกไม่สำเร็จ'; }
+        };
+        for (const [rating, label, tip] of [['good', '👍', 'คำตอบนี้ใช้ได้ (สมองกลางจำไว้)'], ['bad', '👎', 'ยังไม่ดี — งานถัดไปในห้องนี้จะใช้โมเดลระดับสูงขึ้น']]) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'btn-msg-speak btn-msg-rate';
+          b.title = tip;
+          b.textContent = label;
+          b.addEventListener('click', () => sendRating(rating, b));
+          rateBtns.push(b);
+          metaRight.appendChild(b);
+        }
+      }
       if (auditJobId && window.openAuditExplorer) {
         const auBtn = document.createElement('button');
         auBtn.type = 'button';

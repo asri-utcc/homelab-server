@@ -69,8 +69,9 @@ test('config store: ค่าเริ่มต้นตรงตามแผน
 });
 
 test('planTeamPipeline: เกณฑ์เริ่มต้น >= 85, ปรับเกณฑ์ได้, ปิดอัตโนมัติได้ และ #ทีมข้ามค่าย override ได้', () => {
-    const cls80 = { type: 'code', complexity: 80, tier: 'high', risk: 20 };
-    const cls87 = { type: 'code', complexity: 87, tier: 'xhigh', risk: 20 };
+    // งานที่ตัวคัดงานบอกว่าแบ่งเป็นส่วนอิสระได้ 3 ส่วน (เงื่อนไขใหม่ 2026-11-30)
+    const cls80 = { type: 'code', complexity: 80, tier: 'high', risk: 20, parallelizable: true, subtasks: 3 };
+    const cls87 = { type: 'code', complexity: 87, tier: 'xhigh', risk: 20, parallelizable: true, subtasks: 3 };
     const cands = [
         { engine: 'claude-code', family: 'claude-code-opus', model: 'claude-code-opus', account: 'claude-pro', accountLabel: 'Claude Pro', remainingPct: 80, budget: { mode: 'normal', windows: [] }, score: 90 },
         { engine: 'agy', family: 'gemini-hydrogen', model: 'gemini-4-hydrogen-medium', account: 'g1', accountLabel: 'Google#1', remainingPct: 80, budget: { mode: 'normal', windows: [] }, score: 85 }
@@ -96,6 +97,34 @@ test('planTeamPipeline: เกณฑ์เริ่มต้น >= 85, ปรั
     router.updateConfig({ crossTeamEnabled: false });
     assert.equal(router.planTeamPipeline(cls87, cands, {}, 'chat').enabled, false);
     assert.equal(router.planTeamPipeline(cls80, cands, { team: true }, 'chat').enabled, true);
+});
+
+test('planTeamPipeline: แตกทีมเองเฉพาะงานที่แบ่งได้จริง ไม่ใช่คำสั่งยืนยัน และโควตาพอค่างานทีม', () => {
+    router.resetConfig();
+    const base = { type: 'code', complexity: 90, tier: 'xhigh', risk: 20 };
+    const opus = { engine: 'claude-code', family: 'claude-code-opus', model: 'claude-code-opus-high', account: 'claude-pro', accountLabel: 'Claude Pro', remainingPct: 80, budget: { mode: 'normal', windows: [] }, score: 90 };
+    const worker = (pct) => ({ engine: 'agy', family: 'gemini-hydrogen', model: 'gemini-4-hydrogen-medium', account: 'g1', accountLabel: 'Google#1', remainingPct: pct, budget: { mode: 'normal', windows: [] }, score: 85 });
+
+    // ยากแต่ทำเป็นก้อนเดียว → ไม่แตกทีม (ใช้เดี่ยว+ตรวจแทน)
+    const notSplit = router.planTeamPipeline({ ...base, parallelizable: false, subtasks: 0 }, [opus, worker(90)], {}, 'chat');
+    assert.equal(notSplit.enabled, false);
+    assert.match(notSplit.reason, /ส่วนอิสระ/);
+    // แบ่งได้แค่ 2 ส่วน < เกณฑ์ 3
+    assert.equal(router.planTeamPipeline({ ...base, parallelizable: true, subtasks: 2 }, [opus, worker(90)], {}, 'chat').enabled, false);
+    // แบ่งได้ 3 ส่วน + โควตาพอ → แตกทีม พร้อมต้นทุนประมาณการ
+    const ok = router.planTeamPipeline({ ...base, parallelizable: true, subtasks: 3 }, [opus, worker(90)], {}, 'chat');
+    assert.equal(ok.enabled, true);
+    assert.equal(ok.estCostPct, 25);
+    // คำสั่งยืนยันสั้นๆ ("ทำเลย") ไม่ได้สิทธิ์แตกทีม
+    const conf = router.planTeamPipeline({ ...base, parallelizable: true, subtasks: 3, confirmationOnly: true }, [opus, worker(90)], {}, 'chat');
+    assert.equal(conf.enabled, false);
+    assert.match(conf.reason, /ยืนยัน/);
+    // โควตา Worker 40% − ค่างานทีม 25% < ขั้นต่ำ 20% → ไม่แตกทีม
+    const poor = router.planTeamPipeline({ ...base, parallelizable: true, subtasks: 3 }, [opus, worker(40)], {}, 'chat');
+    assert.equal(poor.enabled, false);
+    assert.match(poor.reason, /ไม่พอค่างานทีม/);
+    // ผู้ใช้สั่ง #ทีมข้ามค่าย เอง → ข้ามด่านรูปทรงงาน/ต้นทุนได้
+    assert.equal(router.planTeamPipeline({ ...base, parallelizable: false }, [opus, worker(40)], { team: true }, 'chat').enabled, true);
 });
 
 test('Gemini weekly limit + soft gate: นับ weekly ใน agyPoolBudget และงดทีมเมื่อ weekly ต่ำกว่าแผน', () => {

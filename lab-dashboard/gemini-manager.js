@@ -1412,6 +1412,23 @@ async function setApiKey(key) {
 // ── 🧠 Auto model: route via ai-router, then run with failover ───────────────
 const AUTO_MAX_ATTEMPTS = 8;
 
+// ── เดี่ยว + ตรวจ: ไฟล์ที่ผู้ลงมือแก้จริง (จาก audit snapshot ของงานนี้) ─────────────────
+// ตัดไฟล์ที่โปรแกรมอื่นแก้ระหว่างนั้น (log/state/output) ออก · เก็บไฟล์ที่เครื่องมือรายงานว่าแก้ หรือเป็นซอร์สโค้ด
+const REVIEW_NOISE_RE = /(?:\/node_modules\/|\/\.git\/|\/logs?\/|\/cron-logs\/|\/state\/|\/\.cache\/|\/outputs?\/|(?<!^)\/tmp\/|\.log$|\.jsonl$|\.pid$|\.lock$|\.sqlite3?(?:-\w+)?$|\.db(?:-\w+)?$)/i;
+const REVIEW_CODE_RE = /\.(?:js|mjs|cjs|ts|tsx|jsx|py|go|rs|sh|html|css|json|ya?ml|toml|ini|conf|service|md|sql)$/i;
+function collectChangedFilesForReview(sid) {
+    try {
+        const auditId = auditRunBySession.get(sid);
+        const r = auditId && audit._active ? audit._active.get(auditId) : null;
+        if (!r || !r.preSnapshot) return { files: [], diffText: '' };
+        const rec = audit.reconcileWorkspaceDiff(r.preSnapshot, r.toolTouches);
+        const files = rec.files.filter((f) => !REVIEW_NOISE_RE.test(f.path) && (!f.unreported || REVIEW_CODE_RE.test(f.path)));
+        return { files, diffText: rec.diffText || '' };
+    } catch (_) {
+        return { files: [], diffText: '' };
+    }
+}
+
 function executeAuto(params, onChunk, onDone) {
     const sid = resolveSessionId(params.sessionId);
     if (activeRuns.has(sid)) {
@@ -1443,6 +1460,9 @@ function executeAuto(params, onChunk, onDone) {
     let finished = false;
     let routedDecision = null;   // ผลการจัดเส้นทาง (ใช้บันทึกผลจริงเทียบกับที่ทำนาย)
     let observedSteps = 0;       // จำนวนขั้นตอน/เครื่องมือที่ใช้จริง (สูงสุดของทุกความพยายาม)
+    let runMode = 'single';      // single | solo-review | team (บันทึกผลจริงแยกตามโหมด)
+    let reviewMeta = null;       // ผลของผู้ตรวจ (โหมดเดี่ยว+ตรวจ)
+    let reviewStarted = false;
     const abort = () => {
         aborted = true;
         if (innerHandle) innerHandle.abort();
@@ -1501,7 +1521,9 @@ function executeAuto(params, onChunk, onDone) {
                     aborted: aborted || code === 130 || Boolean(job && job.status === 'aborted'),
                     model: job && job.model,
                     account: job && job.agyAccount,
-                    team: Boolean(routedDecision.teamPlan && routedDecision.teamPlan.enabled)
+                    team: Boolean(routedDecision.teamPlan && routedDecision.teamPlan.enabled),
+                    mode: runMode,
+                    review: reviewMeta
                 });
             } catch (e) {
                 console.error('[GeminiManager] noteOutcome failed:', e.message);
@@ -1623,7 +1645,7 @@ function executeAuto(params, onChunk, onDone) {
                     if (failed && job && !body.trim()) {
                         job.output += `❌ ${errText}${tried.length > 1 ? ` (ลองแล้ว ${tried.length} ตัว: ${tried.join(', ')})` : ''}`;
                     }
-                    finish(code, err, job || placeholder);
+                    finishOrReview(c, code, err, job || placeholder);
                 });
             } catch (err) {
                 aiRouter.recordFailure(c, { crashed: true, errorText: err.message });
@@ -1636,8 +1658,149 @@ function executeAuto(params, onChunk, onDone) {
             }
         };
 
+        // 🔍 เดี่ยว + ตรวจ: ผู้ลงมือเสร็จแล้ว → ผู้ตรวจ (read-only) ดูไฟล์ที่เปลี่ยนจริง → ผ่าน = จบ / ไม่ผ่าน = แก้ 1 รอบด้วยผู้สมัครระดับเต็ม
+        const finishOrReview = (c, code, err, job) => {
+            const rp = decision.reviewPlan;
+            const mode = params.mode || 'exec';
+            if (reviewStarted || !rp || !rp.enabled || code !== 0 || aborted || mode !== 'exec' || !job || job.status === 'aborted') {
+                return finish(code, err, job);
+            }
+            reviewStarted = true;
+            const changes = collectChangedFilesForReview(sid);
+            if (!changes.files.length) {
+                reviewMeta = { verdict: 'skipped', reason: 'no-file-changes' };
+                return finish(code, err, job);
+            }
+            runMode = 'solo-review';
+            const reviewStartedAt = Date.now();
+            const executorOutput = String(job.output || '').slice(job._routeBannerLen || 0);
+            // ให้ห้องยังอยู่ในสถานะ "กำลังทำงาน" ระหว่างตรวจ (UI + audit watchdog)
+            job.status = 'running';
+            job.finishedAt = null;
+            const pushThought = (text) => {
+                job.liveThought = { currentAction: text, thinking: text, steps: [], stepsCount: 0, timeline: [{ kind: 'status', text, ts: Date.now() }], engine: 'solo-review' };
+                try { onChunk('thought', job.liveThought); } catch (_) {}
+            };
+            const firstReviewer = rp.reviewers && rp.reviewers[0];
+            pushThought(`🔍 ผู้ตรวจ ${firstReviewer ? firstReviewer.label : ''} กำลังตรวจไฟล์ที่แก้ ${changes.files.length} ไฟล์...`);
+            let reviewHandle = null;
+            const abortReview = () => { aborted = true; if (reviewHandle) reviewHandle.abort(); };
+            activeRuns.set(sid, { abort: abortReview, job });
+            innerHandle = { abort: abortReview };
+            let history = [];
+            try { history = loadSessionMessagesSync(sid).slice(-6); } catch (_) {}
+            reviewHandle = crossTeam.runSoloReview({
+                decision,
+                prompt: params.prompt,
+                history,
+                cwd: job.cwd || params.cwd || PROJECTS_BASE,
+                mode,
+                executorLabel: c.label,
+                executorOutput,
+                changedFiles: changes.files,
+                diffText: changes.diffText,
+                allowRework: Array.isArray(rp.reworkCandidates) && rp.reworkCandidates.length > 0,
+                onThoughtEvent: (kind, text) => { if (text) pushThought(String(text)); }
+            });
+            reviewHandle.promise.then((rv) => {
+                const secs = ((Date.now() - reviewStartedAt) / 1000).toFixed(1);
+                const who = rv.reviewer ? rv.reviewer.label : 'ผู้ตรวจ';
+                if (rv.usage) job.tokenUsage = tokenUsageHelper.mergeTokenUsages(job.tokenUsage, rv.usage);
+                const append = (txt) => { job.output += txt; try { onChunk('stdout', txt); } catch (_) {} };
+                if (aborted || rv.aborted) {
+                    reviewMeta = { verdict: 'aborted' };
+                    job.status = 'aborted';
+                    activeRuns.delete(sid);
+                    return finish(130, 'aborted', job);
+                }
+                if (!rv.ok) {
+                    reviewMeta = { verdict: 'error', error: String(rv.error || '').slice(0, 120) };
+                    append(`\n\n> ⚠️ ผู้ตรวจทำงานไม่สำเร็จ (${String(rv.error || '').slice(0, 80)}) — ส่งงานตามที่ผู้ลงมือทำไว้\n`);
+                    job.status = 'completed';
+                    job.liveThought = null;
+                    job.finishedAt = Date.now();
+                    activeRuns.delete(sid);
+                    return finish(code, err, job);
+                }
+                reviewMeta = { verdict: rv.verdict, reviewer: rv.reviewer && rv.reviewer.model, files: changes.files.length, ms: Date.now() - reviewStartedAt, issues: rv.issues && rv.issues.length ? rv.issues.slice(0, 4) : undefined };
+                aiRouter.logDecision({ source: 'solo-review', prompt: params.prompt, decision, event: `review-${rv.verdict}`, extra: { executor: `${c.model}@${c.account}`, reviewer: rv.reviewer && `${rv.reviewer.model}@${rv.reviewer.account}`, files: changes.files.length, ms: Date.now() - reviewStartedAt, issues: rv.issues } });
+                if (rv.verdict !== 'rework') {
+                    const notes = String(rv.notes || '').trim();
+                    append(`\n\n---\n> 🔍 **ตรวจแล้วผ่าน** · ${who} (${secs}s · ${changes.files.length} ไฟล์)${notes ? `\n\n${notes}` : ''}\n`);
+                    job.status = 'completed';
+                    job.finishedAt = Date.now();
+                    job.liveThought = null;
+                    activeRuns.delete(sid);
+                    return finish(code, err, job);
+                }
+                // ❌ ไม่ผ่าน → แก้ 1 รอบด้วยผู้สมัครระดับเต็ม (ไต่ระดับจากผู้ลงมือที่เริ่มต่ำกว่า 1 ขั้น)
+                const rc = rp.reworkCandidates.find((x) => !aiRouter.isInCooldown(x)) || rp.reworkCandidates[0];
+                const issueTxt = (rv.issues || []).map((x) => `- ${x}`).join('\n');
+                const note = `\n\n---\n> 🔁 **ผู้ตรวจ (${who}) พบจุดต้องแก้** (${secs}s) → ส่งให้ **${rc.label}** แก้ 1 รอบ\n${issueTxt ? `\n${issueTxt}\n` : ''}\n`;
+                const prevOutput = job.output + note;
+                const prevUsage = job.tokenUsage;
+                try { onChunk('stdout', note); } catch (_) {}
+                const directive = [
+                    '[คำสั่งจากสมองกลาง — รอบแก้ไขหลังผู้ตรวจ (โหมดเดี่ยว+ตรวจ)]',
+                    `ผู้ลงมือก่อนหน้า (${c.label}) ทำงานตามคำสั่งด้านล่างไปแล้ว แต่ผู้ตรวจพบปัญหา ให้แก้เฉพาะจุดที่ระบุให้ครบ ห้ามเขียนส่วนที่ถูกแล้วใหม่ทั้งหมด`,
+                    issueTxt ? `ปัญหาที่พบ:\n${issueTxt}` : '',
+                    rv.fixInstructions ? `วิธีแก้ที่ผู้ตรวจแนะนำ:\n${rv.fixInstructions}` : '',
+                    `ไฟล์ที่ถูกแก้ในรอบแรก:\n${changes.files.slice(0, 30).map((f) => `- ${f.path}`).join('\n')}`,
+                    `สรุปจากผู้ลงมือรอบแรก (ตัดย่อ):\n${executorOutput.slice(-3000)}`,
+                    'เมื่อแก้เสร็จ ตรวจ syntax/เทสต์ที่เกี่ยวข้อง แล้วสรุปให้ผู้ใช้สั้นๆ ว่าแก้อะไรเพิ่ม',
+                    '[จบคำสั่งสมองกลาง]'
+                ].filter(Boolean).join('\n\n');
+                activeRuns.delete(sid);
+                let reworkJob = null;
+                try {
+                    innerHandle = executePrompt({
+                        ...params,
+                        jobId,
+                        model: rc.model,
+                        agyAccount: rc.engine === 'agy' ? rc.account : null,
+                        routeBanner: '',
+                        routerDirective: [params.routerDirective, directive].filter(Boolean).join('\n\n'),
+                        deferPersist: true,
+                        fromRecovery: Boolean(params.fromRecovery),
+                        freshConversation: false,
+                        isAuto: true,
+                        attempts: [...tried, `${rc.model}@${rc.account}`]
+                    }, (type, payload) => {
+                        if (type === 'thought' && payload && typeof payload === 'object') observedSteps = Math.max(observedSteps, payload.stepsCount || 0);
+                        if (type === 'stderr' && rc.engine !== 'deepseek') return;
+                        onChunk(type, payload);
+                    }, (code2, err2) => {
+                        const j2 = lastJobs.get(sid) || reworkJob;
+                        if (j2) j2.tokenUsage = tokenUsageHelper.mergeTokenUsages(prevUsage, j2.tokenUsage);
+                        reviewMeta = { ...reviewMeta, rework: { model: rc.model, ok: code2 === 0 } };
+                        finish(code2, err2, j2 || job);
+                    });
+                    reworkJob = lastJobs.get(sid);
+                    if (reworkJob && reworkJob !== job) {
+                        // ต่อผลรอบแรก + ผลตรวจไว้ข้างหน้า และนับเป็น "banner" เพื่อให้ตัวรันรู้ว่ายังไม่มีคำตอบของรอบแก้ไข
+                        reworkJob.output = prevOutput + String(reworkJob.output || '');
+                        reworkJob._routeBannerLen = reworkJob.output.length;
+                    }
+                } catch (e2) {
+                    job.output = prevOutput + `\n> ⚠️ เริ่มรอบแก้ไขไม่สำเร็จ (${e2.message}) — กรุณาสั่งแก้ต่อเอง\n`;
+                    job.status = 'completed';
+                    job.finishedAt = Date.now();
+                    reviewMeta = { ...reviewMeta, rework: { model: rc.model, ok: false, error: e2.message } };
+                    finish(code, err, job);
+                }
+            }).catch((e) => {
+                reviewMeta = { verdict: 'error', error: e.message };
+                job.status = 'completed';
+                job.liveThought = null;
+                job.finishedAt = Date.now();
+                activeRuns.delete(sid);
+                finish(code, err, job);
+            });
+        };
+
         // 🤝 Cross-Provider Multi-Agent Pipeline (Architect Opus/Neon → Workers Gemini G1+G2 → Reviewer Opus/Neon)
         if (decision.teamPlan && decision.teamPlan.enabled) {
+            runMode = 'team';
             let safeCwd = PROJECTS_BASE;
             if (params.cwd && fs.existsSync(params.cwd)) {
                 safeCwd = params.cwd;
@@ -1712,7 +1875,10 @@ function executeAuto(params, onChunk, onDone) {
                 cwd: safeCwd,
                 history: priorHistory,
                 job: teamJob,
-                onChunk,
+                onChunk: (type, payload) => {
+                    if (type === 'thought' && payload && typeof payload === 'object') observedSteps = Math.max(observedSteps, payload.stepsCount || 0);
+                    onChunk(type, payload);
+                },
                 onDone: (code, err, meta) => {
                     activeRuns.delete(sid);
                     teamJob.liveThought = null;
@@ -1721,6 +1887,7 @@ function executeAuto(params, onChunk, onDone) {
                     if (code !== 0 && !aborted && meta && meta.canFallbackSingle && decision.candidates.length > 0) {
                         const warn = `\n\n> ⚠️ ทีมข้ามค่ายเริ่มด่านวางแผนไม่สำเร็จ (${String(err || '').slice(0, 90)}) — สลับไปรันแบบเอเยนต์เดี่ยวอัตโนมัติ...\n\n`;
                         onChunk('stdout', warn);
+                        runMode = 'single';
                         return runAttempt(0, 'สลับเป็นโหมดเดี่ยว (ทีมข้ามค่ายไม่พร้อม)');
                     }
                     teamJob.status = code === 130 ? 'aborted' : (code === 0 ? 'completed' : 'error');
@@ -2226,7 +2393,7 @@ function executePrompt({ sessionId = null, jobId = null, prompt, images = [], mo
                 const cost = typeof obj.total_cost_usd === 'number' ? `$${obj.total_cost_usd.toFixed(4)}` : '';
                 pushClaudeEvent('status', `completed turns=${obj.num_turns || 1}${dur ? ' time=' + dur : ''}${cost ? ' cost=' + cost : ''}`);
                 emitClaudeThought('เสร็จสิ้นการประมวลผล', true);
-                if (!emittedTextFromDeltas && job.output.length <= (routeBanner || '').length && typeof obj.result === 'string' && obj.result) {
+                if (!emittedTextFromDeltas && job.output.length <= (job._routeBannerLen ?? (routeBanner || '').length) && typeof obj.result === 'string' && obj.result) {
                     job.output += obj.result;
                     onChunk('stdout', obj.result);
                 }

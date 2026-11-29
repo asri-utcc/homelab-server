@@ -22,6 +22,7 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const est = require('./difficulty-estimator');
+const quality = require('./router-quality');
 
 const HOME_DIR = os.homedir();
 const AGY_BIN = process.env.AGY_BIN || path.join(HOME_DIR, '.local/bin/agy');
@@ -42,6 +43,13 @@ const DEFAULT_CONFIG = Object.freeze({
     crossTeamAllowNeonWorkers: false,    // false = reserve Neon for Architect & xhigh/#สูงมาก
     crossTeamMaxReworkRounds: 1,         // 0..2
     crossTeamMinWorkerQuotaPct: 20,      // 5..60 (%)
+    crossTeamMinSubtasks: 3,             // 2..6 ทีมเปิดเองเฉพาะงานที่ตัวคัดงานบอกว่าแบ่งได้อิสระอย่างน้อยกี่ส่วน
+    teamEstCostPct: 25,                  // 5..60 (%) ต้นทุนงานทีม 1 งานโดยประมาณ (% ของรอบ 5 ชม.) — จากเหตุการณ์ 2026-11-27
+    // เดี่ยว + ตรวจ (Solo + Review) และการไต่ระดับ
+    soloReviewEnabled: true,             // งานโค้ดระดับสูง: ผู้ลงมือคนเดียว + ผู้ตรวจ 1 รอบ (แทนการแตกทีม)
+    soloReviewMinComplexity: 65,         // 40..95 (ย้อนจำลอง log จริง: 65 ครอบคลุมงานที่เคยแตกทีม 57/73 โดยเพิ่มค่าตรวจให้งานเดี่ยวเดิมแค่ 15 งาน)
+    executorStepDown: true,              // เมื่อมีผู้ตรวจ → ให้ผู้ลงมือเริ่มต่ำกว่าระดับงาน 1 ขั้น (ผู้ตรวจ/รอบแก้ไขใช้ระดับเต็ม)
+    qualityLearning: true,               // ใช้สัญญาณ 👍/👎 และ "ยังไม่ได้/แก้ใหม่" ยกระดับห้องนั้น + หักคะแนนโมเดลที่พลาดบ่อย
     // Quota & Gemini Weekly
     geminiUseWeeklyLimit: true,          // include Gemini weekly alongside 5h
     geminiWeeklySoftGate: true,          // suppress auto cross-team if Gemini weekly behind pace
@@ -84,6 +92,12 @@ function sanitizeConfig(raw, base = DEFAULT_CONFIG) {
         crossTeamAllowNeonWorkers: src.crossTeamAllowNeonWorkers !== undefined ? Boolean(src.crossTeamAllowNeonWorkers) : Boolean(b.crossTeamAllowNeonWorkers),
         crossTeamMaxReworkRounds: clampConfigInt(src.crossTeamMaxReworkRounds !== undefined ? src.crossTeamMaxReworkRounds : b.crossTeamMaxReworkRounds, 0, 2, DEFAULT_CONFIG.crossTeamMaxReworkRounds),
         crossTeamMinWorkerQuotaPct: clampConfigInt(src.crossTeamMinWorkerQuotaPct !== undefined ? src.crossTeamMinWorkerQuotaPct : b.crossTeamMinWorkerQuotaPct, 5, 60, DEFAULT_CONFIG.crossTeamMinWorkerQuotaPct),
+        crossTeamMinSubtasks: clampConfigInt(src.crossTeamMinSubtasks !== undefined ? src.crossTeamMinSubtasks : b.crossTeamMinSubtasks, 2, 6, DEFAULT_CONFIG.crossTeamMinSubtasks),
+        teamEstCostPct: clampConfigInt(src.teamEstCostPct !== undefined ? src.teamEstCostPct : b.teamEstCostPct, 5, 60, DEFAULT_CONFIG.teamEstCostPct),
+        soloReviewEnabled: src.soloReviewEnabled !== undefined ? Boolean(src.soloReviewEnabled) : Boolean(b.soloReviewEnabled),
+        soloReviewMinComplexity: clampConfigInt(src.soloReviewMinComplexity !== undefined ? src.soloReviewMinComplexity : b.soloReviewMinComplexity, 40, 95, DEFAULT_CONFIG.soloReviewMinComplexity),
+        executorStepDown: src.executorStepDown !== undefined ? Boolean(src.executorStepDown) : Boolean(b.executorStepDown),
+        qualityLearning: src.qualityLearning !== undefined ? Boolean(src.qualityLearning) : Boolean(b.qualityLearning),
         geminiUseWeeklyLimit: src.geminiUseWeeklyLimit !== undefined ? Boolean(src.geminiUseWeeklyLimit) : Boolean(b.geminiUseWeeklyLimit),
         geminiWeeklySoftGate: src.geminiWeeklySoftGate !== undefined ? Boolean(src.geminiWeeklySoftGate) : Boolean(b.geminiWeeklySoftGate),
         fiveHourConservePct,
@@ -852,9 +866,13 @@ async function buildCandidates(cls, { hasImages = false, sessionAccount = null, 
     const deepseekInfo = (quotas.g1 && quotas.g1.deepseek) || (provQuotas && provQuotas.deepseek) || null;
     const claudeWebInfo = (quotas.g1 && quotas.g1.claudeWeb) || (provQuotas && provQuotas.claudeWeb) || null;
 
+    const cfg = getConfig();
+    const orchestratorCostPct = quality.estimateCostPct('orchestrator', { teamRefPct: cfg.teamEstCostPct });
     const subs = [];
     const consider = (family, base, budget) => {
         if (!budget || budget.remainingPct <= MIN_THRESHOLD) return;
+        // Orchestrator แตกทีมในตัว (กิน ~20% ของรอบ 5 ชม.) → ต้องมีโควตาเหลือพอหลังหักต้นทุนงานนี้
+        if (family.requires === 'parallel' && budget.remainingPct - orchestratorCostPct < cfg.crossTeamMinWorkerQuotaPct) return;
         if (modeOverride) budget = { ...budget, mode: modeOverride };
         const effort = pickEffort(family, tier, budget.mode);
         const model = family.model || `${family.prefix}${effort}`;
@@ -866,10 +884,14 @@ async function buildCandidates(cls, { hasImages = false, sessionAccount = null, 
             sticky: family.engine === 'agy' && sessionAccount && base.account === sessionAccount,
             load: recentLoad(poolKey(cand))
         });
-        subs.push({ ...cand, family: family.id, nativeTeam: Boolean(family.nativeTeam), effort, remainingPct: budget.remainingPct, budget, score: score.total, scoreParts: score.parts });
+        // เรียนรู้จากผลจริง: ตระกูลที่ล้ม/โดน 👎 บ่อยเกินเกณฑ์ → หักคะแนน
+        const qPenalty = cfg.qualityLearning ? quality.penaltyFor(model) : 0;
+        const total = Number((score.total - qPenalty).toFixed(1));
+        subs.push({ ...cand, family: family.id, nativeTeam: Boolean(family.nativeTeam), effort, remainingPct: budget.remainingPct, budget, score: total, scoreParts: qPenalty ? { ...score.parts, quality: -qPenalty } : score.parts });
     };
 
-    const bigParallel = Boolean(cls.parallelizable) && (cls.complexity || 0) >= 70;
+    // งานใหญ่ที่แบ่งได้จริง (ตัวคัดงานบอกว่าแยกอิสระได้ ≥ crossTeamMinSubtasks ส่วน) และไม่ใช่แค่ข้อความยืนยันสั้นๆ
+    const bigParallel = isTeamShaped(cls, cfg) && (cls.complexity || 0) >= 70;
     for (const family of activeFamilies()) {
         if (family.requires === 'parallel' && !bigParallel) continue;
         if (family.engine === 'agy') {
@@ -1226,6 +1248,12 @@ function pickCrossRoleQueue(candidates, { tier = 'high' } = {}) {
         .map((x) => x.c);
 }
 
+/** งานที่ "แบ่งงานกันทำได้จริง" ตามตัวคัดงาน — ใช้ตัดสินทั้งทีมข้ามค่ายและ Orchestrator */
+function isTeamShaped(cls, cfg = getConfig()) {
+    if (!cls || cls.confirmationOnly) return false;
+    return Boolean(cls.parallelizable) && (cls.subtasks || 0) >= (cfg.crossTeamMinSubtasks || 3);
+}
+
 /**
  * สร้างแผนทีมข้ามค่าย: เปิดใช้เมื่อเป็นงานซับซ้อน >= crossTeamMinComplexity (ค่าเริ่มต้น 85)
  * และผ่านเกณฑ์โควตา/Weekly Gate หรือเมื่อบังยีระบุแท็ก #ทีมข้ามค่าย (และปิดเมื่อระบุ #เดี่ยว)
@@ -1263,6 +1291,11 @@ function planTeamPipeline(cls, candidates, overrides = {}, source = 'chat') {
     );
 
     const isDeepWork = cls.type === 'code' || cls.type === 'analysis';
+    // ด่านต้นทุน: งานทีม 1 งานกินโควตา ~teamEstCostPct% → บัญชี Worker ที่ดีที่สุดต้องเหลือพอหลังหักแล้วยังไม่ต่ำกว่าเกณฑ์
+    const teamCostPct = cfg.teamEstCostPct;
+    const bestWorkerPct = workerAccounts.reduce((m, w) => Math.max(m, w.remainingPct ?? 0), 0);
+    const affordable = bestWorkerPct - teamCostPct >= cfg.crossTeamMinWorkerQuotaPct;
+    const teamShaped = isTeamShaped(cls, cfg);
     const autoEligible = source === 'chat'
         && cfg.crossTeamEnabled
         && isDeepWork
@@ -1271,13 +1304,19 @@ function planTeamPipeline(cls, candidates, overrides = {}, source = 'chat') {
         && workerAccounts.length > 0
         && hasQuotaForTeam
         && !weeklyBlocked
+        && teamShaped
+        && affordable
         && (cls.complexity || 0) >= cfg.crossTeamMinComplexity;
 
     const enabled = Boolean((overrides.team || autoEligible) && roleQueue.length > 0);
     if (!enabled) {
         let reason = `งานไม่ถึงเกณฑ์ทีมข้ามค่าย (${cls.complexity || 0}/${cfg.crossTeamMinComplexity}) รันตัวเดียวเพื่อความเร็ว`;
+        const bigEnough = (cls.complexity || 0) >= cfg.crossTeamMinComplexity;
         if (weeklyBlocked) reason = 'Gemini Weekly ต่ำกว่าแผน — งดทีมข้ามค่ายอัตโนมัติเพื่อถนอมโควตา';
         else if (!hasQuotaForTeam && workerAccounts.length > 0) reason = `โควตา Worker เหลือต่ำกว่า ${cfg.crossTeamMinWorkerQuotaPct}% — รันตัวเดียวเพื่อประหยัดโควตา`;
+        else if (bigEnough && cls.confirmationOnly) reason = 'เป็นคำสั่งยืนยัน/ทำต่อสั้นๆ — ไม่แตกทีมใหม่ (ใช้เดี่ยว+ตรวจแทน)';
+        else if (bigEnough && !teamShaped) reason = `งานไม่ได้แบ่งเป็นส่วนอิสระ ≥${cfg.crossTeamMinSubtasks} ส่วน — ทำคนเดียวคุ้มกว่า`;
+        else if (bigEnough && workerAccounts.length > 0 && !affordable) reason = `โควตา Worker สูงสุด ${bestWorkerPct}% ไม่พอค่างานทีม ~${teamCostPct}% (+สำรอง ${cfg.crossTeamMinWorkerQuotaPct}%) — รันตัวเดียว`;
         return { enabled: false, reason, architects: [], reviewers: [], workerAccounts, maxParallelWorkers: 1 };
     }
 
@@ -1287,7 +1326,8 @@ function planTeamPipeline(cls, candidates, overrides = {}, source = 'chat') {
 
     return {
         enabled: true,
-        reason: overrides.team ? 'เปิดใช้ตามแท็ก #ทีมข้ามค่าย' : `งานซับซ้อน (${cls.complexity}/100 · เกณฑ์ ≥${cfg.crossTeamMinComplexity} · ${TIER_TH[tier] || tier})`,
+        reason: overrides.team ? 'เปิดใช้ตามแท็ก #ทีมข้ามค่าย' : `งานซับซ้อนที่แบ่งได้ ${cls.subtasks || '?'} ส่วน (${cls.complexity}/100 · เกณฑ์ ≥${cfg.crossTeamMinComplexity} · ${TIER_TH[tier] || tier} · ต้นทุน ~${teamCostPct}% ของ 5 ชม.)`,
+        estCostPct: teamCostPct,
         architects: roleQueue,
         reviewers: roleQueue,
         workerAccounts,
@@ -1416,6 +1456,57 @@ function resolveClaudeEffortOverride(text, cfg = getConfig()) {
 }
 
 /**
+ * แผน "เดี่ยว + ตรวจ" (Solo + Review)
+ * ข้อมูลจริง 20–29 พ.ย.: งานทีมใช้ token ใหม่ ~36 เท่าของงานเดี่ยว แต่สำเร็จพอๆ กัน (97% vs 98%)
+ * → งานโค้ดยากที่แบ่งไม่ได้จริง ให้คนเดียวทำ แล้วให้ตัวเก่ง (Opus/Neon) ตรวจ diff ครั้งเดียว
+ *    ผู้ลงมือเริ่มต่ำกว่าระดับงาน 1 ขั้น (ผู้ตรวจเป็นตาข่ายนิรภัย) · ถ้าต้องแก้ → รอบแก้ไขใช้ผู้สมัครระดับเต็ม (ไต่ระดับ)
+ */
+async function planSoloReview(cls, fullCandidates, overrides = {}, source = 'chat', { hasImages = false, sessionAccount = null, claudeEffortOverride = null } = {}) {
+    const cfg = getConfig();
+    const tierIdx = TIERS.indexOf(cls.tier);
+    if (!cfg.soloReviewEnabled) return { enabled: false, reason: 'ปิดโหมดเดี่ยว+ตรวจในตั้งค่า' };
+    if (source !== 'chat') return { enabled: false, reason: 'ใช้เฉพาะแชท' };
+    if (overrides.single) return { enabled: false, reason: 'ผู้ใช้ระบุ #เดี่ยว' };
+    if (cls.type !== 'code') return { enabled: false, reason: 'ไม่ใช่งานแก้โค้ด' };
+    if (tierIdx < 2 || (cls.complexity || 0) < cfg.soloReviewMinComplexity) return { enabled: false, reason: 'งานไม่ยากพอให้คุ้มค่าตรวจ' };
+    const top = fullCandidates[0];
+    if (!top || top.paid || top.nativeTeam) return { enabled: false, reason: 'ผู้สมัครอันดับแรกไม่เหมาะ' };
+
+    const isCritical = (c) => (c.budget && c.budget.mode === 'critical') || (typeof c.remainingPct === 'number' && c.remainingPct < 10);
+    const reviewers = pickCrossRoleQueue(fullCandidates, { tier: cls.tier })
+        .filter((c) => !c.paid && !isCritical(c))
+        .map((c) => {
+            // ผู้ตรวจอ่าน diff + รันเช็ก ไม่ต้องคิดหนักเท่าผู้ลงมือ → Claude Code ใช้ medium (สูงมาก → high) เว้นผู้ใช้บังคับเอง
+            if (c.engine !== 'claude-code' || claudeEffortOverride) return c;
+            const eff = cls.tier === 'xhigh' ? 'high' : 'medium';
+            const model = `${parseClaudeCodeModel(c.model).base}-${eff}`;
+            return { ...c, model, effort: eff, label: modelLabel(model) };
+        })
+        .slice(0, 4);
+    if (!reviewers.length) return { enabled: false, reason: 'ไม่มีผู้ตรวจที่โควตาพอ' };
+
+    let executorCandidates = null;
+    let executorTier = cls.tier;
+    if (cfg.executorStepDown && !overrides.escalated && !overrides.tier) {
+        executorTier = TIERS[Math.max(1, tierIdx - 1)];
+        if (executorTier !== cls.tier) {
+            executorCandidates = applyClaudeEffort(await buildCandidates({ ...cls, tier: executorTier }, { hasImages, sessionAccount, modeOverride: overrides.mode || null }), claudeEffortOverride);
+        }
+    }
+    const reworkCandidates = fullCandidates.filter((c) => !c.paid && !c.nativeTeam).slice(0, 4);
+    return {
+        enabled: true,
+        reason: `งานโค้ด${TIER_TH[cls.tier] || cls.tier} ${cls.complexity}/100 ที่ไม่แตกทีม → ทำคนเดียว + ตรวจ 1 รอบ`,
+        tier: cls.tier,
+        executorTier,
+        executorCandidates,
+        reviewers,
+        reworkCandidates,
+        estCostPct: quality.estimateCostPct('review', { teamRefPct: cfg.teamEstCostPct })
+    };
+}
+
+/**
  * @param {object} opts
  * @param {string} opts.prompt
  * @param {boolean} [opts.hasImages]
@@ -1449,10 +1540,36 @@ async function routeTask({ prompt, hasImages = false, source = 'chat', minLevel 
     if (teamTag) overrides.team = true;
     if (singleTag) overrides.single = true;
 
+    const cfg = getConfig();
+    // ข้อความยืนยัน/ทำต่อสั้นๆ ("ทำเลย", "ต่อเลย", "เลือกแบบ C") รับประเภท+ความยากจากรอบก่อนได้ แต่ไม่รับสิทธิ์แตกทีมใหม่
+    if (cls.continuation && (cls.continuation.inherited || (cls.continuation.applied && text.trim().length <= 120))) {
+        cls = { ...cls, confirmationOnly: true };
+    }
+
+    // วงจรป้อนกลับ: ข้อความนี้บอกว่างานก่อนหน้า "ยังไม่ได้ / แก้ใหม่" หรือ "ได้แล้ว ขอบคุณ" → บันทึก + ยกระดับห้องนี้
+    if (source === 'chat' && sessionId && cfg.qualityLearning) {
+        const fb = quality.detectFeedback(text);
+        if (fb) quality.recordQuality({ sessionId, quality: fb, source: 'implicit' });
+        const level = quality.getEscalation(sessionId);
+        if (level > 0 && !tierTag) {
+            const idx = Math.max(0, TIERS.indexOf(cls.tier));
+            const up = TIERS[Math.min(TIERS.length - 1, idx + level)];
+            overrides.escalated = level;
+            if (up !== cls.tier) cls = { ...cls, tier: up, type: cls.type === 'quick' ? 'chat' : cls.type, escalatedFrom: cls.tier };
+        }
+    }
+
     const claudeEffortOverride = resolveClaudeEffortOverride(text);
     if (claudeEffortOverride) overrides.claudeEffort = claudeEffortOverride;
-    const candidates = applyClaudeEffort(await buildCandidates(cls, { hasImages, sessionAccount, modeOverride: overrides.mode || null }), claudeEffortOverride);
-    const teamPlan = planTeamPipeline(cls, candidates, overrides, source);
+    const fullCandidates = applyClaudeEffort(await buildCandidates(cls, { hasImages, sessionAccount, modeOverride: overrides.mode || null }), claudeEffortOverride);
+    const teamPlan = planTeamPipeline(cls, fullCandidates, overrides, source);
+
+    // เดี่ยว + ตรวจ: งานโค้ดระดับสูงที่ไม่แตกทีม → ผู้ลงมือคนเดียว (เริ่มต่ำกว่าระดับงาน 1 ขั้น) + ผู้ตรวจ 1 รอบ + แก้ 1 รอบด้วยระดับเต็ม
+    let candidates = fullCandidates;
+    const reviewPlan = teamPlan.enabled ? { enabled: false } : await planSoloReview(cls, fullCandidates, overrides, source, { hasImages, sessionAccount, claudeEffortOverride });
+    if (reviewPlan.enabled && reviewPlan.executorCandidates && reviewPlan.executorCandidates.length) {
+        candidates = reviewPlan.executorCandidates;
+    }
     const chosen = candidates[0] || null;
     const subagents = teamPlan.enabled ? null : planSubagents(cls, chosen);
     if (!teamPlan.enabled) notePick(chosen);
@@ -1465,6 +1582,7 @@ async function routeTask({ prompt, hasImages = false, source = 'chat', minLevel 
         chosen,
         subagents,
         teamPlan,
+        reviewPlan: reviewPlan.enabled ? { ...reviewPlan, executorCandidates: undefined } : { enabled: false, reason: reviewPlan.reason },
         promptSnippet: text.slice(0, 120),
         tookMs: Date.now() - startedAt
     };
@@ -1504,6 +1622,11 @@ function formatBanner(decision, chosen, note = '') {
     if (decision.overrides && decision.overrides.tier) tags.push(`#${TIER_TH[decision.overrides.tier]}`);
     if (decision.overrides && decision.overrides.mode) tags.push({ surge: '#เต็มที่', boost: '#ฟุ่มเฟือย', conserve: '#ประหยัด', critical: '#ประหยัดสุด' }[decision.overrides.mode] || '');
     if (decision.overrides && decision.overrides.claudeEffort) tags.push(`#effort-${decision.overrides.claudeEffort}`);
+    if (decision.overrides && decision.overrides.escalated) tags.push(`⤴️ ยกระดับ +${decision.overrides.escalated} (งานก่อนหน้ายังไม่ผ่าน)`);
+    if (decision.reviewPlan && decision.reviewPlan.enabled) {
+        const rv = decision.reviewPlan.reviewers && decision.reviewPlan.reviewers[0];
+        tags.push(`🔍 เดี่ยว+ตรวจ${rv ? ` (ผู้ตรวจ ${rv.label})` : ''}`);
+    }
     const why = cls.reason ? `: ${cls.reason}` : '';
     const hm = est.formatMinutes(cls.humanMinutes);
     const diff = `ยาก ${cls.complexity}/100${hm ? ` (≈${hm})` : ''}${cls.continuation && (cls.continuation.inherited || cls.continuation.applied) ? ' ↩ต่อเนื่อง' : ''}`;
@@ -1606,7 +1729,10 @@ function logDecision({ source, prompt, decision, event = 'route', extra = {} }) 
         chosen: decision && decision.chosen ? { model: decision.chosen.model, account: decision.chosen.account, remainingPct: decision.chosen.remainingPct, budget: decision.chosen.budget && decision.chosen.budget.mode, score: decision.chosen.score } : null,
         candidates: decision && Array.isArray(decision.candidates) ? decision.candidates.slice(0, 8).map((c) => `${c.model}@${c.account}${c.score !== undefined ? '=' + c.score : ''}`) : undefined,
         subagents: decision && decision.subagents ? decision.subagents : undefined,
-        teamPlan: tp && tp.enabled ? { enabled: true, reason: tp.reason, architect: tp.architects[0] && `${tp.architects[0].model}@${tp.architects[0].account}`, reviewer: tp.reviewers[0] && `${tp.reviewers[0].model}@${tp.reviewers[0].account}` } : undefined,
+        teamPlan: tp && tp.enabled ? { enabled: true, reason: tp.reason, estCostPct: tp.estCostPct, architect: tp.architects[0] && `${tp.architects[0].model}@${tp.architects[0].account}`, reviewer: tp.reviewers[0] && `${tp.reviewers[0].model}@${tp.reviewers[0].account}` } : (tp && tp.reason ? { enabled: false, reason: tp.reason } : undefined),
+        reviewPlan: decision && decision.reviewPlan && decision.reviewPlan.enabled
+            ? { enabled: true, executorTier: decision.reviewPlan.executorTier, tier: decision.reviewPlan.tier, reviewer: decision.reviewPlan.reviewers[0] && `${decision.reviewPlan.reviewers[0].model}@${decision.reviewPlan.reviewers[0].account}`, rework: decision.reviewPlan.reworkCandidates[0] && decision.reviewPlan.reworkCandidates[0].model }
+            : undefined,
         overrides: decision && decision.overrides && Object.keys(decision.overrides).length ? decision.overrides : undefined,
         tookMs: decision && decision.tookMs,
         ...extra
@@ -1630,7 +1756,7 @@ async function readLog(limit = 100) {
  * เรียกตอนงานจบ (gemini-manager.finish)
  * @param {object} o  { sessionId, decision, steps, durationMs, ok, aborted, model, account, team }
  */
-function noteOutcome({ sessionId = null, decision = null, steps = 0, durationMs = 0, ok = true, aborted = false, model = null, account = null, team = false } = {}) {
+function noteOutcome({ sessionId = null, decision = null, steps = 0, durationMs = 0, ok = true, aborted = false, model = null, account = null, team = false, mode = null, review = null } = {}) {
     if (!decision || !decision.classification) return null;
     const cls = decision.classification;
     // ไม่นับงานที่ถูกยกเลิก/พังทันที (ไม่ได้ทำงานจริง) เป็นความยากที่สังเกตได้
@@ -1649,9 +1775,12 @@ function noteOutcome({ sessionId = null, decision = null, steps = 0, durationMs 
             classifier: cls.source
         },
         observed: { steps, durationMs, complexity: obs, counted: meaningful },
-        ok: Boolean(ok), aborted: Boolean(aborted), team: Boolean(team), model, account
+        ok: Boolean(ok), aborted: Boolean(aborted), team: Boolean(team), model, account,
+        mode: mode || (team ? 'team' : 'single'),
+        review: review || undefined
     };
     fsp.appendFile(OUTCOMES_FILE, JSON.stringify(entry) + '\n').catch(() => {});
+    if (sessionId) quality.noteLastOutcome(sessionId, entry);
     return entry;
 }
 
@@ -1697,6 +1826,11 @@ async function calibrationReport(limit = 2000) {
 
 module.exports = {
     AUTO_MODEL_ID,
+    planSoloReview,
+    isTeamShaped,
+    quality,
+    recordFeedback: (opts) => quality.recordQuality({ ...(opts || {}), source: 'explicit' }),
+    qualityReport: () => ({ stats: quality.qualityStats(), cost: quality.auditCostMedians(), estCostPct: { team: quality.estimateCostPct('team', { teamRefPct: getConfig().teamEstCostPct }), orchestrator: quality.estimateCostPct('orchestrator', { teamRefPct: getConfig().teamEstCostPct }), review: quality.estimateCostPct('review', { teamRefPct: getConfig().teamEstCostPct }), single: quality.estimateCostPct('single', { teamRefPct: getConfig().teamEstCostPct }) } }),
     CLAUDE_CODE_EFFORTS,
     parseClaudeCodeModel,
     applyClaudeEffort,

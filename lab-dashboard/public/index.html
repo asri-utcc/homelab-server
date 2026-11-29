@@ -1610,6 +1610,46 @@
               </div>
             </div>
 
+            <!-- Part 1b: Solo + Review / Learning -->
+            <div class="card" data-hud="panel">
+              <div class="brain-grid">
+                <div>
+                  <label for="brain-ct-min-subtasks" class="brain-label">แตกทีมเฉพาะงานที่แบ่งได้อย่างน้อย (ส่วน)</label>
+                  <input type="number" id="brain-ct-min-subtasks" class="input" min="2" max="6" step="1" value="3" autocomplete="off" data-lpignore="true" />
+                  <small class="brain-hint">สมองกลางตัดสินเอง · คำสั่งยืนยันสั้นๆ ไม่แตกทีม</small>
+                </div>
+                <div>
+                  <label for="brain-team-cost" class="brain-label">ต้นทุนงานทีม 1 งาน (% ของรอบ 5 ชม.)</label>
+                  <input type="number" id="brain-team-cost" class="input" min="5" max="60" step="1" value="25" autocomplete="off" data-lpignore="true" />
+                  <small class="brain-hint">แตกทีมเมื่อบัญชี Worker เหลือ ≥ ค่านี้ + ขั้นต่ำโควตา Worker</small>
+                </div>
+              </div>
+                <label class="warp-switch">
+                  <input type="checkbox" id="brain-solo-review" />
+                  <span class="warp-switch__track" aria-hidden="true"></span>
+                  <span class="warp-switch__text">
+                    <strong>🔍 เดี่ยว + ตรวจ (แทนการแตกทีม)</strong>
+                    <small>งานโค้ดระดับสูง: ผู้ลงมือคนเดียว + Opus/Neon ตรวจไฟล์ที่แก้ 1 รอบ · ไม่ผ่าน = แก้ 1 รอบด้วยโมเดลระดับเต็ม</small>
+                  </span>
+                </label>
+                <label class="warp-switch">
+                  <input type="checkbox" id="brain-step-down" />
+                  <span class="warp-switch__track" aria-hidden="true"></span>
+                  <span class="warp-switch__text">
+                    <strong>ผู้ลงมือเริ่มต่ำกว่าระดับงาน 1 ขั้น (เมื่อมีผู้ตรวจ)</strong>
+                    <small>ประหยัดโควตา — ผู้ตรวจเป็นตาข่ายนิรภัย รอบแก้ไขไต่กลับไปใช้ระดับเต็ม</small>
+                  </span>
+                </label>
+                <label class="warp-switch">
+                  <input type="checkbox" id="brain-quality-learning" />
+                  <span class="warp-switch__track" aria-hidden="true"></span>
+                  <span class="warp-switch__text">
+                    <strong>เรียนรู้จาก 👍/👎 และ "ยังไม่ได้ / แก้ใหม่"</strong>
+                    <small>ห้องที่งานยังไม่ผ่าน → งานถัดไปขยับระดับขึ้น · โมเดลที่พลาดบ่อยถูกหักคะแนน</small>
+                  </span>
+                </label>
+            </div>
+
             <!-- Part 2: Quota & Economy Guard -->
             <div class="card" data-hud="panel">
               <div class="card__head">

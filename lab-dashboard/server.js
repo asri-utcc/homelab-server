@@ -2715,6 +2715,19 @@ const server = http.createServer(async (req, res) => {
                 history: Array.isArray(body.history) ? body.history.slice(-6).map((m) => ({ role: m && m.role, content: String((m && m.content) || '').slice(0, 4000) })) : []
             }));
         }
+        // 👍/👎 จากหน้าแชท → ผูกกับงานล่าสุดของห้อง (ใช้ยกระดับห้อง + หักคะแนนโมเดลที่พลาดบ่อย)
+        if (req.method === 'POST' && p === '/api/ai-router/feedback') {
+            const body = await readJsonBody(req);
+            const rating = String(body.rating || '').toLowerCase();
+            if (!body.sessionId || !['good', 'bad'].includes(rating)) {
+                return sendJson(res, 400, { ok: false, error: 'need sessionId and rating good|bad' });
+            }
+            const rec = aiRouter.recordFeedback({ sessionId: String(body.sessionId).slice(0, 80), quality: rating, jobId: body.jobId ? String(body.jobId).slice(0, 80) : null, refTs: body.timestamp || null });
+            return sendJson(res, rec ? 200 : 404, rec ? { ok: true, record: rec } : { ok: false, error: 'ไม่พบงานล่าสุดของห้องนี้ให้ผูกคะแนน' });
+        }
+        if (p === '/api/ai-router/quality') {
+            return sendJson(res, 200, { ok: true, ...aiRouter.qualityReport() });
+        }
         if (p === '/api/ai-router/calibration') {
             return sendJson(res, 200, await aiRouter.calibrationReport(parseInt(url.searchParams.get('limit'), 10) || 2000));
         }

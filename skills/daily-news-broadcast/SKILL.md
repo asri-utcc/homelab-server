@@ -122,4 +122,4 @@ description: Daily News Broadcast v2 — สร้างคลิปรายก
 - **CLI & แจ้งเตือน:** `/home/dev/.local/bin/motion-studio`, `/home/dev/.local/bin/agent-ctl`, `/home/dev/projects/notify-telegram.py`
 - **Outputs & Media Cache:** `/home/dev/.gemini/outputs/video-studio/jobs/`, `/home/dev/.gemini/outputs/videos` (`-> /mnt/gdrive/Homelab-Videos`), `/home/dev/.local/share/motion-studio/public/news-media/`
 - **Cron Log & Lock:** `/home/dev/projects/lab-dashboard/cron-logs/daily_news_clip.log`, `/tmp/daily-news-clip.lock`
-- **สกิลและเอกสารอ้างอิง:** `/home/dev/.gemini/antigravity-cli/skills/motion-video-studio/SKILL.md`, `/home/dev/.gemini/antigravity-cli/skills/offload-jobs/SKILL.md`, `/home/dev/.claude/CLAUDE.md`, `/home/dev/projects/homelab-server/CLAUDE.md`, `/home/dev/projects/homelab-server/AGENTS.md`, `/home/dev/.gemini/MEMORY.md`
+- **สกิลและเอกสารอ้างอิง:** `/home/dev/.gemini/antigravity-cli/skills/motion-video-studio/SKILL.md`, `/home/dev/.gemini/antigravity-cli/skills/offload-jobs/SKILL.md`, `/home/dev/projects/AGENTS.md` (= `~/.claude/CLAUDE.md`), `/home/dev/.gemini/MEMORY.md`

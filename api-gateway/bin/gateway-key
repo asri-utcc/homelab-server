@@ -1,0 +1,80 @@
+#!/usr/bin/env node
+'use strict';
+/**
+ * gateway-key — จัดการ API key ของ Homelab AI Gateway จาก terminal
+ *   gateway-key create <name> [--models auto,gemini-flash|*] [--shared] [--paid] [--rpm 20] [--per-day 1000]
+ *                      [--tokens-per-day 500000] [--thb-month 100] [--effort medium] [--reserve 30] [--tailnet] [--ip 1.2.3.4/32] [--expires 2026-12-31]
+ *   gateway-key list | show <id> | disable <id> | enable <id> | rotate <id> | delete <id>
+ *   gateway-key config [reservePct=30 maxConcurrentCli=2 ...]
+ */
+process.removeAllListeners('warning');
+const path = require('path');
+const store = require(path.join(__dirname, '../lib/store'));
+
+const [cmd, ...rest] = process.argv.slice(2);
+const flags = {};
+const pos = [];
+for (let i = 0; i < rest.length; i += 1) {
+    const a = rest[i];
+    if (a.startsWith('--')) {
+        const k = a.slice(2);
+        const next = rest[i + 1];
+        if (next === undefined || next.startsWith('--')) flags[k] = true;
+        else { flags[k] = next; i += 1; }
+    } else pos.push(a);
+}
+const out = (o) => console.log(JSON.stringify(o, null, 2));
+const die = (m) => { console.error(m); process.exit(1); };
+
+function inputFromFlags() {
+    const input = {};
+    if (flags.models) input.models = String(flags.models).split(',');
+    if (flags.shared) input.audience = 'shared';
+    if (flags.owner) input.audience = 'owner';
+    if (flags.paid) input.allowPaid = true;
+    if (flags['no-paid']) input.allowPaid = false;
+    if (flags.effort) input.maxEffort = flags.effort;
+    if (flags.reserve !== undefined) input.reservePct = flags.reserve === 'default' ? null : flags.reserve;
+    if (flags.tailnet) input.network = 'tailnet';
+    if (flags.any) input.network = 'any';
+    if (flags.ip) input.ipAllowlist = String(flags.ip).split(',');
+    if (flags.expires) input.expiresAt = flags.expires;
+    if (flags.note) input.note = flags.note;
+    const limits = {};
+    if (flags.rpm) limits.rpm = flags.rpm;
+    if (flags['per-day']) limits.reqPerDay = flags['per-day'];
+    if (flags['tokens-per-day']) limits.tokensPerDay = flags['tokens-per-day'];
+    if (flags['thb-month']) limits.paidThbPerMonth = flags['thb-month'];
+    if (flags.concurrent) limits.maxConcurrent = flags.concurrent;
+    if (Object.keys(limits).length) input.limits = limits;
+    return input;
+}
+
+switch (cmd) {
+case 'create': {
+    if (!pos[0]) die('usage: gateway-key create <name> [flags]');
+    const { key, secret } = store.createKey({ name: pos[0], ...inputFromFlags() });
+    out({ ok: true, secret, note: 'เก็บ key นี้ไว้ — จะไม่แสดงอีก', key });
+    break;
+}
+case 'list':
+    for (const k of store.listKeys()) {
+        const u = store.keyTotals(k.id);
+        console.log(`${k.enabled ? '🟢' : '⚪'} ${k.id}  ${k.prefix}…  ${k.name.padEnd(20)} ${k.audience.padEnd(6)} models=${k.models.join(',')}${k.allowPaid ? ' +paid' : ''}  today=${u.reqToday}req/${u.tokensToday}tok  month฿${u.paidThbMonth}`);
+    }
+    break;
+case 'show': out({ ...store.getKey(pos[0]), usage: store.keyTotals(pos[0]) }); break;
+case 'update': out(store.updateKey(pos[0], inputFromFlags())); break;
+case 'disable': out(store.updateKey(pos[0], { enabled: false })); break;
+case 'enable': out(store.updateKey(pos[0], { enabled: true })); break;
+case 'rotate': out(store.rotateKey(pos[0]) || { ok: false, error: 'not found' }); break;
+case 'delete': out({ ok: store.deleteKey(pos[0]) }); break;
+case 'config': {
+    const patch = {};
+    for (const kv of pos) { const [k, v] = kv.split('='); patch[k] = v === 'true' ? true : v === 'false' ? false : v; }
+    out(Object.keys(patch).length ? store.setConfig(patch) : store.getConfig());
+    break;
+}
+default:
+    console.log('usage: gateway-key create|list|show|update|disable|enable|rotate|delete|config  (ดูหัวไฟล์สำหรับ flags)');
+}

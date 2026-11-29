@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>🔑 AI Gateway · Homelab</title>
+<style>
+:root { --bg:#0b1020; --card:#131a2e; --line:#243052; --text:#e6ebf5; --mute:#8b97b5; --acc:#38bdf8; --ok:#34d399; --warn:#fbbf24; --bad:#f87171; --chip:#1c2540; }
+* { box-sizing:border-box; }
+body { margin:0; font:14px/1.5 system-ui, "Noto Sans Thai", sans-serif; background:var(--bg); color:var(--text); }
+header { display:flex; align-items:center; gap:12px; padding:14px 20px; border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--bg); z-index:5; flex-wrap:wrap; }
+header h1 { font-size:18px; margin:0; }
+header a { color:var(--mute); text-decoration:none; font-size:13px; }
+main { max-width:1200px; margin:0 auto; padding:16px; display:grid; gap:16px; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; }
+.card h2 { margin:0 0 12px; font-size:15px; display:flex; align-items:center; gap:8px; }
+.row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+.grid2 { display:grid; grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); gap:16px; }
+button { background:var(--chip); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:7px 12px; cursor:pointer; font:inherit; }
+button:hover { border-color:var(--acc); }
+button.primary { background:var(--acc); color:#04121f; border-color:var(--acc); font-weight:600; }
+button.danger { color:var(--bad); }
+button.on { background:#0e3a52; border-color:var(--acc); color:#fff; font-weight:600; }
+button.small { padding:3px 8px; font-size:12px; }
+input, select, textarea { background:#0d1428; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:7px 9px; font:inherit; }
+input[type=number] { width:110px; }
+label { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--mute); }
+label.inline { flex-direction:row; align-items:center; gap:6px; color:var(--text); font-size:13px; }
+table { width:100%; border-collapse:collapse; font-size:13px; }
+th, td { text-align:left; padding:7px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+th { color:var(--mute); font-weight:500; }
+.chip { display:inline-block; background:var(--chip); border-radius:999px; padding:1px 8px; margin:1px 2px; font-size:12px; }
+.ok { color:var(--ok); } .warn { color:var(--warn); } .bad { color:var(--bad); } .mute { color:var(--mute); }
+code, .mono { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:12px; }
+.bar { height:8px; background:#0d1428; border-radius:4px; overflow:hidden; min-width:80px; }
+.bar > i { display:block; height:100%; background:var(--acc); }
+.modal { position:fixed; inset:0; background:rgba(0,0,0,.6); display:none; align-items:flex-start; justify-content:center; padding:40px 12px; overflow:auto; z-index:20; }
+.modal.show { display:flex; }
+.modal .card { width:min(760px, 100%); }
+.models { display:grid; grid-template-columns:repeat(auto-fill, minmax(190px, 1fr)); gap:4px; }
+.alert { border:1px solid var(--warn); background:#2a2210; color:#fde68a; padding:8px 10px; border-radius:8px; font-size:13px; }
+.alert.bad { border-color:var(--bad); background:#2a1212; color:#fecaca; }
+pre { background:#0d1428; border:1px solid var(--line); border-radius:8px; padding:10px; overflow:auto; font-size:12px; white-space:pre-wrap; word-break:break-all; }
+.secret { font-size:15px; padding:10px; background:#062a1c; border:1px solid var(--ok); border-radius:8px; word-break:break-all; }
+.toast { position:fixed; bottom:20px; right:20px; background:var(--card); border:1px solid var(--acc); padding:10px 14px; border-radius:10px; display:none; z-index:30; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🔑 AI Gateway</h1>
+  <span class="mute">แจก API key ให้อุปกรณ์/โปรแกรมภายนอกใช้โมเดลของ homelab</span>
+  <span style="flex:1"></span>
+  <a href="/">← Lab Dashboard</a>
+</header>
+<main>
+  <section class="card">
+    <h2>🌐 การเข้าถึงจากภายนอก</h2>
+    <div class="row">
+      <button data-exp="off">⛔ ปิด (เฉพาะในเครื่อง)</button>
+      <button data-exp="tailnet">🔒 Tailnet</button>
+      <button data-exp="public">🌍 สาธารณะ (Funnel)</button>
+      <span id="expInfo" class="mute"></span>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <span>Base URL:</span> <code id="baseUrl"></code> <button class="small" id="copyBase">คัดลอก</button>
+      <span class="mute">· ในเครื่อง/คอนเทนเนอร์: <code>http://172.17.0.1:8097/v1</code></span>
+    </div>
+    <div id="expWarn" class="alert" style="margin-top:10px; display:none">โหมดสาธารณะ: ใครก็เรียก URL นี้ได้จากอินเทอร์เน็ต (ยังต้องมี API key) · หน้า dashboard ยังเปิดได้เฉพาะใน tailnet เหมือนเดิม</div>
+  </section>
+
+  <div class="grid2">
+    <section class="card">
+      <h2>🛡️ สำรองโควตาให้เจ้าของ</h2>
+      <div class="row">
+        <input type="range" id="reserve" min="0" max="90" step="5" style="flex:1">
+        <b id="reserveVal" style="width:48px"></b>
+        <button id="saveReserve" class="primary small">บันทึก</button>
+      </div>
+      <p class="mute" style="margin:8px 0 0">ถ้าโควตา subscription (Gemini 5h · Claude) เหลือน้อยกว่านี้ key จะได้ 429 <code>quota_reserved</code> และเก็บส่วนที่เหลือไว้ให้แชท/cron ของคุณ · กำหนดแยกราย key ได้</p>
+    </section>
+    <section class="card">
+      <h2>📊 โควตาตอนนี้ <button class="small" id="refreshQuota">รีเฟรช</button></h2>
+      <div id="quota"></div>
+    </section>
+  </div>
+
+  <section class="card">
+    <h2>🔑 API Keys <span style="flex:1"></span><button class="primary" id="newKey">+ สร้าง Key</button></h2>
+    <div style="overflow:auto"><table id="keys"></table></div>
+  </section>
+
+  <div class="grid2">
+    <section class="card">
+      <h2>📈 การใช้งาน 7 วัน (ตามโมเดล)</h2>
+      <div style="overflow:auto"><table id="byModel"></table></div>
+    </section>
+    <section class="card">
+      <h2>⚙️ ตั้งค่าระบบ</h2>
+      <div class="row">
+        <label>CLI พร้อมกัน (RAM)<input type="number" id="cMaxCli" min="1" max="6"></label>
+        <label>DeepSeek พร้อมกัน<input type="number" id="cMaxPaid" min="1" max="20"></label>
+        <label>รอคิวสูงสุด (วิ)<input type="number" id="cQueue" min="5" max="300"></label>
+        <label>Timeout งาน (วิ)<input type="number" id="cJob" min="30" max="900"></label>
+        <label>DeepSeek ยอดขั้นต่ำ ($)<input type="number" id="cMinBal" min="0" step="0.5"></label>
+        <label>USD→THB<input type="number" id="cUsdThb" min="1" step="0.1"></label>
+      </div>
+      <div class="row" style="margin-top:10px"><button class="primary small" id="saveCfg">บันทึกตั้งค่า</button><span id="queueInfo" class="mute"></span></div>
+    </section>
+  </div>
+
+  <section class="card">
+    <h2>🧾 คำขอล่าสุด</h2>
+    <div style="overflow:auto"><table id="logs"></table></div>
+  </section>
+</main>
+
+<div class="modal" id="keyModal"><div class="card">
+  <h2 id="kmTitle">สร้าง API Key</h2>
+  <div class="row" style="margin-bottom:10px">
+    <span class="mute">Preset:</span>
+    <button class="small" data-preset="iot">🟢 IoT / ประหยัด</button>
+    <button class="small" data-preset="dev">🔵 Dev tool</button>
+    <button class="small" data-preset="guest">🟣 แขก (DeepSeek)</button>
+    <button class="small" data-preset="full">🔴 Full</button>
+  </div>
+  <div class="row">
+    <label style="flex:1">ชื่อ<input id="kName" placeholder="เช่น ESP32 ห้องนอน, n8n, เพื่อน-A"></label>
+    <label>ผู้ใช้<select id="kAudience"><option value="owner">ของฉันเอง</option><option value="shared">คนภายนอก</option></select></label>
+  </div>
+  <div id="kSharedWarn" class="alert" style="margin-top:8px; display:none">⚠️ แพ็กเกจ Google Antigravity / Claude Pro เป็นแบบใช้ส่วนตัว การให้คนอื่นใช้มักผิดเงื่อนไขผู้ให้บริการ และบัญชีอาจโดนระงับ · ถ้าจะให้คนอื่นใช้ ทางที่ปลอดภัยคือให้ใช้ DeepSeek (preset แขก)</div>
+  <p class="mute" style="margin:10px 0 4px">โมเดลที่อนุญาต (<b>*</b> = ทั้งหมด · auto จะเลือกเฉพาะในชุดที่ติ๊ก หรือทั้งหมดถ้าติ๊กแค่ auto)</p>
+  <div class="models" id="kModels"></div>
+  <div class="row" style="margin-top:10px">
+    <label class="inline"><input type="checkbox" id="kPaid"> อนุญาตโมเดลจ่ายเงิน (DeepSeek)</label>
+    <label>Effort สูงสุด<select id="kEffort"><option>low</option><option selected>medium</option><option>high</option><option>xhigh</option></select></label>
+    <label>สำรองโควตา (%) — ว่าง = ค่าระบบ<input type="number" id="kReserve" min="0" max="95" placeholder="ค่าระบบ"></label>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <label>req/นาที<input type="number" id="kRpm"></label>
+    <label>req/วัน<input type="number" id="kPerDay"></label>
+    <label>tokens/วัน<input type="number" id="kTok"></label>
+    <label>งบ DeepSeek ฿/เดือน<input type="number" id="kThb"></label>
+    <label>พร้อมกัน<input type="number" id="kConc"></label>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <label>เครือข่าย<select id="kNetwork"><option value="any">ทุกที่ (ตามโหมดที่เปิด)</option><option value="tailnet">เฉพาะ Tailnet/LAN</option></select></label>
+    <label style="flex:1">IP ที่อนุญาต (CIDR, คั่นด้วย ,)<input id="kIps" placeholder="ว่าง = ทุก IP"></label>
+    <label>หมดอายุ<input type="date" id="kExpires"></label>
+  </div>
+  <label style="margin-top:10px">โน้ต<input id="kNote"></label>
+  <div class="row" style="margin-top:14px; justify-content:flex-end">
+    <button id="kCancel">ยกเลิก</button><button class="primary" id="kSave">สร้าง Key</button>
+  </div>
+</div></div>
+
+<div class="modal" id="secretModal"><div class="card">
+  <h2>✅ API Key พร้อมใช้</h2>
+  <div class="alert">คัดลอกเก็บไว้ตอนนี้ — ระบบเก็บแค่ hash จะไม่แสดง key นี้อีก</div>
+  <p></p>
+  <div class="secret mono" id="secretVal"></div>
+  <div class="row" style="margin-top:8px"><button class="primary" id="copySecret">คัดลอก Key</button></div>
+  <h2 style="margin-top:16px">ตัวอย่างการใช้</h2>
+  <pre id="examples"></pre>
+  <div class="row" style="justify-content:flex-end"><button id="secretClose">ปิด</button></div>
+</div></div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const API = 'admin/api/';
+let state = null;
+let editingId = null;
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(() => { t.style.display = 'none'; }, 3000); }
+async function call(path, method = 'GET', body) {
+  const r = await fetch(API + path, { method, headers: { 'content-type': 'application/json', 'x-gateway-admin': '1' }, body: body ? JSON.stringify(body) : undefined, credentials: 'same-origin' });
+  const j = await r.json().catch(() => ({ ok: false, error: 'bad response' }));
+  if (r.status === 401) { location.href = '/login?rd=/gateway/'; throw new Error('login'); }
+  if (!r.ok && !j.ok) throw new Error(j.error || j.message || ('HTTP ' + r.status));
+  return j;
+}
+function baseUrl() { const e = state.exposure; return (e.mode !== 'off' && e.url) ? e.url + '/v1' : 'http://172.17.0.1:8097/v1'; }
+function copy(text) { navigator.clipboard.writeText(text).then(() => toast('คัดลอกแล้ว')); }
+const fmt = (n) => Number(n || 0).toLocaleString('en-US');
+const ago = (ts) => { if (!ts) return '—'; const s = (Date.now() - ts) / 1000; if (s < 60) return Math.round(s) + ' วิ'; if (s < 3600) return Math.round(s / 60) + ' น.'; if (s < 86400) return Math.round(s / 3600) + ' ชม.'; return Math.round(s / 86400) + ' วัน'; };
+
+function render() {
+  const e = state.exposure;
+  document.querySelectorAll('[data-exp]').forEach((b) => b.classList.toggle('on', b.dataset.exp === e.mode));
+  $('#expInfo').textContent = e.mode === 'off' ? 'ใช้ได้เฉพาะในเครื่อง/คอนเทนเนอร์' : e.mode === 'tailnet' ? 'อุปกรณ์ใน Tailscale เท่านั้น' : 'เปิดสู่อินเทอร์เน็ตผ่าน Tailscale Funnel';
+  $('#expWarn').style.display = e.mode === 'public' ? 'block' : 'none';
+  $('#baseUrl').textContent = baseUrl();
+  const c = state.config;
+  $('#reserve').value = c.reservePct; $('#reserveVal').textContent = c.reservePct + '%';
+  $('#cMaxCli').value = c.maxConcurrentCli; $('#cMaxPaid').value = c.maxConcurrentPaid; $('#cQueue').value = c.queueTimeoutSec;
+  $('#cJob').value = c.jobTimeoutSec; $('#cMinBal').value = c.deepseekMinBalanceUsd; $('#cUsdThb').value = c.usdThb;
+  $('#queueInfo').textContent = `คิวตอนนี้: CLI ${state.queue.cli} ทำงาน / ${state.queue.cliWaiting} รอ · DeepSeek ${state.queue.paid}`;
+  // quota
+  const q = state.quota || { agy: {} };
+  const pctCell = (v) => v === null || v === undefined ? '<span class="mute">—</span>' : `<div class="row" style="gap:6px"><div class="bar" style="flex:1"><i style="width:${v}%; background:${v < c.reservePct ? 'var(--bad)' : v < 50 ? 'var(--warn)' : 'var(--ok)'}"></i></div><span>${v}%</span></div>`;
+  let qh = '<table><tr><th>บัญชี</th><th>Gemini (5h)</th><th>Claude/GPT</th><th>Argon</th></tr>';
+  for (const [id, a] of Object.entries(q.agy || {})) qh += `<tr><td>${esc(a.label)} <span class="mute">${id}</span></td><td>${pctCell(a.pools.gemini)}</td><td>${pctCell(a.pools.claude)}</td><td>${pctCell(a.pools.argon)}</td></tr>`;
+  qh += `<tr><td>Claude Pro</td><td colspan="3">${pctCell(q.claudePro)}</td></tr>`;
+  qh += `<tr><td>DeepSeek</td><td colspan="3">${q.deepseekUsd === null || q.deepseekUsd === undefined ? '—' : '$' + q.deepseekUsd}</td></tr></table>`;
+  qh += `<p class="mute" style="margin:6px 0 0">แถบแดง = ต่ำกว่าค่าสำรอง ${c.reservePct}% (key ภายนอกใช้ไม่ได้)</p>`;
+  $('#quota').innerHTML = qh;
+  // keys
+  let kh = '<tr><th>Key</th><th>ผู้ใช้</th><th>โมเดล</th><th>วันนี้</th><th>เดือนนี้</th><th>ใช้ล่าสุด</th><th></th></tr>';
+  if (!state.keys.length) kh += '<tr><td colspan="7" class="mute">ยังไม่มี key — กด “+ สร้าง Key”</td></tr>';
+  for (const k of state.keys) {
+    const L = k.limits, u = k.usage;
+    const expired = k.expiresAt && k.expiresAt < Date.now();
+    kh += `<tr>
+      <td><b>${k.enabled && !expired ? '🟢' : '⚪'} ${esc(k.name)}</b><br><code>${esc(k.prefix)}…</code> <span class="mute">${k.id}</span>${k.note ? `<br><span class="mute">${esc(k.note)}</span>` : ''}${expired ? '<br><span class="bad">หมดอายุ</span>' : ''}</td>
+      <td>${k.audience === 'shared' ? '👥 ภายนอก' : '🏠 ของฉัน'}${k.subscriptionWarning ? '<br><span class="warn" title="ให้คนภายนอกใช้ subscription">⚠️ subscription</span>' : ''}<br><span class="mute">${k.network === 'tailnet' ? 'tailnet เท่านั้น' : 'ทุกเครือข่าย'}</span></td>
+      <td>${k.models.map((m) => `<span class="chip">${esc(m)}</span>`).join('')}${k.allowPaid ? '<span class="chip warn">+DeepSeek</span>' : ''}<br><span class="mute">effort ≤ ${k.maxEffort} · สำรอง ${k.reservePct ?? c.reservePct}%</span></td>
+      <td>${fmt(u.reqToday)}/${fmt(L.reqPerDay)} req<br>${fmt(u.tokensToday)}/${fmt(L.tokensPerDay)} tok</td>
+      <td>${fmt(u.reqMonth)} req<br>฿${u.paidThbMonth}/${L.paidThbPerMonth}</td>
+      <td>${ago(k.lastUsedAt)}</td>
+      <td style="white-space:nowrap">
+        <button class="small" data-act="edit" data-id="${k.id}">แก้ไข</button>
+        <button class="small" data-act="toggle" data-id="${k.id}">${k.enabled ? 'ปิด' : 'เปิด'}</button>
+        <button class="small" data-act="rotate" data-id="${k.id}">หมุน key</button>
+        <button class="small danger" data-act="delete" data-id="${k.id}">ลบ</button>
+      </td></tr>`;
+  }
+  $('#keys').innerHTML = kh;
+}
+
+async function load() {
+  state = await call('state');
+  render();
+  const [u, l] = await Promise.all([call('usage?days=7'), call('logs?limit=60')]);
+  let mh = '<tr><th>โมเดล (จริง)</th><th>engine</th><th>req</th><th>tokens</th><th>฿</th></tr>';
+  if (!u.byModel.length) mh += '<tr><td colspan="5" class="mute">ยังไม่มีการใช้งาน</td></tr>';
+  for (const r of u.byModel) mh += `<tr><td>${esc(r.target)}</td><td>${esc(r.engine)}</td><td>${fmt(r.req)}</td><td>${fmt(r.tok)}</td><td>${(r.thb || 0).toFixed(2)}</td></tr>`;
+  $('#byModel').innerHTML = mh;
+  const names = Object.fromEntries(state.keys.map((k) => [k.id, k.name]));
+  let lh = '<tr><th>เวลา</th><th>key</th><th>ขอ</th><th>ใช้จริง</th><th>สถานะ</th><th>tok in/out</th><th>ms</th><th>IP</th></tr>';
+  for (const r of l.entries) lh += `<tr><td>${new Date(r.ts).toLocaleString('th-TH')}</td><td>${esc(names[r.key_id] || r.key_id)}</td><td>${esc(r.model)}</td><td><code>${esc(r.engine)}/${esc(r.target)}</code> <span class="mute">${esc(r.account || '')}</span></td><td class="${r.status === 'ok' ? 'ok' : 'bad'}" title="${esc(r.error || '')}">${esc(r.status)}${r.error ? ' ⓘ' : ''}</td><td>${fmt(r.in_tok)}/${fmt(r.out_tok)}</td><td>${fmt(r.ms)}</td><td>${esc(r.ip)}</td></tr>`;
+  $('#logs').innerHTML = lh;
+}
+
+// ── key modal ──
+const PRESETS = {
+  iot: { models: ['auto-cheap'], allowPaid: false, maxEffort: 'low', limits: { rpm: 10, reqPerDay: 300, tokensPerDay: 150000, paidThbPerMonth: 0, maxConcurrent: 1 } },
+  dev: { models: ['auto', 'claude-sonnet', 'gemini-hydrogen', 'gemini-neon', 'gemini-flash'], allowPaid: false, maxEffort: 'high', limits: { rpm: 30, reqPerDay: 1500, tokensPerDay: 2000000, paidThbPerMonth: 0, maxConcurrent: 2 } },
+  guest: { audience: 'shared', models: ['deepseek-flash', 'deepseek-v4-pro'], allowPaid: true, maxEffort: 'medium', limits: { rpm: 10, reqPerDay: 200, tokensPerDay: 300000, paidThbPerMonth: 50, maxConcurrent: 1 } },
+  full: { models: ['*'], allowPaid: true, maxEffort: 'xhigh', limits: { rpm: 60, reqPerDay: 5000, tokensPerDay: 5000000, paidThbPerMonth: 300, maxConcurrent: 3 } }
+};
+function fillForm(k) {
+  $('#kName').value = k.name || ''; $('#kAudience').value = k.audience || 'owner'; $('#kNote').value = k.note || '';
+  const set = new Set(k.models || ['auto']);
+  document.querySelectorAll('#kModels input').forEach((i) => { i.checked = set.has(i.value); });
+  $('#kPaid').checked = Boolean(k.allowPaid); $('#kEffort').value = k.maxEffort || 'medium';
+  $('#kReserve').value = k.reservePct ?? '';
+  const L = { ...state.defaults, ...(k.limits || {}) };
+  $('#kRpm').value = L.rpm; $('#kPerDay').value = L.reqPerDay; $('#kTok').value = L.tokensPerDay; $('#kThb').value = L.paidThbPerMonth; $('#kConc').value = L.maxConcurrent;
+  $('#kNetwork').value = k.network || 'any'; $('#kIps').value = (k.ipAllowlist || []).join(', ');
+  $('#kExpires').value = k.expiresAt ? new Date(k.expiresAt).toISOString().slice(0, 10) : '';
+  sharedWarn();
+}
+function readForm() {
+  const models = [...document.querySelectorAll('#kModels input:checked')].map((i) => i.value);
+  return {
+    name: $('#kName').value, audience: $('#kAudience').value, note: $('#kNote').value, models,
+    allowPaid: $('#kPaid').checked, maxEffort: $('#kEffort').value, reservePct: $('#kReserve').value === '' ? null : Number($('#kReserve').value),
+    limits: { rpm: +$('#kRpm').value, reqPerDay: +$('#kPerDay').value, tokensPerDay: +$('#kTok').value, paidThbPerMonth: +$('#kThb').value, maxConcurrent: +$('#kConc').value },
+    network: $('#kNetwork').value, ipAllowlist: $('#kIps').value, expiresAt: $('#kExpires').value ? new Date($('#kExpires').value + 'T23:59:59').getTime() : null
+  };
+}
+function sharedWarn() {
+  const models = [...document.querySelectorAll('#kModels input:checked')].map((i) => i.value);
+  const sub = models.some((m) => { const d = state.models.find((x) => x.id === m); return m === '*' || (d && !d.paid); });
+  $('#kSharedWarn').style.display = $('#kAudience').value === 'shared' && sub ? 'block' : 'none';
+}
+function openKeyModal(k) {
+  editingId = k ? k.id : null;
+  $('#kmTitle').textContent = k ? `แก้ไข Key: ${k.name}` : 'สร้าง API Key';
+  $('#kSave').textContent = k ? 'บันทึก' : 'สร้าง Key';
+  const opts = [{ id: '*', label: 'ทั้งหมด' }, ...state.models];
+  $('#kModels').innerHTML = opts.map((m) => `<label class="inline"><input type="checkbox" value="${m.id}"> <span>${esc(m.id)}${m.paid ? ' 💲' : ''}</span></label>`).join('');
+  document.querySelectorAll('#kModels input').forEach((i) => i.addEventListener('change', sharedWarn));
+  fillForm(k || { ...PRESETS.iot, name: '' });
+  $('#keyModal').classList.add('show');
+}
+function examples(secret) {
+  const b = baseUrl();
+  return `# curl (OpenAI format)
+curl ${b}/chat/completions \\
+  -H "Authorization: Bearer ${secret}" -H "Content-Type: application/json" \\
+  -d '{"model":"auto","messages":[{"role":"user","content":"สวัสดี"}]}'
+
+# Python (openai SDK)
+from openai import OpenAI
+client = OpenAI(base_url="${b}", api_key="${secret}")
+r = client.chat.completions.create(model="auto", messages=[{"role": "user", "content": "สวัสดี"}])
+print(r.choices[0].message.content)
+
+# Anthropic format: POST ${b}/messages  (header x-api-key)
+# Open WebUI / n8n / Cursor / Continue: เลือก "OpenAI compatible" แล้วใส่ Base URL + Key ด้านบน
+# ดูโมเดลที่ key นี้ใช้ได้: GET ${b}/models · ดูโควตาตัวเอง: GET ${b}/usage
+# ระบุ effort: "gemini-neon:high" · ประหยัดสุด: "auto-cheap"`;
+}
+function showSecret(secret) {
+  $('#secretVal').textContent = secret;
+  $('#examples').textContent = examples(secret);
+  $('#secretModal').classList.add('show');
+}
+
+document.addEventListener('click', async (ev) => {
+  const t = ev.target.closest('button');
+  if (!t) return;
+  try {
+    if (t.dataset.exp) {
+      if (t.dataset.exp === 'public' && !confirm('เปิด AI Gateway สู่อินเทอร์เน็ต (Tailscale Funnel)?\nทุกคนเรียก URL ได้ แต่ต้องมี API key')) return;
+      t.disabled = true; toast('กำลังเปลี่ยนโหมด…');
+      const r = await call('exposure', 'POST', { mode: t.dataset.exp }).catch((e) => ({ ok: false, error: e.message }));
+      t.disabled = false;
+      toast(r.ok ? `โหมด: ${r.mode}` : `ไม่สำเร็จ: ${r.error || ''}`);
+      if (!r.ok && t.dataset.exp === 'public') alert('เปิด Funnel ไม่สำเร็จ — อาจต้องเปิดสิทธิ์ funnel ใน Tailscale admin (Access controls → nodeAttrs "funnel")\n\n' + (r.error || JSON.stringify(r.steps || [])));
+      return load();
+    }
+    const id = t.dataset.id;
+    if (t.dataset.preset) {
+      const cur = readForm();
+      fillForm({ ...cur, audience: 'owner', ...PRESETS[t.dataset.preset], name: cur.name, note: cur.note });
+      return;
+    }
+    if (t.dataset.act === 'edit') return openKeyModal(state.keys.find((k) => k.id === id));
+    if (t.dataset.act === 'toggle') { const k = state.keys.find((x) => x.id === id); await call('keys/' + id, 'PATCH', { enabled: !k.enabled }); return load(); }
+    if (t.dataset.act === 'rotate') { if (!confirm('หมุน key ใหม่? key เดิมจะใช้ไม่ได้ทันที')) return; const r = await call(`keys/${id}/rotate`, 'POST', {}); showSecret(r.secret); return load(); }
+    if (t.dataset.act === 'delete') { if (!confirm('ลบ key นี้ถาวร?')) return; await call('keys/' + id, 'DELETE'); return load(); }
+  } catch (e) { toast('ผิดพลาด: ' + e.message); }
+});
+$('#newKey').onclick = () => openKeyModal(null);
+$('#kCancel').onclick = () => $('#keyModal').classList.remove('show');
+$('#kAudience').onchange = sharedWarn;
+$('#kSave').onclick = async () => {
+  try {
+    const body = readForm();
+    if (editingId) { await call('keys/' + editingId, 'PATCH', body); toast('บันทึกแล้ว'); }
+    else { const r = await call('keys', 'POST', body); showSecret(r.secret); }
+    $('#keyModal').classList.remove('show');
+    load();
+  } catch (e) { toast('ผิดพลาด: ' + e.message); }
+};
+$('#copySecret').onclick = () => copy($('#secretVal').textContent);
+$('#secretClose').onclick = () => $('#secretModal').classList.remove('show');
+$('#copyBase').onclick = () => copy(baseUrl());
+$('#reserve').oninput = () => { $('#reserveVal').textContent = $('#reserve').value + '%'; };
+$('#saveReserve').onclick = async () => { await call('config', 'POST', { reservePct: +$('#reserve').value }); toast('บันทึกค่าสำรองแล้ว'); load(); };
+$('#saveCfg').onclick = async () => {
+  await call('config', 'POST', { maxConcurrentCli: +$('#cMaxCli').value, maxConcurrentPaid: +$('#cMaxPaid').value, queueTimeoutSec: +$('#cQueue').value, jobTimeoutSec: +$('#cJob').value, deepseekMinBalanceUsd: +$('#cMinBal').value, usdThb: +$('#cUsdThb').value });
+  toast('บันทึกแล้ว'); load();
+};
+$('#refreshQuota').onclick = async () => { toast('กำลังดึงโควตา…'); state = await call('quota/refresh', 'POST', {}); render(); };
+load().catch((e) => toast('โหลดไม่สำเร็จ: ' + e.message));
+setInterval(() => load().catch(() => {}), 30000);
+</script>
+</body>
+</html>

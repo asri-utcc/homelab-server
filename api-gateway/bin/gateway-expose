@@ -1,0 +1,15 @@
+#!/usr/bin/env node
+'use strict';
+/** gateway-expose [off|tailnet|public|status] — เปิด/ปิด AI Gateway สู่ภายนอกผ่าน Tailscale (พอร์ต 8443) */
+process.removeAllListeners('warning');
+const path = require('path');
+const exposure = require(path.join(__dirname, '../lib/exposure'));
+const store = require(path.join(__dirname, '../lib/store'));
+const mode = process.argv[2] || 'status';
+(async () => {
+    if (mode === 'status') return console.log(JSON.stringify(await exposure.status(), null, 2));
+    const r = await exposure.setMode(mode);
+    if (r.ok) store.setConfig({ exposure: r.mode });
+    console.log(JSON.stringify(r, null, 2));
+    process.exit(r.ok ? 0 : 1);
+})();

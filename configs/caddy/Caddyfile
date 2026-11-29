@@ -41,6 +41,13 @@ import /etc/caddy/auth.caddy
 		reverse_proxy obsidian:3000
 	}
 
+	# 🔑 AI Gateway admin (API key manager) — ต้อง login dashboard
+	redir /gateway /gateway/
+	handle_path /gateway/* {
+		import auth
+		reverse_proxy host.docker.internal:8098
+	}
+
 	redir /iot /iot/
 	handle_path /iot/* {
 		reverse_proxy host.docker.internal:8095

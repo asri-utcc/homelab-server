@@ -218,22 +218,36 @@ function poolPct(pool) {
 
 async function fetchQuota() {
     const accounts = listAgyAccounts().filter((a) => a.ready);
-    const out = { at: Date.now(), agy: {}, claudePro: null, deepseekUsd: null };
+    const out = { at: Date.now(), agy: {}, claudePro: null, claudeProDetail: null, deepseekUsd: null };
     const results = await Promise.all(accounts.map((a) => getJson(`${DASHBOARD}/api/gemini/quota?account=${a.id}`)));
     accounts.forEach((a, i) => {
         const q = results[i];
         const pools = {};
+        const poolDetails = {};
         if (q && q.ok) {
-            for (const p of q.pools || []) pools[p.id] = poolPct(p);
-            for (const u of q.unavailablePools || []) pools[u.id] = 0;
+            for (const p of q.pools || []) {
+                pools[p.id] = poolPct(p);
+                poolDetails[p.id] = {
+                    remainingPct: Number.isFinite(p.remainingPct) ? p.remainingPct : null,
+                    usedPct: Number.isFinite(p.usedPct) ? p.usedPct : null,
+                    resetTime: p.resetTime || null,
+                    fiveHour: p.fiveHour || null,
+                    weekly: p.weekly || null,
+                };
+            }
+            for (const u of q.unavailablePools || []) {
+                pools[u.id] = 0;
+                poolDetails[u.id] = { unavailable: true, reason: u.reason || null };
+            }
             if (!out.claudePro && q.claudeWeb && q.claudeWeb.ok) {
                 const c = q.claudeWeb;
                 const vals = [c.fiveHour && c.fiveHour.remainingPct, c.weekly && c.weekly.remainingPct].filter(Number.isFinite);
                 out.claudePro = vals.length ? Math.min(...vals) : null;
+                out.claudeProDetail = { fiveHour: c.fiveHour || null, weekly: c.weekly || null };
             }
             if (out.deepseekUsd === null && q.deepseek && q.deepseek.ok) out.deepseekUsd = Number(q.deepseek.totalBalance);
         }
-        out.agy[a.id] = { label: a.label, ok: Boolean(q && q.ok), pools };
+        out.agy[a.id] = { label: a.label, ok: Boolean(q && q.ok), pools, poolDetails };
     });
     return out;
 }

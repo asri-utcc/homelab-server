@@ -52,6 +52,31 @@ code, .mono { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-s
 pre { background:#0d1428; border:1px solid var(--line); border-radius:8px; padding:10px; overflow:auto; font-size:12px; white-space:pre-wrap; word-break:break-all; }
 .secret { font-size:15px; padding:10px; background:#062a1c; border:1px solid var(--ok); border-radius:8px; word-break:break-all; }
 .toast { position:fixed; bottom:20px; right:20px; background:var(--card); border:1px solid var(--acc); padding:10px 14px; border-radius:10px; display:none; z-index:30; }
+.q-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:12px; }
+.q-box { background:#0d1428; border:1px solid var(--line); border-radius:10px; padding:10px 12px; }
+.q-box-h { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; font-size:13px; }
+.q-pool { padding-top:8px; margin-top:8px; border-top:1px dashed #1f2a47; }
+.q-pool:first-of-type { padding-top:0; margin-top:0; border-top:none; }
+.q-pool-h { display:flex; justify-content:space-between; align-items:baseline; gap:6px; font-size:12px; margin-bottom:4px; }
+.q-win { display:flex; align-items:center; gap:8px; font-size:12px; margin-top:4px; }
+.q-win-lbl { width:44px; color:var(--mute); flex-shrink:0; }
+.q-win-val { min-width:36px; text-align:right; font-weight:600; font-variant-numeric:tabular-nums; }
+.q-reset { font-size:11px; color:var(--mute); white-space:nowrap; }
+.weekly-rack { margin-top:20px; background:#111319; border:1px solid #242834; border-radius:6px; padding:4px; position:relative; }
+.segment-grid { display:grid; grid-template-columns:repeat(7, 1fr); gap:4px; }
+.segment-cell { position:relative; height:22px; background:#181b24; border:1px solid #292d3b; border-radius:4px; overflow:visible; display:flex; align-items:center; justify-content:center; }
+.segment-fill { position:absolute; bottom:0; left:0; width:100%; height:0%; background:linear-gradient(180deg, #eab308 0%, #ca8a04 100%); opacity:.9; border-radius:3px; transition:height .4s ease; }
+.day-tag { position:relative; z-index:2; font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:10px; font-weight:700; color:#727988; user-select:none; line-height:1; }
+.segment-cell.has-usage .day-tag { color:#fff; text-shadow:0 1px 2px rgba(0,0,0,.8); }
+.segment-cell.is-today { border:2px solid #facc15 !important; background:rgba(250,204,21,.14) !important; box-shadow:0 0 10px rgba(250,204,21,.4); z-index:4; }
+.segment-cell.is-today .day-tag { color:#fef08a !important; font-weight:800; }
+.today-pointer { position:absolute; top:-16px; left:50%; transform:translateX(-50%); background:#facc15; color:#000; font-size:9px; font-weight:800; padding:1px 4px; border-radius:3px; white-space:nowrap; box-shadow:0 2px 5px rgba(0,0,0,.7); pointer-events:none; z-index:10; line-height:1.15; }
+.segment-cell.is-over-budget { border-color:rgba(239,68,68,.75) !important; box-shadow:0 0 8px rgba(239,68,68,.28); }
+.segment-cell.is-over-budget .segment-fill { background:linear-gradient(180deg, #ef4444 0%, #b91c1c 100%) !important; opacity:.95 !important; }
+.segment-cell.is-over-budget .day-tag { color:#fecaca !important; font-weight:800; }
+.q-pace { font-size:11px; color:var(--mute); margin-top:5px; }
+.q-pace.warn { color:#fde68a; }
+.q-pace.bad { color:#fecaca; }
 </style>
 </head>
 <body>
@@ -78,21 +103,20 @@ pre { background:#0d1428; border:1px solid var(--line); border-radius:8px; paddi
     <div id="expWarn" class="alert" style="margin-top:10px; display:none">โหมดสาธารณะ: ใครก็เรียก URL นี้ได้จากอินเทอร์เน็ต (ยังต้องมี API key) · หน้า dashboard ยังเปิดได้เฉพาะใน tailnet เหมือนเดิม</div>
   </section>
 
-  <div class="grid2">
-    <section class="card">
-      <h2>🛡️ สำรองโควตาให้เจ้าของ</h2>
-      <div class="row">
-        <input type="range" id="reserve" min="0" max="90" step="5" style="flex:1">
-        <b id="reserveVal" style="width:48px"></b>
-        <button id="saveReserve" class="primary small">บันทึก</button>
-      </div>
-      <p class="mute" style="margin:8px 0 0">ถ้าโควตา subscription (Gemini 5h · Claude) เหลือน้อยกว่านี้ key จะได้ 429 <code>quota_reserved</code> และเก็บส่วนที่เหลือไว้ให้แชท/cron ของคุณ · กำหนดแยกราย key ได้</p>
-    </section>
-    <section class="card">
-      <h2>📊 โควตาตอนนี้ <button class="small" id="refreshQuota">รีเฟรช</button></h2>
-      <div id="quota"></div>
-    </section>
-  </div>
+  <section class="card">
+    <h2>🛡️ สำรองโควตาให้เจ้าของ</h2>
+    <div class="row">
+      <input type="range" id="reserve" min="0" max="90" step="5" style="flex:1; max-width:420px">
+      <b id="reserveVal" style="width:48px"></b>
+      <button id="saveReserve" class="primary small">บันทึก</button>
+    </div>
+    <p class="mute" style="margin:8px 0 0">ถ้าโควตา subscription (Gemini 5h · Claude 5h/Weekly) เหลือน้อยกว่านี้ key จะได้ 429 <code>quota_reserved</code> และเก็บส่วนที่เหลือไว้ให้แชท/cron ของคุณ · กำหนดแยกราย key ได้</p>
+  </section>
+
+  <section class="card">
+    <h2>📊 โควตาตอนนี้ <button class="small" id="refreshQuota">รีเฟรช</button></h2>
+    <div id="quota"></div>
+  </section>
 
   <section class="card">
     <h2>🔑 API Keys <span style="flex:1"></span><button class="primary" id="newKey">+ สร้าง Key</button></h2>
@@ -229,12 +253,86 @@ function render() {
   $('#queueInfo').textContent = `คิวตอนนี้: CLI ${state.queue.cli} ทำงาน / ${state.queue.cliWaiting} รอ · DeepSeek ${state.queue.paid}`;
   // quota
   const q = state.quota || { agy: {} };
-  const pctCell = (v) => v === null || v === undefined ? '<span class="mute">—</span>' : `<div class="row" style="gap:6px"><div class="bar" style="flex:1"><i style="width:${v}%; background:${v < c.reservePct ? 'var(--bad)' : v < 50 ? 'var(--warn)' : 'var(--ok)'}"></i></div><span>${v}%</span></div>`;
-  let qh = '<table><tr><th>บัญชี</th><th>Gemini (5h)</th><th>Claude/GPT</th><th>Argon</th></tr>';
-  for (const [id, a] of Object.entries(q.agy || {})) qh += `<tr><td>${esc(a.label)} <span class="mute">${id}</span></td><td>${pctCell(a.pools.gemini)}</td><td>${pctCell(a.pools.claude)}</td><td>${pctCell(a.pools.argon)}</td></tr>`;
-  qh += `<tr><td>Claude Pro</td><td colspan="3">${pctCell(q.claudePro)}</td></tr>`;
-  qh += `<tr><td>DeepSeek</td><td colspan="3">${q.deepseekUsd === null || q.deepseekUsd === undefined ? '—' : '$' + q.deepseekUsd}</td></tr></table>`;
-  qh += `<p class="mute" style="margin:6px 0 0">แถบแดง = ต่ำกว่าค่าสำรอง ${c.reservePct}% (key ภายนอกใช้ไม่ได้)</p>`;
+  const pctColor = (v) => v < c.reservePct ? 'var(--bad)' : v < 50 ? 'var(--warn)' : 'var(--ok)';
+  const fmtCd = (iso) => {
+    if (!iso) return '';
+    const ms = new Date(iso).getTime() - Date.now();
+    if (!Number.isFinite(ms) || ms <= 0) return 'รีเซ็ตแล้ว';
+    const mins = Math.floor(ms / 60000);
+    if (mins < 60) return `อีก ${mins} น.`;
+    const hrs = Math.floor(mins / 60);
+    if (hrs < 24) return `อีก ${hrs} ชม.${mins % 60 ? ' ' + (mins % 60) + ' น.' : ''}`;
+    const days = Math.floor(hrs / 24), remH = hrs % 24;
+    return `อีก ${days} วัน${remH ? ' ' + remH + ' ชม.' : ''}`;
+  };
+  const weeklyPace = (usedPct, resetIso) => {
+    const safePct = Math.min(100, Math.max(0, Math.round(usedPct || 0)));
+    const resetEpoch = resetIso ? new Date(resetIso).getTime() : 0;
+    const daysRem = (resetEpoch && resetEpoch > Date.now()) ? Math.min(7, Math.max(0, (resetEpoch - Date.now()) / 86400000)) : 3.5;
+    const elapsed = Math.min(7, Math.max(0, 7 - daysRem));
+    const delta = safePct - (elapsed / 7) * 100;
+    const remPct = Math.max(0, 100 - safePct);
+    const perDay = daysRem > 0.2 ? (remPct / daysRem) : remPct;
+    const currentDayIndex = Math.min(7, Math.max(1, Math.ceil(elapsed) || 1));
+    let cls = '', text = `เหลือ ${daysRem.toFixed(1)} วัน · ใช้ได้ ~${perDay.toFixed(0)}%/วัน`;
+    if (delta > 20 || (safePct >= 90 && daysRem >= 1.5) || safePct >= 98) {
+      cls = 'bad'; text = `⚡ ใช้เกินเกณฑ์ (+${Math.max(0, Math.round(delta))}%) · เหลือ ${daysRem.toFixed(1)} วัน`;
+    } else if (delta > 5 || (safePct >= 75 && daysRem >= 2)) {
+      cls = 'warn'; text = `▲ เร่งตัว (+${Math.round(delta)}%) · แนะนำ ~${perDay.toFixed(0)}%/วัน`;
+    }
+    return { currentDayIndex, cls, text };
+  };
+  const rack7 = (usedPct, currentDayIndex) => {
+    const safePct = Math.min(100, Math.max(0, Number(usedPct) || 0));
+    const slot = 100 / 7;
+    let cells = '';
+    for (let i = 0; i < 7; i++) {
+      const d = i + 1, lo = i * slot, hi = (i + 1) * slot;
+      const fill = safePct >= hi ? 100 : safePct > lo ? Math.round(((safePct - lo) / slot) * 100) : 0;
+      const isToday = d === currentDayIndex;
+      const isOver = d > currentDayIndex && fill > 0;
+      const cls = ['segment-cell', fill > 0 ? 'has-usage' : '', isToday ? 'is-today' : '', isOver ? 'is-over-budget' : ''].filter(Boolean).join(' ');
+      cells += `<div class="${cls}" title="วันที่ ${d}/7${isToday ? ' (วันนี้)' : ''} · ใช้ส่วนนี้ ${fill}%"><div class="segment-fill" style="height:${fill}%"></div><span class="day-tag">D${d}</span>${isToday ? '<span class="today-pointer">▼ วันนี้</span>' : ''}</div>`;
+    }
+    return `<div class="weekly-rack"><div class="segment-grid">${cells}</div></div>`;
+  };
+  const winBar = (lbl, pct, resetIso) => {
+    if (pct === null || pct === undefined) return '';
+    return `<div class="q-win"><span class="q-win-lbl">${lbl}</span><div class="bar" style="flex:1"><i style="width:${pct}%; background:${pctColor(pct)}"></i></div><span class="q-win-val" style="color:${pctColor(pct)}">${pct}%</span>${resetIso ? `<span class="q-reset">${fmtCd(resetIso)}</span>` : ''}</div>`;
+  };
+  const renderPool = (title, det, fallbackPct) => {
+    if (det && det.unavailable) return `<div class="q-pool"><div class="q-pool-h"><b>${title}</b><span class="mute">ไม่มีในบัญชีนี้</span></div></div>`;
+    const fh = det && det.fiveHour;
+    const wk = det && det.weekly;
+    let body = '';
+    if (fh && Number.isFinite(fh.remainingPct)) body += winBar('5 ชม.', fh.remainingPct, fh.resetTime);
+    else if (!wk && Number.isFinite(fallbackPct)) body += winBar('โควตา', fallbackPct, det && det.resetTime);
+    if (wk && Number.isFinite(wk.remainingPct)) {
+      const used = Number.isFinite(wk.usedPct) ? wk.usedPct : Math.max(0, 100 - wk.remainingPct);
+      const pace = weeklyPace(used, wk.resetTime);
+      body += `<div class="q-win"><span class="q-win-lbl">สัปดาห์</span><span style="color:${pctColor(wk.remainingPct)}; font-weight:700">เหลือ ${wk.remainingPct}%</span><span class="mute">(ใช้ ${Math.round(used)}%)</span><span style="flex:1"></span>${wk.resetTime ? `<span class="q-reset">${fmtCd(wk.resetTime)}</span>` : ''}</div>`;
+      body += rack7(used, pace.currentDayIndex);
+      body += `<div class="q-pace ${pace.cls}">${pace.text}</div>`;
+    }
+    if (!body) body = '<span class="mute">—</span>';
+    return `<div class="q-pool"><div class="q-pool-h"><b>${title}</b></div>${body}</div>`;
+  };
+  let qh = '<div class="q-grid">';
+  for (const [id, a] of Object.entries(q.agy || {})) {
+    const pd = a.poolDetails || {};
+    qh += `<div class="q-box"><div class="q-box-h"><b>💎 ${esc(a.label)}</b><span class="mute">${esc(id)} · ${a.ok ? '<span class="ok">ออนไลน์</span>' : '<span class="bad">ดึงไม่ได้</span>'}</span></div>`;
+    qh += renderPool('Gemini (Hydrogen / Flash / Neon)', pd.gemini, a.pools && a.pools.gemini);
+    qh += renderPool('Claude / GPT', pd.claude, a.pools && a.pools.claude);
+    if (pd.argon && !pd.argon.unavailable) qh += renderPool('Argon', pd.argon, a.pools && a.pools.argon);
+    qh += '</div>';
+  }
+  const cp = q.claudeProDetail || {};
+  qh += `<div class="q-box"><div class="q-box-h"><b>🟠 Claude Pro & 🐋 DeepSeek</b></div>`;
+  qh += renderPool('Claude Pro (OAuth)', { fiveHour: cp.fiveHour, weekly: cp.weekly }, q.claudePro);
+  const dsThb = (q.deepseekUsd !== null && q.deepseekUsd !== undefined) ? ` (≈ ฿${(q.deepseekUsd * (c.usdThb || 35)).toFixed(0)})` : '';
+  qh += `<div class="q-pool"><div class="q-pool-h"><b>DeepSeek API (จ่ายตามใช้)</b><span>${q.deepseekUsd === null || q.deepseekUsd === undefined ? '<span class="mute">—</span>' : `<b class="${q.deepseekUsd <= c.deepseekMinBalanceUsd ? 'bad' : 'ok'}">$${q.deepseekUsd.toFixed(2)}</b><span class="mute">${dsThb}</span>`}</span></div></div>`;
+  qh += '</div></div>';
+  qh += `<p class="mute" style="margin:8px 0 0">แถบแดง = ต่ำกว่าค่าสำรอง ${c.reservePct}% (key ภายนอกใช้ไม่ได้) · ปล้อง <code>D1–D7</code> แสดงการใช้โควตารายสัปดาห์เทียบกับตำแหน่งวันนี้ (สีแดง = ใช้ล้ำโควตาวันถัดไป)</p>`;
   $('#quota').innerHTML = qh;
   // keys
   let kh = '<tr><th>Key</th><th>ผู้ใช้</th><th>โมเดล</th><th>วันนี้</th><th>เดือนนี้</th><th>ใช้ล่าสุด</th><th></th></tr>';

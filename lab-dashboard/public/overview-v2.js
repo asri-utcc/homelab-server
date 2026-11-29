@@ -51,6 +51,7 @@
         quotaUpdatedAt: 0,
         quotaModelsOpen: false,
         quotaTab: 'all',
+        qminiTab: 'all',
         factoryState: null,
         socialQueue: null,
         factoryInFlight: false,
@@ -2414,58 +2415,109 @@
         };
     }
 
-    // ── Compact quota card beside the office: one row per channel ───────────
+    // ── Rich multi-color quota card beside the office (original D1-D7 racks + 5h/Wk bars) ──
     function renderQuotaMini(q) {
         const bodyEl = $('ov3-qmini-body');
         const subEl = $('ov3-qmini-sub');
+        const tabsEl = $('ov3-qmini-tabs');
         if (!bodyEl || !q) return;
-        const qr = quotaReadiness(q);
-        if (subEl) subEl.textContent = `พร้อม ${qr.ready}/${qr.total} ช่องทาง`;
 
-        const rows = [];
-        const pctRow = (name, tag, rem, extra, resetIso) => {
-            const r = Math.round(clampPct(rem));
-            const tone = quotaTone(r);
-            rows.push(`
-                <div class="ov3-qmini__row" data-tone="${esc(tone)}">
-                    <div class="ov3-qmini__top">
-                        <span class="ov3-qmini__name">${tag ? `<span class="ov3-qmini__tag">${esc(tag)}</span>` : ''}${esc(name)}</span>
-                        <strong class="ov3-qval" data-tone="${esc(tone)}">${r <= 0 ? 'หมด' : `${r}%`}</strong>
-                    </div>
-                    <div class="ov3-bar"><span class="ov3-bar__fill" data-tone="${esc(tone)}" style="width:${r}%"></span></div>
-                    <div class="ov3-qmini__meta">
-                        <span>${esc(extra || '')}</span>
-                        ${resetIso ? `<span>รีเซ็ต <span data-quota-reset="${esc(resetIso)}">${esc(fmtQuotaCountdown(resetIso))}</span></span>` : ''}
-                    </div>
-                </div>`);
-        };
-
-        (q.accounts || []).forEach((a, idx) => {
-            const pools = (a && a.data && a.data.ok && a.data.pools) || [];
-            const tag = shortAccountTag(a, idx);
-            for (const p of pools) {
-                const name = String(p.name || p.id || '').replace(/\s*Models?\b.*$/i, '').trim() || p.id;
-                const extra = p.fiveHour ? `5h ${Math.round(clampPct(p.fiveHour.remainingPct))}%` : '';
-                const resetIso = (p.weekly && p.weekly.resetTime) || p.resetTime || '';
-                pctRow(name, tag, p.remainingPct, extra, resetIso);
-            }
-        });
-
+        const accounts = q.accounts || [];
         const cw = q.claudeWeb;
-        if (cw && cw.ok) {
-            const wk = cw.weekly || {};
-            const fh = cw.fiveHour || {};
-            pctRow('Claude Pro', '', wk.remainingPct ?? 100, `5h ${Math.round(clampPct(fh.remainingPct ?? 100))}%`, wk.resetTime || '');
-        }
-
-        const credits = [];
         const ds = q.deepseek;
         const gc = q.geminiCredit;
-        if (ds && ds.ok) credits.push(`<span class="ov3-qmini__chip" data-tone="${parseFloat(ds.totalBalance || '0') > 0.5 ? 'ok' : 'warn'}">DeepSeek <strong>$${esc(ds.totalBalance)}</strong></span>`);
-        if (gc && gc.ok) credits.push(`<span class="ov3-qmini__chip" data-tone="${Number(gc.remainingThb) >= Number(gc.lowThb || 10) ? 'ok' : 'warn'}">TTS <strong>฿${esc(Number(gc.remainingThb).toFixed(0))}</strong></span>`);
+        const qr = quotaReadiness(q);
 
-        bodyEl.innerHTML = (rows.join('') || '<div class="ov3-empty">ไม่มีข้อมูลโควตา</div>')
-            + (credits.length ? `<div class="ov3-qmini__credits">${credits.join('')}</div>` : '');
+        if (subEl) {
+            subEl.textContent = `พร้อม ${qr.ready}/${qr.total} ช่องทาง`;
+        }
+
+        const validTabs = new Set(['all', ...accounts.map((a) => a.id), 'claude', 'credits']);
+        if (!validTabs.has(ui.qminiTab)) ui.qminiTab = 'all';
+
+        if (tabsEl) {
+            const tabs = [
+                {
+                    id: 'all',
+                    label: 'รวม',
+                    badge: `${qr.ready}/${qr.total}`,
+                    tone: qr.ready > 0 ? 'ok' : 'err',
+                },
+                ...accounts.map((a, idx) => {
+                    const ps = (a.data && a.data.ok && Array.isArray(a.data.pools)) ? a.data.pools : [];
+                    const tag = shortAccountTag(a, idx);
+                    const hasOk = ps.some((p) => Number(p.remainingPct) > 5);
+                    const hasZero = ps.some((p) => Number(p.remainingPct) <= 0);
+                    const maxPct = ps.length ? Math.max(...ps.map((p) => Math.round(clampPct(p.remainingPct)))) : null;
+                    return {
+                        id: a.id,
+                        label: tag,
+                        badge: maxPct != null ? `${maxPct}%` : '—',
+                        tone: !ps.length ? 'neutral' : (hasZero ? (hasOk ? 'warn' : 'err') : 'ok'),
+                    };
+                }),
+                {
+                    id: 'claude',
+                    label: 'Pro',
+                    badge: (cw && cw.ok) ? `${Math.round(clampPct(cw.weekly?.remainingPct ?? 100))}%` : '—',
+                    tone: !(cw && cw.ok) ? 'neutral' : ((cw.weekly?.remainingPct ?? 100) <= 0 ? 'err' : ((cw.fiveHour?.remainingPct ?? 100) <= 0 ? 'warn' : 'ok')),
+                },
+                {
+                    id: 'credits',
+                    label: 'API',
+                    badge: (ds && ds.ok) ? `$${Number(ds.totalBalance || 0).toFixed(0)}` : '฿',
+                    tone: 'ok',
+                },
+            ];
+
+            tabsEl.innerHTML = tabs.map((t) => `
+                <button type="button" class="ov3-tab" role="tab" aria-selected="${ui.qminiTab === t.id ? 'true' : 'false'}" data-qmini-tab="${esc(t.id)}">
+                    <span>${esc(t.label)}</span>
+                    <span class="ov3-badge" data-tone="${esc(t.tone)}">${esc(t.badge)}</span>
+                </button>
+            `).join('');
+        }
+
+        const blocks = [];
+        if (ui.qminiTab === 'all') {
+            accounts.forEach((a, idx) => {
+                const tag = shortAccountTag(a, idx);
+                const email = (a.data && a.data.email) || a.email || '';
+                blocks.push(`
+                    <section class="ov3-qacct-group ov3-qacct-group--stack" data-acct="${idx % 2}">
+                        <div class="ov3-qacct-group__head">
+                            <span class="ov3-qacct-group__name">${esc(tag)} · ${esc(a.label || 'Google')}</span>
+                            ${email ? `<span class="ov3-qacct-group__sub">${esc(email)}</span>` : ''}
+                        </div>
+                        <div class="ov3-qmini__stack">${buildGooglePoolCards(a, { accountTag: tag })}</div>
+                    </section>
+                `);
+            });
+            blocks.push(`<div class="ov3-qmini__stack">${buildClaudeUnifiedCard(cw, { accountTag: '' })}</div>`);
+            blocks.push(`<div class="ov3-qmini__stack">${buildCreditsCards(ds, gc, { compact: true })}</div>`);
+        } else if (ui.qminiTab === 'claude') {
+            blocks.push(`<div class="ov3-qmini__stack">${buildClaudeUnifiedCard(cw, { accountTag: '' })}</div>`);
+        } else if (ui.qminiTab === 'credits') {
+            blocks.push(`<div class="ov3-qmini__stack">${buildCreditsCards(ds, gc, { compact: false })}</div>`);
+        } else {
+            const idx = accounts.findIndex((x) => x.id === ui.qminiTab);
+            const a = idx >= 0 ? accounts[idx] : null;
+            if (a) {
+                const tag = shortAccountTag(a, idx);
+                const email = (a.data && a.data.email) || a.email || '';
+                blocks.push(`
+                    <section class="ov3-qacct-group ov3-qacct-group--stack" data-acct="${idx % 2}">
+                        <div class="ov3-qacct-group__head">
+                            <span class="ov3-qacct-group__name">${esc(tag)} · ${esc(a.label || 'Google')}</span>
+                            ${email ? `<span class="ov3-qacct-group__sub">${esc(email)}</span>` : ''}
+                        </div>
+                        <div class="ov3-qmini__stack">${buildGooglePoolCards(a, { accountTag: tag })}</div>
+                    </section>
+                `);
+            }
+        }
+
+        bodyEl.innerHTML = blocks.join('') || '<div class="ov3-empty">ไม่มีข้อมูลโควตา</div>';
     }
 
     const QUOTA_EXPANDED_KEY = 'ov.quota.expanded';
@@ -3851,6 +3903,13 @@
         setQuotaExpanded(quotaOpen, false);
         $('ov3-quota-collapse')?.addEventListener('click', () => {
             setQuotaExpanded($('ov3-panel-quota')?.classList.contains('is-collapsed'));
+        });
+        $('ov3-qmini-refresh')?.addEventListener('click', () => fetchQuotaData(true));
+        $('ov3-qmini-tabs')?.addEventListener('click', (e) => {
+            const btn = e.target.closest('[data-qmini-tab]');
+            if (!btn) return;
+            ui.qminiTab = btn.dataset.qminiTab || 'all';
+            if (ui.quota) renderQuotaMini(ui.quota);
         });
         $('ov3-qmini-more')?.addEventListener('click', () => {
             setQuotaExpanded(true);

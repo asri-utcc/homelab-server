@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="/styles.css?v=20261121-bgstar">
 <link rel="stylesheet" href="/launcher-bar.css?v=20261127-hub1">
 <link rel="stylesheet" href="/hub-workspace.css?v=20261127-hub1">
-<link rel="stylesheet" href="/overview-v2.css?v=20261129-qmini">
+<link rel="stylesheet" href="/overview-v2.css?v=20261129-qrack">
 <link rel="manifest" href="/manifest.json">
 <script type="importmap">
 {
@@ -516,18 +516,20 @@
           </section>
         </div>
 
-        <!-- Right Wing: compact AI quota (full breakdown lives in the collapsible quota band) -->
+        <!-- Right Wing: rich multi-color AI quota (D1-D7 7-segment racks + 5h/Wk bars + filter tabs) -->
         <div class="ov3-wing ov3-wing--right ov3-wing--qmini">
-          <article class="ov3-card ov3-hud-card ov3-qmini" id="ov3-qmini" aria-label="AI พร้อมใช้">
+          <article class="ov3-card ov3-hud-card ov3-qmini" id="ov3-qmini" aria-label="โควตา AI">
             <header class="ov3-card__head">
               <div class="ov2-panel-title-group">
-                <h2 class="ov3-card__title">🧠 AI พร้อมใช้</h2>
+                <h2 class="ov3-card__title">🧠 โควตา AI</h2>
                 <span class="ov3-card__sub" id="ov3-qmini-sub">กำลังตรวจโควตา…</span>
               </div>
               <div class="ov2-panel-actions">
-                <button type="button" class="ov2-btn ov2-btn--xs ov2-btn--ghost" id="ov3-qmini-more" title="เปิดรายละเอียดโควตาทั้งหมด">รายละเอียด</button>
+                <button type="button" class="ov2-btn ov2-btn--xs ov2-btn--ghost" id="ov3-qmini-refresh" title="อัปเดตโควตา AI ทันที">↻</button>
+                <button type="button" class="ov2-btn ov2-btn--xs ov2-btn--ghost" id="ov3-qmini-more" title="เปิดรายละเอียดโควตาทั้งหมด">กางเต็ม</button>
               </div>
             </header>
+            <div class="ov3-tabs ov3-tabs--sub ov3-qmini__tabs" id="ov3-qmini-tabs" role="tablist" aria-label="เลือกกลุ่มโควตา AI"></div>
             <div class="ov3-card__body ov3-qmini__body" id="ov3-qmini-body">
               <div class="ov3-empty">กำลังตรวจโควตา…</div>
             </div>
@@ -2408,7 +2410,7 @@
 <script src="/pixel-office-art.js?v=20261128-po3"></script>
 <script src="/pixel-office.js?v=20261128-po4"></script>
 <script src="/pixel-office-panels.js?v=20261128-po4"></script>
-<script src="/overview-v2.js?v=20261129-qmini"></script>
+<script src="/overview-v2.js?v=20261129-qrack"></script>
 <script src="/launcher-bar.js?v=20261127-hub1"></script>
 <script src="/hub-workspace.js?v=20261127-hub1"></script>
 <script type="module" src="/workshop-3d.js?v=1"></script>

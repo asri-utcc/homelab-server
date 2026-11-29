@@ -208,16 +208,28 @@ function lastUserText(messages) {
     return '';
 }
 
-async function selectCandidates(key, modelName, messages, hasImages) {
-    const { id, effort } = catalog.parseModelName(modelName || 'auto');
+const EFFORT_ALIASES = { minimal: 'low', none: 'low', low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'xhigh' };
+/** effort จากคำขอ: ชื่อโมเดล "x:high" มาก่อน → reasoning_effort (OpenAI) → effort / output_config.effort (Anthropic) */
+function requestEffort(body) {
+    const raw = body && (body.reasoning_effort || body.effort || (body.output_config && body.output_config.effort) || (body.reasoning && body.reasoning.effort));
+    return raw ? EFFORT_ALIASES[String(raw).toLowerCase()] || null : null;
+}
+
+async function selectCandidates(key, modelName, messages, hasImages, bodyEffort = null) {
+    const parsed = catalog.parseModelName(modelName || 'auto');
+    const id = parsed.id;
+    const effort = parsed.effort || bodyEffort;
     if (!catalog.MODELS[id] && !catalog.VIRTUAL[id]) return { error: [404, `Model '${modelName}' not found. See GET /v1/models`, 'model_not_found'] };
     if (!catalog.keyAllows(key, id)) return { error: [403, `This API key is not allowed to use '${id}'`, 'model_not_allowed'] };
     const c = cfg();
     const totals = store.keyTotals(key.id);
     const paidOk = key.allowPaid && (key.limits.paidThbPerMonth <= 0 || totals.paidThbMonth < key.limits.paidThbPerMonth);
     const quota = await catalog.getQuota();
+    // auto / auto-cheap: effort ที่ขอ = เพดาน (ไม่ให้ router เลือกสูงกว่านี้)
+    let maxEffort = key.maxEffort;
+    if (catalog.VIRTUAL[id] && effort && catalog.EFFORT_ORDER.indexOf(effort) < catalog.EFFORT_ORDER.indexOf(maxEffort)) maxEffort = effort;
     const opts = {
-        effort, maxEffort: key.maxEffort, quota,
+        effort, maxEffort, quota,
         reservePct: key.reservePct === null ? c.reservePct : key.reservePct,
         minBalanceUsd: c.deepseekMinBalanceUsd, isOwner: key.audience === 'owner'
     };
@@ -351,7 +363,7 @@ async function handleChatCompletions(req, res, key, ip) {
     const lim = checkKeyLimits(key);
     if (lim) return apiError(res, lim[0], lim[1], 'rate_limit_error', lim[2]);
     const hasImages = hasImageParts(messages);
-    const sel = await selectCandidates(key, body.model, messages, hasImages);
+    const sel = await selectCandidates(key, body.model, messages, hasImages, requestEffort(body));
     if (sel.error) return apiError(res, sel.error[0], sel.error[1], sel.error[0] === 429 ? 'rate_limit_error' : 'invalid_request_error', sel.error[2]);
     if (body.tools && !sel.list.every((x) => x.engine === 'deepseek')) {
         // function calling รองรับเฉพาะ DeepSeek · CLI engine ตัด tools ทิ้ง
@@ -403,7 +415,7 @@ async function handleChatCompletions(req, res, key, ip) {
         system_fingerprint: `${out.cand.engine}:${out.cand.model}`,
         choices: [{ index: 0, message: msg, finish_reason: finish }],
         usage: { prompt_tokens: out.result.usage.in, completion_tokens: out.result.usage.out, total_tokens: out.result.usage.in + out.result.usage.out }
-    }, { 'x-gateway-target': `${out.cand.engine}/${out.cand.model}/${out.cand.account}`, 'x-gateway-ms': String(out.ms) });
+    }, { 'x-gateway-target': `${out.cand.engine}/${out.cand.model}`, 'x-gateway-effort': out.cand.effort || 'n/a', 'x-gateway-ms': String(out.ms) });
 }
 
 // ── Anthropic Messages API ──────────────────────────────
@@ -435,7 +447,7 @@ async function handleAnthropicMessages(req, res, key, ip) {
     if (!messages) return aErr(400, "'messages' must be a non-empty array");
     const lim = checkKeyLimits(key);
     if (lim) return aErr(lim[0], lim[1], 'rate_limit_error');
-    const sel = await selectCandidates(key, body.model, messages, hasImageParts(messages));
+    const sel = await selectCandidates(key, body.model, messages, hasImageParts(messages), requestEffort(raw));
     if (sel.error) return aErr(sel.error[0], sel.error[1], sel.error[0] === 429 ? 'rate_limit_error' : sel.error[0] === 404 ? 'not_found_error' : 'invalid_request_error');
     const ctrl = new AbortController();
     res.on('close', () => { if (!res.writableEnded) ctrl.abort(); });
@@ -491,7 +503,21 @@ async function handlePublic(req, res) {
     const ip = clientIp(req);
     for (const [k, v] of Object.entries(corsHeaders(req))) res.setHeader(k, v);
     if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
-    if (p === '/health' || p === '/') {
+    if ((p === '/' || p === '/docs') && req.method === 'GET') {
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=300' });
+        return fs.createReadStream(path.join(PUBLIC_DIR, 'docs.html')).pipe(res);
+    }
+    if (p === '/v1/catalog' && req.method === 'GET') {
+        // สาธารณะ (ไม่ต้องใช้ key): รายชื่อโมเดล + สถานะพร้อมใช้แบบหยาบ ไม่เปิดเผยบัญชี/ตัวเลขโควตา
+        const c = cfg();
+        const quota = await catalog.getQuota();
+        return sendJson(res, 200, {
+            object: 'catalog', updatedAt: new Date().toISOString(), timezone: 'Asia/Bangkok',
+            groups: catalog.GROUPS, efforts: catalog.EFFORT_INFO,
+            models: catalog.describeModels({ quota, reservePct: c.reservePct, minBalanceUsd: c.deepseekMinBalanceUsd }).map(({ via, ...m }) => m)
+        }, { 'cache-control': 'public, max-age=60' });
+    }
+    if (p === '/health') {
         return sendJson(res, 200, { ok: true, service: 'homelab-ai-gateway', docs: 'OpenAI-compatible: POST /v1/chat/completions · Anthropic-compatible: POST /v1/messages', queue: { cli: cliSem.active, cliWaiting: cliSem.waiting, paid: paidSem.active } });
     }
     const anthropic = p === '/v1/messages';
@@ -499,11 +525,11 @@ async function handlePublic(req, res) {
     if (!auth) return;
     const { key } = auth;
     if (p === '/v1/models' && req.method === 'GET') {
-        const data = catalog.visibleModels(key).map((id) => ({
-            id, object: 'model', created: 1795900000,
-            owned_by: catalog.MODELS[id] ? catalog.MODELS[id].owned_by : 'homelab',
-            name: (catalog.MODELS[id] || catalog.VIRTUAL[id]).label,
-            efforts: catalog.MODELS[id] && catalog.MODELS[id].targets[0].efforts ? catalog.MODELS[id].targets[0].efforts : undefined
+        const allowed = new Set(catalog.visibleModels(key));
+        const data = catalog.describeModels().filter((m) => allowed.has(m.id)).map((m) => ({
+            id: m.id, object: 'model', created: 1795900000, owned_by: m.provider,
+            name: m.label, group: m.group, efforts: m.efforts, default_effort: m.defaultEffort,
+            max_effort_for_key: key.maxEffort, vision: m.vision, function_calling: m.tools, paid: m.paid, description: m.desc
         }));
         return sendJson(res, 200, { object: 'list', data });
     }
@@ -555,7 +581,9 @@ async function adminState() {
         config: store.getConfig(),
         exposure: await exposure.status(),
         keys: store.listKeys().map(publicKeyView),
-        models: catalog.allModelIds().map((id) => ({ id, label: (catalog.MODELS[id] || catalog.VIRTUAL[id]).label, paid: Boolean(catalog.MODELS[id] && catalog.MODELS[id].paid), virtual: Boolean(catalog.VIRTUAL[id]), efforts: catalog.MODELS[id] ? catalog.MODELS[id].targets[0].efforts || null : null })),
+        models: catalog.describeModels({ quota, reservePct: store.getConfig().reservePct, minBalanceUsd: store.getConfig().deepseekMinBalanceUsd }),
+        groups: catalog.GROUPS,
+        effortInfo: catalog.EFFORT_INFO,
         quota,
         queue: { cli: cliSem.active, cliWaiting: cliSem.waiting, paid: paidSem.active, paidWaiting: paidSem.waiting },
         defaults: store.DEFAULT_LIMITS

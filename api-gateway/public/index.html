@@ -37,7 +37,16 @@ code, .mono { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-s
 .modal { position:fixed; inset:0; background:rgba(0,0,0,.6); display:none; align-items:flex-start; justify-content:center; padding:40px 12px; overflow:auto; z-index:20; }
 .modal.show { display:flex; }
 .modal .card { width:min(760px, 100%); }
-.models { display:grid; grid-template-columns:repeat(auto-fill, minmax(190px, 1fr)); gap:4px; }
+.models { display:flex; flex-direction:column; gap:10px; max-height:46vh; overflow:auto; padding-right:4px; }
+.mgroup { border:1px solid var(--line); border-radius:10px; padding:8px 10px; }
+.mgroup-h { display:flex; gap:8px; align-items:baseline; flex-wrap:wrap; margin-bottom:6px; }
+.mgroup-h b { font-size:14px; }
+.mgroup-h span { font-size:12px; color:var(--mute); }
+.mrow { display:grid; grid-template-columns:22px minmax(150px, 210px) 1fr auto; gap:8px; align-items:start; padding:4px 0; border-top:1px dashed #1f2a47; font-size:13px; }
+.mrow:first-of-type { border-top:none; }
+.mrow .eff .chip { font-size:11px; }
+.mrow .eff .chip.def { outline:1px solid var(--acc); }
+.st-ok { color:var(--ok); } .st-limited { color:var(--warn); } .st-unavailable { color:var(--bad); }
 .alert { border:1px solid var(--warn); background:#2a2210; color:#fde68a; padding:8px 10px; border-radius:8px; font-size:13px; }
 .alert.bad { border-color:var(--bad); background:#2a1212; color:#fecaca; }
 pre { background:#0d1428; border:1px solid var(--line); border-radius:8px; padding:10px; overflow:auto; font-size:12px; white-space:pre-wrap; word-break:break-all; }
@@ -50,6 +59,7 @@ pre { background:#0d1428; border:1px solid var(--line); border-radius:8px; paddi
   <h1>🔑 AI Gateway</h1>
   <span class="mute">แจก API key ให้อุปกรณ์/โปรแกรมภายนอกใช้โมเดลของ homelab</span>
   <span style="flex:1"></span>
+  <a id="docsLink" href="#" target="_blank" rel="noopener">📖 คู่มือสาธารณะ</a>
   <a href="/">← Lab Dashboard</a>
 </header>
 <main>
@@ -128,11 +138,11 @@ pre { background:#0d1428; border:1px solid var(--line); border-radius:8px; paddi
     <label>ผู้ใช้<select id="kAudience"><option value="owner">ของฉันเอง</option><option value="shared">คนภายนอก</option></select></label>
   </div>
   <div id="kSharedWarn" class="alert" style="margin-top:8px; display:none">⚠️ แพ็กเกจ Google Antigravity / Claude Pro เป็นแบบใช้ส่วนตัว การให้คนอื่นใช้มักผิดเงื่อนไขผู้ให้บริการ และบัญชีอาจโดนระงับ · ถ้าจะให้คนอื่นใช้ ทางที่ปลอดภัยคือให้ใช้ DeepSeek (preset แขก)</div>
-  <p class="mute" style="margin:10px 0 4px">โมเดลที่อนุญาต (<b>*</b> = ทั้งหมด · auto จะเลือกเฉพาะในชุดที่ติ๊ก หรือทั้งหมดถ้าติ๊กแค่ auto)</p>
+  <p class="mute" style="margin:10px 0 4px">โมเดลที่อนุญาต — <b>auto</b> จะเลือกเฉพาะในชุดที่ติ๊ก (ถ้าติ๊กแค่ auto = เลือกได้ทุกตัว) · 📷 รับรูป · 🛠️ function calling · 💲 จ่ายเงิน · กรอบฟ้า = effort ค่าเริ่มต้น · ผู้ใช้ขอ effort ได้ด้วย <code>model:high</code> หรือ <code>reasoning_effort</code> แต่ไม่เกิน “Effort สูงสุด” ด้านล่าง</p>
   <div class="models" id="kModels"></div>
   <div class="row" style="margin-top:10px">
     <label class="inline"><input type="checkbox" id="kPaid"> อนุญาตโมเดลจ่ายเงิน (DeepSeek)</label>
-    <label>Effort สูงสุด<select id="kEffort"><option>low</option><option selected>medium</option><option>high</option><option>xhigh</option></select></label>
+    <label>Effort สูงสุดที่ key นี้ขอได้<select id="kEffort"><option value="low">low — คิดน้อย ตอบเร็ว ประหยัด</option><option value="medium" selected>medium — สมดุล</option><option value="high">high — คิดละเอียด ช้าลง</option><option value="xhigh">xhigh — คิดลึกสุด กินโควตามาก</option></select></label>
     <label>สำรองโควตา (%) — ว่าง = ค่าระบบ<input type="number" id="kReserve" min="0" max="95" placeholder="ค่าระบบ"></label>
   </div>
   <div class="row" style="margin-top:10px">
@@ -188,6 +198,7 @@ async function call(path, method = 'GET', body) {
   if (!r.ok && !j.ok) throw new Error(j.error || j.message || ('HTTP ' + r.status));
   return j;
 }
+function docsUrl() { const e = state.exposure; return (e.mode !== 'off' && e.url) ? e.url + '/' : 'http://172.17.0.1:8097/'; }
 function baseUrl() { const e = state.exposure; return (e.mode !== 'off' && e.url) ? e.url + '/v1' : 'http://172.17.0.1:8097/v1'; }
 function copy(text) { navigator.clipboard.writeText(text).then(() => toast('คัดลอกแล้ว')); }
 const fmt = (n) => Number(n || 0).toLocaleString('en-US');
@@ -210,6 +221,7 @@ function render() {
   $('#expInfo').textContent = e.mode === 'off' ? 'ใช้ได้เฉพาะในเครื่อง/คอนเทนเนอร์' : e.mode === 'tailnet' ? 'อุปกรณ์ใน Tailscale เท่านั้น' : 'เปิดสู่อินเทอร์เน็ตผ่าน Tailscale Funnel';
   $('#expWarn').style.display = e.mode === 'public' ? 'block' : 'none';
   $('#baseUrl').textContent = baseUrl();
+  $('#docsLink').href = docsUrl();
   const c = state.config;
   $('#reserve').value = c.reservePct; $('#reserveVal').textContent = c.reservePct + '%';
   $('#cMaxCli').value = c.maxConcurrentCli; $('#cMaxPaid').value = c.maxConcurrentPaid; $('#cQueue').value = c.queueTimeoutSec;
@@ -299,8 +311,25 @@ function openKeyModal(k) {
   editingId = k ? k.id : null;
   $('#kmTitle').textContent = k ? `แก้ไข Key: ${k.name}` : 'สร้าง API Key';
   $('#kSave').textContent = k ? 'บันทึก' : 'สร้าง Key';
-  const opts = [{ id: '*', label: 'ทั้งหมด' }, ...state.models];
-  $('#kModels').innerHTML = opts.map((m) => `<label class="inline"><input type="checkbox" value="${m.id}"> <span>${esc(m.id)}${m.paid ? ' 💲' : ''}</span></label>`).join('');
+  const ST = { ok: ['st-ok', '● พร้อม'], limited: ['st-limited', '● ติดสำรอง'], unavailable: ['st-unavailable', '● หมด'], unknown: ['mute', '● ?'] };
+  let mh = `<div class="mgroup"><label class="inline"><input type="checkbox" value="*"> <b>* ทั้งหมด</b> <span class="mute">— ใช้ได้ทุกโมเดล (รวมโมเดลที่เพิ่มในอนาคต · DeepSeek ต้องติ๊ก “อนุญาตโมเดลจ่ายเงิน” ด้วย)</span></label></div>`;
+  for (const g of state.groups) {
+    const ms = state.models.filter((m) => m.group === g.id);
+    if (!ms.length) continue;
+    mh += `<div class="mgroup"><div class="mgroup-h"><b>${esc(g.label)}</b><span>${esc(g.via)} · ${esc(g.billing)}</span></div>`;
+    for (const m of ms) {
+      const st = ST[m.status] || ST.unknown;
+      const eff = m.efforts.length ? m.efforts.map((e) => `<span class="chip ${e === m.defaultEffort ? 'def' : ''}" title="${esc(state.effortInfo[e] || '')}">${e}</span>`).join('') : '<span class="mute">ไม่มี effort</span>';
+      mh += `<label class="mrow" style="color:var(--text)">
+        <input type="checkbox" value="${m.id}">
+        <span><code>${esc(m.id)}</code>${m.vision ? ' 📷' : ''}${m.tools ? ' 🛠️' : ''}${m.paid ? ' 💲' : ''}<br><b style="font-weight:500">${esc(m.label)}</b></span>
+        <span class="mute">${esc(m.desc)}<br>ผ่าน: ${esc(m.via)}<br><span class="eff">effort: ${eff}</span></span>
+        <span class="${st[0]}" style="white-space:nowrap; font-size:12px">${st[1]}</span>
+      </label>`;
+    }
+    mh += '</div>';
+  }
+  $('#kModels').innerHTML = mh;
   document.querySelectorAll('#kModels input').forEach((i) => i.addEventListener('change', sharedWarn));
   fillForm(k || { ...PRESETS.iot, name: '' });
   $('#keyModal').classList.add('show');
@@ -319,9 +348,10 @@ r = client.chat.completions.create(model="auto", messages=[{"role": "user", "con
 print(r.choices[0].message.content)
 
 # Anthropic format: POST ${b}/messages  (header x-api-key)
+# คู่มือฉบับเต็มสำหรับส่งให้ผู้ใช้: ${docsUrl()}
 # Open WebUI / n8n / Cursor / Continue: เลือก "OpenAI compatible" แล้วใส่ Base URL + Key ด้านบน
 # ดูโมเดลที่ key นี้ใช้ได้: GET ${b}/models · ดูโควตาตัวเอง: GET ${b}/usage
-# ระบุ effort: "gemini-neon:high" · ประหยัดสุด: "auto-cheap"`;
+# ระบุ effort: "gemini-neon:high" หรือ "reasoning_effort": "high" · ประหยัดสุด: "auto-cheap"`;
 }
 function showSecret(secret) {
   $('#secretVal').textContent = secret;

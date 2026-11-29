@@ -37,6 +37,68 @@ const MODELS = {
 // Claude Code รับรูปได้ทุกรุ่น (ผ่าน stream-json input)
 for (const id of ['claude-opus', 'claude-sonnet']) MODELS[id].targets[1].vision = true;
 
+// ── ข้อมูลอธิบายโมเดล (ใช้ในหน้าคู่มือสาธารณะ + หน้า admin) ──
+const GROUPS = [
+    { id: 'auto', label: '🧠 อัตโนมัติ', via: 'AI Router ของ Homelab เลือกโมเดลให้ตามความยากของงาน', billing: 'ใช้โควตาที่เหลือ (ฟรีก่อน)' },
+    { id: 'gemini', label: '🔷 Google Gemini', via: 'Google Antigravity subscription (หลายบัญชี สลับให้อัตโนมัติ)', billing: 'subscription · โควตารอบ 5 ชม.' },
+    { id: 'claude', label: '🟠 Anthropic Claude', via: 'pool "Claude & GPT" ใน Google Antigravity → สำรองด้วย Claude Pro subscription', billing: 'subscription · โควตารอบ 5 ชม. + รายสัปดาห์' },
+    { id: 'openai', label: '⚪ OpenAI (open-weight)', via: 'pool "Claude & GPT" ใน Google Antigravity', billing: 'subscription' },
+    { id: 'deepseek', label: '🐋 DeepSeek', via: 'DeepSeek API (จ่ายเงินตามการใช้จริง)', billing: '💲 จ่ายตามใช้ · key ต้องเปิดสิทธิ์ "โมเดลจ่ายเงิน"' }
+];
+const MODEL_INFO = {
+    auto:              { group: 'auto', desc: 'ให้ระบบประเมินความยากแล้วเลือกโมเดลที่คุ้มที่สุด งานง่ายได้โมเดลเร็ว งานยากได้โมเดลเก่ง', bestFor: 'ใช้ทั่วไป ไม่รู้จะเลือกอะไร', speed: 'ช้ากว่าเล็กน้อย (+~6 วิ ประเมินงาน)' },
+    'auto-cheap':      { group: 'auto', desc: 'วนใช้โมเดลประหยัดตามลำดับ: Gemini Flash → Hydrogen → GPT-OSS → Claude Haiku → DeepSeek Flash', bestFor: 'บอท, IoT, งานซ้ำๆ จำนวนมาก', speed: 'เร็ว' },
+    'gemini-neon':     { group: 'gemini', desc: 'รุ่นท็อปของ Gemini 4 · ฉลาดที่สุดในกลุ่ม หลอนน้อย เขียนโค้ดซับซ้อนได้ดี', bestFor: 'โค้ดยาก, วิเคราะห์ลึก, งานเขียนยาว', speed: 'ปานกลาง' },
+    'gemini-hydrogen': { group: 'gemini', desc: 'Gemini 4 รุ่นใช้งานประจำ · เร็วและคุ้ม หลอนน้อยกว่า Flash', bestFor: 'แชททั่วไป, แก้โค้ด, สรุป', speed: 'เร็ว' },
+    'gemini-flash':    { group: 'gemini', desc: 'Gemini 3.8 Flash · ประหยัดที่สุดในกลุ่ม', bestFor: 'ถาม-ตอบสั้น, แปล, จัดรูปแบบข้อความ', speed: 'เร็ว' },
+    'gemini-argon':    { group: 'gemini', desc: 'Gemini 4 รุ่นก่อนหน้า (legacy) · ใช้ pool แยก', bestFor: 'สำรองเมื่อรุ่นอื่นโควตาหมด', speed: 'ปานกลาง' },
+    'claude-opus':     { group: 'claude', desc: 'Claude Opus 5.5 · เก่งที่สุดด้านโค้ดและการให้เหตุผล', bestFor: 'โค้ดซับซ้อน, งานที่ต้องรอบคอบ', speed: 'ช้า' },
+    'claude-sonnet':   { group: 'claude', desc: 'Claude Sonnet 5.5 · สมดุลระหว่างความเก่งและความเร็ว', bestFor: 'โค้ด, งานเขียน, วิเคราะห์เอกสาร', speed: 'ปานกลาง' },
+    'claude-haiku':    { group: 'claude', desc: 'Claude Haiku 5.5 · เร็วและประหยัด (ผ่าน Claude Pro)', bestFor: 'แชทเร็ว, จัดหมวด, ดึงข้อมูล', speed: 'เร็วมาก' },
+    'gpt-oss':         { group: 'openai', desc: 'GPT-OSS 120B ของ OpenAI (open-weight) · กินโควตาน้อยมาก', bestFor: 'งานเบาทั่วไป', speed: 'เร็ว' },
+    'deepseek-v4-pro': { group: 'deepseek', desc: 'DeepSeek V4 Pro · เก่งคณิต/โค้ด รองรับ function calling', bestFor: 'agent/tool calling, คณิต, โค้ด', speed: 'ปานกลาง' },
+    'deepseek-flash':  { group: 'deepseek', desc: 'DeepSeek V4.1 Flash · ถูกมาก รับรูปภาพได้ รองรับ function calling', bestFor: 'งานจำนวนมากราคาถูก, tool calling', speed: 'เร็ว' }
+};
+const EFFORT_INFO = {
+    low: 'คิดน้อย ตอบเร็ว ประหยัดโควตา',
+    medium: 'สมดุล (ค่าปกติของหลายรุ่น)',
+    high: 'คิดละเอียดขึ้น ช้าลง ใช้โควตามากขึ้น',
+    xhigh: 'คิดลึกที่สุด สำหรับงานยากจริงๆ (ช้าและใช้โควตามาก)'
+};
+
+/** รายละเอียดโมเดลทั้งหมด + สถานะพร้อมใช้ (ไม่เปิดเผยชื่อบัญชี/อีเมล/ตัวเลขโควตาจริง) */
+function describeModels({ quota = null, reservePct = 30, minBalanceUsd = 1 } = {}) {
+    const status = (id) => {
+        if (!quota) return 'unknown';
+        if (VIRTUAL[id]) return 'ok';
+        const r = candidatesForPublic(id, { quota, reservePct, minBalanceUsd, maxEffort: 'xhigh', isOwner: false });
+        if (r.usable.length) return 'ok';
+        if (r.blocked.some((b) => b.why === 'reserved')) return 'limited';
+        return 'unavailable';
+    };
+    return allModelIds().map((id) => {
+        const def = MODELS[id];
+        const info = MODEL_INFO[id] || {};
+        const efforts = def ? [...new Set(def.targets.flatMap((t) => t.efforts || []))] : [];
+        return {
+            id,
+            label: def ? def.label : VIRTUAL[id].label,
+            group: info.group || 'auto',
+            provider: def ? def.owned_by : 'homelab',
+            via: def ? def.targets.map((t) => (t.engine === 'agy' ? `Google Antigravity (pool ${t.pool})` : t.engine === 'claude' ? 'Claude Pro (Claude Code)' : 'DeepSeek API')).join(' → ') : 'AI Router',
+            paid: Boolean(def && def.paid),
+            vision: Boolean(def && def.targets.some((t) => t.vision)),
+            tools: Boolean(def && def.targets.every((t) => t.engine === 'deepseek')),
+            efforts: def ? efforts : EFFORT_ORDER.slice(),
+            defaultEffort: def && def.targets[0].dflt ? def.targets[0].dflt : null,
+            desc: info.desc || '',
+            bestFor: info.bestFor || '',
+            speed: info.speed || '',
+            status: status(id)
+        };
+    });
+}
+
 const VIRTUAL = {
     auto: { label: 'Auto (AI Router เลือกให้ · ประหยัดสุดก่อน)' },
     'auto-cheap': { label: 'Auto Cheap (Flash / Hydrogen low / GPT-OSS / Haiku)' }
@@ -281,6 +343,7 @@ function autoCheapCandidates(key, opts) {
 }
 
 module.exports = {
+    GROUPS, MODEL_INFO, EFFORT_INFO, describeModels,
     MODELS, VIRTUAL, EFFORT_ORDER, FAMILY_TO_PUBLIC, AUTO_CHEAP_ORDER, DASHBOARD,
     allModelIds, parseModelName, clampEffort, keyAllows, autoPoolFor, visibleModels,
     listAgyAccounts, getQuota, invalidateQuota, poolPct, expandTarget, candidatesForPublic, routerCandidates, autoCheapCandidates,

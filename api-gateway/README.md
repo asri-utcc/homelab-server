@@ -5,6 +5,7 @@
 - API ใช้ได้ทั้ง **รูปแบบ OpenAI** (`/v1/chat/completions`, `/v1/models`) และ **รูปแบบ Anthropic** (`/v1/messages`) รองรับ stream
 - หน้าจัดการอยู่ที่ `https://homelab.tail285279.ts.net/gateway/` (ต้อง login dashboard)
 - CLI: `gateway-key` (จัดการ key), `gateway-expose off|tailnet|public|status` (เปิด/ปิดการเข้าถึงจากภายนอก)
+- คู่มือสาธารณะ (ไม่ต้อง login): `https://homelab.tail285279.ts.net:8443/` · รายชื่อโมเดล + สถานะ: `GET /v1/catalog`
 - PM2 ชื่อ `ai-gateway` · API อยู่ที่ `127.0.0.1` และ `172.17.0.1` พอร์ต `8097` · หน้า admin พอร์ต `8098`
 
 ## การเข้าถึง
@@ -19,7 +20,7 @@
 ## โมเดล
 `auto` (ให้ AI Router เลือก) · `auto-cheap` · `gemini-neon` · `gemini-hydrogen` · `gemini-flash` · `gemini-argon` · `claude-opus` · `claude-sonnet` · `claude-haiku` · `gpt-oss` · `deepseek-v4-pro` 💲 · `deepseek-flash` 💲
 
-- ระบุ effort ได้ด้วยการต่อท้าย เช่น `gemini-neon:high` (ถูกจำกัดไม่ให้เกิน `maxEffort` ของ key)
+- ระบุ effort ได้ด้วยการต่อท้าย เช่น `gemini-neon:high` หรือส่ง `reasoning_effort` (OpenAI) / `output_config.effort` (Anthropic) ถ้าเป็น `auto` effort ที่ระบุจะเป็นเพดาน (ถูกจำกัดไม่ให้เกิน `maxEffort` ของ key)
 - `claude-*` ลองใช้ pool Claude ใน agy ก่อน ถ้าไม่ได้จะไปที่ Claude Pro (Claude Code)
 - รับรูปภาพได้: `claude-*` และ `deepseek-flash`
 - Function calling ใช้ได้เฉพาะ DeepSeek

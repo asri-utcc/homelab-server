@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>คู่มือใช้งาน Homelab AI API</title>
+<meta name="description" content="คู่มือใช้งาน Homelab AI API — ใช้ Gemini, Claude, GPT-OSS, DeepSeek ผ่าน API แบบเดียวกับ OpenAI / Anthropic">
+<style>
+:root { --bg:#0b1020; --card:#131a2e; --line:#243052; --text:#e6ebf5; --mute:#93a0bf; --acc:#38bdf8; --ok:#34d399; --warn:#fbbf24; --bad:#f87171; --chip:#1c2540; --code:#0d1428; }
+* { box-sizing:border-box; }
+html { scroll-behavior:smooth; }
+body { margin:0; font:15px/1.7 system-ui, "Noto Sans Thai", sans-serif; background:var(--bg); color:var(--text); }
+a { color:var(--acc); }
+.wrap { display:grid; grid-template-columns:240px minmax(0, 1fr); max-width:1240px; margin:0 auto; gap:24px; padding:0 16px; }
+nav { position:sticky; top:0; align-self:start; max-height:100vh; overflow:auto; padding:24px 0; font-size:14px; }
+nav a { display:block; color:var(--mute); text-decoration:none; padding:4px 10px; border-left:2px solid transparent; }
+nav a:hover { color:var(--text); border-left-color:var(--acc); }
+nav b { display:block; margin:14px 0 4px; padding-left:10px; font-size:12px; color:var(--mute); text-transform:uppercase; letter-spacing:.05em; }
+main { padding:24px 0 80px; min-width:0; }
+h1 { font-size:30px; margin:0 0 6px; }
+h2 { font-size:22px; margin:44px 0 12px; padding-top:10px; border-top:1px solid var(--line); }
+h3 { font-size:17px; margin:24px 0 8px; }
+.lead { color:var(--mute); font-size:16px; margin:0 0 20px; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px 18px; margin:12px 0; }
+.grid3 { display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:12px; }
+.kv { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 14px; }
+.kv small { color:var(--mute); display:block; }
+.kv code { font-size:14px; word-break:break-all; }
+code { font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:13px; background:var(--code); padding:1px 6px; border-radius:5px; }
+pre { position:relative; background:var(--code); border:1px solid var(--line); border-radius:10px; padding:14px; overflow:auto; font-size:13px; line-height:1.55; margin:10px 0; }
+pre code { background:none; padding:0; }
+pre button { position:absolute; top:8px; right:8px; font-size:12px; padding:3px 9px; }
+button { background:var(--chip); color:var(--text); border:1px solid var(--line); border-radius:7px; padding:6px 12px; cursor:pointer; font:inherit; }
+button:hover { border-color:var(--acc); }
+table { width:100%; border-collapse:collapse; font-size:14px; }
+th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+th { color:var(--mute); font-weight:500; white-space:nowrap; }
+.tablewrap { overflow:auto; border:1px solid var(--line); border-radius:12px; background:var(--card); }
+.chip { display:inline-block; background:var(--chip); border-radius:999px; padding:0 8px; margin:1px 2px 1px 0; font-size:12px; white-space:nowrap; }
+.chip.def { outline:1px solid var(--acc); }
+.st { font-size:12px; white-space:nowrap; }
+.st.ok { color:var(--ok); } .st.limited { color:var(--warn); } .st.unavailable { color:var(--bad); } .st.unknown { color:var(--mute); }
+.note { border-left:3px solid var(--acc); background:#0f1a30; padding:10px 14px; border-radius:0 10px 10px 0; margin:12px 0; }
+.warn { border-left-color:var(--warn); background:#231d0d; }
+.bad { border-left-color:var(--bad); background:#2a1212; }
+.mute { color:var(--mute); }
+.group-h td { background:#0f1830; font-weight:600; }
+.tabs { display:flex; gap:6px; flex-wrap:wrap; margin-top:10px; }
+.tabs button.on { background:#0e3a52; border-color:var(--acc); }
+input.key { width:100%; max-width:520px; background:var(--code); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:8px 10px; font:13px ui-monospace, monospace; }
+ol li, ul li { margin:4px 0; }
+@media (max-width: 860px) { .wrap { grid-template-columns:1fr; } nav { display:none; } h1 { font-size:24px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav>
+  <b>เริ่มต้น</b>
+  <a href="#overview">ภาพรวม</a>
+  <a href="#quickstart">เริ่มใช้ใน 1 นาที</a>
+  <a href="#checkkey">ตรวจ key ของฉัน</a>
+  <b>โมเดล</b>
+  <a href="#models">รายชื่อโมเดล</a>
+  <a href="#choose">เลือกโมเดลยังไงดี</a>
+  <a href="#effort">Effort (ระดับการคิด)</a>
+  <b>วิธีเชื่อมต่อ</b>
+  <a href="#apps">แอปแชท (Chatbox ฯลฯ)</a>
+  <a href="#openwebui">Open WebUI</a>
+  <a href="#vscode">VS Code (Continue)</a>
+  <a href="#n8n">n8n / Make / Zapier</a>
+  <a href="#python">Python</a>
+  <a href="#js">JavaScript / Node</a>
+  <a href="#curl">curl / HTTP ตรง</a>
+  <a href="#anthropic">รูปแบบ Anthropic</a>
+  <a href="#stream">Streaming</a>
+  <a href="#vision">ส่งรูปภาพ</a>
+  <a href="#tools">Function calling</a>
+  <b>อ้างอิง</b>
+  <a href="#endpoints">Endpoints</a>
+  <a href="#limits">ข้อจำกัด &amp; โควตา</a>
+  <a href="#errors">Error ที่พบบ่อย</a>
+  <a href="#faq">คำถามที่พบบ่อย</a>
+  <a href="#privacy">ความเป็นส่วนตัว</a>
+</nav>
+
+<main>
+<h1>🔑 คู่มือใช้งาน Homelab AI API</h1>
+<p class="lead">ใช้โมเดล AI ชั้นนำ (Google Gemini, Anthropic Claude, OpenAI GPT-OSS, DeepSeek) ผ่าน API มาตรฐานเดียวกับ OpenAI — ใส่ค่าแค่ 3 อย่างก็ใช้กับแอปหรือโค้ดของคุณได้ทันที</p>
+
+<section id="overview">
+<h2>ภาพรวม</h2>
+<p>API นี้เป็น <b>ตัวกลาง (gateway)</b> ที่รับคำขอแบบเดียวกับ OpenAI แล้วส่งต่อไปยังโมเดลที่เหมาะสม คุณต้องมีแค่ <b>API key</b> ที่เจ้าของระบบให้มา (ขึ้นต้นด้วย <code>hlab_sk_</code>)</p>
+<div class="grid3">
+  <div class="kv"><small>① Base URL (API Host / Endpoint)</small><code class="base"></code></div>
+  <div class="kv"><small>② API Key</small><code>hlab_sk_…</code> <span class="mute">(ได้จากเจ้าของระบบ)</span></div>
+  <div class="kv"><small>③ Model</small><code>auto</code> <span class="mute">หรือชื่ออื่นใน<a href="#models">รายชื่อโมเดล</a></span></div>
+</div>
+<div class="note">ในแอปให้เลือกผู้ให้บริการแบบ <b>“OpenAI Compatible”</b> / <b>“Custom OpenAI”</b> / <b>“OpenAI API”</b> แล้วเปลี่ยน Base URL เป็นค่าด้านบน — แอปที่รองรับ OpenAI เกือบทุกตัวใช้ได้</div>
+</section>
+
+<section id="quickstart">
+<h2>เริ่มใช้ใน 1 นาที</h2>
+<p>ลองยิงคำขอแรกจาก Terminal (macOS/Linux หรือ PowerShell บน Windows ใช้ <code>curl.exe</code>):</p>
+<pre><code class="ex" data-ex="curl1"></code></pre>
+<p>ถ้าได้ JSON ที่มี <code>"choices"</code> กลับมา แปลว่าใช้งานได้แล้ว 🎉 คำตอบอยู่ที่ <code>choices[0].message.content</code></p>
+</section>
+
+<section id="checkkey">
+<h2>ตรวจ key ของฉัน</h2>
+<p>ใส่ key ด้านล่างเพื่อดูว่าใช้โมเดลไหนได้ เหลือโควตาเท่าไร และหมดอายุเมื่อไร — <b>key จะอยู่ในเบราว์เซอร์ของคุณเท่านั้น</b> (ไม่ถูกบันทึก) และตัวอย่างโค้ดทั้งหน้าจะใส่ key ให้อัตโนมัติ</p>
+<input class="key" id="keyInput" placeholder="hlab_sk_..." autocomplete="off" spellcheck="false">
+<button id="checkBtn">ตรวจสอบ</button>
+<div id="keyResult"></div>
+</section>
+
+<section id="models">
+<h2>รายชื่อโมเดล</h2>
+<p>สถานะอัปเดตทุก ~1 นาที: <span class="st ok">● พร้อมใช้</span> · <span class="st limited">● โควตาใกล้หมด (สงวนไว้ชั่วคราว)</span> · <span class="st unavailable">● ใช้ไม่ได้ตอนนี้</span> &nbsp; <span class="mute" id="catUpdated"></span></p>
+<div class="tablewrap"><table id="modelTable"><tr><td class="mute">กำลังโหลด…</td></tr></table></div>
+<p class="mute" style="font-size:13px">📷 = รับรูปภาพได้ · 🛠️ = รองรับ function calling · 💲 = โมเดลจ่ายเงิน (key ต้องได้รับสิทธิ์) · กรอบฟ้า = effort ค่าเริ่มต้น · key แต่ละอันอาจใช้ได้ไม่ครบทุกโมเดล ตรวจได้ที่ <a href="#checkkey">ตรวจ key ของฉัน</a></p>
+<h3>แหล่งที่มาของโมเดล</h3>
+<div class="tablewrap"><table id="groupTable"></table></div>
+</section>
+
+<section id="choose">
+<h2>เลือกโมเดลยังไงดี</h2>
+<div class="tablewrap"><table>
+<tr><th>อยากได้…</th><th>แนะนำ</th></tr>
+<tr><td>ไม่อยากคิดเยอะ ให้ระบบเลือกให้</td><td><code>auto</code></td></tr>
+<tr><td>บอทตอบแชท / IoT / งานจำนวนมาก ประหยัดสุด</td><td><code>auto-cheap</code>, <code>gemini-flash</code></td></tr>
+<tr><td>แชททั่วไปเร็วๆ คุณภาพดี</td><td><code>gemini-hydrogen</code>, <code>claude-haiku</code></td></tr>
+<tr><td>เขียน/แก้โค้ดยาก วิเคราะห์ลึก</td><td><code>gemini-neon:high</code>, <code>claude-opus</code>, <code>claude-sonnet</code></td></tr>
+<tr><td>ส่งรูปให้ AI ดู</td><td><code>claude-sonnet</code>, <code>claude-haiku</code>, <code>deepseek-flash</code></td></tr>
+<tr><td>Agent ที่ต้องเรียก tool / function calling</td><td><code>deepseek-flash</code>, <code>deepseek-v4-pro</code></td></tr>
+</table></div>
+</section>
+
+<section id="effort">
+<h2>Effort (ระดับการคิด)</h2>
+<p>หลายโมเดลปรับได้ว่าจะ “คิดนานแค่ไหน” ก่อนตอบ — คิดนาน = ตอบดีขึ้นในงานยาก แต่ช้าลงและใช้โควตามากขึ้น</p>
+<div class="tablewrap"><table id="effortTable"></table></div>
+<h3>ตั้งค่า effort ได้ 3 วิธี (เลือกวิธีใดก็ได้)</h3>
+<ol>
+  <li><b>ต่อท้ายชื่อโมเดล</b> (ง่ายสุด ใช้ได้ทุกแอป): <code>gemini-neon:high</code>, <code>claude-sonnet:low</code>, <code>auto:low</code></li>
+  <li><b>พารามิเตอร์มาตรฐาน OpenAI</b>: <code>"reasoning_effort": "high"</code> (รองรับ <code>minimal / low / medium / high</code>)</li>
+  <li><b>รูปแบบ Anthropic</b>: <code>"output_config": {"effort": "high"}</code> หรือ <code>"effort": "high"</code></li>
+</ol>
+<pre><code class="ex" data-ex="effort"></code></pre>
+<div class="note">
+• ถ้าไม่ระบุ ระบบใช้ effort ค่าเริ่มต้นของโมเดลนั้น (กรอบฟ้าในตาราง)<br>
+• ถ้าขอระดับที่โมเดลไม่มี ระบบจะเลือกระดับที่ใกล้ที่สุดให้ · key แต่ละอันมี <b>effort สูงสุด</b> ที่เจ้าของกำหนด ขอเกินจะถูกลดลงอัตโนมัติ<br>
+• กับ <code>auto</code> / <code>auto-cheap</code> effort ที่ระบุคือ <b>เพดาน</b> เช่น <code>auto:low</code> = ให้เลือกเองแต่ห้ามคิดเกินระดับ low<br>
+• ดู effort ที่ใช้จริงได้จาก header <code>x-gateway-effort</code> และโมเดลที่ใช้จริงจาก <code>system_fingerprint</code> / header <code>x-gateway-target</code>
+</div>
+</section>
+
+<section id="apps">
+<h2>แอปแชท (ไม่ต้องเขียนโค้ด)</h2>
+<h3>Chatbox (Windows / macOS / Android / iOS / เว็บ) — แนะนำสำหรับมือใหม่</h3>
+<ol>
+  <li>ดาวน์โหลดที่ <a href="https://chatboxai.app" target="_blank" rel="noopener">chatboxai.app</a></li>
+  <li>Settings → <b>Model Provider</b> → <b>Add Custom Provider</b></li>
+  <li>API Mode: <b>OpenAI API Compatible</b> · API Host: <code class="base"></code> · API Key: key ของคุณ</li>
+  <li>Model: พิมพ์ <code>auto</code> (เพิ่มชื่ออื่นได้ เช่น <code>gemini-hydrogen</code>, <code>claude-sonnet</code>) → Save</li>
+</ol>
+<div class="note warn">ถ้าแอปบังคับให้ API Host ไม่มี <code>/v1</code> ให้ลองตัด <code>/v1</code> ออก (บางแอปเติมให้เอง) — ถ้าได้ error 404 แปลว่า path ซ้ำหรือขาด</div>
+<h3>แอปอื่นที่ตั้งค่าแบบเดียวกัน</h3>
+<p>LobeChat · NextChat (ChatGPT-Next-Web) · Jan · LibreChat · BoltAI · TypingMind · Msty · AnythingLLM → เลือก <b>OpenAI / Custom OpenAI</b> แล้วใส่ Base URL + Key + ชื่อโมเดล</p>
+</section>
+
+<section id="openwebui">
+<h2>Open WebUI</h2>
+<ol>
+  <li>Admin Panel → Settings → <b>Connections</b> → OpenAI API → กด <b>+</b></li>
+  <li>URL: <code class="base"></code> · Key: key ของคุณ → Save</li>
+  <li>รายชื่อโมเดลที่ key ใช้ได้จะขึ้นให้เลือกอัตโนมัติ (ดึงจาก <code>/v1/models</code>)</li>
+</ol>
+</section>
+
+<section id="vscode">
+<h2>VS Code (Continue)</h2>
+<p>ติดตั้งส่วนขยาย <b>Continue</b> แล้วเปิด <code>~/.continue/config.yaml</code>:</p>
+<pre><code class="ex" data-ex="continue"></code></pre>
+<div class="note warn">ใช้ได้ดีกับโหมด <b>Chat / Edit / Autocomplete</b> · โหมด <b>Agent</b> (Cursor Agent, Cline, Roo, Claude Code, Copilot Agent) ใช้ได้เฉพาะโมเดล DeepSeek เพราะต้องใช้ function calling — ดู<a href="#tools">หัวข้อ Function calling</a></div>
+</section>
+
+<section id="n8n">
+<h2>n8n / Make / Zapier / Home Assistant</h2>
+<ul>
+  <li><b>n8n</b>: node “OpenAI Chat Model” → Credentials → ใส่ API Key และ <b>Base URL</b> = <code class="base"></code> → Model: <code>auto</code> (พิมพ์เองแบบ “By ID”)</li>
+  <li><b>Make / Zapier / อื่นๆ</b>: ใช้โมดูล HTTP → POST <code class="base-chat"></code> พร้อม header <code>Authorization: Bearer &lt;key&gt;</code> และ body แบบ <a href="#curl">curl</a></li>
+  <li><b>Home Assistant</b>: integration “OpenAI Conversation” แบบ custom base URL (เช่น Extended OpenAI Conversation) → ใส่ Base URL + Key</li>
+</ul>
+</section>
+
+<section id="python">
+<h2>Python</h2>
+<pre><code class="ex" data-ex="pyinstall"></code></pre>
+<pre><code class="ex" data-ex="python"></code></pre>
+<h3>แชทต่อเนื่อง (จำบทสนทนา)</h3>
+<p>API ไม่จำบทสนทนาให้ — ส่งข้อความเก่าทั้งหมดไปใน <code>messages</code> ทุกครั้ง:</p>
+<pre><code class="ex" data-ex="pyhistory"></code></pre>
+</section>
+
+<section id="js">
+<h2>JavaScript / Node.js</h2>
+<pre><code class="ex" data-ex="js"></code></pre>
+</section>
+
+<section id="curl">
+<h2>curl / HTTP ตรง</h2>
+<pre><code class="ex" data-ex="curl2"></code></pre>
+<p>พารามิเตอร์ที่รองรับ: <code>model</code>, <code>messages</code>, <code>stream</code>, <code>stream_options.include_usage</code>, <code>reasoning_effort</code>, <code>max_tokens</code>, <code>temperature</code>, <code>top_p</code>, <code>stop</code>, <code>response_format</code>, <code>tools</code> (เฉพาะ DeepSeek) — พารามิเตอร์ที่ไม่รู้จักจะถูกข้าม · <span class="mute">โมเดล Gemini/Claude/GPT-OSS ไม่รับประกันว่าจะทำตาม temperature/max_tokens</span></p>
+</section>
+
+<section id="anthropic">
+<h2>รูปแบบ Anthropic (Messages API)</h2>
+<p>สำหรับโปรแกรมหรือ SDK ที่รองรับแค่ Anthropic — ใช้ Base URL เดียวกัน (<b>ไม่มี</b> <code>/v1</code> สำหรับ SDK ของ Anthropic):</p>
+<pre><code class="ex" data-ex="anthropic"></code></pre>
+</section>
+
+<section id="stream">
+<h2>Streaming (ข้อความทยอยขึ้น)</h2>
+<p>ใส่ <code>"stream": true</code> จะได้ Server-Sent Events แบบเดียวกับ OpenAI (จบด้วย <code>data: [DONE]</code>) · ระหว่างรอจะมีบรรทัด <code>: ping</code> ทุก 15 วินาทีเพื่อกันการเชื่อมต่อหลุด</p>
+<pre><code class="ex" data-ex="pystream"></code></pre>
+</section>
+
+<section id="vision">
+<h2>ส่งรูปภาพ</h2>
+<p>ใช้ได้กับโมเดลที่มี 📷 · ส่งเป็น base64 data URL (ไม่รองรับลิงก์ http) ขนาดรวมต่อคำขอไม่เกิน ~10 MB สูงสุด 5 รูป:</p>
+<pre><code class="ex" data-ex="vision"></code></pre>
+</section>
+
+<section id="tools">
+<h2>Function calling / Agent</h2>
+<p>รองรับเฉพาะโมเดล <b>DeepSeek</b> (🛠️) — ใช้ <code>tools</code> และ <code>tool_choice</code> แบบ OpenAI ได้ตามปกติ · โมเดลอื่นจะตัด <code>tools</code> ทิ้งและตอบเป็นข้อความธรรมดา</p>
+<pre><code class="ex" data-ex="tools"></code></pre>
+</section>
+
+<section id="endpoints">
+<h2>Endpoints</h2>
+<div class="tablewrap"><table>
+<tr><th>Method</th><th>Path</th><th>ต้องใช้ key</th><th>คำอธิบาย</th></tr>
+<tr><td>POST</td><td><code>/v1/chat/completions</code></td><td>✅</td><td>แชทแบบ OpenAI (stream ได้)</td></tr>
+<tr><td>POST</td><td><code>/v1/messages</code></td><td>✅</td><td>แชทแบบ Anthropic (header <code>x-api-key</code> หรือ Bearer)</td></tr>
+<tr><td>GET</td><td><code>/v1/models</code></td><td>✅</td><td>โมเดลที่ key นี้ใช้ได้ + effort + ความสามารถ</td></tr>
+<tr><td>GET</td><td><code>/v1/usage</code></td><td>✅</td><td>ยอดใช้วันนี้/เดือนนี้, limit, วันหมดอายุ (เวลาไทย)</td></tr>
+<tr><td>GET</td><td><code>/v1/catalog</code></td><td>—</td><td>รายชื่อโมเดลทั้งหมด + สถานะพร้อมใช้</td></tr>
+<tr><td>GET</td><td><code>/health</code></td><td>—</td><td>ตรวจว่าเซิร์ฟเวอร์ทำงาน + คิวงาน</td></tr>
+</table></div>
+<p>ส่ง key ได้ 2 แบบ: <code>Authorization: Bearer hlab_sk_…</code> หรือ <code>x-api-key: hlab_sk_…</code></p>
+</section>
+
+<section id="limits">
+<h2>ข้อจำกัด &amp; โควตา</h2>
+<ul>
+  <li><b>แต่ละ key มี limit ของตัวเอง</b> (ตั้งโดยเจ้าของ): จำนวนครั้ง/นาที, ครั้ง/วัน, tokens/วัน, คำขอพร้อมกัน, งบโมเดลจ่ายเงินต่อเดือน, effort สูงสุด, วันหมดอายุ — ดูของคุณได้ที่ <code>/v1/usage</code></li>
+  <li>ตัวนับรายวันรีเซ็ตเที่ยงคืน <b>เวลาไทย</b> · งบรายเดือนรีเซ็ตวันที่ 1</li>
+  <li>โมเดล subscription มี<b>โควตารวม</b>ที่แชร์กับเจ้าของระบบ เมื่อเหลือน้อย ระบบจะสงวนไว้ให้เจ้าของก่อน (สถานะ <span class="st limited">● ใกล้หมด</span>) — ลองโมเดลกลุ่มอื่นหรือรอรอบโควตาถัดไป (ทุก 5 ชม.)</li>
+  <li>ความเร็ว: ประมาณ 3–10 วินาทีต่อคำขอ (โมเดลใหญ่/effort สูงนานกว่านั้น) · หมดเวลาที่ ~3 นาที</li>
+  <li>คิวรวมของทั้งระบบรับงานพร้อมกันได้จำกัด ช่วงคนใช้เยอะอาจได้ 503 ให้รอแล้วลองใหม่</li>
+  <li>tokens ที่นับ = ข้อความที่คุณส่ง (ประมาณ 4 ตัวอักษร/token) + คำตอบ</li>
+</ul>
+</section>
+
+<section id="errors">
+<h2>Error ที่พบบ่อย</h2>
+<div class="tablewrap"><table>
+<tr><th>HTTP</th><th>code</th><th>ความหมาย / วิธีแก้</th></tr>
+<tr><td>401</td><td><code>invalid_api_key</code></td><td>key ผิดหรือถูกลบ — เช็คว่าคัดลอกครบ ไม่มีช่องว่าง · ใส่ผิดเกิน 10 ครั้ง/นาที IP จะถูกบล็อก 15 นาที</td></tr>
+<tr><td>403</td><td><code>key_expired</code></td><td>key หมดอายุ — ขอ key ใหม่/ต่ออายุจากเจ้าของ</td></tr>
+<tr><td>403</td><td><code>key_disabled</code></td><td>เจ้าของปิด key ชั่วคราว</td></tr>
+<tr><td>403</td><td><code>model_not_allowed</code></td><td>key นี้ไม่มีสิทธิ์ใช้โมเดลนั้น — ดูรายชื่อที่ใช้ได้จาก <code>/v1/models</code></td></tr>
+<tr><td>403</td><td><code>ip_denied</code> / <code>network_denied</code></td><td>key จำกัด IP/เครือข่ายไว้</td></tr>
+<tr><td>404</td><td><code>model_not_found</code></td><td>พิมพ์ชื่อโมเดลผิด — ดู<a href="#models">รายชื่อโมเดล</a></td></tr>
+<tr><td>400</td><td><code>vision_unsupported</code></td><td>ส่งรูปให้โมเดลที่ดูรูปไม่ได้ — ใช้โมเดลที่มี 📷</td></tr>
+<tr><td>429</td><td><code>rpm_exceeded</code></td><td>ยิงถี่เกิน — ดู header <code>retry-after</code> (วินาที)</td></tr>
+<tr><td>429</td><td><code>concurrency_exceeded</code></td><td>ส่งพร้อมกันเกินที่ key อนุญาต — รอคำขอก่อนหน้าเสร็จ</td></tr>
+<tr><td>429</td><td><code>daily_requests_exceeded</code> / <code>daily_tokens_exceeded</code></td><td>ครบโควตารายวัน — รอหลังเที่ยงคืน (เวลาไทย)</td></tr>
+<tr><td>429</td><td><code>quota_reserved</code> / <code>quota_exhausted</code></td><td>โควตาโมเดลนั้นใกล้หมด/หมด — ลอง <code>auto</code> หรือโมเดลกลุ่มอื่น</td></tr>
+<tr><td>503</td><td><code>server_busy</code></td><td>คิวเต็ม — รอสักครู่แล้วลองใหม่ (แนะนำ retry แบบ backoff)</td></tr>
+<tr><td>502 / 504</td><td><code>upstream_error</code></td><td>โมเดลต้นทางขัดข้อง/ช้าเกิน — ลองใหม่หรือเปลี่ยนโมเดล</td></tr>
+</table></div>
+</section>
+
+<section id="faq">
+<h2>คำถามที่พบบ่อย</h2>
+<h3>ใช้กับ ChatGPT app / Claude app / Gemini app ได้ไหม?</h3>
+<p>ไม่ได้ — แอปทางการของแต่ละเจ้าใช้ได้เฉพาะบัญชีของเจ้านั้น ต้องใช้แอปที่ให้ใส่ Base URL เองได้ (ดู<a href="#apps">แอปแชท</a>)</p>
+<h3>ใช้กับ Cursor / Cline / Claude Code ได้ไหม?</h3>
+<p>โหมดแชทถาม-ตอบใช้ได้ · โหมด Agent ที่ให้ AI แก้ไฟล์/รันคำสั่งเองต้องใช้ function calling ซึ่งรองรับเฉพาะ DeepSeek</p>
+<h3>AI จำบทสนทนาไหม?</h3>
+<p>ไม่จำ — ทุกคำขอเป็นอิสระ ต้องส่งประวัติแชทไปใน <code>messages</code> เอง (แอปแชทส่วนใหญ่ทำให้อัตโนมัติ)</p>
+<h3>ทำไม <code>auto</code> ตอบช้ากว่าเลือกโมเดลเอง?</h3>
+<p><code>auto</code> ใช้เวลาประเมินความยากของงานก่อน ~5 วินาที ถ้าต้องการความเร็วให้ระบุโมเดลเอง เช่น <code>gemini-hydrogen</code></p>
+<h3>รู้ได้ยังไงว่าใช้โมเดลอะไรจริง?</h3>
+<p>ดู <code>system_fingerprint</code> ในผลลัพธ์ (เช่น <code>agy:gemini-4-hydrogen-low</code>) หรือ header <code>x-gateway-target</code> / <code>x-gateway-effort</code></p>
+<h3>AI เข้าถึงอินเทอร์เน็ตหรือไฟล์ได้ไหม?</h3>
+<p>ไม่ได้ — ตอบจากความรู้ของโมเดลอย่างเดียว ข้อมูลล่าสุดอาจไม่อัปเดต</p>
+</section>
+
+<section id="privacy">
+<h2>ความเป็นส่วนตัว &amp; ความปลอดภัย</h2>
+<ul>
+  <li><b>อย่าแชร์ key ต่อ</b> และอย่าใส่ key ในโค้ดฝั่งเว็บ/แอปที่คนอื่นเปิดดูได้ — ถ้า key หลุดแจ้งเจ้าของให้หมุน key ใหม่ได้ทันที</li>
+  <li>ระบบบันทึกเฉพาะ <b>ข้อมูลการใช้งาน</b> (เวลา, โมเดล, จำนวน token, IP) เพื่อคุมโควตา — <b>ไม่บันทึกเนื้อหาข้อความ</b></li>
+  <li>ข้อความของคุณถูกส่งต่อไปยังผู้ให้บริการโมเดลต้นทาง (Google / Anthropic / DeepSeek) ตามนโยบายของผู้ให้บริการนั้น — ไม่ควรส่งข้อมูลลับ รหัสผ่าน หรือข้อมูลส่วนบุคคลที่อ่อนไหว</li>
+  <li>เวลาทั้งหมดในระบบ (วันหมดอายุ, รีเซ็ตโควตา) เป็น <b>เวลาประเทศไทย (UTC+7)</b></li>
+</ul>
+<p class="mute" style="margin-top:30px">Homelab AI Gateway · ติดต่อเจ้าของระบบเพื่อขอ key / เพิ่มสิทธิ์</p>
+</section>
+</main>
+</div>
+
+<script>
+const BASE = location.origin + '/v1';
+const ORIGIN = location.origin;
+let KEY = 'hlab_sk_YOUR_KEY';
+let MODEL = 'auto';
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+const EX = {
+  curl1: () => `curl ${BASE}/chat/completions \\
+  -H "Authorization: Bearer ${KEY}" \\
+  -H "Content-Type: application/json" \\
+  -d '{"model": "${MODEL}", "messages": [{"role": "user", "content": "สวัสดี แนะนำตัวหน่อย"}]}'`,
+  effort: () => `# วิธี 1: ต่อท้ายชื่อโมเดล
+{"model": "gemini-neon:high", "messages": [...]}
+
+# วิธี 2: reasoning_effort (มาตรฐาน OpenAI)
+{"model": "claude-sonnet", "reasoning_effort": "low", "messages": [...]}
+
+# Python (openai SDK)
+client.chat.completions.create(model="gemini-neon", reasoning_effort="high", messages=[...])`,
+  continue: () => `models:
+  - name: Homelab Auto
+    provider: openai
+    model: auto
+    apiBase: ${BASE}
+    apiKey: ${KEY}
+    roles: [chat, edit]
+  - name: Homelab Gemini Neon (high)
+    provider: openai
+    model: gemini-neon:high
+    apiBase: ${BASE}
+    apiKey: ${KEY}
+    roles: [chat, edit]
+  - name: Homelab Flash (autocomplete)
+    provider: openai
+    model: gemini-flash
+    apiBase: ${BASE}
+    apiKey: ${KEY}
+    roles: [autocomplete]`,
+  pyinstall: () => `pip install openai`,
+  python: () => `from openai import OpenAI
+
+client = OpenAI(
+    base_url="${BASE}",
+    api_key="${KEY}",          # แนะนำเก็บใน environment variable แทนการเขียนในโค้ด
+)
+
+resp = client.chat.completions.create(
+    model="${MODEL}",
+    messages=[
+        {"role": "system", "content": "ตอบเป็นภาษาไทย กระชับ"},
+        {"role": "user", "content": "อธิบาย API คืออะไรแบบเข้าใจง่าย"},
+    ],
+)
+print(resp.choices[0].message.content)
+print("ใช้โมเดลจริง:", resp.system_fingerprint, "| tokens:", resp.usage.total_tokens)`,
+  pyhistory: () => `history = [{"role": "system", "content": "คุณคือผู้ช่วยที่เป็นมิตร"}]
+while True:
+    history.append({"role": "user", "content": input("คุณ: ")})
+    r = client.chat.completions.create(model="${MODEL}", messages=history)
+    answer = r.choices[0].message.content
+    history.append({"role": "assistant", "content": answer})
+    print("AI:", answer)`,
+  js: () => `// npm install openai
+import OpenAI from "openai";
+
+const client = new OpenAI({ baseURL: "${BASE}", apiKey: process.env.HLAB_API_KEY ?? "${KEY}" });
+
+const r = await client.chat.completions.create({
+  model: "${MODEL}",
+  messages: [{ role: "user", content: "สวัสดี" }],
+});
+console.log(r.choices[0].message.content);
+
+// หรือใช้ fetch ตรงๆ (ไม่ต้องติดตั้งอะไร)
+const res = await fetch("${BASE}/chat/completions", {
+  method: "POST",
+  headers: { "Authorization": "Bearer ${KEY}", "Content-Type": "application/json" },
+  body: JSON.stringify({ model: "${MODEL}", messages: [{ role: "user", content: "สวัสดี" }] }),
+});
+console.log((await res.json()).choices[0].message.content);`,
+  curl2: () => `curl ${BASE}/chat/completions \\
+  -H "Authorization: Bearer ${KEY}" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "model": "gemini-hydrogen",
+    "reasoning_effort": "low",
+    "messages": [
+      {"role": "system", "content": "ตอบสั้นๆ"},
+      {"role": "user", "content": "เมืองหลวงของญี่ปุ่นคือ?"}
+    ]
+  }'
+
+# ดูโมเดลที่ key ใช้ได้
+curl ${BASE}/models -H "Authorization: Bearer ${KEY}"
+
+# ดูยอดใช้งาน / วันหมดอายุ
+curl ${BASE}/usage -H "Authorization: Bearer ${KEY}"`,
+  anthropic: () => `# pip install anthropic
+import anthropic
+client = anthropic.Anthropic(base_url="${ORIGIN}", api_key="${KEY}")
+msg = client.messages.create(
+    model="claude-sonnet",            # ใช้ชื่อโมเดลจากหน้านี้ได้ทุกตัว
+    max_tokens=1024,
+    messages=[{"role": "user", "content": "สวัสดี"}],
+)
+print(msg.content[0].text)
+
+# curl
+curl ${BASE}/messages -H "x-api-key: ${KEY}" -H "content-type: application/json" \\
+  -d '{"model":"auto","max_tokens":512,"messages":[{"role":"user","content":"สวัสดี"}]}'`,
+  pystream: () => `stream = client.chat.completions.create(
+    model="${MODEL}",
+    messages=[{"role": "user", "content": "เล่านิทานสั้นๆ"}],
+    stream=True,
+)
+for chunk in stream:
+    if chunk.choices and chunk.choices[0].delta.content:
+        print(chunk.choices[0].delta.content, end="", flush=True)`,
+  vision: () => `import base64
+img = base64.b64encode(open("photo.jpg", "rb").read()).decode()
+r = client.chat.completions.create(
+    model="claude-sonnet",
+    messages=[{"role": "user", "content": [
+        {"type": "text", "text": "ในรูปนี้มีอะไรบ้าง?"},
+        {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{img}"}},
+    ]}],
+)
+print(r.choices[0].message.content)`,
+  tools: () => `tools = [{"type": "function", "function": {
+    "name": "get_weather",
+    "description": "ดูสภาพอากาศของเมือง",
+    "parameters": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]},
+}}]
+r = client.chat.completions.create(model="deepseek-flash", tools=tools,
+    messages=[{"role": "user", "content": "กรุงเทพฝนตกไหม"}])
+print(r.choices[0].message.tool_calls)   # → [{function: {name: "get_weather", arguments: '{"city":"Bangkok"}'}}]`
+};
+
+function renderExamples() {
+  document.querySelectorAll('.base').forEach((e) => { e.textContent = BASE; });
+  document.querySelectorAll('.base-chat').forEach((e) => { e.textContent = BASE + '/chat/completions'; });
+  document.querySelectorAll('code.ex').forEach((e) => { e.textContent = EX[e.dataset.ex](); });
+}
+function addCopyButtons() {
+  document.querySelectorAll('pre').forEach((pre) => {
+    const b = document.createElement('button');
+    b.textContent = 'คัดลอก';
+    b.onclick = () => navigator.clipboard.writeText(pre.querySelector('code').textContent).then(() => { b.textContent = '✓ คัดลอกแล้ว'; setTimeout(() => { b.textContent = 'คัดลอก'; }, 1500); });
+    pre.appendChild(b);
+  });
+}
+
+const STATUS = { ok: '● พร้อมใช้', limited: '● ใกล้หมด', unavailable: '● ใช้ไม่ได้ตอนนี้', unknown: '● ไม่ทราบ' };
+const EFFORT_TH = { low: 'ต่ำ', medium: 'กลาง', high: 'สูง', xhigh: 'สูงมาก' };
+let CATALOG = null;
+let ALLOWED = null;
+
+function renderCatalog(allowedIds) {
+  const c = CATALOG;
+  const groups = Object.fromEntries(c.groups.map((g) => [g.id, g]));
+  let h = '<tr><th>ชื่อโมเดล (ใส่ในช่อง model)</th><th>รุ่น / ผู้พัฒนา</th><th>Effort ที่ใช้ได้</th><th>เหมาะกับ</th><th>ความเร็ว</th><th>สถานะ</th></tr>';
+  for (const g of c.groups) {
+    const ms = c.models.filter((m) => m.group === g.id);
+    if (!ms.length) continue;
+    h += `<tr class="group-h"><td colspan="6">${esc(g.label)} <span class="mute" style="font-weight:400">— ${esc(g.via)} · ${esc(g.billing)}</span></td></tr>`;
+    for (const m of ms) {
+      const allowed = !allowedIds || allowedIds.has(m.id);
+      const eff = m.efforts.length ? m.efforts.map((e) => `<span class="chip ${e === m.defaultEffort ? 'def' : ''}" title="${esc(c.efforts[e] || '')}">${e}</span>`).join('') : '<span class="mute">—</span>';
+      h += `<tr style="${allowed ? '' : 'opacity:.4'}">
+        <td><code>${esc(m.id)}</code> ${m.vision ? '📷' : ''}${m.tools ? '🛠️' : ''}${m.paid ? '💲' : ''}${allowedIds ? (allowed ? ' <span class="st ok">✓ key ใช้ได้</span>' : ' <span class="mute" style="font-size:12px">key ไม่มีสิทธิ์</span>') : ''}</td>
+        <td><b>${esc(m.label)}</b><br><span class="mute" style="font-size:13px">${esc(m.desc)}</span></td>
+        <td>${eff}${m.group === 'auto' ? '<br><span class="mute" style="font-size:12px">(เป็นเพดาน)</span>' : ''}</td>
+        <td>${esc(m.bestFor)}</td>
+        <td>${esc(m.speed)}</td>
+        <td><span class="st ${m.status}">${STATUS[m.status] || ''}</span></td></tr>`;
+    }
+  }
+  document.getElementById('modelTable').innerHTML = h;
+  document.getElementById('catUpdated').textContent = 'อัปเดต ' + new Date(c.updatedAt).toLocaleTimeString('th-TH', { timeZone: 'Asia/Bangkok' }) + ' น.';
+  let gh = '<tr><th>กลุ่ม</th><th>มาจาก</th><th>การคิดค่าใช้</th></tr>';
+  for (const g of c.groups) gh += `<tr><td>${esc(g.label)}</td><td>${esc(g.via)}</td><td>${esc(g.billing)}</td></tr>`;
+  document.getElementById('groupTable').innerHTML = gh;
+  let eh = '<tr><th>ระดับ</th><th>ใช้เมื่อ</th><th>โมเดลที่รองรับ</th></tr>';
+  for (const [e, d] of Object.entries(c.efforts)) {
+    const ms = c.models.filter((m) => m.group !== 'auto' && m.efforts.includes(e)).map((m) => `<code>${esc(m.id)}</code>`).join(' ');
+    eh += `<tr><td><span class="chip">${e}</span> ${EFFORT_TH[e] || ''}</td><td>${esc(d)}</td><td>${ms || '—'}</td></tr>`;
+  }
+  eh += '<tr><td class="mute">ไม่มี</td><td>โมเดลที่ปรับ effort ไม่ได้ (ใช้ค่าคงที่)</td><td><code>deepseek-v4-pro</code> <code>deepseek-flash</code></td></tr>';
+  document.getElementById('effortTable').innerHTML = eh;
+}
+
+async function loadCatalog() {
+  try {
+    const r = await fetch('/v1/catalog');
+    CATALOG = await r.json();
+    renderCatalog(null);
+  } catch (e) {
+    document.getElementById('modelTable').innerHTML = '<tr><td class="mute">โหลดรายชื่อโมเดลไม่สำเร็จ</td></tr>';
+  }
+}
+
+async function checkKey() {
+  const k = document.getElementById('keyInput').value.trim();
+  const out = document.getElementById('keyResult');
+  if (!k) return;
+  out.innerHTML = '<p class="mute">กำลังตรวจสอบ…</p>';
+  const H = { Authorization: 'Bearer ' + k };
+  try {
+    const [mr, ur] = await Promise.all([fetch('/v1/models', { headers: H }), fetch('/v1/usage', { headers: H })]);
+    const mj = await mr.json();
+    if (!mr.ok) { out.innerHTML = `<div class="note bad">❌ ${esc(mj.error && mj.error.message)}</div>`; return; }
+    const uj = await ur.json();
+    KEY = k;
+    MODEL = mj.data.some((m) => m.id === 'auto') ? 'auto' : (mj.data[0] && mj.data[0].id) || 'auto';
+    renderExamples();
+    ALLOWED = new Set(mj.data.map((m) => m.id));
+    if (CATALOG) renderCatalog(ALLOWED);
+    const L = uj.limits || {}, U = uj.usage || {};
+    const exp = uj.key.expiresAt ? new Date(uj.key.expiresAt).toLocaleString('th-TH', { timeZone: 'Asia/Bangkok', dateStyle: 'long', timeStyle: 'short' }) + ' น.' : 'ไม่หมดอายุ';
+    const effMax = mj.data[0] ? mj.data[0].max_effort_for_key : '—';
+    out.innerHTML = `<div class="card">
+      ✅ <b>${esc(uj.key.name)}</b> <code>${esc(uj.key.prefix)}…</code> — ใช้งานได้<br>
+      ⏰ หมดอายุ: <b>${esc(exp)}</b> (เวลาไทย)<br>
+      🧠 Effort สูงสุดของ key: <b>${esc(effMax)}</b><br>
+      📊 วันนี้: ${U.reqToday ?? 0}/${L.reqPerDay || '∞'} ครั้ง · ${(U.tokensToday ?? 0).toLocaleString()}/${L.tokensPerDay ? L.tokensPerDay.toLocaleString() : '∞'} tokens · จำกัด ${L.rpm || '∞'} ครั้ง/นาที · พร้อมกัน ${L.maxConcurrent || '∞'}<br>
+      🤖 โมเดลที่ใช้ได้: ${mj.data.map((m) => `<code>${esc(m.id)}</code>`).join(' ')}<br>
+      <span class="mute">ตัวอย่างโค้ดทั้งหน้าใส่ key นี้ให้แล้ว (เฉพาะในเบราว์เซอร์นี้)</span></div>`;
+  } catch (e) {
+    out.innerHTML = `<div class="note bad">❌ เชื่อมต่อไม่ได้: ${esc(e.message)}</div>`;
+  }
+}
+
+document.getElementById('checkBtn').onclick = checkKey;
+document.getElementById('keyInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') checkKey(); });
+renderExamples();
+addCopyButtons();
+loadCatalog();
+setInterval(() => { if (!document.hidden) fetch('/v1/catalog').then((r) => r.json()).then((c) => { CATALOG = c; renderCatalog(ALLOWED); }).catch(() => {}); }, 120000);
+</script>
+</body>
+</html>

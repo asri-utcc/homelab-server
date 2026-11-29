@@ -3955,6 +3955,34 @@ body::before {
 }
 /* --- /Annotation & Magic DOM (t5) --- */
 /* ===== /Browser Vision ===== */
+/* ── Mobile bottom menu bar (standalone chat page only) ─────────────────── */
+.mob-bottom-nav { display: none; }
+@media (max-width: 768px) {
+  html:not(.in-iframe) .mob-bottom-nav {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    flex-shrink: 0;
+    z-index: 30;
+    background: rgba(4, 25, 33, 0.97);
+    border-top: 1px solid rgba(0, 210, 240, 0.25);
+    padding: 3px 0 max(4px, env(safe-area-inset-bottom, 0px));
+  }
+  .mob-bottom-nav a {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1px;
+    padding: 4px 2px;
+    min-height: 44px;
+    font-size: 10px;
+    font-weight: 600;
+    color: #8aa4b3;
+    text-decoration: none;
+    touch-action: manipulation;
+  }
+  .mob-bottom-nav a .mn-ico { font-size: 18px; line-height: 1.2; }
+  .mob-bottom-nav a.is-active { color: #00e5ff; }
+}
 </style>
 <script src="/ai-think-sounds.js?v=20261121-think"></script>
 <script>window.agyState = window.agyState || { accounts: [], chosen: (function(){ try { return localStorage.getItem('agy_account') || ''; } catch (_) { return ''; } })(), quotas: {} };</script>
@@ -4767,9 +4795,11 @@ body::before {
     }
     if (id.startsWith('claude-code-')) {
       const v = id.includes('opus') ? 'OPUS' : (id.includes('haiku') ? 'HAIKU' : 'SONNET');
+      const ce = (id.match(/-(low|medium|high|xhigh|max)$/) || [])[1];
+      const cet = ce ? ' · ' + ce.toUpperCase() : '';
       return {
-        name: 'CLAUDE CODE ' + v + ' CORE',
-        short: 'CLAUDE CODE · ' + v,
+        name: 'CLAUDE CODE ' + v + ' CORE' + cet,
+        short: 'CLAUDE CODE · ' + v + cet,
         detail: baseName || ('Claude Code ' + v),
         engine: 'Claude Code CLI',
         accent: '#fb923c'
@@ -5970,15 +6000,18 @@ body::before {
       if (s.startsWith('claude-code-')) {
         const isOpus = s.includes('opus');
         const isHaiku = s.includes('haiku');
+        const cEffort = (s.match(/-(low|medium|high|xhigh|max)$/) || [])[1] || null;
+        const cEffortLabel = cEffort ? ({ low: 'Low', medium: 'Medium', high: 'High', xhigh: 'XHigh', max: 'Max' }[cEffort]) : null;
         return {
           family: 'claude-sub',
           accent: '#fb923c',
           bg: 'rgba(251, 146, 60, 0.16)',
-          tier: 'Claude.ai Sub',
+          tier: cEffortLabel ? ('Claude.ai Sub · Effort ' + cEffortLabel) : 'Claude.ai Sub',
           tierColor: isOpus ? '#fb923c' : (isHaiku ? '#34d399' : '#f59e0b'),
-          desc: isOpus
+          desc: (isOpus
             ? 'Claude Code CLI · Opus (แพ็กเกจรายเดือน + Tool Calling)'
-            : (isHaiku ? 'Claude Code CLI · Haiku (เร็ว + แพ็กเกจรายเดือน)' : 'Claude Code CLI · Sonnet (แพ็กเกจรายเดือน + Tool Calling)'),
+            : (isHaiku ? 'Claude Code CLI · Haiku (เร็ว + แพ็กเกจรายเดือน)' : 'Claude Code CLI · Sonnet (แพ็กเกจรายเดือน + Tool Calling)'))
+            + (cEffortLabel ? ' · effort ' + cEffortLabel : ' · effort ค่าเริ่มต้น CLI'),
           svg: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fb923c" stroke-width="1.8" stroke-linecap="round"><path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5L4.2 16.5"/><circle cx="12" cy="12" r="2.5" fill="#fb923c"/></svg>`
         };
       }
@@ -10445,7 +10478,8 @@ body::before {
     const syncViewportHeight = () => {
       if (window.innerWidth <= 768) {
         if (window.self === window.top) {
-          document.body.style.height = window.visualViewport.height + 'px';
+          const vvH = Math.round(Math.min(window.visualViewport.height, window.innerHeight || Infinity));
+          if (vvH > 200) document.body.style.height = vvH + 'px';
           document.documentElement.style.setProperty('--kb-offset', '0px');
         } else {
           document.body.style.height = '';
@@ -10461,6 +10495,12 @@ body::before {
       }
     };
     window.visualViewport.addEventListener('resize', syncViewportHeight);
+    window.addEventListener('resize', syncViewportHeight);
+    window.addEventListener('orientationchange', () => setTimeout(syncViewportHeight, 250));
+    window.addEventListener('pageshow', syncViewportHeight);
+    syncViewportHeight();
+    setTimeout(syncViewportHeight, 400);
+    setTimeout(syncViewportHeight, 1500);
   }
 
   btnSend.addEventListener('click', () => sendPrompt());
@@ -13528,5 +13568,13 @@ body::before {
 <script src="/audit-explorer.js"></script>
 <script src="/model-alerts.js" defer></script>
   <script src="/global-bv-alerts.js?v=1" defer></script>
+<nav class="mob-bottom-nav" id="mob-bottom-nav" aria-label="เมนูหลัก">
+  <a href="/#overview"><span class="mn-ico">🏠</span><span>หน้าหลัก</span></a>
+  <a href="/#energy"><span class="mn-ico">⚡</span><span>พลังงาน</span></a>
+  <a href="/#services"><span class="mn-ico">🧊</span><span>บริการ</span></a>
+  <a href="/gemini" class="is-active"><span class="mn-ico">💬</span><span>แชท</span></a>
+  <a href="/#settings"><span class="mn-ico">⚙️</span><span>ตั้งค่า</span></a>
+</nav>
+<script>if (window.self !== window.top) document.documentElement.classList.add('in-iframe');</script>
 </body>
 </html>

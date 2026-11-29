@@ -391,6 +391,16 @@ function init(injectedDeps = {}) {
         const loaded = loadRegistry();
         let changed = false;
         const now = new Date().toISOString();
+        // เติมโมเดล builtin ใหม่ที่ยังไม่มีในไฟล์เดิม (เช่น claude-code-<รุ่น>-<effort>) โดยไม่แตะรายการที่ผู้ใช้เคยตัดสินใจไว้
+        if (loaded.models && typeof loaded.models === 'object') {
+            const seeded = buildSeedRegistry();
+            for (const [id, entry] of Object.entries(seeded.models || {})) {
+                if (!loaded.models[id]) {
+                    loaded.models[id] = entry;
+                    changed = true;
+                }
+            }
+        }
         for (const d of (deps.deepseekModels || [])) {
             if (!d) continue;
             const id = d.id || d.model;

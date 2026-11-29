@@ -35,11 +35,17 @@ const autoResumeUtils = require('./auto-resume-utils');
 const HOME_DIR = os.homedir();
 const AGY_BIN = process.env.AGY_BIN || path.join(HOME_DIR, '.local/bin/agy');
 const CLAUDE_BIN = process.env.CLAUDE_BIN || path.join(HOME_DIR, '.local/bin/claude');
-const CLAUDE_CODE_MODELS = [
-    { id: 'claude-code-sonnet', name: 'Claude Code · Sonnet (Sub)' },
-    { id: 'claude-code-opus', name: 'Claude Code · Opus (Sub)' },
-    { id: 'claude-code-haiku', name: 'Claude Code · Haiku (Sub)' }
+// Claude Code: id เดิม (ไม่ระบุ effort = ค่าเริ่มต้นของ CLI) + แยกตาม effort (claude-code-<รุ่น>-<effort> → --effort)
+const CLAUDE_CODE_BASE_MODELS = [
+    { id: 'claude-code-sonnet', name: 'Claude Code · Sonnet' },
+    { id: 'claude-code-opus', name: 'Claude Code · Opus' },
+    { id: 'claude-code-haiku', name: 'Claude Code · Haiku' }
 ];
+const CLAUDE_EFFORT_NAMES = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'XHigh', max: 'Max' };
+const CLAUDE_CODE_MODELS = CLAUDE_CODE_BASE_MODELS.flatMap((b) => [
+    { id: b.id, name: `${b.name} (Sub)` },
+    ...aiRouter.CLAUDE_CODE_EFFORTS.map((e) => ({ id: `${b.id}-${e}`, name: `${b.name} · ${CLAUDE_EFFORT_NAMES[e] || e} (Sub)` }))
+]);
 const GEMINI_DIR = path.join(HOME_DIR, '.gemini');
 const GEMINI_ENV_FILE = path.join(GEMINI_DIR, '.env');
 const GEMINI_SETTINGS_FILE = path.join(GEMINI_DIR, 'settings.json');
@@ -1885,7 +1891,9 @@ function executePrompt({ sessionId = null, jobId = null, prompt, images = [], mo
         if (!claudeAvail.ready) {
             throw new Error(claudeAvail.reason || 'Claude Code ยังไม่พร้อมใช้งาน (ไม่ได้ล็อกอินหรือยกเลิกแพ็กเกจ Claude Pro) — แนะนำใช้โหมด 🧠 Auto หรือโมเดล Google');
         }
-        const cliModel = model.replace('claude-code-', '').trim() || 'sonnet';
+        const parsedClaude = aiRouter.parseClaudeCodeModel(model);
+        const cliModel = parsedClaude.cli || 'sonnet';
+        const claudeEffort = parsedClaude.effort;
         const claudeProjectsDir = path.join(HOME_DIR, '.claude', 'projects');
         const claudeSessionExistsOnDisk = (uuid) => {
             if (!uuid || !fs.existsSync(claudeProjectsDir)) return false;
@@ -1929,6 +1937,7 @@ function executePrompt({ sessionId = null, jobId = null, prompt, images = [], mo
             '--verbose',
             '--include-partial-messages'
         ];
+        if (claudeEffort) args.push('--effort', claudeEffort);
         if (hadClaudeSession && !useFreshClaude) {
             args.push('--resume', claudeSid);
         } else {
@@ -1975,7 +1984,7 @@ function executePrompt({ sessionId = null, jobId = null, prompt, images = [], mo
             claudeTimeline.push({ kind, text: clean, ts: Date.now() });
             if (claudeTimeline.length > 120) claudeTimeline.shift();
         };
-        pushClaudeEvent('init', `claude-code --model=${cliModel} --mode=${mode}`);
+        pushClaudeEvent('init', `claude-code --model=${cliModel}${claudeEffort ? ` --effort=${claudeEffort}` : ''} --mode=${mode}`);
 
         job._routeBannerLen = (routeBanner || '').length;
         const emitClaudeThought = (action, force = false) => {

@@ -49,6 +49,7 @@ const DEFAULT_CONFIG = Object.freeze({
     fiveHourCriticalPct: 8,              // 2..25 (%)
     // Cost Tiering & Continuation
     economyMode: 'balanced',             // 'economy' | 'balanced' | 'performance'
+    claudeCodeEffort: 'auto',            // 'auto' = ให้สมองกลางเลือกตามระดับงาน | low|medium|high|xhigh|max = บังคับ effort ของ Claude Code ทุกบทบาท (แชท/cron/ทีมข้ามค่าย)
     continuationMaxComplexity: 74,       // 40..100 (caps short follow-ups like "ทำต่อเลย")
     // Quota Burn-Rate Alert (Telegram)
     burnAlertEnabled: true,
@@ -58,6 +59,7 @@ const DEFAULT_CONFIG = Object.freeze({
 
 const VALID_WORKER_MODELS = new Set(['hydrogen', 'flash', 'neon', 'argon']);
 const VALID_ECONOMY_MODES = new Set(['economy', 'balanced', 'performance']);
+const VALID_CLAUDE_EFFORT_CFG = new Set(['auto', 'low', 'medium', 'high', 'xhigh', 'max']);
 
 function clampConfigInt(val, min, max, fallback) {
     const n = Math.round(Number(val));
@@ -73,6 +75,7 @@ function sanitizeConfig(raw, base = DEFAULT_CONFIG) {
     const fiveHourCriticalPct = clampConfigInt(src.fiveHourCriticalPct !== undefined ? src.fiveHourCriticalPct : b.fiveHourCriticalPct, 2, maxCritical, Math.min(DEFAULT_CONFIG.fiveHourCriticalPct, maxCritical));
     const rawWorker = String(src.crossTeamWorkerDefaultModel !== undefined ? src.crossTeamWorkerDefaultModel : b.crossTeamWorkerDefaultModel).trim().toLowerCase();
     const rawEcon = String(src.economyMode !== undefined ? src.economyMode : b.economyMode).trim().toLowerCase();
+    const rawClaudeEffort = String(src.claudeCodeEffort !== undefined ? src.claudeCodeEffort : b.claudeCodeEffort).trim().toLowerCase();
     return {
         crossTeamEnabled: src.crossTeamEnabled !== undefined ? Boolean(src.crossTeamEnabled) : Boolean(b.crossTeamEnabled),
         crossTeamMinComplexity: clampConfigInt(src.crossTeamMinComplexity !== undefined ? src.crossTeamMinComplexity : b.crossTeamMinComplexity, 40, 100, DEFAULT_CONFIG.crossTeamMinComplexity),
@@ -86,6 +89,7 @@ function sanitizeConfig(raw, base = DEFAULT_CONFIG) {
         fiveHourConservePct,
         fiveHourCriticalPct,
         economyMode: VALID_ECONOMY_MODES.has(rawEcon) ? rawEcon : DEFAULT_CONFIG.economyMode,
+        claudeCodeEffort: VALID_CLAUDE_EFFORT_CFG.has(rawClaudeEffort) ? rawClaudeEffort : DEFAULT_CONFIG.claudeCodeEffort,
         continuationMaxComplexity: clampConfigInt(src.continuationMaxComplexity !== undefined ? src.continuationMaxComplexity : b.continuationMaxComplexity, 40, 100, DEFAULT_CONFIG.continuationMaxComplexity),
         burnAlertEnabled: src.burnAlertEnabled !== undefined ? Boolean(src.burnAlertEnabled) : Boolean(b.burnAlertEnabled),
         burnAlertDropPct: clampConfigInt(src.burnAlertDropPct !== undefined ? src.burnAlertDropPct : b.burnAlertDropPct, 10, 80, DEFAULT_CONFIG.burnAlertDropPct),
@@ -161,6 +165,20 @@ const DEEPSEEK_MIN_BALANCE = 0.1;
 // cost = ราคา output ต่อ 1M token ÷ $7.50 (Hydrogen = 1.0) — Google: "Quota is consumed proportionally
 //        to the cost of the tokens" ดังนั้นราคา = อัตรากินโควตาจริง (ตารางราคาที่บังยีให้มา 2026-11-21)
 // Router ให้คะแนนทุก (โมเดล × บัญชี × effort) แล้วเรียงเอง ไม่ใช้ตารางลำดับตายตัวแล้ว
+// Claude Code CLI รองรับ --effort low|medium|high|xhigh|max (ทดสอบแล้วกับ Opus/Sonnet/Haiku)
+// Router เลือกเองได้ 4 ขั้น (ตรงกับ TIERS) · "max" เลือกได้เฉพาะผู้ใช้ (เมนูโมเดล / แท็ก / ตั้งค่าสมองกลาง)
+const CLAUDE_CODE_ROUTE_EFFORTS = ['low', 'medium', 'high', 'xhigh'];
+const CLAUDE_CODE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+const CLAUDE_CODE_MODEL_RE = /^claude-code-([a-z0-9.]+?)(?:-(low|medium|high|xhigh|max))?$/i;
+
+/** แยก id แบบ claude-code-opus-high → { base:'claude-code-opus', cli:'opus', effort:'high' } (effort=null ถ้าไม่ระบุ) */
+function parseClaudeCodeModel(id) {
+    const raw = String(id || '').trim();
+    const m = CLAUDE_CODE_MODEL_RE.exec(raw);
+    if (!m) return { base: raw, cli: raw.replace(/^claude-code-/, '').trim() || null, effort: null };
+    return { base: `claude-code-${m[1].toLowerCase()}`, cli: m[1].toLowerCase(), effort: m[2] ? m[2].toLowerCase() : null };
+}
+
 const MODEL_FAMILIES = [
     { id: 'claude-opus', engine: 'agy', label: 'Claude Opus 5.5', variants: ['low', 'medium', 'high'], prefix: 'claude-opus-5-5-', q: { code: 97, analysis: 95, chat: 90 }, cost: 2.67 },
     { id: 'claude-sonnet', engine: 'agy', label: 'Claude Sonnet 5.5', variants: ['low', 'medium', 'high'], prefix: 'claude-sonnet-5-5-', q: { code: 90, analysis: 87, chat: 89 }, cost: 1.33 },
@@ -178,9 +196,10 @@ const MODEL_FAMILIES = [
     { id: 'gemini-argon', engine: 'agy', label: 'Gemini 4 Argon', variants: ['low', 'medium', 'high'], prefix: 'gemini-4-argon-', q: { code: 82, analysis: 84, chat: 84 }, cost: 2 },
     // Flash 3.8: สายประหยัด · ช้ากว่า Hydrogen 2–2.5× ในงานซับซ้อน · agentic/terminal ต่ำกว่าตระกูล 4
     { id: 'gemini-flash', engine: 'agy', label: 'Gemini 3.8 Flash', variants: ['low', 'medium', 'high'], prefix: 'gemini-3.8-flash-', q: { code: 70, analysis: 72, chat: 80 }, cost: 0.5 },
-    { id: 'claude-code-opus', engine: 'claude-code', label: 'Claude Code · Opus', variants: [null], model: 'claude-code-opus', q: { code: 98, analysis: 95, chat: 90 }, cost: 2.67 },
-    { id: 'claude-code-sonnet', engine: 'claude-code', label: 'Claude Code · Sonnet', variants: [null], model: 'claude-code-sonnet', q: { code: 91, analysis: 87, chat: 89 }, cost: 1.33 },
-    { id: 'claude-code-haiku', engine: 'claude-code', label: 'Claude Code · Haiku', variants: [null], model: 'claude-code-haiku', q: { code: 68, analysis: 66, chat: 78 }, cost: 0.15 }
+    // Claude Code CLI: effort ส่งผ่าน `--effort` (ชื่อโมเดล claude-code-<รุ่น>-<effort>) · id เดิมไม่มี suffix = ใช้ค่าเริ่มต้นของ CLI
+    { id: 'claude-code-opus', engine: 'claude-code', label: 'Claude Code · Opus', variants: [...CLAUDE_CODE_ROUTE_EFFORTS], prefix: 'claude-code-opus-', q: { code: 98, analysis: 95, chat: 90 }, cost: 2.67 },
+    { id: 'claude-code-sonnet', engine: 'claude-code', label: 'Claude Code · Sonnet', variants: [...CLAUDE_CODE_ROUTE_EFFORTS], prefix: 'claude-code-sonnet-', q: { code: 91, analysis: 87, chat: 89 }, cost: 1.33 },
+    { id: 'claude-code-haiku', engine: 'claude-code', label: 'Claude Code · Haiku', variants: [...CLAUDE_CODE_ROUTE_EFFORTS], prefix: 'claude-code-haiku-', q: { code: 68, analysis: 66, chat: 78 }, cost: 0.15 }
 ];
 const DEEPSEEK_MODELS = [
     { model: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro', q: 86, vision: false },
@@ -196,8 +215,8 @@ const TYPES = ['code', 'analysis', 'chat', 'quick'];
 const TIERS = ['low', 'medium', 'high', 'xhigh'];
 const TIER_TH = { low: 'ต่ำ', medium: 'กลาง', high: 'สูง', xhigh: 'สูงมาก' };
 const TIER_TARGET_Q = { low: 72, medium: 84, high: 91, xhigh: 96 };
-const EFFORT_Q = { low: -6, medium: 0, high: 4, xhigh: 7 };
-const EFFORT_COST = { low: 0.6, medium: 1, high: 1.5, xhigh: 2.2 };
+const EFFORT_Q = { low: -6, medium: 0, high: 4, xhigh: 7, max: 9 };
+const EFFORT_COST = { low: 0.6, medium: 1, high: 1.5, xhigh: 2.2, max: 3.2 };
 
 const MODEL_LABELS = {};
 for (const f of MODEL_FAMILIES) {
@@ -205,6 +224,11 @@ for (const f of MODEL_FAMILIES) {
         const id = f.model || `${f.prefix}${v}`;
         MODEL_LABELS[id] = v ? `${f.label} (${v === 'xhigh' ? 'XHigh' : v[0].toUpperCase() + v.slice(1)})` : f.label;
     }
+}
+for (const f of MODEL_FAMILIES) {
+    if (f.engine !== 'claude-code') continue;
+    MODEL_LABELS[f.id] = f.label;                 // id เดิม (ไม่ระบุ effort = ค่าเริ่มต้นของ CLI)
+    MODEL_LABELS[`${f.prefix}max`] = `${f.label} (Max)`;
 }
 for (const d of DEEPSEEK_MODELS) MODEL_LABELS[d.model] = d.label;
 
@@ -223,7 +247,7 @@ function ensureRegistryInit() {
         registry.init({
             families: MODEL_FAMILIES,
             deepseekModels: DEEPSEEK_MODELS.map((d) => ({ id: d.model, name: d.label, q: d.q })),
-            claudeCodeModels: MODEL_FAMILIES.filter((f) => f.engine === 'claude-code').map((f) => ({ id: f.model, name: f.label })),
+            claudeCodeModels: MODEL_FAMILIES.filter((f) => f.engine === 'claude-code').map((f) => ({ id: f.id, name: f.label })),
             listAccounts: listAgyAccounts,
             agyBin: AGY_BIN,
             healBinaryCache,
@@ -885,6 +909,9 @@ const GREETING_RE = /^(สวัสดี|หวัดดี|hello|hi|hey|ขอ
 const TIER_TAG_RE = /#(สูงมาก|สูง|กลาง|ต่ำ|xhigh|high|medium|low)(?![\p{L}\p{M}\p{N}_])/iu;
 const MODE_TAG_RE = /#(ประหยัดสุด|ประหยัด|ถนอม|เต็มที่|ฟุ่มเฟือย|critical|conserve|boost|surge)(?![\p{L}\p{M}\p{N}_])/iu;
 const TEAM_TAG_RE = /#(ทีมข้ามค่าย|ข้ามค่าย|cross-team|team)(?![\p{L}\p{M}\p{N}_])/iu;
+// #effort-max / #effort:high / #เอฟฟอร์ด-สูงสุด → บังคับ effort ของ Claude Code (ทับค่าที่สมองกลางเลือก)
+const EFFORT_TAG_RE = /#(?:effort|เอฟฟอร์ด|เอฟเฟิร์ต)[-:=_]?(max|xhigh|high|medium|low|สูงสุด|สูงมาก|สูง|กลาง|ต่ำ)(?![\p{L}\p{M}\p{N}_])/iu;
+const EFFORT_FROM_TAG = { max: 'max', 'สูงสุด': 'max', xhigh: 'xhigh', 'สูงมาก': 'xhigh', high: 'high', 'สูง': 'high', medium: 'medium', 'กลาง': 'medium', low: 'low', 'ต่ำ': 'low' };
 const SINGLE_TAG_RE = /#(เดี่ยว|single)(?![\p{L}\p{M}\p{N}_])/iu;
 const TIER_FROM_TAG = { 'สูงมาก': 'xhigh', 'สูง': 'high', 'กลาง': 'medium', 'ต่ำ': 'low', xhigh: 'xhigh', high: 'high', medium: 'medium', low: 'low' };
 const MODE_FROM_TAG = { 'ประหยัดสุด': 'critical', critical: 'critical', 'ประหยัด': 'conserve', 'ถนอม': 'conserve', conserve: 'conserve', 'ฟุ่มเฟือย': 'boost', boost: 'boost', 'เต็มที่': 'surge', surge: 'surge' };
@@ -1365,10 +1392,29 @@ async function buildWorkerCandidates(requestedFamily = null, { preferredAccount 
             if (!isInCooldown(dsCand)) out.push(dsCand);
         }
     }
-    return out.map((c) => ({ ...c, label: modelLabel(c.model) }));
+    return applyClaudeEffort(out, resolveClaudeEffortOverride('')).map((c) => ({ ...c, label: modelLabel(c.model) }));
 }
 
 // ── รวมทุกขั้น ────────────────────────────────────────────────────────────────
+/**
+ * บังคับ effort ของผู้สมัครที่เป็น Claude Code (engine 'claude-code') ให้ตรงกับที่ผู้ใช้เลือก
+ * (แท็ก #effort-xxx หรือค่า claudeCodeEffort ในตั้งค่าสมองกลาง) · ผู้สมัครอื่นไม่แตะ
+ */
+function applyClaudeEffort(cands, effort) {
+    if (!effort || !CLAUDE_CODE_EFFORTS.includes(effort) || !Array.isArray(cands)) return cands;
+    return cands.map((c) => {
+        if (!c || c.engine !== 'claude-code') return c;
+        const model = `${parseClaudeCodeModel(c.model).base}-${effort}`;
+        return { ...c, model, effort, label: modelLabel(model) };
+    });
+}
+
+function resolveClaudeEffortOverride(text, cfg = getConfig()) {
+    const tag = String(text || '').match(EFFORT_TAG_RE);
+    if (tag) return EFFORT_FROM_TAG[tag[1].toLowerCase()] || null;
+    return CLAUDE_CODE_EFFORTS.includes(cfg.claudeCodeEffort) ? cfg.claudeCodeEffort : null;
+}
+
 /**
  * @param {object} opts
  * @param {string} opts.prompt
@@ -1403,7 +1449,9 @@ async function routeTask({ prompt, hasImages = false, source = 'chat', minLevel 
     if (teamTag) overrides.team = true;
     if (singleTag) overrides.single = true;
 
-    const candidates = await buildCandidates(cls, { hasImages, sessionAccount, modeOverride: overrides.mode || null });
+    const claudeEffortOverride = resolveClaudeEffortOverride(text);
+    if (claudeEffortOverride) overrides.claudeEffort = claudeEffortOverride;
+    const candidates = applyClaudeEffort(await buildCandidates(cls, { hasImages, sessionAccount, modeOverride: overrides.mode || null }), claudeEffortOverride);
     const teamPlan = planTeamPipeline(cls, candidates, overrides, source);
     const chosen = candidates[0] || null;
     const subagents = teamPlan.enabled ? null : planSubagents(cls, chosen);
@@ -1455,6 +1503,7 @@ function formatBanner(decision, chosen, note = '') {
     const tags = [];
     if (decision.overrides && decision.overrides.tier) tags.push(`#${TIER_TH[decision.overrides.tier]}`);
     if (decision.overrides && decision.overrides.mode) tags.push({ surge: '#เต็มที่', boost: '#ฟุ่มเฟือย', conserve: '#ประหยัด', critical: '#ประหยัดสุด' }[decision.overrides.mode] || '');
+    if (decision.overrides && decision.overrides.claudeEffort) tags.push(`#effort-${decision.overrides.claudeEffort}`);
     const why = cls.reason ? `: ${cls.reason}` : '';
     const hm = est.formatMinutes(cls.humanMinutes);
     const diff = `ยาก ${cls.complexity}/100${hm ? ` (≈${hm})` : ''}${cls.continuation && (cls.continuation.inherited || cls.continuation.applied) ? ' ↩ต่อเนื่อง' : ''}`;
@@ -1494,7 +1543,7 @@ async function pickAlternativeCandidates({
     } catch (_) {
         cls = { type: CODE_HINT_RE.test(String(prompt || '')) ? 'code' : 'chat', complexity: 60, level: 2, tier: 'high' };
     }
-    const candidates = await buildCandidates(cls, { hasImages });
+    const candidates = applyClaudeEffort(await buildCandidates(cls, { hasImages }), resolveClaudeEffortOverride(String(prompt || '')));
     const exEng = excludeEngine || (excludeModel ? engineOf(excludeModel) : null);
     const exGroup = (exEng === 'agy' && excludeModel && excludeAccount)
         ? `agy@${excludeAccount}:${agyPoolId(excludeModel)}`
@@ -1538,6 +1587,7 @@ function formatTeamBanner(decision, { architect, workersLabel, reviewer } = {}) 
     if (decision && decision.overrides) {
         if (decision.overrides.tier) tags.push(`#${TIER_TH[decision.overrides.tier]}`);
         if (decision.overrides.mode) tags.push({ surge: '#เต็มที่', boost: '#ฟุ่มเฟือย', conserve: '#ประหยัด', critical: '#ประหยัดสุด' }[decision.overrides.mode] || '');
+        if (decision.overrides.claudeEffort) tags.push(`#effort-${decision.overrides.claudeEffort}`);
         if (decision.overrides.team) tags.push('#ทีมข้ามค่าย');
     }
     const why = cls.reason ? `: ${cls.reason}` : '';
@@ -1647,6 +1697,9 @@ async function calibrationReport(limit = 2000) {
 
 module.exports = {
     AUTO_MODEL_ID,
+    CLAUDE_CODE_EFFORTS,
+    parseClaudeCodeModel,
+    applyClaudeEffort,
     get CROSS_TEAM_MIN_COMPLEXITY() { return getConfig().crossTeamMinComplexity; },
     DEFAULT_CONFIG,
     getConfig,

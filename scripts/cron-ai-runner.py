@@ -92,11 +92,27 @@ def run_agy(prompt: str, model: str, timeout: int = DEFAULT_TIMEOUT, home: str |
     return res.stdout.strip()
 
 
+CLAUDE_EFFORTS = ("low", "medium", "high", "xhigh", "max")
+
+
+def parse_claude_model(model: str) -> tuple[str, str | None]:
+    """claude-code-opus-high -> ("opus", "high"); claude-code-opus -> ("opus", None) (ค่าเริ่มต้นของ CLI)."""
+    name = (model or "").replace("claude-code-", "").strip() or "sonnet"
+    for eff in CLAUDE_EFFORTS:
+        suffix = "-" + eff
+        if name.endswith(suffix) and len(name) > len(suffix):
+            return name[: -len(suffix)], eff
+    return name, None
+
+
 def run_claude(prompt: str, model: str, timeout: int = DEFAULT_TIMEOUT) -> str:
     """Claude Code CLI (Claude Pro subscription); model = claude-code-<opus|sonnet|haiku>."""
-    cli_model = model.replace("claude-code-", "") or "sonnet"
+    cli_model, effort = parse_claude_model(model)
+    cmd = [CLAUDE_BIN, "-p", prompt, "--model", cli_model, "--output-format", "text", "--dangerously-skip-permissions"]
+    if effort:
+        cmd += ["--effort", effort]
     res = subprocess.run(
-        [CLAUDE_BIN, "-p", prompt, "--model", cli_model, "--output-format", "text", "--dangerously-skip-permissions"],
+        cmd,
         cwd="/home/dev/projects",
         capture_output=True,
         text=True,

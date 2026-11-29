@@ -273,3 +273,17 @@ effort ปรับคุณภาพ (low −6, high +4, xhigh +7) และต
 - ค่า q/cost ใช้ `research.effectiveQ` / `research.pricing.effectiveCost` ก่อน แล้วค่อย `suggested` (ค่าเดียวกับตาราง Dashboard)
 - แพ้เฉพาะถังอื่น → `separate-pool` (ไม่ลดขั้น เก็บไว้ระบายโควตา)
 - จุดเชื่อม: `registry.getStandbyIds(qType)` → `standbyIds()` ใน `buildCandidates` · ผู้สมัครที่ถูกลดมี `standby: true`
+
+## Effort ของ Claude Code (Sub) (2026-11-29)
+
+เดิม Claude Code ไม่มีขั้น effort (`variants: [null]`) และไม่เคยส่ง `--effort` ให้ CLI ทั้งในแชทและทีมข้ามค่าย ตอนนี้ทุกเส้นทางที่เรียก `claude` ส่ง `--effort` แล้ว (CLI 2.1.312 รับ `low|medium|high|xhigh|max` ทั้ง Opus/Sonnet/Haiku — ทดสอบจริงแล้ว)
+
+- **ชื่อโมเดล:** `claude-code-<รุ่น>-<effort>` เช่น `claude-code-opus-high` · id เดิมที่ไม่มี suffix (`claude-code-opus`) ยังใช้ได้และ **ไม่ส่ง `--effort`** (ค่าเริ่มต้นของ CLI) · แยกด้วย `parseClaudeCodeModel()` ใน `ai-router.js`
+- **router เลือกเอง** 4 ขั้นตามระดับงาน (`variants: low/medium/high/xhigh` ผ่าน `pickEffort`) และมีคะแนน/ต้นทุนตาม `EFFORT_Q` / `EFFORT_COST` เหมือน agy · `max` ไม่ถูกเลือกอัตโนมัติ (กินโควตาสุด) ผู้ใช้ต้องเลือกเอง
+- **ผู้ใช้เลือกเองได้ 3 ทาง**
+  1. เมนูโมเดลในแชท: Claude Code แต่ละรุ่นมีให้เลือก effort (Low … Max)
+  2. แท็กในข้อความ: `#effort-max`, `#effort:high`, `#เอฟฟอร์ด-สูงสุด` (low/medium/high/xhigh/max หรือ ต่ำ/กลาง/สูง/สูงมาก/สูงสุด) · ใช้ร่วมกับแท็กระดับงานได้ · ชนะค่าตั้งค่า
+  3. ตั้งค่าสมองกลาง (`claudeCodeEffort`, หน้า Settings / แดชบอร์ด): `auto` = router เลือก, หรือบังคับ effort ให้ Claude Code **ทุกบทบาท** (แชท Auto, cron, Architect/Reviewer/Worker ของทีมข้ามค่าย)
+- **ทีมข้ามค่าย:** บทบาทใดที่เป็น Claude Code (Architect/Reviewer = Opus, Worker สำรอง Sonnet/Haiku) ส่ง `--effort` จาก id โมเดล → ถ้าไม่มีใช้ `candidate.effort` ที่ router คำนวณ · การบังคับ effort ทำที่ `applyClaudeEffort()` ก่อนวางแผนทีม จึงครอบคลุมทุกบทบาทเอง
+- **`cron-ai-runner.py`:** `parse_claude_model()` แยก effort แล้วส่ง `--effort` เหมือนกัน
+- **เทสต์:** `test/claude-code-effort.test.js` (ใช้ claude ปลอม ไม่เรียก AI ไม่ใช้โควตา)

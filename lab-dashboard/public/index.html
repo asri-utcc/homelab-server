@@ -1572,6 +1572,18 @@
                     <small class="brain-hint">Architect จะเลือกโมเดลคุ้มค่าให้เหมาะกับแต่ละข้อย่อย</small>
                   </div>
                   <div>
+                    <label for="brain-claude-effort" class="brain-label">Effort ของ Claude Code (Sub)</label>
+                    <select id="brain-claude-effort" class="input">
+                      <option value="auto">🧠 อัตโนมัติ (สมองกลางเลือกตามระดับงาน)</option>
+                      <option value="low">Low · เร็ว/ประหยัด</option>
+                      <option value="medium">Medium · สมดุล</option>
+                      <option value="high">High · คิดลึก</option>
+                      <option value="xhigh">XHigh · คิดลึกมาก</option>
+                      <option value="max">Max · สูงสุด (กินโควตาสุด)</option>
+                    </select>
+                    <small class="brain-hint">ใช้กับ Claude Code ทุกบทบาท (แชท Auto, cron, Architect/Reviewer/Worker) · เฉพาะข้อความใช้แท็ก #effort-max / #effort-high</small>
+                  </div>
+                  <div>
                     <label for="brain-ct-max-rework" class="brain-label">รอบแก้ไขสูงสุดหลัง Reviewer ตรวจ</label>
                     <select id="brain-ct-max-rework" class="input">
                       <option value="0">0 รอบ (ไม่แก้ซ้ำ)</option>

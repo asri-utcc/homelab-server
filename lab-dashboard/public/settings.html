@@ -250,6 +250,18 @@
           </select>
         </div>
         <div class="field">
+          <label for="brain-claude-effort">Effort ของ Claude Code (Sub)</label>
+          <select id="brain-claude-effort">
+            <option value="auto">🧠 อัตโนมัติ (สมองกลางเลือกตามระดับงาน)</option>
+            <option value="low">Low · เร็ว/ประหยัด</option>
+            <option value="medium">Medium · สมดุล</option>
+            <option value="high">High · คิดลึก</option>
+            <option value="xhigh">XHigh · คิดลึกมาก</option>
+            <option value="max">Max · สูงสุด (กินโควตาสุด)</option>
+          </select>
+          <span class="hint">ใช้กับ Claude Code ทุกบทบาท: แชท Auto, cron, Architect/Reviewer/Worker ของทีมข้ามค่าย · เลือกเฉพาะข้อความได้ด้วยแท็ก #effort-max / #effort-high</span>
+        </div>
+        <div class="field">
           <label for="brain-ct-max-rework">รอบแก้ไขสูงสุดหลัง Reviewer ตรวจ</label>
           <select id="brain-ct-max-rework">
             <option value="0">0 รอบ (ไม่แก้ซ้ำ)</option>
@@ -491,6 +503,7 @@
     const elCtMaxRework = document.getElementById('brain-ct-max-rework');
     const elContMax = document.getElementById('brain-cont-max');
     const elEconomy = document.getElementById('brain-economy');
+    const elClaudeEffort = document.getElementById('brain-claude-effort');
     const elGeminiWeekly = document.getElementById('brain-gemini-weekly');
     const elGeminiSoftgate = document.getElementById('brain-gemini-softgate');
     const elMinWorkerQuota = document.getElementById('brain-min-worker-quota');
@@ -534,6 +547,7 @@
         fiveHourConservePct: conserve,
         fiveHourCriticalPct: clamp(el5hCritical.value, 2, maxCrit, Math.min(8, maxCrit)),
         economyMode: elEconomy.value || 'balanced',
+        claudeCodeEffort: elClaudeEffort.value || 'auto',
         continuationMaxComplexity: clamp(elContMax.value, 40, 100, 74),
         burnAlertEnabled: !!elBurnEnabled.checked,
         burnAlertDropPct: clamp(elBurnDrop.value, 10, 80, 30),
@@ -570,6 +584,7 @@
       elCtMaxRework.value = String(cfg.crossTeamMaxReworkRounds ?? 1);
       elContMax.value = String(cfg.continuationMaxComplexity ?? 74);
       elEconomy.value = cfg.economyMode || 'balanced';
+      if (cfg.claudeCodeEffort !== undefined) elClaudeEffort.value = cfg.claudeCodeEffort || 'auto'; // โปรไฟล์สำเร็จรูปไม่มีค่านี้ → คงค่าเดิม
       elGeminiWeekly.checked = cfg.geminiUseWeeklyLimit !== false;
       elGeminiSoftgate.checked = cfg.geminiWeeklySoftGate !== false;
       elMinWorkerQuota.value = String(cfg.crossTeamMinWorkerQuotaPct ?? 20);
@@ -591,7 +606,7 @@
 
     elCtMinRange.addEventListener('input', () => { elCtMinNum.value = elCtMinRange.value; updateVisuals(); });
     elCtMinNum.addEventListener('input', () => { elCtMinRange.value = String(clamp(elCtMinNum.value, 40, 100, 85)); updateVisuals(); });
-    [elCtEnabled, elCtMaxWorkers, elCtWorkerModel, elCtAllowNeon, elCtMaxRework, elContMax, elEconomy, elGeminiWeekly, elGeminiSoftgate, elMinWorkerQuota, el5hConserve, el5hCritical, elBurnEnabled, elBurnDrop, elBurnWindow].forEach((el) => {
+    [elCtEnabled, elCtMaxWorkers, elCtWorkerModel, elCtAllowNeon, elCtMaxRework, elContMax, elEconomy, elClaudeEffort, elGeminiWeekly, elGeminiSoftgate, elMinWorkerQuota, el5hConserve, el5hCritical, elBurnEnabled, elBurnDrop, elBurnWindow].forEach((el) => {
       el.addEventListener('change', updateVisuals);
       el.addEventListener('input', updateVisuals);
     });

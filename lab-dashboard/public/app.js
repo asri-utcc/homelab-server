@@ -4425,6 +4425,7 @@ function initCentralBrainSettingsUI(notify) {
     const elCtMinNum = document.getElementById('brain-ct-min-num');
     const elCtMaxWorkers = document.getElementById('brain-ct-max-workers');
     const elCtWorkerModel = document.getElementById('brain-ct-worker-model');
+    const elClaudeEffort = document.getElementById('brain-claude-effort');
     const elCtAllowNeon = document.getElementById('brain-ct-allow-neon');
     const elCtMaxRework = document.getElementById('brain-ct-max-rework');
     const elContMax = document.getElementById('brain-cont-max');
@@ -4502,6 +4503,7 @@ function initCentralBrainSettingsUI(notify) {
             fiveHourConservePct: conserve,
             fiveHourCriticalPct: clampNum(el5hCritical?.value, 2, maxCrit, Math.min(8, maxCrit)),
             economyMode: getEconVal(),
+            claudeCodeEffort: elClaudeEffort?.value || 'auto',
             continuationMaxComplexity: clampNum(elContMax?.value, 40, 100, 74),
             burnAlertEnabled: !!elBurnEnabled?.checked,
             burnAlertDropPct: clampNum(elBurnDrop?.value, 10, 80, 30),
@@ -4562,6 +4564,7 @@ function initCentralBrainSettingsUI(notify) {
         if (el5hConserve) el5hConserve.value = String(cfg.fiveHourConservePct ?? 15);
         if (el5hCritical) el5hCritical.value = String(cfg.fiveHourCriticalPct ?? 8);
         setEconVal(cfg.economyMode || 'balanced');
+        if (elClaudeEffort && cfg.claudeCodeEffort !== undefined) elClaudeEffort.value = cfg.claudeCodeEffort || 'auto';
         if (elBurnEnabled) elBurnEnabled.checked = cfg.burnAlertEnabled !== false;
         if (elBurnDrop) elBurnDrop.value = String(cfg.burnAlertDropPct ?? 30);
         if (elBurnWindow) elBurnWindow.value = String(cfg.burnAlertWindowMin ?? 60);
@@ -4595,7 +4598,7 @@ function initCentralBrainSettingsUI(notify) {
         updateVisuals();
     });
 
-    [elCtEnabled, elCtMaxWorkers, elCtWorkerModel, elCtAllowNeon, elCtMaxRework, elContMax,
+    [elCtEnabled, elCtMaxWorkers, elCtWorkerModel, elClaudeEffort, elCtAllowNeon, elCtMaxRework, elContMax,
         elGeminiWeekly, elGeminiSoftgate, elMinWorkerQuota, el5hConserve, el5hCritical,
         elBurnEnabled, elBurnDrop, elBurnWindow].forEach((el) => {
         if (!el) return;

@@ -695,7 +695,10 @@ function buildReviewerPrompt({ originalPrompt, history, plan, workerResults, cha
 
 function runClaudeSubprocess(candidate, { prompt, cwd, readOnly, mode, timeoutMs, idleMs, rolePrefix, onThoughtEvent, abortCtx }) {
     return new Promise((resolve) => {
-        const cliModel = String(candidate.model || '').replace('claude-code-', '').trim() || 'opus';
+        const parsedModel = aiRouter.parseClaudeCodeModel(candidate.model);
+        const cliModel = parsedModel.cli || 'opus';
+        // effort: จาก id ของโมเดล (claude-code-opus-high) ก่อน แล้วค่อย candidate.effort ที่สมองกลางคำนวณ
+        const claudeEffort = parsedModel.effort || (aiRouter.CLAUDE_CODE_EFFORTS.includes(candidate.effort) ? candidate.effort : null);
         const args = [
             '-p', prompt,
             '--model', cliModel,
@@ -704,6 +707,7 @@ function runClaudeSubprocess(candidate, { prompt, cwd, readOnly, mode, timeoutMs
             '--include-partial-messages',
             '--no-session-persistence'
         ];
+        if (claudeEffort) args.push('--effort', claudeEffort);
         if (readOnly || mode !== 'exec') {
             args.push('--permission-mode', 'plan', '--disallowed-tools', 'Edit,Write,NotebookEdit');
         } else {

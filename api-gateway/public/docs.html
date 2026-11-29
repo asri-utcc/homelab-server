@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>คู่มือใช้งาน Homelab AI API</title>
 <meta name="description" content="คู่มือใช้งาน Homelab AI API — ใช้ Gemini, Claude, GPT-OSS, DeepSeek ผ่าน API แบบเดียวกับ OpenAI / Anthropic">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230b1324'/%3E%3Ccircle cx='32' cy='32' r='20' fill='none' stroke='%2338bdf8' stroke-width='2.5' stroke-dasharray='8 5'/%3E%3Ccircle cx='32' cy='32' r='8' fill='%2338bdf8'/%3E%3C/svg%3E">
 <style>
 :root { --bg:#0b1020; --card:#131a2e; --line:#243052; --text:#e6ebf5; --mute:#93a0bf; --acc:#38bdf8; --ok:#34d399; --warn:#fbbf24; --bad:#f87171; --chip:#1c2540; --code:#0d1428; }
 * { box-sizing:border-box; }
@@ -55,6 +56,7 @@ ol li, ul li { margin:4px 0; }
 <body>
 <div class="wrap">
 <nav>
+  <a href="/" id="backPortalNav" style="color:var(--acc); font-weight:600; margin-bottom:10px">← หน้าหลัก Homelab</a>
   <b>เริ่มต้น</b>
   <a href="#overview">ภาพรวม</a>
   <a href="#quickstart">เริ่มใช้ใน 1 นาที</a>
@@ -84,6 +86,7 @@ ol li, ul li { margin:4px 0; }
 </nav>
 
 <main>
+<div id="backPortalTop" style="margin-bottom:10px"><a href="/" style="display:inline-flex; align-items:center; gap:6px; font-size:13.5px; text-decoration:none; background:var(--chip); border:1px solid var(--line); padding:5px 12px; border-radius:999px; color:var(--text)">← กลับหน้าหลัก Asri Homelab</a></div>
 <h1>🔑 คู่มือใช้งาน Homelab AI API</h1>
 <p class="lead">ใช้โมเดล AI ชั้นนำ (Google Gemini, Anthropic Claude, OpenAI GPT-OSS, DeepSeek) ผ่าน API มาตรฐานเดียวกับ OpenAI — ใส่ค่าแค่ 3 อย่างก็ใช้กับแอปหรือโค้ดของคุณได้ทันที</p>
 
@@ -108,7 +111,7 @@ ol li, ul li { margin:4px 0; }
 <section id="checkkey">
 <h2>ตรวจ key ของฉัน</h2>
 <p>ใส่ key ด้านล่างเพื่อดูว่าใช้โมเดลไหนได้ เหลือโควตาเท่าไร และหมดอายุเมื่อไร — <b>key จะอยู่ในเบราว์เซอร์ของคุณเท่านั้น</b> (ไม่ถูกบันทึก) และตัวอย่างโค้ดทั้งหน้าจะใส่ key ให้อัตโนมัติ</p>
-<input class="key" id="keyInput" placeholder="hlab_sk_..." autocomplete="off" spellcheck="false">
+<input class="key" type="search" id="keyInput" placeholder="hlab_sk_..." autocomplete="off" data-lpignore="true" spellcheck="false">
 <button id="checkBtn">ตรวจสอบ</button>
 <div id="keyResult"></div>
 </section>
@@ -314,7 +317,14 @@ ol li, ul li { margin:4px 0; }
 
 <script>
 const _q = new URLSearchParams(location.search);
-const ORIGIN = _q.get('api') || (location.pathname.startsWith('/gateway/') ? `${location.protocol}//${location.hostname}:8443` : location.origin);
+const IS_ADMIN_EMBED = location.pathname.startsWith('/gateway/');
+if (IS_ADMIN_EMBED) {
+  const n1 = document.getElementById('backPortalNav');
+  const n2 = document.getElementById('backPortalTop');
+  if (n1) n1.style.display = 'none';
+  if (n2) n2.style.display = 'none';
+}
+const ORIGIN = _q.get('api') || (IS_ADMIN_EMBED ? `${location.protocol}//${location.hostname}:8443` : location.origin);
 const BASE = ORIGIN + '/v1';
 let KEY = 'hlab_sk_YOUR_KEY';
 let MODEL = 'auto';

@@ -93,7 +93,8 @@ pre { background:#0d1428; border:1px solid var(--line); border-radius:8px; paddi
     <button type="button" class="gw-tab" data-gw-tab="docs">📖 คู่มือการใช้งาน</button>
   </div>
   <span style="flex:1"></span>
-  <a id="docsLink" href="#" target="_blank" rel="noopener">↗ เปิดคู่มือเต็มหน้า</a>
+  <a id="portalLink" href="#" target="_blank" rel="noopener">🌐 หน้าเว็บสาธารณะ</a>
+  <a id="docsLink" href="#" target="_blank" rel="noopener">↗ เปิดคู่มือ (/docs)</a>
   <a href="/">← Lab Dashboard</a>
 </header>
 <div id="tab-manage">
@@ -236,7 +237,8 @@ async function call(path, method = 'GET', body) {
   if (!r.ok && !j.ok) throw new Error(j.error || j.message || ('HTTP ' + r.status));
   return j;
 }
-function docsUrl() { const e = state.exposure; return (e.mode !== 'off' && e.url) ? e.url + '/' : 'http://172.17.0.1:8097/'; }
+function portalUrl() { const e = state.exposure; return (e.mode !== 'off' && e.url) ? e.url + '/' : 'http://172.17.0.1:8097/'; }
+function docsUrl() { const e = state.exposure; return (e.mode !== 'off' && e.url) ? e.url + '/docs' : 'http://172.17.0.1:8097/docs'; }
 function baseUrl() { const e = state.exposure; return (e.mode !== 'off' && e.url) ? e.url + '/v1' : 'http://172.17.0.1:8097/v1'; }
 function copy(text) { navigator.clipboard.writeText(text).then(() => toast('คัดลอกแล้ว')); }
 const fmt = (n) => Number(n || 0).toLocaleString('en-US');
@@ -259,6 +261,7 @@ function render() {
   $('#expInfo').textContent = e.mode === 'off' ? 'ใช้ได้เฉพาะในเครื่อง/คอนเทนเนอร์' : e.mode === 'tailnet' ? 'อุปกรณ์ใน Tailscale เท่านั้น' : 'เปิดสู่อินเทอร์เน็ตผ่าน Tailscale Funnel';
   $('#expWarn').style.display = e.mode === 'public' ? 'block' : 'none';
   $('#baseUrl').textContent = baseUrl();
+  $('#portalLink').href = portalUrl();
   $('#docsLink').href = docsUrl();
   const c = state.config;
   $('#reserve').value = c.reservePct; $('#reserveVal').textContent = c.reservePct + '%';
@@ -460,7 +463,7 @@ r = client.chat.completions.create(model="auto", messages=[{"role": "user", "con
 print(r.choices[0].message.content)
 
 # Anthropic format: POST ${b}/messages  (header x-api-key)
-# คู่มือฉบับเต็มสำหรับส่งให้ผู้ใช้: ${docsUrl()}
+# หน้าต้อนรับหลัก: ${portalUrl()} · คู่มือฉบับเต็มสำหรับส่งให้ผู้ใช้: ${docsUrl()}
 # Open WebUI / n8n / Cursor / Continue: เลือก "OpenAI compatible" แล้วใส่ Base URL + Key ด้านบน
 # ดูโมเดลที่ key นี้ใช้ได้: GET ${b}/models · ดูโควตาตัวเอง: GET ${b}/usage
 # ระบุ effort: "gemini-neon:high" หรือ "reasoning_effort": "high" · ประหยัดสุด: "auto-cheap"`;

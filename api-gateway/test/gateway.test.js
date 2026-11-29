@@ -84,3 +84,49 @@ test('expiry: Thai time (UTC+7)', () => {
     assert.strictEqual(key.expiresAtThai, '2026-12-31T18:30:00+07:00');
     assert.throws(() => store.updateKey(key.id, { expiresAt: 'bad' }), /expiresAt/);
 });
+
+test('public routes: landing on /, docs on /docs, strict security headers & zero admin leak', async () => {
+    const http = require('http');
+    const { handlePublic } = require('../server');
+    const srv = http.createServer((req, res) => handlePublic(req, res));
+    await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+    const port = srv.address().port;
+    const get = (p) => new Promise((resolve, reject) => {
+        http.get(`http://127.0.0.1:${port}${p}`, (res) => {
+            let body = '';
+            res.on('data', (c) => { body += c; });
+            res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body }));
+        }).on('error', reject);
+    });
+    try {
+        const home = await get('/');
+        assert.strictEqual(home.status, 200);
+        assert.match(home.body, /Asri Homelab/);
+        assert.match(home.body, /youtube\.com\/@yaolokmayam/);
+        assert.match(home.body, /facebook\.com\/1434124923126254/);
+        assert.match(home.body, /href="\/docs"/);
+        assert.match(home.body, /Sign in with Google/);
+        assert.strictEqual(home.headers['x-frame-options'], 'DENY');
+        assert.strictEqual(home.headers['x-content-type-options'], 'nosniff');
+        assert.match(home.headers['content-security-policy'] || '', /frame-ancestors 'none'/);
+        // Must not expose internal LAN IPs or admin route
+        assert.doesNotMatch(home.body, /192\.168\.|172\.17\.|\/gateway\//);
+
+        const docs = await get('/docs');
+        assert.strictEqual(docs.status, 200);
+        assert.match(docs.body, /คู่มือใช้งาน Homelab AI API/);
+
+        const redir = await get('/docs.html');
+        assert.strictEqual(redir.status, 301);
+        assert.strictEqual(redir.headers.location, '/docs');
+
+        const blockedAdminFile = await get('/index.html');
+        assert.strictEqual(blockedAdminFile.status, 404);
+        assert.doesNotMatch(blockedAdminFile.body, /AI Gateway.*จัดการ Key/);
+
+        const fav = await get('/favicon.ico');
+        assert.strictEqual(fav.status, 204);
+    } finally {
+        await new Promise((r) => srv.close(r));
+    }
+});

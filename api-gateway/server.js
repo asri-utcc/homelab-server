@@ -488,6 +488,15 @@ async function handleAnthropicMessages(req, res, key, ip) {
 }
 
 // ── public server ───────────────────────────────────────
+const PUBLIC_HTML_SECURITY_HEADERS = Object.freeze({
+    'x-content-type-options': 'nosniff',
+    'x-frame-options': 'DENY',
+    'referrer-policy': 'strict-origin-when-cross-origin',
+    'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+    'cross-origin-opener-policy': 'same-origin',
+    'content-security-policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'none'; object-src 'none'"
+});
+
 function corsHeaders(req) {
     return {
         'access-control-allow-origin': req.headers.origin || '*',
@@ -497,16 +506,41 @@ function corsHeaders(req) {
     };
 }
 
+function servePublicHtml(req, res, filename) {
+    res.writeHead(200, {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'public, max-age=300',
+        ...PUBLIC_HTML_SECURITY_HEADERS
+    });
+    if (req.method === 'HEAD') return res.end();
+    return fs.createReadStream(path.join(PUBLIC_DIR, filename)).pipe(res);
+}
+
 async function handlePublic(req, res) {
     const url = new URL(req.url, 'http://x');
     const p = url.pathname.replace(/\/+$/, '') || '/';
     const ip = clientIp(req);
+    res.setHeader('x-content-type-options', 'nosniff');
+    if (p === '/' && (req.method === 'GET' || req.method === 'HEAD')) {
+        return servePublicHtml(req, res, 'landing.html');
+    }
+    if (p === '/docs.html' && (req.method === 'GET' || req.method === 'HEAD')) {
+        res.writeHead(301, { location: '/docs' });
+        return res.end();
+    }
+    if (p === '/docs' && (req.method === 'GET' || req.method === 'HEAD')) {
+        return servePublicHtml(req, res, 'docs.html');
+    }
+    if (p === '/favicon.ico' && (req.method === 'GET' || req.method === 'HEAD')) {
+        res.writeHead(204, { 'cache-control': 'public, max-age=86400' });
+        return res.end();
+    }
+    if (p === '/robots.txt' && (req.method === 'GET' || req.method === 'HEAD')) {
+        res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=86400' });
+        return res.end('User-agent: *\nDisallow: /v1/\n');
+    }
     for (const [k, v] of Object.entries(corsHeaders(req))) res.setHeader(k, v);
     if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
-    if ((p === '/' || p === '/docs') && req.method === 'GET') {
-        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=300' });
-        return fs.createReadStream(path.join(PUBLIC_DIR, 'docs.html')).pipe(res);
-    }
     if (p === '/v1/catalog' && req.method === 'GET') {
         // สาธารณะ (ไม่ต้องใช้ key): รายชื่อโมเดล + สถานะพร้อมใช้แบบหยาบ ไม่เปิดเผยบัญชี/ตัวเลขโควตา
         const c = cfg();
@@ -519,6 +553,9 @@ async function handlePublic(req, res) {
     }
     if (p === '/health') {
         return sendJson(res, 200, { ok: true, service: 'homelab-ai-gateway', docs: 'OpenAI-compatible: POST /v1/chat/completions · Anthropic-compatible: POST /v1/messages', queue: { cli: cliSem.active, cliWaiting: cliSem.waiting, paid: paidSem.active } });
+    }
+    if (!p.startsWith('/v1/')) {
+        return apiError(res, 404, `Not found: ${p}`, 'invalid_request_error', 'not_found');
     }
     const anthropic = p === '/v1/messages';
     const auth = authenticate(req, res, ip, anthropic);

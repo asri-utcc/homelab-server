@@ -33,3 +33,8 @@ This skill provides procedures for maintaining and troubleshooting the `lab-stac
    ```bash
    docker ps -a --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
    ```
+4. **Container Crash-Loop with `Exit 139` / `SIGSEGV` (RAM Page-Cache Bit-Flip):**
+   - If `lab-homeassistant` or another Python-based container crash-loops with `Restarting (139)` / `signal 11`, evict corrupt RAM page-cache pages and restart:
+     ```bash
+     python3 /home/dev/projects/docker-evict-pagecache.py lab-homeassistant --restart
+     ```

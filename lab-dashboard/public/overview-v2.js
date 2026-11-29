@@ -2443,6 +2443,12 @@
                     badge: `${qr.ready}/${qr.total}`,
                     tone: qr.ready > 0 ? 'ok' : 'err',
                 },
+                {
+                    id: 'claude',
+                    label: 'Pro',
+                    badge: (cw && cw.ok) ? `${Math.round(clampPct(cw.weekly?.remainingPct ?? 100))}%` : '—',
+                    tone: !(cw && cw.ok) ? 'neutral' : ((cw.weekly?.remainingPct ?? 100) <= 0 ? 'err' : ((cw.fiveHour?.remainingPct ?? 100) <= 0 ? 'warn' : 'ok')),
+                },
                 ...accounts.map((a, idx) => {
                     const ps = (a.data && a.data.ok && Array.isArray(a.data.pools)) ? a.data.pools : [];
                     const tag = shortAccountTag(a, idx);
@@ -2456,12 +2462,6 @@
                         tone: !ps.length ? 'neutral' : (hasZero ? (hasOk ? 'warn' : 'err') : 'ok'),
                     };
                 }),
-                {
-                    id: 'claude',
-                    label: 'Pro',
-                    badge: (cw && cw.ok) ? `${Math.round(clampPct(cw.weekly?.remainingPct ?? 100))}%` : '—',
-                    tone: !(cw && cw.ok) ? 'neutral' : ((cw.weekly?.remainingPct ?? 100) <= 0 ? 'err' : ((cw.fiveHour?.remainingPct ?? 100) <= 0 ? 'warn' : 'ok')),
-                },
                 {
                     id: 'credits',
                     label: 'API',
@@ -2480,6 +2480,7 @@
 
         const blocks = [];
         if (ui.qminiTab === 'all') {
+            blocks.push(`<div class="ov3-qmini__stack">${buildClaudeUnifiedCard(cw, { accountTag: '' })}</div>`);
             accounts.forEach((a, idx) => {
                 const tag = shortAccountTag(a, idx);
                 const email = (a.data && a.data.email) || a.email || '';
@@ -2493,7 +2494,6 @@
                     </section>
                 `);
             });
-            blocks.push(`<div class="ov3-qmini__stack">${buildClaudeUnifiedCard(cw, { accountTag: '' })}</div>`);
             blocks.push(`<div class="ov3-qmini__stack">${buildCreditsCards(ds, gc, { compact: true })}</div>`);
         } else if (ui.qminiTab === 'claude') {
             blocks.push(`<div class="ov3-qmini__stack">${buildClaudeUnifiedCard(cw, { accountTag: '' })}</div>`);

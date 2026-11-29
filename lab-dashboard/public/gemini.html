@@ -1285,6 +1285,23 @@ body::before {
   color: #fbbf24;
   box-shadow: 0 0 10px rgba(251, 191, 36, 0.35);
 }
+.btn-msg-copy {
+  background: rgba(148, 163, 184, 0.08);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  color: var(--text, #e2e8f0);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.btn-msg-copy:hover { background: rgba(148, 163, 184, 0.2); border-color: rgba(148, 163, 184, 0.5); }
+.btn-msg-copy.is-copied {
+  background: rgba(16, 185, 129, 0.2);
+  border-color: #34d399;
+  color: #34d399;
+}
 #btn-tts-auto.is-active {
   background: rgba(0, 229, 255, 0.2);
   border-color: var(--cyan);
@@ -8644,6 +8661,45 @@ body::before {
       metaRight.appendChild(durSpan);
     }
     if (role !== 'user') {
+      const copyBtn = document.createElement('button');
+      copyBtn.type = 'button';
+      copyBtn.className = 'btn-msg-copy';
+      copyBtn.title = 'คัดลอกคำตอบนี้';
+      copyBtn.textContent = '📋 คัดลอก';
+      copyBtn.addEventListener('click', async () => {
+        const bodyNode = el.querySelector('.msg__body');
+        const text = (bodyNode ? (bodyNode.innerText || bodyNode.textContent || '') : '').trim();
+        if (!text) return;
+        let ok = false;
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(text);
+            ok = true;
+          }
+        } catch {}
+        if (!ok) {
+          try {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            ok = document.execCommand('copy');
+            document.body.removeChild(ta);
+          } catch {}
+        }
+        if (ok) {
+          copyBtn.classList.add('is-copied');
+          copyBtn.textContent = '✅ คัดลอกแล้ว';
+          clearTimeout(copyBtn._resetTimer);
+          copyBtn._resetTimer = setTimeout(() => {
+            copyBtn.classList.remove('is-copied');
+            copyBtn.textContent = '📋 คัดลอก';
+          }, 1800);
+        }
+      });
+      metaRight.appendChild(copyBtn);
       const speakBtn = document.createElement('button');
       speakBtn.type = 'button';
       speakBtn.className = 'btn-msg-speak';

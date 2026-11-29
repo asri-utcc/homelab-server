@@ -4126,3 +4126,144 @@
     .ov3-qacct-group { grid-column: auto; }
     .ov3-qacct-group__cards { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ══ Overview v4 — de-duplicated layout (2026-11-29) ═════════════════════
+   Band 1: ศูนย์งาน (single inbox) + Live Office · Band 2: machines + services
+   Band 3: AI quota · Band 4: Video Factory (wide) + home wing             */
+.ov3-kpis {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+/* Band 1 — inbox height follows the office hero */
+.ov3-stage--main {
+    grid-template-columns: 380px minmax(0, 1fr);
+    align-items: stretch;
+}
+.ov3-stage--main .ov3-center-stage {
+    position: static;
+}
+.ov3-wing--inbox {
+    position: relative;
+    min-height: 420px;
+}
+.ov3-inbox {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+.ov3-inbox__pane {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+}
+.ov3-inbox__pane[hidden] {
+    display: none;
+}
+.ov3-wing--inbox #ov3-attn-body {
+    max-height: none;
+    overflow: visible;
+}
+.ov3-wing--inbox #ov2-panel-ai .ov2-panel-body,
+.ov3-wing--inbox #ov2-panel-videos .ov2-panel-body {
+    max-height: none;
+}
+.ov3-inbox .ov3-tabs {
+    flex: 0 0 auto;
+}
+.ov3-inbox .ov3-tab {
+    flex: 1 1 0;
+    justify-content: center;
+}
+
+/* Band 4 — wide factory + home wing */
+.ov3-stage--lower {
+    grid-template-columns: minmax(0, 1fr) 380px;
+    align-items: start;
+}
+.ov3-factory--wide .ov3-fac-body {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 16px;
+    align-items: start;
+}
+.ov3-factory--wide .ov3-fac-pipeline,
+.ov3-factory--wide .ov3-fac-form {
+    grid-column: 1 / -1;
+}
+.ov3-factory--wide .ov3-fac-stage {
+    padding: 10px 6px;
+}
+.ov3-factory--wide .ov3-fac-qc {
+    max-height: 420px;
+}
+.ov3-factory--wide .ov3-fac-stage strong {
+    font-size: 20px;
+}
+.ov3-factory--wide .ov3-fac-stage span {
+    font-size: 11px;
+}
+
+/* Weather in the narrow home wing */
+.ov3-wing--home .ov3-weather-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+}
+.ov3-wing--home .ov3-weather-ico {
+    font-size: 32px;
+}
+.ov3-wing--home .ov3-weather-temp {
+    font-size: 24px;
+}
+.ov3-wing--home .ov3-weather-daily {
+    gap: 6px;
+}
+.ov3-wing--home .ov3-weather-day {
+    padding: 6px 2px;
+}
+.ov3-wing--home .ov3-weather-stat {
+    font-size: 11px;
+    padding: 2px 7px;
+}
+
+@media (max-width: 1359px) {
+    .ov3-stage--main .ov3-center-stage {
+        order: 0;
+    }
+    .ov3-stage--main,
+    .ov3-stage--lower {
+        grid-template-columns: minmax(0, 1fr) 340px;
+    }
+}
+@media (max-width: 1100px) {
+    .ov3-kpis {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .ov3-stage--main,
+    .ov3-stage--lower {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .ov3-stage--main .ov3-center-stage {
+        order: -1;
+    }
+    .ov3-wing--inbox {
+        min-height: 0;
+    }
+    .ov3-inbox {
+        position: static;
+        max-height: 560px;
+    }
+}
+@media (max-width: 760px) {
+    .ov3-factory--wide .ov3-fac-body {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+@media (max-width: 640px) {
+    .ov3-kpis {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+#ov3-status-pill { cursor: pointer; }

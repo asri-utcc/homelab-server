@@ -20,7 +20,7 @@
     const SEEN_STORAGE_KEY = 'ov2_seen_videos_v1';
     const HIST_STORAGE_KEY = 'ov2.hist.v1';
     const HIST_MAX = 60;
-    const ATTN_COLLAPSED_LIMIT = 6;
+    const ATTN_COLLAPSED_LIMIT = 8;
     const TERMINAL_STATUSES = new Set(['completed', 'done', 'failed', 'error', 'cancelled', 'canceled', 'aborted']);
     const ACTIVE_VIDEO_STATUSES = new Set([
         'queued', 'researching', 'scripting', 'tts', 'rendering', 'mixing',
@@ -28,9 +28,9 @@
     ]);
 
     const ui = {
-        activityTab: 'ai',       // 'ai' | 'videos'
-        aiTab: 'attention',      // 'attention' | 'unread' | 'recent'
-        videoTab: 'unseen',      // 'unseen' | 'all' | 'active'
+        activityTab: 'attn',     // inbox tab: 'attn' | 'ai' | 'videos'
+        aiTab: 'recent',         // inbox "แชท" tab lists recent chats (running/unread live in 'attn')
+        videoTab: 'all',         // inbox "คลิป" tab is the clip library (unseen/renders live in 'attn')
         infraTab: 'auto',        // 'auto' | 'problems' | 'pm2' | 'docker' | 'services'
         attnExpanded: false,
         apiMode: 'unknown',      // 'unknown' | 'unified' | 'fallback'
@@ -854,7 +854,7 @@
         if (ui.lastData) return;
         const kpisEl = $('ov3-kpis');
         if (kpisEl && !kpisEl.querySelector('.ov3-kpi')) {
-            kpisEl.innerHTML = Array.from({ length: 6 }, () => `
+            kpisEl.innerHTML = Array.from({ length: 5 }, () => `
                 <div class="ov3-kpi" data-tone="neutral" aria-hidden="true">
                     <span class="ov3-skel" style="width:54%;height:12px"></span>
                     <span class="ov3-skel" style="width:42%;height:26px"></span>
@@ -953,19 +953,18 @@
         const parts = [];
         if (bvCount > 0) parts.push(`รอล็อกอิน BV ${bvCount}`);
         if (att.servicesDown > 0) parts.push(`บริการมีปัญหา ${att.servicesDown}`);
-        if (att.aiRunning > 0) parts.push(`AI กำลังทำ ${att.aiRunning} แชท`);
-        if (att.aiUnread > 0) parts.push(`ยังไม่อ่าน ${att.aiUnread}`);
-        if (att.videosUnseen > 0) parts.push(`วิดีโอยังไม่ดู ${att.videosUnseen}`);
-        if (att.rendersActive > 0) parts.push(`กำลังเรนเดอร์ ${att.rendersActive}`);
+        const waiting = buildAttentionItems(data).length;
 
-        const tone = (att.servicesDown > 0 || bvCount > 0) ? 'err' : (parts.length > 0 ? 'warn' : 'ok');
+        const tone = (att.servicesDown > 0 || bvCount > 0) ? 'err' : (waiting > 0 ? 'warn' : 'ok');
 
         if (pillEl) pillEl.setAttribute('data-tone', tone);
         if (dotEl) {
             dotEl.className = 'ov2-status-dot' + (tone === 'err' ? ' is-err' : (tone === 'warn' ? ' is-warn' : ''));
         }
         if (sumEl) {
-            sumEl.textContent = parts.length ? parts.join(' · ') : 'ทุกระบบปกติ ไม่มีงานค้างที่ต้องดู';
+            if (!parts.length) parts.push('ระบบปกติ');
+            parts.push(waiting > 0 ? `ศูนย์งานรอ ${waiting} รายการ` : 'ไม่มีงานค้าง');
+            sumEl.textContent = parts.join(' · ');
         }
     }
 
@@ -1096,20 +1095,17 @@
             });
         }
 
-        // 4. Unseen completed videos
-        for (const v of (vids.unseen || [])) {
-            const metaParts = [];
-            if (v.durationSec) metaParts.push(fmtDuration(v.durationSec));
-            if (v.sizeBytes) metaParts.push(fmtMb(v.sizeBytes));
-            if (v.costThb != null) metaParts.push(fmtThb(v.costThb));
-            if (v.renderNode) metaParts.push(v.renderNode);
-            if (v.createdAtMs) metaParts.push(fmtRelTime(v.createdAtMs));
+        // 4. Unseen completed videos — one summary row; the clips themselves live in
+        //    the "คลังคลิป" tab and the factory QC queue, so don't list them twice.
+        const unseen = vids.unseen || [];
+        if (unseen.length > 0) {
+            const names = unseen.slice(0, 2).map((v) => v.title || v.key).filter(Boolean);
             items.push({
                 kind: 'video',
-                title: v.title || v.key || 'วิดีโอใหม่',
+                title: `คลิปใหม่ยังไม่ได้ดู ${unseen.length} คลิป`,
                 badge: { text: 'ยังไม่ดู', tone: 'warn' },
-                meta: metaParts.join(' · '),
-                actionsHtml: `<button type="button" class="ov2-btn ov2-btn--xs ov2-btn--ghost" data-toggle-video-seen="${esc(v.key)}" data-next-seen="1" title="ทำเครื่องหมายว่าดูแล้ว">ดูแล้ว</button><button type="button" class="ov2-btn ov2-btn--xs ov2-btn--primary" data-play-video="${esc(v.key)}">ดูคลิป</button>`,
+                meta: names.join(' · ') + (unseen.length > names.length ? ` · +${unseen.length - names.length}` : ''),
+                actionsHtml: '<button type="button" class="ov2-btn ov2-btn--xs ov2-btn--primary" data-activity-tab="videos">เปิดคลัง</button>',
             });
         }
 
@@ -1163,27 +1159,16 @@
         const kpisEl = $('ov3-kpis');
         if (!kpisEl) return;
 
-        const att = data.attention || {};
-        const ai = data.ai || {};
-        const vids = data.videos || {};
-        const agents = data.agents || {};
         const host = data.host || {};
         const infra = data.infra || {};
         const pm2 = infra.pm2 || { online: 0, total: 0 };
         const docker = infra.docker || { running: 0, total: 0 };
-        const en = infra.energy || {};
-        const rt = en.realtime || {};
-        const td = en.today || {};
-        const mo = en.this_month || {};
+        const rt = (infra.energy && infra.energy.realtime) || {};
 
-        const attnCount = buildAttentionItems(data).length;
-        const activityPending = (att.aiRunning || 0) + (att.aiUnread || 0) + (att.videosUnseen || 0) + (att.rendersActive || 0);
-
-        const actParts = [];
-        if (att.aiRunning > 0) actParts.push(`AI ทำ ${att.aiRunning}`);
-        if (att.aiUnread > 0) actParts.push(`รออ่าน ${att.aiUnread}`);
-        if (att.videosUnseen > 0) actParts.push(`ยังไม่ดู ${att.videosUnseen}`);
-        if (att.rendersActive > 0) actParts.push(`เรนเดอร์ ${att.rendersActive}`);
+        const svcs = infra.services || { up: 0, total: 0 };
+        const problems = infra.problems || [];
+        const svcUp = (pm2.online || 0) + (docker.running || 0) + (svcs.up || 0);
+        const svcTotal = (pm2.total || 0) + (docker.total || 0) + (svcs.total || 0);
 
         const hostCpu = host.cpu && host.cpu.pct != null ? clampPct(host.cpu.pct) : null;
         const hostCores = (host.cpu && host.cpu.count) || 0;
@@ -1197,45 +1182,12 @@
             ? Math.round(Number(rt.power_watts))
             : null;
 
+        const qr = quotaReadiness(ui.quota);
+
         const cards = [
             {
-                key: 'attention',
-                label: 'ต้องดูแลตอนนี้',
-                val: String(attnCount),
-                ctx: att.servicesDown > 0
-                    ? `บริการมีปัญหา ${att.servicesDown} รายการ`
-                    : (attnCount > 0
-                        ? `รอตรวจ ${attnCount} รายการ`
-                        : `PM2 ${pm2.online}/${pm2.total} · Docker ${docker.running}/${docker.total}`),
-                tone: att.servicesDown > 0 ? 'err' : (attnCount > 0 ? 'warn' : 'ok'),
-                jump: '#ov3-attn',
-                spark: '',
-            },
-            {
-                key: 'activity',
-                label: 'AI & วิดีโอ',
-                val: String(activityPending),
-                ctx: actParts.length > 0
-                    ? actParts.slice(0, 2).join(' · ')
-                    : `${ai.totalSessions || 0} แชท · ${vids.totalCompleted || 0} คลิป`,
-                tone: (att.aiUnread > 0 || att.videosUnseen > 0) ? 'warn' : ((att.aiRunning > 0 || att.rendersActive > 0) ? 'ok' : 'neutral'),
-                jump: '#ov3-activity',
-                spark: '',
-            },
-            {
-                key: 'agents',
-                label: 'Agent ออนไลน์',
-                val: `${att.agentsOnline || 0}/${att.agentsTotal || 0}`,
-                ctx: agents.onlineNodes > 0
-                    ? `${agents.totalThreads || 0} เธรด · ${fmtGb(agents.totalRamBytes)} GB`
-                    : 'ไม่มีเครื่องลูกออนไลน์',
-                tone: att.agentsOnline > 0 ? 'ok' : (att.agentsTotal > 0 ? 'warn' : 'neutral'),
-                jump: '#ov2-panel-nodes',
-                spark: '',
-            },
-            {
                 key: 'cpu',
-                label: 'CPU หลัก',
+                label: 'CPU homelab',
                 val: hostCpu != null ? `${hostCpu.toFixed(0)}%` : '—',
                 ctx: `${hostCores} คอร์ · load ${load1m}${host.peakTempC != null ? ` · ${host.peakTempC.toFixed(0)}°C` : ''}`,
                 tone: hostCpu == null ? 'neutral' : (hostCpu >= 88 ? 'err' : (hostCpu >= 75 ? 'warn' : 'neutral')),
@@ -1244,7 +1196,7 @@
             },
             {
                 key: 'ram',
-                label: 'RAM หลัก',
+                label: 'RAM homelab',
                 val: hostMemPct != null ? `${hostMemPct.toFixed(0)}%` : '—',
                 ctx: hostMemTotal > 0 ? `${fmtGb(hostMemUsed)} / ${fmtGb(hostMemTotal)} GB` : '—',
                 tone: hostMemPct == null ? 'neutral' : (hostMemPct >= 88 ? 'err' : (hostMemPct >= 75 ? 'warn' : 'neutral')),
@@ -1253,14 +1205,34 @@
             },
             {
                 key: 'watts',
-                label: 'ไฟฟ้าบ้าน',
+                label: 'ไฟฟ้าสด',
                 val: wattsVal != null ? `${wattsVal.toLocaleString('th-TH')} W` : '—',
-                ctx: td.cost_thb != null
-                    ? `วันนี้ ${fmtThb(td.cost_thb)}${mo.cost_thb != null ? ` · เดือน ${fmtThb(mo.cost_thb)}` : ''}`
+                ctx: rt.voltage_volts != null
+                    ? `${Number(rt.voltage_volts).toFixed(0)} V · ${Number(rt.current_amps || 0).toFixed(1)} A · PF ${Number(rt.power_factor || 0).toFixed(2)}`
                     : 'กำลังรอข้อมูล PZEM-01',
                 tone: wattsVal == null ? 'neutral' : (wattsVal >= 3000 ? 'err' : (wattsVal >= 2000 ? 'warn' : 'neutral')),
                 jump: '#ov2-panel-energy',
                 spark: sparkline(ui.hist.watts, { w: 120, h: 28 }),
+            },
+            {
+                key: 'services',
+                label: 'บริการทั้งหมด',
+                val: svcTotal > 0 ? `${svcUp}/${svcTotal}` : '—',
+                ctx: problems.length > 0
+                    ? `มีปัญหา ${problems.length}: ${problems.slice(0, 2).map((p) => p.name).join(', ')}`
+                    : 'PM2 · Docker · เว็บ ออนไลน์ครบ',
+                tone: problems.length > 0 ? 'err' : (svcTotal > 0 ? 'ok' : 'neutral'),
+                jump: '#ov2-panel-infra',
+                spark: '',
+            },
+            {
+                key: 'quota',
+                label: 'โควตา AI พร้อมใช้',
+                val: qr ? `${qr.ready}/${qr.total}` : '—',
+                ctx: qr ? qr.headline : 'กำลังตรวจโควตา…',
+                tone: !qr ? 'neutral' : (qr.ready === 0 ? 'err' : (qr.ready < qr.total || qr.best <= 30 ? 'warn' : 'ok')),
+                jump: '#ov3-panel-quota',
+                spark: '',
             },
         ];
 
@@ -1320,27 +1292,17 @@
     }
 
     function renderActivityTabs(data) {
-        const ai = (data && data.ai) || { runningCount: 0, unreadCount: 0, totalSessions: 0 };
-        const vids = (data && data.videos) || { activeCount: 0, unseenCount: 0, totalCompleted: 0 };
-        const agentActiveCount = (data && data.agents && data.agents.activeJobs) ? data.agents.activeJobs.length : 0;
-        const aiAttn = (ai.runningCount || 0) + (ai.unreadCount || 0);
-        const vidAttn = (vids.unseenCount || 0) + (vids.activeCount || 0) + agentActiveCount;
+        const ai = (data && data.ai) || { runningCount: 0, unreadCount: 0, totalSessions: 0, recent: [] };
+        const vids = (data && data.videos) || { unseenCount: 0, totalCompleted: 0 };
+        const attnItems = buildAttentionItems(data || {});
+        const hasProblem = attnItems.some((it) => it.kind === 'problem' || it.kind === 'bv');
 
         const tabsEl = $('ov3-activity-tabs');
         if (tabsEl) {
             const tabs = [
-                {
-                    id: 'ai',
-                    label: 'แชท AI',
-                    count: aiAttn > 0 ? aiAttn : (ai.totalSessions || 0),
-                    tone: ai.runningCount > 0 ? 'ok' : (ai.unreadCount > 0 ? 'warn' : 'neutral'),
-                },
-                {
-                    id: 'videos',
-                    label: 'วิดีโอ & เรนเดอร์',
-                    count: vidAttn > 0 ? vidAttn : (vids.totalCompleted || 0),
-                    tone: (vids.activeCount > 0 || agentActiveCount > 0) ? 'ok' : (vids.unseenCount > 0 ? 'warn' : 'neutral'),
-                },
+                { id: 'attn', label: 'ต้องจัดการ', count: attnItems.length, tone: hasProblem ? 'err' : (attnItems.length > 0 ? 'warn' : 'ok') },
+                { id: 'ai', label: 'แชทล่าสุด', count: ai.totalSessions || (ai.recent || []).length, tone: 'neutral' },
+                { id: 'videos', label: 'คลังคลิป', count: vids.totalCompleted || 0, tone: 'neutral' },
             ];
             tabsEl.innerHTML = tabs.map((t) => `
                 <button type="button" class="ov3-tab" role="tab" aria-selected="${ui.activityTab === t.id ? 'true' : 'false'}" data-activity-tab="${t.id}">
@@ -1350,26 +1312,15 @@
             `).join('');
         }
 
-        const isAi = ui.activityTab !== 'videos';
-        const aiPane = $('ov2-panel-ai');
-        const vidPane = $('ov2-panel-videos');
-        const subEl = $('ov3-activity-sub');
-        const aiMarkAll = $('ov2-ai-mark-all');
-        const vidMarkAll = $('ov2-vid-mark-all');
-        const openAiLink = $('ov3-activity-open-ai');
-        const openVidLink = $('ov3-activity-open-vid');
+        const tab = ui.activityTab;
+        const panes = { attn: $('ov3-attn-pane'), ai: $('ov2-panel-ai'), videos: $('ov2-panel-videos') };
+        for (const [id, el] of Object.entries(panes)) if (el) el.hidden = id !== tab;
 
-        if (aiPane) aiPane.hidden = !isAi;
-        if (vidPane) vidPane.hidden = isAi;
-        if (subEl) {
-            subEl.textContent = isAi
-                ? `${ai.totalSessions || 0} แชททั้งหมด`
-                : `${vids.totalCompleted || 0} คลิปที่เสร็จแล้ว`;
-        }
-        if (aiMarkAll) aiMarkAll.style.display = (isAi && ai.unreadCount > 0) ? 'inline-flex' : 'none';
-        if (vidMarkAll) vidMarkAll.style.display = (!isAi && vids.unseenCount > 0) ? 'inline-flex' : 'none';
-        if (openAiLink) openAiLink.style.display = isAi ? 'inline-flex' : 'none';
-        if (openVidLink) openVidLink.style.display = !isAi ? 'inline-flex' : 'none';
+        const show = (id, on) => { const el = $(id); if (el) el.style.display = on ? 'inline-flex' : 'none'; };
+        show('ov2-ai-mark-all', tab !== 'videos' && ai.unreadCount > 0);
+        show('ov2-vid-mark-all', tab !== 'ai' && vids.unseenCount > 0);
+        show('ov3-activity-open-ai', tab === 'ai');
+        show('ov3-activity-open-vid', tab === 'videos');
     }
 
     function renderAiPanel(data) {
@@ -1378,7 +1329,6 @@
         const bodyEl = $('ov2-ai-body');
         const markAllBtn = $('ov2-ai-mark-all');
 
-        if (markAllBtn) markAllBtn.style.display = (ui.activityTab !== 'videos' && ai.unreadCount > 0) ? 'inline-flex' : 'none';
 
         const attentionCount = (ai.runningCount || 0) + (ai.unreadCount || 0);
         if (tabsEl) {
@@ -1464,7 +1414,6 @@
         const bodyEl = $('ov2-vid-body');
         const markAllBtn = $('ov2-vid-mark-all');
 
-        if (markAllBtn) markAllBtn.style.display = (ui.activityTab === 'videos' && vids.unseenCount > 0) ? 'inline-flex' : 'none';
 
         const activeTotal = (vids.activeCount || 0) + agentActive.length;
         if (tabsEl) {
@@ -1790,7 +1739,7 @@
 
         const subEl = $('ov3-infra-sub');
         if (subEl) {
-            subEl.textContent = `PM2 ${pm2.online}/${pm2.total} · Docker ${docker.running}/${docker.total}`;
+            subEl.textContent = problems.length > 0 ? `มีปัญหา ${problems.length} รายการ` : 'ออนไลน์ครบทุกตัว';
         }
 
         const tabsEl = $('ov2-infra-tabs');
@@ -2444,6 +2393,40 @@
         `;
     }
 
+    function quotaReadiness(q) {
+        if (!q) return null;
+        const accounts = q.accounts || [];
+        const cw = q.claudeWeb;
+        const ds = q.deepseek;
+        const gc = q.geminiCredit;
+
+        let ready = 0;
+        let bestGoogle = null;
+        for (const a of accounts) {
+            const pools = (a && a.data && a.data.ok && a.data.pools) || [];
+            if (pools.some((p) => Number(p.remainingPct) > 5)) ready += 1;
+            for (const p of pools) {
+                const v = Number(p.remainingPct);
+                if (Number.isFinite(v) && (bestGoogle == null || v > bestGoogle)) bestGoogle = v;
+            }
+        }
+        const claudeLeft = (cw && cw.ok) ? Math.min(cw.fiveHour?.remainingPct ?? 100, cw.weekly?.remainingPct ?? 100) : null;
+        if (claudeLeft != null && claudeLeft > 5) ready += 1;
+        if (ds && ds.ok && ds.isAvailable && parseFloat(ds.totalBalance || '0') > 0.1) ready += 1;
+        if (gc && gc.ok && !gc.isEmpty && Number(gc.remainingThb) > 0.5) ready += 1;
+
+        const parts = [];
+        if (claudeLeft != null) parts.push(`Claude ${Math.round(clampPct(claudeLeft))}%`);
+        if (bestGoogle != null) parts.push(`Google ${Math.round(clampPct(bestGoogle))}%`);
+        const known = [claudeLeft, bestGoogle].filter((v) => v != null);
+        return {
+            ready,
+            total: accounts.length + 3,
+            best: known.length ? Math.max(...known) : 100,
+            headline: parts.join(' · ') || 'ไม่มีข้อมูลโควตา',
+        };
+    }
+
     function renderQuotaPanel(q) {
         const gridEl = $('ov3-quota-grid');
         const subEl = $('ov3-quota-sub');
@@ -2455,22 +2438,7 @@
         const ds = q.deepseek;
         const gc = q.geminiCredit;
 
-        const totalChannels = accounts.length + 3;
-        let readyChannels = 0;
-        for (const a of accounts) {
-            if (a && a.data && a.data.ok && (a.data.pools || []).some((p) => Number(p.remainingPct) > 5)) {
-                readyChannels += 1;
-            }
-        }
-        if (cw && cw.ok && Math.min(cw.fiveHour?.remainingPct ?? 100, cw.weekly?.remainingPct ?? 100) > 5) {
-            readyChannels += 1;
-        }
-        if (ds && ds.ok && ds.isAvailable && parseFloat(ds.totalBalance || '0') > 0.1) {
-            readyChannels += 1;
-        }
-        if (gc && gc.ok && !gc.isEmpty && Number(gc.remainingThb) > 0.5) {
-            readyChannels += 1;
-        }
+        const { ready: readyChannels, total: totalChannels } = quotaReadiness(q);
 
         if (subEl) {
             const timeStr = ui.quotaUpdatedAt
@@ -2599,6 +2567,7 @@
             };
             ui.quotaUpdatedAt = Date.now();
             renderQuotaPanel(ui.quota);
+            if (ui.lastData) renderKpis(ui.lastData);
         } catch (_) {
             // keep last rendered quota snapshot quietly
         } finally {
@@ -3556,16 +3525,6 @@
         root.addEventListener('click', (e) => {
             const kpiBtn = e.target.closest('.ov3-kpi[data-jump]');
             if (kpiBtn) {
-                const key = kpiBtn.dataset.kpiKey;
-                if (key === 'activity' && ui.lastData) {
-                    const att = ui.lastData.attention || {};
-                    if ((att.aiRunning || 0) + (att.aiUnread || 0) === 0 && (att.videosUnseen || 0) + (att.rendersActive || 0) > 0) {
-                        ui.activityTab = 'videos';
-                    } else {
-                        ui.activityTab = 'ai';
-                    }
-                    renderActivityTabs(ui.lastData);
-                }
                 jumpToPanel(kpiBtn.dataset.jump);
                 return;
             }
@@ -3832,6 +3791,12 @@
         $('ov2-btn-goto-services')?.addEventListener('click', () => {
             if (typeof window.switchView === 'function') window.switchView('services');
         });
+        $('ov3-status-pill')?.addEventListener('click', () => {
+            ui.activityTab = 'attn';
+            if (ui.lastData) renderActivityTabs(ui.lastData);
+            jumpToPanel('#ov3-attn');
+        });
+
         $('ov2-btn-goto-energy')?.addEventListener('click', () => {
             if (typeof window.switchView === 'function') window.switchView('energy');
         });

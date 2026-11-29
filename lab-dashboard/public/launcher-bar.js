@@ -20,6 +20,7 @@
         { id: 'energy', label: 'Energy (ค่าไฟ)', icon: 'activity', emoji: '⚡', url: '#energy', group: 'Smart Home', embed: false, family: true },
         { id: 'cron', label: 'Cron อัตโนมัติ', icon: 'activity', emoji: '⏰', url: '/cron', group: 'System', embed: true, family: false },
         { id: 'quota', label: 'AI Quota', icon: 'activity', emoji: '📊', url: '/quota', group: 'AI & Media', embed: true, family: false },
+        { id: 'ai-gateway', label: 'AI Gateway (API Keys · เกตเวย์)', icon: 'shield', emoji: '🔑', url: '/gateway/', group: 'AI & Media', embed: true, family: false },
     ];
 
     const FALLBACK_CORE_APPS = [
@@ -1519,7 +1520,13 @@
             }
 
             state.apps = mergeApps(data.apps.concat(localBms), state.role === 'family');
-            state.pinned = sanitizePinned(data.pinned);
+            let rawPinned = Array.isArray(data.pinned) ? data.pinned.slice() : [];
+            if (state.role !== 'family' && !data.apps.some((a) => a && a.id === 'ai-gateway') && !rawPinned.includes('ai-gateway')) {
+                const qIdx = rawPinned.indexOf('quota');
+                if (qIdx >= 0) rawPinned.splice(qIdx + 1, 0, 'ai-gateway');
+                else rawPinned.push('ai-gateway');
+            }
+            state.pinned = sanitizePinned(rawPinned);
             writeJsonStorage(STORAGE_PINNED, state.pinned);
             renderBar();
             window.dispatchEvent(new CustomEvent('lab:launcher-updated', {

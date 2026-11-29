@@ -4130,23 +4130,21 @@
 /* ══ Overview v4 — de-duplicated layout (2026-11-29) ═════════════════════
    Band 1: ศูนย์งาน (single inbox) + Live Office · Band 2: machines + services
    Band 3: AI quota · Band 4: Video Factory (wide) + home wing             */
-.ov3-kpis {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-}
-
-/* Band 1 — inbox height follows the office hero */
+/* Band 1 — inbox · office (original size) · AI quota; side cards follow the office height */
 .ov3-stage--main {
-    grid-template-columns: 380px minmax(0, 1fr);
+    grid-template-columns: 330px minmax(0, 1fr) 330px;
     align-items: stretch;
 }
 .ov3-stage--main .ov3-center-stage {
     position: static;
 }
-.ov3-wing--inbox {
+.ov3-wing--inbox,
+.ov3-wing--qmini {
     position: relative;
     min-height: 420px;
 }
-.ov3-inbox {
+.ov3-inbox,
+.ov3-qmini {
     position: absolute;
     inset: 0;
     display: flex;
@@ -4229,31 +4227,30 @@
 }
 
 @media (max-width: 1359px) {
-    .ov3-stage--main .ov3-center-stage {
-        order: 0;
+    .ov3-stage--main {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
     }
-    .ov3-stage--main,
     .ov3-stage--lower {
         grid-template-columns: minmax(0, 1fr) 340px;
     }
+    .ov3-wing--inbox,
+    .ov3-wing--qmini {
+        min-height: 0;
+    }
+    .ov3-inbox,
+    .ov3-qmini {
+        position: static;
+        height: 480px;
+    }
 }
 @media (max-width: 1100px) {
-    .ov3-kpis {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-    .ov3-stage--main,
     .ov3-stage--lower {
         grid-template-columns: minmax(0, 1fr);
     }
-    .ov3-stage--main .ov3-center-stage {
-        order: -1;
-    }
-    .ov3-wing--inbox {
-        min-height: 0;
-    }
-    .ov3-inbox {
-        position: static;
-        max-height: 560px;
+}
+@media (max-width: 959px) {
+    .ov3-stage--main {
+        grid-template-columns: minmax(0, 1fr);
     }
 }
 @media (max-width: 760px) {
@@ -4261,9 +4258,136 @@
         grid-template-columns: minmax(0, 1fr);
     }
 }
-@media (max-width: 640px) {
-    .ov3-kpis {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-}
 #ov3-status-pill { cursor: pointer; }
+
+/* ── Slim KPI strip: value | label+context | sparkline, ~52px tall ── */
+.ov3-kpis {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+}
+.ov3-kpis .ov3-kpi {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) 64px;
+    grid-template-rows: auto auto;
+    align-items: center;
+    column-gap: 12px;
+    row-gap: 1px;
+    padding: 8px 12px;
+    min-height: 0;
+}
+.ov3-kpis .ov3-kpi__value {
+    grid-column: 1;
+    grid-row: 1 / 3;
+    font-size: 22px;
+    line-height: 1;
+    min-width: 58px;
+}
+.ov3-kpis .ov3-kpi__label {
+    grid-column: 2;
+    grid-row: 1;
+    font-size: 10.5px;
+}
+.ov3-kpis .ov3-kpi__ctx {
+    grid-column: 2;
+    grid-row: 2;
+    font-size: 11.5px;
+}
+.ov3-kpis .ov3-kpi__spark {
+    grid-column: 3;
+    grid-row: 1 / 3;
+    margin: 0;
+    height: 26px;
+    align-self: center;
+}
+.ov3-kpis .ov3-kpi__spark svg {
+    width: 64px;
+    height: 26px;
+}
+.ov3-kpis .ov3-kpi[aria-hidden="true"] {
+    display: flex;
+    flex-direction: row;
+    height: 52px;
+}
+@media (max-width: 900px) {
+    .ov3-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* ── Compact AI quota card ── */
+.ov3-qmini__body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.ov3-qmini__row {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 7px 9px;
+    border-radius: 8px;
+    background: var(--ov-surface-2);
+    border: 1px solid var(--ov-border);
+}
+.ov3-qmini__row[data-tone="err"] {
+    opacity: 0.72;
+}
+.ov3-qmini__top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12.5px;
+}
+.ov3-qmini__name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--ov-ink-1);
+    font-weight: 600;
+}
+.ov3-qmini__tag {
+    font-family: var(--ov-mono);
+    font-size: 10.5px;
+    color: var(--ov-ink-3);
+    margin-right: 6px;
+}
+.ov3-qmini__top .ov3-qval {
+    font-family: var(--ov-mono);
+    font-size: 14px;
+}
+.ov3-qmini__meta {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 10.5px;
+    color: var(--ov-ink-3);
+    font-family: var(--ov-mono);
+}
+.ov3-qmini__credits {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-top: 2px;
+}
+.ov3-qmini__chip {
+    font-size: 11.5px;
+    padding: 4px 9px;
+    border-radius: 999px;
+    border: 1px solid var(--ov-border);
+    background: var(--ov-surface-2);
+    color: var(--ov-ink-2);
+}
+.ov3-qmini__chip[data-tone="ok"] strong { color: var(--ov-green); }
+.ov3-qmini__chip[data-tone="warn"] strong { color: var(--ov-amber); }
+
+/* ── Full quota band: collapsed by default, header only ── */
+#ov3-panel-quota.is-collapsed > .ov3-tabs,
+#ov3-panel-quota.is-collapsed > .ov3-quota-body,
+#ov3-panel-quota.is-collapsed #ov3-quota-toggle-models,
+#ov3-panel-quota.is-collapsed #ov3-quota-refresh {
+    display: none;
+}

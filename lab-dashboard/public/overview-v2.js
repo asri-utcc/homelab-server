@@ -854,7 +854,7 @@
         if (ui.lastData) return;
         const kpisEl = $('ov3-kpis');
         if (kpisEl && !kpisEl.querySelector('.ov3-kpi')) {
-            kpisEl.innerHTML = Array.from({ length: 5 }, () => `
+            kpisEl.innerHTML = Array.from({ length: 4 }, () => `
                 <div class="ov3-kpi" data-tone="neutral" aria-hidden="true">
                     <span class="ov3-skel" style="width:54%;height:12px"></span>
                     <span class="ov3-skel" style="width:42%;height:26px"></span>
@@ -1182,8 +1182,6 @@
             ? Math.round(Number(rt.power_watts))
             : null;
 
-        const qr = quotaReadiness(ui.quota);
-
         const cards = [
             {
                 key: 'cpu',
@@ -1223,15 +1221,6 @@
                     : 'PM2 · Docker · เว็บ ออนไลน์ครบ',
                 tone: problems.length > 0 ? 'err' : (svcTotal > 0 ? 'ok' : 'neutral'),
                 jump: '#ov2-panel-infra',
-                spark: '',
-            },
-            {
-                key: 'quota',
-                label: 'โควตา AI พร้อมใช้',
-                val: qr ? `${qr.ready}/${qr.total}` : '—',
-                ctx: qr ? qr.headline : 'กำลังตรวจโควตา…',
-                tone: !qr ? 'neutral' : (qr.ready === 0 ? 'err' : (qr.ready < qr.total || qr.best <= 30 ? 'warn' : 'ok')),
-                jump: '#ov3-panel-quota',
                 spark: '',
             },
         ];
@@ -1966,9 +1955,7 @@
     }
 
     function updateQuotaCountdowns() {
-        const root = $('ov3-panel-quota');
-        if (!root) return;
-        const nodes = root.querySelectorAll('[data-quota-reset]');
+        const nodes = document.querySelectorAll('#ov3-panel-quota [data-quota-reset], #ov3-qmini [data-quota-reset]');
         for (const el of nodes) {
             const iso = el.getAttribute('data-quota-reset');
             if (!iso) continue;
@@ -2427,6 +2414,74 @@
         };
     }
 
+    // ── Compact quota card beside the office: one row per channel ───────────
+    function renderQuotaMini(q) {
+        const bodyEl = $('ov3-qmini-body');
+        const subEl = $('ov3-qmini-sub');
+        if (!bodyEl || !q) return;
+        const qr = quotaReadiness(q);
+        if (subEl) subEl.textContent = `พร้อม ${qr.ready}/${qr.total} ช่องทาง`;
+
+        const rows = [];
+        const pctRow = (name, tag, rem, extra, resetIso) => {
+            const r = Math.round(clampPct(rem));
+            const tone = quotaTone(r);
+            rows.push(`
+                <div class="ov3-qmini__row" data-tone="${esc(tone)}">
+                    <div class="ov3-qmini__top">
+                        <span class="ov3-qmini__name">${tag ? `<span class="ov3-qmini__tag">${esc(tag)}</span>` : ''}${esc(name)}</span>
+                        <strong class="ov3-qval" data-tone="${esc(tone)}">${r <= 0 ? 'หมด' : `${r}%`}</strong>
+                    </div>
+                    <div class="ov3-bar"><span class="ov3-bar__fill" data-tone="${esc(tone)}" style="width:${r}%"></span></div>
+                    <div class="ov3-qmini__meta">
+                        <span>${esc(extra || '')}</span>
+                        ${resetIso ? `<span>รีเซ็ต <span data-quota-reset="${esc(resetIso)}">${esc(fmtQuotaCountdown(resetIso))}</span></span>` : ''}
+                    </div>
+                </div>`);
+        };
+
+        (q.accounts || []).forEach((a, idx) => {
+            const pools = (a && a.data && a.data.ok && a.data.pools) || [];
+            const tag = shortAccountTag(a, idx);
+            for (const p of pools) {
+                const name = String(p.name || p.id || '').replace(/\s*Models?\b.*$/i, '').trim() || p.id;
+                const extra = p.fiveHour ? `5h ${Math.round(clampPct(p.fiveHour.remainingPct))}%` : '';
+                const resetIso = (p.weekly && p.weekly.resetTime) || p.resetTime || '';
+                pctRow(name, tag, p.remainingPct, extra, resetIso);
+            }
+        });
+
+        const cw = q.claudeWeb;
+        if (cw && cw.ok) {
+            const wk = cw.weekly || {};
+            const fh = cw.fiveHour || {};
+            pctRow('Claude Pro', '', wk.remainingPct ?? 100, `5h ${Math.round(clampPct(fh.remainingPct ?? 100))}%`, wk.resetTime || '');
+        }
+
+        const credits = [];
+        const ds = q.deepseek;
+        const gc = q.geminiCredit;
+        if (ds && ds.ok) credits.push(`<span class="ov3-qmini__chip" data-tone="${parseFloat(ds.totalBalance || '0') > 0.5 ? 'ok' : 'warn'}">DeepSeek <strong>$${esc(ds.totalBalance)}</strong></span>`);
+        if (gc && gc.ok) credits.push(`<span class="ov3-qmini__chip" data-tone="${Number(gc.remainingThb) >= Number(gc.lowThb || 10) ? 'ok' : 'warn'}">TTS <strong>฿${esc(Number(gc.remainingThb).toFixed(0))}</strong></span>`);
+
+        bodyEl.innerHTML = (rows.join('') || '<div class="ov3-empty">ไม่มีข้อมูลโควตา</div>')
+            + (credits.length ? `<div class="ov3-qmini__credits">${credits.join('')}</div>` : '');
+    }
+
+    const QUOTA_EXPANDED_KEY = 'ov.quota.expanded';
+    function setQuotaExpanded(open, persist = true) {
+        const card = $('ov3-panel-quota');
+        const btn = $('ov3-quota-collapse');
+        if (card) card.classList.toggle('is-collapsed', !open);
+        if (btn) {
+            btn.textContent = open ? 'ซ่อน ▴' : 'แสดง ▾';
+            btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        }
+        if (persist) {
+            try { localStorage.setItem(QUOTA_EXPANDED_KEY, open ? '1' : '0'); } catch (_) {}
+        }
+    }
+
     function renderQuotaPanel(q) {
         const gridEl = $('ov3-quota-grid');
         const subEl = $('ov3-quota-sub');
@@ -2567,7 +2622,7 @@
             };
             ui.quotaUpdatedAt = Date.now();
             renderQuotaPanel(ui.quota);
-            if (ui.lastData) renderKpis(ui.lastData);
+            renderQuotaMini(ui.quota);
         } catch (_) {
             // keep last rendered quota snapshot quietly
         } finally {
@@ -3791,6 +3846,17 @@
         $('ov2-btn-goto-services')?.addEventListener('click', () => {
             if (typeof window.switchView === 'function') window.switchView('services');
         });
+        let quotaOpen = false;
+        try { quotaOpen = localStorage.getItem(QUOTA_EXPANDED_KEY) === '1'; } catch (_) {}
+        setQuotaExpanded(quotaOpen, false);
+        $('ov3-quota-collapse')?.addEventListener('click', () => {
+            setQuotaExpanded($('ov3-panel-quota')?.classList.contains('is-collapsed'));
+        });
+        $('ov3-qmini-more')?.addEventListener('click', () => {
+            setQuotaExpanded(true);
+            jumpToPanel('#ov3-panel-quota');
+        });
+
         $('ov3-status-pill')?.addEventListener('click', () => {
             ui.activityTab = 'attn';
             if (ui.lastData) renderActivityTabs(ui.lastData);

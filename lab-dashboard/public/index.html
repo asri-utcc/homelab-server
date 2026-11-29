@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="/styles.css?v=20261121-bgstar">
 <link rel="stylesheet" href="/launcher-bar.css?v=20261127-hub1">
 <link rel="stylesheet" href="/hub-workspace.css?v=20261127-hub1">
-<link rel="stylesheet" href="/overview-v2.css?v=20261129-dedup">
+<link rel="stylesheet" href="/overview-v2.css?v=20261129-qmini">
 <link rel="manifest" href="/manifest.json">
 <script type="importmap">
 {
@@ -384,7 +384,6 @@
 
       <!-- Band 0.5: 5 unique vitals — CPU / RAM / live Watts (sparklines) · Services · AI quota. No duplicates of cards below -->
       <section class="ov3-kpis ov3-span-12" id="ov3-kpis" aria-label="ตัวชี้วัดหลัก">
-        <div class="ov3-kpi" data-tone="neutral" aria-hidden="true"><span class="ov3-skel" style="width:56%;height:12px"></span><span class="ov3-skel" style="width:38%;height:26px"></span><span class="ov3-skel" style="width:74%;height:12px"></span></div>
         <div class="ov3-kpi" data-tone="neutral" aria-hidden="true"><span class="ov3-skel" style="width:54%;height:12px"></span><span class="ov3-skel" style="width:44%;height:26px"></span><span class="ov3-skel" style="width:70%;height:12px"></span></div>
         <div class="ov3-kpi" data-tone="neutral" aria-hidden="true"><span class="ov3-skel" style="width:48%;height:12px"></span><span class="ov3-skel" style="width:42%;height:26px"></span><span class="ov3-skel" style="width:76%;height:12px"></span></div>
         <div class="ov3-kpi" data-tone="neutral" aria-hidden="true"><span class="ov3-skel" style="width:48%;height:12px"></span><span class="ov3-skel" style="width:42%;height:26px"></span><span class="ov3-skel" style="width:72%;height:12px"></span></div>
@@ -517,6 +516,23 @@
           </section>
         </div>
 
+        <!-- Right Wing: compact AI quota (full breakdown lives in the collapsible quota band) -->
+        <div class="ov3-wing ov3-wing--right ov3-wing--qmini">
+          <article class="ov3-card ov3-hud-card ov3-qmini" id="ov3-qmini" aria-label="AI พร้อมใช้">
+            <header class="ov3-card__head">
+              <div class="ov2-panel-title-group">
+                <h2 class="ov3-card__title">🧠 AI พร้อมใช้</h2>
+                <span class="ov3-card__sub" id="ov3-qmini-sub">กำลังตรวจโควตา…</span>
+              </div>
+              <div class="ov2-panel-actions">
+                <button type="button" class="ov2-btn ov2-btn--xs ov2-btn--ghost" id="ov3-qmini-more" title="เปิดรายละเอียดโควตาทั้งหมด">รายละเอียด</button>
+              </div>
+            </header>
+            <div class="ov3-card__body ov3-qmini__body" id="ov3-qmini-body">
+              <div class="ov3-empty">กำลังตรวจโควตา…</div>
+            </div>
+          </article>
+        </div>
       </section>
 
       <!-- Band 2: Compute Resources Table (7 cols) + PM2 & Docker Infrastructure (5 cols) -->
@@ -568,7 +584,7 @@
       </article>
 
       <!-- Band 3: Compact AI Quota & Credits (All Accounts + Providers) -->
-      <section class="ov3-card ov3-hud-card ov3-span-12" id="ov3-panel-quota" aria-label="โควตา AI ทั้งหมด">
+      <section class="ov3-card ov3-hud-card ov3-span-12 is-collapsed" id="ov3-panel-quota" aria-label="โควตา AI ทั้งหมด">
         <header class="ov3-card__head">
           <div class="ov2-panel-title-group">
             <h2 class="ov3-card__title">โควตา AI ทั้งหมด</h2>
@@ -578,10 +594,11 @@
             <button type="button" class="ov2-btn ov2-btn--xs ov2-btn--ghost" id="ov3-quota-toggle-models" aria-expanded="false" aria-controls="ov3-quota-models-wrap">รายโมเดล</button>
             <button type="button" class="ov2-btn ov2-btn--xs ov2-btn--ghost" id="ov3-quota-refresh" title="อัปเดตโควตา AI ทันที">รีเฟรช</button>
             <a class="ov2-btn ov2-btn--xs ov2-btn--ghost" href="/quota">หน้าเต็ม</a>
+            <button type="button" class="ov2-btn ov2-btn--xs ov2-btn--primary" id="ov3-quota-collapse" aria-expanded="false" aria-controls="ov3-quota-tabs ov3-quota-bodywrap">แสดง ▾</button>
           </div>
         </header>
         <div class="ov3-tabs" id="ov3-quota-tabs" role="tablist" aria-label="กรองช่องทางโควตา AI"></div>
-        <div class="ov3-card__body ov3-quota-body">
+        <div class="ov3-card__body ov3-quota-body" id="ov3-quota-bodywrap">
           <div class="ov3-quota-sections" id="ov3-quota-grid">
             <div class="ov3-qpool-grid" aria-hidden="true">
               <div class="ov3-qpool-card"><span class="ov3-skel" style="width:60%;height:13px"></span><span class="ov3-skel" style="width:36%;height:20px"></span><span class="ov3-skel" style="width:100%;height:5px"></span><span class="ov3-skel" style="width:100%;height:24px"></span></div>
@@ -2391,7 +2408,7 @@
 <script src="/pixel-office-art.js?v=20261128-po3"></script>
 <script src="/pixel-office.js?v=20261128-po4"></script>
 <script src="/pixel-office-panels.js?v=20261128-po4"></script>
-<script src="/overview-v2.js?v=20261129-dedup"></script>
+<script src="/overview-v2.js?v=20261129-qmini"></script>
 <script src="/launcher-bar.js?v=20261127-hub1"></script>
 <script src="/hub-workspace.js?v=20261127-hub1"></script>
 <script type="module" src="/workshop-3d.js?v=1"></script>

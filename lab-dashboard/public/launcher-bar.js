@@ -378,36 +378,6 @@
         const actions = document.createElement('div');
         actions.className = 'lab-launcher__actions';
 
-        // Workspace button
-        const wsBtn = document.createElement('button');
-        wsBtn.type = 'button';
-        wsBtn.className = 'lab-launcher__tool-btn';
-        wsBtn.setAttribute('aria-label', 'เปิด Multi-App Workspace');
-        wsBtn.title = 'Multi-App Workspace / Split-View (Alt+W)';
-        wsBtn.textContent = '🪟';
-        wsBtn.addEventListener('click', () => {
-            if (window.LabWorkspace && typeof window.LabWorkspace.open === 'function') {
-                window.LabWorkspace.open();
-            } else {
-                showToast('Workspace กำลังโหลด…');
-            }
-        });
-
-        // Kiosk button
-        const kioskBtn = document.createElement('button');
-        kioskBtn.type = 'button';
-        kioskBtn.className = 'lab-launcher__tool-btn';
-        kioskBtn.setAttribute('aria-label', 'โหมด Kiosk Wall-Display');
-        kioskBtn.title = 'โหมด Kiosk / Wall-Display (Alt+K)';
-        kioskBtn.textContent = '📺';
-        kioskBtn.addEventListener('click', () => {
-            if (window.LabKiosk && typeof window.LabKiosk.toggle === 'function') {
-                window.LabKiosk.toggle();
-            } else {
-                showToast('Kiosk กำลังโหลด…');
-            }
-        });
-
         const searchBtn = document.createElement('button');
         searchBtn.type = 'button';
         searchBtn.className = 'lab-launcher__search-btn';
@@ -431,8 +401,6 @@
         searchBtn.appendChild(sKbd);
         searchBtn.addEventListener('click', openPalette);
 
-        actions.appendChild(wsBtn);
-        actions.appendChild(kioskBtn);
         actions.appendChild(searchBtn);
 
         if (state.role !== 'family') {

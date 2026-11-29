@@ -4260,14 +4260,14 @@
 }
 #ov3-status-pill { cursor: pointer; }
 
-/* ── Slim KPI strip: value | label+context | sparkline, ~52px tall ── */
+/* ── Slim KPI strip: value | label+context | sparkline, ~52px tall on desktop ── */
 .ov3-kpis {
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 10px;
 }
 .ov3-kpis .ov3-kpi {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) 64px;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     grid-template-rows: auto auto;
     align-items: center;
     column-gap: 12px;
@@ -4308,8 +4308,73 @@
     flex-direction: row;
     height: 52px;
 }
+/* Tablet & Mobile (2x2 grid): stack label on top, value + sparkline in middle, full-width context below */
 @media (max-width: 900px) {
-    .ov3-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .ov3-kpis {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+    }
+    .ov3-kpis .ov3-kpi {
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-rows: auto auto auto;
+        column-gap: 8px;
+        row-gap: 3px;
+        padding: 10px 12px;
+    }
+    .ov3-kpis .ov3-kpi__label {
+        grid-column: 1 / -1;
+        grid-row: 1;
+        font-size: 11px;
+        letter-spacing: 0.04em;
+        color: var(--ov-sky);
+    }
+    .ov3-kpis .ov3-kpi__value {
+        grid-column: 1;
+        grid-row: 2;
+        font-size: 22px;
+        line-height: 1.1;
+        min-width: 0;
+    }
+    .ov3-kpis .ov3-kpi__spark {
+        grid-column: 2;
+        grid-row: 2;
+        width: auto;
+        height: 22px;
+        padding-top: 0;
+        justify-self: end;
+    }
+    .ov3-kpis .ov3-kpi__spark svg {
+        width: 56px;
+        height: 22px;
+    }
+    .ov3-kpis .ov3-kpi__ctx {
+        grid-column: 1 / -1;
+        grid-row: 3;
+        font-size: 11.5px;
+        color: var(--ov-ink-2);
+    }
+    .ov3-kpis .ov3-kpi[aria-hidden="true"] {
+        flex-direction: column;
+        align-items: flex-start;
+        justify-content: center;
+        gap: 5px;
+        height: 76px;
+    }
+}
+@media (max-width: 390px) {
+    .ov3-kpis .ov3-kpi {
+        padding: 9px 10px;
+    }
+    .ov3-kpis .ov3-kpi__value {
+        font-size: 20px;
+    }
+    .ov3-kpis .ov3-kpi__spark svg {
+        width: 48px;
+        height: 20px;
+    }
+    .ov3-kpis .ov3-kpi__ctx {
+        font-size: 11px;
+    }
 }
 
 /* ── Rich Multi-Color AI Quota Right Wing (D1-D7 7-Segment Racks + 5h/Wk Bars) ── */

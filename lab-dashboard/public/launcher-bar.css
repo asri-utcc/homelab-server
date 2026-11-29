@@ -188,8 +188,8 @@ a.mobile-nav-btn {
 /* ── Mobile Launcher Bar (<= 720px) ──────────────────────────────────────── */
 @media (max-width: 720px) {
     .lab-launcher {
-        padding: 5px 7px;
-        gap: 6px;
+        padding: 5px 8px;
+        gap: 8px;
         border-radius: 12px;
         margin-bottom: 10px;
     }
@@ -197,13 +197,17 @@ a.mobile-nav-btn {
     .lab-launcher__pins {
         scroll-snap-type: x proximity;
         -webkit-overflow-scrolling: touch;
-        padding-right: 4px;
+        padding-right: 8px;
+        -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 14px), transparent);
+        mask-image: linear-gradient(90deg, #000 calc(100% - 14px), transparent);
     }
 
     .lab-launcher__pin {
         scroll-snap-align: start;
-        padding: 0 12px;
-        font-size: 13px;
+        min-height: 40px;
+        padding: 0 11px;
+        font-size: 12.5px;
+        gap: 6px;
     }
 
     .lab-launcher__pin .lab-launcher__kbd,
@@ -212,9 +216,28 @@ a.mobile-nav-btn {
         display: none;
     }
 
-    .lab-launcher__search-btn {
-        min-width: 44px;
+    .lab-launcher__actions {
+        gap: 6px;
+        padding-left: 2px;
+    }
+
+    .lab-launcher__search-btn,
+    .lab-launcher__edit-btn {
+        min-width: 40px;
+        width: 40px;
+        min-height: 40px;
+        height: 40px;
         padding: 0;
+    }
+
+    /* Compact PWA install button to icon-only on narrow phones so topbar never overlaps brand */
+    .pwa-install-btn {
+        padding: 0 7px;
+        min-width: 30px;
+        justify-content: center;
+    }
+    .pwa-install-btn > span {
+        display: none;
     }
 }
 

@@ -28,6 +28,7 @@
         { id: 'terminal', label: 'Web Terminal (Cockpit)', icon: 'terminal', emoji: '💻', url: '/terminal', group: 'System', embed: true, family: false },
         { id: 'bg-remove', label: 'BG Studio (ลบพื้นหลัง)', icon: 'auto', emoji: '✂️', url: '/bg-remove', group: 'AI & Media', embed: true, family: false },
         { id: '3d-vault', label: '3D Vault (คลังโมเดล 3D)', icon: 'box', emoji: '🧊', url: '/3d-vault', group: 'AI & Media', embed: true, family: false },
+        { id: 'ai-gateway', label: 'AI Gateway (API Keys)', icon: 'shield', emoji: '🔑', url: '/gateway/', group: 'AI & Media', embed: true, family: false },
         { id: 'ports', label: 'Port & Firewall Manager', icon: 'shield', emoji: '🛡️', url: '#sec-ports', group: 'System', embed: false, family: false },
     ];
 
@@ -53,6 +54,7 @@
         'ports': '🛡️',
         'cron': '⏰',
         'quota': '📊',
+        'ai-gateway': '🔑',
         'wireguard': '🔐',
         'emqx': '📡',
         'cockpit': '🖥️',

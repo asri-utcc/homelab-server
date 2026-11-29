@@ -1212,6 +1212,7 @@ const LINKS = [
     { id: 'energy', label: 'Energy (ค่าไฟ)', icon: 'activity', url: '#energy' },
     { id: 'cron', label: 'Cron อัตโนมัติ', icon: 'activity', url: '/cron' },
     { id: 'quota', label: 'AI Quota', icon: 'activity', url: '/quota' },
+    { id: 'ai-gateway', label: 'AI Gateway (API Keys)', icon: 'shield', url: '/gateway/' },
     { id: 'ports', label: 'Port & Firewall Manager', icon: 'shield', url: '#sec-ports' },
     { id: 'wireguard', label: 'WireGuard VPN UI', icon: 'shield', url: `https://${TAIL_HOST}:51821/` },
     { id: 'emqx', label: 'EMQX Dashboard', icon: 'activity', url: `https://${TAIL_HOST}:18083/` },

@@ -60,6 +60,7 @@ const BUILTIN_META = {
     energy: { group: 'Smart Home', emoji: '⚡', embed: false, family: true },
     cron: { group: 'System', emoji: '⏰', embed: true, family: false },
     quota: { group: 'AI & Media', emoji: '📊', embed: true, family: false },
+    'ai-gateway': { group: 'AI & Media', emoji: '🔑', embed: true, family: false },
     ports: { group: 'System', emoji: '🛡️', embed: false, family: false },
     wireguard: { group: 'Network', emoji: '🔐', embed: true, family: false },
     emqx: { group: 'Smart Home', emoji: '📡', embed: true, family: false },

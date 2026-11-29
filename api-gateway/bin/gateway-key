@@ -3,7 +3,7 @@
 /**
  * gateway-key — จัดการ API key ของ Homelab AI Gateway จาก terminal
  *   gateway-key create <name> [--models auto,gemini-flash|*] [--shared] [--paid] [--rpm 20] [--per-day 1000]
- *                      [--tokens-per-day 500000] [--thb-month 100] [--effort medium] [--reserve 30] [--tailnet] [--ip 1.2.3.4/32] [--expires 2026-12-31]
+ *                      [--tokens-per-day 500000] [--thb-month 100] [--effort medium] [--reserve 30] [--tailnet] [--ip 1.2.3.4/32] [--expires "2026-12-31 18:30" (เวลาไทย)]
  *   gateway-key list | show <id> | disable <id> | enable <id> | rotate <id> | delete <id>
  *   gateway-key config [reservePct=30 maxConcurrentCli=2 ...]
  */

@@ -194,7 +194,7 @@ function authenticate(req, res, ip, anthropic = false) {
     const key = secret ? store.findKeyBySecret(secret) : null;
     if (!key) { noteAuthFail(ip); return fail(401, 'Invalid API key', 'invalid_api_key'); }
     if (!key.enabled) return fail(403, 'API key is disabled', 'key_disabled');
-    if (key.expiresAt && key.expiresAt < Date.now()) return fail(403, 'API key has expired', 'key_expired');
+    if (key.expiresAt && key.expiresAt < Date.now()) return fail(403, `API key expired at ${key.expiresAtThai} (Thailand time)`, 'key_expired');
     if (key.network === 'tailnet' && !isPrivateIp(ip)) return fail(403, 'This key only works inside the private network / Tailscale', 'network_denied');
     if (key.ipAllowlist.length && !key.ipAllowlist.some((c) => inCidr(ip, c))) return fail(403, `IP ${ip} is not allowed for this key`, 'ip_denied');
     return { key };
@@ -509,7 +509,7 @@ async function handlePublic(req, res) {
     }
     if (p === '/v1/usage' && req.method === 'GET') {
         const t = store.keyTotals(key.id);
-        return sendJson(res, 200, { key: { id: key.id, name: key.name, prefix: key.prefix, expiresAt: key.expiresAt }, limits: key.limits, usage: t, models: catalog.visibleModels(key) });
+        return sendJson(res, 200, { key: { id: key.id, name: key.name, prefix: key.prefix, expiresAt: key.expiresAt, expiresAtThai: key.expiresAtThai, timezone: 'Asia/Bangkok' }, limits: key.limits, usage: t, models: catalog.visibleModels(key) });
     }
     if (req.method !== 'POST' || (p !== '/v1/chat/completions' && p !== '/v1/messages')) return apiError(res, 404, `Unknown endpoint ${req.method} ${p}`, 'invalid_request_error', 'not_found');
     const wait = checkRpm(key);
@@ -615,7 +615,7 @@ async function handleAdmin(req, res) {
             return sendJson(res, r.ok ? 200 : 500, r);
         }
     } catch (e) {
-        return sendJson(res, 500, { ok: false, error: e.message });
+        return sendJson(res, e.status || 500, { ok: false, error: e.message });
     }
     return sendJson(res, 404, { ok: false, error: 'not found' });
 }

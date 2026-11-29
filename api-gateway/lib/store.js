@@ -125,6 +125,44 @@ function setConfig(patch = {}) {
 const EFFORTS = ['low', 'medium', 'high', 'xhigh'];
 const DEFAULT_LIMITS = Object.freeze({ rpm: 20, reqPerDay: 1000, tokensPerDay: 500000, paidThbPerMonth: 100, maxConcurrent: 2 });
 
+
+// ── เวลาไทย (Asia/Bangkok, UTC+7 ไม่มี DST) ───────────────
+const TH_OFFSET_MS = 7 * 3600 * 1000;
+/**
+ * แปลงค่าวันหมดอายุ → epoch ms
+ *  - number = epoch ms · string ที่มี timezone (Z / +07:00) = ตามนั้น
+ *  - "YYYY-MM-DD HH:mm[:ss]" / "YYYY-MM-DDTHH:mm" ไม่มี timezone = เวลาไทย
+ *  - "YYYY-MM-DD" อย่างเดียว = 23:59:59 เวลาไทยของวันนั้น · ปี พ.ศ. (> 2400) แปลงเป็น ค.ศ. ให้
+ *  - null / '' = ไม่หมดอายุ · คืน undefined ถ้ารูปแบบผิด
+ */
+function parseThaiDateTime(v) {
+    if (v === null || v === undefined || v === '' || v === 0) return null;
+    if (typeof v === 'number') return Number.isFinite(v) && v > 0 ? v : undefined;
+    const str = String(v).trim();
+    const m = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/.exec(str);
+    if (m) {
+        let y = +m[1];
+        if (y > 2400) y -= 543;
+        const hasTime = m[4] !== undefined;
+        const [mo, d, h, mi, se] = [+m[2], +m[3], hasTime ? +m[4] : 23, hasTime ? +m[5] : 59, hasTime ? +(m[6] || 0) : 59];
+        if (mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || se > 59) return undefined;
+        const t = Date.UTC(y, mo - 1, d, h, mi, se) - TH_OFFSET_MS;
+        if (new Date(t + TH_OFFSET_MS).getUTCDate() !== d) return undefined; // เช่น 31 ก.พ.
+        return t;
+    }
+    if (/(Z|[+-]\d{2}:?\d{2})$/i.test(str)) {
+        const t = Date.parse(str);
+        return Number.isFinite(t) ? t : undefined;
+    }
+    return undefined;
+}
+
+/** epoch ms → "2026-12-31T18:30:00+07:00" */
+function toThaiIso(ts) {
+    if (!ts) return null;
+    return new Date(ts + TH_OFFSET_MS).toISOString().replace(/\.\d{3}Z$/, '+07:00');
+}
+
 function hashKey(plain) {
     return crypto.createHash('sha256').update(String(plain)).digest('hex');
 }
@@ -145,6 +183,7 @@ function rowToKey(r) {
         network: r.network,
         ipAllowlist: JSON.parse(r.ip_allowlist || '[]'),
         expiresAt: r.expires_at || null,
+        expiresAtThai: toThaiIso(r.expires_at),
         enabled: Boolean(r.enabled),
         createdAt: r.created_at,
         lastUsedAt: r.last_used_at || null
@@ -180,8 +219,9 @@ function sanitizeKeyInput(input = {}, base = {}) {
         out.ipAllowlist = list.map((s) => String(s).trim()).filter(Boolean).slice(0, 50);
     }
     if ('expiresAt' in input) {
-        const t = input.expiresAt ? (typeof input.expiresAt === 'number' ? input.expiresAt : Date.parse(input.expiresAt)) : null;
-        out.expiresAt = Number.isFinite(t) ? t : null;
+        const t = parseThaiDateTime(input.expiresAt);
+        if (t === undefined) throw Object.assign(new Error('expiresAt ไม่ถูกต้อง — ใช้รูปแบบ YYYY-MM-DD HH:mm (เวลาไทย)'), { status: 400 });
+        out.expiresAt = t;
     }
     if ('enabled' in input) out.enabled = Boolean(input.enabled);
     return out;
@@ -284,6 +324,7 @@ function pruneUsage(keepDays = 120) {
 module.exports = {
     DATA_DIR, DB_FILE, DEFAULT_CONFIG, DEFAULT_LIMITS, EFFORTS,
     open, getConfig, setConfig,
+    parseThaiDateTime, toThaiIso,
     hashKey, createKey, getKey, findKeyBySecret, listKeys, updateKey, rotateKey, deleteKey, touchKey, sanitizeKeyInput,
     recordUsage, keyTotals, usageSummary, recentUsage, pruneUsage, startOfDay, startOfMonth
 };

@@ -145,7 +145,15 @@ pre { background:#0d1428; border:1px solid var(--line); border-radius:8px; paddi
   <div class="row" style="margin-top:10px">
     <label>เครือข่าย<select id="kNetwork"><option value="any">ทุกที่ (ตามโหมดที่เปิด)</option><option value="tailnet">เฉพาะ Tailnet/LAN</option></select></label>
     <label style="flex:1">IP ที่อนุญาต (CIDR, คั่นด้วย ,)<input id="kIps" placeholder="ว่าง = ทุก IP"></label>
-    <label>หมดอายุ<input type="date" id="kExpires"></label>
+  </div>
+  <div class="row" style="margin-top:10px; align-items:flex-end">
+    <label><span>หมดอายุ (วันที่ + เวลา · <b>เวลาไทย UTC+7</b>)</span><input type="datetime-local" id="kExpires" step="60"></label>
+    <button class="small" data-exp-add="3600000">+1 ชม.</button>
+    <button class="small" data-exp-add="86400000">+1 วัน</button>
+    <button class="small" data-exp-add="604800000">+7 วัน</button>
+    <button class="small" data-exp-add="2592000000">+30 วัน</button>
+    <button class="small" data-exp-add="0">ไม่หมดอายุ</button>
+    <span id="kExpHint" class="mute"></span>
   </div>
   <label style="margin-top:10px">โน้ต<input id="kNote"></label>
   <div class="row" style="margin-top:14px; justify-content:flex-end">
@@ -183,6 +191,17 @@ async function call(path, method = 'GET', body) {
 function baseUrl() { const e = state.exposure; return (e.mode !== 'off' && e.url) ? e.url + '/v1' : 'http://172.17.0.1:8097/v1'; }
 function copy(text) { navigator.clipboard.writeText(text).then(() => toast('คัดลอกแล้ว')); }
 const fmt = (n) => Number(n || 0).toLocaleString('en-US');
+// เวลาไทยเสมอ ไม่ขึ้นกับ timezone ของเบราว์เซอร์ · ส่งค่าเป็น "YYYY-MM-DD HH:mm" แล้ว server ตีความเป็นเวลาไทย
+const TH = 7 * 3600 * 1000;
+const toThaiInput = (ts) => new Date(ts + TH).toISOString().slice(0, 16);
+const thaiText = (ts) => new Date(ts).toLocaleString('th-TH', { timeZone: 'Asia/Bangkok', dateStyle: 'medium', timeStyle: 'short' }) + ' น.';
+function expHint() {
+  const v = $('#kExpires').value;
+  if (!v) { $('#kExpHint').textContent = 'ไม่หมดอายุ'; return; }
+  const ts = Date.parse(v + ':00+07:00');
+  const left = ts - Date.now();
+  $('#kExpHint').innerHTML = left <= 0 ? '<span class="bad">เวลานี้ผ่านไปแล้ว — key จะใช้ไม่ได้ทันที</span>' : `หมดอายุ ${thaiText(ts)} (อีก ${ago(Date.now() - left).replace(/^/, '')})`;
+}
 const ago = (ts) => { if (!ts) return '—'; const s = (Date.now() - ts) / 1000; if (s < 60) return Math.round(s) + ' วิ'; if (s < 3600) return Math.round(s / 60) + ' น.'; if (s < 86400) return Math.round(s / 3600) + ' ชม.'; return Math.round(s / 86400) + ' วัน'; };
 
 function render() {
@@ -212,7 +231,7 @@ function render() {
     const L = k.limits, u = k.usage;
     const expired = k.expiresAt && k.expiresAt < Date.now();
     kh += `<tr>
-      <td><b>${k.enabled && !expired ? '🟢' : '⚪'} ${esc(k.name)}</b><br><code>${esc(k.prefix)}…</code> <span class="mute">${k.id}</span>${k.note ? `<br><span class="mute">${esc(k.note)}</span>` : ''}${expired ? '<br><span class="bad">หมดอายุ</span>' : ''}</td>
+      <td><b>${k.enabled && !expired ? '🟢' : '⚪'} ${esc(k.name)}</b><br><code>${esc(k.prefix)}…</code> <span class="mute">${k.id}</span>${k.note ? `<br><span class="mute">${esc(k.note)}</span>` : ''}${k.expiresAt ? `<br><span class="${expired ? 'bad' : 'mute'}">${expired ? '⛔ หมดอายุแล้ว' : '⏰ หมดอายุ'} ${thaiText(k.expiresAt)}</span>` : ''}</td>
       <td>${k.audience === 'shared' ? '👥 ภายนอก' : '🏠 ของฉัน'}${k.subscriptionWarning ? '<br><span class="warn" title="ให้คนภายนอกใช้ subscription">⚠️ subscription</span>' : ''}<br><span class="mute">${k.network === 'tailnet' ? 'tailnet เท่านั้น' : 'ทุกเครือข่าย'}</span></td>
       <td>${k.models.map((m) => `<span class="chip">${esc(m)}</span>`).join('')}${k.allowPaid ? '<span class="chip warn">+DeepSeek</span>' : ''}<br><span class="mute">effort ≤ ${k.maxEffort} · สำรอง ${k.reservePct ?? c.reservePct}%</span></td>
       <td>${fmt(u.reqToday)}/${fmt(L.reqPerDay)} req<br>${fmt(u.tokensToday)}/${fmt(L.tokensPerDay)} tok</td>
@@ -258,7 +277,8 @@ function fillForm(k) {
   const L = { ...state.defaults, ...(k.limits || {}) };
   $('#kRpm').value = L.rpm; $('#kPerDay').value = L.reqPerDay; $('#kTok').value = L.tokensPerDay; $('#kThb').value = L.paidThbPerMonth; $('#kConc').value = L.maxConcurrent;
   $('#kNetwork').value = k.network || 'any'; $('#kIps').value = (k.ipAllowlist || []).join(', ');
-  $('#kExpires').value = k.expiresAt ? new Date(k.expiresAt).toISOString().slice(0, 10) : '';
+  $('#kExpires').value = k.expiresAt ? toThaiInput(k.expiresAt) : '';
+  expHint();
   sharedWarn();
 }
 function readForm() {
@@ -267,7 +287,7 @@ function readForm() {
     name: $('#kName').value, audience: $('#kAudience').value, note: $('#kNote').value, models,
     allowPaid: $('#kPaid').checked, maxEffort: $('#kEffort').value, reservePct: $('#kReserve').value === '' ? null : Number($('#kReserve').value),
     limits: { rpm: +$('#kRpm').value, reqPerDay: +$('#kPerDay').value, tokensPerDay: +$('#kTok').value, paidThbPerMonth: +$('#kThb').value, maxConcurrent: +$('#kConc').value },
-    network: $('#kNetwork').value, ipAllowlist: $('#kIps').value, expiresAt: $('#kExpires').value ? new Date($('#kExpires').value + 'T23:59:59').getTime() : null
+    network: $('#kNetwork').value, ipAllowlist: $('#kIps').value, expiresAt: $('#kExpires').value ? $('#kExpires').value.replace('T', ' ') : null
   };
 }
 function sharedWarn() {
@@ -335,6 +355,15 @@ document.addEventListener('click', async (ev) => {
   } catch (e) { toast('ผิดพลาด: ' + e.message); }
 });
 $('#newKey').onclick = () => openKeyModal(null);
+$('#kExpires').addEventListener('input', expHint);
+document.querySelectorAll('[data-exp-add]').forEach((b) => b.addEventListener('click', (ev) => {
+  ev.stopPropagation();
+  const add = +b.dataset.expAdd;
+  if (!add) { $('#kExpires').value = ''; return expHint(); }
+  const cur = $('#kExpires').value ? Date.parse($('#kExpires').value + ':00+07:00') : Date.now();
+  $('#kExpires').value = toThaiInput(Math.max(cur, Date.now()) + add);
+  expHint();
+}));
 $('#kCancel').onclick = () => $('#keyModal').classList.remove('show');
 $('#kAudience').onchange = sharedWarn;
 $('#kSave').onclick = async () => {

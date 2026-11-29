@@ -68,3 +68,19 @@ test('store: hash-only keys, rotate, limits', () => {
     assert.strictEqual(store.findKeyBySecret(r.secret).id, key.id);
     assert.strictEqual(store.getConfig().reservePct, 30);
 });
+
+test('expiry: Thai time (UTC+7)', () => {
+    const p = store.parseThaiDateTime;
+    assert.strictEqual(p('2026-12-31 18:30'), Date.parse('2026-12-31T18:30:00+07:00'));
+    assert.strictEqual(p('2026-12-31T18:30'), Date.parse('2026-12-31T18:30:00+07:00'));
+    assert.strictEqual(p('2026-12-31'), Date.parse('2026-12-31T23:59:59+07:00'));
+    assert.strictEqual(p('2569-12-31 08:00'), Date.parse('2026-12-31T08:00:00+07:00')); // พ.ศ.
+    assert.strictEqual(p('2026-12-31T11:30:00Z'), Date.parse('2026-12-31T11:30:00Z'));
+    assert.strictEqual(p(''), null);
+    assert.strictEqual(p('2026-02-31 10:00'), undefined);
+    assert.strictEqual(p('tomorrow'), undefined);
+    assert.strictEqual(store.toThaiIso(Date.parse('2026-12-31T11:30:00Z')), '2026-12-31T18:30:00+07:00');
+    const { key } = store.createKey({ name: 'exp', expiresAt: '2026-12-31 18:30' });
+    assert.strictEqual(key.expiresAtThai, '2026-12-31T18:30:00+07:00');
+    assert.throws(() => store.updateKey(key.id, { expiresAt: 'bad' }), /expiresAt/);
+});

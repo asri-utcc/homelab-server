@@ -27,14 +27,51 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const https = require('https');
-const { spawn } = require('child_process');
+const { spawn, execFile } = require('child_process');
 
 const videoStudioManager = require('./video-studio-manager');
 
 const FACTORY_DIR = path.join(videoStudioManager.OUT_ROOT, 'factory');
 const LINES_PATH = path.join(FACTORY_DIR, 'factory_lines.json');
 const PREFS_PATH = path.join(FACTORY_DIR, 'factory_prefs.json');
+const TOPIC_QUEUE_PATH = path.join(videoStudioManager.OUT_ROOT, 'daily_topic_queue.json');
 const DAILY_NEWS_SCRIPT = '/home/dev/projects/daily-news-clip.py';
+const DAILY_CONTENT_SCRIPT = '/home/dev/projects/daily-content-clip.py';
+const TOPIC_SLOTS = ['tech', 'health', 'history', 'islamic'];
+const TOPIC_SLOTS_META = {
+    tech: {
+        slot: 'tech',
+        label: 'เทคโนโลยี',
+        emoji: '💻',
+        scheduleTime: '12:00 น.',
+        cronTime: '11:40 น.',
+        description: 'ไอที AI ฮาร์ดแวร์ เครือข่าย ความปลอดภัยไซเบอร์ และเทคโนโลยีใกล้ตัว',
+    },
+    health: {
+        slot: 'health',
+        label: 'สุขภาพ',
+        emoji: '💚',
+        scheduleTime: '17:00 น.',
+        cronTime: '16:40 น.',
+        description: 'การดูแลร่างกาย โภชนาการ การนอน ออกกำลังกาย ตามหลักการแพทย์มาตรฐาน',
+    },
+    history: {
+        slot: 'history',
+        label: 'ประวัติศาสตร์น่ารู้',
+        emoji: '🏛️',
+        scheduleTime: '22:00 น.',
+        cronTime: '21:40 น.',
+        description: 'เกร็ดประวัติศาสตร์โลก เอเชีย ไทย สิ่งประดิษฐ์โบราณ และเหตุการณ์พลิกโลก',
+    },
+    islamic: {
+        slot: 'islamic',
+        label: 'ศาสนาอิสลาม',
+        emoji: '🌙',
+        scheduleTime: '00:00 น.',
+        cronTime: '23:40 น.',
+        description: 'เตือนใจก่อนนอนด้วยหะดีษเศาะฮีหฺและอัลกุรอาน (SacredStoryReel)',
+    },
+};
 const GEMINI_ENV_PATHS = [
     '/home/dev/.gemini/.env',
     '/home/dev/projects/lab-stack/.env',
@@ -58,7 +95,7 @@ const DEFAULT_LINES = [
         id: 'line-news-v2',
         name: 'ข่าวเช้า Broadcast v2',
         description: 'สรุป 6 ข่าวเด่นไทย-ต่างประเทศ พร้อมภาพ og:image และคลิปข่าวจริง 5–10 วินาที (~3.5 นาที)',
-        schedule: 'ทุกวัน 07:30 น.',
+        schedule: 'ทุกวัน 07:30 น. (โพสต์ ~08:00 น.)',
         cron: '30 7 * * *',
         styleId: 'look-32',
         voice: 'gemini:Charon',
@@ -71,6 +108,82 @@ const DEFAULT_LINES = [
         defaultTopic: 'สรุปข่าวเด็ดประจำวัน (Daily News Broadcast v2)',
         lastRunAt: null,
         lastRunStatus: 'พร้อมใช้งาน (Cron 07:30 น.)',
+    },
+    {
+        id: 'line-daily-tech',
+        name: 'เทคโนโลยี (รอบเที่ยง)',
+        description: 'หยิบหัวข้อ #1 จากบอร์ดคิวหมวด Tech ผลิต #Shorts ลง YouTube + Facebook + Telegram',
+        schedule: 'ทุกวัน 11:40 น. (โพสต์ ~12:00 น.)',
+        cron: '40 11 * * *',
+        styleId: 'look-3',
+        voice: 'gemini:Charon',
+        bgm: 'warm_tech',
+        durationSec: 45,
+        stopGate: 'autopilot',
+        contentMode: 'standard',
+        dailySlot: 'tech',
+        active: true,
+        builtin: true,
+        defaultTopic: 'ดึงจากบอร์ดคิวหัวข้อ (Tech)',
+        lastRunAt: null,
+        lastRunStatus: 'พร้อมใช้งาน (Cron 11:40 น.)',
+    },
+    {
+        id: 'line-daily-health',
+        name: 'สุขภาพ (รอบเย็น)',
+        description: 'หยิบหัวข้อ #1 จากบอร์ดคิวหมวด Health ผลิต #Shorts ลง YouTube + Facebook + Telegram',
+        schedule: 'ทุกวัน 16:40 น. (โพสต์ ~17:00 น.)',
+        cron: '40 16 * * *',
+        styleId: 'look-23',
+        voice: 'gemini:Charon',
+        bgm: 'story_cinematic',
+        durationSec: 45,
+        stopGate: 'autopilot',
+        contentMode: 'standard',
+        dailySlot: 'health',
+        active: true,
+        builtin: true,
+        defaultTopic: 'ดึงจากบอร์ดคิวหัวข้อ (Health)',
+        lastRunAt: null,
+        lastRunStatus: 'พร้อมใช้งาน (Cron 16:40 น.)',
+    },
+    {
+        id: 'line-daily-history',
+        name: 'ประวัติศาสตร์น่ารู้ (รอบ 4 ทุ่ม)',
+        description: 'หยิบหัวข้อ #1 จากบอร์ดคิวหมวด History เล่าเกร็ดประวัติศาสตร์จริง 40–55 วิ ลง YouTube + Facebook',
+        schedule: 'ทุกวัน 21:40 น. (โพสต์ ~22:00 น.)',
+        cron: '40 21 * * *',
+        styleId: 'look-28',
+        voice: 'gemini:Charon',
+        bgm: 'story_cinematic',
+        durationSec: 50,
+        stopGate: 'autopilot',
+        contentMode: 'standard',
+        dailySlot: 'history',
+        active: true,
+        builtin: true,
+        defaultTopic: 'ดึงจากบอร์ดคิวหัวข้อ (History)',
+        lastRunAt: null,
+        lastRunStatus: 'พร้อมใช้งาน (Cron 21:40 น.)',
+    },
+    {
+        id: 'line-daily-islamic',
+        name: 'ศาสนาอิสลาม (รอบเที่ยงคืน)',
+        description: 'หยิบหัวข้อ #1 จากบอร์ดคิวหมวด Islamic เรนเดอร์ด้วย SacredStoryReel (DawnSky + อาหรับ + หะดีษเศาะฮีหฺ)',
+        schedule: 'ทุกวัน 23:40 น. (โพสต์ ~00:00 น.)',
+        cron: '40 23 * * *',
+        styleId: 'sacred-night',
+        voice: 'gemini:Charon',
+        bgm: 'dawn_ambient',
+        durationSec: 55,
+        stopGate: 'autopilot',
+        contentMode: 'sacred',
+        dailySlot: 'islamic',
+        active: true,
+        builtin: true,
+        defaultTopic: 'ดึงจากบอร์ดคิวหัวข้อ (Islamic)',
+        lastRunAt: null,
+        lastRunStatus: 'พร้อมใช้งาน (Cron 23:40 น.)',
     },
     {
         id: 'line-smarthome',
@@ -311,11 +424,28 @@ async function toggleFavoriteStyle(styleId) {
 // ── Production Lines CRUD ────────────────────────────────────────────────────
 async function ensureLinesSeeded() {
     const raw = await readJsonSafe(LINES_PATH, null);
-    if (Array.isArray(raw) && raw.length > 0) return raw;
-    if (raw && Array.isArray(raw.lines) && raw.lines.length > 0) return raw.lines;
-    const seeded = DEFAULT_LINES.map((l) => ({ ...l }));
-    await atomicWriteJson(LINES_PATH, { version: 1, lines: seeded });
-    return seeded;
+    let existing = [];
+    if (Array.isArray(raw) && raw.length > 0) existing = raw;
+    else if (raw && Array.isArray(raw.lines) && raw.lines.length > 0) existing = raw.lines;
+
+    if (existing.length === 0) {
+        const seeded = DEFAULT_LINES.map((l) => ({ ...l }));
+        await atomicWriteJson(LINES_PATH, { version: 1, lines: seeded });
+        return seeded;
+    }
+
+    const byId = new Set(existing.map((l) => l.id));
+    let changed = false;
+    for (const def of DEFAULT_LINES) {
+        if (def.builtin && !byId.has(def.id)) {
+            existing.push({ ...def });
+            changed = true;
+        }
+    }
+    if (changed) {
+        await atomicWriteJson(LINES_PATH, { version: 1, lines: existing });
+    }
+    return existing;
 }
 
 async function listLines() {
@@ -687,6 +817,34 @@ async function triggerLine(lineId, override = {}) {
             bgm: line.bgm,
             sendTelegram: true,
         });
+    } else if (line.dailySlot && TOPIC_SLOTS.includes(line.dailySlot)) {
+        if (!fs.existsSync(DAILY_CONTENT_SCRIPT)) {
+            throw httpError('ไม่พบสคริปต์ daily-content-clip.py ในระบบ', 404);
+        }
+        const slot = line.dailySlot;
+        const bkkToday = new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);
+        const targetDate = override.date && DATE_RE.test(String(override.date).trim()) ? String(override.date).trim() : bkkToday;
+        const jobId = `daily-${slot}-${targetDate.replace(/-/g, '')}`;
+        await fsp.mkdir(FACTORY_DIR, { recursive: true });
+        const logPath = path.join(FACTORY_DIR, `${jobId}.log`);
+        const fd = fs.openSync(logPath, 'a');
+        let child;
+        try {
+            child = spawn('/usr/bin/python3', [DAILY_CONTENT_SCRIPT, '--slot', slot, '--date', targetDate], {
+                detached: true,
+                stdio: ['ignore', fd, fd],
+                cwd: '/home/dev/projects',
+                env: {
+                    ...process.env,
+                    HOME: os.homedir(),
+                    PYTHONUNBUFFERED: '1',
+                },
+            });
+        } finally {
+            try { fs.closeSync(fd); } catch (_) {}
+        }
+        child.unref();
+        result = { ok: true, jobId, slot, date: targetDate, pid: child.pid || null };
     } else {
         const topic = String(override.topic || line.defaultTopic || `${line.name} — รอบผลิตอัตโนมัติ`).trim();
         result = await submitOrder({
@@ -1160,22 +1318,315 @@ async function getAnalytics({ socialPublishManager = null, geminiCredit = null }
     };
 }
 
+// ── Topic Board Queue (Opt-out Queue for 4 daily slots × 10 topics) ─────────
+function execPythonQueue(args, timeoutMs = 150000) {
+    return new Promise((resolve, reject) => {
+        execFile(
+            '/usr/bin/python3',
+            [DAILY_CONTENT_SCRIPT, ...args],
+            {
+                cwd: '/home/dev/projects',
+                timeout: timeoutMs,
+                maxBuffer: 4 * 1024 * 1024,
+                env: {
+                    ...process.env,
+                    HOME: os.homedir(),
+                    PYTHONUNBUFFERED: '1',
+                },
+            },
+            (err, stdout, stderr) => {
+                if (err) {
+                    return reject(httpError(`คำสั่งเติมคิวหัวข้อไม่สำเร็จ: ${(stderr || err.message || '').trim().slice(0, 240)}`, 500));
+                }
+                resolve({ stdout: String(stdout || ''), stderr: String(stderr || '') });
+            }
+        );
+    });
+}
+
+function validateTopicSlot(slot) {
+    const s = String(slot || '').trim().toLowerCase();
+    if (!TOPIC_SLOTS.includes(s)) {
+        throw httpError(`หมวดหัวข้อไม่ถูกต้อง: ${s || '(empty)'}`, 400);
+    }
+    return s;
+}
+
+function validateTopicId(id) {
+    const clean = String(id || '').trim();
+    if (!/^[a-zA-Z0-9_-]{4,64}$/.test(clean)) {
+        throw httpError('Topic ID ไม่ถูกต้อง', 400);
+    }
+    return clean;
+}
+
+function normalizeQueueDoc(raw) {
+    const doc = {
+        version: 1,
+        targetPerSlot: 10,
+        updatedAt: new Date().toISOString(),
+        slots: { tech: [], health: [], history: [], islamic: [] },
+        rejected: [],
+        used: [],
+    };
+    if (!raw || typeof raw !== 'object') return doc;
+    for (const s of TOPIC_SLOTS) {
+        const arr = raw.slots && Array.isArray(raw.slots[s]) ? raw.slots[s] : [];
+        doc.slots[s] = arr.filter((it) => it && typeof it === 'object' && String(it.topic || '').trim());
+    }
+    if (Array.isArray(raw.rejected)) doc.rejected = raw.rejected.filter((it) => it && typeof it === 'object');
+    if (Array.isArray(raw.used)) doc.used = raw.used.filter((it) => it && typeof it === 'object');
+    if (raw.updatedAt) doc.updatedAt = String(raw.updatedAt);
+    return doc;
+}
+
+async function readOrInitTopicQueue() {
+    let raw = await readJsonSafe(TOPIC_QUEUE_PATH, null);
+    if (!raw || typeof raw !== 'object' || !raw.slots) {
+        await execPythonQueue(['--init-queue'], 60000);
+        raw = await readJsonSafe(TOPIC_QUEUE_PATH, null);
+    }
+    return normalizeQueueDoc(raw);
+}
+
+function formatTopicQueueResponse(doc, extra = {}) {
+    const counts = {};
+    let totalQueued = 0;
+    for (const s of TOPIC_SLOTS) {
+        counts[s] = (doc.slots[s] || []).length;
+        totalQueued += counts[s];
+    }
+    return {
+        ok: true,
+        targetPerSlot: doc.targetPerSlot || 10,
+        totalQueued,
+        counts,
+        slotsMeta: TOPIC_SLOTS_META,
+        slotsOrder: TOPIC_SLOTS,
+        slots: doc.slots,
+        rejected: doc.rejected,
+        used: doc.used,
+        updatedAt: doc.updatedAt,
+        ...extra,
+    };
+}
+
+async function getTopicQueue() {
+    const doc = await readOrInitTopicQueue();
+    return formatTopicQueueResponse(doc);
+}
+
+async function rejectTopic(slot, topicId, reason = '') {
+    const cleanSlot = validateTopicSlot(slot);
+    const cleanId = validateTopicId(topicId);
+    const doc = await readOrInitTopicQueue();
+    const arr = doc.slots[cleanSlot] || [];
+    const idx = arr.findIndex((it) => it.id === cleanId);
+    if (idx < 0) {
+        throw httpError('ไม่พบหัวข้อนี้ในแถวรอทำ', 404);
+    }
+    const [removed] = arr.splice(idx, 1);
+    doc.rejected.unshift({
+        ...removed,
+        slot: cleanSlot,
+        rejectedReason: String(reason || '').trim().slice(0, 200),
+        rejectedAt: new Date().toISOString(),
+    });
+    doc.rejected = doc.rejected.slice(0, 300);
+    doc.updatedAt = new Date().toISOString();
+    await atomicWriteJson(TOPIC_QUEUE_PATH, doc);
+    return formatTopicQueueResponse(doc, { rejectedItem: removed });
+}
+
+async function restoreRejectedTopic(topicId) {
+    const cleanId = validateTopicId(topicId);
+    const doc = await readOrInitTopicQueue();
+    const idx = doc.rejected.findIndex((it) => it.id === cleanId);
+    if (idx < 0) {
+        throw httpError('ไม่พบหัวข้อในรายการที่คัดออก', 404);
+    }
+    const [item] = doc.rejected.splice(idx, 1);
+    const targetSlot = TOPIC_SLOTS.includes(item.slot) ? item.slot : 'history';
+    const restored = { ...item };
+    delete restored.rejectedReason;
+    delete restored.rejectedAt;
+    restored.slot = targetSlot;
+    doc.slots[targetSlot].push(restored);
+    doc.updatedAt = new Date().toISOString();
+    await atomicWriteJson(TOPIC_QUEUE_PATH, doc);
+    return formatTopicQueueResponse(doc, { restoredItem: restored });
+}
+
+async function promoteTopic(slot, topicId) {
+    const cleanSlot = validateTopicSlot(slot);
+    const cleanId = validateTopicId(topicId);
+    const doc = await readOrInitTopicQueue();
+    const arr = doc.slots[cleanSlot] || [];
+    const idx = arr.findIndex((it) => it.id === cleanId);
+    if (idx < 0) {
+        throw httpError('ไม่พบหัวข้อนี้ในแถวรอทำ', 404);
+    }
+    const [item] = arr.splice(idx, 1);
+    item.pinned = true;
+    arr.unshift(item);
+    doc.updatedAt = new Date().toISOString();
+    await atomicWriteJson(TOPIC_QUEUE_PATH, doc);
+    return formatTopicQueueResponse(doc, { promotedItem: item });
+}
+
+async function moveTopic(slot, topicId, direction = 'up') {
+    const cleanSlot = validateTopicSlot(slot);
+    const cleanId = validateTopicId(topicId);
+    const doc = await readOrInitTopicQueue();
+    const arr = doc.slots[cleanSlot] || [];
+    const idx = arr.findIndex((it) => it.id === cleanId);
+    if (idx < 0) {
+        throw httpError('ไม่พบหัวข้อนี้ในแถวรอทำ', 404);
+    }
+    const dir = String(direction || 'up').trim().toLowerCase();
+    const nextIdx = dir === 'down' ? idx + 1 : idx - 1;
+    if (nextIdx >= 0 && nextIdx < arr.length) {
+        const tmp = arr[idx];
+        arr[idx] = arr[nextIdx];
+        arr[nextIdx] = tmp;
+        doc.updatedAt = new Date().toISOString();
+        await atomicWriteJson(TOPIC_QUEUE_PATH, doc);
+    }
+    return formatTopicQueueResponse(doc);
+}
+
+async function updateTopic(slot, topicId, patch = {}) {
+    const cleanSlot = validateTopicSlot(slot);
+    const cleanId = validateTopicId(topicId);
+    const doc = await readOrInitTopicQueue();
+    const arr = doc.slots[cleanSlot] || [];
+    const target = arr.find((it) => it.id === cleanId);
+    if (!target) {
+        throw httpError('ไม่พบหัวข้อนี้ในแถวรอทำ', 404);
+    }
+    if (typeof patch.topic === 'string' && patch.topic.trim()) {
+        target.topic = patch.topic.trim().slice(0, 220);
+    }
+    if (typeof patch.ytTitle === 'string' && patch.ytTitle.trim()) {
+        let yt = patch.ytTitle.trim().slice(0, 100);
+        if (!/#shorts\b/i.test(yt)) {
+            yt = `${yt.slice(0, 92).trim()} #Shorts`;
+        }
+        target.ytTitle = yt;
+    }
+    if (typeof patch.summary === 'string') {
+        target.summary = patch.summary.trim().slice(0, 800);
+    }
+    if (typeof patch.source === 'string') {
+        target.source = patch.source.trim().slice(0, 300);
+    }
+    if (typeof patch.angle === 'string') {
+        target.angle = patch.angle.trim().slice(0, 400);
+    }
+    if (Array.isArray(patch.tags)) {
+        target.tags = patch.tags.map((t) => String(t).trim()).filter(Boolean).slice(0, 15);
+    } else if (typeof patch.tags === 'string') {
+        target.tags = patch.tags.split(',').map((t) => t.trim()).filter(Boolean).slice(0, 15);
+    }
+    if (cleanSlot === 'islamic' && typeof patch.skyMode === 'string') {
+        const sm = patch.skyMode.trim().toLowerCase();
+        if (['night', 'dawn', 'sunset'].includes(sm)) target.skyMode = sm;
+    }
+    target.updatedAt = new Date().toISOString();
+    doc.updatedAt = new Date().toISOString();
+    await atomicWriteJson(TOPIC_QUEUE_PATH, doc);
+    return formatTopicQueueResponse(doc, { updatedItem: target });
+}
+
+async function addManualTopic(slot, payload = {}) {
+    const cleanSlot = validateTopicSlot(slot);
+    const topic = String(payload.topic || '').trim().slice(0, 220);
+    if (topic.length < 4) {
+        throw httpError('กรุณาระบุหัวข้ออย่างน้อย 4 ตัวอักษร', 400);
+    }
+    const summary = String(payload.summary || '').trim().slice(0, 800) || topic;
+    const source = String(payload.source || '').trim().slice(0, 300);
+    let ytTitle = String(payload.ytTitle || topic).trim().slice(0, 100);
+    if (!/#shorts\b/i.test(ytTitle)) {
+        ytTitle = `${ytTitle.slice(0, 92).trim()} #Shorts`;
+    }
+    const rawTags = Array.isArray(payload.tags)
+        ? payload.tags
+        : String(payload.tags || '').split(',');
+    const tags = rawTags.map((t) => String(t).trim()).filter(Boolean).slice(0, 15);
+    const id = `t-${cleanSlot}-${crypto.randomBytes(5).toString('hex')}`;
+    const entry = {
+        id,
+        slot: cleanSlot,
+        topic,
+        ytTitle,
+        summary,
+        source,
+        angle: String(payload.angle || '').trim().slice(0, 400),
+        tags: tags.length ? tags : [TOPIC_SLOTS_META[cleanSlot].label, 'Shorts', 'ย่อโลกมายำ'],
+        origin: 'manual',
+        pinned: Boolean(payload.placeFirst),
+        createdAt: new Date().toISOString(),
+    };
+    if (cleanSlot === 'islamic') {
+        const sm = String(payload.skyMode || 'night').trim().toLowerCase();
+        entry.skyMode = ['night', 'dawn', 'sunset'].includes(sm) ? sm : 'night';
+    }
+    const doc = await readOrInitTopicQueue();
+    if (payload.placeFirst) {
+        doc.slots[cleanSlot].unshift(entry);
+    } else {
+        doc.slots[cleanSlot].push(entry);
+    }
+    doc.updatedAt = new Date().toISOString();
+    await atomicWriteJson(TOPIC_QUEUE_PATH, doc);
+    return formatTopicQueueResponse(doc, { addedItem: entry });
+}
+
+async function refillTopics(slot = 'all', { useAi = true } = {}) {
+    const target = slot === 'all' ? 'all' : validateTopicSlot(slot);
+    const args = ['--refill-queue', target];
+    if (!useAi) args.push('--no-ai');
+    await execPythonQueue(args, useAi ? 180000 : 60000);
+    const doc = await readOrInitTopicQueue();
+    return formatTopicQueueResponse(doc, { refilledSlot: target, usedAi: Boolean(useAi) });
+}
+
 async function getFactoryState({ agentHubManager = null, socialPublishManager = null, geminiCredit = null } = {}) {
-    const [jobsRes, status, workers, prefs, linesRes, analytics] = await Promise.all([
+    const [jobsRes, status, workers, prefs, linesRes, analytics, topicQueueRaw] = await Promise.all([
         videoStudioManager.listJobs(100),
         videoStudioManager.getStatus().catch(() => ({ ok: false })),
         getWorkersSummary(agentHubManager),
         getPrefs(),
         listLines(),
         getAnalytics({ socialPublishManager, geminiCredit }),
+        readJsonSafe(TOPIC_QUEUE_PATH, null),
     ]);
 
-    const jobs = (jobsRes.jobs || []).map((j) => ({
-        ...j,
-        factoryCol: classifyJobColumn(j),
-        qcStatus: j.qcStatus || (j.status === 'done' ? 'pending' : 'pending'),
-        lineName: j.lineName || (String(j.id || '').startsWith('daily-news-') ? 'ข่าวเช้า Broadcast v2' : 'สั่งอิสระ'),
-    }));
+    let topicQueueCount = 0;
+    if (topicQueueRaw && topicQueueRaw.slots) {
+        for (const s of TOPIC_SLOTS) {
+            if (Array.isArray(topicQueueRaw.slots[s])) {
+                topicQueueCount += topicQueueRaw.slots[s].length;
+            }
+        }
+    }
+
+    const jobs = (jobsRes.jobs || []).map((j) => {
+        const jid = String(j.id || '');
+        let inferredLine = 'สั่งอิสระ';
+        if (jid.startsWith('daily-news-')) inferredLine = 'ข่าวเช้า Broadcast v2';
+        else if (jid.startsWith('daily-tech-')) inferredLine = 'เทคโนโลยี (รอบเที่ยง)';
+        else if (jid.startsWith('daily-health-')) inferredLine = 'สุขภาพ (รอบเย็น)';
+        else if (jid.startsWith('daily-history-')) inferredLine = 'ประวัติศาสตร์น่ารู้ (รอบ 4 ทุ่ม)';
+        else if (jid.startsWith('daily-islamic-')) inferredLine = 'ศาสนาอิสลาม (รอบเที่ยงคืน)';
+        return {
+            ...j,
+            factoryCol: classifyJobColumn(j),
+            qcStatus: j.qcStatus || (j.status === 'done' ? 'pending' : 'pending'),
+            lineName: j.lineName || inferredLine,
+        };
+    });
 
     return {
         ok: true,
@@ -1186,6 +1637,7 @@ async function getFactoryState({ agentHubManager = null, socialPublishManager = 
         lines: linesRes.lines,
         analytics,
         geminiCredit,
+        topicQueueCount,
     };
 }
 
@@ -1193,6 +1645,7 @@ module.exports = {
     FACTORY_DIR,
     LINES_PATH,
     PREFS_PATH,
+    TOPIC_QUEUE_PATH,
     MAX_CONCURRENT,
     startQueuePump,
     stopQueuePump,
@@ -1213,4 +1666,12 @@ module.exports = {
     getAnalytics,
     getFactoryState,
     classifyJobColumn,
+    getTopicQueue,
+    rejectTopic,
+    restoreRejectedTopic,
+    promoteTopic,
+    moveTopic,
+    updateTopic,
+    addManualTopic,
+    refillTopics,
 };

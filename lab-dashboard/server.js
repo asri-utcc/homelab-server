@@ -1212,7 +1212,6 @@ const LINKS = [
     { id: 'energy', label: 'Energy (ค่าไฟ)', icon: 'activity', url: '#energy' },
     { id: 'cron', label: 'Cron อัตโนมัติ', icon: 'activity', url: '/cron' },
     { id: 'quota', label: 'AI Quota', icon: 'activity', url: '/quota' },
-    { id: 'ai-gateway', label: 'AI Gateway (API Keys)', icon: 'shield', url: '/gateway/' },
     { id: 'ports', label: 'Port & Firewall Manager', icon: 'shield', url: '#sec-ports' },
     { id: 'wireguard', label: 'WireGuard VPN UI', icon: 'shield', url: `https://${TAIL_HOST}:51821/` },
     { id: 'emqx', label: 'EMQX Dashboard', icon: 'activity', url: `https://${TAIL_HOST}:18083/` },
@@ -2041,6 +2040,35 @@ const server = http.createServer(async (req, res) => {
                 if (parts[0] === 'jobs' && parts.length === 3 && parts[2] === 'revise' && req.method === 'POST') {
                     const body = await readJsonBody(req, 64 * 1024);
                     return sendJson(res, 200, await videoFactoryManager.reviseJobWithAI(parts[1], body || {}));
+                }
+                if (req.method === 'GET' && sub === 'topics') {
+                    return sendJson(res, 200, await videoFactoryManager.getTopicQueue());
+                }
+                if (req.method === 'POST' && sub === 'topics/add') {
+                    const body = await readJsonBody(req, 64 * 1024);
+                    return sendJson(res, 200, await videoFactoryManager.addManualTopic(body?.slot, body || {}));
+                }
+                if (req.method === 'POST' && sub === 'topics/refill') {
+                    const body = await readJsonBody(req, 32 * 1024).catch(() => ({}));
+                    return sendJson(res, 200, await videoFactoryManager.refillTopics(body?.slot || 'all', { useAi: body?.useAi !== false }));
+                }
+                if (parts[0] === 'topics' && parts[1] === 'restore' && parts.length === 3 && req.method === 'POST') {
+                    return sendJson(res, 200, await videoFactoryManager.restoreRejectedTopic(parts[2]));
+                }
+                if (parts[0] === 'topics' && parts.length === 4 && parts[3] === 'reject' && req.method === 'POST') {
+                    const body = await readJsonBody(req, 16 * 1024).catch(() => ({}));
+                    return sendJson(res, 200, await videoFactoryManager.rejectTopic(parts[1], parts[2], body?.reason || ''));
+                }
+                if (parts[0] === 'topics' && parts.length === 4 && parts[3] === 'promote' && req.method === 'POST') {
+                    return sendJson(res, 200, await videoFactoryManager.promoteTopic(parts[1], parts[2]));
+                }
+                if (parts[0] === 'topics' && parts.length === 4 && parts[3] === 'move' && req.method === 'POST') {
+                    const body = await readJsonBody(req, 16 * 1024).catch(() => ({}));
+                    return sendJson(res, 200, await videoFactoryManager.moveTopic(parts[1], parts[2], body?.direction || 'up'));
+                }
+                if (parts[0] === 'topics' && parts.length === 3 && req.method === 'PUT') {
+                    const body = await readJsonBody(req, 64 * 1024);
+                    return sendJson(res, 200, await videoFactoryManager.updateTopic(parts[1], parts[2], body || {}));
                 }
                 return sendJson(res, 404, { ok: false, error: 'Video Factory route not found' });
             } catch (err) {

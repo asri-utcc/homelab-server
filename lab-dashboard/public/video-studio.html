@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/video-factory.css?v=3" />
+  <link rel="stylesheet" href="/video-factory.css?v=4" />
 </head>
 <body>
 <div class="app-shell">
@@ -82,6 +82,10 @@
       <button type="button" class="rail-btn is-active" data-view="floor">
         <span class="rail-btn-left"><span>🏭</span><span>สายพานการผลิต</span></span>
         <span class="rail-count cyan" id="rail-floor-cnt">0</span>
+      </button>
+      <button type="button" class="rail-btn" data-view="topics">
+        <span class="rail-btn-left"><span>📋</span><span>บอร์ดคิวหัวข้อ</span></span>
+        <span class="rail-count amber" id="rail-topics-cnt">40</span>
       </button>
       <button type="button" class="rail-btn" data-view="order">
         <span class="rail-btn-left"><span>➕</span><span>สั่งผลิตใหม่</span></span>
@@ -188,6 +192,43 @@
             </table>
           </div>
         </div>
+      </section>
+
+      <!-- 1.5 TOPIC QUEUE BOARD (OPT-OUT QUEUE 4 SLOTS × 10) -->
+      <section id="view-topics" class="view-section hidden">
+        <div class="panel">
+          <div class="toolbar-row">
+            <div>
+              <div class="panel-title">📋 บอร์ดคิวหัวข้อประจำวัน (เข้าแถวรอบละ 10 เรื่อง · Opt-out Queue)</div>
+              <div class="sub-muted">หัวข้อที่ไม่ได้กดคัดออก = <b>ผ่านอัตโนมัติ</b> เมื่อถึงเวลาระบบจะหยิบ <b>#1</b> พร้อมคำอธิบายสั้นๆ ไปเล่าทำคลิป และเติมหัวข้อใหม่ให้ครบ 10</div>
+            </div>
+            <div class="toolbar-group">
+              <button type="button" class="btn btn-amber btn-sm" id="btn-topic-add">+ เพิ่มหัวข้อเอง</button>
+              <button type="button" class="btn btn-cyan btn-sm" id="btn-topic-refill-slot">✨ AI เติมหมวดนี้ให้ครบ 10</button>
+              <button type="button" class="btn btn-violet btn-sm" id="btn-topic-refill-all">✨ เติมครบทุกหมวด</button>
+              <button type="button" class="btn btn-sm" id="btn-topic-refresh">↻ รีเฟรช</button>
+            </div>
+          </div>
+
+          <div class="schedule-strip-5" id="topic-schedule-strip">
+            <div class="sched-chip"><span>📰</span><b>08:00 น.</b><span>ข่าวเช้า (สดทุกวัน)</span></div>
+            <div class="sched-chip" data-jump-topic-slot="tech"><span>💻</span><b>12:00 น.</b><span>เทคโนโลยี</span></div>
+            <div class="sched-chip" data-jump-topic-slot="health"><span>💚</span><b>17:00 น.</b><span>สุขภาพ</span></div>
+            <div class="sched-chip" data-jump-topic-slot="history"><span>🏛️</span><b>22:00 น.</b><span>ประวัติศาสตร์</span></div>
+            <div class="sched-chip" data-jump-topic-slot="islamic"><span>🌙</span><b>00:00 น.</b><span>ศาสนาอิสลาม</span></div>
+          </div>
+
+          <div class="topic-controls-row">
+            <div class="topic-slot-tabs" id="topic-slot-tabs"></div>
+            <div class="seg-tabs" id="topic-sub-tabs">
+              <button type="button" class="seg-tab is-active" data-topic-sub="queue">📋 แถวรอทำ (<span id="topic-sub-q-cnt">0</span>)</button>
+              <button type="button" class="seg-tab" data-topic-sub="rejected">🗑️ ที่คัดออก (<span id="topic-sub-rej-cnt">0</span>)</button>
+              <button type="button" class="seg-tab" data-topic-sub="used">✅ ทำคลิปแล้ว (<span id="topic-sub-used-cnt">0</span>)</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="topic-board-list" class="topic-board-list"></div>
       </section>
 
       <!-- 2. ORDER & BATCH COMPOSER -->
@@ -764,10 +805,68 @@
   </div>
 </div>
 
+<!-- TOPIC ADD / EDIT MODAL -->
+<div class="modal-backdrop hidden" id="topic-edit-modal">
+  <div class="modal-box">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <strong id="topic-modal-heading">✏️ แก้ไขหัวข้อในแถว</strong>
+      <button type="button" class="btn btn-xs" id="btn-close-topic-modal">✕</button>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:10px;">
+      <div>
+        <label class="field-label" for="tm-slot">หมวดรอบเวลา</label>
+        <select id="tm-slot" class="select">
+          <option value="tech">💻 เทคโนโลยี (อัปโหลด 12:00 น.)</option>
+          <option value="health">💚 สุขภาพ (อัปโหลด 17:00 น.)</option>
+          <option value="history">🏛️ ประวัติศาสตร์น่ารู้ (อัปโหลด 22:00 น.)</option>
+          <option value="islamic">🌙 ศาสนาอิสลาม (อัปโหลด 00:00 น.)</option>
+        </select>
+      </div>
+      <div>
+        <label class="field-label" for="tm-topic">หัวข้อเรื่อง</label>
+        <input type="text" id="tm-topic" class="input" autocomplete="off" data-lpignore="true" placeholder="เช่น ทำไมหอสมุดอเล็กซานเดรียถึงหายไปจากโลก?" />
+      </div>
+      <div>
+        <label class="field-label" for="tm-yttitle">ชื่อคลิป YouTube (#Shorts)</label>
+        <input type="text" id="tm-yttitle" class="input" autocomplete="off" data-lpignore="true" placeholder="เช่น ความจริงของหอสมุดอเล็กซานเดรีย #Shorts" />
+      </div>
+      <div>
+        <label class="field-label" for="tm-summary">คำอธิบายสั้นๆ (ระบบจะนำไปใช้เล่าต่อทำคลิป)</label>
+        <textarea id="tm-summary" class="textarea" rows="3" autocomplete="off" data-lpignore="true" placeholder="สรุปประเด็นสำคัญ 2–3 ประโยคที่จะเล่าในคลิป..."></textarea>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        <div>
+          <label class="field-label" for="tm-source">แหล่งอ้างอิง / ยุคสมัย / หะดีษ</label>
+          <input type="text" id="tm-source" class="input" autocomplete="off" data-lpignore="true" placeholder="เช่น บันทึกโดย บุคอรี 6406 หรือ ยุคโรมัน" />
+        </div>
+        <div id="tm-skymode-wrap" class="hidden">
+          <label class="field-label" for="tm-skymode">โทนท้องฟ้า (SacredStoryReel)</label>
+          <select id="tm-skymode" class="select">
+            <option value="night">🌌 กลางคืน (night)</option>
+            <option value="dawn">🌅 รุ่งอรุณ (dawn)</option>
+            <option value="sunset">🌇 ยามเย็น (sunset)</option>
+          </select>
+        </div>
+      </div>
+      <div>
+        <label class="field-label" for="tm-tags">แท็ก (คั่นด้วยจุลภาค)</label>
+        <input type="text" id="tm-tags" class="input" autocomplete="off" data-lpignore="true" placeholder="ประวัติศาสตร์, สาระน่ารู้, Shorts, ย่อโลกมายำ" />
+      </div>
+      <label id="tm-first-wrap" style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:12.5px;">
+        <input type="checkbox" id="tm-place-first" /> ⬆️ แทรกไว้ตำแหน่ง #1 (ผลิตเป็นคลิปถัดไปเลย)
+      </label>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">
+        <button type="button" class="btn btn-sm" id="btn-cancel-topic-modal">ยกเลิก</button>
+        <button type="button" class="btn btn-amber btn-sm" id="btn-save-topic-modal">💾 บันทึกหัวข้อ</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
 
-<script src="/video-factory-data.js?v=3"></script>
-<script src="/video-factory-app.js?v=3"></script>
+<script src="/video-factory-data.js?v=4"></script>
+<script src="/video-factory-app.js?v=4"></script>
   <script src="/global-bv-alerts.js?v=1" defer></script>
 </body>
 </html>

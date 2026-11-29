@@ -68,6 +68,13 @@ STYLE_POOLS: dict[str, list[str]] = {
         "look-5", "look-8", "look-23", "look-26", "look-31",
         "look-33", "look-36", "look-37", "look-1", "look-21",
     ],
+    "history": [
+        "look-4", "look-6", "look-28", "look-30", "look-31",
+        "look-36", "look-43", "look-44", "look-1", "look-3",
+    ],
+    "islamic": [
+        "sacred-night", "sacred-dawn", "sacred-sunset",
+    ],
 }
 
 SEED_VIDEO_META: dict[str, dict[str, Any]] = {
@@ -157,13 +164,14 @@ def parse_iso_duration(iso_str: str) -> int:
     return hours * 3600 + mins * 60 + secs
 
 
-def _sanitize_guidance(text: str, max_len: int = MAX_GUIDANCE_LEN) -> str:
+def _sanitize_guidance(text: str, max_len: int = MAX_GUIDANCE_LEN, *, strip_religious: bool = True) -> str:
     cleaned = re.sub(r"\s+", " ", (text or "").strip())
     if not cleaned:
         return ""
-    for kw in RELIGIOUS_KEYWORDS:
-        cleaned = re.sub(re.escape(kw), "", cleaned, flags=re.IGNORECASE)
-    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    if strip_religious:
+        for kw in RELIGIOUS_KEYWORDS:
+            cleaned = re.sub(re.escape(kw), "", cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(r"\s+", " ", cleaned).strip()
     return cleaned[:max_len]
 
 
@@ -291,10 +299,14 @@ def correlate_local_metadata(videos: list[dict[str, Any]]) -> None:
             if not slot:
                 if str(req.get("contentMode") or "").strip().lower() == "news" or jid.startswith("daily-news-"):
                     slot = "news"
+                elif str(req.get("contentMode") or "").strip().lower() == "sacred" or jid.startswith("daily-islamic-"):
+                    slot = "islamic"
                 elif jid.startswith("daily-tech-"):
                     slot = "tech"
                 elif jid.startswith("daily-health-"):
                     slot = "health"
+                elif jid.startswith("daily-history-"):
+                    slot = "history"
 
             hook_title = ""
             hook_narration = ""
@@ -647,7 +659,8 @@ def _compute_empirical_baseline(videos: list[dict[str, Any]]) -> dict[str, Any]:
         slot_shorts = [v for v in shorts if v.get("slot") == slot and (v.get("views") or 0) >= 50]
         top_ref = slot_shorts if slot_shorts else [v for v in shorts if (v.get("views") or 0) >= 50]
         if not top_ref:
-            return 38 if slot == "tech" else 42
+            defaults = {"tech": 38, "health": 42, "history": 48, "islamic": 52}
+            return defaults.get(slot, 42)
         weighted_sum = sum((v.get("durationSec") or 35) * max(1.0, float(v.get("score") or 1.0)) for v in top_ref[:4])
         weight_total = sum(max(1.0, float(v.get("score") or 1.0)) for v in top_ref[:4])
         avg_dur = int(round(weighted_sum / max(1.0, weight_total)))
@@ -684,6 +697,20 @@ def _compute_empirical_baseline(videos: list[dict[str, Any]]) -> dict[str, Any]:
             "topicGuidance": "เน้นสุขภาพดูแลตัวเองทำได้ทันทีและข้อควรระวัง (สไตล์เดียวกับ Intermittent Fasting)",
             "titleGuidance": "เน้นผลลัพธ์ + ข้อควรระวัง ชวนให้ดูต่อและกดเข้าดูคลิปอื่นในช่อง ลงท้าย #Shorts",
         },
+        "history": {
+            "preferredStyles": _build_preferred_styles("history"),
+            "targetDurationSec": _compute_target_duration("history"),
+            "hookGuidance": "เปิดด้วยความเชื่อผิดๆ หรือเหตุการณ์พลิกผันชวนทึ่งใน 3 วิแรก ให้คนอยากรู้ความจริง",
+            "topicGuidance": "เน้นเกร็ดประวัติศาสตร์โลก/เอเชีย/ไทยที่มีหลักฐานชัดเจน เชื่อมโยงกับปัจจุบัน",
+            "titleGuidance": "ตั้งชื่อแนวเปิดความจริงหรือคำถามชวนสงสัย + ยุคสมัยสั้นๆ ลงท้าย #Shorts",
+        },
+        "islamic": {
+            "preferredStyles": ["sacred-night", "sacred-dawn", "sacred-sunset"],
+            "targetDurationSec": max(42, min(55, _compute_target_duration("islamic"))),
+            "hookGuidance": "เปิดด้วยบรรยากาศสงบยามค่ำคืนที่ปลอบประโลมใจ เตือนสติอย่างอ่อนโยนตั้งแต่คำแรก",
+            "topicGuidance": "เน้นดุอาอ์ ซิกรุลลอฮ์ และหะดีษเศาะฮีหฺที่ปฏิบัติได้ทันทีก่อนนอนหรือหลังละหมาด",
+            "titleGuidance": "ตั้งชื่อสุภาพ ชวนบันทึกไว้เตือนใจ เห็นคุณค่าชัดใน 1 ประโยค ลงท้าย #Shorts",
+        },
         "news": {
             "hookGuidance": "ซีนเปิด 5 วิแรกบอกข่าวพาดหัวที่กระทบชีวิตคนดูมากที่สุดก่อน เพื่อลดการกดออกช่วงต้น",
             "titleGuidance": "นำข่าวใหญ่ที่สุดขึ้นต้นชื่อคลิปตามด้วย (+6 ข่าวเด่น) เพื่อเพิ่มอัตราคลิกจากหน้าค้นหาและหน้าแรก",
@@ -691,8 +718,8 @@ def _compute_empirical_baseline(videos: list[dict[str, Any]]) -> dict[str, Any]:
         },
         "summaryTh": [
             "คัดสไตล์พื้นสว่างที่หยุดนิ้วผู้ชมได้สูง (30–33%) มาใช้เป็นหลัก พร้อมสลับทดสอบสไตล์สะอาดตัวใหม่ 30%",
-            f"ปรับเป้าระยะเวลาคลิป Shorts รอบเที่ยง/เย็นให้อยู่ช่วงกระชับ (~32–42 วินาที) ตามกลุ่มคลิปยอดวิวสูงสุด",
-            "เน้นเปิด 3 วินาทีแรกด้วยคำถามใกล้ตัว + ปรับชื่อคลิปข่าวเช้าให้นำพาดหัวเด่นขึ้นหน้าเพื่อดึงคลิก",
+            "ปรับเป้าระยะเวลาคลิป Shorts ทั้ง 4 รอบให้อยู่ช่วงกระชับ (~32–52 วินาที) ตามกลุ่มคลิปยอดวิวสูงสุด",
+            "เน้นเปิด 3 วินาทีแรกด้วยคำถามใกล้ตัว + จัดโทนเรื่องประวัติศาสตร์และศาสนาให้ตรงเวลาคนดูช่วงดึก",
         ],
     }
 
@@ -735,23 +762,27 @@ def synthesize_strategy(
     ]
 
     prompt = (
-        "วิเคราะห์ข้อมูลเชิงลึก YouTube ช่อง 'ย่อโลกมายำ' เพื่อปรับแต่งสูตรสร้างวิดีโอ 3 รอบต่อวัน "
-        "(ข่าวเช้า, เทคโนโลยีเที่ยง #Shorts, สุขภาพเย็น #Shorts) ให้ดึงดูดผู้ชมและหยุดนิ้วได้ดียิ่งขึ้น\n\n"
+        "วิเคราะห์ข้อมูลเชิงลึก YouTube ช่อง 'ย่อโลกมายำ' เพื่อปรับแต่งสูตรสร้างวิดีโอ 5 รอบต่อวัน "
+        "(ข่าวเช้า, เทคโนโลยีเที่ยง #Shorts, สุขภาพเย็น #Shorts, ประวัติศาสตร์น่ารู้ 4 ทุ่ม #Shorts, ศาสนาอิสลามเที่ยงคืน #Shorts) ให้ดึงดูดผู้ชมและหยุดนิ้วได้ดียิ่งขึ้น\n\n"
         f"สรุปช่องวันนี้ ({today_iso}): {json.dumps(channel_totals, ensure_ascii=False)}\n"
         f"ภาพรวม Shorts Studio: {json.dumps(studio_summary, ensure_ascii=False)}\n"
         f"ภาพรวมเพจ Facebook (คลิปเดียวกันโพสต์เป็น Reels/วิดีโอ; คะแนนรวมนับยอดวิว/ไลก์/คอมเมนต์ Facebook ด้วย): {json.dumps(fb_summary or {}, ensure_ascii=False)}\n"
         f"สถิติรายคลิปเรียงตามประสิทธิภาพ:\n{json.dumps(video_rows, ensure_ascii=False, indent=2)}\n\n"
         f"สไตล์สะอาดที่อนุญาตให้เลือกสำหรับ tech: {json.dumps(STYLE_POOLS['tech'])}\n"
-        f"สไตล์สะอาดที่อนุญาตให้เลือกสำหรับ health: {json.dumps(STYLE_POOLS['health'])}\n\n"
+        f"สไตล์สะอาดที่อนุญาตให้เลือกสำหรับ health: {json.dumps(STYLE_POOLS['health'])}\n"
+        f"สไตล์สะอาดที่อนุญาตให้เลือกสำหรับ history: {json.dumps(STYLE_POOLS['history'])}\n"
+        f"สไตล์สะอาดที่อนุญาตให้เลือกสำหรับ islamic: {json.dumps(STYLE_POOLS['islamic'])}\n\n"
         "กติกาบังคับ:\n"
-        "1. targetDurationSec ของ tech และ health ต้องเป็นจำนวนเต็มระหว่าง 28 ถึง 55 วินาที\n"
-        "2. preferredStyles ของแต่ละหมวดเลือกจากรายการสไตล์ที่อนุญาตด้านบนอย่างน้อย 4-6 สไตล์ (70% สไตล์ที่ทำผลงานดี + 30% สไตล์ใหม่ที่น่าลอง)\n"
-        "3. ห้ามมีเนื้อหาหรือคำที่เกี่ยวข้องกับศาสนา ห้ามแนะนำให้แต่งสถิติเอง\n"
+        "1. targetDurationSec ของ tech, health, history, islamic ต้องเป็นจำนวนเต็มระหว่าง 28 ถึง 55 วินาที\n"
+        "2. preferredStyles ของ tech, health, history เลือกจากรายการสไตล์ที่อนุญาตอย่างน้อย 4-6 สไตล์; สำหรับ islamic เลือกจาก sacred-night, sacred-dawn, sacred-sunset\n"
+        "3. ห้ามแต่งสถิติเอง สำหรับ tech/health/history/news ห้ามมีเนื้อหาศาสนา (เฉพาะ islamic เท่านั้นที่เป็นศาสนาอิสลามแบบอ้างอิงหะดีษเศาะฮีหฺ/อัลกุรอาน)\n"
         "4. ตอบเป็น JSON object เดียวเท่านั้นตามโครงสร้างนี้:\n"
         "{\n"
         '  "slots": {\n'
         '    "tech": {"preferredStyles": [...], "targetDurationSec": 35, "hookGuidance": "...", "topicGuidance": "...", "titleGuidance": "..."},\n'
         '    "health": {"preferredStyles": [...], "targetDurationSec": 38, "hookGuidance": "...", "topicGuidance": "...", "titleGuidance": "..."},\n'
+        '    "history": {"preferredStyles": [...], "targetDurationSec": 48, "hookGuidance": "...", "topicGuidance": "...", "titleGuidance": "..."},\n'
+        '    "islamic": {"preferredStyles": ["sacred-night", "sacred-dawn", "sacred-sunset"], "targetDurationSec": 52, "hookGuidance": "...", "topicGuidance": "...", "titleGuidance": "..."},\n'
         '    "news": {"hookGuidance": "...", "titleGuidance": "...", "pacingGuidance": "..."}\n'
         "  },\n"
         '  "summaryTh": ["ข้อค้นพบ/การปรับ 1", "ข้อค้นพบ/การปรับ 2", "ข้อค้นพบ/การปรับ 3"]\n'
@@ -811,7 +842,8 @@ def synthesize_strategy(
             s = str(st).strip()
             if s in allowed and s not in clean_styles:
                 clean_styles.append(s)
-        if len(clean_styles) < 4:
+        min_styles = 1 if slot == "islamic" else 4
+        if len(clean_styles) < min_styles:
             for st in base["preferredStyles"]:
                 if st not in clean_styles:
                     clean_styles.append(st)
@@ -820,12 +852,13 @@ def synthesize_strategy(
         except (TypeError, ValueError):
             dur = int(base["targetDurationSec"])
         dur = max(28, min(55, dur))
+        strip_rel = slot != "islamic"
         return {
             "preferredStyles": clean_styles[:7],
             "targetDurationSec": dur,
-            "hookGuidance": _sanitize_guidance(str(raw.get("hookGuidance") or "")) or base["hookGuidance"],
-            "topicGuidance": _sanitize_guidance(str(raw.get("topicGuidance") or "")) or base["topicGuidance"],
-            "titleGuidance": _sanitize_guidance(str(raw.get("titleGuidance") or "")) or base["titleGuidance"],
+            "hookGuidance": _sanitize_guidance(str(raw.get("hookGuidance") or ""), strip_religious=strip_rel) or base["hookGuidance"],
+            "topicGuidance": _sanitize_guidance(str(raw.get("topicGuidance") or ""), strip_religious=strip_rel) or base["topicGuidance"],
+            "titleGuidance": _sanitize_guidance(str(raw.get("titleGuidance") or ""), strip_religious=strip_rel) or base["titleGuidance"],
             "topPerformers": baseline["topPerformers"][:3],
         }
 
@@ -838,7 +871,7 @@ def synthesize_strategy(
     }
 
     raw_summary = ai_parsed.get("summaryTh") if isinstance(ai_parsed, dict) and isinstance(ai_parsed.get("summaryTh"), list) else []
-    summary_th = [_sanitize_guidance(str(x), 240) for x in raw_summary if _sanitize_guidance(str(x), 240)][:4]
+    summary_th = [_sanitize_guidance(str(x), 240, strip_religious=False) for x in raw_summary if _sanitize_guidance(str(x), 240, strip_religious=False)][:4]
     if not summary_th:
         summary_th = list(baseline["summaryTh"])
 
@@ -857,6 +890,8 @@ def synthesize_strategy(
         "slots": {
             "tech": _validate_short_slot("tech"),
             "health": _validate_short_slot("health"),
+            "history": _validate_short_slot("history"),
+            "islamic": _validate_short_slot("islamic"),
             "news": news_slot,
         },
         "summaryTh": summary_th,
@@ -975,12 +1010,16 @@ def format_telegram_report(
 
     tech = strategy["slots"]["tech"]
     health = strategy["slots"]["health"]
+    hist = strategy["slots"]["history"]
+    islamic = strategy["slots"]["islamic"]
     lines.extend([
         "",
-        "<b>🎯 ปรับสูตรสร้างคลิปพรุ่งนี้ทั้ง 3 รอบ:</b>",
-        f"• 💻 <b>เที่ยง (Tech):</b> {tech['targetDurationSec']} วิ · สไตล์เด่น <code>{html.escape(', '.join(tech['preferredStyles'][:3]))}</code>",
-        f"• 💚 <b>เย็น (Health):</b> {health['targetDurationSec']} วิ · สไตล์เด่น <code>{html.escape(', '.join(health['preferredStyles'][:3]))}</code>",
-        f"• 📰 <b>เช้า (News):</b> {html.escape(strategy['slots']['news']['titleGuidance'][:95])}",
+        "<b>🎯 ปรับสูตรสร้างคลิปพรุ่งนี้ทั้ง 5 รอบ:</b>",
+        f"• 📰 <b>เช้า (08:00 News):</b> {html.escape(strategy['slots']['news']['titleGuidance'][:95])}",
+        f"• 💻 <b>เที่ยง (12:00 Tech):</b> {tech['targetDurationSec']} วิ · สไตล์เด่น <code>{html.escape(', '.join(tech['preferredStyles'][:3]))}</code>",
+        f"• 💚 <b>เย็น (17:00 Health):</b> {health['targetDurationSec']} วิ · สไตล์เด่น <code>{html.escape(', '.join(health['preferredStyles'][:3]))}</code>",
+        f"• 🏛️ <b>4 ทุ่ม (22:00 History):</b> {hist['targetDurationSec']} วิ · สไตล์เด่น <code>{html.escape(', '.join(hist['preferredStyles'][:3]))}</code>",
+        f"• 🌙 <b>เที่ยงคืน (00:00 Islamic):</b> {islamic['targetDurationSec']} วิ · สไตล์ <code>{html.escape(', '.join(islamic['preferredStyles'][:2]))}</code>",
     ])
 
     if strategy.get("summaryTh"):

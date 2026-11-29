@@ -62,6 +62,9 @@ FALLBACK_MODEL = "gemini-3.8-flash-medium"
 VALID_BGMS = ("warm_tech", "story_cinematic", "dawn_ambient", "none")
 VALID_SFX = ("soft_impact", "spark", "riser", "pop", "shimmer", "click", "chime", "whoosh")
 VALID_VISUALS = ("title", "bullets", "stat", "steps", "compare", "quote", "image", "icon")
+SACRED_KINDS = ("hook", "evidence", "meaning", "icon", "stat", "reflection", "cta")
+SACRED_ICONS = ("moon", "stars", "hands", "mihrab", "clock", "door")
+SACRED_SKY_MODES = ("night", "dawn", "sunset")
 
 # Illustrated (hand-drawn, per-scene staged) styles — rendered by src/studio/director/*
 ILLUSTRATED_STYLES = {"look-5", "look-7", "look-8"}
@@ -936,6 +939,7 @@ def normalize_script(
     """Ensure all required TTS + StudioScene fields exist with clean defaults."""
     topic = str(request.get("topic") or "วิดีโอสรุปความรู้").strip()
     notes = str(request.get("notes") or "").strip()
+    sacred = is_sacred_request(request)
     explicit_voice = str(request.get("voice") or "").strip()
     voice = (
         explicit_voice
@@ -943,7 +947,7 @@ def normalize_script(
         or str(script.get("voice") or "").strip()
         or "gemini:Charon"
     )
-    religious = is_religious_topic(topic, notes)
+    religious = sacred or is_religious_topic(topic, notes)
     raw_script_style = str(script.get("ttsStyle") or "").strip()
     tts_style = raw_script_style or str(preset.get("defaultTtsStyle") or "storytelling")
     raw_tts_prompt = str(script.get("ttsPrompt") or preset.get("defaultTtsPrompt") or "").strip()
@@ -956,14 +960,20 @@ def normalize_script(
             tts_style = "religious"
         tts_prompt = RELIGIOUS_TTS_PROMPT
 
+    if sacred and _is_female_voice(voice):
+        voice = "gemini:Charon"
+    if sacred:
+        tts_style = "religious"
+        tts_prompt = RELIGIOUS_TTS_PROMPT
+
     if tts_prompt not in (RELIGIOUS_TTS_PROMPT, DEFAULT_TTS_PROMPT):
         tts_prompt = _strip_whisper_words(tts_prompt) or (RELIGIOUS_TTS_PROMPT if religious else DEFAULT_TTS_PROMPT)
 
-    speed_raw = request.get("speed") if request.get("speed") is not None else script.get("speed", 1.12)
+    speed_raw = request.get("speed") if request.get("speed") is not None else script.get("speed", 1.05 if sacred else 1.12)
     try:
         speed = round(float(speed_raw), 2)
     except (TypeError, ValueError):
-        speed = 1.12
+        speed = 1.05 if sacred else 1.12
     speed = max(0.85, min(1.4, speed))
 
     out: dict[str, Any] = {
@@ -977,10 +987,12 @@ def normalize_script(
         "ttsPrompt": tts_prompt,
         "masterPreset": str(script.get("masterPreset") or "light"),
         "speed": speed,
-        "leadInSec": float(script.get("leadInSec") if script.get("leadInSec") is not None else 0.35),
-        "holdEndSec": float(script.get("holdEndSec") if script.get("holdEndSec") is not None else 1.4),
+        "leadInSec": float(script.get("leadInSec") if script.get("leadInSec") is not None else (0.4 if sacred else 0.35)),
+        "holdEndSec": float(script.get("holdEndSec") if script.get("holdEndSec") is not None else (1.8 if sacred else 1.4)),
         "scenes": [],
     }
+    if sacred:
+        out["skyMode"] = _resolve_sacred_sky_mode(request, script)
 
     raw_scenes = script.get("scenes") or []
     total = len(raw_scenes)
@@ -1078,14 +1090,64 @@ def normalize_script(
                 scene_obj["ttsPrompt"] = cleaned_scene_prompt
         style_id = str(preset.get("id") or request.get("styleId") or "").strip().lower()
         direction = sanitize_direction(sc.get("direction"), style_id)
-        if direction:
+        if direction and not sacred:
             scene_obj["direction"] = direction
+        if sacred:
+            raw_kind = str(sc.get("kind") or "").strip().lower()
+            if raw_kind not in SACRED_KINDS:
+                if idx == 0:
+                    raw_kind = "hook"
+                elif idx == total - 1:
+                    raw_kind = "cta"
+                elif sc.get("arabic") or sc.get("source"):
+                    raw_kind = "evidence"
+                elif idx == total - 2:
+                    raw_kind = "reflection"
+                else:
+                    raw_kind = "meaning"
+            scene_obj["kind"] = raw_kind
+
+            raw_icon = str(sc.get("icon") or "").strip().lower()
+            if raw_icon not in SACRED_ICONS:
+                default_icons = ("moon", "stars", "hands", "mihrab", "clock", "door")
+                raw_icon = default_icons[idx % len(default_icons)]
+            scene_obj["icon"] = raw_icon
+            scene_obj["badge"] = str(sc.get("badge") or f"{idx + 1:02d}").strip()
+
+            for sk in ("source", "arabic", "arabicMeaning", "statPrefix", "statSuffix", "statLabel"):
+                sval = str(sc.get(sk) or "").strip()
+                if sval:
+                    scene_obj[sk] = sval
+            if sc.get("statValue") is not None:
+                try:
+                    scene_obj["statValue"] = float(sc["statValue"])
+                except (TypeError, ValueError):
+                    pass
         out["scenes"].append(scene_obj)
     return out
 
 
 def is_news_request(request: dict[str, Any] | None) -> bool:
     return str((request or {}).get("contentMode") or "").strip().lower() == "news"
+
+
+def is_sacred_request(request: dict[str, Any] | None) -> bool:
+    return str((request or {}).get("contentMode") or "").strip().lower() == "sacred"
+
+
+def _resolve_sacred_sky_mode(request: dict[str, Any] | None, script: dict[str, Any] | None = None) -> str:
+    candidates = [
+        (script or {}).get("skyMode"),
+        (request or {}).get("skyMode"),
+    ]
+    style_id = str((request or {}).get("styleId") or "").strip().lower()
+    if style_id.startswith("sacred-"):
+        candidates.append(style_id.split("sacred-", 1)[1])
+    for cand in candidates:
+        val = str(cand or "").strip().lower()
+        if val in SACRED_SKY_MODES:
+            return val
+    return "night"
 
 
 def build_news_research_prompt(
@@ -1148,13 +1210,15 @@ def ensure_fresh_news(job_dir: Path, research_md: str, topic: str, duration_sec:
     return research_md
 
 
-def build_research_prompt(topic: str, duration_sec: int, notes: str = "") -> str:
+def build_research_prompt(topic: str, duration_sec: int, notes: str = "", *, sacred: bool = False) -> str:
     extra = f"\nรายละเอียดเพิ่มเติมจากผู้ใช้: {notes}\n" if notes else ""
     religious_note = ""
-    if is_religious_topic(topic, notes):
+    if sacred or is_religious_topic(topic, notes):
         religious_note = (
-            "\nกติกาเพิ่มเติมสำหรับเนื้อหาศาสนา:\n"
-            "- ระบุแหล่งอ้างอิงให้ชัดเจน (เช่น บันทึกโดยบุคอรี/มุสลิม พร้อมหมายเลขที่ตรวจสอบได้จริง หรือซูเราะฮ์และอายะฮ์)\n"
+            "\nกติกาเพิ่มเติมสำหรับเนื้อหาศาสนาอิสลาม (สำคัญมาก):\n"
+            "- ใช้เฉพาะหะดีษเศาะฮีหฺ (Sahih) หรือหะซัน (Hasan) จากตำรามาตรฐาน (บุคอรี, มุสลิม, ติรมิซี, อบูดาวูด, อันนะซาอี, อิบนุมาญะฮ์) หรืออายะฮ์อัลกุรอานเท่านั้น ห้ามใช้หะดีษเฎาะอีฟหรือเรื่องเล่าไม่มีสายรายงาน\n"
+            "- ระบุแหล่งอ้างอิงให้ชัดเจน (เช่น บันทึกโดย บุคอรี 6406 · มุสลิม 2694 หรือ อัลกุรอาน ซูเราะฮ์... อายะฮ์...)\n"
+            "- ให้ตัวบทภาษาอาหรับสั้นๆ ที่สำคัญพร้อมสระตัชกีลครบถ้วน และคำแปลภาษาไทยที่ถูกต้องแม่นยำ\n"
             "- ห้ามแต่งหรือเดาหมายเลขหะดีษ/อายะฮ์เอง หากไม่แน่ใจหมายเลขให้ระบุว่า \"มีรายงานในหะดีษ\" โดยไม่ต้องใส่ตัวเลข\n"
             "- แยกหลักฐานแต่ละประเด็นให้ชัดเจน ไม่นำหลายหะดีษมาปะปนกัน และไม่ใส่ตัวเลข/สถิติที่ไม่มีแหล่งยืนยัน\n"
         )
@@ -1181,6 +1245,8 @@ def build_script_prompt(
     retry_errors: list[str] | None = None,
     previous_output: str | None = None,
     news: bool = False,
+    sacred: bool = False,
+    sky_mode: str = "night",
 ) -> str:
     tokens = preset.get("tokens") or {}
     family = tokens.get("family", "glow-world")
@@ -1194,9 +1260,81 @@ def build_script_prompt(
     per_scene_chars = max(25, int(round(total_chars / max(1, scene_count))))
     max_per_scene_chars = max(per_scene_chars + 5, int(round(max_total_chars / max(1, scene_count))))
     extra = f"\nคำสั่งเพิ่มเติมจากผู้ใช้: {notes}\n" if notes else ""
-    religious = is_religious_topic(topic, notes)
+    religious = sacred or is_religious_topic(topic, notes)
     example_tts_style = "religious" if religious else ("gravitas" if news else "storytelling")
     min_news_chars = int(round(total_chars * 0.80))
+
+    retry_block = ""
+    if retry_errors:
+        retry_block = (
+            "\n⚠️ คำตอบรอบก่อนไม่ผ่านการตรวจสอบ กรุณาแก้ไขข้อผิดพลาดต่อไปนี้ทั้งหมด:\n"
+            + "\n".join(f"- {e}" for e in retry_errors)
+            + "\n"
+        )
+        if previous_output:
+            retry_block += f"\nผลลัพธ์รอบก่อน:\n{previous_output[:16000]}\n"
+
+    if sacred:
+        sacred_scene_count = max(5, min(7, scene_count))
+        sacred_per_scene = max(35, int(round(total_chars / sacred_scene_count)))
+        sacred_max_per_scene = max(sacred_per_scene + 10, int(round(max_total_chars / sacred_scene_count)))
+        return (
+            "คุณคือนักเขียนบทวิดีโอสั้นอิสลามแนวสารคดีจิตวิญญาณ (9:16 1080x1920) สำหรับเทมเพลต SacredStoryReel (แนวคลิปหนึ่งในสามสุดท้ายของค่ำคืน)\n"
+            f'หัวข้อ: "{topic}"\n'
+            f"บรรยากาศท้องฟ้า (skyMode): {sky_mode}\n"
+            f"ความยาวเป้าหมาย: {duration_sec} วินาที | จำนวนซีนที่ต้องเขียน: {sacred_scene_count} ซีน\n"
+            "งบความยาวบทพากย์ (narration) — กฎเหล็กห้ามเกินเด็ดขาด:\n"
+            f"- เป้าหมาย narration รวมทุกซีน: ประมาณ {total_chars} ตัวอักษร (ขีดจำกัดสูงสุดเด็ดขาด: ห้ามเกิน {max_total_chars} ตัวอักษร)\n"
+            f"- ความยาวต่อซีน: เฉลี่ยซีนละ ~{sacred_per_scene} ตัวอักษร (ไม่เกิน {sacred_max_per_scene} ตัวอักษร)\n"
+            f"{extra}"
+            f"\n=== ข้อมูลจากการค้นคว้า (research.md) ===\n{research_md[:8000]}\n"
+            f"{retry_block}\n"
+            "=== กติกาเฉพาะ SacredStoryReel (ต้องปฏิบัติตามทุกข้อ) ===\n"
+            "1. โครงเรื่อง 1 ซีนต่อ 1 ประเด็น: ซีนเปิด (kind='hook') -> บริบท/ความหมาย (kind='meaning' หรือ 'icon' หรือ 'stat') -> หลักฐานหะดีษ/อัลกุรอาน (kind='evidence') -> แนวทางปฏิบัติ (kind='reflection') -> ซีนปิด (kind='cta')\n"
+            "2. ใช้เฉพาะหะดีษเศาะฮีหฺ/หะซัน หรืออัลกุรอานที่ตรวจสอบได้จาก research.md เท่านั้น ห้ามแต่งเลขหะดีษหรืออายะฮ์เองเด็ดขาด\n"
+            "3. ซีนหลักฐาน (kind='evidence') ต้องใส่ field \"source\" (เช่น 'บันทึกโดย บุคอรี 6406 · มุสลิม 2694'), \"arabic\" (ตัวบทอาหรับแท้พร้อมสระตัชกีล), และ \"arabicMeaning\" (คำแปลไทย)\n"
+            "4. ซีนปิด (kind='cta') ให้จบด้วย \"วัลลอฮุอะอฺลัม\" และใส่ \"arabic\": \"وَاللَّهُ أَعْلَمُ\", \"arabicMeaning\": \"“และอัลลอฮ์ ﷻ ทรงรู้ดียิ่ง”\"\n"
+            "5. ห้ามวาดหรือเอ่ยถึงภาพใบหน้ามนุษย์/นบี ห้ามโทนสยองขวัญ/ลึกลับ ห้ามกระซิบหรือ ASMR ใช้ระดับเสียงปกติชัดเจนตั้งแต่คำแรก\n"
+            "6. ใช้คำไทยให้สม่ำเสมอ: อัลลอฮ์ ﷻ, ศ็อลลัลลอฮุอะลัยฮิวะซัลลัม (หรือ ﷺ), ร็อกอะฮ์, เศาะดะเกาะฮ์\n"
+            "7. ซับไตเติล (subtitles) แต่ละท่อนต้องไม่เกิน 18 ตัวอักษรไทย ตัดแบ่งตามขอบคำ/วลี ครอบคลุมบทพูดทั้งซีน\n\n"
+            "=== กติการูปแบบ JSON ที่ต้องตอบ ===\n"
+            "ตอบเป็น JSON object เดียวเท่านั้น (ใส่ใน ```json ... ``` ได้) ห้ามมีข้อความอธิบายอื่น โครงสร้าง:\n"
+            "{\n"
+            '  "title": "ชื่อคลิปภาษาไทยสุภาพและชวนคิด",\n'
+            f'  "skyMode": "{sky_mode}",\n'
+            '  "fps": 30,\n'
+            '  "width": 1080,\n'
+            '  "height": 1920,\n'
+            '  "voice": "gemini:Charon",\n'
+            '  "ttsModel": "gemini-2.5-flash-preview-tts",\n'
+            '  "ttsStyle": "religious",\n'
+            f'  "ttsPrompt": {json.dumps(RELIGIOUS_TTS_PROMPT, ensure_ascii=False)},\n'
+            '  "masterPreset": "light",\n'
+            '  "speed": 1.05,\n'
+            '  "leadInSec": 0.4,\n'
+            '  "holdEndSec": 1.8,\n'
+            '  "scenes": [\n'
+            "    {\n"
+            '      "id": "s1_hook",\n'
+            f'      "kind": "{" | ".join(SACRED_KINDS)}",\n'
+            f'      "icon": "{" | ".join(SACRED_ICONS)}",\n'
+            '      "badge": "01",\n'
+            '      "title": "หัวข้อบนจอสั้นกระชับตรงเสียงพูด",\n'
+            '      "subtitle": "คำขยาย 1 บรรทัด",\n'
+            '      "highlight": "คำเด่นที่จะไล่สีทอง",\n'
+            '      "source": "แหล่งอ้างอิง (ใส่ในซีนหลักฐานและซีนปิด)",\n'
+            '      "arabic": "ตัวบทอาหรับพร้อมตัชกีล (ใส่ในซีนหลักฐาน/ซีนปิด ถ้าไม่มีให้ละเว้น)",\n'
+            '      "arabicMeaning": "คำแปลไทยของตัวบทอาหรับ",\n'
+            '      "narration": "บทพากย์ภาษาไทยสุภาพ สำรวม เต็มเสียง",\n'
+            '      "narrationPhonetic": "คำอ่านภาษาไทยที่ชัดเจนสำหรับคำทับศัพท์อาหรับ",\n'
+            '      "padAfterSec": 0.5,\n'
+            '      "subtitles": [{"text": "ไม่เกิน 18 ตัวอักษร", "highlight": "คำเน้น"}],\n'
+            '      "sfx": [{"name": "riser", "offsetSec": 0.0, "volume": 0.18}, {"name": "shimmer", "offsetSec": 2.6, "volume": 0.22}]\n'
+            "    }\n"
+            "  ]\n"
+            "}\n"
+            f"sfx.name ต้องเลือกจากรายการนี้เท่านั้น: {', '.join(VALID_SFX)}"
+        )
 
     clarity_rules = (
         "\n=== กติกาความชัดเจนของเนื้อหา ===\n"
@@ -1230,16 +1368,6 @@ def build_script_prompt(
             "- [เฉพาะเนื้อหาศาสนา] ใช้น้ำเสียงและภาษาที่สุภาพ สำรวม ให้เกียรติ ไม่เร้าอารมณ์เกินจริง และไม่ทำโทนลึกลับหรือน่ากลัว (horror)\n"
             "- [เฉพาะเนื้อหาศาสนา] ใช้เสียงผู้ชาย (\"voice\": \"gemini:Charon\") และ \"ttsStyle\": \"religious\" พูดด้วยระดับเสียงปกติชัดเจนตั้งแต่คำแรก\n"
         )
-
-    retry_block = ""
-    if retry_errors:
-        retry_block = (
-            "\n⚠️ คำตอบรอบก่อนไม่ผ่านการตรวจสอบ กรุณาแก้ไขข้อผิดพลาดต่อไปนี้ทั้งหมด:\n"
-            + "\n".join(f"- {e}" for e in retry_errors)
-            + "\n"
-        )
-        if previous_output:
-            retry_block += f"\nผลลัพธ์รอบก่อน:\n{previous_output[:16000]}\n"
 
     return (
         "คุณคือนักเขียนบทวิดีโอสั้นแนวตั้ง (9:16 1080x1920) มืออาชีพภาษาไทย\n"
@@ -1360,6 +1488,8 @@ def stage_draft(job_dir: Path) -> dict[str, Any]:
     topic = str(request["topic"]).strip()
     style_id = str(request.get("styleId") or "look-1").strip()
     news = is_news_request(request)
+    sacred = is_sacred_request(request)
+    sky_mode = _resolve_sacred_sky_mode(request)
     max_dur_allowed = 300 if news else 180
     try:
         duration_sec = clamp(int(round(float(request.get("durationSec") or 30))), 12, max_dur_allowed)
@@ -1369,7 +1499,12 @@ def stage_draft(job_dir: Path) -> dict[str, Any]:
 
     preset = get_style_preset(style_id)
     # News: keep 14 scenes (intro + 6 stories * 2 scenes + outro) so each story gets ~30-35s of rich detail
-    scene_count = (14 if duration_sec >= 140 else clamp(round(duration_sec / 11.0), 6, 14)) if news else clamp(round(duration_sec / 4.5), 3, 14)
+    if news:
+        scene_count = 14 if duration_sec >= 140 else clamp(round(duration_sec / 11.0), 6, 14)
+    elif sacred:
+        scene_count = clamp(round(duration_sec / 7.0), 5, 7)
+    else:
+        scene_count = clamp(round(duration_sec / 4.5), 3, 14)
 
     # (a) Researching
     append_log(job_dir, f"Stage draft: researching topic='{topic}' styleId='{style_id}' durationSec={duration_sec}")
@@ -1391,7 +1526,7 @@ def stage_draft(job_dir: Path) -> dict[str, Any]:
     research_prompt = (
         build_news_research_prompt(topic, duration_sec, notes, story_date)
         if news
-        else build_research_prompt(topic, duration_sec, notes)
+        else build_research_prompt(topic, duration_sec, notes, sacred=sacred)
     )
     research_md, research_model = run_agy_with_fallback(job_dir, research_prompt, timeout=420 if news else 180)
     if news and story_date:
@@ -1401,7 +1536,17 @@ def stage_draft(job_dir: Path) -> dict[str, Any]:
 
     # (b) Scripting
     write_status(job_dir, status="scripting", stage="scripting", progress=15, researchModel=research_model)
-    script_prompt = build_script_prompt(topic, research_md, preset, duration_sec, scene_count, notes, news=news)
+    script_prompt = build_script_prompt(
+        topic,
+        research_md,
+        preset,
+        duration_sec,
+        scene_count,
+        notes,
+        news=news,
+        sacred=sacred,
+        sky_mode=sky_mode,
+    )
     raw_script_text, script_model = run_agy_with_fallback(job_dir, script_prompt, timeout=300 if news else 180)
 
     parsed: dict[str, Any] | None = None
@@ -1454,6 +1599,8 @@ def stage_draft(job_dir: Path) -> dict[str, Any]:
             retry_errors=val_errors,
             previous_output=prev_for_repair,
             news=news,
+            sacred=sacred,
+            sky_mode=sky_mode,
         )
         repaired_text, script_model = run_agy_with_fallback(job_dir, repair_prompt, timeout=300 if news else 180)
         try:
@@ -1982,6 +2129,7 @@ def build_props(
     request: dict[str, Any],
 ) -> Path:
     """Merge timeline.json (frames/cues) with script.json visual fields + style tokens."""
+    sacred = is_sacred_request(request)
     style_id = str(request.get("styleId") or "look-1").strip()
     preset = get_style_preset(style_id)
     tokens = preset.get("tokens") or {}
@@ -2013,6 +2161,14 @@ def build_props(
             "highlight",
             "direction",
             "media",
+            "kind",
+            "source",
+            "arabic",
+            "arabicMeaning",
+            "statValue",
+            "statPrefix",
+            "statSuffix",
+            "statLabel",
         ):
             if k in sc_src and sc_src[k] is not None:
                 merged[k] = sc_src[k]
@@ -2031,45 +2187,64 @@ def build_props(
                 else it
                 for i, it in enumerate(merged["steps"], 1)
             ]
-        art = scene_art_for(job_dir, str(merged.get("id") or ""))
-        if art:
-            if isinstance(art.get("src"), str):
-                art["src"] = _trim_scene_art_png(art["src"])
-            merged["art"] = art
-        else:
-            merged.pop("art", None)
-        vec = scene_vector_for(
-            job_dir,
-            str(merged.get("id") or ""),
-            palette=tokens.get("palette") if isinstance(tokens, dict) else None,
-        )
-        if vec:
-            merged["vector"] = vec
-        else:
-            merged.pop("vector", None)
+        if not sacred:
+            art = scene_art_for(job_dir, str(merged.get("id") or ""))
+            if art:
+                if isinstance(art.get("src"), str):
+                    art["src"] = _trim_scene_art_png(art["src"])
+                merged["art"] = art
+            else:
+                merged.pop("art", None)
+            vec = scene_vector_for(
+                job_dir,
+                str(merged.get("id") or ""),
+                palette=tokens.get("palette") if isinstance(tokens, dict) else None,
+            )
+            if vec:
+                merged["vector"] = vec
+            else:
+                merged.pop("vector", None)
         merged_scenes.append(merged)
 
     fps = int(timeline.get("fps") or script.get("fps") or 30)
     total_sec = float(timeline.get("totalSec") or 20.0)
     total_frames = int(timeline.get("totalFrames") or max(90, round(total_sec * fps)))
 
-    props = {
-        "title": str(script.get("title") or timeline.get("title") or ""),
-        "fps": fps,
-        "width": int(timeline.get("width") or script.get("width") or 1080),
-        "height": int(timeline.get("height") or script.get("height") or 1920),
-        "totalSec": total_sec,
-        "totalFrames": total_frames,
-        "styleId": style_id,
-        "styleName": preset.get("thName") or preset.get("enName") or style_id,
-        "tokens": tokens,
-        "style": tokens,
-        "scenes": merged_scenes,
-        "cues": timeline.get("cues") or [],
-    }
+    if sacred:
+        sky_mode = _resolve_sacred_sky_mode(request, script)
+        props: dict[str, Any] = {
+            "title": str(script.get("title") or timeline.get("title") or ""),
+            "fps": fps,
+            "width": int(timeline.get("width") or script.get("width") or 1080),
+            "height": int(timeline.get("height") or script.get("height") or 1920),
+            "totalSec": total_sec,
+            "totalFrames": total_frames,
+            "skyMode": sky_mode,
+            "scenes": merged_scenes,
+            "cues": timeline.get("cues") or [],
+        }
+    else:
+        props = {
+            "title": str(script.get("title") or timeline.get("title") or ""),
+            "fps": fps,
+            "width": int(timeline.get("width") or script.get("width") or 1080),
+            "height": int(timeline.get("height") or script.get("height") or 1920),
+            "totalSec": total_sec,
+            "totalFrames": total_frames,
+            "styleId": style_id,
+            "styleName": preset.get("thName") or preset.get("enName") or style_id,
+            "tokens": tokens,
+            "style": tokens,
+            "scenes": merged_scenes,
+            "cues": timeline.get("cues") or [],
+        }
     props_path = job_dir / "props.json"
     atomic_write_json(props_path, props)
-    append_log(job_dir, f"Built props.json: totalFrames={total_frames} fps={fps} scenes={len(merged_scenes)} style={style_id}")
+    append_log(
+        job_dir,
+        f"Built props.json: totalFrames={total_frames} fps={fps} scenes={len(merged_scenes)} "
+        f"mode={'sacred' if sacred else 'studio'} style={style_id}",
+    )
     return props_path
 
 
@@ -2081,13 +2256,19 @@ def _extract_tag_value(text: str, prefix: str) -> str:
     return ""
 
 
-def run_render_stage(job_dir: Path, props_path: Path, out_mp4: Path) -> str:
-    """Run motion-studio render StudioEngine, stream % progress (40..85), and record [render-node]."""
+def run_render_stage(
+    job_dir: Path,
+    props_path: Path,
+    out_mp4: Path,
+    *,
+    composition: str = "StudioEngine",
+) -> str:
+    """Run motion-studio render <composition>, stream % progress (40..85), and record [render-node]."""
     write_status(job_dir, status="rendering", stage="rendering", progress=40, message="กำลังส่งงานเรนเดอร์ไปยังเครื่องลูกข่าย...")
     cmd = [
         MOTION_STUDIO_BIN,
         "render",
-        "StudioEngine",
+        composition,
         "-o",
         str(out_mp4),
         "--props",
@@ -2527,9 +2708,13 @@ def stage_build(
     if not ok:
         raise ValueError(f"ไฟล์ script.json ไม่ถูกต้อง: {'; '.join(errs)}")
 
+    sacred = is_sacred_request(request)
     style_id = str(request.get("styleId") or "look-1").strip()
     preset = get_style_preset(style_id)
-    bgm = str(request.get("bgm") or preset.get("defaultBgm") or "warm_tech").strip()
+    bgm = str(request.get("bgm") or preset.get("defaultBgm") or ("dawn_ambient" if sacred else "warm_tech")).strip()
+    if sacred and bgm != "none":
+        bgm = "dawn_ambient"
+    composition = "SacredStoryReel" if sacred else "StudioEngine"
     slug = safe_slug(job_dir.name)
     title = str(script.get("title") or request.get("topic") or job_dir.name)
 
@@ -2539,11 +2724,12 @@ def stage_build(
         if not as_new_version:
             script, timeline = maybe_shorten_after_tts(job_dir, script, timeline, request)
         timeline_path = job_dir / "work" / "timeline.json"
-        if request.get("newsMedia") and not as_new_version:
+        if request.get("newsMedia") and not as_new_version and not sacred:
             run_news_media_step(job_dir, script, request)
-        art_script = {**script, "scenes": [s for s in script.get("scenes") or [] if not (isinstance(s, dict) and s.get("media"))]}
-        run_scene_art_step(job_dir, art_script, request)
-        run_scene_vector_step(job_dir, art_script, request)
+        if not sacred:
+            art_script = {**script, "scenes": [s for s in script.get("scenes") or [] if not (isinstance(s, dict) and s.get("media"))]}
+            run_scene_art_step(job_dir, art_script, request)
+            run_scene_vector_step(job_dir, art_script, request)
         props_path = build_props(job_dir, script, timeline, request)
 
         delta = credit_ledger.summarize_ledger_slice(ledger_start)
@@ -2601,7 +2787,7 @@ def stage_build(
             render_node = str(prev_job.get("renderNode") or "")
             append_log(job_dir, f"[resume] reuse {render_mp4.name} (skip render)")
         else:
-            render_node = run_render_stage(job_dir, props_path, render_mp4)
+            render_node = run_render_stage(job_dir, props_path, render_mp4, composition=composition)
         if resume and _resume_output_ok(final_mp4, newer_than=render_mp4.stat().st_mtime, video=True):
             mix_node = str(prev_job.get("mixNode") or "")
             append_log(job_dir, f"[resume] reuse {final_mp4.name} (skip mix)")

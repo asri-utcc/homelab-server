@@ -42,6 +42,12 @@
     socialQueue: [],
     socialCalendar: [],
     socialDrafts: {}, // { [jobId]: { [platform]: { title, caption } } }
+    topicQueue: null,
+    topicQueueCount: null,
+    topicSlot: 'history',
+    topicSubTab: 'queue',
+    topicRefilling: false,
+    editingTopic: null,
     pollTimer: null,
     learnTimer: null,
   };
@@ -234,6 +240,7 @@
       b.classList.toggle('is-active', b.dataset.view === view);
     });
     if (view === 'floor') renderFloor();
+    if (view === 'topics') loadTopicQueue();
     if (view === 'order') renderOrderStyles();
     if (view === 'qc') loadQCJob(state.qcJobId);
     if (view === 'social') loadSocialHub();
@@ -346,6 +353,9 @@
       state.jobs = Array.isArray(data.jobs) ? data.jobs : [];
       state.lines = Array.isArray(data.lines) ? data.lines : [];
       state.analytics = data.analytics || null;
+      if (typeof data.topicQueueCount === 'number') {
+        state.topicQueueCount = data.topicQueueCount;
+      }
       if (data.prefs && Array.isArray(data.prefs.favoriteStyles)) {
         state.favoriteStyles = new Set(data.prefs.favoriteStyles);
       }
@@ -407,9 +417,13 @@
     $('cnt-ready').textContent = c.ready;
     if ($('cnt-kept')) $('cnt-kept').textContent = c.kept;
     $('rail-floor-cnt').textContent = state.jobs.length;
+    if ($('rail-topics-cnt')) {
+      const tCnt = state.topicQueue?.totalQueued ?? state.topicQueueCount;
+      $('rail-topics-cnt').textContent = typeof tCnt === 'number' ? tCnt : '40';
+    }
     $('rail-qc-cnt').textContent = c.qc + c.script;
     $('rail-social-cnt').textContent = c.ready;
-    $('rail-lines-cnt').textContent = state.lines.length || 3;
+    $('rail-lines-cnt').textContent = state.lines.length || 5;
   }
 
   $('btn-retry-factory-api').addEventListener('click', () => refreshFactoryState(false));
@@ -2049,6 +2063,11 @@
       lineModal.classList.add('hidden');
       return;
     }
+    const topicModal = $('topic-edit-modal');
+    if (topicModal && !topicModal.classList.contains('hidden')) {
+      topicModal.classList.add('hidden');
+      return;
+    }
     const drawer = $('drawer-backdrop');
     if (drawer && !drawer.classList.contains('hidden')) {
       closeDrawer();
@@ -2060,10 +2079,390 @@
     }
   });
 
+  // ── 1.5 TOPIC QUEUE BOARD (OPT-OUT QUEUE) ──────────────────────────────────
+  const TOPIC_SLOTS_FALLBACK = {
+    tech: { slot: 'tech', label: 'เทคโนโลยี', emoji: '💻', scheduleTime: '12:00 น.' },
+    health: { slot: 'health', label: 'สุขภาพ', emoji: '💚', scheduleTime: '17:00 น.' },
+    history: { slot: 'history', label: 'ประวัติศาสตร์น่ารู้', emoji: '🏛️', scheduleTime: '22:00 น.' },
+    islamic: { slot: 'islamic', label: 'ศาสนาอิสลาม', emoji: '🌙', scheduleTime: '00:00 น.' },
+  };
+
+  async function loadTopicQueue(showLoading = false) {
+    const listEl = $('topic-board-list');
+    if (showLoading && listEl) {
+      listEl.innerHTML = `<div class="panel sub-muted">กำลังโหลดคิวหัวข้อ...</div>`;
+    }
+    try {
+      const data = await apiFetch('/api/video-studio/factory/topics');
+      state.topicQueue = data;
+      state.topicQueueCount = data.totalQueued;
+      updateCounters();
+      renderTopicBoard();
+    } catch (e) {
+      if (listEl) {
+        listEl.innerHTML = `<div class="panel"><div style="color:var(--rose);">โหลดบอร์ดคิวหัวข้อไม่สำเร็จ: ${esc(e.message)}</div></div>`;
+      }
+    }
+  }
+
+  function renderTopicBoard() {
+    const q = state.topicQueue;
+    const listEl = $('topic-board-list');
+    const tabsEl = $('topic-slot-tabs');
+    if (!q || !listEl || !tabsEl) return;
+
+    const order = Array.isArray(q.slotsOrder) ? q.slotsOrder : ['tech', 'health', 'history', 'islamic'];
+    const metaMap = q.slotsMeta || TOPIC_SLOTS_FALLBACK;
+    if (!order.includes(state.topicSlot)) state.topicSlot = order[0];
+
+    tabsEl.innerHTML = order.map((s) => {
+      const m = metaMap[s] || TOPIC_SLOTS_FALLBACK[s] || { label: s, emoji: '📌', scheduleTime: '' };
+      const cnt = (q.slots?.[s] || []).length;
+      const target = q.targetPerSlot || 10;
+      return `
+        <button type="button" class="topic-slot-tab ${state.topicSlot === s ? 'is-active' : ''}" data-topic-slot="${esc(s)}">
+          <span>${esc(m.emoji)}</span>
+          <span>${esc(m.label)}</span>
+          <span class="sub-muted mono" style="font-size:11px;">${esc(m.scheduleTime || '')}</span>
+          <span class="topic-slot-count">${cnt}/${target}</span>
+        </button>
+      `;
+    }).join('');
+
+    tabsEl.querySelectorAll('[data-topic-slot]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.topicSlot = btn.dataset.topicSlot;
+        renderTopicBoard();
+      });
+    });
+
+    const curQueue = q.slots?.[state.topicSlot] || [];
+    const curRejected = (q.rejected || []).filter((it) => !it.slot || it.slot === state.topicSlot);
+    const curUsed = (q.used || []).filter((it) => !it.slot || it.slot === state.topicSlot);
+
+    if ($('topic-sub-q-cnt')) $('topic-sub-q-cnt').textContent = curQueue.length;
+    if ($('topic-sub-rej-cnt')) $('topic-sub-rej-cnt').textContent = curRejected.length;
+    if ($('topic-sub-used-cnt')) $('topic-sub-used-cnt').textContent = curUsed.length;
+
+    document.querySelectorAll('#topic-sub-tabs [data-topic-sub]').forEach((b) => {
+      b.classList.toggle('is-active', b.dataset.topicSub === state.topicSubTab);
+    });
+
+    if (state.topicSubTab === 'queue') {
+      if (!curQueue.length) {
+        listEl.innerHTML = `
+          <div class="panel" style="text-align:center;padding:24px;">
+            <div style="font-size:14px;font-weight:700;">ยังไม่มีหัวข้อในแถวหมวดนี้</div>
+            <div class="sub-muted" style="margin:6px 0 12px;">กดปุ่ม "✨ AI เติมหมวดนี้ให้ครบ 10" หรือ "+ เพิ่มหัวข้อเอง" ได้เลยค่ะ</div>
+            <button type="button" class="btn btn-cyan btn-sm" id="btn-empty-refill">✨ เติมให้ครบ 10 ทันที</button>
+          </div>
+        `;
+        if ($('btn-empty-refill')) $('btn-empty-refill').onclick = () => refillTopicSlot(state.topicSlot);
+        return;
+      }
+      listEl.innerHTML = curQueue.map((item, idx) => {
+        const isNext = idx === 0;
+        const skyBadge = item.skyMode ? `<span class="badge cyan">🌌 ${esc(item.skyMode)}</span>` : '';
+        const originBadge = item.origin === 'manual'
+          ? '<span class="badge emerald">✍️ เพิ่มเอง</span>'
+          : (String(item.origin || '').startsWith('agy:') ? `<span class="badge">🤖 AI</span>` : `<span class="badge">📚 คัดสรร</span>`);
+        const tagsHtml = (item.tags || []).slice(0, 6).map((t) => `<span class="badge">#${esc(t)}</span>`).join('');
+        return `
+          <article class="topic-card ${isNext ? 'is-next' : ''}" data-topic-id="${esc(item.id)}">
+            <div class="topic-card-head">
+              <div>
+                <div class="topic-rank-wrap">
+                  <span class="topic-rank-badge">#${idx + 1}</span>
+                  ${isNext ? '<span class="badge amber">⏭️ คิวถัดไปที่จะผลิต (ผ่านอัตโนมัติ)</span>' : '<span class="badge emerald">✔️ รอคิว (ผ่านอัตโนมัติ)</span>'}
+                  ${item.pinned ? '<span class="badge cyan">📌 ปักหมุด</span>' : ''}
+                  ${skyBadge}
+                  ${originBadge}
+                </div>
+                <div class="topic-title-main" style="margin-top:6px;">${esc(item.topic)}</div>
+                <div class="topic-yt-line">📺 ${esc(item.ytTitle || item.topic)}</div>
+              </div>
+              <div class="topic-actions">
+                ${!isNext ? `<button type="button" class="btn btn-xs btn-amber" data-t-promote="${esc(item.id)}" title="ดันขึ้น #1">⬆️ คิวแรก</button>` : ''}
+                ${idx > 0 ? `<button type="button" class="btn btn-xs" data-t-move="${esc(item.id)}" data-dir="up" title="เลื่อนขึ้น">↑</button>` : ''}
+                ${idx < curQueue.length - 1 ? `<button type="button" class="btn btn-xs" data-t-move="${esc(item.id)}" data-dir="down" title="เลื่อนลง">↓</button>` : ''}
+                <button type="button" class="btn btn-xs" data-t-edit="${esc(item.id)}">✏️ แก้ไข</button>
+                <button type="button" class="btn btn-xs btn-rose" data-t-reject="${esc(item.id)}">❌ คัดออก</button>
+              </div>
+            </div>
+            <div class="topic-summary-box">
+              <div class="sub-muted" style="font-size:11px;margin-bottom:2px;">📝 คำอธิบายสั้นๆ (ส่งต่อให้ AI เล่าทำคลิปเมื่อถึงคิว):</div>
+              <div>${esc(item.summary || item.angle || item.topic)}</div>
+            </div>
+            <div class="topic-meta-row">
+              ${item.source ? `<span class="topic-source-pill">📖 แหล่งอ้างอิง: ${esc(item.source)}</span>` : ''}
+              ${tagsHtml}
+            </div>
+          </article>
+        `;
+      }).join('');
+
+      listEl.querySelectorAll('[data-t-reject]').forEach((b) => {
+        b.addEventListener('click', () => rejectTopicItem(state.topicSlot, b.dataset.tReject));
+      });
+      listEl.querySelectorAll('[data-t-promote]').forEach((b) => {
+        b.addEventListener('click', () => promoteTopicItem(state.topicSlot, b.dataset.tPromote));
+      });
+      listEl.querySelectorAll('[data-t-move]').forEach((b) => {
+        b.addEventListener('click', () => moveTopicItem(state.topicSlot, b.dataset.tMove, b.dataset.dir));
+      });
+      listEl.querySelectorAll('[data-t-edit]').forEach((b) => {
+        b.addEventListener('click', () => openTopicModal(state.topicSlot, b.dataset.tEdit));
+      });
+      return;
+    }
+
+    if (state.topicSubTab === 'rejected') {
+      if (!curRejected.length) {
+        listEl.innerHTML = `<div class="panel sub-muted">ยังไม่มีหัวข้อที่คัดออกในหมวดนี้ค่ะ</div>`;
+        return;
+      }
+      listEl.innerHTML = curRejected.map((item) => `
+        <article class="topic-card">
+          <div class="topic-card-head">
+            <div>
+              <div class="topic-rank-wrap">
+                <span class="badge rose">🗑️ คัดออกแล้ว (กันซ้ำอัตโนมัติ)</span>
+                <span class="sub-muted mono" style="font-size:11px;">${esc(fmtDateTime(item.rejectedAt))}</span>
+              </div>
+              <div class="topic-title-main" style="margin-top:6px;">${esc(item.topic)}</div>
+            </div>
+            <div class="topic-actions">
+              <button type="button" class="btn btn-xs btn-emerald" data-t-restore="${esc(item.id)}">↩ กู้คืนเข้าแถว</button>
+            </div>
+          </div>
+          <div class="topic-summary-box">${esc(item.summary || item.angle || '')}</div>
+        </article>
+      `).join('');
+      listEl.querySelectorAll('[data-t-restore]').forEach((b) => {
+        b.addEventListener('click', () => restoreTopicItem(b.dataset.tRestore));
+      });
+      return;
+    }
+
+    // used tab
+    if (!curUsed.length) {
+      listEl.innerHTML = `<div class="panel sub-muted">ยังไม่มีประวัติหัวข้อที่ทำคลิปจากคิวในหมวดนี้ค่ะ</div>`;
+      return;
+    }
+    listEl.innerHTML = curUsed.map((item) => `
+      <article class="topic-card">
+        <div class="topic-card-head">
+          <div>
+            <div class="topic-rank-wrap">
+              <span class="badge emerald">✅ ทำคลิปแล้ว</span>
+              <span class="mono sub-muted" style="font-size:11px;">${esc(item.jobId || '')} · ${esc(fmtDateTime(item.usedAt))}</span>
+            </div>
+            <div class="topic-title-main" style="margin-top:6px;">${esc(item.topic)}</div>
+          </div>
+          <div class="topic-actions">
+            ${item.youtubeUrl ? `<a href="${esc(item.youtubeUrl)}" target="_blank" class="btn btn-xs btn-cyan">📺 YouTube ↗</a>` : ''}
+            ${item.facebookUrl ? `<a href="${esc(item.facebookUrl)}" target="_blank" class="btn btn-xs btn-violet">📘 FB Reel ↗</a>` : ''}
+          </div>
+        </div>
+        <div class="topic-summary-box">${esc(item.summary || '')}</div>
+      </article>
+    `).join('');
+  }
+
+  async function rejectTopicItem(slot, id) {
+    try {
+      const data = await apiFetch(`/api/video-studio/factory/topics/${encodeURIComponent(slot)}/${encodeURIComponent(id)}/reject`, {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
+      state.topicQueue = data;
+      state.topicQueueCount = data.totalQueued;
+      updateCounters();
+      renderTopicBoard();
+      toast('❌ คัดหัวข้อออกจากแถวแล้ว (จะไม่เสนอซ้ำอีก)', 'warn');
+    } catch (e) {
+      toast(`คัดออกไม่สำเร็จ: ${e.message}`, 'err');
+    }
+  }
+
+  async function restoreTopicItem(id) {
+    try {
+      const data = await apiFetch(`/api/video-studio/factory/topics/restore/${encodeURIComponent(id)}`, {
+        method: 'POST',
+      });
+      state.topicQueue = data;
+      state.topicQueueCount = data.totalQueued;
+      updateCounters();
+      renderTopicBoard();
+      toast('↩ กู้คืนหัวข้อกลับเข้าท้ายแถวแล้วค่ะ', 'ok');
+    } catch (e) {
+      toast(`กู้คืนไม่สำเร็จ: ${e.message}`, 'err');
+    }
+  }
+
+  async function promoteTopicItem(slot, id) {
+    try {
+      const data = await apiFetch(`/api/video-studio/factory/topics/${encodeURIComponent(slot)}/${encodeURIComponent(id)}/promote`, {
+        method: 'POST',
+      });
+      state.topicQueue = data;
+      renderTopicBoard();
+      toast('⬆️ ดันหัวข้อขึ้นคิว #1 เรียบร้อยค่ะ', 'ok');
+    } catch (e) {
+      toast(`ดันคิวไม่สำเร็จ: ${e.message}`, 'err');
+    }
+  }
+
+  async function moveTopicItem(slot, id, direction) {
+    try {
+      const data = await apiFetch(`/api/video-studio/factory/topics/${encodeURIComponent(slot)}/${encodeURIComponent(id)}/move`, {
+        method: 'POST',
+        body: JSON.stringify({ direction }),
+      });
+      state.topicQueue = data;
+      renderTopicBoard();
+    } catch (e) {
+      toast(`เลื่อนลำดับไม่สำเร็จ: ${e.message}`, 'err');
+    }
+  }
+
+  async function refillTopicSlot(targetSlot) {
+    if (state.topicRefilling) return;
+    state.topicRefilling = true;
+    const btnSlot = $('btn-topic-refill-slot');
+    const btnAll = $('btn-topic-refill-all');
+    if (btnSlot) btnSlot.disabled = true;
+    if (btnAll) btnAll.disabled = true;
+    toast(`✨ กำลังให้ AI คิดหัวข้อใหม่เติมให้ครบ 10 (${targetSlot})...`, 'ok');
+    try {
+      const data = await apiFetch('/api/video-studio/factory/topics/refill', {
+        method: 'POST',
+        body: JSON.stringify({ slot: targetSlot, useAi: true }),
+      });
+      state.topicQueue = data;
+      state.topicQueueCount = data.totalQueued;
+      updateCounters();
+      renderTopicBoard();
+      toast('✨ เติมหัวข้อใหม่ให้ครบ 10 เรียบร้อยค่ะ', 'ok');
+    } catch (e) {
+      toast(`เติมหัวข้อไม่สำเร็จ: ${e.message}`, 'err');
+    } finally {
+      state.topicRefilling = false;
+      if (btnSlot) btnSlot.disabled = false;
+      if (btnAll) btnAll.disabled = false;
+    }
+  }
+
+  function syncTopicModalSlotFields() {
+    const slotVal = $('tm-slot') ? $('tm-slot').value : state.topicSlot;
+    const skyWrap = $('tm-skymode-wrap');
+    if (skyWrap) skyWrap.classList.toggle('hidden', slotVal !== 'islamic');
+  }
+
+  function openTopicModal(slot, topicId = null) {
+    const modal = $('topic-edit-modal');
+    if (!modal) return;
+    const isEdit = Boolean(topicId);
+    let existing = null;
+    if (isEdit && state.topicQueue?.slots?.[slot]) {
+      existing = state.topicQueue.slots[slot].find((it) => it.id === topicId) || null;
+    }
+    state.editingTopic = isEdit && existing ? { slot, id: topicId } : null;
+
+    $('topic-modal-heading').textContent = state.editingTopic ? '✏️ แก้ไขหัวข้อและคำอธิบาย' : '➕ เพิ่มหัวข้อใหม่เข้าแถว';
+    $('tm-slot').value = slot || state.topicSlot || 'history';
+    $('tm-slot').disabled = Boolean(state.editingTopic);
+    $('tm-topic').value = existing ? (existing.topic || '') : '';
+    $('tm-yttitle').value = existing ? (existing.ytTitle || '') : '';
+    $('tm-summary').value = existing ? (existing.summary || '') : '';
+    $('tm-source').value = existing ? (existing.source || '') : '';
+    $('tm-tags').value = existing && Array.isArray(existing.tags) ? existing.tags.join(', ') : '';
+    if ($('tm-skymode')) $('tm-skymode').value = existing?.skyMode || 'night';
+    if ($('tm-first-wrap')) $('tm-first-wrap').classList.toggle('hidden', Boolean(state.editingTopic));
+    if ($('tm-place-first')) $('tm-place-first').checked = false;
+
+    syncTopicModalSlotFields();
+    modal.classList.remove('hidden');
+    setTimeout(() => $('tm-topic')?.focus(), 40);
+  }
+
+  if ($('tm-slot')) $('tm-slot').addEventListener('change', syncTopicModalSlotFields);
+  if ($('btn-close-topic-modal')) $('btn-close-topic-modal').addEventListener('click', () => $('topic-edit-modal').classList.add('hidden'));
+  if ($('btn-cancel-topic-modal')) $('btn-cancel-topic-modal').addEventListener('click', () => $('topic-edit-modal').classList.add('hidden'));
+  if ($('topic-edit-modal')) {
+    $('topic-edit-modal').addEventListener('click', (e) => {
+      if (e.target === $('topic-edit-modal')) $('topic-edit-modal').classList.add('hidden');
+    });
+  }
+  if ($('btn-save-topic-modal')) {
+    $('btn-save-topic-modal').addEventListener('click', async () => {
+      const slot = $('tm-slot').value;
+      const payload = {
+        slot,
+        topic: $('tm-topic').value.trim(),
+        ytTitle: $('tm-yttitle').value.trim(),
+        summary: $('tm-summary').value.trim(),
+        source: $('tm-source').value.trim(),
+        tags: $('tm-tags').value.trim(),
+        skyMode: slot === 'islamic' ? $('tm-skymode').value : undefined,
+        placeFirst: Boolean($('tm-place-first')?.checked),
+      };
+      if (payload.topic.length < 4) {
+        toast('กรุณาพิมพ์หัวข้ออย่างน้อย 4 ตัวอักษรค่ะ', 'warn');
+        return;
+      }
+      try {
+        let data;
+        if (state.editingTopic) {
+          data = await apiFetch(`/api/video-studio/factory/topics/${encodeURIComponent(state.editingTopic.slot)}/${encodeURIComponent(state.editingTopic.id)}`, {
+            method: 'PUT',
+            body: JSON.stringify(payload),
+          });
+        } else {
+          data = await apiFetch('/api/video-studio/factory/topics/add', {
+            method: 'POST',
+            body: JSON.stringify(payload),
+          });
+          state.topicSlot = slot;
+        }
+        state.topicQueue = data;
+        state.topicQueueCount = data.totalQueued;
+        $('topic-edit-modal').classList.add('hidden');
+        updateCounters();
+        renderTopicBoard();
+        toast('💾 บันทึกหัวข้อเรียบร้อยแล้วค่ะ', 'ok');
+      } catch (e) {
+        toast(`บันทึกไม่สำเร็จ: ${e.message}`, 'err');
+      }
+    });
+  }
+
+  if ($('btn-topic-add')) $('btn-topic-add').addEventListener('click', () => openTopicModal(state.topicSlot, null));
+  if ($('btn-topic-refill-slot')) $('btn-topic-refill-slot').addEventListener('click', () => refillTopicSlot(state.topicSlot));
+  if ($('btn-topic-refill-all')) $('btn-topic-refill-all').addEventListener('click', () => refillTopicSlot('all'));
+  if ($('btn-topic-refresh')) $('btn-topic-refresh').addEventListener('click', () => loadTopicQueue(true));
+  document.querySelectorAll('#topic-sub-tabs [data-topic-sub]').forEach((b) => {
+    b.addEventListener('click', () => {
+      state.topicSubTab = b.dataset.topicSub;
+      renderTopicBoard();
+    });
+  });
+  document.querySelectorAll('#topic-schedule-strip [data-jump-topic-slot]').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      state.topicSlot = chip.dataset.jumpTopicSlot;
+      state.topicSubTab = 'queue';
+      renderTopicBoard();
+    });
+  });
+
   // ── BOOTSTRAP ──────────────────────────────────────────────────────────────
   populateStaticSelects();
   loadStyles();
   refreshFactoryState(true);
+  const urlView = new URLSearchParams(window.location.search).get('view') || window.location.hash.replace(/^#/, '');
+  if (urlView && $('view-' + urlView)) {
+    switchView(urlView);
+  }
   state.pollTimer = setInterval(() => {
     refreshFactoryState(true);
   }, 8000);

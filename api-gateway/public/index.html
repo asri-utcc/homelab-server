@@ -77,16 +77,26 @@ pre { background:#0d1428; border:1px solid var(--line); border-radius:8px; paddi
 .q-pace { font-size:11px; color:var(--mute); margin-top:5px; }
 .q-pace.warn { color:#fde68a; }
 .q-pace.bad { color:#fecaca; }
+.gw-tabs { display:flex; gap:6px; align-items:center; }
+.gw-tab { background:var(--chip); color:var(--mute); border:1px solid var(--line); border-radius:8px; padding:5px 12px; font-size:13px; cursor:pointer; }
+.gw-tab:hover { color:var(--text); border-color:var(--acc); }
+.gw-tab.on { background:#0e3a52; border-color:var(--acc); color:#fff; font-weight:600; }
+.docs-pane { width:100%; height:calc(100vh - 61px); }
+.docs-frame { width:100%; height:100%; border:0; display:block; background:var(--bg); }
 </style>
 </head>
 <body>
 <header>
   <h1>🔑 AI Gateway</h1>
-  <span class="mute">แจก API key ให้อุปกรณ์/โปรแกรมภายนอกใช้โมเดลของ homelab</span>
+  <div class="gw-tabs" role="tablist">
+    <button type="button" class="gw-tab on" data-gw-tab="manage">🔑 จัดการ Key &amp; โควตา</button>
+    <button type="button" class="gw-tab" data-gw-tab="docs">📖 คู่มือการใช้งาน</button>
+  </div>
   <span style="flex:1"></span>
-  <a id="docsLink" href="#" target="_blank" rel="noopener">📖 คู่มือสาธารณะ</a>
+  <a id="docsLink" href="#" target="_blank" rel="noopener">↗ เปิดคู่มือเต็มหน้า</a>
   <a href="/">← Lab Dashboard</a>
 </header>
+<div id="tab-manage">
 <main>
   <section class="card">
     <h2>🌐 การเข้าถึงจากภายนอก</h2>
@@ -147,6 +157,10 @@ pre { background:#0d1428; border:1px solid var(--line); border-radius:8px; paddi
     <div style="overflow:auto"><table id="logs"></table></div>
   </section>
 </main>
+</div>
+<div id="tab-docs" class="docs-pane" style="display:none">
+  <iframe id="docsFrame" class="docs-frame" title="คู่มือ AI Gateway"></iframe>
+</div>
 
 <div class="modal" id="keyModal"><div class="card">
   <h2 id="kmTitle">สร้าง API Key</h2>
@@ -513,6 +527,21 @@ $('#saveCfg').onclick = async () => {
   toast('บันทึกแล้ว'); load();
 };
 $('#refreshQuota').onclick = async () => { toast('กำลังดึงโควตา…'); state = await call('quota/refresh', 'POST', {}); render(); };
+function setTab(tab) {
+  const isDocs = tab === 'docs';
+  document.querySelectorAll('[data-gw-tab]').forEach((b) => b.classList.toggle('on', b.dataset.gwTab === tab));
+  $('#tab-manage').style.display = isDocs ? 'none' : 'block';
+  $('#tab-docs').style.display = isDocs ? 'block' : 'none';
+  if (isDocs) {
+    const f = $('#docsFrame');
+    const apiOrigin = (state && state.exposure && state.exposure.mode !== 'off' && state.exposure.url) ? state.exposure.url : `${location.protocol}//${location.hostname}:8443`;
+    const want = `docs.html?api=${encodeURIComponent(apiOrigin)}`;
+    if (!f.getAttribute('src')) f.setAttribute('src', want);
+  }
+  if ((location.hash === '#docs') !== isDocs) history.replaceState(null, '', isDocs ? '#docs' : '#');
+}
+document.querySelectorAll('[data-gw-tab]').forEach((b) => { b.onclick = () => setTab(b.dataset.gwTab); });
+if (location.hash === '#docs') setTab('docs');
 load().catch((e) => toast('โหลดไม่สำเร็จ: ' + e.message));
 setInterval(() => load().catch(() => {}), 30000);
 </script>

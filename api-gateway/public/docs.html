@@ -313,8 +313,9 @@ ol li, ul li { margin:4px 0; }
 </div>
 
 <script>
-const BASE = location.origin + '/v1';
-const ORIGIN = location.origin;
+const _q = new URLSearchParams(location.search);
+const ORIGIN = _q.get('api') || (location.pathname.startsWith('/gateway/') ? `${location.protocol}//${location.hostname}:8443` : location.origin);
+const BASE = ORIGIN + '/v1';
 let KEY = 'hlab_sk_YOUR_KEY';
 let MODEL = 'auto';
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -506,7 +507,7 @@ function renderCatalog(allowedIds) {
 
 async function loadCatalog() {
   try {
-    const r = await fetch('/v1/catalog');
+    const r = await fetch(`${ORIGIN}/v1/catalog`);
     CATALOG = await r.json();
     renderCatalog(null);
   } catch (e) {
@@ -521,7 +522,7 @@ async function checkKey() {
   out.innerHTML = '<p class="mute">กำลังตรวจสอบ…</p>';
   const H = { Authorization: 'Bearer ' + k };
   try {
-    const [mr, ur] = await Promise.all([fetch('/v1/models', { headers: H }), fetch('/v1/usage', { headers: H })]);
+    const [mr, ur] = await Promise.all([fetch(`${ORIGIN}/v1/models`, { headers: H }), fetch(`${ORIGIN}/v1/usage`, { headers: H })]);
     const mj = await mr.json();
     if (!mr.ok) { out.innerHTML = `<div class="note bad">❌ ${esc(mj.error && mj.error.message)}</div>`; return; }
     const uj = await ur.json();
@@ -550,7 +551,7 @@ document.getElementById('keyInput').addEventListener('keydown', (e) => { if (e.k
 renderExamples();
 addCopyButtons();
 loadCatalog();
-setInterval(() => { if (!document.hidden) fetch('/v1/catalog').then((r) => r.json()).then((c) => { CATALOG = c; renderCatalog(ALLOWED); }).catch(() => {}); }, 120000);
+setInterval(() => { if (!document.hidden) fetch(`${ORIGIN}/v1/catalog`).then((r) => r.json()).then((c) => { CATALOG = c; renderCatalog(ALLOWED); }).catch(() => {}); }, 120000);
 </script>
 </body>
 </html>

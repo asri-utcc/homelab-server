@@ -304,10 +304,18 @@ function ensureRegistryInit() {
     } catch (_) {}
 }
 
+// Orchestrator ทุกตัว (รวมที่ registry ค้นเจอเอง เช่น -argon / Carbon) แตกทีมในตัว → ใช้ได้เฉพาะงานที่แบ่งได้จริง
+const ORCHESTRATOR_RE = /orchestrator/i;
+function normalizeFamily(f) {
+    if (!f || f.requires === 'parallel') return f;
+    if (ORCHESTRATOR_RE.test(`${f.id || ''} ${f.model || ''} ${f.prefix || ''}`)) return { ...f, requires: 'parallel', nativeTeam: true };
+    return f;
+}
+
 function activeFamilies() {
     try {
         ensureRegistryInit();
-        return registry ? registry.getEffectiveFamilies(MODEL_FAMILIES) : MODEL_FAMILIES;
+        return (registry ? registry.getEffectiveFamilies(MODEL_FAMILIES) : MODEL_FAMILIES).map(normalizeFamily);
     } catch (_) {
         return MODEL_FAMILIES;
     }

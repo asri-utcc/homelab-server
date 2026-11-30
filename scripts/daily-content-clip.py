@@ -2345,6 +2345,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--style", default=None, help="ระบุสไตล์ Video Studio เอง (ค่าเริ่มต้น: หมุนเวียนอัตโนมัติ)")
     parser.add_argument("--bgm", default=None, help="ระบุพรีเซ็ตเพลงประกอบเอง")
     parser.add_argument("--topic", default=None, help="กำหนดหัวข้อเองแทนการดึงจากคิว/ให้ AI คิด")
+    parser.add_argument("--job-suffix", default=None, help="คลิปพิเศษนอกรอบ: ต่อท้าย jobId (a-z0-9 ≤12 ตัว) เพื่อไม่ชนกับคลิปประจำวันของรอบเดียวกัน")
     parser.add_argument("--dry-run", action="store_true", help="ทดลองคิด/ดึงหัวข้อและสร้าง payload โดยไม่บันทึกประวัติและไม่เรนเดอร์")
     parser.add_argument("--no-telegram", action="store_true", help="ปิดการส่งคลิปและสรุปเข้า Telegram")
     parser.add_argument("--no-youtube", action="store_true", help="ปิดการอัปโหลดขึ้น YouTube อัตโนมัติ")
@@ -2408,6 +2409,12 @@ def main(argv: list[str] | None = None) -> int:
 
     yyyymmdd = target_date.strftime("%Y%m%d")
     job_id = f"daily-{slot}-{yyyymmdd}"
+    if args.job_suffix:
+        suffix = str(args.job_suffix).strip().lower()
+        if not re.fullmatch(r"[a-z0-9]{1,12}", suffix):
+            print("Error: --job-suffix ต้องเป็น a-z0-9 ไม่เกิน 12 ตัว", file=sys.stderr)
+            return 1
+        job_id = f"{job_id}-{suffix}"
     if not JOB_ID_RE.fullmatch(job_id):
         print(f"Error: jobId '{job_id}' ไม่ตรงรูปแบบ", file=sys.stderr)
         return 1

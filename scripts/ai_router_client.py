@@ -36,7 +36,8 @@ def task_candidates(task: str, *, engines: tuple[str, ...] = ("agy",), tier: str
         )
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             data = json.loads(resp.read().decode("utf-8"))
-        cands = [c for c in (data.get("candidates") or []) if c.get("model")]
+        # orchestrator แตกทีมในตัว (แพง) — งานอัตโนมัติแบบข้อความเดียวไม่ใช้
+        cands = [c for c in (data.get("candidates") or []) if c.get("model") and "orchestrator" not in str(c.get("model"))]
         meta = {k: data.get(k) for k in ("task", "type", "tier", "label")}
         return cands, meta
     except Exception as exc:  # noqa: BLE001 — ห้ามทำให้สคริปต์ล้มเพราะสมองกลางไม่ตอบ

@@ -4455,20 +4455,23 @@ function initCentralBrainSettingsUI(notify) {
     const PRESETS = {
         economy: {
             crossTeamEnabled: true, crossTeamMinComplexity: 90, crossTeamMaxWorkers: 2,
-            crossTeamWorkerDefaultModel: 'flash', crossTeamAllowNeonWorkers: false, crossTeamMaxReworkRounds: 1,
+            crossTeamMinSubtasks: 3, teamEstCostPct: 25, soloReviewEnabled: true, soloReviewMinComplexity: 70, executorStepDown: true, qualityLearning: true,
+            crossTeamWorkerDefaultModel: 'hydrogen', crossTeamAllowNeonWorkers: false, crossTeamMaxReworkRounds: 1,
             crossTeamMinWorkerQuotaPct: 25, geminiUseWeeklyLimit: true, geminiWeeklySoftGate: true,
             fiveHourConservePct: 20, fiveHourCriticalPct: 10, economyMode: 'economy',
             continuationMaxComplexity: 65, burnAlertEnabled: true, burnAlertDropPct: 25, burnAlertWindowMin: 60
         },
         balanced: {
             crossTeamEnabled: true, crossTeamMinComplexity: 85, crossTeamMaxWorkers: 3,
+            crossTeamMinSubtasks: 3, teamEstCostPct: 25, soloReviewEnabled: true, soloReviewMinComplexity: 65, executorStepDown: true, qualityLearning: true,
             crossTeamWorkerDefaultModel: 'hydrogen', crossTeamAllowNeonWorkers: false, crossTeamMaxReworkRounds: 1,
             crossTeamMinWorkerQuotaPct: 20, geminiUseWeeklyLimit: true, geminiWeeklySoftGate: true,
             fiveHourConservePct: 15, fiveHourCriticalPct: 8, economyMode: 'balanced',
             continuationMaxComplexity: 74, burnAlertEnabled: true, burnAlertDropPct: 30, burnAlertWindowMin: 60
         },
         performance: {
-            crossTeamEnabled: true, crossTeamMinComplexity: 70, crossTeamMaxWorkers: 4,
+            crossTeamEnabled: true, crossTeamMinComplexity: 75, crossTeamMaxWorkers: 4,
+            crossTeamMinSubtasks: 2, teamEstCostPct: 25, soloReviewEnabled: true, soloReviewMinComplexity: 60, executorStepDown: false, qualityLearning: true,
             crossTeamWorkerDefaultModel: 'neon', crossTeamAllowNeonWorkers: true, crossTeamMaxReworkRounds: 1,
             crossTeamMinWorkerQuotaPct: 10, geminiUseWeeklyLimit: true, geminiWeeklySoftGate: false,
             fiveHourConservePct: 12, fiveHourCriticalPct: 5, economyMode: 'performance',

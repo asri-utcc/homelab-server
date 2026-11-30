@@ -190,15 +190,15 @@
       <div class="presets">
         <button type="button" class="preset-btn" data-brain-preset="economy">
           <strong>🍃 ประหยัดสุด</strong>
-          <small>ทีม ≥90 · Worker 2 ตัว (Flash) · คุมโควตาเข้ม</small>
+          <small>ทีม ≥90 (แบ่งได้ ≥3) · เดี่ยว+ตรวจ ≥70 · ผู้ลงมือลด 1 ขั้น · คุมโควตาเข้ม</small>
         </button>
         <button type="button" class="preset-btn" data-brain-preset="balanced">
           <strong>⚖️ สมดุล (แนะนำ)</strong>
-          <small>ทีม ≥85 · Worker 3 ตัว (Hydrogen) · นับ Weekly</small>
+          <small>ทีม ≥85 (แบ่งได้ ≥3) · เดี่ยว+ตรวจ ≥65 · ผู้ลงมือลด 1 ขั้น · นับ Weekly</small>
         </button>
         <button type="button" class="preset-btn" data-brain-preset="performance">
           <strong>🚀 เน้นความแรง</strong>
-          <small>ทีม ≥70 · Worker 4 ตัว (Neon) · ไม่บล็อก Weekly</small>
+          <small>ทีม ≥75 (แบ่งได้ ≥2) · เดี่ยว+ตรวจ ≥60 · ผู้ลงมือระดับเต็ม · Worker Neon</small>
         </button>
       </div>
     </section>
@@ -217,7 +217,7 @@
         <div class="row" style="justify-content:space-between;margin-bottom:8px;">
           <div>
             <div style="font-size:13.5px;font-weight:700;">เกณฑ์ความยากขั้นต่ำในการเปิดทีมข้ามค่าย</div>
-            <div class="sub" style="font-size:11.5px;color:var(--ink-muted);">เปิดโหมดทีมอัตโนมัติเฉพาะงานความยาก ≥ ค่านี้ (แนะนำ 85)</div>
+            <div class="sub" style="font-size:11.5px;color:var(--ink-muted);">เปิดทีมเฉพาะงานยาก ≥ ค่านี้ <b>และ</b>ตัวคัดงานบอกว่าแบ่งเป็นส่วนอิสระได้ · โควตา Worker พอค่างานทีม (แนะนำ 85)</div>
           </div>
           <div class="row">
             <span>≥</span>
@@ -302,6 +302,11 @@
         </div>
         <label class="switch"><input type="checkbox" id="brain-solo-review"><span class="slider"></span></label>
       </div>
+      <div class="field" style="max-width:360px;">
+        <label for="brain-solo-min">ใช้เดี่ยว+ตรวจกับงานโค้ดที่ยาก ≥</label>
+        <input type="number" id="brain-solo-min" class="input" min="40" max="95" value="65" autocomplete="off" data-lpignore="true" />
+        <span class="hint">ต่ำลง = ตรวจบ่อยขึ้น (แม่นขึ้นแต่เปลืองขึ้น) · 65 ครอบคลุมงานที่เคยแตกทีม 57/73 งาน (ย้อนจำลอง log จริง)</span>
+      </div>
       <div class="toggle-row">
         <div>
           <div class="title">ผู้ลงมือเริ่มต่ำกว่าระดับงาน 1 ขั้น (เมื่อมีผู้ตรวจ)</div>
@@ -374,6 +379,18 @@
         </div>
       </div>
     </section>
+
+    <section class="card">
+      <h2><span>🎯 ส่วนที่ 3: ระดับงานอัตโนมัติ (โรงงานวิดีโอ · คลิปรายวัน · cron · โพสต์โซเชียล)</span><span id="brain-task-badge" class="badge">กำลังโหลด...</span></h2>
+      <div class="sub" style="font-size:12px;color:var(--ink-muted);margin-bottom:10px;">งานเหล่านี้บอกประเภทงานให้สมองกลางเลือกโมเดล/บัญชีเอง (ไม่เรียกตัวคัดงาน) · ปรับระดับเฉพาะงานที่อยากให้เก่งขึ้นหรือประหยัดลง · "ค่าเริ่มต้น" = ตามที่ระบบตั้งไว้</div>
+      <div id="brain-task-list" class="grid-2"></div>
+    </section>
+
+    <section class="card">
+      <h2><span>📈 ผลจริง &amp; ต้นทุน (อ่านอย่างเดียว)</span><button type="button" id="brain-quality-refresh" class="btn" style="font-size:12px;padding:4px 10px;">🔄 รีเฟรช</button></h2>
+      <div id="brain-quality-panel" class="sub" style="font-size:12.5px;line-height:1.7;">กำลังโหลด...</div>
+    </section>
+
 
     <div class="action-bar">
       <span id="brain-dirty-hint" style="font-size:12.5px;color:var(--ink-muted);">✅ ซิงก์ตรงกับเซิร์ฟเวอร์แล้ว</span>
@@ -542,6 +559,22 @@
     const elSoloReview = document.getElementById('brain-solo-review');
     const elStepDown = document.getElementById('brain-step-down');
     const elQualityLearning = document.getElementById('brain-quality-learning');
+    const elSoloMin = document.getElementById('brain-solo-min');
+    const elTaskList = document.getElementById('brain-task-list');
+    const elTaskBadge = document.getElementById('brain-task-badge');
+    const elQualityPanel = document.getElementById('brain-quality-panel');
+    const TIER_LABEL = { low: 'ต่ำ', medium: 'กลาง', high: 'สูง', xhigh: 'สูงมาก' };
+    let taskDefs = [];
+    let pendingTaskTiers = null;
+    const readTaskTiers = () => {
+      const out = {};
+      elTaskList.querySelectorAll('select[data-task]').forEach((sel) => { if (sel.value) out[sel.dataset.task] = sel.value; });
+      return out;
+    };
+    const writeTaskTiers = (tiers) => {
+      pendingTaskTiers = tiers || {};
+      elTaskList.querySelectorAll('select[data-task]').forEach((sel) => { sel.value = pendingTaskTiers[sel.dataset.task] || ''; });
+    };
     const elGeminiWeekly = document.getElementById('brain-gemini-weekly');
     const elGeminiSoftgate = document.getElementById('brain-gemini-softgate');
     const elMinWorkerQuota = document.getElementById('brain-min-worker-quota');
@@ -561,9 +594,9 @@
     if (!elCtEnabled) return;
 
     const PRESETS = {
-      economy: { crossTeamEnabled: true, crossTeamMinComplexity: 90, crossTeamMaxWorkers: 2, crossTeamWorkerDefaultModel: 'flash', crossTeamAllowNeonWorkers: false, crossTeamMaxReworkRounds: 1, crossTeamMinWorkerQuotaPct: 25, geminiUseWeeklyLimit: true, geminiWeeklySoftGate: true, fiveHourConservePct: 20, fiveHourCriticalPct: 10, economyMode: 'economy', continuationMaxComplexity: 65, burnAlertEnabled: true, burnAlertDropPct: 25, burnAlertWindowMin: 60 },
-      balanced: { crossTeamEnabled: true, crossTeamMinComplexity: 85, crossTeamMaxWorkers: 3, crossTeamWorkerDefaultModel: 'hydrogen', crossTeamAllowNeonWorkers: false, crossTeamMaxReworkRounds: 1, crossTeamMinWorkerQuotaPct: 20, geminiUseWeeklyLimit: true, geminiWeeklySoftGate: true, fiveHourConservePct: 15, fiveHourCriticalPct: 8, economyMode: 'balanced', continuationMaxComplexity: 74, burnAlertEnabled: true, burnAlertDropPct: 30, burnAlertWindowMin: 60 },
-      performance: { crossTeamEnabled: true, crossTeamMinComplexity: 70, crossTeamMaxWorkers: 4, crossTeamWorkerDefaultModel: 'neon', crossTeamAllowNeonWorkers: true, crossTeamMaxReworkRounds: 1, crossTeamMinWorkerQuotaPct: 10, geminiUseWeeklyLimit: true, geminiWeeklySoftGate: false, fiveHourConservePct: 12, fiveHourCriticalPct: 5, economyMode: 'performance', continuationMaxComplexity: 85, burnAlertEnabled: true, burnAlertDropPct: 40, burnAlertWindowMin: 60 }
+      economy: { crossTeamMinComplexity: 90, crossTeamMaxWorkers: 2, crossTeamWorkerDefaultModel: 'hydrogen', crossTeamMinSubtasks: 3, teamEstCostPct: 25, soloReviewEnabled: true, soloReviewMinComplexity: 70, executorStepDown: true, qualityLearning: true, crossTeamEnabled: true, crossTeamAllowNeonWorkers: false, crossTeamMaxReworkRounds: 1, crossTeamMinWorkerQuotaPct: 25, geminiUseWeeklyLimit: true, geminiWeeklySoftGate: true, fiveHourConservePct: 20, fiveHourCriticalPct: 10, economyMode: 'economy', continuationMaxComplexity: 65, burnAlertEnabled: true, burnAlertDropPct: 25, burnAlertWindowMin: 60 },
+      balanced: { crossTeamMinComplexity: 85, crossTeamMaxWorkers: 3, crossTeamWorkerDefaultModel: 'hydrogen', crossTeamMinSubtasks: 3, teamEstCostPct: 25, soloReviewEnabled: true, soloReviewMinComplexity: 65, executorStepDown: true, qualityLearning: true, crossTeamEnabled: true, crossTeamAllowNeonWorkers: false, crossTeamMaxReworkRounds: 1, crossTeamMinWorkerQuotaPct: 20, geminiUseWeeklyLimit: true, geminiWeeklySoftGate: true, fiveHourConservePct: 15, fiveHourCriticalPct: 8, economyMode: 'balanced', continuationMaxComplexity: 74, burnAlertEnabled: true, burnAlertDropPct: 30, burnAlertWindowMin: 60 },
+      performance: { crossTeamMinComplexity: 75, crossTeamMaxWorkers: 4, crossTeamWorkerDefaultModel: 'neon', crossTeamMinSubtasks: 2, teamEstCostPct: 25, soloReviewEnabled: true, soloReviewMinComplexity: 60, executorStepDown: false, qualityLearning: true, crossTeamEnabled: true, crossTeamAllowNeonWorkers: true, crossTeamMaxReworkRounds: 1, crossTeamMinWorkerQuotaPct: 10, geminiUseWeeklyLimit: true, geminiWeeklySoftGate: false, fiveHourConservePct: 12, fiveHourCriticalPct: 5, economyMode: 'performance', continuationMaxComplexity: 85, burnAlertEnabled: true, burnAlertDropPct: 40, burnAlertWindowMin: 60 }
     };
     const ECON_LABELS = { economy: 'ประหยัด', balanced: 'สมดุล', performance: 'เน้นแรง' };
     let serverSnapshot = null;
@@ -589,6 +622,8 @@
         crossTeamMinSubtasks: clamp(elCtMinSubtasks.value, 2, 6, 3),
         teamEstCostPct: clamp(elTeamCost.value, 5, 60, 25),
         soloReviewEnabled: !!elSoloReview.checked,
+        soloReviewMinComplexity: clamp(elSoloMin.value, 40, 95, 65),
+        taskTiers: taskDefs.length ? readTaskTiers() : (pendingTaskTiers || {}),
         executorStepDown: !!elStepDown.checked,
         qualityLearning: !!elQualityLearning.checked,
         continuationMaxComplexity: clamp(elContMax.value, 40, 100, 74),
@@ -601,14 +636,17 @@
     const updateVisuals = () => {
       const cfg = readForm();
       const cutoff = cfg.crossTeamMinComplexity;
-      elScaleHigh.textContent = cutoff <= 60 ? '60 (ข้ามไปทีม)' : `60–${cutoff - 1} สูง (ตัวเดียว)`;
+      elScaleHigh.textContent = cutoff <= 60 ? '60 (ข้ามไปทีม)' : (cfg.soloReviewEnabled ? `60–${cutoff - 1} สูง · โค้ด ≥${cfg.soloReviewMinComplexity} = 🔍 เดี่ยว+ตรวจ` : `60–${cutoff - 1} สูง (ตัวเดียว)`);
       elScaleTeam.textContent = cfg.crossTeamEnabled ? `≥${cutoff} ทีมข้ามค่าย` : 'ปิดทีมอัตโนมัติ';
       elTierBar.style.gridTemplateColumns = `35fr 25fr ${Math.max(5, cutoff - 60)}fr ${Math.max(8, 101 - cutoff)}fr`;
-      elStatusBadge.textContent = cfg.crossTeamEnabled ? `≥${cutoff} · W${cfg.crossTeamMaxWorkers} · ${ECON_LABELS[cfg.economyMode] || cfg.economyMode}` : 'ปิดทีมอัตโนมัติ';
+      const soloTxt = cfg.soloReviewEnabled ? ` · 🔍≥${cfg.soloReviewMinComplexity}` : '';
+      elStatusBadge.textContent = (cfg.crossTeamEnabled ? `ทีม≥${cutoff} · W${cfg.crossTeamMaxWorkers}` : 'ปิดทีมอัตโนมัติ') + soloTxt + ` · ${ECON_LABELS[cfg.economyMode] || cfg.economyMode}`;
+      const nTask = Object.keys(cfg.taskTiers || {}).length;
+      if (taskDefs.length) elTaskBadge.textContent = nTask ? `ปรับเอง ${nTask} งาน` : 'ค่าเริ่มต้นทั้งหมด';
       elTabBadge.textContent = cfg.crossTeamEnabled ? `≥${cutoff}` : 'ตัวเดียว';
       document.querySelectorAll('[data-brain-preset]').forEach((btn) => {
         const p = PRESETS[btn.dataset.brainPreset];
-        btn.classList.toggle('is-active', p && p.crossTeamMinComplexity === cfg.crossTeamMinComplexity && p.crossTeamMaxWorkers === cfg.crossTeamMaxWorkers && p.economyMode === cfg.economyMode);
+        btn.classList.toggle('is-active', p && p.crossTeamMinComplexity === cfg.crossTeamMinComplexity && p.crossTeamMaxWorkers === cfg.crossTeamMaxWorkers && p.economyMode === cfg.economyMode && p.soloReviewMinComplexity === cfg.soloReviewMinComplexity && p.executorStepDown === cfg.executorStepDown);
       });
       if (serverSnapshot) {
         const dirty = JSON.stringify(cfg) !== JSON.stringify(serverSnapshot);
@@ -630,6 +668,8 @@
       if (cfg.crossTeamMinSubtasks !== undefined) elCtMinSubtasks.value = String(cfg.crossTeamMinSubtasks);
       if (cfg.teamEstCostPct !== undefined) elTeamCost.value = String(cfg.teamEstCostPct);
       if (cfg.soloReviewEnabled !== undefined) elSoloReview.checked = Boolean(cfg.soloReviewEnabled);
+      if (cfg.soloReviewMinComplexity !== undefined) elSoloMin.value = String(cfg.soloReviewMinComplexity);
+      if (cfg.taskTiers !== undefined) writeTaskTiers(cfg.taskTiers);
       if (cfg.executorStepDown !== undefined) elStepDown.checked = Boolean(cfg.executorStepDown);
       if (cfg.qualityLearning !== undefined) elQualityLearning.checked = Boolean(cfg.qualityLearning);
       if (cfg.claudeCodeEffort !== undefined) elClaudeEffort.value = cfg.claudeCodeEffort || 'auto'; // โปรไฟล์สำเร็จรูปไม่มีค่านี้ → คงค่าเดิม
@@ -652,9 +692,54 @@
       }
     }).catch(() => {});
 
+    // 🎯 ระดับงานอัตโนมัติ (TASK_PROFILES จากเซิร์ฟเวอร์)
+    const escHtml = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    fetch('/api/ai-router/tasks').then((r) => r.json()).then((d) => {
+      if (!d || !d.ok || !Array.isArray(d.tasks)) throw new Error('no tasks');
+      taskDefs = d.tasks;
+      elTaskList.innerHTML = taskDefs.map((t) => `
+        <div class="field">
+          <label>${escHtml(t.label)}</label>
+          <select data-task="${escHtml(t.id)}">
+            <option value="">ค่าเริ่มต้น (${TIER_LABEL[t.tier] || t.tier})</option>
+            ${['low', 'medium', 'high', 'xhigh'].map((v) => `<option value="${v}">${TIER_LABEL[v]}</option>`).join('')}
+          </select>
+          <span class="hint">${escHtml(t.id)} · ประเภท ${escHtml(t.type)}</span>
+        </div>`).join('');
+      elTaskList.querySelectorAll('select[data-task]').forEach((sel) => sel.addEventListener('change', updateVisuals));
+      writeTaskTiers(pendingTaskTiers || {});
+      if (serverSnapshot) serverSnapshot = readForm();
+      updateVisuals();
+    }).catch(() => {
+      elTaskBadge.textContent = 'โหลดไม่ได้';
+      elTaskList.innerHTML = '<div class="hint">ยังโหลดรายการงานไม่ได้ (แดชบอร์ดอาจยังไม่ได้ restart หลังอัปเดต)</div>';
+    });
+
+    // 📈 ผลจริง & ต้นทุน
+    const MODE_TH = { team: 'ทีมข้ามค่าย', orchestrator: 'Orchestrator', review: 'เดี่ยว+ตรวจ', single: 'เดี่ยว' };
+    const loadQuality = () => fetch('/api/ai-router/quality').then((r) => r.json()).then((d) => {
+      if (!d || !d.ok) throw new Error('bad');
+      const cost = d.estCostPct || {};
+      const costTxt = ['team', 'orchestrator', 'review', 'single'].map((k) => `${MODE_TH[k]} <b>${cost[k] ?? '-'}%</b>`).join(' · ');
+      const fams = Object.entries((d.stats && d.stats.families) || {}).filter(([, f]) => f.runs >= 3).sort((a, b) => b[1].runs - a[1].runs).slice(0, 10);
+      const good = fams.reduce((n, [, f]) => n + f.good, 0);
+      const bad = fams.reduce((n, [, f]) => n + f.bad, 0);
+      const rows = fams.map(([k, f]) => `<tr><td>${escHtml(k)}</td><td style="text-align:right">${f.runs}</td><td style="text-align:right">${f.failed}</td><td style="text-align:right">${f.good}</td><td style="text-align:right">${f.bad}</td><td style="text-align:right">${Math.round(f.badRate * 100)}%</td><td style="text-align:right;color:${f.penalty ? 'var(--amber)' : 'inherit'}">${f.penalty ? '−' + f.penalty : '0'}</td></tr>`).join('');
+      elQualityPanel.innerHTML = `
+        <div>ต้นทุนต่องานโดยประมาณ (% ของรอบ 5 ชม., คำนวณจาก audit log จริง): ${costTxt}</div>
+        <div>สัญญาณคุณภาพ 30 วัน: 👍 <b>${good}</b> · 👎 <b>${bad}</b> (จากปุ่มใต้คำตอบ + คำว่า "ยังไม่ได้/แก้ใหม่")</div>
+        <div style="overflow-x:auto;margin-top:8px;"><table style="width:100%;border-collapse:collapse;font-size:12px;">
+          <thead><tr style="color:var(--ink-muted);text-align:left"><th>ตระกูลโมเดล</th><th style="text-align:right">งาน</th><th style="text-align:right">ล้ม</th><th style="text-align:right">👍</th><th style="text-align:right">👎</th><th style="text-align:right">พลาด</th><th style="text-align:right">หักคะแนน</th></tr></thead>
+          <tbody>${rows || '<tr><td colspan="7">ยังไม่มีข้อมูล</td></tr>'}</tbody>
+        </table></div>
+        <div class="hint">พลาดเกิน 15% (ตั้งแต่ 6 งาน) จะถูกหักคะแนนในสมองกลางอัตโนมัติ</div>`;
+    }).catch(() => { elQualityPanel.textContent = 'ยังโหลดสถิติไม่ได้'; });
+    loadQuality();
+    document.getElementById('brain-quality-refresh').addEventListener('click', loadQuality);
+
     elCtMinRange.addEventListener('input', () => { elCtMinNum.value = elCtMinRange.value; updateVisuals(); });
     elCtMinNum.addEventListener('input', () => { elCtMinRange.value = String(clamp(elCtMinNum.value, 40, 100, 85)); updateVisuals(); });
-    [elCtEnabled, elCtMaxWorkers, elCtWorkerModel, elCtAllowNeon, elCtMaxRework, elContMax, elEconomy, elClaudeEffort, elCtMinSubtasks, elTeamCost, elSoloReview, elStepDown, elQualityLearning, elGeminiWeekly, elGeminiSoftgate, elMinWorkerQuota, el5hConserve, el5hCritical, elBurnEnabled, elBurnDrop, elBurnWindow].forEach((el) => {
+    [elCtEnabled, elCtMaxWorkers, elCtWorkerModel, elCtAllowNeon, elCtMaxRework, elContMax, elEconomy, elClaudeEffort, elCtMinSubtasks, elTeamCost, elSoloReview, elSoloMin, elStepDown, elQualityLearning, elGeminiWeekly, elGeminiSoftgate, elMinWorkerQuota, el5hConserve, el5hCritical, elBurnEnabled, elBurnDrop, elBurnWindow].forEach((el) => {
       el.addEventListener('change', updateVisuals);
       el.addEventListener('input', updateVisuals);
     });

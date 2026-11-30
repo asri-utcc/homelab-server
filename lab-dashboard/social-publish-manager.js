@@ -465,7 +465,18 @@ async function generateCaptionPack(jobId, { platforms } = {}) {
         '{"telegram":{"title":"...","caption":"...","hashtags":["#..."]},"youtube":{"title":"... #Shorts","caption":"...","hashtags":["#..."]},"tiktok":{"title":"...","caption":"...","hashtags":["#..."]},"facebook":{"title":"...","caption":"...","hashtags":["#..."]},"instagram":{"title":"...","caption":"...","hashtags":["#..."]}}',
     ].filter(Boolean).join('\n');
 
-    const aiPack = await callGeminiJson(prompt);
+    // สมองกลางก่อน (agy บัญชีรายเดือน · งาน social.captions) → สำรองด้วย Gemini REST (คิดเงินจาก API key)
+    let aiPack = null;
+    let aiEngine = null;
+    try {
+        const aiRouter = require('./ai-router');
+        const routed = await aiRouter.runTaskJson({ task: 'social.captions', prompt, timeoutMs: 90000, maxAttempts: 3 });
+        if (routed.ok) { aiPack = routed.data; aiEngine = routed.model; }
+    } catch (_) {}
+    if (!aiPack) {
+        aiPack = await callGeminiJson(prompt);
+        if (aiPack) aiEngine = 'gemini-2.5-flash';
+    }
     if (aiPack && typeof aiPack === 'object') {
         const merged = { ...fallback };
         let usedAi = false;
@@ -484,7 +495,7 @@ async function generateCaptionPack(jobId, { platforms } = {}) {
         }
         if (usedAi) {
             pack = merged;
-            engine = 'gemini-2.5-flash';
+            engine = aiEngine || 'ai';
         }
     }
 

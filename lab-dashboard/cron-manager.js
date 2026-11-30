@@ -10,7 +10,7 @@ const LOGS_DIR = path.join(__dirname, 'cron-logs');
 const JOBS_DIR = path.join(__dirname, 'cron-jobs');
 const TAG_PREFIX = '# HOMELAB_CRON:';
 const AI_RUNNER_PATH = '/home/dev/projects/cron-ai-runner.py';
-const DEFAULT_AI_MODEL = 'gemini-3.8-flash-low';
+const DEFAULT_AI_MODEL = 'auto'; // สมองกลางเลือกโมเดลตามงาน/โควตา (เดิม gemini-3.8-flash-low ตายตัว)
 const VALID_MODES = new Set(['script', 'ai', 'script_ai']);
 
 function runCrontabRead() {

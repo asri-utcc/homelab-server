@@ -89,6 +89,18 @@ SEED_VIDEO_META: dict[str, dict[str, Any]] = {
 }
 
 
+
+def _router_attempts(task: str, fixed: list) -> list:
+    """เลือกโมเดลผ่านสมองกลาง (AI Router) ตามประเภทงาน แล้วต่อท้ายด้วยรายการเดิม (ถ้าแดชบอร์ดไม่ตอบใช้รายการเดิม)"""
+    try:
+        from ai_router_client import agy_attempts  # /home/dev/projects/ai_router_client.py
+        attempts, src = agy_attempts(task, fallback=fixed)
+        print(f"[ai-router] {task}: {src}", flush=True)
+        return attempts
+    except Exception as exc:  # noqa: BLE001
+        print(f"[ai-router] {task} unavailable ({exc}); using fixed models", flush=True)
+        return fixed
+
 def now_utc_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
@@ -792,10 +804,8 @@ def synthesize_strategy(
     ai_parsed = None
     source = "rule-based-fallback"
     homes = _list_agy_homes()
-    attempts: list[tuple[str, str | None]] = []
-    for model in ("gemini-3.8-flash-medium", "gemini-4-neon-high"):
-        for h in homes:
-            attempts.append((model, h))
+    fixed: list[tuple[str, str | None]] = [(m, h) for m in ("gemini-3.8-flash-medium", "gemini-4-neon-high") for h in homes]
+    attempts = _router_attempts("youtube.tuner", fixed)
 
     for model, home in attempts:
         cmd = [

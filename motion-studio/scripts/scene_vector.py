@@ -482,7 +482,7 @@ def _ai_vector_spec(
         f"- Style ID: {style_id} | Video title: {video_title}\n"
         f"- Scene:\n{json.dumps(scene_brief, ensure_ascii=False)}"
     )
-    text, model = sj.run_agy_with_fallback(job_dir, prompt, timeout=120)
+    text, model = sj.run_agy_with_fallback(job_dir, prompt, timeout=120, task="video.vector-spec")
     raw = sj.extract_json_object(text)
     if not isinstance(raw, dict):
         return None

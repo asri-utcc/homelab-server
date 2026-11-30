@@ -306,7 +306,7 @@
         execMode: 'script_ai',
         cmd: `/usr/bin/python3 /home/dev/projects/server-health-check.py --no-notify`,
         aiPrompt: `สืบสวนเชิงลึกแบบ Senior Linux SRE: ตรวจสอบว่าความผิดปกติ (CPU/Load/IO/RAM/Disk/PM2/Docker) เกิดจากโปรเซส สคริปต์ แอป หรือคอนเทนเนอร์ใด โดยรันคำสั่ง Read-Only ดูโปรเซสและ log ล่าสุดเพื่อระบุต้นตอ (Root Cause) ที่แท้จริง พร้อมแนวทางแก้ไข และสรุปแจ้งเตือนเข้า Telegram อย่างชัดเจน (กรณี [RECOVERED] ให้สรุปการกลับสู่ปกติแบบกระชับ)`,
-        aiModel: 'gemini-4-hydrogen-medium',
+        aiModel: 'auto',
         notifyTelegram: true,
         skipOk: true
       },
@@ -344,7 +344,7 @@
         execMode.value = t.execMode || 'script';
         document.getElementById('job-cmd').value = t.cmd || '';
         document.getElementById('ai-prompt').value = t.aiPrompt || '';
-        document.getElementById('ai-model').value = t.aiModel || 'gemini-3.8-flash-low';
+        document.getElementById('ai-model').value = t.aiModel || 'auto';
         document.getElementById('notify-telegram').checked = t.notifyTelegram !== false;
         document.getElementById('skip-ok').checked = Boolean(t.skipOk);
         freqType.value = t.mode;
@@ -361,7 +361,7 @@
       execMode.value = 'script';
       document.getElementById('job-cmd').value = '';
       document.getElementById('ai-prompt').value = '';
-      document.getElementById('ai-model').value = 'gemini-3.8-flash-low';
+      document.getElementById('ai-model').value = 'auto';
       document.getElementById('notify-telegram').checked = true;
       document.getElementById('skip-ok').checked = true;
       document.getElementById('form-title').textContent = '➕ เพิ่มงานตั้งเวลาใหม่';
@@ -427,7 +427,7 @@
               execMode.value = jMode;
               document.getElementById('job-cmd').value = j.rawCommand || '';
               document.getElementById('ai-prompt').value = j.aiPrompt || '';
-              document.getElementById('ai-model').value = j.aiModel || 'gemini-3.8-flash-low';
+              document.getElementById('ai-model').value = j.aiModel || 'auto';
               document.getElementById('notify-telegram').checked = j.notifyTelegram !== false;
               document.getElementById('skip-ok').checked = Boolean(j.skipOk);
               document.getElementById('form-title').textContent = `✏️ แก้ไขงาน: ${j.name}`;

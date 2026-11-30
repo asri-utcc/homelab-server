@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import fcntl
 import json
+import os
 import re
 import secrets
 import subprocess
@@ -34,7 +35,7 @@ def write_job(job_dir: Path, payload: dict[str, Any]) -> None:
     (job_dir / "job.json").write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def run_agy(prompt: str, model: str = "gemini-4-neon-high", timeout: int = 120) -> str:
+def _run_agy_once(prompt: str, model: str, timeout: int, home: str | None) -> str:
     cmd = [
         AGY_BIN,
         "-p",
@@ -52,11 +53,32 @@ def run_agy(prompt: str, model: str = "gemini-4-neon-high", timeout: int = 120) 
         capture_output=True,
         text=True,
         timeout=timeout + 20,
+        env={**os.environ, "HOME": home} if home else None,
     )
-    if res.returncode != 0:
+    if res.returncode != 0 or not res.stdout.strip():
         err = res.stderr.strip() or res.stdout.strip() or f"agy exited with {res.returncode}"
         raise RuntimeError(err)
     return res.stdout.strip()
+
+
+def run_agy(prompt: str, model: str = "gemini-4-neon-high", timeout: int = 120) -> str:
+    """เลือกโมเดลผ่านสมองกลาง (งาน video.style-learn) แล้วสำรองด้วยโมเดลเดิม"""
+    attempts: list[tuple[str, str | None]] = [(model, None)]
+    try:
+        if "/home/dev/projects" not in sys.path:
+            sys.path.insert(0, "/home/dev/projects")
+        from ai_router_client import agy_attempts  # type: ignore
+
+        attempts, _src = agy_attempts("video.style-learn", fallback=[(model, None)])
+    except Exception:  # noqa: BLE001
+        pass
+    errors: list[str] = []
+    for m, home in attempts[:5]:
+        try:
+            return _run_agy_once(prompt, m, timeout, home)
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"{m}: {str(exc).splitlines()[-1][:120] if str(exc) else exc!r}")
+    raise RuntimeError("agy ไม่ตอบ: " + " | ".join(errors[-2:]))
 
 
 def extract_json_block(text: str) -> dict[str, Any]:

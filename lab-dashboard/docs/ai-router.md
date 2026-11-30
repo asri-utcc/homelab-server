@@ -324,3 +324,25 @@ effort ปรับคุณภาพ (low −6, high +4, xhigh +7) และต
 
 ### เทสต์
 `test/router-cost-quality.test.js` (สัญญาณ/ยกระดับ/หักคะแนน/ต้นทุน/แผนตรวจ/ด่านโควตาทีม) · `test/solo-review-chat.test.js` (แชทจริงครบวงจรใน HOME จำลอง + claude ปลอม) · ไม่เรียก AI ไม่ใช้โควตา
+
+## v5.1 (2026-11-30): ระบบอัตโนมัติทุกตัวเลือกโมเดลผ่านสมองกลาง (เลิก hard-code)
+
+**ก่อนแก้ (สำรวจทั้งระบบ):** โรงงานวิดีโอ (`studio_job.py` ค้นข้อมูล/เขียนบท/ซ่อม JSON/ย่อบท + `scene_art.py`, `scene_vector.py`, `style_learn.py`) ใช้ **Gemini 4 Neon High ตายตัว** · `daily-content-clip.py` และ `youtube-analytics-tuner.py` ใช้ Flash Medium → Neon High ตายตัว · แก้บทวิดีโอด้วย AI และแคปชันโซเชียลเรียก **Gemini 2.5 Flash REST (คิดเงินจาก API key)** · cron health check ใช้ Hydrogen Medium ตายตัว · cron ใหม่ค่าเริ่มต้น Flash Low
+
+**หลังแก้:** งานที่รู้ประเภทอยู่แล้วขอผู้สมัครจาก `TASK_PROFILES` (ไม่เรียกตัวคัดงาน → ไม่เสียโควตาเพิ่ม) แล้วสมองกลางเรียงโมเดล×บัญชีตามโควตา/ต้นทุน/คุณภาพเหมือนแชท · รายการเดิมยังต่อท้ายเป็นตัวสำรองเมื่อแดชบอร์ดไม่ตอบ
+
+| งาน (`task`) | ระดับ | ผู้ใช้ |
+|---|---|---|
+| `video.research.news` / `video.research` | สูง / กลาง | studio_job ค้นข่าวจริง / หัวข้อทั่วไป |
+| `video.script` | สูง | studio_job เขียนบท/แบ่งซีน |
+| `video.script.repair`, `video.shorten`, `video.vector-spec`, `video.scene-art-spec`, `video.style-learn` | กลาง | ซ่อม JSON, ย่อบทพากย์ (ภาษาไทยที่คนฟัง → ไม่ใช้ระดับต่ำ), สเปกภาพ, เรียนรู้สไตล์ |
+| `video.revision`, `social.captions` | กลาง | แก้บทตามคำสั่ง / แคปชัน (agy ก่อน → REST สำรอง → กฎตายตัว) |
+| `content.topics`, `content.research`, `youtube.tuner` | กลาง | คลิปรายวัน 4 หมวด / ปรับกลยุทธ์ YouTube |
+| `cron.health` | กลาง (แจ้งเตือนจริง = สูง) | `server_health_check` (`aiModel: auto`, `aiTask: cron.health`) |
+
+- ปรับระดับต่องานได้ที่ config `taskTiers` เช่น `{"video.script": "xhigh"}` (ทับค่าเริ่มต้น; `tier` ที่ผู้เรียกส่งมาชนะ)
+- API: `POST /api/ai-router/task-candidates {task, engines?, tier?, allowPaid?}` · `GET /api/ai-router/tasks` · log: `event: task-route`, `source: task:<ชื่องาน>`
+- Python: `/home/dev/projects/ai_router_client.py` → `agy_attempts(task, fallback=[...])` · Node: `aiRouter.runTaskText/runTaskJson({task, prompt})`
+- cron ทั่วไป: `aiTask` ใน job file = ใช้ task routing แทนตัวคัดงาน · cron ใหม่ค่าเริ่มต้น `auto`
+- ที่ยังตั้งชื่อโมเดลไว้โดยเจตนา: เสียงพากย์ (`gemini-2.5-flash-preview-tts` = เสียงที่ผู้ใช้เลือก ไม่ใช่การคิด), ตัวคัดงานของสมองกลาง (Flash Low), รายการสำรองตอนแดชบอร์ดล่ม, API Gateway (ผู้ใช้ภายนอกเลือกโมเดลเอง)
+- เทสต์: `test/task-routing.test.js`, `/home/dev/projects/test_ai_router_client.py`

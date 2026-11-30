@@ -1057,7 +1057,18 @@ async function reviseJobWithAI(jobId, { prompt, timeSec } = {}) {
         '{"summary":"สรุปสิ่งที่แก้เป็นภาษาไทยสั้นๆ","changedSceneIds":["s2"],"scenes":[/* array ของซีนทั้งหมดครบจำนวนเดิมหรือปรับตามสั่ง โดยแต่ละซีนมี id, title, subtitle, narration, visual, icon, direction ตามเดิม */]}',
     ].filter(Boolean).join('\n');
 
-    const aiResult = await callGeminiJson(aiPrompt);
+    // สมองกลางก่อน (agy บัญชีรายเดือน · งาน video.revision) → สำรองด้วย Gemini REST (คิดเงินจาก API key)
+    let aiResult = null;
+    let aiEngine = null;
+    try {
+        const aiRouter = require('./ai-router');
+        const routed = await aiRouter.runTaskJson({ task: 'video.revision', prompt: aiPrompt, timeoutMs: 150000, maxAttempts: 3 });
+        if (routed.ok) { aiResult = routed.data; aiEngine = routed.model; }
+    } catch (_) {}
+    if (!aiResult) {
+        aiResult = await callGeminiJson(aiPrompt);
+        if (aiResult) aiEngine = 'gemini-2.5-flash';
+    }
     if (aiResult && Array.isArray(aiResult.scenes) && aiResult.scenes.length > 0 && aiResult.scenes.length <= 30) {
         const valid = aiResult.scenes.every((s) => s && typeof s.narration === 'string' && s.narration.trim().length > 0);
         if (valid) {
@@ -1076,12 +1087,12 @@ async function reviseJobWithAI(jobId, { prompt, timeSec } = {}) {
                 ? aiResult.changedSceneIds.map((x) => String(x).trim()).filter(Boolean)
                 : [];
             summary = String(aiResult.summary || `AI ปรับบทตามคำสั่ง: ${cleanPrompt.slice(0, 80)}`).trim();
-            engine = 'gemini-2.5-flash';
+            engine = aiEngine || 'ai';
         }
     }
 
-    // Deterministic fallback if Gemini API unavailable
-    if (engine !== 'gemini-2.5-flash') {
+    // Deterministic fallback if every AI path is unavailable
+    if (engine === 'deterministic-fallback') {
         const targetIdx = findSceneIndexFromPrompt(cleanPrompt, script.scenes, props, timeSec);
         const sc = script.scenes[targetIdx];
         if (sc) {

@@ -251,7 +251,7 @@ def _ai_specs(job_dir: Path, script: dict, props: list[str]) -> list[dict] | Non
         "supporting max 3, no repeat of hero; vary composition/angle/lighting between scenes.\n"
         f"Video title: {script.get('title')}\nScenes:\n{json.dumps(scenes, ensure_ascii=False)}"
     )
-    text, _model = sj.run_agy_with_fallback(job_dir, prompt, timeout=120)
+    text, _model = sj.run_agy_with_fallback(job_dir, prompt, timeout=120, task="video.scene-art-spec")
     data = sj.extract_json_object(text)
     items = data.get("scenes") if isinstance(data, dict) else None
     return items if isinstance(items, list) else None

@@ -57,6 +57,7 @@ const DEFAULT_CONFIG = Object.freeze({
     fiveHourCriticalPct: 8,              // 2..25 (%)
     // Cost Tiering & Continuation
     economyMode: 'balanced',             // 'economy' | 'balanced' | 'performance'
+    taskTiers: {},                       // { 'video.script': 'xhigh', ... } ทับระดับงานของ TASK_PROFILES (ปรับจากหน้า Settings ได้)
     claudeCodeEffort: 'auto',            // 'auto' = ให้สมองกลางเลือกตามระดับงาน | low|medium|high|xhigh|max = บังคับ effort ของ Claude Code ทุกบทบาท (แชท/cron/ทีมข้ามค่าย)
     continuationMaxComplexity: 74,       // 40..100 (caps short follow-ups like "ทำต่อเลย")
     // Quota Burn-Rate Alert (Telegram)
@@ -68,6 +69,37 @@ const DEFAULT_CONFIG = Object.freeze({
 const VALID_WORKER_MODELS = new Set(['hydrogen', 'flash', 'neon', 'argon']);
 const VALID_ECONOMY_MODES = new Set(['economy', 'balanced', 'performance']);
 const VALID_CLAUDE_EFFORT_CFG = new Set(['auto', 'low', 'medium', 'high', 'xhigh', 'max']);
+
+// งานเฉพาะทางของระบบอัตโนมัติ (โรงงานวิดีโอ, cron, คลิปรายวัน ...) → ประเภท + ระดับ โดยไม่ต้องเรียกตัวคัดงาน
+// ระดับเลือกจากความสำคัญของผลลัพธ์: เขียนบท/ค้นข่าว = สูง · อื่นๆ = กลาง (ข้อความไทยที่คนเห็นจริงไม่ใช้ระดับต่ำ)
+const TASK_PROFILES = Object.freeze({
+    'video.research.news': { type: 'analysis', tier: 'high', label: 'โรงงานวิดีโอ · ค้นข่าวจริง' },
+    'video.research': { type: 'analysis', tier: 'medium', label: 'โรงงานวิดีโอ · ค้นข้อมูลหัวข้อ' },
+    'video.script': { type: 'chat', tier: 'high', label: 'โรงงานวิดีโอ · เขียนบท/แบ่งซีน' },
+    'video.script.repair': { type: 'code', tier: 'medium', label: 'โรงงานวิดีโอ · ซ่อม JSON บท' },
+    'video.shorten': { type: 'chat', tier: 'medium', label: 'โรงงานวิดีโอ · ย่อบทหลังพากย์' },   // บทพากย์ภาษาไทยที่คนฟังจริง → ไม่ใช้ระดับต่ำ (เลี่ยง GPT-OSS)
+    'video.vector-spec': { type: 'code', tier: 'medium', label: 'โรงงานวิดีโอ · ออกแบบภาพเวกเตอร์' },
+    'video.scene-art-spec': { type: 'code', tier: 'medium', label: 'โรงงานวิดีโอ · สเปกฉาก 3D' },
+    'video.style-learn': { type: 'analysis', tier: 'medium', label: 'โรงงานวิดีโอ · เรียนรู้สไตล์' },
+    'video.revision': { type: 'chat', tier: 'medium', label: 'โรงงานวิดีโอ · แก้บทตามคำสั่ง' },
+    'social.captions': { type: 'chat', tier: 'medium', label: 'โพสต์โซเชียล · แคปชัน/แฮชแท็ก' },   // ข้อความสาธารณะภาษาไทย
+    'content.topics': { type: 'chat', tier: 'medium', label: 'คลิปรายวัน · คิดหัวข้อ' },
+    'content.research': { type: 'analysis', tier: 'medium', label: 'คลิปรายวัน · ตรวจข้อมูลหัวข้อ' },
+    'youtube.tuner': { type: 'analysis', tier: 'medium', label: 'YouTube Analytics · ปรับกลยุทธ์' },
+    'cron.health': { type: 'analysis', tier: 'medium', label: 'Cron · สืบสวนเหตุผิดปกติของเซิร์ฟเวอร์ (แจ้งเตือนจริง = สูง)' },
+    'cron.default': { type: 'analysis', tier: 'medium', label: 'งานอัตโนมัติทั่วไป' }
+});
+const TASK_TIER_COMPLEXITY = { low: 25, medium: 50, high: 70, xhigh: 88 };
+
+function sanitizeTaskTiers(raw) {
+    const out = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    for (const [k, v] of Object.entries(raw)) {
+        const tier = String(v || '').trim().toLowerCase();
+        if (TASK_PROFILES[k] && ['low', 'medium', 'high', 'xhigh'].includes(tier)) out[k] = tier;
+    }
+    return out;
+}
 
 function clampConfigInt(val, min, max, fallback) {
     const n = Math.round(Number(val));
@@ -104,6 +136,7 @@ function sanitizeConfig(raw, base = DEFAULT_CONFIG) {
         fiveHourCriticalPct,
         economyMode: VALID_ECONOMY_MODES.has(rawEcon) ? rawEcon : DEFAULT_CONFIG.economyMode,
         claudeCodeEffort: VALID_CLAUDE_EFFORT_CFG.has(rawClaudeEffort) ? rawClaudeEffort : DEFAULT_CONFIG.claudeCodeEffort,
+        taskTiers: sanitizeTaskTiers(src.taskTiers !== undefined ? src.taskTiers : b.taskTiers),
         continuationMaxComplexity: clampConfigInt(src.continuationMaxComplexity !== undefined ? src.continuationMaxComplexity : b.continuationMaxComplexity, 40, 100, DEFAULT_CONFIG.continuationMaxComplexity),
         burnAlertEnabled: src.burnAlertEnabled !== undefined ? Boolean(src.burnAlertEnabled) : Boolean(b.burnAlertEnabled),
         burnAlertDropPct: clampConfigInt(src.burnAlertDropPct !== undefined ? src.burnAlertDropPct : b.burnAlertDropPct, 10, 80, DEFAULT_CONFIG.burnAlertDropPct),
@@ -1455,6 +1488,89 @@ function resolveClaudeEffortOverride(text, cfg = getConfig()) {
     return CLAUDE_CODE_EFFORTS.includes(cfg.claudeCodeEffort) ? cfg.claudeCodeEffort : null;
 }
 
+// ── ⑥ งานเฉพาะทาง (Task Profiles): ให้ระบบอัตโนมัติใช้สมองกลางแทนการเขียนชื่อโมเดลตายตัว ────────────
+/**
+ * ผู้สมัครเรียงตามคะแนนสำหรับงานที่รู้ประเภทอยู่แล้ว (ไม่เรียกตัวคัดงาน → ไม่เสียโควตาเพิ่ม)
+ * @param {string} task   ชื่องานใน TASK_PROFILES (ไม่รู้จัก → cron.default)
+ * @param {object} [opts] engines: ['agy'] (ค่าเริ่มต้น เพราะสคริปต์ส่วนใหญ่เรียก agy CLI) · tier: ทับระดับชั่วคราว
+ */
+async function taskCandidates(task, { engines = ['agy'], tier = null, allowPaid = false, hasImages = false } = {}) {
+    const cfg = getConfig();
+    const name = TASK_PROFILES[task] ? task : 'cron.default';
+    const prof = TASK_PROFILES[name];
+    const useTier = TIERS.includes(tier) ? tier : ((cfg.taskTiers && cfg.taskTiers[name]) || prof.tier);
+    const cls = {
+        type: prof.type, tier: useTier, complexity: TASK_TIER_COMPLEXITY[useTier], level: levelFromComplexity(TASK_TIER_COMPLEXITY[useTier]),
+        risk: 0, parallelizable: false, subtasks: 0, source: 'task-profile', task: name, reason: prof.label
+    };
+    const all = applyClaudeEffort(await buildCandidates(cls, { hasImages }), resolveClaudeEffortOverride(''));
+    const allowed = Array.isArray(engines) && engines.length ? engines : ['agy'];
+    const candidates = all.filter((c) => !c.nativeTeam && (allowPaid || !c.paid) && allowed.includes(c.engine));
+    if (candidates[0]) notePick(candidates[0]);
+    logDecision({
+        source: `task:${name}`,
+        prompt: prof.label,
+        event: 'task-route',
+        decision: { routeKey: `${cls.type}:${useTier}`, classification: cls, chosen: candidates[0] || null, candidates }
+    });
+    return { task: name, label: prof.label, type: cls.type, tier: useTier, candidates };
+}
+
+/** รันงานข้อความล้วนผ่าน agy ตามลำดับผู้สมัครของงานนั้น (ใช้ในฝั่ง Node เช่น แก้บทวิดีโอ, แคปชันโซเชียล) */
+async function runTaskText({ task, prompt, timeoutMs = 120000, maxAttempts = 4 } = {}) {
+    const { candidates } = await taskCandidates(task, { engines: ['agy'] });
+    const errors = [];
+    try { fs.mkdirSync(CLASSIFY_CWD, { recursive: true }); } catch (_) {}
+    for (const c of candidates.slice(0, maxAttempts)) {
+        const res = await new Promise((resolve) => {
+            execFile(AGY_BIN, ['-p', String(prompt || ''), '--model', c.model, '--disable-slash-commands', '--print-timeout', `${Math.ceil(timeoutMs / 1000)}s`], {
+                cwd: CLASSIFY_CWD,
+                timeout: timeoutMs + 15000,
+                maxBuffer: 8 * 1024 * 1024,
+                env: { ...process.env, HOME: c.home || HOME_DIR, FORCE_COLOR: '0' }
+            }, (err, stdout, stderr) => resolve({ err, stdout: String(stdout || ''), stderr: String(stderr || '') }));
+        });
+        if (!res.err && res.stdout.trim()) return { ok: true, text: res.stdout.trim(), model: c.model, account: c.account, label: c.label };
+        const crashed = isBinaryCrash(res.stderr);
+        recordFailure(c, { crashed, errorText: res.err ? res.err.message : 'empty output', stderrText: res.stderr });
+        if (crashed) await healBinaryCache(AGY_BIN);
+        errors.push(`${c.model}@${c.account}: ${String(res.stderr || (res.err && res.err.message) || 'empty').trim().slice(0, 120)}`);
+    }
+    return { ok: false, error: errors.join(' | ') || 'ไม่มีโมเดลที่พร้อมใช้' };
+}
+
+/** ดึง JSON object ก้อนแรกจากข้อความ AI (รองรับ ```json fences) */
+function extractFirstJsonObject(text) {
+    const clean = String(text || '').replace(/```(?:json)?/gi, '').trim();
+    const start = clean.indexOf('{');
+    if (start < 0) return null;
+    let depth = 0;
+    let inStr = false;
+    let esc = false;
+    for (let i = start; i < clean.length; i++) {
+        const ch = clean[i];
+        if (inStr) {
+            if (esc) esc = false;
+            else if (ch === '\\') esc = true;
+            else if (ch === '"') inStr = false;
+            continue;
+        }
+        if (ch === '"') inStr = true;
+        else if (ch === '{') depth++;
+        else if (ch === '}' && --depth === 0) {
+            try { return JSON.parse(clean.slice(start, i + 1)); } catch (_) { return null; }
+        }
+    }
+    return null;
+}
+
+async function runTaskJson(opts = {}) {
+    const r = await runTaskText(opts);
+    if (!r.ok) return { ok: false, error: r.error };
+    const data = extractFirstJsonObject(r.text);
+    return data ? { ok: true, data, model: r.model, account: r.account } : { ok: false, error: `${r.model}: ตอบไม่เป็น JSON`, raw: r.text.slice(0, 300) };
+}
+
 /**
  * แผน "เดี่ยว + ตรวจ" (Solo + Review)
  * ข้อมูลจริง 20–29 พ.ย.: งานทีมใช้ token ใหม่ ~36 เท่าของงานเดี่ยว แต่สำเร็จพอๆ กัน (97% vs 98%)
@@ -1826,6 +1942,11 @@ async function calibrationReport(limit = 2000) {
 
 module.exports = {
     AUTO_MODEL_ID,
+    TASK_PROFILES,
+    taskCandidates,
+    runTaskText,
+    runTaskJson,
+    extractFirstJsonObject,
     planSoloReview,
     isTeamShaped,
     quality,

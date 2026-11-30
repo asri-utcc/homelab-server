@@ -2725,6 +2725,21 @@ const server = http.createServer(async (req, res) => {
             const rec = aiRouter.recordFeedback({ sessionId: String(body.sessionId).slice(0, 80), quality: rating, jobId: body.jobId ? String(body.jobId).slice(0, 80) : null, refTs: body.timestamp || null });
             return sendJson(res, rec ? 200 : 404, rec ? { ok: true, record: rec } : { ok: false, error: 'ไม่พบงานล่าสุดของห้องนี้ให้ผูกคะแนน' });
         }
+        // งานเฉพาะทาง (โรงงานวิดีโอ / คลิปรายวัน / cron) ขอผู้สมัครตามประเภทงาน — ไม่เรียกตัวคัดงาน
+        if (req.method === 'POST' && p === '/api/ai-router/task-candidates') {
+            const body = await readJsonBody(req);
+            const engines = Array.isArray(body.engines) ? body.engines.map((e) => String(e)).filter((e) => ['agy', 'claude-code', 'deepseek'].includes(e)) : ['agy'];
+            const r = await aiRouter.taskCandidates(String(body.task || 'cron.default').slice(0, 60), { engines, tier: body.tier ? String(body.tier) : null, allowPaid: Boolean(body.allowPaid) });
+            return sendJson(res, 200, {
+                ok: r.candidates.length > 0,
+                ...r,
+                candidates: r.candidates.map((c) => ({ model: c.model, engine: c.engine, account: c.account, accountLabel: c.accountLabel, home: c.home || null, label: c.label, effort: c.effort || null, score: c.score, remainingPct: c.remainingPct }))
+            });
+        }
+        if (req.method === 'GET' && p === '/api/ai-router/tasks') {
+            const cfg = aiRouter.getConfig();
+            return sendJson(res, 200, { ok: true, tasks: Object.entries(aiRouter.TASK_PROFILES).map(([id, t]) => ({ id, ...t, effectiveTier: (cfg.taskTiers && cfg.taskTiers[id]) || t.tier })) });
+        }
         if (p === '/api/ai-router/quality') {
             return sendJson(res, 200, { ok: true, ...aiRouter.qualityReport() });
         }

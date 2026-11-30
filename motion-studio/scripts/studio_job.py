@@ -751,15 +751,32 @@ def run_agy_with_fallback(
     primary_model: str = PRIMARY_MODEL,
     fallback_model: str = FALLBACK_MODEL,
     timeout: int = 180,
+    task: str | None = None,
 ) -> tuple[str, str]:
-    """Try primary model then fallback model across available agy profiles."""
+    """Pick models via the dashboard AI Router (สมองกลาง) for this task, then fall back to the fixed list.
+
+    task = ชื่องานใน TASK_PROFILES (เช่น video.script) → สมองกลางเรียงโมเดล/บัญชีตามโควตาและต้นทุน
+    ถ้าแดชบอร์ดไม่ตอบ จะใช้ primary_model → fallback_model เหมือนเดิม
+    """
     homes = _list_agy_homes()
-    attempts: list[tuple[str, str | None]] = []
+    fixed: list[tuple[str, str | None]] = []
     for h in homes:
-        attempts.append((primary_model, h))
+        fixed.append((primary_model, h))
     for h in homes:
         if fallback_model and fallback_model != primary_model:
-            attempts.append((fallback_model, h))
+            fixed.append((fallback_model, h))
+    attempts = fixed
+    if task:
+        try:
+            if "/home/dev/projects" not in sys.path:
+                sys.path.insert(0, "/home/dev/projects")
+            from ai_router_client import agy_attempts  # type: ignore
+
+            attempts, source = agy_attempts(task, fallback=fixed)
+            append_log(job_dir, f"AI Router [{task}]: {source}")
+        except Exception as exc:  # noqa: BLE001
+            append_log(job_dir, f"AI Router [{task}] unavailable ({exc}); using fixed models")
+            attempts = fixed
 
     errors: list[str] = []
     for model, home in attempts:
@@ -1196,7 +1213,7 @@ def ensure_fresh_news(job_dir: Path, research_md: str, topic: str, duration_sec:
     append_log(job_dir, f"[news-fresh] {len(stale)} stale stories; re-researching once")
     write_status(job_dir, status="researching", stage="researching", progress=12, message="พบข่าวเก่าปนมา กำลังค้นข่าวใหม่...")
     prompt = build_news_research_prompt(topic, duration_sec, notes, story_date, stale)
-    research_md, model = run_agy_with_fallback(job_dir, prompt, timeout=420)
+    research_md, model = run_agy_with_fallback(job_dir, prompt, timeout=420, task="video.research.news")
     append_log(job_dir, f"Re-research done ({len(research_md)} chars, model={model})")
     stale2, ok2 = news_media.check_research_freshness(research_md, target, log)
     if stale2 and ok2 < 4:
@@ -1528,7 +1545,7 @@ def stage_draft(job_dir: Path) -> dict[str, Any]:
         if news
         else build_research_prompt(topic, duration_sec, notes, sacred=sacred)
     )
-    research_md, research_model = run_agy_with_fallback(job_dir, research_prompt, timeout=420 if news else 180)
+    research_md, research_model = run_agy_with_fallback(job_dir, research_prompt, timeout=420 if news else 180, task="video.research.news" if news else "video.research")
     if news and story_date:
         research_md = ensure_fresh_news(job_dir, research_md, topic, duration_sec, notes, story_date)
     (job_dir / "research.md").write_text(research_md + "\n", encoding="utf-8")
@@ -1547,7 +1564,7 @@ def stage_draft(job_dir: Path) -> dict[str, Any]:
         sacred=sacred,
         sky_mode=sky_mode,
     )
-    raw_script_text, script_model = run_agy_with_fallback(job_dir, script_prompt, timeout=300 if news else 180)
+    raw_script_text, script_model = run_agy_with_fallback(job_dir, script_prompt, timeout=300 if news else 180, task="video.script")
 
     parsed: dict[str, Any] | None = None
     struct_ok = False
@@ -1602,7 +1619,7 @@ def stage_draft(job_dir: Path) -> dict[str, Any]:
             sacred=sacred,
             sky_mode=sky_mode,
         )
-        repaired_text, script_model = run_agy_with_fallback(job_dir, repair_prompt, timeout=300 if news else 180)
+        repaired_text, script_model = run_agy_with_fallback(job_dir, repair_prompt, timeout=300 if news else 180, task="video.script.repair")
         try:
             repaired_parsed = extract_json_object(repaired_text)
             rep_struct_ok, rep_struct_errs = validate_script(repaired_parsed)
@@ -1892,7 +1909,7 @@ def maybe_shorten_after_tts(
 
     try:
         shorten_prompt = build_post_tts_shorten_prompt(script, timeline, target_duration_sec, max_allowed_sec)
-        raw_text, used_model = run_agy_with_fallback(job_dir, shorten_prompt, timeout=180)
+        raw_text, used_model = run_agy_with_fallback(job_dir, shorten_prompt, timeout=180, task="video.shorten")
         parsed = extract_json_object(raw_text)
         upd_scenes_raw = parsed.get("scenes") if isinstance(parsed, dict) else None
         if not isinstance(upd_scenes_raw, list) or not upd_scenes_raw:

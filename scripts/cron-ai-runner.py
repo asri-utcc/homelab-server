@@ -217,8 +217,30 @@ def build_local_fallback_candidates(min_level: int = 1) -> list[dict]:
     return cands or [{"model": "gemini-4-neon-medium", "engine": "agy", "account": "g1", "home": None, "label": "Gemini 4 Neon (Medium)", "accountLabel": "Google#1"}]
 
 
+AI_TASK: str | None = None   # cron job "aiTask" (เช่น cron.health) → ขอผู้สมัครตามประเภทงาน ไม่ต้องเรียกตัวคัดงาน
+
+
+def route_task(task: str, min_level: int = 1) -> tuple[list[dict], str]:
+    """Task-profile routing (no classifier call). Hard alerts (min_level >= 2) raise the tier to high."""
+    body = {"task": task, "engines": ["agy", "claude-code", "deepseek"], "allowPaid": True}
+    if min_level >= 2:
+        body["tier"] = "high"
+    req = urllib.request.Request(ROUTER_URL.replace("/route", "/task-candidates"), data=json.dumps(body).encode("utf-8"), headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    cands = data.get("candidates") or []
+    if not cands:
+        raise RuntimeError("no task candidates")
+    return cands, f"router task {data.get('task')} ({data.get('type')}:{data.get('tier')})"
+
+
 def route_auto(route_prompt: str, min_level: int = 1) -> tuple[list[dict], str]:
     """Ask the dashboard's AI Router for ordered candidates. Falls back locally if unavailable."""
+    if AI_TASK:
+        try:
+            return route_task(AI_TASK, min_level)
+        except Exception as exc:
+            print(f"[AUTO] task routing failed ({exc}); using classifier route", file=sys.stderr)
     try:
         body = json.dumps({"prompt": route_prompt, "source": "cron", "minLevel": min_level}).encode("utf-8")
         req = urllib.request.Request(ROUTER_URL, data=body, headers={"Content-Type": "application/json"})
@@ -439,6 +461,9 @@ def _main() -> int:
             cfg = json.load(f)
         mode = cfg.get("mode", mode)
         model = cfg.get("aiModel") or model
+        if cfg.get("aiTask"):
+            global AI_TASK
+            AI_TASK = str(cfg.get("aiTask"))[:60]
         cmd = cfg.get("rawCommand") or cmd
         prompt = cfg.get("aiPrompt") or prompt
         if cfg.get("timeoutSec"):

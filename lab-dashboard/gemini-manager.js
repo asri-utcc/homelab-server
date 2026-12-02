@@ -2982,11 +2982,25 @@ async function loadHistory(sessionId = null) {
     return loadSessionMessagesSync(sid);
 }
 
+function findFullerAssistant(existing, m) {
+    if (m.role !== 'assistant' || typeof m.content !== 'string') return null;
+    const partial = m.content.trim();
+    if (partial.length < 40) return null;
+    // ตัดท้าย 40 ตัวอักษร กันกรณีชิ้นสุดท้ายที่สตรีมมาไม่ครบหรือมีตัวบอกสถานะต่อท้าย
+    const head = partial.slice(0, partial.length - 40);
+    return existing.find((e) => e && e.role === 'assistant' && typeof e.content === 'string'
+        && e.content.trim().length > partial.length && e.content.trim().startsWith(head)) || null;
+}
+
 async function saveHistory(messages, sessionId = null) {
     const sid = resolveSessionId(sessionId);
     const existing = loadSessionMessagesSync(sid);
     const merged = (messages || []).map((m, i) => {
         if (!m || typeof m !== 'object') return m;
+        // เบราว์เซอร์ที่สตรีมขาดกลางทาง (เช่น dashboard restart) จะถือคำตอบครึ่งเดียว แล้วส่งกลับมาทับฉบับเต็มบนเซิร์ฟเวอร์
+        // ถ้าฝั่งเซิร์ฟเวอร์มีคำตอบเดียวกันที่ยาวกว่าและขึ้นต้นเหมือนกัน → เก็บฉบับเซิร์ฟเวอร์ไว้
+        const fuller = findFullerAssistant(existing, m);
+        if (fuller) return { ...m, ...fuller };
         const ex = existing[i] && existing[i].role === m.role && existing[i].content === m.content
             ? existing[i]
             : existing.find(e => e && e.role === m.role && e.content === m.content);

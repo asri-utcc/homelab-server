@@ -1054,6 +1054,11 @@ body::before {
   white-space: nowrap;
 }
 
+.ctx-warn-banner { display:none; align-items:center; gap:10px; flex-wrap:wrap; margin:6px 12px; padding:8px 12px; border-radius:8px; font-size:12.5px; line-height:1.5; background:rgba(251,191,36,.10); border:1px solid rgba(251,191,36,.40); color:#fde68a; }
+.ctx-warn-banner.is-high { background:rgba(248,113,113,.10); border-color:rgba(248,113,113,.45); color:#fecaca; }
+.ctx-warn-banner button { font:inherit; cursor:pointer; border-radius:6px; padding:3px 10px; border:1px solid currentColor; background:transparent; color:inherit; }
+.ctx-warn-banner .ctx-warn__txt { flex:1; min-width:200px; }
+
 /* ── Right Panel: Chat Stream & Bottom Dock ──────────────────────────────── */
 .core-chat-pane {
   display: flex;
@@ -4231,6 +4236,8 @@ body::before {
         </div>
       </div>
 
+      <div class="ctx-warn-banner" id="ctx-warn-banner"><span class="ctx-warn__txt" id="ctx-warn-text"></span><button type="button" id="ctx-warn-new">✨ เริ่มแชทใหม่</button><button type="button" id="ctx-warn-dismiss">ไว้ก่อน</button></div>
+
       <div class="messages" id="messages-list">
         <div class="msg msg--assistant">
           <div class="msg__meta">
@@ -7386,7 +7393,45 @@ body::before {
     updateTotalThinkingTime();
   }
 
+  // ── ตัวเตือน context สะสมในแชต (แนะนำเริ่มแชทใหม่) ──
+  const CTX_WARN_TOKENS = 200000, CTX_WARN_TOKENS_HIGH = 400000, CTX_WARN_RUNS = 15;
+  function updateContextWarning() {
+    const bar = document.getElementById('ctx-warn-banner');
+    if (!bar) return;
+    let runs = 0, ctx = 0;
+    document.querySelectorAll('#messages-list .msg--assistant').forEach((m) => {
+      if (m.dataset.tokenUsage) {
+        runs++;
+        try { ctx = Number(JSON.parse(m.dataset.tokenUsage).contextTokens || 0) || ctx; } catch (_) {}
+      }
+    });
+    const sid = (currentSessionMeta && currentSessionMeta.id) || 'x';
+    const level = ctx >= CTX_WARN_TOKENS_HIGH ? 2 : (ctx >= CTX_WARN_TOKENS || runs >= CTX_WARN_RUNS ? 1 : 0);
+    let dismissed = '';
+    try { dismissed = sessionStorage.getItem('ctxWarnDismiss:' + sid) || ''; } catch (_) {}
+    if (!level || Number(dismissed) >= level) { bar.style.display = 'none'; return; }
+    const parts = [];
+    if (ctx > 0) parts.push(`context ล่าสุด ${formatTokensCompact(ctx)} tok`);
+    if (runs >= CTX_WARN_RUNS) parts.push(`${runs} รอบตอบ`);
+    document.getElementById('ctx-warn-text').textContent =
+      `⚠️ แชทนี้ยาวแล้ว (${parts.join(' · ')}) — ทุกคำตอบต้องอ่าน context เดิมซ้ำ ทำให้เปลืองโทเคน แนะนำสรุปแล้วเริ่มแชทใหม่`;
+    bar.classList.toggle('is-high', level === 2);
+    bar.style.display = 'flex';
+    bar.dataset.level = String(level);
+    bar.dataset.sid = sid;
+  }
+  (function initCtxWarnButtons() {
+    const nb = document.getElementById('ctx-warn-new'), db = document.getElementById('ctx-warn-dismiss');
+    if (nb) nb.addEventListener('click', () => { createNewChat(); });
+    if (db) db.addEventListener('click', () => {
+      const bar = document.getElementById('ctx-warn-banner');
+      try { sessionStorage.setItem('ctxWarnDismiss:' + bar.dataset.sid, bar.dataset.level || '1'); } catch (_) {}
+      bar.style.display = 'none';
+    });
+  })();
+
   function updateTotalThinkingTime() {
+
     let totalMs = 0;
     let totalTokens = 0;
     const msgs = document.querySelectorAll('.msg');
@@ -7431,6 +7476,7 @@ body::before {
       }
     }
     syncMobileChatSub(totalMs);
+    try { updateContextWarning(); } catch (_) {}
   }
 
   function syncMobileChatSub(totalMsOverride) {

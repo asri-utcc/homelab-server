@@ -4,6 +4,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 // เขียนผลทดสอบลงไฟล์ชั่วคราว ไม่ปนกับข้อมูลสอบเทียบจริงของระบบ
 process.env.AI_ROUTER_OUTCOMES_FILE = require('node:path').join(require('node:os').tmpdir(), `ai-router-outcomes-test-${process.pid}.jsonl`);
+// ใช้ config เริ่มต้น ไม่อ่าน ~/.gemini/ai-router-config.json จริง (ผู้ใช้ปรับค่าจากหน้าเว็บได้ ทำให้เทสต์ผลไม่คงที่)
+process.env.AI_ROUTER_CONFIG_FILE = require('node:path').join(require('node:os').tmpdir(), `ai-router-config-test-${process.pid}.json`);
 const router = require('../ai-router');
 const est = require('../difficulty-estimator');
 

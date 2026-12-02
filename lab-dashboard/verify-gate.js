@@ -1,7 +1,7 @@
 'use strict';
 // Verify Gate — ตรวจผลงานแบบ deterministic (ไม่ใช้ token) ก่อนส่งให้ Reviewer
 // ใช้ได้กับทุกเจ้า (agy / claude / deepseek) เพราะตรวจไฟล์บนดิสก์ ไม่ได้พึ่ง hook ของ CLI
-//   1. syntax: .js/.cjs/.mjs (node --check) · .py (ast.parse) · .json · .sh (bash -n)
+//   1. syntax: .js/.cjs/.mjs (node --check) · .py (ast.parse) · .json · .go (gofmt -e) · .sh (bash -n)
 //   2. secret ใหม่ที่ไม่มีอยู่ก่อนงานเริ่ม (เทียบกับ baseline)
 //   3. ไฟล์ขยะที่สร้างระหว่างงาน (.bak / .orig / .rej / ~ / .swp) → ย้ายไป archive ไม่ลบทิ้ง
 
@@ -12,6 +12,7 @@ const { execFile } = require('child_process');
 
 const JUNK_RE = /(\.bak([-_.].*)?|\.orig|\.rej|\.swp|~)$/i;
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
+const GOFMT_BIN = fs.existsSync('/home/dev/.local/go/bin/gofmt') ? '/home/dev/.local/go/bin/gofmt' : 'gofmt';
 const MAX_SCAN_ENTRIES = 400;
 const JUNK_ARCHIVE_DIR = process.env.VERIFY_GATE_JUNK_DIR || path.join(os.homedir(), '.gemini', 'outputs', 'junk-archive');
 
@@ -128,6 +129,10 @@ async function checkSyntax(file) {
         try { JSON.parse(text); return { check: 'syntax', file, command: `JSON.parse ${file}`, ok: true, output: '' }; } catch (e) {
             return { check: 'syntax', file, command: `JSON.parse ${file}`, ok: false, output: String(e.message).slice(0, 400) };
         }
+    }
+    if (ext === '.go') {
+        const r = await execFileSafe(GOFMT_BIN, ['-e', '-l', file]);
+        return { check: 'syntax', file, command: `gofmt -e -l ${file}`, ok: r.ok, output: (r.stderr || r.stdout).trim().slice(0, 800) };
     }
     if (ext === '.sh') {
         const r = await execFileSafe('bash', ['-n', file]);

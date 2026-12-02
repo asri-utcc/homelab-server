@@ -107,3 +107,18 @@ test('builds targeted rework tasks and a readable report', async () => {
 });
 
 test.after(() => fs.rmSync(tmpRoot, { recursive: true, force: true }));
+
+test('checks Go syntax with gofmt', async () => {
+    const cwd = workspace('golang');
+    const good = path.join(cwd, 'good.go');
+    const bad = path.join(cwd, 'bad.go');
+    const baseline = gate.captureGateBaseline([good, bad]);
+    baseline.startedAt -= 5000;
+    fs.writeFileSync(good, 'package main\n\nfunc main() {}\n');
+    fs.writeFileSync(bad, 'package main\n\nfunc main( {\n');
+    const r = await gate.runVerifyGate({ cwd, targetFiles: [good, bad], baseline });
+    const byFile = Object.fromEntries(r.checks.map((c) => [path.basename(c.file), c]));
+    assert.strictEqual(byFile['good.go'].ok, true);
+    assert.strictEqual(byFile['bad.go'].ok, false);
+    assert.strictEqual(r.ok, false);
+});

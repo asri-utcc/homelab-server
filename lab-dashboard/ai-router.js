@@ -28,7 +28,9 @@ const HOME_DIR = os.homedir();
 const AGY_BIN = process.env.AGY_BIN || path.join(HOME_DIR, '.local/bin/agy');
 const PROFILES_DIR = path.join(HOME_DIR, '.agy-profiles');
 const TOKEN_REL = '.gemini/antigravity-cli/antigravity-oauth-token';
-const LOG_FILE = path.join(HOME_DIR, '.gemini/ai-router-log.jsonl');
+// node --test ตั้ง NODE_TEST_CONTEXT ให้ทุกไฟล์เทสต์ → ไม่ให้เทสต์เขียนปน log จริงที่ใช้ทำสถิติ
+const LOG_FILE = process.env.AI_ROUTER_LOG_FILE
+    || (process.env.NODE_TEST_CONTEXT ? path.join(os.tmpdir(), `ai-router-log-test-${process.pid}.jsonl`) : path.join(HOME_DIR, '.gemini/ai-router-log.jsonl'));
 const CLASSIFY_CWD = path.join(HOME_DIR, '.gemini/router-tmp');
 // ตัวคัดงาน = โมเดลที่ถูกที่สุดที่ยังมีใน agy (Gemini 3.8 Flash ถูกถอดเมื่อ 2026-12-01)
 const CLASSIFIER_MODEL = process.env.AI_ROUTER_CLASSIFIER_MODEL || 'gemini-4-hydrogen-low';

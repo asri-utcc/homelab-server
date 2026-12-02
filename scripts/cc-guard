@@ -110,6 +110,10 @@ def syntax_error(path):
         except (UnicodeDecodeError, ValueError):
             return None
         return None
+    if ext == ".go":
+        gofmt = "/home/dev/.local/go/bin/gofmt" if os.path.exists("/home/dev/.local/go/bin/gofmt") else "gofmt"
+        r = subprocess.run([gofmt, "-e", "-l", path], capture_output=True, text=True, timeout=20)
+        return None if r.returncode == 0 else (f"gofmt -e -l {path}", (r.stderr or r.stdout).strip()[:1200])
     if ext == ".sh":
         r = subprocess.run(["bash", "-n", path], capture_output=True, text=True, timeout=20)
         return None if r.returncode == 0 else (f"bash -n {path}", (r.stderr or r.stdout).strip()[:1200])

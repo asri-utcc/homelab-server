@@ -20,6 +20,32 @@
   var WORLD_H = WORLD_H_TILES * TILE; // 480
   var CAMPUS_H = 25 * TILE;           // 400 — building footprint ends here
 
+  // 3D-like screen-space perspective warp & character visibility scale
+  var PERSP = {
+    enabled: true,
+    topCompress: 0.84,
+    widen: 0.09,
+    pivot: 0.55
+  };
+  var CHAR_SCALE = 1.25;
+
+  function perspG(t) {
+    var A = PERSP.topCompress;
+    return t * (A + (1 - A) * t);
+  }
+
+  function perspInvG(u) {
+    var A = PERSP.topCompress;
+    if (A === 1) return u;
+    var disc = A * A + 4 * (1 - A) * u;
+    if (disc < 0) disc = 0;
+    return (-A + Math.sqrt(disc)) / (2 * (1 - A));
+  }
+
+  function perspScale(t) {
+    return 1 + PERSP.widen * (t - PERSP.pivot);
+  }
+
   // ---------------------------------------------------------------------------
   // 1. Departments & Asymmetric Architectural Campus Layout (40 x 25 tiles)
   // ---------------------------------------------------------------------------
@@ -1263,6 +1289,46 @@
         }
       }
 
+      // Architectural depth: top wall cast shadow & perimeter wall AO (cached once per theme)
+      var innerY0 = topY + topH;
+      var innerH = Math.max(0, botY - innerY0);
+      var innerX0 = rx + 5;
+      var innerW = Math.max(0, rw - 10);
+      if (innerW > 0 && innerH > 0) {
+        var shH = (topStyle === 'fence') ? 5 : 9;
+        var topAlpha = (topStyle === 'fence')
+          ? (isLight ? 0.10 : 0.14)
+          : (isLight ? 0.18 : 0.24);
+        var topGrad = ctx.createLinearGradient(0, innerY0, 0, innerY0 + shH);
+        topGrad.addColorStop(0, 'rgba(10, 12, 24, ' + topAlpha + ')');
+        topGrad.addColorStop(1, 'rgba(10, 12, 24, 0)');
+        ctx.fillStyle = topGrad;
+        ctx.fillRect(innerX0, innerY0, innerW, Math.min(shH, innerH));
+
+        var aoW = 4;
+        var aoAlpha = isLight ? 0.11 : 0.16;
+        var leftGrad = ctx.createLinearGradient(innerX0, 0, innerX0 + aoW, 0);
+        leftGrad.addColorStop(0, 'rgba(10, 12, 24, ' + aoAlpha + ')');
+        leftGrad.addColorStop(1, 'rgba(10, 12, 24, 0)');
+        ctx.fillStyle = leftGrad;
+        ctx.fillRect(innerX0, innerY0, aoW, innerH);
+
+        var rightX = rx + rw - 5;
+        var rightGrad = ctx.createLinearGradient(rightX, 0, rightX - aoW, 0);
+        rightGrad.addColorStop(0, 'rgba(10, 12, 24, ' + aoAlpha + ')');
+        rightGrad.addColorStop(1, 'rgba(10, 12, 24, 0)');
+        ctx.fillStyle = rightGrad;
+        ctx.fillRect(rightX - aoW, innerY0, aoW, innerH);
+
+        var botAoH = 3;
+        var botAoAlpha = isLight ? 0.08 : 0.12;
+        var botGrad = ctx.createLinearGradient(0, botY, 0, botY - botAoH);
+        botGrad.addColorStop(0, 'rgba(10, 12, 24, ' + botAoAlpha + ')');
+        botGrad.addColorStop(1, 'rgba(10, 12, 24, 0)');
+        ctx.fillStyle = botGrad;
+        ctx.fillRect(innerX0, botY - botAoH, innerW, botAoH);
+      }
+
       // Static furniture inside room
       for (var fi = 0; fi < r.furniture.length; fi++) {
         var item = r.furniture[fi];
@@ -1333,6 +1399,18 @@
     var dpr = 1;
     var viewW = WORLD_W;
     var viewH = WORLD_H;
+
+    // Perspective warp toggle & reusable offscreen scene buffer
+    var perspEnabled = PERSP.enabled && options.perspective !== false;
+    if (perspEnabled) {
+      try {
+        if (typeof localStorage !== 'undefined' && localStorage.getItem('pixelOffice.flat') === '1') {
+          perspEnabled = false;
+        }
+      } catch (_e) {}
+    }
+    var sceneCanvas = document.createElement('canvas');
+    var sceneCtx = sceneCanvas.getContext('2d');
 
     // Offscreen static world cache
     var staticCanvas = renderStaticLayer(Art, themeName);
@@ -1519,11 +1597,11 @@
 
     function getAgentAtPixel(wx, wy) {
       var best = null;
-      var bestDist = 18;
+      var bestDist = 18 * CHAR_SCALE;
       for (var i = 0; i < agents.length; i++) {
         var a = agents[i];
         var dx = wx - a.px;
-        var dy = wy - (a.py - 11);
+        var dy = wy - (a.py - 11 * CHAR_SCALE);
         var d = Math.hypot(dx, dy);
         if (d < bestDist) {
           bestDist = d;
@@ -2429,11 +2507,38 @@
       return { scale: scale, offsetX: offsetX, offsetY: offsetY };
     }
 
+    function screenWarp(sx, sy) {
+      if (!perspEnabled || !viewW || !viewH) return { x: sx, y: sy };
+      var t = sy / viewH;
+      var u = perspG(t);
+      var s = perspScale(t);
+      return {
+        x: (viewW / 2) + (sx - (viewW / 2)) * s,
+        y: u * viewH
+      };
+    }
+
+    function screenUnwarp(sx, sy) {
+      if (!perspEnabled || !viewW || !viewH) return { x: sx, y: sy };
+      var u = sy / viewH;
+      var t = perspInvG(u);
+      var s = perspScale(t);
+      return {
+        x: (viewW / 2) + (sx - (viewW / 2)) / s,
+        y: t * viewH
+      };
+    }
+
     function clientToWorld(clientX, clientY) {
       var rect = canvas.getBoundingClientRect();
       if (!rect.width || !rect.height) return { x: -1, y: -1 };
       var sx = (clientX - rect.left) * (viewW / rect.width);
       var sy = (clientY - rect.top) * (viewH / rect.height);
+      if (perspEnabled) {
+        var unw = screenUnwarp(sx, sy);
+        sx = unw.x;
+        sy = unw.y;
+      }
       var tf = getViewportTransform();
       return {
         x: (sx - tf.offsetX) / tf.scale,
@@ -2499,43 +2604,62 @@
     }
 
     function renderFrame() {
-      ctx.save();
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.imageSmoothingEnabled = false;
+      if (!canvas.width || !canvas.height) return;
 
       var pal = Art.getTheme(themeName);
-      ctx.fillStyle = pal.skyTop;
-      ctx.fillRect(0, 0, viewW, viewH);
+      var isLight = themeName === 'light';
+      var usePersp = Boolean(perspEnabled && sceneCanvas && sceneCtx);
+
+      var wctx;
+      if (usePersp) {
+        if (sceneCanvas.width !== canvas.width || sceneCanvas.height !== canvas.height) {
+          sceneCanvas.width = canvas.width;
+          sceneCanvas.height = canvas.height;
+        }
+        wctx = sceneCtx;
+        wctx.save();
+        wctx.setTransform(1, 0, 0, 1, 0, 0);
+        wctx.clearRect(0, 0, sceneCanvas.width, sceneCanvas.height);
+        wctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      } else {
+        wctx = ctx;
+        wctx.save();
+        wctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+      wctx.imageSmoothingEnabled = false;
+
+      wctx.fillStyle = pal.skyTop;
+      wctx.fillRect(0, 0, viewW, viewH);
 
       var tf = getViewportTransform();
-      ctx.save();
-      ctx.translate(tf.offsetX, tf.offsetY);
-      ctx.scale(tf.scale, tf.scale);
-      ctx.imageSmoothingEnabled = false;
+      wctx.save();
+      wctx.translate(tf.offsetX, tf.offsetY);
+      wctx.scale(tf.scale, tf.scale);
+      wctx.imageSmoothingEnabled = false;
 
       // 1) Blit cached static world layer (1 drawImage call!)
-      ctx.drawImage(staticCanvas, 0, 0);
+      wctx.drawImage(staticCanvas, 0, 0);
 
       // 1b) Living forecourt fountain — spray droplets + expanding ripple
-      var fcLight = themeName === 'light';
+      var fcLight = isLight;
       var fcxL = 176, fcyL = 436;
       for (var fi = 0; fi < 7; fi++) {
         var fph = ((animTick * 0.05) + fi * 0.33) % 1;
         var fsx = fcxL + Math.sin((fph * 3.1) + fi * 1.7) * (4 + fph * 15);
         var fsy = fcyL - 30 - Math.sin(fph * Math.PI) * 14 + fph * 26;
-        ctx.globalAlpha = 0.85 - fph * 0.5;
-        ctx.fillStyle = fcLight ? '#ffffff' : '#bfeaff';
-        ctx.fillRect(fsx | 0, fsy | 0, 1, 2);
+        wctx.globalAlpha = 0.85 - fph * 0.5;
+        wctx.fillStyle = fcLight ? '#ffffff' : '#bfeaff';
+        wctx.fillRect(fsx | 0, fsy | 0, 1, 2);
       }
-      ctx.globalAlpha = 1;
+      wctx.globalAlpha = 1;
       var frp = (animTick * 0.018) % 1;
-      ctx.strokeStyle = fcLight
+      wctx.strokeStyle = fcLight
         ? 'rgba(255,255,255,' + (0.45 * (1 - frp)).toFixed(2) + ')'
         : 'rgba(170,225,255,' + (0.42 * (1 - frp)).toFixed(2) + ')';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.ellipse(fcxL, fcyL - 1, 9 + frp * 25, 5 + frp * 14, 0, 0, Math.PI * 2);
-      ctx.stroke();
+      wctx.lineWidth = 1;
+      wctx.beginPath();
+      wctx.ellipse(fcxL, fcyL - 1, 9 + frp * 25, 5 + frp * 14, 0, 0, Math.PI * 2);
+      wctx.stroke();
 
       // 2) Subtle glowing guidance trail ONLY when an agent is carrying a handoff!
       for (var ha = 0; ha < agents.length; ha++) {
@@ -2546,11 +2670,11 @@
           var wpt = hag.path[wpIdx];
           var phase = ((animTick >> 2) - wpIdx) & 3;
           var alpha = phase === 0 ? 0.65 : 0.25;
-          ctx.fillStyle = hag.handoffColor || '#ffe066';
-          ctx.globalAlpha = alpha;
-          ctx.fillRect((wpt.x * TILE + 6) | 0, (wpt.y * TILE + 6) | 0, 4, 4);
+          wctx.fillStyle = hag.handoffColor || '#ffe066';
+          wctx.globalAlpha = alpha;
+          wctx.fillRect((wpt.x * TILE + 6) | 0, (wpt.y * TILE + 6) | 0, 4, 4);
         }
-        ctx.globalAlpha = 1;
+        wctx.globalAlpha = 1;
       }
 
       // 3) Warm subtle spotlight glow around active working desks
@@ -2558,8 +2682,8 @@
       for (var wa = 0; wa < agents.length; wa++) {
         var wag = agents[wa];
         if (wag.state !== 'working') continue;
-        ctx.fillStyle = 'rgba(255, 224, 130, ' + deskPulse.toFixed(2) + ')';
-        ctx.fillRect((wag.seat.x * TILE - 8) | 0, (wag.seat.y * TILE - 2) | 0, 32, 24);
+        wctx.fillStyle = 'rgba(255, 224, 130, ' + deskPulse.toFixed(2) + ')';
+        wctx.fillRect((wag.seat.x * TILE - 8) | 0, (wag.seat.y * TILE - 2) | 0, 32, 24);
       }
 
       // 4) Animated server rack LEDs in ops_hub
@@ -2567,7 +2691,7 @@
         var rf = rackFurniture[rk];
         var isAlert = (rf.roomId === 'ops_hub') && (hubOfflineAlert || opsAlert);
         var isHot = roomState[rf.roomId] && roomState[rf.roomId].active;
-        Art.drawFurniture(ctx, 'server_rack', rf.x, rf.y, {
+        Art.drawFurniture(wctx, 'server_rack', rf.x, rf.y, {
           theme: themeName,
           frame: isHot ? (animTick >> 1) : (animTick >> 3),
           alert: isAlert
@@ -2585,36 +2709,36 @@
 
         if (st.alert) {
           var al = 0.15 + 0.12 * Math.sin(animTick * 0.45);
-          ctx.fillStyle = 'rgba(255, 72, 92, ' + al.toFixed(2) + ')';
-          ctx.fillRect(rx + 4, ry + TILE, rw - 8, rh - TILE - 8);
-          ctx.strokeStyle = 'rgba(255, 95, 110, 0.9)';
-          ctx.lineWidth = 2;
-          ctx.strokeRect(rx + 2, ry + 2, rw - 4, rh - 4);
+          wctx.fillStyle = 'rgba(255, 72, 92, ' + al.toFixed(2) + ')';
+          wctx.fillRect(rx + 4, ry + TILE, rw - 8, rh - TILE - 8);
+          wctx.strokeStyle = 'rgba(255, 95, 110, 0.9)';
+          wctx.lineWidth = 2;
+          wctx.strokeRect(rx + 2, ry + 2, rw - 4, rh - 4);
         } else if (st.pulse > 0) {
-          ctx.fillStyle = 'rgba(255, 224, 102, ' + (st.pulse * 0.26).toFixed(2) + ')';
-          ctx.fillRect(rx + 4, ry + TILE, rw - 8, rh - TILE - 8);
+          wctx.fillStyle = 'rgba(255, 224, 102, ' + (st.pulse * 0.26).toFixed(2) + ')';
+          wctx.fillRect(rx + 4, ry + TILE, rw - 8, rh - TILE - 8);
         } else if (st.active) {
-          ctx.strokeStyle = 'rgba(110, 235, 200, 0.45)';
-          ctx.lineWidth = 1.5;
-          ctx.strokeRect(rx + 2, ry + 2, rw - 4, rh - 4);
+          wctx.strokeStyle = 'rgba(110, 235, 200, 0.45)';
+          wctx.lineWidth = 1.5;
+          wctx.strokeRect(rx + 2, ry + 2, rw - 4, rh - 4);
         }
 
         if (cam.focusedDept !== 'all' && !cam.focusedRoomId && rm.deptId !== cam.focusedDept) {
-          ctx.fillStyle = 'rgba(8, 10, 20, 0.36)';
-          ctx.fillRect(rx, ry, rw, rh);
+          wctx.fillStyle = 'rgba(8, 10, 20, 0.36)';
+          wctx.fillRect(rx, ry, rw, rh);
         }
         if (cam.focusedRoomId === rm.roomId) {
-          ctx.strokeStyle = '#ffe066';
-          ctx.lineWidth = 2;
-          ctx.strokeRect(rx + 1, ry + 1, rw - 2, rh - 2);
+          wctx.strokeStyle = '#ffe066';
+          wctx.lineWidth = 2;
+          wctx.strokeRect(rx + 1, ry + 1, rw - 2, rh - 2);
         } else if (cam.focusedDept !== 'all' && !cam.focusedRoomId && rm.deptId === cam.focusedDept) {
-          ctx.strokeStyle = '#ffe066';
-          ctx.lineWidth = 1.8;
-          ctx.strokeRect(rx + 1, ry + 1, rw - 2, rh - 2);
+          wctx.strokeStyle = '#ffe066';
+          wctx.lineWidth = 1.8;
+          wctx.strokeRect(rx + 1, ry + 1, rw - 2, rh - 2);
         } else if (hoverRoom === rm && !hoverAgent) {
-          ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
-          ctx.lineWidth = 1.5;
-          ctx.strokeRect(rx + 1, ry + 1, rw - 2, rh - 2);
+          wctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+          wctx.lineWidth = 1.5;
+          wctx.strokeRect(rx + 1, ry + 1, rw - 2, rh - 2);
         }
       }
 
@@ -2636,7 +2760,7 @@
           dOpts.color = '#8a5a34';
           dOpts.frameColor = '#5e3c22';
         }
-        Art.drawDoor(ctx, dr.x * TILE, dr.y * TILE, isOpen, dOpts);
+        Art.drawDoor(wctx, dr.x * TILE, dr.y * TILE, isOpen, dOpts);
       }
 
       // Check which lounge interactive props have active players right now!
@@ -2651,7 +2775,7 @@
         else if (pag.activity.id === 'treadmill') treadmillActive = true;
       }
 
-      // 7) Y-Sorted Render List: Foreground Furniture + 11 Agents (~14x22px)
+      // 7) Y-Sorted Render List: Foreground Furniture + 11 Agents (scaled by CHAR_SCALE)
       var drawList = [];
       for (var fi = 0; fi < fgFurniture.length; fi++) {
         drawList.push({ kind: 'furn', sortY: fgFurniture[fi].sortY, ref: fgFurniture[fi] });
@@ -2680,33 +2804,47 @@
             screenColor: ff.screenCol,
             frame: propActive ? (animTick >> 1) : (animTick >> 3)
           }, ff.opts);
-          Art.drawFurniture(ctx, ff.type, ff.x, ff.y, fOpts);
+          Art.drawFurniture(wctx, ff.type, ff.x, ff.y, fOpts);
         } else {
           var ag = item.ref;
+          // Grounded contact shadow under feet
+          wctx.save();
+          wctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+          wctx.beginPath();
+          wctx.ellipse(ag.px, ag.py, 6 * CHAR_SCALE, 2.5 * CHAR_SCALE, 0, 0, Math.PI * 2);
+          wctx.fill();
+          wctx.restore();
+
           if (hoverAgent === ag) {
-            ctx.fillStyle = 'rgba(255, 232, 112, 0.58)';
-            ctx.fillRect((ag.px - 8) | 0, (ag.py - 3) | 0, 16, 5);
+            var hlW = Math.round(16 * CHAR_SCALE);
+            var hlH = Math.round(5 * CHAR_SCALE);
+            wctx.fillStyle = 'rgba(255, 232, 112, 0.58)';
+            wctx.fillRect((ag.px - hlW / 2) | 0, (ag.py - Math.round(3 * CHAR_SCALE)) | 0, hlW, hlH);
           }
           var charFrame = ag.pose === 'type'
             ? ((animTick >> 1) + ag.frameOffset)
             : ((animTick >> 2) + ag.frameOffset);
-          Art.drawCharacter(ctx, ag.px, ag.py, {
+          wctx.save();
+          wctx.translate(ag.px | 0, ag.py | 0);
+          wctx.scale(CHAR_SCALE, CHAR_SCALE);
+          Art.drawCharacter(wctx, 0, 0, {
             look: ag.look,
             dir: ag.dir,
             pose: ag.pose,
             frame: charFrame,
             carryColor: ag.handoffColor
           });
+          wctx.restore();
         }
       }
 
-      // 8) Floating Status / Activity Bubbles (above 22px tall characters)
+      // 8) Floating Status / Activity Bubbles (above scaled characters)
       for (var bi = 0; bi < agents.length; bi++) {
         var ba = agents[bi];
         if (!ba.bubble) continue;
         if (ba.state === 'idle' && ba.subState === 'walking') continue;
         var bob = Math.sin((animTick * 0.14) + bi) > 0.35 ? -1 : 0;
-        Art.drawBubble(ctx, ba.px, ba.py - 24 + bob, ba.bubble, {
+        Art.drawBubble(wctx, ba.px, ba.py - Math.round(24 * CHAR_SCALE) + bob, ba.bubble, {
           theme: themeName,
           style: ba.pose === 'sleep' ? 'thought' : 'speech'
         });
@@ -2714,25 +2852,78 @@
 
       // 9) Agent name tags when zoomed in (>= 1.45x) or hovered
       if (cam.zoom >= 1.45 || hoverAgent) {
-        ctx.font = '700 8px "Noto Sans Thai", "Sarabun", sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'top';
+        wctx.font = '700 8px "Noto Sans Thai", "Sarabun", sans-serif';
+        wctx.textAlign = 'center';
+        wctx.textBaseline = 'top';
         for (var ni = 0; ni < agents.length; ni++) {
           var na = agents[ni];
           if (cam.zoom < 1.45 && hoverAgent !== na) continue;
-          var tw = ctx.measureText(na.name).width + 6;
+          var tw = wctx.measureText(na.name).width + 6;
           var nx = (na.px - tw / 2) | 0;
-          var ny = (na.py + 2) | 0;
-          ctx.fillStyle = 'rgba(15, 18, 30, 0.80)';
-          ctx.fillRect(nx, ny, tw, 11);
-          ctx.fillStyle = '#ffffff';
-          ctx.fillText(na.name, na.px, ny + 1.5);
+          var ny = (na.py + Math.round(3 * CHAR_SCALE)) | 0;
+          wctx.fillStyle = 'rgba(15, 18, 30, 0.80)';
+          wctx.fillRect(nx, ny, tw, 11);
+          wctx.fillStyle = '#ffffff';
+          wctx.fillText(na.name, na.px, ny + 1.5);
         }
       }
 
-      ctx.restore();
+      wctx.restore();
 
-      // 10) Screen-space Pixel Mini HUD
+      if (usePersp) {
+        // Subtle atmospheric haze near top of world for aerial depth
+        var atmH = viewH * 0.42;
+        var atmGrad = wctx.createLinearGradient(0, 0, 0, atmH);
+        if (isLight) {
+          atmGrad.addColorStop(0, 'rgba(215, 236, 255, 0.11)');
+          atmGrad.addColorStop(1, 'rgba(215, 236, 255, 0)');
+        } else {
+          atmGrad.addColorStop(0, 'rgba(105, 145, 225, 0.11)');
+          atmGrad.addColorStop(1, 'rgba(105, 145, 225, 0)');
+        }
+        wctx.fillStyle = atmGrad;
+        wctx.fillRect(0, 0, viewW, atmH);
+        wctx.restore();
+
+        // Main canvas: sky gradient backdrop -> perspective strip warp -> radial vignette -> HUD
+        ctx.save();
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        var bgGrad = ctx.createLinearGradient(0, 0, 0, viewH);
+        bgGrad.addColorStop(0, pal.skyTop);
+        bgGrad.addColorStop(1, isLight ? '#2c68a8' : '#060a16');
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, viewW, viewH);
+
+        var bw = canvas.width;
+        var bh = canvas.height;
+        var stripH = Math.max(2, Math.round(dpr * 2));
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.imageSmoothingEnabled = false;
+        for (var yd = 0; yd < bh; yd += stripH) {
+          var curH = Math.min(stripH, bh - yd);
+          var u0 = yd / bh;
+          var u1 = (yd + curH) / bh;
+          var ys0 = perspInvG(u0) * bh;
+          var ys1 = perspInvG(u1) * bh;
+          var s = perspScale(perspInvG((u0 + u1) * 0.5));
+          var dw = bw * s;
+          var dx = (bw - dw) * 0.5;
+          ctx.drawImage(sceneCanvas, 0, ys0, bw, Math.max(1, ys1 - ys0), dx, yd, dw, curH);
+        }
+
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        var vCx = viewW * 0.5;
+        var vCy = viewH * 0.5;
+        var vR0 = Math.min(viewW, viewH) * 0.36;
+        var vR1 = Math.max(viewW, viewH) * 0.78;
+        var vig = ctx.createRadialGradient(vCx, vCy, vR0, vCx, vCy, vR1);
+        vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
+        vig.addColorStop(1, isLight ? 'rgba(18, 28, 48, 0.16)' : 'rgba(4, 6, 16, 0.24)');
+        ctx.fillStyle = vig;
+        ctx.fillRect(0, 0, viewW, viewH);
+      }
+
+      // 10) Screen-space Pixel Mini HUD (unwarped)
       drawMiniHud(ctx, computeSummary());
 
       ctx.restore();
@@ -2839,6 +3030,10 @@
       if (canvas.width !== bw || canvas.height !== bh) {
         canvas.width = bw;
         canvas.height = bh;
+      }
+      if (sceneCanvas && (sceneCanvas.width !== bw || sceneCanvas.height !== bh)) {
+        sceneCanvas.width = bw;
+        sceneCanvas.height = bh;
       }
       renderFrame();
     }
@@ -3102,6 +3297,8 @@
         if (tooltipEl) tooltipEl.hidden = true;
         if (canvas.parentNode) canvas.parentNode.removeChild(canvas);
         staticCanvas = null;
+        sceneCanvas = null;
+        sceneCtx = null;
       }
     };
 

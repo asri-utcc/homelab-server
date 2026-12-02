@@ -1671,9 +1671,24 @@ function runCrossTeamPipeline({
         }
         try { onChunk('meta', { modelInfo, tokenUsage: teamUsage }); } catch (_) {}
     };
-    const addStageUsage = (u) => {
+    // แยกยอด token ต่อด่าน (architect/worker/reviewer/rework) เพื่อวัด cache hit รายด่าน
+    // mergeTokenUsages ตัด key ที่ไม่รู้จักทิ้ง จึงต้องแปะ stages กลับทุกครั้ง
+    const teamStages = [];
+    const addStageUsage = (u, stage = 'unknown', candidate = null) => {
         if (!u) return;
+        teamStages.push({
+            stage,
+            engine: (candidate && candidate.engine) || null,
+            model: (candidate && candidate.model) || u.model || null,
+            account: (candidate && (candidate.accountLabel || candidate.account)) || null,
+            inputTokens: u.inputTokens || 0,
+            cacheReadTokens: u.cacheReadTokens || 0,
+            cacheWriteTokens: u.cacheWriteTokens || 0,
+            outputTokens: u.outputTokens || 0,
+            calls: u.calls || 0
+        });
         teamUsage = tokenUsageHelper.mergeTokenUsages(teamUsage, u, 'cross-team');
+        if (teamUsage) teamUsage.stages = teamStages.slice();
     };
     emitTeamMeta();
 
@@ -1729,7 +1744,7 @@ function runCrossTeamPipeline({
             runner
         });
 
-        if (archRes.usage) addStageUsage(archRes.usage);
+        if (archRes.usage) addStageUsage(archRes.usage, 'architect', archRes.candidate);
         if (archRes.candidate) {
             teamModels.architect = archRes.candidate.label || archRes.candidate.model;
             emitTeamMeta();
@@ -1802,7 +1817,7 @@ function runCrossTeamPipeline({
         });
 
         for (const wr of wave1.results) {
-            if (wr.usage) addStageUsage(wr.usage);
+            if (wr.usage) addStageUsage(wr.usage, 'worker', wr.candidate);
             if (wr.candidate) teamModels.workers.push(wr.candidate.label || wr.candidate.model);
         }
         emitTeamMeta();
@@ -1871,7 +1886,7 @@ function runCrossTeamPipeline({
                 runner
             });
 
-            if (revRes.usage) addStageUsage(revRes.usage);
+            if (revRes.usage) addStageUsage(revRes.usage, 'reviewer', revRes.candidate);
             if (revRes.candidate) {
                 teamModels.reviewer = revRes.candidate.label || revRes.candidate.model;
                 emitTeamMeta();
@@ -1927,7 +1942,7 @@ function runCrossTeamPipeline({
                     return onDone(130, 'aborted', { stage: 'rework' });
                 }
                 for (const wr of rwWave.results) {
-                    if (wr.usage) addStageUsage(wr.usage);
+                    if (wr.usage) addStageUsage(wr.usage, 'rework', wr.candidate);
                     if (wr.candidate) teamModels.workers.push(wr.candidate.label || wr.candidate.model);
                 }
                 emitTeamMeta();

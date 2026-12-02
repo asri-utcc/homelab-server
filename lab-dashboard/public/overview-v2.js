@@ -967,6 +967,18 @@
             parts.push(waiting > 0 ? `ศูนย์งานรอ ${waiting} รายการ` : 'ไม่มีงานค้าง');
             sumEl.textContent = parts.join(' · ');
         }
+
+        const docTone = att.servicesDown > 0 ? 'err' : 'ok';
+        const docBtn = $('ov2-btn-doctor');
+        if (docBtn && !docBtn.classList.contains('is-running')) {
+            docBtn.setAttribute('data-tone', docTone);
+            docBtn.textContent = att.servicesDown > 0 ? `🩺 Doctor (${att.servicesDown})` : '🩺 Doctor';
+        }
+        const attnDocBtn = $('ov3-attn-doctor-btn');
+        if (attnDocBtn && !attnDocBtn.classList.contains('is-running')) {
+            attnDocBtn.setAttribute('data-tone', docTone);
+            attnDocBtn.textContent = att.servicesDown > 0 ? `🩺 ซ่อมด่วน (${att.servicesDown})` : '🩺 Doctor';
+        }
     }
 
     function attnIcon(kind) {
@@ -1307,6 +1319,7 @@
         for (const [id, el] of Object.entries(panes)) if (el) el.hidden = id !== tab;
 
         const show = (id, on) => { const el = $(id); if (el) el.style.display = on ? 'inline-flex' : 'none'; };
+        show('ov3-attn-doctor-btn', tab === 'attn');
         show('ov2-ai-mark-all', tab !== 'videos' && ai.unreadCount > 0);
         show('ov2-vid-mark-all', tab !== 'ai' && vids.unseenCount > 0);
         show('ov3-activity-open-ai', tab === 'ai');
@@ -2001,11 +2014,13 @@
             || new Date(Date.now() + 7 * 86400000).toISOString();
 
         return pools.map((p) => {
-            const rem = Math.round(clampPct(p.remainingPct));
-            const used = Math.round(clampPct(p.usedPct));
-            const isExhausted = rem <= 0;
+            // เลขใหญ่ + แถบ Gemini = รอบ 5 ชม. (ถ้ามี) — weekly แสดงในแถว Wk + rack D1-D7 แทน
+            const head = (p.id === 'gemini' && p.fiveHour) ? p.fiveHour : p; // Claude & GPT / Argon = weekly-only → แท่งเดียวตามค่าต่ำสุดเหมือนเดิม
+            const rem = Math.round(clampPct(head.remainingPct));
+            const used = Math.round(clampPct(head.usedPct));
+            const isExhausted = Math.round(clampPct(p.remainingPct)) <= 0;
             const tone = quotaTone(rem);
-            const resetMs = p.resetTime ? (Date.parse(p.resetTime) - Date.now()) : 0;
+            const resetMs = head.resetTime ? (Date.parse(head.resetTime) - Date.now()) : 0;
             const is5hWindow = resetMs > 0 && resetMs <= 12 * 3600 * 1000;
             const weeklyResetForRack = (p.weekly && p.weekly.resetTime)
                 ? p.weekly.resetTime
@@ -2047,7 +2062,7 @@
                     <div class="ov3-qbar"><span class="ov3-qbar__fill" data-tone="${tone}" style="width:${rem}%"></span></div>
                     <div class="ov3-qmeta-row">
                         <span>${p.fiveHour ? 'รอบ 5 ชม.' : `วัน D${pace.currentDayIndex}/7`}</span>
-                        <span data-quota-reset="${esc(p.resetTime || '')}">${esc(fmtQuotaCountdown(p.resetTime))}</span>
+                        <span data-quota-reset="${esc(head.resetTime || '')}">${esc(fmtQuotaCountdown(head.resetTime))}</span>
                     </div>
                     ${splitHtml}
                     ${rackHtml}
@@ -3930,6 +3945,232 @@
             if (e.target === $('ov2-video-dialog')) closeVideoPlayer();
         });
         $('ov2-video-dialog')?.addEventListener('cancel', closeVideoPlayer);
+
+        $('ov2-btn-doctor')?.addEventListener('click', () => openDoctorModal({ autoRun: true }));
+        $('ov3-attn-doctor-btn')?.addEventListener('click', () => openDoctorModal({ autoRun: true }));
+        $('ov2-doc-close')?.addEventListener('click', closeDoctorModal);
+        $('ov2-doctor-dialog')?.addEventListener('click', (e) => {
+            if (e.target === $('ov2-doctor-dialog')) closeDoctorModal();
+        });
+        $('ov2-doctor-dialog')?.addEventListener('cancel', closeDoctorModal);
+        $('ov2-doc-btn-run')?.addEventListener('click', () => runSystemDoctor({ dryRun: false, aiAlways: false }));
+        $('ov2-doc-btn-ai')?.addEventListener('click', () => runSystemDoctor({ dryRun: false, aiAlways: true }));
+        $('ov2-doc-btn-dry')?.addEventListener('click', () => runSystemDoctor({ dryRun: true, aiAlways: false }));
+    }
+
+    function fmtDocTime(iso) {
+        if (!iso) return '-';
+        try {
+            const d = new Date(iso);
+            if (Number.isNaN(d.getTime())) return String(iso);
+            return d.toLocaleString('th-TH', { hour12: false, day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        } catch (_) {
+            return String(iso);
+        }
+    }
+
+    function setDoctorBusy(busy, labelText) {
+        ui.doctorBusy = busy;
+        for (const id of ['ov2-btn-doctor', 'ov3-attn-doctor-btn']) {
+            const b = $(id);
+            if (!b) continue;
+            b.classList.toggle('is-running', busy);
+            if (busy) b.textContent = '🩺 กำลังตรวจ…';
+        }
+        for (const id of ['ov2-doc-btn-run', 'ov2-doc-btn-ai', 'ov2-doc-btn-dry']) {
+            const b = $(id);
+            if (b) b.disabled = busy;
+        }
+        if (busy) {
+            const hero = $('ov2-doc-hero');
+            const title = $('ov2-doc-hero-title');
+            const sub = $('ov2-doc-hero-sub');
+            if (hero) hero.setAttribute('data-tone', 'warn');
+            if (title) title.textContent = labelText || 'กำลังตรวจสอบและซ่อมแซมบริการอัตโนมัติ…';
+            if (sub) sub.textContent = 'ตรวจ Docker 14 ตัว · PM2 7 ตัว · พอร์ตบริการ 20 จุด · ดิสก์ · Virtual RAM';
+        } else if (ui.lastData) {
+            renderHeader(ui.lastData);
+        }
+    }
+
+    function renderDoctorView(report, history, schedule) {
+        if (schedule && schedule.label && $('ov2-doc-sched')) {
+            $('ov2-doc-sched').textContent = schedule.label;
+        }
+        const hero = $('ov2-doc-hero');
+        const heroTitle = $('ov2-doc-hero-title');
+        const heroSub = $('ov2-doc-hero-sub');
+        const metricsEl = $('ov2-doc-metrics');
+        const findingsEl = $('ov2-doc-findings');
+        const aiSec = $('ov2-doc-ai-sec');
+        const aiEl = $('ov2-doc-ai');
+        const histSec = $('ov2-doc-hist-sec');
+        const histEl = $('ov2-doc-history');
+        const footMeta = $('ov2-doc-foot-meta');
+
+        if (report) {
+            const st = report.overallStatus || 'healthy';
+            const tone = st === 'healthy' ? 'ok' : (st === 'healed' ? 'healed' : 'err');
+            if (hero) hero.setAttribute('data-tone', tone);
+            if (heroTitle) heroTitle.textContent = report.summaryText || 'ตรวจสอบระบบเสร็จสิ้น';
+            const durSec = ((report.durationMs || 0) / 1000).toFixed(1);
+            if (heroSub) {
+                heroSub.textContent = `ตรวจล่าสุด ${fmtDocTime(report.finishedAt)} · ใช้เวลา ${durSec} วินาที` +
+                    (report.telegramSent ? ' · แจ้งเตือนเข้า Telegram แล้ว' : '');
+            }
+            if (footMeta) {
+                footMeta.textContent = report.dryRun
+                    ? 'โหมดตรวจอย่างเดียว (ไม่ได้สั่งรีสตาร์ทบริการ)'
+                    : 'ซ่อมเบื้องต้นอัตโนมัติ · แจ้ง Telegram เมื่อซ่อมหรือพบเหตุค้าง';
+            }
+
+            const counts = report.counts || {};
+            const vit = report.vitals || {};
+            const memAvailGb = vit.memAvailableMb ? (vit.memAvailableMb / 1024).toFixed(1) : '-';
+            const rootPct = vit.disks && vit.disks['/'] ? `${vit.disks['/'].usedPct}%` : '-';
+            const homePct = vit.disks && vit.disks['/home'] ? `${vit.disks['/home'].usedPct}%` : '-';
+            if (metricsEl) {
+                metricsEl.innerHTML = [
+                    { lbl: 'Docker & PM2', val: `${counts.dockerChecked || 0} / ${counts.pm2Checked || 0}`, sub: 'คอนเทนเนอร์ / โปรเซส' },
+                    { lbl: 'พอร์ตบริการ', val: `${counts.servicesChecked || 0} จุด`, sub: vit.internetOk === false ? 'เน็ตภายนอกสะดุด' : 'ออนไลน์ครบ' },
+                    { lbl: 'RAM & Shield', val: `${memAvailGb} GB ว่าง`, sub: vit.memmapProtected ? 'กันแรมเสีย 64 MB แล้ว' : 'ยังไม่เปิด memmap' },
+                    { lbl: 'Swap & ดิสก์', val: `${vit.swapTotalGb || 0} GB`, sub: `/ ${rootPct} · /home ${homePct}` },
+                ].map((m) => `
+                    <div class="ov2-doc-metric">
+                        <span class="ov2-doc-metric__lbl">${esc(m.lbl)}</span>
+                        <span class="ov2-doc-metric__val">${esc(m.val)}</span>
+                        <span class="ov2-doc-metric__sub">${esc(m.sub)}</span>
+                    </div>
+                `).join('');
+            }
+
+            const list = Array.isArray(report.findings) ? report.findings : [];
+            if (findingsEl) {
+                if (!list.length) {
+                    findingsEl.innerHTML = `
+                        <div class="ov2-doc-item">
+                            <div class="ov2-doc-item__head">
+                                <span class="ov2-doc-item__name">ไม่พบความผิดปกติ</span>
+                                <span class="ov3-badge" data-tone="ok">ปกติ 100%</span>
+                            </div>
+                            <div class="ov2-doc-item__desc">บริการ Docker, PM2, พอร์ตเว็บ/ฐานข้อมูล, พื้นที่ดิสก์ และ Virtual RAM ทั้ง 3 ชั้นทำงานสมบูรณ์</div>
+                        </div>
+                    `;
+                } else {
+                    findingsEl.innerHTML = list.map((f) => {
+                        const isFixed = f.status === 'healed';
+                        const badgeTone = isFixed ? 'ok' : 'err';
+                        const badgeTxt = isFixed ? 'ซ่อมสำเร็จ' : 'ต้องดูแลต่อ';
+                        const logHtml = f.logs ? `<pre class="ov2-doc-item__log">${esc(f.logs)}</pre>` : '';
+                        return `
+                            <div class="ov2-doc-item">
+                                <div class="ov2-doc-item__head">
+                                    <span class="ov2-doc-item__name">${esc(f.target || f.category)}</span>
+                                    <span class="ov3-badge" data-tone="${badgeTone}">${badgeTxt}</span>
+                                </div>
+                                <div class="ov2-doc-item__desc"><strong>อาการ:</strong> ${esc(f.symptom || '-')} · <strong>การจัดการ:</strong> ${esc(f.fix || '-')}</div>
+                                ${logHtml}
+                            </div>
+                        `;
+                    }).join('');
+                }
+            }
+
+            if (aiSec && aiEl) {
+                const ai = report.aiDiagnosis;
+                if (ai && ai.analysis) {
+                    aiSec.hidden = false;
+                    aiEl.innerHTML = `<span class="ov2-doc-ai__tag">วิเคราะห์โดย ${esc(ai.engine || 'AI SRE')}</span><div>${esc(ai.analysis)}</div>`;
+                } else {
+                    aiSec.hidden = true;
+                    aiEl.innerHTML = '';
+                }
+            }
+        }
+
+        if (histSec && histEl) {
+            const hList = Array.isArray(history) ? history.slice(0, 6) : [];
+            if (hList.length > 0) {
+                histSec.hidden = false;
+                histEl.innerHTML = hList.map((h) => {
+                    const st = h.overallStatus || 'healthy';
+                    const bTone = st === 'healthy' ? 'ok' : (st === 'healed' ? 'warn' : 'err');
+                    const bTxt = st === 'healthy' ? 'ปกติ' : (st === 'healed' ? `ซ่อม ${h.counts?.healed || 1}` : `ค้าง ${h.counts?.unresolved || 1}`);
+                    const srcTxt = h.source === 'cron' ? 'อัตโนมัติ' : 'กดปุ่ม';
+                    return `
+                        <div class="ov2-doc-hist-row">
+                            <div class="ov2-doc-hist-row__left">
+                                <span class="ov3-badge" data-tone="${bTone}">${esc(bTxt)}</span>
+                                <span class="ov2-doc-hist-row__sum">[${esc(srcTxt)}] ${esc(h.summaryText || '')}</span>
+                            </div>
+                            <span class="ov2-doc-hist-row__time">${esc(fmtDocTime(h.finishedAt))}</span>
+                        </div>
+                    `;
+                }).join('');
+            } else {
+                histSec.hidden = true;
+            }
+        }
+    }
+
+    async function openDoctorModal(opts = {}) {
+        const dlg = $('ov2-doctor-dialog');
+        if (!dlg) return;
+        if (!dlg.open) {
+            try { dlg.showModal(); } catch (_) { dlg.setAttribute('open', ''); }
+        }
+        const statusData = await fetchJsonSafe('/api/doctor/status');
+        if (statusData && statusData.ok) {
+            renderDoctorView(statusData.lastReport, statusData.history, statusData.schedule);
+        }
+        if (opts.autoRun && !ui.doctorBusy) {
+            await runSystemDoctor({ dryRun: false, aiAlways: false });
+        }
+    }
+
+    function closeDoctorModal() {
+        const dlg = $('ov2-doctor-dialog');
+        if (!dlg) return;
+        if (dlg.open) {
+            try { dlg.close(); } catch (_) { dlg.removeAttribute('open'); }
+        } else {
+            dlg.removeAttribute('open');
+        }
+    }
+
+    async function runSystemDoctor(opts = {}) {
+        if (ui.doctorBusy) return;
+        const msg = opts.aiAlways
+            ? 'กำลังตรวจระบบและขอคำวินิจฉัยเชิงลึกจาก AI…'
+            : (opts.dryRun ? 'กำลังตรวจสอบสถานะระบบ (โหมดไม่ซ่อม)…' : 'กำลังตรวจสอบและซ่อมแซมบริการเบื้องต้นอัตโนมัติ…');
+        setDoctorBusy(true, msg);
+        try {
+            const res = await postFactoryJson('/api/doctor/run', {
+                dryRun: Boolean(opts.dryRun),
+                aiAlways: Boolean(opts.aiAlways),
+                notify: !opts.dryRun,
+            });
+            const rep = res.report || null;
+            renderDoctorView(rep, res.history || [], res.schedule);
+            if (rep && typeof window.toast === 'function') {
+                const kind = rep.overallStatus === 'escalated' ? 'err' : 'ok';
+                window.toast(kind, `🩺 ${rep.summaryText}`);
+            }
+            tick(true);
+            if (typeof window.refresh === 'function') window.refresh(true);
+        } catch (err) {
+            const hero = $('ov2-doc-hero');
+            const title = $('ov2-doc-hero-title');
+            const sub = $('ov2-doc-hero-sub');
+            if (hero) hero.setAttribute('data-tone', 'err');
+            if (title) title.textContent = 'เรียกใช้งาน Doctor ไม่สำเร็จ';
+            if (sub) sub.textContent = err && err.message ? err.message : 'เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์';
+            if (typeof window.toast === 'function') {
+                window.toast('err', `Doctor ผิดพลาด: ${err.message || err}`);
+            }
+        } finally {
+            setDoctorBusy(false);
+        }
     }
 
     // ── Prayer Times Widget (Offline Astronomical + Aladhan API) ────────────

@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="/styles.css?v=20261129-mobsettings">
 <link rel="stylesheet" href="/launcher-bar.css?v=20261129-mobkpi">
 <link rel="stylesheet" href="/hub-workspace.css?v=20261127-hub1">
-<link rel="stylesheet" href="/overview-v2.css?v=20261129-mobkpi">
+<link rel="stylesheet" href="/overview-v2.css?v=20261202-doctor1">
 <link rel="manifest" href="/manifest.json">
 <script type="importmap">
 {
@@ -376,6 +376,7 @@
             <span class="ov2-status-meta" id="ov2-status-meta">กำลังโหลด…</span>
           </span>
           <div class="ov3-header__actions">
+            <button type="button" class="ov2-btn ov2-btn--doctor" id="ov2-btn-doctor" data-tone="ok" title="ตรวจสอบ วิเคราะห์ และซ่อมแซมบริการเบื้องต้นอัตโนมัติ">🩺 Doctor</button>
             <button type="button" class="ov2-btn ov2-btn--primary" id="ov2-btn-new-chat">+ แชท AI ใหม่</button>
             <button type="button" class="ov2-btn ov2-btn--ghost" id="ov2-btn-refresh" title="อัปเดตข้อมูลทันที">รีเฟรช</button>
           </div>
@@ -400,6 +401,7 @@
                 <span class="ov3-card__sub" id="ov3-attn-sub"></span>
               </div>
               <div class="ov2-panel-actions">
+                <button type="button" class="ov2-btn ov2-btn--xs ov2-btn--doctor" id="ov3-attn-doctor-btn" data-tone="ok" title="ให้ Doctor ตรวจวิเคราะห์และซ่อมบริการอัตโนมัติ">🩺 Doctor</button>
                 <button type="button" class="ov2-btn ov2-btn--xs" id="ov2-ai-mark-all" style="display:none">อ่านแชทครบ</button>
                 <button type="button" class="ov2-btn ov2-btn--xs" id="ov2-vid-mark-all" style="display:none">ดูคลิปครบ</button>
                 <a class="ov2-btn ov2-btn--xs ov2-btn--ghost" id="ov3-activity-open-ai" href="/gemini" style="display:none">เปิดแชท</a>
@@ -783,6 +785,47 @@
         <div class="ov2-panel-actions">
           <a class="ov2-btn ov2-btn--xs" id="ov2-vd-editor" href="/video-studio" target="_blank" rel="noopener">ตัดต่อ</a>
           <a class="ov2-btn ov2-btn--xs ov2-btn--primary" id="ov2-vd-download" href="#" download>ดาวน์โหลด MP4</a>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- Built-in System Doctor Diagnostic & Auto-Heal Modal -->
+    <dialog class="ov2-video-dialog ov2-doc-dialog" id="ov2-doctor-dialog" aria-labelledby="ov2-doc-title">
+      <div class="ov2-vd-head">
+        <div class="ov2-doc-head-main">
+          <h3 class="ov2-vd-title" id="ov2-doc-title">🩺 System Doctor</h3>
+          <span class="ov2-doc-sched" id="ov2-doc-sched">ตรวจอัตโนมัติวันละ 4 ครั้ง · 00:15 · 06:15 · 12:15 · 18:15</span>
+        </div>
+        <button type="button" class="ov2-btn ov2-btn--xs" id="ov2-doc-close" aria-label="ปิดหน้าต่าง">ปิด</button>
+      </div>
+      <div class="ov2-doc-body" id="ov2-doc-body">
+        <div class="ov2-doc-hero" id="ov2-doc-hero" data-tone="ok">
+          <div class="ov2-doc-hero__dot" aria-hidden="true"></div>
+          <div class="ov2-doc-hero__text">
+            <div class="ov2-doc-hero__title" id="ov2-doc-hero-title">พร้อมตรวจสอบและซ่อมแซมระบบ</div>
+            <div class="ov2-doc-hero__sub" id="ov2-doc-hero-sub">ตรวจเช็ก Docker, PM2, พอร์ตบริการ 20 จุด, ดิสก์ และ Virtual RAM</div>
+          </div>
+        </div>
+        <div class="ov2-doc-metrics" id="ov2-doc-metrics"></div>
+        <section class="ov2-doc-sec" id="ov2-doc-findings-sec">
+          <h4 class="ov2-doc-sec__title">รายการตรวจพบและการซ่อมแซม</h4>
+          <div class="ov2-doc-list" id="ov2-doc-findings"></div>
+        </section>
+        <section class="ov2-doc-sec" id="ov2-doc-ai-sec" hidden>
+          <h4 class="ov2-doc-sec__title">คำวินิจฉัยเชิงลึกจาก AI</h4>
+          <div class="ov2-doc-ai" id="ov2-doc-ai"></div>
+        </section>
+        <section class="ov2-doc-sec" id="ov2-doc-hist-sec" hidden>
+          <h4 class="ov2-doc-sec__title">ประวัติการตรวจล่าสุด</h4>
+          <div class="ov2-doc-hist" id="ov2-doc-history"></div>
+        </section>
+      </div>
+      <div class="ov2-vd-foot ov2-doc-foot">
+        <span id="ov2-doc-foot-meta">ซ่อมเบื้องต้นอัตโนมัติ · แจ้ง Telegram เมื่อพบเหตุ</span>
+        <div class="ov2-panel-actions">
+          <button type="button" class="ov2-btn ov2-btn--xs ov2-btn--ghost" id="ov2-doc-btn-dry">ตรวจอย่างเดียว</button>
+          <button type="button" class="ov2-btn ov2-btn--xs" id="ov2-doc-btn-ai">🤖 ให้ AI วิเคราะห์</button>
+          <button type="button" class="ov2-btn ov2-btn--xs ov2-btn--primary" id="ov2-doc-btn-run">🩺 ตรวจและซ่อมซ้ำ</button>
         </div>
       </div>
     </dialog>
@@ -2459,7 +2502,7 @@
 <script src="/pixel-office-art.js?v=20261128-po3"></script>
 <script src="/pixel-office.js?v=20261128-po4"></script>
 <script src="/pixel-office-panels.js?v=20261128-po4"></script>
-<script src="/overview-v2.js?v=20261129-claudefirst"></script>
+<script src="/overview-v2.js?v=20261202-doctor1"></script>
 <script src="/launcher-bar.js?v=20261129-gw1"></script>
 <script src="/hub-workspace.js?v=20261127-hub1"></script>
 <script type="module" src="/workshop-3d.js?v=1"></script>

@@ -40,6 +40,7 @@ const videoStudioManager = require('./video-studio-manager');
 const videoFactoryManager = require('./video-factory-manager');
 const socialPublishManager = require('./social-publish-manager');
 const agentHubManager = require('./agent-hub-manager');
+const doctorManager = require('./doctor-manager');
 const { createOverviewManager } = require('./overview-manager');
 const {
     createDashboardHubManager,
@@ -1878,6 +1879,40 @@ const server = http.createServer(async (req, res) => {
         }
         if (p === '/api/health') {
             return sendJson(res, 200, { ok: true, uptimeSec: Math.round(process.uptime()) });
+        }
+        if (p === '/api/doctor/status' && req.method === 'GET') {
+            const sess = await currentSession(req);
+            const remote = req.socket && req.socket.remoteAddress;
+            const isLocalDirect = !req.headers['x-forwarded-for'] && ['127.0.0.1', '::1', '::ffff:127.0.0.1', '172.17.0.1', '::ffff:172.17.0.1'].includes(remote);
+            if (!isLocalDirect && (!sess || resolveRole(sess) !== 'admin')) {
+                return sendJson(res, 403, { ok: false, error: 'เฉพาะผู้ดูแลระบบเท่านั้น' });
+            }
+            res.setHeader('Cache-Control', 'no-store');
+            return sendJson(res, 200, await doctorManager.getStatus());
+        }
+        if (p === '/api/doctor/run' && req.method === 'POST') {
+            const sess = await currentSession(req);
+            const remote = req.socket && req.socket.remoteAddress;
+            const isLocalDirect = !req.headers['x-forwarded-for'] && ['127.0.0.1', '::1', '::ffff:127.0.0.1', '172.17.0.1', '::ffff:172.17.0.1'].includes(remote);
+            if (!isLocalDirect && (!sess || resolveRole(sess) !== 'admin')) {
+                return sendJson(res, 403, { ok: false, error: 'เฉพาะผู้ดูแลระบบเท่านั้น' });
+            }
+            let body = {};
+            try {
+                body = (await readJsonBody(req, 32 * 1024)) || {};
+            } catch (_) {
+                body = {};
+            }
+            const result = await doctorManager.runDoctor({
+                dryRun: Boolean(body.dryRun),
+                aiAlways: Boolean(body.aiAlways),
+                noAi: Boolean(body.noAi),
+                notify: body.notify !== false,
+                notifyAlways: Boolean(body.notifyAlways),
+            }, () => {
+                cache.clear();
+            });
+            return sendJson(res, 200, result);
         }
         if (req.method === 'POST' && p.startsWith('/api/containers/')) {
             const [, , , name, action] = p.split('/');

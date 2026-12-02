@@ -43,7 +43,7 @@ def evict_page_cache(path: str) -> None:
 _AUDIT: dict = {}
 AUDIT_INGEST_URLS = [u for u in (os.environ.get("AUDIT_INGEST_URL"), "http://172.17.0.1:8090/api/audit/ingest", "http://127.0.0.1:8090/api/audit/ingest") if u]
 NOTIFY_SCRIPT = "/home/dev/projects/notify-telegram.py"
-DEFAULT_MODEL = "gemini-3.8-flash-low"
+DEFAULT_MODEL = "gemini-4-hydrogen-low"  # Gemini 3.8 Flash ถูกถอดจาก agy เมื่อ 2026-12-01
 DEFAULT_TIMEOUT = 180
 ALLOWED_TG_TAGS = ("b", "i", "code", "pre", "u", "s")
 
@@ -203,7 +203,7 @@ def build_local_fallback_candidates(min_level: int = 1) -> list[dict]:
     if min_level >= 2:
         for acc_id, acc_label, home in homes:
             cands.append({"model": "gemini-4-neon-high", "engine": "agy", "account": acc_id, "home": home, "label": "Gemini 4 Neon (High)", "accountLabel": acc_label})
-            cands.append({"model": "gemini-3.8-flash-medium", "engine": "agy", "account": acc_id, "home": home, "label": "Gemini 3.8 Flash (Medium)", "accountLabel": acc_label})
+            cands.append({"model": "gemini-4-hydrogen-medium", "engine": "agy", "account": acc_id, "home": home, "label": "Gemini 4 Hydrogen (Medium)", "accountLabel": acc_label})
     else:
         for acc_id, acc_label, home in homes:
             cands.append({"model": DEFAULT_MODEL, "engine": "agy", "account": acc_id, "home": home, "label": DEFAULT_MODEL, "accountLabel": acc_label})

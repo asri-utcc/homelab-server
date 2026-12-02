@@ -57,7 +57,7 @@ RENDER_LOCK_PATH = STUDIO_ROOT_DIR / "render.lock"
 DASHBOARD_ORIGIN = "https://homelab.tail285279.ts.net"
 
 PRIMARY_MODEL = "gemini-4-neon-high"
-FALLBACK_MODEL = "gemini-3.8-flash-medium"
+FALLBACK_MODEL = "gemini-4-hydrogen-medium"  # Gemini 3.8 Flash ถูกถอดจาก agy เมื่อ 2026-12-01
 
 VALID_BGMS = ("warm_tech", "story_cinematic", "dawn_ambient", "none")
 VALID_SFX = ("soft_impact", "spark", "riser", "pop", "shimmer", "click", "chime", "whoosh")

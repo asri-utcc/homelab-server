@@ -804,7 +804,7 @@ def synthesize_strategy(
     ai_parsed = None
     source = "rule-based-fallback"
     homes = _list_agy_homes()
-    fixed: list[tuple[str, str | None]] = [(m, h) for m in ("gemini-3.8-flash-medium", "gemini-4-neon-high") for h in homes]
+    fixed: list[tuple[str, str | None]] = [(m, h) for m in ("gemini-4-hydrogen-medium", "gemini-4-neon-high") for h in homes]
     attempts = _router_attempts("youtube.tuner", fixed)
 
     for model, home in attempts:

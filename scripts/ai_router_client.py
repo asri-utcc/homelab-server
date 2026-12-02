@@ -77,7 +77,7 @@ if __name__ == "__main__":
     import sys
 
     t = sys.argv[1] if len(sys.argv) > 1 else "cron.default"
-    att, src = agy_attempts(t, fallback=[("gemini-3.8-flash-medium", None)])
+    att, src = agy_attempts(t, fallback=[("gemini-4-hydrogen-medium", None)])
     print(src)
     for m, h in att:
         print(f"  {m}  {h or 'g1'}")

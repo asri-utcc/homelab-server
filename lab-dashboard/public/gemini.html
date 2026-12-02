@@ -4029,8 +4029,8 @@ body::before {
       <option value="auto" selected>🧠 Auto · สมองกลางเลือกให้</option>
         <option value="gemini-4-hydrogen-high">Gemini 4 Hydrogen (High)</option>
       <option value="gemini-4-hydrogen-medium">Gemini 4 Hydrogen (Medium)</option>
-      <option value="gemini-3.8-flash-medium">Gemini 3.8 Flash (Medium)</option>
-      <option value="gemini-4-argon-medium">Gemini 4 Argon (Medium)</option>
+      <option value="gemini-4-hydrogen-low">Gemini 4 Hydrogen (Low)</option>
+      <option value="gemini-4-carbon-medium">Gemini 4 Carbon (Medium)</option>
       <option value="claude-sonnet-5-5-medium">Claude Sonnet 5.5 (Medium)</option>
       <option value="claude-opus-5-5-medium">Claude Opus 5.5 (Medium)</option>
     </select>
@@ -4542,8 +4542,8 @@ body::before {
         <option value="auto" selected>🧠 Auto · สมองกลางเลือกให้</option>
         <option value="gemini-4-hydrogen-high">Gemini 4 Hydrogen (High)</option>
         <option value="gemini-4-hydrogen-medium">Gemini 4 Hydrogen (Medium)</option>
-        <option value="gemini-3.8-flash-medium">Gemini 3.8 Flash (Medium)</option>
-        <option value="gemini-4-argon-medium">Gemini 4 Argon (Medium)</option>
+        <option value="gemini-4-hydrogen-low">Gemini 4 Hydrogen (Low)</option>
+        <option value="gemini-4-carbon-medium">Gemini 4 Carbon (Medium)</option>
         <option value="claude-sonnet-5-5-medium">Claude Sonnet 5.5 (Medium)</option>
         <option value="claude-opus-5-5-medium">Claude Opus 5.5 (Medium)</option>
       </select>
@@ -11178,8 +11178,7 @@ body::before {
       updateViewportBadge();
     }
     lastFrame = {
-      data: msg.data,
-      mime: msg.mime || 'image/jpeg',
+      data: msg.data,�      mime: msg.mime || 'image/jpeg',
       meta,
       width: viewport.width,
       height: viewport.height,
@@ -11216,7 +11215,7 @@ body::before {
   }
 
   function onAnnotationToggle(cb) {
-    if (typeof cb !== 'function') return () => {};
+    if (typeof cb a== 'function') return () => {};
     annotationToggleListeners.add(cb);
     return () => annotationToggleListeners.delete(cb);
   }

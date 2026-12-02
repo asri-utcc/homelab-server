@@ -1444,7 +1444,7 @@ def _run_agy_batch_topics(
     )
 
     homes = _list_agy_homes()
-    fixed: list[tuple[str, str | None]] = [(m, h) for m in ("gemini-3.8-flash-medium", "gemini-4-neon-high") for h in homes]
+    fixed: list[tuple[str, str | None]] = [(m, h) for m in ("gemini-4-hydrogen-medium", "gemini-4-neon-high") for h in homes]
     attempts = _router_attempts("content.topics", fixed)
 
     collected: list[dict[str, Any]] = []
@@ -1672,7 +1672,7 @@ def pick_fresh_topic(
     )
 
     homes = _list_agy_homes()
-    fixed: list[tuple[str, str | None]] = [(m, h) for m in ("gemini-3.8-flash-medium", "gemini-4-neon-high") for h in homes]
+    fixed: list[tuple[str, str | None]] = [(m, h) for m in ("gemini-4-hydrogen-medium", "gemini-4-neon-high") for h in homes]
     attempts = _router_attempts("content.topics", fixed)
 
     for model, home in attempts:

@@ -884,7 +884,7 @@ function scheduleAutoTitling(sessionId, userPrompt) {
         const acc = aiRouter.getAgyAccount('g1');
         if (!acc || !acc.ready || !fs.existsSync(AGY_BIN)) return;
         const promptText = `สรุปเนื้อหาข้อความต่อไปนี้ให้เป็นชื่อหัวข้อแชทภาษาไทยที่กระชับ ชัดเจน ตรงประเด็น (ความยาว 4-8 คำ) พร้อมใส่อีโมจิที่เข้ากับเนื้อหา 1 ตัวข้างหน้าสุด ห้ามใส่เครื่องหมายคำพูด ห้ามมีคำอธิบายอื่น ให้ตอบเฉพาะชื่อหัวข้อเท่านั้น:\n\n${cleanPrompt.slice(0, 400)}`;
-        const args = ['-p', promptText, '--model', 'gemini-3.8-flash-low', '--disable-slash-commands', '--print-timeout', '15s'];
+        const args = ['-p', promptText, '--model', 'gemini-4-hydrogen-low', '--disable-slash-commands', '--print-timeout', '15s'];
         execFile(AGY_BIN, args, { timeout: 20000, env: { ...process.env, HOME: acc.home, FORCE_COLOR: '0' } }, (err, stdout) => {
             if (err || !stdout) return;
             const lines = stdout.trim().replace(/["']/g, '').split('\n').map(l => l.trim()).filter(Boolean);

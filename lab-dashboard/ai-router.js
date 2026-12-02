@@ -30,7 +30,8 @@ const PROFILES_DIR = path.join(HOME_DIR, '.agy-profiles');
 const TOKEN_REL = '.gemini/antigravity-cli/antigravity-oauth-token';
 const LOG_FILE = path.join(HOME_DIR, '.gemini/ai-router-log.jsonl');
 const CLASSIFY_CWD = path.join(HOME_DIR, '.gemini/router-tmp');
-const CLASSIFIER_MODEL = process.env.AI_ROUTER_CLASSIFIER_MODEL || 'gemini-3.8-flash-low';
+// ตัวคัดงาน = โมเดลที่ถูกที่สุดที่ยังมีใน agy (Gemini 3.8 Flash ถูกถอดเมื่อ 2026-12-01)
+const CLASSIFIER_MODEL = process.env.AI_ROUTER_CLASSIFIER_MODEL || 'gemini-4-hydrogen-low';
 const OUTCOMES_FILE = process.env.AI_ROUTER_OUTCOMES_FILE || path.join(HOME_DIR, '.gemini/ai-router-outcomes.jsonl');
 const CONFIG_FILE = process.env.AI_ROUTER_CONFIG_FILE || path.join(HOME_DIR, '.gemini/ai-router-config.json');
 
@@ -357,6 +358,7 @@ const QUOTA_OR_LIMIT_RE = /\b429\b|quota|resource[_ ]?exhausted|exhausted|rate.?
 const RETRYABLE_ERR_RE = /\b429\b|\b402\b|\b403\b|\b401\b|quota|resource[_ ]?exhausted|exhausted|rate.?limit|too many requests|overloaded|capacity|insufficient.?balance|payment.?required|credit|please sign in|not logged in|run \/login|unauthori[sz]ed|forbidden|invalid.?api.?key|invalid_grant|subscription|upgrade|hit your limit|usage limit|limit reached|session limit|5-?hour\s+limit|out of (?:extra )?usage|expired|model.?not.?found|not.?available|ineligible|โควตา/i;
 
 const AUTH_COOLDOWN_MS = 15 * 60 * 1000;
+const INVALID_MODEL_RE = /invalid model selection|not recognized as a known model|unknown model|model .* not found/i;
 const QUOTA_COOLDOWN_MS = 3 * 60 * 1000;
 const TRANSIENT_COOLDOWN_MS = 90 * 1000;
 const failureCooldowns = new Map(); // groupKey -> { until, kind, reason }
@@ -1028,7 +1030,9 @@ async function runClassifier(prompt, account, contextBlock = '') {
         await healBinaryCache(AGY_BIN);
         attempt = await runClassifierOnce(prompt, account, contextBlock);
     }
-    if (!attempt.result && attempt.errorText) {
+    // ชื่อโมเดลตัวคัดงานใช้ไม่ได้ (ถูกถอด/เปลี่ยนชื่อ) = ปัญหาของโมเดลนั้น ไม่ใช่ของบัญชี → ห้ามพักทั้ง pool ของบัญชี
+    // (2026-12-02: Flash ถูกถอด → ตัวคัดงานล้มแล้วพัก Gemini ทั้ง 2 บัญชี จนงานยาก 33 ไปตกที่ Claude Sonnet)
+    if (!attempt.result && attempt.errorText && !INVALID_MODEL_RE.test(attempt.errorText)) {
         recordFailure({ engine: 'agy', account: account.id, model: CLASSIFIER_MODEL }, {
             crashed: attempt.crashed,
             errorText: attempt.errorText

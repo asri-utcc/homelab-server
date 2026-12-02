@@ -324,3 +324,241 @@ func TestVerifyWithHubFallbackConcurrentNoDeadlock(t *testing.T) {
 		t.Fatalf("deadlock detected during concurrent VerifyWithHub fallback + SetHeartbeatSuccess")
 	}
 }
+
+func TestSanitizeHistoryText(t *testing.T) {
+	in := `curl -H "Authorization: Bearer supersecret_abc123" "https://example.com?token=tok_xyz999&api_key=key_777" password="my secret pass" secret=shhh`
+	got := sanitizeHistoryText(in, 400)
+	for _, forbidden := range []string{"supersecret_abc123", "tok_xyz999", "key_777", "my secret pass", "shhh"} {
+		if strings.Contains(got, forbidden) {
+			t.Fatalf("expected secret %q to be redacted, got: %s", forbidden, got)
+		}
+	}
+	if !strings.Contains(got, "[REDACTED]") {
+		t.Fatalf("expected [REDACTED] marker in sanitized text, got: %s", got)
+	}
+}
+
+func TestJobHistoryPersistenceMergeQueryAndClear(t *testing.T) {
+	tmpDir := t.TempDir()
+	st := newAgentRuntimeState()
+	st.SetInstallDir(tmpDir)
+
+	st.StartJob("job_rem_1", "NewsClip · out.mp4", "remotion", "rendering", false)
+	st.SetJobMeta("job_rem_1", "render.remotion", "StudioEngine -> out.mp4 token=secret123")
+	ec0 := 0
+	st.FinishJobWithDetails("job_rem_1", "completed", "done", &ec0, "Rendered 120 frames", "")
+
+	now := time.Now()
+	ec1 := 2
+	st.RecordStandaloneCommand("cmd_exec_1", "exec", "python train.py", "exec", "python train.py --api_key=abc", "failed", "exitCode=2", &ec1, "line1\nline2", "RuntimeError: boom", now.Add(-2*time.Second), now)
+
+	// Verify file exists and survives reload
+	histPath := filepath.Join(tmpDir, "job-history.json")
+	if _, err := os.Stat(histPath); err != nil {
+		t.Fatalf("expected job-history.json to be created: %v", err)
+	}
+	st2 := newAgentRuntimeState()
+	st2.SetInstallDir(tmpDir)
+	reloaded := st2.RecentJobs()
+	if len(reloaded) != 2 {
+		t.Fatalf("expected 2 reloaded jobs, got %d", len(reloaded))
+	}
+	if strings.Contains(reloaded[0].Command, "abc") || strings.Contains(reloaded[1].Command, "secret123") {
+		t.Fatalf("expected persisted commands to be sanitized: %+v", reloaded)
+	}
+
+	// Merge from hub: one existing (job_rem_1) and one new (hub_job_2)
+	merged := st2.MergeHubRecentJobs([]map[string]interface{}{
+		{
+			"jobId":      "job_rem_1",
+			"name":       "HubNameShouldNotOverwrite",
+			"kind":       "remotion",
+			"action":     "render.remotion",
+			"status":     "completed",
+			"finishedAt": now.Add(-10 * time.Second).UTC().Format(time.RFC3339),
+		},
+		{
+			"jobId":         "hub_job_2",
+			"name":          "blender_cube.glb",
+			"kind":          "blender-3d",
+			"action":        "render.blender",
+			"command":       "blender -b scene.blend",
+			"status":        "completed",
+			"finishedAt":    now.Add(-5 * time.Second).UTC().Format(time.RFC3339),
+			"durationMs":    4200,
+		},
+	})
+	if merged != 2 {
+		t.Fatalf("expected merged=2, got %d", merged)
+	}
+
+	all, stats := st2.QueryHistory("all", "all", "", 0)
+	if len(all) != 3 || stats["total"] != 3 || stats["completed"] != 2 || stats["failed"] != 1 {
+		t.Fatalf("unexpected query/stats: len=%d stats=%+v", len(all), stats)
+	}
+	var foundRem, foundHub bool
+	for _, j := range all {
+		if j.JobID == "job_rem_1" {
+			foundRem = true
+			if j.Source != "merged" || j.Name != "NewsClip · out.mp4" {
+				t.Fatalf("expected job_rem_1 to keep local name and source=merged, got %+v", j)
+			}
+		}
+		if j.JobID == "hub_job_2" {
+			foundHub = true
+			if j.Source != "hub" {
+				t.Fatalf("expected hub_job_2 source=hub, got %+v", j)
+			}
+		}
+	}
+	if !foundRem || !foundHub {
+		t.Fatalf("missing expected merged jobs")
+	}
+
+	// Filter by kind and query
+	execJobs, _ := st2.QueryHistory("exec", "failed", "train.py", 10)
+	if len(execJobs) != 1 || execJobs[0].JobID != "cmd_exec_1" {
+		t.Fatalf("unexpected filtered exec jobs: %+v", execJobs)
+	}
+
+	// ClearHistory
+	st2.ClearHistory()
+	afterClear, afterStats := st2.QueryHistory("all", "all", "", 0)
+	if len(afterClear) != 0 || afterStats["total"] != 0 {
+		t.Fatalf("expected empty history after ClearHistory, got len=%d stats=%+v", len(afterClear), afterStats)
+	}
+}
+
+func TestSyncHistoryFromHubAndFallback(t *testing.T) {
+	// Case 1: Hub supports /api/agent-hub/agent/history
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/agent-hub/agent/history" {
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"ok": true,
+				"jobs": []map[string]interface{}{
+					{
+						"jobId":      "hist_1",
+						"name":       "ff_clip.mp4",
+						"kind":       "ffmpeg",
+						"action":     "render.ffmpeg",
+						"status":     "completed",
+						"finishedAt": time.Now().UTC().Format(time.RFC3339),
+					},
+				},
+			})
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srv.Close()
+
+	resetGlobalAgentForTest(t, srv.URL)
+	runtimeState.SetInstallDir(t.TempDir())
+	n, err := runtimeState.SyncHistoryFromHub(50)
+	if err != nil || n != 1 {
+		t.Fatalf("expected SyncHistoryFromHub=1 without error, got n=%d err=%v", n, err)
+	}
+	if jobs := runtimeState.RecentJobs(); len(jobs) != 1 || jobs[0].JobID != "hist_1" {
+		t.Fatalf("unexpected synced jobs: %+v", jobs)
+	}
+
+	// Case 2: Older Hub returns 404 on /history -> fallback to /self-status recentJobs
+	fbSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/agent-hub/agent/history" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if r.URL.Path == "/api/agent-hub/agent/self-status" {
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"ok":         true,
+				"registered": true,
+				"online":     true,
+				"recentJobs": []map[string]interface{}{
+					{
+						"jobId":      "ss_1",
+						"name":       "self_status_job",
+						"kind":       "generic",
+						"status":     "completed",
+						"finishedAt": time.Now().UTC().Format(time.RFC3339),
+					},
+				},
+			})
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer fbSrv.Close()
+
+	resetGlobalAgentForTest(t, fbSrv.URL)
+	runtimeState.SetInstallDir(t.TempDir())
+	n, err = runtimeState.SyncHistoryFromHub(50)
+	if err != nil || n != 1 {
+		t.Fatalf("expected fallback SyncHistoryFromHub=1, got n=%d err=%v", n, err)
+	}
+	if jobs := runtimeState.RecentJobs(); len(jobs) != 1 || jobs[0].JobID != "ss_1" {
+		t.Fatalf("unexpected fallback synced jobs: %+v", jobs)
+	}
+}
+
+func TestLocalUIHistoryEndpoints(t *testing.T) {
+	mockHub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/agent-hub/agent/history" {
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"ok": true,
+				"jobs": []map[string]interface{}{
+					{
+						"jobId":      "ui_sync_1",
+						"name":       "synced_from_hub",
+						"kind":       "remotion",
+						"status":     "completed",
+						"finishedAt": time.Now().UTC().Format(time.RFC3339),
+					},
+				},
+			})
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer mockHub.Close()
+
+	resetGlobalAgentForTest(t, mockHub.URL)
+	runtimeState.SetInstallDir(t.TempDir())
+	runtimeState.RecordStandaloneCommand("ui_local_1", "exec", "echo hi", "exec", "echo hi", "completed", "ok", nil, "hi", "", time.Now(), time.Now())
+
+	mux := buildLocalUIMux(nil)
+
+	// POST /api/history/sync
+	req := httptest.NewRequest(http.MethodPost, "/api/history/sync", nil)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("expected 200 on /api/history/sync, got %d", rec.Code)
+	}
+
+	// GET /api/history with filter
+	req = httptest.NewRequest(http.MethodGet, "/api/history?kind=remotion&q=synced", nil)
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("expected 200 on /api/history, got %d", rec.Code)
+	}
+	var histResp struct {
+		OK    bool         `json:"ok"`
+		Jobs  []TrackedJob `json:"jobs"`
+		Stats map[string]int `json:"stats"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &histResp); err != nil {
+		t.Fatalf("invalid JSON from /api/history: %v", err)
+	}
+	if !histResp.OK || len(histResp.Jobs) != 1 || histResp.Jobs[0].JobID != "ui_sync_1" || histResp.Stats["total"] != 2 {
+		t.Fatalf("unexpected /api/history response: %+v", histResp)
+	}
+
+	// POST /api/history/clear
+	req = httptest.NewRequest(http.MethodPost, "/api/history/clear", nil)
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != 200 || len(runtimeState.RecentJobs()) != 0 {
+		t.Fatalf("expected /api/history/clear to empty jobs, code=%d len=%d", rec.Code, len(runtimeState.RecentJobs()))
+	}
+}

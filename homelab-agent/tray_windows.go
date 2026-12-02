@@ -80,12 +80,13 @@ const (
 
 	idiApplication = 32512
 
-	menuIDOpenUI   = 1001
-	menuIDCheckHub = 1002
-	menuIDPause    = 1003
-	menuIDOpenHub  = 1004
-	menuIDOpenLogs = 1005
-	menuIDQuit     = 1009
+	menuIDOpenUI      = 1001
+	menuIDCheckHub    = 1002
+	menuIDPause       = 1003
+	menuIDOpenHub     = 1004
+	menuIDOpenLogs    = 1005
+	menuIDOpenHistory = 1006
+	menuIDQuit        = 1009
 )
 
 type winPoint struct {
@@ -426,8 +427,28 @@ func (t *trayController) showContextMenu() {
 	}
 	header := fmt.Sprintf("%s %s (%s)", statePrefix, runtimeState.WorkerStateThai(), runtimeState.DisplayName())
 	appendMenuItem(hMenu, mfString|mfGrayed|mfDisabled, 0, truncateRunes(header, 72))
+	if recent := runtimeState.RecentJobs(); len(recent) > 0 {
+		last := recent[0]
+		lastIcon := "✅"
+		if last.Status == "cancelled" {
+			lastIcon = "🟠"
+		} else if last.Status != "completed" {
+			lastIcon = "❌"
+		}
+		lastName := last.Name
+		if lastName == "" {
+			lastName = last.JobID
+		}
+		hhmm := "--:--"
+		if ts := parseJobTimestamp(last); !ts.IsZero() {
+			hhmm = ts.Local().Format("15:04")
+		}
+		lastLine := fmt.Sprintf("ล่าสุด: %s %s (%s)", lastIcon, lastName, hhmm)
+		appendMenuItem(hMenu, mfString|mfGrayed|mfDisabled, 0, truncateRunes(lastLine, 68))
+	}
 	appendMenuItem(hMenu, mfSeparator, 0, "")
 	appendMenuItem(hMenu, mfString, menuIDOpenUI, "📊 เปิดแอปดูสถานะ (Status App)")
+	appendMenuItem(hMenu, mfString, menuIDOpenHistory, "📜 ดูประวัติงานย้อนหลัง (Job History)")
 	appendMenuItem(hMenu, mfString, menuIDCheckHub, "📡 เช็กสถานะกับเครื่องแม่เดี๋ยวนี้")
 	if runtimeState.IsPaused() {
 		appendMenuItem(hMenu, mfString, menuIDPause, "▶️ กลับมาพร้อมรับงาน (Resume)")
@@ -461,6 +482,8 @@ func (t *trayController) handleMenuCommand(id uint16) {
 	switch id {
 	case menuIDOpenUI:
 		go openLocalStatusApp(runtimeState.LocalUIURL())
+	case menuIDOpenHistory:
+		go openLocalStatusApp(runtimeState.LocalUIURL() + "#history")
 	case menuIDCheckHub:
 		go func() {
 			res := runtimeState.VerifyWithHub()

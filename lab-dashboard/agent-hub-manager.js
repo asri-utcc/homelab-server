@@ -77,7 +77,7 @@ let jobWatchdogTimer = null;
 let hubConfig = {
     token: DEFAULT_TOKEN,
     hubUrls: DEFAULT_HUB_URLS,
-    agentVersion: '1.2.0',
+    agentVersion: '1.3.0',
     createdAt: new Date().toISOString(),
 };
 
@@ -386,18 +386,143 @@ function getNodeCurrentJobs(nodeId) {
     return list;
 }
 
+function sanitizeCommandSummary(raw, maxLen = 400) {
+    if (raw === null || raw === undefined) return '';
+    let s = String(raw).replace(/[\r\n\t]+/g, ' ').trim();
+    if (!s) return '';
+    s = s.replace(/\bBearer\s+[A-Za-z0-9._\-~+/]+=*/gi, 'Bearer [REDACTED]');
+    s = s.replace(/\bAuthorization\s*:\s*(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi, 'Authorization: [REDACTED]');
+    s = s.replace(/\b(token|password|passwd|pwd|api_key|api-key|apikey|secret|access_token|refresh_token|private_key)\s*([:=])\s*(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi, '$1$2[REDACTED]');
+    s = s.replace(/--(token|password|api-key|secret)\s+(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi, '--$1 [REDACTED]');
+    const lim = Math.max(20, Number(maxLen) || 400);
+    if (s.length > lim) {
+        s = `${s.slice(0, lim - 3)}...`;
+    }
+    return s;
+}
+
+const TRACKED_COMMAND_ACTIONS = new Set([
+    'exec',
+    'fs.write',
+    'fs.edit',
+    'fs.delete',
+    'fs.mkdir',
+    'self-update',
+    'job.cancel',
+]);
+
+function mapJobKindToAction(kind, fallback = '') {
+    const k = String(kind || '').trim().toLowerCase();
+    if (k === 'generic') return 'job.run';
+    if (k === 'remotion') return 'render.remotion';
+    if (k === 'blender-3d' || k === 'blender') return 'render.blender';
+    if (k === 'ffmpeg') return 'render.ffmpeg';
+    return fallback || k || 'job.run';
+}
+
 function getNodeRecentJobs(nodeId, limit = 15) {
     const targetId = String(nodeId || '').trim().toLowerCase();
     if (!targetId) return [];
-    const lim = Math.min(50, Math.max(1, Number(limit) || 15));
+    const lim = Math.min(100, Math.max(1, Number(limit) || 15));
     const items = [];
     for (const j of renderJobs.values()) {
         if (j && String(j.nodeId || '').trim().toLowerCase() === targetId) {
             items.push(j);
         }
     }
-    items.sort((a, b) => (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0));
+    items.sort((a, b) => (Date.parse(b.finishedAt || b.updatedAt || b.createdAt || '') || 0) - (Date.parse(a.finishedAt || a.updatedAt || a.createdAt || '') || 0));
     return items.slice(0, lim).map(sanitizeJobForList);
+}
+
+function getNodeCommandHistory(nodeId, limit = 50) {
+    const targetId = String(nodeId || '').trim().toLowerCase();
+    if (!targetId) return [];
+    const lim = Math.min(100, Math.max(1, Number(limit) || 50));
+    const items = [];
+    for (const h of commandHistory.values()) {
+        if (!h || String(h.nodeId || '').trim().toLowerCase() !== targetId) continue;
+        const action = String(h.action || '').trim();
+        if (!TRACKED_COMMAND_ACTIONS.has(action)) continue;
+
+        const payload = (h.payload && typeof h.payload === 'object') ? h.payload : {};
+        const result = (h.result && typeof h.result === 'object') ? h.result : null;
+        const data = (result && result.data && typeof result.data === 'object') ? result.data : {};
+
+        const rawCmd = payload.command || payload.cmd || payload.path || payload.targetPath || payload.jobId || action;
+        const command = sanitizeCommandSummary(rawCmd, 400);
+        const name = action === 'exec'
+            ? (sanitizeCommandSummary(payload.command || payload.cmd || 'exec', 80) || 'exec')
+            : (payload.path ? `${action}: ${path.basename(String(payload.path))}` : action);
+
+        let status = 'queued';
+        if (h.status === 'completed') status = 'completed';
+        else if (h.status === 'failed') status = 'failed';
+        else if (h.status === 'dispatched' || h.status === 'running') status = 'running';
+
+        const progress = (status === 'completed' || status === 'failed') ? 100 : (status === 'running' ? 50 : 0);
+        const exitCode = typeof data.exitCode === 'number'
+            ? data.exitCode
+            : (status === 'completed' ? 0 : (status === 'failed' ? 1 : undefined));
+        const outputSummary = sanitizeCommandSummary(data.stdout || data.output || data.message || '', 400);
+        const error = result && result.error ? sanitizeCommandSummary(result.error, 400) : undefined;
+        const message = error ? sanitizeCommandSummary(error, 200) : (outputSummary || action);
+        const finishedAt = h.finishedAt || (result && result.finishedAt) || null;
+        const startedAt = h.dispatchedAt || h.createdAt || null;
+        const updatedAt = finishedAt || h.dispatchedAt || h.createdAt || null;
+
+        const entry = {
+            jobId: h.id,
+            name,
+            kind: action === 'exec' ? 'exec' : (action.startsWith('fs.') ? 'fs' : 'system'),
+            action,
+            command,
+            status,
+            progress,
+            message,
+            durationMs: result && typeof result.durationMs === 'number' ? result.durationMs : 0,
+            createdAt: h.createdAt || null,
+            startedAt,
+            updatedAt,
+            finishedAt,
+        };
+        if (exitCode !== undefined) entry.exitCode = exitCode;
+        if (error !== undefined) entry.error = error;
+        if (outputSummary) entry.outputSummary = outputSummary;
+        items.push(entry);
+    }
+    items.sort((a, b) => (Date.parse(b.finishedAt || b.updatedAt || b.createdAt || '') || 0) - (Date.parse(a.finishedAt || a.updatedAt || a.createdAt || '') || 0));
+    return items.slice(0, lim);
+}
+
+function getNodeJobHistory(nodeId, limit = 50) {
+    const targetId = String(nodeId || '').trim().toLowerCase();
+    if (!targetId) return [];
+    const lim = Math.min(100, Math.max(1, Number(limit) || 50));
+
+    const recentJobs = getNodeRecentJobs(targetId, lim).map((job) => {
+        const rawJob = renderJobs.get(job.jobId);
+        const rawCmd = (rawJob && rawJob.command) || job.command || job.outputName || job.compositionId || '';
+        const enriched = {
+            ...job,
+            action: job.action || mapJobKindToAction(job.kind),
+        };
+        if (rawCmd) {
+            enriched.command = sanitizeCommandSummary(rawCmd, 400);
+        }
+        return enriched;
+    });
+
+    const cmdItems = getNodeCommandHistory(targetId, lim);
+    const seen = new Set();
+    const merged = [];
+    for (const item of [...recentJobs, ...cmdItems]) {
+        if (!item || !item.jobId || seen.has(item.jobId)) continue;
+        seen.add(item.jobId);
+        merged.push(item);
+    }
+
+    merged.sort((a, b) => (Date.parse(b.finishedAt || b.updatedAt || b.createdAt || '') || 0) - (Date.parse(a.finishedAt || a.updatedAt || a.createdAt || '') || 0));
+    return merged.slice(0, lim);
 }
 
 function getNodeAlias(nodeId, fallbackAlias = '') {
@@ -660,7 +785,7 @@ function buildSelfStatus(nodeIdRaw) {
         activeJobs: dec.activeJobs,
         maxJobs: dec.maxJobs,
         currentJobs: dec.currentJobs,
-        recentJobs: getNodeRecentJobs(dec.nodeId, 15),
+        recentJobs: getNodeJobHistory(dec.nodeId, 25),
         serverTime: nowIso,
         hub: hubMeta,
     };
@@ -2518,6 +2643,27 @@ async function handleApi(req, res, url, { sendJson, readJsonBody, clientIp }) {
             return true;
         }
 
+        if (req.method === 'GET' && p === '/api/agent-hub/agent/history') {
+            const nodeId = String(url.searchParams.get('nodeId') || req.headers['x-agent-node'] || '').trim().toLowerCase();
+            if (!nodeId) {
+                sendJson(res, 400, { ok: false, error: 'Missing nodeId' });
+                return true;
+            }
+            const limitRaw = parseInt(url.searchParams.get('limit') || '50', 10);
+            const limit = Number.isFinite(limitRaw) ? Math.min(100, Math.max(1, limitRaw)) : 50;
+            const items = getNodeJobHistory(nodeId, limit);
+            res.setHeader('Cache-Control', 'no-store');
+            sendJson(res, 200, {
+                ok: true,
+                nodeId,
+                total: items.length,
+                items,
+                jobs: items,
+                serverTime: new Date().toISOString(),
+            });
+            return true;
+        }
+
         if (req.method === 'POST' && p === '/api/agent-hub/agent/heartbeat') {
             const body = await readJsonBody(req, 512 * 1024);
             const ip = typeof clientIp === 'function' ? clientIp(req) : (req.socket && req.socket.remoteAddress) || '';
@@ -2979,4 +3125,5 @@ module.exports = {
     decorateNode,
     handleHeartbeat,
     buildSelfStatus,
+    getNodeJobHistory,
 };

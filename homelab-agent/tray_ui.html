@@ -38,7 +38,7 @@
   }
 
   .app {
-    max-width: 560px;
+    max-width: 680px;
     margin: 0 auto;
     padding: 14px 14px 24px;
     display: flex;
@@ -384,11 +384,154 @@
   }
 
   .list-scroll {
-    max-height: 190px;
+    max-height: 360px;
     overflow-y: auto;
     display: flex;
     flex-direction: column;
+    gap: 7px;
+  }
+  .hist-kpi {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
     gap: 6px;
+    margin-bottom: 9px;
+  }
+  .kpi-box {
+    background: rgba(5, 8, 15, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 9px;
+    padding: 6px 8px;
+    text-align: center;
+  }
+  .kpi-box__val {
+    font-family: var(--mono);
+    font-size: 0.96rem;
+    font-weight: 800;
+    color: var(--text-0);
+  }
+  .kpi-box__lbl {
+    font-size: 0.67rem;
+    color: var(--text-2);
+  }
+  .hist-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 9px;
+    align-items: center;
+  }
+  .hist-input, .hist-select {
+    background: rgba(5, 8, 15, 0.85);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 8px;
+    color: var(--text-0);
+    font-size: 0.75rem;
+    font-family: var(--sans);
+    padding: 5px 8px;
+    outline: none;
+  }
+  .hist-input {
+    flex: 1 1 170px;
+    min-width: 140px;
+  }
+  .hist-input:focus, .hist-select:focus {
+    border-color: var(--accent);
+  }
+  .hist-item {
+    background: rgba(5, 8, 15, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 10px;
+    padding: 8px 10px;
+    transition: border-color 0.15s ease;
+  }
+  .hist-item:hover {
+    border-color: rgba(56, 189, 248, 0.35);
+  }
+  .hist-item--failed { border-left: 3px solid var(--red); }
+  .hist-item--cancelled { border-left: 3px solid var(--amber); }
+  .hist-item--completed { border-left: 3px solid var(--green); }
+  .hist-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+    cursor: pointer;
+    user-select: none;
+  }
+  .hist-title {
+    font-size: 0.81rem;
+    font-weight: 700;
+    color: var(--text-0);
+    word-break: break-word;
+  }
+  .hist-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+    margin-top: 4px;
+    font-size: 0.7rem;
+    color: var(--text-1);
+    font-family: var(--mono);
+  }
+  .src-badge {
+    font-size: 0.65rem;
+    font-family: var(--mono);
+    padding: 1px 6px;
+    border-radius: 6px;
+    border: 1px solid rgba(255, 255, 255, 0.15);
+  }
+  .src-badge--local { background: rgba(16, 185, 129, 0.14); color: #6ee7b7; border-color: rgba(16, 185, 129, 0.35); }
+  .src-badge--hub { background: rgba(14, 165, 233, 0.15); color: #7dd3fc; border-color: rgba(14, 165, 233, 0.38); }
+  .src-badge--merged { background: rgba(168, 85, 247, 0.16); color: #d8b4fe; border-color: rgba(168, 85, 247, 0.38); }
+  .hist-cmd-preview {
+    font-family: var(--mono);
+    font-size: 0.71rem;
+    color: var(--text-2);
+    margin-top: 4px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .hist-details {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    font-size: 0.73rem;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .hist-detail-row {
+    font-family: var(--mono);
+    color: var(--text-1);
+    word-break: break-word;
+  }
+  .hist-detail-row strong { color: var(--text-0); }
+  .hist-err {
+    color: #fca5a5;
+    background: rgba(239, 68, 68, 0.12);
+    border: 1px solid rgba(239, 68, 68, 0.35);
+    border-radius: 7px;
+    padding: 6px 8px;
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .hist-pre {
+    margin: 2px 0 0;
+    padding: 7px 9px;
+    background: rgba(2, 5, 10, 0.9);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 7px;
+    font-family: var(--mono);
+    font-size: 0.71rem;
+    color: #cbd5e1;
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-height: 160px;
+    overflow-y: auto;
   }
   .log-row {
     font-family: var(--mono);
@@ -443,7 +586,7 @@
         <div class="title-sub" id="node-sub">กำลังโหลดสถานะ...</div>
       </div>
     </div>
-    <span class="ver-badge" id="ver-badge">v1.2.0</span>
+    <span class="ver-badge" id="ver-badge">v1.3.0</span>
   </header>
 
   <!-- Hero Worker Status -->
@@ -507,10 +650,39 @@
   </section>
 
   <!-- History & Logs -->
-  <section class="card">
+  <section class="card" id="history-section">
     <div class="tabs">
-      <button type="button" class="tab is-active" data-tab="recent">📜 ประวัติงานล่าสุด</button>
+      <button type="button" class="tab is-active" data-tab="recent">📜 ประวัติงานย้อนหลัง</button>
       <button type="button" class="tab" data-tab="events">📝 บันทึกการทำงาน</button>
+    </div>
+    <div id="history-controls">
+      <div class="hist-kpi">
+        <div class="kpi-box"><div class="kpi-box__val" id="kpi-total">0</div><div class="kpi-box__lbl">ทั้งหมด</div></div>
+        <div class="kpi-box"><div class="kpi-box__val" style="color:#34d399" id="kpi-ok">0</div><div class="kpi-box__lbl">สำเร็จ</div></div>
+        <div class="kpi-box"><div class="kpi-box__val" style="color:#f87171" id="kpi-fail">0</div><div class="kpi-box__lbl">ล้มเหลว/ยกเลิก</div></div>
+        <div class="kpi-box"><div class="kpi-box__val" style="color:#38bdf8" id="kpi-today">0</div><div class="kpi-box__lbl">วันนี้</div></div>
+      </div>
+      <div class="hist-toolbar">
+        <input type="search" class="hist-input" id="hist-search" placeholder="🔍 ค้นหาชื่องาน, Job ID, คำสั่ง...">
+        <select class="hist-select" id="hist-kind">
+          <option value="all">ทุกประเภท</option>
+          <option value="generic">Generic (job.run)</option>
+          <option value="exec">Exec</option>
+          <option value="remotion">Remotion</option>
+          <option value="blender-3d">Blender 3D</option>
+          <option value="ffmpeg">FFmpeg</option>
+          <option value="fs">File (fs.*)</option>
+          <option value="system">System</option>
+        </select>
+        <select class="hist-select" id="hist-status">
+          <option value="all">ทุกสถานะ</option>
+          <option value="completed">สำเร็จ</option>
+          <option value="failed">ล้มเหลว</option>
+          <option value="cancelled">ยกเลิก</option>
+        </select>
+        <button type="button" class="btn btn--sm btn--primary" id="btn-sync-history">🔄 ซิงก์จาก Homelab</button>
+        <button type="button" class="btn btn--sm btn--danger" id="btn-clear-history">🗑️ ล้างประวัติ</button>
+      </div>
     </div>
     <div class="list-scroll" id="tab-content"></div>
   </section>
@@ -530,6 +702,8 @@
 
 let lastSnap = null;
 let activeTab = 'recent';
+const expandedJobIds = new Set();
+let lastTabFingerprint = '';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
@@ -558,6 +732,23 @@ function fmtTimeShort(iso) {
   try {
     const d = new Date(iso);
     return d.toLocaleTimeString('th-TH', { hour12: false });
+  } catch (_) {
+    return iso;
+  }
+}
+
+function fmtDateTimeThai(iso) {
+  if (!iso) return '—';
+  try {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return iso;
+    const months = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mm = months[d.getMonth()] || '';
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mi = String(d.getMinutes()).padStart(2, '0');
+    const ss = String(d.getSeconds()).padStart(2, '0');
+    return `${dd} ${mm} ${hh}:${mi}:${ss}`;
   } catch (_) {
     return iso;
   }
@@ -595,7 +786,7 @@ function renderStatus(snap) {
 
   $('#node-title').textContent = snap.displayName || specs.hostname || snap.nodeId || 'Homelab Worker';
   $('#node-sub').textContent = `ID: ${snap.nodeId || '—'} · ${specs.os || ''}/${specs.arch || ''}`;
-  $('#ver-badge').textContent = `v${snap.version || '1.2.0'}`;
+  $('#ver-badge').textContent = `v${snap.version || '1.3.0'}`;
 
   const orb = $('#status-orb');
   orb.className = `orb orb--${st}`;
@@ -738,27 +929,120 @@ function renderVerify(sc) {
   `;
 }
 
-function renderTabContent(snap) {
+function updateHistoryKPIs(jobs, stats) {
+  const s = stats || {};
+  const total = s.total !== undefined ? s.total : jobs.length;
+  const completed = s.completed !== undefined ? s.completed : jobs.filter((j) => j.status === 'completed').length;
+  const failed = s.failed !== undefined ? s.failed : jobs.filter((j) => j.status !== 'completed' && j.status !== 'cancelled').length;
+  const cancelled = s.cancelled !== undefined ? s.cancelled : jobs.filter((j) => j.status === 'cancelled').length;
+  const today = s.today !== undefined ? s.today : 0;
+  $('#kpi-total').textContent = String(total);
+  $('#kpi-ok').textContent = String(completed);
+  $('#kpi-fail').textContent = String(failed + cancelled);
+  $('#kpi-today').textContent = String(today);
+}
+
+function getFilteredHistory(jobs) {
+  const q = ($('#hist-search')?.value || '').trim().toLowerCase();
+  const kind = ($('#hist-kind')?.value || 'all').toLowerCase();
+  const status = ($('#hist-status')?.value || 'all').toLowerCase();
+  return jobs.filter((j) => {
+    if (kind !== 'all' && String(j.kind || '').toLowerCase() !== kind) return false;
+    if (status !== 'all') {
+      const js = String(j.status || '').toLowerCase();
+      if (status === 'failed') {
+        if (js === 'completed' || js === 'cancelled') return false;
+      } else if (js !== status) {
+        return false;
+      }
+    }
+    if (q) {
+      const hay = [j.jobId, j.name, j.kind, j.action, j.command, j.message, j.error, j.outputSummary]
+        .filter(Boolean).join(' ').toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+function sourceBadgeHTML(src) {
+  if (src === 'hub') return '<span class="src-badge src-badge--hub">Homelab</span>';
+  if (src === 'merged') return '<span class="src-badge src-badge--merged">ซิงก์แล้ว</span>';
+  return '<span class="src-badge src-badge--local">เครื่องนี้</span>';
+}
+
+function renderTabContent(snap, force = false) {
   const box = $('#tab-content');
+  const controls = $('#history-controls');
+  if (controls) controls.style.display = activeTab === 'recent' ? 'block' : 'none';
+
   if (activeTab === 'recent') {
     const recent = Array.isArray(snap.recentJobs) ? snap.recentJobs : [];
+    updateHistoryKPIs(recent, snap.historyStats);
+    const filtered = getFilteredHistory(recent);
+    const fp = JSON.stringify({
+      tab: activeTab,
+      q: $('#hist-search')?.value || '',
+      k: $('#hist-kind')?.value || 'all',
+      s: $('#hist-status')?.value || 'all',
+      exp: Array.from(expandedJobIds).sort(),
+      ids: filtered.map((j) => `${j.jobId}|${j.status}|${j.updatedAt}|${j.source || ''}|${j.exitCode ?? ''}`)
+    });
+    if (!force && fp === lastTabFingerprint) return;
+    lastTabFingerprint = fp;
+
     if (!recent.length) {
-      box.innerHTML = '<div class="empty">ยังไม่มีประวัติงานที่ทำเสร็จในเซสชันนี้</div>';
+      box.innerHTML = '<div class="empty">ยังไม่มีประวัติงานย้อนหลัง — กด "🔄 ซิงก์จาก Homelab" เพื่อดึงประวัติจากเครื่องแม่</div>';
       return;
     }
-    box.innerHTML = recent.map((j) => {
-      const icon = j.status === 'completed' ? '✅' : (j.status === 'cancelled' ? '🟠' : '❌');
+    if (!filtered.length) {
+      box.innerHTML = '<div class="empty">ไม่พบประวัติงานที่ตรงกับตัวกรอง</div>';
+      return;
+    }
+    box.innerHTML = filtered.map((j) => {
+      const st = j.status || 'completed';
+      const icon = st === 'completed' ? '✅' : (st === 'cancelled' ? '🟠' : '❌');
+      const itemCls = st === 'completed' ? 'hist-item--completed' : (st === 'cancelled' ? 'hist-item--cancelled' : 'hist-item--failed');
       const dur = fmtDurSec((Number(j.durationMs) || 0) / 1000);
+      const ts = fmtDateTimeThai(j.finishedAt || j.updatedAt || j.startedAt);
+      const isOpen = expandedJobIds.has(j.jobId);
+      const ecText = (j.exitCode !== undefined && j.exitCode !== null) ? ` · exit:${j.exitCode}` : '';
+      const cmdPreview = j.command ? `<div class="hist-cmd-preview">$ ${esc(j.command)}</div>` : (j.message ? `<div class="hist-cmd-preview">${esc(j.message)}</div>` : '');
+      const detailsHTML = isOpen ? `
+        <div class="hist-details">
+          <div class="hist-detail-row"><strong>Job ID:</strong> ${esc(j.jobId)}</div>
+          <div class="hist-detail-row"><strong>Action:</strong> ${esc(j.action || j.kind || '—')} · <strong>เริ่ม:</strong> ${esc(fmtDateTimeThai(j.startedAt))} · <strong>จบ:</strong> ${esc(fmtDateTimeThai(j.finishedAt || j.updatedAt))}</div>
+          ${j.command ? `<div class="hist-detail-row"><strong>คำสั่ง:</strong></div><pre class="hist-pre">${esc(j.command)}</pre>` : ''}
+          ${j.message ? `<div class="hist-detail-row"><strong>ข้อความ:</strong> ${esc(j.message)}</div>` : ''}
+          ${j.error ? `<div class="hist-err">❌ ${esc(j.error)}</div>` : ''}
+          ${j.outputSummary ? `<div class="hist-detail-row"><strong>Output / Log Tail:</strong></div><pre class="hist-pre">${esc(j.outputSummary)}</pre>` : ''}
+        </div>
+      ` : '';
       return `
-        <div class="log-row">
-          <span class="log-time">${fmtTimeShort(j.finishedAt || j.updatedAt)}</span>
-          ${icon} <strong>${esc(j.name || j.jobId)}</strong> [${esc(j.kind)}] · ${esc(j.status)} (${dur})
-          ${j.message ? `<div style="color:var(--text-1);margin-top:2px;">${esc(j.message)}</div>` : ''}
+        <div class="hist-item ${itemCls}" data-job-id="${esc(j.jobId)}">
+          <div class="hist-head">
+            <div style="min-width:0;flex:1;">
+              <div class="hist-title">${icon} ${esc(j.name || j.jobId)}</div>
+              <div class="hist-meta">
+                <span class="kind-pill">${esc(j.action || j.kind || 'job')}</span>
+                ${sourceBadgeHTML(j.source)}
+                <span>${esc(ts)}</span>
+                <span>· ${esc(dur)}${esc(ecText)}</span>
+              </div>
+              ${cmdPreview}
+            </div>
+            <span style="font-size:0.75rem;color:var(--text-2);flex-shrink:0;">${isOpen ? '▲' : '▼'}</span>
+          </div>
+          ${detailsHTML}
         </div>
       `;
     }).join('');
   } else {
     const events = Array.isArray(snap.events) ? snap.events : [];
+    const fp = JSON.stringify({ tab: activeTab, len: events.length, first: events[0]?.time || '' });
+    if (!force && fp === lastTabFingerprint) return;
+    lastTabFingerprint = fp;
+
     if (!events.length) {
       box.innerHTML = '<div class="empty">ยังไม่มีบันทึกเหตุการณ์</div>';
       return;
@@ -843,9 +1127,69 @@ document.querySelectorAll('.tab').forEach((btn) => {
   btn.addEventListener('click', () => {
     activeTab = btn.dataset.tab;
     document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('is-active', b === btn));
-    if (lastSnap) renderTabContent(lastSnap);
+    if (lastSnap) renderTabContent(lastSnap, true);
   });
 });
+
+$('#tab-content').addEventListener('click', (e) => {
+  const head = e.target.closest('.hist-head');
+  if (!head) return;
+  const item = head.closest('.hist-item');
+  if (!item || !item.dataset.jobId) return;
+  const id = item.dataset.jobId;
+  if (expandedJobIds.has(id)) expandedJobIds.delete(id);
+  else expandedJobIds.add(id);
+  if (lastSnap) renderTabContent(lastSnap, true);
+});
+
+['#hist-search', '#hist-kind', '#hist-status'].forEach((sel) => {
+  const el = $(sel);
+  if (el) {
+    el.addEventListener('input', () => { if (lastSnap) renderTabContent(lastSnap, true); });
+    el.addEventListener('change', () => { if (lastSnap) renderTabContent(lastSnap, true); });
+  }
+});
+
+$('#btn-sync-history').addEventListener('click', async () => {
+  const btn = $('#btn-sync-history');
+  btn.disabled = true;
+  btn.textContent = '⏳ กำลังซิงก์...';
+  try {
+    const data = await apiPost('/api/history/sync');
+    if (data.status) renderStatus(data.status);
+    showToast(`🔄 ซิงก์ประวัติจาก Homelab สำเร็จ (${data.merged || 0} รายการ)`);
+  } catch (err) {
+    showToast('❌ ซิงก์ประวัติไม่สำเร็จ: ' + err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '🔄 ซิงก์จาก Homelab';
+  }
+});
+
+$('#btn-clear-history').addEventListener('click', async () => {
+  if (!window.confirm('ต้องการล้างประวัติงานที่บันทึกไว้ในเครื่องนี้ทั้งหมดหรือไม่?')) return;
+  const btn = $('#btn-clear-history');
+  btn.disabled = true;
+  try {
+    const data = await apiPost('/api/history/clear');
+    expandedJobIds.clear();
+    if (data.status) renderStatus(data.status);
+    showToast('🗑️ ล้างประวัติงานในเครื่องเรียบร้อยแล้ว');
+  } catch (err) {
+    showToast('❌ ล้างประวัติไม่สำเร็จ: ' + err.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+if (window.location.hash === '#history') {
+  activeTab = 'recent';
+  document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('is-active', b.dataset.tab === 'recent'));
+  setTimeout(() => {
+    const sec = $('#history-section');
+    if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, 150);
+}
 
 $('#btn-open-hub').addEventListener('click', async () => {
   try { await apiPost('/api/open-hub'); } catch (_) {}

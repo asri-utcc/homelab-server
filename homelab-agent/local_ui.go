@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -109,6 +110,88 @@ func buildLocalUIMux(onQuit func()) *http.ServeMux {
 			return
 		}
 		writeLocalJSON(w, http.StatusOK, runtimeState.BuildLocalStatusSnapshot())
+	})
+
+	mux.HandleFunc("/api/history", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeLocalJSON(w, http.StatusMethodNotAllowed, map[string]interface{}{"ok": false, "error": "method not allowed"})
+			return
+		}
+		q := r.URL.Query()
+		kind := q.Get("kind")
+		status := q.Get("status")
+		keyword := q.Get("q")
+		limit := 50
+		if rawLim := strings.TrimSpace(q.Get("limit")); rawLim != "" {
+			if v, err := strconv.Atoi(rawLim); err == nil && v > 0 {
+				limit = v
+			}
+		}
+		if limit > maxRecentJobs {
+			limit = maxRecentJobs
+		}
+		syncParam := strings.ToLower(strings.TrimSpace(q.Get("sync")))
+		syncedFromHub := false
+		syncErrStr := ""
+		if syncParam == "1" || syncParam == "true" {
+			if _, err := runtimeState.SyncHistoryFromHub(limit); err != nil {
+				syncErrStr = err.Error()
+			} else {
+				syncedFromHub = true
+			}
+		}
+		jobs, stats := runtimeState.QueryHistory(kind, status, keyword, limit)
+		writeLocalJSON(w, http.StatusOK, map[string]interface{}{
+			"ok":            true,
+			"jobs":          jobs,
+			"stats":         stats,
+			"syncedFromHub": syncedFromHub,
+			"syncError":     syncErrStr,
+		})
+	})
+
+	mux.HandleFunc("/api/history/sync", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeLocalJSON(w, http.StatusMethodNotAllowed, map[string]interface{}{"ok": false, "error": "method not allowed"})
+			return
+		}
+		if !isLoopbackOriginAllowed(r) {
+			writeLocalJSON(w, http.StatusForbidden, map[string]interface{}{"ok": false, "error": "origin not allowed"})
+			return
+		}
+		merged, err := runtimeState.SyncHistoryFromHub(50)
+		errStr := ""
+		if err != nil {
+			errStr = err.Error()
+		}
+		jobs, stats := runtimeState.QueryHistory("", "", "", 50)
+		writeLocalJSON(w, http.StatusOK, map[string]interface{}{
+			"ok":     err == nil,
+			"merged": merged,
+			"jobs":   jobs,
+			"stats":  stats,
+			"error":  errStr,
+			"status": runtimeState.BuildLocalStatusSnapshot(),
+		})
+	})
+
+	mux.HandleFunc("/api/history/clear", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeLocalJSON(w, http.StatusMethodNotAllowed, map[string]interface{}{"ok": false, "error": "method not allowed"})
+			return
+		}
+		if !isLoopbackOriginAllowed(r) {
+			writeLocalJSON(w, http.StatusForbidden, map[string]interface{}{"ok": false, "error": "origin not allowed"})
+			return
+		}
+		runtimeState.ClearHistory()
+		_, stats := runtimeState.QueryHistory("", "", "", 0)
+		writeLocalJSON(w, http.StatusOK, map[string]interface{}{
+			"ok":     true,
+			"jobs":   []TrackedJob{},
+			"stats":  stats,
+			"status": runtimeState.BuildLocalStatusSnapshot(),
+		})
 	})
 
 	mux.HandleFunc("/api/check-hub", func(w http.ResponseWriter, r *http.Request) {

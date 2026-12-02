@@ -34,7 +34,7 @@ import (
 )
 
 var (
-	AgentVersion   = "1.2.0"
+	AgentVersion   = "1.3.0"
 	DefaultHubURLs = "https://homelab.tail285279.ts.net,http://100.93.214.79,http://100.93.214.79:8090,http://192.168.1.123,https://192.168.1.123"
 	DefaultToken   = "hlag_7f8e9a2b4c6d1e3f5a7b9c0d2e4f6a8b"
 )
@@ -573,24 +573,167 @@ func dispatchCommandAsync(cmd AgentCommand) {
 	go func(c AgentCommand) {
 		started := time.Now()
 		data, err := executeCommand(c)
+		finishedAt := time.Now()
 		res := CommandResult{
 			CommandID:  c.ID,
 			NodeID:     agentCfg.NodeID,
 			Action:     c.Action,
 			OK:         err == nil,
 			Data:       data,
-			DurationMs: time.Since(started).Milliseconds(),
-			FinishedAt: time.Now().UTC().Format(time.RFC3339),
+			DurationMs: finishedAt.Sub(started).Milliseconds(),
+			FinishedAt: finishedAt.UTC().Format(time.RFC3339),
 		}
 		if err != nil {
 			res.Error = err.Error()
 		}
+		recordStandaloneCommandHistory(c, data, err, started, finishedAt)
 		body, _ := json.Marshal(res)
 		resp, _, postErr := doHubRequest(httpClient, "POST", "/api/agent-hub/agent/result", body, "application/json")
 		if postErr == nil && resp != nil {
 			resp.Body.Close()
 		}
 	}(cmd)
+}
+
+func recordStandaloneCommandHistory(cmd AgentCommand, data map[string]interface{}, err error, started, finished time.Time) {
+	switch cmd.Action {
+	case "exec":
+		rawCmd := strings.TrimSpace(getString(cmd.Payload, "command", ""))
+		if rawCmd == "" {
+			rawCmd = strings.TrimSpace(getString(cmd.Payload, "cmd", ""))
+		}
+		shortName := strings.Join(strings.Fields(rawCmd), " ")
+		if shortName == "" {
+			shortName = "exec"
+		}
+		shortName = truncateRunes(shortName, 60)
+
+		var ecPtr *int
+		ecVal := 0
+		if data != nil {
+			if _, hasEC := data["exitCode"]; hasEC {
+				ecVal = getInt(data, "exitCode", 0)
+				ecCopy := ecVal
+				ecPtr = &ecCopy
+			}
+		}
+		status := "completed"
+		if err != nil || (ecPtr != nil && *ecPtr != 0) {
+			status = "failed"
+		}
+		errMsg := ""
+		if err != nil {
+			errMsg = err.Error()
+		}
+
+		stdoutStr := strings.TrimSpace(getString(data, "stdout", ""))
+		stderrStr := strings.TrimSpace(getString(data, "stderr", ""))
+		var outParts []string
+		if stdoutStr != "" {
+			outParts = append(outParts, tailRunes(stdoutStr, 400))
+		}
+		if stderrStr != "" {
+			outParts = append(outParts, "[stderr] "+tailRunes(stderrStr, 250))
+			if status == "failed" && errMsg == "" {
+				errMsg = tailRunes(stderrStr, 300)
+			}
+		}
+		if status == "failed" && errMsg == "" && ecPtr != nil {
+			errMsg = fmt.Sprintf("Command exited with code %d", *ecPtr)
+		}
+		outSummary := strings.Join(outParts, "\n")
+		durMs := finished.Sub(started).Milliseconds()
+		msg := fmt.Sprintf("exitCode=%d (%d ms)", ecVal, durMs)
+		if err != nil {
+			msg = err.Error()
+		}
+		runtimeState.RecordStandaloneCommand(cmd.ID, cmd.Action, shortName, "exec", rawCmd, status, msg, ecPtr, outSummary, errMsg, started, finished)
+
+	case "fs.write", "fs.edit", "fs.delete", "fs.mkdir":
+		targetPath := strings.TrimSpace(getString(cmd.Payload, "path", ""))
+		base := filepath.Base(targetPath)
+		if targetPath == "" || base == "." {
+			base = cmd.Action
+		}
+		name := fmt.Sprintf("%s: %s", cmd.Action, base)
+		status := "completed"
+		errMsg := ""
+		msg := targetPath
+		if err != nil {
+			status = "failed"
+			errMsg = err.Error()
+			msg = err.Error()
+		}
+		runtimeState.RecordStandaloneCommand(cmd.ID, cmd.Action, name, "fs", targetPath, status, msg, nil, "", errMsg, started, finished)
+
+	case "job.cancel", "self-update":
+		target := ""
+		name := cmd.Action
+		if cmd.Action == "job.cancel" {
+			target = strings.TrimSpace(getString(cmd.Payload, "jobId", ""))
+			name = "ยกเลิกงาน " + target
+		} else {
+			target = strings.TrimSpace(getString(cmd.Payload, "downloadPath", ""))
+			if target == "" {
+				target = "agent binary"
+			}
+			name = "อัปเดต Agent"
+		}
+		status := "completed"
+		errMsg := ""
+		msg := target
+		if err != nil {
+			status = "failed"
+			errMsg = err.Error()
+			msg = err.Error()
+		}
+		runtimeState.RecordStandaloneCommand(cmd.ID, cmd.Action, name, "system", target, status, msg, nil, "", errMsg, started, finished)
+	}
+}
+
+func tailRunes(s string, maxRunes int) string {
+	r := []rune(s)
+	if len(r) <= maxRunes {
+		return s
+	}
+	return "..." + string(r[len(r)-maxRunes:])
+}
+
+func printCLIJobHistory() {
+	jobs, stats := runtimeState.QueryHistory("", "", "", 50)
+	fmt.Printf("Homelab Worker Agent v%s — ประวัติงานย้อนหลัง (%s)\n", AgentVersion, agentCfg.NodeID)
+	fmt.Printf("ทั้งหมด: %d | สำเร็จ: %d | ล้มเหลว: %d | ยกเลิก: %d | วันนี้: %d\n",
+		stats["total"], stats["completed"], stats["failed"], stats["cancelled"], stats["today"])
+	fmt.Println(strings.Repeat("-", 96))
+	if len(jobs) == 0 {
+		fmt.Println("(ยังไม่มีประวัติงานที่บันทึกไว้ในเครื่องนี้)")
+		return
+	}
+	for _, j := range jobs {
+		tsStr := "-"
+		if t := parseJobTimestamp(j); !t.IsZero() {
+			tsStr = t.Local().Format("2006-01-02 15:04:05")
+		}
+		icon := "✅"
+		switch j.Status {
+		case "cancelled":
+			icon = "🟠"
+		case "completed":
+			icon = "✅"
+		default:
+			icon = "❌"
+		}
+		durStr := fmt.Sprintf("%.1fs", float64(j.DurationMs)/1000.0)
+		if j.DurationMs < 1000 {
+			durStr = fmt.Sprintf("%dms", j.DurationMs)
+		}
+		cmdPreview := truncateRunes(strings.Join(strings.Fields(j.Command), " "), 45)
+		if cmdPreview == "" {
+			cmdPreview = truncateRunes(strings.Join(strings.Fields(j.Message), " "), 45)
+		}
+		fmt.Printf("%s | %s %-9s | %-10s | %-28s | %7s | %s\n",
+			tsStr, icon, j.Status, truncateRunes(j.Kind, 10), truncateRunes(j.Name, 28), durStr, cmdPreview)
+	}
 }
 
 func getString(m map[string]interface{}, key string, def string) string {
@@ -1130,6 +1273,7 @@ func handleRenderFFmpeg(p map[string]interface{}) (map[string]interface{}, error
 	useNvenc := getBool(p, "useNvenc", specs.HasNVENC)
 	crf := getInt(p, "crf", 20)
 	preset := getString(p, "preset", "")
+	runtimeState.SetJobMeta(jobID, "render.ffmpeg", fmt.Sprintf("%s (nvenc=%v, crf=%d)", outputName, useNvenc, crf))
 	extraArgsRaw, _ := p["extraArgs"].([]interface{})
 
 	workDir := filepath.Join(specs.InstallDir, "jobs", jobID)
@@ -1534,6 +1678,7 @@ func handleRenderBlender(p map[string]interface{}) (map[string]interface{}, erro
 	openGui := getBool(p, "openGui", false)
 
 	runtimeState.StartJob(jobID, outputName, "blender-3d", "กำลังเตรียมงาน Blender 3D...", false)
+	runtimeState.SetJobMeta(jobID, "render.blender", fmt.Sprintf("%s (openGui=%v)", outputName, openGui))
 	defer runtimeState.FinishJob(jobID, "failed", "งาน Blender จบลงก่อนกำหนด")
 
 	workDir := filepath.Join(specs.InstallDir, "jobs", jobID)
@@ -2310,6 +2455,7 @@ func handleRenderRemotion(p map[string]interface{}) (map[string]interface{}, err
 	}
 	outputName = filepath.Base(outputName)
 	runtimeState.StartJob(jobID, compositionID+" · "+outputName, "remotion", "เตรียมเรนเดอร์ Remotion...", false)
+	runtimeState.SetJobMeta(jobID, "render.remotion", fmt.Sprintf("%s -> %s", compositionID, outputName))
 	defer runtimeState.FinishJob(jobID, "failed", "งาน Remotion จบลงก่อนกำหนด")
 	concurrency := getInt(p, "concurrency", 4)
 	if concurrency <= 0 {
@@ -2816,7 +2962,8 @@ func reportJobFinal(jobID string, status string, exitCode int, errMsg string, du
 		"durationMs": durationMs,
 		"reportedAt": time.Now().UTC().Format(time.RFC3339),
 	}
-	runtimeState.FinishJob(jobID, status, msg)
+	ecCopy := exitCode
+	runtimeState.FinishJobWithDetails(jobID, status, msg, &ecCopy, "", errMsg)
 	if errMsg != "" {
 		payload["error"] = errMsg
 	}
@@ -3580,8 +3727,10 @@ func handleJobRun(p map[string]interface{}) (map[string]interface{}, error) {
 	}
 	mainCmd, cmdErr := resolveOSCommand(rawCmd, true)
 	if cmdErr != nil {
+		runtimeState.SetJobMeta(jobID, "job.run", fmt.Sprintf("%v", rawCmd))
 		return finishEarly("failed", -1, cmdErr.Error())
 	}
+	runtimeState.SetJobMeta(jobID, "job.run", mainCmd)
 
 	setupCmd, setupResolveErr := resolveOSCommand(p["setup"], false)
 	if setupResolveErr != nil {
@@ -3844,6 +3993,7 @@ func main() {
 		flagNoTray     = flag.Bool("no-tray", false, "Disable native system tray icon")
 		flagUIPort     = flag.Int("ui-port", 18470, "Local status web app port on 127.0.0.1")
 		flagOpenUI     = flag.Bool("ui", false, "Open the local status app window")
+		flagHistory    = flag.Bool("history", false, "Print recent job history from local store and exit")
 	)
 	flag.Parse()
 
@@ -3851,7 +4001,7 @@ func main() {
 	initPlatformTimer()
 
 	// If --ui is passed without --service/--foreground/--install/--once and an agent is already running, open its UI immediately.
-	if *flagOpenUI && !*flagService && !*flagForeground && !*flagInstall && !*flagOnce {
+	if *flagOpenUI && !*flagService && !*flagForeground && !*flagInstall && !*flagOnce && !*flagHistory {
 		if existingURL := checkExistingLocalUI(*flagUIPort); existingURL != "" {
 			openLocalStatusApp(existingURL)
 			return
@@ -3873,7 +4023,7 @@ func main() {
 	_ = os.Remove(targetExeAbs + ".old")
 
 	// When user double-clicks homelab-agent.exe on Windows (no flags) or passes --install:
-	isAutoInstall := (!*flagService && !*flagForeground && !*flagOnce && !*flagOpenUI && runtime.GOOS == "windows") || *flagInstall
+	isAutoInstall := (!*flagService && !*flagForeground && !*flagOnce && !*flagOpenUI && !*flagHistory && runtime.GOOS == "windows") || *flagInstall
 	if isAutoInstall {
 		fmt.Println("============================================================")
 		fmt.Printf("  Homelab Worker Agent v%s — Zero-Config Installer\n", AgentVersion)
@@ -3925,6 +4075,12 @@ func main() {
 	}
 	agentCfg = loadOrInitConfig(installDir, *flagHub, *flagToken, *flagNodeID)
 	runtimeState.SetInstallDir(installDir)
+
+	if *flagHistory {
+		printCLIJobHistory()
+		return
+	}
+
 	refreshStaticSpecs(installDir)
 
 	if *flagOnce {
@@ -3976,6 +4132,10 @@ func main() {
 	runtimeState.RecordEvent("info", fmt.Sprintf("เริ่มต้น Homelab Agent v%s (%s)", AgentVersion, agentCfg.NodeID))
 
 	_ = sendHeartbeat()
+	go func() {
+		time.Sleep(2 * time.Second)
+		_, _ = runtimeState.SyncHistoryFromHub(50)
+	}()
 
 	go pollLoop(stopCh)
 

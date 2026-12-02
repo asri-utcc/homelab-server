@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -14,18 +15,44 @@ import (
 	"time"
 )
 
+const maxRecentJobs = 100
+
+var (
+	reBearerSecret = regexp.MustCompile(`(?i)(Authorization\s*:\s*Bearer\s+|Bearer\s+)[^\s"'` + "`" + `]+`)
+	reKeyValSecret = regexp.MustCompile(`(?i)\b(token|password|passwd|pwd|api[_-]?key|secret|access[_-]?token|auth[_-]?token)(\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;"'` + "`" + `]+)`)
+)
+
+func sanitizeHistoryText(s string, maxRunes int) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	s = reBearerSecret.ReplaceAllString(s, `${1}[REDACTED]`)
+	s = reKeyValSecret.ReplaceAllString(s, `${1}${2}[REDACTED]`)
+	if maxRunes > 0 {
+		s = truncateRunes(s, maxRunes)
+	}
+	return s
+}
+
 type TrackedJob struct {
-	JobID       string  `json:"jobId"`
-	Name        string  `json:"name"`
-	Kind        string  `json:"kind"`
-	Status      string  `json:"status"`
-	Progress    float64 `json:"progress"`
-	Message     string  `json:"message"`
-	StartedAt   string  `json:"startedAt"`
-	UpdatedAt   string  `json:"updatedAt"`
-	FinishedAt  string  `json:"finishedAt,omitempty"`
-	DurationMs  int64   `json:"durationMs"`
-	Cancellable bool    `json:"cancellable"`
+	JobID         string  `json:"jobId"`
+	Name          string  `json:"name"`
+	Kind          string  `json:"kind"`
+	Action        string  `json:"action,omitempty"`
+	Command       string  `json:"command,omitempty"`
+	Status        string  `json:"status"`
+	Progress      float64 `json:"progress"`
+	Message       string  `json:"message"`
+	ExitCode      *int    `json:"exitCode,omitempty"`
+	OutputSummary string  `json:"outputSummary,omitempty"`
+	Error         string  `json:"error,omitempty"`
+	Source        string  `json:"source,omitempty"`
+	StartedAt     string  `json:"startedAt"`
+	UpdatedAt     string  `json:"updatedAt"`
+	FinishedAt    string  `json:"finishedAt,omitempty"`
+	DurationMs    int64   `json:"durationMs"`
+	Cancellable   bool    `json:"cancellable"`
 }
 
 type AgentLogEntry struct {
@@ -69,6 +96,7 @@ type persistedAgentState struct {
 
 type agentRuntimeState struct {
 	mu                sync.RWMutex
+	persistMu         sync.Mutex
 	startedAt         time.Time
 	installDir        string
 	localUIURL        string
@@ -98,7 +126,7 @@ func newAgentRuntimeState() *agentRuntimeState {
 	return &agentRuntimeState{
 		startedAt:  time.Now(),
 		activeJobs: make(map[string]*TrackedJob),
-		recentJobs: make([]TrackedJob, 0, 32),
+		recentJobs: make([]TrackedJob, 0, maxRecentJobs),
 		events:     make([]AgentLogEntry, 0, 80),
 	}
 }
@@ -134,7 +162,51 @@ func (s *agentRuntimeState) SetInstallDir(dir string) {
 				s.mu.Unlock()
 			}
 		}
+
+		histPath := filepath.Join(dir, "job-history.json")
+		if raw, err := os.ReadFile(histPath); err == nil && len(raw) > 0 {
+			var loaded []TrackedJob
+			if json.Unmarshal(raw, &loaded) != nil {
+				var wrapped struct {
+					Jobs []TrackedJob `json:"jobs"`
+				}
+				if json.Unmarshal(raw, &wrapped) == nil {
+					loaded = wrapped.Jobs
+				}
+			}
+			if len(loaded) > 0 {
+				if len(loaded) > maxRecentJobs {
+					loaded = loaded[:maxRecentJobs]
+				}
+				s.mu.Lock()
+				s.recentJobs = loaded
+				s.mu.Unlock()
+			}
+		}
 	}
+}
+
+func (s *agentRuntimeState) persistHistoryToDir(dir string, jobs []TrackedJob) {
+	if dir == "" {
+		return
+	}
+	if jobs == nil {
+		jobs = []TrackedJob{}
+	}
+	s.persistMu.Lock()
+	defer s.persistMu.Unlock()
+
+	_ = os.MkdirAll(dir, 0755)
+	raw, err := json.MarshalIndent(jobs, "", "  ")
+	if err != nil {
+		return
+	}
+	histPath := filepath.Join(dir, "job-history.json")
+	tmpPath := histPath + ".tmp"
+	if err := os.WriteFile(tmpPath, raw, 0600); err != nil {
+		return
+	}
+	_ = os.Rename(tmpPath, histPath)
 }
 
 func (s *agentRuntimeState) InstallDir() string {
@@ -386,7 +458,42 @@ func (s *agentRuntimeState) UpdateJob(id, status string, pct float64, msg string
 	}
 }
 
+func (s *agentRuntimeState) SetJobMeta(id, action, command string) {
+	if strings.TrimSpace(id) == "" {
+		return
+	}
+	s.mu.Lock()
+	if job, ok := s.activeJobs[id]; ok {
+		if strings.TrimSpace(action) != "" {
+			job.Action = strings.TrimSpace(action)
+		}
+		if strings.TrimSpace(command) != "" {
+			job.Command = sanitizeHistoryText(command, 400)
+		}
+	}
+	s.mu.Unlock()
+}
+
+func (s *agentRuntimeState) upsertRecentJobLocked(job TrackedJob) {
+	filtered := make([]TrackedJob, 0, len(s.recentJobs)+1)
+	filtered = append(filtered, job)
+	for _, existing := range s.recentJobs {
+		if existing.JobID == job.JobID {
+			continue
+		}
+		filtered = append(filtered, existing)
+		if len(filtered) >= maxRecentJobs {
+			break
+		}
+	}
+	s.recentJobs = filtered
+}
+
 func (s *agentRuntimeState) FinishJob(id, status, msg string) {
+	s.FinishJobWithDetails(id, status, msg, nil, "", "")
+}
+
+func (s *agentRuntimeState) FinishJobWithDetails(id, status, msg string, exitCode *int, outputSummary, errMsg string) {
 	if strings.TrimSpace(id) == "" {
 		return
 	}
@@ -398,6 +505,9 @@ func (s *agentRuntimeState) FinishJob(id, status, msg string) {
 
 	var finished TrackedJob
 	var existed bool
+	var installDir string
+	var jobsCopy []TrackedJob
+
 	s.mu.Lock()
 	if job, ok := s.activeJobs[id]; ok {
 		existed = true
@@ -407,7 +517,20 @@ func (s *agentRuntimeState) FinishJob(id, status, msg string) {
 			job.Progress = 100
 		}
 		if msg != "" {
-			job.Message = msg
+			job.Message = sanitizeHistoryText(msg, 600)
+		}
+		if exitCode != nil {
+			ec := *exitCode
+			job.ExitCode = &ec
+		}
+		if outputSummary != "" {
+			job.OutputSummary = sanitizeHistoryText(outputSummary, 600)
+		}
+		if errMsg != "" {
+			job.Error = sanitizeHistoryText(errMsg, 600)
+		}
+		if job.Source == "" {
+			job.Source = "local"
 		}
 		job.UpdatedAt = nowIso
 		job.FinishedAt = nowIso
@@ -416,14 +539,15 @@ func (s *agentRuntimeState) FinishJob(id, status, msg string) {
 			job.DurationMs = now.Sub(stTime).Milliseconds()
 		}
 		finished = *job
-		s.recentJobs = append([]TrackedJob{finished}, s.recentJobs...)
-		if len(s.recentJobs) > 30 {
-			s.recentJobs = s.recentJobs[:30]
-		}
+		s.upsertRecentJobLocked(finished)
+		installDir = s.installDir
+		jobsCopy = make([]TrackedJob, len(s.recentJobs))
+		copy(jobsCopy, s.recentJobs)
 	}
 	s.mu.Unlock()
 
 	if existed {
+		s.persistHistoryToDir(installDir, jobsCopy)
 		lvl := "info"
 		if status != "completed" {
 			lvl = "warn"
@@ -431,6 +555,415 @@ func (s *agentRuntimeState) FinishJob(id, status, msg string) {
 		s.RecordEvent(lvl, fmt.Sprintf("จบงาน [%s] %s -> %s", finished.Kind, finished.Name, status))
 		s.notifyChange()
 	}
+}
+
+func (s *agentRuntimeState) RecordStandaloneCommand(cmdID, action, name, kind, command, status, msg string, exitCode *int, outputSummary, errMsg string, startedAt, finishedAt time.Time) {
+	if strings.TrimSpace(cmdID) == "" {
+		cmdID = fmt.Sprintf("cmd-%d", time.Now().UnixNano())
+	}
+	if finishedAt.IsZero() {
+		finishedAt = time.Now()
+	}
+	if startedAt.IsZero() {
+		startedAt = finishedAt
+	}
+	if status == "" {
+		status = "completed"
+	}
+	if kind == "" {
+		kind = "exec"
+	}
+	if strings.TrimSpace(name) == "" {
+		name = action
+		if name == "" {
+			name = cmdID
+		}
+	}
+	durMs := finishedAt.Sub(startedAt).Milliseconds()
+	if durMs < 0 {
+		durMs = 0
+	}
+	progress := 0.0
+	if status == "completed" {
+		progress = 100
+	}
+	var ecPtr *int
+	if exitCode != nil {
+		ec := *exitCode
+		ecPtr = &ec
+	}
+	finIso := finishedAt.UTC().Format(time.RFC3339)
+	job := TrackedJob{
+		JobID:         cmdID,
+		Name:          truncateRunes(strings.TrimSpace(name), 120),
+		Kind:          kind,
+		Action:        action,
+		Command:       sanitizeHistoryText(command, 400),
+		Status:        status,
+		Progress:      progress,
+		Message:       sanitizeHistoryText(msg, 600),
+		ExitCode:      ecPtr,
+		OutputSummary: sanitizeHistoryText(outputSummary, 600),
+		Error:         sanitizeHistoryText(errMsg, 600),
+		Source:        "local",
+		StartedAt:     startedAt.UTC().Format(time.RFC3339),
+		UpdatedAt:     finIso,
+		FinishedAt:    finIso,
+		DurationMs:    durMs,
+		Cancellable:   false,
+	}
+
+	var installDir string
+	var jobsCopy []TrackedJob
+	s.mu.Lock()
+	s.upsertRecentJobLocked(job)
+	installDir = s.installDir
+	jobsCopy = make([]TrackedJob, len(s.recentJobs))
+	copy(jobsCopy, s.recentJobs)
+	s.mu.Unlock()
+
+	s.persistHistoryToDir(installDir, jobsCopy)
+	lvl := "info"
+	if status != "completed" {
+		lvl = "warn"
+	}
+	s.RecordEvent(lvl, fmt.Sprintf("คำสั่ง [%s] %s -> %s", action, job.Name, status))
+	s.notifyChange()
+}
+
+func mapString(m map[string]interface{}, keys ...string) string {
+	for _, k := range keys {
+		if v, ok := m[k]; ok && v != nil {
+			if str, ok := v.(string); ok {
+				if trimmed := strings.TrimSpace(str); trimmed != "" {
+					return trimmed
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func mapFloat(m map[string]interface{}, keys ...string) (float64, bool) {
+	for _, k := range keys {
+		if v, ok := m[k]; ok && v != nil {
+			switch val := v.(type) {
+			case float64:
+				return val, true
+			case int:
+				return float64(val), true
+			case int64:
+				return float64(val), true
+			}
+		}
+	}
+	return 0, false
+}
+
+func mapIntPtr(m map[string]interface{}, keys ...string) *int {
+	for _, k := range keys {
+		if v, ok := m[k]; ok && v != nil {
+			switch val := v.(type) {
+			case float64:
+				iv := int(val)
+				return &iv
+			case int:
+				iv := val
+				return &iv
+			case int64:
+				iv := int(val)
+				return &iv
+			}
+		}
+	}
+	return nil
+}
+
+func parseJobTimestamp(j TrackedJob) time.Time {
+	for _, ts := range []string{j.FinishedAt, j.UpdatedAt, j.StartedAt} {
+		if ts == "" {
+			continue
+		}
+		if t, err := time.Parse(time.RFC3339Nano, ts); err == nil {
+			return t
+		}
+		if t, err := time.Parse(time.RFC3339, ts); err == nil {
+			return t
+		}
+	}
+	return time.Time{}
+}
+
+func (s *agentRuntimeState) MergeHubRecentJobs(items []map[string]interface{}) int {
+	if len(items) == 0 {
+		return 0
+	}
+
+	s.mu.Lock()
+	indexByID := make(map[string]int, len(s.recentJobs))
+	for i, j := range s.recentJobs {
+		indexByID[j.JobID] = i
+	}
+
+	mergedCount := 0
+	for _, raw := range items {
+		if raw == nil {
+			continue
+		}
+		jobID := mapString(raw, "jobId", "id")
+		if jobID == "" {
+			continue
+		}
+
+		name := mapString(raw, "name", "outputName", "compositionId")
+		if name == "" {
+			name = jobID
+		}
+		kind := mapString(raw, "kind")
+		if kind == "" {
+			kind = "generic"
+		}
+		action := mapString(raw, "action")
+		command := sanitizeHistoryText(mapString(raw, "command", "commandSummary"), 400)
+		status := mapString(raw, "status")
+		if status == "" {
+			status = "completed"
+		}
+		pct, hasPct := mapFloat(raw, "progress")
+		if !hasPct && status == "completed" {
+			pct = 100
+		}
+		msg := sanitizeHistoryText(mapString(raw, "message"), 600)
+		errMsg := sanitizeHistoryText(mapString(raw, "error"), 600)
+		outSummary := sanitizeHistoryText(mapString(raw, "outputSummary", "output"), 600)
+		ecPtr := mapIntPtr(raw, "exitCode")
+		startedAt := mapString(raw, "startedAt", "createdAt")
+		updatedAt := mapString(raw, "updatedAt")
+		finishedAt := mapString(raw, "finishedAt")
+		if updatedAt == "" {
+			if finishedAt != "" {
+				updatedAt = finishedAt
+			} else {
+				updatedAt = startedAt
+			}
+		}
+		durF, _ := mapFloat(raw, "durationMs", "renderDurationMs")
+		durMs := int64(durF)
+
+		if idx, exists := indexByID[jobID]; exists {
+			ex := &s.recentJobs[idx]
+			if ex.Name == "" || ex.Name == ex.JobID {
+				ex.Name = name
+			}
+			if ex.Kind == "" {
+				ex.Kind = kind
+			}
+			if ex.Action == "" {
+				ex.Action = action
+			}
+			if ex.Command == "" {
+				ex.Command = command
+			}
+			if ex.Message == "" {
+				ex.Message = msg
+			}
+			if ex.Error == "" {
+				ex.Error = errMsg
+			}
+			if ex.OutputSummary == "" {
+				ex.OutputSummary = outSummary
+			}
+			if ex.ExitCode == nil && ecPtr != nil {
+				ex.ExitCode = ecPtr
+			}
+			if ex.StartedAt == "" {
+				ex.StartedAt = startedAt
+			}
+			if ex.UpdatedAt == "" {
+				ex.UpdatedAt = updatedAt
+			}
+			if ex.FinishedAt == "" {
+				ex.FinishedAt = finishedAt
+			}
+			if ex.DurationMs == 0 && durMs > 0 {
+				ex.DurationMs = durMs
+			}
+			if ex.Source == "local" || ex.Source == "" {
+				ex.Source = "merged"
+			}
+			mergedCount++
+		} else {
+			job := TrackedJob{
+				JobID:         jobID,
+				Name:          name,
+				Kind:          kind,
+				Action:        action,
+				Command:       command,
+				Status:        status,
+				Progress:      pct,
+				Message:       msg,
+				ExitCode:      ecPtr,
+				OutputSummary: outSummary,
+				Error:         errMsg,
+				Source:        "hub",
+				StartedAt:     startedAt,
+				UpdatedAt:     updatedAt,
+				FinishedAt:    finishedAt,
+				DurationMs:    durMs,
+				Cancellable:   false,
+			}
+			indexByID[jobID] = len(s.recentJobs)
+			s.recentJobs = append(s.recentJobs, job)
+			mergedCount++
+		}
+	}
+
+	if mergedCount > 0 {
+		sort.SliceStable(s.recentJobs, func(i, j int) bool {
+			ti := parseJobTimestamp(s.recentJobs[i])
+			tj := parseJobTimestamp(s.recentJobs[j])
+			if !ti.Equal(tj) {
+				return ti.After(tj)
+			}
+			return s.recentJobs[i].JobID > s.recentJobs[j].JobID
+		})
+		if len(s.recentJobs) > maxRecentJobs {
+			s.recentJobs = s.recentJobs[:maxRecentJobs]
+		}
+	}
+	installDir := s.installDir
+	jobsCopy := make([]TrackedJob, len(s.recentJobs))
+	copy(jobsCopy, s.recentJobs)
+	s.mu.Unlock()
+
+	if mergedCount > 0 {
+		s.persistHistoryToDir(installDir, jobsCopy)
+		s.notifyChange()
+	}
+	return mergedCount
+}
+
+func computeHistoryStats(jobs []TrackedJob) map[string]int {
+	todayStr := time.Now().Local().Format("2006-01-02")
+	stats := map[string]int{
+		"total":     len(jobs),
+		"completed": 0,
+		"failed":    0,
+		"cancelled": 0,
+		"today":     0,
+	}
+	for _, j := range jobs {
+		switch j.Status {
+		case "completed":
+			stats["completed"]++
+		case "cancelled":
+			stats["cancelled"]++
+		default:
+			stats["failed"]++
+		}
+		if ts := parseJobTimestamp(j); !ts.IsZero() && ts.Local().Format("2006-01-02") == todayStr {
+			stats["today"]++
+		}
+	}
+	return stats
+}
+
+func (s *agentRuntimeState) QueryHistory(kind, status, query string, limit int) ([]TrackedJob, map[string]int) {
+	kind = strings.ToLower(strings.TrimSpace(kind))
+	status = strings.ToLower(strings.TrimSpace(status))
+	query = strings.ToLower(strings.TrimSpace(query))
+
+	s.mu.RLock()
+	allJobs := make([]TrackedJob, len(s.recentJobs))
+	copy(allJobs, s.recentJobs)
+	s.mu.RUnlock()
+
+	stats := computeHistoryStats(allJobs)
+	out := make([]TrackedJob, 0, len(allJobs))
+	for _, j := range allJobs {
+		if kind != "" && kind != "all" && strings.ToLower(j.Kind) != kind {
+			continue
+		}
+		if status != "" && status != "all" {
+			js := strings.ToLower(j.Status)
+			if status == "failed" {
+				if js == "completed" || js == "cancelled" {
+					continue
+				}
+			} else if js != status {
+				continue
+			}
+		}
+		if query != "" {
+			hay := strings.ToLower(strings.Join([]string{
+				j.JobID, j.Name, j.Kind, j.Action, j.Command, j.Message, j.Error, j.OutputSummary,
+			}, " "))
+			if !strings.Contains(hay, query) {
+				continue
+			}
+		}
+		out = append(out, j)
+		if limit > 0 && len(out) >= limit {
+			break
+		}
+	}
+	return out, stats
+}
+
+func (s *agentRuntimeState) ClearHistory() {
+	s.mu.Lock()
+	s.recentJobs = make([]TrackedJob, 0, maxRecentJobs)
+	installDir := s.installDir
+	s.mu.Unlock()
+
+	s.persistHistoryToDir(installDir, []TrackedJob{})
+	s.RecordEvent("info", "ล้างประวัติงานในเครื่องแล้ว")
+	s.notifyChange()
+}
+
+func (s *agentRuntimeState) SyncHistoryFromHub(limit int) (int, error) {
+	if limit <= 0 || limit > maxRecentJobs {
+		limit = 50
+	}
+	if httpClient == nil {
+		initHTTPClients()
+	}
+
+	path := fmt.Sprintf("/api/agent-hub/agent/history?nodeId=%s&limit=%d", url.QueryEscape(agentCfg.NodeID), limit)
+	resp, _, err := doHubRequest(httpClient, "GET", path, nil, "")
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode == 404 || resp.StatusCode == 405 {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		res := s.VerifyWithHub()
+		if !res.Reachable {
+			return 0, fmt.Errorf("%s", res.Error)
+		}
+		return len(res.RecentJobs), nil
+	}
+
+	bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 4*1024*1024))
+	if resp.StatusCode != 200 {
+		return 0, fmt.Errorf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(bodyBytes)))
+	}
+
+	var parsed struct {
+		OK         bool                     `json:"ok"`
+		Jobs       []map[string]interface{} `json:"jobs"`
+		RecentJobs []map[string]interface{} `json:"recentJobs"`
+	}
+	if uErr := json.Unmarshal(bodyBytes, &parsed); uErr != nil {
+		return 0, fmt.Errorf("invalid JSON from hub: %v", uErr)
+	}
+	items := parsed.Jobs
+	if len(items) == 0 {
+		items = parsed.RecentJobs
+	}
+	merged := s.MergeHubRecentJobs(items)
+	return merged, nil
 }
 
 func (s *agentRuntimeState) ActiveJobs() []TrackedJob {
@@ -623,6 +1156,10 @@ func (s *agentRuntimeState) VerifyWithHub() *HubSelfStatusResult {
 	}
 	s.mu.Unlock()
 
+	if len(res.RecentJobs) > 0 {
+		s.MergeHubRecentJobs(res.RecentJobs)
+	}
+
 	if res.ServerOnline {
 		s.RecordEvent("info", fmt.Sprintf("เช็กเครื่องแม่แล้ว: ออนไลน์ (%s, RTT %d ms)", res.ServerWorkerState, res.RTTMs))
 	} else {
@@ -747,6 +1284,7 @@ func (s *agentRuntimeState) BuildLocalStatusSnapshot() map[string]interface{} {
 	ep := currentEndpoint
 	endpointMutex.RUnlock()
 
+	recent := s.RecentJobs()
 	return map[string]interface{}{
 		"ok":                true,
 		"version":           AgentVersion,
@@ -770,7 +1308,8 @@ func (s *agentRuntimeState) BuildLocalStatusSnapshot() map[string]interface{} {
 		"specs":             getSpecs(),
 		"metrics":           buildLiveMetrics(),
 		"activeJobs":        s.ActiveJobs(),
-		"recentJobs":        s.RecentJobs(),
+		"recentJobs":        recent,
+		"historyStats":      computeHistoryStats(recent),
 		"lastSelfCheck":     s.LastSelfCheck(),
 		"events":            s.Events(),
 	}

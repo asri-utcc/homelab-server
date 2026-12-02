@@ -80,7 +80,7 @@ test('Agent Hub v1.2.0: workerState, self-status (non-mutating), mini, and pause
 
     try {
         const status0 = await mgr.getHubStatus();
-        assert.equal(status0.agentVersion, '1.2.0');
+        assert.equal(status0.agentVersion, '1.3.0');
         const token = status0.token;
         const authHeaders = { 'X-Agent-Token': token };
 
@@ -123,7 +123,7 @@ test('Agent Hub v1.2.0: workerState, self-status (non-mutating), mini, and pause
         assert.equal(hbA.body.ok, true);
         assert.equal(hbA.body.workerState, 'idle');
         assert.equal(hbA.body.paused, false);
-        assert.equal(hbA.body.agentVersion, '1.2.0');
+        assert.equal(hbA.body.agentVersion, '1.3.0');
         assert.equal(hbA.body.totalNodes, 1);
         assert.equal(hbA.body.onlineNodes, 1);
 
@@ -142,7 +142,7 @@ test('Agent Hub v1.2.0: workerState, self-status (non-mutating), mini, and pause
         assert.equal(selfRes.body.workerState, 'idle');
         assert.equal(selfRes.body.alias, 'เครื่องเทรด');
         assert.equal(selfRes.body.displayName, 'เครื่องเทรด');
-        assert.equal(selfRes.body.hub.agentVersion, '1.2.0');
+        assert.equal(selfRes.body.hub.agentVersion, '1.3.0');
         assert.equal(selfRes.body.hub.onlineNodes, 1);
 
         const statusAfter = (await mgr.getHubStatus()).nodes.find((n) => n.nodeId === 'win-a');
@@ -311,6 +311,153 @@ test('Agent Hub v1.2.0 regression: omitted currentJobs on subsequent heartbeat c
         assert.equal(selfAfter.body.workerState, 'idle');
         assert.equal(selfAfter.body.activeJobs, 0);
         assert.equal(selfAfter.body.currentJobs.length, 0);
+    } finally {
+        if (prevRoot === undefined) delete process.env.AGENT_HUB_ROOT;
+        else process.env.AGENT_HUB_ROOT = prevRoot;
+        if (prevSkip === undefined) delete process.env.AGENT_HUB_SKIP_SIDE_EFFECTS;
+        else process.env.AGENT_HUB_SKIP_SIDE_EFFECTS = prevSkip;
+        await fsp.rm(tmpRoot, { recursive: true, force: true }).catch(() => {});
+    }
+});
+
+test('Agent Hub v1.3.0: GET /api/agent-hub/agent/history merges jobs & commands, isolates nodes, skips polling, redacts secrets, respects limit', async () => {
+    const tmpRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'agent-hub-v130-history-'));
+    const prevRoot = process.env.AGENT_HUB_ROOT;
+    const prevSkip = process.env.AGENT_HUB_SKIP_SIDE_EFFECTS;
+
+    process.env.AGENT_HUB_ROOT = tmpRoot;
+    process.env.AGENT_HUB_SKIP_SIDE_EFFECTS = '1';
+
+    const mgrPath = require.resolve('../agent-hub-manager');
+    delete require.cache[mgrPath];
+    const mgr = require('../agent-hub-manager');
+
+    try {
+        const status0 = await mgr.getHubStatus();
+        assert.equal(status0.agentVersion, '1.3.0');
+        const authHeaders = { 'X-Agent-Token': status0.token };
+
+        // 1. 401 when missing X-Agent-Token
+        const unauth = await callApi(mgr, 'GET', '/api/agent-hub/agent/history?nodeId=win-h1');
+        assert.equal(unauth.status, 401);
+
+        // 2. 400 when missing nodeId
+        const badReq = await callApi(mgr, 'GET', '/api/agent-hub/agent/history', { headers: authHeaders });
+        assert.equal(badReq.status, 400);
+
+        // 3. Register win-h1 and win-h2
+        await callApi(mgr, 'POST', '/api/agent-hub/agent/heartbeat', {
+            headers: authHeaders,
+            body: {
+                specs: { nodeId: 'win-h1', hostname: 'WIN-H1', os: 'windows', capabilities: ['remote-exec', 'file-ops', 'job-run', 'python'] },
+                metrics: { cpuPct: 10, activeJobs: 0, paused: false },
+            },
+        });
+        await callApi(mgr, 'POST', '/api/agent-hub/agent/heartbeat', {
+            headers: authHeaders,
+            body: {
+                specs: { nodeId: 'win-h2', hostname: 'WIN-H2', os: 'windows', capabilities: ['remote-exec', 'file-ops', 'job-run', 'python'] },
+                metrics: { cpuPct: 10, activeJobs: 0, paused: false },
+            },
+        });
+
+        // 4. Enqueue & finish polling/read + real commands on win-h1 and win-h2
+        const { cmd: pingCmd } = mgr.enqueueCommand('win-h1', 'ping', {});
+        await callApi(mgr, 'POST', '/api/agent-hub/agent/result', {
+            headers: authHeaders,
+            body: { commandId: pingCmd.id, nodeId: 'win-h1', action: 'ping', ok: true, durationMs: 5 },
+        });
+
+        const { cmd: sysCmd } = mgr.enqueueCommand('win-h1', 'sysinfo', {});
+        await callApi(mgr, 'POST', '/api/agent-hub/agent/result', {
+            headers: authHeaders,
+            body: { commandId: sysCmd.id, nodeId: 'win-h1', action: 'sysinfo', ok: true, durationMs: 12 },
+        });
+
+        const { cmd: execCmd } = mgr.enqueueCommand('win-h1', 'exec', {
+            command: 'python run.py --token secret_tok_123 password=my_pass Authorization: Bearer eyJhbGciOiJIUzI1NiJ9',
+        });
+        await callApi(mgr, 'POST', '/api/agent-hub/agent/result', {
+            headers: authHeaders,
+            body: {
+                commandId: execCmd.id,
+                nodeId: 'win-h1',
+                action: 'exec',
+                ok: true,
+                durationMs: 250,
+                data: { exitCode: 0, stdout: 'done ok' },
+            },
+        });
+
+        const { cmd: fsCmd } = mgr.enqueueCommand('win-h1', 'fs.write', { path: 'C:\\work\\out.txt', content: 'hi' });
+        await callApi(mgr, 'POST', '/api/agent-hub/agent/result', {
+            headers: authHeaders,
+            body: { commandId: fsCmd.id, nodeId: 'win-h1', action: 'fs.write', ok: true, durationMs: 18 },
+        });
+
+        const { cmd: otherCmd } = mgr.enqueueCommand('win-h2', 'exec', { command: 'echo win-h2-only' });
+        await callApi(mgr, 'POST', '/api/agent-hub/agent/result', {
+            headers: authHeaders,
+            body: { commandId: otherCmd.id, nodeId: 'win-h2', action: 'exec', ok: true, durationMs: 10 },
+        });
+
+        // 5. Create and complete a generic job on win-h1
+        const gJob = await mgr.createGenericJob({
+            nodeId: 'win-h1',
+            name: 'whisper-test',
+            command: 'whisper audio.mp3 --api-key=topsecret999',
+            requires: ['python'],
+        });
+        await callApi(mgr, 'POST', '/api/agent-hub/agent/job-progress', {
+            headers: authHeaders,
+            body: {
+                jobId: gJob.jobId,
+                nodeId: 'win-h1',
+                status: 'completed',
+                progress: 100,
+                exitCode: 0,
+                message: 'transcribed ok',
+            },
+        });
+
+        // 6. Query GET /api/agent-hub/agent/history?nodeId=win-h1
+        const histRes = await callApi(mgr, 'GET', '/api/agent-hub/agent/history?nodeId=win-h1', { headers: authHeaders });
+        assert.equal(histRes.status, 200);
+        assert.equal(histRes.body.ok, true);
+        assert.equal(histRes.body.nodeId, 'win-h1');
+        assert.ok(Array.isArray(histRes.body.items));
+        assert.equal(histRes.body.total, 3, 'Should contain generic job + exec + fs.write (excluding ping/sysinfo/win-h2)');
+
+        const ids = histRes.body.items.map((x) => x.jobId);
+        assert.ok(ids.includes(gJob.jobId));
+        assert.ok(ids.includes(execCmd.id));
+        assert.ok(ids.includes(fsCmd.id));
+        assert.ok(!ids.includes(pingCmd.id));
+        assert.ok(!ids.includes(sysCmd.id));
+        assert.ok(!ids.includes(otherCmd.id));
+
+        const execItem = histRes.body.items.find((x) => x.jobId === execCmd.id);
+        assert.equal(execItem.action, 'exec');
+        assert.ok(!execItem.command.includes('secret_tok_123'), 'token must be redacted');
+        assert.ok(!execItem.command.includes('my_pass'), 'password must be redacted');
+        assert.ok(!execItem.command.includes('eyJhbGciOiJIUzI1NiJ9'), 'Bearer token must be redacted');
+        assert.ok(execItem.command.includes('[REDACTED]'));
+
+        const jobItem = histRes.body.items.find((x) => x.jobId === gJob.jobId);
+        assert.equal(jobItem.action, 'job.run');
+        assert.ok(!jobItem.command.includes('topsecret999'), 'api-key must be redacted');
+        assert.ok(jobItem.command.includes('[REDACTED]'));
+
+        // 7. Respect limit query param
+        const limitedRes = await callApi(mgr, 'GET', '/api/agent-hub/agent/history?nodeId=win-h1&limit=1', { headers: authHeaders });
+        assert.equal(limitedRes.status, 200);
+        assert.equal(limitedRes.body.items.length, 1);
+        assert.equal(limitedRes.body.total, 1);
+
+        // 8. self-status recentJobs also includes merged history
+        const selfRes = await callApi(mgr, 'GET', '/api/agent-hub/agent/self-status?nodeId=win-h1', { headers: authHeaders });
+        assert.equal(selfRes.status, 200);
+        assert.equal(selfRes.body.recentJobs.length, 3);
     } finally {
         if (prevRoot === undefined) delete process.env.AGENT_HUB_ROOT;
         else process.env.AGENT_HUB_ROOT = prevRoot;

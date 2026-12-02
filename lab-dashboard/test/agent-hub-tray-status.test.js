@@ -466,3 +466,110 @@ test('Agent Hub v1.3.0: GET /api/agent-hub/agent/history merges jobs & commands,
         await fsp.rm(tmpRoot, { recursive: true, force: true }).catch(() => {});
     }
 });
+
+test('Agent Hub v1.3.0: GET /api/agent-hub/agent/history extracts OS-specific command object & redacts secrets (no [object Object])', async () => {
+    const tmpRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'agent-hub-v130-objcmd-'));
+    const prevRoot = process.env.AGENT_HUB_ROOT;
+    const prevSkip = process.env.AGENT_HUB_SKIP_SIDE_EFFECTS;
+
+    process.env.AGENT_HUB_ROOT = tmpRoot;
+    process.env.AGENT_HUB_SKIP_SIDE_EFFECTS = '1';
+
+    const mgrPath = require.resolve('../agent-hub-manager');
+    delete require.cache[mgrPath];
+    const mgr = require('../agent-hub-manager');
+
+    try {
+        const status0 = await mgr.getHubStatus();
+        const authHeaders = { 'X-Agent-Token': status0.token };
+
+        // Register a Windows node and a Linux node
+        await callApi(mgr, 'POST', '/api/agent-hub/agent/heartbeat', {
+            headers: authHeaders,
+            body: {
+                specs: { nodeId: 'win-obj', hostname: 'WIN-OBJ', os: 'windows', capabilities: ['job-run', 'python'] },
+                metrics: { cpuPct: 5, activeJobs: 0, paused: false },
+            },
+        });
+        await callApi(mgr, 'POST', '/api/agent-hub/agent/heartbeat', {
+            headers: authHeaders,
+            body: {
+                specs: { nodeId: 'lin-obj', hostname: 'LIN-OBJ', os: 'linux', capabilities: ['job-run', 'python'] },
+                metrics: { cpuPct: 5, activeJobs: 0, paused: false },
+            },
+        });
+
+        const winJob = await mgr.createGenericJob({
+            nodeId: 'win-obj',
+            name: 'obj-cmd-win',
+            command: {
+                windows: 'python run.py --token=abc_win_secret',
+                posix: 'python3 run.py --token=abc_posix_secret',
+            },
+            requires: ['python'],
+        });
+        await callApi(mgr, 'POST', '/api/agent-hub/agent/job-log', {
+            headers: authHeaders,
+            body: {
+                jobId: winJob.jobId,
+                lines: ['win job line 1', 'win job line 2 --api-key=secret_line'],
+            },
+        });
+        await callApi(mgr, 'POST', '/api/agent-hub/agent/job-progress', {
+            headers: authHeaders,
+            body: {
+                jobId: winJob.jobId,
+                nodeId: 'win-obj',
+                status: 'completed',
+                progress: 100,
+                exitCode: 0,
+            },
+        });
+
+        const linJob = await mgr.createGenericJob({
+            nodeId: 'lin-obj',
+            name: 'obj-cmd-lin',
+            command: {
+                windows: 'python run.py --token=abc_win_secret',
+                posix: 'python3 run.py --token=abc_posix_secret',
+            },
+            requires: ['python'],
+        });
+        await callApi(mgr, 'POST', '/api/agent-hub/agent/job-progress', {
+            headers: authHeaders,
+            body: {
+                jobId: linJob.jobId,
+                nodeId: 'lin-obj',
+                status: 'completed',
+                progress: 100,
+                exitCode: 0,
+            },
+        });
+
+        const winHist = await callApi(mgr, 'GET', '/api/agent-hub/agent/history?nodeId=win-obj', { headers: authHeaders });
+        assert.equal(winHist.status, 200);
+        const winItem = winHist.body.items.find((x) => x.jobId === winJob.jobId);
+        assert.ok(winItem, 'win-obj job should exist in history');
+        assert.notEqual(winItem.command, '[object Object]');
+        assert.ok(winItem.command.startsWith('python run.py'), `Expected windows command, got: ${winItem.command}`);
+        assert.ok(!winItem.command.includes('abc_win_secret'), 'secret token must be redacted');
+        assert.ok(winItem.command.includes('[REDACTED]'));
+        assert.ok(winItem.outputSummary && winItem.outputSummary.includes('win job line 2'));
+        assert.ok(!winItem.outputSummary.includes('secret_line'), 'secret in log tail must be redacted');
+
+        const linHist = await callApi(mgr, 'GET', '/api/agent-hub/agent/history?nodeId=lin-obj', { headers: authHeaders });
+        assert.equal(linHist.status, 200);
+        const linItem = linHist.body.items.find((x) => x.jobId === linJob.jobId);
+        assert.ok(linItem, 'lin-obj job should exist in history');
+        assert.notEqual(linItem.command, '[object Object]');
+        assert.ok(linItem.command.startsWith('python3 run.py'), `Expected posix command, got: ${linItem.command}`);
+        assert.ok(!linItem.command.includes('abc_posix_secret'), 'secret token must be redacted');
+        assert.ok(linItem.command.includes('[REDACTED]'));
+    } finally {
+        if (prevRoot === undefined) delete process.env.AGENT_HUB_ROOT;
+        else process.env.AGENT_HUB_ROOT = prevRoot;
+        if (prevSkip === undefined) delete process.env.AGENT_HUB_SKIP_SIDE_EFFECTS;
+        else process.env.AGENT_HUB_SKIP_SIDE_EFFECTS = prevSkip;
+        await fsp.rm(tmpRoot, { recursive: true, force: true }).catch(() => {});
+    }
+});

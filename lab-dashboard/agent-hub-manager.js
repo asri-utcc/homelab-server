@@ -494,20 +494,61 @@ function getNodeCommandHistory(nodeId, limit = 50) {
     return items.slice(0, lim);
 }
 
+function extractCommandText(rawCmd, nodeOs = '') {
+    if (rawCmd === null || rawCmd === undefined) return '';
+    if (typeof rawCmd === 'string') return rawCmd;
+    if (typeof rawCmd === 'object' && !Array.isArray(rawCmd)) {
+        const osLower = String(nodeOs || '').trim().toLowerCase();
+        let order;
+        if (osLower.includes('win')) {
+            order = ['windows', 'win', 'posix', 'linux', 'darwin'];
+        } else if (osLower.includes('darwin') || osLower.includes('mac')) {
+            order = ['darwin', 'posix', 'linux', 'windows', 'win'];
+        } else if (osLower.includes('linux')) {
+            order = ['linux', 'posix', 'darwin', 'windows', 'win'];
+        } else {
+            order = ['posix', 'linux', 'darwin', 'windows', 'win'];
+        }
+        for (const k of order) {
+            if (typeof rawCmd[k] === 'string' && rawCmd[k].trim()) {
+                return rawCmd[k].trim();
+            }
+        }
+        for (const v of Object.values(rawCmd)) {
+            if (typeof v === 'string' && v.trim()) {
+                return v.trim();
+            }
+        }
+        return '';
+    }
+    return String(rawCmd);
+}
+
 function getNodeJobHistory(nodeId, limit = 50) {
     const targetId = String(nodeId || '').trim().toLowerCase();
     if (!targetId) return [];
     const lim = Math.min(100, Math.max(1, Number(limit) || 50));
+    const nodeRec = nodes.get(targetId);
+    const nodeOs = String((nodeRec && nodeRec.specs && nodeRec.specs.os) || (nodeRec && nodeRec.os) || '').trim().toLowerCase();
 
     const recentJobs = getNodeRecentJobs(targetId, lim).map((job) => {
         const rawJob = renderJobs.get(job.jobId);
         const rawCmd = (rawJob && rawJob.command) || job.command || job.outputName || job.compositionId || '';
+        const cmdText = extractCommandText(rawCmd, nodeOs);
         const enriched = {
             ...job,
             action: job.action || mapJobKindToAction(job.kind),
         };
-        if (rawCmd) {
-            enriched.command = sanitizeCommandSummary(rawCmd, 400);
+        if (cmdText) {
+            enriched.command = sanitizeCommandSummary(cmdText, 400);
+        }
+        const logArr = jobLogs.get(job.jobId);
+        if (Array.isArray(logArr) && logArr.length > 0) {
+            const tailSummary = sanitizeCommandSummary(logArr.slice(-10).join('\n'), 600);
+            if (tailSummary) enriched.outputSummary = tailSummary;
+        } else if (rawJob && rawJob.outputSummary) {
+            const outSum = sanitizeCommandSummary(rawJob.outputSummary, 600);
+            if (outSum) enriched.outputSummary = outSum;
         }
         return enriched;
     });

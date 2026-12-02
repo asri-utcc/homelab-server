@@ -2932,6 +2932,10 @@ func (s *jobLogStreamer) Close() {
 }
 
 func reportJobFinal(jobID string, status string, exitCode int, errMsg string, durationMs int64) {
+	reportJobFinalWithOutput(jobID, status, exitCode, errMsg, durationMs, "")
+}
+
+func reportJobFinalWithOutput(jobID string, status string, exitCode int, errMsg string, durationMs int64, outputSummary string) {
 	if jobID == "" {
 		return
 	}
@@ -2963,7 +2967,7 @@ func reportJobFinal(jobID string, status string, exitCode int, errMsg string, du
 		"reportedAt": time.Now().UTC().Format(time.RFC3339),
 	}
 	ecCopy := exitCode
-	runtimeState.FinishJobWithDetails(jobID, status, msg, &ecCopy, "", errMsg)
+	runtimeState.FinishJobWithDetails(jobID, status, msg, &ecCopy, outputSummary, errMsg)
 	if errMsg != "" {
 		payload["error"] = errMsg
 	}
@@ -3706,9 +3710,14 @@ func handleJobRun(p map[string]interface{}) (map[string]interface{}, error) {
 
 	extraEnv, _ := p["env"].(map[string]interface{})
 
+	var activeStreamer *jobLogStreamer
 	finishEarly := func(status string, exitCode int, errMsg string) (map[string]interface{}, error) {
 		durMs := time.Since(started).Milliseconds()
-		reportJobFinal(jobID, status, exitCode, errMsg, durMs)
+		outTail := ""
+		if activeStreamer != nil {
+			outTail = tailRunes(activeStreamer.Tail(600), 600)
+		}
+		reportJobFinalWithOutput(jobID, status, exitCode, errMsg, durMs, outTail)
 		data := map[string]interface{}{
 			"jobId":      jobID,
 			"exitCode":   exitCode,
@@ -3763,6 +3772,7 @@ func handleJobRun(p map[string]interface{}) (map[string]interface{}, error) {
 	if sErr != nil {
 		return finishEarly("failed", -1, "สร้างไฟล์ log ไม่สำเร็จ: "+sErr.Error())
 	}
+	activeStreamer = streamer
 	defer streamer.Close()
 
 	env := buildJobEnv(workDir, inDir, outDir, cacheDir, jobID, jobName, extraEnv, specs)
@@ -3856,6 +3866,7 @@ func handleJobRun(p map[string]interface{}) (map[string]interface{}, error) {
 	}
 
 	durMs := time.Since(started).Milliseconds()
+	outTail := tailRunes(streamer.Tail(600), 600)
 	if setupFailed || exitCode != 0 || runErr != nil {
 		var errMsg string
 		if setupFailed {
@@ -3866,7 +3877,7 @@ func handleJobRun(p map[string]interface{}) (map[string]interface{}, error) {
 		if tail := streamer.Tail(1500); tail != "" {
 			errMsg += ": " + tail
 		}
-		reportJobFinal(jobID, "failed", exitCode, errMsg, durMs)
+		reportJobFinalWithOutput(jobID, "failed", exitCode, errMsg, durMs, outTail)
 		return map[string]interface{}{
 			"jobId":      jobID,
 			"exitCode":   exitCode,
@@ -3875,7 +3886,7 @@ func handleJobRun(p map[string]interface{}) (map[string]interface{}, error) {
 		}, fmt.Errorf("%s", errMsg)
 	}
 
-	reportJobFinal(jobID, "completed", 0, "", durMs)
+	reportJobFinalWithOutput(jobID, "completed", 0, "", durMs, outTail)
 	return map[string]interface{}{
 		"jobId":      jobID,
 		"exitCode":   0,

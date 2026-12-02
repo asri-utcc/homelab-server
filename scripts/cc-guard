@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""cc-guard — Claude Code hook ที่บังคับกฎเหล็กของ homelab ด้วยโค้ด
+
+  cc-guard pre   (PreToolUse: Bash | Write | Edit | MultiEdit)  → exit 2 = บล็อกคำสั่ง
+  cc-guard post  (PostToolUse: Write | Edit | MultiEdit)        → exit 2 = แจ้ง syntax พังกลับให้โมเดลแก้
+
+อ่าน JSON ของ hook จาก stdin · ถ้าอ่านไม่ได้หรือเกิดข้อผิดพลาดภายใน จะปล่อยผ่าน (fail-open)
+เพื่อไม่ให้ guard ที่พังไปขวางงานทั้งหมด
+"""
+import ast
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+
+BACKUP_DIR = os.path.expanduser("~/.gemini/backups")
+SAFE_RESTART = "(setsid nohup /home/dev/.local/bin/safe-restart-dashboard >/dev/null 2>&1 &)"
+
+PM2_ACTION_RE = re.compile(r"(?:^|[;&|(\n]|\bsudo|\bnpx|\bxargs)\s*pm2\s+(restart|reload|stop|delete|del|kill)\b([^;&|\n)]*)")
+READ_ONLY_HEADS = {"grep", "rg", "egrep", "cat", "sed", "head", "tail", "less", "find", "ls", "echo", "printf", "git", "wc", "awk"}
+WHISPER_RE = re.compile(r"faster[-_]whisper|openai[-_]whisper|whisper[-_]ctranslate2|whisperx|(^|[\s;&|/])whisper(\s|$)|import\s+whisper\b|from\s+faster_whisper\b")
+RM_ROOT_RE = re.compile(r"\brm\s+(-[a-zA-Z]*\s+)*-[a-zA-Z]*r[a-zA-Z]*\s+(-[a-zA-Z]*\s+)*(/|~|\$HOME|/home/dev|/home)/?(\*)?(\s|$|;|&)")
+FORCE_PUSH_RE = re.compile(r"\bgit\s+push\b[^;&|\n]*(\s--force(?!-with-lease)\b|\s-f\b)")
+JUNK_NAME_RE = re.compile(r"\.(bak|orig|rej)([-_.][^/\s'\"]*)?$|~$", re.I)
+COPY_RE = re.compile(r"\b(cp|mv|install|rsync)\b([^;&|\n]*)")
+
+
+def block(msg):
+    sys.stderr.write(f"⛔ cc-guard: {msg}\n")
+    sys.exit(2)
+
+
+HEREDOC_RE = re.compile(r"<<-?\s*(['\"]?)(\w+)\1[^\n]*\n.*?\n\s*\2\s*(?=\n|$)", re.S)
+
+
+def strip_heredocs(cmd):
+    # เนื้อหา heredoc คือข้อมูล (ข้อความ commit, เนื้อไฟล์) ไม่ใช่คำสั่งที่จะรัน
+    return HEREDOC_RE.sub("<<HEREDOC", cmd)
+
+
+def check_bash(cmd):
+    cmd = strip_heredocs(cmd)
+    for m in PM2_ACTION_RE.finditer(cmd):
+        action, rest = m.group(1), m.group(2)
+        tokens = set(rest.replace(",", " ").split())
+        if action == "kill" or tokens & {"lab-dashboard", "2", "all"}:
+            block(
+                f"ห้าม `pm2 {action}` lab-dashboard ตรงๆ (ตัดแชท AI ที่กำลังทำงาน) — "
+                f"ถ้าต้อง restart ให้ใช้ {SAFE_RESTART} · ถ้าตั้งใจหยุดชั่วคราวให้ `touch ~/.pm2/lab-dashboard.hold` ก่อน แล้วให้ผู้ใช้สั่งเอง"
+            )
+
+    heads = {seg.strip().split()[0] for seg in re.split(r"[;&|\n]+", cmd) if seg.strip()}
+    if WHISPER_RE.search(cmd) and not heads <= READ_ONLY_HEADS and "agent-ctl" not in cmd and "127.0.0.1:8096" not in cmd and "localhost:8096" not in cmd:
+        block(
+            "ห้ามรัน Whisper/STT บน homelab — ส่งไปลูกข่ายด้วย `/home/dev/.local/bin/agent-ctl run --name whisper-transcribe ...` "
+            "(ดู skill offload-jobs) · ถ้า agent-ctl คืน exit 3 (ไม่มีลูกข่าย) ให้ใช้ `curl -sS -X POST http://127.0.0.1:8096/transcribe`"
+        )
+
+    if re.search(r"MOTION_REMOTE_RENDER\s*=\s*off", cmd, re.I):
+        block("ห้ามปิด remote render ของ motion-studio — การเรนเดอร์ต้อง offload ไปลูกข่าย")
+
+    if RM_ROOT_RE.search(cmd):
+        block("คำสั่ง rm -r ที่ชี้ไปที่ / หรือโฮมไดเรกทอรีทั้งก้อน ถูกบล็อก — ระบุ path ที่ต้องการลบให้เจาะจง")
+
+    if FORCE_PUSH_RE.search(cmd):
+        block("ห้าม git push --force — ถ้าจำเป็นจริงให้ใช้ --force-with-lease และขออนุญาตผู้ใช้ก่อน")
+
+    for m in COPY_RE.finditer(cmd):
+        try:
+            args = shlex.split(m.group(2))
+        except ValueError:
+            args = m.group(2).split()
+        paths = [a for a in args if not a.startswith("-")]
+        if paths and JUNK_NAME_RE.search(paths[-1]) and BACKUP_DIR not in os.path.expanduser(paths[-1]):
+            block(
+                f"ไม่ต้องสร้างไฟล์สำรอง ({os.path.basename(paths[-1])}) ไว้ในโฟลเดอร์โปรเจกต์ — ไฟล์ขยะสะสมและถูกเสิร์ฟผ่านเว็บได้ · "
+                f"ถ้าต้องการสำรองให้คัดลอกไปที่ {BACKUP_DIR}/<ชื่อไฟล์>.<YYYYMMDD-tag> แทน"
+            )
+
+
+def check_write_path(path):
+    if path and JUNK_NAME_RE.search(path) and not os.path.expanduser(path).startswith(BACKUP_DIR):
+        block(f"ไม่ต้องเขียนไฟล์สำรอง ({os.path.basename(path)}) ในโฟลเดอร์โปรเจกต์ — ใช้ {BACKUP_DIR}/ แทน")
+
+
+def syntax_error(path):
+    ext = os.path.splitext(path)[1].lower()
+    if not os.path.isfile(path) or os.path.getsize(path) > 3 * 1024 * 1024:
+        return None
+    if ext in (".js", ".cjs", ".mjs"):
+        r = subprocess.run(["node", "--check", path], capture_output=True, text=True, timeout=20)
+        return None if r.returncode == 0 else (f"node --check {path}", (r.stderr or r.stdout).strip()[:1200])
+    if ext == ".py":
+        try:
+            with open(path, encoding="utf-8") as f:
+                ast.parse(f.read(), path)
+        except SyntaxError as e:
+            return (f"python ast.parse {path}", f"{e.msg} (line {e.lineno})")
+        except (UnicodeDecodeError, ValueError):
+            return None
+        return None
+    if ext == ".json":
+        try:
+            with open(path, encoding="utf-8") as f:
+                json.load(f)
+        except json.JSONDecodeError as e:
+            return (f"JSON.parse {path}", str(e))
+        except (UnicodeDecodeError, ValueError):
+            return None
+        return None
+    if ext == ".sh":
+        r = subprocess.run(["bash", "-n", path], capture_output=True, text=True, timeout=20)
+        return None if r.returncode == 0 else (f"bash -n {path}", (r.stderr or r.stdout).strip()[:1200])
+    return None
+
+
+def main():
+    mode = sys.argv[1] if len(sys.argv) > 1 else "pre"
+    try:
+        data = json.load(sys.stdin)
+    except Exception:
+        return 0
+    tool = data.get("tool_name") or ""
+    inp = data.get("tool_input") or {}
+    path = inp.get("file_path") or inp.get("notebook_path") or ""
+
+    if mode == "pre":
+        if tool == "Bash":
+            check_bash(str(inp.get("command") or ""))
+        elif tool in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
+            check_write_path(path)
+        return 0
+
+    if mode == "post" and tool in ("Write", "Edit", "MultiEdit") and path:
+        err = syntax_error(path)
+        if err:
+            cmd, out = err
+            sys.stderr.write(f"⛔ cc-guard: ไฟล์ที่เพิ่งแก้ syntax พัง — แก้ให้ผ่านก่อนทำงานต่อ\n$ {cmd}\n{out}\n")
+            return 2
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except SystemExit:
+        raise
+    except Exception as exc:  # fail-open
+        sys.stderr.write(f"cc-guard internal error (ignored): {exc}\n")
+        sys.exit(0)

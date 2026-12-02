@@ -27,6 +27,7 @@ const os = require('os');
 const aiRouter = require('./ai-router');
 const deepseekAgent = require('./deepseek-agent');
 const tokenUsageHelper = require('./token-usage');
+const verifyGate = require('./verify-gate');
 
 const HOME_DIR = os.homedir();
 const AGY_BIN = process.env.AGY_BIN || path.join(HOME_DIR, '.local/bin/agy');
@@ -629,7 +630,7 @@ function buildWorkerPrompt({ task, plan, originalPrompt, imagePaths, cwd, depRes
     return truncateMiddle(sections.join('\n'), MAX_PROMPT_CHARS);
 }
 
-function buildReviewerPrompt({ originalPrompt, history, plan, workerResults, changesSummary, cwd, mode, reworkRound, maxReworkRounds = MAX_REWORK_ROUNDS }) {
+function buildReviewerPrompt({ originalPrompt, history, plan, workerResults, changesSummary, gateReport = '', cwd, mode, reworkRound, maxReworkRounds = MAX_REWORK_ROUNDS }) {
     const allowRework = reworkRound < maxReworkRounds && mode === 'exec';
     const workerReport = workerResults.map((r) => {
         const who = r.candidate ? `${r.candidate.label} (${r.candidate.accountLabel})` : r.task.model;
@@ -687,6 +688,13 @@ function buildReviewerPrompt({ originalPrompt, history, plan, workerResults, cha
         '=== สรุปการเปลี่ยนแปลงบนดิสก์ ===',
         truncateMiddle(changesSummary, 10000)
     );
+    if (gateReport) {
+        sections.push(
+            '',
+            '=== ผล Verify Gate (ระบบรันคำสั่งตรวจจริงแล้ว ไม่ต้องรัน syntax check ซ้ำ ให้ใช้เวลาตรวจพฤติกรรมและเกณฑ์ผ่านงานแทน) ===',
+            truncateMiddle(gateReport, 4000)
+        );
+    }
 
     return truncateMiddle(sections.join('\n'), MAX_PROMPT_CHARS);
 }
@@ -1794,6 +1802,7 @@ function runCrossTeamPipeline({
         // ── STAGE 2: WORKERS (GEMINI G1 + G2 WITH FILE-CONFLICT GUARD) ───────
         const allTargetFiles = [...new Set(plan.tasks.flatMap((t) => t.files))];
         const snapshot = await captureWorkspaceSnapshot(cwd, allTargetFiles);
+        const gateBaseline = mode === 'exec' ? verifyGate.captureGateBaseline(allTargetFiles) : null;
 
         const stage2Start = Date.now();
         emitThought('status', `⚡ ด่าน 2/3 · กำลังส่งงาน ${plan.tasks.length} ข้อให้ทีม Gemini Workers...`);
@@ -1853,8 +1862,42 @@ function runCrossTeamPipeline({
             }
         }
 
+        // ── VERIFY GATE: ตรวจ syntax / secret / ไฟล์ขยะ ด้วยโค้ด (ไม่ใช้ token) ก่อนเรียก Reviewer
+        // ถ้า fail → ส่งกลับ Worker แก้ทันที 1 รอบ โดยไม่ต้องเรียก Opus มาตัดสิน
+        const runGate = async (label) => {
+            if (!gateBaseline) return null;
+            const gate = await verifyGate.runVerifyGate({ cwd, targetFiles: allTargetFiles, baseline: gateBaseline, gitStatusBefore: snapshot.gitStatusBefore });
+            const failed = gate.checks.filter((c) => !c.ok).length + gate.newSecrets.length;
+            appendOut(`> 🧪 **Verify Gate${label}** — ${gate.ok ? 'ผ่าน' : `ไม่ผ่าน ${failed} จุด`} (ตรวจ ${gate.checks.length} ไฟล์${gate.junkArchived.length ? ` · ย้ายไฟล์ขยะ ${gate.junkArchived.length} ไฟล์` : ''})\n\n`);
+            aiRouter.logDecision({ source: 'cross-team', prompt, decision, event: gate.ok ? 'gate-pass' : 'gate-fail', extra: { label, files: gate.files.length, failed, junk: gate.junkArchived.length } });
+            return gate;
+        };
+        let gate = await runGate('');
+        if (gate && !gate.ok && mode === 'exec') {
+            const gateTasks = sanitizeTasks(verifyGate.buildGateReworkTasks(gate, { model: defaultWorkerModel || 'hydrogen' }), { cwd, mode, maxTasks: 3, allowNeonWorkers, defaultWorkerModel });
+            if (gateTasks.length) {
+                emitThought('status', `🧪 Verify Gate ไม่ผ่าน → ส่ง Worker แก้ ${gateTasks.length} ข้อ (ยังไม่เรียก Reviewer)`);
+                const gwWave = await runWorkerWave(gateTasks, {
+                    plan, originalPrompt: prompt, imagePaths, cwd, mode, decision,
+                    workerAccounts: teamPlan.workerAccounts,
+                    maxParallelWorkers: teamPlan.maxParallelWorkers,
+                    minWorkerQuotaPct, isRework: true, onThoughtEvent: emitThought,
+                    abortCtx, claimedBrains, buildWorkersFn, runner
+                });
+                if (abortCtx.aborted) return onDone(130, 'aborted', { stage: 'gate-rework' });
+                for (const wr of gwWave.results) {
+                    if (wr.usage) addStageUsage(wr.usage, 'gate-rework', wr.candidate);
+                    if (wr.candidate) teamModels.workers.push(wr.candidate.label || wr.candidate.model);
+                }
+                emitTeamMeta();
+                allWorkerResults = [...allWorkerResults, ...gwWave.results];
+                gate = await runGate(' (หลังแก้)');
+            }
+        }
+
         for (let reworkRound = 0; reworkRound <= effectiveMaxRework; reworkRound++) {
             const changesSummary = await summarizeWorkspaceChanges(cwd, snapshot, allTargetFiles);
+            if (reworkRound > 0) gate = await runGate(' (หลังรอบแก้ไข)');
             emitThought('status', `🔍 ด่าน 3/3 · Reviewer กำลังตรวจงาน${reworkRound > 0 ? ' (รอบสุดท้ายหลังแก้ไข)' : ''}...`);
 
             const revPrompt = buildReviewerPrompt({
@@ -1863,6 +1906,7 @@ function runCrossTeamPipeline({
                 plan,
                 workerResults: allWorkerResults,
                 changesSummary,
+                gateReport: gate ? verifyGate.formatGateReport(gate) : '',
                 cwd,
                 mode,
                 reworkRound,

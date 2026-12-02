@@ -11,6 +11,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'router-v5-'));
 process.env.AI_ROUTER_OUTCOMES_FILE = path.join(tmp, 'outcomes.jsonl');
 process.env.AI_ROUTER_CONFIG_FILE = path.join(tmp, 'router-config.json');
 process.env.AUDIT_DIR = path.join(tmp, 'audit');
+process.env.VERIFY_GATE_JUNK_DIR = path.join(tmp, 'junk-archive');
 const quality = require('../router-quality');
 const router = require('../ai-router');
 const ct = require('../cross-team-orchestrator');
@@ -277,4 +278,57 @@ test('noteOutcome: บันทึกโหมด (single/solo-review/team) แ�
     assert.equal(e.mode, 'solo-review');
     assert.equal(e.review.verdict, 'pass');
     assert.equal(router.noteOutcome({ sessionId: 'm2', decision: fakeDecision(), team: true }).mode, 'team');
+});
+
+// ── ⑦ Verify Gate: syntax พัง → ส่ง Worker แก้ก่อนเรียก Reviewer ─────────────
+test('ทีมข้ามค่าย: Verify Gate จับ syntax พัง → Worker แก้ก่อน แล้ว Reviewer ได้รายงาน gate', async () => {
+    const ws = fs.mkdtempSync(path.join(tmp, 'gate-ws-'));
+    const target = path.join(ws, 'app.js');
+    fs.writeFileSync(target, 'module.exports = 1;\n');
+    const calls = [];
+    let reviewerPrompt = '';
+    const stageOf = (o) => (/Architect/.test(o.rolePrefix) ? 'architect' : /Reviewer/.test(o.rolePrefix) ? 'reviewer' : /Worker\[gate/.test(o.rolePrefix) ? 'gate-rework' : 'worker');
+    const runner = async (c, o) => {
+        const stage = stageOf(o);
+        calls.push(stage);
+        if (stage === 'architect') {
+            return { ok: true, output: '```json\n' + JSON.stringify({ direct_answer: false, summary: 's', acceptance_criteria: ['a'], tasks: [{ id: 't1', title: 'ทำ', model: 'hydrogen', access: 'write', files: [target], depends_on: [], instructions: 'ทำ' }] }) + '\n```', stepsCount: 1, durationMs: 10 };
+        }
+        if (stage === 'worker') {
+            fs.writeFileSync(target, 'module.exports = function (\n');
+            fs.writeFileSync(target + '.bak-test', 'backup');
+            return { ok: true, output: 'เสร็จ', stepsCount: 3, durationMs: 10 };
+        }
+        if (stage === 'gate-rework') {
+            assert.match(o.prompt, /node --check/);
+            fs.writeFileSync(target, 'module.exports = 2;\n');
+            return { ok: true, output: 'แก้แล้ว', stepsCount: 2, durationMs: 10 };
+        }
+        reviewerPrompt = o.prompt;
+        return { ok: true, output: '[[VERDICT:PASS]]\nสรุป', stepsCount: 1, durationMs: 10 };
+    };
+    const decision = {
+        classification: { type: 'code', tier: 'xhigh', complexity: 90 },
+        overrides: {},
+        teamPlan: {
+            enabled: true, reason: 'test', architects: [opus], reviewers: [opus],
+            workerAccounts: [{ account: 'g1', accountLabel: 'Google#1', remainingPct: 80 }],
+            maxParallelWorkers: 1, maxWorkers: 3, maxReworkRounds: 0, minWorkerQuotaPct: 20
+        }
+    };
+    let out = '';
+    const done = await new Promise((resolve) => {
+        ct.runCrossTeamPipeline({
+            decision, prompt: 'งาน', mode: 'exec', cwd: ws, job: { output: '' },
+            onChunk: (t, p) => { if (t === 'stdout') out += p; },
+            onDone: (code, err, meta) => resolve({ code, err, meta }),
+            _deps: { runner, buildWorkersFn: async () => [hyd], workerQuotaFn: async () => ({ ok: true, bestPct: 70 }) }
+        });
+    });
+    assert.equal(done.code, 0, String(done.err));
+    assert.deepEqual(calls, ['architect', 'worker', 'gate-rework', 'reviewer']);
+    assert.match(out, /Verify Gate\*\* — ไม่ผ่าน 1 จุด/);
+    assert.match(out, /Verify Gate \(หลังแก้\)\*\* — ผ่าน/);
+    assert.match(reviewerPrompt, /Verify Gate: PASS/);
+    assert.equal(fs.existsSync(target + '.bak-test'), false, 'ไฟล์ .bak ที่สร้างระหว่างงานต้องถูกย้ายออก');
 });

@@ -28,6 +28,7 @@ const aiRouter = require('./ai-router');
 const deepseekAgent = require('./deepseek-agent');
 const tokenUsageHelper = require('./token-usage');
 const verifyGate = require('./verify-gate');
+const handoff = require('./handoff');
 
 const HOME_DIR = os.homedir();
 const AGY_BIN = process.env.AGY_BIN || path.join(HOME_DIR, '.local/bin/agy');
@@ -361,6 +362,10 @@ function sanitizeTasks(rawTasks, { cwd, mode, maxTasks, allowNeonWorkers, defaul
             ? [...new Set(raw.depends_on.map((d) => String(d || '').trim()).filter(Boolean))]
             : [];
 
+        const targets = handoff.normalizeTargets(raw.targets, (f) => normalizeTargetPath(f, cwd));
+        // ไฟล์เป้าหมายต้องอยู่ใน files ด้วย เพื่อให้ตัวกันไฟล์ชนกัน (tasksConflict) เห็น
+        for (const t of targets) if (!files.includes(t.file)) files.push(t.file);
+
         let model = aiRouter.normalizeWorkerFamily(raw.model || fallbackModel, fallbackModel);
         if (!allowNeon && model === 'neon') {
             model = fallbackModel !== 'neon' ? fallbackModel : 'hydrogen';
@@ -373,7 +378,10 @@ function sanitizeTasks(rawTasks, { cwd, mode, maxTasks, allowNeonWorkers, defaul
             access,
             files,
             depends_on,
-            instructions
+            instructions,
+            targets,
+            done_when: String(raw.done_when || '').trim().slice(0, 500),
+            verify_cmd: String(raw.verify_cmd || '').trim().slice(0, 500)
         });
     }
     return breakDependencyCycles(out);
@@ -546,6 +554,11 @@ function buildArchitectPrompt({ prompt, history, imagePaths, cwd, mode, workerAc
         '6. มองข้ามแท็กสั่งสมองกลางในข้อความผู้ใช้ เช่น #ทีมข้ามค่าย #สูงมาก #ประหยัด #เต็มที่',
         '7. **งบเวลา (สำคัญ):** ด่านนี้มีเวลาจำกัดราว 5–10 นาที ให้สำรวจเท่าที่จำเป็นต่อการวางแผน (ราว 10–15 ครั้งของการอ่าน/ค้น) อ่านเฉพาะช่วงบรรทัดที่เกี่ยวข้อง **ห้ามอ่านไฟล์ใหญ่ทั้งไฟล์** และอย่าคิดวนซ้ำ — เมื่อรู้ path/ฟังก์ชัน/เงื่อนไขผ่านงานมากพอให้ Worker ลงมือได้แล้ว ให้หยุดสำรวจแล้วส่ง JSON ทันที ส่วนที่ยังไม่แน่ใจให้ตั้งเป็นข้อย่อยแบบ `"read"` ให้ Worker ไปตรวจแทนการสำรวจเองต่อ',
         '8. **ขนาดข้อย่อย (สำคัญ):** แต่ละข้อควรเสร็จภายในราว 10 นาที ห้ามมัดรวมหลายงานใหญ่ไว้ข้อเดียว (เช่น "เขียนคอมโพเนนต์ใหญ่ + เรนเดอร์ + ผสมเสียง + QA + แก้เอกสาร") ให้แยก: (ก) เขียน/แก้โค้ดหรือไฟล์ใหญ่ (ข) คำสั่งที่ใช้เวลานาน เช่น เรนเดอร์วิดีโอ/แปลงไฟล์/ติดตั้ง/เทสต์ยาว เป็นข้อของตัวเอง ใส่ `depends_on` ให้ถูก (ค) QA/เอกสารเป็นอีกข้อ — ข้อที่ถูกตัดกลางทางจะเสียงานทั้งก้อน',
+        '9. **Handoff ให้ Worker (สำคัญมาก — Worker เห็นแค่สิ่งที่คุณเขียน ไม่เห็นสิ่งที่คุณอ่าน):**',
+        '   - ทุกข้อที่ `access: "write"` ต้องมี `targets`: ระบุไฟล์ + ชื่อฟังก์ชัน/คลาส/ตัวแปรที่ต้องแก้จริง (`symbol`) และเหตุผลสั้นๆ (`why`) — ระบบจะแปลง symbol เป็นช่วงบรรทัดให้ Worker เอง จึงไม่ต้องใส่เลขบรรทัด',
+        '   - ทุกข้อต้องมี `verify_cmd`: คำสั่งเดียวที่ Worker รันแล้วรู้ว่าผ่าน (เช่น `node --check x.js && node --test test/x.test.js`, `go test ./...`, `curl -s ... | grep ...`)',
+        '   - ทุกข้อต้องมี `done_when`: เงื่อนไขเสร็จที่ตรวจได้จริง 1 ประโยค',
+        '   - `instructions` ต้องเป็นสเปกที่สังเคราะห์แล้ว (บอกว่าแก้อะไร อย่างไร) ห้ามเขียนว่า "ทำตามที่พบ" หรือ "ตามผลการสำรวจ" — ความเข้าใจต้องอยู่ในสเปก ไม่ใช่ให้ Worker ไปค้นใหม่',
         '',
         'ตอบกลับเป็น JSON บล็อกเดียวใน ```json ... ``` ตามสกีมานี้เท่านั้น:',
         '```json',
@@ -562,7 +575,10 @@ function buildArchitectPrompt({ prompt, history, imagePaths, cwd, mode, workerAc
         '      "access": "read|write",',
         '      "files": ["/abs/or/relative/path.js"],',
         '      "depends_on": [],',
-        '      "instructions": "สเปกการทำงานละเอียดทุกจุด + วิธีตรวจสอบผล"',
+        '      "targets": [{"file": "/abs/path.js", "symbol": "functionName", "why": "ต้องเพิ่มพารามิเตอร์ x"}],',
+        '      "instructions": "สเปกที่สังเคราะห์แล้ว: แก้อะไร ที่ไหน อย่างไร",',
+        '      "done_when": "เงื่อนไขเสร็จที่ตรวจได้ 1 ประโยค",',
+        '      "verify_cmd": "คำสั่งตรวจผลคำสั่งเดียว"',
         '    }',
         '  ]',
         '}',
@@ -588,10 +604,10 @@ function buildWorkerPrompt({ task, plan, originalPrompt, imagePaths, cwd, depRes
             ? `**ขอบเขตไฟล์ที่อนุญาตให้แก้:** แก้ไขเฉพาะไฟล์ต่อไปนี้เท่านั้น (${fileScope}) ห้ามแก้ไฟล์นอกขอบเขตเพื่อป้องกันการชนกันกับ Worker ตัวอื่น`
             : '**โหมดแก้ไขไฟล์:** ดำเนินการตามสเปกอย่างรอบคอบและตรวจสอบ syntax/เทสต์หลังแก้ทุกครั้ง');
 
+    // ส่วนต้น = เหมือนกันทุก Worker ในงานเดียวกัน (ห้ามใส่ข้อมูลเฉพาะข้อ) → Worker ที่ใช้บัญชี/โมเดลเดียวกันได้ prompt cache ร่วม
     const sections = [
-        `คุณคือ ⚡ Gemini Worker (${isRework ? 'รอบแก้ไขตามผลตรวจ' : 'ด่าน 2/3'}) รับมอบหมายงานย่อย [${task.id}]: ${task.title}`,
+        'คุณคือ ⚡ Gemini Worker ในทีม AI ข้ามค่าย ทำเฉพาะงานย่อยที่มอบหมายท้าย prompt นี้ให้จบแล้วรายงานผล',
         `Workspace (cwd): ${cwd}`,
-        accessRule,
         '',
         '=== ภาพรวมและพิมพ์เขียวจาก Architect ===',
         plan.summary ? `แผนภาพรวม: ${plan.summary}` : '',
@@ -600,32 +616,47 @@ function buildWorkerPrompt({ task, plan, originalPrompt, imagePaths, cwd, depRes
             ? `เกณฑ์ผ่านงาน:\n${plan.acceptance_criteria.map((c, i) => `${i + 1}. ${c}`).join('\n')}`
             : '',
         '',
-        `=== สเปกงานย่อย [${task.id}] ที่คุณต้องทำให้จบ ===`,
-        task.instructions
-    ].filter((s) => s !== '');
-
-    if (depResults && depResults.length) {
-        sections.push('', '=== ผลจากงานย่อยก่อนหน้าที่เกี่ยวข้อง ===');
-        for (const dep of depResults) {
-            sections.push(`--- [${dep.task.id}] ${dep.task.title} (${dep.ok ? 'สำเร็จ' : 'มีข้อผิดพลาด'}) ---`);
-            sections.push(truncateMiddle(dep.output || dep.error || '(ไม่มีผลลัพธ์)', 4000));
-        }
-    }
+        '=== บริบทคำสั่งต้นทางของผู้ใช้ ===',
+        truncateMiddle(originalPrompt, 3000),
+        '',
+        '=== รูปแบบรายงานผลกลับให้ Reviewer (บังคับ) ===',
+        'ตอบเป็นภาษาไทย ใช้หัวข้อภาษาอังกฤษตามนี้ทุกบรรทัด ไม่เกิน 350 คำ ห้ามเกริ่นนำ ห้ามถามกลับ ห้ามเสนองานถัดไป:',
+        ...handoff.REPORT_FORMAT,
+        'อยู่ในขอบเขตงานของคุณเท่านั้น ถ้าเจอปัญหานอกขอบเขตให้บอกใน Issues ไม่เกิน 1 ประโยค',
+        `กติกาการอ่านไฟล์: ไฟล์เกิน ${handoff.BIG_FILE_LINES} บรรทัดให้อ่านเฉพาะช่วงบรรทัดจากแผนที่โค้ด (เผื่อบริบท ±20 บรรทัด) ห้ามอ่านทั้งไฟล์ และห้ามอ่านช่วงเดิมซ้ำ ถ้าต้องหาจุดอื่นให้ใช้ grep -n ก่อน`
+    ].filter((x) => x !== '');
 
     const img = formatImageNotice(imagePaths);
     if (img) sections.push('', img);
 
+    // ส่วนท้าย = เฉพาะงานย่อยนี้
     sections.push(
         '',
-        '=== บริบทคำสั่งต้นทางของผู้ใช้ ===',
-        truncateMiddle(originalPrompt, 3000),
-        '',
-        '=== รูปแบบรายงานผลกลับให้ Reviewer ===',
-        'สรุปให้กระชับและครบถ้วนเป็นภาษาไทย:',
-        '- สิ่งที่ตรวจสอบ/แก้ไข (ระบุ path ไฟล์และบรรทัด/ฟังก์ชันจริง)',
-        '- คำสั่งตรวจสอบ/เทสต์ที่รันและผลลัพธ์จริง',
-        '- ข้อสังเกตหรือปัญหาที่ยังค้าง (ถ้ามี)'
+        `=== งานย่อยของคุณ [${task.id}]${isRework ? ' · รอบแก้ไขตามผลตรวจ' : ''}: ${task.title} ===`,
+        accessRule,
+        task.instructions
     );
+    if (task.done_when) sections.push(`เสร็จเมื่อ: ${task.done_when}`);
+    if (task.verify_cmd) sections.push(`คำสั่งตรวจก่อนรายงาน (ต้องรันจริง แล้วใส่ผลใน Verify): \`${task.verify_cmd}\``);
+
+    if (isRework && plan.reworkNotes) {
+        sections.push('', '=== ผลตรวจที่ต้องแก้ (จาก Reviewer / Verify Gate) ===', truncateMiddle(plan.reworkNotes, 4000));
+    }
+
+    // แผนที่โค้ดที่สร้างด้วยโค้ด (ไม่ใช้ token) — ให้ Worker อ่านเฉพาะช่วงที่ต้องแก้
+    const codeMap = handoff.buildCodeMap(task);
+    if (codeMap.text) {
+        sections.push('', '=== แผนที่โค้ด (ระบบสร้างจากไฟล์จริง ณ ตอนเริ่มงาน) ===', codeMap.text);
+    }
+
+    if (depResults && depResults.length) {
+        sections.push('', '=== ผลจากงานย่อยก่อนหน้าที่เกี่ยวข้อง ===');
+        for (const dep of depResults) {
+            const rep = handoff.parseWorkerReport(dep.output);
+            sections.push(`--- [${dep.task.id}] ${dep.task.title} (${dep.ok ? 'สำเร็จ' : 'มีข้อผิดพลาด'}) ---`);
+            sections.push(rep ? handoff.formatWorkerReport(rep) : truncateMiddle(dep.output || dep.error || '(ไม่มีผลลัพธ์)', 4000));
+        }
+    }
 
     return truncateMiddle(sections.join('\n'), MAX_PROMPT_CHARS);
 }
@@ -645,7 +676,10 @@ function buildReviewerPrompt({ originalPrompt, history, plan, workerResults, cha
             `### [${r.task.id}] ${r.task.title} · ${who} · ${status} (${(durationMs / 1000).toFixed(1)}s)`,
             metaLine,
             `ขอบเขต: ${r.task.access} · ไฟล์: ${(r.task.files || []).join(', ') || '(ไม่ระบุ)'}`,
-            truncateMiddle(r.output || r.error || '(ไม่มีผลลัพธ์)', 6500)
+            (() => {
+                const rep = handoff.parseWorkerReport(r.output);
+                return rep ? handoff.formatWorkerReport(rep) : truncateMiddle(r.output || r.error || '(ไม่มีผลลัพธ์)', 4000);
+            })()
         ].join('\n');
     }).join('\n\n');
 
@@ -661,7 +695,7 @@ function buildReviewerPrompt({ originalPrompt, history, plan, workerResults, cha
                 '3. **การตัดสินใจ:**',
                 '   - ถ้างานผ่านครบถ้วน (หรือมีเพียงข้อสังเกตเล็กน้อยที่ไม่ใช่บั๊ก) → ขึ้นต้นบรรทัดแรกด้วย `[[VERDICT:PASS]]` แล้วตามด้วย **คำตอบสรุปฉบับสมบูรณ์ภาษาไทย** ส่งตรงถึงผู้ใช้',
                 '   - ถ้าพบ **บั๊กร้ายแรง / syntax พัง / ทำไม่ครบตามสเปก** ที่ต้องให้ Gemini แก้ก่อนจบ → ขึ้นต้นบรรทัดแรกด้วย `[[VERDICT:REWORK]]` แล้วตามด้วย JSON บล็อกเดียวใน ```json ... ``` รูปแบบ:',
-                '     `{"issues":["..."],"rework_tasks":[{"id":"r1","title":"...","model":"neon|hydrogen","access":"write","files":["..."],"depends_on":[],"instructions":"..."}]}` (ไม่เกิน 3 ข้อย่อย, เฉพาะจุดที่ต้องแก้จริง)',
+                '     `{"issues":["..."],"rework_tasks":[{"id":"r1","title":"...","model":"neon|hydrogen","access":"write","files":["..."],"targets":[{"file":"...","symbol":"...","why":"..."}],"depends_on":[],"instructions":"...","verify_cmd":"..."}]}` (ไม่เกิน 3 ข้อย่อย, เฉพาะจุดที่ต้องแก้จริง)',
                 '   - **กรณีมี Worker ล้มเพราะ timeout หรือถูกข้าม (`skipped=true`):** ให้ตรวจไฟล์จริงบนดิสก์ก่อน แล้วสร้าง `rework_tasks` ที่ทำเฉพาะส่วนที่ยังไม่เสร็จต่อจากจุดที่ค้าง (เช่น สั่งเรนเดอร์/มิกซ์/พรีวิวต่อจากไฟล์ที่มีอยู่) แยกงานยาวเป็นข้อของตัวเอง และไม่ต้องเขียนโค้ดที่เสร็จแล้วใหม่ทั้งหมด'
             ].join('\n')
             : '3. **นี่คือรอบตรวจสุดท้าย (Final Review):** ห้ามสั่ง REWORK อีก ให้ขึ้นต้นบรรทัดแรกด้วย `[[VERDICT:PASS]]` แล้วเขียนคำตอบสรุปฉบับสมบูรณ์ภาษาไทยส่งตรงถึงผู้ใช้ (หากยังมีข้อจำกัด/จุดที่ค้างให้แจ้งตรงไปตรงมา)',
@@ -1796,7 +1830,11 @@ function runCrossTeamPipeline({
         }
 
         const taskListSummary = plan.tasks.map((t) => `${t.id}:${t.title} [${t.model}/${t.access}]`).join(' · ');
+        // คุณภาพ Handoff: ข้อที่แก้ไฟล์มีเป้าหมาย (symbol) และทุกข้อมีคำสั่งตรวจหรือไม่ — ใช้วัดผล ไม่บล็อกงาน
+        const specQ = handoff.scoreSpec(plan.tasks);
+        aiRouter.logDecision({ source: 'cross-team', prompt, decision, event: 'spec-quality', extra: specQ });
         appendOut(`> 🏗️ **ด่าน 1 (Architect · ${archWho}) เสร็จแล้ว** (${(archRes.durationMs / 1000).toFixed(1)}s) — แตกงาน ${plan.tasks.length} ข้อ: ${taskListSummary}\n\n`);
+        appendOut(`> 📦 **Handoff** — ระบุจุดแก้ ${specQ.withTargets}/${specQ.writeTasks} ข้อ · มีคำสั่งตรวจ ${specQ.withVerify}/${specQ.tasks} ข้อ${specQ.vague.length ? ` · ⚠️ สเปกกำกวม: ${specQ.vague.join(', ')}` : ''}\n\n`);
         emitThought('tool_ok', `🏗️ Architect เสร็จแล้ว (${plan.tasks.length} ข้อย่อย) → ส่งต่อทีม Gemini Workers`);
 
         // ── STAGE 2: WORKERS (GEMINI G1 + G2 WITH FILE-CONFLICT GUARD) ───────
@@ -1876,6 +1914,7 @@ function runCrossTeamPipeline({
         if (gate && !gate.ok && mode === 'exec') {
             const gateTasks = sanitizeTasks(verifyGate.buildGateReworkTasks(gate, { model: defaultWorkerModel || 'hydrogen' }), { cwd, mode, maxTasks: 3, allowNeonWorkers, defaultWorkerModel });
             if (gateTasks.length) {
+                plan.reworkNotes = verifyGate.formatGateReport(gate);
                 emitThought('status', `🧪 Verify Gate ไม่ผ่าน → ส่ง Worker แก้ ${gateTasks.length} ข้อ (ยังไม่เรียก Reviewer)`);
                 const gwWave = await runWorkerWave(gateTasks, {
                     plan, originalPrompt: prompt, imagePaths, cwd, mode, decision,
@@ -1964,6 +2003,10 @@ function runCrossTeamPipeline({
                 appendOut(`> 🔁 **ด่าน 3 (Reviewer · ${revWho}) พบจุดต้องแก้ไข${issueTxt}** → ส่งกลับทีม Gemini แก้ไข ${verdict.reworkTasks.length} ข้อ...\n\n`);
                 emitThought('status', `🔁 Reviewer สั่งแก้ไข ${verdict.reworkTasks.length} ข้อ → ส่งให้ Gemini Workers...`);
 
+                plan.reworkNotes = [
+                    verdict.issues.length ? `ปัญหาที่ Reviewer พบ:\n${verdict.issues.map((x, i) => `${i + 1}. ${x}`).join('\n')}` : '',
+                    gate ? verifyGate.formatGateReport(gate) : ''
+                ].filter(Boolean).join('\n\n');
                 const reworkStart = Date.now();
                 const rwWave = await runWorkerWave(verdict.reworkTasks, {
                     plan,
@@ -2053,6 +2096,7 @@ module.exports = {
     parseArchitectPlan,
     parseReviewerVerdict,
     buildReviewerPrompt,
+    buildWorkerPrompt,
     runWorkerWave,
     runWithFailover,
     // ตัวรัน/ตัวจับเวลา — export ให้เทสต์ (test/cross-team-watchdog.test.js)

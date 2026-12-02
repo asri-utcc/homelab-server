@@ -91,6 +91,31 @@ function printTable(title, groups) {
     }
 }
 
+function specQuality(days) {
+    const file = process.env.AI_ROUTER_LOG_FILE || path.join(os.homedir(), '.gemini', 'ai-router-log.jsonl');
+    const since = days ? Date.now() - days * 86400000 : 0;
+    const rows = [];
+    try {
+        for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+            if (!line.includes('"spec-quality"')) continue;
+            let r;
+            try { r = JSON.parse(line); } catch (_) { continue; }
+            if (r.event !== 'spec-quality' || Date.parse(r.ts) < since) continue;
+            rows.push(r);
+        }
+    } catch (_) {}
+    return rows;
+}
+
+function printSpecQuality(rows) {
+    console.log(`\nHandoff spec quality (เฟส 2 · ${rows.length} งาน)`);
+    if (!rows.length) { console.log('  ยังไม่มีข้อมูล (เริ่มเก็บตั้งแต่ 2026-12-03)'); return; }
+    for (const r of rows.slice(-10)) {
+        const q = r.extra || r;
+        console.log(`  ${String(r.ts).slice(0, 16)}  จุดแก้ ${q.withTargets}/${q.writeTasks} · คำสั่งตรวจ ${q.withVerify}/${q.tasks}${q.vague && q.vague.length ? ` · กำกวม ${q.vague.join(',')}` : ''}${q.complete ? ' ✅' : ''}`);
+    }
+}
+
 function main() {
     const args = parseArgs(process.argv.slice(2));
     const s = summarize(loadRuns(args.days));
@@ -103,6 +128,7 @@ function main() {
     printTable('By engine / mode', s.byEngine);
     if (s.teamWithStages) printTable(`Cross-team by stage (${s.teamWithStages} runs)`, s.byStage);
     else console.log('\nCross-team by stage: ยังไม่มีข้อมูล (เริ่มเก็บตั้งแต่ 2026-12-03)');
+    printSpecQuality(specQuality(args.days));
 }
 
 if (require.main === module) main();

@@ -226,6 +226,9 @@ func installPlatformAutoStart(targetDir string, targetExe string) error {
 	return nil
 }
 
+func ensureHelperScripts(targetDir string, targetExe string) {
+}
+
 func spawnBackgroundDaemon(targetExe string, targetDir string) error {
 	cmd := exec.Command(targetExe, "--service")
 	cmd.Dir = targetDir

@@ -18,6 +18,7 @@ Usage:
   agent-ctl blender --script <file.py> [--node <id|auto>] [--live-session <bv>] [--wait]
   agent-ctl rename <node> "<alias>" [--notes "<notes>"] [--clear]
   agent-ctl update <nodeId>
+  agent-ctl history <node> [--limit <n>] [--json]
 
 Blender Live Helpers (available inside bpy scripts):
   live_snapshot(label="")      Save current viewport/render frame to BLENDER_LIVE_FILE
@@ -281,6 +282,11 @@ def main() -> int:
     p_jobs.add_argument("--limit", type=int, default=20, help="Maximum number of jobs to show (default: 20)")
     p_jobs.add_argument("--json", action="store_true", help="Print response as JSON")
 
+    p_hist = sub.add_parser("history", help="View merged job & command history for a worker node")
+    p_hist.add_argument("node", help="Target node ID or alias")
+    p_hist.add_argument("--limit", type=int, default=25, help="Maximum number of items to show (default: 25)")
+    p_hist.add_argument("--json", action="store_true", help="Print response as JSON")
+
     args = parser.parse_args()
     if not args.cmd or args.cmd == "nodes":
         st = hub_request("GET", "/api/agent-hub/status")
@@ -301,8 +307,9 @@ def main() -> int:
             gpu = sp.get("gpuModel") or "No discrete GPU"
             nv = " [NVENC]" if sp.get("hasNvenc") else ""
             alias_str = f" [🏷️ {n['alias']}]" if n.get("alias") else ""
+            ver_str = f" v{sp['version']}" if sp.get("version") else ""
             print(
-                f"  • {n.get('nodeId')}{alias_str} ({sp.get('hostname', '-')}) — {badge} | "
+                f"  • {n.get('nodeId')}{alias_str} ({sp.get('hostname', '-')}{ver_str}) — {badge} | "
                 f"{sp.get('osCaption', sp.get('os', '-'))} | "
                 f"CPU: {sp.get('cpuModel', '-')} ({sp.get('cpuThreads', 0)}T, {mt.get('cpuPct', 0):.1f}%) | "
                 f"RAM: {fmt_bytes(mt.get('memUsed', 0))}/{fmt_bytes(mt.get('memTotal', 0))} ({mt.get('memPct', 0):.1f}%) | "
@@ -656,6 +663,36 @@ def main() -> int:
             status = str(j.get("status") or "")[:11]
             prog = f"{int(j.get('progress') or 0)}%"
             print(f"{jid:<24} {kind:<10} {name:<22} {node:<18} {status:<11} {prog:>5}")
+        return 0
+
+    if args.cmd == "history":
+        target_id = resolve_node_target(args.node)
+        qs = urllib.parse.urlencode({"nodeId": target_id, "limit": str(max(1, args.limit))})
+        res = hub_request("GET", f"/api/agent-hub/agent/history?{qs}", timeout=15)
+        if args.json:
+            print(json.dumps(res, ensure_ascii=False, indent=2))
+            return 0 if res.get("ok") else 1
+        if not res.get("ok"):
+            print(f"Error: {res.get('error', 'failed to fetch history')}", file=sys.stderr)
+            return 1
+        items = res.get("items") or []
+        print(f"=== Job & Command History: {target_id} ({len(items)} items) ===")
+        if not items:
+            print("  (ยังไม่มีประวัติงานบนเครื่องนี้)")
+            return 0
+        header = f"{'TIME':<20} {'KIND':<11} {'STATUS':<10} {'DUR':>7}  {'NAME / SUMMARY'}"
+        print(header)
+        print("-" * 88)
+        for it in items:
+            ts = str(it.get("finishedAt") or it.get("updatedAt") or it.get("startedAt") or "")[:19].replace("T", " ")
+            kind = str(it.get("action") or it.get("kind") or "")[:11]
+            status = str(it.get("status") or "")[:10]
+            dur_ms = int(it.get("durationMs") or 0)
+            dur = f"{dur_ms / 1000:.1f}s" if dur_ms >= 1000 else f"{dur_ms}ms"
+            summary = str(it.get("name") or it.get("command") or it.get("message") or it.get("jobId") or "").replace("\n", " ")
+            if len(summary) > 46:
+                summary = summary[:43] + "..."
+            print(f"{ts:<20} {kind:<11} {status:<10} {dur:>7}  {summary}")
         return 0
 
     if args.cmd == "run":

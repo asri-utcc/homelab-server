@@ -3931,7 +3931,9 @@ func handleSelfUpdate(p map[string]interface{}) (map[string]interface{}, error) 
 
 	newTmp := exePath + ".new"
 	oldBak := exePath + ".old"
-	_ = os.Remove(oldBak)
+	if err := os.Remove(oldBak); err != nil && !os.IsNotExist(err) {
+		oldBak = fmt.Sprintf("%s.old.%d", exePath, time.Now().UnixNano())
+	}
 	if err := os.WriteFile(newTmp, newBin, 0755); err != nil {
 		return nil, err
 	}
@@ -4032,6 +4034,11 @@ func main() {
 	// Cleaning up any .old binary from self-update
 	_ = os.Remove(currExe + ".old")
 	_ = os.Remove(targetExeAbs + ".old")
+	if matches, err := filepath.Glob(currExe + ".old.*"); err == nil {
+		for _, m := range matches {
+			_ = os.Remove(m)
+		}
+	}
 
 	// When user double-clicks homelab-agent.exe on Windows (no flags) or passes --install:
 	isAutoInstall := (!*flagService && !*flagForeground && !*flagOnce && !*flagOpenUI && !*flagHistory && runtime.GOOS == "windows") || *flagInstall
@@ -4086,6 +4093,7 @@ func main() {
 	}
 	agentCfg = loadOrInitConfig(installDir, *flagHub, *flagToken, *flagNodeID)
 	runtimeState.SetInstallDir(installDir)
+	ensureHelperScripts(installDir, currExe)
 
 	if *flagHistory {
 		printCLIJobHistory()
@@ -4108,6 +4116,7 @@ func main() {
 
 	// Setup log file if running as background --service
 	if *flagService {
+		killExistingAgentOnWindows(currExe)
 		logPath := filepath.Join(installDir, "agent.log")
 		if lf, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644); err == nil {
 			os.Stdout = lf

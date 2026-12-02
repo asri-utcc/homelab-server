@@ -663,7 +663,7 @@
         <div class="kpi-box"><div class="kpi-box__val" style="color:#38bdf8" id="kpi-today">0</div><div class="kpi-box__lbl">วันนี้</div></div>
       </div>
       <div class="hist-toolbar">
-        <input type="search" class="hist-input" id="hist-search" placeholder="🔍 ค้นหาชื่องาน, Job ID, คำสั่ง...">
+        <input type="search" class="hist-input" id="hist-search" autocomplete="off" data-lpignore="true" readonly onfocus="this.removeAttribute('readonly')" placeholder="🔍 ค้นหาชื่องาน, Job ID, คำสั่ง...">
         <select class="hist-select" id="hist-kind">
           <option value="all">ทุกประเภท</option>
           <option value="generic">Generic (job.run)</option>
@@ -1209,6 +1209,7 @@ $('#btn-send-hb').addEventListener('click', async () => {
   }
 });
 
+if ($('#hist-search')) $('#hist-search').value = '';
 fetchStatus().then(() => checkHubNow(true));
 setInterval(fetchStatus, 2000);
 </script>

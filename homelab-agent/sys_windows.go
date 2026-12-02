@@ -314,11 +314,22 @@ WshShell.Run """%s"" --service", 0, False
 	batContent := fmt.Sprintf("@echo off\r\nstart \"\" wscript.exe //B //Nologo \"%s\"\r\n", vbsPath)
 	_ = os.WriteFile(batPath, []byte(batContent), 0644)
 
+	ensureHelperScripts(targetDir, targetExe)
+
+	return nil
+}
+
+func ensureHelperScripts(targetDir string, targetExe string) {
+	if targetDir == "" || targetExe == "" {
+		return
+	}
 	uiBatPath := filepath.Join(targetDir, "open-status-app.bat")
 	uiBatContent := fmt.Sprintf("@echo off\r\n\"%s\" --ui\r\n", targetExe)
 	_ = os.WriteFile(uiBatPath, []byte(uiBatContent), 0644)
 
-	return nil
+	histBatPath := filepath.Join(targetDir, "view-job-history.bat")
+	histBatContent := fmt.Sprintf("@echo off\r\nchcp 65001 >nul\r\n\"%s\" --history\r\necho.\r\npause\r\n", targetExe)
+	_ = os.WriteFile(histBatPath, []byte(histBatContent), 0644)
 }
 
 func spawnBackgroundDaemon(targetExe string, targetDir string) error {

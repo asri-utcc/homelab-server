@@ -307,16 +307,37 @@ function ensureRegistryInit() {
 
 // Orchestrator ทุกตัว (รวมที่ registry ค้นเจอเอง เช่น -argon / Carbon) แตกทีมในตัว → ใช้ได้เฉพาะงานที่แบ่งได้จริง
 const ORCHESTRATOR_RE = /orchestrator/i;
-function normalizeFamily(f) {
-    if (!f || f.requires === 'parallel') return f;
-    if (ORCHESTRATOR_RE.test(`${f.id || ''} ${f.model || ''} ${f.prefix || ''}`)) return { ...f, requires: 'parallel', nativeTeam: true };
-    return f;
+// ราคา/ความเก่งของ Orchestrator ขึ้นกับ "สมอง" ที่ใช้วางแผน (เมนูในแอป: Neon / Carbon / Opus …)
+// ราคาต่อ token = ราคาสมอง × 1.2 (ค่าแตกทีม) · ความเก่ง = สมอง +2 (ยึดตัว Neon เดิม: 2 × 1.2 = 2.4, 96 → 98)
+// agy CLI ไม่รองรับ --effort กับ orchestrator (ทดสอบ 2026-12-02) → เลือกได้แค่สมอง ไม่ได้เลือกระดับ
+const ORCHESTRATOR_BRAINS = [
+    { re: /neon/i, family: 'gemini-neon' },
+    { re: /argon/i, cost: 2, q: { code: 82, analysis: 84, chat: 84 } },   // Argon เดี่ยวถูกถอดแล้ว เหลือแค่ในโหมด Orchestrator
+    { re: /opus/i, family: 'claude-opus' },
+    { re: /^gemini-pro-orchestrator$|carbon/i, family: 'gemini-carbon', fallbackCost: 1.5, fallbackQ: { code: 92, analysis: 92, chat: 90 } }
+];
+function orchestratorEconomics(modelId, families) {
+    const brain = ORCHESTRATOR_BRAINS.find((b) => b.re.test(modelId));
+    if (!brain) return null;
+    const base = brain.family ? families.find((x) => x.id === brain.family) : null;
+    const cost = base ? base.cost : (brain.cost ?? brain.fallbackCost);
+    const q = base ? base.q : (brain.q || brain.fallbackQ);
+    if (!Number.isFinite(cost) || !q) return null;
+    const up = (v) => Math.min(99, v + 2);
+    return { cost: Number((cost * 1.2).toFixed(2)), q: { code: up(q.code), analysis: up(q.analysis), chat: up(q.chat) } };
+}
+
+function normalizeFamily(f, families = MODEL_FAMILIES) {
+    if (!f || !ORCHESTRATOR_RE.test(`${f.id || ''} ${f.model || ''} ${f.prefix || ''}`)) return f;
+    const eco = orchestratorEconomics(f.model || f.id, families);
+    return { ...f, requires: 'parallel', nativeTeam: true, ...(eco || {}) };
 }
 
 function activeFamilies() {
     try {
         ensureRegistryInit();
-        return (registry ? registry.getEffectiveFamilies(MODEL_FAMILIES) : MODEL_FAMILIES).map(normalizeFamily);
+        const fams = registry ? registry.getEffectiveFamilies(MODEL_FAMILIES) : MODEL_FAMILIES;
+        return fams.map((f) => normalizeFamily(f, fams));
     } catch (_) {
         return MODEL_FAMILIES;
     }

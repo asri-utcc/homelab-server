@@ -41,6 +41,7 @@ const videoFactoryManager = require('./video-factory-manager');
 const socialPublishManager = require('./social-publish-manager');
 const agentHubManager = require('./agent-hub-manager');
 const doctorManager = require('./doctor-manager');
+const googleKeepManager = require('./google-keep-manager');
 const { createOverviewManager } = require('./overview-manager');
 const {
     createDashboardHubManager,
@@ -1209,6 +1210,7 @@ const LINKS = [
     { id: '3d-vault', label: '3D Vault (คลังโมเดล 3D)', icon: 'box', url: '/3d-vault' },
     { id: 'video-studio', label: 'Video Studio (สร้างวิดีโอ AI)', icon: 'auto', url: '/video-studio' },
     { id: 'lab-browser', label: 'Lab Browser (เบราว์เซอร์เต็มรูปแบบ)', icon: 'globe', url: '/lab-browser' },
+    { id: 'google-keep', label: 'Google Keep (โน้ต)', icon: 'book', url: '/keep' },
     { id: 'chat', label: 'AI Chat (แชท)', icon: 'auto', url: '/gemini' },
     { id: 'energy', label: 'Energy (ค่าไฟ)', icon: 'activity', url: '#energy' },
     { id: 'cron', label: 'Cron อัตโนมัติ', icon: 'activity', url: '/cron' },
@@ -1956,6 +1958,9 @@ const server = http.createServer(async (req, res) => {
             return await serveStatic(req, res, '/settings.html');
         }
         if (await assetVaultManager.handleRequest(req, res, url, { readJsonBody, sendJson, serveStatic })) {
+            return;
+        }
+        if (await googleKeepManager.handleRequest(req, res, url, { readJsonBody, sendJson, serveStatic })) {
             return;
         }
         if (p === '/lab-browser' || p === '/lab-browser/') {

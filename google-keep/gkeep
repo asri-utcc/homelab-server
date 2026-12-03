@@ -1,0 +1,531 @@
+#!/home/dev/.local/share/gkeep/venv/bin/python
+"""CLI wrapper around gkeepapi for Google Keep (JSON in/out)."""
+
+from __future__ import annotations
+
+import argparse
+import datetime
+import json
+import os
+import secrets
+import sys
+from pathlib import Path
+from typing import Any
+
+import gkeepapi
+import gpsoauth
+
+ENV_PATH = Path(os.environ.get("GKEEP_ENV", "/home/dev/projects/.gkeep.env"))
+STATE_PATH = Path.home() / ".cache" / "gkeep" / "state.json"
+
+ALLOWED_OPS = {
+    "create",
+    "update",
+    "add_items",
+    "set_item",
+    "remove_item",
+    "trash",
+    "restore",
+}
+
+COLOR_MAP = {
+    "white": "White",
+    "red": "Red",
+    "orange": "Orange",
+    "yellow": "Yellow",
+    "green": "Green",
+    "teal": "Teal",
+    "blue": "Blue",
+    "darkblue": "DarkBlue",
+    "purple": "Purple",
+    "pink": "Pink",
+    "brown": "Brown",
+    "gray": "Gray",
+}
+
+_ACTIVE_SECRETS: set[str] = set()
+
+
+def _register_secret(val: str | None) -> None:
+    if val and len(val) > 4:
+        _ACTIVE_SECRETS.add(val)
+
+
+def _redact(text: str) -> str:
+    out = text
+    for s in _ACTIVE_SECRETS:
+        if s in out:
+            out = out.replace(s, "***")
+    return out
+
+
+def _atomic_write_text(path: Path, content: str, mode: int = 0o600) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.parent == STATE_PATH.parent:
+        os.chmod(path.parent, 0o700)
+    tmp_path = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(content)
+        os.replace(tmp_path, path)
+    except Exception:
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+        raise
+
+
+def _read_env() -> dict[str, str]:
+    env: dict[str, str] = {}
+    if not ENV_PATH.exists():
+        return env
+    for line in ENV_PATH.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        k = k.strip()
+        v = v.strip().strip('"').strip("'")
+        env[k] = v
+        if "TOKEN" in k or "PASSWORD" in k:
+            _register_secret(v)
+    return env
+
+
+def _write_env(email: str, master_token: str, device_id: str) -> None:
+    _register_secret(master_token)
+    lines = [
+        f"GKEEP_EMAIL={email}",
+        f"GKEEP_MASTER_TOKEN={master_token}",
+        f"GKEEP_DEVICE_ID={device_id}",
+        "",
+    ]
+    _atomic_write_text(ENV_PATH, "\n".join(lines), 0o600)
+
+
+def _load_state() -> dict[str, Any] | None:
+    if not STATE_PATH.exists():
+        return None
+    try:
+        data = json.loads(STATE_PATH.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else None
+    except Exception:
+        return None
+
+
+def _save_state(keep: gkeepapi.Keep) -> None:
+    state = keep.dump()
+    _atomic_write_text(STATE_PATH, json.dumps(state, ensure_ascii=False), 0o600)
+
+
+def _emit(payload: dict[str, Any], code: int = 0) -> None:
+    sys.stdout.write(json.dumps(payload, ensure_ascii=False) + "\n")
+    sys.exit(code)
+
+
+def _read_stdin_json() -> dict[str, Any]:
+    raw = sys.stdin.read()
+    if not raw.strip():
+        return {}
+    data = json.loads(raw)
+    if not isinstance(data, dict):
+        raise ValueError("stdin must be a JSON object")
+    return data
+
+
+def load_keep(sync: bool = True) -> tuple[gkeepapi.Keep, dict[str, str]]:
+    env = _read_env()
+    email = env.get("GKEEP_EMAIL", "")
+    master_token = env.get("GKEEP_MASTER_TOKEN", "")
+    device_id = env.get("GKEEP_DEVICE_ID", "")
+    if not email or not master_token:
+        _emit(
+            {
+                "ok": False,
+                "configured": False,
+                "needsSetup": True,
+                "error": "ยังไม่ได้เชื่อม Google Keep",
+            },
+            code=2,
+        )
+
+    keep = gkeepapi.Keep()
+    state = _load_state()
+    try:
+        keep.authenticate(
+            email,
+            master_token,
+            state=state,
+            sync=sync,
+            device_id=device_id or None,
+        )
+    except gkeepapi.exception.LoginException as exc:
+        _emit(
+            {
+                "ok": False,
+                "configured": True,
+                "needsSetup": True,
+                "error": f"ล็อกอินไม่ผ่าน: {_redact(str(exc))}",
+            },
+            code=2,
+        )
+    if sync:
+        _save_state(keep)
+    return keep, env
+
+
+def note_to_json(n: Any) -> dict[str, Any]:
+    is_list = isinstance(n, gkeepapi.node.List)
+    items = (
+        [{"id": item.id, "text": item.text, "checked": bool(item.checked)} for item in n.items]
+        if is_list
+        else []
+    )
+    color_name = n.color.name.lower() if getattr(n, "color", None) else "white"
+    return {
+        "id": n.id,
+        "type": "list" if is_list else "note",
+        "title": n.title or "",
+        "text": n.text or "",
+        "items": items,
+        "pinned": bool(n.pinned),
+        "archived": bool(n.archived),
+        "trashed": bool(n.trashed),
+        "color": color_name,
+        "labels": [l.name for l in n.labels.all()],
+        "created": n.timestamps.created.isoformat() if n.timestamps.created else None,
+        "updated": n.timestamps.updated.isoformat() if n.timestamps.updated else None,
+        "url": n.url,
+    }
+
+
+def validate_actions(actions: Any) -> list[dict[str, Any]]:
+    if not isinstance(actions, list) or not (1 <= len(actions) <= 50):
+        raise ValueError("invalid action #0: actions must be a list of 1..50 items (op)")
+
+    normalized: list[dict[str, Any]] = []
+    for idx, act in enumerate(actions):
+        if not isinstance(act, dict):
+            raise ValueError(f"invalid action #{idx}: action must be an object (op)")
+        op = act.get("op")
+        if not isinstance(op, str) or op not in ALLOWED_OPS:
+            raise ValueError(f"invalid action #{idx}: unsupported op '{op}'")
+
+        if op != "create":
+            nid = act.get("id")
+            if not isinstance(nid, str) or not nid.strip():
+                raise ValueError(f"invalid action #{idx}: op '{op}' requires non-empty string id")
+
+        if op in {"set_item", "remove_item"}:
+            item_id = act.get("item_id")
+            if not isinstance(item_id, str) or not item_id.strip():
+                raise ValueError(f"invalid action #{idx}: op '{op}' requires item_id")
+
+        if "title" in act and act["title"] is not None:
+            if not isinstance(act["title"], str) or len(act["title"]) > 1000:
+                raise ValueError(f"invalid action #{idx}: op '{op}' title must be string <= 1000 chars")
+
+        if "text" in act and act["text"] is not None:
+            if not isinstance(act["text"], str) or len(act["text"]) > 20000:
+                raise ValueError(f"invalid action #{idx}: op '{op}' text must be string <= 20000 chars")
+
+        if "color" in act and act["color"] is not None:
+            c = act["color"]
+            if not isinstance(c, str) or c.lower() not in COLOR_MAP:
+                raise ValueError(f"invalid action #{idx}: op '{op}' invalid color '{c}'")
+
+        for lkey in ("labels", "labels_add", "labels_remove"):
+            if lkey in act and act[lkey] is not None:
+                lbls = act[lkey]
+                if not isinstance(lbls, list) or not all(isinstance(x, str) for x in lbls):
+                    raise ValueError(f"invalid action #{idx}: op '{op}' {lkey} must be list of strings")
+
+        if "items" in act and act["items"] is not None:
+            items = act["items"]
+            if not isinstance(items, list):
+                raise ValueError(f"invalid action #{idx}: op '{op}' items must be a list")
+            for j, it in enumerate(items):
+                if not isinstance(it, dict) or not isinstance(it.get("text"), str) or len(it["text"]) > 1000:
+                    raise ValueError(f"invalid action #{idx}: op '{op}' item #{j} text must be string <= 1000 chars")
+
+        if op == "set_item" and "text" in act and act["text"] is not None:
+            if not isinstance(act["text"], str) or len(act["text"]) > 1000:
+                raise ValueError(f"invalid action #{idx}: op '{op}' item text must be string <= 1000 chars")
+
+        normalized.append(dict(act))
+    return normalized
+
+
+def _get_or_create_label(keep: gkeepapi.Keep, name: str) -> Any:
+    lbl = keep.findLabel(name)
+    if lbl is None:
+        lbl = keep.createLabel(name)
+    return lbl
+
+
+def _apply_one(keep: gkeepapi.Keep, act: dict[str, Any]) -> Any:
+    op = act["op"]
+    if op == "create":
+        title = act.get("title") or ""
+        items = act.get("items")
+        if items:
+            pairs = [(it["text"], bool(it.get("checked", False))) for it in items]
+            note = keep.createList(title, pairs)
+        else:
+            note = keep.createNote(title, act.get("text") or "")
+        if "pinned" in act and act["pinned"] is not None:
+            note.pinned = bool(act["pinned"])
+        if "color" in act and act["color"] is not None:
+            note.color = gkeepapi.node.ColorValue[COLOR_MAP[act["color"].lower()]]
+        for lname in act.get("labels") or []:
+            note.labels.add(_get_or_create_label(keep, lname))
+        return note
+
+    note = keep.get(act["id"])
+    if note is None:
+        raise ValueError(f"note not found: {act['id']}")
+
+    if op == "update":
+        if "title" in act and act["title"] is not None:
+            note.title = act["title"]
+        if "text" in act and act["text"] is not None:
+            if isinstance(note, gkeepapi.node.List):
+                raise ValueError("cannot set text on a list note")
+            note.text = act["text"]
+        if "color" in act and act["color"] is not None:
+            note.color = gkeepapi.node.ColorValue[COLOR_MAP[act["color"].lower()]]
+        if "pinned" in act and act["pinned"] is not None:
+            note.pinned = bool(act["pinned"])
+        if "archived" in act and act["archived"] is not None:
+            note.archived = bool(act["archived"])
+        for lname in act.get("labels_add") or []:
+            note.labels.add(_get_or_create_label(keep, lname))
+        for lname in act.get("labels_remove") or []:
+            lbl = keep.findLabel(lname)
+            if lbl is not None:
+                note.labels.remove(lbl)
+        return note
+
+    if op == "add_items":
+        if not isinstance(note, gkeepapi.node.List):
+            raise ValueError("add_items requires a list note")
+        for it in act.get("items") or []:
+            note.add(it["text"], bool(it.get("checked", False)))
+        return note
+
+    if op in {"set_item", "remove_item"}:
+        if not isinstance(note, gkeepapi.node.List):
+            raise ValueError(f"{op} requires a list note")
+        target = next((it for it in note.items if it.id == act["item_id"]), None)
+        if target is None:
+            raise ValueError(f"item not found: {act['item_id']}")
+        if op == "set_item":
+            if "checked" in act and act["checked"] is not None:
+                target.checked = bool(act["checked"])
+            if "text" in act and act["text"] is not None:
+                target.text = act["text"]
+        else:
+            target.delete()
+        return note
+
+    if op == "trash":
+        note.trash()
+        return note
+
+    if op == "restore":
+        note.untrash()
+        return note
+
+    raise ValueError(f"unsupported op: {op}")
+
+
+def cmd_status(args: argparse.Namespace) -> None:
+    env = _read_env()
+    configured = bool(env.get("GKEEP_EMAIL") and env.get("GKEEP_MASTER_TOKEN"))
+    last_sync = None
+    if STATE_PATH.exists():
+        mtime = STATE_PATH.stat().st_mtime
+        last_sync = datetime.datetime.fromtimestamp(mtime, tz=datetime.timezone.utc).isoformat()
+    payload: dict[str, Any] = {
+        "ok": True,
+        "configured": configured,
+        "email": env.get("GKEEP_EMAIL") or None,
+        "lastSync": last_sync,
+        "version": getattr(gkeepapi, "__version__", "unknown"),
+    }
+    if args.check:
+        load_keep(sync=True)
+    _emit(payload, 0)
+
+
+def cmd_setup(args: argparse.Namespace) -> None:
+    body = _read_stdin_json()
+    device_id = secrets.token_hex(8)
+    if args.app_password:
+        app_pw = body.get("appPassword") or ""
+        _register_secret(app_pw)
+        if not app_pw:
+            _emit({"ok": False, "error": "กรุณาระบุ appPassword ทาง stdin"}, 1)
+        resp = gpsoauth.perform_master_login(args.email, app_pw, device_id)
+    else:
+        oauth_token = body.get("oauthToken") or ""
+        _register_secret(oauth_token)
+        if not oauth_token:
+            _emit({"ok": False, "error": "กรุณาระบุ oauthToken ทาง stdin"}, 1)
+        resp = gpsoauth.exchange_token(args.email, oauth_token, device_id)
+
+    token = resp.get("Token") if isinstance(resp, dict) else None
+    if not token:
+        err = resp.get("Error", "Unknown") if isinstance(resp, dict) else str(resp)
+        _emit(
+            {
+                "ok": False,
+                "error": f"แลก token ไม่สำเร็จ: {err}",
+                "hint": "ขอ oauth_token ใหม่จาก https://accounts.google.com/EmbeddedSetup (ใช้ได้ครั้งเดียวและหมดอายุเร็ว)",
+            },
+            1,
+        )
+
+    _write_env(args.email, token, device_id)
+    keep, _ = load_keep(sync=True)
+    notes = list(keep.all())
+    _emit({"ok": True, "email": args.email, "noteCount": len(notes)}, 0)
+
+
+def cmd_logout(_args: argparse.Namespace) -> None:
+    ENV_PATH.unlink(missing_ok=True)
+    STATE_PATH.unlink(missing_ok=True)
+    _emit({"ok": True}, 0)
+
+
+def cmd_list(args: argparse.Namespace) -> None:
+    keep, _ = load_keep(sync=True)
+    notes = list(keep.all())
+    view = args.view
+    if view == "notes":
+        notes = [n for n in notes if not n.trashed and not n.archived]
+    elif view == "archived":
+        notes = [n for n in notes if n.archived and not n.trashed]
+    elif view == "trashed":
+        notes = [n for n in notes if n.trashed]
+
+    if args.query:
+        q = args.query.lower()
+        notes = [
+            n
+            for n in notes
+            if q in (n.title or "").lower()
+            or q in (n.text or "").lower()
+            or any(q in (it.text or "").lower() for it in getattr(n, "items", []))
+        ]
+
+    if args.label:
+        notes = [n for n in notes if any(l.name == args.label for l in n.labels.all())]
+
+    notes.sort(
+        key=lambda n: (
+            bool(n.pinned),
+            n.timestamps.updated.timestamp() if n.timestamps.updated else 0.0,
+        ),
+        reverse=True,
+    )
+    notes = notes[: max(1, args.limit)]
+    _emit({"ok": True, "notes": [note_to_json(n) for n in notes]}, 0)
+
+
+def cmd_get(args: argparse.Namespace) -> None:
+    keep, _ = load_keep(sync=True)
+    note = keep.get(args.id)
+    if note is None:
+        _emit({"ok": False, "error": f"ไม่พบโน้ต id={args.id}"}, 1)
+    _emit({"ok": True, "note": note_to_json(note)}, 0)
+
+
+def cmd_labels(_args: argparse.Namespace) -> None:
+    keep, _ = load_keep(sync=True)
+    labels = [{"id": l.id, "name": l.name} for l in keep.labels()]
+    _emit({"ok": True, "labels": labels}, 0)
+
+
+def cmd_apply(args: argparse.Namespace) -> None:
+    body = _read_stdin_json()
+    try:
+        normalized = validate_actions(body.get("actions"))
+    except ValueError as exc:
+        _emit({"ok": False, "error": str(exc)}, 1)
+
+    if args.dry_run:
+        _emit({"ok": True, "dryRun": True, "actions": normalized}, 0)
+
+    keep, _ = load_keep(sync=True)
+    results: list[dict[str, Any]] = []
+    touched_notes: dict[str, Any] = {}
+
+    for act in normalized:
+        op = act["op"]
+        nid = act.get("id")
+        try:
+            note = _apply_one(keep, act)
+            touched_notes[note.id] = note
+            results.append({"op": op, "id": note.id, "ok": True})
+        except Exception as exc:
+            results.append({"op": op, "id": nid, "ok": False, "error": _redact(str(exc))})
+
+    keep.sync()
+    _save_state(keep)
+    _emit(
+        {
+            "ok": True,
+            "results": results,
+            "notes": [note_to_json(n) for n in touched_notes.values()],
+        },
+        0,
+    )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="gkeep", description="Google Keep JSON CLI")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_status = sub.add_parser("status")
+    p_status.add_argument("--check", action="store_true")
+    p_status.set_defaults(func=cmd_status)
+
+    p_setup = sub.add_parser("setup")
+    p_setup.add_argument("--email", required=True)
+    p_setup.add_argument("--app-password", action="store_true")
+    p_setup.set_defaults(func=cmd_setup)
+
+    p_logout = sub.add_parser("logout")
+    p_logout.set_defaults(func=cmd_logout)
+
+    p_list = sub.add_parser("list")
+    p_list.add_argument("--view", choices=["notes", "archived", "trashed", "all"], default="notes")
+    p_list.add_argument("--query", default=None)
+    p_list.add_argument("--label", default=None)
+    p_list.add_argument("--limit", type=int, default=500)
+    p_list.set_defaults(func=cmd_list)
+
+    p_get = sub.add_parser("get")
+    p_get.add_argument("--id", required=True)
+    p_get.set_defaults(func=cmd_get)
+
+    p_labels = sub.add_parser("labels")
+    p_labels.set_defaults(func=cmd_labels)
+
+    p_apply = sub.add_parser("apply")
+    p_apply.add_argument("--dry-run", action="store_true")
+    p_apply.set_defaults(func=cmd_apply)
+
+    try:
+        args = parser.parse_args()
+        args.func(args)
+    except SystemExit:
+        raise
+    except Exception as exc:
+        msg = _redact(str(exc))
+        _emit({"ok": False, "error": f"{type(exc).__name__}: {msg}"}, 1)
+
+
+if __name__ == "__main__":
+    main()

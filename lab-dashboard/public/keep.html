@@ -1,0 +1,1158 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Google Keep · โน้ตและเช็กลิสต์ — Homelab</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --canvas: #080b11;
+      --bench: #10151f;
+      --well: #161d2b;
+      --well-hover: #1d2638;
+      --border: rgba(255, 255, 255, 0.09);
+      --border-strong: rgba(255, 255, 255, 0.18);
+      --ink: #eef2f6;
+      --ink-2: #b9c2cf;
+      --muted: #7f8b9c;
+      --star: #f6c453;
+      --star-soft: rgba(246, 196, 83, 0.14);
+      --cyan: #38bdf8;
+      --cyan-soft: rgba(56, 189, 248, 0.14);
+      --coral: #fb7185;
+      --coral-soft: rgba(251, 113, 133, 0.14);
+      --green: #34d399;
+      --sans: "Noto Sans Thai", system-ui, -apple-system, "Segoe UI", sans-serif;
+      --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+      --radius: 12px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; background: var(--canvas); color: var(--ink); font-family: var(--sans); font-size: 14px; line-height: 1.45; }
+    button, input, select, textarea { font-family: inherit; color: inherit; }
+
+    body {
+      background:
+        radial-gradient(900px 420px at 14% -8%, rgba(246, 196, 83, 0.07), transparent 60%),
+        radial-gradient(800px 460px at 92% 4%, rgba(56, 189, 248, 0.06), transparent 62%),
+        var(--canvas);
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+    }
+
+    .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+    .hidden { display: none !important; }
+
+    /* Top Bar */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding: 12px 20px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(16, 21, 31, 0.88);
+      backdrop-filter: blur(12px);
+      position: sticky;
+      top: 0;
+      z-index: 30;
+    }
+    .brand { display: flex; align-items: center; gap: 11px; }
+    .star-emblem {
+      width: 34px; height: 34px; border-radius: 10px;
+      display: grid; place-items: center;
+      background: radial-gradient(circle at 35% 35%, #fff7d6 0%, #f6c453 48%, #b45309 100%);
+      color: #080b11; font-size: 18px; font-weight: 900;
+      box-shadow: 0 0 18px rgba(246, 196, 83, 0.35);
+      flex: none;
+    }
+    .brand h1 { font-size: 16.5px; font-weight: 700; letter-spacing: -0.01em; }
+    .brand p { font-size: 12px; color: var(--muted); }
+    .top-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+    .status-pill {
+      display: inline-flex; align-items: center; gap: 7px;
+      padding: 5px 11px; border-radius: 999px;
+      background: var(--well); border: 1px solid var(--border);
+      font-size: 12px; color: var(--ink-2);
+    }
+    .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); flex: none; }
+    .status-dot.warn { background: var(--star); }
+
+    .btn-link, .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 7px 13px; border-radius: 9px;
+      border: 1px solid var(--border-strong);
+      background: var(--well); color: var(--ink);
+      font-size: 12.5px; font-weight: 600;
+      text-decoration: none; cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, transform 0.1s;
+    }
+    .btn:hover:not(:disabled), .btn-link:hover { background: var(--well-hover); border-color: rgba(255, 255, 255, 0.3); }
+    .btn:active:not(:disabled) { transform: translateY(1px); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-star {
+      background: linear-gradient(135deg, #f6c453, #d97706);
+      color: #0b0e14; border-color: rgba(253, 230, 138, 0.6);
+    }
+    .btn-star:hover:not(:disabled) { background: linear-gradient(135deg, #fde68a, #f59e0b); color: #0b0e14; }
+    .btn-danger {
+      background: var(--coral-soft); color: var(--coral);
+      border-color: rgba(251, 113, 133, 0.35);
+    }
+    .btn-danger:hover:not(:disabled) { background: rgba(251, 113, 133, 0.24); }
+    .btn-sm { padding: 4px 9px; font-size: 11.5px; border-radius: 7px; }
+
+    .container {
+      width: 100%;
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 18px 20px 60px;
+      flex: 1;
+    }
+
+    /* Setup Panel */
+    .setup-card {
+      max-width: 640px;
+      margin: 28px auto;
+      background: var(--bench);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius);
+      padding: 22px;
+      box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+    }
+    .setup-card h2 { font-size: 18px; margin-bottom: 8px; }
+    .warn-box {
+      background: var(--star-soft);
+      border: 1px solid rgba(246, 196, 83, 0.35);
+      color: #fde68a;
+      border-radius: 9px;
+      padding: 10px 12px;
+      font-size: 12.5px;
+      margin-bottom: 16px;
+    }
+    .steps-list {
+      margin: 0 0 18px 18px;
+      color: var(--ink-2);
+      font-size: 13px;
+      display: grid;
+      gap: 7px;
+    }
+    .steps-list a { color: var(--cyan); }
+    .field { display: grid; gap: 6px; margin-bottom: 12px; }
+    .field label { font-size: 12.5px; color: var(--ink-2); font-weight: 600; }
+    .input, .select, .textarea {
+      width: 100%;
+      background: var(--well);
+      border: 1px solid var(--border-strong);
+      border-radius: 9px;
+      padding: 9px 12px;
+      font-size: 13.5px;
+      color: var(--ink);
+      outline: none;
+    }
+    .input:focus, .select:focus, .textarea:focus { border-color: var(--star); }
+    .textarea { resize: vertical; min-height: 74px; }
+
+    .error-box {
+      margin-top: 10px;
+      background: var(--coral-soft);
+      border: 1px solid rgba(251, 113, 133, 0.35);
+      color: #fecdd3;
+      border-radius: 9px;
+      padding: 9px 12px;
+      font-size: 12.5px;
+      white-space: pre-wrap;
+    }
+
+    /* Controls Bar */
+    .controls-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    .search-wrap { flex: 1 1 240px; min-width: 200px; }
+    .tabs {
+      display: inline-flex;
+      background: var(--bench);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 3px;
+      gap: 3px;
+    }
+    .tab-btn {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      padding: 6px 12px;
+      border-radius: 7px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .tab-btn.active { background: var(--well-hover); color: var(--ink); }
+
+    /* Top Dual Panels: Create Note + AI Box */
+    .top-panels {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      margin-bottom: 20px;
+      align-items: start;
+    }
+    @media (max-width: 860px) {
+      .top-panels { grid-template-columns: 1fr; }
+    }
+
+    .panel-card {
+      background: var(--bench);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius);
+      padding: 14px;
+    }
+    .panel-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--ink-2);
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .create-collapsed {
+      width: 100%;
+      text-align: left;
+      background: var(--well);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 10px 13px;
+      color: var(--muted);
+      cursor: text;
+      font-size: 13.5px;
+    }
+    .row-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    /* AI Plan Preview */
+    .ai-plan-box {
+      margin-top: 12px;
+      background: var(--well);
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      padding: 12px;
+    }
+    .ai-reply {
+      font-size: 13.5px;
+      color: var(--ink);
+      white-space: pre-wrap;
+      margin-bottom: 10px;
+    }
+    .ai-actions-list {
+      display: grid;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+    .ai-action-item {
+      padding: 7px 10px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border);
+      font-size: 12.5px;
+      color: var(--ink-2);
+    }
+    .ai-action-item.danger {
+      background: var(--coral-soft);
+      border-color: rgba(251, 113, 133, 0.4);
+      color: #fecdd3;
+    }
+
+    /* Masonry Notes Grid */
+    .section-label {
+      font-size: 11.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin: 14px 0 10px;
+    }
+    .masonry {
+      column-count: 4;
+      column-gap: 14px;
+    }
+    @media (max-width: 1120px) { .masonry { column-count: 3; } }
+    @media (max-width: 800px) { .masonry { column-count: 2; } }
+    @media (max-width: 520px) { .masonry { column-count: 1; } }
+
+    .note-card {
+      break-inside: avoid;
+      margin-bottom: 14px;
+      border-radius: var(--radius);
+      border: 1px solid var(--border-strong);
+      background: var(--bench);
+      padding: 13px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      transition: border-color 0.15s, transform 0.12s;
+    }
+    .note-card:hover { border-color: rgba(255, 255, 255, 0.3); }
+
+    /* Keep 12 Colors (Dark Theme Muted Tints) */
+    .keep-color-DEFAULT { background: var(--bench); }
+    .keep-color-RED { background: #3b1820; border-color: rgba(251, 113, 133, 0.35); }
+    .keep-color-ORANGE { background: #3b2614; border-color: rgba(251, 146, 60, 0.35); }
+    .keep-color-YELLOW { background: #362f12; border-color: rgba(250, 204, 21, 0.35); }
+    .keep-color-GREEN { background: #143326; border-color: rgba(52, 211, 153, 0.35); }
+    .keep-color-TEAL { background: #133136; border-color: rgba(45, 212, 191, 0.35); }
+    .keep-color-BLUE { background: #162840; border-color: rgba(56, 189, 248, 0.35); }
+    .keep-color-DARK_BLUE { background: #171f3b; border-color: rgba(129, 140, 248, 0.35); }
+    .keep-color-PURPLE { background: #2c1b3d; border-color: rgba(192, 132, 252, 0.35); }
+    .keep-color-PINK { background: #3b1b32; border-color: rgba(244, 114, 182, 0.35); }
+    .keep-color-BROWN { background: #2e221b; border-color: rgba(180, 130, 95, 0.35); }
+    .keep-color-GRAY { background: #1e2430; border-color: rgba(148, 163, 184, 0.35); }
+
+    .note-title { font-size: 14.5px; font-weight: 700; word-break: break-word; }
+    .note-text { font-size: 13px; color: var(--ink-2); white-space: pre-wrap; word-break: break-word; }
+    .note-items { display: grid; gap: 5px; }
+    .note-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 7px;
+      font-size: 13px;
+      color: var(--ink-2);
+      cursor: pointer;
+    }
+    .note-item input[type="checkbox"] { margin-top: 3px; accent-color: var(--star); cursor: pointer; }
+    .note-item.checked span { text-decoration: line-through; color: var(--muted); }
+
+    .chips { display: flex; flex-wrap: wrap; gap: 5px; }
+    .chip {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid var(--border);
+      color: var(--ink-2);
+    }
+
+    .note-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-top: 4px;
+      padding-top: 8px;
+      border-top: 1px solid rgba(255, 255, 255, 0.07);
+    }
+    .color-select {
+      background: var(--well);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 2px 6px;
+      font-size: 11px;
+      color: var(--ink-2);
+    }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(4, 6, 10, 0.75);
+      backdrop-filter: blur(4px);
+      display: grid;
+      place-items: center;
+      padding: 16px;
+      z-index: 50;
+    }
+    .modal-card {
+      width: 100%;
+      max-width: 560px;
+      max-height: 90vh;
+      overflow-y: auto;
+      background: var(--bench);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius);
+      padding: 18px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+    }
+    .modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+    .edit-item-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 6px;
+    }
+
+    /* Spinner & Toast */
+    .spinner {
+      width: 15px; height: 15px;
+      border: 2px solid rgba(255, 255, 255, 0.2);
+      border-top-color: var(--star);
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+      display: inline-block;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background: var(--well-hover);
+      border: 1px solid var(--border-strong);
+      color: var(--ink);
+      padding: 10px 14px;
+      border-radius: 10px;
+      font-size: 13px;
+      z-index: 60;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+    }
+    .empty-state {
+      text-align: center;
+      padding: 40px 16px;
+      color: var(--muted);
+      border: 1px dashed var(--border);
+      border-radius: var(--radius);
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="star-emblem">📝</div>
+      <div>
+        <h1>Google Keep · Homelab</h1>
+        <p id="accountSubtitle">กำลังตรวจสอบสถานะ...</p>
+      </div>
+    </div>
+    <div class="top-right">
+      <span class="status-pill">
+        <span class="status-dot" id="syncDot"></span>
+        <span id="lastSyncText">ยังไม่ซิงค์</span>
+      </span>
+      <button class="btn hidden" id="logoutBtn" type="button">ออกจากระบบ</button>
+      <a class="btn-link" href="/">← กลับ Dashboard</a>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Setup Panel -->
+    <section id="setupSection" class="setup-card hidden">
+      <h2>เชื่อมต่อ Google Keep</h2>
+      <div class="warn-box">
+        ⚠️ <strong>หมายเหตุ:</strong> ระบบนี้ใช้ <code>gkeepapi</code> (API ไม่เป็นทางการสำหรับบัญชีส่วนตัว @gmail.com) อาจหยุดทำงานได้หาก Google เปลี่ยนระบบ และ <code>oauth_token</code> / master token จะถูกเก็บเฉพาะในเครื่อง <code>homelab</code> เท่านั้น
+      </div>
+      <ol class="steps-list">
+        <li>เปิดหน้า <a href="https://accounts.google.com/EmbeddedSetup" target="_blank" rel="noopener noreferrer">https://accounts.google.com/EmbeddedSetup</a></li>
+        <li>ล็อกอินด้วยบัญชี <strong>asri.utcc@gmail.com</strong> แล้วกด <strong>I agree</strong> (หน้าอาจหมุนค้าง ไม่เป็นไร)</li>
+        <li>เปิด DevTools → <strong>Application</strong> → <strong>Cookies</strong> → <code>accounts.google.com</code> → คัดลอกค่า <code>oauth_token</code></li>
+        <li>วางค่าลงในช่องด้านล่างแล้วกดเชื่อมต่อ</li>
+      </ol>
+      <form id="setupForm">
+        <div class="field">
+          <label for="setupEmail">อีเมล Google</label>
+          <input class="input" id="setupEmail" type="email" value="asri.utcc@gmail.com" required />
+        </div>
+        <div class="field">
+          <label for="setupToken">oauth_token</label>
+          <input class="input mono" id="setupToken" type="password" placeholder="oauth2_4/..." required />
+        </div>
+        <button class="btn btn-star" id="setupSubmitBtn" type="submit">เชื่อมต่อ Google Keep</button>
+      </form>
+      <div id="setupError" class="error-box hidden"></div>
+    </section>
+
+    <!-- Main Workspace -->
+    <section id="workspaceSection" class="hidden">
+      <div class="controls-bar">
+        <div class="search-wrap">
+          <input class="input" id="searchInput" type="search" placeholder="ค้นหาโน้ต..." />
+        </div>
+        <div class="tabs" role="tablist">
+          <button class="tab-btn active" data-view="notes" type="button">โน้ต</button>
+          <button class="tab-btn" data-view="archived" type="button">เก็บถาวร</button>
+          <button class="tab-btn" data-view="trashed" type="button">ถังขยะ</button>
+        </div>
+        <select class="select" id="labelFilter" style="width:auto; min-width:140px;">
+          <option value="">ทุกป้ายกำกับ</option>
+        </select>
+        <button class="btn" id="refreshBtn" type="button">↻ รีเฟรช</button>
+      </div>
+
+      <div class="top-panels">
+        <!-- Create Note Panel -->
+        <div class="panel-card">
+          <div class="panel-title">
+            <span>สร้างโน้ตใหม่</span>
+            <button class="btn btn-sm hidden" id="toggleCreateModeBtn" type="button">สลับเป็นเช็กลิสต์</button>
+          </div>
+          <button class="create-collapsed" id="createCollapsedBtn" type="button">จดโน้ต...</button>
+          <div id="createExpanded" class="hidden">
+            <div class="field">
+              <input class="input" id="createTitle" type="text" placeholder="หัวข้อ (ไม่บังคับ)" />
+            </div>
+            <div class="field" id="createTextWrap">
+              <textarea class="textarea" id="createText" placeholder="เขียนโน้ต..."></textarea>
+            </div>
+            <div class="field hidden" id="createItemsWrap">
+              <textarea class="textarea" id="createItems" placeholder="รายการเช็กลิสต์ (บรรทัดละ 1 รายการ)"></textarea>
+            </div>
+            <div class="field">
+              <input class="input" id="createLabels" type="text" placeholder="ป้ายกำกับ คั่นด้วย comma เช่น งาน, ส่วนตัว" />
+            </div>
+            <div class="row-actions">
+              <select class="select" id="createColor" style="width:auto;"></select>
+              <div style="display:flex; gap:8px;">
+                <button class="btn" id="cancelCreateBtn" type="button">ยกเลิก</button>
+                <button class="btn btn-star" id="saveCreateBtn" type="button">บันทึกโน้ต</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- AI Box -->
+        <div class="panel-card">
+          <div class="panel-title">
+            <span>🤖 สั่ง AI จัดการโน้ต</span>
+            <span id="aiSpinner" class="hidden"><span class="spinner"></span> กำลังคิดแผน (อาจใช้เวลา 1–2 นาที)...</span>
+          </div>
+          <textarea class="textarea" id="aiPromptInput" placeholder="เช่น: สร้างลิสต์ซื้อของ นม ไข่ ขนมปัง / ย้ายโน้ตประชุมเก่าเข้าเก็บถาวร / ลบโน้ตที่ว่างเปล่า"></textarea>
+          <div class="row-actions">
+            <span style="font-size:11.5px; color:var(--muted);">AI จะสร้างแผนให้ตรวจสอบก่อน ไม่แก้ไขโน้ตอัตโนมัติ</span>
+            <button class="btn btn-star" id="aiPlanBtn" type="button">ให้ AI วางแผน</button>
+          </div>
+          <div id="aiError" class="error-box hidden"></div>
+          <div id="aiPlanBox" class="ai-plan-box hidden">
+            <div id="aiReplyText" class="ai-reply"></div>
+            <div id="aiActionsList" class="ai-actions-list"></div>
+            <div style="display:flex; gap:8px; justify-content:flex-end;">
+              <button class="btn" id="aiCancelBtn" type="button">ยกเลิก</button>
+              <button class="btn btn-star hidden" id="aiConfirmBtn" type="button">ยืนยันทำตามนี้</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="notesError" class="error-box hidden"></div>
+      <div id="pinnedSection" class="hidden">
+        <div class="section-label">ปักหมุด</div>
+        <div id="pinnedGrid" class="masonry"></div>
+      </div>
+      <div id="othersSection">
+        <div class="section-label hidden" id="othersLabel">อื่นๆ</div>
+        <div id="notesGrid" class="masonry"></div>
+      </div>
+      <div id="emptyState" class="empty-state hidden">ไม่พบโน้ตในมุมมองนี้</div>
+    </section>
+  </main>
+
+  <!-- Edit Modal -->
+  <div id="editModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 style="font-size:16px;">แก้ไขโน้ต</h3>
+        <button class="btn btn-sm" id="closeModalBtn" type="button">✕</button>
+      </div>
+      <div class="field">
+        <label for="editTitle">หัวข้อ</label>
+        <input class="input" id="editTitle" type="text" />
+      </div>
+      <div class="field" id="editTextWrap">
+        <label for="editText">เนื้อหา</label>
+        <textarea class="textarea" id="editText" rows="5"></textarea>
+      </div>
+      <div class="field hidden" id="editItemsWrap">
+        <label>รายการเช็กลิสต์</label>
+        <div id="editItemsContainer"></div>
+        <button class="btn btn-sm" id="addEditItemBtn" type="button" style="width:fit-content; margin-top:4px;">+ เพิ่มรายการ</button>
+      </div>
+      <div class="field">
+        <label for="editLabels">ป้ายกำกับ (คั่นด้วย comma)</label>
+        <input class="input" id="editLabels" type="text" />
+      </div>
+      <div class="row-actions">
+        <button class="btn" id="cancelEditBtn" type="button">ยกเลิก</button>
+        <button class="btn btn-star" id="saveEditBtn" type="button">บันทึกการแก้ไข</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script>
+    const KEEP_COLORS = [
+      { value: 'DEFAULT', label: 'สีปกติ' },
+      { value: 'RED', label: 'แดง' },
+      { value: 'ORANGE', label: 'ส้ม' },
+      { value: 'YELLOW', label: 'เหลือง' },
+      { value: 'GREEN', label: 'เขียว' },
+      { value: 'TEAL', label: 'ฟ้าอมเขียว' },
+      { value: 'BLUE', label: 'น้ำเงิน' },
+      { value: 'DARK_BLUE', label: 'น้ำเงินเข้ม' },
+      { value: 'PURPLE', label: 'ม่วง' },
+      { value: 'PINK', label: 'ชมพู' },
+      { value: 'BROWN', label: 'น้ำตาล' },
+      { value: 'GRAY', label: 'เทา' }
+    ];
+
+    const state = {
+      view: 'notes',
+      query: '',
+      label: '',
+      notes: [],
+      labels: [],
+      createIsList: false,
+      aiActions: [],
+      editingNote: null,
+      editRemovedItemIds: []
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function showToast(msg) {
+      const el = $('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => el.classList.add('hidden'), 2600);
+    }
+
+    function showError(elId, msg) {
+      const el = $(elId);
+      if (!msg) {
+        el.textContent = '';
+        el.classList.add('hidden');
+        return;
+      }
+      el.textContent = msg;
+      el.classList.remove('hidden');
+    }
+
+    function populateColorSelect(selectEl, selected) {
+      selectEl.innerHTML = '';
+      KEEP_COLORS.forEach((c) => {
+        const opt = document.createElement('option');
+        opt.value = c.value;
+        opt.textContent = c.label;
+        if ((selected || 'DEFAULT').toUpperCase() === c.value) opt.selected = true;
+        selectEl.appendChild(opt);
+      });
+    }
+
+    async function apiFetch(url, options = {}) {
+      const res = await fetch(url, {
+        headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+        ...options
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 409 && data.needsSetup) {
+        switchToSetup(data.error || 'กรุณาเชื่อมต่อ Google Keep ก่อนใช้งาน');
+        const err = new Error(data.error || 'needsSetup');
+        err.needsSetup = true;
+        throw err;
+      }
+      if (!res.ok || data.ok === false) {
+        const msg = [data.error || ('HTTP ' + res.status), data.hint].filter(Boolean).join('\n');
+        throw new Error(msg);
+      }
+      return data;
+    }
+
+    function switchToSetup(hintMsg) {
+      $('setupSection').classList.remove('hidden');
+      $('workspaceSection').classList.add('hidden');
+      $('logoutBtn').classList.add('hidden');
+      $('accountSubtitle').textContent = 'ยังไม่ได้เชื่อมต่อบัญชี Google Keep';
+      $('syncDot').classList.add('warn');
+      $('lastSyncText').textContent = 'ยังไม่ตั้งค่า';
+      if (hintMsg) showError('setupError', hintMsg);
+    }
+
+    function switchToWorkspace(email, lastSync) {
+      $('setupSection').classList.add('hidden');
+      $('workspaceSection').classList.remove('hidden');
+      $('logoutBtn').classList.remove('hidden');
+      $('accountSubtitle').textContent = email ? ('บัญชี: ' + email) : 'เชื่อมต่อแล้ว';
+      $('syncDot').classList.remove('warn');
+      $('lastSyncText').textContent = lastSync ? ('ซิงค์ล่าสุด: ' + new Date(lastSync).toLocaleString('th-TH')) : 'พร้อมใช้งาน';
+    }
+
+    async function loadStatus() {
+      try {
+        const data = await apiFetch('/api/keep/status');
+        if (!data.configured) {
+          switchToSetup();
+          return;
+        }
+        switchToWorkspace(data.email, data.lastSync);
+        await Promise.all([loadLabels(), loadNotes()]);
+      } catch (err) {
+        if (!err.needsSetup) switchToSetup(err.message);
+      }
+    }
+
+    async function loadLabels() {
+      try {
+        const data = await apiFetch('/api/keep/labels');
+        state.labels = data.labels || [];
+        const sel = $('labelFilter');
+        const current = state.label;
+        sel.innerHTML = '<option value="">ทุกป้ายกำกับ</option>';
+        state.labels.forEach((lb) => {
+          const opt = document.createElement('option');
+          opt.value = lb.name;
+          opt.textContent = lb.name;
+          if (lb.name === current) opt.selected = true;
+          sel.appendChild(opt);
+        });
+      } catch (_) {}
+    }
+
+    async function loadNotes() {
+      showError('notesError', '');
+      const params = new URLSearchParams({ view: state.view });
+      if (state.query) params.set('q', state.query);
+      if (state.label) params.set('label', state.label);
+      try {
+        const data = await apiFetch('/api/keep/notes?' + params.toString());
+        state.notes = data.notes || [];
+        renderNotes();
+      } catch (err) {
+        if (!err.needsSetup) showError('notesError', err.message);
+      }
+    }
+
+    async function applyActions(actions, toastMsg) {
+      const data = await apiFetch('/api/keep/apply', {
+        method: 'POST',
+        body: JSON.stringify({ actions })
+      });
+      if (toastMsg) showToast(toastMsg);
+      await Promise.all([loadLabels(), loadNotes()]);
+      return data;
+    }
+
+    function createNoteCard(note) {
+      const card = document.createElement('article');
+      const colorKey = (note.color || 'DEFAULT').toUpperCase();
+      card.className = 'note-card keep-color-' + colorKey;
+
+      if (note.title) {
+        const h = document.createElement('div');
+        h.className = 'note-title';
+        h.textContent = note.title;
+        card.appendChild(h);
+      }
+
+      if (note.type === 'list' && Array.isArray(note.items)) {
+        const list = document.createElement('div');
+        list.className = 'note-items';
+        note.items.forEach((item) => {
+          const row = document.createElement('label');
+          row.className = 'note-item' + (item.checked ? ' checked' : '');
+          const cb = document.createElement('input');
+          cb.type = 'checkbox';
+          cb.checked = !!item.checked;
+          cb.addEventListener('change', async () => {
+            try {
+              await applyActions([{ op: 'set_item', id: note.id, item_id: item.id, checked: cb.checked }], 'อัปเดตรายการแล้ว');
+            } catch (err) {
+              cb.checked = !cb.checked;
+              showError('notesError', err.message);
+            }
+          });
+          const span = document.createElement('span');
+          span.textContent = item.text || '';
+          row.appendChild(cb);
+          row.appendChild(span);
+          list.appendChild(row);
+        });
+        card.appendChild(list);
+      } else if (note.text) {
+        const p = document.createElement('div');
+        p.className = 'note-text';
+        p.textContent = note.text;
+        card.appendChild(p);
+      }
+
+      if (Array.isArray(note.labels) && note.labels.length) {
+        const chips = document.createElement('div');
+        chips.className = 'chips';
+        note.labels.forEach((lb) => {
+          const chip = document.createElement('span');
+          chip.className = 'chip';
+          chip.textContent = lb;
+          chips.appendChild(chip);
+        });
+        card.appendChild(chips);
+      }
+
+      const bar = document.createElement('div');
+      bar.className = 'note-toolbar';
+
+      if (state.view === 'trashed') {
+        const restoreBtn = document.createElement('button');
+        restoreBtn.className = 'btn btn-sm btn-star';
+        restoreBtn.type = 'button';
+        restoreBtn.textContent = 'กู้คืน';
+        restoreBtn.addEventListener('click', () => applyActions([{ op: 'restore', id: note.id }], 'กู้คืนโน้ตแล้ว'));
+        bar.appendChild(restoreBtn);
+      } else {
+        const pinBtn = document.createElement('button');
+        pinBtn.className = 'btn btn-sm';
+        pinBtn.type = 'button';
+        pinBtn.textContent = note.pinned ? 'เลิกปัก' : 'ปักหมุด';
+        pinBtn.addEventListener('click', () => applyActions([{ op: 'update', id: note.id, pinned: !note.pinned }], 'อัปเดตหมุดแล้ว'));
+        bar.appendChild(pinBtn);
+
+        const archBtn = document.createElement('button');
+        archBtn.className = 'btn btn-sm';
+        archBtn.type = 'button';
+        archBtn.textContent = note.archived ? 'นำออก' : 'เก็บถาวร';
+        archBtn.addEventListener('click', () => applyActions([{ op: 'update', id: note.id, archived: !note.archived }], 'อัปเดตสถานะแล้ว'));
+        bar.appendChild(archBtn);
+
+        const colorSel = document.createElement('select');
+        colorSel.className = 'color-select';
+        populateColorSelect(colorSel, colorKey);
+        colorSel.addEventListener('change', () => applyActions([{ op: 'update', id: note.id, color: colorSel.value }], 'เปลี่ยนสีแล้ว'));
+        bar.appendChild(colorSel);
+
+        const editBtn = document.createElement('button');
+        editBtn.className = 'btn btn-sm';
+        editBtn.type = 'button';
+        editBtn.textContent = 'แก้ไข';
+        editBtn.addEventListener('click', () => openEditModal(note));
+        bar.appendChild(editBtn);
+
+        const trashBtn = document.createElement('button');
+        trashBtn.className = 'btn btn-sm btn-danger';
+        trashBtn.type = 'button';
+        trashBtn.textContent = 'ทิ้ง';
+        trashBtn.addEventListener('click', () => {
+          if (!confirm('ย้ายโน้ตนี้ลงถังขยะใช่หรือไม่?')) return;
+          applyActions([{ op: 'trash', id: note.id }], 'ย้ายลงถังขยะแล้ว');
+        });
+        bar.appendChild(trashBtn);
+      }
+
+      card.appendChild(bar);
+      return card;
+    }
+
+    function renderNotes() {
+      const pinned = state.notes.filter((n) => n.pinned);
+      const others = state.notes.filter((n) => !n.pinned);
+      const pinnedGrid = $('pinnedGrid');
+      const notesGrid = $('notesGrid');
+      pinnedGrid.innerHTML = '';
+      notesGrid.innerHTML = '';
+
+      if (pinned.length) {
+        $('pinnedSection').classList.remove('hidden');
+        $('othersLabel').classList.toggle('hidden', others.length === 0);
+        pinned.forEach((n) => pinnedGrid.appendChild(createNoteCard(n)));
+      } else {
+        $('pinnedSection').classList.add('hidden');
+        $('othersLabel').classList.add('hidden');
+      }
+
+      others.forEach((n) => notesGrid.appendChild(createNoteCard(n)));
+      $('emptyState').classList.toggle('hidden', state.notes.length > 0);
+    }
+
+    function openEditModal(note) {
+      state.editingNote = note;
+      state.editRemovedItemIds = [];
+      $('editTitle').value = note.title || '';
+      $('editLabels').value = (note.labels || []).join(', ');
+
+      if (note.type === 'list') {
+        $('editTextWrap').classList.add('hidden');
+        $('editItemsWrap').classList.remove('hidden');
+        const container = $('editItemsContainer');
+        container.innerHTML = '';
+        (note.items || []).forEach((it) => addEditItemRow(it.id, it.text, it.checked));
+      } else {
+        $('editTextWrap').classList.remove('hidden');
+        $('editItemsWrap').classList.add('hidden');
+        $('editText').value = note.text || '';
+      }
+      $('editModal').classList.remove('hidden');
+    }
+
+    function addEditItemRow(itemId, text, checked) {
+      const row = document.createElement('div');
+      row.className = 'edit-item-row';
+      row.dataset.itemId = itemId || '';
+      row.dataset.origText = text || '';
+
+      const input = document.createElement('input');
+      input.className = 'input';
+      input.type = 'text';
+      input.value = text || '';
+      input.placeholder = 'ข้อความรายการ...';
+
+      const delBtn = document.createElement('button');
+      delBtn.className = 'btn btn-sm btn-danger';
+      delBtn.type = 'button';
+      delBtn.textContent = 'ลบ';
+      delBtn.addEventListener('click', () => {
+        if (row.dataset.itemId) state.editRemovedItemIds.push(row.dataset.itemId);
+        row.remove();
+      });
+
+      row.appendChild(input);
+      row.appendChild(delBtn);
+      $('editItemsContainer').appendChild(row);
+    }
+
+    function closeEditModal() {
+      state.editingNote = null;
+      $('editModal').classList.add('hidden');
+    }
+
+    function describeAiAction(act) {
+      const note = state.notes.find((n) => n.id === act.id);
+      const targetName = note ? (note.title || '(ไม่มีหัวข้อ)') : (act.id || '');
+      if (act.op === 'create') return 'สร้างโน้ตใหม่: ' + (act.title || '(ไม่มีหัวข้อ)');
+      if (act.op === 'trash') return 'ทิ้งลงถังขยะ: ' + targetName;
+      if (act.op === 'restore') return 'กู้คืนจากถังขยะ: ' + targetName;
+      if (act.op === 'update') return 'แก้ไขโน้ต: ' + targetName;
+      if (act.op === 'add_items') return 'เพิ่มรายการใน: ' + targetName;
+      if (act.op === 'set_item') return 'อัปเดตรายการใน: ' + targetName;
+      if (act.op === 'remove_item') return 'ลบรายการใน: ' + targetName;
+      return act.op + ' ' + targetName;
+    }
+
+    // Event bindings
+    populateColorSelect($('createColor'), 'DEFAULT');
+
+    $('setupForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      showError('setupError', '');
+      const btn = $('setupSubmitBtn');
+      btn.disabled = true;
+      try {
+        await apiFetch('/api/keep/setup', {
+          method: 'POST',
+          body: JSON.stringify({
+            email: $('setupEmail').value.trim(),
+            oauthToken: $('setupToken').value.trim()
+          })
+        });
+        $('setupToken').value = '';
+        showToast('เชื่อมต่อ Google Keep สำเร็จ');
+        await loadStatus();
+      } catch (err) {
+        showError('setupError', err.message);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    $('logoutBtn').addEventListener('click', async () => {
+      if (!confirm('ต้องการล้างการเชื่อมต่อ Google Keep ออกจากเครื่องนี้ใช่หรือไม่?')) return;
+      await apiFetch('/api/keep/logout', { method: 'POST', body: '{}' }).catch(() => {});
+      switchToSetup();
+    });
+
+    let searchTimer = null;
+    $('searchInput').addEventListener('input', (e) => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => {
+        state.query = e.target.value.trim();
+        loadNotes();
+      }, 300);
+    });
+
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        state.view = btn.dataset.view;
+        loadNotes();
+      });
+    });
+
+    $('labelFilter').addEventListener('change', (e) => {
+      state.label = e.target.value;
+      loadNotes();
+    });
+
+    $('refreshBtn').addEventListener('click', () => loadNotes());
+
+    // Create note UI
+    $('createCollapsedBtn').addEventListener('click', () => {
+      $('createCollapsedBtn').classList.add('hidden');
+      $('createExpanded').classList.remove('hidden');
+      $('toggleCreateModeBtn').classList.remove('hidden');
+      $('createTitle').focus();
+    });
+
+    $('toggleCreateModeBtn').addEventListener('click', () => {
+      state.createIsList = !state.createIsList;
+      $('createTextWrap').classList.toggle('hidden', state.createIsList);
+      $('createItemsWrap').classList.toggle('hidden', !state.createIsList);
+      $('toggleCreateModeBtn').textContent = state.createIsList ? 'สลับเป็นโน้ตข้อความ' : 'สลับเป็นเช็กลิสต์';
+    });
+
+    $('cancelCreateBtn').addEventListener('click', () => {
+      $('createCollapsedBtn').classList.remove('hidden');
+      $('createExpanded').classList.add('hidden');
+      $('toggleCreateModeBtn').classList.add('hidden');
+      $('createTitle').value = '';
+      $('createText').value = '';
+      $('createItems').value = '';
+      $('createLabels').value = '';
+    });
+
+    $('saveCreateBtn').addEventListener('click', async () => {
+      const title = $('createTitle').value.trim();
+      const labels = $('createLabels').value.split(',').map((s) => s.trim()).filter(Boolean);
+      const color = $('createColor').value;
+      const action = { op: 'create', title, labels, color };
+      if (state.createIsList) {
+        action.items = $('createItems').value.split('\n').map((s) => s.trim()).filter(Boolean).map((text) => ({ text, checked: false }));
+      } else {
+        action.text = $('createText').value;
+      }
+      try {
+        await applyActions([action], 'สร้างโน้ตแล้ว');
+        $('cancelCreateBtn').click();
+      } catch (err) {
+        showError('notesError', err.message);
+      }
+    });
+
+    // Edit Modal UI
+    $('closeModalBtn').addEventListener('click', closeEditModal);
+    $('cancelEditBtn').addEventListener('click', closeEditModal);
+    $('addEditItemBtn').addEventListener('click', () => addEditItemRow('', '', false));
+
+    $('saveEditBtn').addEventListener('click', async () => {
+      const note = state.editingNote;
+      if (!note) return;
+      const actions = [];
+      const newTitle = $('editTitle').value.trim();
+      const newLabels = $('editLabels').value.split(',').map((s) => s.trim()).filter(Boolean);
+      const oldLabels = note.labels || [];
+      const labelsAdd = newLabels.filter((l) => !oldLabels.includes(l));
+      const labelsRemove = oldLabels.filter((l) => !newLabels.includes(l));
+
+      const updateAct = { op: 'update', id: note.id };
+      let hasUpdate = false;
+      if (newTitle !== (note.title || '')) { updateAct.title = newTitle; hasUpdate = true; }
+      if (note.type !== 'list' && $('editText').value !== (note.text || '')) { updateAct.text = $('editText').value; hasUpdate = true; }
+      if (labelsAdd.length) { updateAct.labels_add = labelsAdd; hasUpdate = true; }
+      if (labelsRemove.length) { updateAct.labels_remove = labelsRemove; hasUpdate = true; }
+      if (hasUpdate) actions.push(updateAct);
+
+      if (note.type === 'list') {
+        state.editRemovedItemIds.forEach((itemId) => actions.push({ op: 'remove_item', id: note.id, item_id: itemId }));
+        const addedItems = [];
+        document.querySelectorAll('#editItemsContainer .edit-item-row').forEach((row) => {
+          const val = row.querySelector('input').value.trim();
+          const itemId = row.dataset.itemId;
+          if (!val) return;
+          if (itemId) {
+            if (val !== row.dataset.origText) actions.push({ op: 'set_item', id: note.id, item_id: itemId, text: val });
+          } else {
+            addedItems.push({ text: val, checked: false });
+          }
+        });
+        if (addedItems.length) actions.push({ op: 'add_items', id: note.id, items: addedItems });
+      }
+
+      if (!actions.length) { closeEditModal(); return; }
+      try {
+        await applyActions(actions, 'บันทึกการแก้ไขแล้ว');
+        closeEditModal();
+      } catch (err) {
+        showError('notesError', err.message);
+      }
+    });
+
+    // AI Plan UI
+    $('aiPlanBtn').addEventListener('click', async () => {
+      const instruction = $('aiPromptInput').value.trim();
+      if (!instruction) return;
+      showError('aiError', '');
+      $('aiPlanBox').classList.add('hidden');
+      $('aiSpinner').classList.remove('hidden');
+      $('aiPlanBtn').disabled = true;
+      try {
+        const data = await apiFetch('/api/keep/ai/plan', {
+          method: 'POST',
+          body: JSON.stringify({ instruction })
+        });
+        state.aiActions = Array.isArray(data.actions) ? data.actions : [];
+        $('aiReplyText').textContent = data.reply || '';
+        const list = $('aiActionsList');
+        list.innerHTML = '';
+        state.aiActions.forEach((act) => {
+          const div = document.createElement('div');
+          div.className = 'ai-action-item' + (act.op === 'trash' ? ' danger' : '');
+          div.textContent = describeAiAction(act);
+          list.appendChild(div);
+        });
+        $('aiConfirmBtn').classList.toggle('hidden', state.aiActions.length === 0);
+        $('aiPlanBox').classList.remove('hidden');
+      } catch (err) {
+        showError('aiError', err.message);
+      } finally {
+        $('aiSpinner').classList.add('hidden');
+        $('aiPlanBtn').disabled = false;
+      }
+    });
+
+    $('aiCancelBtn').addEventListener('click', () => {
+      state.aiActions = [];
+      $('aiPlanBox').classList.add('hidden');
+    });
+
+    $('aiConfirmBtn').addEventListener('click', async () => {
+      if (!state.aiActions.length) return;
+      const btn = $('aiConfirmBtn');
+      btn.disabled = true;
+      try {
+        await applyActions(state.aiActions, 'ดำเนินการตามแผน AI แล้ว');
+        state.aiActions = [];
+        $('aiPlanBox').classList.add('hidden');
+        $('aiPromptInput').value = '';
+      } catch (err) {
+        showError('aiError', err.message);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    loadStatus();
+  </script>
+</body>
+</html>

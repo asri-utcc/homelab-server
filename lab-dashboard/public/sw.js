@@ -3,7 +3,7 @@
  * Supports offline asset caching & Web Push Notifications
  */
 
-const CACHE_NAME = 'homelab-pwa-v67';
+const CACHE_NAME = 'homelab-pwa-v68';
 const PRECACHE_ASSETS = [
   '/',
   '/index.html',

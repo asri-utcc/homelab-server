@@ -342,7 +342,11 @@
   let spinY = 0;
   let pointerPos = { x: 217, y: 290 };
   let isDraggingShot = false;
+  let isTouchAiming = false;
+  let isPlacingCueDrag = false;
+  let activePointerId = null;
   let dragStart = null;
+  let touchAimLastAngle = 0;
   let dragPowerPct = 0;
   let cueStrikeAnim = 0; // 0..1 follow-through
   let pocketAnims = []; // { x, y, type, progress }
@@ -564,20 +568,27 @@
         const w = game.players[game.winner];
         dom.sbStatusBanner.textContent = `จบเฟรม • ${w ? w.name : ''} ชนะ!`;
       } else if (game.phase === 'place_cue') {
-        dom.sbStatusBanner.textContent = 'คลิกวางลูกขาวในครึ่งวงกลม D เพื่อเริ่มแทง';
+        dom.sbStatusBanner.textContent = 'แตะหรือลากวางลูกขาวในเขต D แล้วกดยืนยัน (หรือเล็งต่อได้ทันที)';
       } else if (game.phase === 'shooting') {
         dom.sbStatusBanner.textContent = 'ลูกกำลังเคลื่อนที่...';
       } else if (game.mode === 'ai' && game.activePlayer === 1) {
         dom.sbStatusBanner.textContent = 'AI กำลังวิเคราะห์โต๊ะ...';
       } else {
-        dom.sbStatusBanner.textContent = `ตาของ ${game.players[game.activePlayer].name} • เล็งและดึงไม้คิวเพื่อแทง`;
+        dom.sbStatusBanner.textContent = `ตาของ ${game.players[game.activePlayer].name} • ลากบนโต๊ะเพื่อหมุนทิศทาง · ดึงไม้คิวหรือกดปุ่มแทง!`;
       }
     }
 
     if (dom.btnRepositionCue) {
-      const canPlace = game.phase === 'place_cue' && !(game.mode === 'ai' && game.activePlayer === 1);
-      setVisible(dom.btnRepositionCue, canPlace);
-      dom.btnRepositionCue.disabled = !canPlace;
+      const humanTurn = !(game.mode === 'ai' && game.activePlayer === 1) && !game.frameOver;
+      const canShow =
+        humanTurn &&
+        (game.phase === 'place_cue' ||
+          (game.phase === 'aim' && game.history.length === 0) ||
+          (game.phase === 'aim' && game.lastResolution && game.lastResolution.ballInHand));
+      setVisible(dom.btnRepositionCue, Boolean(canShow));
+      dom.btnRepositionCue.disabled = !canShow;
+      dom.btnRepositionCue.textContent =
+        game.phase === 'place_cue' ? '✅ ยืนยันจุดลูกขาว' : '🎯 ย้ายลูกขาวใน D';
     }
     if (dom.ctrlAiLevel) {
       dom.ctrlAiLevel.disabled = game.mode !== 'ai';
@@ -1025,6 +1036,25 @@
     ctx.arc(tipX, tipY, 2.8, 0, Math.PI * 2);
     ctx.fill();
 
+    // Subtle touch pull-handle ring on the cue shaft (for mobile/touch clarity)
+    if (!isDraggingShot && cueStrikeAnim <= 0 && !(game.mode === 'ai' && game.activePlayer === 1)) {
+      const gripX = cue.x - cos * (dist + 95);
+      const gripY = cue.y - sin * (dist + 95);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(245, 196, 81, 0.55)';
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.55)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(gripX, gripY, 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#f5c451';
+      ctx.beginPath();
+      ctx.arc(gripX, gripY, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
     // Power badge while dragging
     if (isDraggingShot && dragPowerPct > 2) {
       ctx.font = '600 13px system-ui, sans-serif';
@@ -1211,8 +1241,20 @@
     if (dom.btnRepositionCue) {
       dom.btnRepositionCue.addEventListener('click', () => {
         if (game.phase === 'place_cue') {
-          SE.placeCueBall(game, TABLE.baulkX - 36, TABLE.centerY);
+          const cue = game.balls.find((b) => b.type === 'cue' && !b.potted);
+          if (!cue || !SE.isValidCuePlacement(game, cue.x, cue.y)) {
+            SE.placeCueBall(game, TABLE.baulkX - 36, TABLE.centerY);
+          }
           SE.confirmCuePlacement(game);
+          updateHud();
+        } else if (
+          game.phase === 'aim' &&
+          (game.history.length === 0 || (game.lastResolution && game.lastResolution.ballInHand))
+        ) {
+          game.phase = 'place_cue';
+          const cue = game.balls.find((b) => b.type === 'cue' && !b.potted);
+          if (cue) pointerPos = { x: cue.x, y: cue.y };
+          showToast('แตะหรือลากลูกขาวไปยังจุดที่ต้องการในครึ่งวงกลม D', 'info');
           updateHud();
         }
       });
@@ -1233,12 +1275,52 @@
       });
     }
 
-    // Fine aim buttons
+    // Fine aim buttons (tap for 0.15° step + press-and-hold for smooth continuous fine rotation on mobile)
+    const normalizeAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
     const stepDeg = (deg) => {
-      aimAngle += (deg * Math.PI) / 180;
+      aimAngle = normalizeAngle(aimAngle + (deg * Math.PI) / 180);
     };
-    if (dom.btnFineLeft) dom.btnFineLeft.addEventListener('click', () => stepDeg(-0.15));
-    if (dom.btnFineRight) dom.btnFineRight.addEventListener('click', () => stepDeg(0.15));
+    const bindHoldFineButton = (btn, dir) => {
+      if (!btn) return;
+      let holdDelay = null;
+      let holdInterval = null;
+      let didHold = false;
+
+      const clearHold = () => {
+        if (holdDelay) {
+          clearTimeout(holdDelay);
+          holdDelay = null;
+        }
+        if (holdInterval) {
+          clearInterval(holdInterval);
+          holdInterval = null;
+        }
+      };
+
+      btn.addEventListener('pointerdown', (e) => {
+        if (e.button === 2) return;
+        didHold = false;
+        clearHold();
+        btn.setPointerCapture?.(e.pointerId);
+        holdDelay = setTimeout(() => {
+          didHold = true;
+          holdInterval = setInterval(() => {
+            stepDeg(dir * 0.22);
+          }, 32);
+        }, 240);
+      });
+
+      ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((evName) => {
+        btn.addEventListener(evName, clearHold);
+      });
+
+      btn.addEventListener('click', () => {
+        if (!didHold) stepDeg(dir * 0.15);
+        didHold = false;
+      });
+    };
+    bindHoldFineButton(dom.btnFineLeft, -1);
+    bindHoldFineButton(dom.btnFineRight, 1);
 
     // Spin Pad
     if (dom.spinPad) {
@@ -1274,7 +1356,30 @@
       });
     }
 
-    // Canvas Pointer & Wheel Controls
+    // Canvas Pointer & Wheel Controls (Desktop mouse + Mobile touch friendly)
+    const distToSegment = (px, py, x1, y1, x2, y2) => {
+      const vx = x2 - x1;
+      const vy = y2 - y1;
+      const lenSq = vx * vx + vy * vy;
+      if (lenSq <= 0.0001) return Math.hypot(px - x1, py - y1);
+      const t = Math.max(0, Math.min(1, ((px - x1) * vx + (py - y1) * vy) / lenSq));
+      return Math.hypot(px - (x1 + t * vx), py - (y1 + t * vy));
+    };
+
+    const isTouchOnCueStick = (pt, cue) => {
+      if (!cue) return false;
+      const activePct = powerPct;
+      const pullBack = 16 + activePct * 0.35;
+      const dist = TABLE.ballR + pullBack;
+      const cos = Math.cos(aimAngle);
+      const sin = Math.sin(aimAngle);
+      const tipX = cue.x - cos * (dist - 8);
+      const tipY = cue.y - sin * (dist - 8);
+      const buttX = cue.x - cos * (dist + 265);
+      const buttY = cue.y - sin * (dist + 265);
+      return distToSegment(pt.x, pt.y, tipX, tipY, buttX, buttY) <= 34;
+    };
+
     if (dom.canvas) {
       dom.canvas.addEventListener('contextmenu', (e) => {
         e.preventDefault();
@@ -1284,13 +1389,54 @@
         }
       });
 
+      const resetPointerGesture = () => {
+        isDraggingShot = false;
+        isTouchAiming = false;
+        isPlacingCueDrag = false;
+        activePointerId = null;
+        dragPowerPct = 0;
+      };
+
       dom.canvas.addEventListener('pointerdown', (e) => {
         if (e.button === 2) return;
+        if (activePointerId !== null && activePointerId !== e.pointerId) return;
         if (game.mode === 'ai' && game.activePlayer === 1) return;
+
         const pt = clientToTable(e.clientX, e.clientY);
         pointerPos = pt;
+        const isTouchLike = e.pointerType === 'touch' || e.pointerType === 'pen';
 
         if (game.phase === 'place_cue') {
+          if (isTouchLike) {
+            const dZoneDist = Math.hypot(pt.x - TABLE.baulkX, pt.y - TABLE.centerY);
+            if (pt.x <= TABLE.baulkX + 28 && dZoneDist <= TABLE.dRadius + 36) {
+              activePointerId = e.pointerId;
+              isPlacingCueDrag = true;
+              if (SE.isValidCuePlacement(game, pt.x, pt.y)) {
+                SE.placeCueBall(game, pt.x, pt.y);
+              }
+              dom.canvas.setPointerCapture?.(e.pointerId);
+              updateHud();
+            } else {
+              // Tapping/dragging outside the D confirms current cue spot and starts aiming immediately!
+              const cue = game.balls.find((b) => b.type === 'cue' && !b.potted);
+              if (!cue || !SE.isValidCuePlacement(game, cue.x, cue.y)) {
+                SE.placeCueBall(game, TABLE.baulkX - 36, TABLE.centerY);
+              }
+              SE.confirmCuePlacement(game);
+              updateHud();
+              const activeCue = game.balls.find((b) => b.type === 'cue' && !b.potted);
+              if (activeCue) {
+                activePointerId = e.pointerId;
+                isTouchAiming = true;
+                aimAngle = Math.atan2(pt.y - activeCue.y, pt.x - activeCue.x);
+                touchAimLastAngle = aimAngle;
+                dom.canvas.setPointerCapture?.(e.pointerId);
+              }
+            }
+            return;
+          }
+
           if (SE.isValidCuePlacement(game, pt.x, pt.y)) {
             SE.placeCueBall(game, pt.x, pt.y);
             SE.confirmCuePlacement(game);
@@ -1302,27 +1448,87 @@
         }
 
         if (game.phase === 'aim') {
-          isDraggingShot = true;
-          dragStart = pt;
-          dragPowerPct = 0;
+          const cue = game.balls.find((b) => b.type === 'cue' && !b.potted);
+          activePointerId = e.pointerId;
           dom.canvas.setPointerCapture?.(e.pointerId);
+
+          if (isTouchLike) {
+            if (cue && isTouchOnCueStick(pt, cue)) {
+              // Touching directly on the cue stick pulls back to shoot
+              isDraggingShot = true;
+              isTouchAiming = false;
+              dragStart = pt;
+              dragPowerPct = 0;
+            } else if (cue) {
+              // Touching anywhere else on the table aims & rotates smoothly
+              isTouchAiming = true;
+              isDraggingShot = false;
+              const distFromCue = Math.hypot(pt.x - cue.x, pt.y - cue.y);
+              const touchVecAngle = Math.atan2(pt.y - cue.y, pt.x - cue.x);
+              if (distFromCue > TABLE.ballR * 2.4) {
+                // Initial tap points toward the tapped ball/pocket unless already very close
+                const diff = Math.abs(normalizeAngle(touchVecAngle - aimAngle));
+                if (diff > 0.03) {
+                  aimAngle = touchVecAngle;
+                }
+              }
+              touchAimLastAngle = touchVecAngle;
+            }
+          } else {
+            // Mouse: hover already aimed, click-drag pulls cue stick (with subtle perpendicular fine-aim)
+            isDraggingShot = true;
+            isTouchAiming = false;
+            dragStart = pt;
+            dragPowerPct = 0;
+          }
         }
       });
 
       dom.canvas.addEventListener('pointermove', (e) => {
+        if (activePointerId !== null && e.pointerId !== activePointerId) return;
         const pt = clientToTable(e.clientX, e.clientY);
         pointerPos = pt;
         if (game.mode === 'ai' && game.activePlayer === 1) return;
+
+        if (isPlacingCueDrag && game.phase === 'place_cue') {
+          if (SE.isValidCuePlacement(game, pt.x, pt.y)) {
+            SE.placeCueBall(game, pt.x, pt.y);
+          }
+          return;
+        }
+
+        if (isTouchAiming && game.phase === 'aim') {
+          const cue = game.balls.find((b) => b.type === 'cue' && !b.potted);
+          if (cue) {
+            const distFromCue = Math.hypot(pt.x - cue.x, pt.y - cue.y);
+            if (distFromCue > 8) {
+              const curVecAngle = Math.atan2(pt.y - cue.y, pt.x - cue.x);
+              let delta = normalizeAngle(curVecAngle - touchAimLastAngle);
+              // Fine precision damping when finger is far from the cue ball, 1:1 natural tracking near target
+              const sensitivity = distFromCue > 260 ? 0.85 : 1.0;
+              aimAngle = normalizeAngle(aimAngle + delta * sensitivity);
+              touchAimLastAngle = curVecAngle;
+            }
+          }
+          return;
+        }
 
         if (isDraggingShot && dragStart) {
           const dx = dragStart.x - pt.x;
           const dy = dragStart.y - pt.y;
           const proj = dx * Math.cos(aimAngle) + dy * Math.sin(aimAngle);
           dragPowerPct = Math.max(0, Math.min(100, (proj / 130) * 100));
+          if (dom.powerSlider && dragPowerPct >= 5) {
+            const rounded = Math.round(dragPowerPct);
+            powerPct = rounded;
+            dom.powerSlider.value = String(rounded);
+            if (dom.powerValue) dom.powerValue.textContent = `${rounded}%`;
+          }
           return;
         }
 
-        if (game.phase === 'aim') {
+        // Mouse hover aiming (desktop)
+        if (e.pointerType === 'mouse' && game.phase === 'aim') {
           const cue = game.balls.find((b) => b.type === 'cue' && !b.potted);
           if (cue) {
             aimAngle = Math.atan2(pt.y - cue.y, pt.x - cue.x);
@@ -1330,17 +1536,44 @@
         }
       });
 
-      dom.canvas.addEventListener('pointerup', () => {
-        if (!isDraggingShot) return;
+      const finishPointerGesture = (e) => {
+        if (activePointerId !== null && e.pointerId !== activePointerId) return;
+
+        if (isPlacingCueDrag) {
+          isPlacingCueDrag = false;
+          activePointerId = null;
+          const cue = game.balls.find((b) => b.type === 'cue' && !b.potted);
+          if (cue && SE.isValidCuePlacement(game, cue.x, cue.y)) {
+            SE.confirmCuePlacement(game);
+            updateHud();
+          }
+          return;
+        }
+
+        if (isTouchAiming) {
+          isTouchAiming = false;
+          activePointerId = null;
+          return;
+        }
+
+        if (!isDraggingShot) {
+          activePointerId = null;
+          return;
+        }
+
         isDraggingShot = false;
-        if (dragPowerPct >= 4) {
+        activePointerId = null;
+        if (dragPowerPct >= 5) {
           const p = dragPowerPct / 100;
           dragPowerPct = 0;
           executeShot(aimAngle, p, spinX, spinY);
         } else {
           dragPowerPct = 0;
         }
-      });
+      };
+
+      dom.canvas.addEventListener('pointerup', finishPointerGesture);
+      dom.canvas.addEventListener('pointercancel', resetPointerGesture);
 
       dom.canvas.addEventListener(
         'wheel',

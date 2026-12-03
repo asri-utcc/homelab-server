@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/games/games.css?v=1">
+  <link rel="stylesheet" href="/games/games.css?v=2">
 </head>
 <body>
   <div class="gz-ambient" aria-hidden="true"></div>
@@ -100,7 +100,7 @@
         <div id="snooker-toast" class="snooker-toast hidden" role="status" aria-live="polite"></div>
       </div>
       <div class="snooker-hint-line">
-        💡 <strong>วิธีควบคุม:</strong> ลากดึงไม้คิวเพื่อกำหนดทิศทางและแรงแทง · ล้อเมาส์ หรือปุ่ม <kbd>A</kbd>/<kbd>D</kbd> จูนมุมละเอียด · คลิกขวาหรือ <kbd>Esc</kbd> ยกเลิกการดึงคิว
+        💡 <strong>วิธีควบคุม:</strong> แตะ/ลากนิ้วหรือเลื่อนเมาส์บนโต๊ะเพื่อหมุนทิศทางเล็ง · ลากดึงที่ตัวไม้คิว (หรือปรับแรงแล้วกด <strong>แทง!</strong>) เพื่อยิง · กดปุ่ม <strong>◀ / ▶</strong> ค้างไว้เพื่อจูนมุมละเอียด
       </div>
 
       <!-- Controls Dock -->
@@ -168,7 +168,7 @@
         </div>
 
         <div class="dock-group dock-group--actions">
-          <button type="button" id="btn-reposition-cue" class="gz-btn gz-btn--emerald hidden">🎯 วางขาวใน D</button>
+          <button type="button" id="btn-reposition-cue" class="gz-btn gz-btn--emerald hidden">🎯 ยืนยันวางขาวใน D</button>
           <button type="button" id="btn-new-frame" class="gz-btn gz-btn--ghost">🔄 เริ่มเฟรมใหม่</button>
           <button type="button" id="btn-concede" class="gz-btn gz-btn--danger">🏳️ ยอมแพ้เฟรม</button>
         </div>
@@ -225,12 +225,10 @@
             </ul>
           </div>
           <div class="rules-box">
-            <h3>4. ปุ่มลัดคีย์บอร์ด</h3>
+            <h3>4. วิธีควบคุมบนมือถือ &amp; คอมพิวเตอร์</h3>
             <ul>
-              <li><kbd>A</kbd> / <kbd>D</kbd> หรือ <kbd>←</kbd> / <kbd>→</kbd> : จูนมุมเล็งละเอียดทีละ 0.15°</li>
-              <li><kbd>W</kbd> / <kbd>S</kbd> หรือ <kbd>↑</kbd> / <kbd>↓</kbd> : เพิ่ม/ลดแรงแทง</li>
-              <li><kbd>Space</kbd> : แทงลูกตามมุมและแรงที่ตั้งไว้</li>
-              <li><kbd>Esc</kbd> หรือ คลิกขวา : ยกเลิกการดึงไม้คิว</li>
+              <li><strong>บนมือถือ:</strong> แตะหรือลากนิ้วบนโต๊ะเพื่อหมุนทิศทางเล็ง · ลากดึงจากตัวไม้คิว (หรือกดปุ่ม <strong>แทง!</strong>) เพื่อยิง · กดปุ่ม <strong>◀ / ▶</strong> ค้างไว้เพื่อปรับองศาละเอียด</li>
+              <li><strong>บนคอมพิวเตอร์:</strong> เลื่อนเมาส์เพื่อเล็ง · คลิกค้างดึงไม้คิวเพื่อยิง · ล้อเมาส์ หรือ <kbd>A</kbd> / <kbd>D</kbd> จูนมุม 0.15° · <kbd>Space</kbd> แทงทันที · <kbd>Esc</kbd> ยกเลิกดึงคิว</li>
             </ul>
           </div>
         </div>
@@ -238,7 +236,7 @@
     </div>
   </div>
 
-  <script src="/games/snooker-engine.js?v=1"></script>
-  <script src="/games/snooker-ui.js?v=1"></script>
+  <script src="/games/snooker-engine.js?v=2"></script>
+  <script src="/games/snooker-ui.js?v=2"></script>
 </body>
 </html>

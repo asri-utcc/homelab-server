@@ -292,6 +292,13 @@
     btnCloseRules: document.getElementById('btn-close-rules'),
     rulesModal: document.getElementById('rules-modal'),
     btnFullscreen: document.getElementById('btn-fullscreen'),
+    btnFitTable: document.getElementById('btn-fit-table'),
+    btnFitFloat: document.getElementById('btn-fit-float'),
+    fitHud: document.getElementById('fit-hud'),
+    fitPowerSlider: document.getElementById('fit-power-slider'),
+    fitPowerValue: document.getElementById('fit-power-value'),
+    btnFitShoot: document.getElementById('btn-fit-shoot'),
+    btnFitExit: document.getElementById('btn-fit-exit'),
     ctrlMode: document.getElementById('ctrl-mode'),
     ctrlAiLevel: document.getElementById('ctrl-ai-level'),
     ctrlRack: document.getElementById('ctrl-rack'),
@@ -338,6 +345,10 @@
   let aimAssistLevel = 'full';
   let aimAngle = 0;
   let powerPct = dom.powerSlider ? Number(dom.powerSlider.value) : 45; // 1..100
+  let tableFit = false;
+  let tableRotated = false;
+  let fitEnteredFullscreen = false;
+  let fitHintShown = false;
   let spinX = 0;
   let spinY = 0;
   let pointerPos = { x: 217, y: 290 };
@@ -466,6 +477,10 @@
     }
     resizeCanvas();
     updateHud();
+    if (!fitHintShown && typeof window.innerWidth === 'number' && window.innerWidth <= 900) {
+      fitHintShown = true;
+      showToast('กดปุ่ม ⤢ บนโต๊ะเพื่อขยายโต๊ะพอดีจอ', 'info');
+    }
   }
 
   function backToHub() {
@@ -482,17 +497,89 @@
   // ---------------------------------------------------------------------------
   // 6. Canvas Sizing & Coordinate Mapping
   // ---------------------------------------------------------------------------
+  function syncPowerUi(pct) {
+    powerPct = pct;
+    if (dom.powerSlider) dom.powerSlider.value = String(pct);
+    if (dom.powerValue) dom.powerValue.textContent = `${pct}%`;
+    if (dom.fitPowerSlider) dom.fitPowerSlider.value = String(pct);
+    if (dom.fitPowerValue) dom.fitPowerValue.textContent = `${pct}%`;
+  }
+
+  function setTableFit(on) {
+    tableFit = Boolean(on);
+    if (dom.stageView?.classList) {
+      dom.stageView.classList.toggle('is-table-fit', tableFit);
+    }
+    if (document.body?.classList) {
+      document.body.classList.toggle('gz-table-fit', tableFit);
+    }
+    if (dom.btnFitTable) {
+      dom.btnFitTable.setAttribute('aria-pressed', tableFit ? 'true' : 'false');
+      dom.btnFitTable.textContent = tableFit ? '↩ ย่อโต๊ะ' : '🔍 ขยายโต๊ะพอดีจอ';
+    }
+    if (tableFit) {
+      syncPowerUi(powerPct);
+      try {
+        const fsPromise = document.documentElement?.requestFullscreen?.({ navigationUI: 'hide' });
+        if (fsPromise && typeof fsPromise.then === 'function') {
+          fsPromise
+            .then(() => {
+              fitEnteredFullscreen = true;
+              try {
+                window.screen?.orientation?.lock?.('landscape')?.catch?.(() => {});
+              } catch (_) {}
+            })
+            .catch(() => {});
+        }
+      } catch (_) {}
+    } else {
+      if (fitEnteredFullscreen && document.fullscreenElement) {
+        try {
+          document.exitFullscreen?.()?.catch?.(() => {});
+        } catch (_) {}
+      }
+      fitEnteredFullscreen = false;
+      try {
+        window.screen?.orientation?.unlock?.();
+      } catch (_) {}
+    }
+    resizeCanvas();
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(resizeCanvas);
+    }
+    setTimeout(resizeCanvas, 250);
+  }
+
   function resizeCanvas() {
     if (!dom.canvas || !dom.canvasWrap) return;
-    const rect = dom.canvasWrap.getBoundingClientRect();
-    const maxW = Math.max(320, rect.width - 8);
     const aspect = TABLE.height / TABLE.width;
-    const cssW = maxW;
-    const cssH = Math.round(cssW * aspect);
+    let cssW;
+    let cssH;
+
+    if (tableFit && typeof window.innerWidth === 'number' && typeof window.innerHeight === 'number') {
+      const vw = window.visualViewport?.width || window.innerWidth;
+      const vh = window.visualViewport?.height || window.innerHeight;
+      const availW = Math.max(240, vw - 6);
+      const availH = Math.max(240, vh - 6);
+      tableRotated = availH > availW * 1.15;
+      if (tableRotated) {
+        cssW = Math.floor(Math.min(availH, availW / aspect));
+      } else {
+        cssW = Math.floor(Math.min(availW, availH / aspect));
+      }
+      cssH = Math.round(cssW * aspect);
+    } else {
+      tableRotated = false;
+      const rect = dom.canvasWrap.getBoundingClientRect();
+      const maxW = Math.max(240, rect.width - 8);
+      cssW = maxW;
+      cssH = Math.round(cssW * aspect);
+    }
 
     dpr = Math.min(window.devicePixelRatio || 1, 2.5);
     dom.canvas.style.width = `${cssW}px`;
     dom.canvas.style.height = `${cssH}px`;
+    dom.canvas.style.transform = tableRotated ? 'rotate(90deg)' : '';
     dom.canvas.width = Math.round(cssW * dpr);
     dom.canvas.height = Math.round(cssH * dpr);
     canvasScale = cssW / TABLE.width;
@@ -500,6 +587,11 @@
 
   function clientToTable(clientX, clientY) {
     const rect = dom.canvas.getBoundingClientRect();
+    if (tableRotated) {
+      const u = (clientY - rect.top) / rect.height;
+      const v = (rect.left + rect.width - clientX) / rect.width;
+      return { x: u * TABLE.width, y: v * TABLE.height };
+    }
     const x = ((clientX - rect.left) / rect.width) * TABLE.width;
     const y = ((clientY - rect.top) / rect.height) * TABLE.height;
     return { x, y };
@@ -1128,6 +1220,9 @@
   // ---------------------------------------------------------------------------
   function bindEvents() {
     window.addEventListener('resize', resizeCanvas);
+    window.addEventListener('orientationchange', resizeCanvas);
+    window.visualViewport?.addEventListener?.('resize', resizeCanvas);
+    document.addEventListener?.('fullscreenchange', resizeCanvas);
 
     if (dom.btnBackHub) dom.btnBackHub.addEventListener('click', backToHub);
     if (dom.btnModalBackHub) {
@@ -1260,19 +1355,38 @@
       });
     }
 
+    if (dom.btnFitTable) {
+      dom.btnFitTable.addEventListener('click', () => setTableFit(!tableFit));
+    }
+    if (dom.btnFitFloat) {
+      dom.btnFitFloat.addEventListener('click', () => setTableFit(!tableFit));
+    }
+    if (dom.btnFitExit) {
+      dom.btnFitExit.addEventListener('click', () => setTableFit(false));
+    }
+    if (dom.fitPowerSlider) {
+      dom.fitPowerSlider.addEventListener('input', () => {
+        syncPowerUi(Number(dom.fitPowerSlider.value));
+      });
+    }
+
+    function shootFromUi() {
+      if (game.mode === 'ai' && game.activePlayer === 1) return;
+      executeShot(aimAngle, powerPct / 100, spinX, spinY);
+    }
+
     // Power slider & Shoot button
     if (dom.powerSlider) {
       dom.powerSlider.addEventListener('input', () => {
-        powerPct = Number(dom.powerSlider.value);
-        if (dom.powerValue) dom.powerValue.textContent = `${powerPct}%`;
+        syncPowerUi(Number(dom.powerSlider.value));
       });
     }
 
     if (dom.btnShoot) {
-      dom.btnShoot.addEventListener('click', () => {
-        if (game.mode === 'ai' && game.activePlayer === 1) return;
-        executeShot(aimAngle, powerPct / 100, spinX, spinY);
-      });
+      dom.btnShoot.addEventListener('click', shootFromUi);
+    }
+    if (dom.btnFitShoot) {
+      dom.btnFitShoot.addEventListener('click', shootFromUi);
     }
 
     // Fine aim buttons (tap for 0.15° step + press-and-hold for smooth continuous fine rotation on mobile)
@@ -1603,6 +1717,10 @@
           dragPowerPct = 0;
           return;
         }
+        if (tableFit) {
+          setTableFit(false);
+          return;
+        }
       }
       if (!dom.stageView || dom.stageView.classList.contains('hidden')) return;
       if (game.mode === 'ai' && game.activePlayer === 1) return;
@@ -1643,6 +1761,14 @@
     setVisible(dom.btnBackHub, false);
     setVisible(dom.hubView, true);
   }
+
+  window.__snookerFit = {
+    setTableFit,
+    resizeCanvas,
+    clientToTable,
+    isFit: () => tableFit,
+    isRotated: () => tableRotated,
+  };
 
   requestAnimationFrame(renderLoop);
 })();

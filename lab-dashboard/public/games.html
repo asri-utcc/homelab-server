@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/games/games.css?v=2">
+  <link rel="stylesheet" href="/games/games.css?v=3">
 </head>
 <body>
   <div class="gz-ambient" aria-hidden="true"></div>
@@ -27,6 +27,7 @@
       <button type="button" id="btn-back-hub" class="gz-btn gz-btn--ghost hidden">🏛️ คลังเกม</button>
       <button type="button" id="btn-rules-modal" class="gz-btn gz-btn--ghost">📖 กติกา &amp; วิธีเล่น</button>
       <button type="button" id="btn-sound-toggle" class="gz-btn gz-btn--ghost" aria-pressed="true">🔊 เสียง: เปิด</button>
+      <button type="button" id="btn-fit-table" class="gz-btn gz-btn--emerald" aria-pressed="false">🔍 ขยายโต๊ะพอดีจอ</button>
       <button type="button" id="btn-fullscreen" class="gz-btn gz-btn--gold">⛶ เต็มจอ</button>
     </div>
   </header>
@@ -98,9 +99,16 @@
       <div id="snooker-canvas-wrap" class="snooker-canvas-wrap">
         <canvas id="snooker-canvas"></canvas>
         <div id="snooker-toast" class="snooker-toast hidden" role="status" aria-live="polite"></div>
+        <button type="button" id="btn-fit-float" class="fit-float-btn" aria-label="ขยายโต๊ะพอดีจอ">⤢</button>
+        <div id="fit-hud" class="fit-hud">
+          <input type="range" id="fit-power-slider" min="5" max="100" value="45" aria-label="แรงแทง">
+          <strong id="fit-power-value">45%</strong>
+          <button type="button" id="btn-fit-shoot" class="gz-btn gz-btn--gold">แทง!</button>
+          <button type="button" id="btn-fit-exit" class="gz-btn gz-btn--ghost">✕ ออก</button>
+        </div>
       </div>
       <div class="snooker-hint-line">
-        💡 <strong>วิธีควบคุม:</strong> แตะ/ลากนิ้วหรือเลื่อนเมาส์บนโต๊ะเพื่อหมุนทิศทางเล็ง · ลากดึงที่ตัวไม้คิว (หรือปรับแรงแล้วกด <strong>แทง!</strong>) เพื่อยิง · กดปุ่ม <strong>◀ / ▶</strong> ค้างไว้เพื่อจูนมุมละเอียด
+        💡 <strong>วิธีควบคุม:</strong> แตะ/ลากนิ้วหรือเลื่อนเมาส์บนโต๊ะเพื่อหมุนทิศทางเล็ง · ลากดึงที่ตัวไม้คิว (หรือปรับแรงแล้วกด <strong>แทง!</strong>) เพื่อยิง · กดปุ่ม <strong>◀ / ▶</strong> ค้างไว้เพื่อจูนมุมละเอียด · กด <strong>⤢</strong> เพื่อขยายโต๊ะพอดีจอ
       </div>
 
       <!-- Controls Dock -->
@@ -227,7 +235,7 @@
           <div class="rules-box">
             <h3>4. วิธีควบคุมบนมือถือ &amp; คอมพิวเตอร์</h3>
             <ul>
-              <li><strong>บนมือถือ:</strong> แตะหรือลากนิ้วบนโต๊ะเพื่อหมุนทิศทางเล็ง · ลากดึงจากตัวไม้คิว (หรือกดปุ่ม <strong>แทง!</strong>) เพื่อยิง · กดปุ่ม <strong>◀ / ▶</strong> ค้างไว้เพื่อปรับองศาละเอียด</li>
+              <li><strong>บนมือถือ:</strong> แตะหรือลากนิ้วบนโต๊ะเพื่อหมุนทิศทางเล็ง · ลากดึงจากตัวไม้คิว (หรือกดปุ่ม <strong>แทง!</strong>) เพื่อยิง · กดปุ่ม <strong>◀ / ▶</strong> ค้างไว้เพื่อปรับองศาละเอียด · กดปุ่ม <strong>⤢ ขยายโต๊ะพอดีจอ</strong> เพื่อเล่นเต็มหน้าจอทั้งแนวตั้งและแนวนอน</li>
               <li><strong>บนคอมพิวเตอร์:</strong> เลื่อนเมาส์เพื่อเล็ง · คลิกค้างดึงไม้คิวเพื่อยิง · ล้อเมาส์ หรือ <kbd>A</kbd> / <kbd>D</kbd> จูนมุม 0.15° · <kbd>Space</kbd> แทงทันที · <kbd>Esc</kbd> ยกเลิกดึงคิว</li>
             </ul>
           </div>
@@ -236,7 +244,7 @@
     </div>
   </div>
 
-  <script src="/games/snooker-engine.js?v=2"></script>
-  <script src="/games/snooker-ui.js?v=2"></script>
+  <script src="/games/snooker-engine.js?v=3"></script>
+  <script src="/games/snooker-ui.js?v=3"></script>
 </body>
 </html>

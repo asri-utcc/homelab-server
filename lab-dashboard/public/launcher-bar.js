@@ -223,6 +223,10 @@
             btn.click();
             return true;
         }
+        if (window.location.pathname !== '/') {
+            window.location.href = viewName === 'terminal' ? '/terminal' : '/#' + viewName;
+            return true;
+        }
         return false;
     }
 

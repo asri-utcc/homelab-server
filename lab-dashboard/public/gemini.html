@@ -4812,13 +4812,6 @@ body::before {
     <div class="model-filter-bar">
       <div class="model-filter-tabs" id="model-filter-tabs">
         <button type="button" class="model-filter-tab is-active" data-family="all">ทั้งหมด</button>
-        <button type="button" class="model-filter-tab" data-family="hydrogen">Hydrogen</button>
-        <button type="button" class="model-filter-tab" data-family="argon">Argon</button>
-        <button type="button" class="model-filter-tab" data-family="flash">Flash</button>
-        <button type="button" class="model-filter-tab" data-family="claude">Claude</button>
-        <button type="button" class="model-filter-tab" data-family="claude-sub">Claude Sub</button>
-        <button type="button" class="model-filter-tab" data-family="gpt">GPT</button>
-        <button type="button" class="model-filter-tab" data-family="deepseek">DeepSeek</button>
       </div>
       <input type="text" id="model-search-input" name="ds_model_query_x" class="model-search-input" placeholder="ค้นหาโมเดล..." autocomplete="one-time-code" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" readonly onpointerdown="this.removeAttribute('readonly');" onfocus="this.removeAttribute('readonly');" />
     </div>
@@ -6130,6 +6123,54 @@ body::before {
     const modelSearchInput = document.getElementById('model-search-input');
     const modelFilterTabs = document.getElementById('model-filter-tabs');
     let activeModelFamily = 'all';
+    const MODEL_FAMILY_META = {
+      auto: { label: 'Auto', order: 0 },
+      hydrogen: { label: 'Hydrogen', order: 1 },
+      argon: { label: 'Argon', order: 2 },
+      flash: { label: 'Flash', order: 3 },
+      claude: { label: 'Claude', order: 4 },
+      'claude-sub': { label: 'Claude Sub', order: 5 },
+      gpt: { label: 'GPT', order: 6 },
+      deepseek: { label: 'DeepSeek', order: 7 },
+      other: { label: 'อื่นๆ', order: 99 }
+    };
+    let lastFamilyTabsSig = '';
+
+    function renderModelFilterTabs(list) {
+      if (!modelFilterTabs) return;
+      const counts = {};
+      (list || []).forEach(m => {
+        const fam = getModelVisual(m.id).family || 'other';
+        counts[fam] = (counts[fam] || 0) + 1;
+      });
+      const entries = Object.entries(counts).sort((a, b) => {
+        const oa = MODEL_FAMILY_META[a[0]]?.order ?? 50;
+        const ob = MODEL_FAMILY_META[b[0]]?.order ?? 50;
+        return oa - ob || a[0].localeCompare(b[0]);
+      });
+      if (activeModelFamily !== 'all' && !counts[activeModelFamily]) {
+        activeModelFamily = 'all';
+      }
+      const sig = activeModelFamily + '|' + entries.map(([f, c]) => `${f}:${c}`).join(',');
+      if (sig === lastFamilyTabsSig) return;
+      lastFamilyTabsSig = sig;
+      if (entries.length <= 1) {
+        modelFilterTabs.style.display = 'none';
+        return;
+      }
+      modelFilterTabs.style.display = '';
+      const esc = typeof escapeHtml === 'function'
+        ? escapeHtml
+        : (s) => String(s ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+      const total = (list || []).length;
+      const allBtn = `<button type="button" class="model-filter-tab${activeModelFamily === 'all' ? ' is-active' : ''}" data-family="all">ทั้งหมด <span style="opacity:.6">${total}</span></button>`;
+      const famBtns = entries.map(([fam, cnt]) => {
+        const label = MODEL_FAMILY_META[fam]?.label || (fam.charAt(0).toUpperCase() + fam.slice(1));
+        const activeCls = activeModelFamily === fam ? ' is-active' : '';
+        return `<button type="button" class="model-filter-tab${activeCls}" data-family="${esc(fam)}">${esc(label)} <span style="opacity:.6">${cnt}</span></button>`;
+      }).join('');
+      modelFilterTabs.innerHTML = allBtn + famBtns;
+    }
 
     function getModelVisual(id) {
       const s = (id || '').toLowerCase();
@@ -6302,18 +6343,24 @@ body::before {
       const pools = qSrc?.pools || [];
       const models = qSrc?.models || [];
       const exact = models.find(m => m.id.toLowerCase() === s);
+      const memberPool = pools.find(p => Array.isArray(p.models) && p.models.some(pm => String(pm.id || pm.modelId || pm.name || '').toLowerCase() === s));
       const isClaudeOrGpt = s.includes('claude') || s.includes('gpt');
-      const pool = isClaudeOrGpt
+      const fallbackPool = isClaudeOrGpt
         ? pools.find(p => p.id === 'claude')
         : (s.includes('argon') ? (pools.find(p => p.id === 'argon') || pools.find(p => p.id === 'gemini')) : pools.find(p => p.id === 'gemini'));
+      const pool = memberPool || fallbackPool;
 
-      const rem = exact ? exact.remainingPct : (pool ? pool.remainingPct : null);
+      const rawRem = exact ? exact.remainingPct : (pool ? pool.remainingPct : null);
+      const rem = (rawRem === undefined || rawRem === null) ? null : rawRem;
       const resetTime = exact ? exact.resetTime : (pool ? pool.resetTime : null);
       return {
         remainingPct: rem,
         resetTime,
         fiveHour: pool?.fiveHour || null,
-        weekly: pool?.weekly || null
+        weekly: pool?.weekly || null,
+        poolId: pool?.id || null,
+        poolName: pool?.name || null,
+        noData: rem === null
       };
     }
 
@@ -6370,29 +6417,27 @@ body::before {
       const opts = [...selModel.options].map(o => ({ id: o.value, name: o.text }));
 
       const subEl = document.getElementById('model-modal-sub');
-      if (subEl && liveQuota?.ok) {
-        const gPool = (liveQuota.pools || []).find(p => p.id === 'gemini');
-        const cPool = (liveQuota.pools || []).find(p => p.id === 'claude');
-        const parts = [];
-        if (gPool) parts.push(`Gemini: ${gPool.remainingPct}%`);
-        if (cPool) parts.push(`Claude/GPT: ${cPool.remainingPct}%`);
-        if (liveQuota.deepseek?.ok) parts.push(`DeepSeek: $${liveQuota.deepseek.totalBalance} ${liveQuota.deepseek.currency || 'USD'}`);
+      if (subEl && (liveQuota?.ok || liveQuota?.deepseek?.ok || liveQuota?.claudeWeb?.ok)) {
+        const poolsText = (src) => (src?.pools || []).map(p => `${p.name || p.id} ${p.remainingPct ?? '--'}%`).join(' · ');
+        const readyA = (window.agyState?.accounts || []).filter(a => a.ready);
+        const tailParts = [];
         if (liveQuota.claudeWeb?.ok) {
           const cw = liveQuota.claudeWeb;
-          parts.push(`Claude Sub: 5H ${cw.fiveHour?.remainingPct ?? '--'}% / Wk ${cw.weekly?.remainingPct ?? '--'}%`);
+          tailParts.push(`Claude Sub: 5H ${cw.fiveHour?.remainingPct ?? '--'}% / Wk ${cw.weekly?.remainingPct ?? '--'}%`);
         }
-        const readyA = (window.agyState?.accounts || []).filter(a => a.ready);
+        if (liveQuota.deepseek?.ok) {
+          tailParts.push(`DeepSeek: $${liveQuota.deepseek.totalBalance} ${liveQuota.deepseek.currency || 'USD'}`);
+        }
         if (readyA.length > 1) {
-          const accParts = readyA.map(a => {
-            const src = quotaSourceFor(a.id);
-            const g = (src?.pools || []).find(p => p.id === 'gemini');
-            const c = (src?.pools || []).find(p => p.id === 'claude');
-            return `${a.label}: Gemini ${g ? g.remainingPct + '%' : '--'} · Claude/GPT ${c ? c.remainingPct + '%' : '--'}`;
-          });
-          if (liveQuota.deepseek?.ok) accParts.push(`DeepSeek: $${liveQuota.deepseek.totalBalance} ${liveQuota.deepseek.currency || 'USD'}`);
-          subEl.textContent = accParts.join(' | ');
+          const accParts = readyA.map(a => `${a.label}: ${poolsText(quotaSourceFor(a.id)) || '--'}`);
+          subEl.textContent = [...accParts, ...tailParts].join(' | ');
         } else {
-          subEl.textContent = `บัญชี ${liveQuota.email} · ${parts.join(' | ')}`;
+          const singleParts = [];
+          if (liveQuota?.ok) {
+            const pTxt = poolsText(liveQuota);
+            singleParts.push(pTxt ? `บัญชี ${liveQuota.email} · ${pTxt}` : `บัญชี ${liveQuota.email}`);
+          }
+          subEl.textContent = [...singleParts, ...tailParts].join(' | ');
         }
       }
 
@@ -6412,6 +6457,7 @@ body::before {
         }
       });
 
+      renderModelFilterTabs(expanded);
       const filtered = expanded.filter(m => {
         const vis = getModelVisual(m.id);
         if (activeModelFamily !== 'all' && vis.family !== activeModelFamily) return false;
@@ -6430,6 +6476,7 @@ body::before {
         const q = getModelQuotaInfo(m.id, m.acc || undefined);
         const isSelected = m.id === curId && (!m.acc || m.acc === effChosen);
         const pct = q.remainingPct !== null ? q.remainingPct : 100;
+        const barWidth = (q.remainingPct === null && !q.isDeepSeek && !q.isClaudeSub && !q.isAuto) ? 0 : Math.max(2, pct);
         const barCol = q.isDeepSeek
           ? (q.dsAvailable ? '#22d3ee' : '#ef4444')
           : (q.isClaudeSub && !q.cwOk ? '#fb923c' : (q.remainingPct !== null ? thermalColor(pct) : '#64748b'));
@@ -6442,7 +6489,7 @@ body::before {
             ? 'Subscription Active'
             : ((q.fiveHour && q.weekly)
               ? `5H ${q.fiveHour.remainingPct}% · Wk ${q.weekly.remainingPct}%`
-              : `คงเหลือ ${q.remainingPct !== null ? pct + '%' : 'ไม่ทราบ'}`));
+              : `คงเหลือ ${q.remainingPct !== null ? pct + '%' : '--%'}`));
 
         const readyAccs = m.acc ? readyAccsAll.filter(a => a.id === m.acc) : [];
         const multiAcc = readyAccs.length > 0 && !q.isAuto && !q.isDeepSeek && !q.isClaudeSub;
@@ -6451,6 +6498,7 @@ body::before {
           ? readyAccs.map(a => {
               const qa = getModelQuotaInfo(m.id, a.id);
               const p = qa.remainingPct !== null ? qa.remainingPct : 100;
+              const w = qa.remainingPct !== null ? Math.max(2, p) : 0;
               const c = qa.remainingPct !== null ? thermalColor(p) : '#64748b';
               const mark = (chosenAcc === a.id) ? ' ✓' : '';
               const txt = qa.remainingPct !== null ? `${a.label}${mark} · ${qa.remainingPct}%` : `${a.label}${mark} · --`;
@@ -6459,7 +6507,7 @@ body::before {
                   <span style="color:${c}; font-weight:700;">${txt}</span>
                   <span style="color:var(--ink-muted);">${fmtResetShort(qa.resetTime) || 'พร้อมใช้งาน'}</span>
                 </div>
-                <div class="model-quota-track"><div class="model-quota-fill" style="width:${Math.max(2, p)}%; background:${c}; box-shadow:0 0 8px ${c}66;"></div></div>
+                <div class="model-quota-track"><div class="model-quota-fill" style="width:${w}%; background:${c}; box-shadow:0 0 8px ${c}66;"></div></div>
               </div>`;
             }).join('')
           : `          <div class="model-quota-wrap">
@@ -6468,7 +6516,7 @@ body::before {
               <span style="color:var(--ink-muted);">${resetTxt || 'พร้อมใช้งาน'}</span>
             </div>
             <div class="model-quota-track">
-              <div class="model-quota-fill" style="width:${Math.max(2, pct)}%; background:${barCol}; box-shadow:0 0 8px ${barCol}66;"></div>
+              <div class="model-quota-fill" style="width:${barWidth}%; background:${barCol}; box-shadow:0 0 8px ${barCol}66;"></div>
             </div>
           </div>
 `;
@@ -6545,13 +6593,12 @@ body::before {
       });
     }
     if (modelFilterTabs) {
-      modelFilterTabs.querySelectorAll('.model-filter-tab').forEach(tab => {
-        tab.addEventListener('click', () => {
-          activeModelFamily = tab.getAttribute('data-family') || 'all';
-          modelFilterTabs.querySelectorAll('.model-filter-tab').forEach(t => t.classList.remove('is-active'));
-          tab.classList.add('is-active');
-          renderModelPickerList();
-        });
+      modelFilterTabs.addEventListener('click', (e) => {
+        const tab = e.target.closest('.model-filter-tab');
+        if (!tab || !modelFilterTabs.contains(tab)) return;
+        activeModelFamily = tab.getAttribute('data-family') || 'all';
+        lastFamilyTabsSig = '';
+        renderModelPickerList();
       });
     }
     if (modelSearchInput) modelSearchInput.addEventListener('input', renderModelPickerList);

@@ -6128,6 +6128,8 @@ body::before {
       hydrogen: { label: 'Hydrogen', order: 1 },
       argon: { label: 'Argon', order: 2 },
       flash: { label: 'Flash', order: 3 },
+      carbon: { label: 'Carbon', order: 3 },
+      neon: { label: 'Neon', order: 3 },
       claude: { label: 'Claude', order: 4 },
       'claude-sub': { label: 'Claude Sub', order: 5 },
       gpt: { label: 'GPT', order: 6 },
@@ -6234,6 +6236,20 @@ body::before {
           family: 'argon', accent: '#a855f7', bg: 'rgba(168, 85, 247, 0.16)',
           tier, tierColor, desc: 'โมเดลวิเคราะห์เชิงลึกและสถาปัตยกรรม',
           svg: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#a855f7" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L15.2 8.8L22 12L15.2 15.2L12 22L8.8 15.2L2 12L8.8 8.8Z"/><circle cx="12" cy="12" r="2.2" fill="#a855f7"/></svg>`
+        };
+      }
+      if (s.includes('carbon')) {
+        return {
+          family: 'carbon', accent: '#a3a3a3', bg: 'rgba(163, 163, 163, 0.16)',
+          tier, tierColor, desc: 'โมเดล Carbon สมดุลงานทั่วไป',
+          svg: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#a3a3a3" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 21 8 21 16 12 22 3 16 3 8"/><circle cx="12" cy="12" r="2.6" fill="#a3a3a3"/></svg>`
+        };
+      }
+      if (s.includes('neon')) {
+        return {
+          family: 'neon', accent: '#4ade80', bg: 'rgba(74, 222, 128, 0.16)',
+          tier, tierColor, desc: 'โมเดล Neon',
+          svg: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#4ade80" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 21 8 21 16 12 22 3 16 3 8"/><circle cx="12" cy="12" r="2.6" fill="#4ade80"/></svg>`
         };
       }
       if (s.includes('hydrogen')) {

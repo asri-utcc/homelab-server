@@ -6,6 +6,7 @@
 import React from 'react';
 import { THAI_FONT_FAMILY, THAI_HAND_FAMILY } from '../../components/ThaiFontLoader';
 import { CastRole, Mood, Pose, PropName } from './plan';
+import { footLockedGait, penLimbPaths } from '../../components/fx/gait';
 
 // ============================================================================
 // THEMES
@@ -411,6 +412,11 @@ export interface PersonProps {
   /** -1 = looking left, 0 = camera, 1 = looking right */
   facing?: -1 | 0 | 1;
   legs?: boolean;
+  /**
+   * Optional foot-locked walk cycle (requires `legs`). Planted feet never slide when the caller moves the
+   * character by `gaitTravelX(...)` (see components/fx/gait.ts). Omit for the original static legs.
+   */
+  walk?: { cycleSec?: number; stride?: number; lift?: number; duty?: number; frame?: number; pen?: boolean };
   /** distinct id offset for boil seeds */
   k?: number;
   /** override garment colour */
@@ -665,6 +671,7 @@ export const Person: React.FC<PersonProps> = ({
   mood = 'confident',
   facing = 0,
   legs = false,
+  walk,
   k = 0,
   garment,
   flipX = false,
@@ -675,11 +682,11 @@ export const Person: React.FC<PersonProps> = ({
   const ink = theme.ink;
   const cloth = garment || theme.garments[role];
   const dir = facing;
-  const arms = armPose(pose, dir === 0 ? 1 : dir, t);
+  const armsBase = armPose(pose, dir === 0 ? 1 : dir, t);
   const r = stick ? 74 : 92;
   const hy = stick ? -82 : -104;
   const fx = dir * 20;
-  const bob = Math.sin((t + k * 7) * 0.13) * 3;
+  const bob = walk && legs ? 0 : Math.sin((t + k * 7) * 0.13) * 3;
   const headTilt = pose === 'think' ? -6 : pose === 'shrug' ? 5 * (dir || 1) : jit(ctx, k + 300, 1.2);
   const charSW = silhouette ? 0 : theme.sw.char;
   const limb = theme.sw.limb;
@@ -752,7 +759,7 @@ export const Person: React.FC<PersonProps> = ({
     </g>
   );
 
-  const legsEl = legs ? (
+  const staticLegsEl = legs ? (
     stick ? (
       <g>
         <path d="M 0 148 L -38 292" stroke={ink} strokeWidth={limb} strokeLinecap="round" />
@@ -770,9 +777,86 @@ export const Person: React.FC<PersonProps> = ({
     )
   ) : null;
 
+  // ---- optional foot-locked walking legs ----
+  const walkLegLen = stick ? 144 : 160;
+  const walkHipY = stick ? 148 : 170;
+  const gait =
+    legs && walk
+      ? footLockedGait({
+          frame: walk.frame ?? t,
+          fps: ctx.fps,
+          cycleSec: walk.cycleSec,
+          stride: walk.stride ?? (stick ? 92 : 104),
+          legLen: walkLegLen,
+          lift: walk.lift ?? (stick ? 24 : 28),
+          duty: walk.duty,
+        })
+      : null;
+  const walkDir = dir === 0 ? 1 : dir;
+  const gaitLegsEl = (() => {
+    if (!gait) return null;
+    const gy = walkHipY + walkLegLen; // ground line in local coords
+    const P = (pt: Pt): Pt => [pt[0] * walkDir, gy + pt[1]];
+    const hip: Pt = [0, gy + gait.hip[1]];
+    const draw = (knee: Pt, foot: Pt, key: string) => {
+      const kn = P(knee);
+      const ft = P(foot);
+      if (stick && !walk?.pen) {
+        // default: solid limb drawn exactly like the arms (quadratic with the IK knee as control point)
+        return (
+          <g key={key}>
+            <path d={`M ${hip[0]} ${hip[1]} Q ${kn[0]} ${kn[1]} ${ft[0]} ${ft[1]}`} fill="none" stroke={ink} strokeWidth={limb} strokeLinecap="round" />
+            <ellipse cx={ft[0] + walkDir * 12} cy={ft[1] + 4} rx={22} ry={9} fill={ink} />
+          </g>
+        );
+      }
+      if (stick) {
+        // opt-in `walk.pen`: two un-capped parallel pen strokes (ink-flick look)
+        const [a, b] = penLimbPaths(hip, kn, ft, limb * 0.9);
+        return (
+          <g key={key}>
+            <path d={a} fill="none" stroke={ink} strokeWidth={theme.sw.fine} strokeLinecap="butt" />
+            <path d={b} fill="none" stroke={ink} strokeWidth={theme.sw.fine} strokeLinecap="butt" />
+            <ellipse cx={ft[0] + walkDir * 12} cy={ft[1] + 4} rx={22} ry={9} fill={ink} />
+          </g>
+        );
+      }
+      return (
+        <g key={key}>
+          <path
+            d={`M ${hip[0]} ${hip[1]} L ${kn[0]} ${kn[1]} L ${ft[0]} ${ft[1]}`}
+            fill="none"
+            stroke={ink}
+            strokeWidth={limb + 8}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <ellipse cx={ft[0] + walkDir * 14} cy={ft[1] + 6} rx={36} ry={15} fill={ink} />
+        </g>
+      );
+    };
+    // far leg first so the near leg overlaps it
+    return (
+      <g>
+        {draw(gait.kneeR, gait.footR, 'wr')}
+        {draw(gait.kneeL, gait.footL, 'wl')}
+      </g>
+    );
+  })();
+  const legsEl = gaitLegsEl ?? staticLegsEl;
+  const walkDip = gait ? gait.dip : 0;
+  // opposite-arm swing while walking (only when `walk` is on and the pose is the neutral 'stand')
+  const arms = (() => {
+    if (!gait || pose !== 'stand') return armsBase;
+    const d = ((gait.footR[0] - gait.footL[0]) / 2) * walkDir * 0.55;
+    const sh = (p: Pt, dx: number): Pt => [p[0] + dx, p[1]];
+    return { le: sh(armsBase.le, d * 0.5), lh: sh(armsBase.lh, d), re: sh(armsBase.re, -d * 0.5), rh: sh(armsBase.rh, -d) };
+  })();
+
   const body = (
     <g>
       {legsEl}
+      <g transform={gait ? `translate(0 ${walkDip.toFixed(2)})` : undefined}>
       {torso}
       {/* back arm first, front arm after head for gestures crossing the face */}
       {arm(shoulderL, arms.le, arms.lh, 'la')}
@@ -789,6 +873,7 @@ export const Person: React.FC<PersonProps> = ({
         <Face ctx={ctx} mood={mood} fx={fx} hy={hy} r={r} k={k} />
       </g>
       {arm(shoulderR, arms.re, arms.rh, 'ra')}
+      </g>
     </g>
   );
 

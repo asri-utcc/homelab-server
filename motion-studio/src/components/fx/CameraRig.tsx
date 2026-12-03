@@ -19,6 +19,11 @@ export interface CameraRigProps {
   durationFrames?: number;
   /** CSS transform-origin (default '50% 50%') */
   origin?: string;
+  /**
+   * Geometric (perceptual) zoom: scale = zoomFrom * (zoomTo/zoomFrom)^progress, so a long push-in looks
+   * evenly paced instead of racing at the end (Remotion `output: 'perceptual-scale'` idea). Default false = legacy linear.
+   */
+  perceptualScale?: boolean;
   style?: React.CSSProperties;
 }
 
@@ -36,6 +41,7 @@ export const CameraRig: React.FC<CameraRigProps> = ({
   startFrame = 0,
   durationFrames,
   origin = '50% 50%',
+  perceptualScale = false,
   style,
 }) => {
   const frame = useCurrentFrame();
@@ -52,7 +58,10 @@ export const CameraRig: React.FC<CameraRigProps> = ({
   const [xFrom, xTo] = resolveRange(panX);
   const [yFrom, yTo] = resolveRange(panY);
 
-  const scale = interpolate(progress, [0, 1], [zoomFrom, zoomTo]);
+  const scale =
+    perceptualScale && zoomFrom > 0 && zoomTo > 0
+      ? zoomFrom * Math.pow(zoomTo / zoomFrom, progress)
+      : interpolate(progress, [0, 1], [zoomFrom, zoomTo]);
   const tx = interpolate(progress, [0, 1], [xFrom, xTo]);
   const ty = interpolate(progress, [0, 1], [yFrom, yTo]);
   const rot = interpolate(progress, [0, 1], [rotate[0], rotate[1]]);

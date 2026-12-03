@@ -43,6 +43,7 @@ import {
   RootCanalExplainer,
   RootCanalExplainerProps,
 } from './projects/root-canal/RootCanalExplainer';
+import { FX_SHOWCASE_FRAMES, FxShowcase } from './projects/fx-showcase/FxShowcase';
 
 type SolarCompProps = SolarTimelineProps & Record<string, unknown>;
 type StoryCompProps = StorytellingProps & Record<string, unknown>;
@@ -196,6 +197,14 @@ export const RemotionRoot: React.FC = () => {
           width: 1080,
           height: 1920,
         })}
+      />
+      <Composition
+        id="FxShowcase"
+        component={FxShowcase}
+        durationInFrames={FX_SHOWCASE_FRAMES}
+        fps={30}
+        width={1080}
+        height={1920}
       />
     </>
   );

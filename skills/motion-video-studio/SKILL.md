@@ -34,7 +34,11 @@ Do NOT load all reference files at once. Pick the target style/aspect first, the
 2. **Storytelling Documentary (แนว The Story Room 9:16):** [references/storytelling-documentary.md](./references/storytelling-documentary.md)
 3. **Thai Typography, Safe Zones & Audio Rules:** [references/thai-typography-audio.md](./references/thai-typography-audio.md) *(read before every Thai video)*
 4. **Interactive Web & Presentation Diagrams (HTML/SVG/Three.js):** [references/web-motion-guide.md](./references/web-motion-guide.md)
-5. **46 Curated Animation Styles** *(adapted from Shaan Johari `@viashaan` / Moshikub)*:
+   - **+ GSAP (ฟรี) สำหรับ HTML ไทม์ไลน์ซับซ้อน / DrawSVG / MorphSVG / SplitText:** [references/gsap-web-motion.md](./references/gsap-web-motion.md) *(อัปเดต 2026-12-03 — ใช้เฉพาะโหมดเว็บ ห้ามใช้ใน Remotion)*
+   - **+ Manim (คลิปอธิบายสูตร/กราฟ/สมการ ผ่านลูกข่าย):** [references/manim-offload.md](./references/manim-offload.md)
+5. **กฎ Remotion ทางการที่คัดมาใช้ (perceptual-scale, clamp, RTL ทีละคำ, fitText, เช็กลิสต์ก่อนเรนเดอร์):** [references/remotion-official-rules.md](./references/remotion-official-rules.md) *(อ่านก่อนเขียนคอมโพสิชันใหม่ — บอกชัดว่าอะไรรับ/ไม่รับและเหตุผล)*
+6. **Papercut Craft + Foot-Locked Doodle Gait (ตัวละครเดินไม่ไถล):** [references/papercut-and-gait.md](./references/papercut-and-gait.md)
+7. **46 Curated Animation Styles** *(adapted from Shaan Johari `@viashaan` / Moshikub)*:
    - **หมวด 1 — ลุคช่อง YouTube (9 แบบ):** [references/cat-youtube-looks.md](./references/cat-youtube-looks.md)
      `look-1` Glow World · `look-2` Flat Cartoon · `look-3` Hologram · `look-4` Red Relief · `look-5` Ink Doodle · `look-6` Deep Time · `look-7` Neon Silhouette · `look-8` POV Doodle · `look-9` Blue Grid
    - **หมวด 2 — งาน 3D (9 แบบ):** [references/cat-3d-objects.md](./references/cat-3d-objects.md)
@@ -58,12 +62,15 @@ Import reusable deterministic FX primitives from `../../components/fx` (see [ref
 | **`ParticleField`** | Floating luminous motes & bokeh orbs with depth parallax | `count` (`80`), `seed` (`'particles'`), `color` (`'#FFE8B6'`), `drift` (`28`), `size` (`4.5`), `opacity` (`0.85`), `bokehRatio` (`0.28`), `blendMode` (`'screen'`) |
 | **`KineticTitle`** | Word-by-word Thai (`Intl.Segmenter`) spring headline with gradient keywords | `text`, `startFrame` (`0`), `highlight`, `accent` (`'#FFD166'`), `accentSecondary` (`'#FFF4DC'`), `fontSize` (`58`/`64`), `align` (`'center'`), `color` (`'#FFFFFF'`), `staggerFrames` (`3`), `fontFamily` (`THAI_FONT_FAMILY`) |
 | **`transitionStyle` + `LightLeakFlash`** | Zero-black-frame scene transitions (without `@remotion/transitions`) + golden cut flash | `transitionStyle(localFrame, durationFrames, kind='lightLeak', fps=30, options?)` (`'lightLeak' \| 'zoomThrough' \| 'iris' \| 'fade'`); `LightLeakFlash`: `at` (`number \| number[]`), `durationFrames` (`18`), `color` (`'#FFD9A0'`), `secondaryColor` (`'#F28C5B'`), `intensity` (`0.92`) |
-| **`CameraRig`** | Smooth cubic Ken-Burns zoom, pan, and micro-roll wrapper | `children`, `zoomFrom` (`1`), `zoomTo` (`1.08`), `panX` (`0`), `panY` (`0`), `rotate` (`[0, 0]`), `startFrame` (`0`), `durationFrames`, `origin` (`'50% 50%'`) |
+| **`CameraRig`** | Smooth cubic Ken-Burns zoom, pan, and micro-roll wrapper | `children`, `zoomFrom` (`1`), `zoomTo` (`1.08`), `panX` (`0`), `panY` (`0`), `rotate` (`[0, 0]`), `startFrame` (`0`), `durationFrames`, `origin` (`'50% 50%'`), **`perceptualScale`** (`false`; `true` = ซูมแบบเรขาคณิต เร็วสม่ำเสมอ ใช้กับ push-in ยาว) |
 | **`FilmGrainVignette`** | Deterministic SVG `feTurbulence` film grain + soft lens vignette | `grain` (`0.06`), `vignette` (`0.55`), `vignetteColor` (`'#050816'`), `grainFrequency` (`0.78`), `updateEveryFrames` (`2`) |
 | **`CountUp`** | Cubic-eased tabular number counter with completion spring pop & glow | `from` (`0`), `to` (`100`), `startFrame` (`0`), `durationFrames` (`45`), `format`, `decimals` (`0`), `prefix`, `suffix`, `popScale` (`1.14`), `popGlowColor` |
 | **`KaraokeSubtitle`** | Word-by-word karaoke captions synced to TTS `wordBoundaries` | `cues`, `wordBoundaries`, `sceneSpeechStartSec` (`0`), `accentColor` (`'#FFD166'`), `bottomOffset` (`280`/`88`), `theme` (`'dark' \| 'light'`), `fontSize` |
-| **`ArabicText`** | RTL Arabic calligraphy (`Noto Naskh Arabic`) with RTL wipe reveal & diacritic-safe padding | `text`, `fontSize` (`46`/`54`), `color` (`'#FFF4DC'`), `glow` (`true`), `startFrame` (`0`), `durationFrames` (`36`), `progress`, `align` (`'center'`), `maxWidth` |
+| **`ArabicText`** | RTL Arabic calligraphy (`Noto Naskh Arabic`) with RTL wipe reveal & diacritic-safe padding | `text`, `fontSize` (`46`/`54`), `color` (`'#FFF4DC'`), `glow` (`true`), `startFrame` (`0`), `durationFrames` (`36`), `progress`, `align` (`'center'`), `maxWidth`, **`splitMode`** (`'line'` เดิม \| `'word'` = สปริงทีละคำ ไม่ตัดตัวอักษร), `wordStagger` (5) |
 | **`IslamicPattern`** | Seamless rotating 8-pointed Rub el Hizb geometric lattice overlay | `opacity` (`0.08`), `rotate`, `color` (`'#FFD9A0'`), `tileSize` (`160`), `strokeWidth` (`1.2`), `rotationSpeed` (`1.2`) |
+| **`PapercutSticker` / `PapercutCard` / `PapercutBackdrop`** *(2026-12-03)* | ลุคกระดาษตัดแปะ: ขอบ die-cut ขาว + เงาแข็ง + เย็บประ + เกรนกระดาษ, การ์ดไทยฟิตขนาดฟอนต์อัตโนมัติ | `border`, `shadow`, `rotate`, `startFrame` / `text`, `width`, `fill`, `maxLines` / `layers`, `drift` — ดู [papercut-and-gait.md](./references/papercut-and-gait.md) |
+| **`footLockedGait` / `gaitTravelX` / `penLimbPaths`** *(2026-12-03)* | จังหวะเดินที่เท้าไม่ไถล (สะโพกยุบ-ยก + เข่า IK) ใช้ผ่าน `Person walk={{...}}` ใน `doodleKit.tsx` (เฉพาะเมื่อใส่ `walk`; ไม่ใส่ = ขาเดิมทุกพิกเซล) | `frame`, `fps`, `cycleSec` (1.0), `stride` (96), `legLen` (150), `lift`, `duty` (0.6) |
+| **`fitThaiText` / `wrapThai`** *(2026-12-03)* | หาขนาดฟอนต์ที่พอดีกล่อง ตัดบรรทัดตามคำไทย (`Intl.Segmenter`) — แทน `@remotion/layout-utils` ที่ไม่ได้ติดตั้ง | `text`, `maxWidth`, `maxLines` (2), `fontFamily`, `minSize`, `maxSize`, `maxHeight` |
 
 ## End-to-End Video Production Workflow (Audio-First + Visual QA)
 
@@ -174,5 +181,8 @@ Import reusable deterministic FX primitives from `../../components/fx` (see [ref
 ## Safety & Resource Rules (Homelab 4 CPU / 11 GB RAM)
 - เรนเดอร์ Remotion **ทีละ 1 งาน** เท่านั้น และใช้ `--concurrency=2` เพื่อไม่ให้ RAM ชนกับ PM2/Docker/Whisper
 - ห้าม `npm install` แพ็กเกจเพิ่มเติม (เช่น `@remotion/transitions`) เพื่อป้องกันเวอร์ชันชนกับ Remotion `4.0.x` ที่ล็อกไว้ — ใช้ `transitionStyle` และ `LightLeakFlash` ใน `src/components/fx` แทน
+- **ข้อยกเว้นที่เพิ่ม 2026-12-03 (ยังไม่ขัดกฎ no-install):** ไฟล์ GSAP เก็บใน `assets/vendor/gsap/` ผ่าน `scripts/fetch_gsap.sh` (`npm pack` ใน temp ไม่แตะ `package.json`) ใช้เฉพาะ HTML เดี่ยว; Manim ติดตั้งบน **ลูกข่ายเท่านั้น** (`--cache-key manim-v1`) ไม่ลงบน `homelab`
+- ภาพนิ่ง `motion-studio render <Comp> --still N` รันบน homelab ด้วย `nice -n 15` ตามดีไซน์เดิมของ CLI (งานเดียวเบา) — **MP4 เต็มต้อง offload เสมอ** และห้ามวนเรนเดอร์ภาพนิ่งซ้ำเป็นชุดใหญ่บน homelab
+- เทียบภาพก่อน/หลังแก้โค้ด fx ด้วย `python3 scripts/frame_compare.py ref.png ours.png --out diff.png` (Pillow ล้วน; ค่า `differingPct` ≤ 1% = ผ่าน)
 - ล้างไฟล์เก่าเกิน 7 วันได้ด้วย `/home/dev/.local/bin/motion-studio clean --days 7`
 - **เครดิตสไตล์:** โครงสร้างคลัง 46 สไตล์อ้างอิงจาก Shaan Johari (`@viashaan`) และ Moshikub (ใช้เป็นคลังอ้างอิงภายในเครื่อง; หากเผยแพร่ให้ระบุเครดิต)

@@ -689,15 +689,69 @@ def _run_subprocess(
         _active_procs.discard(proc)
 
 
+def _direct_sha256_and_copy(src: str, dst: str | None = None) -> str:
+    size = os.stat(src).st_size
+    aligned = (size // 4096) * 4096
+    import hashlib, mmap
+    h = hashlib.sha256()
+    fd = os.open(src, os.O_RDONLY | os.O_DIRECT)
+    buf = mmap.mmap(-1, 65536)
+    out_f = open(dst, "wb") if dst else None
+    try:
+        pos = 0
+        while pos < aligned:
+            want = min(65536, aligned - pos)
+            n = os.preadv(fd, [buf], pos)
+            if n <= 0:
+                break
+            chunk = bytes(buf[:min(n, want)])
+            h.update(chunk)
+            if out_f:
+                out_f.write(chunk)
+            pos += len(chunk)
+    finally:
+        buf.close()
+        os.close(fd)
+    with open(src, "rb") as f:
+        f.seek(aligned)
+        tail = f.read()
+        h.update(tail)
+        if out_f:
+            out_f.write(tail)
+            out_f.flush()
+            os.fsync(out_f.fileno())
+            out_f.close()
+    return h.hexdigest()
+
+
 def _evict_page_cache(path: str) -> None:
     try:
+        import hashlib
         real = os.path.realpath(path)
         fd = os.open(real, os.O_RDONLY)
         try:
             os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
         finally:
             os.close(fd)
-    except OSError:
+        # If another process currently has the binary mmap'd, POSIX_FADV_DONTNEED
+        # cannot evict mapped pages. Verify --version; if still crashing, refresh inode
+        # via 64KB O_DIRECT copy with strict SHA-256 + --version verification before replace.
+        chk = subprocess.run([real, "--version"], capture_output=True, timeout=10)
+        if chk.returncode != 0 and os.access(os.path.dirname(real), os.W_OK):
+            tmp_p = f"{real}.refresh.{os.getpid()}"
+            try:
+                expected = _direct_sha256_and_copy(real, tmp_p)
+                disk_h = _direct_sha256_and_copy(tmp_p, None)
+                with open(tmp_p, "rb") as vf:
+                    mem_h = hashlib.file_digest(vf, "sha256").hexdigest()
+                os.chmod(tmp_p, 0o755)
+                vchk = subprocess.run([tmp_p, "--version"], capture_output=True, timeout=10)
+                if expected == disk_h == mem_h and vchk.returncode == 0:
+                    os.replace(tmp_p, real)
+            finally:
+                if os.path.exists(tmp_p):
+                    os.unlink(tmp_p)
+    except Exception:
         pass
 
 
@@ -735,7 +789,7 @@ def run_agy(
     rc, stdout, stderr = _run_subprocess(cmd, cwd="/home/dev/projects", env=env, timeout=timeout + 25)
     if rc != 0:
         err = (stderr or "").strip() or (stdout or "").strip() or f"agy exited with {rc}"
-        if CRASH_RE.search(err):
+        if rc < 0 or rc in (132, 134, 135, 139) or CRASH_RE.search(err):
             _evict_page_cache(AGY_BIN)
         raise RuntimeError(err)
     out = (stdout or "").strip()

@@ -35,3 +35,12 @@ export type { ArabicTextProps } from './ArabicText';
 
 export { IslamicPattern } from './IslamicPattern';
 export type { IslamicPatternProps } from './IslamicPattern';
+
+export { footLockedGait, gaitTravelX, penLimbPaths } from './gait';
+export type { GaitOptions, GaitPose } from './gait';
+
+export { fitThaiText, wrapThai } from './fitText';
+export type { FitTextOptions, FitTextResult } from './fitText';
+
+export { PapercutSticker, PapercutCard, PapercutBackdrop, PAPERCUT_PALETTE } from './PapercutKit';
+export type { PapercutStickerProps, PapercutCardProps, PapercutBackdropProps } from './PapercutKit';

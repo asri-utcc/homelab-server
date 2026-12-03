@@ -27,6 +27,9 @@
 5. **`look-36` Timeline** — เส้นเวลาประวัติศาสตร์/Roadmap ที่เลื่อนดูได้
 6. **`look-39` Frosted UI / `look-46` Pencil to Blueprint** — หน้าเดโม UI หรือโครงร่างสถาปัตยกรรม
 
+## ต้องการไทม์ไลน์ซับซ้อน / วาดเส้น SVG / แปลงร่างไอคอน? → ใช้ GSAP (ฟรี)
+ดู [gsap-web-motion.md](./gsap-web-motion.md) — รวมเป็นไฟล์เดียวออฟไลน์ด้วย `scripts/inline_vendor.py` (marker `<!--VENDOR:gsap,DrawSVGPlugin-->`) งานง่ายๆ ยังใช้ CSS/SVG ล้วนตามตารางด้านบนเพื่อให้ไฟล์เล็ก (< 50 KB)
+
 ## กฎเหล็กสำหรับ Web Interactive Output
 - สร้างเป็น **Single self-contained HTML** (Inline CSS + SVG/JS, ใช้ฟอนต์ `Noto Sans Thai` + fallback system Thai sans-serif) เปิดได้ทันทีแม้ไม่มีอินเทอร์เน็ต
 - ต้องรองรับทั้ง **Desktop (16:9)** และ **Mobile (Responsive)**

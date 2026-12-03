@@ -1,5 +1,5 @@
 import React from 'react';
-import { Easing, interpolate, useCurrentFrame, useVideoConfig } from 'remotion';
+import { Easing, interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion';
 import { ARABIC_FONT_FAMILY } from '../ThaiFontLoader';
 
 export interface ArabicTextProps {
@@ -23,6 +23,15 @@ export interface ArabicTextProps {
   align?: 'center' | 'right' | 'left';
   /** Optional max width in px */
   maxWidth?: number;
+  /**
+   * 'line' (default, original behaviour): whole line is unveiled right→left with a clip-path wipe.
+   * 'word': each WORD springs in separately (right→left order, dir="rtl" on the container).
+   * Words are never split into letters — Arabic letters change shape by neighbour and would fall apart
+   * (official Remotion rule). Harakat/ligatures stay inside their word.
+   */
+  splitMode?: 'line' | 'word';
+  /** Frames between words in 'word' mode (default 5) */
+  wordStagger?: number;
   style?: React.CSSProperties;
 }
 
@@ -37,10 +46,12 @@ export const ArabicText: React.FC<ArabicTextProps> = ({
   fontWeight = 700,
   align = 'center',
   maxWidth,
+  splitMode = 'line',
+  wordStagger = 5,
   style,
 }) => {
   const frame = useCurrentFrame();
-  const { width, height } = useVideoConfig();
+  const { width, height, fps } = useVideoConfig();
 
   const resolvedFontSize = fontSize ?? (width > height ? 54 : 46);
   const resolvedMaxWidth = maxWidth ?? Math.round(width * 0.86);
@@ -66,6 +77,59 @@ export const ArabicText: React.FC<ArabicTextProps> = ({
   const textShadow = glowColor
     ? `0 0 22px ${glowColor}, 0 0 42px ${glowColor}, 0 4px 16px rgba(5, 8, 22, 0.65)`
     : '0 4px 16px rgba(5, 8, 22, 0.55)';
+
+  if (splitMode === 'word') {
+    // Split on whitespace only; keep each word (with its tashkeel) as a single inline-block unit.
+    const parts = text.split(/\s+/).filter(Boolean);
+    return (
+      <div
+        dir="rtl"
+        lang="ar"
+        style={{
+          direction: 'rtl',
+          unicodeBidi: 'isolate',
+          fontFamily: ARABIC_FONT_FAMILY,
+          fontSize: resolvedFontSize,
+          fontWeight,
+          lineHeight: 1.7,
+          color,
+          textAlign: align,
+          maxWidth: resolvedMaxWidth,
+          margin: align === 'center' ? '0 auto' : undefined,
+          paddingTop: 12,
+          paddingBottom: 14,
+          paddingLeft: 14,
+          paddingRight: 14,
+          textShadow,
+          ...style,
+        }}
+      >
+        {parts.map((w, i) => {
+          const local =
+            typeof progress === 'number'
+              ? progress * (parts.length * wordStagger + 16) - i * wordStagger
+              : frame - startFrame - i * wordStagger;
+          const sp = spring({ frame: local, fps, config: { damping: 16, stiffness: 140, mass: 0.7 } });
+          const op = interpolate(local, [0, 6], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+          return (
+            <React.Fragment key={i}>
+              <span
+                style={{
+                  display: 'inline-block',
+                  opacity: op,
+                  translate: `0px ${((1 - sp) * 18).toFixed(2)}px`,
+                  scale: 0.9 + 0.1 * sp,
+                }}
+              >
+                {w}
+              </span>
+              {i < parts.length - 1 ? ' ' : null}
+            </React.Fragment>
+          );
+        })}
+      </div>
+    );
+  }
 
   return (
     <div

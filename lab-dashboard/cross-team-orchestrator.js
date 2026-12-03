@@ -735,9 +735,126 @@ function buildReviewerPrompt({ originalPrompt, history, plan, workerResults, cha
     return truncateMiddle(sections.join('\n'), MAX_PROMPT_CHARS);
 }
 
+// ── เฟส 4: Verifier (โมเดลถูก รันตรวจจริง) + Advisor (โมเดลแพง ตัดสินจากหลักฐาน ไม่ใช้เครื่องมือ) ──
+// ข้อมูลจริงหลังเฟส 2: Reviewer Opus เรียก 23–26 ครั้ง/รอบ อ่าน cache 1.3–1.6M และเขียน 12–24K ต่อรอบ
+// แยกงาน "เก็บหลักฐาน" ให้ Hydrogen แล้วให้ Opus ทำเฉพาะการตัดสินใจ (แนวคิด advisor ของ Claude Code)
+const REVIEW_MODE = (process.env.CROSS_TEAM_REVIEW_MODE || 'advisor').toLowerCase() === 'full' ? 'full' : 'advisor';
+
+function buildVerifierPrompt({ originalPrompt, plan, workerResults, changesSummary, gateReport = '', cwd, reworkRound }) {
+    const taskLines = (plan.tasks || []).map((t) => [
+        `- [${t.id}] ${t.title} (${t.access})`,
+        t.done_when ? `  เสร็จเมื่อ: ${t.done_when}` : '',
+        t.verify_cmd ? `  คำสั่งตรวจ: \`${t.verify_cmd}\`` : ''
+    ].filter(Boolean).join('\n')).join('\n');
+    const reports = workerResults.map((r) => {
+        const rep = handoff.parseWorkerReport(r.output);
+        return `### [${r.task.id}] ${r.task.title} · ${r.ok ? 'สำเร็จ' : `ล้มเหลว (${r.error || 'error'})`}\n${rep ? handoff.formatWorkerReport(rep) : truncateMiddle(r.output || r.error || '(ไม่มีผลลัพธ์)', 3000)}`;
+    }).join('\n\n');
+    const sections = [
+        `คุณคือ 🧪 Verifier ของทีม AI ข้ามค่าย${reworkRound > 0 ? ' (รอบหลังแก้ไข)' : ''} — หน้าที่: รันตรวจงานจริงแล้วส่งหลักฐานให้ Advisor ตัดสิน`,
+        `Workspace (cwd): ${cwd}`,
+        '',
+        'กฎ:',
+        '1. **ห้ามแก้ไฟล์ ห้าม commit/push ห้าม restart บริการ** — อ่าน/รันคำสั่งตรวจได้อย่างเดียว (ไฟล์ทดสอบชั่วคราววางใน /tmp ได้)',
+        '2. ตรวจทุกเกณฑ์ผ่านงานและทุก "คำสั่งตรวจ" ของแต่ละข้อ แล้วพยายามทำให้พังด้วย probe',
+        '3. ไม่ต้องเขียนคำตอบถึงผู้ใช้ และไม่ต้องตัดสินผลสุดท้าย — Advisor เป็นคนตัดสิน',
+        '4. ไฟล์เกิน 300 บรรทัดให้อ่านเฉพาะช่วงที่เกี่ยวข้อง (ใช้ grep -n ก่อน)',
+        '',
+        verifier.evidenceRules({ maxChecks: 10 }),
+        '',
+        'หลังบล็อก <evidence> ให้ปิดท้ายด้วย:',
+        'Findings:',
+        '- <บั๊ก/จุดที่ไม่ผ่าน พร้อม path:บรรทัด และหลักฐานอ้างอิงเช็กข้อไหน หรือ "ไม่พบปัญหา">',
+        'Suggested: PASS หรือ REWORK',
+        '',
+        '=== คำสั่งต้นทางจากผู้ใช้ ===',
+        truncateMiddle(originalPrompt, 3000),
+        '',
+        '=== เกณฑ์ผ่านงาน ===',
+        (plan.acceptance_criteria || []).map((c, i) => `${i + 1}. ${c}`).join('\n') || '(ไม่ระบุ)',
+        '',
+        '=== งานย่อยและคำสั่งตรวจ ===',
+        taskLines || '(ไม่มี)',
+        '',
+        '=== รายงานจาก Workers ===',
+        reports,
+        '',
+        '=== การเปลี่ยนแปลงบนดิสก์ ===',
+        truncateMiddle(changesSummary, 6000)
+    ];
+    if (gateReport) sections.push('', '=== ผล Verify Gate (รันแล้ว ไม่ต้องรันซ้ำ) ===', truncateMiddle(gateReport, 3000));
+    return truncateMiddle(sections.join('\n'), MAX_PROMPT_CHARS);
+}
+
+function formatEvidenceForAdvisor(ev) {
+    const checks = (ev && ev.checks) || [];
+    if (!checks.length) return '(Verifier ไม่ได้แนบหลักฐาน)';
+    const lines = checks.map((c, i) => `${i + 1}. [${c.kind === 'probe' ? 'Probe' : 'Check'} · ${c.result || '-'}] ${c.title}\n   $ ${c.command || '(ไม่ได้รัน)'}\n   → ${truncateMiddle((c.output || '').replace(/\s+/g, ' '), 400)}`);
+    const spot = ev.spot && ev.spot.ran
+        ? `ระบบสุ่มรันซ้ำ \`${ev.spot.command}\` → exit ${ev.spot.exitCode} · ${ev.spot.agree ? 'ตรงกับรายงาน' : 'ไม่ตรงกับรายงาน (ให้ลดความเชื่อถือหลักฐานชุดนี้)'}`
+        : 'ระบบไม่ได้สุ่มรันซ้ำ (ไม่มีคำสั่งที่ปลอดภัยพอ)';
+    return `${lines.join('\n')}\n\n${spot}`;
+}
+
+function buildAdvisorPrompt({ originalPrompt, history, plan, workerResults, changesSummary, gateReport = '', verifierOutput, evidence, cwd, mode, reworkRound, maxReworkRounds = MAX_REWORK_ROUNDS }) {
+    const allowRework = reworkRound < maxReworkRounds && mode === 'exec';
+    const findings = (() => {
+        const m = String(verifierOutput || '').match(/Findings\s*:\s*([\s\S]*?)(?=^\s*Suggested\s*:|$(?![\s\S]))/im);
+        const sug = String(verifierOutput || '').match(/^\s*Suggested\s*:\s*(PASS|REWORK)/im);
+        return `${m ? m[1].trim() : '(ไม่มี)'}${sug ? `\nVerifier แนะนำ: ${sug[1].toUpperCase()}` : ''}`;
+    })();
+    const reports = workerResults.map((r) => {
+        const rep = handoff.parseWorkerReport(r.output);
+        return `[${r.task.id}] ${r.task.title} · ${r.ok ? 'สำเร็จ' : `ล้มเหลว (${r.error || 'error'})`} · ไฟล์: ${(r.task.files || []).join(', ') || '-'}\n${rep ? handoff.formatWorkerReport(rep) : truncateMiddle(r.output || r.error || '', 1500)}`;
+    }).join('\n\n');
+    const sections = [
+        'คุณคือ 🎓 Advisor (ผู้ตรวจอาวุโส) ของทีม AI ข้ามค่าย — ตัดสินผลงานจาก "หลักฐานที่รันจริง" ที่ Verifier รวบรวมมาให้',
+        `Workspace (cwd): ${cwd}`,
+        '',
+        'กฎ:',
+        '1. **ไม่มีเครื่องมือให้ใช้ และไม่ต้องสำรวจโค้ดเอง** — ตัดสินจากหลักฐานด้านล่างเท่านั้น',
+        '2. หลักฐานที่ไม่มีคำสั่งหรือผลไม่ชัด = ยังไม่ได้พิสูจน์ · ถ้าระบบสุ่มรันซ้ำแล้วไม่ตรง ให้ลดความเชื่อถือ · FAIL ที่เกิดจากเครื่องมือ/สภาพแวดล้อมล้ม (เช่น browser crash) ไม่ใช่บั๊กของงาน แต่ต้องบอกผู้ใช้ตรงๆ ว่าตรวจข้อนั้นไม่ได้',
+        '3. เทียบกับเกณฑ์ผ่านงานทีละข้อ อย่าผ่านงานเพียงเพราะเทสต์ของผู้ทำผ่าน',
+        allowRework
+            ? [
+                '4. **การตัดสินใจ:**',
+                '   - ผ่าน (หรือมีแค่ข้อสังเกตเล็กน้อย) → บรรทัดแรก `[[VERDICT:PASS]]` แล้วตามด้วยคำตอบสรุปฉบับสมบูรณ์ภาษาไทยถึงผู้ใช้',
+                '   - มีบั๊กจริง/ทำไม่ครบ → บรรทัดแรก `[[VERDICT:REWORK]]` แล้วตามด้วย JSON บล็อกเดียวใน ```json ... ```:',
+                '     `{"issues":["..."],"rework_tasks":[{"id":"r1","title":"...","model":"neon|hydrogen","access":"write","files":["..."],"targets":[{"file":"...","symbol":"...","why":"..."}],"depends_on":[],"instructions":"สเปกที่สังเคราะห์แล้ว ระบุจุดแก้ชัดเจน","verify_cmd":"..."}]}` (ไม่เกิน 3 ข้อ)'
+            ].join('\n')
+            : '4. **รอบตัดสินสุดท้าย:** ห้าม REWORK — บรรทัดแรก `[[VERDICT:PASS]]` แล้วสรุปถึงผู้ใช้ตรงไปตรงมา ถ้ายังมีบั๊กหรือจุดที่ตรวจไม่ได้ ให้บอกชัดๆ พร้อม path',
+        '5. **โทนภาษา:** แทนตัวเองว่า **อัดสะรีดา** เรียกผู้ใช้ว่า **บังยี** ลงท้าย ค่ะ/นะคะ กระชับ ตรงประเด็น ใส่ลิงก์ไฟล์แบบ `[filename](file:///abs/path)` ห้ามพิมพ์ข้อความระหว่างทำงานก่อนแท็ก VERDICT'
+    ];
+    const hist = formatRecentHistory(history);
+    if (hist) sections.push('', hist);
+    sections.push(
+        '',
+        '=== คำสั่งต้นทางจากบังยี ===',
+        truncateMiddle(originalPrompt, 4000),
+        '',
+        '=== แผนและเกณฑ์ผ่านงาน ===',
+        plan.summary ? `แผน: ${plan.summary}` : '',
+        (plan.acceptance_criteria || []).map((c, i) => `${i + 1}. ${c}`).join('\n'),
+        '',
+        '=== รายงานจาก Workers ===',
+        reports,
+        '',
+        '=== หลักฐานจาก Verifier ===',
+        formatEvidenceForAdvisor(evidence),
+        '',
+        '=== Findings ของ Verifier ===',
+        truncateMiddle(findings, 3000),
+        '',
+        '=== การเปลี่ยนแปลงบนดิสก์ (ย่อ) ===',
+        truncateMiddle(changesSummary, 4000)
+    );
+    if (gateReport) sections.push('', '=== Verify Gate ===', truncateMiddle(gateReport, 2000));
+    return truncateMiddle(sections.join('\n'), MAX_PROMPT_CHARS);
+}
+
 // ── Single-Agent Headless Subprocess Runner ──────────────────────────────────
 
-function runClaudeSubprocess(candidate, { prompt, cwd, readOnly, mode, timeoutMs, idleMs, rolePrefix, onThoughtEvent, abortCtx }) {
+function runClaudeSubprocess(candidate, { prompt, cwd, readOnly, mode, timeoutMs, idleMs, rolePrefix, onThoughtEvent, abortCtx, noTools = false }) {
     return new Promise((resolve) => {
         const parsedModel = aiRouter.parseClaudeCodeModel(candidate.model);
         const cliModel = parsedModel.cli || 'opus';
@@ -752,6 +869,8 @@ function runClaudeSubprocess(candidate, { prompt, cwd, readOnly, mode, timeoutMs
             '--no-session-persistence'
         ];
         if (claudeEffort) args.push('--effort', claudeEffort);
+        // Advisor: ตัดสินจากหลักฐานที่ส่งให้เท่านั้น ปิดเครื่องมือทั้งหมด → จบใน 1 turn ไม่สำรวจโค้ดซ้ำ
+        if (noTools) args.push('--tools', '');
         if (readOnly || mode !== 'exec') {
             args.push('--permission-mode', 'plan', '--disallowed-tools', 'Edit,Write,NotebookEdit');
         } else {
@@ -1164,6 +1283,7 @@ async function runWithFailover(candidates, {
     onThoughtEvent,
     abortCtx,
     claimedBrains,
+    noTools = false,
     runner = runSingleCandidate
 }) {
     const startedAt = Date.now();
@@ -1190,7 +1310,7 @@ async function runWithFailover(candidates, {
         aiRouter.notePick(c);
         onThoughtEvent('status', `${rolePrefix} กำลังรันด้วย ${c.label} (${c.accountLabel})...`);
 
-        const res = await runner(c, { prompt, cwd, readOnly, mode, timeoutMs, idleMs, rolePrefix: `${rolePrefix} [${c.label}]`, onThoughtEvent, abortCtx, claimedBrains });
+        const res = await runner(c, { prompt, cwd, readOnly, mode, timeoutMs, idleMs, rolePrefix: `${rolePrefix} [${c.label}]`, onThoughtEvent, abortCtx, claimedBrains, noTools });
         if (res.usage) {
             stageUsage = tokenUsageHelper.mergeTokenUsages(stageUsage, res.usage, 'cross-team');
         }
@@ -1922,6 +2042,7 @@ function runCrossTeamPipeline({
         };
         let gate = await runGate('');
         let lastReviewRaw = '';
+        let lastEvidence = null;
         if (gate && !gate.ok && mode === 'exec') {
             const gateTasks = sanitizeTasks(verifyGate.buildGateReworkTasks(gate, { model: defaultWorkerModel || 'hydrogen' }), { cwd, mode, maxTasks: 3, allowNeonWorkers, defaultWorkerModel });
             if (gateTasks.length) {
@@ -1950,37 +2071,77 @@ function runCrossTeamPipeline({
             if (reworkRound > 0) gate = await runGate(' (หลังรอบแก้ไข)');
             emitThought('status', `🔍 ด่าน 3/3 · Reviewer กำลังตรวจงาน${reworkRound > 0 ? ' (รอบสุดท้ายหลังแก้ไข)' : ''}...`);
 
-            const revPrompt = buildReviewerPrompt({
-                originalPrompt: prompt,
-                history,
-                plan,
-                workerResults: allWorkerResults,
-                changesSummary,
-                gateReport: gate ? verifyGate.formatGateReport(gate) : '',
-                cwd,
-                mode,
-                reworkRound,
-                maxReworkRounds: effectiveMaxRework
-            });
-
-            const revRes = await runWithFailover(teamPlan.reviewers, {
-                stageName: reworkRound === 0 ? 'reviewer' : `reviewer-round${reworkRound}`,
-                prompt: revPrompt,
-                cwd,
-                readOnly: true,
-                mode,
-                timeoutMs: STAGE_TIMEOUT_MS.reviewer,
-                idleMs: STAGE_IDLE_MS.reviewer,
-                rolePrefix: '🔍 Reviewer',
-                decision,
-                originalPrompt: prompt,
-                onThoughtEvent: emitThought,
-                abortCtx,
-                claimedBrains,
-                runner
-            });
-
-            if (revRes.usage) addStageUsage(revRes.usage, 'reviewer', revRes.candidate);
+            const gateReport = gate ? verifyGate.formatGateReport(gate) : '';
+            let revRes = null;
+            let roundEvidenceRaw = '';
+            // เฟส 4: Verifier (Hydrogen) เก็บหลักฐาน → Advisor (Opus ไม่ใช้เครื่องมือ) ตัดสิน
+            if ((teamPlan.reviewMode || REVIEW_MODE) === 'advisor' && mode === 'exec') {
+                emitThought('status', `🧪 Verifier กำลังรันตรวจงาน${reworkRound > 0 ? ' (รอบหลังแก้ไข)' : ''}...`);
+                const verCands = await buildWorkersFn(defaultWorkerModel || 'hydrogen', { qType: 'code', hasImages: false });
+                const verRes = (verCands && verCands.length) ? await runWithFailover(verCands, {
+                    stageName: `verifier${reworkRound ? `-round${reworkRound}` : ''}`,
+                    prompt: buildVerifierPrompt({ originalPrompt: prompt, plan, workerResults: allWorkerResults, changesSummary, gateReport, cwd, reworkRound }),
+                    cwd, readOnly: true, mode,
+                    timeoutMs: STAGE_TIMEOUT_MS.reviewer, idleMs: STAGE_IDLE_MS.reviewer,
+                    rolePrefix: '🧪 Verifier', decision, originalPrompt: prompt,
+                    onThoughtEvent: emitThought, abortCtx, claimedBrains, runner
+                }) : { ok: false, error: 'no verifier candidates' };
+                if (verRes.usage) addStageUsage(verRes.usage, 'verifier', verRes.candidate);
+                if (verRes.aborted || abortCtx.aborted) return onDone(130, 'aborted', { stage: 'verifier' });
+                if (verRes.ok) {
+                    const ev = await verifier.verifyReview(verRes.output, { cwd, label: 'cross-team' });
+                    lastEvidence = ev;
+                    roundEvidenceRaw = verRes.output || '';
+                    appendOut(`> 🧪 **Verifier (${verRes.candidate ? verRes.candidate.label : 'worker'})** — รันตรวจ ${ev.assessment.withCommand} เช็ก · probe ${ev.assessment.probes}${ev.assessment.fails ? ` · FAIL ${ev.assessment.fails}` : ''} → ส่งให้ Advisor ตัดสิน\n\n`);
+                    emitThought('status', '🎓 Advisor กำลังตัดสินจากหลักฐาน...');
+                    revRes = await runWithFailover(teamPlan.reviewers, {
+                        stageName: reworkRound === 0 ? 'advisor' : `advisor-round${reworkRound}`,
+                        prompt: buildAdvisorPrompt({ originalPrompt: prompt, history, plan, workerResults: allWorkerResults, changesSummary, gateReport, verifierOutput: verRes.output, evidence: ev, cwd, mode, reworkRound, maxReworkRounds: effectiveMaxRework }),
+                        cwd, readOnly: true, mode, noTools: true,
+                        timeoutMs: STAGE_TIMEOUT_MS.reviewer, idleMs: STAGE_IDLE_MS.reviewer,
+                        rolePrefix: '🎓 Advisor', decision, originalPrompt: prompt,
+                        onThoughtEvent: emitThought, abortCtx, claimedBrains, runner
+                    });
+                    if (revRes.usage) addStageUsage(revRes.usage, 'advisor', revRes.candidate);
+                    aiRouter.logDecision({ source: 'cross-team', prompt, decision, event: 'advisor-review', extra: { round: reworkRound, verifier: verRes.candidate && verRes.candidate.model, advisor: revRes.candidate && revRes.candidate.model, ok: revRes.ok } });
+                    if (!revRes.ok) revRes = null; // Advisor ล้ม → ใช้ Reviewer เต็มรูปแบบแทน
+                } else {
+                    appendOut(`> ⚠️ Verifier ทำงานไม่สำเร็จ (${String(verRes.error || '').slice(0, 80)}) — ใช้ Reviewer แบบเต็มแทน\n\n`);
+                }
+            }
+            if (!revRes) {
+                const revPrompt = buildReviewerPrompt({
+                    originalPrompt: prompt,
+                    history,
+                    plan,
+                    workerResults: allWorkerResults,
+                    changesSummary,
+                    gateReport,
+                    cwd,
+                    mode,
+                    reworkRound,
+                    maxReworkRounds: effectiveMaxRework
+                });
+                revRes = await runWithFailover(teamPlan.reviewers, {
+                    stageName: reworkRound === 0 ? 'reviewer' : `reviewer-round${reworkRound}`,
+                    prompt: revPrompt,
+                    cwd,
+                    readOnly: true,
+                    mode,
+                    timeoutMs: STAGE_TIMEOUT_MS.reviewer,
+                    idleMs: STAGE_IDLE_MS.reviewer,
+                    rolePrefix: '🔍 Reviewer',
+                    decision,
+                    originalPrompt: prompt,
+                    onThoughtEvent: emitThought,
+                    abortCtx,
+                    claimedBrains,
+                    runner
+                });
+                if (revRes.usage) addStageUsage(revRes.usage, 'reviewer', revRes.candidate);
+                lastEvidence = null;
+                roundEvidenceRaw = '';
+            }
             if (revRes.candidate) {
                 teamModels.reviewer = revRes.candidate.label || revRes.candidate.model;
                 emitTeamMeta();
@@ -2000,7 +2161,7 @@ function runCrossTeamPipeline({
             reviewerUsed = revRes.candidate;
             reviewDurationMs += revRes.durationMs;
 
-            lastReviewRaw = revRes.output || '';
+            lastReviewRaw = roundEvidenceRaw || revRes.output || '';
             const verdict = parseReviewerVerdict(revRes.output, {
                 cwd,
                 mode,
@@ -2062,7 +2223,7 @@ function runCrossTeamPipeline({
         let evidenceLine = '';
         if (lastReviewRaw && mode === 'exec') {
             try {
-                const ev = await verifier.verifyReview(lastReviewRaw, { cwd, label: 'cross-team' });
+                const ev = lastEvidence || await verifier.verifyReview(lastReviewRaw, { cwd, label: 'cross-team' });
                 evidenceLine = `> ${ev.summary}\n\n`;
                 aiRouter.logDecision({ source: 'cross-team', prompt, decision, event: 'verify-evidence', extra: { ...ev.assessment, spot: ev.spot.ran ? (ev.spot.agree ? 'agree' : 'mismatch') : ev.spot.reason, file: ev.file } });
             } catch (e) {
@@ -2121,6 +2282,9 @@ module.exports = {
     parseReviewerVerdict,
     buildReviewerPrompt,
     buildWorkerPrompt,
+    buildVerifierPrompt,
+    buildAdvisorPrompt,
+    REVIEW_MODE,
     runWorkerWave,
     runWithFailover,
     // ตัวรัน/ตัวจับเวลา — export ให้เทสต์ (test/cross-team-watchdog.test.js)

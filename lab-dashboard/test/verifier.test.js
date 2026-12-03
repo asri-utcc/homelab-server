@@ -46,7 +46,7 @@ test('extractEvidence + assessEvidence count real commands, probes, fails and sk
     assert.equal(checks[0].command, 'node --check app.js');
     assert.equal(checks[1].output, '{"error":"invalid color"}');
     const a = v.assessEvidence(checks);
-    assert.deepEqual(a, { checks: 3, withCommand: 2, probes: 1, fails: 1, skipped: 1, proven: true });
+    assert.deepEqual(a, { checks: 3, withCommand: 2, probes: 1, fails: 1, skipped: 1, unreproducible: 0, proven: true });
 });
 
 test('isSafeToRerun allows read-only checks and refuses anything that writes or restarts', () => {
@@ -93,6 +93,24 @@ test('reviewer prompts carry the evidence rules', () => {
     assert.match(p, /### Probe:/);
     const s = ct.buildSoloReviewPrompt({ originalPrompt: 'งาน', executorOutput: 'x', changedFiles: [], cwd: tmp, allowRework: true });
     assert.match(s, /<evidence>/);
+});
+
+test('spotCheck: one-line summary of multi-line output still agrees (snooker job false mismatch)', async () => {
+    const out = '`ℹ tests 33 | ℹ pass 33 | ℹ fail 0` (14 tests snooker-engine + 19 tests dashboard-hub ผ่านครบ)';
+    const r = await v.spotCheck([{ kind: 'check', command: 'node --test test/a.test.js', output: out, result: 'PASS' }], tmp, { runner: async () => ({ code: 0, out: '✔ a\nℹ tests 33\nℹ pass 33\nℹ fail 0\n' }) });
+    assert.equal(r.agree, true);
+    assert.equal(r.matched, '3/3');
+    const lie = await v.spotCheck([{ kind: 'check', command: 'node --test test/a.test.js', output: out, result: 'PASS' }], tmp, { runner: async () => ({ code: 1, out: 'ℹ tests 33\nℹ pass 30\nℹ fail 3\n' }) });
+    assert.equal(lie.agree, false);
+});
+
+test('abbreviated or placeholder commands are not rerun and are counted', () => {
+    assert.equal(v.isSafeToRerun('cmp …/a.html …/b.html'), false);
+    assert.equal(v.isSafeToRerun("node -e '<ดึง switchView มารัน>'"), false);
+    assert.equal(v.isSafeToRerun('sed -n 3965,3980p gemini.html'), true);
+    assert.equal(v.isSafeToRerun('awk \'{system("rm x")}\' f'), false);
+    const a = v.assessEvidence([{ kind: 'check', command: 'cmp …/a …/b', result: 'PASS' }, { kind: 'probe', command: 'grep -c x f', result: 'PASS' }]);
+    assert.equal(a.unreproducible, 1);
 });
 
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));

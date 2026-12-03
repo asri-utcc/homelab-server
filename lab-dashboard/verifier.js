@@ -25,7 +25,7 @@ function evidenceRules({ maxChecks = 8, light = false } = {}) {
             : `ใส่หลักฐาน 2–${maxChecks} เช็กในบล็อก <evidence> … </evidence> (ระบบจะตัดออกจากคำตอบถึงผู้ใช้):`,
         '<evidence>',
         '### Check: <สิ่งที่ตรวจ>',
-        'Command: `<คำสั่งที่รันจริง บรรทัดเดียว>`',
+        'Command: `<คำสั่งที่รันจริง บรรทัดเดียว คัดลอกไปรันซ้ำได้ทันที ห้ามย่อด้วย … หรือใส่ตัวแทน <...>>`',
         'Output: <output จริงที่เห็น ตัดย่อได้ ห้ามแต่งเอง>',
         'Result: PASS หรือ FAIL',
         '### Probe: <ลองทำให้พัง เช่น input ว่าง/ผิดรูป/ค่าขอบ/เรียกซ้ำ/ID ที่ไม่มี>',
@@ -83,18 +83,21 @@ function assessEvidence(checks) {
         probes: run.filter((c) => c.kind === 'probe').length,
         fails: run.filter((c) => c.result === 'FAIL').length,
         skipped: checks.length - run.length,
+        unreproducible: run.filter((c) => PLACEHOLDER.test(c.command)).length,
         proven: run.length > 0 && run.some((c) => c.kind === 'probe')
     };
 }
 
 // คำสั่งที่ระบบยอมรันซ้ำเอง: อ่านอย่างเดียว สั้น ไม่มี redirect/pipe เข้า shell/การแก้ระบบ
-const SAFE_HEADS = /^(node\s+--check|node\s+--test|go\s+(test|vet|build\s+-o\s+\/dev\/null)|gofmt\s+-l|python3?\s+-m\s+(py_compile|pytest)|pytest|bash\s+-n|grep|rg|ls|cat|head|tail|wc|test|stat|jq|git\s+(status|diff|log|show)|curl\s+(-[sSfLI]+\s+)*["']?https?:\/\/(127\.0\.0\.1|localhost|172\.17\.0\.1))/;
-const UNSAFE = /(^|[^<])>|>>|\btee\b|\brm\b|\bmv\b|\bcp\b|sed\s+-i|\bchmod\b|\bchown\b|\bkill\b|\bpm2\b|systemctl|\bsudo\b|\bdocker\b|git\s+(push|commit|reset|checkout|add|clean)|npm\s+(i|install)|pip\s+install|-X\s*(POST|PUT|PATCH|DELETE)|--data|\s-d\s|wget|\bdd\b|mkfs|\|\s*(ba)?sh\b|\$\(|`|&&\s*(rm|mv)|;\s*(rm|mv)/i;
+const SAFE_HEADS = /^(sed\s+-n|awk|cmp|diff\s+-q|node\s+--check|node\s+--test|go\s+(test|vet|build\s+-o\s+\/dev\/null)|gofmt\s+-l|python3?\s+-m\s+(py_compile|pytest)|pytest|bash\s+-n|grep|rg|ls|cat|head|tail|wc|test|stat|jq|git\s+(status|diff|log|show)|curl\s+(-[sSfLI]+\s+)*["']?https?:\/\/(127\.0\.0\.1|localhost|172\.17\.0\.1))/;
+// คำสั่งที่เขียนย่อ (…) หรือมีตัวแทน <...> รันซ้ำไม่ได้ — นับเป็น "ทำซ้ำไม่ได้"
+const PLACEHOLDER = /…|\.\.\.\/|<[^<>\s][^<>]*>/;
+const UNSAFE = /system\s*\(|print\s*>|(^|[^<])>|>>|\btee\b|\brm\b|\bmv\b|\bcp\b|sed\s+-i|\bchmod\b|\bchown\b|\bkill\b|\bpm2\b|systemctl|\bsudo\b|\bdocker\b|git\s+(push|commit|reset|checkout|add|clean)|npm\s+(i|install)|pip\s+install|-X\s*(POST|PUT|PATCH|DELETE)|--data|\s-d\s|wget|\bdd\b|mkfs|\|\s*(ba)?sh\b|\$\(|`|&&\s*(rm|mv)|;\s*(rm|mv)/i;
 
 function isSafeToRerun(cmd) {
     const c = String(cmd || '').trim();
     if (!c || c.length > 400 || c.includes('\n')) return false;
-    if (UNSAFE.test(c)) return false;
+    if (UNSAFE.test(c) || PLACEHOLDER.test(c)) return false;
     return c.split(/\s*(?:&&|\|)\s*/).every((seg) => SAFE_HEADS.test(seg.trim()));
 }
 
@@ -116,16 +119,27 @@ function salientLine(output) {
         .find((l) => !/\d{4}-\d{2}-\d{2}T|\d+(\.\d+)?\s*m?s\b|duration/i.test(l)) || '';
 }
 
+/** ท่อนข้อความที่ Reviewer อ้างว่าเห็น: เอาส่วนใน backtick ถ้ามี ไม่งั้นใช้บรรทัดเด่น แล้วแตกตาม | · ; */
+function claimedFragments(output) {
+    const src = String(output || '');
+    const ticks = [...src.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+    const base = ticks.length ? ticks.join(' | ') : salientLine(src);
+    return base.split(/\s*[|·;]\s*/).map((x) => x.trim()).filter((x) => x.length >= 4 && !/^\(|ตัด|truncat/i.test(x)).slice(0, 8);
+}
+
 /** สุ่มรันซ้ำ 1 คำสั่ง (เลือกเช็ก PASS ที่ปลอดภัยและมี output ให้เทียบ) */
 async function spotCheck(checks, cwd, { runner = runShell } = {}) {
     const candidates = checks.filter((c) => c.command && c.result === 'PASS' && isSafeToRerun(c.command));
     if (!candidates.length) return { ran: false, reason: 'no-safe-command' };
-    const pick = candidates.find((c) => salientLine(c.output)) || candidates[0];
+    const pick = candidates.find((c) => claimedFragments(c.output).length) || candidates[0];
     const res = await runner(pick.command, cwd);
-    const want = salientLine(pick.output);
-    const norm = (s) => s.replace(/\s+/g, ' ').trim();
-    const agree = want ? norm(res.out).includes(norm(want).slice(0, 120)) : res.code === 0;
-    return { ran: true, command: pick.command, exitCode: res.code, expected: want, agree, actual: res.out.slice(-800) };
+    const want = claimedFragments(pick.output);
+    const norm = (s) => s.replace(/\s+/g, ' ').trim().toLowerCase();
+    const actual = norm(res.out);
+    const hits = want.filter((f) => actual.includes(norm(f)));
+    // Reviewer มักสรุปหลายบรรทัดเป็นบรรทัดเดียว (เช่น "tests 33 | pass 33 | fail 0") → เทียบทีละท่อน ผ่านเมื่อตรง ≥ 60%
+    const agree = want.length ? hits.length / want.length >= 0.6 : res.code === 0;
+    return { ran: true, command: pick.command, exitCode: res.code, expected: want.join(' | '), matched: `${hits.length}/${want.length}`, agree, actual: res.out.slice(-800) };
 }
 
 function saveEvidence({ label = 'review', checks, spot, assessment }) {
@@ -158,7 +172,7 @@ async function verifyReview(rawOutput, { cwd, label, runner } = {}) {
         summary = '⚠️ **Reviewer ไม่แนบหลักฐานการรันจริง** — ผลตรวจรอบนี้ยังไม่ได้พิสูจน์';
     } else {
         const spotTxt = spot.ran ? (spot.agree ? 'สุ่มรันซ้ำตรงกับรายงาน ✅' : `⚠️ สุ่มรันซ้ำไม่ตรงกับรายงาน (\`${spot.command.slice(0, 60)}\`)`) : 'ไม่มีคำสั่งที่ปลอดภัยให้สุ่มรันซ้ำ';
-        summary = `🧾 **หลักฐานการตรวจ** — รันจริง ${assessment.withCommand} เช็ก · probe ${assessment.probes}${assessment.fails ? ` · FAIL ${assessment.fails}` : ''} · ${spotTxt}${assessment.probes ? '' : ' · ⚠️ ไม่มี probe'}${file ? ` · [ดูหลักฐาน](file://${file})` : ''}`;
+        summary = `🧾 **หลักฐานการตรวจ** — รันจริง ${assessment.withCommand} เช็ก · probe ${assessment.probes}${assessment.fails ? ` · FAIL ${assessment.fails}` : ''}${assessment.unreproducible ? ` · คำสั่งย่อ/รันซ้ำไม่ได้ ${assessment.unreproducible}` : ''} · ${spotTxt}${assessment.probes ? '' : ' · ⚠️ ไม่มี probe'}${file ? ` · [ดูหลักฐาน](file://${file})` : ''}`;
     }
     return { checks, assessment, spot, file, summary };
 }
@@ -170,6 +184,7 @@ module.exports = {
     cleanAnswer,
     assessEvidence,
     isSafeToRerun,
+    claimedFragments,
     salientLine,
     spotCheck,
     saveEvidence,

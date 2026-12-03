@@ -195,7 +195,7 @@ test('ทีมข้ามค่าย: โควตา Worker ต่ำกล�
         teamPlan: {
             enabled: true, reason: 'test', architects: [opus], reviewers: [opus],
             workerAccounts: [{ account: 'g1', accountLabel: 'Google#1', remainingPct: 80 }],
-            maxParallelWorkers: 1, maxWorkers: 3, maxReworkRounds: 1, minWorkerQuotaPct: 20
+            maxParallelWorkers: 1, maxWorkers: 3, maxReworkRounds: 1, minWorkerQuotaPct: 20, reviewMode: 'full'
         }
     };
     let out = '';
@@ -236,7 +236,7 @@ test('ทีมข้ามค่าย (กลุ่มควบคุม): โ
         teamPlan: {
             enabled: true, reason: 'test', architects: [opus], reviewers: [opus],
             workerAccounts: [{ account: 'g1', accountLabel: 'Google#1', remainingPct: 80 }],
-            maxParallelWorkers: 1, maxWorkers: 3, maxReworkRounds: 1, minWorkerQuotaPct: 20
+            maxParallelWorkers: 1, maxWorkers: 3, maxReworkRounds: 1, minWorkerQuotaPct: 20, reviewMode: 'full'
         }
     };
     let out = '';
@@ -314,7 +314,7 @@ test('ทีมข้ามค่าย: Verify Gate จับ syntax พัง 
         teamPlan: {
             enabled: true, reason: 'test', architects: [opus], reviewers: [opus],
             workerAccounts: [{ account: 'g1', accountLabel: 'Google#1', remainingPct: 80 }],
-            maxParallelWorkers: 1, maxWorkers: 3, maxReworkRounds: 0, minWorkerQuotaPct: 20
+            maxParallelWorkers: 1, maxWorkers: 3, maxReworkRounds: 0, minWorkerQuotaPct: 20, reviewMode: 'full'
         }
     };
     let out = '';
@@ -355,7 +355,7 @@ test('ทีมข้ามค่าย: Reviewer แนบหลักฐาน
     };
     const decision = {
         classification: { type: 'code', tier: 'xhigh', complexity: 90 }, overrides: {},
-        teamPlan: { enabled: true, reason: 'test', architects: [opus], reviewers: [opus], workerAccounts: [{ account: 'g1', accountLabel: 'Google#1', remainingPct: 80 }], maxParallelWorkers: 1, maxWorkers: 3, maxReworkRounds: 0, minWorkerQuotaPct: 20 }
+        teamPlan: { enabled: true, reason: 'test', architects: [opus], reviewers: [opus], workerAccounts: [{ account: 'g1', accountLabel: 'Google#1', remainingPct: 80 }], maxParallelWorkers: 1, maxWorkers: 3, maxReworkRounds: 0, minWorkerQuotaPct: 20, reviewMode: 'full' }
     };
     let out = '';
     const done = await new Promise((resolve) => {
@@ -373,4 +373,85 @@ test('ทีมข้ามค่าย: Reviewer แนบหลักฐาน
     assert.match(out, /🧾 \*\*หลักฐานการตรวจ\*\* — รันจริง 2 เช็ก · probe 1 · สุ่มรันซ้ำตรงกับรายงาน ✅/);
     assert.match(out, /---\n\nบังยีคะ เสร็จแล้วค่ะ$/);
     assert.doesNotMatch(out, /กำลังตรวจอยู่ค่ะ|<evidence>/);
+});
+
+// ── ⑨ เฟส 4: Verifier (Hydrogen) เก็บหลักฐาน → Advisor (Opus ไม่มีเครื่องมือ) ตัดสิน ─────────
+test('ทีมข้ามค่าย (advisor): Verifier รันตรวจ → Advisor สั่งแก้ → Worker ได้ issues → รอบสองผ่าน', async () => {
+    const ws = fs.mkdtempSync(path.join(tmp, 'advisor-ws-'));
+    const target = path.join(ws, 'app.js');
+    fs.writeFileSync(target, 'module.exports = 1;\n');
+    const calls = [];
+    const opts = {};
+    const stageOf = (o) => (/Architect/.test(o.rolePrefix) ? 'architect' : /Advisor/.test(o.rolePrefix) ? 'advisor' : /Verifier/.test(o.rolePrefix) ? 'verifier' : /Worker\[r\d/.test(o.rolePrefix) ? 'rework' : 'worker');
+    const evidence = (n) => `<evidence>\n### Check: syntax\nCommand: \`node --check ${target}\`\nOutput: (no output)\nResult: PASS\n### Probe: ค่าใหม่\nCommand: \`grep -c "exports = ${n}" ${target}\`\nOutput: 1\nResult: PASS\n</evidence>\nFindings:\n- ${n === 2 ? 'ค่ายังไม่ใช่ 3 ตามเกณฑ์' : 'ไม่พบปัญหา'}\nSuggested: ${n === 2 ? 'REWORK' : 'PASS'}`;
+    const runner = async (c, o) => {
+        const stage = stageOf(o);
+        calls.push(stage);
+        opts[stage] = o;
+        if (stage === 'architect') {
+            return { ok: true, output: '```json\n' + JSON.stringify({ direct_answer: false, summary: 's', acceptance_criteria: ['exports เท่ากับ 3'], tasks: [{ id: 't1', title: 'ทำ', model: 'hydrogen', access: 'write', files: [target], depends_on: [], instructions: 'ทำ', verify_cmd: `node --check ${target}` }] }) + '\n```', stepsCount: 1, durationMs: 10 };
+        }
+        if (stage === 'worker') { fs.writeFileSync(target, 'module.exports = 2;\n'); return { ok: true, output: 'Scope: s\nResult: =2\nFiles changed: app.js\nVerify: ok\nIssues: ไม่มี', stepsCount: 2, durationMs: 10 }; }
+        if (stage === 'rework') { assert.match(o.prompt, /ค่ายังไม่ใช่ 3/); fs.writeFileSync(target, 'module.exports = 3;\n'); return { ok: true, output: 'Scope: s\nResult: =3\nFiles changed: app.js\nVerify: ok\nIssues: ไม่มี', stepsCount: 2, durationMs: 10 }; }
+        if (stage === 'verifier') return { ok: true, output: evidence(fs.readFileSync(target, 'utf8').includes('3') ? 3 : 2), stepsCount: 4, durationMs: 10 };
+        // advisor
+        if (/Findings ของ Verifier ===\n- ค่ายังไม่ใช่ 3/.test(o.prompt)) {
+            return { ok: true, output: '[[VERDICT:REWORK]]\n```json\n{"issues":["ค่ายังไม่ใช่ 3 ตามเกณฑ์"],"rework_tasks":[{"id":"r1","title":"แก้เป็น 3","model":"hydrogen","access":"write","files":["' + target + '"],"depends_on":[],"instructions":"เปลี่ยนเป็น 3"}]}\n```', stepsCount: 1, durationMs: 10 };
+        }
+        return { ok: true, output: '[[VERDICT:PASS]]\nบังยีคะ เรียบร้อยแล้วค่ะ', stepsCount: 1, durationMs: 10 };
+    };
+    const decision = {
+        classification: { type: 'code', tier: 'xhigh', complexity: 90 }, overrides: {},
+        teamPlan: { enabled: true, reason: 'test', architects: [opus], reviewers: [opus], workerAccounts: [{ account: 'g1', accountLabel: 'Google#1', remainingPct: 80 }], maxParallelWorkers: 1, maxWorkers: 3, maxReworkRounds: 1, minWorkerQuotaPct: 20, reviewMode: 'advisor' }
+    };
+    let out = '';
+    const done = await new Promise((resolve) => {
+        ct.runCrossTeamPipeline({
+            decision, prompt: 'งาน', mode: 'exec', cwd: ws, job: { output: '' },
+            onChunk: (t, p) => { if (t === 'stdout') out += p; },
+            onDone: (code, err, meta) => resolve({ code, err, meta }),
+            _deps: { runner, buildWorkersFn: async () => [hyd], workerQuotaFn: async () => ({ ok: true, bestPct: 70 }) }
+        });
+    });
+    assert.equal(done.code, 0, String(done.err));
+    assert.deepEqual(calls, ['architect', 'worker', 'verifier', 'advisor', 'rework', 'verifier', 'advisor']);
+    assert.equal(opts.advisor.noTools, true, 'advisor runs without tools');
+    assert.equal(opts.verifier.readOnly, true);
+    assert.match(opts.advisor.prompt, /=== หลักฐานจาก Verifier ===/);
+    assert.doesNotMatch(opts.advisor.prompt, /<evidence>/, 'advisor gets the compact evidence, not the raw block');
+    assert.match(out, /🧪 \*\*Verifier .*\*\* — รันตรวจ 2 เช็ก · probe 1/);
+    assert.match(out, /🧾 \*\*หลักฐานการตรวจ\*\* — รันจริง 2 เช็ก/);
+    assert.match(out, /บังยีคะ เรียบร้อยแล้วค่ะ$/);
+    assert.equal(fs.readFileSync(target, 'utf8'), 'module.exports = 3;\n');
+});
+
+test('ทีมข้ามค่าย (advisor): Verifier ล้ม → ใช้ Reviewer แบบเต็มแทน', async () => {
+    const ws = fs.mkdtempSync(path.join(tmp, 'advisor-fb-'));
+    const calls = [];
+    const stageOf = (o) => (/Architect/.test(o.rolePrefix) ? 'architect' : /Advisor/.test(o.rolePrefix) ? 'advisor' : /Verifier/.test(o.rolePrefix) ? 'verifier' : /Reviewer/.test(o.rolePrefix) ? 'reviewer' : 'worker');
+    const runner = async (c, o) => {
+        const stage = stageOf(o);
+        calls.push(stage);
+        if (stage === 'architect') return { ok: true, output: '```json\n{"direct_answer":false,"summary":"s","acceptance_criteria":["a"],"tasks":[{"id":"t1","title":"ทำ","model":"hydrogen","access":"write","files":[],"depends_on":[],"instructions":"ทำ"}]}\n```', stepsCount: 1, durationMs: 10 };
+        if (stage === 'verifier') return { ok: false, error: 'quota', output: '', stepsCount: 0, durationMs: 10 };
+        if (stage === 'reviewer') return { ok: true, output: '[[VERDICT:PASS]]\nตรวจแบบเต็มแล้วค่ะ', stepsCount: 1, durationMs: 10 };
+        return { ok: true, output: 'เสร็จ', stepsCount: 1, durationMs: 10 };
+    };
+    const decision = {
+        classification: { type: 'code', tier: 'xhigh', complexity: 90 }, overrides: {},
+        teamPlan: { enabled: true, reason: 'test', architects: [opus], reviewers: [opus], workerAccounts: [{ account: 'g1', accountLabel: 'Google#1', remainingPct: 80 }], maxParallelWorkers: 1, maxWorkers: 3, maxReworkRounds: 0, minWorkerQuotaPct: 20, reviewMode: 'advisor' }
+    };
+    let out = '';
+    const done = await new Promise((resolve) => {
+        ct.runCrossTeamPipeline({
+            decision, prompt: 'งาน', mode: 'exec', cwd: ws, job: { output: '' },
+            onChunk: (t, p) => { if (t === 'stdout') out += p; },
+            onDone: (code, err, meta) => resolve({ code, err, meta }),
+            _deps: { runner, buildWorkersFn: async () => [hyd], workerQuotaFn: async () => ({ ok: true, bestPct: 70 }) }
+        });
+    });
+    assert.equal(done.code, 0, String(done.err));
+    assert.ok(calls.includes('verifier') && calls.includes('reviewer') && !calls.includes('advisor'), calls.join(','));
+    assert.match(out, /Verifier ทำงานไม่สำเร็จ/);
+    assert.match(out, /ตรวจแบบเต็มแล้วค่ะ$/);
 });

@@ -290,7 +290,7 @@ async function runLlm(prompt, instruction) {
         decision: {},
         originalPrompt: String(instruction || '').slice(0, 200),
         onThoughtEvent: () => {},
-        abortCtx: { aborted: false },
+        abortCtx: { aborted: false, register() {}, unregister() {}, registerHandle() {}, unregisterHandle() {}, abortAll() {} },
         claimedBrains: new Set(),
     });
     if (!res || !res.ok) {

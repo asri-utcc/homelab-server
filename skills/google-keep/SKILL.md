@@ -35,6 +35,9 @@ description: เชื่อมต่อและจัดการ Google Keep 
 - `trash`: `{op:"trash", id}`
 - `restore`: `{op:"restore", id}`
 
+### สีมาตรฐาน (`color`)
+`DEFAULT`, `RED`, `ORANGE`, `YELLOW`, `GREEN`, `TEAL`, `BLUE`, `CERULEAN`, `PURPLE`, `PINK`, `BROWN`, `GRAY` (รองรับ alias `white`→`DEFAULT` และ `darkblue`/`dark_blue`→`CERULEAN`)
+
 ## กฎเหล็กการใช้งาน
 1. **ต้อง `list` หา `id` จริงก่อนแก้ไขเสมอ** ห้ามแต่ง `id` ขึ้นมาเอง
 2. **ห้ามลบถาวร** (ไม่มีคำสั่งลบถาวร ใช้ได้เฉพาะ `trash` และ `restore`)

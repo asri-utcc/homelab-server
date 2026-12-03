@@ -96,6 +96,22 @@ test('validateActions rejects delete, nuke, missing id, invalid color and accept
     assert.equal(valid.actions.length, 1);
 });
 
+test('validateActions normalizes standard colours and aliases (DEFAULT, white, darkblue, CERULEAN)', () => {
+    const res = validateActions([
+        { op: 'create', title: 'a', color: 'DEFAULT' },
+        { op: 'create', title: 'b', color: 'white' },
+        { op: 'create', title: 'c', color: 'darkblue' },
+        { op: 'create', title: 'd', color: 'CERULEAN' },
+        { op: 'create', title: 'e', color: null },
+    ]);
+    assert.equal(res.ok, true);
+    assert.equal(res.actions[0].color, 'DEFAULT');
+    assert.equal(res.actions[1].color, 'DEFAULT');
+    assert.equal(res.actions[2].color, 'CERULEAN');
+    assert.equal(res.actions[3].color, 'CERULEAN');
+    assert.equal('color' in res.actions[4], false);
+});
+
 test('extractPlanJson parses both fenced json and bare json', () => {
     const fenced = 'นี่คือแผน:\n```json\n{"reply":"ตกลง","actions":[{"op":"trash","id":"n1"}]}\n```';
     const r1 = extractPlanJson(fenced);
@@ -165,6 +181,60 @@ test('POST /api/keep/ai/plan returns actions without calling apply', async () =>
         assert.equal(fs.readFileSync(applyCountFile, 'utf8'), '0');
     } finally {
         setLlmRunner(null);
+    }
+});
+
+test('POST /api/keep/ai/plan runs real runLlm path with async buildWorkerCandidates without calling apply', async () => {
+    process.env.GKEEP_BIN = fakeCliPath;
+    fs.writeFileSync(applyCountFile, '0', 'utf8');
+    setLlmRunner(null);
+
+    const aiRouterPath = require.resolve('../ai-router');
+    const ctPath = require.resolve('../cross-team-orchestrator');
+    const prevAiRouter = require.cache[aiRouterPath];
+    const prevCt = require.cache[ctPath];
+
+    require.cache[aiRouterPath] = {
+        id: aiRouterPath,
+        filename: aiRouterPath,
+        loaded: true,
+        exports: {
+            buildWorkerCandidates: async () => [{ model: 'x' }],
+        },
+    };
+    require.cache[ctPath] = {
+        id: ctPath,
+        filename: ctPath,
+        loaded: true,
+        exports: {
+            runWithFailover: async (candidates) => {
+                const list = [...candidates];
+                assert.equal(list.length, 1);
+                return { ok: true, output: '```json\n{"reply":"ok","actions":[]}\n```' };
+            },
+        },
+    };
+
+    try {
+        const { resState, helpers } = makeHelpers();
+        const url = new URL('http://localhost/api/keep/ai/plan');
+        const handled = await handleRequest(
+            { method: 'POST', _body: { instruction: 'สรุปโน้ตทั้งหมด' } },
+            {},
+            url,
+            helpers
+        );
+        assert.equal(handled, true);
+        assert.equal(resState.status, 200);
+        assert.equal(resState.body.ok, true);
+        assert.equal(resState.body.reply, 'ok');
+        assert.deepEqual(resState.body.actions, []);
+        assert.equal(fs.readFileSync(applyCountFile, 'utf8'), '0');
+    } finally {
+        if (prevAiRouter) require.cache[aiRouterPath] = prevAiRouter;
+        else delete require.cache[aiRouterPath];
+        if (prevCt) require.cache[ctPath] = prevCt;
+        else delete require.cache[ctPath];
     }
 });
 

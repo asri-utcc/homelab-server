@@ -28,20 +28,44 @@ ALLOWED_OPS = {
     "restore",
 }
 
-COLOR_MAP = {
-    "white": "White",
-    "red": "Red",
-    "orange": "Orange",
-    "yellow": "Yellow",
-    "green": "Green",
-    "teal": "Teal",
-    "blue": "Blue",
-    "darkblue": "DarkBlue",
-    "purple": "Purple",
-    "pink": "Pink",
-    "brown": "Brown",
-    "gray": "Gray",
+STANDARD_COLORS = {
+    "DEFAULT",
+    "RED",
+    "ORANGE",
+    "YELLOW",
+    "GREEN",
+    "TEAL",
+    "BLUE",
+    "CERULEAN",
+    "PURPLE",
+    "PINK",
+    "BROWN",
+    "GRAY",
 }
+
+COLOR_ALIASES = {
+    "white": "DEFAULT",
+    "default": "DEFAULT",
+    "darkblue": "CERULEAN",
+    "dark_blue": "CERULEAN",
+    "cerulean": "CERULEAN",
+}
+
+
+def normalize_color(c: Any) -> str:
+    if not isinstance(c, str):
+        raise ValueError(f"invalid color '{c}'")
+    key = c.strip()
+    upper = key.upper()
+    if upper in STANDARD_COLORS:
+        return upper
+    low = key.lower()
+    if low in COLOR_ALIASES:
+        return COLOR_ALIASES[low]
+    for cv in gkeepapi.node.ColorValue:
+        if cv.name.lower() == low or cv.value.lower() == low:
+            return cv.value
+    raise ValueError(f"invalid color '{c}'")
 
 _ACTIVE_SECRETS: set[str] = set()
 
@@ -181,7 +205,7 @@ def note_to_json(n: Any) -> dict[str, Any]:
         if is_list
         else []
     )
-    color_name = n.color.name.lower() if getattr(n, "color", None) else "white"
+    color_val = n.color.value if getattr(n, "color", None) else "DEFAULT"
     return {
         "id": n.id,
         "type": "list" if is_list else "note",
@@ -191,7 +215,7 @@ def note_to_json(n: Any) -> dict[str, Any]:
         "pinned": bool(n.pinned),
         "archived": bool(n.archived),
         "trashed": bool(n.trashed),
-        "color": color_name,
+        "color": color_val,
         "labels": [l.name for l in n.labels.all()],
         "created": n.timestamps.created.isoformat() if n.timestamps.created else None,
         "updated": n.timestamps.updated.isoformat() if n.timestamps.updated else None,
@@ -229,9 +253,12 @@ def validate_actions(actions: Any) -> list[dict[str, Any]]:
             if not isinstance(act["text"], str) or len(act["text"]) > 20000:
                 raise ValueError(f"invalid action #{idx}: op '{op}' text must be string <= 20000 chars")
 
-        if "color" in act and act["color"] is not None:
-            c = act["color"]
-            if not isinstance(c, str) or c.lower() not in COLOR_MAP:
+        act_copy = dict(act)
+        if "color" in act_copy and act_copy["color"] is not None:
+            c = act_copy["color"]
+            try:
+                act_copy["color"] = normalize_color(c)
+            except ValueError:
                 raise ValueError(f"invalid action #{idx}: op '{op}' invalid color '{c}'")
 
         for lkey in ("labels", "labels_add", "labels_remove"):
@@ -252,7 +279,7 @@ def validate_actions(actions: Any) -> list[dict[str, Any]]:
             if not isinstance(act["text"], str) or len(act["text"]) > 1000:
                 raise ValueError(f"invalid action #{idx}: op '{op}' item text must be string <= 1000 chars")
 
-        normalized.append(dict(act))
+        normalized.append(act_copy)
     return normalized
 
 
@@ -276,7 +303,7 @@ def _apply_one(keep: gkeepapi.Keep, act: dict[str, Any]) -> Any:
         if "pinned" in act and act["pinned"] is not None:
             note.pinned = bool(act["pinned"])
         if "color" in act and act["color"] is not None:
-            note.color = gkeepapi.node.ColorValue[COLOR_MAP[act["color"].lower()]]
+            note.color = gkeepapi.node.ColorValue(act["color"])
         for lname in act.get("labels") or []:
             note.labels.add(_get_or_create_label(keep, lname))
         return note
@@ -293,7 +320,7 @@ def _apply_one(keep: gkeepapi.Keep, act: dict[str, Any]) -> Any:
                 raise ValueError("cannot set text on a list note")
             note.text = act["text"]
         if "color" in act and act["color"] is not None:
-            note.color = gkeepapi.node.ColorValue[COLOR_MAP[act["color"].lower()]]
+            note.color = gkeepapi.node.ColorValue(act["color"])
         if "pinned" in act and act["pinned"] is not None:
             note.pinned = bool(act["pinned"])
         if "archived" in act and act["archived"] is not None:

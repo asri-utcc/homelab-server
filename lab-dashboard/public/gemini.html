@@ -11413,7 +11413,7 @@ body::before {
   }
 
   function onAnnotationToggle(cb) {
-    if (typeof cb a== 'function') return () => {};
+    if (typeof cb !== 'function') return () => {};
     annotationToggleListeners.add(cb);
     return () => annotationToggleListeners.delete(cb);
   }

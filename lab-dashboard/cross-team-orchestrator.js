@@ -29,6 +29,7 @@ const deepseekAgent = require('./deepseek-agent');
 const tokenUsageHelper = require('./token-usage');
 const verifyGate = require('./verify-gate');
 const handoff = require('./handoff');
+const verifier = require('./verifier');
 
 const HOME_DIR = os.homedir();
 const AGY_BIN = process.env.AGY_BIN || path.join(HOME_DIR, '.local/bin/agy');
@@ -422,14 +423,12 @@ function parseReviewerVerdict(rawOutput, { cwd, mode, allowRework = true, allowN
         }
     }
 
-    const stripped = clean
-        .replace(/^\s*\[\[VERDICT\s*:\s*(?:PASS|REWORK)\]\]\s*/i, '')
-        .trim();
+    const stripped = verifier.cleanAnswer(clean);
     return {
         verdict: 'pass',
         issues: [],
         reworkTasks: [],
-        finalAnswer: stripped || clean,
+        finalAnswer: stripped || clean.replace(/<evidence>[\s\S]*?<\/evidence>/gi, '').trim(),
         explicitPass: hasPassTag
     };
 }
@@ -699,7 +698,10 @@ function buildReviewerPrompt({ originalPrompt, history, plan, workerResults, cha
                 '   - **กรณีมี Worker ล้มเพราะ timeout หรือถูกข้าม (`skipped=true`):** ให้ตรวจไฟล์จริงบนดิสก์ก่อน แล้วสร้าง `rework_tasks` ที่ทำเฉพาะส่วนที่ยังไม่เสร็จต่อจากจุดที่ค้าง (เช่น สั่งเรนเดอร์/มิกซ์/พรีวิวต่อจากไฟล์ที่มีอยู่) แยกงานยาวเป็นข้อของตัวเอง และไม่ต้องเขียนโค้ดที่เสร็จแล้วใหม่ทั้งหมด'
             ].join('\n')
             : '3. **นี่คือรอบตรวจสุดท้าย (Final Review):** ห้ามสั่ง REWORK อีก ให้ขึ้นต้นบรรทัดแรกด้วย `[[VERDICT:PASS]]` แล้วเขียนคำตอบสรุปฉบับสมบูรณ์ภาษาไทยส่งตรงถึงผู้ใช้ (หากยังมีข้อจำกัด/จุดที่ค้างให้แจ้งตรงไปตรงมา)',
-        '4. **โทนภาษาสำหรับคำตอบสุดท้ายถึงผู้ใช้:** แทนตัวเองว่า **อัดสะรีดา**, เรียกผู้ใช้ว่า **บังยี**, ใช้คำลงท้าย ค่ะ/นะคะ อย่างเป็นกันเอง ชัดเจน กระชับ ตรงประเด็น และใส่ลิงก์ไฟล์แบบ `[filename](file:///abs/path)` สำหรับไฟล์ที่อ้างอิงทุกไฟล์'
+        '4. **โทนภาษาสำหรับคำตอบสุดท้ายถึงผู้ใช้:** แทนตัวเองว่า **อัดสะรีดา**, เรียกผู้ใช้ว่า **บังยี**, ใช้คำลงท้าย ค่ะ/นะคะ อย่างเป็นกันเอง ชัดเจน กระชับ ตรงประเด็น และใส่ลิงก์ไฟล์แบบ `[filename](file:///abs/path)` สำหรับไฟล์ที่อ้างอิงทุกไฟล์',
+        '5. **ลำดับคำตอบ:** ห้ามพิมพ์ข้อความระหว่างทำงาน (เช่น "กำลังตรวจ…") ในคำตอบสุดท้าย ให้เริ่มด้วยแท็ก VERDICT แล้วตามด้วยบล็อก <evidence> แล้วจึงเป็นคำตอบถึงผู้ใช้',
+        '',
+        verifier.evidenceRules({ maxChecks: 8 })
     ];
 
     const hist = formatRecentHistory(history);
@@ -1557,7 +1559,10 @@ function buildSoloReviewPrompt({ originalPrompt, history, executorLabel, executo
         '3. ประหยัด: อย่าอ่านทั้งโปรเจกต์ ดูเฉพาะไฟล์ในรายการด้านล่างและจุดที่เกี่ยวข้องโดยตรง',
         allowRework
             ? '4. ตอบบรรทัดแรกเป็น `[[VERDICT:PASS]]` ถ้าใช้ได้ (ตามด้วยข้อสังเกตสั้นๆ ไม่เกิน 3 ข้อ ภาษาไทย) หรือ `[[VERDICT:REWORK]]` ถ้ามีบั๊กจริง/ทำไม่ครบ แล้วตามด้วย JSON บล็อกเดียว ```json {"issues":["..."],"fix_instructions":"บอกสิ่งที่ต้องแก้ให้ชัด ระบุไฟล์/บรรทัด"} ```'
-            : '4. ตอบบรรทัดแรกเป็น `[[VERDICT:PASS]]` แล้วสรุปข้อสังเกต/ข้อจำกัดที่ยังเหลือแบบตรงไปตรงมา ไม่เกิน 4 ข้อ ภาษาไทย'
+            : '4. ตอบบรรทัดแรกเป็น `[[VERDICT:PASS]]` แล้วสรุปข้อสังเกต/ข้อจำกัดที่ยังเหลือแบบตรงไปตรงมา ไม่เกิน 4 ข้อ ภาษาไทย',
+        '5. วางบล็อก <evidence> ต่อจากบรรทัด VERDICT (ก่อน JSON หรือข้อสังเกต)',
+        '',
+        verifier.evidenceRules({ maxChecks: 4, light: true })
     ];
     const hist = formatRecentHistory(history);
     if (hist) sections.push('', hist);
@@ -1584,7 +1589,7 @@ function parseSoloVerdict(rawOutput, { allowRework = true } = {}) {
         const fix = obj && obj.fix_instructions ? String(obj.fix_instructions).trim() : '';
         if (issues.length || fix) return { verdict: 'rework', issues, fixInstructions: fix, notes: '' };
     }
-    const notes = clean.replace(/^\s*\[\[VERDICT\s*:\s*(?:PASS|REWORK)\]\]\s*/i, '').trim();
+    const notes = verifier.cleanAnswer(clean);
     return { verdict: 'pass', issues: [], fixInstructions: '', notes };
 }
 
@@ -1618,7 +1623,12 @@ function runSoloReview({ decision, prompt, history = [], cwd, mode = 'exec', exe
         if (res.aborted || abortCtx.aborted) return { ok: false, verdict: 'aborted', aborted: true, usage: res.usage || null };
         if (!res.ok) return { ok: false, verdict: 'error', error: res.error, usage: res.usage || null, durationMs: res.durationMs };
         const v = parseSoloVerdict(res.output, { allowRework });
-        return { ok: true, ...v, reviewer: res.candidate, usage: res.usage || null, durationMs: res.durationMs };
+        // เฟส 3: หลักฐานของผู้ตรวจ + สุ่มรันซ้ำ (ไม่ใช้ token) — ผู้เรียกแสดง evidence.summary ในแชท
+        let evidence = null;
+        if (mode === 'exec') {
+            try { evidence = await (_deps.verifyReview || verifier.verifyReview)(res.output, { cwd, label: 'solo-review' }); } catch (_) { evidence = null; }
+        }
+        return { ok: true, ...v, evidence, reviewer: res.candidate, usage: res.usage || null, durationMs: res.durationMs };
     })().catch((err) => ({ ok: false, verdict: 'error', error: err.message || String(err) }));
     return { promise, abort: () => abortCtx.abortAll() };
 }
@@ -1911,6 +1921,7 @@ function runCrossTeamPipeline({
             return gate;
         };
         let gate = await runGate('');
+        let lastReviewRaw = '';
         if (gate && !gate.ok && mode === 'exec') {
             const gateTasks = sanitizeTasks(verifyGate.buildGateReworkTasks(gate, { model: defaultWorkerModel || 'hydrogen' }), { cwd, mode, maxTasks: 3, allowNeonWorkers, defaultWorkerModel });
             if (gateTasks.length) {
@@ -1989,6 +2000,7 @@ function runCrossTeamPipeline({
             reviewerUsed = revRes.candidate;
             reviewDurationMs += revRes.durationMs;
 
+            lastReviewRaw = revRes.output || '';
             const verdict = parseReviewerVerdict(revRes.output, {
                 cwd,
                 mode,
@@ -2046,10 +2058,22 @@ function runCrossTeamPipeline({
         }
 
         const revWho = reviewerUsed ? `${reviewerUsed.label} (${reviewerUsed.accountLabel})` : 'Reviewer';
+        // เฟส 3: ตรวจหลักฐานของ Reviewer รอบสุดท้าย + สุ่มรันซ้ำ 1 คำสั่ง (ไม่ใช้ token)
+        let evidenceLine = '';
+        if (lastReviewRaw && mode === 'exec') {
+            try {
+                const ev = await verifier.verifyReview(lastReviewRaw, { cwd, label: 'cross-team' });
+                evidenceLine = `> ${ev.summary}\n\n`;
+                aiRouter.logDecision({ source: 'cross-team', prompt, decision, event: 'verify-evidence', extra: { ...ev.assessment, spot: ev.spot.ran ? (ev.spot.agree ? 'agree' : 'mismatch') : ev.spot.reason, file: ev.file } });
+            } catch (e) {
+                evidenceLine = '';
+            }
+        }
         // รอบสุดท้ายผู้ตรวจต้องสรุปเสมอ (ห้ามสั่งแก้อีก) → ถ้ายังมี Worker ที่ไม่สำเร็จ ห้ามติดป้ายว่า "เรียบร้อย"
         const failedWorkers = allWorkerResults.filter((r) => !r.ok);
         const incomplete = failedWorkers.length > 0;
         const failedChips = failedWorkers.map((r) => `${r.skipped ? '⏭️ ' : ''}${r.task.id}${r.error ? ` (${String(r.error).slice(0, 60)})` : ''}`).join(', ');
+        if (evidenceLine) appendOut(evidenceLine);
         appendOut(incomplete
             ? `> ⚠️ **ด่าน 3 (Reviewer · ${revWho}) ตรวจแล้ว แต่งานยังไม่ครบ** — Worker ที่ไม่สำเร็จ ${failedWorkers.length} ข้อ: ${failedChips} (${(reviewDurationMs / 1000).toFixed(1)}s · รวมทั้งหมด ${((Date.now() - pipelineStart) / 1000).toFixed(1)}s)\n\n---\n\n${finalAnswer}`
             : `> 🔍 **ด่าน 3 (Reviewer · ${revWho}) ตรวจเรียบร้อยแล้ว** (${(reviewDurationMs / 1000).toFixed(1)}s · รวมทั้งหมด ${((Date.now() - pipelineStart) / 1000).toFixed(1)}s)\n\n---\n\n${finalAnswer}`);

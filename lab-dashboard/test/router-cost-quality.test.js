@@ -12,6 +12,7 @@ process.env.AI_ROUTER_OUTCOMES_FILE = path.join(tmp, 'outcomes.jsonl');
 process.env.AI_ROUTER_CONFIG_FILE = path.join(tmp, 'router-config.json');
 process.env.AUDIT_DIR = path.join(tmp, 'audit');
 process.env.VERIFY_GATE_JUNK_DIR = path.join(tmp, 'junk-archive');
+process.env.VERIFY_EVIDENCE_DIR = path.join(tmp, 'evidence');
 const quality = require('../router-quality');
 const router = require('../ai-router');
 const ct = require('../cross-team-orchestrator');
@@ -331,4 +332,45 @@ test('ทีมข้ามค่าย: Verify Gate จับ syntax พัง 
     assert.match(out, /Verify Gate \(หลังแก้\)\*\* — ผ่าน/);
     assert.match(reviewerPrompt, /Verify Gate: PASS/);
     assert.equal(fs.existsSync(target + '.bak-test'), false, 'ไฟล์ .bak ที่สร้างระหว่างงานต้องถูกย้ายออก');
+});
+
+// ── ⑧ เฟส 3: หลักฐานของ Reviewer + สุ่มรันซ้ำ + คำตอบสะอาด ─────────────────────
+test('ทีมข้ามค่าย: Reviewer แนบหลักฐาน → ระบบสุ่มรันซ้ำ แสดงสรุป และตัดหลักฐานออกจากคำตอบ', async () => {
+    const ws = fs.mkdtempSync(path.join(tmp, 'evidence-ws-'));
+    const target = path.join(ws, 'app.js');
+    fs.writeFileSync(target, 'module.exports = 1;\n');
+    const stageOf = (o) => (/Architect/.test(o.rolePrefix) ? 'architect' : /Reviewer/.test(o.rolePrefix) ? 'reviewer' : 'worker');
+    let reviewerPrompt = '';
+    const runner = async (c, o) => {
+        const stage = stageOf(o);
+        if (stage === 'architect') {
+            return { ok: true, output: '```json\n' + JSON.stringify({ direct_answer: false, summary: 's', acceptance_criteria: ['a'], tasks: [{ id: 't1', title: 'ทำ', model: 'hydrogen', access: 'write', files: [target], targets: [{ file: target, symbol: 'x' }], depends_on: [], instructions: 'ทำ', verify_cmd: `node --check ${target}` }] }) + '\n```', stepsCount: 1, durationMs: 10 };
+        }
+        if (stage === 'worker') {
+            fs.writeFileSync(target, 'module.exports = 2;\n');
+            return { ok: true, output: `Scope: ทำ\nResult: แก้ app.js\nFiles changed: app.js\nVerify: node --check → ok\nIssues: ไม่มี`, stepsCount: 2, durationMs: 10 };
+        }
+        reviewerPrompt = o.prompt;
+        return { ok: true, output: `กำลังตรวจอยู่ค่ะ…[[VERDICT:PASS]]\n<evidence>\n### Check: syntax\nCommand: \`node --check ${target}\`\nOutput: (no output)\nResult: PASS\n### Probe: require แล้วได้ค่า 2\nCommand: \`grep -c "exports = 2" ${target}\`\nOutput: 1\nResult: PASS\n</evidence>\nบังยีคะ เสร็จแล้วค่ะ`, stepsCount: 1, durationMs: 10 };
+    };
+    const decision = {
+        classification: { type: 'code', tier: 'xhigh', complexity: 90 }, overrides: {},
+        teamPlan: { enabled: true, reason: 'test', architects: [opus], reviewers: [opus], workerAccounts: [{ account: 'g1', accountLabel: 'Google#1', remainingPct: 80 }], maxParallelWorkers: 1, maxWorkers: 3, maxReworkRounds: 0, minWorkerQuotaPct: 20 }
+    };
+    let out = '';
+    const done = await new Promise((resolve) => {
+        ct.runCrossTeamPipeline({
+            decision, prompt: 'งาน', mode: 'exec', cwd: ws, job: { output: '' },
+            onChunk: (t, p) => { if (t === 'stdout') out += p; },
+            onDone: (code, err, meta) => resolve({ code, err, meta }),
+            _deps: { runner, buildWorkersFn: async () => [hyd], workerQuotaFn: async () => ({ ok: true, bestPct: 70 }) }
+        });
+    });
+    assert.equal(done.code, 0, String(done.err));
+    assert.match(reviewerPrompt, /<evidence>/);
+    assert.match(reviewerPrompt, /Verify: node --check → ok/, 'reviewer sees the compact worker report');
+    assert.match(out, /📦 \*\*Handoff\*\* — ระบุจุดแก้ 1\/1 ข้อ · มีคำสั่งตรวจ 1\/1 ข้อ/);
+    assert.match(out, /🧾 \*\*หลักฐานการตรวจ\*\* — รันจริง 2 เช็ก · probe 1 · สุ่มรันซ้ำตรงกับรายงาน ✅/);
+    assert.match(out, /---\n\nบังยีคะ เสร็จแล้วค่ะ$/);
+    assert.doesNotMatch(out, /กำลังตรวจอยู่ค่ะ|<evidence>/);
 });

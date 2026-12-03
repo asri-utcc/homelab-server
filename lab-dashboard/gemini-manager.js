@@ -1722,11 +1722,11 @@ function executeAuto(params, onChunk, onDone) {
                     activeRuns.delete(sid);
                     return finish(code, err, job);
                 }
-                reviewMeta = { verdict: rv.verdict, reviewer: rv.reviewer && rv.reviewer.model, files: changes.files.length, ms: Date.now() - reviewStartedAt, issues: rv.issues && rv.issues.length ? rv.issues.slice(0, 4) : undefined };
+                reviewMeta = { verdict: rv.verdict, reviewer: rv.reviewer && rv.reviewer.model, files: changes.files.length, ms: Date.now() - reviewStartedAt, issues: rv.issues && rv.issues.length ? rv.issues.slice(0, 4) : undefined, evidence: rv.evidence ? { ...rv.evidence.assessment, spot: rv.evidence.spot.ran ? (rv.evidence.spot.agree ? 'agree' : 'mismatch') : rv.evidence.spot.reason } : undefined };
                 aiRouter.logDecision({ source: 'solo-review', prompt: params.prompt, decision, event: `review-${rv.verdict}`, extra: { executor: `${c.model}@${c.account}`, reviewer: rv.reviewer && `${rv.reviewer.model}@${rv.reviewer.account}`, files: changes.files.length, ms: Date.now() - reviewStartedAt, issues: rv.issues } });
                 if (rv.verdict !== 'rework') {
                     const notes = String(rv.notes || '').trim();
-                    append(`\n\n---\n> 🔍 **ตรวจแล้วผ่าน** · ${who} (${secs}s · ${changes.files.length} ไฟล์)${notes ? `\n\n${notes}` : ''}\n`);
+                    append(`\n\n---\n> 🔍 **ตรวจแล้วผ่าน** · ${who} (${secs}s · ${changes.files.length} ไฟล์)${rv.evidence ? `\n> ${rv.evidence.summary}` : ''}${notes ? `\n\n${notes}` : ''}\n`);
                     job.status = 'completed';
                     job.finishedAt = Date.now();
                     job.liveThought = null;

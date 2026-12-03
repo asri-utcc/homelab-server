@@ -44,6 +44,11 @@ import {
   RootCanalExplainerProps,
 } from './projects/root-canal/RootCanalExplainer';
 import { FX_SHOWCASE_FRAMES, FxShowcase } from './projects/fx-showcase/FxShowcase';
+import {
+  DEFAULT_DUO_TALK_PROPS,
+  DuoTalkProps,
+  DuoTalkShowcase,
+} from './projects/duo-talk/DuoTalkShowcase';
 
 type SolarCompProps = SolarTimelineProps & Record<string, unknown>;
 type StoryCompProps = StorytellingProps & Record<string, unknown>;
@@ -205,6 +210,21 @@ export const RemotionRoot: React.FC = () => {
         fps={30}
         width={1080}
         height={1920}
+      />
+      <Composition
+        id="DuoTalkShowcase"
+        component={DuoTalkShowcase as React.ComponentType<DuoTalkProps & Record<string, unknown>>}
+        durationInFrames={DEFAULT_DUO_TALK_PROPS.totalFrames}
+        fps={30}
+        width={1080}
+        height={1920}
+        defaultProps={DEFAULT_DUO_TALK_PROPS as DuoTalkProps & Record<string, unknown>}
+        calculateMetadata={({ props }: { props: DuoTalkProps & Record<string, unknown> }) => ({
+          durationInFrames: Math.max(90, props.totalFrames || DEFAULT_DUO_TALK_PROPS.totalFrames),
+          fps: props.fps || 30,
+          width: 1080,
+          height: 1920,
+        })}
       />
     </>
   );

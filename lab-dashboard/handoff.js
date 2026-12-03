@@ -256,7 +256,34 @@ function formatWorkerReport(report) {
     ].join('\n');
 }
 
+/**
+ * ดึงไฟล์และ symbol จากรายงานของ Explorer (รูปแบบ `- /abs/path.js#symbol — เหตุผล` หรือ path เปล่า)
+ * คืนเฉพาะไฟล์ที่มีอยู่จริง เพื่อให้ระบบสร้างแผนที่โค้ดให้ Architect ได้โดยไม่ใช้ token
+ */
+function extractExploreTargets(text, cwd, { maxFiles = 8 } = {}) {
+    const src = String(text || '');
+    const files = [];
+    const targets = [];
+    const re = /(?:^|[\s`(\[])((?:\/|\.{1,2}\/)?[\w@.-]+(?:\/[\w@.-]+)*\.[A-Za-z]{1,6})(?:#([\w$.]+))?/gm;
+    let m;
+    while ((m = re.exec(src))) {
+        const raw = m[1];
+        if (!raw.includes('/') && !/\.(js|ts|go|py|sh|html|css|json)$/i.test(raw)) continue;
+        const abs = path.isAbsolute(raw) ? raw : path.resolve(cwd || '/', raw);
+        let ok = false;
+        try { ok = fs.statSync(abs).isFile(); } catch (_) { ok = false; }
+        if (!ok) continue;
+        if (!files.includes(abs)) {
+            if (files.length >= maxFiles) continue;
+            files.push(abs);
+        }
+        if (m[2] && !targets.some((t) => t.file === abs && t.symbol === m[2])) targets.push({ file: abs, symbol: m[2], why: '' });
+    }
+    return { files, targets };
+}
+
 module.exports = {
+    extractExploreTargets,
     BIG_FILE_LINES,
     REPORT_FORMAT,
     langOf,

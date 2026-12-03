@@ -520,7 +520,7 @@ function formatImageNotice(imagePaths = []) {
     return `[ผู้ใช้งานแนบรูปภาพมาด้วย กรุณาอ่าน/ดูไฟล์รูปภาพต่อไปนี้:\n${imagePaths.map((p) => `- ${p}`).join('\n')}\n]`;
 }
 
-function buildArchitectPrompt({ prompt, history, imagePaths, cwd, mode, workerAccounts, maxWorkers, allowNeonWorkers, defaultWorkerModel }) {
+function buildArchitectPrompt({ prompt, history, imagePaths, cwd, mode, workerAccounts, maxWorkers, allowNeonWorkers, defaultWorkerModel, exploreReport = '', exploreMap = '' }) {
     const cfg = typeof aiRouter.getConfig === 'function' ? aiRouter.getConfig() : {};
     const workerLimit = Math.max(1, Math.min(MAX_SUBTASKS, maxWorkers || cfg.crossTeamMaxWorkers || 3));
     const allowNeon = allowNeonWorkers !== undefined ? Boolean(allowNeonWorkers) : Boolean(cfg.crossTeamAllowNeonWorkers);
@@ -584,12 +584,58 @@ function buildArchitectPrompt({ prompt, history, imagePaths, cwd, mode, workerAc
         '```'
     ];
 
+    if (exploreReport) {
+        // เฟส 5: Explorer (โมเดลถูก) สำรวจให้แล้ว → Architect ใช้เวลากับการวางแผน ไม่ใช่การค้นไฟล์
+        sections.push(
+            '',
+            '=== รายงานสำรวจจาก 🔭 Explorer (สำรวจโค้ดจริงมาให้แล้ว — ใช้แทนการสำรวจเอง) ===',
+            truncateMiddle(exploreReport, 9000),
+            '',
+            'กติกาเมื่อมีรายงานสำรวจ: **ห้ามสำรวจซ้ำทั้งโปรเจกต์** อ่านไฟล์เพิ่มได้ไม่เกิน 5 ครั้ง เฉพาะจุดที่รายงานไม่ชัดหรือขัดกัน (อ่านตามช่วงบรรทัดในแผนที่โค้ด) แล้วส่ง JSON ทันที'
+        );
+        if (exploreMap) sections.push('', '=== แผนที่โค้ดของไฟล์ที่ Explorer พบ (ระบบสร้างจากไฟล์จริง) ===', exploreMap);
+    }
     const hist = formatRecentHistory(history);
     if (hist) sections.push('', hist);
     const img = formatImageNotice(imagePaths);
     if (img) sections.push('', img);
     sections.push('', '=== คำสั่งจากผู้ใช้ (บังยี) ===', prompt);
 
+    return truncateMiddle(sections.join('\n'), MAX_PROMPT_CHARS);
+}
+
+// ── เฟส 5: Explorer — สำรวจโค้ดด้วยโมเดลถูก ส่งสรุปให้ Architect (แนวคิด Explore agent ของ Claude Code) ──
+// ข้อมูลจริง: Architect Opus xhigh สำรวจเอง 11–18 ครั้ง output สูงสุด 48K ต่องาน
+const EXPLORE_ENABLED = !/^(0|off|false|no)$/i.test(process.env.CROSS_TEAM_EXPLORE || 'on');
+
+function buildExplorerPrompt({ prompt, history, imagePaths, cwd }) {
+    const sections = [
+        'คุณคือ 🔭 Explorer ของทีม AI ข้ามค่าย — ค้นหาข้อมูลในโค้ดให้ Architect ใช้วางแผน (คุณไม่ได้วางแผนเอง)',
+        `Workspace (cwd): ${cwd}`,
+        '',
+        'กฎ:',
+        '1. **อ่านอย่างเดียว** ห้ามสร้าง/แก้/ลบไฟล์ ห้ามรันคำสั่งที่เปลี่ยนสถานะระบบ ใช้ได้แค่ ls/find/grep/cat/head/tail/git log/git diff/git status และอ่านไฟล์',
+        '2. ทำให้เร็ว: ค้นแบบขนานหลายคำสั่งพร้อมกัน ไฟล์เกิน 300 บรรทัดให้ใช้ grep -n แล้วอ่านเฉพาะช่วง ไม่เกินราว 15 ครั้งของการค้น/อ่าน',
+        '3. หาโค้ดที่มีอยู่แล้วและนำกลับมาใช้ได้ก่อนเสนออะไรใหม่ หาไฟล์เทสต์และคำสั่งตรวจที่ใช้จริงในโปรเจกต์',
+        '4. รายงานข้อเท็จจริงที่เจอเท่านั้น ห้ามเดา ถ้าไม่แน่ใจให้ใส่ใน Unknowns',
+        '',
+        'รายงานตามหัวข้อนี้ (ไม่เกิน 600 คำ ไม่ต้องเกริ่น):',
+        'Files:',
+        '- /abs/path/file.js#ชื่อฟังก์ชันหรือคลาสที่เกี่ยวข้อง — บทบาทของมันต่องานนี้ (1 บรรทัดต่อ symbol ใช้ path เต็มเสมอ)',
+        'Reuse:',
+        '- ฟังก์ชัน/ยูทิลิตีที่มีอยู่และควรใช้ซ้ำ พร้อม path#symbol',
+        'Conventions:',
+        '- รูปแบบโค้ด/โครงสร้างที่ต้องทำตาม และคำสั่งตรวจที่ใช้จริง (เช่น node --test test/x.test.js)',
+        'Risks:',
+        '- สิ่งที่อาจพังหรือกระทบระบบ production ถ้าแก้',
+        'Unknowns:',
+        '- สิ่งที่หาไม่เจอหรือยังไม่แน่ใจ'
+    ];
+    const hist = formatRecentHistory(history);
+    if (hist) sections.push('', hist);
+    const img = formatImageNotice(imagePaths);
+    if (img) sections.push('', img);
+    sections.push('', '=== คำสั่งจากผู้ใช้ (บังยี) — งานที่ทีมจะทำ ===', truncateMiddle(prompt, 6000));
     return truncateMiddle(sections.join('\n'), MAX_PROMPT_CHARS);
 }
 
@@ -1885,9 +1931,38 @@ function runCrossTeamPipeline({
         const minWorkerQuotaPct = teamPlan.minWorkerQuotaPct !== undefined ? teamPlan.minWorkerQuotaPct : (cfg.crossTeamMinWorkerQuotaPct || 20);
         const maxReworkRounds = teamPlan.maxReworkRounds !== undefined ? teamPlan.maxReworkRounds : (cfg.crossTeamMaxReworkRounds ?? MAX_REWORK_ROUNDS);
 
+        // ── STAGE 0: EXPLORER (โมเดลถูก อ่านอย่างเดียว) ───────────────────────
+        let exploreReport = '';
+        let exploreMap = '';
+        if (EXPLORE_ENABLED && teamPlan.explore !== false) {
+            emitThought('status', '🔭 Explorer กำลังสำรวจโค้ดให้ Architect...');
+            const expCands = await buildWorkersFn(defaultWorkerModel || 'hydrogen', { qType: 'code', hasImages: Boolean(imagePaths && imagePaths.length) });
+            const expRes = (expCands && expCands.length) ? await runWithFailover(expCands, {
+                stageName: 'explore',
+                prompt: buildExplorerPrompt({ prompt, history, imagePaths, cwd }),
+                cwd, readOnly: true, mode,
+                timeoutMs: STAGE_TIMEOUT_MS.reviewer, idleMs: STAGE_IDLE_MS.reviewer,
+                rolePrefix: '🔭 Explorer', decision, originalPrompt: prompt,
+                onThoughtEvent: emitThought, abortCtx, claimedBrains, runner
+            }) : { ok: false, error: 'no explorer candidates' };
+            if (expRes.usage) addStageUsage(expRes.usage, 'explore', expRes.candidate);
+            if (expRes.aborted || abortCtx.aborted) return onDone(130, 'aborted', { stage: 'explore' });
+            if (expRes.ok && String(expRes.output || '').trim()) {
+                exploreReport = String(expRes.output).trim();
+                const found = handoff.extractExploreTargets(exploreReport, cwd);
+                exploreMap = handoff.buildCodeMap({ files: found.files, targets: found.targets }, { maxChars: 5000 }).text;
+                appendOut(`> 🔭 **Explorer (${expRes.candidate ? expRes.candidate.label : 'worker'})** — พบ ${found.files.length} ไฟล์ · ${found.targets.length} จุดสำคัญ → ส่งให้ Architect วางแผน (${(expRes.durationMs / 1000).toFixed(1)}s)\n\n`);
+                aiRouter.logDecision({ source: 'cross-team', prompt, decision, event: 'explore', extra: { files: found.files.length, targets: found.targets.length, model: expRes.candidate && expRes.candidate.model, ms: expRes.durationMs } });
+            } else {
+                appendOut(`> ⚠️ Explorer ทำงานไม่สำเร็จ (${String(expRes.error || 'ไม่มีผลลัพธ์').slice(0, 80)}) — ให้ Architect สำรวจเองตามเดิม\n\n`);
+            }
+        }
+
         // ── STAGE 1: ARCHITECT (STRICT READ-ONLY) ────────────────────────────
-        emitThought('status', '🏗️ ด่าน 1/3 · Architect กำลังสำรวจโค้ดและวางพิมพ์เขียว...');
+        emitThought('status', exploreReport ? '🏗️ ด่าน 1/3 · Architect กำลังวางพิมพ์เขียวจากรายงานสำรวจ...' : '🏗️ ด่าน 1/3 · Architect กำลังสำรวจโค้ดและวางพิมพ์เขียว...');
         const archPrompt = buildArchitectPrompt({
+            exploreReport,
+            exploreMap,
             prompt,
             history,
             imagePaths,
@@ -2283,6 +2358,9 @@ module.exports = {
     buildReviewerPrompt,
     buildWorkerPrompt,
     buildVerifierPrompt,
+    buildExplorerPrompt,
+    buildArchitectPrompt,
+    EXPLORE_ENABLED,
     buildAdvisorPrompt,
     REVIEW_MODE,
     runWorkerWave,

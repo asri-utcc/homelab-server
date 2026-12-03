@@ -195,7 +195,7 @@ test('ทีมข้ามค่าย: โควตา Worker ต่ำกล�
         teamPlan: {
             enabled: true, reason: 'test', architects: [opus], reviewers: [opus],
             workerAccounts: [{ account: 'g1', accountLabel: 'Google#1', remainingPct: 80 }],
-            maxParallelWorkers: 1, maxWorkers: 3, maxReworkRounds: 1, minWorkerQuotaPct: 20, reviewMode: 'full'
+            maxParallelWorkers: 1, maxWorkers: 3, maxReworkRounds: 1, minWorkerQuotaPct: 20, reviewMode: 'full', explore: false
         }
     };
     let out = '';
@@ -236,7 +236,7 @@ test('ทีมข้ามค่าย (กลุ่มควบคุม): โ
         teamPlan: {
             enabled: true, reason: 'test', architects: [opus], reviewers: [opus],
             workerAccounts: [{ account: 'g1', accountLabel: 'Google#1', remainingPct: 80 }],
-            maxParallelWorkers: 1, maxWorkers: 3, maxReworkRounds: 1, minWorkerQuotaPct: 20, reviewMode: 'full'
+            maxParallelWorkers: 1, maxWorkers: 3, maxReworkRounds: 1, minWorkerQuotaPct: 20, reviewMode: 'full', explore: false
         }
     };
     let out = '';
@@ -314,7 +314,7 @@ test('ทีมข้ามค่าย: Verify Gate จับ syntax พัง 
         teamPlan: {
             enabled: true, reason: 'test', architects: [opus], reviewers: [opus],
             workerAccounts: [{ account: 'g1', accountLabel: 'Google#1', remainingPct: 80 }],
-            maxParallelWorkers: 1, maxWorkers: 3, maxReworkRounds: 0, minWorkerQuotaPct: 20, reviewMode: 'full'
+            maxParallelWorkers: 1, maxWorkers: 3, maxReworkRounds: 0, minWorkerQuotaPct: 20, reviewMode: 'full', explore: false
         }
     };
     let out = '';
@@ -355,7 +355,7 @@ test('ทีมข้ามค่าย: Reviewer แนบหลักฐาน
     };
     const decision = {
         classification: { type: 'code', tier: 'xhigh', complexity: 90 }, overrides: {},
-        teamPlan: { enabled: true, reason: 'test', architects: [opus], reviewers: [opus], workerAccounts: [{ account: 'g1', accountLabel: 'Google#1', remainingPct: 80 }], maxParallelWorkers: 1, maxWorkers: 3, maxReworkRounds: 0, minWorkerQuotaPct: 20, reviewMode: 'full' }
+        teamPlan: { enabled: true, reason: 'test', architects: [opus], reviewers: [opus], workerAccounts: [{ account: 'g1', accountLabel: 'Google#1', remainingPct: 80 }], maxParallelWorkers: 1, maxWorkers: 3, maxReworkRounds: 0, minWorkerQuotaPct: 20, reviewMode: 'full', explore: false }
     };
     let out = '';
     const done = await new Promise((resolve) => {
@@ -402,7 +402,7 @@ test('ทีมข้ามค่าย (advisor): Verifier รันตรว�
     };
     const decision = {
         classification: { type: 'code', tier: 'xhigh', complexity: 90 }, overrides: {},
-        teamPlan: { enabled: true, reason: 'test', architects: [opus], reviewers: [opus], workerAccounts: [{ account: 'g1', accountLabel: 'Google#1', remainingPct: 80 }], maxParallelWorkers: 1, maxWorkers: 3, maxReworkRounds: 1, minWorkerQuotaPct: 20, reviewMode: 'advisor' }
+        teamPlan: { enabled: true, reason: 'test', architects: [opus], reviewers: [opus], workerAccounts: [{ account: 'g1', accountLabel: 'Google#1', remainingPct: 80 }], maxParallelWorkers: 1, maxWorkers: 3, maxReworkRounds: 1, minWorkerQuotaPct: 20, reviewMode: 'advisor', explore: false }
     };
     let out = '';
     const done = await new Promise((resolve) => {
@@ -439,7 +439,7 @@ test('ทีมข้ามค่าย (advisor): Verifier ล้ม → ใช
     };
     const decision = {
         classification: { type: 'code', tier: 'xhigh', complexity: 90 }, overrides: {},
-        teamPlan: { enabled: true, reason: 'test', architects: [opus], reviewers: [opus], workerAccounts: [{ account: 'g1', accountLabel: 'Google#1', remainingPct: 80 }], maxParallelWorkers: 1, maxWorkers: 3, maxReworkRounds: 0, minWorkerQuotaPct: 20, reviewMode: 'advisor' }
+        teamPlan: { enabled: true, reason: 'test', architects: [opus], reviewers: [opus], workerAccounts: [{ account: 'g1', accountLabel: 'Google#1', remainingPct: 80 }], maxParallelWorkers: 1, maxWorkers: 3, maxReworkRounds: 0, minWorkerQuotaPct: 20, reviewMode: 'advisor', explore: false }
     };
     let out = '';
     const done = await new Promise((resolve) => {
@@ -454,4 +454,71 @@ test('ทีมข้ามค่าย (advisor): Verifier ล้ม → ใช
     assert.ok(calls.includes('verifier') && calls.includes('reviewer') && !calls.includes('advisor'), calls.join(','));
     assert.match(out, /Verifier ทำงานไม่สำเร็จ/);
     assert.match(out, /ตรวจแบบเต็มแล้วค่ะ$/);
+});
+
+// ── ⑩ เฟส 5: Explorer (Hydrogen) สำรวจก่อน → Architect วางแผนจากรายงาน + แผนที่โค้ด ─────────
+test('ทีมข้ามค่าย (explore): Explorer สำรวจ → Architect ได้รายงานและแผนที่โค้ดที่ชี้ช่วงบรรทัด', async () => {
+    const ws = fs.mkdtempSync(path.join(tmp, 'explore-ws-'));
+    const target = path.join(ws, 'app.js');
+    fs.writeFileSync(target, 'function loadUser(id) {\n  return id;\n}\nmodule.exports = { loadUser };\n');
+    const calls = [];
+    let archPrompt = '';
+    let expOpts = null;
+    const stageOf = (o) => (/Explorer/.test(o.rolePrefix) ? 'explorer' : /Architect/.test(o.rolePrefix) ? 'architect' : /Advisor/.test(o.rolePrefix) ? 'advisor' : /Verifier/.test(o.rolePrefix) ? 'verifier' : /Reviewer/.test(o.rolePrefix) ? 'reviewer' : 'worker');
+    const runner = async (c, o) => {
+        const stage = stageOf(o);
+        calls.push(stage);
+        if (stage === 'explorer') { expOpts = o; return { ok: true, output: `Files:\n- ${target}#loadUser — คืนค่าผู้ใช้\n- /nope/missing.js#x — ไม่มีจริง\nReuse:\n- ไม่มี\nConventions:\n- node --check\nRisks:\n- ไม่มี\nUnknowns:\n- ไม่มี`, stepsCount: 3, durationMs: 10 }; }
+        if (stage === 'architect') {
+            archPrompt = o.prompt;
+            return { ok: true, output: '```json\n' + JSON.stringify({ direct_answer: true, answer: 'ตอบเลยค่ะ', tasks: [] }) + '\n```', stepsCount: 1, durationMs: 10 };
+        }
+        return { ok: true, output: '[[VERDICT:PASS]]\nok', stepsCount: 1, durationMs: 10 };
+    };
+    const decision = {
+        classification: { type: 'code', tier: 'xhigh', complexity: 90 }, overrides: {},
+        teamPlan: { enabled: true, reason: 'test', architects: [opus], reviewers: [opus], workerAccounts: [{ account: 'g1', accountLabel: 'Google#1', remainingPct: 80 }], maxParallelWorkers: 1, maxWorkers: 3, maxReworkRounds: 0, minWorkerQuotaPct: 20 }
+    };
+    let out = '';
+    const done = await new Promise((resolve) => {
+        ct.runCrossTeamPipeline({
+            decision, prompt: 'งาน', mode: 'exec', cwd: ws, job: { output: '' },
+            onChunk: (t, p) => { if (t === 'stdout') out += p; },
+            onDone: (code, err, meta) => resolve({ code, err, meta }),
+            _deps: { runner, buildWorkersFn: async () => [hyd], workerQuotaFn: async () => ({ ok: true, bestPct: 70 }) }
+        });
+    });
+    assert.equal(done.code, 0, String(done.err));
+    assert.deepEqual(calls.slice(0, 2), ['explorer', 'architect']);
+    assert.equal(expOpts.readOnly, true);
+    assert.match(out, /🔭 \*\*Explorer .*\*\* — พบ 1 ไฟล์ · 1 จุดสำคัญ/);
+    assert.match(archPrompt, /รายงานสำรวจจาก 🔭 Explorer/);
+    assert.match(archPrompt, /ห้ามสำรวจซ้ำทั้งโปรเจกต์/);
+    assert.match(archPrompt, new RegExp(`app\\.js:1-3 \`loadUser\``), 'architect gets resolved line ranges');
+});
+
+test('ทีมข้ามค่าย (explore): Explorer ล้ม → Architect สำรวจเองตามเดิม', async () => {
+    const ws = fs.mkdtempSync(path.join(tmp, 'explore-fb-'));
+    let archPrompt = '';
+    const runner = async (c, o) => {
+        if (/Explorer/.test(o.rolePrefix)) return { ok: false, error: 'quota', output: '', stepsCount: 0, durationMs: 10 };
+        if (/Architect/.test(o.rolePrefix)) { archPrompt = o.prompt; return { ok: true, output: '```json\n{"direct_answer":true,"answer":"ok","tasks":[]}\n```', stepsCount: 1, durationMs: 10 }; }
+        return { ok: true, output: 'x', stepsCount: 1, durationMs: 10 };
+    };
+    const decision = {
+        classification: { type: 'code', tier: 'xhigh', complexity: 90 }, overrides: {},
+        teamPlan: { enabled: true, reason: 'test', architects: [opus], reviewers: [opus], workerAccounts: [{ account: 'g1', accountLabel: 'Google#1', remainingPct: 80 }], maxParallelWorkers: 1, maxWorkers: 3, maxReworkRounds: 0, minWorkerQuotaPct: 20 }
+    };
+    let out = '';
+    const done = await new Promise((resolve) => {
+        ct.runCrossTeamPipeline({
+            decision, prompt: 'งาน', mode: 'exec', cwd: ws, job: { output: '' },
+            onChunk: (t, p) => { if (t === 'stdout') out += p; },
+            onDone: (code, err, meta) => resolve({ code, err, meta }),
+            _deps: { runner, buildWorkersFn: async () => [hyd], workerQuotaFn: async () => ({ ok: true, bestPct: 70 }) }
+        });
+    });
+    assert.equal(done.code, 0, String(done.err));
+    assert.match(out, /Explorer ทำงานไม่สำเร็จ/);
+    assert.doesNotMatch(archPrompt, /รายงานสำรวจจาก/);
 });

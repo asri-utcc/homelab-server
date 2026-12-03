@@ -89,7 +89,7 @@ function assessEvidence(checks) {
 }
 
 // คำสั่งที่ระบบยอมรันซ้ำเอง: อ่านอย่างเดียว สั้น ไม่มี redirect/pipe เข้า shell/การแก้ระบบ
-const SAFE_HEADS = /^(sed\s+-n|awk|cmp|diff\s+-q|node\s+--check|node\s+--test|go\s+(test|vet|build\s+-o\s+\/dev\/null)|gofmt\s+-l|python3?\s+-m\s+(py_compile|pytest)|pytest|bash\s+-n|grep|rg|ls|cat|head|tail|wc|test|stat|jq|git\s+(status|diff|log|show)|curl\s+(-[sSfLI]+\s+)*["']?https?:\/\/(127\.0\.0\.1|localhost|172\.17\.0\.1))/;
+const SAFE_HEADS = /^!?\s*(cd\s+[\w./~-]+$|echo\s|true$|sed\s+-n|awk|cmp|diff\s+-q|git\s+rev-parse|node\s+--check|node\s+--test|go\s+(test|vet|build\s+-o\s+\/dev\/null)|gofmt\s+-l|python3?\s+-m\s+(py_compile|pytest)|pytest|bash\s+-n|grep|rg|ls|cat|head|tail|wc|test|stat|jq|git\s+(status|diff|log|show)|curl\s+(-[sSfLI]+\s+)*["']?https?:\/\/(127\.0\.0\.1|localhost|172\.17\.0\.1))/;
 // คำสั่งที่เขียนย่อ (…) หรือมีตัวแทน <...> รันซ้ำไม่ได้ — นับเป็น "ทำซ้ำไม่ได้"
 const PLACEHOLDER = /…|\.\.\.\/|<[^<>\s][^<>]*>/;
 const UNSAFE = /system\s*\(|print\s*>|(^|[^<])>|>>|\btee\b|\brm\b|\bmv\b|\bcp\b|sed\s+-i|\bchmod\b|\bchown\b|\bkill\b|\bpm2\b|systemctl|\bsudo\b|\bdocker\b|git\s+(push|commit|reset|checkout|add|clean)|npm\s+(i|install)|pip\s+install|-X\s*(POST|PUT|PATCH|DELETE)|--data|\s-d\s|wget|\bdd\b|mkfs|\|\s*(ba)?sh\b|\$\(|`|&&\s*(rm|mv)|;\s*(rm|mv)/i;
@@ -98,7 +98,9 @@ function isSafeToRerun(cmd) {
     const c = String(cmd || '').trim();
     if (!c || c.length > 400 || c.includes('\n')) return false;
     if (UNSAFE.test(c) || PLACEHOLDER.test(c)) return false;
-    return c.split(/\s*(?:&&|\|)\s*/).every((seg) => SAFE_HEADS.test(seg.trim()));
+    const segs = c.split(/\s*(?:&&|\|\||\|)\s*/).map((x) => x.trim()).filter(Boolean);
+    // ต้องมีคำสั่งตรวจจริงอย่างน้อย 1 ท่อน (ไม่นับ cd/echo/true ล้วนๆ)
+    return segs.every((seg) => SAFE_HEADS.test(seg)) && segs.some((seg) => !/^!?\s*(cd|echo|true)\b/.test(seg));
 }
 
 function runShell(cmd, cwd, timeoutMs = SPOT_TIMEOUT_MS) {

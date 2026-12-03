@@ -2237,7 +2237,7 @@ function runCrossTeamPipeline({
         if (evidenceLine) appendOut(evidenceLine);
         appendOut(incomplete
             ? `> ⚠️ **ด่าน 3 (Reviewer · ${revWho}) ตรวจแล้ว แต่งานยังไม่ครบ** — Worker ที่ไม่สำเร็จ ${failedWorkers.length} ข้อ: ${failedChips} (${(reviewDurationMs / 1000).toFixed(1)}s · รวมทั้งหมด ${((Date.now() - pipelineStart) / 1000).toFixed(1)}s)\n\n---\n\n${finalAnswer}`
-            : `> 🔍 **ด่าน 3 (Reviewer · ${revWho}) ตรวจเรียบร้อยแล้ว** (${(reviewDurationMs / 1000).toFixed(1)}s · รวมทั้งหมด ${((Date.now() - pipelineStart) / 1000).toFixed(1)}s)\n\n---\n\n${finalAnswer}`);
+            : `> ${lastEvidence ? '🎓' : '🔍'} **ด่าน 3 (${lastEvidence ? 'Advisor' : 'Reviewer'} · ${revWho}) ตรวจเรียบร้อยแล้ว** (${(reviewDurationMs / 1000).toFixed(1)}s · รวมทั้งหมด ${((Date.now() - pipelineStart) / 1000).toFixed(1)}s)\n\n---\n\n${finalAnswer}`);
         emitThought('tool_ok', incomplete ? `⚠️ สายพานทีม AI ข้ามค่ายจบแล้ว แต่มี Worker ไม่สำเร็จ ${failedWorkers.length} ข้อ` : '✅ สายพานทีม AI ข้ามค่าย 3 ด่านทำงานเสร็จสมบูรณ์');
 
         aiRouter.logDecision({

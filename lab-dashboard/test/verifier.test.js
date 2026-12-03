@@ -113,4 +113,14 @@ test('abbreviated or placeholder commands are not rerun and are counted', () => 
     assert.equal(a.unreproducible, 1);
 });
 
+test('verifier commands prefixed with cd / ! are rerunnable, cd-only or writes are not (phase 4 jobs never spot-checked)', () => {
+    assert.equal(v.isSafeToRerun('cd /home/dev/projects/lab-dashboard && node --test test/a.test.js'), true);
+    assert.equal(v.isSafeToRerun('cd /home/dev/projects && ! grep -q "typeof cb a==" x.html && grep -n f y'), true);
+    assert.equal(v.isSafeToRerun('cd /repo && git log -1 --oneline && git rev-parse HEAD origin/main'), true);
+    assert.equal(v.isSafeToRerun('cd /x && cmp -s a b && echo "CMP_OK"'), true);
+    assert.equal(v.isSafeToRerun('cd /x && echo hi'), false, 'needs at least one real check');
+    assert.equal(v.isSafeToRerun('cd /x && rm -rf y'), false);
+    assert.equal(v.isSafeToRerun('cd $(pwd) && ls'), false);
+});
+
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));

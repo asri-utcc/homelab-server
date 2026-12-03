@@ -21,14 +21,18 @@ NOTIFY_SCRIPT = "/home/dev/projects/notify-telegram.py"
 PM2_BIN = "/usr/local/bin/pm2"
 STATE_FILE = "/tmp/server_health_state.json"
 HISTORY_FILE = "/tmp/server_health_history.jsonl"
+PLANNED_RESTART_FILE = "/tmp/lab_dashboard_planned_restart"
 HISTORY_MAX_LINES = 288  # 24h at 5-minute intervals
 ALERT_COOLDOWN_SEC = 1800  # 30 minutes before re-alerting on unchanged ongoing issue
 
 THRESHOLDS = {
     "cpu_percent": 75.0,       # sustained average CPU% across samples
     "iowait_percent": 20.0,    # sustained I/O wait%
-    "load_5m_per_core": 1.25,  # e.g. 5.0 on 4 cores
-    "load_1m_per_core": 2.0,   # e.g. 8.0 on 4 cores (requires elevated 5m or CPU)
+    "load_5m_per_core": 1.25,  # e.g. 5.0 on 4 cores (requires real CPU/IO/D-state pressure)
+    "load_5m_extreme_per_core": 2.5,  # e.g. 10.0 on 4 cores (alerts even on low CPU)
+    "load_1m_per_core": 2.0,   # e.g. 8.0 on 4 cores (requires elevated 5m + real pressure or high CPU)
+    "load_cpu_floor": 45.0,    # ignore harmless short multi-thread bursts when CPU < 45% & iowait < 10%
+    "load_iowait_floor": 10.0,
     "ram_percent": 85.0,
     "swap_percent": 85.0,  # Alert when swap is nearly exhausted (>=85%) or paired with high RAM (>=70%)
     "temp_c": 75.0,
@@ -482,10 +486,17 @@ def check_pm2(prev_restarts: dict[str, int]) -> tuple[list[str], dict[int, str],
             up_sec = (time.time() * 1000 - pm_uptime_ms) / 1000.0 if pm_uptime_ms > 0 else 999999.0
 
             app_bad = False
+            planned_dashboard_restart = False
+            if name == "lab-dashboard" and status == "online" and 0 < delta_r <= 2:
+                try:
+                    if os.path.exists(PLANNED_RESTART_FILE) and (time.time() - os.path.getmtime(PLANNED_RESTART_FILE)) <= 600:
+                        planned_dashboard_restart = True
+                except OSError:
+                    pass
             if status != "online":
                 issues.append(f"PM2 <code>{_esc(name)}</code> สถานะ: <b>{_esc(status)}</b> (restarts={restarts})")
                 app_bad = True
-            if delta_r > 0:
+            if delta_r > 0 and not planned_dashboard_restart:
                 issues.append(f"PM2 <code>{_esc(name)}</code> รีสตาร์ทเพิ่ม <b>+{delta_r} ครั้ง</b> ตั้งแต่รอบก่อน (รวม {restarts})")
                 app_bad = True
             elif restarts > 0 and 0 <= up_sec < 300 and prev_r is None:
@@ -738,6 +749,12 @@ def main() -> int:
     # 4. Evaluate thresholds & build issue categories
     issues: list[str] = []
     categories: set[str] = set()
+    proc_insights = None
+    if args.always_notify or load1 >= cores * 1.25 or load5 >= load5_limit:
+        proc_insights = collect_process_insights(
+            win["pid_deltas"], win["all_pids"], docker_id_map, pm2_pid_map
+        )
+    d_count_early = len(proc_insights["d_procs"]) if proc_insights else 0
 
     if cpu_avg >= THRESHOLDS["cpu_percent"]:
         trend = ""
@@ -750,11 +767,18 @@ def main() -> int:
         issues.append(f"💽 Disk I/O Wait สูง: <b>{iowait_avg}%</b> (ซีพียูรออ่าน/เขียนดิสก์)")
         categories.add("iowait")
 
-    if load5 >= load5_limit:
-        issues.append(f"⚡ Load Average (5m) สูง: <b>{load5:.2f}</b> (1m={load1:.2f}, 15m={load15:.2f}, เกณฑ์ ≥ {load5_limit} สำหรับ {cores} cores)")
+    # แจ้งเตือน Load เฉพาะเมื่อมีภาระจริง (CPU สูง / I/O wait สูง / มี D-state) หรือเมื่อ Load พุ่งทะลุระดับรุนแรง
+    has_load_pressure = (
+        cpu_avg >= THRESHOLDS["load_cpu_floor"]
+        or iowait_avg >= THRESHOLDS["load_iowait_floor"]
+        or d_count_early >= 2
+    )
+    load5_extreme = round(cores * THRESHOLDS["load_5m_extreme_per_core"], 2)
+    if load5 >= load5_limit and (has_load_pressure or load5 >= load5_extreme):
+        issues.append(f"⚡ Load Average (5m) สูง: <b>{load5:.2f}</b> (1m={load1:.2f}, 15m={load15:.2f}, CPU={cpu_avg}%, iowait={iowait_avg}%, เกณฑ์ ≥ {load5_limit} สำหรับ {cores} cores)")
         categories.add("load")
-    elif load1 >= load1_limit and (load5 >= cores * 0.8 or cpu_avg >= 65.0):
-        issues.append(f"⚡ Load Average (1m) พุ่งสูง: <b>{load1:.2f}</b> (5m={load5:.2f}, CPU={cpu_avg}%)")
+    elif load1 >= load1_limit and ((load5 >= cores * 0.8 and has_load_pressure) or cpu_avg >= 65.0 or load1 >= cores * 3.5):
+        issues.append(f"⚡ Load Average (1m) พุ่งสูง: <b>{load1:.2f}</b> (5m={load5:.2f}, CPU={cpu_avg}%, iowait={iowait_avg}%)")
         categories.add("load")
 
     if mem["ram_pct"] >= THRESHOLDS["ram_percent"]:
@@ -798,13 +822,13 @@ def main() -> int:
 
     # Gather deep process/container telemetry whenever ANY issue exists OR always-notify OR load1 >= cores
     need_deep = bool(issues) or args.always_notify or load1 >= cores * 1.25
-    proc_insights = None
     docker_stats_lines: list[str] = []
     docker_logs: list[str] = []
     if need_deep:
-        proc_insights = collect_process_insights(
-            win["pid_deltas"], win["all_pids"], docker_id_map, pm2_pid_map
-        )
+        if proc_insights is None:
+            proc_insights = collect_process_insights(
+                win["pid_deltas"], win["all_pids"], docker_id_map, pm2_pid_map
+            )
         if len(proc_insights["d_procs"]) >= THRESHOLDS["d_state_procs"]:
             issues.append(f"⏳ พบโปรเซสค้างในสถานะ D (Uninterruptible I/O): <b>{len(proc_insights['d_procs'])} ตัว</b>")
             categories.add("d_state")

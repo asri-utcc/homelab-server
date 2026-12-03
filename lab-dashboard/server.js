@@ -1254,13 +1254,16 @@ async function energyHistoryCmd(args) {
     }
 }
 
-async function buildSummary() {
+async function buildSummary(opts = {}) {
+    const view = String((opts && opts.view) || '').toLowerCase();
+    const isPorts = view === 'ports';
+    const isServices = view === 'services';
     const [host, containers, pm2, kuma, mongo, probes, tailscale, wireguard, emqx, ports, energy] = await Promise.all([
         cached('host', 2000, hostMetrics),
         cached('containers', 15000, dockerContainers),
         cached('pm2', 15000, pm2Processes),
         cached('kuma', 15000, kumaMonitors),
-        cached('mongo', 60000, mongoStats),
+        cached('mongo', isServices ? 60000 : 300000, mongoStats),
         cached('probes', 10000, async () => {
             const list = await Promise.all(SERVICE_TARGETS.map(async (t) => {
                 const r = await probe(t.probe);
@@ -1268,11 +1271,11 @@ async function buildSummary() {
             }));
             return list;
         }),
-        // TTL ยาวขึ้นสำหรับงานที่ต้อง spawn process หนัก (emqx ctl = Erlang VM, ufw = sudo+python)
-        cached('tailscale', 15000, tailscaleStatus),
-        cached('wireguard', 15000, wireguardStats),
-        cached('emqx', 30000, emqxStats),
-        cached('ports', 30000, portManagerStatus),
+        // TTL ยาวขึ้นเมื่อไม่ได้เปิดหน้า Port Manager อยู่ เพื่อไม่ให้ spawn sudo ss / ufw / emqx ctl ถี่เกินจำเป็น
+        cached('tailscale', isPorts ? 15000 : 120000, tailscaleStatus),
+        cached('wireguard', isPorts ? 15000 : 120000, wireguardStats),
+        cached('emqx', isPorts ? 30000 : 300000, emqxStats),
+        cached('ports', isPorts ? 30000 : 600000, portManagerStatus),
         cached('energy', 10000, energyMetrics),
     ]);
 
@@ -1844,7 +1847,7 @@ const server = http.createServer(async (req, res) => {
         }
 
         if (p === '/api/summary') {
-            return sendJson(res, 200, await buildSummary());
+            return sendJson(res, 200, await buildSummary({ view: url.searchParams.get('view') || '' }));
         }
         if (req.method === 'GET' && p === '/api/overview') {
             res.setHeader('Cache-Control', 'no-store');
@@ -1935,7 +1938,7 @@ const server = http.createServer(async (req, res) => {
             return sendJson(res, 200, { ok: true, normalizedTarget, ...r });
         }
         if (p === '/api/ports') {
-            return sendJson(res, 200, await portManagerStatus());
+            return sendJson(res, 200, await cached('ports', 15000, portManagerStatus));
         }
         if (req.method === 'POST' && p === '/api/ports/action') {
             const body = await readJsonBody(req);

@@ -3139,10 +3139,11 @@ async function getValidAccessToken(tokenFile, forceRefresh = false, home = HOME_
 }
 
 // `agy -p /usage` prints the app's "View Usage" table as TSV: group \t label \t NN% \t resetISO
-const AGY_USAGE_TTL_MS = 3 * 60 * 1000;
-const AGY_USAGE_FAIL_COOLDOWN_MS = 2 * 60 * 1000;
+const AGY_USAGE_TTL_MS = 10 * 60 * 1000;
+const AGY_USAGE_FAIL_COOLDOWN_MS = 3 * 60 * 1000;
 const agyUsageCache = new Map(); // accountId -> { at, rows, failedAt }
 const agyUsageInflight = new Map(); // accountId -> Promise
+let agyUsageSerial = Promise.resolve(); // รันทีละบัญชี ไม่เปิด language server ของ agy ซ้อนกันพร้อมกัน
 
 function parseAgyUsage(text) {
     const rows = [];
@@ -3172,7 +3173,13 @@ async function getAgyUsage(account) {
     if (agyUsageInflight.has(account.id)) {
         return agyUsageInflight.get(account.id);
     }
-    const task = (async () => {
+    const runOne = async () => {
+        const cur = agyUsageCache.get(account.id);
+        const ts = Date.now();
+        if (cur) {
+            if (cur.rows && ts - cur.at < AGY_USAGE_TTL_MS) return cur.rows;
+            if (cur.failedAt && ts - cur.failedAt < AGY_USAGE_FAIL_COOLDOWN_MS) return cur.rows || null;
+        }
         let rows = null;
         try {
             const { stdout } = await execFileAsync(AGY_BIN, ['-p', '/usage', '--print-timeout', '15s'], {
@@ -3186,17 +3193,19 @@ async function getAgyUsage(account) {
         }
         if (!rows || !rows.length) {
             agyUsageCache.set(account.id, {
-                at: hit ? hit.at : 0,
-                rows: hit ? hit.rows : null,
+                at: cur ? cur.at : 0,
+                rows: cur ? cur.rows : null,
                 failedAt: Date.now()
             });
-            return hit ? hit.rows : null;
+            return cur ? cur.rows : null;
         }
         agyUsageCache.set(account.id, { at: Date.now(), rows, failedAt: 0 });
         return rows;
-    })().finally(() => {
+    };
+    const task = agyUsageSerial.then(runOne, runOne).finally(() => {
         agyUsageInflight.delete(account.id);
     });
+    agyUsageSerial = task.catch(() => {});
     agyUsageInflight.set(account.id, task);
     return task;
 }

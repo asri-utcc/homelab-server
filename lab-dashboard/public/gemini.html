@@ -6418,19 +6418,21 @@ body::before {
     if (modalSelModel) modalSelModel.addEventListener('change', updateQuotaRings);
 
     let telemetryTick = 0;
-    async function refreshTelemetry() {
+    async function refreshTelemetry(force = false) {
+      if (!force && document.hidden) return;
       try {
         telemetryTick++;
-        const syncAccounts = (telemetryTick % 3 === 1);
-        const [sRes, eRes, qRes, aRes] = await Promise.all([
-          fetch('/api/summary').then(r => r.ok ? r.json() : null).catch(() => null),
-          fetch('/api/energy').then(r => r.ok ? r.json() : null).catch(() => null),
-          fetch('/api/gemini/quota').then(r => r.ok ? r.json() : null).catch(() => null),
+        const syncAccounts = force || (telemetryTick % 6 === 1);
+        const syncQuota = force || !liveQuota || (telemetryTick % 6 === 1);
+        const [sRes, qRes, aRes] = await Promise.all([
+          fetch('/api/summary?view=chat').then(r => r.ok ? r.json() : null).catch(() => null),
+          syncQuota ? fetch('/api/gemini/quota').then(r => r.ok ? r.json() : null).catch(() => null) : Promise.resolve(null),
           syncAccounts ? fetch('/api/ai-router/accounts').then(r => r.ok ? r.json() : null).catch(() => null) : Promise.resolve(null)
         ]);
-        if (sRes) liveSummary = sRes;
-        if (eRes) liveEnergy = eRes;
-        else if (sRes?.energy) liveEnergy = sRes.energy;
+        if (sRes) {
+          liveSummary = sRes;
+          if (sRes.energy) liveEnergy = sRes.energy;
+        }
         if (qRes) {
           if (qRes.ok) {
             liveQuota = qRes;
@@ -6457,7 +6459,7 @@ body::before {
             if (typeof renderAgyAccountUI === 'function') renderAgyAccountUI();
           }
         }
-        if (st) {
+        if (st && syncQuota) {
           const extras = (st.accounts || []).filter(a => a.ready && a.id !== 'g1');
           await Promise.all(extras.map(async a => {
             const d = await fetch('/api/gemini/quota?account=' + encodeURIComponent(a.id)).then(r => r.ok ? r.json() : null).catch(() => null);
@@ -6483,13 +6485,16 @@ body::before {
         }
       } catch (_) {}
     }
-    refreshTelemetry();
-    setInterval(refreshTelemetry, 10000);
+    refreshTelemetry(true);
+    setInterval(() => refreshTelemetry(false), 10000);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) refreshTelemetry(true);
+    });
     window.addEventListener('agy-changed', () => {
       syncModelTriggerUI();
       updateQuotaRings();
       if (modalModelPicker && modalModelPicker.classList.contains('is-open')) renderModelPickerList();
-      refreshTelemetry();
+      refreshTelemetry(true);
     });
 
     function findPm2(name) {
@@ -11224,7 +11229,8 @@ body::before {
       updateViewportBadge();
     }
     lastFrame = {
-      data: msg.data,Š      mime: msg.mime || 'image/jpeg',
+      data: msg.data,
+      mime: msg.mime || 'image/jpeg',
       meta,
       width: viewport.width,
       height: viewport.height,

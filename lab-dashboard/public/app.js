@@ -937,6 +937,8 @@ function switchView(viewName, updateHash = true) {
         // When switching to overview or terminal, ensure canvas/charts sync
         if (target === 'overview') {
             setTimeout(() => { syncHudFrames(); drawCharts(); }, 40);
+        } else if (target === 'ports' || target === 'services') {
+            refresh(true);
         } else if (target === 'terminal') {
             const subtab = state.activeTermSubtab || 'gemini';
             switchTerminalSubtab(subtab);
@@ -2001,7 +2003,8 @@ function pushHistory(s, rate, diskRates) {
 async function refresh(force) {
     if ((state.paused || document.hidden) && !force) return;   // ไม่ poll ตอนแท็บถูกซ่อน
     try {
-        const r = await fetch('/api/summary', { cache: 'no-store' });
+        const viewParam = encodeURIComponent(state.activeView || 'overview');
+        const r = await fetch(`/api/summary?view=${viewParam}`, { cache: 'no-store' });
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         const s = await r.json();
 

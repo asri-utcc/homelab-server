@@ -42,6 +42,7 @@ done
 [ "$idle" -ge 2 ] || echo "$(date '+%F %T') safe-restart: งานยังไม่จบหลังรอ 45 นาที — restart ต่อ" >> "$LOG"
 # ให้เวลา dashboard บันทึกประวัติแชทและส่งชิ้นสุดท้ายถึงเบราว์เซอร์
 sleep 5
+date +%s > /tmp/lab_dashboard_planned_restart 2>/dev/null || true
 /home/dev/.gemini/bin/pm2 restart "$ECO" --update-env >/dev/null 2>&1
 for attempt in 1 2 3; do
   for i in $(seq 1 45); do
@@ -49,6 +50,7 @@ for attempt in 1 2 3; do
     sleep 2
   done
   echo "$(date '+%F %T') safe-restart: not healthy after restart, retry #$attempt" >> "$LOG"
+  date +%s > /tmp/lab_dashboard_planned_restart 2>/dev/null || true
   /home/dev/.gemini/bin/pm2 restart "$ECO" --update-env >/dev/null 2>&1
 done
 exit 1

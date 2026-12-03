@@ -101,7 +101,9 @@ SERVICE_PROBES = [
 ]
 
 DISK_MOUNTS = ["/", "/var", "/home", "/boot"]
-EXPECTED_MEMMAP_RANGES = ["206000000-206ffffff", "286000000-286ffffff"]
+EXPECTED_MEMMAP_START = 0x200000000
+EXPECTED_MEMMAP_END = 0x2FFFFFFFF
+LEGACY_MEMMAP_RANGES = ["206000000-206ffffff", "286000000-286ffffff"]
 
 
 def find_pm2() -> str:
@@ -582,17 +584,32 @@ def check_and_heal_host(dry_run: bool, actions: list[dict], findings: list[dict]
     vitals["memAvailableMb"] = mem_avail_mb
     vitals["hardwareCorruptedKb"] = hw_corrupt_kb
 
-    _, iomem_out, _ = run_cmd(["sudo", "grep", "-E", "206000000|286000000", "/proc/iomem"], timeout=5)
-    memmap_ok = all(rng in iomem_out and "Reserved" in iomem_out for rng in EXPECTED_MEMMAP_RANGES)
+    _, iomem_out, _ = run_cmd(["sudo", "cat", "/proc/iomem"], timeout=5)
+    memmap_4g = False
+    for line in iomem_out.splitlines():
+        if line.startswith(" ") or " : " not in line:
+            continue
+        rng_part, kind_part = line.strip().split(" : ", 1)
+        if kind_part == "Reserved" and "-" in rng_part:
+            try:
+                rs, re_ = (int(x, 16) for x in rng_part.split("-", 1))
+                if rs <= EXPECTED_MEMMAP_START and re_ >= EXPECTED_MEMMAP_END:
+                    memmap_4g = True
+                    break
+            except ValueError:
+                pass
+    memmap_legacy = all(rng in iomem_out and "Reserved" in iomem_out for rng in LEGACY_MEMMAP_RANGES)
+    memmap_ok = memmap_4g or memmap_legacy
     vitals["memmapProtected"] = memmap_ok
+    vitals["memmapMode"] = "4G" if memmap_4g else ("64M-pending-reboot" if memmap_legacy else "none")
     if not memmap_ok:
         findings.append({
             "category": "host",
             "target": "RAM Bad-Sector Shield (memmap)",
             "status": "unresolved",
-            "symptom": "ไม่พบช่วง Reserved ของ memmap 64 MB ใน /proc/iomem",
-            "fix": "กรุณาตรวจสอบ /etc/default/grub และรีบูตเครื่อง",
-            "logs": iomem_out,
+            "symptom": "ไม่พบช่วง Reserved ของ memmap 4 GB (0x200000000-0x2ffffffff) ใน /proc/iomem",
+            "fix": "กรุณาตรวจสอบ /etc/default/grub (memmap=4G\\$0x200000000) และรีบูตเครื่อง",
+            "logs": "\n".join(l for l in iomem_out.splitlines() if "200000000" in l or "Reserved" in l)[:500],
         })
 
     if mem_total_mb > 0 and mem_avail_mb < 450:

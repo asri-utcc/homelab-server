@@ -4033,7 +4033,7 @@
                 metricsEl.innerHTML = [
                     { lbl: 'Docker & PM2', val: `${counts.dockerChecked || 0} / ${counts.pm2Checked || 0}`, sub: 'คอนเทนเนอร์ / โปรเซส' },
                     { lbl: 'พอร์ตบริการ', val: `${counts.servicesChecked || 0} จุด`, sub: vit.internetOk === false ? 'เน็ตภายนอกสะดุด' : 'ออนไลน์ครบ' },
-                    { lbl: 'RAM & Shield', val: `${memAvailGb} GB ว่าง`, sub: vit.memmapProtected ? 'กันแรมเสีย 64 MB แล้ว' : 'ยังไม่เปิด memmap' },
+                    { lbl: 'RAM & Shield', val: `${memAvailGb} GB ว่าง`, sub: vit.memmapMode === '4G' ? 'ล็อกโซนแรมเสีย 4 GB แล้ว' : (vit.memmapProtected ? 'กัน 64 MB (รอรีบูตเป็น 4 GB)' : 'ยังไม่เปิด memmap') },
                     { lbl: 'Swap & ดิสก์', val: `${vit.swapTotalGb || 0} GB`, sub: `/ ${rootPct} · /home ${homePct}` },
                 ].map((m) => `
                     <div class="ov2-doc-metric">

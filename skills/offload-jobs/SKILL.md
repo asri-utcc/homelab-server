@@ -1,6 +1,6 @@
 ---
 name: offload-jobs
-description: MANDATORY self-protection offload skill — dispatch ALL heavy CPU/RAM/GPU compute, Whisper speech-to-text transcription, media/audio/video/image rendering, multi-step media assembly, OCR, ML models, or batch Python/Node scripts to connected Homelab Agent Hub worker nodes (e.g. asridaytrade, servergigi) via `/home/dev/.local/bin/agent-ctl` (`run`, `remotion`, `render`, `blender`), with cached `--setup` dependency installation on workers and automatic fallback ONLY when no worker is online (exit code 3).
+description: MANDATORY self-protection offload skill — dispatch ALL heavy CPU/RAM/GPU compute, Whisper/WhisperX speech-to-text transcription with word-level timestamps, Thai word splitting, speaker diarization (แยกคนพูด), subtitle files (via `/home/dev/.local/bin/stt-offload`), media/audio/video/image rendering, multi-step media assembly, OCR, ML models, or batch Python/Node scripts to connected Homelab Agent Hub worker nodes (e.g. asridaytrade, servergigi) via `/home/dev/.local/bin/agent-ctl` (`run`, `remotion`, `render`, `blender`), with cached `--setup` dependency installation on workers and automatic fallback ONLY when no worker is online (exit code 3).
 ---
 
 # Mandatory Heavy Workload & Media Offload (`job.run` / Homelab Agent Hub)
@@ -90,6 +90,18 @@ Dispatch to worker (auto-installs `faster-whisper` once in `%LAB_CACHE_DIR%\venv
   --cmd-posix '"$LAB_CACHE_DIR/venv/bin/python" "$LAB_IN_DIR/transcribe_job.py"' \
   --out-dir /home/dev/.gemini/outputs/offload/whisper-transcribe
 ```
+
+### 1b. WhisperX: transcription + word-level timings + speaker separation (`stt-offload`)
+Use `/home/dev/.local/bin/stt-offload` (never call the WhisperX library directly on `homelab`):
+```bash
+/home/dev/.local/bin/stt-offload <media> --lang th [--speakers 2] [--json]
+```
+- **Flags:** `--lang <code|auto>` (default `th`), `--model <name>` (default `large-v3-turbo`), `--diarize {auto,pyannote,ecapa,off}` (default `auto`), `--speakers N`, `--min-speakers N`, `--max-speakers N`, `--no-align`, `--no-thai-words`, `--threads N`, `--batch-size N`, `--node <name>` (default `servergigi`), `--timeout <sec>` (default `7200`), `--out-dir <dir>`, `--hf-token-file <path>` (default `~/.config/homelab/hf_token`), `--dry-run`, `--json`.
+- **Outputs:** `transcript.json`, `transcript.srt`, `transcript.vtt`, `transcript.txt` inside `--out-dir` (default `/home/dev/.gemini/outputs/offload/stt-offload/<stem>-<timestamp>`). JSON includes `segments[].words[].start/end/speaker` and `meta.diarization.engine`.
+- **Diarization engines:** `auto` uses `pyannote` when an HF token exists, otherwise falls back to `ecapa` (no token required, though less accurate than `pyannote`).
+- **Enable `pyannote`:** accept the terms on `https://hf.co/pyannote/speaker-diarization-3.1` and `https://hf.co/pyannote/segmentation-3.0`, then save your Hugging Face token to `~/.config/homelab/hf_token` (`chmod 600`).
+- **Caching & setup:** the first run installs ~2–3 GB into cache key `wx-cpu-v1` on the worker (~10–20 minutes); subsequent runs hit the cache. When changing `wx_setup.py`, bump `SETUP_REV` in `stt-offload`.
+- **Node & fallback:** defaults to `servergigi` (CPU, more free RAM), falls back to `auto` on exit `3`, and then to the local `http://127.0.0.1:8096` daemon (no diarization/alignment).
 
 ### 2. Dedicated Rendering & Media Subcommands (`remotion` / `blender` / `render`)
 - **Remotion video render:** `/home/dev/.local/bin/agent-ctl remotion --comp <CompId> --props /tmp/work/timeline.json -o /tmp/work/video_silent.mp4` *(or call `/home/dev/.local/bin/motion-studio render ...`, which delegates automatically)*

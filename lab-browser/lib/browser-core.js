@@ -120,14 +120,65 @@ function buildUa(version, isMobile = false) {
   return `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`;
 }
 
+const CRASH_ERR_RE = /SEGV|SIGILL|SIGBUS|SIGABRT|Target page, context or browser has been closed/i;
+
+function evictPlaywrightPageCache() {
+  try {
+    const py = [
+      'import glob, os',
+      'patterns = [',
+      '  os.path.join(os.environ.get("PLAYWRIGHT_BROWSERS_PATH", "/home/dev/.cache/ms-playwright"), "chromium-*", "chrome-linux64", "*"),',
+      '  os.path.join(os.environ.get("PLAYWRIGHT_BROWSERS_PATH", "/home/dev/.cache/ms-playwright"), "chromium_headless_shell-*", "chrome-headless-shell-linux64", "*"),',
+      ']',
+      'for pat in patterns:',
+      '  for p in glob.glob(pat):',
+      '    if os.path.isfile(p) and not os.path.islink(p):',
+      '      try:',
+      '        fd = os.open(p, os.O_RDONLY)',
+      '        os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)',
+      '        os.close(fd)',
+      '      except OSError:',
+      '        pass',
+    ].join('\n');
+    execFileSync('python3', ['-c', py], {
+      timeout: 8000,
+      stdio: ['ignore', 'ignore', 'ignore'],
+      env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: config.BROWSERS_PATH },
+    });
+  } catch (_) {
+    // ignore best-effort page cache eviction errors
+  }
+}
+
 async function launchWithFallback(fn, baseOpts = {}) {
   if (baseOpts.headless === false) {
-    return await fn(baseOpts);
+    try {
+      return await fn(baseOpts);
+    } catch (err) {
+      if (CRASH_ERR_RE.test(err && err.message ? err.message : String(err))) {
+        process.stderr.write('[lab-browser] Warning: Chromium crash detected; evicting page cache and retrying once\n');
+        evictPlaywrightPageCache();
+        return await fn(baseOpts);
+      }
+      throw err;
+    }
   }
   const primaryOpts = { channel: 'chromium', ...baseOpts };
   try {
     return await fn(primaryOpts);
   } catch (err) {
+    const msg = err && err.message ? err.message : String(err);
+    if (CRASH_ERR_RE.test(msg)) {
+      process.stderr.write(
+        `[lab-browser] Warning: Chromium crash detected (${msg.split('\n')[0]}); evicting page cache and retrying channel "chromium"\n`
+      );
+      evictPlaywrightPageCache();
+      try {
+        return await fn(primaryOpts);
+      } catch (retryErr) {
+        err = retryErr;
+      }
+    }
     process.stderr.write(
       `[lab-browser] Warning: Chromium channel "chromium" launch failed (${err && err.message ? err.message : err}); falling back to default headless shell\n`
     );
@@ -201,88 +252,96 @@ async function openBrowserSession(opts = {}) {
     fs.mkdirSync(profileDir, { recursive: true });
     const detectedVersion = detectChromiumVersion();
     const { ctxOpts, viewportMeta } = buildContextOptions(opts, detectedVersion);
-    const context = await launchWithFallback(
-      (launchOpts) => chromium.launchPersistentContext(profileDir, launchOpts),
+    return await launchWithFallback(
+      async (launchOpts) => {
+        const context = await chromium.launchPersistentContext(profileDir, launchOpts);
+        try {
+          await applyStealthInit(context);
+          const page = context.pages()[0] || await context.newPage();
+          return {
+            browser: null,
+            context,
+            page,
+            viewportMeta,
+            authProfile: null,
+            close: async () => {
+              await context.close().catch(() => {});
+            },
+          };
+        } catch (err) {
+          await context.close().catch(() => {});
+          throw err;
+        }
+      },
       {
         headless,
         args: LAUNCH_ARGS,
         ...ctxOpts,
       }
     );
-    await applyStealthInit(context);
-    const page = context.pages()[0] || await context.newPage();
-    return {
-      browser: null,
-      context,
-      page,
-      viewportMeta,
-      authProfile: null,
-      close: async () => {
-        await context.close().catch(() => {});
-      },
-    };
   }
 
-  const browser = await launchWithFallback(
-    (launchOpts) => chromium.launch(launchOpts),
+  return await launchWithFallback(
+    async (launchOpts) => {
+      const browser = await chromium.launch(launchOpts);
+      try {
+        const browserVersion = typeof browser.version === 'function' ? browser.version() : null;
+        const { ctxOpts, viewportMeta } = buildContextOptions(opts, browserVersion);
+        let context;
+        let initialAuthState = null;
+
+        if (authProfile) {
+          initialAuthState = authStore.load(authProfile);
+          const storageState = {
+            cookies: Array.isArray(initialAuthState.cookies) ? initialAuthState.cookies : [],
+            origins: Array.isArray(initialAuthState.origins) ? initialAuthState.origins : [],
+          };
+          try {
+            context = await browser.newContext({ ...ctxOpts, storageState });
+          } catch (err) {
+            process.stderr.write(
+              `[lab-browser] Warning: failed to apply full storageState for auth profile "${authProfile}" (${err && err.message ? err.message : err}); retrying without origins\n`
+            );
+            try {
+              context = await browser.newContext({
+                ...ctxOpts,
+                storageState: { cookies: storageState.cookies, origins: [] },
+              });
+            } catch (err2) {
+              process.stderr.write(
+                `[lab-browser] Warning: failed to apply cookie storageState for auth profile "${authProfile}" (${err2 && err2.message ? err2.message : err2}); falling back to empty context\n`
+              );
+              context = await browser.newContext(ctxOpts);
+            }
+          }
+        } else {
+          context = await browser.newContext(ctxOpts);
+        }
+
+        await applyStealthInit(context);
+        const page = await context.newPage();
+        return {
+          browser,
+          context,
+          page,
+          viewportMeta,
+          authProfile,
+          ...(initialAuthState ? { initialAuthState } : {}),
+          close: async () => {
+            await context.close().catch(() => {});
+            await browser.close().catch(() => {});
+          },
+        };
+      } catch (err) {
+        await browser.close().catch(() => {});
+        throw err;
+      }
+    },
     {
       headless,
       args: LAUNCH_ARGS,
     }
   );
-
-  try {
-    const browserVersion = typeof browser.version === 'function' ? browser.version() : null;
-    const { ctxOpts, viewportMeta } = buildContextOptions(opts, browserVersion);
-    let context;
-    let initialAuthState = null;
-
-    if (authProfile) {
-      initialAuthState = authStore.load(authProfile);
-      const storageState = {
-        cookies: Array.isArray(initialAuthState.cookies) ? initialAuthState.cookies : [],
-        origins: Array.isArray(initialAuthState.origins) ? initialAuthState.origins : [],
-      };
-      try {
-        context = await browser.newContext({ ...ctxOpts, storageState });
-      } catch (err) {
-        process.stderr.write(
-          `[lab-browser] Warning: failed to apply full storageState for auth profile "${authProfile}" (${err && err.message ? err.message : err}); retrying without origins\n`
-        );
-        try {
-          context = await browser.newContext({
-            ...ctxOpts,
-            storageState: { cookies: storageState.cookies, origins: [] },
-          });
-        } catch (err2) {
-          process.stderr.write(
-            `[lab-browser] Warning: failed to apply cookie storageState for auth profile "${authProfile}" (${err2 && err2.message ? err2.message : err2}); falling back to empty context\n`
-          );
-          context = await browser.newContext(ctxOpts);
-        }
-      }
-    } else {
-      context = await browser.newContext(ctxOpts);
-    }
-
-    await applyStealthInit(context);
-    const page = await context.newPage();
-    return {
-      browser,
-      context,
-      page,
-      viewportMeta,
-      authProfile,
-      ...(initialAuthState ? { initialAuthState } : {}),
-      close: async () => {
-        await context.close().catch(() => {});
-        await browser.close().catch(() => {});
-      },
-    };
-  } catch (err) {
-    await browser.close().catch(() => {});
-    throw err;
-  }
 }
 
 function attachTelemetry(page) {

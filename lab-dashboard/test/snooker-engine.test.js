@@ -225,3 +225,49 @@ test('12. getRemainingPoints and concedeFrame work properly', () => {
   assert.equal(state.winner, 1);
   assert.equal(state.players[1].framesWon, 1);
 });
+
+test('13. non-finite inputs are rejected safely by isValidCuePlacement, strikeCueBall, computeAimGuide', () => {
+  const state = createGame({ rack: 6 });
+  assert.equal(isValidCuePlacement(state, NaN, NaN), false);
+  assert.equal(isValidCuePlacement(state, Infinity, 290), false);
+  assert.equal(isValidCuePlacement(state, 200, -Infinity), false);
+
+  assert.equal(strikeCueBall(state, { angle: NaN, power: 0.5 }), false);
+  assert.equal(strikeCueBall(state, { angle: Infinity, power: 0.5 }), false);
+  assert.equal(strikeCueBall(state, null), false);
+  assert.equal(state.phase, 'place_cue');
+  const cue = state.balls.find((b) => b.type === 'cue');
+  assert.equal(Number.isFinite(cue.vx), true);
+  assert.equal(Number.isFinite(cue.vy), true);
+
+  assert.equal(computeAimGuide(state, { angle: NaN, level: 'full' }), null);
+  assert.equal(computeAimGuide(state, { angle: Infinity, level: 'full' }), null);
+  assert.equal(computeAimGuide(state, null), null);
+});
+
+test('14. stepPhysics pocket event includes ballType matching potted ball', () => {
+  const state = createGame({ rack: 6 });
+  for (const b of state.balls) {
+    if (b.type !== 'cue' && b.id !== 'red_1') b.potted = true;
+  }
+  const cue = state.balls.find((b) => b.type === 'cue');
+  const red = state.balls.find((b) => b.id === 'red_1');
+  const pocket = POCKETS[2];
+  red.x = pocket.x - 18;
+  red.y = pocket.y + 18;
+  cue.x = red.x - 35;
+  cue.y = red.y + 35;
+  state.phase = 'aim';
+
+  const angle = Math.atan2(red.y - cue.y, red.x - cue.x);
+  assert.equal(strikeCueBall(state, { angle, power: 0.6 }), true);
+  const events = [];
+  for (let i = 0; i < 600; i++) {
+    const res = stepPhysics(state, 1 / 60);
+    if (res.events && res.events.length) events.push(...res.events);
+    if (!res.moving) break;
+  }
+  const pocketEv = events.find((e) => e.type === 'pocket' && e.ball === 'red_1');
+  assert.ok(pocketEv);
+  assert.equal(pocketEv.ballType, 'red');
+});

@@ -213,6 +213,7 @@
   }
 
   function isValidCuePlacement(state, x, y) {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
     if (x > TABLE.baulkX) return false;
     if (x < TABLE.playLeft + TABLE.ballR || y < TABLE.playTop + TABLE.ballR || y > TABLE.playBottom - TABLE.ballR) {
       return false;
@@ -266,7 +267,10 @@
     return pts;
   }
 
-  function strikeCueBall(state, { angle, power, spinX = 0, spinY = 0 }) {
+  function strikeCueBall(state, opts) {
+    const { angle, power, spinX = 0, spinY = 0 } = opts || {};
+    const a = Number(angle);
+    if (!Number.isFinite(a)) return false;
     if (state.frameOver) return false;
     if (state.phase !== 'aim' && state.phase !== 'place_cue') return false;
     const cue = getCueBall(state);
@@ -277,8 +281,8 @@
     const sy = clamp(Number(spinY) || 0, -1, 1);
     const speed = p * MAX_SPEED;
 
-    cue.vx = Math.cos(angle) * speed;
-    cue.vy = Math.sin(angle) * speed;
+    cue.vx = Math.cos(a) * speed;
+    cue.vy = Math.sin(a) * speed;
     cue.spinX = sx;
     cue.spinY = sy;
 
@@ -424,7 +428,7 @@
               if (b.type === 'cue') state.shot.cuePotted = true;
               else state.shot.potted.push(b);
             }
-            events.push({ type: 'pocket', intensity: 0.85, ball: b.id, x: p.x, y: p.y });
+            events.push({ type: 'pocket', intensity: 0.85, ball: b.id, ballType: b.type, x: p.x, y: p.y });
             break;
           }
         }
@@ -848,12 +852,15 @@
     return { t: bestT, hitType, hitBall, ghost: { x: gx, y: gy }, normal: hitNormal };
   }
 
-  function computeAimGuide(state, { angle, spinX = 0, spinY = 0, level = 'full' }) {
+  function computeAimGuide(state, opts) {
+    const { angle, spinX = 0, spinY = 0, level = 'full' } = opts || {};
+    const a = Number(angle);
+    if (!Number.isFinite(a)) return null;
     const cue = getCueBall(state);
     if (!cue || level === 'off') return null;
 
-    const dirX = Math.cos(angle);
-    const dirY = Math.sin(angle);
+    const dirX = Math.cos(a);
+    const dirY = Math.sin(a);
     const hit = raycastSweptCircle(state, cue.x, cue.y, dirX, dirY, ['cue']);
     const legalTargets = getLegalTargets(state);
 

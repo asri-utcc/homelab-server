@@ -337,7 +337,7 @@
   let game = SE.createGame({ mode: 'ai', aiLevel: 'medium', rack: 15 });
   let aimAssistLevel = 'full';
   let aimAngle = 0;
-  let powerPct = 55; // 1..100
+  let powerPct = dom.powerSlider ? Number(dom.powerSlider.value) : 45; // 1..100
   let spinX = 0;
   let spinY = 0;
   let pointerPos = { x: 217, y: 290 };
@@ -352,6 +352,12 @@
   let dpr = 1;
   let canvasScale = 1;
 
+  function setVisible(el, visible) {
+    if (!el) return;
+    el.classList.toggle('hidden', !visible);
+    el.hidden = !visible;
+  }
+
   // ---------------------------------------------------------------------------
   // 5. Hub Rendering (XSS-safe DOM creation)
   // ---------------------------------------------------------------------------
@@ -360,7 +366,24 @@
     dom.catalogGrid.textContent = '';
 
     if (dom.hubStatsSummary) {
-      dom.hubStatsSummary.textContent = `🏆 High Break: ${stats.highBreak} | เฟรมที่ชนะ: ${stats.framesWon}`;
+      const playableCount = GAME_CATALOG.filter((g) => g.status === 'playable').length;
+      dom.hubStatsSummary.textContent = '';
+      const pills = [
+        ['High Break', String(stats.highBreak)],
+        ['เฟรมที่ชนะ', String(stats.framesWon)],
+        ['เกมที่พร้อมเล่น', String(playableCount)],
+      ];
+      pills.forEach(([label, val]) => {
+        const pill = document.createElement('div');
+        pill.className = 'gz-stat-pill';
+        const span = document.createElement('span');
+        span.textContent = label;
+        const strong = document.createElement('strong');
+        strong.textContent = val;
+        pill.appendChild(span);
+        pill.appendChild(strong);
+        dom.hubStatsSummary.appendChild(pill);
+      });
     }
 
     GAME_CATALOG.forEach((item) => {
@@ -431,8 +454,9 @@
   }
 
   function openSnookerStage() {
-    if (dom.hubView) dom.hubView.hidden = true;
-    if (dom.stageView) dom.stageView.hidden = false;
+    setVisible(dom.hubView, false);
+    setVisible(dom.stageView, true);
+    setVisible(dom.btnBackHub, true);
     if (window.location.hash !== '#snooker') {
       history.replaceState(null, '', '#snooker');
     }
@@ -442,8 +466,9 @@
 
   function backToHub() {
     clearAiTimer();
-    if (dom.stageView) dom.stageView.hidden = true;
-    if (dom.hubView) dom.hubView.hidden = false;
+    setVisible(dom.stageView, false);
+    setVisible(dom.btnBackHub, false);
+    setVisible(dom.hubView, true);
     if (window.location.hash === '#snooker') {
       history.replaceState(null, '', window.location.pathname + window.location.search);
     }
@@ -483,9 +508,11 @@
     if (!dom.toast) return;
     dom.toast.textContent = msg;
     dom.toast.className = `snooker-toast is-visible tone-${tone}`;
+    setVisible(dom.toast, true);
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => {
       dom.toast.classList.remove('is-visible');
+      setVisible(dom.toast, false);
     }, 2600);
   }
 
@@ -500,7 +527,7 @@
   function formatTargetLabel(state) {
     if (state.respottedBlack) return 'ชิงดำ (Black)';
     if (state.targetMode === 'red') return 'ลูกแดง (1 แต้ม)';
-    if (state.targetMode === 'color_after_red') return 'เลือกสี (2-7 แต้ม)';
+    if (state.targetMode === 'color') return 'เลือกสี (2-7 แต้ม)';
     const order = SE.COLOR_ORDER;
     const color = order[state.clearanceIndex] || 'black';
     const pal = BALL_PALETTE[color];
@@ -515,11 +542,17 @@
     if (dom.sbP2Name) dom.sbP2Name.textContent = p2.name;
     if (dom.sbP1Score) dom.sbP1Score.textContent = String(p1.score);
     if (dom.sbP2Score) dom.sbP2Score.textContent = String(p2.score);
-    if (dom.sbP1Frames) dom.sbP1Frames.textContent = `เฟรม: ${p1.frames}`;
-    if (dom.sbP2Frames) dom.sbP2Frames.textContent = `เฟรม: ${p2.frames}`;
+    if (dom.sbP1Frames) dom.sbP1Frames.textContent = `เฟรม: ${p1.framesWon ?? 0}`;
+    if (dom.sbP2Frames) dom.sbP2Frames.textContent = `เฟรม: ${p2.framesWon ?? 0}`;
 
-    if (dom.sbP1Card) dom.sbP1Card.classList.toggle('is-active', game.activePlayer === 0);
-    if (dom.sbP2Card) dom.sbP2Card.classList.toggle('is-active', game.activePlayer === 1);
+    if (dom.sbP1Card) {
+      dom.sbP1Card.classList.toggle('sb-player--active', game.activePlayer === 0);
+      dom.sbP1Card.classList.toggle('is-active', game.activePlayer === 0);
+    }
+    if (dom.sbP2Card) {
+      dom.sbP2Card.classList.toggle('sb-player--active', game.activePlayer === 1);
+      dom.sbP2Card.classList.toggle('is-active', game.activePlayer === 1);
+    }
 
     if (dom.sbBreakVal) dom.sbBreakVal.textContent = String(game.currentBreak);
     if (dom.sbHighBreakVal) dom.sbHighBreakVal.textContent = String(stats.highBreak);
@@ -542,7 +575,9 @@
     }
 
     if (dom.btnRepositionCue) {
-      dom.btnRepositionCue.disabled = game.phase !== 'place_cue' || (game.mode === 'ai' && game.activePlayer === 1);
+      const canPlace = game.phase === 'place_cue' && !(game.mode === 'ai' && game.activePlayer === 1);
+      setVisible(dom.btnRepositionCue, canPlace);
+      dom.btnRepositionCue.disabled = !canPlace;
     }
     if (dom.ctrlAiLevel) {
       dom.ctrlAiLevel.disabled = game.mode !== 'ai';
@@ -634,8 +669,8 @@
     }
 
     if (res.foul) {
-      showToast(`ฟาวล์! เสีย ${res.foulPoints} แต้ม (${res.foulReason || 'ผิดกติกา'})`, 'foul');
-    } else if (res.potted && res.potted.length > 0) {
+      showToast(res.summaryTh || `ฟาวล์! เสีย ${res.foulPoints || 4} แต้ม`, 'foul');
+    } else if (res.pointsScored > 0) {
       if (game.currentBreak >= 50) {
         sound.playApplause(2);
         showToast(`สุดยอด! เบรก ${game.currentBreak} แต้ม 🔥`, 'great');
@@ -673,7 +708,7 @@
       dom.frameModalBody.textContent =
         `${game.players[0].name}: ${game.players[0].score} แต้ม  |  ${game.players[1].name}: ${game.players[1].score} แต้ม`;
     }
-    dom.frameModal.hidden = false;
+    setVisible(dom.frameModal, true);
   }
 
   // ---------------------------------------------------------------------------
@@ -1016,7 +1051,8 @@
           else if (ev.type === 'cushion') sound.playCushionThud(ev.intensity || 0.4);
           else if (ev.type === 'pocket') {
             sound.playPocketDrop();
-            pocketAnims.push({ x: ev.x, y: ev.y, type: ev.ballType || 'red', progress: 0 });
+            const ballType = ev.ballType || (typeof ev.ball === 'string' && ev.ball.startsWith('red') ? 'red' : ev.ball) || 'red';
+            pocketAnims.push({ x: ev.x, y: ev.y, type: ballType, progress: 0 });
           }
         });
       }
@@ -1031,7 +1067,7 @@
       return pa.progress < 1;
     });
 
-    if (ctx && dom.stageView && !dom.stageView.hidden) {
+    if (ctx && dom.stageView && !dom.stageView.classList.contains('hidden')) {
       ctx.save();
       ctx.scale(dpr * canvasScale, dpr * canvasScale);
       drawTable();
@@ -1066,7 +1102,7 @@
     if (dom.btnBackHub) dom.btnBackHub.addEventListener('click', backToHub);
     if (dom.btnModalBackHub) {
       dom.btnModalBackHub.addEventListener('click', () => {
-        if (dom.frameModal) dom.frameModal.hidden = true;
+        setVisible(dom.frameModal, false);
         backToHub();
       });
     }
@@ -1082,14 +1118,22 @@
 
     if (dom.btnRulesModal && dom.rulesModal) {
       dom.btnRulesModal.addEventListener('click', () => {
-        dom.rulesModal.hidden = false;
+        setVisible(dom.rulesModal, true);
       });
     }
     if (dom.btnCloseRules && dom.rulesModal) {
       dom.btnCloseRules.addEventListener('click', () => {
-        dom.rulesModal.hidden = true;
+        setVisible(dom.rulesModal, false);
       });
     }
+    [dom.rulesModal, dom.frameModal].forEach((modal) => {
+      if (!modal) return;
+      modal.addEventListener('click', (e) => {
+        if (e.target && e.target.classList?.contains('gz-modal__backdrop')) {
+          setVisible(modal, false);
+        }
+      });
+    });
 
     if (dom.btnFullscreen && dom.stageView) {
       dom.btnFullscreen.addEventListener('click', () => {
@@ -1116,6 +1160,10 @@
     if (dom.ctrlAiLevel) {
       dom.ctrlAiLevel.addEventListener('change', () => {
         game.aiLevel = dom.ctrlAiLevel.value;
+        if (game.mode === 'ai' && game.players[1]) {
+          game.players[1].name = `AI (${dom.ctrlAiLevel.value.toUpperCase()})`;
+          updateHud();
+        }
       });
     }
 
@@ -1139,7 +1187,7 @@
 
     const startNewFrame = () => {
       clearAiTimer();
-      if (dom.frameModal) dom.frameModal.hidden = true;
+      setVisible(dom.frameModal, false);
       SE.resetFrame(game, {
         mode: dom.ctrlMode ? dom.ctrlMode.value : game.mode,
         aiLevel: dom.ctrlAiLevel ? dom.ctrlAiLevel.value : game.aiLevel,
@@ -1308,17 +1356,37 @@
 
     // Keyboard shortcuts
     window.addEventListener('keydown', (e) => {
-      if (dom.stageView && dom.stageView.hidden) return;
-      if (e.key === 'Escape' && isDraggingShot) {
-        isDraggingShot = false;
-        dragPowerPct = 0;
-        return;
+      if (e.key === 'Escape') {
+        if (dom.rulesModal && !dom.rulesModal.classList.contains('hidden')) {
+          setVisible(dom.rulesModal, false);
+          return;
+        }
+        if (dom.frameModal && !dom.frameModal.classList.contains('hidden')) {
+          setVisible(dom.frameModal, false);
+          return;
+        }
+        if (isDraggingShot) {
+          isDraggingShot = false;
+          dragPowerPct = 0;
+          return;
+        }
       }
+      if (!dom.stageView || dom.stageView.classList.contains('hidden')) return;
       if (game.mode === 'ai' && game.activePlayer === 1) return;
       if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
         stepDeg(-0.25);
       } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
         stepDeg(0.25);
+      } else if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
+        e.preventDefault();
+        powerPct = Math.min(100, powerPct + 5);
+        if (dom.powerSlider) dom.powerSlider.value = String(powerPct);
+        if (dom.powerValue) dom.powerValue.textContent = `${powerPct}%`;
+      } else if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') {
+        e.preventDefault();
+        powerPct = Math.max(5, powerPct - 5);
+        if (dom.powerSlider) dom.powerSlider.value = String(powerPct);
+        if (dom.powerValue) dom.powerValue.textContent = `${powerPct}%`;
       } else if (e.key === ' ' && game.phase === 'aim') {
         e.preventDefault();
         executeShot(aimAngle, powerPct / 100, spinX, spinY);
@@ -1330,12 +1398,17 @@
   // 12. Bootstrap
   // ---------------------------------------------------------------------------
   bindEvents();
+  if (dom.powerValue) dom.powerValue.textContent = `${powerPct}%`;
   renderHub();
   updateSpinUi();
   updateHud();
 
   if (window.location.hash === '#snooker') {
     openSnookerStage();
+  } else {
+    setVisible(dom.stageView, false);
+    setVisible(dom.btnBackHub, false);
+    setVisible(dom.hubView, true);
   }
 
   requestAnimationFrame(renderLoop);

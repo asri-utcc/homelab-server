@@ -758,3 +758,141 @@ body {
     grid-template-columns: 1fr;
   }
 }
+
+/* Hub Game Cards (rendered by snooker-ui.js) */
+.game-card {
+  background: linear-gradient(155deg, rgba(22, 34, 28, 0.94), rgba(11, 18, 15, 0.96));
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 18px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+.game-card.is-playable {
+  cursor: pointer;
+}
+.game-card.is-playable:hover {
+  transform: translateY(-2px);
+  border-color: rgba(245, 196, 81, 0.45);
+  box-shadow: 0 18px 38px rgba(0, 0, 0, 0.45);
+}
+.game-card.is-coming-soon {
+  opacity: 0.72;
+}
+.game-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.game-card-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  font-size: 22px;
+  background: rgba(245, 196, 81, 0.14);
+  border: 1px solid rgba(245, 196, 81, 0.32);
+}
+.game-card-badge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+.badge-live {
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+}
+.badge-soon {
+  background: rgba(148, 163, 184, 0.14);
+  color: #cbd5e1;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+}
+.game-card-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+.game-card-sub {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #b8c6be;
+}
+.game-card-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.game-tag {
+  font-size: 11px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #d6e2db;
+}
+.game-card-footer {
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.game-card-stat {
+  font-size: 12px;
+  color: #a9b8af;
+}
+.btn-play-game {
+  border: 1px solid rgba(245, 196, 81, 0.55);
+  background: linear-gradient(135deg, #f5c451, #d49b27);
+  color: #14110a;
+  font-weight: 700;
+  font-size: 13px;
+  padding: 7px 14px;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: filter 0.15s ease;
+}
+.btn-play-game:hover {
+  filter: brightness(1.08);
+}
+
+/* Potted tray balls & active player alias */
+.potted-ball-dot {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.6), inset 0 1px 1px rgba(255, 255, 255, 0.35);
+  flex-shrink: 0;
+}
+.sb-player.is-active {
+  border-color: rgba(245, 196, 81, 0.6);
+  box-shadow: 0 0 0 1px rgba(245, 196, 81, 0.25), 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+/* Toast tones */
+.snooker-toast.tone-foul {
+  border-color: rgba(239, 68, 68, 0.65);
+  color: #fecaca;
+}
+.snooker-toast.tone-good {
+  border-color: rgba(16, 185, 129, 0.65);
+  color: #a7f3d0;
+}
+.snooker-toast.tone-great {
+  border-color: rgba(245, 196, 81, 0.75);
+  color: #fde68a;
+}
+.snooker-toast.tone-info {
+  border-color: rgba(96, 165, 250, 0.6);
+  color: #dbeafe;
+}

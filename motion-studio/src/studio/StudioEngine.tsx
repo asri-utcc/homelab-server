@@ -11,6 +11,7 @@ import { SubtitleBar, SubtitleCue } from '../components/SubtitleBar';
 import { THAI_FONT_FAMILY, ThaiFontLoader } from '../components/ThaiFontLoader';
 import { StudioBackground } from './backgrounds';
 import { FamilySceneRenderer } from './families';
+import { FlowImageScene } from './FlowImageScene';
 import { NewsMediaScene } from './NewsMediaScene';
 import { StyleSignature, hasHeroSignature } from './signatures';
 import { isIllustratedStyle } from './director/doodleKit';
@@ -468,7 +469,8 @@ export const StudioEngine: React.FC<StudioProps> = (props) => {
   const isFlatCartoon = activeTokens.family === 'flat-cartoon' || normalizedStyleId === 'look-2';
   const isIllustrated = isIllustratedStyle(normalizedStyleId);
   const isStyleDirected = hasStyleDirector(normalizedStyleId);
-  const isFullScene = isIllustrated || isStyleDirected;
+  const hasFlowImage = Boolean(activeScene.flowImage?.src);
+  const isFullScene = isIllustrated || isStyleDirected || hasFlowImage;
   const hasHero = !isFlatCartoon && !isFullScene && hasHeroSignature(normalizedStyleId);
   const prevHasHero =
     prevTokens.family !== 'flat-cartoon' &&
@@ -527,6 +529,28 @@ export const StudioEngine: React.FC<StudioProps> = (props) => {
               localFrame={Math.max(0, frame - prevScene.startFrame)}
               durationFrames={Math.max(1, prevScene.endFrame - prevScene.startFrame)}
             />
+          ) : prevScene.flowImage?.src ? (
+            <FlowImageScene
+              scene={prevScene}
+              sceneIndex={activeIdx - 1}
+              totalScenes={scenes.length}
+              tokens={prevTokens}
+              localFrame={Math.max(0, frame - prevScene.startFrame)}
+              durationFrames={Math.max(1, prevScene.endFrame - prevScene.startFrame)}
+              fallback={
+                <FamilySceneRenderer
+                  scene={prevScene}
+                  sceneIndex={activeIdx - 1}
+                  totalScenes={scenes.length}
+                  tokens={prevTokens}
+                  localFrame={Math.max(0, frame - prevScene.startFrame)}
+                  durationFrames={Math.max(1, prevScene.endFrame - prevScene.startFrame)}
+                  styleId={resolvedStyleId}
+                  hasHero={prevHasHero}
+                  allScenes={scenes}
+                />
+              }
+            />
           ) : (
             <FamilySceneRenderer
               scene={prevScene}
@@ -564,6 +588,28 @@ export const StudioEngine: React.FC<StudioProps> = (props) => {
             tokens={activeTokens}
             localFrame={localFrame}
             durationFrames={activeDur}
+          />
+        ) : activeScene.flowImage?.src ? (
+          <FlowImageScene
+            scene={activeScene}
+            sceneIndex={activeIdx}
+            totalScenes={scenes.length}
+            tokens={activeTokens}
+            localFrame={localFrame}
+            durationFrames={activeDur}
+            fallback={
+              <FamilySceneRenderer
+                scene={activeScene}
+                sceneIndex={activeIdx}
+                totalScenes={scenes.length}
+                tokens={activeTokens}
+                localFrame={localFrame}
+                durationFrames={activeDur}
+                styleId={resolvedStyleId}
+                hasHero={hasHero}
+                allScenes={scenes}
+              />
+            }
           />
         ) : (
           <FamilySceneRenderer

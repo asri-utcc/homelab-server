@@ -297,6 +297,13 @@ export interface StudioScene {
     label?: string;
     durationSec?: number;
   };
+  // Google Flow AI scene illustration shown by FlowImageScene; src relative to public/
+  flowImage?: {
+    src: string;
+    caption?: string;
+    prompt?: string;
+    layout?: 'bleed' | 'card';
+  };
 }
 
 export type StudioProps = {

@@ -1151,6 +1151,8 @@ def normalize_script(
                 scene_obj[news_key] = sc[news_key].strip()[:400]
         if isinstance(sc.get("media"), dict) and sc["media"].get("src"):
             scene_obj["media"] = sc["media"]
+        if isinstance(sc.get("flowImage"), dict) and sc["flowImage"].get("src"):
+            scene_obj["flowImage"] = sc["flowImage"]
         if sc.get("ttsPrompt"):
             raw_scene_prompt = str(sc.get("ttsPrompt") or "").strip()
             if raw_scene_prompt in (RELIGIOUS_TTS_PROMPT, DEFAULT_TTS_PROMPT):
@@ -2068,6 +2070,36 @@ def run_news_media_step(job_dir: Path, script: dict[str, Any], request: dict[str
         append_log(job_dir, f"[news-media] skipped: {exc}")
 
 
+def run_flow_media_step(job_dir: Path, script: dict[str, Any], request: dict[str, Any]) -> dict[str, Any]:
+    """Generate 0..5 Google Flow AI illustrations for eligible scenes (non-fatal unless haltOnGate)."""
+    try:
+        import flow_media  # local module in scripts/
+
+        policy = flow_media.resolve_flow_policy(request, script)
+        if not policy.get("enabled"):
+            return {"ok": True, "enabled": False, "count": 0, "images": []}
+        write_status(
+            job_dir,
+            status="rendering",
+            stage="flow-media",
+            progress=35,
+            message="กำลังวางแผนและสร้างภาพประกอบด้วย Google Flow...",
+        )
+        summary = flow_media.attach_flow_media(job_dir, script, request, lambda m: append_log(job_dir, m))
+        append_log(
+            job_dir,
+            f"[flow-media] attached {summary.get('count', 0)}/{summary.get('plannedCount', 0)} Google Flow image(s)",
+        )
+        return summary
+    except Exception as exc:
+        raw_cfg = request.get("flowImages")
+        halt_gate = isinstance(raw_cfg, dict) and bool(raw_cfg.get("haltOnGate"))
+        if halt_gate:
+            raise
+        append_log(job_dir, f"[flow-media] skipped: {exc}")
+        return {"ok": False, "count": 0, "error": str(exc), "images": []}
+
+
 def run_scene_art_step(job_dir: Path, script: dict[str, Any], request: dict[str, Any]) -> None:
     """Render a distinct 3D hero object per scene on the Blender nodes (non-fatal; skipped when disabled)."""
     if request.get("sceneArt") is False or os.environ.get("MS_SCENE_ART") == "0":
@@ -2232,6 +2264,7 @@ def build_props(
             "highlight",
             "direction",
             "media",
+            "flowImage",
             "kind",
             "source",
             "arabic",
@@ -2797,8 +2830,20 @@ def stage_build(
         timeline_path = job_dir / "work" / "timeline.json"
         if request.get("newsMedia") and not as_new_version and not sacred:
             run_news_media_step(job_dir, script, request)
+        flow_summary: dict[str, Any] = {}
+        if not as_new_version:
+            flow_summary = run_flow_media_step(job_dir, script, request)
+        if not flow_summary:
+            flow_summary = read_json(job_dir / "flow_images.json", {}) or {}
         if not sacred:
-            art_script = {**script, "scenes": [s for s in script.get("scenes") or [] if not (isinstance(s, dict) and s.get("media"))]}
+            art_script = {
+                **script,
+                "scenes": [
+                    s
+                    for s in script.get("scenes") or []
+                    if not (isinstance(s, dict) and (s.get("media") or s.get("flowImage")))
+                ],
+            }
             run_scene_art_step(job_dir, art_script, request)
             run_scene_vector_step(job_dir, art_script, request)
         props_path = build_props(job_dir, script, timeline, request)
@@ -2913,6 +2958,10 @@ def stage_build(
             **preview_info,
             **preview_out,
         }
+        flow_imgs = flow_summary.get("images") if isinstance(flow_summary, dict) and isinstance(flow_summary.get("images"), list) else []
+        if flow_imgs:
+            outputs["flowImageCount"] = len(flow_imgs)
+            outputs["flowImages"] = flow_imgs
         if tg_err:
             outputs["telegramError"] = tg_err
 

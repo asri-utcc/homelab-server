@@ -2,10 +2,12 @@ import React from 'react';
 import {
   AbsoluteFill,
   Easing,
+  Img,
   interpolate,
   random,
   Sequence,
   spring,
+  staticFile,
   useCurrentFrame,
   useVideoConfig,
 } from 'remotion';
@@ -71,6 +73,11 @@ export type SacredScene = {
   endFrame: number;
   cues: SubtitleCue[];
   wordBoundaries?: WordBoundary[];
+  flowImage?: {
+    src: string;
+    caption?: string;
+    prompt?: string;
+  };
 };
 
 export type SacredStoryProps = {
@@ -1007,11 +1014,99 @@ const SacredSceneView: React.FC<{
   }, [scene.statValue, scene.statPrefix, scene.statSuffix, scene.statLabel, scene.title, scene.subtitle]);
 
   const badgeLabel = scene.badge || String(sceneIdx + 1).padStart(2, '0');
+  const [flowFailed, setFlowFailed] = React.useState(false);
+  const rawFlowSrc = scene.flowImage?.src || '';
+  const hasSacredFlow = Boolean(rawFlowSrc) && !flowFailed;
+  const resolvedFlowSrc = hasSacredFlow
+    ? rawFlowSrc.startsWith('http://') || rawFlowSrc.startsWith('https://') || rawFlowSrc.startsWith('/')
+      ? rawFlowSrc
+      : staticFile(rawFlowSrc)
+    : '';
+  const flowKenBurns = interpolate(localFrame, [0, Math.max(1, renderDuration)], [1.02, 1.1], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+  });
+  const flowEnter = spring({
+    fps,
+    frame: Math.max(0, localFrame - 3),
+    config: { damping: 18, stiffness: 110 },
+  });
+
+  const renderSacredVisualOrIcon = (iconSize: number, startF: number) => {
+    if (!hasSacredFlow) {
+      return <SacredSvgIcon icon={iconName} size={iconSize} startFrame={startF} />;
+    }
+    return (
+      <div
+        style={{
+          width: 520,
+          height: 330,
+          borderRadius: '170px 170px 28px 28px',
+          overflow: 'hidden',
+          position: 'relative',
+          border: '2px solid rgba(255, 209, 102, 0.58)',
+          boxShadow: '0 20px 54px rgba(0, 0, 0, 0.58), 0 0 36px rgba(255, 209, 102, 0.18)',
+          background: 'rgba(11, 16, 38, 0.82)',
+          opacity: flowEnter,
+          transform: `scale(${interpolate(flowEnter, [0, 1], [0.92, 1]).toFixed(4)})`,
+          flexShrink: 0,
+        }}
+      >
+        <Img
+          src={resolvedFlowSrc}
+          onError={() => setFlowFailed(true)}
+          style={{
+            width: '100%',
+            height: '100%',
+            objectFit: 'cover',
+            transform: `scale(${flowKenBurns.toFixed(4)})`,
+          }}
+        />
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            background:
+              'linear-gradient(180deg, rgba(11, 16, 38, 0.12) 0%, transparent 45%, rgba(11, 16, 38, 0.52) 100%)',
+            pointerEvents: 'none',
+          }}
+        />
+      </div>
+    );
+  };
 
   return (
     <AbsoluteFill style={{ ...trans, overflow: 'hidden' }}>
       <CameraRig zoomFrom={1.0} zoomTo={1.06} durationFrames={renderDuration}>
         <AbsoluteFill style={{ pointerEvents: 'none' }}>
+          {/* Subtle atmospheric echo when scene has aniconic Google Flow artwork */}
+          {hasSacredFlow && (
+            <>
+              <Img
+                src={resolvedFlowSrc}
+                onError={() => setFlowFailed(true)}
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  width: '100%',
+                  height: '100%',
+                  objectFit: 'cover',
+                  opacity: 0.24,
+                  filter: 'blur(18px) saturate(1.15)',
+                  transform: `scale(${(flowKenBurns * 1.04).toFixed(4)})`,
+                }}
+              />
+              <div
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  background:
+                    'radial-gradient(circle at 50% 38%, rgba(11, 16, 38, 0.28) 0%, rgba(11, 16, 38, 0.76) 82%)',
+                }}
+              />
+            </>
+          )}
+
           {/* Top Safe-Zone Header (top >= 150px) */}
           <div
             style={{
@@ -1091,7 +1186,7 @@ const SacredSceneView: React.FC<{
             {/* HOOK */}
             {kind === 'hook' && (
               <>
-                <SacredSvgIcon icon={iconName} size={210} startFrame={4} />
+                {renderSacredVisualOrIcon(210, 4)}
                 <KineticTitle
                   text={scene.title}
                   startFrame={6}
@@ -1259,7 +1354,7 @@ const SacredSceneView: React.FC<{
             {/* MEANING / ICON */}
             {(kind === 'meaning' || kind === 'icon') && (
               <>
-                <SacredSvgIcon icon={iconName} size={220} startFrame={5} />
+                {renderSacredVisualOrIcon(220, 5)}
                 <KineticTitle
                   text={scene.title}
                   startFrame={6}
@@ -1314,7 +1409,7 @@ const SacredSceneView: React.FC<{
             {/* REFLECTION */}
             {kind === 'reflection' && (
               <>
-                <SacredSvgIcon icon={iconName} size={180} startFrame={4} />
+                {renderSacredVisualOrIcon(180, 4)}
                 <div
                   style={{
                     width: '100%',

@@ -100,6 +100,7 @@ SLOT_DEFAULTS: dict[str, dict[str, Any]] = {
         "scheduleTime": "12:00",
         "cronTime": "11:40",
         "contentMode": "standard",
+        "flowPolicy": {"enabled": True, "minImages": 0, "maxImages": 2},
         "defaultTags": ["เทคโนโลยี", "ไอที", "ความรู้ไอที", "Shorts", "ย่อโลกมายำ"],
     },
     "health": {
@@ -110,6 +111,7 @@ SLOT_DEFAULTS: dict[str, dict[str, Any]] = {
         "scheduleTime": "17:00",
         "cronTime": "16:40",
         "contentMode": "standard",
+        "flowPolicy": {"enabled": True, "minImages": 2, "maxImages": 4},
         "defaultTags": ["สุขภาพ", "ดูแลตัวเอง", "ความรู้สุขภาพ", "Shorts", "ย่อโลกมายำ"],
     },
     "history": {
@@ -120,6 +122,7 @@ SLOT_DEFAULTS: dict[str, dict[str, Any]] = {
         "scheduleTime": "22:00",
         "cronTime": "21:40",
         "contentMode": "standard",
+        "flowPolicy": {"enabled": True, "minImages": 3, "maxImages": 5},
         "defaultTags": ["ประวัติศาสตร์", "ประวัติศาสตร์น่ารู้", "สาระน่ารู้", "Shorts", "ย่อโลกมายำ"],
     },
     "islamic": {
@@ -130,6 +133,7 @@ SLOT_DEFAULTS: dict[str, dict[str, Any]] = {
         "scheduleTime": "00:00",
         "cronTime": "23:40",
         "contentMode": "sacred",
+        "flowPolicy": {"enabled": True, "minImages": 2, "maxImages": 4},
         "defaultTags": ["อิสลาม", "หะดีษ", "อัลกุรอาน", "เตือนใจ", "ดุอาอ์", "Shorts", "ย่อโลกมายำ"],
     },
 }
@@ -1918,6 +1922,9 @@ def extract_latest_output(job_data: dict[str, Any]) -> dict[str, Any]:
     job_remaining_thb = _first_float(cost_details.get("remainingThb"))
     render_node = str(latest.get("renderNode") or outputs.get("renderNode") or job_data.get("renderNode") or "").strip()
 
+    flow_imgs = outputs.get("flowImages") if isinstance(outputs.get("flowImages"), list) else []
+    flow_count = int(outputs.get("flowImageCount") or len(flow_imgs))
+
     return {
         "title": str(job_data.get("title") or job_data.get("topic") or "").strip(),
         "videoPath": video_path,
@@ -1930,6 +1937,8 @@ def extract_latest_output(job_data: dict[str, Any]) -> dict[str, Any]:
         "engine": str(cost_details.get("engine") or "").strip(),
         "jobRemainingThb": job_remaining_thb,
         "renderNode": render_node,
+        "flowImageCount": flow_count,
+        "flowImages": flow_imgs,
         "telegramError": str(outputs.get("telegramError") or "").strip(),
     }
 
@@ -2232,6 +2241,8 @@ def format_success_html(
         f"<b>Job ID:</b> <code>{html.escape(job_id)}</code>",
     ]
     meta_parts = [f"⏱ <b>ความยาว:</b> {html.escape(dur_str)}"]
+    if info.get("flowImageCount"):
+        meta_parts.append(f"🖼 <b>Google Flow:</b> {int(info['flowImageCount'])} ภาพ")
     if info.get("renderNode"):
         meta_parts.append(f"🖥 <b>Render:</b> {html.escape(str(info['renderNode']))}")
     lines.append(" · ".join(meta_parts))
@@ -2362,6 +2373,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         choices=["draft", "public"],
         default="public",
         help="ระดับการเผยแพร่บน Facebook Reels (ค่าเริ่มต้น: public)",
+    )
+    parser.add_argument(
+        "--flow-images",
+        default="auto",
+        help="โหมดสร้างภาพประกอบจาก Google Flow: auto (ค่าเริ่มต้น ตามความเหมาะสมของรอบเวลา ไม่เกิน 5 ภาพ), off, หรือระบุจำนวน 1-5",
+    )
+    parser.add_argument(
+        "--flow-session",
+        default=None,
+        help="ระบุ Browser Vision session ID สำหรับแสดงภาพสดขณะสร้างภาพจาก Google Flow",
     )
     args = parser.parse_args(argv)
     if not args.init_queue and not args.refill_queue and not args.slot:
@@ -2568,6 +2589,27 @@ def main(argv: list[str] | None = None) -> int:
         if slot != "islamic":
             assert_non_religious(topic, notes)
 
+        flow_mode_arg = str(args.flow_images or "auto").strip().lower()
+        base_flow = dict(SLOT_DEFAULTS[slot].get("flowPolicy") or {"enabled": True, "minImages": 0, "maxImages": 3})
+        if flow_mode_arg in ("off", "0", "false", "none"):
+            flow_cfg: dict[str, Any] = {"enabled": False, "minImages": 0, "maxImages": 0}
+        elif flow_mode_arg.isdigit():
+            n_flow = max(0, min(5, int(flow_mode_arg)))
+            flow_cfg = {
+                "enabled": n_flow > 0,
+                "minImages": 0 if slot == "tech" else min(n_flow, max(1, int(base_flow.get("minImages", 1)))),
+                "maxImages": n_flow,
+            }
+        else:
+            flow_cfg = {
+                "enabled": bool(base_flow.get("enabled", True)),
+                "minImages": int(base_flow.get("minImages", 0)),
+                "maxImages": min(5, int(base_flow.get("maxImages", 3))),
+            }
+        if args.flow_session:
+            flow_cfg["session"] = str(args.flow_session).strip()
+            flow_cfg["haltOnGate"] = True
+
         content_mode = SLOT_DEFAULTS[slot].get("contentMode", "standard")
         created_at = now_utc_iso()
         request_payload: dict[str, Any] = {
@@ -2581,6 +2623,7 @@ def main(argv: list[str] | None = None) -> int:
             "notes": notes,
             "contentMode": content_mode,
             "newsMedia": False,
+            "flowImages": flow_cfg,
             "slot": slot,
             "storyDate": target_date.isoformat(),
             "strategyDate": slot_strategy.get("date") or None,

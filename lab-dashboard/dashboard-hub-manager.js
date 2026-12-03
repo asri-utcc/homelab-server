@@ -41,6 +41,7 @@ const DEFAULT_FAMILY_APP_IDS = new Set([
     'energy',
     'video-studio',
     'obsidian',
+    'game-zone',
 ]);
 
 // Non-HTTP infrastructure ports excluded from automatic port-based Docker discovery
@@ -54,6 +55,7 @@ const BUILTIN_META = {
     'agent-hub': { group: 'Homelab', emoji: '🛰️', embed: true, family: false },
     'bg-remove': { group: 'AI & Media', emoji: '✂️', embed: true, family: false },
     '3d-vault': { group: 'AI & Media', emoji: '🧊', embed: true, family: false },
+    'game-zone': { group: 'Relax & Fun', emoji: '🎱', embed: true, family: true },
     'video-studio': { group: 'AI & Media', emoji: '🎬', embed: true, family: true },
     'lab-browser': { group: 'Homelab', emoji: '🌐', embed: true, family: false },
     chat: { group: 'AI & Media', emoji: '💬', embed: true, family: false },
@@ -404,6 +406,7 @@ const FAMILY_ALLOWED_GET_PREFIXES = [
     '/homeassistant',
     '/obsidian',
     '/video-studio',
+    '/games',
     '/api/gemini/local-file',
     '/api/gemini/local-image',
 ];

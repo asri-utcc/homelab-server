@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Homelab Game Zone — Championship Snooker</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/games/games.css?v=1">
+</head>
+<body>
+  <div class="gz-ambient" aria-hidden="true"></div>
+
+  <header class="gz-topbar">
+    <div class="gz-topbar__left">
+      <div class="gz-brand">
+        <span class="gz-brand__icon" aria-hidden="true">🎱</span>
+        <div>
+          <h1 class="gz-brand__title">Homelab Game Zone</h1>
+          <span class="gz-brand__sub">Luxury Club &amp; Relax Lounge</span>
+        </div>
+      </div>
+    </div>
+    <div class="gz-topbar__actions">
+      <a href="/" class="gz-btn gz-btn--ghost">← แดชบอร์ด</a>
+      <button type="button" id="btn-back-hub" class="gz-btn gz-btn--ghost hidden">🏛️ คลังเกม</button>
+      <button type="button" id="btn-rules-modal" class="gz-btn gz-btn--ghost">📖 กติกา &amp; วิธีเล่น</button>
+      <button type="button" id="btn-sound-toggle" class="gz-btn gz-btn--ghost" aria-pressed="true">🔊 เสียง: เปิด</button>
+      <button type="button" id="btn-fullscreen" class="gz-btn gz-btn--gold">⛶ เต็มจอ</button>
+    </div>
+  </header>
+
+  <main class="gz-main">
+    <!-- Lobby / Game Hub View -->
+    <section id="game-hub-view" class="gz-hub">
+      <div class="gz-hero">
+        <div class="gz-hero__badge">✨ พื้นที่พักผ่อนประจำบ้าน Homelab</div>
+        <h2 class="gz-hero__title">คลังเกมผ่อนคลายระดับคลับ</h2>
+        <p class="gz-hero__desc">เลือกเกมที่ต้องการเพื่อพักสายตาและผ่อนคลายความเครียด ระบบรองรับการเพิ่มเกมใหม่ในอนาคต</p>
+        <div id="hub-stats-summary" class="gz-stats-bar">
+          <div class="gz-stat-pill"><span>🏆 High Break</span><strong>0</strong></div>
+          <div class="gz-stat-pill"><span>🎯 เฟรมที่ชนะ</span><strong>0</strong></div>
+          <div class="gz-stat-pill"><span>🎱 เกมที่พร้อมเล่น</span><strong>1 เกม</strong></div>
+        </div>
+      </div>
+
+      <div id="game-catalog-grid" class="gz-catalog-grid">
+        <div class="gz-card gz-card--loading">
+          <div class="gz-card__icon">🎱</div>
+          <div class="gz-card__body">
+            <h3>Championship Snooker</h3>
+            <p>กำลังเตรียมโต๊ะสนุ๊กและระบบฟิสิกส์...</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Snooker Stage View -->
+    <section id="game-stage-view" class="gz-stage hidden">
+      <!-- Broadcast Scoreboard -->
+      <div class="sb-bar">
+        <div id="sb-p1-card" class="sb-player sb-player--active">
+          <div class="sb-player__meta">
+            <span id="sb-p1-name" class="sb-player__name">ผู้เล่น 1</span>
+            <span id="sb-p1-frames" class="sb-player__frames">0 เฟรม</span>
+          </div>
+          <div id="sb-p1-score" class="sb-player__score">0</div>
+        </div>
+
+        <div class="sb-center">
+          <div id="sb-target-pill" class="sb-target-pill">
+            <span class="sb-target-dot"></span>
+            <span>เป้าหมาย: แดง (1)</span>
+          </div>
+          <div class="sb-metrics">
+            <div class="sb-metric"><span>Break</span><strong id="sb-break-val">0</strong></div>
+            <div class="sb-metric"><span>High</span><strong id="sb-high-break-val">0</strong></div>
+            <div class="sb-metric"><span>เหลือบนโต๊ะ</span><strong id="sb-remaining-val">147</strong></div>
+          </div>
+        </div>
+
+        <div id="sb-p2-card" class="sb-player sb-player--right">
+          <div id="sb-p2-score" class="sb-player__score">0</div>
+          <div class="sb-player__meta">
+            <span id="sb-p2-name" class="sb-player__name">AI (ปานกลาง)</span>
+            <span id="sb-p2-frames" class="sb-player__frames">0 เฟรม</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="sb-subbar">
+        <div id="sb-status-banner" class="sb-status-banner">ตาของคุณ — เล็งลูกแดงและลากไม้คิวเพื่อแทง</div>
+        <div id="snooker-potted-tray" class="sb-potted-tray" aria-label="ลูกที่ลงหลุมแล้ว"></div>
+      </div>
+
+      <!-- Table Viewport -->
+      <div id="snooker-canvas-wrap" class="snooker-canvas-wrap">
+        <canvas id="snooker-canvas"></canvas>
+        <div id="snooker-toast" class="snooker-toast hidden" role="status" aria-live="polite"></div>
+      </div>
+      <div class="snooker-hint-line">
+        💡 <strong>วิธีควบคุม:</strong> ลากดึงไม้คิวเพื่อกำหนดทิศทางและแรงแทง · ล้อเมาส์ หรือปุ่ม <kbd>A</kbd>/<kbd>D</kbd> จูนมุมละเอียด · คลิกขวาหรือ <kbd>Esc</kbd> ยกเลิกการดึงคิว
+      </div>
+
+      <!-- Controls Dock -->
+      <div class="controls-dock">
+        <div class="dock-group dock-group--settings">
+          <label class="dock-field">
+            <span>โหมด</span>
+            <select id="ctrl-mode">
+              <option value="ai">แข่งกับ AI</option>
+              <option value="2p">เล่น 2 คน</option>
+              <option value="practice">ซ้อมเดี่ยว</option>
+            </select>
+          </label>
+          <label class="dock-field">
+            <span>จำนวนลูกแดง</span>
+            <select id="ctrl-rack">
+              <option value="15">15 แดง (มาตรฐาน)</option>
+              <option value="10">10 แดง</option>
+              <option value="6">6 แดง (เล่นเร็ว)</option>
+            </select>
+          </label>
+          <label class="dock-field">
+            <span>ระดับ AI</span>
+            <select id="ctrl-ai-level">
+              <option value="easy">ผ่อนคลาย (Easy)</option>
+              <option value="medium" selected>ปานกลาง (Medium)</option>
+              <option value="pro">โปร (Pro)</option>
+            </select>
+          </label>
+          <label class="dock-field">
+            <span>เส้นช่วยเล็ง</span>
+            <select id="ctrl-aim-assist">
+              <option value="full" selected>เต็มรูปแบบ</option>
+              <option value="standard">มาตรฐาน</option>
+              <option value="off">ปิด (สมจริง)</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="dock-group dock-group--spin">
+          <div class="spin-pad-wrap">
+            <div id="spin-pad" class="spin-pad" title="คลิกเพื่อเลือกจุดตีลูกขาว (Follow / Screw / Side)">
+              <div class="spin-pad__cross-h"></div>
+              <div class="spin-pad__cross-v"></div>
+              <div id="spin-dot" class="spin-dot"></div>
+            </div>
+          </div>
+          <div class="spin-meta">
+            <span class="spin-meta__title">จุดตีลูกขาว</span>
+            <strong id="spin-label" class="spin-meta__val">กลางลูก</strong>
+            <button type="button" id="btn-spin-reset" class="gz-btn gz-btn--xs gz-btn--ghost">รีเซ็ตกลางลูก</button>
+          </div>
+        </div>
+
+        <div class="dock-group dock-group--power">
+          <div class="fine-aim-row">
+            <button type="button" id="btn-fine-left" class="gz-btn gz-btn--sm gz-btn--ghost">◀ 0.15°</button>
+            <span class="power-readout">แรงแทง <strong id="power-value">45%</strong></span>
+            <button type="button" id="btn-fine-right" class="gz-btn gz-btn--sm gz-btn--ghost">0.15° ▶</button>
+          </div>
+          <div class="power-row">
+            <input type="range" id="power-slider" min="5" max="100" value="45" aria-label="ปรับแรงแทง">
+            <button type="button" id="btn-shoot" class="gz-btn gz-btn--gold">แทง! (Space)</button>
+          </div>
+        </div>
+
+        <div class="dock-group dock-group--actions">
+          <button type="button" id="btn-reposition-cue" class="gz-btn gz-btn--emerald hidden">🎯 วางขาวใน D</button>
+          <button type="button" id="btn-new-frame" class="gz-btn gz-btn--ghost">🔄 เริ่มเฟรมใหม่</button>
+          <button type="button" id="btn-concede" class="gz-btn gz-btn--danger">🏳️ ยอมแพ้เฟรม</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Frame End Modal -->
+  <div id="snooker-frame-modal" class="gz-modal hidden" role="dialog" aria-modal="true" aria-labelledby="frame-modal-title">
+    <div class="gz-modal__backdrop"></div>
+    <div class="gz-modal__card">
+      <h2 id="frame-modal-title" class="gz-modal__title">จบเฟรม!</h2>
+      <div id="frame-modal-body" class="gz-modal__body"></div>
+      <div class="gz-modal__actions">
+        <button type="button" id="btn-modal-new-frame" class="gz-btn gz-btn--gold">🎱 เล่นเฟรมใหม่</button>
+        <button type="button" id="btn-modal-back-hub" class="gz-btn gz-btn--ghost">🏛️ กลับคลังเกม</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Rules & Guide Modal -->
+  <div id="rules-modal" class="gz-modal hidden" role="dialog" aria-modal="true" aria-labelledby="rules-modal-title">
+    <div class="gz-modal__backdrop"></div>
+    <div class="gz-modal__card gz-modal__card--wide">
+      <div class="gz-modal__header">
+        <h2 id="rules-modal-title" class="gz-modal__title">📖 กติกาสนุกเกอร์ (WPBSA) &amp; วิธีเล่น</h2>
+        <button type="button" id="btn-close-rules" class="gz-btn gz-btn--sm gz-btn--ghost">✕ ปิด</button>
+      </div>
+      <div class="gz-modal__body gz-rules-body">
+        <div class="rules-grid">
+          <div class="rules-box">
+            <h3>1. ลำดับการแทงและคะแนนลูก</h3>
+            <ul>
+              <li>สลับแทง <strong>ลูกแดง (1 แต้ม)</strong> แล้วตามด้วย <strong>ลูกสี</strong> จนกว่าลูกแดงจะหมดโต๊ะ</li>
+              <li>เมื่อแดงหมดแล้ว ให้เก็บลูกสีเรียงตามลำดับ: <strong>เหลือง (2) → เขียว (3) → น้ำตาล (4) → น้ำเงิน (5) → ชมพู (6) → ดำ (7)</strong></li>
+              <li>ลูกสีที่ลงระหว่างยังมีลูกแดง จะถูกนำกลับมาตั้งที่จุดเดิม (หากจุดไม่ว่าง จะตั้งที่จุดสีอื่นที่ว่างหรือใกล้ที่สุด)</li>
+              <li>หากแต้มเสมอกันหลังดำสุดท้ายลง จะเข้าสู่ช่วง <strong>ชิงดำ (Re-spotted Black)</strong></li>
+            </ul>
+          </div>
+          <div class="rules-box">
+            <h3>2. กติกาฟาวล์ (4–7 แต้ม)</h3>
+            <ul>
+              <li>แทงไม่โดนลูกเป้าหมาย, ลูกขาวลงหลุม, หรือแทงโดนลูกผิดสี จะเสียฟาวล์อย่างน้อย 4 แต้ม (หรือเท่าแต้มลูกที่เกี่ยวข้องสูงสุด 7 แต้ม)</li>
+              <li>เมื่อลูกขาวลงหลุม ผู้เล่นอีกฝ่ายจะได้สิทธิ <strong>Ball in Hand</strong> วางลูกขาวในครึ่งวงกลม D</li>
+            </ul>
+          </div>
+          <div class="rules-box">
+            <h3>3. เส้นช่วยเล็ง &amp; จุดตีลูกขาว (Spin)</h3>
+            <ul>
+              <li><strong>เต็มรูปแบบ:</strong> แสดง Ghost Ball + ทิศทางลูกเป้า + ทิศทางลูกขาวหลังกระทบ + ชิ่งสะท้อน</li>
+              <li><strong>แทงตาม (Top/Follow):</strong> กดจุดด้านบนของลูกขาว เพื่อให้ลูกขาววิ่งตามหลังกระทบ</li>
+              <li><strong>แทงดึง (Bottom/Screw):</strong> กดจุดด้านล่างของลูกขาว เพื่อให้ลูกขาวถอยหลัง</li>
+              <li><strong>ไซด์ซ้าย/ขวา (Side English):</strong> เปลี่ยนมุมสะท้อนเมื่อลูกขาวกระทบชิ่ง</li>
+            </ul>
+          </div>
+          <div class="rules-box">
+            <h3>4. ปุ่มลัดคีย์บอร์ด</h3>
+            <ul>
+              <li><kbd>A</kbd> / <kbd>D</kbd> หรือ <kbd>←</kbd> / <kbd>→</kbd> : จูนมุมเล็งละเอียดทีละ 0.15°</li>
+              <li><kbd>W</kbd> / <kbd>S</kbd> หรือ <kbd>↑</kbd> / <kbd>↓</kbd> : เพิ่ม/ลดแรงแทง</li>
+              <li><kbd>Space</kbd> : แทงลูกตามมุมและแรงที่ตั้งไว้</li>
+              <li><kbd>Esc</kbd> หรือ คลิกขวา : ยกเลิกการดึงไม้คิว</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/games/snooker-engine.js?v=1"></script>
+  <script src="/games/snooker-ui.js?v=1"></script>
+</body>
+</html>

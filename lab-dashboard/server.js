@@ -3029,6 +3029,14 @@ const server = http.createServer(async (req, res) => {
             const sid = url.searchParams.get('id') || null;
             return sendJson(res, 200, geminiManager.getSession(sid));
         }
+        if (req.method === 'POST' && p === '/api/gemini/sessions/handoff') {
+            const body = await readJsonBody(req);
+            try {
+                return sendJson(res, 200, await geminiManager.createHandoffSession(body && body.id));
+            } catch (err) {
+                return sendJson(res, 400, { ok: false, error: err.message });
+            }
+        }
         if (req.method === 'POST' && p === '/api/gemini/sessions/rename') {
             const body = await readJsonBody(req);
             try {

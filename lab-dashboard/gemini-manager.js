@@ -834,12 +834,17 @@ function getPriorSessionMessages(sessionId, currentPrompt = '') {
 
 function formatSessionHistoryBridge(priorMessages, { maxMessages = 14, maxCharsPerMsg = 3500, maxTotalChars = 20000, pinFirstGoal = false } = {}) {
     if (!Array.isArray(priorMessages) || priorMessages.length === 0) return '';
-    const recent = priorMessages.slice(-maxMessages);
+    // ห้องที่เปิดจากปุ่ม "เริ่มแชทใหม่พร้อมสรุป": ปักหมุดสรุปแชทเดิมไว้เสมอ ไม่ตัดที่ maxCharsPerMsg
+    const handoffMsg = priorMessages.find((m) => m && m.handoff);
+    const recent = priorMessages.filter((m) => m !== handoffMsg).slice(-maxMessages);
     // หลัง rollover: ปักหมุดเป้าหมายแรกของห้อง (ข้อความผู้ใช้แรก) ไว้เสมอ แม้หลุดจาก 14 ข้อความล่าสุด
     const firstUser = pinFirstGoal ? priorMessages.find((m) => m && m.role === 'user' && String(m.content || '').trim()) : null;
-    const pinned = firstUser && !recent.includes(firstUser)
+    let pinned = firstUser && !recent.includes(firstUser)
         ? `[เป้าหมายแรกของห้องแชทนี้]: ${String(firstUser.content).trim().slice(0, 1500)}\n---\n`
         : '';
+    if (handoffMsg) {
+        pinned = `[สรุปจากแชทก่อนหน้า (ห้องนี้ต่อยอดจากแชทนั้น)]:\n${String(handoffMsg.content).trim().slice(0, HANDOFF_SUMMARY_MAX_CHARS)}\n---\n${pinned}`;
+    }
     const lines = [];
     let totalChars = 0;
     for (let i = recent.length - 1; i >= 0; i--) {
@@ -859,7 +864,7 @@ function formatSessionHistoryBridge(priorMessages, { maxMessages = 14, maxCharsP
         lines.unshift(entry);
         totalChars += entry.length;
     }
-    if (lines.length === 0) return '';
+    if (lines.length === 0 && !pinned) return '';
     return `[บริบทประวัติการสนทนาในห้องแชทนี้ (อ่านให้ครบถ้วนก่อนตอบเพื่อความต่อเนื่องของบทสนทนา):\n${pinned}${lines.join('\n---\n')}\n]`;
 }
 
@@ -1094,6 +1099,143 @@ function createSession({ title = 'แชทใหม่', model = null, cwd = PR
     saveSessionMessagesSync(id, []);
     saveSessionsIndexSync();
     return { ok: true, session: decorateSession(sess) };
+}
+
+// ── Handoff: เริ่มแชทใหม่พร้อมสรุปละเอียดของแชทเดิม (2026-12-05) ─────────────────
+// ห้องยาว (context หลักล้าน tok) → สรุปด้วยโมเดลถูกสุดครั้งเดียว แล้วเปิดห้องใหม่ที่มีสรุปเป็นข้อความแรก
+// ห้องใหม่ส่งแค่สรุป (≤12K ตัวอักษร) แทน context เดิมทั้งก้อน และสรุปถูกปักหมุดใน history bridge เสมอ
+const HANDOFF_MODEL = process.env.CHAT_HANDOFF_MODEL || 'gemini-4-hydrogen-low';
+const HANDOFF_SUMMARY_MAX_CHARS = 12000;
+// argv หนึ่งตัวยาวได้ไม่เกิน 128KB (MAX_ARG_STRLEN) และอักษรไทยใช้ 3 bytes
+const HANDOFF_MAX_PROMPT_BYTES = 110 * 1024;
+const HANDOFF_TIMEOUT_MS = 150000;
+
+function handoffClean(m) {
+    let txt = String((m && m.content) || '').trim();
+    if (m && m.role === 'assistant') txt = txt.replace(/^>\s*🧠\s*Auto[^\n]*\n+/i, '').trim();
+    // ตัดบล็อกบริบทที่ระบบแทรกไว้ในข้อความผู้ใช้ (history bridge / Browser Vision) ไม่ให้นับซ้ำ
+    if (m && m.role === 'user') txt = txt.replace(/^\[บริบทประวัติการสนทนา[\s\S]*?\n\]\n*/, '').trim();
+    return txt;
+}
+
+function clipMiddle(txt, max) {
+    if (txt.length <= max) return txt;
+    const head = Math.floor(max * 0.6);
+    return `${txt.slice(0, head)}\n...[ตัดกลาง]...\n${txt.slice(-(max - head))}`;
+}
+
+/** ถอดประวัติเป็นข้อความสำหรับให้โมเดลสรุป: ไล่จากท้ายจนเต็มงบ bytes และปักหมุดข้อความผู้ใช้แรกเสมอ */
+function buildHandoffTranscript(messages, maxBytes = HANDOFF_MAX_PROMPT_BYTES - 8 * 1024) {
+    const list = (messages || []).filter((m) => m && (m.role === 'user' || m.role === 'assistant') && handoffClean(m));
+    if (!list.length) return '';
+    const fmt = (m) => {
+        const label = m.handoff ? 'Summary(แชทก่อนหน้า)' : (m.role === 'user' ? 'User' : 'Assistant');
+        const max = m.handoff ? HANDOFF_SUMMARY_MAX_CHARS : (m.role === 'user' ? 2000 : 5000);
+        return `${label}: ${clipMiddle(handoffClean(m), max)}`;
+    };
+    const first = list[0];
+    const firstEntry = fmt(first);
+    let used = Buffer.byteLength(firstEntry, 'utf8');
+    const tail = [];
+    for (let i = list.length - 1; i >= 1; i--) {
+        const e = fmt(list[i]);
+        const b = Buffer.byteLength(e, 'utf8') + 8;
+        if (used + b > maxBytes) break;
+        tail.unshift(e);
+        used += b;
+    }
+    const skipped = list.length - 1 - tail.length;
+    const gap = skipped > 0 ? [`...[ข้าม ${skipped} ข้อความช่วงกลาง]...`] : [];
+    return [firstEntry, ...gap, ...tail].join('\n---\n');
+}
+
+function buildHandoffPrompt(title, transcript) {
+    return [
+        'คุณคือผู้ช่วยสรุปบทสนทนาเพื่อส่งต่อให้ AI ในแชทใหม่ทำงานต่อได้ทันทีโดยไม่ต้องอ่านแชทเดิม',
+        'ห้ามใช้เครื่องมือ ห้ามรันคำสั่ง ห้ามอ่านไฟล์ อ่านเฉพาะบทสนทนาด้านล่างแล้วตอบเป็นสรุปเท่านั้น',
+        'เขียนภาษาไทย ใช้ Markdown กระชับแต่ละเอียดพอทำงานต่อ (ยาวไม่เกิน ~1,500 คำ) ใช้หัวข้อตามนี้:',
+        '## 🎯 เป้าหมายหลักของแชท',
+        '## ✅ สิ่งที่ทำเสร็จแล้ว  (เป็นข้อๆ ใส่ชื่อไฟล์/ฟังก์ชัน/commit hash/ตัวเลขสำคัญตามที่ปรากฏจริง)',
+        '## 🧭 การตัดสินใจและเหตุผล  (สิ่งที่ผู้ใช้เลือก/ปฏิเสธ และเพราะอะไร)',
+        '## 📍 สถานะล่าสุด  (ระบบอยู่ในสภาพไหน คำตอบล่าสุดจบตรงไหน)',
+        '## ⏳ งานค้าง / ขั้นตอนถัดไป',
+        '## ⚠️ ข้อควรระวังและความชอบของผู้ใช้',
+        'ห้ามแต่งข้อมูลที่ไม่มีในบทสนทนา ถ้าไม่แน่ใจให้ระบุว่าไม่แน่ใจ ไม่ต้องเกริ่นนำหรือปิดท้าย',
+        '',
+        `ชื่อแชท: ${title || '-'}`,
+        '<บทสนทนา>',
+        transcript,
+        '</บทสนทนา>'
+    ].join('\n');
+}
+
+/** สรุปสำรองแบบไม่ใช้ AI (เมื่อทุกบัญชีเรียกโมเดลไม่ได้) */
+function fallbackHandoffSummary(messages) {
+    const list = (messages || []).filter((m) => m && handoffClean(m));
+    const users = list.filter((m) => m.role === 'user' && !m.handoff);
+    const lastAsst = [...list].reverse().find((m) => m.role === 'assistant' && !m.handoff);
+    const prev = list.find((m) => m.handoff);
+    const parts = [];
+    if (prev) parts.push(`## 📜 สรุปจากแชทก่อนหน้า\n${clipMiddle(handoffClean(prev), 4000)}`);
+    if (users[0]) parts.push(`## 🎯 เป้าหมายแรกของแชท\n${clipMiddle(handoffClean(users[0]), 1500)}`);
+    if (users.length > 1) {
+        parts.push(`## 🗣️ คำสั่งของผู้ใช้ตามลำดับ\n${users.slice(1).slice(-15).map((m, i) => `${i + 1}. ${handoffClean(m).replace(/\s+/g, ' ').slice(0, 220)}`).join('\n')}`);
+    }
+    if (lastAsst) parts.push(`## 📍 คำตอบล่าสุดของ AI\n${clipMiddle(handoffClean(lastAsst), 5000)}`);
+    return parts.join('\n\n');
+}
+
+function runAgySummary(acc, promptText) {
+    return new Promise((resolve) => {
+        const args = ['-p', promptText, '--model', HANDOFF_MODEL, '--disable-slash-commands', '--print-timeout', `${Math.floor(HANDOFF_TIMEOUT_MS / 1000) - 10}s`];
+        execFile(AGY_BIN, args, {
+            timeout: HANDOFF_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024, cwd: os.tmpdir(),
+            env: { ...process.env, HOME: acc.home, FORCE_COLOR: '0' }
+        }, (err, stdout) => {
+            const out = String(stdout || '').trim();
+            resolve(!err && out.length >= 200 ? out : null);
+        });
+    });
+}
+
+async function summarizeForHandoff(messages, title, { runner = runAgySummary, accounts = null } = {}) {
+    const transcript = buildHandoffTranscript(messages);
+    if (!transcript) return { text: '', engine: 'none' };
+    const promptText = buildHandoffPrompt(title, transcript);
+    const accs = accounts || (fs.existsSync(AGY_BIN) ? aiRouter.listAgyAccounts().filter((a) => a.ready) : []);
+    for (const acc of accs) {
+        const out = await runner(acc, promptText);
+        if (out) return { text: out.slice(0, HANDOFF_SUMMARY_MAX_CHARS), engine: HANDOFF_MODEL, account: acc.id };
+    }
+    return { text: fallbackHandoffSummary(messages).slice(0, HANDOFF_SUMMARY_MAX_CHARS), engine: 'fallback' };
+}
+
+const handoffInFlight = new Map();
+
+/** สรุปแชท fromId แล้วเปิดห้องใหม่ (โมเดล/cwd/โหมดเดิม) ที่มีสรุปเป็นข้อความแรก */
+async function createHandoffSession(fromId, { runner, accounts } = {}) {
+    const src = getSessionMetaSync(fromId);
+    if (!src) throw new Error('Session not found');
+    if (handoffInFlight.has(fromId)) return handoffInFlight.get(fromId);
+    const work = (async () => {
+        const msgs = getPriorSessionMessages(fromId);
+        const srcTitle = String(src.title || 'แชท').replace(/^↪️\s*/, '');
+        const summary = await summarizeForHandoff(msgs, srcTitle, { runner, accounts });
+        const created = createSession({ title: `↪️ ${srcTitle}`, model: src.model, cwd: src.cwd, mode: src.mode }).session;
+        const meta = getSessionMetaSync(created.id);
+        meta.autoTitled = true;
+        meta.handoffFrom = fromId;
+        if (summary.text) {
+            const note = summary.engine === 'fallback' ? ' (สรุปแบบย่อ — เรียกโมเดลสรุปไม่ได้)' : '';
+            const content = `> 📋 **ต่อจากแชท "${srcTitle}"**${note} — AI ในห้องนี้จะอ่านสรุปนี้แทนประวัติเดิมทั้งหมด\n\n${summary.text}`;
+            saveSessionMessagesSync(created.id, [{ role: 'assistant', content, handoff: true, handoffFrom: fromId, timestamp: Date.now() }]);
+        }
+        saveSessionsIndexSync();
+        console.log(`[GeminiManager] Handoff ${fromId} → ${created.id} (${summary.engine}, ${summary.text.length} chars)`);
+        return { ok: true, session: decorateSession(meta), summaryEngine: summary.engine, summaryChars: summary.text.length };
+    })();
+    handoffInFlight.set(fromId, work);
+    try { return await work; } finally { handoffInFlight.delete(fromId); }
 }
 
 function getSession(sessionId) {
@@ -4857,6 +4999,9 @@ aiRouter.setProviderQuotaProvider(getProviderQuotas);
 
 module.exports = {
     _formatSessionHistoryBridge: formatSessionHistoryBridge,
+    _buildHandoffTranscript: buildHandoffTranscript,
+    _summarizeForHandoff: summarizeForHandoff,
+    createHandoffSession,
     _takeContextRollover: takeContextRollover,
     _noteSessionContext: noteSessionContext,
     CTX_ROLLOVER_TOKENS,

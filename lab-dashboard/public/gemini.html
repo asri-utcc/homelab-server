@@ -1057,6 +1057,7 @@ body::before {
 
 .ctx-warn-banner { display:none; align-items:center; gap:10px; flex-wrap:wrap; margin:6px 12px; padding:8px 12px; border-radius:8px; font-size:12.5px; line-height:1.5; background:rgba(251,191,36,.10); border:1px solid rgba(251,191,36,.40); color:#fde68a; }
 .ctx-warn-banner.is-high { background:rgba(248,113,113,.10); border-color:rgba(248,113,113,.45); color:#fecaca; }
+.ctx-warn-banner button:disabled { opacity:.6; cursor:wait; }
 .ctx-warn-banner button { font:inherit; cursor:pointer; border-radius:6px; padding:3px 10px; border:1px solid currentColor; background:transparent; color:inherit; }
 .ctx-warn-banner .ctx-warn__txt { flex:1; min-width:200px; }
 
@@ -4382,7 +4383,7 @@ body::before {
         </div>
       </div>
 
-      <div class="ctx-warn-banner" id="ctx-warn-banner"><span class="ctx-warn__txt" id="ctx-warn-text"></span><button type="button" id="ctx-warn-new">✨ เริ่มแชทใหม่</button><button type="button" id="ctx-warn-dismiss">ไว้ก่อน</button></div>
+      <div class="ctx-warn-banner" id="ctx-warn-banner"><span class="ctx-warn__txt" id="ctx-warn-text"></span><button type="button" id="ctx-warn-handoff" title="สรุปแชทนี้อย่างละเอียดด้วยโมเดลราคาถูก แล้วเปิดแชทใหม่ที่คุยต่อได้ทันที (context เล็กลงมาก)">📋 สรุปแล้วคุยต่อในแชทใหม่</button><button type="button" id="ctx-warn-new" title="เริ่มแชทใหม่แบบว่างเปล่า">✨ แชทเปล่า</button><button type="button" id="ctx-warn-dismiss">ไว้ก่อน</button></div>
 
       <div class="messages" id="messages-list">
         <div class="msg msg--assistant">
@@ -7637,6 +7638,8 @@ body::before {
   (function initCtxWarnButtons() {
     const nb = document.getElementById('ctx-warn-new'), db = document.getElementById('ctx-warn-dismiss');
     if (nb) nb.addEventListener('click', () => { createNewChat(); });
+    const hb = document.getElementById('ctx-warn-handoff');
+    if (hb) hb.addEventListener('click', () => { createHandoffChat(hb); });
     if (db) db.addEventListener('click', () => {
       const bar = document.getElementById('ctx-warn-banner');
       try { sessionStorage.setItem('ctxWarnDismiss:' + bar.dataset.sid, bar.dataset.level || '1'); } catch (_) {}
@@ -8157,6 +8160,29 @@ body::before {
         btnAbort.style.display = 'none';
       }
     } catch (_) {}
+  }
+
+  // เริ่มแชทใหม่พร้อมสรุปแชทนี้ (server สรุปด้วยโมเดลถูกสุด แล้วเปิดห้องใหม่ที่มีสรุปเป็นข้อความแรก)
+  async function createHandoffChat(btn) {
+    const sid = currentSessionMeta && currentSessionMeta.id;
+    if (!sid) return createNewChat();
+    const label = btn ? btn.textContent : '';
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ กำลังสรุปแชท…'; }
+    try {
+      const res = await fetch('/api/gemini/sessions/handoff', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: sid })
+      });
+      const data = await res.json();
+      if (!data || !data.ok || !data.session) throw new Error((data && data.error) || 'สรุปแชทไม่สำเร็จ');
+      if (Array.isArray(cachedSessions)) cachedSessions.unshift(data.session);
+      await switchToSession(data.session.id);
+    } catch (err) {
+      alert('สรุปแชทไม่สำเร็จ: ' + (err && err.message ? err.message : err));
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = label; }
+    }
   }
 
   async function createNewChat() {

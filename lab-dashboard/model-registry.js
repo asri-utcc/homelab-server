@@ -1061,8 +1061,9 @@ function sendTelegramSummary(changes, reason) {
 // ── Main Scan (Discovery + Diff + Alerts + Telegram) ───────────────────────────
 async function runScanInternal({ reason = 'manual' } = {}) {
     const now = new Date().toISOString();
-    const reg = loadRegistry();
     const disc = await discoverAgyModels();
+    // โหลดหลัง await เท่านั้น: ถ้าโหลดก่อน ผลราคาที่ researchAll เขียนระหว่างรอจะถูกทับด้วยของเก่า (lost update)
+    const reg = loadRegistry();
     const changes = [];
 
     // ถ้าสแกนล้มเหลว ห้ามเปลี่ยนสถานะโมเดลใดๆ เด็ดขาด
@@ -1424,9 +1425,11 @@ async function researchModel(modelId, opts = {}) {
     }
 
     const res = await researcher.researchModel(entry, opts);
-    applyResearchResultToEntry(entry, res);
-    reg.lastResearchAt = new Date().toISOString();
-    saveRegistry(reg);
+    const fresh = loadRegistry(); // กันทับผลสแกนที่เขียนระหว่างรอ
+    const freshEntry = (fresh.models && fresh.models[id]) || entry;
+    applyResearchResultToEntry(freshEntry, res);
+    fresh.lastResearchAt = new Date().toISOString();
+    saveRegistry(fresh);
 
     return {
         ok: true,
@@ -1447,7 +1450,9 @@ async function researchAll(opts = {}) {
 
     const evaluated = await researcher.researchModels(entries, opts);
     const byId = new Map(evaluated.map((r) => [r.id, r]));
-    for (const entry of entries) {
+    // โหลดใหม่หลังรอ (หลายนาที) แล้วค่อยเขียนผลลงไป — กันทับผลสแกนที่เกิดระหว่างนั้น
+    const fresh = loadRegistry();
+    for (const entry of Object.values(fresh.models || {})) {
         const r = byId.get(entry.id);
         if (r) applyResearchResultToEntry(entry, r);
     }
@@ -1460,8 +1465,8 @@ async function researchAll(opts = {}) {
 
     const meetsMinSourcesCount = ranked.filter((m) => m.meetsMinSources).length;
     const now = new Date().toISOString();
-    reg.lastResearchAt = now;
-    reg.lastResearchSummary = {
+    fresh.lastResearchAt = now;
+    fresh.lastResearchSummary = {
         totalModels: ranked.length,
         meetsMinSourcesCount,
         avgConfidence: ranked.length > 0
@@ -1478,7 +1483,7 @@ async function researchAll(opts = {}) {
         })),
         geminiSynthesis: synthesis && synthesis.ok ? synthesis.summary : null
     };
-    saveRegistry(reg);
+    saveRegistry(fresh);
 
     return {
         ok: true,

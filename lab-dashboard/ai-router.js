@@ -318,7 +318,7 @@ const ORCHESTRATOR_BRAINS = [
     { re: /neon/i, family: 'gemini-neon' },
     { re: /argon/i, cost: 2, q: { code: 82, analysis: 84, chat: 84 } },   // Argon เดี่ยวถูกถอดแล้ว เหลือแค่ในโหมด Orchestrator
     { re: /opus/i, family: 'claude-opus' },
-    { re: /^gemini-pro-orchestrator$|carbon/i, family: 'gemini-carbon', fallbackCost: 1.5, fallbackQ: { code: 92, analysis: 92, chat: 90 } }
+    { re: /^gemini-pro-orchestrator$|carbon/i, family: 'gemini-carbon', fallbackCost: 2.667, fallbackQ: { code: 92, analysis: 92, chat: 90 } }
 ];
 function orchestratorEconomics(modelId, families) {
     const brain = ORCHESTRATOR_BRAINS.find((b) => b.re.test(modelId));

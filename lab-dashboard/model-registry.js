@@ -831,6 +831,29 @@ function isModelUsable(modelId) {
     }
 }
 
+// ราคาสด (2026-12-04): เดิม family.cost ฝังตายตัว (Carbon 1.5 = ราคาช่วงเปิดตัว $2/$10) ทั้งที่ researcher
+// วัดราคาตลาดได้แล้ว → ราคาปรับขึ้นเป็น $4/$20 แต่ router ยังคิดว่า Carbon ถูกกว่า Neon
+// ตอนนี้: ถ้า variant ของตระกูลมีราคาตลาดจากแหล่งภายนอก (ผ่านเกณฑ์จำนวนแหล่ง) และยังสด → ใช้ราคานั้นแทนค่าฝัง
+const LIVE_PRICE_MAX_AGE_MS = 14 * 24 * 3600 * 1000;
+function livePriceCost(reg, f, variants) {
+    if (process.env.MODEL_LIVE_PRICE === 'off') return null;
+    const costs = [];
+    for (const v of variants) {
+        const e = reg.models[f.model || `${f.prefix || ''}${v}`];
+        const r = e && e.research;
+        const p = r && r.pricing;
+        if (!p || p.costSource !== 'external' || !r.meetsMinSources) continue;
+        const age = Date.now() - Date.parse(r.researchedAt || 0);
+        if (!(age >= 0 && age < LIVE_PRICE_MAX_AGE_MS)) continue;
+        const c = Number(p.baseCost);
+        if (Number.isFinite(c) && c > 0) costs.push({ c, p });
+    }
+    if (!costs.length) return null;
+    costs.sort((a, b) => a.c - b.c);
+    const mid = costs[Math.floor(costs.length / 2)];
+    return { cost: Number(mid.c.toFixed(3)), basis: `ราคาตลาด $${mid.p.inputUsdPer1M}/$${mid.p.outputUsdPer1M}` };
+}
+
 function getEffectiveFamilies(baseFamilies) {
     const base = Array.isArray(baseFamilies) ? baseFamilies : [];
     try {
@@ -866,8 +889,10 @@ function getEffectiveFamilies(baseFamilies) {
 
             if (keptVariants.length > 0) {
                 seenFamilyIds.add(f.id);
+                const live = livePriceCost(reg, f, keptVariants);
                 result.push({
                     ...f,
+                    ...(live ? { cost: live.cost, costBasis: live.basis, staticCost: f.cost } : {}),
                     variants: keptVariants
                 });
             }
@@ -1545,10 +1570,27 @@ function startWatchdog({ intervalMs = 6 * 3600 * 1000, initialDelayMs = 90 * 100
     intervalTimer = setInterval(() => {
         trigger('watchdog-periodic');
     }, intervalMs);
+
+    // รีเฟรชราคาตลาดอัตโนมัติวันละครั้ง (ฟรี: ดึงแคตตาล็อก/เว็บ ไม่เรียก LLM) — Google ปรับราคา/เพิ่มโมเดลบ่อย
+    const PRICE_REFRESH_MS = 24 * 3600 * 1000;
+    const refreshPrices = () => {
+        if (stopped || process.env.MODEL_LIVE_PRICE === 'off') return;
+        try {
+            const last = Date.parse(loadRegistry().lastResearchAt || 0) || 0;
+            if (Date.now() - last < PRICE_REFRESH_MS - 60000) return;
+        } catch (_) {}
+        researchAll({ skipCache: true }).catch(() => {});
+    };
+    const priceTimer = setInterval(refreshPrices, 3600 * 1000);
+    if (typeof priceTimer.unref === 'function') priceTimer.unref();
+    const priceInit = setTimeout(refreshPrices, initialDelayMs + 60000);
+    if (typeof priceInit.unref === 'function') priceInit.unref();
+    const origStopTimers = () => { clearInterval(priceTimer); clearTimeout(priceInit); };
     if (typeof intervalTimer.unref === 'function') intervalTimer.unref();
 
     return function stopWatchdog() {
         stopped = true;
+        origStopTimers();
         if (initialTimer) {
             clearTimeout(initialTimer);
             initialTimer = null;

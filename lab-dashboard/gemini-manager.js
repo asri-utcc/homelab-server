@@ -4139,7 +4139,14 @@ function getRecoveryState(sessionId) {
     return rec ? sanitizeRecoveryForClient(rec) : null;
 }
 
-async function resolveQuotaResetTime({ engine, model, agyAccount, errorText, outputText, stderrText }) {
+// เคสจริง 2026-12-04: quota API ยังโชว์ว่าเหลือ → resume หลัง 4 นาที แล้วชน weekly ที่หมดอีก 133 ชม.
+async function resolveQuotaResetTime(args) {
+    const info = await resolveQuotaResetTimeFromSources(args);
+    const combined = [args.errorText, args.stderrText, String(args.outputText || '').slice(-1500)].filter(Boolean).join('\n');
+    return autoResumeUtils.applyErrorTextFloor(info, combined);
+}
+
+async function resolveQuotaResetTimeFromSources({ engine, model, agyAccount, errorText, outputText, stderrText }) {
     const combined = [errorText, stderrText, String(outputText || '').slice(-1500)].filter(Boolean).join('\n');
     const parsedFromText = autoResumeUtils.parseResetTimeFromText(combined);
     const now = Date.now();

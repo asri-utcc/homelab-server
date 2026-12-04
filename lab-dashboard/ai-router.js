@@ -557,6 +557,7 @@ let providerQuotaCache = null;    // { at, data }
 
 function setQuotaProvider(fn) {
     quotaProvider = fn;
+    quotaCache.clear(); // provider ใหม่ → ทิ้งผลเก่า (กันค่า null ที่แคชไว้ก่อนฉีด provider)
 }
 
 function setProviderQuotaProvider(fn) {

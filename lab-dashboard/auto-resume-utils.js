@@ -164,6 +164,23 @@ function windowState(windows, thresholdPct = 5) {
  * @param {object|null|undefined} pool
  * @param {number} [thresholdPct=5]
  */
+/**
+ * เวลารีเซ็ตที่เซิร์ฟเวอร์แจ้งใน error เป็น "ขั้นต่ำ" — ถ้าช้ากว่าที่ quota API บอก ให้เชื่อ error
+ * (quota API อาจยังโชว์ว่าเหลือ ขณะที่ weekly ฝั่งเซิร์ฟเวอร์หมดไปแล้ว)
+ *
+ * @param {{ resumeAt: number|null, source: string|null, exhaustedWindow?: string|null }} info
+ * @param {string} text
+ * @param {number} [now]
+ */
+function applyErrorTextFloor(info, text, now = Date.now()) {
+    const base = info || { resumeAt: null, source: 'poll', exhaustedWindow: null };
+    const fromText = parseResetTimeFromText(text, now);
+    if (fromText && (!base.resumeAt || fromText.resumeAt > base.resumeAt)) {
+        return { resumeAt: fromText.resumeAt, source: 'error_text', exhaustedWindow: base.exhaustedWindow || null };
+    }
+    return base;
+}
+
 function poolWindowState(pool, thresholdPct = 5) {
     if (!pool || typeof pool !== 'object') {
         return { usable: false, exhaustedWindow: null, resetTime: null, remainingPct: null, missing: true };
@@ -210,6 +227,7 @@ module.exports = {
     parseResetTimeFromText,
     windowState,
     poolWindowState,
+    applyErrorTextFloor,
     shouldUseFreshConversation,
     buildRecentHistoryDigest,
 };

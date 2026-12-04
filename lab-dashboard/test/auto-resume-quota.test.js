@@ -6,6 +6,7 @@ const {
     parseResetTimeFromText,
     windowState,
     poolWindowState,
+    applyErrorTextFloor,
     shouldUseFreshConversation,
     buildRecentHistoryDigest,
 } = require('../auto-resume-utils');
@@ -146,4 +147,17 @@ test('buildRecentHistoryDigest: formats last maxItems, collapses whitespace, and
 
     const capped = buildRecentHistoryDigest(msgs, { maxItems: 6, perItem: 600, maxChars: 1200 });
     assert.ok(capped.length <= 1200);
+});
+
+test('applyErrorTextFloor: server-reported reset beats an earlier quota-API time (stale weekly)', () => {
+    const err = 'Third-party quota reached. Please switch to Gemini models. Resets in 133h48m4s.';
+    const api = { resumeAt: NOW + 4 * 60 * 1000, source: 'quota_api', exhaustedWindow: null };
+    const r = applyErrorTextFloor(api, err, NOW);
+    assert.equal(r.source, 'error_text');
+    assert.equal(r.resumeAt, NOW + ((133 * 3600 + 48 * 60 + 4) * 1000) + BUFFER_MS);
+
+    // API time already later → keep API; no text → keep API
+    const later = { resumeAt: NOW + 200 * 3600e3, source: 'quota_api', exhaustedWindow: 'weekly' };
+    assert.deepEqual(applyErrorTextFloor(later, err, NOW), later);
+    assert.deepEqual(applyErrorTextFloor(api, 'boom', NOW), api);
 });

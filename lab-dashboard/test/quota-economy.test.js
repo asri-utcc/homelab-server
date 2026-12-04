@@ -84,6 +84,10 @@ test('premium families (dynamic, from measured cost) are kept for hard work only
 });
 
 test('accounts spending too fast are ranked after healthy ones', async () => {
+    // โควตาจำลอง (เดิมพึ่งโควตาจริง → ผลเปลี่ยนตามสัปดาห์/ตอนไม่มี provider กลายเป็น 'unknown')
+    const iso = (h) => new Date(Date.now() + h * 3600e3).toISOString();
+    const q = (weeklyPct) => ({ ok: true, pools: [{ id: 'gemini', fiveHour: { remainingPct: 90, resetTime: iso(3) }, weekly: { remainingPct: weeklyPct, resetTime: iso(4 * 24) } }] });
+    if (typeof router.setQuotaProvider === 'function') router.setQuotaProvider(async ({ accountId }) => (accountId === 'g1' ? q(23) : q(80)));
     const c = await router.buildCandidates({ type: 'code', tier: 'medium', complexity: 45 }, {});
     const agy = c.filter((x) => x.engine === 'agy' && x.budget && /gemini/.test(x.model)); // ถัง Gemini เท่านั้น
     const firstG1 = agy.findIndex((x) => x.account === 'g1');

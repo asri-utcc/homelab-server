@@ -832,9 +832,14 @@ function getPriorSessionMessages(sessionId, currentPrompt = '') {
     }
 }
 
-function formatSessionHistoryBridge(priorMessages, { maxMessages = 14, maxCharsPerMsg = 3500, maxTotalChars = 20000 } = {}) {
+function formatSessionHistoryBridge(priorMessages, { maxMessages = 14, maxCharsPerMsg = 3500, maxTotalChars = 20000, pinFirstGoal = false } = {}) {
     if (!Array.isArray(priorMessages) || priorMessages.length === 0) return '';
     const recent = priorMessages.slice(-maxMessages);
+    // หลัง rollover: ปักหมุดเป้าหมายแรกของห้อง (ข้อความผู้ใช้แรก) ไว้เสมอ แม้หลุดจาก 14 ข้อความล่าสุด
+    const firstUser = pinFirstGoal ? priorMessages.find((m) => m && m.role === 'user' && String(m.content || '').trim()) : null;
+    const pinned = firstUser && !recent.includes(firstUser)
+        ? `[เป้าหมายแรกของห้องแชทนี้]: ${String(firstUser.content).trim().slice(0, 1500)}\n---\n`
+        : '';
     const lines = [];
     let totalChars = 0;
     for (let i = recent.length - 1; i >= 0; i--) {
@@ -855,12 +860,40 @@ function formatSessionHistoryBridge(priorMessages, { maxMessages = 14, maxCharsP
         totalChars += entry.length;
     }
     if (lines.length === 0) return '';
-    return `[บริบทประวัติการสนทนาในห้องแชทนี้ (อ่านให้ครบถ้วนก่อนตอบเพื่อความต่อเนื่องของบทสนทนา):\n${lines.join('\n---\n')}\n]`;
+    return `[บริบทประวัติการสนทนาในห้องแชทนี้ (อ่านให้ครบถ้วนก่อนตอบเพื่อความต่อเนื่องของบทสนทนา):\n${pinned}${lines.join('\n---\n')}\n]`;
 }
 
 function getSessionMetaSync(sessionId) {
     const list = ensureSessionsStoreSync();
     return list.find(s => s.id === sessionId) || null;
+}
+
+// ── Context rollover (2026-12-04) ─────────────────────────────────────────────
+// แชทเดี่ยว resume บทสนทนา CLI เดิมทั้งก้อน (รวม output ของ tool ทุกเทิร์น) → บริบทต่อการเรียก 79K–539K tok
+// เมื่อบริบทเทิร์นล่าสุดเกินเกณฑ์ → เริ่มบทสนทนา CLI ใหม่ทุก engine แล้วส่งประวัติแบบข้อความย่อ (bridge ≤20K ตัวอักษร) แทน
+const CTX_ROLLOVER_TOKENS = Math.max(30000, parseInt(process.env.CHAT_CONTEXT_ROLLOVER_TOKENS || '120000', 10) || 120000);
+
+function takeContextRollover(sessMeta) {
+    if (!sessMeta || !(Number(sessMeta.lastCtxTokens) >= CTX_ROLLOVER_TOKENS)) return null;
+    const info = { fromTokens: Number(sessMeta.lastCtxTokens) };
+    sessMeta.lastCtxTokens = 0;
+    sessMeta.ctxRollovers = (Number(sessMeta.ctxRollovers) || 0) + 1;
+    sessMeta.claudeSessionId = null;
+    sessMeta.agyConvs = {};
+    sessMeta.agyConversationId = null;
+    sessMeta.needsAgyBridge = true;
+    sessMeta.needsClaudeBridge = true;
+    saveSessionsIndexSync();
+    return info;
+}
+
+function noteSessionContext(sid, tokenUsage) {
+    const ctx = tokenUsage && Number(tokenUsage.contextTokens);
+    if (!(ctx > 0)) return;
+    const meta = getSessionMetaSync(sid);
+    if (!meta) return;
+    meta.lastCtxTokens = ctx;
+    saveSessionsIndexSync();
 }
 
 function loadSessionMessagesSync(sessionId) {
@@ -1175,6 +1208,7 @@ async function persistJobToHistory(job) {
         if (job.modelInfo) assistantFields.modelInfo = job.modelInfo;
         if (job.tokenUsage) assistantFields.tokenUsage = job.tokenUsage;
         if (auditRunBySession.has(sid)) assistantFields.auditJobId = auditRunBySession.get(sid);
+        noteSessionContext(sid, job.tokenUsage);
 
         if (secondLast && secondLast.role === 'user' && secondLast.content === promptText && last && last.role === 'assistant') {
             if (!secondLast.timestamp) secondLast.timestamp = startTs;
@@ -2072,7 +2106,11 @@ function executePrompt({ sessionId = null, jobId = null, prompt, images = [], mo
             return false;
         };
         const useFreshClaude = Boolean(fromRecovery && freshConversation);
-        const hadClaudeSession = Boolean(!forceNew && !useFreshClaude && sessMeta && sessMeta.claudeSessionId && claudeSessionExistsOnDisk(sessMeta.claudeSessionId));
+        const claudeRollover = !useFreshClaude ? takeContextRollover(sessMeta) : null;
+        if (claudeRollover) {
+            try { onChunk('stdout', `> ♻️ บริบทของห้องนี้ยาว ${claudeRollover.fromTokens.toLocaleString('en-US')} tok — เริ่มบทสนทนา CLI ใหม่พร้อมสรุปประวัติเพื่อประหยัดโควตา\n\n`); } catch (_) {}
+        }
+        const hadClaudeSession = Boolean(!forceNew && !useFreshClaude && !claudeRollover && sessMeta && sessMeta.claudeSessionId && claudeSessionExistsOnDisk(sessMeta.claudeSessionId));
         let claudeSid = hadClaudeSession ? sessMeta.claudeSessionId : crypto.randomUUID();
         let finalClaudePrompt = cliPrompt;
 
@@ -2083,7 +2121,7 @@ function executePrompt({ sessionId = null, jobId = null, prompt, images = [], mo
             : (hadClaudeSession ? priorForClaude.length : 0);
         const needClaudeBridge = !useFreshClaude && (!hadClaudeSession || Boolean(sessMeta && sessMeta.needsClaudeBridge) || (claudeSyncedCount < priorForClaude.length));
         if (needClaudeBridge && priorForClaude.length > 0) {
-            const bridgeBlock = formatSessionHistoryBridge(priorForClaude);
+            const bridgeBlock = formatSessionHistoryBridge(priorForClaude, { pinFirstGoal: Boolean(claudeRollover) });
             if (bridgeBlock) {
                 finalClaudePrompt = `${bridgeBlock}\n\n${cliPrompt}`;
             }
@@ -2562,7 +2600,11 @@ function executePrompt({ sessionId = null, jobId = null, prompt, images = [], mo
         const prevAccount = (sessMeta && sessMeta.agyAccount) || null;
         const switchedAccount = Boolean(prevAccount && prevAccount !== agyAcc.id);
         const useFreshAgy = Boolean(fromRecovery && freshConversation);
-        let convId = (!forceNew && !useFreshAgy && sessMeta)
+        const agyRollover = !useFreshAgy ? takeContextRollover(sessMeta) : null;
+        if (agyRollover) {
+            try { onChunk('stdout', `> ♻️ บริบทของห้องนี้ยาว ${agyRollover.fromTokens.toLocaleString('en-US')} tok — เริ่มบทสนทนา CLI ใหม่พร้อมสรุปประวัติเพื่อประหยัดโควตา\n\n`); } catch (_) {}
+        }
+        let convId = (!forceNew && !useFreshAgy && !agyRollover && sessMeta)
             ? ((sessMeta.agyConvs && sessMeta.agyConvs[agyAcc.id]) || (!switchedAccount ? existingConvId : null))
             : null;
         // Start fresh conversation for this account only (never touch other accounts' agyConvs)
@@ -2590,7 +2632,7 @@ function executePrompt({ sessionId = null, jobId = null, prompt, images = [], mo
 
         let finalAgyPrompt = cliPrompt;
         if (needAgyBridge && priorForAgy.length > 0) {
-            const bridgeBlock = formatSessionHistoryBridge(priorForAgy);
+            const bridgeBlock = formatSessionHistoryBridge(priorForAgy, { pinFirstGoal: Boolean(agyRollover) });
             if (bridgeBlock) {
                 finalAgyPrompt = `${bridgeBlock}\n\n${cliPrompt}`;
             }
@@ -4807,6 +4849,10 @@ aiRouter.setQuotaProvider(getQuotaSummary);
 aiRouter.setProviderQuotaProvider(getProviderQuotas);
 
 module.exports = {
+    _formatSessionHistoryBridge: formatSessionHistoryBridge,
+    _takeContextRollover: takeContextRollover,
+    _noteSessionContext: noteSessionContext,
+    CTX_ROLLOVER_TOKENS,
     executePrompt: executePromptAudited,
     getDefaultModel,
     setDefaultModel,

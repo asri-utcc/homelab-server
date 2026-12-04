@@ -39,6 +39,17 @@ function loadRuns(days) {
             rows.push(r);
         }
     }
+    // งานที่รัน agy ตรงนอก dashboard (cron / คลิปรายวัน) — บันทึกโดย scripts/record-agy-usage.js
+    const ledger = process.env.USAGE_LEDGER_FILE || path.join(os.homedir(), '.gemini', 'usage-ledger.jsonl');
+    try {
+        for (const line of fs.readFileSync(ledger, 'utf8').split('\n')) {
+            if (!line) continue;
+            let r;
+            try { r = JSON.parse(line); } catch (_) { continue; }
+            if (!r.tokenUsage || (days && r.startedAt < since)) continue;
+            rows.push({ ...r, tokenUsage: { ...r.tokenUsage, source: `ledger:${r.source || 'script'}` } });
+        }
+    } catch (_) {}
     return rows;
 }
 

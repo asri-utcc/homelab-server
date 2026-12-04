@@ -21,6 +21,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import time
 import sys
 from typing import Any
 
@@ -36,6 +37,23 @@ VENV_PY = BASE_DIR / "venv" / "bin" / "python"
 STUDIO_JOB = BASE_DIR / "scripts" / "studio_job.py"
 MOTION_STUDIO_BIN = "/home/dev/.local/bin/motion-studio"
 AGY_BIN = os.environ.get("AGY_BIN", "/home/dev/.local/bin/agy")
+RECORD_USAGE_JS = "/home/dev/projects/lab-dashboard/scripts/record-agy-usage.js"
+
+
+def _run_agy_recorded(model: str, home: str | None, cmd: list, **kw):
+    """รัน agy แล้วบันทึก token ลง usage-ledger (ให้ cost model เห็นการใช้ของคลิปรายวัน) — บันทึกล้มไม่กระทบงานหลัก"""
+    started_ms = int(time.time() * 1000)
+    try:
+        return subprocess.run(cmd, **kw)
+    finally:
+        try:
+            args = ["node", RECORD_USAGE_JS, "--since", str(started_ms), "--model", model,
+                    "--source", "content", "--task", "content.topics"]
+            if home:
+                args += ["--home", home]
+            subprocess.run(args, timeout=15, capture_output=True)
+        except Exception:
+            pass
 PROFILES_DIR = Path("/home/dev/.agy-profiles")
 NOTIFY_TELEGRAM = "/home/dev/projects/notify-telegram.py"
 JOBS_DIR = Path("/home/dev/.gemini/outputs/video-studio/jobs")
@@ -1468,8 +1486,8 @@ def _run_agy_batch_topics(
         ]
         env = {**os.environ, "HOME": home} if home else dict(os.environ)
         try:
-            res = subprocess.run(
-                cmd,
+            res = _run_agy_recorded(
+                model, home, cmd,
                 cwd="/home/dev/projects",
                 env=env,
                 capture_output=True,
@@ -1694,8 +1712,8 @@ def pick_fresh_topic(
         ]
         env = {**os.environ, "HOME": home} if home else dict(os.environ)
         try:
-            res = subprocess.run(
-                cmd,
+            res = _run_agy_recorded(
+                model, home, cmd,
                 cwd="/home/dev/projects",
                 env=env,
                 capture_output=True,

@@ -23,6 +23,7 @@ const os = require('os');
 const crypto = require('crypto');
 const est = require('./difficulty-estimator');
 const quality = require('./router-quality');
+const costModel = require('./cost-model');
 
 const HOME_DIR = os.homedir();
 const AGY_BIN = process.env.AGY_BIN || path.join(HOME_DIR, '.local/bin/agy');
@@ -86,11 +87,12 @@ const TASK_PROFILES = Object.freeze({
     'video.style-learn': { type: 'analysis', tier: 'medium', label: 'โรงงานวิดีโอ · เรียนรู้สไตล์' },
     'video.revision': { type: 'chat', tier: 'medium', label: 'โรงงานวิดีโอ · แก้บทตามคำสั่ง' },
     'social.captions': { type: 'chat', tier: 'medium', label: 'โพสต์โซเชียล · แคปชัน/แฮชแท็ก' },   // ข้อความสาธารณะภาษาไทย
-    'content.topics': { type: 'chat', tier: 'medium', label: 'คลิปรายวัน · คิดหัวข้อ' },
+    // thrift: งานเบื้องหลังที่คนไม่ได้อ่านผลละเอียด → เลือกโมเดลที่ "ต้นทุนจริงต่องาน" ถูกสุดที่คุณภาพพอ (dynamic ตามโมเดลที่มีตอนนั้น)
+    'content.topics': { type: 'chat', tier: 'low', thrift: true, label: 'คลิปรายวัน · คิดหัวข้อ' },
     'content.research': { type: 'analysis', tier: 'medium', label: 'คลิปรายวัน · ตรวจข้อมูลหัวข้อ' },
-    'youtube.tuner': { type: 'analysis', tier: 'medium', label: 'YouTube Analytics · ปรับกลยุทธ์' },
-    'cron.health': { type: 'analysis', tier: 'medium', label: 'Cron · สืบสวนเหตุผิดปกติของเซิร์ฟเวอร์ (แจ้งเตือนจริง = สูง)' },
-    'cron.default': { type: 'analysis', tier: 'medium', label: 'งานอัตโนมัติทั่วไป' }
+    'youtube.tuner': { type: 'analysis', tier: 'medium', thrift: true, label: 'YouTube Analytics · ปรับกลยุทธ์' },
+    'cron.health': { type: 'analysis', tier: 'low', thrift: true, label: 'Cron · สืบสวนเหตุผิดปกติของเซิร์ฟเวอร์ (แจ้งเตือนจริง = สูง)' },
+    'cron.default': { type: 'analysis', tier: 'low', thrift: true, label: 'งานอัตโนมัติทั่วไป' }
 });
 const TASK_TIER_COMPLEXITY = { low: 25, medium: 50, high: 70, xhigh: 88 };
 
@@ -758,6 +760,8 @@ const CRITICAL_SURPLUS = -0.35;
 const FIVE_HOUR_CRITICAL_PCT = 8;
 const SURGE_TIME_FRAC = 0.1;     // เหลือเวลา < 10% ของรอบ
 const SURGE_MIN_PCT = 40;        // แต่ยังเหลือโควตา ≥ 40% → ใช้ให้หมดก่อนทิ้ง
+const WEEKLY_PACE_CONSERVE = 1.3; // ใช้รอบรายสัปดาห์เร็วกว่าเวลา 1.3 เท่า → ถนอม
+const WEEKLY_PACE_CRITICAL = 1.7; // เร็วกว่า 1.7 เท่า (และใช้ไปแล้ว ≥ 40%) → ประหยัดสุด
 
 function windowPace(name, w) {
     if (!w || typeof w.remainingPct !== 'number') return null;
@@ -797,6 +801,18 @@ function assessBudget(windows, cfg = getConfig()) {
         return 'normal';
     };
     const modes = paces.map(modeOf);
+    // อัตราการใช้รอบรายสัปดาห์: ใช้ไป / เวลาที่ผ่านไป — ใช้เร็วกว่าเวลาเกินเกณฑ์ → บังคับถนอม/ประหยัดสุด
+    // (เดิมดูแค่ surplus: เหลือ 23% ตอนผ่านไป 43% ของรอบ ได้แค่ "ถนอม" แล้วยังเลือก Carbon อยู่)
+    paces.forEach((p, i) => {
+        if (p.name !== 'weekly') return;
+        const used = 1 - p.remainingPct / 100;
+        const elapsed = Math.max(0.05, 1 - p.timeLeftFrac);
+        p.pace = Number((used / elapsed).toFixed(2));
+        const paceCritical = Number.isFinite(cfg && cfg.weeklyPaceCritical) ? cfg.weeklyPaceCritical : WEEKLY_PACE_CRITICAL;
+        const paceConserve = Number.isFinite(cfg && cfg.weeklyPaceConserve) ? cfg.weeklyPaceConserve : WEEKLY_PACE_CONSERVE;
+        if (used >= 0.4 && p.pace >= paceCritical) modes[i] = 'critical';
+        else if (used >= 0.25 && p.pace >= paceConserve && MODE_RANK[modes[i]] > MODE_RANK.conserve) modes[i] = 'conserve';
+    });
     // หน้าต่างที่เข้มงวดสุดเป็นตัวกำหนด ยกเว้นไม่มีใครเข้มงวด → ใช้หน้าต่างที่ใจกว้างสุด (boost/surge)
     let mode = modes.reduce((a, b) => (MODE_RANK[b] < MODE_RANK[a] ? b : a), 'normal');
     if (mode === 'normal') mode = modes.reduce((a, b) => (MODE_RANK[b] > MODE_RANK[a] ? b : a), 'normal');
@@ -898,23 +914,64 @@ function pickEffort(family, tier, mode) {
     return best;
 }
 
-function scoreCandidate({ family, effort, budget, qType, tier, sticky, load }) {
+// โหมดประหยัด "ลดความคาดหวัง" แทนการบังคับลด effort — เดิมบังคับ effort ต่ำแต่ไม่ลดเป้า
+// ทำให้ตระกูลถูก (Hydrogen-low) โดนโทษ "อ่อนเกินงาน" แล้ว Carbon ชนะทุกครั้งตอนที่ควรประหยัด
+const MODE_TARGET_RELAX = { surge: 0, boost: 0, normal: 0, conserve: 4, critical: 8, unknown: 2 };
+const PREMIUM_COST_RATIO = 1.6;     // ตระกูลที่ต้นทุนจริงต่องานแพงกว่าตัวถูกสุดที่ใช้ได้ ≥ 1.6 เท่า = premium
+const PREMIUM_MIN_COMPLEXITY = 70;  // premium ใช้ได้เต็มที่เฉพาะงานยาก ≥ 70 หรือระดับ xhigh
+const PREMIUM_PENALTY = 25;
+
+function familyCost(family) {
+    try {
+        return costModel.effectiveCost(family, activeFamilies()).cost;
+    } catch (_) {
+        return family.cost;
+    }
+}
+
+function scoreCandidate({ family, effort, budget, qType, tier, sticky, load, premium = false, complexity = null }) {
     const profile = getEconomyProfile();
     const q = family.q[qType] + (effort ? (EFFORT_Q[effort] ?? 0) : 0);
-    const target = tier === 'low' ? profile.lowTarget : TIER_TARGET_Q[tier];
+    const target = (tier === 'low' ? profile.lowTarget : TIER_TARGET_Q[tier]) - (MODE_TARGET_RELAX[budget.mode] || 0);
     const under = Math.max(0, target - q) * 4;                       // อ่อนเกินงาน → โทษหนัก
-    const costW = family.cost * (effort ? (EFFORT_COST[effort] ?? 1) : 1);
+    const costW = familyCost(family) * (effort ? (EFFORT_COST[effort] ?? 1) : 1);
     const over = Math.max(0, q - target) * 0.6 * costW * (MODE_THRIFT[budget.mode] || 1) * profile.thriftMult; // เกินงาน → เปลืองโควตา
     const costPenalty = costW * profile.costPenalty * (budget.mode === 'surge' ? 0.25 : 1);
     const budgetScore = budget.surplus * 30 + (budget.remainingPct < PRIMARY_THRESHOLD ? -15 : 0) + (MODE_SCORE_BONUS[budget.mode] || 0)
         + (budget.expiring || 0) * EXPIRING_WEIGHT;
     const loadScore = -4 * Math.min(4, load);
     const stickyScore = sticky ? 6 : 0;
-    const total = q * 0.5 + budgetScore + loadScore + stickyScore - under - over - costPenalty;
+    // premium (แพงกว่าตัวถูกสุดหลายเท่า) ใช้กับงานยากจริงเท่านั้น — งานทั่วไปโดนหักคะแนน (ยังเป็นตัวสำรองได้)
+    const premiumOk = tier === 'xhigh' || (Number(complexity) || 0) >= PREMIUM_MIN_COMPLEXITY;
+    const premiumPenalty = premium && !premiumOk ? PREMIUM_PENALTY * (budget.mode === 'critical' ? 2 : 1) : 0;
+    const total = q * 0.5 + budgetScore + loadScore + stickyScore - under - over - costPenalty - premiumPenalty;
     return {
         total: Number(total.toFixed(1)),
-        parts: { q, under: Number(under.toFixed(1)), over: Number(over.toFixed(1)), costPenalty: Number(costPenalty.toFixed(1)), budget: Number(budgetScore.toFixed(1)), load: loadScore, sticky: stickyScore }
+        parts: { q, under: Number(under.toFixed(1)), over: Number(over.toFixed(1)), costPenalty: Number(costPenalty.toFixed(1)), budget: Number(budgetScore.toFixed(1)), load: loadScore, sticky: stickyScore, ...(premiumPenalty ? { premium: -premiumPenalty } : {}) }
     };
+}
+
+/**
+ * ตระกูล premium (dynamic): ต้นทุนจริงต่องาน ≥ PREMIUM_COST_RATIO เท่าของตระกูลที่ถูกสุดในถังเดียวกัน
+ * ที่คุณภาพพอใช้ (q ≥ 80 สำหรับงานประเภทนี้) — Google เพิ่ม/ลดโมเดลเมื่อไรก็คำนวณใหม่เอง
+ */
+function premiumFamilies(qType) {
+    const fams = activeFamilies().filter((f) => !f.requires);
+    const byEngine = new Map();
+    for (const f of fams) {
+        const key = f.engine === 'agy' ? `agy:${agyPoolId(f.model || `${f.prefix}${(f.variants || [])[0] || ''}`)}` : f.engine;
+        const list = byEngine.get(key) || [];
+        list.push({ f, cost: familyCost(f), q: (f.q && f.q[qType]) || 0 });
+        byEngine.set(key, list);
+    }
+    const out = new Set();
+    for (const list of byEngine.values()) {
+        const capable = list.filter((x) => x.q >= 80);
+        if (capable.length < 2) continue;
+        const cheapest = Math.min(...capable.map((x) => x.cost));
+        for (const x of list) if (x.cost >= cheapest * PREMIUM_COST_RATIO) out.add(x.f.id);
+    }
+    return out;
 }
 
 /**
@@ -940,16 +997,29 @@ async function buildCandidates(cls, { hasImages = false, sessionAccount = null, 
         // Orchestrator แตกทีมในตัว (กิน ~20% ของรอบ 5 ชม.) → ต้องมีโควตาเหลือพอหลังหักต้นทุนงานนี้
         if (family.requires === 'parallel' && budget.remainingPct - orchestratorCostPct < cfg.crossTeamMinWorkerQuotaPct) return;
         if (modeOverride) budget = { ...budget, mode: modeOverride };
-        const effort = pickEffort(family, tier, budget.mode);
-        const model = family.model || `${family.prefix}${effort}`;
-        if (!modelUsable(model)) return;
-        const cand = { ...base, model, engine: family.engine };
-        if (isInCooldown(cand)) return;
-        const score = scoreCandidate({
-            family, effort, budget, qType, tier,
-            sticky: family.engine === 'agy' && sessionAccount && base.account === sessionAccount,
-            load: recentLoad(poolKey(cand))
-        });
+        // ลองทุก effort ที่ตระกูลนี้มี แล้วเก็บตัวที่คะแนนดีสุด (เดิมบังคับ effort ตามโหมด → ตระกูลถูกแพ้เพราะอ่อนเกินเป้า)
+        // Claude Code: effort ผูกกับระดับงาน/แท็ก (#ต่ำ→low … #สูงมาก→xhigh) ตามสัญญาเดิม → ไม่ค้นหา effort
+        const efforts = family.model ? [null]
+            : (family.engine === 'agy' && family.variants && family.variants.length ? family.variants : [pickEffort(family, tier, budget.mode)]);
+        let best = null;
+        // ข้าม effort ที่ registry จัดเป็น standby (มีตัวถูกกว่า+ฉลาดกว่า) ถ้ายังมี effort อื่นให้เลือก
+        const nonStandby = efforts.filter((eff) => !standbySet.has(family.model || `${family.prefix}${eff}`));
+        for (const eff of (nonStandby.length ? nonStandby : efforts)) {
+            const m = family.model || `${family.prefix}${eff}`;
+            if (!modelUsable(m)) continue;
+            const c = { ...base, model: m, engine: family.engine };
+            if (isInCooldown(c)) continue;
+            const sc = scoreCandidate({
+                family, effort: eff, budget, qType, tier,
+                sticky: family.engine === 'agy' && sessionAccount && base.account === sessionAccount,
+                load: recentLoad(poolKey(c)),
+                premium: premiumIds.has(family.id),
+                complexity: cls.complexity
+            });
+            if (!best || sc.total > best.score.total) best = { effort: eff, model: m, cand: c, score: sc };
+        }
+        if (!best) return;
+        const { effort, model, cand, score } = best;
         // เรียนรู้จากผลจริง: ตระกูลที่ล้ม/โดน 👎 บ่อยเกินเกณฑ์ → หักคะแนน
         const qPenalty = cfg.qualityLearning ? quality.penaltyFor(model) : 0;
         const total = Number((score.total - qPenalty).toFixed(1));
@@ -958,6 +1028,8 @@ async function buildCandidates(cls, { hasImages = false, sessionAccount = null, 
 
     // งานใหญ่ที่แบ่งได้จริง (ตัวคัดงานบอกว่าแยกอิสระได้ ≥ crossTeamMinSubtasks ส่วน) และไม่ใช่แค่ข้อความยืนยันสั้นๆ
     const bigParallel = isTeamShaped(cls, cfg) && (cls.complexity || 0) >= 70;
+    const premiumIds = premiumFamilies(qType);
+    const standbySet = standbyIds(qType);
     for (const family of activeFamilies()) {
         if (family.requires === 'parallel' && !bigParallel) continue;
         if (family.engine === 'agy') {
@@ -1540,7 +1612,11 @@ async function taskCandidates(task, { engines = ['agy'], tier = null, allowPaid 
     };
     const all = applyClaudeEffort(await buildCandidates(cls, { hasImages }), resolveClaudeEffortOverride(''));
     const allowed = Array.isArray(engines) && engines.length ? engines : ['agy'];
-    const candidates = all.filter((c) => !c.nativeTeam && (allowPaid || !c.paid) && allowed.includes(c.engine));
+    let candidates = all.filter((c) => !c.nativeTeam && (allowPaid || !c.paid) && allowed.includes(c.engine));
+    // งาน thrift (ไม่ได้ถูกยกระดับเป็น high/xhigh): เรียงตามต้นทุนจริงต่องาน ถูกสุดก่อน ในกลุ่มที่คุณภาพถึงเกณฑ์ขั้นต่ำ
+    if (prof.thrift && (useTier === 'low' || useTier === 'medium')) {
+        candidates = sortByRealCost(candidates, cls.type === 'quick' ? 'chat' : cls.type, getEconomyProfile(cfg).lowTarget - 4);
+    }
     if (candidates[0]) notePick(candidates[0]);
     logDecision({
         source: `task:${name}`,
@@ -1549,6 +1625,26 @@ async function taskCandidates(task, { engines = ['agy'], tier = null, allowPaid 
         decision: { routeKey: `${cls.type}:${useTier}`, classification: cls, chosen: candidates[0] || null, candidates }
     });
     return { task: name, label: prof.label, type: cls.type, tier: useTier, candidates };
+}
+
+/** เรียงผู้สมัครตามต้นทุนจริงต่องาน (cost model × effort) · ตัวที่คุณภาพต่ำกว่า minQ ไปท้ายคิว · ผู้สมัครแบบจ่ายเงินคงท้ายสุด */
+function sortByRealCost(cands, qType, minQ) {
+    const fams = new Map(activeFamilies().map((f) => [f.id, f]));
+    const costOf = (c) => {
+        const f = fams.get(c.family);
+        if (!f) return Infinity;
+        return familyCost(f) * (c.effort ? (EFFORT_COST[c.effort] ?? 1) : 1);
+    };
+    const qOf = (c) => {
+        const f = fams.get(c.family);
+        return f && f.q ? (f.q[qType] || 0) + (c.effort ? (EFFORT_Q[c.effort] ?? 0) : 0) : 0;
+    };
+    return [...cands].sort((a, b) =>
+        (Number(Boolean(a.paid)) - Number(Boolean(b.paid)))
+        || (Number(qOf(a) < minQ) - Number(qOf(b) < minQ))
+        || (Number((a.budget && a.budget.mode) === 'critical') - Number((b.budget && b.budget.mode) === 'critical'))
+        || (costOf(a) - costOf(b))
+        || ((b.score || 0) - (a.score || 0)));
 }
 
 /** รันงานข้อความล้วนผ่าน agy ตามลำดับผู้สมัครของงานนั้น (ใช้ในฝั่ง Node เช่น แก้บทวิดีโอ, แคปชันโซเชียล) */
@@ -1979,6 +2075,8 @@ module.exports = {
     AUTO_MODEL_ID,
     TASK_PROFILES,
     taskCandidates,
+    premiumFamilies,
+    sortByRealCost,
     runTaskText,
     runTaskJson,
     extractFirstJsonObject,

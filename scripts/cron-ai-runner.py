@@ -9,6 +9,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import urllib.request
 from datetime import datetime
 
@@ -65,7 +66,30 @@ def run_shell(cmd: str, timeout: int = 90) -> tuple[int, str]:
     return res.returncode, out
 
 
+RECORD_USAGE_JS = "/home/dev/projects/lab-dashboard/scripts/record-agy-usage.js"
+
+
+def record_agy_usage(started_ms: int, model: str, home: str | None) -> None:
+    """บันทึก token ของรอบ agy นี้ลง usage-ledger (ให้ cost model เห็นการใช้ของ cron) — ล้มก็ไม่กระทบงานหลัก"""
+    try:
+        args = ["node", RECORD_USAGE_JS, "--since", str(started_ms), "--model", model,
+                "--source", "cron", "--task", AI_TASK or "cron.default"]
+        if home:
+            args += ["--home", home]
+        subprocess.run(args, timeout=15, capture_output=True)
+    except Exception:
+        pass
+
+
 def run_agy(prompt: str, model: str, timeout: int = DEFAULT_TIMEOUT, home: str | None = None) -> str:
+    started_ms = int(time.time() * 1000)
+    try:
+        return _run_agy(prompt, model, timeout=timeout, home=home)
+    finally:
+        record_agy_usage(started_ms, model, home)
+
+
+def _run_agy(prompt: str, model: str, timeout: int = DEFAULT_TIMEOUT, home: str | None = None) -> str:
     cmd = [
         AGY_BIN,
         "-p",

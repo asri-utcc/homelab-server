@@ -4224,6 +4224,7 @@ body::before {
     <button type="button" id="btn-new-chat" class="btn desktop-only" title="เปิดห้องแชทใหม่ (Session ใหม่)">➕ แชทใหม่</button>
     <a href="/quota" class="btn desktop-only" style="text-decoration:none;" title="เปิดหน้า AI Quota Monitor (Gemini / Claude / DeepSeek)">📊 โควตา</a>
     <button type="button" id="btn-clear" class="btn btn--danger desktop-only" title="ล้างข้อความในห้องแชทนี้">🧹 ล้าง</button>
+    <a href="/" class="btn desktop-only" style="text-decoration:none;" title="กลับหน้าแดชบอร์ดหลัก">🏠 แดชบอร์ด</a>
     <a href="/#settings" class="btn btn--primary desktop-only" onclick="if(window.parent!==window){window.parent.postMessage({type:'open-settings'},'*');return false;}" title="ตั้งค่าทั้งหมด (Model, เสียงพูด, ความจำ, Cron, โควตา, Telegram)">⚙️ ตั้งค่า</a>
 
     <!-- Mobile-Only Action Controls -->
@@ -4234,6 +4235,7 @@ body::before {
         <span class="mob-model-btn__pct" id="mobile-trigger-model-quota">AUTO</span>
       </button>
       <button type="button" id="btn-new-chat-mobile" class="mob-icon-btn mob-icon-btn--accent" title="แชทใหม่">➕</button>
+      <a href="/" class="mob-icon-btn" style="text-decoration:none;" title="กลับหน้าแดชบอร์ดหลัก">🏠</a>
       <button type="button" id="btn-open-settings" class="mob-icon-btn" title="เครื่องมือ &amp; ตั้งค่าทั้งหมด">⚙️</button>
     </div>
   </div>

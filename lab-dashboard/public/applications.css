@@ -706,7 +706,9 @@ body {
     gap: 14px 8px;
   }
 
-  .app-card {
+  .app-card,
+  .apps-grid.is-list .app-card {
+    flex-direction: column;
     padding: 6px 4px;
     gap: 6px;
     background: transparent;
@@ -717,12 +719,15 @@ body {
     cursor: pointer;
   }
 
-  .app-card:hover {
+  .app-card:hover,
+  .apps-grid.is-list .app-card:hover {
     background: rgba(15, 23, 42, 0.45);
     border-color: transparent;
   }
 
-  .app-card__head {
+  .app-card__head,
+  .apps-grid.is-list .app-card__head {
+    flex: initial;
     flex-direction: column;
     align-items: center;
     gap: 7px;

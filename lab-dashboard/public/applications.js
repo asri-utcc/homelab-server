@@ -245,6 +245,16 @@
       card.appendChild(head);
       card.appendChild(desc);
       card.appendChild(foot);
+      card.addEventListener('click', (e) => {
+        if (window.innerWidth <= 640 && !e.target.closest('a, button')) {
+          const targetUrl = resolveAppUrl(app.url);
+          if (String(app.url || '').startsWith('http')) {
+            window.open(targetUrl, '_blank', 'noopener,noreferrer');
+          } else {
+            window.location.href = targetUrl;
+          }
+        }
+      });
       els.appsGrid.appendChild(card);
     }
   }

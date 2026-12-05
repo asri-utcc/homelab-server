@@ -4629,13 +4629,39 @@ function initCentralBrainSettingsUI(notify) {
         }
     };
 
+    const buildFallbackMetaFromAccounts = async () => {
+        try {
+            const res = await fetch('/api/ai-router/accounts');
+            if (!res.ok) return null;
+            const accData = await res.json();
+            const fams = (accData && accData.routes && Array.isArray(accData.routes.families)) ? accData.routes.families : [];
+            const workerModels = fams
+                .filter((f) => f.engine === 'agy' && f.id.startsWith('gemini-') && !f.id.includes('orchestrator'))
+                .map((f) => ({ id: f.id.replace(/^gemini-/, ''), familyId: f.id, label: f.label, cost: Number((f.cost || 1).toFixed(2)) }));
+            return {
+                accounts: (accData && accData.accounts) || [],
+                workerModels,
+                claudeEfforts: [
+                    { id: 'auto', label: '🧠 อัตโนมัติ (สมองกลางเลือกตามระดับงาน)' },
+                    { id: 'low', label: 'Low · เร็ว/ประหยัด' },
+                    { id: 'medium', label: 'Medium · สมดุล' },
+                    { id: 'high', label: 'High · คิดลึก' },
+                    { id: 'xhigh', label: 'XHigh · คิดลึกมาก' },
+                    { id: 'max', label: 'Max · สูงสุด (กินโควตาสุด)' }
+                ],
+                activeFamilies: fams
+            };
+        } catch (_) { return null; }
+    };
+
     const loadBrainConfig = async () => {
         try {
             const res = await fetch('/api/ai-router/config');
             if (!res.ok) throw new Error('HTTP ' + res.status);
             const d = await res.json();
             if (d && d.ok && d.config) {
-                if (d.meta) applyRouterMeta(d.meta, d.burnStatus);
+                const meta = d.meta || await buildFallbackMetaFromAccounts();
+                if (meta) applyRouterMeta(meta, d.burnStatus);
                 writeForm(d.config);
                 serverSnapshot = readForm();
                 updateVisuals();

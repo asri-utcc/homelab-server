@@ -2809,7 +2809,8 @@ const server = http.createServer(async (req, res) => {
                 ok: true,
                 config: aiRouter.getConfig(),
                 defaults: aiRouter.DEFAULT_CONFIG,
-                burnStatus: aiRouter.getBurnRateStatus()
+                burnStatus: aiRouter.getBurnRateStatus(),
+                meta: aiRouter.getRouterUiMeta()
             });
         }
         if (req.method === 'POST' && p === '/api/ai-router/config') {

@@ -158,4 +158,28 @@ test('takeContextRollover resets every engine conversation and only fires past t
     assert.match(src, /!useFreshAgy && !agyRollover && sessMeta/);
 });
 
+test('account balancing: sticky session on lower-quota account yields to healthier account and getRouterUiMeta is dynamic', async () => {
+    const r = require('../ai-router');
+    const reset = new Date(Date.now() + 3 * 24 * 3600_000).toISOString();
+    r.setQuotaProvider(async ({ accountId }) => ({
+        ok: true,
+        pools: [{
+            id: 'gemini',
+            remainingPct: accountId === 'g1' ? 21 : 28,
+            fiveHour: { remainingPct: 100, resetTime: new Date(Date.now() + 4 * 3600_000).toISOString() },
+            weekly: { remainingPct: accountId === 'g1' ? 21 : 28, resetTime: reset }
+        }]
+    }));
+    const cands = await r.buildCandidates({ tier: 'medium', type: 'code', complexity: 50 }, { sessionAccount: 'g1' });
+    const agyCands = cands.filter((c) => c.engine === 'agy' && c.model.startsWith('gemini-4-hydrogen'));
+    if (r.listAgyAccounts().filter((a) => a.ready).length >= 2) {
+        assert.equal(agyCands[0].account, 'g2', 'g2 (28%) should beat sticky g1 (21%)');
+    }
+    const meta = r.getRouterUiMeta();
+    assert.ok(Array.isArray(meta.accounts) && meta.accounts.length >= 1);
+    assert.ok(Array.isArray(meta.workerModels) && meta.workerModels.some((m) => m.id === 'hydrogen'));
+    assert.ok(Array.isArray(meta.claudeEfforts) && meta.claudeEfforts.some((e) => e.id === 'auto'));
+    assert.ok(meta.presets && meta.presets.balanced && meta.presets.economy && meta.presets.performance);
+});
+
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));

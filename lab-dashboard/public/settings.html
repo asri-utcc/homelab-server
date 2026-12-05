@@ -201,6 +201,9 @@
           <small>ทีม ≥75 (แบ่งได้ ≥2) · เดี่ยว+ตรวจ ≥60 · ผู้ลงมือระดับเต็ม · Worker Neon</small>
         </button>
       </div>
+      <div id="brain-dynamic-status" style="margin-top:12px;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,0.03);border:1px solid var(--border);font-size:12px;color:var(--ink-muted);">
+        กำลังตรวจจับบัญชี Google และโมเดลที่มีอยู่ในระบบ...
+      </div>
     </section>
 
     <section class="card">
@@ -587,16 +590,60 @@
     const elScaleTeam = document.getElementById('brain-scale-team');
     const elTierBar = document.getElementById('brain-tier-bar');
     const elStatusBadge = document.getElementById('brain-status-badge');
+    const elDynamicStatus = document.getElementById('brain-dynamic-status');
     const elTabBadge = document.getElementById('tab-brain-badge');
     const elDirtyHint = document.getElementById('brain-dirty-hint');
     const btnSave = document.getElementById('btn-brain-save');
     const btnReset = document.getElementById('btn-brain-reset');
     if (!elCtEnabled) return;
 
-    const PRESETS = {
+    let PRESETS = {
       economy: { crossTeamMinComplexity: 90, crossTeamMaxWorkers: 2, crossTeamWorkerDefaultModel: 'hydrogen', crossTeamMinSubtasks: 3, teamEstCostPct: 25, soloReviewEnabled: true, soloReviewMinComplexity: 70, executorStepDown: true, qualityLearning: true, crossTeamEnabled: true, crossTeamAllowNeonWorkers: false, crossTeamMaxReworkRounds: 1, crossTeamMinWorkerQuotaPct: 25, geminiUseWeeklyLimit: true, geminiWeeklySoftGate: true, fiveHourConservePct: 20, fiveHourCriticalPct: 10, economyMode: 'economy', continuationMaxComplexity: 65, burnAlertEnabled: true, burnAlertDropPct: 25, burnAlertWindowMin: 60 },
       balanced: { crossTeamMinComplexity: 85, crossTeamMaxWorkers: 3, crossTeamWorkerDefaultModel: 'hydrogen', crossTeamMinSubtasks: 3, teamEstCostPct: 25, soloReviewEnabled: true, soloReviewMinComplexity: 65, executorStepDown: true, qualityLearning: true, crossTeamEnabled: true, crossTeamAllowNeonWorkers: false, crossTeamMaxReworkRounds: 1, crossTeamMinWorkerQuotaPct: 20, geminiUseWeeklyLimit: true, geminiWeeklySoftGate: true, fiveHourConservePct: 15, fiveHourCriticalPct: 8, economyMode: 'balanced', continuationMaxComplexity: 74, burnAlertEnabled: true, burnAlertDropPct: 30, burnAlertWindowMin: 60 },
       performance: { crossTeamMinComplexity: 75, crossTeamMaxWorkers: 4, crossTeamWorkerDefaultModel: 'neon', crossTeamMinSubtasks: 2, teamEstCostPct: 25, soloReviewEnabled: true, soloReviewMinComplexity: 60, executorStepDown: false, qualityLearning: true, crossTeamEnabled: true, crossTeamAllowNeonWorkers: true, crossTeamMaxReworkRounds: 1, crossTeamMinWorkerQuotaPct: 10, geminiUseWeeklyLimit: true, geminiWeeklySoftGate: false, fiveHourConservePct: 12, fiveHourCriticalPct: 5, economyMode: 'performance', continuationMaxComplexity: 85, burnAlertEnabled: true, burnAlertDropPct: 40, burnAlertWindowMin: 60 }
+    };
+    const applyRouterMeta = (meta, burnStatus) => {
+      if (!meta) return;
+      if (meta.presets && typeof meta.presets === 'object') {
+        PRESETS = meta.presets;
+      }
+      if (Array.isArray(meta.workerModels) && meta.workerModels.length) {
+        const prev = elCtWorkerModel.value;
+        elCtWorkerModel.innerHTML = meta.workerModels.map((m) =>
+          `<option value="${escHtml(m.id)}">${escHtml(m.label)} (ต้นทุน ${escHtml(m.cost)}×)</option>`
+        ).join('');
+        if (meta.workerModels.some((m) => m.id === prev)) elCtWorkerModel.value = prev;
+      }
+      if (Array.isArray(meta.claudeEfforts) && meta.claudeEfforts.length) {
+        const prev = elClaudeEffort.value;
+        elClaudeEffort.innerHTML = meta.claudeEfforts.map((e) =>
+          `<option value="${escHtml(e.id)}">${escHtml(e.label)}</option>`
+        ).join('');
+        if (meta.claudeEfforts.some((e) => e.id === prev)) elClaudeEffort.value = prev;
+      }
+      if (Array.isArray(meta.economyModes) && meta.economyModes.length) {
+        const prev = elEconomy.value;
+        elEconomy.innerHTML = meta.economyModes.map((e) =>
+          `<option value="${escHtml(e.id)}">${escHtml(e.label)}</option>`
+        ).join('');
+        if (meta.economyModes.some((e) => e.id === prev)) elEconomy.value = prev;
+      }
+      if (elDynamicStatus) {
+        const accs = Array.isArray(meta.accounts) ? meta.accounts : [];
+        const readyAccs = accs.filter((a) => a.ready);
+        const accHtml = accs.length
+          ? accs.map((a) => `<span class="badge ${a.ready ? 'badge--ok' : 'badge--warn'}" style="margin-right:6px;">${escHtml(a.label)}${a.email ? ` (${escHtml(a.email)})` : ''} · ${a.ready ? 'พร้อม' : 'ยังไม่ล็อกอิน'}</span>`).join('')
+          : '<span class="badge badge--warn">ไม่พบบัญชี Google</span>';
+        const famCount = Array.isArray(meta.activeFamilies) ? meta.activeFamilies.length : 0;
+        const burnAlerts = Array.isArray(burnStatus) ? burnStatus.filter((b) => b.alert) : [];
+        const burnTxt = burnAlerts.length
+          ? ` · <span style="color:var(--amber);">⚠️ Burn Alert ${burnAlerts.length} จุด</span>`
+          : '';
+        elDynamicStatus.innerHTML = `<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between;">
+          <div><b>บัญชีที่ตรวจพบจริง (${readyAccs.length}/${accs.length} พร้อมบาลานซ์):</b> ${accHtml}</div>
+          <div>โมเดลที่เปิดใช้งาน: <b>${famCount}</b> ตระกูล${burnTxt}</div>
+        </div>`;
+      }
     };
     const ECON_LABELS = { economy: 'ประหยัด', balanced: 'สมดุล', performance: 'เน้นแรง' };
     let serverSnapshot = null;
@@ -684,8 +731,10 @@
       updateVisuals();
     };
 
+    const escHtml = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     fetch('/api/ai-router/config').then((r) => r.json()).then((d) => {
       if (d && d.ok && d.config) {
+        if (d.meta) applyRouterMeta(d.meta, d.burnStatus);
         writeForm(d.config);
         serverSnapshot = readForm();
         updateVisuals();
@@ -693,7 +742,6 @@
     }).catch(() => {});
 
     // 🎯 ระดับงานอัตโนมัติ (TASK_PROFILES จากเซิร์ฟเวอร์)
-    const escHtml = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     fetch('/api/ai-router/tasks').then((r) => r.json()).then((d) => {
       if (!d || !d.ok || !Array.isArray(d.tasks)) throw new Error('no tasks');
       taskDefs = d.tasks;

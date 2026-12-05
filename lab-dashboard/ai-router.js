@@ -71,6 +71,15 @@ const DEFAULT_CONFIG = Object.freeze({
 });
 
 const VALID_WORKER_MODELS = new Set(['hydrogen', 'flash', 'neon', 'argon']);
+function isValidWorkerModel(key) {
+    if (!key) return false;
+    if (VALID_WORKER_MODELS.has(key)) return true;
+    try {
+        return activeFamilies().some((f) => f.engine === 'agy' && !f.requires && f.id.replace(/^gemini-/, '') === key);
+    } catch (_) {
+        return false;
+    }
+}
 const VALID_ECONOMY_MODES = new Set(['economy', 'balanced', 'performance']);
 const VALID_CLAUDE_EFFORT_CFG = new Set(['auto', 'low', 'medium', 'high', 'xhigh', 'max']);
 
@@ -125,7 +134,7 @@ function sanitizeConfig(raw, base = DEFAULT_CONFIG) {
         crossTeamEnabled: src.crossTeamEnabled !== undefined ? Boolean(src.crossTeamEnabled) : Boolean(b.crossTeamEnabled),
         crossTeamMinComplexity: clampConfigInt(src.crossTeamMinComplexity !== undefined ? src.crossTeamMinComplexity : b.crossTeamMinComplexity, 40, 100, DEFAULT_CONFIG.crossTeamMinComplexity),
         crossTeamMaxWorkers: clampConfigInt(src.crossTeamMaxWorkers !== undefined ? src.crossTeamMaxWorkers : b.crossTeamMaxWorkers, 1, 6, DEFAULT_CONFIG.crossTeamMaxWorkers),
-        crossTeamWorkerDefaultModel: VALID_WORKER_MODELS.has(rawWorker) ? rawWorker : DEFAULT_CONFIG.crossTeamWorkerDefaultModel,
+        crossTeamWorkerDefaultModel: isValidWorkerModel(rawWorker) ? rawWorker : DEFAULT_CONFIG.crossTeamWorkerDefaultModel,
         crossTeamAllowNeonWorkers: src.crossTeamAllowNeonWorkers !== undefined ? Boolean(src.crossTeamAllowNeonWorkers) : Boolean(b.crossTeamAllowNeonWorkers),
         crossTeamMaxReworkRounds: clampConfigInt(src.crossTeamMaxReworkRounds !== undefined ? src.crossTeamMaxReworkRounds : b.crossTeamMaxReworkRounds, 0, 2, DEFAULT_CONFIG.crossTeamMaxReworkRounds),
         crossTeamMinWorkerQuotaPct: clampConfigInt(src.crossTeamMinWorkerQuotaPct !== undefined ? src.crossTeamMinWorkerQuotaPct : b.crossTeamMinWorkerQuotaPct, 5, 60, DEFAULT_CONFIG.crossTeamMinWorkerQuotaPct),
@@ -930,7 +939,7 @@ function familyCost(family) {
     }
 }
 
-function scoreCandidate({ family, effort, budget, qType, tier, sticky, load, premium = false, complexity = null }) {
+function scoreCandidate({ family, effort, budget, qType, tier, sticky, load, premium = false, complexity = null, quotaGap = 0 }) {
     const profile = getEconomyProfile();
     const q = family.q[qType] + (effort ? (EFFORT_Q[effort] ?? 0) : 0);
     const target = (tier === 'low' ? profile.lowTarget : TIER_TARGET_Q[tier]) - (MODE_TARGET_RELAX[budget.mode] || 0);
@@ -940,15 +949,22 @@ function scoreCandidate({ family, effort, budget, qType, tier, sticky, load, pre
     const costPenalty = costW * profile.costPenalty * (budget.mode === 'surge' ? 0.25 : 1);
     const budgetScore = budget.surplus * 30 + (budget.remainingPct < PRIMARY_THRESHOLD ? -15 : 0) + (MODE_SCORE_BONUS[budget.mode] || 0)
         + (budget.expiring || 0) * EXPIRING_WEIGHT;
+    const balanceScore = quotaGap > 0 ? -0.35 * quotaGap : 0; // บาลานซ์โควตาข้ามบัญชี: บัญชีที่เหลือน้อยกว่าบัญชีอื่นจะถูกลดคะแนน
     const loadScore = -4 * Math.min(4, load);
-    const stickyScore = sticky ? 6 : 0;
+    // sticky ช่วยรักษาบริบทเดิมเมื่อโควตาใกล้เคียงกัน แต่ถ้าบัญชีนี้ตามหลังบัญชีอื่น ≥5–10% หรือต่ำกว่าเกณฑ์ ให้ปล่อยสลับไปบัญชีที่เหลือเยอะกว่า
+    let stickyScore = 0;
+    if (sticky) {
+        if (budget.remainingPct < PRIMARY_THRESHOLD || quotaGap >= 10) stickyScore = 0;
+        else if (quotaGap >= 5) stickyScore = 2;
+        else stickyScore = 6;
+    }
     // premium (แพงกว่าตัวถูกสุดหลายเท่า) ใช้กับงานยากจริงเท่านั้น — งานทั่วไปโดนหักคะแนน (ยังเป็นตัวสำรองได้)
     const premiumOk = tier === 'xhigh' || (Number(complexity) || 0) >= PREMIUM_MIN_COMPLEXITY;
     const premiumPenalty = premium && !premiumOk ? PREMIUM_PENALTY * (budget.mode === 'critical' ? 2 : 1) : 0;
-    const total = q * 0.5 + budgetScore + loadScore + stickyScore - under - over - costPenalty - premiumPenalty;
+    const total = q * 0.5 + budgetScore + balanceScore + loadScore + stickyScore - under - over - costPenalty - premiumPenalty;
     return {
         total: Number(total.toFixed(1)),
-        parts: { q, under: Number(under.toFixed(1)), over: Number(over.toFixed(1)), costPenalty: Number(costPenalty.toFixed(1)), budget: Number(budgetScore.toFixed(1)), load: loadScore, sticky: stickyScore, ...(premiumPenalty ? { premium: -premiumPenalty } : {}) }
+        parts: { q, under: Number(under.toFixed(1)), over: Number(over.toFixed(1)), costPenalty: Number(costPenalty.toFixed(1)), budget: Number(budgetScore.toFixed(1)), ...(balanceScore ? { balance: Number(balanceScore.toFixed(1)) } : {}), load: loadScore, sticky: stickyScore, ...(premiumPenalty ? { premium: -premiumPenalty } : {}) }
     };
 }
 
@@ -992,12 +1008,27 @@ async function buildCandidates(cls, { hasImages = false, sessionAccount = null, 
 
     const cfg = getConfig();
     const orchestratorCostPct = quality.estimateCostPct('orchestrator', { teamRefPct: cfg.teamEstCostPct });
+    // คำนวณโควตาสูงสุดของแต่ละ pool ในบัญชีที่พร้อมใช้งาน เพื่อใช้บาลานซ์ระหว่างบัญชี (เช่น Google#1 vs Google#2)
+    const maxPoolPct = new Map();
+    for (const family of activeFamilies()) {
+        if (family.engine !== 'agy' || family.requires === 'parallel') continue;
+        const probeModel = family.model || `${family.prefix}${family.variants[0]}`;
+        const pid = agyPoolId(probeModel);
+        for (const acc of accounts) {
+            const b = agyPoolBudget(quotas[acc.id], probeModel);
+            if (!b || b.remainingPct <= MIN_THRESHOLD) continue;
+            const prev = maxPoolPct.get(pid) ?? 0;
+            if (b.remainingPct > prev) maxPoolPct.set(pid, b.remainingPct);
+        }
+    }
     const subs = [];
     const consider = (family, base, budget) => {
         if (!budget || budget.remainingPct <= MIN_THRESHOLD) return;
         // Orchestrator แตกทีมในตัว (กิน ~20% ของรอบ 5 ชม.) → ต้องมีโควตาเหลือพอหลังหักต้นทุนงานนี้
         if (family.requires === 'parallel' && budget.remainingPct - orchestratorCostPct < cfg.crossTeamMinWorkerQuotaPct) return;
         if (modeOverride) budget = { ...budget, mode: modeOverride };
+        const poolId = family.engine === 'agy' ? agyPoolId(family.model || `${family.prefix}${(family.variants || [])[0] || ''}`) : null;
+        const quotaGap = poolId && maxPoolPct.has(poolId) ? Math.max(0, maxPoolPct.get(poolId) - budget.remainingPct) : 0;
         // ลองทุก effort ที่ตระกูลนี้มี แล้วเก็บตัวที่คะแนนดีสุด (เดิมบังคับ effort ตามโหมด → ตระกูลถูกแพ้เพราะอ่อนเกินเป้า)
         // Claude Code: effort ผูกกับระดับงาน/แท็ก (#ต่ำ→low … #สูงมาก→xhigh) ตามสัญญาเดิม → ไม่ค้นหา effort
         const efforts = family.model ? [null]
@@ -1015,7 +1046,8 @@ async function buildCandidates(cls, { hasImages = false, sessionAccount = null, 
                 sticky: family.engine === 'agy' && sessionAccount && base.account === sessionAccount,
                 load: recentLoad(poolKey(c)),
                 premium: premiumIds.has(family.id),
-                complexity: cls.complexity
+                complexity: cls.complexity,
+                quotaGap
             });
             if (!best || sc.total > best.score.total) best = { effort: eff, model: m, cand: c, score: sc };
         }
@@ -2072,6 +2104,53 @@ async function calibrationReport(limit = 2000) {
     };
 }
 
+/**
+ * ข้อมูล metadata แบบไดนามิกสำหรับหน้า Settings ของสมองกลาง
+ */
+function getRouterUiMeta() {
+    const fams = activeFamilies();
+    const accounts = listAgyAccounts().map(({ id, label, email, ready, profile }) => ({ id, label, email, ready, profile }));
+    const workerModels = fams
+        .filter((f) => f.engine === 'agy' && !f.requires && f.id.startsWith('gemini-'))
+        .map((f) => {
+            const id = f.id.replace(/^gemini-/, '');
+            const cost = Number(familyCost(f).toFixed(2));
+            return { id, familyId: f.id, label: f.label, cost };
+        });
+    const effortLabels = {
+        auto: '🧠 อัตโนมัติ (สมองกลางเลือกตามระดับงาน)',
+        low: 'Low · เร็ว/ประหยัด',
+        medium: 'Medium · สมดุล',
+        high: 'High · คิดลึก',
+        xhigh: 'XHigh · คิดลึกมาก',
+        max: 'Max · สูงสุด (กินโควตาสุด)'
+    };
+    const claudeEfforts = ['auto', ...CLAUDE_CODE_EFFORTS].map((id) => ({ id, label: effortLabels[id] || id }));
+    const econDescriptions = {
+        economy: '🍃 ประหยัดเข้ม (เน้นโมเดลต้นทุนต่ำ)',
+        balanced: '⚖️ สมดุล (แนะนำ — ใช้ของแพงเฉพาะงานยากจริง)',
+        performance: '🚀 เน้นความฉลาด (พร้อมใช้รุ่นท็อปเร็วขึ้น)'
+    };
+    const economyModes = Object.keys(ECONOMY_PROFILES).map((id) => ({ id, label: econDescriptions[id] || id }));
+    const defaultWorker = workerModels.some((w) => w.id === DEFAULT_CONFIG.crossTeamWorkerDefaultModel)
+        ? DEFAULT_CONFIG.crossTeamWorkerDefaultModel
+        : (workerModels[0] ? workerModels[0].id : 'hydrogen');
+    const perfWorker = workerModels.some((w) => w.id === 'neon') ? 'neon' : defaultWorker;
+    const presets = {
+        economy: { ...DEFAULT_CONFIG, crossTeamMinComplexity: 90, crossTeamMaxWorkers: 2, crossTeamWorkerDefaultModel: defaultWorker, crossTeamMinSubtasks: 3, soloReviewMinComplexity: 70, executorStepDown: true, crossTeamAllowNeonWorkers: false, crossTeamMinWorkerQuotaPct: 25, fiveHourConservePct: 20, fiveHourCriticalPct: 10, economyMode: 'economy', continuationMaxComplexity: 65, burnAlertDropPct: 25 },
+        balanced: { ...DEFAULT_CONFIG, crossTeamWorkerDefaultModel: defaultWorker },
+        performance: { ...DEFAULT_CONFIG, crossTeamMinComplexity: 75, crossTeamMaxWorkers: 4, crossTeamWorkerDefaultModel: perfWorker, crossTeamMinSubtasks: 2, soloReviewMinComplexity: 60, executorStepDown: false, crossTeamAllowNeonWorkers: true, crossTeamMinWorkerQuotaPct: 10, geminiWeeklySoftGate: false, fiveHourConservePct: 12, fiveHourCriticalPct: 5, economyMode: 'performance', continuationMaxComplexity: 85, burnAlertDropPct: 40 }
+    };
+    return {
+        accounts,
+        workerModels,
+        claudeEfforts,
+        economyModes,
+        presets,
+        activeFamilies: fams.map((f) => ({ id: f.id, engine: f.engine, label: f.label, cost: Number(familyCost(f).toFixed(2)), requires: f.requires || null }))
+    };
+}
+
 module.exports = {
     AUTO_MODEL_ID,
     TASK_PROFILES,
@@ -2148,5 +2227,6 @@ module.exports = {
     isInCooldown,
     clearCooldowns,
     getCooldowns,
-    modelLabel
+    modelLabel,
+    getRouterUiMeta
 };

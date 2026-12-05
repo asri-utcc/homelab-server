@@ -4455,7 +4455,7 @@ function initCentralBrainSettingsUI(notify) {
     const btnReset = document.getElementById('btn-brain-reset');
     if (!elCtEnabled || !elCtMinRange || !elCtMinNum) return;
 
-    const PRESETS = {
+    let PRESETS = {
         economy: {
             crossTeamEnabled: true, crossTeamMinComplexity: 90, crossTeamMaxWorkers: 2,
             crossTeamMinSubtasks: 3, teamEstCostPct: 25, soloReviewEnabled: true, soloReviewMinComplexity: 70, executorStepDown: true, qualityLearning: true,
@@ -4592,12 +4592,33 @@ function initCentralBrainSettingsUI(notify) {
         updateVisuals();
     };
 
+    const applyRouterMeta = (meta) => {
+        if (!meta) return;
+        if (meta.presets && typeof meta.presets === 'object') PRESETS = meta.presets;
+        const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        if (elCtWorkerModel && Array.isArray(meta.workerModels) && meta.workerModels.length) {
+            const prev = elCtWorkerModel.value;
+            elCtWorkerModel.innerHTML = meta.workerModels.map((m) =>
+                `<option value="${esc(m.id)}">${esc(m.label)} (ต้นทุน ${esc(m.cost)}×)</option>`
+            ).join('');
+            if (meta.workerModels.some((m) => m.id === prev)) elCtWorkerModel.value = prev;
+        }
+        if (elClaudeEffort && Array.isArray(meta.claudeEfforts) && meta.claudeEfforts.length) {
+            const prev = elClaudeEffort.value;
+            elClaudeEffort.innerHTML = meta.claudeEfforts.map((e) =>
+                `<option value="${esc(e.id)}">${esc(e.label)}</option>`
+            ).join('');
+            if (meta.claudeEfforts.some((e) => e.id === prev)) elClaudeEffort.value = prev;
+        }
+    };
+
     const loadBrainConfig = async () => {
         try {
             const res = await fetch('/api/ai-router/config');
             if (!res.ok) throw new Error('HTTP ' + res.status);
             const d = await res.json();
             if (d && d.ok && d.config) {
+                if (d.meta) applyRouterMeta(d.meta);
                 writeForm(d.config);
                 serverSnapshot = readForm();
                 updateVisuals();

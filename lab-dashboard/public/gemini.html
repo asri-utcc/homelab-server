@@ -2339,6 +2339,25 @@ body::before {
   height: 100%; border-radius: 999px; transition: width 0.3s ease;
 }
 
+.model-card[data-acc] {
+  border-color: color-mix(in srgb, var(--acc) 55%, transparent);
+  border-left: 5px solid var(--acc);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--acc) 10%, transparent), rgba(10, 24, 38, 0.86) 55%);
+}
+.model-card[data-acc]:hover { border-color: var(--acc); }
+.model-card[data-acc].is-selected {
+  border-color: var(--acc);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--acc) 35%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--acc) 50%, transparent);
+}
+.model-acc-badge {
+  font-family: var(--mono); font-size: 10px; font-weight: 800; padding: 1px 7px; border-radius: 999px;
+  color: var(--acc); background: color-mix(in srgb, var(--acc) 16%, transparent);
+  border: 1px solid var(--acc); white-space: nowrap; flex-shrink: 0;
+}
+.model-quota-row { display: grid; grid-template-columns: 26px 1fr auto; align-items: center; gap: 8px; font-family: var(--mono); font-size: 10.5px; margin-top: 4px; }
+.model-quota-row__lbl { color: var(--ink-muted); font-weight: 700; }
+.model-quota-row__val { font-weight: 700; min-width: 74px; text-align: right; }
+.model-quota-row .model-quota-track { height: 6px; }
 .agy-hidden { display: none !important; }
 .agy-account-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 4px 0; }
 .agy-account-bar__label { font-family: var(--mono); font-size: 10.5px; color: var(--ink-muted); margin-right: 2px; }
@@ -6427,6 +6446,24 @@ body::before {
       });
     }
 
+    const ACC_COLORS = ['#38bdf8', '#f472b6', '#a3e635', '#fbbf24', '#c084fc', '#fb7185'];
+    function accColor(idx) { return ACC_COLORS[Math.max(0, idx) % ACC_COLORS.length]; }
+    function quotaRowsHtml(q) {
+      const row = (lbl, w) => {
+        const has = w && w.remainingPct !== null && w.remainingPct !== undefined;
+        const p = has ? w.remainingPct : 0;
+        const c = has ? thermalColor(p) : '#64748b';
+        const rst = has ? (fmtResetShort(w.resetTime) || '') : '';
+        return `<div class="model-quota-row">
+          <span class="model-quota-row__lbl">${lbl}</span>
+          <div class="model-quota-track"><div class="model-quota-fill" style="width:${has ? Math.max(2, p) : 0}%; background:${c}; box-shadow:0 0 8px ${c}66;"></div></div>
+          <span class="model-quota-row__val" style="color:${c};">${has ? p + '%' : '--'}${rst ? ` <span style="color:var(--ink-muted); font-weight:400;">· ${rst}</span>` : ''}</span>
+        </div>`;
+      };
+      const fh = q.fiveHour || (q.remainingPct !== null && !q.weekly ? { remainingPct: q.remainingPct, resetTime: q.resetTime } : null);
+      return row('5H', fh) + row('Wk', q.weekly);
+    }
+
     function renderModelPickerList() {
       if (!modelPickerGrid || !selModel) return;
       const curId = selModel.value;
@@ -6468,7 +6505,7 @@ body::before {
       const expanded = [];
       opts.forEach(m => {
         if (readyAccsAll.length > 1 && isAccountable(m.id)) {
-          readyAccsAll.forEach(a => expanded.push({ id: m.id, baseName: m.name, name: `${m.name} · ${a.label}`, acc: a.id, accLabel: a.label }));
+          readyAccsAll.forEach((a, ai) => expanded.push({ id: m.id, baseName: m.name, name: `${m.name} · ${a.label}`, acc: a.id, accLabel: a.label, accIdx: ai }));
         } else {
           expanded.push({ id: m.id, baseName: m.name, name: m.name, acc: '', accLabel: '' });
         }
@@ -6511,23 +6548,8 @@ body::before {
         const readyAccs = m.acc ? readyAccsAll.filter(a => a.id === m.acc) : [];
         const multiAcc = readyAccs.length > 0 && !q.isAuto && !q.isDeepSeek && !q.isClaudeSub;
         const chosenAcc = effChosen;
-        const quotaBlockHtml = multiAcc
-          ? readyAccs.map(a => {
-              const qa = getModelQuotaInfo(m.id, a.id);
-              const p = qa.remainingPct !== null ? qa.remainingPct : 100;
-              const w = qa.remainingPct !== null ? Math.max(2, p) : 0;
-              const c = qa.remainingPct !== null ? thermalColor(p) : '#64748b';
-              const mark = (chosenAcc === a.id) ? ' ✓' : '';
-              const txt = qa.remainingPct !== null ? `${a.label}${mark} · ${qa.remainingPct}%` : `${a.label}${mark} · --`;
-              return `<div class="model-quota-wrap">
-                <div class="model-quota-meta">
-                  <span style="color:${c}; font-weight:700;">${txt}</span>
-                  <span style="color:var(--ink-muted);">${fmtResetShort(qa.resetTime) || 'พร้อมใช้งาน'}</span>
-                </div>
-                <div class="model-quota-track"><div class="model-quota-fill" style="width:${w}%; background:${c}; box-shadow:0 0 8px ${c}66;"></div></div>
-              </div>`;
-            }).join('')
-          : `          <div class="model-quota-wrap">
+        const quotaBlockHtml = (q.isAuto || q.isDeepSeek || (q.isClaudeSub && !q.cwOk))
+          ? `          <div class="model-quota-wrap">
             <div class="model-quota-meta">
               <span style="color:${barCol}; font-weight:700;">${extraWindow}</span>
               <span style="color:var(--ink-muted);">${resetTxt || 'พร้อมใช้งาน'}</span>
@@ -6536,11 +6558,14 @@ body::before {
               <div class="model-quota-fill" style="width:${barWidth}%; background:${barCol}; box-shadow:0 0 8px ${barCol}66;"></div>
             </div>
           </div>
-`;
+`
+          : `<div class="model-quota-wrap">${quotaRowsHtml(q)}</div>`;
+        const accBadge = multiAcc ? `<span class="model-acc-badge">${m.accLabel}${effChosen === m.acc ? ' ✓' : ''}</span>` : '';
 
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = `model-card ${isSelected ? 'is-selected' : ''}`;
+        if (multiAcc) { btn.style.setProperty('--acc', accColor(m.accIdx)); btn.dataset.acc = m.acc; }
         btn.innerHTML = `
           <div class="model-card__top">
             <div class="model-card__icon" style="background:${vis.bg}; border-color:${vis.accent}44;">
@@ -6548,7 +6573,8 @@ body::before {
             </div>
             <div class="model-card__info">
               <div class="model-card__name-row">
-                <span class="model-card__name" title="${m.name}">${m.name}</span>
+                <span class="model-card__name" title="${m.name}">${m.acc ? m.baseName : m.name}</span>
+                ${accBadge}
                 ${isSelected ? '<span class="model-card__check">✓ ใช้งานอยู่</span>' : ''}
               </div>
               <div class="model-card__desc">

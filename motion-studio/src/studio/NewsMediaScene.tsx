@@ -12,7 +12,7 @@ import type { ResolvedStyleTokens, StudioScene } from './types';
  */
 
 const MEDIA_TOP = 228;
-const MEDIA_H = 608; // 1080 x 608 = 16:9
+const MEDIA_H = 700; // 1080 x 700 — taller panel so the photo fills more of the 9:16 frame
 
 function resolveSrc(src: string): string {
   return src.startsWith('http://') || src.startsWith('https://') || src.startsWith('/') ? src : staticFile(src);
@@ -88,7 +88,7 @@ export const NewsMediaScene: React.FC<{
 
   const facts = (scene.bullets || []).filter((b) => typeof b === 'string' && b.trim()).slice(0, 3);
   const titleLen = (scene.title || '').length;
-  const titleSize = titleLen > 34 ? 46 : titleLen > 24 ? 52 : 56;
+  const titleSize = titleLen > 34 ? 54 : titleLen > 24 ? 60 : 66;
   const subBadge =
     scene.badge && scene.badge !== label ? scene.badge : `ซีนข่าว ${String(sceneIndex + 1).padStart(2, '0')}`;
 
@@ -273,18 +273,17 @@ export const NewsMediaScene: React.FC<{
         }}
       />
 
-      {/* News Lower-Third Headline + Key Facts */}
+      {/* News Lower-Third Headline + Key Facts (fills the space between the photo and the subtitle bar) */}
       <div
         style={{
           position: 'absolute',
-          top: MEDIA_TOP + MEDIA_H + 34,
-          left: 50,
-          right: 50,
-          bottom: 485,
-          overflow: 'hidden',
+          top: MEDIA_TOP + MEDIA_H + 28,
+          left: 46,
+          right: 46,
+          bottom: 470,
           display: 'flex',
           flexDirection: 'column',
-          gap: 18,
+          gap: 14,
           opacity: textEnter,
           transform: `translateY(${interpolate(textEnter, [0, 1], [24, 0]).toFixed(2)}px)`,
         }}
@@ -294,7 +293,7 @@ export const NewsMediaScene: React.FC<{
             color: '#FFFFFF',
             fontSize: titleSize,
             fontWeight: 800,
-            lineHeight: 1.38,
+            lineHeight: 1.36,
             paddingTop: 4,
             textShadow: '0 4px 16px rgba(0,0,0,0.45)',
           }}
@@ -303,20 +302,11 @@ export const NewsMediaScene: React.FC<{
         </div>
 
         {scene.subtitle && (
-          <div
-            style={{
-              color: '#CBD5E1',
-              fontSize: 32,
-              fontWeight: 600,
-              lineHeight: 1.42,
-            }}
-          >
-            {scene.subtitle}
-          </div>
+          <div style={{ color: '#CBD5E1', fontSize: 34, fontWeight: 600, lineHeight: 1.4 }}>{scene.subtitle}</div>
         )}
 
         {facts.length > 0 && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 4 }}>
+          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 12, marginTop: 6, minHeight: 0 }}>
             {facts.map((f, i) => {
               const delayFrames = 12 + i * Math.max(10, Math.min(28, Math.round(durationFrames * 0.14)));
               const fe = spring({
@@ -324,26 +314,61 @@ export const NewsMediaScene: React.FC<{
                 fps,
                 config: { damping: 20, stiffness: 130 },
               });
+              // Narration is split evenly across the facts: the active card lights up and fills its progress bar.
+              const seg = Math.max(1, durationFrames / facts.length);
+              const active = Math.min(facts.length - 1, Math.floor(localFrame / seg));
+              const isActive = i === active;
+              const fill = isActive ? interpolate(localFrame - i * seg, [0, seg], [0, 100], { extrapolateRight: 'clamp' }) : i < active ? 100 : 0;
               return (
                 <div
                   key={i}
                   style={{
+                    flex: 1,
+                    position: 'relative',
+                    overflow: 'hidden',
                     display: 'flex',
-                    alignItems: 'flex-start',
-                    gap: 14,
-                    background: 'rgba(15, 23, 42, 0.72)',
-                    borderLeft: `6px solid ${regionColor}`,
-                    borderRadius: '0 12px 12px 0',
-                    padding: '10px 18px',
-                    color: '#F8FAFC',
-                    fontSize: 30,
-                    fontWeight: 600,
-                    lineHeight: 1.42,
+                    alignItems: 'center',
+                    gap: 18,
+                    background: isActive ? 'rgba(30, 41, 59, 0.92)' : 'rgba(15, 23, 42, 0.7)',
+                    border: `2px solid ${isActive ? regionColor : 'rgba(148, 163, 184, 0.18)'}`,
+                    borderRadius: 16,
+                    padding: '0 22px',
+                    color: isActive ? '#FFFFFF' : '#CBD5E1',
+                    fontSize: 33,
+                    fontWeight: 700,
+                    lineHeight: 1.38,
                     opacity: fe,
-                    transform: `translateX(${interpolate(fe, [0, 1], [-24, 0]).toFixed(2)}px)`,
+                    transform: `translateX(${interpolate(fe, [0, 1], [-30, 0]).toFixed(2)}px) scale(${isActive ? 1.015 : 1})`,
+                    boxShadow: isActive ? `0 10px 30px ${regionGlow}` : 'none',
                   }}
                 >
-                  <span>{f}</span>
+                  <div
+                    style={{
+                      flex: '0 0 auto',
+                      width: 52,
+                      height: 52,
+                      borderRadius: 26,
+                      background: isActive ? regionColor : 'rgba(100, 116, 139, 0.4)',
+                      color: '#FFFFFF',
+                      fontSize: 30,
+                      fontWeight: 800,
+                      lineHeight: '52px',
+                      textAlign: 'center',
+                    }}
+                  >
+                    {i + 1}
+                  </div>
+                  <span style={{ flex: 1 }}>{f}</span>
+                  <div
+                    style={{
+                      position: 'absolute',
+                      left: 0,
+                      bottom: 0,
+                      height: 5,
+                      width: `${fill.toFixed(1)}%`,
+                      background: `linear-gradient(90deg, ${regionColor}, #FACC15)`,
+                    }}
+                  />
                 </div>
               );
             })}

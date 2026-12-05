@@ -42,6 +42,7 @@ const socialPublishManager = require('./social-publish-manager');
 const agentHubManager = require('./agent-hub-manager');
 const doctorManager = require('./doctor-manager');
 const googleKeepManager = require('./google-keep-manager');
+const skillsManager = require('./skills-manager');
 const { createOverviewManager } = require('./overview-manager');
 const {
     createDashboardHubManager,
@@ -1984,6 +1985,9 @@ const server = http.createServer(async (req, res) => {
             return;
         }
         if (await googleKeepManager.handleRequest(req, res, url, { readJsonBody, sendJson, serveStatic })) {
+            return;
+        }
+        if (await skillsManager.handleRequest(req, res, url, { readJsonBody, sendJson, serveStatic })) {
             return;
         }
         if (p === '/lab-browser' || p === '/lab-browser/') {

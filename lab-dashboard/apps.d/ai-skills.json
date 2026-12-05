@@ -1,0 +1,22 @@
+{
+  "id": "ai-skills",
+  "label": "AI Skills (คลังสกิล AI)",
+  "emoji": "🧠",
+  "group": "AI & Media",
+  "url": "/skills",
+  "description": "คลังความสามารถของ AI บนเซิร์ฟเวอร์ (SKILL.md) — อธิบายความสามารถแต่ละสกิล เช่น frontend-design พร้อมเพิ่ม แก้ไข เปิด-ปิด และลบสกิล",
+  "version": "1.0.0",
+  "embed": true,
+  "family": false,
+  "entryPoints": [
+    { "label": "AI Skills UI", "url": "/skills", "type": "ui" },
+    { "label": "Skills Catalog API", "url": "/api/skills", "type": "api" }
+  ],
+  "functions": [
+    { "name": "List Skills", "description": "ดึงรายการสกิลทั้งหมดบนเซิร์ฟเวอร์", "endpoint": "/api/skills", "method": "GET" },
+    { "name": "Create Skill", "description": "สร้างสกิลใหม่ (SKILL.md)", "endpoint": "/api/skills/create", "method": "POST" },
+    { "name": "Update Skill", "description": "แก้ไขคำสั่งและคำอธิบายสกิล", "endpoint": "/api/skills/update", "method": "POST" },
+    { "name": "Toggle Skill", "description": "เปิดหรือปิดสกิลชั่วคราว", "endpoint": "/api/skills/toggle", "method": "POST" },
+    { "name": "Delete Skill", "description": "ลบสกิลที่ผู้ใช้สร้าง", "endpoint": "/api/skills/delete", "method": "POST" }
+  ]
+}

@@ -21,6 +21,7 @@
         { id: 'cron', label: 'Cron อัตโนมัติ', icon: 'activity', emoji: '⏰', url: '/cron', group: 'System', embed: true, family: false },
         { id: 'quota', label: 'AI Quota', icon: 'activity', emoji: '📊', url: '/quota', group: 'AI & Media', embed: true, family: false },
         { id: 'ai-gateway', label: 'AI Gateway (API Keys · เกตเวย์)', icon: 'shield', emoji: '🔑', url: '/gateway/', group: 'AI & Media', embed: true, family: false },
+        { id: 'ai-skills', label: 'AI Skills (คลังสกิล AI)', icon: 'auto', emoji: '🧠', url: '/skills', group: 'AI & Media', embed: true, family: false },
     ];
 
     const FALLBACK_CORE_APPS = [
@@ -64,6 +65,7 @@
         'cron': '⏰',
         'quota': '📊',
         'ai-gateway': '🔑',
+        'ai-skills': '🧠',
         'wireguard': '🔐',
         'emqx': '📡',
         'cockpit': '🖥️',

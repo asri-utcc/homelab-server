@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Skills — คลังความสามารถของ AI บนเซิร์ฟเวอร์</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/skills.css?v=20261205-sk1" />
+  <link rel="stylesheet" href="/launcher-bar.css?v=20261205-ss1" />
+  <script src="/launcher-bar.js?v=20261205-ss1" defer></script>
+  <script src="/skills.js?v=20261205-sk1" defer></script>
+</head>
+<body>
+  <main class="skills-shell">
+    <header class="skills-hero">
+      <div class="skills-hero__main">
+        <div class="skills-hero__badge-row">
+          <div class="skills-hero__icon" aria-hidden="true">🧠</div>
+          <div>
+            <h1 class="skills-hero__title">AI Skills บนเซิร์ฟเวอร์</h1>
+            <p class="skills-hero__sub">
+              คลังคู่มือความสามารถเฉพาะทาง (<code>SKILL.md</code>) ที่ AI จะเปิดอ่านและใช้งานให้อัตโนมัติเมื่อคุณสั่งงานที่ตรงกับเรื่องนั้นๆ
+            </p>
+          </div>
+        </div>
+        <div class="skills-explainer" role="note">
+          <strong>ทำงานอย่างไร:</strong> เมื่อคุณพิมพ์คำสั่ง เช่น <em>"ออกแบบหน้าเว็บใหม่"</em> AI จะโหลดสกิล <code>frontend-design</code> มาใช้ทันที หรือถ้าสั่ง <em>"ทำคลิปวิดีโอ"</em> ก็จะใช้ <code>motion-video-studio</code> คุณสามารถดูรายละเอียด เพิ่มสกิลใหม่ แก้ไข หรือปิดชั่วคราวได้ที่หน้านี้
+        </div>
+      </div>
+      <div class="skills-hero__actions">
+        <button type="button" class="btn" id="refreshSkillsBtn" title="สแกนโฟลเดอร์สกิลใหม่">↻ สแกนใหม่</button>
+        <button type="button" class="btn btn--primary" id="openCreateBtn">+ เพิ่มสกิลใหม่</button>
+        <a href="/" class="btn">← หน้าหลัก</a>
+      </div>
+    </header>
+
+    <section class="skills-stats" aria-label="สรุปจำนวนสกิล">
+      <button type="button" class="stat-tile is-active" data-quick="all">
+        <span class="stat-tile__label">สกิลทั้งหมด</span>
+        <span class="stat-tile__val stat-tile__val--sky" id="statTotal">–</span>
+      </button>
+      <button type="button" class="stat-tile" data-quick="enabled">
+        <span class="stat-tile__label">เปิดใช้งานอยู่</span>
+        <span class="stat-tile__val stat-tile__val--emerald" id="statEnabled">–</span>
+      </button>
+      <button type="button" class="stat-tile" data-quick="editable">
+        <span class="stat-tile__label">ปรับแต่ง/เพิ่มลดได้</span>
+        <span class="stat-tile__val" id="statEditable">–</span>
+      </button>
+      <button type="button" class="stat-tile" data-quick="disabled">
+        <span class="stat-tile__label">ปิดชั่วคราว</span>
+        <span class="stat-tile__val stat-tile__val--amber" id="statDisabled">–</span>
+      </button>
+      <button type="button" class="stat-tile" data-quick="builtin">
+        <span class="stat-tile__label">Builtin ระบบ</span>
+        <span class="stat-tile__val" id="statBuiltin">–</span>
+      </button>
+    </section>
+
+    <section class="skills-toolbar" aria-label="ค้นหาและกรองสกิล">
+      <div class="search-box">
+        <span class="search-box__icon" aria-hidden="true">🔎</span>
+        <input
+          type="search"
+          id="skillSearchInput"
+          class="search-box__input"
+          placeholder="ค้นหาชื่อสกิล, คำอธิบาย, หรือคำสั่ง เช่น frontend, video, pdf..."
+          autocomplete="off"
+        />
+        <kbd class="search-box__kbd">/</kbd>
+      </div>
+
+      <select id="sourceSelect" class="filter-select" aria-label="กรองตามแหล่งเก็บสกิล">
+        <option value="all">แหล่งที่มา: ทั้งหมด</option>
+        <option value="config">Global Config (เช่น frontend-design)</option>
+        <option value="server">Server Skills (antigravity-cli)</option>
+        <option value="builtin">Builtin System (อ่านอย่างเดียว)</option>
+      </select>
+    </section>
+
+    <nav class="cat-tabs" id="categoryTabs" aria-label="หมวดหมู่สกิล">
+      <button type="button" class="cat-tab is-active" data-cat="all">ทั้งหมด</button>
+      <button type="button" class="cat-tab" data-cat="design">🎨 ดีไซน์ &amp; UI</button>
+      <button type="button" class="cat-tab" data-cat="media">🎬 AI &amp; สื่อ/วิดีโอ</button>
+      <button type="button" class="cat-tab" data-cat="system">🛰️ ระบบ &amp; DevOps</button>
+      <button type="button" class="cat-tab" data-cat="data">📄 ข้อมูล &amp; เอกสาร</button>
+      <button type="button" class="cat-tab" data-cat="smarthome">⚡ Smart Home</button>
+    </nav>
+
+    <section class="skills-grid" id="skillsGrid" aria-live="polite"></section>
+  </main>
+
+  <!-- Skill Inspector & Editor Modal -->
+  <div class="modal-backdrop" id="detailModal" role="dialog" aria-modal="true" aria-labelledby="detailTitle">
+    <div class="modal modal--wide">
+      <div class="modal__head">
+        <div class="modal__title-group">
+          <span class="modal__emoji" id="detailIcon">🧠</span>
+          <div>
+            <h2 class="modal__title" id="detailTitle">รายละเอียดสกิล</h2>
+            <div class="modal__meta" id="detailMeta"></div>
+          </div>
+        </div>
+        <button type="button" class="modal__close" id="closeDetailBtn" aria-label="ปิดหน้าต่าง">✕</button>
+      </div>
+
+      <div class="detail-overview" id="detailOverview">
+        <p class="detail-summary" id="detailSummaryTh"></p>
+        <div class="detail-trigger" id="detailTriggerWrap" hidden>
+          <strong>เงื่อนไขที่ AI เรียกใช้:</strong> <span id="detailTrigger"></span>
+        </div>
+        <div class="detail-examples" id="detailExamplesWrap" hidden>
+          <strong>ตัวอย่างคำสั่ง (คลิกเพื่อคัดลอก):</strong>
+          <div class="example-chips" id="detailExamples"></div>
+        </div>
+        <div class="detail-path-row">
+          <code class="path-code" id="detailPath"></code>
+          <span class="extra-files" id="detailExtraFiles"></span>
+        </div>
+      </div>
+
+      <div class="modal-tabs" role="tablist">
+        <button type="button" class="modal-tab is-active" data-tab="view" role="tab">เนื้อหา SKILL.md</button>
+        <button type="button" class="modal-tab" data-tab="edit" id="editTabBtn" role="tab">แก้ไขไฟล์ SKILL.md</button>
+      </div>
+
+      <div class="tab-panel" id="tabViewPanel">
+        <pre class="md-viewer" id="detailRawViewer"></pre>
+      </div>
+
+      <div class="tab-panel" id="tabEditPanel" hidden>
+        <label class="field-label" for="editRawTextarea">แก้ไขเนื้อหา Markdown (รวม YAML Frontmatter ด้านบน)</label>
+        <textarea id="editRawTextarea" class="code-textarea" rows="16" spellcheck="false"></textarea>
+        <div class="edit-actions">
+          <span class="status-msg" id="editStatusMsg"></span>
+          <button type="button" class="btn btn--primary" id="saveEditBtn">บันทึกการเปลี่ยนแปลง</button>
+        </div>
+      </div>
+
+      <div class="modal__foot" id="detailFooter">
+        <div class="modal__foot-left">
+          <button type="button" class="btn" id="toggleSkillBtn">ปิดชั่วคราว</button>
+        </div>
+        <button type="button" class="btn btn--danger" id="deleteSkillBtn">ลบสกิลนี้</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Create Skill Modal -->
+  <div class="modal-backdrop" id="createModal" role="dialog" aria-modal="true" aria-labelledby="createTitle">
+    <div class="modal">
+      <div class="modal__head">
+        <div>
+          <h2 class="modal__title" id="createTitle">เพิ่มสกิลใหม่ให้ AI</h2>
+          <p class="modal__sub">สร้างไฟล์ <code>SKILL.md</code> เพื่อให้ AI เรียนรู้ขั้นตอนหรือความสามารถใหม่ๆ</p>
+        </div>
+        <button type="button" class="modal__close" id="closeCreateBtn" aria-label="ปิดหน้าต่าง">✕</button>
+      </div>
+
+      <form id="createSkillForm" class="create-form">
+        <div class="form-row">
+          <div class="form-field">
+            <label class="field-label" for="newSkillId">รหัสสกิล (Skill ID / ชื่อโฟลเดอร์)</label>
+            <input type="text" id="newSkillId" class="text-input mono" placeholder="เช่น line-notify-helper" pattern="[a-z0-9][a-z0-9_-]{1,63}" required />
+            <small class="field-hint">ตัวพิมพ์เล็ก ตัวเลข ขีดกลาง (-) หรือขีดล่าง (_) เท่านั้น</small>
+          </div>
+          <div class="form-field">
+            <label class="field-label" for="newSkillSource">ตำแหน่งจัดเก็บ</label>
+            <select id="newSkillSource" class="filter-select">
+              <option value="server">Server Skills (antigravity-cli/skills)</option>
+              <option value="config">Global Config (config/skills)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-field">
+          <label class="field-label" for="newSkillName">ชื่อสกิล (Name)</label>
+          <input type="text" id="newSkillName" class="text-input" placeholder="เช่น line-notify-helper" />
+        </div>
+
+        <div class="form-field">
+          <label class="field-label" for="newSkillDesc">คำอธิบายและเงื่อนไขการเรียกใช้ (Description)</label>
+          <textarea id="newSkillDesc" class="text-input" rows="2" placeholder="อธิบายให้ AI รู้ว่าสกิลนี้ทำอะไร และควรเปิดใช้เมื่อผู้ใช้ถามหรือสั่งเรื่องใด" required></textarea>
+        </div>
+
+        <div class="form-field">
+          <label class="field-label" for="newSkillBody">คู่มือและขั้นตอนการทำงาน (Markdown Instructions)</label>
+          <textarea id="newSkillBody" class="code-textarea" rows="10" spellcheck="false"></textarea>
+        </div>
+
+        <div class="edit-actions">
+          <span class="status-msg" id="createStatusMsg"></span>
+          <button type="button" class="btn" id="cancelCreateBtn">ยกเลิก</button>
+          <button type="submit" class="btn btn--primary" id="submitCreateBtn">สร้างสกิล</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="toast" id="toastEl" role="status" aria-live="polite"></div>
+</body>
+</html>

@@ -3,22 +3,22 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Asri Homelab — Public Edge &amp; AI Studio</title>
-<meta name="description" content="ประตูหน้าบ้านฝั่งสาธารณะของ Asri Homelab — ทางเข้า AI Gateway API สำหรับผู้ได้รับเชิญ, ระบบเชื่อมต่อส่วนตัว WireGuard และสตูดิโอคอนเทนต์ ย่อโลกมายำ">
-<meta name="theme-color" content="#070b14">
+<title>Asri Homelab — Private AI Infrastructure &amp; Digital Studio</title>
+<meta name="description" content="ประตูหน้าบ้านของ Asri Homelab — โครงสร้างพื้นฐาน AI Gateway มาตรฐานสากล, ระบบเครือข่ายส่วนตัว Zero-Trust WireGuard และสตูดิโอคอนเทนต์อัตโนมัติ ย่อโลกมายำ">
+<meta name="theme-color" content="#050811">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=IBM+Plex+Sans+Thai:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230b1324'/%3E%3Ccircle cx='32' cy='32' r='20' fill='none' stroke='%2338bdf8' stroke-width='2.5' stroke-dasharray='8 5'/%3E%3Ccircle cx='32' cy='32' r='8' fill='%2338bdf8'/%3E%3Ccircle cx='49' cy='19' r='4' fill='%23f59e0b'/%3E%3C/svg%3E">
 <style>
 :root {
-  --abyss: #070b14;
-  --abyss-soft: #0b1120;
-  --hull: #0f172a;
-  --hull-hi: #131e36;
-  --seam: #1e2d4a;
-  --seam-hi: #2d446e;
-  --snow: #eef2ff;
+  --void: #050811;
+  --abyss: #070c18;
+  --hull: #0c1427;
+  --hull-hi: #111c36;
+  --seam: #1a2844;
+  --seam-hi: #2b426d;
+  --snow: #f1f5f9;
   --slate: #94a3b8;
   --dim: #64748b;
   --signal: #38bdf8;
@@ -33,17 +33,36 @@
 }
 
 *, *::before, *::after { box-sizing: border-box; }
-html { scroll-behavior: smooth; background: var(--abyss); color: var(--snow); }
+html { scroll-behavior: smooth; background: var(--void); color: var(--snow); }
 body {
   margin: 0;
-  font: 16px/1.65 var(--font-body);
-  background:
-    radial-gradient(900px 500px at 14% -6%, rgba(56, 189, 248, 0.13), transparent 65%),
-    radial-gradient(760px 460px at 88% 12%, rgba(245, 158, 11, 0.09), transparent 62%),
-    var(--abyss);
+  font: 16px/1.68 var(--font-body);
+  background: var(--void);
   color: var(--snow);
   overflow-x: hidden;
   min-height: 100vh;
+  position: relative;
+}
+
+/* Ambient Background Mesh & Particle Canvas */
+#ambientCanvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0.72;
+}
+.ambient-glow {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(960px 540px at 12% -8%, rgba(56, 189, 248, 0.14), transparent 62%),
+    radial-gradient(820px 500px at 88% 10%, rgba(245, 158, 11, 0.09), transparent 60%),
+    radial-gradient(700px 450px at 50% 95%, rgba(16, 185, 129, 0.06), transparent 65%);
 }
 
 a { color: inherit; text-decoration: none; }
@@ -51,7 +70,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
 :focus-visible { outline: 2px solid var(--signal); outline-offset: 3px; }
 
 .shell {
-  max-width: 1180px;
+  position: relative;
+  z-index: 2;
+  max-width: 1200px;
   margin: 0 auto;
   padding: 0 24px;
 }
@@ -60,18 +81,18 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .topbar {
   position: sticky;
   top: 0;
-  z-index: 30;
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  background: rgba(7, 11, 20, 0.78);
-  border-bottom: 1px solid rgba(30, 45, 74, 0.75);
+  z-index: 40;
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  background: rgba(5, 8, 17, 0.76);
+  border-bottom: 1px solid rgba(26, 40, 68, 0.8);
 }
 .topbar-inner {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  height: 68px;
+  height: 70px;
 }
 .brand {
   display: inline-flex;
@@ -83,60 +104,62 @@ button { font: inherit; color: inherit; cursor: pointer; }
   letter-spacing: 0.02em;
 }
 .brand-mark {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  background: linear-gradient(145deg, #10203b, #091224);
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  background: linear-gradient(145deg, #102242, #081020);
   border: 1px solid var(--seam-hi);
   display: grid;
   place-items: center;
   position: relative;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 0 20px rgba(56, 189, 248, 0.15);
 }
 .brand-mark svg { width: 22px; height: 22px; }
 .brand-sub {
-  font-family: var(--font-body);
-  font-size: 12px;
+  font-family: var(--font-mono);
+  font-size: 11px;
   font-weight: 400;
-  color: var(--slate);
+  color: var(--signal);
   display: block;
-  line-height: 1.1;
+  line-height: 1.15;
+  letter-spacing: 0.04em;
 }
 
 .topnav {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 .topnav a {
   padding: 7px 13px;
-  border-radius: 8px;
+  border-radius: 9px;
   font-size: 14px;
+  font-weight: 500;
   color: var(--slate);
-  transition: color 0.18s ease, background-color 0.18s ease;
+  transition: color 0.18s ease, background-color 0.18s ease, border-color 0.18s ease;
 }
 .topnav a:hover {
   color: var(--snow);
-  background: rgba(30, 45, 74, 0.45);
+  background: rgba(26, 40, 68, 0.55);
 }
 .topnav .nav-docs {
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.16), rgba(2, 132, 199, 0.12));
+  border: 1px solid rgba(56, 189, 248, 0.42);
   color: var(--snow);
-  background: rgba(56, 189, 248, 0.12);
-  border: 1px solid rgba(56, 189, 248, 0.35);
-  font-weight: 500;
+  font-weight: 600;
 }
 .topnav .nav-docs:hover {
-  background: rgba(56, 189, 248, 0.2);
+  background: rgba(56, 189, 248, 0.25);
   border-color: var(--signal);
 }
 
-/* ── Hero Stage ── */
+/* ── Hero Section ── */
 .hero {
-  padding: 56px 0 44px;
   display: grid;
-  grid-template-columns: minmax(0, 1.12fr) minmax(320px, 0.88fr);
-  gap: 40px;
+  grid-template-columns: 1.15fr 0.85fr;
+  gap: 44px;
   align-items: center;
+  padding: 58px 0 48px;
 }
 .status-pill {
   display: inline-flex;
@@ -144,11 +167,13 @@ button { font: inherit; color: inherit; cursor: pointer; }
   gap: 10px;
   padding: 6px 14px;
   border-radius: 999px;
-  background: rgba(15, 23, 42, 0.88);
-  border: 1px solid var(--seam);
+  background: rgba(12, 20, 39, 0.88);
+  border: 1px solid var(--seam-hi);
   font-size: 13px;
-  color: var(--slate);
+  font-weight: 500;
+  color: var(--snow);
   margin-bottom: 20px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
 }
 .pulse-dot {
   width: 9px;
@@ -156,113 +181,166 @@ button { font: inherit; color: inherit; cursor: pointer; }
   border-radius: 50%;
   background: var(--jade);
   box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.65);
-  animation: beacon 2.4s infinite;
+  animation: pulseRing 2.2s infinite;
 }
 .pulse-dot.offline {
   background: var(--amber);
   animation: none;
 }
-@keyframes beacon {
-  0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.65); }
+@keyframes pulseRing {
+  0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); }
   70% { box-shadow: 0 0 0 9px rgba(16, 185, 129, 0); }
   100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
 }
 
 .hero h1 {
-  font-family: var(--font-display);
-  font-size: clamp(32px, 4.6vw, 52px);
-  line-height: 1.13;
   margin: 0 0 18px;
-  letter-spacing: -0.01em;
+  font-family: var(--font-display);
+  font-size: clamp(32px, 4.3vw, 52px);
+  line-height: 1.16;
   font-weight: 700;
+  letter-spacing: -0.015em;
+  background: linear-gradient(180deg, #ffffff 10%, #cbd5e1 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 .hero-lead {
+  margin: 0 0 28px;
   font-size: 17px;
   color: var(--slate);
-  max-width: 58ch;
-  margin: 0 0 28px;
+  max-width: 60ch;
 }
+.hero-lead b { color: var(--snow); font-weight: 600; }
 
 .hero-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
-  align-items: center;
+  margin-bottom: 30px;
 }
 .btn-primary {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  justify-content: center;
+  gap: 9px;
   padding: 13px 22px;
-  border-radius: 11px;
-  background: linear-gradient(135deg, var(--signal), var(--signal-deep));
-  color: #04101d;
+  border-radius: 12px;
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  background: linear-gradient(135deg, #0ea5e9, #0284c7);
+  color: #ffffff;
   font-weight: 600;
   font-size: 15px;
-  border: 0;
-  box-shadow: 0 10px 28px -8px rgba(56, 189, 248, 0.55);
-  transition: transform 0.16s ease, box-shadow 0.16s ease;
+  box-shadow: 0 10px 30px rgba(14, 165, 233, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
+  position: relative;
+  overflow: hidden;
 }
+.btn-primary::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -120%;
+  width: 60%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.28), transparent);
+  transform: skewX(-22deg);
+  transition: left 0.55s ease;
+}
+.btn-primary:hover::after { left: 160%; }
 .btn-primary:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 14px 32px -6px rgba(56, 189, 248, 0.7);
+  transform: translateY(-2px);
+  box-shadow: 0 14px 36px rgba(14, 165, 233, 0.38);
+  filter: brightness(1.06);
 }
 .btn-secondary {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  padding: 12px 20px;
-  border-radius: 11px;
-  background: rgba(15, 23, 42, 0.9);
+  justify-content: center;
+  gap: 9px;
+  padding: 13px 20px;
+  border-radius: 12px;
   border: 1px solid var(--seam-hi);
+  background: rgba(12, 20, 39, 0.85);
   color: var(--snow);
   font-weight: 500;
   font-size: 15px;
-  transition: border-color 0.16s ease, background-color 0.16s ease;
+  transition: border-color 0.18s ease, background-color 0.18s ease, transform 0.18s ease;
 }
 .btn-secondary:hover {
-  border-color: var(--amber);
-  background: rgba(245, 158, 11, 0.08);
+  border-color: var(--signal);
+  background: rgba(20, 34, 62, 0.92);
+  transform: translateY(-2px);
 }
 
 .hero-telemetry {
-  margin-top: 30px;
-  padding-top: 20px;
-  border-top: 1px solid rgba(30, 45, 74, 0.7);
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
+  gap: 12px;
+  padding-top: 20px;
+  border-top: 1px solid rgba(26, 40, 68, 0.9);
+}
+.tele-item {
+  background: rgba(12, 20, 39, 0.55);
+  border: 1px solid rgba(26, 40, 68, 0.75);
+  border-radius: 12px;
+  padding: 11px 14px;
 }
 .tele-item span {
   display: block;
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--dim);
 }
 .tele-item strong {
   font-family: var(--font-display);
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 600;
   color: var(--snow);
 }
 
-/* ── Interactive Orbital Perimeter Stage ── */
+/* ── Interactive 3D Radar / Architecture Stage ── */
 .radar-stage {
   position: relative;
   aspect-ratio: 1 / 1;
   max-width: 460px;
   width: 100%;
-  justify-self: center;
+  margin: 0 auto;
   border-radius: 26px;
   background:
-    radial-gradient(circle at 50% 50%, rgba(19, 30, 54, 0.95) 0%, rgba(9, 14, 26, 0.96) 72%),
+    radial-gradient(circle at 50% 48%, rgba(56, 189, 248, 0.14), rgba(12, 20, 39, 0.96) 68%),
     var(--hull);
-  border: 1px solid var(--seam);
+  border: 1px solid var(--seam-hi);
   box-shadow:
-    0 26px 60px -24px rgba(0, 0, 0, 0.8),
-    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    0 28px 70px rgba(0, 0, 0, 0.65),
+    0 0 0 1px rgba(56, 189, 248, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
   overflow: hidden;
+  transform-style: preserve-3d;
+  transition: transform 0.25s ease-out;
 }
-.radar-stage canvas {
+.radar-stage::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: 26px;
+  padding: 1px;
+  background: conic-gradient(from var(--angle, 0deg), transparent 65%, rgba(56, 189, 248, 0.55) 85%, transparent 100%);
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  animation: borderSpin 8s linear infinite;
+  pointer-events: none;
+}
+@keyframes borderSpin {
+  to { --angle: 360deg; }
+}
+@property --angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+#orbitalCanvas {
   width: 100%;
   height: 100%;
   display: block;
@@ -273,15 +351,16 @@ button { font: inherit; color: inherit; cursor: pointer; }
   right: 16px;
   bottom: 14px;
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  padding: 8px 12px;
-  border-radius: 10px;
-  background: rgba(7, 11, 20, 0.78);
-  border: 1px solid rgba(30, 45, 74, 0.85);
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 14px;
+  border-radius: 12px;
+  background: rgba(5, 8, 17, 0.84);
+  border: 1px solid rgba(43, 66, 109, 0.7);
+  backdrop-filter: blur(10px);
   font-size: 12px;
   color: var(--slate);
-  pointer-events: none;
 }
 .radar-caption code {
   font-family: var(--font-mono);
@@ -289,48 +368,195 @@ button { font: inherit; color: inherit; cursor: pointer; }
   font-size: 11.5px;
 }
 
-/* ── Main Portal Deck (2 Asymmetric Columns) ── */
-.section-head {
-  margin: 44px 0 20px;
+/* ── Live Model Ticker Strip ── */
+.ticker-wrap {
+  margin: 6px 0 42px;
+  border: 1px solid var(--seam);
+  border-radius: 14px;
+  background: rgba(12, 20, 39, 0.72);
+  padding: 10px 16px;
   display: flex;
+  align-items: center;
+  gap: 14px;
+  overflow: hidden;
+}
+.ticker-label {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--signal);
+  padding-right: 14px;
+  border-right: 1px solid var(--seam);
+}
+.ticker-track {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   flex-wrap: wrap;
+}
+.model-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(7, 12, 24, 0.85);
+  border: 1px solid var(--seam);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--snow);
+}
+.model-chip i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--jade);
+  display: inline-block;
+}
+
+/* ── Section Header ── */
+.section-head {
+  display: flex;
+  align-items: flex-end;
   justify-content: space-between;
-  align-items: baseline;
-  gap: 12px;
+  gap: 16px;
+  margin: 56px 0 24px;
+  flex-wrap: wrap;
 }
 .section-head h2 {
-  font-family: var(--font-display);
-  font-size: 26px;
   margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(23px, 2.8vw, 31px);
   font-weight: 700;
 }
 .section-head p {
   margin: 0;
   color: var(--slate);
-  font-size: 15px;
+  font-size: 14.5px;
+  max-width: 58ch;
 }
 
+/* ── Identity & Credibility Section (About Us) ── */
+.identity-banner {
+  border-radius: 22px;
+  border: 1px solid var(--seam-hi);
+  background:
+    radial-gradient(600px 260px at 0% 0%, rgba(56, 189, 248, 0.1), transparent 70%),
+    linear-gradient(180deg, rgba(17, 28, 54, 0.85), rgba(10, 17, 34, 0.94));
+  padding: 32px;
+  display: grid;
+  grid-template-columns: 1.05fr 1.25fr;
+  gap: 32px;
+  align-items: center;
+  position: relative;
+  overflow: hidden;
+}
+.identity-profile h3 {
+  margin: 0 0 10px;
+  font-family: var(--font-display);
+  font-size: 24px;
+  color: var(--snow);
+}
+.identity-profile p {
+  margin: 0 0 18px;
+  color: var(--slate);
+  font-size: 15px;
+}
+.identity-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.id-badge {
+  padding: 6px 12px;
+  border-radius: 9px;
+  background: rgba(5, 8, 17, 0.72);
+  border: 1px solid var(--seam);
+  font-size: 13px;
+  color: var(--snow);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.id-badge svg { width: 15px; height: 15px; color: var(--signal); }
+
+.pillars-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.pillar-card {
+  background: rgba(5, 8, 17, 0.74);
+  border: 1px solid var(--seam);
+  border-radius: 16px;
+  padding: 20px;
+  transition: border-color 0.22s ease, transform 0.22s ease;
+}
+.pillar-card:hover {
+  border-color: var(--signal);
+  transform: translateY(-3px);
+}
+.pillar-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  color: var(--signal);
+  margin-bottom: 12px;
+}
+.pillar-card h4 {
+  margin: 0 0 6px;
+  font-family: var(--font-display);
+  font-size: 16px;
+  color: var(--snow);
+}
+.pillar-card p {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--slate);
+  line-height: 1.55;
+}
+
+/* ── Spotlight Cards (Services Deck) ── */
 .portal-deck {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 22px;
 }
-.deck-panel {
-  background: linear-gradient(180deg, rgba(19, 30, 54, 0.78), rgba(13, 20, 38, 0.92));
-  border: 1px solid var(--seam);
-  border-radius: 20px;
+.spotlight-card {
+  --mx: 50%;
+  --my: 50%;
+  position: relative;
+  border-radius: 22px;
   padding: 28px;
+  background: linear-gradient(180deg, rgba(17, 28, 54, 0.92), rgba(10, 17, 34, 0.96));
+  border: 1px solid var(--seam);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  position: relative;
+  gap: 20px;
   overflow: hidden;
+  transition: border-color 0.22s ease, transform 0.22s ease;
 }
-.deck-panel.gateway-panel {
-  border-color: rgba(56, 189, 248, 0.34);
+.spotlight-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(380px circle at var(--mx) var(--my), rgba(56, 189, 248, 0.12), transparent 65%);
+  opacity: 0;
+  transition: opacity 0.28s ease;
+  pointer-events: none;
 }
-.deck-panel.vpn-panel {
-  border-color: rgba(245, 158, 11, 0.28);
+.spotlight-card:hover::before { opacity: 1; }
+.spotlight-card:hover {
+  border-color: var(--seam-hi);
+  transform: translateY(-2px);
 }
 
 .panel-badge-row {
@@ -338,7 +564,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  margin-bottom: 16px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
 }
 .state-tag {
   display: inline-flex;
@@ -346,50 +573,50 @@ button { font: inherit; color: inherit; cursor: pointer; }
   gap: 7px;
   padding: 4px 11px;
   border-radius: 999px;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
 }
 .state-tag.live {
   background: rgba(16, 185, 129, 0.14);
-  color: #34d399;
-  border: 1px solid rgba(16, 185, 129, 0.35);
+  border: 1px solid rgba(16, 185, 129, 0.42);
+  color: #6ee7b7;
 }
 .state-tag.soon {
   background: rgba(245, 158, 11, 0.14);
-  color: #fbbf24;
-  border: 1px solid rgba(245, 158, 11, 0.35);
+  border: 1px solid rgba(245, 158, 11, 0.42);
+  color: #fcd34d;
 }
 .proto-label {
   font-family: var(--font-mono);
   font-size: 12px;
   color: var(--dim);
 }
-
-.deck-panel h3 {
+.spotlight-card h3 {
+  margin: 0 0 8px;
   font-family: var(--font-display);
   font-size: 24px;
-  margin: 0 0 10px;
+  font-weight: 700;
 }
-.deck-panel p {
+.spotlight-card > div > p {
   margin: 0 0 18px;
   color: var(--slate);
   font-size: 15px;
 }
 
 .endpoint-box {
-  background: rgba(7, 11, 20, 0.85);
-  border: 1px solid var(--seam);
-  border-radius: 12px;
-  padding: 12px 14px;
-  margin-bottom: 18px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(5, 8, 17, 0.9);
+  border: 1px solid var(--seam);
+  margin-bottom: 16px;
 }
 .endpoint-box small {
   display: block;
-  font-size: 11.5px;
+  font-size: 11px;
   color: var(--dim);
   margin-bottom: 2px;
 }
@@ -400,122 +627,117 @@ button { font: inherit; color: inherit; cursor: pointer; }
   word-break: break-all;
 }
 .copy-chip {
-  padding: 6px 12px;
+  flex: none;
+  padding: 7px 12px;
   border-radius: 8px;
-  background: rgba(30, 45, 74, 0.65);
   border: 1px solid var(--seam-hi);
+  background: rgba(26, 40, 68, 0.72);
   font-size: 12.5px;
-  white-space: nowrap;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
+  font-weight: 500;
+  color: var(--snow);
+  transition: background-color 0.16s ease, border-color 0.16s ease;
 }
 .copy-chip:hover {
+  background: rgba(56, 189, 248, 0.2);
   border-color: var(--signal);
-  background: rgba(56, 189, 248, 0.14);
 }
 
 .spec-list {
   list-style: none;
   padding: 0;
-  margin: 0 0 22px;
+  margin: 0;
   display: grid;
-  gap: 8px;
-  font-size: 14px;
-  color: var(--slate);
+  gap: 9px;
 }
 .spec-list li {
   display: flex;
   align-items: flex-start;
-  gap: 9px;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--slate);
 }
-.spec-list li svg {
-  width: 17px;
-  height: 17px;
-  flex-shrink: 0;
-  margin-top: 3px;
+.spec-list svg {
+  flex: none;
+  margin-top: 4px;
+  width: 16px;
+  height: 16px;
   color: var(--signal);
 }
-.vpn-panel .spec-list li svg {
-  color: var(--amber);
-}
+.vpn-panel .spec-list svg { color: var(--amber); }
 
-/* Google Sign-in Coming Soon Button & Preview Box */
 .wg-preview-box {
-  background: rgba(7, 11, 20, 0.78);
-  border: 1px dashed rgba(245, 158, 11, 0.38);
+  padding: 14px;
   border-radius: 14px;
-  padding: 14px 16px;
-  margin-bottom: 18px;
+  background: rgba(5, 8, 17, 0.8);
+  border: 1px dashed rgba(245, 158, 11, 0.38);
+  margin-bottom: 16px;
 }
 .wg-flow-steps {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  font-size: 12.5px;
+  gap: 10px;
 }
 .wg-step {
+  padding: 10px;
+  border-radius: 10px;
   background: rgba(15, 23, 42, 0.9);
   border: 1px solid var(--seam);
-  border-radius: 9px;
-  padding: 8px 10px;
 }
 .wg-step strong {
   display: block;
-  font-family: var(--font-display);
+  font-size: 12.5px;
   color: var(--snow);
-  font-size: 13px;
-  margin-bottom: 2px;
+  margin-bottom: 3px;
 }
 .wg-step span {
-  color: var(--dim);
-  line-height: 1.35;
   display: block;
+  font-size: 11.5px;
+  color: var(--slate);
+  line-height: 1.45;
 }
 
+.btn-docs-full { width: 100%; }
 .btn-google-soon {
   width: 100%;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 11px;
+  gap: 10px;
   padding: 13px 18px;
-  border-radius: 11px;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(245, 158, 11, 0.42);
+  border-radius: 12px;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.1);
   color: var(--snow);
   font-weight: 600;
   font-size: 15px;
-  transition: background-color 0.16s ease, border-color 0.16s ease;
+  transition: background-color 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
 }
 .btn-google-soon:hover {
-  background: rgba(245, 158, 11, 0.12);
+  background: rgba(245, 158, 11, 0.18);
   border-color: var(--amber);
+  transform: translateY(-2px);
 }
-.btn-google-soon .soon-pill {
+.soon-pill {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(245, 158, 11, 0.22);
+  color: #fde68a;
   font-size: 11.5px;
   font-weight: 600;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: rgba(245, 158, 11, 0.2);
-  color: #fbbf24;
 }
 
-.btn-docs-full {
-  width: 100%;
-  justify-content: center;
-}
-
-/* ── Creator & Media Studio Showcase (ย่อโลกมายำ) ── */
+/* ── Studio Showcase (ย่อโลกมายำ) ── */
 .studio-showcase {
-  margin-top: 48px;
+  margin-top: 28px;
+  border-radius: 24px;
+  border: 1px solid var(--seam-hi);
   background:
-    radial-gradient(620px 280px at 85% 50%, rgba(239, 68, 68, 0.09), transparent 70%),
-    radial-gradient(520px 260px at 15% 50%, rgba(24, 119, 242, 0.1), transparent 70%),
-    linear-gradient(180deg, rgba(19, 30, 54, 0.72), rgba(11, 17, 32, 0.94));
-  border: 1px solid var(--seam);
-  border-radius: 22px;
+    radial-gradient(620px 320px at 92% 15%, rgba(245, 158, 11, 0.14), transparent 65%),
+    radial-gradient(500px 280px at 10% 90%, rgba(239, 68, 68, 0.08), transparent 65%),
+    linear-gradient(135deg, rgba(17, 28, 54, 0.92), rgba(8, 13, 26, 0.97));
   padding: 32px;
   display: grid;
-  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  grid-template-columns: 1.05fr 0.95fr;
   gap: 28px;
   align-items: center;
 }
@@ -523,32 +745,62 @@ button { font: inherit; color: inherit; cursor: pointer; }
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  color: var(--amber);
+  font-family: var(--font-display);
   font-size: 13px;
-  color: #fbbf24;
+  font-weight: 600;
   margin-bottom: 10px;
 }
 .studio-showcase h2 {
+  margin: 0 0 12px;
   font-family: var(--font-display);
-  font-size: clamp(24px, 3vw, 32px);
-  margin: 0 0 10px;
+  font-size: clamp(24px, 3vw, 31px);
+  line-height: 1.24;
 }
 .studio-showcase p {
-  margin: 0 0 16px;
+  margin: 0 0 18px;
   color: var(--slate);
-  max-width: 54ch;
+  font-size: 15px;
 }
 .schedule-tags {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+  margin-bottom: 18px;
 }
 .schedule-tags span {
-  font-size: 12.5px;
-  padding: 4px 11px;
+  padding: 5px 12px;
   border-radius: 999px;
-  background: rgba(7, 11, 20, 0.7);
+  background: rgba(5, 8, 17, 0.72);
   border: 1px solid var(--seam);
-  color: var(--slate);
+  font-size: 12.5px;
+  color: var(--snow);
+}
+
+/* Animated Soundwave Visual */
+.wave-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 22px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: rgba(5, 8, 17, 0.65);
+  border: 1px solid var(--seam);
+}
+.wave-bars span {
+  width: 3px;
+  border-radius: 3px;
+  background: var(--amber);
+  animation: waveBounce 1.1s ease-in-out infinite alternate;
+}
+.wave-bars span:nth-child(2) { animation-delay: 0.15s; }
+.wave-bars span:nth-child(3) { animation-delay: 0.32s; }
+.wave-bars span:nth-child(4) { animation-delay: 0.48s; }
+.wave-bars span:nth-child(5) { animation-delay: 0.22s; }
+@keyframes waveBounce {
+  0% { height: 4px; opacity: 0.5; }
+  100% { height: 14px; opacity: 1; }
 }
 
 .social-cards {
@@ -561,34 +813,33 @@ button { font: inherit; color: inherit; cursor: pointer; }
   gap: 16px;
   padding: 18px 20px;
   border-radius: 16px;
-  background: rgba(7, 11, 20, 0.82);
+  background: rgba(5, 8, 17, 0.85);
   border: 1px solid var(--seam);
-  transition: transform 0.16s ease, border-color 0.16s ease, background-color 0.16s ease;
+  transition: transform 0.2s ease, border-color 0.2s ease, background-color 0.2s ease;
 }
 .social-card:hover {
   transform: translateY(-2px);
-  background: rgba(15, 23, 42, 0.95);
+  background: rgba(12, 20, 39, 0.96);
 }
-.social-card.yt:hover { border-color: rgba(239, 68, 68, 0.65); }
-.social-card.fb:hover { border-color: rgba(24, 119, 242, 0.65); }
-
+.social-card.yt:hover { border-color: rgba(239, 68, 68, 0.72); }
+.social-card.fb:hover { border-color: rgba(24, 119, 242, 0.75); }
 .social-icon {
-  width: 48px;
-  height: 48px;
-  border-radius: 13px;
+  width: 50px;
+  height: 50px;
+  border-radius: 14px;
   display: grid;
   place-items: center;
-  flex-shrink: 0;
+  flex: none;
 }
 .social-card.yt .social-icon {
-  background: rgba(239, 68, 68, 0.14);
+  background: rgba(239, 68, 68, 0.16);
+  border: 1px solid rgba(239, 68, 68, 0.38);
   color: #f87171;
-  border: 1px solid rgba(239, 68, 68, 0.3);
 }
 .social-card.fb .social-icon {
-  background: rgba(24, 119, 242, 0.15);
+  background: rgba(24, 119, 242, 0.16);
+  border: 1px solid rgba(24, 119, 242, 0.4);
   color: #60a5fa;
-  border: 1px solid rgba(24, 119, 242, 0.32);
 }
 .social-meta {
   flex: 1;
@@ -597,69 +848,100 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .social-meta strong {
   display: block;
   font-family: var(--font-display);
-  font-size: 18px;
+  font-size: 17px;
   color: var(--snow);
 }
 .social-meta span {
   display: block;
-  font-size: 13.5px;
+  font-size: 13px;
   color: var(--slate);
 }
 .social-go {
+  flex: none;
+  padding: 8px 13px;
+  border-radius: 10px;
+  border: 1px solid var(--seam-hi);
   font-size: 13px;
-  font-weight: 600;
-  padding: 7px 13px;
-  border-radius: 9px;
-  background: rgba(30, 45, 74, 0.55);
+  font-weight: 500;
   color: var(--snow);
-  white-space: nowrap;
+  background: rgba(26, 40, 68, 0.55);
 }
 
-/* ── Security & Architecture Strip ── */
-.trust-strip {
-  margin: 48px 0 56px;
-  padding: 24px 26px;
-  border-radius: 18px;
-  background: rgba(11, 17, 32, 0.72);
-  border: 1px solid var(--seam);
+/* ── Security Architecture Strip ── */
+.security-flow {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 22px;
+  gap: 16px;
 }
+.trust-item {
+  border-radius: 18px;
+  padding: 22px;
+  background: rgba(12, 20, 39, 0.8);
+  border: 1px solid var(--seam);
+  position: relative;
+  transition: border-color 0.2s ease;
+}
+.trust-item:hover { border-color: var(--seam-hi); }
 .trust-item h4 {
+  margin: 0 0 8px;
   font-family: var(--font-display);
-  margin: 0 0 6px;
-  font-size: 16px;
-  color: var(--snow);
+  font-size: 16.5px;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
 }
 .trust-item p {
   margin: 0;
-  font-size: 13.5px;
+  font-size: 13.8px;
   color: var(--slate);
+  line-height: 1.58;
 }
 
-footer {
-  border-top: 1px solid rgba(30, 45, 74, 0.7);
-  padding: 24px 0 36px;
-  font-size: 13.5px;
-  color: var(--dim);
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 12px;
+/* ── Scroll & Entrance Motion ── */
+@keyframes heroEnter {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
 }
-footer a { color: var(--slate); }
+.hero > div:first-child {
+  animation: heroEnter 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.hero .radar-stage {
+  animation: heroEnter 0.75s 0.1s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.reveal {
+  opacity: 1;
+  transform: translateY(0);
+  transition: opacity 0.55s cubic-bezier(0.22, 1, 0.36, 1), transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.reveal.will-animate {
+  transform: translateY(14px);
+}
+.reveal.will-animate.visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* ── Footer ── */
+footer {
+  margin: 56px 0 36px;
+  padding-top: 22px;
+  border-top: 1px solid var(--seam);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--dim);
+}
 footer a:hover { color: var(--signal); }
 
-/* ── WireGuard Coming Soon Modal ── */
+/* ── Modal ── */
 .modal-backdrop {
   position: fixed;
   inset: 0;
   z-index: 60;
-  background: rgba(4, 7, 15, 0.78);
+  background: rgba(3, 6, 14, 0.8);
   backdrop-filter: blur(8px);
   display: none;
   align-items: center;
@@ -668,23 +950,23 @@ footer a:hover { color: var(--signal); }
 }
 .modal-backdrop.open { display: flex; }
 .modal-card {
-  max-width: 540px;
   width: 100%;
+  max-width: 530px;
+  border-radius: 22px;
   background: var(--hull);
   border: 1px solid var(--seam-hi);
-  border-radius: 20px;
-  padding: 26px 28px;
-  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.75);
+  padding: 28px;
+  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.72);
 }
 .modal-card h3 {
-  font-family: var(--font-display);
-  font-size: 22px;
   margin: 0 0 8px;
+  font-family: var(--font-display);
+  font-size: 21px;
 }
-.modal-card p {
+.modal-card > p {
+  margin: 0 0 18px;
   color: var(--slate);
   font-size: 14.5px;
-  margin: 0 0 16px;
 }
 .modal-steps {
   display: grid;
@@ -692,11 +974,10 @@ footer a:hover { color: var(--signal); }
   margin-bottom: 20px;
 }
 .modal-step {
-  padding: 11px 14px;
+  padding: 12px 14px;
   border-radius: 12px;
-  background: rgba(7, 11, 20, 0.75);
+  background: rgba(5, 8, 17, 0.78);
   border: 1px solid var(--seam);
-  font-size: 14px;
 }
 .modal-step b {
   color: var(--snow);
@@ -708,6 +989,7 @@ footer a:hover { color: var(--signal); }
   display: flex;
   justify-content: flex-end;
   gap: 10px;
+  flex-wrap: wrap;
 }
 
 .toast {
@@ -731,24 +1013,28 @@ footer a:hover { color: var(--signal); }
   transform: translateY(0);
 }
 
-@media (max-width: 920px) {
+@media (max-width: 960px) {
   .hero { grid-template-columns: 1fr; padding-top: 34px; }
-  .radar-stage { max-width: 390px; }
-  .portal-deck, .studio-showcase, .trust-strip { grid-template-columns: 1fr; }
+  .radar-stage { max-width: 400px; }
+  .identity-banner, .portal-deck, .studio-showcase, .security-flow { grid-template-columns: 1fr; }
+  .pillars-grid { grid-template-columns: 1fr; }
 }
-@media (max-width: 600px) {
+@media (max-width: 620px) {
   .topbar-inner { height: auto; padding: 12px 0; flex-wrap: wrap; }
   .hero-telemetry, .wg-flow-steps { grid-template-columns: 1fr; }
-  .deck-panel, .studio-showcase { padding: 22px 18px; }
+  .spotlight-card, .studio-showcase, .identity-banner { padding: 22px 18px; }
   .social-card { flex-wrap: wrap; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
-  .pulse-dot { animation: none; }
+  .pulse-dot, .wave-bars span, .radar-stage::before { animation: none; }
+  .reveal { opacity: 1; transform: none; transition: none; }
 }
 </style>
 </head>
 <body>
+<div class="ambient-glow" aria-hidden="true"></div>
+<canvas id="ambientCanvas" aria-hidden="true"></canvas>
 
 <header class="topbar">
   <div class="shell topbar-inner">
@@ -762,12 +1048,13 @@ footer a:hover { color: var(--signal); }
       </span>
       <span>
         Asri Homelab
-        <span class="brand-sub">Public Edge Portal</span>
+        <span class="brand-sub">SOVEREIGN AI &amp; EDGE INFRASTRUCTURE</span>
       </span>
     </a>
     <nav class="topnav" aria-label="เมนูหลัก">
+      <a href="#identity">รู้จักเรา</a>
       <a href="#services">บริการที่เปิดแชร์</a>
-      <a href="#studio">ช่องย่อโลกมายำ</a>
+      <a href="#studio">ย่อโลกมายำ</a>
       <a href="#security">ความปลอดภัย</a>
       <a href="/docs" class="nav-docs">คู่มือ AI API</a>
     </nav>
@@ -775,25 +1062,26 @@ footer a:hover { color: var(--signal); }
 </header>
 
 <main class="shell">
+  <!-- Hero Section -->
   <section class="hero">
     <div>
       <div class="status-pill" id="liveBadge">
         <span class="pulse-dot" id="liveDot"></span>
         <span id="liveText">กำลังตรวจสอบสถานะโหนดหน้าด่าน…</span>
       </div>
-      <h1>ประตูหน้าบ้านสู่ห้องทดลอง AI และเครือข่ายส่วนตัวของบังยี</h1>
+      <h1>ศูนย์กลางโครงสร้างพื้นฐาน AI และสตูดิโออัตโนมัติของ Asri Homelab</h1>
       <p class="hero-lead">
-        พื้นที่ส่วนหน้าสำหรับเพื่อนและผู้ที่ได้รับเชิญจาก <b>Asri</b> — เชื่อมต่อโมเดล AI ผ่าน API มาตรฐานเดียวกับ OpenAI, เตรียมรับโปรไฟล์เครือข่ายตรง WireGuard และติดตามผลงานจากสตูดิโออัตโนมัติ <b>ย่อโลกมายำ</b> โดยแยกขาดจากระบบหลังบ้านอย่างปลอดภัย
+        ยินดีต้อนรับสู่ประตูหน้าบ้านฝั่งสาธารณะของ <b>Asri (บังยี)</b> — พื้นที่เชื่อมต่อ <b>AI Gateway API</b> มาตรฐานสากลสำหรับผู้ได้รับเชิญ, เครือข่ายตรง <b>Zero-Trust WireGuard</b> และสตูดิโอผลิตสื่อความรู้ <b>ย่อโลกมายำ</b> บนสถาปัตยกรรมที่แยกส่วนและปลอดภัยระดับ Sandbox
       </p>
       <div class="hero-actions">
         <a href="/docs" class="btn-primary">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
           เปิดคู่มือ AI Gateway API
         </a>
-        <button type="button" class="btn-secondary" id="heroWgBtn">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-          WireGuard Direct (เร็วๆ นี้)
-        </button>
+        <a href="#identity" class="btn-secondary">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+          รู้จัก Asri Homelab
+        </a>
       </div>
 
       <div class="hero-telemetry">
@@ -806,29 +1094,94 @@ footer a:hover { color: var(--signal); }
           <strong id="readyCount">กำลังซิงก์…</strong>
         </div>
         <div class="tele-item">
-          <span>ขอบเขตเครือข่าย</span>
+          <span>สถาปัตยกรรมด่านหน้า</span>
           <strong>Sandboxed Edge</strong>
         </div>
       </div>
     </div>
 
-    <div class="radar-stage" aria-label="แผนภาพการเชื่อมต่อผ่านด่านหน้าแบบแยกส่วน">
+    <div class="radar-stage" id="radarStage" aria-label="แผนภาพการเชื่อมต่อผ่านด่านหน้าแบบแยกส่วน">
       <canvas id="orbitalCanvas" width="460" height="460"></canvas>
       <div class="radar-caption">
-        <span>ขอบเขตแยกส่วนสาธารณะ</span>
+        <span>Zero-Trust Perimeter</span>
         <code id="edgeHostLabel">TLS · Edge Perimeter</code>
       </div>
     </div>
   </section>
 
-  <div class="section-head" id="services">
-    <h2>บริการสำหรับเพื่อนที่ได้รับเชิญ</h2>
-    <p>ทุกบริการทำงานผ่านด่านหน้าที่จำกัดสิทธิ์เฉพาะทาง ไม่สามารถเข้าถึงเซิร์ฟเวอร์ภายในโดยตรง</p>
+  <!-- Live Model Status Ticker -->
+  <div class="ticker-wrap reveal" aria-label="สถานะโมเดล AI ที่พร้อมให้บริการ">
+    <span class="ticker-label">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+      LIVE MODELS
+    </span>
+    <div class="ticker-track" id="modelTicker">
+      <span class="model-chip"><i></i>auto-router</span>
+      <span class="model-chip"><i></i>Gemini</span>
+      <span class="model-chip"><i></i>Claude</span>
+      <span class="model-chip"><i></i>DeepSeek</span>
+      <span class="model-chip"><i></i>GPT-OSS</span>
+    </div>
   </div>
 
-  <section class="portal-deck">
+  <!-- Identity & Credibility Section -->
+  <div class="section-head reveal" id="identity">
+    <h2>รู้จัก Asri Homelab — เบื้องหลังระบบที่เราสร้าง</h2>
+    <p>จากห้องทดลองส่วนตัวสู่ระบบอัตโนมัติเต็มรูปแบบที่ออกแบบเพื่อความเสถียร ความเป็นส่วนตัว และการแบ่งปันอย่างมีขอบเขต</p>
+  </div>
+
+  <section class="identity-banner reveal">
+    <div class="identity-profile">
+      <h3>วิศวกรรมระบบ AI และสื่ออัตโนมัติ โดย Asri (บังยี)</h3>
+      <p>
+        <b>Asri Homelab</b> คือโครงสร้างพื้นฐานเซิร์ฟเวอร์อิสระที่พัฒนาและดูแลต่อเนื่อง 24 ชั่วโมง เพื่อใช้รันระบบ AI Agent อัตโนมัติ, บริหารจัดการโควตาโมเดลภาษาขนาดใหญ่ (LLM Router), และผลิตคอนเทนต์ความรู้รายวันในนาม <b>ย่อโลกมายำ</b> โดยเปิดพื้นที่หน้าด่านนี้ให้เพื่อน พาร์ทเนอร์ และผู้ได้รับเชิญเข้ามาใช้งานร่วมกันได้อย่างมั่นใจ
+      </p>
+      <div class="identity-badges">
+        <span class="id-badge">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          24/7 Self-Hosted &amp; Monitored
+        </span>
+        <span class="id-badge">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
+          Multi-Node Compute Cluster
+        </span>
+      </div>
+    </div>
+
+    <div class="pillars-grid">
+      <div class="pillar-card">
+        <div class="pillar-icon">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a4 4 0 0 1 4 4v2h2a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2V6a4 4 0 0 1 4-4z"/></svg>
+        </div>
+        <h4>AI Gateway &amp; Routing</h4>
+        <p>รวมโมเดลชั้นนำไว้ใน Endpoint เดียว พร้อมระบบสลับโมเดลสำรองอัตโนมัติเมื่อเกิดโหลดสูง</p>
+      </div>
+      <div class="pillar-card">
+        <div class="pillar-icon">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
+        </div>
+        <h4>Autonomous Studio</h4>
+        <p>ระบบผลิตคลิปข่าวและแอนิเมชันความรู้ 60 วินาทีอัตโนมัติ เผยแพร่ทุกวันบน YouTube และ Facebook</p>
+      </div>
+      <div class="pillar-card">
+        <div class="pillar-icon">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        </div>
+        <h4>Zero-Trust Isolation</h4>
+        <p>แยกพอร์ตสาธารณะด้วย Bubblewrap Sandbox และ Tailscale Funnel ไม่เปิดช่องถึงระบบภายในบ้าน</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Services Deck -->
+  <div class="section-head reveal" id="services">
+    <h2>บริการสำหรับเพื่อนและผู้ได้รับเชิญ</h2>
+    <p>ทุกบริการทำงานผ่านด่านหน้าที่จำกัดสิทธิ์เฉพาะทาง ตรวจสอบโควตาและสถานะได้แบบเรียลไทม์</p>
+  </div>
+
+  <section class="portal-deck reveal">
     <!-- Card 1: AI Gateway Docs -->
-    <article class="deck-panel gateway-panel">
+    <article class="spotlight-card gateway-panel">
       <div>
         <div class="panel-badge-row">
           <span class="state-tag live">● เปิดใช้งานแล้ว</span>
@@ -867,7 +1220,7 @@ footer a:hover { color: var(--signal); }
     </article>
 
     <!-- Card 2: WireGuard Client Portal (Coming Soon) -->
-    <article class="deck-panel vpn-panel">
+    <article class="spotlight-card vpn-panel">
       <div>
         <div class="panel-badge-row">
           <span class="state-tag soon">◐ กำลังพัฒนา · Coming Soon</span>
@@ -921,15 +1274,16 @@ footer a:hover { color: var(--signal); }
   </section>
 
   <!-- Creator & Media Studio Strip -->
-  <section class="studio-showcase" id="studio">
+  <section class="studio-showcase reveal" id="studio">
     <div>
       <div class="studio-kicker">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="5 3 19 12 5 21 5 3"/></svg>
         <span>AI Motion &amp; Storytelling Studio</span>
+        <span class="wave-bars" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></span>
       </div>
       <h2>ย่อโลกมายำ — เรื่องซับซ้อน ย่อยง่ายใน 60 วินาที</h2>
       <p>
-        นอกจากงานระบบและ AI แล้ว โฮมแล็บแห่งนี้ยังเป็นสตูดิโอผลิตรายการอัตโนมัติของบังยี ที่รวบรวมข่าวเช้า เทคโนโลยี สุขภาพ ประวัติศาสตร์ และข้อคิดดีๆ มาเล่าเป็นแอนิเมชันเข้าใจง่ายทุกวัน ฝากกดติดตามได้ทั้งสองช่องทางครับ
+        นอกจากงานวิศวกรรมระบบและ AI แล้ว โฮมแล็บแห่งนี้ยังเป็นสตูดิโอผลิตรายการอัตโนมัติของบังยี ที่รวบรวมข่าวเช้า เทคโนโลยี สุขภาพ ประวัติศาสตร์ และข้อคิดดีๆ มาเล่าเป็นแอนิเมชันเข้าใจง่ายทุกวัน ฝากกดติดตามได้ทั้งสองช่องทางครับ
       </p>
       <div class="schedule-tags">
         <span>ข่าวเช้าประจำวัน</span>
@@ -969,7 +1323,12 @@ footer a:hover { color: var(--signal); }
   </section>
 
   <!-- Security Architecture Strip -->
-  <section class="trust-strip" id="security">
+  <div class="section-head reveal" id="security">
+    <h2>สถาปัตยกรรมความมั่นคงและความเป็นส่วนตัว</h2>
+    <p>ออกแบบโดยยึดหลัก Zero-Trust และ Privacy-by-Design เพื่อความมั่นใจของทั้งผู้ใช้งานและเจ้าของระบบ</p>
+  </div>
+
+  <section class="security-flow reveal">
     <div class="trust-item">
       <h4>
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
@@ -994,7 +1353,7 @@ footer a:hover { color: var(--signal); }
   </section>
 
   <footer>
-    <span>Asri Homelab · Public Edge Node · เวลาอ้างอิงประเทศไทย (UTC+7)</span>
+    <span>Asri Homelab · Public Edge Node · <span id="bkkClock">Asia/Bangkok (UTC+7)</span></span>
     <span>
       <a href="/docs">คู่มือ AI API</a> ·
       <a href="https://www.youtube.com/@yaolokmayam" target="_blank" rel="noopener noreferrer">YouTube</a> ·
@@ -1035,6 +1394,7 @@ footer a:hover { color: var(--signal); }
 
 <script>
 (() => {
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const originUrl = location.origin;
   const baseV1 = originUrl + '/v1';
   const baseEl = document.getElementById('publicBaseUrl');
@@ -1042,6 +1402,25 @@ footer a:hover { color: var(--signal); }
   if (baseEl) baseEl.textContent = baseV1;
   if (hostEl) hostEl.textContent = location.host + ' · Isolated Edge';
 
+  // Live Bangkok Clock
+  const clockEl = document.getElementById('bkkClock');
+  function updateClock() {
+    if (!clockEl) return;
+    try {
+      const str = new Intl.DateTimeFormat('th-TH', {
+        timeZone: 'Asia/Bangkok',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false
+      }).format(new Date());
+      clockEl.textContent = `เวลาประเทศไทย ${str} (UTC+7)`;
+    } catch (_) {}
+  }
+  updateClock();
+  setInterval(updateClock, 1000);
+
+  // Toast
   const toastEl = document.getElementById('toast');
   let toastTimer = null;
   function showToast(msg) {
@@ -1062,25 +1441,66 @@ footer a:hover { color: var(--signal); }
   const openModal = () => modal.classList.add('open');
   const closeModal = () => modal.classList.remove('open');
   document.getElementById('openWgModalBtn').addEventListener('click', openModal);
-  document.getElementById('heroWgBtn').addEventListener('click', openModal);
   document.getElementById('closeWgModalBtn').addEventListener('click', closeModal);
   modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && modal.classList.contains('open')) closeModal(); });
 
-  // Live safe public status check (uses public /v1/catalog & /health — zero private data)
+  // Cursor-tracking spotlight on service cards
+  document.querySelectorAll('.spotlight-card').forEach((card) => {
+    card.addEventListener('pointermove', (e) => {
+      const r = card.getBoundingClientRect();
+      card.style.setProperty('--mx', `${e.clientX - r.left}px`);
+      card.style.setProperty('--my', `${e.clientY - r.top}px`);
+    });
+  });
+
+  // Scroll Reveal (progressive: only animates elements below initial fold)
+  const revealEls = document.querySelectorAll('.reveal');
+  if (!reducedMotion && 'IntersectionObserver' in window) {
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('visible');
+          io.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.08, rootMargin: '60px 0px' });
+    revealEls.forEach((el) => {
+      const rect = el.getBoundingClientRect();
+      if (rect.top > window.innerHeight * 0.95) {
+        el.classList.add('will-animate');
+        io.observe(el);
+      }
+    });
+  }
+
+  // Live safe public status check (/v1/catalog)
   async function syncPublicStatus() {
     const dot = document.getElementById('liveDot');
     const txt = document.getElementById('liveText');
     const readyEl = document.getElementById('readyCount');
+    const tickerEl = document.getElementById('modelTicker');
     try {
       const res = await fetch('/v1/catalog', { cache: 'no-store' });
       if (!res.ok) throw new Error('status');
       const data = await res.json();
       const models = Array.isArray(data.models) ? data.models : [];
-      const ready = models.filter((m) => m.status === 'ok').length;
+      const okModels = models.filter((m) => m.status === 'ok');
       dot.classList.remove('offline');
       txt.textContent = 'AI Gateway ออนไลน์ · พร้อมรับคำขอผ่าน API Key';
-      readyEl.textContent = ready > 0 ? `${ready}/${models.length} โมเดลพร้อมใช้` : `${models.length} โมเดลในระบบ`;
+      readyEl.textContent = okModels.length > 0 ? `${okModels.length}/${models.length} โมเดลพร้อมใช้` : `${models.length} โมเดลในระบบ`;
+
+      if (tickerEl && okModels.length > 0) {
+        tickerEl.innerHTML = '';
+        okModels.slice(0, 7).forEach((m) => {
+          const chip = document.createElement('span');
+          chip.className = 'model-chip';
+          const i = document.createElement('i');
+          chip.appendChild(i);
+          chip.appendChild(document.createTextNode(m.id || m.name || 'model'));
+          tickerEl.appendChild(chip);
+        });
+      }
     } catch (_) {
       dot.classList.add('offline');
       txt.textContent = 'โหนดหน้าด่านออนไลน์ · ตรวจสอบสิทธิ์ด้วย API Key';
@@ -1089,11 +1509,75 @@ footer a:hover { color: var(--signal); }
   }
   syncPublicStatus();
 
-  // Orbital Perimeter Canvas Animation
+  // 1) Ambient Constellation Particle Canvas
+  const ambCanvas = document.getElementById('ambientCanvas');
+  if (ambCanvas && !reducedMotion) {
+    const actx = ambCanvas.getContext('2d');
+    let aw = 0, ah = 0;
+    const pts = [];
+    const PT_COUNT = 44;
+
+    function initAmbient() {
+      aw = window.innerWidth;
+      ah = window.innerHeight;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      ambCanvas.width = aw * dpr;
+      ambCanvas.height = ah * dpr;
+      actx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (pts.length === 0) {
+        for (let i = 0; i < PT_COUNT; i++) {
+          pts.push({
+            x: Math.random() * aw,
+            y: Math.random() * ah,
+            vx: (Math.random() - 0.5) * 0.28,
+            vy: (Math.random() - 0.5) * 0.28,
+            r: Math.random() * 1.6 + 0.8
+          });
+        }
+      }
+    }
+    initAmbient();
+    window.addEventListener('resize', initAmbient);
+
+    function drawAmbient() {
+      actx.clearRect(0, 0, aw, ah);
+      for (let i = 0; i < pts.length; i++) {
+        const p = pts[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        if (p.x < 0 || p.x > aw) p.vx *= -1;
+        if (p.y < 0 || p.y > ah) p.vy *= -1;
+
+        actx.beginPath();
+        actx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        actx.fillStyle = 'rgba(56, 189, 248, 0.35)';
+        actx.fill();
+
+        for (let j = i + 1; j < pts.length; j++) {
+          const q = pts[j];
+          const dx = p.x - q.x;
+          const dy = p.y - q.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist < 135) {
+            actx.beginPath();
+            actx.moveTo(p.x, p.y);
+            actx.lineTo(q.x, q.y);
+            actx.strokeStyle = `rgba(56, 189, 248, ${(1 - dist / 135) * 0.12})`;
+            actx.lineWidth = 1;
+            actx.stroke();
+          }
+        }
+      }
+      requestAnimationFrame(drawAmbient);
+    }
+    requestAnimationFrame(drawAmbient);
+  }
+
+  // 2) Interactive Orbital Perimeter Shield Canvas + 3D Tilt
+  const stage = document.getElementById('radarStage');
   const canvas = document.getElementById('orbitalCanvas');
   if (!canvas) return;
   const ctx = canvas.getContext('2d');
-  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   let dpr = Math.min(window.devicePixelRatio || 1, 2);
   let size = 460;
   let pointer = { x: 0, y: 0, tx: 0, ty: 0 };
@@ -1109,74 +1593,94 @@ footer a:hover { color: var(--signal); }
   resize();
   window.addEventListener('resize', resize);
 
-  canvas.parentElement.addEventListener('pointermove', (e) => {
-    const r = canvas.getBoundingClientRect();
-    pointer.tx = ((e.clientX - r.left) / r.width - 0.5) * 14;
-    pointer.ty = ((e.clientY - r.top) / r.height - 0.5) * 14;
-  });
-  canvas.parentElement.addEventListener('pointerleave', () => {
-    pointer.tx = 0;
-    pointer.ty = 0;
-  });
+  if (stage && !reducedMotion) {
+    stage.addEventListener('pointermove', (e) => {
+      const r = stage.getBoundingClientRect();
+      const nx = (e.clientX - r.left) / r.width - 0.5;
+      const ny = (e.clientY - r.top) / r.height - 0.5;
+      pointer.tx = nx * 16;
+      pointer.ty = ny * 16;
+      stage.style.transform = `perspective(900px) rotateY(${nx * 6}deg) rotateX(${-ny * 6}deg)`;
+    });
+    stage.addEventListener('pointerleave', () => {
+      pointer.tx = 0;
+      pointer.ty = 0;
+      stage.style.transform = '';
+    });
+  }
 
   const stations = [
-    { label: 'AI GATEWAY', sub: '/v1 · OpenAI', orbit: 0.295, speed: 0.00042, phase: 0.4, color: '#38bdf8' },
-    { label: 'WIREGUARD', sub: 'SOON · PEER', orbit: 0.295, speed: 0.00042, phase: 2.5, color: '#f59e0b' },
-    { label: 'ย่อโลกมายำ', sub: 'STUDIO', orbit: 0.295, speed: 0.00042, phase: 4.55, color: '#34d399' }
+    { label: 'AI GATEWAY', sub: '/v1 · OpenAI', orbit: 0.305, speed: 0.00046, phase: 0.35, color: '#38bdf8' },
+    { label: 'WIREGUARD', sub: 'SOON · PEER', orbit: 0.305, speed: 0.00046, phase: 2.45, color: '#f59e0b' },
+    { label: 'ย่อโลกมายำ', sub: 'STUDIO', orbit: 0.305, speed: 0.00046, phase: 4.55, color: '#34d399' }
   ];
 
   function drawFrame(now) {
     pointer.x += (pointer.tx - pointer.x) * 0.08;
     pointer.y += (pointer.ty - pointer.y) * 0.08;
     const cx = size / 2 + pointer.x * 0.55;
-    const cy = size * 0.46 + pointer.y * 0.55;
+    const cy = size * 0.45 + pointer.y * 0.55;
 
     ctx.clearRect(0, 0, size, size);
 
     // Subtle polar grid
     ctx.save();
-    ctx.strokeStyle = 'rgba(45, 68, 110, 0.28)';
-    ctx.lineWidth = 1;
-    [0.165, 0.295, 0.40].forEach((ratio, idx) => {
+    [0.16, 0.305, 0.415].forEach((ratio, idx) => {
       ctx.beginPath();
-      if (idx === 1) ctx.setLineDash([5, 5]);
+      ctx.strokeStyle = idx === 1 ? 'rgba(56, 189, 248, 0.25)' : 'rgba(43, 66, 109, 0.32)';
+      ctx.lineWidth = 1;
+      if (idx === 1) ctx.setLineDash([5, 6]);
       else ctx.setLineDash([]);
       ctx.arc(cx, cy, size * ratio, 0, Math.PI * 2);
       ctx.stroke();
     });
     ctx.setLineDash([]);
 
-    // Crosshairs
-    ctx.strokeStyle = 'rgba(30, 45, 74, 0.45)';
+    // Rotating dashed outer ring
+    const outerSpin = reducedMotion ? 0 : now * 0.00018;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(outerSpin);
     ctx.beginPath();
-    ctx.moveTo(cx - size * 0.45, cy);
-    ctx.lineTo(cx + size * 0.45, cy);
-    ctx.moveTo(cx, cy - size * 0.45);
-    ctx.lineTo(cx, cy + size * 0.45);
+    ctx.setLineDash([12, 10]);
+    ctx.arc(0, 0, size * 0.375, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(245, 158, 11, 0.22)';
+    ctx.lineWidth = 1.2;
     ctx.stroke();
     ctx.restore();
 
-    // Sweeping radar cone (subtle)
-    const sweepAngle = reducedMotion ? -0.7 : (now * 0.00055) % (Math.PI * 2);
-    const sweepGrad = ctx.createRadialGradient(cx, cy, size * 0.06, cx, cy, size * 0.43);
+    // Crosshairs
+    ctx.strokeStyle = 'rgba(26, 40, 68, 0.52)';
+    ctx.beginPath();
+    ctx.moveTo(cx - size * 0.44, cy);
+    ctx.lineTo(cx + size * 0.44, cy);
+    ctx.moveTo(cx, cy - size * 0.44);
+    ctx.lineTo(cx, cy + size * 0.44);
+    ctx.stroke();
+    ctx.restore();
+
+    // Sweeping radar cone
+    const sweepAngle = reducedMotion ? -0.7 : (now * 0.00062) % (Math.PI * 2);
+    const sweepGrad = ctx.createRadialGradient(cx, cy, size * 0.06, cx, cy, size * 0.42);
     sweepGrad.addColorStop(0, 'rgba(56, 189, 248, 0.0)');
-    sweepGrad.addColorStop(1, 'rgba(56, 189, 248, 0.09)');
+    sweepGrad.addColorStop(1, 'rgba(56, 189, 248, 0.13)');
     ctx.save();
     ctx.beginPath();
     ctx.moveTo(cx, cy);
-    ctx.arc(cx, cy, size * 0.43, sweepAngle, sweepAngle + 0.58);
+    ctx.arc(cx, cy, size * 0.42, sweepAngle, sweepAngle + 0.65);
     ctx.closePath();
     ctx.fillStyle = sweepGrad;
     ctx.fill();
     ctx.restore();
 
-    // Shield boundary ring (Sandbox wall between core and public stations)
-    const shieldR = size * 0.165;
+    // Shield boundary ring (Sandbox wall)
+    const shieldR = size * 0.16;
+    const pulse = reducedMotion ? 0 : Math.sin(now * 0.003) * 1.5;
     ctx.save();
     ctx.beginPath();
-    ctx.arc(cx, cy, shieldR, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
-    ctx.lineWidth = 1.6;
+    ctx.arc(cx, cy, shieldR + pulse, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.68)';
+    ctx.lineWidth = 1.8;
     ctx.stroke();
     ctx.restore();
 
@@ -1189,46 +1693,52 @@ footer a:hover { color: var(--signal); }
       const bx = cx + Math.cos(ang) * shieldR;
       const by = cy + Math.sin(ang) * shieldR;
 
-      // Conduit from station to shield wall (never penetrates inside core)
+      // Conduit line
       ctx.beginPath();
       ctx.moveTo(sx, sy);
       ctx.lineTo(bx, by);
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.24)';
-      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
+      ctx.lineWidth = 1.3;
       ctx.stroke();
 
       // Animated light packet along conduit
       if (!reducedMotion) {
-        const t = ((now * 0.0009 + idx * 0.33) % 1);
+        const t = ((now * 0.001 + idx * 0.33) % 1);
         const px = sx + (bx - sx) * t;
         const py = sy + (by - sy) * t;
         ctx.beginPath();
-        ctx.arc(px, py, 2.6, 0, Math.PI * 2);
+        ctx.arc(px, py, 3, 0, Math.PI * 2);
         ctx.fillStyle = st.color;
         ctx.fill();
       }
 
+      // Station outer halo
+      ctx.beginPath();
+      ctx.arc(sx, sy, 13, 0, Math.PI * 2);
+      ctx.fillStyle = st.color + '20';
+      ctx.fill();
+
       // Station node
       ctx.beginPath();
-      ctx.arc(sx, sy, 8, 0, Math.PI * 2);
-      ctx.fillStyle = '#0b1324';
+      ctx.arc(sx, sy, 8.5, 0, Math.PI * 2);
+      ctx.fillStyle = '#070c18';
       ctx.fill();
       ctx.lineWidth = 2.2;
       ctx.strokeStyle = st.color;
       ctx.stroke();
 
       ctx.beginPath();
-      ctx.arc(sx, sy, 3.2, 0, Math.PI * 2);
+      ctx.arc(sx, sy, 3.4, 0, Math.PI * 2);
       ctx.fillStyle = st.color;
       ctx.fill();
 
-      // Label pill
+      // Label
       const isBottom = Math.sin(ang) >= 0;
-      const labelY = sy + (isBottom ? 20 : -28);
+      const labelY = sy + (isBottom ? 23 : -30);
       ctx.font = '600 11px "Chakra Petch", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#eef2ff';
+      ctx.fillStyle = '#f1f5f9';
       ctx.fillText(st.label, sx, labelY);
       ctx.font = '400 10px "JetBrains Mono", monospace';
       ctx.fillStyle = '#94a3b8';
@@ -1236,17 +1746,17 @@ footer a:hover { color: var(--signal); }
     });
 
     // Protected Core (Asri Homelab)
-    const coreGlow = ctx.createRadialGradient(cx, cy, 2, cx, cy, shieldR * 0.85);
-    coreGlow.addColorStop(0, 'rgba(56, 189, 248, 0.28)');
+    const coreGlow = ctx.createRadialGradient(cx, cy, 2, cx, cy, shieldR * 0.9);
+    coreGlow.addColorStop(0, 'rgba(56, 189, 248, 0.34)');
     coreGlow.addColorStop(1, 'rgba(56, 189, 248, 0)');
     ctx.beginPath();
-    ctx.arc(cx, cy, shieldR * 0.85, 0, Math.PI * 2);
+    ctx.arc(cx, cy, shieldR * 0.9, 0, Math.PI * 2);
     ctx.fillStyle = coreGlow;
     ctx.fill();
 
     ctx.beginPath();
-    ctx.arc(cx, cy, 22, 0, Math.PI * 2);
-    ctx.fillStyle = '#0f172a';
+    ctx.arc(cx, cy, 24, 0, Math.PI * 2);
+    ctx.fillStyle = '#0c1427';
     ctx.fill();
     ctx.lineWidth = 2;
     ctx.strokeStyle = '#38bdf8';
@@ -1255,7 +1765,7 @@ footer a:hover { color: var(--signal); }
     ctx.font = '700 11px "Chakra Petch", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#eef2ff';
+    ctx.fillStyle = '#f1f5f9';
     ctx.fillText('CORE', cx, cy);
 
     if (!reducedMotion) requestAnimationFrame(drawFrame);

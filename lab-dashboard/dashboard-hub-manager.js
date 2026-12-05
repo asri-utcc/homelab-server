@@ -19,6 +19,14 @@ const fsp = require('fs/promises');
 const path = require('path');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
+const {
+    DEFAULT_APPS_DIR,
+    loadManifestApps,
+    registerManifestApp,
+    unregisterManifestApp,
+    enrichAppForCatalog,
+    summarizeCatalog,
+} = require('./app-registry');
 
 const DEFAULT_LAUNCHER_FILE = path.join(__dirname, 'launcher-config.json');
 const DEFAULT_DOCKER_SOCK = process.env.DOCKER_SOCK || '/var/run/docker.sock';
@@ -386,9 +394,13 @@ function checkFamilyPassword(password, env = {}) {
 const FAMILY_ALLOWED_GET_EXACT = new Set([
     '/',
     '/index.html',
+    '/applications',
+    '/applications/',
+    '/applications.html',
     '/login',
     '/auth',
     '/api/session',
+    '/api/apps',
     '/api/launcher',
     '/api/launcher/badges',
     '/api/weather',
@@ -541,6 +553,7 @@ function generateFamilyPin(len = 6) {
 
 function createDashboardHubManager(deps = {}) {
     const launcherFile = deps.launcherFile || DEFAULT_LAUNCHER_FILE;
+    const appsDir = deps.appsDir || DEFAULT_APPS_DIR;
     const tailHost = deps.tailHost || DEFAULT_TAIL_HOST;
     const botHealthUrl = deps.botHealthUrl || DEFAULT_BOT_HEALTH_URL;
     const weatherCoords = { ...DEFAULT_RUESO_COORDS, ...(deps.weatherCoords || {}) };
@@ -729,9 +742,10 @@ function createDashboardHubManager(deps = {}) {
 
     // ── Pinned & Bookmarks Operations ────────────────────────────────────────
 
-    async function sanitizePinnedAgainstAll(pinnedList, bookmarks, discovered) {
+    async function sanitizePinnedAgainstAll(pinnedList, bookmarks, discovered, manifests = []) {
         const validIds = new Set([
             ...builtinApps.map((a) => a.id),
+            ...(manifests || []).map((m) => m.id),
             ...(bookmarks || []).map((b) => b.id),
             ...(discovered || []).map((d) => d.id),
         ]);
@@ -750,15 +764,18 @@ function createDashboardHubManager(deps = {}) {
     }
 
     async function setPinned(pinned, opts = {}) {
-        const cfg = await readConfig();
-        const discovered = await discoverDockerApps();
+        const [cfg, discovered, manifests] = await Promise.all([
+            readConfig(),
+            discoverDockerApps(),
+            loadManifestApps(appsDir, { sanitizeUrl }),
+        ]);
         const rawList = opts.reset === true ? defaultPinned : pinned;
         if (!Array.isArray(rawList) || !rawList.every((id) => typeof id === 'string')) {
             const err = new Error('pinned must be an array of strings');
             err.statusCode = 400;
             throw err;
         }
-        const clean = await sanitizePinnedAgainstAll(rawList, cfg.bookmarks, discovered);
+        const clean = await sanitizePinnedAgainstAll(rawList, cfg.bookmarks, discovered, manifests);
         await writeConfig({ pinned: clean, bookmarks: cfg.bookmarks, familyApps: cfg.familyApps });
         return { ok: true, pinned: clean };
     }
@@ -1291,10 +1308,11 @@ function createDashboardHubManager(deps = {}) {
         const role = resolveRole(opts.role ? { role: opts.role } : opts.session);
         const includeBadges = opts.includeBadges !== false;
 
-        const [cfg, discovered, badgeRes] = await Promise.all([
+        const [cfg, discovered, manifests, badgeRes] = await Promise.all([
             readConfig(),
-            discoverDockerApps(),
-            includeBadges ? getBadges().catch(() => ({ badges: {} })) : Promise.resolve({ badges: {} }),
+            discoverDockerApps({ force: Boolean(opts.refresh) }),
+            loadManifestApps(appsDir, { sanitizeUrl }),
+            includeBadges ? getBadges({ force: Boolean(opts.refresh) }).catch(() => ({ badges: {} })) : Promise.resolve({ badges: {} }),
         ]);
 
         const overrides = cfg.familyApps || {};
@@ -1304,9 +1322,13 @@ function createDashboardHubManager(deps = {}) {
                 : app
         );
         const resolvedBuiltins = enrichBuiltinApps(deps.links || [], overrides);
+        const seenManifestIds = new Set(resolvedBuiltins.map((a) => a.id));
+        const resolvedManifests = manifests
+            .filter((m) => !seenManifestIds.has(m.id))
+            .map(applyOverride);
         const resolvedDiscovered = discovered.map(applyOverride);
         const resolvedBookmarks = cfg.bookmarks.map(applyOverride);
-        const allApps = [...resolvedBuiltins, ...resolvedDiscovered, ...resolvedBookmarks];
+        const allApps = [...resolvedBuiltins, ...resolvedManifests, ...resolvedDiscovered, ...resolvedBookmarks];
         const filteredApps = role === 'family' ? allApps.filter((a) => a.family) : allApps;
         const allowedIds = new Set(filteredApps.map((a) => a.id));
 
@@ -1316,8 +1338,11 @@ function createDashboardHubManager(deps = {}) {
         const filteredDiscovered = role === 'family'
             ? resolvedDiscovered.filter((d) => d.family)
             : resolvedDiscovered;
+        const filteredManifests = role === 'family'
+            ? resolvedManifests.filter((m) => m.family)
+            : resolvedManifests;
 
-        const sanitizedPinned = await sanitizePinnedAgainstAll(cfg.pinned, cfg.bookmarks, discovered);
+        const sanitizedPinned = await sanitizePinnedAgainstAll(cfg.pinned, cfg.bookmarks, discovered, manifests);
         const pinned = role === 'family'
             ? sanitizedPinned.filter((id) => allowedIds.has(id))
             : sanitizedPinned;
@@ -1336,10 +1361,53 @@ function createDashboardHubManager(deps = {}) {
             defaults,
             role,
             apps: filteredApps,
+            manifests: filteredManifests,
             bookmarks: filteredBookmarks,
             discovered: filteredDiscovered,
             badges,
         };
+    }
+
+    async function getApplicationsCatalog(opts = {}) {
+        const launcher = await getLauncher({
+            session: opts.session,
+            role: opts.role,
+            includeBadges: true,
+            refresh: Boolean(opts.refresh),
+        });
+        const pinnedSet = new Set(launcher.pinned || []);
+        const badges = launcher.badges || {};
+        const apps = (launcher.apps || []).map((app) => enrichAppForCatalog(app, { badges, pinnedSet }));
+        const summary = summarizeCatalog(apps);
+        const categories = Object.entries(summary.byCategory)
+            .map(([name, count]) => ({ name, count }))
+            .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+        return {
+            ok: true,
+            role: launcher.role,
+            appsDir,
+            pinned: launcher.pinned,
+            summary,
+            categories,
+            apps,
+            generatedAt: new Date(nowFn()).toISOString(),
+        };
+    }
+
+    async function registerApp(payload) {
+        const result = await registerManifestApp(appsDir, payload, {
+            sanitizeUrl,
+            builtinIdSet,
+            nowFn,
+        });
+        resetCache();
+        return { ok: true, ...result };
+    }
+
+    async function unregisterApp(id) {
+        const result = await unregisterManifestApp(appsDir, id, { builtinIdSet });
+        resetCache();
+        return result;
     }
 
     function getRoleConfig(env = {}) {
@@ -1361,6 +1429,9 @@ function createDashboardHubManager(deps = {}) {
 
     return {
         getLauncher,
+        getApplicationsCatalog,
+        registerApp,
+        unregisterApp,
         setPinned,
         setFamilyApps,
         listBookmarks,

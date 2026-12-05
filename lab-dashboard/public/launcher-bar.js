@@ -46,6 +46,7 @@
         { id: 'view-kuma', label: 'Uptime Kuma Monitors (สถานะบริการ)', emoji: '🩺', url: '#kuma', isView: true, view: 'kuma', keywords: 'uptime kuma monitor ping health สถานะ', family: false },
         { id: 'view-terminal', label: 'Terminal (เทอร์มินัล)', emoji: '💻', url: '#terminal', isView: true, view: 'terminal', keywords: 'terminal shell bash console เทอร์มินัล', family: false },
         { id: 'view-settings', label: 'Settings (ตั้งค่าระบบ)', emoji: '🛠️', url: '#settings', isView: true, view: 'settings', keywords: 'settings config model ตั้งค่า ระบบ', family: false },
+        { id: 'view-applications', label: 'Applications (ศูนย์รวมแอปทั้งหมด)', emoji: '⊞', url: '/applications', keywords: 'applications apps drawer launcher แอปทั้งหมด ศูนย์รวมแอป', family: true },
     ];
 
     const EMOJI_MAP = {
@@ -86,6 +87,7 @@
         'view-kuma': '🩺',
         'view-terminal': '💻',
         'view-settings': '🛠️',
+        'view-applications': '⊞',
     };
 
     const STORAGE_STICKY_POS = 'lab_sticky_search_pos_v1';
@@ -469,6 +471,15 @@
         searchBtn.addEventListener('click', openPalette);
 
         actions.appendChild(searchBtn);
+
+        const appsLink = document.createElement('a');
+        appsLink.href = '/applications';
+        appsLink.className = 'lab-launcher__edit-btn';
+        appsLink.style.textDecoration = 'none';
+        appsLink.setAttribute('aria-label', 'Applications ศูนย์รวมแอปทั้งหมด');
+        appsLink.title = 'Applications (ศูนย์รวมแอปทั้งหมดบนเซิร์ฟเวอร์)';
+        appsLink.textContent = '⊞';
+        actions.appendChild(appsLink);
 
         if (state.role !== 'family') {
             const editBtn = document.createElement('button');

@@ -1974,6 +1974,9 @@ const server = http.createServer(async (req, res) => {
         if (p === '/cron' || p === '/cron/') {
             return await serveStatic(req, res, '/cron.html');
         }
+        if (p === '/applications' || p === '/applications/') {
+            return await serveStatic(req, res, '/applications.html');
+        }
         if (p === '/settings' || p === '/settings/') {
             return await serveStatic(req, res, '/settings.html');
         }
@@ -3622,6 +3625,33 @@ const server = http.createServer(async (req, res) => {
             const force = url.searchParams.get('force') === '1' || url.searchParams.get('refresh') === '1';
             const items = await dashboardHubManager.discoverDockerApps({ force });
             return sendJson(res, 200, { ok: true, items, count: items.length });
+        }
+        if (req.method === 'GET' && p === '/api/apps') {
+            const sess = await currentSession(req);
+            const refresh = url.searchParams.get('force') === '1' || url.searchParams.get('refresh') === '1';
+            return sendJson(res, 200, await dashboardHubManager.getApplicationsCatalog({ session: sess, refresh }));
+        }
+        if (req.method === 'POST' && p === '/api/apps/register') {
+            let body;
+            try {
+                body = await readJsonBody(req, 256 * 1024);
+            } catch (err) {
+                return sendJson(res, 400, { ok: false, error: err.message || 'Invalid JSON payload' });
+            }
+            try {
+                const result = await dashboardHubManager.registerApp(body);
+                return sendJson(res, result.created ? 201 : 200, result);
+            } catch (err) {
+                return sendJson(res, err.statusCode || 400, { ok: false, error: err.message });
+            }
+        }
+        if (req.method === 'DELETE' && p.startsWith('/api/apps/')) {
+            const appId = decodeURIComponent(p.slice('/api/apps/'.length)).replace(/\/+$/, '');
+            try {
+                return sendJson(res, 200, await dashboardHubManager.unregisterApp(appId));
+            } catch (err) {
+                return sendJson(res, err.statusCode || 400, { ok: false, error: err.message });
+            }
         }
         if (req.method === 'GET' && p === '/api/bookmarks') {
             const sess = await currentSession(req);

@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Applications — Homelab OS Launcher</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/applications.css?v=20261205-app1" />
+  <link rel="stylesheet" href="/launcher-bar.css?v=20261205-ss1" />
+  <script src="/launcher-bar.js?v=20261205-ss1" defer></script>
+  <script src="/applications.js?v=20261205-app1" defer></script>
+</head>
+<body>
+  <main class="apps-shell">
+    <header class="apps-hero">
+      <div>
+        <div class="apps-hero__title-row">
+          <div class="apps-hero__logo" aria-hidden="true">⊞</div>
+          <div>
+            <h1 class="apps-hero__title">Applications</h1>
+            <p class="apps-hero__sub" id="appsSub">
+              ศูนย์รวมแอปทั้งหมดบนเซิร์ฟเวอร์ — เชื่อมต่อ Builtin, Manifest (<code>apps.d/</code>), Docker และ Bookmarks อัตโนมัติ
+            </p>
+          </div>
+        </div>
+      </div>
+      <div class="apps-hero__actions">
+        <button type="button" class="btn" id="rescanBtn" title="สแกน Docker และโหลด Manifest ใหม่">↻ สแกนใหม่</button>
+        <button type="button" class="btn btn--primary" id="openRegisterBtn">+ ลงทะเบียนแอป</button>
+        <a href="/" class="btn">← หน้าหลัก</a>
+      </div>
+    </header>
+
+    <section class="apps-stats" aria-label="สรุปจำนวนระบบและฟังก์ชัน">
+      <div class="stat-card">
+        <div class="stat-card__label">แอปทั้งหมดในระบบ</div>
+        <div class="stat-card__value stat-card__value--cyan" id="statTotalApps">–</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-card__label">พร้อมใช้งาน (Online)</div>
+        <div class="stat-card__value stat-card__value--green" id="statOnlineApps">–</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-card__label">ทางเข้าทั้งหมด (Entry Points)</div>
+        <div class="stat-card__value" id="statEntryPoints">–</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-card__label">ฟังก์ชันควบคุมทั้งหมด</div>
+        <div class="stat-card__value stat-card__value--violet" id="statFunctions">–</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-card__label">ปักหมุดบน Launcher</div>
+        <div class="stat-card__value" id="statPinned">–</div>
+      </div>
+    </section>
+
+    <section class="apps-toolbar" aria-label="ค้นหาและตัวกรอง">
+      <div class="search-wrap">
+        <span class="search-wrap__icon" aria-hidden="true">🔎</span>
+        <input
+          type="search"
+          id="appSearchInput"
+          class="search-input"
+          placeholder="ค้นหาชื่อแอป, ทางเข้า (URL), หรือฟังก์ชัน..."
+          autocomplete="off"
+        />
+        <kbd class="search-wrap__kbd">/</kbd>
+      </div>
+
+      <select id="sourceFilter" class="source-select" aria-label="กรองตามแหล่งที่มา">
+        <option value="all">แหล่งที่มา: ทั้งหมด</option>
+        <option value="builtin">Builtin Core</option>
+        <option value="manifest">Dynamic Manifest (apps.d)</option>
+        <option value="docker">Docker Auto-Discovery</option>
+        <option value="bookmark">Custom Bookmark</option>
+      </select>
+
+      <div class="view-toggle" role="group" aria-label="รูปแบบการแสดงผล">
+        <button type="button" class="view-toggle__btn is-active" data-view="grid">⊞ Grid</button>
+        <button type="button" class="view-toggle__btn" data-view="list">☰ List</button>
+      </div>
+    </section>
+
+    <nav class="cat-pills" id="categoryPills" aria-label="หมวดหมู่แอป"></nav>
+
+    <section class="apps-grid" id="appsGrid" aria-live="polite"></section>
+  </main>
+
+  <!-- App Inspector Modal -->
+  <div class="modal-backdrop" id="inspectorModal" role="dialog" aria-modal="true" aria-labelledby="inspectorTitle">
+    <div class="modal">
+      <div class="modal__head">
+        <div>
+          <h2 class="modal__title" id="inspectorTitle">รายละเอียดแอป</h2>
+          <div class="app-card__badges" id="inspectorBadges"></div>
+        </div>
+        <button type="button" class="modal__close" id="closeInspectorBtn" aria-label="ปิด">✕</button>
+      </div>
+      <p id="inspectorDesc" style="margin:0;color:var(--muted);font-size:0.92rem;line-height:1.5;"></p>
+
+      <div class="inspector-section">
+        <h3 class="inspector-section__title">ทางเข้าทั้งหมด (Entry Points)</h3>
+        <div class="entry-list" id="inspectorEntries"></div>
+      </div>
+
+      <div class="inspector-section">
+        <h3 class="inspector-section__title">ฟังก์ชันและความสามารถ (Functions)</h3>
+        <div class="fn-list" id="inspectorFunctions"></div>
+      </div>
+
+      <div class="inspector-section" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <a href="#" id="inspectorOpenBtn" class="btn btn--primary" target="_self">เปิดแอป</a>
+          <button type="button" id="inspectorPinBtn" class="btn">📌 ปักหมุด Launcher</button>
+        </div>
+        <button type="button" id="inspectorDeleteBtn" class="btn btn--danger" style="display:none;">ถอดถอน Manifest</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Register App Modal -->
+  <div class="modal-backdrop" id="registerModal" role="dialog" aria-modal="true" aria-labelledby="registerTitle">
+    <div class="modal">
+      <div class="modal__head">
+        <h2 class="modal__title" id="registerTitle">ลงทะเบียนแอปเข้าสู่ระบบ</h2>
+        <button type="button" class="modal__close" id="closeRegisterBtn" aria-label="ปิด">✕</button>
+      </div>
+
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab-btn is-active" data-tab="form">กรอกข้อมูลแอป</button>
+        <button type="button" class="tab-btn" data-tab="guide">Auto-Register สำหรับตัวติดตั้ง</button>
+      </div>
+
+      <form id="registerForm">
+        <div class="form-grid">
+          <div class="form-field">
+            <label for="regId">App ID (a-z, 0-9, -)</label>
+            <input id="regId" name="id" placeholder="เช่น media-sorter" required />
+          </div>
+          <div class="form-field">
+            <label for="regLabel">ชื่อแอป</label>
+            <input id="regLabel" name="label" placeholder="เช่น Media Sorter" required />
+          </div>
+          <div class="form-field">
+            <label for="regUrl">ทางเข้าหลัก (URL)</label>
+            <input id="regUrl" name="url" placeholder="/media-sorter หรือ https://..." required />
+          </div>
+          <div class="form-field">
+            <label for="regGroup">หมวดหมู่</label>
+            <input id="regGroup" name="group" value="Apps" placeholder="AI & Media, System, Homelab..." />
+          </div>
+          <div class="form-field">
+            <label for="regEmoji">ไอคอน Emoji</label>
+            <input id="regEmoji" name="emoji" value="🧩" maxlength="8" />
+          </div>
+          <div class="form-field">
+            <label for="regVersion">เวอร์ชัน</label>
+            <input id="regVersion" name="version" value="1.0.0" />
+          </div>
+          <div class="form-field form-field--full">
+            <label for="regDesc">คำอธิบาย</label>
+            <input id="regDesc" name="description" placeholder="อธิบายสั้นๆ ว่าแอปนี้ทำอะไรได้บ้าง" />
+          </div>
+          <div class="form-field form-field--full">
+            <label for="regFunctions">ฟังก์ชัน (1 บรรทัดต่อ 1 ฟังก์ชัน หรือรูปแบบ ชื่อ | คำอธิบาย | /api/path)</label>
+            <textarea id="regFunctions" name="functions" placeholder="Scan Files | สแกนไฟล์มีเดียในโฟลเดอร์ | /api/media/scan"></textarea>
+          </div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px;">
+          <button type="button" class="btn" id="cancelRegisterBtn">ยกเลิก</button>
+          <button type="submit" class="btn btn--primary">บันทึกและเปิดใช้งานทันที</button>
+        </div>
+      </form>
+
+      <div id="registerGuide" style="display:none;">
+        <p style="margin:0 0 10px;color:var(--muted);font-size:0.88rem;line-height:1.5;">
+          ตัวติดตั้งหรือบริการใหม่บนเซิร์ฟเวอร์สามารถลงทะเบียนตัวเองเข้า <code>/applications</code> และ <code>Launcher Bar</code> ได้ 2 วิธี:
+        </p>
+        <p style="margin:10px 0 6px;font-size:0.85rem;font-weight:600;color:var(--cyan);">1) วางไฟล์ Manifest JSON ใน <code>apps.d/&lt;id&gt;.json</code></p>
+        <pre class="code-box">{
+  "id": "my-service",
+  "label": "My Service",
+  "emoji": "🚀",
+  "group": "Homelab",
+  "url": "/my-service",
+  "description": "คำอธิบายความสามารถของแอป",
+  "entryPoints": [
+    { "label": "Web UI", "url": "/my-service", "type": "ui" },
+    { "label": "Health API", "url": "/api/my-service/health", "type": "api" }
+  ],
+  "functions": [
+    { "name": "Run Task", "description": "สั่งทำงานหลัก", "endpoint": "/api/my-service/run", "method": "POST" }
+  ]
+}</pre>
+        <p style="margin:14px 0 6px;font-size:0.85rem;font-weight:600;color:var(--cyan);">2) ยิง API ลงทะเบียนโดยตรง (Self-Register)</p>
+        <pre class="code-box">curl -X POST http://172.17.0.1:8090/api/apps/register \
+  -H "Content-Type: application/json" \
+  -d '{"id":"my-service","label":"My Service","url":"/my-service","emoji":"🚀"}'</pre>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="appsToast" role="status" aria-live="polite"></div>
+</body>
+</html>

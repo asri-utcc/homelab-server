@@ -1787,17 +1787,27 @@ def run_tts_stage(job_dir: Path, script: dict[str, Any]) -> dict[str, Any]:
             write_status(job_dir, status="tts", stage="tts", progress=38, message="ใช้ไฟล์เสียงจากแคช")
             return tl
 
+    scene_count = len(script.get("scenes") or [])
+    tts_timeout = min(1200, max(600, scene_count * 90))
     write_status(job_dir, status="tts", stage="tts", progress=30, message="กำลังสร้างเสียงพากย์ภาษาไทย...")
-    append_log(job_dir, f"Running motion-studio tts -> {work_dir}")
+    append_log(job_dir, f"Running motion-studio tts -> {work_dir} (scenes={scene_count}, timeout={tts_timeout}s)")
     cmd = [MOTION_STUDIO_BIN, "tts", str(job_dir / "script.json"), "-o", str(work_dir)]
-    rc, stdout, stderr = _run_subprocess(cmd, cwd=BASE_DIR, timeout=600)
-    # Per-scene audio is cached, so re-running only re-synthesizes the scene(s) that failed.
+
+    def _run_tts_once() -> tuple[int, str, str]:
+        try:
+            return _run_subprocess(cmd, cwd=BASE_DIR, timeout=tts_timeout)
+        except TimeoutError as exc:
+            return -1, "", str(exc)
+
+    rc, stdout, stderr = _run_tts_once()
+    # Per-scene audio is cached, so re-running only re-synthesizes the scene(s) that failed or timed out.
     for tts_try in (2, 3):
         if rc == 0:
             break
-        append_log(job_dir, f"TTS error (will retry, attempt {tts_try}/3): {(stderr or stdout or '').strip().splitlines()[-1:]}")
+        tail_lines = [ln for ln in (stderr or stdout or "").strip().splitlines() if ln.strip()][-3:]
+        append_log(job_dir, f"TTS error (will retry, attempt {tts_try}/3): {' | '.join(tail_lines)}")
         time.sleep(20)
-        rc, stdout, stderr = _run_subprocess(cmd, cwd=BASE_DIR, timeout=600)
+        rc, stdout, stderr = _run_tts_once()
     if rc != 0:
         err = (stderr or stdout or f"tts exited {rc}").strip()
         append_log(job_dir, f"TTS error: {err}")

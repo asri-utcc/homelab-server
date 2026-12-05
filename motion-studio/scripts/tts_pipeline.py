@@ -285,7 +285,7 @@ def _synth_gemini_sync(
     style_prompt: str,
     api_key: str,
     out_raw_wav: str,
-    timeout_sec: int = 45,
+    timeout_sec: int = 65,
     is_system_style: bool = False,
 ) -> dict[str, Any]:
     """Call Google Gemini 2.5 TTS REST API and write raw 24kHz mono WAV. Returns usage dict."""
@@ -330,10 +330,11 @@ def _synth_gemini_sync(
     _nudges = ("", "Speak clearly and naturally. ", "Deliver this as a clean voice-over. ", "")
 
     last_err: Exception | None = None
-    # Gentle backoff handles AI Studio Free Tier RPM limits smoothly
-    waits = (6.0, 15.0, 30.0, 60.0, 60.0, 90.0)
+    # Gentle backoff handles AI Studio RPM limits and transient latency spikes without burning 400s+
+    waits = (4.0, 10.0, 20.0, 35.0)
     for attempt, wait_s in enumerate(waits, 1):
         req = _build_req(_nudges[(attempt - 1) % len(_nudges)] + director_prompt)
+        t0 = time.monotonic()
         try:
             with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
@@ -374,12 +375,26 @@ def _synth_gemini_sync(
             retry_after = e.headers.get("Retry-After") if e.headers else None
             delay = float(retry_after) if (retry_after and retry_after.isdigit()) else wait_s
             last_err = RuntimeError(f"Gemini TTS HTTP {e.code}: {err_body}")
+            print(
+                f"[tts_pipeline] Gemini TTS attempt {attempt}/{len(waits)} HTTP {e.code} after {time.monotonic() - t0:.1f}s; "
+                + (f"retrying in {delay:.1f}s" if attempt < len(waits) else "giving up"),
+                file=sys.stderr,
+                flush=True,
+            )
             if attempt < len(waits):
                 time.sleep(delay)
         except Exception as e:
             last_err = e
+            delay = 3.0 if "no audio data" in str(e) else wait_s
+            print(
+                f"[tts_pipeline] Gemini TTS attempt {attempt}/{len(waits)} failed ({type(e).__name__}: {str(e)[:160]}) "
+                f"after {time.monotonic() - t0:.1f}s; "
+                + (f"retrying in {delay:.1f}s" if attempt < len(waits) else "giving up"),
+                file=sys.stderr,
+                flush=True,
+            )
             if attempt < len(waits):
-                time.sleep(3.0 if "no audio data" in str(e) else wait_s)
+                time.sleep(delay)
 
     raise RuntimeError(f"Gemini TTS failed after retries: {last_err}")
 
@@ -481,6 +496,7 @@ async def synth_scene(
                 "GEMINI_API_KEY not found. Set GEMINI_API_KEY in /home/dev/projects/.tts.env "
                 "or /home/dev/.gemini/.env (get a free key at https://aistudio.google.com/apikey)."
             )
+        t_call = time.monotonic()
         usage_raw = await asyncio.to_thread(
             _synth_gemini_sync,
             spoken_text,
@@ -489,9 +505,10 @@ async def synth_scene(
             style_prompt,
             api_key,
             raw_audio_path,
-            45,
+            65,
             not has_custom_prompt,
         )
+        call_elapsed = time.monotonic() - t_call
         cost_info = credit_ledger.calc_usage_cost(
             model,
             usage_raw.get("promptTokens", 0),
@@ -506,8 +523,9 @@ async def synth_scene(
             pass
         with open(sig_file, "w", encoding="utf-8") as f:
             f.write(sig)
-        if gemini_delay > 0:
-            await asyncio.sleep(gemini_delay)
+        remaining_delay = max(0.0, gemini_delay - call_elapsed)
+        if remaining_delay > 0:
+            await asyncio.sleep(remaining_delay)
         return [], f"gemini:{model}", cost_info
 
     # 2) Local VachanaTTS via stt-service

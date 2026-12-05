@@ -4449,6 +4449,7 @@ function initCentralBrainSettingsUI(notify) {
     const elScaleTeam = document.getElementById('brain-scale-team');
     const elTierBar = document.getElementById('brain-tier-bar');
     const elStatusBadge = document.getElementById('brain-status-badge');
+    const elDynamicStatus = document.getElementById('brain-dynamic-status');
     const elNavBadge = document.getElementById('nav-brain-badge');
     const elDirtyHint = document.getElementById('brain-dirty-hint');
     const btnSave = document.getElementById('btn-brain-save');
@@ -4592,7 +4593,7 @@ function initCentralBrainSettingsUI(notify) {
         updateVisuals();
     };
 
-    const applyRouterMeta = (meta) => {
+    const applyRouterMeta = (meta, burnStatus) => {
         if (!meta) return;
         if (meta.presets && typeof meta.presets === 'object') PRESETS = meta.presets;
         const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -4610,6 +4611,22 @@ function initCentralBrainSettingsUI(notify) {
             ).join('');
             if (meta.claudeEfforts.some((e) => e.id === prev)) elClaudeEffort.value = prev;
         }
+        if (elDynamicStatus) {
+            const accs = Array.isArray(meta.accounts) ? meta.accounts : [];
+            const readyAccs = accs.filter((a) => a.ready);
+            const accHtml = accs.length
+                ? accs.map((a) => `<span class="badge ${a.ready ? 'badge--ok' : 'badge--warn'}" style="margin-right:6px;">${esc(a.label)}${a.email ? ` (${esc(a.email)})` : ''} · ${a.ready ? 'พร้อม' : 'ยังไม่ล็อกอิน'}</span>`).join('')
+                : '<span class="badge badge--warn">ไม่พบบัญชี Google</span>';
+            const famCount = Array.isArray(meta.activeFamilies) ? meta.activeFamilies.length : 0;
+            const burnAlerts = Array.isArray(burnStatus) ? burnStatus.filter((b) => b.alert) : [];
+            const burnTxt = burnAlerts.length
+                ? ` · <span style="color:var(--amber);">⚠️ Burn Alert ${burnAlerts.length} จุด</span>`
+                : '';
+            elDynamicStatus.innerHTML = `<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between;">
+                <div><b>บัญชีที่ตรวจพบจริง (${readyAccs.length}/${accs.length} พร้อมบาลานซ์):</b> ${accHtml}</div>
+                <div>โมเดลที่เปิดใช้งาน: <b>${famCount}</b> ตระกูล${burnTxt}</div>
+            </div>`;
+        }
     };
 
     const loadBrainConfig = async () => {
@@ -4618,7 +4635,7 @@ function initCentralBrainSettingsUI(notify) {
             if (!res.ok) throw new Error('HTTP ' + res.status);
             const d = await res.json();
             if (d && d.ok && d.config) {
-                if (d.meta) applyRouterMeta(d.meta);
+                if (d.meta) applyRouterMeta(d.meta, d.burnStatus);
                 writeForm(d.config);
                 serverSnapshot = readForm();
                 updateVisuals();

@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="dark light">
 <title>Home-lab Control Panel</title>
 <link rel="stylesheet" href="/styles.css?v=20261129-mobsettings">
-<link rel="stylesheet" href="/launcher-bar.css?v=20261129-mobkpi">
+<link rel="stylesheet" href="/launcher-bar.css?v=20261205-ss1">
 <link rel="stylesheet" href="/hub-workspace.css?v=20261127-hub1">
 <link rel="stylesheet" href="/overview-v2.css?v=20261202-doctor1">
 <link rel="manifest" href="/manifest.json">
@@ -183,33 +183,8 @@
               </g>
             </svg>
           </span>
-          <span class="sidebar__item-label">บริการ &amp; คอนเทนเนอร์</span>
+          <span class="sidebar__item-label">บริการ &amp; พอร์ต/ไฟร์วอลล์</span>
           <span class="tab-badge" id="badge-sidebar-containers">…</span>
-        </button>
-        <button type="button" class="sidebar__item" data-view="ports" data-magnetic="true">
-          <span class="sb-ico3d sb-ico3d--ports" aria-hidden="true">
-            <svg viewBox="0 0 24 24" class="ico3d-svg">
-              <defs>
-                <linearGradient id="g-pt-left" x1="0%" y1="0%" x2="0%" y2="100%">
-                  <stop offset="0%" stop-color="#6ee7b7"/>
-                  <stop offset="100%" stop-color="#059669"/>
-                </linearGradient>
-                <linearGradient id="g-pt-right" x1="0%" y1="0%" x2="0%" y2="100%">
-                  <stop offset="0%" stop-color="#10b981"/>
-                  <stop offset="100%" stop-color="#064e3b"/>
-                </linearGradient>
-              </defs>
-              <g class="ico3d-shield">
-                <path d="M12 2.2L4 5.6v5.8c0 5.1 3.4 9.6 8 10.9V2.2z" fill="url(#g-pt-left)"/>
-                <path d="M12 2.2l8 3.4v5.8c0 5.1-3.4 9.6-8 10.9V2.2z" fill="url(#g-pt-right)"/>
-                <path d="M12 4.6l-5.6 2.4v4.3c0 3.7 2.4 7 5.6 8.1 3.2-1.1 5.6-4.4 5.6-8.1V7L12 4.6z" fill="none" stroke="#a7f3d0" stroke-width="0.9" opacity="0.75"/>
-                <circle class="ico3d-core" cx="12" cy="11.2" r="2.1" fill="#ecfdf5"/>
-                <rect x="11.2" y="12.4" width="1.6" height="3.2" rx="0.8" fill="#ecfdf5"/>
-              </g>
-            </svg>
-          </span>
-          <span class="sidebar__item-label">พอร์ต, ไฟร์วอลล์ &amp; VPN</span>
-          <span class="tab-badge" id="badge-sidebar-ports">UFW</span>
         </button>
         <button type="button" class="sidebar__item" data-view="terminal" data-magnetic="true">
           <span class="sb-ico3d sb-ico3d--terminal" aria-hidden="true">
@@ -1007,6 +982,15 @@
       <button type="button" class="svc-subtab" data-svc-tab="kuma">
         <span>🩺 Uptime Kuma (<span id="count-kuma">0</span>)</span>
       </button>
+      <button type="button" class="svc-subtab" data-svc-tab="ufw">
+        <span>🛡️ พอร์ต &amp; ไฟร์วอลล์ <span class="tab-badge" id="badge-tab-ports">UFW</span></span>
+      </button>
+      <button type="button" class="svc-subtab" data-svc-tab="tailscale">
+        <span>🌐 Tailscale Funnel</span>
+      </button>
+      <button type="button" class="svc-subtab" data-svc-tab="vpn">
+        <span>🔐 WireGuard &amp; MQTT</span>
+      </button>
     </div>
 
     <!-- Docker Containers Section -->
@@ -1089,28 +1073,9 @@
       </div>
     </div>
   </section>
-  </div>
 
-
-  <!-- ════════ VIEW 3: PORTS & FIREWALL MANAGEMENT ════════ -->
-  <div class="lab-view" id="view-ports" data-view-id="ports" style="display:none">
-    <!-- Subtabs for Easy Filtering -->
-    <div class="section-subtabs" id="ports-subtabs">
-      <button type="button" class="sec-subtab is-active" data-ports-tab="all">
-        <span>🛡️ ทั้งหมด (All)</span>
-      </button>
-      <button type="button" class="sec-subtab" data-ports-tab="ufw">
-        <span>🔒 UFW Firewall &amp; Ports</span>
-      </button>
-      <button type="button" class="sec-subtab" data-ports-tab="tailscale">
-        <span>🌐 Tailscale Funnel &amp; Serve</span>
-      </button>
-      <button type="button" class="sec-subtab" data-ports-tab="vpn">
-        <span>🛡️ WireGuard &amp; MQTT</span>
-      </button>
-    </div>
-
-<section class="section" id="sec-ports" aria-labelledby="h-ports">
+  <!-- ════════ PORTS, FIREWALL, TAILSCALE & VPN (integrated inside Services) ════════ -->
+<section class="section svc-section" id="sec-ports" aria-labelledby="h-ports">
     <div class="section__head">
       <h2 id="h-ports">Port &amp; Firewall Management — Server Access Control</h2>
       <div class="section__actions">
@@ -2517,12 +2482,12 @@
 
 <script src="/ai-think-sounds.js?v=20261121-think"></script>
 <script src="/warp-fx.js?v=20261120-vaultdoor"></script>
-<script src="/app.js?v=20261129-mobsettings4"></script>
+<script src="/app.js?v=20261205-svcports1"></script>
 <script src="/pixel-office-art.js?v=20261203-po5"></script>
 <script src="/pixel-office.js?v=20261203-po5"></script>
 <script src="/pixel-office-panels.js?v=20261203-po5"></script>
 <script src="/overview-v2.js?v=20261202-doctor1"></script>
-<script src="/launcher-bar.js?v=20261129-gw1"></script>
+<script src="/launcher-bar.js?v=20261205-ss1"></script>
 <script src="/hub-workspace.js?v=20261127-hub1"></script>
 <script type="module" src="/workshop-3d.js?v=1"></script>
 <script src="/global-bv-alerts.js?v=1" defer></script>

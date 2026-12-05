@@ -749,7 +749,7 @@ function tile({ icon, label, value, unit, meta, pct, levelName, idx = 0 }) {
 // ── view titles dictionary for desktop topbar ────────────────────────────────
 const VIEW_TITLES = {
     overview: { icon: '📊', text: 'แดชบอร์ดภาพรวมเซิร์ฟเวอร์' },
-    services: { icon: '📦', text: 'บริการ &amp; จัดการคอนเทนเนอร์' },
+    services: { icon: '📦', text: 'บริการ, คอนเทนเนอร์ &amp; พอร์ต/ไฟร์วอลล์' },
     ports:    { icon: '🛡️', text: 'ระบบพอร์ต &amp; ไฟร์วอลล์ (UFW)' },
     vpn:      { icon: '⚡', text: 'WireGuard VPN &amp; EMQX MQTT Hub' },
     terminal: { icon: '🤖', text: 'Gemini AI Assistant &amp; Tactical Terminal' },
@@ -867,15 +867,29 @@ function switchView(viewName, updateHash = true) {
         switchTerminalSubtab('gemini');
         return;
     }
+    if (viewName === 'ports' || viewName === 'ufw') {
+        switchView('services', updateHash);
+        switchServicesSubtab('ufw');
+        return;
+    }
+    if (viewName === 'tailscale') {
+        switchView('services', updateHash);
+        switchServicesSubtab('tailscale');
+        return;
+    }
     if (viewName === 'vpn') {
-        switchView('ports', updateHash);
-        const vpnTabBtn = document.querySelector('.sec-subtab[data-ports-tab="vpn"]');
-        if (vpnTabBtn) vpnTabBtn.click();
+        switchView('services', updateHash);
+        switchServicesSubtab('vpn');
+        return;
+    }
+    if (viewName === 'docker' || viewName === 'pm2' || viewName === 'kuma') {
+        switchView('services', updateHash);
+        switchServicesSubtab(viewName);
         return;
     }
 
     const prevView = state.activeView;
-    const validViews = ['overview', 'services', 'ports', 'terminal', 'settings', 'energy'];
+    const validViews = ['overview', 'services', 'terminal', 'settings', 'energy'];
     const target = validViews.includes(viewName) ? viewName : 'overview';
 
     if (state.isReady && prevView === target && !state.warp) {
@@ -1187,8 +1201,8 @@ function renderLinks(links) {
             href = '#terminal';
             extra = ' data-view="terminal" data-view-jump="1"';
         } else if (l.url === '#vpn') {
-            href = '#ports';
-            extra = ' data-view="ports" data-view-jump="1" data-ports-jump="vpn"';
+            href = '#vpn';
+            extra = ' data-view="vpn" data-view-jump="1"';
         } else if (l.url === '#services') {
             href = '#services';
             extra = ' data-view="services" data-view-jump="1"';
@@ -2899,7 +2913,7 @@ initMagneticPhysics();
 // Restore view from URL hash or path
 const initHash = location.hash.replace('#', '');
 const initPath = location.pathname.replace('/', '');
-const validViews = ['overview', 'services', 'ports', 'vpn', 'terminal', 'gemini', 'energy', 'settings'];
+const validViews = ['overview', 'services', 'ports', 'ufw', 'tailscale', 'vpn', 'docker', 'pm2', 'kuma', 'terminal', 'gemini', 'energy', 'settings'];
 const startView = validViews.includes(initHash) ? initHash : (validViews.includes(initPath) ? initPath : 'overview');
 switchView(startView, false);
 state.isReady = true;
@@ -3296,66 +3310,43 @@ window.addEventListener('appinstalled', () => {
     setPwaButtonsVisible(false);
 });
 
-// ── Services Hub Subtabs (Docker / PM2 / Kuma / All) ───────────────────────
+// ── Services Hub Subtabs (All / Docker / PM2 / Kuma / UFW / Tailscale / VPN) ─
+function switchServicesSubtab(tab = 'all') {
+    const valid = ['all', 'docker', 'pm2', 'kuma', 'ufw', 'tailscale', 'vpn'];
+    const targetTab = valid.includes(tab) ? tab : 'all';
+    document.querySelectorAll('.svc-subtab').forEach((b) => {
+        b.classList.toggle('is-active', b.dataset.svcTab === targetTab);
+    });
+    const sections = {
+        docker: document.getElementById('sec-docker'),
+        pm2: document.getElementById('sec-pm2'),
+        kuma: document.getElementById('sec-kuma'),
+        ufw: document.getElementById('sec-ports'),
+        tailscale: document.getElementById('sec-tailscale'),
+        vpn: document.getElementById('sec-vpn-mqtt'),
+    };
+    Object.entries(sections).forEach(([key, el]) => {
+        if (!el) return;
+        el.style.display = (targetTab === 'all' || targetTab === key) ? 'block' : 'none';
+    });
+}
+window.switchServicesSubtab = switchServicesSubtab;
+window.switchView = switchView;
+
 document.querySelectorAll('.svc-subtab').forEach((btn) => {
     btn.addEventListener('click', () => {
         playNavSound();
-        document.querySelectorAll('.svc-subtab').forEach((b) => b.classList.remove('is-active'));
-        btn.classList.add('is-active');
-        const tab = btn.dataset.svcTab;
-        const secDocker = document.getElementById('sec-docker');
-        const secPm2 = document.getElementById('sec-pm2');
-        const secKuma = document.getElementById('sec-kuma');
-
-        if (tab === 'all') {
-            if (secDocker) secDocker.style.display = 'block';
-            if (secPm2) secPm2.style.display = 'block';
-            if (secKuma) secKuma.style.display = 'block';
-        } else if (tab === 'docker') {
-            if (secDocker) secDocker.style.display = 'block';
-            if (secPm2) secPm2.style.display = 'none';
-            if (secKuma) secKuma.style.display = 'none';
-        } else if (tab === 'pm2') {
-            if (secDocker) secDocker.style.display = 'none';
-            if (secPm2) secPm2.style.display = 'block';
-            if (secKuma) secKuma.style.display = 'none';
-        } else if (tab === 'kuma') {
-            if (secDocker) secDocker.style.display = 'none';
-            if (secPm2) secPm2.style.display = 'none';
-            if (secKuma) secKuma.style.display = 'block';
-        }
+        switchServicesSubtab(btn.dataset.svcTab);
     });
 });
 
-// ── Ports & Firewall Subtabs (UFW / Tailscale / WireGuard & MQTT / All) ───
-document.querySelectorAll('.sec-subtab').forEach((btn) => {
-    btn.addEventListener('click', () => {
-        playNavSound();
-        document.querySelectorAll('.sec-subtab').forEach((b) => b.classList.remove('is-active'));
-        btn.classList.add('is-active');
-        const tab = btn.dataset.portsTab;
-        const secPorts = document.getElementById('sec-ports');
-        const secTailscale = document.getElementById('sec-tailscale');
-        const secVpnMqtt = document.getElementById('sec-vpn-mqtt');
-
-        if (tab === 'all') {
-            if (secPorts) secPorts.style.display = 'block';
-            if (secTailscale) secTailscale.style.display = 'block';
-            if (secVpnMqtt) secVpnMqtt.style.display = 'block';
-        } else if (tab === 'ufw') {
-            if (secPorts) secPorts.style.display = 'block';
-            if (secTailscale) secTailscale.style.display = 'none';
-            if (secVpnMqtt) secVpnMqtt.style.display = 'none';
-        } else if (tab === 'tailscale') {
-            if (secPorts) secPorts.style.display = 'none';
-            if (secTailscale) secTailscale.style.display = 'block';
-            if (secVpnMqtt) secVpnMqtt.style.display = 'none';
-        } else if (tab === 'vpn') {
-            if (secPorts) secPorts.style.display = 'none';
-            if (secTailscale) secTailscale.style.display = 'none';
-            if (secVpnMqtt) secVpnMqtt.style.display = 'block';
-        }
-    });
+// Legacy #sec-ports anchor links inside VPN/MQTT cards jump straight to UFW subtab
+document.addEventListener('click', (ev) => {
+    const portAnchor = ev.target && ev.target.closest ? ev.target.closest('a[href="#sec-ports"]') : null;
+    if (portAnchor) {
+        ev.preventDefault();
+        switchView('ports');
+    }
 });
 
 // ── Integrated System & AI Settings View ──────────────────────────────────

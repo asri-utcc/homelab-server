@@ -1811,9 +1811,25 @@ async function serveStatic(req, res, pathname) {
     const file = path.join(PUBLIC_DIR, path.normalize(rel).replace(/^(\.\.[\\/])+/, ''));
     if (!file.startsWith(PUBLIC_DIR)) { res.writeHead(403); res.end('forbidden'); return; }
     try {
-        const data = await fsp.readFile(file);
+        let data = await fsp.readFile(file);
+        const ext = path.extname(file);
+        if (ext === '.html' && rel !== '/login.html') {
+            let html = data.toString('utf8');
+            if (!html.includes('/launcher-bar.js')) {
+                const tags = (!html.includes('/launcher-bar.css') ? '<link rel="stylesheet" href="/launcher-bar.css?v=20261205-ss1">\n' : '')
+                    + '<script src="/launcher-bar.js?v=20261205-ss1" defer></script>\n';
+                if (html.includes('</body>')) {
+                    html = html.replace('</body>', `${tags}</body>`);
+                } else if (html.includes('</html>')) {
+                    html = html.replace('</html>', `${tags}</html>`);
+                } else {
+                    html += `\n${tags}`;
+                }
+                data = Buffer.from(html, 'utf8');
+            }
+        }
         const headers = {
-            'Content-Type': MIME[path.extname(file)] || 'application/octet-stream',
+            'Content-Type': MIME[ext] || 'application/octet-stream',
             'Cache-Control': rel === '/sw.js' ? 'no-cache, no-store, must-revalidate' : 'no-cache'
         };
         if (rel === '/sw.js') {
@@ -3025,6 +3041,11 @@ const server = http.createServer(async (req, res) => {
                 const body = await readJsonBody(req);
                 return sendJson(res, 200, geminiManager.createSession(body || {}));
             }
+        }
+        if (req.method === 'GET' && p === '/api/gemini/search') {
+            const q = url.searchParams.get('q') || '';
+            const limit = Math.min(30, Math.max(1, parseInt(url.searchParams.get('limit') || '12', 10) || 12));
+            return sendJson(res, 200, await geminiManager.searchSessions(q, { limit }));
         }
         if (req.method === 'GET' && p === '/api/gemini/session') {
             const sid = url.searchParams.get('id') || null;

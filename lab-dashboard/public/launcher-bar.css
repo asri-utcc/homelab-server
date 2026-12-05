@@ -268,8 +268,8 @@ a.mobile-nav-btn {
 /* ── Command Palette ─────────────────────────────────────────────────────── */
 .lab-palette {
     width: 100%;
-    max-width: 600px;
-    max-height: min(76vh, 620px);
+    max-width: 620px;
+    max-height: min(78vh, 640px);
     display: flex;
     flex-direction: column;
     border-radius: 16px;
@@ -278,6 +278,7 @@ a.mobile-nav-btn {
     box-shadow: 0 24px 70px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(168, 85, 247, 0.16);
     overflow: hidden;
     color: var(--ink-1, #e8f4ff);
+    font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans Thai', sans-serif;
 }
 
 .lab-palette__handle {
@@ -997,4 +998,145 @@ a.mobile-nav-btn {
 :root[data-theme="light"] .lab-launcher-toast {
     background: #0f172a;
     color: #f8fafc;
+}
+
+/* ── Global Sticky Smart Search Floating Pill ────────────────────────────── */
+.lab-sticky-search {
+    position: fixed;
+    right: 18px;
+    bottom: 18px;
+    z-index: 9990;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 42px;
+    padding: 0 13px;
+    border-radius: 999px;
+    border: 1px solid rgba(0, 229, 255, 0.36);
+    background: rgba(10, 16, 36, 0.88);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    color: var(--ink-1, #e8f4ff);
+    font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans Thai', sans-serif;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: grab;
+    user-select: none;
+    touch-action: none;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(168, 85, 247, 0.18), 0 0 18px rgba(0, 229, 255, 0.14);
+    transition: opacity 0.18s ease, transform 0.18s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.lab-sticky-search:hover {
+    border-color: rgba(0, 229, 255, 0.72);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.52), 0 0 22px rgba(0, 229, 255, 0.28);
+    transform: translateY(-1px);
+}
+
+.lab-sticky-search:active,
+.lab-sticky-search.is-dragging {
+    cursor: grabbing;
+    transform: scale(0.98);
+}
+
+.lab-sticky-search.is-bar-visible {
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(10px) scale(0.94);
+}
+
+.lab-sticky-search__ico {
+    font-size: 15px;
+    line-height: 1;
+}
+
+.lab-sticky-search__lbl {
+    white-space: nowrap;
+}
+
+.lab-sticky-search__kbd {
+    font-family: var(--fx-mono, ui-monospace, monospace);
+    font-size: 10.5px;
+    padding: 2px 6px;
+    border-radius: 6px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--ink-muted, #9fb4cc);
+}
+
+@media (max-width: 900px) {
+    .lab-sticky-search {
+        right: 14px;
+        bottom: 78px;
+        height: 40px;
+        padding: 0 11px;
+    }
+    .lab-sticky-search__kbd {
+        display: none;
+    }
+}
+
+@media (max-width: 480px) {
+    .lab-sticky-search__lbl {
+        display: none;
+    }
+    .lab-sticky-search {
+        width: 44px;
+        height: 44px;
+        padding: 0;
+        justify-content: center;
+    }
+}
+
+:root[data-theme="light"] .lab-sticky-search {
+    background: rgba(255, 255, 255, 0.94);
+    border-color: rgba(2, 132, 199, 0.34);
+    color: #0f172a;
+    box-shadow: 0 10px 26px rgba(15, 23, 42, 0.16);
+}
+
+:root[data-theme="light"] .lab-sticky-search__kbd {
+    background: rgba(15, 23, 42, 0.06);
+    border-color: rgba(15, 23, 42, 0.14);
+    color: #475569;
+}
+
+/* ── Smart Search Chat Results & Match Highlights ────────────────────────── */
+.lab-palette__hl {
+    background: rgba(0, 229, 255, 0.24);
+    color: #a5f3fc;
+    border-radius: 3px;
+    padding: 0 2px;
+}
+
+:root[data-theme="light"] .lab-palette__hl {
+    background: rgba(2, 132, 199, 0.16);
+    color: #0369a1;
+}
+
+.lab-palette__item-tag--chat {
+    background: rgba(14, 165, 233, 0.16);
+    border-color: rgba(56, 189, 248, 0.38);
+    color: #7dd3fc;
+}
+
+:root[data-theme="light"] .lab-palette__item-tag--chat {
+    background: rgba(2, 132, 199, 0.10);
+    border-color: rgba(2, 132, 199, 0.30);
+    color: #0369a1;
+}
+
+.lab-palette__loading {
+    padding: 10px 12px;
+    font-size: 12px;
+    color: var(--ink-muted, #7f98b0);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .lab-sticky-search {
+        transition: none;
+    }
 }

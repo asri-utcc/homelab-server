@@ -35,12 +35,17 @@
     ];
 
     const INTERNAL_VIEWS = [
-        { id: 'view-overview', label: 'Overview (หน้าหลัก)', emoji: '🌌', url: '#overview', isView: true, view: 'overview', family: true },
-        { id: 'view-energy', label: 'Energy (พลังงาน / ค่าไฟ)', emoji: '⚡', url: '#energy', isView: true, view: 'energy', family: true },
-        { id: 'view-services', label: 'Services (บริการ / Docker / PM2)', emoji: '📦', url: '#services', isView: true, view: 'services', family: false },
-        { id: 'view-ports', label: 'Ports & Firewall (พอร์ต / VPN)', emoji: '🛡️', url: '#ports', isView: true, view: 'ports', family: false },
-        { id: 'view-terminal', label: 'Terminal (เทอร์มินัล)', emoji: '💻', url: '#terminal', isView: true, view: 'terminal', family: false },
-        { id: 'view-settings', label: 'Settings (ตั้งค่าระบบ)', emoji: '🛠️', url: '#settings', isView: true, view: 'settings', family: false },
+        { id: 'view-overview', label: 'Overview (หน้าหลัก)', emoji: '🌌', url: '#overview', isView: true, view: 'overview', keywords: 'dashboard home overview หน้าหลัก ภาพรวม', family: true },
+        { id: 'view-energy', label: 'Energy (พลังงาน / ค่าไฟ)', emoji: '⚡', url: '#energy', isView: true, view: 'energy', keywords: 'energy power solar pzem ค่าไฟ พลังงาน ไฟฟ้า', family: true },
+        { id: 'view-services', label: 'Services (บริการ / Docker / PM2 / พอร์ต)', emoji: '📦', url: '#services', isView: true, view: 'services', keywords: 'services docker pm2 kuma ports firewall บริการ คอนเทนเนอร์', family: false },
+        { id: 'view-ports', label: 'Ports & Firewall (พอร์ต / UFW ไฟร์วอลล์)', emoji: '🛡️', url: '#ports', isView: true, view: 'ports', keywords: 'port ports ufw firewall open close rule พอร์ต ไฟร์วอลล์ เปิดพอร์ต ปิดพอร์ต', family: false },
+        { id: 'view-tailscale', label: 'Tailscale Funnel & Serve (โดเมนภายนอก)', emoji: '🌐', url: '#tailscale', isView: true, view: 'tailscale', keywords: 'tailscale funnel serve proxy domain ท่อ โดเมน', family: false },
+        { id: 'view-vpn', label: 'WireGuard VPN & EMQX MQTT', emoji: '🔐', url: '#vpn', isView: true, view: 'vpn', keywords: 'vpn wireguard mqtt emqx client peer วายการ์ด เอ็มคิวทีที', family: false },
+        { id: 'view-docker', label: 'Docker Containers (คอนเทนเนอร์)', emoji: '🐳', url: '#docker', isView: true, view: 'docker', keywords: 'docker container image คอนเทนเนอร์ ด็อกเกอร์', family: false },
+        { id: 'view-pm2', label: 'PM2 Processes (โปรเซสระบบ)', emoji: '⚙️', url: '#pm2', isView: true, view: 'pm2', keywords: 'pm2 process daemon โปรเซส', family: false },
+        { id: 'view-kuma', label: 'Uptime Kuma Monitors (สถานะบริการ)', emoji: '🩺', url: '#kuma', isView: true, view: 'kuma', keywords: 'uptime kuma monitor ping health สถานะ', family: false },
+        { id: 'view-terminal', label: 'Terminal (เทอร์มินัล)', emoji: '💻', url: '#terminal', isView: true, view: 'terminal', keywords: 'terminal shell bash console เทอร์มินัล', family: false },
+        { id: 'view-settings', label: 'Settings (ตั้งค่าระบบ)', emoji: '🛠️', url: '#settings', isView: true, view: 'settings', keywords: 'settings config model ตั้งค่า ระบบ', family: false },
     ];
 
     const EMOJI_MAP = {
@@ -74,9 +79,19 @@
         'view-energy': '⚡',
         'view-services': '📦',
         'view-ports': '🛡️',
+        'view-tailscale': '🌐',
+        'view-vpn': '🔐',
+        'view-docker': '🐳',
+        'view-pm2': '⚙️',
+        'view-kuma': '🩺',
         'view-terminal': '💻',
         'view-settings': '🛠️',
     };
+
+    const STORAGE_STICKY_POS = 'lab_sticky_search_pos_v1';
+    const IS_IN_IFRAME = (() => {
+        try { return window.self !== window.top; } catch (_) { return true; }
+    })();
 
     const state = {
         apps: [],
@@ -89,6 +104,11 @@
         paletteOpen: false,
         paletteItems: [],
         paletteSelected: 0,
+        paletteQuery: '',
+        paletteChatResults: [],
+        paletteChatLoading: false,
+        paletteChatQuery: '',
+        paletteSearchSeq: 0,
         editorOpen: false,
         editorTab: 'pinned', // 'pinned' | 'bookmarks'
         editorDraft: [],
@@ -101,6 +121,9 @@
     let els = {};
     let toastTimer = null;
     let badgePollTimer = null;
+    let chatSearchTimer = null;
+    let chatSearchAbort = null;
+    let barObserver = null;
 
     function getEmoji(item) {
         if (item && typeof item === 'object') {
@@ -219,6 +242,10 @@
     }
 
     function switchView(viewName) {
+        if (window.location.pathname === '/' && typeof window.switchView === 'function') {
+            window.switchView(viewName);
+            return true;
+        }
         const btn = document.querySelector(`.sidebar__item[data-view="${viewName}"]`)
             || document.querySelector(`.mobile-nav-btn[data-view="${viewName}"]`);
         if (btn) {
@@ -241,6 +268,22 @@
 
     function openApp(app, opts = {}) {
         if (!app) return;
+        if (app.type === 'chat' && app.sessionId) {
+            const targetUrl = `/gemini?session=${encodeURIComponent(app.sessionId)}${app.searchQuery ? `&q=${encodeURIComponent(app.searchQuery)}` : ''}`;
+            if ((opts.inWorkspace || opts.split) && window.LabWorkspace) {
+                const wsApp = { id: `chat-${app.sessionId}`, label: app.label || 'AI Chat', emoji: '💬', url: targetUrl, embed: true };
+                if (opts.split && typeof window.LabWorkspace.openSplit === 'function') window.LabWorkspace.openSplit(wsApp);
+                else if (typeof window.LabWorkspace.open === 'function') window.LabWorkspace.open(wsApp);
+                return;
+            }
+            if ((window.location.pathname === '/gemini' || window.location.pathname === '/gemini.html') && typeof window.switchToSession === 'function') {
+                window.switchToSession(app.sessionId, app.searchQuery || '');
+                return;
+            }
+            window.location.href = targetUrl;
+            return;
+        }
+
         recordRecent(app.id);
 
         if ((opts.inWorkspace || (app.openInWorkspace && !opts.forceDirect)) && isEmbeddableApp(app) && window.LabWorkspace) {
@@ -260,8 +303,18 @@
         const url = String(app.url || '');
         if (url === '#energy') {
             switchView('energy');
-        } else if (url === '#sec-ports' || url === '#ports' || url === '#vpn') {
+        } else if (url === '#sec-ports' || url === '#ports' || url === '#ufw') {
             switchView('ports');
+        } else if (url === '#tailscale') {
+            switchView('tailscale');
+        } else if (url === '#vpn') {
+            switchView('vpn');
+        } else if (url === '#docker') {
+            switchView('docker');
+        } else if (url === '#pm2') {
+            switchView('pm2');
+        } else if (url === '#kuma') {
+            switchView('kuma');
         } else if (url === '#services') {
             switchView('services');
         } else if (url === '#overview') {
@@ -296,12 +349,19 @@
         const id = String(item.id || '').toLowerCase();
         const url = String(item.url || '').toLowerCase();
         const grp = String(item.group || '').toLowerCase();
-        const hay = `${label} ${id} ${url} ${grp}`;
+        const desc = String(item.description || '').toLowerCase();
+        const kw = String(item.keywords || '').toLowerCase();
+        const hay = `${label} ${id} ${url} ${grp} ${desc} ${kw}`;
 
         if (label === q || id === q) return 1000;
         if (label.startsWith(q) || id.startsWith(q)) return 600;
         const idx = hay.indexOf(q);
         if (idx !== -1) return 350 - Math.min(idx, 200);
+
+        const tokens = q.split(/\s+/).filter(Boolean);
+        if (tokens.length > 1 && tokens.every((t) => hay.includes(t))) {
+            return 280;
+        }
 
         let qi = 0;
         let streak = 0;
@@ -388,8 +448,8 @@
         const searchBtn = document.createElement('button');
         searchBtn.type = 'button';
         searchBtn.className = 'lab-launcher__search-btn';
-        searchBtn.setAttribute('aria-label', 'ค้นหาแอปทั้งหมด');
-        searchBtn.title = 'ค้นหาแอปทั้งหมด (Ctrl+K หรือ /)';
+        searchBtn.setAttribute('aria-label', 'ค้นหาบริการ แอป และประวัติแชท');
+        searchBtn.title = 'Smart Search: ค้นหาบริการและข้อความแชททั้งหมด (Ctrl+K หรือ /)';
 
         const sIco = document.createElement('span');
         sIco.setAttribute('aria-hidden', 'true');
@@ -397,7 +457,7 @@
 
         const sLbl = document.createElement('span');
         sLbl.className = 'lab-launcher__search-lbl';
-        sLbl.textContent = 'ค้นหาแอป...';
+        sLbl.textContent = 'ค้นหาบริการ / แชท...';
 
         const sKbd = document.createElement('kbd');
         sKbd.className = 'lab-launcher__kbd lab-launcher__search-kbd';
@@ -480,7 +540,7 @@
         const input = document.createElement('input');
         input.type = 'search';
         input.className = 'lab-palette__input';
-        input.placeholder = 'พิมพ์ชื่อแอป, Docker, บุ๊กมาร์ก หรือมุมมอง...';
+        input.placeholder = 'ค้นหาบริการ, แอป, Docker, พอร์ต หรือข้อความในแชท...';
         input.autocomplete = 'off';
         input.spellcheck = false;
 
@@ -522,7 +582,9 @@
 
         input.addEventListener('input', () => {
             state.paletteSelected = 0;
+            state.paletteQuery = input.value;
             renderPaletteList(input.value);
+            scheduleChatSearch(input.value);
         });
 
         input.addEventListener('keydown', (e) => {
@@ -569,6 +631,104 @@
         });
     }
 
+    function appendHighlightedText(parent, text, query) {
+        const str = String(text || '');
+        const q = String(query || '').trim();
+        if (!q || !str) {
+            parent.appendChild(document.createTextNode(str));
+            return;
+        }
+        const tokens = q.toLowerCase().split(/\s+/).filter((t) => t.length >= 1).slice(0, 5);
+        if (!tokens.length) {
+            parent.appendChild(document.createTextNode(str));
+            return;
+        }
+        const escaped = tokens.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).sort((a, b) => b.length - a.length);
+        let re;
+        try {
+            re = new RegExp(`(${escaped.join('|')})`, 'gi');
+        } catch (_) {
+            parent.appendChild(document.createTextNode(str));
+            return;
+        }
+        let last = 0;
+        let m;
+        let guard = 0;
+        while ((m = re.exec(str)) !== null && guard < 12) {
+            guard++;
+            if (m.index > last) parent.appendChild(document.createTextNode(str.slice(last, m.index)));
+            const mark = document.createElement('mark');
+            mark.className = 'lab-palette__hl';
+            mark.textContent = m[0];
+            parent.appendChild(mark);
+            last = m.index + m[0].length;
+            if (!m[0].length) break;
+        }
+        if (last < str.length) parent.appendChild(document.createTextNode(str.slice(last)));
+    }
+
+    function formatRelativeTimeTh(ts) {
+        const n = Number(ts || 0);
+        if (!n) return '';
+        const diffSec = Math.max(0, Math.floor((Date.now() - n) / 1000));
+        if (diffSec < 60) return 'เมื่อสักครู่';
+        const diffMin = Math.floor(diffSec / 60);
+        if (diffMin < 60) return `${diffMin} นาที`;
+        const diffHr = Math.floor(diffMin / 60);
+        if (diffHr < 24) return `${diffHr} ชม.`;
+        const diffDay = Math.floor(diffHr / 24);
+        if (diffDay < 30) return `${diffDay} วัน`;
+        return new Date(n).toLocaleDateString('th-TH', { day: 'numeric', month: 'short' });
+    }
+
+    function scheduleChatSearch(query) {
+        clearTimeout(chatSearchTimer);
+        if (state.role === 'family') return;
+        const q = String(query || '').trim();
+        const seq = ++state.paletteSearchSeq;
+
+        if (chatSearchAbort) {
+            try { chatSearchAbort.abort(); } catch (_) {}
+            chatSearchAbort = null;
+        }
+
+        const runFetch = async () => {
+            state.paletteChatLoading = true;
+            if (state.paletteOpen) renderPaletteList(els.paletteInput ? els.paletteInput.value : q);
+            try {
+                chatSearchAbort = typeof AbortController !== 'undefined' ? new AbortController() : null;
+                const endpoint = q
+                    ? `/api/gemini/search?q=${encodeURIComponent(q)}&limit=10`
+                    : '/api/gemini/search?limit=5';
+                const res = await fetch(endpoint, {
+                    cache: 'no-store',
+                    signal: chatSearchAbort ? chatSearchAbort.signal : undefined,
+                });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const data = await res.json();
+                if (seq !== state.paletteSearchSeq) return;
+                state.paletteChatResults = (data && data.ok && Array.isArray(data.results)) ? data.results : [];
+                state.paletteChatQuery = q;
+            } catch (err) {
+                if (err && err.name === 'AbortError') return;
+                if (seq !== state.paletteSearchSeq) return;
+                state.paletteChatResults = [];
+            } finally {
+                if (seq === state.paletteSearchSeq) {
+                    state.paletteChatLoading = false;
+                    if (state.paletteOpen) renderPaletteList(els.paletteInput ? els.paletteInput.value : q);
+                }
+            }
+        };
+
+        if (!q) {
+            runFetch();
+        } else {
+            state.paletteChatLoading = true;
+            chatSearchTimer = setTimeout(runFetch, 150);
+        }
+    }
+
     function renderPaletteList(query) {
         if (!els.paletteList) return;
         const q = String(query || '').trim();
@@ -595,18 +755,29 @@
                 const ico = document.createElement('span');
                 ico.className = 'lab-palette__item-ico';
                 ico.setAttribute('aria-hidden', 'true');
-                ico.textContent = getEmoji(item);
+                ico.textContent = item.type === 'chat'
+                    ? (item.pinned ? '⭐' : (item.unread ? '🔵' : '💬'))
+                    : getEmoji(item);
 
                 const main = document.createElement('span');
                 main.className = 'lab-palette__item-main';
 
                 const lbl = document.createElement('span');
                 lbl.className = 'lab-palette__item-lbl';
-                lbl.textContent = item.label;
+                appendHighlightedText(lbl, item.label, q);
 
                 const sub = document.createElement('span');
                 sub.className = 'lab-palette__item-sub';
-                sub.textContent = item.description ? `${item.description} · ${item.url}` : item.url;
+                if (item.type === 'chat') {
+                    const rolePrefix = item.matchRole === 'user' ? 'คุณ: ' : (item.matchRole === 'assistant' ? 'AI: ' : '');
+                    const timeStr = formatRelativeTimeTh(item.updatedAt);
+                    const metaBits = [timeStr, item.messageCount ? `${item.messageCount} ข้อความ` : ''].filter(Boolean).join(' · ');
+                    const snippetText = item.snippet ? `${rolePrefix}${item.snippet}` : (metaBits || 'เปิดห้องแชท');
+                    appendHighlightedText(sub, metaBits ? `${snippetText} · ${metaBits}` : snippetText, q);
+                } else {
+                    const subStr = item.description ? `${item.description} · ${item.url}` : item.url;
+                    appendHighlightedText(sub, subStr, q);
+                }
 
                 main.appendChild(lbl);
                 main.appendChild(sub);
@@ -616,20 +787,24 @@
                 const meta = document.createElement('span');
                 meta.className = 'lab-palette__item-meta';
 
-                const badgeEl = createBadgeEl(state.badges[item.id]);
-                if (badgeEl) meta.appendChild(badgeEl);
+                if (item.type !== 'chat') {
+                    const badgeEl = createBadgeEl(state.badges[item.id]);
+                    if (badgeEl) meta.appendChild(badgeEl);
+                }
 
-                const tagStr = item.source === 'docker'
-                    ? '🐳 Auto'
-                    : (item.source === 'bookmark' ? '🔖 Custom' : defaultTag);
+                const tagStr = item.type === 'chat'
+                    ? (item.matchCount > 1 ? `💬 ${item.matchCount} จุด` : (item.matchType === 'recent' ? 'แชทล่าสุด' : '💬 แชท'))
+                    : (item.source === 'docker' ? '🐳 Auto' : (item.source === 'bookmark' ? '🔖 Custom' : defaultTag));
                 if (tagStr) {
                     const tag = document.createElement('span');
-                    tag.className = 'lab-palette__item-tag' + (item.source === 'docker' ? ' lab-palette__item-tag--docker' : '');
+                    tag.className = 'lab-palette__item-tag'
+                        + (item.source === 'docker' ? ' lab-palette__item-tag--docker' : '')
+                        + (item.type === 'chat' ? ' lab-palette__item-tag--chat' : '');
                     tag.textContent = tagStr;
                     meta.appendChild(tag);
                 }
 
-                if (isEmbeddableApp(item)) {
+                if (item.type === 'chat' || isEmbeddableApp(item)) {
                     const wsAct = document.createElement('button');
                     wsAct.type = 'button';
                     wsAct.className = 'lab-palette__ws-btn';
@@ -673,6 +848,26 @@
         };
 
         const visibleViews = getVisibleInternalViews();
+        const chatItems = (state.role !== 'family' && state.paletteChatQuery === q)
+            ? state.paletteChatResults.map((c) => ({
+                id: `chat-sess-${c.id}`,
+                type: 'chat',
+                sessionId: c.id,
+                searchQuery: q,
+                label: c.title || 'แชทใหม่',
+                url: `/gemini?session=${encodeURIComponent(c.id)}`,
+                snippet: c.snippet || '',
+                matchRole: c.matchRole || null,
+                matchCount: Number(c.matchCount) || 0,
+                matchType: c.matchType || 'message',
+                updatedAt: c.updatedAt || 0,
+                messageCount: c.messageCount || 0,
+                pinned: Boolean(c.pinned),
+                unread: Boolean(c.unread),
+                embed: true,
+            }))
+            : [];
+
         if (!q) {
             const recentApps = state.recent
                 .map((id) => findAppById(id))
@@ -683,10 +878,13 @@
             const builtinApps = state.apps.filter((a) => a.source !== 'docker' && a.source !== 'bookmark' && !recentIds.has(a.id));
 
             appendGroup('ล่าสุด', recentApps, 'ล่าสุด');
-            appendGroup('แอปหลัก', builtinApps, '');
+            appendGroup('🚀 บริการและแอปหลัก', builtinApps, '');
             appendGroup('Docker Auto-Discovery', dockerApps, '🐳 Auto');
             appendGroup('บุ๊กมาร์กของฉัน', customBms, '🔖 Custom');
-            appendGroup('มุมมองภายใน', visibleViews.filter((v) => !recentIds.has(v.id)), 'มุมมอง');
+            appendGroup('มุมมองและระบบย่อย', visibleViews.filter((v) => !recentIds.has(v.id)), 'มุมมอง');
+            if (chatItems.length) {
+                appendGroup('💬 แชทล่าสุด', chatItems, 'แชทล่าสุด');
+            }
         } else {
             const combined = state.apps.concat(visibleViews);
             const seen = new Set();
@@ -698,13 +896,21 @@
                 if (sc > 0) matched.push({ item, sc });
             }
             matched.sort((a, b) => b.sc - a.sc);
-            appendGroup(`ผลการค้นหา (${matched.length})`, matched.map((m) => m.item), '');
+            appendGroup(`🚀 บริการและแอป (${matched.length})`, matched.map((m) => m.item), '');
+            if (chatItems.length) {
+                appendGroup(`💬 ประวัติแชทและข้อความ (${chatItems.length})`, chatItems, '💬 แชท');
+            }
         }
 
-        if (!state.paletteItems.length) {
+        if (state.role !== 'family' && state.paletteChatLoading) {
+            const loading = document.createElement('div');
+            loading.className = 'lab-palette__loading';
+            loading.textContent = q ? '⏳ กำลังค้นหาในประวัติแชททั้งหมด...' : '⏳ กำลังโหลดแชทล่าสุด...';
+            els.paletteList.appendChild(loading);
+        } else if (!state.paletteItems.length) {
             const empty = document.createElement('div');
             empty.className = 'lab-palette__empty';
-            empty.textContent = `ไม่พบแอปที่ตรงกับ "${q}"`;
+            empty.textContent = `ไม่พบบริการหรือข้อความแชทที่ตรงกับ "${q}"`;
             els.paletteList.appendChild(empty);
         } else if (state.paletteSelected >= state.paletteItems.length) {
             state.paletteSelected = 0;
@@ -717,8 +923,12 @@
         ensurePaletteDom();
         state.paletteOpen = true;
         state.paletteSelected = 0;
+        state.paletteQuery = '';
+        state.paletteChatResults = [];
+        state.paletteChatQuery = '';
         els.paletteInput.value = '';
         renderPaletteList('');
+        scheduleChatSearch('');
         els.paletteBackdrop.hidden = false;
         requestAnimationFrame(() => {
             els.paletteInput.focus();
@@ -729,6 +939,11 @@
         if (!els.paletteBackdrop) return;
         state.paletteOpen = false;
         els.paletteBackdrop.hidden = true;
+        clearTimeout(chatSearchTimer);
+        if (chatSearchAbort) {
+            try { chatSearchAbort.abort(); } catch (_) {}
+            chatSearchAbort = null;
+        }
     }
 
     // ── Shortcut & Bookmarks Editor Modal (⚙️) ───────────────────────────────
@@ -1444,6 +1659,14 @@
 
             if ((e.ctrlKey || e.metaKey) && key.toLowerCase() === 'k') {
                 e.preventDefault();
+                if (IS_IN_IFRAME) {
+                    try {
+                        if (window.top && window.top.LabLauncher && typeof window.top.LabLauncher.openPalette === 'function') {
+                            window.top.LabLauncher.openPalette();
+                            return;
+                        }
+                    } catch (_) {}
+                }
                 if (state.paletteOpen) closePalette();
                 else openPalette();
                 return;
@@ -1466,6 +1689,14 @@
 
             if (key === '/') {
                 e.preventDefault();
+                if (IS_IN_IFRAME) {
+                    try {
+                        if (window.top && window.top.LabLauncher && typeof window.top.LabLauncher.openPalette === 'function') {
+                            window.top.LabLauncher.openPalette();
+                            return;
+                        }
+                    } catch (_) {}
+                }
                 openPalette();
                 return;
             }
@@ -1480,6 +1711,149 @@
                 }
             }
         });
+    }
+
+    function ensureStickySearch() {
+        if (IS_IN_IFRAME || document.getElementById('lab-sticky-search')) return;
+        if (!document.body) return;
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.id = 'lab-sticky-search';
+        btn.className = 'lab-sticky-search';
+        btn.setAttribute('aria-label', 'Smart Search: ค้นหาบริการและประวัติแชท');
+        btn.title = 'Smart Search (Ctrl+K หรือ /) · ลากเพื่อย้ายตำแหน่ง · ดับเบิลคลิกเพื่อรีเซ็ต';
+
+        const ico = document.createElement('span');
+        ico.className = 'lab-sticky-search__ico';
+        ico.setAttribute('aria-hidden', 'true');
+        ico.textContent = '🔎';
+
+        const lbl = document.createElement('span');
+        lbl.className = 'lab-sticky-search__lbl';
+        lbl.textContent = 'Smart Search';
+
+        const kbd = document.createElement('kbd');
+        kbd.className = 'lab-sticky-search__kbd';
+        kbd.textContent = '⌘K';
+
+        btn.appendChild(ico);
+        btn.appendChild(lbl);
+        btn.appendChild(kbd);
+
+        const applyDefaultPos = () => {
+            btn.style.right = '';
+            btn.style.bottom = '';
+            if (document.querySelector('.core-dock')) {
+                btn.style.bottom = window.innerWidth <= 900 ? '136px' : '128px';
+            }
+        };
+
+        try {
+            const saved = JSON.parse(localStorage.getItem(STORAGE_STICKY_POS) || 'null');
+            if (saved && typeof saved.right === 'number' && typeof saved.bottom === 'number') {
+                const maxR = Math.max(8, window.innerWidth - 60);
+                const maxB = Math.max(8, window.innerHeight - 54);
+                btn.style.right = `${Math.min(maxR, Math.max(8, saved.right))}px`;
+                btn.style.bottom = `${Math.min(maxB, Math.max(8, saved.bottom))}px`;
+            } else {
+                applyDefaultPos();
+            }
+        } catch (_) {
+            applyDefaultPos();
+        }
+
+        let dragState = null;
+        let suppressClickUntil = 0;
+
+        btn.addEventListener('pointerdown', (e) => {
+            if (e.button !== 0 && e.pointerType === 'mouse') return;
+            const rect = btn.getBoundingClientRect();
+            dragState = {
+                id: e.pointerId,
+                startX: e.clientX,
+                startY: e.clientY,
+                origRight: window.innerWidth - rect.right,
+                origBottom: window.innerHeight - rect.bottom,
+                moved: false,
+            };
+        });
+
+        btn.addEventListener('pointermove', (e) => {
+            if (!dragState || e.pointerId !== dragState.id) return;
+            const dx = e.clientX - dragState.startX;
+            const dy = e.clientY - dragState.startY;
+            if (!dragState.moved && Math.hypot(dx, dy) > 6) {
+                dragState.moved = true;
+                btn.classList.add('is-dragging');
+                try { btn.setPointerCapture(e.pointerId); } catch (_) {}
+            }
+            if (dragState.moved) {
+                const nextRight = Math.min(Math.max(8, dragState.origRight - dx), Math.max(8, window.innerWidth - btn.offsetWidth - 8));
+                const nextBottom = Math.min(Math.max(8, dragState.origBottom - dy), Math.max(8, window.innerHeight - btn.offsetHeight - 8));
+                btn.style.right = `${Math.round(nextRight)}px`;
+                btn.style.bottom = `${Math.round(nextBottom)}px`;
+            }
+        });
+
+        const endDrag = (e) => {
+            if (!dragState || e.pointerId !== dragState.id) return;
+            const wasMoved = dragState.moved;
+            dragState = null;
+            btn.classList.remove('is-dragging');
+            if (wasMoved) {
+                suppressClickUntil = Date.now() + 220;
+                const rect = btn.getBoundingClientRect();
+                try {
+                    localStorage.setItem(STORAGE_STICKY_POS, JSON.stringify({
+                        right: Math.round(window.innerWidth - rect.right),
+                        bottom: Math.round(window.innerHeight - rect.bottom),
+                    }));
+                } catch (_) {}
+            }
+        };
+
+        btn.addEventListener('pointerup', endDrag);
+        btn.addEventListener('pointercancel', endDrag);
+
+        btn.addEventListener('dblclick', (e) => {
+            e.preventDefault();
+            try { localStorage.removeItem(STORAGE_STICKY_POS); } catch (_) {}
+            applyDefaultPos();
+            showToast('รีเซ็ตตำแหน่งปุ่ม Smart Search แล้ว');
+        });
+
+        btn.addEventListener('click', (e) => {
+            if (Date.now() < suppressClickUntil) {
+                e.preventDefault();
+                return;
+            }
+            openPalette();
+        });
+
+        document.body.appendChild(btn);
+        els.stickySearch = btn;
+
+        // Hide floating pill only when inline #lab-launcher bar is currently visible on screen
+        const launcherHost = document.getElementById('lab-launcher');
+        if (launcherHost) {
+            const syncStickyVis = () => {
+                const rect = launcherHost.getBoundingClientRect();
+                const inView = rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.top < window.innerHeight;
+                btn.classList.toggle('is-bar-visible', inView);
+            };
+            if (typeof IntersectionObserver !== 'undefined') {
+                barObserver = new IntersectionObserver((entries) => {
+                    const e = entries[0];
+                    const visible = Boolean(e && e.isIntersecting && e.boundingClientRect.width > 0 && e.boundingClientRect.height > 0);
+                    btn.classList.toggle('is-bar-visible', visible);
+                }, { threshold: 0.05 });
+                barObserver.observe(launcherHost);
+            }
+            window.addEventListener('hashchange', () => setTimeout(syncStickyVis, 80));
+            document.addEventListener('click', () => setTimeout(syncStickyVis, 80), true);
+            syncStickyVis();
+        }
     }
 
     // ── Live Badges Polling ──────────────────────────────────────────────────
@@ -1565,6 +1939,7 @@
 
     function init() {
         bindGlobalEvents();
+        ensureStickySearch();
         loadLauncher();
         if (!badgePollTimer) {
             badgePollTimer = setInterval(pollBadges, BADGE_POLL_MS);

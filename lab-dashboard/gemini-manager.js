@@ -1059,6 +1059,147 @@ function listSessions() {
     };
 }
 
+function buildSearchSnippet(rawText, queryLower, tokens) {
+    const clean = String(rawText || '').replace(/\s+/g, ' ').trim();
+    if (!clean) return '';
+    const lower = clean.toLowerCase();
+    let idx = queryLower ? lower.indexOf(queryLower) : -1;
+    if (idx < 0 && Array.isArray(tokens)) {
+        for (const t of tokens) {
+            const ti = lower.indexOf(t);
+            if (ti >= 0) { idx = ti; break; }
+        }
+    }
+    if (idx < 0) return clean.slice(0, 140) + (clean.length > 140 ? '…' : '');
+    const start = Math.max(0, idx - 42);
+    const end = Math.min(clean.length, idx + 98);
+    return (start > 0 ? '…' : '') + clean.slice(start, end) + (end < clean.length ? '…' : '');
+}
+
+async function searchSessions(query, { limit = 12 } = {}) {
+    const list = ensureSessionsStoreSync();
+    const maxItems = Math.min(30, Math.max(1, Number(limit) || 12));
+    const q = String(query || '').trim();
+    const sorted = [...list].sort((a, b) => {
+        const pinDiff = (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0);
+        if (pinDiff !== 0) return pinDiff;
+        return (b.updatedAt || 0) - (a.updatedAt || 0);
+    });
+
+    if (!q) {
+        const recent = sorted.slice(0, maxItems).map((s) => ({
+            id: s.id,
+            title: s.title || 'แชทใหม่',
+            model: s.model || 'auto',
+            updatedAt: s.updatedAt || s.createdAt || 0,
+            messageCount: Number(s.messageCount) || 0,
+            snippet: String(s.lastMessage || ''),
+            matchType: 'recent',
+            matchRole: null,
+            matchCount: 0,
+            pinned: Boolean(s.pinned),
+            running: activeRuns.has(s.id),
+            unread: isSessionUnread(s),
+        }));
+        return { ok: true, query: '', total: recent.length, results: recent };
+    }
+
+    const ql = q.toLowerCase();
+    const tokens = ql.split(/\s+/).filter(Boolean).slice(0, 6);
+    const now = Date.now();
+    const hits = [];
+    const BATCH = 16;
+
+    for (let offset = 0; offset < sorted.length; offset += BATCH) {
+        const chunk = sorted.slice(offset, offset + BATCH);
+        const batchResults = await Promise.all(chunk.map(async (sess) => {
+            if (!sess || !sess.id) return null;
+            const title = String(sess.title || 'แชทใหม่');
+            const tl = title.toLowerCase();
+            let score = 0;
+            let matchType = '';
+
+            if (tl === ql) { score += 1000; matchType = 'title'; }
+            else if (tl.startsWith(ql)) { score += 720; matchType = 'title'; }
+            else if (tl.includes(ql)) { score += 520; matchType = 'title'; }
+            else if (tokens.length > 1 && tokens.every((t) => tl.includes(t))) { score += 380; matchType = 'title'; }
+
+            let snippet = '';
+            let matchRole = null;
+            let matchTimestamp = null;
+            let matchCount = 0;
+
+            const file = path.join(SESSIONS_DIR, `${path.basename(sess.id)}.json`);
+            try {
+                const raw = await fsp.readFile(file, 'utf8');
+                const msgs = JSON.parse(raw);
+                if (Array.isArray(msgs)) {
+                    for (let i = msgs.length - 1; i >= 0; i--) {
+                        const m = msgs[i];
+                        if (!m || !m.content) continue;
+                        const content = String(m.content);
+                        const cl = content.toLowerCase();
+                        const exactHit = cl.includes(ql);
+                        const tokenHit = !exactHit && tokens.length > 1 && tokens.every((t) => cl.includes(t));
+                        if (exactHit || tokenHit) {
+                            matchCount++;
+                            if (!snippet) {
+                                snippet = buildSearchSnippet(content, ql, tokens);
+                                matchRole = m.role === 'user' ? 'user' : 'assistant';
+                                matchTimestamp = m.timestamp || null;
+                                score += exactHit ? 260 : 160;
+                                if (!matchType) matchType = 'message';
+                            }
+                        }
+                    }
+                }
+            } catch (_) {
+                // ignore unreadable session file
+            }
+
+            if (score === 0) {
+                const lm = String(sess.lastMessage || '');
+                const lml = lm.toLowerCase();
+                if (lml.includes(ql) || (tokens.length > 1 && tokens.every((t) => lml.includes(t)))) {
+                    score += 140;
+                    snippet = buildSearchSnippet(lm, ql, tokens);
+                    matchType = 'message';
+                }
+            }
+
+            if (score === 0) return null;
+
+            const ageDays = Math.max(0, (now - Number(sess.updatedAt || sess.createdAt || now)) / 86400000);
+            score += Math.max(0, 20 - ageDays * 0.4) + (sess.pinned ? 15 : 0) + Math.min(40, matchCount * 6);
+
+            return {
+                id: sess.id,
+                title,
+                model: sess.model || 'auto',
+                updatedAt: sess.updatedAt || sess.createdAt || 0,
+                messageCount: Number(sess.messageCount) || 0,
+                snippet: snippet || String(sess.lastMessage || ''),
+                matchType,
+                matchRole,
+                matchTimestamp,
+                matchCount,
+                pinned: Boolean(sess.pinned),
+                running: activeRuns.has(sess.id),
+                unread: isSessionUnread(sess),
+                _score: score,
+            };
+        }));
+
+        for (const r of batchResults) {
+            if (r) hits.push(r);
+        }
+    }
+
+    hits.sort((a, b) => (b._score - a._score) || ((b.updatedAt || 0) - (a.updatedAt || 0)));
+    const trimmed = hits.slice(0, maxItems).map(({ _score, ...rest }) => rest);
+    return { ok: true, query: q, total: hits.length, results: trimmed };
+}
+
 // ── Default model for every NEW chat (server-side, shared across devices) ──
 // Default = 'auto' (🧠 สมองกลางเลือกโมเดลให้) unless user picked another in Settings.
 function readPrefs() {
@@ -5032,6 +5173,7 @@ module.exports = {
     getGeminiCredit,
     setClaudeSessionKey,
     listSessions,
+    searchSessions,
     createSession,
     getSession,
     renameSession,

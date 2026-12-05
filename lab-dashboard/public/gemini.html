@@ -8,7 +8,7 @@
 <link rel="manifest" href="/manifest.json">
 <meta name="theme-color" content="#06090e">
 <link rel="icon" href="/icons/icon-192.png">
-<link rel="stylesheet" href="/launcher-bar.css?v=20261129-mobkpi">
+<link rel="stylesheet" href="/launcher-bar.css?v=20261205-ss1">
 <style>
 :root {
   --bg: #03080d;
@@ -7484,7 +7484,21 @@ body::before {
     location.replace('https://' + location.host + location.pathname + location.search);
   }
 
-  let currentSessionId = localStorage.getItem('core_active_session') || null;
+  const _chatUrlParams = new URLSearchParams(location.search);
+  const _urlSessionId = _chatUrlParams.get('session') || '';
+  let _pendingSearchHighlight = (_chatUrlParams.get('q') || '').trim();
+  let currentSessionId = _urlSessionId || localStorage.getItem('core_active_session') || null;
+  if (_urlSessionId) {
+    localStorage.setItem('core_active_session', _urlSessionId);
+  }
+  if (_urlSessionId || _pendingSearchHighlight) {
+    try {
+      const cleanUrl = new URL(location.href);
+      cleanUrl.searchParams.delete('session');
+      cleanUrl.searchParams.delete('q');
+      history.replaceState(null, '', cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
+    } catch (_) {}
+  }
   let currentSessionMeta = null;
   let activeStreamAbortController = null;
   let cachedSessions = [];
@@ -8075,12 +8089,41 @@ body::before {
       msgList.innerHTML = '<div class="msg msg--assistant"><div class="msg__meta"><span class="msg__author" id="welcome-author">⚡ ' + getCoreIdentity().name + '</span><span class="msg__meta-right"><span class="msg__time">🕒 ' + formatMsgTimestamp(Date.now()) + '</span></span></div><div class="msg__body">พร้อมเริ่มบทสนทนาใหม่แล้วครับ พิมพ์หรือกดไมค์สั่งงานได้เลย!</div></div>';
     }
     updateTotalThinkingTime();
-    autoFollowBottom = true;
-    scrollToBottom(false, true);
-    requestAnimationFrame(() => scrollToBottom(false, false));
-    setTimeout(() => scrollToBottom(false, false), 150);
+    let jumpedToHit = false;
+    if (_pendingSearchHighlight) {
+      const qLower = _pendingSearchHighlight.toLowerCase();
+      const tokens = qLower.split(/\s+/).filter(Boolean);
+      const msgEls = Array.from(msgList.querySelectorAll('.msg'));
+      let hitEl = null;
+      for (let i = msgEls.length - 1; i >= 0; i--) {
+        const bodyText = (msgEls[i].querySelector('.msg__body')?.textContent || '').toLowerCase();
+        if (bodyText.includes(qLower) || (tokens.length > 1 && tokens.every((t) => bodyText.includes(t)))) {
+          hitEl = msgEls[i];
+          break;
+        }
+      }
+      _pendingSearchHighlight = '';
+      if (hitEl) {
+        jumpedToHit = true;
+        autoFollowBottom = false;
+        hitEl.style.outline = '2px solid rgba(0, 229, 255, 0.78)';
+        hitEl.style.boxShadow = '0 0 24px rgba(0, 229, 255, 0.28)';
+        hitEl.style.transition = 'outline 0.6s ease, box-shadow 0.6s ease';
+        requestAnimationFrame(() => hitEl.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+        setTimeout(() => {
+          hitEl.style.outline = '';
+          hitEl.style.boxShadow = '';
+        }, 3600);
+      }
+    }
+    if (!jumpedToHit) {
+      autoFollowBottom = true;
+      scrollToBottom(false, true);
+      requestAnimationFrame(() => scrollToBottom(false, false));
+      setTimeout(() => scrollToBottom(false, false), 150);
+    }
     msgList.querySelectorAll('img').forEach((img) => {
-      if (!img.complete) img.addEventListener('load', () => scrollToBottom(false, false), { once: true });
+      if (!img.complete) img.addEventListener('load', () => { if (!jumpedToHit) scrollToBottom(false, false); }, { once: true });
     });
   }
 
@@ -8123,8 +8166,9 @@ body::before {
     } catch (_) {}
   }
 
-  async function switchToSession(sid) {
+  async function switchToSession(sid, highlightQuery = '') {
     if (!sid) return;
+    _pendingSearchHighlight = String(highlightQuery || '').trim();
     // Detach current UI stream/polling WITHOUT aborting the server-side process of the previous session!
     if (activeStreamAbortController) {
       try { activeStreamAbortController.abort(); } catch (_) {}
@@ -8187,6 +8231,8 @@ body::before {
       }
     } catch (_) {}
   }
+
+  window.switchToSession = switchToSession;
 
   // เริ่มแชทใหม่พร้อมสรุปแชทนี้ (server สรุปด้วยโมเดลถูกสุด แล้วเปิดห้องใหม่ที่มีสรุปเป็นข้อความแรก)
   async function createHandoffChat(btn) {
@@ -14032,6 +14078,6 @@ body::before {
   </a>
 </nav>
 <script>if (window.self !== window.top) document.documentElement.classList.add('in-iframe');</script>
-<script src="/launcher-bar.js?v=20261129-gw1" defer></script>
+<script src="/launcher-bar.js?v=20261205-ss1" defer></script>
 </body>
 </html>

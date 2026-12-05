@@ -566,6 +566,25 @@ function getNodeJobHistory(nodeId, limit = 50) {
     return merged.slice(0, lim);
 }
 
+function normalizeNodeTags(raw) {
+    const arr = Array.isArray(raw)
+        ? raw
+        : String(raw || '').split(/[\s,;]+/);
+    const seen = new Set();
+    const out = [];
+    for (const item of arr) {
+        let t = String(item || '').trim().toLowerCase();
+        if (!t) continue;
+        if (!t.startsWith('#')) t = `#${t}`;
+        t = t.replace(/[^\p{L}\p{N}_#-]/gu, '');
+        if (t.length < 2 || t.length > 40 || seen.has(t)) continue;
+        seen.add(t);
+        out.push(t);
+        if (out.length >= 15) break;
+    }
+    return out;
+}
+
 function getNodeAlias(nodeId, fallbackAlias = '') {
     const key = String(nodeId || '').trim().toLowerCase();
     const rec = key ? nodes.get(key) : null;
@@ -623,6 +642,7 @@ function decorateNode(n) {
         ...n,
         alias,
         notes,
+        tags: normalizeNodeTags(n.tags),
         displayName: alias || hostname,
         online,
         paused,
@@ -645,6 +665,13 @@ function resolveNodeRef(identifier, candidateList = null) {
     const exactId = list.find((n) => String(n.nodeId || '').toLowerCase() === q);
     if (exactId) return { node: exactId, ambiguous: false, matches: [exactId] };
 
+    if (q.startsWith('#')) {
+        const tagMatches = list.filter((n) => normalizeNodeTags(n.tags).includes(q));
+        if (tagMatches.length === 1) return { node: tagMatches[0], ambiguous: false, matches: tagMatches };
+        if (tagMatches.length > 1) return { node: null, ambiguous: true, matches: tagMatches };
+        return { node: null, ambiguous: false, matches: [] };
+    }
+
     const exactAlias = list.filter((n) => String(n.alias || '').trim().toLowerCase() === q);
     if (exactAlias.length === 1) return { node: exactAlias[0], ambiguous: false, matches: exactAlias };
     if (exactAlias.length > 1) return { node: null, ambiguous: true, matches: exactAlias };
@@ -659,6 +686,7 @@ function resolveNodeRef(identifier, candidateList = null) {
             n.alias || '',
             (n.specs && n.specs.hostname) || '',
             n.notes || '',
+            ...normalizeNodeTags(n.tags),
         ];
         return fields.some((f) => String(f).toLowerCase().includes(q));
     });
@@ -684,6 +712,7 @@ async function updateNodeMeta(identifier, body = {}) {
     const target = nodes.get(resolved.node.nodeId);
     const hasAlias = Object.prototype.hasOwnProperty.call(body, 'alias');
     const hasNotes = Object.prototype.hasOwnProperty.call(body, 'notes');
+    const hasTags = Object.prototype.hasOwnProperty.call(body, 'tags');
     const hasMaxJobs = Object.prototype.hasOwnProperty.call(body, 'maxJobs');
     const nextAlias = hasAlias ? String(body.alias ?? '').trim().slice(0, 80) : String(target.alias || '').trim();
     const nextNotes = hasNotes ? String(body.notes ?? '').trim().slice(0, 500) : String(target.notes || '').trim();
@@ -702,6 +731,9 @@ async function updateNodeMeta(identifier, body = {}) {
 
     target.alias = nextAlias;
     target.notes = nextNotes;
+    if (hasTags) {
+        target.tags = normalizeNodeTags(body.tags);
+    }
     if (hasMaxJobs) {
         const v = Number(body.maxJobs);
         if (Number.isFinite(v) && v >= 1) {
@@ -1439,6 +1471,9 @@ async function createRemotionJob(opts = {}) {
 function nodeHasCapability(node, reqCap) {
     const r = String(reqCap || '').trim().toLowerCase();
     if (!r) return true;
+    if (r.startsWith('#')) {
+        return normalizeNodeTags(node && node.tags).includes(r);
+    }
     const specs = (node && node.specs) || {};
     const caps = Array.isArray(specs.capabilities)
         ? specs.capabilities.map((c) => String(c).toLowerCase())
@@ -1488,16 +1523,32 @@ function findMatchingGenericNodes(opts = {}) {
         .map(decorateNode)
         .filter((n) => n.online && (allowPaused || !n.paused));
 
+    const reqTags = normalizeNodeTags(opts.tags || []);
+    const excTags = normalizeNodeTags(opts.excludeTags || []);
+
     let candidates = allOnline;
     if (pref && pref.toLowerCase() !== 'auto') {
-        const res = resolveNodeRef(pref, allOnline);
-        if (!res.node) return [];
-        candidates = [res.node];
+        if (pref.startsWith('#')) {
+            const groupTag = normalizeNodeTags([pref])[0];
+            candidates = groupTag ? allOnline.filter((n) => normalizeNodeTags(n.tags).includes(groupTag)) : [];
+            if (!candidates.length) return [];
+        } else {
+            const res = resolveNodeRef(pref, allOnline);
+            if (!res.node) return [];
+            candidates = [res.node];
+        }
     }
 
     const matched = candidates.filter((n) => {
         if (!nodeMatchesOs(n, osReq)) return false;
         if (command !== undefined && command !== null && !resolveCommandForNode(command, n)) return false;
+        const nTags = normalizeNodeTags(n.tags);
+        for (const t of reqTags) {
+            if (!nTags.includes(t)) return false;
+        }
+        for (const t of excTags) {
+            if (nTags.includes(t)) return false;
+        }
         for (const cap of requires) {
             if (!nodeHasCapability(n, cap)) return false;
         }

@@ -342,6 +342,62 @@
     white-space: pre-wrap;
     word-break: break-word;
   }
+  .tag-filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 10px 16px 0;
+  }
+  .tag-filter-btn {
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.03);
+    color: var(--text-1);
+    font-size: 0.74rem;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .tag-filter-btn:hover { border-color: var(--accent); color: var(--text-0); }
+  .tag-filter-btn.is-active {
+    background: rgba(0, 229, 255, 0.16);
+    border-color: var(--accent);
+    color: var(--accent);
+    font-weight: 700;
+  }
+  .node-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-bottom: 8px;
+  }
+  .node-tag-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    background: rgba(168, 85, 247, 0.16);
+    border: 1px solid rgba(168, 85, 247, 0.35);
+    color: #e9d5ff;
+  }
+  .tag-preset-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 6px;
+  }
+  .tag-preset-chip {
+    padding: 3px 9px;
+    border-radius: 999px;
+    border: 1px dashed rgba(168, 85, 247, 0.45);
+    background: rgba(168, 85, 247, 0.08);
+    color: #e9d5ff;
+    font-size: 0.72rem;
+    cursor: pointer;
+  }
+  .tag-preset-chip:hover { background: rgba(168, 85, 247, 0.22); }
   .node-card__actions {
     display: flex;
     align-items: center;
@@ -773,6 +829,7 @@
         <div class="panel__title">🖥️ เครื่องลูกข่ายในระบบ (Worker Nodes)</div>
         <span class="brand-badge" id="nodes-count-badge">0 nodes</span>
       </div>
+      <div class="tag-filter-bar" id="nodes-tag-filter"></div>
       <div class="nodes-list" id="nodes-list">
         <div style="padding:24px;text-align:center;color:var(--text-1);font-size:0.88rem;">
           กำลังโหลดรายการเครื่องลูกข่าย...
@@ -943,6 +1000,26 @@
           onfocus="this.removeAttribute('readonly')"
         ></textarea>
       </div>
+      <div class="modal-field">
+        <label for="meta-tags-input">แฮชแท็กกลุ่ม / พื้นที่ (เช่น #ร้าน, #บ้าน)</label>
+        <input
+          type="search"
+          id="meta-tags-input"
+          class="input"
+          maxlength="200"
+          placeholder="พิมพ์แฮชแท็กคั่นด้วยเว้นวรรค เช่น #บ้าน #เรนเดอร์ หรือ #ร้าน #คลินิก"
+          autocomplete="off"
+          data-lpignore="true"
+          readonly
+          onfocus="this.removeAttribute('readonly')"
+        />
+        <div class="tag-preset-row">
+          <button type="button" class="tag-preset-chip" data-add-tag="#บ้าน">+ #บ้าน</button>
+          <button type="button" class="tag-preset-chip" data-add-tag="#ร้าน">+ #ร้าน</button>
+          <button type="button" class="tag-preset-chip" data-add-tag="#คลินิก">+ #คลินิก</button>
+          <button type="button" class="tag-preset-chip" data-add-tag="#เรนเดอร์">+ #เรนเดอร์</button>
+        </div>
+      </div>
       <div class="modal-actions">
         <button type="button" class="btn" id="btn-meta-cancel">ยกเลิก</button>
         <button type="submit" class="btn btn--primary" id="btn-meta-save">💾 บันทึกชื่อเรียก</button>
@@ -960,6 +1037,7 @@ let hubState = {
   nodes: [],
   selectedNodeId: '',
   currentFsParent: '',
+  activeTagFilter: '',
 };
 
 const $ = (s) => document.querySelector(s);
@@ -1045,13 +1123,46 @@ function getNodeRuntimeInfo(n) {
   return { paused, currentJobs, activeCount, workerState };
 }
 
+function renderTagFilterBar() {
+  const bar = $('#nodes-tag-filter');
+  if (!bar) return;
+  const counts = new Map();
+  for (const n of hubState.nodes) {
+    const tags = Array.isArray(n.tags) ? n.tags : [];
+    for (const t of tags) counts.set(t, (counts.get(t) || 0) + 1);
+  }
+  const allTags = [...counts.keys()].sort();
+  if (!allTags.length) {
+    bar.innerHTML = '';
+    hubState.activeTagFilter = '';
+    return;
+  }
+  if (hubState.activeTagFilter && !counts.has(hubState.activeTagFilter)) {
+    hubState.activeTagFilter = '';
+  }
+  bar.innerHTML = [
+    `<button type="button" class="tag-filter-btn ${!hubState.activeTagFilter ? 'is-active' : ''}" data-filter-tag="">ทั้งหมด (${hubState.nodes.length})</button>`,
+    ...allTags.map((t) => `<button type="button" class="tag-filter-btn ${hubState.activeTagFilter === t ? 'is-active' : ''}" data-filter-tag="${esc(t)}">${esc(t)} (${counts.get(t)})</button>`)
+  ].join('');
+  bar.querySelectorAll('[data-filter-tag]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      hubState.activeTagFilter = btn.dataset.filterTag || '';
+      renderNodesList();
+    });
+  });
+}
+
 function renderNodesList() {
   const box = $('#nodes-list');
-  if (!hubState.nodes.length) {
+  renderTagFilterBar();
+  const visibleNodes = hubState.activeTagFilter
+    ? hubState.nodes.filter((n) => Array.isArray(n.tags) && n.tags.includes(hubState.activeTagFilter))
+    : hubState.nodes;
+  if (!visibleNodes.length) {
     box.innerHTML = `
       <div style="padding:22px;text-align:center;color:var(--text-1);font-size:0.86rem;">
         <div style="font-size:1.8rem;margin-bottom:8px;">🛰️</div>
-        <strong>ยังไม่มีเครื่องลูกข่ายเชื่อมต่อเข้ามา</strong>
+        <strong>${hubState.activeTagFilter ? `ไม่พบเครื่องลูกข่ายในกลุ่ม ${esc(hubState.activeTagFilter)}` : 'ยังไม่มีเครื่องลูกข่ายเชื่อมต่อเข้ามา'}</strong>
         <p style="margin:6px 0 0;color:var(--text-2);">
           กดดาวน์โหลด <code>homelab-agent.exe</code> ด้านบนไปเปิดบนเครื่อง Windows (เช่น <code>asridaytrade</code>) หรือรันคำสั่ง PowerShell บรรทัดเดียว แล้วเครื่องจะปรากฏที่นี่อัตโนมัติภายใน 5 วินาทีค่ะ
         </p>
@@ -1059,7 +1170,7 @@ function renderNodesList() {
     return;
   }
 
-  box.innerHTML = hubState.nodes.map((n) => {
+  box.innerHTML = visibleNodes.map((n) => {
     const sp = n.specs || {};
     const mt = n.metrics || {};
     const isSel = n.nodeId === hubState.selectedNodeId;
@@ -1069,6 +1180,7 @@ function renderNodesList() {
     const ips = Array.isArray(sp.ips) && sp.ips.length ? sp.ips.join(', ') : (n.lastIp || '—');
     const alias = String(n.alias || '').trim();
     const notes = String(n.notes || '').trim();
+    const nodeTags = Array.isArray(n.tags) ? n.tags : [];
     const hostLabel = sp.hostname || n.nodeId;
     const { currentJobs, activeCount, workerState } = getNodeRuntimeInfo(n);
     const pillClass = workerState === 'running'
@@ -1093,6 +1205,7 @@ function renderNodesList() {
           </div>
         </div>
         ${alias ? `<div class="node-alias-sub"><span>ID: ${esc(n.nodeId)}</span><span>· Host: ${esc(hostLabel)}</span></div>` : ''}
+        ${nodeTags.length ? `<div class="node-tags">${nodeTags.map((t) => `<span class="node-tag-pill">${esc(t)}</span>`).join('')}</div>` : ''}
         ${notes ? `<div class="node-notes-box">📌 ${esc(notes)}</div>` : ''}
         ${currentJobs.length ? `<div class="node-active-jobs">${currentJobs.map((j) => `<div class="node-job-pill"><span>⚙️ ${esc(j.name || j.jobId)} (${esc(j.kind || 'job')})</span><span>${esc(Math.round(Number(j.progress) || 0))}%</span></div>`).join('')}</div>` : ''}
 
@@ -1306,10 +1419,13 @@ function openNodeMetaModal(nodeId) {
   $('#meta-node-subtitle').textContent = `เครื่อง: ${sp.hostname || node.nodeId} (Node ID: ${node.nodeId})`;
   const aliasInput = $('#meta-alias-input');
   const notesInput = $('#meta-notes-input');
+  const tagsInput = $('#meta-tags-input');
   aliasInput.value = '';
   notesInput.value = '';
+  if (tagsInput) tagsInput.value = '';
   aliasInput.value = node.alias || '';
   notesInput.value = node.notes || '';
+  if (tagsInput) tagsInput.value = Array.isArray(node.tags) ? node.tags.join(' ') : '';
   $('#node-meta-modal').classList.add('is-open');
   setTimeout(() => aliasInput.focus(), 50);
 }
@@ -1324,17 +1440,31 @@ $('#btn-meta-cancel').addEventListener('click', closeNodeMetaModal);
 $('#node-meta-modal').addEventListener('click', (e) => {
   if (e.target === $('#node-meta-modal')) closeNodeMetaModal();
 });
+$$('[data-add-tag]').forEach((chip) => {
+  chip.addEventListener('click', () => {
+    const inp = $('#meta-tags-input');
+    if (!inp) return;
+    const tag = chip.dataset.addTag;
+    const cur = inp.value.trim().split(/[\s,;]+/).filter(Boolean).map((s) => s.toLowerCase());
+    if (!cur.includes(tag.toLowerCase())) {
+      inp.value = [...cur, tag].join(' ');
+    }
+    inp.focus();
+  });
+});
+
 $('#form-node-meta').addEventListener('submit', async (e) => {
   e.preventDefault();
   if (!editingMetaNodeId) return;
   const alias = $('#meta-alias-input').value.trim();
   const notes = $('#meta-notes-input').value.trim();
+  const tags = ($('#meta-tags-input')?.value || '').trim();
   const btn = $('#btn-meta-save');
   btn.disabled = true;
   try {
     await apiFetch(`/api/agent-hub/nodes/${encodeURIComponent(editingMetaNodeId)}`, {
       method: 'PATCH',
-      body: JSON.stringify({ alias, notes }),
+      body: JSON.stringify({ alias, notes, tags }),
     });
     showToast(alias ? `🏷️ ตั้งชื่อเรียก "${alias}" เรียบร้อยแล้วค่ะ` : 'อัปเดตข้อมูลเครื่องเรียบร้อยแล้วค่ะ');
     closeNodeMetaModal();

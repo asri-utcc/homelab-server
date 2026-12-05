@@ -432,15 +432,17 @@ async function handleRequest(req, res, url, { readJsonBody, sendJson, serveStati
     const p = url.pathname;
 
     if (p === '/skills' || p === '/skills/') {
-        return await serveStatic(req, res, '/skills.html');
+        await serveStatic(req, res, '/skills.html');
+        return true;
     }
 
     if (req.method === 'GET' && p === '/api/skills') {
         try {
-            return sendJson(res, 200, await listAllSkills());
+            sendJson(res, 200, await listAllSkills());
         } catch (err) {
-            return sendJson(res, 500, { ok: false, error: err.message });
+            sendJson(res, 500, { ok: false, error: err.message });
         }
+        return true;
     }
 
     if (req.method === 'GET' && p === '/api/skills/detail') {
@@ -448,15 +450,20 @@ async function handleRequest(req, res, url, { readJsonBody, sendJson, serveStati
         const skillId = url.searchParams.get('id') || '';
         const sourceCfg = SOURCES[sourceId];
         if (!sourceCfg || !SKILL_ID_RE.test(skillId)) {
-            return sendJson(res, 400, { ok: false, error: 'พารามิเตอร์ source หรือ id ไม่ถูกต้อง' });
+            sendJson(res, 400, { ok: false, error: 'พารามิเตอร์ source หรือ id ไม่ถูกต้อง' });
+            return true;
         }
         try {
             const detail = await readSkillFromDir(sourceCfg, skillId, true);
-            if (!detail) return sendJson(res, 404, { ok: false, error: 'ไม่พบสกิลที่ระบุ' });
-            return sendJson(res, 200, { ok: true, skill: detail });
+            if (!detail) {
+                sendJson(res, 404, { ok: false, error: 'ไม่พบสกิลที่ระบุ' });
+            } else {
+                sendJson(res, 200, { ok: true, skill: detail });
+            }
         } catch (err) {
-            return sendJson(res, 500, { ok: false, error: err.message });
+            sendJson(res, 500, { ok: false, error: err.message });
         }
+        return true;
     }
 
     if (req.method === 'POST' && p === '/api/skills/create') {
@@ -467,24 +474,27 @@ async function handleRequest(req, res, url, { readJsonBody, sendJson, serveStati
             const { sourceCfg, targetDir } = resolveSafeSkillDir(sourceId, skillId);
 
             if (fs.existsSync(targetDir)) {
-                return sendJson(res, 409, { ok: false, error: `มีสกิลชื่อ "${skillId}" อยู่ใน ${sourceCfg.label} แล้ว` });
+                sendJson(res, 409, { ok: false, error: `มีสกิลชื่อ "${skillId}" อยู่ใน ${sourceCfg.label} แล้ว` });
+                return true;
             }
 
             const name = String(body.name || skillId).trim();
             const description = String(body.description || '').trim();
             const mdBody = String(body.body || '').trim();
             if (!description) {
-                return sendJson(res, 400, { ok: false, error: 'กรุณาระบุคำอธิบาย (description) เพื่อให้ AI รู้ว่าควรเรียกใช้สกิลนี้เมื่อใด' });
+                sendJson(res, 400, { ok: false, error: 'กรุณาระบุคำอธิบาย (description) เพื่อให้ AI รู้ว่าควรเรียกใช้สกิลนี้เมื่อใด' });
+                return true;
             }
 
             await fsp.mkdir(targetDir, { recursive: true });
             const content = body.rawContent ? String(body.rawContent) : buildSkillMarkdown({ name, description, body: mdBody || `# ${name}\n\n${description}` });
             await fsp.writeFile(path.join(targetDir, 'SKILL.md'), content, 'utf8');
             const created = await readSkillFromDir(sourceCfg, skillId, true);
-            return sendJson(res, 201, { ok: true, skill: created });
+            sendJson(res, 201, { ok: true, skill: created });
         } catch (err) {
-            return sendJson(res, err.statusCode || 400, { ok: false, error: err.message });
+            sendJson(res, err.statusCode || 400, { ok: false, error: err.message });
         }
+        return true;
     }
 
     if (req.method === 'POST' && p === '/api/skills/update') {
@@ -496,7 +506,8 @@ async function handleRequest(req, res, url, { readJsonBody, sendJson, serveStati
             const targetFile = fs.existsSync(activeFile) ? activeFile : (fs.existsSync(disabledFile) ? disabledFile : null);
 
             if (!targetFile) {
-                return sendJson(res, 404, { ok: false, error: 'ไม่พบไฟล์สกิลที่ต้องการแก้ไข' });
+                sendJson(res, 404, { ok: false, error: 'ไม่พบไฟล์สกิลที่ต้องการแก้ไข' });
+                return true;
             }
 
             let nextContent = '';
@@ -512,10 +523,11 @@ async function handleRequest(req, res, url, { readJsonBody, sendJson, serveStati
 
             await fsp.writeFile(targetFile, nextContent, 'utf8');
             const updated = await readSkillFromDir(sourceCfg, body.id, true);
-            return sendJson(res, 200, { ok: true, skill: updated });
+            sendJson(res, 200, { ok: true, skill: updated });
         } catch (err) {
-            return sendJson(res, err.statusCode || 400, { ok: false, error: err.message });
+            sendJson(res, err.statusCode || 400, { ok: false, error: err.message });
         }
+        return true;
     }
 
     if (req.method === 'POST' && p === '/api/skills/toggle') {
@@ -531,14 +543,16 @@ async function handleRequest(req, res, url, { readJsonBody, sendJson, serveStati
             } else if (!wantEnabled && fs.existsSync(activeFile)) {
                 await fsp.rename(activeFile, disabledFile);
             } else if (!fs.existsSync(activeFile) && !fs.existsSync(disabledFile)) {
-                return sendJson(res, 404, { ok: false, error: 'ไม่พบสกิลที่ระบุ' });
+                sendJson(res, 404, { ok: false, error: 'ไม่พบสกิลที่ระบุ' });
+                return true;
             }
 
             const updated = await readSkillFromDir(sourceCfg, body.id, false);
-            return sendJson(res, 200, { ok: true, skill: updated });
+            sendJson(res, 200, { ok: true, skill: updated });
         } catch (err) {
-            return sendJson(res, err.statusCode || 400, { ok: false, error: err.message });
+            sendJson(res, err.statusCode || 400, { ok: false, error: err.message });
         }
+        return true;
     }
 
     if (req.method === 'POST' && p === '/api/skills/delete') {
@@ -546,13 +560,15 @@ async function handleRequest(req, res, url, { readJsonBody, sendJson, serveStati
             const body = await readJsonBody(req);
             const { targetDir } = resolveSafeSkillDir(body.source, body.id);
             if (!fs.existsSync(targetDir)) {
-                return sendJson(res, 404, { ok: false, error: 'ไม่พบโฟลเดอร์สกิลที่ระบุ' });
+                sendJson(res, 404, { ok: false, error: 'ไม่พบโฟลเดอร์สกิลที่ระบุ' });
+                return true;
             }
             await fsp.rm(targetDir, { recursive: true, force: true });
-            return sendJson(res, 200, { ok: true, deleted: body.id });
+            sendJson(res, 200, { ok: true, deleted: body.id });
         } catch (err) {
-            return sendJson(res, err.statusCode || 400, { ok: false, error: err.message });
+            sendJson(res, err.statusCode || 400, { ok: false, error: err.message });
         }
+        return true;
     }
 
     return false;

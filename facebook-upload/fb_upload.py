@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Facebook Page Reels & Video uploader (Meta Graph API v21.0).
+"""Facebook Page Reels, Video & Story uploader (Meta Graph API v21.0).
 
   fb-upload save-token --token TOK [--app-id ID --app-secret SEC] [--page-id PID]
   fb-upload whoami
-  fb-upload upload VIDEO --title T [--description D] [--privacy draft|public] [--mode auto|reel|video]
+  fb-upload upload VIDEO [--title T] [--description D] [--privacy draft|public] [--mode auto|reel|video|story]
 
 Secrets live outside the repo: /home/dev/.config/lab-social/facebook_token.json (chmod 600)
 Uses Python 3 standard library + ffprobe only.
@@ -141,20 +141,19 @@ def cmd_whoami(_: argparse.Namespace) -> None:
     }, ensure_ascii=False))
 
 
-def _upload_reel(video_path: Path, page_id: str, tok: str, title: str, description: str, privacy: str) -> dict:
+def _rupload_start_and_transfer(video_path: Path, page_id: str, tok: str, endpoint: str, label: str) -> str:
+    """Initialize a Graph API rupload session and transfer video bytes."""
     size = video_path.stat().st_size
-    # Phase 1: Initialize Reel upload session
-    init = _post_form(f"{GRAPH_BASE}/{page_id}/video_reels", {
+    init = _post_form(f"{GRAPH_BASE}/{page_id}/{endpoint}", {
         "upload_phase": "start",
         "access_token": tok,
     })
     video_id = init.get("video_id")
     upload_url = init.get("upload_url") or f"https://rupload.facebook.com/video-upload/{GRAPH_VER}/{video_id}"
     if not video_id:
-        raise SystemExit(f"Reel start failed: {init}")
+        raise SystemExit(f"{label} start failed: {init}")
 
-    # Phase 2: Binary upload to rupload.facebook.com
-    print(f"uploading reel ({size / 1e6:.1f} MB) -> video_id={video_id}", file=sys.stderr)
+    print(f"uploading {label} ({size / 1e6:.1f} MB) -> video_id={video_id}", file=sys.stderr)
     video_bytes = video_path.read_bytes()
     up_res = _http_json(
         upload_url,
@@ -169,13 +168,18 @@ def _upload_reel(video_path: Path, page_id: str, tok: str, title: str, descripti
         timeout=600,
     )
     if not up_res.get("success", True):
-        raise SystemExit(f"Reel binary transfer failed: {up_res}")
+        raise SystemExit(f"{label} binary transfer failed: {up_res}")
+    return str(video_id)
+
+
+def _upload_reel(video_path: Path, page_id: str, tok: str, title: str, description: str, privacy: str) -> dict:
+    video_id = _rupload_start_and_transfer(video_path, page_id, tok, "video_reels", "reel")
 
     # Phase 3: Finish & publish (or save as unpublished draft)
     caption = f"{title}\n\n{description}".strip() if description else title
     finish_params = {
         "upload_phase": "finish",
-        "video_id": str(video_id),
+        "video_id": video_id,
         "video_state": "PUBLISHED" if privacy == "public" else "DRAFT",
         "description": caption[:2200],
         "title": title[:100],
@@ -186,10 +190,33 @@ def _upload_reel(video_path: Path, page_id: str, tok: str, title: str, descripti
     return {
         "ok": True,
         "mode": "reel",
-        "id": str(video_id),
+        "id": video_id,
         "post_id": str(post_id),
         "url": f"https://www.facebook.com/reel/{video_id}",
         "privacy": privacy,
+    }
+
+
+def _upload_story(video_path: Path, page_id: str, tok: str) -> dict:
+    """Upload and publish a video to a Facebook Page Story."""
+    video_id = _rupload_start_and_transfer(video_path, page_id, tok, "video_stories", "story")
+    fin = _post_form(
+        f"{GRAPH_BASE}/{page_id}/video_stories",
+        {
+            "upload_phase": "finish",
+            "video_id": video_id,
+            "access_token": tok,
+        },
+        timeout=180,
+    )
+    post_id = fin.get("post_id") or video_id
+    return {
+        "ok": bool(fin.get("success", True)),
+        "mode": "story",
+        "id": video_id,
+        "post_id": str(post_id),
+        "url": f"https://www.facebook.com/stories/{page_id}",
+        "privacy": "public",
     }
 
 
@@ -274,10 +301,15 @@ def cmd_upload(a: argparse.Namespace) -> None:
         dur = _probe_duration(str(video_path))
         mode = "reel" if (dur <= 0 or dur <= 90.0) else "video"
 
-    if mode == "reel":
-        out = _upload_reel(video_path, cfg["page_id"], cfg["page_access_token"], a.title, a.description, a.privacy)
+    if mode == "story":
+        out = _upload_story(video_path, cfg["page_id"], cfg["page_access_token"])
     else:
-        out = _upload_video(video_path, cfg["page_id"], cfg["page_access_token"], a.title, a.description, a.privacy)
+        if not a.title:
+            raise SystemExit("--title is required for reel and video modes")
+        if mode == "reel":
+            out = _upload_reel(video_path, cfg["page_id"], cfg["page_access_token"], a.title, a.description, a.privacy)
+        else:
+            out = _upload_video(video_path, cfg["page_id"], cfg["page_access_token"], a.title, a.description, a.privacy)
     print(json.dumps(out, ensure_ascii=False))
 
 
@@ -298,10 +330,10 @@ def main() -> None:
     u = sp.add_parser("upload")
     u.set_defaults(f=cmd_upload)
     u.add_argument("video")
-    u.add_argument("--title", required=True)
+    u.add_argument("--title", default="")
     u.add_argument("--description", default="")
     u.add_argument("--privacy", choices=["draft", "public"], default="draft")
-    u.add_argument("--mode", choices=["auto", "reel", "video"], default="auto")
+    u.add_argument("--mode", choices=["auto", "reel", "video", "story"], default="auto")
 
     a = p.parse_args()
     a.f(a)

@@ -152,7 +152,7 @@ SLOT_DEFAULTS: dict[str, dict[str, Any]] = {
         "cronTime": "23:40",
         "contentMode": "sacred",
         "flowPolicy": {"enabled": True, "minImages": 2, "maxImages": 4},
-        "defaultTags": ["อิสลาม", "หะดีษ", "อัลกุรอาน", "เตือนใจ", "ดุอาอ์", "Shorts", "ย่อโลกมายำ"],
+        "defaultTags": ["อิสลาม", "หะดีษ", "อัลกุรอาน", "เตือนใจ", "ดุอาอ์", "ใจที่สงบเมื่อรำลึก", "Shorts"],
     },
 }
 
@@ -2100,6 +2100,13 @@ def upload_to_youtube(
 
 
 FB_TOKEN_PATH = Path("/home/dev/.config/lab-social/facebook_token.json")
+FB_ISLAMIC_TOKEN_PATH = Path("/home/dev/.config/lab-social/facebook_token_islamic.json")
+
+
+def _resolve_fb_page_alias(slot: str) -> str | None:
+    if slot == "islamic" and FB_ISLAMIC_TOKEN_PATH.exists():
+        return "islamic"
+    return None
 
 
 def upload_to_facebook(
@@ -2114,7 +2121,9 @@ def upload_to_facebook(
     env: dict[str, str],
     privacy: str = "public",
 ) -> dict[str, Any] | None:
-    if not FB_TOKEN_PATH.exists():
+    fb_page_alias = _resolve_fb_page_alias(slot)
+    token_path = FB_ISLAMIC_TOKEN_PATH if fb_page_alias == "islamic" else FB_TOKEN_PATH
+    if not token_path.exists():
         return None
     outputs = job_data.get("outputs") if isinstance(job_data.get("outputs"), dict) else {}
     existing_url = str(outputs.get("facebookUrl") or "").strip()
@@ -2147,7 +2156,9 @@ def upload_to_facebook(
         "--mode",
         "auto",
     ]
-    append_log_line(job_dir, f"Uploading to Facebook (privacy={privacy}): {fb_title}")
+    if fb_page_alias:
+        cmd += ["--page", fb_page_alias]
+    append_log_line(job_dir, f"Uploading to Facebook (page={fb_page_alias or 'default'}, privacy={privacy}): {fb_title}")
     try:
         res = subprocess.run(cmd, capture_output=True, text=True, timeout=600, env=env, check=False)
     except Exception as exc:
@@ -2177,13 +2188,44 @@ def upload_to_facebook(
         out_obj["facebookUrl"] = fb_url
         out_obj["facebookPrivacy"] = fb_priv
         out_obj.pop("facebookError", None)
+
+        # Auto-post short clips (non-news reels) to Facebook Story as well
+        fb_mode = str(parsed.get("mode") or "reel").strip().lower()
+        story_info: dict[str, Any] | None = None
+        if slot != "news" and fb_mode == "reel" and fb_priv == "public":
+            story_cmd = [MOTION_STUDIO_BIN, "send-facebook", video_path, "--mode", "story"]
+            if fb_page_alias:
+                story_cmd += ["--page", fb_page_alias]
+            append_log_line(job_dir, f"Uploading short clip to Facebook Story (slot={slot}, page={fb_page_alias or 'default'})")
+            try:
+                s_res = subprocess.run(story_cmd, capture_output=True, text=True, timeout=600, env=env, check=False)
+                s_parsed = None
+                for line in reversed((s_res.stdout or "").strip().splitlines()):
+                    obj = _extract_json_object(line)
+                    if obj and obj.get("ok"):
+                        s_parsed = obj
+                        break
+                if s_res.returncode == 0 and s_parsed:
+                    out_obj["facebookStoryId"] = str(s_parsed.get("id") or "").strip()
+                    out_obj["facebookStoryUrl"] = str(s_parsed.get("url") or "").strip()
+                    out_obj.pop("facebookStoryError", None)
+                    story_info = {"ok": True, "id": out_obj["facebookStoryId"], "url": out_obj["facebookStoryUrl"]}
+                    append_log_line(job_dir, f"Facebook Story upload OK: {out_obj['facebookStoryId']}")
+                else:
+                    s_err = (s_res.stderr or s_res.stdout or f"exit {s_res.returncode}").strip().splitlines()[-1][:250]
+                    out_obj["facebookStoryError"] = s_err
+                    append_log_line(job_dir, f"WARN: Facebook Story upload failed: {s_err}")
+            except Exception as exc:
+                out_obj["facebookStoryError"] = str(exc)[:250]
+                append_log_line(job_dir, f"WARN: Facebook Story exception: {exc}")
+
         latest_job["updatedAt"] = now_utc_iso()
         try:
             atomic_write_json(job_path, latest_job)
         except Exception:
             pass
         append_log_line(job_dir, f"Facebook upload OK: {fb_url} ({fb_priv})")
-        return {"ok": True, "id": fb_id, "url": fb_url, "privacy": fb_priv}
+        return {"ok": True, "id": fb_id, "url": fb_url, "privacy": fb_priv, "story": story_info}
 
     err_msg = (res.stderr or res.stdout or f"send-facebook exited {res.returncode}").strip()
     err_short = err_msg.splitlines()[-1][:300] if err_msg else f"exit {res.returncode}"

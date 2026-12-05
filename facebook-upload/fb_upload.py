@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Facebook Page Reels, Video & Story uploader (Meta Graph API v21.0).
 
-  fb-upload save-token --token TOK [--app-id ID --app-secret SEC] [--page-id PID]
-  fb-upload whoami
-  fb-upload upload VIDEO [--title T] [--description D] [--privacy draft|public] [--mode auto|reel|video|story]
+  fb-upload save-token --token TOK [--app-id ID --app-secret SEC] [--page-id PID] [--page NAME]
+  fb-upload whoami [--page NAME]
+  fb-upload upload VIDEO [--title T] [--description D] [--privacy draft|public] [--mode auto|reel|video|story] [--page NAME]
 
 Secrets live outside the repo: /home/dev/.config/lab-social/facebook_token.json (chmod 600)
+Additional pages use: /home/dev/.config/lab-social/facebook_token_<page>.json (e.g. --page islamic)
 Uses Python 3 standard library + ffprobe only.
 """
 from __future__ import annotations
@@ -31,6 +32,16 @@ GRAPH_BASE = f"https://graph.facebook.com/{GRAPH_VER}"
 GRAPH_VIDEO_BASE = f"https://graph-video.facebook.com/{GRAPH_VER}"
 
 
+def _resolve_token_file(page: str | None = None, token_file: str | None = None) -> Path:
+    if token_file:
+        return Path(token_file)
+    alias = (page or os.environ.get("LAB_FB_PAGE") or "").strip().lower()
+    if not alias or alias in ("default", "main", "yaolokmayam"):
+        return TOKEN_FILE
+    safe = "".join(c for c in alias if c.isalnum() or c in ("-", "_"))
+    return CFG / f"facebook_token_{safe}.json"
+
+
 def _http_json(url: str, *, method: str = "GET", data: bytes | None = None, headers: dict[str, str] | None = None, timeout: int = 120) -> dict:
     req = urllib.request.Request(url, data=data, headers=headers or {}, method=method)
     try:
@@ -47,12 +58,13 @@ def _post_form(url: str, params: dict[str, str], timeout: int = 120) -> dict:
     return _http_json(url, method="POST", data=encoded, headers={"Content-Type": "application/x-www-form-urlencoded"}, timeout=timeout)
 
 
-def _load_cfg() -> dict:
-    if not TOKEN_FILE.exists():
-        raise SystemExit(f"not authorised yet: missing {TOKEN_FILE} (run `fb-upload save-token ...`)")
-    data = json.loads(TOKEN_FILE.read_text(encoding="utf-8"))
+def _load_cfg(page: str | None = None, token_file: str | None = None) -> dict:
+    tf = _resolve_token_file(page, token_file)
+    if not tf.exists():
+        raise SystemExit(f"not authorised yet: missing {tf} (run `fb-upload save-token ...`)")
+    data = json.loads(tf.read_text(encoding="utf-8"))
     if not data.get("page_id") or not data.get("page_access_token"):
-        raise SystemExit(f"invalid token file {TOKEN_FILE}: missing page_id or page_access_token")
+        raise SystemExit(f"invalid token file {tf}: missing page_id or page_access_token")
     return data
 
 
@@ -121,13 +133,14 @@ def cmd_save_token(a: argparse.Namespace) -> None:
         "app_id": (a.app_id or "").strip() or None,
         "saved_at": datetime.now(timezone.utc).isoformat(),
     }
-    TOKEN_FILE.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    TOKEN_FILE.chmod(0o600)
-    print(json.dumps({"ok": True, "page_id": payload["page_id"], "page_name": payload["page_name"]}, ensure_ascii=False))
+    tf = _resolve_token_file(getattr(a, "page", None), getattr(a, "token_file", None))
+    tf.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    tf.chmod(0o600)
+    print(json.dumps({"ok": True, "page_id": payload["page_id"], "page_name": payload["page_name"], "token_file": str(tf)}, ensure_ascii=False))
 
 
-def cmd_whoami(_: argparse.Namespace) -> None:
-    cfg = _load_cfg()
+def cmd_whoami(a: argparse.Namespace) -> None:
+    cfg = _load_cfg(getattr(a, "page", None), getattr(a, "token_file", None))
     pid = cfg["page_id"]
     tok = cfg["page_access_token"]
     q = urllib.parse.urlencode({"fields": "id,name,link,followers_count,fan_count", "access_token": tok})
@@ -291,7 +304,7 @@ def _upload_video(video_path: Path, page_id: str, tok: str, title: str, descript
 
 
 def cmd_upload(a: argparse.Namespace) -> None:
-    cfg = _load_cfg()
+    cfg = _load_cfg(getattr(a, "page", None), getattr(a, "token_file", None))
     video_path = Path(a.video)
     if not video_path.exists():
         raise SystemExit(f"video not found: {video_path}")
@@ -324,8 +337,13 @@ def main() -> None:
     st.add_argument("--app-secret", default="")
     st.add_argument("--page-id", default="")
     st.add_argument("--page-name", default="ย่อโลกมายำ")
+    st.add_argument("--page", default="", help="Page alias (e.g. islamic -> facebook_token_islamic.json)")
+    st.add_argument("--token-file", default="")
 
-    sp.add_parser("whoami").set_defaults(f=cmd_whoami)
+    w = sp.add_parser("whoami")
+    w.set_defaults(f=cmd_whoami)
+    w.add_argument("--page", default="", help="Page alias (e.g. islamic)")
+    w.add_argument("--token-file", default="")
 
     u = sp.add_parser("upload")
     u.set_defaults(f=cmd_upload)
@@ -334,6 +352,8 @@ def main() -> None:
     u.add_argument("--description", default="")
     u.add_argument("--privacy", choices=["draft", "public"], default="draft")
     u.add_argument("--mode", choices=["auto", "reel", "video", "story"], default="auto")
+    u.add_argument("--page", default="", help="Page alias (e.g. islamic)")
+    u.add_argument("--token-file", default="")
 
     a = p.parse_args()
     a.f(a)

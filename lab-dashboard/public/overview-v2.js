@@ -2219,8 +2219,16 @@
         `;
     }
 
+    function getGwAccounts(gw) {
+        if (!gw) return [];
+        if (Array.isArray(gw.accounts) && gw.accounts.length) return gw.accounts;
+        return [gw];
+    }
+
     function buildGeminiWebUnifiedCard(gw, opts = {}) {
         const tag = opts.accountTag ? `${opts.accountTag} · ` : '';
+        const titleBase = gw && gw.label ? `Gemini ${gw.label}` : 'Gemini Web';
+        const profileLbl = (gw && (gw.authProfile || gw.auth?.authProfile)) || 'shared';
         if (!gw || !gw.ok) {
             const note = gw && gw.error
                 ? `${gw.error}`
@@ -2228,7 +2236,7 @@
             return `
                 <article class="ov3-qpool-card ov3-qpool-card--unified${opts.fullSpanOnError ? ' is-fullspan' : ''}">
                     <div class="ov3-qpool-card__head">
-                        <div class="ov3-qpool-card__title" data-family="gemini-web">${esc(tag)}Gemini Web (Pro)</div>
+                        <div class="ov3-qpool-card__title" data-family="gemini-web">${esc(tag)}${esc(titleBase)} (${esc(profileLbl)})</div>
                         <span class="ov3-badge" data-tone="${gw && gw.needsLogin ? 'warn' : 'neutral'}">${gw && gw.needsLogin ? 'ล็อกอินใหม่' : 'ไม่พร้อม'}</span>
                     </div>
                     <div class="ov3-qmeta-row">${esc(note)}</div>
@@ -2255,7 +2263,7 @@
         return `
             <article class="ov3-qpool-card ov3-qpool-card--unified${isExhausted ? ' is-exhausted' : ''}">
                 <div class="ov3-qpool-card__head">
-                    <div class="ov3-qpool-card__title" data-family="gemini-web" title="Gemini Web (${esc(tierUpper)}) · ${cookieCount} cookies">${esc(tag)}Gemini Web (${esc(tierUpper)}) · 5h + Wk</div>
+                    <div class="ov3-qpool-card__title" data-family="gemini-web" title="${esc(titleBase)} (${esc(tierUpper)} · ${esc(profileLbl)}) · ${cookieCount} cookies">${esc(tag)}${esc(titleBase)} (${esc(tierUpper)}) · 5h + Wk</div>
                     <span class="ov3-badge" data-tone="${badgeTone}">${esc(badgeText)}</span>
                 </div>
                 <div class="ov3-qsub-block">
@@ -2280,31 +2288,37 @@
                     </div>
                     ${wkRack}
                 </div>
-                <div class="ov3-qpace" data-level="${wkPace.level}" title="${esc(wkPace.summaryText)}">🍪 Auto-Refresh (${cookieCount} cookies) · ${esc(wkPace.summaryText)}</div>
+                <div class="ov3-qpace" data-level="${wkPace.level}" title="${esc(wkPace.summaryText)}">🍪 ${esc(profileLbl)} (${cookieCount} cookies) · ${esc(wkPace.summaryText)}</div>
             </article>
         `;
     }
 
     function renderGeminiWebQuotaSection(gw) {
-        const isOk = Boolean(gw && gw.ok);
-        const fhRem = isOk ? Math.round(clampPct(gw.fiveHour?.remainingPct ?? 100)) : 0;
-        const wkRem = isOk ? Math.round(clampPct(gw.weekly?.remainingPct ?? 100)) : 0;
-        const headTone = !isOk ? (gw && gw.needsLogin ? 'warn' : 'neutral') : (wkRem <= 0 ? 'err' : (fhRem <= 0 ? 'warn' : 'ok'));
+        const gwAccs = getGwAccounts(gw);
+        const readyAccs = gwAccs.filter((a) => a && a.ok);
+        const isOk = readyAccs.length > 0;
+        const needsLogin = gwAccs.some((a) => a && a.needsLogin);
+        const minFh = isOk ? Math.min(...readyAccs.map((a) => Math.round(clampPct(a.fiveHour?.remainingPct ?? 100)))) : 0;
+        const minWk = isOk ? Math.min(...readyAccs.map((a) => Math.round(clampPct(a.weekly?.remainingPct ?? 100)))) : 0;
+        const headTone = !isOk ? (needsLogin ? 'warn' : 'neutral') : (minWk <= 0 ? 'err' : (minFh <= 0 ? 'warn' : 'ok'));
         const headText = !isOk
-            ? (gw && gw.needsLogin ? 'ต้องล็อกอินใหม่' : 'ไม่พร้อมใช้')
-            : (wkRem <= 0 ? 'หมดโควตาสัปดาห์' : (fhRem <= 0 ? 'รอบ 5 ชม. หมด' : `พร้อมใช้ (${String(gw.tier || 'PRO').toUpperCase()})`));
+            ? (needsLogin ? 'ต้องล็อกอินใหม่' : 'ไม่พร้อมใช้')
+            : (gwAccs.length > 1
+                ? `พร้อม ${readyAccs.length}/${gwAccs.length} บัญชี`
+                : (minWk <= 0 ? 'หมดโควตาสัปดาห์' : (minFh <= 0 ? 'รอบ 5 ชม. หมด' : `พร้อมใช้ (${String(readyAccs[0]?.tier || 'PRO').toUpperCase()})`)));
+        const profilesTxt = gwAccs.map((a) => `${a.authProfile || a.id} (${a.auth?.googleCookieCount || 0})`).join(', ');
 
         return `
             <section class="ov3-qsec">
                 <div class="ov3-qsec__head">
                     <div class="ov3-qsec__title">
                         <span class="ov3-qsec__name">Google Gemini Web (${esc(String((gw && gw.tier) || 'PRO').toUpperCase())})</span>
-                        <span class="ov3-qsec__sub">gemini.google.com · shared-auth (${gw?.auth?.googleCookieCount || 0} cookies) · Auto-Refresh</span>
+                        <span class="ov3-qsec__sub">gemini.google.com · ${esc(profilesTxt || 'shared-auth')} · Auto-Refresh</span>
                     </div>
                     <span class="ov3-badge" data-tone="${headTone}">${esc(headText)}</span>
                 </div>
                 <div class="ov3-qpool-grid">
-                    ${buildGeminiWebUnifiedCard(gw, { fullSpanOnError: !isOk })}
+                    ${gwAccs.map((acc) => buildGeminiWebUnifiedCard(acc, { fullSpanOnError: gwAccs.length === 1 && !acc?.ok })).join('')}
                 </div>
             </section>
         `;
@@ -2460,9 +2474,10 @@
             }
         }
 
-        if (gwModels.length) {
-            rows.push(`<tr class="ov3-qmodels-group"><td colspan="4">🌐 Google Gemini Web · ${esc(gw.tier || 'PRO')} (${gwModels.length} โมเดล)</td></tr>`);
-            for (const m of gwModels) {
+        const gwAccs = getGwAccounts(gw).filter((a) => a && a.ok && Array.isArray(a.models) && a.models.length);
+        for (const acc of gwAccs) {
+            rows.push(`<tr class="ov3-qmodels-group"><td colspan="4">🌐 Google Gemini ${esc(acc.label || 'Web')} (${esc(acc.authProfile || 'shared')}) · ${esc(acc.tier || 'PRO')} (${acc.models.length} โมเดล)</td></tr>`);
+            for (const m of acc.models) {
                 const rem = Math.round(clampPct(m.remainingPct) * 10) / 10;
                 const used = Math.round(clampPct(m.usedPct) * 10) / 10;
                 const tone = quotaTone(rem);
@@ -2531,21 +2546,28 @@
                 if (Number.isFinite(v) && (bestGoogle == null || v > bestGoogle)) bestGoogle = v;
             }
         }
+        const gwAccs = getGwAccounts(gw);
         const claudeLeft = (cw && cw.ok) ? Math.min(cw.fiveHour?.remainingPct ?? 100, cw.weekly?.remainingPct ?? 100) : null;
         if (claudeLeft != null && claudeLeft > 5) ready += 1;
-        const gwLeft = (gw && gw.ok && gw.available !== false) ? Math.min(gw.fiveHour?.remainingPct ?? 100, gw.weekly?.remainingPct ?? 100) : null;
-        if (gwLeft != null && gwLeft > 5) ready += 1;
+        let bestGw = null;
+        for (const gwa of gwAccs) {
+            if (gwa && gwa.ok && gwa.available !== false) {
+                const left = Math.min(gwa.fiveHour?.remainingPct ?? 100, gwa.weekly?.remainingPct ?? 100);
+                if (left > 5) ready += 1;
+                if (bestGw == null || left > bestGw) bestGw = left;
+            }
+        }
         if (ds && ds.ok && ds.isAvailable && parseFloat(ds.totalBalance || '0') > 0.1) ready += 1;
         if (gc && gc.ok && !gc.isEmpty && Number(gc.remainingThb) > 0.5) ready += 1;
 
         const parts = [];
         if (claudeLeft != null) parts.push(`Claude ${Math.round(clampPct(claudeLeft))}%`);
         if (bestGoogle != null) parts.push(`Google ${Math.round(clampPct(bestGoogle))}%`);
-        if (gwLeft != null) parts.push(`Web ${Math.round(clampPct(gwLeft))}%`);
-        const known = [claudeLeft, bestGoogle, gwLeft].filter((v) => v != null);
+        if (bestGw != null) parts.push(`Web ${Math.round(clampPct(bestGw))}%`);
+        const known = [claudeLeft, bestGoogle, bestGw].filter((v) => v != null);
         return {
             ready,
-            total: accounts.length + 4,
+            total: accounts.length + Math.max(1, gwAccs.length) + 3,
             best: known.length ? Math.max(...known) : 100,
             headline: parts.join(' · ') || 'ไม่มีข้อมูลโควตา',
         };
@@ -2637,12 +2659,12 @@
                     </section>
                 `);
             });
-            blocks.push(`<div class="ov3-qmini__stack">${buildGeminiWebUnifiedCard(gw, { accountTag: '' })}</div>`);
+            blocks.push(...getGwAccounts(gw).map((acc) => `<div class="ov3-qmini__stack">${buildGeminiWebUnifiedCard(acc, { accountTag: '' })}</div>`));
             blocks.push(`<div class="ov3-qmini__stack">${buildCreditsCards(ds, gc, { compact: true })}</div>`);
         } else if (ui.qminiTab === 'claude') {
             blocks.push(`<div class="ov3-qmini__stack">${buildClaudeUnifiedCard(cw, { accountTag: '' })}</div>`);
         } else if (ui.qminiTab === 'gemini-web') {
-            blocks.push(`<div class="ov3-qmini__stack">${buildGeminiWebUnifiedCard(gw, { accountTag: '' })}</div>`);
+            blocks.push(...getGwAccounts(gw).map((acc) => `<div class="ov3-qmini__stack">${buildGeminiWebUnifiedCard(acc, { accountTag: '' })}</div>`));
         } else if (ui.qminiTab === 'credits') {
             blocks.push(`<div class="ov3-qmini__stack">${buildCreditsCards(ds, gc, { compact: false })}</div>`);
         } else {
@@ -2774,7 +2796,7 @@
                         <div class="ov3-qacct-group__cards" style="--qacct-cols:${nPools}">${buildGooglePoolCards(a, { accountTag: tag })}</div>
                     </section>`);
             });
-            flatCards.push(buildGeminiWebUnifiedCard(gw, { accountTag: '' }));
+            flatCards.push(...getGwAccounts(gw).map((acc) => buildGeminiWebUnifiedCard(acc, { accountTag: '' })));
             flatCards.push(buildClaudeUnifiedCard(cw, { accountTag: '' }));
             flatCards.push(buildCreditsCards(ds, gc, { compact: true }));
             gridEl.innerHTML = `<div class="ov3-qpool-grid">${flatCards.join('')}</div>`;

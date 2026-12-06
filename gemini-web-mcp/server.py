@@ -35,10 +35,10 @@ async def lifespan(_server: MCPServer) -> AsyncIterator[dict[str, Any]]:
 mcp = MCPServer(
     name="gemini-web",
     instructions=(
-        "Fallback bridge to Google Gemini Web (gemini.google.com) using the user's "
-        "Google AI Pro web quota via lab-browser shared-auth cookies. Note: responses "
-        "are plain text/markdown without local tool execution. Intended for casual chat "
-        "or emergency fallback when official API/agent quotas are exhausted."
+        "Multi-account bridge to Google Gemini Web (gemini.google.com) using the user's "
+        "Google AI Pro web quotas via lab-browser auth profiles (acc1/shared, acc2/pro2). "
+        "Select account explicitly via account='acc1' or account='acc2'. "
+        "Note: responses are plain text/markdown without local tool execution."
     ),
     lifespan=lifespan,
 )
@@ -51,8 +51,9 @@ async def gemini_web_ask(
     session_id: str = "",
     temporary: bool = False,
     extended_thinking: bool = False,
+    account: str = "acc1",
 ) -> str:
-    """Send a prompt to Gemini Web (gemini.google.com) using Google AI Pro web quota.
+    """Send a prompt to Gemini Web (gemini.google.com) using the chosen Google AI Pro account.
 
     Args:
         prompt: The message or question to send to Gemini Web.
@@ -60,6 +61,7 @@ async def gemini_web_ask(
         session_id: Optional logical ID to continue a multi-turn conversation in memory.
         temporary: If true, sends as a temporary chat without saving to web history.
         extended_thinking: If true, requests extended thinking mode when supported.
+        account: Account selector ('acc1'/'shared' or 'acc2'/'pro2'; default 'acc1').
     """
     result = await _get_manager().ask(
         prompt=prompt,
@@ -67,6 +69,7 @@ async def gemini_web_ask(
         session_id=session_id,
         temporary=temporary,
         extended_thinking=extended_thinking,
+        account=account,
     )
     output = result["text"]
     if result.get("thoughts"):
@@ -75,36 +78,47 @@ async def gemini_web_ask(
 
 
 @mcp.tool()
-async def gemini_web_status(force_reload: bool = False) -> str:
+async def gemini_web_status(force_reload: bool = False, account: str = "all") -> str:
     """Check Gemini Web connection status, account tier, 5h/weekly web quota, and models.
 
     Args:
-        force_reload: If true, reloads cookies from lab-browser shared-auth and clears cache.
+        force_reload: If true, reloads cookies from lab-browser auth profile(s) and clears cache.
+        account: Account selector ('all', 'acc1', 'acc2', 'shared', 'pro2'; default 'all').
     """
-    result = await _get_manager().status(force_reload=force_reload)
+    result = await _get_manager().status(force_reload=force_reload, account=account)
     return json.dumps(result, ensure_ascii=False, indent=2)
 
 
 @mcp.tool()
-async def gemini_web_reset_chat(session_id: str = "", reload_auth: bool = False) -> str:
-    """Reset in-memory multi-turn chat session(s) or reload shared-auth cookies.
+async def gemini_web_reset_chat(
+    session_id: str = "",
+    reload_auth: bool = False,
+    account: str = "all",
+) -> str:
+    """Reset in-memory multi-turn chat session(s) or reload auth cookies.
 
     Args:
         session_id: Specific session_id to clear; leave empty to clear all sessions.
-        reload_auth: If true, immediately reloads cookies from lab-browser shared-auth.
+        reload_auth: If true, immediately reloads cookies from lab-browser auth profile(s).
+        account: Account selector ('all', 'acc1', 'acc2'; default 'all').
     """
-    result = await _get_manager().reset_chat(session_id=session_id, reload_auth=reload_auth)
+    result = await _get_manager().reset_chat(
+        session_id=session_id,
+        reload_auth=reload_auth,
+        account=account,
+    )
     return json.dumps(result, ensure_ascii=False, indent=2)
 
 
 @mcp.tool()
-async def gemini_web_refresh_cookies(force: bool = False) -> str:
-    """Refresh Google/Gemini session cookies in lab-browser shared-auth and reload client.
+async def gemini_web_refresh_cookies(force: bool = False, account: str = "all") -> str:
+    """Refresh Google/Gemini session cookies in lab-browser auth profile(s) and reload client.
 
     Args:
         force: If true, bypasses RAM guard and forces a browser refresh immediately.
+        account: Account selector ('all', 'acc1', 'acc2'; default 'all').
     """
-    result = await _get_manager().refresh_cookies(force=force, reason="mcp")
+    result = await _get_manager().refresh_cookies(force=force, reason="mcp", account=account)
     return json.dumps(result, ensure_ascii=False, indent=2)
 
 

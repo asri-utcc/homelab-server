@@ -1,4 +1,4 @@
-"""Thread-safe, deadlock-proof Gemini Web client manager using lab-browser shared auth."""
+"""Thread-safe, deadlock-proof multi-account Gemini Web client manager."""
 
 from __future__ import annotations
 
@@ -16,9 +16,8 @@ from gemini_webapi import ChatSession, GeminiClient
 from gemini_webapi.utils.get_access_token import _get_cookie_cache_dir
 from loguru import logger
 
-DEFAULT_AUTH_FILE = Path(
-    os.environ.get("GEMINI_WEB_AUTH_FILE", "/home/dev/.local/share/lab-browser/auth/shared.json")
-)
+from accounts import AccountConfig, list_accounts, resolve_account
+
 DEFAULT_INIT_TIMEOUT = float(os.environ.get("GEMINI_WEB_INIT_TIMEOUT", "30"))
 DEFAULT_REQUEST_TIMEOUT = float(os.environ.get("GEMINI_WEB_REQUEST_TIMEOUT", "120"))
 AUTO_REFRESH_COOLDOWN_SEC = float(os.environ.get("GEMINI_WEB_REFRESH_COOLDOWN", "180"))
@@ -30,6 +29,8 @@ if os.environ.get("GEMINI_WEB_VERBOSE", "").lower() in ("1", "true", "yes"):
     logger.add(sys.stderr, level="DEBUG")
 else:
     logger.add(sys.stderr, level="WARNING")
+
+_INIT_CACHE_LOCK = asyncio.Lock()
 
 
 def _clear_gemini_cookie_cache() -> int:
@@ -50,7 +51,7 @@ def _clear_gemini_cookie_cache() -> int:
 
 
 def _read_auth_fingerprint(auth_file: Path) -> tuple[float | None, int | None, Any]:
-    """Return (mtime, size, shared_json_version) so rapid or in-place updates always trigger reload."""
+    """Return (mtime, size, json_version) so rapid or in-place updates always trigger reload."""
     if not auth_file.is_file():
         return (None, None, None)
     try:
@@ -67,11 +68,12 @@ def _read_auth_fingerprint(auth_file: Path) -> tuple[float | None, int | None, A
         return (None, None, None)
 
 
-def _load_cookies_from_auth_file(auth_file: Path) -> tuple[Cookies, dict[str, Any]]:
-    """Load all .google.com cookies from lab-browser shared-auth JSON (or env fallback)."""
+def _load_cookies_from_auth_file(auth_file: Path, auth_profile: str = "shared") -> tuple[Cookies, dict[str, Any]]:
+    """Load all .google.com cookies from a lab-browser auth JSON file (or env fallback for shared)."""
     jar = Cookies()
     meta: dict[str, Any] = {
         "auth_file": str(auth_file),
+        "auth_profile": auth_profile,
         "source": None,
         "google_cookie_count": 0,
         "has_1psid": False,
@@ -108,25 +110,27 @@ def _load_cookies_from_auth_file(auth_file: Path) -> tuple[Cookies, dict[str, An
                 elif name == "__Secure-1PSIDTS":
                     meta["has_1psidts"] = True
         if meta["has_1psid"]:
-            meta["source"] = "shared-auth"
+            meta["source"] = "shared-auth" if auth_profile == "shared" else f"auth-profile:{auth_profile}"
             return jar, meta
 
-    env_psid = os.environ.get("GEMINI_1PSID", "").strip()
-    env_psidts = os.environ.get("GEMINI_1PSIDTS", "").strip()
-    if env_psid:
-        jar.set("__Secure-1PSID", env_psid, domain=".google.com", secure=True)
-        meta["has_1psid"] = True
-        meta["google_cookie_count"] += 1
-        if env_psidts:
-            jar.set("__Secure-1PSIDTS", env_psidts, domain=".google.com", secure=True)
-            meta["has_1psidts"] = True
+    if auth_profile == "shared":
+        env_psid = os.environ.get("GEMINI_1PSID", "").strip()
+        env_psidts = os.environ.get("GEMINI_1PSIDTS", "").strip()
+        if env_psid:
+            jar.set("__Secure-1PSID", env_psid, domain=".google.com", secure=True)
+            meta["has_1psid"] = True
             meta["google_cookie_count"] += 1
-        meta["source"] = "env"
-        return jar, meta
+            if env_psidts:
+                jar.set("__Secure-1PSIDTS", env_psidts, domain=".google.com", secure=True)
+                meta["has_1psidts"] = True
+                meta["google_cookie_count"] += 1
+            meta["source"] = "env"
+            return jar, meta
 
+    flag = "--shared-auth" if auth_profile == "shared" else f"--auth-profile {auth_profile}"
     raise RuntimeError(
-        f"No valid Google session cookies (__Secure-1PSID) found in {auth_file} or GEMINI_1PSID env. "
-        "Please sign in to gemini.google.com using lab-browser with --shared-auth."
+        f"No valid Google session cookies (__Secure-1PSID) found in {auth_file}. "
+        f"Please sign in to gemini.google.com using lab-browser with {flag}."
     )
 
 
@@ -140,16 +144,20 @@ class ManagedChat:
     turns: int = 0
 
 
-class GeminiWebManager:
-    """Manages GeminiClient lifecycle, cookie reloads, timeouts, and multi-turn chat sessions."""
+class _AccountSlot:
+    """Manages one Gemini Web account's GeminiClient lifecycle, reload, and chats."""
 
     def __init__(
         self,
-        auth_file: Path | str = DEFAULT_AUTH_FILE,
+        config: AccountConfig,
         init_timeout: float = DEFAULT_INIT_TIMEOUT,
         request_timeout: float = DEFAULT_REQUEST_TIMEOUT,
     ) -> None:
-        self.auth_file = Path(auth_file)
+        self.config = config
+        self.account_id = config.account_id
+        self.label = config.label
+        self.auth_profile = config.auth_profile
+        self.auth_file = config.auth_file
         self.init_timeout = init_timeout
         self.request_timeout = request_timeout
         self._lock = asyncio.Lock()
@@ -172,58 +180,55 @@ class GeminiWebManager:
             return None
         from refresh_cookies import read_cookie_state, refresh_cookies_sync
 
-        state = read_cookie_state()
+        state = read_cookie_state(self.account_id)
         last_attempt = max(self._last_auto_refresh_ts, float(state.get("last_attempt_ts") or 0))
         if not force and (time.time() - last_attempt) < AUTO_REFRESH_COOLDOWN_SEC:
             return None
 
         self._last_auto_refresh_ts = time.time()
-        logger.warning(f"Attempting automatic Gemini Web cookie refresh ({reason})...")
+        logger.warning(f"Attempting automatic Gemini Web cookie refresh for {self.account_id} ({reason})...")
         return await asyncio.to_thread(
             refresh_cookies_sync,
             force=force,
             verify=False,
             reason=reason,
+            account=self.account_id,
         )
 
     async def _init_client_once(self) -> tuple[GeminiClient, dict[str, Any], tuple[float | None, int | None, Any]]:
         await self._safe_close_client()
-        # Clear gemini_webapi cache so freshly updated shared.json cookies are never shadowed
-        _clear_gemini_cookie_cache()
-
         auth_fp = _read_auth_fingerprint(self.auth_file)
-        jar, meta = _load_cookies_from_auth_file(self.auth_file)
+        jar, meta = _load_cookies_from_auth_file(self.auth_file, self.auth_profile)
         client = GeminiClient()
         client.cookies = jar
 
-        try:
-            # auto_refresh=False prevents background cookie rotation races with lab-browser;
-            # asyncio.wait_for prevents gemini_webapi's non-reentrant _lock deadlock on HTTP 400.
-            await asyncio.wait_for(
-                client.init(
-                    timeout=self.request_timeout,
-                    auto_close=False,
-                    auto_refresh=False,
-                    verbose=os.environ.get("GEMINI_WEB_VERBOSE", "").lower() in ("1", "true", "yes"),
-                ),
-                timeout=self.init_timeout,
-            )
-            if meta.get("source") == "shared-auth" and int(client.account_status) != 1000:
-                raise RuntimeError(
-                    f"Google session is not authenticated (status={int(client.account_status)} {client.account_status.name})"
-                )
-        except Exception:
-            try:
-                await asyncio.wait_for(client.close(), timeout=3.0)
-            except Exception:
-                pass
+        async with _INIT_CACHE_LOCK:
             _clear_gemini_cookie_cache()
-            raise
+            try:
+                await asyncio.wait_for(
+                    client.init(
+                        timeout=self.request_timeout,
+                        auto_close=False,
+                        auto_refresh=False,
+                        verbose=os.environ.get("GEMINI_WEB_VERBOSE", "").lower() in ("1", "true", "yes"),
+                    ),
+                    timeout=self.init_timeout,
+                )
+                if str(meta.get("source") or "").startswith(("shared-auth", "auth-profile:")) and int(client.account_status) != 1000:
+                    raise RuntimeError(
+                        f"Google session is not authenticated (status={int(client.account_status)} {client.account_status.name})"
+                    )
+            except Exception:
+                try:
+                    await asyncio.wait_for(client.close(), timeout=3.0)
+                except Exception:
+                    pass
+                _clear_gemini_cookie_cache()
+                raise
 
         return client, meta, auth_fp
 
     async def _ensure_client(self, force_reload: bool = False, allow_browser_refresh: bool = True) -> GeminiClient:
-        """Initialize or reuse GeminiClient with auto-load on shared.json change and auto-refresh fallback."""
         auth_fp = _read_auth_fingerprint(self.auth_file)
         needs_reload = (
             force_reload
@@ -248,9 +253,10 @@ class GeminiWebManager:
                         return client
                     except Exception as retry_exc:
                         exc = retry_exc
+            flag = "--shared-auth" if self.auth_profile == "shared" else f"--auth-profile {self.auth_profile}"
             raise RuntimeError(
-                f"Failed to initialize Gemini Web client ({type(exc).__name__}: {exc}). "
-                "If cookies expired, re-authenticate gemini.google.com in lab-browser (--shared-auth)."
+                f"Failed to initialize Gemini Web client [{self.account_id}] ({type(exc).__name__}: {exc}). "
+                f"If cookies expired, re-authenticate gemini.google.com in lab-browser ({flag})."
             ) from exc
 
         self._client = client
@@ -265,7 +271,6 @@ class GeminiWebManager:
         try:
             return client.resolve_model(raw)
         except ValueError:
-            # Map common friendly aliases and substring matches against discovered models
             alias_map = {
                 "flash": "hydrogen",
                 "fast": "hydrogen",
@@ -293,7 +298,6 @@ class GeminiWebManager:
         ]
 
     async def status(self, force_reload: bool = False, allow_browser_refresh: bool = True) -> dict[str, Any]:
-        """Verify Gemini Web connection and return account tier, quota, and available models."""
         async with self._lock:
             from refresh_cookies import read_cookie_state
 
@@ -303,13 +307,16 @@ class GeminiWebManager:
             )
             return {
                 "ok": True,
+                "account": self.account_id,
+                "account_label": self.label,
+                "auth_profile": self.auth_profile,
                 "account_status": {
                     "code": int(client.account_status),
                     "name": client.account_status.name,
                     "description": client.account_status.description,
                 },
                 "auth": self._auth_meta,
-                "cookie_state": read_cookie_state(),
+                "cookie_state": read_cookie_state(self.account_id),
                 "usage_info": client.usage_info,
                 "quotas": client.quotas,
                 "abuse_status": client.abuse_status,
@@ -318,7 +325,6 @@ class GeminiWebManager:
             }
 
     async def refresh_cookies(self, force: bool = False, reason: str = "manual") -> dict[str, Any]:
-        """Refresh Google/Gemini cookies in shared.json via lab-browser and reload client."""
         async with self._lock:
             from refresh_cookies import refresh_cookies_sync
 
@@ -328,12 +334,16 @@ class GeminiWebManager:
                 force=force,
                 verify=False,
                 reason=reason,
+                account=self.account_id,
             )
             if not res.get("ok"):
                 return res
             client = await self._ensure_client(force_reload=True, allow_browser_refresh=False)
             return {
                 "ok": True,
+                "account": self.account_id,
+                "account_label": self.label,
+                "auth_profile": self.auth_profile,
                 "refreshed_at": res.get("refreshed_at"),
                 "auth": self._auth_meta,
                 "account_status": {
@@ -353,7 +363,6 @@ class GeminiWebManager:
         temporary: bool = False,
         extended_thinking: bool = False,
     ) -> dict[str, Any]:
-        """Send a prompt to Gemini Web, optionally preserving conversation state via session_id."""
         if not prompt or not prompt.strip():
             raise ValueError("prompt must not be empty")
 
@@ -399,6 +408,9 @@ class GeminiWebManager:
 
                     return {
                         "ok": True,
+                        "account": self.account_id,
+                        "account_label": self.label,
+                        "auth_profile": self.auth_profile,
                         "text": resp.text or "",
                         "thoughts": getattr(resp, "thoughts", None),
                         "session_id": sid or None,
@@ -414,13 +426,12 @@ class GeminiWebManager:
                         await self._maybe_auto_refresh_cookies(reason=f"ask-error:{type(exc).__name__}")
                         continue
                     raise RuntimeError(
-                        f"Gemini Web request failed after retry ({type(exc).__name__}: {exc})"
+                        f"Gemini Web [{self.account_id}] request failed after retry ({type(exc).__name__}: {exc})"
                     ) from exc
 
-            raise RuntimeError(f"Gemini Web request failed: {last_err}")
+            raise RuntimeError(f"Gemini Web [{self.account_id}] request failed: {last_err}")
 
     async def reset_chat(self, session_id: str = "", reload_auth: bool = False) -> dict[str, Any]:
-        """Clear saved chat session(s) and optionally reload shared-auth cookies."""
         async with self._lock:
             sid = session_id.strip()
             if sid:
@@ -435,6 +446,9 @@ class GeminiWebManager:
 
             return {
                 "ok": True,
+                "account": self.account_id,
+                "account_label": self.label,
+                "auth_profile": self.auth_profile,
                 "cleared_sessions": cleared,
                 "remaining_sessions": list(self._chats.keys()),
                 "auth_reloaded": reload_auth,
@@ -444,3 +458,195 @@ class GeminiWebManager:
         async with self._lock:
             self._chats.clear()
             await self._safe_close_client()
+
+
+class GeminiWebManager:
+    """Routes Gemini Web operations to per-account _AccountSlot instances."""
+
+    def __init__(
+        self,
+        auth_file: Path | str | None = None,
+        init_timeout: float = DEFAULT_INIT_TIMEOUT,
+        request_timeout: float = DEFAULT_REQUEST_TIMEOUT,
+    ) -> None:
+        self.init_timeout = init_timeout
+        self.request_timeout = request_timeout
+        self._explicit_auth_file = Path(auth_file) if auth_file else None
+        self._slots: dict[str, _AccountSlot] = {}
+        self._sync_slots()
+
+    def _sync_slots(self) -> list[_AccountSlot]:
+        if self._explicit_auth_file is not None:
+            if "acc1" not in self._slots:
+                cfg = AccountConfig(
+                    account_id="acc1",
+                    label="Web #1",
+                    auth_profile="shared",
+                    auth_file=self._explicit_auth_file,
+                )
+                self._slots["acc1"] = _AccountSlot(cfg, self.init_timeout, self.request_timeout)
+            return [self._slots["acc1"]]
+
+        configs = list_accounts(include_unconfigured=False)
+        ordered: list[_AccountSlot] = []
+        for cfg in configs:
+            slot = self._slots.get(cfg.account_id)
+            if slot is None or slot.auth_file != cfg.auth_file:
+                slot = _AccountSlot(cfg, self.init_timeout, self.request_timeout)
+                self._slots[cfg.account_id] = slot
+            ordered.append(slot)
+        return ordered
+
+    def _resolve_slot(self, account: str | None) -> _AccountSlot:
+        self._sync_slots()
+        if self._explicit_auth_file is not None:
+            return self._slots["acc1"]
+        cfg = resolve_account(account, include_unconfigured=False)
+        slot = self._slots.get(cfg.account_id)
+        if slot is None:
+            slot = _AccountSlot(cfg, self.init_timeout, self.request_timeout)
+            self._slots[cfg.account_id] = slot
+        return slot
+
+    async def status(
+        self,
+        force_reload: bool = False,
+        allow_browser_refresh: bool = True,
+        account: str = "all",
+    ) -> dict[str, Any]:
+        req = (account or "all").strip().lower()
+        if req not in ("", "all"):
+            slot = self._resolve_slot(req)
+            return await slot.status(
+                force_reload=force_reload,
+                allow_browser_refresh=allow_browser_refresh,
+            )
+
+        slots = self._sync_slots()
+        if len(slots) == 1:
+            single = await slots[0].status(
+                force_reload=force_reload,
+                allow_browser_refresh=allow_browser_refresh,
+            )
+            return {
+                **single,
+                "multi_account": False,
+                "accounts": {slots[0].account_id: single},
+            }
+
+        raw_results = await asyncio.gather(
+            *(
+                s.status(
+                    force_reload=force_reload,
+                    allow_browser_refresh=allow_browser_refresh,
+                )
+                for s in slots
+            ),
+            return_exceptions=True,
+        )
+        accounts_map: dict[str, dict[str, Any]] = {}
+        for slot, res in zip(slots, raw_results):
+            if isinstance(res, Exception):
+                accounts_map[slot.account_id] = {
+                    "ok": False,
+                    "account": slot.account_id,
+                    "account_label": slot.label,
+                    "auth_profile": slot.auth_profile,
+                    "error": str(res),
+                    "needs_login": any(
+                        tok in str(res).lower()
+                        for tok in ("unauthenticated", "1016", "expired", "__secure-1psid", "re-authenticate")
+                    ),
+                }
+            else:
+                accounts_map[slot.account_id] = res
+
+        primary = next((r for r in accounts_map.values() if r.get("ok")), next(iter(accounts_map.values())))
+        any_ok = any(bool(r.get("ok")) for r in accounts_map.values())
+        return {
+            "ok": any_ok,
+            "multi_account": True,
+            "account": primary.get("account"),
+            "account_label": primary.get("account_label"),
+            "auth_profile": primary.get("auth_profile"),
+            "account_status": primary.get("account_status"),
+            "auth": primary.get("auth"),
+            "cookie_state": primary.get("cookie_state"),
+            "usage_info": primary.get("usage_info"),
+            "quotas": primary.get("quotas"),
+            "abuse_status": primary.get("abuse_status"),
+            "models": primary.get("models", []),
+            "active_chat_sessions": [
+                f"{aid}:{sid}"
+                for aid, r in accounts_map.items()
+                for sid in (r.get("active_chat_sessions") or [])
+            ],
+            "accounts": accounts_map,
+        }
+
+    async def refresh_cookies(
+        self,
+        force: bool = False,
+        reason: str = "manual",
+        account: str = "all",
+    ) -> dict[str, Any]:
+        req = (account or "all").strip().lower()
+        if req not in ("", "all"):
+            slot = self._resolve_slot(req)
+            return await slot.refresh_cookies(force=force, reason=reason)
+
+        slots = self._sync_slots()
+        results: dict[str, dict[str, Any]] = {}
+        for slot in slots:
+            results[slot.account_id] = await slot.refresh_cookies(force=force, reason=reason)
+        if len(slots) == 1:
+            single = next(iter(results.values()))
+            return {**single, "accounts": results}
+        all_ok = all(bool(r.get("ok")) for r in results.values())
+        return {
+            "ok": all_ok,
+            "multi_account": True,
+            "accounts": results,
+        }
+
+    async def ask(
+        self,
+        prompt: str,
+        model: str = "auto",
+        session_id: str = "",
+        temporary: bool = False,
+        extended_thinking: bool = False,
+        account: str = "acc1",
+    ) -> dict[str, Any]:
+        slot = self._resolve_slot(account)
+        return await slot.ask(
+            prompt=prompt,
+            model=model,
+            session_id=session_id,
+            temporary=temporary,
+            extended_thinking=extended_thinking,
+        )
+
+    async def reset_chat(
+        self,
+        session_id: str = "",
+        reload_auth: bool = False,
+        account: str = "all",
+    ) -> dict[str, Any]:
+        req = (account or "all").strip().lower()
+        if req not in ("", "all"):
+            slot = self._resolve_slot(req)
+            return await slot.reset_chat(session_id=session_id, reload_auth=reload_auth)
+
+        slots = self._sync_slots()
+        results = {
+            slot.account_id: await slot.reset_chat(session_id=session_id, reload_auth=reload_auth)
+            for slot in slots
+        }
+        if len(slots) == 1:
+            return next(iter(results.values()))
+        return {"ok": True, "multi_account": True, "accounts": results}
+
+    async def close(self) -> None:
+        for slot in list(self._slots.values()):
+            await slot.close()

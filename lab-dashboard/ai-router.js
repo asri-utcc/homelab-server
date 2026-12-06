@@ -648,9 +648,17 @@ function recordQuotaSnapshot(accountId, quotaData, now = Date.now()) {
         if (quotaData.claudeWeb.fiveHour) checkEntry('claude-pro', 'Claude Pro', '5h', quotaData.claudeWeb.fiveHour);
         if (quotaData.claudeWeb.weekly) checkEntry('claude-pro', 'Claude Pro', 'weekly', quotaData.claudeWeb.weekly);
     }
-    if (quotaData.geminiWeb && quotaData.geminiWeb.ok) {
-        if (quotaData.geminiWeb.fiveHour) checkEntry('gemini-web', 'Gemini Web Pro', '5h', quotaData.geminiWeb.fiveHour);
-        if (quotaData.geminiWeb.weekly) checkEntry('gemini-web', 'Gemini Web Pro', 'weekly', quotaData.geminiWeb.weekly);
+    if (quotaData.geminiWeb) {
+        const gwAccounts = Array.isArray(quotaData.geminiWeb.accounts) && quotaData.geminiWeb.accounts.length
+            ? quotaData.geminiWeb.accounts
+            : (quotaData.geminiWeb.ok ? [{ id: 'acc1', label: 'Web #1', ...quotaData.geminiWeb }] : []);
+        for (const gwAcc of gwAccounts) {
+            if (!gwAcc || !gwAcc.ok) continue;
+            const poolId = `gemini-web-${gwAcc.id || 'acc1'}`;
+            const poolLbl = `Gemini ${gwAcc.label || 'Web Pro'}`;
+            if (gwAcc.fiveHour) checkEntry(poolId, poolLbl, '5h', gwAcc.fiveHour);
+            if (gwAcc.weekly) checkEntry(poolId, poolLbl, 'weekly', gwAcc.weekly);
+        }
     }
 }
 

@@ -2778,7 +2778,8 @@ const server = http.createServer(async (req, res) => {
             const body = (rawBody && typeof rawBody === 'object') ? rawBody : {};
             return sendJson(res, 200, await geminiManager.refreshGeminiWebCookies({
                 force: body.force !== false,
-                reason: String(body.reason || 'dashboard-api').slice(0, 40)
+                reason: String(body.reason || 'dashboard-api').slice(0, 40),
+                account: String(body.account || 'all').slice(0, 20)
             }));
         }
         // ── 🧠 AI Router (สมองกลาง) — used by chat 'auto' + cron-ai-runner.py ──

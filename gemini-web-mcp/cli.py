@@ -18,11 +18,16 @@ async def _run_cli(args: argparse.Namespace) -> int:
             res = await manager.status(
                 force_reload=args.reload,
                 allow_browser_refresh=not args.no_auto_refresh,
+                account=args.account,
             )
             print(json.dumps(res, ensure_ascii=False, indent=2))
-            return 0
+            return 0 if res.get("ok") else 1
         if args.command == "refresh-cookies":
-            res = await manager.refresh_cookies(force=args.force, reason="cli")
+            res = await manager.refresh_cookies(
+                force=args.force,
+                reason="cli",
+                account=args.account,
+            )
             print(json.dumps(res, ensure_ascii=False, indent=2))
             return 0 if res.get("ok") else 1
         if args.command == "ask":
@@ -35,6 +40,7 @@ async def _run_cli(args: argparse.Namespace) -> int:
                 session_id=args.session,
                 temporary=args.temporary,
                 extended_thinking=args.thinking,
+                account=args.account,
             )
             if args.json:
                 print(json.dumps(res, ensure_ascii=False, indent=2))
@@ -51,14 +57,17 @@ def main() -> int:
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_status = sub.add_parser("status", help="Check Gemini Web auth, quota, and available models")
-    p_status.add_argument("--reload", action="store_true", help="Force reload cookies from shared-auth")
+    p_status.add_argument("-a", "--account", default="all", help="Account selector (all, acc1, acc2, shared, pro2)")
+    p_status.add_argument("--reload", action="store_true", help="Force reload cookies from auth file(s)")
     p_status.add_argument("--no-auto-refresh", action="store_true", help="Skip automatic browser cookie refresh on error")
 
-    p_refresh = sub.add_parser("refresh-cookies", help="Refresh Google/Gemini cookies in shared-auth via lab-browser")
+    p_refresh = sub.add_parser("refresh-cookies", help="Refresh Google/Gemini cookies via lab-browser")
+    p_refresh.add_argument("-a", "--account", default="all", help="Account selector (all, acc1, acc2, shared, pro2)")
     p_refresh.add_argument("--force", action="store_true", help="Run even when RAM is tight")
 
     p_ask = sub.add_parser("ask", help="Send a prompt to Gemini Web")
     p_ask.add_argument("prompt", nargs="*", help="Prompt text (reads stdin if omitted)")
+    p_ask.add_argument("-a", "--account", default="acc1", help="Account selector (acc1, acc2, shared, pro2)")
     p_ask.add_argument("-m", "--model", default="auto", help="Model name/alias (default: auto)")
     p_ask.add_argument("-s", "--session", default="", help="Logical session ID")
     p_ask.add_argument("-t", "--temporary", action="store_true", help="Use temporary chat")

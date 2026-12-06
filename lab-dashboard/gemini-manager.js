@@ -660,7 +660,8 @@ function buildJobModelInfo({ model, account = null, auto = false, team = false, 
     } else if (engine === 'deepseek') {
         accountLabel = 'DeepSeek API';
     } else if (engine === 'gemini-web') {
-        accountLabel = 'Gemini Web Pro';
+        const sel = geminiWebAgent.resolveWebModelSelector(rawModel);
+        accountLabel = `Gemini ${sel.accountLabel}`;
     }
 
     const label = rawModel === 'cross-team'
@@ -2338,7 +2339,7 @@ function executePrompt({ sessionId = null, jobId = null, prompt, images = [], mo
         model,
         agyAccount: agyAccount || null,
         usedModel: model,
-        usedAccount: agyAccount || (typeof model === 'string' && model.startsWith('claude-code-') ? 'claude-pro' : (deepseekAgent.isDeepSeekModel(model) ? 'deepseek' : (geminiWebAgent.isGeminiWebModel(model) ? 'gemini-web' : null))),
+        usedAccount: agyAccount || (typeof model === 'string' && model.startsWith('claude-code-') ? 'claude-pro' : (deepseekAgent.isDeepSeekModel(model) ? 'deepseek' : (geminiWebAgent.isGeminiWebModel(model) ? `gemini-web-${geminiWebAgent.accountOfModel(model)}` : null))),
         modelInfo: null,
         tokenUsage: null,
         steps: [],

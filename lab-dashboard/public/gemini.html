@@ -4953,13 +4953,16 @@ body::before {
       };
     }
     if (id.startsWith('gemini-web-')) {
-      const sub = id.replace(/^gemini-web-/, '').toUpperCase();
+      const mAcc = id.match(/^gemini-web-(acc\d+)-(.+)$/);
+      const accId = mAcc ? mAcc[1] : 'acc1';
+      const accNum = accId.replace('acc', '');
+      const sub = (mAcc ? mAcc[2] : id.replace(/^gemini-web-/, '')).toUpperCase();
       return {
-        name: 'GEMINI WEB ' + sub + ' CORE',
-        short: 'GEMINI WEB · ' + sub,
-        detail: baseName || ('Gemini Web ' + sub),
-        engine: 'Gemini Web Bridge (shared-auth)',
-        accent: '#10b981'
+        name: `GEMINI WEB #${accNum} ${sub} CORE`,
+        short: `WEB #${accNum} · ${sub}`,
+        detail: baseName || (`Gemini Web #${accNum} ${sub}`),
+        engine: `Gemini Web Bridge (${accId === 'acc2' ? 'pro2' : 'shared'})`,
+        accent: accId === 'acc2' ? '#06b6d4' : '#10b981'
       };
     }
     if (id.startsWith('deepseek-')) {
@@ -6060,12 +6063,19 @@ body::before {
       const CW = 2 * Math.PI * 160; // 1005.31
 
       if (modelId.startsWith('gemini-web-')) {
-        const gw = liveQuota?.geminiWeb;
+        const mAcc = modelId.match(/^gemini-web-(acc\d+)-/);
+        const gwAccId = mAcc ? mAcc[1] : 'acc1';
+        const gwRoot = liveQuota?.geminiWeb;
+        const gw = (gwRoot && gwRoot.accountsById && gwRoot.accountsById[gwAccId])
+          || (gwRoot && Array.isArray(gwRoot.accounts) && gwRoot.accounts.find(a => a.id === gwAccId))
+          || gwRoot;
+        const gwColor = gwAccId === 'acc2' ? '#06b6d4' : '#10b981';
+        const gwLabel = gw?.label || (gwAccId === 'acc2' ? 'Web #2' : 'Web #1');
         g5h.style.display = '';
         gWk.style.display = '';
         const pct5h = gw && gw.ok && gw.fiveHour ? gw.fiveHour.remainingPct : 100;
         const pctWk = gw && gw.ok && gw.weekly ? gw.weekly.remainingPct : 100;
-        const col5h = gw && gw.ok ? thermalColor(pct5h) : '#10b981';
+        const col5h = gw && gw.ok ? thermalColor(pct5h) : gwColor;
         const colWk = gw && gw.ok ? thermalColor(pctWk) : '#34d399';
         const vis5h = pct5h <= 0 ? 0.035 : (pct5h / 100);
         const visWk = pctWk <= 0 ? 0.035 : (pctWk / 100);
@@ -6077,8 +6087,8 @@ body::before {
         rWk.style.filter = `drop-shadow(0 0 5px ${colWk})`;
         if (pill) {
           pill.innerHTML = gw && gw.ok
-            ? `<span style="color:${col5h}">Web 5H: ${pct5h}%</span> · <span style="color:${colWk}">Weekly: ${pctWk}%</span>`
-            : `<span style="color:#10b981">Gemini Web: ${gw && gw.needsLogin ? 'ต้องล็อกอินใหม่' : 'shared-auth'}</span>`;
+            ? `<span style="color:${col5h}">${gwLabel} 5H: ${pct5h}%</span> · <span style="color:${colWk}">Weekly: ${pctWk}%</span>`
+            : `<span style="color:${gwColor}">${gwLabel}: ${gw && gw.needsLogin ? 'ต้องล็อกอินใหม่' : (gw?.authProfile || 'shared')}</span>`;
         }
       } else if (modelId.startsWith('claude-code-')) {
         const cw = liveQuota?.claudeWeb;
@@ -6249,23 +6259,30 @@ body::before {
         };
       }
       if (s.startsWith('gemini-web-')) {
-        const sub = s.replace(/^gemini-web-/, '');
-        const tierLbl = sub === 'carbon' ? 'Web · Coding/Pro' : (sub === 'neon' ? 'Web · Thinking' : (sub === 'hydrogen' ? 'Web · General' : 'Web · Auto'));
+        const mAcc = s.match(/^gemini-web-(acc\d+)-(.+)$/);
+        const gwAccId = mAcc ? mAcc[1] : 'acc1';
+        const sub = mAcc ? mAcc[2] : s.replace(/^gemini-web-/, '');
+        const webAccLabel = gwAccId === 'acc2' ? 'Web #2' : 'Web #1';
+        const accent = gwAccId === 'acc2' ? '#06b6d4' : '#10b981';
+        const bg = gwAccId === 'acc2' ? 'rgba(6, 182, 212, 0.16)' : 'rgba(16, 185, 129, 0.16)';
+        const tierLbl = sub === 'carbon' ? `${webAccLabel} · Coding/Pro` : (sub === 'neon' ? `${webAccLabel} · Thinking` : (sub === 'hydrogen' ? `${webAccLabel} · General` : `${webAccLabel} · Auto`));
         const descTxt = sub === 'carbon'
-          ? 'Gemini Web Pro · โค้ดและงานซับซ้อนผ่านเว็บ (ไม่รัน Tool)'
+          ? `Gemini ${webAccLabel} Pro · โค้ดและงานซับซ้อนผ่านเว็บ (ไม่รัน Tool)`
           : (sub === 'neon'
-            ? 'Gemini Web Pro · วิเคราะห์เจาะลึกผ่านเว็บ (ไม่รัน Tool)'
+            ? `Gemini ${webAccLabel} Pro · วิเคราะห์เจาะลึกผ่านเว็บ (ไม่รัน Tool)`
             : (sub === 'hydrogen'
-              ? 'Gemini Web Pro · 4 Hydrogen งานทั่วไปผ่านเว็บ (ไม่รัน Tool)'
-              : 'Gemini Web Pro · โมเดลอัตโนมัติผ่านเว็บ (ไม่รัน Tool)'));
+              ? `Gemini ${webAccLabel} Pro · 4 Hydrogen งานทั่วไปผ่านเว็บ (ไม่รัน Tool)`
+              : `Gemini ${webAccLabel} Pro · โมเดลอัตโนมัติผ่านเว็บ (ไม่รัน Tool)`));
         return {
           family: 'gemini-web',
-          accent: '#10b981',
-          bg: 'rgba(16, 185, 129, 0.16)',
+          accent,
+          bg,
           tier: tierLbl,
-          tierColor: '#10b981',
+          tierColor: accent,
+          webAccId,
+          webAccLabel,
           desc: descTxt,
-          svg: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3.5 9h17M3.5 15h17"/></svg>`
+          svg: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="${accent}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3.5 9h17M3.5 15h17"/></svg>`
         };
       }
       if (s.startsWith('claude-code-')) {
@@ -6395,10 +6412,16 @@ body::before {
         return { isAuto: true, remainingPct: null, resetTime: null, fiveHour: null, weekly: null };
       }
       if (s.startsWith('gemini-web-')) {
-        const gw = liveQuota?.geminiWeb;
+        const mAcc = s.match(/^gemini-web-(acc\d+)-/);
+        const gwAccId = mAcc ? mAcc[1] : 'acc1';
+        const gwRoot = liveQuota?.geminiWeb;
+        const gw = (gwRoot && gwRoot.accountsById && gwRoot.accountsById[gwAccId])
+          || (gwRoot && Array.isArray(gwRoot.accounts) && gwRoot.accounts.find(a => a.id === gwAccId))
+          || gwRoot;
         if (gw && gw.ok) {
           return {
             isGeminiWeb: true,
+            gwAccId,
             gwOk: true,
             remainingPct: gw.remainingPct ?? gw.fiveHour?.remainingPct ?? gw.weekly?.remainingPct ?? 100,
             resetTime: gw.resetTime || gw.fiveHour?.resetTime || gw.weekly?.resetTime || null,
@@ -6408,6 +6431,7 @@ body::before {
         }
         return {
           isGeminiWeb: true,
+          gwAccId,
           gwOk: false,
           remainingPct: null,
           resetTime: null,
@@ -6552,7 +6576,11 @@ body::before {
         const tailParts = [];
         if (liveQuota.geminiWeb?.ok) {
           const gw = liveQuota.geminiWeb;
-          tailParts.push(`Gemini Web (${gw.tier || 'PRO'}): 5H ${gw.fiveHour?.remainingPct ?? '--'}% / Wk ${gw.weekly?.remainingPct ?? '--'}%`);
+          const gwAccs = (Array.isArray(gw.accounts) && gw.accounts.length) ? gw.accounts.filter(a => a && a.ok) : [gw];
+          gwAccs.forEach((a, idx) => {
+            const lbl = gwAccs.length > 1 ? `Gemini ${a.label || `Web #${idx + 1}`}` : `Gemini Web (${a.tier || 'PRO'})`;
+            tailParts.push(`${lbl}: 5H ${a.fiveHour?.remainingPct ?? '--'}% / Wk ${a.weekly?.remainingPct ?? '--'}%`);
+          });
         }
         if (liveQuota.claudeWeb?.ok) {
           const cw = liveQuota.claudeWeb;
@@ -6639,12 +6667,16 @@ body::before {
           </div>
 `
           : `<div class="model-quota-wrap">${quotaRowsHtml(q)}</div>`;
-        const accBadge = multiAcc ? `<span class="model-acc-badge">${m.accLabel}${effChosen === m.acc ? ' ✓' : ''}</span>` : '';
+        const webMultiAcc = q.isGeminiWeb && (liveQuota?.geminiWeb?.multiAccount || m.id.includes('-acc2-'));
+        const accBadge = multiAcc
+          ? `<span class="model-acc-badge">${m.accLabel}${effChosen === m.acc ? ' ✓' : ''}</span>`
+          : (webMultiAcc ? `<span class="model-acc-badge" style="--acc:${vis.accent};">${vis.webAccLabel || 'Web'}</span>` : '');
 
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = `model-card ${isSelected ? 'is-selected' : ''}`;
         if (multiAcc) { btn.style.setProperty('--acc', accColor(m.accIdx)); btn.dataset.acc = m.acc; }
+        else if (webMultiAcc && vis.accent) { btn.style.setProperty('--acc', vis.accent); btn.dataset.acc = vis.webAccId || 'acc1'; }
         btn.innerHTML = `
           <div class="model-card__top">
             <div class="model-card__icon" style="background:${vis.bg}; border-color:${vis.accent}44;">

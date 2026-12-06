@@ -782,11 +782,19 @@
       }
 
       const gw = primaryData && primaryData.geminiWeb;
-      if (gw && gw.ok && gw.available !== false) {
-        const minRem = Math.min(gw.fiveHour?.remainingPct ?? 100, gw.weekly?.remainingPct ?? 100);
-        addPill(minRem > 5 ? 'is-ok' : 'is-warn', `🌐 Gemini Web (${gw.tier || 'PRO'}): ${minRem > 5 ? `${minRem}%` : 'โควตาใกล้หมด'}`);
-      } else if (gw && gw.configured) {
-        addPill(gw.needsLogin ? 'is-warn' : 'is-skip', `🌐 Gemini Web: ${gw.needsLogin ? 'ต้องล็อกอินใหม่' : 'ข้ามอัตโนมัติ'}`);
+      const gwAccs = (gw && Array.isArray(gw.accounts) && gw.accounts.length) ? gw.accounts : (gw ? [gw] : []);
+      if (gwAccs.length) {
+        gwAccs.forEach((acc, idx) => {
+          const lbl = acc.label || `Web #${idx + 1}`;
+          if (acc && acc.ok && acc.available !== false) {
+            const minRem = Math.min(acc.fiveHour?.remainingPct ?? 100, acc.weekly?.remainingPct ?? 100);
+            addPill(minRem > 5 ? 'is-ok' : 'is-warn', `🌐 Gemini ${lbl} (${acc.tier || 'PRO'}): ${minRem > 5 ? `${minRem}%` : 'โควตาใกล้หมด'}`);
+          } else if (acc && acc.configured) {
+            addPill(acc.needsLogin ? 'is-warn' : 'is-skip', `🌐 Gemini ${lbl}: ${acc.needsLogin ? 'ต้องล็อกอินใหม่' : 'ข้ามอัตโนมัติ'}`);
+          } else {
+            addPill('is-skip', `🌐 Gemini ${lbl}: ไม่ได้ตั้งค่า`);
+          }
+        });
       } else {
         addPill('is-skip', '🌐 Gemini Web: ไม่ได้ตั้งค่า');
       }
@@ -924,96 +932,118 @@
         agTag.style.color = exhausted ? 'var(--red)' : 'var(--cyan)';
       }
 
-      // ── ฝั่งเสริม: Google Gemini Web (shared-auth) ──
+      // ── ฝั่งเสริม: Google Gemini Web (Multi-Account Auth Profiles) ──
       const gwGrid = document.getElementById('gemini-web-grid');
       const gwStatus = document.getElementById('gw-status');
       const gwSub = document.getElementById('gw-sub');
       if (gwGrid) {
         gwGrid.innerHTML = '';
         const gw = data.geminiWeb;
+        const gwAccs = (gw && Array.isArray(gw.accounts) && gw.accounts.length) ? gw.accounts : (gw ? [gw] : []);
+        const totalCookies = gwAccs.reduce((sum, a) => sum + (a?.auth?.googleCookieCount || 0), 0);
+        const readyAccs = gwAccs.filter(a => a && a.ok);
+        const needsAnyLogin = gwAccs.some(a => a && a.needsLogin);
+        const anyExhausted = readyAccs.some(a => (a.fiveHour?.remainingPct ?? 100) <= 0 || (a.weekly?.remainingPct ?? 100) <= 0);
         const cr = gw && gw.cookieRefresh;
         const refreshNote = cr && cr.last_refresh_at
           ? `รีเฟรชคุกกี้ล่าสุด ${new Date(cr.last_refresh_at).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })}${cr.last_refresh_ok ? ' (Auto-OK)' : ' (Fail)'}`
           : 'Auto-Refresh ทุก 3 ชม.';
-        const cookieCount = gw?.auth?.googleCookieCount || cr?.google_cookie_count || 0;
         if (gwSub) {
-          gwSub.textContent = gw && gw.ok
-            ? `· ${gw.tier || 'PRO'} · ${cookieCount} cookies · ${refreshNote}`
-            : `· gemini.google.com · ${refreshNote}`;
+          gwSub.textContent = gwAccs.length > 1
+            ? `· ${gwAccs.length} บัญชี (${gwAccs.map(a => a.authProfile || a.id).join(', ')}) · ${totalCookies} cookies · ${refreshNote}`
+            : (gw && gw.ok
+              ? `· ${gw.tier || 'PRO'} · ${totalCookies} cookies · ${refreshNote}`
+              : `· gemini.google.com · ${refreshNote}`);
         }
-        if (gw && gw.ok) {
-          const fh = gw.fiveHour || { remainingPct: 100, usedPct: 0, resetTime: null };
-          const wk = gw.weekly || { remainingPct: 100, usedPct: 0, resetTime: null };
-          const fhCol = colorForPct(fh.remainingPct);
-          const wkCol = colorForPct(wk.remainingPct);
-          const isExhausted = fh.remainingPct <= 0 || wk.remainingPct <= 0;
-          if (gwStatus) {
-            gwStatus.textContent = isExhausted
-              ? '⚡ หมดโควตา'
-              : `● พร้อมใช้งาน (${gw.tier || 'PRO'} · ${(gw.models || []).length} โมเดล)`;
-            gwStatus.style.color = isExhausted ? 'var(--red)' : 'var(--green)';
+        if (gwStatus) {
+          if (readyAccs.length) {
+            gwStatus.textContent = anyExhausted
+              ? `⚡ พร้อม ${readyAccs.length}/${gwAccs.length} บัญชี (มีบัญชีหมดโควตา)`
+              : `● พร้อมใช้งาน ${readyAccs.length}/${gwAccs.length} บัญชี (${gw?.tier || 'PRO'})`;
+            gwStatus.style.color = anyExhausted ? 'var(--amber)' : 'var(--green)';
+          } else {
+            gwStatus.textContent = needsAnyLogin ? '🔐 คุกกี้หมดอายุ (ต้องล็อกอินใหม่)' : '○ ไม่พร้อมใช้งาน';
+            gwStatus.style.color = needsAnyLogin ? 'var(--amber)' : 'var(--muted)';
           }
-
-          const fhCard = document.createElement('div');
-          fhCard.className = `pool-card ${fh.remainingPct <= 0 ? 'limit-hit' : ''}`;
-          fhCard.innerHTML = `
-            <div class="pool-head">
-              <div class="pool-name" style="color:#10b981">⏳ Gemini Web · Rolling 5-Hour</div>
-              <span class="pace-badge ${fh.remainingPct <= 0 ? 'pace-crit' : (fh.remainingPct < 25 ? 'pace-warn' : 'pace-ok')}">${fh.remainingPct <= 0 ? '⚡ หมดรอบ 5 ชม.' : '● ปกติ'}</span>
-            </div>
-            <div class="pool-pct" style="color:${fhCol}">${fh.remainingPct}% <span>คงเหลือ</span></div>
-            <div class="bar-track"><div class="bar-fill" style="width:${fh.remainingPct}%; background:${fhCol};"></div></div>
-            <div class="pool-meta">
-              <span>ใช้ไป ${fh.usedPct}%${fh.remainingCredits != null ? ` · เหลือ ${Number(fh.remainingCredits).toLocaleString()} credits` : ''}</span>
-              <span class="cd" data-reset="${fh.resetTime || ''}">${fmtCountdown(fh.resetTime)}</span>
-            </div>
-            <div class="pace-summary pace-ok" style="margin-top:auto;">
-              🍪 Auto-Load shared-auth (${cookieCount} cookies) · ${escHtml(refreshNote)}
-            </div>
-          `;
-          gwGrid.appendChild(fhCard);
-
-          const wkPace = calculateWeeklyPace(wk.usedPct, wk.resetTime);
-          const wkRack = build7SegmentRackHtml(wk.usedPct, wkPace.currentDayIndex);
-          const wkCard = document.createElement('div');
-          wkCard.className = `pool-card ${wk.remainingPct <= 0 ? 'limit-hit' : ''}`;
-          wkCard.innerHTML = `
-            <div class="pool-head">
-              <div class="pool-name" style="color:#34d399">📅 Gemini Web · Weekly Limit</div>
-              <span class="pace-badge ${wk.remainingPct <= 0 ? 'pace-crit' : wkPace.badgeCls}">${wk.remainingPct <= 0 ? '⚡ หมดโควตาสัปดาห์' : wkPace.badgeLabel}</span>
-            </div>
-            <div class="pool-pct" style="color:${wkCol}">${wk.remainingPct}% <span>คงเหลือ</span></div>
-            <div class="bar-track"><div class="bar-fill" style="width:${wk.remainingPct}%; background:${wkCol};"></div></div>
-            <div class="pool-meta">
-              <span>ใช้ไป ${wk.usedPct}%${wk.remainingCredits != null ? ` · เหลือ ${Number(wk.remainingCredits).toLocaleString()} credits` : ''}</span>
-              <span class="cd" data-reset="${wk.resetTime || ''}">${fmtCountdown(wk.resetTime)}</span>
-            </div>
-            ${wkRack}
-            <div class="pace-summary ${wkPace.summaryClass}" style="margin-top:auto;">${wkPace.summaryText}</div>
-          `;
-          gwGrid.appendChild(wkCard);
+        }
+        if (!gwAccs.length) {
+          const emptyCard = document.createElement('div');
+          emptyCard.className = 'pool-card';
+          emptyCard.style.gridColumn = '1 / -1';
+          emptyCard.innerHTML = `<div class="pool-head"><div class="pool-name" style="color:#10b981">🌐 สถานะ Google Gemini Web</div><span class="pace-badge">ไม่ได้ตั้งค่า</span></div>`;
+          gwGrid.appendChild(emptyCard);
         } else {
-          const needsLogin = Boolean(gw && gw.needsLogin);
-          if (gwStatus) {
-            gwStatus.textContent = needsLogin ? '🔐 คุกกี้หมดอายุ (ต้องล็อกอินใหม่)' : '○ ไม่พร้อมใช้งาน';
-            gwStatus.style.color = needsLogin ? 'var(--amber)' : 'var(--muted)';
-          }
-          const errCard = document.createElement('div');
-          errCard.className = 'pool-card';
-          errCard.style.gridColumn = '1 / -1';
-          errCard.innerHTML = `
-            <div class="pool-head">
-              <div class="pool-name" style="color:#10b981">🌐 สถานะ Google Gemini Web</div>
-              <span class="pace-badge ${needsLogin ? 'pace-warn' : ''}">${needsLogin ? '🔐 ต้องล็อกอินใหม่' : 'ไม่พร้อมใช้'}</span>
-            </div>
-            <div class="pool-meta" style="display:block; line-height:1.55; color:var(--muted);">
-              ${gw && gw.error ? `<div style="color:#fcd34d; margin-bottom:4px;">ℹ️ ${escHtml(gw.error)}</div>` : ''}
-              ${needsLogin
-                ? 'กรุณาเปิด <code>https://gemini.google.com</code> ผ่าน Browser Vision (<code>--shared-auth</code>) เพื่อล็อกอินใหม่ แล้วกดปุ่ม <strong>🍪 รีเฟรชคุกกี้</strong>'
-                : 'ระบบ Auto-Refresh จะคอยต่ออายุคุกกี้ Google ให้อัตโนมัติทุก 3 ชม. และโหลดซ้ำทันทีเมื่อไฟล์คุกกี้เปลี่ยน'}
-            </div>
-          `;
-          gwGrid.appendChild(errCard);
+          gwAccs.forEach((acc, idx) => {
+            const accTag = gwAccs.length > 1 ? `${acc.label || `Web #${idx + 1}`} (${acc.authProfile || acc.id})` : 'Gemini Web';
+            const accColor = idx === 0 ? '#10b981' : '#06b6d4';
+            const accCr = acc.cookieRefresh || cr;
+            const accRefNote = accCr && accCr.last_refresh_at
+              ? `รีเฟรช ${new Date(accCr.last_refresh_at).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })}${accCr.last_refresh_ok ? ' (Auto-OK)' : ' (Fail)'}`
+              : 'Auto-Refresh ทุก 3 ชม.';
+            const accCookies = acc?.auth?.googleCookieCount || accCr?.google_cookie_count || 0;
+
+            if (acc && acc.ok) {
+              const fh = acc.fiveHour || { remainingPct: 100, usedPct: 0, resetTime: null };
+              const wk = acc.weekly || { remainingPct: 100, usedPct: 0, resetTime: null };
+              const fhCol = colorForPct(fh.remainingPct);
+              const wkCol = colorForPct(wk.remainingPct);
+
+              const fhCard = document.createElement('div');
+              fhCard.className = `pool-card ${fh.remainingPct <= 0 ? 'limit-hit' : ''}`;
+              fhCard.innerHTML = `
+                <div class="pool-head">
+                  <div class="pool-name" style="color:${accColor}">⏳ ${escHtml(accTag)} · Rolling 5-Hour</div>
+                  <span class="pace-badge ${fh.remainingPct <= 0 ? 'pace-crit' : (fh.remainingPct < 25 ? 'pace-warn' : 'pace-ok')}">${fh.remainingPct <= 0 ? '⚡ หมดรอบ 5 ชม.' : `● ${escHtml(acc.tier || 'PRO')}`}</span>
+                </div>
+                <div class="pool-pct" style="color:${fhCol}">${fh.remainingPct}% <span>คงเหลือ</span></div>
+                <div class="bar-track"><div class="bar-fill" style="width:${fh.remainingPct}%; background:${fhCol};"></div></div>
+                <div class="pool-meta">
+                  <span>ใช้ไป ${fh.usedPct}%${fh.remainingCredits != null ? ` · เหลือ ${Number(fh.remainingCredits).toLocaleString()} credits` : ''}</span>
+                  <span class="cd" data-reset="${fh.resetTime || ''}">${fmtCountdown(fh.resetTime)}</span>
+                </div>
+                <div class="pace-summary pace-ok" style="margin-top:auto;">
+                  🍪 ${escHtml(acc.authProfile || 'shared')} (${accCookies} cookies) · ${escHtml(accRefNote)}
+                </div>
+              `;
+              gwGrid.appendChild(fhCard);
+
+              const wkPace = calculateWeeklyPace(wk.usedPct, wk.resetTime);
+              const wkRack = build7SegmentRackHtml(wk.usedPct, wkPace.currentDayIndex);
+              const wkCard = document.createElement('div');
+              wkCard.className = `pool-card ${wk.remainingPct <= 0 ? 'limit-hit' : ''}`;
+              wkCard.innerHTML = `
+                <div class="pool-head">
+                  <div class="pool-name" style="color:${accColor}">📅 ${escHtml(accTag)} · Weekly Limit</div>
+                  <span class="pace-badge ${wk.remainingPct <= 0 ? 'pace-crit' : wkPace.badgeCls}">${wk.remainingPct <= 0 ? '⚡ หมดโควตาสัปดาห์' : wkPace.badgeLabel}</span>
+                </div>
+                <div class="pool-pct" style="color:${wkCol}">${wk.remainingPct}% <span>คงเหลือ</span></div>
+                <div class="bar-track"><div class="bar-fill" style="width:${wk.remainingPct}%; background:${wkCol};"></div></div>
+                <div class="pool-meta">
+                  <span>ใช้ไป ${wk.usedPct}%${wk.remainingCredits != null ? ` · เหลือ ${Number(wk.remainingCredits).toLocaleString()} credits` : ''}</span>
+                  <span class="cd" data-reset="${wk.resetTime || ''}">${fmtCountdown(wk.resetTime)}</span>
+                </div>
+                ${wkRack}
+                <div class="pace-summary ${wkPace.summaryClass}" style="margin-top:auto;">${wkPace.summaryText}</div>
+              `;
+              gwGrid.appendChild(wkCard);
+            } else {
+              const needsLogin = Boolean(acc && acc.needsLogin);
+              const errCard = document.createElement('div');
+              errCard.className = 'pool-card';
+              errCard.style.gridColumn = '1 / -1';
+              errCard.innerHTML = `
+                <div class="pool-head">
+                  <div class="pool-name" style="color:${accColor}">🌐 ${escHtml(accTag)}</div>
+                  <span class="pace-badge ${needsLogin ? 'pace-warn' : ''}">${needsLogin ? '🔐 ต้องล็อกอินใหม่' : 'ไม่พร้อมใช้'}</span>
+                </div>
+                <div class="pool-meta" style="display:block; line-height:1.55; color:var(--muted);">
+                  ${acc && acc.error ? `<div style="color:#fcd34d; margin-bottom:4px;">ℹ️ ${escHtml(acc.error)}</div>` : ''}
+                  <div>💡 กดปุ่ม <strong>🍪 รีเฟรชคุกกี้</strong> ด้านบน หรือล็อกอิน <code>gemini.google.com</code> ผ่าน <code>lab-browser --auth-profile ${escHtml(acc?.authProfile || 'shared')}</code></div>
+                </div>
+              `;
+              gwGrid.appendChild(errCard);
+            }
+          });
         }
       }
 
@@ -1319,31 +1349,34 @@
         `;
         tbody.appendChild(tr);
       });
-      if (gwModelsList.length) {
+      const gwAccRows = (data.geminiWeb && Array.isArray(data.geminiWeb.accounts) && data.geminiWeb.accounts.length)
+        ? data.geminiWeb.accounts.filter(a => a && a.ok && Array.isArray(a.models) && a.models.length)
+        : (gwModelsList.length ? [{ label: 'Web', authProfile: 'shared', tier: data.geminiWeb?.tier || 'PRO', fiveHour: data.geminiWeb?.fiveHour, weekly: data.geminiWeb?.weekly, models: gwModelsList }] : []);
+      gwAccRows.forEach(acc => {
         const gtr = document.createElement('tr');
         gtr.className = 'group-row';
         gtr.style.background = 'rgba(16,185,129,0.12)';
         gtr.style.color = '#6ee7b7';
-        gtr.innerHTML = `<td colspan="4">🌐 ฝั่ง Google Gemini Web · ${escHtml(data.geminiWeb.tier || 'PRO')} (${gwModelsList.length} โมเดล)</td>`;
+        gtr.innerHTML = `<td colspan="4">🌐 ฝั่ง Google Gemini ${escHtml(acc.label || 'Web')} (${escHtml(acc.authProfile || 'shared')}) · ${escHtml(acc.tier || 'PRO')} (${acc.models.length} โมเดล)</td>`;
         tbody.appendChild(gtr);
-      }
-      gwModelsList.forEach(m => {
-        const fh = m.fiveHour || data.geminiWeb?.fiveHour;
-        const wk = m.weekly || data.geminiWeb?.weekly;
-        const rem = m.remainingPct ?? 100;
-        const col = colorForPct(rem);
-        const tr = document.createElement('tr');
-        tr.innerHTML = `
-          <td class="mono">${escHtml(m.name || m.id)} <span style="color:var(--muted)">(${escHtml(m.id)})</span></td>
-          <td class="mono">
-            <span class="mini-bar"><div style="width:${rem}%; background:${col};"></div></span>
-            <strong style="color:${col}">${rem}%</strong>
-            ${fh && wk ? `<span style="color:var(--muted); font-size:11px;"> (5H ${fh.remainingPct}% · Wk ${wk.remainingPct}%)</span>` : ''}
-          </td>
-          <td class="mono" style="color:var(--muted)">${m.usedPct ?? 0}%</td>
-          <td class="mono"><span class="cd" data-reset="${m.resetTime || ''}">${fmtCountdown(m.resetTime)}</span> <span style="color:var(--muted)">(${fmtLocalTime(m.resetTime)})</span></td>
-        `;
-        tbody.appendChild(tr);
+        acc.models.forEach(m => {
+          const fh = m.fiveHour || acc.fiveHour;
+          const wk = m.weekly || acc.weekly;
+          const rem = m.remainingPct ?? 100;
+          const col = colorForPct(rem);
+          const tr = document.createElement('tr');
+          tr.innerHTML = `
+            <td class="mono">${escHtml(m.name || m.id)} <span style="color:var(--muted)">(${escHtml(m.id)})</span></td>
+            <td class="mono">
+              <span class="mini-bar"><div style="width:${rem}%; background:${col};"></div></span>
+              <strong style="color:${col}">${rem}%</strong>
+              ${fh && wk ? `<span style="color:var(--muted); font-size:11px;"> (5H ${fh.remainingPct}% · Wk ${wk.remainingPct}%)</span>` : ''}
+            </td>
+            <td class="mono" style="color:var(--muted)">${m.usedPct ?? 0}%</td>
+            <td class="mono"><span class="cd" data-reset="${m.resetTime || ''}">${fmtCountdown(m.resetTime)}</span> <span style="color:var(--muted)">(${fmtLocalTime(m.resetTime)})</span></td>
+          `;
+          tbody.appendChild(tr);
+        });
       });
       if (dsModelsList.length) {
         const gtr = document.createElement('tr');

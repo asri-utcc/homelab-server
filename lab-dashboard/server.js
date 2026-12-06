@@ -2774,7 +2774,8 @@ const server = http.createServer(async (req, res) => {
             }));
         }
         if (req.method === 'POST' && p === '/api/gemini/web-refresh') {
-            const body = await readJsonBody(req).catch(() => ({}));
+            const rawBody = await readJsonBody(req).catch(() => ({}));
+            const body = (rawBody && typeof rawBody === 'object') ? rawBody : {};
             return sendJson(res, 200, await geminiManager.refreshGeminiWebCookies({
                 force: body.force !== false,
                 reason: String(body.reason || 'dashboard-api').slice(0, 40)

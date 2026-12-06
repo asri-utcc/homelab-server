@@ -235,7 +235,7 @@ function runStatusCommand({ reload = false } = {}) {
         if (!fs.existsSync(GEMINI_WEB_BIN)) {
             return reject(new Error('ไม่พบคำสั่ง gemini-web'));
         }
-        const args = ['status'];
+        const args = ['status', '--no-auto-refresh'];
         if (reload) args.push('--reload');
         execFile(
             GEMINI_WEB_BIN,
@@ -511,14 +511,23 @@ function runGeminiWebPrompt({
         stdio: ['pipe', 'pipe', 'pipe'],
         env: { ...process.env }
     });
+    if (child.stdin) child.stdin.on('error', () => {});
 
     let stdout = '';
     let stderr = '';
+    let settled = false;
     const killTimer = setTimeout(() => {
         if (child && !child.killed) {
             try { child.kill('SIGTERM'); } catch (_) {}
         }
     }, ASK_TIMEOUT_MS);
+
+    const finish = (code, errMsg) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(killTimer);
+        onDone(code, errMsg);
+    };
 
     child.stdout.on('data', (chunk) => {
         stdout += chunk.toString('utf8');
@@ -528,7 +537,7 @@ function runGeminiWebPrompt({
     });
 
     child.on('error', (err) => {
-        clearTimeout(killTimer);
+        if (settled) return;
         if (job) {
             job.liveThought = null;
             job.status = aborted ? 'aborted' : 'error';
@@ -537,11 +546,11 @@ function runGeminiWebPrompt({
             job.finishedAt = Date.now();
         }
         onChunk('stderr', `❌ Gemini Web spawn error: ${err.message}\n`);
-        onDone(aborted ? 130 : 1, err.message);
+        finish(aborted ? 130 : 1, err.message);
     });
 
     child.on('close', (code) => {
-        clearTimeout(killTimer);
+        if (settled) return;
         if (aborted || (job && job.status === 'aborted')) {
             if (job) {
                 job.liveThought = null;
@@ -549,7 +558,7 @@ function runGeminiWebPrompt({
                 job.exitCode = 130;
                 job.finishedAt = Date.now();
             }
-            return onDone(130, 'Aborted by user');
+            return finish(130, 'Aborted by user');
         }
 
         if (code !== 0) {
@@ -562,28 +571,16 @@ function runGeminiWebPrompt({
                 job.finishedAt = Date.now();
             }
             onChunk('stderr', `❌ ${errMsg}\n`);
-            return onDone(code || 1, errMsg);
+            return finish(code || 1, errMsg);
         }
 
         let answer = stdout.trim();
-        let thoughts = null;
         try {
             const parsed = JSON.parse(answer);
             if (parsed && typeof parsed === 'object') {
                 answer = String(parsed.text || '');
-                thoughts = parsed.thoughts || null;
             }
         } catch (_) {}
-
-        if (thoughts && job) {
-            job.liveThought = {
-                title: `ความคิดของ ${resolved.name}`,
-                thinking: String(thoughts).slice(-3000),
-                currentAction: 'กำลังเรียบเรียงคำตอบ',
-                stepsCount: 2,
-                timeline: []
-            };
-        }
 
         if (job) {
             job.output += answer;
@@ -594,7 +591,7 @@ function runGeminiWebPrompt({
         }
         clearQuotaCache();
         onChunk('stdout', answer);
-        onDone(0, null);
+        finish(0, null);
     });
 
     try {

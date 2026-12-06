@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import sys
 import time
 from dataclasses import dataclass, field
@@ -61,6 +62,36 @@ def _apply_model_overrides(client: GeminiClient) -> None:
     """Patch discovered AvailableModel entries for known gemini-webapi model_number bugs."""
     for m in client.list_models() or []:
         _apply_single_model_override(m)
+
+
+_FENCE_BLOCK_RE = re.compile(r"```[^\n`]*\n[\s\S]*?```")
+_ELICITATIONS_GROUP_RE = re.compile(r"<ElicitationsGroup\b[^>]*>[\s\S]*?</ElicitationsGroup>", re.IGNORECASE)
+_ELICITATIONS_UNCLOSED_RE = re.compile(r"<ElicitationsGroup\b[^>]*>[\s\S]*$", re.IGNORECASE)
+_ELICITATION_ITEM_RE = re.compile(r"<Elicitation\b[^>]*?(?:/>|>[\s\S]*?</Elicitation>)", re.IGNORECASE)
+
+
+def _clean_web_response_text(text: str | None) -> str:
+    """Strip Gemini Web internal UI markup (e.g. <ElicitationsGroup>) outside code blocks."""
+    raw = text or ""
+    if "<elicitation" not in raw.lower():
+        return raw
+
+    fences: list[str] = []
+
+    def _stash_fence(match: re.Match[str]) -> str:
+        idx = len(fences)
+        fences.append(match.group(0))
+        return f"\x00FENCE_{idx}\x00"
+
+    cleaned = _FENCE_BLOCK_RE.sub(_stash_fence, raw)
+    cleaned = _ELICITATIONS_GROUP_RE.sub("", cleaned)
+    cleaned = _ELICITATIONS_UNCLOSED_RE.sub("", cleaned)
+    cleaned = _ELICITATION_ITEM_RE.sub("", cleaned)
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
+
+    for idx, block in enumerate(fences):
+        cleaned = cleaned.replace(f"\x00FENCE_{idx}\x00", block)
+    return cleaned
 
 
 def _clear_gemini_cookie_cache() -> int:
@@ -452,7 +483,7 @@ class _AccountSlot:
                         "account": self.account_id,
                         "account_label": self.label,
                         "auth_profile": self.auth_profile,
-                        "text": resp.text or "",
+                        "text": _clean_web_response_text(resp.text),
                         "thoughts": getattr(resp, "thoughts", None),
                         "session_id": sid or None,
                         "cid": getattr(resp, "cid", None),

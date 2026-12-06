@@ -8740,6 +8740,16 @@ body::before {
       return `@@INLINECODE_${idx}@@`;
     });
 
+    // 3.5. Strip Gemini Web internal follow-up suggestion XML (<ElicitationsGroup>)
+    if (/&lt;elicitation/i.test(text)) {
+      text = text
+        .replace(/&lt;ElicitationsGroup\b[\s\S]*?&lt;\/ElicitationsGroup&gt;/gi, '')
+        .replace(/&lt;ElicitationsGroup\b[\s\S]*$/gi, '')
+        .replace(/&lt;Elicitation\b[^&]*(?:\/&gt;|&gt;[\s\S]*?&lt;\/Elicitation&gt;)/gi, '')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+    }
+
     const renderedImgUrls = new Set();
     const renderedVideos = new Map();
     function escAttr(v) {

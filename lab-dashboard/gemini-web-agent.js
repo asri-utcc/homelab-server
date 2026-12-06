@@ -696,6 +696,7 @@ function runGeminiWebPrompt({
     cwd = '/home/dev/projects',
     model = 'gemini-web-auto',
     history = [],
+    temporary = undefined,
     onChunk = () => {},
     onDone = () => {}
 }) {
@@ -723,7 +724,8 @@ function runGeminiWebPrompt({
         headers,
         extraBody: {
             account: resolved.accountId,
-            extended_thinking: useExtendedThinking
+            extended_thinking: useExtendedThinking,
+            ...(typeof temporary === 'boolean' ? { temporary } : {})
         },
         timeoutMs: ASK_TIMEOUT_MS,
         maxIterations: GEMINI_WEB_MAX_STEPS,

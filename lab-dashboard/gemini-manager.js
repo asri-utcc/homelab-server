@@ -1889,7 +1889,7 @@ function executeAuto(params, onChunk, onDone) {
         }
         if (aborted) return;
         if (!decision.ok || !decision.candidates.length) {
-            placeholder.output = '❌ สมองกลางหาโมเดลที่ใช้ได้ไม่เจอในขณะนี้ (ทุกบัญชี Google / Claude Pro / DeepSeek ไม่พร้อมใช้งานหรือโควตา/เครดิตหมด)';
+            placeholder.output = '❌ สมองกลางหาโมเดลที่ใช้ได้ไม่เจอในขณะนี้ (ทุกบัญชี Google / Gemini Web / Claude Pro / DeepSeek ไม่พร้อมใช้งานหรือโควตา/เครดิตหมด)';
             onChunk('stdout', placeholder.output);
             return finish(1, decision.error || 'no candidates', placeholder);
         }
@@ -2893,6 +2893,7 @@ function executePrompt({ sessionId = null, jobId = null, prompt, images = [], mo
             cwd: safeCwd,
             model,
             history: sessionHistory,
+            temporary: Boolean(isAuto) ? true : undefined,
             onChunk,
             onDone: async (code, errMsg) => {
                 activeRuns.delete(sid);

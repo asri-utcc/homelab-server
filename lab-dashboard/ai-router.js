@@ -64,6 +64,10 @@ const DEFAULT_CONFIG = Object.freeze({
     taskTiers: {},                       // { 'video.script': 'xhigh', ... } ทับระดับงานของ TASK_PROFILES (ปรับจากหน้า Settings ได้)
     claudeCodeEffort: 'auto',            // 'auto' = ให้สมองกลางเลือกตามระดับงาน | low|medium|high|xhigh|max = บังคับ effort ของ Claude Code ทุกบทบาท (แชท/cron/ทีมข้ามค่าย)
     continuationMaxComplexity: 74,       // 40..100 (caps short follow-ups like "ทำต่อเลย")
+    // Gemini Web (acc1 / acc2) — Smart Split: แบ่งโหลดงานเบา–กลาง (ไม่ใช่โค้ดหนัก) ไปใช้โควตาเว็บเพิ่มอีก 2 ถัง
+    geminiWebAutoEnabled: true,          // เปิดให้โหมด auto ดึง gemini-web (acc1/acc2) มาช่วยรับโหลดงานเบา–กลาง
+    geminiWebMaxComplexity: 55,          // 20..80 (default 55): งานที่ซับซ้อนเกินนี้ล็อกอยู่กับ Native Engine
+    geminiWebAllowCode: false,           // false = ล็อกงาน type=code ให้อยู่กับ Native Engine (agy/claude-code) เสมอ
     // Quota Burn-Rate Alert (Telegram)
     burnAlertEnabled: true,
     burnAlertDropPct: 30,                // 10..80 (% drop)
@@ -152,6 +156,9 @@ function sanitizeConfig(raw, base = DEFAULT_CONFIG) {
         claudeCodeEffort: VALID_CLAUDE_EFFORT_CFG.has(rawClaudeEffort) ? rawClaudeEffort : DEFAULT_CONFIG.claudeCodeEffort,
         taskTiers: sanitizeTaskTiers(src.taskTiers !== undefined ? src.taskTiers : b.taskTiers),
         continuationMaxComplexity: clampConfigInt(src.continuationMaxComplexity !== undefined ? src.continuationMaxComplexity : b.continuationMaxComplexity, 40, 100, DEFAULT_CONFIG.continuationMaxComplexity),
+        geminiWebAutoEnabled: src.geminiWebAutoEnabled !== undefined ? Boolean(src.geminiWebAutoEnabled) : Boolean(b.geminiWebAutoEnabled),
+        geminiWebMaxComplexity: clampConfigInt(src.geminiWebMaxComplexity !== undefined ? src.geminiWebMaxComplexity : b.geminiWebMaxComplexity, 20, 80, DEFAULT_CONFIG.geminiWebMaxComplexity),
+        geminiWebAllowCode: src.geminiWebAllowCode !== undefined ? Boolean(src.geminiWebAllowCode) : Boolean(b.geminiWebAllowCode),
         burnAlertEnabled: src.burnAlertEnabled !== undefined ? Boolean(src.burnAlertEnabled) : Boolean(b.burnAlertEnabled),
         burnAlertDropPct: clampConfigInt(src.burnAlertDropPct !== undefined ? src.burnAlertDropPct : b.burnAlertDropPct, 10, 80, DEFAULT_CONFIG.burnAlertDropPct),
         burnAlertWindowMin: clampConfigInt(src.burnAlertWindowMin !== undefined ? src.burnAlertWindowMin : b.burnAlertWindowMin, 15, 240, DEFAULT_CONFIG.burnAlertWindowMin)
@@ -265,6 +272,13 @@ const MODEL_FAMILIES = [
 const DEEPSEEK_MODELS = [
     { model: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro', q: 86, vision: false },
     { model: 'deepseek-flash', label: 'DeepSeek V4.1 Flash', q: 74, vision: true }
+];
+// Gemini Web (Prompt-based tool calling ผ่าน gemini-web-proxy): แยกจาก MODEL_FAMILIES เพื่อไม่กระทบ Pareto/cost ของ agy
+// ใช้เฉพาะงานเบา–กลาง (Smart Split) เพื่อประหยัดโควตา Native Engine และบาลานซ์ระหว่าง acc1/acc2
+const GEMINI_WEB_FAMILIES = [
+    { id: 'gemini-web-auto', slug: 'auto', engine: 'gemini-web', label: 'Gemini Web · Auto', variants: [null], q: { code: 70, analysis: 76, chat: 80 }, cost: 0.4 },
+    { id: 'gemini-web-hydrogen', slug: 'hydrogen', engine: 'gemini-web', label: 'Gemini Web · 4 Hydrogen', variants: [null], q: { code: 76, analysis: 84, chat: 86 }, cost: 0.65 },
+    { id: 'gemini-web-neon', slug: 'neon', engine: 'gemini-web', label: 'Gemini Web · Neon', variants: [null], q: { code: 80, analysis: 88, chat: 88 }, cost: 0.9 }
 ];
 const ROUTES = {
     families: MODEL_FAMILIES.map(({ id, engine, label, variants, q, cost }) => ({ id, engine, label, variants, q, cost })),
@@ -387,9 +401,9 @@ const CODE_HINT_RE = /code|โค้ด|bug|บั๊ก|แก้|fix|script|�
 // Go / Bun runtime crash before the CLI even finishes starting — on this host that means a RAM bit flip in the
 // page-cached binary (see homelab RAM notes). Evicting the file from page cache reloads it from disk.
 const CRASH_RE = /unexpected fault address|fatal error: (fault|unexpected signal)|SIGSEGV|SIGBUS|SIGILL|segmentation (fault|violation)|illegal instruction|oh no: Bun has crashed|panic\(main thread\)|Segmentation fault at address|bun\.report\/\d+\.\d+|={20,}\r?\nBun v\d+\.\d+/i;
-const AUTH_OR_BILLING_RE = /\b401\b|\b402\b|\b403\b|invalid_grant|please sign in|not logged in|run \/login|unauthori[sz]ed|forbidden|invalid.?api.?key|insufficient.?balance|payment.?required|subscription|upgrade|ineligible|credit balance/i;
+const AUTH_OR_BILLING_RE = /\b401\b|\b402\b|\b403\b|invalid_grant|please sign in|not logged in|run \/login|unauthori[sz]ed|forbidden|invalid.?api.?key|insufficient.?balance|payment.?required|subscription|upgrade|ineligible|credit balance|คุกกี้.*หมดอายุ|__Secure-1PSID|re-?authenticate|needs_login/i;
 const QUOTA_OR_LIMIT_RE = /\b429\b|quota|resource[_ ]?exhausted|exhausted|rate.?limit|too many requests|hit your limit|usage limit|limit reached|session limit|5-?hour\s+limit|out of (?:extra )?usage|resets?\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)|โควตา/i;
-const RETRYABLE_ERR_RE = /\b429\b|\b402\b|\b403\b|\b401\b|quota|resource[_ ]?exhausted|exhausted|rate.?limit|too many requests|overloaded|capacity|insufficient.?balance|payment.?required|credit|please sign in|not logged in|run \/login|unauthori[sz]ed|forbidden|invalid.?api.?key|invalid_grant|subscription|upgrade|hit your limit|usage limit|limit reached|session limit|5-?hour\s+limit|out of (?:extra )?usage|expired|model.?not.?found|not.?available|ineligible|โควตา/i;
+const RETRYABLE_ERR_RE = /\b429\b|\b402\b|\b403\b|\b401\b|\b502\b|\b503\b|\b504\b|quota|resource[_ ]?exhausted|exhausted|rate.?limit|too many requests|overloaded|capacity|insufficient.?balance|payment.?required|credit|please sign in|not logged in|run \/login|unauthori[sz]ed|forbidden|invalid.?api.?key|invalid_grant|subscription|upgrade|hit your limit|usage limit|limit reached|session limit|5-?hour\s+limit|out of (?:extra )?usage|expired|model.?not.?found|not.?available|ineligible|โควตา|คุกกี้.*หมดอายุ|ECONNREFUSED|ETIMEDOUT|fetch failed|socket hang up|gemini-web-proxy/i;
 
 const AUTH_COOLDOWN_MS = 15 * 60 * 1000;
 const INVALID_MODEL_RE = /invalid model selection|not recognized as a known model|unknown model|model .* not found/i;
@@ -424,6 +438,7 @@ function healBinaryCache(file = AGY_BIN) {
 
 /** Failures in the same group share a cause, so failover skips the rest of that group. */
 function failureGroup(candidate, crashed) {
+    if (candidate.engine === 'gemini-web') return `gemini-web@${candidate.account || 'acc1'}`;
     if (candidate.engine !== 'agy') return candidate.engine;
     return crashed ? `agy@${candidate.account}` : `agy@${candidate.account}:${agyPoolId(candidate.model)}`;
 }
@@ -444,9 +459,12 @@ function recordFailure(candidate, { crashed = false, errorText = '', outputText 
     failureCooldowns.set(key, { until: Date.now() + ttl, kind, reason: combined.slice(0, 160) });
     if (candidate.engine === 'agy' && candidate.account) {
         quotaCache.delete(candidate.account);
-    } else if (candidate.engine === 'claude-code' || candidate.engine === 'deepseek') {
+    } else if (candidate.engine === 'claude-code' || candidate.engine === 'deepseek' || candidate.engine === 'gemini-web') {
         providerQuotaCache = null;
         quotaCache.delete('g1');
+        if (candidate.engine === 'gemini-web') {
+            try { require('./gemini-web-agent').clearQuotaCache(); } catch (_) {}
+        }
     }
 }
 
@@ -717,14 +735,19 @@ async function getProviderQuotas(primaryAccountQuota = null) {
             data = null;
         }
     }
-    if (!data && primaryAccountQuota && (primaryAccountQuota.deepseek !== undefined || primaryAccountQuota.claudeWeb !== undefined)) {
-        data = { deepseek: primaryAccountQuota.deepseek || null, claudeWeb: primaryAccountQuota.claudeWeb || null };
+    if (!data && primaryAccountQuota && (primaryAccountQuota.deepseek !== undefined || primaryAccountQuota.claudeWeb !== undefined || primaryAccountQuota.geminiWeb !== undefined)) {
+        data = {
+            deepseek: primaryAccountQuota.deepseek || null,
+            claudeWeb: primaryAccountQuota.claudeWeb || null,
+            geminiWeb: primaryAccountQuota.geminiWeb || null
+        };
     }
     if (!data) {
         const g1q = await getAccountQuota('g1');
         data = {
             deepseek: (g1q && g1q.deepseek) || null,
-            claudeWeb: (g1q && g1q.claudeWeb) || null
+            claudeWeb: (g1q && g1q.claudeWeb) || null,
+            geminiWeb: (g1q && g1q.geminiWeb) || null
         };
     }
     providerQuotaCache = { at: Date.now(), data };
@@ -889,12 +912,38 @@ function claudeProBudget(cw) {
     return assessBudget([['5h', cw.fiveHour], ['weekly', cw.weekly]]);
 }
 
+/** งบของบัญชี Gemini Web หนึ่งบัญชี (acc1 / acc2); null = คุกกี้เสีย/ยังไม่ได้ล็อกอิน/ไม่พร้อมใช้ */
+function geminiWebAccountBudget(acc, cfg = getConfig()) {
+    if (!acc || !acc.ok || acc.available === false || acc.authError || acc.needsLogin) return null;
+    const windows = [];
+    if (acc.fiveHour && typeof acc.fiveHour.remainingPct === 'number') windows.push(['5h', acc.fiveHour]);
+    if (acc.weekly && typeof acc.weekly.remainingPct === 'number') windows.push(['weekly', acc.weekly]);
+    if (windows.length) return assessBudget(windows, cfg);
+    const pct = typeof acc.remainingPct === 'number' ? acc.remainingPct : FALLBACK_UNKNOWN_PCT;
+    return { mode: 'unknown', surplus: -0.1, remainingPct: pct, windows: [] };
+}
+
+/** ตรวจว่างานนี้เหมาะกับ Gemini Web (Smart Split: งานเบา–กลาง ไม่ใช่โค้ดหนัก/งานขนาน) */
+function isGeminiWebEligibleTask(cls, cfg = getConfig(), bigParallel = false) {
+    if (!cfg || !cfg.geminiWebAutoEnabled) return false;
+    if (bigParallel) return false;
+    const tier = (cls && cls.tier) || 'medium';
+    if (tier !== 'low' && tier !== 'medium') return false;
+    const complexity = Number((cls && cls.complexity) ?? 50);
+    if (complexity > cfg.geminiWebMaxComplexity) return false;
+    const taskType = (cls && cls.type) || 'chat';
+    if (taskType === 'code' && !cfg.geminiWebAllowCode) return false;
+    return true;
+}
+
 // ── Load balancer: งานที่เพิ่งส่งไปแต่ละ pool ใน 30 นาทีล่าสุด ────────────────────
 const RECENT_WINDOW_MS = 30 * 60 * 1000;
 const recentPicks = new Map(); // poolKey -> [ts]
 
 function poolKey(c) {
-    return c.engine === 'agy' ? `agy@${c.account}:${agyPoolId(c.model)}` : c.engine;
+    if (c.engine === 'agy') return `agy@${c.account}:${agyPoolId(c.model)}`;
+    if (c.engine === 'gemini-web') return `gemini-web@${c.account || 'acc1'}`;
+    return c.engine;
 }
 
 function recentLoad(key) {
@@ -1023,6 +1072,7 @@ async function buildCandidates(cls, { hasImages = false, sessionAccount = null, 
     ]);
     const deepseekInfo = (quotas.g1 && quotas.g1.deepseek) || (provQuotas && provQuotas.deepseek) || null;
     const claudeWebInfo = (quotas.g1 && quotas.g1.claudeWeb) || (provQuotas && provQuotas.claudeWeb) || null;
+    const geminiWebInfo = (quotas.g1 && quotas.g1.geminiWeb) || (provQuotas && provQuotas.geminiWeb) || null;
 
     const cfg = getConfig();
     const orchestratorCostPct = quality.estimateCostPct('orchestrator', { teamRefPct: cfg.teamEstCostPct });
@@ -1090,6 +1140,57 @@ async function buildCandidates(cls, { hasImages = false, sessionAccount = null, 
             }
         } else {
             consider(family, { account: 'claude-pro', accountLabel: 'Claude Pro' }, claudeProBudget(claudeWebInfo));
+        }
+    }
+
+    // Gemini Web (acc1 / acc2) — Smart Split: เพิ่มเป็นผู้สมัครเฉพาะงานเบา–กลางที่ไม่ใช่โค้ดหนัก เพื่อช่วยแบกโหลดและบาลานซ์โควตา 2 ถัง
+    if (isGeminiWebEligibleTask(cls, cfg, bigParallel) && geminiWebInfo) {
+        const rawWebAccounts = Array.isArray(geminiWebInfo.accounts) && geminiWebInfo.accounts.length
+            ? geminiWebInfo.accounts
+            : (geminiWebInfo.ok ? [{ ...geminiWebInfo, id: geminiWebInfo.id || 'acc1', label: geminiWebInfo.label || 'Web #1' }] : []);
+        const readyWeb = rawWebAccounts
+            .map((acc) => ({ acc, budget: geminiWebAccountBudget(acc, cfg) }))
+            .filter(({ budget }) => budget && budget.remainingPct > MIN_THRESHOLD);
+        const maxWebPct = readyWeb.reduce((m, x) => Math.max(m, x.budget.remainingPct), 0);
+        for (const { acc, budget: rawBudget } of readyWeb) {
+            const accId = acc.id || 'acc1';
+            const accLabel = `Gemini ${acc.label || (accId === 'acc2' ? 'Web #2' : 'Web #1')}`;
+            const prefix = accId === 'acc1' ? 'gemini-web-' : `gemini-web-${accId}-`;
+            const availSlugs = Array.isArray(acc.models) && acc.models.length
+                ? new Set(acc.models.map((m) => String(m.slug || '').toLowerCase()).filter(Boolean))
+                : null;
+            const budget = modeOverride ? { ...rawBudget, mode: modeOverride } : rawBudget;
+            const quotaGap = Math.max(0, maxWebPct - budget.remainingPct);
+            for (const fam of GEMINI_WEB_FAMILIES) {
+                if (availSlugs && !availSlugs.has(fam.slug)) continue;
+                const modelId = `${prefix}${fam.slug}`;
+                const cand = { model: modelId, engine: 'gemini-web', account: accId, accountLabel: accLabel };
+                if (isInCooldown(cand)) continue;
+                const sc = scoreCandidate({
+                    family: fam,
+                    effort: null,
+                    budget,
+                    qType,
+                    tier,
+                    sticky: false,
+                    load: recentLoad(poolKey(cand)),
+                    premium: false,
+                    complexity: cls.complexity,
+                    quotaGap
+                });
+                const qPenalty = cfg.qualityLearning ? quality.penaltyFor(modelId) : 0;
+                const total = Number((sc.total - qPenalty).toFixed(1));
+                subs.push({
+                    ...cand,
+                    family: fam.id,
+                    nativeTeam: false,
+                    effort: null,
+                    remainingPct: budget.remainingPct,
+                    budget,
+                    score: total,
+                    scoreParts: qPenalty ? { ...sc.parts, quality: -qPenalty } : sc.parts
+                });
+            }
         }
     }
     subs.sort((a, b) => b.score - a.score);
@@ -1316,7 +1417,7 @@ async function classifyTask(prompt, opts = {}) {
 const SUBAGENT_MAX = { surge: 5, boost: 4, normal: 3, conserve: 2, critical: 0, unknown: 2 };
 
 function planSubagents(cls, chosen) {
-    if (!chosen || chosen.paid || !cls.parallelizable) return null;
+    if (!chosen || chosen.paid || chosen.engine === 'gemini-web' || !cls.parallelizable) return null;
     if (cls.type === 'quick' || cls.type === 'chat') return null;
     const mode = (chosen.budget && chosen.budget.mode) || 'normal';
     // Orchestrator แตกทีมเองอยู่แล้ว — ไม่ต้องแนบคำสั่ง
@@ -1550,6 +1651,7 @@ async function buildWorkerCandidates(requestedFamily = null, { preferredAccount 
     ]);
     const deepseekInfo = (quotas.g1 && quotas.g1.deepseek) || (provQuotas && provQuotas.deepseek) || null;
     const claudeWebInfo = (quotas.g1 && quotas.g1.claudeWeb) || (provQuotas && provQuotas.claudeWeb) || null;
+    const geminiWebInfo = (quotas.g1 && quotas.g1.geminiWeb) || (provQuotas && provQuotas.geminiWeb) || null;
 
     const subs = [];
     const families = activeFamilies();
@@ -1973,6 +2075,10 @@ async function pickAlternativeCandidates({
     const filtered = candidates.filter((c) => {
         if (exEng === 'claude-code' && c.engine === 'claude-code') return false;
         if (exEng === 'deepseek' && c.engine === 'deepseek') return false;
+        if (exEng === 'gemini-web' && c.engine === 'gemini-web') {
+            const normExAcc = String(excludeAccount || '').replace(/^gemini-web-/, '');
+            if (!normExAcc || c.account === normExAcc) return false;
+        }
         if (exGroup && c.engine === 'agy' && `agy@${c.account}:${agyPoolId(c.model)}` === exGroup) return false;
         if (excludeModel && c.model === excludeModel && (!excludeAccount || c.account === excludeAccount)) return false;
         return true;
@@ -2198,6 +2304,9 @@ module.exports = {
     modelUsable,
     MODEL_FAMILIES,
     DEEPSEEK_MODELS,
+    GEMINI_WEB_FAMILIES,
+    geminiWebAccountBudget,
+    isGeminiWebEligibleTask,
     modelRegistry: registry,
     routeTask,
     classifyTask,

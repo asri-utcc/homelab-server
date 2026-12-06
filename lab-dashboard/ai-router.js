@@ -481,11 +481,17 @@ function getCooldowns() {
 function engineOf(model) {
     if (model.startsWith('claude-code-')) return 'claude-code';
     if (model.startsWith('deepseek-')) return 'deepseek';
+    if (model.startsWith('gemini-web-')) return 'gemini-web';
     return 'agy';
 }
 
 function modelLabel(model) {
     if (MODEL_LABELS[model]) return MODEL_LABELS[model];
+    if (typeof model === 'string' && model.startsWith('gemini-web-')) {
+        try {
+            return require('./gemini-web-agent').modelLabel(model);
+        } catch (_) {}
+    }
     try {
         for (const f of activeFamilies()) {
             if (f.model && f.model === model) return f.label || model;
@@ -641,6 +647,10 @@ function recordQuotaSnapshot(accountId, quotaData, now = Date.now()) {
     if (quotaData.claudeWeb && quotaData.claudeWeb.ok) {
         if (quotaData.claudeWeb.fiveHour) checkEntry('claude-pro', 'Claude Pro', '5h', quotaData.claudeWeb.fiveHour);
         if (quotaData.claudeWeb.weekly) checkEntry('claude-pro', 'Claude Pro', 'weekly', quotaData.claudeWeb.weekly);
+    }
+    if (quotaData.geminiWeb && quotaData.geminiWeb.ok) {
+        if (quotaData.geminiWeb.fiveHour) checkEntry('gemini-web', 'Gemini Web Pro', '5h', quotaData.geminiWeb.fiveHour);
+        if (quotaData.geminiWeb.weekly) checkEntry('gemini-web', 'Gemini Web Pro', 'weekly', quotaData.geminiWeb.weekly);
     }
 }
 

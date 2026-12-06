@@ -26,6 +26,7 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const deepseekAgent = require('./deepseek-agent');
+const geminiWebAgent = require('./gemini-web-agent');
 const aiRouter = require('./ai-router');
 const crossTeam = require('./cross-team-orchestrator');
 const tokenUsageHelper = require('./token-usage');
@@ -622,7 +623,7 @@ function resolveJobLiveThought(job, sess) {
         return pid ? attachLivenessToThought(job, { ...job.liveThought, timeline: Array.isArray(job.liveThought.timeline) ? [...job.liveThought.timeline] : [] }, pid) : job.liveThought;
     }
     const m = typeof job.model === 'string' ? job.model : '';
-    if (m.startsWith('claude-code-') || deepseekAgent.isDeepSeekModel(m)) return null;
+    if (m.startsWith('claude-code-') || deepseekAgent.isDeepSeekModel(m) || geminiWebAgent.isGeminiWebModel(m)) return null;
     const brainDir = aiRouter.agyBrainDir(aiRouter.getAgyAccount(job.agyAccount || (sess && sess.agyAccount) || 'g1'));
     const activeConvId = (sess && sess.agyConvs && sess.agyConvs[job.agyAccount || sess.agyAccount || 'g1']) || (sess && sess.agyConversationId);
     const state = getLiveThinkingState(job.startedAt || 0, activeConvId, brainDir);
@@ -643,6 +644,7 @@ function buildJobModelInfo({ model, account = null, auto = false, team = false, 
     if (team || rawModel === 'cross-team') engine = 'cross-team';
     else if (rawModel.startsWith('claude-code-')) engine = 'claude-code';
     else if (deepseekAgent.isDeepSeekModel(rawModel)) engine = 'deepseek';
+    else if (geminiWebAgent.isGeminiWebModel(rawModel)) engine = 'gemini-web';
     else if (rawModel === aiRouter.AUTO_MODEL_ID) engine = 'auto';
 
     let accountLabel = null;
@@ -657,6 +659,8 @@ function buildJobModelInfo({ model, account = null, auto = false, team = false, 
         accountLabel = 'Claude Pro';
     } else if (engine === 'deepseek') {
         accountLabel = 'DeepSeek API';
+    } else if (engine === 'gemini-web') {
+        accountLabel = 'Gemini Web Pro';
     }
 
     const label = rawModel === 'cross-team'
@@ -1660,6 +1664,14 @@ async function getStatus() {
         }
     }
 
+    const hasGeminiWeb = geminiWebAgent.isConfigured();
+    if (hasGeminiWeb) {
+        const existingIds = new Set(models.map((m) => m.id));
+        for (const gw of geminiWebAgent.getAvailableModels()) {
+            if (!existingIds.has(gw.id)) models.push({ id: gw.id, name: gw.name });
+        }
+    }
+
     if (models.length > 0) {
         models.unshift({ id: aiRouter.AUTO_MODEL_ID, name: '🧠 Auto · สมองกลางเลือกให้' });
     }
@@ -1684,6 +1696,7 @@ async function getStatus() {
         hasKey: !!(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.length > 10),
         hasDeepSeek,
         hasClaudeCode,
+        hasGeminiWeb,
         claudeCodeReady: hasClaudeCode,
         claudeCodeReason: claudeAvail.reason || null,
         readyAccountsCount: readyAccounts.length,
@@ -2325,7 +2338,7 @@ function executePrompt({ sessionId = null, jobId = null, prompt, images = [], mo
         model,
         agyAccount: agyAccount || null,
         usedModel: model,
-        usedAccount: agyAccount || (typeof model === 'string' && model.startsWith('claude-code-') ? 'claude-pro' : (deepseekAgent.isDeepSeekModel(model) ? 'deepseek' : null)),
+        usedAccount: agyAccount || (typeof model === 'string' && model.startsWith('claude-code-') ? 'claude-pro' : (deepseekAgent.isDeepSeekModel(model) ? 'deepseek' : (geminiWebAgent.isGeminiWebModel(model) ? 'gemini-web' : null))),
         modelInfo: null,
         tokenUsage: null,
         steps: [],
@@ -2854,6 +2867,43 @@ function executePrompt({ sessionId = null, jobId = null, prompt, images = [], mo
                 }
                 if (!job.deferPersist) persistJobToHistory({ ...job }).catch((err) => {
                     console.error('[GeminiManager] Failed to persist DeepSeek job:', err.message);
+                });
+                onDone(code, errMsg);
+                setTimeout(() => { processNextInQueue(); }, 600);
+            }
+        });
+        activeRuns.set(sid, { abort: handle.abort, job });
+        return handle;
+    }
+
+    // Route to Gemini Web Bridge when a gemini-web-* model is selected
+    if (geminiWebAgent.isGeminiWebModel(model)) {
+        const sessionHistory = loadSessionMessagesSync(sid);
+        if (sessMeta) {
+            sessMeta.needsAgyBridge = true;
+            sessMeta.needsClaudeBridge = true;
+            saveSessionsIndexSync();
+        }
+        const handle = geminiWebAgent.runGeminiWebPrompt({
+            job,
+            prompt: directedPrompt,
+            model,
+            history: sessionHistory,
+            onChunk,
+            onDone: async (code, errMsg) => {
+                activeRuns.delete(sid);
+                lastJobs.set(sid, job);
+                try { onChunk('meta', { modelInfo: job.modelInfo, tokenUsage: job.tokenUsage || null }); } catch (_) {}
+                if (!job.deferPersist && code === 0) {
+                    quotaResumeHistory.delete(sid);
+                } else if (!job.deferPersist && code !== 0 && job.status !== 'aborted') {
+                    try { await finalizeFailedJobRecovery(job, {}); } catch (_) {}
+                }
+                if (!job.deferPersist && job.status !== 'aborted') {
+                    markSessionCompletedSync(sid, { finishedAt: job.finishedAt || Date.now(), status: code === 0 ? 'completed' : 'error' });
+                }
+                if (!job.deferPersist) persistJobToHistory({ ...job }).catch((err) => {
+                    console.error('[GeminiManager] Failed to persist Gemini Web job:', err.message);
                 });
                 onDone(code, errMsg);
                 setTimeout(() => { processNextInQueue(); }, 600);
@@ -3626,11 +3676,12 @@ async function getGeminiCredit() {
 
 async function getProviderQuotas({ force = false } = {}) {
     const geminiCredit = await getGeminiCredit().catch(() => null);
-    const [deepseek, claudeWeb] = await Promise.all([
+    const [deepseek, claudeWeb, geminiWeb] = await Promise.all([
         deepseekAgent.getDeepSeekBalance({ force, timeoutMs: 4500 }).catch((err) => ({ ok: false, error: err.message })),
-        getClaudeWebQuota({ force }).catch((err) => ({ ok: false, configured: false, error: err.message }))
+        getClaudeWebQuota({ force }).catch((err) => ({ ok: false, configured: false, error: err.message })),
+        geminiWebAgent.getGeminiWebQuota({ force }).catch((err) => ({ ok: false, configured: false, error: err.message }))
     ]);
-    return { deepseek: deepseek || null, claudeWeb: claudeWeb || null, geminiCredit };
+    return { deepseek: deepseek || null, claudeWeb: claudeWeb || null, geminiWeb: geminiWeb || null, geminiCredit };
 }
 
 async function getQuotaSummary({ accountId = 'g1', force = false } = {}) {
@@ -3638,7 +3689,7 @@ async function getQuotaSummary({ accountId = 'g1', force = false } = {}) {
     const isPrimary = account.id === 'g1' || accountId === 'g1';
     const provPromise = isPrimary
         ? getProviderQuotas({ force })
-        : Promise.resolve({ deepseek: null, claudeWeb: null });
+        : Promise.resolve({ deepseek: null, claudeWeb: null, geminiWeb: null });
 
     const tokenFile = aiRouter.agyTokenFile(account);
     if (!fs.existsSync(tokenFile)) {
@@ -3651,7 +3702,9 @@ async function getQuotaSummary({ accountId = 'g1', force = false } = {}) {
             authError: true,
             error: 'ไม่พบไฟล์ antigravity-oauth-token',
             deepseek: prov.deepseek,
-            claudeWeb: prov.claudeWeb
+            claudeWeb: prov.claudeWeb,
+            geminiWeb: prov.geminiWeb,
+            geminiCredit: prov.geminiCredit || null
         };
     }
     let cachedProjectInfo = cachedProjectInfoByAccount.get(account.id) || { project: null, tier: null, fetchedAt: 0 };
@@ -3667,7 +3720,9 @@ async function getQuotaSummary({ accountId = 'g1', force = false } = {}) {
                 authError: true,
                 error: !accessToken ? 'ไม่พบ access_token ในไฟล์ OAuth' : 'OAuth token หมดอายุและต่ออายุไม่สำเร็จ (บัญชีอาจถูกยกเลิกหรือถูกถอดสิทธิ์)',
                 deepseek: prov.deepseek,
-                claudeWeb: prov.claudeWeb
+                claudeWeb: prov.claudeWeb,
+                geminiWeb: prov.geminiWeb,
+                geminiCredit: prov.geminiCredit || null
             };
         }
 
@@ -3719,12 +3774,15 @@ async function getQuotaSummary({ accountId = 'g1', force = false } = {}) {
                 authError,
                 error: `Quota API HTTP ${modelsRes.status}: ${errTxt.slice(0, 120)}`,
                 deepseek: prov.deepseek,
-                claudeWeb: prov.claudeWeb
+                claudeWeb: prov.claudeWeb,
+                geminiWeb: prov.geminiWeb,
+                geminiCredit: prov.geminiCredit || null
             };
         }
 
         const deepseekInfo = prov.deepseek;
         const claudeWebInfo = prov.claudeWeb;
+        const geminiWebInfo = prov.geminiWeb;
 
         const data = await modelsRes.json();
         const summaryData = summaryRes.ok ? await summaryRes.json().catch(() => null) : null;
@@ -3918,6 +3976,7 @@ async function getQuotaSummary({ accountId = 'g1', force = false } = {}) {
             unavailablePools,
             deepseek: deepseekInfo || null,
             claudeWeb: claudeWebInfo || null,
+            geminiWeb: geminiWebInfo || null,
             geminiCredit: prov.geminiCredit || null,
             summaryGroups: summaryData?.groups || [],
             models: models.sort((a, b) => a.id.localeCompare(b.id))
@@ -3927,7 +3986,7 @@ async function getQuotaSummary({ accountId = 'g1', force = false } = {}) {
         }
         return quotaResult;
     } catch (err) {
-        const prov = await provPromise.catch(() => ({ deepseek: null, claudeWeb: null }));
+        const prov = await provPromise.catch(() => ({ deepseek: null, claudeWeb: null, geminiWeb: null }));
         const errMsg = String(err && err.message ? err.message : err);
         const authError = /invalid_grant|unauthorized|401|403/i.test(errMsg);
         return {
@@ -3938,7 +3997,9 @@ async function getQuotaSummary({ accountId = 'g1', force = false } = {}) {
             authError,
             error: errMsg,
             deepseek: prov.deepseek,
-            claudeWeb: prov.claudeWeb
+            claudeWeb: prov.claudeWeb,
+            geminiWeb: prov.geminiWeb,
+            geminiCredit: prov.geminiCredit || null
         };
     }
 }
@@ -4323,6 +4384,7 @@ function engineOfModel(model) {
     const m = String(model || '');
     if (m.startsWith('claude-code-')) return 'claude-code';
     if (deepseekAgent.isDeepSeekModel(m)) return 'deepseek';
+    if (geminiWebAgent.isGeminiWebModel(m)) return 'gemini-web';
     if (m === aiRouter.AUTO_MODEL_ID) return 'auto';
     return 'agy';
 }
@@ -5171,6 +5233,7 @@ module.exports = {
     saveUploadedFile,
     getQuotaSummary,
     getGeminiCredit,
+    refreshGeminiWebCookies: geminiWebAgent.refreshGeminiWebCookies,
     setClaudeSessionKey,
     listSessions,
     searchSessions,

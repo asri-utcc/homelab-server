@@ -2768,7 +2768,17 @@ const server = http.createServer(async (req, res) => {
             });
         }
         if (p === '/api/gemini/quota') {
-            return sendJson(res, 200, await geminiManager.getQuotaSummary({ accountId: url.searchParams.get('account') || 'g1' }));
+            return sendJson(res, 200, await geminiManager.getQuotaSummary({
+                accountId: url.searchParams.get('account') || 'g1',
+                force: url.searchParams.get('force') === '1'
+            }));
+        }
+        if (req.method === 'POST' && p === '/api/gemini/web-refresh') {
+            const body = await readJsonBody(req).catch(() => ({}));
+            return sendJson(res, 200, await geminiManager.refreshGeminiWebCookies({
+                force: body.force !== false,
+                reason: String(body.reason || 'dashboard-api').slice(0, 40)
+            }));
         }
         // ── 🧠 AI Router (สมองกลาง) — used by chat 'auto' + cron-ai-runner.py ──
         if (req.method === 'POST' && p === '/api/ai-router/route') {

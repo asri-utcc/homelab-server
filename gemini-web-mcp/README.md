@@ -17,6 +17,12 @@ Emergency/casual-chat MCP stdio bridge and CLI connecting Antigravity to **Googl
 - `gemini_web_ask(prompt, model="auto", session_id="", temporary=False, extended_thinking=False)`
 - `gemini_web_status(force_reload=False)` — shows account status, PRO tier, 5h/weekly credit windows, and available web models.
 - `gemini_web_reset_chat(session_id="", reload_auth=False)`
+- `gemini_web_refresh_cookies(force=False)` — refreshes Google/Gemini cookies in `shared.json` via `lab-browser` headless session and reloads client.
+
+## Auto-Load & Auto-Refresh Cookies
+
+- `client_manager.py` watches `shared.json` `(mtime, size, version)` for automatic reload, guards against unauthenticated guest fallback (`AccountStatus != AVAILABLE`), and auto-refreshes cookies via `refresh_cookies.py` (with cooldown) on auth errors.
+- `refresh_cookies.py` uses `lab-browser session open https://gemini.google.com/app --shared-auth` + `auth-sync` (protected by `flock` + RAM check, and scheduled every 3 hours via cron).
 
 ## CLI Usage
 

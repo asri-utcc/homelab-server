@@ -97,5 +97,16 @@ async def gemini_web_reset_chat(session_id: str = "", reload_auth: bool = False)
     return json.dumps(result, ensure_ascii=False, indent=2)
 
 
+@mcp.tool()
+async def gemini_web_refresh_cookies(force: bool = False) -> str:
+    """Refresh Google/Gemini session cookies in lab-browser shared-auth and reload client.
+
+    Args:
+        force: If true, bypasses RAM guard and forces a browser refresh immediately.
+    """
+    result = await _get_manager().refresh_cookies(force=force, reason="mcp")
+    return json.dumps(result, ensure_ascii=False, indent=2)
+
+
 if __name__ == "__main__":
     mcp.run(transport="stdio")

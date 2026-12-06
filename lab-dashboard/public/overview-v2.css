@@ -2160,6 +2160,10 @@
     color: #fb923c;
 }
 
+.ov3-qpool-card__title[data-family="gemini-web"] {
+    color: #10b981;
+}
+
 .ov3-qpool-card__title[data-family="credit"] {
     color: var(--ov-green);
 }

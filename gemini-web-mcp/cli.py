@@ -15,9 +15,16 @@ async def _run_cli(args: argparse.Namespace) -> int:
     manager = GeminiWebManager()
     try:
         if args.command == "status":
-            res = await manager.status(force_reload=args.reload)
+            res = await manager.status(
+                force_reload=args.reload,
+                allow_browser_refresh=not args.no_auto_refresh,
+            )
             print(json.dumps(res, ensure_ascii=False, indent=2))
             return 0
+        if args.command == "refresh-cookies":
+            res = await manager.refresh_cookies(force=args.force, reason="cli")
+            print(json.dumps(res, ensure_ascii=False, indent=2))
+            return 0 if res.get("ok") else 1
         if args.command == "ask":
             prompt = " ".join(args.prompt).strip()
             if not prompt:
@@ -45,6 +52,10 @@ def main() -> int:
 
     p_status = sub.add_parser("status", help="Check Gemini Web auth, quota, and available models")
     p_status.add_argument("--reload", action="store_true", help="Force reload cookies from shared-auth")
+    p_status.add_argument("--no-auto-refresh", action="store_true", help="Skip automatic browser cookie refresh on error")
+
+    p_refresh = sub.add_parser("refresh-cookies", help="Refresh Google/Gemini cookies in shared-auth via lab-browser")
+    p_refresh.add_argument("--force", action="store_true", help="Run even when RAM is tight")
 
     p_ask = sub.add_parser("ask", help="Send a prompt to Gemini Web")
     p_ask.add_argument("prompt", nargs="*", help="Prompt text (reads stdin if omitted)")

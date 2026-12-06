@@ -4952,6 +4952,16 @@ body::before {
         accent: '#e879f9'
       };
     }
+    if (id.startsWith('gemini-web-')) {
+      const sub = id.replace(/^gemini-web-/, '').toUpperCase();
+      return {
+        name: 'GEMINI WEB ' + sub + ' CORE',
+        short: 'GEMINI WEB · ' + sub,
+        detail: baseName || ('Gemini Web ' + sub),
+        engine: 'Gemini Web Bridge (shared-auth)',
+        accent: '#10b981'
+      };
+    }
     if (id.startsWith('deepseek-')) {
       const isFlash = id.includes('flash');
       return {
@@ -6049,7 +6059,28 @@ body::before {
       const C5 = 2 * Math.PI * 152; // 955.04
       const CW = 2 * Math.PI * 160; // 1005.31
 
-      if (modelId.startsWith('claude-code-')) {
+      if (modelId.startsWith('gemini-web-')) {
+        const gw = liveQuota?.geminiWeb;
+        g5h.style.display = '';
+        gWk.style.display = '';
+        const pct5h = gw && gw.ok && gw.fiveHour ? gw.fiveHour.remainingPct : 100;
+        const pctWk = gw && gw.ok && gw.weekly ? gw.weekly.remainingPct : 100;
+        const col5h = gw && gw.ok ? thermalColor(pct5h) : '#10b981';
+        const colWk = gw && gw.ok ? thermalColor(pctWk) : '#34d399';
+        const vis5h = pct5h <= 0 ? 0.035 : (pct5h / 100);
+        const visWk = pctWk <= 0 ? 0.035 : (pctWk / 100);
+        r5h.setAttribute('stroke', col5h);
+        r5h.setAttribute('stroke-dasharray', `${(C5 * vis5h).toFixed(2)} ${C5.toFixed(2)}`);
+        r5h.style.filter = `drop-shadow(0 0 5px ${col5h})`;
+        rWk.setAttribute('stroke', colWk);
+        rWk.setAttribute('stroke-dasharray', `${(CW * visWk).toFixed(2)} ${CW.toFixed(2)}`);
+        rWk.style.filter = `drop-shadow(0 0 5px ${colWk})`;
+        if (pill) {
+          pill.innerHTML = gw && gw.ok
+            ? `<span style="color:${col5h}">Web 5H: ${pct5h}%</span> · <span style="color:${colWk}">Weekly: ${pctWk}%</span>`
+            : `<span style="color:#10b981">Gemini Web: ${gw && gw.needsLogin ? 'ต้องล็อกอินใหม่' : 'shared-auth'}</span>`;
+        }
+      } else if (modelId.startsWith('claude-code-')) {
         const cw = liveQuota?.claudeWeb;
         g5h.style.display = '';
         gWk.style.display = '';
@@ -6155,6 +6186,7 @@ body::before {
       claude: { label: 'Claude', order: 4 },
       'claude-sub': { label: 'Claude Sub', order: 5 },
       gpt: { label: 'GPT', order: 6 },
+      'gemini-web': { label: 'Gemini Web', order: 6.5 },
       deepseek: { label: 'DeepSeek', order: 7 },
       other: { label: 'อื่นๆ', order: 99 }
     };
@@ -6214,6 +6246,26 @@ body::before {
           tierColor: '#e879f9',
           desc: 'สมองกลางเลือกโมเดล/บัญชีให้ตามงาน · ใช้แพ็กเกจรายเดือนก่อน DeepSeek สุดท้าย',
           svg: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#e879f9" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3" fill="#e879f9"/><path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M18.4 5.6l-2.8 2.8M8.4 15.6l-2.8 2.8"/></svg>`
+        };
+      }
+      if (s.startsWith('gemini-web-')) {
+        const sub = s.replace(/^gemini-web-/, '');
+        const tierLbl = sub === 'carbon' ? 'Web · Coding/Pro' : (sub === 'neon' ? 'Web · Thinking' : (sub === 'hydrogen' ? 'Web · General' : 'Web · Auto'));
+        const descTxt = sub === 'carbon'
+          ? 'Gemini Web Pro · โค้ดและงานซับซ้อนผ่านเว็บ (ไม่รัน Tool)'
+          : (sub === 'neon'
+            ? 'Gemini Web Pro · วิเคราะห์เจาะลึกผ่านเว็บ (ไม่รัน Tool)'
+            : (sub === 'hydrogen'
+              ? 'Gemini Web Pro · 4 Hydrogen งานทั่วไปผ่านเว็บ (ไม่รัน Tool)'
+              : 'Gemini Web Pro · โมเดลอัตโนมัติผ่านเว็บ (ไม่รัน Tool)'));
+        return {
+          family: 'gemini-web',
+          accent: '#10b981',
+          bg: 'rgba(16, 185, 129, 0.16)',
+          tier: tierLbl,
+          tierColor: '#10b981',
+          desc: descTxt,
+          svg: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3.5 9h17M3.5 15h17"/></svg>`
         };
       }
       if (s.startsWith('claude-code-')) {
@@ -6342,6 +6394,27 @@ body::before {
       if (s === 'auto') {
         return { isAuto: true, remainingPct: null, resetTime: null, fiveHour: null, weekly: null };
       }
+      if (s.startsWith('gemini-web-')) {
+        const gw = liveQuota?.geminiWeb;
+        if (gw && gw.ok) {
+          return {
+            isGeminiWeb: true,
+            gwOk: true,
+            remainingPct: gw.remainingPct ?? gw.fiveHour?.remainingPct ?? gw.weekly?.remainingPct ?? 100,
+            resetTime: gw.resetTime || gw.fiveHour?.resetTime || gw.weekly?.resetTime || null,
+            fiveHour: gw.fiveHour || null,
+            weekly: gw.weekly || null
+          };
+        }
+        return {
+          isGeminiWeb: true,
+          gwOk: false,
+          remainingPct: null,
+          resetTime: null,
+          fiveHour: null,
+          weekly: null
+        };
+      }
       if (s.startsWith('claude-code-')) {
         const cw = liveQuota?.claudeWeb;
         if (cw && cw.ok) {
@@ -6409,7 +6482,7 @@ body::before {
       {
         const l = curId.toLowerCase();
         const ra = (window.agyState?.accounts || []).filter(a => a.ready);
-        if (ra.length > 1 && l !== 'auto' && !l.startsWith('deepseek-') && !l.startsWith('claude-code-')) {
+        if (ra.length > 1 && l !== 'auto' && !l.startsWith('deepseek-') && !l.startsWith('claude-code-') && !l.startsWith('gemini-web-')) {
           const cur = ra.find(a => a.id === window.agyState.chosen) || ra[0];
           curName += ' · ' + cur.label;
         }
@@ -6473,10 +6546,14 @@ body::before {
       const opts = [...selModel.options].map(o => ({ id: o.value, name: o.text }));
 
       const subEl = document.getElementById('model-modal-sub');
-      if (subEl && (liveQuota?.ok || liveQuota?.deepseek?.ok || liveQuota?.claudeWeb?.ok)) {
+      if (subEl && (liveQuota?.ok || liveQuota?.deepseek?.ok || liveQuota?.claudeWeb?.ok || liveQuota?.geminiWeb?.ok)) {
         const poolsText = (src) => (src?.pools || []).map(p => `${p.name || p.id} ${p.remainingPct ?? '--'}%`).join(' · ');
         const readyA = (window.agyState?.accounts || []).filter(a => a.ready);
         const tailParts = [];
+        if (liveQuota.geminiWeb?.ok) {
+          const gw = liveQuota.geminiWeb;
+          tailParts.push(`Gemini Web (${gw.tier || 'PRO'}): 5H ${gw.fiveHour?.remainingPct ?? '--'}% / Wk ${gw.weekly?.remainingPct ?? '--'}%`);
+        }
         if (liveQuota.claudeWeb?.ok) {
           const cw = liveQuota.claudeWeb;
           tailParts.push(`Claude Sub: 5H ${cw.fiveHour?.remainingPct ?? '--'}% / Wk ${cw.weekly?.remainingPct ?? '--'}%`);
@@ -6501,7 +6578,7 @@ body::before {
       const effChosen = (window.agyState?.chosen) || (readyAccsAll[0] && readyAccsAll[0].id) || '';
       const isAccountable = (id) => {
         const l = (id || '').toLowerCase();
-        return l !== 'auto' && !l.startsWith('deepseek-') && !l.startsWith('claude-code-');
+        return l !== 'auto' && !l.startsWith('deepseek-') && !l.startsWith('claude-code-') && !l.startsWith('gemini-web-');
       };
       // โมเดล Google/Antigravity: แตกการ์ดแยกตามบัญชี (Google#1, Google#2) ให้เลือกเฉลี่ยโทเคนได้
       const expanded = [];
@@ -6548,7 +6625,7 @@ body::before {
               : `คงเหลือ ${q.remainingPct !== null ? pct + '%' : '--%'}`));
 
         const readyAccs = m.acc ? readyAccsAll.filter(a => a.id === m.acc) : [];
-        const multiAcc = readyAccs.length > 0 && !q.isAuto && !q.isDeepSeek && !q.isClaudeSub;
+        const multiAcc = readyAccs.length > 0 && !q.isAuto && !q.isDeepSeek && !q.isClaudeSub && !q.isGeminiWeb;
         const chosenAcc = effChosen;
         const quotaBlockHtml = (q.isAuto || q.isDeepSeek || (q.isClaudeSub && !q.cwOk))
           ? `          <div class="model-quota-wrap">
@@ -6680,7 +6757,8 @@ body::before {
               ok: false,
               pools: [],
               deepseek: qRes.deepseek !== undefined ? qRes.deepseek : (liveQuota && liveQuota.deepseek) || null,
-              claudeWeb: qRes.claudeWeb !== undefined ? qRes.claudeWeb : (liveQuota && liveQuota.claudeWeb) || null
+              claudeWeb: qRes.claudeWeb !== undefined ? qRes.claudeWeb : (liveQuota && liveQuota.claudeWeb) || null,
+              geminiWeb: qRes.geminiWeb !== undefined ? qRes.geminiWeb : (liveQuota && liveQuota.geminiWeb) || null
             };
           }
         }
@@ -7343,7 +7421,7 @@ body::before {
       }
       {
         const l = (selModel.value || '').toLowerCase();
-        if (window.agyState && window.agyState.chosen && (l === 'auto' || l.startsWith('deepseek-') || l.startsWith('claude-code-'))) {
+        if (window.agyState && window.agyState.chosen && (l === 'auto' || l.startsWith('deepseek-') || l.startsWith('claude-code-') || l.startsWith('gemini-web-'))) {
           window.agyState.chosen = '';
           try { localStorage.setItem('agy_account', ''); } catch (_) {}
         }

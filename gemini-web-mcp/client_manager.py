@@ -21,6 +21,8 @@ DEFAULT_AUTH_FILE = Path(
 )
 DEFAULT_INIT_TIMEOUT = float(os.environ.get("GEMINI_WEB_INIT_TIMEOUT", "30"))
 DEFAULT_REQUEST_TIMEOUT = float(os.environ.get("GEMINI_WEB_REQUEST_TIMEOUT", "120"))
+AUTO_REFRESH_COOLDOWN_SEC = float(os.environ.get("GEMINI_WEB_REFRESH_COOLDOWN", "180"))
+AUTO_REFRESH_ENABLED = os.environ.get("GEMINI_WEB_AUTO_REFRESH_COOKIES", "1").lower() not in ("0", "false", "no")
 
 # Ensure loguru never writes to stdout (reserved for MCP JSON-RPC transport)
 logger.remove()
@@ -47,6 +49,24 @@ def _clear_gemini_cookie_cache() -> int:
     return removed
 
 
+def _read_auth_fingerprint(auth_file: Path) -> tuple[float | None, int | None, Any]:
+    """Return (mtime, size, shared_json_version) so rapid or in-place updates always trigger reload."""
+    if not auth_file.is_file():
+        return (None, None, None)
+    try:
+        st = auth_file.stat()
+        version = None
+        try:
+            data = json.loads(auth_file.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                version = data.get("version")
+        except Exception:
+            pass
+        return (st.st_mtime, st.st_size, version)
+    except OSError:
+        return (None, None, None)
+
+
 def _load_cookies_from_auth_file(auth_file: Path) -> tuple[Cookies, dict[str, Any]]:
     """Load all .google.com cookies from lab-browser shared-auth JSON (or env fallback)."""
     jar = Cookies()
@@ -57,11 +77,16 @@ def _load_cookies_from_auth_file(auth_file: Path) -> tuple[Cookies, dict[str, An
         "has_1psid": False,
         "has_1psidts": False,
         "auth_file_mtime": None,
+        "auth_version": None,
+        "auth_updated_at": None,
     }
 
     if auth_file.is_file():
         meta["auth_file_mtime"] = auth_file.stat().st_mtime
         data = json.loads(auth_file.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            meta["auth_version"] = data.get("version")
+            meta["auth_updated_at"] = data.get("updatedAt")
         cookies = data.get("cookies", []) if isinstance(data, dict) else []
         for c in cookies:
             domain = str(c.get("domain", ""))
@@ -130,8 +155,9 @@ class GeminiWebManager:
         self._lock = asyncio.Lock()
         self._client: GeminiClient | None = None
         self._auth_meta: dict[str, Any] = {}
-        self._loaded_auth_mtime: float | None = None
+        self._loaded_auth_fp: tuple[float | None, int | None, Any] | None = None
         self._chats: dict[str, ManagedChat] = {}
+        self._last_auto_refresh_ts: float = 0.0
 
     async def _safe_close_client(self) -> None:
         if self._client is not None:
@@ -141,22 +167,31 @@ class GeminiWebManager:
                 pass
             self._client = None
 
-    async def _ensure_client(self, force_reload: bool = False) -> GeminiClient:
-        """Initialize or reuse GeminiClient with strict timeout protection against library deadlocks."""
-        auth_mtime = self.auth_file.stat().st_mtime if self.auth_file.is_file() else None
-        needs_reload = (
-            force_reload
-            or self._client is None
-            or not getattr(self._client, "_running", False)
-            or (auth_mtime is not None and self._loaded_auth_mtime != auth_mtime)
-        )
-        if not needs_reload and self._client is not None:
-            return self._client
+    async def _maybe_auto_refresh_cookies(self, reason: str, force: bool = False) -> dict[str, Any] | None:
+        if not AUTO_REFRESH_ENABLED and not force:
+            return None
+        from refresh_cookies import read_cookie_state, refresh_cookies_sync
 
+        state = read_cookie_state()
+        last_attempt = max(self._last_auto_refresh_ts, float(state.get("last_attempt_ts") or 0))
+        if not force and (time.time() - last_attempt) < AUTO_REFRESH_COOLDOWN_SEC:
+            return None
+
+        self._last_auto_refresh_ts = time.time()
+        logger.warning(f"Attempting automatic Gemini Web cookie refresh ({reason})...")
+        return await asyncio.to_thread(
+            refresh_cookies_sync,
+            force=force,
+            verify=False,
+            reason=reason,
+        )
+
+    async def _init_client_once(self) -> tuple[GeminiClient, dict[str, Any], tuple[float | None, int | None, Any]]:
         await self._safe_close_client()
         # Clear gemini_webapi cache so freshly updated shared.json cookies are never shadowed
         _clear_gemini_cookie_cache()
 
+        auth_fp = _read_auth_fingerprint(self.auth_file)
         jar, meta = _load_cookies_from_auth_file(self.auth_file)
         client = GeminiClient()
         client.cookies = jar
@@ -173,12 +208,46 @@ class GeminiWebManager:
                 ),
                 timeout=self.init_timeout,
             )
-        except Exception as exc:
+            if meta.get("source") == "shared-auth" and int(client.account_status) != 1000:
+                raise RuntimeError(
+                    f"Google session is not authenticated (status={int(client.account_status)} {client.account_status.name})"
+                )
+        except Exception:
             try:
                 await asyncio.wait_for(client.close(), timeout=3.0)
             except Exception:
                 pass
             _clear_gemini_cookie_cache()
+            raise
+
+        return client, meta, auth_fp
+
+    async def _ensure_client(self, force_reload: bool = False, allow_browser_refresh: bool = True) -> GeminiClient:
+        """Initialize or reuse GeminiClient with auto-load on shared.json change and auto-refresh fallback."""
+        auth_fp = _read_auth_fingerprint(self.auth_file)
+        needs_reload = (
+            force_reload
+            or self._client is None
+            or not getattr(self._client, "_running", False)
+            or (auth_fp[0] is not None and self._loaded_auth_fp != auth_fp)
+        )
+        if not needs_reload and self._client is not None:
+            return self._client
+
+        try:
+            client, meta, loaded_fp = await self._init_client_once()
+        except Exception as exc:
+            if allow_browser_refresh:
+                ref_res = await self._maybe_auto_refresh_cookies(reason=f"init-error:{type(exc).__name__}")
+                if ref_res and ref_res.get("ok"):
+                    try:
+                        client, meta, loaded_fp = await self._init_client_once()
+                        self._client = client
+                        self._auth_meta = meta
+                        self._loaded_auth_fp = loaded_fp
+                        return client
+                    except Exception as retry_exc:
+                        exc = retry_exc
             raise RuntimeError(
                 f"Failed to initialize Gemini Web client ({type(exc).__name__}: {exc}). "
                 "If cookies expired, re-authenticate gemini.google.com in lab-browser (--shared-auth)."
@@ -186,7 +255,7 @@ class GeminiWebManager:
 
         self._client = client
         self._auth_meta = meta
-        self._loaded_auth_mtime = auth_mtime
+        self._loaded_auth_fp = loaded_fp
         return client
 
     def _resolve_model(self, client: GeminiClient, model_name: str | None) -> Any:
@@ -223,10 +292,15 @@ class GeminiWebManager:
             for m in models
         ]
 
-    async def status(self, force_reload: bool = False) -> dict[str, Any]:
+    async def status(self, force_reload: bool = False, allow_browser_refresh: bool = True) -> dict[str, Any]:
         """Verify Gemini Web connection and return account tier, quota, and available models."""
         async with self._lock:
-            client = await self._ensure_client(force_reload=force_reload)
+            from refresh_cookies import read_cookie_state
+
+            client = await self._ensure_client(
+                force_reload=force_reload,
+                allow_browser_refresh=allow_browser_refresh,
+            )
             return {
                 "ok": True,
                 "account_status": {
@@ -235,11 +309,40 @@ class GeminiWebManager:
                     "description": client.account_status.description,
                 },
                 "auth": self._auth_meta,
+                "cookie_state": read_cookie_state(),
                 "usage_info": client.usage_info,
                 "quotas": client.quotas,
                 "abuse_status": client.abuse_status,
                 "models": self._format_models(client),
                 "active_chat_sessions": list(self._chats.keys()),
+            }
+
+    async def refresh_cookies(self, force: bool = False, reason: str = "manual") -> dict[str, Any]:
+        """Refresh Google/Gemini cookies in shared.json via lab-browser and reload client."""
+        async with self._lock:
+            from refresh_cookies import refresh_cookies_sync
+
+            await self._safe_close_client()
+            res = await asyncio.to_thread(
+                refresh_cookies_sync,
+                force=force,
+                verify=False,
+                reason=reason,
+            )
+            if not res.get("ok"):
+                return res
+            client = await self._ensure_client(force_reload=True, allow_browser_refresh=False)
+            return {
+                "ok": True,
+                "refreshed_at": res.get("refreshed_at"),
+                "auth": self._auth_meta,
+                "account_status": {
+                    "code": int(client.account_status),
+                    "name": client.account_status.name,
+                },
+                "tier": ((client.usage_info or {}).get("tier") or {}).get("label"),
+                "usage_info": client.usage_info,
+                "models": self._format_models(client),
             }
 
     async def ask(
@@ -308,6 +411,7 @@ class GeminiWebManager:
                     last_err = exc
                     if attempt == 0:
                         await self._safe_close_client()
+                        await self._maybe_auto_refresh_cookies(reason=f"ask-error:{type(exc).__name__}")
                         continue
                     raise RuntimeError(
                         f"Gemini Web request failed after retry ({type(exc).__name__}: {exc})"

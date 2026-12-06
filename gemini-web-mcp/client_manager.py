@@ -32,6 +32,36 @@ else:
 
 _INIT_CACHE_LOCK = asyncio.Lock()
 
+# Workaround for gemini-webapi==2.1.1 parsing model_number=3 for gemini-neon (e6fa609c3fa255c0),
+# which Google rejects with a canned error; model_number=1 works normally (including thinking).
+_MODEL_NUMBER_OVERRIDES: dict[str, int] = {
+    "e6fa609c3fa255c0": 1,
+    "gemini-neon": 1,
+}
+
+
+def _apply_single_model_override(model_obj: Any) -> None:
+    """Apply known model_number overrides to an AvailableModel instance."""
+    if model_obj is None:
+        return
+    model_id = str(getattr(model_obj, "model_id", "") or "").lower()
+    model_name = str(getattr(model_obj, "model_name", "") or "").lower()
+    override = _MODEL_NUMBER_OVERRIDES.get(model_id)
+    if override is None:
+        override = _MODEL_NUMBER_OVERRIDES.get(model_name)
+    if override is not None and getattr(model_obj, "model_number", None) != override:
+        logger.debug(
+            f"Overriding model_number for {model_name or model_id}: "
+            f"{getattr(model_obj, 'model_number', None)} -> {override}"
+        )
+        model_obj.model_number = override
+
+
+def _apply_model_overrides(client: GeminiClient) -> None:
+    """Patch discovered AvailableModel entries for known gemini-webapi model_number bugs."""
+    for m in client.list_models() or []:
+        _apply_single_model_override(m)
+
 
 def _clear_gemini_cookie_cache() -> int:
     """Remove cached gemini_webapi cookie files to prevent stale/login-page cache poisoning."""
@@ -218,6 +248,7 @@ class _AccountSlot:
                     raise RuntimeError(
                         f"Google session is not authenticated (status={int(client.account_status)} {client.account_status.name})"
                     )
+                _apply_model_overrides(client)
             except Exception:
                 try:
                     await asyncio.wait_for(client.close(), timeout=3.0)
@@ -268,8 +299,9 @@ class _AccountSlot:
         raw = (model_name or "").strip()
         if not raw or raw.lower() in ("auto", "default", "unspecified"):
             return None
+        resolved: Any = None
         try:
-            return client.resolve_model(raw)
+            resolved = client.resolve_model(raw)
         except ValueError:
             alias_map = {
                 "flash": "hydrogen",
@@ -282,8 +314,13 @@ class _AccountSlot:
             for m in client.list_models() or []:
                 haystack = f"{m.model_name} {m.display_name} {' '.join(m.aliases)}".lower()
                 if low in haystack:
-                    return m
-            return raw
+                    resolved = m
+                    break
+            if resolved is None:
+                resolved = raw
+        if not isinstance(resolved, str):
+            _apply_single_model_override(resolved)
+        return resolved
 
     def _format_models(self, client: GeminiClient) -> list[dict[str, Any]]:
         models = client.list_models() or []

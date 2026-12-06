@@ -60,7 +60,7 @@ const DEFAULT_CONFIG = Object.freeze({
     fiveHourConservePct: 15,             // 5..40 (%)
     fiveHourCriticalPct: 8,              // 2..25 (%)
     // Cost Tiering & Continuation
-    economyMode: 'balanced',             // 'economy' | 'balanced' | 'performance'
+    economyMode: 'balanced',             // 'economy' | 'balanced' | 'performance' | 'smart-ladder' (ไต่ระดับตามช่วงความยาก — ดู LADDER_BANDS)
     taskTiers: {},                       // { 'video.script': 'xhigh', ... } ทับระดับงานของ TASK_PROFILES (ปรับจากหน้า Settings ได้)
     claudeCodeEffort: 'auto',            // 'auto' = ให้สมองกลางเลือกตามระดับงาน | low|medium|high|xhigh|max = บังคับ effort ของ Claude Code ทุกบทบาท (แชท/cron/ทีมข้ามค่าย)
     continuationMaxComplexity: 74,       // 40..100 (caps short follow-ups like "ทำต่อเลย")
@@ -84,7 +84,7 @@ function isValidWorkerModel(key) {
         return false;
     }
 }
-const VALID_ECONOMY_MODES = new Set(['economy', 'balanced', 'performance']);
+const VALID_ECONOMY_MODES = new Set(['economy', 'balanced', 'performance', 'smart-ladder']);
 const VALID_CLAUDE_EFFORT_CFG = new Set(['auto', 'low', 'medium', 'high', 'xhigh', 'max']);
 
 // งานเฉพาะทางของระบบอัตโนมัติ (โรงงานวิดีโอ, cron, คลิปรายวัน ...) → ประเภท + ระดับ โดยไม่ต้องเรียกตัวคัดงาน
@@ -927,6 +927,8 @@ function geminiWebAccountBudget(acc, cfg = getConfig()) {
 function isGeminiWebEligibleTask(cls, cfg = getConfig(), bigParallel = false) {
     if (!cfg || !cfg.geminiWebAutoEnabled) return false;
     if (bigParallel) return false;
+    // Smart Ladder: ช่วงเบา (ต่ำกว่าช่วง 40) ให้ Gemini Web รับก่อนทุกประเภทงาน รวมงานแก้ไฟล์ (มี tool calling ≤ GEMINI_WEB_MAX_STEPS ขั้น)
+    if (cfg.economyMode === 'smart-ladder') return Number((cls && cls.complexity) ?? 50) < LADDER_BANDS[1].min;
     const tier = (cls && cls.tier) || 'medium';
     if (tier !== 'low' && tier !== 'medium') return false;
     const complexity = Number((cls && cls.complexity) ?? 50);
@@ -968,7 +970,9 @@ const MODE_SCORE_BONUS = { surge: 8, boost: 0, normal: 0, conserve: 0, critical:
 const ECONOMY_PROFILES = {
     economy:     { thriftMult: 1.75, costPenalty: 3.5, lowTarget: 68, maxBoostShift: 0 },
     balanced:    { thriftMult: 1.35, costPenalty: 2.0, lowTarget: 70, maxBoostShift: 0 },
-    performance: { thriftMult: 0.9,  costPenalty: 0,   lowTarget: 72, maxBoostShift: 1 }
+    performance: { thriftMult: 0.9,  costPenalty: 0,   lowTarget: 72, maxBoostShift: 1 },
+    // Smart Ladder: ลำดับหลักมาจาก LADDER_BANDS — คะแนนใช้แค่เรียงตัวสำรองที่อยู่นอกช่วง จึงใช้น้ำหนักแบบสมดุล
+    'smart-ladder': { thriftMult: 1.35, costPenalty: 2.0, lowTarget: 70, maxBoostShift: 0 }
 };
 
 function getEconomyProfile(cfg = getConfig()) {
@@ -1494,7 +1498,7 @@ function upgradeNeonRoleCandidate(cand, tier = 'high') {
     } else if (econ === 'economy') {
         const minEffort = tier === 'xhigh' ? 'high' : 'medium';
         if (TIERS.indexOf(targetEffort) < TIERS.indexOf(minEffort)) targetEffort = minEffort;
-    } else if (econ === 'balanced') {
+    } else if (econ === 'balanced' || econ === 'smart-ladder') {
         const minEffort = tier === 'xhigh' ? 'xhigh' : 'high';
         if (TIERS.indexOf(targetEffort) < TIERS.indexOf(minEffort)) targetEffort = minEffort;
     } else {
@@ -1591,7 +1595,7 @@ function planTeamPipeline(cls, candidates, overrides = {}, source = 'chat') {
     const autoEligible = source === 'chat'
         && cfg.crossTeamEnabled
         && isDeepWork
-        && !['low', 'medium'].includes(tier)
+        && (cfg.economyMode === 'smart-ladder' || !['low', 'medium'].includes(tier))
         && overrides.mode !== 'critical'
         && workerAccounts.length > 0
         && hasQuotaForTeam
@@ -1855,6 +1859,179 @@ async function runTaskJson(opts = {}) {
     return data ? { ok: true, data, model: r.model, account: r.account } : { ok: false, error: `${r.model}: ตอบไม่เป็น JSON`, raw: r.text.slice(0, 300) };
 }
 
+// ── 🎯 Smart Ladder (economyMode 'smart-ladder'): ไต่ระดับตามช่วงความยาก + สลับค่ายตามโควตา ─────────────
+//   0–39  : Gemini Web ก่อน (ทุกประเภทงาน) → Hydrogen | Sonnet                      · เดี่ยว
+//   40–64 : Hydrogen | Sonnet                         + Neon (low–medium) ตรวจ         · ตรวจเฉพาะงานโค้ด
+//   65–84 : Neon (low–high) | Opus (low–medium)       + ตรวจไขว้ค่าย (high)
+//   85+   : แบ่งได้ ≥ crossTeamMinSubtasks ส่วน → ทีมข้ามค่าย (planTeamPipeline)
+//           แบ่งไม่ได้ → Neon (medium–xhigh) | Opus (medium–high) + ตรวจไขว้ค่าย (xhigh)
+// เลือกค่าย Google (Hydrogen/Neon) ↔ Claude (Sonnet/Opus): Weekly เหลือมากกว่าได้ก่อน แต่รอบ 5 ชม. ต้องเหลือ ≥ fiveHourMin
+// ไม่งั้นสลับไปอีกค่าย · effort ไต่ตามตำแหน่งในช่วง (steps: [ความยากต่ำกว่า, effort]) แล้วขยับ ±1 ตามโหมดงบในช่วงเดิม
+const LADDER_BANDS = [
+    {
+        id: 'light', min: 0, label: '1–39 เดี่ยว (Gemini Web ก่อน)', fiveHourMin: 15, web: true,
+        google: { families: ['gemini-hydrogen'], steps: [[25, 'low'], [Infinity, 'medium']] },
+        claude: { families: ['claude-code-sonnet', 'claude-sonnet'], steps: [[25, 'low'], [Infinity, 'medium']] },
+        review: null
+    },
+    {
+        id: 'mid', min: 40, label: '40–64 เดี่ยว+Neon ตรวจ', fiveHourMin: 15,
+        google: { families: ['gemini-hydrogen'], steps: [[55, 'medium'], [Infinity, 'high']] },
+        claude: { families: ['claude-code-sonnet', 'claude-sonnet'], steps: [[55, 'medium'], [Infinity, 'high']] },
+        review: { camp: 'google', families: ['gemini-neon'], steps: [[55, 'low'], [Infinity, 'medium']] }
+    },
+    {
+        id: 'high', min: 65, label: '65–84 Neon|Opus + ตรวจไขว้', fiveHourMin: 20,
+        google: { families: ['gemini-neon'], steps: [[72, 'low'], [79, 'medium'], [Infinity, 'high']] },
+        claude: { families: ['claude-code-opus', 'claude-opus'], steps: [[75, 'low'], [Infinity, 'medium']] },
+        review: { camp: 'cross', effort: 'high' }
+    },
+    {
+        id: 'top', min: 85, label: '85+ ทีมข้ามค่าย | เดี่ยว+ตรวจไขว้ xhigh', fiveHourMin: 20,
+        google: { families: ['gemini-neon'], steps: [[90, 'medium'], [95, 'high'], [Infinity, 'xhigh']] },
+        claude: { families: ['claude-code-opus', 'claude-opus'], steps: [[93, 'medium'], [Infinity, 'high']] },
+        review: { camp: 'cross', effort: 'xhigh' }
+    }
+];
+const LADDER_TOP_FAMILIES = { google: ['gemini-neon'], claude: ['claude-code-opus', 'claude-opus'] };
+const LADDER_WEB_SLUG_ORDER = ['hydrogen', 'auto', 'neon'];
+const LADDER_MODE_SHIFT = { surge: 1, boost: 1, normal: 0, unknown: 0, conserve: -1, critical: -9 };
+
+function ladderBand(complexity) {
+    const cx = Number(complexity) || 0;
+    let band = LADDER_BANDS[0];
+    for (const b of LADDER_BANDS) if (cx >= b.min) band = b;
+    return band;
+}
+
+/** % ที่เหลือของรอบ (5h / weekly) ของผู้สมัคร · รอบที่ยังไม่เริ่มนับหรือไม่มีข้อมูล → ใช้ % รวมของผู้สมัคร */
+function ladderWindowPct(c, name) {
+    const wins = c && c.budget && Array.isArray(c.budget.windows) ? c.budget.windows : [];
+    const w = wins.find((x) => x.name === name);
+    if (w && typeof w.remainingPct === 'number') return w.remainingPct;
+    return typeof (c && c.remainingPct) === 'number' ? c.remainingPct : 0;
+}
+
+function ladderCampOf(c) {
+    if (!c) return null;
+    if (c.engine === 'claude-code') return 'claude';
+    if (c.engine === 'agy') return agyPoolId(c.model) === 'claude' ? 'claude' : 'google';
+    if (c.engine === 'gemini-web') return 'google';
+    return null;
+}
+
+/** เรียง: รอบ 5 ชม. ผ่านเกณฑ์ก่อน → Weekly เหลือมากกว่า → คะแนนเดิม */
+function ladderSort(list, fiveHourMin) {
+    return [...list].sort((a, b) =>
+        (Number(ladderWindowPct(b, '5h') >= fiveHourMin) - Number(ladderWindowPct(a, '5h') >= fiveHourMin))
+        || (ladderWindowPct(b, 'weekly') - ladderWindowPct(a, 'weekly'))
+        || ((b.score || 0) - (a.score || 0)));
+}
+
+/** เปลี่ยน effort ของผู้สมัคร agy / claude-code (เลือก variant ที่มีจริงที่ใกล้ที่สุดแต่ไม่เกิน) — ใช้ไม่ได้ → คืนตัวเดิม */
+function ladderWithEffort(c, effort) {
+    if (!c || !effort || c.paid || c.nativeTeam || (c.engine !== 'agy' && c.engine !== 'claude-code')) return c;
+    const fam = activeFamilies().find((f) => f.id === c.family);
+    if (!fam || fam.model || !Array.isArray(fam.variants) || !fam.prefix) return c;
+    const want = TIERS.indexOf(effort);
+    let eff = fam.variants[0];
+    for (const v of fam.variants) if (TIERS.indexOf(v) <= want) eff = v;
+    const model = `${fam.prefix}${eff}`;
+    if (model === c.model || !modelUsable(model)) return c;
+    return { ...c, model, effort: eff, label: modelLabel(model) };
+}
+
+/** effort ตามตำแหน่งความยากในช่วง แล้วขยับตามโหมดงบ (surge/boost +1 · ถนอม −1 · วิกฤต = ต่ำสุดของช่วง) */
+function ladderEffort(steps, complexity, mode) {
+    const cx = Number(complexity) || 0;
+    let idx = steps.findIndex(([below]) => cx < below);
+    if (idx < 0) idx = steps.length - 1;
+    idx = Math.max(0, Math.min(steps.length - 1, idx + (LADDER_MODE_SHIFT[mode] || 0)));
+    return steps[idx][1];
+}
+
+/**
+ * จัดคิวผู้สมัครตาม Smart Ladder (คืนลำดับใหม่ + ข้อมูลช่วง/ค่ายสำหรับ banner และ log)
+ * คิว: Gemini Web (ช่วงเบา) → ค่ายที่ชนะ → อีกค่าย → ตัวที่ 5 ชม. ไม่ผ่านเกณฑ์ → ผู้สมัครอื่นตามคะแนนเดิม → DeepSeek
+ */
+function applySmartLadder(cls, cands) {
+    if (!Array.isArray(cands) || !cands.length) return { candidates: cands || [], ladder: null };
+    const cx = Number(cls && cls.complexity) || 0;
+    const band = ladderBand(cx);
+    const min5 = band.fiveHourMin;
+    const ok5 = (c) => ladderWindowPct(c, '5h') >= min5;
+    const subs = cands.filter((c) => !c.paid);
+    const paid = cands.filter((c) => c.paid);
+    const pick = (spec) => ladderSort(subs.filter((c) => !c.nativeTeam && spec.families.includes(c.family)), min5)
+        .map((c) => ladderWithEffort(c, ladderEffort(spec.steps, cx, c.budget && c.budget.mode)));
+    const camps = { google: pick(band.google), claude: pick(band.claude) };
+    const g = camps.google[0];
+    const k = camps.claude[0];
+    let first = g ? 'google' : 'claude';
+    if (g && k) {
+        if (ok5(g) !== ok5(k)) first = ok5(g) ? 'google' : 'claude';
+        else first = ladderWindowPct(k, 'weekly') > ladderWindowPct(g, 'weekly') ? 'claude' : 'google';
+    }
+    const second = first === 'google' ? 'claude' : 'google';
+    const slugRank = (c) => LADDER_WEB_SLUG_ORDER.indexOf(String(c.model).split('-').pop());
+    const web = band.web
+        ? subs.filter((c) => c.engine === 'gemini-web').sort((a, b) =>
+            (Number(ok5(b)) - Number(ok5(a)))
+            || (ladderWindowPct(b, 'weekly') - ladderWindowPct(a, 'weekly'))
+            || (slugRank(a) - slugRank(b))
+            || ((b.score || 0) - (a.score || 0)))
+        : [];
+    const ordered = [
+        ...web.filter(ok5),
+        ...camps[first].filter(ok5),
+        ...camps[second].filter(ok5),
+        ...camps[first].filter((c) => !ok5(c)),
+        ...camps[second].filter((c) => !ok5(c)),
+        ...web.filter((c) => !ok5(c))
+    ];
+    const seen = new Set(ordered.map((c) => `${c.family}@${c.account}`));
+    const rest = subs.filter((c) => !seen.has(`${c.family}@${c.account}`));
+    const top = camps[first][0];
+    const lead = ordered[0];
+    const campTh = { google: 'Google (Hydrogen/Neon)', claude: 'Claude (Sonnet/Opus)' };
+    const quotaTxt = (c) => `wk ${ladderWindowPct(c, 'weekly')}% · 5h ${ladderWindowPct(c, '5h')}%${ok5(c) ? '' : ` (< ${min5}%)`}`;
+    let why = 'ไม่มีผู้สมัครในค่ายของช่วงนี้';
+    if (lead && lead.engine === 'gemini-web') why = `${lead.accountLabel} ${quotaTxt(lead)}${top ? ` · สำรอง ${campTh[first]}` : ''}`;
+    else if (top) why = `${campTh[first]} ${quotaTxt(top)}`;
+    return {
+        candidates: [...ordered, ...rest, ...paid],
+        ladder: { band: band.id, label: band.label, camp: top ? first : null, fiveHourMin: min5, web: web.length > 0, reason: why }
+    };
+}
+
+/** ผู้ตรวจของ Smart Ladder: ช่วงกลาง = Neon (low–medium) · ช่วงสูง/สูงสุด = ค่ายตรงข้ามผู้ลงมือ (Neon ↔ Opus) → สำรองตามคิวเดิม */
+function ladderReviewers(cls, fullCandidates, executor, claudeEffortOverride = null) {
+    const band = ladderBand(cls && cls.complexity);
+    if (!band.review) return [];
+    const cx = Number(cls.complexity) || 0;
+    const isCritical = (c) => (c.budget && c.budget.mode === 'critical') || (typeof c.remainingPct === 'number' && c.remainingPct < 10);
+    const pool = (fullCandidates || []).filter((c) => !c.paid && !c.nativeTeam && !isCritical(c));
+    const execCamp = ladderCampOf(executor) || 'google';
+    const camp = band.review.camp === 'cross' ? (execCamp === 'google' ? 'claude' : 'google') : band.review.camp;
+    const families = band.review.families || LADDER_TOP_FAMILIES[camp];
+    const effortOf = (c) => band.review.effort || ladderEffort(band.review.steps, cx, c.budget && c.budget.mode);
+    const setEffort = (c) => (c.engine === 'claude-code' && claudeEffortOverride ? c : ladderWithEffort(c, effortOf(c)));
+    const preferred = ladderSort(pool.filter((c) => families.includes(c.family)), band.fiveHourMin).map(setEffort);
+    // ค่ายตรงข้ามใช้ไม่ได้ (เช่น Claude หมด weekly) → ตัวเก่งของค่ายผู้ลงมือ แล้วค่อยคิวผู้ตรวจเดิม
+    const sameCampTop = band.review.camp === 'cross'
+        ? ladderSort(pool.filter((c) => LADDER_TOP_FAMILIES[execCamp].includes(c.family)), band.fiveHourMin).map(setEffort)
+        : [];
+    const seen = new Set();
+    const out = [];
+    for (const c of [...preferred, ...sameCampTop, ...pickCrossRoleQueue(pool, { tier: cls.tier })]) {
+        const key = `${c.model}@${c.account}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(c);
+    }
+    return out.slice(0, 4);
+}
+
 /**
  * แผน "เดี่ยว + ตรวจ" (Solo + Review)
  * ข้อมูลจริง 20–29 พ.ย.: งานทีมใช้ token ใหม่ ~36 เท่าของงานเดี่ยว แต่สำเร็จพอๆ กัน (97% vs 98%)
@@ -1868,9 +2045,33 @@ async function planSoloReview(cls, fullCandidates, overrides = {}, source = 'cha
     if (source !== 'chat') return { enabled: false, reason: 'ใช้เฉพาะแชท' };
     if (overrides.single) return { enabled: false, reason: 'ผู้ใช้ระบุ #เดี่ยว' };
     if (cls.type !== 'code') return { enabled: false, reason: 'ไม่ใช่งานแก้โค้ด' };
-    if (tierIdx < 2 || (cls.complexity || 0) < cfg.soloReviewMinComplexity) return { enabled: false, reason: 'งานไม่ยากพอให้คุ้มค่าตรวจ' };
+    const ladder = cfg.economyMode === 'smart-ladder';
+    // Smart Ladder: ช่วงความยากใน LADDER_BANDS เป็นตัวตัดสิน (ไม่ดูระดับ/soloReviewMinComplexity) · ผู้ลงมือ/effort มาจากช่วงแล้ว จึงไม่ลดขั้นซ้ำ
+    if (ladder ? !ladderBand(cls.complexity).review : (tierIdx < 2 || (cls.complexity || 0) < cfg.soloReviewMinComplexity)) return { enabled: false, reason: 'งานไม่ยากพอให้คุ้มค่าตรวจ' };
     const top = fullCandidates[0];
     if (!top || top.paid || top.nativeTeam) return { enabled: false, reason: 'ผู้สมัครอันดับแรกไม่เหมาะ' };
+    if (ladder) {
+        const band = ladderBand(cls.complexity);
+        const reviewers = ladderReviewers(cls, fullCandidates, top, claudeEffortOverride);
+        if (!reviewers.length) return { enabled: false, reason: 'ไม่มีผู้ตรวจที่โควตาพอ' };
+        // รอบแก้ไข = ไต่ effort ขึ้น 1 ขั้นจากผู้ลงมือ
+        const reworkCandidates = fullCandidates.filter((c) => !c.paid && !c.nativeTeam).slice(0, 4).map((c) => {
+            const up = TIERS[Math.min(TIERS.length - 1, TIERS.indexOf(c.effort || 'medium') + 1)];
+            return c.engine === 'claude-code' && claudeEffortOverride ? c : ladderWithEffort(c, up);
+        });
+        const cross = band.review.camp === 'cross' && ladderCampOf(reviewers[0]) !== ladderCampOf(top);
+        return {
+            enabled: true,
+            reason: `Smart Ladder ${band.label} · งานโค้ด ${cls.complexity}/100 → ${top.label} ทำ + ${reviewers[0].label} ตรวจ${cross ? 'ไขว้ค่าย' : ''}`,
+            tier: cls.tier,
+            executorTier: cls.tier,
+            executorCandidates: null,
+            reviewers,
+            reworkCandidates,
+            ladder: band.id,
+            estCostPct: quality.estimateCostPct('review', { teamRefPct: cfg.teamEstCostPct })
+        };
+    }
 
     const isCritical = (c) => (c.budget && c.budget.mode === 'critical') || (typeof c.remainingPct === 'number' && c.remainingPct < 10);
     const reviewers = pickCrossRoleQueue(fullCandidates, { tier: cls.tier })
@@ -1961,7 +2162,12 @@ async function routeTask({ prompt, hasImages = false, source = 'chat', minLevel 
 
     const claudeEffortOverride = resolveClaudeEffortOverride(text);
     if (claudeEffortOverride) overrides.claudeEffort = claudeEffortOverride;
-    const fullCandidates = applyClaudeEffort(await buildCandidates(cls, { hasImages, sessionAccount, modeOverride: overrides.mode || null }), claudeEffortOverride);
+    let baseCandidates = await buildCandidates(cls, { hasImages, sessionAccount, modeOverride: overrides.mode || null });
+    let ladder = null;
+    if (cfg.economyMode === 'smart-ladder' && source === 'chat') {
+        ({ candidates: baseCandidates, ladder } = applySmartLadder(cls, baseCandidates));
+    }
+    const fullCandidates = applyClaudeEffort(baseCandidates, claudeEffortOverride);
     const teamPlan = planTeamPipeline(cls, fullCandidates, overrides, source);
 
     // เดี่ยว + ตรวจ: งานโค้ดระดับสูงที่ไม่แตกทีม → ผู้ลงมือคนเดียว (เริ่มต่ำกว่าระดับงาน 1 ขั้น) + ผู้ตรวจ 1 รอบ + แก้ 1 รอบด้วยระดับเต็ม
@@ -1983,6 +2189,7 @@ async function routeTask({ prompt, hasImages = false, source = 'chat', minLevel 
         subagents,
         teamPlan,
         reviewPlan: reviewPlan.enabled ? { ...reviewPlan, executorCandidates: undefined } : { enabled: false, reason: reviewPlan.reason },
+        ...(ladder ? { ladder } : {}),
         promptSnippet: text.slice(0, 120),
         tookMs: Date.now() - startedAt
     };
@@ -2023,6 +2230,7 @@ function formatBanner(decision, chosen, note = '') {
     if (decision.overrides && decision.overrides.mode) tags.push({ surge: '#เต็มที่', boost: '#ฟุ่มเฟือย', conserve: '#ประหยัด', critical: '#ประหยัดสุด' }[decision.overrides.mode] || '');
     if (decision.overrides && decision.overrides.claudeEffort) tags.push(`#effort-${decision.overrides.claudeEffort}`);
     if (decision.overrides && decision.overrides.escalated) tags.push(`⤴️ ยกระดับ +${decision.overrides.escalated} (งานก่อนหน้ายังไม่ผ่าน)`);
+    if (decision.ladder) tags.push(`🎯 Ladder ${decision.ladder.label} · ${decision.ladder.reason}`);
     if (decision.reviewPlan && decision.reviewPlan.enabled) {
         const rv = decision.reviewPlan.reviewers && decision.reviewPlan.reviewers[0];
         tags.push(`🔍 เดี่ยว+ตรวจ${rv ? ` (ผู้ตรวจ ${rv.label})` : ''}`);
@@ -2253,7 +2461,8 @@ function getRouterUiMeta() {
     const econDescriptions = {
         economy: '🍃 ประหยัดเข้ม (เน้นโมเดลต้นทุนต่ำ)',
         balanced: '⚖️ สมดุล (แนะนำ — ใช้ของแพงเฉพาะงานยากจริง)',
-        performance: '🚀 เน้นความฉลาด (พร้อมใช้รุ่นท็อปเร็วขึ้น)'
+        performance: '🚀 เน้นความฉลาด (พร้อมใช้รุ่นท็อปเร็วขึ้น)',
+        'smart-ladder': '🎯 Smart Ladder (ไต่ระดับตามความยาก · สลับค่ายตาม Weekly → 5 ชม.)'
     };
     const economyModes = Object.keys(ECONOMY_PROFILES).map((id) => ({ id, label: econDescriptions[id] || id }));
     const defaultWorker = workerModels.some((w) => w.id === DEFAULT_CONFIG.crossTeamWorkerDefaultModel)
@@ -2263,6 +2472,8 @@ function getRouterUiMeta() {
     const presets = {
         economy: { ...DEFAULT_CONFIG, crossTeamMinComplexity: 90, crossTeamMaxWorkers: 2, crossTeamWorkerDefaultModel: defaultWorker, crossTeamMinSubtasks: 3, soloReviewMinComplexity: 70, executorStepDown: true, crossTeamAllowNeonWorkers: false, crossTeamMinWorkerQuotaPct: 25, fiveHourConservePct: 20, fiveHourCriticalPct: 10, economyMode: 'economy', continuationMaxComplexity: 65, burnAlertDropPct: 25 },
         balanced: { ...DEFAULT_CONFIG, crossTeamWorkerDefaultModel: defaultWorker },
+        // Smart Ladder: 1–39 Web/Hydrogen|Sonnet · 40–64 +Neon ตรวจ · 65–84 Neon|Opus +ตรวจไขว้ · 85+ ทีม (≥3 ส่วน) หรือเดี่ยว+ตรวจไขว้ xhigh
+        'smart-ladder': { ...DEFAULT_CONFIG, crossTeamMinComplexity: 85, crossTeamMaxWorkers: 3, crossTeamWorkerDefaultModel: defaultWorker, crossTeamMinSubtasks: 3, soloReviewEnabled: true, soloReviewMinComplexity: 40, executorStepDown: false, crossTeamAllowNeonWorkers: false, crossTeamMinWorkerQuotaPct: 20, geminiUseWeeklyLimit: true, geminiWeeklySoftGate: true, fiveHourConservePct: 15, fiveHourCriticalPct: 8, economyMode: 'smart-ladder', continuationMaxComplexity: 74, geminiWebAutoEnabled: true },
         performance: { ...DEFAULT_CONFIG, crossTeamMinComplexity: 75, crossTeamMaxWorkers: 4, crossTeamWorkerDefaultModel: perfWorker, crossTeamMinSubtasks: 2, soloReviewMinComplexity: 60, executorStepDown: false, crossTeamAllowNeonWorkers: true, crossTeamMinWorkerQuotaPct: 10, geminiWeeklySoftGate: false, fiveHourConservePct: 12, fiveHourCriticalPct: 5, economyMode: 'performance', continuationMaxComplexity: 85, burnAlertDropPct: 40 }
     };
     return {
@@ -2285,6 +2496,10 @@ module.exports = {
     runTaskJson,
     extractFirstJsonObject,
     planSoloReview,
+    applySmartLadder,
+    ladderBand,
+    ladderReviewers,
+    LADDER_BANDS,
     isTeamShaped,
     quality,
     recordFeedback: (opts) => quality.recordQuality({ ...(opts || {}), source: 'explicit' }),

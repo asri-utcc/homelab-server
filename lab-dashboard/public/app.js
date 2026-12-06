@@ -4464,6 +4464,14 @@ function initCentralBrainSettingsUI(notify) {
             fiveHourConservePct: 15, fiveHourCriticalPct: 8, economyMode: 'balanced',
             continuationMaxComplexity: 74, burnAlertEnabled: true, burnAlertDropPct: 30, burnAlertWindowMin: 60
         },
+        'smart-ladder': {
+            crossTeamEnabled: true, crossTeamMinComplexity: 85, crossTeamMaxWorkers: 3,
+            crossTeamMinSubtasks: 3, teamEstCostPct: 25, soloReviewEnabled: true, soloReviewMinComplexity: 40, executorStepDown: false, qualityLearning: true,
+            crossTeamWorkerDefaultModel: 'hydrogen', crossTeamAllowNeonWorkers: false, crossTeamMaxReworkRounds: 1,
+            crossTeamMinWorkerQuotaPct: 20, geminiUseWeeklyLimit: true, geminiWeeklySoftGate: true,
+            fiveHourConservePct: 15, fiveHourCriticalPct: 8, economyMode: 'smart-ladder',
+            continuationMaxComplexity: 74, burnAlertEnabled: true, burnAlertDropPct: 30, burnAlertWindowMin: 60
+        },
         performance: {
             crossTeamEnabled: true, crossTeamMinComplexity: 75, crossTeamMaxWorkers: 4,
             crossTeamMinSubtasks: 2, teamEstCostPct: 25, soloReviewEnabled: true, soloReviewMinComplexity: 60, executorStepDown: false, qualityLearning: true,
@@ -4474,7 +4482,7 @@ function initCentralBrainSettingsUI(notify) {
         }
     };
 
-    const ECON_LABELS = { economy: 'ประหยัด', balanced: 'สมดุล', performance: 'เน้นแรง' };
+    const ECON_LABELS = { economy: 'ประหยัด', balanced: 'สมดุล', performance: 'เน้นแรง', 'smart-ladder': 'Smart Ladder' };
     let serverSnapshot = null;
 
     const clampNum = (v, lo, hi, fb) => {

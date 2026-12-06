@@ -346,3 +346,21 @@ effort ปรับคุณภาพ (low −6, high +4, xhigh +7) และต
 - cron ทั่วไป: `aiTask` ใน job file = ใช้ task routing แทนตัวคัดงาน · cron ใหม่ค่าเริ่มต้น `auto`
 - ที่ยังตั้งชื่อโมเดลไว้โดยเจตนา: เสียงพากย์ (`gemini-2.5-flash-preview-tts` = เสียงที่ผู้ใช้เลือก ไม่ใช่การคิด), ตัวคัดงานของสมองกลาง (Flash Low), รายการสำรองตอนแดชบอร์ดล่ม, API Gateway (ผู้ใช้ภายนอกเลือกโมเดลเอง)
 - เทสต์: `test/task-routing.test.js`, `/home/dev/projects/test_ai_router_client.py`
+
+## Smart Ladder (2026-12-06): ไต่ระดับตามช่วงความยาก + สลับค่ายตามโควตา
+
+เปิดด้วยปุ่ม **🎯 Smart Ladder (ไต่ระดับสลับถัง)** (`economyMode: 'smart-ladder'`) — ใช้เฉพาะแชท (`source === 'chat'`)
+คิวมาจาก `LADDER_BANDS` ใน `ai-router.js` แทนการแข่งคะแนน (คะแนนเดิมใช้เรียงตัวสำรองเท่านั้น)
+
+| ความยาก | ผู้ลงมือ (ค่าย Google \| Claude) | ผู้ตรวจ (เฉพาะงาน `code`) |
+|---|---|---|
+| 0–39 | Gemini Web ก่อนทุกประเภทงาน (รวมแก้ไฟล์ · tool ≤ `GEMINI_WEB_MAX_STEPS`=20) → Hydrogen \| Sonnet (low <25, medium) | ไม่มี |
+| 40–64 | Hydrogen \| Sonnet (medium <55, high) | Neon low (<55) / medium |
+| 65–84 | Neon low <72 / medium <79 / high \| Opus low <75 / medium | ค่ายตรงข้าม (Neon ↔ Opus) effort high |
+| 85+ | แบ่งได้ ≥ `crossTeamMinSubtasks` ส่วน → ทีมข้ามค่าย · ไม่ได้ → Neon medium <90 / high <95 / xhigh \| Opus medium <93 / high | ค่ายตรงข้าม effort xhigh |
+
+- **เลือกค่าย:** ค่ายที่ Weekly เหลือมากกว่าได้ก่อน ถ้ารอบ 5 ชม. ยังเหลือ ≥ 15% (ช่วง <65) / ≥ 20% (65+) ไม่งั้นสลับค่าย · ภายในค่ายเรียงบัญชีแบบเดียวกัน
+- effort ในช่วงขยับ +1 เมื่อโหมดงบ boost/surge · −1 เมื่อถนอม · ต่ำสุดของช่วงเมื่อวิกฤต
+- ค่ายตรงข้ามใช้ไม่ได้ (เช่น Claude หมด weekly) → ผู้ตรวจตัวเก่งของค่ายเดียวกัน → คิวผู้ตรวจเดิม (`pickCrossRoleQueue`)
+- รอบแก้หลังผู้ตรวจ = ผู้สมัครเดิมไต่ effort +1 · ไม่ใช้ `executorStepDown` / `soloReviewMinComplexity` / ด่านระดับ (tier) ของทีม
+- ทดสอบ: `node --test test/smart-ladder.test.js`

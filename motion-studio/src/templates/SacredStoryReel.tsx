@@ -11,6 +11,7 @@ import {
   useCurrentFrame,
   useVideoConfig,
 } from 'remotion';
+import { BrandKey, CornerWatermark } from '../components/CornerWatermark';
 import {
   ARABIC_FONT_FAMILY,
   THAI_FONT_FAMILY,
@@ -88,6 +89,7 @@ export type SacredStoryProps = {
   totalSec?: number;
   totalFrames: number;
   skyMode?: SkyMode;
+  brand?: BrandKey;
   scenes: SacredScene[];
   cues?: SubtitleCue[];
 };
@@ -1700,6 +1702,9 @@ export const SacredStoryReel: React.FC<SacredStoryProps> = (props) => {
         vignetteColor="#050816"
         updateEveryFrames={2}
       />
+
+      {/* Layer 7: Standard Corner Watermark (top: 130, right: 48 Safe Zone; omitted when brand='none' for dual-brand pass) */}
+      <CornerWatermark brand={props.brand ?? 'yaolok'} />
     </AbsoluteFill>
   );
 };

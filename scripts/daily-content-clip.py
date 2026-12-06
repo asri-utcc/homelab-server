@@ -2109,6 +2109,47 @@ def _resolve_fb_page_alias(slot: str) -> str | None:
     return None
 
 
+def ensure_branded_video(
+    video_path: str,
+    job_dir: Path,
+    job_data: dict[str, Any],
+    env: dict[str, str],
+    brand: str = "yaolok",
+) -> str:
+    """Guarantee that the video to be posted has Corner Watermark + Outro Bumper for the target brand."""
+    outputs = job_data.get("outputs") if isinstance(job_data.get("outputs"), dict) else {}
+    if brand == "jaisangob":
+        fb_path = str(outputs.get("facebookVideoPath") or "").strip()
+        if fb_path and Path(fb_path).exists() and outputs.get("bumperApplied"):
+            return fb_path
+    elif outputs.get("bumperApplied") and outputs.get("watermarkApplied"):
+        return video_path
+
+    # Legacy/unbranded clip fallback: prefer clean mixed.mp4 if available so watermark is not doubled
+    mixed_src = job_dir / "mixed.mp4"
+    src = mixed_src if (brand == "jaisangob" and mixed_src.exists()) else Path(video_path)
+    if not src.exists():
+        return video_path
+    branded_path = job_dir / f"branded_{brand}.mp4"
+    if branded_path.exists() and branded_path.stat().st_size > 0 and branded_path.stat().st_mtime >= src.stat().st_mtime:
+        return str(branded_path)
+    append_log_line(job_dir, f"Auto-branding video before posting (brand={brand})...")
+    res = subprocess.run(
+        [MOTION_STUDIO_BIN, "brand", str(src), "-o", str(branded_path), "--brand", brand, "--watermark"],
+        capture_output=True,
+        text=True,
+        timeout=660,
+        env=env,
+        check=False,
+    )
+    if res.returncode == 0 and branded_path.exists() and branded_path.stat().st_size > 0:
+        append_log_line(job_dir, f"Auto-branding succeeded ({brand}): {branded_path}")
+        return str(branded_path)
+    err = (res.stderr or res.stdout or f"rc={res.returncode}").strip()[:200]
+    append_log_line(job_dir, f"WARN: Auto-branding ({brand}) failed ({err}); falling back to original video")
+    return video_path
+
+
 def upload_to_facebook(
     *,
     slot: str,
@@ -2539,9 +2580,10 @@ def main(argv: list[str] | None = None) -> int:
                 topic_done = str(existing_job.get("topic") or req_meta.get("topic") or existing_info["title"]).strip()
                 yt_title_done = str(req_meta.get("ytTitle") or topic_done).strip()
                 tags_done = req_meta.get("ytTags") if isinstance(req_meta.get("ytTags"), list) else []
+                yt_video_done = ensure_branded_video(existing_video, job_dir, existing_job, env, brand="yaolok")
                 yt_info = upload_to_youtube(
                     slot=slot,
-                    video_path=existing_video,
+                    video_path=yt_video_done,
                     topic=topic_done,
                     yt_title=yt_title_done,
                     tags=tags_done,
@@ -2684,6 +2726,7 @@ def main(argv: list[str] | None = None) -> int:
             "contentMode": content_mode,
             "newsMedia": False,
             "flowImages": flow_cfg,
+            "brand": "dual" if slot == "islamic" else "yaolok",
             "slot": slot,
             "storyDate": target_date.isoformat(),
             "strategyDate": slot_strategy.get("date") or None,
@@ -2830,11 +2873,12 @@ def main(argv: list[str] | None = None) -> int:
                 )
             return 1
 
+        yt_video_path = ensure_branded_video(video_path, job_dir, job_data, env, brand="yaolok")
         yt_info: dict[str, Any] | None = None
         if not args.no_youtube:
             yt_info = upload_to_youtube(
                 slot=slot,
-                video_path=video_path,
+                video_path=yt_video_path,
                 topic=topic,
                 yt_title=yt_title,
                 tags=tags,
@@ -2847,14 +2891,17 @@ def main(argv: list[str] | None = None) -> int:
         fb_info: dict[str, Any] | None = None
         if not args.no_facebook:
             latest_after_yt = read_json_safe(job_dir / "job.json")
+            fb_job_data = latest_after_yt if isinstance(latest_after_yt, dict) else job_data
+            fb_brand = "jaisangob" if slot == "islamic" else "yaolok"
+            fb_video_path = ensure_branded_video(video_path, job_dir, fb_job_data, env, brand=fb_brand)
             fb_info = upload_to_facebook(
                 slot=slot,
-                video_path=video_path,
+                video_path=fb_video_path,
                 topic=topic,
                 yt_title=yt_title,
                 tags=tags,
                 job_dir=job_dir,
-                job_data=latest_after_yt if isinstance(latest_after_yt, dict) else job_data,
+                job_data=fb_job_data,
                 env=env,
                 privacy=args.facebook_privacy,
             )

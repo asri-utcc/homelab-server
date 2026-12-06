@@ -171,9 +171,9 @@ export const NewsMediaScene: React.FC<{
               คลิปข่าว
             </div>
           )}
-        </div>
-        <div style={{ color: '#94A3B8', fontSize: 26, fontWeight: 700 }}>
-          {String(sceneIndex + 1).padStart(2, '0')}/{String(totalScenes).padStart(2, '0')}
+          <div style={{ color: '#94A3B8', fontSize: 24, fontWeight: 700, marginLeft: 4 }}>
+            {String(sceneIndex + 1).padStart(2, '0')}/{String(totalScenes).padStart(2, '0')}
+          </div>
         </div>
       </div>
 

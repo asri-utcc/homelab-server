@@ -313,6 +313,7 @@ export type StudioProps = {
   height?: number;
   totalFrames: number;
   styleId?: string;
+  brand?: 'yaolok' | 'jaisangob' | 'none';
   style: StyleTokens;
   scenes: StudioScene[];
   cues?: SubtitleCue[];

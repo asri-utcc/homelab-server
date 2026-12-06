@@ -224,6 +224,10 @@ PYEOF
     exec "$VENV_PY" "$BASE/scripts/mix_audio.py" "$@"
     ;;
 
+  brand)
+    exec "$VENV_PY" "$BASE/scripts/brand_video.py" "$@"
+    ;;
+
   preview)
     exec "$VENV_PY" "$BASE/scripts/make_preview.py" "$@"
     ;;

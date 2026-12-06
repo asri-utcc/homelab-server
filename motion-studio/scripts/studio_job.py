@@ -1208,6 +1208,17 @@ def is_sacred_request(request: dict[str, Any] | None) -> bool:
     return str((request or {}).get("contentMode") or "").strip().lower() == "sacred"
 
 
+def resolve_brand_mode(request: dict[str, Any] | None) -> str:
+    """Resolve standard branding mode: 'yaolok' (default), 'jaisangob', 'dual', or 'none'."""
+    req = request or {}
+    raw = str(req.get("brand") or "").strip().lower()
+    if raw in ("yaolok", "jaisangob", "dual", "none"):
+        return raw
+    if str(req.get("slot") or "").strip().lower() == "islamic":
+        return "dual"
+    return "yaolok"
+
+
 def _resolve_sacred_sky_mode(request: dict[str, Any] | None, script: dict[str, Any] | None = None) -> str:
     candidates = [
         (script or {}).get("skyMode"),
@@ -2323,6 +2334,8 @@ def build_props(
     fps = int(timeline.get("fps") or script.get("fps") or 30)
     total_sec = float(timeline.get("totalSec") or 20.0)
     total_frames = int(timeline.get("totalFrames") or max(90, round(total_sec * fps)))
+    brand_mode = resolve_brand_mode(request)
+    remotion_brand = "none" if brand_mode in ("none", "dual") else brand_mode
 
     if sacred:
         sky_mode = _resolve_sacred_sky_mode(request, script)
@@ -2334,6 +2347,7 @@ def build_props(
             "totalSec": total_sec,
             "totalFrames": total_frames,
             "skyMode": sky_mode,
+            "brand": remotion_brand,
             "scenes": merged_scenes,
             "cues": timeline.get("cues") or [],
         }
@@ -2347,6 +2361,7 @@ def build_props(
             "totalFrames": total_frames,
             "styleId": style_id,
             "styleName": preset.get("thName") or preset.get("enName") or style_id,
+            "brand": remotion_brand,
             "tokens": tokens,
             "style": tokens,
             "scenes": merged_scenes,
@@ -2357,7 +2372,7 @@ def build_props(
     append_log(
         job_dir,
         f"Built props.json: totalFrames={total_frames} fps={fps} scenes={len(merged_scenes)} "
-        f"mode={'sacred' if sacred else 'studio'} style={style_id}",
+        f"mode={'sacred' if sacred else 'studio'} style={style_id} brand={brand_mode} (remotion={remotion_brand})",
     )
     return props_path
 
@@ -2577,6 +2592,62 @@ def run_mix_stage(
     )
     append_log(job_dir, f"Mix finished on {mix_node or 'unknown'}: {final_mp4} ({final_mp4.stat().st_size} bytes)")
     return mix_node
+
+
+def run_brand_stage(
+    job_dir: Path,
+    src_mp4: Path,
+    out_mp4: Path,
+    *,
+    brand: str,
+    add_watermark: bool = False,
+    add_bumper: bool = True,
+) -> str:
+    """Apply corner watermark (optional) and/or outro bumper via motion-studio brand (offloaded)."""
+    write_status(
+        job_dir,
+        status="mixing",
+        stage="branding",
+        progress=91,
+        message=f"กำลังใส่โลโก้ลอยและต่อท้าย Bumper ({brand})...",
+    )
+    cmd = [
+        MOTION_STUDIO_BIN,
+        "brand",
+        str(src_mp4),
+        "-o",
+        str(out_mp4),
+        "--brand",
+        brand,
+    ]
+    if add_watermark:
+        cmd.append("--watermark")
+    if not add_bumper:
+        cmd.append("--no-bumper")
+    append_log(
+        job_dir,
+        f"Running brand: brand={brand}, watermark={add_watermark}, bumper={add_bumper} -> {out_mp4.name}",
+    )
+    rc, stdout, stderr = _run_subprocess(cmd, cwd=BASE_DIR, timeout=660)
+    brand_node = _extract_tag_value(stderr, "[brand-node]")
+    if not brand_node and stdout.strip():
+        try:
+            meta = json.loads(stdout.strip().splitlines()[-1])
+            if isinstance(meta, dict) and meta.get("node"):
+                brand_node = str(meta["node"])
+        except Exception:
+            pass
+    if brand_node:
+        append_log(job_dir, f"[brand-node] {brand_node}")
+    if rc != 0 or not out_mp4.exists() or out_mp4.stat().st_size == 0:
+        err = (stderr or stdout or f"brand exited {rc}").strip()
+        append_log(job_dir, f"Brand failed ({brand}): {err}")
+        raise RuntimeError(f"ใส่โลโก้/Bumper ({brand}) ไม่สำเร็จ: {err.splitlines()[-1][:200]}")
+    append_log(
+        job_dir,
+        f"Brand ({brand}) finished on {brand_node or 'unknown'}: {out_mp4.name} ({out_mp4.stat().st_size} bytes)",
+    )
+    return brand_node
 
 
 def run_preview_stage(job_dir: Path, video_mp4: Path, timeline_path: Path | None) -> dict[str, str]:
@@ -2895,30 +2966,90 @@ def stage_build(
             f"clip_total=฿{clip_total_thb:.2f}, remaining=~฿{rem_thb if rem_thb is not None else '?'}",
         )
 
+        brand_mode = resolve_brand_mode(request)
         if as_new_version and (job_dir / "final.mp4").exists():
             ver = _next_version_number(job_dir)
             render_mp4 = job_dir / f"render_v{ver}.mp4"
+            mixed_mp4 = job_dir / f"mixed_v{ver}.mp4"
             final_mp4 = job_dir / f"final_v{ver}.mp4"
+            fb_final_mp4 = job_dir / f"final_v{ver}_jaisangob.mp4"
             dest_name = f"{slug}_v{ver}.mp4"
+            fb_dest_name = f"{slug}_v{ver}_jaisangob.mp4"
             kind = f"edit-scene:{edit_scene_id}" if edit_scene_id else "edit-scene"
         else:
             ver = 1
             render_mp4 = job_dir / "render.mp4"
+            mixed_mp4 = job_dir / "mixed.mp4"
             final_mp4 = job_dir / "final.mp4"
+            fb_final_mp4 = job_dir / "final_jaisangob.mp4"
             dest_name = f"{slug}.mp4"
+            fb_dest_name = f"{slug}_jaisangob.mp4"
             kind = "build"
 
         prev_job = (read_json(job_dir / "job.json", {}) or {}) if resume else {}
+        prev_outputs = prev_job.get("outputs") if isinstance(prev_job.get("outputs"), dict) else {}
         if resume and _resume_output_ok(render_mp4, newer_than=script_mtime, video=True):
             render_node = str(prev_job.get("renderNode") or "")
             append_log(job_dir, f"[resume] reuse {render_mp4.name} (skip render)")
         else:
             render_node = run_render_stage(job_dir, props_path, render_mp4, composition=composition)
-        if resume and _resume_output_ok(final_mp4, newer_than=render_mp4.stat().st_mtime, video=True):
-            mix_node = str(prev_job.get("mixNode") or "")
-            append_log(job_dir, f"[resume] reuse {final_mp4.name} (skip mix)")
+
+        brand_node = ""
+        fb_master_copy: Path | None = None
+        if brand_mode == "none":
+            if resume and _resume_output_ok(final_mp4, newer_than=render_mp4.stat().st_mtime, video=True):
+                mix_node = str(prev_job.get("mixNode") or "")
+                append_log(job_dir, f"[resume] reuse {final_mp4.name} (skip mix)")
+            else:
+                mix_node = run_mix_stage(job_dir, render_mp4, timeline_path, final_mp4, bgm)
         else:
-            mix_node = run_mix_stage(job_dir, render_mp4, timeline_path, final_mp4, bgm)
+            if resume and _resume_output_ok(mixed_mp4, newer_than=render_mp4.stat().st_mtime, video=True):
+                mix_node = str(prev_job.get("mixNode") or "")
+                append_log(job_dir, f"[resume] reuse {mixed_mp4.name} (skip mix)")
+            else:
+                mix_node = run_mix_stage(job_dir, render_mp4, timeline_path, mixed_mp4, bgm)
+
+            reuse_brand = (
+                resume
+                and bool(prev_outputs.get("bumperApplied"))
+                and _resume_output_ok(final_mp4, newer_than=mixed_mp4.stat().st_mtime, video=True)
+                and (brand_mode != "dual" or _resume_output_ok(fb_final_mp4, newer_than=mixed_mp4.stat().st_mtime, video=True))
+            )
+            if reuse_brand:
+                brand_node = str(prev_outputs.get("brandNode") or "")
+                append_log(job_dir, f"[resume] reuse branded {final_mp4.name} (skip brand)")
+            elif brand_mode == "dual":
+                # Render once, then stamp 2 channel-specific versions:
+                # 1) YouTube / default -> ย่อโลกมายำ (watermark + bumper)
+                # 2) Facebook Page -> ใจที่สงบเมื่อรำลึก (watermark + bumper)
+                brand_node = run_brand_stage(
+                    job_dir,
+                    mixed_mp4,
+                    final_mp4,
+                    brand="yaolok",
+                    add_watermark=True,
+                    add_bumper=True,
+                )
+                fb_brand_node = run_brand_stage(
+                    job_dir,
+                    mixed_mp4,
+                    fb_final_mp4,
+                    brand="jaisangob",
+                    add_watermark=True,
+                    add_bumper=True,
+                )
+                brand_node = brand_node or fb_brand_node
+            else:
+                # Single-brand: Remotion already rendered <CornerWatermark>, append bumper cleanly
+                brand_node = run_brand_stage(
+                    job_dir,
+                    mixed_mp4,
+                    final_mp4,
+                    brand=brand_mode,
+                    add_watermark=False,
+                    add_bumper=True,
+                )
+
         preview_info = _resume_preview_info(job_dir, final_mp4, prev_job) if resume else None
         if preview_info is not None:
             append_log(job_dir, "[resume] reuse preview storyboard/GIF (skip preview)")
@@ -2929,6 +3060,9 @@ def stage_build(
 
         master_copy = copy_to_videos_dir(final_mp4, dest_name)
         append_log(job_dir, f"Copied master video to {master_copy}")
+        if brand_mode == "dual" and fb_final_mp4.exists():
+            fb_master_copy = copy_to_videos_dir(fb_final_mp4, fb_dest_name)
+            append_log(job_dir, f"Copied Facebook (jaisangob) video to {fb_master_copy}")
 
         send_tg = bool(request.get("sendTelegram", True)) and not as_new_version
         if cost_thb > 0:
@@ -2950,6 +3084,8 @@ def stage_build(
             node_fields["renderNode"] = render_node
         if mix_node:
             node_fields["mixNode"] = mix_node
+        if brand_node:
+            node_fields["brandNode"] = brand_node
         if preview_node:
             node_fields["previewNode"] = preview_node
 
@@ -2961,6 +3097,9 @@ def stage_build(
             "durationSec": dur,
             "sizeBytes": size_bytes,
             "telegramSent": tg_ok,
+            "brand": brand_mode,
+            "watermarkApplied": brand_mode != "none",
+            "bumperApplied": brand_mode != "none",
             "costThb": cost_thb,
             "costUsd": cost_usd,
             "costDetails": cost_details,
@@ -2968,6 +3107,11 @@ def stage_build(
             **preview_info,
             **preview_out,
         }
+        if fb_master_copy is not None and fb_master_copy.exists():
+            outputs["facebookVideoPath"] = str(fb_master_copy)
+            outputs["facebookJobVideoFile"] = fb_final_mp4.name
+            outputs["facebookWatchUrl"] = make_watch_url(fb_master_copy)
+            outputs["facebookDownloadUrl"] = make_download_url(fb_master_copy)
         flow_imgs = flow_summary.get("images") if isinstance(flow_summary, dict) and isinstance(flow_summary.get("images"), list) else []
         if flow_imgs:
             outputs["flowImageCount"] = len(flow_imgs)

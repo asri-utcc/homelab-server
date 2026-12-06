@@ -7,6 +7,7 @@ import {
   useCurrentFrame,
   useVideoConfig,
 } from 'remotion';
+import { CornerWatermark } from '../components/CornerWatermark';
 import { SubtitleBar, SubtitleCue } from '../components/SubtitleBar';
 import { THAI_FONT_FAMILY, ThaiFontLoader } from '../components/ThaiFontLoader';
 import { StudioBackground } from './backgrounds';
@@ -672,6 +673,9 @@ export const StudioEngine: React.FC<StudioProps> = (props) => {
       {activeTokens.subtitle.mode === 'karaoke' && (
         <StudioKaraokeSubtitle cues={mergedCues} tokens={activeTokens} />
       )}
+
+      {/* Layer 4: Standard Corner Watermark (top: 130, right: 48 Safe Zone) */}
+      <CornerWatermark brand={props.brand ?? 'yaolok'} />
     </AbsoluteFill>
   );
 };

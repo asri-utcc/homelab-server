@@ -755,6 +755,40 @@ def upload_to_youtube(
 FB_TOKEN_PATH = Path("/home/dev/.config/lab-social/facebook_token.json")
 
 
+def ensure_branded_video(
+    video_path: str,
+    job_dir: Path,
+    job_data: dict[str, Any],
+    env: dict[str, str],
+    brand: str = "yaolok",
+) -> str:
+    """Guarantee that the video to be posted has Corner Watermark + Outro Bumper."""
+    outputs = job_data.get("outputs") if isinstance(job_data.get("outputs"), dict) else {}
+    if outputs.get("bumperApplied") and outputs.get("watermarkApplied"):
+        return video_path
+    src = Path(video_path)
+    if not src.exists():
+        return video_path
+    branded_path = job_dir / f"branded_{brand}.mp4"
+    if branded_path.exists() and branded_path.stat().st_size > 0 and branded_path.stat().st_mtime >= src.stat().st_mtime:
+        return str(branded_path)
+    append_log_line(job_dir, f"Auto-branding legacy/unbranded video before posting (brand={brand})...")
+    res = subprocess.run(
+        [MOTION_STUDIO_BIN, "brand", str(src), "-o", str(branded_path), "--brand", brand, "--watermark"],
+        capture_output=True,
+        text=True,
+        timeout=660,
+        env=env,
+        check=False,
+    )
+    if res.returncode == 0 and branded_path.exists() and branded_path.stat().st_size > 0:
+        append_log_line(job_dir, f"Auto-branding succeeded: {branded_path}")
+        return str(branded_path)
+    err = (res.stderr or res.stdout or f"rc={res.returncode}").strip()[:200]
+    append_log_line(job_dir, f"WARN: Auto-branding failed ({err}); falling back to original video")
+    return video_path
+
+
 def upload_to_facebook(
     *,
     video_path: str,
@@ -997,10 +1031,11 @@ def main(argv: list[str] | None = None) -> int:
                     and existing_video
                     and Path(existing_video).exists()
                 ):
+                    post_video = ensure_branded_video(existing_video, job_dir, existing_job, env, brand="yaolok")
                     yt_info = None
                     if need_yt:
                         yt_info = upload_to_youtube(
-                            video_path=existing_video,
+                            video_path=post_video,
                             target_date=target_date,
                             job_dir=job_dir,
                             job_data=existing_job,
@@ -1011,7 +1046,7 @@ def main(argv: list[str] | None = None) -> int:
                     fb_info = None
                     if need_fb:
                         fb_info = upload_to_facebook(
-                            video_path=existing_video,
+                            video_path=post_video,
                             target_date=target_date,
                             job_dir=job_dir,
                             job_data=read_json_safe(job_dir / "job.json") or existing_job,
@@ -1059,6 +1094,7 @@ def main(argv: list[str] | None = None) -> int:
             "notes": notes,
             "contentMode": "news",
             "newsMedia": True,
+            "brand": "yaolok",
             "storyDate": target_date.isoformat(),
             "createdAt": created_at,
         }
@@ -1179,10 +1215,11 @@ def main(argv: list[str] | None = None) -> int:
                 send_telegram_html(html_err, env)
             return 1
 
+        post_video = ensure_branded_video(video_path, job_dir, job_data, env, brand="yaolok")
         yt_info: dict[str, Any] | None = None
         if not args.no_youtube:
             yt_info = upload_to_youtube(
-                video_path=video_path,
+                video_path=post_video,
                 target_date=target_date,
                 job_dir=job_dir,
                 job_data=job_data,
@@ -1197,7 +1234,7 @@ def main(argv: list[str] | None = None) -> int:
         fb_info: dict[str, Any] | None = None
         if not args.no_facebook:
             fb_info = upload_to_facebook(
-                video_path=video_path,
+                video_path=post_video,
                 target_date=target_date,
                 job_dir=job_dir,
                 job_data=read_json_safe(job_dir / "job.json") or job_data,

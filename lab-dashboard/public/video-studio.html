@@ -328,6 +328,15 @@
                   <label class="field-label" for="order-bgm">เพลงประกอบ (BGM)</label>
                   <select id="order-bgm" class="select"></select>
                 </div>
+                <div>
+                  <label class="field-label" for="order-brand">ช่อง / โลโก้ลอย &amp; Bumper ท้ายคลิป</label>
+                  <select id="order-brand" class="select">
+                    <option value="yaolok" selected>🟡 ย่อโลกมายำ (โลโก้ลอย + Bumper)</option>
+                    <option value="jaisangob">🌙 ใจที่สงบเมื่อรำลึก (อิสลาม · โลโก้ลอย + Bumper)</option>
+                    <option value="dual">🔄 แยก 2 ช่อง (YT ย่อโลกมายำ + FB ใจที่สงบเมื่อรำลึก)</option>
+                    <option value="none">⚪ ไม่ใส่โลโก้ลอย / Bumper</option>
+                  </select>
+                </div>
               </div>
               <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--line);display:flex;gap:14px;flex-wrap:wrap;align-items:center;">
                 <span class="sub-muted" style="font-weight:700;">จุดพักตรวจ (Stop Gate):</span>
@@ -796,6 +805,15 @@
           <label class="field-label" for="new-line-schedule">คำอธิบายรอบเวลา</label>
           <input type="text" id="new-line-schedule" class="input" value="สั่งรันเอง (Manual)" />
         </div>
+      </div>
+      <div>
+        <label class="field-label" for="new-line-brand">ช่อง / โลโก้ลอย &amp; Bumper ท้ายคลิป</label>
+        <select id="new-line-brand" class="select">
+          <option value="yaolok" selected>🟡 ย่อโลกมายำ (โลโก้ลอย + Bumper)</option>
+          <option value="jaisangob">🌙 ใจที่สงบเมื่อรำลึก (อิสลาม · โลโก้ลอย + Bumper)</option>
+          <option value="dual">🔄 แยก 2 ช่อง (YT ย่อโลกมายำ + FB ใจที่สงบเมื่อรำลึก)</option>
+          <option value="none">⚪ ไม่ใส่โลโก้ลอย / Bumper</option>
+        </select>
       </div>
       <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">
         <button type="button" class="btn btn-sm" id="btn-cancel-line-modal">ยกเลิก</button>

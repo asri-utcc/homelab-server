@@ -1216,6 +1216,8 @@ def resolve_brand_mode(request: dict[str, Any] | None) -> str:
         return raw
     if str(req.get("slot") or "").strip().lower() == "islamic":
         return "dual"
+    if is_sacred_request(req):
+        return "jaisangob"
     return "yaolok"
 
 
@@ -3073,8 +3075,9 @@ def stage_build(
             cost_line = "💸 ค่าเสียงพากย์คลิปนี้: ฿0.00 (ฟรี)"
         rem_line = f" · เครดิตคงเหลือ ~฿{rem_thb:.2f}" if rem_thb is not None else ""
         low_line = f"\n⚠️ เครดิต Gemini API ใกล้หมด (ต่ำกว่า ฿{low_thb:.0f})!" if is_low_credit else ""
+        tg_video = fb_master_copy if (brand_mode == "dual" and fb_master_copy is not None and fb_master_copy.exists()) else master_copy
         tg_caption = f"{title}\n{cost_line}{rem_line}{low_line}"
-        tg_ok, tg_err = maybe_send_telegram(job_dir, master_copy, tg_caption, send_tg)
+        tg_ok, tg_err = maybe_send_telegram(job_dir, tg_video, tg_caption, send_tg)
 
         dur = probe_duration(final_mp4) or float(timeline.get("totalSec") or 0.0)
         size_bytes = master_copy.stat().st_size

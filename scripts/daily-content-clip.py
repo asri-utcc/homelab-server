@@ -747,7 +747,7 @@ FALLBACK_BANK: dict[str, list[dict[str, Any]]] = {
             "source": "บันทึกโดย บุคอรี 6406 · มุสลิม 2694 (อบูฮุร็อยเราะฮ์ ร.ฎ.)",
             "skyMode": "night",
             "angle": "เปิดด้วยความเรียบง่ายของถ้อยคำ ต่อด้วยตัวบทอาหรับแท้ และชวนนำไปกล่าวก่อนนอน/ระหว่างวัน",
-            "tags": ["อิสลาม", "หะดีษ", "ซิกรุลลอฮ์", "เตือนใจ", "Shorts", "ย่อโลกมายำ"],
+            "tags": ["อิสลาม", "หะดีษ", "ซิกรุลลอฮ์", "เตือนใจ", "ใจที่สงบเมื่อรำลึก", "Shorts"],
         },
         {
             "topic": "3 การงานที่ผลบุญยังคงไหลต่อไม่ขาดสาย แม้จากโลกนี้ไปแล้ว",
@@ -756,7 +756,7 @@ FALLBACK_BANK: dict[str, list[dict[str, Any]]] = {
             "source": "บันทึกโดย มุสลิม 1631 (อบูฮุร็อยเราะฮ์ ร.ฎ.)",
             "skyMode": "dawn",
             "angle": "เจาะความหมายของ 3 การงานที่ทำได้ตั้งแต่วันนี้เพื่อฝากไว้เป็นมรดกแห่งอาคิเราะฮ์",
-            "tags": ["อิสลาม", "หะดีษ", "เศาะดะเกาะฮ์", "เตือนใจ", "Shorts", "ย่อโลกมายำ"],
+            "tags": ["อิสลาม", "หะดีษ", "เศาะดะเกาะฮ์", "เตือนใจ", "ใจที่สงบเมื่อรำลึก", "Shorts"],
         },
         {
             "topic": "อายะฮ์กุรซีย์หลังละหมาดฟัรฎู 5 เวลา สิ่งกั้นเดียวกับสวรรค์",
@@ -765,7 +765,7 @@ FALLBACK_BANK: dict[str, list[dict[str, Any]]] = {
             "source": "บันทึกโดย อันนะซาอี อัลกุบรอ 9928 · ศอฮีหฺอัลญามิอ์ 6464",
             "skyMode": "night",
             "angle": "ย้ำความสำคัญของการไม่รีบลุกหลังให้สลาม และอานิสงส์ของการยึดมั่นในอายะฮ์กุรซีย์",
-            "tags": ["อิสลาม", "อายะฮ์กุรซีย์", "ละหมาด", "หะดีษ", "Shorts", "ย่อโลกมายำ"],
+            "tags": ["อิสลาม", "อายะฮ์กุรซีย์", "ละหมาด", "หะดีษ", "ใจที่สงบเมื่อรำลึก", "Shorts"],
         },
         {
             "topic": "พร้อมกับความยากลำบาก ย่อมมีความง่ายดายอยู่คู่กันเสมอ",
@@ -774,7 +774,7 @@ FALLBACK_BANK: dict[str, list[dict[str, Any]]] = {
             "source": "อัลกุรอาน ซูเราะฮ์อัชชัรห์ 94:5–6",
             "skyMode": "sunset",
             "angle": "ปลอบประโลมหัวใจในยามค่ำคืนด้วยความหมายลึกซึ้งของคำว่า 'อัลอุสร์' และ 'อัลยุสร์'",
-            "tags": ["อิสลาม", "อัลกุรอาน", "กำลังใจ", "เตือนใจ", "Shorts", "ย่อโลกมายำ"],
+            "tags": ["อิสลาม", "อัลกุรอาน", "กำลังใจ", "เตือนใจ", "ใจที่สงบเมื่อรำลึก", "Shorts"],
         },
         {
             "topic": "ซูเราะฮ์อัลมุลก์ 30 อายะฮ์ที่คอยปกป้องและขอความเมตตาให้ผู้ที่อ่านก่อนนอน",
@@ -783,7 +783,7 @@ FALLBACK_BANK: dict[str, list[dict[str, Any]]] = {
             "source": "บันทึกโดย ติรมิซี 2891 · อบูดาวูด 1400 (อบูฮุร็อยเราะฮ์ ร.ฎ.)",
             "skyMode": "night",
             "angle": "ชวนสร้างนิสัยอ่านซูเราะฮ์อัลมุลก์สั้นๆ ก่อนนอนทุกคืน",
-            "tags": ["อิสลาม", "ซูเราะฮ์อัลมุลก์", "ก่อนนอน", "อัลกุรอาน", "Shorts", "ย่อโลกมายำ"],
+            "tags": ["อิสลาม", "ซูเราะฮ์อัลมุลก์", "ก่อนนอน", "อัลกุรอาน", "ใจที่สงบเมื่อรำลึก", "Shorts"],
         },
         {
             "topic": "ซูเราะฮ์อัลอิคลาศ (กุลฮุวัลลอฮุอะหัด) มีคุณค่าเท่ากับหนึ่งในสามของอัลกุรอาน",
@@ -792,7 +792,7 @@ FALLBACK_BANK: dict[str, list[dict[str, Any]]] = {
             "source": "บันทึกโดย บุคอรี 5013 · มุสลิม 811",
             "skyMode": "night",
             "angle": "อธิบายเหตุผลที่ซูเราะฮ์อัลอิคลาศสรุปแก่นแท้ของความศรัทธาต่ออัลลอฮ์ ﷻ เพียงพระองค์เดียว",
-            "tags": ["อิสลาม", "ซูเราะฮ์อัลอิคลาศ", "อัลกุรอาน", "หะดีษ", "Shorts", "ย่อโลกมายำ"],
+            "tags": ["อิสลาม", "ซูเราะฮ์อัลอิคลาศ", "อัลกุรอาน", "หะดีษ", "ใจที่สงบเมื่อรำลึก", "Shorts"],
         },
         {
             "topic": "การรำลึกถึงอัลลอฮ์ (ซิกรุลลอฮ์) คือกุญแจแห่งความสงบของหัวใจ",
@@ -801,7 +801,7 @@ FALLBACK_BANK: dict[str, list[dict[str, Any]]] = {
             "source": "อัลกุรอาน ซูเราะฮ์อัรเราะอ์ดุ 13:28",
             "skyMode": "night",
             "angle": "เชื่อมความเหนื่อยล้าทางใจในยุคดิจิทัลเข้ากับการกลับมาพึ่งพาอัลลอฮ์ ﷻ",
-            "tags": ["อิสลาม", "อัลกุรอาน", "ซิกรุลลอฮ์", "ใจสงบ", "Shorts", "ย่อโลกมายำ"],
+            "tags": ["อิสลาม", "อัลกุรอาน", "ซิกรุลลอฮ์", "ใจสงบ", "ใจที่สงบเมื่อรำลึก", "Shorts"],
         },
         {
             "topic": "ยิ้มให้พี่น้องและพูดจาดีคือเศาะดะเกาะฮ์ที่ไม่ต้องเสียเงินสักบาท",
@@ -810,7 +810,7 @@ FALLBACK_BANK: dict[str, list[dict[str, Any]]] = {
             "source": "บันทึกโดย ติรมิซี 1956 (อบูซัรฺ ร.ฎ.) · บุคอรี 2989",
             "skyMode": "dawn",
             "angle": "ขยายความหมายของเศาะดะเกาะฮ์ในอิสลามที่เปิดกว้างสำหรับทุกคนทุกฐานะ",
-            "tags": ["อิสลาม", "หะดีษ", "เศาะดะเกาะฮ์", "มารยาทอิสลาม", "Shorts", "ย่อโลกมายำ"],
+            "tags": ["อิสลาม", "หะดีษ", "เศาะดะเกาะฮ์", "มารยาทอิสลาม", "ใจที่สงบเมื่อรำลึก", "Shorts"],
         },
         {
             "topic": "อิสติฆฟาร (ขออภัยโทษต่ออัลลอฮ์) ประตูสู่ทางออก ความโปร่งโล่ง และริซกี",
@@ -819,7 +819,7 @@ FALLBACK_BANK: dict[str, list[dict[str, Any]]] = {
             "source": "อัลกุรอาน ซูเราะฮ์นูหฺ 71:10–12",
             "skyMode": "night",
             "angle": "ชวนกล่าวอัสตัฆฟิรุลลอฮ์ก่อนหลับเพื่อทบทวนตัวเองและขอความเมตตาจากพระองค์",
-            "tags": ["อิสลาม", "อิสติฆฟาร", "อัลกุรอาน", "ริซกี", "Shorts", "ย่อโลกมายำ"],
+            "tags": ["อิสลาม", "อิสติฆฟาร", "อัลกุรอาน", "ริซกี", "ใจที่สงบเมื่อรำลึก", "Shorts"],
         },
         {
             "topic": "เศาะละวาตแด่ท่านนบี ﷺ เพียง 1 ครั้ง อัลลอฮ์ทรงประทานพรตอบกลับถึง 10 ครั้ง",
@@ -828,7 +828,7 @@ FALLBACK_BANK: dict[str, list[dict[str, Any]]] = {
             "source": "บันทึกโดย มุสลิม 384 (อับดุลลอฮ์ บิน อัมรฺ ร.ฎ.)",
             "skyMode": "dawn",
             "angle": "สอนถ้อยคำเศาะละวาตสั้นๆ ที่กล่าวได้ทุกวัน โดยเฉพาะในคืนและวันศุกร์",
-            "tags": ["อิสลาม", "เศาะละวาต", "หะดีษ", "ท่านนบี", "Shorts", "ย่อโลกมายำ"],
+            "tags": ["อิสลาม", "เศาะละวาต", "หะดีษ", "ท่านนบี", "ใจที่สงบเมื่อรำลึก", "Shorts"],
         },
         {
             "topic": "สองเราะกะอัตสุนนะฮ์ก่อนละหมาดฟัจร์ ประเสริฐยิ่งกว่าโลกนี้และทุกสิ่งในโลก",
@@ -837,7 +837,7 @@ FALLBACK_BANK: dict[str, list[dict[str, Any]]] = {
             "source": "บันทึกโดย มุสลิม 725 (ท่านหญิงอาอิชะฮ์ ร.ฎ.)",
             "skyMode": "dawn",
             "angle": "เปรียบเทียบคุณค่าทางจิตวิญญาณของสุนนะฮ์ฟัจร์เพื่อเป็นแรงบันดาลใจตั้งปลุกคืนนี้",
-            "tags": ["อิสลาม", "สุนนะฮ์ฟัจร์", "ละหมาด", "หะดีษ", "Shorts", "ย่อโลกมายำ"],
+            "tags": ["อิสลาม", "สุนนะฮ์ฟัจร์", "ละหมาด", "หะดีษ", "ใจที่สงบเมื่อรำลึก", "Shorts"],
         },
         {
             "topic": "ดุอาอ์ของนบียูนุส (ลา อิลาฮะ อิลลา อันตะ ซุบฮานะกะ) ยามหัวใจแบกความทุกข์",
@@ -846,7 +846,7 @@ FALLBACK_BANK: dict[str, list[dict[str, Any]]] = {
             "source": "อัลกุรอาน ซูเราะฮ์อัลอัมบิยาอ์ 21:87–88 · ติรมิซี 3505",
             "skyMode": "night",
             "angle": "สอนความหมาย 3 ส่วนของดุอาอ์นบียูนุส: เตาฮีด การสดุดี และการถ่อมตนยอมรับผิด",
-            "tags": ["อิสลาม", "ดุอาอ์", "นบียูนุส", "อัลกุรอาน", "Shorts", "ย่อโลกมายำ"],
+            "tags": ["อิสลาม", "ดุอาอ์", "นบียูนุส", "อัลกุรอาน", "ใจที่สงบเมื่อรำลึก", "Shorts"],
         },
         {
             "topic": "ขอดุอาอ์ให้พี่น้องลับหลัง มลาอิกะฮ์จะกล่าวว่า 'อามีน และขอให้เจ้าได้รับเช่นเดียวกัน'",
@@ -855,7 +855,7 @@ FALLBACK_BANK: dict[str, list[dict[str, Any]]] = {
             "source": "บันทึกโดย มุสลิม 2732 (อบูดัรดาอ์ ร.ฎ.)",
             "skyMode": "night",
             "angle": "ชวนเปลี่ยนความรู้สึกอิจฉาหรือน้อยใจ เป็นการขอดุอาอ์ดีๆ ให้คนรอบข้างก่อนนอน",
-            "tags": ["อิสลาม", "ดุอาอ์", "มลาอิกะฮ์", "หะดีษ", "Shorts", "ย่อโลกมายำ"],
+            "tags": ["อิสลาม", "ดุอาอ์", "มลาอิกะฮ์", "หะดีษ", "ใจที่สงบเมื่อรำลึก", "Shorts"],
         },
         {
             "topic": "ผู้แข็งแกร่งที่แท้จริงในอิสลาม คือผู้ที่ควบคุมตัวเองได้ยามโกรธ",
@@ -864,7 +864,7 @@ FALLBACK_BANK: dict[str, list[dict[str, Any]]] = {
             "source": "บันทึกโดย บุคอรี 6114 · มุสลิม 2609 (อบูฮุร็อยเราะฮ์ ร.ฎ.)",
             "skyMode": "sunset",
             "angle": "เชื่อมคำสอนเรื่องความโกรธกับวิธีปฏิบัติจริง: ขอความคุ้มครอง นิ่งเงียบ และเปลี่ยนอิริยาบถ",
-            "tags": ["อิสลาม", "หะดีษ", "ระงับความโกรธ", "มารยาทอิสลาม", "Shorts", "ย่อโลกมายำ"],
+            "tags": ["อิสลาม", "หะดีษ", "ระงับความโกรธ", "มารยาทอิสลาม", "ใจที่สงบเมื่อรำลึก", "Shorts"],
         },
         {
             "topic": "การขอบคุณ (ชุกร์) ต่ออัลลอฮ์ ﷻ กุญแจที่ทำให้ความโปรดปรานไม่หลุดลอยและเพิ่มพูน",
@@ -873,7 +873,7 @@ FALLBACK_BANK: dict[str, list[dict[str, Any]]] = {
             "source": "อัลกุรอาน ซูเราะฮ์อิบรอฮีม 14:7",
             "skyMode": "sunset",
             "angle": "ชวนทบทวน 3 เนียะอ์มัตในวันนี้ก่อนนอนและกล่าว 'อัลฮัมดุลิลลาฮ์' อย่างรู้คุณค่า",
-            "tags": ["อิสลาม", "ชุกร์", "อัลฮัมดุลิลลาฮ์", "อัลกุรอาน", "Shorts", "ย่อโลกมายำ"],
+            "tags": ["อิสลาม", "ชุกร์", "อัลฮัมดุลิลลาฮ์", "อัลกุรอาน", "ใจที่สงบเมื่อรำลึก", "Shorts"],
         },
         {
             "topic": "คำกล่าว 'ลา เหาะละ วะลา กูวะตะ อิลลา บิลลาฮ์' ขุมทรัพย์จากคลังแห่งสวรรค์",
@@ -882,7 +882,7 @@ FALLBACK_BANK: dict[str, list[dict[str, Any]]] = {
             "source": "บันทึกโดย บุคอรี 4205 · มุสลิม 2704",
             "skyMode": "night",
             "angle": "สอนการปล่อยวางความกังวลและมอบหมายพลังความพยายามทั้งหมดต่ออัลลอฮ์ ﷻ",
-            "tags": ["อิสลาม", "ซิกรุลลอฮ์", "หะดีษ", "กำลังใจ", "Shorts", "ย่อโลกมายำ"],
+            "tags": ["อิสลาม", "ซิกรุลลอฮ์", "หะดีษ", "กำลังใจ", "ใจที่สงบเมื่อรำลึก", "Shorts"],
         },
         {
             "topic": "การงานที่อัลลอฮ์ทรงรักที่สุด คือการงานที่ทำสม่ำเสมอแม้จะเล็กน้อย",
@@ -891,7 +891,7 @@ FALLBACK_BANK: dict[str, list[dict[str, Any]]] = {
             "source": "บันทึกโดย บุคอรี 6464 · มุสลิม 782 (ท่านหญิงอาอิชะฮ์ ร.ฎ.)",
             "skyMode": "dawn",
             "angle": "ให้กำลังใจผู้ที่อยากเริ่มต้นอ่านกุรอาน ขอดุอาอ์ หรือบริจาคทีละน้อยแต่ทำทุกวัน",
-            "tags": ["อิสลาม", "หะดีษ", "ความสม่ำเสมอ", "เตือนใจ", "Shorts", "ย่อโลกมายำ"],
+            "tags": ["อิสลาม", "หะดีษ", "ความสม่ำเสมอ", "เตือนใจ", "ใจที่สงบเมื่อรำลึก", "Shorts"],
         },
         {
             "topic": "ใครคือผู้สมควรได้รับความกตัญญูและมิตรภาพที่ดีที่สุด? คำตอบ 3 ครั้งแด่มารดา",
@@ -900,7 +900,7 @@ FALLBACK_BANK: dict[str, list[dict[str, Any]]] = {
             "source": "บันทึกโดย บุคอรี 5971 · มุสลิม 2548 (อบูฮุร็อยเราะฮ์ ร.ฎ.)",
             "skyMode": "sunset",
             "angle": "เตือนใจให้โทรหา พูดจาอ่อนโยน และขอดุอาอ์ให้พ่อแม่ตั้งแต่วันที่ท่านยังมีชีวิตอยู่",
-            "tags": ["อิสลาม", "กตัญญู", "พ่อแม่", "หะดีษ", "Shorts", "ย่อโลกมายำ"],
+            "tags": ["อิสลาม", "กตัญญู", "พ่อแม่", "หะดีษ", "ใจที่สงบเมื่อรำลึก", "Shorts"],
         },
         {
             "topic": "อัลลอฮ์ไม่ทรงบังคับชีวิตใดเกินความสามารถของมัน (ซูเราะฮ์อัลบะเกาะเราะฮ์ 2:286)",
@@ -909,7 +909,7 @@ FALLBACK_BANK: dict[str, list[dict[str, Any]]] = {
             "source": "อัลกุรอาน ซูเราะฮ์อัลบะเกาะเราะฮ์ 2:286 · บุคอรี 5009",
             "skyMode": "night",
             "angle": "เชื่อมสองอายะฮ์สุดท้ายของอัลบะเกาะเราะฮ์กับการคุ้มครองตลอดคืน",
-            "tags": ["อิสลาม", "อัลบะเกาะเราะฮ์", "อัลกุรอาน", "ก่อนนอน", "Shorts", "ย่อโลกมายำ"],
+            "tags": ["อิสลาม", "อัลบะเกาะเราะฮ์", "อัลกุรอาน", "ก่อนนอน", "ใจที่สงบเมื่อรำลึก", "Shorts"],
         },
         {
             "topic": "ผู้ที่ดีที่สุดในหมู่พวกท่าน คือผู้ที่มีมารยาทอันงดงามที่สุด",
@@ -918,7 +918,7 @@ FALLBACK_BANK: dict[str, list[dict[str, Any]]] = {
             "source": "บันทึกโดย บุคอรี 3559 · 6035 (อับดุลลอฮ์ บิน อัมรฺ ร.ฎ.)",
             "skyMode": "dawn",
             "angle": "สะท้อนมารยาทของมุสลิมในโลกโซเชียลและชีวิตประจำวัน",
-            "tags": ["อิสลาม", "มารยาท", "อัคลาก", "หะดีษ", "Shorts", "ย่อโลกมายำ"],
+            "tags": ["อิสลาม", "มารยาท", "อัคลาก", "หะดีษ", "ใจที่สงบเมื่อรำลึก", "Shorts"],
         },
         {
             "topic": "ความจริงใจของ 'เนียต' เปลี่ยนกิจวัตรธรรมดาให้กลายเป็นอิบาดะฮ์ที่มีผลบุญ",
@@ -927,7 +927,7 @@ FALLBACK_BANK: dict[str, list[dict[str, Any]]] = {
             "source": "บันทึกโดย บุคอรี 1 · มุสลิม 1907 (อุมัร บิน อัลค็อฏฏอบ ร.ฎ.)",
             "skyMode": "dawn",
             "angle": "สอนวิธีตั้งเนียตง่ายๆ ในชีวิตประจำวันเพื่อให้ทุกชั่วโมงมีคุณค่า",
-            "tags": ["อิสลาม", "เนียต", "หะดีษ", "อิบาดะฮ์", "Shorts", "ย่อโลกมายำ"],
+            "tags": ["อิสลาม", "เนียต", "หะดีษ", "อิบาดะฮ์", "ใจที่สงบเมื่อรำลึก", "Shorts"],
         },
         {
             "topic": "อ่านซูเราะฮ์อัลกะฮ์ฟีในวันศุกร์ แสงสว่างนำทางระหว่างสองวันศุกร์",
@@ -936,7 +936,7 @@ FALLBACK_BANK: dict[str, list[dict[str, Any]]] = {
             "source": "บันทึกโดย อัลหากิม 3392 · อัลบัยฮะกี (อบูสะอีด อัลคุดรีย์ ร.ฎ.)",
             "skyMode": "sunset",
             "angle": "สรุป 4 บททดสอบในซูเราะฮ์อัลกะฮ์ฟี (ศรัทธา ทรัพย์สิน ความรู้ อำนาจ) แบบกระชับ",
-            "tags": ["อิสลาม", "อัลกะฮ์ฟี", "วันศุกร์", "อัลกุรอาน", "Shorts", "ย่อโลกมายำ"],
+            "tags": ["อิสลาม", "อัลกะฮ์ฟี", "วันศุกร์", "อัลกุรอาน", "ใจที่สงบเมื่อรำลึก", "Shorts"],
         },
     ],
 }
@@ -1410,6 +1410,10 @@ def _format_queue_entry(slot: str, item: dict[str, Any], *, origin: str) -> dict
     source = str(item.get("source") or "").strip()
     raw_tags = item.get("tags")
     tags = [str(x).strip() for x in raw_tags if str(x).strip()] if isinstance(raw_tags, list) else []
+    if slot == "islamic":
+        tags = [t for t in tags if t != "ย่อโลกมายำ"]
+        if "ใจที่สงบเมื่อรำลึก" not in tags:
+            tags.append("ใจที่สงบเมื่อรำลึก")
     entry: dict[str, Any] = {
         "id": str(item.get("id") or _make_topic_id(slot, topic)).strip(),
         "slot": slot,
@@ -1448,6 +1452,7 @@ def _run_agy_batch_topics(
     if slot_strategy and slot_strategy.get("topicGuidance"):
         strategy_hint = f"\nแนวทางจากสถิติช่อง: {slot_strategy['topicGuidance']}\n"
 
+    brand_tag = "ใจที่สงบเมื่อรำลึก" if slot == "islamic" else "ย่อโลกมายำ"
     prompt = (
         f"ช่วยคิด {count} หัวข้อใหม่สำหรับทำคลิปสั้น YouTube #Shorts ภาษาไทย หมวด: {slot_desc}\n\n"
         "ข้อกำหนดบังคับ:\n"
@@ -1460,7 +1465,7 @@ def _run_agy_batch_topics(
         "ตอบเป็น JSON object เดียวเท่านั้น (ห้ามอธิบายนอก JSON):\n"
         '{"items": [{"topic": "หัวข้อกระชับ", "ytTitle": "ชื่อคลิปน่าคลิกไม่เกิน 90 ตัวอักษร ลงท้าย #Shorts", '
         '"summary": "คำอธิบายสั้นๆ 2-3 ประโยค", "source": "แหล่งอ้างอิง/ยุคสมัย/หะดีษ", '
-        '"angle": "Hook -> ประเด็นหลัก -> สรุป", "tags": ["แท็ก1", "แท็ก2", "Shorts", "ย่อโลกมายำ"]'
+        f'"angle": "Hook -> ประเด็นหลัก -> สรุป", "tags": ["แท็ก1", "แท็ก2", "Shorts", "{brand_tag}"]'
         + (', "skyMode": "night"' if slot == "islamic" else "")
         + "}]}"
     )
@@ -1677,6 +1682,7 @@ def pick_fresh_topic(
         if slot == "islamic"
         else "2. ข้อมูลต้องอ้างอิงหลักฐานหรือกลไกที่ตรวจสอบได้ ห้ามแต่งสถิติเอง ห้ามเรื่องการเงิน/คริปโต ห้ามเคลมรักษาโรคเกินจริง ห้ามเรื่องศาสนา\n"
     )
+    brand_tag = "ใจที่สงบเมื่อรำลึก" if slot == "islamic" else "ย่อโลกมายำ"
     prompt = (
         f"ช่วยคิด 1 หัวข้อสำหรับทำคลิปสั้น YouTube #Shorts ภาษาไทย ประจำวันที่ {target_date.isoformat()} "
         f"หมวด: {slot_desc}\n\n"
@@ -1689,7 +1695,7 @@ def pick_fresh_topic(
         "ตอบเป็น JSON object เดียวเท่านั้น (ห้ามอธิบายนอก JSON):\n"
         '{"topic": "หัวข้อคลิปสั้นกระชับ", "ytTitle": "ชื่อคลิป YouTube น่าคลิกไม่เกิน 90 ตัวอักษร ลงท้าย #Shorts", '
         '"summary": "คำอธิบายสั้นๆ 2-3 ประโยค", "source": "แหล่งอ้างอิง", '
-        '"angle": "สรุปมุมเล่าเรื่อง Hook -> ประเด็นหลัก -> บทสรุป", "tags": ["แท็ก1", "แท็ก2", "แท็ก3", "Shorts", "ย่อโลกมายำ"]'
+        f'"angle": "สรุปมุมเล่าเรื่อง Hook -> ประเด็นหลัก -> บทสรุป", "tags": ["แท็ก1", "แท็ก2", "แท็ก3", "Shorts", "{brand_tag}"]'
         + (', "skyMode": "night"' if slot == "islamic" else "")
         + "}"
     )
@@ -1948,6 +1954,9 @@ def extract_latest_output(job_data: dict[str, Any]) -> dict[str, Any]:
         "videoPath": video_path,
         "watchUrl": watch_url,
         "downloadUrl": download_url,
+        "facebookWatchUrl": str(outputs.get("facebookWatchUrl") or "").strip(),
+        "facebookDownloadUrl": str(outputs.get("facebookDownloadUrl") or "").strip(),
+        "brand": str(outputs.get("brand") or "").strip(),
         "durationSec": duration_sec,
         "costThb": cost_thb,
         "clipTotalThb": clip_total_thb,
@@ -1961,6 +1970,21 @@ def extract_latest_output(job_data: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+YT_ISLAMIC_TOKEN_PATH = Path("/home/dev/.config/lab-social/youtube_token_islamic.json")
+
+
+def _resolve_yt_channel_alias(slot: str) -> str | None:
+    if slot == "islamic" and YT_ISLAMIC_TOKEN_PATH.exists():
+        return "islamic"
+    return None
+
+
+def _resolve_slot_brand(slot: str) -> str:
+    if slot != "islamic":
+        return "yaolok"
+    return "jaisangob" if _resolve_yt_channel_alias(slot) == "islamic" else "dual"
+
+
 def build_youtube_metadata(
     *,
     slot: str,
@@ -1968,13 +1992,19 @@ def build_youtube_metadata(
     yt_title: str,
     tags: list[str],
     job_dir: Path,
+    target_brand: str = "yaolok",
+    platform: str = "youtube",
 ) -> tuple[str, str, str]:
     title = _ensure_shorts_title(yt_title or topic)
     merged_tags: list[str] = []
     for t in [*tags, *SLOT_DEFAULTS[slot]["defaultTags"]]:
         t = str(t).strip()
+        if target_brand == "jaisangob" and t == "ย่อโลกมายำ":
+            continue
         if t and t not in merged_tags:
             merged_tags.append(t)
+    if target_brand == "jaisangob" and "ใจที่สงบเมื่อรำลึก" not in merged_tags:
+        merged_tags.append("ใจที่สงบเมื่อรำลึก")
 
     script_data = read_json_safe(job_dir / "script.json") or {}
     req_data = read_json_safe(job_dir / "request.json") or {}
@@ -2002,7 +2032,10 @@ def build_youtube_metadata(
         desc_lines.append("")
         desc_lines.append(HEALTH_DISCLAIMER)
     desc_lines.append("")
-    desc_lines.append("ช่อง ย่อโลกมายำ (@yaolokmayam)")
+    if target_brand == "jaisangob":
+        desc_lines.append("เพจ ใจที่สงบเมื่อรำลึก" if platform == "facebook" else "ช่อง ใจที่สงบเมื่อรำลึก")
+    else:
+        desc_lines.append("เพจ ย่อโลกมายำ" if platform == "facebook" else "ช่อง ย่อโลกมายำ (@yaolokmayam)")
     return title, "\n".join(desc_lines), ",".join(merged_tags[:15])
 
 
@@ -2029,8 +2062,11 @@ def upload_to_youtube(
             "cached": True,
         }
 
+    yt_channel_alias = _resolve_yt_channel_alias(slot)
+    yt_brand = "jaisangob" if yt_channel_alias == "islamic" else "yaolok"
     title, desc, tag_csv = build_youtube_metadata(
-        slot=slot, topic=topic, yt_title=yt_title, tags=tags, job_dir=job_dir
+        slot=slot, topic=topic, yt_title=yt_title, tags=tags, job_dir=job_dir,
+        target_brand=yt_brand, platform="youtube",
     )
     category = SLOT_DEFAULTS[slot]["category"]
     cmd = [
@@ -2049,7 +2085,9 @@ def upload_to_youtube(
         privacy,
         "--synthetic",
     ]
-    append_log_line(job_dir, f"Uploading to YouTube (category={category}, privacy={privacy}): {title}")
+    if yt_channel_alias:
+        cmd += ["--channel", yt_channel_alias]
+    append_log_line(job_dir, f"Uploading to YouTube (channel={yt_channel_alias or 'default'}, category={category}, privacy={privacy}): {title}")
     try:
         res = subprocess.run(cmd, capture_output=True, text=True, timeout=600, env=env, check=False)
     except Exception as exc:
@@ -2177,8 +2215,10 @@ def upload_to_facebook(
             "cached": True,
         }
 
+    fb_brand = "jaisangob" if fb_page_alias == "islamic" else "yaolok"
     title, desc, tag_csv = build_youtube_metadata(
-        slot=slot, topic=topic, yt_title=yt_title, tags=tags, job_dir=job_dir
+        slot=slot, topic=topic, yt_title=yt_title, tags=tags, job_dir=job_dir,
+        target_brand=fb_brand, platform="facebook",
     )
     fb_title = re.sub(r"\s*#shorts\b", "", title, flags=re.IGNORECASE).strip() or topic
     hashtags = " ".join(f"#{re.sub(r'\\s+', '', t)}" for t in tag_csv.split(",") if t.strip() and t.strip().lower() != "shorts")
@@ -2350,10 +2390,20 @@ def format_success_html(
 
     watch_url = str(info.get("watchUrl") or "").strip()
     download_url = str(info.get("downloadUrl") or "").strip()
+    fb_watch_url = str(info.get("facebookWatchUrl") or "").strip()
+    fb_download_url = str(info.get("facebookDownloadUrl") or "").strip()
+    if fb_watch_url or fb_download_url:
+        fb_links = []
+        if fb_watch_url:
+            fb_links.append(f'<a href="{html.escape(fb_watch_url, quote=True)}">▶️ ดู (ใจที่สงบเมื่อรำลึก)</a>')
+        if fb_download_url:
+            fb_links.append(f'<a href="{html.escape(fb_download_url, quote=True)}">⬇️ MP4</a>')
+        lines.append("🌙 " + " | ".join(fb_links))
     if watch_url or download_url:
         link_parts = []
+        master_label = "▶️ ดู (ย่อโลกมายำ)" if (fb_watch_url or fb_download_url) else "▶️ ดูวิดีโอ Master"
         if watch_url:
-            link_parts.append(f'<a href="{html.escape(watch_url, quote=True)}">▶️ ดูวิดีโอ Master</a>')
+            link_parts.append(f'<a href="{html.escape(watch_url, quote=True)}">{master_label}</a>')
         if download_url:
             link_parts.append(f'<a href="{html.escape(download_url, quote=True)}">⬇️ ดาวน์โหลด MP4</a>')
         lines.append("🎬 " + " | ".join(link_parts))
@@ -2373,12 +2423,13 @@ def format_success_html(
         fb_url = str(fb_info.get("url") or "").strip()
         fb_priv = str(fb_info.get("privacy") or "public").strip()
         fb_err = str(fb_info.get("error") or "").strip()
+        fb_page_lbl = "เพจ ใจที่สงบเมื่อรำลึก" if _resolve_fb_page_alias(slot) == "islamic" else "เพจ ย่อโลกมายำ"
         if fb_url:
             lines.append(
-                f'📘 <b>Facebook Reel ({html.escape(fb_priv)}):</b> <a href="{html.escape(fb_url, quote=True)}">{html.escape(fb_url)}</a>'
+                f'📘 <b>Facebook ({html.escape(fb_page_lbl)} · {html.escape(fb_priv)}):</b> <a href="{html.escape(fb_url, quote=True)}">{html.escape(fb_url)}</a>'
             )
         elif fb_err:
-            lines.append(f"⚠️ <i>อัปโหลด Facebook ไม่สำเร็จ: {html.escape(fb_err[:300])}</i>")
+            lines.append(f"⚠️ <i>อัปโหลด Facebook ({html.escape(fb_page_lbl)}) ไม่สำเร็จ: {html.escape(fb_err[:300])}</i>")
 
     lines.append(f"💸 <b>ค่าเสียงพากย์:</b> {html.escape(cost_str)}")
     lines.append(f"💳 <b>เครดิต Gemini คงเหลือ:</b> {html.escape(credit_str)}")
@@ -2726,7 +2777,7 @@ def main(argv: list[str] | None = None) -> int:
             "contentMode": content_mode,
             "newsMedia": False,
             "flowImages": flow_cfg,
-            "brand": "dual" if slot == "islamic" else "yaolok",
+            "brand": _resolve_slot_brand(slot),
             "slot": slot,
             "storyDate": target_date.isoformat(),
             "strategyDate": slot_strategy.get("date") or None,
@@ -2873,7 +2924,8 @@ def main(argv: list[str] | None = None) -> int:
                 )
             return 1
 
-        yt_video_path = ensure_branded_video(video_path, job_dir, job_data, env, brand="yaolok")
+        yt_brand = "jaisangob" if _resolve_yt_channel_alias(slot) == "islamic" else "yaolok"
+        yt_video_path = ensure_branded_video(video_path, job_dir, job_data, env, brand=yt_brand)
         yt_info: dict[str, Any] | None = None
         if not args.no_youtube:
             yt_info = upload_to_youtube(

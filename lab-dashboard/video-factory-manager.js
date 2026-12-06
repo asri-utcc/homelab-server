@@ -83,6 +83,8 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const ALLOWED_QC_STATUS = new Set(['pending', 'approved', 'rejected', 'skipped']);
 const ALLOWED_STOP_GATES = new Set(['draft', 'qc', 'autopilot', 'skip']);
 const ALLOWED_BGM = new Set(['warm_tech', 'story_cinematic', 'dawn_ambient', 'none']);
+const ALLOWED_BRANDS = new Set(['yaolok', 'jaisangob', 'dual', 'none']);
+const ALLOWED_CONTENT_MODES = new Set(['standard', 'news', 'sacred']);
 
 const MAX_CONCURRENT = 1;
 const PUMP_INTERVAL_MS = 8000;
@@ -103,6 +105,7 @@ const DEFAULT_LINES = [
         durationSec: 210,
         stopGate: 'qc',
         contentMode: 'news',
+        brand: 'yaolok',
         active: true,
         builtin: true,
         defaultTopic: 'สรุปข่าวเด็ดประจำวัน (Daily News Broadcast v2)',
@@ -121,6 +124,7 @@ const DEFAULT_LINES = [
         durationSec: 45,
         stopGate: 'autopilot',
         contentMode: 'standard',
+        brand: 'yaolok',
         dailySlot: 'tech',
         active: true,
         builtin: true,
@@ -140,6 +144,7 @@ const DEFAULT_LINES = [
         durationSec: 45,
         stopGate: 'autopilot',
         contentMode: 'standard',
+        brand: 'yaolok',
         dailySlot: 'health',
         active: true,
         builtin: true,
@@ -159,6 +164,7 @@ const DEFAULT_LINES = [
         durationSec: 50,
         stopGate: 'autopilot',
         contentMode: 'standard',
+        brand: 'yaolok',
         dailySlot: 'history',
         active: true,
         builtin: true,
@@ -168,8 +174,8 @@ const DEFAULT_LINES = [
     },
     {
         id: 'line-daily-islamic',
-        name: 'ศาสนาอิสลาม (รอบเที่ยงคืน)',
-        description: 'หยิบหัวข้อ #1 จากบอร์ดคิวหมวด Islamic เรนเดอร์ด้วย SacredStoryReel (DawnSky + อาหรับ + หะดีษเศาะฮีหฺ)',
+        name: 'ศาสนาอิสลาม (รอบเที่ยงคืน · ใจที่สงบเมื่อรำลึก)',
+        description: 'หยิบหัวข้อ #1 จากบอร์ดคิวหมวด Islamic เรนเดอร์ SacredStoryReel + โลโก้ลอย/Bumper แยกเพจ "ใจที่สงบเมื่อรำลึก" (FB/Story) และ YouTube',
         schedule: 'ทุกวัน 23:40 น. (โพสต์ ~00:00 น.)',
         cron: '40 23 * * *',
         styleId: 'sacred-night',
@@ -178,6 +184,7 @@ const DEFAULT_LINES = [
         durationSec: 55,
         stopGate: 'autopilot',
         contentMode: 'sacred',
+        brand: 'dual',
         dailySlot: 'islamic',
         active: true,
         builtin: true,
@@ -197,6 +204,7 @@ const DEFAULT_LINES = [
         durationSec: 45,
         stopGate: 'qc',
         contentMode: 'standard',
+        brand: 'yaolok',
         active: true,
         builtin: false,
         defaultTopic: '3 เทคนิคประหยัดค่าไฟบ้านด้วยมิเตอร์ PZEM-01 และ Home Assistant',
@@ -215,6 +223,7 @@ const DEFAULT_LINES = [
         durationSec: 45,
         stopGate: 'draft',
         contentMode: 'standard',
+        brand: 'yaolok',
         active: false,
         builtin: false,
         defaultTopic: 'เจาะลึกการทำงานของ AI Agent บน Homelab ที่ช่วยลดงานประจำวัน',
@@ -434,11 +443,31 @@ async function ensureLinesSeeded() {
         return seeded;
     }
 
-    const byId = new Set(existing.map((l) => l.id));
+    const byId = new Map(existing.map((l) => [l.id, l]));
     let changed = false;
     for (const def of DEFAULT_LINES) {
-        if (def.builtin && !byId.has(def.id)) {
-            existing.push({ ...def });
+        const cur = byId.get(def.id);
+        if (!cur) {
+            if (def.builtin) {
+                existing.push({ ...def });
+                changed = true;
+            }
+            continue;
+        }
+        if (def.brand && !cur.brand) {
+            cur.brand = def.brand;
+            changed = true;
+        }
+        if (def.id === 'line-daily-islamic' && cur.name === 'ศาสนาอิสลาม (รอบเที่ยงคืน)') {
+            cur.name = def.name;
+            cur.description = def.description;
+            cur.brand = def.brand;
+            changed = true;
+        }
+    }
+    for (const ln of existing) {
+        if (!ln.brand) {
+            ln.brand = ln.dailySlot === 'islamic' ? 'dual' : (ln.contentMode === 'sacred' ? 'jaisangob' : 'yaolok');
             changed = true;
         }
     }
@@ -469,7 +498,10 @@ async function saveLine(payload = {}) {
     const cron = String(payload.cron || '').trim().slice(0, 40);
     const description = String(payload.description || '').trim().slice(0, 260);
     const defaultTopic = String(payload.defaultTopic || '').trim().slice(0, 400);
-    const contentMode = payload.contentMode === 'news' ? 'news' : 'standard';
+    const rawContentMode = String(payload.contentMode || '').trim().toLowerCase();
+    const contentMode = ALLOWED_CONTENT_MODES.has(rawContentMode) ? rawContentMode : 'standard';
+    const rawBrand = String(payload.brand || '').trim().toLowerCase();
+    const brand = ALLOWED_BRANDS.has(rawBrand) ? rawBrand : (contentMode === 'sacred' ? 'jaisangob' : 'yaolok');
 
     let id = payload.id ? String(payload.id).trim() : '';
     if (id) {
@@ -491,7 +523,9 @@ async function saveLine(payload = {}) {
         bgm,
         durationSec,
         stopGate,
-        contentMode,
+        contentMode: existing && existing.builtin ? existing.contentMode : contentMode,
+        brand: ALLOWED_BRANDS.has(rawBrand) ? rawBrand : (existing?.brand || brand),
+        ...(existing?.dailySlot ? { dailySlot: existing.dailySlot } : {}),
         defaultTopic,
         active: payload.active !== undefined ? Boolean(payload.active) : (existing ? existing.active : true),
         builtin: existing ? Boolean(existing.builtin) : false,
@@ -707,7 +741,10 @@ async function submitOrder(payload = {}) {
     const sendTelegram = payload.sendTelegram === true || stopGate === 'autopilot';
     const lineId = payload.lineId ? String(payload.lineId).trim().slice(0, 60) : undefined;
     const lineName = payload.lineName ? String(payload.lineName).trim().slice(0, 80) : (orderMode === 'batch' ? 'ชุดผลิต Batch' : 'สั่งอิสระ');
-    const contentMode = payload.contentMode === 'news' ? 'news' : undefined;
+    const rawContentMode = payload.contentMode ? String(payload.contentMode).trim().toLowerCase() : '';
+    const contentMode = ALLOWED_CONTENT_MODES.has(rawContentMode) && rawContentMode !== 'standard' ? rawContentMode : undefined;
+    const rawBrand = payload.brand ? String(payload.brand).trim().toLowerCase() : '';
+    const brand = ALLOWED_BRANDS.has(rawBrand) ? rawBrand : (contentMode === 'sacred' ? 'jaisangob' : 'yaolok');
 
     if (orderMode === 'batch') {
         const rawTopics = Array.isArray(payload.topics)
@@ -738,6 +775,7 @@ async function submitOrder(payload = {}) {
                 lineName,
                 batchId,
                 contentMode,
+                brand,
                 deferredStart: true,
                 queueOrder: Date.now() + i,
                 qcStatus: stopGate === 'skip' ? 'skipped' : 'pending',
@@ -779,6 +817,7 @@ async function submitOrder(payload = {}) {
         lineId,
         lineName,
         contentMode,
+        brand,
         deferredStart: hasRunning,
         queueOrder: Date.now(),
         qcStatus: stopGate === 'skip' ? 'skipped' : 'pending',
@@ -855,6 +894,8 @@ async function triggerLine(lineId, override = {}) {
             voice: line.voice,
             bgm: line.bgm,
             stopGate: line.stopGate || 'qc',
+            contentMode: line.contentMode,
+            brand: line.brand,
             lineId: line.id,
             lineName: line.name,
             notes: override.notes || line.description || undefined,
@@ -1565,6 +1606,8 @@ async function addManualTopic(slot, payload = {}) {
         ? payload.tags
         : String(payload.tags || '').split(',');
     const tags = rawTags.map((t) => String(t).trim()).filter(Boolean).slice(0, 15);
+    const brandTag = cleanSlot === 'islamic' ? 'ใจที่สงบเมื่อรำลึก' : 'ย่อโลกมายำ';
+    const cleanedTags = cleanSlot === 'islamic' ? tags.filter((t) => t !== 'ย่อโลกมายำ') : tags;
     const id = `t-${cleanSlot}-${crypto.randomBytes(5).toString('hex')}`;
     const entry = {
         id,
@@ -1574,7 +1617,7 @@ async function addManualTopic(slot, payload = {}) {
         summary,
         source,
         angle: String(payload.angle || '').trim().slice(0, 400),
-        tags: tags.length ? tags : [TOPIC_SLOTS_META[cleanSlot].label, 'Shorts', 'ย่อโลกมายำ'],
+        tags: cleanedTags.length ? cleanedTags : [TOPIC_SLOTS_META[cleanSlot].label, 'Shorts', brandTag],
         origin: 'manual',
         pinned: Boolean(payload.placeFirst),
         createdAt: new Date().toISOString(),

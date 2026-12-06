@@ -900,6 +900,7 @@
       if (state.orderMode === 'news') {
         state.selectedStyleId = 'look-32';
         $('order-dur').value = 210;
+        if ($('order-brand')) $('order-brand').value = 'yaolok';
         renderOrderStyles();
       }
       updateOrderEstimate();
@@ -912,9 +913,9 @@
   document.querySelectorAll('[data-recipe]').forEach((b) => {
     b.addEventListener('click', () => {
       const r = b.dataset.recipe;
-      if (r === 'news') { state.selectedStyleId = 'look-32'; $('order-dur').value = 210; $('order-bgm').value = 'warm_tech'; }
-      if (r === 'tech') { state.selectedStyleId = 'look-3'; $('order-dur').value = 45; $('order-bgm').value = 'warm_tech'; }
-      if (r === 'story') { state.selectedStyleId = 'look-1'; $('order-dur').value = 60; $('order-bgm').value = 'story_cinematic'; }
+      if (r === 'news') { state.selectedStyleId = 'look-32'; $('order-dur').value = 210; $('order-bgm').value = 'warm_tech'; if ($('order-brand')) $('order-brand').value = 'yaolok'; }
+      if (r === 'tech') { state.selectedStyleId = 'look-3'; $('order-dur').value = 45; $('order-bgm').value = 'warm_tech'; if ($('order-brand')) $('order-brand').value = 'yaolok'; }
+      if (r === 'story') { state.selectedStyleId = 'look-1'; $('order-dur').value = 60; $('order-bgm').value = 'story_cinematic'; if ($('order-brand')) $('order-brand').value = 'yaolok'; }
       renderOrderStyles();
       toast('โหลดสูตรสายการผลิตแล้วค่ะ', 'ok');
     });
@@ -928,6 +929,10 @@
     const durationSec = Number($('order-dur').value || 45);
     const notes = $('order-notes').value.trim() || undefined;
     const sendTelegram = $('order-send-tg').checked;
+    const brand = $('order-brand')?.value || 'yaolok';
+    const contentMode = (state.orderMode !== 'news' && (brand === 'jaisangob' || String(state.selectedStyleId || '').startsWith('sacred-')))
+      ? 'sacred'
+      : undefined;
 
     const payload = {
       orderMode: state.orderMode,
@@ -938,6 +943,8 @@
       notes,
       stopGate,
       sendTelegram,
+      brand,
+      ...(contentMode ? { contentMode } : {}),
     };
 
     if (state.orderMode === 'single') {
@@ -1741,6 +1748,14 @@
     }
   });
 
+  function formatLineBrandBadge(ln) {
+    const b = ln.brand || (ln.dailySlot === 'islamic' ? 'dual' : (ln.contentMode === 'sacred' ? 'jaisangob' : 'yaolok'));
+    if (b === 'dual') return '<span class="badge cyan">🌙 FB: ใจที่สงบเมื่อรำลึก · YT: ย่อโลกมายำ (โลโก้ลอย+Bumper)</span>';
+    if (b === 'jaisangob') return '<span class="badge cyan">🌙 ช่อง ใจที่สงบเมื่อรำลึก (โลโก้ลอย+Bumper)</span>';
+    if (b === 'none') return '<span class="badge">⚪ ไม่ใส่โลโก้/Bumper</span>';
+    return '<span class="badge amber">🟡 ช่อง ย่อโลกมายำ (โลโก้ลอย+Bumper)</span>';
+  }
+
   // ── VIEW 5: PRODUCTION LINES ───────────────────────────────────────────────
   function renderLines() {
     $('lines-list').innerHTML = (state.lines || []).map((ln) => `
@@ -1750,6 +1765,7 @@
           <span class="badge ${ln.active ? 'emerald' : ''}">${ln.active ? '🟢 เปิดใช้งาน' : '⏸ พักไว้'}</span>
         </div>
         ${ln.description ? `<div class="sub-muted" style="margin-bottom:6px;">${esc(ln.description)}</div>` : ''}
+        <div style="margin-bottom:8px;">${formatLineBrandBadge(ln)}</div>
         <div class="sub-muted mono" style="margin-bottom:6px;">⏰ ${esc(ln.schedule)} · สไตล์ ${esc(ln.styleId)} · ${ln.durationSec}s · ${esc(ln.voice)}</div>
         <div class="sub-muted" style="margin-bottom:12px;">รันล่าสุด: ${esc(ln.lastRunStatus || '—')} ${ln.lastRunAt ? '(' + fmtDateTime(ln.lastRunAt) + ')' : ''}</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -1814,6 +1830,8 @@
           durationSec: Number($('new-line-dur').value || 45),
           voice: $('new-line-voice').value,
           schedule: $('new-line-schedule').value.trim() || 'สั่งรันเอง (Manual)',
+          brand: $('new-line-brand')?.value || 'yaolok',
+          contentMode: ($('new-line-brand')?.value === 'jaisangob' || $('new-line-style').value.trim().startsWith('sacred-')) ? 'sacred' : 'standard',
         }),
       });
       $('line-modal').classList.add('hidden');

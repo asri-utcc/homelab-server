@@ -558,6 +558,9 @@ async function createJob(req = {}) {
     const lineName = req.lineName ? String(req.lineName).trim().slice(0, 80) : undefined;
     const batchId = req.batchId ? String(req.batchId).trim().slice(0, 60) : undefined;
     const contentMode = req.contentMode ? String(req.contentMode).trim().toLowerCase().slice(0, 32) : undefined;
+    const ALLOWED_BRANDS = new Set(['yaolok', 'jaisangob', 'dual', 'none']);
+    const rawBrand = req.brand ? String(req.brand).trim().toLowerCase() : '';
+    const brand = ALLOWED_BRANDS.has(rawBrand) ? rawBrand : (contentMode === 'sacred' ? 'jaisangob' : 'yaolok');
     const deferredStart = Boolean(req.deferredStart);
     const queueOrder = Number.isFinite(Number(req.queueOrder)) ? Math.round(Number(req.queueOrder)) : undefined;
 
@@ -581,6 +584,7 @@ async function createJob(req = {}) {
         ...(lineName ? { lineName } : {}),
         ...(batchId ? { batchId } : {}),
         ...(contentMode ? { contentMode } : {}),
+        brand,
         createdAt: now,
     };
 
@@ -598,6 +602,7 @@ async function createJob(req = {}) {
         ...(lineName ? { lineName } : {}),
         ...(batchId ? { batchId } : {}),
         ...(contentMode ? { contentMode } : {}),
+        brand,
         ...(deferredStart ? { deferredStart: true } : {}),
         ...(queueOrder !== undefined ? { queueOrder } : {}),
         status: 'queued',

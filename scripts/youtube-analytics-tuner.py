@@ -46,6 +46,7 @@ HISTORY_PATH = Path("/home/dev/.gemini/outputs/video-studio/youtube_analytics_hi
 STRATEGY_PATH = Path("/home/dev/.gemini/outputs/video-studio/youtube_strategy.json")
 LOCK_PATH = "/tmp/youtube-analytics-tuner.lock"
 FB_TOKEN_PATH = Path("/home/dev/.config/lab-social/facebook_token.json")
+FB_ISLAMIC_TOKEN_PATH = Path("/home/dev/.config/lab-social/facebook_token_islamic.json")
 FB_POSTED_PATH = Path("/home/dev/.gemini/outputs/video-studio/facebook_posted.json")
 FB_GRAPH = "https://graph.facebook.com/v21.0"
 STUDIO_SESSION = "yt-tuner"
@@ -515,10 +516,14 @@ def collect_facebook_stats(videos: list[dict[str, Any]]) -> dict[str, Any]:
     summary: dict[str, Any] = {"attempted": False, "ok": False}
     try:
         cfg = read_json_safe(FB_TOKEN_PATH)
-        if not isinstance(cfg, dict) or not cfg.get("page_access_token"):
+        cfg_islamic = read_json_safe(FB_ISLAMIC_TOKEN_PATH)
+        token = str(cfg["page_access_token"]) if isinstance(cfg, dict) and cfg.get("page_access_token") else ""
+        page_id = str(cfg.get("page_id") or "") if isinstance(cfg, dict) else ""
+        islamic_token = str(cfg_islamic["page_access_token"]) if isinstance(cfg_islamic, dict) and cfg_islamic.get("page_access_token") else ""
+        islamic_page_id = str(cfg_islamic.get("page_id") or "") if isinstance(cfg_islamic, dict) else ""
+        if not token and not islamic_token:
             return summary
         summary["attempted"] = True
-        token, page_id = str(cfg["page_access_token"]), str(cfg.get("page_id") or "")
 
         fb_by_yt: dict[str, str] = {}
         posted = read_json_safe(FB_POSTED_PATH)
@@ -538,14 +543,22 @@ def collect_facebook_stats(videos: list[dict[str, Any]]) -> dict[str, Any]:
             fb_id = fb_by_yt.get(v["id"])
             if not fb_id:
                 continue
-            try:
-                r = _fb_get(
-                    fb_id, token,
-                    fields="views,likes.summary(true).limit(0),comments.summary(true).limit(0)",
-                )
-            except Exception as exc:
+            cand_tokens = [islamic_token, token] if v.get("slot") == "islamic" else [token, islamic_token]
+            cand_tokens = [t for t in cand_tokens if t]
+            r = None
+            last_exc: Exception | None = None
+            for tok in cand_tokens:
+                try:
+                    r = _fb_get(
+                        fb_id, tok,
+                        fields="views,likes.summary(true).limit(0),comments.summary(true).limit(0)",
+                    )
+                    break
+                except Exception as exc:
+                    last_exc = exc
+            if r is None:
                 totals["failed"] += 1
-                summary["error"] = str(exc)
+                summary["error"] = str(last_exc)
                 continue
             v["fbId"] = fb_id
             v["fbViews"] = int(r.get("views") or 0)
@@ -556,10 +569,16 @@ def collect_facebook_stats(videos: list[dict[str, Any]]) -> dict[str, Any]:
             totals["comments"] += v["fbComments"]
             totals["videos"] += 1
         summary.update(totals)
-        if page_id:
+        if page_id and token:
             try:
                 pg = _fb_get(page_id, token, fields="followers_count,fan_count")
                 summary["followers"] = int(pg.get("followers_count") or pg.get("fan_count") or 0)
+            except Exception as exc:
+                summary.setdefault("error", str(exc))
+        if islamic_page_id and islamic_token:
+            try:
+                pg_i = _fb_get(islamic_page_id, islamic_token, fields="followers_count,fan_count")
+                summary["islamicFollowers"] = int(pg_i.get("followers_count") or pg_i.get("fan_count") or 0)
             except Exception as exc:
                 summary.setdefault("error", str(exc))
         summary["ok"] = totals["videos"] > 0 or totals["failed"] == 0

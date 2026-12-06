@@ -1,0 +1,9 @@
+[project]
+name = "gemini-web-mcp"
+version = "0.1.0"
+description = "Fallback MCP stdio bridge & CLI for Google Gemini Web (gemini.google.com) using lab-browser shared-auth"
+requires-python = ">=3.11"
+dependencies = [
+    "mcp>=2.0.0",
+    "gemini-webapi>=2.1.1",
+]

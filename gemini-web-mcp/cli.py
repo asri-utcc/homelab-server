@@ -76,10 +76,18 @@ def main() -> int:
 
     sub.add_parser("mcp", help="Run as MCP stdio server")
 
+    p_proxy = sub.add_parser("proxy", help="Run OpenAI-compatible HTTP proxy (/v1/chat/completions)")
+    p_proxy.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
+    p_proxy.add_argument("--port", type=int, default=8091, help="Bind port (default: 8091)")
+
     args = parser.parse_args()
     if args.command == "mcp":
         from server import mcp
         mcp.run(transport="stdio")
+        return 0
+    if args.command == "proxy":
+        from openai_proxy import run_proxy_server
+        run_proxy_server(host=args.host, port=args.port)
         return 0
 
     return asyncio.run(_run_cli(args))

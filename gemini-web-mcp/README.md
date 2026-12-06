@@ -33,7 +33,13 @@ gemini-web ask -a acc1 "สวัสดี ช่วยสรุปสั้น�
 gemini-web ask -a acc2 -t -m pro "ช่วยร่างแนวคิด..."
 gemini-web refresh-cookies -a all
 gemini-web mcp   # run MCP stdio server
+gemini-web proxy --host 127.0.0.1 --port 8091   # run OpenAI-compatible HTTP proxy
 ```
+
+## OpenAI-Compatible Proxy (`openai_proxy.py`)
+
+- Runs on `http://127.0.0.1:8091` (PM2 service `gemini-web-proxy`), exposing `/v1/models`, `/v1/chat/completions` (streaming + non-streaming, OpenAI `tools` / `tool_calls` protocol + multimodal `image_url`), `/v1/status`, and `/health`.
+- Routes `gemini-web-*` models to `acc1` (`shared`) and `gemini-web-acc2-*` models to `acc2` (`pro2`), keeping per-account locks and cookies completely isolated.
 
 ## Antigravity MCP Config (`mcp_config.json`)
 

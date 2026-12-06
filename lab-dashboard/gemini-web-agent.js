@@ -10,7 +10,9 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFile, spawn } = require('child_process');
+const { execFile } = require('child_process');
+const openaiAgentTools = require('./openai-agent-tools');
+const tokenUsageHelper = require('./token-usage');
 
 const HOME_DIR = (() => {
     try {
@@ -23,6 +25,13 @@ const GEMINI_WEB_BIN = process.env.GEMINI_WEB_BIN || path.join(HOME_DIR, '.local
 const REFRESH_SCRIPT = process.env.GEMINI_WEB_REFRESH_SCRIPT || '/home/dev/projects/homelab-server/gemini-web-mcp/refresh_cookies.py';
 const AUTH_DIR = process.env.GEMINI_WEB_AUTH_DIR || path.join(HOME_DIR, '.local', 'share', 'lab-browser', 'auth');
 const COOKIE_STATE_FILE = process.env.GEMINI_WEB_COOKIE_STATE_FILE || path.join(HOME_DIR, '.gemini', 'gemini-web-cookie-state.json');
+const GEMINI_WEB_PROXY_URL = (process.env.GEMINI_WEB_PROXY_URL || 'http://127.0.0.1:8091').replace(/\/+$/, '');
+const GEMINI_WEB_PROXY_KEY = (process.env.GEMINI_WEB_PROXY_API_KEY || '').trim();
+const GEMINI_WEB_MAX_STEPS = (() => {
+    const raw = Number(process.env.GEMINI_WEB_MAX_STEPS);
+    if (Number.isFinite(raw) && raw > 0) return Math.min(Math.floor(raw), 50);
+    return 12;
+})();
 
 const ACCOUNT_SPECS = [
     {
@@ -339,7 +348,21 @@ function parseWindowQuota(win) {
     };
 }
 
-function runStatusCommand({ reload = false, account = 'all' } = {}) {
+async function runStatusCommand({ reload = false, account = 'all' } = {}) {
+    // Fast path: query warm OpenAI proxy first so we don't spawn a cold Python process every poll
+    try {
+        const headers = GEMINI_WEB_PROXY_KEY ? { Authorization: `Bearer ${GEMINI_WEB_PROXY_KEY}` } : {};
+        const url = `${GEMINI_WEB_PROXY_URL}/v1/status?account=${encodeURIComponent(account)}&reload=${reload ? '1' : '0'}`;
+        const res = await fetch(url, { headers, signal: AbortSignal.timeout(STATUS_TIMEOUT_MS) });
+        const txt = await res.text();
+        if (txt) {
+            const parsed = JSON.parse(txt);
+            if (parsed && typeof parsed === 'object' && ('ok' in parsed || 'accounts' in parsed)) {
+                return parsed;
+            }
+        }
+    } catch (_) {}
+
     return new Promise((resolve, reject) => {
         if (!fs.existsSync(GEMINI_WEB_BIN)) {
             return reject(new Error('ไม่พบคำสั่ง gemini-web'));
@@ -665,160 +688,79 @@ async function refreshGeminiWebCookies({ force = true, reason = 'dashboard', acc
     return refreshInFlight;
 }
 
-function buildContextualPrompt(prompt, history = []) {
-    const clean = String(prompt || '').trim();
-    if (!Array.isArray(history) || history.length === 0) return clean;
-    const recent = history
-        .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && String(m.content || '').trim())
-        .slice(-6);
-    if (recent.length === 0) return clean;
-    const trimmed = recent[recent.length - 1].role === 'user' && recent[recent.length - 1].content.trim() === clean
-        ? recent.slice(0, -1)
-        : recent;
-    if (trimmed.length === 0) return clean;
-    const lines = trimmed.map((m) => {
-        const who = m.role === 'user' ? 'User' : 'Assistant';
-        const txt = String(m.content || '').trim().slice(0, 1200);
-        return `${who}: ${txt}`;
-    });
-    return `[บริบทบทสนทนาก่อนหน้า]\n${lines.join('\n\n')}\n\n[คำถามล่าสุด]\n${clean}`;
-}
-
 function runGeminiWebPrompt({
     job,
     prompt,
+    imagePaths = [],
+    mode = 'exec',
+    cwd = '/home/dev/projects',
     model = 'gemini-web-auto',
     history = [],
     onChunk = () => {},
     onDone = () => {}
 }) {
     const resolved = resolveWebModelSelector(model);
-    let aborted = false;
-    let child = null;
-
-    const abort = () => {
-        aborted = true;
-        if (job) {
-            job.status = 'aborted';
-            job.liveThought = null;
-        }
-        if (child && !child.killed) {
-            try { child.kill('SIGTERM'); } catch (_) {}
-            setTimeout(() => {
-                try { if (child && !child.killed) child.kill('SIGKILL'); } catch (_) {}
-            }, 1500);
-        }
-    };
-
-    const fullPrompt = buildContextualPrompt(prompt, history);
-    const args = ['ask', '--account', resolved.accountId, '--model', resolved.webModel, '--json'];
-    if (job && job.sessionId) {
-        args.push('--session', job.sessionId);
-    }
-
-    if (job) {
-        job.liveThought = {
-            title: `กำลังถาม ${resolved.name}...`,
-            thinking: '',
-            currentAction: `🌐 เชื่อมต่อ Gemini Web · ${resolved.accountLabel} (${resolved.webModel})`,
-            stepsCount: 1,
-            timeline: [{ kind: 'status', text: `ส่งคำถามไปที่ ${resolved.name}`, ts: Date.now() }]
-        };
-    }
-
-    child = spawn(GEMINI_WEB_BIN, args, {
-        stdio: ['pipe', 'pipe', 'pipe'],
-        env: { ...process.env }
-    });
-    if (child.stdin) child.stdin.on('error', () => {});
-
-    let stdout = '';
-    let stderr = '';
-    let settled = false;
-    const killTimer = setTimeout(() => {
-        if (child && !child.killed) {
-            try { child.kill('SIGTERM'); } catch (_) {}
-        }
-    }, ASK_TIMEOUT_MS);
-
-    const finish = (code, errMsg) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(killTimer);
-        onDone(code, errMsg);
-    };
-
-    child.stdout.on('data', (chunk) => {
-        stdout += chunk.toString('utf8');
-    });
-    child.stderr.on('data', (chunk) => {
-        stderr += chunk.toString('utf8');
+    const messages = openaiAgentTools.buildConversationMessages({
+        history,
+        currentPrompt: prompt,
+        currentImagePaths: imagePaths,
+        allowVision: true,
+        cwd,
+        mode,
+        providerLine: `You are Antigravity AI (powered by Gemini Web · ${resolved.accountLabel} / ${resolved.webModel}) running on the user's Homelab Debian Linux server.`,
+        onWarn: (msg) => onChunk('stderr', msg)
     });
 
-    child.on('error', (err) => {
-        if (settled) return;
-        if (job) {
-            job.liveThought = null;
-            job.status = aborted ? 'aborted' : 'error';
-            job.error = err.message;
-            job.exitCode = aborted ? 130 : 1;
-            job.finishedAt = Date.now();
-        }
-        onChunk('stderr', `❌ Gemini Web spawn error: ${err.message}\n`);
-        finish(aborted ? 130 : 1, err.message);
-    });
+    const headers = GEMINI_WEB_PROXY_KEY ? { Authorization: `Bearer ${GEMINI_WEB_PROXY_KEY}` } : {};
+    const useExtendedThinking = resolved.slug === 'neon' || resolved.slug === 'carbon';
+    let cumulativeUsage = null;
 
-    child.on('close', (code) => {
-        if (settled) return;
-        if (aborted || (job && job.status === 'aborted')) {
-            if (job) {
-                job.liveThought = null;
-                job.status = 'aborted';
-                job.exitCode = 130;
-                job.finishedAt = Date.now();
+    return openaiAgentTools.runOpenAIAgentLoop({
+        job,
+        engine: 'gemini-web',
+        engineLabel: `Gemini ${resolved.accountLabel}`,
+        url: `${GEMINI_WEB_PROXY_URL}/v1/chat/completions`,
+        headers,
+        extraBody: {
+            account: resolved.accountId,
+            extended_thinking: useExtendedThinking
+        },
+        timeoutMs: ASK_TIMEOUT_MS,
+        maxIterations: GEMINI_WEB_MAX_STEPS,
+        model: resolved.id,
+        messages,
+        mode,
+        cwd,
+        onHttpError: (status, detail) => {
+            if (status === 401) {
+                clearQuotaCache();
+                throw new Error(`คุกกี้ Gemini Web [${resolved.accountLabel}] หมดอายุหรือไม่ได้รับอนุญาต (${detail || 'Unauthorized'}) — กดรีเฟรชคุกกี้หรือเข้าสู่ระบบใหม่ในหน้า AI Quota`);
             }
-            return finish(130, 'Aborted by user');
-        }
-
-        if (code !== 0) {
-            const errMsg = (stderr || stdout || `gemini-web exited with code ${code}`).trim().slice(-500);
-            if (job) {
-                job.liveThought = null;
-                job.status = 'error';
-                job.error = errMsg;
-                job.exitCode = code || 1;
-                job.finishedAt = Date.now();
-            }
-            onChunk('stderr', `❌ ${errMsg}\n`);
-            return finish(code || 1, errMsg);
-        }
-
-        let answer = stdout.trim();
-        try {
-            const parsed = JSON.parse(answer);
-            if (parsed && typeof parsed === 'object') {
-                answer = String(parsed.text || '');
-            }
-        } catch (_) {}
-
-        if (job) {
-            job.output += answer;
-            job.liveThought = null;
-            job.status = 'completed';
-            job.exitCode = 0;
-            job.finishedAt = Date.now();
-        }
-        clearQuotaCache();
-        onChunk('stdout', answer);
-        finish(0, null);
+        },
+        onUsage: (rawUsage) => {
+            if (!rawUsage || typeof rawUsage !== 'object' || !job) return;
+            const norm = tokenUsageHelper.finalizeTokenUsage({
+                inputTokens: Number(rawUsage.prompt_tokens || 0),
+                cacheReadTokens: 0,
+                cacheWriteTokens: 0,
+                outputTokens: Number(rawUsage.completion_tokens || 0),
+                thinkingTokens: 0,
+                contextTokens: Number(rawUsage.prompt_tokens || 0),
+                calls: 1,
+                costUsd: 0,
+                model: resolved.id,
+                source: 'gemini-web'
+            });
+            cumulativeUsage = tokenUsageHelper.mergeTokenUsages(cumulativeUsage, norm, 'gemini-web');
+            job.tokenUsage = cumulativeUsage;
+            try { onChunk('meta', { modelInfo: job.modelInfo || null, tokenUsage: job.tokenUsage }); } catch (_) {}
+        },
+        onComplete: () => {
+            clearQuotaCache();
+        },
+        onChunk,
+        onDone
     });
-
-    try {
-        child.stdin.write(fullPrompt);
-        child.stdin.end();
-    } catch (_) {}
-
-    return { abort };
 }
 
 module.exports = {

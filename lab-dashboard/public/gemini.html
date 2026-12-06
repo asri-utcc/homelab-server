@@ -6267,12 +6267,12 @@ body::before {
         const bg = gwAccId === 'acc2' ? 'rgba(6, 182, 212, 0.16)' : 'rgba(16, 185, 129, 0.16)';
         const tierLbl = sub === 'carbon' ? `${webAccLabel} · Coding/Pro` : (sub === 'neon' ? `${webAccLabel} · Thinking` : (sub === 'hydrogen' ? `${webAccLabel} · General` : `${webAccLabel} · Auto`));
         const descTxt = sub === 'carbon'
-          ? `Gemini ${webAccLabel} Pro · โค้ดและงานซับซ้อนผ่านเว็บ (ไม่รัน Tool)`
+          ? `Gemini ${webAccLabel} Pro · โค้ดและงานซับซ้อนผ่านเว็บ (Tool Calling + Vision)`
           : (sub === 'neon'
-            ? `Gemini ${webAccLabel} Pro · วิเคราะห์เจาะลึกผ่านเว็บ (ไม่รัน Tool)`
+            ? `Gemini ${webAccLabel} Pro · วิเคราะห์เจาะลึกผ่านเว็บ (Tool Calling + Vision)`
             : (sub === 'hydrogen'
-              ? `Gemini ${webAccLabel} Pro · 4 Hydrogen งานทั่วไปผ่านเว็บ (ไม่รัน Tool)`
-              : `Gemini ${webAccLabel} Pro · โมเดลอัตโนมัติผ่านเว็บ (ไม่รัน Tool)`));
+              ? `Gemini ${webAccLabel} Pro · 4 Hydrogen งานทั่วไปผ่านเว็บ (Tool Calling + Vision)`
+              : `Gemini ${webAccLabel} Pro · โมเดลอัตโนมัติผ่านเว็บ (Tool Calling + Vision)`));
         return {
           family: 'gemini-web',
           accent,

@@ -362,11 +362,13 @@ class _AccountSlot:
         session_id: str = "",
         temporary: bool = False,
         extended_thinking: bool = False,
+        files: list[str] | None = None,
     ) -> dict[str, Any]:
         if not prompt or not prompt.strip():
             raise ValueError("prompt must not be empty")
 
         sid = session_id.strip()
+        file_args = [str(f) for f in (files or []) if f]
         async with self._lock:
             last_err: Exception | None = None
             for attempt in range(2):
@@ -388,6 +390,7 @@ class _AccountSlot:
                         resp = await asyncio.wait_for(
                             managed.session.send_message(
                                 prompt,
+                                files=file_args or None,
                                 temporary=temporary,
                                 extended_thinking=extended_thinking,
                             ),
@@ -399,6 +402,7 @@ class _AccountSlot:
                         resp = await asyncio.wait_for(
                             client.generate_content(
                                 prompt,
+                                files=file_args or None,
                                 model=resolved_model,
                                 temporary=temporary,
                                 extended_thinking=extended_thinking,
@@ -617,6 +621,7 @@ class GeminiWebManager:
         temporary: bool = False,
         extended_thinking: bool = False,
         account: str = "acc1",
+        files: list[str] | None = None,
     ) -> dict[str, Any]:
         slot = self._resolve_slot(account)
         return await slot.ask(
@@ -625,6 +630,7 @@ class GeminiWebManager:
             session_id=session_id,
             temporary=temporary,
             extended_thinking=extended_thinking,
+            files=files,
         )
 
     async def reset_chat(

@@ -2888,6 +2888,9 @@ function executePrompt({ sessionId = null, jobId = null, prompt, images = [], mo
         const handle = geminiWebAgent.runGeminiWebPrompt({
             job,
             prompt: directedPrompt,
+            imagePaths,
+            mode,
+            cwd: safeCwd,
             model,
             history: sessionHistory,
             onChunk,

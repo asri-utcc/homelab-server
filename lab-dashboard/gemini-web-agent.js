@@ -30,7 +30,7 @@ const GEMINI_WEB_PROXY_KEY = (process.env.GEMINI_WEB_PROXY_API_KEY || '').trim()
 const GEMINI_WEB_MAX_STEPS = (() => {
     const raw = Number(process.env.GEMINI_WEB_MAX_STEPS);
     if (Number.isFinite(raw) && raw > 0) return Math.min(Math.floor(raw), 50);
-    return 12;
+    return 20;
 })();
 
 const ACCOUNT_SPECS = [
@@ -53,7 +53,11 @@ const ACCOUNT_SPECS = [
 const QUOTA_OK_TTL_MS = 90 * 1000;
 const QUOTA_ERR_TTL_MS = 20 * 1000;
 const STATUS_TIMEOUT_MS = 35 * 1000;
-const ASK_TIMEOUT_MS = 135 * 1000;
+const ASK_TIMEOUT_MS = (() => {
+    const raw = Number(process.env.GEMINI_WEB_ASK_TIMEOUT_MS);
+    if (Number.isFinite(raw) && raw >= 30000) return Math.min(Math.floor(raw), 600000);
+    return 210 * 1000;
+})();
 
 const KNOWN_WEB_MODELS = [
     {
@@ -729,6 +733,8 @@ function runGeminiWebPrompt({
         },
         timeoutMs: ASK_TIMEOUT_MS,
         maxIterations: GEMINI_WEB_MAX_STEPS,
+        keepRecentToolMessages: 4,
+        olderToolMaxChars: 1800,
         model: resolved.id,
         messages,
         mode,
@@ -768,6 +774,8 @@ function runGeminiWebPrompt({
 module.exports = {
     ACCOUNT_SPECS,
     KNOWN_WEB_MODELS,
+    GEMINI_WEB_MAX_STEPS,
+    ASK_TIMEOUT_MS,
     isGeminiWebModel,
     isConfigured,
     accountOfModel,

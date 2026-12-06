@@ -28,8 +28,10 @@ module.exports = {
                 // จำกัดเฉพาะรายการที่อนุญาตให้ควบคุมได้
                 ALLOWED_CONTAINERS: 'lab-',
                 ALLOWED_PM2: 'pm2-ui,onepercentbot,lab-dashboard',
-                // จำนวนรอบคิด/เรียกเครื่องมือสูงสุดของ deepseek-agent.js (default 20)
+                // จำนวนรอบคิด/เรียกเครื่องมือสูงสุดของ deepseek-agent.js และ gemini-web-agent.js (default 20)
                 DEEPSEEK_MAX_STEPS: '20',
+                GEMINI_WEB_MAX_STEPS: '20',
+                GEMINI_WEB_ASK_TIMEOUT_MS: '210000',
             },
         },
     ],

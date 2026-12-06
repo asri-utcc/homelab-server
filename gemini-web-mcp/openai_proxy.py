@@ -176,8 +176,9 @@ def _format_tools_instruction(tools: list[dict[str, Any]], tool_choice: Any) -> 
         '   <tool_call>{"name": "<tool_name>", "arguments": {<json_args>}}</tool_call>\n'
         "2. Inside <tool_call>...</tool_call>, put ONLY a single valid JSON object with keys \"name\" and \"arguments\" (no markdown fences, no comments, no trailing commas).\n"
         f"3. Allowed tool names: {', '.join(tool_names)}.\n"
-        "4. After outputting <tool_call>, STOP immediately and wait for the client to return <tool_result>. NEVER invent or guess tool outputs.\n"
-        f"5. {choice_rule}\n"
+        "4. You may emit multiple <tool_call> blocks in one response when reading/searching independent files or commands to save round-trips.\n"
+        "5. After outputting <tool_call>, STOP immediately and wait for the client to return <tool_result>. NEVER invent or guess tool outputs.\n"
+        f"6. {choice_rule}\n"
         "=== END TOOL CALLING PROTOCOL ==="
     )
 
@@ -513,7 +514,13 @@ async def chat_completions(request: Request) -> Any:
             )
         except Exception as exc:
             msg = str(exc)
-            status_code = 401 if any(k in msg.lower() for k in ("unauthenticated", "1016", "expired", "__secure-1psid")) else 502
+            low_msg = msg.lower()
+            if any(k in low_msg for k in ("unauthenticated", "1016", "expired", "__secure-1psid")):
+                status_code = 401
+            elif isinstance(exc, TimeoutError) or "timed out" in low_msg:
+                status_code = 504
+            else:
+                status_code = 502
             return JSONResponse(
                 {"error": {"message": msg, "type": "gemini_web_error", "account": account_id}},
                 status_code=status_code,

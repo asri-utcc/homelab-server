@@ -537,6 +537,30 @@ async function streamOpenAITurn({
     return { content, reasoning, toolCalls, finishReason, usage };
 }
 
+/**
+ * Compact older `tool` messages beyond the most recent `keepRecentToolMessages`
+ * to prevent multi-turn prompt bloat and timeouts in stateless web proxies.
+ */
+function compactMessagesForTurn(messages, keepRecentToolMessages = 0, olderToolMaxChars = 1800) {
+    if (!Array.isArray(messages) || keepRecentToolMessages <= 0 || olderToolMaxChars <= 0) {
+        return messages;
+    }
+    const toolIndices = [];
+    for (let i = 0; i < messages.length; i++) {
+        if (messages[i] && messages[i].role === 'tool') toolIndices.push(i);
+    }
+    if (toolIndices.length <= keepRecentToolMessages) return messages;
+
+    const cutoffIdx = toolIndices[toolIndices.length - keepRecentToolMessages];
+    return messages.map((msg, idx) => {
+        if (idx >= cutoffIdx || !msg || msg.role !== 'tool') return msg;
+        const content = typeof msg.content === 'string' ? msg.content : String(msg.content || '');
+        if (content.length <= olderToolMaxChars) return msg;
+        const compacted = `${truncateText(content, olderToolMaxChars)}\n[earlier tool output compacted from ${content.length} chars]`;
+        return { ...msg, content: compacted };
+    });
+}
+
 function runOpenAIAgentLoop({
     job,
     engine,
@@ -546,6 +570,8 @@ function runOpenAIAgentLoop({
     extraBody = {},
     timeoutMs = 90000,
     maxIterations = 20,
+    keepRecentToolMessages = 0,
+    olderToolMaxChars = 1800,
     model,
     messages,
     mode = 'exec',
@@ -627,11 +653,12 @@ function runOpenAIAgentLoop({
                 pushEvent('status', stepAction);
                 emitThought(stepAction, accumulatedThinking, true);
 
+                const turnMessages = compactMessagesForTurn(messages, keepRecentToolMessages, olderToolMaxChars);
                 const turn = await streamOpenAITurn({
                     url,
                     headers,
                     model,
-                    messages,
+                    messages: turnMessages,
                     tools,
                     extraBody,
                     timeoutMs,
@@ -739,11 +766,12 @@ function runOpenAIAgentLoop({
                     content: 'ครบจำนวนรอบเรียกเครื่องมือสูงสุดแล้ว กรุณาสรุปผลลัพธ์ทั้งหมดที่ค้นพบจนถึงตอนนี้ให้ผู้ใช้ทราบทันที (ไม่ต้องเรียกเครื่องมือเพิ่ม)'
                 });
                 let currentStepReasoning = '';
+                const finalMessages = compactMessagesForTurn(messages, keepRecentToolMessages, olderToolMaxChars);
                 const finalTurn = await streamOpenAITurn({
                     url,
                     headers,
                     model,
-                    messages,
+                    messages: finalMessages,
                     tools: [],
                     extraBody,
                     timeoutMs,
@@ -808,6 +836,7 @@ function runOpenAIAgentLoop({
 module.exports = {
     EXEC_TOOLS,
     truncateText,
+    compactMessagesForTurn,
     buildSystemPrompt,
     buildConversationMessages,
     executeToolCall,

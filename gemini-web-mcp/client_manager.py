@@ -20,7 +20,7 @@ from loguru import logger
 from accounts import AccountConfig, list_accounts, resolve_account
 
 DEFAULT_INIT_TIMEOUT = float(os.environ.get("GEMINI_WEB_INIT_TIMEOUT", "30"))
-DEFAULT_REQUEST_TIMEOUT = float(os.environ.get("GEMINI_WEB_REQUEST_TIMEOUT", "120"))
+DEFAULT_REQUEST_TIMEOUT = float(os.environ.get("GEMINI_WEB_REQUEST_TIMEOUT", "165"))
 AUTO_REFRESH_COOLDOWN_SEC = float(os.environ.get("GEMINI_WEB_REFRESH_COOLDOWN", "180"))
 AUTO_REFRESH_ENABLED = os.environ.get("GEMINI_WEB_AUTO_REFRESH_COOKIES", "1").lower() not in ("0", "false", "no")
 
@@ -493,6 +493,11 @@ class _AccountSlot:
                     }
                 except Exception as exc:
                     last_err = exc
+                    if isinstance(exc, (TimeoutError, asyncio.TimeoutError)):
+                        await self._safe_close_client()
+                        raise TimeoutError(
+                            f"Gemini Web [{self.account_id}] timed out after {int(self.request_timeout)}s waiting for response"
+                        ) from exc
                     if attempt == 0:
                         await self._safe_close_client()
                         await self._maybe_auto_refresh_cookies(reason=f"ask-error:{type(exc).__name__}")

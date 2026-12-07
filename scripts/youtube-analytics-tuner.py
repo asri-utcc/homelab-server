@@ -34,6 +34,8 @@ except Exception:
     BKK_TZ = timezone(timedelta(hours=7))
 
 CHANNEL_ID = "UC3pQqc12XoeWGXbL5cUOJng"
+ISLAMIC_CHANNEL_ID = "UCS91gQ9KIRnLfpbp0ORMVNQ"
+YT_ISLAMIC_TOKEN_PATH = Path("/home/dev/.config/lab-social/youtube_token_islamic.json")
 LAB_SOCIAL_PY = "/home/dev/.local/share/lab-social/venv/bin/python"
 YT_UPLOAD_DIR = "/home/dev/projects/homelab-server/youtube-upload"
 LAB_BROWSER_BIN = "/home/dev/.local/bin/lab-browser"
@@ -213,61 +215,100 @@ def _extract_json_object(raw_text: str) -> dict[str, Any] | None:
 
 
 def collect_youtube_api_stats() -> dict[str, Any]:
-    """Query YouTube Data API v3 via lab-social venv."""
+    """Query YouTube Data API v3 via lab-social venv (main + islamic channel if authorised)."""
+    channels_to_query = [""]
+    if YT_ISLAMIC_TOKEN_PATH.exists():
+        channels_to_query.append("islamic")
+
     script = f"""
 import json, sys
 sys.path.insert(0, {json.dumps(YT_UPLOAD_DIR)})
 import yt_upload
-yt = yt_upload.service()
-ch_resp = yt.channels().list(part="snippet,statistics,contentDetails", mine=True).execute()
-items = ch_resp.get("items") or []
-if not items:
-    raise RuntimeError("No YouTube channel found on authorized account")
-ch = items[0]
-uploads_id = ch["contentDetails"]["relatedPlaylists"]["uploads"]
-vids = []
-page_token = None
-while len(vids) < 100:
-    pl = yt.playlistItems().list(
-        part="snippet", playlistId=uploads_id, maxResults=50, pageToken=page_token
-    ).execute()
-    for it in pl.get("items", []):
-        vid = it.get("snippet", {{}}).get("resourceId", {{}}).get("videoId")
-        if vid and vid not in vids:
-            vids.append(vid)
-    page_token = pl.get("nextPageToken")
-    if not page_token:
-        break
 
-videos = []
-for i in range(0, len(vids), 50):
-    chunk = vids[i:i+50]
-    vr = yt.videos().list(part="snippet,status,statistics,contentDetails", id=",".join(chunk)).execute()
-    for v in vr.get("items", []):
-        if v.get("status", {{}}).get("privacyStatus") != "public":
-            continue
-        st = v.get("statistics", {{}})
-        videos.append({{
-            "id": v["id"],
-            "title": v["snippet"].get("title", ""),
-            "publishedAt": v["snippet"].get("publishedAt", ""),
-            "categoryId": v["snippet"].get("categoryId", ""),
-            "durationIso": v["contentDetails"].get("duration", ""),
-            "apiViews": int(st.get("viewCount") or 0),
-            "likes": int(st.get("likeCount") or 0),
-            "comments": int(st.get("commentCount") or 0),
-        }})
+def fetch_channel(alias):
+    yt = yt_upload.service(channel=alias or None)
+    ch_resp = yt.channels().list(part="snippet,statistics,contentDetails", mine=True).execute()
+    items = ch_resp.get("items") or []
+    if not items:
+        raise RuntimeError(f"No YouTube channel found on authorized account ({{alias or 'default'}})")
+    ch = items[0]
+    uploads_id = ch["contentDetails"]["relatedPlaylists"]["uploads"]
+    vids = []
+    page_token = None
+    while len(vids) < 100:
+        pl = yt.playlistItems().list(
+            part="snippet", playlistId=uploads_id, maxResults=50, pageToken=page_token
+        ).execute()
+        for it in pl.get("items", []):
+            vid = it.get("snippet", {{}}).get("resourceId", {{}}).get("videoId")
+            if vid and vid not in vids:
+                vids.append(vid)
+        page_token = pl.get("nextPageToken")
+        if not page_token:
+            break
 
-print(json.dumps({{
-    "ok": True,
-    "channel": {{
+    videos = []
+    for i in range(0, len(vids), 50):
+        chunk = vids[i:i+50]
+        vr = yt.videos().list(part="snippet,status,statistics,contentDetails", id=",".join(chunk)).execute()
+        for v in vr.get("items", []):
+            if v.get("status", {{}}).get("privacyStatus") != "public":
+                continue
+            st = v.get("statistics", {{}})
+            videos.append({{
+                "id": v["id"],
+                "ytChannel": alias or "yaolok",
+                "ytChannelId": ch["id"],
+                "title": v["snippet"].get("title", ""),
+                "publishedAt": v["snippet"].get("publishedAt", ""),
+                "categoryId": v["snippet"].get("categoryId", ""),
+                "durationIso": v["contentDetails"].get("duration", ""),
+                "apiViews": int(st.get("viewCount") or 0),
+                "likes": int(st.get("likeCount") or 0),
+                "comments": int(st.get("commentCount") or 0),
+            }})
+    return {{
         "id": ch["id"],
         "title": ch["snippet"].get("title", ""),
         "subscribers": int(ch["statistics"].get("subscriberCount") or 0),
         "apiViews": int(ch["statistics"].get("viewCount") or 0),
         "videoCount": int(ch["statistics"].get("videoCount") or 0),
-    }},
-    "videos": videos,
+    }}, videos
+
+all_videos = []
+seen_ids = set()
+main_ch = None
+islamic_ch = None
+errors = []
+for alias in {json.dumps(channels_to_query)}:
+    try:
+        ch_info, ch_vids = fetch_channel(alias)
+        if alias == "islamic":
+            islamic_ch = ch_info
+        else:
+            main_ch = ch_info
+        for v in ch_vids:
+            if v["id"] not in seen_ids:
+                seen_ids.add(v["id"])
+                all_videos.append(v)
+    except Exception as exc:
+        if not alias:
+            raise
+        errors.append(f"{{alias}}: {{exc}}")
+
+merged_ch = dict(main_ch)
+if islamic_ch:
+    merged_ch["subscribers"] += islamic_ch["subscribers"]
+    merged_ch["apiViews"] += islamic_ch["apiViews"]
+    merged_ch["videoCount"] += islamic_ch["videoCount"]
+    merged_ch["islamicChannel"] = islamic_ch
+if errors:
+    merged_ch["warnings"] = errors
+
+print(json.dumps({{
+    "ok": True,
+    "channel": merged_ch,
+    "videos": all_videos,
 }}, ensure_ascii=False))
 """
     env = {**os.environ, "HOME": "/home/dev"}
@@ -638,7 +679,7 @@ def finalize_metrics_and_deltas(
             v["deltaLikes"] = int(v.get("likes") or 0)
 
     prev_ch = prev_snap.get("channel") if isinstance(prev_snap, dict) and isinstance(prev_snap.get("channel"), dict) else {}
-    return {
+    out_totals = {
         "totalViews": total_views,
         "totalLikes": total_likes,
         "subscribers": subs,
@@ -647,6 +688,9 @@ def finalize_metrics_and_deltas(
         "deltaSubs": subs - int(prev_ch.get("subscribers") or 0) if prev_snap else subs,
         "hasPriorSnapshot": prev_snap is not None,
     }
+    if isinstance(channel.get("islamicChannel"), dict):
+        out_totals["islamicChannel"] = channel["islamicChannel"]
+    return out_totals
 
 
 def _compute_empirical_baseline(videos: list[dict[str, Any]]) -> dict[str, Any]:
@@ -1018,6 +1062,12 @@ def format_telegram_report(
         f"👍 <b>ไลก์รวม:</b> {channel_totals['totalLikes']:,} · "
         f"<b>ผู้ติดตาม:</b> {channel_totals['subscribers']:,} ({ds_sign})",
     ]
+    islamic_ch = channel_totals.get("islamicChannel")
+    if isinstance(islamic_ch, dict):
+        lines.append(
+            f"🌙 <b>ใจที่สงบเมื่อรำลึก:</b> วิว {int(islamic_ch.get('apiViews') or 0):,} · "
+            f"ผู้ติดตาม {int(islamic_ch.get('subscribers') or 0):,} · {int(islamic_ch.get('videoCount') or 0)} คลิป"
+        )
     if fb_summary and fb_summary.get("attempted"):
         if fb_summary.get("videos"):
             lines.append(

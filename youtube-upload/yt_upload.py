@@ -29,6 +29,46 @@ def _resolve_token_file(channel: str | None = None) -> Path:
     return CFG / f"youtube_token_{safe}.json"
 
 
+def _run_oauth_local_server(flow, port: int, success_message: str):
+    """Run localhost OAuth callback server, ignoring spurious preconnect/favicon requests."""
+    import wsgiref.simple_server
+    import wsgiref.util
+
+    captured = {"uri": None}
+
+    class _ReusableServer(wsgiref.simple_server.WSGIServer):
+        allow_reuse_address = True
+
+    class _QuietHandler(wsgiref.simple_server.WSGIRequestHandler):
+        def log_message(self, format, *args):
+            pass
+
+    def _app(environ, start_response):
+        uri = wsgiref.util.request_uri(environ)
+        if "code=" in uri or "error=" in uri:
+            captured["uri"] = uri
+            start_response("200 OK", [("Content-Type", "text/html; charset=utf-8")])
+            body = f"<html><body style='font-family:sans-serif;padding:24px'><h2>{success_message}</h2></body></html>"
+            return [body.encode("utf-8")]
+        start_response("204 No Content", [])
+        return [b""]
+
+    httpd = wsgiref.simple_server.make_server(
+        "127.0.0.1", port, _app, server_class=_ReusableServer, handler_class=_QuietHandler
+    )
+    try:
+        flow.redirect_uri = f"http://localhost:{httpd.server_port}/"
+        auth_url, _ = flow.authorization_url(access_type="offline", prompt="consent")
+        print(f"OPEN THIS URL: {auth_url}", flush=True)
+        while captured["uri"] is None:
+            httpd.handle_request()
+        auth_resp = captured["uri"].replace("http://", "https://", 1)
+        flow.fetch_token(authorization_response=auth_resp)
+    finally:
+        httpd.server_close()
+    return flow.credentials
+
+
 def creds(interactive=False, channel: str | None = None):
     from google.auth.transport.requests import Request
     from google.oauth2.credentials import Credentials
@@ -46,9 +86,7 @@ def creds(interactive=False, channel: str | None = None):
     elif interactive:
         from google_auth_oauthlib.flow import InstalledAppFlow
         flow = InstalledAppFlow.from_client_secrets_file(str(SECRET), SCOPES)
-        c = flow.run_local_server(port=PORT, open_browser=False, access_type="offline", prompt="consent",
-                                  authorization_prompt_message="OPEN THIS URL: {url}",
-                                  success_message="เชื่อมต่อ YouTube สำเร็จ ปิดหน้านี้ได้เลย")
+        c = _run_oauth_local_server(flow, PORT, "เชื่อมต่อ YouTube สำเร็จ ปิดหน้านี้ได้เลย")
     else:
         ch_flag = f" --channel {channel}" if channel else ""
         sys.exit(f"not authorised yet ({token_file.name}): run `yt-upload auth{ch_flag}`")

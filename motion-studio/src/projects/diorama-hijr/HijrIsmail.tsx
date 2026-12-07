@@ -265,12 +265,12 @@ const S2: Builder = (lf, dur, cs, frame, fps) => {
     pawns: [{ key: 'scale-man', pos: [K_W / 2 + 40, -K_D / 2 - 30, 0], size: 36, color: DIO.pawnDark, opacity: clamp01((lf - cueF(cs, 4, dur * 0.6)) / 8) }],
     debris: { count: 22, seed: 'old', radius: 520, zMin: 120, zMax: 520, size: 12, color: DIO.stone, opacity: 0.85 },
     overlays: [
-      { kind: 'tag', at: [K_W / 2 + 40, -K_D / 2 - 30, 64], text: 'สูงราวตัวคน', appear: cueF(cs, 4, dur * 0.6), size: 34, dy: -24 },
+      { kind: 'dim', from: [K_W / 2 + 40, -K_D / 2 - 30, 0], to: [K_W / 2 + 40, -K_D / 2 - 30, OLD_H], text: 'สูงราวตัวคน', appear: cueF(cs, 4, dur * 0.6), color: DIO.red },
       { kind: 'tag', at: [(OLD_LEFT + K_W / 2) / 2, 0, OLD_H + 70], text: 'ไม่มีหลังคา', appear: cueF(cs, 5, dur * 0.8), tone: 'gold', size: 42 },
     ],
     camKeys: [
-      { at: 0, yaw: 20, pitch: 48, zoom: 0.95, target: [-30, 0, 30] },
-      { at: dur, yaw: 40, pitch: 40, zoom: 1.22, target: [-40, 0, 20] },
+      { at: 0, yaw: 20, pitch: 48, zoom: 1.25, target: [-30, 0, 30] },
+      { at: dur, yaw: 40, pitch: 40, zoom: 1.7, target: [-40, 0, 20] },
     ],
   };
 };
@@ -291,20 +291,76 @@ const S3: Builder = (lf, dur, cs, frame, fps) => {
     solids.push(kaaba('k-brick', { leftX: OLD_LEFT, side: 'brick', build: up * 0.55, courses: true }));
   }
   const shake = lf > crackAt && lf < demolishAt ? Math.sin(lf * 2.3) * 2.5 : 0;
+  // flash flood: a thin water sheet surges in around the old walls, then drains away
+  const flood = easeOutCubic(prog(lf, crackAt, 14)) * (1 - easeInOutCubic(prog(lf, demolishAt - 6, 26)));
+  if (flood > 0.02) {
+    solids.unshift(box('flood', -30, 0, 620, 520, 9 * flood, { color: '#86AEBF', opacity: 0.5 * flood, side: 'plain' }, {}));
+  }
   return {
     ground: SAND_GROUND,
     solids,
     pawns: [],
     debris: { count: 30, seed: 'reb', radius: 480, zMin: 80, zMax: 460, size: 11, color: DIO.brick, opacity: 0.9 },
     overlays: [
+      { kind: 'tag', at: [OLD_LEFT - 60, -K_D / 2 - 40, 30], text: 'น้ำหลาก 🌊 กำแพงร้าว', appear: crackAt + 2, tone: 'red', size: 36, dy: -40, until: demolishAt + 8 },
       { kind: 'pin', at: [K_W / 2, -K_D / 2, 150], text: 'ทรัพย์บริสุทธิ์ ✓', appear: cueF(cs, 4, dur * 0.45), side: 'right', dx: -40, dy: -170 },
       { kind: 'tag', at: [OLD_LEFT - 150, -K_D / 2, 260], text: '✕ ดอกเบี้ย', appear: cueF(cs, 5, dur * 0.65), tone: 'red', size: 36 },
       { kind: 'tag', at: [OLD_LEFT - 150, -K_D / 2, 170], text: '✕ การกดขี่', appear: cueF(cs, 7, dur * 0.82), tone: 'red', size: 36 },
     ],
     camKeys: [
-      { at: 0, yaw: 40 + shake, pitch: 40, zoom: 1.2, target: [-40, 0, 20] },
-      { at: dur * 0.45, yaw: 32, pitch: 36, zoom: 1.15, target: [-50, 0, 70] },
-      { at: dur, yaw: 26, pitch: 34, zoom: 1.08, target: [-60, 0, 90] },
+      { at: 0, yaw: 40 + shake, pitch: 40, zoom: 1.55, target: [-40, 0, 20] },
+      { at: dur * 0.45, yaw: 32, pitch: 36, zoom: 1.4, target: [-50, 0, 70] },
+      { at: dur, yaw: 24, pitch: 30, zoom: 1.2, target: [0, -60, 110] },
+    ],
+  };
+};
+
+const S3B: Builder = (lf, dur, cs) => {
+  const doorAt = cueF(cs, 0, 6);
+  const stairAt = cueF(cs, 1, dur * 0.2);
+  const roofAt = cueF(cs, 2, dur * 0.45);
+  const chooseAt = cueF(cs, 4, dur * 0.7);
+  const DOOR_Y = -K_D / 2;
+  const DOOR_X = 40;
+  const DOOR_LIFT = 70;
+  const door = easeOutBack(prog(lf, doorAt, 16));
+  const stairs = easeOutCubic(prog(lf, stairAt, 18));
+  const roof = easeOutCubic(prog(lf, roofAt, 20));
+  const solids: Solid[] = [kaaba('k-brick', { leftX: K_LEFT, side: 'brick', courses: true })];
+  solids.push(
+    box('door', DOOR_X, DOOR_Y - 2, 54, 4, 92 * door, { color: DIO.gold, stroke: DIO.goldDeep, emphasis: door > 0.5 ? 0.6 : 0 }, { lift: DOOR_LIFT, build: door > 0.02 ? 1 : 0 }),
+  );
+  // 4-step stair up to the raised door
+  for (let i = 0; i < 4; i++) {
+    const s = clamp01(stairs * 4 - (3 - i) * 0.6);
+    if (s > 0.02) {
+      solids.push(
+        box(`stair-${i}`, DOOR_X, DOOR_Y - 12 - (3 - i) * 14, 60, 14, (DOOR_LIFT / 4) * (i + 1) * s, { color: DIO.marble, side: 'marble' }, {}),
+      );
+    }
+  }
+  if (roof > 0.01) {
+    solids.push(box('roof', 0, 0, K_W + 8, K_D + 8, 8, { color: '#6B5B47', top: 'roof', topColor: '#7A6850' }, { lift: K_H + (1 - roof) * 120 }));
+  }
+  return {
+    ground: SAND_GROUND,
+    solids,
+    pawns: [
+      { key: 'in-ok', pos: [DOOR_X + 90, DOOR_Y - 90, 0], size: 32, color: DIO.pawnLight, opacity: clamp01((lf - chooseAt) / 8) },
+      { key: 'out-no', pos: [DOOR_X - 110, DOOR_Y - 90, 0], size: 32, color: DIO.pawnDark, opacity: clamp01((lf - chooseAt) / 8) },
+    ],
+    debris: { count: 18, seed: 'door', radius: 480, zMin: 160, zMax: 520, size: 10, color: DIO.brick, opacity: 0.8 },
+    overlays: [
+      { kind: 'dim', from: [DOOR_X + 50, DOOR_Y - 8, 0], to: [DOOR_X + 50, DOOR_Y - 8, DOOR_LIFT], text: 'ประตูสูงจากพื้น', appear: doorAt + 14, color: DIO.red },
+      { kind: 'tag', at: [DOOR_X, DOOR_Y - 40, 4], text: 'บันได', appear: stairAt + 8, size: 32, dy: 40 },
+      { kind: 'tag', at: [0, 0, K_H + 60], text: 'หลังคา', appear: roofAt + 14, tone: 'gold', size: 38, dy: -30 },
+      { kind: 'mark', at: [DOOR_X + 90, DOOR_Y - 90, 70], mark: 'check', appear: chooseAt + 14, size: 64 },
+      { kind: 'mark', at: [DOOR_X - 110, DOOR_Y - 90, 70], mark: 'x', appear: chooseAt + 26, size: 64 },
+    ],
+    camKeys: [
+      { at: 0, yaw: 24, pitch: 30, zoom: 1.2, target: [0, -60, 110] },
+      { at: dur * 0.6, yaw: 18, pitch: 26, zoom: 1.3, target: [20, -80, 90] },
+      { at: dur, yaw: 26, pitch: 34, zoom: 1.12, target: [-30, -20, 100] },
     ],
   };
 };
@@ -331,17 +387,18 @@ const S4: Builder = (lf, dur, cs) => {
       { kind: 'tag', at: [HIJR_CENTER[0] - 60, 0, HIJR_H + 30], text: 'กำแพงครึ่งวงกลม', appear: arcAt + 10, size: 34 },
     ],
     camKeys: [
-      { at: 0, yaw: 26, pitch: 34, zoom: 1.08, target: [-60, 0, 90] },
-      { at: dur * 0.5, yaw: 34, pitch: 44, zoom: 1.05, target: [-100, 0, 60] },
-      { at: dur, yaw: 40, pitch: 52, zoom: 1.08, target: [-130, 0, 30] },
+      { at: 0, yaw: 26, pitch: 34, zoom: 1.12, target: [-30, 0, 90] },
+      { at: dur * 0.5, yaw: 34, pitch: 44, zoom: 1.15, target: [-100, 0, 60] },
+      { at: dur, yaw: 40, pitch: 52, zoom: 1.12, target: [-130, 0, 30] },
     ],
   };
 };
 
 const S5: Builder = (lf, dur, cs, frame, fps) => {
   const nameAt = cueF(cs, 1, dur * 0.2);
-  const sixAt = cueF(cs, 2, dur * 0.4);
-  const partAt = cueF(cs, 4, dur * 0.75);
+  const openAt = cueF(cs, 2, dur * 0.3);
+  const sixAt = cueF(cs, 3, dur * 0.5);
+  const partAt = cueF(cs, 5, dur * 0.8);
   const kiswa = easeOutCubic(prog(lf, 0, 18));
   const slab = easeOutCubic(prog(lf, partAt, 16));
   return {
@@ -355,6 +412,8 @@ const S5: Builder = (lf, dur, cs, frame, fps) => {
     overlays: [
       { kind: 'tag', at: [HIJR_CENTER[0] - 150, -70, HIJR_H], text: 'ฮิจรฺอิสมาอีล', appear: nameAt, tone: 'gold', size: 50, dy: -50, until: partAt - 4 },
       { kind: 'dim', from: [K_LEFT - IBRAHIM_EXTRA, K_D / 2 - 10, 6], to: [K_LEFT, K_D / 2 - 10, 6], text: '≈ 3 ม. (6 ศอก)', appear: sixAt, color: DIO.red },
+      { kind: 'tag', at: [HIJR_CENTER[0] + 70 + Math.cos((HIJR_A0 * Math.PI) / 180) * 171, Math.sin((HIJR_A0 * Math.PI) / 180) * 171, HIJR_H], text: 'ทางเข้า', appear: openAt, size: 30, dy: -34, until: sixAt },
+      { kind: 'tag', at: [HIJR_CENTER[0] + 70 + Math.cos((HIJR_A1 * Math.PI) / 180) * 171, Math.sin((HIJR_A1 * Math.PI) / 180) * 171, HIJR_H], text: 'ทางเข้า', appear: openAt + 6, size: 30, dy: -34, until: sixAt },
       { kind: 'tag', at: [K_LEFT - IBRAHIM_EXTRA / 2, -K_D / 2 + 40, 4], text: 'ส่วนหนึ่งของกะอ์บะฮ์', appear: partAt + 6, size: 36, dy: 130 },
     ],
     camKeys: [
@@ -470,6 +529,7 @@ const BUILDERS: Record<string, Builder> = {
   s1_hook: S1,
   s2_old_kaaba: S2,
   s3_quraysh_rebuild: S3,
+  s3b_raised_door: S3B,
   s4_short_money: S4,
   s5_hijr_name: S5,
   s6_aisha: S6,

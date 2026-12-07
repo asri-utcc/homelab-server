@@ -16,6 +16,7 @@ import { BATCH_O } from './batchO';
 import { BATCH_P } from './batchP';
 import { BATCH_Q } from './batchQ';
 import { BATCH_R } from './batchR';
+import { BATCH_S } from './batchS';
 import { DATA_SHOT_LABELS, DATA_SHOTS } from './dataShots';
 import type { StyleDirectorDef } from './types';
 
@@ -67,6 +68,7 @@ function ensureInitialized(): Record<string, StyleDirectorDef> {
     BATCH_P,
     BATCH_Q,
     BATCH_R,
+    BATCH_S,
   ];
 
   const dataShots = DATA_SHOTS;

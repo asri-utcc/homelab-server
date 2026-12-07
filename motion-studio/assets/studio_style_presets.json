@@ -1794,6 +1794,51 @@
         },
         "promptHints": "เล่าเรื่องสไตล์ ดินสอสู่พิมพ์เขียว (Pencil to Blueprint) เน้นเผยขั้นตอนจากภาพสเก็ตช์สู่พิมพ์เขียวทางเทคนิค ใช้ภาษาที่กระชับ ชัดเจน และจังหวะภาพแบบ data-board"
       }
+    },
+    "look-47": {
+      "id": "look-47",
+      "num": 47,
+      "enName": "Diorama Explainer",
+      "thName": "ไดโอรามาเล่าเรื่อง",
+      "category": "ไดโอรามาเล่าเรื่อง",
+      "summary": "โลกจำลอง 3D จิ๋วบนกระดาษครีม วัตถุประกอบตัวจากบล็อก กล้องหมุนรอบ ป้ายวัดระยะและการ์ดซับไฮไลต์เหลือง",
+      "tokens": {
+        "family": "iso-3d",
+        "palette": {
+          "bg": "#EFE6D3",
+          "bgSecondary": "#E3D6BC",
+          "fg": "#3A3026",
+          "muted": "#7A6A55",
+          "accent": "#F2B630",
+          "accent2": "#3A3026",
+          "cardBg": "#FFFDF7",
+          "border": "#3A3026"
+        },
+        "subtitle": {
+          "mode": "card",
+          "accentColor": "#F2B630",
+          "theme": "light"
+        },
+        "typography": {
+          "fontFamily": "Noto Sans Thai, Kanit, sans-serif",
+          "titleWeight": 800,
+          "subtitleStyle": "card"
+        },
+        "motion": {
+          "springDamping": 14,
+          "springStiffness": 170,
+          "transitionType": "fade",
+          "parallaxStrength": 0.2,
+          "glowIntensity": 0
+        },
+        "background": {
+          "pattern": "paper",
+          "vignette": 0.25,
+          "grain": 0.06
+        },
+        "transition": "fade",
+        "promptHints": "เล่าเรื่องสไตล์ ไดโอรามาเล่าเรื่อง (Diorama Explainer) แบบคลิปอธิบายเชิงสารคดีสั้น: เปิดด้วยคำถามชวนสงสัย → 'มาเล่าตั้งแต่ต้น' → เล่าเหตุการณ์ทีละช็อตโดยให้วัตถุ 3D จิ๋วเปลี่ยนรูปตามเรื่อง (ประกอบ รื้อ ต่อเติม โปร่งใส วัดระยะ) → เฉลยจุดหักมุม → ข้อควรรู้/กฎ → ชวนแชร์ ซับไตเติลท่อนสั้น 1 ท่อน 1 คำไฮไลต์"
+      }
     }
   }
 }

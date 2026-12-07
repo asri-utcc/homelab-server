@@ -317,12 +317,12 @@ PYEOF
 
   *)
     cat << 'USAGE'
-motion-studio — Homelab Remotion + Thai TTS + 46-Style Motion Video Engine
+motion-studio — Homelab Remotion + Thai TTS + 47-Style Motion Video Engine
 
 Commands:
   doctor                                   Check dependencies, Chromium, Remotion, TTS, assets
   styles [--category X] [--search Y] [--id look-21]
-                                           Browse or search the 46-style visual catalog
+                                           Browse or search the 47-style visual catalog
   tts <script.json> -o <dir> [--voice gemini:Aoede|vachana:th_f_1|th-TH-PremwadeeNeural] [--style spiritual|documentary|explainer] [--model gemini-2.5-flash-preview-tts]
                                            Generate Thai voiceover + mastered audio + synced timeline.json + .srt
   credit [--check-alert]                   Show estimated Gemini API TTS credit balance (THB) & low-balance status

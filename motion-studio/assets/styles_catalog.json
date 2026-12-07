@@ -1508,5 +1508,37 @@
       "ฟอนต์ลายมือสำหรับป้าย หรือมีดินสอหรือมือวาดบนจอ"
     ],
     "prompt": "Make a 5-second, 9:16 animation (1080x1920, 30 fps) in Remotion. Open on off-white graph paper (#ECECE6, faint blue grid) with a graphite pencil line (#25262B) already sketching [YOUR OBJECT] large, in side view. Draw light construction lines first, then doubled, slightly wobbly outlines with overshooting ends, then a few hatch strokes. At about 1.7 seconds, blueprint blue (#1C4C8F) floods out from the drawing with an irregular wet edge and a darker tide line. Where the edge passes, each pencil line turns crisp white and springs straight, and construction lines become dash-dot centre lines. Then two or three dimension lines draw in with arrowheads, and their numbers tick up. Finally the label \" [YOUR 3-5 WORDS]\" rises in Barlow Semi Condensed caps above a thin rule. Keep it one drawing throughout, with no cuts or fades. Keep text inside x 110-970 and y 230-1430, and hold the end for 1.5 seconds."
+  },
+  {
+    "id": "look-47",
+    "num": 47,
+    "enName": "Diorama Explainer",
+    "thName": "ไดโอรามาเล่าเรื่อง",
+    "category": "ไดโอรามาเล่าเรื่อง",
+    "refFile": "diorama-explainer.md",
+    "summary": "โลกจำลอง 3D จิ๋วบนกระดาษครีม วัตถุประกอบตัวจากบล็อก กล้องหมุนรอบ ป้ายวัดระยะ และการ์ดซับไฮไลต์เหลือง",
+    "intro": "คลิปอธิบายแบบ 'โมเดลจำลองบนโต๊ะ' (ถอดแบบจากเพจ إزاي ده؟): วัตถุหลักชิ้นเดียวกลางลานกระดาษครีม ถูกประกอบ รื้อ ต่อเติม หรือทำให้โปร่งใสตามเนื้อเรื่อง กล้องหมุนรอบและซูมเข้าหาจุดที่กำลังพูดถึง ป้ายแคปซูลขาว เส้นวัดระยะแดง และเครื่องหมาย ✓/✕ อธิบายแทนกราฟิกแบน เหมาะกับประวัติศาสตร์ สถาปัตยกรรม ศาสนสถาน ข้อเท็จจริงที่มีตัวเลข/ขนาด และ 'ทำไมถึงเป็นแบบนี้'",
+    "visual": [
+      "ชุดสี: กระดาษ #EFE6D3 ลานพื้น #F1EADC เส้นหมึก #3A3026 หิน #BFAE92 ทราย #CDB896 ทองคิสวะฮ์ #D6A63C ไฮไลต์ #F2B630 แดงวัดระยะ #C0392B เขียวถูก #3E8E5A",
+      "มุมกล้อง: ออร์โธกราฟิก 3/4 (pitch 34–70°, yaw หมุนได้) วัตถุหลักกลางเฟรม y≈860–960 พื้นลานกระเบื้อง/ทราย วงแหวนเส้นจางบนพื้น",
+      "วัตถุ: ทรงกล่อง/ปริซึม/ทรงกระบอก ลงเงาแบบ lambert เส้นขอบหมึก 2px ผิวอิฐเป็นชั้น ผ้าคิสวะฮ์ดำแถบทอง กระเบื้อง ไม้ ไม่มีหน้าคน (คนเป็นหมากแคปซูลไร้หน้า)",
+      "ตัวอักษร: Noto Sans Thai ExtraBold 800 การ์ดซับไตเติลขาว (#FFFDF7) มุมโค้ง 26 คำสำคัญมีแถบมาร์กเกอร์เหลืองวิ่งจากซ้าย ป้ายแคปซูลขาวขอบหมึก 2.5px เงาแข็ง",
+      "เท็กซ์เจอร์: เกรนกระดาษ feTurbulence + วิกเนตต์ขอบสีน้ำตาลอ่อน บล็อกเล็กๆ ลอยรอบฉาก (ฝุ่นประวัติศาสตร์)"
+    ],
+    "motion": [
+      "วัตถุ 'ก่อร่าง' ทีละชั้น (อิฐขึ้นทีละแถว / ชิ้นส่วนซ้อนจากล่างขึ้นบน) หรือรื้อลงสู่พื้นพร้อมบล็อกลอยขึ้น",
+      "กล้องต่อเนื่องทั้งคลิป: ซีนถัดไปเริ่มจากมุมที่ซีนก่อนหน้าจบ (ไม่ตัดภาพ) ใช้ easeInOutCubic + ซูมแบบเรขาคณิต",
+      "ป้าย/เส้นวัด/✓✕ เด้งเข้า (easeOutBack) ตรงกับจังหวะคำที่พูด (ผูกกับ cue start ของซับไตเติล)",
+      "ช็อต x-ray: วัตถุโปร่งใสเส้นประ เพื่อโชว์ส่วนที่มองไม่เห็น/ฐานเดิม/โครงสร้างภายใน",
+      "เปลี่ยนยุคหรือเปลี่ยนโลกใช้ paper-flash สีกระดาษ 12 เฟรม ไม่ใช้ fade ดำ"
+    ],
+    "avoid": [
+      "แสงเรือง/neon/gradient ฉูดฉาด — โทนต้องเป็นกระดาษและหมึก",
+      "วัตถุหลายชิ้นแย่งกันเป็นพระเอก (1 ช็อต = 1 วัตถุหลัก)",
+      "ใบหน้ามนุษย์หรือการวาดท่านนบี ﷺ / เศาะหาบะฮ์ (ใช้หมากไร้หน้า หรือไม่มีคนเลย)",
+      "ข้อความยาวบนจอ — ซับ 1 ท่อนสั้น + ป้ายคำเดียว",
+      "ตัดภาพแข็งหรือเฟรมดำระหว่างซีน"
+    ],
+    "prompt": "Make a 9:16 (1080x1920, 30 fps) Remotion explainer in the 'miniature diorama on parchment' look. Background warm paper #EFE6D3 with fine grain and soft brown vignette, a tiled plaza floor. One hero object ([YOUR OBJECT]) in orthographic 3/4 view, flat lambert shading and 2px ink outlines, assembles course by course from floating blocks while the camera slowly orbits and pushes in. Explain with white pill tags with ink borders, red dashed dimension lines with tick ends and a value pill, and red ✕ / green ✓ marks that pop in exactly when the word is spoken. Captions are one short line in a white rounded card at the bottom with the key word on a yellow #F2B630 marker that wipes in from the left. No faces, no glow, no black frames — one continuous camera across scenes."
   }
 ]

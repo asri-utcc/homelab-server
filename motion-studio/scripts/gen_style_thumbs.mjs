@@ -72,7 +72,8 @@ const HERO_SHOT_BY_STYLE = {
   "look-43": "blue-sliced-title",
   "look-44": "riso-poster-title",
   "look-45": "swiss-manifesto-title",
-  "look-46": "blueprint-object-title"
+  "look-46": "blueprint-object-title",
+  "look-47": "diorama-build-title"
 };
 
 const FAMILY_LABELS = {

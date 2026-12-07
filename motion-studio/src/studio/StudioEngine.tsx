@@ -8,6 +8,7 @@ import {
   useVideoConfig,
 } from 'remotion';
 import { CornerWatermark } from '../components/CornerWatermark';
+import { DioramaCaption } from '../components/diorama/engine';
 import { SubtitleBar, SubtitleCue } from '../components/SubtitleBar';
 import { THAI_FONT_FAMILY, ThaiFontLoader } from '../components/ThaiFontLoader';
 import { StudioBackground } from './backgrounds';
@@ -417,7 +418,7 @@ const StudioKaraokeSubtitle: React.FC<{
 
 export const StudioEngine: React.FC<StudioProps> = (props) => {
   const frame = useCurrentFrame();
-  const { width, height } = useVideoConfig();
+  const { width, height, fps } = useVideoConfig();
   const baseTokens = resolveStyleTokens(props.style || DEFAULT_STUDIO_PROPS.style);
   const scenes: StudioScene[] =
     props.scenes && props.scenes.length > 0 ? props.scenes : DEFAULT_STUDIO_PROPS.scenes;
@@ -672,6 +673,9 @@ export const StudioEngine: React.FC<StudioProps> = (props) => {
       )}
       {activeTokens.subtitle.mode === 'karaoke' && (
         <StudioKaraokeSubtitle cues={mergedCues} tokens={activeTokens} />
+      )}
+      {activeTokens.subtitle.mode === 'card' && (
+        <DioramaCaption cues={mergedCues} frame={frame} fps={fps} bottom={SUBTITLE_BOTTOM_SAFE + 10} />
       )}
 
       {/* Layer 4: Standard Corner Watermark (top: 130, right: 48 Safe Zone) */}

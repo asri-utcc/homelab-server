@@ -1,6 +1,21 @@
 import React from 'react';
 import { Composition } from 'remotion';
 import {
+  ObsidianGuide,
+  ObsidianGuideProps,
+} from './projects/obsidian-guide/ObsidianGuide';
+import {
+  YaolokPopBumper,
+  YaolokNewsIdent,
+  JaisangobDawnReveal,
+  JaisangobMinimalGold,
+} from './projects/logo-bumpers/LogoBumpers';
+import {
+  BonusYaolokSky,
+  BonusJaisangobPeace,
+  BonusClipProps,
+} from './projects/bonus-clips/BonusClips';
+import {
   DEFAULT_SOLAR_PROPS,
   SolarPanelExplainer,
   SolarTimelineProps,
@@ -15,6 +30,11 @@ import {
   DhuhaBenefits,
   DhuhaBenefitsProps,
 } from './projects/dhuha-benefits/DhuhaBenefits';
+import {
+  FlatPatience,
+  FlatPatienceProps,
+  DEFAULT_FLAT_PATIENCE_PROPS,
+} from './projects/flat-patience/FlatPatience';
 import {
   CosmicPositivity,
   CosmicPositivityProps,
@@ -39,11 +59,20 @@ import {
   LastThirdNight,
 } from './projects/last-third-night/LastThirdNight';
 import {
+  DEFAULT_IBLIS_AWARENESS_PROPS,
+  IblisAwareness,
+} from './projects/iblis-awareness/IblisAwareness';
+import {
   DEFAULT_ROOT_CANAL_PROPS,
   RootCanalExplainer,
   RootCanalExplainerProps,
 } from './projects/root-canal/RootCanalExplainer';
 import { FX_SHOWCASE_FRAMES, FxShowcase } from './projects/fx-showcase/FxShowcase';
+import {
+  DEFAULT_HIJR_PROPS,
+  HijrIsmail,
+  HijrIsmailProps,
+} from './projects/diorama-hijr/HijrIsmail';
 import {
   DEFAULT_DUO_TALK_PROPS,
   DuoTalkProps,
@@ -99,6 +128,21 @@ export const RemotionRoot: React.FC = () => {
         defaultProps={DEFAULT_DHUHA_PROPS}
         calculateMetadata={({ props }: { props: DhuhaBenefitsProps }) => ({
           durationInFrames: Math.max(90, props.totalFrames || DEFAULT_DHUHA_PROPS.totalFrames),
+          fps: props.fps || 30,
+          width: 1080,
+          height: 1920,
+        })}
+      />
+      <Composition
+        id="FlatPatience"
+        component={FlatPatience}
+        durationInFrames={DEFAULT_FLAT_PATIENCE_PROPS.totalFrames}
+        fps={30}
+        width={1080}
+        height={1920}
+        defaultProps={DEFAULT_FLAT_PATIENCE_PROPS}
+        calculateMetadata={({ props }: { props: FlatPatienceProps }) => ({
+          durationInFrames: Math.max(90, props.totalFrames || DEFAULT_FLAT_PATIENCE_PROPS.totalFrames),
           fps: props.fps || 30,
           width: 1080,
           height: 1920,
@@ -168,6 +212,24 @@ export const RemotionRoot: React.FC = () => {
         })}
       />
       <Composition
+        id="IblisAwareness"
+        component={IblisAwareness}
+        durationInFrames={DEFAULT_IBLIS_AWARENESS_PROPS.totalFrames}
+        fps={30}
+        width={1080}
+        height={1920}
+        defaultProps={DEFAULT_IBLIS_AWARENESS_PROPS}
+        calculateMetadata={({ props }: { props: SacredStoryProps }) => ({
+          durationInFrames: Math.max(
+            90,
+            props.totalFrames || DEFAULT_IBLIS_AWARENESS_PROPS.totalFrames,
+          ),
+          fps: props.fps || 30,
+          width: 1080,
+          height: 1920,
+        })}
+      />
+      <Composition
         id="SacredStoryReel"
         component={SacredStoryReel}
         durationInFrames={DEFAULT_LAST_THIRD_PROPS.totalFrames}
@@ -204,6 +266,21 @@ export const RemotionRoot: React.FC = () => {
         })}
       />
       <Composition
+        id="DioramaHijrIsmail"
+        component={HijrIsmail as React.ComponentType<Partial<HijrIsmailProps> & Record<string, unknown>>}
+        durationInFrames={DEFAULT_HIJR_PROPS.totalFrames}
+        fps={30}
+        width={1080}
+        height={1920}
+        defaultProps={DEFAULT_HIJR_PROPS as Partial<HijrIsmailProps> & Record<string, unknown>}
+        calculateMetadata={({ props }: { props: Partial<HijrIsmailProps> & Record<string, unknown> }) => ({
+          durationInFrames: Math.max(90, props.totalFrames || DEFAULT_HIJR_PROPS.totalFrames),
+          fps: props.fps || 30,
+          width: 1080,
+          height: 1920,
+        })}
+      />
+      <Composition
         id="FxShowcase"
         component={FxShowcase}
         durationInFrames={FX_SHOWCASE_FRAMES}
@@ -221,6 +298,99 @@ export const RemotionRoot: React.FC = () => {
         defaultProps={DEFAULT_DUO_TALK_PROPS as DuoTalkProps & Record<string, unknown>}
         calculateMetadata={({ props }: { props: DuoTalkProps & Record<string, unknown> }) => ({
           durationInFrames: Math.max(90, props.totalFrames || DEFAULT_DUO_TALK_PROPS.totalFrames),
+          fps: props.fps || 30,
+          width: 1080,
+          height: 1920,
+        })}
+      />
+      <Composition
+        id="ObsidianGuide"
+        component={ObsidianGuide as React.ComponentType<ObsidianGuideProps & Record<string, unknown>>}
+        durationInFrames={850}
+        fps={30}
+        width={1080}
+        height={1920}
+        defaultProps={{ totalFrames: 850, fps: 30, scenes: [] } as ObsidianGuideProps & Record<string, unknown>}
+        calculateMetadata={({ props }: { props: ObsidianGuideProps & Record<string, unknown> }) => ({
+          durationInFrames: Math.max(90, props.totalFrames || 850),
+          fps: props.fps || 30,
+          width: 1080,
+          height: 1920,
+        })}
+      />
+      <Composition
+        id="YaolokPopBumper"
+        component={YaolokPopBumper}
+        durationInFrames={90}
+        fps={30}
+        width={1080}
+        height={1920}
+      />
+      <Composition
+        id="YaolokNewsIdent"
+        component={YaolokNewsIdent}
+        durationInFrames={105}
+        fps={30}
+        width={1920}
+        height={1080}
+      />
+      <Composition
+        id="YaolokNewsIdentVertical"
+        component={YaolokNewsIdent}
+        durationInFrames={105}
+        fps={30}
+        width={1080}
+        height={1920}
+      />
+      <Composition
+        id="JaisangobDawnReveal"
+        component={JaisangobDawnReveal}
+        durationInFrames={120}
+        fps={30}
+        width={1080}
+        height={1920}
+      />
+      <Composition
+        id="JaisangobMinimalGold"
+        component={JaisangobMinimalGold}
+        durationInFrames={90}
+        fps={30}
+        width={1920}
+        height={1080}
+      />
+      <Composition
+        id="JaisangobMinimalGoldVertical"
+        component={JaisangobMinimalGold}
+        durationInFrames={90}
+        fps={30}
+        width={1080}
+        height={1920}
+      />
+      <Composition
+        id="BonusYaolokSky"
+        component={BonusYaolokSky as React.FC<BonusClipProps & Record<string, unknown>>}
+        durationInFrames={980}
+        fps={30}
+        width={1080}
+        height={1920}
+        defaultProps={{ totalFrames: 980, fps: 30, scenes: [] } as BonusClipProps & Record<string, unknown>}
+        calculateMetadata={({ props }: { props: BonusClipProps & Record<string, unknown> }) => ({
+          durationInFrames: Math.max(90, props.totalFrames || 980),
+          fps: props.fps || 30,
+          width: 1080,
+          height: 1920,
+        })}
+      />
+      <Composition
+        id="BonusJaisangobPeace"
+        component={BonusJaisangobPeace as React.FC<BonusClipProps & Record<string, unknown>>}
+        durationInFrames={980}
+        fps={30}
+        width={1080}
+        height={1920}
+        defaultProps={{ totalFrames: 980, fps: 30, scenes: [] } as BonusClipProps & Record<string, unknown>}
+        calculateMetadata={({ props }: { props: BonusClipProps & Record<string, unknown> }) => ({
+          durationInFrames: Math.max(90, props.totalFrames || 980),
           fps: props.fps || 30,
           width: 1080,
           height: 1920,

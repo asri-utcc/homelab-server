@@ -328,6 +328,30 @@ STYLE_DIRECTOR_SHOTS: dict[str, dict[str, str]] = {
         "blueprint-dimension-stat": "แบบพิมพ์เขียวที่แสดงตัวเลขสถิติหลักเป็นค่าระยะวัดขนาดใหญ่พร้อมหน่วยและลูกศรวัดระยะแบบวิศวกรรม",
         "blueprint-sketch-vs-spec": "ภาพวาดเดียวแบ่งด้วยแนวขอบหมึกเปียก ฝั่งซ้ายเป็นสเก็ตช์ดินสอ ฝั่งขวาเป็นแบบพิมพ์เขียว สำหรับเปรียบเทียบหรือคำคม",
     },
+    "look-47": {
+        "diorama-build-title": "วัตถุ 3D จิ๋วชิ้นเดียวกลางลานกระดาษครีม ประกอบตัวจากบล็อกที่ลอยมา กล้องหมุนรอบช้าๆ พร้อมการ์ดหัวข้อขาวไฮไลต์คำสำคัญสีเหลือง (ซีนเปิด/แนะนำเรื่อง)",
+        "diorama-steps-stack": "แท่นบล็อกขั้นบันไดสูงขึ้นทีละขั้น สูงสุด 4 ขั้น พร้อมหมุดป้ายชื่อขั้นตอนและตัวหมากสีแดงกระโดดขึ้นทีละขั้น (ใช้กับ steps/bullets)",
+        "diorama-measure-stat": "วัตถุหลักคู่กับแท่งสีเหลืองที่โตตามตัวเลข มีเส้นวัดระยะสีแดงและป้ายตัวเลขนับขึ้น (ใช้กับ stat)",
+        "diorama-compare-twin": "ไดโอรามาสองชุดซ้าย-ขวา ฝั่งที่แพ้เป็นภาพโปร่งแบบเอกซเรย์ พร้อม ✓/✕ และป้ายชื่อแต่ละฝั่ง (ใช้กับ compare)",
+        "diorama-xray-reveal": "วัตถุกลายเป็นโปร่งใสเผยแกนสีทองข้างใน พร้อมหมุดป้ายประเด็นรอบตัว หรือคำคมบนการ์ด (ใช้กับ quote/สรุป)",
+    },
+}
+
+# look-47 Diorama Explainer: hero object vocabulary (synchronized with src/components/diorama/objects.tsx)
+DIORAMA_OBJECTS: dict[str, str] = {
+    "tower": "หอคอยบล็อกซ้อน (ค่าเริ่มต้น / แนวคิดทั่วไป)",
+    "building": "ตึกสำนักงาน (บริษัท องค์กร เมือง)",
+    "house": "บ้านหลังเล็ก (ครอบครัว ที่อยู่อาศัย)",
+    "mosque": "มัสยิดโดม + หออะซาน (ศาสนา ชุมชนมุสลิม)",
+    "kaaba": "กะอ์บะฮ์ผ้าคิสวะฮ์ดำแถบทอง (ฮัจญ์ อุมเราะฮ์ กิบลัต)",
+    "coins": "กองเหรียญทอง (เงิน การลงทุน ราคา)",
+    "server": "ตู้เซิร์ฟเวอร์ (ข้อมูล AI ไอที)",
+    "phone": "สมาร์ตโฟน (แอป โซเชียล)",
+    "tree": "ต้นไม้ (ธรรมชาติ การเติบโต)",
+    "pyramid": "พีระมิดขั้นบันได (ประวัติศาสตร์ ลำดับชั้น)",
+    "factory": "โรงงาน + ปล่องควัน (อุตสาหกรรม การผลิต)",
+    "books": "กองหนังสือ (ความรู้ การเรียน)",
+    "bridge": "สะพาน (การเชื่อมต่อ การเดินทาง)",
 }
 
 
@@ -369,6 +393,9 @@ def sanitize_direction(raw: Any, style_id: str | None = None) -> dict[str, Any] 
     env = str(raw.get("env") or "").strip().lower()
     if env in ("indoor", "outdoor"):
         out["env"] = env
+    obj = str(raw.get("object") or "").strip().lower()
+    if sid == "look-47" and obj in DIORAMA_OBJECTS:
+        out["object"] = obj
     action = str(raw.get("action") or "").strip()
     if action:
         out["action"] = action[:160]
@@ -1546,6 +1573,14 @@ def build_direction_rules(scene_count: int, style_id: str | None = None) -> str:
             "- ซีนที่มี stat/steps/compare/bullets/quote ให้พิจารณา data-* ที่ตรงชนิดหรือช็อตเฉพาะสไตล์ที่สื่อเนื้อหานั้น\n"
             "- ซีนแรกและซีนสุดท้ายให้ใช้ช็อตเฉพาะสไตล์\n"
             "- action ต้องบรรยายภาพที่ไม่ซ้ำกับซีนอื่น\n"
+            + (
+                "- สไตล์ไดโอรามา: ใส่ \"object\" ใน direction เพื่อเลือกวัตถุ 3D หลักของซีน "
+                '(เช่น {"shot": "diorama-build-title", "object": "kaaba", "action": "..."}) เลือกจาก:\n'
+                + "\n".join(f"  - {k}: {v}" for k, v in DIORAMA_OBJECTS.items())
+                + "\n- เลือกวัตถุที่สื่อเรื่องของซีนนั้นจริงๆ ใช้วัตถุเดิมต่อเนื่องได้ถ้าเล่าเรื่องเดียวกัน\n"
+                if sid == "look-47"
+                else ""
+            )
         )
 
     return (

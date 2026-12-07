@@ -41,7 +41,7 @@ export type TransitionType =
   | 'spring'
   | 'cut';
 
-export type SubtitleMode = 'floating' | 'bar' | 'karaoke' | 'none';
+export type SubtitleMode = 'floating' | 'bar' | 'karaoke' | 'card' | 'none';
 
 export interface StylePalette {
   bg: string;
@@ -461,7 +461,7 @@ function mapPatternToBgTreatment(pattern: string | undefined, isLight: boolean, 
 
 function mapSubtitleMode(raw?: StyleTokens): SubtitleMode {
   const direct = raw?.subtitle?.mode;
-  if (direct === 'floating' || direct === 'bar' || direct === 'karaoke' || direct === 'none') {
+  if (direct === 'floating' || direct === 'bar' || direct === 'karaoke' || direct === 'card' || direct === 'none') {
     return direct;
   }
   switch (raw?.typography?.subtitleStyle) {
@@ -472,6 +472,8 @@ function mapSubtitleMode(raw?: StyleTokens): SubtitleMode {
       return 'bar';
     case 'karaoke':
       return 'karaoke';
+    case 'card':
+      return 'card';
     case 'none':
       return 'none';
     default:

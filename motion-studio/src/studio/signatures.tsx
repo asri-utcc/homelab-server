@@ -1,4 +1,6 @@
 import React from 'react';
+import { DioramaScene, cameraAt } from '../components/diorama/engine';
+import { heroObject } from '../components/diorama/objects';
 import { AbsoluteFill, interpolate } from 'remotion';
 import { IsoBox, IsoShadow, isoProject } from '../components/IsometricPrimitives';
 import { THAI_FONT_FAMILY } from '../components/ThaiFontLoader';
@@ -102,6 +104,7 @@ export const SIGNATURE_PLACEMENTS: Record<string, SignaturePlacement> = {
   'look-44': 'hero',
   'look-45': 'hero',
   'look-46': 'hero',
+  'look-47': 'under',
 };
 
 /**
@@ -154,6 +157,7 @@ export const HERO_STYLE_ACCENTS: Record<string, { accent: string; accent2: strin
   'look-44': { accent: '#FF48B0', accent2: '#60A5FA' },
   'look-45': { accent: '#F03820', accent2: '#F0F0E8' },
   'look-46': { accent: '#60A5FA', accent2: '#EEF4FB' },
+  'look-47': { accent: '#F2B630', accent2: '#3A3026' },
 };
 
 export function hasHeroSignature(styleId?: string): boolean {
@@ -5561,8 +5565,30 @@ const SigLook46PencilBlueprint: SignatureComponent = ({ frame, width, height }) 
   );
 };
 
+/** look-47: Diorama Explainer — miniature block tower assembling on a parchment plaza */
+const SigLook47Diorama: SignatureComponent = ({ frame, width, height }) => {
+  const loop = frame % 180;
+  const build = Math.min(1, loop / 90);
+  const cam = cameraAt(loop, [
+    { at: 0, yaw: 10, pitch: 48, zoom: 0.8, target: [0, 0, 90] },
+    { at: 180, yaw: 50, pitch: 36, zoom: 1.05, target: [0, 0, 90] },
+  ], { yaw: 30, pitch: 38, zoom: 1, target: [0, 0, 90], cx: width / 2, cy: height * 0.5 });
+  return (
+    <DioramaScene
+      width={width}
+      height={height}
+      frame={frame}
+      fps={30}
+      camera={cam}
+      solids={heroObject('tower', { build })}
+      ground={{ tile: 46, extent: 2200, plazaColor: '#F1EADC' }}
+      debris={{ count: 20, seed: 'sig47', radius: 480, zMin: 160, zMax: 520 }}
+    />
+  );
+};
+
 // ============================================================================
-// REGISTRY OF ALL 46 STYLE SIGNATURES
+// REGISTRY OF ALL 47 STYLE SIGNATURES
 // ============================================================================
 
 export const SIGNATURES: Record<string, SignatureComponent> = {
@@ -5612,6 +5638,7 @@ export const SIGNATURES: Record<string, SignatureComponent> = {
   'look-44': SigLook44Risograph,
   'look-45': SigLook45SwissGrid,
   'look-46': SigLook46PencilBlueprint,
+  'look-47': SigLook47Diorama,
 };
 
 export function getSignaturePlacement(styleId: string): SignaturePlacement {

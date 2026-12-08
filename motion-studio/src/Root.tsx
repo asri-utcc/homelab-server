@@ -74,6 +74,11 @@ import {
   HijrIsmailProps,
 } from './projects/diorama-hijr/HijrIsmail';
 import {
+  DEFAULT_QUAKE_PROPS,
+  QuakeTower,
+  QuakeTowerProps,
+} from './projects/diorama-quake/QuakeTower';
+import {
   DEFAULT_DUO_TALK_PROPS,
   DuoTalkProps,
   DuoTalkShowcase,
@@ -260,6 +265,21 @@ export const RemotionRoot: React.FC = () => {
             90,
             props.totalFrames || DEFAULT_ROOT_CANAL_PROPS.totalFrames,
           ),
+          fps: props.fps || 30,
+          width: 1080,
+          height: 1920,
+        })}
+      />
+      <Composition
+        id="DioramaQuakeTower"
+        component={QuakeTower as React.ComponentType<Partial<QuakeTowerProps> & Record<string, unknown>>}
+        durationInFrames={DEFAULT_QUAKE_PROPS.totalFrames}
+        fps={30}
+        width={1080}
+        height={1920}
+        defaultProps={DEFAULT_QUAKE_PROPS as Partial<QuakeTowerProps> & Record<string, unknown>}
+        calculateMetadata={({ props }: { props: Partial<QuakeTowerProps> & Record<string, unknown> }) => ({
+          durationInFrames: Math.max(90, props.totalFrames || DEFAULT_QUAKE_PROPS.totalFrames),
           fps: props.fps || 30,
           width: 1080,
           height: 1920,

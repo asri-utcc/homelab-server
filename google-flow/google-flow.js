@@ -3,6 +3,7 @@
 
 const sel = require('./lib/flow-selectors');
 const driver = require('./lib/flow-driver');
+const video = require('./lib/flow-video');
 
 process.stdout.on('error', (err) => {
   if (err && err.code === 'EPIPE') process.exit(0);
@@ -16,11 +17,19 @@ const VALUE_FLAGS = new Set([
   'out', 'o',
   'project-url',
   'timeout',
+  'ref',
+  'first-frame',
+  'last-frame',
+  'duration',
+  'resolution',
+  'max-credits',
+  'index',
 ]);
 
 const BOOLEAN_FLAGS = new Set([
   'all',
   'debug-shot',
+  'dry-run',
   'compact',
   'help', 'h',
 ]);
@@ -111,12 +120,44 @@ function applyFlag(opts, key, val) {
       break;
     case 'timeout': {
       const ms = Number(val);
-      if (!Number.isFinite(ms) || ms < 1000 || ms > 600000) {
-        throw new Error(`Invalid --timeout "${val}" (expected 1000..600000 ms)`);
+      if (!Number.isFinite(ms) || ms < 1000 || ms > 3600000) {
+        throw new Error(`Invalid --timeout "${val}" (expected 1000..3600000 ms)`);
       }
       opts.timeoutMs = Math.floor(ms);
       break;
     }
+    case 'ref':
+      (opts.refs = opts.refs || []).push(String(val).trim());
+      break;
+    case 'first-frame':
+      opts.firstFrame = String(val).trim();
+      break;
+    case 'last-frame':
+      opts.lastFrame = String(val).trim();
+      break;
+    case 'duration': {
+      const n = Number(val);
+      if (!Number.isInteger(n) || n < 3 || n > 15) {
+        throw new Error(`Invalid --duration "${val}" (expected integer 3..15 seconds)`);
+      }
+      opts.duration = n;
+      break;
+    }
+    case 'resolution':
+      opts.resolution = String(val).trim().toLowerCase();
+      break;
+    case 'max-credits': {
+      const n = Number(val);
+      if (!Number.isFinite(n) || n < 0) throw new Error(`Invalid --max-credits "${val}"`);
+      opts.maxCredits = n;
+      break;
+    }
+    case 'index':
+      opts.index = Math.max(0, Math.floor(Number(val)) || 0);
+      break;
+    case 'dry-run':
+      opts.dryRun = true;
+      break;
     case 'all':
       opts.all = true;
       break;
@@ -150,6 +191,17 @@ Usage:
       Generate image(s) on Google Flow and save full-resolution file(s) to
       ${sel.DEFAULT_OUTPUT_DIR}/
 
+  google-flow video "<prompt>" [video options]    (alias: vid)
+      Generate a video (Omni 1.2 Flash by default, Agent OFF) and save .mp4 to
+      ${video.DEFAULT_VIDEO_DIR}/
+      Real generation REQUIRES --max-credits; always run --dry-run first.
+
+  google-flow video-download --project-url <url> [--index n] [--count n | --all] [-o <path>]
+      Download existing videos from a project (never generates, 0 credits).
+
+  google-flow credits [--project-url <url>]
+      Show plan, remaining Google Flow credits and reset date.
+
   google-flow inspect [--session <bv_sess>] [--project-url <url>] [-o <shot.png>] [--compact]
       Dump visible buttons, prompt inputs, image tiles, and capture a screenshot
       for recalibrating selectors if Google updates the Flow UI.
@@ -164,13 +216,27 @@ Options:
   -o, --out <path>       Custom output file or directory (allowed roots: /home/dev/.gemini, /home/dev/projects, /tmp)
   --project-url <url>    Reuse a specific Google Flow project URL (https://flow.google.com/project/<uuid>)
   --timeout <ms>         Generation timeout in milliseconds (default: ${driver.DEFAULT_TIMEOUT_MS})
+  --ref <img>            Reference image (repeatable). image: Nano Banana reference; video: Ingredients
   --debug-shot           Capture a debug screenshot after generation
+
+Video options:
+  --duration <3..15>     Clip length in seconds (default 8; 11-15s needs AI Plus/Pro/Ultra)
+  --resolution <360p|720p>  Default 720p (360p costs 1/3)
+  --aspect <16:9|9:16>   Default 9:16 (vertical TikTok/Shopee)
+  --count <1..4>         Outputs per generation (each output is charged; default 1)
+  --model <name>         Default "Omni 1.2 Flash" (or "Veo 3.1 - Lite": 4/6/8s only)
+  --first-frame <img>    Frames mode: start frame (instead of --ref)
+  --last-frame <img>     Frames mode: end frame
+  --max-credits <n>      Hard budget: abort (exit 4) if the live cost readout is higher
+  --dry-run              Configure everything, read live cost, screenshot — do NOT generate
+  --timeout <ms>         Wait for video (default 900000)
   --compact              Print single-line compact JSON
   -h, --help             Show this help message
 
 Exit codes:
   0  Success
   2  Login required, session paused, or manual handoff (OTP/CAPTCHA/TOS/Region)
+  4  Credit/verification guard tripped — nothing was generated
   1  Other error
 `;
 }
@@ -206,6 +272,17 @@ async function runCli(argv, deps = {}) {
     result = await drv.openLogin(opts, deps);
   } else if (cmd === 'inspect') {
     result = await drv.inspectFlow(opts, deps);
+  } else if (cmd === 'video' || cmd === 'vid') {
+    const prompt = rest.join(' ').trim();
+    if (!prompt) throw new Error('Usage: google-flow video "<prompt>" --duration 15 --max-credits 60 [options]');
+    const vdeps = { mods: deps.mods || drv.loadLabBrowserModules() };
+    result = await (deps.video || video).generateVideo(prompt, opts, vdeps);
+  } else if (cmd === 'video-download' || cmd === 'vdl') {
+    const vdeps = { mods: deps.mods || drv.loadLabBrowserModules() };
+    result = await (deps.video || video).downloadVideos(opts, vdeps);
+  } else if (cmd === 'credits') {
+    const vdeps = { mods: deps.mods || drv.loadLabBrowserModules() };
+    result = await (deps.video || video).checkCredits(opts, vdeps);
   } else if (cmd === 'generate' || cmd === 'gen' || cmd === 'image') {
     const prompt = rest.join(' ').trim();
     if (!prompt) {

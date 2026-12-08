@@ -402,6 +402,7 @@ test('Standalone mode generate ignores pre-existing image, downloads new image v
       click: async () => {},
       fill: async () => {},
       hover: async () => {},
+      innerText: async () => 'spark_off',
     }),
     filter: () => ({
       first: () => ({
@@ -449,6 +450,8 @@ test('Standalone mode generate ignores pre-existing image, downloads new image v
           ],
         };
       }
+      // flow-video helpers (overlay text / credit readout) call evaluate(fn) with no arg
+      if (typeof _fn === 'function' && expr === undefined) return 'การสร้างจะใช้ 0 เครดิต';
       return {};
     },
   };

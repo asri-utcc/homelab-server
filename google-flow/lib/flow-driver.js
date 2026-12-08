@@ -1340,6 +1340,22 @@ async function generateStandalone(prompt, opts, deps = {}) {
       await page.waitForTimeout(500);
     }
 
+    // 4b. Force standard prompt box in IMAGE mode and guard credits: a leftover
+    //     video mode from a previous run must never silently spend video credits.
+    const flowVideo = require('./flow-video');
+    const imgMode = await flowVideo.ensureImageMode(page);
+    const imgBudget = opts.maxCredits === undefined ? 0 : Number(opts.maxCredits);
+    if (imgMode.cost === null || imgMode.cost > imgBudget) {
+      return {
+        ok: false,
+        exitCode: flowVideo.EXIT_GUARD,
+        mode: 'standalone',
+        error: `Image generation would cost ${imgMode.cost === null ? 'an unreadable amount of' : imgMode.cost} credits ` +
+          `(budget ${imgBudget}); not generating. Pass --max-credits to allow paid image models.`,
+        settingsChip: imgMode.chip.raw,
+      };
+    }
+
     // 5. Optional: configure aspect ratio / model / count via settings trigger
     if (opts.aspect || opts.model || (opts.count && Number(opts.count) > 1)) {
       const settingsBtn = await findFirstVisibleLocator(page, sel.SELECTORS.settingsTriggerButton, 1500);
@@ -1380,6 +1396,16 @@ async function generateStandalone(prompt, opts, deps = {}) {
     // 6. Snapshot existing DOM image srcs BEFORE generating
     const beforeData = await evalExprInPage(page, EVAL_COLLECT_IMAGES_EXPR).catch(() => ({ images: [] }));
     const existingSrcs = new Set((beforeData.images || []).map((i) => i.src).filter(Boolean));
+
+    // 6b. Attach reference images (Nano Banana image-to-image / product cleanup).
+    //     Uploads appear as new project tiles + prompt chips, so re-snapshot afterwards
+    //     or the uploaded reference would be mistaken for a generated result.
+    if (opts.refs && opts.refs.length) {
+      await flowVideo.attachReferences(page, opts.refs);
+      await page.waitForTimeout(1500);
+      const afterRefs = await evalExprInPage(page, EVAL_COLLECT_IMAGES_EXPR).catch(() => ({ images: [] }));
+      (afterRefs.images || []).forEach((i) => { if (i.src) existingSrcs.add(i.src); });
+    }
 
     // 7. Enter prompt
     promptLoc = await findFirstVisibleLocator(page, sel.SELECTORS.promptTextbox, 3000);
@@ -1528,6 +1554,10 @@ async function inspectFlow(opts = {}, deps = {}) {
 async function generateImages(prompt, opts = {}, deps = {}) {
   if (!String(prompt || '').trim()) {
     return { ok: false, exitCode: 1, error: 'Prompt is required for generate' };
+  }
+  if (opts.session && opts.refs && opts.refs.length) {
+    // Reference upload is implemented for the standalone driver only.
+    return await generateStandalone(prompt, { ...opts, session: undefined }, deps);
   }
   if (opts.session) return await generateViaSession(prompt, opts, deps);
   return await generateStandalone(prompt, opts, deps);

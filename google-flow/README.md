@@ -1,4 +1,4 @@
-# google-flow — Homelab CLI for Google Flow AI Image Generation
+# google-flow — Homelab CLI for Google Flow AI Image & Video Generation
 
 เครื่องมือ CLI สำหรับสั่งสร้างภาพและดาวน์โหลดภาพความละเอียดเต็มจาก **Google Flow** (`https://labs.google/fx/tools/flow` -> `https://flow.google.com`) บน Homelab Server โดยใช้ Shared Auth ของ `lab-browser` (ไม่ต้องใช้ API Key ภายนอก และใช้ RAM **0 MB** ตอนไม่ได้เรียกใช้)
 
@@ -79,6 +79,24 @@
   ]
 }
 ```
+
+### 3b. สร้างวิดีโอ (`video`) — ใช้เครดิตจริง
+
+UI ปี ธ.ค. 2026: Flow มีแผง **Agent** — CLI จะปิด Agent แล้วใช้ช่องพรอมต์มาตรฐาน (deterministic)
+ตั้งค่า วิดีโอ → องค์ประกอบ/เฟรม → สัดส่วน → โมเดล → ความละเอียด → ความยาว (slider 3–15 วิ) → จำนวนเอาต์พุต
+แล้ว **อ่านป้าย settings chip + "การสร้างจะใช้ N เครดิต" กลับมาตรวจ** ก่อนกดสร้างเสมอ
+
+```bash
+google-flow credits                                   # ยอดเครดิต/แพ็กเกจ/วันรีเซ็ต
+google-flow video "<prompt>" --ref product.png --duration 15 --resolution 720p --aspect 9:16 --dry-run
+google-flow video "<prompt>" --ref product.png --duration 15 --resolution 720p --aspect 9:16 --max-credits 60
+google-flow video-download --project-url <url> [--index 0] [--all]   # ดาวน์โหลดซ้ำ ไม่เสียเครดิต
+```
+
+กลไกป้องกันเครดิต: `--max-credits` บังคับสำหรับการสร้างจริง · ค่าใน chip/ราคาไม่ตรง → exit 4 ไม่กดสร้าง ·
+lock file กันรันซ้อน · ไม่ retry อัตโนมัติ · sidecar `.json` บันทึกเครดิตก่อน/หลังทุกครั้ง
+ราคา Omni 1.2 Flash (AI Pro): 720p 3 เครดิต/วิ (วิที่ 11–15 = 6/วิ) → 15 วิ = 60, 360p = 1/3
+คู่มือขั้นตอนเต็ม (คลิปปัดตะกร้า): `skills/flow-video-ads/SKILL.md`
 
 ### 4. สำรวจ DOM ปัจจุบัน (`inspect`)
 ใช้เมื่อ Google ปรับหน้าเว็บในอนาคตเพื่อตรวจสอบปุ่ม/ช่องกรอก/การ์ดรูปภาพจริงพร้อมจับภาพหน้าจอ:

@@ -74,6 +74,13 @@ Options:
 - `--debug-shot`: Capture a debug screenshot after generation
 - `--compact`: Print single-line JSON
 
+### 3b. `video`, `video-download`, `credits` — Video Generation (paid credits!)
+For any video request (ad clips, คลิปปัดตะกร้า, Omni/Veo) **read and follow `/home/dev/.gemini/antigravity-cli/skills/flow-video-ads/SKILL.md`**.
+Mandatory: `credits` → `video ... --dry-run` (inspect `preflightScreenshot`) → `video ... --max-credits <dry-run cost>` once → `video-download` (free) if the download step failed. Never auto-retry paid generations.
+
+### 3c. `--ref <img>` for `generate` (Nano Banana reference / product cleanup, 0 credits)
+`generate` now forces the standard prompt box into **image** mode and aborts with exit `4` if the live cost readout is not `0` (pass `--max-credits` only for user-approved paid image models). `--ref` (repeatable) uploads reference images and attaches them to the prompt (standalone mode).
+
 ### 4. `inspect` — Dump Live DOM Selectors & Screenshot
 Use if Google updates the Flow UI and selectors need recalibration:
 ```bash
@@ -84,5 +91,6 @@ Use if Google updates the Flow UI and selectors need recalibration:
 - `0`: Success
 - `2`: Login required, Browser Vision session paused, or manual handoff (OTP/CAPTCHA/TOS/Region)
 - `1`: Other error (invalid args, timeout, missing UI element, etc.)
+- `4`: Credit/verification guard tripped — nothing was generated
 - Never print, log, or commit cookies/tokens from `/home/dev/.local/share/lab-browser/auth/shared.json`.
 - Output paths are restricted to `/home/dev/.gemini`, `/home/dev/projects`, and `/tmp`, and downloaded buffers are verified by magic bytes and dimensions (`>= 256px` or `>= 15 KB`, rejecting icons `< 64px`).

@@ -83,6 +83,12 @@ import {
   DuoTalkProps,
   DuoTalkShowcase,
 } from './projects/duo-talk/DuoTalkShowcase';
+import { SilhouetteGaitLab } from './projects/silhouette-thorn/GaitLab';
+import {
+  DEFAULT_THORN_PROPS,
+  ThornPath,
+  ThornPathProps,
+} from './projects/silhouette-thorn/ThornPath';
 
 type SolarCompProps = SolarTimelineProps & Record<string, unknown>;
 type StoryCompProps = StorytellingProps & Record<string, unknown>;
@@ -415,6 +421,29 @@ export const RemotionRoot: React.FC = () => {
           width: 1080,
           height: 1920,
         })}
+      />
+      <Composition
+        id="SilhouetteThornPath"
+        component={ThornPath as React.ComponentType<Partial<ThornPathProps> & Record<string, unknown>>}
+        durationInFrames={DEFAULT_THORN_PROPS.totalFrames}
+        fps={30}
+        width={1080}
+        height={1920}
+        defaultProps={DEFAULT_THORN_PROPS as Partial<ThornPathProps> & Record<string, unknown>}
+        calculateMetadata={({ props }: { props: Partial<ThornPathProps> & Record<string, unknown> }) => ({
+          durationInFrames: Math.max(90, props.totalFrames || DEFAULT_THORN_PROPS.totalFrames),
+          fps: props.fps || 30,
+          width: 1080,
+          height: 1920,
+        })}
+      />
+      <Composition
+        id="SilhouetteGaitLab"
+        component={SilhouetteGaitLab}
+        durationInFrames={300}
+        fps={30}
+        width={1080}
+        height={1920}
       />
     </>
   );

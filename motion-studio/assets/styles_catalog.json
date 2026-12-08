@@ -1540,5 +1540,34 @@
       "ตัดภาพแข็งหรือเฟรมดำระหว่างซีน"
     ],
     "prompt": "Make a 9:16 (1080x1920, 30 fps) Remotion explainer in the 'miniature diorama on parchment' look. Background warm paper #EFE6D3 with fine grain and soft brown vignette, a tiled plaza floor. One hero object ([YOUR OBJECT]) in orthographic 3/4 view, flat lambert shading and 2px ink outlines, assembles course by course from floating blocks while the camera slowly orbits and pushes in. Explain with white pill tags with ink borders, red dashed dimension lines with tick ends and a value pill, and red ✕ / green ✓ marks that pop in exactly when the word is spoken. Captions are one short line in a white rounded card at the bottom with the key word on a yellow #F2B630 marker that wipes in from the left. No faces, no glow, no black frames — one continuous camera across scenes."
+  },
+  {
+    "id": "look-48",
+    "num": 48,
+    "enName": "Silhouette Story",
+    "thName": "เรื่องเล่าตัวละครเงา",
+    "category": "เรื่องเล่าตัวละครเงา",
+    "refFile": "silhouette-story.md",
+    "summary": "คนเงาไร้หน้าหัวกลมขายาวเดินจริงในซอยเวกเตอร์โทนทองยามเย็น กล้องเงยขึ้นฟ้าโชว์หะดีษ แล้วก้มกลับลงสรุปบทเรียน",
+    "intro": "คลิปเล่าเรื่องสั้นในชีวิตประจำวันแบบรีล 'ชายผู้ถ่อมตน': ตัวละครเงาดำไร้หน้า หัวกลมใหญ่ ขายาว ขอบแสงครีม เดิน/ก้มเก็บ/ถือของด้วย rig วางแผนรอยเท้า (เท้าไม่ไถล ส้น-ปลายเท้า เริ่ม/หยุดนุ่ม) ในซอยไทย-มลายูเวกเตอร์แบน มีร้านชำ ต้นไม้ มัสยิด จากนั้นกล้องเงยขึ้นฟ้าแสดงหะดีษ (อาหรับ+คำแปลขึ้นทีละบรรทัด+แหล่งอ้างอิง) แล้วก้มลงยามมัฆริบเพื่อสรุปบทเรียนและปิดด้วยการ์ดเบลอ เหมาะกับคลิปข้อคิดอิสลาม มารยาท สังคม",
+    "visual": [
+      "ชุดสี: เงา #1D130F ข้างไกล #3D2B23 ขอบแสง #F7DFBA กำแพง #D9A679/#E2B688 กระเบื้องเขียว #2F8A80 หลังคา #A4513A ใบไม้ #557F42/#6B9A52/#88B366 พื้น #93694B→#5E412F โดม #3F8A5E ทอง #E2B553 คำสำคัญ #F5C76B",
+      "ตัวละคร: หัว ~22% ลำตัว ~35% ขา ~43% ของความสูง ไม่มีหน้า โต๊ป+หมวกขาว / ฮิญาบ+ชุดยาว / เด็กสะพายกระเป๋าสี เงาสัมผัสพื้นนุ่ม",
+      "ฉาก: โลกเดียวยาวต่อเนื่อง พารัลแลกซ์ ฟ้า/เมืองไกล/ฉากหลัก แสงทองจากซ้ายบน + god rays + ฝุ่นลอย + เกรนฟิล์ม",
+      "ตัวอักษร: Noto Sans Thai Bold ซับขาวกลางจอ y≈1300 เงานุ่ม คำสำคัญทอง ป้ายชื่อแคปซูลเข้มเหนือหัวตัวละคร ลายน้ำแบรนด์จางใต้ซับ"
+    ],
+    "motion": [
+      "เดินแบบ footstep-planned: K ก้าว + ก้าวปิด เท้าล็อกในโลก ส้นแตะ→เต็มเท้า→ยกส้น→ปลายเท้าดัน สะโพกยุบ-ยกตามระยะเอื้อม หัวหน่วง 2.5 เฟรม",
+      "แอ็กชัน: ก้มเก็บ (เข่างอ หลังเอน มือข้างไกลวางเข่า) ถือของ ก้มมอง เด็กวิ่งมีช่วงลอย เลี่ยงสิ่งกีดขวางโดยเปลี่ยนเลนลึก",
+      "กล้อง 2D ต่อเนื่อง (ซูม/แพน/เงยขึ้นฟ้า/ก้มลง) easeInOutCubic ซีนซ้อน 12 เฟรม ตัวละครเดียวกันข้ามซีนใช้แทร็กเดิมเลื่อนเวลา"
+    ],
+    "avoid": [
+      "ใบหน้า/ตา/ปากบนตัวละคร และห้ามวาดท่านนบี ﷺ — ใช้คนทั่วไปในชีวิตประจำวัน",
+      "เท้าไถล/วนลูปเดินโดยไม่หยุดตรงจุด — ใช้ planner เสมอ",
+      "ซับทับเท้าหรือของบนพื้น (ตั้ง cy ให้เลนอยู่ y≈1150–1220)",
+      "ฟ้าซีนหะดีษสีซีดจนตัวอักษรขาวจม",
+      "กลอง/ดนตรีจังหวะ (ใช้ dawn_ambient)"
+    ],
+    "prompt": "Make a 9:16 (1080x1920, 30 fps) Remotion story reel in the 'faceless silhouette story' look: warm golden-hour flat-vector Thai/Malay lane (wooden-shutter house, corner shop, wall with a big round-blob tree, small mosque with green dome and minaret), dust motes and soft god rays. Characters are faceless dark silhouettes with big round heads, long legs and a cream rim light, far limbs lighter; they walk with foot-locked footstep planning (heel strike, toe-off, hip dip, head lag) and start/stop naturally. Tell one small everyday moment with centred white captions (gold keyword), then tilt the camera up into a blue sky for the hadith (Arabic + Thai lines appearing as spoken + source), tilt back down at maghrib for a two-line lesson, end on a blurred title card."
   }
 ]

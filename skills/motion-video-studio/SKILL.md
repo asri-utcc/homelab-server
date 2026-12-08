@@ -38,7 +38,7 @@ Do NOT load all reference files at once. Pick the target style/aspect first, the
    - **+ Manim (คลิปอธิบายสูตร/กราฟ/สมการ ผ่านลูกข่าย):** [references/manim-offload.md](./references/manim-offload.md)
 5. **กฎ Remotion ทางการที่คัดมาใช้ (perceptual-scale, clamp, RTL ทีละคำ, fitText, เช็กลิสต์ก่อนเรนเดอร์):** [references/remotion-official-rules.md](./references/remotion-official-rules.md) *(อ่านก่อนเขียนคอมโพสิชันใหม่ — บอกชัดว่าอะไรรับ/ไม่รับและเหตุผล)*
 6. **Papercut Craft + Foot-Locked Doodle Gait (ตัวละครเดินไม่ไถล):** [references/papercut-and-gait.md](./references/papercut-and-gait.md)
-7. **47 Curated Animation Styles** *(1–46 adapted from Shaan Johari `@viashaan` / Moshikub; 47 from إزاي ده؟)*:
+7. **48 Curated Animation Styles** *(1–46 adapted from Shaan Johari `@viashaan` / Moshikub; 47 from إزاي ده؟; 48 from Thai silhouette-story reels)*:
    - **หมวด 1 — ลุคช่อง YouTube (9 แบบ):** [references/cat-youtube-looks.md](./references/cat-youtube-looks.md)
      `look-1` Glow World · `look-2` Flat Cartoon · `look-3` Hologram · `look-4` Red Relief · `look-5` Ink Doodle · `look-6` Deep Time · `look-7` Neon Silhouette · `look-8` POV Doodle · `look-9` Blue Grid
    - **หมวด 2 — งาน 3D (9 แบบ):** [references/cat-3d-objects.md](./references/cat-3d-objects.md)
@@ -51,6 +51,8 @@ Do NOT load all reference files at once. Pick the target style/aspect first, the
      `look-37` Glow Orb · `look-38` Split Type · `look-39` Frosted UI · `look-40` Apple One-Shot · `look-41` CRT Monitor · `look-42` Oscilloscope · `look-43` Magazine Cutout · `look-44` Risograph Print · `look-45` Swiss Grid · `look-46` Pencil to Blueprint
    - **หมวด 6 — ไดโอรามาเล่าเรื่อง (1 แบบ, 2026-12-07):** [references/diorama-explainer.md](./references/diorama-explainer.md)
      **`look-47` Diorama Explainer** — โลกจำลอง 3D จิ๋วบนกระดาษครีม วัตถุประกอบ/รื้อ/ต่อเติม/x-ray ตามเรื่อง กล้อง one-take ป้ายแคปซูล เส้นวัดแดง ✓✕ การ์ดซับไฮไลต์เหลือง (เอนจิน `src/components/diorama/`, ตัวอย่าง `DioramaHijrIsmail`)
+   - **หมวด 7 — เรื่องเล่าตัวละครเงา (1 แบบ, 2026-12-09):** [references/silhouette-story.md](./references/silhouette-story.md)
+     **`look-48` Silhouette Story** — คนเงาไร้หน้าหัวกลมขายาว **เดินจริงแบบวางแผนรอยเท้า** (เท้าไม่ไถล ส้น→ปลายเท้า เริ่ม/หยุดนุ่ม ก้มเก็บ/ถือของ/เด็กวิ่ง) ในซอยเวกเตอร์โทนทองยามเย็น → กล้องเงยขึ้นฟ้าโชว์หะดีษ → ก้มลงสรุปบทเรียนยามมัฆริบ → การ์ดเบลอ (เอนจิน `src/components/silhouette/`, ตัวอย่าง `SilhouetteThornPath`, ม้านั่งทดสอบ `SilhouetteGaitLab`)
 
 Search styles anytime via CLI: `/home/dev/.local/bin/motion-studio styles --search "isometric"`
 
@@ -80,6 +82,7 @@ Import reusable deterministic FX primitives from `../../components/fx` (see [ref
 - **คลิปอธิบายระบบ/ขั้นตอน ("ทำงานยังไง", "เริ่มตรงไหน-จบที่ไหน"):** ใช้ `look-21` Isometric Flow + `look-29` Exploded Teardown (สัดส่วน `9:16` สำหรับมือถือ หรือ `16:9` สำหรับพรีเซนต์)
 - **คลิปเล่าเรื่อง/สารคดี/ประวัติศาสตร์/สถานที่:** ใช้ `storytelling-documentary` + `look-28` 3D Map Route / `look-31` Paper Desk
 - **"เป็นไปได้ยังไง?" / ประวัติสิ่งก่อสร้าง / ขนาด-ระยะ / ศาสนสถาน (แนวโมเดลจำลองการ์ตูน 3D):** ใช้ **`look-47` Diorama Explainer** ([diorama-explainer.md](./references/diorama-explainer.md)) — ผ่านโรงงาน (`styleId: look-47`) หรือทำ bespoke ตาม `src/projects/diorama-hijr/`
+- **เรื่องสั้นชีวิตประจำวัน + ข้อคิด/หะดีษ (คนเดินไปมา ก้มเก็บ ช่วยเหลือ แนวรีล "ชายผู้ถ่อมตน"):** ใช้ **`look-48` Silhouette Story** ([silhouette-story.md](./references/silhouette-story.md)) — ทำ bespoke ตาม `src/projects/silhouette-thorn/`
 - **คลิปแรงบันดาลใจ/ศาสนา/ซีนอารมณ์ระดับ Cinematic:** ใช้ **`cinematic-wow-kit.md`** (`DawnSky` + `LightRays` + `ParticleField` + `CameraRig` + `KaraokeSubtitle` + `bgm_dawn_ambient`)
 - **คลิปสั้น 5–10 วิ โชว์สินค้า/ตัวเลข:** เลือกจาก `cat-3d-objects`, `cat-data-compare`, หรือ `cat-motion-graphics`
 - **แผนภาพโต้ตอบบนเว็บ/สไลด์:** ทำ Interactive HTML ตาม `web-motion-guide.md` (ทำควบคู่กับคลิป MP4 ได้)

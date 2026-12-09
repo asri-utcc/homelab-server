@@ -114,3 +114,63 @@ test('cancelActiveJob returns cleanly when no active job is running', () => {
   assert.equal(res.ok, true);
   assert.equal(res.cancelled, false);
 });
+
+test('planRemainingSteps calculates 30s 10+10+10 budgets and resume mid-way', async () => {
+  assert.equal(ff.calcStepMaxCredits(10, '720p', false), 30);
+  assert.equal(ff.calcStepMaxCredits(15, '720p', false), 60);
+  assert.equal(ff.calcStepMaxCredits(10, '360p', false), 10);
+  assert.equal(ff.calcStepMaxCredits(10, '720p', true), 30);
+
+  const proj = await ff.createProject({
+    mode: 'story',
+    storyGenre: 'comedy',
+    title: 'Pipeline Plan Test',
+    characterId: 'char-kid-boy-leo',
+    durationSec: 30,
+    storyPlot: 'Leo chases a flying pizza across Bangkok rooftops',
+    sceneSetting: 'Sunset Bangkok skyline',
+  });
+  try {
+    assert.match(proj.extendPrompts[0], /flying pizza/);
+    assert.match(proj.extendPrompts[1], /Sunset Bangkok skyline/);
+
+    const fullPlan = ff.planRemainingSteps(proj, { autoPostProduce: true });
+    assert.equal(fullPlan.maxTotalCredits, 90);
+    assert.deepEqual(fullPlan.steps.map((s) => s.kind), ['base', 'extend', 'extend', 'post']);
+
+    // Simulate base + 1 extend already done via mocked full pipeline (without TTS)
+    const calls = [];
+    const mockExec = async (bin, args) => {
+      calls.push({ bin, sub: args[0], args });
+      if (bin.endsWith('google-flow') && args[0] === 'video') {
+        const outIdx = args.indexOf('-o');
+        const fs = require('fs');
+        if (outIdx >= 0) fs.writeFileSync(args[outIdx], Buffer.from('mock-mp4-base'));
+        return { stdout: JSON.stringify({ ok: true, projectUrl: 'https://flow.example/proj/123', liveCost: 30 }), stderr: '' };
+      }
+      if (bin.endsWith('google-flow') && args[0] === 'extend') {
+        const outIdx = args.indexOf('-o');
+        const fs = require('fs');
+        if (outIdx >= 0) fs.writeFileSync(args[outIdx], Buffer.from('mock-mp4-ext'));
+        return { stdout: JSON.stringify({ ok: true, liveCost: 30 }), stderr: '' };
+      }
+      return { stdout: '{}', stderr: '' };
+    };
+
+    const runRes = await ff.startProjectFullPipeline(
+      proj.id,
+      { autoPostProduce: false, confirmedMaxCredits: 90 },
+      { sync: true, execFn: mockExec }
+    );
+    assert.equal(runRes.ok, true);
+    assert.equal(runRes.project.creditsSpent, 90);
+    assert.equal(runRes.project.extendStepDone, 2);
+    assert.equal(runRes.project.status, 'extended');
+    const flowCalls = calls.filter((c) => c.bin.endsWith('google-flow'));
+    assert.deepEqual(flowCalls.map((c) => c.sub), ['video', 'extend', 'extend']);
+  } finally {
+    await ff.deleteProject(proj.id);
+    const fs = require('fs');
+    fs.rmSync(`/home/dev/.gemini/outputs/flow-factory/projects/${proj.id}`, { recursive: true, force: true });
+  }
+});

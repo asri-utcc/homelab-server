@@ -714,6 +714,51 @@ button, input, textarea, select {
   gap: 8px;
   margin-bottom: 8px;
 }
+.proj-step-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.proj-step-pill {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 4px 9px;
+  border-radius: 99px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+}
+.proj-step-pill.is-done {
+  background: var(--emerald-soft);
+  border-color: rgba(46, 196, 134, 0.45);
+  color: #6ee7b7;
+}
+.proj-step-pill.is-active {
+  background: var(--gold-soft);
+  border-color: var(--gold);
+  color: #fde68a;
+}
+.proj-err-bar {
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  border-radius: 6px;
+  background: var(--coral-soft);
+  border: 1px solid rgba(240, 82, 72, 0.45);
+  color: #fecaca;
+  font-size: 12px;
+}
+.proj-adv-details {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+}
+.proj-adv-details > summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--text-muted);
+  user-select: none;
+}
 @media (max-width: 640px) {
   .proj-post-grid { grid-template-columns: 1fr; }
 }

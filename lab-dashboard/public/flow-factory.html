@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/flow-factory.css?v=3" />
+  <link rel="stylesheet" href="/flow-factory.css?v=4" />
 </head>
 <body>
 
@@ -194,7 +194,17 @@
           </div>
         </div>
 
-        <button type="button" class="btn btn-gold" id="btn-create-project" style="width:100%;">สร้างโปรเจกต์และเตรียม Prompt (ฟรี 0 เครดิต)</button>
+        <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--text);margin-bottom:12px;cursor:pointer;">
+          <input type="checkbox" id="proj-auto-post" checked />
+          <span>พากย์เสียงไทย + ฝังซับไตเติลให้อัตโนมัติทันทีเมื่อเจนคลิปเสร็จ</span>
+        </label>
+
+        <button type="button" class="btn btn-gold" id="btn-create-and-run" style="width:100%;padding:11px 14px;font-size:14px;">
+          🚀 สร้างและเจนคลิป 20 วิ รวดเดียวจนจบ (~60 cr)
+        </button>
+        <button type="button" class="btn btn-sm btn-ghost" id="btn-create-project" style="width:100%;margin-top:6px;">
+          บันทึกเป็นร่างไว้แก้ Prompt ก่อน (ฟรี 0 เครดิต)
+        </button>
       </div>
 
       <!-- Queue -->
@@ -349,6 +359,6 @@
 
 <div class="ff-toast-wrap" id="toast-wrap"></div>
 
-<script src="/flow-factory-app.js?v=3"></script>
+<script src="/flow-factory-app.js?v=4"></script>
 </body>
 </html>

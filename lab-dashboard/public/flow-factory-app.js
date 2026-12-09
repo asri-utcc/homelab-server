@@ -117,7 +117,7 @@
   }
 
   function setLockButtonsBusy(busy) {
-    const sel = '[data-dry-run], [data-gen-proj], [data-ext-dry], [data-ext-run], [data-post-proj], [data-clean-prod], #btn-refresh-credits, #mi-regen-both, #mi-regen-face, #mi-regen-body';
+    const sel = '[data-run-all], [data-dry-run], [data-gen-proj], [data-ext-dry], [data-ext-run], [data-post-proj], [data-clean-prod], #btn-create-and-run, #btn-refresh-credits, #mi-regen-both, #mi-regen-face, #mi-regen-body';
     $$(sel).forEach((b) => {
       if (busy) {
         if (!b.disabled) {
@@ -167,6 +167,13 @@
       state.activeJob = st.activeJob || null;
       updateActiveBanner();
       if (hadJob && !state.activeJob && !state.pendingJob) {
+        if (st.lastCompletedJob) {
+          if (st.lastCompletedJob.ok) {
+            toast(st.lastCompletedJob.label || 'ทำงานเสร็จสมบูรณ์!');
+          } else if (st.lastCompletedJob.error) {
+            toast(st.lastCompletedJob.error, 'err');
+          }
+        }
         await loadAll();
       }
     } catch (_) {
@@ -352,11 +359,22 @@
   }
 
   // ── Tab 3: Studio & Projects ──────────────────────────────────────────────
+  const DUR_CREDITS = { 15: 60, 20: 60, 25: 75, 30: 90 };
+
+  function updateCreateButtonLabel() {
+    const btn = $('#btn-create-and-run');
+    if (!btn) return;
+    const dur = state.selectedDur || 20;
+    const est = DUR_CREDITS[dur] || 60;
+    btn.textContent = `🚀 สร้างและเจนคลิป ${dur} วิ รวดเดียวจนจบ (~${est} cr)`;
+  }
+
   function setDurationUI(dur) {
     state.selectedDur = Number(dur) || 20;
     $$('#proj-dur-grid .dur-opt').forEach((b) => {
       b.classList.toggle('is-active', Number(b.dataset.dur) === state.selectedDur);
     });
+    updateCreateButtonLabel();
   }
 
   function setStudioMode(mode) {
@@ -407,7 +425,7 @@
     $('#proj-script').value = pr.thaiScript || '';
     if (pr.voice) $('#proj-voice').value = pr.voice;
     if (pr.bgmPreset) $('#proj-bgm').value = pr.bgmPreset;
-    toast(`เติมบท "${pr.label}" แล้ว — กดสร้างโปรเจกต์ได้เลย!`);
+    toast(`เติมบท "${pr.label}" แล้ว — กด "สร้างและเจนคลิปรวดเดียวจนจบ" ได้เลย!`);
   }
 
   function renderStudioSelectors() {
@@ -452,10 +470,37 @@
     }
   }
 
+  function calcStepBudgetClient(sec, resolution, isExtend) {
+    const s = Math.max(3, Number(sec) || 10);
+    const c720 = isExtend ? s * 3 : (s <= 10 ? s * 3 : 30 + (s - 10) * 6);
+    return resolution === '360p' ? Math.max(1, Math.ceil(c720 / 3)) : c720;
+  }
+
+  function calcRemainingPlanClient(p) {
+    const res = p.resolution || '720p';
+    const hasBase = !!(p.flowProjectUrl && p.rawVideoUrl);
+    const extPlan = Array.isArray(p.extendPlan) ? p.extendPlan : [];
+    const doneExt = Math.max(0, Number(p.extendStepDone) || 0);
+    const remExt = extPlan.slice(doneExt);
+    const wantPost = p.autoPostProduce !== false && !!String(p.thaiScript || '').trim();
+    const needPost = wantPost && (!hasBase || remExt.length > 0 || !p.finalVideoUrl);
+    let maxCredits = 0;
+    if (!hasBase) {
+      maxCredits += (p.dryRun && p.dryRun.ok && Number(p.dryRun.liveCost) > 0)
+        ? Number(p.dryRun.liveCost)
+        : calcStepBudgetClient(p.baseSec || 10, res, false);
+    }
+    remExt.forEach((sec) => {
+      maxCredits += calcStepBudgetClient(sec, res, true);
+    });
+    const remSec = (!hasBase ? (p.baseSec || 10) : 0) + remExt.reduce((a, b) => a + Number(b || 10), 0);
+    return { hasBase, doneExt, extPlan, remExt, needPost, maxCredits, remSec };
+  }
+
   function renderProjects() {
     const wrap = $('#proj-list');
     if (!state.projects.length) {
-      wrap.innerHTML = '<div class="card" style="color:var(--text-muted);">ยังไม่มีโปรเจกต์คลิป Flow — สลับโหมด รีวิวสินค้า หรือ ละคร/การ์ตูนเล่าเรื่อง ทางซ้ายแล้วกดสร้างโปรเจกต์ได้เลย</div>';
+      wrap.innerHTML = '<div class="card" style="color:var(--text-muted);">ยังไม่มีโปรเจกต์คลิป Flow — สลับโหมด รีวิวสินค้า หรือ ละคร/การ์ตูนเล่าเรื่อง ทางซ้ายแล้วกด "สร้างและเจนคลิป" ได้เลย</div>';
       return;
     }
 
@@ -471,6 +516,27 @@
       const hasAnyVideo = !!(p.finalVideoUrl || p.rawVideoUrl);
       const effJob = getEffectiveJob();
       const isThisBusy = !!(effJob && effJob.targetId === p.id);
+      const rem = calcRemainingPlanClient(p);
+
+      let runAllLabel = '';
+      if (!rem.hasBase) {
+        runAllLabel = `🚀 เจนคลิป ${p.durationSec} วิ รวดเดียวจนจบ (เพดาน ${rem.maxCredits} cr)`;
+      } else if (rem.remExt.length > 0) {
+        runAllLabel = `🚀 เจนต่ออีก ${rem.remSec} วิ จนครบ ${p.durationSec} วิ (เพดาน ${rem.maxCredits} cr)`;
+      } else if (rem.needPost) {
+        runAllLabel = '🎙️ พากย์เสียงไทย + ฝังซับไตเติลให้จบ';
+      }
+
+      const stepPills = [];
+      stepPills.push(`<span class="proj-step-pill ${rem.hasBase ? 'is-done' : (isThisBusy ? 'is-active' : '')}">${rem.hasBase ? '✓ ' : ''}ช่วงแรก ${p.baseSec}s</span>`);
+      (p.extendPlan || []).forEach((sec, idx) => {
+        const done = idx < rem.doneExt;
+        stepPills.push(`<span class="proj-step-pill ${done ? 'is-done' : ''}">${done ? '✓ ' : ''}ต่อ #${idx + 1} (+${sec}s)</span>`);
+      });
+      if (p.autoPostProduce !== false) {
+        const postDone = !!p.finalVideoUrl;
+        stepPills.push(`<span class="proj-step-pill ${postDone ? 'is-done' : ''}">${postDone ? '✓ ' : ''}พากย์ไทย+ซับ</span>`);
+      }
 
       return `
         <div class="proj-card">
@@ -494,24 +560,7 @@
             </div>
           </div>
 
-          <div class="field" style="margin-bottom:8px;">
-            <label>Flow Video Prompt — ช่วงแรก ${p.baseSec}s (English)</label>
-            <textarea class="textarea mono" rows="3" style="font-size:11.5px;" data-proj-prompt="${esc(p.id)}">${esc(p.basePrompt)}</textarea>
-          </div>
-
-          ${(p.extendPrompts && p.extendPrompts.length) ? `
-            <details style="margin-bottom:8px;">
-              <summary style="cursor:pointer;font-size:12px;color:var(--text-muted);">บท Extend ต่อเนื่อง (${p.extendPrompts.length} ช่วง · ${p.extendStepDone || 0}/${p.extendPrompts.length} ทำแล้ว)</summary>
-              <div style="margin-top:8px;display:flex;flex-direction:column;gap:8px;">
-                ${p.extendPrompts.map((ep, idx) => `
-                  <div>
-                    <div style="font-size:11px;color:var(--text-dim);margin-bottom:3px;">ช่วงต่อ #${idx + 1} (+${(p.extendPlan && p.extendPlan[idx]) || 10}วิ) ${idx < (p.extendStepDone || 0) ? '✓ เสร็จแล้ว' : ''}</div>
-                    <textarea class="textarea mono" rows="2" style="font-size:11px;" data-proj-ext="${esc(p.id)}" data-ext-idx="${idx}">${esc(ep)}</textarea>
-                  </div>
-                `).join('')}
-              </div>
-            </details>
-          ` : ''}
+          <div class="proj-step-strip">${stepPills.join('')}</div>
 
           <div data-busy-slot="${esc(p.id)}">${isThisBusy ? `
             <div class="proj-busy-bar">
@@ -520,33 +569,24 @@
             </div>
           ` : ''}</div>
 
-          ${p.dryRun ? `
-            <div style="font-size:12px;padding:8px 10px;border-radius:6px;background:var(--gold-soft);color:#fde68a;margin-bottom:8px;">
-              Dry-Run ล่าสุด: <b>${esc(p.dryRun.settingsChip || `${p.baseSec}s ${p.resolution}`)}</b> · แนบ Ref: <b>${p.dryRun.refsAttached}</b> · ราคาจริง: <b class="mono">${dryCost} เครดิต</b>
-            </div>
-          ` : ''}
+          ${p.lastError ? `<div class="proj-err-bar">⚠️ รอบล่าสุดหยุดกลางคัน: ${esc(p.lastError)} — กดปุ่มรันต่อเนื่องด้านล่างเพื่อทำต่อจากช่วงที่ค้างได้เลย (ไม่เสียเครดิตช่วงที่เสร็จแล้วซ้ำ)</div>` : ''}
 
           <div class="proj-pipeline">
-            <button type="button" class="btn btn-sm" data-save-proj="${esc(p.id)}">บันทึก Prompt &amp; บท</button>
-            <button type="button" class="btn btn-sm btn-gold" data-dry-run="${esc(p.id)}">1) Dry-Run เช็กราคา (ฟรี)</button>
-            <button type="button" class="btn btn-sm btn-coral" data-gen-proj="${esc(p.id)}" data-cost="${dryCost || ''}" ${canGen ? '' : 'disabled'}>
-              2) ยืนยันเจนจริง${dryCost != null ? ` (${dryCost} cr)` : ''}
-            </button>
-            ${p.flowProjectUrl && nextExtSec ? `
-              <button type="button" class="btn btn-sm" data-ext-dry="${esc(p.id)}" data-sec="${nextExtSec}">3) Dry-Run Extend +${nextExtSec}วิ</button>
-              ${extDryCost != null ? `<button type="button" class="btn btn-sm btn-emerald" data-ext-run="${esc(p.id)}" data-sec="${nextExtSec}" data-cost="${extDryCost}">ยืนยัน Extend +${nextExtSec}วิ (${extDryCost} cr)</button>` : ''}
+            ${runAllLabel ? `
+              <button type="button" class="btn btn-gold" data-run-all="${esc(p.id)}" data-max-credits="${rem.maxCredits}" data-rem-sec="${rem.remSec}">
+                ${esc(runAllLabel)}
+              </button>
             ` : ''}
-            ${hasAnyVideo ? `<button type="button" class="btn btn-sm btn-emerald" data-go-publish="${esc(p.id)}">ส่งออกโซเชียล →</button>` : ''}
+            ${hasAnyVideo ? `<button type="button" class="btn btn-emerald" data-go-publish="${esc(p.id)}">ส่งออกโซเชียล →</button>` : ''}
           </div>
 
           <div class="proj-post-box">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;flex-wrap:wrap;">
-              <strong style="font-size:12.5px;color:var(--sky);">🎙️ พากย์เสียงไทย + ฝังซับไตเติล (Offload Worker)</strong>
+              <strong style="font-size:12.5px;color:var(--sky);">🎙️ บทพากย์ไทย &amp; ซับไตเติล (Offload Worker)</strong>
               ${p.postProduceInfo ? `<span style="font-size:11px;color:var(--emerald);">เรนเดอร์ล่าสุดบน ${esc(p.postProduceInfo.workerNode || 'worker')} · ${esc(p.postProduceInfo.voice || '')}</span>` : ''}
             </div>
             <div class="field" style="margin-bottom:8px;">
-              <label>บทพากย์ภาษาไทย (ขึ้นบรรทัดใหม่เพื่อแบ่งจังหวะเล่าเรื่อง)</label>
-              <textarea class="textarea" rows="3" style="font-size:12.5px;" data-proj-script="${esc(p.id)}">${esc(p.thaiScript || '')}</textarea>
+              <textarea class="textarea" rows="3" style="font-size:12.5px;" data-proj-script="${esc(p.id)}" placeholder="บทพากย์ภาษาไทย (ขึ้นบรรทัดใหม่เพื่อแบ่งจังหวะเล่าเรื่อง)">${esc(p.thaiScript || '')}</textarea>
             </div>
             <div class="proj-post-grid">
               <div>
@@ -565,13 +605,52 @@
             <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
               <input type="text" class="input" style="flex:1;min-width:180px;" data-proj-cta="${esc(p.id)}" value="${esc(p.ctaText || '')}" placeholder="${isStory ? 'ป้ายหัวเรื่องบนคลิป (เว้นว่างได้ เช่น EP.1)' : 'ข้อความ CTA ล่างคลิป'}" />
               <label style="font-size:12px;display:flex;align-items:center;gap:5px;cursor:pointer;white-space:nowrap;">
-                <input type="checkbox" data-proj-burnsub="${esc(p.id)}" ${p.burnSubtitles !== false ? 'checked' : ''} /> ฝังซับไทยในคลิป
+                <input type="checkbox" data-proj-burnsub="${esc(p.id)}" ${p.burnSubtitles !== false ? 'checked' : ''} /> ฝังซับไทย
               </label>
-              <button type="button" class="btn btn-sm btn-gold" data-post-proj="${esc(p.id)}" ${p.rawVideoUrl ? '' : 'disabled'}>
-                4) พากย์เสียงไทย + ฝังซับ
+              <button type="button" class="btn btn-sm" data-post-proj="${esc(p.id)}" ${p.rawVideoUrl ? '' : 'disabled'}>
+                เรนเดอร์พากย์ไทย+ซับใหม่
               </button>
             </div>
           </div>
+
+          <details class="proj-adv-details">
+            <summary>🛠️ แก้ไข Prompt ภาษาอังกฤษ / รันทีละขั้น / Dry-Run ฟรี</summary>
+            <div style="margin-top:10px;">
+              <div class="field" style="margin-bottom:8px;">
+                <label>Flow Video Prompt — ช่วงแรก ${p.baseSec}s (English)</label>
+                <textarea class="textarea mono" rows="3" style="font-size:11.5px;" data-proj-prompt="${esc(p.id)}">${esc(p.basePrompt)}</textarea>
+              </div>
+
+              ${(p.extendPrompts && p.extendPrompts.length) ? `
+                <div style="margin-bottom:8px;display:flex;flex-direction:column;gap:8px;">
+                  ${p.extendPrompts.map((ep, idx) => `
+                    <div>
+                      <div style="font-size:11px;color:var(--text-dim);margin-bottom:3px;">ช่วงต่อ #${idx + 1} (+${(p.extendPlan && p.extendPlan[idx]) || 10}วิ) ${idx < (p.extendStepDone || 0) ? '✓ เสร็จแล้ว' : ''}</div>
+                      <textarea class="textarea mono" rows="2" style="font-size:11px;" data-proj-ext="${esc(p.id)}" data-ext-idx="${idx}">${esc(ep)}</textarea>
+                    </div>
+                  `).join('')}
+                </div>
+              ` : ''}
+
+              ${p.dryRun ? `
+                <div style="font-size:12px;padding:8px 10px;border-radius:6px;background:var(--gold-soft);color:#fde68a;margin-bottom:8px;">
+                  Dry-Run ล่าสุด: <b>${esc(p.dryRun.settingsChip || `${p.baseSec}s ${p.resolution}`)}</b> · แนบ Ref: <b>${p.dryRun.refsAttached}</b> · ราคาจริง: <b class="mono">${dryCost} เครดิต</b>
+                </div>
+              ` : ''}
+
+              <div style="display:flex;flex-wrap:wrap;gap:8px;">
+                <button type="button" class="btn btn-sm" data-save-proj="${esc(p.id)}">บันทึก Prompt &amp; บท</button>
+                <button type="button" class="btn btn-sm btn-gold" data-dry-run="${esc(p.id)}">Dry-Run ช่วงแรก (ฟรี)</button>
+                <button type="button" class="btn btn-sm btn-coral" data-gen-proj="${esc(p.id)}" data-cost="${dryCost || ''}" ${canGen ? '' : 'disabled'}>
+                  เจนเฉพาะช่วงแรก${dryCost != null ? ` (${dryCost} cr)` : ''}
+                </button>
+                ${p.flowProjectUrl && nextExtSec ? `
+                  <button type="button" class="btn btn-sm" data-ext-dry="${esc(p.id)}" data-sec="${nextExtSec}">Dry-Run Extend +${nextExtSec}วิ</button>
+                  ${extDryCost != null ? `<button type="button" class="btn btn-sm btn-emerald" data-ext-run="${esc(p.id)}" data-sec="${nextExtSec}" data-cost="${extDryCost}">Extend +${nextExtSec}วิ (${extDryCost} cr)</button>` : ''}
+                ` : ''}
+              </div>
+            </div>
+          </details>
 
           ${(p.finalVideoUrl || p.rawVideoUrl || p.preflightUrl) ? `
             <div class="proj-media-row">
@@ -837,34 +916,94 @@
     setDurationUI(Number(btn.dataset.dur));
   });
 
-  // Create Project
-  $('#btn-create-project').addEventListener('click', async () => {
+  function buildProjectPayloadFromForm() {
+    const isStory = state.studioMode === 'story';
+    return {
+      mode: state.studioMode,
+      title: $('#proj-title').value,
+      characterId: $('#proj-char').value || null,
+      coCharacterId: isStory ? ($('#proj-cochar').value || null) : null,
+      productId: isStory ? null : ($('#proj-prod').value || null),
+      storyGenre: isStory ? $('#proj-story-genre').value : null,
+      lockScope: isStory ? $('#proj-lock-scope').value : 'face_body',
+      durationSec: state.selectedDur,
+      sceneSetting: $('#proj-setting').value,
+      hookIdea: isStory ? '' : $('#proj-hook').value,
+      storyPlot: isStory ? $('#proj-plot').value : '',
+      thaiScript: $('#proj-script').value || undefined,
+      voice: $('#proj-voice').value || undefined,
+      bgmPreset: $('#proj-bgm').value || undefined,
+      autoPostProduce: $('#proj-auto-post') ? $('#proj-auto-post').checked : true,
+    };
+  }
+
+  function clearProjectForm() {
+    $('#proj-title').value = '';
+    $('#proj-plot').value = '';
+    $('#proj-script').value = '';
+  }
+
+  function collectProjInlinePayload(id) {
+    const ta = document.querySelector(`[data-proj-prompt="${id}"]`);
+    const extEls = Array.from(document.querySelectorAll(`[data-proj-ext="${id}"]`));
+    const scriptEl = document.querySelector(`[data-proj-script="${id}"]`);
+    const voiceEl = document.querySelector(`[data-proj-voice="${id}"]`);
+    const bgmEl = document.querySelector(`[data-proj-bgm="${id}"]`);
+    const ctaEl = document.querySelector(`[data-proj-cta="${id}"]`);
+    const burnEl = document.querySelector(`[data-proj-burnsub="${id}"]`);
+    return {
+      basePrompt: ta ? ta.value : undefined,
+      extendPrompts: extEls.length ? extEls.map((el) => el.value) : undefined,
+      thaiScript: scriptEl ? scriptEl.value : undefined,
+      voice: voiceEl ? voiceEl.value : undefined,
+      bgmPreset: bgmEl ? bgmEl.value : undefined,
+      ctaText: ctaEl ? ctaEl.value : undefined,
+      burnSubtitles: burnEl ? burnEl.checked : undefined,
+    };
+  }
+
+  // Create Project & Immediately Run Full Pipeline (1-Click)
+  $('#btn-create-and-run').addEventListener('click', async () => {
+    if (getEffectiveJob()) {
+      toast(`กำลังทำงาน "${getEffectiveJob().label}" อยู่ กรุณารอสักครู่`, 'err');
+      return;
+    }
+    const dur = state.selectedDur || 20;
+    const est = DUR_CREDITS[dur] || 60;
+    const wantPost = $('#proj-auto-post') ? $('#proj-auto-post').checked : true;
+    const postTxt = wantPost ? ' + พากย์ไทย+ซับอัตโนมัติ' : '';
+    if (!confirm(`ยืนยันสร้างและเจนคลิปต่อเนื่อง ${dur} วินาที${postTxt} รวดเดียวจนจบ?\nเพดานเครดิตรวมสูงสุด ${est} เครดิต (ระบบจะเช็กราคาทีละช่วงและหยุดทันทีถ้าราคาเกิน)`)) {
+      return;
+    }
     try {
-      const isStory = state.studioMode === 'story';
-      const payload = {
-        mode: state.studioMode,
-        title: $('#proj-title').value,
-        characterId: $('#proj-char').value || null,
-        coCharacterId: isStory ? ($('#proj-cochar').value || null) : null,
-        productId: isStory ? null : ($('#proj-prod').value || null),
-        storyGenre: isStory ? $('#proj-story-genre').value : null,
-        lockScope: isStory ? $('#proj-lock-scope').value : 'face_body',
-        durationSec: state.selectedDur,
-        sceneSetting: $('#proj-setting').value,
-        hookIdea: isStory ? '' : $('#proj-hook').value,
-        storyPlot: isStory ? $('#proj-plot').value : '',
-        thaiScript: $('#proj-script').value || undefined,
-        voice: $('#proj-voice').value || undefined,
-        bgmPreset: $('#proj-bgm').value || undefined,
-      };
-      const r = await api('/api/flow-factory/projects', {
+      const payload = buildProjectPayloadFromForm();
+      const created = await api('/api/flow-factory/projects', {
         method: 'POST',
         body: JSON.stringify(payload),
       });
-      $('#proj-title').value = '';
-      $('#proj-plot').value = '';
-      $('#proj-script').value = '';
-      toast(`สร้างโปรเจกต์ "${r.project.title}" แล้ว — กด Dry-Run เพื่อเช็กราคาจริงได้เลย`);
+      clearProjectForm();
+      const started = await api(`/api/flow-factory/projects/${encodeURIComponent(created.project.id)}/run-all`, {
+        method: 'POST',
+        body: JSON.stringify({ confirmedMaxCredits: est, autoPostProduce: wantPost }),
+      });
+      state.activeJob = started.activeJob || null;
+      toast(`เริ่มเจนคลิป ${dur} วิ ต่อเนื่องรวดเดียวแล้ว — ดูความคืบหน้าสดทางขวาได้เลย`);
+      await loadAll();
+    } catch (err) {
+      toast(err.message, 'err');
+      await loadAll();
+    }
+  });
+
+  // Create Draft Project (0 credits)
+  $('#btn-create-project').addEventListener('click', async () => {
+    try {
+      const r = await api('/api/flow-factory/projects', {
+        method: 'POST',
+        body: JSON.stringify(buildProjectPayloadFromForm()),
+      });
+      clearProjectForm();
+      toast(`บันทึกร่าง "${r.project.title}" แล้ว — กด "🚀 เจนคลิป..." ในการ์ดเมื่อพร้อมได้เลย`);
       await loadAll();
     } catch (err) {
       toast(err.message, 'err');
@@ -873,6 +1012,38 @@
 
   // Project List actions
   $('#proj-list').addEventListener('click', async (e) => {
+    const runAllBtn = e.target.closest('[data-run-all]');
+    if (runAllBtn) {
+      if (getEffectiveJob()) {
+        toast(`กำลังทำงาน "${getEffectiveJob().label}" อยู่ กรุณารอสักครู่`, 'err');
+        return;
+      }
+      const id = runAllBtn.dataset.runAll;
+      const maxCredits = Number(runAllBtn.dataset.maxCredits) || 0;
+      const remSec = Number(runAllBtn.dataset.remSec) || 0;
+      const msg = maxCredits > 0
+        ? `ยืนยันเจนคลิปต่อเนื่อง ${remSec} วินาทีรวดเดียวจนจบ?\nเพดานเครดิตรวมสูงสุด ${maxCredits} เครดิต`
+        : 'ยืนยันพากย์เสียงไทย + ฝังซับไตเติลให้เสร็จสมบูรณ์?';
+      if (!confirm(msg)) return;
+      try {
+        const inline = collectProjInlinePayload(id);
+        const r = await api(`/api/flow-factory/projects/${encodeURIComponent(id)}/run-all`, {
+          method: 'POST',
+          body: JSON.stringify({ ...inline, confirmedMaxCredits: maxCredits }),
+        });
+        if (r.alreadyDone) {
+          toast('โปรเจกต์นี้เสร็จครบทุกขั้นตอนแล้ว!');
+        } else {
+          state.activeJob = r.activeJob || null;
+          toast('เริ่มรันสายพานต่อเนื่องแล้ว — ดูความคืบหน้าสดที่แถบด้านบน');
+        }
+        await loadAll();
+      } catch (err) {
+        toast(err.message, 'err');
+        await loadAll();
+      }
+      return;
+    }
     const delBtn = e.target.closest('[data-del-proj]');
     if (delBtn) {
       if (!confirm('ลบโปรเจกต์นี้ออกจากรายการ?')) return;
@@ -886,25 +1057,10 @@
     const saveBtn = e.target.closest('[data-save-proj]');
     if (saveBtn) {
       const id = saveBtn.dataset.saveProj;
-      const ta = document.querySelector(`[data-proj-prompt="${id}"]`);
-      const extEls = Array.from(document.querySelectorAll(`[data-proj-ext="${id}"]`));
-      const scriptEl = document.querySelector(`[data-proj-script="${id}"]`);
-      const voiceEl = document.querySelector(`[data-proj-voice="${id}"]`);
-      const bgmEl = document.querySelector(`[data-proj-bgm="${id}"]`);
-      const ctaEl = document.querySelector(`[data-proj-cta="${id}"]`);
-      const burnEl = document.querySelector(`[data-proj-burnsub="${id}"]`);
       try {
         await api(`/api/flow-factory/projects/${encodeURIComponent(id)}`, {
           method: 'PATCH',
-          body: JSON.stringify({
-            basePrompt: ta ? ta.value : undefined,
-            extendPrompts: extEls.length ? extEls.map((el) => el.value) : undefined,
-            thaiScript: scriptEl ? scriptEl.value : undefined,
-            voice: voiceEl ? voiceEl.value : undefined,
-            bgmPreset: bgmEl ? bgmEl.value : undefined,
-            ctaText: ctaEl ? ctaEl.value : undefined,
-            burnSubtitles: burnEl ? burnEl.checked : undefined,
-          }),
+          body: JSON.stringify(collectProjInlinePayload(id)),
         });
         toast('บันทึก Prompt และบทพากย์เรียบร้อย');
       } catch (err) { toast(err.message, 'err'); }
@@ -913,17 +1069,13 @@
     const postBtn = e.target.closest('[data-post-proj]');
     if (postBtn) {
       const id = postBtn.dataset.postProj;
-      const scriptEl = document.querySelector(`[data-proj-script="${id}"]`);
-      const voiceEl = document.querySelector(`[data-proj-voice="${id}"]`);
-      const bgmEl = document.querySelector(`[data-proj-bgm="${id}"]`);
-      const ctaEl = document.querySelector(`[data-proj-cta="${id}"]`);
-      const burnEl = document.querySelector(`[data-proj-burnsub="${id}"]`);
+      const inline = collectProjInlinePayload(id);
       const payload = {
-        thaiScript: scriptEl ? scriptEl.value : undefined,
-        voice: voiceEl ? voiceEl.value : undefined,
-        bgmPreset: bgmEl ? bgmEl.value : undefined,
-        ctaText: ctaEl ? ctaEl.value : undefined,
-        burnSubtitles: burnEl ? burnEl.checked : true,
+        thaiScript: inline.thaiScript,
+        voice: inline.voice,
+        bgmPreset: inline.bgmPreset,
+        ctaText: inline.ctaText,
+        burnSubtitles: inline.burnSubtitles !== undefined ? inline.burnSubtitles : true,
       };
       try {
         const r = await runBusyAction({

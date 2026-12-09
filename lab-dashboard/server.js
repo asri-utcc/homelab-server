@@ -2116,6 +2116,11 @@ const server = http.createServer(async (req, res) => {
                 }
                 if (sub.startsWith('projects/')) {
                     const rest = sub.slice('projects/'.length);
+                    if (req.method === 'POST' && rest.endsWith('/run-all')) {
+                        const jid = rest.slice(0, -'/run-all'.length);
+                        const body = await readJsonBody(req, 2 * 1024 * 1024);
+                        return sendJson(res, 200, await flowFactoryManager.startProjectFullPipeline(jid, body));
+                    }
                     if (req.method === 'POST' && rest.endsWith('/dry-run')) {
                         const jid = rest.slice(0, -'/dry-run'.length);
                         return sendJson(res, 200, await flowFactoryManager.runProjectDryRun(jid));

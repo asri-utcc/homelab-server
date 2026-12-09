@@ -70,6 +70,7 @@ const MIME_MAP = {
 
 let activeJob = null;
 let activeChild = null;
+let lastCompletedJob = null;
 
 // -----------------------------------------------------------------------------
 // 10 Built-in Modern Urban Characters (Diverse, Polished, Commercial-Ready)
@@ -458,21 +459,32 @@ async function saveDataUrl(dataUrl, destPathWithoutExt) {
     return outPath;
 }
 
-function acquireLock(kind, targetId, label) {
+function acquireLock(kind, targetId, label, extra = {}) {
     if (activeJob) {
         throw httpError(`กำลังทำงาน "${activeJob.label}" อยู่ กรุณารอสักครู่แล้วลองใหม่`, 409);
     }
     activeJob = {
+        id: genId('job'),
         kind,
         targetId,
         label,
         startedAt: new Date().toISOString(),
+        ...extra,
     };
+    return activeJob;
 }
 
-function releaseLock() {
-    activeJob = null;
-    activeChild = null;
+function updateLockProgress(jobToken, patch = {}) {
+    if (jobToken && activeJob === jobToken) {
+        Object.assign(activeJob, patch);
+    }
+}
+
+function releaseLock(jobToken) {
+    if (!jobToken || activeJob === jobToken) {
+        activeJob = null;
+        activeChild = null;
+    }
 }
 
 function cancelActiveJob() {
@@ -482,7 +494,7 @@ function cancelActiveJob() {
     const prev = { ...activeJob };
     activeJob.cancelled = true;
     const child = activeChild;
-    releaseLock();
+    releaseLock(activeJob);
     if (child && !child.killed) {
         try { child.kill('SIGTERM'); } catch (_) {}
         setTimeout(() => {
@@ -658,7 +670,7 @@ async function generateCharacterSheets(id, opts = {}) {
     const char = list[idx];
     const which = opts.which || 'both'; // 'face' | 'body' | 'both'
 
-    acquireLock('character-sheets', safeId, `สร้างแผ่นล็อกหน้าตัวละคร ${char.name} (ฟรี 0 เครดิต)`);
+    const jobToken = acquireLock('character-sheets', safeId, `สร้างแผ่นล็อกหน้าตัวละคร ${char.name} (ฟรี 0 เครดิต)`);
     try {
         const charDir = path.join(CHARS_DIR, safeId);
         await fsp.mkdir(charDir, { recursive: true });
@@ -690,7 +702,7 @@ async function generateCharacterSheets(id, opts = {}) {
         await writeJsonAtomic(CHARS_JSON, list);
         return { ok: true, character: hydrateCharacter(char), results };
     } finally {
-        releaseLock();
+        releaseLock(jobToken);
     }
 }
 
@@ -793,7 +805,7 @@ async function cleanProductRef(id) {
         throw httpError('กรุณาอัปโหลดรูปสินค้าก่อนคลีนพื้นหลัง', 400);
     }
 
-    acquireLock('clean-product', safeId, `คลีนรูปสินค้า ${prod.name} ด้วย Nano Banana 3 (ฟรี 0 เครดิต)`);
+    const jobToken = acquireLock('clean-product', safeId, `คลีนรูปสินค้า ${prod.name} ด้วย Nano Banana 3 (ฟรี 0 เครดิต)`);
     try {
         const cleanOut = path.join(PRODS_DIR, safeId, 'clean_ref.png');
         const traits = prod.visualTraits ? `Key traits: ${prod.visualTraits}. ` : '';
@@ -806,7 +818,7 @@ async function cleanProductRef(id) {
         await writeJsonAtomic(PRODS_JSON, list);
         return { ok: true, product: hydrateProduct(prod), cli: parseLastJson(stdout) };
     } finally {
-        releaseLock();
+        releaseLock(jobToken);
     }
 }
 
@@ -824,7 +836,7 @@ async function getCachedCredits() {
 }
 
 async function refreshCredits() {
-    acquireLock('credits', 'credits', 'ตรวจสอบยอดเครดิต Google Flow');
+    const jobToken = acquireLock('credits', 'credits', 'ตรวจสอบยอดเครดิต Google Flow');
     try {
         const { stdout } = await execFileAsync(GOOGLE_FLOW_BIN, ['credits', '--compact'], { timeout: 90000 });
         const parsed = parseLastJson(stdout) || {};
@@ -838,7 +850,7 @@ async function refreshCredits() {
         await writeJsonAtomic(CREDITS_JSON, cache);
         return { ok: true, credits: cache };
     } finally {
-        releaseLock();
+        releaseLock(jobToken);
     }
 }
 
@@ -998,12 +1010,12 @@ function buildStoryVideoPrompt({ character, coCharacter, durationSec, storyGenre
             basePrompt = `${baseSec}-second vertical 9:16 stylized storytelling Act 1 (Opening / Before State). ${mainCharText}${coCharText} Setting: ${setting} Overall Story: ${plot} Act 1 Action (0-${baseSec}s): Introduce the character in their "Before" state — visibly chubby and heavier build in the same signature outfit, feeling winded and sluggish amid snacks, pausing in front of a mirror and making a determined promise to change. Expressive cinematic lighting, smooth camera push-in, open bottom-third space for Thai subtitles. Audio: gentle emotional storytelling music with natural SFX. Strictly NO on-screen text, NO subtitles, NO captions, NO logos, NO AI dialogue.`;
             extendPrompts = plan.extends.map((extSec, i) => {
                 if (i === 0 && plan.extends.length === 1) {
-                    return `Continue seamlessly for ${extSec} more seconds as Act 2 & Finale (Effort to Day 30 Transformation). Keep the EXACT same character face, hairstyle, and visual style from the reference sheet, gradually transitioning from dedicated morning jogging and healthy eating to the final Day 30 reveal: noticeably slimmer, healthy, athletic build smiling triumphantly in warm golden sunlight with clean lower-third framing for Thai subtitles. Uplifting inspiring cinematic finale BGM, no on-screen text, no logos, no AI dialogue.`;
+                    return `Continue seamlessly for ${extSec} more seconds as Act 2 & Finale (Effort to Day 30 Transformation). Story context: ${plot} Setting: ${setting} Keep the EXACT same character face, hairstyle, and visual style from the reference sheet, gradually transitioning from dedicated morning jogging and healthy eating to the final Day 30 reveal: noticeably slimmer, healthy, athletic build smiling triumphantly in warm golden sunlight with clean lower-third framing for Thai subtitles. Uplifting inspiring cinematic finale BGM, no on-screen text, no logos, no AI dialogue.`;
                 }
                 if (i === 0) {
-                    return `Continue seamlessly for ${extSec} more seconds as Act 2 (Daily Effort & Turning Point). Keep the EXACT same character face, hairstyle, and visual style. Show a dynamic inspiring montage of daily morning jogging in a sunlit park, drinking water, choosing fresh colorful healthy meals, wiping sweat with gritty determination, already looking slightly leaner and more energetic. Uplifting rhythmic BGM, no on-screen text, no logos, no AI dialogue.`;
+                    return `Continue seamlessly for ${extSec} more seconds as Act 2 (Daily Effort & Turning Point). Story context: ${plot} Setting: ${setting} Keep the EXACT same character face, hairstyle, and visual style. Show a dynamic inspiring montage of daily morning jogging in a sunlit park, drinking water, choosing fresh colorful healthy meals, wiping sweat with gritty determination, already looking slightly leaner and more energetic. Uplifting rhythmic BGM, no on-screen text, no logos, no AI dialogue.`;
                 }
-                return `Final ${extSec}-second seamless Act 3 (Day 30 Triumphant After Reveal). Keep the EXACT same character face, hairstyle, and signature outfit, now visibly slim, fit, vibrant, and healthy! Show the character energetically stretching or celebrating in warm golden-hour sunlight, smiling warmly toward the camera with proud confidence and open bottom-third space for Thai subtitles. Joyful inspiring finale BGM, no on-screen text, no logos, no AI dialogue.`;
+                return `Final ${extSec}-second seamless Act 3 (Day 30 Triumphant After Reveal). Story context: ${plot} Setting: ${setting} Keep the EXACT same character face, hairstyle, and signature outfit, now visibly slim, fit, vibrant, and healthy! Show the character energetically stretching or celebrating in warm golden-hour sunlight, smiling warmly toward the camera with proud confidence and open bottom-third space for Thai subtitles. Joyful inspiring finale BGM, no on-screen text, no logos, no AI dialogue.`;
             });
         }
     } else {
@@ -1020,12 +1032,12 @@ function buildStoryVideoPrompt({ character, coCharacter, durationSec, storyGenre
             basePrompt = `${baseSec}-second vertical 9:16 ${styleMood} — Act 1 (Setup & Hook). ${mainCharText}${coCharText} Setting: ${setting} Story Premise: ${plot} Act 1 (0-${baseSec}s): Establish the scene and characters naturally, hook the viewer immediately with the initial conflict or curiosity, expressive close-up facial acting, smooth stable camera, clean bottom-third framing for subtitles. Matching cinematic BGM and natural SFX. Strictly NO on-screen text, NO subtitles, NO captions, NO logos, NO AI dialogue.`;
             extendPrompts = plan.extends.map((extSec, i) => {
                 if (i === 0 && plan.extends.length === 1) {
-                    return `Continue seamlessly for ${extSec} more seconds as Act 2 & Resolution with the exact same character(s), lighting, and world. Deliver the unexpected turning point and heartwarming/memorable finale, slow push-in on expressive reaction with clean lower-third space for Thai subtitles. Matching cinematic BGM, no on-screen text, no logos, no AI dialogue.`;
+                    return `Continue seamlessly for ${extSec} more seconds as Act 2 & Resolution following this plot: ${plot} (Setting: ${setting}). Keep the exact same character(s), lighting, and world. Deliver the unexpected turning point and heartwarming/memorable finale, slow push-in on expressive reaction with clean lower-third space for Thai subtitles. Matching cinematic BGM, no on-screen text, no logos, no AI dialogue.`;
                 }
                 if (i === 0) {
-                    return `Continue seamlessly for ${extSec} more seconds as Act 2 (Turning Point / Rising Action) with the exact same character(s), outfits, and setting. Escalate the story tension or comedic moment with natural character interaction and smooth gimbal movement. Matching BGM, no on-screen text, no logos, no AI dialogue.`;
+                    return `Continue seamlessly for ${extSec} more seconds as Act 2 (Turning Point / Rising Action) following this plot: ${plot} (Setting: ${setting}). Keep the exact same character(s), outfits, and world. Escalate the story tension or key turning point with natural character interaction and smooth gimbal movement. Matching BGM, no on-screen text, no logos, no AI dialogue.`;
                 }
-                return `Final ${extSec}-second seamless Act 3 (Climax & Emotional Resolution) with the exact same character(s) and setting. Deliver a satisfying memorable payoff and warm closing shot with open bottom-third space for Thai subtitles. Emotional finale BGM, no on-screen text, no logos, no AI dialogue.`;
+                return `Final ${extSec}-second seamless Act 3 (Climax & Emotional Resolution) completing this plot: ${plot} (Setting: ${setting}). Keep the exact same character(s) and world. Deliver a satisfying memorable payoff and warm closing shot with open bottom-third space for Thai subtitles. Emotional finale BGM, no on-screen text, no logos, no AI dialogue.`;
             });
         }
     }
@@ -1108,6 +1120,8 @@ function hydrateProject(p) {
         bgmPreset: p.bgmPreset || 'auto_flow',
         ttsStyle: p.ttsStyle || (p.mode === 'story' ? 'storytelling' : 'explainer'),
         burnSubtitles: p.burnSubtitles !== false,
+        autoPostProduce: p.autoPostProduce !== false,
+        lastError: p.lastError || null,
         preflightUrl: p.preflightPath ? toRelFileUrl(p.preflightPath) : null,
         rawVideoUrl: p.rawVideoPath ? toRelFileUrl(p.rawVideoPath) : null,
         finalVideoUrl: p.finalVideoPath ? toRelFileUrl(p.finalVideoPath) : null,
@@ -1187,6 +1201,8 @@ async function createProject(body) {
         ttsStyle: String(body.ttsStyle || auto.genreInfo?.ttsStyle || (mode === 'story' ? 'storytelling' : 'explainer')).trim(),
         bgmPreset: String(body.bgmPreset || auto.genreInfo?.bgmPreset || 'auto_flow').trim(),
         burnSubtitles: body.burnSubtitles !== false,
+        autoPostProduce: body.autoPostProduce !== false,
+        lastError: null,
         status: 'draft', // draft | dry_run_ok | generated | extended | post_ready
         flowProjectUrl: null,
         dryRun: null,
@@ -1221,6 +1237,9 @@ async function updateProject(id, body) {
     }
     if (body.burnSubtitles !== undefined) {
         cur.burnSubtitles = !!body.burnSubtitles;
+    }
+    if (body.autoPostProduce !== undefined) {
+        cur.autoPostProduce = !!body.autoPostProduce;
     }
     if (Array.isArray(body.extendPrompts)) {
         cur.extendPrompts = body.extendPrompts.map((s) => String(s || '').trim());
@@ -1278,6 +1297,175 @@ async function collectProjectRefs(proj) {
     return refs.slice(0, 3); // Flow Ingredients supports up to 3 refs cleanly
 }
 
+function calcStepMaxCredits(sec, resolution = '720p', isExtend = false) {
+    const s = Math.max(3, Number(sec) || 10);
+    const cost720 = isExtend ? s * 3 : (s <= 10 ? s * 3 : 30 + (s - 10) * 6);
+    return resolution === '360p' ? Math.max(1, Math.ceil(cost720 / 3)) : cost720;
+}
+
+function planRemainingSteps(proj, opts = {}) {
+    const res = proj.resolution || '720p';
+    const hasBase = !!(proj.flowProjectUrl && proj.rawVideoPath && fileExistsSync(proj.rawVideoPath));
+    const extendPlan = Array.isArray(proj.extendPlan) ? proj.extendPlan : [];
+    const doneExt = Math.max(0, Number(proj.extendStepDone) || 0);
+    const remainingExtends = extendPlan.slice(doneExt);
+    const scriptText = String(opts.thaiScript !== undefined ? opts.thaiScript : (proj.thaiScript || '')).trim();
+    const wantPost = opts.autoPostProduce !== undefined ? !!opts.autoPostProduce : (proj.autoPostProduce !== false);
+    const hasFinal = !!(proj.finalVideoPath && fileExistsSync(proj.finalVideoPath));
+    const willPostProduce = wantPost && !!scriptText && (!hasBase || remainingExtends.length > 0 || !hasFinal || !!opts.forcePostProduce);
+
+    const steps = [];
+    let maxTotalCredits = 0;
+    if (!hasBase) {
+        const baseSec = proj.baseSec || 10;
+        const baseBudget = (proj.dryRun && proj.dryRun.ok && Number(proj.dryRun.liveCost) > 0)
+            ? Number(proj.dryRun.liveCost)
+            : calcStepMaxCredits(baseSec, res, false);
+        steps.push({ kind: 'base', sec: baseSec, maxCredits: baseBudget, label: `เจนช่วงแรก ${baseSec} วิ` });
+        maxTotalCredits += baseBudget;
+    }
+    remainingExtends.forEach((extSec, offset) => {
+        const stepIdx = doneExt + offset;
+        const extBudget = calcStepMaxCredits(extSec, res, true);
+        steps.push({ kind: 'extend', stepIdx, sec: extSec, maxCredits: extBudget, label: `ต่อ Extend #${stepIdx + 1} (+${extSec} วิ)` });
+        maxTotalCredits += extBudget;
+    });
+    if (willPostProduce) {
+        steps.push({ kind: 'post', maxCredits: 0, label: 'พากย์เสียงไทย + ฝังซับไตเติล' });
+    }
+    return {
+        steps,
+        needsBase: !hasBase,
+        remainingExtends,
+        willPostProduce,
+        maxTotalCredits,
+    };
+}
+
+async function saveProjectPatch(safeId, mutatorFn) {
+    const list = await loadProjectsRaw();
+    const idx = list.findIndex((p) => p.id === safeId);
+    if (idx === -1) throw httpError('ไม่พบโปรเจกต์นี้', 404);
+    const updated = await mutatorFn(list[idx]);
+    updated.updatedAt = new Date().toISOString();
+    list[idx] = updated;
+    await writeJsonAtomic(PROJS_JSON, list);
+    return updated;
+}
+
+async function generateQaSheet(videoPath, projDir, execFn = execFileAsync) {
+    const sheetPath = path.join(projDir, 'qa_sheet.jpg');
+    try {
+        await execFn('nice', [
+            '-n', '15', 'ffmpeg', '-y', '-v', 'error', '-threads', '2',
+            '-i', videoPath, '-vf', 'fps=1,scale=220:-1,tile=5x2', '-frames:v', '1', sheetPath,
+        ], { timeout: 45000 });
+        return fileExistsSync(sheetPath) ? sheetPath : null;
+    } catch (_) {
+        return null;
+    }
+}
+
+async function executeBaseGenerate(proj, maxCredits, execFn = execFileAsync) {
+    const safeId = proj.id;
+    const refs = await collectProjectRefs(proj);
+    const projDir = path.join(PROJS_DIR, safeId);
+    await fsp.mkdir(projDir, { recursive: true });
+    const outMp4 = path.join(projDir, 'raw.mp4');
+
+    const args = [
+        'video', proj.basePrompt,
+        '--duration', String(proj.baseSec || 10),
+        '--resolution', proj.resolution || '720p',
+        '--aspect', proj.aspect || '9:16',
+        '--count', '1',
+        '--max-credits', String(maxCredits),
+        '-o', outMp4,
+        '--compact',
+    ];
+    for (const r of refs) args.push('--ref', r);
+    if (proj.flowProjectUrl) args.push('--project-url', proj.flowProjectUrl);
+
+    const { stdout } = await execFn(GOOGLE_FLOW_BIN, args, { timeout: 600000 });
+    const parsed = parseLastJson(stdout) || {};
+    const savedPath = parsed.outputPath || parsed.file || outMp4;
+    let rawVideoPath = proj.rawVideoPath || null;
+    let qaSheetPath = proj.qaSheetPath || null;
+    if (fileExistsSync(savedPath)) {
+        if (path.resolve(savedPath) !== path.resolve(outMp4)) {
+            await fsp.copyFile(savedPath, outMp4);
+        }
+        rawVideoPath = outMp4;
+        qaSheetPath = (await generateQaSheet(outMp4, projDir, execFn)) || qaSheetPath;
+    }
+
+    const updated = await saveProjectPatch(safeId, (cur) => {
+        if (parsed.projectUrl) cur.flowProjectUrl = parsed.projectUrl;
+        if (rawVideoPath) cur.rawVideoPath = rawVideoPath;
+        if (qaSheetPath) cur.qaSheetPath = qaSheetPath;
+        cur.creditsSpent = (cur.creditsSpent || 0) + (Number(parsed.liveCost) || maxCredits);
+        cur.status = 'generated';
+        cur.lastError = null;
+        return cur;
+    });
+    return { project: updated, cli: parsed };
+}
+
+async function executeExtendStep(proj, stepIdx, extSec, extPrompt, isDryRun, maxCredits, execFn = execFileAsync) {
+    const safeId = proj.id;
+    const projDir = path.join(PROJS_DIR, safeId);
+    const outMp4 = path.join(projDir, `raw_ext_${stepIdx + 1}.mp4`);
+    const args = [
+        'extend', extPrompt,
+        '--project-url', proj.flowProjectUrl,
+        '--duration', String(extSec),
+        '--compact',
+    ];
+    if (isDryRun) {
+        args.push('--dry-run');
+    } else {
+        args.push('--max-credits', String(maxCredits), '-o', outMp4);
+    }
+
+    const { stdout } = await execFn(GOOGLE_FLOW_BIN, args, { timeout: 600000 });
+    const parsed = parseLastJson(stdout) || {};
+
+    if (isDryRun) {
+        const updated = await saveProjectPatch(safeId, (cur) => {
+            cur.extendDryRun = {
+                durationSec: extSec,
+                liveCost: parsed.liveCost ?? extSec * 3,
+                checkedAt: new Date().toISOString(),
+                ok: parsed.ok !== false,
+            };
+            return cur;
+        });
+        return { project: updated, cli: parsed };
+    }
+
+    const savedPath = parsed.outputPath || parsed.file || outMp4;
+    let rawVideoPath = proj.rawVideoPath || null;
+    let qaSheetPath = proj.qaSheetPath || null;
+    if (fileExistsSync(savedPath)) {
+        const rawMain = path.join(projDir, 'raw.mp4');
+        await fsp.copyFile(savedPath, rawMain);
+        rawVideoPath = rawMain;
+        qaSheetPath = (await generateQaSheet(rawMain, projDir, execFn)) || qaSheetPath;
+    }
+
+    const updated = await saveProjectPatch(safeId, (cur) => {
+        if (rawVideoPath) cur.rawVideoPath = rawVideoPath;
+        if (qaSheetPath) cur.qaSheetPath = qaSheetPath;
+        cur.extendStepDone = stepIdx + 1;
+        cur.creditsSpent = (cur.creditsSpent || 0) + (Number(parsed.liveCost) || maxCredits);
+        cur.extendDryRun = null;
+        cur.status = 'extended';
+        cur.lastError = null;
+        return cur;
+    });
+    return { project: updated, cli: parsed };
+}
+
 async function runProjectDryRun(id) {
     const safeId = validateId(id, 'Project ID');
     const list = await loadProjectsRaw();
@@ -1286,7 +1474,7 @@ async function runProjectDryRun(id) {
     const proj = list[idx];
     const refs = await collectProjectRefs(proj);
 
-    acquireLock('dry-run', safeId, `Dry-Run เช็กราคาและภาพก่อนเจน (${proj.title})`);
+    const jobToken = acquireLock('dry-run', safeId, `Dry-Run เช็กราคาและภาพก่อนเจน (${proj.title})`);
     try {
         const args = [
             'video', proj.basePrompt,
@@ -1305,27 +1493,30 @@ async function runProjectDryRun(id) {
         const projDir = path.join(PROJS_DIR, safeId);
         await fsp.mkdir(projDir, { recursive: true });
 
+        let preflightPath = proj.preflightPath || null;
         if (parsed.preflightScreenshot && fileExistsSync(parsed.preflightScreenshot)) {
             const destShot = path.join(projDir, 'preflight.png');
             await fsp.copyFile(parsed.preflightScreenshot, destShot);
-            proj.preflightPath = destShot;
+            preflightPath = destShot;
         }
-        if (parsed.projectUrl) proj.flowProjectUrl = parsed.projectUrl;
 
-        proj.dryRun = {
-            liveCost: parsed.liveCost ?? parsed.cost ?? proj.estCredits,
-            settingsChip: parsed.settingsChip || null,
-            refsAttached: parsed.refsAttached ?? refs.length,
-            checkedAt: new Date().toISOString(),
-            ok: parsed.ok !== false,
-        };
-        proj.status = 'dry_run_ok';
-        proj.updatedAt = new Date().toISOString();
-        list[idx] = proj;
-        await writeJsonAtomic(PROJS_JSON, list);
-        return { ok: true, project: hydrateProject(proj), cli: parsed };
+        const updated = await saveProjectPatch(safeId, (cur) => {
+            if (preflightPath) cur.preflightPath = preflightPath;
+            if (parsed.projectUrl) cur.flowProjectUrl = parsed.projectUrl;
+            cur.dryRun = {
+                liveCost: parsed.liveCost ?? parsed.cost ?? cur.estCredits,
+                settingsChip: parsed.settingsChip || null,
+                refsAttached: parsed.refsAttached ?? refs.length,
+                checkedAt: new Date().toISOString(),
+                ok: parsed.ok !== false,
+            };
+            cur.status = 'dry_run_ok';
+            cur.lastError = null;
+            return cur;
+        });
+        return { ok: true, project: hydrateProject(updated), cli: parsed };
     } finally {
-        releaseLock();
+        releaseLock(jobToken);
     }
 }
 
@@ -1344,54 +1535,12 @@ async function runProjectGenerate(id, body) {
         throw httpError('กรุณายืนยันเพดานเครดิต (--max-credits) ที่ถูกต้องก่อนเจนจริง', 400);
     }
 
-    const refs = await collectProjectRefs(proj);
-    acquireLock('generate', safeId, `กำลังเจนวิดีโอ Google Flow (${proj.title}) — เพดาน ${maxCredits} เครดิต`);
+    const jobToken = acquireLock('generate', safeId, `กำลังเจนวิดีโอ Google Flow (${proj.title}) — เพดาน ${maxCredits} เครดิต`);
     try {
-        const projDir = path.join(PROJS_DIR, safeId);
-        await fsp.mkdir(projDir, { recursive: true });
-        const outMp4 = path.join(projDir, 'raw.mp4');
-
-        const args = [
-            'video', proj.basePrompt,
-            '--duration', String(proj.baseSec || 10),
-            '--resolution', proj.resolution || '720p',
-            '--aspect', proj.aspect || '9:16',
-            '--count', '1',
-            '--max-credits', String(maxCredits),
-            '-o', outMp4,
-            '--compact',
-        ];
-        for (const r of refs) args.push('--ref', r);
-        if (proj.flowProjectUrl) args.push('--project-url', proj.flowProjectUrl);
-
-        const { stdout } = await execFileAsync(GOOGLE_FLOW_BIN, args, { timeout: 600000 });
-        const parsed = parseLastJson(stdout) || {};
-        if (parsed.projectUrl) proj.flowProjectUrl = parsed.projectUrl;
-        const savedPath = parsed.outputPath || parsed.file || outMp4;
-        if (fileExistsSync(savedPath)) {
-            if (path.resolve(savedPath) !== path.resolve(outMp4)) {
-                await fsp.copyFile(savedPath, outMp4);
-            }
-            proj.rawVideoPath = outMp4;
-            // Lightweight QA filmstrip (throttled)
-            const sheetPath = path.join(projDir, 'qa_sheet.jpg');
-            try {
-                await execFileAsync('nice', [
-                    '-n', '15', 'ffmpeg', '-y', '-v', 'error', '-threads', '2',
-                    '-i', outMp4, '-vf', 'fps=1,scale=220:-1,tile=5x2', '-frames:v', '1', sheetPath,
-                ], { timeout: 45000 });
-                if (fileExistsSync(sheetPath)) proj.qaSheetPath = sheetPath;
-            } catch (_) {}
-        }
-
-        proj.creditsSpent = (proj.creditsSpent || 0) + (Number(parsed.liveCost) || maxCredits);
-        proj.status = 'generated';
-        proj.updatedAt = new Date().toISOString();
-        list[idx] = proj;
-        await writeJsonAtomic(PROJS_JSON, list);
-        return { ok: true, project: hydrateProject(proj), cli: parsed };
+        const res = await executeBaseGenerate(proj, maxCredits);
+        return { ok: true, project: hydrateProject(res.project), cli: res.cli };
     } finally {
-        releaseLock();
+        releaseLock(jobToken);
     }
 }
 
@@ -1409,58 +1558,20 @@ async function runProjectExtend(id, body, isDryRun = true) {
     const extSec = Number(body.durationSec) || (proj.extendPlan && proj.extendPlan[stepIdx]) || 10;
     const extPrompt = String(body.prompt || (proj.extendPrompts && proj.extendPrompts[stepIdx]) || 'Continue seamlessly with the same character, outfit, lighting, and product.').trim();
 
+    let maxCredits = 0;
     if (!isDryRun) {
-        const maxCredits = Number(body.confirmedMaxCredits);
+        maxCredits = Number(body.confirmedMaxCredits);
         if (!Number.isFinite(maxCredits) || maxCredits <= 0 || maxCredits > 60) {
             throw httpError('กรุณายืนยันเพดานเครดิต Extend (--max-credits) ก่อนรันจริง', 400);
         }
     }
 
-    acquireLock(isDryRun ? 'extend-dry-run' : 'extend', safeId, `${isDryRun ? 'Dry-Run ' : ''}Extend +${extSec}วิ (${proj.title})`);
+    const jobToken = acquireLock(isDryRun ? 'extend-dry-run' : 'extend', safeId, `${isDryRun ? 'Dry-Run ' : ''}Extend +${extSec}วิ (${proj.title})`);
     try {
-        const projDir = path.join(PROJS_DIR, safeId);
-        const outMp4 = path.join(projDir, `raw_ext_${stepIdx + 1}.mp4`);
-        const args = [
-            'extend', extPrompt,
-            '--project-url', proj.flowProjectUrl,
-            '--duration', String(extSec),
-            '--compact',
-        ];
-        if (isDryRun) {
-            args.push('--dry-run');
-        } else {
-            args.push('--max-credits', String(Number(body.confirmedMaxCredits)), '-o', outMp4);
-        }
-
-        const { stdout } = await execFileAsync(GOOGLE_FLOW_BIN, args, { timeout: 600000 });
-        const parsed = parseLastJson(stdout) || {};
-
-        if (isDryRun) {
-            proj.extendDryRun = {
-                durationSec: extSec,
-                liveCost: parsed.liveCost ?? extSec * 3,
-                checkedAt: new Date().toISOString(),
-                ok: parsed.ok !== false,
-            };
-        } else {
-            const savedPath = parsed.outputPath || parsed.file || outMp4;
-            if (fileExistsSync(savedPath)) {
-                const rawMain = path.join(projDir, 'raw.mp4');
-                await fsp.copyFile(savedPath, rawMain);
-                proj.rawVideoPath = rawMain;
-            }
-            proj.extendStepDone = stepIdx + 1;
-            proj.creditsSpent = (proj.creditsSpent || 0) + (Number(parsed.liveCost) || Number(body.confirmedMaxCredits));
-            proj.extendDryRun = null;
-            proj.status = 'extended';
-        }
-
-        proj.updatedAt = new Date().toISOString();
-        list[idx] = proj;
-        await writeJsonAtomic(PROJS_JSON, list);
-        return { ok: true, project: hydrateProject(proj), cli: parsed };
+        const res = await executeExtendStep(proj, stepIdx, extSec, extPrompt, isDryRun, maxCredits);
+        return { ok: true, project: hydrateProject(res.project), cli: res.cli };
     } finally {
-        releaseLock();
+        releaseLock(jobToken);
     }
 }
 
@@ -1678,31 +1789,20 @@ function quotePosixArg(arg) {
     return `'${String(arg || '').replace(/'/g, "'\\''")}'`;
 }
 
-async function postProduceProject(id, body = {}) {
-    const safeId = validateId(id, 'Project ID');
-    const list = await loadProjectsRaw();
-    const idx = list.findIndex((p) => p.id === safeId);
-    if (idx === -1) throw httpError('ไม่พบโปรเจกต์นี้', 404);
-    const proj = list[idx];
-
+async function executePostProduce(proj, body = {}, execFn = execFileAsync) {
+    const safeId = proj.id;
     if (!proj.rawVideoPath || !fileExistsSync(proj.rawVideoPath)) {
         throw httpError('ยังไม่มีไฟล์วิดีโอจาก Google Flow (ต้องเจนวิดีโอก่อนพากย์เสียง)', 400);
     }
 
-    if (body.thaiScript !== undefined) proj.thaiScript = String(body.thaiScript).trim();
-    if (body.voice !== undefined) proj.voice = String(body.voice).trim() || proj.voice;
-    if (body.ttsStyle !== undefined) proj.ttsStyle = String(body.ttsStyle).trim();
-    if (body.bgmPreset !== undefined) proj.bgmPreset = String(body.bgmPreset).trim() || 'auto_flow';
-    if (body.ctaText !== undefined) proj.ctaText = String(body.ctaText).trim();
-    if (body.burnSubtitles !== undefined) proj.burnSubtitles = !!body.burnSubtitles;
+    const nextScript = body.thaiScript !== undefined ? String(body.thaiScript).trim() : proj.thaiScript;
+    const voice = (body.voice !== undefined ? String(body.voice).trim() : proj.voice) || (proj.mode === 'story' ? 'gemini:Puck' : 'gemini:Zephyr');
+    const ttsStyle = (body.ttsStyle !== undefined ? String(body.ttsStyle).trim() : proj.ttsStyle) || (proj.mode === 'story' ? 'storytelling' : 'explainer');
+    const bgmPreset = (body.bgmPreset !== undefined ? String(body.bgmPreset).trim() : proj.bgmPreset) || 'auto_flow';
+    const ctaText = body.ctaText !== undefined ? String(body.ctaText).trim() : (proj.ctaText || '');
+    const burnSubtitles = body.burnSubtitles !== undefined ? !!body.burnSubtitles : (proj.burnSubtitles !== false);
+    const scenes = splitThaiScriptIntoScenes(nextScript);
 
-    const voice = proj.voice || (proj.mode === 'story' ? 'gemini:Puck' : 'gemini:Zephyr');
-    const ttsStyle = proj.ttsStyle || (proj.mode === 'story' ? 'storytelling' : 'explainer');
-    const bgmPreset = proj.bgmPreset || 'auto_flow';
-    const burnSubtitles = proj.burnSubtitles !== false;
-    const scenes = splitThaiScriptIntoScenes(proj.thaiScript);
-
-    acquireLock('post-produce', safeId, `พากย์เสียงไทย + ฝังซับ (${proj.title})`);
     let stageDir = null;
     let outOffloadDir = null;
     try {
@@ -1727,7 +1827,7 @@ async function postProduceProject(id, body = {}) {
         const scriptPath = path.join(ttsDir, 'script.json');
         await writeJsonAtomic(scriptPath, scriptSpec);
 
-        const { stdout: ttsStdout } = await execFileAsync(MOTION_STUDIO_BIN, [
+        const { stdout: ttsStdout } = await execFn(MOTION_STUDIO_BIN, [
             'tts', scriptPath,
             '-o', ttsDir,
             '--voice', voice,
@@ -1749,7 +1849,7 @@ async function postProduceProject(id, body = {}) {
         const assText = buildAssSubtitles(timeline?.cues || [], {
             videoDur,
             tempo,
-            ctaText: proj.ctaText || '',
+            ctaText,
             mode: proj.mode || 'ad',
         });
         const assPath = path.join(ttsDir, 'subtitles.ass');
@@ -1850,7 +1950,7 @@ async function postProduceProject(id, body = {}) {
         let renderedPath = path.join(outOffloadDir, 'final.mp4');
 
         try {
-            const { stdout: ctlOut } = await execFileAsync(AGENT_CTL_BIN, ctlArgs, { timeout: 420000 });
+            const { stdout: ctlOut } = await execFn(AGENT_CTL_BIN, ctlArgs, { timeout: 420000 });
             const ctlSummary = parseLastJson(ctlOut) || {};
             offloadedNode = ctlSummary.node || 'worker';
         } catch (err) {
@@ -1884,42 +1984,170 @@ async function postProduceProject(id, body = {}) {
 
         const finalDest = path.join(projDir, 'final.mp4');
         await fsp.copyFile(renderedPath, finalDest);
-        proj.finalVideoPath = finalDest;
-        if (fileExistsSync(path.join(ttsDir, 'subtitles.srt'))) {
-            proj.srtPath = path.join(ttsDir, 'subtitles.srt');
-        }
+        const srtDest = fileExistsSync(path.join(ttsDir, 'subtitles.srt')) ? path.join(ttsDir, 'subtitles.srt') : null;
+        const qaSheet = await generateQaSheet(finalDest, projDir, execFn);
 
-        // Lightweight QA sheet update on final video
-        const finalSheet = path.join(projDir, 'qa_sheet.jpg');
-        try {
-            await execFileAsync('nice', [
-                '-n', '15', 'ffmpeg', '-y', '-v', 'error', '-threads', '2',
-                '-i', finalDest, '-vf', 'fps=1,scale=220:-1,tile=5x2', '-frames:v', '1', finalSheet,
-            ], { timeout: 45000 });
-            if (fileExistsSync(finalSheet)) proj.qaSheetPath = finalSheet;
-        } catch (_) {}
+        const updated = await saveProjectPatch(safeId, (cur) => {
+            cur.thaiScript = nextScript;
+            cur.voice = voice;
+            cur.ttsStyle = ttsStyle;
+            cur.bgmPreset = bgmPreset;
+            cur.ctaText = ctaText;
+            cur.burnSubtitles = burnSubtitles;
+            cur.finalVideoPath = finalDest;
+            if (srtDest) cur.srtPath = srtDest;
+            if (qaSheet) cur.qaSheetPath = qaSheet;
+            cur.ttsCost = ttsSummary.ttsCost || timeline?.ttsCost || null;
+            cur.postProduceInfo = {
+                voice,
+                ttsStyle,
+                bgmPreset,
+                burnSubtitles,
+                tempo: Number(tempo.toFixed(3)),
+                workerNode: offloadedNode,
+                completedAt: new Date().toISOString(),
+            };
+            cur.status = 'post_ready';
+            cur.lastError = null;
+            return cur;
+        });
 
-        proj.ttsCost = ttsSummary.ttsCost || timeline?.ttsCost || null;
-        proj.postProduceInfo = {
-            voice,
-            ttsStyle,
-            bgmPreset,
-            burnSubtitles,
-            tempo: Number(tempo.toFixed(3)),
-            workerNode: offloadedNode,
-            completedAt: new Date().toISOString(),
-        };
-        proj.status = 'post_ready';
-        proj.updatedAt = new Date().toISOString();
-        list[idx] = proj;
-        await writeJsonAtomic(PROJS_JSON, list);
-
-        return { ok: true, project: hydrateProject(proj), workerNode: offloadedNode, ttsSummary };
+        return { ok: true, project: hydrateProject(updated), workerNode: offloadedNode, ttsSummary };
     } finally {
-        releaseLock();
         if (stageDir) await fsp.rm(stageDir, { recursive: true, force: true }).catch(() => {});
         if (outOffloadDir) await fsp.rm(outOffloadDir, { recursive: true, force: true }).catch(() => {});
     }
+}
+
+async function postProduceProject(id, body = {}) {
+    const safeId = validateId(id, 'Project ID');
+    const list = await loadProjectsRaw();
+    const proj = list.find((p) => p.id === safeId);
+    if (!proj) throw httpError('ไม่พบโปรเจกต์นี้', 404);
+    if (!proj.rawVideoPath || !fileExistsSync(proj.rawVideoPath)) {
+        throw httpError('ยังไม่มีไฟล์วิดีโอจาก Google Flow (ต้องเจนวิดีโอก่อนพากย์เสียง)', 400);
+    }
+
+    const jobToken = acquireLock('post-produce', safeId, `พากย์เสียงไทย + ฝังซับ (${proj.title})`);
+    try {
+        return await executePostProduce(proj, body);
+    } finally {
+        releaseLock(jobToken);
+    }
+}
+
+async function startProjectFullPipeline(id, body = {}, deps = {}) {
+    const safeId = validateId(id, 'Project ID');
+    const execFn = deps.execFn || execFileAsync;
+
+    // Persist any inline prompt/script edits sent with run-all before planning
+    let proj = await saveProjectPatch(safeId, (cur) => {
+        if (body.basePrompt !== undefined) cur.basePrompt = String(body.basePrompt).trim();
+        if (Array.isArray(body.extendPrompts)) cur.extendPrompts = body.extendPrompts.map((s) => String(s || '').trim());
+        if (body.thaiScript !== undefined) cur.thaiScript = String(body.thaiScript).trim();
+        if (body.voice !== undefined) cur.voice = String(body.voice).trim() || cur.voice;
+        if (body.bgmPreset !== undefined) cur.bgmPreset = String(body.bgmPreset).trim() || cur.bgmPreset;
+        if (body.ctaText !== undefined) cur.ctaText = String(body.ctaText).trim();
+        if (body.burnSubtitles !== undefined) cur.burnSubtitles = !!body.burnSubtitles;
+        if (body.autoPostProduce !== undefined) cur.autoPostProduce = !!body.autoPostProduce;
+        cur.lastError = null;
+        return cur;
+    });
+
+    const plan = planRemainingSteps(proj, body);
+    if (plan.steps.length === 0) {
+        return { ok: true, alreadyDone: true, project: hydrateProject(proj), plan };
+    }
+    if (body.confirmedMaxCredits !== undefined) {
+        const cap = Number(body.confirmedMaxCredits);
+        if (!Number.isFinite(cap) || cap < plan.maxTotalCredits) {
+            throw httpError(`เพดานเครดิตที่ยืนยัน (${cap}) ต่ำกว่างบที่ต้องใช้สูงสุด (${plan.maxTotalCredits} เครดิต)`, 400);
+        }
+    }
+
+    const totalSteps = plan.steps.length;
+    const jobToken = acquireLock(
+        'run-all',
+        safeId,
+        `[1/${totalSteps}] กำลังเริ่ม ${plan.steps[0].label} (${proj.title})`,
+        { currentStep: 1, totalSteps, maxTotalCredits: plan.maxTotalCredits }
+    );
+    lastCompletedJob = null;
+
+    const executeSequence = async () => {
+        try {
+            let curProj = proj;
+            for (let i = 0; i < plan.steps.length; i += 1) {
+                if (jobToken.cancelled) break;
+                const step = plan.steps[i];
+                const stepNum = i + 1;
+                updateLockProgress(jobToken, {
+                    currentStep: stepNum,
+                    totalSteps,
+                    label: `[${stepNum}/${totalSteps}] ${step.label} (${curProj.title})`,
+                });
+
+                if (step.kind === 'base') {
+                    const r = await executeBaseGenerate(curProj, step.maxCredits, execFn);
+                    curProj = r.project;
+                } else if (step.kind === 'extend') {
+                    const extPrompt = (curProj.extendPrompts && curProj.extendPrompts[step.stepIdx])
+                        || 'Continue seamlessly with the same character, outfit, lighting, and setting.';
+                    const r = await executeExtendStep(curProj, step.stepIdx, step.sec, extPrompt, false, step.maxCredits, execFn);
+                    curProj = r.project;
+                } else if (step.kind === 'post') {
+                    const r = await executePostProduce(curProj, body, execFn);
+                    curProj = r.project;
+                }
+            }
+
+            if (!jobToken.cancelled) {
+                lastCompletedJob = {
+                    ok: true,
+                    kind: 'run-all',
+                    targetId: safeId,
+                    title: curProj.title,
+                    label: `เจนคลิปต่อเนื่อง "${curProj.title}" เสร็จครบทุกขั้นตอนแล้ว!`,
+                    finishedAt: new Date().toISOString(),
+                };
+            }
+            return curProj;
+        } catch (err) {
+            const msg = err?.message || 'เกิดข้อผิดพลาดระหว่างรันต่อเนื่อง';
+            await saveProjectPatch(safeId, (cur) => {
+                cur.lastError = msg;
+                return cur;
+            }).catch(() => {});
+            if (!jobToken.cancelled) {
+                lastCompletedJob = {
+                    ok: false,
+                    kind: 'run-all',
+                    targetId: safeId,
+                    title: proj.title,
+                    error: msg,
+                    finishedAt: new Date().toISOString(),
+                };
+            }
+            throw err;
+        } finally {
+            releaseLock(jobToken);
+        }
+    };
+
+    if (deps.sync) {
+        const finalProj = await executeSequence();
+        return { ok: true, started: true, completed: true, project: hydrateProject(finalProj), plan };
+    }
+
+    // Fire-and-forget in background so HTTP never times out; UI polls /api/flow-factory/status
+    executeSequence().catch(() => {});
+    return {
+        ok: true,
+        started: true,
+        project: hydrateProject(proj),
+        activeJob: { ...jobToken },
+        plan,
+    };
 }
 
 async function generateCommerceCaption({ projectId, platform }) {
@@ -2119,6 +2347,7 @@ async function getStatus() {
     return {
         ok: true,
         activeJob,
+        lastCompletedJob,
         credits,
         storyGenres: Object.values(STORY_GENRES),
         storyPresets: STORY_PRESETS,
@@ -2166,10 +2395,13 @@ module.exports = {
     buildStoryVideoPrompt,
     splitThaiScriptIntoScenes,
     buildAssSubtitles,
+    calcStepMaxCredits,
+    planRemainingSteps,
     runProjectDryRun,
     runProjectGenerate,
     runProjectExtend,
     postProduceProject,
+    startProjectFullPipeline,
     listPorts,
     savePort,
     generateCommerceCaption,

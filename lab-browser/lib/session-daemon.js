@@ -1543,6 +1543,10 @@ async function main() {
     };
 
     // Each action gets a hard deadline so one stuck dispatch cannot block every later click.
+    // A tap is press..release; delivery is judged from the press onward
+    const tapState = page && !page.isClosed() ? getMouseState(page) : null;
+    if (tapState && action === 'mousePressed') tapState.pressAt = Date.now();
+    const tapAt = action === 'mouseReleased' && tapState && tapState.pressAt ? tapState.pressAt : Date.now();
     const runBounded = () => rejectAfter(run(), MOUSE_TASK_TIMEOUT_MS, `mouse ${action}`);
     const task = mouseQueue.then(runBounded, runBounded);
     mouseQueue = task.catch((err) => {
@@ -1554,7 +1558,14 @@ async function main() {
       task.then(async () => {
         const focusState = await withTimeout(inspectFocusedEditable(page), 1500, null);
         broadcast({ type: 'focus-state', ...(focusState || { isEditable: false }) });
-        await logInputDelivery(page, action, x, y);
+        const delivery = await logInputDelivery(page, msg.labRetry ? `${action}(retry)` : action, x, y, tapAt);
+        // A tab stuck in an unfinished drag acks every mouse event and drops it
+        // (touch and Playwright's mouse too). Cancel the drag and replay the tap once.
+        if (delivery && delivery.undelivered && !msg.labRetry) {
+          if (await cancelStuckDrag(page, x, y)) {
+            await handleMouseInput(page, { ...msg, action: action === 'dblclick' ? 'dblclick' : 'click', labRetry: true });
+          }
+        }
       }).catch(() => {});
     }
     return task;
@@ -1564,9 +1575,40 @@ async function main() {
     console.error(`[lab-browser][input] ${new Date().toISOString()} ${message}`);
   }
 
+  async function cancelStuckDrag(page, x, y) {
+    if (closing || !page || page.isClosed()) return false;
+    let cdp = activeCdp && activeCdpPage === page ? activeCdp : null;
+    let temp = null;
+    try {
+      if (!cdp) {
+        temp = await page.context().newCDPSession(page);
+        cdp = temp;
+      }
+      // No-op when nothing is dragging, so it is safe to send on any undelivered tap
+      await rejectAfter(cdp.send('Input.dispatchDragEvent', {
+        type: 'dragCancel',
+        x,
+        y,
+        data: { items: [], dragOperationsMask: 1 },
+      }), INPUT_DISPATCH_TIMEOUT_MS, 'Input.dispatchDragEvent dragCancel');
+      const state = mouseStateByPage.get(page);
+      if (state) {
+        state.pressedButtons = 0;
+        state.downAt = 0;
+      }
+      logInput(`tap undelivered at (${Math.round(x)},${Math.round(y)}); sent dragCancel, replaying tap`);
+      return true;
+    } catch (err) {
+      logInput(`dragCancel failed (${err && err.message ? err.message : err})`);
+      return false;
+    } finally {
+      if (temp) temp.detach().catch(() => {});
+    }
+  }
+
   // Reads the init-script probe in every frame and logs where the tap landed and
   // which trusted events the page received, so "clicks do nothing" can be diagnosed.
-  async function logInputDelivery(page, action, x, y) {
+  async function logInputDelivery(page, action, x, y, tapAt = 0) {
     if (closing || !page || page.isClosed()) return;
     await sleep(150);
     const hit = await withTimeout(page.evaluate(({ px, py }) => {
@@ -1581,22 +1623,37 @@ async function main() {
     }, { px: x, py: y }), INPUT_PROBE_TIMEOUT_MS, 'timeout');
 
     const received = [];
+    let mainProbed = false;
     for (const frame of page.frames()) {
       const events = await withTimeout(frame.evaluate(() => {
         const read = window[Symbol.for('lab-browser.input-probe')];
         return typeof read === 'function' ? read() : null;
       }), INPUT_PROBE_TIMEOUT_MS, 'timeout');
+      if (frame === page.mainFrame() && Array.isArray(events)) mainProbed = true;
       if (events === 'timeout') {
         received.push({ frame: frame.url().slice(0, 80), timeout: true });
       } else if (Array.isArray(events) && events.length) {
+        // Leftovers from before this tap (e.g. the drag that wedged the tab) are listed
+        // separately so they don't count as this tap being delivered.
+        const fresh = events.filter((e) => !tapAt || !e.ts || e.ts >= tapAt - 50);
+        const stale = events.length - fresh.length;
         received.push({
           frame: frame === page.mainFrame() ? 'main' : frame.url().slice(0, 80),
-          events: events.map((e) => `${e.t}${e.el ? ':' + e.el : ''}${e.dp ? '(prevented)' : ''}`),
+          events: fresh.map((e) => `${e.t}${e.el ? ':' + e.el : ''}${e.dp ? '(prevented)' : ''}`),
+          ...(stale ? { earlier: events.slice(0, stale).map((e) => `${e.t}${e.el ? ':' + e.el : ''}`) } : {}),
         });
       }
     }
     const state = mouseStateByPage.get(page);
     logInput(`${action} (${Math.round(x)},${Math.round(y)}) url=${page.url().slice(0, 100)} via=${state && state.cdpBroken ? 'playwright' : 'cdp'} hit=${JSON.stringify(hit)} received=${received.length ? JSON.stringify(received) : 'NOTHING'}`);
+    // Only trust "nothing arrived" when the probe ran in the main frame and the tap
+    // landed on a main-frame element (an iframe hit may be a frame without the probe).
+    const hitMainFrame = hit && typeof hit === 'object' && !hit.src && !/^iframe\b/.test(hit.el || '');
+    const gotAny = received.some((r) => r.timeout || (r.events && r.events.length));
+    if (!mainProbed || !hitMainFrame || gotAny) return { undelivered: false };
+    // A tap that navigated loads a fresh document whose probe is empty; never replay it there.
+    const docOrigin = await withTimeout(page.evaluate(() => performance.timeOrigin), INPUT_PROBE_TIMEOUT_MS, null);
+    return { undelivered: typeof docOrigin === 'number' && docOrigin < tapAt };
   }
 
   async function handleWheelInput(page, msg) {

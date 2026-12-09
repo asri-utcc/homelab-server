@@ -470,6 +470,9 @@ async function applyStealthInit(context, viewportMeta = null) {
           events.push({ t: e.type, el: describe(e.target), dp: e.defaultPrevented, ts: Date.now() });
           if (events.length > 30) events.shift();
         };
+        // dragstart/dragend show when a tap turned into a native drag (a drag that never
+        // ends makes Chromium drop every later mouse event on the tab).
+        for (const type of ['dragstart', 'dragend']) window.addEventListener(type, record, true);
         for (const type of ['pointerdown', 'mousedown', 'mouseup', 'click']) {
           window.addEventListener(type, record, true);
           // Bubble-phase twin tells us whether the page stopped propagation

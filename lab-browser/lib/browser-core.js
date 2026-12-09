@@ -436,6 +436,44 @@ async function applyStealthInit(context, viewportMeta = null) {
       }
     } catch (_) {}
 
+    // Passkeys: a WebAuthn request opens Chrome's passkey dialog, which is invisible in
+    // headless mode but still blocks every mouse/key event to the tab until it times out
+    // (TikTok's "verify it's you" dialog does this). Report no platform authenticator and
+    // reject modal requests the way a user cancelling the dialog would.
+    try {
+      const nativeLike = (fn, name) => {
+        try {
+          Object.defineProperty(fn, 'toString', {
+            value: () => `function ${name}() { [native code] }`,
+            configurable: true,
+          });
+        } catch (_) {}
+        return fn;
+      };
+      const notAllowed = () => Promise.reject(new DOMException(
+        'The operation either timed out or was not allowed.', 'NotAllowedError'));
+      if (typeof PublicKeyCredential !== 'undefined') {
+        for (const name of ['isUserVerifyingPlatformAuthenticatorAvailable', 'isConditionalMediationAvailable']) {
+          if (typeof PublicKeyCredential[name] === 'function') {
+            PublicKeyCredential[name] = nativeLike(function () { return Promise.resolve(false); }, name);
+          }
+        }
+      }
+      if (typeof CredentialsContainer !== 'undefined' && CredentialsContainer.prototype) {
+        for (const name of ['get', 'create']) {
+          const orig = CredentialsContainer.prototype[name];
+          if (typeof orig !== 'function') continue;
+          const wrapped = {
+            [name](options) {
+              if (options && options.publicKey) return notAllowed();
+              return orig.apply(this, arguments);
+            },
+          }[name];
+          CredentialsContainer.prototype[name] = nativeLike(wrapped, name);
+        }
+      }
+    } catch (_) {}
+
     // Ensure realistic desktop outerWidth / outerHeight in headless Chromium
     try {
       if (!mobile && (window.outerWidth === 0 || window.outerHeight === 0 || window.outerHeight === window.innerHeight)) {

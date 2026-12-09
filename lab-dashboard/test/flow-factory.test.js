@@ -66,6 +66,8 @@ test('story mode supports 30s transformation with face_only lock and co-star ref
     assert.equal(proj.extendPrompts.length, 2);
     assert.match(proj.basePrompt, /FACE-ONLY LOCK/);
     assert.match(proj.extendPrompts[1], /Day 30/i);
+    assert.match(proj.extendPrompts[1], /BRAND-NEW FINALE SCENE/);
+    assert.match(proj.extendPrompts[1], /Do NOT repeat/);
 
     const refs = await ff.collectProjectRefs(proj);
     // Leo face_sheet + Mimi face_sheet (body sheets excluded under face_only)
@@ -88,6 +90,11 @@ test('story mode supports 30s transformation with face_only lock and co-star ref
 test('splitThaiScriptIntoScenes and buildAssSubtitles generate valid ASS output', () => {
   const scenes = ff.splitThaiScriptIntoScenes('บรรทัดแรกของเรื่อง\nบรรทัดสองจุดเปลี่ยน\nบรรทัดสามตอนจบ');
   assert.equal(scenes.length, 3);
+
+  const thaiWrap = ff.splitThaiScriptIntoScenes('วันที่ 1 ของพี่แทน (Tann) จากจุดเริ่มต้นที่เหนื่อยง่ายและเกือบถอดใจ');
+  const joined = thaiWrap[0].subtitles.map((s) => s.text).join(' ');
+  assert.ok(joined.includes('เกือบ'), `expected unbroken Thai word เกือบ in: ${joined}`);
+  assert.ok(joined.includes('เริ่มต้น'), `expected unbroken Thai word เริ่มต้น in: ${joined}`);
   const ass = ff.buildAssSubtitles(
     [
       { startSec: 0.2, endSec: 2.8, text: 'วันที่ 1 ของน้องลีโอ {ทดสอบ}' },

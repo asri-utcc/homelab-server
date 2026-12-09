@@ -1015,7 +1015,7 @@ function buildStoryVideoPrompt({ character, coCharacter, durationSec, storyGenre
                 if (i === 0) {
                     return `Continue seamlessly for ${extSec} more seconds as Act 2 (Daily Effort & Turning Point). Story context: ${plot} Setting: ${setting} Keep the EXACT same character face, hairstyle, and visual style. Show a dynamic inspiring montage of daily morning jogging in a sunlit park, drinking water, choosing fresh colorful healthy meals, wiping sweat with gritty determination, already looking slightly leaner and more energetic. Uplifting rhythmic BGM, no on-screen text, no logos, no AI dialogue.`;
                 }
-                return `Final ${extSec}-second seamless Act 3 (Day 30 Triumphant After Reveal). Story context: ${plot} Setting: ${setting} Keep the EXACT same character face, hairstyle, and signature outfit, now visibly slim, fit, vibrant, and healthy! Show the character energetically stretching or celebrating in warm golden-hour sunlight, smiling warmly toward the camera with proud confidence and open bottom-third space for Thai subtitles. Joyful inspiring finale BGM, no on-screen text, no logos, no AI dialogue.`;
+                return `CUT TO A BRAND-NEW FINALE SCENE — DAY 30 AFTER REVEAL (${extSec}s). Do NOT repeat morning park jogging or eating salad. Place the character in a completely new bright modern rooftop terrace or sunlit studio viewpoint at golden hour, wearing their clean signature outfit, now visibly slim, fit, radiant, and healthy! Keep the EXACT same character face and hairstyle, stretching happily or celebrating their Day 30 transformation with proud confidence and open bottom-third space for Thai subtitles. Joyful inspiring finale BGM, no on-screen text, no logos, no AI dialogue. Setting note: ${setting} Story arc: ${plot}`;
             });
         }
     } else {
@@ -1037,7 +1037,7 @@ function buildStoryVideoPrompt({ character, coCharacter, durationSec, storyGenre
                 if (i === 0) {
                     return `Continue seamlessly for ${extSec} more seconds as Act 2 (Turning Point / Rising Action) following this plot: ${plot} (Setting: ${setting}). Keep the exact same character(s), outfits, and world. Escalate the story tension or key turning point with natural character interaction and smooth gimbal movement. Matching BGM, no on-screen text, no logos, no AI dialogue.`;
                 }
-                return `Final ${extSec}-second seamless Act 3 (Climax & Emotional Resolution) completing this plot: ${plot} (Setting: ${setting}). Keep the exact same character(s) and world. Deliver a satisfying memorable payoff and warm closing shot with open bottom-third space for Thai subtitles. Emotional finale BGM, no on-screen text, no logos, no AI dialogue.`;
+                return `CUT TO A NEW SCENE — Act 3 (${extSec}s Climax & Emotional Resolution). Do NOT repeat the previous shot's action verbatim. Deliver a fresh, decisive payoff shot and warm closing reaction with open bottom-third space for Thai subtitles, keeping the exact same character(s) and world. Emotional finale BGM, no on-screen text, no logos, no AI dialogue. Completing plot: ${plot} (Setting: ${setting}).`;
             });
         }
     }
@@ -1356,9 +1356,18 @@ async function saveProjectPatch(safeId, mutatorFn) {
 async function generateQaSheet(videoPath, projDir, execFn = execFileAsync) {
     const sheetPath = path.join(projDir, 'qa_sheet.jpg');
     try {
+        let fps = 1;
+        try {
+            const info = await probeMediaInfo(videoPath);
+            if (info && info.durationSec > 1) {
+                fps = Math.max(0.1, Math.min(2, 9.6 / info.durationSec));
+            }
+        } catch (_) {
+            fps = 1;
+        }
         await execFn('nice', [
             '-n', '15', 'ffmpeg', '-y', '-v', 'error', '-threads', '2',
-            '-i', videoPath, '-vf', 'fps=1,scale=220:-1,tile=5x2', '-frames:v', '1', sheetPath,
+            '-i', videoPath, '-vf', `fps=${fps.toFixed(4)},scale=220:-1,tile=5x2`, '-frames:v', '1', sheetPath,
         ], { timeout: 45000 });
         return fileExistsSync(sheetPath) ? sheetPath : null;
     } catch (_) {
@@ -1638,38 +1647,57 @@ async function savePort(body) {
 // -----------------------------------------------------------------------------
 // Post-Production: Thai TTS + Synced ASS Subtitles + Worker-Offloaded Mix
 // -----------------------------------------------------------------------------
-function splitTextToSubtitleChunks(text, maxChars = 34) {
+function segmentThaiAndWords(text) {
     const clean = String(text || '').replace(/\s+/g, ' ').trim();
     if (!clean) return [];
-    const tokens = clean.split(' ');
+    if (typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function') {
+        const seg = new Intl.Segmenter('th', { granularity: 'word' });
+        const out = [];
+        for (const item of seg.segment(clean)) {
+            if (item.segment) out.push(item.segment);
+        }
+        return out;
+    }
+    return clean.split(/(?=\s)|(?<=\s)/);
+}
+
+function splitTextToSubtitleChunks(text, maxChars = 34) {
+    const tokens = segmentThaiAndWords(text);
+    if (tokens.length === 0) return [];
     const chunks = [];
     let cur = '';
     for (const tok of tokens) {
-        if (!tok) continue;
         if (!cur) {
-            if (tok.length <= maxChars) {
-                cur = tok;
+            const trimmed = tok.trimStart();
+            if (!trimmed) continue;
+            if (trimmed.length <= maxChars) {
+                cur = trimmed;
             } else {
-                // Split long unspaced Thai clause safely by grapheme-ish slice
-                for (let i = 0; i < tok.length; i += maxChars) {
-                    chunks.push(tok.slice(i, i + maxChars));
+                const graphemes = Array.from(trimmed);
+                for (let i = 0; i < graphemes.length; i += maxChars) {
+                    chunks.push(graphemes.slice(i, i + maxChars).join(''));
                 }
             }
-        } else if ((cur.length + 1 + tok.length) <= maxChars) {
-            cur += ' ' + tok;
+        } else if ((cur.length + tok.length) <= maxChars) {
+            cur += tok;
         } else {
-            chunks.push(cur);
-            if (tok.length <= maxChars) {
-                cur = tok;
+            const flushed = cur.trim();
+            if (flushed) chunks.push(flushed);
+            const trimmed = tok.trimStart();
+            if (!trimmed) {
+                cur = '';
+            } else if (trimmed.length <= maxChars) {
+                cur = trimmed;
             } else {
                 cur = '';
-                for (let i = 0; i < tok.length; i += maxChars) {
-                    chunks.push(tok.slice(i, i + maxChars));
+                const graphemes = Array.from(trimmed);
+                for (let i = 0; i < graphemes.length; i += maxChars) {
+                    chunks.push(graphemes.slice(i, i + maxChars).join(''));
                 }
             }
         }
     }
-    if (cur) chunks.push(cur);
+    if (cur.trim()) chunks.push(cur.trim());
     return chunks.map((t) => ({ text: t, highlight: '' }));
 }
 
@@ -1827,12 +1855,36 @@ async function executePostProduce(proj, body = {}, execFn = execFileAsync) {
         const scriptPath = path.join(ttsDir, 'script.json');
         await writeJsonAtomic(scriptPath, scriptSpec);
 
-        const { stdout: ttsStdout } = await execFn(MOTION_STUDIO_BIN, [
-            'tts', scriptPath,
-            '-o', ttsDir,
-            '--voice', voice,
-            '--style', ttsStyle,
-        ], { timeout: 240000 });
+        let usedVoice = voice;
+        let fallbackFrom = null;
+        let ttsStdout = '';
+        try {
+            const res = await execFn(MOTION_STUDIO_BIN, [
+                'tts', scriptPath,
+                '-o', ttsDir,
+                '--voice', voice,
+                '--style', ttsStyle,
+            ], { timeout: 360000 });
+            ttsStdout = res.stdout;
+        } catch (ttsErr) {
+            if (voice.startsWith('gemini:')) {
+                const isFemale = /Zephyr|Aoede|Kore/i.test(voice);
+                const edgeVoice = isFemale ? 'th-TH-PremwadeeNeural' : 'th-TH-NiwatNeural';
+                fallbackFrom = voice;
+                usedVoice = edgeVoice;
+                const fallbackScript = { ...scriptSpec, voice: edgeVoice };
+                await writeJsonAtomic(scriptPath, fallbackScript);
+                const res = await execFn(MOTION_STUDIO_BIN, [
+                    'tts', scriptPath,
+                    '-o', ttsDir,
+                    '--voice', edgeVoice,
+                    '--style', ttsStyle,
+                ], { timeout: 120000 });
+                ttsStdout = res.stdout;
+            } else {
+                throw ttsErr;
+            }
+        }
         const ttsSummary = parseLastJson(ttsStdout) || {};
 
         const timeline = await readJsonSafe(path.join(ttsDir, 'timeline.json'), null);
@@ -1989,7 +2041,7 @@ async function executePostProduce(proj, body = {}, execFn = execFileAsync) {
 
         const updated = await saveProjectPatch(safeId, (cur) => {
             cur.thaiScript = nextScript;
-            cur.voice = voice;
+            cur.voice = usedVoice;
             cur.ttsStyle = ttsStyle;
             cur.bgmPreset = bgmPreset;
             cur.ctaText = ctaText;
@@ -1999,7 +2051,8 @@ async function executePostProduce(proj, body = {}, execFn = execFileAsync) {
             if (qaSheet) cur.qaSheetPath = qaSheet;
             cur.ttsCost = ttsSummary.ttsCost || timeline?.ttsCost || null;
             cur.postProduceInfo = {
-                voice,
+                voice: usedVoice,
+                fallbackFrom,
                 ttsStyle,
                 bgmPreset,
                 burnSubtitles,

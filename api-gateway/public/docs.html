@@ -130,7 +130,7 @@ ol li, ul li { margin:4px 0; }
 <div class="tablewrap"><table>
 <tr><th>อยากได้…</th><th>แนะนำ</th></tr>
 <tr><td>ไม่อยากคิดเยอะ ให้ระบบเลือกให้</td><td><code>auto</code></td></tr>
-<tr><td>บอทตอบแชท / IoT / งานจำนวนมาก ประหยัดสุด</td><td><code>auto-cheap</code>, <code>gemini-flash</code></td></tr>
+<tr><td>บอทตอบแชท / IoT / งานจำนวนมาก ประหยัดสุด</td><td><code>auto-cheap</code> (ระบบเลือกรุ่นประหยัดที่พร้อมใช้ให้เอง), <code>gemini-hydrogen:low</code></td></tr>
 <tr><td>แชททั่วไปเร็วๆ คุณภาพดี</td><td><code>gemini-hydrogen</code>, <code>claude-haiku</code></td></tr>
 <tr><td>เขียน/แก้โค้ดยาก วิเคราะห์ลึก</td><td><code>gemini-neon:high</code>, <code>claude-opus</code>, <code>claude-sonnet</code></td></tr>
 <tr><td>ส่งรูปให้ AI ดู</td><td><code>claude-sonnet</code>, <code>claude-haiku</code>, <code>deepseek-flash</code></td></tr>
@@ -358,7 +358,7 @@ client.chat.completions.create(model="gemini-neon", reasoning_effort="high", mes
     roles: [chat, edit]
   - name: Homelab Flash (autocomplete)
     provider: openai
-    model: gemini-flash
+    model: auto-cheap
     apiBase: ${BASE}
     apiKey: ${KEY}
     roles: [autocomplete]`,
@@ -494,7 +494,7 @@ function renderCatalog(allowedIds) {
       const eff = m.efforts.length ? m.efforts.map((e) => `<span class="chip ${e === m.defaultEffort ? 'def' : ''}" title="${esc(c.efforts[e] || '')}">${e}</span>`).join('') : '<span class="mute">—</span>';
       h += `<tr style="${allowed ? '' : 'opacity:.4'}">
         <td><code>${esc(m.id)}</code> ${m.vision ? '📷' : ''}${m.tools ? '🛠️' : ''}${m.paid ? '💲' : ''}${allowedIds ? (allowed ? ' <span class="st ok">✓ key ใช้ได้</span>' : ' <span class="mute" style="font-size:12px">key ไม่มีสิทธิ์</span>') : ''}</td>
-        <td><b>${esc(m.label)}</b><br><span class="mute" style="font-size:13px">${esc(m.desc)}</span></td>
+        <td><b>${esc(m.label)}</b>${m.discovered ? ' <span class="chip">🆕 ใหม่</span>' : ''}<br><span class="mute" style="font-size:13px">${esc(m.desc)}</span>${m.reason ? `<br><span class="mute" style="font-size:12px">⛔ ${esc(m.reason)}</span>` : ''}</td>
         <td>${eff}${m.group === 'auto' ? '<br><span class="mute" style="font-size:12px">(เป็นเพดาน)</span>' : ''}</td>
         <td>${esc(m.bestFor)}</td>
         <td>${esc(m.speed)}</td>
@@ -504,14 +504,15 @@ function renderCatalog(allowedIds) {
   document.getElementById('modelTable').innerHTML = h;
   document.getElementById('catUpdated').textContent = 'อัปเดต ' + new Date(c.updatedAt).toLocaleTimeString('th-TH', { timeZone: 'Asia/Bangkok' }) + ' น.';
   let gh = '<tr><th>กลุ่ม</th><th>มาจาก</th><th>การคิดค่าใช้</th></tr>';
-  for (const g of c.groups) gh += `<tr><td>${esc(g.label)}</td><td>${esc(g.via)}</td><td>${esc(g.billing)}</td></tr>`;
+  for (const g of c.groups.filter((x) => c.models.some((m) => m.group === x.id))) gh += `<tr><td>${esc(g.label)}</td><td>${esc(g.via)}</td><td>${esc(g.billing)}</td></tr>`;
   document.getElementById('groupTable').innerHTML = gh;
   let eh = '<tr><th>ระดับ</th><th>ใช้เมื่อ</th><th>โมเดลที่รองรับ</th></tr>';
   for (const [e, d] of Object.entries(c.efforts)) {
     const ms = c.models.filter((m) => m.group !== 'auto' && m.efforts.includes(e)).map((m) => `<code>${esc(m.id)}</code>`).join(' ');
     eh += `<tr><td><span class="chip">${e}</span> ${EFFORT_TH[e] || ''}</td><td>${esc(d)}</td><td>${ms || '—'}</td></tr>`;
   }
-  eh += '<tr><td class="mute">ไม่มี</td><td>โมเดลที่ปรับ effort ไม่ได้ (ใช้ค่าคงที่)</td><td><code>deepseek-v4-pro</code> <code>deepseek-flash</code></td></tr>';
+  const fixed = c.models.filter((m) => m.group !== 'auto' && !m.efforts.length && !m.offline).map((m) => `<code>${esc(m.id)}</code>`).join(' ');
+  eh += `<tr><td class="mute">ไม่มี</td><td>โมเดลที่ปรับ effort ไม่ได้ (ใช้ค่าคงที่)</td><td>${fixed || '—'}</td></tr>`;
   document.getElementById('effortTable').innerHTML = eh;
 }
 

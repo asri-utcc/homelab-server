@@ -215,12 +215,31 @@ function requestEffort(body) {
     return raw ? EFFORT_ALIASES[String(raw).toLowerCase()] || null : null;
 }
 
+/** รายการโมเดลเป็น dynamic: ตามสถานะล่าสุดใน Model Registry + override ของเจ้าของ (มีข้อมูลเดิมแล้วจะไม่รอ) */
+async function syncModels() {
+    catalog.setOverrides(cfg().modelOverrides);
+    await catalog.ensureModels();
+}
+
+/** โมเดลอื่นที่ key นี้ใช้ได้ในกลุ่มเดียวกัน ไว้แนะนำเมื่อรุ่นที่ขอใช้ไม่ได้ */
+function alternativesFor(key, id) {
+    const group = (catalog.MODEL_INFO[id] || {}).group;
+    const same = catalog.visibleModels(key).filter((m) => m !== id && !catalog.VIRTUAL[m] && (catalog.MODEL_INFO[m] || {}).group === group);
+    const alt = same.length ? same : catalog.visibleModels(key).filter((m) => !catalog.VIRTUAL[m]);
+    return alt.slice(0, 3);
+}
+
 async function selectCandidates(key, modelName, messages, hasImages, bodyEffort = null) {
+    await syncModels();
     const parsed = catalog.parseModelName(modelName || 'auto');
     const id = parsed.id;
     const effort = parsed.effort || bodyEffort;
-    if (!catalog.MODELS[id] && !catalog.VIRTUAL[id]) return { error: [404, `Model '${modelName}' not found. See GET /v1/models`, 'model_not_found'] };
+    if (!catalog.MODELS[id] && !catalog.VIRTUAL[id] && !catalog.OFFLINE[id]) return { error: [404, `Model '${modelName}' not found. See GET /v1/models`, 'model_not_found'] };
     if (!catalog.keyAllows(key, id)) return { error: [403, `This API key is not allowed to use '${id}'`, 'model_not_allowed'] };
+    if (catalog.OFFLINE[id]) {
+        const alt = alternativesFor(key, id);
+        return { error: [503, `Model '${id}' is currently offline (${catalog.OFFLINE[id].reasonText}).${alt.length ? ` Try: ${alt.join(', ')}.` : ''} See GET /v1/models`, 'model_offline'] };
+    }
     const c = cfg();
     const totals = store.keyTotals(key.id);
     const paidOk = key.allowPaid && (key.limits.paidThbPerMonth <= 0 || totals.paidThbMonth < key.limits.paidThbPerMonth);
@@ -264,7 +283,10 @@ async function selectCandidates(key, modelName, messages, hasImages, bodyEffort 
 function costThb(cand, usage) {
     if (cand.engine !== 'deepseek') return 0;
     const c = cfg();
-    const p = c.prices[cand.model] || { in: 0, out: 0 };
+    // โมเดลจ่ายเงินที่เพิ่งค้นพบและยังไม่มีราคา → คิดตามราคาสูงสุดที่ตั้งไว้ (กันงบ key รั่วเพราะคิดเป็น 0)
+    const known = Object.values(c.prices);
+    const fallback = known.length ? known.reduce((a, b) => (b.in + b.out > a.in + a.out ? b : a)) : { in: 0, out: 0 };
+    const p = c.prices[cand.model] || fallback;
     return ((usage.in * p.in + usage.out * p.out) / 1e6) * c.usdThb;
 }
 
@@ -364,7 +386,7 @@ async function handleChatCompletions(req, res, key, ip) {
     if (lim) return apiError(res, lim[0], lim[1], 'rate_limit_error', lim[2]);
     const hasImages = hasImageParts(messages);
     const sel = await selectCandidates(key, body.model, messages, hasImages, requestEffort(body));
-    if (sel.error) return apiError(res, sel.error[0], sel.error[1], sel.error[0] === 429 ? 'rate_limit_error' : 'invalid_request_error', sel.error[2]);
+    if (sel.error) return apiError(res, sel.error[0], sel.error[1], sel.error[0] === 429 ? 'rate_limit_error' : sel.error[0] === 503 ? 'api_error' : 'invalid_request_error', sel.error[2]);
     if (body.tools && !sel.list.every((x) => x.engine === 'deepseek')) {
         // function calling รองรับเฉพาะ DeepSeek · CLI engine ตัด tools ทิ้ง
         delete body.tools; delete body.tool_choice;
@@ -544,6 +566,7 @@ async function handlePublic(req, res) {
     if (p === '/v1/catalog' && req.method === 'GET') {
         // สาธารณะ (ไม่ต้องใช้ key): รายชื่อโมเดล + สถานะพร้อมใช้แบบหยาบ ไม่เปิดเผยบัญชี/ตัวเลขโควตา
         const c = cfg();
+        await syncModels();
         const quota = await catalog.getQuota();
         return sendJson(res, 200, {
             object: 'catalog', updatedAt: new Date().toISOString(), timezone: 'Asia/Bangkok',
@@ -562,13 +585,14 @@ async function handlePublic(req, res) {
     if (!auth) return;
     const { key } = auth;
     if (p === '/v1/models' && req.method === 'GET') {
+        await syncModels();
         const allowed = new Set(catalog.visibleModels(key));
         const data = catalog.describeModels().filter((m) => allowed.has(m.id)).map((m) => ({
             id: m.id, object: 'model', created: 1795900000, owned_by: m.provider,
             name: m.label, group: m.group, efforts: m.efforts, default_effort: m.defaultEffort,
-            max_effort_for_key: key.maxEffort, vision: m.vision, function_calling: m.tools, paid: m.paid, description: m.desc
+            max_effort_for_key: key.maxEffort, vision: m.vision, function_calling: m.tools, paid: m.paid, discovered: m.discovered, description: m.desc
         }));
-        return sendJson(res, 200, { object: 'list', data });
+        return sendJson(res, 200, { object: 'list', data: data.filter((m) => !catalog.OFFLINE[m.id]) });
     }
     if (p === '/v1/usage' && req.method === 'GET') {
         const t = store.keyTotals(key.id);
@@ -608,10 +632,11 @@ async function adminAuthorized(req) {
 }
 
 function publicKeyView(k) {
-    return { ...k, usage: store.keyTotals(k.id), subscriptionWarning: k.audience === 'shared' && (k.models.includes('*') || k.models.some((m) => (catalog.MODELS[m] && !catalog.MODELS[m].paid) || catalog.VIRTUAL[m])) };
+    return { ...k, usage: store.keyTotals(k.id), subscriptionWarning: k.audience === 'shared' && (k.models.includes('*') || k.models.some((m) => (catalog.MODELS[m] && !catalog.MODELS[m].paid) || (catalog.OFFLINE[m] && !catalog.OFFLINE[m].paid) || catalog.VIRTUAL[m])) };
 }
 
 async function adminState() {
+    await syncModels();
     const quota = await catalog.getQuota();
     return {
         ok: true,
@@ -620,6 +645,7 @@ async function adminState() {
         keys: store.listKeys().map(publicKeyView),
         models: catalog.describeModels({ quota, reservePct: store.getConfig().reservePct, minBalanceUsd: store.getConfig().deepseekMinBalanceUsd }),
         groups: catalog.GROUPS,
+        registry: catalog.modelStatus(),
         effortInfo: catalog.EFFORT_INFO,
         quota,
         queue: { cli: cliSem.active, cliWaiting: cliSem.waiting, paid: paidSem.active, paidWaiting: paidSem.waiting },
@@ -655,6 +681,26 @@ async function handleAdmin(req, res) {
     try {
         if (p === '/admin/api/state' && req.method === 'GET') return sendJson(res, 200, await adminState());
         if (p === '/admin/api/quota/refresh' && req.method === 'POST') { await catalog.getQuota({ force: true }); return sendJson(res, 200, await adminState()); }
+        if (p === '/admin/api/models/override' && req.method === 'POST') {
+            const id = String(body.id || '').toLowerCase();
+            const mode = String(body.mode || '');
+            if (!/^[a-z0-9][a-z0-9._-]{0,62}$/.test(id) || !['on', 'off', 'auto'].includes(mode)) return sendJson(res, 400, { ok: false, error: 'invalid id/mode (mode = on | off | auto)' });
+            const next = { ...store.getConfig().modelOverrides };
+            if (mode === 'auto') delete next[id]; else next[id] = mode;
+            store.setConfig({ modelOverrides: next });
+            cfgCache.at = 0;
+            catalog.setOverrides(next);
+            notify(`🧭 <b>AI Gateway</b>: ${mode === 'on' ? 'บังคับปล่อย' : mode === 'off' ? 'ปิดไม่ปล่อย' : 'คืนค่าอัตโนมัติ'} โมเดล <code>${esc(id)}</code> · โดย ${esc(who.user)}`);
+            return sendJson(res, 200, await adminState());
+        }
+        if (p === '/admin/api/models/refresh' && req.method === 'POST') {
+            // scan=true → สั่ง lab-dashboard สแกน `agy models` ใหม่ก่อน (ปกติสแกนเองทุก 6 ชม.)
+            let scan = null;
+            if (body.scan) scan = await catalog.postJson(`${DASHBOARD}/api/model-registry/scan`, {}, 120000);
+            await catalog.refreshModels({ force: true });
+            await catalog.getQuota({ force: true });
+            return sendJson(res, 200, { ...(await adminState()), scanned: Boolean(scan && scan.ok) });
+        }
         if (p === '/admin/api/keys' && req.method === 'POST') {
             const { key, secret } = store.createKey(body);
             notify(`🔑 <b>AI Gateway</b>: สร้าง API key ใหม่ <b>${esc(key.name)}</b> (${key.audience === 'shared' ? 'ให้คนภายนอก' : 'ของเจ้าของ'}) · โมเดล: ${esc(key.models.join(', '))}${key.allowPaid ? ' · อนุญาต DeepSeek' : ''} · โดย ${esc(who.user)}`);
@@ -707,6 +753,15 @@ function listenAll(handler, port, label) {
 }
 
 if (require.main === module) {
+    catalog.setOverrides(cfg().modelOverrides);
+    catalog.setOnChange(({ added, removed }) => {
+        const lines = [];
+        if (added.length) lines.push(`🆕 พร้อมปล่อยเพิ่ม: ${added.map((m) => `<code>${esc(m.id)}</code>${m.discovered ? ' (ค้นพบใหม่)' : ''}`).join(', ')}`);
+        if (removed.length) lines.push(`⛔ ถอดออก (ใช้ไม่ได้): ${removed.map((m) => `<code>${esc(m.id)}</code>${m.reason ? ` — ${esc(m.reason)}` : ''}`).join(', ')}`);
+        notify(`🧭 <b>AI Gateway</b>: รายการโมเดลเปลี่ยน\n${lines.join('\n')}\nรายละเอียด: หน้า /gateway/ การ์ด “โมเดลในระบบ”`);
+    });
+    catalog.refreshModels().catch(() => {});
+    setInterval(() => { catalog.setOverrides(cfg().modelOverrides); catalog.refreshModels().catch(() => {}); }, 5 * 60 * 1000).unref();
     listenAll(handlePublic, PORT, 'api');
     listenAll(handleAdmin, ADMIN_PORT, 'admin');
     setInterval(() => { engines.cleanupSandbox().catch(() => {}); }, 15 * 60 * 1000).unref();

@@ -129,6 +129,16 @@ pre { background:#0d1428; border:1px solid var(--line); border-radius:8px; paddi
     <div id="quota"></div>
   </section>
 
+  <section class="card" id="modelsCard">
+    <h2>🧭 โมเดลในระบบ (อัปเดตอัตโนมัติ) <span style="flex:1"></span>
+      <button class="small" id="mdRefresh">รีเฟรช</button>
+      <button class="small" id="mdScan" title="สั่ง lab-dashboard สแกน agy models ใหม่ทุกบัญชี (ปกติสแกนเองทุก 6 ชม.)">🔍 สแกนโมเดลใหม่</button>
+    </h2>
+    <div id="mdSummary" class="row" style="margin-bottom:8px"></div>
+    <div style="overflow:auto"><table id="mdTable"></table></div>
+    <p class="mute" style="margin:8px 0 0">รายการนี้ดึงจาก Model Registry ของ lab-dashboard (สแกน <code>agy models</code> ทุกบัญชี) — โมเดลใหม่ที่ผ่านเกณฑ์จะถูกปล่อยให้อัตโนมัติ · รุ่นที่หายไปจะถูกถอดจากเส้นทางจริงและแจ้ง Telegram · key แบบ <code>*</code> และ <code>auto</code> เห็นโมเดลใหม่ทันที ส่วน key ที่ติ๊กเฉพาะรุ่นจะไม่ถูกขยายสิทธิ์ · ปุ่ม “ปิด/บังคับเปิด” คือ override ของเจ้าของ</p>
+  </section>
+
   <section class="card">
     <h2>🔑 API Keys <span style="flex:1"></span><button class="primary" id="newKey">+ สร้าง Key</button></h2>
     <div style="overflow:auto"><table id="keys"></table></div>
@@ -372,6 +382,40 @@ function render() {
       </td></tr>`;
   }
   $('#keys').innerHTML = kh;
+  renderModels();
+}
+
+const AGO_ISO = (iso) => (iso ? ago(Date.parse(iso)) : '—');
+function renderModels() {
+  const r = state.registry;
+  if (!r) return;
+  const SRC = { registry: ['ok', '● ซิงก์สด'], cache: ['warn', '● ใช้ cache เดิม (dashboard ไม่ตอบ)'], base: ['bad', '● ใช้แม่แบบตั้งต้น (ยังไม่เคยซิงก์)'] };
+  const src = SRC[r.source] || SRC.base;
+  $('#mdSummary').innerHTML = `<span class="chip"><b class="ok">${r.counts.exposed}</b> ปล่อยได้</span>
+    <span class="chip"><b class="bad">${r.counts.offline}</b> ใช้ไม่ได้ตอนนี้</span>
+    <span class="chip"><b class="mute">${r.counts.hidden}</b> ไม่ปล่อย</span>
+    <span class="${src[0]}" style="font-size:12px">${src[1]}</span>
+    <span class="mute" style="font-size:12px">สแกนล่าสุด ${AGO_ISO(r.lastScanAt)} ที่แล้ว${r.lastScanOk === false ? ' · <span class="bad">สแกนล้มเหลว</span>' : ''}${r.stale ? ' · <span class="warn">ข้อมูลเก่าเกิน 48 ชม.</span>' : ''}</span>`;
+  const ST = { exposed: ['ok', '● ปล่อยได้'], offline: ['bad', '● ใช้ไม่ได้'], hidden: ['mute', '● ไม่ปล่อย'] };
+  let h = '<tr><th>โมเดล (public id)</th><th>ที่มา</th><th>สถานะ</th><th>Effort</th><th>บัญชี</th><th>คะแนน / ราคา</th><th></th></tr>';
+  for (const m of r.inventory) {
+    const st = ST[m.state];
+    const act = (mode, text, cls = '') => `<button class="small ${cls}" data-md="${esc(m.id)}" data-mode="${mode}">${text}</button>`;
+    const btn = m.override === 'off' ? act('auto', '✅ คืนค่าอัตโนมัติ')
+      : m.override === 'on' ? act('auto', 'ยกเลิกบังคับเปิด') + (m.state === 'exposed' ? ' ' + act('off', '⛔ ปิด', 'danger') : '')
+      : m.state === 'exposed' ? act('off', '⛔ ปิด', 'danger')
+      : m.reason === 'non-chat' ? act('on', 'บังคับเปิด') : '';
+    const qs = m.q ? `โค้ด ${m.q.code} · วิเคราะห์ ${m.q.analysis} · แชท ${m.q.chat}` : '—';
+    h += `<tr style="${m.state === 'exposed' ? '' : 'opacity:.75'}">
+      <td><code>${esc(m.id)}</code>${m.discovered ? ' <span class="chip warn">🆕 ค้นพบอัตโนมัติ</span>' : ''}${m.paid ? ' 💲' : ''}${m.override === 'on' ? ' <span class="chip">บังคับเปิด</span>' : ''}<br><span class="mute">${esc(m.label)}</span></td>
+      <td>${m.engines.map((e) => `<span class="chip">${esc(e)}</span>`).join('') || '—'}</td>
+      <td><span class="${st[0]}">${st[1]}</span>${m.reasonText ? `<br><span class="mute" style="font-size:12px">${esc(m.reasonText)}</span>` : ''}${m.registryStatus ? `<br><span class="mute" style="font-size:11px">registry: ${esc(m.registryStatus.join(', '))}</span>` : ''}</td>
+      <td>${m.efforts.map((e) => `<span class="chip">${e}</span>`).join('') || '<span class="mute">—</span>'}</td>
+      <td>${m.accounts.map((a) => `<span class="chip">${esc(a)}</span>`).join('') || '<span class="mute">—</span>'}</td>
+      <td class="mute" style="font-size:12px">${qs}${m.cost !== null ? `<br>cost ≈ ${m.cost}` : ''}</td>
+      <td style="white-space:nowrap">${btn}</td></tr>`;
+  }
+  $('#mdTable').innerHTML = h;
 }
 
 async function load() {
@@ -391,7 +435,7 @@ async function load() {
 // ── key modal ──
 const PRESETS = {
   iot: { models: ['auto-cheap'], allowPaid: false, maxEffort: 'low', limits: { rpm: 10, reqPerDay: 300, tokensPerDay: 150000, paidThbPerMonth: 0, maxConcurrent: 1 } },
-  dev: { models: ['auto', 'claude-sonnet', 'gemini-hydrogen', 'gemini-neon', 'gemini-flash'], allowPaid: false, maxEffort: 'high', limits: { rpm: 30, reqPerDay: 1500, tokensPerDay: 2000000, paidThbPerMonth: 0, maxConcurrent: 2 } },
+  dev: { models: ['auto', 'claude-sonnet', 'gemini-hydrogen', 'gemini-neon'], allowPaid: false, maxEffort: 'high', limits: { rpm: 30, reqPerDay: 1500, tokensPerDay: 2000000, paidThbPerMonth: 0, maxConcurrent: 2 } },
   guest: { audience: 'shared', models: ['deepseek-flash', 'deepseek-v4-pro'], allowPaid: true, maxEffort: 'medium', limits: { rpm: 10, reqPerDay: 200, tokensPerDay: 300000, paidThbPerMonth: 50, maxConcurrent: 1 } },
   full: { models: ['*'], allowPaid: true, maxEffort: 'xhigh', limits: { rpm: 60, reqPerDay: 5000, tokensPerDay: 5000000, paidThbPerMonth: 300, maxConcurrent: 3 } }
 };
@@ -427,18 +471,19 @@ function openKeyModal(k) {
   $('#kmTitle').textContent = k ? `แก้ไข Key: ${k.name}` : 'สร้าง API Key';
   $('#kSave').textContent = k ? 'บันทึก' : 'สร้าง Key';
   const ST = { ok: ['st-ok', '● พร้อม'], limited: ['st-limited', '● ติดสำรอง'], unavailable: ['st-unavailable', '● หมด'], unknown: ['mute', '● ?'] };
+  const stOf = (m) => (m.offline ? ['st-unavailable', '● ออฟไลน์'] : (ST[m.status] || ST.unknown));
   let mh = `<div class="mgroup"><label class="inline"><input type="checkbox" value="*"> <b>* ทั้งหมด</b> <span class="mute">— ใช้ได้ทุกโมเดล (รวมโมเดลที่เพิ่มในอนาคต · DeepSeek ต้องติ๊ก “อนุญาตโมเดลจ่ายเงิน” ด้วย)</span></label></div>`;
   for (const g of state.groups) {
     const ms = state.models.filter((m) => m.group === g.id);
     if (!ms.length) continue;
     mh += `<div class="mgroup"><div class="mgroup-h"><b>${esc(g.label)}</b><span>${esc(g.via)} · ${esc(g.billing)}</span></div>`;
     for (const m of ms) {
-      const st = ST[m.status] || ST.unknown;
+      const st = stOf(m);
       const eff = m.efforts.length ? m.efforts.map((e) => `<span class="chip ${e === m.defaultEffort ? 'def' : ''}" title="${esc(state.effortInfo[e] || '')}">${e}</span>`).join('') : '<span class="mute">ไม่มี effort</span>';
       mh += `<label class="mrow" style="color:var(--text)">
         <input type="checkbox" value="${m.id}">
-        <span><code>${esc(m.id)}</code>${m.vision ? ' 📷' : ''}${m.tools ? ' 🛠️' : ''}${m.paid ? ' 💲' : ''}<br><b style="font-weight:500">${esc(m.label)}</b></span>
-        <span class="mute">${esc(m.desc)}<br>ผ่าน: ${esc(m.via)}<br><span class="eff">effort: ${eff}</span></span>
+        <span><code>${esc(m.id)}</code>${m.vision ? ' 📷' : ''}${m.tools ? ' 🛠️' : ''}${m.paid ? ' 💲' : ''}${m.discovered ? ' 🆕' : ''}<br><b style="font-weight:500">${esc(m.label)}</b></span>
+        <span class="mute">${esc(m.desc)}${m.reason ? `<br><span class="bad">${esc(m.reason)}</span>` : ''}<br>ผ่าน: ${esc(m.via)}<br><span class="eff">effort: ${eff}</span></span>
         <span class="${st[0]}" style="white-space:nowrap; font-size:12px">${st[1]}</span>
       </label>`;
     }
@@ -529,6 +574,17 @@ $('#saveCfg').onclick = async () => {
   await call('config', 'POST', { maxConcurrentCli: +$('#cMaxCli').value, maxConcurrentPaid: +$('#cMaxPaid').value, queueTimeoutSec: +$('#cQueue').value, jobTimeoutSec: +$('#cJob').value, deepseekMinBalanceUsd: +$('#cMinBal').value, usdThb: +$('#cUsdThb').value });
   toast('บันทึกแล้ว'); load();
 };
+$('#mdRefresh').onclick = async () => { toast('กำลังซิงก์รายการโมเดล…'); state = await call('models/refresh', 'POST', {}); render(); };
+$('#mdScan').onclick = async () => {
+  if (!confirm('สั่ง lab-dashboard สแกน agy models ใหม่ทุกบัญชีตอนนี้? (ใช้เวลาสักครู่)')) return;
+  toast('กำลังสแกนโมเดลใหม่…');
+  try { state = await call('models/refresh', 'POST', { scan: true }); render(); toast(state.scanned ? 'สแกนเสร็จแล้ว' : 'สแกนไม่สำเร็จ — แสดงข้อมูลล่าสุดเท่าที่มี'); } catch (e) { toast('ผิดพลาด: ' + e.message); }
+};
+$('#mdTable').addEventListener('click', async (ev) => {
+  const b = ev.target.closest('[data-md]');
+  if (!b) return;
+  try { state = await call('models/override', 'POST', { id: b.dataset.md, mode: b.dataset.mode }); render(); toast('บันทึกแล้ว'); } catch (e) { toast('ผิดพลาด: ' + e.message); }
+});
 $('#refreshQuota').onclick = async () => { toast('กำลังดึงโควตา…'); state = await call('quota/refresh', 'POST', {}); render(); };
 function setTab(tab) {
   const isDocs = tab === 'docs';

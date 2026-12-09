@@ -5,10 +5,11 @@ const os = require('os');
 const path = require('path');
 const fs = require('fs');
 process.env.GATEWAY_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'gw-test-'));
+process.env.GATEWAY_DASHBOARD_URL = 'http://127.0.0.1:1';
 const catalog = require('../lib/catalog');
 const engines = require('../lib/engines');
 const store = require('../lib/store');
-const { isPrivateIp, inCidr, anthropicToOpenAI } = require('../server');
+const { isPrivateIp, inCidr, anthropicToOpenAI, selectCandidates } = require('../server');
 
 test('ip helpers', () => {
     assert.ok(isPrivateIp('100.88.88.100'));
@@ -128,5 +129,107 @@ test('public routes: landing on /, docs on /docs, strict security headers & zero
         assert.strictEqual(fav.status, 204);
     } finally {
         await new Promise((r) => srv.close(r));
+    }
+});
+
+// ── dynamic model catalog (Model Registry) ──────────────
+const registryLib = require('../lib/registry');
+const entry = (id, family, engine, status = 'active', extra = {}) => ({ id, family, engine, status, accounts: ['g1'], suggested: { pool: 'gemini', cost: 2, q: { code: 90, analysis: 90, chat: 90 } }, name: id, ...extra });
+const regOf = (list) => ({ models: Object.fromEntries(list.map((e) => [e.id, e])), customFamilies: [] });
+
+test('registry: discovered family becomes a public model, missing family goes offline', () => {
+    const b = registryLib.buildModels({
+        baseModels: catalog.BASE_MODELS, baseInfo: {}, baseCheapOrder: ['gemini-flash:low', 'gemini-hydrogen:low', 'deepseek-flash'],
+        registry: regOf([
+            entry('gemini-4-hydrogen-low', 'gemini-hydrogen', 'agy'), entry('gemini-4-hydrogen-high', 'gemini-hydrogen', 'agy'),
+            entry('gemini-4-carbon-low', 'gemini-carbon', 'agy', 'active', { name: 'Gemini 4 Carbon (Low)', suggested: { pool: 'gemini', cost: 0.5, q: { code: 95, analysis: 90, chat: 90 } } }),
+            entry('gemini-4-carbon-medium', 'gemini-carbon', 'agy'),
+            entry('gemini-3.8-flash-low', 'gemini-flash', 'agy', 'missing'),
+            entry('gemini-pro-orchestrator', 'gemini-pro-orchestrator', 'agy'),
+            entry('gemini-new-pending-low', 'gemini-newbie', 'agy', 'pending'),
+            entry('deepseek-flash', 'deepseek', 'deepseek', 'active', { accounts: [], suggested: { pool: 'deepseek', cost: 0.08 } })
+        ])
+    });
+    assert.ok(b.models['gemini-hydrogen'] && b.models['gemini-carbon']);
+    assert.deepStrictEqual(b.models['gemini-carbon'].targets[0].efforts, ['low', 'medium']);
+    assert.strictEqual(b.models['gemini-carbon'].targets[0].variants.low, 'gemini-4-carbon-low');
+    assert.ok(b.models['gemini-carbon'].discovered);
+    assert.ok(b.offline['gemini-flash'] && !b.models['gemini-flash']);
+    assert.ok(!b.models['gemini-pro-orchestrator'] && !b.offline['gemini-pro-orchestrator']);
+    assert.strictEqual(b.inventory.find((x) => x.id === 'gemini-pro-orchestrator').reason, 'non-chat');
+    assert.strictEqual(b.inventory.find((x) => x.id === 'gemini-newbie').reason, 'pending');
+    assert.ok(!b.models['gemini-newbie']);
+    // auto-cheap: ตัดรุ่นที่หาย เติมรุ่นใหม่ที่ถูก (cost ≤ 1) ก่อนตัวจ่ายเงิน
+    assert.deepStrictEqual(b.cheapOrder, ['gemini-hydrogen:low', 'gemini-carbon:low', 'deepseek-flash']);
+});
+
+test('registry: owner override on/off + models unknown to registry stay on base', () => {
+    const reg = regOf([entry('gemini-pro-orchestrator', 'gemini-pro-orchestrator', 'agy'), entry('gemini-4-neon-low', 'gemini-neon', 'agy')]);
+    const on = registryLib.buildModels({ baseModels: catalog.BASE_MODELS, baseInfo: {}, registry: reg, overrides: { 'gemini-pro-orchestrator': 'on' } });
+    assert.ok(on.models['gemini-pro-orchestrator']);
+    const off = registryLib.buildModels({ baseModels: catalog.BASE_MODELS, baseInfo: {}, registry: reg, overrides: { 'gemini-neon': 'off' } });
+    assert.ok(!off.models['gemini-neon'] && !off.offline['gemini-neon']);
+    assert.strictEqual(off.inventory.find((x) => x.id === 'gemini-neon').reason, 'admin-off');
+    // claude-opus ไม่อยู่ใน registry ที่ส่งมา → ไม่บล็อก ใช้แม่แบบเดิม
+    assert.ok(off.models['claude-opus'] && off.models['claude-opus'].targets.length === 2);
+    const none = registryLib.buildModels({ baseModels: catalog.BASE_MODELS, baseInfo: {}, registry: null });
+    assert.deepStrictEqual(Object.keys(none.models).sort(), Object.keys(catalog.BASE_MODELS).sort());
+});
+
+test('registry: claude engines merge into one public id and keep base effort list', () => {
+    const b = registryLib.buildModels({
+        baseModels: catalog.BASE_MODELS, baseInfo: {}, registry: regOf([
+            entry('claude-sonnet-5-5-low', 'claude-sonnet', 'agy', 'active', { suggested: { pool: 'claude' } }),
+            entry('claude-sonnet-5-5-high', 'claude-sonnet', 'agy', 'active', { suggested: { pool: 'claude' } }),
+            entry('claude-code-sonnet', 'claude-code-sonnet', 'claude-code', 'active', { accounts: [] }),
+            entry('claude-code-haiku', 'claude-code-haiku', 'claude-code', 'active', { accounts: [] }),
+            entry('claude-code-haiku-xhigh', 'claude-code-haiku', 'claude-code', 'active', { accounts: [] })
+        ])
+    });
+    assert.deepStrictEqual(b.models['claude-sonnet'].targets.map((t) => t.engine), ['agy', 'claude']);
+    assert.deepStrictEqual(b.models['claude-haiku'].targets[0].efforts, ['low', 'medium', 'high']);
+    assert.strictEqual(b.familyToPublic['claude-code-haiku'], 'claude-haiku');
+});
+
+test('catalog: offline model, per-account availability and key policy', () => {
+    const reg = regOf([
+        entry('gemini-4-neon-low', 'gemini-neon', 'agy', 'active', { accounts: ['g2'] }),
+        entry('gemini-3.8-flash-low', 'gemini-flash', 'agy', 'missing')
+    ]);
+    catalog.rebuildModels({ silent: true }); // เริ่มจากแม่แบบ
+    const built = registryLib.buildModels({ baseModels: catalog.BASE_MODELS, baseInfo: {}, registry: reg });
+    const t = built.models['gemini-neon'].targets[0];
+    const quota = { agy: { g1: { ok: true, pools: { gemini: 90 } }, g2: { ok: true, pools: { gemini: 90 } } }, claudePro: 50, deepseekUsd: 5 };
+    const r = catalog.expandTarget('gemini-neon', t, { quota, reservePct: 0, maxEffort: 'low', minBalanceUsd: 1 });
+    assert.ok(r.usable.every((u) => u.account !== 'g1')); // g1 ไม่มีโมเดลนี้ตาม registry
+    assert.strictEqual(r.usable.length, 1);
+    assert.strictEqual(r.usable[0].model, 'gemini-4-neon-low');
+    // key ที่ระบุเฉพาะรุ่น ห้ามขยาย auto ไปทุกรุ่นเมื่อรุ่นนั้นออฟไลน์
+    const savedFlash = catalog.MODELS['gemini-flash'];
+    delete catalog.MODELS['gemini-flash'];
+    catalog.OFFLINE['gemini-flash'] = { label: 'x', paid: false, targets: [], reasonText: 'x' };
+    try {
+        const k = { models: ['auto', 'gemini-flash'], allowPaid: false };
+        assert.deepStrictEqual([...catalog.autoPoolFor(k)], []);
+        assert.ok(catalog.keyAllows(k, 'gemini-flash'));
+        assert.ok(catalog.describeModels().find((m) => m.id === 'gemini-flash').offline);
+    } finally { delete catalog.OFFLINE['gemini-flash']; catalog.MODELS['gemini-flash'] = savedFlash; }
+});
+
+test('selectCandidates: offline model returns 503 with alternative suggestions', async () => {
+    await catalog.ensureModels();
+    const savedFlash = catalog.MODELS['gemini-flash'];
+    delete catalog.MODELS['gemini-flash'];
+    catalog.OFFLINE['gemini-flash'] = { label: 'Gemini 3.8 Flash', paid: false, targets: [], reasonText: 'ไม่พบในระบบต้นทางแล้ว' };
+    try {
+        const k = { id: 'k1', models: ['*'], allowPaid: false, maxEffort: 'medium', limits: { paidThbPerMonth: 0 } };
+        const sel = await selectCandidates(k, 'gemini-flash', [{ role: 'user', content: 'hi' }], false);
+        assert.ok(sel.error);
+        assert.strictEqual(sel.error[0], 503);
+        assert.strictEqual(sel.error[2], 'model_offline');
+        assert.ok(sel.error[1].includes('Try:'));
+    } finally {
+        delete catalog.OFFLINE['gemini-flash'];
+        catalog.MODELS['gemini-flash'] = savedFlash;
     }
 });

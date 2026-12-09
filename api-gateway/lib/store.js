@@ -26,7 +26,8 @@ const DEFAULT_CONFIG = Object.freeze({
         'deepseek-flash': { in: 0.14, out: 0.28 }
     },
     exposure: 'tailnet',       // off | tailnet | public (สถานะล่าสุดที่ตั้งผ่าน gateway-expose)
-    logContent: false
+    logContent: false,
+    modelOverrides: {}         // { [publicId]: 'on' | 'off' } — เจ้าของสั่งบังคับปล่อย/ไม่ปล่อยโมเดล (ไม่มี = ตามระบบ dynamic)
 });
 
 let db = null;
@@ -110,6 +111,13 @@ function setConfig(patch = {}) {
     if ('usdThb' in patch) next.usdThb = Math.max(1, Number(patch.usdThb) || cur.usdThb);
     if ('exposure' in patch && ['off', 'tailnet', 'public'].includes(patch.exposure)) next.exposure = patch.exposure;
     if ('logContent' in patch) next.logContent = Boolean(patch.logContent);
+    if (patch.modelOverrides && typeof patch.modelOverrides === 'object') {
+        const o = {};
+        for (const [id, mode] of Object.entries(patch.modelOverrides)) {
+            if (/^[a-z0-9][a-z0-9._-]{0,62}$/.test(id) && (mode === 'on' || mode === 'off')) o[id] = mode;
+        }
+        next.modelOverrides = o;
+    }
     if (patch.prices && typeof patch.prices === 'object') {
         for (const [m, p] of Object.entries(patch.prices)) {
             if (!next.prices[m]) continue;

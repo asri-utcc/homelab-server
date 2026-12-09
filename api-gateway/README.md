@@ -17,8 +17,25 @@
 
 พอร์ต 8443 เปิดแยกจาก dashboard (443) ถึงจะเปิด public หน้า dashboard ก็ยังเข้าได้เฉพาะใน tailnet
 
-## โมเดล
-`auto` (ให้ AI Router เลือก) · `auto-cheap` · `gemini-neon` · `gemini-hydrogen` · `gemini-flash` · `gemini-argon` · `claude-opus` · `claude-sonnet` · `claude-haiku` · `gpt-oss` · `deepseek-v4-pro` 💲 · `deepseek-flash` 💲
+## โมเดล (dynamic)
+รายการโมเดลที่ปล่อยได้ **ไม่ได้ fix ตายตัว** — gateway ซิงก์จาก Model Registry ของ lab-dashboard (`/api/model-registry`, สแกน `agy models` ทุกบัญชีทุก 6 ชม.) ทุก ~60 วินาที แล้วคำนวณใหม่เองว่าตัวไหนปล่อยได้:
+
+| สถานะใน registry | ผลที่ gateway |
+|---|---|
+| `active` + มี target ที่รันได้ | ปล่อย (โมเดลใหม่ที่ไม่เคยรู้จักใช้ชื่อ family เป็น public id เช่น `gemini-carbon`, effort ตามที่ agy มีจริง, บัญชีตามที่มีรุ่นนั้นจริง) |
+| `missing` / `disabled` | ถอดออกจากเส้นทางจริง · แสดง “ใช้ไม่ได้” + เหตุผล · เรียกแล้วได้ `503 model_offline` พร้อมแนะนำรุ่นทดแทน |
+| `pending` / `rejected` | ไม่ปล่อย (ดูได้ในหน้า admin) |
+| ไม่ใช่แชท (orchestrator/image/embedding ฯลฯ) | ปิดไว้ตามค่าเริ่มต้น · เจ้าของ “บังคับเปิด” ได้ |
+
+- `auto` / `auto-cheap` ปรับตามรายการจริง (auto-cheap ข้ามรุ่นที่หาย และเติมโมเดลใหม่ที่ราคา ≤ 1.0 ให้เอง · DeepSeek อยู่ท้ายสุดเสมอ)
+- key `*` และ `auto` เห็นโมเดลใหม่ทันที · key ที่ติ๊กเฉพาะรุ่นไม่ถูกขยายสิทธิ์ (แม้รุ่นนั้นออฟไลน์ก็ไม่ขยายไปรุ่นอื่น)
+- หน้า admin การ์ด “🧭 โมเดลในระบบ”: ดูทุกโมเดลใน registry, สถานะ/เหตุผล, effort, บัญชี, คะแนน · ปุ่ม ⛔ ปิด / บังคับเปิด / คืนค่าอัตโนมัติ (override เก็บใน config `modelOverrides`) · ปุ่ม 🔍 สแกนโมเดลใหม่ (สั่ง dashboard สแกนทันที)
+- เมื่อรายการเปลี่ยน (มีรุ่นใหม่/รุ่นหาย) ส่ง Telegram อัตโนมัติ
+- ถ้า dashboard ไม่ตอบ: ใช้ผลซิงก์ล่าสุด → cache บนดิสก์ (`~/.gemini/api-gateway/registry-cache.json`) → แม่แบบตั้งต้นใน `lib/catalog.js` (`BASE_MODELS` = ชื่อ/คำอธิบาย/ลำดับ fallback เท่านั้น)
+- โมเดล DeepSeek ใหม่ที่ยังไม่มีราคาในตั้งค่า คิดงบตามราคาสูงสุดที่ตั้งไว้ (กันงบรั่ว)
+- ดูรายการสดได้ที่ `GET /v1/catalog` (สาธารณะ) และ `GET /v1/models` (เฉพาะที่ key ใช้ได้)
+
+รุ่นตั้งต้นที่รู้จัก (อาจเปลี่ยนตามจริง): `auto` · `auto-cheap` · `gemini-neon` · `gemini-hydrogen` · `gemini-flash` · `gemini-argon` · `claude-opus` · `claude-sonnet` · `claude-haiku` · `gpt-oss` · `deepseek-v4-pro` 💲 · `deepseek-flash` 💲
 
 - ระบุ effort ได้ด้วยการต่อท้าย เช่น `gemini-neon:high` หรือส่ง `reasoning_effort` (OpenAI) / `output_config.effort` (Anthropic) ถ้าเป็น `auto` effort ที่ระบุจะเป็นเพดาน (ถูกจำกัดไม่ให้เกิน `maxEffort` ของ key)
 - `claude-*` ลองใช้ pool Claude ใน agy ก่อน ถ้าไม่ได้จะไปที่ Claude Pro (Claude Code)

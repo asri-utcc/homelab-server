@@ -449,6 +449,42 @@ async function applyStealthInit(context, viewportMeta = null) {
         });
       }
     } catch (_) {}
+
+    // Input delivery probe: records trusted pointer/mouse events per frame so the
+    // daemon can log whether a user tap actually reached the page. Listeners are
+    // attached before page scripts run, so sites that wrap addEventListener never see them.
+    try {
+      const probeKey = Symbol.for('lab-browser.input-probe');
+      if (!window[probeKey]) {
+        const events = [];
+        const describe = (el) => {
+          if (!el || el.nodeType !== 1) return String(el && el.nodeName || '?');
+          let s = el.tagName.toLowerCase();
+          if (el.id) s += '#' + el.id;
+          const cls = typeof el.className === 'string' ? el.className.trim().split(/\s+/).slice(0, 2).join('.') : '';
+          if (cls) s += '.' + cls;
+          return s.slice(0, 80);
+        };
+        const record = (e) => {
+          if (!e.isTrusted) return;
+          events.push({ t: e.type, el: describe(e.target), dp: e.defaultPrevented, ts: Date.now() });
+          if (events.length > 30) events.shift();
+        };
+        for (const type of ['pointerdown', 'mousedown', 'mouseup', 'click']) {
+          window.addEventListener(type, record, true);
+          // Bubble-phase twin tells us whether the page stopped propagation
+          window.addEventListener(type, (e) => {
+            if (e.isTrusted) events.push({ t: type + '@bubble', dp: e.defaultPrevented, ts: Date.now() });
+            if (events.length > 30) events.shift();
+          }, false);
+        }
+        Object.defineProperty(window, probeKey, {
+          value: () => events.splice(0, events.length),
+          enumerable: false,
+          configurable: false,
+        });
+      }
+    } catch (_) {}
   }, { isMobile, langs: ['th-TH', 'th', 'en-US', 'en'] });
 }
 

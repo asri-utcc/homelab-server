@@ -38,6 +38,9 @@ const AUTH_WATCH_INTERVAL_MS = 1000;
 const SHUTDOWN_AUTH_TIMEOUT_MS = 3000;
 const SENSITIVE_CHECK_TIMEOUT_MS = 1500;
 const AI_INTERVENE_WINDOW_MS = 3000;
+const INPUT_DISPATCH_TIMEOUT_MS = 2000; // one CDP mouse event; beyond this the renderer is not acking
+const MOUSE_TASK_TIMEOUT_MS = 6000;     // whole queued mouse action; keeps the queue from wedging
+const INPUT_PROBE_TIMEOUT_MS = 1000;
 
 const PAUSED_MESSAGE = 'Session is paused by the user. Wait for user resume before continuing.';
 
@@ -59,6 +62,16 @@ function withTimeout(promise, ms, fallbackValue = null) {
     Promise.resolve(promise).catch(() => fallbackValue),
     timeoutPromise,
   ]).finally(() => clearTimeout(timer));
+}
+
+// Like withTimeout, but rejects so callers can react (fallback / log) instead of hanging.
+function rejectAfter(promise, ms, label) {
+  let timer;
+  const timeoutPromise = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
+    if (typeof timer.unref === 'function') timer.unref();
+  });
+  return Promise.race([Promise.resolve(promise), timeoutPromise]).finally(() => clearTimeout(timer));
 }
 
 function normalizeModifiers(raw) {
@@ -1311,16 +1324,27 @@ async function main() {
 
   async function dispatchRawMouse(page, cdp, state, { cdpType, x, y, button, count, modifiers }) {
     if (closing || !page || page.isClosed()) return;
-    if (cdp) {
-      await cdp.send('Input.dispatchMouseEvent', {
-        type: cdpType,
-        x,
-        y,
-        button,
-        buttons: state.pressedButtons,
-        clickCount: cdpType === 'mouseMoved' ? 0 : count,
-        modifiers,
-      });
+    if (cdp && !state.cdpBroken) {
+      try {
+        await rejectAfter(cdp.send('Input.dispatchMouseEvent', {
+          type: cdpType,
+          x,
+          y,
+          button,
+          buttons: state.pressedButtons,
+          clickCount: cdpType === 'mouseMoved' ? 0 : count,
+          modifiers,
+        }), INPUT_DISPATCH_TIMEOUT_MS, `Input.dispatchMouseEvent ${cdpType}`);
+        state.cdpTimeouts = 0;
+      } catch (err) {
+        // Not retried: a slow renderer may still deliver it late (double press).
+        // Two timeouts in a row means the screencast CDP session stopped acking input;
+        // route this page's mouse through Playwright's own session (the one keyboard uses).
+        state.cdpTimeouts = (state.cdpTimeouts || 0) + 1;
+        if (state.cdpTimeouts >= 2) state.cdpBroken = true;
+        logInput(`cdp ${cdpType} failed (${err.message})${state.cdpBroken ? '; switching to playwright mouse' : ''}`);
+        throw err;
+      }
     } else {
       if (cdpType === 'mouseMoved') {
         await page.mouse.move(x, y);
@@ -1516,15 +1540,63 @@ async function main() {
       if (authProfile && action !== 'mouseMoved') {
         scheduleAuthSync();
       }
-      if (action === 'mouseReleased' || action === 'click' || action === 'dblclick') {
-        const focusState = await inspectFocusedEditable(page).catch(() => ({ isEditable: false }));
-        broadcast({ type: 'focus-state', ...(focusState || { isEditable: false }) });
-      }
     };
 
-    const task = mouseQueue.then(run, run);
-    mouseQueue = task.catch(() => {});
+    // Each action gets a hard deadline so one stuck dispatch cannot block every later click.
+    const runBounded = () => rejectAfter(run(), MOUSE_TASK_TIMEOUT_MS, `mouse ${action}`);
+    const task = mouseQueue.then(runBounded, runBounded);
+    mouseQueue = task.catch((err) => {
+      logInput(`${action} (${Math.round(x)},${Math.round(y)}) failed: ${err && err.message ? err.message : err}`);
+    });
+
+    if (action === 'mouseReleased' || action === 'click' || action === 'dblclick') {
+      // Runs outside the queue: page.evaluate can stall on a busy page and must not delay input.
+      task.then(async () => {
+        const focusState = await withTimeout(inspectFocusedEditable(page), 1500, null);
+        broadcast({ type: 'focus-state', ...(focusState || { isEditable: false }) });
+        await logInputDelivery(page, action, x, y);
+      }).catch(() => {});
+    }
     return task;
+  }
+
+  function logInput(message) {
+    console.error(`[lab-browser][input] ${new Date().toISOString()} ${message}`);
+  }
+
+  // Reads the init-script probe in every frame and logs where the tap landed and
+  // which trusted events the page received, so "clicks do nothing" can be diagnosed.
+  async function logInputDelivery(page, action, x, y) {
+    if (closing || !page || page.isClosed()) return;
+    await sleep(150);
+    const hit = await withTimeout(page.evaluate(({ px, py }) => {
+      const el = document.elementFromPoint(px, py);
+      if (!el) return null;
+      const cls = typeof el.className === 'string' ? el.className.trim().split(/\s+/).slice(0, 2).join('.') : '';
+      return {
+        el: el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (cls ? '.' + cls : ''),
+        text: String(el.innerText || el.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ').slice(0, 40),
+        src: el.tagName === 'IFRAME' ? String(el.src || '').slice(0, 100) : undefined,
+      };
+    }, { px: x, py: y }), INPUT_PROBE_TIMEOUT_MS, 'timeout');
+
+    const received = [];
+    for (const frame of page.frames()) {
+      const events = await withTimeout(frame.evaluate(() => {
+        const read = window[Symbol.for('lab-browser.input-probe')];
+        return typeof read === 'function' ? read() : null;
+      }), INPUT_PROBE_TIMEOUT_MS, 'timeout');
+      if (events === 'timeout') {
+        received.push({ frame: frame.url().slice(0, 80), timeout: true });
+      } else if (Array.isArray(events) && events.length) {
+        received.push({
+          frame: frame === page.mainFrame() ? 'main' : frame.url().slice(0, 80),
+          events: events.map((e) => `${e.t}${e.el ? ':' + e.el : ''}${e.dp ? '(prevented)' : ''}`),
+        });
+      }
+    }
+    const state = mouseStateByPage.get(page);
+    logInput(`${action} (${Math.round(x)},${Math.round(y)}) url=${page.url().slice(0, 100)} via=${state && state.cdpBroken ? 'playwright' : 'cdp'} hit=${JSON.stringify(hit)} received=${received.length ? JSON.stringify(received) : 'NOTHING'}`);
   }
 
   async function handleWheelInput(page, msg) {
@@ -2208,4 +2280,5 @@ module.exports = {
   detectSensitive,
   buildMouseTrajectory,
   mouseButtonMask,
+  rejectAfter,
 };

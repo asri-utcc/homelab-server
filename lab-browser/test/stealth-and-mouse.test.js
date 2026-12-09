@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const core = require('../lib/browser-core');
-const { buildMouseTrajectory, mouseButtonMask } = require('../lib/session-daemon');
+const { buildMouseTrajectory, mouseButtonMask, rejectAfter } = require('../lib/session-daemon');
 
 test('session-daemon: buildMouseTrajectory returns exact endpoint for short distance', () => {
   const pts = buildMouseTrajectory(100, 200, 101, 201);
@@ -41,4 +41,13 @@ test('browser-core: applyStealthInit attaches initScript to context', async () =
     isMobile: false,
     langs: ['th-TH', 'th', 'en-US', 'en'],
   });
+});
+
+test('session-daemon: rejectAfter rejects a promise that never settles', async () => {
+  await assert.rejects(rejectAfter(new Promise(() => {}), 20, 'stuck'), /stuck timed out after 20ms/);
+});
+
+test('session-daemon: rejectAfter passes through results that settle in time', async () => {
+  assert.equal(await rejectAfter(Promise.resolve('ok'), 1000, 'fast'), 'ok');
+  await assert.rejects(rejectAfter(Promise.reject(new Error('boom')), 1000, 'fast'), /boom/);
 });

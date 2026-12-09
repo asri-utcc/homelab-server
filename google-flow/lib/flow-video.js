@@ -66,6 +66,24 @@ const VS = {
   ],
   startFrameChip: ['.empty-chip:has-text("เริ่ม")', '.empty-chip:has-text("Start")'],
   endFrameChip: ['.empty-chip:has-text("สิ้นสุด")', '.empty-chip:has-text("End")'],
+  addClip: ['button[aria-label="เพิ่มคลิป"]', 'button[aria-label*="Add clip" i]'],
+  extendMenuItem: [
+    '.cdk-overlay-container button:has-text("ขยาย")',
+    '.cdk-overlay-container [role="menuitem"]:has-text("ขยาย")',
+    '.cdk-overlay-container button:has-text("Extend")',
+    '.cdk-overlay-container [role="menuitem"]:has-text("Extend")',
+  ],
+  extendSlider: [
+    '.cdk-overlay-container input[type="range"][aria-label="ขยายความยาว"]',
+    '.cdk-overlay-container input[type="range"][aria-label*="Extend" i]',
+    '.cdk-overlay-container input[type="range"]',
+  ],
+  doneEditing: [
+    'button[aria-label="แก้ไขฉากเสร็จแล้ว"]',
+    'button[aria-label*="Done editing" i]',
+    'button:has-text("เสร็จสิ้น")',
+    'button:has-text("Done")',
+  ],
   accountButton: ['.header-user-button', '[aria-label="รายละเอียดบัญชี"]', '[aria-label*="Account details" i]'],
   accountClose: ['button[aria-label="ปิดแผงบัญชี"]', 'button[aria-label*="Close account" i]'],
 };
@@ -117,6 +135,25 @@ function estimateOmniCredits({ seconds, resolution = '720p', count = 1 }) {
   const base = Math.min(seconds, 10) * rate;
   const extra = Math.max(0, seconds - 10) * rate * 2;
   return (base + extra) * count;
+}
+
+// Omni Extend rate: 3 cr/s at 720p (1 cr/s at 360p), 3..10s per extend step.
+function estimateExtendCredits({ seconds, resolution = '720p' }) {
+  const rate = resolution === '360p' ? 1 : 3;
+  return seconds * rate;
+}
+
+// Parse player duration text like "00:15:00" (MM:SS:FF) or "00:15" -> seconds.
+function parsePlayerDurationSec(text) {
+  const matches = String(text || '').match(/\b(\d{2}):(\d{2})(?::(\d{2}))?\b/g);
+  if (!matches || !matches.length) return null;
+  let best = 0;
+  for (const m of matches) {
+    const parts = m.split(':').map(Number);
+    const sec = parts[0] * 60 + parts[1];
+    if (sec > best) best = sec;
+  }
+  return best || null;
 }
 
 function verifyVideoSettings(chip, want) {
@@ -790,6 +827,236 @@ async function checkCredits(opts = {}, deps = {}) {
   }
 }
 
+async function setExtendDuration(page, seconds) {
+  const slider = await firstVisible(page, VS.extendSlider, 2000);
+  if (!slider) throw new Error('Extend duration slider not found');
+  const readSecs = async () => {
+    const ov = await overlayText(page);
+    const m = ov.match(/(\d+)\s*(?:วินาที|s\b|sec)/i);
+    if (m) return Number(m[1]);
+    const v = await slider.inputValue().catch(() => '');
+    return v ? Number(v) : null;
+  };
+  await slider.focus();
+  await page.keyboard.press('Home');
+  await page.waitForTimeout(250);
+  for (let i = 0; i < 15; i++) {
+    const cur = await readSecs();
+    if (cur === seconds) return cur;
+    if (cur !== null && cur > seconds) break;
+    await page.keyboard.press('ArrowRight');
+    await page.waitForTimeout(150);
+  }
+  const final = await readSecs();
+  if (final !== seconds) throw new Error(`Could not set extend duration to ${seconds}s (slider shows ${final}s)`);
+  return final;
+}
+
+async function readPlayerDuration(page) {
+  const txt = await page.evaluate(() => (document.body.innerText || '').slice(0, 4000)).catch(() => '');
+  return parsePlayerDurationSec(txt);
+}
+
+// Extend an existing video clip inside a Flow project by 3..10 seconds (Omni Extend).
+async function extendVideo(prompt, opts = {}, deps = {}) {
+  const mods = deps.mods;
+  if (!opts.projectUrl) return { ok: false, exitCode: 1, error: 'extend requires --project-url <url>' };
+  const duration = Number(opts.duration) || 10;
+  if (!Number.isInteger(duration) || duration < 3 || duration > 10) {
+    throw new Error('Extend --duration must be 3..10 seconds');
+  }
+  const dryRun = Boolean(opts.dryRun);
+  const maxCredits = opts.maxCredits === undefined ? null : Number(opts.maxCredits);
+  if (!dryRun && (maxCredits === null || !Number.isFinite(maxCredits))) {
+    return { ok: false, exitCode: EXIT_GUARD, error: 'Real video extend requires --max-credits <n> (run with --dry-run first to see the cost)' };
+  }
+  const resolution = (opts.resolution || '720p').toLowerCase();
+  const estimate = estimateExtendCredits({ seconds: duration, resolution });
+  const tileIndex = Math.max(0, Number(opts.index) || 0);
+
+  const release = dryRun ? () => {} : acquireLock();
+  if (!release) return { ok: false, exitCode: EXIT_GUARD, error: `Another google-flow video generation is running (lock ${LOCK_PATH})` };
+
+  const started = Date.now();
+  const sess = await mods.browserCore.openBrowserSession({ authProfile: 'shared', viewport: '1440x900' });
+  const captures = new Map();
+  let armed = false;
+  const result = {
+    ok: false, mode: 'extend', prompt, projectUrl: opts.projectUrl,
+    settings: { duration, resolution, tileIndex }, estimateCredits: estimate, dryRun,
+  };
+  const sidecarBase = path.join(opts.out && !/\.mp4$/i.test(opts.out) ? path.resolve(opts.out) : DEFAULT_VIDEO_DIR,
+    `flow-extend-${sel.formatTimestamp()}-${sel.slugifyPrompt(prompt)}`);
+  try {
+    const page = sess.page;
+    attachNetworkCapture(page, captures, () => armed);
+
+    const gate = await openProject(page, opts.projectUrl);
+    if (gate.blocked) return { ...result, exitCode: 2, needsLogin: gate.needsLogin, blocked: true, gateKind: gate.kind, message: gate.message };
+    result.projectUrl = page.url();
+
+    const closeAgent = await firstVisible(page, VS.agentPanelClose, 1000);
+    if (closeAgent) { await closeAgent.click({ timeout: 3000 }).catch(() => {}); await page.waitForTimeout(800); }
+
+    result.creditsBefore = await readAccountCredits(page);
+
+    // Open target video tile in timeline editor
+    const tiles = page.locator('flow-video-tile');
+    const tileCount = await tiles.count();
+    if (tileIndex >= tileCount) {
+      throw new Error(`Video tile index ${tileIndex} not found (project has ${tileCount} video tile(s))`);
+    }
+    await tiles.nth(tileIndex).click({ timeout: 8000 });
+    await page.waitForTimeout(3000);
+
+    const beforeDur = await readPlayerDuration(page);
+    result.durationBeforeSec = beforeDur;
+
+    // Click "+" at end of timeline -> "ขยาย" / "Extend"
+    const addClip = await firstVisible(page, VS.addClip, 4000);
+    if (!addClip) throw new Error('Timeline "+ Add clip" button not found in video editor');
+    await addClip.click({ timeout: 5000 });
+    await page.waitForTimeout(1200);
+
+    const extItem = await firstVisible(page, VS.extendMenuItem, 3000);
+    if (!extItem) throw new Error('"Extend" / "ขยาย" option not found in timeline menu');
+    await extItem.click({ timeout: 5000 });
+    await page.waitForTimeout(1200);
+
+    // Configure extend duration & read live cost
+    await openSettings(page);
+    await setExtendDuration(page, duration);
+    await page.waitForTimeout(400);
+    const liveOverlay = await overlayText(page);
+    const liveCost = parseCreditCost(liveOverlay);
+    await closeOverlays(page);
+
+    if (opts.refs && opts.refs.length) {
+      result.refsAttached = await attachReferences(page, opts.refs);
+    }
+    await typePrompt(page, prompt);
+
+    // Final verification right before clicking generate
+    const chip = await readSettingsChip(page);
+    await openSettings(page);
+    const finalOverlay = await overlayText(page);
+    const cost = parseCreditCost(finalOverlay) ?? liveCost;
+    await closeOverlays(page);
+    result.settingsChip = chip.raw;
+    result.liveCost = cost;
+
+    const problems = [];
+    if (chip.seconds !== duration) problems.push(`extend duration chip shows ${chip.seconds}s != ${duration}s`);
+    if (cost === null) problems.push('could not read live extend credit cost');
+
+    const shotPath = `${sidecarBase}-preflight.png`;
+    fs.mkdirSync(path.dirname(shotPath), { recursive: true });
+    await page.screenshot({ path: shotPath }).catch(() => {});
+    result.preflightScreenshot = shotPath;
+
+    if (problems.length) {
+      return { ...result, exitCode: EXIT_GUARD, error: `Pre-flight verification failed: ${problems.join('; ')}` };
+    }
+    if (dryRun) {
+      return { ...result, ok: true, exitCode: 0, message: `DRY RUN — nothing extended. Would spend ${cost} credits (+${duration}s).` };
+    }
+    if (cost > maxCredits) {
+      return { ...result, exitCode: EXIT_GUARD, error: `Live extend cost ${cost} credits exceeds --max-credits ${maxCredits}; not extending` };
+    }
+
+    const genBtn = await firstVisible(page, VS.generate, 3000);
+    if (!genBtn || await genBtn.isDisabled().catch(() => false)) throw new Error('Generate button missing or disabled in extend mode');
+
+    armed = true;
+    result.generateClickedAt = new Date().toISOString();
+    await genBtn.click({ timeout: 8000 });
+    writeSidecar(`${sidecarBase}.json`, { ...result, status: 'submitted' });
+
+    const targetDur = (beforeDur || 0) + duration;
+    const timeoutMs = Number(opts.timeoutMs) || DEFAULT_VIDEO_TIMEOUT_MS;
+    const deadline = Date.now() + timeoutMs;
+    let lastShot = 0;
+    let extended = false;
+    let lastDur = beforeDur;
+    while (Date.now() < deadline) {
+      await page.waitForTimeout(5000);
+      const snap = await page.evaluate(() => {
+        const body = document.body.innerText || '';
+        const pct = body.match(/\b(\d{1,3})%/);
+        const err = body.match(/(ไม่สามารถสร้าง[^\n]{0,80}|การสร้างไม่สำเร็จ[^\n]{0,80}|ล้มเหลว[^\n]{0,60}|Something went wrong[^\n]{0,60}|violat[^\n]{0,80})/i);
+        return { text: body.slice(0, 4000), pct: pct ? Number(pct[1]) : null, err: err ? err[0] : null };
+      }).catch(() => ({ text: '', pct: null, err: null }));
+
+      const curDur = parsePlayerDurationSec(snap.text);
+      if (curDur) lastDur = curDur;
+      if (curDur && curDur >= targetDur - 1 && !snap.pct) {
+        // Wait briefly to confirm timeline settled
+        await page.waitForTimeout(4000);
+        extended = true;
+        break;
+      }
+      if (snap.err && !snap.pct) {
+        result.flowError = snap.err;
+        break;
+      }
+      if (Date.now() - lastShot > 60000) {
+        await page.screenshot({ path: `${sidecarBase}-progress.png` }).catch(() => {});
+        lastShot = Date.now();
+      }
+      if (sel.detectAuthOrGate(page.url(), '', {}).blocked) break;
+    }
+
+    result.durationAfterSec = lastDur;
+    await page.screenshot({ path: `${sidecarBase}-final.png` }).catch(() => {});
+    result.finalScreenshot = `${sidecarBase}-final.png`;
+
+    if (!extended) {
+      result.error = result.flowError
+        ? `Flow reported: ${result.flowError}`
+        : `Extended clip did not reach ~${targetDur}s within ${Math.round(timeoutMs / 1000)}s (last duration ${lastDur ?? '?'}s). Check project: ${result.projectUrl}`;
+      writeSidecar(`${sidecarBase}.json`, { ...result, status: 'no-output' });
+      return { ...result, exitCode: 1 };
+    }
+
+    // Try grabbing video directly from editor or after clicking Done ("เสร็จสิ้น")
+    const doneBtn = await firstVisible(page, VS.doneEditing, 3000);
+    if (doneBtn) {
+      await doneBtn.click({ timeout: 5000 }).catch(() => {});
+      await page.waitForTimeout(3500);
+    }
+
+    result.creditsAfter = await readAccountCredits(page);
+    if (result.creditsBefore && result.creditsAfter && result.creditsBefore.balance !== null && result.creditsAfter.balance !== null) {
+      result.creditsSpent = result.creditsBefore.balance - result.creditsAfter.balance;
+    }
+
+    const grid = await collectVideos(page);
+    const readyTiles = grid.tiles.filter((t) => t.ready);
+    if (readyTiles.length) {
+      result.videos = await saveVideos(page, sess.context, [readyTiles[0]], opts, prompt, captures);
+      result.ok = result.videos.some((v) => v.ok);
+    }
+    result.elapsedMs = Date.now() - started;
+    if (!result.ok) {
+      result.error = `Extended to ~${lastDur}s, but download failed — retry (0 credits) with: google-flow video-download --project-url ${result.projectUrl}`;
+    }
+    writeSidecar(`${sidecarBase}.json`, { ...result, status: result.ok ? 'done' : 'download-failed' });
+    return { ...result, exitCode: result.ok ? 0 : 1 };
+  } finally {
+    try {
+      const init = sess.initialAuthState || {};
+      const st = await sess.context.storageState();
+      mods.authStore.sync(sess.authProfile, {
+        cookies: st.cookies || [], origins: st.origins || [],
+        knownKeys: init.syncedKeys || [], knownFingerprints: init.syncedFingerprints || {},
+        lastVersion: typeof init.version === 'number' ? init.version : null,
+      });
+    } catch (_) { /* non-fatal */ }
+    await sess.close();
+    release();
+  }
+}
+
 module.exports = {
   DEFAULT_VIDEO_DIR,
   EXIT_GUARD,
@@ -797,7 +1064,9 @@ module.exports = {
   parseCreditCost,
   parseCreditBalance,
   parseSettingsChip,
+  parsePlayerDurationSec,
   estimateOmniCredits,
+  estimateExtendCredits,
   verifyVideoSettings,
   isMp4Buffer,
   buildVideoOutputPath,
@@ -807,6 +1076,7 @@ module.exports = {
   attachReferences,
   readCreditCost,
   generateVideo,
+  extendVideo,
   downloadVideos,
   checkCredits,
 };

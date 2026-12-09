@@ -103,3 +103,21 @@ test('CLI parses video flags', () => {
   assert.equal(opts.dryRun, true);
   assert.throws(() => cli.parseCliArgs(['video', 'x', '--duration', '30']));
 });
+
+test('estimateExtendCredits and parsePlayerDurationSec work for 10s -> 20s -> 30s', () => {
+  assert.equal(video.estimateExtendCredits({ seconds: 10, resolution: '720p' }), 30);
+  assert.equal(video.estimateExtendCredits({ seconds: 5, resolution: '720p' }), 15);
+  assert.equal(video.estimateExtendCredits({ seconds: 10, resolution: '360p' }), 10);
+  assert.equal(video.parsePlayerDurationSec('00:00:00  00:15:00'), 15);
+  assert.equal(video.parsePlayerDurationSec('00:03:12 / 00:30:00'), 30);
+  assert.equal(video.parsePlayerDurationSec('no time here'), null);
+});
+
+test('extendVideo refuses real extend without --max-credits before opening browser', async () => {
+  let opened = false;
+  const mods = { browserCore: { openBrowserSession: async () => { opened = true; throw new Error('should not open'); } } };
+  const r = await video.extendVideo('next shot', { projectUrl: 'https://flow.google.com/project/abc', duration: 10 }, { mods });
+  assert.equal(r.ok, false);
+  assert.equal(r.exitCode, video.EXIT_GUARD);
+  assert.equal(opened, false);
+});

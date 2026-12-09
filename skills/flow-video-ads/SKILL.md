@@ -1,6 +1,6 @@
 ---
 name: flow-video-ads
-description: Create 15-20 second vertical product ad videos ("คลิปปัดตะกร้า" for TikTok Shop / Shopee Video / Reels) with Google Flow video models (Omni 1.2 Flash / Veo 3.1 Lite) via /home/dev/.local/bin/google-flow video, using a product reference image, with strict credit guards (dry-run + --max-credits). Use when the user asks to make an AI video / ad clip / product video / คลิปโฆษณา / คลิปขายของ / คลิปปัดตะกร้า / วิดีโอจาก Google Flow / Veo / Omni.
+description: Create 15-30 second continuous vertical product ad videos ("คลิปปัดตะกร้า" for TikTok Shop / Shopee Video / Reels) with Google Flow video models (Omni 1.2 Flash + Omni Extend / Veo 3.1 Lite) via /home/dev/.local/bin/google-flow video & extend, using a product reference image, with strict credit guards (dry-run + --max-credits). Use when the user asks to make an AI video / ad clip / product video / คลิปโฆษณา / คลิปขายของ / คลิปปัดตะกร้า / วิดีโอจาก Google Flow / Veo / Omni.
 ---
 
 # Flow Video Ads — คลิปปัดตะกร้า 15–20 วินาทีด้วย Google Flow
@@ -22,11 +22,14 @@ Each extra output (x2/x3/x4) is charged in full. Failed / safety-blocked generat
 Veo 3.1 Fast/Quality and Omni 1.1 Flash were retired 8 Dec 2026. Flow's **Agent** (chat panel) is free to chat
 but the CLI turns it **OFF** and uses the deterministic standard prompt box.
 
-### Getting 15–20 s
-- **15 s:** one Omni 1.2 Flash generation (`--duration 15`) — best continuity, one paid click. ← default
-- **16–20 s:** generate 15 s, then (optionally) extend 3–5 s in the Flow UI (Omni Extend, 3 cr/s at 720p), or
-  add a 2–4 s branded end-card/CTA locally (free) with motion-studio/ffmpeg. Prefer the free end-card.
-- Do **not** stitch separate generations unless the user asks — product/person consistency drops.
+### Getting 15–30 s (continuous, same actor/room/product)
+- **15 s:** one Omni 1.2 Flash generation (`--duration 15`, **60 cr**) — simplest, one paid click.
+- **25–30 s (recommended for full TikTok/Shopee ads):** start with **10 s** (`--duration 10`, **30 cr** — avoids the 6 cr/s 11–15 s tier!), then chain `google-flow extend --duration 10` (**30 cr** each):
+  - **25 s (`10 + 10 + 5`):** `30 + 30 + 15` = **75 credits**
+  - **30 s (`10 + 10 + 10`):** `30 + 30 + 30` = **90 credits**
+  - Always dry-run each extend step first (`--dry-run`), check `preflightScreenshot`, then run with `--max-credits <liveCost>`.
+  - After downloading the 25–30 s raw clip, add Thai voiceover (`motion-studio tts --voice gemini:Zephyr` or Edge-TTS) + synced ASS Thai subtitles + CTA banner (`กดปัดตะกร้าด้านล่างเลย!`) offloaded to a worker via `agent-ctl run --requires ffmpeg`.
+- Do **not** stitch unrelated generations — always chain via Flow's native **Extend** (`google-flow extend`) so actor, lighting, room, and product stay 100% consistent.
 
 ## Workflow (follow in order — no skipping the dry run)
 
@@ -112,6 +115,8 @@ $G credits                                   # plan, balance, reset date (free)
 $G video "<prompt>" --ref a.png [--ref b.png] --duration 15 --resolution 720p --aspect 9:16 --count 1 --dry-run
 $G video "<prompt>" --first-frame start.png [--last-frame end.png] --duration 8 --dry-run   # Frames mode
 $G video "<prompt>" ... --max-credits <n>    # real generation (required flag)
+$G extend "<next-act prompt>" --project-url <url> --duration 10 --dry-run    # preview extend (+3..10s, 3 cr/s)
+$G extend "<next-act prompt>" --project-url <url> --duration 10 --max-credits 30 -o out.mp4
 $G video-download --project-url <url> [--index 0] [--count 1|--all] [-o dir/]   # free re-download
 $G inspect --project-url <url>               # DOM dump + screenshot when Flow UI changes
 ```

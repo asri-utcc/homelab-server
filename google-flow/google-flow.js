@@ -196,6 +196,10 @@ Usage:
       ${video.DEFAULT_VIDEO_DIR}/
       Real generation REQUIRES --max-credits; always run --dry-run first.
 
+  google-flow extend "<prompt>" --project-url <url> --duration <3..10> [--max-credits <n> | --dry-run]
+      Extend an existing video clip in a project by 3-10s (Omni Extend, 3 cr/s at 720p).
+      Chain multiple extends (e.g. 10s + 10s + 10s = 30s) for continuous long-form ads.
+
   google-flow video-download --project-url <url> [--index n] [--count n | --all] [-o <path>]
       Download existing videos from a project (never generates, 0 credits).
 
@@ -277,6 +281,11 @@ async function runCli(argv, deps = {}) {
     if (!prompt) throw new Error('Usage: google-flow video "<prompt>" --duration 15 --max-credits 60 [options]');
     const vdeps = { mods: deps.mods || drv.loadLabBrowserModules() };
     result = await (deps.video || video).generateVideo(prompt, opts, vdeps);
+  } else if (cmd === 'extend' || cmd === 'video-extend') {
+    const prompt = rest.join(' ').trim();
+    if (!prompt) throw new Error('Usage: google-flow extend "<prompt>" --project-url <url> --duration 10 --max-credits 30 [options]');
+    const vdeps = { mods: deps.mods || drv.loadLabBrowserModules() };
+    result = await (deps.video || video).extendVideo(prompt, opts, vdeps);
   } else if (cmd === 'video-download' || cmd === 'vdl') {
     const vdeps = { mods: deps.mods || drv.loadLabBrowserModules() };
     result = await (deps.video || video).downloadVideos(opts, vdeps);

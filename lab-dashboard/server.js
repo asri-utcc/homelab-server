@@ -38,6 +38,7 @@ const bgRemoveManager = require('./bg-remove-manager');
 const assetVaultManager = require('./asset-vault-manager');
 const videoStudioManager = require('./video-studio-manager');
 const videoFactoryManager = require('./video-factory-manager');
+const flowFactoryManager = require('./flow-factory-manager');
 const socialPublishManager = require('./social-publish-manager');
 const agentHubManager = require('./agent-hub-manager');
 const doctorManager = require('./doctor-manager');
@@ -2042,6 +2043,154 @@ const server = http.createServer(async (req, res) => {
         }
         if (p === '/video-studio' || p === '/video-studio/') {
             return await serveStatic(req, res, '/video-studio.html');
+        }
+        // ── Google Flow Video Factory (/flow-factory & /api/flow-factory/*) ──
+        if (p === '/flow-factory' || p === '/flow-factory/') {
+            return await serveStatic(req, res, '/flow-factory.html');
+        }
+        if (p.startsWith('/api/flow-factory/')) {
+            const sub = p.slice('/api/flow-factory/'.length);
+            try {
+                if (req.method === 'GET' && sub === 'status') {
+                    return sendJson(res, 200, await flowFactoryManager.getStatus());
+                }
+                if (req.method === 'POST' && sub === 'credits/refresh') {
+                    return sendJson(res, 200, await flowFactoryManager.refreshCredits());
+                }
+                if (req.method === 'GET' && sub === 'characters') {
+                    return sendJson(res, 200, { ok: true, characters: await flowFactoryManager.listCharacters() });
+                }
+                if (req.method === 'POST' && sub === 'characters') {
+                    const body = await readJsonBody(req, 24 * 1024 * 1024);
+                    return sendJson(res, 200, { ok: true, character: await flowFactoryManager.createCharacter(body) });
+                }
+                if (sub.startsWith('characters/')) {
+                    const rest = sub.slice('characters/'.length);
+                    if (req.method === 'POST' && rest.endsWith('/generate-sheets')) {
+                        const cid = rest.slice(0, -'/generate-sheets'.length);
+                        const body = await readJsonBody(req, 256 * 1024);
+                        return sendJson(res, 200, await flowFactoryManager.generateCharacterSheets(cid, body));
+                    }
+                    if (req.method === 'PATCH' && !rest.includes('/')) {
+                        const body = await readJsonBody(req, 24 * 1024 * 1024);
+                        return sendJson(res, 200, { ok: true, character: await flowFactoryManager.updateCharacter(rest, body) });
+                    }
+                    if (req.method === 'DELETE' && !rest.includes('/')) {
+                        return sendJson(res, 200, await flowFactoryManager.deleteCharacter(rest));
+                    }
+                }
+                if (req.method === 'GET' && sub === 'products') {
+                    return sendJson(res, 200, { ok: true, products: await flowFactoryManager.listProducts() });
+                }
+                if (req.method === 'POST' && sub === 'products') {
+                    const body = await readJsonBody(req, 24 * 1024 * 1024);
+                    return sendJson(res, 200, { ok: true, product: await flowFactoryManager.createProduct(body) });
+                }
+                if (sub.startsWith('products/')) {
+                    const rest = sub.slice('products/'.length);
+                    if (req.method === 'POST' && rest.endsWith('/clean-ref')) {
+                        const pid = rest.slice(0, -'/clean-ref'.length);
+                        return sendJson(res, 200, await flowFactoryManager.cleanProductRef(pid));
+                    }
+                    if (req.method === 'PATCH' && !rest.includes('/')) {
+                        const body = await readJsonBody(req, 24 * 1024 * 1024);
+                        return sendJson(res, 200, { ok: true, product: await flowFactoryManager.updateProduct(rest, body) });
+                    }
+                    if (req.method === 'DELETE' && !rest.includes('/')) {
+                        return sendJson(res, 200, await flowFactoryManager.deleteProduct(rest));
+                    }
+                }
+                if (req.method === 'GET' && sub === 'projects') {
+                    return sendJson(res, 200, { ok: true, projects: await flowFactoryManager.listProjects() });
+                }
+                if (req.method === 'POST' && sub === 'projects') {
+                    const body = await readJsonBody(req, 2 * 1024 * 1024);
+                    return sendJson(res, 200, { ok: true, project: await flowFactoryManager.createProject(body) });
+                }
+                if (sub.startsWith('projects/')) {
+                    const rest = sub.slice('projects/'.length);
+                    if (req.method === 'POST' && rest.endsWith('/dry-run')) {
+                        const jid = rest.slice(0, -'/dry-run'.length);
+                        return sendJson(res, 200, await flowFactoryManager.runProjectDryRun(jid));
+                    }
+                    if (req.method === 'POST' && rest.endsWith('/generate')) {
+                        const jid = rest.slice(0, -'/generate'.length);
+                        const body = await readJsonBody(req, 256 * 1024);
+                        return sendJson(res, 200, await flowFactoryManager.runProjectGenerate(jid, body));
+                    }
+                    if (req.method === 'POST' && rest.endsWith('/extend-dry-run')) {
+                        const jid = rest.slice(0, -'/extend-dry-run'.length);
+                        const body = await readJsonBody(req, 256 * 1024);
+                        return sendJson(res, 200, await flowFactoryManager.runProjectExtend(jid, body, true));
+                    }
+                    if (req.method === 'POST' && rest.endsWith('/extend')) {
+                        const jid = rest.slice(0, -'/extend'.length);
+                        const body = await readJsonBody(req, 256 * 1024);
+                        return sendJson(res, 200, await flowFactoryManager.runProjectExtend(jid, body, false));
+                    }
+                    if (req.method === 'PATCH' && !rest.includes('/')) {
+                        const body = await readJsonBody(req, 2 * 1024 * 1024);
+                        return sendJson(res, 200, { ok: true, project: await flowFactoryManager.updateProject(rest, body) });
+                    }
+                    if (req.method === 'DELETE' && !rest.includes('/')) {
+                        return sendJson(res, 200, await flowFactoryManager.deleteProject(rest));
+                    }
+                }
+                if (req.method === 'GET' && sub === 'ports') {
+                    return sendJson(res, 200, { ok: true, ports: await flowFactoryManager.listPorts() });
+                }
+                if (req.method === 'POST' && sub === 'ports') {
+                    const body = await readJsonBody(req, 256 * 1024);
+                    return sendJson(res, 200, { ok: true, port: await flowFactoryManager.savePort(body) });
+                }
+                if (req.method === 'POST' && sub === 'publish/caption') {
+                    const body = await readJsonBody(req, 256 * 1024);
+                    return sendJson(res, 200, await flowFactoryManager.generateCommerceCaption(body));
+                }
+                if (req.method === 'POST' && sub === 'publish/dispatch') {
+                    const body = await readJsonBody(req, 256 * 1024);
+                    return sendJson(res, 200, await flowFactoryManager.dispatchPublish(body));
+                }
+                if ((req.method === 'GET' || req.method === 'HEAD') && sub.startsWith('file/')) {
+                    const rel = sub.slice('file/'.length);
+                    const info = await flowFactoryManager.resolveSafeFile(rel);
+                    if (!info) return sendJson(res, 404, { ok: false, error: 'File not found' });
+                    const range = req.headers.range;
+                    const baseHeaders = {
+                        'Content-Type': info.mime,
+                        'Accept-Ranges': 'bytes',
+                        'Cache-Control': 'private, max-age=300',
+                    };
+                    if (url.searchParams.get('download') === '1') {
+                        baseHeaders['Content-Disposition'] = `attachment; filename="${info.filename.replace(/"/g, '')}"`;
+                    }
+                    if (range && info.size > 0) {
+                        const m = /bytes=(\d*)-(\d*)/.exec(range);
+                        const start = m && m[1] ? parseInt(m[1], 10) : 0;
+                        const end = m && m[2] ? Math.min(parseInt(m[2], 10), info.size - 1) : info.size - 1;
+                        if (start > end || start >= info.size) {
+                            res.writeHead(416, { 'Content-Range': `bytes */${info.size}` });
+                            res.end();
+                            return;
+                        }
+                        res.writeHead(206, {
+                            ...baseHeaders,
+                            'Content-Range': `bytes ${start}-${end}/${info.size}`,
+                            'Content-Length': (end - start) + 1,
+                        });
+                        if (req.method === 'HEAD') { res.end(); return; }
+                        fs.createReadStream(info.filePath, { start, end }).pipe(res);
+                        return;
+                    }
+                    res.writeHead(200, { ...baseHeaders, 'Content-Length': info.size });
+                    if (req.method === 'HEAD') { res.end(); return; }
+                    fs.createReadStream(info.filePath).pipe(res);
+                    return;
+                }
+                return sendJson(res, 404, { ok: false, error: 'Flow Factory endpoint not found' });
+            } catch (err) {
+                return sendJson(res, err.statusCode || 500, { ok: false, error: err.message });
+            }
         }
         if (p === '/video-studio-legacy' || p === '/video-studio-legacy/') {
             return await serveStatic(req, res, '/video-studio-legacy.html');

@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Flow Ad Factory — โรงงานคลิปโฆษณา Google Flow</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/flow-factory.css?v=1" />
+</head>
+<body>
+
+<header class="ff-header">
+  <div class="ff-brand">
+    <div class="ff-brand-icon" aria-hidden="true">🎬</div>
+    <div>
+      <div class="ff-brand-title">Flow Ad Factory</div>
+      <div class="ff-brand-sub">โรงงานคลิป Google Flow แยกอิสระ · ล็อกหน้าตัวละคร 6 มุม · สินค้า · TikTok / Shopee</div>
+    </div>
+  </div>
+
+  <nav class="ff-tabs" role="tablist">
+    <button type="button" class="ff-tab is-active" data-tab="characters">
+      <span>ตัวละครล็อกหน้า</span>
+      <span class="ff-tab-count" id="cnt-chars">0</span>
+    </button>
+    <button type="button" class="ff-tab" data-tab="products">
+      <span>คลังสินค้า</span>
+      <span class="ff-tab-count" id="cnt-prods">0</span>
+    </button>
+    <button type="button" class="ff-tab" data-tab="studio">
+      <span>สร้างคลิป Flow</span>
+      <span class="ff-tab-count" id="cnt-projs">0</span>
+    </button>
+    <button type="button" class="ff-tab" data-tab="ports">
+      <span>พอร์ตส่งออก</span>
+      <span class="ff-tab-count" id="cnt-ports">0</span>
+    </button>
+  </nav>
+
+  <div class="ff-header-right">
+    <div class="ff-credit-pill" title="ยอดเครดิต Google Flow คงเหลือ">
+      <span>Flow Credits:</span>
+      <span class="ff-credit-val" id="credits-val">--</span>
+      <button type="button" class="btn btn-sm btn-ghost" id="btn-refresh-credits" title="เช็กยอดเครดิตล่าสุด (ฟรี 0 เครดิต)">↻</button>
+    </div>
+    <a href="/video-studio" class="btn btn-sm" title="กลับไปยังโรงงานวิดีโอปกติ (Remotion)">โรงงานปกติ ↗</a>
+  </div>
+</header>
+
+<div class="ff-active-banner hidden" id="active-job-banner">
+  <span class="ff-spinner"></span>
+  <span id="active-job-text">กำลังทำงาน...</span>
+</div>
+
+<main class="ff-main">
+  <!-- TAB 1: CHARACTER VAULT -->
+  <section class="ff-panel is-active" id="panel-characters">
+    <div class="ff-toolbar">
+      <div class="ff-filters" id="char-filters">
+        <button type="button" class="ff-chip is-active" data-cat="all">ทั้งหมด</button>
+        <button type="button" class="ff-chip" data-cat="kid">เด็ก (3D)</button>
+        <button type="button" class="ff-chip" data-cat="adult">ผู้ใหญ่ (ไทย/จีน/ต่างชาติ)</button>
+        <button type="button" class="ff-chip" data-cat="senior">ผู้สูงอายุ</button>
+        <button type="button" class="ff-chip" data-cat="cartoon">การ์ตูน 3D</button>
+        <button type="button" class="ff-chip" data-cat="pet">สัตว์เลี้ยง</button>
+      </div>
+      <div style="display:flex;gap:8px;">
+        <button type="button" class="btn btn-gold" id="btn-open-new-char">+ เพิ่มตัวละครใหม่</button>
+      </div>
+    </div>
+    <div class="char-grid" id="char-grid"></div>
+  </section>
+
+  <!-- TAB 2: PRODUCT VAULT -->
+  <section class="ff-panel" id="panel-products">
+    <div class="ff-toolbar">
+      <div>
+        <strong style="font-size:16px;">คลังสินค้าอ้างอิง (Product Reference Vault)</strong>
+        <div style="font-size:12px;color:var(--text-muted);">อัปโหลดรูปสินค้าแล้วคลีนพื้นหลังขาวด้วย Nano Banana 3 ฟรี 0 เครดิต พร้อมเก็บลิงก์ตะกร้า TikTok / Shopee</div>
+      </div>
+      <button type="button" class="btn btn-gold" id="btn-open-new-prod">+ เพิ่มสินค้าใหม่</button>
+    </div>
+    <div class="prod-grid" id="prod-grid"></div>
+  </section>
+
+  <!-- TAB 3: FLOW STUDIO & QUEUE -->
+  <section class="ff-panel" id="panel-studio">
+    <div class="studio-split">
+      <!-- Composer -->
+      <div class="card">
+        <h2 class="card-title">
+          <span>สร้างโปรเจกต์คลิป Google Flow</span>
+          <span class="mono" style="font-size:11px;color:var(--gold);">Credit Guard ON</span>
+        </h2>
+
+        <div class="field">
+          <label>ชื่อโปรเจกต์ / คลิป</label>
+          <input type="text" class="input" id="proj-title" placeholder="เช่น รีวิวไม้ถูพื้นปั่นแห้ง × พี่เพลง" />
+        </div>
+
+        <div class="field">
+          <label>เลือกตัวละครล็อกหน้า (Character Lock)</label>
+          <select class="select" id="proj-char"></select>
+        </div>
+
+        <div class="field">
+          <label>เลือกสินค้าอ้างอิง (Product Lock)</label>
+          <select class="select" id="proj-prod"></select>
+        </div>
+
+        <div class="field">
+          <label>ความยาวคลิปต่อเนื่อง (โครงสร้าง Extend)</label>
+          <div class="dur-grid" id="proj-dur-grid">
+            <button type="button" class="dur-opt" data-dur="15">
+              <div class="dur-opt-top">15 วินาที</div>
+              <div class="dur-opt-sub">ช็อตเดียว · ~60 เครดิต</div>
+            </button>
+            <button type="button" class="dur-opt is-active" data-dur="20">
+              <div class="dur-opt-top">20 วินาที (คุ้มสุด)</div>
+              <div class="dur-opt-sub">10+10 วิ · ~60 เครดิต</div>
+            </button>
+            <button type="button" class="dur-opt" data-dur="25">
+              <div class="dur-opt-top">25 วินาที</div>
+              <div class="dur-opt-sub">10+10+5 วิ · ~75 เครดิต</div>
+            </button>
+            <button type="button" class="dur-opt" data-dur="30">
+              <div class="dur-opt-top">30 วินาทีเต็ม</div>
+              <div class="dur-opt-sub">10+10+10 วิ · ~90 เครดิต</div>
+            </button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label>ฉาก / บรรยากาศ (Scene Setting — เว้นว่างได้)</label>
+          <input type="text" class="input" id="proj-setting" placeholder="เช่น Bright modern Bangkok condo living room, natural daylight" />
+        </div>
+
+        <div class="field">
+          <label>ไอเดีย Hook เปิดคลิป 3 วิแรก (เว้นว่างได้)</label>
+          <input type="text" class="input" id="proj-hook" placeholder="เช่น Spilled coffee on floor, presenter smiles and cleans in one swipe" />
+        </div>
+
+        <button type="button" class="btn btn-gold" id="btn-create-project" style="width:100%;">สร้างโปรเจกต์และเตรียม Prompt (ฟรี 0 เครดิต)</button>
+      </div>
+
+      <!-- Queue -->
+      <div>
+        <div class="ff-toolbar" style="margin-bottom:12px;">
+          <strong style="font-size:15px;">คิวงานและสายพาน Google Flow</strong>
+          <button type="button" class="btn btn-sm" id="btn-reload-all">รีเฟรช</button>
+        </div>
+        <div class="proj-list" id="proj-list"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 4: PUBLISH PORTS -->
+  <section class="ff-panel" id="panel-ports">
+    <div class="ports-grid">
+      <!-- Dispatch console -->
+      <div class="card">
+        <h2 class="card-title">ส่งออกคลิปปัดตะกร้า (Export Kit · Browser Vision · API)</h2>
+        <div class="field">
+          <label>เลือกโปรเจกต์ที่ต้องการส่งออก</label>
+          <select class="select" id="pub-proj"></select>
+        </div>
+        <div class="field">
+          <label>เลือกแพลตฟอร์มปลายทาง</label>
+          <select class="select" id="pub-platform"></select>
+        </div>
+        <div style="margin-bottom:12px;">
+          <button type="button" class="btn btn-sm" id="btn-gen-caption">สร้างแคปชัน + แฮชแท็ก + ลิงก์ตะกร้าอัตโนมัติ</button>
+        </div>
+        <div class="field">
+          <label>แคปชัน &amp; ลิงก์สินค้า</label>
+          <textarea class="textarea" id="pub-caption" rows="6" placeholder="กดปุ่มสร้างแคปชันด้านบน หรือพิมพ์เองได้เลย..."></textarea>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-gold" id="btn-dispatch-kit">สร้าง Export Kit &amp; คัดลอกแคปชัน</button>
+          <button type="button" class="btn btn-coral" id="btn-dispatch-bv">เปิดหน้าอัปโหลด (Browser Vision)</button>
+          <button type="button" class="btn btn-emerald" id="btn-dispatch-direct">ส่งเข้า Telegram / ยิง Webhook</button>
+        </div>
+        <div id="pub-result" style="margin-top:14px;"></div>
+      </div>
+
+      <!-- Port Configs -->
+      <div class="card">
+        <h2 class="card-title">ตั้งค่าพอร์ตเชื่อมต่อ (TikTok · Shopee · Webhook)</h2>
+        <div id="ports-config-list"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- MODAL: CHARACTER INSPECTOR -->
+<div class="modal-backdrop" id="modal-char-inspect">
+  <div class="modal">
+    <div class="modal-head">
+      <div>
+        <strong id="mi-title" style="font-size:17px;">รายละเอียดตัวละคร</strong>
+        <div id="mi-sub" style="font-size:12px;color:var(--text-muted);"></div>
+      </div>
+      <button type="button" class="btn btn-sm" data-close-modal="modal-char-inspect">ปิด</button>
+    </div>
+    <div class="sheet-preview-grid" id="mi-sheets"></div>
+    <div class="field" style="margin-top:14px;">
+      <label>Identity DNA Prompt (ใช้ล็อกหน้าตัวละครทุกคลิป)</label>
+      <textarea class="textarea mono" id="mi-dna" rows="4" style="font-size:12px;"></textarea>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;margin-top:12px;">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="btn btn-sm" id="mi-save-dna">บันทึก Identity DNA</button>
+        <button type="button" class="btn btn-sm btn-gold" id="mi-regen-both">เจนใหม่ทั้ง 2 แผ่น (ฟรี 0 เครดิต)</button>
+        <button type="button" class="btn btn-sm" id="mi-regen-face">เจนเฉพาะหน้า 3 มุม</button>
+        <button type="button" class="btn btn-sm" id="mi-regen-body">เจนเฉพาะเต็มตัว 3 มุม</button>
+      </div>
+      <button type="button" class="btn btn-sm btn-emerald" id="mi-use-char">เลือกตัวละครนี้ไปสร้างคลิป →</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: NEW CHARACTER -->
+<div class="modal-backdrop" id="modal-new-char">
+  <div class="modal" style="max-width:560px;">
+    <div class="modal-head">
+      <strong>เพิ่มตัวละครใหม่เข้าคลัง</strong>
+      <button type="button" class="btn btn-sm" data-close-modal="modal-new-char">ปิด</button>
+    </div>
+    <div class="field">
+      <label>ชื่อตัวละคร</label>
+      <input type="text" class="input" id="nc-name" placeholder="เช่น น้องมินนี่ (Minnie)" />
+    </div>
+    <div class="field">
+      <label>หมวดหมู่</label>
+      <select class="select" id="nc-cat">
+        <option value="adult">ผู้ใหญ่</option>
+        <option value="kid">เด็ก (แนะนำสไตล์ 3D)</option>
+        <option value="senior">ผู้สูงอายุ</option>
+        <option value="cartoon">การ์ตูน 3D มาสคอต</option>
+        <option value="pet">สัตว์เลี้ยง</option>
+      </select>
+    </div>
+    <div class="field">
+      <label>รายละเอียดหน้าตา ทรงผม และชุด (English Identity DNA)</label>
+      <textarea class="textarea" id="nc-dna" rows="4" placeholder="Photorealistic modern urban Thai woman around 25 years old..."></textarea>
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;">
+      <button type="button" class="btn" data-close-modal="modal-new-char">ยกเลิก</button>
+      <button type="button" class="btn btn-gold" id="btn-save-new-char">บันทึกตัวละคร</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: NEW PRODUCT -->
+<div class="modal-backdrop" id="modal-new-prod">
+  <div class="modal" style="max-width:580px;">
+    <div class="modal-head">
+      <strong>เพิ่มสินค้าเข้าคลังอ้างอิง</strong>
+      <button type="button" class="btn btn-sm" data-close-modal="modal-new-prod">ปิด</button>
+    </div>
+    <div class="field">
+      <label>ชื่อสินค้า</label>
+      <input type="text" class="input" id="np-name" placeholder="เช่น ไม้ถูพื้นถังปั่นสเตนเลส หัวม็อบสามเหลี่ยม" />
+    </div>
+    <div class="field">
+      <label>อัปโหลดรูปสินค้า (PNG / JPG / WEBP)</label>
+      <input type="file" class="input" id="np-file" accept="image/*" />
+    </div>
+    <div class="field">
+      <label>ลักษณะเด่นของสินค้า (สี รูปร่าง ส่วนประกอบ — ภาษาอังกฤษจะช่วยให้ Flow จำแม่นขึ้น)</label>
+      <input type="text" class="input" id="np-traits" placeholder="blue and white spin bucket, stainless steel wringer basket, triangular microfiber mop head" />
+    </div>
+    <div class="field">
+      <label>จุดขายหลัก (ใช้สร้างสคริปต์และแคปชัน)</label>
+      <input type="text" class="input" id="np-selling" placeholder="ปั่นแห้งไวไม่ต้องบิดมือ หัวม็อบหมุน 360 องศาซอกซอนใต้โซฟาได้" />
+    </div>
+    <div class="field">
+      <label>ราคา / โปรโมชัน</label>
+      <input type="text" class="input" id="np-price" placeholder="เช่น 299 บาท ส่งฟรี" />
+    </div>
+    <div class="field">
+      <label>ลิงก์ตะกร้า TikTok Shop (ถ้ามี)</label>
+      <input type="url" class="input" id="np-tiktok" placeholder="https://shop.tiktok.com/..." />
+    </div>
+    <div class="field">
+      <label>ลิงก์สินค้า Shopee (ถ้ามี)</label>
+      <input type="url" class="input" id="np-shopee" placeholder="https://shopee.co.th/..." />
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;">
+      <button type="button" class="btn" data-close-modal="modal-new-prod">ยกเลิก</button>
+      <button type="button" class="btn btn-gold" id="btn-save-new-prod">บันทึกสินค้า</button>
+    </div>
+  </div>
+</div>
+
+<div class="ff-toast-wrap" id="toast-wrap"></div>
+
+<script src="/flow-factory-app.js?v=1"></script>
+</body>
+</html>

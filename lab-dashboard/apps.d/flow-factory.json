@@ -1,0 +1,23 @@
+{
+  "id": "flow-factory",
+  "label": "Flow Ad Factory (โรงงานคลิป Google Flow)",
+  "emoji": "🎬",
+  "group": "AI & Media",
+  "url": "/flow-factory",
+  "description": "โรงงานสร้างคลิปโฆษณา Google Flow แยกอิสระ พร้อมคลังตัวละครล็อกหน้า 10 แบบ (หน้าตรง-ข้าง-หลัง-เต็มตัว), คลังสินค้า และพอร์ตส่งออก TikTok Shop / Shopee Video / Webhook",
+  "version": "1.0.0",
+  "embed": true,
+  "family": false,
+  "entryPoints": [
+    { "label": "Flow Ad Factory UI", "url": "/flow-factory", "type": "ui" },
+    { "label": "Character Vault API", "url": "/api/flow-factory/characters", "type": "api" },
+    { "label": "Product Vault API", "url": "/api/flow-factory/products", "type": "api" },
+    { "label": "Publish Ports API", "url": "/api/flow-factory/ports", "type": "api" }
+  ],
+  "functions": [
+    { "name": "Character Lock Vault", "description": "จัดการและสร้างแผ่นตัวละคร 6 มุม (หน้าตรง-ข้าง-หลัง + เต็มตัวหน้า-ข้าง-หลัง) ฟรี 0 เครดิต", "endpoint": "/api/flow-factory/characters", "method": "GET" },
+    { "name": "Product Reference Vault", "description": "เก็บสินค้าและคลีนพื้นหลังขาวด้วย Nano Banana 3", "endpoint": "/api/flow-factory/products", "method": "GET" },
+    { "name": "Credit-Guarded Flow Studio", "description": "สั่ง Dry-Run เช็กราคา ก่อนเจนวิดีโอหรือ Extend 15–30 วิ", "endpoint": "/api/flow-factory/projects", "method": "GET" },
+    { "name": "Hybrid Publish Ports", "description": "ส่งออกคลิปพร้อมแคปชันและลิงก์ปักตะกร้าไป TikTok Shop, Shopee Video, Telegram และ Webhook", "endpoint": "/api/flow-factory/ports", "method": "GET" }
+  ]
+}

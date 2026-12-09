@@ -83,6 +83,7 @@ import {
   DuoTalkProps,
   DuoTalkShowcase,
 } from './projects/duo-talk/DuoTalkShowcase';
+import { Manners, DEFAULT_MANNERS_PROPS, type MannersProps } from './projects/silhouette-manners/Manners';
 import { SilhouetteGaitLab } from './projects/silhouette-thorn/GaitLab';
 import {
   DEFAULT_THORN_PROPS,
@@ -432,6 +433,21 @@ export const RemotionRoot: React.FC = () => {
         defaultProps={DEFAULT_THORN_PROPS as Partial<ThornPathProps> & Record<string, unknown>}
         calculateMetadata={({ props }: { props: Partial<ThornPathProps> & Record<string, unknown> }) => ({
           durationInFrames: Math.max(90, props.totalFrames || DEFAULT_THORN_PROPS.totalFrames),
+          fps: props.fps || 30,
+          width: 1080,
+          height: 1920,
+        })}
+      />
+      <Composition
+        id="SilhouetteManners"
+        component={Manners as React.ComponentType<Partial<MannersProps> & Record<string, unknown>>}
+        durationInFrames={DEFAULT_MANNERS_PROPS.totalFrames}
+        fps={30}
+        width={1080}
+        height={1920}
+        defaultProps={DEFAULT_MANNERS_PROPS as Partial<MannersProps> & Record<string, unknown>}
+        calculateMetadata={({ props }: { props: Partial<MannersProps> & Record<string, unknown> }) => ({
+          durationInFrames: Math.max(90, props.totalFrames || DEFAULT_MANNERS_PROPS.totalFrames),
           fps: props.fps || 30,
           width: 1080,
           height: 1920,

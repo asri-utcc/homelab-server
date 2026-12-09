@@ -2132,6 +2132,11 @@ const server = http.createServer(async (req, res) => {
                         const body = await readJsonBody(req, 256 * 1024);
                         return sendJson(res, 200, await flowFactoryManager.runProjectExtend(jid, body, false));
                     }
+                    if (req.method === 'POST' && rest.endsWith('/post-produce')) {
+                        const jid = rest.slice(0, -'/post-produce'.length);
+                        const body = await readJsonBody(req, 512 * 1024);
+                        return sendJson(res, 200, await flowFactoryManager.postProduceProject(jid, body));
+                    }
                     if (req.method === 'PATCH' && !rest.includes('/')) {
                         const body = await readJsonBody(req, 2 * 1024 * 1024);
                         return sendJson(res, 200, { ok: true, project: await flowFactoryManager.updateProject(rest, body) });

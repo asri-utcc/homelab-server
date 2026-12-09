@@ -51,6 +51,9 @@ const SEND_TELEGRAM_SCRIPT = '/home/dev/.local/share/motion-studio/scripts/send_
 
 const DASHBOARD_ORIGIN = process.env.DASHBOARD_PUBLIC_ORIGIN || 'https://homelab.tail285279.ts.net';
 const ID_RE = /^[a-z0-9][a-z0-9_-]{3,48}$/;
+const THAI_FONT_PATH = '/home/dev/.local/share/motion-studio/public/fonts/NotoSansThai-Bold.ttf';
+const AUDIO_ASSETS_DIR = '/home/dev/.local/share/motion-studio/assets/audio';
+const OFFLOAD_STAGE_ROOT = '/home/dev/.gemini/outputs/offload';
 
 const MIME_MAP = {
     '.png': 'image/png',
@@ -61,6 +64,8 @@ const MIME_MAP = {
     '.mov': 'video/quicktime',
     '.json': 'application/json; charset=utf-8',
     '.txt': 'text/plain; charset=utf-8',
+    '.srt': 'text/plain; charset=utf-8',
+    '.ass': 'text/plain; charset=utf-8',
 };
 
 let activeJob = null;
@@ -803,7 +808,7 @@ async function refreshCredits() {
 }
 
 // -----------------------------------------------------------------------------
-// Flow Video Projects & Credit-Guarded Pipeline
+// Flow Video Projects, Story Mode & Credit-Guarded Pipeline
 // -----------------------------------------------------------------------------
 const DURATION_PLANS = {
     15: { label: '15 วินาที (ช็อตเดียว)', baseSec: 15, extends: [], estCredits: 60 },
@@ -812,7 +817,214 @@ const DURATION_PLANS = {
     30: { label: '30 วินาทีเต็ม (10 + 10 + 10 วิ)', baseSec: 10, extends: [10, 10], estCredits: 90 },
 };
 
-function buildAutoVideoPrompt({ character, product, durationSec, sceneSetting, hookIdea }) {
+const STORY_GENRES = {
+    transformation: {
+        key: 'transformation',
+        label: 'เปลี่ยนแปลงตัวเอง 30 วัน (Before → After)',
+        defaultLockScope: 'face_only',
+        ttsStyle: 'storytelling',
+        bgmPreset: 'story_cinematic',
+    },
+    drama: {
+        key: 'drama',
+        label: 'ละครสั้น / ดราม่าชวนติดตาม',
+        defaultLockScope: 'face_body',
+        ttsStyle: 'storytelling',
+        bgmPreset: 'story_cinematic',
+    },
+    cartoon: {
+        key: 'cartoon',
+        label: 'การ์ตูน 3D เล่าเรื่อง / นิทาน',
+        defaultLockScope: 'face_body',
+        ttsStyle: 'storytelling',
+        bgmPreset: 'dawn_ambient',
+    },
+    motivation: {
+        key: 'motivation',
+        label: 'แรงบันดาลใจ / พลังบวก',
+        defaultLockScope: 'face_body',
+        ttsStyle: 'warm',
+        bgmPreset: 'story_cinematic',
+    },
+    comedy: {
+        key: 'comedy',
+        label: 'คอมเมดี้ / สายฮาหักมุม',
+        defaultLockScope: 'face_body',
+        ttsStyle: 'explainer',
+        bgmPreset: 'warm_tech',
+    },
+};
+
+const STORY_PRESETS = [
+    {
+        id: 'leo-weight-loss-30d',
+        label: 'น้องลีโอ คนอ้วน ลดน้ำหนัก 30 วัน (30 วิ)',
+        title: 'น้องลีโอ ภารกิจลดน้ำหนัก 30 วัน (Before → After)',
+        characterId: 'char-kid-boy-leo',
+        coCharacterId: null,
+        storyGenre: 'transformation',
+        lockScope: 'face_only',
+        durationSec: 30,
+        voice: 'gemini:Puck',
+        bgmPreset: 'story_cinematic',
+        sceneSetting: '3D Pixar-style animated warm suburban home bedroom with snacks and mirror at start, shifting to bright morning park jogging path and sunny healthy kitchen',
+        storyPlot: 'Day 1: Chubby overweight version of Leo in his mint-sage zip-up hoodie fitting tightly, exhausted from climbing stairs and surrounded by snacks, looking determined to change. Middle: daily morning jogging in the park, choosing healthy meals, wiping sweat with grit. Day 30: visibly slimmer, fit, healthy, energetic Leo smiling proudly in the exact same hoodie now fitting comfortably.',
+        thaiScript: 'วันที่ 1 ของน้องลีโอ จากเด็กติดขนมที่แค่เดินขึ้นบันไดก็เหนื่อยหอบแล้ว\nแต่วันนี้ลีโอตัดสินใจเปลี่ยนตัวเอง เริ่มตื่นเช้าไปวิ่ง เลือกกินของมีประโยชน์ และไม่ยอมแพ้\nครบ 30 วัน ผลลัพธ์เกินคาด ลีโอกลับมาแข็งแรง สดใส และมั่นใจกว่าเดิมเยอะเลย!',
+        ctaText: 'EP.1 · ลดน้ำหนัก 30 วัน',
+    },
+    {
+        id: 'mochi-cafe-comedy',
+        label: 'น้องโมจิ 3D ป่วนคาเฟ่ (การ์ตูนสายฮา 20 วิ)',
+        title: 'น้องโมจิ ชงกาแฟป่วนคาเฟ่',
+        characterId: 'char-mascot-mochi',
+        coCharacterId: null,
+        storyGenre: 'cartoon',
+        lockScope: 'face_body',
+        durationSec: 20,
+        voice: 'gemini:Zephyr',
+        bgmPreset: 'dawn_ambient',
+        sceneSetting: 'Cozy sunlit 3D stylized pastel café counter with espresso machine and pastry showcase',
+        storyPlot: 'Cute round Mochi mascot tries making a giant latte cup, milk foam overflows everywhere with comedic wide-eyed panic, then cleverly turns the spilled foam into an adorable cat-shaped latte art masterpiece.',
+        thaiScript: 'เมื่อน้องโมจิอยากโชว์สกิลบาริสต้าครั้งแรกในชีวิต\nฟองนมดันฟูล้นแก้วจนเลอะเต็มเคาน์เตอร์ แต่สุดท้ายพลิกวิกฤตเป็นลาเต้อาร์ตสุดน่ารักเฉยเลย!',
+        ctaText: 'การ์ตูนสั้น · น้องโมจิ',
+    },
+    {
+        id: 'pleng-tann-drama',
+        label: 'พี่เพลง × พี่แทน ละครสั้นออฟฟิศ (30 วิ)',
+        title: 'ละครสั้น: กาแฟแก้วสุดท้ายก่อนพรีเซนต์',
+        characterId: 'char-thai-woman-pleng',
+        coCharacterId: 'char-thai-man-tann',
+        storyGenre: 'drama',
+        lockScope: 'face_body',
+        durationSec: 30,
+        voice: 'gemini:Aoede',
+        bgmPreset: 'story_cinematic',
+        sceneSetting: 'Modern Bangkok glass office hallway and coffee corner in warm golden afternoon light',
+        storyPlot: 'Pleng rushes through the office exhausted before an important client pitch and accidentally bumps into Tann carrying iced coffee; awkward tension melts into warmth as Tann hands her a fresh backup cup and gives an encouraging nod before the meeting.',
+        thaiScript: 'ก่อนเข้าห้องประชุมสำคัญแค่ห้านาที พี่เพลงดันรีบจนเดินชนพี่แทนเต็มๆ\nนึกว่าจะโดนดุเรื่องกาแฟหก ที่ไหนได้พี่แทนยื่นแก้วสำรองให้พร้อมคำให้กำลังใจ\nบางทีความใจดีเล็กๆ ก็เปลี่ยนทั้งวันให้กลายเป็นวันที่ดีที่สุดได้นะ',
+        ctaText: 'ละครสั้น 30 วิ',
+    },
+];
+
+const VOICE_OPTIONS = [
+    { id: 'gemini:Puck', label: 'Gemini · Puck (ชาย สดใส เล่าเรื่องสนุก)' },
+    { id: 'gemini:Zephyr', label: 'Gemini · Zephyr (หญิง สดใส กระฉับกระเฉง)' },
+    { id: 'gemini:Aoede', label: 'Gemini · Aoede (หญิง อบอุ่น นุ่มนวล เล่าเรื่อง)' },
+    { id: 'gemini:Charon', label: 'Gemini · Charon (ชาย สุขุม นุ่มลึก สารคดี)' },
+    { id: 'gemini:Kore', label: 'Gemini · Kore (หญิง ชัดถ้อยชัดคำ)' },
+    { id: 'th-TH-PremwadeeNeural', label: 'Edge-TTS · Premwadee (หญิง ฟรี)' },
+    { id: 'th-TH-NiwatNeural', label: 'Edge-TTS · Niwat (ชาย ฟรี)' },
+];
+
+const BGM_OPTIONS = [
+    { id: 'auto_flow', label: 'ใช้เสียง/ดนตรีเดิมจาก Google Flow (ลดเสียงอัตโนมัติเมื่อพูด)' },
+    { id: 'story_cinematic', label: 'ดนตรีเล่าเรื่อง / ซีนีมาติก (Story Cinematic)' },
+    { id: 'dawn_ambient', label: 'ดนตรีอบอุ่น / การ์ตูนสดใส (Dawn Ambient)' },
+    { id: 'warm_tech', label: 'ดนตรีโฆษณา / ทันสมัย (Warm Tech)' },
+    { id: 'none', label: 'เฉพาะเสียงพากย์ไทย (ไม่มีดนตรีประกอบ)' },
+];
+
+function buildCharacterDirective(character, lockScope, roleLabel = 'Main Character') {
+    if (!character) {
+        return `${roleLabel}: expressive modern urban character in clean stylized attire.`;
+    }
+    if (lockScope === 'face_only') {
+        return `${roleLabel} (FACE-ONLY LOCK — must keep 100% identical face, eyes, eyebrows, hairstyle, skin tone, and artistic style from the attached face turnaround reference sheet, while allowing body build and fullness to transform naturally across the story): ${character.identityPrompt}`;
+    }
+    return `${roleLabel} (must match the attached character turnaround reference sheet with 100% identical face, hairstyle, proportions, and outfit in every shot): ${character.identityPrompt}`;
+}
+
+function buildStoryVideoPrompt({ character, coCharacter, durationSec, storyGenre, lockScope, sceneSetting, hookIdea, storyPlot }) {
+    const plan = DURATION_PLANS[durationSec] || DURATION_PLANS[30];
+    const genreInfo = STORY_GENRES[storyGenre] || STORY_GENRES.transformation;
+    const baseSec = plan.baseSec;
+    const effectiveLock = lockScope || genreInfo.defaultLockScope || 'face_body';
+
+    const mainCharText = buildCharacterDirective(character, effectiveLock, 'Main Character');
+    const coCharText = coCharacter
+        ? ` ${buildCharacterDirective(coCharacter, 'face_only', 'Co-Star Character (second attached face reference)')}`
+        : '';
+
+    const setting = sceneSetting || 'Cinematic warm sunlit modern setting with expressive camera movement, clean storytelling framing, and open lower-third space for Thai subtitles.';
+    const plot = storyPlot || hookIdea || (
+        genreInfo.key === 'transformation'
+            ? '30-day inspiring self-transformation journey from an overweight struggling Day 1 state, through dedicated daily exercise and healthy habits, to a fit, confident, joyful Day 30 reveal.'
+            : 'Engaging 3-act visual mini-drama with a clear emotional hook, rising turning point, and heartwarming memorable ending.'
+    );
+
+    let basePrompt;
+    let extendPrompts;
+
+    if (genreInfo.key === 'transformation') {
+        if (plan.extends.length === 0) {
+            basePrompt = `${baseSec}-second vertical 9:16 stylized cinematic storytelling montage. ${mainCharText}${coCharText} Setting: ${setting} Story Arc: ${plot} Shot 1 (0-4s) DAY 1 BEFORE — show the character visibly chubby/overweight, tired after climbing stairs or eyeing junk food, then looking into a mirror with quiet determination. Shot 2 (4-10s) EFFORT — quick uplifting montage of morning park jogging, healthy food, and determined sweat. Shot 3 (10-${baseSec}s) DAY 30 AFTER — visibly slimmer, fit, energetic version of the exact same face smiling proudly in warm golden light with clean bottom space for subtitles. Audio: emotional inspiring cinematic music with subtle natural SFX. Strictly NO on-screen text, NO subtitles, NO captions, NO watermarks, NO AI dialogue.`;
+            extendPrompts = [];
+        } else {
+            basePrompt = `${baseSec}-second vertical 9:16 stylized storytelling Act 1 (Opening / Before State). ${mainCharText}${coCharText} Setting: ${setting} Overall Story: ${plot} Act 1 Action (0-${baseSec}s): Introduce the character in their "Before" state — visibly chubby and heavier build in the same signature outfit, feeling winded and sluggish amid snacks, pausing in front of a mirror and making a determined promise to change. Expressive cinematic lighting, smooth camera push-in, open bottom-third space for Thai subtitles. Audio: gentle emotional storytelling music with natural SFX. Strictly NO on-screen text, NO subtitles, NO captions, NO logos, NO AI dialogue.`;
+            extendPrompts = plan.extends.map((extSec, i) => {
+                if (i === 0 && plan.extends.length === 1) {
+                    return `Continue seamlessly for ${extSec} more seconds as Act 2 & Finale (Effort to Day 30 Transformation). Keep the EXACT same character face, hairstyle, and visual style from the reference sheet, gradually transitioning from dedicated morning jogging and healthy eating to the final Day 30 reveal: noticeably slimmer, healthy, athletic build smiling triumphantly in warm golden sunlight with clean lower-third framing for Thai subtitles. Uplifting inspiring cinematic finale BGM, no on-screen text, no logos, no AI dialogue.`;
+                }
+                if (i === 0) {
+                    return `Continue seamlessly for ${extSec} more seconds as Act 2 (Daily Effort & Turning Point). Keep the EXACT same character face, hairstyle, and visual style. Show a dynamic inspiring montage of daily morning jogging in a sunlit park, drinking water, choosing fresh colorful healthy meals, wiping sweat with gritty determination, already looking slightly leaner and more energetic. Uplifting rhythmic BGM, no on-screen text, no logos, no AI dialogue.`;
+                }
+                return `Final ${extSec}-second seamless Act 3 (Day 30 Triumphant After Reveal). Keep the EXACT same character face, hairstyle, and signature outfit, now visibly slim, fit, vibrant, and healthy! Show the character energetically stretching or celebrating in warm golden-hour sunlight, smiling warmly toward the camera with proud confidence and open bottom-third space for Thai subtitles. Joyful inspiring finale BGM, no on-screen text, no logos, no AI dialogue.`;
+            });
+        }
+    } else {
+        const styleMood = genreInfo.key === 'cartoon'
+            ? 'Expressive 3D animated storytelling short film with vibrant lighting and charming character acting'
+            : (genreInfo.key === 'comedy'
+                ? 'Playful lively vertical short comedy sketch with expressive reactions and comedic timing'
+                : 'Cinematic vertical short drama film with warm emotional storytelling and expressive acting');
+
+        if (plan.extends.length === 0) {
+            basePrompt = `${baseSec}-second vertical 9:16 ${styleMood}. ${mainCharText}${coCharText} Setting: ${setting} Plot: ${plot} Shot 1 (0-4s) engaging opening hook establishing the character and situation. Shot 2 (4-10s) rising action and surprise turning point. Shot 3 (10-${baseSec}s) heartwarming or memorable resolution with expressive reaction and open bottom space for Thai subtitles. Audio: matching cinematic background music and natural SFX. Strictly NO on-screen text, NO subtitles, NO captions, NO logos, NO AI dialogue.`;
+            extendPrompts = [];
+        } else {
+            basePrompt = `${baseSec}-second vertical 9:16 ${styleMood} — Act 1 (Setup & Hook). ${mainCharText}${coCharText} Setting: ${setting} Story Premise: ${plot} Act 1 (0-${baseSec}s): Establish the scene and characters naturally, hook the viewer immediately with the initial conflict or curiosity, expressive close-up facial acting, smooth stable camera, clean bottom-third framing for subtitles. Matching cinematic BGM and natural SFX. Strictly NO on-screen text, NO subtitles, NO captions, NO logos, NO AI dialogue.`;
+            extendPrompts = plan.extends.map((extSec, i) => {
+                if (i === 0 && plan.extends.length === 1) {
+                    return `Continue seamlessly for ${extSec} more seconds as Act 2 & Resolution with the exact same character(s), lighting, and world. Deliver the unexpected turning point and heartwarming/memorable finale, slow push-in on expressive reaction with clean lower-third space for Thai subtitles. Matching cinematic BGM, no on-screen text, no logos, no AI dialogue.`;
+                }
+                if (i === 0) {
+                    return `Continue seamlessly for ${extSec} more seconds as Act 2 (Turning Point / Rising Action) with the exact same character(s), outfits, and setting. Escalate the story tension or comedic moment with natural character interaction and smooth gimbal movement. Matching BGM, no on-screen text, no logos, no AI dialogue.`;
+                }
+                return `Final ${extSec}-second seamless Act 3 (Climax & Emotional Resolution) with the exact same character(s) and setting. Deliver a satisfying memorable payoff and warm closing shot with open bottom-third space for Thai subtitles. Emotional finale BGM, no on-screen text, no logos, no AI dialogue.`;
+            });
+        }
+    }
+
+    const charLabel = character?.name || 'ตัวละครหลัก';
+    const thaiScript = genreInfo.key === 'transformation'
+        ? [
+            `วันที่ 1 ของ${charLabel} จากจุดเริ่มต้นที่เหนื่อยง่ายและเกือบถอดใจ`,
+            `แต่ตัดสินใจลุกขึ้นมาเปลี่ยนตัวเองทีละวัน ทั้งออกกำลังกายและดูแลสุขภาพ`,
+            `ครบ 30 วัน ผลลัพธ์พิสูจน์แล้วว่าความพยายามไม่เคยทรยศใคร!`,
+        ].join('\n')
+        : [
+            `เรื่องราวเริ่มต้นขึ้นเมื่อ${charLabel}ต้องเจอกับสถานการณ์ไม่คาดคิด`,
+            `แต่จุดเปลี่ยนสำคัญก็ทำให้ทุกอย่างพลิกผันไปจากเดิม`,
+            `บทสรุปครั้งนี้จะทำให้คุณยิ้มตามไม่รู้ตัวเลยล่ะ`,
+        ].join('\n');
+
+    return { basePrompt, extendPrompts, thaiScript, plan, genreInfo, effectiveLock };
+}
+
+function buildAutoVideoPrompt({ mode = 'ad', character, coCharacter, product, durationSec, storyGenre, lockScope, sceneSetting, hookIdea, storyPlot }) {
+    if (mode === 'story') {
+        return buildStoryVideoPrompt({
+            character,
+            coCharacter,
+            durationSec,
+            storyGenre,
+            lockScope,
+            sceneSetting,
+            hookIdea,
+            storyPlot,
+        });
+    }
+
     const plan = DURATION_PLANS[durationSec] || DURATION_PLANS[20];
     const baseSec = plan.baseSec;
     const charText = character
@@ -841,9 +1053,9 @@ function buildAutoVideoPrompt({ character, product, durationSec, sceneSetting, h
         product?.sellingPoints ? `จุดเด่นคือ ${product.sellingPoints}` : 'ใช้งานง่าย ประหยัดเวลา คุ้มค่าเกินราคาจริงๆ',
         product?.priceText ? `ราคาแค่ ${product.priceText} เท่านั้น` : 'โปรวันนี้คุ้มมาก',
         'อยากได้กดปัดตะกร้าด้านล่างได้เลยนะ ของดีมีจำนวนจำกัด!',
-    ].join(' ');
+    ].join('\n');
 
-    return { basePrompt, extendPrompts, thaiScript, plan };
+    return { basePrompt, extendPrompts, thaiScript, plan, genreInfo: null, effectiveLock: 'face_body' };
 }
 
 async function loadProjectsRaw() {
@@ -855,9 +1067,16 @@ async function loadProjectsRaw() {
 function hydrateProject(p) {
     return {
         ...p,
+        mode: p.mode || 'ad',
+        storyGenre: p.storyGenre || null,
+        lockScope: p.lockScope || 'face_body',
+        bgmPreset: p.bgmPreset || 'auto_flow',
+        ttsStyle: p.ttsStyle || (p.mode === 'story' ? 'storytelling' : 'explainer'),
+        burnSubtitles: p.burnSubtitles !== false,
         preflightUrl: p.preflightPath ? toRelFileUrl(p.preflightPath) : null,
         rawVideoUrl: p.rawVideoPath ? toRelFileUrl(p.rawVideoPath) : null,
         finalVideoUrl: p.finalVideoPath ? toRelFileUrl(p.finalVideoPath) : null,
+        srtUrl: p.srtPath ? toRelFileUrl(p.srtPath) : null,
         qaSheetUrl: p.qaSheetPath ? toRelFileUrl(p.qaSheetPath) : null,
     };
 }
@@ -872,26 +1091,49 @@ async function createProject(body) {
     const chars = await loadCharactersRaw();
     const prods = await loadProductsRaw();
 
+    const mode = body.mode === 'story' ? 'story' : 'ad';
     const character = body.characterId ? chars.find((c) => c.id === body.characterId) : null;
+    const coCharacter = body.coCharacterId ? chars.find((c) => c.id === body.coCharacterId) : null;
     const product = body.productId ? prods.find((p) => p.id === body.productId) : null;
-    const durationSec = [15, 20, 25, 30].includes(Number(body.durationSec)) ? Number(body.durationSec) : 20;
+    const defaultDur = mode === 'story' ? 30 : 20;
+    const durationSec = [15, 20, 25, 30].includes(Number(body.durationSec)) ? Number(body.durationSec) : defaultDur;
+    const storyGenre = mode === 'story' && STORY_GENRES[body.storyGenre] ? body.storyGenre : (mode === 'story' ? 'transformation' : null);
+    const lockScope = body.lockScope === 'face_only'
+        ? 'face_only'
+        : (body.lockScope === 'face_body'
+            ? 'face_body'
+            : (mode === 'story' && STORY_GENRES[storyGenre]?.defaultLockScope === 'face_only' ? 'face_only' : 'face_body'));
 
     const auto = buildAutoVideoPrompt({
+        mode,
         character,
+        coCharacter,
         product,
         durationSec,
+        storyGenre,
+        lockScope,
         sceneSetting: body.sceneSetting,
         hookIdea: body.hookIdea,
+        storyPlot: body.storyPlot,
     });
 
     const id = genId('flow');
     await fsp.mkdir(path.join(PROJS_DIR, id), { recursive: true });
 
+    const fallbackTitle = mode === 'story'
+        ? `${character?.name || 'เรื่องเล่า'} · ${STORY_GENRES[storyGenre]?.label?.split(' ')[0] || 'Story'}`
+        : `${product?.name || 'คลิปโฆษณา'} × ${character?.name || 'Flow Ad'}`;
+
     const proj = {
         id,
-        title: String(body.title || `${product?.name || 'คลิปโฆษณา'} × ${character?.name || 'Flow Ad'}`).trim(),
+        mode,
+        storyGenre,
+        lockScope,
+        title: String(body.title || fallbackTitle).trim(),
         characterId: character ? character.id : null,
         characterName: character ? character.name : null,
+        coCharacterId: coCharacter ? coCharacter.id : null,
+        coCharacterName: coCharacter ? coCharacter.name : null,
         productId: product ? product.id : null,
         productName: product ? product.name : null,
         durationSec,
@@ -903,8 +1145,13 @@ async function createProject(body) {
         basePrompt: String(body.basePrompt || auto.basePrompt).trim(),
         extendPrompts: Array.isArray(body.extendPrompts) ? body.extendPrompts : auto.extendPrompts,
         thaiScript: String(body.thaiScript || auto.thaiScript).trim(),
-        ctaText: String(body.ctaText || 'กดปัดตะกร้าด้านล่างเลย 🛒').trim(),
-        voice: String(body.voice || 'gemini:Zephyr').trim(),
+        ctaText: body.ctaText !== undefined
+            ? String(body.ctaText).trim()
+            : (mode === 'story' ? '' : 'กดปัดตะกร้าด้านล่างเลย 🛒'),
+        voice: String(body.voice || (mode === 'story' ? 'gemini:Puck' : 'gemini:Zephyr')).trim(),
+        ttsStyle: String(body.ttsStyle || auto.genreInfo?.ttsStyle || (mode === 'story' ? 'storytelling' : 'explainer')).trim(),
+        bgmPreset: String(body.bgmPreset || auto.genreInfo?.bgmPreset || 'auto_flow').trim(),
+        burnSubtitles: body.burnSubtitles !== false,
         status: 'draft', // draft | dry_run_ok | generated | extended | post_ready
         flowProjectUrl: null,
         dryRun: null,
@@ -914,6 +1161,9 @@ async function createProject(body) {
         preflightPath: null,
         rawVideoPath: null,
         finalVideoPath: null,
+        srtPath: null,
+        ttsCost: null,
+        postProduceInfo: null,
         qaSheetPath: null,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
@@ -930,9 +1180,12 @@ async function updateProject(id, body) {
     const idx = list.findIndex((p) => p.id === safeId);
     if (idx === -1) throw httpError('ไม่พบโปรเจกต์นี้', 404);
     const cur = list[idx];
-    const fields = ['title', 'basePrompt', 'thaiScript', 'ctaText', 'voice', 'resolution', 'flowProjectUrl'];
+    const fields = ['title', 'mode', 'storyGenre', 'lockScope', 'basePrompt', 'thaiScript', 'ctaText', 'voice', 'ttsStyle', 'bgmPreset', 'resolution', 'flowProjectUrl'];
     for (const f of fields) {
         if (body[f] !== undefined) cur[f] = String(body[f]).trim();
+    }
+    if (body.burnSubtitles !== undefined) {
+        cur.burnSubtitles = !!body.burnSubtitles;
     }
     if (Array.isArray(body.extendPrompts)) {
         cur.extendPrompts = body.extendPrompts.map((s) => String(s || '').trim());
@@ -955,16 +1208,31 @@ async function deleteProject(id) {
 
 async function collectProjectRefs(proj) {
     const refs = [];
+    const chars = await loadCharactersRaw();
+
     if (proj.characterId) {
-        const chars = await loadCharactersRaw();
         const ch = chars.find((c) => c.id === proj.characterId);
         if (ch) {
             const h = hydrateCharacter(ch);
             if (h.hasFaceSheet) refs.push(ch.faceSheetPath || path.join(CHARS_DIR, ch.id, 'face_sheet.png'));
-            if (h.hasBodySheet) refs.push(ch.bodySheetPath || path.join(CHARS_DIR, ch.id, 'body_sheet.png'));
+            if (proj.lockScope !== 'face_only' && h.hasBodySheet) {
+                refs.push(ch.bodySheetPath || path.join(CHARS_DIR, ch.id, 'body_sheet.png'));
+            }
         }
     }
-    if (proj.productId) {
+
+    if (proj.coCharacterId && refs.length < 3) {
+        const co = chars.find((c) => c.id === proj.coCharacterId);
+        if (co) {
+            const hCo = hydrateCharacter(co);
+            if (hCo.hasFaceSheet) refs.push(co.faceSheetPath || path.join(CHARS_DIR, co.id, 'face_sheet.png'));
+            if (proj.lockScope !== 'face_only' && refs.length < 3 && hCo.hasBodySheet && !proj.productId) {
+                refs.push(co.bodySheetPath || path.join(CHARS_DIR, co.id, 'body_sheet.png'));
+            }
+        }
+    }
+
+    if (proj.productId && refs.length < 3) {
         const prods = await loadProductsRaw();
         const pr = prods.find((p) => p.id === proj.productId);
         if (pr) {
@@ -1221,6 +1489,404 @@ async function savePort(body) {
     return sanitizePort(cur);
 }
 
+// -----------------------------------------------------------------------------
+// Post-Production: Thai TTS + Synced ASS Subtitles + Worker-Offloaded Mix
+// -----------------------------------------------------------------------------
+function splitTextToSubtitleChunks(text, maxChars = 34) {
+    const clean = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!clean) return [];
+    const tokens = clean.split(' ');
+    const chunks = [];
+    let cur = '';
+    for (const tok of tokens) {
+        if (!tok) continue;
+        if (!cur) {
+            if (tok.length <= maxChars) {
+                cur = tok;
+            } else {
+                // Split long unspaced Thai clause safely by grapheme-ish slice
+                for (let i = 0; i < tok.length; i += maxChars) {
+                    chunks.push(tok.slice(i, i + maxChars));
+                }
+            }
+        } else if ((cur.length + 1 + tok.length) <= maxChars) {
+            cur += ' ' + tok;
+        } else {
+            chunks.push(cur);
+            if (tok.length <= maxChars) {
+                cur = tok;
+            } else {
+                cur = '';
+                for (let i = 0; i < tok.length; i += maxChars) {
+                    chunks.push(tok.slice(i, i + maxChars));
+                }
+            }
+        }
+    }
+    if (cur) chunks.push(cur);
+    return chunks.map((t) => ({ text: t, highlight: '' }));
+}
+
+function splitThaiScriptIntoScenes(thaiScript) {
+    const rawLines = String(thaiScript || '')
+        .split(/\r?\n+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+
+    let segments = rawLines;
+    if (segments.length === 1 && segments[0].length > 85) {
+        const bySpace = segments[0].split(/\s{2,}|(?<=[.!?])\s+/).map((s) => s.trim()).filter(Boolean);
+        if (bySpace.length > 1) segments = bySpace;
+    }
+    if (segments.length === 0) {
+        throw httpError('กรุณากรอกบทพากย์ภาษาไทยก่อนสั่งพากย์เสียง', 400);
+    }
+
+    return segments.map((seg, idx) => ({
+        id: `beat_${idx + 1}`,
+        badge: `0${idx + 1}`,
+        title: `ช่วงที่ ${idx + 1}`,
+        narration: seg,
+        subtitles: splitTextToSubtitleChunks(seg, 34),
+        padAfterSec: idx === segments.length - 1 ? 0.35 : 0.25,
+    }));
+}
+
+function fmtAssTime(sec) {
+    const s = Math.max(0, Number(sec) || 0);
+    const hrs = Math.floor(s / 3600);
+    const mins = Math.floor((s % 3600) / 60);
+    const rem = s % 60;
+    const whole = Math.floor(rem);
+    const cs = Math.min(99, Math.round((rem - whole) * 100));
+    return `${hrs}:${String(mins).padStart(2, '0')}:${String(whole).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
+}
+
+function escapeAssText(text) {
+    return String(text || '')
+        .replace(/\\/g, '\\\\')
+        .replace(/\{/g, '\\{')
+        .replace(/\}/g, '\\}')
+        .replace(/\r?\n/g, '\\N');
+}
+
+function buildAssSubtitles(cues, { videoDur, tempo = 1.0, ctaText = '', mode = 'ad' } = {}) {
+    const scale = tempo > 1.001 ? 1.0 / tempo : 1.0;
+    const maxDur = Math.max(1.0, Number(videoDur) || 15.0);
+
+    const header = [
+        '[Script Info]',
+        'ScriptType: v4.00+',
+        'PlayResX: 720',
+        'PlayResY: 1280',
+        'WrapStyle: 2',
+        'ScaledBorderAndShadow: yes',
+        '',
+        '[V4+ Styles]',
+        'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
+        'Style: Sub,Noto Sans Thai,42,&H00FFFFFF,&H0000D7FF,&H00101218,&H90000000,-1,0,0,0,100,100,0,0,1,3.2,1.2,2,42,42,210,1',
+        'Style: Badge,Noto Sans Thai,28,&H0012141A,&H00FFFFFF,&H00E8A838,&H00E8A838,-1,0,0,0,100,100,0,0,3,10,0,8,36,36,64,1',
+        'Style: CtaPill,Noto Sans Thai,34,&H0012141A,&H00FFFFFF,&H0038A8E8,&H0038A8E8,-1,0,0,0,100,100,0,0,3,12,0,2,40,40,95,1',
+        '',
+        '[Events]',
+        'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
+    ];
+
+    const lines = [...header];
+    for (const cue of (cues || [])) {
+        const start = Math.max(0, Math.min(maxDur - 0.15, (Number(cue.startSec) || 0) * scale));
+        const end = Math.max(start + 0.2, Math.min(maxDur, (Number(cue.endSec) || start + 0.8) * scale));
+        const txt = escapeAssText(String(cue.text || '').trim());
+        if (!txt) continue;
+        lines.push(`Dialogue: 0,${fmtAssTime(start)},${fmtAssTime(end)},Sub,,0,0,0,,${txt}`);
+    }
+
+    const badge = String(ctaText || '').trim();
+    if (badge) {
+        const styleName = mode === 'story' ? 'Badge' : 'CtaPill';
+        lines.push(`Dialogue: 1,${fmtAssTime(0)},${fmtAssTime(maxDur)},${styleName},,0,0,0,,${escapeAssText(badge)}`);
+    }
+
+    return lines.join('\n') + '\n';
+}
+
+async function probeMediaInfo(mediaPath) {
+    const { stdout } = await execFileAsync('ffprobe', [
+        '-v', 'error',
+        '-print_format', 'json',
+        '-show_format',
+        '-show_streams',
+        mediaPath,
+    ], { timeout: 30000 });
+    const parsed = JSON.parse(stdout || '{}');
+    const streams = Array.isArray(parsed.streams) ? parsed.streams : [];
+    const vStream = streams.find((s) => s.codec_type === 'video');
+    const aStream = streams.find((s) => s.codec_type === 'audio');
+    const durationSec = parseFloat(parsed.format?.duration || vStream?.duration || '0') || 0;
+    return {
+        durationSec,
+        width: Number(vStream?.width) || 720,
+        height: Number(vStream?.height) || 1280,
+        hasAudio: !!aStream,
+    };
+}
+
+function quoteWinArg(arg) {
+    const s = String(arg || '');
+    if (!s || /[\s";[\](),'*&|<>^=]/.test(s)) {
+        return `"${s.replace(/"/g, '\\"')}"`;
+    }
+    return s;
+}
+
+function quotePosixArg(arg) {
+    return `'${String(arg || '').replace(/'/g, "'\\''")}'`;
+}
+
+async function postProduceProject(id, body = {}) {
+    const safeId = validateId(id, 'Project ID');
+    const list = await loadProjectsRaw();
+    const idx = list.findIndex((p) => p.id === safeId);
+    if (idx === -1) throw httpError('ไม่พบโปรเจกต์นี้', 404);
+    const proj = list[idx];
+
+    if (!proj.rawVideoPath || !fileExistsSync(proj.rawVideoPath)) {
+        throw httpError('ยังไม่มีไฟล์วิดีโอจาก Google Flow (ต้องเจนวิดีโอก่อนพากย์เสียง)', 400);
+    }
+
+    if (body.thaiScript !== undefined) proj.thaiScript = String(body.thaiScript).trim();
+    if (body.voice !== undefined) proj.voice = String(body.voice).trim() || proj.voice;
+    if (body.ttsStyle !== undefined) proj.ttsStyle = String(body.ttsStyle).trim();
+    if (body.bgmPreset !== undefined) proj.bgmPreset = String(body.bgmPreset).trim() || 'auto_flow';
+    if (body.ctaText !== undefined) proj.ctaText = String(body.ctaText).trim();
+    if (body.burnSubtitles !== undefined) proj.burnSubtitles = !!body.burnSubtitles;
+
+    const voice = proj.voice || (proj.mode === 'story' ? 'gemini:Puck' : 'gemini:Zephyr');
+    const ttsStyle = proj.ttsStyle || (proj.mode === 'story' ? 'storytelling' : 'explainer');
+    const bgmPreset = proj.bgmPreset || 'auto_flow';
+    const burnSubtitles = proj.burnSubtitles !== false;
+    const scenes = splitThaiScriptIntoScenes(proj.thaiScript);
+
+    acquireLock('post-produce', safeId, `พากย์เสียงไทย + ฝังซับ (${proj.title})`);
+    let stageDir = null;
+    let outOffloadDir = null;
+    try {
+        const projDir = path.join(PROJS_DIR, safeId);
+        const ttsDir = path.join(projDir, 'tts_work');
+        await fsp.mkdir(ttsDir, { recursive: true });
+
+        const mediaInfo = await probeMediaInfo(proj.rawVideoPath);
+        const videoDur = mediaInfo.durationSec > 0.5 ? mediaInfo.durationSec : (proj.durationSec || 15);
+
+        const scriptSpec = {
+            title: proj.title,
+            fps: 30,
+            width: mediaInfo.width || 720,
+            height: mediaInfo.height || 1280,
+            voice,
+            ttsStyle,
+            leadInSec: 0.25,
+            holdEndSec: 0.35,
+            scenes,
+        };
+        const scriptPath = path.join(ttsDir, 'script.json');
+        await writeJsonAtomic(scriptPath, scriptSpec);
+
+        const { stdout: ttsStdout } = await execFileAsync(MOTION_STUDIO_BIN, [
+            'tts', scriptPath,
+            '-o', ttsDir,
+            '--voice', voice,
+            '--style', ttsStyle,
+        ], { timeout: 240000 });
+        const ttsSummary = parseLastJson(ttsStdout) || {};
+
+        const timeline = await readJsonSafe(path.join(ttsDir, 'timeline.json'), null);
+        const narrationPath = timeline?.narrationPath || path.join(ttsDir, 'narration_full.wav');
+        if (!fileExistsSync(narrationPath)) {
+            throw httpError('สร้างไฟล์เสียงพากย์ไม่สำเร็จ (ไม่พบ narration_full.wav)', 500);
+        }
+
+        const narrationDur = Number(timeline?.totalSec) || videoDur;
+        const targetNarDur = Math.max(1.0, videoDur - 0.15);
+        const tempo = narrationDur > targetNarDur ? Math.min(1.30, narrationDur / targetNarDur) : 1.0;
+
+        // Build ASS subtitle file
+        const assText = buildAssSubtitles(timeline?.cues || [], {
+            videoDur,
+            tempo,
+            ctaText: proj.ctaText || '',
+            mode: proj.mode || 'ad',
+        });
+        const assPath = path.join(ttsDir, 'subtitles.ass');
+        await fsp.writeFile(assPath, assText, 'utf8');
+
+        // Prepare staging dir for worker offload
+        await fsp.mkdir(OFFLOAD_STAGE_ROOT, { recursive: true });
+        const nonce = crypto.randomBytes(4).toString('hex');
+        stageDir = path.join(OFFLOAD_STAGE_ROOT, `.stage_ff_${safeId}_${nonce}`);
+        outOffloadDir = path.join(OFFLOAD_STAGE_ROOT, `.out_ff_${safeId}_${nonce}`);
+        await fsp.mkdir(stageDir, { recursive: true });
+        await fsp.mkdir(outOffloadDir, { recursive: true });
+
+        const stagedInputs = [];
+        const inVid = path.join(stageDir, 'in_video.mp4');
+        await fsp.copyFile(proj.rawVideoPath, inVid);
+        stagedInputs.push(inVid);
+
+        const inNar = path.join(stageDir, 'in_narration.wav');
+        await fsp.copyFile(narrationPath, inNar);
+        stagedInputs.push(inNar);
+
+        let bgmInputName = null;
+        if (bgmPreset !== 'auto_flow' && bgmPreset !== 'none') {
+            const candidateBgm = path.join(AUDIO_ASSETS_DIR, `bgm_${path.basename(bgmPreset)}.wav`);
+            if (fileExistsSync(candidateBgm)) {
+                bgmInputName = 'in_bgm.wav';
+                const inBgm = path.join(stageDir, bgmInputName);
+                await fsp.copyFile(candidateBgm, inBgm);
+                stagedInputs.push(inBgm);
+            }
+        }
+
+        if (burnSubtitles) {
+            const inAss = path.join(stageDir, 'subtitles.ass');
+            await fsp.copyFile(assPath, inAss);
+            stagedInputs.push(inAss);
+            if (fileExistsSync(THAI_FONT_PATH)) {
+                const inFont = path.join(stageDir, 'NotoSansThai-Bold.ttf');
+                await fsp.copyFile(THAI_FONT_PATH, inFont);
+                stagedInputs.push(inFont);
+            }
+        }
+
+        // Build FFmpeg filter_complex script
+        const filterParts = [];
+        const useOriginalAudio = bgmPreset === 'auto_flow' && mediaInfo.hasAudio;
+        const usePresetBgm = !!bgmInputName;
+        const hasAnyBgm = useOriginalAudio || usePresetBgm;
+
+        const atempoFilter = tempo > 1.005 ? `,atempo=${tempo.toFixed(4)}` : '';
+        const voChain = `[1:a]aformat=sample_rates=44100:channel_layouts=stereo${atempoFilter},apad=whole_dur=${videoDur.toFixed(3)},atrim=0:${videoDur.toFixed(3)},volume=1.10`;
+
+        if (hasAnyBgm) {
+            filterParts.push(`${voChain},asplit=2[vo][nkey]`);
+            if (useOriginalAudio) {
+                filterParts.push(`[0:a]aformat=sample_rates=44100:channel_layouts=stereo,atrim=0:${videoDur.toFixed(3)},asetpts=PTS-STARTPTS,volume=0.32[bgmsrc]`);
+            } else {
+                const fadeOutStart = Math.max(0, videoDur - 1.8).toFixed(3);
+                filterParts.push(`[2:a]aformat=sample_rates=44100:channel_layouts=stereo,atrim=0:${videoDur.toFixed(3)},asetpts=PTS-STARTPTS,volume=0.16,afade=t=in:st=0:d=0.8,afade=t=out:st=${fadeOutStart}:d=1.8[bgmsrc]`);
+            }
+            filterParts.push('[bgmsrc][nkey]sidechaincompress=threshold=0.03:ratio=5:attack=20:release=350:makeup=1[bgmduck]');
+            filterParts.push('[vo][bgmduck]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,alimiter=limit=0.95,loudnorm=I=-14:TP=-1.5:LRA=11[aout]');
+        } else {
+            filterParts.push(`${voChain},alimiter=limit=0.95,loudnorm=I=-14:TP=-1.5:LRA=11[aout]`);
+        }
+
+        if (burnSubtitles) {
+            filterParts.push('[0:v]ass=subtitles.ass:fontsdir=.[vout]');
+        }
+
+        const fcPath = path.join(stageDir, 'fc.txt');
+        await fsp.writeFile(fcPath, filterParts.join(';\n'), 'utf8');
+        stagedInputs.push(fcPath);
+
+        const ffArgs = ['-i', 'in_video.mp4', '-i', 'in_narration.wav'];
+        if (bgmInputName) ffArgs.push('-stream_loop', '-1', '-i', bgmInputName);
+        ffArgs.push('-filter_complex_script', 'fc.txt');
+        ffArgs.push('-map', burnSubtitles ? '[vout]' : '0:v:0');
+        ffArgs.push('-map', '[aout]');
+        if (burnSubtitles) {
+            ffArgs.push('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p');
+        } else {
+            ffArgs.push('-c:v', 'copy');
+        }
+        ffArgs.push('-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', '-t', videoDur.toFixed(3));
+
+        const posixArgs = ffArgs.map(quotePosixArg).join(' ');
+        const winArgs = ffArgs.map(quoteWinArg).join(' ');
+        const cmdPosix = `cd "$LAB_IN_DIR" && ffmpeg -y -hide_banner -v error ${posixArgs} "$LAB_OUT_DIR/final.mp4"`;
+        const cmdWin = `cd /d "%LAB_IN_DIR%" && ffmpeg -y -hide_banner -v error ${winArgs} "%LAB_OUT_DIR%\\final.mp4"`;
+
+        const ctlArgs = ['run', '--name', `flow-post-${safeId}`, '--requires', 'ffmpeg'];
+        for (const si of stagedInputs) ctlArgs.push('--input', si);
+        ctlArgs.push('--cmd-posix', cmdPosix, '--cmd-win', cmdWin, '--timeout', '360', '--out-dir', outOffloadDir, '--json');
+
+        let offloadedNode = null;
+        let renderedPath = path.join(outOffloadDir, 'final.mp4');
+
+        try {
+            const { stdout: ctlOut } = await execFileAsync(AGENT_CTL_BIN, ctlArgs, { timeout: 420000 });
+            const ctlSummary = parseLastJson(ctlOut) || {};
+            offloadedNode = ctlSummary.node || 'worker';
+        } catch (err) {
+            if (err && err.code === 3) {
+                // ONLY fallback when no worker node is online (exit code 3)
+                const localFinal = path.join(outOffloadDir, 'final.mp4');
+                const localCmd = [
+                    '-n', '15', 'ffmpeg', '-y', '-hide_banner', '-v', 'error', '-threads', '2',
+                    '-i', 'in_video.mp4', '-i', 'in_narration.wav',
+                    ...(bgmInputName ? ['-stream_loop', '-1', '-i', bgmInputName] : []),
+                    '-filter_complex_script', 'fc.txt',
+                    '-map', burnSubtitles ? '[vout]' : '0:v:0',
+                    '-map', '[aout]',
+                    ...(burnSubtitles ? ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p'] : ['-c:v', 'copy']),
+                    '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', '-t', videoDur.toFixed(3),
+                    localFinal,
+                ];
+                await new Promise((resolve, reject) => {
+                    execFile('nice', localCmd, { cwd: stageDir, timeout: 300000 }, (e) => (e ? reject(e) : resolve()));
+                });
+                offloadedNode = 'homelab-fallback';
+                renderedPath = localFinal;
+            } else {
+                throw httpError(`Post-produce บนเครื่องลูกข่ายไม่สำเร็จ: ${err.stderr || err.message}`, 500);
+            }
+        }
+
+        if (!fileExistsSync(renderedPath)) {
+            throw httpError('ไม่พบไฟล์ final.mp4 หลังมิกซ์เสียงและฝังซับ', 500);
+        }
+
+        const finalDest = path.join(projDir, 'final.mp4');
+        await fsp.copyFile(renderedPath, finalDest);
+        proj.finalVideoPath = finalDest;
+        if (fileExistsSync(path.join(ttsDir, 'subtitles.srt'))) {
+            proj.srtPath = path.join(ttsDir, 'subtitles.srt');
+        }
+
+        // Lightweight QA sheet update on final video
+        const finalSheet = path.join(projDir, 'qa_sheet.jpg');
+        try {
+            await execFileAsync('nice', [
+                '-n', '15', 'ffmpeg', '-y', '-v', 'error', '-threads', '2',
+                '-i', finalDest, '-vf', 'fps=1,scale=220:-1,tile=5x2', '-frames:v', '1', finalSheet,
+            ], { timeout: 45000 });
+            if (fileExistsSync(finalSheet)) proj.qaSheetPath = finalSheet;
+        } catch (_) {}
+
+        proj.ttsCost = ttsSummary.ttsCost || timeline?.ttsCost || null;
+        proj.postProduceInfo = {
+            voice,
+            ttsStyle,
+            bgmPreset,
+            burnSubtitles,
+            tempo: Number(tempo.toFixed(3)),
+            workerNode: offloadedNode,
+            completedAt: new Date().toISOString(),
+        };
+        proj.status = 'post_ready';
+        proj.updatedAt = new Date().toISOString();
+        list[idx] = proj;
+        await writeJsonAtomic(PROJS_JSON, list);
+
+        return { ok: true, project: hydrateProject(proj), workerNode: offloadedNode, ttsSummary };
+    } finally {
+        releaseLock();
+        if (stageDir) await fsp.rm(stageDir, { recursive: true, force: true }).catch(() => {});
+        if (outOffloadDir) await fsp.rm(outOffloadDir, { recursive: true, force: true }).catch(() => {});
+    }
+}
+
 async function generateCommerceCaption({ projectId, platform }) {
     const projs = await loadProjectsRaw();
     const proj = projs.find((p) => p.id === projectId);
@@ -1229,6 +1895,29 @@ async function generateCommerceCaption({ projectId, platform }) {
     const prod = proj.productId ? prods.find((p) => p.id === proj.productId) : null;
     const ports = await loadPortsRaw();
     const port = ports.find((p) => p.key === platform) || ports[0];
+
+    if (proj.mode === 'story') {
+        const snippet = String(proj.thaiScript || '').replace(/\s+/g, ' ').trim().slice(0, 180);
+        const genreTags = proj.storyGenre === 'transformation'
+            ? '#เปลี่ยนแปลงตัวเอง #ลดน้ำหนัก #BeforeAfter #แรงบันดาลใจ #เรื่องเล่า30วิ'
+            : (proj.storyGenre === 'cartoon'
+                ? '#การ์ตูน3D #อนิเมชั่น #นิทานสั้น #เรื่องเล่า #TikTokStories'
+                : '#ละครสั้น #ซีรีส์สั้น #เรื่องเล่า #คลิปสั้น #Reels #Shorts');
+        const caption = [
+            `🎬 ${proj.title}`,
+            snippet ? `💬 ${snippet}` : '',
+            '✨ กดติดตามไว้ดูตอนต่อไปกันนะ!',
+            genreTags,
+        ].filter(Boolean).join('\n');
+
+        return {
+            ok: true,
+            platform,
+            caption,
+            productLink: '',
+            hashtags: genreTags,
+        };
+    }
 
     const productLink = platform === 'shopee'
         ? (prod?.shopeeUrl || prod?.tiktokUrl || '')
@@ -1396,6 +2085,10 @@ async function getStatus() {
         ok: true,
         activeJob,
         credits,
+        storyGenres: Object.values(STORY_GENRES),
+        storyPresets: STORY_PRESETS,
+        voiceOptions: VOICE_OPTIONS,
+        bgmOptions: BGM_OPTIONS,
         stats: {
             totalCharacters: characters.length,
             readyCharacters: characters.filter((c) => c.ready).length,
@@ -1411,6 +2104,10 @@ module.exports = {
     OUT_ROOT,
     BUILTIN_CHARACTERS,
     DURATION_PLANS,
+    STORY_GENRES,
+    STORY_PRESETS,
+    VOICE_OPTIONS,
+    BGM_OPTIONS,
     getStatus,
     getCachedCredits,
     refreshCredits,
@@ -1428,9 +2125,15 @@ module.exports = {
     createProject,
     updateProject,
     deleteProject,
+    collectProjectRefs,
+    buildAutoVideoPrompt,
+    buildStoryVideoPrompt,
+    splitThaiScriptIntoScenes,
+    buildAssSubtitles,
     runProjectDryRun,
     runProjectGenerate,
     runProjectExtend,
+    postProduceProject,
     listPorts,
     savePort,
     generateCommerceCaption,

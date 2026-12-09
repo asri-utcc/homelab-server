@@ -6,12 +6,18 @@
     products: [],
     projects: [],
     ports: [],
+    storyGenres: [],
+    storyPresets: [],
+    voiceOptions: [],
+    bgmOptions: [],
     credits: null,
     activeJob: null,
     charFilter: 'all',
+    studioMode: 'ad',
     selectedDur: 20,
     inspectCharId: null,
     selectedCharForStudio: '',
+    selectedCoCharForStudio: '',
     selectedProdForStudio: '',
   };
 
@@ -83,6 +89,10 @@
       ]);
       state.credits = st.credits || null;
       state.activeJob = st.activeJob || null;
+      state.storyGenres = st.storyGenres || [];
+      state.storyPresets = st.storyPresets || [];
+      state.voiceOptions = st.voiceOptions || [];
+      state.bgmOptions = st.bgmOptions || [];
       state.characters = ch.characters || [];
       state.products = pr.products || [];
       state.projects = pj.projects || [];
@@ -239,50 +249,164 @@
   }
 
   // ── Tab 3: Studio & Projects ──────────────────────────────────────────────
+  function setDurationUI(dur) {
+    state.selectedDur = Number(dur) || 20;
+    $$('#proj-dur-grid .dur-opt').forEach((b) => {
+      b.classList.toggle('is-active', Number(b.dataset.dur) === state.selectedDur);
+    });
+  }
+
+  function setStudioMode(mode) {
+    state.studioMode = mode === 'story' ? 'story' : 'ad';
+    const isStory = state.studioMode === 'story';
+    $$('#proj-mode-switch .mode-btn').forEach((b) => b.classList.toggle('is-active', b.dataset.mode === state.studioMode));
+
+    $('#story-preset-wrap').classList.toggle('hidden', !isStory);
+    $('#story-only-fields').classList.toggle('hidden', !isStory);
+    $('#field-cochar').classList.toggle('hidden', !isStory);
+    $('#field-plot').classList.toggle('hidden', !isStory);
+    $('#field-prod').classList.toggle('hidden', isStory);
+    $('#field-hook').classList.toggle('hidden', isStory);
+
+    $('#lbl-proj-char').textContent = isStory
+      ? 'เลือกตัวละครหลัก (Main Character)'
+      : 'เลือกตัวละครล็อกหน้า (Character Lock)';
+    $('#proj-title').placeholder = isStory
+      ? 'เช่น น้องลีโอ คนอ้วน ลดน้ำหนัก 30 วัน'
+      : 'เช่น รีวิวไม้ถูพื้นปั่นแห้ง × พี่เพลง';
+    $('#proj-setting').placeholder = isStory
+      ? 'เช่น 3D Pixar-style home & morning park running track'
+      : 'เช่น Bright modern Bangkok condo living room, natural daylight';
+
+    setDurationUI(isStory ? 30 : 20);
+    if ($('#proj-voice').options.length) {
+      $('#proj-voice').value = isStory ? 'gemini:Puck' : 'gemini:Zephyr';
+    }
+    if ($('#proj-bgm').options.length) {
+      $('#proj-bgm').value = isStory ? 'story_cinematic' : 'auto_flow';
+    }
+  }
+
+  function applyStoryPreset(presetId) {
+    const pr = state.storyPresets.find((x) => x.id === presetId);
+    if (!pr) return;
+    if (state.studioMode !== 'story') setStudioMode('story');
+    $('#proj-title').value = pr.title || '';
+    if (pr.storyGenre) $('#proj-story-genre').value = pr.storyGenre;
+    if (pr.lockScope) $('#proj-lock-scope').value = pr.lockScope;
+    state.selectedCharForStudio = pr.characterId || '';
+    state.selectedCoCharForStudio = pr.coCharacterId || '';
+    $('#proj-char').value = state.selectedCharForStudio;
+    $('#proj-cochar').value = state.selectedCoCharForStudio;
+    setDurationUI(pr.durationSec || 30);
+    $('#proj-setting').value = pr.sceneSetting || '';
+    $('#proj-plot').value = pr.storyPlot || '';
+    $('#proj-script').value = pr.thaiScript || '';
+    if (pr.voice) $('#proj-voice').value = pr.voice;
+    if (pr.bgmPreset) $('#proj-bgm').value = pr.bgmPreset;
+    toast(`เติมบท "${pr.label}" แล้ว — กดสร้างโปรเจกต์ได้เลย!`);
+  }
+
   function renderStudioSelectors() {
     const charSel = $('#proj-char');
+    const coCharSel = $('#proj-cochar');
     const prodSel = $('#proj-prod');
+    const genreSel = $('#proj-story-genre');
+    const voiceSel = $('#proj-voice');
+    const bgmSel = $('#proj-bgm');
+    const presetsWrap = $('#story-presets');
+
     const prevChar = state.selectedCharForStudio || charSel.value;
+    const prevCoChar = state.selectedCoCharForStudio || coCharSel.value;
     const prevProd = state.selectedProdForStudio || prodSel.value;
 
-    charSel.innerHTML = '<option value="">-- ไม่ล็อกตัวละคร (ใช้ตาม Prompt) --</option>' +
-      state.characters.map((c) => `<option value="${esc(c.id)}">${esc(c.name)} (${esc(c.categoryLabel)})${c.ready ? ' ✓ พร้อมใช้' : ''}</option>`).join('');
+    const charOptions = state.characters.map((c) => `<option value="${esc(c.id)}">${esc(c.name)} (${esc(c.categoryLabel)})${c.ready ? ' ✓ พร้อมใช้' : ''}</option>`).join('');
+    charSel.innerHTML = '<option value="">-- ไม่ล็อกตัวละคร (ใช้ตาม Prompt) --</option>' + charOptions;
     if (prevChar) charSel.value = prevChar;
+
+    coCharSel.innerHTML = '<option value="">-- ไม่มีตัวละครร่วม (1 ตัวละคร) --</option>' + charOptions;
+    if (prevCoChar) coCharSel.value = prevCoChar;
 
     prodSel.innerHTML = '<option value="">-- ไม่แนบรูปสินค้า --</option>' +
       state.products.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}${p.cleanRefUrl ? ' ✓ คลีนแล้ว' : ''}</option>`).join('');
     if (prevProd) prodSel.value = prevProd;
+
+    if (state.storyGenres.length && !genreSel.options.length) {
+      genreSel.innerHTML = state.storyGenres.map((g) => `<option value="${esc(g.key)}">${esc(g.label)}</option>`).join('');
+    }
+    if (state.voiceOptions.length && !voiceSel.options.length) {
+      voiceSel.innerHTML = state.voiceOptions.map((v) => `<option value="${esc(v.id)}">${esc(v.label)}</option>`).join('');
+      voiceSel.value = state.studioMode === 'story' ? 'gemini:Puck' : 'gemini:Zephyr';
+    }
+    if (state.bgmOptions.length && !bgmSel.options.length) {
+      bgmSel.innerHTML = state.bgmOptions.map((b) => `<option value="${esc(b.id)}">${esc(b.label)}</option>`).join('');
+      bgmSel.value = state.studioMode === 'story' ? 'story_cinematic' : 'auto_flow';
+    }
+    if (state.storyPresets.length) {
+      presetsWrap.innerHTML = state.storyPresets.map((pr) =>
+        `<button type="button" class="preset-chip" data-story-preset="${esc(pr.id)}">${esc(pr.label)}</button>`
+      ).join('');
+    }
   }
 
   function renderProjects() {
     const wrap = $('#proj-list');
     if (!state.projects.length) {
-      wrap.innerHTML = '<div class="card" style="color:var(--text-muted);">ยังไม่มีโปรเจกต์คลิป Flow — เลือกตัวละครและสินค้าทางซ้ายแล้วกดสร้างโปรเจกต์ได้เลย</div>';
+      wrap.innerHTML = '<div class="card" style="color:var(--text-muted);">ยังไม่มีโปรเจกต์คลิป Flow — สลับโหมด รีวิวสินค้า หรือ ละคร/การ์ตูนเล่าเรื่อง ทางซ้ายแล้วกดสร้างโปรเจกต์ได้เลย</div>';
       return;
     }
+
+    const voices = state.voiceOptions.length ? state.voiceOptions : [{ id: 'gemini:Puck', label: 'Gemini · Puck' }];
+    const bgms = state.bgmOptions.length ? state.bgmOptions : [{ id: 'auto_flow', label: 'เสียงเดิมจาก Flow' }];
 
     wrap.innerHTML = state.projects.map((p) => {
       const dryCost = p.dryRun && p.dryRun.liveCost != null ? p.dryRun.liveCost : null;
       const canGen = !!(p.dryRun && p.dryRun.ok);
       const nextExtSec = p.extendPlan && p.extendPlan[p.extendStepDone || 0];
       const extDryCost = p.extendDryRun && p.extendDryRun.liveCost != null ? p.extendDryRun.liveCost : null;
+      const isStory = p.mode === 'story';
+      const hasAnyVideo = !!(p.finalVideoUrl || p.rawVideoUrl);
 
       return `
         <div class="proj-card">
           <div class="proj-head">
             <div>
-              <div style="font-size:15px;font-weight:700;">${esc(p.title)}</div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+                <span class="proj-badge ${isStory ? 'story' : 'ad'}">${isStory ? '🎭 ละคร/เล่าเรื่อง' : '🛒 รีวิวสินค้า'}</span>
+                ${p.lockScope === 'face_only' ? '<span class="proj-badge warn">ล็อกเฉพาะใบหน้า</span>' : ''}
+                <div style="font-size:15px;font-weight:700;">${esc(p.title)}</div>
+              </div>
               <div style="font-size:12px;color:var(--text-muted);">
-                ตัวละคร: <b>${esc(p.characterName || '-')}</b> · สินค้า: <b>${esc(p.productName || '-')}</b> · เป้าหมาย <span class="mono">${p.durationSec}s</span> · ใช้ไปแล้ว <span class="mono" style="color:var(--gold);">${p.creditsSpent || 0} cr</span>
+                ตัวละคร: <b>${esc(p.characterName || '-')}</b>
+                ${p.coCharacterName ? ` · ร่วมแสดง: <b>${esc(p.coCharacterName)}</b>` : ''}
+                ${!isStory || p.productName ? ` · สินค้า: <b>${esc(p.productName || '-')}</b>` : ''}
+                · เป้าหมาย <span class="mono">${p.durationSec}s</span> · ใช้ไปแล้ว <span class="mono" style="color:var(--gold);">${p.creditsSpent || 0} cr</span>
               </div>
             </div>
-            <span class="proj-badge ${p.rawVideoUrl ? 'ok' : (canGen ? 'warn' : '')}">${esc(p.status)}</span>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <span class="proj-badge ${hasAnyVideo ? 'ok' : (canGen ? 'warn' : '')}">${esc(p.status)}</span>
+              <button type="button" class="btn btn-sm btn-ghost" data-del-proj="${esc(p.id)}" title="ลบโปรเจกต์">🗑</button>
+            </div>
           </div>
 
           <div class="field" style="margin-bottom:8px;">
-            <label>Flow Video Prompt (English)</label>
+            <label>Flow Video Prompt — ช่วงแรก ${p.baseSec}s (English)</label>
             <textarea class="textarea mono" rows="3" style="font-size:11.5px;" data-proj-prompt="${esc(p.id)}">${esc(p.basePrompt)}</textarea>
           </div>
+
+          ${(p.extendPrompts && p.extendPrompts.length) ? `
+            <details style="margin-bottom:8px;">
+              <summary style="cursor:pointer;font-size:12px;color:var(--text-muted);">บท Extend ต่อเนื่อง (${p.extendPrompts.length} ช่วง · ${p.extendStepDone || 0}/${p.extendPrompts.length} ทำแล้ว)</summary>
+              <div style="margin-top:8px;display:flex;flex-direction:column;gap:8px;">
+                ${p.extendPrompts.map((ep, idx) => `
+                  <div>
+                    <div style="font-size:11px;color:var(--text-dim);margin-bottom:3px;">ช่วงต่อ #${idx + 1} (+${(p.extendPlan && p.extendPlan[idx]) || 10}วิ) ${idx < (p.extendStepDone || 0) ? '✓ เสร็จแล้ว' : ''}</div>
+                    <textarea class="textarea mono" rows="2" style="font-size:11px;" data-proj-ext="${esc(p.id)}" data-ext-idx="${idx}">${esc(ep)}</textarea>
+                  </div>
+                `).join('')}
+              </div>
+            </details>
+          ` : ''}
 
           ${p.dryRun ? `
             <div style="font-size:12px;padding:8px 10px;border-radius:6px;background:var(--gold-soft);color:#fde68a;margin-bottom:8px;">
@@ -291,7 +415,7 @@
           ` : ''}
 
           <div class="proj-pipeline">
-            <button type="button" class="btn btn-sm" data-save-proj="${esc(p.id)}">บันทึก Prompt</button>
+            <button type="button" class="btn btn-sm" data-save-proj="${esc(p.id)}">บันทึก Prompt &amp; บท</button>
             <button type="button" class="btn btn-sm btn-gold" data-dry-run="${esc(p.id)}">1) Dry-Run เช็กราคา (ฟรี)</button>
             <button type="button" class="btn btn-sm btn-coral" data-gen-proj="${esc(p.id)}" data-cost="${dryCost || ''}" ${canGen ? '' : 'disabled'}>
               2) ยืนยันเจนจริง${dryCost != null ? ` (${dryCost} cr)` : ''}
@@ -300,16 +424,61 @@
               <button type="button" class="btn btn-sm" data-ext-dry="${esc(p.id)}" data-sec="${nextExtSec}">3) Dry-Run Extend +${nextExtSec}วิ</button>
               ${extDryCost != null ? `<button type="button" class="btn btn-sm btn-emerald" data-ext-run="${esc(p.id)}" data-sec="${nextExtSec}" data-cost="${extDryCost}">ยืนยัน Extend +${nextExtSec}วิ (${extDryCost} cr)</button>` : ''}
             ` : ''}
-            ${p.rawVideoUrl ? `<button type="button" class="btn btn-sm btn-emerald" data-go-publish="${esc(p.id)}">ส่งออก TikTok / Shopee →</button>` : ''}
+            ${hasAnyVideo ? `<button type="button" class="btn btn-sm btn-emerald" data-go-publish="${esc(p.id)}">ส่งออกโซเชียล →</button>` : ''}
           </div>
 
-          ${(p.preflightUrl || p.rawVideoUrl) ? `
+          <div class="proj-post-box">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;flex-wrap:wrap;">
+              <strong style="font-size:12.5px;color:var(--sky);">🎙️ พากย์เสียงไทย + ฝังซับไตเติล (Offload Worker)</strong>
+              ${p.postProduceInfo ? `<span style="font-size:11px;color:var(--emerald);">เรนเดอร์ล่าสุดบน ${esc(p.postProduceInfo.workerNode || 'worker')} · ${esc(p.postProduceInfo.voice || '')}</span>` : ''}
+            </div>
+            <div class="field" style="margin-bottom:8px;">
+              <label>บทพากย์ภาษาไทย (ขึ้นบรรทัดใหม่เพื่อแบ่งจังหวะเล่าเรื่อง)</label>
+              <textarea class="textarea" rows="3" style="font-size:12.5px;" data-proj-script="${esc(p.id)}">${esc(p.thaiScript || '')}</textarea>
+            </div>
+            <div class="proj-post-grid">
+              <div>
+                <label style="font-size:11px;color:var(--text-muted);display:block;margin-bottom:3px;">เสียงพากย์</label>
+                <select class="select" data-proj-voice="${esc(p.id)}">
+                  ${voices.map((v) => `<option value="${esc(v.id)}" ${p.voice === v.id ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label style="font-size:11px;color:var(--text-muted);display:block;margin-bottom:3px;">ดนตรีประกอบ</label>
+                <select class="select" data-proj-bgm="${esc(p.id)}">
+                  ${bgms.map((b) => `<option value="${esc(b.id)}" ${(p.bgmPreset || 'auto_flow') === b.id ? 'selected' : ''}>${esc(b.label)}</option>`).join('')}
+                </select>
+              </div>
+            </div>
+            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+              <input type="text" class="input" style="flex:1;min-width:180px;" data-proj-cta="${esc(p.id)}" value="${esc(p.ctaText || '')}" placeholder="${isStory ? 'ป้ายหัวเรื่องบนคลิป (เว้นว่างได้ เช่น EP.1)' : 'ข้อความ CTA ล่างคลิป'}" />
+              <label style="font-size:12px;display:flex;align-items:center;gap:5px;cursor:pointer;white-space:nowrap;">
+                <input type="checkbox" data-proj-burnsub="${esc(p.id)}" ${p.burnSubtitles !== false ? 'checked' : ''} /> ฝังซับไทยในคลิป
+              </label>
+              <button type="button" class="btn btn-sm btn-gold" data-post-proj="${esc(p.id)}" ${p.rawVideoUrl ? '' : 'disabled'}>
+                4) พากย์เสียงไทย + ฝังซับ
+              </button>
+            </div>
+          </div>
+
+          ${(p.finalVideoUrl || p.rawVideoUrl || p.preflightUrl) ? `
             <div class="proj-media-row">
+              ${p.finalVideoUrl ? `
+                <div class="proj-video-wrap">
+                  <div style="font-size:11px;color:var(--emerald);font-weight:700;margin-bottom:4px;">คลิปสมบูรณ์ (พากย์ไทย + ซับ)</div>
+                  <video controls playsinline src="${esc(p.finalVideoUrl)}?t=${encodeURIComponent(p.updatedAt || '')}"></video>
+                  <div style="margin-top:6px;display:flex;gap:8px;flex-wrap:wrap;">
+                    <a class="btn btn-sm btn-emerald" href="${esc(p.finalVideoUrl)}?download=1">ดาวน์โหลด Final MP4</a>
+                    ${p.srtUrl ? `<a class="btn btn-sm" href="${esc(p.srtUrl)}?download=1">ดาวน์โหลด .SRT</a>` : ''}
+                  </div>
+                </div>
+              ` : ''}
               ${p.rawVideoUrl ? `
                 <div class="proj-video-wrap">
-                  <video controls playsinline src="${esc(p.rawVideoUrl)}"></video>
+                  <div style="font-size:11px;color:var(--text-muted);margin-bottom:4px;">วิดีโอต้นฉบับจาก Google Flow (Raw)</div>
+                  <video controls playsinline src="${esc(p.rawVideoUrl)}?t=${encodeURIComponent(p.updatedAt || '')}"></video>
                   <div style="margin-top:6px;display:flex;gap:8px;">
-                    <a class="btn btn-sm" href="${esc(p.rawVideoUrl)}?download=1">ดาวน์โหลด MP4</a>
+                    <a class="btn btn-sm" href="${esc(p.rawVideoUrl)}?download=1">ดาวน์โหลด Raw MP4</a>
                   </div>
                 </div>
               ` : ''}
@@ -508,29 +677,63 @@
     }
   });
 
+  // Mode switcher & Story Presets
+  $('#proj-mode-switch').addEventListener('click', (e) => {
+    const btn = e.target.closest('.mode-btn');
+    if (!btn) return;
+    setStudioMode(btn.dataset.mode);
+  });
+
+  $('#story-presets').addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-story-preset]');
+    if (!chip) return;
+    applyStoryPreset(chip.dataset.storyPreset);
+  });
+
+  $('#proj-story-genre').addEventListener('change', (e) => {
+    const g = state.storyGenres.find((x) => x.key === e.target.value);
+    if (g && g.defaultLockScope) {
+      $('#proj-lock-scope').value = g.defaultLockScope;
+    }
+    if (g && g.bgmPreset && $('#proj-bgm').options.length) {
+      $('#proj-bgm').value = g.bgmPreset;
+    }
+  });
+
   // Duration selector
   $('#proj-dur-grid').addEventListener('click', (e) => {
     const btn = e.target.closest('.dur-opt');
     if (!btn) return;
-    state.selectedDur = Number(btn.dataset.dur);
-    $$('#proj-dur-grid .dur-opt').forEach((b) => b.classList.toggle('is-active', b === btn));
+    setDurationUI(Number(btn.dataset.dur));
   });
 
   // Create Project
   $('#btn-create-project').addEventListener('click', async () => {
     try {
+      const isStory = state.studioMode === 'story';
+      const payload = {
+        mode: state.studioMode,
+        title: $('#proj-title').value,
+        characterId: $('#proj-char').value || null,
+        coCharacterId: isStory ? ($('#proj-cochar').value || null) : null,
+        productId: isStory ? null : ($('#proj-prod').value || null),
+        storyGenre: isStory ? $('#proj-story-genre').value : null,
+        lockScope: isStory ? $('#proj-lock-scope').value : 'face_body',
+        durationSec: state.selectedDur,
+        sceneSetting: $('#proj-setting').value,
+        hookIdea: isStory ? '' : $('#proj-hook').value,
+        storyPlot: isStory ? $('#proj-plot').value : '',
+        thaiScript: $('#proj-script').value || undefined,
+        voice: $('#proj-voice').value || undefined,
+        bgmPreset: $('#proj-bgm').value || undefined,
+      };
       const r = await api('/api/flow-factory/projects', {
         method: 'POST',
-        body: JSON.stringify({
-          title: $('#proj-title').value,
-          characterId: $('#proj-char').value || null,
-          productId: $('#proj-prod').value || null,
-          durationSec: state.selectedDur,
-          sceneSetting: $('#proj-setting').value,
-          hookIdea: $('#proj-hook').value,
-        }),
+        body: JSON.stringify(payload),
       });
       $('#proj-title').value = '';
+      $('#proj-plot').value = '';
+      $('#proj-script').value = '';
       toast(`สร้างโปรเจกต์ "${r.project.title}" แล้ว — กด Dry-Run เพื่อเช็กราคาจริงได้เลย`);
       await loadAll();
     } catch (err) {
@@ -540,16 +743,65 @@
 
   // Project List actions
   $('#proj-list').addEventListener('click', async (e) => {
+    const delBtn = e.target.closest('[data-del-proj]');
+    if (delBtn) {
+      if (!confirm('ลบโปรเจกต์นี้ออกจากรายการ?')) return;
+      try {
+        await api(`/api/flow-factory/projects/${encodeURIComponent(delBtn.dataset.delProj)}`, { method: 'DELETE' });
+        toast('ลบโปรเจกต์เรียบร้อย');
+        await loadAll();
+      } catch (err) { toast(err.message, 'err'); }
+      return;
+    }
     const saveBtn = e.target.closest('[data-save-proj]');
     if (saveBtn) {
       const id = saveBtn.dataset.saveProj;
       const ta = document.querySelector(`[data-proj-prompt="${id}"]`);
+      const extEls = Array.from(document.querySelectorAll(`[data-proj-ext="${id}"]`));
+      const scriptEl = document.querySelector(`[data-proj-script="${id}"]`);
+      const voiceEl = document.querySelector(`[data-proj-voice="${id}"]`);
+      const bgmEl = document.querySelector(`[data-proj-bgm="${id}"]`);
+      const ctaEl = document.querySelector(`[data-proj-cta="${id}"]`);
+      const burnEl = document.querySelector(`[data-proj-burnsub="${id}"]`);
       try {
         await api(`/api/flow-factory/projects/${encodeURIComponent(id)}`, {
           method: 'PATCH',
-          body: JSON.stringify({ basePrompt: ta ? ta.value : '' }),
+          body: JSON.stringify({
+            basePrompt: ta ? ta.value : undefined,
+            extendPrompts: extEls.length ? extEls.map((el) => el.value) : undefined,
+            thaiScript: scriptEl ? scriptEl.value : undefined,
+            voice: voiceEl ? voiceEl.value : undefined,
+            bgmPreset: bgmEl ? bgmEl.value : undefined,
+            ctaText: ctaEl ? ctaEl.value : undefined,
+            burnSubtitles: burnEl ? burnEl.checked : undefined,
+          }),
         });
-        toast('บันทึก Prompt เรียบร้อย');
+        toast('บันทึก Prompt และบทพากย์เรียบร้อย');
+      } catch (err) { toast(err.message, 'err'); }
+      return;
+    }
+    const postBtn = e.target.closest('[data-post-proj]');
+    if (postBtn) {
+      const id = postBtn.dataset.postProj;
+      const scriptEl = document.querySelector(`[data-proj-script="${id}"]`);
+      const voiceEl = document.querySelector(`[data-proj-voice="${id}"]`);
+      const bgmEl = document.querySelector(`[data-proj-bgm="${id}"]`);
+      const ctaEl = document.querySelector(`[data-proj-cta="${id}"]`);
+      const burnEl = document.querySelector(`[data-proj-burnsub="${id}"]`);
+      try {
+        toast('กำลังพากย์เสียงไทย + ส่งเครื่องลูกข่ายมิกซ์เสียงและฝังซับไตเติล...');
+        const r = await api(`/api/flow-factory/projects/${encodeURIComponent(id)}/post-produce`, {
+          method: 'POST',
+          body: JSON.stringify({
+            thaiScript: scriptEl ? scriptEl.value : undefined,
+            voice: voiceEl ? voiceEl.value : undefined,
+            bgmPreset: bgmEl ? bgmEl.value : undefined,
+            ctaText: ctaEl ? ctaEl.value : undefined,
+            burnSubtitles: burnEl ? burnEl.checked : true,
+          }),
+        });
+        toast(`พากย์เสียงและฝังซับเสร็จสมบูรณ์! (ประมวลผลบน ${r.workerNode || 'worker'})`);
+        await loadAll();
       } catch (err) { toast(err.message, 'err'); }
       return;
     }

@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/flow-factory.css?v=1" />
+  <link rel="stylesheet" href="/flow-factory.css?v=2" />
 </head>
 <body>
 
@@ -16,7 +16,7 @@
     <div class="ff-brand-icon" aria-hidden="true">🎬</div>
     <div>
       <div class="ff-brand-title">Flow Ad Factory</div>
-      <div class="ff-brand-sub">โรงงานคลิป Google Flow แยกอิสระ · ล็อกหน้าตัวละคร 6 มุม · สินค้า · TikTok / Shopee</div>
+      <div class="ff-brand-sub">โรงงานคลิป Google Flow · โหมดรีวิวสินค้า &amp; โหมดละคร/การ์ตูนเล่าเรื่อง · พากย์ไทย + ซับอัตโนมัติ</div>
     </div>
   </div>
 
@@ -95,17 +95,46 @@
           <span class="mono" style="font-size:11px;color:var(--gold);">Credit Guard ON</span>
         </h2>
 
+        <div class="mode-switch" id="proj-mode-switch">
+          <button type="button" class="mode-btn is-active" data-mode="ad">🛒 รีวิวสินค้า (Ad)</button>
+          <button type="button" class="mode-btn" data-mode="story">🎭 ละคร / การ์ตูนเล่าเรื่อง</button>
+        </div>
+
+        <div id="story-preset-wrap" class="hidden">
+          <div style="font-size:12px;font-weight:600;color:var(--sky);margin-bottom:6px;">⚡ ตัวอย่างเรื่องสำเร็จรูป (คลิกเพื่อเติมบทอัตโนมัติ)</div>
+          <div class="preset-strip" id="story-presets"></div>
+        </div>
+
         <div class="field">
           <label>ชื่อโปรเจกต์ / คลิป</label>
           <input type="text" class="input" id="proj-title" placeholder="เช่น รีวิวไม้ถูพื้นปั่นแห้ง × พี่เพลง" />
         </div>
 
-        <div class="field">
-          <label>เลือกตัวละครล็อกหน้า (Character Lock)</label>
-          <select class="select" id="proj-char"></select>
+        <div id="story-only-fields" class="hidden">
+          <div class="field">
+            <label>แนวเรื่อง (Story Genre)</label>
+            <select class="select" id="proj-story-genre"></select>
+          </div>
+          <div class="field">
+            <label>รูปแบบการล็อกตัวละคร (Character Lock)</label>
+            <select class="select" id="proj-lock-scope">
+              <option value="face_only">ล็อกเฉพาะใบหน้า (แนะนำสำหรับบทเปลี่ยนรูปร่าง อ้วน → ผอม)</option>
+              <option value="face_body">ล็อกทั้งหน้าและลำตัว/ชุด (ตัวละครหุ่นคงที่ตลอดคลิป)</option>
+            </select>
+          </div>
         </div>
 
         <div class="field">
+          <label id="lbl-proj-char">เลือกตัวละครล็อกหน้า (Character Lock)</label>
+          <select class="select" id="proj-char"></select>
+        </div>
+
+        <div class="field hidden" id="field-cochar">
+          <label>ตัวละครร่วมแสดง (Co-Star — ไม่บังคับ)</label>
+          <select class="select" id="proj-cochar"></select>
+        </div>
+
+        <div class="field" id="field-prod">
           <label>เลือกสินค้าอ้างอิง (Product Lock)</label>
           <select class="select" id="proj-prod"></select>
         </div>
@@ -137,9 +166,30 @@
           <input type="text" class="input" id="proj-setting" placeholder="เช่น Bright modern Bangkok condo living room, natural daylight" />
         </div>
 
-        <div class="field">
+        <div class="field" id="field-hook">
           <label>ไอเดีย Hook เปิดคลิป 3 วิแรก (เว้นว่างได้)</label>
           <input type="text" class="input" id="proj-hook" placeholder="เช่น Spilled coffee on floor, presenter smiles and cleans in one swipe" />
+        </div>
+
+        <div class="field hidden" id="field-plot">
+          <label>พล็อตเรื่องย่อ (Story Plot — เว้นว่างได้ ระบบช่วยเขียนให้)</label>
+          <textarea class="textarea" id="proj-plot" rows="3" placeholder="เช่น Day 1: น้องลีโอตัวอ้วนเหนื่อยง่าย... Day 30: ลดน้ำหนักสำเร็จ แข็งแรง สดใส"></textarea>
+        </div>
+
+        <div class="field">
+          <label>บทพากย์เล่าเรื่องภาษาไทย (ใช้พากย์เสียง + ฝังซับอัตโนมัติ)</label>
+          <textarea class="textarea" id="proj-script" rows="3" placeholder="เว้นว่างได้ ระบบจะสร้างบทพากย์ให้อัตโนมัติตามข้อมูลที่เลือก (แก้ไขได้ภายหลัง)"></textarea>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          <div class="field">
+            <label>เสียงพากย์ไทย</label>
+            <select class="select" id="proj-voice"></select>
+          </div>
+          <div class="field">
+            <label>ดนตรีประกอบ</label>
+            <select class="select" id="proj-bgm"></select>
+          </div>
         </div>
 
         <button type="button" class="btn btn-gold" id="btn-create-project" style="width:100%;">สร้างโปรเจกต์และเตรียม Prompt (ฟรี 0 เครดิต)</button>
@@ -297,6 +347,6 @@
 
 <div class="ff-toast-wrap" id="toast-wrap"></div>
 
-<script src="/flow-factory-app.js?v=1"></script>
+<script src="/flow-factory-app.js?v=2"></script>
 </body>
 </html>

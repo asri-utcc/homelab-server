@@ -46,3 +46,65 @@ test('credit guard rejects generate without dry-run', async () => {
     await ff.deleteProject(proj.id);
   }
 });
+
+test('story mode supports 30s transformation with face_only lock and co-star refs', async () => {
+  const proj = await ff.createProject({
+    mode: 'story',
+    storyGenre: 'transformation',
+    title: 'น้องลีโอลดน้ำหนัก 30 วัน',
+    characterId: 'char-kid-boy-leo',
+    coCharacterId: 'char-kid-girl-mimi',
+    lockScope: 'face_only',
+    durationSec: 30,
+  });
+  try {
+    assert.equal(proj.mode, 'story');
+    assert.equal(proj.lockScope, 'face_only');
+    assert.equal(proj.durationSec, 30);
+    assert.equal(proj.baseSec, 10);
+    assert.deepEqual(proj.extendPlan, [10, 10]);
+    assert.equal(proj.extendPrompts.length, 2);
+    assert.match(proj.basePrompt, /FACE-ONLY LOCK/);
+    assert.match(proj.extendPrompts[1], /Day 30/i);
+
+    const refs = await ff.collectProjectRefs(proj);
+    // Leo face_sheet + Mimi face_sheet (body sheets excluded under face_only)
+    assert.ok(refs.every((r) => r.endsWith('face_sheet.png')));
+    assert.equal(refs.length, 2);
+
+    const cap = await ff.generateCommerceCaption({ projectId: proj.id, platform: 'tiktok' });
+    assert.match(cap.caption, /น้องลีโอลดน้ำหนัก 30 วัน/);
+    assert.doesNotMatch(cap.caption, /ป้ายยา/);
+
+    await assert.rejects(
+      () => ff.postProduceProject(proj.id, {}),
+      /ยังไม่มีไฟล์วิดีโอ/
+    );
+  } finally {
+    await ff.deleteProject(proj.id);
+  }
+});
+
+test('splitThaiScriptIntoScenes and buildAssSubtitles generate valid ASS output', () => {
+  const scenes = ff.splitThaiScriptIntoScenes('บรรทัดแรกของเรื่อง\nบรรทัดสองจุดเปลี่ยน\nบรรทัดสามตอนจบ');
+  assert.equal(scenes.length, 3);
+  const ass = ff.buildAssSubtitles(
+    [
+      { startSec: 0.2, endSec: 2.8, text: 'วันที่ 1 ของน้องลีโอ {ทดสอบ}' },
+      { startSec: 3.0, endSec: 6.5, text: 'ครบ 30 วัน แข็งแรงขึ้นแล้ว!' },
+    ],
+    { videoDur: 10, tempo: 1.0, ctaText: 'EP.1 · ลดน้ำหนัก 30 วัน', mode: 'story' }
+  );
+  assert.match(ass, /Style: Sub,Noto Sans Thai/);
+  assert.match(ass, /Dialogue: 0,0:00:00\.20,0:00:02\.80,Sub,,0,0,0,,วันที่ 1 ของน้องลีโอ \\\{ทดสอบ\\\}/);
+  assert.match(ass, /Dialogue: 1,0:00:00\.00,0:00:10\.00,Badge,,0,0,0,,EP\.1 · ลดน้ำหนัก 30 วัน/);
+});
+
+test('status exposes story genres, Leo 30d preset, voiceOptions, and bgmOptions', async () => {
+  const st = await ff.getStatus();
+  assert.equal(st.ok, true);
+  assert.ok(Array.isArray(st.storyGenres) && st.storyGenres.length >= 5);
+  assert.ok(st.storyPresets.some((p) => p.id === 'leo-weight-loss-30d'));
+  assert.ok(st.voiceOptions.some((v) => v.id === 'gemini:Puck'));
+  assert.ok(st.bgmOptions.some((b) => b.id === 'story_cinematic'));
+});

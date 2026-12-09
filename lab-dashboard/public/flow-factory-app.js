@@ -12,6 +12,7 @@
     bgmOptions: [],
     credits: null,
     activeJob: null,
+    pendingJob: null,
     charFilter: 'all',
     studioMode: 'ad',
     selectedDur: 20,
@@ -77,6 +78,104 @@
     if (el) el.classList.remove('is-open');
   }
 
+  function getEffectiveJob() {
+    return state.activeJob || state.pendingJob || null;
+  }
+
+  function formatElapsed(startedAt) {
+    if (!startedAt) return '';
+    const sec = Math.max(0, Math.floor((Date.now() - new Date(startedAt).getTime()) / 1000));
+    const m = Math.floor(sec / 60);
+    const s = String(sec % 60).padStart(2, '0');
+    return `${m}:${s}`;
+  }
+
+  function updateActiveBanner() {
+    const job = getEffectiveJob();
+    const banner = $('#active-job-banner');
+    if (job) {
+      banner.classList.remove('hidden');
+      $('#active-job-text').textContent = job.label || 'กำลังทำงาน...';
+      const elSpan = $('#active-job-elapsed');
+      if (elSpan) elSpan.textContent = job.startedAt ? `(${formatElapsed(job.startedAt)})` : '';
+    } else {
+      banner.classList.add('hidden');
+    }
+    updateBusySlots(job);
+  }
+
+  function updateBusySlots(job) {
+    $$('[data-busy-slot]').forEach((slot) => {
+      const pid = slot.getAttribute('data-busy-slot');
+      if (job && job.targetId === pid) {
+        const elapsed = job.startedAt ? ` (${formatElapsed(job.startedAt)})` : '';
+        slot.innerHTML = `<div class="proj-busy-bar"><span class="ff-spinner"></span><span>${esc(job.label)}${esc(elapsed)}</span></div>`;
+      } else {
+        slot.innerHTML = '';
+      }
+    });
+  }
+
+  function setLockButtonsBusy(busy) {
+    const sel = '[data-dry-run], [data-gen-proj], [data-ext-dry], [data-ext-run], [data-post-proj], [data-clean-prod], #btn-refresh-credits, #mi-regen-both, #mi-regen-face, #mi-regen-body';
+    $$(sel).forEach((b) => {
+      if (busy) {
+        if (!b.disabled) {
+          b.dataset.busyLocked = '1';
+          b.disabled = true;
+        }
+      } else if (b.dataset.busyLocked === '1') {
+        delete b.dataset.busyLocked;
+        b.disabled = false;
+      }
+    });
+  }
+
+  async function runBusyAction({ kind, targetId, label, btn, busyText }, fn) {
+    if (getEffectiveJob()) {
+      toast(`กำลังทำงาน "${getEffectiveJob().label}" อยู่ กรุณารอสักครู่ (หรือกด "ยกเลิกงาน" ด้านบน)`, 'err');
+      return null;
+    }
+    const origHtml = btn ? btn.innerHTML : null;
+    state.pendingJob = { kind, targetId, label, startedAt: new Date().toISOString() };
+    updateActiveBanner();
+    setLockButtonsBusy(true);
+    if (btn && busyText) {
+      btn.textContent = busyText;
+    }
+    try {
+      const res = await fn();
+      return res;
+    } finally {
+      state.pendingJob = null;
+      setLockButtonsBusy(false);
+      if (btn && origHtml != null && document.body.contains(btn)) {
+        btn.innerHTML = origHtml;
+      }
+      updateActiveBanner();
+    }
+  }
+
+  let pollingInFlight = false;
+  async function pollStatus() {
+    if (pollingInFlight) return;
+    pollingInFlight = true;
+    try {
+      const st = await api('/api/flow-factory/status');
+      const hadJob = !!state.activeJob;
+      state.credits = st.credits || state.credits;
+      state.activeJob = st.activeJob || null;
+      updateActiveBanner();
+      if (hadJob && !state.activeJob && !state.pendingJob) {
+        await loadAll();
+      }
+    } catch (_) {
+      // Ignore transient poll errors
+    } finally {
+      pollingInFlight = false;
+    }
+  }
+
   // ── Load All ──────────────────────────────────────────────────────────────
   async function loadAll() {
     try {
@@ -112,19 +211,14 @@
     const credVal = state.credits && state.credits.balance != null ? `${state.credits.balance} cr` : 'กด ↻ เพื่อเช็ก';
     $('#credits-val').textContent = credVal;
 
-    const banner = $('#active-job-banner');
-    if (state.activeJob) {
-      banner.classList.remove('hidden');
-      $('#active-job-text').textContent = state.activeJob.label;
-    } else {
-      banner.classList.add('hidden');
-    }
+    updateActiveBanner();
 
     renderCharacters();
     renderProducts();
     renderStudioSelectors();
     renderProjects();
     renderPorts();
+    setLockButtonsBusy(!!getEffectiveJob());
   }
 
   // ── Tab 1: Characters ─────────────────────────────────────────────────────
@@ -196,13 +290,22 @@
     openModal('modal-char-inspect');
   }
 
-  async function triggerGenerateSheets(charId, which) {
+  async function triggerGenerateSheets(charId, which, btn) {
     try {
-      toast('เริ่มเจนแผ่นล็อกหน้าด้วย Nano Banana 3 (ฟรี 0 เครดิต) รอประมาณ 30–60 วิ...');
-      const r = await api(`/api/flow-factory/characters/${encodeURIComponent(charId)}/generate-sheets`, {
-        method: 'POST',
-        body: JSON.stringify({ which }),
+      const r = await runBusyAction({
+        kind: 'character-sheets',
+        targetId: charId,
+        label: 'สร้างแผ่นล็อกหน้าตัวละคร (ฟรี 0 เครดิต) — ปกติใช้เวลา ~30–60 วิ',
+        btn,
+        busyText: '⏳ กำลังเจนภาพ...',
+      }, () => {
+        toast('เริ่มเจนแผ่นล็อกหน้าด้วย Nano Banana 3 (ฟรี 0 เครดิต) รอประมาณ 30–60 วิ...');
+        return api(`/api/flow-factory/characters/${encodeURIComponent(charId)}/generate-sheets`, {
+          method: 'POST',
+          body: JSON.stringify({ which }),
+        });
       });
+      if (!r) return;
       toast(`สร้างแผ่นตัวละคร ${r.character.name} เสร็จแล้ว!`);
       await loadAll();
       if (state.inspectCharId === charId) openCharInspector(charId);
@@ -366,6 +469,8 @@
       const extDryCost = p.extendDryRun && p.extendDryRun.liveCost != null ? p.extendDryRun.liveCost : null;
       const isStory = p.mode === 'story';
       const hasAnyVideo = !!(p.finalVideoUrl || p.rawVideoUrl);
+      const effJob = getEffectiveJob();
+      const isThisBusy = !!(effJob && effJob.targetId === p.id);
 
       return `
         <div class="proj-card">
@@ -407,6 +512,13 @@
               </div>
             </details>
           ` : ''}
+
+          <div data-busy-slot="${esc(p.id)}">${isThisBusy ? `
+            <div class="proj-busy-bar">
+              <span class="ff-spinner"></span>
+              <span>${esc(effJob.label)}</span>
+            </div>
+          ` : ''}</div>
 
           ${p.dryRun ? `
             <div style="font-size:12px;padding:8px 10px;border-radius:6px;background:var(--gold-soft);color:#fde68a;margin-bottom:8px;">
@@ -552,12 +664,21 @@
     renderCharacters();
   });
 
-  $('#btn-refresh-credits').addEventListener('click', async () => {
+  $('#btn-refresh-credits').addEventListener('click', async (e) => {
     try {
-      toast('กำลังเช็กยอดเครดิต Google Flow ล่าสุด (ฟรี)...');
-      const r = await api('/api/flow-factory/credits/refresh', { method: 'POST', body: '{}' });
+      const r = await runBusyAction({
+        kind: 'credits',
+        targetId: 'credits',
+        label: 'ตรวจสอบยอดเครดิต Google Flow ล่าสุด (ฟรี)',
+        btn: e.currentTarget,
+        busyText: '⏳',
+      }, () => {
+        toast('กำลังเช็กยอดเครดิต Google Flow ล่าสุด (ฟรี)...');
+        return api('/api/flow-factory/credits/refresh', { method: 'POST', body: '{}' });
+      });
+      if (!r) return;
       state.credits = r.credits;
-      renderAll();
+      await loadAll();
       toast(`ยอดเครดิตคงเหลือ: ${r.credits.balance ?? '--'} เครดิต`);
     } catch (err) {
       toast(`เช็กเครดิตไม่สำเร็จ: ${err.message}`, 'err');
@@ -595,9 +716,9 @@
       toast(err.message, 'err');
     }
   });
-  $('#mi-regen-both').addEventListener('click', () => state.inspectCharId && triggerGenerateSheets(state.inspectCharId, 'both'));
-  $('#mi-regen-face').addEventListener('click', () => state.inspectCharId && triggerGenerateSheets(state.inspectCharId, 'face'));
-  $('#mi-regen-body').addEventListener('click', () => state.inspectCharId && triggerGenerateSheets(state.inspectCharId, 'body'));
+  $('#mi-regen-both').addEventListener('click', (e) => state.inspectCharId && triggerGenerateSheets(state.inspectCharId, 'both', e.currentTarget));
+  $('#mi-regen-face').addEventListener('click', (e) => state.inspectCharId && triggerGenerateSheets(state.inspectCharId, 'face', e.currentTarget));
+  $('#mi-regen-body').addEventListener('click', (e) => state.inspectCharId && triggerGenerateSheets(state.inspectCharId, 'body', e.currentTarget));
   $('#mi-use-char').addEventListener('click', () => {
     if (!state.inspectCharId) return;
     state.selectedCharForStudio = state.inspectCharId;
@@ -659,8 +780,17 @@
     const cleanBtn = e.target.closest('[data-clean-prod]');
     if (cleanBtn) {
       try {
-        toast('กำลังคลีนพื้นหลังขาวด้วย Nano Banana 3 (ฟรี 0 เครดิต)...');
-        await api(`/api/flow-factory/products/${encodeURIComponent(cleanBtn.dataset.cleanProd)}/clean-ref`, { method: 'POST', body: '{}' });
+        const r = await runBusyAction({
+          kind: 'clean-product',
+          targetId: cleanBtn.dataset.cleanProd,
+          label: 'คลีนพื้นหลังขาวสินค้าด้วย Nano Banana 3 (ฟรี 0 เครดิต)',
+          btn: cleanBtn,
+          busyText: '⏳ กำลังคลีน...',
+        }, () => {
+          toast('กำลังคลีนพื้นหลังขาวด้วย Nano Banana 3 (ฟรี 0 เครดิต)...');
+          return api(`/api/flow-factory/products/${encodeURIComponent(cleanBtn.dataset.cleanProd)}/clean-ref`, { method: 'POST', body: '{}' });
+        });
+        if (!r) return;
         toast('คลีนรูปสินค้าพื้นหลังขาวเรียบร้อย!');
         await loadAll();
       } catch (err) {
@@ -788,18 +918,28 @@
       const bgmEl = document.querySelector(`[data-proj-bgm="${id}"]`);
       const ctaEl = document.querySelector(`[data-proj-cta="${id}"]`);
       const burnEl = document.querySelector(`[data-proj-burnsub="${id}"]`);
+      const payload = {
+        thaiScript: scriptEl ? scriptEl.value : undefined,
+        voice: voiceEl ? voiceEl.value : undefined,
+        bgmPreset: bgmEl ? bgmEl.value : undefined,
+        ctaText: ctaEl ? ctaEl.value : undefined,
+        burnSubtitles: burnEl ? burnEl.checked : true,
+      };
       try {
-        toast('กำลังพากย์เสียงไทย + ส่งเครื่องลูกข่ายมิกซ์เสียงและฝังซับไตเติล...');
-        const r = await api(`/api/flow-factory/projects/${encodeURIComponent(id)}/post-produce`, {
-          method: 'POST',
-          body: JSON.stringify({
-            thaiScript: scriptEl ? scriptEl.value : undefined,
-            voice: voiceEl ? voiceEl.value : undefined,
-            bgmPreset: bgmEl ? bgmEl.value : undefined,
-            ctaText: ctaEl ? ctaEl.value : undefined,
-            burnSubtitles: burnEl ? burnEl.checked : true,
-          }),
+        const r = await runBusyAction({
+          kind: 'post-produce',
+          targetId: id,
+          label: 'กำลังพากย์เสียงไทย + ส่งเครื่องลูกข่ายมิกซ์เสียงและฝังซับไตเติล...',
+          btn: postBtn,
+          busyText: '⏳ กำลังพากย์ & เรนเดอร์...',
+        }, () => {
+          toast('กำลังพากย์เสียงไทย + ส่งเครื่องลูกข่ายมิกซ์เสียงและฝังซับไตเติล...');
+          return api(`/api/flow-factory/projects/${encodeURIComponent(id)}/post-produce`, {
+            method: 'POST',
+            body: JSON.stringify(payload),
+          });
         });
+        if (!r) return;
         toast(`พากย์เสียงและฝังซับเสร็จสมบูรณ์! (ประมวลผลบน ${r.workerNode || 'worker'})`);
         await loadAll();
       } catch (err) { toast(err.message, 'err'); }
@@ -807,55 +947,109 @@
     }
     const dryBtn = e.target.closest('[data-dry-run]');
     if (dryBtn) {
+      const id = dryBtn.dataset.dryRun;
       try {
-        toast('กำลังรัน Dry-Run ตรวจราคาและภาพบน Google Flow (ฟรี 0 เครดิต)...');
-        await api(`/api/flow-factory/projects/${encodeURIComponent(dryBtn.dataset.dryRun)}/dry-run`, { method: 'POST', body: '{}' });
+        const r = await runBusyAction({
+          kind: 'dry-run',
+          targetId: id,
+          label: 'กำลังรัน Dry-Run ตรวจราคาและภาพบน Google Flow (ฟรี 0 เครดิต · ปกติ ~30–120 วิ)...',
+          btn: dryBtn,
+          busyText: '⏳ กำลัง Dry-Run...',
+        }, () => {
+          toast('กำลังรัน Dry-Run ตรวจราคาและภาพบน Google Flow (ฟรี 0 เครดิต) รอประมาณ 30–120 วิ...');
+          return api(`/api/flow-factory/projects/${encodeURIComponent(id)}/dry-run`, { method: 'POST', body: '{}' });
+        });
+        if (!r) return;
         toast('Dry-Run ผ่านแล้ว! ตรวจสอบภาพและราคาจริงก่อนกดยืนยันเจน');
         await loadAll();
-      } catch (err) { toast(err.message, 'err'); }
+      } catch (err) {
+        toast(err.message, 'err');
+        await loadAll();
+      }
       return;
     }
     const genBtn = e.target.closest('[data-gen-proj]');
     if (genBtn) {
+      const id = genBtn.dataset.genProj;
       const cost = Number(genBtn.dataset.cost);
       if (!confirm(`ยืนยันสั่งเจนวิดีโอ Google Flow จริง? เพดานสูงสุด ${cost} เครดิต`)) return;
       try {
-        toast(`กำลังสั่งเจนวิดีโอ Google Flow (เพดาน ${cost} เครดิต · ใช้เวลา ~2–5 นาที)...`);
-        await api(`/api/flow-factory/projects/${encodeURIComponent(genBtn.dataset.genProj)}/generate`, {
-          method: 'POST',
-          body: JSON.stringify({ confirmedMaxCredits: cost }),
+        const r = await runBusyAction({
+          kind: 'generate',
+          targetId: id,
+          label: `กำลังเจนวิดีโอ Google Flow (เพดาน ${cost} เครดิต · ใช้เวลา ~2–5 นาที)...`,
+          btn: genBtn,
+          busyText: '⏳ กำลังเจนวิดีโอ...',
+        }, () => {
+          toast(`กำลังสั่งเจนวิดีโอ Google Flow (เพดาน ${cost} เครดิต · ใช้เวลา ~2–5 นาที)...`);
+          return api(`/api/flow-factory/projects/${encodeURIComponent(id)}/generate`, {
+            method: 'POST',
+            body: JSON.stringify({ confirmedMaxCredits: cost }),
+          });
         });
+        if (!r) return;
         toast('เจนวิดีโอ Google Flow เสร็จสมบูรณ์!');
         await loadAll();
-      } catch (err) { toast(err.message, 'err'); }
+      } catch (err) {
+        toast(err.message, 'err');
+        await loadAll();
+      }
       return;
     }
     const extDry = e.target.closest('[data-ext-dry]');
     if (extDry) {
+      const id = extDry.dataset.extDry;
+      const sec = Number(extDry.dataset.sec);
       try {
-        toast('กำลังรัน Dry-Run Extend (ฟรี)...');
-        await api(`/api/flow-factory/projects/${encodeURIComponent(extDry.dataset.extDry)}/extend-dry-run`, {
-          method: 'POST',
-          body: JSON.stringify({ durationSec: Number(extDry.dataset.sec) }),
+        const r = await runBusyAction({
+          kind: 'extend-dry-run',
+          targetId: id,
+          label: `กำลังรัน Dry-Run Extend +${sec} วิ (ฟรี)...`,
+          btn: extDry,
+          busyText: '⏳ กำลัง Dry-Run Extend...',
+        }, () => {
+          toast('กำลังรัน Dry-Run Extend (ฟรี)...');
+          return api(`/api/flow-factory/projects/${encodeURIComponent(id)}/extend-dry-run`, {
+            method: 'POST',
+            body: JSON.stringify({ durationSec: sec }),
+          });
         });
+        if (!r) return;
         toast('Dry-Run Extend ผ่านแล้ว!');
         await loadAll();
-      } catch (err) { toast(err.message, 'err'); }
+      } catch (err) {
+        toast(err.message, 'err');
+        await loadAll();
+      }
       return;
     }
     const extRun = e.target.closest('[data-ext-run]');
     if (extRun) {
+      const id = extRun.dataset.extRun;
+      const sec = Number(extRun.dataset.sec);
       const cost = Number(extRun.dataset.cost);
-      if (!confirm(`ยืนยันสั่ง Extend +${extRun.dataset.sec} วินาที? เพดานสูงสุด ${cost} เครดิต`)) return;
+      if (!confirm(`ยืนยันสั่ง Extend +${sec} วินาที? เพดานสูงสุด ${cost} เครดิต`)) return;
       try {
-        toast('กำลังต่อ Extend วิดีโอ...');
-        await api(`/api/flow-factory/projects/${encodeURIComponent(extRun.dataset.extRun)}/extend`, {
-          method: 'POST',
-          body: JSON.stringify({ durationSec: Number(extRun.dataset.sec), confirmedMaxCredits: cost }),
+        const r = await runBusyAction({
+          kind: 'extend',
+          targetId: id,
+          label: `กำลังต่อ Extend +${sec} วิ (เพดาน ${cost} เครดิต)...`,
+          btn: extRun,
+          busyText: '⏳ กำลังต่อ Extend...',
+        }, () => {
+          toast('กำลังต่อ Extend วิดีโอ...');
+          return api(`/api/flow-factory/projects/${encodeURIComponent(id)}/extend`, {
+            method: 'POST',
+            body: JSON.stringify({ durationSec: sec, confirmedMaxCredits: cost }),
+          });
         });
+        if (!r) return;
         toast('ต่อ Extend เสร็จสมบูรณ์!');
         await loadAll();
-      } catch (err) { toast(err.message, 'err'); }
+      } catch (err) {
+        toast(err.message, 'err');
+        await loadAll();
+      }
       return;
     }
     const pubBtn = e.target.closest('[data-go-publish]');
@@ -926,9 +1120,32 @@
     } catch (err) { toast(err.message, 'err'); }
   });
 
+  const cancelBtn = $('#btn-cancel-job');
+  if (cancelBtn) {
+    cancelBtn.addEventListener('click', async () => {
+      const job = getEffectiveJob();
+      if (!job) return;
+      if ((job.kind === 'generate' || job.kind === 'extend') && !confirm('งานนี้กำลังสั่งเจนวิดีโออยู่ หากกดส่งคำสั่งไปแล้ว Google Flow อาจหักเครดิตไปแล้ว ต้องการยกเลิกการรอในหน้านี้หรือไม่?')) {
+        return;
+      }
+      try {
+        await api('/api/flow-factory/jobs/cancel', { method: 'POST', body: '{}' });
+        state.pendingJob = null;
+        state.activeJob = null;
+        toast('ยกเลิกงานที่ค้างแล้ว — สามารถกดใช้งานต่อได้เลย');
+        await loadAll();
+      } catch (err) {
+        toast(err.message, 'err');
+      }
+    });
+  }
+
   // Boot
   loadAll();
   setInterval(() => {
-    if (state.activeJob) loadAll();
-  }, 6000);
+    if (getEffectiveJob()) pollStatus();
+  }, 2500);
+  setInterval(() => {
+    if (getEffectiveJob()) updateActiveBanner();
+  }, 1000);
 })();

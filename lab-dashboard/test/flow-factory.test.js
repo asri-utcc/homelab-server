@@ -108,3 +108,9 @@ test('status exposes story genres, Leo 30d preset, voiceOptions, and bgmOptions'
   assert.ok(st.voiceOptions.some((v) => v.id === 'gemini:Puck'));
   assert.ok(st.bgmOptions.some((b) => b.id === 'story_cinematic'));
 });
+
+test('cancelActiveJob returns cleanly when no active job is running', () => {
+  const res = ff.cancelActiveJob();
+  assert.equal(res.ok, true);
+  assert.equal(res.cancelled, false);
+});

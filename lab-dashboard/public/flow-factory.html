@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/flow-factory.css?v=2" />
+  <link rel="stylesheet" href="/flow-factory.css?v=3" />
 </head>
 <body>
 
@@ -52,6 +52,8 @@
 <div class="ff-active-banner hidden" id="active-job-banner">
   <span class="ff-spinner"></span>
   <span id="active-job-text">กำลังทำงาน...</span>
+  <span class="mono" id="active-job-elapsed" style="font-size:12px;opacity:0.85;"></span>
+  <button type="button" class="btn btn-sm" id="btn-cancel-job" style="margin-left:auto;">ยกเลิกงาน</button>
 </div>
 
 <main class="ff-main">
@@ -347,6 +349,6 @@
 
 <div class="ff-toast-wrap" id="toast-wrap"></div>
 
-<script src="/flow-factory-app.js?v=2"></script>
+<script src="/flow-factory-app.js?v=3"></script>
 </body>
 </html>

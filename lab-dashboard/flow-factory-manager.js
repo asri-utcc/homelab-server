@@ -69,6 +69,7 @@ const MIME_MAP = {
 };
 
 let activeJob = null;
+let activeChild = null;
 
 // -----------------------------------------------------------------------------
 // 10 Built-in Modern Urban Characters (Diverse, Polished, Commercial-Ready)
@@ -389,7 +390,9 @@ function toRelFileUrl(absPath) {
 
 function execFileAsync(bin, args, opts = {}) {
     return new Promise((resolve, reject) => {
-        execFile(bin, args, {
+        let child = null;
+        const jobToken = activeJob;
+        child = execFile(bin, args, {
             maxBuffer: 16 * 1024 * 1024,
             timeout: opts.timeout || 300000,
             env: {
@@ -397,15 +400,27 @@ function execFileAsync(bin, args, opts = {}) {
                 PATH: `/home/dev/.local/bin:/usr/local/bin:/usr/bin:/bin:${process.env.PATH || ''}`,
             },
         }, (err, stdout, stderr) => {
+            if (activeChild === child) activeChild = null;
             const out = String(stdout || '').trim();
             const errText = String(stderr || '').trim();
             if (err) {
                 err.stdout = out;
                 err.stderr = errText;
+                const parsedErr = parseLastJson(out);
+                const cleanMsg = (parsedErr && (parsedErr.error || parsedErr.message)) || errText;
+                if (jobToken && jobToken.cancelled) {
+                    const cancelErr = httpError('ยกเลิกงานที่กำลังทำงานอยู่แล้ว', 499);
+                    cancelErr.cancelled = true;
+                    return reject(cancelErr);
+                }
+                if (cleanMsg && (!err.message || err.message.startsWith('Command failed:'))) {
+                    err.message = cleanMsg.split('\n').slice(0, 3).join(' ').slice(0, 320);
+                }
                 return reject(err);
             }
             resolve({ stdout: out, stderr: errText });
         });
+        if (activeJob) activeChild = child;
     });
 }
 
@@ -457,6 +472,26 @@ function acquireLock(kind, targetId, label) {
 
 function releaseLock() {
     activeJob = null;
+    activeChild = null;
+}
+
+function cancelActiveJob() {
+    if (!activeJob) {
+        return { ok: true, cancelled: false, message: 'ไม่มีงานที่กำลังรันอยู่' };
+    }
+    const prev = { ...activeJob };
+    activeJob.cancelled = true;
+    const child = activeChild;
+    releaseLock();
+    if (child && !child.killed) {
+        try { child.kill('SIGTERM'); } catch (_) {}
+        setTimeout(() => {
+            try {
+                if (!child.killed) child.kill('SIGKILL');
+            } catch (_) {}
+        }, 1500).unref();
+    }
+    return { ok: true, cancelled: true, job: prev };
 }
 
 // -----------------------------------------------------------------------------
@@ -2109,6 +2144,7 @@ module.exports = {
     VOICE_OPTIONS,
     BGM_OPTIONS,
     getStatus,
+    cancelActiveJob,
     getCachedCredits,
     refreshCredits,
     listCharacters,

@@ -2058,6 +2058,9 @@ const server = http.createServer(async (req, res) => {
                 if (req.method === 'GET' && sub === 'status') {
                     return sendJson(res, 200, await flowFactoryManager.getStatus());
                 }
+                if (req.method === 'POST' && sub === 'jobs/cancel') {
+                    return sendJson(res, 200, flowFactoryManager.cancelActiveJob());
+                }
                 if (req.method === 'POST' && sub === 'credits/refresh') {
                     return sendJson(res, 200, await flowFactoryManager.refreshCredits());
                 }
@@ -3904,6 +3907,9 @@ const server = http.createServer(async (req, res) => {
 if (browserVisionBridge && typeof browserVisionBridge.attachUpgrade === 'function') {
     browserVisionBridge.attachUpgrade(server, { isAuthorized, log });
 }
+
+// Allow long-running Google Flow CLI & worker offload requests (>5m Node 24 default)
+server.requestTimeout = 900000;
 
 server.listen(PORT, HOST, () => {
     log(`lab-dashboard listening on ${HOST}:${PORT}`);

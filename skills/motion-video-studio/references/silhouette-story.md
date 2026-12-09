@@ -20,6 +20,7 @@
 - เท้ากลิ้ง **ส้นแตะ → เต็มเท้า → ยกส้นหมุนรอบจมูกเท้า → ปลายเท้าดัน**; ช่วงลอยยกเท้าโค้งไม่ครูดพื้น
 - ความสูงสะโพก = soft-min ของระยะเอื้อมขาที่รับน้ำหนัก + ยุบเล็กน้อยหลังเท้าแตะ ("down") → การยุบ-ยกเป็นฟิสิกส์ ไม่ใช่ sine
 - เข่า/ศอก 2-bone IK · แขนแกว่งสวนขา ศอกงอมากขึ้นตอนแกว่งหน้า · หัวหน่วงตามสะโพก 2.5 เฟรม (overlap) · ลำตัวเอนตามความเร็ว
+- **Tempo ประจำสไตล์ (`tempo.ts`, 2026-12-09):** `LOOK48_TEMPO = 1.1` — ฉากเขียนเป็น "story frames" แล้วเล่นเร็วขึ้น 10% ตอนเรนเดอร์ (เดิน/กล้อง/จังหวะทุกอย่างเร็วขึ้นพร้อมกัน ไม่ต้องจูน offset ใหม่) ใช้คู่กับเสียง `"speed": 1.1` เสมอ — ผู้ใช้บอกว่าแบบเดิม "พูดช้า เดินช้า"
 - จังหวะสำเร็จรูป: `WALK` (16 เฟรม/ก้าว), `STROLL` (สงบ/ผู้หญิง/ผู้สูงอายุ), `RUN` (เด็ก มีช่วงลอย)
 - Acts: `walk {start,to,style,carry}` · `crouch {start,down,hold,up,reach}` (ก้มเก็บ: หลังเอน 76° เข่างอ มือข้างไกลวางบนเข่า มือข้างใกล้ IK ลงพื้น) · `nod` (ก้มมอง) · `carry {on}` (ถือของ) · `face`
 - ชุด: `outfit="jubah"` + `cap` (โต๊ปยาว+หมวกกะปิเยาะห์ขาว), `"hijab"` (ฮิญาบคลุมไหล่+ชุดยาวถึงข้อเท้า), `"plain"`; เด็ก `backpack="#B8443A"`
@@ -35,8 +36,8 @@
 
 ## 4) สูตรทำคลิปใหม่ในสไตล์นี้
 1. หาเหตุการณ์เล็กๆ ที่ "เดินได้" (ระหว่างทาง ช่วยเหลือ ให้ทาน รอคิว ฯลฯ) + หะดีษเศาะฮีหฺที่ตรงเรื่อง → เขียน `script.json` 6 ซีน (เรื่อง 3–4 ซีน · หะดีษ · บทเรียน+ปิด) ซับ ≤18 ตัวอักษร
-2. `motion-studio tts script.json -o /tmp/<slug> --voice gemini:Charon --style religious`
-3. คัดลอก `src/projects/silhouette-thorn/` เป็นโปรเจกต์ใหม่ → ปรับ Actor/acts ให้ตรง cue (`localCues(sc)` = เฟรมภายในซีน) → ลงทะเบียนใน `Root.tsx`
+2. ตั้ง `"speed": 1.1` ใน `script.json` แล้ว `motion-studio tts script.json -o /tmp/<slug> --voice gemini:Charon --style religious` (แคช raw ไม่ผูกกับ speed — เปลี่ยน speed ซ้ำได้ฟรี)
+3. คัดลอก `src/projects/silhouette-thorn/` เป็นโปรเจกต์ใหม่ → ปรับ Actor/acts ให้ตรง cue (`localCues(sc)` = เฟรมภายในซีน) → ในซีนใช้ `const f = useStoryFrame()` (ไม่ใช่ `useCurrentFrame()`) และในคอมโพสิชัน `const story = toStoryScenes(scenes)` — `<Sequence from>` ใช้ไทม์ไลน์จริง ส่วน `sc`/`timing` ที่ส่งให้ซีนใช้ `story` (ดู `silhouette-manners/Manners.tsx`) → ลงทะเบียนใน `Root.tsx`
 4. `motion-studio render <Comp> -o video_silent.mp4 --props /tmp/<slug>/timeline.json` (offload อัตโนมัติ) → ดูเฟรมจากไฟล์จริง
 5. `mix --bgm dawn_ambient --bgm-vol 0.12` → `brand_video.py --brand jaisangob` (ลายน้ำมุมอยู่ในคอมโพสิชันแล้ว ไม่ต้อง `--watermark`) → เช็ก True Peak ≤ −1.5 (ถ้าเกิน: `loudnorm TP=-2` แบบ `-c:v copy`) → `preview`
 6. ส่ง Telegram + โพสต์ YouTube `--channel islamic` + Facebook `--page islamic` (Reel + Story)

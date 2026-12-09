@@ -98,6 +98,74 @@ function normalizeMouseButton(raw, cdpType) {
   return cdpType === 'mouseMoved' ? 'none' : 'left';
 }
 
+function sleep(ms) {
+  const delay = Math.max(0, Number(ms) || 0);
+  if (delay <= 0) return Promise.resolve();
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, delay);
+    if (typeof timer.unref === 'function') timer.unref();
+  });
+}
+
+function randomInt(min, max) {
+  const lo = Math.ceil(min);
+  const hi = Math.floor(max);
+  if (hi <= lo) return lo;
+  return lo + Math.floor(Math.random() * (hi - lo + 1));
+}
+
+function mouseButtonMask(button) {
+  if (button === 'left') return 1;
+  if (button === 'right') return 2;
+  if (button === 'middle') return 4;
+  if (button === 'back') return 8;
+  if (button === 'forward') return 16;
+  return 0;
+}
+
+function buildMouseTrajectory(fromX, fromY, toX, toY, opts = {}) {
+  const dx = toX - fromX;
+  const dy = toY - fromY;
+  const dist = Math.hypot(dx, dy);
+  if (!Number.isFinite(dist) || dist <= 2) {
+    return [{ x: toX, y: toY }];
+  }
+
+  const minSteps = Math.max(2, Number(opts.minSteps) || 3);
+  const maxSteps = Math.max(minSteps, Number(opts.maxSteps) || 10);
+  const pxPerStep = Math.max(20, Number(opts.pxPerStep) || 65);
+  const steps = Math.min(maxSteps, Math.max(minSteps, Math.round(dist / pxPerStep)));
+
+  // Subtle perpendicular Bezier bow so trajectory is never a robotic straight line
+  const maxArc = Math.min(14, Math.max(2, dist * 0.08));
+  const arcSign = Math.random() < 0.5 ? -1 : 1;
+  const arcOffset = arcSign * (maxArc * (0.35 + Math.random() * 0.65));
+  const nx = -dy / dist;
+  const ny = dx / dist;
+  const ctrlX = (fromX + toX) / 2 + nx * arcOffset;
+  const ctrlY = (fromY + toY) / 2 + ny * arcOffset;
+
+  const points = [];
+  for (let i = 1; i <= steps; i++) {
+    if (i === steps) {
+      points.push({ x: toX, y: toY });
+      break;
+    }
+    const linearT = i / steps;
+    // Smoothstep ease-in-out
+    const t = linearT * linearT * (3 - 2 * linearT);
+    const inv = 1 - t;
+    const bx = inv * inv * fromX + 2 * inv * t * ctrlX + t * t * toX;
+    const by = inv * inv * fromY + 2 * inv * t * ctrlY + t * t * toY;
+    const jitter = dist > 20 ? (Math.random() - 0.5) * 1.6 : 0;
+    points.push({
+      x: Math.round(bx + jitter),
+      y: Math.round(by - jitter),
+    });
+  }
+  return points;
+}
+
 async function detectSensitive(page) {
   if (!page || page.isClosed()) return null;
   const check = async () => {
@@ -1222,10 +1290,85 @@ async function main() {
   }
 
   // ── Stream Input & Action Dispatcher (Bypasses Command Queue) ──────────────
-  async function handleMouseInput(page, msg) {
+  const mouseStateByPage = new WeakMap();
+  let mouseQueue = Promise.resolve();
+
+  function getMouseState(page) {
+    let state = mouseStateByPage.get(page);
+    if (!state) {
+      const vp = getPageViewport(page);
+      state = {
+        x: Math.round((vp.width || 1280) * 0.5),
+        y: Math.round((vp.height || 800) * 0.5),
+        hasPos: false,
+        pressedButtons: 0,
+        downAt: 0,
+      };
+      mouseStateByPage.set(page, state);
+    }
+    return state;
+  }
+
+  async function dispatchRawMouse(page, cdp, state, { cdpType, x, y, button, count, modifiers }) {
+    if (closing || !page || page.isClosed()) return;
+    if (cdp) {
+      await cdp.send('Input.dispatchMouseEvent', {
+        type: cdpType,
+        x,
+        y,
+        button,
+        buttons: state.pressedButtons,
+        clickCount: cdpType === 'mouseMoved' ? 0 : count,
+        modifiers,
+      });
+    } else {
+      if (cdpType === 'mouseMoved') {
+        await page.mouse.move(x, y);
+      } else if (cdpType === 'mousePressed') {
+        await page.mouse.move(x, y);
+        await page.mouse.down({ button: button === 'none' ? 'left' : button, clickCount: count });
+      } else if (cdpType === 'mouseReleased') {
+        await page.mouse.move(x, y);
+        await page.mouse.up({ button: button === 'none' ? 'left' : button, clickCount: count });
+      }
+    }
+    state.x = x;
+    state.y = y;
+    state.hasPos = true;
+  }
+
+  async function moveMouseNaturally(page, cdp, state, targetX, targetY, modifiers, opts = {}) {
+    const startX = state.hasPos
+      ? state.x
+      : Math.max(1, targetX + randomInt(-65, 65));
+    const startY = state.hasPos
+      ? state.y
+      : Math.max(1, targetY + randomInt(-45, 45));
+
+    const points = buildMouseTrajectory(startX, startY, targetX, targetY, opts);
+    const stepDelayMin = opts.stepDelayMin ?? 4;
+    const stepDelayMax = opts.stepDelayMax ?? 10;
+
+    for (let i = 0; i < points.length; i++) {
+      const pt = points[i];
+      await dispatchRawMouse(page, cdp, state, {
+        cdpType: 'mouseMoved',
+        x: pt.x,
+        y: pt.y,
+        button: 'none',
+        count: 0,
+        modifiers,
+      });
+      if (i < points.length - 1 && stepDelayMax > 0) {
+        await sleep(randomInt(stepDelayMin, stepDelayMax));
+      }
+    }
+  }
+
+  function handleMouseInput(page, msg) {
     const x = Number(msg.x);
     const y = Number(msg.y);
-    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return Promise.resolve();
 
     const action = normalizeMouseAction(msg.action || msg.event || msg.mouseType);
     const modifiers = normalizeModifiers(msg.modifiers);
@@ -1235,50 +1378,153 @@ async function main() {
       setPaused(true, 'USER_INTERVENING');
     }
 
-    const cdp = await ensureInputCdp(page);
-    const dispatchOne = async (cdpType, count) => {
-      const button = normalizeMouseButton(msg.button, cdpType);
-      if (cdp) {
-        await cdp.send('Input.dispatchMouseEvent', {
-          type: cdpType,
+    const run = async () => {
+      if (closing || !page || page.isClosed()) return;
+      const cdp = await ensureInputCdp(page);
+      const state = getMouseState(page);
+
+      const pressAndRelease = async (count) => {
+        const button = normalizeMouseButton(msg.button, 'mousePressed');
+        const mask = mouseButtonMask(button);
+        state.pressedButtons |= mask;
+        state.downAt = Date.now();
+        await dispatchRawMouse(page, cdp, state, {
+          cdpType: 'mousePressed',
           x,
           y,
           button,
-          clickCount: cdpType === 'mouseMoved' ? 0 : count,
+          count,
           modifiers,
         });
-      } else {
-        if (cdpType === 'mouseMoved') {
-          await page.mouse.move(x, y);
-        } else if (cdpType === 'mousePressed') {
-          await page.mouse.move(x, y);
-          await page.mouse.down({ button: button === 'none' ? 'left' : button, clickCount: count });
-        } else if (cdpType === 'mouseReleased') {
-          await page.mouse.move(x, y);
-          await page.mouse.up({ button: button === 'none' ? 'left' : button, clickCount: count });
+        await sleep(randomInt(50, 92));
+        state.pressedButtons &= ~mask;
+        state.downAt = 0;
+        await dispatchRawMouse(page, cdp, state, {
+          cdpType: 'mouseReleased',
+          x,
+          y,
+          button: normalizeMouseButton(msg.button, 'mouseReleased'),
+          count,
+          modifiers,
+        });
+      };
+
+      if (action === 'mouseMoved') {
+        const dist = state.hasPos ? Math.hypot(x - state.x, y - state.y) : Infinity;
+        if (state.hasPos && dist <= 60) {
+          await dispatchRawMouse(page, cdp, state, {
+            cdpType: 'mouseMoved',
+            x,
+            y,
+            button: 'none',
+            count: 0,
+            modifiers,
+          });
+        } else {
+          await moveMouseNaturally(page, cdp, state, x, y, modifiers, {
+            minSteps: 3,
+            maxSteps: 6,
+            pxPerStep: 80,
+            stepDelayMin: 3,
+            stepDelayMax: 7,
+          });
         }
+      } else if (action === 'mousePressed') {
+        const dist = state.hasPos ? Math.hypot(x - state.x, y - state.y) : Infinity;
+        if (!state.hasPos || dist > 2) {
+          await moveMouseNaturally(page, cdp, state, x, y, modifiers, {
+            minSteps: 3,
+            maxSteps: 8,
+            pxPerStep: 65,
+            stepDelayMin: 4,
+            stepDelayMax: 9,
+          });
+        }
+        if (clickCount <= 1) {
+          await sleep(randomInt(12, 26));
+        }
+        const button = normalizeMouseButton(msg.button, 'mousePressed');
+        state.pressedButtons |= mouseButtonMask(button);
+        state.downAt = Date.now();
+        await dispatchRawMouse(page, cdp, state, {
+          cdpType: 'mousePressed',
+          x,
+          y,
+          button,
+          count: clickCount,
+          modifiers,
+        });
+      } else if (action === 'mouseReleased') {
+        if (state.downAt > 0) {
+          const minHoldMs = randomInt(48, 88);
+          const elapsed = Date.now() - state.downAt;
+          if (elapsed < minHoldMs) {
+            await sleep(minHoldMs - elapsed);
+          }
+        }
+        const dist = state.hasPos ? Math.hypot(x - state.x, y - state.y) : 0;
+        if (state.hasPos && dist > 2) {
+          await moveMouseNaturally(page, cdp, state, x, y, modifiers, {
+            minSteps: 2,
+            maxSteps: 5,
+            pxPerStep: 70,
+            stepDelayMin: 3,
+            stepDelayMax: 7,
+          });
+        }
+        const button = normalizeMouseButton(msg.button, 'mouseReleased');
+        state.pressedButtons &= ~mouseButtonMask(button);
+        state.downAt = 0;
+        await dispatchRawMouse(page, cdp, state, {
+          cdpType: 'mouseReleased',
+          x,
+          y,
+          button,
+          count: clickCount,
+          modifiers,
+        });
+      } else if (action === 'click') {
+        const dist = state.hasPos ? Math.hypot(x - state.x, y - state.y) : Infinity;
+        if (!state.hasPos || dist > 2) {
+          await moveMouseNaturally(page, cdp, state, x, y, modifiers, {
+            minSteps: 4,
+            maxSteps: 9,
+            pxPerStep: 60,
+            stepDelayMin: 4,
+            stepDelayMax: 10,
+          });
+        }
+        await sleep(randomInt(12, 28));
+        await pressAndRelease(clickCount);
+      } else if (action === 'dblclick') {
+        const dist = state.hasPos ? Math.hypot(x - state.x, y - state.y) : Infinity;
+        if (!state.hasPos || dist > 2) {
+          await moveMouseNaturally(page, cdp, state, x, y, modifiers, {
+            minSteps: 4,
+            maxSteps: 9,
+            pxPerStep: 60,
+            stepDelayMin: 4,
+            stepDelayMax: 10,
+          });
+        }
+        await sleep(randomInt(12, 24));
+        await pressAndRelease(1);
+        await sleep(randomInt(55, 95));
+        await pressAndRelease(2);
+      }
+
+      if (authProfile && action !== 'mouseMoved') {
+        scheduleAuthSync();
+      }
+      if (action === 'mouseReleased' || action === 'click' || action === 'dblclick') {
+        const focusState = await inspectFocusedEditable(page).catch(() => ({ isEditable: false }));
+        broadcast({ type: 'focus-state', ...(focusState || { isEditable: false }) });
       }
     };
 
-    if (action === 'click') {
-      await dispatchOne('mousePressed', clickCount);
-      await dispatchOne('mouseReleased', clickCount);
-    } else if (action === 'dblclick') {
-      await dispatchOne('mousePressed', 1);
-      await dispatchOne('mouseReleased', 1);
-      await dispatchOne('mousePressed', 2);
-      await dispatchOne('mouseReleased', 2);
-    } else {
-      await dispatchOne(action, clickCount);
-    }
-
-    if (authProfile && action !== 'mouseMoved') {
-      scheduleAuthSync();
-    }
-    if (action === 'mouseReleased' || action === 'click' || action === 'dblclick') {
-      const focusState = await inspectFocusedEditable(page).catch(() => ({ isEditable: false }));
-      broadcast({ type: 'focus-state', ...(focusState || { isEditable: false }) });
-    }
+    const task = mouseQueue.then(run, run);
+    mouseQueue = task.catch(() => {});
+    return task;
   }
 
   async function handleWheelInput(page, msg) {
@@ -1960,4 +2206,6 @@ if (require.main === module) {
 
 module.exports = {
   detectSensitive,
+  buildMouseTrajectory,
+  mouseButtonMask,
 };

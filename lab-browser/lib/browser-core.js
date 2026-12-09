@@ -73,6 +73,9 @@ function detectImageMagic(buf) {
 const LAUNCH_ARGS = [
   '--disable-dev-shm-usage',
   '--disable-blink-features=AutomationControlled',
+  '--no-first-run',
+  '--no-default-browser-check',
+  '--disable-infobars',
   '--lang=th-TH',
   '--js-flags=--max-old-space-size=512',
   '--renderer-process-limit=2',
@@ -224,14 +227,229 @@ function buildContextOptions(opts = {}, browserVersion = null) {
   return { ctxOpts, viewportMeta: vp };
 }
 
-async function applyStealthInit(context) {
-  await context.addInitScript(() => {
+async function applyStealthInit(context, viewportMeta = null) {
+  const isMobile = Boolean(viewportMeta && viewportMeta.isMobile);
+  await context.addInitScript(({ isMobile: mobile, langs }) => {
+    const defineProtoGetter = (proto, prop, getter) => {
+      try {
+        Object.defineProperty(proto, prop, {
+          get: getter,
+          enumerable: true,
+          configurable: true,
+        });
+      } catch (_) {
+        // ignore read-only environments
+      }
+    };
+
     try {
-      Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
-    } catch (_) {
-      // ignore read-only environments
-    }
-  });
+      if (Object.prototype.hasOwnProperty.call(navigator, 'webdriver')) {
+        delete navigator.webdriver;
+      }
+    } catch (_) {}
+    defineProtoGetter(Navigator.prototype, 'webdriver', () => false);
+    defineProtoGetter(Navigator.prototype, 'languages', () => langs.slice());
+    defineProtoGetter(Navigator.prototype, 'language', () => langs[0]);
+
+    try {
+      if (!navigator.hardwareConcurrency || navigator.hardwareConcurrency < 4) {
+        defineProtoGetter(Navigator.prototype, 'hardwareConcurrency', () => 4);
+      }
+      if (navigator.deviceMemory === undefined) {
+        defineProtoGetter(Navigator.prototype, 'deviceMemory', () => 8);
+      }
+    } catch (_) {}
+
+    // Fallback PDF plugins/mimeTypes when running under headless shell
+    try {
+      if (!navigator.plugins || navigator.plugins.length === 0) {
+        const makeMime = (type, suffixes, description) => ({
+          type,
+          suffixes,
+          description,
+        });
+        const pdfMime = makeMime('application/pdf', 'pdf', 'Portable Document Format');
+        const textPdfMime = makeMime('text/pdf', 'pdf', 'Portable Document Format');
+        const makePlugin = (name, filename, description) => {
+          const plugin = {
+            name,
+            filename,
+            description,
+            length: 2,
+            0: pdfMime,
+            1: textPdfMime,
+            item(idx) { return this[idx] || null; },
+            namedItem(type) {
+              if (type === pdfMime.type) return pdfMime;
+              if (type === textPdfMime.type) return textPdfMime;
+              return null;
+            },
+            [Symbol.iterator]: function* () {
+              yield pdfMime;
+              yield textPdfMime;
+            },
+          };
+          return plugin;
+        };
+        const pluginList = [
+          makePlugin('PDF Viewer', 'internal-pdf-viewer', 'Portable Document Format'),
+          makePlugin('Chrome PDF Viewer', 'internal-pdf-viewer', 'Portable Document Format'),
+          makePlugin('Chromium PDF Viewer', 'internal-pdf-viewer', 'Portable Document Format'),
+          makePlugin('Microsoft Edge PDF Viewer', 'internal-pdf-viewer', 'Portable Document Format'),
+          makePlugin('WebKit built-in PDF', 'internal-pdf-viewer', 'Portable Document Format'),
+        ];
+        const pluginArray = {
+          length: pluginList.length,
+          item(idx) { return this[idx] || null; },
+          namedItem(name) { return pluginList.find((p) => p.name === name) || null; },
+          refresh() {},
+          [Symbol.iterator]: function* () {
+            for (const p of pluginList) yield p;
+          },
+        };
+        pluginList.forEach((p, idx) => {
+          pluginArray[idx] = p;
+          pluginArray[p.name] = p;
+        });
+        const mimeList = [pdfMime, textPdfMime];
+        const mimeArray = {
+          length: mimeList.length,
+          item(idx) { return this[idx] || null; },
+          namedItem(type) { return mimeList.find((m) => m.type === type) || null; },
+          [Symbol.iterator]: function* () {
+            for (const m of mimeList) yield m;
+          },
+        };
+        mimeList.forEach((m, idx) => {
+          mimeArray[idx] = m;
+          mimeArray[m.type] = m;
+        });
+        defineProtoGetter(Navigator.prototype, 'plugins', () => pluginArray);
+        defineProtoGetter(Navigator.prototype, 'mimeTypes', () => mimeArray);
+      }
+    } catch (_) {}
+
+    // Ensure window.chrome + window.chrome.runtime exist like standard Chrome
+    try {
+      const chromeObj = window.chrome && typeof window.chrome === 'object' ? window.chrome : {};
+      if (!window.chrome) {
+        Object.defineProperty(window, 'chrome', {
+          value: chromeObj,
+          writable: true,
+          enumerable: true,
+          configurable: true,
+        });
+      }
+      if (!chromeObj.app) {
+        chromeObj.app = {
+          isInstalled: false,
+          InstallState: {
+            DISABLED: 'disabled',
+            INSTALLED: 'installed',
+            NOT_INSTALLED: 'not_installed',
+          },
+          RunningState: {
+            CANNOT_RUN: 'cannot_run',
+            READY_TO_RUN: 'ready_to_run',
+            RUNNING: 'running',
+          },
+        };
+      }
+      if (typeof chromeObj.csi !== 'function') {
+        chromeObj.csi = function csi() { return {}; };
+      }
+      if (typeof chromeObj.loadTimes !== 'function') {
+        chromeObj.loadTimes = function loadTimes() { return {}; };
+      }
+      if (!chromeObj.runtime) {
+        chromeObj.runtime = {
+          id: undefined,
+          OnInstalledReason: {
+            CHROME_UPDATE: 'chrome_update',
+            INSTALL: 'install',
+            SHARED_MODULE_UPDATE: 'shared_module_update',
+            UPDATE: 'update',
+          },
+          OnRestartRequiredReason: {
+            APP_UPDATE: 'app_update',
+            OS_UPDATE: 'os_update',
+            PERIODIC: 'periodic',
+          },
+          PlatformArch: {
+            ARM: 'arm',
+            ARM64: 'arm64',
+            MIPS: 'mips',
+            MIPS64: 'mips64',
+            X86_32: 'x86-32',
+            X86_64: 'x86-64',
+          },
+          PlatformNaclArch: {
+            ARM: 'arm',
+            MIPS: 'mips',
+            MIPS64: 'mips64',
+            X86_32: 'x86-32',
+            X86_64: 'x86-64',
+          },
+          PlatformOs: {
+            ANDROID: 'android',
+            CROS: 'cros',
+            LINUX: 'linux',
+            MAC: 'mac',
+            OPENBSD: 'openbsd',
+            WIN: 'win',
+          },
+          RequestUpdateCheckStatus: {
+            NO_UPDATE: 'no_update',
+            THROTTLED: 'throttled',
+            UPDATE_AVAILABLE: 'update_available',
+          },
+          connect: function connect() {},
+          sendMessage: function sendMessage() {},
+        };
+      }
+    } catch (_) {}
+
+    // Align Permissions.query('notifications') with Notification.permission
+    try {
+      if (typeof Permissions !== 'undefined' && Permissions.prototype && typeof Permissions.prototype.query === 'function') {
+        const origQuery = Permissions.prototype.query;
+        const wrappedQuery = function query(parameters) {
+          if (parameters && parameters.name === 'notifications' && typeof Notification !== 'undefined') {
+            const expected = Notification.permission === 'default' ? 'prompt' : Notification.permission;
+            return origQuery.call(this, parameters).then(
+              (status) => {
+                if (status && status.state === expected) return status;
+                return { state: expected, name: 'notifications', onchange: null };
+              },
+              () => ({ state: expected, name: 'notifications', onchange: null })
+            );
+          }
+          return origQuery.apply(this, arguments);
+        };
+        try {
+          Object.defineProperty(wrappedQuery, 'toString', {
+            value: () => 'function query() { [native code] }',
+            configurable: true,
+          });
+        } catch (_) {}
+        Permissions.prototype.query = wrappedQuery;
+      }
+    } catch (_) {}
+
+    // Ensure realistic desktop outerWidth / outerHeight in headless Chromium
+    try {
+      if (!mobile && (window.outerWidth === 0 || window.outerHeight === 0 || window.outerHeight === window.innerHeight)) {
+        Object.defineProperty(window, 'outerWidth', {
+          get: () => window.innerWidth || 1440,
+          configurable: true,
+        });
+        Object.defineProperty(window, 'outerHeight', {
+          get: () => (window.innerHeight || 900) + 85,
+          configurable: true,
+        });
+      }
+    } catch (_) {}
+  }, { isMobile, langs: ['th-TH', 'th', 'en-US', 'en'] });
 }
 
 async function openBrowserSession(opts = {}) {
@@ -256,7 +474,7 @@ async function openBrowserSession(opts = {}) {
       async (launchOpts) => {
         const context = await chromium.launchPersistentContext(profileDir, launchOpts);
         try {
-          await applyStealthInit(context);
+          await applyStealthInit(context, viewportMeta);
           const page = context.pages()[0] || await context.newPage();
           return {
             browser: null,
@@ -629,6 +847,7 @@ async function capturePdf(page, urlForSlug, opts = {}) {
 module.exports = {
   chromium,
   buildUa,
+  applyStealthInit,
   launchWithFallback,
   buildContextOptions,
   openBrowserSession,

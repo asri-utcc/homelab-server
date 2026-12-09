@@ -29,6 +29,8 @@ import {
   StoryCaption,
   StoryTitle,
   WALK,
+  toStoryScenes,
+  useStoryFrame,
   camAt,
   poseAt,
   smooth,
@@ -279,7 +281,7 @@ const makeElderActor = (track: Track): Actor => ({
 // S1 — morning in a narrow neighborhood lane
 // ---------------------------------------------------------------------------
 const S1: React.FC<{ sc: TLScene; heroTrack: Track }> = ({ sc, heroTrack }) => {
-  const f = useCurrentFrame();
+  const f = useStoryFrame();
   const g = sc.startFrame + f;
   const dur = sc.endFrame - sc.startFrame;
   const cam = camAt(
@@ -338,7 +340,7 @@ const S1: React.FC<{ sc: TLScene; heroTrack: Track }> = ({ sc, heroTrack }) => {
 // S2 — elder with heavy bag; hurried commuters brush past without yielding
 // ---------------------------------------------------------------------------
 const S2: React.FC<{ sc: TLScene; heroTrack: Track; elderTrack: Track }> = ({ sc, heroTrack, elderTrack }) => {
-  const f = useCurrentFrame();
+  const f = useStoryFrame();
   const g = sc.startFrame + f;
   const dur = sc.endFrame - sc.startFrame;
   const cam = camAt(
@@ -399,7 +401,7 @@ const S2: React.FC<{ sc: TLScene; heroTrack: Track; elderTrack: Track }> = ({ sc
 // S3 — he stops, steps aside into the back lane, invites her through
 // ---------------------------------------------------------------------------
 const S3: React.FC<{ sc: TLScene; heroTrack: Track; elderTrack: Track }> = ({ sc, heroTrack, elderTrack }) => {
-  const f = useCurrentFrame();
+  const f = useStoryFrame();
   const g = sc.startFrame + f;
   const dur = sc.endFrame - sc.startFrame;
   const cam = camAt(
@@ -434,7 +436,7 @@ const S3: React.FC<{ sc: TLScene; heroTrack: Track; elderTrack: Track }> = ({ sc
 // S4 — she smiles, nods, says thank you; the narrow lane feels warm
 // ---------------------------------------------------------------------------
 const S4: React.FC<{ sc: TLScene; heroTrack: Track; elderTrack: Track }> = ({ sc, heroTrack, elderTrack }) => {
-  const f = useCurrentFrame();
+  const f = useStoryFrame();
   const g = sc.startFrame + f;
   const dur = sc.endFrame - sc.startFrame;
   const cam = camAt(
@@ -634,7 +636,7 @@ const SkyMannersPanel: React.FC<{ f: number }> = ({ f }) => {
 };
 
 const S5: React.FC<{ sc: TLScene }> = ({ sc }) => {
-  const f = useCurrentFrame();
+  const f = useStoryFrame();
   const g = sc.startFrame + f;
   const dur = sc.endFrame - sc.startFrame;
   const cues = localCues(sc);
@@ -729,7 +731,9 @@ export const Manners: React.FC<Partial<MannersProps> & Record<string, unknown>> 
   const total = (props.totalFrames as number) || DEFAULT_MANNERS_PROPS.totalFrames;
   const rays = interpolate(frame, [0, total], [0.32, 0.22]);
 
-  const byId = (id: string, fallback: number) => scenes.find((s) => s.id === id)?.startFrame ?? fallback;
+  // Sequences run on the real (TTS) timeline; scene bodies run in story time (LOOK48_TEMPO)
+  const story = React.useMemo(() => toStoryScenes(scenes), [scenes]);
+  const byId = (id: string, fallback: number) => story.find((s) => s.id === id)?.startFrame ?? fallback;
   const timing: StoryTiming = {
     s2: byId('s2_hurry', 203),
     s3: byId('s3_yield', 443),
@@ -741,8 +745,9 @@ export const Manners: React.FC<Partial<MannersProps> & Record<string, unknown>> 
   return (
     <AbsoluteFill style={{ backgroundColor: '#2a1a12' }}>
       <ThaiFontLoader />
-      {scenes.map((sc, i) => {
-        const len = sc.endFrame - sc.startFrame + (i < scenes.length - 1 ? XFADE : 0);
+      {scenes.map((real, i) => {
+        const sc = story[i];
+        const len = real.endFrame - real.startFrame + (i < scenes.length - 1 ? XFADE : 0);
         let node: React.ReactNode;
         if (sc.id === 's1_path') node = <S1 sc={sc} heroTrack={heroTrack} />;
         else if (sc.id === 's2_hurry') node = <S2 sc={sc} heroTrack={heroTrack} elderTrack={elderTrack} />;
@@ -750,7 +755,7 @@ export const Manners: React.FC<Partial<MannersProps> & Record<string, unknown>> 
         else if (sc.id === 's4_thanks') node = <S4 sc={sc} heroTrack={heroTrack} elderTrack={elderTrack} />;
         else node = <S5 sc={sc} />;
         return (
-          <Sequence key={sc.id} from={sc.startFrame} durationInFrames={Math.max(1, len)} name={sc.id}>
+          <Sequence key={sc.id} from={real.startFrame} durationInFrames={Math.max(1, len)} name={sc.id}>
             {node}
           </Sequence>
         );

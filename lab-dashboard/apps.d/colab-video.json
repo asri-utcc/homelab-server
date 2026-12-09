@@ -1,0 +1,22 @@
+{
+  "id": "colab-video",
+  "label": "Colab Video Studio (MiniMax-H3 · tela)",
+  "emoji": "🎞️",
+  "group": "AI & Media",
+  "url": "/colab-video",
+  "description": "เจนคลิปวิดีโอ+เสียงด้วย MiniMax-H3 (tela INT4 + Pika Flex 6-step) บน GPU L4 ของ Google Colab จากบัญชี Google AI Pro ทั้ง 2 บัญชี เชื่อมผ่าน Cloudflare Tunnel แบบมี Token และค้นหา Colab อัตโนมัติผ่าน Google Drive",
+  "version": "1.0.0",
+  "embed": true,
+  "family": false,
+  "entryPoints": [
+    { "label": "Colab Video Studio UI", "url": "/colab-video", "type": "ui" },
+    { "label": "Status API", "url": "/api/colab-video/status", "type": "api" },
+    { "label": "Colab Notebook (.ipynb)", "url": "/api/colab-video/notebook.ipynb", "type": "api" }
+  ],
+  "functions": [
+    { "name": "Discover Colab", "description": "อ่าน endpoint.json จาก Google Drive ของทั้ง 2 บัญชี แล้วเช็ก GPU/สถานะ", "endpoint": "/api/colab-video/discover", "method": "POST" },
+    { "name": "Render Video", "description": "ส่ง Prompt + รูป/คลิป/เสียงอ้างอิง ไปเจนบน tela serve (Text/Image-to-Video, Ref2VA)", "endpoint": "/api/colab-video/jobs", "method": "POST" },
+    { "name": "Upload Notebook", "description": "อัปโหลด Notebook ลง Drive ทั้ง 2 บัญชี และคืนลิงก์เปิดใน Colab", "endpoint": "/api/colab-video/notebook", "method": "POST" },
+    { "name": "Shutdown Runtime", "description": "สั่งปิดรันไทม์ Colab เพื่อหยุดใช้ Compute Units", "endpoint": "/api/colab-video/shutdown", "method": "POST" }
+  ]
+}

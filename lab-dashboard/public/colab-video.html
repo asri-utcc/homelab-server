@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Colab Video Studio · MiniMax-H3 (tela) — Homelab</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --canvas: #080b11;
+      --bench: #10151f;
+      --well: #161d2b;
+      --well-hover: #1d2638;
+      --border: rgba(255, 255, 255, 0.09);
+      --border-strong: rgba(255, 255, 255, 0.18);
+      --ink: #eef2f6;
+      --ink-2: #b9c2cf;
+      --muted: #7f8b9c;
+      --star: #f6c453;
+      --star-soft: rgba(246, 196, 83, 0.14);
+      --cyan: #38bdf8;
+      --cyan-soft: rgba(56, 189, 248, 0.14);
+      --coral: #fb7185;
+      --coral-soft: rgba(251, 113, 133, 0.14);
+      --green: #34d399;
+      --green-soft: rgba(52, 211, 153, 0.14);
+      --sans: "Noto Sans Thai", system-ui, -apple-system, "Segoe UI", sans-serif;
+      --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+      --radius: 12px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { min-height: 100%; background: var(--canvas); color: var(--ink); font-family: var(--sans); font-size: 14px; line-height: 1.45; }
+    button, input, select, textarea { font-family: inherit; color: inherit; font-size: inherit; }
+    body {
+      background:
+        radial-gradient(900px 420px at 14% -8%, rgba(56, 189, 248, 0.07), transparent 60%),
+        radial-gradient(800px 460px at 92% 4%, rgba(246, 196, 83, 0.06), transparent 62%),
+        var(--canvas);
+    }
+    .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 20px; border-bottom: 1px solid var(--border); background: rgba(16, 21, 31, 0.88); backdrop-filter: blur(12px); position: sticky; top: 0; z-index: 5; }
+    .topbar h1 { font-size: 17px; font-weight: 700; display: flex; gap: 8px; align-items: center; }
+    .topbar h1 small { color: var(--muted); font-weight: 400; font-size: 12px; }
+    .chips { display: flex; gap: 8px; flex-wrap: wrap; }
+    .chip { padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--well); font-size: 12px; color: var(--ink-2); }
+    .chip.on { border-color: rgba(52, 211, 153, .4); background: var(--green-soft); color: var(--green); }
+    .chip.off { border-color: rgba(251, 113, 133, .35); background: var(--coral-soft); color: var(--coral); }
+    main { display: grid; grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); gap: 16px; padding: 16px 20px 40px; max-width: 1500px; margin: 0 auto; }
+    @media (max-width: 960px) { main { grid-template-columns: 1fr; } }
+    .col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+    .card { background: var(--bench); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; }
+    .card h2 { font-size: 14px; font-weight: 700; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .card h2 .step { color: var(--cyan); margin-right: 6px; }
+    .muted { color: var(--muted); font-size: 12px; }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .stack { display: flex; flex-direction: column; gap: 8px; }
+    .btn { border: 1px solid var(--border-strong); background: var(--well); padding: 7px 12px; border-radius: 9px; cursor: pointer; font-size: 13px; white-space: nowrap; text-decoration: none; display: inline-flex; gap: 6px; align-items: center; }
+    .btn:hover { background: var(--well-hover); }
+    .btn:disabled { opacity: .5; cursor: not-allowed; }
+    .btn.primary { background: linear-gradient(135deg, #0ea5e9, #2563eb); border-color: transparent; color: #fff; font-weight: 600; }
+    .btn.star { background: var(--star-soft); border-color: rgba(246, 196, 83, .4); color: var(--star); }
+    .btn.danger { background: var(--coral-soft); border-color: rgba(251, 113, 133, .35); color: var(--coral); }
+    .btn.sm { padding: 4px 9px; font-size: 12px; }
+    input[type=text], input[type=number], select, textarea { background: var(--well); border: 1px solid var(--border); border-radius: 9px; padding: 8px 10px; width: 100%; outline: none; }
+    input:focus, select:focus, textarea:focus { border-color: var(--cyan); }
+    textarea { min-height: 150px; resize: vertical; line-height: 1.5; }
+    label.f { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--ink-2); }
+    .grid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+    @media (max-width: 700px) { .grid4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .acc { border: 1px solid var(--border); border-radius: 10px; padding: 10px; background: var(--well); display: flex; flex-direction: column; gap: 6px; }
+    .acc .top { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+    .ep { border: 1px solid var(--border); border-radius: 10px; padding: 10px; background: var(--well); display: flex; flex-direction: column; gap: 6px; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; background: var(--muted); }
+    .dot.on { background: var(--green); box-shadow: 0 0 8px var(--green); }
+    .dot.off { background: var(--coral); }
+    .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+    .tab { padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--well); cursor: pointer; font-size: 13px; }
+    .tab.active { border-color: var(--cyan); background: var(--cyan-soft); color: var(--cyan); }
+    .drop { border: 1.5px dashed var(--border-strong); border-radius: 10px; padding: 14px; text-align: center; color: var(--muted); cursor: pointer; }
+    .drop.hover { border-color: var(--cyan); background: var(--cyan-soft); }
+    .refs { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+    .ref { width: 120px; background: var(--well); border: 1px solid var(--border); border-radius: 9px; padding: 6px; font-size: 11px; display: flex; flex-direction: column; gap: 4px; }
+    .ref img, .ref video { width: 100%; height: 80px; object-fit: cover; border-radius: 6px; background: #000; }
+    .ref .tag { color: var(--star); font-weight: 600; }
+    .ref select { padding: 3px 4px; font-size: 11px; }
+    .jobs { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+    .job { background: var(--well); border: 1px solid var(--border); border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+    .job video { width: 100%; max-height: 360px; border-radius: 8px; background: #000; }
+    .job .prompt { font-size: 12px; color: var(--ink-2); max-height: 54px; overflow: hidden; }
+    .bar { height: 6px; background: rgba(255,255,255,.07); border-radius: 99px; overflow: hidden; }
+    .bar > i { display: block; height: 100%; background: linear-gradient(90deg, var(--cyan), #818cf8); transition: width .5s; }
+    .st { font-size: 11px; padding: 2px 8px; border-radius: 99px; background: var(--cyan-soft); color: var(--cyan); }
+    .st.completed { background: var(--green-soft); color: var(--green); }
+    .st.failed { background: var(--coral-soft); color: var(--coral); }
+    .err { color: var(--coral); font-size: 12px; word-break: break-word; }
+    pre.log { background: #05070b; border: 1px solid var(--border); border-radius: 8px; padding: 8px; max-height: 260px; overflow: auto; font-size: 11px; white-space: pre-wrap; }
+    .toast { position: fixed; bottom: 20px; right: 20px; background: var(--bench); border: 1px solid var(--border-strong); padding: 10px 14px; border-radius: 10px; max-width: 420px; z-index: 50; display: none; }
+    .toast.show { display: block; }
+    .hint { background: var(--star-soft); border: 1px solid rgba(246,196,83,.25); color: var(--ink-2); border-radius: 9px; padding: 8px 10px; font-size: 12px; }
+    details summary { cursor: pointer; color: var(--ink-2); font-size: 12px; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <h1>🎞️ Colab Video Studio <small>MiniMax-H3 · tela INT4 + Pika Flex 6-step · Google Colab L4</small></h1>
+    <div class="chips" id="chips"></div>
+  </div>
+
+  <main>
+    <div class="col">
+      <section class="card">
+        <h2><span><span class="step">1</span>เปิด Colab (บัญชี Google AI Pro)</span></h2>
+        <div class="stack" id="accounts"></div>
+        <div class="row" style="margin-top:10px">
+          <button class="btn star" id="btnUpload">☁️ อัปโหลด/อัปเดต Notebook ลง Drive</button>
+          <a class="btn sm" href="/api/colab-video/notebook.ipynb">⬇️ .ipynb</a>
+        </div>
+        <div class="hint" style="margin-top:10px">
+          ใน Colab: <b>รันไทม์ → เปลี่ยนประเภทรันไทม์ → L4</b> แล้ว <b>เรียกใช้ทั้งหมด</b> (อนุญาต Drive) รอจนขึ้น <b>✅ READY</b> แล้วกด <b>ค้นหา Colab</b> ด้านล่าง ·
+          T4/A100 ใช้ไม่ได้ · L4 ≈ 1.7–1.9 CU/ชม. · ไม่มีงานเกิน 30 นาทีจะปิดตัวเอง
+        </div>
+      </section>
+
+      <section class="card">
+        <h2><span><span class="step">2</span>เชื่อมต่อ GPU</span>
+          <span class="row"><button class="btn sm" id="btnRefresh">↻</button><button class="btn sm primary" id="btnDiscover">🔍 ค้นหา Colab</button></span>
+        </h2>
+        <div class="stack" id="endpoints"></div>
+        <details style="margin-top:10px">
+          <summary>เชื่อมต่อด้วยมือ (วางค่าที่ Notebook พิมพ์ออกมา)</summary>
+          <div class="row" style="margin-top:8px">
+            <input type="text" id="manual" placeholder="https://xxxx.trycloudflare.com#TOKEN" class="mono" />
+            <button class="btn sm" id="btnConnect">เชื่อมต่อ</button>
+          </div>
+        </details>
+        <pre class="log" id="log" style="display:none;margin-top:10px"></pre>
+      </section>
+    </div>
+
+    <div class="col">
+      <section class="card">
+        <h2><span><span class="step">3</span>สร้างวิดีโอ + เสียง</span></h2>
+        <div class="tabs" id="modes">
+          <div class="tab active" data-mode="t2v">✍️ Text → Video</div>
+          <div class="tab" data-mode="i2v">🖼️ Image → Video</div>
+          <div class="tab" data-mode="ref">🧬 Ref2VA (ล็อกหน้า/สินค้า + คลิปไกด์)</div>
+        </div>
+        <div class="stack">
+          <label class="f">Prompt (อังกฤษได้ผลดีที่สุด · อ้างอิงไฟล์ด้วย &lt;Picture 1&gt;, &lt;Video 1&gt;, &lt;Audio 1&gt; ตามลำดับที่อัปโหลด)
+            <textarea id="prompt" placeholder="A cinematic close-up of ..."></textarea>
+          </label>
+          <div class="row">
+            <button class="btn sm" id="btnTpl">📋 ใส่เทมเพลต 6 ส่วน</button>
+            <span class="muted" id="modeHint"></span>
+          </div>
+          <div id="refBox" style="display:none">
+            <div class="drop" id="drop">ลากไฟล์มาวาง หรือคลิกเลือก — รูป (PNG/JPG/WebP), คลิปไกด์ (MP4), เสียง (WAV/MP3) · สูงสุด 8 ไฟล์</div>
+            <input type="file" id="file" multiple accept="image/*,video/*,audio/*" hidden />
+            <div class="refs" id="refs"></div>
+          </div>
+          <div class="grid4">
+            <label class="f">ขนาด
+              <select id="size">
+                <option value="736x1024">736×1024 · แนวตั้ง 3:4</option>
+                <option value="704x1280">704×1280 · 9:16 (Reels/TikTok)</option>
+                <option value="1280x704">1280×704 · 16:9</option>
+                <option value="1024x736">1024×736 · แนวนอน 4:3</option>
+                <option value="960x960">960×960 · 1:1</option>
+              </select>
+            </label>
+            <label class="f">ความยาว
+              <select id="frames">
+                <option value="73">73 เฟรม ≈ 3 วิ</option>
+                <option value="124">124 เฟรม ≈ 5 วิ</option>
+                <option value="175">175 เฟรม ≈ 7 วิ</option>
+                <option value="243">243 เฟรม ≈ 10 วิ</option>
+              </select>
+            </label>
+            <label class="f">เสียง
+              <select id="audio">
+                <option value="generate">สร้างเสียงใหม่ (BigVGAN 32kHz)</option>
+                <option value="forced">ใช้เสียงจากคลิปไกด์/ไฟล์เสียง</option>
+                <option value="none">ไม่มีเสียง</option>
+              </select>
+            </label>
+            <label class="f">Seed (-1 = สุ่ม)
+              <input type="number" id="seed" value="-1" />
+            </label>
+          </div>
+          <div class="row">
+            <label class="f" style="flex:1;min-width:200px">ส่งไปที่ GPU
+              <select id="endpointSel"><option value="auto">อัตโนมัติ (ตัวที่ว่างที่สุด)</option></select>
+            </label>
+            <label class="row muted" style="gap:6px;margin-top:16px"><input type="checkbox" id="autoTg" checked /> ส่งเข้า Telegram อัตโนมัติ</label>
+            <button class="btn primary" id="btnGo" style="margin-top:16px">🎬 เจนวิดีโอ</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2><span><span class="step">4</span>งาน & คลิปที่ได้</span><span class="muted" id="jobCount"></span></h2>
+        <div class="jobs" id="jobs"></div>
+      </section>
+    </div>
+  </main>
+  <div class="toast" id="toast"></div>
+
+  <script>
+  (() => {
+    const $ = (id) => document.getElementById(id);
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const fmtDur = (s) => { s = Math.max(0, Math.round(Number(s) || 0)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? `${h} ชม. ${m} นาที` : `${m} นาที ${s % 60} วิ`; };
+    let data = null, mode = 't2v', refs = [], timer = null;
+
+    const MODE_HINT = {
+      t2v: 'ข้อความล้วน — บรรยายฉาก การเคลื่อนไหว กล้อง และเสียงในฉาก',
+      i2v: 'ใส่รูปเริ่มต้น 1 รูป แล้วเขียนว่า "Animate <Picture 1>: ..."',
+      ref: 'รูปตัวละคร/สินค้า (<Picture N>) + คลิปไกด์ท่าทาง (<Video N>) — เช่น "Replace the person in <Video 1> with the woman from <Picture 1>"'
+    };
+    const TEMPLATE = `[Subject] The woman from <Picture 1>, early 30s, natural makeup, wearing a cream knit sweater.
+[Scene] A sunlit Bangkok café by the window, morning light, shallow depth of field.
+[Action] She lifts the coffee cup, smiles to camera, and says softly: "Good morning".
+[Camera] Handheld 35mm, slow push-in, eye level, subtle natural shake.
+[Audio] Soft café ambience, porcelain clink, her whisper is clear and warm.
+[Style] Photorealistic, cinematic color grading, 24fps film look, no text, no watermark.`;
+
+    function toast(msg, isErr) {
+      const t = $('toast'); t.innerHTML = msg; t.style.borderColor = isErr ? 'rgba(251,113,133,.5)' : ''; t.classList.add('show');
+      clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), isErr ? 7000 : 3500);
+    }
+    async function api(path, opts = {}) {
+      const res = await fetch('/api/colab-video/' + path, { headers: { 'Content-Type': 'application/json' }, ...opts });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || `HTTP ${res.status}`);
+      return j;
+    }
+    async function busy(btn, fn) {
+      const old = btn.innerHTML; btn.disabled = true; btn.innerHTML = '⏳ ' + old;
+      try { await fn(); } catch (e) { toast('❌ ' + esc(e.message), true); } finally { btn.disabled = false; btn.innerHTML = old; }
+    }
+
+    function render() {
+      if (!data) return;
+      const online = data.endpoints.filter((e) => e.online);
+      const active = data.jobs.filter((j) => ['uploading', 'queued', 'in_progress', 'downloading'].includes(j.status)).length;
+      $('chips').innerHTML = `<span class="chip ${online.length ? 'on' : 'off'}">${online.length ? '● GPU ออนไลน์ ' + online.length : '○ ยังไม่เชื่อม Colab'}</span>`
+        + `<span class="chip">งานกำลังทำ ${active}</span>`
+        + `<span class="chip">CU รวม ~${data.accounts.reduce((a, b) => a + (b.cuSnapshot?.units || 0), 0)}</span>`;
+
+      $('accounts').innerHTML = data.accounts.map((a) => `
+        <div class="acc">
+          <div class="top"><b>${esc(a.label)}</b><span class="chip">${a.cuSnapshot ? '~' + a.cuSnapshot.units + ' CU' : ''}</span></div>
+          <div class="muted">${esc(a.email)} · Drive <span class="mono">${esc(a.id)}:</span> · Browser <span class="mono">${esc(a.browserProfile)}</span> · CU เช็กเมื่อ ${esc(a.cuSnapshot?.checkedAt || '-')}</div>
+          <div class="row">
+            ${a.notebook?.colabUrl ? `<a class="btn sm primary" target="_blank" rel="noopener" href="${esc(a.notebook.colabUrl)}">▶️ เปิด Notebook ใน Colab</a>` : `<span class="muted">${a.notebook?.error ? '⚠️ ' + esc(a.notebook.error) : 'ยังไม่ได้อัปโหลด Notebook'}</span>`}
+            <a class="btn sm" target="_blank" rel="noopener" href="https://colab.research.google.com/signup?authuser=${encodeURIComponent(a.email)}">ดู CU</a>
+          </div>
+        </div>`).join('');
+
+      $('endpoints').innerHTML = data.endpoints.length ? data.endpoints.map((e) => `
+        <div class="ep">
+          <div class="row" style="justify-content:space-between">
+            <span><span class="dot ${e.online ? 'on' : 'off'}"></span> <b>${esc(e.label || e.id)}</b></span>
+            <span class="muted">${e.checkedAt ? new Date(e.checkedAt).toLocaleTimeString('th-TH') : ''}</span>
+          </div>
+          <div class="muted mono">${esc(e.ping?.gpu || e.gpu || '')}</div>
+          ${e.online ? `<div class="muted">เปิดมาแล้ว ${fmtDur(e.ping?.uptime_s)} · ว่าง ${fmtDur(e.ping?.idle_s)} / ปิดเองที่ ${esc(e.ping?.idle_limit_min)} นาที · tela ${e.ping?.tela_alive ? '✅' : '❌'} ${esc(e.health?.version || '')}</div>`
+                      : `<div class="err">${esc(e.error || 'ออฟไลน์')}</div>`}
+          <div class="row">
+            ${e.online ? `<button class="btn sm" data-logs="${esc(e.id)}">📜 log</button><button class="btn sm danger" data-shutdown="${esc(e.id)}">⏻ ปิดรันไทม์ (หยุดใช้ CU)</button>` : ''}
+            <button class="btn sm" data-forget="${esc(e.id)}">ลืม</button>
+          </div>
+        </div>`).join('') : '<div class="muted">ยังไม่มี — เปิด Notebook แล้วกด "ค้นหา Colab"</div>';
+
+      const sel = $('endpointSel'), cur = sel.value;
+      sel.innerHTML = '<option value="auto">อัตโนมัติ (ตัวที่ว่างที่สุด)</option>' + online.map((e) => `<option value="${esc(e.id)}">${esc(e.label || e.id)}</option>`).join('');
+      if ([...sel.options].some((o) => o.value === cur)) sel.value = cur;
+
+      $('jobCount').textContent = data.jobs.length ? `${data.jobs.length} งาน` : '';
+      $('jobs').innerHTML = data.jobs.length ? data.jobs.map((j) => `
+        <div class="job">
+          <div class="row" style="justify-content:space-between">
+            <span class="st ${esc(j.status)}">${esc(statusLabel(j.status))}</span>
+            <span class="muted mono">${esc(j.size)} · ${esc(j.frames)}f · seed ${esc(j.seed)}</span>
+          </div>
+          ${j.url ? `<video src="${esc(j.url)}" controls preload="metadata" playsinline></video>` : ''}
+          ${['uploading', 'queued', 'in_progress', 'downloading'].includes(j.status) ? `<div class="bar"><i style="width:${Math.max(3, Math.min(100, j.progress || 0))}%"></i></div><div class="muted">${Math.round(j.progress || 0)}%${j.elapsed ? ' · ' + fmtDur(j.elapsed) : ''}</div>` : ''}
+          <div class="prompt" title="${esc(j.prompt)}">${esc(j.prompt)}</div>
+          ${j.refs?.length ? `<div class="muted">อ้างอิง: ${j.refs.map((r) => esc(r.name)).join(', ')}</div>` : ''}
+          ${j.error ? `<div class="err">${esc(j.error)}</div>` : ''}
+          <div class="muted">${new Date(j.createdAt).toLocaleString('th-TH')} · ${esc(j.account)}${j.telegramAt ? ' · ส่ง Telegram แล้ว' : ''}</div>
+          <div class="row">
+            ${j.downloadUrl ? `<a class="btn sm" href="${esc(j.downloadUrl)}">⬇️ ดาวน์โหลด</a><button class="btn sm" data-tg="${esc(j.id)}">✈️ Telegram</button>` : ''}
+            ${j.status === 'failed' ? `<button class="btn sm" data-retry="${esc(j.id)}">↻ ลองใหม่</button>` : ''}
+            <button class="btn sm" data-reuse="${esc(j.id)}">📝 ใช้ Prompt นี้</button>
+            <button class="btn sm danger" data-del="${esc(j.id)}">ลบ</button>
+          </div>
+        </div>`).join('') : '<div class="muted">ยังไม่มีงาน</div>';
+
+      clearTimeout(timer);
+      timer = setTimeout(load, active ? 3000 : 20000);
+    }
+    const statusLabel = (s) => ({ uploading: 'กำลังอัปโหลดไฟล์', queued: 'รอคิว', in_progress: 'กำลังเจน', downloading: 'กำลังดึงไฟล์', completed: 'เสร็จแล้ว', failed: 'ล้มเหลว' }[s] || s);
+
+    async function load() {
+      try { data = await api('status'); render(); } catch (e) { toast('โหลดสถานะไม่ได้: ' + esc(e.message), true); clearTimeout(timer); timer = setTimeout(load, 20000); }
+    }
+
+    function setMode(m) {
+      mode = m;
+      document.querySelectorAll('#modes .tab').forEach((t) => t.classList.toggle('active', t.dataset.mode === m));
+      $('refBox').style.display = m === 't2v' ? 'none' : '';
+      $('modeHint').textContent = MODE_HINT[m];
+      if (m === 'i2v' && !$('prompt').value.trim()) $('prompt').value = 'Animate <Picture 1>: ';
+    }
+
+    function renderRefs() {
+      let n = { image: 0, video: 0, audio: 0 };
+      const tagName = { image: 'Picture', video: 'Video', audio: 'Audio' };
+      $('refs').innerHTML = refs.map((r, i) => {
+        const tag = `<${tagName[r.kind] || 'File'} ${++n[r.kind]}>`;
+        const media = r.kind === 'image' ? `<img src="${r.dataUrl}">` : r.kind === 'video' ? `<video src="${r.dataUrl}" muted></video>` : '<div style="height:80px;display:grid;place-items:center">🎵</div>';
+        const scale = r.kind === 'audio' ? '' : `<select data-scale="${i}">${(r.kind === 'image' ? ['', '0.92mp', '0.5mp'] : ['', '0.5mp', '0.28mp']).map((v) => `<option value="${v}" ${r.scale === v ? 'selected' : ''}>${v || 'ขนาดเดิม'}</option>`).join('')}</select>`;
+        return `<div class="ref">${media}<span class="tag">${esc(tag)}</span><span title="${esc(r.name)}" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.name)}</span>${scale}<button class="btn sm danger" data-rmref="${i}">ลบ</button></div>`;
+      }).join('');
+    }
+
+    async function addFiles(list) {
+      for (const f of list) {
+        if (refs.length >= 8) { toast('ใส่ได้สูงสุด 8 ไฟล์', true); break; }
+        if (f.size > 60 * 1024 * 1024) { toast(`${esc(f.name)} ใหญ่เกิน 60 MB`, true); continue; }
+        const kind = f.type.split('/')[0];
+        if (!['image', 'video', 'audio'].includes(kind)) continue;
+        const dataUrl = await new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = bad; r.readAsDataURL(f); });
+        refs.push({ name: f.name, kind, dataUrl, scale: kind === 'image' ? '0.92mp' : '' });
+      }
+      renderRefs();
+    }
+
+    document.addEventListener('click', async (ev) => {
+      const t = ev.target.closest('[data-mode],[data-logs],[data-shutdown],[data-forget],[data-tg],[data-retry],[data-reuse],[data-del],[data-rmref]');
+      if (!t) return;
+      const d = t.dataset;
+      if (d.mode) return setMode(d.mode);
+      if (d.rmref !== undefined) { refs.splice(Number(d.rmref), 1); return renderRefs(); }
+      if (d.reuse) { const j = data.jobs.find((x) => x.id === d.reuse); if (j) { $('prompt').value = j.prompt; $('size').value = j.size; $('frames').value = j.frames; $('audio').value = j.audio; $('seed').value = j.seed; window.scrollTo({ top: 0, behavior: 'smooth' }); } return; }
+      await busy(t, async () => {
+        if (d.logs) { const r = await api('logs?id=' + encodeURIComponent(d.logs)); $('log').style.display = ''; $('log').textContent = r.log || '(ว่าง)'; }
+        if (d.shutdown) { if (!confirm('ปิดรันไทม์ Colab นี้? (หยุดใช้ CU — งานที่ค้างจะหายไป)')) return; data = await api('shutdown', { method: 'POST', body: JSON.stringify({ id: d.shutdown }) }); render(); toast('🛑 สั่งปิดรันไทม์แล้ว'); }
+        if (d.forget) { data = await api('disconnect', { method: 'POST', body: JSON.stringify({ id: d.forget }) }); render(); }
+        if (d.tg) { await api(`jobs/${d.tg}/telegram`, { method: 'POST' }); toast('✈️ ส่งเข้า Telegram แล้ว'); load(); }
+        if (d.retry) { await api(`jobs/${d.retry}/retry`, { method: 'POST' }); load(); }
+        if (d.del) { if (!confirm('ลบงานนี้? (เก็บไฟล์วิดีโอไว้ — กด OK อีกครั้งในกล่องถัดไปถ้าต้องการลบไฟล์ด้วย)')) return; const also = confirm('ลบไฟล์วิดีโอด้วยไหม?'); await api(`jobs/${d.del}${also ? '?deleteFile=1' : ''}`, { method: 'DELETE' }); load(); }
+      });
+    });
+    document.addEventListener('change', (ev) => { if (ev.target.dataset.scale !== undefined) refs[Number(ev.target.dataset.scale)].scale = ev.target.value; });
+
+    $('btnDiscover').onclick = (e) => busy(e.currentTarget, async () => {
+      const r = await api('discover', { method: 'POST' }); data = r; render();
+      const on = r.found.filter((x) => x.online).length;
+      toast(on ? `✅ พบ Colab ออนไลน์ ${on} เครื่อง` : (r.found.length ? '⚠️ เจอ endpoint ใน Drive แต่ยังติดต่อไม่ได้ (รอ Notebook ขึ้น READY หรือรันไทม์ปิดไปแล้ว)' : 'ยังไม่พบ — ตรวจว่าเซลล์สุดท้ายขึ้น ✅ READY และ USE_DRIVE = True'), !on);
+    });
+    $('btnRefresh').onclick = (e) => busy(e.currentTarget, async () => { data = await api('refresh', { method: 'POST' }); render(); });
+    $('btnConnect').onclick = (e) => busy(e.currentTarget, async () => { data = await api('connect', { method: 'POST', body: JSON.stringify({ connection: $('manual').value }) }); render(); toast('✅ เชื่อมต่อแล้ว'); });
+    $('btnUpload').onclick = (e) => busy(e.currentTarget, async () => {
+      const r = await api('notebook', { method: 'POST' }); data = r; render();
+      const bad = Object.values(r.notebooks).filter((n) => n.error).length;
+      toast(bad ? `⚠️ อัปโหลดไม่สำเร็จ ${bad} บัญชี` : '☁️ อัปโหลด Notebook ลง Drive ทั้ง 2 บัญชีแล้ว', bad);
+    });
+    $('btnTpl').onclick = () => { $('prompt').value = TEMPLATE; };
+    $('btnGo').onclick = (e) => busy(e.currentTarget, async () => {
+      const prompt = $('prompt').value.trim();
+      if (!prompt) throw new Error('กรุณาใส่ Prompt');
+      if (mode !== 't2v' && !refs.length) throw new Error('โหมดนี้ต้องใส่ไฟล์อ้างอิงอย่างน้อย 1 ไฟล์');
+      if ($('audio').value === 'forced' && !refs.some((r) => r.kind !== 'image')) throw new Error('"ใช้เสียงจากไฟล์" ต้องมีคลิปไกด์หรือไฟล์เสียง');
+      const body = {
+        prompt, size: $('size').value, frames: Number($('frames').value), audio: $('audio').value,
+        seed: Number($('seed').value), endpointId: $('endpointSel').value, autoTelegram: $('autoTg').checked,
+        refs: mode === 't2v' ? [] : refs.map((r) => ({ name: r.name, dataUrl: r.dataUrl, scale: r.scale }))
+      };
+      await api('jobs', { method: 'POST', body: JSON.stringify(body) });
+      toast('🎬 ส่งงานแล้ว — ติดตามความคืบหน้าด้านล่าง');
+      load();
+    });
+
+    const drop = $('drop');
+    drop.onclick = () => $('file').click();
+    $('file').onchange = (e) => { addFiles([...e.target.files]); e.target.value = ''; };
+    drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('hover'); };
+    drop.ondragleave = () => drop.classList.remove('hover');
+    drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('hover'); addFiles([...e.dataTransfer.files]); };
+
+    setMode('t2v');
+    load();
+  })();
+  </script>
+</body>
+</html>

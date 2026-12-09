@@ -474,6 +474,58 @@ async function applyStealthInit(context, viewportMeta = null) {
       }
     } catch (_) {}
 
+    // Same failure mode for app-launch schemes (bytedance://, intent://, mailto:...): Chrome
+    // shows an invisible "Open external app?" dialog that drops all input to the tab and
+    // survives reloads. TikTok's captcha SDK fires bytedance://dispatch_message/ through a
+    // hidden iframe on the verify step. Drop those navigations before they leave the page.
+    try {
+      const WEB_SCHEMES = /^(https?|about|data|blob|javascript|file|ws|wss):$/i;
+      const isExternal = (url) => {
+        try { return !WEB_SCHEMES.test(new URL(String(url), location.href).protocol); }
+        catch (_) { return false; }
+      };
+      const nativeLike = (fn, name) => {
+        try {
+          Object.defineProperty(fn, 'toString', {
+            value: () => `function ${name}() { [native code] }`,
+            configurable: true,
+          });
+        } catch (_) {}
+        return fn;
+      };
+      const srcDesc = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'src');
+      if (srcDesc && srcDesc.set) {
+        const origSet = srcDesc.set;
+        Object.defineProperty(HTMLIFrameElement.prototype, 'src', {
+          ...srcDesc,
+          set: nativeLike({ set src(v) { if (!isExternal(v)) origSet.call(this, v); } }
+            .__lookupSetter__('src'), 'set src'),
+        });
+      }
+      const origSetAttr = Element.prototype.setAttribute;
+      Element.prototype.setAttribute = nativeLike({
+        setAttribute(name, value) {
+          if (this instanceof HTMLIFrameElement && String(name).toLowerCase() === 'src' && isExternal(value)) return;
+          return origSetAttr.apply(this, arguments);
+        },
+      }.setAttribute, 'setAttribute');
+      const origOpen = window.open;
+      if (typeof origOpen === 'function') {
+        window.open = nativeLike({
+          open(url) {
+            if (url && isExternal(url)) return null;
+            return origOpen.apply(this, arguments);
+          },
+        }.open, 'open');
+      }
+      // location.href = 'scheme://', link clicks, form posts in this frame
+      if (window.navigation && typeof window.navigation.addEventListener === 'function') {
+        window.navigation.addEventListener('navigate', (e) => {
+          if (e.cancelable && isExternal(e.destination.url)) e.preventDefault();
+        });
+      }
+    } catch (_) {}
+
     // Ensure realistic desktop outerWidth / outerHeight in headless Chromium
     try {
       if (!mobile && (window.outerWidth === 0 || window.outerHeight === 0 || window.outerHeight === window.innerHeight)) {

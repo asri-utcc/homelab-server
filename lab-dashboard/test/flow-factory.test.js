@@ -168,13 +168,13 @@ test('planRemainingSteps calculates 30s 10+10+10 budgets and resume mid-way', as
       if (bin.endsWith('google-flow') && args[0] === 'video') {
         const outIdx = args.indexOf('-o');
         const fs = require('fs');
-        if (outIdx >= 0) fs.writeFileSync(args[outIdx], Buffer.from('mock-mp4-base'));
+        if (outIdx >= 0) fs.writeFileSync(args[outIdx + 1], Buffer.from('mock-mp4-base'));
         return { stdout: JSON.stringify({ ok: true, projectUrl: 'https://flow.example/proj/123', liveCost: 30 }), stderr: '' };
       }
       if (bin.endsWith('google-flow') && args[0] === 'extend') {
         const outIdx = args.indexOf('-o');
         const fs = require('fs');
-        if (outIdx >= 0) fs.writeFileSync(args[outIdx], Buffer.from('mock-mp4-ext'));
+        if (outIdx >= 0) fs.writeFileSync(args[outIdx + 1], Buffer.from('mock-mp4-ext'));
         return { stdout: JSON.stringify({ ok: true, liveCost: 30 }), stderr: '' };
       }
       return { stdout: '{}', stderr: '' };

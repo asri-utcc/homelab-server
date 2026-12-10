@@ -104,9 +104,13 @@ def parse_date_arg(raw: str | None) -> date:
     if not DATE_RE.fullmatch(val):
         raise ValueError(f"รูปแบบวันที่ไม่ถูกต้อง: '{raw}' (ต้องเป็น YYYY-MM-DD)")
     try:
-        return datetime.strptime(val, "%Y-%m-%d").date()
+        parsed = datetime.strptime(val, "%Y-%m-%d").date()
     except ValueError as exc:
         raise ValueError(f"วันที่ไม่ถูกต้อง: '{raw}' ({exc})") from exc
+    # ข่าวของวันที่ยังไม่จบ/ยังไม่มาถึง = AI ต้องแต่งข่าวขึ้นมาเอง (เคยค้างคิว daily-news-20261230 ตั้งแต่ 6 ธ.ค.)
+    if parsed >= datetime.now(BKK_TZ).date():
+        raise ValueError(f"วันที่ '{raw}' ยังไม่จบหรืออยู่ในอนาคต — สรุปข่าวได้ถึงเมื่อวานเท่านั้น")
+    return parsed
 
 
 def format_thai_date(d: date) -> str:

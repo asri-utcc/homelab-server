@@ -7,6 +7,13 @@ ECO=/home/dev/projects/lab-dashboard/ecosystem.config.js
 URL=http://172.17.0.1:8090/api/summary
 LOG=/home/dev/projects/lab-dashboard/cron-logs/lab_dashboard_watchdog.log
 ACTIVE=/home/dev/.gemini/audit/active-runs.json
+NOTIFY=/home/dev/projects/notify-telegram.py
+# คิว restart มีได้ตัวเดียว — คำขอที่ซ้อนเข้ามาระหว่างรอ ถือว่ารวมอยู่ใน restart ที่กำลังรอแล้ว
+exec 9>/tmp/safe-restart-dashboard.lock
+if ! flock -n 9; then
+  echo "$(date '+%F %T') safe-restart: มีคำขอ restart รออยู่แล้ว — รวมเข้าคิวเดิม" >> "$LOG"
+  exit 0
+fi
 # งานแชทที่ยัง running ใน dashboard (heartbeat ภายใน 30 นาที) — ครอบคลุมช่วงรอยต่อระหว่างด่านของ Cross-Team
 # ที่ไม่มีโปรเซส agy/claude รันอยู่ ซึ่งเวอร์ชันเดิมมองไม่เห็นแล้ว restart ตัดกลางงาน
 active_jobs() {
@@ -32,14 +39,20 @@ busy() {
   pgrep -f "/home/dev/.local/bin/claude.*-p " >/dev/null 2>&1 && return 0
   [ "$(active_jobs)" != "0" ]
 }
-# รอได้สูงสุด 45 นาที (งาน Cross-Team ใช้ 10-20 นาที) ต้องว่างติดกัน 2 รอบ ก่อน restart
+# รอจนว่างติดกัน 2 รอบ ได้สูงสุด 3 ชั่วโมง ถ้ายังไม่ว่าง "ยกเลิก" ไม่ restart ทับงาน
+# (เดิมรอ 45 นาทีแล้ว restart ต่อเลย → 2026-12-10 17:47 ตัดงานแชทที่ยังรันอยู่ทิ้ง)
 idle=0
-for i in $(seq 1 540); do
+for i in $(seq 1 2160); do
   if busy; then idle=0; else idle=$((idle + 1)); fi
   [ "$idle" -ge 2 ] && break
   sleep 5
 done
-[ "$idle" -ge 2 ] || echo "$(date '+%F %T') safe-restart: งานยังไม่จบหลังรอ 45 นาที — restart ต่อ" >> "$LOG"
+if [ "$idle" -lt 2 ]; then
+  echo "$(date '+%F %T') safe-restart: งานแชทยังรันอยู่หลังรอ 3 ชม. — ยกเลิก restart (สั่งใหม่เมื่อว่าง)" >> "$LOG"
+  python3 "$NOTIFY" "⚠️ <b>lab-dashboard restart ถูกยกเลิก</b>
+มีงานแชทรันต่อเนื่องเกิน 3 ชม. จึงไม่ restart ทับงาน — สั่ง safe-restart-dashboard ใหม่เมื่อว่าง" >/dev/null 2>&1 || true
+  exit 2
+fi
 # ให้เวลา dashboard บันทึกประวัติแชทและส่งชิ้นสุดท้ายถึงเบราว์เซอร์
 sleep 5
 date +%s > /tmp/lab_dashboard_planned_restart 2>/dev/null || true

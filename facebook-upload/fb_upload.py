@@ -20,6 +20,7 @@ import subprocess
 import sys
 import urllib.error
 import urllib.parse
+import time
 import urllib.request
 import uuid
 
@@ -42,15 +43,39 @@ def _resolve_token_file(page: str | None = None, token_file: str | None = None) 
     return CFG / f"facebook_token_{safe}.json"
 
 
+RETRY_DELAYS = (15, 60)  # seconds between attempts on transient Graph/rupload failures
+
+
 def _http_json(url: str, *, method: str = "GET", data: bytes | None = None, headers: dict[str, str] | None = None, timeout: int = 120) -> dict:
-    req = urllib.request.Request(url, data=data, headers=headers or {}, method=method)
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            raw = resp.read().decode("utf-8", errors="replace")
-            return json.loads(raw) if raw.strip() else {}
-    except urllib.error.HTTPError as exc:
-        body = exc.read().decode("utf-8", errors="replace")
-        raise SystemExit(f"Graph API HTTP {exc.code}: {body}") from exc
+    """Graph API call with retry on transient failures (5xx/429, HTML error pages, network errors).
+
+    Every call in this module is safe to repeat: start makes a new session, transfer resends the same
+    offset, finish targets the same video_id, so a retry never creates a duplicate post.
+    """
+    last_err = ""
+    for attempt in range(len(RETRY_DELAYS) + 1):
+        if attempt:
+            print(f"retry {attempt}/{len(RETRY_DELAYS)} in {RETRY_DELAYS[attempt - 1]}s: {last_err[:200]}", file=sys.stderr)
+            time.sleep(RETRY_DELAYS[attempt - 1])
+        req = urllib.request.Request(url, data=data, headers=headers or {}, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                raw = resp.read().decode("utf-8", errors="replace")
+            try:
+                return json.loads(raw) if raw.strip() else {}
+            except json.JSONDecodeError:
+                last_err = f"non-JSON response: {raw.strip()[-200:]}"  # e.g. FB edge returns an HTML error page
+                continue
+        except urllib.error.HTTPError as exc:
+            body = exc.read().decode("utf-8", errors="replace")
+            last_err = f"Graph API HTTP {exc.code}: {body}"
+            if exc.code >= 500 or exc.code == 429:
+                continue
+            raise SystemExit(last_err) from exc
+        except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as exc:
+            last_err = f"network error: {exc}"
+            continue
+    raise SystemExit(f"{last_err} (after {len(RETRY_DELAYS) + 1} attempts)")
 
 
 def _post_form(url: str, params: dict[str, str], timeout: int = 120) -> dict:

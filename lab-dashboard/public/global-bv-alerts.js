@@ -12,6 +12,7 @@
   const DISMISS_TTL_MS = 10 * 60 * 1000;    // 10 minutes
   const POLL_INTERVAL_MS = 4000;            // 4 seconds
   const ALERTS_404_BACKOFF_MS = 60000;      // 60 seconds when /alerts returns 404 (pre-restart)
+  const ALERTS_AUTH_BACKOFF_MS = 300000;    // 5 minutes when not signed in (401/403) — avoid console spam
   const SOCIAL_POLL_INTERVAL_MS = 15000;    // 15 seconds fallback social queue check
   const MAX_FALLBACK_ROOMS = 3;
 
@@ -1111,6 +1112,7 @@
 
   // ── Dual-Source Polling (/api/browser-vision/alerts + Fallback) ────────────
   let alertsApiBackoffUntil = 0;
+  let authBackoffUntil = 0;
   let lastSocialPollAt = 0;
   let pollInFlight = false;
 
@@ -1265,6 +1267,7 @@
     pollInFlight = true;
     try {
       const now = Date.now();
+      if (now < authBackoffUntil) return;
       if (now < alertsApiBackoffUntil) {
         await runFallbackPoll();
         return;
@@ -1273,6 +1276,11 @@
         credentials: 'same-origin',
         cache: 'no-store',
       });
+      if (res.status === 401 || res.status === 403) {
+        // Not signed in: the fallback endpoints would 401 too, so pause all polling.
+        authBackoffUntil = Date.now() + ALERTS_AUTH_BACKOFF_MS;
+        return;
+      }
       if (res.status === 404) {
         alertsApiBackoffUntil = Date.now() + ALERTS_404_BACKOFF_MS;
         await runFallbackPoll();

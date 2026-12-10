@@ -664,6 +664,8 @@
   }
   @media (max-width: 900px) {
     .fs-split { grid-template-columns: 1fr; }
+    /* keep the last card clear of the floating Smart Search button */
+    body { padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
   }
   .fs-list {
     background: rgba(4, 7, 13, 0.8);
@@ -1680,6 +1682,6 @@ window.addEventListener('DOMContentLoaded', () => {
   setInterval(loadStatus, 4000);
 });
 </script>
-  <script src="/global-bv-alerts.js?v=1" defer></script>
+  <script src="/global-bv-alerts.js?v=2" defer></script>
 </body>
 </html>

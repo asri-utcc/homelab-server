@@ -640,8 +640,10 @@ function recordQuotaSnapshot(accountId, quotaData, now = Date.now()) {
         if (!cfg.burnAlertEnabled || dropPct < cfg.burnAlertDropPct) return;
         // กันแจ้งเตือนมั่ว: ต้องลดจริงและค้างอยู่ (ไม่ใช่ค่ากระโดดชั่วคราว) — snapshot ก่อนหน้าต้องต่ำใกล้เคียงกันและห่างกัน ≥ 2 นาที
         const prev = list.length >= 2 ? list[list.length - 2] : null;
-        const lowSince = list.filter((s) => s.pct <= pct + 3).map((s) => s.ts);
-        if (!prev || prev.pct > pct + 3 || (now - Math.min(...lowSince)) < 120000) return;
+        // หาจุดเริ่มของช่วงต่ำ "ต่อเนื่องล่าสุด" (วนย้อนจากท้าย list) กันค่าแกว่ง 60%->90%->60%
+        let lowStartTs = now;
+        for (let i = list.length - 1; i >= 0 && list[i].pct <= pct + 3; i--) lowStartTs = list[i].ts;
+        if (!prev || prev.pct > pct + 3 || (now - lowStartTs) < 120000) return;
         // กัน spam: dedupe ตาม label+pool+window (ข้ามบัญชีที่ใช้ pool ร่วมกัน) และ cooldown อย่างน้อย 3 ชม.
         const dedupeKey = `${accLabel}:${poolId}:${winName}`;
         const cooldownMs = Math.max(windowMs, 3 * 3600 * 1000);

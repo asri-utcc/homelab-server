@@ -284,13 +284,13 @@ test('runWorkerWave: ตรวจโควตาสดก่อนปล่อ�
     assert.ok(thoughts.some((t) => t.includes('ลดรุ่น Worker')));
 });
 
-test('burn-rate alert: ยิงแจ้งเตือน Telegram เมื่อโควตาลด >= 30% และไม่ยิงซ้ำในหน้าต่างเดียวกัน', () => {
+test('burn-rate alert: แจ้งเมื่อลด >= 30% และค้างต่ำ >= 2 นาที, ไม่ยิงซ้ำ (cooldown/dedupe)', () => {
     const alerts = [];
     router.setTelegramNotifier(async (msg) => { alerts.push(msg); });
     const t0 = Date.now();
-    const makeQ = (pct) => ({
+    const makeQ = (pct, label = 'Google#1') => ({
         ok: true,
-        accountLabel: 'Google#1',
+        accountLabel: label,
         pools: [{ id: 'gemini', name: 'Gemini', fiveHour: { remainingPct: pct, resetTime: '2026-11-28T18:00:00Z' } }]
     });
 
@@ -300,16 +300,47 @@ test('burn-rate alert: ยิงแจ้งเตือน Telegram เมื�
     router.recordQuotaSnapshot('g1', makeQ(70), t0 + 10 * 60000); // -20%
     assert.equal(alerts.length, 0);
 
-    router.recordQuotaSnapshot('g1', makeQ(55), t0 + 20 * 60000); // -35% -> fires once!
+    router.recordQuotaSnapshot('g1', makeQ(55), t0 + 20 * 60000); // -35% แต่ยังไม่ยืนยันค้าง
+    assert.equal(alerts.length, 0);
+
+    router.recordQuotaSnapshot('g1', makeQ(55), t0 + 20 * 60000 + 30000); // ค้างแค่ 30 วินาที
+    assert.equal(alerts.length, 0);
+
+    router.recordQuotaSnapshot('g1', makeQ(55), t0 + 23 * 60000); // ค้าง 3 นาที -> ยิงครั้งเดียว
     assert.equal(alerts.length, 1);
     assert.match(alerts[0], /Google#1/);
     assert.match(alerts[0], /-35%/);
 
-    router.recordQuotaSnapshot('g1', makeQ(40), t0 + 30 * 60000); // same window -> deduped
+    router.recordQuotaSnapshot('g1', makeQ(40), t0 + 30 * 60000);
+    router.recordQuotaSnapshot('g1', makeQ(40), t0 + 34 * 60000); // cooldown 3 ชม. -> ไม่ยิงซ้ำ
     assert.equal(alerts.length, 1);
 
-    const status = router.getBurnRateStatus(t0 + 30 * 60000);
+    // dedupe ข้ามไอดีภายใน (label/pool/window เดียวกัน)
+    router.recordQuotaSnapshot('g2', makeQ(90), t0 + 35 * 60000);
+    router.recordQuotaSnapshot('g2', makeQ(50), t0 + 36 * 60000);
+    router.recordQuotaSnapshot('g2', makeQ(50), t0 + 40 * 60000);
+    assert.equal(alerts.length, 1);
+
+    const status = router.getBurnRateStatus(t0 + 34 * 60000);
     assert.ok(status.some((s) => s.key === 'g1:gemini:5h' && s.dropPct === 50));
+});
+
+test('burn-rate alert: ค่าแกว่ง 60->90->60 ไม่ยิงทันที ต้องค้างต่ำ >= 2 นาทีหลังเด้งกลับ', () => {
+    const alerts = [];
+    router.setTelegramNotifier(async (msg) => { alerts.push(msg); });
+    const t0 = Date.now() + 10 * 3600 * 1000;
+    const makeQ = (pct) => ({
+        ok: true,
+        accountLabel: 'Flap#1',
+        pools: [{ id: 'flap', name: 'Flap', fiveHour: { remainingPct: pct } }]
+    });
+    router.recordQuotaSnapshot('gf', makeQ(60), t0);
+    router.recordQuotaSnapshot('gf', makeQ(90), t0 + 10 * 60000);
+    router.recordQuotaSnapshot('gf', makeQ(60), t0 + 20 * 60000);
+    router.recordQuotaSnapshot('gf', makeQ(60), t0 + 20 * 60000 + 1000); // poll ซ้ำ 1 วินาที
+    assert.equal(alerts.length, 0);
+    router.recordQuotaSnapshot('gf', makeQ(60), t0 + 23 * 60000); // ค้างครบ
+    assert.equal(alerts.length, 1);
 });
 
 test.after(() => { fs.rmSync(tmp, { recursive: true, force: true }); });

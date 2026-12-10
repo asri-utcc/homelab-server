@@ -1569,5 +1569,36 @@
       "กลอง/ดนตรีจังหวะ (ใช้ dawn_ambient)"
     ],
     "prompt": "Make a 9:16 (1080x1920, 30 fps) Remotion story reel in the 'faceless silhouette story' look: warm golden-hour flat-vector Thai/Malay lane (wooden-shutter house, corner shop, wall with a big round-blob tree, small mosque with green dome and minaret), dust motes and soft god rays. Characters are faceless dark silhouettes with big round heads, long legs and a cream rim light, far limbs lighter; they walk with foot-locked footstep planning (heel strike, toe-off, hip dip, head lag) and start/stop naturally. Tell one small everyday moment with centred white captions (gold keyword), then tilt the camera up into a blue sky for the hadith (Arabic + Thai lines appearing as spoken + source), tilt back down at maghrib for a two-line lesson, end on a blurred title card."
+  },
+  {
+    "id": "look-49",
+    "num": 49,
+    "enName": "Paper Parable",
+    "thName": "นิทานอุปมากระดาษวินเทจ",
+    "category": "นิทานอุปมาภาพแบน",
+    "refFile": "paper-parable.md",
+    "summary": "ภาพเวกเตอร์แบนโทนโปสเตอร์วินเทจบนกระดาษ ชายคนเดียวในฉากอุปมาที่เปลี่ยนไปทุกประโยค (ฝน/เมล็ด/ทะเล/ตึก) ซับสั้นกลางบน แล้วตัดเข้าโองการ/หะดีษบนฟ้าทอง",
+    "intro": "คลิปข้อคิดแบบ 'อุปมาภาพ' (ต้นแบบรีล 'เหตุใดอัลลอฮ์ทรงกำหนด…' อัลบะเกาะเราะฮ์ 216): ทุกวลีของเสียงพากย์ = 1 ภาพอุปมาแบนเรียบ (ป้ายรถเมล์กลางฝน เมล็ดงอกใต้ดิน ทางแยก หน้าผาริมทะเล ปลากับเบ็ด กำแพงมีประตูสู่สวน) ตัวละครหลักคนเดียว (ไม่มีหน้า) ยืน/หายใจ/เอื้อมมือ กล้องดันเข้าช้าๆ ตัดกว้าง↔ใกล้แบบ rack-focus ฉากหลังเบลอ ทุกอย่างอยู่ใต้ฟิลเตอร์กระดาษเก่า ซับขาวตัวหนา 1–2 บรรทัดกลางบนเปลี่ยนตามวลี ซีนโองการใช้ฟ้าทอง+ทะเลสงบ สลับธีมโลกได้อิสระ (ธรรมชาติ ↔ ตึกระฟ้า ↔ ทะเล ↔ อวกาศ) โดยคงกฎภาพเดิม (เอนจิน src/components/parable/, ตัวอย่าง ParableEase)",
+    "visual": [
+      "ชุดสี (desaturated): ฟ้ากลางวัน #B9CDD0→#D6DCD3 ฟ้าทอง #E2B97E→#F1D6A4 ฟ้าพายุ #5E6B73→#8C979A ฟ้ารุ่งอรุณ #9DB9C2→#F0C78E เมฆ #EFE6D4/#DCD0BA หญ้า #82A452 ทางเดิน #D9BC8E ดิน #8C5D38 ทะเล #3F7E99→#2F6680 เส้นคลื่น #CFE2E3 ตึก #C9BFAE/#B9B1A2/#D3CBBB",
+      "ตัวละคร Everyman: ด้านหน้า หัววงรี ผมทรงหมวก+เคราเต็ม หู ไม่มีตา/ปาก/จมูก โต๊ปขาว #ECE8DE เงาขวา #D2CDC0 กางเกงเทา ขายาว รองเท้าน้ำตาล เงาวงรีบนพื้น",
+      "ฟอร์ม: เรขาคณิตมน เติมสีแบน + เงาด้านเดียว (แสงซ้ายบน) ไม่มีเส้นขอบ ไล่สีเฉพาะฟ้า/ทะเล/แสงอาทิตย์ เมฆ=วงกลม 3–4 ลูกบนฐานแบน ต้นไม้=วงกลม+ลำต้น ภูเขา=สามเหลี่ยมเทาเขียว",
+      "ฟินิช PaperGrade: sepia multiply 16% + เส้นใยกระดาษ fractal + หมอกครีมด้านบนหลังซับ + ฝุ่นพื้น + เกรน 0.075 + vignette น้ำตาล",
+      "ตัวอักษร: Noto Sans Thai Bold 44–58px ครีมขาว เงานุ่มน้ำตาล กลางบน y≈262 กว้าง ≤900 สูงสุด 2 บรรทัด ทีละวลี (ไม่ใช่คาราโอเกะ) คำเน้นทองอ่อน #FFE2A6"
+    ],
+    "motion": [
+      "กล้อง: ดันเข้า/ถอยช้าๆ ตลอดซีน (zoom 1→1.08–1.16 easeInOut) + ตัดกว้าง↔ใกล้แบบ rack-focus (ฉากหลังเดิม blur 9–12px)",
+      "ไมโครแอนิเมชันเดียวต่อซีนที่เล่าอุปมา: เมล็ดงอก รถวิ่งผ่าน กล่องตกทับทีละใบ เรือโคลงบนคลื่น ดอกไม้บาน ประตูเปิด — ผูกกับคิวซับ",
+      "ตัวละคร: หายใจเบาๆ ก้มหัวเมื่อหนัก เงยหน้า/เอื้อมมือเมื่อมีหวัง (spring นุ่ม) แทบไม่เดิน",
+      "บรรยากาศ: ฝนเส้นเฉียง ฟ้าแลบครั้งเดียว เมฆลอยช้า คลื่นเส้นขยับ ฝุ่นแสง; ทรานซิชัน dissolve 12 เฟรมเท่านั้น"
+    ],
+    "avoid": [
+      "หน้า/ตา/ปาก และห้ามวาดท่านนบี ﷺ",
+      "สีสดอิ่มตัว ขาวบริสุทธิ์/ดำสนิท เส้นขอบดำ หรือเงาไล่สีแบบ 3D",
+      "ซับล่างแบบคาราโอเกะ หรือซับยาวเกิน 2 บรรทัด",
+      "หลายไอเดียในภาพเดียว — 1 วลี = 1 ภาพอุปมา",
+      "ฮาร์ดคัต ซูมเร็ว ทรานซิชันหวือหวา และดนตรีมีกลอง (ใช้ dawn_ambient)"
+    ],
+    "prompt": "Make a 9:16 (1080x1920, 30 fps) Remotion reflective reel in the 'paper parable' look: flat geometric vector illustrations in muted vintage poster colours (dusty sky blue, sand, olive green, teal sea) under an aged-paper finish (sepia multiply, mottled paper fibres, cream haze at the top, film grain, brown vignette). One recurring faceless everyman (hair + beard shapes, no eyes or mouth, white thobe, grey trousers) appears in a new visual metaphor for every narrated phrase - e.g. towering skyscrapers in rain, boxes landing in his arms, a small boat in a storm, a sprout breaking through pavement, a dawn pier. Slow push-ins, wide-to-close rack-focus cuts with blurred backgrounds, one storytelling micro-animation per scene, 12-frame dissolves only. Bold cream-white Thai captions, one short phrase at a time, centred near the top. The scripture beat sits on a golden sky over a calm sea with Arabic text and a small source pill."
   }
 ]

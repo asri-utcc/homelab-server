@@ -14,6 +14,10 @@ process.env.AI_ROUTER_OUTCOMES_FILE = path.join(tmp, 'outcomes.jsonl');
 process.env.AI_ROUTER_LOG_FILE = path.join(tmp, 'router-log.jsonl');
 process.env.AUDIT_DIR = path.join(tmp, 'audit');
 process.env.USAGE_LEDGER_FILE = path.join(tmp, 'usage-ledger.jsonl');
+process.env.MODEL_REGISTRY_FILE = path.join(tmp, 'model-registry.json');
+process.env.MODEL_ALERTS_FILE = path.join(tmp, 'model-alerts.jsonl');
+process.env.MODEL_ALERTS_ACK_FILE = path.join(tmp, 'model-alerts-acked.json');
+process.env.MODEL_REGISTRY_NO_NOTIFY = '1';
 fs.mkdirSync(path.join(tmp, 'audit', 'runs'), { recursive: true });
 
 const costModel = require('../cost-model');
@@ -89,7 +93,7 @@ test('accounts spending too fast are ranked after healthy ones', async () => {
     const q = (weeklyPct) => ({ ok: true, pools: [{ id: 'gemini', fiveHour: { remainingPct: 90, resetTime: iso(3) }, weekly: { remainingPct: weeklyPct, resetTime: iso(4 * 24) } }] });
     if (typeof router.setQuotaProvider === 'function') router.setQuotaProvider(async ({ accountId }) => (accountId === 'g1' ? q(23) : q(80)));
     const c = await router.buildCandidates({ type: 'code', tier: 'medium', complexity: 45 }, {});
-    const agy = c.filter((x) => x.engine === 'agy' && x.budget && /gemini/.test(x.model)); // ถัง Gemini เท่านั้น
+    const agy = c.filter((x) => x.engine === 'agy' && x.budget && router.agyPoolId(x.model) === 'gemini'); // ถัง Gemini เท่านั้น
     const firstG1 = agy.findIndex((x) => x.account === 'g1');
     const firstG2 = agy.findIndex((x) => x.account === 'g2');
     if (firstG1 >= 0 && firstG2 >= 0) assert.ok(firstG2 < firstG1, 'G2 (healthy) before G1 (critical pace)');

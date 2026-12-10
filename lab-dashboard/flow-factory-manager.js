@@ -32,7 +32,7 @@ const http = require('http');
 const https = require('https');
 const { execFile } = require('child_process');
 
-const OUT_ROOT = '/home/dev/.gemini/outputs/flow-factory';
+const OUT_ROOT = process.env.FLOW_FACTORY_OUTPUT_DIR || '/home/dev/.gemini/outputs/flow-factory';
 const CHARS_DIR = path.join(OUT_ROOT, 'characters');
 const PRODS_DIR = path.join(OUT_ROOT, 'products');
 const PROJS_DIR = path.join(OUT_ROOT, 'projects');
@@ -53,7 +53,7 @@ const DASHBOARD_ORIGIN = process.env.DASHBOARD_PUBLIC_ORIGIN || 'https://homelab
 const ID_RE = /^[a-z0-9][a-z0-9_-]{3,48}$/;
 const THAI_FONT_PATH = '/home/dev/.local/share/motion-studio/public/fonts/NotoSansThai-Bold.ttf';
 const AUDIO_ASSETS_DIR = '/home/dev/.local/share/motion-studio/assets/audio';
-const OFFLOAD_STAGE_ROOT = '/home/dev/.gemini/outputs/offload';
+const OFFLOAD_STAGE_ROOT = process.env.FLOW_FACTORY_OFFLOAD_DIR || '/home/dev/.gemini/outputs/offload';
 
 const MIME_MAP = {
     '.png': 'image/png',

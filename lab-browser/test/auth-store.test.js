@@ -3,8 +3,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 
-const config = require('../lib/config');
+const TMP_AUTH_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'lab-auth-'));
+process.env.LAB_BROWSER_AUTH_DIR = TMP_AUTH_DIR;
+
 const authStore = require('../lib/auth-store');
 
 const TEST_PROFILE = 'qa_test';
@@ -28,6 +32,9 @@ test.after(() => {
         authStore.clear(TEST_PROFILE);
     } catch (_) {}
     cleanupProfile();
+    try {
+        fs.rmSync(TMP_AUTH_DIR, { recursive: true, force: true });
+    } catch (_) {}
 });
 
 test('auth-store: load returns empty state when profile does not exist', () => {
@@ -74,7 +81,7 @@ test('auth-store: incremental merge across rooms & domains with 0600 file permis
     // File must exist with 0600 permissions and directory with 0700
     const profilePath = authStore.getProfilePath(TEST_PROFILE);
     const fileMode = fs.statSync(profilePath).mode & 0o777;
-    const dirMode = fs.statSync(config.AUTH_DIR).mode & 0o777;
+    const dirMode = fs.statSync(path.dirname(profilePath)).mode & 0o777;
     assert.equal(fileMode, 0o600);
     assert.equal(dirMode, 0o700);
 

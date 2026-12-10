@@ -18,20 +18,25 @@ function sleepSync(ms) {
   Atomics.wait(SLEEP_ARRAY, 0, 0, Math.max(1, ms));
 }
 
+function authDir() {
+  return process.env.LAB_BROWSER_AUTH_DIR || config.AUTH_DIR;
+}
+
 function getProfilePath(profile = DEFAULT_PROFILE) {
   const clean = config.sanitizeAuthProfile(profile);
-  return path.join(config.AUTH_DIR, `${clean}.json`);
+  return path.join(authDir(), `${clean}.json`);
 }
 
 function getLockPath(profile = DEFAULT_PROFILE) {
   const clean = config.sanitizeAuthProfile(profile);
-  return path.join(config.AUTH_DIR, `${clean}.lock`);
+  return path.join(authDir(), `${clean}.lock`);
 }
 
 function ensureAuthDir() {
-  fs.mkdirSync(config.AUTH_DIR, { recursive: true, mode: 0o700 });
+  const dir = authDir();
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   try {
-    fs.chmodSync(config.AUTH_DIR, 0o700);
+    fs.chmodSync(dir, 0o700);
   } catch (_) {
     // ignore chmod errors
   }

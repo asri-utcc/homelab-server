@@ -2,6 +2,22 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const tmpOut = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-factory-test-'));
+for (const cid of ['char-kid-boy-leo', 'char-kid-girl-mimi']) {
+  const cdir = path.join(tmpOut, 'characters', cid);
+  fs.mkdirSync(cdir, { recursive: true });
+  fs.writeFileSync(path.join(cdir, 'face_sheet.png'), Buffer.from('mock-face'));
+  fs.writeFileSync(path.join(cdir, 'body_sheet.png'), Buffer.from('mock-body'));
+}
+process.env.FLOW_FACTORY_OUTPUT_DIR = tmpOut;
+test.after(() => {
+  try { fs.rmSync(tmpOut, { recursive: true, force: true }); } catch (_) {}
+});
+
 const ff = require('../flow-factory-manager');
 
 test('has 10 built-in diverse modern urban characters', async () => {
@@ -177,7 +193,6 @@ test('planRemainingSteps calculates 30s 10+10+10 budgets and resume mid-way', as
     assert.deepEqual(flowCalls.map((c) => c.sub), ['video', 'extend', 'extend']);
   } finally {
     await ff.deleteProject(proj.id);
-    const fs = require('fs');
-    fs.rmSync(`/home/dev/.gemini/outputs/flow-factory/projects/${proj.id}`, { recursive: true, force: true });
+    fs.rmSync(path.join(tmpOut, 'projects', proj.id), { recursive: true, force: true });
   }
 });

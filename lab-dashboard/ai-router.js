@@ -1204,6 +1204,40 @@ async function buildCandidates(cls, { hasImages = false, sessionAccount = null, 
     const reserve = subs.filter((c) => standby.has(c.model)).map((c) => ({ ...c, standby: true }));
     const out = primary.length ? [...primary, ...reserve] : [...subs];
 
+    if (!out.some((c) => c.engine === 'agy')) {
+        const fallbackAcc = accounts[0] || { id: 'g1', label: 'Google #1', home: HOME_DIR };
+        const fallbackFams = MODEL_FAMILIES
+            .filter((f) => f.engine === 'agy' && !f.requires)
+            .sort((a, b) => familyCost(a) - familyCost(b));
+        const added = [];
+        for (const family of fallbackFams) {
+            const eff = family.model ? null : pickEffort(family, tier, 'normal');
+            const modelId = family.model || `${family.prefix}${eff}`;
+            const cand = {
+                model: modelId,
+                engine: 'agy',
+                account: fallbackAcc.id,
+                accountLabel: fallbackAcc.label,
+                home: fallbackAcc.home
+            };
+            if (isInCooldown(cand)) continue;
+            added.push({
+                ...cand,
+                family: family.id,
+                nativeTeam: Boolean(family.nativeTeam),
+                effort: eff,
+                remainingPct: FALLBACK_UNKNOWN_PCT,
+                budget: { mode: 'unknown', surplus: -0.1, remainingPct: FALLBACK_UNKNOWN_PCT, windows: [] },
+                score: 0,
+                paid: false
+            });
+        }
+        if (added.length) {
+            console.warn('[ai-router] agy safety-net fallback');
+            out.push(...added);
+        }
+    }
+
     if (deepseekUsable(deepseekInfo)) {
         const order = hasImages
             ? DEEPSEEK_MODELS.filter((d) => d.vision)

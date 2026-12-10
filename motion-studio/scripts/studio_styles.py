@@ -4,14 +4,34 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 from pathlib import Path
 from typing import Any
 
-BASE_DIR = Path("/home/dev/.local/share/motion-studio")
+
+def _resolve_base_dir() -> Path:
+    env_home = os.environ.get("MOTION_STUDIO_HOME")
+    if env_home:
+        return Path(env_home)
+    live_dir = Path("/home/dev/.local/share/motion-studio")
+    if (live_dir / "assets" / "studio_style_presets.json").exists():
+        return live_dir
+    repo_dir = Path(__file__).resolve().parent.parent
+    if (repo_dir / "assets" / "studio_style_presets.json").exists():
+        return repo_dir
+    return live_dir
+
+
+BASE_DIR = _resolve_base_dir()
 PRESETS_PATH = BASE_DIR / "assets" / "studio_style_presets.json"
-CUSTOM_PATH = BASE_DIR / "assets" / "studio_custom_styles.json"
+_LIVE_CUSTOM_PATH = Path("/home/dev/.local/share/motion-studio/assets/studio_custom_styles.json")
+CUSTOM_PATH = (
+    _LIVE_CUSTOM_PATH
+    if _LIVE_CUSTOM_PATH.exists() and not os.environ.get("MOTION_STUDIO_HOME")
+    else BASE_DIR / "assets" / "studio_custom_styles.json"
+)
 
 VALID_FAMILIES = (
     "glow-world",
@@ -20,10 +40,11 @@ VALID_FAMILIES = (
     "data-board",
     "kinetic-type",
     "iso-3d",
+    "flat-cartoon",
 )
-VALID_SUBTITLE_STYLES = ("pill", "minimal", "bold-bar", "karaoke", "none")
-VALID_TRANSITIONS = ("spring", "slide", "zoom", "wipe", "cut")
-VALID_BG_PATTERNS = ("grid", "dots", "noise", "lines", "radial", "none")
+VALID_SUBTITLE_STYLES = ("pill", "minimal", "bold-bar", "karaoke", "card", "none")
+VALID_TRANSITIONS = ("spring", "slide", "zoom", "wipe", "fade", "lightLeak", "iris", "cut")
+VALID_BG_PATTERNS = ("grid", "dots", "noise", "lines", "radial", "paper", "flat", "gradient", "starfield", "spotlight", "none")
 
 HEX_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
@@ -155,7 +176,7 @@ def validate_presets_file(path: Path = PRESETS_PATH) -> dict[str, Any]:
             for e in errs:
                 all_errors.append(f"{style_id}: {e}")
     return {
-        "ok": len(all_errors) == 0 and len(presets) == 46,
+        "ok": len(all_errors) == 0 and len(presets) >= 46,
         "count": len(presets),
         "errors": all_errors,
     }

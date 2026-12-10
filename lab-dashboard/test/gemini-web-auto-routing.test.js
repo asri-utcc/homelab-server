@@ -6,8 +6,13 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const tmpCfg = path.join(os.tmpdir(), `ai-router-gw-test-${process.pid}.json`);
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-router-gw-test-'));
+const tmpCfg = path.join(tmp, 'router-config.json');
 process.env.AI_ROUTER_CONFIG_FILE = tmpCfg;
+process.env.MODEL_REGISTRY_FILE = path.join(tmp, 'model-registry.json');
+process.env.MODEL_ALERTS_FILE = path.join(tmp, 'model-alerts.jsonl');
+process.env.MODEL_ALERTS_ACK_FILE = path.join(tmp, 'model-alerts-acked.json');
+process.env.MODEL_REGISTRY_NO_NOTIFY = '1';
 
 const router = require('../ai-router');
 
@@ -56,7 +61,7 @@ test.beforeEach(() => {
 });
 
 test.after(() => {
-    try { fs.unlinkSync(tmpCfg); } catch (_) {}
+    try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (_) {}
 });
 
 test('Smart Split: light/medium chat & analysis tasks include gemini-web (acc1 & acc2) and pick them when healthy', async () => {

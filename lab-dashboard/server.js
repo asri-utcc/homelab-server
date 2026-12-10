@@ -2522,6 +2522,7 @@ const server = http.createServer(async (req, res) => {
             };
             if (isDownload) {
                 headers['Content-Disposition'] = `attachment; filename="${safeName}"; filename*=UTF-8''${encodeURIComponent(info.filename)}`;
+                headers['X-Content-Type-Options'] = 'nosniff';
             }
 
             const rangeHeader = req.headers.range;
@@ -3429,6 +3430,19 @@ const server = http.createServer(async (req, res) => {
             '.json': 'application/json; charset=utf-8',
             '.csv': 'text/csv; charset=utf-8',
             '.zip': 'application/zip',
+            '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+            '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            '.doc': 'application/msword',
+            '.ppt': 'application/vnd.ms-powerpoint',
+            '.xls': 'application/vnd.ms-excel',
+            '.ris': 'application/x-research-info-systems; charset=utf-8',
+            '.bib': 'application/x-bibtex; charset=utf-8',
+            '.rtf': 'application/rtf',
+            '.epub': 'application/epub+zip',
+            '.odt': 'application/vnd.oasis.opendocument.text',
+            '.ods': 'application/vnd.oasis.opendocument.spreadsheet',
+            '.odp': 'application/vnd.oasis.opendocument.presentation',
             '.glb': 'model/gltf-binary',
             '.gltf': 'model/gltf+json',
             '.stl': 'model/stl',
@@ -3495,6 +3509,7 @@ const server = http.createServer(async (req, res) => {
             };
             if (isDownload) {
                 headers['Content-Disposition'] = `attachment; filename="${safeName}"; filename*=UTF-8''${encodeURIComponent(info.filename)}`;
+                headers['X-Content-Type-Options'] = 'nosniff';
             }
             const rangeHeader = req.headers.range;
             if (info.size > 0 && rangeHeader && /^bytes=\d*-\d*$/i.test(rangeHeader.trim())) {

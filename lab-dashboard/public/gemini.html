@@ -1567,9 +1567,38 @@ body::before {
   background: var(--cyan);
   text-decoration: none;
   font-weight: 600;
+  border: none;
+  cursor: pointer;
+  vertical-align: middle;
   transition: filter 0.15s;
 }
 .md-dl-chip:hover { filter: brightness(1.15); }
+.md-share-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: #e6f6ff;
+  background: rgba(56, 189, 248, 0.18);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  text-decoration: none;
+  font-weight: 600;
+  cursor: pointer;
+  vertical-align: middle;
+  transition: filter 0.15s, background 0.15s;
+}
+.md-share-chip:hover { filter: brightness(1.18); background: rgba(56, 189, 248, 0.28); }
+.md-file-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 6px;
+  flex-wrap: wrap;
+  vertical-align: middle;
+}
 
 /* ── Tactical Hacker-Terminal AI Processing Status Bar in Message ──────── */
 .msg__thinking-card {
@@ -8801,6 +8830,18 @@ body::before {
       const m = target.match(/\.([a-z0-9]{1,8})$/i);
       return m ? m[1].toLowerCase() : '';
     }
+    function getLocalFilename(rawUrl) {
+      const clean = String(rawUrl || '').replace(/&amp;/g, '&').trim();
+      const lfMatch = clean.match(/\/api\/gemini\/local-file\?[^#\s]*[?&]path=([^&\s#]+)/i);
+      let target = clean;
+      if (lfMatch) {
+        try { target = decodeURIComponent(lfMatch[1]); } catch (_) { target = lfMatch[1]; }
+      } else {
+        target = clean.split(/[?#]/)[0];
+      }
+      const parts = target.split('/').filter(Boolean);
+      return parts.length ? parts[parts.length - 1] : '';
+    }
     function getVideoDedupeKey(src) {
       const lfMatch = String(src || '').match(/\/api\/gemini\/local-file\?[^#\s]*[?&]path=([^&\s#]+)/i);
       if (lfMatch) {
@@ -8860,10 +8901,22 @@ body::before {
                    `<a class="md-dl-chip" href="${escAttr(dlSrc)}" download title="ดาวน์โหลดไฟล์ต้นฉบับ">⬇️ ดาวน์โหลด</a>`;
           }
         }
-        if (/^(html|pdf|srt|vtt|txt|md|json|csv|wav|mp3|m4a|ogg|zip)$/i.test(ext)) {
+        if (/^(html|pdf|docx?|pptx?|xlsx?|ris|bib|rtf|epub|od[tsp]|srt|vtt|txt|md|json|csv|wav|mp3|m4a|ogg|zip|glb|gltf|stl|obj|fbx|blend|ply)$/i.test(ext)) {
+          const isExplicitDl = /([?&])download=1(?:&|$)/i.test(cleanUrl);
           const fileSrc = resolveLocalFileUrl(cleanUrl, false);
+          const dlSrc = resolveLocalFileUrl(cleanUrl, true) || fileSrc;
           if (fileSrc) {
-            return `<a class="md-link" href="${escAttr(fileSrc)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+            const fname = getLocalFilename(cleanUrl) || ('file.' + ext);
+            const safeFname = escAttr(fname);
+            const safeDl = escAttr(dlSrc);
+            const mainLink = isExplicitDl
+              ? `<a class="md-link" href="${safeDl}" download="${safeFname}" onclick="return window.homelabDownloadFile(this.href, '${safeFname}', this)">${label}</a>`
+              : `<a class="md-link" href="${escAttr(fileSrc)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+            return `${mainLink}` +
+              `<span class="md-file-actions">` +
+                `<button type="button" class="md-dl-chip" onclick="window.homelabDownloadFile('${safeDl}', '${safeFname}', this)" title="ดาวน์โหลดไฟล์ลงเครื่อง">⬇️ ดาวน์โหลด</button>` +
+                `<button type="button" class="md-share-chip" onclick="window.homelabShareFile('${safeDl}', '${safeFname}', this)" title="แชร์หรือส่งต่อไฟล์ไปยังแอปอื่น">📤 แชร์</button>` +
+              `</span>`;
           }
         }
         if (/^(https?:\/\/|\/)/i.test(cleanUrl)) {
@@ -14200,6 +14253,82 @@ body::before {
   </a>
 </nav>
 <script>if (window.self !== window.top) document.documentElement.classList.add('in-iframe');</script>
+<script>
+(function () {
+  async function fetchFileBlob(url) {
+    const res = await fetch(url, { credentials: 'same-origin' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return await res.blob();
+  }
+  window.homelabDownloadFile = async function (url, filename, btn) {
+    const orig = btn ? btn.textContent : '';
+    try {
+      if (btn && btn.tagName === 'BUTTON') {
+        btn.disabled = true;
+        btn.textContent = '⏳ กำลังโหลด...';
+      }
+      const blob = await fetchFileBlob(url);
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = filename || 'download';
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => {
+        a.remove();
+        URL.revokeObjectURL(blobUrl);
+      }, 15000);
+      if (btn && btn.tagName === 'BUTTON') {
+        btn.textContent = '✅ โหลดแล้ว';
+        setTimeout(() => { btn.textContent = orig; btn.disabled = false; }, 2200);
+      }
+    } catch (err) {
+      if (btn && btn.tagName === 'BUTTON') {
+        btn.textContent = orig;
+        btn.disabled = false;
+      }
+      window.location.href = url;
+    }
+    return false;
+  };
+  window.homelabShareFile = async function (url, filename, btn) {
+    const orig = btn ? btn.textContent : '';
+    try {
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = '⏳ เตรียมแชร์...';
+      }
+      const blob = await fetchFileBlob(url);
+      const file = new File([blob], filename || 'file', { type: blob.type || 'application/octet-stream' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: filename || 'ไฟล์จาก Homelab' });
+        if (btn) {
+          btn.textContent = '✅ แชร์แล้ว';
+          setTimeout(() => { btn.textContent = orig; btn.disabled = false; }, 2000);
+        }
+        return false;
+      }
+      if (navigator.share) {
+        const absUrl = new URL(url, window.location.origin).href;
+        await navigator.share({ title: filename || 'ไฟล์จาก Homelab', url: absUrl });
+        if (btn) {
+          btn.textContent = '✅ แชร์แล้ว';
+          setTimeout(() => { btn.textContent = orig; btn.disabled = false; }, 2000);
+        }
+        return false;
+      }
+      await window.homelabDownloadFile(url, filename, btn);
+    } catch (err) {
+      if (btn) {
+        btn.textContent = (err && err.name === 'AbortError') ? orig : '⚠️ แชร์ไม่สำเร็จ';
+        setTimeout(() => { btn.textContent = orig; btn.disabled = false; }, 2000);
+      }
+    }
+    return false;
+  };
+})();
+</script>
 <script src="/launcher-bar.js?v=20261205-ss1" defer></script>
 </body>
 </html>

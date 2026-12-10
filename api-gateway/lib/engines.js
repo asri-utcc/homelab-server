@@ -16,7 +16,8 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 
-const HOME = os.homedir();
+const HOME = process.env.GATEWAY_HOME || os.homedir();
+const PROFILES_DIR = process.env.GATEWAY_PROFILES_DIR || path.join(HOME, '.agy-profiles');
 const DATA_DIR = process.env.GATEWAY_DATA_DIR || path.join(HOME, '.gemini/api-gateway');
 const SANDBOX_HOMES = path.join(DATA_DIR, 'homes');
 const WORK_ROOT = path.join(DATA_DIR, 'work');
@@ -48,7 +49,7 @@ function collectSecrets() {
     if (Date.now() - secretCache.at < 5 * 60 * 1000) return secretCache.list;
     const files = [CLAUDE_CREDS, path.join(HOME, '.gemini/antigravity-cli/antigravity-oauth-token')];
     try {
-        for (const d of fs.readdirSync(path.join(HOME, '.agy-profiles'))) files.push(path.join(HOME, '.agy-profiles', d, '.gemini/antigravity-cli/antigravity-oauth-token'));
+        for (const d of fs.readdirSync(PROFILES_DIR)) files.push(path.join(PROFILES_DIR, d, '.gemini/antigravity-cli/antigravity-oauth-token'));
     } catch (_) { /* none */ }
     const list = new Set();
     for (const f of files) {

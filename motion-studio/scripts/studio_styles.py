@@ -166,9 +166,19 @@ def load_all_styles() -> dict[str, Any]:
 
 
 def validate_presets_file(path: Path = PRESETS_PATH) -> dict[str, Any]:
+    if not path.exists():
+        return {
+            "ok": False,
+            "count": 0,
+            "errors": [f"presets file not found: {path}"],
+        }
     data = _read_json(path)
     presets = data.get("presets") or {}
     all_errors: list[str] = []
+    if len(presets) == 0:
+        all_errors.append(f"presets file empty (0 presets): {path}")
+    elif len(presets) < 46:
+        all_errors.append(f"expected at least 46 presets, found {len(presets)}: {path}")
     for style_id, entry in presets.items():
         tokens = entry.get("tokens") if isinstance(entry, dict) else None
         ok, errs = validate_tokens(tokens)

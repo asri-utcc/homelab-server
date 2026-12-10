@@ -13,12 +13,12 @@ const os = require('os');
 const http = require('http');
 const registryLib = require('./registry');
 
-const HOME = os.homedir();
-const PROFILES_DIR = path.join(HOME, '.agy-profiles');
+function getHomeDir() { return process.env.GATEWAY_HOME || os.homedir(); }
+function getProfilesDir() { return process.env.GATEWAY_PROFILES_DIR || path.join(getHomeDir(), '.agy-profiles'); }
 const TOKEN_REL = '.gemini/antigravity-cli/antigravity-oauth-token';
 const DASHBOARD = process.env.GATEWAY_DASHBOARD_URL || 'http://172.17.0.1:8090';
 const EFFORT_ORDER = ['low', 'medium', 'high', 'xhigh'];
-const DATA_DIR = process.env.GATEWAY_DATA_DIR || path.join(HOME, '.gemini/api-gateway');
+const DATA_DIR = process.env.GATEWAY_DATA_DIR || path.join(getHomeDir(), '.gemini/api-gateway');
 const REGISTRY_CACHE_FILE = path.join(DATA_DIR, 'registry-cache.json');
 
 // ── แม่แบบโมเดล (เขียนมือ) — เป็นแค่ "ค่าเริ่มต้น/คำอธิบาย/ลำดับ fallback" ──
@@ -309,13 +309,15 @@ function visibleModels(key) {
 
 // ── accounts ────────────────────────────────────────────
 function listAgyAccounts() {
-    const accounts = [{ id: 'g1', label: 'Google#1', home: HOME }];
+    const homeDir = getHomeDir();
+    const profilesDir = getProfilesDir();
+    const accounts = [{ id: 'g1', label: 'Google#1', home: homeDir }];
     try {
-        const dirs = fs.readdirSync(PROFILES_DIR, { withFileTypes: true })
+        const dirs = fs.readdirSync(profilesDir, { withFileTypes: true })
             .filter((d) => d.isDirectory() && !d.name.startsWith('.')).map((d) => d.name).sort();
         for (const name of dirs) {
             const n = accounts.length + 1;
-            accounts.push({ id: `g${n}`, label: `Google#${n}`, home: path.join(PROFILES_DIR, name), profile: name });
+            accounts.push({ id: `g${n}`, label: `Google#${n}`, home: path.join(profilesDir, name), profile: name });
         }
     } catch (_) { /* no profiles */ }
     return accounts.map((a) => ({ ...a, tokenFile: path.join(a.home, TOKEN_REL), ready: fs.existsSync(path.join(a.home, TOKEN_REL)) }));

@@ -4,8 +4,19 @@ const assert = require('node:assert');
 const os = require('os');
 const path = require('path');
 const fs = require('fs');
-process.env.GATEWAY_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'gw-test-'));
+const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'gw-test-'));
+const tmpHome = path.join(tmpRoot, 'home');
+const tmpProfiles = path.join(tmpHome, '.agy-profiles');
+fs.mkdirSync(path.join(tmpHome, '.gemini/antigravity-cli'), { recursive: true });
+fs.writeFileSync(path.join(tmpHome, '.gemini/antigravity-cli/antigravity-oauth-token'), 'mock-g1-token');
+fs.mkdirSync(path.join(tmpProfiles, 'acc2/.gemini/antigravity-cli'), { recursive: true });
+fs.writeFileSync(path.join(tmpProfiles, 'acc2/.gemini/antigravity-cli/antigravity-oauth-token'), 'mock-g2-token');
+process.env.GATEWAY_HOME = tmpHome;
+process.env.GATEWAY_PROFILES_DIR = tmpProfiles;
+process.env.GATEWAY_DATA_DIR = path.join(tmpRoot, 'data');
 process.env.GATEWAY_DASHBOARD_URL = 'http://127.0.0.1:1';
+delete process.env.DEEPSEEK_API_KEY;
+test.after(() => fs.rmSync(tmpRoot, { recursive: true, force: true }));
 const catalog = require('../lib/catalog');
 const engines = require('../lib/engines');
 const store = require('../lib/store');
@@ -200,9 +211,13 @@ test('catalog: offline model, per-account availability and key policy', () => {
     const built = registryLib.buildModels({ baseModels: catalog.BASE_MODELS, baseInfo: {}, registry: reg });
     const t = built.models['gemini-neon'].targets[0];
     const quota = { agy: { g1: { ok: true, pools: { gemini: 90 } }, g2: { ok: true, pools: { gemini: 90 } } }, claudePro: 50, deepseekUsd: 5 };
+    const accounts = catalog.listAgyAccounts();
+    assert.deepStrictEqual(accounts.map((a) => [a.id, a.ready]), [['g1', true], ['g2', true]]);
+    assert.ok(accounts.every((a) => a.home.startsWith(tmpHome)));
     const r = catalog.expandTarget('gemini-neon', t, { quota, reservePct: 0, maxEffort: 'low', minBalanceUsd: 1 });
     assert.ok(r.usable.every((u) => u.account !== 'g1')); // g1 ไม่มีโมเดลนี้ตาม registry
     assert.strictEqual(r.usable.length, 1);
+    assert.strictEqual(r.usable[0].account, 'g2');
     assert.strictEqual(r.usable[0].model, 'gemini-4-neon-low');
     // key ที่ระบุเฉพาะรุ่น ห้ามขยาย auto ไปทุกรุ่นเมื่อรุ่นนั้นออฟไลน์
     const savedFlash = catalog.MODELS['gemini-flash'];

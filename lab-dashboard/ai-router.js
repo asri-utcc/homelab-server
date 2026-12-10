@@ -638,10 +638,18 @@ function recordQuotaSnapshot(accountId, quotaData, now = Date.now()) {
         }
         const dropPct = maxPct - pct;
         if (!cfg.burnAlertEnabled || dropPct < cfg.burnAlertDropPct) return;
-        const lastAlert = burnAlertLastAt.get(key) || 0;
-        if (now - lastAlert < windowMs) return;
+        // กันแจ้งเตือนมั่ว: ต้องลดจริงและค้างอยู่ (ไม่ใช่ค่ากระโดดชั่วคราว) — snapshot ก่อนหน้าต้องต่ำใกล้เคียงกันและห่างกัน ≥ 2 นาที
+        const prev = list.length >= 2 ? list[list.length - 2] : null;
+        const lowSince = list.filter((s) => s.pct <= pct + 3).map((s) => s.ts);
+        if (!prev || prev.pct > pct + 3 || (now - Math.min(...lowSince)) < 120000) return;
+        // กัน spam: dedupe ตาม label+pool+window (ข้ามบัญชีที่ใช้ pool ร่วมกัน) และ cooldown อย่างน้อย 3 ชม.
+        const dedupeKey = `${accLabel}:${poolId}:${winName}`;
+        const cooldownMs = Math.max(windowMs, 3 * 3600 * 1000);
+        const lastAlert = Math.max(burnAlertLastAt.get(key) || 0, burnAlertLastAt.get(dedupeKey) || 0);
+        if (now - lastAlert < cooldownMs) return;
 
         burnAlertLastAt.set(key, now);
+        burnAlertLastAt.set(dedupeKey, now);
         logDecision({
             source: 'burn-alert',
             prompt: `${accLabel} ${poolId} (${winName})`,
@@ -650,9 +658,10 @@ function recordQuotaSnapshot(accountId, quotaData, now = Date.now()) {
             extra: { account: accountId, pool: poolId, window: winName, fromPct: maxPct, toPct: pct, dropPct, windowMin: cfg.burnAlertWindowMin }
         });
         const resetTxt = winObj.resetTime ? ` · รีเซ็ต ${winObj.resetTime}` : '';
-        const msg = `⚠️ <b>แจ้งเตือนโควตา AI ลดเร็วผิดปกติ</b>\n`
+        const msg = `⚠️ <b>โควตา AI ลดลงเร็ว (ยืนยันแล้ว)</b>\n`
             + `• บัญชี: <b>${accLabel}</b> · กลุ่ม <b>${poolName || poolId}</b> (${winName})\n`
-            + `• ลดลง: <b>-${dropPct}%</b> ภายใน ${cfg.burnAlertWindowMin} นาที (${maxPct}% → <b>${pct}%</b>)${resetTxt}`;
+            + `• ลดลง: <b>-${dropPct}%</b> ภายใน ${cfg.burnAlertWindowMin} นาที (${maxPct}% → <b>${pct}%</b>)${resetTxt}`
+            + `\n<i>แจ้งซ้ำไม่เกินทุก 3 ชม. ต่อกลุ่ม</i>`;
         sendBurnRateTelegram(msg);
     };
 

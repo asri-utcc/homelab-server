@@ -1839,6 +1839,102 @@
         "transition": "fade",
         "promptHints": "เล่าเรื่องสไตล์ ไดโอรามาเล่าเรื่อง (Diorama Explainer) แบบคลิปอธิบายเชิงสารคดีสั้น: เปิดด้วยคำถามชวนสงสัย → 'มาเล่าตั้งแต่ต้น' → เล่าเหตุการณ์ทีละช็อตโดยให้วัตถุ 3D จิ๋วเปลี่ยนรูปตามเรื่อง (ประกอบ รื้อ ต่อเติม โปร่งใส วัดระยะ) → เฉลยจุดหักมุม → ข้อควรรู้/กฎ → ชวนแชร์ ซับไตเติลท่อนสั้น 1 ท่อน 1 คำไฮไลต์"
       }
+    },
+    "look-48": {
+      "id": "look-48",
+      "num": 48,
+      "enName": "Silhouette Story",
+      "thName": "เรื่องเล่าตัวละครเงา",
+      "category": "เรื่องเล่าตัวละครเงา",
+      "summary": "คนเงาไร้หน้าหัวกลมขายาวเดินจริงในซอยเวกเตอร์โทนทองยามเย็น กล้องเงยขึ้นฟ้าโชว์หะดีษ แล้วก้มกลับลงสรุปบทเรียน",
+      "bespoke": true,
+      "bespokeNote": "สไตล์ทำมือ (bespoke) — ไม่ได้เรนเดอร์ผ่านโรงงานอัตโนมัติ สั่งผ่านแชทแล้วคัดลอกโปรเจกต์ต้นแบบ ดูรายละเอียดใน references/silhouette-story.md",
+      "refFile": "silhouette-story.md",
+      "tokens": {
+        "family": "flat-cartoon",
+        "palette": {
+          "bg": "#1D130F",
+          "bgSecondary": "#3D2B23",
+          "fg": "#F7DFBA",
+          "muted": "#D9A679",
+          "accent": "#F5C76B",
+          "accent2": "#2F8A80",
+          "cardBg": "#3D2B23",
+          "border": "#E2B553"
+        },
+        "subtitle": {
+          "mode": "minimal",
+          "accentColor": "#F5C76B",
+          "theme": "dark"
+        },
+        "typography": {
+          "fontFamily": "Noto Sans Thai, Kanit, sans-serif",
+          "titleWeight": 700,
+          "subtitleStyle": "minimal"
+        },
+        "motion": {
+          "springDamping": 16,
+          "springStiffness": 150,
+          "transitionType": "fade",
+          "parallaxStrength": 0.5,
+          "glowIntensity": 0.1
+        },
+        "background": {
+          "pattern": "gradient",
+          "vignette": 0.35,
+          "grain": 0.08
+        },
+        "transition": "fade",
+        "promptHints": "เล่าเรื่องสั้นสไตล์ตัวละครเงาไร้หน้าเดินในซอยเวกเตอร์โทนทองยามเย็น ซับขาวกลางจอ คำสำคัญสีทอง แล้วเงยขึ้นฟ้าแสดงหะดีษ/ข้อคิด ก่อนก้มลงสรุปบทเรียน (ทำมือผ่าน src/components/silhouette)"
+      }
+    },
+    "look-49": {
+      "id": "look-49",
+      "num": 49,
+      "enName": "Paper Parable",
+      "thName": "นิทานอุปมากระดาษวินเทจ",
+      "category": "นิทานอุปมาภาพแบน",
+      "summary": "ภาพเวกเตอร์แบนโทนโปสเตอร์วินเทจบนกระดาษ ชายคนเดียวในฉากอุปมาที่เปลี่ยนไปทุกประโยค (ฝน/เมล็ด/ทะเล/ตึก) ซับสั้นกลางบน แล้วตัดเข้าโองการ/หะดีษบนฟ้าทอง",
+      "bespoke": true,
+      "bespokeNote": "สไตล์ทำมือ (bespoke) — ไม่ได้เรนเดอร์ผ่านโรงงานอัตโนมัติ สั่งผ่านแชทแล้วคัดลอกโปรเจกต์ต้นแบบ ดูรายละเอียดใน references/paper-parable.md",
+      "refFile": "paper-parable.md",
+      "tokens": {
+        "family": "flat-cartoon",
+        "palette": {
+          "bg": "#EFE6D4",
+          "bgSecondary": "#DCD0BA",
+          "fg": "#3A2E24",
+          "muted": "#6F5A45",
+          "accent": "#E2B97E",
+          "accent2": "#3F7E99",
+          "cardBg": "#FFFDF6",
+          "border": "#8C5D38"
+        },
+        "subtitle": {
+          "mode": "minimal",
+          "accentColor": "#FFE2A6",
+          "theme": "light"
+        },
+        "typography": {
+          "fontFamily": "Noto Sans Thai, Kanit, sans-serif",
+          "titleWeight": 700,
+          "subtitleStyle": "minimal"
+        },
+        "motion": {
+          "springDamping": 18,
+          "springStiffness": 130,
+          "transitionType": "fade",
+          "parallaxStrength": 0.3,
+          "glowIntensity": 0
+        },
+        "background": {
+          "pattern": "paper",
+          "vignette": 0.3,
+          "grain": 0.075
+        },
+        "transition": "fade",
+        "promptHints": "เล่าข้อคิดด้วยอุปมาภาพแบนวินเทจบนกระดาษ ตัวละครคนเดียวไร้หน้า 1 วลี = 1 ภาพอุปมา ซับขาวหนา 1-2 บรรทัดกลางบน คำเน้นสีทองอ่อน แล้วตัดเข้าโองการ/หะดีษบนฟ้าทอง (ทำมือผ่าน src/components/parable)"
+      }
     }
   }
 }

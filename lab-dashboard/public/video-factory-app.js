@@ -813,6 +813,7 @@
               <div style="width:55%;height:7px;border-radius:4px;background:${esc(pal[2] || '#38bdf8')};"></div>
               <div style="font-size:10px;color:${esc(pal[4] || pal[3] || '#eef2f7')};opacity:0.85;">${esc(s.enName)}</div>
             </div>
+            ${s.bespoke ? `<span class="style-bespoke-badge" title="${esc(s.bespokeNote || 'สไตล์ทำมือ')}">ทำมือ</span>` : ''}
             <span class="style-zoom-btn" data-zoom-sid="${esc(s.id)}" title="ดูภาพใหญ่">⤢</span>
             <span class="style-fav-btn" data-fav-sid="${esc(s.id)}" title="ติดดาว">${isFav ? '⭐' : '☆'}</span>
             <div class="style-card-overlay">
@@ -2033,7 +2034,8 @@
     $('modal-style-title').textContent = s.thName || s.id;
     $('modal-style-en').textContent = `${s.enName || s.id} · ${s.id}`;
     $('modal-style-cat').textContent = s.category || 'ทั่วไป';
-    $('modal-style-desc').textContent = s.summary || '';
+    $('modal-style-desc').textContent = [s.summary, s.bespokeNote ? `⚠️ ${s.bespokeNote}` : ''].filter(Boolean).join('\n\n');
+    $('modal-style-desc').style.whiteSpace = 'pre-line';
 
     const artWrap = $('modal-style-art-wrap');
     const artImg = $('modal-style-art');

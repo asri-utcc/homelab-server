@@ -344,6 +344,11 @@ async function main() {
 
   for (const st of targets) {
     const finalPath = path.join(OUT_DIR, `${st.id}.jpg`);
+    // bespoke styles (look-48/49) use a frame from a real clip, not a StudioEngine render
+    if (st.bespoke && fs.existsSync(finalPath)) {
+      skipped.push(st.id);
+      continue;
+    }
     if (!opts.force && fs.existsSync(finalPath)) {
       const stat = fs.statSync(finalPath);
       if (stat.size > 0) {

@@ -635,6 +635,10 @@ window.BrightSpeakApp = (function () {
     document.getElementById('adm-tts-provider').value = s.ttsProvider;
     document.getElementById('adm-avatar-provider').value = s.avatarProvider;
     document.getElementById('adm-camera-mode').value = s.cameraMode;
+    document.getElementById('adm-live-video-sec').value = s.liveVideoIntervalSec ?? 4;
+    document.getElementById('adm-comp-trigger').value = s.compressionTriggerTokens ?? 16000;
+    document.getElementById('adm-comp-target').value = s.compressionTargetTokens ?? 8000;
+    document.getElementById('adm-ctx-compression').checked = s.contextCompressionEnabled !== false;
     document.getElementById('adm-grace-min').value = s.punctualityGraceMin;
     document.getElementById('adm-budget-cap').value = s.monthlyBudgetCapThb;
     document.getElementById('adm-monthly-target').value = s.defaultMonthlyTarget;
@@ -642,13 +646,22 @@ window.BrightSpeakApp = (function () {
     document.getElementById('adm-simli-status').textContent = s.hasSimliKey ? '(✅ ตั้งค่าแล้ว)' : '(ยังไม่ได้ใส่)';
     document.getElementById('adm-gemini-status').textContent = s.hasGeminiKey ? '(✅ พร้อมใช้)' : '(ยังไม่ได้ใส่)';
     document.getElementById('adm-month-cost').textContent = `฿${data.benchmark.monthCostThb}`;
+    const tokEl = document.getElementById('adm-month-tokens');
+    if (tokEl) {
+      const fmtK = (n) => n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n || 0);
+      tokEl.textContent = `${fmtK(data.benchmark.monthInputTokens)} in / ${fmtK(data.benchmark.monthOutputTokens)} out`;
+    }
+    const liveMinEl = document.getElementById('adm-month-live-min');
+    if (liveMinEl) {
+      liveMinEl.textContent = `${((Number(data.benchmark.monthLiveDurationSec) || 0) / 60).toFixed(1)} นาที (฿${data.benchmark.monthLiveCostThb || '0.00'})`;
+    }
 
     // Populate family dropdown for adding student
     const famSel = document.getElementById('new-stu-family');
     famSel.innerHTML = data.families.map((f) => `<option value="${f.id}">${f.name} (${f.family_code})</option>`).join('');
 
-    // Render Benchmark Table
-    renderBenchmark(data.benchmark.byMode);
+    // Render Benchmark Table & Recent Exact Token Sessions
+    renderBenchmark(data.benchmark.byMode, data.benchmark.recent);
 
     // Render Object Bank & Video Factory Lesson Studio
     const statsEl = document.getElementById('adm-content-stats');
@@ -762,6 +775,10 @@ window.BrightSpeakApp = (function () {
         ttsProvider: document.getElementById('adm-tts-provider').value,
         avatarProvider: document.getElementById('adm-avatar-provider').value,
         cameraMode: document.getElementById('adm-camera-mode').value,
+        liveVideoIntervalSec: Number(document.getElementById('adm-live-video-sec').value) || 4,
+        contextCompressionEnabled: document.getElementById('adm-ctx-compression').checked,
+        compressionTriggerTokens: Number(document.getElementById('adm-comp-trigger').value) || 16000,
+        compressionTargetTokens: Number(document.getElementById('adm-comp-target').value) || 8000,
         punctualityGraceMin: Number(document.getElementById('adm-grace-min').value),
         monthlyBudgetCapThb: Number(document.getElementById('adm-budget-cap').value),
         defaultMonthlyTarget: Number(document.getElementById('adm-monthly-target').value),
@@ -823,21 +840,55 @@ window.BrightSpeakApp = (function () {
     };
   }
 
-  function renderBenchmark(rows) {
+  function renderBenchmark(rows, recent = []) {
     const box = document.getElementById('adm-benchmark-results');
+    const fmtTok = (n) => (Number(n) >= 1000 ? `${(Number(n) / 1000).toFixed(1)}k` : String(Number(n) || 0));
     if (!rows || !rows.length) {
       box.innerHTML = '<p class="muted text-sm">ยังไม่มีสถิติ — กดปุ่ม "ทดสอบเทียบความเร็วตอนนี้" เพื่อวัดดีเลย์จริงของ Gateway Hydrogen vs Direct Gemini ได้เลยค่ะ!</p>';
-      return;
+    } else {
+      box.innerHTML = rows.map((r) => {
+        const tokPart = (Number(r.input_tokens) || Number(r.output_tokens))
+          ? ` · 🪙 ${fmtTok(r.input_tokens)} in / ${fmtTok(r.output_tokens)} out`
+          : '';
+        const durPart = Number(r.total_duration_sec) > 0
+          ? ` · ⏱️ ${(Number(r.total_duration_sec) / 60).toFixed(1)} นาที`
+          : '';
+        const ttftTxt = r.avg_ttft_ms ? `${(r.avg_ttft_ms / 1000).toFixed(2)}s` : '—';
+        return `
+          <div class="booking-item">
+            <div>
+              <b>${r.engine_mode}</b> (${r.brain_provider} + ${r.tts_provider})
+              <div class="muted text-sm">${r.turns} เทิร์น · TTFT ${ttftTxt}${durPart}${tokPart}</div>
+            </div>
+            <span class="status-chip">฿${Number(r.total_cost_thb || 0).toFixed(2)}</span>
+          </div>
+        `;
+      }).join('');
     }
-    box.innerHTML = rows.map((r) => `
-      <div class="booking-item">
-        <div>
-          <b>${r.engine_mode}</b> (${r.brain_provider} + ${r.tts_provider})
-          <div class="muted text-sm">${r.turns} รอบ · เฉลี่ย TTFT ${(r.avg_ttft_ms / 1000).toFixed(2)}s · รวม ${(r.avg_total_ms / 1000).toFixed(2)}s</div>
-        </div>
-        <span class="status-chip">฿${r.total_cost_thb}</span>
-      </div>
-    `).join('');
+
+    const recBox = document.getElementById('adm-recent-telemetry');
+    if (recBox) {
+      const liveRows = (recent || []).filter((x) => String(x.brain_provider || '').startsWith('gemini-live') || (Number(x.input_tokens) > 0)).slice(0, 6);
+      recBox.innerHTML = liveRows.length
+        ? `<div class="text-sm mt-xs" style="font-weight:700">🧾 บันทึกมิเตอร์โทเค็นจริงล่าสุด:</div>` + liveRows.map((x) => {
+          let details = {};
+          try { details = JSON.parse(x.token_details_json || '{}'); } catch (_) {}
+          const dt = new Date(x.updated_at || x.created_at).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+          const comp = details.compressionEnabled ? ' · 🗜️ประหยัดบริบท' : '';
+          const peak = details.peakContextTokens ? ` · peak ctx ${fmtTok(details.peakContextTokens)}` : '';
+          const dur = Number(x.duration_sec) > 0 ? `${Math.round(x.duration_sec)}s` : `${((Number(x.total_ms) || 0) / 1000).toFixed(1)}s`;
+          return `
+            <div class="booking-item">
+              <div class="text-sm">
+                <b>${dt} · ${x.brain_provider}</b> (${x.turns_count || 1} เทิร์น · ${dur}${comp})
+                <div class="muted">🪙 ${fmtTok(x.input_tokens)} in / ${fmtTok(x.output_tokens)} out${peak}</div>
+              </div>
+              <span class="status-chip completed">฿${Number(x.cost_thb || 0).toFixed(3)}</span>
+            </div>
+          `;
+        }).join('')
+        : '';
+    }
   }
 
   async function bootSession() {

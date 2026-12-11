@@ -32,6 +32,151 @@ window.BrightSpeakLive = (function () {
   let lastSendAt = 0;
   let speakingCheckTimer = null;
 
+  // Real-time Gemini Live token & cost meter state (from authoritative msg.usageMetadata)
+  let usageState = null;
+
+  function createFreshUsageState(liveCfg) {
+    return {
+      sessionKey: (liveCfg && liveCfg.liveSessionKey) || `live_${Date.now().toString(36)}`,
+      modelName: (liveCfg && (liveCfg.modelName || liveCfg.model)) ? String(liveCfg.modelName || liveCfg.model).replace(/^models\//, '') : 'gemini-3.1-flash-live-preview',
+      usdToThb: Number(liveCfg && liveCfg.usdToThb) || 34.5,
+      compressionEnabled: Boolean(liveCfg && liveCfg.contextWindowCompression),
+      compressionTriggerTokens: (liveCfg && liveCfg.contextWindowCompression && liveCfg.contextWindowCompression.triggerTokens) || 0,
+      compressionTargetTokens: (liveCfg && liveCfg.contextWindowCompression && liveCfg.contextWindowCompression.targetTokens) || 0,
+      startedAt: Date.now(),
+      turnsCount: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      cachedTokens: 0,
+      totalTokens: 0,
+      lastContextTokens: 0,
+      peakContextTokens: 0,
+      videoFramesSent: 0,
+      ttftSumMs: 0,
+      ttftCount: 0,
+      costUsd: 0,
+      costThb: 0,
+      tokenDetails: {
+        inputTextTokens: 0,
+        inputAudioTokens: 0,
+        inputImageTokens: 0,
+        inputVideoTokens: 0,
+        cachedTextTokens: 0,
+        cachedAudioTokens: 0,
+        cachedImageTokens: 0,
+        cachedVideoTokens: 0,
+        outputTextTokens: 0,
+        outputAudioTokens: 0,
+        thoughtsTokens: 0
+      }
+    };
+  }
+
+  function recomputeUsageCost() {
+    if (!usageState) return;
+    const d = usageState.tokenDetails;
+    const is31 = /3\.1|3\.8|4-live/i.test(usageState.modelName || '');
+    const r = is31
+      ? { inText: 0.75, inAudio: 3.00, inVideo: 1.00, outText: 4.50, outAudio: 12.00 }
+      : { inText: 0.50, inAudio: 3.00, inVideo: 1.00, outText: 2.00, outAudio: 12.00 };
+
+    const inVideo = d.inputImageTokens + d.inputVideoTokens;
+    const cachedVideo = d.cachedImageTokens + d.cachedVideoTokens;
+    const billInText = Math.max(0, d.inputTextTokens - d.cachedTextTokens);
+    const billInAudio = Math.max(0, d.inputAudioTokens - d.cachedAudioTokens);
+    const billInVideo = Math.max(0, inVideo - cachedVideo);
+    const outText = d.outputTextTokens + d.thoughtsTokens;
+
+    const usd = (
+      billInText * r.inText +
+      billInAudio * r.inAudio +
+      billInVideo * r.inVideo +
+      d.cachedTextTokens * (r.inText * 0.25) +
+      d.cachedAudioTokens * (r.inAudio * 0.25) +
+      cachedVideo * (r.inVideo * 0.25) +
+      outText * r.outText +
+      d.outputAudioTokens * r.outAudio
+    ) / 1e6;
+
+    usageState.costUsd = Number(usd.toFixed(6));
+    usageState.costThb = Number((usd * usageState.usdToThb).toFixed(4));
+  }
+
+  function recordUsageMetadata(um) {
+    if (!um || !usageState) return;
+    const d = usageState.tokenDetails;
+    const pTok = Math.max(0, Number(um.promptTokenCount) || 0);
+    const rTok = Math.max(0, Number(um.responseTokenCount ?? um.candidatesTokenCount) || 0);
+    const thTok = Math.max(0, Number(um.thoughtsTokenCount) || 0);
+    const cTok = Math.max(0, Number(um.cachedContentTokenCount) || 0);
+
+    usageState.turnsCount += 1;
+    usageState.inputTokens += pTok;
+    usageState.outputTokens += rTok + thTok;
+    usageState.cachedTokens += cTok;
+    usageState.totalTokens += pTok + rTok + thTok;
+    usageState.lastContextTokens = pTok;
+    if (pTok > usageState.peakContextTokens) usageState.peakContextTokens = pTok;
+
+    // Input modality breakdown
+    let pDetailSum = 0;
+    const pDetails = Array.isArray(um.promptTokensDetails) ? um.promptTokensDetails : [];
+    for (const item of pDetails) {
+      const m = String(item.modality || '').toUpperCase();
+      const cnt = Math.max(0, Number(item.tokenCount) || 0);
+      pDetailSum += cnt;
+      if (m === 'AUDIO') d.inputAudioTokens += cnt;
+      else if (m === 'IMAGE') d.inputImageTokens += cnt;
+      else if (m === 'VIDEO') d.inputVideoTokens += cnt;
+      else d.inputTextTokens += cnt;
+    }
+    if (pTok > pDetailSum) d.inputTextTokens += (pTok - pDetailSum);
+
+    // Cached modality breakdown
+    let cDetailSum = 0;
+    const cDetails = Array.isArray(um.cacheTokensDetails) ? um.cacheTokensDetails : [];
+    for (const item of cDetails) {
+      const m = String(item.modality || '').toUpperCase();
+      const cnt = Math.max(0, Number(item.tokenCount) || 0);
+      cDetailSum += cnt;
+      if (m === 'AUDIO') d.cachedAudioTokens += cnt;
+      else if (m === 'IMAGE') d.cachedImageTokens += cnt;
+      else if (m === 'VIDEO') d.cachedVideoTokens += cnt;
+      else d.cachedTextTokens += cnt;
+    }
+    if (cTok > cDetailSum) d.cachedTextTokens += (cTok - cDetailSum);
+
+    // Output modality breakdown
+    let rDetailSum = 0;
+    const rDetails = Array.isArray(um.responseTokensDetails || um.candidatesTokensDetails)
+      ? (um.responseTokensDetails || um.candidatesTokensDetails)
+      : [];
+    for (const item of rDetails) {
+      const m = String(item.modality || '').toUpperCase();
+      const cnt = Math.max(0, Number(item.tokenCount) || 0);
+      rDetailSum += cnt;
+      if (m === 'AUDIO') d.outputAudioTokens += cnt;
+      else d.outputTextTokens += cnt;
+    }
+    if (rTok > rDetailSum) d.outputAudioTokens += (rTok - rDetailSum);
+    d.thoughtsTokens += thTok;
+
+    recomputeUsageCost();
+    callbacks.onUsage(getUsageStats());
+  }
+
+  function getUsageStats() {
+    if (!usageState) return null;
+    const durationSec = Number(((Date.now() - usageState.startedAt) / 1000).toFixed(1));
+    const avgTtftMs = usageState.ttftCount > 0 ? Math.round(usageState.ttftSumMs / usageState.ttftCount) : 0;
+    return {
+      ...usageState,
+      tokenDetails: { ...usageState.tokenDetails },
+      durationSec,
+      avgTtftMs
+    };
+  }
+
   let callbacks = {
     onStatus: () => {},
     onTeacherText: () => {},
@@ -39,6 +184,7 @@ window.BrightSpeakLive = (function () {
     onSpeakingChange: () => {},
     onAudioChunk: () => {},
     onAudioStateChange: () => {},
+    onUsage: () => {},
     onToolCall: async () => ({ ok: true }),
     onDisconnect: () => {}
   };
@@ -322,20 +468,23 @@ window.BrightSpeakLive = (function () {
     if (micGainZero) { try { micGainZero.disconnect(); } catch (_) {} micGainZero = null; }
   }
 
-  function startVideoStream(captureFrameFn, intervalMs = 1100) {
+  function startVideoStream(captureFrameFn, intervalMs = 4000) {
     stopVideoStream();
     if (typeof captureFrameFn !== 'function') return;
+    const safeInterval = Math.max(1000, Math.min(15000, Number(intervalMs) || 4000));
     videoTimer = setInterval(() => {
       if (!ws || ws.readyState !== 1 || !liveReady) return;
+      if (typeof document !== 'undefined' && document.hidden) return;
       const frame = captureFrameFn(0.45);
       if (!frame) return;
       const data = frame.replace(/^data:image\/jpeg;base64,/, '');
+      if (usageState) usageState.videoFramesSent += 1;
       if (isGemini31) {
         ws.send(JSON.stringify({ realtimeInput: { video: { mimeType: 'image/jpeg', data } } }));
       } else {
         ws.send(JSON.stringify({ realtimeInput: { mediaChunks: [{ mimeType: 'image/jpeg', data }] } }));
       }
-    }, intervalMs);
+    }, safeInterval);
   }
 
   function stopVideoStream() {
@@ -363,11 +512,16 @@ window.BrightSpeakLive = (function () {
     micMuted = Boolean(muted);
   }
 
-  function connect(liveCfg, { mediaStream = null, captureFrameFn = null, cameraMode = 'full-1fps' } = {}) {
+  function connect(liveCfg, { mediaStream = null, captureFrameFn = null, cameraMode = 'full-1fps', _retryWithoutCompression = false } = {}) {
     disconnect();
     unlockAudio();
     isGemini31 = Boolean(liveCfg.isGemini31);
     micMuted = false;
+    const useCompression = Boolean(liveCfg.contextWindowCompression && !_retryWithoutCompression);
+    usageState = createFreshUsageState({
+      ...liveCfg,
+      contextWindowCompression: useCompression ? liveCfg.contextWindowCompression : null
+    });
 
     return new Promise((resolve) => {
       let settled = false;
@@ -404,6 +558,14 @@ window.BrightSpeakLive = (function () {
           inputAudioTranscription: {},
           systemInstruction: { parts: [{ text: liveCfg.liveSystemPrompt }] }
         };
+        if (useCompression) {
+          const trig = Number(liveCfg.contextWindowCompression.triggerTokens) || 16000;
+          const targ = Number(liveCfg.contextWindowCompression.targetTokens) || 8000;
+          setupPayload.contextWindowCompression = {
+            triggerTokens: String(trig),
+            slidingWindow: { targetTokens: String(targ) }
+          };
+        }
         if (Array.isArray(liveCfg.liveTools) && liveCfg.liveTools.length) {
           setupPayload.tools = liveCfg.liveTools;
         }
@@ -416,13 +578,19 @@ window.BrightSpeakLive = (function () {
         let msg;
         try { msg = JSON.parse(raw); } catch (_) { return; }
 
+        if (msg.usageMetadata) {
+          recordUsageMetadata(msg.usageMetadata);
+        }
+
         if (msg.setupComplete) {
           clearTimeout(timeout);
           liveReady = true;
-          callbacks.onStatus('⚡ Gemini Live สด (คุมกระดานได้!)');
+          const compTag = useCompression ? ' · ประหยัดบริบท' : '';
+          callbacks.onStatus(`⚡ Gemini Live สด${compTag}`);
           if (mediaStream) startMicStream(mediaStream);
-          if (cameraMode === 'full-1fps' && captureFrameFn) startVideoStream(captureFrameFn, 1100);
-          else if (cameraMode === 'snapshot' && captureFrameFn) startVideoStream(captureFrameFn, 4500);
+          const videoMs = Number(liveCfg.videoIntervalMs) || 4000;
+          if (cameraMode === 'full-1fps' && captureFrameFn) startVideoStream(captureFrameFn, videoMs);
+          else if (cameraMode === 'snapshot' && captureFrameFn) startVideoStream(captureFrameFn, Math.max(6000, videoMs));
           finish(true);
           return;
         }
@@ -476,7 +644,14 @@ window.BrightSpeakLive = (function () {
                 firstChunkAt = performance.now();
                 const ms = Math.round(firstChunkAt - lastSendAt);
                 if (ms > 0 && ms < 15000) {
-                  callbacks.onStatus(`⚡ Live ${(ms / 1000).toFixed(2)}s · สด`);
+                  if (usageState) {
+                    usageState.ttftSumMs += ms;
+                    usageState.ttftCount += 1;
+                  }
+                  const costTag = usageState && usageState.totalTokens > 0
+                    ? ` · ฿${usageState.costThb.toFixed(2)} (${(usageState.totalTokens / 1000).toFixed(1)}k tok)`
+                    : '';
+                  callbacks.onStatus(`⚡ ${(ms / 1000).toFixed(2)}s${costTag}`);
                 }
               }
               const rateMatch = /rate=(\d+)/.exec(part.inlineData.mimeType || '');
@@ -511,6 +686,11 @@ window.BrightSpeakLive = (function () {
         liveReady = false;
         stopMicStream();
         stopVideoStream();
+        if (!wasReady && useCompression && !_retryWithoutCompression) {
+          // Graceful fallback if API rejects compression field
+          connect(liveCfg, { mediaStream, captureFrameFn, cameraMode, _retryWithoutCompression: true }).then(finish);
+          return;
+        }
         if (!settled) finish(false);
         if (wasReady) callbacks.onDisconnect(e.code, e.reason);
       };
@@ -519,6 +699,8 @@ window.BrightSpeakLive = (function () {
 
   function disconnect() {
     liveReady = false;
+    curOutputTranscript = '';
+    curInputTranscript = '';
     stopMicStream();
     stopVideoStream();
     stopPlayback();
@@ -541,6 +723,7 @@ window.BrightSpeakLive = (function () {
     sendTextCue,
     setMicMuted,
     isMicMuted: () => micMuted,
-    isLiveConnected: () => liveReady && ws && ws.readyState === 1
+    isLiveConnected: () => liveReady && ws && ws.readyState === 1,
+    getUsageStats
   };
 })();

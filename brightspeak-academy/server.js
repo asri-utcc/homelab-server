@@ -711,6 +711,10 @@ function createServer(conn = dbMod.openDb()) {
         const totalMs = Date.now() - turnStart;
         const totalCostThb = Number(((brainRes.costThb || 0) + (ttsRes.costThb || 0)).toFixed(4));
 
+        const turnInTok = (brainRes.inputTokens || 0) + (ttsRes.inputTokens || 0);
+        const turnOutTok = (brainRes.outputTokens || 0) + (ttsRes.outputTokens || 0);
+        const turnCachedTok = brainRes.cachedTokens || 0;
+
         aiEngine.recordTelemetry({
           bookingId: b.id, studentId: stu.id, familyId: stu.family_id,
           engineMode: modeOverride,
@@ -718,6 +722,11 @@ function createServer(conn = dbMod.openDb()) {
           ttsProvider: ttsRes.provider,
           avatarProvider: engineCfg.avatarProvider,
           cameraMode: snapshotBase64 ? 'snapshot' : engineCfg.cameraMode,
+          turnsCount: 1,
+          inputTokens: turnInTok,
+          outputTokens: turnOutTok,
+          cachedTokens: turnCachedTok,
+          tokenDetails: brainRes.tokenDetails || {},
           ttftMs: brainRes.ttftMs,
           totalMs,
           costThb: totalCostThb
@@ -848,13 +857,24 @@ function createServer(conn = dbMod.openDb()) {
         }];
 
         const liveModel = engineCfg.geminiLiveModel || 'gemini-3.1-flash-live-preview';
+        const videoIntervalSec = Math.max(1, Math.min(15, Number(engineCfg.liveVideoIntervalSec) || 4));
+        const compressionEnabled = engineCfg.contextCompressionEnabled !== false;
+        const triggerTokens = Math.max(4000, Math.min(100000, Number(engineCfg.compressionTriggerTokens) || 16000));
+        const targetTokens = Math.max(2000, Math.min(triggerTokens - 1000, Number(engineCfg.compressionTargetTokens) || 8000));
         return sendJson(res, 200, {
           ok: true,
           wsUrl: `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(apiKey)}`,
           model: liveModel.startsWith('models/') ? liveModel : `models/${liveModel}`,
+          modelName: liveModel.replace(/^models\//, ''),
+          liveSessionKey: `live_${b.id}_${Date.now().toString(36)}`,
           isGemini31: /3\.1|3\.8|4-live/i.test(liveModel),
           voiceName: teacher.voices.geminiLive,
           cameraMode: engineCfg.cameraMode,
+          videoIntervalMs: videoIntervalSec * 1000,
+          usdToThb: aiEngine.getUsdToThb(),
+          contextWindowCompression: compressionEnabled
+            ? { triggerTokens, targetTokens }
+            : null,
           liveSystemPrompt,
           liveTools
         });
@@ -879,19 +899,55 @@ function createServer(conn = dbMod.openDb()) {
         const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(b.student_id);
         assertStudentAccess(sess, stu);
         const body = await readJson(req);
+        const modelName = String(body.modelName || body.brainProvider || 'gemini-3.1-flash-live-preview').replace(/^models\//, '');
+        const tokenDetails = (body.tokenDetails && typeof body.tokenDetails === 'object') ? body.tokenDetails : {};
+        const inTok = Math.max(0, Math.round(Number(body.inputTokens) || 0));
+        const outTok = Math.max(0, Math.round(Number(body.outputTokens) || 0));
+        const cachedTok = Math.max(0, Math.round(Number(body.cachedTokens) || 0));
+
+        // Authoritative server-side cost calculation from exact Gemini usageMetadata tokens
+        const priced = aiEngine.calculateGeminiLiveCostThb({
+          ...tokenDetails,
+          inputTokens: inTok,
+          outputTokens: outTok
+        }, modelName);
+        const finalCostThb = (inTok > 0 || outTok > 0) ? priced.thb : (Number(body.costThb) || 0);
+
         aiEngine.recordTelemetry({
+          sessionKey: body.sessionKey || null,
           bookingId: b.id, studentId: stu.id, familyId: stu.family_id,
           engineMode: body.engineMode || 'gemini-live',
-          brainProvider: body.brainProvider || 'gemini-live',
-          ttsProvider: body.ttsProvider || 'gemini-live',
+          brainProvider: body.brainProvider || `gemini-live:${modelName}`,
+          ttsProvider: body.ttsProvider || 'gemini-live-audio',
           avatarProvider: body.avatarProvider || 'smart-2d',
           cameraMode: body.cameraMode || 'full-1fps',
+          turnsCount: Math.max(1, Math.round(Number(body.turnsCount) || 1)),
+          inputTokens: inTok,
+          outputTokens: outTok,
+          cachedTokens: cachedTok,
+          tokenDetails: {
+            ...tokenDetails,
+            compressionEnabled: Boolean(body.compressionEnabled),
+            lastContextTokens: Math.max(0, Math.round(Number(body.lastContextTokens) || 0)),
+            peakContextTokens: Math.max(0, Math.round(Number(body.peakContextTokens) || 0)),
+            videoFramesSent: Math.max(0, Math.round(Number(body.videoFramesSent) || 0)),
+            usdCost: priced.usd,
+            usdToThb: priced.fx
+          },
           ttftMs: body.ttftMs || 0,
           totalMs: body.totalMs || 0,
-          costThb: body.costThb || 0,
-          durationSec: body.durationSec || 0
+          costThb: finalCostThb,
+          durationSec: Number(body.durationSec) || 0
         }, conn);
-        return sendJson(res, 200, { ok: true });
+        const cfgNow = aiEngine.resolveEngineConfig(stu.id, stu.family_id, conn);
+        return sendJson(res, 200, {
+          ok: true,
+          costThb: finalCostThb,
+          costUsd: priced.usd,
+          spentMonthThb: Number(cfgNow.spentMonthThb.toFixed(2)),
+          monthlyBudgetCapThb: cfgNow.monthlyBudgetCapThb,
+          budgetFallbackActive: cfgNow.budgetFallbackActive
+        });
       }
 
       const clsDoneMatch = /^\/api\/classroom\/([^/]+)\/complete$/.exec(p);

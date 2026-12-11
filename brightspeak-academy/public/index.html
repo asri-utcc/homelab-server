@@ -522,12 +522,27 @@
                   </label>
                   <label class="lbl">กล้องหน้าเด็ก (Child Camera)
                     <select id="adm-camera-mode" class="inp">
-                      <option value="full-1fps">Full Video 1 fps (ใช้กับ Gemini Live)</option>
-                      <option value="snapshot">Snapshot Vision ทุก 8 วิ (ประหยัด)</option>
+                      <option value="full-1fps">AI Live Vision (ส่งภาพตามรอบวินาทีที่ตั้ง · แนะนำ 4 วิ)</option>
+                      <option value="snapshot">Snapshot Vision ทุก 8 วิ (ประหยัดพิเศษ)</option>
                       <option value="local">Local Mirror Only (0 ฿ / ส่วนตัวสูงสุด)</option>
                     </select>
                   </label>
                 </div>
+                <div class="grid-3 gap-sm">
+                  <label class="lbl">ส่งภาพ Live ทุก (วินาที)
+                    <input id="adm-live-video-sec" type="number" min="1" max="15" value="4" class="inp" />
+                  </label>
+                  <label class="lbl">เริ่มบีบอัดบริบทที่ (Tokens)
+                    <input id="adm-comp-trigger" type="number" min="4000" max="100000" step="2000" value="16000" class="inp" />
+                  </label>
+                  <label class="lbl">บีบลงเหลือ (Target Tokens)
+                    <input id="adm-comp-target" type="number" min="2000" max="60000" step="1000" value="8000" class="inp" />
+                  </label>
+                </div>
+                <label class="switch-row">
+                  <input id="adm-ctx-compression" type="checkbox" checked />
+                  <span>🗜️ เปิดตัวประหยัดบริบท Gemini Live (Sliding Window Compression · ลดค่า API คาบยาว 3–5 เท่า)</span>
+                </label>
                 <div class="grid-3 gap-sm">
                   <label class="lbl">รอเข้าเรียนได้ไม่เกิน (นาที · เกินครูออก)
                     <input id="adm-grace-min" type="number" min="5" max="60" value="30" class="inp" />
@@ -558,14 +573,19 @@
               </form>
             </div>
 
-            <!-- Live Latency & Cost Benchmark -->
+            <!-- Live Latency, Token Meter & Cost Benchmark -->
             <div class="card">
               <div class="row between center">
-                <h3>⚡ วัดดีเลย์ & ต้นทุนจริง (Live Benchmark)</h3>
+                <h3>⚡ มิเตอร์โทเค็นจริง & ต้นทุน API (Live Token Meter)</h3>
                 <button id="btn-run-benchmark" class="btn btn-primary btn-sm">▶ ทดสอบเทียบความเร็วตอนนี้</button>
               </div>
-              <p class="muted text-sm mt-xs">ยอดใช้จ่ายเดือนนี้: <b id="adm-month-cost">฿0.00</b></p>
+              <p class="muted text-sm mt-xs">
+                ยอดใช้จ่ายเดือนนี้: <b id="adm-month-cost">฿0.00</b>
+                · โทเค็นจริง: <b id="adm-month-tokens">0 in / 0 out</b>
+                · Live สะสม: <b id="adm-month-live-min">0.0 นาที</b>
+              </p>
               <div id="adm-benchmark-results" class="stack gap-xs mt-sm"></div>
+              <div id="adm-recent-telemetry" class="stack gap-xs mt-sm"></div>
             </div>
           </div>
 
@@ -641,10 +661,10 @@
   <div id="toast-root" class="toast-root"></div>
   <div id="confetti-root" class="confetti-root"></div>
 
-  <script src="avatar-rig.js?v=7"></script>
-  <script src="live-engine.js?v=6"></script>
-  <script src="games-ui.js?v=6"></script>
-  <script src="classroom.js?v=6"></script>
-  <script src="app.js?v=6"></script>
+  <script src="avatar-rig.js?v=8"></script>
+  <script src="live-engine.js?v=8"></script>
+  <script src="games-ui.js?v=8"></script>
+  <script src="classroom.js?v=8"></script>
+  <script src="app.js?v=8"></script>
 </body>
 </html>

@@ -10,6 +10,82 @@ const { getTeacher, getOutfit } = require('./teachers');
 const TTS_CACHE_DIR = path.join(DATA_DIR, 'tts');
 fs.mkdirSync(TTS_CACHE_DIR, { recursive: true });
 
+let cachedUsdToThb = null;
+let cachedUsdToThbAt = 0;
+
+function getUsdToThb() {
+  if (cachedUsdToThb && (Date.now() - cachedUsdToThbAt) < 300000) return cachedUsdToThb;
+  try {
+    const raw = fs.readFileSync('/home/dev/.gemini/gemini-credit.json', 'utf8');
+    const parsed = JSON.parse(raw);
+    const fx = Number(parsed.usdToThb);
+    if (fx > 20 && fx < 60) {
+      cachedUsdToThb = fx;
+      cachedUsdToThbAt = Date.now();
+      return fx;
+    }
+  } catch (_) { /* fallback */ }
+  cachedUsdToThb = 34.5;
+  cachedUsdToThbAt = Date.now();
+  return cachedUsdToThb;
+}
+
+/**
+ * Exact modality-aware cost calculation for Gemini Live API (Official Google AI Pricing):
+ * - gemini-3.1-flash-live-preview:
+ *   Input:  TEXT $0.75/1M | AUDIO $3.00/1M | IMAGE/VIDEO $1.00/1M
+ *   Output: TEXT/THOUGHTS $4.50/1M | AUDIO $12.00/1M
+ *   Cached input: 25% of base input rate (75% discount)
+ * - gemini-2.5-* live fallback:
+ *   Input:  TEXT $0.50/1M | AUDIO $3.00/1M | IMAGE/VIDEO $1.00/1M
+ *   Output: TEXT/THOUGHTS $2.00/1M | AUDIO $12.00/1M
+ */
+function calculateGeminiLiveCostThb(details = {}, model = 'gemini-3.1-flash-live-preview') {
+  const is31 = /3\.1|3\.8|4-live/i.test(String(model || ''));
+  const rates = is31
+    ? { inText: 0.75, inAudio: 3.00, inVideo: 1.00, outText: 4.50, outAudio: 12.00 }
+    : { inText: 0.50, inAudio: 3.00, inVideo: 1.00, outText: 2.00, outAudio: 12.00 };
+
+  const inText = Math.max(0, Number(details.inputTextTokens) || 0);
+  const inAudio = Math.max(0, Number(details.inputAudioTokens) || 0);
+  const inVideo = Math.max(0, (Number(details.inputImageTokens) || 0) + (Number(details.inputVideoTokens) || 0));
+  const cachedText = Math.max(0, Number(details.cachedTextTokens) || 0);
+  const cachedAudio = Math.max(0, Number(details.cachedAudioTokens) || 0);
+  const cachedVideo = Math.max(0, (Number(details.cachedImageTokens) || 0) + (Number(details.cachedVideoTokens) || 0));
+  const outText = Math.max(0, (Number(details.outputTextTokens) || 0) + (Number(details.thoughtsTokens) || 0));
+  const outAudio = Math.max(0, Number(details.outputAudioTokens) || 0);
+
+  // Non-cached portions (if cached tokens are tracked separately inside promptTokensDetails, subtract safely)
+  const billableInText = Math.max(0, inText - cachedText);
+  const billableInAudio = Math.max(0, inAudio - cachedAudio);
+  const billableInVideo = Math.max(0, inVideo - cachedVideo);
+
+  let usd = (
+    billableInText * rates.inText +
+    billableInAudio * rates.inAudio +
+    billableInVideo * rates.inVideo +
+    cachedText * (rates.inText * 0.25) +
+    cachedAudio * (rates.inAudio * 0.25) +
+    cachedVideo * (rates.inVideo * 0.25) +
+    outText * rates.outText +
+    outAudio * rates.outAudio
+  ) / 1e6;
+
+  // Fallback if caller supplied only aggregate inputTokens/outputTokens without modality split
+  if (usd === 0 && ((Number(details.inputTokens) || 0) > 0 || (Number(details.outputTokens) || 0) > 0)) {
+    const aggIn = Math.max(0, Number(details.inputTokens) || 0);
+    const aggOut = Math.max(0, Number(details.outputTokens) || 0);
+    usd = (aggIn * 1.50 + aggOut * 12.00) / 1e6;
+  }
+
+  const fx = getUsdToThb();
+  return {
+    usd: Number(usd.toFixed(6)),
+    thb: Number((usd * fx).toFixed(4)),
+    fx
+  };
+}
+
 function safeParseJson(text) {
   if (!text) return null;
   const cleaned = String(text).trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
@@ -37,6 +113,10 @@ function resolveEngineConfig(studentId = null, familyId = null, conn = getDb()) 
     ttsProvider: settings.ttsProvider,
     avatarProvider: settings.avatarProvider,
     cameraMode: settings.cameraMode,
+    liveVideoIntervalSec: Number(settings.liveVideoIntervalSec) || 4,
+    contextCompressionEnabled: settings.contextCompressionEnabled !== false,
+    compressionTriggerTokens: Number(settings.compressionTriggerTokens) || 16000,
+    compressionTargetTokens: Number(settings.compressionTargetTokens) || 8000,
     snapshotIntervalSec: settings.snapshotIntervalSec,
     pushToTalkDefault: settings.pushToTalkDefault
   };
@@ -172,8 +252,17 @@ async function callGeminiDirectBrain({ systemPrompt, history, userMessage, snaps
   const cand = data.candidates && data.candidates[0];
   const content = cand && cand.content && cand.content.parts ? cand.content.parts.map((p) => p.text || '').join('') : '';
   const usage = data.usageMetadata || {};
-  // Gemini 2.5 Flash pricing estimate (~$0.30/1M in, $2.50/1M out * 35 THB/USD)
-  const costThb = (((usage.promptTokenCount || 300) * 0.30 + (usage.candidatesTokenCount || 80) * 2.50) / 1e6) * 35;
+  const promptTok = Number(usage.promptTokenCount) || 0;
+  const candTok = Number(usage.candidatesTokenCount) || 0;
+  const cachedTok = Number(usage.cachedContentTokenCount) || 0;
+  const thoughtsTok = Number(usage.thoughtsTokenCount) || 0;
+  const fx = getUsdToThb();
+  // Gemini 2.5 Flash pricing (~$0.30/1M in, $0.03/1M cached in, $2.50/1M out incl. thinking)
+  const costThb = (
+    (Math.max(0, promptTok - cachedTok) * 0.30 +
+      cachedTok * 0.03 +
+      (candTok + thoughtsTok) * 2.50) / 1e6
+  ) * fx;
 
   return {
     rawText: content,
@@ -181,6 +270,15 @@ async function callGeminiDirectBrain({ systemPrompt, history, userMessage, snaps
     ttftMs: elapsed,
     totalMs: elapsed,
     costThb: Number(costThb.toFixed(4)),
+    inputTokens: promptTok,
+    outputTokens: candTok + thoughtsTok,
+    cachedTokens: cachedTok,
+    tokenDetails: {
+      inputTextTokens: promptTok,
+      outputTextTokens: candTok,
+      thoughtsTokens: thoughtsTok,
+      cachedTextTokens: cachedTok
+    },
     provider: `gemini-direct:${model}`,
     sessionReused: false
   };
@@ -275,8 +373,21 @@ async function synthesizeGeminiTts(text, teacherId, conn = getDb()) {
     finalBuf = Buffer.concat([buildWavHeader(rawBuf.length, 24000, 1, 16), rawBuf]);
     finalMime = 'audio/wav';
   }
-  const estCostThb = Number(((text.length / 1000) * 0.45).toFixed(4));
-  return { audioBase64: finalBuf.toString('base64'), mimeType: finalMime, costThb: estCostThb, cached: false };
+  const ttsUsage = data.usageMetadata || {};
+  const ttsInTok = Number(ttsUsage.promptTokenCount) || 0;
+  const ttsOutTok = Number(ttsUsage.candidatesTokenCount) || 0;
+  const fx = getUsdToThb();
+  const estCostThb = (ttsInTok || ttsOutTok)
+    ? Number((((ttsInTok * 0.50 + ttsOutTok * 12.00) / 1e6) * fx).toFixed(4))
+    : Number(((text.length / 1000) * 0.45).toFixed(4));
+  return {
+    audioBase64: finalBuf.toString('base64'),
+    mimeType: finalMime,
+    costThb: estCostThb,
+    inputTokens: ttsInTok,
+    outputTokens: ttsOutTok,
+    cached: false
+  };
 }
 
 async function synthesizeTeacherSpeech(text, teacherId, ttsProvider = 'edge-tts', conn = getDb()) {
@@ -337,29 +448,99 @@ async function createSimliSession({ teacherId, outfitId }, conn = getDb()) {
 }
 
 /**
- * Records Latency & Cost Telemetry for the Benchmark Dashboard
+ * Records Latency, Exact Token Usage & Cost Telemetry for the Benchmark Dashboard.
+ * When sessionKey is provided (e.g. a Gemini Live WebSocket session), upserts in place
+ * so periodic flushes and end-of-class beacons update the exact cumulative session totals without double-counting!
  */
 function recordTelemetry({
+  sessionKey = null,
   bookingId = null, studentId = null, familyId = null,
   engineMode, brainProvider, ttsProvider, avatarProvider, cameraMode,
+  turnsCount = 1, inputTokens = 0, outputTokens = 0, cachedTokens = 0, tokenDetails = null,
   ttftMs = 0, totalMs = 0, costThb = 0, durationSec = 0
 }, conn = getDb()) {
+  const now = new Date().toISOString();
+  const detailsJson = typeof tokenDetails === 'string'
+    ? tokenDetails
+    : JSON.stringify(tokenDetails || {});
+
+  if (sessionKey) {
+    const sk = String(sessionKey);
+    const existing = conn.prepare('SELECT id FROM telemetry_logs WHERE session_key = ?').get(sk);
+    if (existing) {
+      conn.prepare(`
+        UPDATE telemetry_logs SET
+          turns_count = MAX(turns_count, ?),
+          input_tokens = MAX(input_tokens, ?),
+          output_tokens = MAX(output_tokens, ?),
+          cached_tokens = MAX(cached_tokens, ?),
+          token_details_json = ?,
+          ttft_ms = CASE WHEN ? > 0 THEN ? ELSE ttft_ms END,
+          total_ms = MAX(total_ms, ?),
+          cost_thb = MAX(cost_thb, ?),
+          duration_sec = MAX(duration_sec, ?),
+          updated_at = ?
+        WHERE id = ?
+      `).run(
+        Math.max(1, Math.round(turnsCount || 1)),
+        Math.max(0, Math.round(inputTokens || 0)),
+        Math.max(0, Math.round(outputTokens || 0)),
+        Math.max(0, Math.round(cachedTokens || 0)),
+        detailsJson,
+        Math.round(ttftMs || 0), Math.round(ttftMs || 0),
+        Math.round(totalMs || 0),
+        Number(costThb) || 0,
+        Number(durationSec) || 0,
+        now,
+        existing.id
+      );
+      return;
+    }
+    conn.prepare(`
+      INSERT INTO telemetry_logs (
+        id, session_key, booking_id, student_id, family_id, engine_mode, brain_provider,
+        tts_provider, avatar_provider, camera_mode,
+        turns_count, input_tokens, output_tokens, cached_tokens, token_details_json,
+        ttft_ms, total_ms, cost_thb, duration_sec, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      genId('tel_'), sk, bookingId, studentId, familyId,
+      engineMode || 'gemini-live', brainProvider || 'gemini-live',
+      ttsProvider || 'gemini-live', avatarProvider || 'smart-2d', cameraMode || 'full-1fps',
+      Math.max(1, Math.round(turnsCount || 1)),
+      Math.max(0, Math.round(inputTokens || 0)),
+      Math.max(0, Math.round(outputTokens || 0)),
+      Math.max(0, Math.round(cachedTokens || 0)),
+      detailsJson,
+      Math.round(ttftMs || 0), Math.round(totalMs || 0), Number(costThb) || 0, Number(durationSec) || 0,
+      now, now
+    );
+    return;
+  }
+
   conn.prepare(`
     INSERT INTO telemetry_logs (
-      id, booking_id, student_id, family_id, engine_mode, brain_provider,
-      tts_provider, avatar_provider, camera_mode, ttft_ms, total_ms, cost_thb, duration_sec, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      id, session_key, booking_id, student_id, family_id, engine_mode, brain_provider,
+      tts_provider, avatar_provider, camera_mode,
+      turns_count, input_tokens, output_tokens, cached_tokens, token_details_json,
+      ttft_ms, total_ms, cost_thb, duration_sec, created_at, updated_at
+    ) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     genId('tel_'), bookingId, studentId, familyId,
     engineMode || 'unknown', brainProvider || 'unknown',
     ttsProvider || 'unknown', avatarProvider || 'unknown', cameraMode || 'local',
+    Math.max(1, Math.round(turnsCount || 1)),
+    Math.max(0, Math.round(inputTokens || 0)),
+    Math.max(0, Math.round(outputTokens || 0)),
+    Math.max(0, Math.round(cachedTokens || 0)),
+    detailsJson,
     Math.round(ttftMs || 0), Math.round(totalMs || 0), Number(costThb) || 0, Number(durationSec) || 0,
-    new Date().toISOString()
+    now, now
   );
 }
 
 /**
- * Summarizes real measured latency & cost grouped by engine mode (for Super Admin Benchmark view)
+ * Summarizes real measured latency, exact tokens & cost grouped by engine mode (for Super Admin Benchmark view)
  */
 function getBenchmarkSummary(conn = getDb()) {
   const byMode = conn.prepare(`
@@ -367,28 +548,54 @@ function getBenchmarkSummary(conn = getDb()) {
       engine_mode,
       brain_provider,
       tts_provider,
-      COUNT(*) AS turns,
-      ROUND(AVG(ttft_ms)) AS avg_ttft_ms,
-      ROUND(AVG(total_ms)) AS avg_total_ms,
+      COUNT(*) AS sessions,
+      COALESCE(SUM(turns_count), COUNT(*)) AS turns,
+      COALESCE(SUM(input_tokens), 0) AS input_tokens,
+      COALESCE(SUM(output_tokens), 0) AS output_tokens,
+      COALESCE(SUM(cached_tokens), 0) AS cached_tokens,
+      ROUND(COALESCE(SUM(duration_sec), 0), 1) AS total_duration_sec,
+      ROUND(AVG(CASE WHEN ttft_ms > 0 THEN ttft_ms END)) AS avg_ttft_ms,
+      ROUND(AVG(CASE WHEN total_ms > 0 THEN total_ms END)) AS avg_total_ms,
       ROUND(SUM(cost_thb), 4) AS total_cost_thb
     FROM telemetry_logs
     GROUP BY engine_mode, brain_provider, tts_provider
-    ORDER BY avg_total_ms ASC
+    ORDER BY total_cost_thb DESC, avg_total_ms ASC
   `).all();
 
   const monthPrefix = new Date().toISOString().slice(0, 7);
-  const monthCost = conn.prepare('SELECT COALESCE(SUM(cost_thb), 0) AS total FROM telemetry_logs WHERE created_at LIKE ?').get(`${monthPrefix}%`);
-  const recent = conn.prepare('SELECT * FROM telemetry_logs ORDER BY created_at DESC LIMIT 20').all();
+  const monthAgg = conn.prepare(`
+    SELECT
+      COALESCE(SUM(cost_thb), 0) AS total_cost,
+      COALESCE(SUM(input_tokens), 0) AS input_tokens,
+      COALESCE(SUM(output_tokens), 0) AS output_tokens,
+      COALESCE(SUM(cached_tokens), 0) AS cached_tokens,
+      COALESCE(SUM(duration_sec), 0) AS duration_sec,
+      COALESCE(SUM(CASE WHEN brain_provider LIKE 'gemini-live%' THEN cost_thb ELSE 0 END), 0) AS live_cost,
+      COALESCE(SUM(CASE WHEN brain_provider LIKE 'gemini-live%' THEN duration_sec ELSE 0 END), 0) AS live_sec
+    FROM telemetry_logs
+    WHERE created_at LIKE ?
+  `).get(`${monthPrefix}%`) || {};
+
+  const recent = conn.prepare('SELECT * FROM telemetry_logs ORDER BY COALESCE(updated_at, created_at) DESC LIMIT 20').all();
 
   return {
     month: monthPrefix,
-    monthCostThb: Number((monthCost && monthCost.total) || 0).toFixed(2),
+    usdToThb: getUsdToThb(),
+    monthCostThb: Number(monthAgg.total_cost || 0).toFixed(2),
+    monthInputTokens: Number(monthAgg.input_tokens || 0),
+    monthOutputTokens: Number(monthAgg.output_tokens || 0),
+    monthCachedTokens: Number(monthAgg.cached_tokens || 0),
+    monthDurationSec: Number(Number(monthAgg.duration_sec || 0).toFixed(1)),
+    monthLiveCostThb: Number(monthAgg.live_cost || 0).toFixed(2),
+    monthLiveDurationSec: Number(Number(monthAgg.live_sec || 0).toFixed(1)),
     byMode,
     recent
   };
 }
 
 module.exports = {
+  getUsdToThb,
+  calculateGeminiLiveCostThb,
   resolveEngineConfig,
   getGeminiApiKey,
   getSimliApiKey,

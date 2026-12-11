@@ -235,3 +235,62 @@ test('HTTP API multi-tenant isolation & student PIN auth flow', async () => {
     await new Promise((r) => srv.close(r));
   }
 });
+
+test('10. Live Token Meter Pricing, Session Upsert Telemetry & Context Compression defaults', () => {
+  const meterConn = dbMod.openDb(path.join(tmpDir, 'test-meter.db'));
+
+  // Verify context compression & smart 4s video defaults
+  const cfg = aiEngine.resolveEngineConfig(null, null, meterConn);
+  assert.strictEqual(cfg.contextCompressionEnabled, true);
+  assert.strictEqual(cfg.compressionTriggerTokens, 16000);
+  assert.strictEqual(cfg.compressionTargetTokens, 8000);
+  assert.strictEqual(cfg.liveVideoIntervalSec, 4);
+
+  // Verify modality-aware Gemini 3.1 Live pricing
+  const priced = aiEngine.calculateGeminiLiveCostThb({
+    inputTextTokens: 10000,
+    inputAudioTokens: 20000,
+    inputVideoTokens: 10000,
+    outputAudioTokens: 5000
+  }, 'gemini-3.1-flash-live-preview');
+  // Expected USD = (10k*0.75 + 20k*3.0 + 10k*1.0 + 5k*12.0) / 1e6 = (7500 + 60000 + 10000 + 60000)/1e6 = $0.1375
+  assert.ok(Math.abs(priced.usd - 0.1375) < 0.0001, `expected $0.1375 got $${priced.usd}`);
+  assert.ok(priced.thb > 4.5 && priced.thb < 5.0, `expected ~4.74 THB got ${priced.thb}`);
+
+  // Verify sessionKey upsert (two flushes for the same live session must NOT create 2 rows!)
+  const sk = 'live_test_session_001';
+  aiEngine.recordTelemetry({
+    sessionKey: sk,
+    engineMode: 'gemini-live',
+    brainProvider: 'gemini-live:gemini-3.1-flash-live-preview',
+    ttsProvider: 'gemini-live-audio',
+    avatarProvider: 'smart-2d',
+    cameraMode: 'full-1fps',
+    turnsCount: 2,
+    inputTokens: 4000,
+    outputTokens: 600,
+    costThb: 0.55,
+    durationSec: 25
+  }, meterConn);
+  aiEngine.recordTelemetry({
+    sessionKey: sk,
+    engineMode: 'gemini-live',
+    brainProvider: 'gemini-live:gemini-3.1-flash-live-preview',
+    ttsProvider: 'gemini-live-audio',
+    avatarProvider: 'smart-2d',
+    cameraMode: 'full-1fps',
+    turnsCount: 5,
+    inputTokens: 12000,
+    outputTokens: 1800,
+    costThb: 1.72,
+    durationSec: 95
+  }, meterConn);
+
+  const count = meterConn.prepare('SELECT COUNT(*) AS n FROM telemetry_logs WHERE session_key = ?').get(sk).n;
+  assert.strictEqual(count, 1, 'upsert must keep exactly 1 row per live sessionKey');
+  const sum = aiEngine.getBenchmarkSummary(meterConn);
+  assert.strictEqual(sum.monthInputTokens, 12000);
+  assert.strictEqual(sum.monthOutputTokens, 1800);
+  assert.strictEqual(sum.monthLiveDurationSec, 95);
+  assert.strictEqual(sum.monthLiveCostThb, '1.72');
+});

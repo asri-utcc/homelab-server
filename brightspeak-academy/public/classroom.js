@@ -31,6 +31,60 @@ window.BrightSpeakClassroom = (function () {
   let lastTeacherAudioB64 = null;
   let lastTeacherAudioMime = null;
   let childCaptionTimer = null;
+  let lastTelemetryFlushAt = 0;
+  let telemetryFlushTimer = null;
+  let pageHideBound = false;
+
+  function formatTokShort(n) {
+    const v = Number(n) || 0;
+    if (v >= 1000000) return `${(v / 1000000).toFixed(2)}M`;
+    if (v >= 1000) return `${(v / 1000).toFixed(1)}k`;
+    return String(Math.round(v));
+  }
+
+  function flushLiveTelemetry(useBeacon = false) {
+    if (!ctx || !window.BrightSpeakLive || !window.BrightSpeakLive.getUsageStats) return;
+    const stats = window.BrightSpeakLive.getUsageStats();
+    if (!stats || (stats.turnsCount === 0 && stats.durationSec < 2)) return;
+    lastTelemetryFlushAt = Date.now();
+    const payload = {
+      sessionKey: stats.sessionKey,
+      engineMode: 'gemini-live',
+      modelName: stats.modelName,
+      brainProvider: `gemini-live:${stats.modelName}`,
+      ttsProvider: 'gemini-live-audio',
+      avatarProvider: (ctx.engineConfig && ctx.engineConfig.avatarProvider) || 'smart-2d',
+      cameraMode: (ctx.engineConfig && ctx.engineConfig.cameraMode) || 'full-1fps',
+      turnsCount: Math.max(1, stats.turnsCount),
+      inputTokens: stats.inputTokens,
+      outputTokens: stats.outputTokens,
+      cachedTokens: stats.cachedTokens,
+      tokenDetails: stats.tokenDetails,
+      compressionEnabled: stats.compressionEnabled,
+      lastContextTokens: stats.lastContextTokens,
+      peakContextTokens: stats.peakContextTokens,
+      videoFramesSent: stats.videoFramesSent,
+      ttftMs: stats.avgTtftMs || 0,
+      totalMs: stats.avgTtftMs || 0,
+      costThb: stats.costThb,
+      durationSec: stats.durationSec
+    };
+    const url = `${apiBase()}/api/classroom/${ctx.booking.id}/telemetry`;
+    if (useBeacon && navigator.sendBeacon) {
+      try {
+        const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
+        navigator.sendBeacon(url, blob);
+        return;
+      } catch (_) {}
+    }
+    fetch(url, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+      keepalive: true
+    }).catch(() => {});
+  }
 
   function apiBase() {
     return window.location.pathname.startsWith('/brightspeak') ? '/brightspeak' : '';
@@ -118,8 +172,11 @@ window.BrightSpeakClassroom = (function () {
     const badge = document.getElementById('pip-vision-badge');
     const recDot = document.getElementById('pip-rec-dot');
     const mode = (ctx && ctx.engineConfig && ctx.engineConfig.cameraMode) || 'full-1fps';
+    const liveVidSec = (ctx && ctx.engineConfig && Number(ctx.engineConfig.liveVideoIntervalSec)) || 4;
     if (badge) {
-      badge.textContent = mode === 'full-1fps' ? '👁️ AI Live 1fps' : mode === 'snapshot' ? '📸 AI Snap' : '📷 Mirror';
+      badge.textContent = mode === 'full-1fps'
+        ? (liveVidSec <= 1 ? '👁️ AI Live 1fps' : `👁️ AI Live (${liveVidSec}s ประหยัด)`)
+        : mode === 'snapshot' ? '📸 AI Snap' : '📷 Mirror';
     }
     try {
       localStream = await navigator.mediaDevices.getUserMedia({
@@ -453,8 +510,15 @@ window.BrightSpeakClassroom = (function () {
         cameraMode: ctx.engineConfig.cameraMode || 'full-1fps'
       });
       if (connected) {
-        document.getElementById('cls-engine-badge').textContent = '⚡ Gemini Live 3.1 (ไทย+EN)';
+        const compBadge = liveCfg.contextWindowCompression ? ' · 🗜️ประหยัดบริบท' : '';
+        document.getElementById('cls-engine-badge').textContent = `⚡ Gemini Live 3.1${compBadge}`;
         updateMicButtonUI();
+        clearInterval(telemetryFlushTimer);
+        telemetryFlushTimer = setInterval(() => {
+          if (window.BrightSpeakLive && window.BrightSpeakLive.isLiveConnected()) {
+            flushLiveTelemetry(false);
+          }
+        }, 25000);
         return true;
       }
       setLatencyHud('⚠️ Live fallback → Direct');
@@ -628,6 +692,12 @@ window.BrightSpeakClassroom = (function () {
   async function finishClass() {
     if (!ctx) return;
     clearInterval(timerId);
+    clearInterval(telemetryFlushTimer);
+    telemetryFlushTimer = null;
+    const finalLiveStats = window.BrightSpeakLive && window.BrightSpeakLive.getUsageStats
+      ? window.BrightSpeakLive.getUsageStats()
+      : null;
+    flushLiveTelemetry(false);
     if (window.BrightSpeakLive) window.BrightSpeakLive.disconnect();
     if (window.BrightSpeakAvatar) window.BrightSpeakAvatar.stop();
     if (ringRecorder && ringRecorder.state !== 'inactive') { try { ringRecorder.stop(); } catch (_) {} }
@@ -646,7 +716,10 @@ window.BrightSpeakClassroom = (function () {
         })
       });
       window.BrightSpeakGames.burstConfetti(40);
-      toast(`🏆 จบคลาส VIP เรียบร้อย! ได้รับ ⭐ ${stars} ดาว · ระดับตอนนี้ Lv.${done.outcome.level}`);
+      const costSummary = finalLiveStats && finalLiveStats.totalTokens > 0
+        ? ` · ใช้จริง ${formatTokShort(finalLiveStats.totalTokens)} tok (฿${finalLiveStats.costThb.toFixed(2)})`
+        : '';
+      toast(`🏆 จบคลาส VIP เรียบร้อย! ได้รับ ⭐ ${stars} ดาว · Lv.${done.outcome.level}${costSummary}`);
     } catch (e) {
       toast(`บันทึกจบคลาส: ${e.message}`);
     }
@@ -684,12 +757,28 @@ window.BrightSpeakClassroom = (function () {
           if (glow) glow.style.transform = isSpk ? 'scaleX(1)' : 'scaleX(0)';
         },
         onAudioStateChange: (st) => updateAudioUnlockBanner(st),
+        onUsage: (stats) => {
+          if (!stats) return;
+          const compTag = stats.compressionEnabled ? '🗜️' : '';
+          setLatencyHud(`⚡ Live ${compTag} · ฿${stats.costThb.toFixed(2)} · ${formatTokShort(stats.totalTokens)} tok (ctx ${formatTokShort(stats.lastContextTokens)})`);
+          // Flush first turn immediately, then throttle every 12s
+          if (stats.turnsCount === 1 || (Date.now() - lastTelemetryFlushAt) >= 12000) {
+            flushLiveTelemetry(false);
+          }
+        },
         onToolCall: (name, args) => handleLiveToolCall(name, args),
         onDisconnect: () => {
+          flushLiveTelemetry(false);
           setLatencyHud('🔄 Live หลุด → ใช้โหมดสำรองอัตโนมัติ');
           updateMicButtonUI();
         }
       });
+    }
+
+    if (!pageHideBound) {
+      pageHideBound = true;
+      window.addEventListener('pagehide', () => flushLiveTelemetry(true));
+      window.addEventListener('beforeunload', () => flushLiveTelemetry(true));
     }
 
     const data = await api(`/api/classroom/${bookingId}/start`, { method: 'POST' });

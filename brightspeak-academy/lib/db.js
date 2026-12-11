@@ -44,6 +44,10 @@ const DEFAULT_SETTINGS = {
   ttsProvider: 'edge-tts',            // 'edge-tts' | 'gemini-tts' | 'gemini-live' | 'browser'
   avatarProvider: 'smart-2d',         // 'smart-2d' | 'simli' | 'heygen-slot'
   cameraMode: 'full-1fps',            // 'full-1fps' | 'snapshot' | 'local'
+  liveVideoIntervalSec: 4,            // Smart frame interval (sec) for Gemini Live (4s saves ~73% video tokens!)
+  contextCompressionEnabled: true,    // Enable Gemini Live slidingWindow compression
+  compressionTriggerTokens: 16000,    // Trigger slidingWindow when context hits this size
+  compressionTargetTokens: 8000,      // Compress history back down to this token target
   bilingualWarmup: true,
   speechPace: 'gentle',               // 'gentle' | 'natural'
   snapshotIntervalSec: 8,
@@ -164,6 +168,7 @@ function openDb(customPath = null) {
 
     CREATE TABLE IF NOT EXISTS telemetry_logs (
       id TEXT PRIMARY KEY,
+      session_key TEXT,
       booking_id TEXT,
       student_id TEXT,
       family_id TEXT,
@@ -172,11 +177,17 @@ function openDb(customPath = null) {
       tts_provider TEXT NOT NULL,
       avatar_provider TEXT NOT NULL,
       camera_mode TEXT NOT NULL,
+      turns_count INTEGER NOT NULL DEFAULT 1,
+      input_tokens INTEGER NOT NULL DEFAULT 0,
+      output_tokens INTEGER NOT NULL DEFAULT 0,
+      cached_tokens INTEGER NOT NULL DEFAULT 0,
+      token_details_json TEXT NOT NULL DEFAULT '{}',
       ttft_ms INTEGER NOT NULL DEFAULT 0,
       total_ms INTEGER NOT NULL DEFAULT 0,
       cost_thb REAL NOT NULL DEFAULT 0,
       duration_sec REAL NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL
+      created_at TEXT NOT NULL,
+      updated_at TEXT
     );
 
     CREATE TABLE IF NOT EXISTS moments (
@@ -244,6 +255,15 @@ function openDb(customPath = null) {
   // Safe schema migrations for existing databases
   try { conn.exec("ALTER TABLE students ADD COLUMN appearance_notes TEXT NOT NULL DEFAULT ''"); } catch (_) {}
   try { conn.exec("ALTER TABLE bookings ADD COLUMN classroom_events_json TEXT NOT NULL DEFAULT '[]'"); } catch (_) {}
+  try { conn.exec('ALTER TABLE telemetry_logs ADD COLUMN session_key TEXT'); } catch (_) {}
+  try { conn.exec('ALTER TABLE telemetry_logs ADD COLUMN turns_count INTEGER NOT NULL DEFAULT 1'); } catch (_) {}
+  try { conn.exec('ALTER TABLE telemetry_logs ADD COLUMN input_tokens INTEGER NOT NULL DEFAULT 0'); } catch (_) {}
+  try { conn.exec('ALTER TABLE telemetry_logs ADD COLUMN output_tokens INTEGER NOT NULL DEFAULT 0'); } catch (_) {}
+  try { conn.exec('ALTER TABLE telemetry_logs ADD COLUMN cached_tokens INTEGER NOT NULL DEFAULT 0'); } catch (_) {}
+  try { conn.exec("ALTER TABLE telemetry_logs ADD COLUMN token_details_json TEXT NOT NULL DEFAULT '{}'"); } catch (_) {}
+  try { conn.exec('ALTER TABLE telemetry_logs ADD COLUMN updated_at TEXT'); } catch (_) {}
+  try { conn.exec('DROP INDEX IF EXISTS idx_telemetry_session_key'); } catch (_) {}
+  try { conn.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_telemetry_session_key ON telemetry_logs(session_key)'); } catch (_) {}
   // Upgrade legacy default 10-min grace window to 30-min wait window unless explicitly customized > 10
   try {
     const gRow = conn.prepare("SELECT value_json FROM settings WHERE key = 'punctualityGraceMin'").get();

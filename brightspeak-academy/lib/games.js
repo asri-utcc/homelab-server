@@ -22,12 +22,12 @@ const GAME_MODES = [
   },
   {
     id: 'feed-bobo',
-    name: 'Feed Bobo the Hungry Dragon',
-    emoji: '🐉',
+    name: 'Feed Mali the Baby Elephant',
+    emoji: '🐘',
     minLevel: 1, maxLevel: 5,
     skill: 'Food Vocab & Polite Requests',
     category: 'Vocabulary',
-    description: 'Bobo orders fresh yummy foods from 30+ dishes; child feeds the exact dish and repeats the polite request!'
+    description: 'Cute baby elephant Mali is hungry! Learn yummy everyday foods & Thai favorites first, then feed Mali!'
   },
   {
     id: 'magic-room',
@@ -274,19 +274,22 @@ function getGameMode(id) {
 }
 
 const ROLEPLAY_SCENARIOS = [
+  { id: 'thai-fruit-stand', minLevel: 1, title: 'Thai Fruit & Smoothie Stand', emoji: '🥭', teacherRole: 'Friendly Fruit Seller', studentRole: 'VIP Customer', props: ['🥭 Mango Smoothie', '🍉 Watermelon Juice', '🥥 Fresh Coconut', '🍌 Banana Shake'], starter: 'สวัสดี! Welcome to our Fruit Stand! Which yummy fruit drink would you like?' },
   { id: 'icecream-shop', minLevel: 1, title: 'Sunny Ice Cream Shop', emoji: '🍨', teacherRole: 'Silly Scoop Shopkeeper', studentRole: 'VIP Customer', props: ['🍓 Strawberry Scoop', '🍫 Chocolate Cone', '🥭 Mango Sorbet', '🧁 Rainbow Sprinkles'], starter: 'Welcome to Sunny Scoops! What yummy flavor would you like today?' },
-  { id: 'toy-store', minLevel: 1, title: 'Magic Toy Emporium', emoji: '🧸', teacherRole: 'Toy Inventor', studentRole: 'Young Explorer', props: ['🤖 Helper Robot', '🦕 Giant Dino', '🎸 Electric Guitar', '🛸 Flying UFO'], starter: 'Hello VIP shopper! Which awesome toy do you want to test first?' },
-  { id: 'zoo-ticket', minLevel: 2, title: 'Safari Ticket Booth', emoji: '🎟️', teacherRole: 'Safari Ranger', studentRole: 'VIP Explorer', props: ['🦁 Lion Canyon', '🐼 Bamboo Forest', '🐬 Dolphin Lagoon', '🦒 Giraffe Bridge'], starter: 'Welcome to BrightSpeak Safari! Which habitat shall we explore first?' },
-  { id: 'vet-clinic', minLevel: 2, title: 'Happy Paws Vet Clinic', emoji: '🩺', teacherRole: 'Head Veterinarian', studentRole: 'Pet Helper', props: ['🐶 Sleepy Puppy', '🐱 Sneezing Kitten', '🐢 Shy Turtle', '🦜 Chatty Parrot'], starter: 'Doctor helper! Our animal friends need a checkup — who should we help first?' },
+  { id: 'thai-snack-shop', minLevel: 1, title: 'Happy School Snack Shop', emoji: '🍜', teacherRole: 'Cheerful Chef', studentRole: 'Hungry VIP Kid', props: ['🍚 Mango Sticky Rice', '🍗 Fried Chicken', '🍜 Noodle Soup', '🍛 Fried Rice'], starter: 'Hello! Everything smells so yummy! What would you like to eat today?' },
+  { id: 'toy-store', minLevel: 1, title: 'Magic Toy Emporium', emoji: '🧸', teacherRole: 'Toy Inventor', studentRole: 'Young Explorer', props: ['🤖 Helper Robot', '🦕 Giant Dino', '🎸 Electric Guitar', '🚗 Race Car'], starter: 'Hello VIP shopper! Which awesome toy do you want to try first?' },
+  { id: 'zoo-ticket', minLevel: 2, title: 'Happy Zoo Adventure', emoji: '🐘', teacherRole: 'Zoo Guide', studentRole: 'VIP Explorer', props: ['🐘 Baby Elephant', '🦁 Lion Park', '🐼 Bamboo Panda', '🦒 Tall Giraffe'], starter: 'Welcome to the Zoo! Which cute animal should we visit first?' },
+  { id: 'vet-clinic', minLevel: 2, title: 'Happy Paws Vet Clinic', emoji: '🩺', teacherRole: 'Head Veterinarian', studentRole: 'Pet Helper', props: ['🐶 Sleepy Puppy', '🐱 Sneezing Kitten', '🐢 Shy Turtle', '🐰 Fluffy Rabbit'], starter: 'Doctor helper! Our animal friends need a checkup — who should we help first?' },
   { id: 'space-control', minLevel: 3, title: 'Galaxy Mission Control', emoji: '🚀', teacherRole: 'Flight Director', studentRole: 'Astronaut Captain', props: ['🔴 Land on Mars', '🪐 Orbit Saturn', '🛰️ Fix Satellite', '☄️ Dodge Comet'], starter: 'Captain on deck! Countdown complete — what is our first mission command?' },
   { id: 'world-airport', minLevel: 4, title: 'International Departure Gate', emoji: '🛫', teacherRole: 'Airline Captain', studentRole: 'World Traveler', props: ['🗼 Fly to Paris', '🗻 Visit Tokyo', '🔺 Explore Egypt', '🗽 Tour New York'], starter: 'Passport please, traveler! Where in the world are you flying today and why?' }
 ];
 
 const STORY_CHAPTERS = [
-  { minLevel: 1, scene: 'A little puppy discovers a glowing golden key in the garden!', prompt: 'Where should the puppy go next?', choices: [{ id: 'castle', label: 'Open the Magic Castle', emoji: '🏰', outcome: 'Inside, a friendly dragon shares rainbow cupcakes!' }, { id: 'rocket', label: 'Fly the Space Rocket', emoji: '🚀', outcome: 'Whoosh! The puppy blasts off to Cheese Moon!' }, { id: 'boat', label: 'Sail the Pirate Boat', emoji: '⛵', outcome: 'Ahoy! A singing dolphin leaps beside the boat!' }] },
-  { minLevel: 1, scene: 'Oh no! A silly penguin lost his shiny red hat in a snowstorm!', prompt: 'What should our hero give the penguin?', choices: [{ id: 'crown', label: 'A Golden Crown', emoji: '👑', outcome: 'Now he is King Penguin and everyone cheers!' }, { id: 'umbrella', label: 'A Rainbow Umbrella', emoji: '☂️', outcome: 'Woohoo! The penguin floats gently like a balloon!' }, { id: 'scarf', label: 'A Cozy Purple Scarf', emoji: '🧣', outcome: 'So warm! The penguin does a happy ice dance!' }] },
+  { minLevel: 1, scene: 'Mali the Baby Elephant finds a big yellow Tuk-Tuk waiting at the park!', prompt: 'Where should Mali ride today?', choices: [{ id: 'beach', label: 'Go to the Sunny Beach', emoji: '🏖️', outcome: 'Yay! Mali splashes in the cool waves and drinks fresh coconut!' }, { id: 'market', label: 'Visit the Fruit Market', emoji: '🥭', outcome: 'Yummy! Mali shares sweet mango and sticky rice with friends!' }, { id: 'zoo', label: 'Play at the Animal Park', emoji: '🦒', outcome: 'Hooray! A tall giraffe plays hide-and-seek with Mali!' }] },
+  { minLevel: 1, scene: 'A little puppy discovers a glowing golden key in the garden!', prompt: 'Where should the puppy go next?', choices: [{ id: 'castle', label: 'Open the Magic Door', emoji: '🏰', outcome: 'Inside, friendly animals share rainbow cupcakes!' }, { id: 'rocket', label: 'Fly the Toy Rocket', emoji: '🚀', outcome: 'Whoosh! The puppy blasts off to Cheese Moon!' }, { id: 'boat', label: 'Sail the Little Boat', emoji: '⛵', outcome: 'Ahoy! A singing dolphin leaps beside the boat!' }] },
+  { minLevel: 1, scene: 'Oh no! A cute penguin lost his shiny red hat in the snow!', prompt: 'What should our hero give the penguin?', choices: [{ id: 'crown', label: 'A Golden Crown', emoji: '👑', outcome: 'Now he is King Penguin and everyone cheers!' }, { id: 'umbrella', label: 'A Rainbow Umbrella', emoji: '☂️', outcome: 'Woohoo! The penguin floats gently like a balloon!' }, { id: 'scarf', label: 'A Cozy Purple Scarf', emoji: '🧣', outcome: 'So warm! The penguin does a happy dance!' }] },
   { minLevel: 3, scene: 'Your solar submarine dives into a glowing underwater coral city!', prompt: 'Who greets you at the bubble gate?', choices: [{ id: 'octopus', label: 'Professor Octopus', emoji: '🐙', outcome: 'She juggles eight glowing pearls while teaching ocean secrets!' }, { id: 'turtle', label: 'Captain Sea Turtle', emoji: '🐢', outcome: 'He invites you onto a current expressway around the reef!' }, { id: 'narwhal', label: 'Sir Narwhal', emoji: '🐳', outcome: 'He guides you through an iceberg tunnel lit by blue algae!' }] },
-  { minLevel: 4, scene: 'Your classroom time-machine lands 70 million years in the past!', prompt: 'A curious baby dinosaur trots toward your backpack — what do you do?', choices: [{ id: 'snack', label: 'Offer a Crunchy Leaf Snack', emoji: '🌿', outcome: 'Instant best friends! The baby dino leads you to a sparkling volcano valley!' }, { id: 'camera', label: 'Snap a Documentary Photo', emoji: '📷', outcome: 'Click! You capture the world’s first dinosaur selfie for the museum!' }, { id: 'music', label: 'Play a Cheerful Guitar Tune', emoji: '🎸', outcome: 'The whole herd starts stomping in rhythm to your melody!' }] }
+  { minLevel: 4, scene: 'Your classroom time-machine lands 70 million years in the past!', prompt: 'A curious baby dinosaur trots toward your backpack — what do you do?', choices: [{ id: 'snack', label: 'Offer a Crunchy Leaf Snack', emoji: '🌿', outcome: 'Instant best friends! The baby dino leads you to a sparkling valley!' }, { id: 'camera', label: 'Snap a Documentary Photo', emoji: '📷', outcome: 'Click! You capture the world’s first dinosaur selfie for the museum!' }, { id: 'music', label: 'Play a Cheerful Guitar Tune', emoji: '🎸', outcome: 'The whole herd starts stomping in rhythm to your melody!' }] }
 ];
 
 const SENTENCE_PUZZLES = [
@@ -357,20 +360,26 @@ function hydrateGamePayload(gameId, student, conn = null, extra = {}) {
 
   switch (gameId) {
     case 'safari-ispy': {
-      const themes = [
-        { title: 'Wild Safari & Nature', cats: ['animals', 'nature', 'insects_garden'] },
-        { title: 'Deep Ocean Discovery', cats: ['ocean', 'animals'] },
-        { title: 'Cosmic Space Station', cats: ['space', 'tech_inventions'] },
-        { title: 'World City Explorer', cats: ['places_city', 'vehicles', 'world_culture'] },
-        { title: 'Magic Castle & Lab', cats: ['dinosaurs_fantasy', 'school_science'] }
-      ];
+      const themes = level <= 2
+        ? [
+          { title: 'Happy Zoo & Nature', cats: ['animals', 'nature'] },
+          { title: 'Yummy Market & Fruit', cats: ['food', 'home'] },
+          { title: 'Beach & Ocean Friends', cats: ['ocean', 'animals'] }
+        ]
+        : [
+          { title: 'Wild Safari & Nature', cats: ['animals', 'nature', 'insects_garden'] },
+          { title: 'Deep Ocean Discovery', cats: ['ocean', 'animals'] },
+          { title: 'World City & Vehicles', cats: ['places_city', 'vehicles', 'world_culture'] },
+          { title: 'Cosmic Space Station', cats: ['space', 'tech_inventions'] }
+        ];
       const theme = themes[Math.floor(Math.random() * themes.length)];
-      const objs = fresh(7, theme.cats);
-      const coords = [[18, 66], [72, 62], [28, 28], [54, 34], [78, 24], [46, 76], [16, 46]];
+      const objs = fresh(6, theme.cats);
+      const coords = [[22, 28], [50, 24], [78, 28], [22, 72], [50, 74], [78, 72]];
       return {
         themeTitle: theme.title,
+        introStory: `Welcome to ${theme.title}! Let us meet the pictures together first, then play I-Spy!`,
         items: objs.map((o, i) => ({
-          id: o.id, word: o.word, emoji: o.emoji, x: coords[i][0], y: coords[i][1],
+          id: o.id, word: o.word, th: o.th || '', emoji: o.emoji, x: coords[i][0], y: coords[i][1],
           clue1: clueFor(o), clue2: o.clueMid, fact: o.fact
         }))
       };
@@ -378,25 +387,34 @@ function hydrateGamePayload(gameId, student, conn = null, extra = {}) {
 
     case 'feed-bobo': {
       const foods = fresh(6, ['food']);
+      const mascots = [
+        { name: 'Mali the Baby Elephant', thaiName: 'น้องช้างมะลิ', emoji: '🐘', happyEmoji: '🐘💖', yuckEmoji: '🐘😅' },
+        { name: 'Mochi the Hungry Cat', thaiName: 'น้องแมวโมจิ', emoji: '🐱', happyEmoji: '😻', yuckEmoji: '🙀' },
+        { name: 'Khao the Happy Puppy', thaiName: 'น้องหมาข้าวปั้น', emoji: '🐶', happyEmoji: '🐶💛', yuckEmoji: '🐶😅' }
+      ];
+      const mascot = mascots[Math.floor(Math.random() * mascots.length)];
       return {
+        mascot,
+        introStory: `Say hi to ${mascot.name} (${mascot.thaiName})! ${mascot.thaiName} is super hungry — let us learn the yummy food names first, then feed ${mascot.name}!`,
         items: foods.map((f) => ({
-          id: f.id, word: f.word, emoji: f.emoji,
+          id: f.id, word: f.word, th: f.th || '', emoji: f.emoji,
           phrase: level <= 2
-            ? `Give Bobo the ${f.word.toUpperCase()}, please!`
-            : `Bobo is hungry for a ${f.desc}! (${f.word})`
+            ? `I want ${f.word.toUpperCase()}, please!`
+            : `${mascot.name} wants a ${f.desc}! (${f.word})`
         }))
       };
     }
 
     case 'magic-room': {
-      const toys = fresh(5, ['home', 'dinosaurs_fantasy', 'sports_music', 'tech_inventions']);
+      const toys = fresh(4, ['home', 'animals', 'sports_music', 'food']);
       return {
-        toys: toys.map((t) => ({ id: t.id, word: t.word, emoji: t.emoji })),
+        introStory: 'Let us decorate our cozy treehouse room! First look at the items and places, then put them in the right spot!',
+        toys: toys.map((t) => ({ id: t.id, word: t.word, th: t.th || '', emoji: t.emoji })),
         zones: [
-          { id: 'on-bed', label: 'ON the bed', emoji: '🛏️', x: 22, y: 66 },
-          { id: 'under-table', label: 'UNDER the table', emoji: '🪑', x: 52, y: 78 },
-          { id: 'in-box', label: 'IN the magic box', emoji: '📦', x: 78, y: 68 },
-          { id: 'by-window', label: 'BY the window', emoji: '🪟', x: 75, y: 28 }
+          { id: 'on-bed', label: 'ON the bed', th: 'บนเตียง', emoji: '🛏️', x: 24, y: 66 },
+          { id: 'under-table', label: 'UNDER the table', th: 'ใต้โต๊ะ', emoji: '🪑', x: 52, y: 74 },
+          { id: 'in-box', label: 'IN the box', th: 'ในกล่อง', emoji: '📦', x: 78, y: 66 },
+          { id: 'by-window', label: 'BY the window', th: 'ริมหน้าต่าง', emoji: '🪟', x: 75, y: 28 }
         ]
       };
     }

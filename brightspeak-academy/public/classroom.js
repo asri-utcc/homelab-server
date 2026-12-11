@@ -249,6 +249,107 @@ window.BrightSpeakClassroom = (function () {
     }
   }
 
+  function formatBoardSnapshotForAI() {
+    if (!ctx) return '';
+    const steps = (ctx.lessonPlan && ctx.lessonPlan.steps) || [];
+    const step = steps[stepIndex] || steps[0] || {};
+    const snap = (window.BrightSpeakGames && window.BrightSpeakGames.getBoardState()) || {};
+    const itemsList = (snap.visibleItems || [])
+      .map((it) => `${it.word}${it.th ? ` (${it.th})` : ''}`)
+      .join(', ');
+    const targetTxt = snap.currentTarget
+      ? `${snap.currentTarget.word}${snap.currentTarget.th ? ` (${snap.currentTarget.th})` : ''}${snap.currentTarget.clue ? ` — "${snap.currentTarget.clue}"` : ''}`
+      : 'None';
+    const remMin = Math.max(1, Math.ceil(remainingSec / 60));
+    const lines = [
+      `[BOARD_STATE] Step ${stepIndex + 1}/${steps.length}: "${snap.gameName || step.name || 'Board'}" (gameId=${snap.gameId || step.gameId}, round=${snap.round || roundIndex + 1})`,
+      `Remaining time: ~${remMin} minutes (${remMin > 1 ? 'DO NOT say Goodbye or end class yet!' : 'Almost Goodbye Song time!'})`,
+      snap.mascot ? `Character on screen: ${snap.mascot}` : '',
+      snap.introStory ? `Scene intro: ${snap.introStory}` : '',
+      itemsList ? `EXACT items visible on screen RIGHT NOW: ${itemsList}` : '',
+      `Current target/focus: ${targetTxt}`,
+      `RULE: ONLY talk about the items listed above! NEVER mention items not on this board. Teach/introduce first before quizzing!`
+    ].filter(Boolean);
+    return lines.join('\n');
+  }
+
+  function ensureBoardVisible() {
+    const stage = document.getElementById('cls-stage');
+    if (stage && stage.classList.contains('face-to-face')) {
+      stage.classList.remove('face-to-face');
+      updateF2fButton();
+    }
+  }
+
+  async function handleLiveToolCall(name, args = {}) {
+    if (!ctx) return { ok: false, error: 'Class not active' };
+    const steps = (ctx.lessonPlan && ctx.lessonPlan.steps) || [];
+
+    if (name === 'board_show_teach_card') {
+      ensureBoardVisible();
+      const shown = window.BrightSpeakGames.showTeachCard({
+        word: args.word || '',
+        thaiHint: args.thaiHint || '',
+        exampleSentence: args.exampleSentence || ''
+      });
+      return { ok: shown, shownWord: args.word, board: window.BrightSpeakGames.getBoardState() };
+    }
+    if (name === 'board_hide_teach_card') {
+      window.BrightSpeakGames.hideTeachCard();
+      return { ok: true, board: window.BrightSpeakGames.getBoardState() };
+    }
+    if (name === 'board_highlight_item') {
+      ensureBoardVisible();
+      const hit = window.BrightSpeakGames.highlightWord(args.word || '');
+      return { ok: hit, highlighted: args.word, board: window.BrightSpeakGames.getBoardState() };
+    }
+    if (name === 'board_next_round') {
+      ensureBoardVisible();
+      roundIndex += 1;
+      renderCurrentGame();
+      return { ok: true, board: window.BrightSpeakGames.getBoardState(), summary: formatBoardSnapshotForAI() };
+    }
+    if (name === 'board_switch_step') {
+      ensureBoardVisible();
+      const num = Math.max(1, Math.min(steps.length, Number(args.stepNumber) || 1));
+      stepIndex = num - 1;
+      roundIndex = 0;
+      renderCurrentGame();
+      return { ok: true, stepNumber: num, board: window.BrightSpeakGames.getBoardState(), summary: formatBoardSnapshotForAI() };
+    }
+    if (name === 'board_award_star') {
+      stars += 1;
+      document.getElementById('cls-stars').textContent = String(stars);
+      if (window.BrightSpeakGames.playSfx) window.BrightSpeakGames.playSfx('star');
+      window.BrightSpeakGames.burstConfetti(28);
+      showSticker('⭐');
+      if (args.reason) toast(`⭐ +1 ดาว! ${args.reason}`);
+      return { ok: true, totalStars: stars };
+    }
+    if (name === 'board_video_control') {
+      ensureBoardVisible();
+      const action = String(args.action || 'play').toLowerCase();
+      window.BrightSpeakGames.controlVideo(action);
+      return { ok: true, action, board: window.BrightSpeakGames.getBoardState() };
+    }
+    if (name === 'board_start_song') {
+      ensureBoardVisible();
+      const started = window.BrightSpeakGames.startSong();
+      return { ok: started, board: window.BrightSpeakGames.getBoardState() };
+    }
+    if (name === 'get_current_board') {
+      return {
+        ok: true,
+        stepNumber: stepIndex + 1,
+        totalSteps: steps.length,
+        remainingMin: Math.max(1, Math.ceil(remainingSec / 60)),
+        board: window.BrightSpeakGames.getBoardState(),
+        summary: formatBoardSnapshotForAI()
+      };
+    }
+    return { ok: false, error: `Unknown tool: ${name}` };
+  }
+
   function handleBoardAction(act) {
     if (!act || !act.type) return;
     if (act.type === 'award_star') {
@@ -304,7 +405,7 @@ window.BrightSpeakClassroom = (function () {
       stepIndex = ctx.lessonPlan.steps.length - 1;
       roundIndex = 0;
       renderCurrentGame();
-      sendTurn(`We just opened "${label}" on the board! Briefly introduce it in 1-2 short warm sentences (mixing Thai and simple English) for ${ctx.student.nickname}.`, false);
+      sendTurn(`${formatBoardSnapshotForAI()}\nWe just switched the board to "${label}". Warmly introduce this new activity in 1-2 short Thai+English sentences and teach the first word using board_show_teach_card or board_highlight_item BEFORE quizzing ${ctx.student.nickname}!`, false);
     } catch (e) {
       toast(`สลับกิจกรรมไม่สำเร็จ: ${e.message}`);
     }
@@ -402,7 +503,12 @@ window.BrightSpeakClassroom = (function () {
       const b = document.createElement('button');
       b.className = `step-tab-btn ${i === stepIndex ? 'active' : ''}`;
       b.textContent = `${i + 1}. ${s.emoji || '🎮'}`;
-      b.onclick = () => { stepIndex = i; roundIndex = 0; renderCurrentGame(); };
+      b.onclick = () => {
+        stepIndex = i;
+        roundIndex = 0;
+        renderCurrentGame();
+        sendTurn(`${formatBoardSnapshotForAI()}\nThe student switched to Step ${i + 1}: "${s.name}". Introduce ONLY what is on this board warmly in 1-2 short Thai+English sentences before asking a question!`, false);
+      };
       tabs.appendChild(b);
     });
 
@@ -412,6 +518,7 @@ window.BrightSpeakClassroom = (function () {
       payload: step.payload || gameDef,
       onEvent: (evt) => {
         if (window.BrightSpeakLive) window.BrightSpeakLive.unlockAudio();
+        let willAdvance = false;
         if (!evt.noScore) {
           attemptCount += 1;
           if (evt.correct) {
@@ -423,17 +530,26 @@ window.BrightSpeakClassroom = (function () {
               saveSpecialMoment('milestone', `${ctx.student.nickname} nailed "${evt.chosen}" in ${gameDef.name}!`);
             }
             if (!evt.stayRound) {
-              setTimeout(() => { roundIndex += 1; renderCurrentGame(); }, 1300);
+              willAdvance = true;
+              setTimeout(() => {
+                roundIndex += 1;
+                renderCurrentGame();
+                sendTurn(`${formatBoardSnapshotForAI()}\nGreat! The board just moved to the next round! Briefly celebrate and gently introduce/teach the NEW target item on screen in 1-2 short Thai+English sentences (you can call board_highlight_item or board_show_teach_card first!).`, false);
+              }, 1450);
             }
           } else {
             if (evt.expected) weakWords.add(evt.expected);
           }
           updateAdaptiveBadge();
         }
-        const prompt = evt.teacherCueText
-          ? `[Video Paused in "${step.name}"] Explain briefly in 1-2 short warm sentences (Thai + simple English) based on: "${evt.teacherCueText}"`
-          : `[Game "${gameDef.name}"] ${ctx.student.nickname} chose "${evt.chosen}" (expected "${evt.expected}", correct=${evt.correct}). React warmly in 1-2 short sentences (Thai + simple English)!`;
-        sendTurn(prompt, evt.action === 'charades_act');
+        if (evt.teacherCueText) {
+          sendTurn(`${formatBoardSnapshotForAI()}\n${evt.teacherCueText}`, false);
+        } else if (!willAdvance) {
+          const prompt = evt.correct
+            ? `${formatBoardSnapshotForAI()}\n[Student Action] ${ctx.student.nickname} tapped "${evt.chosen}" (CORRECT!). Praise warmly in 1-2 short Thai+English sentences!`
+            : `${formatBoardSnapshotForAI()}\n[Student Action] ${ctx.student.nickname} tapped "${evt.chosen}", but the current target on screen is "${evt.expected}". Gently encourage them in 1-2 short warm Thai+English sentences and optionally call board_highlight_item("${evt.expected}") to help them spot it!`;
+          sendTurn(prompt, evt.action === 'charades_act');
+        }
       }
     });
   }
@@ -502,7 +618,7 @@ window.BrightSpeakClassroom = (function () {
           roundIndex = 0;
           renderCurrentGame();
           toast('🎵 เหลือเวลา 1 นาทีสุดท้าย — มาถึงช่วงเพลง Goodbye Song ประจำวัยกันแล้วค่ะ!');
-          sendTurn(`1 minute left! Cheerfully tell ${ctx.student.nickname} in 1-2 short Thai+English sentences it is time for our Goodbye Song!`, false);
+          sendTurn(`[SYSTEM: GOODBYE_TIME]\n${formatBoardSnapshotForAI()}\n1 minute left! Cheerfully tell ${ctx.student.nickname} in 1-2 short Thai+English sentences it is time for our Goodbye Song, and you may call board_start_song()!`, false);
         }
       }
       if (remainingSec === 0) finishClass();
@@ -568,6 +684,7 @@ window.BrightSpeakClassroom = (function () {
           if (glow) glow.style.transform = isSpk ? 'scaleX(1)' : 'scaleX(0)';
         },
         onAudioStateChange: (st) => updateAudioUnlockBanner(st),
+        onToolCall: (name, args) => handleLiveToolCall(name, args),
         onDisconnect: () => {
           setLatencyHud('🔄 Live หลุด → ใช้โหมดสำรองอัตโนมัติ');
           updateMicButtonUI();
@@ -668,7 +785,7 @@ window.BrightSpeakClassroom = (function () {
           stepIndex = gbIdx;
           roundIndex = 0;
           renderCurrentGame();
-          sendTurn(`Let us sing our Goodbye Song ("${ctx.lessonPlan.steps[gbIdx].name}") together! Invite ${ctx.student.nickname} warmly in 1-2 short Thai+English sentences.`, false);
+          sendTurn(`[SYSTEM: GOODBYE_TIME]\n${formatBoardSnapshotForAI()}\nLet us sing our Goodbye Song ("${ctx.lessonPlan.steps[gbIdx].name}") together! Invite ${ctx.student.nickname} warmly in 1-2 short Thai+English sentences.`, false);
         } else {
           jumpToMode('sing-along', { phase: 'goodbye' });
         }
@@ -704,7 +821,7 @@ window.BrightSpeakClassroom = (function () {
       roundIndex = 0;
       renderCurrentGame();
       const s = ctx.lessonPlan.steps[stepIndex];
-      sendTurn(`We just switched to "${s.name}". Introduce it briefly in 1-2 short warm sentences (Thai + simple English)!`, false);
+      sendTurn(`${formatBoardSnapshotForAI()}\nWe just switched to "${s.name}". Warmly introduce what is on this board in 1-2 short Thai+English sentences and teach the first word BEFORE quizzing!`, false);
     };
     document.getElementById('form-quick-chat').onsubmit = (e) => {
       e.preventDefault();
@@ -723,8 +840,8 @@ window.BrightSpeakClassroom = (function () {
     updateMicButtonUI();
     if (window.BrightSpeakLive) updateAudioUnlockBanner(window.BrightSpeakLive.getAudioState());
 
-    // Natural Warm Bilingual Ice-Breaker Opening (chat with the child FIRST before starting games!)
-    const introCue = `Class just started! Greet ${data.student.nickname} warmly like a real caring human teacher on a video call. DO NOT jump straight into games yet — first break the ice naturally in 1-2 VERY SHORT, slow, warm sentences mixing gentle Thai and easy English (e.g. say hello, ask how they are or what they did today), then wait for ${data.student.nickname} to answer!`;
+    // Natural Warm Bilingual Ice-Breaker Opening + Exact Current Board Snapshot (so teacher NEVER hallucinates!)
+    const introCue = `${formatBoardSnapshotForAI()}\n\nClass just started! Greet ${data.student.nickname} warmly like a real caring human teacher on a video call. DO NOT jump straight into quizzing yet — first break the ice naturally in 1-2 VERY SHORT, slow, warm sentences mixing gentle Thai and easy English (say hi, ask how they are today), then wait for ${data.student.nickname} to reply! When you later start the board game, ONLY use the items in [BOARD_STATE] above and ALWAYS introduce/teach them first using board_show_teach_card or board_highlight_item! NEVER say Goodbye yet!`;
     sendTurn(introCue, true);
   }
 

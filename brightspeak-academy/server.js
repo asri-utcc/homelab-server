@@ -764,7 +764,88 @@ function createServer(conn = dbMod.openDb()) {
         const rawPrompt = memory.buildClassroomSystemPrompt(ctx, b, lessonPlan);
         // Strip HTTP JSON instruction so Live Voice speaks purely naturally!
         const liveSystemPrompt = rawPrompt.replace(/RESPONSE FORMAT[\s\S]*$/m, '').trim() +
-          '\n\nLIVE VOICE CALL STYLE: You are speaking LIVE face-to-face on a video call right now. NEVER read JSON, brackets, or stage directions aloud. Speak slowly, gently, warmly in natural Thai + simple English, 1 to 2 very short sentences at a time, then pause and wait for the child to reply!';
+          '\n\nLIVE VOICE CALL STYLE: You are speaking LIVE face-to-face on a video call right now. NEVER read JSON, brackets, tool names, or stage directions aloud. Speak slowly, gently, warmly in natural Thai + simple English, 1 to 2 very short sentences at a time, then pause and wait for the child to reply! Use your board_* tools silently whenever you want to spotlight a word, highlight an item, switch rounds, award a star, or control video/music. NEVER say Goodbye unless [SYSTEM: GOODBYE_TIME] is sent!';
+
+        const liveTools = [{
+          functionDeclarations: [
+            {
+              name: 'board_show_teach_card',
+              description: 'Display a big friendly spotlight teaching card on the board to teach/introduce an English word BEFORE quizzing the child.',
+              parameters: {
+                type: 'OBJECT',
+                properties: {
+                  word: { type: 'STRING', description: 'Exact English word from the current board to teach (e.g. Mango)' },
+                  thaiHint: { type: 'STRING', description: 'Short Thai meaning (e.g. มะม่วง)' },
+                  exampleSentence: { type: 'STRING', description: 'Very short simple English phrase (e.g. Yummy Mango!)' }
+                },
+                required: ['word']
+              }
+            },
+            {
+              name: 'board_hide_teach_card',
+              description: 'Close the teaching spotlight card so the child can tap and play the interactive game board.',
+              parameters: { type: 'OBJECT', properties: {} }
+            },
+            {
+              name: 'board_highlight_item',
+              description: 'Highlight and bounce a specific item card currently visible on the game board with a golden glow so the child sees what you are pointing to.',
+              parameters: {
+                type: 'OBJECT',
+                properties: {
+                  word: { type: 'STRING', description: 'Exact English word on the current board to highlight' }
+                },
+                required: ['word']
+              }
+            },
+            {
+              name: 'board_next_round',
+              description: 'Move the current game to the next round/question and return the updated board items.',
+              parameters: { type: 'OBJECT', properties: {} }
+            },
+            {
+              name: 'board_switch_step',
+              description: 'Switch the classroom board to another step number (1-based) in today lesson plan when ready to move to the next activity, and return what is now on screen.',
+              parameters: {
+                type: 'OBJECT',
+                properties: {
+                  stepNumber: { type: 'INTEGER', description: '1-based step number (e.g. 1, 2, 3)' }
+                },
+                required: ['stepNumber']
+              }
+            },
+            {
+              name: 'board_award_star',
+              description: 'Give the student a golden star with confetti celebration when they speak well or answer correctly!',
+              parameters: {
+                type: 'OBJECT',
+                properties: {
+                  reason: { type: 'STRING', description: 'Short praise reason (e.g. Great pronunciation of Mango!)' }
+                }
+              }
+            },
+            {
+              name: 'board_video_control',
+              description: 'Control the classroom video player when on a Video Theater step.',
+              parameters: {
+                type: 'OBJECT',
+                properties: {
+                  action: { type: 'STRING', description: 'One of: play, pause, resume' }
+                },
+                required: ['action']
+              }
+            },
+            {
+              name: 'board_start_song',
+              description: 'Start playing the karaoke music when on a Sing-Along Song step.',
+              parameters: { type: 'OBJECT', properties: {} }
+            },
+            {
+              name: 'get_current_board',
+              description: 'Read the exact current game, visible items, and target currently displayed on the student board.',
+              parameters: { type: 'OBJECT', properties: {} }
+            }
+          ]
+        }];
 
         const liveModel = engineCfg.geminiLiveModel || 'gemini-3.1-flash-live-preview';
         return sendJson(res, 200, {
@@ -774,7 +855,8 @@ function createServer(conn = dbMod.openDb()) {
           isGemini31: /3\.1|3\.8|4-live/i.test(liveModel),
           voiceName: teacher.voices.geminiLive,
           cameraMode: engineCfg.cameraMode,
-          liveSystemPrompt
+          liveSystemPrompt,
+          liveTools
         });
       }
 

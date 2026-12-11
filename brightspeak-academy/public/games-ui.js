@@ -10,6 +10,7 @@
 window.BrightSpeakGames = (function () {
   let state = {
     gameId: 'safari-ispy',
+    gameName: '',
     round: 0,
     target: null,
     selectedToy: null,
@@ -19,7 +20,10 @@ window.BrightSpeakGames = (function () {
     onEvent: null,
     cleanupFns: [],
     activeVideoEl: null,
-    activeVideoPauseOverlay: null
+    activeVideoPauseOverlay: null,
+    activeSongStartBtn: null,
+    containerEl: null,
+    currentSnapshot: null
   };
 
   function runCleanups() {
@@ -29,6 +33,111 @@ window.BrightSpeakGames = (function () {
     }
     state.activeVideoEl = null;
     state.activeVideoPauseOverlay = null;
+    state.activeSongStartBtn = null;
+    hideTeachCard();
+  }
+
+  function playSfx(kind = 'tap') {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      const actx = (window.BrightSpeakLive && window.BrightSpeakLive.unlockAudio()) || new AC();
+      const now = actx.currentTime + 0.01;
+      const notes = kind === 'correct' ? [['C5', 0, 0.12], ['E5', 0.09, 0.12], ['G5', 0.18, 0.24]]
+        : kind === 'star' ? [['E5', 0, 0.1], ['G5', 0.09, 0.1], ['C5', 0.18, 0.1], ['E5', 0.26, 0.28]]
+        : kind === 'try' ? [['E4', 0, 0.12], ['C4', 0.1, 0.18]]
+        : [['G4', 0, 0.08]];
+      const freqMap = { C4: 261.6, D4: 293.7, E4: 329.6, G4: 392.0, C5: 523.3, E5: 659.3, G5: 784.0 };
+      notes.forEach(([n, off, dur]) => {
+        const osc = actx.createOscillator();
+        const gain = actx.createGain();
+        osc.type = kind === 'try' ? 'sine' : 'triangle';
+        osc.frequency.setValueAtTime(freqMap[n] || 440, now + off);
+        gain.gain.setValueAtTime(0.001, now + off);
+        gain.gain.exponentialRampToValueAtTime(0.16, now + off + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + off + dur);
+        osc.connect(gain);
+        gain.connect(actx.destination);
+        osc.start(now + off);
+        osc.stop(now + off + dur + 0.02);
+      });
+    } catch (_) {}
+  }
+
+  function highlightWord(word) {
+    if (!state.containerEl || !word) return false;
+    const needle = String(word).trim().toLowerCase();
+    state.containerEl.querySelectorAll('.teacher-spotlight-item').forEach((el) => el.classList.remove('teacher-spotlight-item'));
+    const candidates = Array.from(state.containerEl.querySelectorAll('[data-word]'));
+    const match = candidates.find((el) => el.dataset.word.toLowerCase() === needle)
+      || candidates.find((el) => el.dataset.word.toLowerCase().includes(needle) || needle.includes(el.dataset.word.toLowerCase()));
+    if (!match) return false;
+    match.classList.add('teacher-spotlight-item');
+    try { match.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (_) {}
+    playSfx('tap');
+    clearTimeout(match._hlT);
+    match._hlT = setTimeout(() => match.classList.remove('teacher-spotlight-item'), 7000);
+    return true;
+  }
+
+  function showTeachCard({ word = '', thaiHint = '', exampleSentence = '', emoji = '' } = {}) {
+    if (!state.containerEl || !word) return false;
+    hideTeachCard();
+    // Auto-find matching emoji & Thai gloss from current board snapshot if omitted!
+    let foundEmoji = emoji;
+    let foundTh = thaiHint;
+    if (state.currentSnapshot && Array.isArray(state.currentSnapshot.visibleItems)) {
+      const m = state.currentSnapshot.visibleItems.find((it) => it.word.toLowerCase() === String(word).toLowerCase());
+      if (m) {
+        if (!foundEmoji) foundEmoji = m.emoji;
+        if (!foundTh) foundTh = m.th || '';
+      }
+    }
+    const overlay = document.createElement('div');
+    overlay.id = 'board-teach-spotlight';
+    overlay.className = 'teach-spotlight-overlay';
+    overlay.innerHTML = `
+      <div class="teach-spotlight-card">
+        <div class="teach-spotlight-badge">✨ คุณครูสอนคำนี้ก่อนนะ! · LEARN THIS WORD</div>
+        <div class="teach-spotlight-emoji">${foundEmoji || '🌟'}</div>
+        <div class="teach-spotlight-word">${word}</div>
+        ${foundTh ? `<div class="teach-spotlight-th">🇹🇭 ${foundTh}</div>` : ''}
+        ${exampleSentence ? `<div class="teach-spotlight-ex">"${exampleSentence}"</div>` : ''}
+        <button type="button" class="btn btn-gold btn-lg mt-sm" id="btn-close-teach-card">👍 เข้าใจแล้ว! ไปเล่นกันเลย</button>
+      </div>
+    `;
+    overlay.onclick = (e) => {
+      if (e.target === overlay || e.target.id === 'btn-close-teach-card') hideTeachCard();
+    };
+    state.containerEl.appendChild(overlay);
+    playSfx('tap');
+    return true;
+  }
+
+  function hideTeachCard() {
+    const el = document.getElementById('board-teach-spotlight');
+    if (el) el.remove();
+  }
+
+  function startSong() {
+    if (state.activeSongStartBtn) {
+      state.activeSongStartBtn.click();
+      return true;
+    }
+    return false;
+  }
+
+  function getBoardState() {
+    const snap = state.currentSnapshot ? { ...state.currentSnapshot } : { gameId: state.gameId, gameName: state.gameName, round: state.round + 1 };
+    const promptEl = document.getElementById('board-game-prompt');
+    if (promptEl && promptEl.textContent) snap.boardPrompt = promptEl.textContent.trim();
+    if ((!snap.visibleItems || !snap.visibleItems.length) && state.containerEl) {
+      const btns = Array.from(state.containerEl.querySelectorAll('button')).slice(0, 12);
+      snap.visibleItems = btns
+        .map((b) => ({ word: (b.dataset.word || b.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 48) }))
+        .filter((x) => x.word);
+    }
+    return snap;
   }
 
   function emit(evt) {
@@ -88,10 +197,20 @@ window.BrightSpeakGames = (function () {
 
   function render(container, gameDef, opts = {}) {
     runCleanups();
+    state.containerEl = container;
     state.gameId = gameDef.id;
+    state.gameName = gameDef.name;
     state.round = opts.round || 0;
     state.onEvent = opts.onEvent || null;
     const payload = opts.payload || gameDef || {};
+    state.currentSnapshot = {
+      gameId: gameDef.id,
+      gameName: gameDef.name,
+      round: state.round + 1,
+      introStory: payload.introStory || gameDef.description || '',
+      visibleItems: [],
+      currentTarget: null
+    };
     container.innerHTML = '';
 
     const setPrompt = (txt) => {
@@ -99,24 +218,28 @@ window.BrightSpeakGames = (function () {
       if (el) el.textContent = txt;
     };
 
-    // ── 1. EXPLORER I-SPY ADVENTURE ─────────────────────────────────────────
+    // ── 1. EXPLORER I-SPY ADVENTURE (BIG CLEAR CARDS!) ──────────────────────
     if (gameDef.id === 'safari-ispy') {
       const items = payload.items || [];
       if (!items.length) return;
       const target = items[state.round % items.length];
       state.target = target;
+      state.currentSnapshot.themeTitle = payload.themeTitle || 'Explorer Adventure';
+      state.currentSnapshot.visibleItems = items.map((i) => ({ word: i.word, th: i.th || '', emoji: i.emoji }));
+      state.currentSnapshot.currentTarget = { word: target.word, th: target.th || '', clue: target.clue1 };
       setPrompt(`${payload.themeTitle ? `[${payload.themeTitle}] ` : ''}${target.clue1}`);
       const stage = document.createElement('div');
-      stage.className = 'safari-stage';
+      stage.className = 'safari-stage safari-grid-stage';
       items.forEach((it) => {
         const btn = document.createElement('button');
-        btn.className = 'safari-item';
-        btn.style.left = `${it.x}%`;
-        btn.style.top = `${it.y}%`;
-        btn.innerHTML = `<span class="em">${it.emoji}</span><span class="wd">${it.word}</span>`;
+        btn.type = 'button';
+        btn.className = 'safari-item safari-big-card';
+        btn.dataset.word = it.word;
+        btn.innerHTML = `<span class="em">${it.emoji}</span><span class="wd">${it.word}</span>${it.th ? `<span class="th-sub">${it.th}</span>` : ''}`;
         btn.onclick = () => {
           const correct = it.id === target.id;
-          if (correct) { btn.classList.add('found'); burstConfetti(); }
+          if (correct) { btn.classList.add('found'); playSfx('correct'); burstConfetti(); }
+          else { btn.classList.add('shake-miss'); playSfx('try'); setTimeout(() => btn.classList.remove('shake-miss'), 450); }
           emit({ gameId: gameDef.id, action: 'tap_item', chosen: it.word, expected: target.word, correct });
         };
         stage.appendChild(btn);
@@ -125,37 +248,52 @@ window.BrightSpeakGames = (function () {
       return;
     }
 
-    // ── 2. FEED BOBO THE HUNGRY DRAGON ──────────────────────────────────────
+    // ── 2. FEED MALI THE BABY ELEPHANT (THAI-FRIENDLY BIG & FUN!) ───────────
     if (gameDef.id === 'feed-bobo') {
       const items = payload.items || [];
       if (!items.length) return;
       const target = items[state.round % items.length];
       state.target = target;
-      setPrompt(target.phrase);
+      const mascot = payload.mascot || { name: 'Mali the Baby Elephant', thaiName: 'น้องช้างมะลิ', emoji: '🐘', happyEmoji: '🐘💖', yuckEmoji: '🐘😅' };
+      state.currentSnapshot.mascot = mascot.name;
+      state.currentSnapshot.visibleItems = items.map((f) => ({ word: f.word, th: f.th || '', emoji: f.emoji }));
+      state.currentSnapshot.currentTarget = { word: target.word, th: target.th || '', clue: target.phrase };
+      setPrompt(`🍽️ ${mascot.thaiName}: "${target.phrase}"`);
+
       const wrap = document.createElement('div');
       wrap.className = 'bobo-stage';
+
+      const heroRow = document.createElement('div');
+      heroRow.className = 'mascot-hero-row';
       const bobo = document.createElement('div');
       bobo.className = 'bobo-dragon';
-      bobo.innerHTML = '🐉<div style="font-size:.9rem;font-weight:700;color:#92400e">Bobo the Dragon</div>';
+      bobo.innerHTML = `<div class="mascot-em">${mascot.emoji}</div><div class="mascot-nm">${mascot.thaiName}</div>`;
       const order = document.createElement('div');
       order.className = 'bobo-order';
-      order.textContent = `🍽️ "${target.phrase}"`;
+      order.innerHTML = `<div class="order-en">🍽️ "${target.phrase}"</div>${target.th ? `<div class="order-th">คำใบ้: อยากกิน <b>${target.th}</b> จังเลย!</div>` : ''}`;
+      heroRow.append(bobo, order);
+
       const grid = document.createElement('div');
       grid.className = 'food-grid';
       items.forEach((f) => {
         const card = document.createElement('button');
+        card.type = 'button';
         card.className = 'food-card';
-        card.innerHTML = `<span class="em">${f.emoji}</span><span>${f.word}</span>`;
+        card.dataset.word = f.word;
+        card.innerHTML = `<span class="em">${f.emoji}</span><span class="wd">${f.word}</span>${f.th ? `<span class="th-sub">${f.th}</span>` : ''}`;
         card.onclick = () => {
           const correct = f.id === target.id;
           bobo.className = `bobo-dragon ${correct ? 'happy' : 'yuck'}`;
-          bobo.innerHTML = correct ? '🐉😋<div style="font-size:.9rem;font-weight:700;color:#047857">Yummy!</div>' : '🐉😝<div style="font-size:.9rem;font-weight:700;color:#b91c1c">Blegh! Try again!</div>';
-          if (correct) burstConfetti();
+          bobo.innerHTML = correct
+            ? `<div class="mascot-em">${mascot.happyEmoji}</div><div class="mascot-nm" style="color:#047857">Yummy! อร่อยมาก!</div>`
+            : `<div class="mascot-em">${mascot.yuckEmoji}</div><div class="mascot-nm" style="color:#b91c1c">ลองอันอื่นดูนะ!</div>`;
+          if (correct) { card.classList.add('found'); playSfx('correct'); burstConfetti(); }
+          else { card.classList.add('shake-miss'); playSfx('try'); setTimeout(() => card.classList.remove('shake-miss'), 450); }
           emit({ gameId: gameDef.id, action: 'feed_bobo', chosen: f.word, expected: target.word, correct });
         };
         grid.appendChild(card);
       });
-      wrap.append(bobo, order, grid);
+      wrap.append(heroRow, grid);
       container.appendChild(wrap);
       return;
     }
@@ -168,6 +306,8 @@ window.BrightSpeakGames = (function () {
       const targetToy = toys[state.round % toys.length];
       const targetZone = zones[state.round % zones.length];
       state.selectedToy = targetToy;
+      state.currentSnapshot.visibleItems = toys.map((t) => ({ word: t.word, th: t.th || '', emoji: t.emoji }));
+      state.currentSnapshot.currentTarget = { word: targetToy.word, th: targetToy.th || '', clue: `Put the ${targetToy.word} ${targetZone.label}` };
       setPrompt(`Put the ${targetToy.word.toUpperCase()} ${targetZone.label}!`);
       const wrap = document.createElement('div');
       wrap.className = 'room-stage';
@@ -196,8 +336,10 @@ window.BrightSpeakGames = (function () {
       tray.className = 'toy-tray';
       toys.forEach((t) => {
         const tb = document.createElement('button');
+        tb.type = 'button';
+        tb.dataset.word = t.word;
         tb.className = `toy-btn ${t.id === state.selectedToy.id ? 'selected' : ''}`;
-        tb.innerHTML = `<span>${t.emoji}</span><span style="font-size:.82rem">${t.word}</span>`;
+        tb.innerHTML = `<span class="em">${t.emoji}</span><span>${t.word}</span>${t.th ? `<span class="th-sub">${t.th}</span>` : ''}`;
         tb.onclick = () => {
           state.selectedToy = t;
           tray.querySelectorAll('.toy-btn').forEach((x) => x.classList.remove('selected'));
@@ -1084,6 +1226,9 @@ window.BrightSpeakGames = (function () {
     // ── 27. SING-ALONG KARAOKE STUDIO (ABC, TOPIC & MANDATORY GOODBYE SONG!) ─
     if (gameDef.id === 'sing-along') {
       const song = payload.song || { title: 'Rainbow ABC Song', emoji: '🎵', bpm: 112, lines: [{ text: 'A B C D E F G!', action: '👏 Clap!', notes: ['C4','E4','G4'] }] };
+      state.currentSnapshot.songTitle = song.title;
+      state.currentSnapshot.visibleItems = (song.lines || []).slice(0, 4).map((ln) => ({ word: ln.text, emoji: song.emoji }));
+      state.currentSnapshot.currentTarget = { word: song.title, clue: `Sing-along song: ${song.title}` };
       setPrompt(`🎵 Sing aloud with Teacher! ${song.title}`);
       const wrap = document.createElement('div');
       wrap.className = 'karaoke-stage';
@@ -1130,8 +1275,10 @@ window.BrightSpeakGames = (function () {
       const controls = document.createElement('div');
       controls.className = 'row center gap-sm mt-sm';
       const playBtn = document.createElement('button');
+      playBtn.type = 'button';
       playBtn.className = 'btn btn-gold btn-lg';
       playBtn.textContent = '▶️ Start Music & Sing Along!';
+      state.activeSongStartBtn = playBtn;
       const finishBtn = document.createElement('button');
       finishBtn.className = 'btn btn-primary';
       finishBtn.textContent = '🌟 We Sang It Together!';
@@ -1190,7 +1337,11 @@ window.BrightSpeakGames = (function () {
         container.innerHTML = `<div class="card center" style="padding:28px;text-align:center"><div style="font-size:3rem">📽️</div><h3>ยังไม่มีคลิปรายการในห้องเรียน</h3><p class="muted mt-xs">ผู้ปกครอง/แอดมินสามารถสร้างคลิปบทเรียนจากโรงงานวิดีโอ (Video Factory) ได้ในหน้า Super Admin</p></div>`;
         return;
       }
-      setPrompt(`📽️ Video Theater: "${vl.title}" — Teacher will pause at key scenes to explain!`);
+      state.currentSnapshot.videoTitle = vl.title;
+      state.currentSnapshot.videoTopic = vl.topic;
+      state.currentSnapshot.visibleItems = (vl.pausePoints || []).map((pp) => ({ word: pp.title, emoji: vl.thumbnailEmoji || '📽️', clue: pp.teacherExplain }));
+      state.currentSnapshot.currentTarget = { word: vl.title, clue: `Educational video about ${vl.topic}. Explain first before asking!` };
+      setPrompt(`📽️ Video Theater: "${vl.title}" — กดเล่นคลิปแล้วฟังคุณครูอธิบายสนุกๆ กันนะ!`);
       const wrap = document.createElement('div');
       wrap.className = 'video-theater-stage';
 
@@ -1246,7 +1397,7 @@ window.BrightSpeakGames = (function () {
           action: manual ? 'video_manual_pause' : 'video_cue_pause',
           chosen: `Paused "${vl.title}" at ${Math.round(video.currentTime)}s (${cue.title})`,
           expected: cue.expectedAnswer || cue.title,
-          teacherCueText: `${cue.teacherExplain} ${cue.question || ''}`,
+          teacherCueText: `VIDEO PAUSED at "${cue.title}". Key words on screen: ${(cue.vocab || [vl.topic]).join(', ')}. FIRST gently explain what is in this scene in 1-2 short warm Thai+English sentences and teach 1 easy word from those key words. DO NOT quiz the child on anything you have not explained yet!`,
           correct: true,
           stayRound: true,
           noScore: true
@@ -1306,16 +1457,7 @@ window.BrightSpeakGames = (function () {
         const cur = Math.floor(video.currentTime || 0);
         const dur = Math.floor(video.duration || vl.durationSec || 21);
         timeLbl.textContent = `${Math.floor(cur / 60)}:${String(cur % 60).padStart(2, '0')} / ${Math.floor(dur / 60)}:${String(dur % 60).padStart(2, '0')}`;
-        // Auto-pause when passing a cue point!
-        for (let i = 0; i < pausePoints.length; i += 1) {
-          const pp = pausePoints[i];
-          const key = pp.id || i;
-          if (!triggeredCueIds.has(key) && video.currentTime >= pp.timeSec && video.currentTime <= pp.timeSec + 1.2) {
-            triggeredCueIds.add(key);
-            triggerCuePause(pp, false);
-            break;
-          }
-        }
+        // Note: No blind jarring auto-pause! Teacher can pause via board_video_control("pause") or student/parent can tap any Chapter Pin or Pause button.
       };
 
       ctrlBar.append(btnPlay, btnPauseAsk, timeLbl);
@@ -1324,5 +1466,15 @@ window.BrightSpeakGames = (function () {
     }
   }
 
-  return { render, burstConfetti, controlVideo };
+  return {
+    render,
+    burstConfetti,
+    controlVideo,
+    highlightWord,
+    showTeachCard,
+    hideTeachCard,
+    startSong,
+    getBoardState,
+    playSfx
+  };
 })();

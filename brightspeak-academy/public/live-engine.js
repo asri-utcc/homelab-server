@@ -39,6 +39,7 @@ window.BrightSpeakLive = (function () {
     onSpeakingChange: () => {},
     onAudioChunk: () => {},
     onAudioStateChange: () => {},
+    onToolCall: async () => ({ ok: true }),
     onDisconnect: () => {}
   };
 
@@ -391,20 +392,22 @@ window.BrightSpeakLive = (function () {
 
       ws.onopen = () => {
         callbacks.onStatus('🔌 กำลังเชื่อม Gemini Live...');
-        ws.send(JSON.stringify({
-          setup: {
-            model: liveCfg.model,
-            generationConfig: {
-              responseModalities: ['AUDIO'],
-              speechConfig: {
-                voiceConfig: { prebuiltVoiceConfig: { voiceName: liveCfg.voiceName || 'Aoede' } }
-              }
-            },
-            outputAudioTranscription: {},
-            inputAudioTranscription: {},
-            systemInstruction: { parts: [{ text: liveCfg.liveSystemPrompt }] }
-          }
-        }));
+        const setupPayload = {
+          model: liveCfg.model,
+          generationConfig: {
+            responseModalities: ['AUDIO'],
+            speechConfig: {
+              voiceConfig: { prebuiltVoiceConfig: { voiceName: liveCfg.voiceName || 'Aoede' } }
+            }
+          },
+          outputAudioTranscription: {},
+          inputAudioTranscription: {},
+          systemInstruction: { parts: [{ text: liveCfg.liveSystemPrompt }] }
+        };
+        if (Array.isArray(liveCfg.liveTools) && liveCfg.liveTools.length) {
+          setupPayload.tools = liveCfg.liveTools;
+        }
+        ws.send(JSON.stringify({ setup: setupPayload }));
       };
 
       ws.onmessage = async (ev) => {
@@ -416,11 +419,33 @@ window.BrightSpeakLive = (function () {
         if (msg.setupComplete) {
           clearTimeout(timeout);
           liveReady = true;
-          callbacks.onStatus('⚡ Gemini Live สด (คุยได้เลย!)');
+          callbacks.onStatus('⚡ Gemini Live สด (คุมกระดานได้!)');
           if (mediaStream) startMicStream(mediaStream);
           if (cameraMode === 'full-1fps' && captureFrameFn) startVideoStream(captureFrameFn, 1100);
           else if (cameraMode === 'snapshot' && captureFrameFn) startVideoStream(captureFrameFn, 4500);
           finish(true);
+          return;
+        }
+
+        // REAL-TIME TEACHER BOARD CONTROL VIA GEMINI LIVE FUNCTION CALLING!
+        if (msg.toolCall && Array.isArray(msg.toolCall.functionCalls)) {
+          const functionResponses = [];
+          for (const fc of msg.toolCall.functionCalls) {
+            let result = { ok: true };
+            try {
+              result = await callbacks.onToolCall(fc.name, fc.args || {});
+            } catch (e) {
+              result = { ok: false, error: e.message || 'Tool execution error' };
+            }
+            functionResponses.push({
+              id: fc.id,
+              name: fc.name,
+              response: result && typeof result === 'object' ? result : { ok: true, result }
+            });
+          }
+          if (ws && ws.readyState === 1) {
+            ws.send(JSON.stringify({ toolResponse: { functionResponses } }));
+          }
           return;
         }
 

@@ -234,6 +234,10 @@
             </div>
             <div class="row gap-xs" id="board-step-tabs"></div>
           </div>
+          <div class="board-toolbar">
+            <select id="cls-mode-picker" class="inp inp-sm" style="max-width:340px"></select>
+            <button id="btn-goodbye-song" class="btn btn-ghost btn-sm">🎵 เพลง Goodbye</button>
+          </div>
 
           <div id="game-canvas" class="game-canvas"></div>
 
@@ -508,8 +512,8 @@
                   </label>
                 </div>
                 <div class="grid-3 gap-sm">
-                  <label class="lbl">สายได้ไม่เกิน (นาที)
-                    <input id="adm-grace-min" type="number" min="1" max="30" value="10" class="inp" />
+                  <label class="lbl">รอเข้าเรียนได้ไม่เกิน (นาที · เกินครูออก)
+                    <input id="adm-grace-min" type="number" min="5" max="60" value="30" class="inp" />
                   </label>
                   <label class="lbl">เพดานงบเดือน (บาท)
                     <input id="adm-budget-cap" type="number" min="0" step="100" value="2000" class="inp" />
@@ -548,6 +552,44 @@
             </div>
           </div>
 
+          <!-- Video Factory -> BrightSpeak Video Theater Studio -->
+          <div class="grid-2 gap-md mt-md">
+            <div class="card">
+              <div class="row between center">
+                <h3>📽️ คลังบทเรียนวิดีโอ (Video Theater · ครูเปิด-หยุดอธิบาย)</h3>
+                <span id="adm-content-stats" class="status-chip completed">280+ Objects · 28 Modes</span>
+              </div>
+              <p class="muted text-sm mt-xs">ครูสามารถเปิดคลิปบนกระดานแล้วกดหยุด (⏸) เพื่ออธิบายและถามเด็กทีละช่วงเหมือนพาดูสารคดี!</p>
+              <div id="adm-video-lessons-list" class="stack gap-xs mt-sm"></div>
+            </div>
+            <div class="card">
+              <h3>🎬 สร้าง / นำเข้าคลิปบทเรียนจากโรงงานวิดีโอ (Offload Worker PC)</h3>
+              <form id="form-generate-video-lesson" class="stack gap-sm mt-sm" autocomplete="off">
+                <label class="lbl">ชื่อคลิปบทเรียนภาษาอังกฤษ (Topic Title)
+                  <input id="vid-gen-title" type="text" placeholder="เช่น Amazing Ocean Giants: Blue Whale & Octopus" required class="inp" />
+                </label>
+                <div class="grid-3 gap-sm">
+                  <label class="lbl">หมวดหมู่
+                    <input id="vid-gen-topic" type="text" value="Ocean & Science" class="inp" />
+                  </label>
+                  <label class="lbl">ระดับต่ำสุด
+                    <input id="vid-gen-minlv" type="number" min="1" max="6" value="1" class="inp" />
+                  </label>
+                  <label class="lbl">ระดับสูงสุด
+                    <input id="vid-gen-maxlv" type="number" min="1" max="6" value="4" class="inp" />
+                  </label>
+                </div>
+                <button type="submit" id="btn-gen-video" class="btn btn-gold">🚀 สร้างคลิปบทเรียน (เรนเดอร์บน Worker PC)</button>
+              </form>
+              <hr style="margin:14px 0;border:none;border-top:1px solid #e2e8f0" />
+              <div class="text-sm" style="font-weight:700">📂 หรือเลือกนำเข้าคลิปจาก Homelab Video Factory:</div>
+              <div class="row gap-xs mt-xs">
+                <select id="adm-factory-file-sel" class="inp inp-sm flex-1"></select>
+                <button type="button" id="btn-import-factory-vid" class="btn btn-secondary btn-sm">📥 นำเข้า</button>
+              </div>
+            </div>
+          </div>
+
           <!-- Multi-Tenant Families & Parent Accounts -->
           <div class="grid-2 gap-md mt-md">
             <div class="card">
@@ -582,8 +624,8 @@
   <div id="toast-root" class="toast-root"></div>
   <div id="confetti-root" class="confetti-root"></div>
 
-  <script src="games-ui.js?v=2"></script>
-  <script src="classroom.js?v=2"></script>
-  <script src="app.js?v=2"></script>
+  <script src="games-ui.js?v=3"></script>
+  <script src="classroom.js?v=3"></script>
+  <script src="app.js?v=3"></script>
 </body>
 </html>

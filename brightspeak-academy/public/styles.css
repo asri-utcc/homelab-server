@@ -260,3 +260,50 @@ h1, h2, h3, h4, p { margin: 0; }
   .child-pip { width: 84px; height: 64px; }
   .choice-grid { grid-template-columns: 1fr; }
 }
+
+/* ── Upgraded 28-Mode Games, Sing-Along Karaoke & VIP Video Theater ── */
+.board-toolbar { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:6px 12px; background:#f8fafc; border-bottom:1px solid #e2e8f0; }
+.quiz-hero { background:linear-gradient(135deg, #312e81, #4f46e5); color:#fff; border:none; }
+.bingo-grid { display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; }
+.bingo-cell, .mystery-box-btn { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; padding:14px 8px; border-radius:16px; border:2px solid #e2e8f0; background:#fff; cursor:pointer; transition:.18s; min-height:92px; }
+.bingo-cell:hover, .mystery-box-btn:hover { transform:translateY(-2px); border-color:#6366f1; }
+.bingo-cell .em, .mystery-box-btn .em { font-size:2rem; }
+.bingo-cell .wd, .mystery-box-btn .wd { font-size:.82rem; font-weight:700; color:#1e293b; }
+.bingo-cell.stamped { background:#d1fae5; border-color:#10b981; box-shadow:0 0 0 3px rgba(16,185,129,.25); }
+.bingo-cell.crossed { opacity:.35; transform:scale(.94); }
+.mystery-box-btn { background:linear-gradient(135deg, #fef3c7, #fde68a); border-color:#f59e0b; color:#92400e; }
+.mystery-box-btn.opened { background:#ecfdf5; border-color:#10b981; color:#065f46; }
+.mini-tag { font-size:.68rem; font-weight:700; opacity:.75; text-transform:uppercase; }
+
+.memory-grid { display:grid; grid-template-columns:repeat(4, 1fr); gap:10px; }
+.memory-card { height:88px; border-radius:16px; border:2px solid #c7d2fe; background:linear-gradient(135deg, #4f46e5, #6366f1); color:#fff; font-size:1.5rem; font-weight:800; cursor:pointer; transition:.2s; display:flex; align-items:center; justify-content:center; padding:6px; text-align:center; }
+.memory-card.open { background:#fff; color:#1e1b4b; border-color:#4f46e5; }
+.memory-card.matched { background:#d1fae5; color:#065f46; border-color:#10b981; }
+
+.phonics-reel { width:74px; height:86px; border-radius:18px; background:linear-gradient(180deg, #1e1b4b, #4338ca); color:#fde68a; font-size:2.4rem; font-weight:900; display:flex; align-items:center; justify-content:center; box-shadow:0 8px 20px rgba(49,46,129,.28); border:3px solid #f59e0b; }
+.story-die { background:#fff; border:2px solid #cbd5e1; border-radius:18px; padding:16px 12px; text-align:center; box-shadow:0 6px 16px rgba(15,23,42,.08); }
+.spell-slot { width:42px; height:48px; border-radius:12px; border:2px solid #6366f1; background:#eef2ff; color:#312e81; font-size:1.4rem; font-weight:900; display:flex; align-items:center; justify-content:center; }
+
+/* Sing-Along Karaoke Studio */
+.karaoke-stage { background:linear-gradient(135deg, #1e1b4b, #4c1d95); color:#fff; border-radius:20px; padding:18px; display:flex; flex-direction:column; gap:12px; }
+.karaoke-header { display:flex; align-items:center; gap:12px; }
+.karaoke-lyrics { display:flex; flex-direction:column; gap:8px; background:rgba(255,255,255,.08); padding:14px; border-radius:14px; }
+.karaoke-line { font-size:1.05rem; font-weight:700; opacity:.55; padding:6px 10px; border-radius:10px; transition:.22s; }
+.karaoke-line.active { opacity:1; background:rgba(245,158,11,.28); color:#fde68a; font-size:1.22rem; transform:scale(1.02); border-left:4px solid #f59e0b; }
+.karaoke-line.done { opacity:.8; color:#a7f3d0; }
+.karaoke-action { background:rgba(16,185,129,.22); border:1px solid rgba(52,211,153,.4); color:#d1fae5; padding:8px 12px; border-radius:12px; font-weight:700; font-size:.95rem; text-align:center; }
+
+/* VIP Video Theater (Watch -> Pause -> Teacher Explain -> Resume!) */
+.video-theater-stage { display:flex; flex-direction:column; gap:8px; }
+.video-screen-wrap { position:relative; border-radius:18px; overflow:hidden; background:#0f172a; aspect-ratio:16/9; max-height:330px; width:100%; border:2px solid #312e81; }
+.theater-video { width:100%; height:100%; object-fit:contain; background:#000; display:block; }
+.theater-explain-overlay { position:absolute; inset:0; background:rgba(15,23,42,.86); backdrop-filter:blur(6px); display:flex; align-items:center; justify-content:center; padding:16px; z-index:10; }
+.theater-explain-overlay.hidden { display:none; }
+.explain-card { background:#fff; color:#0f172a; border-radius:18px; padding:18px; max-width:92%; text-align:center; box-shadow:0 16px 40px rgba(0,0,0,.45); }
+.explain-badge { display:inline-block; background:#fef3c7; color:#b45309; font-size:.74rem; font-weight:800; padding:4px 10px; border-radius:999px; margin-bottom:6px; }
+.explain-text { font-size:.96rem; margin-top:6px; color:#334155; }
+.explain-q { margin-top:10px; padding:8px 12px; border-radius:12px; background:#eef2ff; color:#312e81; font-weight:800; font-size:.95rem; }
+.vocab-pill { background:#e0f2fe; color:#0369a1; font-size:.76rem; font-weight:800; padding:3px 9px; border-radius:999px; }
+.theater-cue-bar { display:flex; flex-wrap:wrap; gap:6px; }
+.cue-pin-btn { border:1px solid #cbd5e1; background:#fff; color:#1e293b; border-radius:999px; padding:4px 10px; font-size:.76rem; font-weight:700; cursor:pointer; }
+.cue-pin-btn:hover { background:#fef3c7; border-color:#f59e0b; color:#92400e; }

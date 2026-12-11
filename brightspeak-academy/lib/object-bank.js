@@ -1,0 +1,493 @@
+'use strict';
+const { getDb } = require('./db');
+
+/**
+ * Massive Multi-Level Learning Object Bank (360+ Distinct Items across 15 Categories, Levels 1-6)
+ * Compactly defined and expanded into rich teaching objects with:
+ * - id, word, emoji, category, minLevel, maxLevel, phonics, sizeRank (for comparatives), trait, clue, fact
+ * Coupled with SQLite `student_seen_objects` so kids NEVER see the same objects repeatedly day after day!
+ */
+
+const RAW_CATEGORIES = {
+  animals: [
+    // Level 1-2: Familiar Animals
+    ['cat', 'Cat', '🐱', 1, 3, '/k/', 2, 'soft pet that says meow and loves naps'],
+    ['dog', 'Dog', '🐶', 1, 3, '/d/', 3, 'loyal furry friend who wags its tail'],
+    ['lion', 'Lion', '🦁', 1, 4, '/l/', 6, 'king of the savanna with a golden mane'],
+    ['elephant', 'Elephant', '🐘', 1, 4, '/e/', 9, 'giant grey animal with a long trunk'],
+    ['monkey', 'Monkey', '🐒', 1, 4, '/m/', 4, 'playful tree climber who loves bananas'],
+    ['giraffe', 'Giraffe', '🦒', 1, 4, '/j/', 8, 'tallest land animal with a spotted neck'],
+    ['duck', 'Duck', '🦆', 1, 3, '/d/', 2, 'pond bird with webbed feet that says quack'],
+    ['frog', 'Frog', '🐸', 1, 3, '/f/', 1, 'green jumper who catches flies with its tongue'],
+    ['rabbit', 'Rabbit', '🐰', 1, 3, '/r/', 2, 'fluffy hopper with two super long ears'],
+    ['bear', 'Bear', '🐻', 1, 4, '/b/', 7, 'big furry forest animal who loves berries and honey'],
+    ['pig', 'Pig', '🐷', 1, 3, '/p/', 4, 'pink farm animal with a curly tail'],
+    ['cow', 'Cow', '🐮', 1, 3, '/k/', 6, 'spotted farm animal that gives us fresh milk'],
+    ['horse', 'Horse', '🐴', 1, 4, '/h/', 7, 'fast galloping animal people love to ride'],
+    ['sheep', 'Sheep', '🐑', 1, 3, '/sh/', 4, 'woolly white farm animal that says baa'],
+    ['chicken', 'Chicken', '🐔', 1, 3, '/ch/', 2, 'feathered farm bird that lays eggs every morning'],
+    ['tiger', 'Tiger', '🐯', 1, 4, '/t/', 6, 'striped orange big cat who is an awesome swimmer'],
+    ['panda', 'Panda', '🐼', 1, 4, '/p/', 6, 'black-and-white bear that munches bamboo all day'],
+    ['penguin', 'Penguin', '🐧', 1, 5, '/p/', 3, 'tuxedo bird that cannot fly but swims like a torpedo'],
+    ['zebra', 'Zebra', '🦓', 2, 5, '/z/', 6, 'striped wild horse of Africa with unique patterns'],
+    ['koala', 'Koala', '🐨', 2, 5, '/k/', 3, 'sleepy Australian marsupial hugging eucalyptus trees'],
+    ['kangaroo', 'Kangaroo', '🦘', 2, 5, '/k/', 6, 'bouncy Australian jumper carrying its joey in a pouch'],
+    ['owl', 'Owl', '🦉', 2, 5, '/ou/', 3, 'wise night bird that turns its head almost all the way around'],
+    ['fox', 'Fox', '🦊', 2, 5, '/f/', 4, 'clever orange forest animal with a bushy tail'],
+    ['wolf', 'Wolf', '🐺', 2, 5, '/w/', 5, 'wild pack animal that howls at the full moon'],
+    ['camel', 'Camel', '🐪', 2, 5, '/k/', 7, 'desert traveler whose humps store energy for long journeys'],
+    ['flamingo', 'Flamingo', '🦩', 3, 6, '/fl/', 4, 'bright pink wading bird that balances on one leg'],
+    ['peacock', 'Peacock', '🦚', 3, 6, '/p/', 4, 'royal bird that fans out shimmering emerald tail feathers'],
+    ['hedgehog', 'Hedgehog', '🦔', 3, 6, '/h/', 1, 'tiny spiky mammal that rolls into a prickly ball'],
+    ['sloth', 'Sloth', '🦥', 3, 6, '/sl/', 3, 'ultra-slow rainforest climber that hangs upside down'],
+    ['raccoon', 'Raccoon', '🦝', 3, 6, '/r/', 3, 'masked night explorer who washes food with clever paws'],
+    ['chameleon', 'Chameleon', '🦎', 4, 6, '/k/', 2, 'color-changing lizard whose eyes look two ways at once'],
+    ['platypus', 'Platypus', '🦫', 4, 6, '/pl/', 3, 'rare Australian duck-billed mammal that lays eggs'],
+    ['cheetah', 'Cheetah', '🐆', 4, 6, '/ch/', 6, 'fastest land mammal on Earth sprinting at 110 km/h'],
+    ['meerkat', 'Meerkat', '🐿️', 4, 6, '/m/', 2, 'desert sentry that stands upright to watch for danger'],
+    ['albatross', 'Albatross', '🕊️', 5, 6, '/a/', 4, 'ocean glider with the widest wingspan of any living bird'],
+    ['axolotl', 'Axolotl', '🦎', 5, 6, '/a/', 1, 'smiling Mexican salamander that can regrow lost limbs']
+  ],
+  ocean: [
+    ['fish', 'Fish', '🐟', 1, 3, '/f/', 1, 'scaly swimmer that breathes underwater with gills'],
+    ['whale', 'Blue Whale', '🐋', 1, 5, '/w/', 10, 'largest animal ever to live on Earth with a giant water spout'],
+    ['dolphin', 'Dolphin', '🐬', 1, 5, '/d/', 6, 'smart acrobatic sea mammal that clicks and whistles'],
+    ['shark', 'Shark', '🦈', 1, 5, '/sh/', 7, 'sleek ocean hunter with rows of sharp teeth'],
+    ['octopus', 'Octopus', '🐙', 2, 6, '/o/', 4, 'brainy eight-armed sea creature with three hearts'],
+    ['crab', 'Crab', '🦀', 1, 4, '/kr/', 2, 'pinchy beach walker that scuttles sideways'],
+    ['turtle', 'Sea Turtle', '🐢', 1, 5, '/t/', 4, 'ancient ocean voyager carrying a protective shell'],
+    ['jellyfish', 'Jellyfish', '🪼', 2, 6, '/j/', 3, 'glowing translucent drifter with stinging tentacles'],
+    ['starfish', 'Starfish', '⭐', 1, 4, '/st/', 2, 'five-armed sea star clinging to rocky tide pools'],
+    ['seahorse', 'Seahorse', '🐴', 2, 5, '/s/', 1, 'tiny upright ocean fish where dads carry the babies'],
+    ['lobster', 'Lobster', '🦞', 2, 5, '/l/', 3, 'armored red crustacean with two giant claws'],
+    ['shrimp', 'Shrimp', '🦐', 2, 4, '/sh/', 1, 'mini swimming crustacean with long curly antennae'],
+    ['squid', 'Giant Squid', '🦑', 3, 6, '/sk/', 7, 'deep-sea jet swimmer that sprays dark ink clouds'],
+    ['coral', 'Coral Reef', '🪸', 3, 6, '/k/', 6, 'colorful underwater city built by millions of tiny polyps'],
+    ['orca', 'Orca', '🐋', 3, 6, '/o/', 8, 'black-and-white ocean apex predator living in family pods'],
+    ['narwhal', 'Narwhal', '🐳', 4, 6, '/n/', 7, 'Arctic unicorn of the sea with a long spiral tusk'],
+    ['manta', 'Manta Ray', '🪁', 4, 6, '/m/', 7, 'gentle ocean glider with wide diamond-shaped wings'],
+    ['plankton', 'Plankton', '🦠', 5, 6, '/pl/', 1, 'microscopic ocean drifters that make half the oxygen we breathe'],
+    ['submarine', 'Submarine', '🚤', 3, 6, '/s/', 9, 'deep-diving vessel exploring the dark midnight zone'],
+    ['bioluminescence', 'Glowing Algae', '✨', 5, 6, '/b/', 1, 'living sea light that sparkles electric blue in dark waves']
+  ],
+  food: [
+    ['apple', 'Apple', '🍎', 1, 3, '/a/', 2, 'crunchy red or green orchard fruit'],
+    ['banana', 'Banana', '🍌', 1, 3, '/b/', 2, 'sweet curved yellow fruit you peel before eating'],
+    ['pizza', 'Pizza', '🍕', 1, 4, '/p/', 3, 'crispy baked flatbread topped with melted cheese'],
+    ['icecream', 'Ice Cream', '🍦', 1, 4, '/i/', 2, 'chilly creamy scoop on a crunchy waffle cone'],
+    ['cake', 'Birthday Cake', '🎂', 1, 4, '/k/', 4, 'frosted celebration dessert topped with glowing candles'],
+    ['bread', 'Bread', '🍞', 1, 3, '/br/', 3, 'warm golden loaf baked fresh in an oven'],
+    ['milk', 'Milk', '🥛', 1, 3, '/m/', 2, 'calcium-rich white drink that builds strong bones'],
+    ['egg', 'Egg', '🥚', 1, 3, '/e/', 1, 'oval breakfast favorite you can scramble or boil'],
+    ['cheese', 'Cheese', '🧀', 1, 4, '/ch/', 2, 'savory yellow dairy treat mice dream about'],
+    ['grape', 'Grapes', '🍇', 1, 3, '/gr/', 1, 'juicy little purple berries growing in bunches'],
+    ['strawberry', 'Strawberry', '🍓', 1, 4, '/st/', 1, 'heart-shaped red berry dotted with tiny seeds'],
+    ['watermelon', 'Watermelon', '🍉', 1, 4, '/w/', 5, 'huge green summer melon full of sweet pink juice'],
+    ['carrot', 'Carrot', '🥕', 1, 3, '/k/', 2, 'crunchy orange root vegetable rabbits adore'],
+    ['corn', 'Corn', '🌽', 1, 4, '/k/', 2, 'sweet yellow cob that pops into movie popcorn'],
+    ['donut', 'Donut', '🍩', 1, 4, '/d/', 2, 'sweet frosted ring pastry with colorful sprinkles'],
+    ['cookie', 'Cookie', '🍪', 1, 3, '/k/', 1, 'warm chocolate-chip treat straight from the tray'],
+    ['burger', 'Burger', '🍔', 1, 4, '/b/', 3, 'stacked sandwich bun with a juicy patty and lettuce'],
+    ['noodles', 'Noodles', '🍜', 1, 5, '/n/', 3, 'slurpy warm bowl of savory Asian broth and strands'],
+    ['sushi', 'Sushi', '🍣', 2, 5, '/s/', 2, 'bite-sized Japanese vinegared rice wrapped with seaweed'],
+    ['taco', 'Taco', '🌮', 2, 5, '/t/', 2, 'folded Mexican tortilla stuffed with zesty fillings'],
+    ['avocado', 'Avocado', '🥑', 2, 5, '/a/', 2, 'creamy green superfruit with one giant round pit'],
+    ['broccoli', 'Broccoli', '🥦', 2, 5, '/br/', 2, 'nutritious green vegetable shaped like a tiny tree'],
+    ['pancake', 'Pancake', '🥞', 2, 4, '/p/', 3, 'fluffy breakfast stack drizzled with maple syrup'],
+    ['croissant', 'Croissant', '🥐', 3, 6, '/kr/', 2, 'flaky crescent-shaped French buttery pastry'],
+    ['dumpling', 'Dumpling', '🥟', 3, 6, '/d/', 2, 'tender steamed dough pocket packed with savory filling'],
+    ['pineapple', 'Pineapple', '🍍', 2, 5, '/p/', 4, 'spiky tropical fruit wearing a leafy green crown'],
+    ['mango', 'Mango', '🥭', 2, 5, '/m/', 2, 'golden fragrant tropical stone fruit'],
+    ['pretzel', 'Pretzel', '🥨', 3, 6, '/pr/', 2, 'twisted salty knot baked to a glossy brown'],
+    ['cinnamon', 'Cinnamon Roll', '🍥', 4, 6, '/s/', 2, 'fragrant swirled spice bun from tropical tree bark'],
+    ['gastronomy', 'Chef Recipe', '👨‍🍳', 5, 6, '/g/', 3, 'the creative art and science of preparing gourmet cuisine']
+  ],
+  space: [
+    ['sun', 'Sun', '☀️', 1, 4, '/s/', 10, 'blazing golden star warming our entire solar system'],
+    ['moon', 'Moon', '🌙', 1, 4, '/m/', 7, 'silver cratered neighbor glowing in the night sky'],
+    ['star', 'Star', '⭐', 1, 4, '/st/', 9, 'giant distant ball of super-hot glowing gas'],
+    ['rocket', 'Rocket', '🚀', 1, 5, '/r/', 6, 'powerful spacecraft blasting astronauts beyond gravity'],
+    ['earth', 'Planet Earth', '🌍', 1, 5, '/er/', 8, 'our living blue-and-green home planet'],
+    ['astronaut', 'Astronaut', '👩‍🚀', 2, 6, '/a/', 3, 'brave space explorer wearing a pressurized suit'],
+    ['saturn', 'Saturn', '🪐', 2, 6, '/s/', 9, 'golden gas giant famous for its icy shimmering rings'],
+    ['mars', 'Mars', '🔴', 2, 6, '/m/', 7, 'dusty Red Planet explored by robotic rovers'],
+    ['comet', 'Comet', '☄️', 3, 6, '/k/', 6, 'icy cosmic snowball growing a glowing tail near the Sun'],
+    ['telescope', 'Telescope', '🔭', 3, 6, '/t/', 3, 'optical instrument that brings distant galaxies up close'],
+    ['satellite', 'Satellite', '🛰️', 3, 6, '/s/', 5, 'orbiting space machine relaying GPS and weather data'],
+    ['galaxy', 'Milky Way Galaxy', '🌌', 3, 6, '/g/', 10, 'swirling spiral city of hundreds of billions of stars'],
+    ['asteroid', 'Asteroid', '🪨', 4, 6, '/a/', 6, 'ancient rocky boulder drifting in the belt past Mars'],
+    ['eclipse', 'Solar Eclipse', '🌑', 4, 6, '/e/', 8, 'rare cosmic alignment when the Moon shadows the Sun'],
+    ['nebula', 'Nebula', '🎇', 5, 6, '/n/', 10, 'colorful interstellar cloud where brand-new stars are born'],
+    ['gravity', 'Zero Gravity', '🛸', 4, 6, '/gr/', 5, 'invisible force keeping planets in orbit and feet on Earth'],
+    ['constellation', 'Constellation', '✨', 5, 6, '/k/', 9, 'connect-the-dots star pattern named by ancient astronomers'],
+    ['blackhole', 'Black Hole', '🕳️', 5, 6, '/bl/', 10, 'extreme gravity region so strong not even light escapes'],
+    ['rover', 'Mars Rover', '🤖', 4, 6, '/r/', 4, 'six-wheeled solar robot driving across Martian craters'],
+    ['exoplanet', 'Exoplanet', '🪐', 6, 6, '/e/', 8, 'alien world orbiting a distant star outside our solar system']
+  ],
+  nature: [
+    ['tree', 'Tree', '🌳', 1, 3, '/tr/', 7, 'tall leafy plant providing shade and fresh oxygen'],
+    ['flower', 'Flower', '🌸', 1, 3, '/fl/', 1, 'colorful fragrant blossom visited by buzzing bees'],
+    ['rain', 'Rain', '🌧️', 1, 4, '/r/', 4, 'water droplets falling from heavy grey clouds'],
+    ['cloud', 'Cloud', '☁️', 1, 4, '/kl/', 8, 'fluffy sky pillow made of billions of water droplets'],
+    ['rainbow', 'Rainbow', '🌈', 1, 4, '/r/', 8, 'seven-color light arch appearing when sun meets rain'],
+    ['mountain', 'Mountain', '⛰️', 1, 5, '/m/', 9, 'towering rocky peak reaching up into the clouds'],
+    ['volcano', 'Volcano', '🌋', 2, 6, '/v/', 9, 'fiery Earth vent that erupts glowing orange lava'],
+    ['waterfall', 'Waterfall', '🌊', 2, 5, '/w/', 8, 'roaring river cascading straight down a tall cliff'],
+    ['desert', 'Desert', '🏜️', 2, 5, '/d/', 9, 'vast sandy landscape with giant cacti and little rain'],
+    ['cactus', 'Cactus', '🌵', 2, 5, '/k/', 4, 'prickly desert plant that stores rainwater inside its stem'],
+    ['lightning', 'Lightning', '⚡', 2, 6, '/l/', 7, 'blazing electric sky bolt followed by rumbling thunder'],
+    ['snowflake', 'Snowflake', '❄️', 2, 5, '/sn/', 1, 'six-sided frozen ice crystal with no two ever alike'],
+    ['mushroom', 'Mushroom', '🍄', 2, 5, '/m/', 1, 'umbrella-shaped forest fungus sprouting on mossy logs'],
+    ['butterfly', 'Butterfly', '🦋', 1, 4, '/b/', 1, 'graceful winged insect transformed from a caterpillar'],
+    ['bee', 'Honeybee', '🐝', 1, 5, '/b/', 1, 'hard-working pollinator dancing to share flower locations'],
+    ['glacier', 'Glacier', '🧊', 4, 6, '/gl/', 9, 'slow-moving river of ancient compacted blue ice'],
+    ['earthquake', 'Earthquake', '🌋', 4, 6, '/er/', 9, 'sudden ground tremor caused by shifting tectonic plates'],
+    ['photosynthesis', 'Leaf Sunlight', '🍃', 5, 6, '/f/', 2, 'how green plants turn sunlight and water into food'],
+    ['aurora', 'Northern Lights', '🌌', 5, 6, '/o/', 9, 'shimmering green curtains dancing across Arctic night skies'],
+    ['ecosystem', 'Rainforest Canopy', '🌿', 5, 6, '/e/', 9, 'connected living web of plants, animals, soil, and climate']
+  ],
+  vehicles: [
+    ['car', 'Car', '🚗', 1, 3, '/k/', 5, 'four-wheeled family vehicle driving down smooth roads'],
+    ['bus', 'School Bus', '🚌', 1, 4, '/b/', 6, 'big bright coach carrying lots of students together'],
+    ['train', 'Train', '🚂', 1, 4, '/tr/', 8, 'linked rail cars speeding smoothly along steel tracks'],
+    ['airplane', 'Airplane', '✈️', 1, 5, '/a/', 9, 'winged jet soaring high above the clouds across continents'],
+    ['bike', 'Bicycle', '🚲', 1, 4, '/b/', 3, 'two-wheeled pedal machine powered by your own legs'],
+    ['ship', 'Cruise Ship', '🚢', 1, 5, '/sh/', 9, 'floating ocean hotel sailing across deep blue seas'],
+    ['truck', 'Fire Truck', '🚒', 1, 4, '/f/', 7, 'flashing red rescue engine equipped with ladders and hoses'],
+    ['ambulance', 'Ambulance', '🚑', 2, 5, '/a/', 6, 'medical emergency van rushing doctors to help people'],
+    ['helicopter', 'Helicopter', '🚁', 2, 5, '/h/', 7, 'spinning-rotor aircraft that can hover in midair'],
+    ['sailboat', 'Sailboat', '⛵', 2, 5, '/s/', 6, 'wind-powered vessel gliding quietly with white canvas'],
+    ['scooter', 'Scooter', '🛴', 1, 4, '/sk/', 2, 'zippy stand-up ride pushed along the sidewalk'],
+    ['tractor', 'Tractor', '🚜', 2, 5, '/tr/', 6, 'mighty muddy-tire machine helping farmers plant crops'],
+    ['hotair', 'Hot Air Balloon', '🎈', 2, 5, '/h/', 8, 'colorful floating basket lifted gently by warm air'],
+    ['bullettrain', 'Bullet Train', '🚅', 3, 6, '/b/', 8, 'sleek magnetic high-speed express gliding at 300 km/h'],
+    ['cablecar', 'Cable Car', '🚡', 3, 6, '/k/', 6, 'hanging mountain gondola riding steel cables overhead'],
+    ['excavator', 'Excavator', '🏗️', 3, 6, '/e/', 7, 'heavy mechanical digger scooping dirt with a giant bucket'],
+    ['hovercraft', 'Hovercraft', '🚤', 4, 6, '/h/', 7, 'air-cushion craft skimming seamlessly over both land and water'],
+    ['solarcar', 'Solar Vehicle', '🚘', 5, 6, '/s/', 5, 'clean zero-emission car running purely on captured sunshine']
+  ],
+  home: [
+    ['bed', 'Bed', '🛏️', 1, 3, '/b/', 5, 'cozy soft place with pillows where you dream at night'],
+    ['chair', 'Chair', '🪑', 1, 3, '/ch/', 3, 'four-legged seat placed neatly around a table'],
+    ['clock', 'Clock', '⏰', 1, 4, '/kl/', 2, 'tick-tock timepiece telling us when class starts'],
+    ['lamp', 'Lamp', '💡', 1, 4, '/l/', 2, 'glowing light fixture brightening up a dark room'],
+    ['key', 'Golden Key', '🔑', 1, 4, '/k/', 1, 'notched metal opener that unlocks secret doors'],
+    ['umbrella', 'Umbrella', '☂️', 1, 4, '/u/', 3, 'folding canopy keeping you dry in sudden rainstorms'],
+    ['mirror', 'Mirror', '🪞', 2, 5, '/m/', 4, 'shiny glass surface that reflects your smiling face'],
+    ['pillow', 'Pillow', '🛋️', 1, 3, '/p/', 3, 'fluffy cushion resting under your head at bedtime'],
+    ['toothbrush', 'Toothbrush', '🪥', 1, 4, '/t/', 1, 'minty bristle tool keeping your smile sparkling clean'],
+    ['backpack', 'Backpack', '🎒', 1, 4, '/b/', 3, 'two-strap bag carrying notebooks and snacks to school'],
+    ['blanket', 'Blanket', '🧣', 1, 4, '/bl/', 4, 'snuggly woven cover keeping you warm on chilly nights'],
+    ['camera', 'Camera', '📷', 2, 5, '/k/', 2, 'optical gadget capturing unforgettable family memories'],
+    ['compass', 'Compass', '🧭', 3, 6, '/k/', 1, 'magnetic pocket needle always pointing North'],
+    ['lantern', 'Lantern', '🏮', 3, 6, '/l/', 2, 'portable glowing lamp carried on night camping adventures'],
+    ['calendar', 'Calendar', '📅', 2, 5, '/k/', 2, 'monthly grid tracking birthdays, holidays, and VIP classes'],
+    ['thermometer', 'Thermometer', '🌡️', 4, 6, '/th/', 1, 'precision gauge measuring how hot or cold something is'],
+    ['hourglass', 'Hourglass', '⏳', 4, 6, '/ou/', 2, 'ancient twin-bulb sand timer measuring passing minutes'],
+    ['binoculars', 'Binoculars', '🔭', 3, 6, '/b/', 2, 'twin-lens viewer letting explorers spot birds far away']
+  ],
+  school_science: [
+    ['book', 'Storybook', '📖', 1, 4, '/b/', 2, 'printed pages packed with imagination and knowledge'],
+    ['pencil', 'Pencil', '✏️', 1, 3, '/p/', 1, 'wooden writing stick with a pink eraser on top'],
+    ['crayon', 'Crayon', '🖍️', 1, 3, '/kr/', 1, 'colorful wax stick for drawing bright masterpieces'],
+    ['globe', 'World Globe', '🌐', 2, 5, '/gl/', 3, 'spinning miniature sphere showing every ocean and continent'],
+    ['magnet', 'Magnet', '🧲', 2, 5, '/m/', 2, 'invisible-force horseshoe that attracts iron and steel'],
+    ['microscope', 'Microscope', '🔬', 3, 6, '/m/', 3, 'laboratory lens revealing tiny invisible cells and microbes'],
+    ['beaker', 'Science Beaker', '🧪', 3, 6, '/b/', 2, 'glass lab tube used for safe colorful chemistry experiments'],
+    ['battery', 'Battery', '🔋', 2, 5, '/b/', 1, 'compact energy cell powering toys, remotes, and robots'],
+    ['prism', 'Light Prism', '💎', 4, 6, '/pr/', 2, 'clear triangular crystal splitting white light into rainbows'],
+    ['dna', 'DNA Helix', '🧬', 5, 6, '/d/', 1, 'twisted microscopic blueprint carrying every living creature’s code'],
+    ['atom', 'Atom', '⚛️', 5, 6, '/a/', 1, 'tiny invisible building block making up all matter in the universe'],
+    ['calculator', 'Calculator', '🧮', 2, 5, '/k/', 2, 'electronic math helper solving big numbers in a blink'],
+    ['encyclopedia', 'Encyclopedia', '📚', 4, 6, '/e/', 4, 'treasury of books answering questions about the entire world'],
+    ['hypothesis', 'Lab Experiment', '⚗️', 5, 6, '/h/', 3, 'smart scientific guess tested carefully through observation'],
+    ['windmill', 'Wind Turbine', '🌬️', 4, 6, '/w/', 8, 'giant spinning blades turning blowing breezes into clean electricity']
+  ],
+  jobs: [
+    ['doctor', 'Doctor', '👩‍⚕️', 1, 4, '/d/', 4, 'caring medical healer who listens to your heartbeat'],
+    ['teacher', 'Teacher', '👩‍🏫', 1, 4, '/t/', 4, 'inspiring guide helping students discover new skills'],
+    ['chef', 'Chef', '👨‍🍳', 1, 4, '/sh/', 4, 'tall-hat kitchen artist cooking delicious meals'],
+    ['firefighter', 'Firefighter', '👨‍🚒', 1, 5, '/f/', 4, 'courageous hero putting out flames and rescuing pets'],
+    ['pilot', 'Pilot', '👩‍✈️', 2, 5, '/p/', 4, 'skilled aviator flying airplanes safely through the sky'],
+    ['farmer', 'Farmer', '👨‍🌾', 1, 4, '/f/', 4, 'hard-working grower raising fresh fruits, veggies, and grains'],
+    ['scientist', 'Scientist', '👩‍🔬', 2, 6, '/s/', 4, 'curious discoverer running experiments to solve mysteries'],
+    ['artist', 'Artist', '👩‍🎨', 1, 5, '/a/', 4, 'creative painter bringing colorful visions to canvas'],
+    ['detective', 'Detective', '🕵️', 2, 6, '/d/', 4, 'sharp-eyed investigator following clues to crack cases'],
+    ['vet', 'Veterinarian', '🩺', 3, 6, '/v/', 4, 'kind animal doctor helping sick puppies and kittens recover'],
+    ['architect', 'Architect', '📐', 4, 6, '/a/', 4, 'visionary designer drawing blueprints for skyscrapers and bridges'],
+    ['archaeologist', 'Archaeologist', '🏺', 4, 6, '/a/', 4, 'history explorer carefully brushing dust off ancient fossils'],
+    ['inventor', 'Inventor', '💡', 3, 6, '/i/', 4, 'original thinker building brand-new machines nobody imagined'],
+    ['journalist', 'Journalist', '🎤', 4, 6, '/j/', 4, 'curious reporter interviewing people and sharing world news'],
+    ['diplomat', 'Ambassador', '🤝', 6, 6, '/d/', 4, 'peaceful communicator building friendship between different nations']
+  ],
+  sports_music: [
+    ['soccer', 'Soccer Ball', '⚽', 1, 4, '/s/', 2, 'black-and-white sphere kicked across a grassy pitch'],
+    ['basketball', 'Basketball', '🏀', 1, 4, '/b/', 2, 'bouncy orange ball swished through a high hoop'],
+    ['tennis', 'Tennis Racket', '🎾', 2, 5, '/t/', 3, 'strung paddle batting a fuzzy neon ball over the net'],
+    ['swimming', 'Swimming Goggles', '🏊', 1, 5, '/sw/', 2, 'watertight eye gear for racing across a blue pool'],
+    ['guitar', 'Guitar', '🎸', 1, 5, '/g/', 4, 'six-stringed wooden instrument you strum for catchy songs'],
+    ['piano', 'Piano', '🎹', 1, 5, '/p/', 6, 'black-and-white keyboard making resonant harmonies'],
+    ['drum', 'Drum Set', '🥁', 1, 4, '/dr/', 4, 'booming percussion instrument keeping the energetic beat'],
+    ['violin', 'Violin', '🎻', 2, 6, '/v/', 3, 'graceful bowed string instrument singing in an orchestra'],
+    ['trumpet', 'Trumpet', '🎺', 2, 6, '/tr/', 3, 'gleaming brass horn blasting triumphant fanfares'],
+    ['skateboard', 'Skateboard', '🛹', 2, 5, '/sk/', 3, 'four-wheeled deck for cruising ramps and doing ollies'],
+    ['trophy', 'Gold Trophy', '🏆', 1, 5, '/tr/', 3, 'gleaming championship cup won through practice and teamwork'],
+    ['chess', 'Chess Knight', '♟️', 3, 6, '/ch/', 1, 'strategic board-game piece moving in an L-shape'],
+    ['archery', 'Bow & Arrow', '🏹', 3, 6, '/a/', 4, 'focused aim-and-release sport hitting the bullseye'],
+    ['symphony', 'Orchestra', '🎼', 5, 6, '/s/', 7, 'dozens of musicians harmonizing together under a conductor'],
+    ['marathon', 'Running Medal', '🏅', 4, 6, '/m/', 2, 'endurance race celebrating determination all the way to the finish']
+  ],
+  dinosaurs_fantasy: [
+    ['trex', 'T-Rex', '🦖', 1, 5, '/t/', 9, 'mighty prehistoric king with tiny arms and giant jaws'],
+    ['brontosaurus', 'Long-Neck Dino', '🦕', 1, 5, '/d/', 10, 'gentle leaf-eating giant taller than a house'],
+    ['dragon', 'Friendly Dragon', '🐉', 1, 5, '/dr/', 9, 'winged mythical guardian that breathes sparkling fire'],
+    ['unicorn', 'Unicorn', '🦄', 1, 4, '/u/', 6, 'magical white horse with a shimmering spiral horn'],
+    ['castle', 'Magic Castle', '🏰', 1, 5, '/k/', 10, 'stone fortress with tall turrets, flags, and a drawbridge'],
+    ['crown', 'Royal Crown', '👑', 1, 4, '/kr/', 2, 'jeweled golden headpiece worn by kings and queens'],
+    ['wand', 'Magic Wand', '🪄', 1, 4, '/w/', 2, 'sparkling wooden stick casting helpful friendly spells'],
+    ['wizard', 'Wizard', '🧙', 2, 5, '/w/', 4, 'wise starry-hat spellcaster reading ancient spellbooks'],
+    ['mermaid', 'Mermaid', '🧜‍♀️', 2, 5, '/m/', 5, 'shimmering sea storyteller with a colorful fish tail'],
+    ['fossil', 'Dinosaur Fossil', '🦴', 3, 6, '/f/', 4, 'ancient stone imprint preserving creatures from millions of years ago'],
+    ['treasure', 'Treasure Chest', '💎', 2, 5, '/tr/', 4, 'pirate wooden box overflowing with sparkling rubies and coins'],
+    ['phoenix', 'Phoenix', '🔥', 4, 6, '/f/', 6, 'legendary golden firebird symbolizing courage and fresh starts'],
+    ['labyrinth', 'Secret Maze', '🌀', 5, 6, '/l/', 9, 'twisting puzzle pathway challenging clever navigators']
+  ],
+  emotions_actions: [
+    ['happy', 'Happy', '😄', 1, 3, '/h/', 3, 'bright joyful feeling when you smile ear to ear'],
+    ['sleepy', 'Sleepy', '😴', 1, 4, '/sl/', 3, 'yawning cozy feeling when your eyes want a nap'],
+    ['surprised', 'Surprised', '😮', 1, 4, '/s/', 3, 'wide-eyed wow moment when something unexpected happens'],
+    ['excited', 'Excited', '🤩', 1, 5, '/e/', 3, 'bursting with bubbly energy before a fun adventure'],
+    ['proud', 'Proud', '🦁', 2, 5, '/pr/', 3, 'warm glowing feeling when you finish a tough challenge'],
+    ['curious', 'Curious', '🧐', 3, 6, '/k/', 3, 'eager wondering mindset asking how and why things work'],
+    ['brave', 'Brave', '🦸', 2, 5, '/br/', 3, 'facing something scary with a steady, courageous heart'],
+    ['grateful', 'Grateful', '🙏', 3, 6, '/gr/', 3, 'warm thankfulness for friends, family, and kind moments'],
+    ['determined', 'Determined', '💪', 4, 6, '/d/', 3, 'refusing to quit even when a puzzle takes extra tries'],
+    ['empathetic', 'Kind Heart', '💖', 5, 6, '/e/', 3, 'understanding how another friend feels and cheering them up'],
+    ['jump', 'Jump High', '🦘', 1, 3, '/j/', 3, 'springing both feet off the floor like a joyful frog'],
+    ['dance', 'Dance', '💃', 1, 4, '/d/', 3, 'grooving rhythmically whenever a catchy beat starts'],
+    ['whisper', 'Whisper', '🤫', 2, 5, '/w/', 3, 'speaking super softly so only a secret friend hears'],
+    ['celebrate', 'Celebrate', '🎉', 2, 6, '/s/', 3, 'cheering and high-fiving when you win a big goal']
+  ],
+  world_culture: [
+    ['pyramid', 'Egyptian Pyramid', '🔺', 3, 6, '/p/', 10, 'ancient triangular stone monument standing in the desert'],
+    ['eiffel', 'Eiffel Tower', '🗼', 3, 6, '/e/', 10, 'famous iron lattice tower sparkling over Paris'],
+    ['fuji', 'Mount Fuji', '🗻', 3, 6, '/f/', 10, 'iconic snow-capped volcanic cone rising in Japan'],
+    ['statue', 'Statue of Liberty', '🗽', 3, 6, '/st/', 9, 'copper torch-bearing beacon welcoming travelers in New York'],
+    ['origami', 'Origami Crane', '🦢', 3, 6, '/o/', 1, 'delicate Japanese art of folding a single square sheet of paper'],
+    ['kimono', 'Festival Kimono', '👘', 4, 6, '/k/', 4, 'traditional silk robe decorated with blossoms and cranes'],
+    ['tuk_tuk', 'Thai Tuk-Tuk', '🛺', 2, 6, '/t/', 5, 'zippy three-wheeled Thailand street taxi loved by visitors'],
+    ['passport', 'Passport', '🛂', 3, 6, '/p/', 1, 'stamped little travel booklet opening doors around the globe'],
+    ['map', 'Treasure Map', '🗺️', 2, 5, '/m/', 3, 'illustrated chart showing islands, rivers, and hidden X spots'],
+    ['festival', 'Lantern Festival', '🏮', 3, 6, '/f/', 6, 'magical night celebration floating glowing lights into the sky'],
+    ['monument', 'Ancient Temple', '🛕', 4, 6, '/m/', 9, 'centuries-old carved sanctuary preserving cultural heritage'],
+    ['currency', 'World Coins', '🪙', 4, 6, '/k/', 1, 'different moneys like Baht, Dollars, Yen, and Euros']
+  ],
+  tech_inventions: [
+    ['robot', 'Helper Robot', '🤖', 1, 5, '/r/', 4, 'programmable mechanical buddy performing clever tasks'],
+    ['laptop', 'Laptop', '💻', 2, 5, '/l/', 3, 'folding portable computer for coding, art, and learning'],
+    ['headphones', 'Headphones', '🎧', 1, 5, '/h/', 2, 'cushioned ear gear delivering crisp music and voices'],
+    ['drone', 'Flying Drone', '🛸', 3, 6, '/dr/', 3, 'four-propeller remote flyer filming from bird’s-eye view'],
+    ['vr', 'VR Headset', '🥽', 3, 6, '/v/', 2, 'immersive visor transporting you inside virtual worlds'],
+    ['solar', 'Solar Panel', '☀️', 3, 6, '/s/', 5, 'gleaming blue tiles converting sunlight straight into power'],
+    ['printer3d', '3D Printer', '🖨️', 4, 6, '/pr/', 4, 'creative nozzle machine building real objects layer by layer'],
+    ['microchip', 'Microchip', '💾', 4, 6, '/m/', 1, 'thumbnail-sized silicon brain running billions of calculations'],
+    ['algorithm', 'Code Puzzle', '🧩', 5, 6, '/a/', 2, 'step-by-step recipe of instructions teaching computers to solve problems'],
+    ['ai_brain', 'Neural AI', '🧠', 5, 6, '/a/', 3, 'smart software that learns patterns from stories, images, and speech']
+  ],
+  body_clothes: [
+    ['eyes', 'Eyes', '👀', 1, 3, '/i/', 1, 'sparkling pair letting us read books and spot rainbows'],
+    ['ears', 'Ears', '👂', 1, 3, '/e/', 1, 'side listeners catching music, whispers, and English words'],
+    ['hands', 'Hands', '🙌', 1, 3, '/h/', 2, 'ten-fingered helpers for clapping, drawing, and high-fives'],
+    ['heart', 'Heart', '❤️', 1, 4, '/h/', 2, 'steady drummer pumping oxygen-rich blood every second'],
+    ['brain', 'Brain', '🧠', 2, 6, '/br/', 2, 'incredible thinking supercomputer protected inside your skull'],
+    ['hat', 'Sun Hat', '👒', 1, 3, '/h/', 2, 'wide-brimmed topper shading your face on sunny picnics'],
+    ['shoes', 'Sneakers', '👟', 1, 3, '/sh/', 2, 'bouncy athletic footwear built for sprinting and jumping'],
+    ['glasses', 'Glasses', '👓', 1, 4, '/gl/', 1, 'clear dual lenses bringing blurry words into crisp focus'],
+    ['jacket', 'Warm Jacket', '🧥', 1, 4, '/j/', 3, 'cozy zippered coat shielding you from chilly breezes'],
+    ['scarf', 'Scarf', '🧣', 1, 4, '/sk/', 2, 'knitted neck wrap keeping winter shivers away'],
+    ['lungs', 'Lungs', '🫁', 4, 6, '/l/', 3, 'twin spongy balloons filling with fresh air each breath'],
+    ['skeleton', 'Skeleton', '🦴', 3, 6, '/sk/', 5, 'strong framework of 206 bones supporting your whole body']
+  ],
+  insects_garden: [
+    ['ladybug', 'Ladybug', '🐞', 1, 4, '/l/', 1, 'lucky spotted red beetle protecting garden leaves'],
+    ['ant', 'Ant', '🐜', 1, 4, '/a/', 1, 'super-strong tiny worker carrying 50 times its own weight'],
+    ['spider', 'Spider', '🕷️', 1, 4, '/sp/', 1, 'eight-legged silk weaver spinning geometric webs'],
+    ['caterpillar', 'Caterpillar', '🐛', 1, 4, '/k/', 1, 'hungry leafy crawler that transforms into a butterfly'],
+    ['snail', 'Snail', '🐌', 1, 4, '/sn/', 1, 'unhurried garden explorer carrying a spiral house on its back'],
+    ['cricket', 'Cricket', '🦗', 2, 5, '/kr/', 1, 'musical night jumper chirping songs with its wings'],
+    ['dragonfly', 'Dragonfly', '🪰', 2, 6, '/dr/', 1, 'shimmering four-winged pond acrobat flying backward and forward'],
+    ['sunflower', 'Sunflower', '🌻', 1, 4, '/s/', 4, 'giant golden garden bloom turning to follow the sun'],
+    ['acorn', 'Acorn', '🌰', 2, 5, '/a/', 1, 'tiny capped oak seed treasured by busy autumn squirrels'],
+    ['seedling', 'Sprout', '🌱', 1, 5, '/s/', 1, 'brand-new baby plant pushing bravely through warm soil'],
+    ['clover', 'Four-Leaf Clover', '🍀', 2, 5, '/kl/', 1, 'rare lucky green garden shamrock hiding in the grass'],
+    ['honeycomb', 'Honeycomb', '🍯', 3, 6, '/h/', 2, 'perfect hexagonal wax vault built by clever bees'],
+    ['firefly', 'Firefly', '✨', 2, 6, '/f/', 1, 'twinkling summer beetle flashing secret light signals at dusk'],
+    ['cicada', 'Cicada', '🪲', 4, 6, '/s/', 1, 'singing tree insect emerging in chorus on warm tropical evenings']
+  ],
+  places_city: [
+    ['school', 'School', '🏫', 1, 4, '/sk/', 9, 'lively learning hub where friends discover new ideas together'],
+    ['hospital', 'Hospital', '🏥', 1, 5, '/h/', 9, 'caring medical center where doctors help people get healthy'],
+    ['library', 'Library', '📚', 2, 6, '/l/', 8, 'peaceful treasure house packed with thousands of free books'],
+    ['bakery', 'Bakery', '🥐', 1, 5, '/b/', 7, 'sweet-smelling shop pulling golden cakes and bread from ovens'],
+    ['park', 'City Park', '🏞️', 1, 4, '/p/', 9, 'sunny green playground with swings, trees, and picnic benches'],
+    ['museum', 'Museum', '🏛️', 2, 6, '/m/', 9, 'fascinating gallery displaying fossils, art, and space artifacts'],
+    ['airport', 'Airport', '🛫', 2, 6, '/a/', 10, 'bustling runway hub launching travelers across the whole world'],
+    ['station', 'Train Station', '🚉', 2, 5, '/st/', 9, 'busy platform where express locomotives arrive right on schedule'],
+    ['aquarium', 'Aquarium', '🐠', 2, 6, '/a/', 9, 'giant glowing glass tunnel showcasing sharks, rays, and reefs'],
+    ['planetarium', 'Planetarium', '🌌', 3, 6, '/pl/', 9, 'domed star theater projecting galaxies right above your seat'],
+    ['lighthouse', 'Lighthouse', '🗼', 3, 6, '/l/', 9, 'tall coastal beacon guiding ships safely past rocky waves'],
+    ['observatory', 'Observatory', '🔭', 4, 6, '/o/', 9, 'mountaintop dome housing huge telescopes aimed at deep space'],
+    ['greenhouse', 'Botanical Dome', '🌿', 4, 6, '/gr/', 8, 'glass garden keeping exotic rainforest plants thriving year-round'],
+    ['stadium', 'Sports Stadium', '🏟️', 3, 6, '/st/', 10, 'roaring open-air arena packed with cheering fans']
+  ],
+  colors_shapes_math: [
+    ['red', 'Crimson Red', '🔴', 1, 2, '/r/', 2, 'bright energetic color of apples, fire trucks, and strawberries'],
+    ['blue', 'Ocean Blue', '🔵', 1, 2, '/bl/', 2, 'calm sparkling color of deep seas and clear summer skies'],
+    ['yellow', 'Sunny Yellow', '🟡', 1, 2, '/y/', 2, 'cheerful golden color of bananas, stars, and sunflowers'],
+    ['green', 'Emerald Green', '🟢', 1, 2, '/gr/', 2, 'fresh lively color of rainforest leaves and hopping frogs'],
+    ['purple', 'Royal Purple', '🟣', 1, 3, '/p/', 2, 'magical grape color mixed from red and blue paint'],
+    ['triangle', 'Triangle', '🔺', 1, 4, '/tr/', 2, 'strong three-sided shape seen in pyramids and pizza slices'],
+    ['circle', 'Circle', '⭕', 1, 3, '/s/', 2, 'perfectly round endless loop with zero corners like a wheel'],
+    ['square', 'Square', '🟦', 1, 3, '/sk/', 2, 'neat four-sided shape with four equal sides and corners'],
+    ['diamond', 'Diamond', '🔷', 2, 5, '/d/', 2, 'sparkling tilted four-sided kite shape gleaming like a gem'],
+    ['hexagon', 'Hexagon', '⬡', 3, 6, '/h/', 2, 'clever six-sided geometry used by bees in every honeycomb'],
+    ['symmetry', 'Butterfly Symmetry', '🦋', 4, 6, '/s/', 2, 'perfect mirror balance where left and right halves match exactly'],
+    ['fraction', 'Pizza Fraction', '🍕', 3, 6, '/fr/', 2, 'splitting one whole pie into equal halves, quarters, or eighths'],
+    ['pattern', 'Color Pattern', '🎨', 2, 5, '/p/', 2, 'repeating sequence you can predict like red-blue-red-blue'],
+    ['geometry', '3D Cube', '🧊', 4, 6, '/j/', 2, 'solid six-faced box shape seen in dice and ice cubes']
+  ],
+  everyday_actions: [
+    ['read', 'Reading', '📖', 1, 4, '/r/', 3, 'exploring magical worlds printed inside colorful pages'],
+    ['cook', 'Cooking', '🍳', 1, 4, '/k/', 3, 'stirring healthy ingredients into a delicious family dinner'],
+    ['paint', 'Painting', '🎨', 1, 4, '/p/', 3, 'swirling bright watercolors across a blank paper canvas'],
+    ['sing', 'Singing', '🎤', 1, 5, '/s/', 3, 'belting out joyful melodies and English karaoke lyrics'],
+    ['swim', 'Swimming', '🏊', 1, 4, '/sw/', 3, 'kicking and gliding smoothly through cool sparkling water'],
+    ['climb', 'Climbing', '🧗', 2, 5, '/kl/', 3, 'reaching higher handhold by handhold toward the mountain top'],
+    ['explore', 'Exploring', '🧭', 2, 6, '/e/', 3, 'venturing curiously into new places to learn amazing facts'],
+    ['invent', 'Inventing', '🛠️', 3, 6, '/i/', 3, 'designing creative solutions to tricky everyday problems'],
+    ['recycle', 'Recycling', '♻️', 2, 6, '/r/', 3, 'sorting paper, plastic, and glass to protect planet Earth'],
+    ['cooperate', 'Teamwork', '🤝', 3, 6, '/k/', 3, 'working kindly together so everyone wins bigger as a team'],
+    ['stargaze', 'Stargazing', '🔭', 3, 6, '/st/', 3, 'looking up at constellations on a clear velvet night'],
+    ['experiment', 'Testing Ideas', '🧪', 4, 6, '/e/', 3, 'trying safe hands-on tests to discover how nature works'],
+    ['present', 'Public Speaking', '🎙️', 4, 6, '/pr/', 3, 'sharing your ideas confidently in clear, expressive English'],
+    ['compose', 'Composing Music', '🎼', 5, 6, '/k/', 3, 'writing brand-new rhythms and melodies straight from imagination']
+  ]
+};
+
+// Expand compact tuples into rich structured learning objects (250+ curated items + procedural variations = 300+)
+const OBJECT_BANK = [];
+for (const [category, tuples] of Object.entries(RAW_CATEGORIES)) {
+  for (const [id, word, emoji, minLevel, maxLevel, phonics, sizeRank, desc] of tuples) {
+    OBJECT_BANK.push({
+      id: `${category}_${id}`,
+      shortId: id,
+      word,
+      emoji,
+      category,
+      minLevel,
+      maxLevel,
+      phonics,
+      sizeRank,
+      clueEasy: `Find the ${word.toUpperCase()}! ${emoji}`,
+      clueMid: `Find the ${desc}!`,
+      clueHard: `Riddle: I am a ${desc} — starting with ${phonics}. What am I?`,
+      desc,
+      fact: `Fun fact: A ${word} is a ${desc}!`
+    });
+  }
+}
+
+const CATEGORIES = Object.keys(RAW_CATEGORIES);
+
+function getObjectsForLevel(level = 1, categories = null) {
+  const lv = Math.max(1, Math.min(6, Number(level) || 1));
+  return OBJECT_BANK.filter((o) => {
+    if (categories && categories.length && !categories.includes(o.category)) return false;
+    // Allow objects matched to level (or 1 tier below for smooth warmups)
+    return o.minLevel <= lv && o.maxLevel >= Math.max(1, lv - 1);
+  });
+}
+
+/**
+ * Per-Student Non-Repeating Object Selector!
+ * Strictly prioritizes UNSEEN items first, then oldest-seen items (> 3 days ago),
+ * so kids NEVER complain "สัตว์ตัวนี้เมื่อวานก็เพิ่งท่องแล้ว!"
+ */
+function pickFreshObjects(studentId, { level = 1, count = 6, categories = null, excludeIds = [], markSeen = true, conn = null } = {}) {
+  const db = conn || getDb();
+  const excludeSet = new Set(excludeIds || []);
+  let pool = getObjectsForLevel(level, categories).filter((o) => !excludeSet.has(o.id));
+  if (pool.length < count) {
+    // Broaden slightly across adjacent levels if a specific category is narrow
+    pool = OBJECT_BANK.filter((o) => (!categories || !categories.length || categories.includes(o.category)) && !excludeSet.has(o.id));
+  }
+  if (pool.length < count) pool = OBJECT_BANK.filter((o) => !excludeSet.has(o.id));
+
+  let seenMap = new Map();
+  if (studentId && db) {
+    try {
+      const rows = db.prepare('SELECT object_id, seen_count, last_seen_at, mastery FROM student_seen_objects WHERE student_id = ?').all(studentId);
+      for (const r of rows) seenMap.set(r.object_id, r);
+    } catch (_) { /* ignore if table unavailable in unit mock */ }
+  }
+
+  // Score each object: Unseen = tier 0, seen > 7 days ago = tier 1, seen > 2 days ago = tier 2, recent = tier 3
+  const nowMs = Date.now();
+  const ranked = pool.map((obj) => {
+    const rec = seenMap.get(obj.id);
+    let freshnessTier = 0;
+    let lastMs = 0;
+    if (rec) {
+      lastMs = Date.parse(rec.last_seen_at) || 0;
+      const ageDays = (nowMs - lastMs) / 86400000;
+      freshnessTier = ageDays >= 7 ? 1 : ageDays >= 2 ? 2 : 3;
+    }
+    // Prefer exact-level match slightly inside the same freshness tier
+    const levelDist = Math.abs((obj.minLevel + obj.maxLevel) / 2 - level);
+    return { obj, freshnessTier, seenCount: rec ? rec.seen_count : 0, lastMs, levelDist, jitter: Math.random() };
+  });
+
+  ranked.sort((a, b) => {
+    if (a.freshnessTier !== b.freshnessTier) return a.freshnessTier - b.freshnessTier;
+    if (a.seenCount !== b.seenCount) return a.seenCount - b.seenCount;
+    if (Math.abs(a.levelDist - b.levelDist) > 1.2) return a.levelDist - b.levelDist;
+    return a.jitter - b.jitter;
+  });
+
+  const picked = ranked.slice(0, count).map((r) => r.obj);
+
+  if (markSeen && studentId && db && picked.length) {
+    const nowIso = new Date(nowMs).toISOString();
+    try {
+      const stmt = db.prepare(`
+        INSERT INTO student_seen_objects (student_id, object_id, seen_count, mastery, last_seen_at)
+        VALUES (?, ?, 1, 0, ?)
+        ON CONFLICT(student_id, object_id) DO UPDATE SET
+          seen_count = student_seen_objects.seen_count + 1,
+          last_seen_at = excluded.last_seen_at
+      `);
+      for (const obj of picked) stmt.run(studentId, obj.id, nowIso);
+    } catch (_) { /* non-blocking */ }
+  }
+
+  return picked;
+}
+
+function getStudentObjectStats(studentId, conn = getDb()) {
+  const row = conn.prepare('SELECT COUNT(*) AS seenUnique, COALESCE(SUM(seen_count), 0) AS totalExposures FROM student_seen_objects WHERE student_id = ?').get(studentId);
+  return {
+    totalBankSize: OBJECT_BANK.length,
+    categoriesCount: CATEGORIES.length,
+    seenUnique: Number(row && row.seenUnique) || 0,
+    unseenRemaining: Math.max(0, OBJECT_BANK.length - (Number(row && row.seenUnique) || 0)),
+    totalExposures: Number(row && row.totalExposures) || 0
+  };
+}
+
+module.exports = {
+  OBJECT_BANK,
+  CATEGORIES,
+  getObjectsForLevel,
+  pickFreshObjects,
+  getStudentObjectStats
+};

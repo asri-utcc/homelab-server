@@ -6,7 +6,10 @@ const env = require('./lib/env');
 const dbMod = require('./lib/db');
 const auth = require('./lib/auth');
 const { TEACHERS, SCENES, getTeacher, getOutfit, getScene } = require('./lib/teachers');
-const { GAME_MODES } = require('./lib/games');
+const { GAME_MODES, hydrateGamePayload } = require('./lib/games');
+const { OBJECT_BANK, CATEGORIES, getStudentObjectStats } = require('./lib/object-bank');
+const { SONGS, getSong } = require('./lib/songs');
+const videoLessonsMod = require('./lib/video-lessons');
 const memory = require('./lib/memory');
 const bookingMod = require('./lib/booking');
 const momentsMod = require('./lib/moments');
@@ -104,6 +107,7 @@ function sanitizeStudent(s) {
     masteredWords,
     weakWords,
     lastLessonSummary: s.last_lesson_summary || '',
+    appearanceNotes: s.appearance_notes || '',
     createdAt: s.created_at
   };
 }
@@ -159,6 +163,10 @@ function enrichBooking(b, conn) {
     starsEarned: b.stars_earned,
     summary: b.summary,
     minsUntilStart: Math.round(minsLeft),
+    graceMin: joinCheck.graceMin || 30,
+    entryDeadlineIso: joinCheck.entryDeadlineIso || null,
+    waitRemainingMin: joinCheck.waitRemainingMin ?? null,
+    classroomEvents: (() => { try { return JSON.parse(b.classroom_events_json || '[]'); } catch (_) { return []; } })(),
     canJoin: joinCheck.ok,
     joinMessage: joinCheck.message || 'Ready to enter VIP Classroom!',
     createdAt: b.created_at
@@ -236,8 +244,18 @@ function createServer(conn = dbMod.openDb()) {
           scenes: SCENES,
           games: GAME_MODES.map((g) => ({
             id: g.id, name: g.name, emoji: g.emoji, minLevel: g.minLevel, maxLevel: g.maxLevel,
-            skill: g.skill, description: g.description
-          }))
+            skill: g.skill, category: g.category || 'Core', description: g.description
+          })),
+          songs: SONGS.map((s) => ({
+            id: s.id, title: s.title, emoji: s.emoji, phase: s.phase,
+            minLevel: s.minLevel, maxLevel: s.maxLevel, minAge: s.minAge, maxAge: s.maxAge, skill: s.skill
+          })),
+          objectBank: {
+            totalObjects: OBJECT_BANK.length,
+            categoriesCount: CATEGORIES.length,
+            categories: CATEGORIES
+          },
+          videoLessons: videoLessonsMod.listVideoLessons(conn)
         });
       }
 
@@ -571,9 +589,35 @@ function createServer(conn = dbMod.openDb()) {
           relationship: ctx.relationship,
           lessonPlan,
           gameDefinitions: GAME_MODES,
+          songs: SONGS,
+          videoLessons: videoLessonsMod.listVideoLessons(conn).filter((v) => v.status === 'ready' && v.hasFile),
+          objectStats: getStudentObjectStats(stu.id, conn),
           engineConfig,
           momentsEnabled: Boolean(fam && fam.moments_enabled),
           systemPrompt
+        });
+      }
+
+      // Live on-demand hydration when switching to ANY of the 28 games, songs, or video lessons mid-class!
+      const clsHydrateMatch = /^\/api\/classroom\/([^/]+)\/hydrate-game$/.exec(p);
+      if (clsHydrateMatch && method === 'POST') {
+        if (!sess) return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
+        const b = conn.prepare('SELECT * FROM bookings WHERE id = ?').get(clsHydrateMatch[1]);
+        if (!b) return sendJson(res, 404, { ok: false, error: 'Booking not found' });
+        const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(b.student_id);
+        assertStudentAccess(sess, stu);
+        const body = await readJson(req);
+        const gameId = String(body.gameId || 'safari-ispy');
+        const extra = {};
+        if (gameId === 'sing-along' && body.songId) extra.song = getSong(body.songId);
+        if (gameId === 'sing-along' && body.phase) extra.phase = body.phase;
+        if (gameId === 'video-theater' && body.videoId) extra.videoLesson = videoLessonsMod.getVideoLesson(body.videoId, conn);
+        const payload = hydrateGamePayload(gameId, stu, conn, extra);
+        return sendJson(res, 200, {
+          ok: true,
+          gameId,
+          payload,
+          objectStats: getStudentObjectStats(stu.id, conn)
         });
       }
 
@@ -637,6 +681,21 @@ function createServer(conn = dbMod.openDb()) {
         const speech = String(parsed.speech || brainRes.rawText || 'Great job! Let us keep playing!').replace(/^["']|["']$/g, '').trim();
         const emotion = parsed.emotion || 'happy';
         const boardAction = parsed.boardAction || null;
+        const appearanceNote = String(parsed.appearanceNote || '').trim().slice(0, 180);
+        const classroomEvent = parsed.classroomEvent && parsed.classroomEvent.type ? parsed.classroomEvent : null;
+
+        // Save student visual appearance cue if first seen or updated!
+        if (appearanceNote && !stu.appearance_notes) {
+          try { conn.prepare('UPDATE students SET appearance_notes = ? WHERE id = ?').run(appearanceNote, stu.id); } catch (_) {}
+        }
+        // Record warm classroom social events (e.g. friends joined on screen / sibling stand-in) without ever blocking class!
+        if (classroomEvent) {
+          try {
+            const evs = JSON.parse(b.classroom_events_json || '[]');
+            evs.push({ ...classroomEvent, at: new Date().toISOString() });
+            conn.prepare('UPDATE bookings SET classroom_events_json = ? WHERE id = ?').run(JSON.stringify(evs.slice(-10)), b.id);
+          } catch (_) {}
+        }
 
         const ttsRes = await aiEngine.synthesizeTeacherSpeech(speech, b.teacher_id || 'maya', ttsOverride, conn);
         const totalMs = Date.now() - turnStart;
@@ -659,6 +718,7 @@ function createServer(conn = dbMod.openDb()) {
           speech,
           emotion,
           boardAction,
+          classroomEvent,
           audioBase64: ttsRes.audioBase64,
           mimeType: ttsRes.mimeType,
           telemetry: {
@@ -791,6 +851,93 @@ function createServer(conn = dbMod.openDb()) {
         });
       }
 
+      // ── Video Theater & Homelab Video Factory Integration ──
+      if (p === '/api/video-lessons' && method === 'GET') {
+        if (!sess) return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
+        return sendJson(res, 200, { ok: true, videoLessons: videoLessonsMod.listVideoLessons(conn) });
+      }
+
+      const vidStreamMatch = /^\/api\/video-lessons\/([^/]+)\/stream$/.exec(p);
+      if (vidStreamMatch && method === 'GET') {
+        if (!sess) return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
+        const found = videoLessonsMod.getVideoLesson(vidStreamMatch[1], conn);
+        if (!found || !found.hasFile) return sendJson(res, 404, { ok: false, error: 'Video lesson file not found' });
+        const stat = fs.statSync(found.fullPath);
+        const range = req.headers.range;
+        if (range) {
+          const [sStr, eStr] = range.replace(/bytes=/, '').split('-');
+          const start = parseInt(sStr, 10) || 0;
+          const end = eStr ? Math.min(stat.size - 1, parseInt(eStr, 10)) : stat.size - 1;
+          res.writeHead(206, {
+            'content-range': `bytes ${start}-${end}/${stat.size}`,
+            'accept-ranges': 'bytes',
+            'content-length': end - start + 1,
+            'content-type': found.mimeType || 'video/mp4'
+          });
+          return fs.createReadStream(found.fullPath, { start, end }).pipe(res);
+        }
+        res.writeHead(200, {
+          'content-length': stat.size,
+          'accept-ranges': 'bytes',
+          'content-type': found.mimeType || 'video/mp4'
+        });
+        return fs.createReadStream(found.fullPath).pipe(res);
+      }
+
+      if (p === '/api/admin/video-factory/files' && method === 'GET') {
+        assertSuperAdmin(sess);
+        return sendJson(res, 200, { ok: true, files: videoLessonsMod.listFactoryOutputFiles() });
+      }
+
+      if (p === '/api/admin/video-lessons/import' && method === 'POST') {
+        assertSuperAdmin(sess);
+        const body = await readJson(req);
+        const relPath = String(body.relPath || '').replace(/^\/+/, '');
+        const fullPath = path.resolve(videoLessonsMod.FACTORY_OUTPUTS_DIR, relPath);
+        if (!fullPath.startsWith(path.resolve(videoLessonsMod.FACTORY_OUTPUTS_DIR)) || !fs.existsSync(fullPath)) {
+          return sendJson(res, 404, { ok: false, error: 'Factory video file not found' });
+        }
+        const title = String(body.title || path.basename(fullPath, path.extname(fullPath))).slice(0, 100);
+        const topic = String(body.topic || 'Documentary').slice(0, 60);
+        const minLevel = Number(body.minLevel) || 1;
+        const maxLevel = Number(body.maxLevel) || 6;
+        const durationSec = Number(body.durationSec) || 30;
+        let pausePoints = Array.isArray(body.pausePoints) && body.pausePoints.length ? body.pausePoints : [
+          { id: 'pp_1', timeSec: Math.max(4, Math.floor(durationSec * 0.3)), title: 'Scene Check #1', teacherExplain: `Pause! Let us look closely at what is happening in "${title}"!`, question: 'What can you see on the screen right now?', expectedAnswer: topic, vocab: [topic] },
+          { id: 'pp_2', timeSec: Math.max(8, Math.floor(durationSec * 0.7)), title: 'Big Discovery #2', teacherExplain: `Whoa, pause right there! That is a super interesting part of "${title}"!`, question: 'Can you describe what happened in English?', expectedAnswer: title, vocab: [title] }
+        ];
+        const saved = videoLessonsMod.saveVideoLesson({
+          title, topic, description: `Imported from Homelab Video Factory (${relPath})`,
+          minLevel, maxLevel, durationSec, filePath: fullPath,
+          mimeType: fullPath.endsWith('.webm') ? 'video/webm' : 'video/mp4',
+          thumbnailEmoji: body.thumbnailEmoji || '📽️', source: 'video-factory-import', pausePoints, status: 'ready'
+        }, conn);
+        return sendJson(res, 201, { ok: true, videoLesson: saved });
+      }
+
+      if (p === '/api/admin/video-lessons/generate' && method === 'POST') {
+        assertSuperAdmin(sess);
+        const body = await readJson(req);
+        const title = String(body.title || '').trim();
+        if (!title) return sendJson(res, 400, { ok: false, error: 'Video lesson title is required' });
+        const created = await videoLessonsMod.generateFactoryLessonVideo({
+          title,
+          topic: String(body.topic || 'Discovery').trim(),
+          minLevel: Number(body.minLevel) || 1,
+          maxLevel: Number(body.maxLevel) || 4,
+          thumbnailEmoji: String(body.thumbnailEmoji || '🎬').slice(0, 8),
+          scenes: Array.isArray(body.scenes) ? body.scenes : null
+        }, conn);
+        return sendJson(res, 201, { ok: true, videoLesson: created });
+      }
+
+      const vidDelMatch = /^\/api\/admin\/video-lessons\/([^/]+)$/.exec(p);
+      if (vidDelMatch && method === 'DELETE') {
+        assertSuperAdmin(sess);
+        const ok = videoLessonsMod.deleteVideoLesson(vidDelMatch[1], conn);
+        return sendJson(res, ok ? 200 : 404, { ok });
+      }
+
       // ── Special Moments Video Clips ─────────────────────
       if (p === '/api/moments' && method === 'GET') {
         if (!sess) return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
@@ -897,12 +1044,17 @@ function createServer(conn = dbMod.openDb()) {
         const students = conn.prepare('SELECT * FROM students ORDER BY created_at ASC').all().map(sanitizeStudent);
         const benchmark = aiEngine.getBenchmarkSummary(conn);
         const quotaReport = bookingMod.getMonthlyQuotaReport(null, conn, Date.now(), false);
+        const videoLessons = videoLessonsMod.listVideoLessons(conn);
+        const factoryFiles = videoLessonsMod.listFactoryOutputFiles();
         return sendJson(res, 200, {
           ok: true,
           settings: sanitizeSettingsForClient(settings, true),
           families,
           users,
           students,
+          videoLessons,
+          factoryFiles,
+          objectBankStats: { totalObjects: OBJECT_BANK.length, categoriesCount: CATEGORIES.length, totalGames: GAME_MODES.length, totalSongs: SONGS.length },
           benchmark,
           quotaReport
         });

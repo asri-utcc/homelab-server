@@ -222,11 +222,15 @@ window.BrightSpeakApp = (function () {
     if (!activeBk) {
       nextBox.innerHTML = `<div class="muted mt-sm">ยังไม่ได้จองเวลาเรียนเลยค่ะ! 📅 กรุณาจองตารางเวลาด้านขวา (หรือกด "ให้ระบบจัดตารางทั้งเดือน") เพื่อเข้าเรียนกับคุณครู VIP ค่ะ</div>`;
     } else {
+      const deadlineTxt = activeBk.entryDeadlineIso
+        ? `⏰ เข้าเรียนได้ถึง ${new Date(activeBk.entryDeadlineIso).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok' })} (รอไม่เกิน ${activeBk.graceMin || 30} นาทีหลังเวลาจอง)`
+        : '';
       nextBox.innerHTML = `
         <div class="row between center mt-sm gap-sm">
           <div>
             <div style="font-size:1.15rem;font-weight:700">🗓️ ${fmtBkk(activeBk.scheduledStartIso)} (${activeBk.durationMin} นาที)</div>
             <div class="muted text-sm">👩‍🏫 ${activeBk.teacherName} ${activeBk.outfitLabel ? `· 👔 ${activeBk.outfitLabel}` : ''} ${activeBk.sceneName ? `· ${activeBk.sceneEmoji} ${activeBk.sceneName}` : ''}</div>
+            <div class="muted text-sm">${deadlineTxt}</div>
             <div class="text-sm mt-xs" style="color:${activeBk.canJoin ? '#059669' : '#b45309'};font-weight:600">${activeBk.joinMessage}</div>
           </div>
           <button id="btn-enter-live-class" class="btn btn-gold btn-lg" ${activeBk.canJoin ? '' : 'disabled'}>📞 เข้าห้องเรียนสดเลย!</button>
@@ -602,6 +606,85 @@ window.BrightSpeakApp = (function () {
 
     // Render Benchmark Table
     renderBenchmark(data.benchmark.byMode);
+
+    // Render Object Bank & Video Factory Lesson Studio
+    const statsEl = document.getElementById('adm-content-stats');
+    if (statsEl && data.objectBankStats) {
+      const ob = data.objectBankStats;
+      statsEl.textContent = `🧩 ${ob.totalObjects} Objects · 🎮 ${ob.totalGames} Modes · 🎵 ${ob.totalSongs} Songs`;
+    }
+    const vList = document.getElementById('adm-video-lessons-list');
+    if (vList) {
+      const vids = data.videoLessons || [];
+      vList.innerHTML = vids.length
+        ? vids.map((v) => `
+          <div class="booking-item">
+            <div>
+              <b>${v.thumbnailEmoji} ${v.title}</b> <span class="status-chip ${v.status === 'ready' ? 'completed' : ''}">${v.status}</span>
+              <div class="muted text-sm">Lv.${v.minLevel}–${v.maxLevel} · ${Math.round(v.durationSec)}s · 📌 ${(v.pausePoints || []).length} จุดหยุดอธิบาย</div>
+            </div>
+            <button class="btn btn-ghost btn-sm" data-del-vid="${v.id}">🗑️</button>
+          </div>
+        `).join('')
+        : '<p class="muted text-sm">ยังไม่มีคลิปบทเรียน — กดสร้างคลิปด้านขวาหรือนำเข้าจาก Video Factory ได้เลยค่ะ!</p>';
+      vList.querySelectorAll('[data-del-vid]').forEach((b) => {
+        b.onclick = async () => {
+          await api(`/api/admin/video-lessons/${b.dataset.delVid}`, { method: 'DELETE' });
+          toast('ลบคลิปบทเรียนแล้ว');
+          loadAdminTab();
+        };
+      });
+    }
+    const facSel = document.getElementById('adm-factory-file-sel');
+    if (facSel) {
+      const files = data.factoryFiles || [];
+      facSel.innerHTML = files.length
+        ? files.map((f) => `<option value="${f.relPath}">🎬 ${f.name} (${f.sizeMb} MB)</option>`).join('')
+        : '<option value="">(ไม่พบไฟล์ MP4 ในโฟลเดอร์ Video Factory)</option>';
+    }
+    const genForm = document.getElementById('form-generate-video-lesson');
+    if (genForm) {
+      genForm.onsubmit = async (e) => {
+        e.preventDefault();
+        const btn = document.getElementById('btn-gen-video');
+        btn.disabled = true;
+        btn.textContent = '⏳ กำลังส่งไปเรนเดอร์บน Worker PC...';
+        try {
+          await api('/api/admin/video-lessons/generate', {
+            method: 'POST',
+            body: JSON.stringify({
+              title: document.getElementById('vid-gen-title').value.trim(),
+              topic: document.getElementById('vid-gen-topic').value.trim(),
+              minLevel: Number(document.getElementById('vid-gen-minlv').value),
+              maxLevel: Number(document.getElementById('vid-gen-maxlv').value)
+            })
+          });
+          toast('🎬 สร้างคลิปบทเรียนพร้อมจุดหยุดอธิบายสำเร็จแล้วค่ะ!');
+          genForm.reset();
+          loadAdminTab();
+        } catch (err) {
+          toast(`❌ สร้างคลิปไม่สำเร็จ: ${err.message}`);
+        } finally {
+          btn.disabled = false;
+          btn.textContent = '🚀 สร้างคลิปบทเรียน (เรนเดอร์บน Worker PC)';
+        }
+      };
+    }
+    const impBtn = document.getElementById('btn-import-factory-vid');
+    if (impBtn) {
+      impBtn.onclick = async () => {
+        const relPath = facSel && facSel.value;
+        if (!relPath) return toast('กรุณาเลือกไฟล์วิดีโอก่อนค่ะ');
+        try {
+          await api('/api/admin/video-lessons/import', {
+            method: 'POST',
+            body: JSON.stringify({ relPath, title: relPath.replace(/\.[^.]+$/, '') })
+          });
+          toast('📥 นำเข้าคลิปจาก Video Factory เข้าห้องเรียนแล้วค่ะ!');
+          loadAdminTab();
+        } catch (err) { toast(`❌ ${err.message}`); }
+      };
+    }
 
     // Render Families & Parents
     const fList = document.getElementById('adm-families-list');

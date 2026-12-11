@@ -233,6 +233,12 @@ window.BrightSpeakClassroom = (function () {
       setLatencyHud(`⚡ ${(t.totalMs / 1000).toFixed(2)}s · ฿${Number(t.costThb || 0).toFixed(2)} · ${t.brainProvider || mode}`);
       setTeacherSpeech(res.speech, res.emotion || 'happy');
 
+      if (res.classroomEvent && res.classroomEvent.type) {
+        const evIcon = res.classroomEvent.type === 'friends_joined' ? '👯' : res.classroomEvent.type === 'stand_in' ? '😄' : '✨';
+        showSticker(evIcon);
+        toast(`${evIcon} ${res.classroomEvent.note || 'Teacher spotted a special guest and warmly welcomed everyone!'}`);
+      }
+
       if (res.boardAction) handleBoardAction(res.boardAction);
       await playTeacherAudio(res.audioBase64, res.mimeType, res.speech);
     } catch (e) {
@@ -258,6 +264,45 @@ window.BrightSpeakClassroom = (function () {
       renderCurrentGame();
     } else if (act.type === 'capture_moment') {
       saveSpecialMoment(act.tag || 'special', act.caption || 'Fun moment noticed by Teacher!');
+    } else if (act.type === 'video_pause') {
+      window.BrightSpeakGames.controlVideo('pause');
+    } else if (act.type === 'video_resume') {
+      window.BrightSpeakGames.controlVideo('resume');
+    } else if (act.type === 'play_song') {
+      jumpToMode('sing-along', { phase: 'topic' });
+    }
+  }
+
+  // On-demand switcher to ANY of the 28 games, 13 songs, or Video Factory lessons with fresh non-repeating objects!
+  async function jumpToMode(gameId, extra = {}) {
+    if (!ctx) return;
+    try {
+      const res = await api(`/api/classroom/${ctx.booking.id}/hydrate-game`, {
+        method: 'POST',
+        body: JSON.stringify({ gameId, ...extra })
+      });
+      const def = (ctx.gameDefinitions || []).find((g) => g.id === gameId) || { id: gameId, name: gameId, emoji: '🎮', skill: 'Interactive' };
+      const label = gameId === 'sing-along' && res.payload.song
+        ? `Sing-Along: ${res.payload.song.title}`
+        : gameId === 'video-theater' && res.payload.videoLesson
+          ? `Video Theater: ${res.payload.videoLesson.title}`
+          : def.name;
+      ctx.lessonPlan.steps.push({
+        step: ctx.lessonPlan.steps.length + 1,
+        gameId,
+        name: label,
+        emoji: def.emoji,
+        skill: def.skill,
+        goal: def.description || '',
+        rounds: 3,
+        payload: res.payload
+      });
+      stepIndex = ctx.lessonPlan.steps.length - 1;
+      roundIndex = 0;
+      renderCurrentGame();
+      sendTurn(`We just switched the board to ${label}! Introduce it excitedly in English and guide ${ctx.student.nickname}!`, false);
+    } catch (e) {
+      toast(`สลับกิจกรรมไม่สำเร็จ: ${e.message}`);
     }
   }
 
@@ -335,23 +380,30 @@ window.BrightSpeakClassroom = (function () {
     const canvas = document.getElementById('game-canvas');
     window.BrightSpeakGames.render(canvas, gameDef, {
       round: roundIndex,
+      payload: step.payload || gameDef,
       onEvent: (evt) => {
-        attemptCount += 1;
-        if (evt.correct) {
-          correctCount += 1;
-          stars += 1;
-          masteredWords.add(evt.expected);
-          document.getElementById('cls-stars').textContent = String(stars);
-          if (evt.isMilestone && ctx.momentsEnabled) {
-            saveSpecialMoment('milestone', `${ctx.student.nickname} nailed "${evt.chosen}" in ${gameDef.name}!`);
+        if (!evt.noScore) {
+          attemptCount += 1;
+          if (evt.correct) {
+            correctCount += 1;
+            stars += 1;
+            if (evt.expected) masteredWords.add(evt.expected);
+            document.getElementById('cls-stars').textContent = String(stars);
+            if (evt.isMilestone && ctx.momentsEnabled) {
+              saveSpecialMoment('milestone', `${ctx.student.nickname} nailed "${evt.chosen}" in ${gameDef.name}!`);
+            }
+            if (!evt.stayRound) {
+              setTimeout(() => { roundIndex += 1; renderCurrentGame(); }, 1300);
+            }
+          } else {
+            if (evt.expected) weakWords.add(evt.expected);
           }
-          setTimeout(() => { roundIndex += 1; renderCurrentGame(); }, 1300);
-        } else {
-          weakWords.add(evt.expected);
+          updateAdaptiveBadge();
         }
-        updateAdaptiveBadge();
-        const prompt = `[Board Event in ${gameDef.name}] Child did ${evt.action}: chose "${evt.chosen}" (expected "${evt.expected}", correct=${evt.correct}). React playfully as ${ctx.teacher.name} and guide the next step!`;
-        sendTurn(prompt, false);
+        const prompt = evt.teacherCueText
+          ? `[Video Theater Auto-Pause in "${step.name}"] The video just paused for you to explain! Explain excitedly to ${ctx.student.nickname} in simple English based on this cue: "${evt.teacherCueText}"`
+          : `[Board Event in ${gameDef.name}] Child did ${evt.action}: chose "${evt.chosen}" (expected "${evt.expected}", correct=${evt.correct}). React playfully as ${ctx.teacher.name} and guide the next step!`;
+        sendTurn(prompt, evt.action === 'charades_act');
       }
     });
   }
@@ -406,6 +458,17 @@ window.BrightSpeakClassroom = (function () {
     timerId = setInterval(() => {
       remainingSec = Math.max(0, remainingSec - 1);
       draw();
+      // Auto-launch age/level-appropriate Goodbye Song during the final 75 seconds of class!
+      if (remainingSec === 75 && ctx && ctx.lessonPlan) {
+        const gbIdx = ctx.lessonPlan.steps.findIndex((s) => s.isGoodbye);
+        if (gbIdx >= 0 && stepIndex !== gbIdx) {
+          stepIndex = gbIdx;
+          roundIndex = 0;
+          renderCurrentGame();
+          toast('🎵 เหลือเวลา 1 นาทีสุดท้าย — มาถึงช่วงเพลง Goodbye Song ประจำวัยกันแล้วค่ะ!');
+          sendTurn(`Class has 1 minute left! Cheerfully announce it is time for our Goodbye Song ("${ctx.lessonPlan.steps[gbIdx].name}") and invite ${ctx.student.nickname} to press Start Music and sing together!`, false);
+        }
+      }
       if (remainingSec === 0) finishClass();
     }, 1000);
   }
@@ -474,6 +537,46 @@ window.BrightSpeakClassroom = (function () {
     renderCurrentGame();
     setupMic();
     startTimer(data.booking.durationMin);
+
+    // Populate live 28-Game + Song + Video Theater picker inside classroom!
+    const picker = document.getElementById('cls-mode-picker');
+    if (picker) {
+      const gameOpts = (data.gameDefinitions || [])
+        .filter((g) => !['sing-along', 'video-theater'].includes(g.id))
+        .map((g) => `<option value="game:${g.id}">${g.emoji} ${g.name} (Lv.${g.minLevel}-${g.maxLevel})</option>`).join('');
+      const songOpts = (data.songs || [])
+        .map((s) => `<option value="song:${s.id}">${s.emoji} Song: ${s.title} (Lv.${s.minLevel}-${s.maxLevel})</option>`).join('');
+      const vidOpts = (data.videoLessons || [])
+        .map((v) => `<option value="video:${v.id}">📽️ Video: ${v.title} (Lv.${v.minLevel}-${v.maxLevel})</option>`).join('');
+      picker.innerHTML = `<option value="">🎮 เปลี่ยนเกม / เพลง / วิดีโอ (28 โหมด)...</option>` +
+        (vidOpts ? `<optgroup label="📽️ VIP Video Theater (ดูคลิป+ครูหยุดอธิบาย)">${vidOpts}</optgroup>` : '') +
+        `<optgroup label="🎵 เพลงร้องตามวัย (ABC / Topic / Goodbye)">${songOpts}</optgroup>` +
+        `<optgroup label="🎮 เกมโต้ตอบ 26 แบบ (Object ใหม่ไม่ซ้ำ)">${gameOpts}</optgroup>`;
+      picker.onchange = () => {
+        const val = picker.value;
+        picker.value = '';
+        if (!val) return;
+        const [kind, id] = val.split(':');
+        if (kind === 'game') jumpToMode(id);
+        else if (kind === 'song') jumpToMode('sing-along', { songId: id });
+        else if (kind === 'video') jumpToMode('video-theater', { videoId: id });
+      };
+    }
+
+    const gbBtn = document.getElementById('btn-goodbye-song');
+    if (gbBtn) {
+      gbBtn.onclick = () => {
+        const gbIdx = ctx.lessonPlan.steps.findIndex((s) => s.isGoodbye);
+        if (gbIdx >= 0) {
+          stepIndex = gbIdx;
+          roundIndex = 0;
+          renderCurrentGame();
+          sendTurn(`Let us sing our Goodbye Song ("${ctx.lessonPlan.steps[gbIdx].name}") together before finishing class!`, false);
+        } else {
+          jumpToMode('sing-along', { phase: 'goodbye' });
+        }
+      };
+    }
 
     document.getElementById('btn-cls-enlarge').onclick = () => {
       document.getElementById('cls-stage').classList.toggle('teacher-enlarged');

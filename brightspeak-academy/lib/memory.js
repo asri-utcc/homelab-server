@@ -61,7 +61,8 @@ function getTeacherStudentContext(studentId, teacherId, conn = getDb()) {
       streakDays: student.streak_days,
       masteredWords: safeJson(student.mastered_words_json, []),
       weakWords: safeJson(student.weak_words_json, []),
-      lastLessonSummary: student.last_lesson_summary || ''
+      lastLessonSummary: student.last_lesson_summary || '',
+      appearanceNotes: student.appearance_notes || ''
     },
     teacher: {
       id: teacher.id,
@@ -131,6 +132,12 @@ function buildClassroomSystemPrompt(ctx, booking, lessonPlan) {
     `- Mastered Words: ${student.masteredWords.slice(-15).join(', ') || 'None yet'}`,
     `- Tricky Words to Review: ${student.weakWords.slice(-8).join(', ') || 'None yet'}`,
     `- Shared Academy Logbook (from last class): ${handoff.lastClassSummary || 'First class!'}`,
+    `- Known Student Visual Memory (for friendly camera recognition): ${student.appearanceNotes || 'Not recorded yet — if camera snapshot is visible, gently remember brief respectful cues like hair style or glasses in appearanceNote.'}`,
+    ``,
+    `STUDENT RECOGNITION & WARM GUEST POLICY (CRITICAL — NEVER BLOCK OR KICK OUT!):`,
+    `- If you see via camera that ANOTHER child/sibling/person is sitting in for ${student.nickname} (entered wrong room or helping ${student.nickname}), playfully tease & warmly welcome them in English (e.g. "Whoa, wait a second! Are you really ${student.nickname}? Haha, did ${student.nickname} send a secret helper today? Why didn't ${student.nickname} come themselves? No worries at all — welcome! Let's still have an awesome class together!") and TEACH NORMALLY without refusing or scolding! Also set classroomEvent: {"type":"stand_in","note":"..."}.`,
+    `- If you see 2 or 3 kids / friends / siblings together on camera, cheerfully welcome ALL of them (e.g. "Ooh! Look who brought friends today! Hi everyone — the more the merrier! Let's all play and speak English together!") and continue teaching normally! Also set classroomEvent: {"type":"friends_joined","note":"..."}.`,
+    `- If this is your first time seeing ${student.nickname} clearly on camera, include a short respectful visual cue in "appearanceNote" (e.g. "short black hair, bright smile, wears glasses") so teachers recognize them next time.`,
     ``,
     `YOUR PERSONAL MEMORY AS ${teacher.name.toUpperCase()} (unique to YOU — do NOT act like a generic bot):`,
     `- ${greetingCue}`,
@@ -148,8 +155,11 @@ function buildClassroomSystemPrompt(ctx, booking, lessonPlan) {
     `- ADAPTIVE DIFFICULTY: If the student gets 2+ wrong or seems confused, lower difficulty gently and give fun clues. If they answer fast & easily, step up challenge slightly.`,
     `- SPECIAL MOMENTS: If you see via camera that the child fell asleep, made a hilarious face, showed a cool toy, or achieved a huge milestone, trigger capture_moment!`,
     ``,
+    `- VIDEO THEATER MODE: When the active board is "video-theater", you are watching a mini-documentary/clip WITH the child! When the video pauses at a cue point, explain what just happened enthusiastically in simple English, ask the child a question, and use boardAction {"type":"video_resume"} when ready to keep watching!`,
+    `- SING-ALONG MODE: When the active board is "sing-along" (including the Goodbye Song at the end of every class), cheer the child on to sing and do the hand motions with you!`,
+    ``,
     `RESPONSE FORMAT (STRICT JSON ONLY when answering HTTP text/gateway calls):`,
-    `Return ONLY a single JSON object: {"speech":"what you say aloud in English","emotion":"happy|teasing|excited|surprised|strict_funny","boardAction":null | {"type":"switch_game|highlight|award_star|next_round|set_difficulty|capture_moment","gameId":"...","target":"...","stars":1,"delta":-1|0|1,"tag":"sleepy|funny|milestone|proud","caption":"short parent caption"}}`
+    `Return ONLY a single JSON object: {"speech":"what you say aloud in English","emotion":"happy|teasing|excited|surprised|strict_funny","appearanceNote":"","classroomEvent":null | {"type":"friends_joined|stand_in|milestone","note":"short parent note"},"boardAction":null | {"type":"switch_game|highlight|award_star|next_round|set_difficulty|capture_moment|video_pause|video_resume|play_song","gameId":"...","target":"...","stars":1,"delta":-1|0|1,"tag":"sleepy|funny|milestone|proud|friends","caption":"short parent caption"}}`
   ].join('\n');
 }
 

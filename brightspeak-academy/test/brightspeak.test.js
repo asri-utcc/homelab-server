@@ -71,12 +71,26 @@ test('booking enforces 1-hour teacher lock for students, allows parent override,
   assert.strictEqual(parentChanged.teacher_id, 'ruby');
 });
 
-test('punctuality rule marks late classes as missed and blocks join until parent unlocks', () => {
+test('punctuality rule enforces 30-min wait window: allows join at +20m, marks missed past +30m until parent unlocks', () => {
   const stu = conn.prepare('SELECT * FROM students LIMIT 1').get();
   const now = Date.now();
+
+  // At +20 min after scheduled start -> STILL within 30-min wait window!
+  const bkOk = bookingMod.createBooking({
+    studentId: stu.id,
+    scheduledStartIso: new Date(now - 20 * 60000).toISOString(),
+    teacherId: 'maya',
+    actorRole: 'parent'
+  }, conn, now - 120 * 60000);
+  bookingMod.reconcileBookings(stu.id, conn, now);
+  const okRow = conn.prepare('SELECT * FROM bookings WHERE id = ?').get(bkOk.id);
+  assert.strictEqual(okRow.status, 'booked');
+  assert.strictEqual(bookingMod.canJoinBooking(okRow, conn, now).ok, true);
+
+  // At +35 min after scheduled start (> 30m default grace) -> teacher leaves & marks missed!
   const bk = bookingMod.createBooking({
     studentId: stu.id,
-    scheduledStartIso: new Date(now - 25 * 60000).toISOString(), // 25 min ago (> 10m grace)
+    scheduledStartIso: new Date(now - 35 * 60000).toISOString(),
     teacherId: 'claire',
     actorRole: 'parent'
   }, conn, now - 120 * 60000);
@@ -125,12 +139,36 @@ test('per-teacher separate memory tracks individual teachers & adaptive difficul
   assert.ok(arthurCtx.student.masteredWords.includes('cupcake'));
 });
 
-test('daily lesson plan builds 3-4 distinct games from the 10-game library', () => {
-  assert.strictEqual(gamesMod.GAME_MODES.length, 10);
-  const plan = gamesMod.buildDailyLessonPlan({ level: 3, placement_done: 1, weak_words_json: '["giraffe"]' }, 20);
-  assert.strictEqual(plan.steps.length, 4);
-  const uniqueIds = new Set(plan.steps.map((s) => s.gameId));
-  assert.strictEqual(uniqueIds.size, 4);
+test('28-mode library, 280+ non-repeating object bank, age-matched Goodbye song & warm recognition prompt', () => {
+  const objBank = require('../lib/object-bank');
+  const songsMod = require('../lib/songs');
+  assert.ok(gamesMod.GAME_MODES.length >= 28, `Expected >=28 modes, got ${gamesMod.GAME_MODES.length}`);
+  assert.ok(objBank.OBJECT_BANK.length >= 250, `Expected >=250 objects, got ${objBank.OBJECT_BANK.length}`);
+
+  const stu = conn.prepare('SELECT * FROM students LIMIT 1').get();
+  // Anti-repetition check: two consecutive picks of 6 objects should NEVER overlap!
+  const batch1 = objBank.pickFreshObjects(stu.id, { level: 2, count: 6, conn });
+  const batch2 = objBank.pickFreshObjects(stu.id, { level: 2, count: 6, conn });
+  const set1 = new Set(batch1.map((x) => x.id));
+  assert.strictEqual(batch2.some((x) => set1.has(x.id)), false, 'Consecutive object batches must not repeat!');
+
+  // Age/Level matched Goodbye songs differ between starter & achiever
+  const gbStarter = songsMod.pickGoodbyeSong(1, 5);
+  const gbAchiever = songsMod.pickGoodbyeSong(5, 11);
+  assert.notStrictEqual(gbStarter.id, gbAchiever.id);
+
+  // Daily plan includes diverse games + mandatory Goodbye Song at the end!
+  const plan = gamesMod.buildDailyLessonPlan({ id: stu.id, level: 3, age: 8, placement_done: 1, weak_words_json: '["giraffe"]' }, 20, conn);
+  assert.ok(plan.steps.length >= 5);
+  assert.strictEqual(plan.steps[plan.steps.length - 1].isGoodbye, true);
+  assert.strictEqual(plan.steps[plan.steps.length - 1].gameId, 'sing-along');
+
+  // System prompt enforces non-blocking friendly greeting for friends & stand-in helpers
+  const tCtx = memoryMod.getTeacherStudentContext(stu.id, 'maya', conn);
+  const prompt = memoryMod.buildClassroomSystemPrompt(tCtx, { outfit_id: 'maya-sky-polo', scene_id: 'safari-camp' }, plan);
+  assert.match(prompt, /NEVER BLOCK OR KICK OUT/i);
+  assert.match(prompt, /friends_joined/i);
+  assert.match(prompt, /stand_in/i);
 });
 
 test('moments storage saves, retrieves, and deletes clips cleanly', () => {

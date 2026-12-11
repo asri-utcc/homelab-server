@@ -45,7 +45,7 @@ const DEFAULT_SETTINGS = {
   avatarProvider: 'smart-2d',         // 'smart-2d' | 'simli' | 'heygen-slot'
   cameraMode: 'snapshot',             // 'full-1fps' | 'snapshot' | 'local'
   snapshotIntervalSec: 8,
-  punctualityGraceMin: 10,
+  punctualityGraceMin: 30,
   earlyJoinMin: 10,
   teacherLockHours: 1,
   defaultMonthlyTarget: 16,
@@ -203,7 +203,52 @@ function openDb(customPath = null) {
       read_at TEXT,
       created_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS student_seen_objects (
+      student_id TEXT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+      object_id TEXT NOT NULL,
+      seen_count INTEGER NOT NULL DEFAULT 1,
+      mastery INTEGER NOT NULL DEFAULT 0,
+      last_seen_at TEXT NOT NULL,
+      PRIMARY KEY (student_id, object_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS student_seen_games (
+      student_id TEXT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+      game_id TEXT NOT NULL,
+      played_count INTEGER NOT NULL DEFAULT 1,
+      last_played_at TEXT NOT NULL,
+      PRIMARY KEY (student_id, game_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS video_lessons (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      topic TEXT NOT NULL DEFAULT 'General',
+      description TEXT NOT NULL DEFAULT '',
+      min_level INTEGER NOT NULL DEFAULT 1,
+      max_level INTEGER NOT NULL DEFAULT 6,
+      duration_sec REAL NOT NULL DEFAULT 30,
+      file_path TEXT NOT NULL DEFAULT '',
+      mime_type TEXT NOT NULL DEFAULT 'video/mp4',
+      thumbnail_emoji TEXT NOT NULL DEFAULT '🎬',
+      source TEXT NOT NULL DEFAULT 'video-factory',
+      pause_points_json TEXT NOT NULL DEFAULT '[]',
+      status TEXT NOT NULL DEFAULT 'ready' CHECK(status IN ('ready', 'rendering', 'failed')),
+      created_at TEXT NOT NULL
+    );
   `);
+
+  // Safe schema migrations for existing databases
+  try { conn.exec("ALTER TABLE students ADD COLUMN appearance_notes TEXT NOT NULL DEFAULT ''"); } catch (_) {}
+  try { conn.exec("ALTER TABLE bookings ADD COLUMN classroom_events_json TEXT NOT NULL DEFAULT '[]'"); } catch (_) {}
+  // Upgrade legacy default 10-min grace window to 30-min wait window unless explicitly customized > 10
+  try {
+    const gRow = conn.prepare("SELECT value_json FROM settings WHERE key = 'punctualityGraceMin'").get();
+    if (gRow && Number(JSON.parse(gRow.value_json)) === 10) {
+      conn.prepare("UPDATE settings SET value_json = '30', updated_at = ? WHERE key = 'punctualityGraceMin'").run(new Date().toISOString());
+    }
+  } catch (_) {}
 
   if (!customPath) db = conn;
   seedInitialData(conn);

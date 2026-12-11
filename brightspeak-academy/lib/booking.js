@@ -20,7 +20,7 @@ function minutesUntil(iso, nowMs = Date.now()) {
  */
 function reconcileBookings(studentId = null, conn = getDb(), nowMs = Date.now()) {
   const settings = getAllSettings(conn);
-  const graceMin = Number(settings.punctualityGraceMin) || 10;
+  const graceMin = Number(settings.punctualityGraceMin) || 30;
   const lockMin = (Number(settings.teacherLockHours) || 1) * 60;
 
   const rows = studentId
@@ -30,11 +30,12 @@ function reconcileBookings(studentId = null, conn = getDb(), nowMs = Date.now())
   for (const b of rows) {
     const minsLeft = minutesUntil(b.scheduled_start_iso, nowMs);
 
-    // Missed class rule (strict punctuality unless parent unlocked)
+    // Missed class rule (strict 30-min entry wait window unless parent unlocked)
     if (minsLeft < -graceMin && !b.parent_override_unlocked) {
       conn.prepare("UPDATE bookings SET status = 'missed' WHERE id = ?").run(b.id);
       const stu = conn.prepare('SELECT name, nickname FROM students WHERE id = ?').get(b.student_id);
-      const msg = `⏰ ${stu ? stu.nickname : 'Student'} missed the booked class at ${new Date(b.scheduled_start_iso).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok' })}`;
+      const startTime = new Date(b.scheduled_start_iso).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok' });
+      const msg = `⏰ น้อง${stu ? stu.nickname : 'Student'} ไม่ได้เข้าเรียนภายใน ${graceMin} นาทีหลังเวลาจอง (${startTime}) — ครูออกจากห้องเรียนแล้ว`;
       conn.prepare('INSERT INTO alerts (id, family_id, student_id, type, message, sent_telegram, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)').run(
         genId('alr_'), b.family_id, b.student_id, 'missed_class', msg, new Date(nowMs).toISOString()
       );
@@ -234,24 +235,26 @@ function autoScheduleMonth(studentId, { days = [1, 3, 5, 6], hour = 17, minute =
 function canJoinBooking(booking, conn = getDb(), nowMs = Date.now()) {
   const settings = getAllSettings(conn);
   const earlyMin = Number(settings.earlyJoinMin) || 10;
-  const graceMin = Number(settings.punctualityGraceMin) || 10;
+  const graceMin = Number(settings.punctualityGraceMin) || 30;
   const minsLeft = minutesUntil(booking.scheduled_start_iso, nowMs);
+  const entryDeadlineIso = new Date(Date.parse(booking.scheduled_start_iso) + graceMin * 60000).toISOString();
+  const waitRemainingMin = Math.max(0, Math.ceil(graceMin + minsLeft));
 
-  if (booking.status === 'completed') return { ok: false, reason: 'already_completed', message: 'This class is already finished!' };
-  if (booking.status === 'cancelled') return { ok: false, reason: 'cancelled', message: 'This class was cancelled.' };
+  if (booking.status === 'completed') return { ok: false, reason: 'already_completed', graceMin, entryDeadlineIso, message: 'This class is already finished!' };
+  if (booking.status === 'cancelled') return { ok: false, reason: 'cancelled', graceMin, entryDeadlineIso, message: 'This class was cancelled.' };
   if (booking.status === 'missed' && !booking.parent_override_unlocked) {
-    return { ok: false, reason: 'missed', message: '⏰ Missed Class — You arrived past the grace time. Please be on time for your next VIP session!' };
+    return { ok: false, reason: 'missed', graceMin, entryDeadlineIso, message: `⏰ หมดเวลาเข้าเรียนแล้ว (เกิน ${graceMin} นาทีหลังเวลาจอง — คุณครูออกจากห้องแล้วค่ะ)` };
   }
   if (booking.parent_override_unlocked || booking.status === 'in_progress') {
-    return { ok: true, minsLeft };
+    return { ok: true, minsLeft, graceMin, entryDeadlineIso, waitRemainingMin };
   }
   if (minsLeft > earlyMin) {
-    return { ok: false, reason: 'too_early', minsLeft: Math.ceil(minsLeft), message: `Classroom opens ${earlyMin} minutes before class! (${Math.ceil(minsLeft)} min left)` };
+    return { ok: false, reason: 'too_early', minsLeft: Math.ceil(minsLeft), graceMin, entryDeadlineIso, message: `ห้องเรียนเปิดก่อนเวลา ${earlyMin} นาที (เหลืออีก ${Math.ceil(minsLeft)} นาที)` };
   }
   if (minsLeft < -graceMin) {
-    return { ok: false, reason: 'missed', message: '⏰ Missed Class — Teacher has moved on to the next VIP class.' };
+    return { ok: false, reason: 'missed', graceMin, entryDeadlineIso, message: `⏰ หมดเวลาเข้าเรียนแล้ว (เกิน ${graceMin} นาทีหลังเวลาจอง — คุณครูไม่รอแล้วค่ะ)` };
   }
-  return { ok: true, minsLeft };
+  return { ok: true, minsLeft, graceMin, entryDeadlineIso, waitRemainingMin };
 }
 
 /**
@@ -275,7 +278,11 @@ function startClassSession(bookingId, conn = getDb(), nowMs = Date.now()) {
   if (fresh.lesson_plan_json) {
     try { lessonPlan = JSON.parse(fresh.lesson_plan_json); } catch (_) { lessonPlan = null; }
   }
-  if (!lessonPlan) lessonPlan = buildDailyLessonPlan(stu, fresh.duration_min);
+  if (!lessonPlan) {
+    let readyVideos = [];
+    try { readyVideos = require('./video-lessons').listVideoLessons(conn).filter((v) => v.status === 'ready' && v.hasFile); } catch (_) {}
+    lessonPlan = buildDailyLessonPlan(stu, fresh.duration_min, conn, readyVideos);
+  }
 
   conn.prepare(`
     UPDATE bookings

@@ -4,8 +4,9 @@
  * openai-agent-tools.js
  * -----------------------------------------------------------------------------
  * Shared OpenAI-compatible agent tool definitions, message builder, local tool
- * executor, SSE stream parser, and multi-step tool loop used by deepseek-agent
- * and gemini-web-agent in lab-dashboard.
+ * executor (Antigravity-parity toolset incl. vision read_file, batch edit_file,
+ * find_files, fetch_url), SSE stream parser, and multi-step tool loop used by
+ * deepseek-agent and gemini-web-agent in lab-dashboard.
  */
 
 const fs = require('fs');
@@ -28,17 +29,40 @@ const MIME_BY_EXT = {
 
 const EXTRA_BIN_PATH = '/home/dev/.gemini/antigravity-cli/bin:/home/dev/.gemini/bin:/home/dev/.local/bin:/home/dev/.local/pm2/node_modules/.bin';
 
+const ROUTER_BANNER_RE = /^\s*>\s*🧠\s*Auto\s*→[^\n]*(?:\n|$)/gm;
+
+const TOOL_REFUSAL_RE = /(?:ไม่สามารถเรียกใช้(?:เครื่องมือ|คำสั่ง|[\s]*tool)|ไม่สามารถใช้เครื่องมือ|ไม่สามารถรันคำสั่ง|ไม่สามารถเข้าถึง|จำกัดสิทธิ์|ถูกจำกัด|ระบบจำกัด|ไม่มีสิทธิ์|ปิดกั้นการเรียกใช้|โควต[า้](?:การเรียกใช้|การใช้|[\s]*(?:เครื่องมือ|คำสั่ง|tool))?[\s\S]{0,40}(?:หมด|เต็ม|ไม่พอ|ครบ)|จำนวนการเรียกใช้(?:เครื่องมือ|คำสั่ง|[\s]*tool)[\s\S]{0,40}(?:ครบกำหนด|หมด|เต็ม|เกิน)|(?:เครื่องมือ|tool\s*calls?)[\s\S]{0,40}(?:หมดลง|ครบกำหนด|ไม่ทำงาน|ใช้งานไม่ได้|เหลือ\s*0\s*รอบ)|cannot access|unable to execute|cannot run commands|cannot use tools|unable to use tools|I(?:'m| am) having a hard time fulfilling your request|I encountered an error doing what you asked|ฉันไม่สามารถช่วยในเรื่องนี้ได้เพราะเป็นเพียงโมเดลภาษา|ฉันเป็น(?:แค่|เพียง)โมเดลภาษา)/i;
+
+const PREMATURE_BAILOUT_RE = /(?:พิมพ์(?:คำว่า|บอก|ข้อความ)?[\s\S]{0,50}(?:อีกครั้ง|มาใหม่|ซ้ำ)[\s\S]{0,80}(?:เดี๋ยว|เทิร์นหน้า|รอบหน้า|จะรัน|จะยิงคำสั่ง|จะเปิด|จะแคป)|เดี๋ยว(?:ใน)?(?:เทิร์นหน้า|รอบหน้า)[\s\S]{0,60}(?:จะรัน|จะยิงคำสั่ง|จะเปิด|จะแคป|จะส่งคำสั่ง|จะไม่เสียเวลา)|ยังไม่ได้รันคำสั่ง[\s\S]{0,80}(?:พิมพ์|รอบหน้า|เทิร์นหน้า|อีกครั้ง)|เมื่อระบบคืนโควต[า้])/i;
+
+const HOMELAB_SKILLS_QUICK_REF = [
+    'Installed Homelab CLI & Skill Shortcuts (read SKILL.md only if you need detailed options):',
+    '- Web browsing / screenshots: `/home/dev/.local/bin/lab-browser` (`shot <url> --out /home/dev/.gemini/outputs/browser/<name>.png`, `view <url>`, `session open <url> --session <id> --shared-auth`) — skill: `/home/dev/.gemini/antigravity-cli/skills/web-browser/SKILL.md`',
+    '- Electricity / PZEM-01: `/home/dev/projects/get-energy.py` — skill: `/home/dev/.gemini/antigravity-cli/skills/homelab-energy/SKILL.md`',
+    '- Heavy compute / worker offload / Whisper / Blender / Remotion: `/home/dev/.local/bin/agent-ctl` (`nodes`, `run`, `remotion`, `blender`, `render`) — skill: `/home/dev/.gemini/antigravity-cli/skills/offload-jobs/SKILL.md`',
+    '- Background removal (offline only): `/home/dev/.local/bin/remove-bg <img_path>` — skill: `/home/dev/.gemini/antigravity-cli/skills/remove-background/SKILL.md`',
+    '- Image generation (Google Flow): `/home/dev/.local/bin/google-flow` — skill: `/home/dev/.gemini/antigravity-cli/skills/google-flow/SKILL.md`',
+    '- Motion videos: `/home/dev/.local/bin/motion-studio` — skill: `/home/dev/.gemini/antigravity-cli/skills/motion-video-studio/SKILL.md`',
+    '- Google Keep notes: `/home/dev/.local/bin/gkeep` — skill: `/home/dev/.gemini/antigravity-cli/skills/google-keep/SKILL.md`',
+    '- 3D Vault: `/home/dev/.local/bin/vault3d` — skill: `/home/dev/.gemini/antigravity-cli/skills/3d-vault/SKILL.md`',
+    '- Obsidian Vault: `/home/dev/storage/obsidian/Homelab-Vault` — skill: `/home/dev/.gemini/antigravity-cli/skills/obsidian-vault/SKILL.md`',
+    '- Telegram notify: `python3 /home/dev/projects/notify-telegram.py "<HTML>"`',
+    '- Safe dashboard restart (NEVER raw `pm2 restart lab-dashboard`): `(setsid nohup /home/dev/.local/bin/safe-restart-dashboard >/dev/null 2>&1 &)`',
+    '- Inline image/file links in final replies: show local images/screenshots inline as `![caption](https://homelab.tail285279.ts.net/api/gemini/local-file?path=<abs_path>)` and link files as `[basename](file://<abs_path>)`.'
+].join('\n');
+
 const EXEC_TOOLS = [
     {
         type: 'function',
         function: {
             name: 'run_command',
-            description: 'Execute a bash shell command on the Linux homelab server in the working directory.',
+            description: 'Execute a bash shell command on the Linux homelab server in the working directory (or optional cwd).',
             parameters: {
                 type: 'object',
                 properties: {
                     command: { type: 'string', description: 'The bash command to run.' },
-                    timeout_sec: { type: 'integer', description: 'Optional timeout in seconds (default 60, max 300).' }
+                    timeout_sec: { type: 'integer', description: 'Optional timeout in seconds (default 60, max 300).' },
+                    cwd: { type: 'string', description: 'Optional working directory override.' }
                 },
                 required: ['command']
             }
@@ -48,13 +72,13 @@ const EXEC_TOOLS = [
         type: 'function',
         function: {
             name: 'read_file',
-            description: 'Read a text file from the filesystem with optional line range.',
+            description: 'Read a text file with optional line range, OR inspect a local image file (.png/.jpg/.webp/.gif) visually.',
             parameters: {
                 type: 'object',
                 properties: {
                     path: { type: 'string', description: 'Absolute or relative file path.' },
-                    start_line: { type: 'integer', description: '1-based start line (optional).' },
-                    end_line: { type: 'integer', description: '1-based inclusive end line (optional).' }
+                    start_line: { type: 'integer', description: '1-based start line (optional, text files only).' },
+                    end_line: { type: 'integer', description: '1-based inclusive end line (optional, text files only).' }
                 },
                 required: ['path']
             }
@@ -64,12 +88,13 @@ const EXEC_TOOLS = [
         type: 'function',
         function: {
             name: 'write_file',
-            description: 'Create or overwrite a file with the given content.',
+            description: 'Create, overwrite, or append to a file with the given text content.',
             parameters: {
                 type: 'object',
                 properties: {
                     path: { type: 'string', description: 'Absolute or relative file path.' },
-                    content: { type: 'string', description: 'Full file content to write.' }
+                    content: { type: 'string', description: 'Text content to write.' },
+                    append: { type: 'boolean', description: 'If true, append to the end of the file instead of overwriting.' }
                 },
                 required: ['path', 'content']
             }
@@ -79,15 +104,27 @@ const EXEC_TOOLS = [
         type: 'function',
         function: {
             name: 'edit_file',
-            description: 'Replace an exact target string in an existing file with replacement text.',
+            description: 'Replace exact target string(s) in an existing file. Pass either target+replacement for one edit, or edits:[{target,replacement}] for multiple atomic edits.',
             parameters: {
                 type: 'object',
                 properties: {
                     path: { type: 'string', description: 'Absolute or relative file path.' },
-                    target: { type: 'string', description: 'Exact existing text to replace.' },
-                    replacement: { type: 'string', description: 'Replacement text.' }
+                    target: { type: 'string', description: 'Exact existing text to replace (for single edit).' },
+                    replacement: { type: 'string', description: 'Replacement text (for single edit).' },
+                    edits: {
+                        type: 'array',
+                        description: 'Optional list of {target, replacement} pairs applied atomically.',
+                        items: {
+                            type: 'object',
+                            properties: {
+                                target: { type: 'string' },
+                                replacement: { type: 'string' }
+                            },
+                            required: ['target', 'replacement']
+                        }
+                    }
                 },
-                required: ['path', 'target', 'replacement']
+                required: ['path']
             }
         }
     },
@@ -95,7 +132,7 @@ const EXEC_TOOLS = [
         type: 'function',
         function: {
             name: 'list_dir',
-            description: 'List files and subdirectories in a directory.',
+            description: 'List files and subdirectories in a directory with sizes.',
             parameters: {
                 type: 'object',
                 properties: {
@@ -113,9 +150,40 @@ const EXEC_TOOLS = [
                 type: 'object',
                 properties: {
                     pattern: { type: 'string', description: 'Search pattern.' },
-                    path: { type: 'string', description: 'Directory or file to search (defaults to current working directory).' }
+                    path: { type: 'string', description: 'Directory or file to search (defaults to current working directory).' },
+                    include: { type: 'string', description: 'Optional filename glob filter, e.g. "*.js" or "*.py".' }
                 },
                 required: ['pattern']
+            }
+        }
+    },
+    {
+        type: 'function',
+        function: {
+            name: 'find_files',
+            description: 'Find files by filename glob pattern inside a directory (excludes node_modules, .git, .venv).',
+            parameters: {
+                type: 'object',
+                properties: {
+                    pattern: { type: 'string', description: 'Filename glob pattern, e.g. "*gemini*" or "*.test.js".' },
+                    path: { type: 'string', description: 'Root directory to search (defaults to current working directory).' }
+                },
+                required: ['pattern']
+            }
+        }
+    },
+    {
+        type: 'function',
+        function: {
+            name: 'fetch_url',
+            description: 'Fetch a webpage or HTTP endpoint and return readable text (fast lightweight alternative to launching a browser for plain text/JSON/HTML reading).',
+            parameters: {
+                type: 'object',
+                properties: {
+                    url: { type: 'string', description: 'HTTP/HTTPS URL to fetch.' },
+                    max_chars: { type: 'integer', description: 'Optional max characters to return (default 8000, max 16000).' }
+                },
+                required: ['url']
             }
         }
     }
@@ -129,10 +197,12 @@ function truncateText(str, maxLen = 16000) {
 
 function resolveToolPath(targetPath, cwd) {
     if (!targetPath || targetPath === '.') return cwd;
-    return path.isAbsolute(targetPath) ? targetPath : path.resolve(cwd, targetPath);
+    const raw = String(targetPath).trim();
+    if (raw.startsWith('~/')) return path.join(HOME_DIR, raw.slice(2));
+    return path.isAbsolute(raw) ? raw : path.resolve(cwd, raw);
 }
 
-function buildSystemPrompt({ cwd, mode, providerLine }) {
+function buildSystemPrompt({ cwd, mode, providerLine, compactContext = false }) {
     const parts = [
         providerLine || 'You are Antigravity AI running on the user\'s Homelab Debian Linux server.',
         `Current Working Directory: ${cwd}`,
@@ -142,10 +212,12 @@ function buildSystemPrompt({ cwd, mode, providerLine }) {
 
     if (mode === 'exec') {
         parts.push(
-            'You have full tool access (run_command, read_file, write_file, edit_file, list_dir, search_files) to inspect and operate on the server.',
-            'Work systematically like a senior engineer: (1) locate targets first with search_files or list_dir, then read only needed line ranges with read_file; (2) batch independent read/search tool calls in the same turn to save steps; (3) after editing code or config, always verify with relevant tests, syntax checks, or live probes before claiming success; (4) never state file paths, symbol names, or test results you did not directly observe in tool output.',
-            'Keep responses concise and in the user\'s language (usually Thai).',
-            'When AGENTS.md defines a protocol/CLI tool for a request (e.g. get-energy.py for electricity), run it and report its output directly. Do NOT read, audit, or modify that tool unless the user explicitly asks. Always finish with a written answer to the user.'
+            'Available tools: run_command, read_file (supports text AND visual inspection of local images!), write_file, edit_file (single or atomic batch edits[]), list_dir, search_files, find_files, fetch_url.',
+            'Engineering workflow: (1) locate targets with find_files / search_files / list_dir, then read only needed line ranges with read_file; (2) batch independent read/search/command calls in the same turn; (3) after editing code/config or capturing screenshots, verify with tests, syntax checks, or read_file (for images) before claiming done; (4) report only directly observed facts, paths, and outputs.',
+            'Keep final responses concise, warm, and in the user\'s language (Thai — follow persona in MEMORY.md).',
+            'When a request matches a Homelab CLI shortcut below (e.g. get-energy.py, lab-browser shot, agent-ctl nodes), invoke it directly without unnecessary detours, and always complete the full user request before finishing.',
+            '',
+            HOMELAB_SKILLS_QUICK_REF
         );
     } else {
         parts.push(
@@ -153,17 +225,20 @@ function buildSystemPrompt({ cwd, mode, providerLine }) {
         );
     }
 
+    const agentsLimit = compactContext ? 4500 : 6000;
+    const memLimit = compactContext ? 3500 : 4000;
+
     try {
         if (fs.existsSync(AGENTS_MD_PATH)) {
             const agentsMd = fs.readFileSync(AGENTS_MD_PATH, 'utf8').trim();
-            if (agentsMd) parts.push(`\n--- Homelab Context (AGENTS.md) ---\n${truncateText(agentsMd, 6000)}`);
+            if (agentsMd) parts.push(`\n--- Homelab Context (AGENTS.md) ---\n${truncateText(agentsMd, agentsLimit)}`);
         }
     } catch (_) {}
 
     try {
         if (fs.existsSync(MEMORY_MD_PATH)) {
             const memMd = fs.readFileSync(MEMORY_MD_PATH, 'utf8').trim();
-            if (memMd) parts.push(`\n--- Long-Term Memory (MEMORY.md) ---\n${truncateText(memMd, 4000)}`);
+            if (memMd) parts.push(`\n--- Long-Term Memory (MEMORY.md) ---\n${truncateText(memMd, memLimit)}`);
         }
     } catch (_) {}
 
@@ -207,8 +282,29 @@ function buildUserMessageContent(text, imagePaths, allowVision, onWarn, nonVisio
     return blocks;
 }
 
-function buildConversationMessages({ history, currentPrompt, currentImagePaths, allowVision, cwd, mode, providerLine, onWarn, nonVisionHint }) {
-    const messages = [{ role: 'system', content: buildSystemPrompt({ cwd, mode, providerLine }) }];
+function cleanHistoryAssistantMessage(text, sanitizeRefusals = false) {
+    const cleaned = String(text || '').replace(ROUTER_BANNER_RE, '').trim();
+    if (!cleaned) return '';
+    if (sanitizeRefusals && cleaned.length < 1400 && (TOOL_REFUSAL_RE.test(cleaned) || PREMATURE_BAILOUT_RE.test(cleaned))) {
+        return '';
+    }
+    return cleaned;
+}
+
+function buildConversationMessages({
+    history,
+    currentPrompt,
+    currentImagePaths,
+    allowVision,
+    cwd,
+    mode,
+    providerLine,
+    compactContext = false,
+    sanitizeRefusals = false,
+    onWarn,
+    nonVisionHint
+}) {
+    const messages = [{ role: 'system', content: buildSystemPrompt({ cwd, mode, providerLine, compactContext }) }];
 
     const hist = Array.isArray(history) ? [...history] : [];
     if (hist.length > 0 && hist[hist.length - 1].role === 'user' && hist[hist.length - 1].content === currentPrompt) {
@@ -219,7 +315,10 @@ function buildConversationMessages({ history, currentPrompt, currentImagePaths, 
     for (let i = 0; i < recent.length; i++) {
         const m = recent[i];
         if (!m || (m.role !== 'user' && m.role !== 'assistant')) continue;
-        const text = typeof m.content === 'string' ? m.content : JSON.stringify(m.content || '');
+        let text = typeof m.content === 'string' ? m.content : JSON.stringify(m.content || '');
+        if (m.role === 'assistant') {
+            text = cleanHistoryAssistantMessage(text, sanitizeRefusals);
+        }
         if (!text.trim()) continue;
         const clipped = truncateText(text, 8000);
         const prev = messages[messages.length - 1];
@@ -326,67 +425,180 @@ function runDeferredCommands(commands, cwd) {
     } catch (_) {}
 }
 
-async function executeToolCall(name, argsObj, cwd, abortSignal, activeChildren, deferredCommands) {
+function formatBytesShort(n) {
+    if (!Number.isFinite(n) || n < 0) return '';
+    if (n < 1024) return `${n}B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)}KB`;
+    return `${(n / (1024 * 1024)).toFixed(1)}MB`;
+}
+
+function stripHtmlToText(html) {
+    return String(html || '')
+        .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ')
+        .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ')
+        .replace(/<noscript\b[^>]*>[\s\S]*?<\/noscript>/gi, ' ')
+        .replace(/<(?:br|p|div|li|tr|h[1-6]|section|article)\b[^>]*>/gi, '\n')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/&nbsp;/gi, ' ')
+        .replace(/&amp;/gi, '&')
+        .replace(/&lt;/gi, '<')
+        .replace(/&gt;/gi, '>')
+        .replace(/&quot;/gi, '"')
+        .replace(/[ \t]{2,}/g, ' ')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+}
+
+async function executeToolCall(
+    name,
+    argsObj,
+    cwd,
+    abortSignal,
+    activeChildren,
+    deferredCommands,
+    toolCtx = null
+) {
     try {
         switch (name) {
-            case 'run_command':
+            case 'run_command': {
+                const runCwd = argsObj.cwd ? resolveToolPath(argsObj.cwd, cwd) : cwd;
                 if (deferredCommands && isSelfRestartCommand(argsObj.command)) {
                     deferredCommands.push(argsObj.command);
                     return 'Deferred: this command restarts lab-dashboard (the process running this conversation). ' +
                         'It was NOT run now; it will run automatically ~4s after your final answer is delivered. ' +
                         'Do not try to run it again. Finish your answer and tell the user the service will restart right after.';
                 }
-                return await runShellTool(argsObj.command || '', cwd, argsObj.timeout_sec, abortSignal, activeChildren);
+                return await runShellTool(argsObj.command || '', runCwd, argsObj.timeout_sec, abortSignal, activeChildren);
+            }
 
             case 'read_file': {
                 const p = resolveToolPath(argsObj.path, cwd);
                 if (!fs.existsSync(p)) return `Error: File not found: ${p}`;
                 const stat = await fsp.stat(p);
                 if (stat.isDirectory()) return `Error: ${p} is a directory, use list_dir instead.`;
-                const raw = await fsp.readFile(p, 'utf8');
+                const ext = path.extname(p).toLowerCase();
+                if (MIME_BY_EXT[ext]) {
+                    if (toolCtx && toolCtx.allowToolImageAttach && Array.isArray(toolCtx.pendingImages)) {
+                        if (stat.size <= 15 * 1024 * 1024) {
+                            toolCtx.pendingImages.push(p);
+                            return `Image file loaded for visual inspection: ${p} (${MIME_BY_EXT[ext]}, ${formatBytesShort(stat.size)}). The image is attached to this turn so you can inspect it directly. Inline URL for the user: https://homelab.tail285279.ts.net/api/gemini/local-file?path=${encodeURIComponent(p)}`;
+                        }
+                    }
+                    return `Binary image file: ${p} (${MIME_BY_EXT[ext]}, ${formatBytesShort(stat.size)}). Inline URL: https://homelab.tail285279.ts.net/api/gemini/local-file?path=${encodeURIComponent(p)}`;
+                }
+                const buf = await fsp.readFile(p);
+                // Detect non-text binary files (NUL byte in first 4KB)
+                const probe = buf.subarray(0, Math.min(buf.length, 4096));
+                if (probe.includes(0)) {
+                    return `Binary file: ${p} (${formatBytesShort(stat.size)}). Use run_command with an appropriate tool to inspect it.`;
+                }
+                const raw = buf.toString('utf8');
                 const lines = raw.split('\n');
                 const start = Math.max(1, Number(argsObj.start_line) || 1);
-                const end = Math.min(lines.length, Number(argsObj.end_line) || Math.min(lines.length, start + 299));
+                const end = Math.min(lines.length, Number(argsObj.end_line) || Math.min(lines.length, start + 399));
                 const slice = lines.slice(start - 1, end).map((l, idx) => `${start + idx}: ${l}`).join('\n');
-                return `File: ${p} (lines ${start}-${end} of ${lines.length})\n${truncateText(slice, 14000)}`;
+                return `File: ${p} (lines ${start}-${end} of ${lines.length})\n${truncateText(slice, 18000)}`;
             }
 
             case 'write_file': {
                 const p = resolveToolPath(argsObj.path, cwd);
                 await fsp.mkdir(path.dirname(p), { recursive: true });
-                await fsp.writeFile(p, String(argsObj.content ?? ''), 'utf8');
-                return `Successfully wrote ${p} (${Buffer.byteLength(String(argsObj.content ?? ''), 'utf8')} bytes)`;
+                const content = String(argsObj.content ?? '');
+                if (argsObj.append) {
+                    await fsp.appendFile(p, content, 'utf8');
+                    return `Successfully appended ${Buffer.byteLength(content, 'utf8')} bytes to ${p}`;
+                }
+                await fsp.writeFile(p, content, 'utf8');
+                return `Successfully wrote ${p} (${Buffer.byteLength(content, 'utf8')} bytes)`;
             }
 
             case 'edit_file': {
                 const p = resolveToolPath(argsObj.path, cwd);
                 if (!fs.existsSync(p)) return `Error: File not found: ${p}`;
                 const raw = await fsp.readFile(p, 'utf8');
-                const target = String(argsObj.target ?? '');
-                if (!target || !raw.includes(target)) {
-                    return `Error: Target string not found in ${p}`;
+                const editList = Array.isArray(argsObj.edits) && argsObj.edits.length > 0
+                    ? argsObj.edits
+                    : [{ target: argsObj.target, replacement: argsObj.replacement }];
+                const missing = [];
+                for (let i = 0; i < editList.length; i++) {
+                    const t = String((editList[i] && editList[i].target) ?? '');
+                    if (!t || !raw.includes(t)) {
+                        missing.push(`edit[${i}] target not found: ${JSON.stringify(t.slice(0, 80))}`);
+                    }
                 }
-                const updated = raw.split(target).join(String(argsObj.replacement ?? ''));
+                if (missing.length > 0) {
+                    return `Error: No edits applied to ${p} — ${missing.join('; ')}`;
+                }
+                let updated = raw;
+                let totalReplacements = 0;
+                for (const ed of editList) {
+                    const t = String(ed.target);
+                    const r = String(ed.replacement ?? '');
+                    const parts = updated.split(t);
+                    totalReplacements += parts.length - 1;
+                    updated = parts.join(r);
+                }
                 await fsp.writeFile(p, updated, 'utf8');
-                return `Successfully edited ${p}`;
+                return `Successfully edited ${p} (${editList.length} edit rule(s), ${totalReplacements} occurrence(s) replaced)`;
             }
 
             case 'list_dir': {
                 const p = resolveToolPath(argsObj.path || '.', cwd);
                 if (!fs.existsSync(p)) return `Error: Directory not found: ${p}`;
                 const entries = await fsp.readdir(p, { withFileTypes: true });
-                const formatted = entries
-                    .slice(0, 200)
-                    .map((e) => `${e.isDirectory() ? '[DIR] ' : '      '}${e.name}`)
-                    .join('\n');
-                return `Directory: ${p} (${entries.length} entries)\n${formatted}`;
+                entries.sort((a, b) => {
+                    if (a.isDirectory() !== b.isDirectory()) return a.isDirectory() ? -1 : 1;
+                    return a.name.localeCompare(b.name);
+                });
+                const formatted = await Promise.all(
+                    entries.slice(0, 200).map(async (e) => {
+                        if (e.isDirectory()) return `[DIR]  ${e.name}/`;
+                        try {
+                            const st = await fsp.stat(path.join(p, e.name));
+                            return `[FILE] ${e.name} (${formatBytesShort(st.size)})`;
+                        } catch (_) {
+                            return `[FILE] ${e.name}`;
+                        }
+                    })
+                );
+                return `Directory: ${p} (${entries.length} entries)\n${formatted.join('\n')}`;
             }
 
             case 'search_files': {
                 const p = resolveToolPath(argsObj.path || '.', cwd);
                 const pattern = String(argsObj.pattern || '').replace(/'/g, `'\\''`);
-                const cmd = `grep -rnI --exclude-dir=node_modules --exclude-dir=.git -- '${pattern}' '${p}' | head -n 80`;
+                const includeArg = argsObj.include
+                    ? ` --include='${String(argsObj.include).replace(/'/g, `'\\''`)}'`
+                    : '';
+                const cmd = `grep -rnI --exclude-dir=node_modules --exclude-dir=.git --exclude-dir=.venv --exclude-dir=__pycache__${includeArg} -- '${pattern}' '${p}' | head -n 100`;
                 return await runShellTool(cmd, cwd, 20, abortSignal, activeChildren);
+            }
+
+            case 'find_files': {
+                const p = resolveToolPath(argsObj.path || '.', cwd);
+                const pattern = String(argsObj.pattern || '*').replace(/'/g, `'\\''`);
+                const cmd = `find '${p}' -maxdepth 6 \\( -name node_modules -o -name .git -o -name .venv -o -name __pycache__ \\) -prune -o -iname '${pattern}' -print | head -n 100`;
+                return await runShellTool(cmd, cwd, 20, abortSignal, activeChildren);
+            }
+
+            case 'fetch_url': {
+                const rawUrl = String(argsObj.url || '').trim();
+                if (!/^https?:\/\//i.test(rawUrl)) {
+                    return 'Error: fetch_url requires an http:// or https:// URL.';
+                }
+                const maxChars = Math.min(Math.max(Number(argsObj.max_chars) || 8000, 500), 16000);
+                const combinedSignal = AbortSignal.any && abortSignal
+                    ? AbortSignal.any([abortSignal, AbortSignal.timeout(15000)])
+                    : AbortSignal.timeout(15000);
+                const res = await fetch(rawUrl, {
+                    headers: { 'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AntigravityHomelab/1.0' },
+                    redirect: 'follow',
+                    signal: combinedSignal
+                });
+                const ctype = String(res.headers.get('content-type') || '');
+                const body = await res.text();
+                const readable = /html/i.test(ctype) ? stripHtmlToText(body) : body;
+                return `HTTP ${res.status} (${ctype || 'unknown'}) ${res.url}\n\n${truncateText(readable, maxChars)}`;
             }
 
             default:
@@ -398,12 +610,14 @@ async function executeToolCall(name, argsObj, cwd, abortSignal, activeChildren, 
 }
 
 function summarizeToolAction(name, argsObj) {
-    if (name === 'run_command') return `⚙️ run_command: ${(argsObj.command || '').slice(0, 70)}`;
+    if (name === 'run_command') return `⚙️ run_command: ${(argsObj.command || '').slice(0, 80)}`;
     if (name === 'read_file') return `📖 read_file: ${argsObj.path || ''}`;
     if (name === 'write_file') return `📝 write_file: ${argsObj.path || ''}`;
     if (name === 'edit_file') return `✏️ edit_file: ${argsObj.path || ''}`;
     if (name === 'list_dir') return `📁 list_dir: ${argsObj.path || '.'}`;
     if (name === 'search_files') return `🔍 search_files: ${argsObj.pattern || ''}`;
+    if (name === 'find_files') return `🔎 find_files: ${argsObj.pattern || ''}`;
+    if (name === 'fetch_url') return `🌐 fetch_url: ${(argsObj.url || '').slice(0, 70)}`;
     return `🔧 ${name}`;
 }
 
@@ -470,10 +684,11 @@ async function streamOpenAITurn({
     const toolCallsMap = new Map();
     let finishReason = null;
     let usage = null;
+    let streamError = null;
 
     const processLine = (line) => {
         const trimmed = line.trim();
-        if (!trimmed || !trimmed.startsWith('data:')) return;
+        if (!trimmed || trimmed.startsWith(':') || !trimmed.startsWith('data:')) return;
         const payload = trimmed.slice(5).trim();
         if (payload === '[DONE]') return;
 
@@ -481,6 +696,11 @@ async function streamOpenAITurn({
         try {
             json = JSON.parse(payload);
         } catch (_) {
+            return;
+        }
+
+        if (json.error && typeof json.error === 'object') {
+            streamError = json.error;
             return;
         }
 
@@ -531,6 +751,15 @@ async function streamOpenAITurn({
     }
     if (buffer.trim()) processLine(buffer);
 
+    if (streamError) {
+        const status = Number(streamError.status) || 502;
+        const detail = String(streamError.message || 'Upstream stream error');
+        if (onHttpError) {
+            onHttpError(status, detail);
+        }
+        throw new Error(`OpenAI API HTTP ${status}: ${detail}`);
+    }
+
     const toolCalls = [...toolCallsMap.entries()]
         .sort((a, b) => a[0] - b[0])
         .map(([, v]) => v);
@@ -573,6 +802,8 @@ function runOpenAIAgentLoop({
     maxIterations = 20,
     keepRecentToolMessages = 0,
     olderToolMaxChars = 1800,
+    allowToolImageAttach = false,
+    bufferStepOutput = false,
     model,
     messages,
     mode = 'exec',
@@ -580,6 +811,7 @@ function runOpenAIAgentLoop({
     onHttpError,
     onUsage,
     onComplete,
+    onAbort,
     onChunk = () => {},
     onDone = () => {}
 }) {
@@ -594,6 +826,9 @@ function runOpenAIAgentLoop({
         try { controller.abort(); } catch (_) {}
         for (const child of activeChildren) {
             try { child.kill('SIGTERM'); } catch (_) {}
+        }
+        if (onAbort) {
+            try { onAbort(); } catch (_) {}
         }
     };
 
@@ -637,7 +872,13 @@ function runOpenAIAgentLoop({
             let emptyRetries = 0;
             let refusalRetries = 0;
             const deferredCommands = [];
-            const TOOL_REFUSAL_RE = /(?:ไม่สามารถเรียกใช้(?:เครื่องมือ|คำสั่ง|[\s]*tool)|ไม่สามารถใช้เครื่องมือ|ไม่สามารถรันคำสั่ง|จำกัดสิทธิ์|ถูกจำกัด|โควต[า้](?:การเรียกใช้|การใช้|[\s]*(?:เครื่องมือ|tool))?.*(?:หมด|เต็ม|ไม่พอ)|(?:เครื่องมือ|tool\s*calls?).*(?:หมดลง|ไม่ทำงาน|ใช้งานไม่ได้).*(?:รอบนี้|เทิร์นนี้)|cannot access|unable to execute|cannot run commands|cannot use tools)/i;
+            const shouldBuffer = Boolean(bufferStepOutput || (engine === 'gemini-web' && mode === 'exec'));
+
+            const flushStepContent = (text) => {
+                if (!text) return;
+                if (job) job.output += text;
+                onChunk('stdout', text);
+            };
 
             for (let step = 0; step < maxIterations; step++) {
                 if (controller.signal.aborted) break;
@@ -680,8 +921,9 @@ function runOpenAIAgentLoop({
                             pushEvent('status', `กำลังเรียบเรียงคำตอบ (${engineLabel})...`);
                             emitThought(`กำลังเรียบเรียงคำตอบ (${engineLabel})...`, buildCombinedThinking(), true);
                         }
-                        if (job) job.output += delta;
-                        onChunk('stdout', delta);
+                        if (!shouldBuffer) {
+                            flushStepContent(delta);
+                        }
                     }
                 });
                 if (onUsage && turn.usage) onUsage(turn.usage);
@@ -697,23 +939,35 @@ function runOpenAIAgentLoop({
 
                 if (turn.toolCalls.length === 0) {
                     const trimmed = turn.content.trim();
+                    const isRefusal = Boolean(trimmed && TOOL_REFUSAL_RE.test(trimmed));
+                    const isPrematureBailout = Boolean(trimmed && steps.length > 0 && PREMATURE_BAILOUT_RE.test(trimmed));
                     if (
                         engine === 'gemini-web' &&
                         mode === 'exec' &&
                         trimmed &&
-                        refusalRetries < 1 &&
-                        TOOL_REFUSAL_RE.test(trimmed)
+                        refusalRetries < 2 &&
+                        (isRefusal || isPrematureBailout)
                     ) {
                         refusalRetries++;
-                        pushEvent('status', 'Gemini Web ปฏิเสธการเรียกใช้เครื่องมือ — กำลังย้ำสิทธิ์และลองใหม่...');
-                        messages.push({ role: 'assistant', content: trimmed });
+                        pushEvent(
+                            'status',
+                            isPrematureBailout
+                                ? `Gemini Web หยุดกลางคัน — กำลังสั่งให้ทำต่ออัตโนมัติ (ครั้งที่ ${refusalRetries})...`
+                                : `Gemini Web ปฏิเสธการเรียกเครื่องมือ — กำลังย้ำโปรโตคอลและลองใหม่ (ครั้งที่ ${refusalRetries})...`
+                        );
+                        // Do NOT push the bad refusal into messages and do NOT leak it to job.output
                         messages.push({
                             role: 'user',
-                            content: `[System] คุณกำลังอยู่ในโหมด exec ที่มีสิทธิ์เรียกใช้เครื่องมือเต็มรูปแบบ (เหลืออีก ${Math.max(1, maxIterations - step - 1)} รอบ ไม่มีการจำกัดโควตาต่อเทิร์น) ห้ามปฏิเสธหรือบอกว่าโควตาเครื่องมือหมด กรุณาเรียกใช้เครื่องมือที่เหมาะสมทันที`
+                            content: isPrematureBailout
+                                ? `[Orchestrator] ยังไม่ต้องหยุดถามผู้ใช้ให้พิมพ์ซ้ำ — ระบบลูปทำงานต่ออัตโนมัติได้ทันที (เหลืออีก ${Math.max(1, maxIterations - step - 1)} รอบ) กรุณาเรียกใช้เครื่องมือขั้นถัดไปทันทีเพื่อทำงานให้เสร็จสมบูรณ์`
+                                : `[Orchestrator] คุณไม่ได้รันคำสั่งเอง แต่ส่งคำขอ JSON ใน <tool_call> ให้ระบบฝั่งเครื่องผู้ใช้รันและส่งผลลัพธ์กลับมา (เหลืออีก ${Math.max(1, maxIterations - step - 1)} รอบ) กรุณาเรียกใช้เครื่องมือที่เหมาะสมเพื่อทำตามคำสั่งผู้ใช้ทันที`
                         });
                         continue;
                     }
                     if (trimmed || emptyRetries >= 2) {
+                        if (shouldBuffer && turn.content) {
+                            flushStepContent(turn.content);
+                        }
                         completedWithText = Boolean(trimmed) || Boolean(job && job.output.trim());
                         break;
                     }
@@ -726,6 +980,14 @@ function runOpenAIAgentLoop({
                     continue;
                 }
 
+                // Tool call turn: flush brief visible commentary if any (when buffered, skip empty/noisy preambles)
+                if (shouldBuffer && turn.content && turn.content.trim()) {
+                    const note = turn.content.trim();
+                    if (note.length <= 240 && !TOOL_REFUSAL_RE.test(note) && !PREMATURE_BAILOUT_RE.test(note)) {
+                        pushEvent('status', note);
+                    }
+                }
+
                 const assistantMsg = {
                     role: 'assistant',
                     content: turn.content || null,
@@ -735,6 +997,9 @@ function runOpenAIAgentLoop({
                     assistantMsg.reasoning_content = turn.reasoning;
                 }
                 messages.push(assistantMsg);
+
+                const pendingImages = [];
+                const toolCtx = { allowToolImageAttach, pendingImages };
 
                 for (const tc of turn.toolCalls) {
                     if (controller.signal.aborted) break;
@@ -758,7 +1023,8 @@ function runOpenAIAgentLoop({
                         cwd,
                         controller.signal,
                         activeChildren,
-                        deferredCommands
+                        deferredCommands,
+                        toolCtx
                     );
 
                     pushEvent('tool_ok', `${tc.function.name} done (${String(toolResult || '').length} bytes)`);
@@ -772,6 +1038,24 @@ function runOpenAIAgentLoop({
                     });
                 }
 
+                // Attach any images loaded via read_file so vision-capable engines (Gemini Web) can inspect them!
+                if (pendingImages.length > 0) {
+                    const imgBlocks = [];
+                    for (const imgPath of pendingImages.slice(0, 4)) {
+                        const dataUrl = encodeImageToDataUrl(imgPath);
+                        if (dataUrl) {
+                            imgBlocks.push({ type: 'image_url', image_url: { url: dataUrl } });
+                        }
+                    }
+                    if (imgBlocks.length > 0) {
+                        imgBlocks.push({
+                            type: 'text',
+                            text: `[Visual Attachment from read_file: ${pendingImages.slice(0, 4).join(', ')}] Inspect the attached image(s) carefully and continue your task.`
+                        });
+                        messages.push({ role: 'user', content: imgBlocks });
+                    }
+                }
+
                 if (maxIterations >= 10 && step === maxIterations - 3) {
                     messages.push({
                         role: 'user',
@@ -779,7 +1063,7 @@ function runOpenAIAgentLoop({
                     });
                 }
 
-                if (turn.content && job && !job.output.endsWith('\n')) {
+                if (!shouldBuffer && turn.content && job && !job.output.endsWith('\n')) {
                     job.output += '\n\n';
                     onChunk('stdout', '\n\n');
                 }
@@ -862,6 +1146,8 @@ function runOpenAIAgentLoop({
 
 module.exports = {
     EXEC_TOOLS,
+    TOOL_REFUSAL_RE,
+    PREMATURE_BAILOUT_RE,
     truncateText,
     compactMessagesForTurn,
     buildSystemPrompt,

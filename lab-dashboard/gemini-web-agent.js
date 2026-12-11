@@ -692,6 +692,22 @@ async function refreshGeminiWebCookies({ force = true, reason = 'dashboard', acc
     return refreshInFlight;
 }
 
+function cleanupRemoteRunSession(agentRunId, accountId) {
+    if (!agentRunId) return;
+    try {
+        const headers = {
+            'Content-Type': 'application/json',
+            ...(GEMINI_WEB_PROXY_KEY ? { Authorization: `Bearer ${GEMINI_WEB_PROXY_KEY}` } : {})
+        };
+        fetch(`${GEMINI_WEB_PROXY_URL}/v1/sessions/cleanup`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ agent_run_id: agentRunId, account: accountId }),
+            signal: AbortSignal.timeout(10000)
+        }).catch(() => {});
+    } catch (_) {}
+}
+
 function runGeminiWebPrompt({
     job,
     prompt,
@@ -705,6 +721,7 @@ function runGeminiWebPrompt({
     onDone = () => {}
 }) {
     const resolved = resolveWebModelSelector(model);
+    const agentRunId = String((job && job.id) || `gw_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
     const messages = openaiAgentTools.buildConversationMessages({
         history,
         currentPrompt: prompt,
@@ -712,13 +729,21 @@ function runGeminiWebPrompt({
         allowVision: true,
         cwd,
         mode,
-        providerLine: `You are Antigravity AI (powered by Gemini Web · ${resolved.accountLabel} / ${resolved.webModel}) running on the user's Homelab Debian Linux server. Operate with full Antigravity engineering rigor: investigate thoroughly, plan multi-step edits, batch independent reads/searches, and verify every change with tests or commands before reporting done.`,
+        compactContext: true,
+        sanitizeRefusals: true,
+        providerLine: `You are Antigravity AI (powered by Gemini Web · ${resolved.accountLabel} / ${resolved.webModel}) assisting on the user's Homelab Debian Linux server. Work with full Antigravity engineering rigor: investigate thoroughly, batch independent reads/searches/commands, inspect captured images with read_file, and verify every change with tests or commands before reporting done.`,
         onWarn: (msg) => onChunk('stderr', msg)
     });
 
     const headers = GEMINI_WEB_PROXY_KEY ? { Authorization: `Bearer ${GEMINI_WEB_PROXY_KEY}` } : {};
     const useExtendedThinking = resolved.slug === 'neon' || resolved.slug === 'carbon';
     let cumulativeUsage = null;
+    let cleanedUp = false;
+    const triggerCleanup = () => {
+        if (cleanedUp) return;
+        cleanedUp = true;
+        cleanupRemoteRunSession(agentRunId, resolved.accountId);
+    };
 
     return openaiAgentTools.runOpenAIAgentLoop({
         job,
@@ -728,13 +753,16 @@ function runGeminiWebPrompt({
         headers,
         extraBody: {
             account: resolved.accountId,
+            agent_run_id: agentRunId,
             extended_thinking: useExtendedThinking,
             ...(typeof temporary === 'boolean' ? { temporary } : {})
         },
         timeoutMs: ASK_TIMEOUT_MS,
         maxIterations: GEMINI_WEB_MAX_STEPS,
-        keepRecentToolMessages: 10,
-        olderToolMaxChars: 3500,
+        keepRecentToolMessages: 12,
+        olderToolMaxChars: 4000,
+        allowToolImageAttach: true,
+        bufferStepOutput: mode === 'exec',
         model: resolved.id,
         messages,
         mode,
@@ -765,9 +793,16 @@ function runGeminiWebPrompt({
         },
         onComplete: () => {
             clearQuotaCache();
+            triggerCleanup();
+        },
+        onAbort: () => {
+            triggerCleanup();
         },
         onChunk,
-        onDone
+        onDone: (code, err) => {
+            triggerCleanup();
+            onDone(code, err);
+        }
     });
 }
 

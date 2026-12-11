@@ -19,11 +19,23 @@ from loguru import logger
 
 from accounts import AccountConfig, list_accounts, resolve_account
 
-DEFAULT_INIT_TIMEOUT = float(os.environ.get("GEMINI_WEB_INIT_TIMEOUT", "30"))
-DEFAULT_REQUEST_TIMEOUT = float(os.environ.get("GEMINI_WEB_REQUEST_TIMEOUT", "110"))
+DEFAULT_INIT_TIMEOUT = float(os.environ.get("GEMINI_WEB_INIT_TIMEOUT", "35"))
+DEFAULT_REQUEST_TIMEOUT = float(os.environ.get("GEMINI_WEB_REQUEST_TIMEOUT", "95"))
+DEFAULT_WATCHDOG_TIMEOUT = float(os.environ.get("GEMINI_WEB_WATCHDOG_TIMEOUT", "25"))
 IDLE_CLIENT_RELOAD_SEC = float(os.environ.get("GEMINI_WEB_IDLE_RELOAD_SEC", "900"))
+EPHEMERAL_CHAT_TTL_SEC = float(os.environ.get("GEMINI_WEB_EPHEMERAL_TTL_SEC", "900"))
 AUTO_REFRESH_COOLDOWN_SEC = float(os.environ.get("GEMINI_WEB_REFRESH_COOLDOWN", "180"))
 AUTO_REFRESH_ENABLED = os.environ.get("GEMINI_WEB_AUTO_REFRESH_COOKIES", "1").lower() not in ("0", "false", "no")
+
+_AUTH_ERROR_RE = re.compile(
+    r"(unauthenticated|1016|expired|__secure-1psid|re-authenticate|login|snlm0e|"
+    r"permission denied|unauthorized|401|403|invalid cookies|access token|not authenticated)",
+    re.IGNORECASE,
+)
+
+
+def _is_auth_error(exc: Exception) -> bool:
+    return bool(_AUTH_ERROR_RE.search(f"{type(exc).__name__}: {exc}"))
 
 # Ensure loguru never writes to stdout (reserved for MCP JSON-RPC transport)
 logger.remove()
@@ -204,6 +216,9 @@ class ManagedChat:
     created_at: float = field(default_factory=time.time)
     last_used_at: float = field(default_factory=time.time)
     turns: int = 0
+    cid: str = ""
+    ephemeral: bool = False
+    model_key: str = ""
 
 
 class _AccountSlot:
@@ -229,14 +244,39 @@ class _AccountSlot:
         self._chats: dict[str, ManagedChat] = {}
         self._last_auto_refresh_ts: float = 0.0
         self._last_used_ts: float = 0.0
+        self._last_status_snapshot: dict[str, Any] | None = None
+        self._last_status_ts: float = 0.0
 
     async def _safe_close_client(self) -> None:
         if self._client is not None:
+            client = self._client
+            self._client = None
             try:
-                await asyncio.wait_for(self._client.close(), timeout=5.0)
+                await asyncio.wait_for(client.close(), timeout=3.0)
             except Exception:
                 pass
-            self._client = None
+
+    async def _delete_remote_chat_best_effort(self, client: GeminiClient | None, cid: str | None) -> bool:
+        if not client or not cid or not hasattr(client, "delete_chat"):
+            return False
+        try:
+            await asyncio.wait_for(client.delete_chat(cid), timeout=8.0)
+            return True
+        except Exception as exc:
+            logger.debug(f"Best-effort delete_chat({cid}) failed for {self.account_id}: {exc}")
+            return False
+
+    async def _prune_stale_ephemeral_chats(self, client: GeminiClient | None = None) -> None:
+        now = time.time()
+        stale_ids = [
+            sid
+            for sid, managed in self._chats.items()
+            if managed.ephemeral and (now - managed.last_used_at) > EPHEMERAL_CHAT_TTL_SEC
+        ]
+        for sid in stale_ids:
+            managed = self._chats.pop(sid, None)
+            if managed and managed.cid:
+                await self._delete_remote_chat_best_effort(client or self._client, managed.cid)
 
     async def _maybe_auto_refresh_cookies(self, reason: str, force: bool = False) -> dict[str, Any] | None:
         if not AUTO_REFRESH_ENABLED and not force:
@@ -273,7 +313,7 @@ class _AccountSlot:
                         timeout=self.request_timeout,
                         auto_close=False,
                         auto_refresh=False,
-                        watchdog_timeout=45.0,
+                        watchdog_timeout=DEFAULT_WATCHDOG_TIMEOUT,
                         verbose=os.environ.get("GEMINI_WEB_VERBOSE", "").lower() in ("1", "true", "yes"),
                     ),
                     timeout=self.init_timeout,
@@ -314,7 +354,7 @@ class _AccountSlot:
         try:
             client, meta, loaded_fp = await self._init_client_once()
         except Exception as exc:
-            if allow_browser_refresh:
+            if allow_browser_refresh and _is_auth_error(exc):
                 ref_res = await self._maybe_auto_refresh_cookies(reason=f"init-error:{type(exc).__name__}")
                 if ref_res and ref_res.get("ok"):
                     try:
@@ -376,32 +416,53 @@ class _AccountSlot:
             for m in models
         ]
 
-    async def status(self, force_reload: bool = False, allow_browser_refresh: bool = True) -> dict[str, Any]:
-        async with self._lock:
-            from refresh_cookies import read_cookie_state
+    def _build_status_payload(self, client: GeminiClient, cookie_state: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "ok": True,
+            "account": self.account_id,
+            "account_label": self.label,
+            "auth_profile": self.auth_profile,
+            "account_status": {
+                "code": int(client.account_status),
+                "name": client.account_status.name,
+                "description": client.account_status.description,
+            },
+            "auth": self._auth_meta,
+            "cookie_state": cookie_state,
+            "usage_info": client.usage_info,
+            "quotas": client.quotas,
+            "abuse_status": client.abuse_status,
+            "models": self._format_models(client),
+            "active_chat_sessions": list(self._chats.keys()),
+        }
 
+    async def status(self, force_reload: bool = False, allow_browser_refresh: bool = True) -> dict[str, Any]:
+        from refresh_cookies import read_cookie_state
+
+        # Fast non-blocking path: if an active generation holds the lock, serve recent cached status
+        # instead of stalling /v1/status and Dashboard quota polls for 60-120s.
+        if (
+            not force_reload
+            and self._lock.locked()
+            and self._last_status_snapshot is not None
+            and (time.time() - self._last_status_ts) < 600
+        ):
+            return {
+                **self._last_status_snapshot,
+                "cookie_state": read_cookie_state(self.account_id),
+                "active_chat_sessions": list(self._chats.keys()),
+                "cached_while_busy": True,
+            }
+
+        async with self._lock:
             client = await self._ensure_client(
                 force_reload=force_reload,
                 allow_browser_refresh=allow_browser_refresh,
             )
-            return {
-                "ok": True,
-                "account": self.account_id,
-                "account_label": self.label,
-                "auth_profile": self.auth_profile,
-                "account_status": {
-                    "code": int(client.account_status),
-                    "name": client.account_status.name,
-                    "description": client.account_status.description,
-                },
-                "auth": self._auth_meta,
-                "cookie_state": read_cookie_state(self.account_id),
-                "usage_info": client.usage_info,
-                "quotas": client.quotas,
-                "abuse_status": client.abuse_status,
-                "models": self._format_models(client),
-                "active_chat_sessions": list(self._chats.keys()),
-            }
+            payload = self._build_status_payload(client, read_cookie_state(self.account_id))
+            self._last_status_snapshot = payload
+            self._last_status_ts = time.time()
+            return payload
 
     async def refresh_cookies(self, force: bool = False, reason: str = "manual") -> dict[str, Any]:
         async with self._lock:
@@ -443,6 +504,8 @@ class _AccountSlot:
         extended_thinking: bool = False,
         files: list[str] | None = None,
         request_timeout: float | None = None,
+        ephemeral: bool = False,
+        on_thought_delta: Any = None,
     ) -> dict[str, Any]:
         if not prompt or not prompt.strip():
             raise ValueError("prompt must not be empty")
@@ -450,48 +513,130 @@ class _AccountSlot:
         effective_timeout = float(request_timeout) if request_timeout and request_timeout > 0 else self.request_timeout
         sid = session_id.strip()
         file_args = [str(f) for f in (files or []) if f]
+        model_norm = (model or "auto").strip().lower()
         async with self._lock:
             last_err: Exception | None = None
+            active_model = model
             for attempt in range(2):
+                # Keep attempt 0 tight so stalled curl_cffi HTTP/2 streams reset fast and succeed in ~5s on attempt 1
+                is_pinned_model = (active_model or "auto").strip().lower() not in ("", "auto", "default", "unspecified")
+                if attempt == 0 and effective_timeout > 35.0:
+                    attempt_timeout = 40.0 if is_pinned_model else 32.0
+                else:
+                    attempt_timeout = min(effective_timeout, 55.0) if not extended_thinking else effective_timeout
                 try:
                     client = await self._ensure_client(force_reload=(attempt > 0))
-                    resolved_model = self._resolve_model(client, model)
+                    await self._prune_stale_ephemeral_chats(client)
+                    resolved_model = self._resolve_model(client, active_model)
+
+                    async def _consume_stream(stream_gen: Any) -> Any:
+                        last_out = None
+                        last_thoughts_text = ""
+                        async for chunk in stream_gen:
+                            last_out = chunk
+                            if on_thought_delta is not None:
+                                td = getattr(chunk, "thoughts_delta", None) or ""
+                                if not td:
+                                    full_th = getattr(chunk, "thoughts", None) or ""
+                                    if full_th and full_th.startswith(last_thoughts_text):
+                                        td = full_th[len(last_thoughts_text):]
+                                    elif full_th and full_th != last_thoughts_text:
+                                        td = full_th
+                                    last_thoughts_text = full_th or last_thoughts_text
+                                else:
+                                    last_thoughts_text += td
+                                if td:
+                                    try:
+                                        maybe = on_thought_delta(td)
+                                        if asyncio.iscoroutine(maybe):
+                                            await maybe
+                                    except Exception:
+                                        pass
+                        if last_out is None:
+                            raise RuntimeError("Empty stream from Gemini Web")
+                        return last_out
 
                     if sid:
+                        active_model_norm = (active_model or "auto").strip().lower()
                         managed = self._chats.get(sid)
-                        if managed is None:
+                        if managed is None or (managed.model_key and managed.model_key != active_model_norm):
+                            if managed is not None and managed.ephemeral and managed.cid:
+                                await self._delete_remote_chat_best_effort(client, managed.cid)
                             chat_obj = client.start_chat(model=resolved_model)
-                            managed = ManagedChat(session=chat_obj)
+                            managed = ManagedChat(
+                                session=chat_obj,
+                                ephemeral=ephemeral,
+                                model_key=active_model_norm,
+                            )
                             self._chats[sid] = managed
                         else:
                             managed.session.geminiclient = client
-                            if model and model.strip().lower() not in ("auto", "default", ""):
+                            if active_model and active_model_norm not in ("auto", "default", ""):
                                 managed.session.model = resolved_model
 
-                        resp = await asyncio.wait_for(
-                            managed.session.send_message(
-                                prompt,
-                                files=file_args or None,
-                                temporary=temporary,
-                                extended_thinking=extended_thinking,
-                            ),
-                            timeout=effective_timeout,
-                        )
+                        if on_thought_delta is not None and hasattr(managed.session, "send_message_stream"):
+                            resp = await asyncio.wait_for(
+                                _consume_stream(
+                                    managed.session.send_message_stream(
+                                        prompt,
+                                        files=file_args or None,
+                                        temporary=temporary,
+                                        extended_thinking=extended_thinking,
+                                    )
+                                ),
+                                timeout=attempt_timeout,
+                            )
+                        else:
+                            resp = await asyncio.wait_for(
+                                managed.session.send_message(
+                                    prompt,
+                                    files=file_args or None,
+                                    temporary=temporary,
+                                    extended_thinking=extended_thinking,
+                                ),
+                                timeout=attempt_timeout,
+                            )
                         managed.last_used_at = time.time()
                         managed.turns += 1
+                        resp_cid = getattr(resp, "cid", None) or getattr(managed.session, "cid", None) or ""
+                        if resp_cid:
+                            managed.cid = str(resp_cid)
                     else:
-                        resp = await asyncio.wait_for(
-                            client.generate_content(
-                                prompt,
-                                files=file_args or None,
-                                model=resolved_model,
-                                temporary=temporary,
-                                extended_thinking=extended_thinking,
-                            ),
-                            timeout=effective_timeout,
-                        )
+                        if on_thought_delta is not None and hasattr(client, "generate_content_stream"):
+                            resp = await asyncio.wait_for(
+                                _consume_stream(
+                                    client.generate_content_stream(
+                                        prompt,
+                                        files=file_args or None,
+                                        model=resolved_model,
+                                        temporary=temporary,
+                                        extended_thinking=extended_thinking,
+                                    )
+                                ),
+                                timeout=attempt_timeout,
+                            )
+                        else:
+                            resp = await asyncio.wait_for(
+                                client.generate_content(
+                                    prompt,
+                                    files=file_args or None,
+                                    model=resolved_model,
+                                    temporary=temporary,
+                                    extended_thinking=extended_thinking,
+                                ),
+                                timeout=attempt_timeout,
+                            )
 
                     self._last_used_ts = time.time()
+                    try:
+                        from refresh_cookies import read_cookie_state
+
+                        self._last_status_snapshot = self._build_status_payload(
+                            client, read_cookie_state(self.account_id)
+                        )
+                        self._last_status_ts = self._last_used_ts
+                    except Exception:
+                        pass
                     return {
                         "ok": True,
                         "account": self.account_id,
@@ -499,28 +644,62 @@ class _AccountSlot:
                         "auth_profile": self.auth_profile,
                         "text": _clean_web_response_text(resp.text),
                         "thoughts": getattr(resp, "thoughts", None),
+                        "effective_model": active_model,
                         "session_id": sid or None,
-                        "cid": getattr(resp, "cid", None),
+                        "cid": getattr(resp, "cid", None) or (self._chats[sid].cid if sid and sid in self._chats else None),
                         "rid": getattr(resp, "rid", None),
                         "rcid": getattr(resp, "rcid", None),
                         "usage_info": client.usage_info,
                     }
+                except asyncio.CancelledError:
+                    await self._safe_close_client()
+                    raise
                 except Exception as exc:
                     last_err = exc
                     if isinstance(exc, (TimeoutError, asyncio.TimeoutError)):
                         await self._safe_close_client()
+                        if attempt == 0:
+                            if is_pinned_model:
+                                logger.warning(
+                                    f"Gemini Web [{self.account_id}] model={active_model} timed out after {int(attempt_timeout)}s — falling back to auto on retry..."
+                                )
+                                active_model = "auto"
+                            else:
+                                logger.warning(
+                                    f"Gemini Web [{self.account_id}] attempt 1 timed out after {int(attempt_timeout)}s — resetting HTTP client and retrying once..."
+                                )
+                            continue
                         raise TimeoutError(
-                            f"Gemini Web [{self.account_id}] timed out after {int(effective_timeout)}s waiting for response"
+                            f"Gemini Web [{self.account_id}] timed out after {int(attempt_timeout)}s waiting for response"
                         ) from exc
                     if attempt == 0:
                         await self._safe_close_client()
-                        await self._maybe_auto_refresh_cookies(reason=f"ask-error:{type(exc).__name__}")
+                        # Only launch headless browser cookie refresh when the error is actually auth-related
+                        if _is_auth_error(exc):
+                            await self._maybe_auto_refresh_cookies(reason=f"ask-error:{type(exc).__name__}")
                         continue
                     raise RuntimeError(
                         f"Gemini Web [{self.account_id}] request failed after retry ({type(exc).__name__}: {exc})"
                     ) from exc
 
             raise RuntimeError(f"Gemini Web [{self.account_id}] request failed: {last_err}")
+
+    async def cleanup_session(self, session_id: str, delete_remote: bool = True) -> dict[str, Any]:
+        sid = (session_id or "").strip()
+        if not sid:
+            return {"ok": True, "removed": False, "deleted_remote": False}
+        async with self._lock:
+            managed = self._chats.pop(sid, None)
+            deleted = False
+            if managed and delete_remote and managed.cid and self._client is not None:
+                deleted = await self._delete_remote_chat_best_effort(self._client, managed.cid)
+            return {
+                "ok": True,
+                "account": self.account_id,
+                "session_id": sid,
+                "removed": managed is not None,
+                "deleted_remote": deleted,
+            }
 
     async def reset_chat(self, session_id: str = "", reload_auth: bool = False) -> dict[str, Any]:
         async with self._lock:
@@ -547,7 +726,10 @@ class _AccountSlot:
 
     async def close(self) -> None:
         async with self._lock:
+            ephemeral_cids = [m.cid for m in self._chats.values() if m.ephemeral and m.cid]
             self._chats.clear()
+            for cid in ephemeral_cids:
+                await self._delete_remote_chat_best_effort(self._client, cid)
             await self._safe_close_client()
 
 
@@ -710,6 +892,8 @@ class GeminiWebManager:
         account: str = "acc1",
         files: list[str] | None = None,
         request_timeout: float | None = None,
+        ephemeral: bool = False,
+        on_thought_delta: Any = None,
     ) -> dict[str, Any]:
         slot = self._resolve_slot(account)
         return await slot.ask(
@@ -720,7 +904,18 @@ class GeminiWebManager:
             extended_thinking=extended_thinking,
             files=files,
             request_timeout=request_timeout,
+            ephemeral=ephemeral,
+            on_thought_delta=on_thought_delta,
         )
+
+    async def cleanup_session(
+        self,
+        session_id: str,
+        account: str = "acc1",
+        delete_remote: bool = True,
+    ) -> dict[str, Any]:
+        slot = self._resolve_slot(account)
+        return await slot.cleanup_session(session_id=session_id, delete_remote=delete_remote)
 
     async def reset_chat(
         self,

@@ -43,6 +43,52 @@ test('browser-core: applyStealthInit attaches initScript to context', async () =
   });
 });
 
+test('browser-core: applyStealthInit preserves native webdriver=false getter and only overrides when true', async () => {
+  const vm = require('node:vm');
+  const calls = [];
+  const mockContext = {
+    async addInitScript(fn, arg) {
+      calls.push({ fn, arg });
+    },
+  };
+  await core.applyStealthInit(mockContext, { isMobile: false });
+  const { fn, arg } = calls[0];
+
+  const runInitInSandbox = (initialWebdriver) => {
+    function Navigator() {}
+    const nativeGetter = () => initialWebdriver;
+    Object.defineProperty(Navigator.prototype, 'webdriver', {
+      get: nativeGetter,
+      enumerable: true,
+      configurable: true,
+    });
+    const nav = Object.create(Navigator.prototype);
+    const sandbox = {
+      Navigator,
+      navigator: nav,
+      window: {},
+      location: { href: 'https://accounts.google.com/' },
+      Symbol,
+      Object,
+    };
+    sandbox.window = sandbox;
+    vm.runInNewContext(`(${fn.toString()})(${JSON.stringify(arg)})`, sandbox);
+    return {
+      nativeGetter,
+      currentGetter: Object.getOwnPropertyDescriptor(Navigator.prototype, 'webdriver').get,
+      value: nav.webdriver,
+    };
+  };
+
+  const whenFalse = runInitInSandbox(false);
+  assert.equal(whenFalse.value, false);
+  assert.equal(whenFalse.currentGetter, whenFalse.nativeGetter);
+
+  const whenTrue = runInitInSandbox(true);
+  assert.equal(whenTrue.value, false);
+  assert.notEqual(whenTrue.currentGetter, whenTrue.nativeGetter);
+});
+
 test('session-daemon: rejectAfter rejects a promise that never settles', async () => {
   await assert.rejects(rejectAfter(new Promise(() => {}), 20, 'stuck'), /stuck timed out after 20ms/);
 });

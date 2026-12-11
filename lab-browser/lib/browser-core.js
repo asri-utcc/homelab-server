@@ -246,8 +246,12 @@ async function applyStealthInit(context, viewportMeta = null) {
       if (Object.prototype.hasOwnProperty.call(navigator, 'webdriver')) {
         delete navigator.webdriver;
       }
+      // Preserve Chromium's native webdriver=false getter when AutomationControlled is disabled;
+      // replacing it with a JS getter triggers Google Sign-In BotGuard (/v3/signin/rejected).
+      if (navigator.webdriver) {
+        defineProtoGetter(Navigator.prototype, 'webdriver', () => false);
+      }
     } catch (_) {}
-    defineProtoGetter(Navigator.prototype, 'webdriver', () => false);
     defineProtoGetter(Navigator.prototype, 'languages', () => langs.slice());
     defineProtoGetter(Navigator.prototype, 'language', () => langs[0]);
 
@@ -665,7 +669,7 @@ async function openBrowserSession(opts = {}) {
           context = await browser.newContext(ctxOpts);
         }
 
-        await applyStealthInit(context);
+        await applyStealthInit(context, viewportMeta);
         const page = await context.newPage();
         return {
           browser,

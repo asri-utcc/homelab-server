@@ -1054,6 +1054,8 @@ def pick_style_for_slot(
     """สุ่มสไตล์แบบถ่วงน้ำหนัก (ชอบ look-47) ไม่ซ้ำกับที่ใช้ใน STYLE_RECENT_DAYS วัน/วันนี้ทุกสล็อต.
     seed ตาม (วันที่, สล็อต) → รันซ้ำวันเดิมได้ผลเดิม"""
     pool = preferred_styles if preferred_styles and len(preferred_styles) >= (1 if slot == "islamic" else 3) else STYLE_POOLS[slot]
+    # สไตล์ที่ผู้ใช้ชอบ (ที่อยู่ใน STYLE_POOLS ของสล็อต) ต้องอยู่ใน pool เสมอ แม้ youtube_strategy.json จะกำหนด preferredStyles มาไม่รวมมัน
+    pool = list(pool) + [st for st in FAVOURITE_STYLE_WEIGHTS if st in STYLE_POOLS[slot] and st not in pool]
     recent, last_used = _recent_style_usage(target_date, slot)
     fresh = [st for st in pool if st not in recent]
     if not fresh:  # สไตล์น้อยกว่าหน้าต่างกันซ้ำ (เช่น islamic มี 3) → เลือกที่ไม่ได้ใช้นานที่สุด

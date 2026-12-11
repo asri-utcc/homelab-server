@@ -464,3 +464,33 @@ test('13. Per-Lesson Cost Ledger API, Zero-Empty-Board Balloon Guard & Anti-Hall
   const clsSrc = fs.readFileSync(path.join(__dirname, '..', 'public', 'classroom.js'), 'utf8');
   assert.ok(clsSrc.includes("const next = snap.phase === 'completed' ? getNextStepInfo() : null;"), 'classroom.js must not leak next game name mid-game');
 });
+
+test('14. Finite time-sized lesson plan, self-paced games & Live session resumption', () => {
+  const games = require('../lib/games');
+  const conn = dbMod.openDb(path.join(tmpDir, 'test-v13.db'));
+  const stu = conn.prepare('SELECT * FROM students LIMIT 1').get();
+
+  // Plan size follows the booked minutes, always ends with the Goodbye Song, and fits the clock
+  const short = games.buildDailyLessonPlan({ ...stu, placement_done: 1, level: 2 }, 10, conn);
+  const long = games.buildDailyLessonPlan({ ...stu, placement_done: 1, level: 2 }, 30, conn);
+  for (const [plan, mins] of [[short, 10], [long, 30]]) {
+    assert.strictEqual(plan.steps[plan.steps.length - 1].isGoodbye, true);
+    assert.ok(plan.estimatedMin <= mins + 0.5, `plan of ${plan.estimatedMin} min must fit ${mins} min`);
+    assert.ok(plan.steps.every((st) => Number(st.estMin) > 0), 'every step carries an estimate');
+  }
+  const coreCount = (p) => p.steps.filter((st) => st.gameId !== 'sing-along' && st.gameId !== 'video-theater').length;
+  assert.ok(coreCount(short) >= 2);
+  assert.ok(coreCount(long) > coreCount(short), 'longer class gets more activities');
+
+  const gamesUi = fs.readFileSync(path.join(__dirname, '..', 'public', 'games-ui.js'), 'utf8');
+  assert.match(gamesUi, /SELF_PACED_GAMES = new Set\(\[[^\]]*'memory-flip'/, 'memory match must not end on a spoken answer');
+  assert.ok(gamesUi.includes('function beginSong'), 'songs start only on purpose');
+  assert.ok(/'sing-along':[^\n]*board_start_song/.test(gamesUi), 'teacher gets per-game HOW_TO_PLAY rules');
+
+  const cls = fs.readFileSync(path.join(__dirname, '..', 'public', 'classroom.js'), 'utf8');
+  assert.ok(!cls.includes('isDynamicFresh'), 'no filler games after the plan is done');
+  assert.ok(cls.includes("finishClass('lesson-complete')"), 'class ends early when every activity is done');
+
+  const live = fs.readFileSync(path.join(__dirname, '..', 'public', 'live-engine.js'), 'utf8');
+  assert.ok(live.includes('sessionResumption') && live.includes('msg.goAway'), 'Live engine resumes the same session on goAway');
+});

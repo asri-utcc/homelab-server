@@ -338,6 +338,9 @@ h1, h2, h3, h4, p { margin: 0; }
 .karaoke-line.active { opacity:1; background:rgba(245,158,11,.28); color:#fde68a; font-size:1.22rem; transform:scale(1.02); border-left:4px solid #f59e0b; }
 .karaoke-line.done { opacity:.8; color:#a7f3d0; }
 .karaoke-action { background:rgba(16,185,129,.22); border:1px solid rgba(52,211,153,.4); color:#d1fae5; padding:8px 12px; border-radius:12px; font-weight:700; font-size:.95rem; text-align:center; }
+.karaoke-stage .btn-ghost { color:#fde68a; background:rgba(255,255,255,.1); border:1px solid rgba(253,230,138,.45); }
+.continue-round-btn { margin:6px auto 0; display:block; }
+.row .continue-round-btn { margin:0; }
 
 /* VIP Video Theater (Watch -> Pause -> Teacher Explain -> Resume!) */
 .video-theater-stage { display:flex; flex-direction:column; gap:8px; }

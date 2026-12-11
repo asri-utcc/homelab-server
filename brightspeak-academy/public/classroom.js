@@ -259,8 +259,8 @@ window.BrightSpeakClassroom = (function () {
   async function sendTurn(userMessage, includeSnapshot = false) {
     if (!ctx) return;
 
-    // Path 1: True Gemini Live WebSocket is active -> send cue directly (~0.6s native Thai+English audio!)
-    if (window.BrightSpeakLive && window.BrightSpeakLive.isLiveConnected()) {
+    // Path 1: True Gemini Live WebSocket is active (or briefly reconnecting — the cue is queued for the same voice)
+    if (window.BrightSpeakLive && (window.BrightSpeakLive.isLiveConnected() || window.BrightSpeakLive.isReconnecting())) {
       history.push({ role: 'user', content: userMessage });
       window.BrightSpeakLive.sendTextCue(userMessage);
       return;
@@ -316,23 +316,26 @@ window.BrightSpeakClassroom = (function () {
     }
   }
 
+  // Finite lesson plan: activities in order -> Goodbye Song -> class ends (early if the child is fast).
   function getNextStepInfo() {
     if (!ctx || !ctx.lessonPlan || !Array.isArray(ctx.lessonPlan.steps)) return null;
     const steps = ctx.lessonPlan.steps;
-    // Find the next step after stepIndex; skip Goodbye Song if >2 min left
+    const cur = steps[stepIndex];
+    if (cur && cur.isGoodbye) {
+      return { stepNumber: steps.length + 1, index: -1, name: 'จบคลาสวันนี้ · สรุปผลการเรียน', emoji: '🎓', isClassEnd: true };
+    }
+    const gbIdx = steps.findIndex((st) => st.isGoodbye);
     for (let i = stepIndex + 1; i < steps.length; i += 1) {
-      const s = steps[i];
-      if (s.isGoodbye && remainingSec > 120) continue;
-      return { stepNumber: i + 1, index: i, name: s.name, emoji: s.emoji || '🎮', isGoodbye: Boolean(s.isGoodbye) };
+      const st = steps[i];
+      // Out of time: skip straight to the Goodbye Song
+      if (!st.isGoodbye && gbIdx >= 0 && remainingSec <= 90) break;
+      return { stepNumber: i + 1, index: i, name: st.name, emoji: st.emoji || '🎮', isGoodbye: Boolean(st.isGoodbye) };
     }
-    if (remainingSec <= 120) {
-      const gbIdx = steps.findIndex((s) => s.isGoodbye);
-      if (gbIdx >= 0 && gbIdx !== stepIndex) {
-        const s = steps[gbIdx];
-        return { stepNumber: gbIdx + 1, index: gbIdx, name: s.name, emoji: s.emoji || '🎵', isGoodbye: true };
-      }
+    if (gbIdx >= 0 && gbIdx !== stepIndex) {
+      const st = steps[gbIdx];
+      return { stepNumber: gbIdx + 1, index: gbIdx, name: st.name, emoji: st.emoji || '🎵', isGoodbye: true };
     }
-    return { stepNumber: steps.length + 1, index: -1, name: 'เกมใหม่สุดสนุก (สุ่มเกมถัดไป)', emoji: '🎲', isDynamicFresh: true };
+    return { stepNumber: steps.length + 1, index: -1, name: 'จบคลาสวันนี้ · สรุปผลการเรียน', emoji: '🎓', isClassEnd: true };
   }
 
   async function advanceToNextStep(notifyTeacher = true, { fromTool = false, force = false } = {}) {
@@ -382,20 +385,9 @@ window.BrightSpeakClassroom = (function () {
 
     advanceInProgress = true;
     try {
-      if (next.isDynamicFresh) {
-        // Pick a brand-new unseen game from the student's eligible pool!
-        const usedIds = new Set((ctx.lessonPlan.steps || []).map((s) => s.gameId));
-        const preset = (ctx.engineConfig && ctx.engineConfig.curriculumDifficultyPreset) || 'starter';
-        const lv = preset === 'starter' ? 0 : Math.max(0, Number(ctx.student && ctx.student.level));
-        const defs = (ctx.gameDefinitions || []).filter((g) => !['sing-along', 'video-theater'].includes(g.id) && lv >= g.minLevel && lv <= g.maxLevel);
-        const freshPool = defs.filter((g) => !usedIds.has(g.id));
-        const pool = freshPool.length ? freshPool : defs;
-        const pick = pool[Math.floor(Math.random() * pool.length)];
-        if (pick) {
-          lastStepChangedAt = Date.now();
-          await jumpToMode(pick.id, {}, notifyTeacher);
-          return { ok: true, stepNumber: stepIndex + 1, name: pick.name, board: window.BrightSpeakGames.getBoardState(), summary: formatBoardSnapshotForAI() };
-        }
+      if (next.isClassEnd) {
+        setTimeout(() => finishClass('lesson-complete'), 300);
+        return { ok: true, classEnding: true, message: 'All planned activities are done — the class is closing now. Say a short warm goodbye only.' };
       }
 
       if (next.index >= 0) {
@@ -406,8 +398,8 @@ window.BrightSpeakClassroom = (function () {
         const s = ctx.lessonPlan.steps[stepIndex];
         if (notifyTeacher) {
           const extra = s.isGoodbye
-            ? `[SYSTEM: GOODBYE_TIME]\n${formatBoardSnapshotForAI()}\nLet us sing our Goodbye Song ("${s.name}") together warmly in 1-2 short sentences!`
-            : `${formatBoardSnapshotForAI()}\nWe just moved to the NEXT GAME: Step ${stepIndex + 1} "${s.name}"! Cheerfully welcome ${ctx.student.nickname} to this brand-new game in 1-2 short simple sentences and introduce the FIRST target item on screen!`;
+            ? `[SYSTEM: GOODBYE_TIME]\n${formatBoardSnapshotForAI()}\nAll activities are done — time for our Goodbye Song ("${s.name}")! Tell ${ctx.student.nickname} in 1 short sentence, then call board_start_song() and sing it line by line together.`
+            : `${formatBoardSnapshotForAI()}\nWe just moved to the NEXT GAME: Step ${stepIndex + 1} "${s.name}"! Welcome ${ctx.student.nickname} to it in 1-2 short simple sentences and start it exactly as described in HOW THIS GAME WORKS (for a song: explain first — the music stays off until you call board_start_song()).`;
           sendTurn(extra, false);
         }
         return { ok: true, stepNumber: stepIndex + 1, name: s.name, board: window.BrightSpeakGames.getBoardState(), summary: formatBoardSnapshotForAI() };
@@ -440,17 +432,26 @@ window.BrightSpeakClassroom = (function () {
       ? `${snap.currentTarget.word}${snap.currentTarget.th ? ` (${snap.currentTarget.th})` : ''}${snap.currentTarget.clue ? ` — "${snap.currentTarget.clue}"` : ''}`
       : 'None';
     const remMin = Math.max(1, Math.ceil(remainingSec / 60));
+    const gbIdx = steps.findIndex((st) => st.isGoodbye);
+    const activitiesLeft = steps.slice(stepIndex + 1).filter((st) => !st.isGoodbye).length;
+    const progressLine = step.isGoodbye
+      ? `LESSON PROGRESS: Final Goodbye Song (all ${Math.max(0, steps.length - 1)} activities done). ~${remMin} min left on the clock — the class ends right after this song, even if time remains.`
+      : `LESSON PROGRESS: Activity ${stepIndex + 1} of ${gbIdx >= 0 ? gbIdx : steps.length} (${activitiesLeft} more after this, then the Goodbye Song). ~${remMin} min left on the clock. Play each planned activity ONCE to completion — NEVER invent extra games, repeat rounds or stall to fill time; finishing early is GOOD.`;
     const phaseLabel = snap.phase === 'learn'
       ? `PHASE 1: LEARN & REPEAT ONCE (${snap.round || 1}/${snap.totalRounds || 1}) — Introduce each word ONCE, mark with board_mark_spoken_correct(word) when child repeats, NEVER loop back to already-taught words!`
       : snap.phase === 'completed'
         ? `PHASE 3: GAME COMPLETE! Trophy & Stats Celebration screen is showing! Cheer warmly for ${ctx.student.nickname} without rushing!`
-        : `PHASE 2: RANDOM QUIZ (${snap.round || 1}/${snap.totalRounds || 1}) — Cards are SHUFFLED! Ask child to find/answer the current random target!`;
+        : snap.supportsLearnPhase
+          ? `PHASE 2: RANDOM QUIZ (${snap.round || 1}/${snap.totalRounds || 1}) — Cards are SHUFFLED! Ask child to find/answer the current random target!`
+          : `PLAYING (${snap.round || 1}/${snap.totalRounds || 1}) — follow HOW THIS GAME WORKS below.`;
     // IMPORTANT: NEVER leak future game names/topics while playing the current game (prevents AI hallucinating future steps!)
     const next = snap.phase === 'completed' ? getNextStepInfo() : null;
     const lines = [
       `[BOARD_STATE] Step ${stepIndex + 1}/${steps.length}: "${snap.gameName || step.name || 'Board'}" (gameId=${snap.gameId || step.gameId})`,
       phaseLabel,
-      `Remaining class time: ~${remMin} minutes (${remMin > 1 ? 'DO NOT say Goodbye or end class yet!' : 'Almost Goodbye Song time!'})`,
+      progressLine,
+      snap.howToPlay ? `HOW THIS GAME WORKS: ${snap.howToPlay}` : '',
+      snap.progressNote ? `GAME PROGRESS: ${snap.progressNote}` : '',
       snap.mascot ? `Character on screen: ${snap.mascot}` : '',
       snap.introStory ? `Scene intro: ${snap.introStory}` : '',
       itemsList ? `EXACT CLICKABLE items visible on screen RIGHT NOW (${visItems.length}): ${itemsList}` : (snap.phase === 'completed' ? 'Board is showing the Trophy Celebration screen.' : 'WARNING: 0 clickable items currently visible — call get_current_board() or board_next_step()!'),
@@ -458,7 +459,7 @@ window.BrightSpeakClassroom = (function () {
       snap.completedWords && snap.completedWords.length ? `Already answered/popped in Quiz phase (GONE/DONE — DO NOT RE-ASK!): ${snap.completedWords.join(', ')}` : '',
       snap.remainingWords && snap.remainingWords.length ? `Remaining unasked targets: ${snap.remainingWords.join(', ')}` : '',
       `CURRENT ACTIVE TARGET ON BOARD: ${targetTxt}`,
-      next ? `Next game after celebration finishes: ${next.emoji} ${next.name}` : '',
+      next ? (next.isClassEnd ? 'After this celebration the class ENDS (all activities done) — say a warm goodbye, start nothing new.' : `Next game after celebration finishes: ${next.emoji} ${next.name}`) : '',
       `STRICT GROUNDING & SYNC RULE: ONLY ask about CURRENT ACTIVE TARGET from the visible clickable items above (or call board_set_target / board_shuffle_quiz FIRST). NEVER invent or pretend to switch to another scene/word (like Space, Sun, etc.) that is NOT in "EXACT CLICKABLE items visible on screen RIGHT NOW"! If the student says an item is missing or gone, ALWAYS call get_current_board() first and follow what is REALLY on screen!`
     ].filter(Boolean);
     return lines.join('\n');
@@ -568,7 +569,15 @@ window.BrightSpeakClassroom = (function () {
     if (name === 'board_start_song') {
       ensureBoardVisible();
       const started = window.BrightSpeakGames.startSong();
-      return { ok: started, board: window.BrightSpeakGames.getBoardState() };
+      const board = window.BrightSpeakGames.getBoardState();
+      return {
+        ok: started,
+        board,
+        instruction: started
+          ? `Song started at line 1: "${board.currentTarget ? board.currentTarget.word : ''}". Sing/chant it slowly with rhythm, the child sings it back, then call board_mark_spoken_correct() for the next line.`
+          : 'This board is not a song.',
+        summary: formatBoardSnapshotForAI()
+      };
     }
     if (name === 'get_current_board') {
       return {
@@ -707,6 +716,16 @@ window.BrightSpeakClassroom = (function () {
     }
   }
 
+  // A fresh Live session has no memory of the class so far — hand the teacher the board and the last few lines
+  function sendLiveRecapCue() {
+    if (!ctx || !window.BrightSpeakLive) return;
+    const recent = history.slice(-6)
+      .map((h) => `${h.role === 'assistant' ? 'Teacher' : 'Board/Child'}: ${String(h.content || '').split('\n').filter((ln) => !ln.startsWith('[') && ln.trim()).slice(-1)[0] || ''}`)
+      .filter((ln) => !/:\s*$/.test(ln))
+      .join('\n');
+    window.BrightSpeakLive.sendTextCue(`[SYSTEM: CALL_RECONNECTED] The video call dropped for a moment and you are back. You are in the MIDDLE of class with ${ctx.student.nickname} — do NOT greet again or restart. Say a tiny "Sorry, I'm back!" and continue exactly where the board is now.\n${formatBoardSnapshotForAI()}${recent ? `\nLast moments of class:\n${recent}` : ''}`);
+  }
+
   // Try real Simli WebRTC if enabled & key configured in Super Admin
   async function connectSimliIfEnabled() {
     if (!ctx || ctx.engineConfig.avatarProvider !== 'simli') return false;
@@ -828,7 +847,9 @@ window.BrightSpeakClassroom = (function () {
                   toast(`🏆 จบเกม "${gameDef.name}" แล้ว (+2 ดาวโบนัส)! ชมถ้วยรางวัลกันเลย!`);
                   const next = getNextStepInfo();
                   const nextLbl = next ? `${next.emoji} ${next.name}` : 'the next game';
-                  const waitInstr = victorySec > 0
+                  const waitInstr = next && next.isClassEnd
+                    ? 'That was the LAST planned activity — today\'s class is DONE. Praise one thing and say a warm, short goodbye; start nothing new.'
+                    : victorySec > 0
                     ? `The Victory Trophy & Stats screen is celebrating for ${victorySec} seconds before opening ${nextLbl}. Cheer warmly in 1-2 short excited sentences and DO NOT call board_next_step() immediately — let the trophy celebration shine!`
                     : `Cheer warmly in 1-2 short excited sentences for their trophy & stars, then call board_next_step() to start ${nextLbl}!`;
                   sendTurn(`[GAME_COMPLETE]\n${formatBoardSnapshotForAI()}\nWOOHOO! ${ctx.student.nickname} answered "${evt.chosen}" CORRECTLY and FINISHED ALL ROUNDS of "${gameDef.name}"! ${waitInstr}`, false);
@@ -843,7 +864,7 @@ window.BrightSpeakClassroom = (function () {
           updateAdaptiveBadge();
         }
         if (evt.teacherCueText) {
-          sendTurn(`${formatBoardSnapshotForAI()}\n${evt.teacherCueText}`, false);
+          sendTurn(`${formatBoardSnapshotForAI()}\n${evt.teacherCueText}`, evt.action === 'charades_act');
         } else if (!willAdvance) {
           const prompt = evt.correct
             ? `${formatBoardSnapshotForAI()}\n[Student Action] ${ctx.student.nickname} tapped "${evt.chosen}" (CORRECT!). Praise warmly in 1-2 short simple sentences!`
@@ -916,17 +937,19 @@ window.BrightSpeakClassroom = (function () {
         if (gbIdx >= 0 && stepIndex !== gbIdx) {
           stepIndex = gbIdx;
           stepNonce += 1;
+          lastStepChangedAt = Date.now();
           renderCurrentGame(true);
           toast('🎵 เหลือเวลา 1 นาทีสุดท้าย — มาถึงช่วงเพลง Goodbye Song ประจำวัยกันแล้วค่ะ!');
-          sendTurn(`[SYSTEM: GOODBYE_TIME]\n${formatBoardSnapshotForAI()}\n1 minute left! Cheerfully tell ${ctx.student.nickname} in 1-2 short Thai+English sentences it is time for our Goodbye Song, and you may call board_start_song()!`, false);
+          sendTurn(`[SYSTEM: GOODBYE_TIME]\n${formatBoardSnapshotForAI()}\n1 minute left! Cheerfully tell ${ctx.student.nickname} in 1 short sentence it is time for our Goodbye Song, then call board_start_song() and sing it line by line together.`, false);
         }
       }
-      if (remainingSec === 0) finishClass();
+      if (remainingSec === 0) finishClass('time-up');
     }, 1000);
   }
 
-  async function finishClass() {
+  async function finishClass(reason = 'manual') {
     if (!ctx) return;
+    const minutesSaved = reason === 'lesson-complete' ? Math.floor(remainingSec / 60) : 0;
     clearInterval(timerId);
     clearInterval(telemetryFlushTimer);
     telemetryFlushTimer = null;
@@ -956,7 +979,8 @@ window.BrightSpeakClassroom = (function () {
       const costSummary = finalLiveStats && finalLiveStats.totalTokens > 0
         ? ` · ใช้จริง ${formatTokShort(finalLiveStats.totalTokens)} tok (฿${finalLiveStats.costThb.toFixed(2)})`
         : '';
-      toast(`🏆 จบคลาส VIP เรียบร้อย! ได้รับ ⭐ ${stars} ดาว · Lv.${done.outcome.level}${costSummary}`);
+      const earlyNote = minutesSaved > 0 ? ` · เรียนครบทุกบทก่อนเวลา ${minutesSaved} นาที 🎉` : '';
+      toast(`🏆 จบคลาส VIP เรียบร้อย! ได้รับ ⭐ ${stars} ดาว · Lv.${done.outcome.level}${earlyNote}${costSummary}`);
     } catch (e) {
       toast(`บันทึกจบคลาส: ${e.message}`);
     }
@@ -1008,10 +1032,22 @@ window.BrightSpeakClassroom = (function () {
           }
         },
         onToolCall: (name, args) => handleLiveToolCall(name, args),
+        onReconnected: ({ resumed }) => {
+          updateMicButtonUI();
+          if (!resumed) sendLiveRecapCue();
+        },
         onDisconnect: () => {
           flushLiveTelemetry(false);
-          setLatencyHud('🔄 Live หลุด → ใช้โหมดสำรองอัตโนมัติ');
+          setLatencyHud('🔄 Live หลุด → กำลังลองเชื่อมใหม่...');
           updateMicButtonUI();
+          // One last fresh Live session (same teacher voice) before settling for the HTTP fallback
+          setTimeout(async () => {
+            if (!ctx) return;
+            const ok = await connectGeminiLiveIfEnabled();
+            if (ok) sendLiveRecapCue();
+            else setLatencyHud('⚠️ Live หลุด → ใช้โหมดสำรองอัตโนมัติ');
+            updateMicButtonUI();
+          }, 3000);
         }
       });
     }
@@ -1135,7 +1171,7 @@ window.BrightSpeakClassroom = (function () {
     document.getElementById('btn-cls-moment').onclick = () => {
       saveSpecialMoment('manual', `${data.student.nickname} having fun with ${data.teacher.name}!`);
     };
-    document.getElementById('btn-cls-end').onclick = () => finishClass();
+    document.getElementById('btn-cls-end').onclick = () => finishClass('manual');
     document.getElementById('btn-repeat-teacher').onclick = () => {
       if (window.BrightSpeakLive) {
         window.BrightSpeakLive.unlockAudio();

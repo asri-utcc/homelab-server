@@ -186,6 +186,7 @@ window.BrightSpeakLive = (function () {
     onAudioStateChange: () => {},
     onUsage: () => {},
     onToolCall: async () => ({ ok: true }),
+    onReconnected: () => {},
     onDisconnect: () => {}
   };
 
@@ -492,7 +493,16 @@ window.BrightSpeakLive = (function () {
   }
 
   function sendTextCue(text) {
-    if (!ws || ws.readyState !== 1 || !liveReady || !text) return false;
+    if (!text) return false;
+    if (!ws || ws.readyState !== 1 || !liveReady) {
+      // Mid-reconnect: hold the cue and deliver it on the new socket (same voice) instead of dropping to HTTP TTS
+      if (isReconnecting()) {
+        pendingCues.push(String(text));
+        if (pendingCues.length > 3) pendingCues.shift();
+        return true;
+      }
+      return false;
+    }
     lastSendAt = performance.now();
     firstChunkAt = 0;
     if (isGemini31) {
@@ -512,192 +522,334 @@ window.BrightSpeakLive = (function () {
     micMuted = Boolean(muted);
   }
 
-  function connect(liveCfg, { mediaStream = null, captureFrameFn = null, cameraMode = 'full-1fps', _retryWithoutCompression = false } = {}) {
-    disconnect();
-    unlockAudio();
-    isGemini31 = Boolean(liveCfg.isGemini31);
-    micMuted = false;
-    const useCompression = Boolean(liveCfg.contextWindowCompression && !_retryWithoutCompression);
-    usageState = createFreshUsageState({
-      ...liveCfg,
-      contextWindowCompression: useCompression ? liveCfg.contextWindowCompression : null
-    });
+  // ── Session lifetime: Gemini Live closes every WebSocket after ~10 minutes (it sends goAway first).
+  // We keep the SAME conversation, voice and token meter by reopening with the latest
+  // sessionResumption handle, instead of silently falling back to the slower HTTP voice.
+  const MAX_RECONNECT_ATTEMPTS = 4;
+  let liveSession = null;
+  let modelTurnActive = false;
+  let pendingCues = [];
 
-    return new Promise((resolve) => {
-      let settled = false;
-      const finish = (ok) => {
-        if (!settled) { settled = true; resolve(ok); }
-      };
+  function isReconnecting() {
+    return Boolean(liveSession && !liveSession.closedByUser && !liveReady && liveSession.everReady);
+  }
 
-      try {
-        ws = new WebSocket(liveCfg.wsUrl);
-      } catch (e) {
-        callbacks.onStatus('⚠️ Live WS failed');
-        return finish(false);
-      }
+  function parseDurationMs(d) {
+    if (d == null) return 0;
+    if (typeof d === 'number') return d * 1000;
+    if (typeof d === 'object') return (Number(d.seconds) || 0) * 1000 + Math.round((Number(d.nanos) || 0) / 1e6);
+    const n = parseFloat(String(d));
+    return Number.isFinite(n) ? n * 1000 : 0;
+  }
 
-      const timeout = setTimeout(() => {
-        if (!liveReady) {
-          callbacks.onStatus('⚠️ Live timeout → HTTP');
-          disconnect();
-          finish(false);
+  function buildSetupPayload(ls, handle) {
+    const cfg = ls.cfg;
+    const setupPayload = {
+      model: cfg.model,
+      generationConfig: {
+        responseModalities: ['AUDIO'],
+        speechConfig: {
+          voiceConfig: { prebuiltVoiceConfig: { voiceName: cfg.voiceName || 'Aoede' } }
         }
+      },
+      outputAudioTranscription: {},
+      inputAudioTranscription: {},
+      systemInstruction: { parts: [{ text: cfg.liveSystemPrompt }] }
+    };
+    if (ls.useCompression) {
+      const trig = Number(cfg.contextWindowCompression.triggerTokens) || 16000;
+      const targ = Number(cfg.contextWindowCompression.targetTokens) || 8000;
+      setupPayload.contextWindowCompression = {
+        triggerTokens: String(trig),
+        slidingWindow: { targetTokens: String(targ) }
+      };
+    }
+    if (ls.useResumption) setupPayload.sessionResumption = handle ? { handle } : {};
+    if (Array.isArray(cfg.liveTools) && cfg.liveTools.length) {
+      setupPayload.tools = cfg.liveTools;
+    }
+    return setupPayload;
+  }
+
+  function startMediaStreams(ls) {
+    if (ls.mediaStream) startMicStream(ls.mediaStream);
+    const videoMs = Number(ls.cfg.videoIntervalMs) || 4000;
+    if (ls.cameraMode === 'full-1fps' && ls.captureFrameFn) startVideoStream(ls.captureFrameFn, videoMs);
+    else if (ls.cameraMode === 'snapshot' && ls.captureFrameFn) startVideoStream(ls.captureFrameFn, Math.max(6000, videoMs));
+  }
+
+  // Opens one socket for the session; resolves true once setupComplete arrives and it becomes the active socket.
+  function openSocket(ls, handle) {
+    return new Promise((resolve) => {
+      let sock;
+      let ready = false;
+      let settled = false;
+      const done = (ok) => { if (!settled) { settled = true; resolve(ok); } };
+      try {
+        sock = new WebSocket(ls.cfg.wsUrl);
+      } catch (_) {
+        return done(false);
+      }
+      const timeout = setTimeout(() => {
+        if (ready) return;
+        try { sock.onclose = null; sock.close(); } catch (_) {}
+        done(false);
       }, 9000);
 
-      ws.onopen = () => {
-        callbacks.onStatus('🔌 กำลังเชื่อม Gemini Live...');
-        const setupPayload = {
-          model: liveCfg.model,
-          generationConfig: {
-            responseModalities: ['AUDIO'],
-            speechConfig: {
-              voiceConfig: { prebuiltVoiceConfig: { voiceName: liveCfg.voiceName || 'Aoede' } }
-            }
-          },
-          outputAudioTranscription: {},
-          inputAudioTranscription: {},
-          systemInstruction: { parts: [{ text: liveCfg.liveSystemPrompt }] }
-        };
-        if (useCompression) {
-          const trig = Number(liveCfg.contextWindowCompression.triggerTokens) || 16000;
-          const targ = Number(liveCfg.contextWindowCompression.targetTokens) || 8000;
-          setupPayload.contextWindowCompression = {
-            triggerTokens: String(trig),
-            slidingWindow: { targetTokens: String(targ) }
-          };
-        }
-        if (Array.isArray(liveCfg.liveTools) && liveCfg.liveTools.length) {
-          setupPayload.tools = liveCfg.liveTools;
-        }
-        ws.send(JSON.stringify({ setup: setupPayload }));
+      sock.onopen = () => {
+        sock.send(JSON.stringify({ setup: buildSetupPayload(ls, handle) }));
       };
 
-      ws.onmessage = async (ev) => {
+      sock.onmessage = async (ev) => {
         let raw = ev.data;
         if (raw instanceof Blob) raw = await raw.text();
         let msg;
         try { msg = JSON.parse(raw); } catch (_) { return; }
+        if (liveSession !== ls) return;
 
-        if (msg.usageMetadata) {
-          recordUsageMetadata(msg.usageMetadata);
-        }
-
-        if (msg.setupComplete) {
+        if (msg.setupComplete && !ready) {
+          ready = true;
           clearTimeout(timeout);
+          const old = ws;
+          ws = sock;
+          if (old && old !== sock) {
+            try { old.onclose = null; old.onerror = null; old.close(); } catch (_) {}
+          }
           liveReady = true;
-          const compTag = useCompression ? ' · ประหยัดบริบท' : '';
-          callbacks.onStatus(`⚡ Gemini Live สด${compTag}`);
-          if (mediaStream) startMicStream(mediaStream);
-          const videoMs = Number(liveCfg.videoIntervalMs) || 4000;
-          if (cameraMode === 'full-1fps' && captureFrameFn) startVideoStream(captureFrameFn, videoMs);
-          else if (cameraMode === 'snapshot' && captureFrameFn) startVideoStream(captureFrameFn, Math.max(6000, videoMs));
-          finish(true);
+          ls.everReady = true;
+          modelTurnActive = false;
+          startMediaStreams(ls);
+          done(true);
           return;
         }
-
-        // REAL-TIME TEACHER BOARD CONTROL VIA GEMINI LIVE FUNCTION CALLING!
-        if (msg.toolCall && Array.isArray(msg.toolCall.functionCalls)) {
-          const functionResponses = [];
-          for (const fc of msg.toolCall.functionCalls) {
-            let result = { ok: true };
-            try {
-              result = await callbacks.onToolCall(fc.name, fc.args || {});
-            } catch (e) {
-              result = { ok: false, error: e.message || 'Tool execution error' };
-            }
-            functionResponses.push({
-              id: fc.id,
-              name: fc.name,
-              response: result && typeof result === 'object' ? result : { ok: true, result }
-            });
-          }
-          if (ws && ws.readyState === 1) {
-            ws.send(JSON.stringify({ toolResponse: { functionResponses } }));
-          }
-          return;
-        }
-
-        const sc = msg.serverContent;
-        if (!sc) return;
-
-        // Child interrupted teacher naturally (barge-in)!
-        if (sc.interrupted) {
-          stopPlayback();
-          curOutputTranscript = '';
-          return;
-        }
-
-        if (sc.inputTranscription && sc.inputTranscription.text) {
-          curInputTranscript += sc.inputTranscription.text;
-          callbacks.onChildText(curInputTranscript.trim());
-        }
-
-        if (sc.outputTranscription && sc.outputTranscription.text) {
-          curOutputTranscript += sc.outputTranscription.text;
-          callbacks.onTeacherText(curOutputTranscript.trim(), false);
-        }
-
-        if (sc.modelTurn && Array.isArray(sc.modelTurn.parts)) {
-          for (const part of sc.modelTurn.parts) {
-            if (part.inlineData && part.inlineData.data) {
-              if (!firstChunkAt && lastSendAt) {
-                firstChunkAt = performance.now();
-                const ms = Math.round(firstChunkAt - lastSendAt);
-                if (ms > 0 && ms < 15000) {
-                  if (usageState) {
-                    usageState.ttftSumMs += ms;
-                    usageState.ttftCount += 1;
-                  }
-                  const costTag = usageState && usageState.totalTokens > 0
-                    ? ` · ฿${usageState.costThb.toFixed(2)} (${(usageState.totalTokens / 1000).toFixed(1)}k tok)`
-                    : '';
-                  callbacks.onStatus(`⚡ ${(ms / 1000).toFixed(2)}s${costTag}`);
-                }
-              }
-              const rateMatch = /rate=(\d+)/.exec(part.inlineData.mimeType || '');
-              const sr = rateMatch ? parseInt(rateMatch[1], 10) : 24000;
-              enqueuePcm24k(part.inlineData.data, sr);
-            }
-          }
-        }
-
-        if (sc.turnComplete) {
-          if (curOutputTranscript.trim()) {
-            callbacks.onTeacherText(curOutputTranscript.trim(), true);
-          }
-          curOutputTranscript = '';
-          curInputTranscript = '';
-          lastSendAt = 0;
-          firstChunkAt = 0;
-        }
+        handleServerMessage(ls, sock, msg);
       };
 
-      ws.onerror = () => {
-        clearTimeout(timeout);
-        if (!liveReady) {
-          disconnect();
-          finish(false);
-        }
-      };
+      sock.onerror = () => {};
 
-      ws.onclose = (e) => {
+      sock.onclose = () => {
         clearTimeout(timeout);
-        const wasReady = liveReady;
+        if (!ready) { done(false); return; }
+        if (liveSession !== ls || ls.closedByUser || sock !== ws) return;
         liveReady = false;
+        ws = null;
         stopMicStream();
         stopVideoStream();
-        if (!wasReady && useCompression && !_retryWithoutCompression) {
-          // Graceful fallback if API rejects compression field
-          connect(liveCfg, { mediaStream, captureFrameFn, cameraMode, _retryWithoutCompression: true }).then(finish);
-          return;
-        }
-        if (!settled) finish(false);
-        if (wasReady) callbacks.onDisconnect(e.code, e.reason);
+        if (ls.rotating) return; // the rotation already opening a new socket takes over
+        scheduleReconnect(ls);
       };
     });
   }
 
+  function onSocketRestored(ls, resumed) {
+    callbacks.onStatus(resumed ? '⚡ ต่อสายครูสำเร็จ (เสียงเดิม · จำบทสนทนาเดิม)' : '⚡ ต่อสายครูใหม่สำเร็จ (เสียงเดิม)');
+    const cues = pendingCues;
+    pendingCues = [];
+    if (typeof callbacks.onReconnected === 'function') callbacks.onReconnected({ resumed });
+    cues.forEach((c, i) => setTimeout(() => sendTextCue(c), 300 + i * 200));
+  }
+
+  function scheduleReconnect(ls) {
+    if (liveSession !== ls || ls.closedByUser || ls.reconnectTimer) return;
+    if (ls.attempts >= MAX_RECONNECT_ATTEMPTS) {
+      pendingCues = [];
+      ls.closedByUser = true;
+      callbacks.onDisconnect('reconnect-failed');
+      return;
+    }
+    ls.attempts += 1;
+    callbacks.onStatus(`🔄 กำลังต่อสายครูใหม่ (${ls.attempts}/${MAX_RECONNECT_ATTEMPTS})...`);
+    ls.reconnectTimer = setTimeout(async () => {
+      ls.reconnectTimer = null;
+      if (liveSession !== ls || ls.closedByUser) return;
+      const hadHandle = Boolean(ls.useResumption && ls.handle);
+      let ok = await openSocket(ls, hadHandle ? ls.handle : null);
+      let resumed = ok && hadHandle;
+      if (!ok && hadHandle && liveSession === ls) {
+        // Expired/invalid handle: start a fresh session with the same voice & prompt
+        ls.handle = null;
+        ok = await openSocket(ls, null);
+        resumed = false;
+      }
+      if (liveSession !== ls || ls.closedByUser) return;
+      if (ok) {
+        ls.attempts = 0;
+        onSocketRestored(ls, resumed);
+      } else {
+        scheduleReconnect(ls);
+      }
+    }, ls.attempts === 1 ? 150 : 800 * ls.attempts);
+  }
+
+  // goAway: hand over to a new socket at the next pause so the teacher never stops mid-sentence
+  function requestRotate(ls, timeLeftMs) {
+    if (!ls.useResumption || ls.rotating) return;
+    ls.rotatePending = true;
+    clearTimeout(ls.rotateTimer);
+    ls.rotateTimer = setTimeout(() => doRotate(ls), Math.max(0, timeLeftMs - 2000));
+    if (!modelTurnActive) doRotate(ls);
+  }
+
+  function doRotate(ls) {
+    if (liveSession !== ls || ls.closedByUser || ls.rotating || !ls.rotatePending) return;
+    ls.rotatePending = false;
+    clearTimeout(ls.rotateTimer);
+    ls.rotating = true;
+    const hadHandle = Boolean(ls.handle);
+    openSocket(ls, ls.handle).then((ok) => {
+      ls.rotating = false;
+      if (liveSession !== ls || ls.closedByUser) return;
+      if (ok) onSocketRestored(ls, hadHandle);
+      else if (!ws) scheduleReconnect(ls);
+    });
+  }
+
+  async function handleServerMessage(ls, sock, msg) {
+    if (msg.usageMetadata) {
+      recordUsageMetadata(msg.usageMetadata);
+    }
+
+    if (msg.sessionResumptionUpdate) {
+      const u = msg.sessionResumptionUpdate;
+      if (u.newHandle && u.resumable !== false) ls.handle = u.newHandle;
+    }
+
+    if (msg.goAway) {
+      requestRotate(ls, parseDurationMs(msg.goAway.timeLeft));
+    }
+
+    // REAL-TIME TEACHER BOARD CONTROL VIA GEMINI LIVE FUNCTION CALLING!
+    if (msg.toolCall && Array.isArray(msg.toolCall.functionCalls)) {
+      const functionResponses = [];
+      for (const fc of msg.toolCall.functionCalls) {
+        let result = { ok: true };
+        try {
+          result = await callbacks.onToolCall(fc.name, fc.args || {});
+        } catch (e) {
+          result = { ok: false, error: e.message || 'Tool execution error' };
+        }
+        functionResponses.push({
+          id: fc.id,
+          name: fc.name,
+          response: result && typeof result === 'object' ? result : { ok: true, result }
+        });
+      }
+      const target = sock.readyState === 1 ? sock : ws;
+      if (target && target.readyState === 1) {
+        target.send(JSON.stringify({ toolResponse: { functionResponses } }));
+      }
+      return;
+    }
+
+    const sc = msg.serverContent;
+    if (!sc) return;
+
+    // Child interrupted teacher naturally (barge-in)!
+    if (sc.interrupted) {
+      stopPlayback();
+      curOutputTranscript = '';
+      modelTurnActive = false;
+      if (ls.rotatePending) doRotate(ls);
+      return;
+    }
+
+    if (sc.inputTranscription && sc.inputTranscription.text) {
+      curInputTranscript += sc.inputTranscription.text;
+      callbacks.onChildText(curInputTranscript.trim());
+    }
+
+    if (sc.outputTranscription && sc.outputTranscription.text) {
+      curOutputTranscript += sc.outputTranscription.text;
+      callbacks.onTeacherText(curOutputTranscript.trim(), false);
+    }
+
+    if (sc.modelTurn && Array.isArray(sc.modelTurn.parts)) {
+      modelTurnActive = true;
+      for (const part of sc.modelTurn.parts) {
+        if (part.inlineData && part.inlineData.data) {
+          if (!firstChunkAt && lastSendAt) {
+            firstChunkAt = performance.now();
+            const ms = Math.round(firstChunkAt - lastSendAt);
+            if (ms > 0 && ms < 15000) {
+              if (usageState) {
+                usageState.ttftSumMs += ms;
+                usageState.ttftCount += 1;
+              }
+              const costTag = usageState && usageState.totalTokens > 0
+                ? ` · ฿${usageState.costThb.toFixed(2)} (${(usageState.totalTokens / 1000).toFixed(1)}k tok)`
+                : '';
+              callbacks.onStatus(`⚡ ${(ms / 1000).toFixed(2)}s${costTag}`);
+            }
+          }
+          const rateMatch = /rate=(\d+)/.exec(part.inlineData.mimeType || '');
+          const sr = rateMatch ? parseInt(rateMatch[1], 10) : 24000;
+          enqueuePcm24k(part.inlineData.data, sr);
+        }
+      }
+    }
+
+    if (sc.turnComplete) {
+      modelTurnActive = false;
+      if (curOutputTranscript.trim()) {
+        callbacks.onTeacherText(curOutputTranscript.trim(), true);
+      }
+      curOutputTranscript = '';
+      curInputTranscript = '';
+      lastSendAt = 0;
+      firstChunkAt = 0;
+      if (ls.rotatePending) doRotate(ls);
+    }
+  }
+
+  async function connect(liveCfg, { mediaStream = null, captureFrameFn = null, cameraMode = 'full-1fps' } = {}) {
+    disconnect();
+    unlockAudio();
+    isGemini31 = Boolean(liveCfg.isGemini31);
+    micMuted = false;
+    pendingCues = [];
+
+    // Try the full feature set first, then degrade if the API rejects a field
+    const wantCompression = Boolean(liveCfg.contextWindowCompression);
+    const attempts = [
+      { useCompression: wantCompression, useResumption: true },
+      { useCompression: wantCompression, useResumption: false },
+      ...(wantCompression ? [{ useCompression: false, useResumption: false }] : [])
+    ];
+    for (const feat of attempts) {
+      const ls = {
+        cfg: liveCfg, mediaStream, captureFrameFn, cameraMode,
+        ...feat,
+        handle: null, attempts: 0, everReady: false, closedByUser: false,
+        rotating: false, rotatePending: false, rotateTimer: null, reconnectTimer: null
+      };
+      liveSession = ls;
+      usageState = createFreshUsageState({
+        ...liveCfg,
+        contextWindowCompression: feat.useCompression ? liveCfg.contextWindowCompression : null
+      });
+      callbacks.onStatus('🔌 กำลังเชื่อม Gemini Live...');
+      const ok = await openSocket(ls, null);
+      if (liveSession !== ls) return false; // disconnected while connecting
+      if (ok) {
+        const compTag = feat.useCompression ? ' · ประหยัดบริบท' : '';
+        callbacks.onStatus(`⚡ Gemini Live สด${compTag}`);
+        return true;
+      }
+    }
+    liveSession = null;
+    callbacks.onStatus('⚠️ Live timeout → HTTP');
+    return false;
+  }
+
   function disconnect() {
+    if (liveSession) {
+      liveSession.closedByUser = true;
+      clearTimeout(liveSession.rotateTimer);
+      clearTimeout(liveSession.reconnectTimer);
+      liveSession = null;
+    }
+    pendingCues = [];
+    modelTurnActive = false;
     liveReady = false;
     curOutputTranscript = '';
     curInputTranscript = '';
@@ -724,6 +876,8 @@ window.BrightSpeakLive = (function () {
     setMicMuted,
     isMicMuted: () => micMuted,
     isLiveConnected: () => liveReady && ws && ws.readyState === 1,
+    isReconnecting,
+    isCompressionActive: () => Boolean(liveSession && liveSession.useCompression),
     getUsageStats
   };
 })();

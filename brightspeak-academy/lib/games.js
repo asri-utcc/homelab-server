@@ -690,6 +690,30 @@ function hydrateGamePayload(gameId, student, conn = null, extra = {}) {
  * - Avoids games played in the last session using `student_seen_games`
  * - Includes 3–4 varied games + optional Sing-Along / Video Theater + MANDATORY age/level-matched Goodbye Song finale!
  */
+// Rough minutes a young learner needs per activity (teacher intro + play + victory screen).
+// Used to size each lesson plan to the booked duration so a fast learner can finish early
+// instead of the teacher inventing filler games to burn the clock.
+const GAME_EST_MIN = {
+  'safari-ispy': 3, 'feed-bobo': 3, 'balloon-pop': 2.5, 'magic-room': 3.5,
+  'memory-flip': 3, 'choose-story': 3, 'mini-roleplay': 3, 'magic-wheel': 2.5,
+  'kims-memory-tray': 2.5, 'word-bingo': 3, 'baamboozle-boxes': 3, 'story-dice': 2.5,
+  'emoji-charades': 2.5, 'stop-the-bus': 2.5, 'big-bigger-biggest': 1.5
+};
+const DEFAULT_GAME_EST_MIN = 2.5;
+const WARMUP_EST_MIN = 1.5;
+const TOPIC_SONG_EST_MIN = 2;
+const GOODBYE_EST_MIN = 1.5;
+const MIN_CORE_GAMES = 2;
+const MAX_CORE_GAMES = 6;
+
+function estimateGameMin(gameId) {
+  return GAME_EST_MIN[gameId] || DEFAULT_GAME_EST_MIN;
+}
+
+function sumEstMin(steps) {
+  return Math.round(steps.reduce((acc, st) => acc + (Number(st.estMin) || 0), WARMUP_EST_MIN) * 10) / 10;
+}
+
 function buildDailyLessonPlan(student, durationMin = 15, conn = null, availableVideos = []) {
   const level = resolveCurriculumLevel(student, conn);
   const age = Number(student.age) || 7;
@@ -712,10 +736,12 @@ function buildDailyLessonPlan(student, durationMin = 15, conn = null, availableV
         { step: 3, gameId: 'balloon-pop', name: 'Balloon Pop Speed Rush', emoji: '🎈', skill: 'Word Recognition', goal: 'Fun listening & quick tap check', rounds: 3, payload: hydrateGamePayload('balloon-pop', student, conn) },
         { step: 4, gameId: 'sing-along', name: `Goodbye Song: ${goodbyeSong.title}`, emoji: '🎵', skill: 'Joyful Farewell Song', goal: 'Sing the age-appropriate Goodbye Song together to end class!', rounds: 1, isGoodbye: true, payload: hydrateGamePayload('sing-along', student, conn, { song: goodbyeSong }) }
       ];
+    for (const st of steps) st.estMin = st.isGoodbye ? GOODBYE_EST_MIN : estimateGameMin(st.gameId);
     return {
       isPlacement: true,
       title: level === 0 ? 'Starter VIP Welcome · First English Words' : 'Day 1 VIP Welcome & Fun Level Check',
-      estimatedMin: durationMin,
+      bookedMin: durationMin,
+      estimatedMin: sumEstMin(steps),
       goodbyeSongId: goodbyeSong.id,
       steps
     };
@@ -735,21 +761,33 @@ function buildDailyLessonPlan(student, durationMin = 15, conn = null, availableV
   const olderGames = eligible.filter((g) => recentGames.has(g.id)).sort(() => Math.random() - 0.5);
   const orderedPool = [...freshGames, ...olderGames];
 
-  const coreCount = durationMin >= 18 ? 4 : 3;
+  // Only include Video Theater if a video genuinely matches the student's effective curriculum level!
+  // (Prevents forcing Lv.1–4 space videos onto Starter Lv.0 beginners — Lv.0 gets a fun Starter Topic Song instead!)
+  const matchedVideo = (availableVideos || []).find((v) => v.status === 'ready' && level >= v.min_level && level <= v.max_level);
+  const videoEstMin = matchedVideo ? Math.max(2, Math.ceil((Number(matchedVideo.duration_sec) || 60) / 60) + 1.5) : 0;
+  const includeTopicSong = !matchedVideo && level <= 3 && durationMin >= 12;
+
+  // Size the core game list to the booked minutes (finite plan — finishing early is fine!)
+  const coreBudgetMin = durationMin - WARMUP_EST_MIN - GOODBYE_EST_MIN - videoEstMin - (includeTopicSong ? TOPIC_SONG_EST_MIN : 0);
   const picked = [];
   const usedCategories = new Set();
+  let usedMin = 0;
+  const fits = (g) => picked.length < MIN_CORE_GAMES || usedMin + estimateGameMin(g.id) <= coreBudgetMin + 0.5;
 
   // Pick diverse skill categories so no two activities feel the same!
   for (const g of orderedPool) {
-    if (picked.length >= coreCount) break;
-    if (usedCategories.has(g.category) && orderedPool.length > coreCount + 2) continue;
+    if (picked.length >= MAX_CORE_GAMES) break;
+    if (usedCategories.has(g.category) && orderedPool.length > MAX_CORE_GAMES + 2) continue;
+    if (!fits(g)) continue;
     picked.push(g);
     usedCategories.add(g.category);
+    usedMin += estimateGameMin(g.id);
   }
-  while (picked.length < coreCount && orderedPool.length > picked.length) {
-    const next = orderedPool.find((g) => !picked.some((p) => p.id === g.id));
-    if (!next) break;
-    picked.push(next);
+  for (const g of orderedPool) {
+    if (picked.length >= MAX_CORE_GAMES) break;
+    if (picked.some((p) => p.id === g.id) || !fits(g)) continue;
+    picked.push(g);
+    usedMin += estimateGameMin(g.id);
   }
 
   // Record played games for anti-repetition
@@ -773,12 +811,10 @@ function buildDailyLessonPlan(student, durationMin = 15, conn = null, availableV
     skill: g.skill,
     goal: g.description,
     rounds: 3,
+    estMin: estimateGameMin(g.id),
     payload: hydrateGamePayload(g.id, student, conn)
   }));
 
-  // Only include Video Theater if a video genuinely matches the student's effective curriculum level!
-  // (Prevents forcing Lv.1–4 space videos onto Starter Lv.0 beginners — Lv.0 gets a fun Starter Topic Song instead!)
-  const matchedVideo = (availableVideos || []).find((v) => v.status === 'ready' && level >= v.min_level && level <= v.max_level);
   if (matchedVideo) {
     steps.push({
       step: steps.length + 1,
@@ -788,9 +824,10 @@ function buildDailyLessonPlan(student, durationMin = 15, conn = null, availableV
       skill: 'Watch · Pause · Explain',
       goal: `Watch "${matchedVideo.title}" with Teacher pausing at key moments to explain and quiz!`,
       rounds: 1,
+      estMin: videoEstMin,
       payload: hydrateGamePayload('video-theater', student, conn, { videoLesson: matchedVideo })
     });
-  } else if (level <= 3) {
+  } else if (includeTopicSong) {
     // Younger learners also love a mid-class Topic Song (like ABC / Counting / Phonics Rap)!
     steps.push({
       step: steps.length + 1,
@@ -800,6 +837,7 @@ function buildDailyLessonPlan(student, durationMin = 15, conn = null, availableV
       skill: topicSong.skill,
       goal: `Sing "${topicSong.title}" aloud with fun actions!`,
       rounds: 1,
+      estMin: TOPIC_SONG_EST_MIN,
       payload: hydrateGamePayload('sing-along', student, conn, { song: topicSong })
     });
   }
@@ -814,6 +852,7 @@ function buildDailyLessonPlan(student, durationMin = 15, conn = null, availableV
     goal: `Sing "${goodbyeSong.title}" together to wrap up class warmly!`,
     rounds: 1,
     isGoodbye: true,
+    estMin: GOODBYE_EST_MIN,
     payload: hydrateGamePayload('sing-along', student, conn, { song: goodbyeSong })
   });
 
@@ -824,7 +863,8 @@ function buildDailyLessonPlan(student, durationMin = 15, conn = null, availableV
   return {
     isPlacement: false,
     title: level === 0 ? 'Starter Level 0 · First English Words' : `Level ${level} Daily VIP Adventure`,
-    estimatedMin: durationMin,
+    bookedMin: durationMin,
+    estimatedMin: sumEstMin(steps),
     focusWeakWords: weakWords.slice(0, 4),
     goodbyeSongId: goodbyeSong.id,
     steps
@@ -836,5 +876,6 @@ module.exports = {
   getGameMode,
   hydrateGamePayload,
   buildDailyLessonPlan,
-  resolveCurriculumLevel
+  resolveCurriculumLevel,
+  estimateGameMin
 };

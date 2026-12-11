@@ -821,7 +821,7 @@ function createServer(conn = dbMod.openDb()) {
           : 'When a game completes ([GAME_COMPLETE]), cheer warmly for their Trophy & Stats first, then call board_next_step() once!';
         // Strip HTTP JSON instruction so Live Voice speaks purely naturally!
         const liveSystemPrompt = rawPrompt.replace(/RESPONSE FORMAT[\s\S]*$/m, '').trim() +
-          `\n\nLIVE VOICE CALL STYLE: You are speaking LIVE face-to-face on a video call right now. NEVER read JSON, brackets, tool names, or stage directions aloud. ${langSummary} Keep every turn to 1-2 VERY SHORT sentences, then pause and wait for the child! Use your board_* tools silently to stay 100% synced with the game board: in Phase 1 (Learn), call board_mark_spoken_correct(word) right after the child repeats each word ONCE, then let the board shuffle into Phase 2 (Random Quiz). ${winRule} NEVER call board_next_step() twice in a row or while a game is still being played! NEVER say Goodbye unless [SYSTEM: GOODBYE_TIME] is sent!`;
+          `\n\nLIVE VOICE CALL STYLE: You are speaking LIVE face-to-face on a video call right now. NEVER read JSON, brackets, tool names, or stage directions aloud. ${langSummary} Keep every turn to 1-2 VERY SHORT sentences, then pause and wait for the child! Use your board_* tools silently to stay 100% synced with the game board: in Phase 1 (Learn), call board_mark_spoken_correct(word) right after the child repeats each word ONCE, then let the board shuffle into Phase 2 (Random Quiz). ${winRule} NEVER call board_next_step() twice in a row or while a game is still being played! Each game has its own rules — always follow "HOW THIS GAME WORKS" in [BOARD_STATE]. For songs: explain first, call board_start_song() only when the child is ready, then sing line by line with them. NEVER say Goodbye unless [SYSTEM: GOODBYE_TIME] or [CLASS_COMPLETE] is sent! If you receive [SYSTEM: CALL_RECONNECTED], just say a tiny "I'm back!" and continue where the board is — never greet again or restart.`;
 
         const liveTools = [{
           functionDeclarations: [
@@ -875,7 +875,7 @@ function createServer(conn = dbMod.openDb()) {
             },
             {
               name: 'board_mark_spoken_correct',
-              description: 'Call this when the child answers or repeats the current word ALOUD by voice! In Learn phase it ticks the word done and moves to the next unlearned word (auto-shuffling into Random Quiz when all words are taught once). In Quiz phase it awards a star and advances to the next random target (or completes the game!).',
+              description: 'Call this when the child answers or repeats the current word/line ALOUD by voice. Learn phase: ticks the word and moves to the next unlearned word. Quiz/round games: awards a star and advances to the next round (or completes the game). Songs: moves to the next lyric line. Self-paced boards (memory match, mystery boxes, ordering, video): ONLY awards a star — the game continues until the child completes the board.',
               parameters: {
                 type: 'OBJECT',
                 properties: {
@@ -933,7 +933,7 @@ function createServer(conn = dbMod.openDb()) {
             },
             {
               name: 'board_start_song',
-              description: 'Start playing the karaoke music when on a Sing-Along Song step.',
+              description: 'Start the Sing-Along song (line 1 lights up with a short melody). Call it ONLY after you explained the song and the child is ready — the music never starts on its own. Then sing each highlighted line, let the child sing it back, and call board_mark_spoken_correct() to move to the next line.',
               parameters: { type: 'OBJECT', properties: {} }
             },
             {

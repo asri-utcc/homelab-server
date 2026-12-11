@@ -346,16 +346,23 @@ window.BrightSpeakClassroom = (function () {
       return { ok: false, blocked: true, reason: 'Just switched to this game moments ago — play this game first!' };
     }
     if (fromTool) {
+      const curSnap = (window.BrightSpeakGames && window.BrightSpeakGames.getBoardState && window.BrightSpeakGames.getBoardState()) || {};
       const isDone = window.BrightSpeakGames && window.BrightSpeakGames.isCompleted && window.BrightSpeakGames.isCompleted();
-      if (!isDone) {
+      const boardHasNoClickableItems = curSnap.phase !== 'completed'
+        && curSnap.clickableCount === 0
+        && Array.isArray(curSnap.visibleItems) && curSnap.visibleItems.length === 0;
+      if (!isDone && !boardHasNoClickableItems) {
         if (!force || (now - lastStepChangedAt < 15000)) {
           return {
             ok: false,
             blocked: true,
-            reason: 'The current game is NOT finished yet! Guide the child through the current board items first instead of skipping games.'
+            reason: 'The current game is NOT finished yet! The board DID NOT change.',
+            instruction: 'STOP: The screen DID NOT change! Do NOT pretend you flipped the page or invent another game/topic (like Space or Sun)! Stay strictly on the CURRENT ACTIVE TARGET shown in summary below.',
+            currentBoard: curSnap,
+            summary: formatBoardSnapshotForAI()
           };
         }
-      } else {
+      } else if (isDone) {
         const winAt = (window.BrightSpeakGames && window.BrightSpeakGames.getCompletedAtMs && window.BrightSpeakGames.getCompletedAtMs()) || 0;
         const cfgSec = Number((ctx.engineConfig && ctx.engineConfig.victoryScreenSec) ?? 8);
         const minHoldMs = cfgSec > 0 ? Math.min(4500, cfgSec * 550) : 3500;
@@ -363,7 +370,8 @@ window.BrightSpeakClassroom = (function () {
           return {
             ok: true,
             celebrating: true,
-            message: `Victory Trophy screen is celebrating right now! Praise the child warmly — the board will smoothly open the next game in a few seconds.`
+            message: `Victory Trophy screen is celebrating right now! Praise the child warmly — the board will smoothly open the next game in a few seconds.`,
+            summary: formatBoardSnapshotForAI()
           };
         }
       }
@@ -424,7 +432,8 @@ window.BrightSpeakClassroom = (function () {
     const steps = (ctx.lessonPlan && ctx.lessonPlan.steps) || [];
     const step = steps[stepIndex] || steps[0] || {};
     const snap = (window.BrightSpeakGames && window.BrightSpeakGames.getBoardState()) || {};
-    const itemsList = (snap.visibleItems || [])
+    const visItems = snap.visibleItems || [];
+    const itemsList = visItems
       .map((it) => `${it.word}${it.th ? ` (${it.th})` : ''}`)
       .join(', ');
     const targetTxt = snap.currentTarget
@@ -436,20 +445,21 @@ window.BrightSpeakClassroom = (function () {
       : snap.phase === 'completed'
         ? `PHASE 3: GAME COMPLETE! Trophy & Stats Celebration screen is showing! Cheer warmly for ${ctx.student.nickname} without rushing!`
         : `PHASE 2: RANDOM QUIZ (${snap.round || 1}/${snap.totalRounds || 1}) — Cards are SHUFFLED! Ask child to find/answer the current random target!`;
-    const next = getNextStepInfo();
+    // IMPORTANT: NEVER leak future game names/topics while playing the current game (prevents AI hallucinating future steps!)
+    const next = snap.phase === 'completed' ? getNextStepInfo() : null;
     const lines = [
       `[BOARD_STATE] Step ${stepIndex + 1}/${steps.length}: "${snap.gameName || step.name || 'Board'}" (gameId=${snap.gameId || step.gameId})`,
       phaseLabel,
       `Remaining class time: ~${remMin} minutes (${remMin > 1 ? 'DO NOT say Goodbye or end class yet!' : 'Almost Goodbye Song time!'})`,
       snap.mascot ? `Character on screen: ${snap.mascot}` : '',
       snap.introStory ? `Scene intro: ${snap.introStory}` : '',
-      itemsList ? `EXACT items visible on screen RIGHT NOW (in screen order): ${itemsList}` : '',
+      itemsList ? `EXACT CLICKABLE items visible on screen RIGHT NOW (${visItems.length}): ${itemsList}` : (snap.phase === 'completed' ? 'Board is showing the Trophy Celebration screen.' : 'WARNING: 0 clickable items currently visible — call get_current_board() or board_next_step()!'),
       snap.taughtWords && snap.taughtWords.length ? `Already taught in Learn phase (DO NOT REPEAT!): ${snap.taughtWords.join(', ')}` : '',
-      snap.completedWords && snap.completedWords.length ? `Already answered in Quiz phase (DO NOT RE-ASK!): ${snap.completedWords.join(', ')}` : '',
+      snap.completedWords && snap.completedWords.length ? `Already answered/popped in Quiz phase (GONE/DONE — DO NOT RE-ASK!): ${snap.completedWords.join(', ')}` : '',
       snap.remainingWords && snap.remainingWords.length ? `Remaining unasked targets: ${snap.remainingWords.join(', ')}` : '',
       `CURRENT ACTIVE TARGET ON BOARD: ${targetTxt}`,
-      next ? `Next game after this one finishes: ${next.emoji} ${next.name}` : '',
-      `STRICT SYNC RULE: ONLY ask about CURRENT ACTIVE TARGET (or call board_set_target / board_shuffle_quiz FIRST if you want to randomize or switch target!). NEVER repeat finished words 2-5 times!`
+      next ? `Next game after celebration finishes: ${next.emoji} ${next.name}` : '',
+      `STRICT GROUNDING & SYNC RULE: ONLY ask about CURRENT ACTIVE TARGET from the visible clickable items above (or call board_set_target / board_shuffle_quiz FIRST). NEVER invent or pretend to switch to another scene/word (like Space, Sun, etc.) that is NOT in "EXACT CLICKABLE items visible on screen RIGHT NOW"! If the student says an item is missing or gone, ALWAYS call get_current_board() first and follow what is REALLY on screen!`
     ].filter(Boolean);
     return lines.join('\n');
   }

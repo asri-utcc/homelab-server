@@ -128,7 +128,7 @@ function sanitizeSettingsForClient(settings, isSuperAdmin = false) {
   return safe;
 }
 
-function enrichBooking(b, conn) {
+function enrichBooking(b, conn, costMap = null) {
   const stu = conn.prepare('SELECT nickname, avatar_emoji, age, level FROM students WHERE id = ?').get(b.student_id);
   const teacher = b.teacher_id ? getTeacher(b.teacher_id) : null;
   const outfit = teacher ? getOutfit(teacher.id, b.outfit_id) : null;
@@ -137,6 +137,14 @@ function enrichBooking(b, conn) {
   const minsLeft = bookingMod.minutesUntil(b.scheduled_start_iso);
   const teacherChangeLocked = minsLeft < (Number(settings.teacherLockHours) || 1) * 60;
   const joinCheck = bookingMod.canJoinBooking(b, conn);
+  const costInfo = costMap
+    ? (costMap.get(b.id) || null)
+    : (aiEngine.getBookingCostMap([b.id], conn).get(b.id) || null);
+  let actualDurationSec = costInfo && costInfo.durationSec ? Math.round(costInfo.durationSec) : 0;
+  if (!actualDurationSec && b.started_at && b.completed_at) {
+    const diff = (Date.parse(b.completed_at) - Date.parse(b.started_at)) / 1000;
+    if (Number.isFinite(diff) && diff > 0 && diff < 7200) actualDurationSec = Math.round(diff);
+  }
   return {
     id: b.id,
     studentId: b.student_id,
@@ -145,7 +153,10 @@ function enrichBooking(b, conn) {
     studentEmoji: stu ? stu.avatar_emoji : '🧒',
     studentLevel: stu ? stu.level : 1,
     scheduledStartIso: b.scheduled_start_iso,
+    startedAt: b.started_at || null,
+    completedAt: b.completed_at || null,
     durationMin: b.duration_min,
+    actualDurationSec,
     teacherId: b.teacher_id,
     teacherName: teacher ? teacher.name : 'Auto-Assigned 1h Before Class',
     teacherRole: teacher ? teacher.roleTitle : '',
@@ -162,6 +173,14 @@ function enrichBooking(b, conn) {
     parentOverrideUnlocked: Boolean(b.parent_override_unlocked),
     starsEarned: b.stars_earned,
     summary: b.summary,
+    apiCostThb: costInfo ? Number(costInfo.costThb.toFixed(4)) : 0,
+    apiInputTokens: costInfo ? costInfo.inputTokens : 0,
+    apiOutputTokens: costInfo ? costInfo.outputTokens : 0,
+    apiTotalTokens: costInfo ? costInfo.totalTokens : 0,
+    apiTurnsCount: costInfo ? costInfo.turnsCount : 0,
+    apiPeakContextTokens: costInfo ? costInfo.peakContextTokens : 0,
+    apiEngineMode: costInfo ? costInfo.engineMode : '',
+    hasExactMeter: Boolean(costInfo && costInfo.hasExactMeter),
     minsUntilStart: Math.round(minsLeft),
     graceMin: joinCheck.graceMin || 30,
     entryDeadlineIso: joinCheck.entryDeadlineIso || null,
@@ -469,23 +488,40 @@ function createServer(conn = dbMod.openDb()) {
       if (p === '/api/bookings' && method === 'GET') {
         if (!sess) return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
         const studentId = url.searchParams.get('studentId');
+        let rows;
         if (sess.role === 'student') {
           bookingMod.reconcileBookings(sess.studentId, conn);
-          const rows = conn.prepare('SELECT * FROM bookings WHERE student_id = ? ORDER BY scheduled_start_iso ASC').all(sess.studentId);
-          return sendJson(res, 200, { ok: true, bookings: rows.map((b) => enrichBooking(b, conn)) });
-        }
-        if (studentId) {
+          rows = conn.prepare('SELECT * FROM bookings WHERE student_id = ? ORDER BY scheduled_start_iso ASC').all(sess.studentId);
+        } else if (studentId) {
           const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(studentId);
           assertStudentAccess(sess, stu);
           bookingMod.reconcileBookings(stu.id, conn);
-          const rows = conn.prepare('SELECT * FROM bookings WHERE student_id = ? ORDER BY scheduled_start_iso ASC').all(stu.id);
-          return sendJson(res, 200, { ok: true, bookings: rows.map((b) => enrichBooking(b, conn)) });
+          rows = conn.prepare('SELECT * FROM bookings WHERE student_id = ? ORDER BY scheduled_start_iso ASC').all(stu.id);
+        } else {
+          bookingMod.reconcileBookings(null, conn);
+          rows = sess.role === 'superadmin'
+            ? conn.prepare('SELECT * FROM bookings ORDER BY scheduled_start_iso DESC LIMIT 500').all()
+            : conn.prepare('SELECT * FROM bookings WHERE family_id = ? ORDER BY scheduled_start_iso ASC LIMIT 500').all(sess.familyId);
         }
-        bookingMod.reconcileBookings(null, conn);
-        const rows = sess.role === 'superadmin'
-          ? conn.prepare('SELECT * FROM bookings ORDER BY scheduled_start_iso DESC LIMIT 500').all()
-          : conn.prepare('SELECT * FROM bookings WHERE family_id = ? ORDER BY scheduled_start_iso ASC LIMIT 500').all(sess.familyId);
-        return sendJson(res, 200, { ok: true, bookings: rows.map((b) => enrichBooking(b, conn)) });
+        const costMap = aiEngine.getBookingCostMap(rows.map((r) => r.id), conn);
+        return sendJson(res, 200, { ok: true, bookings: rows.map((b) => enrichBooking(b, conn, costMap)) });
+      }
+
+      // ── Per-Lesson API Cost Ledger (Easy 1-click view for Parent & Super Admin) ──
+      if (p === '/api/costs/lessons' && method === 'GET') {
+        if (!sess) return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
+        const reqStudentId = url.searchParams.get('studentId') || null;
+        const reqMonth = url.searchParams.get('month') || null;
+        const familyScope = sess.role === 'superadmin'
+          ? (url.searchParams.get('familyId') || null)
+          : sess.familyId;
+        const studentScope = sess.role === 'student' ? sess.studentId : reqStudentId;
+        const ledger = aiEngine.getLessonCostLedger({
+          familyId: familyScope,
+          studentId: studentScope,
+          month: reqMonth === 'all' ? null : reqMonth
+        }, conn);
+        return sendJson(res, 200, { ok: true, ...ledger });
       }
 
       if (p === '/api/bookings' && method === 'POST') {

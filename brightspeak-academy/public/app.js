@@ -63,6 +63,34 @@ window.BrightSpeakApp = (function () {
     } catch (_) { return ''; }
   }
 
+  function fmtDurShort(sec) {
+    const s = Math.max(0, Math.round(Number(sec) || 0));
+    if (!s) return '';
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    if (m === 0) return `${rem} วิ`;
+    return rem ? `${m} น. ${rem} วิ` : `${m} นาที`;
+  }
+
+  function fmtTokCompact(n) {
+    const v = Number(n) || 0;
+    if (v >= 1000000) return `${(v / 1000000).toFixed(2)}M`;
+    if (v >= 1000) return `${(v / 1000).toFixed(1)}k`;
+    return String(Math.round(v));
+  }
+
+  function renderCostChipHtml(b) {
+    if (!b || (b.status !== 'completed' && b.status !== 'in_progress')) return '';
+    const cost = Number(b.apiCostThb) || 0;
+    if (b.hasExactMeter) {
+      return `<span class="cost-pill" title="ค่าใช้จ่าย Gemini API จริงของคาบนี้ (${fmtTokCompact(b.apiTotalTokens)} tok)">💰 ฿${cost.toFixed(2)}</span>`;
+    }
+    if (b.apiEngineMode === 'gateway-hydrogen') {
+      return '<span class="cost-pill free">฿0.00 (ฟรี)</span>';
+    }
+    return '';
+  }
+
   function bkkDateTimeToIso(dateKey, hhmm) {
     const [y, m, d] = String(dateKey).split('-').map(Number);
     const [hh, mm] = String(hhmm || '17:30').split(':').map(Number);
@@ -179,7 +207,14 @@ window.BrightSpeakApp = (function () {
     const firstDow = new Date(Date.UTC(st.year, st.month, 1)).getUTCDay();
     const daysInMonth = stats.daysInMonth;
 
-    const selBookings = (dayMap.get(st.selectedDate) || []).slice().sort((a, b) => Date.parse(a.scheduledStartIso) - Date.parse(b.scheduledStartIso));
+    const selBookings = (dayMap.get(st.selectedDate) || []).slice().sort((a, b) => {
+      const aActive = a.status === 'booked' || a.status === 'in_progress';
+      const bActive = b.status === 'booked' || b.status === 'in_progress';
+      if (aActive !== bActive) return aActive ? -1 : 1;
+      return aActive
+        ? Date.parse(a.scheduledStartIso) - Date.parse(b.scheduledStartIso)
+        : Date.parse(b.scheduledStartIso) - Date.parse(a.scheduledStartIso);
+    });
     const selParts = st.selectedDate.split('-').map(Number);
     const selDatePretty = `${selParts[2]} ${THAI_MONTHS[(selParts[1] || 1) - 1]} ${selParts[0] + 543}`;
     const isSelToday = st.selectedDate === todayKey;
@@ -272,9 +307,11 @@ window.BrightSpeakApp = (function () {
         <div class="cal-workspace">
           <div class="cal-month-pane">
             <div class="cal-nav-bar">
-              <button type="button" class="btn btn-ghost btn-sm" data-cal-nav="-1">◀ เดือนก่อน</button>
+              <div class="cal-nav-group">
+                <button type="button" class="btn btn-ghost btn-sm" data-cal-nav="-1">◀ เดือนก่อน</button>
+              </div>
               <div class="cal-month-title">${THAI_MONTHS[st.month]} ${st.year + 543}${studentLabel ? ` · <small>${studentLabel}</small>` : ''}</div>
-              <div class="row gap-xs">
+              <div class="cal-nav-group">
                 <button type="button" class="btn btn-ghost btn-sm" data-cal-today="1">วันนี้</button>
                 <button type="button" class="btn btn-ghost btn-sm" data-cal-nav="1">เดือนถัดไป ▶</button>
               </div>
@@ -304,10 +341,11 @@ window.BrightSpeakApp = (function () {
                 ${selBookings.map((b) => `
                   <div class="cal-existing-item ${b.status}">
                     <div>
-                      <b>🕒 ${fmtBkkTime(b.scheduledStartIso)}</b> (${b.durationMin} นาที)
+                      <b>🕒 ${fmtBkkTime(b.scheduledStartIso)}</b> (${b.actualDurationSec ? fmtDurShort(b.actualDurationSec) : `${b.durationMin} นาที`})
                       <div class="muted text-xs">👩‍🏫 ${b.teacherName}${b.starsEarned ? ` · ⭐${b.starsEarned}` : ''}</div>
                     </div>
                     <div class="row gap-xs center">
+                      ${renderCostChipHtml(b)}
                       ${b.canJoin && onEnterClass ? `<button type="button" class="btn btn-primary btn-xs" data-cal-enter="${b.id}">▶ เข้าเรียน</button>` : ''}
                       ${isParent && (b.status === 'missed' || (b.status === 'booked' && !b.canJoin)) ? `<button type="button" class="btn btn-gold btn-xs" data-cal-unlock="${b.id}">🎟️ เปิดเลย</button>` : ''}
                       ${b.status === 'booked' ? `<button type="button" class="btn btn-ghost btn-xs" data-cal-cancel="${b.id}" title="ยกเลิกคิวนี้">✕</button>` : `<span class="status-chip ${b.status}">${b.status === 'completed' ? 'เรียนแล้ว' : b.status}</span>`}
@@ -656,7 +694,27 @@ window.BrightSpeakApp = (function () {
     const activeBk = bookings.find((b) => b.status === 'booked' || b.status === 'in_progress');
     const nextBox = document.getElementById('next-class-content');
     if (!activeBk) {
-      nextBox.innerHTML = `<div class="muted mt-sm">ยังไม่ได้จองเวลาเรียนเลยค่ะ! 📅 กรุณาจองตารางเวลาด้านขวา (หรือกด "ให้ระบบจัดตารางทั้งเดือน") เพื่อเข้าเรียนกับคุณครู VIP ค่ะ</div>`;
+      nextBox.innerHTML = `
+        <div class="stack gap-sm mt-sm">
+          <div class="muted text-sm">ยังไม่ได้จองเวลาเรียนถัดไป — แตะเลือกวันที่และเวลาบนปฏิทินด้านล่าง หรือเริ่มเรียนทันทีได้เลยค่ะ</div>
+          <div>
+            <button type="button" id="btn-hero-book-now" class="btn btn-gold">⚡ จองเรียนตอนนี้เลย (เข้าห้องทันที)</button>
+          </div>
+        </div>
+      `;
+      const heroNow = document.getElementById('btn-hero-book-now');
+      if (heroNow) {
+        heroNow.onclick = async () => {
+          try {
+            await api('/api/bookings', {
+              method: 'POST',
+              body: JSON.stringify({ scheduledStartIso: new Date(Date.now() + 90 * 1000).toISOString(), durationMin: 15 })
+            });
+            toast('✅ จองคลาสตอนนี้เรียบร้อย! กดเข้าห้องเรียนสดได้เลยค่ะ');
+            loadStudentLobby();
+          } catch (e) { toast(`❌ ${e.message}`); }
+        };
+      }
     } else {
       const deadlineTxt = activeBk.entryDeadlineIso
         ? `⏰ เข้าเรียนได้ถึง ${new Date(activeBk.entryDeadlineIso).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok' })} (รอไม่เกิน ${activeBk.graceMin || 30} นาทีหลังเวลาจอง)`
@@ -688,28 +746,56 @@ window.BrightSpeakApp = (function () {
       }
     }
 
-    // Bookings List with 1-Hour Teacher Lock Picker
+    // Monthly API cost summary chip in Student Schedule card header
+    const curMonthPrefix = fmtBkkDateKey(Date.now()).slice(0, 7);
+    const monthCostSum = bookings
+      .filter((b) => fmtBkkDateKey(b.startedAt || b.scheduledStartIso).startsWith(curMonthPrefix))
+      .reduce((acc, b) => acc + (Number(b.apiCostThb) || 0), 0);
+    const stuCostChip = document.getElementById('stu-month-cost-chip');
+    if (stuCostChip) {
+      stuCostChip.textContent = `💰 เดือนนี้ ฿${monthCostSum.toFixed(2)}`;
+      stuCostChip.classList.toggle('hidden', monthCostSum <= 0);
+    }
+
+    // Sort Bookings: Upcoming/Active first (soonest first), then Completed/Past NEWEST FIRST!
+    const sortedBookings = bookings
+      .filter((b) => b.status !== 'cancelled')
+      .slice()
+      .sort((a, b) => {
+        const aAct = a.status === 'booked' || a.status === 'in_progress';
+        const bAct = b.status === 'booked' || b.status === 'in_progress';
+        if (aAct !== bAct) return aAct ? -1 : 1;
+        return aAct
+          ? Date.parse(a.scheduledStartIso) - Date.parse(b.scheduledStartIso)
+          : Date.parse(b.startedAt || b.scheduledStartIso) - Date.parse(a.startedAt || a.scheduledStartIso);
+      });
+
+    // Bookings List with 1-Hour Teacher Lock Picker & Per-Class Cost Badge
     const list = document.getElementById('stu-bookings-list');
-    list.innerHTML = bookings.length ? '' : '<p class="muted text-sm">ยังไม่มีประวัติการจอง</p>';
-    bookings.slice(0, 12).forEach((b) => {
+    list.innerHTML = sortedBookings.length ? '' : '<p class="muted text-sm">ยังไม่มีประวัติการจอง</p>';
+    sortedBookings.slice(0, 15).forEach((b) => {
       const div = document.createElement('div');
       div.className = `booking-item ${b.status}`;
       const lockInfo = b.status === 'booked'
         ? (b.teacherChangeLocked
-          ? '<span class="muted text-sm">🔒 ล็อกครูแล้ว (เตรียมแผนสอน)</span>'
+          ? '<span class="muted text-sm">🔒 ล็อกครูแล้ว</span>'
           : `<select class="inp inp-sm" style="width:auto" data-change-teacher="${b.id}">
               <option value="">🎲 สุ่มอัตโนมัติ</option>
               ${catalog.teachers.map((t) => `<option value="${t.id}" ${b.teacherId === t.id ? 'selected' : ''}>${t.name}</option>`).join('')}
             </select>`)
         : '';
+      const durLbl = b.actualDurationSec ? fmtDurShort(b.actualDurationSec) : `${b.durationMin}m`;
+      const tokLbl = b.apiTotalTokens > 0 ? ` · 🪙 ${fmtTokCompact(b.apiTotalTokens)} tok` : '';
       div.innerHTML = `
-        <div>
-          <b>${fmtBkk(b.scheduledStartIso)}</b> · ${b.durationMin}m
-          <div class="muted text-sm">${b.teacherName} ${b.starsEarned ? `· ⭐${b.starsEarned}` : ''}</div>
+        <div style="min-width:0;flex:1">
+          <b>${fmtBkk(b.startedAt || b.scheduledStartIso)}</b> · ${durLbl}
+          <div class="muted text-sm">👩‍🏫 ${b.teacherName}${b.starsEarned ? ` · ⭐${b.starsEarned}` : ''}${tokLbl}</div>
+          ${b.summary ? `<div class="muted text-xs mt-xs" style="line-height:1.3">${b.summary}</div>` : ''}
         </div>
         <div class="row center gap-xs">
+          ${renderCostChipHtml(b)}
           ${lockInfo}
-          <span class="status-chip ${b.status}">${b.status.toUpperCase()}</span>
+          <span class="status-chip ${b.status}">${b.status === 'completed' ? 'เรียนแล้ว' : b.status.toUpperCase()}</span>
         </div>
       `;
       list.appendChild(div);
@@ -792,17 +878,32 @@ window.BrightSpeakApp = (function () {
     document.getElementById('admin-family-select-wrap').classList.toggle('hidden', !isSuper);
     document.getElementById('toggle-family-moments').checked = Boolean(!session.family || session.family.moments_enabled);
 
+    const switchPortalTab = (tabName) => {
+      document.querySelectorAll('.pnav-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tabName));
+      ['kids', 'schedule', 'costs', 'moments', 'admin'].forEach((t) => {
+        const panel = document.getElementById(`ptab-${t}`);
+        if (panel) panel.classList.toggle('hidden', t !== tabName);
+      });
+      if (tabName === 'costs') loadCostsTab();
+      if (tabName === 'moments') loadMomentsTab();
+      if (tabName === 'admin' && isSuper) loadAdminTab();
+    };
+
     document.querySelectorAll('.pnav-btn').forEach((btn) => {
-      btn.onclick = () => {
-        document.querySelectorAll('.pnav-btn').forEach((b) => b.classList.remove('active'));
-        btn.classList.add('active');
-        ['kids', 'schedule', 'moments', 'admin'].forEach((t) => {
-          document.getElementById(`ptab-${t}`).classList.toggle('hidden', t !== btn.dataset.tab);
-        });
-        if (btn.dataset.tab === 'moments') loadMomentsTab();
-        if (btn.dataset.tab === 'admin' && isSuper) loadAdminTab();
-      };
+      btn.onclick = () => switchPortalTab(btn.dataset.tab);
     });
+
+    const topCostPill = document.getElementById('portal-month-cost-pill');
+    if (topCostPill) {
+      topCostPill.onclick = () => switchPortalTab('costs');
+    }
+
+    const costStuSel = document.getElementById('cost-filter-student');
+    const costPerSel = document.getElementById('cost-filter-period');
+    const costReloadBtn = document.getElementById('btn-reload-costs');
+    if (costStuSel) costStuSel.onchange = () => loadCostsTab();
+    if (costPerSel) costPerSel.onchange = () => loadCostsTab();
+    if (costReloadBtn) costReloadBtn.onclick = () => loadCostsTab();
 
     document.getElementById('btn-portal-logout').onclick = async () => {
       await api('/api/auth/logout', { method: 'POST' });
@@ -859,6 +960,7 @@ window.BrightSpeakApp = (function () {
     document.getElementById('btn-close-mem').onclick = () => document.getElementById('teacher-memory-panel').classList.add('hidden');
 
     await refreshPortalData();
+    await loadCostsTab();
     if (isSuper) await loadAdminTab();
   }
 
@@ -880,7 +982,7 @@ window.BrightSpeakApp = (function () {
       alertBox.appendChild(div);
     });
 
-    // Populate student dropdowns (keep selected student on calendar!)
+    // Populate student dropdowns (keep selected student on calendar & cost filter!)
     const calStuSel = document.getElementById('cal-portal-student');
     const prevCalStuId = calStuSel ? calStuSel.value : '';
     ['cal-portal-student', 'auto-student'].forEach((id) => {
@@ -890,6 +992,13 @@ window.BrightSpeakApp = (function () {
     });
     if (calStuSel && prevCalStuId && students.some((s) => s.id === prevCalStuId)) {
       calStuSel.value = prevCalStuId;
+    }
+    const costFilterStu = document.getElementById('cost-filter-student');
+    if (costFilterStu) {
+      const prevCostStu = costFilterStu.value;
+      costFilterStu.innerHTML = '<option value="">👧 นักเรียนทุกคน</option>' +
+        students.map((s) => `<option value="${s.id}">${s.avatarEmoji} ${s.nickname} (${s.name})</option>`).join('');
+      if (prevCostStu && students.some((s) => s.id === prevCostStu)) costFilterStu.value = prevCostStu;
     }
 
     // Render Interactive Monthly Booking Calendar in Parent/Admin Schedule Tab!
@@ -982,21 +1091,24 @@ window.BrightSpeakApp = (function () {
       };
     });
 
-    // Bookings list with Parent Secret Unlock
+    // Bookings list with Parent Secret Unlock & Inline Cost Pill
     const bList = document.getElementById('portal-bookings-list');
     bList.innerHTML = bks.length ? '' : '<p class="muted text-sm">ยังไม่มีตารางจองเรียน</p>';
     bks.slice(0, 30).forEach((b) => {
       const div = document.createElement('div');
       div.className = `booking-item ${b.status}`;
+      const durTxt = b.actualDurationSec ? fmtDurShort(b.actualDurationSec) : `${b.durationMin}m`;
       div.innerHTML = `
-        <div>
-          <b>${b.studentEmoji} ${b.studentNickname}</b> · ${fmtBkk(b.scheduledStartIso)} (${b.durationMin}m)
-          <div class="muted text-sm">👩‍🏫 ${b.teacherName} ${b.outfitLabel ? `· 👔 ${b.outfitLabel}` : ''} ${b.summary ? `· ${b.summary}` : ''}</div>
+        <div style="min-width:0;flex:1">
+          <b>${b.studentEmoji} ${b.studentNickname}</b> · ${fmtBkk(b.startedAt || b.scheduledStartIso)} (${durTxt})
+          <div class="muted text-sm">👩‍🏫 ${b.teacherName}${b.outfitLabel ? ` · 👔 ${b.outfitLabel}` : ''}${b.starsEarned ? ` · ⭐${b.starsEarned}` : ''}</div>
+          ${b.summary ? `<div class="muted text-xs mt-xs">${b.summary}</div>` : ''}
         </div>
         <div class="row center gap-xs">
+          ${renderCostChipHtml(b)}
           ${b.status === 'missed' || b.status === 'booked' ? `<button class="btn btn-gold btn-sm" data-unlock-bk="${b.id}">🎟️ เปิดคิวเรียนทันที</button>` : ''}
           ${b.canJoin ? `<button class="btn btn-primary btn-sm" data-test-cls="${b.id}">▶ ทดลองเข้าห้อง</button>` : ''}
-          <span class="status-chip ${b.status}">${b.status.toUpperCase()}</span>
+          <span class="status-chip ${b.status}">${b.status === 'completed' ? 'เรียนแล้ว' : b.status.toUpperCase()}</span>
         </div>
       `;
       bList.appendChild(div);
@@ -1017,6 +1129,102 @@ window.BrightSpeakApp = (function () {
         catch (e) { toast(e.message); showView('view-portal'); }
       };
     });
+  }
+
+  async function loadCostsTab() {
+    try {
+      const stuId = (document.getElementById('cost-filter-student') && document.getElementById('cost-filter-student').value) || '';
+      const period = (document.getElementById('cost-filter-period') && document.getElementById('cost-filter-period').value) || 'month';
+      const curMonth = fmtBkkDateKey(Date.now()).slice(0, 7);
+      const qs = new URLSearchParams();
+      if (stuId) qs.set('studentId', stuId);
+      qs.set('month', period === 'all' ? 'all' : curMonth);
+
+      const data = await api(`/api/costs/lessons?${qs.toString()}`);
+      const s = data.summary || {};
+      const lessons = data.lessons || [];
+
+      const topPill = document.getElementById('portal-month-cost-pill');
+      if (topPill && !stuId) {
+        topPill.textContent = `💰 เดือนนี้ ฿${Number(s.monthCostThb || 0).toFixed(2)}`;
+      }
+      const elMonth = document.getElementById('cost-kpi-month');
+      if (elMonth) elMonth.textContent = `฿${Number(s.monthCostThb || 0).toFixed(2)}`;
+      const elBudget = document.getElementById('cost-kpi-budget');
+      if (elBudget) {
+        const cap = Number(s.budgetCapThb) || 0;
+        const pct = cap > 0 ? Math.min(100, Math.round((Number(s.monthCostThb || 0) / cap) * 100)) : 0;
+        elBudget.textContent = cap > 0 ? `ใช้ไป ${pct}% ของงบ ฿${cap.toLocaleString()}` : 'ไม่ได้จำกัดงบรายเดือน';
+      }
+      const elAvg = document.getElementById('cost-kpi-avg');
+      if (elAvg) elAvg.textContent = `฿${Number(s.avgCostPerClassThb || 0).toFixed(2)}`;
+      const elCls = document.getElementById('cost-kpi-classes');
+      if (elCls) elCls.textContent = `มีมิเตอร์ ${s.classesWithCost || 0} / ${s.classesCount || 0} คาบ`;
+      const elToday = document.getElementById('cost-kpi-today');
+      if (elToday) elToday.textContent = `฿${Number(s.todayCostThb || 0).toFixed(2)}`;
+      const elFx = document.getElementById('cost-kpi-fx');
+      if (elFx) elFx.textContent = `อัตรา ${Number(s.usdToThb || 34.5).toFixed(2)} ฿/USD`;
+      const elTok = document.getElementById('cost-kpi-tokens');
+      if (elTok) elTok.textContent = `${fmtTokCompact(s.monthTokens || 0)} tok`;
+      const elDur = document.getElementById('cost-kpi-dur');
+      if (elDur) elDur.textContent = `เวลาเรียนสะสม: ${((Number(s.monthDurationSec) || 0) / 60).toFixed(1)} นาที`;
+
+      const cntEl = document.getElementById('cost-ledger-count');
+      if (cntEl) cntEl.textContent = `แสดง ${lessons.length} คาบ · รวมทั้งหมด ฿${Number(s.totalCostThb || 0).toFixed(2)}`;
+
+      const listEl = document.getElementById('cost-lessons-list');
+      if (!listEl) return;
+      if (!lessons.length) {
+        listEl.innerHTML = '<div class="cal-empty-day">ยังไม่มีประวัติคาบเรียนในช่วงเวลานี้ค่ะ</div>';
+        return;
+      }
+
+      listEl.innerHTML = lessons.map((l) => {
+        const durTxt = l.actualDurationSec ? fmtDurShort(l.actualDurationSec) : `${l.durationMin} นาที (จอง)`;
+        const modeLabel = String(l.brainProvider || '').startsWith('gemini-live')
+          ? `⚡ Gemini Live${l.compressionEnabled ? ' 🗜️' : ''}`
+          : l.engineMode === 'gateway-hydrogen'
+            ? '🆓 Gateway (0 ฿)'
+            : (l.engineMode ? `🤖 ${l.engineMode}` : '📝 โหมดเดิม');
+        const tokPart = l.totalTokens > 0
+          ? `🪙 ${fmtTokCompact(l.inputTokens)} in / ${fmtTokCompact(l.outputTokens)} out${l.peakContextTokens ? ` · peak ctx ${fmtTokCompact(l.peakContextTokens)}` : ''}`
+          : (l.hasExactMeter ? `🔄 ${l.turnsCount} เทิร์น` : 'คาบก่อนเปิดใช้มิเตอร์ Live');
+        const costMain = l.hasExactMeter
+          ? `฿${Number(l.costThb || 0).toFixed(2)}`
+          : (l.engineMode === 'gateway-hydrogen' ? '฿0.00' : '—');
+        const costSub = l.hasExactMeter
+          ? `${l.turnsCount || 1} เทิร์น${l.actualDurationSec >= 30 ? ` · ~฿${((l.costThb / (l.actualDurationSec / 60)) || 0).toFixed(2)}/น.` : ''}`
+          : (l.engineMode === 'gateway-hydrogen' ? 'โหมดฟรี' : 'ก่อนติดมิเตอร์');
+
+        return `
+          <div class="cost-lesson-row ${l.hasExactMeter ? 'metered' : ''}">
+            <div class="cost-lesson-main">
+              <div class="cost-lesson-head">
+                <b>${l.studentEmoji} ${l.studentNickname}</b>
+                <span>·</span>
+                <b>🗓️ ${fmtBkk(l.startedAt || l.scheduledStartIso)}</b>
+                <span class="status-chip ${l.status}">${l.status === 'completed' ? 'เรียนแล้ว' : 'กำลังเรียน'}</span>
+                <span class="muted text-xs">${modeLabel}</span>
+              </div>
+              <div class="cost-lesson-meta">
+                <span>👩‍🏫 ${l.teacherName}</span>
+                <span>⏱️ ${durTxt}</span>
+                ${l.starsEarned ? `<span>⭐ ${l.starsEarned} ดาว</span>` : ''}
+                <span>${tokPart}</span>
+              </div>
+              ${l.summary ? `<div class="cost-lesson-summary">${l.summary}</div>` : ''}
+            </div>
+            <div class="cost-amount-box ${l.hasExactMeter ? '' : 'zero'}">
+              <div class="cost-amount-val">${costMain}</div>
+              <div class="cost-amount-sub">${costSub}</div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    } catch (e) {
+      const listEl = document.getElementById('cost-lessons-list');
+      if (listEl) listEl.innerHTML = `<div class="err-msg">โหลดข้อมูลค่าใช้จ่ายไม่สำเร็จ: ${e.message}</div>`;
+    }
   }
 
   async function loadMomentsTab() {

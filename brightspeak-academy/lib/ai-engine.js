@@ -599,6 +599,200 @@ function getBenchmarkSummary(conn = getDb()) {
   };
 }
 
+/**
+ * Aggregates exact API cost, tokens, turns & live duration per booking_id in a single fast SQL query.
+ */
+function getBookingCostMap(bookingIds = [], conn = getDb()) {
+  const map = new Map();
+  const ids = [...new Set((bookingIds || []).filter(Boolean))];
+  if (!ids.length) return map;
+
+  const placeholders = ids.map(() => '?').join(',');
+  const rows = conn.prepare(`
+    SELECT
+      booking_id,
+      COUNT(*) AS session_count,
+      COALESCE(SUM(turns_count), COUNT(*)) AS turns_count,
+      COALESCE(SUM(input_tokens), 0) AS input_tokens,
+      COALESCE(SUM(output_tokens), 0) AS output_tokens,
+      COALESCE(SUM(cached_tokens), 0) AS cached_tokens,
+      ROUND(COALESCE(SUM(cost_thb), 0), 4) AS cost_thb,
+      ROUND(COALESCE(SUM(duration_sec), 0), 1) AS duration_sec,
+      MAX(engine_mode) AS engine_mode,
+      MAX(brain_provider) AS brain_provider,
+      GROUP_CONCAT(token_details_json, '|||') AS details_concat
+    FROM telemetry_logs
+    WHERE booking_id IN (${placeholders})
+    GROUP BY booking_id
+  `).all(...ids);
+
+  for (const r of rows) {
+    let peakCtx = 0;
+    let compEnabled = false;
+    if (r.details_concat) {
+      for (const part of String(r.details_concat).split('|||')) {
+        try {
+          const d = JSON.parse(part);
+          if (Number(d.peakContextTokens) > peakCtx) peakCtx = Number(d.peakContextTokens);
+          if (d.compressionEnabled) compEnabled = true;
+        } catch (_) {}
+      }
+    }
+    const inTok = Number(r.input_tokens) || 0;
+    const outTok = Number(r.output_tokens) || 0;
+    const costThb = Number(r.cost_thb) || 0;
+    map.set(r.booking_id, {
+      sessionCount: Number(r.session_count) || 0,
+      turnsCount: Number(r.turns_count) || 0,
+      inputTokens: inTok,
+      outputTokens: outTok,
+      cachedTokens: Number(r.cached_tokens) || 0,
+      totalTokens: inTok + outTok,
+      costThb,
+      durationSec: Number(r.duration_sec) || 0,
+      peakContextTokens: peakCtx,
+      compressionEnabled: compEnabled,
+      engineMode: r.engine_mode || '',
+      brainProvider: r.brain_provider || '',
+      hasExactMeter: costThb > 0 || inTok > 0 || outTok > 0
+    });
+  }
+  return map;
+}
+
+/**
+ * Returns a clean per-lesson API cost ledger (each class = 1 row) + summary KPIs for Parent / Super Admin!
+ */
+function getLessonCostLedger({ familyId = null, studentId = null, month = null, limit = 120 } = {}, conn = getDb()) {
+  const where = ["b.status IN ('completed', 'in_progress')"];
+  const params = [];
+  if (familyId) {
+    where.push('b.family_id = ?');
+    params.push(familyId);
+  }
+  if (studentId) {
+    where.push('b.student_id = ?');
+    params.push(studentId);
+  }
+  if (month && /^\d{4}-\d{2}$/.test(month)) {
+    where.push("COALESCE(b.started_at, b.scheduled_start_iso) LIKE ?");
+    params.push(`${month}%`);
+  }
+
+  const rows = conn.prepare(`
+    SELECT
+      b.id, b.student_id, b.family_id, b.teacher_id, b.status,
+      b.scheduled_start_iso, b.started_at, b.completed_at, b.duration_min,
+      b.stars_earned, b.summary,
+      s.nickname AS student_nickname, s.avatar_emoji AS student_emoji
+    FROM bookings b
+    JOIN students s ON s.id = b.student_id
+    WHERE ${where.join(' AND ')}
+    ORDER BY COALESCE(b.started_at, b.scheduled_start_iso) DESC
+    LIMIT ?
+  `).all(...params, Math.max(1, Math.min(300, Number(limit) || 120)));
+
+  const costMap = getBookingCostMap(rows.map((r) => r.id), conn);
+  const nowBkk = new Date(Date.now() + 7 * 3600 * 1000);
+  const todayBkkPrefix = `${nowBkk.getUTCFullYear()}-${String(nowBkk.getUTCMonth() + 1).padStart(2, '0')}-${String(nowBkk.getUTCDate()).padStart(2, '0')}`;
+  const activeMonth = (month && /^\d{4}-\d{2}$/.test(month)) ? month : todayBkkPrefix.slice(0, 7);
+
+  let totalCostThb = 0;
+  let monthCostThb = 0;
+  let todayCostThb = 0;
+  let monthTokens = 0;
+  let monthDurationSec = 0;
+  let classesWithCost = 0;
+  let meteredTotalCost = 0;
+
+  const lessons = rows.map((r) => {
+    const c = costMap.get(r.id) || {
+      sessionCount: 0, turnsCount: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0,
+      totalTokens: 0, costThb: 0, durationSec: 0, peakContextTokens: 0, compressionEnabled: false,
+      engineMode: '', brainProvider: '', hasExactMeter: false
+    };
+    const teacher = r.teacher_id ? getTeacher(r.teacher_id) : null;
+    let actualSec = c.durationSec;
+    if (!actualSec && r.started_at && r.completed_at) {
+      const diff = (Date.parse(r.completed_at) - Date.parse(r.started_at)) / 1000;
+      if (Number.isFinite(diff) && diff > 0 && diff < 7200) actualSec = Math.round(diff);
+    }
+
+    const refIso = r.started_at || r.scheduled_start_iso || '';
+    let refBkkDay = '';
+    if (refIso) {
+      const ms = Date.parse(refIso);
+      if (Number.isFinite(ms)) {
+        const d = new Date(ms + 7 * 3600 * 1000);
+        refBkkDay = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+      }
+    }
+
+    totalCostThb += c.costThb;
+    if (refBkkDay.startsWith(activeMonth)) {
+      monthCostThb += c.costThb;
+      monthTokens += c.totalTokens;
+      monthDurationSec += actualSec;
+    }
+    if (refBkkDay === todayBkkPrefix) {
+      todayCostThb += c.costThb;
+    }
+    if (c.hasExactMeter) {
+      classesWithCost += 1;
+      meteredTotalCost += c.costThb;
+    }
+
+    return {
+      bookingId: r.id,
+      studentId: r.student_id,
+      studentNickname: r.student_nickname,
+      studentEmoji: r.student_emoji || '🧒',
+      teacherId: r.teacher_id,
+      teacherName: teacher ? teacher.name : 'AI Tutor',
+      status: r.status,
+      scheduledStartIso: r.scheduled_start_iso,
+      startedAt: r.started_at,
+      completedAt: r.completed_at,
+      durationMin: r.duration_min,
+      actualDurationSec: Math.round(actualSec),
+      starsEarned: Number(r.stars_earned) || 0,
+      summary: r.summary || '',
+      costThb: Number(c.costThb.toFixed(4)),
+      inputTokens: c.inputTokens,
+      outputTokens: c.outputTokens,
+      cachedTokens: c.cachedTokens,
+      totalTokens: c.totalTokens,
+      turnsCount: c.turnsCount,
+      peakContextTokens: c.peakContextTokens,
+      compressionEnabled: c.compressionEnabled,
+      engineMode: c.engineMode,
+      brainProvider: c.brainProvider,
+      hasExactMeter: c.hasExactMeter
+    };
+  });
+
+  const settings = getAllSettings(conn);
+  const avgCostPerClassThb = classesWithCost > 0 ? (meteredTotalCost / classesWithCost) : 0;
+
+  return {
+    summary: {
+      month: activeMonth,
+      today: todayBkkPrefix,
+      monthCostThb: Number(monthCostThb.toFixed(2)),
+      todayCostThb: Number(todayCostThb.toFixed(2)),
+      totalCostThb: Number(totalCostThb.toFixed(2)),
+      classesCount: lessons.length,
+      classesWithCost,
+      avgCostPerClassThb: Number(avgCostPerClassThb.toFixed(2)),
+      monthTokens,
+      monthDurationSec: Math.round(monthDurationSec),
+      budgetCapThb: Number(settings.monthlyBudgetCapThb) || 0,
+      usdToThb: getUsdToThb()
+    },
+    lessons
+  };
+}
+
 module.exports = {
   getUsdToThb,
   calculateGeminiLiveCostThb,
@@ -610,5 +804,7 @@ module.exports = {
   synthesizeTeacherSpeech,
   createSimliSession,
   recordTelemetry,
-  getBenchmarkSummary
+  getBenchmarkSummary,
+  getBookingCostMap,
+  getLessonCostLedger
 };

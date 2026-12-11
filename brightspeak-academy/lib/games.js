@@ -776,8 +776,9 @@ function buildDailyLessonPlan(student, durationMin = 15, conn = null, availableV
     payload: hydrateGamePayload(g.id, student, conn)
   }));
 
-  // If a level-matched Video Factory lesson is ready, include Video Theater as a featured step!
-  const matchedVideo = (availableVideos || []).find((v) => v.status === 'ready' && level >= v.min_level && level <= v.max_level) || (availableVideos || []).find((v) => v.status === 'ready');
+  // Only include Video Theater if a video genuinely matches the student's effective curriculum level!
+  // (Prevents forcing Lv.1–4 space videos onto Starter Lv.0 beginners — Lv.0 gets a fun Starter Topic Song instead!)
+  const matchedVideo = (availableVideos || []).find((v) => v.status === 'ready' && level >= v.min_level && level <= v.max_level);
   if (matchedVideo) {
     steps.push({
       step: steps.length + 1,

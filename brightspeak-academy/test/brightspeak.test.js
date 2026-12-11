@@ -368,3 +368,99 @@ test('12. Admin Teaching Knobs, Starter Lv0 Lesson Plan & Anti-Cascade Guards', 
   const clsSrc = fs.readFileSync(path.join(__dirname, '..', 'public', 'classroom.js'), 'utf8');
   assert.ok(clsSrc.includes('advanceInProgress') && clsSrc.includes('lastStepChangedAt'), 'classroom.js must guard against rapid game cascade');
 });
+
+test('13. Per-Lesson Cost Ledger API, Zero-Empty-Board Balloon Guard & Anti-Hallucination Grounding', async () => {
+  const aiEngine = require('../lib/ai-engine');
+  const bookingMod = require('../lib/booking');
+  const memory = require('../lib/memory');
+  const games = require('../lib/games');
+  const conn = dbMod.openDb(path.join(tmpDir, 'test-v12.db'));
+  const stu = conn.prepare('SELECT * FROM students LIMIT 1').get();
+
+  // Create & complete a class with real Live telemetry
+  const bk = bookingMod.createBooking({
+    studentId: stu.id,
+    scheduledStartIso: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
+    durationMin: 15,
+    teacherId: 'arthur',
+    actorRole: 'superadmin'
+  }, conn);
+  conn.prepare("UPDATE bookings SET status = 'completed', started_at = ?, completed_at = ?, stars_earned = 12, summary = 'Practiced Two, Ball, Book' WHERE id = ?")
+    .run(new Date(Date.now() - 8 * 60 * 1000).toISOString(), new Date().toISOString(), bk.id);
+
+  aiEngine.recordTelemetry({
+    sessionKey: `live_${bk.id}_test1`,
+    bookingId: bk.id,
+    studentId: stu.id,
+    familyId: stu.family_id,
+    engineMode: 'gemini-live',
+    brainProvider: 'gemini-live:gemini-3.1-flash-live-preview',
+    ttsProvider: 'gemini-live-audio',
+    avatarProvider: 'smart-2d',
+    cameraMode: 'full-1fps',
+    turnsCount: 20,
+    inputTokens: 120000,
+    outputTokens: 3200,
+    cachedTokens: 40000,
+    tokenDetails: { compressionEnabled: true, peakContextTokens: 16200 },
+    costThb: 9.85,
+    durationSec: 365
+  }, conn);
+
+  // Verify getBookingCostMap & getLessonCostLedger
+  const costMap = aiEngine.getBookingCostMap([bk.id], conn);
+  const c = costMap.get(bk.id);
+  assert.ok(c && c.hasExactMeter, 'booking cost map must find exact metered session');
+  assert.strictEqual(Number(c.costThb.toFixed(2)), 9.85);
+  assert.strictEqual(c.totalTokens, 123200);
+  assert.strictEqual(c.peakContextTokens, 16200);
+
+  const ledger = aiEngine.getLessonCostLedger({ familyId: stu.family_id }, conn);
+  assert.ok(ledger.lessons.length >= 1, 'ledger must list completed classes');
+  assert.strictEqual(ledger.lessons[0].bookingId, bk.id);
+  assert.strictEqual(Number(ledger.lessons[0].costThb.toFixed(2)), 9.85);
+  assert.ok(ledger.summary.monthCostThb >= 9.85);
+  assert.strictEqual(ledger.summary.avgCostPerClassThb, 9.85);
+
+  // Verify HTTP GET /api/costs/lessons returns per-lesson cost & /api/bookings includes apiCostThb
+  const srv = createServer(conn);
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const port = srv.address().port;
+  try {
+    const loginRes = await fetch(`http://127.0.0.1:${port}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: 'asri.utcc@gmail.com', password: '2569' })
+    });
+    const cookie = (loginRes.headers.get('set-cookie') || '').split(';')[0];
+    assert.ok(cookie, 'superadmin login must return session cookie');
+
+    const bkRes = await fetch(`http://127.0.0.1:${port}/api/bookings`, { headers: { cookie } });
+    const bkData = await bkRes.json();
+    const matchedBk = bkData.bookings.find((x) => x.id === bk.id);
+    assert.ok(matchedBk && matchedBk.hasExactMeter, '/api/bookings must attach hasExactMeter');
+    assert.strictEqual(Number(matchedBk.apiCostThb.toFixed(2)), 9.85);
+
+    const costRes = await fetch(`http://127.0.0.1:${port}/api/costs/lessons`, { headers: { cookie } });
+    const costData = await costRes.json();
+    assert.strictEqual(costRes.status, 200);
+    assert.ok(costData.ok && costData.lessons.some((l) => l.bookingId === bk.id && Math.abs(l.costThb - 9.85) < 0.01));
+  } finally {
+    await new Promise((r) => srv.close(r));
+  }
+
+  // Verify zero-hallucination grounding rules in system prompt & board state
+  const ctx = memory.getTeacherStudentContext(stu.id, 'arthur', conn);
+  const plan = games.buildDailyLessonPlan({ ...stu, placement_done: 1, level: 0 }, 15, conn);
+  const prompt = memory.buildClassroomSystemPrompt(ctx, { outfit_id: 'arthur-vest', scene_id: 'farm-meadow' }, plan, dbMod.getAllSettings(conn));
+  assert.ok(prompt.includes('ZERO-HALLUCINATION RULE'), 'system prompt must enforce zero-hallucination rule');
+  assert.ok(prompt.includes('TOOL-HONESTY RULE'), 'system prompt must enforce tool-honesty rule');
+
+  // Verify games-ui.js balloon-pop safety guards & classroom.js no-next-game-leak
+  const gamesUiSrc = fs.readFileSync(path.join(__dirname, '..', 'public', 'games-ui.js'), 'utf8');
+  assert.ok(gamesUiSrc.includes('allBalloonsPopped'), 'games-ui.js must auto-complete when all balloons popped');
+  assert.ok(gamesUiSrc.includes('session.roundLocked'), 'games-ui.js must prevent rapid double-tap race conditions');
+  assert.ok(gamesUiSrc.includes("if (session.gameId === 'balloon-pop') return;"), 'balloon-pop must not push post-pop retries');
+  const clsSrc = fs.readFileSync(path.join(__dirname, '..', 'public', 'classroom.js'), 'utf8');
+  assert.ok(clsSrc.includes("const next = snap.phase === 'completed' ? getNextStepInfo() : null;"), 'classroom.js must not leak next game name mid-game');
+});

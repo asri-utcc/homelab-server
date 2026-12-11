@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=11" />
+  <link rel="stylesheet" href="styles.css?v=12" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -133,12 +133,12 @@
         </div>
       </header>
 
-      <main class="lobby-grid">
-        <!-- Left Hero: VIP Pass + Next Booked Class -->
-        <div class="stack gap-md">
+      <main class="lobby-shell">
+        <!-- Band 1: VIP Pass + Next Class Hero (Balanced 2-col on iPad/PC, 1-col on mobile) -->
+        <div class="lobby-hero-row">
           <div class="vip-pass-card">
-            <div class="row between center">
-              <div>
+            <div class="row between center gap-sm">
+              <div class="flex-1" style="min-width:0">
                 <div class="vip-kicker" id="stu-plan-label">VIP 1-ON-1 INTERNATIONAL PASS</div>
                 <h2 id="stu-welcome">Welcome back!</h2>
                 <p id="stu-placement-note" class="vip-sub"></p>
@@ -148,39 +148,46 @@
             <div id="stu-quota-banner" class="quota-banner"></div>
           </div>
 
-          <!-- Next / Active Class Card -->
           <div class="card hero-class-card" id="next-class-box">
-            <h3>📞 คลาสเรียนถัดไปของคุณ (Your Next VIP Class)</h3>
-            <div id="next-class-content"></div>
-          </div>
-
-          <!-- Upcoming & History Bookings -->
-          <div class="card">
-            <div class="row between center mb-sm">
-              <h3>📅 ตารางเรียนทั้งหมด (My Schedule)</h3>
-              <button id="btn-refresh-stu" class="btn btn-ghost btn-sm">🔄 รีเฟรช</button>
+            <div class="row between center gap-xs">
+              <h3>📞 คลาสเรียนถัดไปของคุณ (Your Next VIP Class)</h3>
             </div>
-            <div id="stu-bookings-list" class="stack gap-xs"></div>
+            <div id="next-class-content"></div>
           </div>
         </div>
 
-        <!-- Right: Interactive Calendar Booking / Auto-Schedule / Meet the 5 Teachers -->
-        <div class="stack gap-md">
-          <div class="card">
-            <div class="row between center mb-sm">
-              <div>
-                <h3>🗓️ ปฏิทินจองคิว & สรุปวันเรียน (Monthly Calendar)</h3>
-                <p class="muted text-sm">แตะเลือกวันที่บนปฏิทินเพื่อเลือกเวลาจองได้ทันที พร้อมดูวันเรียน วันพัก และสถิติเรียนติดกันทั้งเดือน!</p>
-              </div>
-              <button id="btn-stu-autosched" class="btn btn-secondary btn-sm">✨ จัดตารางทั้งเดือน</button>
+        <!-- Band 2: FULL-WIDTH Interactive Monthly Calendar & Booking Studio (Spacious on iPad, PC & Mobile!) -->
+        <div class="card lobby-calendar-band">
+          <div class="row between center mb-sm gap-sm">
+            <div>
+              <h3>🗓️ ปฏิทินจองคิว & สรุปวันเรียน (Monthly Calendar)</h3>
+              <p class="muted text-sm">แตะเลือกวันที่บนปฏิทินเพื่อเลือกเวลาจองได้ทันที พร้อมดูวันเรียน วันพัก และสถิติเรียนติดกันทั้งเดือน</p>
             </div>
-            <div id="stu-calendar-root"></div>
-            <div id="stu-book-msg" class="info-msg mt-xs"></div>
+            <button id="btn-stu-autosched" class="btn btn-secondary btn-sm">✨ จัดตารางทั้งเดือน</button>
+          </div>
+          <div id="stu-calendar-root"></div>
+          <div id="stu-book-msg" class="info-msg mt-xs"></div>
+        </div>
+
+        <!-- Band 3: Recent Classes with Per-Lesson Cost + 5 VIP Teachers -->
+        <div class="lobby-bottom-row">
+          <div class="card">
+            <div class="row between center mb-sm gap-xs">
+              <div>
+                <h3>📅 ประวัติ & ตารางเรียน (My Schedule)</h3>
+                <div class="muted text-xs" id="stu-cost-summary-line">แสดงคลาสล่าสุดพร้อมค่าใช้จ่าย API ต่อคาบ</div>
+              </div>
+              <div class="row center gap-xs">
+                <span id="stu-month-cost-chip" class="cost-pill hidden">💰 เดือนนี้ ฿0.00</span>
+                <button id="btn-refresh-stu" class="btn btn-ghost btn-sm">🔄 รีเฟรช</button>
+              </div>
+            </div>
+            <div id="stu-bookings-list" class="stack gap-xs"></div>
           </div>
 
           <div class="card">
             <h3>👩‍🏫 คุณครู VIP ทั้ง 5 ท่าน (5 Unique Teachers & Outfits)</h3>
-            <p class="muted text-sm mb-sm">คุณครูแต่ละคนแยกตัวตนกันชัดเจน จำเรื่องที่คุยกับคุณได้ และเปลี่ยนชุดใหม่ทุกคาบ!</p>
+            <p class="muted text-sm mb-sm">คุณครูแต่ละคนแยกตัวตนกันชัดเจน จำเรื่องที่คุยกับคุณได้ และเปลี่ยนชุดใหม่ทุกคาบ</p>
             <div id="stu-teachers-roster" class="teacher-cards"></div>
           </div>
         </div>
@@ -313,6 +320,7 @@
           <span id="portal-family-code-pill" class="stat-pill"></span>
         </div>
         <div class="row center gap-sm">
+          <button type="button" id="portal-month-cost-pill" class="cost-top-pill" title="กดดูรายละเอียดค่าใช้จ่าย API รายคาบ">💰 เดือนนี้ ฿0.00</button>
           <span id="portal-user-name" class="muted"></span>
           <button id="btn-portal-logout" class="btn btn-ghost btn-sm">ออกจากระบบ</button>
         </div>
@@ -320,7 +328,8 @@
 
       <nav class="portal-nav" id="portal-nav">
         <button class="pnav-btn active" data-tab="kids">👧 เด็กๆ & ความจำครู</button>
-        <button class="pnav-btn" data-tab="schedule">📅 ตารางเรียน & Auto-Schedule</button>
+        <button class="pnav-btn" data-tab="schedule">📅 ตารางเรียน & ปฏิทิน</button>
+        <button class="pnav-btn" data-tab="costs">💰 ค่าใช้จ่ายรายคาบ</button>
         <button class="pnav-btn" data-tab="moments">🎬 คลิป Special Moments</button>
         <button class="pnav-btn hidden" data-tab="admin" id="pnav-admin">⚙️ Super Admin · AI Engine & ญาติ</button>
       </nav>
@@ -443,6 +452,59 @@
               </div>
               <div id="portal-bookings-list" class="stack gap-xs" style="max-height:360px;overflow-y:auto"></div>
             </div>
+          </div>
+        </div>
+
+        <!-- Tab: Per-Lesson API Costs (Easy 1-Click Cost Ledger!) -->
+        <div id="ptab-costs" class="ptab hidden">
+          <div class="card mb-md">
+            <div class="row between center gap-sm mb-sm" style="flex-wrap:wrap">
+              <div>
+                <h3>💰 สรุปค่าใช้จ่าย AI รายคาบเรียน (Per-Lesson API Cost)</h3>
+                <p class="muted text-sm">ดูค่าใช้จ่ายจริงของแต่ละบทเรียน/แต่ละคาบที่น้องเข้าเรียน พร้อมเวลาเรียนจริง โทเค็นที่ใช้ และโหมด AI</p>
+              </div>
+              <div class="row center gap-xs" style="flex-wrap:wrap">
+                <select id="cost-filter-student" class="inp inp-sm" style="width:auto;min-width:150px">
+                  <option value="">👧 นักเรียนทุกคน</option>
+                </select>
+                <select id="cost-filter-period" class="inp inp-sm" style="width:auto">
+                  <option value="month">📅 เดือนนี้</option>
+                  <option value="all">📜 ทั้งหมด</option>
+                </select>
+                <button type="button" id="btn-reload-costs" class="btn btn-ghost btn-sm">🔄 รีเฟรช</button>
+              </div>
+            </div>
+
+            <div class="cost-kpi-strip" id="cost-kpi-strip">
+              <div class="cost-kpi-card highlight">
+                <div class="cost-kpi-lbl">ยอดใช้จ่ายเดือนนี้</div>
+                <div class="cost-kpi-val" id="cost-kpi-month">฿0.00</div>
+                <div class="cost-kpi-sub" id="cost-kpi-budget">งบเดือนนี้: -</div>
+              </div>
+              <div class="cost-kpi-card">
+                <div class="cost-kpi-lbl">ค่าเฉลี่ยต่อคาบ (ที่มีมิเตอร์)</div>
+                <div class="cost-kpi-val" id="cost-kpi-avg">฿0.00</div>
+                <div class="cost-kpi-sub" id="cost-kpi-classes">0 คาบ</div>
+              </div>
+              <div class="cost-kpi-card">
+                <div class="cost-kpi-lbl">ค่าใช้จ่ายวันนี้</div>
+                <div class="cost-kpi-val" id="cost-kpi-today">฿0.00</div>
+                <div class="cost-kpi-sub" id="cost-kpi-fx">อัตราแลกเปลี่ยน: 34.50 ฿/$</div>
+              </div>
+              <div class="cost-kpi-card">
+                <div class="cost-kpi-lbl">โทเค็น & เวลาเรียนเดือนนี้</div>
+                <div class="cost-kpi-val" id="cost-kpi-tokens">0 tok</div>
+                <div class="cost-kpi-sub" id="cost-kpi-dur">เวลาเรียนสะสม: 0 นาที</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="row between center mb-sm">
+              <h4>🧾 รายละเอียดค่าใช้จ่ายแต่ละคาบ (เรียงจากล่าสุด)</h4>
+              <span class="muted text-xs" id="cost-ledger-count"></span>
+            </div>
+            <div id="cost-lessons-list" class="cost-ledger-list"></div>
           </div>
         </div>
 
@@ -683,10 +745,10 @@
   <div id="toast-root" class="toast-root"></div>
   <div id="confetti-root" class="confetti-root"></div>
 
-  <script src="avatar-rig.js?v=11"></script>
-  <script src="live-engine.js?v=11"></script>
-  <script src="games-ui.js?v=11"></script>
-  <script src="classroom.js?v=11"></script>
-  <script src="app.js?v=11"></script>
+  <script src="avatar-rig.js?v=12"></script>
+  <script src="live-engine.js?v=12"></script>
+  <script src="games-ui.js?v=12"></script>
+  <script src="classroom.js?v=12"></script>
+  <script src="app.js?v=12"></script>
 </body>
 </html>

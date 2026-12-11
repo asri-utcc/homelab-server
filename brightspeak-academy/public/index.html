@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=2" />
+  <link rel="stylesheet" href="styles.css?v=4" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -68,12 +68,13 @@
             </div>
             <div class="pin-dots" id="pin-dots"><span></span><span></span><span></span><span></span></div>
             <div class="pin-pad" id="pin-pad">
-              <button data-digit="1">1</button><button data-digit="2">2</button><button data-digit="3">3</button>
-              <button data-digit="4">4</button><button data-digit="5">5</button><button data-digit="6">6</button>
-              <button data-digit="7">7</button><button data-digit="8">8</button><button data-digit="9">9</button>
-              <button data-action="clear">ล้าง</button><button data-digit="0">0</button><button data-action="back">⌫</button>
+              <button type="button" data-digit="1">1</button><button type="button" data-digit="2">2</button><button type="button" data-digit="3">3</button>
+              <button type="button" data-digit="4">4</button><button type="button" data-digit="5">5</button><button type="button" data-digit="6">6</button>
+              <button type="button" data-digit="7">7</button><button type="button" data-digit="8">8</button><button type="button" data-digit="9">9</button>
+              <button type="button" data-action="clear">ล้าง</button><button type="button" data-digit="0">0</button><button type="button" data-action="back">⌫</button>
             </div>
-            <div id="pin-error" class="err-msg"></div>
+            <div id="pin-status" class="info-msg" style="text-align:center"></div>
+            <div id="pin-error" class="err-msg" style="text-align:center"></div>
           </div>
         </div>
 
@@ -215,9 +216,10 @@
         </div>
         <div class="row center gap-xs">
           <span id="cls-latency-hud" class="hud-pill" title="Live Engine Latency & Mode">⚡ Ready</span>
-          <button id="btn-cls-enlarge" class="btn btn-ghost btn-sm">🔍 ขยายจอครู</button>
-          <button id="btn-cls-moment" class="btn btn-ghost btn-sm" title="Capture 15s Special Moment Clip">🎬 บันทึกโมเมนต์</button>
-          <button id="btn-cls-end" class="btn btn-danger btn-sm">จบคาบเรียน</button>
+          <button id="btn-cls-f2f" class="btn btn-gold btn-sm" title="สลับโหมดคุยสดเต็มจอ 50/50 กับโหมดกระดานเกม">💬 คุยสดเต็มจอ</button>
+          <button id="btn-cls-camera-angle" class="btn btn-ghost btn-sm" title="สุ่มมุมกล้องครูใกล้-ไกล">🎥 มุมกล้องครู</button>
+          <button id="btn-cls-moment" class="btn btn-ghost btn-sm" title="Capture 15s Special Moment Clip">🎬 โมเมนต์</button>
+          <button id="btn-cls-end" class="btn btn-danger btn-sm">จบคาบ</button>
         </div>
       </header>
 
@@ -250,54 +252,69 @@
           </div>
         </div>
 
-        <!-- RIGHT / TOP: LARGE Live Teacher Video Call + Child PiP Camera -->
+        <!-- RIGHT / TOP: Balanced 50/50 Two-Way Live Video Call (Teacher + Child Side-by-Side / Stacked) -->
         <div class="teacher-pane" id="teacher-pane">
-          <div id="teacher-scene-bg" class="teacher-video-box">
-            <!-- Simli WebRTC video element (used when avatarProvider === 'simli') -->
-            <video id="simli-video" autoplay playsinline class="simli-video hidden"></video>
-            <audio id="simli-audio" autoplay></audio>
+          <div class="video-call-split" id="video-call-split">
+            <!-- TEACHER CAMERA TILE (~53%) -->
+            <div id="teacher-scene-bg" class="teacher-video-box">
+              <!-- Simli WebRTC video element (used when avatarProvider === 'simli' & key configured) -->
+              <video id="simli-video" autoplay playsinline class="simli-video hidden"></video>
+              <audio id="simli-audio" autoplay playsinline></audio>
 
-            <!-- Smart 2D Photorealistic Teacher Layer (5 teachers x 3 outfits x 8 scenes!) -->
-            <div id="smart-2d-stage" class="smart-2d-stage">
-              <img id="teacher-portrait-img" class="teacher-portrait" alt="VIP Teacher" />
-              <div id="teacher-mouth-glow" class="mouth-glow"></div>
-              <div id="teacher-sticker" class="teacher-sticker hidden">🌟</div>
-            </div>
-
-            <!-- Teacher Nameplate & Live Badges -->
-            <div class="teacher-overlay-top">
-              <div class="teacher-nameplate">
-                <b id="cls-teacher-name">Teacher Maya</b>
-                <span id="cls-outfit-badge">Sky Blue Polo</span>
+              <!-- Real-time 60fps Photorealistic Lip-Sync & Blinking Face Canvas -->
+              <div id="smart-2d-stage" class="smart-2d-stage">
+                <canvas id="teacher-face-canvas" class="teacher-face-canvas"></canvas>
+                <img id="teacher-portrait-img" class="teacher-portrait hidden" alt="VIP Teacher" />
+                <div id="teacher-mouth-glow" class="mouth-glow"></div>
+                <div id="teacher-sticker" class="teacher-sticker hidden">🌟</div>
               </div>
-              <div class="engine-badge" id="cls-engine-badge">Gateway Hydrogen</div>
+
+              <!-- iPad Safari Audio Unlock Overlay (shown ONLY if browser ever suspends AudioContext) -->
+              <button id="audio-unlock-banner" type="button" class="audio-unlock-banner hidden">
+                🔊 แตะตรงนี้เพื่อเปิดเสียงคุณครู (Tap for Teacher Voice)
+              </button>
+
+              <!-- Teacher Nameplate & Live Engine Badge -->
+              <div class="teacher-overlay-top">
+                <div class="teacher-nameplate">
+                  <b id="cls-teacher-name">Teacher Maya</b>
+                  <span id="cls-outfit-badge">Sky Blue Polo</span>
+                </div>
+                <div class="engine-badge" id="cls-engine-badge">Gemini Live</div>
+              </div>
+
+              <!-- Compact Live Subtitle Bubble -->
+              <div class="teacher-speech-bubble" id="cls-speech-bubble">
+                <div id="cls-speech-text">กำลังเชื่อมต่อคุณครู...</div>
+              </div>
             </div>
 
-            <!-- Live Subtitle Bubble -->
-            <div class="teacher-speech-bubble" id="cls-speech-bubble">
-              <div id="cls-speech-text">Connecting to your teacher...</div>
-            </div>
-
-            <!-- Child PiP Webcam (Local Mirror / Snapshot / 1fps Live Vision) -->
-            <div class="child-pip" id="child-pip">
+            <!-- CHILD CAMERA TILE (~47% — Equal-feel 2-way video call!) -->
+            <div class="child-cam-tile" id="child-pip">
               <video id="child-webcam" autoplay playsinline muted></video>
-              <div class="pip-badge" id="pip-vision-badge">📷 Mirror</div>
-              <div class="pip-rec-dot hidden" id="pip-rec-dot">● REC</div>
+              <div class="child-cam-top">
+                <span class="child-name-pill" id="cls-child-cam-name">🧒 Student</span>
+                <div class="row center gap-xs">
+                  <span class="pip-badge" id="pip-vision-badge">👁️ AI Live</span>
+                  <span class="pip-rec-dot hidden" id="pip-rec-dot">● REC</span>
+                </div>
+              </div>
+              <div class="child-speech-pill hidden" id="child-speech-pill"></div>
             </div>
           </div>
 
-          <!-- Voice Controls & Quick Reply Fallback -->
+          <!-- Voice Controls & Quick Reply -->
           <div class="voice-controls">
-            <button id="btn-mic-toggle" class="mic-btn">
+            <button id="btn-mic-toggle" type="button" class="mic-btn">
               <span class="mic-icon">🎤</span>
-              <span id="mic-status-text">Tap to Speak</span>
+              <span id="mic-status-text">กำลังเปิดไมค์คุยสด...</span>
             </button>
             <div class="voice-wave" id="voice-wave">
               <span></span><span></span><span></span><span></span><span></span>
             </div>
             <form id="form-quick-chat" class="quick-chat-form" autocomplete="off">
-              <input id="inp-quick-chat" type="text" placeholder="Type in English (or speak via mic)..." autocomplete="off" data-lpignore="true" class="inp inp-sm" />
-              <button type="submit" class="btn btn-primary btn-sm">Send</button>
+              <input id="inp-quick-chat" type="text" placeholder="พูดไทยหรืออังกฤษใส่ไมค์ได้เลย (หรือพิมพ์ตรงนี้)..." autocomplete="off" data-lpignore="true" class="inp inp-sm" />
+              <button type="submit" class="btn btn-primary btn-sm">ส่ง</button>
             </form>
           </div>
         </div>
@@ -484,7 +501,7 @@
                     <select id="adm-engine-mode" class="inp">
                       <option value="gateway-hydrogen">โหมด 1: Homelab Gateway (gemini-hydrogen · 0 ฿)</option>
                       <option value="gemini-direct">โหมด 2: Direct Gemini 2.5 Flash (+ Snapshot Vision)</option>
-                      <option value="gemini-live">โหมด 3: Direct Gemini Live API (เรียลไทม์ + กล้อง 1fps)</option>
+                      <option value="gemini-live">โหมด 3: Gemini Live 3.1 (คุยสดเรียลไทม์ ไทย+อังกฤษ + กล้อง 1fps)</option>
                     </select>
                   </label>
                   <label class="lbl">เสียงครู (TTS Provider)
@@ -498,7 +515,7 @@
                 <div class="grid-2 gap-sm">
                   <label class="lbl">หน้าครูวิดีโอคอล (Avatar)
                     <select id="adm-avatar-provider" class="inp">
-                      <option value="smart-2d">Smart 2D Portrait (ฟรี · ครบ 15 ชุด × 8 ฉาก)</option>
+                      <option value="smart-2d">Smart 2D Lip-Sync Face Rig (ฟรี · ปากขยับ+กะพริบตา 60fps ครบ 15 ชุด)</option>
                       <option value="simli">Simli Real-time WebRTC Lip-Sync</option>
                       <option value="heygen-slot">HeyGen LiveAvatar (ช่องอัปเกรด)</option>
                     </select>
@@ -624,8 +641,10 @@
   <div id="toast-root" class="toast-root"></div>
   <div id="confetti-root" class="confetti-root"></div>
 
-  <script src="games-ui.js?v=3"></script>
-  <script src="classroom.js?v=3"></script>
-  <script src="app.js?v=3"></script>
+  <script src="avatar-rig.js?v=5"></script>
+  <script src="live-engine.js?v=4"></script>
+  <script src="games-ui.js?v=4"></script>
+  <script src="classroom.js?v=4"></script>
+  <script src="app.js?v=4"></script>
 </body>
 </html>

@@ -85,8 +85,8 @@ h1, h2, h3, h4, p { margin: 0; }
 .pin-dots { display: flex; justify-content: center; gap: 14px; margin: 14px 0 18px; }
 .pin-dots span { width: 18px; height: 18px; border-radius: 50%; border: 2px solid #94a3b8; background: transparent; }
 .pin-dots span.filled { background: #4f46e5; border-color: #4f46e5; transform: scale(1.1); }
-.pin-pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; max-width: 280px; margin: 0 auto 12px; }
-.pin-pad button { padding: 15px; border-radius: 14px; border: 2px solid #e2e8f0; background: #f8fafc; font-size: 1.25rem; font-weight: 700; font-family: inherit; cursor: pointer; }
+.pin-pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; max-width: 280px; margin: 0 auto 12px; touch-action: manipulation; }
+.pin-pad button { padding: 15px; border-radius: 14px; border: 2px solid #e2e8f0; background: #f8fafc; font-size: 1.25rem; font-weight: 700; font-family: inherit; cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
 .pin-pad button:active { background: #e0e7ff; transform: scale(0.95); }
 
 /* Top Bar & Lobby */
@@ -130,8 +130,10 @@ h1, h2, h3, h4, p { margin: 0; }
 .cls-pill.gold { background: rgba(245, 158, 11, 0.25); color: #fde68a; }
 .hud-pill { background: rgba(16, 185, 129, 0.2); border: 1px solid rgba(52, 211, 153, 0.45); color: #a7f3d0; padding: 3px 9px; border-radius: 999px; font-size: 0.76rem; font-weight: 600; }
 
-.cls-stage { flex: 1; display: grid; grid-template-columns: 1.18fr 1fr; gap: 12px; padding: 12px; min-height: 0; overflow: hidden; }
-.cls-stage.teacher-enlarged { grid-template-columns: 0.65fr 1.55fr; }
+.cls-stage { flex: 1; display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 12px; padding: 10px 12px; min-height: 0; overflow: hidden; }
+.cls-stage.face-to-face { grid-template-columns: 1fr; }
+.cls-stage.face-to-face .board-pane { display: none; }
+.cls-stage.face-to-face .video-call-split { grid-template-columns: 1.08fr 1fr; grid-template-rows: 1fr; }
 
 /* Board Pane */
 .board-pane { background: #fff; border-radius: 22px; display: flex; flex-direction: column; min-height: 0; overflow: hidden; box-shadow: 0 12px 30px rgba(0,0,0,0.3); }
@@ -146,32 +148,40 @@ h1, h2, h3, h4, p { margin: 0; }
 .board-footer { display: flex; justify-content: space-between; align-items: center; padding: 8px 14px; background: #f8fafc; border-top: 1px solid #e2e8f0; gap: 8px; }
 .adaptive-pill { background: #ede9fe; color: #5b21b6; font-weight: 700; font-size: 0.82rem; padding: 4px 10px; border-radius: 999px; }
 
-/* Teacher Large Video Call Pane */
-.teacher-pane { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
-.teacher-video-box { flex: 1; position: relative; border-radius: 22px; overflow: hidden; background: linear-gradient(135deg, #1e293b, #312e81); box-shadow: 0 14px 36px rgba(0,0,0,0.45); min-height: 0; background-size: cover; background-position: center; }
-.simli-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 2; }
+/* Balanced 50/50 Two-Way Video Call Pane (Teacher + Child Equal-Feel Split!) */
+.teacher-pane { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.video-call-split { flex: 1; display: grid; grid-template-columns: 1fr; grid-template-rows: 1.12fr 1fr; gap: 8px; min-height: 0; }
+.teacher-video-box { position: relative; border-radius: 20px; overflow: hidden; background: linear-gradient(135deg, #1e293b, #312e81); box-shadow: 0 12px 28px rgba(0,0,0,0.45); min-height: 0; background-size: cover; background-position: center; border: 2px solid rgba(255,255,255,0.12); }
+.simli-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 3; }
 .smart-2d-stage { position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: center; overflow: hidden; }
+.teacher-face-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; z-index: 2; }
 .teacher-portrait { height: 96%; max-width: 100%; object-fit: contain; object-position: bottom center; transition: transform 0.14s ease-out; filter: drop-shadow(0 12px 24px rgba(0,0,0,0.45)); }
-.teacher-portrait.speaking { animation: breatheSpeak 0.45s ease-in-out infinite alternate; }
-@keyframes breatheSpeak { from { transform: scale(1) translateY(0); } to { transform: scale(1.022) translateY(-3px); } }
-.mouth-glow { position: absolute; bottom: 0; left: 0; right: 0; height: 6px; background: linear-gradient(90deg, #38bdf8, #fbbf24, #f472b6); transform: scaleX(0); transition: transform 0.08s; }
-.teacher-sticker { position: absolute; top: 18%; right: 12%; font-size: 3.4rem; animation: popIn 0.4s cubic-bezier(.17,.89,.32,1.28); z-index: 5; filter: drop-shadow(0 6px 12px rgba(0,0,0,0.35)); }
+.mouth-glow { position: absolute; bottom: 0; left: 0; right: 0; height: 4px; background: linear-gradient(90deg, #38bdf8, #fbbf24, #f472b6); transform: scaleX(0); transition: transform 0.08s; z-index: 4; }
+.teacher-sticker { position: absolute; top: 18%; right: 8%; font-size: 2.8rem; animation: popIn 0.4s cubic-bezier(.17,.89,.32,1.28); z-index: 5; filter: drop-shadow(0 6px 12px rgba(0,0,0,0.35)); }
 @keyframes popIn { 0% { transform: scale(0.2) rotate(-18deg); opacity: 0; } 100% { transform: scale(1) rotate(0); opacity: 1; } }
 
-.teacher-overlay-top { position: absolute; top: 10px; left: 10px; right: 10px; display: flex; justify-content: space-between; align-items: flex-start; z-index: 6; pointer-events: none; }
-.teacher-nameplate { background: rgba(15, 23, 42, 0.72); backdrop-filter: blur(8px); color: #fff; padding: 6px 12px; border-radius: 12px; display: flex; flex-direction: column; font-size: 0.86rem; }
-.teacher-nameplate span { font-size: 0.74rem; color: #fde68a; }
-.engine-badge { background: rgba(79, 70, 229, 0.82); color: #fff; font-size: 0.74rem; font-weight: 700; padding: 5px 10px; border-radius: 999px; }
+.audio-unlock-banner { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 12; background: linear-gradient(135deg, #f59e0b, #ef4444); color: #fff; border: 3px solid #fff; border-radius: 999px; padding: 12px 20px; font-family: inherit; font-weight: 800; font-size: 0.96rem; cursor: pointer; box-shadow: 0 12px 32px rgba(0,0,0,0.55); animation: pulse 1.3s infinite; }
 
-.teacher-speech-bubble { position: absolute; left: 12px; right: 146px; bottom: 12px; background: rgba(255,255,255,0.95); color: #0f172a; padding: 10px 14px; border-radius: 16px; font-size: 0.98rem; font-weight: 600; box-shadow: 0 8px 24px rgba(0,0,0,0.28); z-index: 6; line-height: 1.35; }
-.child-pip { position: absolute; right: 12px; bottom: 12px; width: 124px; height: 94px; border-radius: 14px; overflow: hidden; border: 2px solid rgba(255,255,255,0.85); background: #0f172a; z-index: 7; box-shadow: 0 8px 20px rgba(0,0,0,0.45); }
-.child-pip video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
-.pip-badge { position: absolute; bottom: 4px; left: 4px; background: rgba(0,0,0,0.65); color: #fff; font-size: 0.64rem; padding: 2px 6px; border-radius: 999px; }
-.pip-rec-dot { position: absolute; top: 4px; right: 4px; background: #ef4444; color: #fff; font-size: 0.62rem; font-weight: 700; padding: 2px 6px; border-radius: 999px; animation: pulse 1s infinite; }
+.teacher-overlay-top { position: absolute; top: 8px; left: 8px; right: 8px; display: flex; justify-content: space-between; align-items: flex-start; z-index: 6; pointer-events: none; gap: 6px; }
+.teacher-nameplate { background: rgba(15, 23, 42, 0.72); backdrop-filter: blur(8px); color: #fff; padding: 5px 10px; border-radius: 11px; display: flex; flex-direction: column; font-size: 0.82rem; }
+.teacher-nameplate span { font-size: 0.7rem; color: #fde68a; }
+.engine-badge { background: rgba(79, 70, 229, 0.85); color: #fff; font-size: 0.72rem; font-weight: 700; padding: 4px 9px; border-radius: 999px; white-space: nowrap; }
 
-.voice-controls { display: flex; align-items: center; gap: 8px; background: #1e293b; padding: 8px 10px; border-radius: 16px; }
-.mic-btn { background: linear-gradient(135deg, #10b981, #059669); color: #fff; border: none; border-radius: 14px; padding: 10px 14px; font-family: inherit; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
-.mic-btn.listening { background: linear-gradient(135deg, #ef4444, #f97316); animation: pulse 1.1s infinite; }
+.teacher-speech-bubble { position: absolute; left: 10px; right: 10px; bottom: 8px; background: rgba(15, 23, 42, 0.82); backdrop-filter: blur(8px); color: #fff; border: 1px solid rgba(255,255,255,0.18); padding: 8px 12px; border-radius: 14px; font-size: 0.92rem; font-weight: 600; box-shadow: 0 8px 20px rgba(0,0,0,0.3); z-index: 6; line-height: 1.35; max-height: 36%; overflow-y: auto; }
+
+/* Child Equal-Size Camera Tile */
+.child-cam-tile { position: relative; border-radius: 20px; overflow: hidden; background: linear-gradient(135deg, #0f172a, #1e293b); border: 2px solid rgba(56, 189, 248, 0.55); box-shadow: 0 10px 24px rgba(0,0,0,0.4); min-height: 0; }
+.child-cam-tile video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); display: block; }
+.child-cam-top { position: absolute; top: 8px; left: 8px; right: 8px; display: flex; justify-content: space-between; align-items: center; gap: 6px; z-index: 4; pointer-events: none; }
+.child-name-pill { background: rgba(15, 23, 42, 0.75); backdrop-filter: blur(6px); color: #fff; font-size: 0.78rem; font-weight: 700; padding: 4px 10px; border-radius: 999px; }
+.pip-badge { background: rgba(16, 185, 129, 0.85); color: #fff; font-size: 0.68rem; font-weight: 700; padding: 3px 8px; border-radius: 999px; }
+.pip-rec-dot { background: #ef4444; color: #fff; font-size: 0.66rem; font-weight: 700; padding: 3px 7px; border-radius: 999px; animation: pulse 1s infinite; }
+.child-speech-pill { position: absolute; left: 10px; right: 10px; bottom: 8px; background: rgba(16, 185, 129, 0.88); color: #fff; padding: 6px 11px; border-radius: 12px; font-size: 0.84rem; font-weight: 700; z-index: 5; line-height: 1.3; }
+
+.voice-controls { display: flex; align-items: center; gap: 8px; background: #1e293b; padding: 7px 10px; border-radius: 16px; }
+.mic-btn { background: linear-gradient(135deg, #10b981, #059669); color: #fff; border: none; border-radius: 14px; padding: 9px 13px; font-family: inherit; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 6px; white-space: nowrap; touch-action: manipulation; }
+.mic-btn.listening { background: linear-gradient(135deg, #10b981, #06b6d4); box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.35); }
+.mic-btn.muted { background: #475569; opacity: 0.9; }
 .voice-wave { display: flex; align-items: center; gap: 3px; height: 24px; }
 .voice-wave span { width: 4px; height: 6px; background: #38bdf8; border-radius: 4px; transition: height 0.08s; }
 .quick-chat-form { flex: 1; display: flex; gap: 6px; min-width: 0; }
@@ -247,17 +257,21 @@ h1, h2, h3, h4, p { margin: 0; }
 @media (max-width: 860px) {
   .lobby-grid, .grid-2, .grid-3 { grid-template-columns: 1fr; }
   .gate-tabs { grid-template-columns: 1fr; }
-  .cls-stage, .cls-stage.teacher-enlarged {
+  .cls-stage {
     grid-template-columns: 1fr;
-    grid-template-rows: 42% 58%;
+    grid-template-rows: 46% 54%;
     gap: 8px;
-    padding: 8px;
+    padding: 6px 8px;
   }
-  /* Put Teacher Video on TOP, Game Board on BOTTOM for comfortable thumb play on portrait phones! */
+  .cls-stage.face-to-face {
+    grid-template-rows: 1fr;
+  }
+  /* Side-by-side 50/50 Teacher + Child on top of mobile portrait! */
   .teacher-pane { order: -1; }
+  .video-call-split { grid-template-columns: 1.06fr 1fr; grid-template-rows: 1fr; gap: 6px; }
+  .cls-stage.face-to-face .video-call-split { grid-template-columns: 1fr; grid-template-rows: 1.08fr 1fr; }
   .board-pane { order: 1; }
-  .teacher-speech-bubble { right: 98px; font-size: 0.86rem; padding: 7px 10px; }
-  .child-pip { width: 84px; height: 64px; }
+  .teacher-speech-bubble { font-size: 0.78rem; padding: 6px 8px; }
   .choice-grid { grid-template-columns: 1fr; }
 }
 

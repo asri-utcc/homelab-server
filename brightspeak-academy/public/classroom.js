@@ -1,11 +1,12 @@
 'use strict';
 
 /**
- * BrightSpeak Live Classroom Engine:
- * - Pluggable Brain: Mode 1 (Homelab Gateway Hydrogen) | Mode 2 (Direct Gemini + Snapshot) | Mode 3 (Gemini Live WS + 1fps Video)
- * - Pluggable Avatar: Smart 2D (5 teachers x 3 outfits x 8 scenes + audio-reactive mouth glow) | Simli WebRTC
- * - Circular Ring Buffer Special Moment Recorder (15-25s clips uploaded to Parent Portal)
- * - Smart Auto-Listen + Push-to-Talk Voice UX
+ * BrightSpeak Live Classroom Engine v4:
+ * - True Full-Duplex Gemini Live 3.1 (native Thai+English voice, ~0.6s latency, live 16kHz mic + 1fps video + barge-in)
+ * - 100% iPadOS / iOS Safari Safe Web Audio playback (unlocked AudioContext -> AnalyserNode -> Lip-Sync)
+ * - 60fps Photorealistic Lip-Sync Face Rig (sub-pixel jaw/mouth animation, blinking, eye contact, randomized framing)
+ * - Full Simli WebRTC bridge when SIMLI_API_KEY + Face ID are configured
+ * - Balanced 50/50 Teacher + Child Video Call Split + Face-to-Face Warm-Up Fullscreen Mode
  */
 window.BrightSpeakClassroom = (function () {
   let ctx = null;
@@ -24,12 +25,12 @@ window.BrightSpeakClassroom = (function () {
   let ringChunks = [];
   let recognition = null;
   let isListening = false;
-  let liveWs = null;
-  let snapshotTimer = null;
-  let audioCtx = null;
-  let currentAudio = null;
   let busy = false;
   let onExitCb = null;
+  let lastTeacherSpeech = '';
+  let lastTeacherAudioB64 = null;
+  let lastTeacherAudioMime = null;
+  let childCaptionTimer = null;
 
   function apiBase() {
     return window.location.pathname.startsWith('/brightspeak') ? '/brightspeak' : '';
@@ -37,6 +38,8 @@ window.BrightSpeakClassroom = (function () {
 
   async function api(path, opts = {}) {
     const res = await fetch(`${apiBase()}${path}`, {
+      credentials: 'same-origin',
+      cache: 'no-store',
       headers: { 'content-type': 'application/json', ...(opts.headers || {}) },
       ...opts
     });
@@ -59,15 +62,34 @@ window.BrightSpeakClassroom = (function () {
   }
 
   function setTeacherSpeech(text, emotion = 'happy') {
+    if (!text) return;
+    lastTeacherSpeech = text;
     const el = document.getElementById('cls-speech-text');
     if (el) el.textContent = text;
+    if (window.BrightSpeakAvatar) window.BrightSpeakAvatar.setEmotion(emotion);
     const stickerMap = { excited: '🌟', teasing: '😜', strict_funny: '🤨', surprised: '😮', happy: '💖' };
     if (stickerMap[emotion]) showSticker(stickerMap[emotion]);
+  }
+
+  function setChildCaption(text) {
+    const pill = document.getElementById('child-speech-pill');
+    if (!pill) return;
+    if (!text) { pill.classList.add('hidden'); return; }
+    pill.textContent = `🧒 ${text}`;
+    pill.classList.remove('hidden');
+    clearTimeout(childCaptionTimer);
+    childCaptionTimer = setTimeout(() => pill.classList.add('hidden'), 5500);
   }
 
   function setLatencyHud(text) {
     const el = document.getElementById('cls-latency-hud');
     if (el) el.textContent = text;
+  }
+
+  function updateAudioUnlockBanner(state) {
+    const banner = document.getElementById('audio-unlock-banner');
+    if (!banner) return;
+    banner.classList.toggle('hidden', state === 'running');
   }
 
   function updateAdaptiveBadge() {
@@ -78,66 +100,8 @@ window.BrightSpeakClassroom = (function () {
     el.textContent = `Lv.${ctx.student.level} · ${trend} (${acc}%)`;
   }
 
-  // Play MP3/WAV from server & animate Teacher Portrait + Mouth Glow with live Audio Analyser!
-  async function playTeacherAudio(base64, mimeType, fallbackText) {
-    const portrait = document.getElementById('teacher-portrait-img');
-    const glow = document.getElementById('teacher-mouth-glow');
-    if (currentAudio) { try { currentAudio.pause(); } catch (_) {} }
-
-    if (base64 && mimeType) {
-      return new Promise((resolve) => {
-        const audio = new Audio(`data:${mimeType};base64,${base64}`);
-        currentAudio = audio;
-        let raf = null;
-        const stopAnim = () => {
-          if (raf) cancelAnimationFrame(raf);
-          if (portrait) portrait.classList.remove('speaking');
-          if (glow) glow.style.transform = 'scaleX(0)';
-          resolve();
-        };
-        try {
-          if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-          const src = audioCtx.createMediaElementSource(audio);
-          const analyser = audioCtx.createAnalyser();
-          analyser.fftSize = 64;
-          src.connect(analyser);
-          analyser.connect(audioCtx.destination);
-          const bins = new Uint8Array(analyser.frequencyBinCount);
-          const tick = () => {
-            if (audio.paused || audio.ended) return;
-            analyser.getByteFrequencyData(bins);
-            const avg = bins.reduce((a, b) => a + b, 0) / bins.length;
-            const scale = Math.min(1, avg / 90);
-            if (glow) glow.style.transform = `scaleX(${scale.toFixed(2)})`;
-            raf = requestAnimationFrame(tick);
-          };
-          audio.onplay = () => { if (portrait) portrait.classList.add('speaking'); tick(); };
-        } catch (_) {
-          audio.onplay = () => { if (portrait) portrait.classList.add('speaking'); };
-        }
-        audio.onended = stopAnim;
-        audio.onerror = stopAnim;
-        audio.play().catch(stopAnim);
-      });
-    }
-
-    // Instant Browser Speech Synthesis fallback (0ms)
-    if ('speechSynthesis' in window && fallbackText) {
-      return new Promise((resolve) => {
-        window.speechSynthesis.cancel();
-        const u = new SpeechSynthesisUtterance(fallbackText);
-        u.lang = 'en-US';
-        u.rate = ctx && ctx.student.level <= 2 ? 0.9 : 1.02;
-        if (portrait) portrait.classList.add('speaking');
-        u.onend = () => { if (portrait) portrait.classList.remove('speaking'); resolve(); };
-        u.onerror = () => { if (portrait) portrait.classList.remove('speaking'); resolve(); };
-        window.speechSynthesis.speak(u);
-      });
-    }
-  }
-
-  // Capture JPEG snapshot from child's webcam (used by Mode 2 Snapshot Vision & Mode 3 1fps Video)
-  function captureWebcamFrame(quality = 0.55) {
+  // Capture JPEG snapshot from child's webcam (used by Gemini Live 1fps & Snapshot Vision)
+  function captureWebcamFrame(quality = 0.5) {
     const vid = document.getElementById('child-webcam');
     if (!vid || !vid.videoWidth) return null;
     const c = document.createElement('canvas');
@@ -148,35 +112,49 @@ window.BrightSpeakClassroom = (function () {
     return c.toDataURL('image/jpeg', quality);
   }
 
-  // Start child webcam + Circular Ring Buffer Recorder (keeps rolling 20s in RAM)
+  // Start child webcam + echo-cancelled mic + Circular Ring Buffer Recorder
   async function startChildCamera() {
     const vid = document.getElementById('child-webcam');
     const badge = document.getElementById('pip-vision-badge');
     const recDot = document.getElementById('pip-rec-dot');
-    const mode = (ctx && ctx.engineConfig && ctx.engineConfig.cameraMode) || 'local';
+    const mode = (ctx && ctx.engineConfig && ctx.engineConfig.cameraMode) || 'full-1fps';
     if (badge) {
-      badge.textContent = mode === 'full-1fps' ? '👁️ AI 1fps' : mode === 'snapshot' ? '📸 AI Snap' : '📷 Mirror';
+      badge.textContent = mode === 'full-1fps' ? '👁️ AI Live 1fps' : mode === 'snapshot' ? '📸 AI Snap' : '📷 Mirror';
     }
     try {
-      localStream = await navigator.mediaDevices.getUserMedia({ video: { width: 320, height: 240, facingMode: 'user' }, audio: true });
-      if (vid) vid.srcObject = localStream;
+      localStream = await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: 480 }, height: { ideal: 360 }, facingMode: 'user' },
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true
+        }
+      });
+      if (vid) {
+        vid.srcObject = localStream;
+        vid.play().catch(() => {});
+      }
 
-      // Rolling 20-second ring buffer for Special Moments (if enabled for this family)
+      // Rolling 20-second ring buffer for Special Moments (if enabled & supported by browser)
       if (ctx.momentsEnabled && typeof MediaRecorder !== 'undefined') {
-        const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus') ? 'video/webm;codecs=vp8,opus' : 'video/webm';
-        ringRecorder = new MediaRecorder(localStream, { mimeType: mime, videoBitsPerSecond: 350000 });
-        ringChunks = [];
-        ringRecorder.ondataavailable = (ev) => {
-          if (ev.data && ev.data.size > 0) {
-            ringChunks.push(ev.data);
-            if (ringChunks.length > 10) ringChunks.shift(); // 10 chunks x 2s = rolling 20s!
-          }
-        };
-        ringRecorder.start(2000);
-        if (recDot) recDot.classList.remove('hidden');
+        try {
+          const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus')
+            ? 'video/webm;codecs=vp8,opus'
+            : MediaRecorder.isTypeSupported('video/mp4') ? 'video/mp4' : 'video/webm';
+          ringRecorder = new MediaRecorder(localStream, { mimeType: mime, videoBitsPerSecond: 350000 });
+          ringChunks = [];
+          ringRecorder.ondataavailable = (ev) => {
+            if (ev.data && ev.data.size > 0) {
+              ringChunks.push(ev.data);
+              if (ringChunks.length > 10) ringChunks.shift();
+            }
+          };
+          ringRecorder.start(2000);
+          if (recDot) recDot.classList.remove('hidden');
+        } catch (_) { /* Safari MediaRecorder codec fallback */ }
       }
     } catch (_) {
-      if (badge) badge.textContent = '📷 No Cam';
+      if (badge) badge.textContent = '📷 ไม่พบกล้อง/ไมค์';
     }
   }
 
@@ -184,7 +162,8 @@ window.BrightSpeakClassroom = (function () {
     if (!ctx || !ctx.momentsEnabled) return toast('ปิดการอัดคลิป Special Moments ไว้สำหรับบ้านนี้ค่ะ');
     if (!ringChunks.length) return toast('กำลังเก็บบัฟเฟอร์กล้อง (รอสัก 4 วินาทีแล้วลองใหม่ค่ะ)');
     try {
-      const blob = new Blob(ringChunks.slice(-9), { type: 'video/webm' });
+      const mime = (ringRecorder && ringRecorder.mimeType) || 'video/webm';
+      const blob = new Blob(ringChunks.slice(-9), { type: mime });
       const b64 = await new Promise((resolve) => {
         const r = new FileReader();
         r.onloadend = () => resolve(String(r.result || ''));
@@ -199,7 +178,7 @@ window.BrightSpeakClassroom = (function () {
           tag,
           caption,
           videoBase64: b64,
-          mimeType: 'video/webm',
+          mimeType: mime,
           durationSec: ringChunks.length * 2
         })
       });
@@ -209,12 +188,22 @@ window.BrightSpeakClassroom = (function () {
     }
   }
 
-  // Send a turn to the backend (Mode 1 Gateway Hydrogen OR Mode 2 Direct Gemini + Snapshot)
+  // Send a turn: uses REAL Gemini Live WebSocket (~0.6s) when connected, else fast HTTP Direct/Gateway!
   async function sendTurn(userMessage, includeSnapshot = false) {
-    if (!ctx || busy) return;
+    if (!ctx) return;
+
+    // Path 1: True Gemini Live WebSocket is active -> send cue directly (~0.6s native Thai+English audio!)
+    if (window.BrightSpeakLive && window.BrightSpeakLive.isLiveConnected()) {
+      history.push({ role: 'user', content: userMessage });
+      window.BrightSpeakLive.sendTextCue(userMessage);
+      return;
+    }
+
+    // Path 2: HTTP Brain + TTS Mode (Gateway Hydrogen / Direct Gemini) with iPad-safe Web Audio playback!
+    if (busy) return;
     busy = true;
     const mode = ctx.engineConfig.engineMode;
-    setLatencyHud(`⏳ ${mode}...`);
+    setLatencyHud(`⏳ กำลังคิด...`);
 
     try {
       const snap = (includeSnapshot || ctx.engineConfig.cameraMode === 'snapshot') ? captureWebcamFrame(0.5) : null;
@@ -236,14 +225,24 @@ window.BrightSpeakClassroom = (function () {
       if (res.classroomEvent && res.classroomEvent.type) {
         const evIcon = res.classroomEvent.type === 'friends_joined' ? '👯' : res.classroomEvent.type === 'stand_in' ? '😄' : '✨';
         showSticker(evIcon);
-        toast(`${evIcon} ${res.classroomEvent.note || 'Teacher spotted a special guest and warmly welcomed everyone!'}`);
+        toast(`${evIcon} ${res.classroomEvent.note || 'Teacher spotted a special guest!'}`);
       }
 
       if (res.boardAction) handleBoardAction(res.boardAction);
-      await playTeacherAudio(res.audioBase64, res.mimeType, res.speech);
+
+      lastTeacherAudioB64 = res.audioBase64 || null;
+      lastTeacherAudioMime = res.mimeType || null;
+      if (window.BrightSpeakLive) {
+        await window.BrightSpeakLive.playEncodedAudio(
+          res.audioBase64,
+          res.mimeType,
+          res.speech,
+          ctx.student.level <= 2 ? 0.85 : 0.94
+        );
+      }
     } catch (e) {
       setLatencyHud('⚠️ Fallback');
-      setTeacherSpeech('Awesome try, superstar! Let us tap the next fun item on our board!', 'happy');
+      setTeacherSpeech('เก่งมากเลย! ลองกดเล่นอันต่อไปกันนะ! Let us try the next one!', 'happy');
       toast(`AI Turn note: ${e.message}`);
     } finally {
       busy = false;
@@ -273,9 +272,14 @@ window.BrightSpeakClassroom = (function () {
     }
   }
 
-  // On-demand switcher to ANY of the 28 games, 13 songs, or Video Factory lessons with fresh non-repeating objects!
   async function jumpToMode(gameId, extra = {}) {
     if (!ctx) return;
+    // Exit face-to-face mode if user explicitly picked a board game
+    const stage = document.getElementById('cls-stage');
+    if (stage && stage.classList.contains('face-to-face')) {
+      stage.classList.remove('face-to-face');
+      updateF2fButton();
+    }
     try {
       const res = await api(`/api/classroom/${ctx.booking.id}/hydrate-game`, {
         method: 'POST',
@@ -300,64 +304,89 @@ window.BrightSpeakClassroom = (function () {
       stepIndex = ctx.lessonPlan.steps.length - 1;
       roundIndex = 0;
       renderCurrentGame();
-      sendTurn(`We just switched the board to ${label}! Introduce it excitedly in English and guide ${ctx.student.nickname}!`, false);
+      sendTurn(`We just opened "${label}" on the board! Briefly introduce it in 1-2 short warm sentences (mixing Thai and simple English) for ${ctx.student.nickname}.`, false);
     } catch (e) {
       toast(`สลับกิจกรรมไม่สำเร็จ: ${e.message}`);
     }
   }
 
-  // Mode 3: Gemini Live WebSocket (Native Audio + 1fps Video Stream)
+  function updateF2fButton() {
+    const stage = document.getElementById('cls-stage');
+    const btn = document.getElementById('btn-cls-f2f');
+    if (!stage || !btn) return;
+    const isF2f = stage.classList.contains('face-to-face');
+    btn.textContent = isF2f ? '🎮 เปิดกระดานเกม' : '💬 คุยสดเต็มจอ';
+  }
+
+  function updateMicButtonUI() {
+    const btn = document.getElementById('btn-mic-toggle');
+    const lbl = document.getElementById('mic-status-text');
+    if (!btn || !lbl) return;
+    const live = window.BrightSpeakLive && window.BrightSpeakLive.isLiveConnected();
+    if (live) {
+      const muted = window.BrightSpeakLive.isMicMuted();
+      btn.classList.toggle('listening', !muted);
+      btn.classList.toggle('muted', muted);
+      lbl.textContent = muted ? '🔇 ปิดไมค์อยู่ (แตะเปิด)' : '🎙️ ไมค์สดเปิดอยู่ (พูดได้เลย!)';
+      if (window.BrightSpeakAvatar) window.BrightSpeakAvatar.setListening(!muted);
+    } else {
+      btn.classList.toggle('listening', isListening);
+      btn.classList.remove('muted');
+      lbl.textContent = isListening ? '👂 กำลังฟัง...' : '🎤 แตะเพื่อพูด (ไทย/อังกฤษ)';
+      if (window.BrightSpeakAvatar) window.BrightSpeakAvatar.setListening(isListening);
+    }
+  }
+
+  // Connect true Gemini Live WebSocket (Models: gemini-3.1-flash-live-preview / 2.5 Native Audio)
   async function connectGeminiLiveIfEnabled() {
     if (!ctx || ctx.engineConfig.engineMode !== 'gemini-live') return false;
+    if (!window.BrightSpeakLive) return false;
     try {
+      setLatencyHud('🔌 เชื่อม Gemini Live...');
       const liveCfg = await api(`/api/classroom/${ctx.booking.id}/live-config`, { method: 'POST' });
       if (!liveCfg.ok || !liveCfg.wsUrl) return false;
-      liveWs = new WebSocket(liveCfg.wsUrl);
-      liveWs.onopen = () => {
-        setLatencyHud('⚡ Gemini Live Connected (1fps)');
-        liveWs.send(JSON.stringify({
-          setup: {
-            model: liveCfg.model,
-            generationConfig: {
-              responseModalities: ['AUDIO'],
-              speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: liveCfg.voiceName || 'Aoede' } } }
-            },
-            systemInstruction: { parts: [{ text: ctx.systemPrompt }] }
-          }
-        }));
-        // Stream 1fps JPEG video frames from child webcam if cameraMode === 'full-1fps'
-        if (ctx.engineConfig.cameraMode === 'full-1fps') {
-          snapshotTimer = setInterval(() => {
-            if (!liveWs || liveWs.readyState !== 1) return;
-            const frame = captureWebcamFrame(0.45);
-            if (!frame) return;
-            const data = frame.replace(/^data:image\/jpeg;base64,/, '');
-            liveWs.send(JSON.stringify({ realtimeInput: { mediaChunks: [{ mimeType: 'image/jpeg', data }] } }));
-          }, 1000);
+
+      const connected = await window.BrightSpeakLive.connect(liveCfg, {
+        mediaStream: localStream,
+        captureFrameFn: captureWebcamFrame,
+        cameraMode: ctx.engineConfig.cameraMode || 'full-1fps'
+      });
+      if (connected) {
+        document.getElementById('cls-engine-badge').textContent = '⚡ Gemini Live 3.1 (ไทย+EN)';
+        updateMicButtonUI();
+        return true;
+      }
+      setLatencyHud('⚠️ Live fallback → Direct');
+      return false;
+    } catch (e) {
+      setLatencyHud('⚠️ Live fallback → Direct');
+      return false;
+    }
+  }
+
+  // Try real Simli WebRTC if enabled & key configured in Super Admin
+  async function connectSimliIfEnabled() {
+    if (!ctx || ctx.engineConfig.avatarProvider !== 'simli') return false;
+    try {
+      const r = await api(`/api/classroom/${ctx.booking.id}/simli-token`, { method: 'POST' });
+      if (r.ok && r.sessionToken && window.BrightSpeakAvatar) {
+        const ok = await window.BrightSpeakAvatar.connectSimli(
+          r.sessionToken,
+          document.getElementById('simli-video'),
+          document.getElementById('simli-audio')
+        );
+        if (ok) {
+          toast('✨ เชื่อมต่อ Simli Real-Time Lip-Sync เรียบร้อย!');
+          return true;
         }
-      };
-      liveWs.onerror = () => {
-        setLatencyHud('⚠️ Live WS fallback → Direct');
-        liveWs = null;
-      };
-      return true;
+      }
+      // Stay silently on upgraded 60fps Photorealistic Lip-Sync Face Rig (no distracting error!)
+      return false;
     } catch (_) {
       return false;
     }
   }
 
-  // Try Simli WebRTC if enabled in Super Admin
-  async function connectSimliIfEnabled() {
-    if (!ctx || ctx.engineConfig.avatarProvider !== 'simli') return;
-    try {
-      const r = await api(`/api/classroom/${ctx.booking.id}/simli-token`, { method: 'POST' });
-      if (!r.ok) {
-        toast(`Simli fallback → Smart 2D (${r.hint || r.reason})`);
-      }
-    } catch (_) { /* stay on Smart 2D */ }
-  }
-
-  // Render active step's game on the left/bottom board
   function renderCurrentGame() {
     const steps = ctx.lessonPlan.steps || [];
     const step = steps[stepIndex] || steps[0];
@@ -382,6 +411,7 @@ window.BrightSpeakClassroom = (function () {
       round: roundIndex,
       payload: step.payload || gameDef,
       onEvent: (evt) => {
+        if (window.BrightSpeakLive) window.BrightSpeakLive.unlockAudio();
         if (!evt.noScore) {
           attemptCount += 1;
           if (evt.correct) {
@@ -401,22 +431,32 @@ window.BrightSpeakClassroom = (function () {
           updateAdaptiveBadge();
         }
         const prompt = evt.teacherCueText
-          ? `[Video Theater Auto-Pause in "${step.name}"] The video just paused for you to explain! Explain excitedly to ${ctx.student.nickname} in simple English based on this cue: "${evt.teacherCueText}"`
-          : `[Board Event in ${gameDef.name}] Child did ${evt.action}: chose "${evt.chosen}" (expected "${evt.expected}", correct=${evt.correct}). React playfully as ${ctx.teacher.name} and guide the next step!`;
+          ? `[Video Paused in "${step.name}"] Explain briefly in 1-2 short warm sentences (Thai + simple English) based on: "${evt.teacherCueText}"`
+          : `[Game "${gameDef.name}"] ${ctx.student.nickname} chose "${evt.chosen}" (expected "${evt.expected}", correct=${evt.correct}). React warmly in 1-2 short sentences (Thai + simple English)!`;
         sendTurn(prompt, evt.action === 'charades_act');
       }
     });
   }
 
-  // Setup Smart Auto-Listen / Speech Recognition
+  // Mic toggle: in Gemini Live mode -> mutes/unmutes continuous 16kHz live mic; in HTTP mode -> SpeechRecognition (Thai+English)
   function setupMic() {
     const btn = document.getElementById('btn-mic-toggle');
-    const lbl = document.getElementById('mic-status-text');
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 
     btn.onclick = () => {
+      if (window.BrightSpeakLive) window.BrightSpeakLive.unlockAudio();
+
+      // Mode A: Real-time Gemini Live continuous mic toggle!
+      if (window.BrightSpeakLive && window.BrightSpeakLive.isLiveConnected()) {
+        const nextMuted = !window.BrightSpeakLive.isMicMuted();
+        window.BrightSpeakLive.setMicMuted(nextMuted);
+        updateMicButtonUI();
+        return;
+      }
+
+      // Mode B: HTTP Turn SpeechRecognition fallback
       if (!SR) {
-        toast('เบราว์เซอร์นี้ไม่รองรับ SpeechRecognition — พิมพ์ตอบช่องข้างๆ หรือใช้ Chrome/Safari ได้เลยค่ะ');
+        toast('เบราว์เซอร์นี้ไม่รองรับ SpeechRecognition — พิมพ์ตอบช่องข้างๆ หรือสลับเป็นโหมด Gemini Live ได้เลยค่ะ');
         return;
       }
       if (isListening && recognition) {
@@ -424,23 +464,20 @@ window.BrightSpeakClassroom = (function () {
         return;
       }
       recognition = new SR();
-      recognition.lang = 'en-US';
+      // Thai recognition on iOS/Chrome also transcribes English words naturally!
+      recognition.lang = ctx && ctx.student.level <= 2 ? 'th-TH' : 'en-US';
       recognition.interimResults = false;
       recognition.maxAlternatives = 1;
-      recognition.onstart = () => {
-        isListening = true;
-        btn.classList.add('listening');
-        lbl.textContent = 'Listening... 👂';
-      };
+      recognition.onstart = () => { isListening = true; updateMicButtonUI(); };
       recognition.onresult = (e) => {
         const spoken = e.results[0] && e.results[0][0] ? e.results[0][0].transcript : '';
         if (spoken) {
-          toast(`🧒 You said: "${spoken}"`);
+          setChildCaption(spoken);
           sendTurn(`Child spoke aloud: "${spoken}"`, true);
         }
       };
-      recognition.onerror = () => { isListening = false; btn.classList.remove('listening'); lbl.textContent = 'Tap to Speak'; };
-      recognition.onend = () => { isListening = false; btn.classList.remove('listening'); lbl.textContent = 'Tap to Speak'; };
+      recognition.onerror = () => { isListening = false; updateMicButtonUI(); };
+      recognition.onend = () => { isListening = false; updateMicButtonUI(); };
       recognition.start();
     };
   }
@@ -458,7 +495,6 @@ window.BrightSpeakClassroom = (function () {
     timerId = setInterval(() => {
       remainingSec = Math.max(0, remainingSec - 1);
       draw();
-      // Auto-launch age/level-appropriate Goodbye Song during the final 75 seconds of class!
       if (remainingSec === 75 && ctx && ctx.lessonPlan) {
         const gbIdx = ctx.lessonPlan.steps.findIndex((s) => s.isGoodbye);
         if (gbIdx >= 0 && stepIndex !== gbIdx) {
@@ -466,7 +502,7 @@ window.BrightSpeakClassroom = (function () {
           roundIndex = 0;
           renderCurrentGame();
           toast('🎵 เหลือเวลา 1 นาทีสุดท้าย — มาถึงช่วงเพลง Goodbye Song ประจำวัยกันแล้วค่ะ!');
-          sendTurn(`Class has 1 minute left! Cheerfully announce it is time for our Goodbye Song ("${ctx.lessonPlan.steps[gbIdx].name}") and invite ${ctx.student.nickname} to press Start Music and sing together!`, false);
+          sendTurn(`1 minute left! Cheerfully tell ${ctx.student.nickname} in 1-2 short Thai+English sentences it is time for our Goodbye Song!`, false);
         }
       }
       if (remainingSec === 0) finishClass();
@@ -476,11 +512,10 @@ window.BrightSpeakClassroom = (function () {
   async function finishClass() {
     if (!ctx) return;
     clearInterval(timerId);
-    clearInterval(snapshotTimer);
-    if (liveWs) { try { liveWs.close(); } catch (_) {} liveWs = null; }
+    if (window.BrightSpeakLive) window.BrightSpeakLive.disconnect();
+    if (window.BrightSpeakAvatar) window.BrightSpeakAvatar.stop();
     if (ringRecorder && ringRecorder.state !== 'inactive') { try { ringRecorder.stop(); } catch (_) {} }
     if (localStream) { localStream.getTracks().forEach((t) => t.stop()); localStream = null; }
-    if (currentAudio) { try { currentAudio.pause(); } catch (_) {} }
 
     const acc = attemptCount > 0 ? Math.round((correctCount / attemptCount) * 100) : 85;
     try {
@@ -513,32 +548,94 @@ window.BrightSpeakClassroom = (function () {
     masteredWords = new Set();
     weakWords = new Set();
     history = [];
+    lastTeacherSpeech = '';
+    lastTeacherAudioB64 = null;
+    lastTeacherAudioMime = null;
+
+    // Ensure audio context is unlocked right away (also unlocked synchronously in app.js click!)
+    if (window.BrightSpeakLive) {
+      window.BrightSpeakLive.unlockAudio();
+      window.BrightSpeakLive.setCallbacks({
+        onStatus: (txt) => setLatencyHud(txt),
+        onTeacherText: (txt, isDone) => {
+          setTeacherSpeech(txt, 'happy');
+          if (isDone) history.push({ role: 'assistant', content: txt });
+        },
+        onChildText: (txt) => setChildCaption(txt),
+        onSpeakingChange: (isSpk) => {
+          if (window.BrightSpeakAvatar) window.BrightSpeakAvatar.setSpeaking(isSpk);
+          const glow = document.getElementById('teacher-mouth-glow');
+          if (glow) glow.style.transform = isSpk ? 'scaleX(1)' : 'scaleX(0)';
+        },
+        onAudioStateChange: (st) => updateAudioUnlockBanner(st),
+        onDisconnect: () => {
+          setLatencyHud('🔄 Live หลุด → ใช้โหมดสำรองอัตโนมัติ');
+          updateMicButtonUI();
+        }
+      });
+    }
 
     const data = await api(`/api/classroom/${bookingId}/start`, { method: 'POST' });
     ctx = data;
 
-    // Paint Teacher Stage (Portrait + Outfit + Random 8-Scene Background!)
+    // Start in Face-to-Face warm-up mode so teacher & child see each other 50/50 cleanly first!
+    // (1 tap on "🎮 เปิดกระดานเกม" brings up the interactive board anytime!)
+    const stageEl = document.getElementById('cls-stage');
+    if (stageEl) stageEl.classList.remove('face-to-face');
+    updateF2fButton();
+
+    // Paint Classroom Scene Background + Initialize 60fps Photorealistic Lip-Sync Face Rig!
     const sceneEl = document.getElementById('teacher-scene-bg');
     sceneEl.style.backgroundImage = `url('${apiBase()}${data.scene.image}'), ${data.scene.gradient}`;
-    const portrait = document.getElementById('teacher-portrait-img');
-    portrait.src = `${apiBase()}${data.outfit.image}`;
-    portrait.onerror = () => {
-      // Crisp inline SVG fallback if image hasn't finished generating yet
-      portrait.src = `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 420"><rect width="360" height="420" fill="none"/><circle cx="180" cy="145" r="78" fill="#fde68a"/><circle cx="152" cy="136" r="9" fill="#0f172a"/><circle cx="208" cy="136" r="9" fill="#0f172a"/><path d="M148 175 Q180 205 212 175" stroke="#0f172a" stroke-width="7" fill="none" stroke-linecap="round"/><path d="M78 420 Q180 250 282 420 Z" fill="${data.outfit.color || '#38bdf8'}"/></svg>`)}`;
-    };
+
+    const faceCanvas = document.getElementById('teacher-face-canvas');
+    if (window.BrightSpeakAvatar && faceCanvas) {
+      await window.BrightSpeakAvatar.init(faceCanvas, data.outfit.id, `${apiBase()}${data.outfit.image}`);
+      if (window.BrightSpeakLive) {
+        window.BrightSpeakAvatar.setAnalyser(window.BrightSpeakLive.getAnalyser());
+      }
+    }
 
     document.getElementById('cls-title').textContent = `${data.scene.emoji} ${data.scene.name}`;
     document.getElementById('cls-teacher-name').textContent = data.teacher.name;
     document.getElementById('cls-outfit-badge').textContent = `👔 ${data.outfit.label}`;
-    document.getElementById('cls-engine-badge').textContent = `${data.engineConfig.engineMode} · ${data.engineConfig.ttsProvider}`;
+    document.getElementById('cls-engine-badge').textContent = `${data.engineConfig.engineMode}`;
     document.getElementById('cls-stars').textContent = '0';
+    const childNameEl = document.getElementById('cls-child-cam-name');
+    if (childNameEl) childNameEl.textContent = `${data.student.avatarEmoji || '🧒'} ${data.student.nickname}`;
 
     updateAdaptiveBadge();
     renderCurrentGame();
     setupMic();
     startTimer(data.booking.durationMin);
 
-    // Populate live 28-Game + Song + Video Theater picker inside classroom!
+    // iPad Audio Unlock Banner click handler
+    const unlockBtn = document.getElementById('audio-unlock-banner');
+    if (unlockBtn) {
+      unlockBtn.onclick = () => {
+        if (window.BrightSpeakLive) {
+          window.BrightSpeakLive.unlockAudio();
+          updateAudioUnlockBanner(window.BrightSpeakLive.getAudioState());
+          if (lastTeacherAudioB64) {
+            window.BrightSpeakLive.playEncodedAudio(lastTeacherAudioB64, lastTeacherAudioMime, lastTeacherSpeech);
+          }
+        }
+      };
+    }
+
+    // Also unlock AudioContext on any tap inside classroom view for bulletproof iOS/iPadOS sound
+    const clsView = document.getElementById('view-classroom');
+    if (clsView && !clsView._audioTapBound) {
+      clsView._audioTapBound = true;
+      clsView.addEventListener('pointerdown', () => {
+        if (window.BrightSpeakLive && window.BrightSpeakLive.getAudioState() !== 'running') {
+          window.BrightSpeakLive.unlockAudio();
+          updateAudioUnlockBanner(window.BrightSpeakLive.getAudioState());
+        }
+      }, { passive: true });
+    }
+
+    // Mode Picker (28 Games + 13 Songs + Video Theater)
     const picker = document.getElementById('cls-mode-picker');
     if (picker) {
       const gameOpts = (data.gameDefinitions || [])
@@ -571,48 +668,63 @@ window.BrightSpeakClassroom = (function () {
           stepIndex = gbIdx;
           roundIndex = 0;
           renderCurrentGame();
-          sendTurn(`Let us sing our Goodbye Song ("${ctx.lessonPlan.steps[gbIdx].name}") together before finishing class!`, false);
+          sendTurn(`Let us sing our Goodbye Song ("${ctx.lessonPlan.steps[gbIdx].name}") together! Invite ${ctx.student.nickname} warmly in 1-2 short Thai+English sentences.`, false);
         } else {
           jumpToMode('sing-along', { phase: 'goodbye' });
         }
       };
     }
 
-    document.getElementById('btn-cls-enlarge').onclick = () => {
-      document.getElementById('cls-stage').classList.toggle('teacher-enlarged');
+    document.getElementById('btn-cls-f2f').onclick = () => {
+      document.getElementById('cls-stage').classList.toggle('face-to-face');
+      updateF2fButton();
+    };
+    document.getElementById('btn-cls-camera-angle').onclick = () => {
+      if (window.BrightSpeakAvatar) {
+        const preset = window.BrightSpeakAvatar.randomizeFraming('manual');
+        toast(`🎥 ปรับระยะกล้องครู: ${preset}`);
+      }
     };
     document.getElementById('btn-cls-moment').onclick = () => {
       saveSpecialMoment('manual', `${data.student.nickname} having fun with ${data.teacher.name}!`);
     };
     document.getElementById('btn-cls-end').onclick = () => finishClass();
     document.getElementById('btn-repeat-teacher').onclick = () => {
-      const lastSpeech = document.getElementById('cls-speech-text').textContent;
-      playTeacherAudio(null, null, lastSpeech);
+      if (window.BrightSpeakLive) {
+        window.BrightSpeakLive.unlockAudio();
+        if (window.BrightSpeakLive.isLiveConnected()) {
+          window.BrightSpeakLive.sendTextCue('Please repeat your last sentence more slowly and gently with a tiny Thai hint so the child can follow easily.');
+        } else {
+          window.BrightSpeakLive.playEncodedAudio(lastTeacherAudioB64, lastTeacherAudioMime, lastTeacherSpeech, 0.78);
+        }
+      }
     };
     document.getElementById('btn-next-step').onclick = () => {
       stepIndex = (stepIndex + 1) % ctx.lessonPlan.steps.length;
       roundIndex = 0;
       renderCurrentGame();
       const s = ctx.lessonPlan.steps[stepIndex];
-      sendTurn(`We just switched the board to Step ${stepIndex + 1}: ${s.name}. Introduce this game excitedly in English!`, false);
+      sendTurn(`We just switched to "${s.name}". Introduce it briefly in 1-2 short warm sentences (Thai + simple English)!`, false);
     };
     document.getElementById('form-quick-chat').onsubmit = (e) => {
       e.preventDefault();
+      if (window.BrightSpeakLive) window.BrightSpeakLive.unlockAudio();
       const inp = document.getElementById('inp-quick-chat');
       const txt = inp.value.trim();
       if (!txt) return;
       inp.value = '';
-      sendTurn(`Child said: "${txt}"`, false);
+      setChildCaption(txt);
+      sendTurn(txt, false);
     };
 
     await startChildCamera();
     await connectSimliIfEnabled();
     await connectGeminiLiveIfEnabled();
+    updateMicButtonUI();
+    if (window.BrightSpeakLive) updateAudioUnlockBanner(window.BrightSpeakLive.getAudioState());
 
-    // Teacher opens the class proactively!
-    const introCue = data.lessonPlan.isPlacement
-      ? `Start Day-1 Welcome & Placement class for ${data.student.nickname}! Greet warmly as ${data.teacher.name} and start Step 1 (${data.lessonPlan.steps[0].name}).`
-      : `Start today's VIP class for ${data.student.nickname}! Greet personally as ${data.teacher.name} referencing your personal memory / days since you last met, and launch Step 1 (${data.lessonPlan.steps[0].name})!`;
+    // Natural Warm Bilingual Ice-Breaker Opening (chat with the child FIRST before starting games!)
+    const introCue = `Class just started! Greet ${data.student.nickname} warmly like a real caring human teacher on a video call. DO NOT jump straight into games yet — first break the ice naturally in 1-2 VERY SHORT, slow, warm sentences mixing gentle Thai and easy English (e.g. say hello, ask how they are or what they did today), then wait for ${data.student.nickname} to answer!`;
     sendTurn(introCue, true);
   }
 

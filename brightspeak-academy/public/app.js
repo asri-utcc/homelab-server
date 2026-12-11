@@ -6,6 +6,7 @@ window.BrightSpeakApp = (function () {
   let pickedFamily = null;
   let pickedStudent = null;
   let pinBuffer = '';
+  let pinSubmitting = false;
 
   function apiBase() {
     return window.location.pathname.startsWith('/brightspeak') ? '/brightspeak' : '';
@@ -13,6 +14,8 @@ window.BrightSpeakApp = (function () {
 
   async function api(path, opts = {}) {
     const res = await fetch(`${apiBase()}${path}`, {
+      credentials: 'same-origin',
+      cache: 'no-store',
       headers: { 'content-type': 'application/json', ...(opts.headers || {}) },
       ...opts
     });
@@ -99,9 +102,12 @@ window.BrightSpeakApp = (function () {
           card.onclick = () => {
             pickedStudent = s;
             pinBuffer = '';
+            pinSubmitting = false;
             drawPinDots();
             document.getElementById('pin-student-title').textContent = `${s.avatar_emoji} รหัสลับ 4 หลักของ ${s.nickname}`;
             document.getElementById('pin-error').textContent = '';
+            const stEl = document.getElementById('pin-status');
+            if (stEl) stEl.textContent = '';
             document.getElementById('student-picker-step').classList.add('hidden');
             document.getElementById('student-pin-step').classList.remove('hidden');
           };
@@ -121,24 +127,59 @@ window.BrightSpeakApp = (function () {
       document.getElementById('student-picker-step').classList.remove('hidden');
     };
 
-    document.getElementById('pin-pad').onclick = async (e) => {
-      const btn = e.target.closest('button');
-      if (!btn || !pickedStudent) return;
+    const handlePinInput = async (btn) => {
+      if (!btn || !pickedStudent || pinSubmitting) return;
+      const errEl = document.getElementById('pin-error');
+      const stEl = document.getElementById('pin-status');
+      if (errEl) errEl.textContent = '';
       if (btn.dataset.action === 'clear') pinBuffer = '';
       else if (btn.dataset.action === 'back') pinBuffer = pinBuffer.slice(0, -1);
       else if (btn.dataset.digit && pinBuffer.length < 4) pinBuffer += btn.dataset.digit;
       drawPinDots();
       if (pinBuffer.length === 4) {
+        pinSubmitting = true;
+        if (stEl) stEl.textContent = '⏳ กำลังเข้าสู่ห้องเรียน VIP...';
+        const pinToSend = pinBuffer;
         try {
-          await api('/api/auth/student-pin', { method: 'POST', body: JSON.stringify({ studentId: pickedStudent.id, pin: pinBuffer }) });
-          await bootSession();
-        } catch (err) {
-          document.getElementById('pin-error').textContent = err.message;
+          const r = await api('/api/auth/student-pin', {
+            method: 'POST',
+            body: JSON.stringify({ studentId: pickedStudent.id, pin: pinToSend })
+          });
           pinBuffer = '';
           drawPinDots();
+          if (stEl) stEl.textContent = '';
+          // Use returned session immediately (zero race with second /api/auth/me fetch on iPad Safari!)
+          if (r && r.authenticated && r.student) {
+            session = r;
+            await loadStudentLobby();
+          } else {
+            await bootSession();
+          }
+        } catch (err) {
+          if (stEl) stEl.textContent = '';
+          if (errEl) errEl.textContent = err.message;
+          pinBuffer = '';
+          drawPinDots();
+        } finally {
+          pinSubmitting = false;
         }
       }
     };
+
+    const pinPadEl = document.getElementById('pin-pad');
+    let lastPinTouchTs = 0;
+    pinPadEl.addEventListener('touchend', (e) => {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      e.preventDefault(); // Prevents iPad double-tap zoom & 300ms delay when tapping 1-1-1-1 rapidly!
+      lastPinTouchTs = Date.now();
+      handlePinInput(btn);
+    }, { passive: false });
+    pinPadEl.addEventListener('click', (e) => {
+      if (Date.now() - lastPinTouchTs < 500) return; // Ignore synthetic click right after touchend
+      const btn = e.target.closest('button');
+      if (btn) handlePinInput(btn);
+    });
 
     document.getElementById('form-parent-login').onsubmit = async (e) => {
       e.preventDefault();
@@ -239,6 +280,8 @@ window.BrightSpeakApp = (function () {
       const enterBtn = document.getElementById('btn-enter-live-class');
       if (enterBtn) {
         enterBtn.onclick = async () => {
+          // CRITICAL FOR iPAD SAFARI: Unlock Web AudioContext synchronously inside user click gesture!
+          if (window.BrightSpeakLive) window.BrightSpeakLive.unlockAudio();
           showView('view-classroom');
           try {
             await window.BrightSpeakClassroom.enter(activeBk.id, () => bootSession());

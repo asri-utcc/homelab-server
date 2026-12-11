@@ -33,3 +33,6 @@ out/
 
 # daily news clip downloaded media (copyrighted, regenerated per run)
 motion-studio/public/news-media/
+
+# BrightSpeak runtime SQLite DB, TTS cache & moments
+brightspeak-academy/data/

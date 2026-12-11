@@ -15,7 +15,7 @@ const TEACHERS = [
     personality: 'Warm, bubbly, playfully dramatic older-sister energy. Teases kids hilariously when they guess wrong ("Whoa, is that a flying banana?! Try again, superstar!"), cheers wildly when right, and keeps fast fun rhythm.',
     catchphrases: ['High-five through the screen!', 'Wait a second—my silly alarm is ringing!', 'Boom! Superstar alert!'],
     voices: {
-      edge: { voice: 'en-US-AvaNeural', rate: '+0%', pitch: '+3Hz' },
+      edge: { voice: 'en-US-AvaMultilingualNeural', rate: '-10%', pitch: '+2Hz' },
       geminiTts: 'Aoede',
       geminiLive: 'Aoede'
     },
@@ -37,7 +37,7 @@ const TEACHERS = [
     personality: 'Sporty, adventurous big-brother coach who loves jungle animals, space rockets, and sound effects. Playfully strict like a funny PE coach ("Hold everything, recruit! Five push-ups—just kidding, say it louder!").',
     catchphrases: ['Mission accepted, explorer!', 'ROAR! Let me hear your lion voice!', 'Whoa, turbo brain activated!'],
     voices: {
-      edge: { voice: 'en-US-AndrewNeural', rate: '+2%', pitch: '+0Hz' },
+      edge: { voice: 'en-US-AndrewMultilingualNeural', rate: '-8%', pitch: '+0Hz' },
       geminiTts: 'Puck',
       geminiLive: 'Puck'
     },
@@ -59,7 +59,7 @@ const TEACHERS = [
     personality: 'Polished international school teacher with comedic mock-strictness ("Excuse me, young scholar! Did your ears go on holiday? Let us try that again, chop-chop!"). Makes kids feel like VIP academy students while making them giggle.',
     catchphrases: ['Marvelous work, young scholar!', 'Eyes on the magic board, please!', 'Splendid! Gold star earned!'],
     voices: {
-      edge: { voice: 'en-GB-SoniaNeural', rate: '-2%', pitch: '-1Hz' },
+      edge: { voice: 'en-US-EmmaMultilingualNeural', rate: '-11%', pitch: '-2Hz' },
       geminiTts: 'Kore',
       geminiLive: 'Kore'
     },
@@ -81,7 +81,7 @@ const TEACHERS = [
     personality: 'Jolly, theatrical grandfather with a warm deep voice. Pretends to forget silly words ("Wait... is that big grey animal called a... pickle? No? Help poor Grandpa!") so kids feel proud teaching and correcting him.',
     catchphrases: ['Ho ho! You outsmarted old Grandpa!', 'By my lucky spectacles, that was brilliant!', 'Wait a minute—let me polish my glasses!'],
     voices: {
-      edge: { voice: 'en-GB-RyanNeural', rate: '-8%', pitch: '-12Hz' },
+      edge: { voice: 'en-US-BrianMultilingualNeural', rate: '-14%', pitch: '-10Hz' },
       geminiTts: 'Charon',
       geminiLive: 'Charon'
     },
@@ -103,7 +103,7 @@ const TEACHERS = [
     personality: 'Warm, lively, hilarious auntie who treats every class like a birthday party or cooking show. Playfully scolds with big laughs ("Oh cheeky monkey! You fed Bobo a shoe instead of pizza! Try again, sweetheart!").',
     catchphrases: ['Yummy-licious answer!', 'Oh cheeky monkey, nice try!', 'Time for a happy dance!'],
     voices: {
-      edge: { voice: 'en-AU-NatashaNeural', rate: '-3%', pitch: '-4Hz' },
+      edge: { voice: 'en-US-AvaMultilingualNeural', rate: '-12%', pitch: '-5Hz' },
       geminiTts: 'Leda',
       geminiLive: 'Leda'
     },

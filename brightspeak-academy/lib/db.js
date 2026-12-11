@@ -37,13 +37,15 @@ function genFamilyCode() {
 }
 
 const DEFAULT_SETTINGS = {
-  engineMode: 'gemini-direct',        // 'gateway-hydrogen' | 'gemini-direct' | 'gemini-live'
+  engineMode: 'gemini-live',          // 'gateway-hydrogen' | 'gemini-direct' | 'gemini-live'
   gatewayModel: 'gemini-hydrogen:low',
   geminiDirectModel: 'gemini-2.5-flash',
-  geminiLiveModel: 'gemini-2.5-flash-native-audio-preview-12-2025',
+  geminiLiveModel: 'gemini-3.1-flash-live-preview',
   ttsProvider: 'edge-tts',            // 'edge-tts' | 'gemini-tts' | 'gemini-live' | 'browser'
   avatarProvider: 'smart-2d',         // 'smart-2d' | 'simli' | 'heygen-slot'
-  cameraMode: 'snapshot',             // 'full-1fps' | 'snapshot' | 'local'
+  cameraMode: 'full-1fps',            // 'full-1fps' | 'snapshot' | 'local'
+  bilingualWarmup: true,
+  speechPace: 'gentle',               // 'gentle' | 'natural'
   snapshotIntervalSec: 8,
   punctualityGraceMin: 30,
   earlyJoinMin: 10,

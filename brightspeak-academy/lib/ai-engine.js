@@ -247,7 +247,7 @@ async function synthesizeGeminiTts(text, teacherId, conn = getDb()) {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
-      contents: [{ parts: [{ text: `Speak warmly as ${teacher.name} (${teacher.accent}) to a young child: ${text}` }] }],
+      contents: [{ parts: [{ text: `Speak slowly, warmly, and gently as ${teacher.name} (${teacher.accent}) talking face-to-face with a young Thai child (pronounce both Thai and English naturally and clearly): ${text}` }] }],
       generationConfig: {
         responseModalities: ['AUDIO'],
         speechConfig: {

@@ -349,15 +349,25 @@ function createServer(conn = dbMod.openDb()) {
         return sendJson(res, 200, { ok: true, family: fam, students: kids });
       }
 
-      // Student PIN login
+      // Student PIN login — returns full session directly for instant 1-tap iPad entry!
       if (p === '/api/auth/student-pin' && method === 'POST') {
         const body = await readJson(req);
         const studentId = String(body.studentId || '');
         const pin = String(body.pin || '').trim();
         const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(studentId);
         if (!stu || stu.pin_code !== pin) return sendJson(res, 401, { ok: false, error: 'รหัส PIN 4 หลักไม่ถูกต้องค่ะ ลองใหม่อีกครั้งนะ!' });
+        const fam = conn.prepare('SELECT id, name, family_code, plan_label, moments_enabled FROM families WHERE id = ?').get(stu.family_id);
+        const settings = dbMod.getAllSettings(conn);
         const cookie = auth.makeSessionCookie({ role: 'student', studentId: stu.id, familyId: stu.family_id }, isHttpsRequest(req));
-        return sendJson(res, 200, { ok: true, student: sanitizeStudent(stu) }, { 'set-cookie': cookie });
+        return sendJson(res, 200, {
+          ok: true,
+          authenticated: true,
+          role: 'student',
+          family: fam,
+          student: sanitizeStudent(stu),
+          engineConfig: aiEngine.resolveEngineConfig(stu.id, stu.family_id, conn),
+          settings: sanitizeSettingsForClient(settings, false)
+        }, { 'set-cookie': cookie });
       }
 
       // ── Authenticated Routes Below ──────────────────────
@@ -647,7 +657,7 @@ function createServer(conn = dbMod.openDb()) {
         let brainRes;
         const turnStart = Date.now();
         try {
-          if (modeOverride === 'gemini-direct' || (snapshotBase64 && aiEngine.getGeminiApiKey(conn))) {
+          if (modeOverride === 'gemini-direct' || modeOverride === 'gemini-live' || (snapshotBase64 && aiEngine.getGeminiApiKey(conn))) {
             brainRes = await aiEngine.callGeminiDirectBrain({
               systemPrompt,
               history,
@@ -747,13 +757,24 @@ function createServer(conn = dbMod.openDb()) {
         if (!apiKey) return sendJson(res, 400, { ok: false, error: 'GEMINI_API_KEY not configured on server' });
         const engineCfg = aiEngine.resolveEngineConfig(stu.id, stu.family_id, conn);
         const teacher = getTeacher(b.teacher_id || 'maya');
+        const ctx = memory.getTeacherStudentContext(stu.id, b.teacher_id || 'maya', conn);
+        let lessonPlan = null;
+        try { lessonPlan = b.lesson_plan_json ? JSON.parse(b.lesson_plan_json) : null; } catch (_) {}
+        if (!lessonPlan) lessonPlan = require('./lib/games').buildDailyLessonPlan(stu, b.duration_min);
+        const rawPrompt = memory.buildClassroomSystemPrompt(ctx, b, lessonPlan);
+        // Strip HTTP JSON instruction so Live Voice speaks purely naturally!
+        const liveSystemPrompt = rawPrompt.replace(/RESPONSE FORMAT[\s\S]*$/m, '').trim() +
+          '\n\nLIVE VOICE CALL STYLE: You are speaking LIVE face-to-face on a video call right now. NEVER read JSON, brackets, or stage directions aloud. Speak slowly, gently, warmly in natural Thai + simple English, 1 to 2 very short sentences at a time, then pause and wait for the child to reply!';
 
+        const liveModel = engineCfg.geminiLiveModel || 'gemini-3.1-flash-live-preview';
         return sendJson(res, 200, {
           ok: true,
           wsUrl: `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(apiKey)}`,
-          model: `models/${engineCfg.geminiLiveModel || 'gemini-2.5-flash-native-audio-preview-12-2025'}`,
+          model: liveModel.startsWith('models/') ? liveModel : `models/${liveModel}`,
+          isGemini31: /3\.1|3\.8|4-live/i.test(liveModel),
           voiceName: teacher.voices.geminiLive,
-          cameraMode: engineCfg.cameraMode
+          cameraMode: engineCfg.cameraMode,
+          liveSystemPrompt
         });
       }
 

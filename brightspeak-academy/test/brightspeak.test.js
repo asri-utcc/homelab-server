@@ -294,3 +294,28 @@ test('10. Live Token Meter Pricing, Session Upsert Telemetry & Context Compressi
   assert.strictEqual(sum.monthLiveDurationSec, 95);
   assert.strictEqual(sum.monthLiveCostThb, '1.72');
 });
+
+test('11. Game Engine v2 Anti-Looping Prompt, Crisp 5-Item Lv1 Payloads & Live Sync Tools', () => {
+  const games = require('../lib/games');
+  const memory = require('../lib/memory');
+  const conn = dbMod.openDb(path.join(tmpDir, 'test-v9.db'));
+  const stu = conn.prepare('SELECT * FROM students LIMIT 1').get();
+  const ispy = games.hydrateGamePayload('safari-ispy', { ...stu, level: 1 }, conn);
+  const feed = games.hydrateGamePayload('feed-bobo', { ...stu, level: 1 }, conn);
+  assert.strictEqual(ispy.items.length, 5, 'Lv1 safari-ispy should hydrate 5 crisp items');
+  assert.strictEqual(feed.items.length, 5, 'Lv1 feed-bobo should hydrate 5 crisp items');
+
+  const ctx = memory.getTeacherStudentContext(stu.id, 'maya', conn);
+  const plan = games.buildDailyLessonPlan(stu, 15, conn);
+  const prompt = memory.buildClassroomSystemPrompt(ctx, { outfit_id: 'maya-polo', scene_id: 'sunny-academy' }, plan);
+  assert.ok(prompt.includes('STAGE 1 — LEARN EACH WORD ONCE'), 'prompt must enforce single-pass learn stage');
+  assert.ok(prompt.includes('STAGE 2 — SHUFFLED RANDOM QUIZ'), 'prompt must enforce shuffled random quiz stage');
+  assert.ok(prompt.includes('STAGE 3 — CELEBRATE & MOVE TO THE NEXT GAME'), 'prompt must enforce game completion transition');
+  assert.ok(prompt.includes('board_set_target') && prompt.includes('board_shuffle_quiz') && prompt.includes('board_mark_spoken_correct') && prompt.includes('board_next_step'));
+
+  // Verify server.js declares all 13 live tools
+  const serverSrc = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  for (const fnName of ['board_set_target', 'board_shuffle_quiz', 'board_mark_spoken_correct', 'board_next_step', 'board_highlight_item']) {
+    assert.ok(serverSrc.includes(`name: '${fnName}'`), `server.js missing live tool declaration: ${fnName}`);
+  }
+});

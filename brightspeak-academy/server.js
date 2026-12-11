@@ -773,7 +773,7 @@ function createServer(conn = dbMod.openDb()) {
         const rawPrompt = memory.buildClassroomSystemPrompt(ctx, b, lessonPlan);
         // Strip HTTP JSON instruction so Live Voice speaks purely naturally!
         const liveSystemPrompt = rawPrompt.replace(/RESPONSE FORMAT[\s\S]*$/m, '').trim() +
-          '\n\nLIVE VOICE CALL STYLE: You are speaking LIVE face-to-face on a video call right now. NEVER read JSON, brackets, tool names, or stage directions aloud. Speak slowly, gently, warmly in natural Thai + simple English, 1 to 2 very short sentences at a time, then pause and wait for the child to reply! Use your board_* tools silently whenever you want to spotlight a word, highlight an item, switch rounds, award a star, or control video/music. NEVER say Goodbye unless [SYSTEM: GOODBYE_TIME] is sent!';
+          '\n\nLIVE VOICE CALL STYLE: You are speaking LIVE face-to-face on a video call right now. NEVER read JSON, brackets, tool names, or stage directions aloud. Speak slowly, gently, warmly in natural Thai + simple English, 1 to 2 very short sentences at a time, then pause and wait for the child to reply! Use your board_* tools silently to stay 100% synced with the game board: in Phase 1 (Learn), call board_mark_spoken_correct(word) right after the child repeats each word ONCE, then let the board shuffle into Phase 2 (Random Quiz) or call board_shuffle_quiz()! If the child or parent asks to randomize or change the question, ALWAYS call board_shuffle_quiz() or board_set_target("random") so the game board matches your question! When a game finishes (gameCompleted=true or [GAME_COMPLETE]), celebrate warmly and call board_next_step() to play the next game — NEVER loop the same words 2-5 times! NEVER say Goodbye unless [SYSTEM: GOODBYE_TIME] is sent!';
 
         const liveTools = [{
           functionDeclarations: [
@@ -797,23 +797,58 @@ function createServer(conn = dbMod.openDb()) {
             },
             {
               name: 'board_highlight_item',
-              description: 'Highlight and bounce a specific item card currently visible on the game board with a golden glow so the child sees what you are pointing to.',
+              description: 'Draw an animated glowing circle ring around a specific item card on the game board to point at it or give a helpful hint.',
               parameters: {
                 type: 'OBJECT',
                 properties: {
-                  word: { type: 'STRING', description: 'Exact English word on the current board to highlight' }
+                  word: { type: 'STRING', description: 'Exact English word on the current board to circle/highlight' },
+                  style: { type: 'STRING', description: 'Visual highlight style: "circle" (animated hand-drawn ring, default) or "glow"' }
+                },
+                required: ['word']
+              }
+            },
+            {
+              name: 'board_set_target',
+              description: 'Sync the game board active target to a specific visible word OR pass "random" to pick a fresh random unasked item on the board! ALWAYS call this BEFORE asking about a different/random item so when the child taps it the game counts it CORRECT!',
+              parameters: {
+                type: 'OBJECT',
+                properties: {
+                  word: { type: 'STRING', description: 'Exact word on current board (e.g. "Bed", "Umbrella") OR "random" to let the board pick a random unasked item' },
+                  mode: { type: 'STRING', description: 'Optional phase switch: "quiz" or "learn"' },
+                  circleHint: { type: 'BOOLEAN', description: 'Set true ONLY if you want to circle the item as a hint (keep false during a quiz so the child thinks!)' }
+                },
+                required: ['word']
+              }
+            },
+            {
+              name: 'board_shuffle_quiz',
+              description: 'Shuffle the card positions visually on screen and switch immediately to Randomized Quiz mode with a fresh non-repeating question order! Call this right after introducing the words once, or whenever the student/parent asks to randomize!',
+              parameters: { type: 'OBJECT', properties: {} }
+            },
+            {
+              name: 'board_mark_spoken_correct',
+              description: 'Call this when the child answers or repeats the current word ALOUD by voice! In Learn phase it ticks the word done and moves to the next unlearned word (auto-shuffling into Random Quiz when all words are taught once). In Quiz phase it awards a star and advances to the next random target (or completes the game!).',
+              parameters: {
+                type: 'OBJECT',
+                properties: {
+                  word: { type: 'STRING', description: 'The word the child just spoke correctly' }
                 },
                 required: ['word']
               }
             },
             {
               name: 'board_next_round',
-              description: 'Move the current game to the next round/question and return the updated board items.',
+              description: 'Advance the current game to the next unasked round (finite — transitions Learn -> Shuffled Quiz, and Quiz -> Game Complete without looping forever!).',
+              parameters: { type: 'OBJECT', properties: {} }
+            },
+            {
+              name: 'board_next_step',
+              description: 'Move smoothly to the NEXT GAME / activity in the lesson plan (or dynamically load a brand-new unseen game if all planned games are done!). Call this right after celebrating a completed game!',
               parameters: { type: 'OBJECT', properties: {} }
             },
             {
               name: 'board_switch_step',
-              description: 'Switch the classroom board to another step number (1-based) in today lesson plan when ready to move to the next activity, and return what is now on screen.',
+              description: 'Switch the classroom board to a specific step number (1-based) in today lesson plan, and return what is now on screen.',
               parameters: {
                 type: 'OBJECT',
                 properties: {
@@ -850,7 +885,7 @@ function createServer(conn = dbMod.openDb()) {
             },
             {
               name: 'get_current_board',
-              description: 'Read the exact current game, visible items, and target currently displayed on the student board.',
+              description: 'Read the exact current game, phase (learn/quiz/completed), visible items, already-done words, and active target on the student board.',
               parameters: { type: 'OBJECT', properties: {} }
             }
           ]

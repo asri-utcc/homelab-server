@@ -348,3 +348,40 @@ h1, h2, h3, h4, p { margin: 0; }
 .theater-cue-bar { display:flex; flex-wrap:wrap; gap:6px; }
 .cue-pin-btn { border:1px solid #cbd5e1; background:#fff; color:#1e293b; border-radius:999px; padding:4px 10px; font-size:.76rem; font-weight:700; cursor:pointer; }
 .cue-pin-btn:hover { background:#fef3c7; border-color:#f59e0b; color:#92400e; }
+
+/* Game Engine v2: 2-Phase Progress Bar, Animated Teacher Circle Ring & Victory Screen */
+.safari-big-card, .food-card, .choice-card, .balloon-btn, .toy-btn, .bingo-cell { position: relative !important; overflow: visible !important; }
+.btn-xs { padding: 4px 10px; font-size: .78rem; border-radius: 999px; font-weight: 800; }
+
+.game-phase-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: linear-gradient(90deg, #eef2ff, #fefce8); border: 1.5px solid #c7d2fe; border-radius: 14px; padding: 8px 12px; width: 100%; }
+.phase-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.phase-label { font-size: .84rem; font-weight: 800; color: #312e81; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.phase-track { width: 100%; height: 8px; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
+.phase-fill { height: 100%; background: linear-gradient(90deg, #6366f1, #f59e0b, #10b981); border-radius: 999px; transition: width .35s cubic-bezier(.22,1,.36,1); }
+.phase-actions { display: flex; gap: 6px; flex-shrink: 0; }
+
+.card-status-badge { position: absolute; top: -8px; right: -8px; z-index: 6; font-size: .74rem; font-weight: 900; padding: 3px 8px; border-radius: 999px; box-shadow: 0 4px 10px rgba(15,23,42,.22); pointer-events: none; }
+.card-status-badge.done { background: #10b981; color: #fff; }
+.card-status-badge.focus { background: linear-gradient(135deg, #f59e0b, #ef4444); color: #fff; animation: badgeBob .9s ease-in-out infinite alternate; }
+@keyframes badgeBob { from { transform: translateY(0) scale(1); } to { transform: translateY(-3px) scale(1.06); } }
+
+.learned-card { border-color: #34d399 !important; background: #f0fdf4 !important; opacity: .88; }
+.quiz-done-card { border-color: #10b981 !important; background: #ecfdf5 !important; opacity: .72; }
+
+/* Animated Hand-Drawn Style Circle Ring when Teacher points/circles an item! */
+.teacher-circle-item { border-color: #f59e0b !important; background: #fffbeb !important; transform: scale(1.04) !important; z-index: 5; box-shadow: 0 10px 26px rgba(245,158,11,.32) !important; }
+.teacher-circle-ring { position: absolute; inset: -7px; border-radius: 28px; border: 4px solid #ef4444; box-shadow: 0 0 0 4px rgba(251,191,36,.45), inset 0 0 12px rgba(239,68,68,.18); pointer-events: none; z-index: 5; animation: circlePulse 0.85s ease-in-out infinite alternate; }
+@keyframes circlePulse {
+  from { transform: scale(0.98) rotate(-1deg); border-color: #ef4444; }
+  to { transform: scale(1.03) rotate(1deg); border-color: #f59e0b; }
+}
+
+/* Joyful Game Complete Screen */
+.game-complete-card { width: 100%; height: 100%; min-height: 310px; border-radius: 22px; background: linear-gradient(145deg, #fefce8 0%, #e0e7ff 55%, #dcfce7 100%); border: 3px solid #fbbf24; padding: 24px 20px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 10px; box-shadow: inset 0 0 32px rgba(251,191,36,.22); animation: popIn .35s cubic-bezier(.17,.89,.32,1.28); }
+.gc-trophy { font-size: 4.5rem; line-height: 1; animation: badgeBob .8s ease-in-out infinite alternate; }
+.gc-badge { background: linear-gradient(135deg, #f59e0b, #ec4899); color: #fff; font-size: .78rem; font-weight: 900; padding: 5px 14px; border-radius: 999px; letter-spacing: .04em; }
+.gc-title { font-size: 1.35rem; font-weight: 900; color: #1e1b4b; margin: 2px 0; }
+.gc-words { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 4px 0 8px; }
+.gc-word-chip { background: #fff; border: 1.5px solid #10b981; color: #065f46; font-weight: 800; font-size: .84rem; padding: 4px 10px; border-radius: 999px; }
+.gc-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 4px; }
+.gc-countdown { font-size: .82rem; font-weight: 700; color: #475569; margin-top: 4px; }

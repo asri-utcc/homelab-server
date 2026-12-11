@@ -373,7 +373,7 @@ function hydrateGamePayload(gameId, student, conn = null, extra = {}) {
           { title: 'Cosmic Space Station', cats: ['space', 'tech_inventions'] }
         ];
       const theme = themes[Math.floor(Math.random() * themes.length)];
-      const objs = fresh(6, theme.cats);
+      const objs = fresh(level <= 2 ? 5 : 6, theme.cats);
       const coords = [[22, 28], [50, 24], [78, 28], [22, 72], [50, 74], [78, 72]];
       return {
         themeTitle: theme.title,
@@ -386,7 +386,7 @@ function hydrateGamePayload(gameId, student, conn = null, extra = {}) {
     }
 
     case 'feed-bobo': {
-      const foods = fresh(6, ['food']);
+      const foods = fresh(level <= 2 ? 5 : 6, ['food']);
       const mascots = [
         { name: 'Mali the Baby Elephant', thaiName: 'น้องช้างมะลิ', emoji: '🐘', happyEmoji: '🐘💖', yuckEmoji: '🐘😅' },
         { name: 'Mochi the Hungry Cat', thaiName: 'น้องแมวโมจิ', emoji: '🐱', happyEmoji: '😻', yuckEmoji: '🙀' },

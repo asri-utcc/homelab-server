@@ -402,7 +402,7 @@ function createServer(conn = dbMod.openDb()) {
           Math.max(4, Math.min(14, Number(body.age) || 7)),
           String(body.avatarEmoji || '🦊').slice(0, 8),
           String(body.pinCode || '1234').replace(/\D/g, '').slice(0, 4).padStart(4, '0'),
-          Math.max(1, Math.min(6, Number(body.level) || 1)),
+          Math.max(0, Math.min(6, Number(body.level ?? 0))),
           Math.max(4, Math.min(30, Number(body.monthlyTargetClasses) || settings.defaultMonthlyTarget || 16)),
           Math.max(10, Math.min(60, Number(body.dailyMinutesCap) || 20)),
           new Date().toISOString()
@@ -483,8 +483,8 @@ function createServer(conn = dbMod.openDb()) {
         }
         bookingMod.reconcileBookings(null, conn);
         const rows = sess.role === 'superadmin'
-          ? conn.prepare('SELECT * FROM bookings ORDER BY scheduled_start_iso DESC LIMIT 120').all()
-          : conn.prepare('SELECT * FROM bookings WHERE family_id = ? ORDER BY scheduled_start_iso ASC LIMIT 120').all(sess.familyId);
+          ? conn.prepare('SELECT * FROM bookings ORDER BY scheduled_start_iso DESC LIMIT 500').all()
+          : conn.prepare('SELECT * FROM bookings WHERE family_id = ? ORDER BY scheduled_start_iso ASC LIMIT 500').all(sess.familyId);
         return sendJson(res, 200, { ok: true, bookings: rows.map((b) => enrichBooking(b, conn)) });
       }
 
@@ -578,7 +578,8 @@ function createServer(conn = dbMod.openDb()) {
 
         const { booking, lessonPlan } = bookingMod.startClassSession(rawBk.id, conn);
         const ctx = memory.getTeacherStudentContext(stu.id, booking.teacher_id, conn);
-        const systemPrompt = memory.buildClassroomSystemPrompt(ctx, booking, lessonPlan);
+        const allSettings = dbMod.getAllSettings(conn);
+        const systemPrompt = memory.buildClassroomSystemPrompt(ctx, booking, lessonPlan, allSettings);
         const engineConfig = aiEngine.resolveEngineConfig(stu.id, stu.family_id, conn);
         const fam = conn.prepare('SELECT moments_enabled FROM families WHERE id = ?').get(stu.family_id);
         const teacher = getTeacher(booking.teacher_id);
@@ -647,8 +648,8 @@ function createServer(conn = dbMod.openDb()) {
         const ctx = memory.getTeacherStudentContext(stu.id, b.teacher_id || 'maya', conn);
         let lessonPlan = null;
         try { lessonPlan = b.lesson_plan_json ? JSON.parse(b.lesson_plan_json) : null; } catch (_) {}
-        if (!lessonPlan) lessonPlan = require('./lib/games').buildDailyLessonPlan(stu, b.duration_min);
-        const systemPrompt = memory.buildClassroomSystemPrompt(ctx, b, lessonPlan);
+        if (!lessonPlan) lessonPlan = require('./lib/games').buildDailyLessonPlan(stu, b.duration_min, conn);
+        const systemPrompt = memory.buildClassroomSystemPrompt(ctx, b, lessonPlan, dbMod.getAllSettings(conn));
 
         const history = Array.isArray(body.history) ? body.history.slice(-10) : [];
         const userMessage = String(body.userMessage || 'Start the class warmly!').slice(0, 1200);
@@ -769,11 +770,22 @@ function createServer(conn = dbMod.openDb()) {
         const ctx = memory.getTeacherStudentContext(stu.id, b.teacher_id || 'maya', conn);
         let lessonPlan = null;
         try { lessonPlan = b.lesson_plan_json ? JSON.parse(b.lesson_plan_json) : null; } catch (_) {}
-        if (!lessonPlan) lessonPlan = require('./lib/games').buildDailyLessonPlan(stu, b.duration_min);
-        const rawPrompt = memory.buildClassroomSystemPrompt(ctx, b, lessonPlan);
+        if (!lessonPlan) lessonPlan = require('./lib/games').buildDailyLessonPlan(stu, b.duration_min, conn);
+        const allSettings = dbMod.getAllSettings(conn);
+        const rawPrompt = memory.buildClassroomSystemPrompt(ctx, b, lessonPlan, allSettings);
+        const thaiPct = Number.isFinite(Number(allSettings.teacherThaiRatioPct)) ? Number(allSettings.teacherThaiRatioPct) : 15;
+        const victorySec = Number.isFinite(Number(allSettings.victoryScreenSec)) ? Number(allSettings.victoryScreenSec) : 8;
+        const langSummary = thaiPct <= 5
+          ? 'Speak ~100% slow, super-simple English (no Thai sentences).'
+          : thaiPct <= 20
+            ? `Speak ~${100 - thaiPct}% slow, super-simple English and ONLY tiny 1-3 word Thai helper cues (<= ${thaiPct}% Thai) when genuinely needed! Avoid full Thai sentences.`
+            : `Speak ~${100 - thaiPct}% simple English with ~${thaiPct}% friendly Thai support.`;
+        const winRule = victorySec > 0
+          ? `When a game completes ([GAME_COMPLETE]), cheer warmly and let the Trophy & Stats Victory Screen display for ${victorySec} seconds — DO NOT immediately call board_next_step() or rush past the celebration!`
+          : 'When a game completes ([GAME_COMPLETE]), cheer warmly for their Trophy & Stats first, then call board_next_step() once!';
         // Strip HTTP JSON instruction so Live Voice speaks purely naturally!
         const liveSystemPrompt = rawPrompt.replace(/RESPONSE FORMAT[\s\S]*$/m, '').trim() +
-          '\n\nLIVE VOICE CALL STYLE: You are speaking LIVE face-to-face on a video call right now. NEVER read JSON, brackets, tool names, or stage directions aloud. Speak slowly, gently, warmly in natural Thai + simple English, 1 to 2 very short sentences at a time, then pause and wait for the child to reply! Use your board_* tools silently to stay 100% synced with the game board: in Phase 1 (Learn), call board_mark_spoken_correct(word) right after the child repeats each word ONCE, then let the board shuffle into Phase 2 (Random Quiz) or call board_shuffle_quiz()! If the child or parent asks to randomize or change the question, ALWAYS call board_shuffle_quiz() or board_set_target("random") so the game board matches your question! When a game finishes (gameCompleted=true or [GAME_COMPLETE]), celebrate warmly and call board_next_step() to play the next game — NEVER loop the same words 2-5 times! NEVER say Goodbye unless [SYSTEM: GOODBYE_TIME] is sent!';
+          `\n\nLIVE VOICE CALL STYLE: You are speaking LIVE face-to-face on a video call right now. NEVER read JSON, brackets, tool names, or stage directions aloud. ${langSummary} Keep every turn to 1-2 VERY SHORT sentences, then pause and wait for the child! Use your board_* tools silently to stay 100% synced with the game board: in Phase 1 (Learn), call board_mark_spoken_correct(word) right after the child repeats each word ONCE, then let the board shuffle into Phase 2 (Random Quiz). ${winRule} NEVER call board_next_step() twice in a row or while a game is still being played! NEVER say Goodbye unless [SYSTEM: GOODBYE_TIME] is sent!`;
 
         const liveTools = [{
           functionDeclarations: [
@@ -843,8 +855,13 @@ function createServer(conn = dbMod.openDb()) {
             },
             {
               name: 'board_next_step',
-              description: 'Move smoothly to the NEXT GAME / activity in the lesson plan (or dynamically load a brand-new unseen game if all planned games are done!). Call this right after celebrating a completed game!',
-              parameters: { type: 'OBJECT', properties: {} }
+              description: 'Move smoothly to the NEXT GAME / activity ONLY after the current game is completed and celebrated (never call mid-game or twice in a row!).',
+              parameters: {
+                type: 'OBJECT',
+                properties: {
+                  force: { type: 'BOOLEAN', description: 'Set true ONLY if the child explicitly asked to skip the current game' }
+                }
+              }
             },
             {
               name: 'board_switch_step',

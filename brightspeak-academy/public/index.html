@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=9" />
+  <link rel="stylesheet" href="styles.css?v=11" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -164,35 +164,18 @@
           </div>
         </div>
 
-        <!-- Right: Book a Class / Auto-Schedule / Meet the 5 Teachers -->
+        <!-- Right: Interactive Calendar Booking / Auto-Schedule / Meet the 5 Teachers -->
         <div class="stack gap-md">
           <div class="card">
-            <h3>🗓️ จองเวลาเรียนล่วงหน้า (Book Your Class)</h3>
-            <p class="muted text-sm mb-sm">จองเวลา+เลือกครูพร้อมกันได้ (เลือกครูก่อนเรียน ≥ 1 ชม.) หรือจองเฉพาะเวลาแล้วสุ่มครูอัตโนมัติค่ะ</p>
-            <div class="stack gap-sm">
-              <div class="grid-2 gap-sm">
-                <label class="lbl">วันและเวลาเรียน
-                  <input id="stu-book-dt" type="datetime-local" class="inp" />
-                </label>
-                <label class="lbl">ระยะเวลาคาบ
-                  <select id="stu-book-dur" class="inp">
-                    <option value="10">10 นาที (Quick Fun)</option>
-                    <option value="15" selected>15 นาที (Standard VIP)</option>
-                    <option value="20">20 นาที (Super Mastery)</option>
-                  </select>
-                </label>
+            <div class="row between center mb-sm">
+              <div>
+                <h3>🗓️ ปฏิทินจองคิว & สรุปวันเรียน (Monthly Calendar)</h3>
+                <p class="muted text-sm">แตะเลือกวันที่บนปฏิทินเพื่อเลือกเวลาจองได้ทันที พร้อมดูวันเรียน วันพัก และสถิติเรียนติดกันทั้งเดือน!</p>
               </div>
-              <label class="lbl">เลือกคุณครู (ไม่เลือก = สุ่มอัตโนมัติก่อนเรียน 1 ชม.)
-                <select id="stu-book-teacher" class="inp">
-                  <option value="">🎲 สุ่มคุณครูอัตโนมัติ (Random Surprise Teacher)</option>
-                </select>
-              </label>
-              <div class="row gap-sm">
-                <button id="btn-stu-book" class="btn btn-gold flex-1">📌 ยืนยันจองคลาสเรียน</button>
-                <button id="btn-stu-autosched" class="btn btn-secondary">✨ ให้ระบบจัดตารางทั้งเดือน</button>
-              </div>
-              <div id="stu-book-msg" class="info-msg"></div>
+              <button id="btn-stu-autosched" class="btn btn-secondary btn-sm">✨ จัดตารางทั้งเดือน</button>
             </div>
+            <div id="stu-calendar-root"></div>
+            <div id="stu-book-msg" class="info-msg mt-xs"></div>
           </div>
 
           <div class="card">
@@ -405,32 +388,23 @@
           </div>
         </div>
 
-        <!-- Tab: Schedule, Parent Override & Auto-Schedule -->
+        <!-- Tab: Schedule, Interactive Monthly Calendar, Parent Override & Auto-Schedule -->
         <div id="ptab-schedule" class="ptab hidden">
-          <div class="grid-2 gap-md">
-            <div class="card">
-              <h3>📌 จองเวลาเรียนให้ลูก (ผู้ปกครองล็อกครูได้ตลอดเวลา)</h3>
-              <form id="form-parent-book" class="stack gap-sm mt-sm" autocomplete="off">
-                <label class="lbl">เลือกนักเรียน
-                  <select id="pbook-student" class="inp"></select>
-                </label>
-                <div class="grid-2 gap-sm">
-                  <label class="lbl">วันและเวลาเรียน
-                    <input id="pbook-dt" type="datetime-local" required class="inp" />
-                  </label>
-                  <label class="lbl">ระยะเวลาคาบ
-                    <select id="pbook-dur" class="inp">
-                      <option value="10">10 นาที</option><option value="15" selected>15 นาที</option><option value="20">20 นาที</option>
-                    </select>
-                  </label>
-                </div>
-                <label class="lbl">เลือกครู (หรือปล่อยสุ่มอัตโนมัติ)
-                  <select id="pbook-teacher" class="inp"><option value="">🎲 สุ่มครูอัตโนมัติ</option></select>
-                </label>
-                <button type="submit" class="btn btn-primary">จองคลาสเรียน</button>
-              </form>
+          <!-- Interactive Monthly Booking Calendar & Attendance/Streak Overview -->
+          <div class="card mb-md">
+            <div class="row between center mb-sm" style="flex-wrap:wrap;gap:10px">
+              <div>
+                <h3>📅 ปฏิทินจองคิว & สรุปการเรียนรายเดือน (กดวันที่เพื่อจองเวลาได้ทันที!)</h3>
+                <p class="muted text-sm">ดูภาพรวมทั้งเดือนได้ทันทีว่าเรียนไปกี่วัน วันไหนเรียนติดกัน หรือช่วงไหนหยุดพักหลายวัน — กดที่วันที่เพื่อเลือกเวลาจองได้เลยค่ะ</p>
+              </div>
+              <label class="lbl" style="min-width:220px">เลือกดูปฏิทินของน้อง
+                <select id="cal-portal-student" class="inp inp-sm"></select>
+              </label>
             </div>
+            <div id="portal-calendar-root"></div>
+          </div>
 
+          <div class="grid-2 gap-md">
             <div class="card">
               <h3>✨ Auto-Schedule จัดตารางเรียนทั้งเดือนอัตโนมัติ</h3>
               <form id="form-parent-autosched" class="stack gap-sm mt-sm" autocomplete="off">
@@ -461,14 +435,14 @@
                 <button type="submit" class="btn btn-gold">✨ สร้างตารางเรียนอัตโนมัติให้ครบเป้า</button>
               </form>
             </div>
-          </div>
 
-          <div class="card mt-md">
-            <div class="row between center mb-sm">
-              <h3>📋 รายการจองทั้งหมด (พร้อมปุ่มลับ 🎟️ ปลดล็อกคลาสที่สาย/ขาดเรียน)</h3>
-              <button id="btn-reload-pbookings" class="btn btn-ghost btn-sm">🔄 รีเฟรช</button>
+            <div class="card">
+              <div class="row between center mb-sm">
+                <h3>📋 รายการจองล่าสุด (ปลดล็อก / เข้าห้องทดลอง)</h3>
+                <button id="btn-reload-pbookings" class="btn btn-ghost btn-sm">🔄 รีเฟรช</button>
+              </div>
+              <div id="portal-bookings-list" class="stack gap-xs" style="max-height:360px;overflow-y:auto"></div>
             </div>
-            <div id="portal-bookings-list" class="stack gap-xs"></div>
           </div>
         </div>
 
@@ -562,6 +536,54 @@
                     <input id="adm-gemini-key" type="password" placeholder="ดึงจาก .tts.env อัตโนมัติ" autocomplete="new-password" data-lpignore="true" class="inp" />
                   </label>
                 </div>
+                <div class="admin-section-box">
+                  <div class="admin-section-title">🎓 การสอน · ระดับศัพท์ · ภาษาไทยของครู · การทักทาย & กระดานเกม</div>
+                  <div class="grid-2 gap-sm mt-xs">
+                    <label class="lbl">ระดับเนื้อหาและคำศัพท์ (Curriculum Level)
+                      <select id="adm-curriculum-preset" class="inp">
+                        <option value="starter">🌱 Starter Lv.0 — เริ่มต้นจากศูนย์ (ศัพท์ง่ายสุดสำหรับเด็กไทย)</option>
+                        <option value="beginner">📘 Beginner Lv.1 — พื้นฐานทั่วไป</option>
+                        <option value="auto">🎯 อัตโนมัติตามเลเวลของน้องแต่ละคน (Lv.0–6)</option>
+                      </select>
+                    </label>
+                    <label class="lbl">สัดส่วนภาษาไทยที่คุณครูพูด (Thai Ratio)
+                      <select id="adm-thai-ratio" class="inp">
+                        <option value="0">🇬🇧 0% — อังกฤษล้วน 100% (Full English)</option>
+                        <option value="15">⭐ 15% — อังกฤษหลัก ~85% + ไทยช่วยเฉพาะจำเป็น (แนะนำ)</option>
+                        <option value="30">🗣️ 30% — อังกฤษ ~70% + ไทยช่วยเบาๆ ~30%</option>
+                        <option value="50">🤝 50% — สองภาษาครึ่งๆ (50/50)</option>
+                      </select>
+                    </label>
+                  </div>
+                  <div class="grid-2 gap-sm mt-xs">
+                    <label class="lbl">ช่วงคุยทักทายสัพเพเหระตอนเปิดห้อง (Warm-up Talk)
+                      <select id="adm-warmup-style" class="inp">
+                        <option value="extended">💬 คุยทักทายอบอุ่นนานขึ้น (3–4 เทิร์นก่อนเข้าเกม · แนะนำ)</option>
+                        <option value="normal">👋 ทักทายสั้นๆ 1–2 เทิร์น</option>
+                        <option value="quick">⚡ ทักสั้นแล้วเข้าเกมเลย</option>
+                      </select>
+                    </label>
+                    <label class="lbl">เวลาโชว์หน้าถ้วยรางวัลหลังจบเกม (Victory Screen)
+                      <select id="adm-victory-sec" class="inp">
+                        <option value="8">🏆 8 วินาทีแล้วเปิดด่านต่อไป (แนะนำ)</option>
+                        <option value="5">⏱️ 5 วินาที</option>
+                        <option value="12">🎉 12 วินาที (ชมสถิติชิลๆ)</option>
+                        <option value="0">👩‍🏫 รอคุณครูสั่งเปลี่ยนด่านเอง (ไม่นับถอยหลัง)</option>
+                      </select>
+                    </label>
+                  </div>
+                  <div class="stack gap-xs mt-xs">
+                    <label class="switch-row">
+                      <input id="adm-show-board-controls" type="checkbox" />
+                      <span>🎮 แสดงปุ่มเปลี่ยนเกม/เลือกด่านบนกระดาน (ปิดไว้เพื่อให้คุณครูนำเกมเอง ไม่ให้เด็กกดข้ามเอง)</span>
+                    </label>
+                    <label class="switch-row">
+                      <input id="adm-auto-level-up" type="checkbox" />
+                      <span>📈 เลื่อนระดับความยากของน้องอัตโนมัติ (ปิดไว้หากผู้ปกครองต้องการปรับระดับเอง)</span>
+                    </label>
+                  </div>
+                </div>
+
                 <label class="switch-row">
                   <input id="adm-auto-fallback" type="checkbox" checked />
                   <span>สลับไปโหมดฟรี (Gateway Hydrogen + Edge-TTS) อัตโนมัติเมื่อชนเพดานงบเดือน</span>
@@ -661,10 +683,10 @@
   <div id="toast-root" class="toast-root"></div>
   <div id="confetti-root" class="confetti-root"></div>
 
-  <script src="avatar-rig.js?v=8"></script>
-  <script src="live-engine.js?v=10"></script>
-  <script src="games-ui.js?v=10"></script>
-  <script src="classroom.js?v=10"></script>
-  <script src="app.js?v=8"></script>
+  <script src="avatar-rig.js?v=11"></script>
+  <script src="live-engine.js?v=11"></script>
+  <script src="games-ui.js?v=11"></script>
+  <script src="classroom.js?v=11"></script>
+  <script src="app.js?v=11"></script>
 </body>
 </html>

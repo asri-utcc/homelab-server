@@ -1,6 +1,18 @@
 'use strict';
 const { pickFreshObjects, OBJECT_BANK, CATEGORIES } = require('./object-bank');
 const { SONGS, pickGoodbyeSong, pickTopicSong } = require('./songs');
+const { getAllSettings } = require('./db');
+
+function resolveCurriculumLevel(student, conn = null) {
+  const rawLv = Number.isFinite(Number(student && student.level)) ? Math.max(0, Math.min(6, Number(student.level))) : 1;
+  if (!conn) return rawLv;
+  try {
+    const s = getAllSettings(conn);
+    if (s.curriculumDifficultyPreset === 'starter') return 0;
+    if (s.curriculumDifficultyPreset === 'beginner') return Math.min(1, rawLv);
+  } catch (_) {}
+  return rawLv;
+}
 
 /**
  * 28 Distinct Interactive Teaching, Game, Sing-Along & Video Theater Modes!
@@ -15,7 +27,7 @@ const GAME_MODES = [
     id: 'safari-ispy',
     name: 'Explorer I-Spy Adventure',
     emoji: '🦁',
-    minLevel: 1, maxLevel: 6,
+    minLevel: 0, maxLevel: 6,
     skill: 'Listening & Vocabulary',
     category: 'Listening',
     description: 'Teacher gives level-matched English clues; child taps the hidden fresh object in the adventure scene.'
@@ -24,7 +36,7 @@ const GAME_MODES = [
     id: 'feed-bobo',
     name: 'Feed Mali the Baby Elephant',
     emoji: '🐘',
-    minLevel: 1, maxLevel: 5,
+    minLevel: 0, maxLevel: 5,
     skill: 'Food Vocab & Polite Requests',
     category: 'Vocabulary',
     description: 'Cute baby elephant Mali is hungry! Learn yummy everyday foods & Thai favorites first, then feed Mali!'
@@ -33,7 +45,7 @@ const GAME_MODES = [
     id: 'magic-room',
     name: 'Magic Treehouse Decorator',
     emoji: '🏠',
-    minLevel: 1, maxLevel: 5,
+    minLevel: 0, maxLevel: 5,
     skill: 'Prepositions (in / on / under / by)',
     category: 'Grammar',
     description: 'Place fresh toys ON the bed, UNDER the table, IN the box, or BY the window following English instructions.'
@@ -60,7 +72,7 @@ const GAME_MODES = [
     id: 'balloon-pop',
     name: 'Balloon Pop Speed Rush',
     emoji: '🎈',
-    minLevel: 1, maxLevel: 6,
+    minLevel: 0, maxLevel: 6,
     skill: 'Fast Listening & Word Recognition',
     category: 'Listening',
     description: 'Pop the exact floating balloon matching Teacher’s English clue before time runs out!'
@@ -134,7 +146,7 @@ const GAME_MODES = [
     id: 'memory-flip',
     name: 'Picture-Word Memory Flip',
     emoji: '🃏',
-    minLevel: 1, maxLevel: 5,
+    minLevel: 0, maxLevel: 5,
     skill: 'Reading & Sight-Word Matching',
     category: 'Memory',
     description: 'Flip pairs of cards to match each picture to its exact English word and read it aloud!'
@@ -161,7 +173,7 @@ const GAME_MODES = [
     id: 'simon-says-tpr',
     name: 'Teacher Says! Action Challenge',
     emoji: '🕺',
-    minLevel: 1, maxLevel: 5,
+    minLevel: 0, maxLevel: 5,
     skill: 'Active Listening & Action Verbs (TPR)',
     category: 'Movement',
     description: 'Follow the fun action ONLY when Teacher starts with "Teacher says..." — freeze if it is a trick!'
@@ -253,7 +265,7 @@ const GAME_MODES = [
     id: 'sing-along',
     name: 'Sing-Along Karaoke Studio',
     emoji: '🎵',
-    minLevel: 1, maxLevel: 6,
+    minLevel: 0, maxLevel: 6,
     skill: 'Rhythm, Pronunciation & Joyful Singing',
     category: 'Music',
     description: 'Sing age- and level-matched English songs (ABC, Phonics Rap, Space Anthem, and the Goodbye Song finale)!'
@@ -262,7 +274,7 @@ const GAME_MODES = [
     id: 'video-theater',
     name: 'VIP Video Theater (Watch & Explain)',
     emoji: '📽️',
-    minLevel: 1, maxLevel: 6,
+    minLevel: 0, maxLevel: 6,
     skill: 'Real-World Listening & Documentary Q&A',
     category: 'Video',
     description: 'Watch short animated lessons from Homelab Video Factory — Teacher pauses at key moments to explain & ask fun questions!'
@@ -350,30 +362,36 @@ const SIMON_COMMANDS = [
  * Dynamically hydrates a game step with FRESH, LEVEL-MATCHED, NON-REPEATING objects from `object-bank.js`!
  */
 function hydrateGamePayload(gameId, student, conn = null, extra = {}) {
-  const level = Math.max(1, Math.min(6, Number(student.level) || 1));
+  const level = resolveCurriculumLevel(student, conn);
   const age = Number(student.age) || 7;
   const studentId = student.id || null;
   const fresh = (count, categories = null, excludeIds = []) =>
     pickFreshObjects(studentId, { level, count, categories, excludeIds, markSeen: Boolean(studentId), conn });
 
-  const clueFor = (o) => (level <= 2 ? o.clueEasy : level <= 4 ? o.clueMid : o.clueHard);
+  const clueFor = (o) => (level === 0 ? `Tap ${o.word}!` : level <= 2 ? o.clueEasy : level <= 4 ? o.clueMid : o.clueHard);
 
   switch (gameId) {
     case 'safari-ispy': {
-      const themes = level <= 2
+      const themes = level === 0
         ? [
-          { title: 'Happy Zoo & Nature', cats: ['animals', 'nature'] },
-          { title: 'Yummy Market & Fruit', cats: ['food', 'home'] },
-          { title: 'Beach & Ocean Friends', cats: ['ocean', 'animals'] }
+          { title: 'My First Animals & Colors', cats: ['animals', 'colors_shapes_math'] },
+          { title: 'My First Yummy Foods', cats: ['food'] },
+          { title: 'Everyday First Words', cats: ['home', 'nature', 'vehicles'] }
         ]
-        : [
-          { title: 'Wild Safari & Nature', cats: ['animals', 'nature', 'insects_garden'] },
-          { title: 'Deep Ocean Discovery', cats: ['ocean', 'animals'] },
-          { title: 'World City & Vehicles', cats: ['places_city', 'vehicles', 'world_culture'] },
-          { title: 'Cosmic Space Station', cats: ['space', 'tech_inventions'] }
-        ];
+        : level <= 2
+          ? [
+            { title: 'Happy Zoo & Nature', cats: ['animals', 'nature'] },
+            { title: 'Yummy Market & Fruit', cats: ['food', 'home'] },
+            { title: 'Beach & Ocean Friends', cats: ['ocean', 'animals'] }
+          ]
+          : [
+            { title: 'Wild Safari & Nature', cats: ['animals', 'nature', 'insects_garden'] },
+            { title: 'Deep Ocean Discovery', cats: ['ocean', 'animals'] },
+            { title: 'World City & Vehicles', cats: ['places_city', 'vehicles', 'world_culture'] },
+            { title: 'Cosmic Space Station', cats: ['space', 'tech_inventions'] }
+          ];
       const theme = themes[Math.floor(Math.random() * themes.length)];
-      const objs = fresh(level <= 2 ? 5 : 6, theme.cats);
+      const objs = fresh(level === 0 ? 4 : level <= 2 ? 5 : 6, theme.cats);
       const coords = [[22, 28], [50, 24], [78, 28], [22, 72], [50, 74], [78, 72]];
       return {
         themeTitle: theme.title,
@@ -386,7 +404,7 @@ function hydrateGamePayload(gameId, student, conn = null, extra = {}) {
     }
 
     case 'feed-bobo': {
-      const foods = fresh(level <= 2 ? 5 : 6, ['food']);
+      const foods = fresh(level === 0 ? 4 : level <= 2 ? 5 : 6, ['food']);
       const mascots = [
         { name: 'Mali the Baby Elephant', thaiName: 'น้องช้างมะลิ', emoji: '🐘', happyEmoji: '🐘💖', yuckEmoji: '🐘😅' },
         { name: 'Mochi the Hungry Cat', thaiName: 'น้องแมวโมจิ', emoji: '🐱', happyEmoji: '😻', yuckEmoji: '🙀' },
@@ -431,10 +449,11 @@ function hydrateGamePayload(gameId, student, conn = null, extra = {}) {
 
     case 'balloon-pop': {
       const colors = ['#F59E0B', '#8B5CF6', '#38BDF8', '#EC4899', '#10B981', '#EF4444'];
-      const set1 = fresh(6);
-      const set2 = fresh(6, null, set1.map((x) => x.id));
+      const bCount = level === 0 ? 4 : 6;
+      const set1 = fresh(bCount);
+      const set2 = fresh(bCount, null, set1.map((x) => x.id));
       return {
-        sets: [set1, set2].map((s) => s.map((o, i) => ({ id: o.id, word: o.word, emoji: o.emoji, color: colors[i % colors.length], clue: clueFor(o) })))
+        sets: [set1, set2].map((s) => s.map((o, i) => ({ id: o.id, word: o.word, th: o.th || '', emoji: o.emoji, color: colors[i % colors.length], clue: clueFor(o) })))
       };
     }
 
@@ -545,8 +564,8 @@ function hydrateGamePayload(gameId, student, conn = null, extra = {}) {
     }
 
     case 'simon-says-tpr': {
-      const cmds = SIMON_COMMANDS.filter((c) => c.minLevel <= level);
-      const rounds = cmds.slice(0, 6).map((c, idx) => {
+      const cmds = SIMON_COMMANDS.filter((c) => c.minLevel <= Math.max(1, level));
+      const rounds = cmds.slice(0, level === 0 ? 4 : 6).map((c, idx) => {
         const isTeacherSays = idx % 3 !== 2; // 2 obey, 1 sneaky trick!
         return { isTeacherSays, command: isTeacherSays ? `Teacher says: ${c.text}` : c.text, emoji: c.emoji };
       });
@@ -672,22 +691,30 @@ function hydrateGamePayload(gameId, student, conn = null, extra = {}) {
  * - Includes 3–4 varied games + optional Sing-Along / Video Theater + MANDATORY age/level-matched Goodbye Song finale!
  */
 function buildDailyLessonPlan(student, durationMin = 15, conn = null, availableVideos = []) {
-  const level = Math.max(1, Math.min(6, Number(student.level) || 1));
+  const level = resolveCurriculumLevel(student, conn);
   const age = Number(student.age) || 7;
   const isPlacement = !student.placement_done;
-  const goodbyeSong = pickGoodbyeSong(level, age);
-  const topicSong = pickTopicSong(level, age);
+  const songLv = Math.max(1, level);
+  const goodbyeSong = pickGoodbyeSong(songLv, age);
+  const topicSong = pickTopicSong(songLv, age);
 
   if (isPlacement) {
-    const steps = [
-      { step: 1, gameId: 'safari-ispy', name: 'Warm-up Explorer I-Spy', emoji: '🦁', skill: 'Listening & Vocab', goal: 'Check basic listening & simple vocabulary (Lv 1–2)', rounds: 3, payload: hydrateGamePayload('safari-ispy', student, conn) },
-      { step: 2, gameId: 'odd-one-out', name: 'Odd One Out Detective', emoji: '🕵️', skill: 'Thinking & Explaining', goal: 'Check reasoning & speaking fluency (Lv 1–4)', rounds: 2, payload: hydrateGamePayload('odd-one-out', student, conn) },
-      { step: 3, gameId: 'magic-wheel', name: 'Action & Speaking Check', emoji: '🎡', skill: 'Speaking Confidence', goal: 'Evaluate speaking confidence & sentence length (Lv 1–6)', rounds: 2, payload: hydrateGamePayload('magic-wheel', student, conn) },
-      { step: 4, gameId: 'sing-along', name: `Goodbye Song: ${goodbyeSong.title}`, emoji: '🎵', skill: 'Joyful Farewell Song', goal: 'Sing the age-appropriate Goodbye Song together to end class!', rounds: 1, isGoodbye: true, payload: hydrateGamePayload('sing-along', student, conn, { song: goodbyeSong }) }
-    ];
+    const steps = level === 0
+      ? [
+        { step: 1, gameId: 'safari-ispy', name: 'My First Words I-Spy', emoji: '🦁', skill: 'First Words & Listening', goal: 'Learn 4 ultra-basic first English words gently!', rounds: 3, payload: hydrateGamePayload('safari-ispy', student, conn) },
+        { step: 2, gameId: 'feed-bobo', name: 'Feed Mali the Baby Elephant', emoji: '🐘', skill: 'Basic Food Words', goal: 'Meet 4 easy everyday foods and feed Mali!', rounds: 3, payload: hydrateGamePayload('feed-bobo', student, conn) },
+        { step: 3, gameId: 'balloon-pop', name: 'Balloon Pop First Words', emoji: '🎈', skill: 'Easy Word Recognition', goal: 'Pop balloons matching easy first English words!', rounds: 3, payload: hydrateGamePayload('balloon-pop', student, conn) },
+        { step: 4, gameId: 'sing-along', name: `Goodbye Song: ${goodbyeSong.title}`, emoji: '🎵', skill: 'Joyful Farewell Song', goal: 'Sing the age-appropriate Goodbye Song together to end class!', rounds: 1, isGoodbye: true, payload: hydrateGamePayload('sing-along', student, conn, { song: goodbyeSong }) }
+      ]
+      : [
+        { step: 1, gameId: 'safari-ispy', name: 'Warm-up Explorer I-Spy', emoji: '🦁', skill: 'Listening & Vocab', goal: 'Check basic listening & simple vocabulary (Lv 1–2)', rounds: 3, payload: hydrateGamePayload('safari-ispy', student, conn) },
+        { step: 2, gameId: 'feed-bobo', name: 'Feed Mali the Baby Elephant', emoji: '🐘', skill: 'Food Vocab', goal: 'Practice easy everyday food vocabulary', rounds: 3, payload: hydrateGamePayload('feed-bobo', student, conn) },
+        { step: 3, gameId: 'balloon-pop', name: 'Balloon Pop Speed Rush', emoji: '🎈', skill: 'Word Recognition', goal: 'Fun listening & quick tap check', rounds: 3, payload: hydrateGamePayload('balloon-pop', student, conn) },
+        { step: 4, gameId: 'sing-along', name: `Goodbye Song: ${goodbyeSong.title}`, emoji: '🎵', skill: 'Joyful Farewell Song', goal: 'Sing the age-appropriate Goodbye Song together to end class!', rounds: 1, isGoodbye: true, payload: hydrateGamePayload('sing-along', student, conn, { song: goodbyeSong }) }
+      ];
     return {
       isPlacement: true,
-      title: 'Day 1 VIP Welcome & Fun Level Check',
+      title: level === 0 ? 'Starter VIP Welcome · First English Words' : 'Day 1 VIP Welcome & Fun Level Check',
       estimatedMin: durationMin,
       goodbyeSongId: goodbyeSong.id,
       steps
@@ -795,7 +822,7 @@ function buildDailyLessonPlan(student, durationMin = 15, conn = null, availableV
 
   return {
     isPlacement: false,
-    title: `Level ${level} Daily VIP Adventure`,
+    title: level === 0 ? 'Starter Level 0 · First English Words' : `Level ${level} Daily VIP Adventure`,
     estimatedMin: durationMin,
     focusWeakWords: weakWords.slice(0, 4),
     goodbyeSongId: goodbyeSong.id,
@@ -807,5 +834,6 @@ module.exports = {
   GAME_MODES,
   getGameMode,
   hydrateGamePayload,
-  buildDailyLessonPlan
+  buildDailyLessonPlan,
+  resolveCurriculumLevel
 };

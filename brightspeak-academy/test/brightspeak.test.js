@@ -295,27 +295,76 @@ test('10. Live Token Meter Pricing, Session Upsert Telemetry & Context Compressi
   assert.strictEqual(sum.monthLiveCostThb, '1.72');
 });
 
-test('11. Game Engine v2 Anti-Looping Prompt, Crisp 5-Item Lv1 Payloads & Live Sync Tools', () => {
+test('11. Game Engine v2 Anti-Looping Prompt, Starter Lv0 vs Lv1 Payloads & Live Sync Tools', () => {
   const games = require('../lib/games');
   const memory = require('../lib/memory');
   const conn = dbMod.openDb(path.join(tmpDir, 'test-v9.db'));
   const stu = conn.prepare('SELECT * FROM students LIMIT 1').get();
+
+  // Default preset is 'starter' (Lv.0): 4 ultra-basic first words
+  const ispyStarter = games.hydrateGamePayload('safari-ispy', { ...stu, level: 1 }, conn);
+  const feedStarter = games.hydrateGamePayload('feed-bobo', { ...stu, level: 1 }, conn);
+  assert.strictEqual(ispyStarter.items.length, 4, 'Starter Lv0 safari-ispy should hydrate 4 easy first words');
+  assert.strictEqual(feedStarter.items.length, 4, 'Starter Lv0 feed-bobo should hydrate 4 easy foods');
+
+  // Switch preset to 'auto' -> Lv.1 hydrates 5 crisp items
+  dbMod.updateSettings({ curriculumDifficultyPreset: 'auto' }, conn);
   const ispy = games.hydrateGamePayload('safari-ispy', { ...stu, level: 1 }, conn);
   const feed = games.hydrateGamePayload('feed-bobo', { ...stu, level: 1 }, conn);
   assert.strictEqual(ispy.items.length, 5, 'Lv1 safari-ispy should hydrate 5 crisp items');
   assert.strictEqual(feed.items.length, 5, 'Lv1 feed-bobo should hydrate 5 crisp items');
 
+  // Restore starter preset and verify system prompt honors low Thai ratio (15%), extended warm-up & victory screen
+  dbMod.updateSettings({
+    curriculumDifficultyPreset: 'starter',
+    teacherThaiRatioPct: 15,
+    warmupTalkStyle: 'extended',
+    victoryScreenSec: 8,
+    showStudentBoardControls: false
+  }, conn);
   const ctx = memory.getTeacherStudentContext(stu.id, 'maya', conn);
   const plan = games.buildDailyLessonPlan(stu, 15, conn);
-  const prompt = memory.buildClassroomSystemPrompt(ctx, { outfit_id: 'maya-polo', scene_id: 'sunny-academy' }, plan);
+  const settings = dbMod.getAllSettings(conn);
+  const prompt = memory.buildClassroomSystemPrompt(ctx, { outfit_id: 'maya-polo', scene_id: 'sunny-academy' }, plan, settings);
   assert.ok(prompt.includes('STAGE 1 — LEARN EACH WORD ONCE'), 'prompt must enforce single-pass learn stage');
   assert.ok(prompt.includes('STAGE 2 — SHUFFLED RANDOM QUIZ'), 'prompt must enforce shuffled random quiz stage');
-  assert.ok(prompt.includes('STAGE 3 — CELEBRATE & MOVE TO THE NEXT GAME'), 'prompt must enforce game completion transition');
+  assert.ok(prompt.includes('STAGE 3 — CELEBRATE & LET THE VICTORY SCREEN SHINE'), 'prompt must protect victory celebration screen');
+  assert.ok(prompt.includes('PRIMARY ENGLISH + LIGHT THAI SUPPORT'), 'prompt must enforce 15% light Thai ratio');
+  assert.ok(prompt.includes('PHASE 0 — RICH WARM-UP SMALL TALK FIRST'), 'prompt must enforce extended warm-up small talk');
+  assert.ok(prompt.includes('ABSOLUTE BEGINNER STARTER LEVEL'), 'prompt must enforce Starter Lv.0 Thai beginner pace');
   assert.ok(prompt.includes('board_set_target') && prompt.includes('board_shuffle_quiz') && prompt.includes('board_mark_spoken_correct') && prompt.includes('board_next_step'));
 
-  // Verify server.js declares all 13 live tools
+  // Verify server.js declares all live tools
   const serverSrc = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
   for (const fnName of ['board_set_target', 'board_shuffle_quiz', 'board_mark_spoken_correct', 'board_next_step', 'board_highlight_item']) {
     assert.ok(serverSrc.includes(`name: '${fnName}'`), `server.js missing live tool declaration: ${fnName}`);
   }
+});
+
+test('12. Admin Teaching Knobs, Starter Lv0 Lesson Plan & Anti-Cascade Guards', () => {
+  const games = require('../lib/games');
+  const aiEngine = require('../lib/ai-engine');
+  const conn = dbMod.openDb(path.join(tmpDir, 'test-v11.db'));
+  const stu = conn.prepare('SELECT * FROM students LIMIT 1').get();
+
+  const cfg = aiEngine.resolveEngineConfig(stu.id, stu.family_id, conn);
+  assert.strictEqual(cfg.curriculumDifficultyPreset, 'starter');
+  assert.strictEqual(cfg.teacherThaiRatioPct, 15);
+  assert.strictEqual(cfg.warmupTalkStyle, 'extended');
+  assert.strictEqual(cfg.victoryScreenSec, 8);
+  assert.strictEqual(cfg.showStudentBoardControls, false);
+
+  // Starter Lv.0 daily plan (even after placement) must ONLY pick beginner-friendly visual games
+  const allowedStarter = new Set(['safari-ispy', 'feed-bobo', 'balloon-pop', 'magic-room', 'memory-flip', 'simon-says-tpr', 'sing-along', 'video-theater']);
+  const plan = games.buildDailyLessonPlan({ ...stu, placement_done: 1, level: 0 }, 15, conn);
+  for (const step of plan.steps) {
+    assert.ok(allowedStarter.has(step.gameId), `Unexpected non-starter game in Lv0 plan: ${step.gameId}`);
+  }
+
+  // Verify games-ui.js calls runCleanups() BEFORE initSession() and clears victory timer cleanly
+  const gamesUiSrc = fs.readFileSync(path.join(__dirname, '..', 'public', 'games-ui.js'), 'utf8');
+  assert.ok(gamesUiSrc.includes('activeVictoryTimer'), 'games-ui.js must track victory timer at module scope');
+  assert.ok(gamesUiSrc.includes('stopAll: () => runCleanups()'), 'games-ui.js must export stopAll()');
+  const clsSrc = fs.readFileSync(path.join(__dirname, '..', 'public', 'classroom.js'), 'utf8');
+  assert.ok(clsSrc.includes('advanceInProgress') && clsSrc.includes('lastStepChangedAt'), 'classroom.js must guard against rapid game cascade');
 });

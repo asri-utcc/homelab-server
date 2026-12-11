@@ -50,6 +50,12 @@ const DEFAULT_SETTINGS = {
   compressionTargetTokens: 8000,      // Compress history back down to this token target
   bilingualWarmup: true,
   speechPace: 'gentle',               // 'gentle' | 'natural'
+  curriculumDifficultyPreset: 'starter', // 'starter' (Lv.0 Thai beginner) | 'auto' (per-student) | 'standard'
+  teacherThaiRatioPct: 15,            // 0 | 15 (recommended: 85% simple EN + 15% TH hint) | 30 | 50
+  warmupTalkStyle: 'extended',        // 'quick' | 'normal' | 'extended' (3-4 casual small-talk turns first)
+  victoryScreenSec: 8,                // 0 (wait for teacher) | 5 | 8 | 12 seconds on Trophy screen
+  showStudentBoardControls: false,    // Hide step tabs / 28-mode picker / next-step from kids by default
+  autoLevelUp: false,                 // Let parent/admin control level upgrades unless turned on
   snapshotIntervalSec: 8,
   punctualityGraceMin: 30,
   earlyJoinMin: 10,

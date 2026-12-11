@@ -49,6 +49,404 @@ window.BrightSpeakApp = (function () {
     } catch (_) { return iso; }
   }
 
+  function fmtBkkDateKey(isoOrMs) {
+    const ms = typeof isoOrMs === 'number' ? isoOrMs : Date.parse(isoOrMs);
+    if (!Number.isFinite(ms)) return '';
+    const d = new Date(ms + 7 * 3600 * 1000); // Asia/Bangkok UTC+7
+    return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+  }
+
+  function fmtBkkTime(iso) {
+    if (!iso) return '';
+    try {
+      return new Date(iso).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Bangkok' });
+    } catch (_) { return ''; }
+  }
+
+  function bkkDateTimeToIso(dateKey, hhmm) {
+    const [y, m, d] = String(dateKey).split('-').map(Number);
+    const [hh, mm] = String(hhmm || '17:30').split(':').map(Number);
+    const utcMs = Date.UTC(y, (m || 1) - 1, d || 1, hh || 17, mm || 0, 0) - 7 * 3600 * 1000;
+    return new Date(utcMs).toISOString();
+  }
+
+  const THAI_MONTHS = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
+  const THAI_DOW = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'];
+  const QUICK_SLOTS = ['09:00', '10:00', '11:00', '14:00', '15:30', '16:00', '16:30', '17:00', '17:30', '18:00', '18:30', '19:00', '19:30', '20:00'];
+
+  const calendarStates = {};
+
+  function computeMonthAttendanceStats(year, monthIdx, dayMap, todayKey) {
+    const daysInMonth = new Date(Date.UTC(year, monthIdx + 1, 0)).getUTCDate();
+    const todayParts = todayKey.split('-').map(Number);
+    const isCurrentMonth = todayParts[0] === year && (todayParts[1] - 1) === monthIdx;
+    const isPastMonth = year < todayParts[0] || (year === todayParts[0] && monthIdx < (todayParts[1] - 1));
+    const maxEvalDay = isPastMonth ? daysInMonth : (isCurrentMonth ? todayParts[2] : 0);
+
+    let attendedDays = 0;
+    let completedClasses = 0;
+    let upcomingClasses = 0;
+    let missedClasses = 0;
+    let maxStudyStreak = 0;
+    let curStudyStreak = 0;
+    let maxRestGap = 0;
+    let curRestGap = 0;
+    let trailingRestDays = 0;
+
+    for (let d = 1; d <= daysInMonth; d += 1) {
+      const key = `${year}-${String(monthIdx + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      const list = (dayMap.get(key) || []).filter((b) => b.status !== 'cancelled');
+      const doneCount = list.filter((b) => b.status === 'completed').length;
+      const bookCount = list.filter((b) => b.status === 'booked' || b.status === 'in_progress').length;
+      const missCount = list.filter((b) => b.status === 'missed').length;
+      completedClasses += doneCount;
+      upcomingClasses += bookCount;
+      missedClasses += missCount;
+
+      if (d <= maxEvalDay) {
+        if (doneCount > 0) {
+          attendedDays += 1;
+          curStudyStreak += 1;
+          if (curStudyStreak > maxStudyStreak) maxStudyStreak = curStudyStreak;
+          curRestGap = 0;
+        } else {
+          curStudyStreak = 0;
+          if (attendedDays > 0 || d < maxEvalDay) {
+            curRestGap += 1;
+            if (curRestGap > maxRestGap) maxRestGap = curRestGap;
+          }
+        }
+      }
+    }
+
+    if (maxEvalDay > 0) {
+      for (let d = maxEvalDay; d >= 1; d -= 1) {
+        const key = `${year}-${String(monthIdx + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        const list = dayMap.get(key) || [];
+        if (list.some((b) => b.status === 'completed')) break;
+        trailingRestDays += 1;
+      }
+    }
+
+    return {
+      daysInMonth,
+      maxEvalDay,
+      attendedDays,
+      completedClasses,
+      upcomingClasses,
+      missedClasses,
+      maxStudyStreak,
+      curStudyStreak,
+      maxRestGap,
+      trailingRestDays
+    };
+  }
+
+  /**
+   * Reusable Interactive Monthly Booking Calendar + Attendance & Gap Insights!
+   * Click any date -> picks that date -> tap time slot chip -> instant booking!
+   */
+  function renderBookingCalendar({ rootId, studentId, studentLabel = '', bookings = [], isParent = false, onChanged = () => {}, onEnterClass = null }) {
+    const root = document.getElementById(rootId);
+    if (!root) return;
+
+    const todayKey = fmtBkkDateKey(Date.now());
+    const [tY, tM] = todayKey.split('-').map(Number);
+
+    if (!calendarStates[rootId]) {
+      calendarStates[rootId] = {
+        year: tY,
+        month: tM - 1,
+        selectedDate: todayKey,
+        selectedTime: '17:30',
+        selectedDuration: 15,
+        selectedTeacherId: ''
+      };
+    }
+    const st = calendarStates[rootId];
+
+    // Filter bookings for this student (ignore cancelled for calendar clutter)
+    const stuBookings = (bookings || []).filter((b) => (!studentId || b.studentId === studentId) && b.status !== 'cancelled');
+    const dayMap = new Map();
+    for (const b of stuBookings) {
+      const dk = fmtBkkDateKey(b.scheduledStartIso);
+      if (!dk) continue;
+      if (!dayMap.has(dk)) dayMap.set(dk, []);
+      dayMap.get(dk).push(b);
+    }
+
+    const stats = computeMonthAttendanceStats(st.year, st.month, dayMap, todayKey);
+    const firstDow = new Date(Date.UTC(st.year, st.month, 1)).getUTCDay();
+    const daysInMonth = stats.daysInMonth;
+
+    const selBookings = (dayMap.get(st.selectedDate) || []).slice().sort((a, b) => Date.parse(a.scheduledStartIso) - Date.parse(b.scheduledStartIso));
+    const selParts = st.selectedDate.split('-').map(Number);
+    const selDatePretty = `${selParts[2]} ${THAI_MONTHS[(selParts[1] || 1) - 1]} ${selParts[0] + 543}`;
+    const isSelToday = st.selectedDate === todayKey;
+    const isSelPast = st.selectedDate < todayKey;
+
+    const teacherOpts = `<option value="">🎲 สุ่มครูอัตโนมัติ (ก่อนเรียน 1 ชม.)</option>` +
+      (catalog.teachers || []).map((t) => `<option value="${t.id}" ${st.selectedTeacherId === t.id ? 'selected' : ''}>${t.name} (${t.roleTitle})</option>`).join('');
+
+    const cellsHtml = [];
+    for (let pad = 0; pad < firstDow; pad += 1) {
+      cellsHtml.push('<div class="cal-cell empty"></div>');
+    }
+    for (let d = 1; d <= daysInMonth; d += 1) {
+      const dk = `${st.year}-${String(st.month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      const list = dayMap.get(dk) || [];
+      const doneList = list.filter((b) => b.status === 'completed');
+      const upList = list.filter((b) => b.status === 'booked' || b.status === 'in_progress');
+      const missList = list.filter((b) => b.status === 'missed');
+      const isToday = dk === todayKey;
+      const isSel = dk === st.selectedDate;
+      const isPast = dk < todayKey;
+      const isRest = isPast && !doneList.length && !upList.length && !missList.length;
+
+      // Check consecutive study day with previous day for streak highlight
+      const prevKey = d > 1 ? `${st.year}-${String(st.month + 1).padStart(2, '0')}-${String(d - 1).padStart(2, '0')}` : '';
+      const prevDone = prevKey && (dayMap.get(prevKey) || []).some((b) => b.status === 'completed');
+      const isStreakDay = doneList.length > 0 && prevDone;
+
+      const cls = [
+        'cal-cell',
+        doneList.length ? 'has-done' : '',
+        upList.length ? 'has-booked' : '',
+        missList.length && !doneList.length && !upList.length ? 'has-missed' : '',
+        isRest ? 'is-rest' : '',
+        isStreakDay ? 'is-streak' : '',
+        isToday ? 'is-today' : '',
+        isSel ? 'is-selected' : ''
+      ].filter(Boolean).join(' ');
+
+      const pills = [];
+      if (doneList.length) {
+        const starsSum = doneList.reduce((acc, x) => acc + (Number(x.starsEarned) || 0), 0);
+        pills.push(`<span class="cal-pill done">${isStreakDay ? '🔥' : '✓'} ${doneList.length > 1 ? `${doneList.length} คาบ` : (starsSum ? `⭐${starsSum}` : 'เรียนแล้ว')}</span>`);
+      }
+      if (upList.length) {
+        pills.push(`<span class="cal-pill booked">🕒 ${fmtBkkTime(upList[0].scheduledStartIso)}${upList.length > 1 ? ` +${upList.length - 1}` : ''}</span>`);
+      }
+      if (missList.length && !doneList.length) {
+        pills.push(`<span class="cal-pill missed">⏰ พลาด</span>`);
+      }
+      if (isRest) {
+        pills.push('<span class="cal-rest-dot">พัก</span>');
+      }
+
+      cellsHtml.push(`
+        <button type="button" class="${cls}" data-cal-date="${dk}">
+          <span class="cal-day-num">${d}${isToday ? '<small class="cal-today-tag">วันนี้</small>' : ''}</span>
+          <div class="cal-cell-pills">${pills.join('')}</div>
+        </button>
+      `);
+    }
+
+    const restStatText = stats.attendedDays === 0
+      ? (stats.maxEvalDay > 0 ? `ยังไม่เริ่ม (${stats.maxEvalDay} วัน)` : 'เดือนหน้า')
+      : stats.maxRestGap > 0
+        ? `หยุดยาวสุด ${stats.maxRestGap} วัน`
+        : 'ไม่เคยหยุดเลย! 🌟';
+
+    root.innerHTML = `
+      <div class="cal-shell">
+        <div class="cal-stats-strip">
+          <div class="cal-stat-card done">
+            <div class="cal-stat-val">✅ ${stats.attendedDays} วัน</div>
+            <div class="cal-stat-lbl">เรียนแล้วเดือนนี้ (${stats.completedClasses} คาบ)</div>
+          </div>
+          <div class="cal-stat-card booked">
+            <div class="cal-stat-val">📅 ${stats.upcomingClasses} คาบ</div>
+            <div class="cal-stat-lbl">คิวที่จองล่วงหน้า</div>
+          </div>
+          <div class="cal-stat-card streak">
+            <div class="cal-stat-val">🔥 ${stats.maxStudyStreak} วันติด</div>
+            <div class="cal-stat-lbl">เรียนต่อเนื่องสูงสุด (ตอนนี้ ${stats.curStudyStreak} วัน)</div>
+          </div>
+          <div class="cal-stat-card rest">
+            <div class="cal-stat-val">💤 ${restStatText}</div>
+            <div class="cal-stat-lbl">${stats.trailingRestDays > 1 && stats.attendedDays > 0 ? `พักมาแล้ว ${stats.trailingRestDays} วันล่าสุด` : (stats.missedClasses ? `พลาดนัด ${stats.missedClasses} คาบ` : 'ดูช่วงหยุดพักในเดือนนี้')}</div>
+          </div>
+        </div>
+
+        <div class="cal-workspace">
+          <div class="cal-month-pane">
+            <div class="cal-nav-bar">
+              <button type="button" class="btn btn-ghost btn-sm" data-cal-nav="-1">◀ เดือนก่อน</button>
+              <div class="cal-month-title">${THAI_MONTHS[st.month]} ${st.year + 543}${studentLabel ? ` · <small>${studentLabel}</small>` : ''}</div>
+              <div class="row gap-xs">
+                <button type="button" class="btn btn-ghost btn-sm" data-cal-today="1">วันนี้</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-cal-nav="1">เดือนถัดไป ▶</button>
+              </div>
+            </div>
+            <div class="cal-dow-row">${THAI_DOW.map((d) => `<div>${d}</div>`).join('')}</div>
+            <div class="cal-grid">${cellsHtml.join('')}</div>
+            <div class="cal-legend">
+              <span><i class="dot done"></i> เรียนแล้ว (🔥 ติดกัน)</span>
+              <span><i class="dot booked"></i> จองเวลาไว้</span>
+              <span><i class="dot rest"></i> วันหยุดพัก</span>
+              <span><i class="dot missed"></i> พลาดนัด</span>
+            </div>
+          </div>
+
+          <div class="cal-drawer-pane">
+            <div class="cal-drawer-head">
+              <div>
+                <div class="cal-drawer-kicker">${isSelToday ? '✨ วันนี้ (TODAY)' : isSelPast ? '📜 ย้อนหลัง' : '📌 เลือกเวลาจองคิว'}</div>
+                <h4 class="cal-drawer-date">📅 ${selDatePretty}</h4>
+              </div>
+              ${isSelToday ? `<button type="button" class="btn btn-gold btn-xs" data-cal-book-now="1">⚡ จองเรียนตอนนี้เลย</button>` : ''}
+            </div>
+
+            ${selBookings.length ? `
+              <div class="cal-day-existing">
+                <div class="cal-subhead">คิวเรียนในวันนี้ (${selBookings.length} คาบ):</div>
+                ${selBookings.map((b) => `
+                  <div class="cal-existing-item ${b.status}">
+                    <div>
+                      <b>🕒 ${fmtBkkTime(b.scheduledStartIso)}</b> (${b.durationMin} นาที)
+                      <div class="muted text-xs">👩‍🏫 ${b.teacherName}${b.starsEarned ? ` · ⭐${b.starsEarned}` : ''}</div>
+                    </div>
+                    <div class="row gap-xs center">
+                      ${b.canJoin && onEnterClass ? `<button type="button" class="btn btn-primary btn-xs" data-cal-enter="${b.id}">▶ เข้าเรียน</button>` : ''}
+                      ${isParent && (b.status === 'missed' || (b.status === 'booked' && !b.canJoin)) ? `<button type="button" class="btn btn-gold btn-xs" data-cal-unlock="${b.id}">🎟️ เปิดเลย</button>` : ''}
+                      ${b.status === 'booked' ? `<button type="button" class="btn btn-ghost btn-xs" data-cal-cancel="${b.id}" title="ยกเลิกคิวนี้">✕</button>` : `<span class="status-chip ${b.status}">${b.status === 'completed' ? 'เรียนแล้ว' : b.status}</span>`}
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            ` : `<div class="cal-empty-day">ยังไม่มีคิวเรียนในวันที่ ${selParts[2]} — กดเลือกเวลาด้านล่างเพื่อจองได้เลย!</div>`}
+
+            ${(!isSelPast || isParent) ? `
+              <div class="cal-book-box">
+                <div class="cal-subhead">⏰ เลือกเวลาเรียน (แตะปุ่มเวลาได้เลย):</div>
+                <div class="cal-slot-grid">
+                  ${QUICK_SLOTS.map((tm) => `<button type="button" class="cal-slot-btn ${st.selectedTime === tm ? 'active' : ''}" data-cal-slot="${tm}">${tm}</button>`).join('')}
+                </div>
+                <div class="grid-2 gap-xs mt-xs">
+                  <label class="lbl text-xs">หรือพิมพ์เวลาเอง
+                    <input type="time" class="inp inp-sm" data-cal-custom-time="1" value="${st.selectedTime}" />
+                  </label>
+                  <label class="lbl text-xs">ระยะเวลาคาบ
+                    <select class="inp inp-sm" data-cal-dur="1">
+                      <option value="10" ${st.selectedDuration === 10 ? 'selected' : ''}>10 นาที</option>
+                      <option value="15" ${st.selectedDuration === 15 ? 'selected' : ''}>15 นาที (แนะนำ)</option>
+                      <option value="20" ${st.selectedDuration === 20 ? 'selected' : ''}>20 นาที</option>
+                    </select>
+                  </label>
+                </div>
+                <label class="lbl text-xs mt-xs">เลือกคุณครู
+                  <select class="inp inp-sm" data-cal-teacher="1">${teacherOpts}</select>
+                </label>
+                <button type="button" class="btn btn-gold mt-sm" style="width:100%" data-cal-submit="1">
+                  📌 ยืนยันจองวันที่ ${selParts[2]} ${THAI_MONTHS[(selParts[1] || 1) - 1]} เวลา ${st.selectedTime} น.
+                </button>
+              </div>
+            ` : `<div class="muted text-xs mt-sm">วันที่ผ่านมาแล้ว (ผู้ปกครองสามารถจองชดเชยได้ในหน้าผู้ปกครองค่ะ)</div>`}
+          </div>
+        </div>
+      </div>
+    `;
+
+    // Wire calendar events
+    root.querySelectorAll('[data-cal-nav]').forEach((btn) => {
+      btn.onclick = () => {
+        const delta = Number(btn.dataset.calNav) || 0;
+        const nextDate = new Date(Date.UTC(st.year, st.month + delta, 1));
+        st.year = nextDate.getUTCFullYear();
+        st.month = nextDate.getUTCMonth();
+        st.selectedDate = `${st.year}-${String(st.month + 1).padStart(2, '0')}-01`;
+        renderBookingCalendar({ rootId, studentId, studentLabel, bookings, isParent, onChanged, onEnterClass });
+      };
+    });
+    const todayBtn = root.querySelector('[data-cal-today]');
+    if (todayBtn) {
+      todayBtn.onclick = () => {
+        st.year = tY;
+        st.month = tM - 1;
+        st.selectedDate = todayKey;
+        renderBookingCalendar({ rootId, studentId, studentLabel, bookings, isParent, onChanged, onEnterClass });
+      };
+    }
+    root.querySelectorAll('[data-cal-date]').forEach((cell) => {
+      cell.onclick = () => {
+        st.selectedDate = cell.dataset.calDate;
+        renderBookingCalendar({ rootId, studentId, studentLabel, bookings, isParent, onChanged, onEnterClass });
+      };
+    });
+    root.querySelectorAll('[data-cal-slot]').forEach((slotBtn) => {
+      slotBtn.onclick = () => {
+        st.selectedTime = slotBtn.dataset.calSlot;
+        renderBookingCalendar({ rootId, studentId, studentLabel, bookings, isParent, onChanged, onEnterClass });
+      };
+    });
+    const customTime = root.querySelector('[data-cal-custom-time]');
+    if (customTime) {
+      customTime.onchange = () => {
+        if (customTime.value) {
+          st.selectedTime = customTime.value;
+          const sub = root.querySelector('[data-cal-submit]');
+          if (sub) sub.textContent = `📌 ยืนยันจองวันที่ ${selParts[2]} ${THAI_MONTHS[(selParts[1] || 1) - 1]} เวลา ${st.selectedTime} น.`;
+        }
+      };
+    }
+    const durSel = root.querySelector('[data-cal-dur]');
+    if (durSel) durSel.onchange = () => { st.selectedDuration = Number(durSel.value) || 15; };
+    const tSel = root.querySelector('[data-cal-teacher]');
+    if (tSel) tSel.onchange = () => { st.selectedTeacherId = tSel.value || ''; };
+
+    const doBook = async (iso) => {
+      try {
+        await api('/api/bookings', {
+          method: 'POST',
+          body: JSON.stringify({
+            studentId: isParent ? studentId : undefined,
+            scheduledStartIso: iso,
+            durationMin: st.selectedDuration || 15,
+            teacherId: st.selectedTeacherId || null
+          })
+        });
+        toast(`✅ จองคลาสวันที่ ${selParts[2]} เรียบร้อยแล้วค่ะ!`);
+        await onChanged();
+      } catch (e) {
+        toast(`❌ ${e.message}`);
+      }
+    };
+
+    const submitBtn = root.querySelector('[data-cal-submit]');
+    if (submitBtn) {
+      submitBtn.onclick = () => doBook(bkkDateTimeToIso(st.selectedDate, st.selectedTime));
+    }
+    const nowBtn = root.querySelector('[data-cal-book-now]');
+    if (nowBtn) {
+      nowBtn.onclick = () => doBook(new Date(Date.now() + 90 * 1000).toISOString());
+    }
+    root.querySelectorAll('[data-cal-cancel]').forEach((b) => {
+      b.onclick = async () => {
+        if (!confirm('ยกเลิกคิวเรียนนี้ใช่ไหมคะ?')) return;
+        try {
+          await api(`/api/bookings/${b.dataset.calCancel}`, { method: 'DELETE' });
+          toast('ยกเลิกคิวเรียนแล้วค่ะ');
+          await onChanged();
+        } catch (e) { toast(`❌ ${e.message}`); }
+      };
+    });
+    root.querySelectorAll('[data-cal-unlock]').forEach((b) => {
+      b.onclick = async () => {
+        try {
+          await api(`/api/bookings/${b.dataset.calUnlock}/unlock`, { method: 'POST' });
+          toast('🎟️ ปลดล็อกเปิดห้องเรียนพิเศษให้แล้ว! เข้าเรียนได้ทันทีค่ะ');
+          await onChanged();
+        } catch (e) { toast(`❌ ${e.message}`); }
+      };
+    });
+    root.querySelectorAll('[data-cal-enter]').forEach((b) => {
+      b.onclick = () => {
+        if (typeof onEnterClass === 'function') onEnterClass(b.dataset.calEnter);
+      };
+    });
+  }
+
   function defaultFutureDatetimeLocal(hoursAhead = 2) {
     const d = new Date(Date.now() + hoursAhead * 3600 * 1000);
     const pad = (n) => String(n).padStart(2, '0');
@@ -239,9 +637,6 @@ window.BrightSpeakApp = (function () {
       ? `Last class: ${stu.lastLessonSummary || 'Great progress! Keep shining!'}`
       : '✨ คาบแรกของคุณคือ "Fun Placement Class" วัดระดับความเก่งแบบสนุกๆ ค่ะ!';
 
-    document.getElementById('stu-book-dt').value = defaultFutureDatetimeLocal(2);
-    populateTeacherSelect('stu-book-teacher');
-
     const [bkRes, qRes, memRes] = await Promise.all([
       api('/api/bookings'),
       api('/api/quota-report'),
@@ -354,27 +749,29 @@ window.BrightSpeakApp = (function () {
       roster.appendChild(card);
     });
 
+    // Interactive Monthly Calendar Booking in Student Lobby!
+    renderBookingCalendar({
+      rootId: 'stu-calendar-root',
+      studentId: stu.id,
+      studentLabel: stu.nickname,
+      bookings,
+      isParent: false,
+      onChanged: () => loadStudentLobby(),
+      onEnterClass: async (bkId) => {
+        if (window.BrightSpeakLive) window.BrightSpeakLive.unlockAudio();
+        showView('view-classroom');
+        try {
+          await window.BrightSpeakClassroom.enter(bkId, () => bootSession());
+        } catch (e) {
+          toast(e.message);
+          showView('view-student-lobby');
+        }
+      }
+    });
+
     // Actions
     document.getElementById('btn-refresh-stu').onclick = () => loadStudentLobby();
     document.getElementById('btn-stu-logout').onclick = async () => { await api('/api/auth/logout', { method: 'POST' }); await bootSession(); };
-    document.getElementById('btn-stu-book').onclick = async () => {
-      const dt = document.getElementById('stu-book-dt').value;
-      if (!dt) return toast('กรุณาเลือกวันและเวลาเรียนค่ะ');
-      try {
-        await api('/api/bookings', {
-          method: 'POST',
-          body: JSON.stringify({
-            scheduledStartIso: new Date(dt).toISOString(),
-            durationMin: Number(document.getElementById('stu-book-dur').value) || 15,
-            teacherId: document.getElementById('stu-book-teacher').value || null
-          })
-        });
-        document.getElementById('stu-book-msg').textContent = '✅ จองเวลาเรียนเรียบร้อยแล้วค่ะ! รักษาเวลาให้ตรงนัดนะ!';
-        loadStudentLobby();
-      } catch (e) {
-        document.getElementById('stu-book-msg').textContent = `❌ ${e.message}`;
-      }
-    };
     document.getElementById('btn-stu-autosched').onclick = async () => {
       try {
         const r = await api('/api/bookings/auto-schedule', { method: 'POST', body: JSON.stringify({ days: [1, 3, 5, 6], hour: 17, minute: 30 }) });
@@ -394,9 +791,6 @@ window.BrightSpeakApp = (function () {
     document.getElementById('pnav-admin').classList.toggle('hidden', !isSuper);
     document.getElementById('admin-family-select-wrap').classList.toggle('hidden', !isSuper);
     document.getElementById('toggle-family-moments').checked = Boolean(!session.family || session.family.moments_enabled);
-
-    populateTeacherSelect('pbook-teacher');
-    document.getElementById('pbook-dt').value = defaultFutureDatetimeLocal(0.05);
 
     document.querySelectorAll('.pnav-btn').forEach((btn) => {
       btn.onclick = () => {
@@ -438,23 +832,6 @@ window.BrightSpeakApp = (function () {
         });
         toast('✅ เพิ่มโปรไฟล์เด็กเรียบร้อย!');
         e.target.reset();
-        await refreshPortalData();
-      } catch (err) { toast(err.message); }
-    };
-
-    document.getElementById('form-parent-book').onsubmit = async (e) => {
-      e.preventDefault();
-      try {
-        await api('/api/bookings', {
-          method: 'POST',
-          body: JSON.stringify({
-            studentId: document.getElementById('pbook-student').value,
-            scheduledStartIso: new Date(document.getElementById('pbook-dt').value).toISOString(),
-            durationMin: Number(document.getElementById('pbook-dur').value),
-            teacherId: document.getElementById('pbook-teacher').value || null
-          })
-        });
-        toast('✅ จองคลาสเรียนให้ลูกเรียบร้อย!');
         await refreshPortalData();
       } catch (err) { toast(err.message); }
     };
@@ -503,29 +880,80 @@ window.BrightSpeakApp = (function () {
       alertBox.appendChild(div);
     });
 
-    // Populate student dropdowns
-    ['pbook-student', 'auto-student'].forEach((id) => {
+    // Populate student dropdowns (keep selected student on calendar!)
+    const calStuSel = document.getElementById('cal-portal-student');
+    const prevCalStuId = calStuSel ? calStuSel.value : '';
+    ['cal-portal-student', 'auto-student'].forEach((id) => {
       const sel = document.getElementById(id);
+      if (!sel) return;
       sel.innerHTML = students.map((s) => `<option value="${s.id}">${s.avatarEmoji} ${s.nickname} (${s.name})</option>`).join('');
     });
+    if (calStuSel && prevCalStuId && students.some((s) => s.id === prevCalStuId)) {
+      calStuSel.value = prevCalStuId;
+    }
 
-    // Students list
+    // Render Interactive Monthly Booking Calendar in Parent/Admin Schedule Tab!
+    const bks = bkRes.bookings || [];
+    const drawPortalCal = () => {
+      const activeStuId = (calStuSel && calStuSel.value) || (students[0] && students[0].id) || '';
+      const activeStu = students.find((s) => s.id === activeStuId);
+      renderBookingCalendar({
+        rootId: 'portal-calendar-root',
+        studentId: activeStuId,
+        studentLabel: activeStu ? `${activeStu.avatarEmoji} ${activeStu.nickname}` : '',
+        bookings: bks,
+        isParent: true,
+        onChanged: () => refreshPortalData(),
+        onEnterClass: async (bkId) => {
+          if (window.BrightSpeakLive) window.BrightSpeakLive.unlockAudio();
+          showView('view-classroom');
+          try { await window.BrightSpeakClassroom.enter(bkId, () => bootSession()); }
+          catch (e) { toast(e.message); showView('view-portal'); }
+        }
+      });
+    };
+    if (calStuSel) calStuSel.onchange = drawPortalCal;
+    drawPortalCal();
+
+    // Students list (with 1-click Level selector Lv.0 Starter .. Lv.6!)
     const sList = document.getElementById('portal-students-list');
     sList.innerHTML = students.length ? '' : '<p class="muted">ยังไม่มีโปรไฟล์น้อง — เพิ่มได้ทางด้านขวาเลยค่ะ</p>';
+    const lvNames = {
+      0: '🌱 Lv.0 Starter (เริ่มจากศูนย์)',
+      1: '📘 Lv.1 Beginner',
+      2: '📗 Lv.2 Elementary',
+      3: '📙 Lv.3 Pre-Int',
+      4: '📕 Lv.4 Intermediate',
+      5: '🚀 Lv.5 Advanced',
+      6: '👑 Lv.6 Master'
+    };
     students.forEach((s) => {
       const div = document.createElement('div');
       div.className = 'booking-item';
       div.innerHTML = `
         <div>
           <b>${s.avatarEmoji} ${s.nickname}</b> (${s.name}, ${s.age} ขวบ)
-          <div class="muted text-sm">Lv.${s.level} · ⭐${s.totalStars} · เป้า ${s.monthlyTargetClasses} คาบ/เดือน · จำคำได้ ${s.masteredWords.length} คำ</div>
+          <div class="muted text-sm">⭐${s.totalStars} · เป้า ${s.monthlyTargetClasses} คาบ/เดือน · จำคำได้ ${s.masteredWords.length} คำ</div>
         </div>
-        <div class="row gap-xs">
-          <button class="btn btn-secondary btn-sm" data-view-mem="${s.id}">🧠 ความจำครู 5 คน</button>
+        <div class="row gap-xs center" style="flex-wrap:wrap">
+          <select class="inp inp-sm" style="width:auto" data-stu-level="${s.id}" title="ปรับระดับความยากของน้อง">
+            ${[0, 1, 2, 3, 4, 5, 6].map((lv) => `<option value="${lv}" ${Number(s.level) === lv ? 'selected' : ''}>${lvNames[lv]}</option>`).join('')}
+          </select>
+          <button class="btn btn-secondary btn-sm" data-view-mem="${s.id}">🧠 ความจำครู</button>
           <button class="btn btn-danger btn-sm" data-del-stu="${s.id}">ลบ</button>
         </div>
       `;
       sList.appendChild(div);
+    });
+
+    sList.querySelectorAll('[data-stu-level]').forEach((sel) => {
+      sel.onchange = async () => {
+        const newLv = Number(sel.value);
+        try {
+          await api(`/api/students/${sel.dataset.stuLevel}`, { method: 'PATCH', body: JSON.stringify({ level: newLv }) });
+          toast(`✅ ปรับระดับน้องเป็น ${lvNames[newLv]} เรียบร้อย!`);
+        } catch (err) { toast(`❌ ${err.message}`); }
+      };
     });
 
     sList.querySelectorAll('[data-view-mem]').forEach((b) => {
@@ -556,7 +984,6 @@ window.BrightSpeakApp = (function () {
 
     // Bookings list with Parent Secret Unlock
     const bList = document.getElementById('portal-bookings-list');
-    const bks = bkRes.bookings || [];
     bList.innerHTML = bks.length ? '' : '<p class="muted text-sm">ยังไม่มีตารางจองเรียน</p>';
     bks.slice(0, 30).forEach((b) => {
       const div = document.createElement('div');
@@ -642,6 +1069,12 @@ window.BrightSpeakApp = (function () {
     document.getElementById('adm-grace-min').value = s.punctualityGraceMin;
     document.getElementById('adm-budget-cap').value = s.monthlyBudgetCapThb;
     document.getElementById('adm-monthly-target').value = s.defaultMonthlyTarget;
+    document.getElementById('adm-curriculum-preset').value = s.curriculumDifficultyPreset || 'starter';
+    document.getElementById('adm-thai-ratio').value = String(s.teacherThaiRatioPct ?? 15);
+    document.getElementById('adm-warmup-style').value = s.warmupTalkStyle || 'extended';
+    document.getElementById('adm-victory-sec').value = String(s.victoryScreenSec ?? 8);
+    document.getElementById('adm-show-board-controls').checked = Boolean(s.showStudentBoardControls);
+    document.getElementById('adm-auto-level-up').checked = Boolean(s.autoLevelUp);
     document.getElementById('adm-auto-fallback').checked = Boolean(s.autoFallbackOnBudget);
     document.getElementById('adm-simli-status').textContent = s.hasSimliKey ? '(✅ ตั้งค่าแล้ว)' : '(ยังไม่ได้ใส่)';
     document.getElementById('adm-gemini-status').textContent = s.hasGeminiKey ? '(✅ พร้อมใช้)' : '(ยังไม่ได้ใส่)';
@@ -782,6 +1215,12 @@ window.BrightSpeakApp = (function () {
         punctualityGraceMin: Number(document.getElementById('adm-grace-min').value),
         monthlyBudgetCapThb: Number(document.getElementById('adm-budget-cap').value),
         defaultMonthlyTarget: Number(document.getElementById('adm-monthly-target').value),
+        curriculumDifficultyPreset: document.getElementById('adm-curriculum-preset').value,
+        teacherThaiRatioPct: Number(document.getElementById('adm-thai-ratio').value),
+        warmupTalkStyle: document.getElementById('adm-warmup-style').value,
+        victoryScreenSec: Number(document.getElementById('adm-victory-sec').value),
+        showStudentBoardControls: document.getElementById('adm-show-board-controls').checked,
+        autoLevelUp: document.getElementById('adm-auto-level-up').checked,
         autoFallbackOnBudget: document.getElementById('adm-auto-fallback').checked
       };
       const sk = document.getElementById('adm-simli-key').value.trim();

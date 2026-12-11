@@ -117,6 +117,12 @@ function resolveEngineConfig(studentId = null, familyId = null, conn = getDb()) 
     contextCompressionEnabled: settings.contextCompressionEnabled !== false,
     compressionTriggerTokens: Number(settings.compressionTriggerTokens) || 16000,
     compressionTargetTokens: Number(settings.compressionTargetTokens) || 8000,
+    curriculumDifficultyPreset: settings.curriculumDifficultyPreset || 'starter',
+    teacherThaiRatioPct: Number.isFinite(Number(settings.teacherThaiRatioPct)) ? Number(settings.teacherThaiRatioPct) : 15,
+    warmupTalkStyle: settings.warmupTalkStyle || 'extended',
+    victoryScreenSec: Number.isFinite(Number(settings.victoryScreenSec)) ? Number(settings.victoryScreenSec) : 8,
+    showStudentBoardControls: Boolean(settings.showStudentBoardControls),
+    autoLevelUp: Boolean(settings.autoLevelUp),
     snapshotIntervalSec: settings.snapshotIntervalSec,
     pushToTalkDefault: settings.pushToTalkDefault
   };

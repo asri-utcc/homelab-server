@@ -10,19 +10,20 @@ const { getDb } = require('./db');
 
 const RAW_CATEGORIES = {
   animals: [
-    // Level 1-2: Familiar Animals
-    ['cat', 'Cat', '🐱', 1, 3, '/k/', 2, 'soft pet that says meow and loves naps'],
-    ['dog', 'Dog', '🐶', 1, 3, '/d/', 3, 'loyal furry friend who wags its tail'],
-    ['lion', 'Lion', '🦁', 1, 4, '/l/', 6, 'king of the savanna with a golden mane'],
+    // Level 0 (Starter - Absolute Beginner first words for Thai kids) & Level 1-2
+    ['cat', 'Cat', '🐱', 0, 3, '/k/', 2, 'soft pet that says meow and loves naps'],
+    ['dog', 'Dog', '🐶', 0, 3, '/d/', 3, 'loyal furry friend who wags its tail'],
+    ['bird', 'Bird', '🐦', 0, 3, '/b/', 1, 'little winged friend that flies in the sky'],
+    ['lion', 'Lion', '🦁', 0, 4, '/l/', 6, 'king of the savanna with a golden mane'],
     ['elephant', 'Elephant', '🐘', 1, 4, '/e/', 9, 'giant grey animal with a long trunk'],
     ['monkey', 'Monkey', '🐒', 1, 4, '/m/', 4, 'playful tree climber who loves bananas'],
     ['giraffe', 'Giraffe', '🦒', 1, 4, '/j/', 8, 'tallest land animal with a spotted neck'],
-    ['duck', 'Duck', '🦆', 1, 3, '/d/', 2, 'pond bird with webbed feet that says quack'],
-    ['frog', 'Frog', '🐸', 1, 3, '/f/', 1, 'green jumper who catches flies with its tongue'],
+    ['duck', 'Duck', '🦆', 0, 3, '/d/', 2, 'pond bird with webbed feet that says quack'],
+    ['frog', 'Frog', '🐸', 0, 3, '/f/', 1, 'green jumper who catches flies with its tongue'],
     ['rabbit', 'Rabbit', '🐰', 1, 3, '/r/', 2, 'fluffy hopper with two super long ears'],
-    ['bear', 'Bear', '🐻', 1, 4, '/b/', 7, 'big furry forest animal who loves berries and honey'],
-    ['pig', 'Pig', '🐷', 1, 3, '/p/', 4, 'pink farm animal with a curly tail'],
-    ['cow', 'Cow', '🐮', 1, 3, '/k/', 6, 'spotted farm animal that gives us fresh milk'],
+    ['bear', 'Bear', '🐻', 0, 4, '/b/', 7, 'big furry forest animal who loves berries and honey'],
+    ['pig', 'Pig', '🐷', 0, 3, '/p/', 4, 'pink farm animal with a curly tail'],
+    ['cow', 'Cow', '🐮', 0, 3, '/k/', 6, 'spotted farm animal that gives us fresh milk'],
     ['horse', 'Horse', '🐴', 1, 4, '/h/', 7, 'fast galloping animal people love to ride'],
     ['sheep', 'Sheep', '🐑', 1, 3, '/sh/', 4, 'woolly white farm animal that says baa'],
     ['chicken', 'Chicken', '🐔', 1, 3, '/ch/', 2, 'feathered farm bird that lays eggs every morning'],
@@ -49,7 +50,7 @@ const RAW_CATEGORIES = {
     ['axolotl', 'Axolotl', '🦎', 5, 6, '/a/', 1, 'smiling Mexican salamander that can regrow lost limbs']
   ],
   ocean: [
-    ['fish', 'Fish', '🐟', 1, 3, '/f/', 1, 'scaly swimmer that breathes underwater with gills'],
+    ['fish', 'Fish', '🐟', 0, 3, '/f/', 1, 'scaly swimmer that breathes underwater with gills'],
     ['whale', 'Blue Whale', '🐋', 1, 5, '/w/', 10, 'largest animal ever to live on Earth with a giant water spout'],
     ['dolphin', 'Dolphin', '🐬', 1, 5, '/d/', 6, 'smart acrobatic sea mammal that clicks and whistles'],
     ['shark', 'Shark', '🦈', 1, 5, '/sh/', 7, 'sleek ocean hunter with rows of sharp teeth'],
@@ -71,14 +72,16 @@ const RAW_CATEGORIES = {
     ['bioluminescence', 'Glowing Algae', '✨', 5, 6, '/b/', 1, 'living sea light that sparkles electric blue in dark waves']
   ],
   food: [
-    ['apple', 'Apple', '🍎', 1, 3, '/a/', 2, 'crunchy red or green orchard fruit'],
-    ['banana', 'Banana', '🍌', 1, 3, '/b/', 2, 'sweet curved yellow fruit you peel before eating'],
-    ['pizza', 'Pizza', '🍕', 1, 4, '/p/', 3, 'crispy baked flatbread topped with melted cheese'],
-    ['icecream', 'Ice Cream', '🍦', 1, 4, '/i/', 2, 'chilly creamy scoop on a crunchy waffle cone'],
-    ['cake', 'Birthday Cake', '🎂', 1, 4, '/k/', 4, 'frosted celebration dessert topped with glowing candles'],
-    ['bread', 'Bread', '🍞', 1, 3, '/br/', 3, 'warm golden loaf baked fresh in an oven'],
-    ['milk', 'Milk', '🥛', 1, 3, '/m/', 2, 'calcium-rich white drink that builds strong bones'],
-    ['egg', 'Egg', '🥚', 1, 3, '/e/', 1, 'oval breakfast favorite you can scramble or boil'],
+    ['apple', 'Apple', '🍎', 0, 3, '/a/', 2, 'crunchy red or green orchard fruit'],
+    ['banana', 'Banana', '🍌', 0, 3, '/b/', 2, 'sweet curved yellow fruit you peel before eating'],
+    ['pizza', 'Pizza', '🍕', 0, 4, '/p/', 3, 'crispy baked flatbread topped with melted cheese'],
+    ['icecream', 'Ice Cream', '🍦', 0, 4, '/i/', 2, 'chilly creamy scoop on a crunchy waffle cone'],
+    ['cake', 'Cake', '🎂', 0, 4, '/k/', 4, 'sweet birthday dessert topped with glowing candles'],
+    ['bread', 'Bread', '🍞', 0, 3, '/br/', 3, 'warm golden loaf baked fresh in an oven'],
+    ['milk', 'Milk', '🥛', 0, 3, '/m/', 2, 'calcium-rich white drink that builds strong bones'],
+    ['egg', 'Egg', '🥚', 0, 3, '/e/', 1, 'oval breakfast favorite you can scramble or boil'],
+    ['water', 'Water', '💧', 0, 3, '/w/', 2, 'cool clear drink that keeps you fresh and healthy'],
+    ['rice', 'Rice', '🍚', 0, 3, '/r/', 2, 'warm soft white grains eaten every day in Thailand'],
     ['cheese', 'Cheese', '🧀', 1, 4, '/ch/', 2, 'savory yellow dairy treat mice dream about'],
     ['grape', 'Grapes', '🍇', 1, 3, '/gr/', 1, 'juicy little purple berries growing in bunches'],
     ['strawberry', 'Strawberry', '🍓', 1, 4, '/st/', 1, 'heart-shaped red berry dotted with tiny seeds'],
@@ -97,20 +100,20 @@ const RAW_CATEGORIES = {
     ['croissant', 'Croissant', '🥐', 3, 6, '/kr/', 2, 'flaky crescent-shaped French buttery pastry'],
     ['dumpling', 'Dumpling', '🥟', 3, 6, '/d/', 2, 'tender steamed dough pocket packed with savory filling'],
     ['pineapple', 'Pineapple', '🍍', 1, 5, '/p/', 4, 'spiky tropical fruit wearing a leafy green crown'],
-    ['mango', 'Mango', '🥭', 1, 5, '/m/', 2, 'sweet golden tropical fruit loved in Thailand'],
+    ['mango', 'Mango', '🥭', 0, 5, '/m/', 2, 'sweet golden tropical fruit loved in Thailand'],
     ['sticky_rice', 'Sticky Rice', '🍚', 1, 4, '/st/', 2, 'warm soft Thai rice eaten with sweet mango or grilled chicken'],
     ['fried_rice', 'Fried Rice', '🍛', 1, 4, '/fr/', 3, 'yummy golden rice stir-fried with egg and veggies'],
     ['coconut', 'Coconut', '🥥', 1, 5, '/k/', 3, 'fresh green tropical nut filled with cool sweet water'],
-    ['orange', 'Orange', '🍊', 1, 3, '/o/', 2, 'bright juicy citrus fruit full of vitamin C'],
+    ['orange', 'Orange', '🍊', 0, 3, '/o/', 2, 'bright juicy citrus fruit full of vitamin C'],
     ['fried_chicken', 'Fried Chicken', '🍗', 1, 4, '/ch/', 2, 'crispy golden drumstick kids love to eat with sticky rice'],
     ['pretzel', 'Pretzel', '🥨', 3, 6, '/pr/', 2, 'twisted salty knot baked to a glossy brown'],
     ['cinnamon', 'Cinnamon Roll', '🍥', 4, 6, '/s/', 2, 'fragrant swirled spice bun from tropical tree bark'],
     ['gastronomy', 'Chef Recipe', '👨‍🍳', 5, 6, '/g/', 3, 'the creative art and science of preparing gourmet cuisine']
   ],
   space: [
-    ['sun', 'Sun', '☀️', 1, 4, '/s/', 10, 'blazing golden star warming our entire solar system'],
-    ['moon', 'Moon', '🌙', 1, 4, '/m/', 7, 'silver cratered neighbor glowing in the night sky'],
-    ['star', 'Star', '⭐', 1, 4, '/st/', 9, 'giant distant ball of super-hot glowing gas'],
+    ['sun', 'Sun', '☀️', 0, 4, '/s/', 10, 'blazing golden star warming our entire solar system'],
+    ['moon', 'Moon', '🌙', 0, 4, '/m/', 7, 'silver cratered neighbor glowing in the night sky'],
+    ['star', 'Star', '⭐', 0, 4, '/st/', 9, 'giant distant ball of super-hot glowing gas'],
     ['rocket', 'Rocket', '🚀', 1, 5, '/r/', 6, 'powerful spacecraft blasting astronauts beyond gravity'],
     ['earth', 'Planet Earth', '🌍', 1, 5, '/er/', 8, 'our living blue-and-green home planet'],
     ['astronaut', 'Astronaut', '👩‍🚀', 2, 6, '/a/', 3, 'brave space explorer wearing a pressurized suit'],
@@ -130,9 +133,9 @@ const RAW_CATEGORIES = {
     ['exoplanet', 'Exoplanet', '🪐', 6, 6, '/e/', 8, 'alien world orbiting a distant star outside our solar system']
   ],
   nature: [
-    ['tree', 'Tree', '🌳', 1, 3, '/tr/', 7, 'tall leafy plant providing shade and fresh oxygen'],
-    ['flower', 'Flower', '🌸', 1, 3, '/fl/', 1, 'colorful fragrant blossom visited by buzzing bees'],
-    ['rain', 'Rain', '🌧️', 1, 4, '/r/', 4, 'water droplets falling from heavy grey clouds'],
+    ['tree', 'Tree', '🌳', 0, 3, '/tr/', 7, 'tall leafy plant providing shade and fresh oxygen'],
+    ['flower', 'Flower', '🌸', 0, 3, '/fl/', 1, 'colorful fragrant blossom visited by buzzing bees'],
+    ['rain', 'Rain', '🌧️', 0, 4, '/r/', 4, 'water droplets falling from heavy grey clouds'],
     ['cloud', 'Cloud', '☁️', 1, 4, '/kl/', 8, 'fluffy sky pillow made of billions of water droplets'],
     ['rainbow', 'Rainbow', '🌈', 1, 4, '/r/', 8, 'seven-color light arch appearing when sun meets rain'],
     ['mountain', 'Mountain', '⛰️', 1, 5, '/m/', 9, 'towering rocky peak reaching up into the clouds'],
@@ -152,8 +155,9 @@ const RAW_CATEGORIES = {
     ['ecosystem', 'Rainforest Canopy', '🌿', 5, 6, '/e/', 9, 'connected living web of plants, animals, soil, and climate']
   ],
   vehicles: [
-    ['car', 'Car', '🚗', 1, 3, '/k/', 5, 'four-wheeled family vehicle driving down smooth roads'],
-    ['bus', 'School Bus', '🚌', 1, 4, '/b/', 6, 'big bright coach carrying lots of students together'],
+    ['car', 'Car', '🚗', 0, 3, '/k/', 5, 'four-wheeled family vehicle driving down smooth roads'],
+    ['bus', 'Bus', '🚌', 0, 4, '/b/', 6, 'big bright vehicle carrying lots of students together'],
+    ['boat', 'Boat', '⛵', 0, 3, '/b/', 6, 'friendly water ride floating on the river or sea'],
     ['train', 'Train', '🚂', 1, 4, '/tr/', 8, 'linked rail cars speeding smoothly along steel tracks'],
     ['airplane', 'Airplane', '✈️', 1, 5, '/a/', 9, 'winged jet soaring high above the clouds across continents'],
     ['bike', 'Bicycle', '🚲', 1, 4, '/b/', 3, 'two-wheeled pedal machine powered by your own legs'],
@@ -172,8 +176,12 @@ const RAW_CATEGORIES = {
     ['solarcar', 'Solar Vehicle', '🚘', 5, 6, '/s/', 5, 'clean zero-emission car running purely on captured sunshine']
   ],
   home: [
-    ['bed', 'Bed', '🛏️', 1, 3, '/b/', 5, 'cozy soft place with pillows where you dream at night'],
-    ['chair', 'Chair', '🪑', 1, 3, '/ch/', 3, 'four-legged seat placed neatly around a table'],
+    ['bed', 'Bed', '🛏️', 0, 3, '/b/', 5, 'cozy soft place with pillows where you dream at night'],
+    ['chair', 'Chair', '🪑', 0, 3, '/ch/', 3, 'four-legged seat placed neatly around a table'],
+    ['cup', 'Cup', '🥤', 0, 3, '/k/', 1, 'handy little cup for drinking milk or water'],
+    ['ball', 'Ball', '⚽', 0, 3, '/b/', 2, 'bouncy round toy for kicking and playing with friends'],
+    ['book_home', 'Book', '📘', 0, 3, '/b/', 2, 'colorful picture book to read and learn new words'],
+    ['hat_home', 'Hat', '🧢', 0, 3, '/h/', 2, 'cool cap worn on your head in the sun'],
     ['clock', 'Clock', '⏰', 1, 4, '/kl/', 2, 'tick-tock timepiece telling us when class starts'],
     ['lamp', 'Lamp', '💡', 1, 4, '/l/', 2, 'glowing light fixture brightening up a dark room'],
     ['key', 'Golden Key', '🔑', 1, 4, '/k/', 1, 'notched metal opener that unlocks secret doors'],
@@ -300,9 +308,10 @@ const RAW_CATEGORIES = {
     ['ai_brain', 'Neural AI', '🧠', 5, 6, '/a/', 3, 'smart software that learns patterns from stories, images, and speech']
   ],
   body_clothes: [
-    ['eyes', 'Eyes', '👀', 1, 3, '/i/', 1, 'sparkling pair letting us read books and spot rainbows'],
-    ['ears', 'Ears', '👂', 1, 3, '/e/', 1, 'side listeners catching music, whispers, and English words'],
-    ['hands', 'Hands', '🙌', 1, 3, '/h/', 2, 'ten-fingered helpers for clapping, drawing, and high-fives'],
+    ['eyes', 'Eye', '👀', 0, 3, '/i/', 1, 'sparkling pair letting us read books and spot rainbows'],
+    ['ears', 'Ear', '👂', 0, 3, '/e/', 1, 'side listeners catching music, whispers, and English words'],
+    ['hands', 'Hand', '🙌', 0, 3, '/h/', 2, 'helper for clapping, waving, and high-fives'],
+    ['nose', 'Nose', '👃', 0, 3, '/n/', 1, 'right in the middle of your face for smelling yummy food'],
     ['heart', 'Heart', '❤️', 1, 4, '/h/', 2, 'steady drummer pumping oxygen-rich blood every second'],
     ['brain', 'Brain', '🧠', 2, 6, '/br/', 2, 'incredible thinking supercomputer protected inside your skull'],
     ['hat', 'Sun Hat', '👒', 1, 3, '/h/', 2, 'wide-brimmed topper shading your face on sunny picnics'],
@@ -346,11 +355,17 @@ const RAW_CATEGORIES = {
     ['stadium', 'Sports Stadium', '🏟️', 3, 6, '/st/', 10, 'roaring open-air arena packed with cheering fans']
   ],
   colors_shapes_math: [
-    ['red', 'Crimson Red', '🔴', 1, 2, '/r/', 2, 'bright energetic color of apples, fire trucks, and strawberries'],
-    ['blue', 'Ocean Blue', '🔵', 1, 2, '/bl/', 2, 'calm sparkling color of deep seas and clear summer skies'],
-    ['yellow', 'Sunny Yellow', '🟡', 1, 2, '/y/', 2, 'cheerful golden color of bananas, stars, and sunflowers'],
-    ['green', 'Emerald Green', '🟢', 1, 2, '/gr/', 2, 'fresh lively color of rainforest leaves and hopping frogs'],
-    ['purple', 'Royal Purple', '🟣', 1, 3, '/p/', 2, 'magical grape color mixed from red and blue paint'],
+    ['red', 'Red', '🔴', 0, 2, '/r/', 2, 'bright color of apples and strawberries'],
+    ['blue', 'Blue', '🔵', 0, 2, '/bl/', 2, 'calm color of the ocean and clear sky'],
+    ['yellow', 'Yellow', '🟡', 0, 2, '/y/', 2, 'cheerful color of bananas and stars'],
+    ['green', 'Green', '🟢', 0, 2, '/gr/', 2, 'fresh color of leaves and hopping frogs'],
+    ['pink', 'Pink', '🩷', 0, 2, '/p/', 2, 'sweet soft color of pink flowers and ice cream'],
+    ['purple', 'Purple', '🟣', 1, 3, '/p/', 2, 'grape color mixed from red and blue paint'],
+    ['num_one', 'One', '1️⃣', 0, 2, '/w/', 1, 'the very first counting number: 1'],
+    ['num_two', 'Two', '2️⃣', 0, 2, '/t/', 1, 'counting number 2 — like two eyes and two hands'],
+    ['num_three', 'Three', '3️⃣', 0, 2, '/th/', 1, 'counting number 3 — one, two, three!'],
+    ['num_four', 'Four', '4️⃣', 0, 2, '/f/', 1, 'counting number 4 — like four legs on a puppy'],
+    ['num_five', 'Five', '5️⃣', 0, 2, '/f/', 1, 'counting number 5 — give me a High Five!'],
     ['triangle', 'Triangle', '🔺', 1, 4, '/tr/', 2, 'strong three-sided shape seen in pyramids and pizza slices'],
     ['circle', 'Circle', '⭕', 1, 3, '/s/', 2, 'perfectly round endless loop with zero corners like a wheel'],
     ['square', 'Square', '🟦', 1, 3, '/sk/', 2, 'neat four-sided shape with four equal sides and corners'],
@@ -381,7 +396,7 @@ const RAW_CATEGORIES = {
 
 // Thai translations for familiar Level 1-4 words so Thai kids & AI teachers have instant crystal-clear meaning!
 const THAI_GLOSS = {
-  cat: 'แมว', dog: 'หมา', lion: 'สิงโต', elephant: 'ช้าง', monkey: 'ลิง', giraffe: 'ยีราฟ',
+  cat: 'แมว', dog: 'หมา', bird: 'นก', lion: 'สิงโต', elephant: 'ช้าง', monkey: 'ลิง', giraffe: 'ยีราฟ',
   duck: 'เป็ด', frog: 'กบ', rabbit: 'กระต่าย', bear: 'หมี', pig: 'หมู', cow: 'วัว',
   horse: 'ม้า', sheep: 'แกะ', chicken: 'ไก่', tiger: 'เสือ', panda: 'แพนด้า', penguin: 'เพนกวิน',
   zebra: 'ม้าลาย', koala: 'โคอาล่า', kangaroo: 'จิงโจ้', owl: 'นกฮูก', fox: 'จิ้งจอก', wolf: 'หมาป่า',
@@ -390,7 +405,7 @@ const THAI_GLOSS = {
   crab: 'ปู', turtle: 'เต่าทะเล', jellyfish: 'แมงกะพรุน', starfish: 'ปลาดาว', seahorse: 'ม้าน้ำ',
   lobster: 'กุ้งล็อบสเตอร์', shrimp: 'กุ้ง', squid: 'ปลาหมึก', coral: 'ปะการัง',
   apple: 'แอปเปิ้ล', banana: 'กล้วย', pizza: 'พิซซ่า', icecream: 'ไอศกรีม', cake: 'เค้กวันเกิด',
-  bread: 'ขนมปัง', milk: 'นมสด', egg: 'ไข่ไก่', cheese: 'ชีส', grape: 'องุ่น',
+  bread: 'ขนมปัง', milk: 'นมสด', egg: 'ไข่ไก่', water: 'น้ำดื่ม', rice: 'ข้าวสวย', cheese: 'ชีส', grape: 'องุ่น',
   strawberry: 'สตรอว์เบอร์รี', watermelon: 'แตงโม', carrot: 'แครอท', corn: 'ข้าวโพด',
   donut: 'โดนัท', cookie: 'คุกกี้', burger: 'เบอร์เกอร์', noodles: 'ก๋วยเตี๋ยว',
   sushi: 'ซูชิ', taco: 'ทาโก้', avocado: 'อะโวคาโด', broccoli: 'บรอกโคลี', pancake: 'แพนเค้ก',
@@ -401,10 +416,10 @@ const THAI_GLOSS = {
   tree: 'ต้นไม้', flower: 'ดอกไม้', rain: 'ฝนตก', cloud: 'ก้อนเมฆ', rainbow: 'สายรุ้ง',
   mountain: 'ภูเขา', volcano: 'ภูเขาไฟ', waterfall: 'น้ำตก', desert: 'ทะเลทราย', cactus: 'กระบองเพชร',
   lightning: 'สายฟ้า', snowflake: 'เกล็ดหิมะ', mushroom: 'เห็ด', butterfly: 'ผีเสื้อ', bee: 'ผึ้งน้อย',
-  car: 'รถยนต์', bus: 'รถโรงเรียน', train: 'รถไฟ', airplane: 'เครื่องบิน', bike: 'จักรยาน',
+  car: 'รถยนต์', bus: 'รถบัส', boat: 'เรือ', train: 'รถไฟ', airplane: 'เครื่องบิน', bike: 'จักรยาน',
   ship: 'เรือสำราญ', truck: 'รถดับเพลิง', ambulance: 'รถพยาบาล', helicopter: 'เฮลิคอปเตอร์',
   sailboat: 'เรือใบ', scooter: 'สกู๊ตเตอร์', tractor: 'รถแทรกเตอร์', tuk_tuk: 'รถตุ๊กตุ๊ก',
-  bed: 'เตียงนอน', chair: 'เก้าอี้', clock: 'นาฬิกา', lamp: 'โคมไฟ', key: 'กุญแจทอง',
+  bed: 'เตียงนอน', chair: 'เก้าอี้', cup: 'แก้วน้ำ', ball: 'ลูกบอล', book_home: 'หนังสือ', hat_home: 'หมวก', clock: 'นาฬิกา', lamp: 'โคมไฟ', key: 'กุญแจทอง',
   umbrella: 'ร่ม', mirror: 'กระจก', pillow: 'หมอน', toothbrush: 'แปรงสีฟัน', backpack: 'กระเป๋านักเรียน',
   blanket: 'ผ้าห่ม', camera: 'กล้องถ่ายรูป', compass: 'เข็มทิศ', lantern: 'โคมไฟ',
   book: 'หนังสือนิทาน', pencil: 'ดินสอ', crayon: 'สีเทียน', globe: 'ลูกโลก', magnet: 'แม่เหล็ก',
@@ -418,13 +433,14 @@ const THAI_GLOSS = {
   happy: 'มีความสุข', sleepy: 'ง่วงนอน', surprised: 'ตกใจ/ว้าว', excited: 'ตื่นเต้น', brave: 'กล้าหาญ',
   jump: 'กระโดดสูง', dance: 'เต้นรำ', whisper: 'กระซิบ', celebrate: 'ฉลอง',
   robot: 'หุ่นยนต์', laptop: 'โน้ตบุ๊ก', headphones: 'หูฟัง', drone: 'โดรน',
-  eyes: 'ดวงตา', ears: 'ใบหู', hands: 'มือ', heart: 'หัวใจ', hat: 'หมวก', shoes: 'รองเท้าผ้าใบ',
+  eyes: 'ตา', ears: 'หู', hands: 'มือ', nose: 'จมูก', heart: 'หัวใจ', hat: 'หมวก', shoes: 'รองเท้าผ้าใบ',
   glasses: 'แว่นตา', jacket: 'เสื้อแจ็กเก็ต', scarf: 'ผ้าพันคอ',
   ladybug: 'เต่าทอง', ant: 'มด', spider: 'แมงมุม', caterpillar: 'หนอนผีเสื้อ', snail: 'หอยทาก',
   sunflower: 'ดอกทานตะวัน', seedling: 'ต้นกล้า',
   school: 'โรงเรียน', hospital: 'โรงพยาบาล', library: 'ห้องสมุด', bakery: 'ร้านขนมปัง',
   park: 'สวนสาธารณะ', museum: 'พิพิธภัณฑ์', airport: 'สนามบิน', aquarium: 'พิพิธภัณฑ์สัตว์น้ำ',
-  red: 'สีแดง', blue: 'สีน้ำเงิน', yellow: 'สีเหลือง', green: 'สีเขียว', purple: 'สีม่วง',
+  red: 'สีแดง', blue: 'สีน้ำเงิน', yellow: 'สีเหลือง', green: 'สีเขียว', pink: 'สีชมพู', purple: 'สีม่วง',
+  num_one: 'หนึ่ง (1)', num_two: 'สอง (2)', num_three: 'สาม (3)', num_four: 'สี่ (4)', num_five: 'ห้า (5)',
   triangle: 'สามเหลี่ยม', circle: 'วงกลม', square: 'สี่เหลี่ยม', diamond: 'สี่เหลี่ยมข้าวหลามตัด',
   read: 'อ่านหนังสือ', cook: 'ทำอาหาร', paint: 'วาดรูประบายสี', sing: 'ร้องเพลง', swim: 'ว่ายน้ำ'
 };
@@ -457,7 +473,14 @@ for (const [category, tuples] of Object.entries(RAW_CATEGORIES)) {
 const CATEGORIES = Object.keys(RAW_CATEGORIES);
 
 function getObjectsForLevel(level = 1, categories = null) {
-  const lv = Math.max(1, Math.min(6, Number(level) || 1));
+  const lv = Math.max(0, Math.min(6, Number(level)));
+  if (lv === 0) {
+    // True Beginner Starter (Lv.0): ONLY ultra-basic first words for Thai kids starting from zero!
+    return OBJECT_BANK.filter((o) => {
+      if (categories && categories.length && !categories.includes(o.category)) return false;
+      return o.minLevel === 0;
+    });
+  }
   return OBJECT_BANK.filter((o) => {
     if (categories && categories.length && !categories.includes(o.category)) return false;
     // Allow objects matched to level (or 1 tier below for smooth warmups)
@@ -472,8 +495,13 @@ function getObjectsForLevel(level = 1, categories = null) {
  */
 function pickFreshObjects(studentId, { level = 1, count = 6, categories = null, excludeIds = [], markSeen = true, conn = null } = {}) {
   const db = conn || getDb();
+  const lv = Math.max(0, Math.min(6, Number(level)));
   const excludeSet = new Set(excludeIds || []);
-  let pool = getObjectsForLevel(level, categories).filter((o) => !excludeSet.has(o.id));
+  let pool = getObjectsForLevel(lv, categories).filter((o) => !excludeSet.has(o.id));
+  if (pool.length < count && lv === 0) {
+    // Keep Starter strictly within ultra-basic Lv.0 words across all categories before spilling to Lv.1
+    pool = OBJECT_BANK.filter((o) => o.minLevel === 0 && !excludeSet.has(o.id));
+  }
   if (pool.length < count) {
     // Broaden slightly across adjacent levels if a specific category is narrow
     pool = OBJECT_BANK.filter((o) => (!categories || !categories.length || categories.includes(o.category)) && !excludeSet.has(o.id));

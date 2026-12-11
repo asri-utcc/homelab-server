@@ -75,6 +75,70 @@ function isHttpsRequest(req) {
   return req.headers['x-forwarded-proto'] === 'https' || Boolean(req.socket.encrypted);
 }
 
+// Names, captions and notes are rendered in parent/admin dashboards — strip markup so a
+// self-registered family name can never inject script into the Super Admin page.
+function cleanText(v, max = 80) {
+  return String(v ?? '').replace(/[<>`]/g, '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max);
+}
+
+function clampInt(v, min, max, fallback) {
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
+}
+
+function clientIp(req) {
+  // Behind Caddy every request arrives from the docker gateway, so trust the first X-Forwarded-For hop
+  const xff = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  return xff || req.socket.remoteAddress || 'unknown';
+}
+
+// In-memory brute-force guard for PIN / password / family-code endpoints.
+const authFailures = new Map(); // key -> { count, firstAt }
+const AUTH_WINDOW_MS = 15 * 60 * 1000;
+function authLocked(key, maxFails) {
+  const rec = authFailures.get(key);
+  if (!rec) return false;
+  if (Date.now() - rec.firstAt > AUTH_WINDOW_MS) { authFailures.delete(key); return false; }
+  return rec.count >= maxFails;
+}
+function noteAuthFailure(key) {
+  const rec = authFailures.get(key);
+  if (!rec || Date.now() - rec.firstAt > AUTH_WINDOW_MS) authFailures.set(key, { count: 1, firstAt: Date.now() });
+  else rec.count += 1;
+  if (authFailures.size > 5000) {
+    for (const [k, r] of authFailures) if (Date.now() - r.firstAt > AUTH_WINDOW_MS) authFailures.delete(k);
+  }
+}
+function tooManyAttempts(res) {
+  return sendJson(res, 429, { ok: false, error: 'ลองผิดหลายครั้งเกินไป กรุณารอ 15 นาทีแล้วลองใหม่ค่ะ' });
+}
+
+function sendFileRange(req, res, fullPath, mimeType) {
+  const stat = fs.statSync(fullPath);
+  const range = req.headers.range;
+  if (range) {
+    const m = /^bytes=(\d*)-(\d*)$/.exec(String(range).trim());
+    let start = m && m[1] !== '' ? parseInt(m[1], 10) : NaN;
+    let end = m && m[2] !== '' ? parseInt(m[2], 10) : NaN;
+    if (Number.isNaN(start) && !Number.isNaN(end)) { start = Math.max(0, stat.size - end); end = stat.size - 1; }
+    if (Number.isNaN(start)) start = 0;
+    if (Number.isNaN(end) || end >= stat.size) end = stat.size - 1;
+    if (!m || start > end || start >= stat.size) {
+      res.writeHead(416, { 'content-range': `bytes */${stat.size}` });
+      return res.end();
+    }
+    res.writeHead(206, {
+      'content-range': `bytes ${start}-${end}/${stat.size}`,
+      'accept-ranges': 'bytes',
+      'content-length': end - start + 1,
+      'content-type': mimeType
+    });
+    return fs.createReadStream(fullPath, { start, end }).pipe(res);
+  }
+  res.writeHead(200, { 'content-length': stat.size, 'accept-ranges': 'bytes', 'content-type': mimeType });
+  return fs.createReadStream(fullPath).pipe(res);
+}
+
 function sanitizeStudent(s) {
   if (!s) return null;
   let preferredSchedule = null;
@@ -314,8 +378,13 @@ function createServer(conn = dbMod.openDb()) {
         const body = await readJson(req);
         const email = String(body.email || '').trim().toLowerCase();
         const password = String(body.password || '');
+        const ipKey = `login-ip:${clientIp(req)}`;
+        const emailKey = `login-email:${email}`;
+        if (authLocked(ipKey, 20) || authLocked(emailKey, 8)) return tooManyAttempts(res);
         const usr = conn.prepare('SELECT * FROM users WHERE email = ?').get(email);
         if (!usr || !dbMod.verifyPassword(password, usr.password_hash)) {
+          noteAuthFailure(ipKey);
+          noteAuthFailure(emailKey);
           return sendJson(res, 401, { ok: false, error: 'อีเมลหรือรหัสผ่านไม่ถูกต้อง' });
         }
         if (usr.status === 'pending') return sendJson(res, 403, { ok: false, error: 'บัญชีผู้ปกครองนี้กำลังรอ Super Admin อนุมัติค่ะ' });
@@ -332,9 +401,12 @@ function createServer(conn = dbMod.openDb()) {
         const body = await readJson(req);
         const email = String(body.email || '').trim().toLowerCase();
         const password = String(body.password || '');
-        const displayName = String(body.displayName || '').trim();
-        const familyName = String(body.familyName || '').trim();
-        if (!email || !email.includes('@') || password.length < 4 || !displayName || !familyName) {
+        const displayName = cleanText(body.displayName, 60);
+        const familyName = cleanText(body.familyName, 80);
+        const regKey = `register-ip:${clientIp(req)}`;
+        if (authLocked(regKey, 5)) return tooManyAttempts(res);
+        noteAuthFailure(regKey); // count every registration attempt — 5 per 15 min per IP is plenty
+        if (!email || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email) || password.length < 4 || !displayName || !familyName) {
           return sendJson(res, 400, { ok: false, error: 'กรุณากรอกชื่อครอบครัว, ชื่อผู้ปกครอง, อีเมล และรหัสผ่านอย่างน้อย 4 ตัวอักษร' });
         }
         const exists = conn.prepare('SELECT id FROM users WHERE email = ?').get(email);
@@ -362,8 +434,13 @@ function createServer(conn = dbMod.openDb()) {
       if (p === '/api/auth/family-code' && method === 'POST') {
         const body = await readJson(req);
         const code = String(body.familyCode || '').trim().toUpperCase();
+        const famKey = `family-code-ip:${clientIp(req)}`;
+        if (authLocked(famKey, 15)) return tooManyAttempts(res);
         const fam = conn.prepare('SELECT id, name, family_code, plan_label, moments_enabled FROM families WHERE UPPER(family_code) = ?').get(code);
-        if (!fam) return sendJson(res, 404, { ok: false, error: 'ไม่พบรหัสครอบครัวนี้ค่ะ (ตัวอย่าง: VIP-HOME01)' });
+        if (!fam) {
+          noteAuthFailure(famKey);
+          return sendJson(res, 404, { ok: false, error: 'ไม่พบรหัสครอบครัวนี้ค่ะ กรุณาตรวจสอบรหัสจากผู้ปกครอง' });
+        }
         const kids = conn.prepare('SELECT id, name, nickname, age, avatar_emoji, level, total_stars, streak_days FROM students WHERE family_id = ? ORDER BY created_at ASC').all(fam.id);
         return sendJson(res, 200, { ok: true, family: fam, students: kids });
       }
@@ -373,8 +450,17 @@ function createServer(conn = dbMod.openDb()) {
         const body = await readJson(req);
         const studentId = String(body.studentId || '');
         const pin = String(body.pin || '').trim();
+        // 4-digit PINs are only 10,000 combinations — lock a profile after 8 misses and an IP after 25
+        const pinIpKey = `pin-ip:${clientIp(req)}`;
+        const pinStuKey = `pin-stu:${studentId}`;
+        if (authLocked(pinIpKey, 25) || authLocked(pinStuKey, 8)) return tooManyAttempts(res);
         const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(studentId);
-        if (!stu || stu.pin_code !== pin) return sendJson(res, 401, { ok: false, error: 'รหัส PIN 4 หลักไม่ถูกต้องค่ะ ลองใหม่อีกครั้งนะ!' });
+        if (!stu || stu.pin_code !== pin) {
+          noteAuthFailure(pinIpKey);
+          noteAuthFailure(pinStuKey);
+          return sendJson(res, 401, { ok: false, error: 'รหัส PIN 4 หลักไม่ถูกต้องค่ะ ลองใหม่อีกครั้งนะ!' });
+        }
+        authFailures.delete(pinStuKey);
         const fam = conn.prepare('SELECT id, name, family_code, plan_label, moments_enabled FROM families WHERE id = ?').get(stu.family_id);
         const settings = dbMod.getAllSettings(conn);
         const cookie = auth.makeSessionCookie({ role: 'student', studentId: stu.id, familyId: stu.family_id }, isHttpsRequest(req));
@@ -406,9 +492,12 @@ function createServer(conn = dbMod.openDb()) {
         assertParentAccess(sess);
         const body = await readJson(req);
         const targetFamilyId = sess.role === 'superadmin' && body.familyId ? body.familyId : sess.familyId;
-        const name = String(body.name || '').trim();
-        const nickname = String(body.nickname || name).trim();
+        const name = cleanText(body.name, 60);
+        const nickname = cleanText(body.nickname || name, 40);
         if (!name) return sendJson(res, 400, { ok: false, error: 'กรุณาระบุชื่อน้อง' });
+        if (sess.role === 'superadmin' && body.familyId && !conn.prepare('SELECT id FROM families WHERE id = ?').get(body.familyId)) {
+          return sendJson(res, 404, { ok: false, error: 'Family not found' });
+        }
         const id = dbMod.genId('stu_');
         const settings = dbMod.getAllSettings(conn);
         conn.prepare(`
@@ -418,8 +507,8 @@ function createServer(conn = dbMod.openDb()) {
           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).run(
           id, targetFamilyId, name, nickname,
-          Math.max(4, Math.min(14, Number(body.age) || 7)),
-          String(body.avatarEmoji || '🦊').slice(0, 8),
+          clampInt(body.age, 3, 14, 7),
+          cleanText(body.avatarEmoji || '🦊', 8) || '🦊',
           String(body.pinCode || '1234').replace(/\D/g, '').slice(0, 4).padStart(4, '0'),
           Math.max(0, Math.min(6, Number(body.level ?? 0))),
           Math.max(4, Math.min(30, Number(body.monthlyTargetClasses) || settings.defaultMonthlyTarget || 16)),
@@ -442,10 +531,22 @@ function createServer(conn = dbMod.openDb()) {
           pinCode: 'pin_code', level: 'level', placementDone: 'placement_done',
           monthlyTargetClasses: 'monthly_target_classes', dailyMinutesCap: 'daily_minutes_cap'
         };
+        // Validate every field — these values feed the curriculum level, timers and dashboards
+        const normalize = {
+          name: (v) => cleanText(v, 60) || stu.name,
+          nickname: (v) => cleanText(v, 40) || stu.nickname,
+          age: (v) => clampInt(v, 3, 14, stu.age),
+          avatarEmoji: (v) => cleanText(v, 8) || stu.avatar_emoji,
+          pinCode: (v) => String(v).replace(/\D/g, '').slice(0, 4).padStart(4, '0'),
+          level: (v) => clampInt(v, 0, 6, stu.level),
+          placementDone: (v) => (v ? 1 : 0),
+          monthlyTargetClasses: (v) => clampInt(v, 4, 30, stu.monthly_target_classes),
+          dailyMinutesCap: (v) => clampInt(v, 10, 60, stu.daily_minutes_cap)
+        };
         for (const [k, col] of Object.entries(map)) {
-          if (body[k] !== undefined) {
+          if (body[k] !== undefined && body[k] !== null) {
             fields.push(`${col} = ?`);
-            vals.push(k === 'placementDone' ? (body[k] ? 1 : 0) : body[k]);
+            vals.push(normalize[k](body[k]));
           }
         }
         if (body.engineOverride !== undefined && sess.role === 'superadmin') {
@@ -568,6 +669,10 @@ function createServer(conn = dbMod.openDb()) {
         if (!b) return sendJson(res, 404, { ok: false, error: 'Booking not found' });
         const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(b.student_id);
         assertStudentAccess(sess, stu);
+        // Finished/live classes are history (stars, costs, calendar) — only upcoming or missed slots can be cancelled
+        if (!['booked', 'missed'].includes(b.status)) {
+          return sendJson(res, 409, { ok: false, error: 'ยกเลิกได้เฉพาะคิวที่ยังไม่ได้เรียนค่ะ' });
+        }
         conn.prepare("UPDATE bookings SET status = 'cancelled' WHERE id = ?").run(b.id);
         return sendJson(res, 200, { ok: true });
       }
@@ -676,10 +781,12 @@ function createServer(conn = dbMod.openDb()) {
         const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(b.student_id);
         assertStudentAccess(sess, stu);
 
+        if (b.status !== 'in_progress') return sendJson(res, 409, { ok: false, error: 'Class is not in progress' });
         const body = await readJson(req);
         const engineCfg = aiEngine.resolveEngineConfig(stu.id, stu.family_id, conn);
-        const modeOverride = body.engineModeOverride || engineCfg.engineMode;
-        const ttsOverride = body.ttsProviderOverride || engineCfg.ttsProvider;
+        // Only the Super Admin may force a different (possibly paid) engine than the configured one
+        const modeOverride = (sess.role === 'superadmin' && body.engineModeOverride) || engineCfg.engineMode;
+        const ttsOverride = (sess.role === 'superadmin' && body.ttsProviderOverride) || engineCfg.ttsProvider;
 
         const ctx = memory.getTeacherStudentContext(stu.id, b.teacher_id || 'maya', conn);
         let lessonPlan = null;
@@ -728,8 +835,10 @@ function createServer(conn = dbMod.openDb()) {
         const speech = String(parsed.speech || brainRes.rawText || 'Great job! Let us keep playing!').replace(/^["']|["']$/g, '').trim();
         const emotion = parsed.emotion || 'happy';
         const boardAction = parsed.boardAction || null;
-        const appearanceNote = String(parsed.appearanceNote || '').trim().slice(0, 180);
-        const classroomEvent = parsed.classroomEvent && parsed.classroomEvent.type ? parsed.classroomEvent : null;
+        const appearanceNote = cleanText(parsed.appearanceNote || '', 180);
+        const classroomEvent = parsed.classroomEvent && parsed.classroomEvent.type
+          ? { type: cleanText(parsed.classroomEvent.type, 24), note: cleanText(parsed.classroomEvent.note || '', 160) }
+          : null;
 
         // Save student visual appearance cue if first seen or updated!
         if (appearanceNote && !stu.appearance_notes) {
@@ -799,6 +908,10 @@ function createServer(conn = dbMod.openDb()) {
         const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(b.student_id);
         assertStudentAccess(sess, stu);
 
+        // The Live socket URL carries the API key — hand it out only for a class that is actually running
+        if (b.status !== 'in_progress') {
+          return sendJson(res, 409, { ok: false, error: 'Class is not in progress' });
+        }
         const apiKey = aiEngine.getGeminiApiKey(conn);
         if (!apiKey) return sendJson(res, 400, { ok: false, error: 'GEMINI_API_KEY not configured on server' });
         const engineCfg = aiEngine.resolveEngineConfig(stu.id, stu.family_id, conn);
@@ -1047,6 +1160,31 @@ function createServer(conn = dbMod.openDb()) {
         assertStudentAccess(sess, stu);
         const body = await readJson(req);
 
+        // Idempotent: a double "end class" (timer + button, retry after network blip) must not
+        // add the stars, streak and teacher-rapport twice.
+        if (b.status === 'completed') {
+          const cur = conn.prepare('SELECT * FROM students WHERE id = ?').get(stu.id);
+          return sendJson(res, 200, {
+            ok: true,
+            alreadyCompleted: true,
+            outcome: { level: cur.level, difficultyOffset: cur.difficulty_offset },
+            summary: b.summary,
+            student: sanitizeStudent(cur)
+          });
+        }
+        if (b.status !== 'in_progress') {
+          return sendJson(res, 409, { ok: false, error: 'Class was not started' });
+        }
+        // Claim the completion atomically before any await, so two concurrent calls can't both record it
+        const claim = conn.prepare("UPDATE bookings SET status = 'completed', completed_at = ? WHERE id = ? AND status = 'in_progress'")
+          .run(new Date().toISOString(), b.id);
+        if (!claim.changes) {
+          const cur = conn.prepare('SELECT * FROM students WHERE id = ?').get(stu.id);
+          return sendJson(res, 200, { ok: true, alreadyCompleted: true, outcome: { level: cur.level }, summary: '', student: sanitizeStudent(cur) });
+        }
+        body.starsEarned = clampInt(body.starsEarned, 0, 300, 0);
+        body.accuracyPct = clampInt(body.accuracyPct, 0, 100, 80);
+
         // Optional: Use Homelab Gateway (0 THB!) to summarize personal note & summary if transcript provided
         let summary = String(body.summary || '').trim();
         let personalNote = String(body.personalNote || '').trim();
@@ -1068,6 +1206,9 @@ function createServer(conn = dbMod.openDb()) {
           } catch (_) { /* non-blocking */ }
         }
         if (!summary) summary = `Completed VIP class with ${getTeacher(b.teacher_id || 'maya').name} (${body.starsEarned || 0} stars earned).`;
+        summary = cleanText(summary, 300);
+        personalNote = cleanText(personalNote, 200);
+        insideJoke = cleanText(insideJoke, 200);
 
         const outcome = memory.recordClassOutcome({
           studentId: stu.id,
@@ -1077,18 +1218,17 @@ function createServer(conn = dbMod.openDb()) {
           starsEarned: Number(body.starsEarned) || 0,
           accuracyPct: Number(body.accuracyPct) || 80,
           avgResponseSec: Number(body.avgResponseSec) || 3,
-          newMasteredWords: Array.isArray(body.masteredWords) ? body.masteredWords : [],
-          newWeakWords: Array.isArray(body.weakWords) ? body.weakWords : [],
+          newMasteredWords: Array.isArray(body.masteredWords) ? body.masteredWords.slice(0, 60).map((w) => cleanText(w, 40)) : [],
+          newWeakWords: Array.isArray(body.weakWords) ? body.weakWords.slice(0, 60).map((w) => cleanText(w, 40)) : [],
           summary,
           personalNote,
           insideJoke,
-          recommendedLevel: body.recommendedLevel || null
+          recommendedLevel: body.recommendedLevel ?? null,
+          bookingId: b.id
         }, conn);
 
-        conn.prepare(`
-          UPDATE bookings SET status = 'completed', stars_earned = ?, summary = ?, completed_at = ?
-          WHERE id = ?
-        `).run(Number(body.starsEarned) || 0, summary, new Date().toISOString(), b.id);
+        conn.prepare('UPDATE bookings SET stars_earned = ?, summary = ? WHERE id = ?')
+          .run(Number(body.starsEarned) || 0, summary, b.id);
 
         return sendJson(res, 200, {
           ok: true,
@@ -1109,26 +1249,7 @@ function createServer(conn = dbMod.openDb()) {
         if (!sess) return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
         const found = videoLessonsMod.getVideoLesson(vidStreamMatch[1], conn);
         if (!found || !found.hasFile) return sendJson(res, 404, { ok: false, error: 'Video lesson file not found' });
-        const stat = fs.statSync(found.fullPath);
-        const range = req.headers.range;
-        if (range) {
-          const [sStr, eStr] = range.replace(/bytes=/, '').split('-');
-          const start = parseInt(sStr, 10) || 0;
-          const end = eStr ? Math.min(stat.size - 1, parseInt(eStr, 10)) : stat.size - 1;
-          res.writeHead(206, {
-            'content-range': `bytes ${start}-${end}/${stat.size}`,
-            'accept-ranges': 'bytes',
-            'content-length': end - start + 1,
-            'content-type': found.mimeType || 'video/mp4'
-          });
-          return fs.createReadStream(found.fullPath, { start, end }).pipe(res);
-        }
-        res.writeHead(200, {
-          'content-length': stat.size,
-          'accept-ranges': 'bytes',
-          'content-type': found.mimeType || 'video/mp4'
-        });
-        return fs.createReadStream(found.fullPath).pipe(res);
+        return sendFileRange(req, res, found.fullPath, found.mimeType || 'video/mp4');
       }
 
       if (p === '/api/admin/video-factory/files' && method === 'GET') {
@@ -1144,10 +1265,10 @@ function createServer(conn = dbMod.openDb()) {
         if (!fullPath.startsWith(path.resolve(videoLessonsMod.FACTORY_OUTPUTS_DIR)) || !fs.existsSync(fullPath)) {
           return sendJson(res, 404, { ok: false, error: 'Factory video file not found' });
         }
-        const title = String(body.title || path.basename(fullPath, path.extname(fullPath))).slice(0, 100);
-        const topic = String(body.topic || 'Documentary').slice(0, 60);
-        const minLevel = Number(body.minLevel) || 1;
-        const maxLevel = Number(body.maxLevel) || 6;
+        const title = cleanText(body.title || path.basename(fullPath, path.extname(fullPath)), 100);
+        const topic = cleanText(body.topic || 'Documentary', 60);
+        const minLevel = body.minLevel ?? 1;
+        const maxLevel = body.maxLevel ?? 6;
         const durationSec = Number(body.durationSec) || 30;
         let pausePoints = Array.isArray(body.pausePoints) && body.pausePoints.length ? body.pausePoints : [
           { id: 'pp_1', timeSec: Math.max(4, Math.floor(durationSec * 0.3)), title: 'Scene Check #1', teacherExplain: `Pause! Let us look closely at what is happening in "${title}"!`, question: 'What can you see on the screen right now?', expectedAnswer: topic, vocab: [topic] },
@@ -1170,8 +1291,8 @@ function createServer(conn = dbMod.openDb()) {
         const created = await videoLessonsMod.generateFactoryLessonVideo({
           title,
           topic: String(body.topic || 'Discovery').trim(),
-          minLevel: Number(body.minLevel) || 1,
-          maxLevel: Number(body.maxLevel) || 4,
+          minLevel: body.minLevel ?? 1,
+          maxLevel: body.maxLevel ?? 4,
           thumbnailEmoji: String(body.thumbnailEmoji || '🎬').slice(0, 8),
           scenes: Array.isArray(body.scenes) ? body.scenes : null
         }, conn);
@@ -1193,6 +1314,10 @@ function createServer(conn = dbMod.openDb()) {
           return sendJson(res, 200, { ok: true, moments: momentsMod.listMoments({ studentId: sess.studentId }, conn) });
         }
         const famId = sess.role === 'superadmin' ? (url.searchParams.get('familyId') || null) : sess.familyId;
+        if (studentId) {
+          // listMoments filters by student only — make sure the caller may see that student
+          assertStudentAccess(sess, conn.prepare('SELECT * FROM students WHERE id = ?').get(studentId));
+        }
         return sendJson(res, 200, { ok: true, moments: momentsMod.listMoments({ familyId: famId, studentId }, conn) });
       }
 
@@ -1216,8 +1341,8 @@ function createServer(conn = dbMod.openDb()) {
           familyId: stu.family_id,
           bookingId: body.bookingId || null,
           teacherId: body.teacherId || null,
-          tag: body.tag || 'special',
-          caption: body.caption || 'Special classroom moment!',
+          tag: cleanText(body.tag || 'special', 24) || 'special',
+          caption: cleanText(body.caption || 'Special classroom moment!', 160),
           buffer: buf,
           mimeType: body.mimeType || 'video/webm',
           durationSec: Number(body.durationSec) || 18
@@ -1233,26 +1358,7 @@ function createServer(conn = dbMod.openDb()) {
         if (sess.role !== 'superadmin' && sess.familyId !== found.row.family_id) {
           return sendJson(res, 403, { ok: false, error: 'Forbidden' });
         }
-        const stat = fs.statSync(found.fullPath);
-        const range = req.headers.range;
-        if (range) {
-          const [sStr, eStr] = range.replace(/bytes=/, '').split('-');
-          const start = parseInt(sStr, 10) || 0;
-          const end = eStr ? Math.min(stat.size - 1, parseInt(eStr, 10)) : stat.size - 1;
-          res.writeHead(206, {
-            'content-range': `bytes ${start}-${end}/${stat.size}`,
-            'accept-ranges': 'bytes',
-            'content-length': end - start + 1,
-            'content-type': found.row.mime_type || 'video/webm'
-          });
-          return fs.createReadStream(found.fullPath, { start, end }).pipe(res);
-        }
-        res.writeHead(200, {
-          'content-length': stat.size,
-          'accept-ranges': 'bytes',
-          'content-type': found.row.mime_type || 'video/webm'
-        });
-        return fs.createReadStream(found.fullPath).pipe(res);
+        return sendFileRange(req, res, found.fullPath, found.row.mime_type || 'video/webm');
       }
 
       const momDelMatch = /^\/api\/moments\/([^/]+)$/.exec(p);
@@ -1273,10 +1379,10 @@ function createServer(conn = dbMod.openDb()) {
           conn.prepare('UPDATE families SET moments_enabled = ? WHERE id = ?').run(body.momentsEnabled ? 1 : 0, famId);
         }
         if (body.name) {
-          conn.prepare('UPDATE families SET name = ? WHERE id = ?').run(String(body.name).trim().slice(0, 80), famId);
+          conn.prepare('UPDATE families SET name = ? WHERE id = ?').run(cleanText(body.name, 80), famId);
         }
         if (body.planLabel && sess.role === 'superadmin') {
-          conn.prepare('UPDATE families SET plan_label = ? WHERE id = ?').run(String(body.planLabel).trim().slice(0, 120), famId);
+          conn.prepare('UPDATE families SET plan_label = ? WHERE id = ?').run(cleanText(body.planLabel, 120), famId);
         }
         return sendJson(res, 200, { ok: true, family: conn.prepare('SELECT * FROM families WHERE id = ?').get(famId) });
       }
@@ -1310,10 +1416,10 @@ function createServer(conn = dbMod.openDb()) {
       if (p === '/api/admin/families' && method === 'POST') {
         assertSuperAdmin(sess);
         const body = await readJson(req);
-        const familyName = String(body.familyName || '').trim();
+        const familyName = cleanText(body.familyName, 80);
         const email = String(body.parentEmail || '').trim().toLowerCase();
         const password = String(body.parentPassword || '');
-        const displayName = String(body.parentName || familyName).trim();
+        const displayName = cleanText(body.parentName || familyName, 60);
         if (!familyName || !email || password.length < 4) {
           return sendJson(res, 400, { ok: false, error: 'กรุณาระบุชื่อบ้าน, อีเมลผู้ปกครอง และรหัสผ่าน ≥ 4 ตัวอักษร' });
         }
@@ -1324,7 +1430,7 @@ function createServer(conn = dbMod.openDb()) {
         const famId = dbMod.genId('fam_');
         const code = dbMod.genFamilyCode();
         conn.prepare('INSERT INTO families (id, name, family_code, plan_label, moments_enabled, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
-          famId, familyName, code, String(body.planLabel || 'VIP 1-on-1 International Pass · Paid'), body.momentsEnabled === false ? 0 : 1, now
+          famId, familyName, code, cleanText(body.planLabel || 'VIP 1-on-1 International Pass · Paid', 120), body.momentsEnabled === false ? 0 : 1, now
         );
         conn.prepare(`
           INSERT INTO users (id, family_id, email, password_hash, role, display_name, status, created_at)

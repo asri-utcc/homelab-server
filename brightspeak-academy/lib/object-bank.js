@@ -421,7 +421,7 @@ const THAI_GLOSS = {
   sailboat: 'เรือใบ', scooter: 'สกู๊ตเตอร์', tractor: 'รถแทรกเตอร์', tuk_tuk: 'รถตุ๊กตุ๊ก',
   bed: 'เตียงนอน', chair: 'เก้าอี้', cup: 'แก้วน้ำ', ball: 'ลูกบอล', book_home: 'หนังสือ', hat_home: 'หมวก', clock: 'นาฬิกา', lamp: 'โคมไฟ', key: 'กุญแจทอง',
   umbrella: 'ร่ม', mirror: 'กระจก', pillow: 'หมอน', toothbrush: 'แปรงสีฟัน', backpack: 'กระเป๋านักเรียน',
-  blanket: 'ผ้าห่ม', camera: 'กล้องถ่ายรูป', compass: 'เข็มทิศ', lantern: 'โคมไฟ',
+  blanket: 'ผ้าห่ม', camera: 'กล้องถ่ายรูป', compass: 'เข็มทิศ', lantern: 'ตะเกียง',
   book: 'หนังสือนิทาน', pencil: 'ดินสอ', crayon: 'สีเทียน', globe: 'ลูกโลก', magnet: 'แม่เหล็ก',
   microscope: 'กล้องจุลทรรศน์', battery: 'ถ่านไฟฉาย', calculator: 'เครื่องคิดเลข',
   doctor: 'คุณหมอ', teacher: 'คุณครู', chef: 'เชฟทำอาหาร', firefighter: 'นักดับเพลิง',
@@ -442,14 +442,92 @@ const THAI_GLOSS = {
   red: 'สีแดง', blue: 'สีน้ำเงิน', yellow: 'สีเหลือง', green: 'สีเขียว', pink: 'สีชมพู', purple: 'สีม่วง',
   num_one: 'หนึ่ง (1)', num_two: 'สอง (2)', num_three: 'สาม (3)', num_four: 'สี่ (4)', num_five: 'ห้า (5)',
   triangle: 'สามเหลี่ยม', circle: 'วงกลม', square: 'สี่เหลี่ยม', diamond: 'สี่เหลี่ยมข้าวหลามตัด',
-  read: 'อ่านหนังสือ', cook: 'ทำอาหาร', paint: 'วาดรูประบายสี', sing: 'ร้องเพลง', swim: 'ว่ายน้ำ'
+  read: 'อ่านหนังสือ', cook: 'ทำอาหาร', paint: 'วาดรูประบายสี', sing: 'ร้องเพลง', swim: 'ว่ายน้ำ',
+  // Lv.3–6 words (previously had no Thai meaning, so the teacher had nothing to fall back on)
+  raccoon: 'แรคคูน', chameleon: 'กิ้งก่าคาเมเลียน', platypus: 'ตุ่นปากเป็ด', cheetah: 'เสือชีตาห์', meerkat: 'เมียร์แคต',
+  albatross: 'นกอัลบาทรอส', axolotl: 'แอกโซลอเติล (ซาลาแมนเดอร์)', orca: 'วาฬเพชฌฆาต', narwhal: 'วาฬนาร์วาล',
+  manta: 'ปลากระเบนราหู', plankton: 'แพลงก์ตอน', submarine: 'เรือดำน้ำ', bioluminescence: 'สาหร่ายเรืองแสง',
+  pretzel: 'เพรตเซล', cinnamon: 'ขนมปังอบเชย', gastronomy: 'สูตรอาหารของเชฟ', satellite: 'ดาวเทียม',
+  galaxy: 'ทางช้างเผือก', asteroid: 'ดาวเคราะห์น้อย', eclipse: 'สุริยุปราคา', nebula: 'เนบิวลา (กลุ่มแก๊สในอวกาศ)',
+  gravity: 'สภาพไร้น้ำหนัก', constellation: 'กลุ่มดาว', blackhole: 'หลุมดำ', rover: 'รถสำรวจดาวอังคาร',
+  exoplanet: 'ดาวเคราะห์นอกระบบสุริยะ', glacier: 'ธารน้ำแข็ง', earthquake: 'แผ่นดินไหว',
+  photosynthesis: 'ใบไม้รับแสงแดด (สังเคราะห์แสง)', aurora: 'แสงเหนือ', ecosystem: 'เรือนยอดป่าฝน',
+  hotair: 'บอลลูนลมร้อน', bullettrain: 'รถไฟความเร็วสูง', cablecar: 'กระเช้าลอยฟ้า', excavator: 'รถขุด',
+  hovercraft: 'เรือโฮเวอร์คราฟต์', solarcar: 'รถพลังงานแสงอาทิตย์', calendar: 'ปฏิทิน', thermometer: 'เทอร์โมมิเตอร์',
+  hourglass: 'นาฬิกาทราย', binoculars: 'กล้องส่องทางไกล', beaker: 'บีกเกอร์วิทยาศาสตร์', prism: 'ปริซึมแยกแสง',
+  dna: 'ดีเอ็นเอ', atom: 'อะตอม', encyclopedia: 'สารานุกรม', hypothesis: 'การทดลองในห้องแล็บ', windmill: 'กังหันลม',
+  vet: 'สัตวแพทย์', architect: 'สถาปนิก', archaeologist: 'นักโบราณคดี', inventor: 'นักประดิษฐ์', journalist: 'นักข่าว',
+  diplomat: 'เอกอัครราชทูต', trumpet: 'ทรัมเป็ต', skateboard: 'สเก็ตบอร์ด', chess: 'ม้าหมากรุก', archery: 'ธนูและลูกศร',
+  symphony: 'วงออร์เคสตรา', marathon: 'เหรียญวิ่ง', wizard: 'พ่อมด', fossil: 'ฟอสซิลไดโนเสาร์', treasure: 'หีบสมบัติ',
+  phoenix: 'นกฟีนิกซ์', labyrinth: 'เขาวงกตลับ', proud: 'ภูมิใจ', curious: 'อยากรู้อยากเห็น', grateful: 'ขอบคุณ/ซาบซึ้งใจ',
+  determined: 'มุ่งมั่น', empathetic: 'ใจดี มีน้ำใจ', pyramid: 'พีระมิดอียิปต์', eiffel: 'หอไอเฟล', fuji: 'ภูเขาไฟฟูจิ',
+  statue: 'เทพีเสรีภาพ', origami: 'นกกระเรียนพับกระดาษ', kimono: 'ชุดกิโมโน', passport: 'หนังสือเดินทาง',
+  map: 'แผนที่สมบัติ', festival: 'เทศกาลโคมไฟ', monument: 'วัดโบราณ', currency: 'เหรียญเงินทั่วโลก',
+  vr: 'แว่น VR', solar: 'แผงโซลาร์เซลล์', printer3d: 'เครื่องพิมพ์ 3 มิติ', microchip: 'ไมโครชิป', algorithm: 'ปริศนาโค้ด',
+  ai_brain: 'สมองกล AI', brain: 'สมอง', lungs: 'ปอด', skeleton: 'โครงกระดูก', cricket: 'จิ้งหรีด', dragonfly: 'แมลงปอ',
+  acorn: 'ลูกโอ๊ก', clover: 'ใบโคลเวอร์สี่แฉก', honeycomb: 'รวงผึ้ง', firefly: 'หิ่งห้อย', cicada: 'จักจั่น',
+  station: 'สถานีรถไฟ', planetarium: 'ท้องฟ้าจำลอง', lighthouse: 'ประภาคาร', observatory: 'หอดูดาว',
+  greenhouse: 'โดมพฤกษศาสตร์', stadium: 'สนามกีฬา', hexagon: 'หกเหลี่ยม', symmetry: 'ความสมมาตร (ปีกผีเสื้อ)',
+  fraction: 'เศษส่วน (พิซซ่า)', pattern: 'แบบรูปสี', geometry: 'ลูกบาศก์ 3 มิติ', climb: 'ปีนเขา', explore: 'ออกสำรวจ',
+  invent: 'ประดิษฐ์', recycle: 'รีไซเคิล', cooperate: 'ทำงานเป็นทีม', stargaze: 'ดูดาว', experiment: 'ทดลองไอเดีย',
+  present: 'พูดต่อหน้าคนอื่น', compose: 'แต่งเพลง'
 };
+
+// First sound of the DISPLAYED word. Several tuples kept the sound of their id instead of their label
+// ("Honeybee" /b/, "Sneakers" /sh/, "Sun Hat" /h/), which made Phonics Detective and riddle clue 3 wrong.
+const VOWEL_ONSETS = {
+  one: '/w/', once: '/w/', eye: '/aɪ/', ear: '/ɪə/', ice: '/aɪ/', owl: '/aʊ/', our: '/aʊ/', hour: '/aʊ/', umbrella: '/ʌ/', uni: '/juː/',
+  euro: '/jʊ/', octo: '/ɒ/', ora: '/ɒ/', or: '/ɔː/', ea: '/ɜː/', egy: '/iː/', eif: '/aɪ/', anc: '/eɪ/', ai: '/eɪ/', a: '/æ/', e: '/e/', i: '/ɪ/', o: '/ɒ/', u: '/ʌ/'
+};
+const DIGRAPHS = { sh: '/sh/', ch: '/ch/', th: '/th/', wh: '/w/', ph: '/f/', kn: '/n/', wr: '/r/', qu: '/kw/' };
+const BLENDS = ['bl', 'br', 'cl', 'cr', 'dr', 'fl', 'fr', 'gl', 'gr', 'pl', 'pr', 'sc', 'sk', 'sl', 'sm', 'sn', 'sp', 'st', 'sw', 'tr', 'tw'];
+function onsetSound(word) {
+  const w = String(word).toLowerCase().replace(/[^a-z]/g, '');
+  if (!w) return '';
+  if (/^[aeiou]/.test(w)) {
+    const key = Object.keys(VOWEL_ONSETS).filter((k) => w.startsWith(k)).sort((a, b) => b.length - a.length)[0];
+    return VOWEL_ONSETS[key];
+  }
+  if (w.startsWith('hour') || w.startsWith('honest')) return '/aʊ/';
+  if (w.startsWith('chr') || w.startsWith('chameleon')) return '/k/';
+  const two = w.slice(0, 2);
+  if (DIGRAPHS[two]) return DIGRAPHS[two];
+  if (BLENDS.includes(two)) return `/${two.replace(/^c/, 'k').replace(/^sc/, 'sk')}/`;
+  if (w[0] === 'c') return /^c[eiy]/.test(w) ? '/s/' : '/k/';
+  if (w[0] === 'g') return /^g(e|i|y)/.test(w) && !/^(gift|girl|give|get|gig)/.test(w) ? '/j/' : '/g/';
+  if (w[0] === 'x') return '/z/';
+  if (w[0] === 'y') return '/y/';
+  return `/${w[0]}/`;
+}
+function fixPhonics(word, given) {
+  const derived = onsetSound(word);
+  const w = String(word).toLowerCase();
+  const g = String(given || '').replace(/\//g, '');
+  // Keep the hand-written sound when it plausibly matches how the label is spelled
+  const spellings = { k: ['c', 'k', 'q', 'ch'], j: ['j', 'g'], f: ['f', 'ph'], s: ['s', 'c'], z: ['z', 'x'], kr: ['cr', 'kr', 'chr'], sk: ['sc', 'sk'], kl: ['cl'], w: ['w', 'wh'], n: ['n', 'kn'], r: ['r', 'wr'] };
+  if (g && !/^[aeiou]/.test(w) && (spellings[g] || [g]).some((x) => w.startsWith(x))) return given;
+  return derived || given;
+}
+
+// Natural English articles for teacher lines ("an Elephant", "an ancient voyager", no article for colors/feelings)
+const NO_ARTICLE_CATEGORIES = new Set(['colors_shapes_math', 'emotions_actions', 'everyday_actions']);
+function aOrAn(text) {
+  return /^(a|e|i|o|u|hour|honest)/i.test(String(text).trim()) && !/^(uni|use|eu|one)/i.test(String(text).trim()) ? 'an' : 'a';
+}
+function withArticle(text) {
+  const t = String(text).trim();
+  if (/^(our|your|my|the|this|these|two|three|four|five)\b/i.test(t)) return t;
+  if (/^\w+est\b/i.test(t) && !/^(best|west|nest|chest|forest|honest|interest)\b/i.test(t)) return `the ${t}`;
+  return `${aOrAn(t)} ${t}`;
+}
 
 // Expand compact tuples into rich structured learning objects (250+ curated items + procedural variations = 300+)
 const OBJECT_BANK = [];
 for (const [category, tuples] of Object.entries(RAW_CATEGORIES)) {
-  for (const [id, word, emoji, minLevel, maxLevel, phonics, sizeRank, desc] of tuples) {
+  for (const [id, word, emoji, minLevel, maxLevel, rawPhonics, sizeRank, desc] of tuples) {
     const th = THAI_GLOSS[id] || '';
+    const phonics = fixPhonics(word, rawPhonics);
+    const bare = NO_ARTICLE_CATEGORIES.has(category) || /^(num_)/.test(id);
     OBJECT_BANK.push({
       id: `${category}_${id}`,
       shortId: id,
@@ -461,11 +539,11 @@ for (const [category, tuples] of Object.entries(RAW_CATEGORIES)) {
       maxLevel,
       phonics,
       sizeRank,
-      clueEasy: `Tap the ${word.toUpperCase()}!${th ? ` (${th})` : ''}`,
+      clueEasy: bare ? `Tap ${word.toUpperCase()}!${th ? ` (${th})` : ''}` : `Tap the ${word.toUpperCase()}!${th ? ` (${th})` : ''}`,
       clueMid: `Find the ${desc}!`,
-      clueHard: `Riddle: I am a ${desc} — starting with ${phonics}. What am I?`,
+      clueHard: `Riddle: I am ${withArticle(desc)} — starting with ${phonics}. What am I?`,
       desc,
-      fact: `Fun fact: A ${word} is a ${desc}!`
+      fact: `Fun fact: ${word} — ${desc}!`
     });
   }
 }
@@ -539,7 +617,20 @@ function pickFreshObjects(studentId, { level = 1, count = 6, categories = null, 
     return a.jitter - b.jitter;
   });
 
-  const picked = ranked.slice(0, count).map((r) => r.obj);
+  // Never put two cards with the same picture on one board (Boat ⛵ / Sailboat ⛵, Ball ⚽ / Soccer Ball ⚽,
+  // Telescope 🔭 / Binoculars 🔭) — a child who can't read yet has no way to tell them apart.
+  const usedEmoji = new Set(OBJECT_BANK.filter((o) => excludeSet.has(o.id)).map((o) => o.emoji));
+  const picked = [];
+  for (const r of ranked) {
+    if (picked.length >= count) break;
+    if (usedEmoji.has(r.obj.emoji)) continue;
+    usedEmoji.add(r.obj.emoji);
+    picked.push(r.obj);
+  }
+  for (const r of ranked) {
+    if (picked.length >= count) break;
+    if (!picked.includes(r.obj)) picked.push(r.obj);
+  }
 
   if (markSeen && studentId && db && picked.length) {
     const nowIso = new Date(nowMs).toISOString();
@@ -574,5 +665,6 @@ module.exports = {
   CATEGORIES,
   getObjectsForLevel,
   pickFreshObjects,
-  getStudentObjectStats
+  getStudentObjectStats,
+  withArticle
 };

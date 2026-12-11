@@ -355,10 +355,14 @@ test('12. Admin Teaching Knobs, Starter Lv0 Lesson Plan & Anti-Cascade Guards', 
   assert.strictEqual(cfg.showStudentBoardControls, false);
 
   // Starter Lv.0 daily plan (even after placement) must ONLY pick beginner-friendly visual games
-  const allowedStarter = new Set(['safari-ispy', 'feed-bobo', 'balloon-pop', 'magic-room', 'memory-flip', 'simon-says-tpr', 'sing-along', 'video-theater']);
-  const plan = games.buildDailyLessonPlan({ ...stu, placement_done: 1, level: 0 }, 15, conn);
-  for (const step of plan.steps) {
-    assert.ok(allowedStarter.has(step.gameId), `Unexpected non-starter game in Lv0 plan: ${step.gameId}`);
+  const allowedStarter = new Set(['safari-ispy', 'feed-bobo', 'balloon-pop', 'magic-room', 'memory-flip', 'simon-says-tpr', 'sing-along', 'video-theater',
+    'odd-one-out', 'kims-memory-tray', 'category-sorter']);
+  // Plans are random — sample several so a rare pick can't slip through
+  for (let i = 0; i < 20; i += 1) {
+    const plan = games.buildDailyLessonPlan({ ...stu, placement_done: 1, level: 0 }, 15, conn);
+    for (const step of plan.steps) {
+      assert.ok(allowedStarter.has(step.gameId), `Unexpected non-starter game in Lv0 plan: ${step.gameId}`);
+    }
   }
 
   // Verify games-ui.js calls runCleanups() BEFORE initSession() and clears victory timer cleanly
@@ -377,10 +381,10 @@ test('13. Per-Lesson Cost Ledger API, Zero-Empty-Board Balloon Guard & Anti-Hall
   const conn = dbMod.openDb(path.join(tmpDir, 'test-v12.db'));
   const stu = conn.prepare('SELECT * FROM students LIMIT 1').get();
 
-  // Create & complete a class with real Live telemetry
+  // Create & complete a class with real Live telemetry (an hour ago, clear of the seeded demo slot)
   const bk = bookingMod.createBooking({
     studentId: stu.id,
-    scheduledStartIso: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
+    scheduledStartIso: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
     durationMin: 15,
     teacherId: 'arthur',
     actorRole: 'superadmin'
@@ -493,4 +497,68 @@ test('14. Finite time-sized lesson plan, self-paced games & Live session resumpt
 
   const live = fs.readFileSync(path.join(__dirname, '..', 'public', 'live-engine.js'), 'utf8');
   assert.ok(live.includes('sessionResumption') && live.includes('msg.goAway'), 'Live engine resumes the same session on goAway');
+});
+
+test('15. Curriculum video library, Lv.0 video lessons, clip rotation & Video Theater auto-pause', () => {
+  const games = require('../lib/games');
+  const videoLessons = require('../lib/video-lessons');
+  const { CURRICULUM } = require('../scripts/seed-video-lessons');
+  const conn = dbMod.openDb(path.join(tmpDir, 'test-v15.db'));
+  const stu = conn.prepare('SELECT * FROM students LIMIT 1').get();
+
+  // Every curriculum clip is a complete, level-valid lesson (Starter Lv.0 included)
+  const titles = new Set();
+  for (const c of CURRICULUM) {
+    assert.ok(!titles.has(c.title), `duplicate clip title ${c.title}`);
+    titles.add(c.title);
+    assert.ok(c.minLevel >= 0 && c.maxLevel <= 6 && c.minLevel <= c.maxLevel, `${c.title} level range`);
+    assert.ok(c.scenes.length >= 3, `${c.title} needs 3+ scenes`);
+    for (const sc of c.scenes) {
+      for (const k of ['heading', 'narration', 'teacherExplain', 'question', 'expectedAnswer', 'emoji']) {
+        assert.ok(String(sc[k] || '').trim(), `${c.title} / ${sc.heading}: missing ${k}`);
+      }
+      assert.ok(Array.isArray(sc.vocab) && sc.vocab.length >= 1, `${c.title} / ${sc.heading}: vocab`);
+    }
+  }
+  assert.ok(CURRICULUM.filter((c) => c.minLevel === 0).length >= 3, 'Starter Lv.0 has its own clips');
+
+  // Level 0 is a real level, not "missing" (used to be clamped up to Lv.1)
+  const saved = videoLessons.saveVideoLesson({ title: 'Lv0 clip', minLevel: 0, maxLevel: 1, filePath: 'none.mp4' }, conn);
+  assert.strictEqual(saved.minLevel, 0);
+
+  // Rotation: a clip seen in a recent class is skipped while another clip fits the level
+  const vids = [
+    { id: 'vid_seen', status: 'ready', min_level: 0, max_level: 3, duration_sec: 40 },
+    { id: 'vid_fresh', status: 'ready', min_level: 0, max_level: 3, duration_sec: 40 }
+  ];
+  conn.prepare(`INSERT INTO bookings (id, student_id, family_id, scheduled_start_iso, status, lesson_plan_json, created_at)
+    VALUES ('bk_vid_seen', ?, ?, ?, 'completed', ?, ?)`).run(
+    stu.id, stu.family_id, new Date(Date.now() - 86400000).toISOString(),
+    JSON.stringify({ steps: [{ gameId: 'video-theater', payload: { videoLesson: { id: 'vid_seen' } } }] }), new Date().toISOString()
+  );
+  for (let i = 0; i < 10; i += 1) {
+    const plan = games.buildDailyLessonPlan({ ...stu, placement_done: 1, level: 2 }, 15, null, vids);
+    const planWithDb = games.buildDailyLessonPlan({ ...stu, placement_done: 1, level: 2 }, 15, conn, vids);
+    assert.ok(plan.steps.length > 0);
+    const vStep = planWithDb.steps.find((st) => st.gameId === 'video-theater');
+    if (vStep) assert.strictEqual(vStep.payload.videoLesson.id, 'vid_fresh');
+  }
+
+  // Video Theater pauses at each chapter by itself and escapes text in the explain card
+  const gamesUi = fs.readFileSync(path.join(__dirname, '..', 'public', 'games-ui.js'), 'utf8');
+  assert.ok(gamesUi.includes('firedCues.has(pp.id)'), 'auto-pause at cue points');
+  assert.ok(gamesUi.includes('${escHtml(cue.teacherExplain)}'), 'explain card is escaped');
+
+  // Factory: one narration per scene (no -shortest cut-off), level 0 allowed
+  const factory = fs.readFileSync(path.join(__dirname, '..', 'lib', 'video-lessons.js'), 'utf8');
+  assert.ok(!factory.includes('"-shortest"'), 'narration is never cut off by -shortest');
+  assert.ok(factory.includes('scene_${idx}.mp3'), 'per-scene narration');
+
+  // The worker-side Python is built from a JS template literal — a stray "\\n" there once broke it
+  const start = factory.indexOf('fs.writeFileSync(renderPy, `') + 'fs.writeFileSync(renderPy, `'.length;
+  const py = eval('`' + factory.slice(start, factory.indexOf('`);', start)) + '`');
+  const pyFile = path.join(tmpDir, 'render_lesson.py');
+  fs.writeFileSync(pyFile, py);
+  const chk = require('child_process').spawnSync('python3', ['-m', 'py_compile', pyFile], { encoding: 'utf8' });
+  if (!chk.error) assert.strictEqual(chk.status, 0, `render_lesson.py must compile: ${chk.stderr}`);
 });

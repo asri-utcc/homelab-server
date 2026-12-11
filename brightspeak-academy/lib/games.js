@@ -1,7 +1,17 @@
 'use strict';
-const { pickFreshObjects, OBJECT_BANK, CATEGORIES } = require('./object-bank');
+const { pickFreshObjects, OBJECT_BANK, CATEGORIES, withArticle } = require('./object-bank');
 const { SONGS, pickGoodbyeSong, pickTopicSong } = require('./songs');
 const { getAllSettings } = require('./db');
+
+function shuffled(arr) {
+  const out = arr.slice();
+  for (let i = out.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
 
 function resolveCurriculumLevel(student, conn = null) {
   const rawLv = Number.isFinite(Number(student && student.level)) ? Math.max(0, Math.min(6, Number(student.level))) : 1;
@@ -119,7 +129,7 @@ const GAME_MODES = [
     id: 'odd-one-out',
     name: 'Odd One Out Detective',
     emoji: '🕵️',
-    minLevel: 1, maxLevel: 6,
+    minLevel: 0, maxLevel: 6,
     skill: 'Critical Thinking & Explaining Why',
     category: 'Logic',
     description: 'Spot which of the 4 objects does NOT belong in the group — and explain WHY in English!'
@@ -128,7 +138,7 @@ const GAME_MODES = [
     id: 'kims-memory-tray',
     name: 'Kim’s Magic Memory Tray',
     emoji: '🎩',
-    minLevel: 1, maxLevel: 6,
+    minLevel: 0, maxLevel: 6,
     skill: 'Visual Memory & Instant Recall',
     category: 'Memory',
     description: 'Study the objects on the magic tray for 5 seconds → blanket covers it → one vanishes! Shout what is missing!'
@@ -155,7 +165,7 @@ const GAME_MODES = [
     id: 'category-sorter',
     name: 'Category Sorting Factory',
     emoji: '🏭',
-    minLevel: 1, maxLevel: 6,
+    minLevel: 0, maxLevel: 6,
     skill: 'Categorization & Concept Vocabulary',
     category: 'Logic',
     description: 'Sort incoming objects into the right category bins fast (e.g., Ocean vs Space, Animals vs Food)!'
@@ -314,7 +324,7 @@ const SENTENCE_PUZZLES = [
   { level: 4, answer: ['An', 'octopus', 'has', 'eight', 'clever', 'arms'], emoji: '🐙' },
   { level: 5, answer: ['Yesterday', 'I', 'discovered', 'a', 'glowing', 'fossil'], emoji: '🦴' },
   { level: 5, answer: ['Scientists', 'use', 'telescopes', 'to', 'study', 'galaxies'], emoji: '🔭' },
-  { level: 6, answer: ['Although', 'it', 'rained', 'we', 'explored', 'the', 'museum'], emoji: '🏛️' }
+  { level: 6, answer: ['Although', 'it', 'rained,', 'we', 'explored', 'the', 'museum'], emoji: '🏛️' }
 ];
 
 const WHEEL_MISSIONS = [
@@ -418,7 +428,7 @@ function hydrateGamePayload(gameId, student, conn = null, extra = {}) {
           id: f.id, word: f.word, th: f.th || '', emoji: f.emoji,
           phrase: level <= 2
             ? `I want ${f.word.toUpperCase()}, please!`
-            : `${mascot.name} wants a ${f.desc}! (${f.word})`
+            : `${mascot.name} wants ${withArticle(f.desc)}! (${f.word})`
         }))
       };
     }
@@ -463,16 +473,28 @@ function hydrateGamePayload(gameId, student, conn = null, extra = {}) {
     }
 
     case 'phonics-detective': {
-      const objs = fresh(12);
+      // Each round: 1 target + 2 pictures that start with a DIFFERENT sound and letter,
+      // otherwise "Find the picture that starts with /b/" can have two right answers.
+      const objs = fresh(16);
       const rounds = [];
-      for (let i = 0; i + 2 < objs.length && rounds.length < 4; i += 3) {
-        const group = [objs[i], objs[i + 1], objs[i + 2]];
-        // Ensure distinct phonics where possible
-        const target = group[0];
+      const used = new Set();
+      for (const target of objs) {
+        if (rounds.length >= 4) break;
+        if (used.has(target.id)) continue;
+        const others = objs.filter((o) => !used.has(o.id) && o.id !== target.id
+          && o.phonics !== target.phonics && o.word[0].toLowerCase() !== target.word[0].toLowerCase());
+        const distractors = [];
+        for (const o of others) {
+          if (distractors.length >= 2) break;
+          if (distractors.some((d) => d.phonics === o.phonics)) continue;
+          distractors.push(o);
+        }
+        if (distractors.length < 2) continue;
+        [target, ...distractors].forEach((o) => used.add(o.id));
         rounds.push({
           sound: `${target.phonics} "${target.word.slice(0, 2).toLowerCase()}..."`,
           target: target.word,
-          options: group.slice().sort(() => Math.random() - 0.5).map((o) => ({ word: o.word, emoji: o.emoji }))
+          options: shuffled([target, ...distractors]).map((o) => ({ word: o.word, emoji: o.emoji }))
         });
       }
       return { rounds };
@@ -488,9 +510,9 @@ function hydrateGamePayload(gameId, student, conn = null, extra = {}) {
       const questions = [];
       for (let i = 0; i + 2 < objs.length; i += 3) {
         const target = objs[i];
-        const opts = [objs[i], objs[i + 1], objs[i + 2]].sort(() => Math.random() - 0.5);
+        const opts = shuffled([objs[i], objs[i + 1], objs[i + 2]]);
         questions.push({
-          q: `Which one is a ${target.desc}?`,
+          q: `Which one is ${withArticle(target.desc)}?`,
           answer: target.word,
           options: opts.map((o) => ({ word: o.word, emoji: o.emoji }))
         });
@@ -500,17 +522,22 @@ function hydrateGamePayload(gameId, student, conn = null, extra = {}) {
 
     // ── NEW 16 GAMES DYNAMIC PAYLOADS ──────────────────────────────────────
     case 'odd-one-out': {
-      const pairs = [['animals', 'food'], ['ocean', 'space'], ['vehicles', 'nature'], ['sports_music', 'home'], ['jobs', 'dinosaurs_fantasy']];
+      // Lv.0–1 only use categories that have enough first words (pictures a 4-year-old knows)
+      const pairs = level <= 1
+        ? [['animals', 'food'], ['food', 'vehicles'], ['animals', 'home'], ['food', 'body_clothes']]
+        : [['animals', 'food'], ['ocean', 'space'], ['vehicles', 'nature'], ['sports_music', 'home'], ['jobs', 'dinosaurs_fantasy']];
       const rounds = [];
+      const offset = Math.floor(Math.random() * pairs.length);
       for (let r = 0; r < 3; r += 1) {
-        const [mainCat, oddCat] = pairs[(r + Math.floor(Math.random() * pairs.length)) % pairs.length];
+        const [mainCat, oddCat] = pairs[(r + offset) % pairs.length];
         const trio = fresh(3, [mainCat]);
-        const intruder = fresh(1, [oddCat])[0];
-        const cards = [...trio, intruder].sort(() => Math.random() - 0.5);
+        const intruder = fresh(1, [oddCat], trio.map((o) => o.id))[0];
+        if (trio.length < 3 || !intruder || trio.some((o) => o.category !== mainCat) || intruder.category !== oddCat) continue;
+        const cards = shuffled([...trio, intruder]);
         rounds.push({
-          mainCategory: mainCat.replace('_', ' '),
+          mainCategory: mainCat.replace(/_/g, ' '),
           oddWord: intruder.word,
-          oddReason: `${intruder.word} belongs to ${oddCat.replace('_', ' ')}, while the other 3 are ${mainCat.replace('_', ' ')}!`,
+          oddReason: `${intruder.word} belongs to ${oddCat.replace(/_/g, ' ')}, while the other 3 are ${mainCat.replace(/_/g, ' ')}!`,
           cards: cards.map((c) => ({ id: c.id, word: c.word, emoji: c.emoji, category: c.category }))
         });
       }
@@ -518,10 +545,10 @@ function hydrateGamePayload(gameId, student, conn = null, extra = {}) {
     }
 
     case 'kims-memory-tray': {
-      const count = level <= 2 ? 5 : level <= 4 ? 6 : 8;
+      const count = level === 0 ? 4 : level <= 2 ? 5 : level <= 4 ? 6 : 8;
       const items = fresh(count);
       return {
-        studySeconds: level <= 2 ? 6 : 5,
+        studySeconds: level === 0 ? 8 : level <= 2 ? 6 : 5,
         items: items.map((o) => ({ id: o.id, word: o.word, emoji: o.emoji }))
       };
     }
@@ -543,18 +570,22 @@ function hydrateGamePayload(gameId, student, conn = null, extra = {}) {
     }
 
     case 'category-sorter': {
-      const catPairs = [
+      const catPairs = level <= 1 ? [
+        { a: 'animals', aLabel: '🐾 Animals', b: 'food', bLabel: '🍽️ Food' },
+        { a: 'vehicles', aLabel: '🚗 Vehicles', b: 'food', bLabel: '🍽️ Food' },
+        { a: 'animals', aLabel: '🐾 Animals', b: 'home', bLabel: '🏠 Home' }
+      ] : [
         { a: 'animals', aLabel: '🐾 Animals', b: 'food', bLabel: '🍽️ Food' },
         { a: 'ocean', aLabel: '🌊 Ocean', b: 'space', bLabel: '🚀 Space' },
         { a: 'vehicles', aLabel: '🚗 Vehicles', b: 'nature', bLabel: '🌿 Nature' },
         { a: 'home', aLabel: '🏠 Home', b: 'sports_music', bLabel: '🎸 Sports & Music' }
       ];
       const pair = catPairs[Math.floor(Math.random() * catPairs.length)];
-      const listA = fresh(3, [pair.a]);
-      const listB = fresh(3, [pair.b]);
+      const listA = fresh(3, [pair.a]).filter((o) => o.category === pair.a);
+      const listB = fresh(3, [pair.b], listA.map((o) => o.id)).filter((o) => o.category === pair.b);
       return {
         bins: [{ id: pair.a, label: pair.aLabel }, { id: pair.b, label: pair.bLabel }],
-        items: [...listA, ...listB].sort(() => Math.random() - 0.5).map((o) => ({ id: o.id, word: o.word, emoji: o.emoji, bin: o.category }))
+        items: shuffled([...listA, ...listB]).map((o) => ({ id: o.id, word: o.word, th: o.th || '', emoji: o.emoji, bin: o.category }))
       };
     }
 
@@ -652,17 +683,24 @@ function hydrateGamePayload(gameId, student, conn = null, extra = {}) {
     }
 
     case 'riddle-vault': {
-      const objs = fresh(9);
+      // Options must differ in category AND first letter, or clue 1 / clue 3 point at two answers
+      const objs = fresh(15);
       const rounds = [];
-      for (let i = 0; i + 2 < objs.length; i += 3) {
-        const t = objs[i];
-        const opts = [objs[i], objs[i + 1], objs[i + 2]].sort(() => Math.random() - 0.5);
+      const used = new Set();
+      for (const t of objs) {
+        if (rounds.length >= 3) break;
+        if (used.has(t.id)) continue;
+        const others = objs.filter((o) => !used.has(o.id) && o.id !== t.id
+          && o.category !== t.category && o.word[0].toLowerCase() !== t.word[0].toLowerCase()).slice(0, 2);
+        if (others.length < 2) continue;
+        [t, ...others].forEach((o) => used.add(o.id));
+        const opts = shuffled([t, ...others]);
         rounds.push({
           answer: t.word,
           emoji: t.emoji,
           clues: [
-            `Clue 1 (3⭐): I belong to the "${t.category.replace('_', ' ')}" world!`,
-            `Clue 2 (2⭐): I am a ${t.desc}.`,
+            `Clue 1 (3⭐): I belong to the "${t.category.replace(/_/g, ' ')}" world!`,
+            `Clue 2 (2⭐): I am ${withArticle(t.desc)}.`,
             `Clue 3 (1⭐): My name starts with the sound ${t.phonics} ("${t.word[0]}...")!`
           ],
           options: opts.map((o) => ({ word: o.word, emoji: o.emoji }))
@@ -763,7 +801,24 @@ function buildDailyLessonPlan(student, durationMin = 15, conn = null, availableV
 
   // Only include Video Theater if a video genuinely matches the student's effective curriculum level!
   // (Prevents forcing Lv.1–4 space videos onto Starter Lv.0 beginners — Lv.0 gets a fun Starter Topic Song instead!)
-  const matchedVideo = (availableVideos || []).find((v) => v.status === 'ready' && level >= v.min_level && level <= v.max_level);
+  const levelVideos = (availableVideos || []).filter((v) => v.status === 'ready' && level >= v.min_level && level <= v.max_level);
+  // Rotate clips: skip ones this child saw in recent classes, otherwise they'd get the same video every day
+  let recentVideoIds = new Set();
+  if (student.id && conn && levelVideos.length > 1) {
+    try {
+      const rows = conn.prepare("SELECT lesson_plan_json FROM bookings WHERE student_id = ? AND lesson_plan_json IS NOT NULL ORDER BY scheduled_start_iso DESC LIMIT 8").all(student.id);
+      for (const r of rows) {
+        const steps = (JSON.parse(r.lesson_plan_json).steps || []);
+        for (const st of steps) {
+          const vid = st.payload && st.payload.videoLesson && st.payload.videoLesson.id;
+          if (vid) recentVideoIds.add(vid);
+        }
+      }
+    } catch (_) { /* ignore */ }
+  }
+  const unseenVideos = levelVideos.filter((v) => !recentVideoIds.has(v.id));
+  const videoPool = unseenVideos.length ? unseenVideos : levelVideos;
+  const matchedVideo = videoPool.length ? videoPool[Math.floor(Math.random() * videoPool.length)] : null;
   const videoEstMin = matchedVideo ? Math.max(2, Math.ceil((Number(matchedVideo.duration_sec) || 60) / 60) + 1.5) : 0;
   const includeTopicSong = !matchedVideo && level <= 3 && durationMin >= 12;
 

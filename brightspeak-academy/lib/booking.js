@@ -13,6 +13,21 @@ function minutesUntil(iso, nowMs = Date.now()) {
   return (Date.parse(iso) - nowMs) / 60000;
 }
 
+const BKK_OFFSET_MS = 7 * 3600 * 1000;
+
+// [startIso, endIso) of a Bangkok calendar month in UTC — bookings are stored as UTC ISO strings,
+// so a "LIKE 'YYYY-MM%'" prefix match puts 00:00–06:59 Bangkok on the 1st into the wrong month.
+function bkkMonthRangeIso(year, monthIdx) {
+  return [
+    new Date(Date.UTC(year, monthIdx, 1) - BKK_OFFSET_MS).toISOString(),
+    new Date(Date.UTC(year, monthIdx + 1, 1) - BKK_OFFSET_MS).toISOString()
+  ];
+}
+
+// A class left 'in_progress' (tab closed, iPad died) would stay joinable forever and never count.
+// Close it once the booked time plus a generous buffer has passed.
+const STALE_IN_PROGRESS_BUFFER_MIN = 60;
+
 /**
  * Evaluates booking status & teacher lock rules in real time:
  * - If scheduled start + punctualityGraceMin < now AND not parent_override_unlocked => mark 'missed'
@@ -22,6 +37,21 @@ function reconcileBookings(studentId = null, conn = getDb(), nowMs = Date.now())
   const settings = getAllSettings(conn);
   const graceMin = Number(settings.punctualityGraceMin) || 30;
   const lockMin = (Number(settings.teacherLockHours) || 1) * 60;
+
+  const live = studentId
+    ? conn.prepare("SELECT * FROM bookings WHERE student_id = ? AND status = 'in_progress'").all(studentId)
+    : conn.prepare("SELECT * FROM bookings WHERE status = 'in_progress'").all();
+  for (const b of live) {
+    const startedMs = Date.parse(b.started_at || b.scheduled_start_iso);
+    const staleAfterMs = ((Number(b.duration_min) || 15) + STALE_IN_PROGRESS_BUFFER_MIN) * 60000;
+    if (Number.isFinite(startedMs) && nowMs - startedMs > staleAfterMs) {
+      conn.prepare(`
+        UPDATE bookings SET status = 'completed', completed_at = ?,
+          summary = CASE WHEN summary = '' THEN 'คาบนี้ปิดอัตโนมัติ (ไม่ได้กดจบคลาสในแอป)' ELSE summary END
+        WHERE id = ? AND status = 'in_progress'
+      `).run(new Date(startedMs + (Number(b.duration_min) || 15) * 60000).toISOString(), b.id);
+    }
+  }
 
   const rows = studentId
     ? conn.prepare("SELECT * FROM bookings WHERE student_id = ? AND status = 'booked'").all(studentId)
@@ -101,6 +131,20 @@ function createBooking({
     sceneId = pickRandomScene(stu.last_scene_id).id;
   }
 
+  // One child can only be in one class at a time — reject overlapping slots
+  const durMin = Math.max(10, Math.min(25, Number(durationMin) || 15));
+  const overlapping = conn.prepare(`
+    SELECT id, scheduled_start_iso, duration_min FROM bookings
+    WHERE student_id = ? AND status IN ('booked', 'in_progress')
+  `).all(studentId).find((o) => {
+    const oStart = Date.parse(o.scheduled_start_iso);
+    const oEnd = oStart + (Number(o.duration_min) || 15) * 60000;
+    return startMs < oEnd && oStart < startMs + durMin * 60000;
+  });
+  if (overlapping) {
+    throw Object.assign(new Error('มีคิวเรียนที่จองไว้ในช่วงเวลานี้แล้วค่ะ (เวลาซ้อนกัน)'), { status: 409, code: 'overlap' });
+  }
+
   const id = genId('bk_');
   const nowIso = new Date(nowMs).toISOString();
   conn.prepare(`
@@ -110,7 +154,7 @@ function createBooking({
       status, is_auto_scheduled, parent_override_unlocked, created_at
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'booked', ?, ?, ?)
   `).run(
-    id, studentId, stu.family_id, new Date(startMs).toISOString(), Math.max(10, Math.min(25, Number(durationMin) || 15)),
+    id, studentId, stu.family_id, new Date(startMs).toISOString(), durMin,
     finalTeacherId, lockedBy, outfitId, sceneId,
     isAutoScheduled ? 1 : 0, isParentOrAdmin && minsLeft <= 5 ? 1 : 0, nowIso
   );
@@ -160,6 +204,8 @@ function updateBookingTeacher(bookingId, teacherId, actorRole = 'student', conn 
 function parentUnlockBooking(bookingId, conn = getDb(), nowMs = Date.now()) {
   const b = conn.prepare('SELECT * FROM bookings WHERE id = ?').get(bookingId);
   if (!b) throw Object.assign(new Error('Booking not found'), { status: 404 });
+  // Re-opening a finished class would let it be completed (and its stars counted) a second time
+  if (b.status === 'completed') throw Object.assign(new Error('คาบนี้เรียนจบแล้ว เปิดซ้ำไม่ได้ค่ะ'), { status: 409 });
   const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(b.student_id);
   const teacherId = b.teacher_id || pickRandomTeacher(stu && stu.last_teacher_id).id;
   const outfitId = b.outfit_id || pickRandomOutfit(teacherId, stu && stu.last_outfit_id).id;
@@ -194,12 +240,12 @@ function autoScheduleMonth(studentId, { days = [1, 3, 5, 6], hour = 17, minute =
   const year = bkkNow.getUTCFullYear();
   const month = bkkNow.getUTCMonth();
   const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
-  const monthPrefix = `${year}-${String(month + 1).padStart(2, '0')}`;
+  const [monthStartIso, monthEndIso] = bkkMonthRangeIso(year, month);
 
   const existingMonth = conn.prepare(`
     SELECT scheduled_start_iso, status FROM bookings
-    WHERE student_id = ? AND scheduled_start_iso LIKE ? AND status IN ('booked', 'in_progress', 'completed')
-  `).all(studentId, `${monthPrefix}%`);
+    WHERE student_id = ? AND scheduled_start_iso >= ? AND scheduled_start_iso < ? AND status IN ('booked', 'in_progress', 'completed')
+  `).all(studentId, monthStartIso, monthEndIso);
 
   const occupiedDays = new Set(existingMonth.map((b) => new Date(Date.parse(b.scheduled_start_iso) + bkkOffsetMs).getUTCDate()));
   const goal = Math.max(4, Math.min(28, Number(targetCount) || stu.monthly_target_classes || 16));
@@ -213,14 +259,20 @@ function autoScheduleMonth(studentId, { days = [1, 3, 5, 6], hour = 17, minute =
     const dow = new Date(utcCandidateMs + bkkOffsetMs).getUTCDay();
     if (!days.includes(dow)) continue;
 
-    const bk = createBooking({
-      studentId,
-      scheduledStartIso: new Date(utcCandidateMs).toISOString(),
-      durationMin,
-      teacherId: null, // auto-random teacher 1h before class
-      actorRole: 'parent',
-      isAutoScheduled: true
-    }, conn, nowMs);
+    let bk;
+    try {
+      bk = createBooking({
+        studentId,
+        scheduledStartIso: new Date(utcCandidateMs).toISOString(),
+        durationMin,
+        teacherId: null, // auto-random teacher 1h before class
+        actorRole: 'parent',
+        isAutoScheduled: true
+      }, conn, nowMs);
+    } catch (e) {
+      if (e.code === 'overlap') continue;
+      throw e;
+    }
     created.push(bk);
     occupiedDays.add(d);
     remaining -= 1;
@@ -245,7 +297,16 @@ function canJoinBooking(booking, conn = getDb(), nowMs = Date.now()) {
   if (booking.status === 'missed' && !booking.parent_override_unlocked) {
     return { ok: false, reason: 'missed', graceMin, entryDeadlineIso, message: `⏰ หมดเวลาเข้าเรียนแล้ว (เกิน ${graceMin} นาทีหลังเวลาจอง — คุณครูออกจากห้องแล้วค่ะ)` };
   }
-  if (booking.parent_override_unlocked || booking.status === 'in_progress') {
+  if (booking.status === 'in_progress') {
+    // Rejoin after a reload / dropped iPad is fine while the class is still running
+    const startedMs = Date.parse(booking.started_at || booking.scheduled_start_iso);
+    const endMs = startedMs + ((Number(booking.duration_min) || 15) + STALE_IN_PROGRESS_BUFFER_MIN) * 60000;
+    if (Number.isFinite(startedMs) && nowMs > endMs) {
+      return { ok: false, reason: 'already_completed', graceMin, entryDeadlineIso, message: 'This class is already finished!' };
+    }
+    return { ok: true, minsLeft, graceMin, entryDeadlineIso, waitRemainingMin };
+  }
+  if (booking.parent_override_unlocked) {
     return { ok: true, minsLeft, graceMin, entryDeadlineIso, waitRemainingMin };
   }
   if (minsLeft > earlyMin) {
@@ -308,6 +369,7 @@ function getMonthlyQuotaReport(familyId = null, conn = getDb(), nowMs = Date.now
   const dayOfMonth = bkkNow.getUTCDate();
   const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
   const monthPrefix = `${year}-${String(month + 1).padStart(2, '0')}`;
+  const [monthStartIso, monthEndIso] = bkkMonthRangeIso(year, month);
   const expectedRatio = dayOfMonth / daysInMonth;
 
   const students = familyId
@@ -325,8 +387,8 @@ function getMonthlyQuotaReport(familyId = null, conn = getDb(), nowMs = Date.now
         SUM(CASE WHEN status = 'booked' THEN 1 ELSE 0 END) AS upcoming,
         SUM(CASE WHEN status = 'missed' THEN 1 ELSE 0 END) AS missed
       FROM bookings
-      WHERE student_id = ? AND scheduled_start_iso LIKE ?
-    `).get(stu.id, `${monthPrefix}%`);
+      WHERE student_id = ? AND scheduled_start_iso >= ? AND scheduled_start_iso < ?
+    `).get(stu.id, monthStartIso, monthEndIso);
 
     const completed = Number(counts.completed) || 0;
     const upcoming = Number(counts.upcoming) || 0;
@@ -393,5 +455,6 @@ module.exports = {
   canJoinBooking,
   startClassSession,
   getMonthlyQuotaReport,
-  minutesUntil
+  minutesUntil,
+  bkkMonthRangeIso
 };

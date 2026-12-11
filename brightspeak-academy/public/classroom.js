@@ -37,6 +37,31 @@ window.BrightSpeakClassroom = (function () {
   let lastStepChangedAt = 0;
   let advanceInProgress = false;
   let teacherSpeaking = false;
+  let finishing = false;
+
+  // If the iPad reloads or the tab is closed mid-class, come back to the same activity, stars and clock
+  // instead of restarting at game 1 with a fresh 15 minutes.
+  const PROGRESS_MAX_AGE_MS = 25 * 60 * 1000;
+  function progressKey(bookingId) { return `bs_class_progress_${bookingId}`; }
+  function saveProgress() {
+    if (!ctx || finishing) return;
+    try {
+      localStorage.setItem(progressKey(ctx.booking.id), JSON.stringify({
+        stepIndex, stars, correctCount, attemptCount, remainingSec,
+        mastered: [...masteredWords].slice(-60), weak: [...weakWords].slice(-60), savedAt: Date.now()
+      }));
+    } catch (_) {}
+  }
+  function loadProgress(bookingId) {
+    try {
+      const p = JSON.parse(localStorage.getItem(progressKey(bookingId)) || 'null');
+      if (p && Date.now() - p.savedAt < PROGRESS_MAX_AGE_MS) return p;
+    } catch (_) {}
+    return null;
+  }
+  function clearProgress(bookingId) {
+    try { localStorage.removeItem(progressKey(bookingId)); } catch (_) {}
+  }
 
   function formatTokShort(n) {
     const v = Number(n) || 0;
@@ -395,6 +420,7 @@ window.BrightSpeakClassroom = (function () {
         stepNonce += 1;
         lastStepChangedAt = Date.now();
         renderCurrentGame(true);
+        saveProgress();
         const s = ctx.lessonPlan.steps[stepIndex];
         if (notifyTeacher) {
           const extra = s.isGoodbye
@@ -545,6 +571,19 @@ window.BrightSpeakClassroom = (function () {
     if (name === 'board_switch_step') {
       ensureBoardVisible();
       const num = Math.max(1, Math.min(steps.length, Number(args.stepNumber) || 1));
+      if (num - 1 === stepIndex) {
+        return { ok: true, stepNumber: num, unchanged: true, summary: formatBoardSnapshotForAI() };
+      }
+      // Same rules as board_next_step: the teacher can't jump away from (or back to) games mid-play
+      const curDone = window.BrightSpeakGames.isCompleted && window.BrightSpeakGames.isCompleted();
+      if (!curDone || num - 1 < stepIndex) {
+        return {
+          ok: false,
+          blocked: true,
+          reason: curDone ? 'Finished steps cannot be replayed.' : 'The current game is NOT finished yet! The board DID NOT change.',
+          summary: formatBoardSnapshotForAI()
+        };
+      }
       stepIndex = num - 1;
       stepNonce += 1;
       lastStepChangedAt = Date.now();
@@ -837,10 +876,14 @@ window.BrightSpeakClassroom = (function () {
             if (!evt.stayRound) {
               willAdvance = true;
               const expectedStepKey = `${stepIndex}:${step.gameId}:${stepNonce}`;
+              // Pin the exact question that was answered: if the teacher already advanced it by voice
+              // during the celebration pause, this delayed advance must not skip the next question.
+              const roundToken = window.BrightSpeakGames.getRoundToken ? window.BrightSpeakGames.getRoundToken() : undefined;
               setTimeout(() => {
                 // Guard: ignore stale timeout if step already changed!
                 if (!ctx || `${stepIndex}:${step.gameId}:${stepNonce}` !== expectedStepKey) return;
-                const adv = window.BrightSpeakGames.advanceRound({ notifyTeacher: false });
+                const adv = window.BrightSpeakGames.advanceRound({ notifyTeacher: false, expectRoundToken: roundToken });
+                if (adv && adv.stale) return;
                 if (adv && adv.gameCompleted) {
                   stars += 2;
                   document.getElementById('cls-stars').textContent = String(stars);
@@ -919,8 +962,8 @@ window.BrightSpeakClassroom = (function () {
     };
   }
 
-  function startTimer(minutes) {
-    remainingSec = Math.max(60, (minutes || 15) * 60);
+  function startTimer(minutes, resumeSec = null) {
+    remainingSec = resumeSec !== null ? Math.max(60, Math.round(resumeSec)) : Math.max(60, (minutes || 15) * 60);
     clearInterval(timerId);
     const draw = () => {
       const m = String(Math.floor(remainingSec / 60)).padStart(2, '0');
@@ -932,6 +975,7 @@ window.BrightSpeakClassroom = (function () {
     timerId = setInterval(() => {
       remainingSec = Math.max(0, remainingSec - 1);
       draw();
+      if (remainingSec % 5 === 0) saveProgress();
       if (remainingSec === 75 && ctx && ctx.lessonPlan) {
         const gbIdx = ctx.lessonPlan.steps.findIndex((s) => s.isGoodbye);
         if (gbIdx >= 0 && stepIndex !== gbIdx) {
@@ -948,7 +992,9 @@ window.BrightSpeakClassroom = (function () {
   }
 
   async function finishClass(reason = 'manual') {
-    if (!ctx) return;
+    if (!ctx || finishing) return;
+    // Timer, "class complete" and the End button can all fire — record the class exactly once
+    finishing = true;
     const minutesSaved = reason === 'lesson-complete' ? Math.floor(remainingSec / 60) : 0;
     clearInterval(timerId);
     clearInterval(telemetryFlushTimer);
@@ -964,6 +1010,7 @@ window.BrightSpeakClassroom = (function () {
     if (localStream) { localStream.getTracks().forEach((t) => t.stop()); localStream = null; }
 
     const acc = attemptCount > 0 ? Math.round((correctCount / attemptCount) * 100) : 85;
+    clearProgress(ctx.booking.id);
     try {
       const done = await api(`/api/classroom/${ctx.booking.id}/complete`, {
         method: 'POST',
@@ -990,6 +1037,7 @@ window.BrightSpeakClassroom = (function () {
 
   async function enter(bookingId, onExit) {
     onExitCb = onExit;
+    finishing = false;
     stepIndex = 0;
     stepNonce = 0;
     lastStepChangedAt = Date.now();
@@ -1054,12 +1102,22 @@ window.BrightSpeakClassroom = (function () {
 
     if (!pageHideBound) {
       pageHideBound = true;
-      window.addEventListener('pagehide', () => flushLiveTelemetry(true));
+      window.addEventListener('pagehide', () => { saveProgress(); flushLiveTelemetry(true); });
       window.addEventListener('beforeunload', () => flushLiveTelemetry(true));
     }
 
     const data = await api(`/api/classroom/${bookingId}/start`, { method: 'POST' });
     ctx = data;
+    const resumed = loadProgress(bookingId);
+    const planLen = (data.lessonPlan && data.lessonPlan.steps && data.lessonPlan.steps.length) || 0;
+    if (resumed && resumed.stepIndex >= 0 && resumed.stepIndex < planLen) {
+      stepIndex = resumed.stepIndex;
+      stars = Number(resumed.stars) || 0;
+      correctCount = Number(resumed.correctCount) || 0;
+      attemptCount = Number(resumed.attemptCount) || 0;
+      masteredWords = new Set(resumed.mastered || []);
+      weakWords = new Set(resumed.weak || []);
+    }
 
     // Start in Face-to-Face warm-up mode so teacher & child see each other 50/50 cleanly first!
     // (1 tap on "🎮 เปิดกระดานเกม" brings up the interactive board anytime!)
@@ -1083,14 +1141,14 @@ window.BrightSpeakClassroom = (function () {
     document.getElementById('cls-teacher-name').textContent = data.teacher.name;
     document.getElementById('cls-outfit-badge').textContent = `👔 ${data.outfit.label}`;
     document.getElementById('cls-engine-badge').textContent = `${data.engineConfig.engineMode}`;
-    document.getElementById('cls-stars').textContent = '0';
+    document.getElementById('cls-stars').textContent = String(stars);
     const childNameEl = document.getElementById('cls-child-cam-name');
     if (childNameEl) childNameEl.textContent = `${data.student.avatarEmoji || '🧒'} ${data.student.nickname}`;
 
     updateAdaptiveBadge();
     renderCurrentGame();
     setupMic();
-    startTimer(data.booking.durationMin);
+    startTimer(data.booking.durationMin, resumed ? resumed.remainingSec : null);
 
     // iPad Audio Unlock Banner click handler
     const unlockBtn = document.getElementById('audio-unlock-banner');
@@ -1217,7 +1275,9 @@ window.BrightSpeakClassroom = (function () {
       : warmupStyle === 'normal'
         ? `First greet ${data.student.nickname} warmly and ask how they are today for 1-2 short turns, then smoothly invite them to Game 1 on the board!`
         : `Give a short cheerful greeting and smoothly introduce the first item on the board!`;
-    const introCue = `${formatBoardSnapshotForAI()}\n\nClass just started! ${langHint} ${warmupInstr} Remember: 1-2 VERY SHORT sentences max per turn, wait for ${data.student.nickname} to reply, and NEVER say Goodbye yet!`;
+    const introCue = resumed
+      ? `[SYSTEM: CLASS_RESUMED]\n${formatBoardSnapshotForAI()}\n\nThe app reloaded in the MIDDLE of class — ${data.student.nickname} is back. ${langHint} Do NOT do warm-up small talk again and do NOT restart: say a tiny "Welcome back!" and continue the activity on the board right now. NEVER say Goodbye yet!`
+      : `${formatBoardSnapshotForAI()}\n\nClass just started! ${langHint} ${warmupInstr} Remember: 1-2 VERY SHORT sentences max per turn, wait for ${data.student.nickname} to reply, and NEVER say Goodbye yet!`;
     sendTurn(introCue, true);
   }
 

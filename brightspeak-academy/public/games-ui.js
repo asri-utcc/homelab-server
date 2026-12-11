@@ -129,6 +129,21 @@ window.BrightSpeakGames = (function () {
     return out;
   }
 
+  // Delayed board actions (complete game, shuffle to quiz, redraw) must only touch the game that
+  // scheduled them: if the step changed meanwhile (timer, teacher, Goodbye jump) the callback is dropped,
+  // otherwise e.g. a memory-match's "all pairs done" timer would instantly complete the NEXT game.
+  function later(fn, ms) {
+    const owner = session;
+    return setTimeout(() => {
+      if (session !== owner) return;
+      fn();
+    }, ms);
+  }
+
+  function escHtml(v) {
+    return String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
   function clearVictoryTimer() {
     if (state.activeVictoryTimer) {
       clearInterval(state.activeVictoryTimer);
@@ -228,10 +243,10 @@ window.BrightSpeakGames = (function () {
     overlay.innerHTML = `
       <div class="teach-spotlight-card">
         <div class="teach-spotlight-badge">✨ คุณครูสอนคำนี้ก่อนนะ! · LEARN THIS WORD</div>
-        <div class="teach-spotlight-emoji">${foundEmoji || '🌟'}</div>
-        <div class="teach-spotlight-word">${word}</div>
-        ${foundTh ? `<div class="teach-spotlight-th">🇹🇭 ${foundTh}</div>` : ''}
-        ${exampleSentence ? `<div class="teach-spotlight-ex">"${exampleSentence}"</div>` : ''}
+        <div class="teach-spotlight-emoji">${escHtml(foundEmoji || '🌟')}</div>
+        <div class="teach-spotlight-word">${escHtml(word)}</div>
+        ${foundTh ? `<div class="teach-spotlight-th">🇹🇭 ${escHtml(foundTh)}</div>` : ''}
+        ${exampleSentence ? `<div class="teach-spotlight-ex">"${escHtml(exampleSentence)}"</div>` : ''}
         <button type="button" class="btn btn-gold btn-lg mt-sm" id="btn-close-teach-card">👍 เข้าใจแล้ว! ไปเล่นกันเลย</button>
       </div>
     `;
@@ -312,6 +327,7 @@ window.BrightSpeakGames = (function () {
       snap.remainingWords = [];
     }
     snap.nextStepInfo = state.nextStepInfo || null;
+    snap.answerPending = Boolean(session.roundLocked);
     snap.howToPlay = getHowToPlay(session.gameId);
     const promptEl = document.getElementById('board-game-prompt');
     if (promptEl && promptEl.textContent) snap.boardPrompt = promptEl.textContent.trim();
@@ -594,6 +610,12 @@ window.BrightSpeakGames = (function () {
     return null;
   }
 
+  // Identifies "this exact question" — changes whenever the round, phase, target or game changes
+  function getRoundToken() {
+    const ct = session.customTarget ? String(session.customTarget.word || '') : '';
+    return `${session.key}|${session.phase}|${session.quizIndex}|${ct}`;
+  }
+
   function getQuizProgress() {
     const done = Math.max(session.quizIndex, session.completedWords.size);
     const remaining = Math.max(0, session.quizQueue.length - session.quizIndex);
@@ -770,6 +792,12 @@ window.BrightSpeakGames = (function () {
     // Stage 2: Quiz Phase -> advance to next randomized target OR finish the game!
     const cur = getActiveQuizItem();
     const curWord = cur && (cur.word || cur.target || cur.answer || cur.oddWord || cur.command || cur.title || cur.label);
+    // A delayed "advance after the correct tap" must not fire if the round already moved on
+    // (e.g. the teacher heard the child and called board_mark_spoken_correct in the meantime) —
+    // otherwise the next question is skipped unasked.
+    if (opts.expectRoundToken !== undefined && opts.expectRoundToken !== getRoundToken()) {
+      return { ok: false, stale: true, gameCompleted: false, phase: session.phase, board: getBoardState() };
+    }
     if (curWord) session.completedWords.add(String(curWord).toLowerCase());
 
     if (session.customTarget) {
@@ -948,6 +976,11 @@ window.BrightSpeakGames = (function () {
     }
 
     // Quiz phase: award star, confetti, and advance to next random question!
+    if (session.roundLocked) {
+      // The child already tapped the right answer and the board is advancing by itself — counting the
+      // spoken answer too would skip the next question and double the star.
+      return { ok: true, alreadyAnswered: true, awardedStar: false, gameCompleted: false, note: 'The child already answered this one by tapping — the board is moving to the next question by itself. Just praise them.', board: getBoardState() };
+    }
     const cur = getActiveQuizItem();
     const matchedWord = (cur && (cur.word || cur.target || cur.answer || cur.oddWord)) || word || '';
     session.starsInGame += 1;
@@ -1363,9 +1396,9 @@ window.BrightSpeakGames = (function () {
             btn.classList.add('found');
             const nextLearn = getActiveLearnItem();
             if (!nextLearn) {
-              setTimeout(() => transitionToRandomQuiz(true), 650);
+              later(() => transitionToRandomQuiz(true), 650);
             } else {
-              setTimeout(() => {
+              later(() => {
                 drawCurrentState();
                 emit({
                   gameId: gameDef.id, action: 'learn_word', chosen: it.word, expected: it.word,
@@ -1390,7 +1423,7 @@ window.BrightSpeakGames = (function () {
             maybeScheduleSingleRetry(target);
             btn.classList.add('shake-miss');
             playSfx('try');
-            setTimeout(() => { btn.classList.remove('shake-miss'); drawCurrentState(); }, 460);
+            later(() => { btn.classList.remove('shake-miss'); drawCurrentState(); }, 460);
             emit({ gameId: gameDef.id, action: 'tap_item', chosen: it.word, expected: target.word, correct: false });
           }
         };
@@ -1488,9 +1521,9 @@ window.BrightSpeakGames = (function () {
             card.classList.add('found');
             const nextLearn = getActiveLearnItem();
             if (!nextLearn) {
-              setTimeout(() => transitionToRandomQuiz(true), 650);
+              later(() => transitionToRandomQuiz(true), 650);
             } else {
-              setTimeout(() => {
+              later(() => {
                 drawCurrentState();
                 emit({
                   gameId: gameDef.id, action: 'learn_word', chosen: f.word, expected: f.word,
@@ -1519,7 +1552,7 @@ window.BrightSpeakGames = (function () {
             maybeScheduleSingleRetry(target);
             card.classList.add('shake-miss');
             playSfx('try');
-            setTimeout(() => { card.classList.remove('shake-miss'); drawCurrentState(); }, 500);
+            later(() => { card.classList.remove('shake-miss'); drawCurrentState(); }, 500);
             emit({ gameId: gameDef.id, action: 'feed_bobo', chosen: f.word, expected: target.word, correct: false });
           }
         };
@@ -1625,7 +1658,7 @@ window.BrightSpeakGames = (function () {
             session.lastTaughtWord = t.word;
             playSfx('correct');
             const nextL = getActiveLearnItem();
-            if (!nextL) setTimeout(() => transitionToRandomQuiz(true), 500);
+            if (!nextL) later(() => transitionToRandomQuiz(true), 500);
             else {
               drawCurrentState();
               emit({
@@ -1848,9 +1881,9 @@ window.BrightSpeakGames = (function () {
             session.customTarget = null;
             playSfx('correct');
             const nextL = getActiveLearnItem();
-            if (!nextL) setTimeout(() => transitionToRandomQuiz(true), 500);
+            if (!nextL) later(() => transitionToRandomQuiz(true), 500);
             else {
-              setTimeout(() => {
+              later(() => {
                 drawCurrentState();
                 emit({
                   gameId: gameDef.id, action: 'learn_word', chosen: b.word, expected: b.word,
@@ -1873,7 +1906,7 @@ window.BrightSpeakGames = (function () {
             session.showHintForCurrent = true;
             btn.classList.add('shake-miss');
             playSfx('try');
-            setTimeout(() => { btn.classList.remove('shake-miss'); drawCurrentState(); }, 460);
+            later(() => { btn.classList.remove('shake-miss'); drawCurrentState(); }, 460);
           }
           emit({ gameId: gameDef.id, action: 'pop_balloon', chosen: b.word, expected: target.word, correct });
         };
@@ -2300,8 +2333,8 @@ window.BrightSpeakGames = (function () {
               gameId: gameDef.id, action: 'memory_match', chosen: ca.word, expected: ca.word, correct: true, stayRound: true,
               teacherCueText: allDone ? '' : `MATCH! The child matched the "${ca.word}" pair (${ms.matchedPairs.size}/${items.length}). Praise and say "${ca.word}" together, then invite them to flip 2 more cards — ${left} pair${left === 1 ? '' : 's'} still face-down. The game is NOT over yet.`
             });
-            if (allDone) setTimeout(() => enterCompletedPhase(true), 900);
-            else setTimeout(() => { if (session.gameId === 'memory-flip' && session.phase !== 'completed') drawCurrentState(); }, 700);
+            if (allDone) later(() => enterCompletedPhase(true), 900);
+            else later(() => { if (session.phase !== 'completed') drawCurrentState(); }, 700);
           } else {
             playSfx('try');
             setTimeout(() => {
@@ -2563,7 +2596,7 @@ window.BrightSpeakGames = (function () {
             if (hasBingo) {
               clueBar.textContent = '🏆 BINGO!! เรียงครบ 3 ช่องแล้ว!!';
               emit({ gameId: gameDef.id, action: 'bingo_win', chosen: `BINGO (${c.word})`, expected: cur.word, correct: true, isMilestone: true, stayRound: true });
-              setTimeout(() => enterCompletedPhase(true), 1100);
+              later(() => enterCompletedPhase(true), 1100);
             } else {
               emit({ gameId: gameDef.id, action: 'bingo_stamp', chosen: c.word, expected: cur.word, correct: true });
             }
@@ -2613,7 +2646,7 @@ window.BrightSpeakGames = (function () {
           if (openedNums.size >= goalBoxes) {
             drawCurrentState();
             emit({ gameId: gameDef.id, action: 'open_mystery_box', chosen: bx.prompt, expected: bx.word || bx.type, correct: true, stayRound: true });
-            setTimeout(() => enterCompletedPhase(true), 2000);
+            later(() => enterCompletedPhase(true), 2000);
           } else {
             drawCurrentState();
             emit({ gameId: gameDef.id, action: 'open_mystery_box', chosen: bx.prompt, expected: bx.word || bx.type, correct: true, stayRound: true });
@@ -2656,10 +2689,10 @@ window.BrightSpeakGames = (function () {
           session.completedWords.add(ordered.map((o) => o.word).join(' < ').toLowerCase());
           playSfx('correct');
           burstConfetti(28);
-          setTimeout(() => enterCompletedPhase(true), 1200);
+          later(() => enterCompletedPhase(true), 1200);
         } else {
           playSfx('try');
-          setTimeout(() => { bs.picked = []; drawCurrentState(); }, 900);
+          later(() => { bs.picked = []; drawCurrentState(); }, 900);
         }
       };
       scrambled.forEach((o) => {
@@ -2867,7 +2900,7 @@ window.BrightSpeakGames = (function () {
             emit({ gameId: gameDef.id, action: 'stop_the_bus', chosen: c.word, expected: `Starts with ${letter}`, correct: true, stayRound: true });
             if (done >= foundNeeded) {
               session.roundLocked = true;
-              setTimeout(() => enterCompletedPhase(true), 900);
+              later(() => enterCompletedPhase(true), 900);
             } else {
               drawCurrentState();
             }
@@ -3041,16 +3074,19 @@ window.BrightSpeakGames = (function () {
       screenWrap.append(video, overlay);
 
       const pausePoints = Array.isArray(vl.pausePoints) ? vl.pausePoints : [];
+      // Each chapter pauses by itself once so the teacher explains it — no need for anyone to hit Pause
+      const firedCues = new Set();
       const triggerCuePause = (cue, manual = false) => {
         video.pause();
-        const vocabHtml = (cue.vocab || []).map((v) => `<span class="vocab-pill">${v}</span>`).join('');
+        if (cue.id) firedCues.add(cue.id);
+        const vocabHtml = (cue.vocab || []).map((v) => `<span class="vocab-pill">${escHtml(v)}</span>`).join('');
         overlay.innerHTML = `
           <div class="explain-card">
             <div class="explain-badge">⏸ TEACHER PAUSE & EXPLAIN</div>
-            <h4>${cue.title || vl.title}</h4>
-            <p class="explain-text">${cue.teacherExplain}</p>
+            <h4>${escHtml(cue.title || vl.title)}</h4>
+            <p class="explain-text">${escHtml(cue.teacherExplain)}</p>
             ${vocabHtml ? `<div class="row center gap-xs mt-xs">${vocabHtml}</div>` : ''}
-            <div class="explain-q">❓ ${cue.question || 'What did you see in this scene?'}</div>
+            <div class="explain-q">❓ ${escHtml(cue.question || 'What did you see in this scene?')}</div>
             <div class="row center gap-sm mt-sm">
               <button type="button" class="btn btn-gold" id="btn-theater-resume">▶️ Resume Video</button>
               <button type="button" class="btn btn-primary" id="btn-theater-answer">⭐ I Answered Teacher!</button>
@@ -3106,7 +3142,8 @@ window.BrightSpeakGames = (function () {
       btnPauseAsk.textContent = '⏸ Pause & Teacher Explain';
       const timeLbl = document.createElement('span');
       timeLbl.className = 'muted text-sm';
-      timeLbl.textContent = `0:00 / 0:${String(Math.round(vl.durationSec || 21)).padStart(2, '0')}`;
+      const totalSec = Math.round(vl.durationSec || 21);
+      timeLbl.textContent = `0:00 / ${Math.floor(totalSec / 60)}:${String(totalSec % 60).padStart(2, '0')}`;
 
       btnPlay.onclick = () => {
         if (video.paused) {
@@ -3131,11 +3168,15 @@ window.BrightSpeakGames = (function () {
       video.onended = () => {
         if (session.gameId !== 'video-theater' || session.phase === 'completed') return;
         session.completedWords.add(String(vl.topic || vl.title).toLowerCase());
-        setTimeout(() => enterCompletedPhase(true), 1200);
+        later(() => enterCompletedPhase(true), 1200);
       };
       video.onplay = () => { btnPlay.textContent = '⏸ Pause'; };
       video.onpause = () => { btnPlay.textContent = '▶️ Play Clip'; };
       video.ontimeupdate = () => {
+        if (!video.paused) {
+          const due = pausePoints.find((pp) => pp.id && !firedCues.has(pp.id) && video.currentTime >= pp.timeSec && video.currentTime - pp.timeSec < 2);
+          if (due) triggerCuePause(due);
+        }
         const cur = Math.floor(video.currentTime || 0);
         const dur = Math.floor(video.duration || vl.durationSec || 21);
         timeLbl.textContent = `${Math.floor(cur / 60)}:${String(cur % 60).padStart(2, '0')} / ${Math.floor(dur / 60)}:${String(dur % 60).padStart(2, '0')}`;
@@ -3162,6 +3203,7 @@ window.BrightSpeakGames = (function () {
     getBoardState,
     isCompleted: () => session.phase === 'completed',
     getCompletedAtMs: () => session.completedAtMs || 0,
+    getRoundToken,
     stopAll: () => runCleanups(),
     playSfx
   };

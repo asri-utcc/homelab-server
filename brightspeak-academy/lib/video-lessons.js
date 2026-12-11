@@ -117,8 +117,8 @@ function saveVideoLesson({
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     id, title, topic, description,
-    Math.max(1, Math.min(6, Number(minLevel) || 1)),
-    Math.max(1, Math.min(6, Number(maxLevel) || 6)),
+    clampLevel(minLevel, 1),
+    Math.max(clampLevel(minLevel, 1), clampLevel(maxLevel, 6)),
     Number(durationSec) || 24,
     filePath, mimeType, thumbnailEmoji, source,
     JSON.stringify(Array.isArray(pausePoints) ? pausePoints : []),
@@ -127,21 +127,45 @@ function saveVideoLesson({
   return getVideoLesson(id, conn);
 }
 
+function clampLevel(v, fallback) {
+  const n = Number(v);
+  return Math.max(0, Math.min(6, Number.isFinite(n) ? Math.round(n) : fallback));
+}
+
+function runFile(bin, args, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    execFile(bin, args, { timeout: timeoutMs }, (err, stdout, stderr) => (err ? reject(new Error(stderr || stdout || err.message)) : resolve(String(stdout))));
+  });
+}
+
+// ffprobe only reads the container header — cheap enough to run on homelab
+async function probeDurationSec(file) {
+  try {
+    const out = await runFile('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', file], 10000);
+    const d = parseFloat(out);
+    return Number.isFinite(d) && d > 0 ? d : 0;
+  } catch (_) { return 0; }
+}
+
 /**
  * Generates an English Educational Mini-Documentary Clip using Homelab Agent Hub Worker Node!
  * Strictly follows Homelab Self-Protection Offload Protocol:
- *  - Creates crisp English Edge-TTS voiceover (lightweight API call)
- *  - Offloads slide/title/motion video rendering + audio muxing via `/home/dev/.local/bin/agent-ctl run --requires ffmpeg`
+ *  - Creates one Edge-TTS voiceover per scene (lightweight API call); each scene lasts as long as its narration,
+ *    so narration is never cut off and the teacher's pause points land exactly at the end of each scene
+ *  - Offloads slide rendering + encoding + audio muxing via `/home/dev/.local/bin/agent-ctl run --requires ffmpeg`
  *    to the connected worker PC (`asridaytrade` Ryzen 5 + GTX 1050) — NEVER runs heavy FFmpeg on homelab!
  */
 async function generateFactoryLessonVideo({
   title, topic = 'Science & Nature', minLevel = 1, maxLevel = 4,
-  thumbnailEmoji = '🌍', scenes = null
+  thumbnailEmoji = '🌍', scenes = null, description = ''
 }, conn = getDb()) {
+  const lvMin = clampLevel(minLevel, 1);
+  const lvMax = Math.max(lvMin, clampLevel(maxLevel, 4));
   const defaultScenes = scenes && scenes.length >= 2 ? scenes : [
     {
       heading: title,
       caption: 'Look closely and listen in English!',
+      emoji: thumbnailEmoji,
       bgColor: '#0f172a',
       accentColor: '#38bdf8',
       narration: `Welcome to BrightSpeak Discovery! Today we are exploring ${title}!`,
@@ -151,26 +175,16 @@ async function generateFactoryLessonVideo({
       vocab: [topic, title]
     },
     {
-      heading: 'Amazing Secret #1',
-      caption: `Discovering cool facts about ${topic}`,
-      bgColor: '#1e1b4b',
-      accentColor: '#f59e0b',
-      narration: `Look closely! Every creature and object in ${topic} has a special superpower that helps it thrive.`,
-      teacherExplain: `Hold on, let us pause! Did you hear the word "superpower"? Let us talk about what makes this so awesome!`,
-      question: `What cool detail did you just see on the screen?`,
-      expectedAnswer: topic,
-      vocab: ['superpower', 'discover', 'amazing']
-    },
-    {
       heading: 'Quiz & Speak Challenge!',
       caption: 'Tell your Teacher what you learned!',
+      emoji: '🗣️',
       bgColor: '#064e3b',
       accentColor: '#34d399',
-      narration: `Awesome watching, explorer! Now tell your teacher your favorite part in a full English sentence!`,
-      teacherExplain: `Great watching! You just watched a real English mini-documentary! Tell me your favorite word from this clip!`,
+      narration: `Awesome watching, explorer! Now tell your teacher your favorite part!`,
+      teacherExplain: `Great watching! Tell me your favorite word from this clip!`,
       question: `What was your favorite part of "${title}"?`,
       expectedAnswer: 'I liked it!',
-      vocab: ['favorite', 'explorer', 'awesome']
+      vocab: ['favorite', 'explorer']
     }
   ];
 
@@ -179,55 +193,59 @@ async function generateFactoryLessonVideo({
   const workDir = path.join(VIDEO_LESSONS_DIR, `work_${lessonId}`);
   fs.mkdirSync(workDir, { recursive: true });
 
-  const sceneDur = 7; // 7 seconds per scene -> ~21-28s crisp micro-documentary!
-  const totalDur = defaultScenes.length * sceneDur;
-  const pausePoints = defaultScenes.map((sc, idx) => ({
-    id: `pp_${idx + 1}`,
-    timeSec: Math.min(totalDur - 1, (idx + 1) * sceneDur - 1),
-    title: sc.heading,
-    teacherExplain: sc.teacherExplain,
-    question: sc.question,
-    expectedAnswer: sc.expectedAnswer || sc.heading,
-    vocab: sc.vocab || []
-  }));
-
   // Record lesson immediately as 'rendering'
   const now = new Date().toISOString();
   conn.prepare(`
     INSERT INTO video_lessons (
       id, title, topic, description, min_level, max_level, duration_sec,
       file_path, mime_type, thumbnail_emoji, source, pause_points_json, status, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'video/mp4', ?, 'video-factory', ?, 'rendering', ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'video/mp4', ?, 'video-factory', '[]', 'rendering', ?)
   `).run(
     lessonId, title, topic,
-    `Auto-generated English educational clip (${defaultScenes.length} interactive pause-and-explain chapters) via Homelab Video Factory`,
-    Math.max(1, Math.min(6, Number(minLevel) || 1)),
-    Math.max(1, Math.min(6, Number(maxLevel) || 4)),
-    totalDur, outName, thumbnailEmoji, JSON.stringify(pausePoints), now
+    description || `Auto-generated English educational clip (${defaultScenes.length} interactive pause-and-explain chapters) via Homelab Video Factory`,
+    lvMin, lvMax, defaultScenes.length * 7, outName, thumbnailEmoji, now
   );
 
-  // Build narration MP3 using Edge-TTS (lightweight cloud API)
-  const fullNarration = defaultScenes.map((s) => s.narration).join(' ... ');
-  const narrationPath = path.join(workDir, 'narration.mp3');
-  try {
-    await new Promise((resolve, reject) => {
-      execFile(env.EDGE_TTS_BIN, [
-        '--voice', 'en-US-AvaMultilingualNeural',
-        '--rate=-5%',
-        '--text', fullNarration,
-        '--write-media', narrationPath
-      ], { timeout: 25000 }, (err) => (err ? reject(err) : resolve()));
+  // Starter / Lv.1 children need a much slower voice
+  const rate = lvMin <= 0 ? '-22%' : lvMin <= 1 ? '-15%' : lvMin <= 3 ? '-8%' : '-3%';
+  const inputs = [];
+  const specScenes = [];
+  let t = 0;
+  const pausePoints = [];
+  for (let idx = 0; idx < defaultScenes.length; idx += 1) {
+    const sc = defaultScenes[idx];
+    const audioName = `scene_${idx}.mp3`;
+    const audioPath = path.join(workDir, audioName);
+    let audioSec = 0;
+    if (sc.narration) {
+      try {
+        await runFile(env.EDGE_TTS_BIN, ['--voice', 'en-US-AvaMultilingualNeural', `--rate=${rate}`, '--text', String(sc.narration), '--write-media', audioPath], 30000);
+        audioSec = await probeDurationSec(audioPath);
+      } catch (_) { audioSec = 0; }
+    }
+    const hasAudio = audioSec > 0 && fs.existsSync(audioPath);
+    if (hasAudio) inputs.push(audioPath);
+    const dur = Math.round(Math.max(5, audioSec + 1.6) * 10) / 10;
+    specScenes.push({ ...sc, dur, audio: hasAudio ? audioName : null });
+    t += dur;
+    pausePoints.push({
+      id: `pp_${idx + 1}`,
+      timeSec: Math.max(1, Math.round((t - 0.6) * 10) / 10),
+      title: sc.heading,
+      teacherExplain: sc.teacherExplain,
+      question: sc.question,
+      expectedAnswer: sc.expectedAnswer || sc.heading,
+      vocab: sc.vocab || []
     });
-  } catch (_) {
-    // Continue even without narration file; worker will render silent or tone track
   }
+  const totalDur = Math.round(t);
+  conn.prepare('UPDATE video_lessons SET duration_sec = ?, pause_points_json = ? WHERE id = ?').run(totalDur, JSON.stringify(pausePoints), lessonId);
 
-  // Write job manifest + clean cross-platform Python Pillow+FFmpeg render script to offload to worker!
   const specPath = path.join(workDir, 'lesson_spec.json');
-  fs.writeFileSync(specPath, JSON.stringify({ title, topic, sceneDur, scenes: defaultScenes }, null, 2));
+  fs.writeFileSync(specPath, JSON.stringify({ title, topic, scenes: specScenes }, null, 2));
 
   const renderPy = path.join(workDir, 'render_lesson.py');
-  fs.writeFileSync(renderPy, `import json, os, subprocess, sys
+  fs.writeFileSync(renderPy, `import json, os, subprocess
 from pathlib import Path
 
 in_dir = Path(os.environ.get("LAB_IN_DIR", "."))
@@ -235,88 +253,88 @@ out_dir = Path(os.environ.get("LAB_OUT_DIR", "."))
 out_dir.mkdir(parents=True, exist_ok=True)
 spec = json.loads((in_dir / "lesson_spec.json").read_text(encoding="utf-8"))
 scenes = spec["scenes"]
-dur = int(spec.get("sceneDur", 7))
 
-# Build sleek 1280x720 educational slide PNGs with Pillow (fallback to pure ffmpeg color cards)
-use_pil = False
-try:
-    from PIL import Image, ImageDraw, ImageFont
-    use_pil = True
-except Exception:
-    use_pil = False
+from PIL import Image, ImageDraw, ImageFont
 
-def pick_font(size):
-    for cand in [
-        "C:/Windows/Fonts/segoeuib.ttf",
-        "C:/Windows/Fonts/arialbd.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-    ]:
+def pick_font(size, emoji=False):
+    cands = ["C:/Windows/Fonts/seguiemj.ttf", "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf"] if emoji else [
+        "C:/Windows/Fonts/segoeuib.ttf", "C:/Windows/Fonts/arialbd.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"]
+    for cand in cands:
         if os.path.exists(cand):
-            return ImageFont.truetype(cand, size)
-    return ImageFont.load_default()
+            try:
+                return ImageFont.truetype(cand, size)
+            except Exception:
+                pass
+    return None if emoji else ImageFont.load_default()
 
-def wrap_text(text, max_chars=36):
-    words = str(text).split()
+def wrap_text(text, max_chars):
+    words = str(text or "").split()
     lines, cur = [], []
     for w in words:
-        if sum(len(x) for x in cur) + len(cur) + len(w) > max_chars and cur:
+        if cur and len(" ".join(cur + [w])) > max_chars:
             lines.append(" ".join(cur))
             cur = [w]
         else:
             cur.append(w)
     if cur:
         lines.append(" ".join(cur))
-    return "\\n".join(lines[:4])
+    return "\\n".join(lines[:3])
+
+f_tag, f_title, f_sub, f_vocab = pick_font(26), pick_font(64), pick_font(36), pick_font(30)
+f_emoji = pick_font(109, emoji=True)
 
 seg_files = []
 for idx, sc in enumerate(scenes):
-    seg_mp4 = f"seg_{idx}.mp4"
     bg = sc.get("bgColor", "#0f172a")
     acc = sc.get("accentColor", "#38bdf8")
-    if use_pil:
-        img = Image.new("RGB", (1280, 720), bg)
-        draw = ImageDraw.Draw(img)
-        # Decorative studio frame & glowing bars
-        draw.rounded_rectangle([42, 42, 1238, 678], radius=34, outline=acc, width=6)
-        draw.rounded_rectangle([84, 78, 430, 128], radius=22, fill=acc)
-        f_tag = pick_font(26)
-        f_title = pick_font(62)
-        f_sub = pick_font(36)
-        f_vocab = pick_font(28)
-        draw.text((108, 88), f"BRIGHTSPEAK CHAPTER {idx+1}/{len(scenes)}", fill="#0f172a", font=f_tag)
-        draw.text((88, 175), wrap_text(sc.get("heading", ""), 26), fill="#ffffff", font=f_title)
-        draw.text((88, 375), wrap_text(sc.get("caption", ""), 42), fill="#e2e8f0", font=f_sub)
-        vocab = sc.get("vocab") or []
-        if vocab:
-            draw.rounded_rectangle([84, 540, 1196, 626], radius=20, fill="#1e293b", outline=acc, width=3)
-            draw.text((112, 566), "KEY WORDS:  " + "   |   ".join(str(v).upper() for v in vocab[:4]), fill="#fde68a", font=f_vocab)
-        png_path = f"slide_{idx}.png"
-        img.save(png_path)
-        cmd = [
-            "ffmpeg", "-y", "-loop", "1", "-framerate", "24", "-t", str(dur), "-i", png_path,
-            "-vf", "fade=t=in:st=0:d=0.4,fade=t=out:st=" + str(max(1, dur-0.4)) + ":d=0.4",
-            "-c:v", "libx264", "-preset", "veryfast", "-tune", "stillimage", "-pix_fmt", "yuv420p", "-r", "24", seg_mp4
-        ]
+    dur = float(sc.get("dur", 7))
+    img = Image.new("RGB", (1280, 720), bg)
+    draw = ImageDraw.Draw(img)
+    draw.rounded_rectangle([42, 42, 1238, 678], radius=34, outline=acc, width=6)
+    draw.rounded_rectangle([84, 78, 470, 128], radius=22, fill=acc)
+    draw.text((108, 88), f"BRIGHTSPEAK  {idx+1}/{len(scenes)}", fill="#0f172a", font=f_tag)
+    emoji = sc.get("emoji")
+    text_w = 26
+    if emoji and f_emoji is not None:
+        try:
+            # Big picture on the right: pre-readers follow the picture, not the text
+            # A line break in the emoji string = grid rows, so things to count stay big
+            layer = Image.new("RGBA", (1400, 900), (0, 0, 0, 0))
+            ImageDraw.Draw(layer).multiline_text((20, 20), emoji, font=f_emoji, embedded_color=True, spacing=24, align="center")
+            box = layer.getbbox()
+            if box:
+                layer = layer.crop(box)
+                scale = min(380 / layer.width, 380 / layer.height)
+                layer = layer.resize((max(1, int(layer.width * scale)), max(1, int(layer.height * scale))), Image.LANCZOS)
+                img.paste(layer, (790 + (380 - layer.width) // 2, 130 + (380 - layer.height) // 2), layer)
+            text_w = 18
+        except Exception:
+            pass
+    draw.text((88, 170), wrap_text(sc.get("heading", ""), text_w), fill="#ffffff", font=f_title, spacing=10)
+    draw.text((88, 410), wrap_text(sc.get("caption", ""), 32 if text_w < 26 else 46), fill="#e2e8f0", font=f_sub, spacing=8)
+    vocab = sc.get("vocab") or []
+    if vocab:
+        draw.rounded_rectangle([84, 556, 1196, 636], radius=20, fill="#1e293b", outline=acc, width=3)
+        draw.text((112, 578), "   |   ".join(str(v).upper() for v in vocab[:4]), fill="#fde68a", font=f_vocab)
+    png = f"slide_{idx}.png"
+    img.save(png)
+    seg = f"seg_{idx}.mp4"
+    fade_out = max(0.5, dur - 0.4)
+    vf = f"fade=t=in:st=0:d=0.4,fade=t=out:st={fade_out:.2f}:d=0.4"
+    audio = sc.get("audio")
+    cmd = ["ffmpeg", "-y", "-loop", "1", "-framerate", "24", "-i", png]
+    if audio and (in_dir / audio).exists():
+        cmd += ["-i", str(in_dir / audio), "-af", "adelay=500|500,apad"]
     else:
-        cmd = [
-            "ffmpeg", "-y", "-f", "lavfi", "-i", f"color=c={bg}:s=1280x720:d={dur}",
-            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-r", "25", seg_mp4
-        ]
+        cmd += ["-f", "lavfi", "-i", "anullsrc=r=24000:cl=mono"]
+    cmd += ["-t", f"{dur:.2f}", "-vf", vf, "-c:v", "libx264", "-preset", "veryfast", "-tune", "stillimage",
+            "-pix_fmt", "yuv420p", "-r", "24", "-c:a", "aac", "-b:a", "128k", "-ar", "24000", "-ac", "1", seg]
     subprocess.run(cmd, check=True)
-    seg_files.append(seg_mp4)
+    seg_files.append(seg)
 
 Path("concat.txt").write_text("\\n".join(f"file '{f}'" for f in seg_files), encoding="utf-8")
-subprocess.run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "concat.txt", "-c", "copy", "video_only.mp4"], check=True)
-
-narration = in_dir / "narration.mp3"
 final_mp4 = out_dir / "lesson_final.mp4"
-if narration.exists():
-    subprocess.run([
-        "ffmpeg", "-y", "-i", "video_only.mp4", "-i", str(narration),
-        "-c:v", "copy", "-c:a", "aac", "-b:a", "128k", "-shortest", str(final_mp4)
-    ], check=True)
-else:
-    os.replace("video_only.mp4", str(final_mp4))
+subprocess.run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "concat.txt", "-c", "copy", "-movflags", "+faststart", str(final_mp4)], check=True)
 print("LAB_PROGRESS 100 Render finished:", final_mp4, flush=True)
 `);
 
@@ -331,22 +349,16 @@ print("LAB_PROGRESS 100 Render finished:", final_mp4, flush=True)
     '--setup', 'pip install -q pillow',
     '--input', renderPy,
     '--input', specPath,
-    ...(fs.existsSync(narrationPath) ? ['--input', narrationPath] : []),
+    ...inputs.flatMap((f) => ['--input', f]),
     '--cmd-win', 'python "%LAB_IN_DIR%\\render_lesson.py"',
     '--cmd-posix', 'python3 "$LAB_IN_DIR/render_lesson.py"',
     '--out-dir', outDir,
-    '--timeout', '180'
+    '--timeout', '300'
   ];
 
   try {
-    await new Promise((resolve, reject) => {
-      execFile(AGENT_CTL_BIN, args, { timeout: 210000 }, (err, stdout, stderr) => {
-        if (err) reject(new Error(stderr || stdout || err.message));
-        else resolve(stdout);
-      });
-    });
+    await runFile(AGENT_CTL_BIN, args, 340000);
 
-    // Find collected lesson_final.mp4 in outDir
     let renderedFile = path.join(outDir, 'lesson_final.mp4');
     if (!fs.existsSync(renderedFile)) {
       const files = fs.readdirSync(outDir).filter((f) => f.endsWith('.mp4'));
@@ -356,7 +368,8 @@ print("LAB_PROGRESS 100 Render finished:", final_mp4, flush=True)
 
     const dest = path.join(VIDEO_LESSONS_DIR, outName);
     fs.copyFileSync(renderedFile, dest);
-    conn.prepare("UPDATE video_lessons SET status = 'ready' WHERE id = ?").run(lessonId);
+    const realDur = await probeDurationSec(dest);
+    conn.prepare("UPDATE video_lessons SET status = 'ready', duration_sec = ? WHERE id = ?").run(Math.round(realDur) || totalDur, lessonId);
     try { fs.rmSync(workDir, { recursive: true, force: true }); } catch (_) {}
     return getVideoLesson(lessonId, conn);
   } catch (err) {

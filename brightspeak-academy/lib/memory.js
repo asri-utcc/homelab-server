@@ -232,10 +232,32 @@ function recordClassOutcome({
   starsEarned = 0, accuracyPct = 80, avgResponseSec = 3,
   newMasteredWords = [], newWeakWords = [],
   summary = '', personalNote = '', insideJoke = '',
-  recommendedLevel = null
+  recommendedLevel = null, bookingId = null
 }, conn = getDb()) {
   const student = conn.prepare('SELECT * FROM students WHERE id = ?').get(studentId);
   if (!student) return null;
+
+  // Real day streak (Bangkok dates): same day keeps it, the next day extends it, a gap restarts at 1.
+  // (It used to add +1 per class, so two classes in one day counted as a 2-day streak.)
+  const bkkDay = (iso) => {
+    const ms = Date.parse(iso);
+    return Number.isFinite(ms) ? Math.floor((ms + 7 * 3600 * 1000) / 86400000) : null;
+  };
+  const prev = conn.prepare(`
+    SELECT completed_at FROM bookings
+    WHERE student_id = ? AND status = 'completed' AND completed_at IS NOT NULL AND id != ?
+    ORDER BY completed_at DESC LIMIT 1
+  `).get(studentId, bookingId || '');
+  const today = bkkDay(new Date().toISOString());
+  const prevDay = prev ? bkkDay(prev.completed_at) : null;
+  const curStreak = Number(student.streak_days) || 0;
+  const nextStreak = prevDay === null
+    ? 1
+    : prevDay === today
+      ? Math.max(1, curStreak)
+      : prevDay === today - 1
+        ? curStreak + 1
+        : 1;
 
   const mastered = new Set(safeJson(student.mastered_words_json, []));
   const weak = new Set(safeJson(student.weak_words_json, []));
@@ -264,12 +286,12 @@ function recordClassOutcome({
   conn.prepare(`
     UPDATE students SET
       level = ?, difficulty_offset = ?, placement_done = 1,
-      total_stars = total_stars + ?, streak_days = streak_days + 1,
+      total_stars = total_stars + ?, streak_days = ?,
       last_teacher_id = ?, last_outfit_id = ?, last_scene_id = ?,
       mastered_words_json = ?, weak_words_json = ?, last_lesson_summary = ?
     WHERE id = ?
   `).run(
-    nextLevel, nextOffset, Math.max(0, Number(starsEarned) || 0),
+    nextLevel, nextOffset, Math.max(0, Number(starsEarned) || 0), nextStreak,
     teacherId, outfitId || student.last_outfit_id, sceneId || student.last_scene_id,
     JSON.stringify([...mastered].slice(-120)),
     JSON.stringify([...weak].slice(-40)),

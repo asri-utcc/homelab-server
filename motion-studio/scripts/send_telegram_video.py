@@ -163,8 +163,15 @@ def main() -> int:
         try:
             res = json.loads(subprocess.check_output(cmd, text=True, timeout=UPLOAD_ATTEMPT_SEC + 15))
             break
-        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, json.JSONDecodeError) as exc:
-            last_err = f"{type(exc).__name__}: {exc}"
+        except subprocess.CalledProcessError as exc:
+            # ห้ามใช้ str(exc): มี cmd เต็ม (URL ที่ฝัง bot token) ติดมาด้วย
+            last_err = f"curl exited with code {exc.returncode}"
+        except subprocess.TimeoutExpired as exc:
+            last_err = f"curl timed out after {exc.timeout}s"
+        except json.JSONDecodeError:
+            last_err = "Telegram returned a non-JSON response"
+        if res is None:
+            last_err = last_err.replace(token, "***")
             print(f"[send-telegram] upload attempt {attempt}/{UPLOAD_ATTEMPTS} failed: {last_err}", file=sys.stderr)
     if res is None:
         print(json.dumps({"ok": False, "error": f"Upload failed after {UPLOAD_ATTEMPTS} attempts: {last_err}"}))

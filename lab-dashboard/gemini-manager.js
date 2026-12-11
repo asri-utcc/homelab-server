@@ -168,7 +168,7 @@ async function enqueueTask({ sessionId = null, prompt, images = [], mode = 'exec
     const cleanPrompt = (prompt || '').trim() || (cleanImages.length > 0 ? 'ช่วยดูและวิเคราะห์ไฟล์ที่แนบมานี้หน่อย' : '');
     if (!cleanPrompt) throw new Error('ข้อความคำสั่งว่างเปล่า ไม่สามารถเพิ่มเข้าคิวได้');
 
-    const sid = resolveSessionId(sessionId);
+    const sid = resolveExistingSessionId(sessionId);
     const sessMeta = getSessionMetaSync(sid);
     const item = {
         id: 'task_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6),
@@ -1470,6 +1470,15 @@ function resolveSessionId(sessionId) {
         return sorted[0].id;
     }
     return createSession().session.id;
+}
+
+// ระบุห้องมาแล้วแต่ไม่มีอยู่ (ถูกลบ/พิมพ์ผิด) → ห้าม fallback ไปห้องล่าสุด
+// เพราะห้องล่าสุดมักเป็น "แชทใหม่" ที่เพิ่งเปิด ทำให้คำสั่ง/ประวัติของห้องอื่นไปโผล่ในนั้น
+function resolveExistingSessionId(sessionId) {
+    if (sessionId && !getSessionMetaSync(sessionId)) {
+        throw new Error(`ไม่พบห้องแชท ${sessionId} (อาจถูกลบไปแล้ว)`);
+    }
+    return resolveSessionId(sessionId);
 }
 
 async function persistJobToHistory(job) {
@@ -3373,6 +3382,7 @@ function findFullerAssistant(existing, m) {
 }
 
 async function saveHistory(messages, sessionId = null) {
+    if (sessionId && !getSessionMetaSync(sessionId)) return false; // ห้องถูกลบแล้ว → ไม่เขียนทับห้องอื่น
     const sid = resolveSessionId(sessionId);
     const existing = loadSessionMessagesSync(sid);
     const merged = (messages || []).map((m, i) => {

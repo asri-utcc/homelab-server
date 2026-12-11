@@ -5252,10 +5252,12 @@ body::before {
   }
 
   async function fetchQueue() {
+    const reqSid = currentSessionId;
     try {
-      const res = await fetch('/api/gemini/queue?sessionId=' + encodeURIComponent(currentSessionId || ''));
+      const res = await fetch('/api/gemini/queue?sessionId=' + encodeURIComponent(reqSid || ''));
       if (res.ok) {
         const data = await res.json();
+        if (reqSid !== currentSessionId) return; // ผู้ใช้สลับห้องระหว่างรอ → ทิ้งคิวของห้องเก่า
         if (data.queue) renderQueue(data.queue);
       }
     } catch (_) {}
@@ -8212,6 +8214,7 @@ body::before {
 
   function renderSessionMessages(messages) {
     msgList.innerHTML = '';
+    msgList.dataset.sessionId = currentSessionId || '';
     if (Array.isArray(messages) && messages.length > 0) {
       let prevUserTs = null;
       messages.forEach((m) => {
@@ -8270,10 +8273,12 @@ body::before {
 
   async function loadHistory() {
     if (isRunning || document.getElementById('active-thinking-bar')) return;
+    const reqSid = currentSessionId;
     try {
-      const q = currentSessionId ? `?id=${encodeURIComponent(currentSessionId)}` : '';
+      const q = reqSid ? `?id=${encodeURIComponent(reqSid)}` : '';
       const res = await fetch('/api/gemini/session' + q);
       const data = await res.json();
+      if (reqSid !== currentSessionId) return; // สลับห้องระหว่างรอ
       if (data && data.ok && data.session) {
         currentSessionId = data.session.id;
         localStorage.setItem('core_active_session', currentSessionId);
@@ -8338,6 +8343,7 @@ body::before {
       const res = await fetch('/api/gemini/session?id=' + encodeURIComponent(sid));
       const data = await res.json();
       if (!data || !data.ok) return;
+      if (sid !== currentSessionId) return; // กดสลับห้องอื่นต่อระหว่างรอ → ห้ามวาดห้องนี้ทับ
       if (data.session.model && selModel) {
         applySelectedModel(data.session.model);
       }
@@ -9375,6 +9381,9 @@ body::before {
   }
 
   function persistHistory() {
+    // กันข้อความห้องเก่าไปโผล่ห้องใหม่: บันทึกเฉพาะเมื่อ DOM ที่แสดงอยู่เป็นของห้องปัจจุบันจริง
+    const domSid = msgList.dataset.sessionId || '';
+    if (!currentSessionId || (domSid && domSid !== currentSessionId)) return;
     const items = [];
     document.querySelectorAll('.msg').forEach((m) => {
       const isUser = m.classList.contains('msg--user');
@@ -9851,11 +9860,16 @@ body::before {
     isRunning = true;
     setAiThinkingState(true);
 
-    pollTimer = setInterval(async () => {
+    const pollSid = currentSessionId;
+    const myTimer = pollTimer = setInterval(async () => {
       try {
-        const res = await fetch('/api/gemini/job?sessionId=' + encodeURIComponent(currentSessionId || ''));
+        if (pollSid !== currentSessionId || pollTimer !== myTimer) { clearInterval(myTimer); return; }
+        const res = await fetch('/api/gemini/job?sessionId=' + encodeURIComponent(pollSid || ''));
         if (!res.ok) return;
         const job = await res.json();
+        // คำตอบที่มาถึงหลังผู้ใช้เปิดแชทใหม่/สลับห้อง → ทิ้ง (เดิมจะวาดคำสั่งห้องเก่าลงห้องใหม่)
+        if (pollSid !== currentSessionId || pollTimer !== myTimer) return;
+        if (job.sessionId && job.sessionId !== pollSid) return;
         updateSessionStatusBadges(job.runningSessionIds || [], job.unreadSessionIds || []);
 
         if (job.queue) {
@@ -9939,10 +9953,12 @@ body::before {
 
   async function checkActiveJobOnResume() {
     if (isSseActive) return;
+    const reqSid = currentSessionId;
     try {
-      const res = await fetch('/api/gemini/job?sessionId=' + encodeURIComponent(currentSessionId || ''));
+      const res = await fetch('/api/gemini/job?sessionId=' + encodeURIComponent(reqSid || ''));
       if (!res.ok) return;
       const job = await res.json();
+      if (reqSid !== currentSessionId || (job.sessionId && job.sessionId !== reqSid)) return;
       updateSessionStatusBadges(job.runningSessionIds || [], job.unreadSessionIds || []);
       if (job.queue) renderQueue(job.queue);
 
@@ -10154,6 +10170,7 @@ body::before {
     pendingAttachments = [];
     renderAttachPreviews();
 
+    const sendSid = currentSessionId;
     if (isRunning) {
       // ── Enqueue task if AI is currently busy ──
       promptInput.value = '';
@@ -10163,7 +10180,7 @@ body::before {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            sessionId: currentSessionId,
+            sessionId: sendSid,
             prompt,
             images: attachedImages,
             mode: currentMode,
@@ -10173,7 +10190,7 @@ body::before {
         });
         const data = await res.json();
         if (data.ok && data.queue) {
-          renderQueue(data.queue);
+          if (sendSid === currentSessionId) renderQueue(data.queue);
           playAiDoneSound();
         } else {
           alert('ไม่สามารถเพิ่มเข้าคิวได้: ' + (data.error || 'Unknown error'));
@@ -10274,6 +10291,7 @@ body::before {
         }
       }
 
+      if (sendSid !== currentSessionId) return; // สลับห้องไปแล้ว → อย่าบันทึก/เช็คคิวด้วย id ห้องใหม่
       markAssistantMessageDone(responseBody, Date.now());
       try {
         const roomTitle = (currentSessionMeta && currentSessionMeta.title) || document.getElementById('chat-topic-title')?.textContent?.trim() || '';

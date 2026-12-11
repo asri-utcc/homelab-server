@@ -85,6 +85,7 @@ import {
 } from './projects/duo-talk/DuoTalkShowcase';
 import { Manners, DEFAULT_MANNERS_PROPS, type MannersProps } from './projects/silhouette-manners/Manners';
 import { ParableEase, DEFAULT_PARABLE_EASE_PROPS, type ParableEaseProps } from './projects/parable-ease/ParableEase';
+import { ParableRest, DEFAULT_PARABLE_REST_PROPS, type ParableRestProps } from './projects/parable-rest/ParableRest';
 import { SilhouetteGaitLab } from './projects/silhouette-thorn/GaitLab';
 import {
   DEFAULT_THORN_PROPS,
@@ -464,6 +465,21 @@ export const RemotionRoot: React.FC = () => {
         defaultProps={DEFAULT_PARABLE_EASE_PROPS as Partial<ParableEaseProps> & Record<string, unknown>}
         calculateMetadata={({ props }: { props: Partial<ParableEaseProps> & Record<string, unknown> }) => ({
           durationInFrames: Math.max(90, props.totalFrames || DEFAULT_PARABLE_EASE_PROPS.totalFrames),
+          fps: props.fps || 30,
+          width: 1080,
+          height: 1920,
+        })}
+      />
+      <Composition
+        id="ParableRest"
+        component={ParableRest as React.ComponentType<Partial<ParableRestProps> & Record<string, unknown>>}
+        durationInFrames={DEFAULT_PARABLE_REST_PROPS.totalFrames}
+        fps={30}
+        width={1080}
+        height={1920}
+        defaultProps={DEFAULT_PARABLE_REST_PROPS as Partial<ParableRestProps> & Record<string, unknown>}
+        calculateMetadata={({ props }: { props: Partial<ParableRestProps> & Record<string, unknown> }) => ({
+          durationInFrames: Math.max(90, props.totalFrames || DEFAULT_PARABLE_REST_PROPS.totalFrames),
           fps: props.fps || 30,
           width: 1080,
           height: 1920,

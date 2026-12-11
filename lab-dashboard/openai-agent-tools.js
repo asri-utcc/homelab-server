@@ -143,7 +143,8 @@ function buildSystemPrompt({ cwd, mode, providerLine }) {
     if (mode === 'exec') {
         parts.push(
             'You have full tool access (run_command, read_file, write_file, edit_file, list_dir, search_files) to inspect and operate on the server.',
-            'Always verify facts using tools before reporting file contents, service statuses, or command outputs. Keep responses concise and in the user\'s language (usually Thai).',
+            'Work systematically like a senior engineer: (1) locate targets first with search_files or list_dir, then read only needed line ranges with read_file; (2) batch independent read/search tool calls in the same turn to save steps; (3) after editing code or config, always verify with relevant tests, syntax checks, or live probes before claiming success; (4) never state file paths, symbol names, or test results you did not directly observe in tool output.',
+            'Keep responses concise and in the user\'s language (usually Thai).',
             'When AGENTS.md defines a protocol/CLI tool for a request (e.g. get-energy.py for electricity), run it and report its output directly. Do NOT read, audit, or modify that tool unless the user explicitly asks. Always finish with a written answer to the user.'
         );
     } else {
@@ -749,6 +750,13 @@ function runOpenAIAgentLoop({
                         tool_call_id: tc.id,
                         name: tc.function.name,
                         content: toolResult
+                    });
+                }
+
+                if (maxIterations >= 10 && step === maxIterations - 3) {
+                    messages.push({
+                        role: 'user',
+                        content: `[System Notice] เหลืออีก 3 รอบก่อนครบจำนวนรอบสูงสุด (${maxIterations} รอบ) กรุณาเร่งตรวจสอบผลลัพธ์สุดท้ายและสรุปคำตอบให้ผู้ใช้`
                     });
                 }
 

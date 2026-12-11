@@ -6,8 +6,8 @@ const assert = require('node:assert/strict');
 const geminiWebAgent = require('../gemini-web-agent');
 const { compactMessagesForTurn } = require('../openai-agent-tools');
 
-test('gemini-web-agent defaults to 20 max steps and 210s ask timeout', () => {
-    assert.equal(geminiWebAgent.GEMINI_WEB_MAX_STEPS, 20);
+test('gemini-web-agent defaults to 60 max steps and 210s ask timeout', () => {
+    assert.equal(geminiWebAgent.GEMINI_WEB_MAX_STEPS, 60);
     assert.equal(geminiWebAgent.ASK_TIMEOUT_MS, 210 * 1000);
 });
 

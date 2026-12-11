@@ -29,8 +29,8 @@ const GEMINI_WEB_PROXY_URL = (process.env.GEMINI_WEB_PROXY_URL || 'http://127.0.
 const GEMINI_WEB_PROXY_KEY = (process.env.GEMINI_WEB_PROXY_API_KEY || '').trim();
 const GEMINI_WEB_MAX_STEPS = (() => {
     const raw = Number(process.env.GEMINI_WEB_MAX_STEPS);
-    if (Number.isFinite(raw) && raw > 0) return Math.min(Math.floor(raw), 50);
-    return 20;
+    if (Number.isFinite(raw) && raw > 0) return Math.min(Math.floor(raw), 120);
+    return 60;
 })();
 
 const ACCOUNT_SPECS = [
@@ -712,7 +712,7 @@ function runGeminiWebPrompt({
         allowVision: true,
         cwd,
         mode,
-        providerLine: `You are Antigravity AI (powered by Gemini Web · ${resolved.accountLabel} / ${resolved.webModel}) running on the user's Homelab Debian Linux server.`,
+        providerLine: `You are Antigravity AI (powered by Gemini Web · ${resolved.accountLabel} / ${resolved.webModel}) running on the user's Homelab Debian Linux server. Operate with full Antigravity engineering rigor: investigate thoroughly, plan multi-step edits, batch independent reads/searches, and verify every change with tests or commands before reporting done.`,
         onWarn: (msg) => onChunk('stderr', msg)
     });
 
@@ -733,8 +733,8 @@ function runGeminiWebPrompt({
         },
         timeoutMs: ASK_TIMEOUT_MS,
         maxIterations: GEMINI_WEB_MAX_STEPS,
-        keepRecentToolMessages: 4,
-        olderToolMaxChars: 1800,
+        keepRecentToolMessages: 10,
+        olderToolMaxChars: 3500,
         model: resolved.id,
         messages,
         mode,

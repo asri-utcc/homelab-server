@@ -83,8 +83,11 @@ import {
   DuoTalkProps,
   DuoTalkShowcase,
 } from './projects/duo-talk/DuoTalkShowcase';
+import { SilhouettePlant, DEFAULT_PLANT_PROPS, type SilhouettePlantProps } from './projects/silhouette-plant/SilhouettePlant';
+import { DioramaGiza, DEFAULT_GIZA_PROPS, type GizaProps } from './projects/diorama-giza/DioramaGiza';
 import { Manners, DEFAULT_MANNERS_PROPS, type MannersProps } from './projects/silhouette-manners/Manners';
 import { ParableEase, DEFAULT_PARABLE_EASE_PROPS, type ParableEaseProps } from './projects/parable-ease/ParableEase';
+import { ParablePackets, DEFAULT_PARABLE_PACKETS_PROPS, type ParablePacketsProps } from './projects/parable-packets/ParablePackets';
 import { ParableRest, DEFAULT_PARABLE_REST_PROPS, type ParableRestProps } from './projects/parable-rest/ParableRest';
 import { SilhouetteGaitLab } from './projects/silhouette-thorn/GaitLab';
 import {
@@ -465,6 +468,51 @@ export const RemotionRoot: React.FC = () => {
         defaultProps={DEFAULT_PARABLE_EASE_PROPS as Partial<ParableEaseProps> & Record<string, unknown>}
         calculateMetadata={({ props }: { props: Partial<ParableEaseProps> & Record<string, unknown> }) => ({
           durationInFrames: Math.max(90, props.totalFrames || DEFAULT_PARABLE_EASE_PROPS.totalFrames),
+          fps: props.fps || 30,
+          width: 1080,
+          height: 1920,
+        })}
+      />
+      <Composition
+        id="SilhouettePlant"
+        component={SilhouettePlant as React.ComponentType<Partial<SilhouettePlantProps> & Record<string, unknown>>}
+        durationInFrames={DEFAULT_PLANT_PROPS.totalFrames}
+        fps={30}
+        width={1080}
+        height={1920}
+        defaultProps={DEFAULT_PLANT_PROPS as Partial<SilhouettePlantProps> & Record<string, unknown>}
+        calculateMetadata={({ props }: { props: Partial<SilhouettePlantProps> & Record<string, unknown> }) => ({
+          durationInFrames: Math.max(90, props.totalFrames || DEFAULT_PLANT_PROPS.totalFrames),
+          fps: props.fps || 30,
+          width: 1080,
+          height: 1920,
+        })}
+      />
+      <Composition
+        id="DioramaGiza"
+        component={DioramaGiza as React.ComponentType<Partial<GizaProps> & Record<string, unknown>>}
+        durationInFrames={DEFAULT_GIZA_PROPS.totalFrames}
+        fps={30}
+        width={1080}
+        height={1920}
+        defaultProps={DEFAULT_GIZA_PROPS as Partial<GizaProps> & Record<string, unknown>}
+        calculateMetadata={({ props }: { props: Partial<GizaProps> & Record<string, unknown> }) => ({
+          durationInFrames: Math.max(90, props.totalFrames || DEFAULT_GIZA_PROPS.totalFrames),
+          fps: props.fps || 30,
+          width: 1080,
+          height: 1920,
+        })}
+      />
+      <Composition
+        id="ParablePackets"
+        component={ParablePackets as React.ComponentType<Partial<ParablePacketsProps> & Record<string, unknown>>}
+        durationInFrames={DEFAULT_PARABLE_PACKETS_PROPS.totalFrames}
+        fps={30}
+        width={1080}
+        height={1920}
+        defaultProps={DEFAULT_PARABLE_PACKETS_PROPS as Partial<ParablePacketsProps> & Record<string, unknown>}
+        calculateMetadata={({ props }: { props: Partial<ParablePacketsProps> & Record<string, unknown> }) => ({
+          durationInFrames: Math.max(90, props.totalFrames || DEFAULT_PARABLE_PACKETS_PROPS.totalFrames),
           fps: props.fps || 30,
           width: 1080,
           height: 1920,

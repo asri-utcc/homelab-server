@@ -19,6 +19,7 @@ import html
 import json
 import os
 from pathlib import Path
+import random
 import re
 import subprocess
 import time
@@ -94,20 +95,25 @@ HEALTH_DISCLAIMER = (
 STYLE_POOLS: dict[str, list[str]] = {
     "tech": [
         "look-3", "look-5", "look-8", "look-9", "look-21",
-        "look-29", "look-33", "look-34", "look-38", "look-1",
+        "look-29", "look-33", "look-34", "look-38", "look-1", "look-47",
     ],
     "health": [
         "look-5", "look-8", "look-23", "look-26", "look-31",
-        "look-33", "look-36", "look-37", "look-1", "look-21",
+        "look-33", "look-36", "look-37", "look-1", "look-21", "look-47",
     ],
     "history": [
         "look-4", "look-6", "look-28", "look-30", "look-31",
-        "look-36", "look-43", "look-44", "look-1", "look-3",
+        "look-36", "look-43", "look-44", "look-1", "look-3", "look-47",
     ],
     "islamic": [
         "sacred-night", "sacred-dawn", "sacred-sunset",
     ],
 }
+
+# สไตล์ที่ผู้ใช้ชอบ (2026-12-11): น้ำหนักสุ่มสูงกว่า. look-48/49 เป็น bespoke โรงงานเรนเดอร์เองไม่ได้
+# จึงไม่อยู่ใน STYLE_POOLS — ทำเป็นคลิปโบนัสทำมือแทน (ดู skills/motion-video-studio/references)
+FAVOURITE_STYLE_WEIGHTS: dict[str, float] = {"look-47": 3.0}
+STYLE_RECENT_DAYS = 6  # ห้ามซ้ำสไตล์ที่ใช้ไปแล้วภายใน N วันล่าสุด (ทุกสล็อตรวม)
 
 SLOT_DEFAULTS: dict[str, dict[str, Any]] = {
     "tech": {
@@ -1019,15 +1025,42 @@ def load_strategy_for_slot(slot: str) -> dict[str, Any]:
     }
 
 
+def _recent_style_usage(target_date: date, slot: str) -> tuple[set[str], dict[str, str]]:
+    """คืน (สไตล์ที่ใช้ภายใน STYLE_RECENT_DAYS วัน + วันนี้ทุกสล็อต, วันที่ใช้ล่าสุดของแต่ละสไตล์).
+    ไม่นับรายการของ (วันนี้, สล็อตนี้) เอง เพื่อให้รันซ้ำวันเดิมได้สไตล์เดิม"""
+    data = read_json_safe(HISTORY_PATH)
+    items = data.get("items") if isinstance(data, dict) else None
+    recent: set[str] = set()
+    last_used: dict[str, str] = {}
+    today = target_date.isoformat()
+    cutoff = (target_date - timedelta(days=STYLE_RECENT_DAYS)).isoformat()
+    for it in items if isinstance(items, list) else []:
+        if not isinstance(it, dict):
+            continue
+        d, sid = str(it.get("date") or ""), str(it.get("styleId") or "")
+        if not sid or not d or d > today or (d == today and it.get("slot") == slot):
+            continue
+        last_used[sid] = max(last_used.get(sid, ""), d)
+        if d >= cutoff:
+            recent.add(sid)
+    return recent, last_used
+
+
 def pick_style_for_slot(
     slot: str,
     target_date: date,
     preferred_styles: list[str] | None = None,
 ) -> str:
+    """สุ่มสไตล์แบบถ่วงน้ำหนัก (ชอบ look-47) ไม่ซ้ำกับที่ใช้ใน STYLE_RECENT_DAYS วัน/วันนี้ทุกสล็อต.
+    seed ตาม (วันที่, สล็อต) → รันซ้ำวันเดิมได้ผลเดิม"""
     pool = preferred_styles if preferred_styles and len(preferred_styles) >= (1 if slot == "islamic" else 3) else STYLE_POOLS[slot]
-    offsets = {"tech": 0, "health": 3, "history": 5, "islamic": 0}
-    offset = offsets.get(slot, 0)
-    return pool[(target_date.toordinal() + offset) % len(pool)]
+    recent, last_used = _recent_style_usage(target_date, slot)
+    fresh = [st for st in pool if st not in recent]
+    if not fresh:  # สไตล์น้อยกว่าหน้าต่างกันซ้ำ (เช่น islamic มี 3) → เลือกที่ไม่ได้ใช้นานที่สุด
+        oldest = min(last_used.get(st, "") for st in pool)
+        fresh = [st for st in pool if last_used.get(st, "") == oldest]
+    rng = random.Random(f"{target_date.isoformat()}:{slot}")
+    return rng.choices(fresh, weights=[FAVOURITE_STYLE_WEIGHTS.get(st, 1.0) for st in fresh], k=1)[0]
 
 
 def atomic_write_json(path: Path, data: Any) -> None:

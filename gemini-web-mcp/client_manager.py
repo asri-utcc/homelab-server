@@ -20,7 +20,8 @@ from loguru import logger
 from accounts import AccountConfig, list_accounts, resolve_account
 
 DEFAULT_INIT_TIMEOUT = float(os.environ.get("GEMINI_WEB_INIT_TIMEOUT", "30"))
-DEFAULT_REQUEST_TIMEOUT = float(os.environ.get("GEMINI_WEB_REQUEST_TIMEOUT", "165"))
+DEFAULT_REQUEST_TIMEOUT = float(os.environ.get("GEMINI_WEB_REQUEST_TIMEOUT", "110"))
+IDLE_CLIENT_RELOAD_SEC = float(os.environ.get("GEMINI_WEB_IDLE_RELOAD_SEC", "900"))
 AUTO_REFRESH_COOLDOWN_SEC = float(os.environ.get("GEMINI_WEB_REFRESH_COOLDOWN", "180"))
 AUTO_REFRESH_ENABLED = os.environ.get("GEMINI_WEB_AUTO_REFRESH_COOKIES", "1").lower() not in ("0", "false", "no")
 
@@ -227,6 +228,7 @@ class _AccountSlot:
         self._loaded_auth_fp: tuple[float | None, int | None, Any] | None = None
         self._chats: dict[str, ManagedChat] = {}
         self._last_auto_refresh_ts: float = 0.0
+        self._last_used_ts: float = 0.0
 
     async def _safe_close_client(self) -> None:
         if self._client is not None:
@@ -271,6 +273,7 @@ class _AccountSlot:
                         timeout=self.request_timeout,
                         auto_close=False,
                         auto_refresh=False,
+                        watchdog_timeout=45.0,
                         verbose=os.environ.get("GEMINI_WEB_VERBOSE", "").lower() in ("1", "true", "yes"),
                     ),
                     timeout=self.init_timeout,
@@ -292,8 +295,15 @@ class _AccountSlot:
 
     async def _ensure_client(self, force_reload: bool = False, allow_browser_refresh: bool = True) -> GeminiClient:
         auth_fp = _read_auth_fingerprint(self.auth_file)
+        idle_expired = (
+            self._client is not None
+            and IDLE_CLIENT_RELOAD_SEC > 0
+            and self._last_used_ts > 0
+            and (time.time() - self._last_used_ts) > IDLE_CLIENT_RELOAD_SEC
+        )
         needs_reload = (
             force_reload
+            or idle_expired
             or self._client is None
             or not getattr(self._client, "_running", False)
             or (auth_fp[0] is not None and self._loaded_auth_fp != auth_fp)
@@ -324,6 +334,7 @@ class _AccountSlot:
         self._client = client
         self._auth_meta = meta
         self._loaded_auth_fp = loaded_fp
+        self._last_used_ts = time.time()
         return client
 
     def _resolve_model(self, client: GeminiClient, model_name: str | None) -> Any:
@@ -431,10 +442,12 @@ class _AccountSlot:
         temporary: bool = False,
         extended_thinking: bool = False,
         files: list[str] | None = None,
+        request_timeout: float | None = None,
     ) -> dict[str, Any]:
         if not prompt or not prompt.strip():
             raise ValueError("prompt must not be empty")
 
+        effective_timeout = float(request_timeout) if request_timeout and request_timeout > 0 else self.request_timeout
         sid = session_id.strip()
         file_args = [str(f) for f in (files or []) if f]
         async with self._lock:
@@ -462,7 +475,7 @@ class _AccountSlot:
                                 temporary=temporary,
                                 extended_thinking=extended_thinking,
                             ),
-                            timeout=self.request_timeout,
+                            timeout=effective_timeout,
                         )
                         managed.last_used_at = time.time()
                         managed.turns += 1
@@ -475,9 +488,10 @@ class _AccountSlot:
                                 temporary=temporary,
                                 extended_thinking=extended_thinking,
                             ),
-                            timeout=self.request_timeout,
+                            timeout=effective_timeout,
                         )
 
+                    self._last_used_ts = time.time()
                     return {
                         "ok": True,
                         "account": self.account_id,
@@ -496,7 +510,7 @@ class _AccountSlot:
                     if isinstance(exc, (TimeoutError, asyncio.TimeoutError)):
                         await self._safe_close_client()
                         raise TimeoutError(
-                            f"Gemini Web [{self.account_id}] timed out after {int(self.request_timeout)}s waiting for response"
+                            f"Gemini Web [{self.account_id}] timed out after {int(effective_timeout)}s waiting for response"
                         ) from exc
                     if attempt == 0:
                         await self._safe_close_client()
@@ -695,6 +709,7 @@ class GeminiWebManager:
         extended_thinking: bool = False,
         account: str = "acc1",
         files: list[str] | None = None,
+        request_timeout: float | None = None,
     ) -> dict[str, Any]:
         slot = self._resolve_slot(account)
         return await slot.ask(
@@ -704,6 +719,7 @@ class GeminiWebManager:
             temporary=temporary,
             extended_thinking=extended_thinking,
             files=files,
+            request_timeout=request_timeout,
         )
 
     async def reset_chat(

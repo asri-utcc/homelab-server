@@ -2,9 +2,10 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const http = require('node:http');
 
 const geminiWebAgent = require('../gemini-web-agent');
-const { compactMessagesForTurn } = require('../openai-agent-tools');
+const { compactMessagesForTurn, runOpenAIAgentLoop } = require('../openai-agent-tools');
 
 test('gemini-web-agent defaults to 60 max steps and 210s ask timeout', () => {
     assert.equal(geminiWebAgent.GEMINI_WEB_MAX_STEPS, 60);
@@ -41,4 +42,45 @@ test('compactMessagesForTurn compacts only older tool results beyond keepRecentT
     assert.equal(compacted[6].content, messages[6].content);
     assert.equal(compacted[7].content, messages[7].content);
     assert.equal(compacted[8].content, messages[8].content);
+});
+
+test('runOpenAIAgentLoop retries once when gemini-web returns a false tool-quota refusal in exec mode', async () => {
+    let calls = 0;
+    const server = http.createServer((req, res) => {
+        calls += 1;
+        res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+        if (calls === 1) {
+            res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: 'ขออภัยค่ะ ตอนนี้โควตาการเรียกใช้เครื่องมือ (Tool calls) ของรอบนี้หมดลงแล้ว' }, finish_reason: null }] })}\n\n`);
+            res.write(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }] })}\n\n`);
+        } else {
+            res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: 'ตรวจสอบเรียบร้อยแล้วค่ะ' }, finish_reason: null }] })}\n\n`);
+            res.write(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }] })}\n\n`);
+        }
+        res.write('data: [DONE]\n\n');
+        res.end();
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const port = server.address().port;
+
+    try {
+        const job = { id: 'j1', status: 'running', output: '' };
+        const result = await new Promise((resolve) => {
+            runOpenAIAgentLoop({
+                job,
+                engine: 'gemini-web',
+                engineLabel: 'Gemini Web #1',
+                url: `http://127.0.0.1:${port}/v1/chat/completions`,
+                model: 'gemini-web-hydrogen',
+                messages: [{ role: 'user', content: 'เช็ค ddpm' }],
+                mode: 'exec',
+                cwd: '/tmp',
+                onDone: (code, err) => resolve({ code, err })
+            });
+        });
+        assert.equal(result.code, 0);
+        assert.equal(calls, 2);
+        assert.match(job.output, /ตรวจสอบเรียบร้อยแล้วค่ะ/);
+    } finally {
+        server.close();
+    }
 });

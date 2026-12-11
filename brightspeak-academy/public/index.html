@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>BrightSpeak Oxford VIP Academy — 1-on-1 Live AI English Studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css?v=2" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Loading Screen -->
+    <div id="view-loading" class="view center-screen">
+      <div class="vip-loader">
+        <div class="crown-bounce">👑</div>
+        <h1>BrightSpeak VIP Academy</h1>
+        <p>Connecting to Oxford Live Studio...</p>
+      </div>
+    </div>
+
+    <!-- 1. AUTH / FAMILY KIOSK GATE -->
+    <section id="view-gate" class="view hidden">
+      <div class="gate-wrap">
+        <div class="gate-brand">
+          <div class="brand-seal">👑</div>
+          <div>
+            <div class="brand-kicker">OXFORD INTERNATIONAL KIDS PROGRAM</div>
+            <h1>BrightSpeak VIP Academy</h1>
+            <p class="brand-sub">Live 1-on-1 English Video Studio · Ages 5–10 · Full Immersion</p>
+          </div>
+        </div>
+
+        <div class="gate-tabs">
+          <button class="gate-tab active" data-gate="student">🧒 นักเรียนเข้าเรียน (Student)</button>
+          <button class="gate-tab" data-gate="parent">👨‍👩‍👧‍👦 ผู้ปกครอง / แอดมิน (Parent Login)</button>
+          <button class="gate-tab" data-gate="register">✨ สมัครบ้านญาติใหม่ (New Family)</button>
+        </div>
+
+        <!-- Student Kiosk Entry -->
+        <div id="gate-student" class="gate-panel card">
+          <div id="family-code-step">
+            <h2>🔑 รหัสบ้านนักเรียน (Family VIP Pass)</h2>
+            <p class="muted">ใส่รหัสครอบครัวของคุณเพื่อเลือกโปรไฟล์น้องๆ (บ้านหลักใช้ <code>VIP-HOME01</code>)</p>
+            <div class="row gap-sm">
+              <input id="input-family-code" type="text" placeholder="เช่น VIP-HOME01" value="VIP-HOME01" autocomplete="off" data-lpignore="true" class="inp inp-lg" />
+              <button id="btn-load-family" class="btn btn-gold">เปิดล็อบบี้บ้าน</button>
+            </div>
+          </div>
+
+          <div id="student-picker-step" class="hidden">
+            <div class="row between center mb-sm">
+              <div>
+                <div class="vip-badge" id="picked-family-badge">VIP PASS</div>
+                <h2 id="picked-family-name">Family</h2>
+              </div>
+              <button id="btn-change-family" class="btn btn-ghost btn-sm">เปลี่ยนรหัสบ้าน</button>
+            </div>
+            <p class="muted mb-md">แตะที่ตัวการ์ตูนของตัวเองเพื่อเข้าห้องเรียน VIP ค่ะ!</p>
+            <div id="student-avatar-grid" class="avatar-grid"></div>
+          </div>
+
+          <div id="student-pin-step" class="hidden">
+            <div class="row between center mb-sm">
+              <h2 id="pin-student-title">🔐 ใส่รหัสลับ 4 หลัก</h2>
+              <button id="btn-back-avatars" class="btn btn-ghost btn-sm">← กลับไปเลือกคนอื่น</button>
+            </div>
+            <div class="pin-dots" id="pin-dots"><span></span><span></span><span></span><span></span></div>
+            <div class="pin-pad" id="pin-pad">
+              <button data-digit="1">1</button><button data-digit="2">2</button><button data-digit="3">3</button>
+              <button data-digit="4">4</button><button data-digit="5">5</button><button data-digit="6">6</button>
+              <button data-digit="7">7</button><button data-digit="8">8</button><button data-digit="9">9</button>
+              <button data-action="clear">ล้าง</button><button data-digit="0">0</button><button data-action="back">⌫</button>
+            </div>
+            <div id="pin-error" class="err-msg"></div>
+          </div>
+        </div>
+
+        <!-- Parent / Super Admin Login -->
+        <div id="gate-parent" class="gate-panel card hidden">
+          <h2>🔐 เข้าสู่ระบบผู้ปกครอง / Super Admin</h2>
+          <p class="muted">จัดการลูกๆ, จองตารางเรียน/Auto-Schedule, ดูคลิป Special Moments และตั้งค่าระบบ</p>
+          <form id="form-parent-login" class="stack gap-sm" autocomplete="off">
+            <label class="lbl">อีเมล (Email)
+              <input id="login-email" type="email" placeholder="parent@example.com" autocomplete="off" data-lpignore="true" required class="inp" />
+            </label>
+            <label class="lbl">รหัสผ่าน / PIN (Password)
+              <input id="login-password" type="password" placeholder="••••" autocomplete="new-password" data-lpignore="true" required class="inp" />
+            </label>
+            <button type="submit" class="btn btn-primary btn-lg">เข้าสู่ระบบ</button>
+            <div id="login-error" class="err-msg"></div>
+          </form>
+        </div>
+
+        <!-- Register Relative Parent -->
+        <div id="gate-register" class="gate-panel card hidden">
+          <h2>✨ ลงทะเบียนครอบครัวญาติใหม่</h2>
+          <p class="muted">สร้างบัญชีผู้ปกครองแยกส่วนตัว (รอ Super Admin กดอนุมัติเพื่อเปิดใช้งานค่ะ)</p>
+          <form id="form-register-parent" class="stack gap-sm" autocomplete="off">
+            <label class="lbl">ชื่อครอบครัว (เช่น บ้านน้าเมย์)
+              <input id="reg-family" type="text" placeholder="บ้านน้า..." autocomplete="off" data-lpignore="true" required class="inp" />
+            </label>
+            <label class="lbl">ชื่อผู้ปกครอง
+              <input id="reg-name" type="text" placeholder="คุณแม่..." autocomplete="off" data-lpignore="true" required class="inp" />
+            </label>
+            <label class="lbl">อีเมลสำหรับเข้าสู่ระบบ
+              <input id="reg-email" type="email" placeholder="name@example.com" autocomplete="off" data-lpignore="true" required class="inp" />
+            </label>
+            <label class="lbl">ตั้งรหัสผ่าน (อย่างน้อย 4 ตัวอักษร)
+              <input id="reg-pass" type="password" placeholder="••••••" autocomplete="new-password" data-lpignore="true" required class="inp" />
+            </label>
+            <button type="submit" class="btn btn-gold btn-lg">ส่งคำขอเปิดบัญชีครอบครัว</button>
+            <div id="reg-msg" class="info-msg"></div>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. STUDENT VIP LOBBY -->
+    <section id="view-student-lobby" class="view hidden">
+      <header class="top-bar">
+        <div class="row center gap-sm">
+          <div class="logo-pill">👑 BRIGHTSPEAK VIP</div>
+          <span class="paid-stamp">✓ ANNUAL PASS PAID</span>
+        </div>
+        <div class="row center gap-sm">
+          <div class="stat-pill">⭐ <b id="stu-stars">0</b></div>
+          <div class="stat-pill">🔥 <b id="stu-streak">0</b>d</div>
+          <div class="stat-pill">🎓 Lv.<b id="stu-level">1</b></div>
+          <button id="btn-stu-logout" class="btn btn-ghost btn-sm">ออกจากระบบ</button>
+        </div>
+      </header>
+
+      <main class="lobby-grid">
+        <!-- Left Hero: VIP Pass + Next Booked Class -->
+        <div class="stack gap-md">
+          <div class="vip-pass-card">
+            <div class="row between center">
+              <div>
+                <div class="vip-kicker" id="stu-plan-label">VIP 1-ON-1 INTERNATIONAL PASS</div>
+                <h2 id="stu-welcome">Welcome back!</h2>
+                <p id="stu-placement-note" class="vip-sub"></p>
+              </div>
+              <div class="big-avatar" id="stu-avatar">🦁</div>
+            </div>
+            <div id="stu-quota-banner" class="quota-banner"></div>
+          </div>
+
+          <!-- Next / Active Class Card -->
+          <div class="card hero-class-card" id="next-class-box">
+            <h3>📞 คลาสเรียนถัดไปของคุณ (Your Next VIP Class)</h3>
+            <div id="next-class-content"></div>
+          </div>
+
+          <!-- Upcoming & History Bookings -->
+          <div class="card">
+            <div class="row between center mb-sm">
+              <h3>📅 ตารางเรียนทั้งหมด (My Schedule)</h3>
+              <button id="btn-refresh-stu" class="btn btn-ghost btn-sm">🔄 รีเฟรช</button>
+            </div>
+            <div id="stu-bookings-list" class="stack gap-xs"></div>
+          </div>
+        </div>
+
+        <!-- Right: Book a Class / Auto-Schedule / Meet the 5 Teachers -->
+        <div class="stack gap-md">
+          <div class="card">
+            <h3>🗓️ จองเวลาเรียนล่วงหน้า (Book Your Class)</h3>
+            <p class="muted text-sm mb-sm">จองเวลา+เลือกครูพร้อมกันได้ (เลือกครูก่อนเรียน ≥ 1 ชม.) หรือจองเฉพาะเวลาแล้วสุ่มครูอัตโนมัติค่ะ</p>
+            <div class="stack gap-sm">
+              <div class="grid-2 gap-sm">
+                <label class="lbl">วันและเวลาเรียน
+                  <input id="stu-book-dt" type="datetime-local" class="inp" />
+                </label>
+                <label class="lbl">ระยะเวลาคาบ
+                  <select id="stu-book-dur" class="inp">
+                    <option value="10">10 นาที (Quick Fun)</option>
+                    <option value="15" selected>15 นาที (Standard VIP)</option>
+                    <option value="20">20 นาที (Super Mastery)</option>
+                  </select>
+                </label>
+              </div>
+              <label class="lbl">เลือกคุณครู (ไม่เลือก = สุ่มอัตโนมัติก่อนเรียน 1 ชม.)
+                <select id="stu-book-teacher" class="inp">
+                  <option value="">🎲 สุ่มคุณครูอัตโนมัติ (Random Surprise Teacher)</option>
+                </select>
+              </label>
+              <div class="row gap-sm">
+                <button id="btn-stu-book" class="btn btn-gold flex-1">📌 ยืนยันจองคลาสเรียน</button>
+                <button id="btn-stu-autosched" class="btn btn-secondary">✨ ให้ระบบจัดตารางทั้งเดือน</button>
+              </div>
+              <div id="stu-book-msg" class="info-msg"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>👩‍🏫 คุณครู VIP ทั้ง 5 ท่าน (5 Unique Teachers & Outfits)</h3>
+            <p class="muted text-sm mb-sm">คุณครูแต่ละคนแยกตัวตนกันชัดเจน จำเรื่องที่คุยกับคุณได้ และเปลี่ยนชุดใหม่ทุกคาบ!</p>
+            <div id="stu-teachers-roster" class="teacher-cards"></div>
+          </div>
+        </div>
+      </main>
+    </section>
+
+    <!-- 3. LIVE 1-ON-1 CLASSROOM (Landscape iPad Primary + Portrait Mobile Fallback) -->
+    <section id="view-classroom" class="view hidden classroom-view">
+      <header class="cls-bar">
+        <div class="row center gap-sm">
+          <span class="live-dot">● LIVE</span>
+          <b id="cls-title">BrightSpeak VIP Studio</b>
+          <span class="cls-pill" id="cls-step-pill">Step 1/3</span>
+          <span class="cls-pill gold">⭐ <b id="cls-stars">0</b></span>
+          <span class="cls-pill" id="cls-timer">15:00</span>
+        </div>
+        <div class="row center gap-xs">
+          <span id="cls-latency-hud" class="hud-pill" title="Live Engine Latency & Mode">⚡ Ready</span>
+          <button id="btn-cls-enlarge" class="btn btn-ghost btn-sm">🔍 ขยายจอครู</button>
+          <button id="btn-cls-moment" class="btn btn-ghost btn-sm" title="Capture 15s Special Moment Clip">🎬 บันทึกโมเมนต์</button>
+          <button id="btn-cls-end" class="btn btn-danger btn-sm">จบคาบเรียน</button>
+        </div>
+      </header>
+
+      <div id="cls-stage" class="cls-stage">
+        <!-- LEFT / BOTTOM: Interactive 10-Game Board -->
+        <div class="board-pane">
+          <div class="board-top">
+            <div class="row center gap-xs">
+              <span id="board-game-emoji" class="board-emoji">🦁</span>
+              <div>
+                <div id="board-game-name" class="board-title">Loading Game...</div>
+                <div id="board-game-prompt" class="board-sub">Listen to your teacher!</div>
+              </div>
+            </div>
+            <div class="row gap-xs" id="board-step-tabs"></div>
+          </div>
+
+          <div id="game-canvas" class="game-canvas"></div>
+
+          <div class="board-footer">
+            <div id="cls-adaptive-badge" class="adaptive-pill">🎯 Level 1 · Adaptive</div>
+            <div class="row gap-xs">
+              <button id="btn-repeat-teacher" class="btn btn-ghost btn-sm">🔊 พูดช้าๆ อีกครั้ง</button>
+              <button id="btn-next-step" class="btn btn-gold btn-sm">กิจกรรมถัดไป →</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- RIGHT / TOP: LARGE Live Teacher Video Call + Child PiP Camera -->
+        <div class="teacher-pane" id="teacher-pane">
+          <div id="teacher-scene-bg" class="teacher-video-box">
+            <!-- Simli WebRTC video element (used when avatarProvider === 'simli') -->
+            <video id="simli-video" autoplay playsinline class="simli-video hidden"></video>
+            <audio id="simli-audio" autoplay></audio>
+
+            <!-- Smart 2D Photorealistic Teacher Layer (5 teachers x 3 outfits x 8 scenes!) -->
+            <div id="smart-2d-stage" class="smart-2d-stage">
+              <img id="teacher-portrait-img" class="teacher-portrait" alt="VIP Teacher" />
+              <div id="teacher-mouth-glow" class="mouth-glow"></div>
+              <div id="teacher-sticker" class="teacher-sticker hidden">🌟</div>
+            </div>
+
+            <!-- Teacher Nameplate & Live Badges -->
+            <div class="teacher-overlay-top">
+              <div class="teacher-nameplate">
+                <b id="cls-teacher-name">Teacher Maya</b>
+                <span id="cls-outfit-badge">Sky Blue Polo</span>
+              </div>
+              <div class="engine-badge" id="cls-engine-badge">Gateway Hydrogen</div>
+            </div>
+
+            <!-- Live Subtitle Bubble -->
+            <div class="teacher-speech-bubble" id="cls-speech-bubble">
+              <div id="cls-speech-text">Connecting to your teacher...</div>
+            </div>
+
+            <!-- Child PiP Webcam (Local Mirror / Snapshot / 1fps Live Vision) -->
+            <div class="child-pip" id="child-pip">
+              <video id="child-webcam" autoplay playsinline muted></video>
+              <div class="pip-badge" id="pip-vision-badge">📷 Mirror</div>
+              <div class="pip-rec-dot hidden" id="pip-rec-dot">● REC</div>
+            </div>
+          </div>
+
+          <!-- Voice Controls & Quick Reply Fallback -->
+          <div class="voice-controls">
+            <button id="btn-mic-toggle" class="mic-btn">
+              <span class="mic-icon">🎤</span>
+              <span id="mic-status-text">Tap to Speak</span>
+            </button>
+            <div class="voice-wave" id="voice-wave">
+              <span></span><span></span><span></span><span></span><span></span>
+            </div>
+            <form id="form-quick-chat" class="quick-chat-form" autocomplete="off">
+              <input id="inp-quick-chat" type="text" placeholder="Type in English (or speak via mic)..." autocomplete="off" data-lpignore="true" class="inp inp-sm" />
+              <button type="submit" class="btn btn-primary btn-sm">Send</button>
+            </form>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. PARENT PORTAL (Multi-Tenant: Own Family) & SUPER ADMIN PORTAL -->
+    <section id="view-portal" class="view hidden">
+      <header class="top-bar">
+        <div class="row center gap-sm">
+          <div class="logo-pill">👑 BRIGHTSPEAK PORTAL</div>
+          <span id="portal-role-badge" class="paid-stamp">PARENT</span>
+          <span id="portal-family-code-pill" class="stat-pill"></span>
+        </div>
+        <div class="row center gap-sm">
+          <span id="portal-user-name" class="muted"></span>
+          <button id="btn-portal-logout" class="btn btn-ghost btn-sm">ออกจากระบบ</button>
+        </div>
+      </header>
+
+      <nav class="portal-nav" id="portal-nav">
+        <button class="pnav-btn active" data-tab="kids">👧 เด็กๆ & ความจำครู</button>
+        <button class="pnav-btn" data-tab="schedule">📅 ตารางเรียน & Auto-Schedule</button>
+        <button class="pnav-btn" data-tab="moments">🎬 คลิป Special Moments</button>
+        <button class="pnav-btn hidden" data-tab="admin" id="pnav-admin">⚙️ Super Admin · AI Engine & ญาติ</button>
+      </nav>
+
+      <main class="portal-body">
+        <!-- Tab: Kids & Per-Teacher Memories -->
+        <div id="ptab-kids" class="ptab">
+          <div id="portal-quota-alerts" class="stack gap-xs mb-md"></div>
+          <div class="grid-2 gap-md">
+            <div class="card">
+              <h3>👧 โปรไฟล์นักเรียนในครอบครัว</h3>
+              <div id="portal-students-list" class="stack gap-sm mt-sm"></div>
+            </div>
+            <div class="card">
+              <h3>➕ เพิ่มโปรไฟล์เด็กใหม่</h3>
+              <form id="form-add-student" class="stack gap-sm mt-sm" autocomplete="off">
+                <div class="grid-2 gap-sm">
+                  <label class="lbl">ชื่อเต็ม / ชื่อแสดง
+                    <input id="new-stu-name" type="text" placeholder="น้อง..." autocomplete="off" data-lpignore="true" required class="inp" />
+                  </label>
+                  <label class="lbl">ชื่อเล่นภาษาอังกฤษ (ให้ครูเรียก)
+                    <input id="new-stu-nick" type="text" placeholder="เช่น Leo, Mina" autocomplete="off" data-lpignore="true" required class="inp" />
+                  </label>
+                </div>
+                <div class="grid-3 gap-sm">
+                  <label class="lbl">อายุ (5–10)
+                    <input id="new-stu-age" type="number" min="4" max="14" value="7" class="inp" />
+                  </label>
+                  <label class="lbl">PIN 4 หลัก
+                    <input id="new-stu-pin" type="text" maxlength="4" value="1234" autocomplete="off" data-lpignore="true" class="inp" />
+                  </label>
+                  <label class="lbl">เป้าคาบ/เดือน
+                    <input id="new-stu-target" type="number" min="4" max="30" value="16" class="inp" />
+                  </label>
+                </div>
+                <div class="grid-2 gap-sm">
+                  <label class="lbl">ไอคอนการ์ตูน
+                    <select id="new-stu-emoji" class="inp">
+                      <option value="🦁">🦁 สิงโต</option><option value="🦄">🦄 ยูนิคอร์น</option>
+                      <option value="🦊">🦊 จิ้งจอก</option><option value="🐼">🐼 แพนด้า</option>
+                      <option value="🚀">🚀 นักบินอวกาศ</option><option value="🦕">🦕 ไดโนเสาร์</option>
+                      <option value="🐱">🐱 น้องแมว</option><option value="🐰">🐰 กระต่าย</option>
+                    </select>
+                  </label>
+                  <label class="lbl">เวลาเรียนสูงสุด/วัน (นาที)
+                    <input id="new-stu-cap" type="number" min="10" max="40" value="20" class="inp" />
+                  </label>
+                </div>
+                <div id="admin-family-select-wrap" class="hidden">
+                  <label class="lbl">สังกัดบ้าน (Super Admin)
+                    <select id="new-stu-family" class="inp"></select>
+                  </label>
+                </div>
+                <button type="submit" class="btn btn-gold">บันทึกโปรไฟล์น้อง</button>
+              </form>
+            </div>
+          </div>
+
+          <div class="card mt-md hidden" id="teacher-memory-panel">
+            <div class="row between center mb-sm">
+              <h3 id="mem-panel-title">🧠 ความจำแยกของครูแต่ละคน</h3>
+              <button id="btn-close-mem" class="btn btn-ghost btn-sm">ปิด</button>
+            </div>
+            <div id="mem-cards-grid" class="teacher-cards"></div>
+          </div>
+        </div>
+
+        <!-- Tab: Schedule, Parent Override & Auto-Schedule -->
+        <div id="ptab-schedule" class="ptab hidden">
+          <div class="grid-2 gap-md">
+            <div class="card">
+              <h3>📌 จองเวลาเรียนให้ลูก (ผู้ปกครองล็อกครูได้ตลอดเวลา)</h3>
+              <form id="form-parent-book" class="stack gap-sm mt-sm" autocomplete="off">
+                <label class="lbl">เลือกนักเรียน
+                  <select id="pbook-student" class="inp"></select>
+                </label>
+                <div class="grid-2 gap-sm">
+                  <label class="lbl">วันและเวลาเรียน
+                    <input id="pbook-dt" type="datetime-local" required class="inp" />
+                  </label>
+                  <label class="lbl">ระยะเวลาคาบ
+                    <select id="pbook-dur" class="inp">
+                      <option value="10">10 นาที</option><option value="15" selected>15 นาที</option><option value="20">20 นาที</option>
+                    </select>
+                  </label>
+                </div>
+                <label class="lbl">เลือกครู (หรือปล่อยสุ่มอัตโนมัติ)
+                  <select id="pbook-teacher" class="inp"><option value="">🎲 สุ่มครูอัตโนมัติ</option></select>
+                </label>
+                <button type="submit" class="btn btn-primary">จองคลาสเรียน</button>
+              </form>
+            </div>
+
+            <div class="card">
+              <h3>✨ Auto-Schedule จัดตารางเรียนทั้งเดือนอัตโนมัติ</h3>
+              <form id="form-parent-autosched" class="stack gap-sm mt-sm" autocomplete="off">
+                <label class="lbl">เลือกนักเรียน
+                  <select id="auto-student" class="inp"></select>
+                </label>
+                <label class="lbl">วันที่สะดวกเรียน (เลือกได้หลายวัน)</label>
+                <div class="day-chips" id="auto-days">
+                  <label><input type="checkbox" value="1" checked /> จันทร์</label>
+                  <label><input type="checkbox" value="2" /> อังคาร</label>
+                  <label><input type="checkbox" value="3" checked /> พุธ</label>
+                  <label><input type="checkbox" value="4" /> พฤหัส</label>
+                  <label><input type="checkbox" value="5" checked /> ศุกร์</label>
+                  <label><input type="checkbox" value="6" checked /> เสาร์</label>
+                  <label><input type="checkbox" value="0" /> อาทิตย์</label>
+                </div>
+                <div class="grid-3 gap-sm">
+                  <label class="lbl">เวลาเริ่ม (ชั่วโมง)
+                    <input id="auto-hour" type="number" min="7" max="21" value="17" class="inp" />
+                  </label>
+                  <label class="lbl">นาที
+                    <input id="auto-min" type="number" min="0" max="55" step="5" value="30" class="inp" />
+                  </label>
+                  <label class="lbl">เป้าคาบเดือนนี้
+                    <input id="auto-target" type="number" min="6" max="28" value="16" class="inp" />
+                  </label>
+                </div>
+                <button type="submit" class="btn btn-gold">✨ สร้างตารางเรียนอัตโนมัติให้ครบเป้า</button>
+              </form>
+            </div>
+          </div>
+
+          <div class="card mt-md">
+            <div class="row between center mb-sm">
+              <h3>📋 รายการจองทั้งหมด (พร้อมปุ่มลับ 🎟️ ปลดล็อกคลาสที่สาย/ขาดเรียน)</h3>
+              <button id="btn-reload-pbookings" class="btn btn-ghost btn-sm">🔄 รีเฟรช</button>
+            </div>
+            <div id="portal-bookings-list" class="stack gap-xs"></div>
+          </div>
+        </div>
+
+        <!-- Tab: Special Moments Video Clips -->
+        <div id="ptab-moments" class="ptab hidden">
+          <div class="card mb-md">
+            <div class="row between center">
+              <div>
+                <h3>🎬 คลิป Special Moments ของลูกๆ</h3>
+                <p class="muted text-sm">คลิปสั้น 15–25 วินาทีที่ระบบอัดให้อัตโนมัติตอนน้องแอบหลับ ทำหน้าฮา หรือทำภารกิจสำเร็จ (เก็บไว้ 30 วัน)</p>
+              </div>
+              <label class="switch-row">
+                <input id="toggle-family-moments" type="checkbox" checked />
+                <span>เปิดอัดคลิป Special Moments สำหรับบ้านนี้</span>
+              </label>
+            </div>
+          </div>
+          <div id="moments-grid" class="moments-grid"></div>
+        </div>
+
+        <!-- Tab: Super Admin (AI Engine Switcher, Benchmark, Relatives & Keys) -->
+        <div id="ptab-admin" class="ptab hidden">
+          <div class="grid-2 gap-md">
+            <!-- Pluggable AI Engine Control -->
+            <div class="card">
+              <h3>🎛️ เครื่องยนต์ AI, เสียง, กล้อง และหน้าครู (สลับเทสต์ได้ทันที)</h3>
+              <form id="form-admin-settings" class="stack gap-sm mt-sm" autocomplete="off">
+                <div class="grid-2 gap-sm">
+                  <label class="lbl">สมอง AI (Brain Engine)
+                    <select id="adm-engine-mode" class="inp">
+                      <option value="gateway-hydrogen">โหมด 1: Homelab Gateway (gemini-hydrogen · 0 ฿)</option>
+                      <option value="gemini-direct">โหมด 2: Direct Gemini 2.5 Flash (+ Snapshot Vision)</option>
+                      <option value="gemini-live">โหมด 3: Direct Gemini Live API (เรียลไทม์ + กล้อง 1fps)</option>
+                    </select>
+                  </label>
+                  <label class="lbl">เสียงครู (TTS Provider)
+                    <select id="adm-tts-provider" class="inp">
+                      <option value="edge-tts">Edge-TTS (ฟรี · แยกเสียงตามเพศและวัย)</option>
+                      <option value="gemini-tts">Gemini TTS (ใช้คีย์ TTS ของบังยี)</option>
+                      <option value="browser">Browser Speech (0ms สำรอง)</option>
+                    </select>
+                  </label>
+                </div>
+                <div class="grid-2 gap-sm">
+                  <label class="lbl">หน้าครูวิดีโอคอล (Avatar)
+                    <select id="adm-avatar-provider" class="inp">
+                      <option value="smart-2d">Smart 2D Portrait (ฟรี · ครบ 15 ชุด × 8 ฉาก)</option>
+                      <option value="simli">Simli Real-time WebRTC Lip-Sync</option>
+                      <option value="heygen-slot">HeyGen LiveAvatar (ช่องอัปเกรด)</option>
+                    </select>
+                  </label>
+                  <label class="lbl">กล้องหน้าเด็ก (Child Camera)
+                    <select id="adm-camera-mode" class="inp">
+                      <option value="full-1fps">Full Video 1 fps (ใช้กับ Gemini Live)</option>
+                      <option value="snapshot">Snapshot Vision ทุก 8 วิ (ประหยัด)</option>
+                      <option value="local">Local Mirror Only (0 ฿ / ส่วนตัวสูงสุด)</option>
+                    </select>
+                  </label>
+                </div>
+                <div class="grid-3 gap-sm">
+                  <label class="lbl">สายได้ไม่เกิน (นาที)
+                    <input id="adm-grace-min" type="number" min="1" max="30" value="10" class="inp" />
+                  </label>
+                  <label class="lbl">เพดานงบเดือน (บาท)
+                    <input id="adm-budget-cap" type="number" min="0" step="100" value="2000" class="inp" />
+                  </label>
+                  <label class="lbl">เป้าคาบเริ่มต้น/เดือน
+                    <input id="adm-monthly-target" type="number" min="4" max="30" value="16" class="inp" />
+                  </label>
+                </div>
+                <div class="grid-2 gap-sm">
+                  <label class="lbl">Simli API Key <span id="adm-simli-status" class="muted"></span>
+                    <input id="adm-simli-key" type="password" placeholder="เว้นว่างถ้าไม่เปลี่ยน" autocomplete="new-password" data-lpignore="true" class="inp" />
+                  </label>
+                  <label class="lbl">Gemini API Key Override <span id="adm-gemini-status" class="muted"></span>
+                    <input id="adm-gemini-key" type="password" placeholder="ดึงจาก .tts.env อัตโนมัติ" autocomplete="new-password" data-lpignore="true" class="inp" />
+                  </label>
+                </div>
+                <label class="switch-row">
+                  <input id="adm-auto-fallback" type="checkbox" checked />
+                  <span>สลับไปโหมดฟรี (Gateway Hydrogen + Edge-TTS) อัตโนมัติเมื่อชนเพดานงบเดือน</span>
+                </label>
+                <div class="row gap-sm">
+                  <button type="submit" class="btn btn-gold flex-1">💾 บันทึกการตั้งค่าเครื่องยนต์</button>
+                  <button type="button" id="btn-notify-quota" class="btn btn-secondary">📲 ส่งเตือนเป้าเดือนเข้า Telegram</button>
+                </div>
+              </form>
+            </div>
+
+            <!-- Live Latency & Cost Benchmark -->
+            <div class="card">
+              <div class="row between center">
+                <h3>⚡ วัดดีเลย์ & ต้นทุนจริง (Live Benchmark)</h3>
+                <button id="btn-run-benchmark" class="btn btn-primary btn-sm">▶ ทดสอบเทียบความเร็วตอนนี้</button>
+              </div>
+              <p class="muted text-sm mt-xs">ยอดใช้จ่ายเดือนนี้: <b id="adm-month-cost">฿0.00</b></p>
+              <div id="adm-benchmark-results" class="stack gap-xs mt-sm"></div>
+            </div>
+          </div>
+
+          <!-- Multi-Tenant Families & Parent Accounts -->
+          <div class="grid-2 gap-md mt-md">
+            <div class="card">
+              <h3>🏠 ครอบครัว & บัญชีผู้ปกครองทั้งหมด (Multi-Tenant)</h3>
+              <div id="adm-families-list" class="stack gap-sm mt-sm"></div>
+            </div>
+            <div class="card">
+              <h3>➕ สร้างบ้านญาติ + บัญชีผู้ปกครอง (เปิดใช้ทันที)</h3>
+              <form id="form-admin-create-family" class="stack gap-sm mt-sm" autocomplete="off">
+                <label class="lbl">ชื่อบ้านญาติ
+                  <input id="adm-fam-name" type="text" placeholder="เช่น บ้านพี่นัท" autocomplete="off" data-lpignore="true" required class="inp" />
+                </label>
+                <label class="lbl">ชื่อผู้ปกครอง
+                  <input id="adm-par-name" type="text" placeholder="คุณพ่อ/คุณแม่..." autocomplete="off" data-lpignore="true" required class="inp" />
+                </label>
+                <label class="lbl">อีเมลผู้ปกครอง
+                  <input id="adm-par-email" type="email" placeholder="parent@example.com" autocomplete="off" data-lpignore="true" required class="inp" />
+                </label>
+                <label class="lbl">รหัสผ่านเริ่มต้น
+                  <input id="adm-par-pass" type="password" placeholder="••••••" autocomplete="new-password" data-lpignore="true" required class="inp" />
+                </label>
+                <button type="submit" class="btn btn-gold">สร้างบ้านญาติ & เปิดบัญชีทันที</button>
+              </form>
+            </div>
+          </div>
+        </div>
+      </main>
+    </section>
+  </div>
+
+  <!-- Toast & Confetti Layer -->
+  <div id="toast-root" class="toast-root"></div>
+  <div id="confetti-root" class="confetti-root"></div>
+
+  <script src="games-ui.js?v=2"></script>
+  <script src="classroom.js?v=2"></script>
+  <script src="app.js?v=2"></script>
+</body>
+</html>

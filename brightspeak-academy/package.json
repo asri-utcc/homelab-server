@@ -1,0 +1,13 @@
+{
+  "name": "brightspeak-academy",
+  "version": "1.0.0",
+  "description": "BrightSpeak VIP Academy — Multi-Tenant Real-Time AI English Tutor for Kids (5-10 yrs)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --disable-warning=ExperimentalWarning --test test/brightspeak.test.js"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

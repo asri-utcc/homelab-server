@@ -1,0 +1,1044 @@
+'use strict';
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const env = require('./lib/env');
+const dbMod = require('./lib/db');
+const auth = require('./lib/auth');
+const { TEACHERS, SCENES, getTeacher, getOutfit, getScene } = require('./lib/teachers');
+const { GAME_MODES } = require('./lib/games');
+const memory = require('./lib/memory');
+const bookingMod = require('./lib/booking');
+const momentsMod = require('./lib/moments');
+const aiEngine = require('./lib/ai-engine');
+
+const PUBLIC_DIR = path.join(env.APP_DIR, 'public');
+const MAX_JSON_BODY = 12 * 1024 * 1024;   // 12 MB (for camera snapshots or base64 uploads)
+const MAX_VIDEO_BODY = 25 * 1024 * 1024;  // 25 MB (for 15-25s Special Moment clips)
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.webm': 'video/webm',
+  '.mp4': 'video/mp4'
+};
+
+function sendJson(res, status, data, headers = {}) {
+  if (res.headersSent) return;
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+    ...headers
+  });
+  res.end(JSON.stringify(data));
+}
+
+function readRawBody(req, limit = MAX_JSON_BODY) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > limit) {
+        reject(Object.assign(new Error('Payload too large'), { status: 413 }));
+        req.destroy();
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+
+async function readJson(req) {
+  const buf = await readRawBody(req, MAX_JSON_BODY);
+  if (!buf.length) return {};
+  try { return JSON.parse(buf.toString('utf8')); } catch (_) {
+    throw Object.assign(new Error('Invalid JSON body'), { status: 400 });
+  }
+}
+
+function isHttpsRequest(req) {
+  return req.headers['x-forwarded-proto'] === 'https' || Boolean(req.socket.encrypted);
+}
+
+function sanitizeStudent(s) {
+  if (!s) return null;
+  let preferredSchedule = null;
+  let engineOverride = null;
+  let masteredWords = [];
+  let weakWords = [];
+  try { preferredSchedule = s.preferred_schedule_json ? JSON.parse(s.preferred_schedule_json) : null; } catch (_) {}
+  try { engineOverride = s.engine_override_json ? JSON.parse(s.engine_override_json) : null; } catch (_) {}
+  try { masteredWords = JSON.parse(s.mastered_words_json || '[]'); } catch (_) {}
+  try { weakWords = JSON.parse(s.weak_words_json || '[]'); } catch (_) {}
+  return {
+    id: s.id,
+    familyId: s.family_id,
+    name: s.name,
+    nickname: s.nickname,
+    age: s.age,
+    avatarEmoji: s.avatar_emoji,
+    level: s.level,
+    difficultyOffset: s.difficulty_offset,
+    placementDone: Boolean(s.placement_done),
+    totalStars: s.total_stars,
+    streakDays: s.streak_days,
+    monthlyTargetClasses: s.monthly_target_classes,
+    dailyMinutesCap: s.daily_minutes_cap,
+    engineOverride,
+    preferredSchedule,
+    lastTeacherId: s.last_teacher_id,
+    lastOutfitId: s.last_outfit_id,
+    lastSceneId: s.last_scene_id,
+    masteredWords,
+    weakWords,
+    lastLessonSummary: s.last_lesson_summary || '',
+    createdAt: s.created_at
+  };
+}
+
+function sanitizeSettingsForClient(settings, isSuperAdmin = false) {
+  const safe = { ...settings };
+  safe.hasSimliKey = Boolean((settings.simliApiKey && settings.simliApiKey.trim()) || env.getEnv('SIMLI_API_KEY', ''));
+  safe.hasGeminiKey = Boolean((settings.geminiApiKeyOverride && settings.geminiApiKeyOverride.trim()) || env.getEnv('GEMINI_API_KEY', ''));
+  safe.hasGatewayKey = Boolean(env.GATEWAY_API_KEY);
+  safe.hasHeygenKey = Boolean(settings.heygenApiKey && settings.heygenApiKey.trim());
+  // Never expose raw secrets to browser
+  delete safe.simliApiKey;
+  delete safe.geminiApiKeyOverride;
+  delete safe.heygenApiKey;
+  if (!isSuperAdmin) {
+    delete safe.simliFaceMap;
+  }
+  return safe;
+}
+
+function enrichBooking(b, conn) {
+  const stu = conn.prepare('SELECT nickname, avatar_emoji, age, level FROM students WHERE id = ?').get(b.student_id);
+  const teacher = b.teacher_id ? getTeacher(b.teacher_id) : null;
+  const outfit = teacher ? getOutfit(teacher.id, b.outfit_id) : null;
+  const scene = b.scene_id ? getScene(b.scene_id) : null;
+  const settings = dbMod.getAllSettings(conn);
+  const minsLeft = bookingMod.minutesUntil(b.scheduled_start_iso);
+  const teacherChangeLocked = minsLeft < (Number(settings.teacherLockHours) || 1) * 60;
+  const joinCheck = bookingMod.canJoinBooking(b, conn);
+  return {
+    id: b.id,
+    studentId: b.student_id,
+    familyId: b.family_id,
+    studentNickname: stu ? stu.nickname : '',
+    studentEmoji: stu ? stu.avatar_emoji : '🧒',
+    studentLevel: stu ? stu.level : 1,
+    scheduledStartIso: b.scheduled_start_iso,
+    durationMin: b.duration_min,
+    teacherId: b.teacher_id,
+    teacherName: teacher ? teacher.name : 'Auto-Assigned 1h Before Class',
+    teacherRole: teacher ? teacher.roleTitle : '',
+    teacherLockedBy: b.teacher_locked_by,
+    teacherChangeLocked,
+    outfitId: outfit ? outfit.id : null,
+    outfitLabel: outfit ? outfit.label : null,
+    outfitImage: outfit ? outfit.image : null,
+    sceneId: scene ? scene.id : null,
+    sceneName: scene ? scene.name : null,
+    sceneEmoji: scene ? scene.emoji : null,
+    status: b.status,
+    isAutoScheduled: Boolean(b.is_auto_scheduled),
+    parentOverrideUnlocked: Boolean(b.parent_override_unlocked),
+    starsEarned: b.stars_earned,
+    summary: b.summary,
+    minsUntilStart: Math.round(minsLeft),
+    canJoin: joinCheck.ok,
+    joinMessage: joinCheck.message || 'Ready to enter VIP Classroom!',
+    createdAt: b.created_at
+  };
+}
+
+function assertStudentAccess(sess, studentRow) {
+  if (!sess) throw Object.assign(new Error('Unauthorized'), { status: 401 });
+  if (!studentRow) throw Object.assign(new Error('Student not found'), { status: 404 });
+  if (sess.role === 'superadmin') return true;
+  if (sess.role === 'parent' && sess.familyId === studentRow.family_id) return true;
+  if (sess.role === 'student' && sess.studentId === studentRow.id) return true;
+  throw Object.assign(new Error('Forbidden'), { status: 403 });
+}
+
+function assertParentAccess(sess, familyId = null) {
+  if (!sess) throw Object.assign(new Error('Unauthorized'), { status: 401 });
+  if (sess.role === 'superadmin') return true;
+  if (sess.role === 'parent' && (!familyId || sess.familyId === familyId)) return true;
+  throw Object.assign(new Error('Parent or Super Admin access required'), { status: 403 });
+}
+
+function assertSuperAdmin(sess) {
+  if (!sess || sess.role !== 'superadmin') throw Object.assign(new Error('Super Admin access required'), { status: 403 });
+}
+
+function serveStatic(req, res, urlPath) {
+  let rel = urlPath === '/' ? 'index.html' : urlPath.replace(/^\/+/, '');
+  rel = path.normalize(rel).replace(/^(\.\.(\/|\\|$))+/, '');
+  let fullPath = path.join(PUBLIC_DIR, rel);
+  if (!fullPath.startsWith(PUBLIC_DIR) || !fs.existsSync(fullPath) || fs.statSync(fullPath).isDirectory()) {
+    fullPath = path.join(PUBLIC_DIR, 'index.html');
+  }
+  const ext = path.extname(fullPath).toLowerCase();
+  res.writeHead(200, {
+    'content-type': MIME[ext] || 'application/octet-stream',
+    'cache-control': ext === '.html' ? 'no-cache' : 'public, max-age=3600',
+    'x-content-type-options': 'nosniff'
+  });
+  fs.createReadStream(fullPath).pipe(res);
+}
+
+function createServer(conn = dbMod.openDb()) {
+  // Periodic background housekeeping (reconcile missed bookings + clean expired 30-day clips)
+  const sweepTimer = setInterval(() => {
+    try {
+      bookingMod.reconcileBookings(null, conn);
+      momentsMod.cleanupExpiredMoments(conn);
+    } catch (_) { /* ignore */ }
+  }, 5 * 60 * 1000);
+  sweepTimer.unref();
+
+  const server = http.createServer(async (req, res) => {
+    const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+    // Support running either at root `/` or behind Caddy `/brightspeak/`
+    const rawPath = url.pathname.replace(/^\/brightspeak(?=\/|$)/, '') || '/';
+    const p = rawPath.length > 1 ? rawPath.replace(/\/+$/, '') : '/';
+    const method = req.method;
+
+    try {
+      // ── Health & Public Catalog ─────────────────────────
+      if (p === '/api/health' && method === 'GET') {
+        return sendJson(res, 200, { ok: true, service: 'brightspeak-academy', time: new Date().toISOString() });
+      }
+
+      if (p === '/api/catalog' && method === 'GET') {
+        return sendJson(res, 200, {
+          ok: true,
+          teachers: TEACHERS.map((t) => ({
+            id: t.id, name: t.name, gender: t.gender, age: t.age,
+            roleTitle: t.roleTitle, accent: t.accent, personality: t.personality,
+            catchphrases: t.catchphrases, accentColor: t.accentColor, badge: t.badge,
+            outfits: t.outfits.map((o) => ({ id: o.id, label: o.label, image: o.image, color: o.color }))
+          })),
+          scenes: SCENES,
+          games: GAME_MODES.map((g) => ({
+            id: g.id, name: g.name, emoji: g.emoji, minLevel: g.minLevel, maxLevel: g.maxLevel,
+            skill: g.skill, description: g.description
+          }))
+        });
+      }
+
+      // ── Auth Routes ─────────────────────────────────────
+      if (p === '/api/auth/me' && method === 'GET') {
+        const sess = auth.getSession(req);
+        if (!sess) return sendJson(res, 200, { ok: true, authenticated: false, user: null });
+        const settings = dbMod.getAllSettings(conn);
+
+        if (sess.role === 'student') {
+          const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(sess.studentId);
+          if (!stu) return sendJson(res, 200, { ok: true, authenticated: false, user: null });
+          const fam = conn.prepare('SELECT id, name, family_code, plan_label, moments_enabled FROM families WHERE id = ?').get(stu.family_id);
+          return sendJson(res, 200, {
+            ok: true, authenticated: true, role: 'student',
+            family: fam, student: sanitizeStudent(stu),
+            engineConfig: aiEngine.resolveEngineConfig(stu.id, stu.family_id, conn),
+            settings: sanitizeSettingsForClient(settings, false)
+          });
+        }
+
+        const usr = conn.prepare('SELECT id, family_id, email, role, display_name, status FROM users WHERE id = ?').get(sess.userId);
+        if (!usr || usr.status !== 'active') return sendJson(res, 200, { ok: true, authenticated: false, user: null });
+        const fam = usr.family_id ? conn.prepare('SELECT * FROM families WHERE id = ?').get(usr.family_id) : null;
+        const students = usr.role === 'superadmin'
+          ? conn.prepare('SELECT * FROM students ORDER BY created_at ASC').all().map(sanitizeStudent)
+          : conn.prepare('SELECT * FROM students WHERE family_id = ? ORDER BY created_at ASC').all(usr.family_id).map(sanitizeStudent);
+        return sendJson(res, 200, {
+          ok: true, authenticated: true, role: usr.role,
+          user: { id: usr.id, email: usr.email, displayName: usr.display_name, role: usr.role, familyId: usr.family_id },
+          family: fam, students,
+          settings: sanitizeSettingsForClient(settings, usr.role === 'superadmin')
+        });
+      }
+
+      if (p === '/api/auth/login' && method === 'POST') {
+        const body = await readJson(req);
+        const email = String(body.email || '').trim().toLowerCase();
+        const password = String(body.password || '');
+        const usr = conn.prepare('SELECT * FROM users WHERE email = ?').get(email);
+        if (!usr || !dbMod.verifyPassword(password, usr.password_hash)) {
+          return sendJson(res, 401, { ok: false, error: 'อีเมลหรือรหัสผ่านไม่ถูกต้อง' });
+        }
+        if (usr.status === 'pending') return sendJson(res, 403, { ok: false, error: 'บัญชีผู้ปกครองนี้กำลังรอ Super Admin อนุมัติค่ะ' });
+        if (usr.status !== 'active') return sendJson(res, 403, { ok: false, error: 'บัญชีถูกระงับการใช้งาน' });
+
+        const cookie = auth.makeSessionCookie({ role: usr.role, userId: usr.id, familyId: usr.family_id, email: usr.email }, isHttpsRequest(req));
+        return sendJson(res, 200, {
+          ok: true, role: usr.role,
+          user: { id: usr.id, email: usr.email, displayName: usr.display_name, role: usr.role, familyId: usr.family_id }
+        }, { 'set-cookie': cookie });
+      }
+
+      if (p === '/api/auth/register-parent' && method === 'POST') {
+        const body = await readJson(req);
+        const email = String(body.email || '').trim().toLowerCase();
+        const password = String(body.password || '');
+        const displayName = String(body.displayName || '').trim();
+        const familyName = String(body.familyName || '').trim();
+        if (!email || !email.includes('@') || password.length < 4 || !displayName || !familyName) {
+          return sendJson(res, 400, { ok: false, error: 'กรุณากรอกชื่อครอบครัว, ชื่อผู้ปกครอง, อีเมล และรหัสผ่านอย่างน้อย 4 ตัวอักษร' });
+        }
+        const exists = conn.prepare('SELECT id FROM users WHERE email = ?').get(email);
+        if (exists) return sendJson(res, 409, { ok: false, error: 'อีเมลนี้ลงทะเบียนไว้แล้วค่ะ' });
+
+        const now = new Date().toISOString();
+        const famId = dbMod.genId('fam_');
+        const code = dbMod.genFamilyCode();
+        conn.prepare('INSERT INTO families (id, name, family_code, created_at) VALUES (?, ?, ?, ?)').run(famId, familyName, code, now);
+        conn.prepare(`
+          INSERT INTO users (id, family_id, email, password_hash, role, display_name, status, created_at)
+          VALUES (?, ?, ?, ?, 'parent', ?, 'pending', ?)
+        `).run(dbMod.genId('usr_'), famId, email, dbMod.hashPassword(password), displayName, now);
+        return sendJson(res, 201, {
+          ok: true, status: 'pending', familyCode: code,
+          message: 'ลงทะเบียนบัญชีผู้ปกครองเรียบร้อย! รอ Super Admin (บังยี) กดอนุมัติในหน้าแอดมินค่ะ'
+        });
+      }
+
+      if (p === '/api/auth/logout' && method === 'POST') {
+        return sendJson(res, 200, { ok: true }, { 'set-cookie': auth.makeLogoutCookie() });
+      }
+
+      // Family code lookup for Student iPad Kiosk Lobby
+      if (p === '/api/auth/family-code' && method === 'POST') {
+        const body = await readJson(req);
+        const code = String(body.familyCode || '').trim().toUpperCase();
+        const fam = conn.prepare('SELECT id, name, family_code, plan_label, moments_enabled FROM families WHERE UPPER(family_code) = ?').get(code);
+        if (!fam) return sendJson(res, 404, { ok: false, error: 'ไม่พบรหัสครอบครัวนี้ค่ะ (ตัวอย่าง: VIP-HOME01)' });
+        const kids = conn.prepare('SELECT id, name, nickname, age, avatar_emoji, level, total_stars, streak_days FROM students WHERE family_id = ? ORDER BY created_at ASC').all(fam.id);
+        return sendJson(res, 200, { ok: true, family: fam, students: kids });
+      }
+
+      // Student PIN login
+      if (p === '/api/auth/student-pin' && method === 'POST') {
+        const body = await readJson(req);
+        const studentId = String(body.studentId || '');
+        const pin = String(body.pin || '').trim();
+        const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(studentId);
+        if (!stu || stu.pin_code !== pin) return sendJson(res, 401, { ok: false, error: 'รหัส PIN 4 หลักไม่ถูกต้องค่ะ ลองใหม่อีกครั้งนะ!' });
+        const cookie = auth.makeSessionCookie({ role: 'student', studentId: stu.id, familyId: stu.family_id }, isHttpsRequest(req));
+        return sendJson(res, 200, { ok: true, student: sanitizeStudent(stu) }, { 'set-cookie': cookie });
+      }
+
+      // ── Authenticated Routes Below ──────────────────────
+      const sess = auth.getSession(req);
+
+      // Students CRUD (Multi-tenant)
+      if (p === '/api/students' && method === 'GET') {
+        if (!sess) return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
+        let rows;
+        if (sess.role === 'superadmin') rows = conn.prepare('SELECT * FROM students ORDER BY created_at ASC').all();
+        else if (sess.role === 'parent') rows = conn.prepare('SELECT * FROM students WHERE family_id = ? ORDER BY created_at ASC').all(sess.familyId);
+        else rows = conn.prepare('SELECT * FROM students WHERE id = ?').all(sess.studentId);
+        return sendJson(res, 200, { ok: true, students: rows.map(sanitizeStudent) });
+      }
+
+      if (p === '/api/students' && method === 'POST') {
+        assertParentAccess(sess);
+        const body = await readJson(req);
+        const targetFamilyId = sess.role === 'superadmin' && body.familyId ? body.familyId : sess.familyId;
+        const name = String(body.name || '').trim();
+        const nickname = String(body.nickname || name).trim();
+        if (!name) return sendJson(res, 400, { ok: false, error: 'กรุณาระบุชื่อน้อง' });
+        const id = dbMod.genId('stu_');
+        const settings = dbMod.getAllSettings(conn);
+        conn.prepare(`
+          INSERT INTO students (
+            id, family_id, name, nickname, age, avatar_emoji, pin_code, level,
+            monthly_target_classes, daily_minutes_cap, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+          id, targetFamilyId, name, nickname,
+          Math.max(4, Math.min(14, Number(body.age) || 7)),
+          String(body.avatarEmoji || '🦊').slice(0, 8),
+          String(body.pinCode || '1234').replace(/\D/g, '').slice(0, 4).padStart(4, '0'),
+          Math.max(1, Math.min(6, Number(body.level) || 1)),
+          Math.max(4, Math.min(30, Number(body.monthlyTargetClasses) || settings.defaultMonthlyTarget || 16)),
+          Math.max(10, Math.min(60, Number(body.dailyMinutesCap) || 20)),
+          new Date().toISOString()
+        );
+        return sendJson(res, 201, { ok: true, student: sanitizeStudent(conn.prepare('SELECT * FROM students WHERE id = ?').get(id)) });
+      }
+
+      const stuMatch = /^\/api\/students\/([^/]+)$/.exec(p);
+      if (stuMatch && method === 'PATCH') {
+        const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(stuMatch[1]);
+        assertStudentAccess(sess, stu);
+        assertParentAccess(sess, stu.family_id);
+        const body = await readJson(req);
+        const fields = [];
+        const vals = [];
+        const map = {
+          name: 'name', nickname: 'nickname', age: 'age', avatarEmoji: 'avatar_emoji',
+          pinCode: 'pin_code', level: 'level', placementDone: 'placement_done',
+          monthlyTargetClasses: 'monthly_target_classes', dailyMinutesCap: 'daily_minutes_cap'
+        };
+        for (const [k, col] of Object.entries(map)) {
+          if (body[k] !== undefined) {
+            fields.push(`${col} = ?`);
+            vals.push(k === 'placementDone' ? (body[k] ? 1 : 0) : body[k]);
+          }
+        }
+        if (body.engineOverride !== undefined && sess.role === 'superadmin') {
+          fields.push('engine_override_json = ?');
+          vals.push(body.engineOverride ? JSON.stringify(body.engineOverride) : null);
+        }
+        if (fields.length) {
+          vals.push(stu.id);
+          conn.prepare(`UPDATE students SET ${fields.join(', ')} WHERE id = ?`).run(...vals);
+        }
+        return sendJson(res, 200, { ok: true, student: sanitizeStudent(conn.prepare('SELECT * FROM students WHERE id = ?').get(stu.id)) });
+      }
+
+      if (stuMatch && method === 'DELETE') {
+        const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(stuMatch[1]);
+        assertStudentAccess(sess, stu);
+        assertParentAccess(sess, stu.family_id);
+        conn.prepare('DELETE FROM students WHERE id = ?').run(stu.id);
+        return sendJson(res, 200, { ok: true });
+      }
+
+      const stuMemMatch = /^\/api\/students\/([^/]+)\/memories$/.exec(p);
+      if (stuMemMatch && method === 'GET') {
+        const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(stuMemMatch[1]);
+        assertStudentAccess(sess, stu);
+        const memories = TEACHERS.map((t) => {
+          const ctx = memory.getTeacherStudentContext(stu.id, t.id, conn);
+          return {
+            teacherId: t.id,
+            teacherName: t.name,
+            badge: t.badge,
+            accentColor: t.accentColor,
+            ...ctx.relationship
+          };
+        });
+        return sendJson(res, 200, { ok: true, student: sanitizeStudent(stu), memories });
+      }
+
+      // ── Bookings, 1-Hr Teacher Lock & Auto-Schedule ─────
+      if (p === '/api/bookings' && method === 'GET') {
+        if (!sess) return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
+        const studentId = url.searchParams.get('studentId');
+        if (sess.role === 'student') {
+          bookingMod.reconcileBookings(sess.studentId, conn);
+          const rows = conn.prepare('SELECT * FROM bookings WHERE student_id = ? ORDER BY scheduled_start_iso ASC').all(sess.studentId);
+          return sendJson(res, 200, { ok: true, bookings: rows.map((b) => enrichBooking(b, conn)) });
+        }
+        if (studentId) {
+          const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(studentId);
+          assertStudentAccess(sess, stu);
+          bookingMod.reconcileBookings(stu.id, conn);
+          const rows = conn.prepare('SELECT * FROM bookings WHERE student_id = ? ORDER BY scheduled_start_iso ASC').all(stu.id);
+          return sendJson(res, 200, { ok: true, bookings: rows.map((b) => enrichBooking(b, conn)) });
+        }
+        bookingMod.reconcileBookings(null, conn);
+        const rows = sess.role === 'superadmin'
+          ? conn.prepare('SELECT * FROM bookings ORDER BY scheduled_start_iso DESC LIMIT 120').all()
+          : conn.prepare('SELECT * FROM bookings WHERE family_id = ? ORDER BY scheduled_start_iso ASC LIMIT 120').all(sess.familyId);
+        return sendJson(res, 200, { ok: true, bookings: rows.map((b) => enrichBooking(b, conn)) });
+      }
+
+      if (p === '/api/bookings' && method === 'POST') {
+        if (!sess) return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
+        const body = await readJson(req);
+        const targetStudentId = sess.role === 'student' ? sess.studentId : body.studentId;
+        const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(targetStudentId);
+        assertStudentAccess(sess, stu);
+        const bk = bookingMod.createBooking({
+          studentId: stu.id,
+          scheduledStartIso: body.scheduledStartIso,
+          durationMin: body.durationMin || 15,
+          teacherId: body.teacherId || null,
+          actorRole: sess.role
+        }, conn);
+        return sendJson(res, 201, { ok: true, booking: enrichBooking(bk, conn) });
+      }
+
+      const bkTeacherMatch = /^\/api\/bookings\/([^/]+)\/teacher$/.exec(p);
+      if (bkTeacherMatch && method === 'PATCH') {
+        if (!sess) return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
+        const b = conn.prepare('SELECT * FROM bookings WHERE id = ?').get(bkTeacherMatch[1]);
+        if (!b) return sendJson(res, 404, { ok: false, error: 'Booking not found' });
+        const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(b.student_id);
+        assertStudentAccess(sess, stu);
+        const body = await readJson(req);
+        const updated = bookingMod.updateBookingTeacher(b.id, body.teacherId || null, sess.role, conn);
+        return sendJson(res, 200, { ok: true, booking: enrichBooking(updated, conn) });
+      }
+
+      const bkUnlockMatch = /^\/api\/bookings\/([^/]+)\/unlock$/.exec(p);
+      if (bkUnlockMatch && method === 'POST') {
+        const b = conn.prepare('SELECT * FROM bookings WHERE id = ?').get(bkUnlockMatch[1]);
+        if (!b) return sendJson(res, 404, { ok: false, error: 'Booking not found' });
+        assertParentAccess(sess, b.family_id);
+        const unlocked = bookingMod.parentUnlockBooking(b.id, conn);
+        return sendJson(res, 200, { ok: true, booking: enrichBooking(unlocked, conn) });
+      }
+
+      const bkDelMatch = /^\/api\/bookings\/([^/]+)$/.exec(p);
+      if (bkDelMatch && method === 'DELETE') {
+        if (!sess) return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
+        const b = conn.prepare('SELECT * FROM bookings WHERE id = ?').get(bkDelMatch[1]);
+        if (!b) return sendJson(res, 404, { ok: false, error: 'Booking not found' });
+        const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(b.student_id);
+        assertStudentAccess(sess, stu);
+        conn.prepare("UPDATE bookings SET status = 'cancelled' WHERE id = ?").run(b.id);
+        return sendJson(res, 200, { ok: true });
+      }
+
+      if (p === '/api/bookings/auto-schedule' && method === 'POST') {
+        if (!sess) return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
+        const body = await readJson(req);
+        const targetStudentId = sess.role === 'student' ? sess.studentId : body.studentId;
+        const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(targetStudentId);
+        assertStudentAccess(sess, stu);
+        const result = bookingMod.autoScheduleMonth(stu.id, {
+          days: Array.isArray(body.days) && body.days.length ? body.days.map(Number) : [1, 3, 5, 6],
+          hour: Number.isFinite(Number(body.hour)) ? Number(body.hour) : 17,
+          minute: Number.isFinite(Number(body.minute)) ? Number(body.minute) : 30,
+          durationMin: Number(body.durationMin) || 15,
+          targetCount: body.targetCount ? Number(body.targetCount) : null
+        }, conn);
+        return sendJson(res, 200, {
+          ok: true,
+          ...result,
+          created: result.created.map((b) => enrichBooking(b, conn))
+        });
+      }
+
+      if (p === '/api/quota-report' && method === 'GET') {
+        if (!sess) return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
+        const famScope = sess.role === 'superadmin' ? (url.searchParams.get('familyId') || null) : sess.familyId;
+        const notify = url.searchParams.get('notify') === '1' && sess.role === 'superadmin';
+        const report = bookingMod.getMonthlyQuotaReport(famScope, conn, Date.now(), notify);
+        const alerts = sess.role === 'superadmin'
+          ? conn.prepare('SELECT * FROM alerts ORDER BY created_at DESC LIMIT 30').all()
+          : conn.prepare('SELECT * FROM alerts WHERE family_id = ? ORDER BY created_at DESC LIMIT 20').all(sess.familyId);
+        return sendJson(res, 200, { ok: true, report, alerts });
+      }
+
+      // ── Live Classroom Endpoints ────────────────────────
+      const clsStartMatch = /^\/api\/classroom\/([^/]+)\/start$/.exec(p);
+      if (clsStartMatch && method === 'POST') {
+        if (!sess) return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
+        const rawBk = conn.prepare('SELECT * FROM bookings WHERE id = ?').get(clsStartMatch[1]);
+        if (!rawBk) return sendJson(res, 404, { ok: false, error: 'Booking not found' });
+        const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(rawBk.student_id);
+        assertStudentAccess(sess, stu);
+
+        const { booking, lessonPlan } = bookingMod.startClassSession(rawBk.id, conn);
+        const ctx = memory.getTeacherStudentContext(stu.id, booking.teacher_id, conn);
+        const systemPrompt = memory.buildClassroomSystemPrompt(ctx, booking, lessonPlan);
+        const engineConfig = aiEngine.resolveEngineConfig(stu.id, stu.family_id, conn);
+        const fam = conn.prepare('SELECT moments_enabled FROM families WHERE id = ?').get(stu.family_id);
+        const teacher = getTeacher(booking.teacher_id);
+        const outfit = getOutfit(teacher.id, booking.outfit_id);
+        const scene = getScene(booking.scene_id);
+
+        return sendJson(res, 200, {
+          ok: true,
+          booking: enrichBooking(booking, conn),
+          student: sanitizeStudent(stu),
+          teacher: {
+            id: teacher.id, name: teacher.name, age: teacher.age, gender: teacher.gender,
+            roleTitle: teacher.roleTitle, accent: teacher.accent, accentColor: teacher.accentColor,
+            badge: teacher.badge, voiceLive: teacher.voices.geminiLive
+          },
+          outfit,
+          scene,
+          relationship: ctx.relationship,
+          lessonPlan,
+          gameDefinitions: GAME_MODES,
+          engineConfig,
+          momentsEnabled: Boolean(fam && fam.moments_enabled),
+          systemPrompt
+        });
+      }
+
+      const clsTurnMatch = /^\/api\/classroom\/([^/]+)\/turn$/.exec(p);
+      if (clsTurnMatch && method === 'POST') {
+        if (!sess) return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
+        const b = conn.prepare('SELECT * FROM bookings WHERE id = ?').get(clsTurnMatch[1]);
+        if (!b) return sendJson(res, 404, { ok: false, error: 'Booking not found' });
+        const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(b.student_id);
+        assertStudentAccess(sess, stu);
+
+        const body = await readJson(req);
+        const engineCfg = aiEngine.resolveEngineConfig(stu.id, stu.family_id, conn);
+        const modeOverride = body.engineModeOverride || engineCfg.engineMode;
+        const ttsOverride = body.ttsProviderOverride || engineCfg.ttsProvider;
+
+        const ctx = memory.getTeacherStudentContext(stu.id, b.teacher_id || 'maya', conn);
+        let lessonPlan = null;
+        try { lessonPlan = b.lesson_plan_json ? JSON.parse(b.lesson_plan_json) : null; } catch (_) {}
+        if (!lessonPlan) lessonPlan = require('./lib/games').buildDailyLessonPlan(stu, b.duration_min);
+        const systemPrompt = memory.buildClassroomSystemPrompt(ctx, b, lessonPlan);
+
+        const history = Array.isArray(body.history) ? body.history.slice(-10) : [];
+        const userMessage = String(body.userMessage || 'Start the class warmly!').slice(0, 1200);
+        const snapshotBase64 = body.snapshotBase64 || null;
+
+        let brainRes;
+        const turnStart = Date.now();
+        try {
+          if (modeOverride === 'gemini-direct' || (snapshotBase64 && aiEngine.getGeminiApiKey(conn))) {
+            brainRes = await aiEngine.callGeminiDirectBrain({
+              systemPrompt,
+              history,
+              userMessage,
+              snapshotBase64,
+              model: engineCfg.geminiDirectModel || 'gemini-2.5-flash',
+              conn
+            });
+          } else {
+            const messages = [{ role: 'system', content: systemPrompt }, ...history, { role: 'user', content: userMessage }];
+            brainRes = await aiEngine.callGatewayBrain({
+              messages,
+              sessionId: `bs_${b.id}`,
+              model: engineCfg.gatewayModel || 'gemini-hydrogen:low',
+              jsonMode: true
+            });
+          }
+        } catch (primaryErr) {
+          // Graceful fallback between Direct Gemini & Gateway Hydrogen
+          if (modeOverride === 'gemini-direct' && env.GATEWAY_API_KEY) {
+            const messages = [{ role: 'system', content: systemPrompt }, ...history, { role: 'user', content: userMessage }];
+            brainRes = await aiEngine.callGatewayBrain({ messages, sessionId: `bs_${b.id}`, model: engineCfg.gatewayModel || 'gemini-hydrogen:low', jsonMode: true });
+          } else if (aiEngine.getGeminiApiKey(conn)) {
+            brainRes = await aiEngine.callGeminiDirectBrain({ systemPrompt, history, userMessage, snapshotBase64, model: engineCfg.geminiDirectModel || 'gemini-2.5-flash', conn });
+          } else {
+            throw primaryErr;
+          }
+        }
+
+        const parsed = brainRes.parsed || {};
+        const speech = String(parsed.speech || brainRes.rawText || 'Great job! Let us keep playing!').replace(/^["']|["']$/g, '').trim();
+        const emotion = parsed.emotion || 'happy';
+        const boardAction = parsed.boardAction || null;
+
+        const ttsRes = await aiEngine.synthesizeTeacherSpeech(speech, b.teacher_id || 'maya', ttsOverride, conn);
+        const totalMs = Date.now() - turnStart;
+        const totalCostThb = Number(((brainRes.costThb || 0) + (ttsRes.costThb || 0)).toFixed(4));
+
+        aiEngine.recordTelemetry({
+          bookingId: b.id, studentId: stu.id, familyId: stu.family_id,
+          engineMode: modeOverride,
+          brainProvider: brainRes.provider,
+          ttsProvider: ttsRes.provider,
+          avatarProvider: engineCfg.avatarProvider,
+          cameraMode: snapshotBase64 ? 'snapshot' : engineCfg.cameraMode,
+          ttftMs: brainRes.ttftMs,
+          totalMs,
+          costThb: totalCostThb
+        }, conn);
+
+        return sendJson(res, 200, {
+          ok: true,
+          speech,
+          emotion,
+          boardAction,
+          audioBase64: ttsRes.audioBase64,
+          mimeType: ttsRes.mimeType,
+          telemetry: {
+            engineMode: modeOverride,
+            brainProvider: brainRes.provider,
+            ttsProvider: ttsRes.provider,
+            brainMs: brainRes.ttftMs,
+            ttsMs: ttsRes.ttsMs,
+            totalMs,
+            costThb: totalCostThb,
+            sessionReused: brainRes.sessionReused
+          }
+        });
+      }
+
+      // Mode 3: Gemini Live WebSocket session config (for real-time 1fps video + native audio!)
+      const clsLiveMatch = /^\/api\/classroom\/([^/]+)\/live-config$/.exec(p);
+      if (clsLiveMatch && method === 'POST') {
+        if (!sess) return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
+        const b = conn.prepare('SELECT * FROM bookings WHERE id = ?').get(clsLiveMatch[1]);
+        if (!b) return sendJson(res, 404, { ok: false, error: 'Booking not found' });
+        const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(b.student_id);
+        assertStudentAccess(sess, stu);
+
+        const apiKey = aiEngine.getGeminiApiKey(conn);
+        if (!apiKey) return sendJson(res, 400, { ok: false, error: 'GEMINI_API_KEY not configured on server' });
+        const engineCfg = aiEngine.resolveEngineConfig(stu.id, stu.family_id, conn);
+        const teacher = getTeacher(b.teacher_id || 'maya');
+
+        return sendJson(res, 200, {
+          ok: true,
+          wsUrl: `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(apiKey)}`,
+          model: `models/${engineCfg.geminiLiveModel || 'gemini-2.5-flash-native-audio-preview-12-2025'}`,
+          voiceName: teacher.voices.geminiLive,
+          cameraMode: engineCfg.cameraMode
+        });
+      }
+
+      const clsSimliMatch = /^\/api\/classroom\/([^/]+)\/simli-token$/.exec(p);
+      if (clsSimliMatch && method === 'POST') {
+        if (!sess) return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
+        const b = conn.prepare('SELECT * FROM bookings WHERE id = ?').get(clsSimliMatch[1]);
+        if (!b) return sendJson(res, 404, { ok: false, error: 'Booking not found' });
+        const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(b.student_id);
+        assertStudentAccess(sess, stu);
+        const r = await aiEngine.createSimliSession({ teacherId: b.teacher_id || 'maya', outfitId: b.outfit_id }, conn);
+        return sendJson(res, 200, r);
+      }
+
+      const clsTelMatch = /^\/api\/classroom\/([^/]+)\/telemetry$/.exec(p);
+      if (clsTelMatch && method === 'POST') {
+        if (!sess) return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
+        const b = conn.prepare('SELECT * FROM bookings WHERE id = ?').get(clsTelMatch[1]);
+        if (!b) return sendJson(res, 404, { ok: false, error: 'Booking not found' });
+        const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(b.student_id);
+        assertStudentAccess(sess, stu);
+        const body = await readJson(req);
+        aiEngine.recordTelemetry({
+          bookingId: b.id, studentId: stu.id, familyId: stu.family_id,
+          engineMode: body.engineMode || 'gemini-live',
+          brainProvider: body.brainProvider || 'gemini-live',
+          ttsProvider: body.ttsProvider || 'gemini-live',
+          avatarProvider: body.avatarProvider || 'smart-2d',
+          cameraMode: body.cameraMode || 'full-1fps',
+          ttftMs: body.ttftMs || 0,
+          totalMs: body.totalMs || 0,
+          costThb: body.costThb || 0,
+          durationSec: body.durationSec || 0
+        }, conn);
+        return sendJson(res, 200, { ok: true });
+      }
+
+      const clsDoneMatch = /^\/api\/classroom\/([^/]+)\/complete$/.exec(p);
+      if (clsDoneMatch && method === 'POST') {
+        if (!sess) return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
+        const b = conn.prepare('SELECT * FROM bookings WHERE id = ?').get(clsDoneMatch[1]);
+        if (!b) return sendJson(res, 404, { ok: false, error: 'Booking not found' });
+        const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(b.student_id);
+        assertStudentAccess(sess, stu);
+        const body = await readJson(req);
+
+        // Optional: Use Homelab Gateway (0 THB!) to summarize personal note & summary if transcript provided
+        let summary = String(body.summary || '').trim();
+        let personalNote = String(body.personalNote || '').trim();
+        let insideJoke = String(body.insideJoke || '').trim();
+
+        if (!summary && Array.isArray(body.transcript) && body.transcript.length >= 2 && env.GATEWAY_API_KEY) {
+          try {
+            const sumPrompt = `Summarize this kids English class in strict JSON: {"summary":"1 short sentence of what was learned","personalNote":"1 warm personal fact the teacher should remember next time","insideJoke":"1 funny moment or empty string"}. Transcript:\n${body.transcript.slice(-12).map((m) => `${m.role}: ${m.content}`).join('\n')}`;
+            const gw = await aiEngine.callGatewayBrain({
+              messages: [{ role: 'user', content: sumPrompt }],
+              model: 'gemini-hydrogen:low',
+              jsonMode: true
+            });
+            if (gw.parsed) {
+              summary = gw.parsed.summary || summary;
+              personalNote = gw.parsed.personalNote || personalNote;
+              insideJoke = gw.parsed.insideJoke || insideJoke;
+            }
+          } catch (_) { /* non-blocking */ }
+        }
+        if (!summary) summary = `Completed VIP class with ${getTeacher(b.teacher_id || 'maya').name} (${body.starsEarned || 0} stars earned).`;
+
+        const outcome = memory.recordClassOutcome({
+          studentId: stu.id,
+          teacherId: b.teacher_id || 'maya',
+          outfitId: b.outfit_id,
+          sceneId: b.scene_id,
+          starsEarned: Number(body.starsEarned) || 0,
+          accuracyPct: Number(body.accuracyPct) || 80,
+          avgResponseSec: Number(body.avgResponseSec) || 3,
+          newMasteredWords: Array.isArray(body.masteredWords) ? body.masteredWords : [],
+          newWeakWords: Array.isArray(body.weakWords) ? body.weakWords : [],
+          summary,
+          personalNote,
+          insideJoke,
+          recommendedLevel: body.recommendedLevel || null
+        }, conn);
+
+        conn.prepare(`
+          UPDATE bookings SET status = 'completed', stars_earned = ?, summary = ?, completed_at = ?
+          WHERE id = ?
+        `).run(Number(body.starsEarned) || 0, summary, new Date().toISOString(), b.id);
+
+        return sendJson(res, 200, {
+          ok: true,
+          outcome,
+          summary,
+          student: sanitizeStudent(conn.prepare('SELECT * FROM students WHERE id = ?').get(stu.id))
+        });
+      }
+
+      // ── Special Moments Video Clips ─────────────────────
+      if (p === '/api/moments' && method === 'GET') {
+        if (!sess) return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
+        const studentId = url.searchParams.get('studentId');
+        if (sess.role === 'student') {
+          return sendJson(res, 200, { ok: true, moments: momentsMod.listMoments({ studentId: sess.studentId }, conn) });
+        }
+        const famId = sess.role === 'superadmin' ? (url.searchParams.get('familyId') || null) : sess.familyId;
+        return sendJson(res, 200, { ok: true, moments: momentsMod.listMoments({ familyId: famId, studentId }, conn) });
+      }
+
+      if (p === '/api/moments' && method === 'POST') {
+        if (!sess) return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
+        const body = await readJson(req);
+        const targetStuId = sess.role === 'student' ? sess.studentId : body.studentId;
+        const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(targetStuId);
+        assertStudentAccess(sess, stu);
+        const fam = conn.prepare('SELECT moments_enabled FROM families WHERE id = ?').get(stu.family_id);
+        if (!fam || !fam.moments_enabled) {
+          return sendJson(res, 403, { ok: false, error: 'Special Moments recording is disabled for this family' });
+        }
+        const b64 = String(body.videoBase64 || '').replace(/^data:[^;]+;base64,/, '');
+        if (!b64) return sendJson(res, 400, { ok: false, error: 'Missing videoBase64' });
+        const buf = Buffer.from(b64, 'base64');
+        if (buf.length > MAX_VIDEO_BODY) return sendJson(res, 413, { ok: false, error: 'Clip too large' });
+
+        const saved = momentsMod.saveMoment({
+          studentId: stu.id,
+          familyId: stu.family_id,
+          bookingId: body.bookingId || null,
+          teacherId: body.teacherId || null,
+          tag: body.tag || 'special',
+          caption: body.caption || 'Special classroom moment!',
+          buffer: buf,
+          mimeType: body.mimeType || 'video/webm',
+          durationSec: Number(body.durationSec) || 18
+        }, conn);
+        return sendJson(res, 201, { ok: true, moment: saved });
+      }
+
+      const momVidMatch = /^\/api\/moments\/([^/]+)\/video$/.exec(p);
+      if (momVidMatch && method === 'GET') {
+        if (!sess) return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
+        const found = momentsMod.getMomentFile(momVidMatch[1], conn);
+        if (!found) return sendJson(res, 404, { ok: false, error: 'Clip not found' });
+        if (sess.role !== 'superadmin' && sess.familyId !== found.row.family_id) {
+          return sendJson(res, 403, { ok: false, error: 'Forbidden' });
+        }
+        const stat = fs.statSync(found.fullPath);
+        const range = req.headers.range;
+        if (range) {
+          const [sStr, eStr] = range.replace(/bytes=/, '').split('-');
+          const start = parseInt(sStr, 10) || 0;
+          const end = eStr ? Math.min(stat.size - 1, parseInt(eStr, 10)) : stat.size - 1;
+          res.writeHead(206, {
+            'content-range': `bytes ${start}-${end}/${stat.size}`,
+            'accept-ranges': 'bytes',
+            'content-length': end - start + 1,
+            'content-type': found.row.mime_type || 'video/webm'
+          });
+          return fs.createReadStream(found.fullPath, { start, end }).pipe(res);
+        }
+        res.writeHead(200, {
+          'content-length': stat.size,
+          'accept-ranges': 'bytes',
+          'content-type': found.row.mime_type || 'video/webm'
+        });
+        return fs.createReadStream(found.fullPath).pipe(res);
+      }
+
+      const momDelMatch = /^\/api\/moments\/([^/]+)$/.exec(p);
+      if (momDelMatch && method === 'DELETE') {
+        const found = momentsMod.getMomentFile(momDelMatch[1], conn);
+        if (!found) return sendJson(res, 404, { ok: false, error: 'Clip not found' });
+        assertParentAccess(sess, found.row.family_id);
+        momentsMod.deleteMoment(found.row.id, conn);
+        return sendJson(res, 200, { ok: true });
+      }
+
+      // ── Parent Family Preferences ───────────────────────
+      if (p === '/api/family/settings' && method === 'PATCH') {
+        assertParentAccess(sess);
+        const body = await readJson(req);
+        const famId = sess.role === 'superadmin' && body.familyId ? body.familyId : sess.familyId;
+        if (body.momentsEnabled !== undefined) {
+          conn.prepare('UPDATE families SET moments_enabled = ? WHERE id = ?').run(body.momentsEnabled ? 1 : 0, famId);
+        }
+        if (body.name) {
+          conn.prepare('UPDATE families SET name = ? WHERE id = ?').run(String(body.name).trim().slice(0, 80), famId);
+        }
+        if (body.planLabel && sess.role === 'superadmin') {
+          conn.prepare('UPDATE families SET plan_label = ? WHERE id = ?').run(String(body.planLabel).trim().slice(0, 120), famId);
+        }
+        return sendJson(res, 200, { ok: true, family: conn.prepare('SELECT * FROM families WHERE id = ?').get(famId) });
+      }
+
+      // ── Super Admin Portal Routes ───────────────────────
+      if (p === '/api/admin/overview' && method === 'GET') {
+        assertSuperAdmin(sess);
+        bookingMod.reconcileBookings(null, conn);
+        const settings = dbMod.getAllSettings(conn);
+        const families = conn.prepare('SELECT * FROM families ORDER BY created_at ASC').all();
+        const users = conn.prepare('SELECT id, family_id, email, role, display_name, status, created_at FROM users ORDER BY created_at ASC').all();
+        const students = conn.prepare('SELECT * FROM students ORDER BY created_at ASC').all().map(sanitizeStudent);
+        const benchmark = aiEngine.getBenchmarkSummary(conn);
+        const quotaReport = bookingMod.getMonthlyQuotaReport(null, conn, Date.now(), false);
+        return sendJson(res, 200, {
+          ok: true,
+          settings: sanitizeSettingsForClient(settings, true),
+          families,
+          users,
+          students,
+          benchmark,
+          quotaReport
+        });
+      }
+
+      if (p === '/api/admin/families' && method === 'POST') {
+        assertSuperAdmin(sess);
+        const body = await readJson(req);
+        const familyName = String(body.familyName || '').trim();
+        const email = String(body.parentEmail || '').trim().toLowerCase();
+        const password = String(body.parentPassword || '');
+        const displayName = String(body.parentName || familyName).trim();
+        if (!familyName || !email || password.length < 4) {
+          return sendJson(res, 400, { ok: false, error: 'กรุณาระบุชื่อบ้าน, อีเมลผู้ปกครอง และรหัสผ่าน ≥ 4 ตัวอักษร' });
+        }
+        const exists = conn.prepare('SELECT id FROM users WHERE email = ?').get(email);
+        if (exists) return sendJson(res, 409, { ok: false, error: 'อีเมลนี้มีอยู่ในระบบแล้ว' });
+
+        const now = new Date().toISOString();
+        const famId = dbMod.genId('fam_');
+        const code = dbMod.genFamilyCode();
+        conn.prepare('INSERT INTO families (id, name, family_code, plan_label, moments_enabled, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
+          famId, familyName, code, String(body.planLabel || 'VIP 1-on-1 International Pass · Paid'), body.momentsEnabled === false ? 0 : 1, now
+        );
+        conn.prepare(`
+          INSERT INTO users (id, family_id, email, password_hash, role, display_name, status, created_at)
+          VALUES (?, ?, ?, ?, 'parent', ?, 'active', ?)
+        `).run(dbMod.genId('usr_'), famId, email, dbMod.hashPassword(password), displayName, now);
+        return sendJson(res, 201, { ok: true, family: conn.prepare('SELECT * FROM families WHERE id = ?').get(famId) });
+      }
+
+      const admFamMatch = /^\/api\/admin\/families\/([^/]+)$/.exec(p);
+      if (admFamMatch && method === 'PATCH') {
+        assertSuperAdmin(sess);
+        const body = await readJson(req);
+        const famId = admFamMatch[1];
+        if (body.engineOverride !== undefined) {
+          conn.prepare('UPDATE families SET engine_override_json = ? WHERE id = ?').run(body.engineOverride ? JSON.stringify(body.engineOverride) : null, famId);
+        }
+        if (body.momentsEnabled !== undefined) {
+          conn.prepare('UPDATE families SET moments_enabled = ? WHERE id = ?').run(body.momentsEnabled ? 1 : 0, famId);
+        }
+        if (body.monthlyBudgetThb !== undefined) {
+          conn.prepare('UPDATE families SET monthly_budget_thb = ? WHERE id = ?').run(Number(body.monthlyBudgetThb) || 0, famId);
+        }
+        return sendJson(res, 200, { ok: true, family: conn.prepare('SELECT * FROM families WHERE id = ?').get(famId) });
+      }
+
+      const admUsrMatch = /^\/api\/admin\/users\/([^/]+)$/.exec(p);
+      if (admUsrMatch && method === 'PATCH') {
+        assertSuperAdmin(sess);
+        const body = await readJson(req);
+        if (['active', 'pending', 'disabled'].includes(body.status)) {
+          conn.prepare('UPDATE users SET status = ? WHERE id = ?').run(body.status, admUsrMatch[1]);
+        }
+        return sendJson(res, 200, { ok: true });
+      }
+
+      if (p === '/api/admin/settings' && method === 'PATCH') {
+        assertSuperAdmin(sess);
+        const body = await readJson(req);
+        const updated = dbMod.updateSettings(body, conn);
+        return sendJson(res, 200, { ok: true, settings: sanitizeSettingsForClient(updated, true) });
+      }
+
+      // Live Side-by-Side Latency & Cost Benchmark (for บังยี to compare all modes in 1 click!)
+      if (p === '/api/admin/benchmark' && method === 'POST') {
+        assertSuperAdmin(sess);
+        const prompt = 'You are Teacher Maya. Reply in JSON {"speech":"1 short energetic sentence praising a 7-year-old for finding the elephant","emotion":"excited"}';
+        const results = [];
+
+        // 1. Homelab Gateway (gemini-hydrogen:low) + Edge-TTS (0 THB)
+        try {
+          const t0 = Date.now();
+          const gw = await aiEngine.callGatewayBrain({ messages: [{ role: 'user', content: prompt }], model: 'gemini-hydrogen:low', jsonMode: true });
+          const tts = await aiEngine.synthesizeTeacherSpeech((gw.parsed && gw.parsed.speech) || 'Awesome elephant!', 'maya', 'edge-tts', conn);
+          const totalMs = Date.now() - t0;
+          aiEngine.recordTelemetry({ engineMode: 'gateway-hydrogen', brainProvider: gw.provider, ttsProvider: tts.provider, avatarProvider: 'smart-2d', cameraMode: 'local', ttftMs: gw.ttftMs, totalMs, costThb: 0 }, conn);
+          results.push({ mode: 'Homelab Gateway (gemini-hydrogen) + Edge-TTS', brainMs: gw.ttftMs, ttsMs: tts.ttsMs, totalMs, costThb: 0, sample: gw.parsed && gw.parsed.speech });
+        } catch (e) {
+          results.push({ mode: 'Homelab Gateway (gemini-hydrogen) + Edge-TTS', error: e.message });
+        }
+
+        // 2. Sweet Spot: Direct Gemini 2.5 Flash + Edge-TTS (Ultra Fast ~2s & ~0.002 THB!)
+        if (aiEngine.getGeminiApiKey(conn)) {
+          try {
+            const t0 = Date.now();
+            const gd = await aiEngine.callGeminiDirectBrain({ systemPrompt: prompt, history: [], userMessage: 'Child tapped Elephant!', model: 'gemini-2.5-flash', conn });
+            const tts = await aiEngine.synthesizeTeacherSpeech((gd.parsed && gd.parsed.speech) || 'Awesome elephant!', 'maya', 'edge-tts', conn);
+            const totalMs = Date.now() - t0;
+            const cost = Number((gd.costThb || 0).toFixed(4));
+            aiEngine.recordTelemetry({ engineMode: 'gemini-direct', brainProvider: gd.provider, ttsProvider: tts.provider, avatarProvider: 'smart-2d', cameraMode: 'snapshot', ttftMs: gd.ttftMs, totalMs, costThb: cost }, conn);
+            results.push({ mode: '⭐ Sweet Spot: Direct Gemini 2.5 Flash + Edge-TTS', brainMs: gd.ttftMs, ttsMs: tts.ttsMs, totalMs, costThb: cost, sample: gd.parsed && gd.parsed.speech });
+          } catch (e) {
+            results.push({ mode: '⭐ Sweet Spot: Direct Gemini 2.5 Flash + Edge-TTS', error: e.message });
+          }
+        }
+
+        // 3. Direct Gemini (gemini-2.5-flash) + Gemini TTS
+        if (aiEngine.getGeminiApiKey(conn)) {
+          try {
+            const t0 = Date.now();
+            const gd = await aiEngine.callGeminiDirectBrain({ systemPrompt: prompt, history: [], userMessage: 'Child tapped Elephant!', model: 'gemini-2.5-flash', conn });
+            const tts = await aiEngine.synthesizeTeacherSpeech((gd.parsed && gd.parsed.speech) || 'Awesome elephant!', 'maya', 'gemini-tts', conn);
+            const totalMs = Date.now() - t0;
+            const cost = Number(((gd.costThb || 0) + (tts.costThb || 0)).toFixed(4));
+            aiEngine.recordTelemetry({ engineMode: 'gemini-direct', brainProvider: gd.provider, ttsProvider: tts.provider, avatarProvider: 'smart-2d', cameraMode: 'snapshot', ttftMs: gd.ttftMs, totalMs, costThb: cost }, conn);
+            results.push({ mode: 'Direct Gemini 2.5 Flash + Gemini TTS', brainMs: gd.ttftMs, ttsMs: tts.ttsMs, totalMs, costThb: cost, sample: gd.parsed && gd.parsed.speech });
+          } catch (e) {
+            results.push({ mode: 'Direct Gemini 2.5 Flash + Gemini TTS', error: e.message });
+          }
+        } else {
+          results.push({ mode: 'Direct Gemini 2.5 Flash + Gemini TTS', error: 'GEMINI_API_KEY not configured' });
+        }
+
+        return sendJson(res, 200, { ok: true, results, benchmark: aiEngine.getBenchmarkSummary(conn) });
+      }
+
+      // ── Static Frontend ─────────────────────────────────
+      if (p.startsWith('/api/')) return sendJson(res, 404, { ok: false, error: `Unknown API route: ${p}` });
+      return serveStatic(req, res, p);
+    } catch (err) {
+      const status = err.status || 500;
+      return sendJson(res, status, { ok: false, error: err.message || 'Internal Server Error', code: err.code || null });
+    }
+  });
+
+  return server;
+}
+
+if (require.main === module) {
+  const conn = dbMod.openDb();
+  const srv = createServer(conn);
+  srv.listen(env.PORT, env.HOST, () => {
+    console.log(`[BrightSpeak VIP Academy] running on http://${env.HOST}:${env.PORT}`);
+  });
+}
+
+module.exports = { createServer };

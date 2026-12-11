@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const DATA_DIR = process.env.GATEWAY_DATA_DIR || path.join(process.env.GATEWAY_HOME || os.homedir(), '.gemini/api-gateway');
+const DATA_DIR = process.env.GATEWAY_DATA_DIR || path.join(os.homedir(), '.gemini/api-gateway');
 const DB_FILE = path.join(DATA_DIR, 'gateway.db');
 
 const DEFAULT_CONFIG = Object.freeze({

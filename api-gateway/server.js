@@ -304,6 +304,26 @@ function checkKeyLimits(key) {
     return null;
 }
 
+// ── Warm Classroom Session Map (agy conversation continuity) ──
+const agySessions = new Map(); // `${keyId}:${sessionId}` → { conversationId, account, model, updatedAt }
+const AGY_SESSION_TTL_MS = 45 * 60 * 1000;
+function getAgySession(keyId, sessionId) {
+    if (!sessionId) return null;
+    const k = `${keyId}:${sessionId}`;
+    const s = agySessions.get(k);
+    if (!s) return null;
+    if (Date.now() - s.updatedAt > AGY_SESSION_TTL_MS) { agySessions.delete(k); return null; }
+    return s;
+}
+function saveAgySession(keyId, sessionId, data) {
+    if (!sessionId || !data || !data.conversationId) return;
+    if (agySessions.size > 200) {
+        const now = Date.now();
+        for (const [k, v] of agySessions.entries()) if (now - v.updatedAt > AGY_SESSION_TTL_MS) agySessions.delete(k);
+    }
+    agySessions.set(`${keyId}:${sessionId}`, { ...data, updatedAt: Date.now() });
+}
+
 /**
  * แกนกลาง: รันคำขอกับ candidate ตามลำดับ + failover (เฉพาะก่อนเริ่มส่งข้อความ)
  * hooks.onStart(cand) เรียกครั้งเดียวก่อน delta แรก · hooks.onDelta(text)
@@ -314,7 +334,15 @@ async function execute(key, sel, reqBody, ip, hooks, signal) {
     let lastErr = null;
     let startedStream = false;
     const tried = [];
-    for (const cand of sel.list.slice(0, 4)) {
+    const sessionId = reqBody._sessionId || null;
+    const existingSess = sessionId ? getAgySession(key.id, sessionId) : null;
+    // ถ้ามี session เดิมอยู่กับบัญชี/โมเดลไหน ให้ดันตัวนั้นขึ้นอันดับแรกเพื่อความต่อเนื่อง
+    const ordered = sel.list.slice(0, 4);
+    if (existingSess) {
+        const idx = ordered.findIndex((x) => x.engine === 'agy' && x.account === existingSess.account && x.model === existingSess.model);
+        if (idx > 0) ordered.unshift(ordered.splice(idx, 1)[0]);
+    }
+    for (const cand of ordered) {
         tried.push(`${cand.engine}:${cand.model}@${cand.account}`);
         const sem = cand.engine === 'deepseek' ? paidSem : cliSem;
         let release;
@@ -325,9 +353,13 @@ async function execute(key, sel, reqBody, ip, hooks, signal) {
             break;
         }
         const t0 = Date.now();
+        const reuseConvId = (existingSess && cand.engine === 'agy' && cand.account === existingSess.account && cand.model === existingSess.model)
+            ? existingSess.conversationId
+            : null;
         try {
             const result = await engines.run(cand, reqBody, {
                 signal, timeoutMs: c.jobTimeoutSec * 1000,
+                agyConversationId: reuseConvId,
                 onDelta: (d) => {
                     if (!startedStream) { startedStream = true; hooks.onStart && hooks.onStart(cand); }
                     hooks.onDelta && hooks.onDelta(d);
@@ -337,6 +369,9 @@ async function execute(key, sel, reqBody, ip, hooks, signal) {
                     hooks.onRaw && hooks.onRaw(chunk);
                 }
             });
+            if (cand.engine === 'agy' && sessionId && result.conversationId) {
+                saveAgySession(key.id, sessionId, { conversationId: result.conversationId, account: cand.account, model: cand.model });
+            }
             if (cand.engine === 'agy') {
                 // agy นับ system prompt ภายใน (~10k token) ด้วย → คิดเฉพาะส่วนที่ผู้ใช้ส่งมา (ประมาณ 4 ตัวอักษร/token)
                 const chars = reqBody.messages.reduce((n, m) => n + engines.contentToText(m.content).length, 0);
@@ -345,9 +380,10 @@ async function execute(key, sel, reqBody, ip, hooks, signal) {
             const cost = costThb(cand, result.usage);
             store.recordUsage({ keyId: key.id, model: sel.publicId, target: cand.model, engine: cand.engine, account: cand.account, status: 'ok', http: 200, inTok: result.usage.in, outTok: result.usage.out, costThb: cost, ms: Date.now() - t0, ip });
             if (cand.engine !== 'deepseek') catalog.invalidateQuota();
-            return { ok: true, cand, result, ms: Date.now() - started, tried };
+            return { ok: true, cand, result, ms: Date.now() - started, tried, sessionReused: Boolean(reuseConvId) };
         } catch (e) {
             lastErr = e;
+            if (reuseConvId) agySessions.delete(`${key.id}:${sessionId}`);
             store.recordUsage({ keyId: key.id, model: sel.publicId, target: cand.model, engine: cand.engine, account: cand.account, status: e.status === 499 ? 'aborted' : 'error', http: e.status || 502, ms: Date.now() - t0, ip, error: e.message });
             if (e.status === 499 || startedStream || !e.retryable) break;
         } finally {
@@ -395,7 +431,9 @@ async function handleChatCompletions(req, res, key, ip) {
     res.on('close', () => { if (!res.writableEnded) ctrl.abort(); });
     const id = 'chatcmpl-' + crypto.randomBytes(12).toString('hex');
     const created = Math.floor(Date.now() / 1000);
-    const reqBody = { ...body, messages };
+    const sessionRaw = body.session_id || req.headers['x-gateway-session'] || null;
+    const _sessionId = sessionRaw ? String(sessionRaw).replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 64) : null;
+    const reqBody = { ...body, messages, _sessionId };
     const stream = Boolean(body.stream);
     const includeUsage = Boolean(body.stream_options && body.stream_options.include_usage);
     store.touchKey(key.id);
@@ -437,7 +475,7 @@ async function handleChatCompletions(req, res, key, ip) {
         system_fingerprint: `${out.cand.engine}:${out.cand.model}`,
         choices: [{ index: 0, message: msg, finish_reason: finish }],
         usage: { prompt_tokens: out.result.usage.in, completion_tokens: out.result.usage.out, total_tokens: out.result.usage.in + out.result.usage.out }
-    }, { 'x-gateway-target': `${out.cand.engine}/${out.cand.model}`, 'x-gateway-effort': out.cand.effort || 'n/a', 'x-gateway-ms': String(out.ms) });
+    }, { 'x-gateway-target': `${out.cand.engine}/${out.cand.model}`, 'x-gateway-effort': out.cand.effort || 'n/a', 'x-gateway-ms': String(out.ms), 'x-gateway-session-reused': out.sessionReused ? '1' : '0' });
 }
 
 // ── Anthropic Messages API ──────────────────────────────
@@ -474,7 +512,9 @@ async function handleAnthropicMessages(req, res, key, ip) {
     const ctrl = new AbortController();
     res.on('close', () => { if (!res.writableEnded) ctrl.abort(); });
     const id = 'msg_' + crypto.randomBytes(12).toString('hex');
-    const reqBody = { ...body, messages };
+    const sessionRaw = body.session_id || req.headers['x-gateway-session'] || null;
+    const _sessionId = sessionRaw ? String(sessionRaw).replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 64) : null;
+    const reqBody = { ...body, messages, _sessionId };
     store.touchKey(key.id);
     const stopMap = { stop: 'end_turn', length: 'max_tokens', tool_calls: 'tool_use' };
     if (raw.stream) {
@@ -522,7 +562,7 @@ const PUBLIC_HTML_SECURITY_HEADERS = Object.freeze({
 function corsHeaders(req) {
     return {
         'access-control-allow-origin': req.headers.origin || '*',
-        'access-control-allow-headers': 'authorization, content-type, x-api-key, anthropic-version',
+        'access-control-allow-headers': 'authorization, content-type, x-api-key, anthropic-version, x-gateway-session',
         'access-control-allow-methods': 'GET, POST, OPTIONS',
         'access-control-max-age': '86400'
     };
@@ -568,10 +608,11 @@ async function handlePublic(req, res) {
         const c = cfg();
         await syncModels();
         const quota = await catalog.getQuota();
+        const includeOffline = url.searchParams.get('include_offline') === '1';
         return sendJson(res, 200, {
             object: 'catalog', updatedAt: new Date().toISOString(), timezone: 'Asia/Bangkok',
             groups: catalog.GROUPS, efforts: catalog.EFFORT_INFO,
-            models: catalog.describeModels({ quota, reservePct: c.reservePct, minBalanceUsd: c.deepseekMinBalanceUsd }).map(({ via, ...m }) => m)
+            models: catalog.describeModels({ quota, reservePct: c.reservePct, minBalanceUsd: c.deepseekMinBalanceUsd, includeOffline }).map(({ via, ...m }) => m)
         }, { 'cache-control': 'public, max-age=60' });
     }
     if (p === '/health') {

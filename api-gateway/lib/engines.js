@@ -16,8 +16,7 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 
-const HOME = process.env.GATEWAY_HOME || os.homedir();
-const PROFILES_DIR = process.env.GATEWAY_PROFILES_DIR || path.join(HOME, '.agy-profiles');
+const HOME = os.homedir();
 const DATA_DIR = process.env.GATEWAY_DATA_DIR || path.join(HOME, '.gemini/api-gateway');
 const SANDBOX_HOMES = path.join(DATA_DIR, 'homes');
 const WORK_ROOT = path.join(DATA_DIR, 'work');
@@ -49,7 +48,7 @@ function collectSecrets() {
     if (Date.now() - secretCache.at < 5 * 60 * 1000) return secretCache.list;
     const files = [CLAUDE_CREDS, path.join(HOME, '.gemini/antigravity-cli/antigravity-oauth-token')];
     try {
-        for (const d of fs.readdirSync(PROFILES_DIR)) files.push(path.join(PROFILES_DIR, d, '.gemini/antigravity-cli/antigravity-oauth-token'));
+        for (const d of fs.readdirSync(path.join(HOME, '.agy-profiles'))) files.push(path.join(HOME, '.agy-profiles', d, '.gemini/antigravity-cli/antigravity-oauth-token'));
     } catch (_) { /* none */ }
     const list = new Set();
     for (const f of files) {
@@ -193,23 +192,41 @@ async function makeWorkDir() {
 }
 
 // ── agy ─────────────────────────────────────────────────
-async function runAgy(cand, req, { onDelta, signal, timeoutMs }) {
+async function runAgy(cand, req, { onDelta, signal, timeoutMs, agyConversationId = null } = {}) {
     const tokenRel = '.gemini/antigravity-cli/antigravity-oauth-token';
     const { home, tokenPath } = await ensureSandboxHome(`agy-${cand.account}`, tokenRel);
     const workDir = await makeWorkDir();
     const { system, transcript } = flattenMessages(req.messages);
-    const prompt = `[Instructions]\n${API_SYSTEM_PROMPT}${system ? '\n\n' + system : ''}\n\n[Conversation]\n${transcript}`;
+    const jsonOnly = req.response_format && req.response_format.type === 'json_object';
+    const jsonSchema = req.response_format && req.response_format.type === 'json_schema' && req.response_format.json_schema && req.response_format.json_schema.schema;
+    let prompt;
+    if (agyConversationId) {
+        // ต่อเนื่องใน conversation เดิม → ส่งเฉพาะข้อความล่าสุดของ user (ลดขนาด prompt + ประหยัดเวลา)
+        let lastUser = '';
+        for (let i = req.messages.length - 1; i >= 0; i -= 1) {
+            if (req.messages[i].role === 'user') { lastUser = contentToText(req.messages[i].content).trim(); break; }
+        }
+        prompt = `${lastUser || transcript}${jsonOnly ? '\n\n(Respond with valid JSON only, no markdown fences.)' : ''}`;
+    } else {
+        prompt = `[Instructions]\n${API_SYSTEM_PROMPT}${system ? '\n\n' + system : ''}${jsonOnly ? '\nRespond with valid JSON only, no markdown fences.' : ''}\n\n[Conversation]\n${transcript}`;
+    }
     const settings = JSON.stringify({ permissions: { deny: AGY_DENY } });
     const agyArgs = ['-p', prompt, '--model', cand.model, '--disable-slash-commands', '--settings', settings, '--output-format', 'stream-json'];
+    if (agyConversationId) agyArgs.push('--conversation', agyConversationId);
+    if (jsonSchema) agyArgs.push('--json-schema', JSON.stringify(jsonSchema));
     const args = [...bwrapArgs({ home, binds: [[cand.tokenFile, tokenPath]], exe: AGY_BIN, exeInSandbox: '/opt/agy', workDir }), '/opt/agy', ...agyArgs];
     let text = '';
     let usage = { in: 0, out: 0 };
     let resultText = null;
+    let conversationId = agyConversationId || null;
     let errText = '';
     const r = await runSandboxed({
         args, signal, timeoutMs,
         onLine: (ev) => {
-            if (ev.event === 'step_update' && ev.step_update) {
+            if (ev.event === 'init') {
+                const cid = ev.conversation_id || (ev.init && ev.init.conversation_id);
+                if (cid) conversationId = cid;
+            } else if (ev.event === 'step_update' && ev.step_update) {
                 const s = ev.step_update;
                 if (s.step_type === 'tool' || (s.tool_name && !AGY_SAFE_STEPS.has(s.step_type))) {
                     if (s.state === 'DONE') return 'tool-executed'; // ไม่ควรเกิด — deny ทุกตัวแล้ว
@@ -222,6 +239,7 @@ async function runAgy(cand, req, { onDelta, signal, timeoutMs }) {
                 if (s.usage) usage = { in: usage.in + (s.usage.input_tokens || 0), out: usage.out + (s.usage.output_tokens || 0) + (s.usage.thinking_tokens || 0) };
             } else if (ev.event === 'result' && ev.result) {
                 resultText = ev.result.response || '';
+                if (ev.result.conversation_id) conversationId = ev.result.conversation_id;
                 if (ev.result.status && ev.result.status !== 'SUCCESS') errText = ev.result.error || ev.result.status;
                 if (ev.result.usage) usage = { in: ev.result.usage.input_tokens || usage.in, out: (ev.result.usage.output_tokens || 0) + (ev.result.usage.thinking_tokens || 0) || usage.out };
             } else if (ev.event === 'error' || ev.error) {
@@ -243,7 +261,7 @@ async function runAgy(cand, req, { onDelta, signal, timeoutMs }) {
         const msg = (errText || r.stderr || `agy exited ${r.code}`).slice(-600);
         throw new EngineError(msg, { quota: QUOTA_RE.test(msg), retryable: true });
     }
-    return { text, usage, finish: 'stop' };
+    return { text, usage, finish: 'stop', conversationId };
 }
 
 // ── claude code ─────────────────────────────────────────

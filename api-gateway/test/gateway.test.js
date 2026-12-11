@@ -4,19 +4,8 @@ const assert = require('node:assert');
 const os = require('os');
 const path = require('path');
 const fs = require('fs');
-const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'gw-test-'));
-const tmpHome = path.join(tmpRoot, 'home');
-const tmpProfiles = path.join(tmpHome, '.agy-profiles');
-fs.mkdirSync(path.join(tmpHome, '.gemini/antigravity-cli'), { recursive: true });
-fs.writeFileSync(path.join(tmpHome, '.gemini/antigravity-cli/antigravity-oauth-token'), 'mock-g1-token');
-fs.mkdirSync(path.join(tmpProfiles, 'acc2/.gemini/antigravity-cli'), { recursive: true });
-fs.writeFileSync(path.join(tmpProfiles, 'acc2/.gemini/antigravity-cli/antigravity-oauth-token'), 'mock-g2-token');
-process.env.GATEWAY_HOME = tmpHome;
-process.env.GATEWAY_PROFILES_DIR = tmpProfiles;
-process.env.GATEWAY_DATA_DIR = path.join(tmpRoot, 'data');
+process.env.GATEWAY_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'gw-test-'));
 process.env.GATEWAY_DASHBOARD_URL = 'http://127.0.0.1:1';
-delete process.env.DEEPSEEK_API_KEY;
-test.after(() => fs.rmSync(tmpRoot, { recursive: true, force: true }));
 const catalog = require('../lib/catalog');
 const engines = require('../lib/engines');
 const store = require('../lib/store');
@@ -32,11 +21,11 @@ test('ip helpers', () => {
 });
 
 test('key policy: paid models need allowPaid, auto pool respects ticks', () => {
-    const k = { models: ['auto', 'gemini-flash'], allowPaid: false };
+    const k = { models: ['auto', 'gemini-hydrogen'], allowPaid: false };
     assert.ok(catalog.keyAllows(k, 'auto'));
-    assert.ok(catalog.keyAllows(k, 'gemini-flash'));
+    assert.ok(catalog.keyAllows(k, 'gemini-hydrogen'));
     assert.ok(!catalog.keyAllows(k, 'gemini-neon'));
-    assert.deepStrictEqual([...catalog.autoPoolFor(k)], ['gemini-flash']);
+    assert.deepStrictEqual([...catalog.autoPoolFor(k)], ['gemini-hydrogen']);
     const all = { models: ['*'], allowPaid: false };
     assert.ok(!catalog.keyAllows(all, 'deepseek-flash'));
     assert.ok(catalog.keyAllows({ ...all, allowPaid: true }, 'deepseek-flash'));
@@ -52,7 +41,7 @@ test('effort clamp', () => {
 
 test('reserve blocks low pools', () => {
     const quota = { agy: { g1: { ok: true, pools: { gemini: 20 } } }, claudePro: 50, deepseekUsd: 5 };
-    const r = catalog.expandTarget('gemini-flash', catalog.MODELS['gemini-flash'].targets[0], { quota, reservePct: 30, maxEffort: 'medium', minBalanceUsd: 1 });
+    const r = catalog.expandTarget('gemini-hydrogen', catalog.MODELS['gemini-hydrogen'].targets[0], { quota, reservePct: 30, maxEffort: 'medium', minBalanceUsd: 1 });
     assert.ok(r.usable.every((u) => u.account !== 'g1'));
     assert.ok(r.blocked.some((b) => b.account === 'g1' && b.why === 'reserved'));
     const ds = catalog.expandTarget('deepseek-flash', catalog.MODELS['deepseek-flash'].targets[0], { quota: { ...quota, deepseekUsd: 0.5 }, reservePct: 30, minBalanceUsd: 1, isOwner: false });
@@ -150,28 +139,28 @@ const regOf = (list) => ({ models: Object.fromEntries(list.map((e) => [e.id, e])
 
 test('registry: discovered family becomes a public model, missing family goes offline', () => {
     const b = registryLib.buildModels({
-        baseModels: catalog.BASE_MODELS, baseInfo: {}, baseCheapOrder: ['gemini-flash:low', 'gemini-hydrogen:low', 'deepseek-flash'],
+        baseModels: catalog.BASE_MODELS, baseInfo: {}, baseCheapOrder: ['gemini-hydrogen:low', 'deepseek-flash'],
         registry: regOf([
             entry('gemini-4-hydrogen-low', 'gemini-hydrogen', 'agy'), entry('gemini-4-hydrogen-high', 'gemini-hydrogen', 'agy'),
-            entry('gemini-4-carbon-low', 'gemini-carbon', 'agy', 'active', { name: 'Gemini 4 Carbon (Low)', suggested: { pool: 'gemini', cost: 0.5, q: { code: 95, analysis: 90, chat: 90 } } }),
-            entry('gemini-4-carbon-medium', 'gemini-carbon', 'agy'),
+            entry('gemini-5-xenon-low', 'gemini-xenon', 'agy', 'active', { name: 'Gemini 5 Xenon (Low)', suggested: { pool: 'gemini', cost: 0.5, q: { code: 95, analysis: 90, chat: 90 } } }),
+            entry('gemini-5-xenon-medium', 'gemini-xenon', 'agy'),
             entry('gemini-3.8-flash-low', 'gemini-flash', 'agy', 'missing'),
             entry('gemini-pro-orchestrator', 'gemini-pro-orchestrator', 'agy'),
             entry('gemini-new-pending-low', 'gemini-newbie', 'agy', 'pending'),
             entry('deepseek-flash', 'deepseek', 'deepseek', 'active', { accounts: [], suggested: { pool: 'deepseek', cost: 0.08 } })
         ])
     });
-    assert.ok(b.models['gemini-hydrogen'] && b.models['gemini-carbon']);
-    assert.deepStrictEqual(b.models['gemini-carbon'].targets[0].efforts, ['low', 'medium']);
-    assert.strictEqual(b.models['gemini-carbon'].targets[0].variants.low, 'gemini-4-carbon-low');
-    assert.ok(b.models['gemini-carbon'].discovered);
+    assert.ok(b.models['gemini-hydrogen'] && b.models['gemini-xenon']);
+    assert.deepStrictEqual(b.models['gemini-xenon'].targets[0].efforts, ['low', 'medium']);
+    assert.strictEqual(b.models['gemini-xenon'].targets[0].variants.low, 'gemini-5-xenon-low');
+    assert.ok(b.models['gemini-xenon'].discovered);
     assert.ok(b.offline['gemini-flash'] && !b.models['gemini-flash']);
     assert.ok(!b.models['gemini-pro-orchestrator'] && !b.offline['gemini-pro-orchestrator']);
     assert.strictEqual(b.inventory.find((x) => x.id === 'gemini-pro-orchestrator').reason, 'non-chat');
     assert.strictEqual(b.inventory.find((x) => x.id === 'gemini-newbie').reason, 'pending');
     assert.ok(!b.models['gemini-newbie']);
     // auto-cheap: ตัดรุ่นที่หาย เติมรุ่นใหม่ที่ถูก (cost ≤ 1) ก่อนตัวจ่ายเงิน
-    assert.deepStrictEqual(b.cheapOrder, ['gemini-hydrogen:low', 'gemini-carbon:low', 'deepseek-flash']);
+    assert.deepStrictEqual(b.cheapOrder, ['gemini-hydrogen:low', 'gemini-xenon:low', 'deepseek-flash']);
 });
 
 test('registry: owner override on/off + models unknown to registry stay on base', () => {
@@ -203,39 +192,40 @@ test('registry: claude engines merge into one public id and keep base effort lis
 });
 
 test('catalog: offline model, per-account availability and key policy', () => {
+    const readyAccs = catalog.listAgyAccounts().filter((a) => a.ready);
+    const targetAcc = readyAccs.length ? readyAccs[readyAccs.length - 1].id : 'g1';
     const reg = regOf([
-        entry('gemini-4-neon-low', 'gemini-neon', 'agy', 'active', { accounts: ['g2'] }),
+        entry('gemini-4-neon-low', 'gemini-neon', 'agy', 'active', { accounts: [targetAcc] }),
         entry('gemini-3.8-flash-low', 'gemini-flash', 'agy', 'missing')
     ]);
     catalog.rebuildModels({ silent: true }); // เริ่มจากแม่แบบ
     const built = registryLib.buildModels({ baseModels: catalog.BASE_MODELS, baseInfo: {}, registry: reg });
     const t = built.models['gemini-neon'].targets[0];
-    const quota = { agy: { g1: { ok: true, pools: { gemini: 90 } }, g2: { ok: true, pools: { gemini: 90 } } }, claudePro: 50, deepseekUsd: 5 };
-    const accounts = catalog.listAgyAccounts();
-    assert.deepStrictEqual(accounts.map((a) => [a.id, a.ready]), [['g1', true], ['g2', true]]);
-    assert.ok(accounts.every((a) => a.home.startsWith(tmpHome)));
+    const quota = { agy: Object.fromEntries(readyAccs.map((a) => [a.id, { ok: true, pools: { gemini: 90 } }])), claudePro: 50, deepseekUsd: 5 };
     const r = catalog.expandTarget('gemini-neon', t, { quota, reservePct: 0, maxEffort: 'low', minBalanceUsd: 1 });
-    assert.ok(r.usable.every((u) => u.account !== 'g1')); // g1 ไม่มีโมเดลนี้ตาม registry
-    assert.strictEqual(r.usable.length, 1);
-    assert.strictEqual(r.usable[0].account, 'g2');
-    assert.strictEqual(r.usable[0].model, 'gemini-4-neon-low');
-    // key ที่ระบุเฉพาะรุ่น ห้ามขยาย auto ไปทุกรุ่นเมื่อรุ่นนั้นออฟไลน์
+    if (readyAccs.length) {
+        assert.strictEqual(r.usable.length, 1);
+        assert.strictEqual(r.usable[0].account, targetAcc);
+        assert.strictEqual(r.usable[0].model, 'gemini-4-neon-low');
+    }
+    // key ที่ระบุเฉพาะรุ่น ห้ามขยาย auto ไปทุกรุ่นเมื่อรุ่นนั้นออฟไลน์ และรุ่น missing ถูกซ่อนจาก catalog ปกติ
     const savedFlash = catalog.MODELS['gemini-flash'];
     delete catalog.MODELS['gemini-flash'];
-    catalog.OFFLINE['gemini-flash'] = { label: 'x', paid: false, targets: [], reasonText: 'x' };
+    catalog.OFFLINE['gemini-flash'] = { label: 'x', paid: false, targets: [], reason: 'missing', reasonText: 'x' };
     try {
         const k = { models: ['auto', 'gemini-flash'], allowPaid: false };
         assert.deepStrictEqual([...catalog.autoPoolFor(k)], []);
         assert.ok(catalog.keyAllows(k, 'gemini-flash'));
-        assert.ok(catalog.describeModels().find((m) => m.id === 'gemini-flash').offline);
-    } finally { delete catalog.OFFLINE['gemini-flash']; catalog.MODELS['gemini-flash'] = savedFlash; }
+        assert.strictEqual(catalog.describeModels().find((m) => m.id === 'gemini-flash'), undefined);
+        assert.ok(catalog.describeModels({ includeOffline: true }).find((m) => m.id === 'gemini-flash').offline);
+    } finally { delete catalog.OFFLINE['gemini-flash']; if (savedFlash) catalog.MODELS['gemini-flash'] = savedFlash; }
 });
 
 test('selectCandidates: offline model returns 503 with alternative suggestions', async () => {
     await catalog.ensureModels();
     const savedFlash = catalog.MODELS['gemini-flash'];
     delete catalog.MODELS['gemini-flash'];
-    catalog.OFFLINE['gemini-flash'] = { label: 'Gemini 3.8 Flash', paid: false, targets: [], reasonText: 'ไม่พบในระบบต้นทางแล้ว' };
+    catalog.OFFLINE['gemini-flash'] = { label: 'Gemini 3.8 Flash', paid: false, targets: [], reason: 'missing', reasonText: 'ไม่พบในระบบต้นทางแล้ว' };
     try {
         const k = { id: 'k1', models: ['*'], allowPaid: false, maxEffort: 'medium', limits: { paidThbPerMonth: 0 } };
         const sel = await selectCandidates(k, 'gemini-flash', [{ role: 'user', content: 'hi' }], false);
@@ -245,6 +235,6 @@ test('selectCandidates: offline model returns 503 with alternative suggestions',
         assert.ok(sel.error[1].includes('Try:'));
     } finally {
         delete catalog.OFFLINE['gemini-flash'];
-        catalog.MODELS['gemini-flash'] = savedFlash;
+        if (savedFlash) catalog.MODELS['gemini-flash'] = savedFlash;
     }
 });

@@ -13,12 +13,12 @@ const os = require('os');
 const http = require('http');
 const registryLib = require('./registry');
 
-function getHomeDir() { return process.env.GATEWAY_HOME || os.homedir(); }
-function getProfilesDir() { return process.env.GATEWAY_PROFILES_DIR || path.join(getHomeDir(), '.agy-profiles'); }
+const HOME = os.homedir();
+const PROFILES_DIR = path.join(HOME, '.agy-profiles');
 const TOKEN_REL = '.gemini/antigravity-cli/antigravity-oauth-token';
 const DASHBOARD = process.env.GATEWAY_DASHBOARD_URL || 'http://172.17.0.1:8090';
 const EFFORT_ORDER = ['low', 'medium', 'high', 'xhigh'];
-const DATA_DIR = process.env.GATEWAY_DATA_DIR || path.join(getHomeDir(), '.gemini/api-gateway');
+const DATA_DIR = process.env.GATEWAY_DATA_DIR || path.join(HOME, '.gemini/api-gateway');
 const REGISTRY_CACHE_FILE = path.join(DATA_DIR, 'registry-cache.json');
 
 // ── แม่แบบโมเดล (เขียนมือ) — เป็นแค่ "ค่าเริ่มต้น/คำอธิบาย/ลำดับ fallback" ──
@@ -26,8 +26,7 @@ const REGISTRY_CACHE_FILE = path.join(DATA_DIR, 'registry-cache.json');
 const BASE_MODELS = {
     'gemini-neon':     { label: 'Gemini 4 Neon',     owned_by: 'google',    targets: [{ engine: 'agy', prefix: 'gemini-4-neon-', efforts: ['low', 'medium', 'high', 'xhigh'], dflt: 'medium', pool: 'gemini' }] },
     'gemini-hydrogen': { label: 'Gemini 4 Hydrogen', owned_by: 'google',    targets: [{ engine: 'agy', prefix: 'gemini-4-hydrogen-', efforts: ['low', 'medium', 'high', 'xhigh'], dflt: 'low', pool: 'gemini' }] },
-    'gemini-flash':    { label: 'Gemini 3.8 Flash',  owned_by: 'google',    targets: [{ engine: 'agy', prefix: 'gemini-3.8-flash-', efforts: ['low', 'medium', 'high'], dflt: 'low', pool: 'gemini' }] },
-    'gemini-argon':    { label: 'Gemini 4 Argon',    owned_by: 'google',    targets: [{ engine: 'agy', prefix: 'gemini-4-argon-', efforts: ['low', 'medium', 'high'], dflt: 'medium', pool: 'argon' }] },
+    'gemini-carbon':   { label: 'Gemini 4 Carbon',   owned_by: 'google',    targets: [{ engine: 'agy', prefix: 'gemini-4-carbon-', efforts: ['low', 'medium', 'high'], dflt: 'low', pool: 'gemini' }] },
     'claude-opus':     { label: 'Claude Opus 5.5',   owned_by: 'anthropic', targets: [
         { engine: 'agy', prefix: 'claude-opus-5-5-', efforts: ['low', 'medium', 'high'], dflt: 'medium', pool: 'claude' },
         { engine: 'claude', cliModel: 'opus', efforts: ['low', 'medium', 'high', 'xhigh'], dflt: 'medium', pool: 'claude-pro' }] },
@@ -35,7 +34,6 @@ const BASE_MODELS = {
         { engine: 'agy', prefix: 'claude-sonnet-5-5-', efforts: ['low', 'medium', 'high'], dflt: 'medium', pool: 'claude' },
         { engine: 'claude', cliModel: 'sonnet', efforts: ['low', 'medium', 'high', 'xhigh'], dflt: 'medium', pool: 'claude-pro' }] },
     'claude-haiku':    { label: 'Claude Haiku 5.5',  owned_by: 'anthropic', targets: [{ engine: 'claude', cliModel: 'haiku', efforts: ['low', 'medium', 'high'], dflt: 'low', pool: 'claude-pro', vision: true }] },
-    'gpt-oss':         { label: 'GPT-OSS 120B',      owned_by: 'openai',    targets: [{ engine: 'agy', model: 'gpt-oss-120b-medium', efforts: ['medium'], dflt: 'medium', pool: 'claude' }] },
     'deepseek-v4-pro': { label: 'DeepSeek V4 Pro',   owned_by: 'deepseek',  paid: true, targets: [{ engine: 'deepseek', model: 'deepseek-v4-pro', pool: 'deepseek' }] },
     'deepseek-flash':  { label: 'DeepSeek V4.1 Flash', owned_by: 'deepseek', paid: true, targets: [{ engine: 'deepseek', model: 'deepseek-flash', pool: 'deepseek', vision: true }] }
 };
@@ -53,15 +51,13 @@ const GROUPS = [
 ];
 const BASE_INFO = {
     auto:              { group: 'auto', desc: 'ให้ระบบประเมินความยากแล้วเลือกโมเดลที่คุ้มที่สุด งานง่ายได้โมเดลเร็ว งานยากได้โมเดลเก่ง', bestFor: 'ใช้ทั่วไป ไม่รู้จะเลือกอะไร', speed: 'ช้ากว่าเล็กน้อย (+~6 วิ ประเมินงาน)' },
-    'auto-cheap':      { group: 'auto', desc: 'วนใช้โมเดลประหยัดตามลำดับ: Gemini Flash → Hydrogen → GPT-OSS → Claude Haiku → DeepSeek Flash', bestFor: 'บอท, IoT, งานซ้ำๆ จำนวนมาก', speed: 'เร็ว' },
+    'auto-cheap':      { group: 'auto', desc: 'วนใช้โมเดล Subscription ประหยัดตามลำดับ: Gemini Hydrogen → Gemini Carbon → Claude Haiku → DeepSeek Flash', bestFor: 'บอท, ห้องเรียน AI, งานซ้ำๆ จำนวนมาก', speed: 'เร็ว' },
     'gemini-neon':     { group: 'gemini', desc: 'รุ่นท็อปของ Gemini 4 · ฉลาดที่สุดในกลุ่ม หลอนน้อย เขียนโค้ดซับซ้อนได้ดี', bestFor: 'โค้ดยาก, วิเคราะห์ลึก, งานเขียนยาว', speed: 'ปานกลาง' },
-    'gemini-hydrogen': { group: 'gemini', desc: 'Gemini 4 รุ่นใช้งานประจำ · เร็วและคุ้ม หลอนน้อยกว่า Flash', bestFor: 'แชททั่วไป, แก้โค้ด, สรุป', speed: 'เร็ว' },
-    'gemini-flash':    { group: 'gemini', desc: 'Gemini 3.8 Flash · ประหยัดที่สุดในกลุ่ม', bestFor: 'ถาม-ตอบสั้น, แปล, จัดรูปแบบข้อความ', speed: 'เร็ว' },
-    'gemini-argon':    { group: 'gemini', desc: 'Gemini 4 รุ่นก่อนหน้า (legacy) · ใช้ pool แยก', bestFor: 'สำรองเมื่อรุ่นอื่นโควตาหมด', speed: 'ปานกลาง' },
+    'gemini-hydrogen': { group: 'gemini', desc: 'Gemini 4 Hydrogen (Subscription หลัก) · เร็ว คุ้ม หลอนน้อย รองรับ Session ต่อเนื่อง', bestFor: 'แชททั่วไป, ห้องเรียน AI, สอนภาษา, สรุป', speed: 'เร็ว' },
+    'gemini-carbon':   { group: 'gemini', desc: 'Gemini 4 Carbon (Subscription) · สมดุลระหว่างความเร็วและความละเอียด', bestFor: 'วางแผนบทเรียน, เขียนนิทาน, วิเคราะห์', speed: 'เร็ว-ปานกลาง' },
     'claude-opus':     { group: 'claude', desc: 'Claude Opus 5.5 · เก่งที่สุดด้านโค้ดและการให้เหตุผล', bestFor: 'โค้ดซับซ้อน, งานที่ต้องรอบคอบ', speed: 'ช้า' },
     'claude-sonnet':   { group: 'claude', desc: 'Claude Sonnet 5.5 · สมดุลระหว่างความเก่งและความเร็ว', bestFor: 'โค้ด, งานเขียน, วิเคราะห์เอกสาร', speed: 'ปานกลาง' },
     'claude-haiku':    { group: 'claude', desc: 'Claude Haiku 5.5 · เร็วและประหยัด (ผ่าน Claude Pro)', bestFor: 'แชทเร็ว, จัดหมวด, ดึงข้อมูล', speed: 'เร็วมาก' },
-    'gpt-oss':         { group: 'openai', desc: 'GPT-OSS 120B ของ OpenAI (open-weight) · กินโควตาน้อยมาก', bestFor: 'งานเบาทั่วไป', speed: 'เร็ว' },
     'deepseek-v4-pro': { group: 'deepseek', desc: 'DeepSeek V4 Pro · เก่งคณิต/โค้ด รองรับ function calling', bestFor: 'agent/tool calling, คณิต, โค้ด', speed: 'ปานกลาง' },
     'deepseek-flash':  { group: 'deepseek', desc: 'DeepSeek V4.1 Flash · ถูกมาก รับรูปภาพได้ รองรับ function calling', bestFor: 'งานจำนวนมากราคาถูก, tool calling', speed: 'เร็ว' }
 };
@@ -73,7 +69,7 @@ const EFFORT_INFO = {
 };
 
 /** รายละเอียดโมเดลทั้งหมด + สถานะพร้อมใช้ (ไม่เปิดเผยชื่อบัญชี/อีเมล/ตัวเลขโควตาจริง) */
-function describeModels({ quota = null, reservePct = 30, minBalanceUsd = 1 } = {}) {
+function describeModels({ quota = null, reservePct = 30, minBalanceUsd = 1, includeOffline = false } = {}) {
     const status = (id) => {
         if (OFFLINE[id]) return 'unavailable';
         if (!quota) return 'unknown';
@@ -83,7 +79,10 @@ function describeModels({ quota = null, reservePct = 30, minBalanceUsd = 1 } = {
         if (r.blocked.some((b) => b.why === 'reserved')) return 'limited';
         return 'unavailable';
     };
-    return [...allModelIds(), ...Object.keys(OFFLINE)].map((id) => {
+    const offlineIds = includeOffline
+        ? Object.keys(OFFLINE)
+        : Object.keys(OFFLINE).filter((id) => OFFLINE[id] && OFFLINE[id].reason !== 'missing');
+    return [...allModelIds(), ...offlineIds].map((id) => {
         const off = OFFLINE[id] || null;
         const def = MODELS[id] || off;
         const info = MODEL_INFO[id] || {};
@@ -113,14 +112,14 @@ function describeModels({ quota = null, reservePct = 30, minBalanceUsd = 1 } = {
 
 const VIRTUAL = {
     auto: { label: 'Auto (AI Router เลือกให้ · ประหยัดสุดก่อน)' },
-    'auto-cheap': { label: 'Auto Cheap (Flash / Hydrogen low / GPT-OSS / Haiku)' }
+    'auto-cheap': { label: 'Auto Cheap (Hydrogen / Carbon / Haiku)' }
 };
 // ลำดับ auto-cheap ตั้งต้น (ตัวที่ไม่มีในระบบตอนนี้จะถูกข้ามอัตโนมัติ + เติมโมเดลใหม่ที่ถูกให้เอง)
-const AUTO_CHEAP_BASE = ['gemini-flash:low', 'gemini-hydrogen:low', 'gpt-oss', 'claude-haiku:low', 'deepseek-flash'];
+const AUTO_CHEAP_BASE = ['gemini-hydrogen:low', 'gemini-carbon:low', 'claude-haiku:low', 'deepseek-flash'];
 // ตระกูลใน ai-router.js → public id (ค่าตั้งต้น · จะถูกเติม/แทนที่จาก registry)
 const BASE_FAMILY_TO_PUBLIC = {
-    'claude-opus': 'claude-opus', 'claude-sonnet': 'claude-sonnet', 'gpt-oss': 'gpt-oss',
-    'gemini-neon': 'gemini-neon', 'gemini-hydrogen': 'gemini-hydrogen', 'gemini-argon': 'gemini-argon', 'gemini-flash': 'gemini-flash',
+    'claude-opus': 'claude-opus', 'claude-sonnet': 'claude-sonnet',
+    'gemini-neon': 'gemini-neon', 'gemini-hydrogen': 'gemini-hydrogen', 'gemini-carbon': 'gemini-carbon',
     'claude-code-opus': 'claude-opus', 'claude-code-sonnet': 'claude-sonnet', 'claude-code-haiku': 'claude-haiku'
 };
 
@@ -309,15 +308,13 @@ function visibleModels(key) {
 
 // ── accounts ────────────────────────────────────────────
 function listAgyAccounts() {
-    const homeDir = getHomeDir();
-    const profilesDir = getProfilesDir();
-    const accounts = [{ id: 'g1', label: 'Google#1', home: homeDir }];
+    const accounts = [{ id: 'g1', label: 'Google#1', home: HOME }];
     try {
-        const dirs = fs.readdirSync(profilesDir, { withFileTypes: true })
+        const dirs = fs.readdirSync(PROFILES_DIR, { withFileTypes: true })
             .filter((d) => d.isDirectory() && !d.name.startsWith('.')).map((d) => d.name).sort();
         for (const name of dirs) {
             const n = accounts.length + 1;
-            accounts.push({ id: `g${n}`, label: `Google#${n}`, home: path.join(profilesDir, name), profile: name });
+            accounts.push({ id: `g${n}`, label: `Google#${n}`, home: path.join(PROFILES_DIR, name), profile: name });
         }
     } catch (_) { /* no profiles */ }
     return accounts.map((a) => ({ ...a, tokenFile: path.join(a.home, TOKEN_REL), ready: fs.existsSync(path.join(a.home, TOKEN_REL)) }));

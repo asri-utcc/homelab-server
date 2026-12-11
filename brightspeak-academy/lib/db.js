@@ -1,0 +1,338 @@
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { DatabaseSync } = require('node:sqlite');
+const env = require('./env');
+
+const DATA_DIR = process.env.BRIGHTSPEAK_DATA_DIR || path.join(env.APP_DIR, 'data');
+const DB_PATH = path.join(DATA_DIR, 'brightspeak.db');
+
+let db = null;
+
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(String(password), salt, 32).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+function verifyPassword(password, stored) {
+  if (!stored || !stored.includes(':')) return false;
+  const [salt, hex] = stored.split(':');
+  const derived = crypto.scryptSync(String(password), salt, 32);
+  const expected = Buffer.from(hex, 'hex');
+  if (derived.length !== expected.length) return false;
+  return crypto.timingSafeEqual(derived, expected);
+}
+
+function genId(prefix = '') {
+  return `${prefix}${crypto.randomBytes(8).toString('hex')}`;
+}
+
+function genFamilyCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = 'VIP-';
+  for (let i = 0; i < 6; i += 1) out += chars[crypto.randomInt(chars.length)];
+  return out;
+}
+
+const DEFAULT_SETTINGS = {
+  engineMode: 'gemini-direct',        // 'gateway-hydrogen' | 'gemini-direct' | 'gemini-live'
+  gatewayModel: 'gemini-hydrogen:low',
+  geminiDirectModel: 'gemini-2.5-flash',
+  geminiLiveModel: 'gemini-2.5-flash-native-audio-preview-12-2025',
+  ttsProvider: 'edge-tts',            // 'edge-tts' | 'gemini-tts' | 'gemini-live' | 'browser'
+  avatarProvider: 'smart-2d',         // 'smart-2d' | 'simli' | 'heygen-slot'
+  cameraMode: 'snapshot',             // 'full-1fps' | 'snapshot' | 'local'
+  snapshotIntervalSec: 8,
+  punctualityGraceMin: 10,
+  earlyJoinMin: 10,
+  teacherLockHours: 1,
+  defaultMonthlyTarget: 16,
+  defaultClassDurationMin: 15,
+  monthlyBudgetCapThb: 2000,
+  autoFallbackOnBudget: true,
+  telegramAlertsEnabled: true,
+  momentsRetentionDays: 30,
+  pushToTalkDefault: false,
+  simliApiKey: '',
+  geminiApiKeyOverride: '',
+  heygenApiKey: '',
+  simliFaceMap: {}                    // { [outfitId or teacherId]: simliFaceId }
+};
+
+function openDb(customPath = null) {
+  if (db && !customPath) return db;
+  const target = customPath || DB_PATH;
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  const conn = new DatabaseSync(target);
+  conn.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+
+  conn.exec(`
+    CREATE TABLE IF NOT EXISTS settings (
+      key TEXT PRIMARY KEY,
+      value_json TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS families (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      family_code TEXT UNIQUE NOT NULL,
+      plan_label TEXT NOT NULL DEFAULT 'VIP 1-on-1 International Pass · Paid',
+      moments_enabled INTEGER NOT NULL DEFAULT 1,
+      engine_override_json TEXT,
+      monthly_budget_thb REAL NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      family_id TEXT REFERENCES families(id) ON DELETE CASCADE,
+      email TEXT UNIQUE NOT NULL,
+      password_hash TEXT NOT NULL,
+      role TEXT NOT NULL CHECK(role IN ('superadmin', 'parent')),
+      display_name TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active', 'pending', 'disabled')),
+      telegram_chat_id TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS students (
+      id TEXT PRIMARY KEY,
+      family_id TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      nickname TEXT NOT NULL,
+      age INTEGER NOT NULL DEFAULT 7,
+      avatar_emoji TEXT NOT NULL DEFAULT '🦁',
+      pin_code TEXT NOT NULL DEFAULT '1234',
+      level INTEGER NOT NULL DEFAULT 1,
+      difficulty_offset INTEGER NOT NULL DEFAULT 0,
+      placement_done INTEGER NOT NULL DEFAULT 0,
+      total_stars INTEGER NOT NULL DEFAULT 0,
+      streak_days INTEGER NOT NULL DEFAULT 0,
+      monthly_target_classes INTEGER NOT NULL DEFAULT 16,
+      daily_minutes_cap INTEGER NOT NULL DEFAULT 20,
+      engine_override_json TEXT,
+      preferred_schedule_json TEXT,
+      last_teacher_id TEXT,
+      last_outfit_id TEXT,
+      last_scene_id TEXT,
+      mastered_words_json TEXT NOT NULL DEFAULT '[]',
+      weak_words_json TEXT NOT NULL DEFAULT '[]',
+      last_lesson_summary TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS teacher_memories (
+      student_id TEXT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+      teacher_id TEXT NOT NULL,
+      last_met_at TEXT,
+      total_classes_together INTEGER NOT NULL DEFAULT 0,
+      rapport_level INTEGER NOT NULL DEFAULT 1,
+      personal_notes_json TEXT NOT NULL DEFAULT '[]',
+      inside_jokes_json TEXT NOT NULL DEFAULT '[]',
+      last_outfit_worn TEXT,
+      PRIMARY KEY (student_id, teacher_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS bookings (
+      id TEXT PRIMARY KEY,
+      student_id TEXT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+      family_id TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,
+      scheduled_start_iso TEXT NOT NULL,
+      duration_min INTEGER NOT NULL DEFAULT 15,
+      teacher_id TEXT,
+      teacher_locked_by TEXT NOT NULL DEFAULT 'auto',
+      outfit_id TEXT,
+      scene_id TEXT,
+      status TEXT NOT NULL DEFAULT 'booked' CHECK(status IN ('booked', 'in_progress', 'completed', 'missed', 'cancelled')),
+      is_auto_scheduled INTEGER NOT NULL DEFAULT 0,
+      parent_override_unlocked INTEGER NOT NULL DEFAULT 0,
+      lesson_plan_json TEXT,
+      stars_earned INTEGER NOT NULL DEFAULT 0,
+      summary TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      started_at TEXT,
+      completed_at TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_bookings_student_start ON bookings(student_id, scheduled_start_iso);
+    CREATE INDEX IF NOT EXISTS idx_bookings_family_start ON bookings(family_id, scheduled_start_iso);
+
+    CREATE TABLE IF NOT EXISTS telemetry_logs (
+      id TEXT PRIMARY KEY,
+      booking_id TEXT,
+      student_id TEXT,
+      family_id TEXT,
+      engine_mode TEXT NOT NULL,
+      brain_provider TEXT NOT NULL,
+      tts_provider TEXT NOT NULL,
+      avatar_provider TEXT NOT NULL,
+      camera_mode TEXT NOT NULL,
+      ttft_ms INTEGER NOT NULL DEFAULT 0,
+      total_ms INTEGER NOT NULL DEFAULT 0,
+      cost_thb REAL NOT NULL DEFAULT 0,
+      duration_sec REAL NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS moments (
+      id TEXT PRIMARY KEY,
+      student_id TEXT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+      family_id TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,
+      booking_id TEXT,
+      teacher_id TEXT,
+      tag TEXT NOT NULL DEFAULT 'special',
+      caption TEXT NOT NULL DEFAULT '',
+      file_path TEXT NOT NULL,
+      mime_type TEXT NOT NULL DEFAULT 'video/webm',
+      duration_sec REAL NOT NULL DEFAULT 15,
+      size_bytes INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS alerts (
+      id TEXT PRIMARY KEY,
+      family_id TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,
+      student_id TEXT,
+      type TEXT NOT NULL,
+      message TEXT NOT NULL,
+      sent_telegram INTEGER NOT NULL DEFAULT 0,
+      read_at TEXT,
+      created_at TEXT NOT NULL
+    );
+  `);
+
+  if (!customPath) db = conn;
+  seedInitialData(conn);
+  return conn;
+}
+
+function getAllSettings(conn = db) {
+  const rows = conn.prepare('SELECT key, value_json FROM settings').all();
+  const merged = { ...DEFAULT_SETTINGS };
+  for (const r of rows) {
+    try { merged[r.key] = JSON.parse(r.value_json); } catch (_) { /* ignore */ }
+  }
+  return merged;
+}
+
+function setSetting(key, value, conn = db) {
+  const now = new Date().toISOString();
+  conn.prepare(`
+    INSERT INTO settings (key, value_json, updated_at)
+    VALUES (?, ?, ?)
+    ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at
+  `).run(key, JSON.stringify(value), now);
+}
+
+function updateSettings(patch, conn = db) {
+  const allowed = new Set(Object.keys(DEFAULT_SETTINGS));
+  for (const [k, v] of Object.entries(patch || {})) {
+    if (allowed.has(k)) setSetting(k, v, conn);
+  }
+  return getAllSettings(conn);
+}
+
+function seedInitialData(conn) {
+  const now = new Date().toISOString();
+  // Ensure default settings exist
+  const existingKeys = new Set(conn.prepare('SELECT key FROM settings').all().map((r) => r.key));
+  for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) {
+    if (!existingKeys.has(k)) setSetting(k, v, conn);
+  }
+
+  // Ensure Super Admin + primary family exist
+  const superCount = conn.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'superadmin'").get().n;
+  if (superCount === 0) {
+    const famId = 'fam_primary';
+    conn.prepare(`
+      INSERT OR IGNORE INTO families (id, name, family_code, plan_label, moments_enabled, created_at)
+      VALUES (?, ?, ?, ?, 1, ?)
+    `).run(famId, 'บ้านบังยี (Primary VIP Family)', 'VIP-HOME01', 'VIP Oxford 1-on-1 Annual Pass · PAID', now);
+
+    const email = env.getEnv('DEFAULT_SUPERADMIN_EMAIL', 'asri.utcc@gmail.com').toLowerCase();
+    const initialPass = env.getEnv('DEFAULT_SUPERADMIN_PIN', '2569');
+    conn.prepare(`
+      INSERT INTO users (id, family_id, email, password_hash, role, display_name, status, created_at)
+      VALUES (?, ?, ?, ?, 'superadmin', ?, 'active', ?)
+    `).run(genId('usr_'), famId, email, hashPassword(initialPass), 'บังยี (Super Admin)', now);
+
+    // Seed 2 ready-to-test demo student profiles in primary family (parent can rename/edit/delete anytime)
+    const s1 = genId('stu_');
+    const s2 = genId('stu_');
+    conn.prepare(`
+      INSERT INTO students (
+        id, family_id, name, nickname, age, avatar_emoji, pin_code, level, placement_done,
+        total_stars, streak_days, monthly_target_classes, daily_minutes_cap,
+        preferred_schedule_json, mastered_words_json, weak_words_json, last_lesson_summary, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      s1, famId, 'น้องภูมิ (ตัวอย่าง 6 ขวบ)', 'Poom', 6, '🦁', '1111', 1, 0,
+      18, 3, 16, 15,
+      JSON.stringify({ days: [1, 3, 5, 6], hour: 17, minute: 30 }),
+      JSON.stringify(['apple', 'cat', 'dog', 'blue', 'jump']),
+      JSON.stringify(['elephant', 'giraffe', 'under']),
+      'Started Animal Safari basics; excited by lion sounds.', now
+    );
+    conn.prepare(`
+      INSERT INTO students (
+        id, family_id, name, nickname, age, avatar_emoji, pin_code, level, placement_done,
+        total_stars, streak_days, monthly_target_classes, daily_minutes_cap,
+        preferred_schedule_json, mastered_words_json, weak_words_json, last_lesson_summary, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      s2, famId, 'น้องมีนา (ตัวอย่าง 9 ขวบ)', 'Mina', 9, '🦄', '2222', 3, 1,
+      64, 7, 18, 20,
+      JSON.stringify({ days: [1, 2, 4, 6], hour: 18, minute: 0 }),
+      JSON.stringify(['elephant', 'sandwich', 'behind', 'adventure', 'library', 'delicious']),
+      JSON.stringify(['pronunciation', 'neighborhood']),
+      'Completed Roleplay Cafe with 5/5 stars; ready for Sentence Train Level 3.', now
+    );
+
+    // Seed realistic per-teacher relationship memories so teacher individuality shows immediately
+    const fiveDaysAgo = new Date(Date.now() - 5 * 86400 * 1000).toISOString();
+    const yesterday = new Date(Date.now() - 1 * 86400 * 1000).toISOString();
+    conn.prepare(`
+      INSERT INTO teacher_memories (student_id, teacher_id, last_met_at, total_classes_together, rapport_level, personal_notes_json, inside_jokes_json, last_outfit_worn)
+      VALUES (?, 'maya', ?, 4, 3, ?, ?, 'maya-sky-polo')
+    `).run(s2, yesterday, JSON.stringify(['Loves unicorns and strawberry ice cream', 'Speaks loudly when playing Balloon Pop']), JSON.stringify(['Bobo the hungry dragon always steals her donut']), );
+    conn.prepare(`
+      INSERT INTO teacher_memories (student_id, teacher_id, last_met_at, total_classes_together, rapport_level, personal_notes_json, inside_jokes_json, last_outfit_worn)
+      VALUES (?, 'leo', ?, 2, 2, ?, ?, 'leo-safari-vest')
+    `).run(s2, fiveDaysAgo, JSON.stringify(['Did awesome lion roar last Saturday', 'Wants to visit Space Station next time']), JSON.stringify(['Leo pretended his rocket ran out of pizza fuel']));
+
+    // Seed a booking right now (within joinable window) so บังยี can test entering class immediately!
+    const soonIso = new Date(Date.now() + 2 * 60 * 1000).toISOString();
+    const tomorrowIso = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
+    conn.prepare(`
+      INSERT INTO bookings (id, student_id, family_id, scheduled_start_iso, duration_min, teacher_id, teacher_locked_by, outfit_id, scene_id, status, created_at)
+      VALUES (?, ?, ?, ?, 15, 'maya', 'student', 'maya-coral-cardigan', 'safari-camp', 'booked', ?)
+    `).run(genId('bk_'), s1, famId, soonIso, now);
+    conn.prepare(`
+      INSERT INTO bookings (id, student_id, family_id, scheduled_start_iso, duration_min, teacher_id, teacher_locked_by, outfit_id, scene_id, status, created_at)
+      VALUES (?, ?, ?, ?, 15, 'leo', 'student', 'leo-navy-jacket', 'space-station', 'booked', ?)
+    `).run(genId('bk_'), s2, famId, soonIso, now);
+    conn.prepare(`
+      INSERT INTO bookings (id, student_id, family_id, scheduled_start_iso, duration_min, teacher_id, teacher_locked_by, outfit_id, scene_id, status, created_at)
+      VALUES (?, ?, ?, ?, 15, NULL, 'auto', NULL, NULL, 'booked', ?)
+    `).run(genId('bk_'), s2, famId, tomorrowIso, now);
+  }
+}
+
+module.exports = {
+  openDb,
+  getDb: () => db || openDb(),
+  getAllSettings,
+  setSetting,
+  updateSettings,
+  DEFAULT_SETTINGS,
+  hashPassword,
+  verifyPassword,
+  genId,
+  genFamilyCode,
+  DATA_DIR,
+  DB_PATH
+};

@@ -1,0 +1,199 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'brightspeak-test-'));
+process.env.BRIGHTSPEAK_DATA_DIR = tmpDir;
+
+const dbMod = require('../lib/db');
+const bookingMod = require('../lib/booking');
+const memoryMod = require('../lib/memory');
+const gamesMod = require('../lib/games');
+const momentsMod = require('../lib/moments');
+const aiEngine = require('../lib/ai-engine');
+const { createServer } = require('../server');
+
+const conn = dbMod.openDb(path.join(tmpDir, 'test.db'));
+
+test('seed creates Super Admin, primary family, demo kids, and per-teacher memories', () => {
+  const superAdmin = conn.prepare("SELECT * FROM users WHERE role = 'superadmin'").get();
+  assert.ok(superAdmin);
+  const kids = conn.prepare('SELECT * FROM students').all();
+  assert.ok(kids.length >= 2);
+  const mems = conn.prepare('SELECT * FROM teacher_memories').all();
+  assert.ok(mems.length >= 2);
+});
+
+test('booking enforces 1-hour teacher lock for students, allows parent override, and auto-assigns teacher inside 1h', () => {
+  const stu = conn.prepare('SELECT * FROM students LIMIT 1').get();
+  const now = Date.now();
+
+  // Student tries choosing specific teacher only 30 min ahead -> rejected
+  assert.throws(() => {
+    bookingMod.createBooking({
+      studentId: stu.id,
+      scheduledStartIso: new Date(now + 30 * 60000).toISOString(),
+      teacherId: 'maya',
+      actorRole: 'student'
+    }, conn, now);
+  }, /at least 1 hour/i);
+
+  // Student books time-only 30 min ahead -> allowed and auto-assigned random teacher + outfit + scene!
+  const bAuto = bookingMod.createBooking({
+    studentId: stu.id,
+    scheduledStartIso: new Date(now + 30 * 60000).toISOString(),
+    teacherId: null,
+    actorRole: 'student'
+  }, conn, now);
+  assert.ok(bAuto.teacher_id);
+  assert.ok(bAuto.outfit_id);
+  assert.ok(bAuto.scene_id);
+  assert.strictEqual(bAuto.teacher_locked_by, 'auto');
+
+  // Student books 2 hours ahead with specific teacher -> succeeds & can still change teacher
+  const bAdv = bookingMod.createBooking({
+    studentId: stu.id,
+    scheduledStartIso: new Date(now + 130 * 60000).toISOString(),
+    teacherId: 'leo',
+    actorRole: 'student'
+  }, conn, now);
+  assert.strictEqual(bAdv.teacher_id, 'leo');
+  const changed = bookingMod.updateBookingTeacher(bAdv.id, 'arthur', 'student', conn, now);
+  assert.strictEqual(changed.teacher_id, 'arthur');
+
+  // Once 90 minutes pass (only 40 min left) -> student CANNOT change teacher, but parent CAN!
+  const later = now + 90 * 60000;
+  assert.throws(() => bookingMod.updateBookingTeacher(bAdv.id, 'ruby', 'student', conn, later), /locked within 1 hour/i);
+  const parentChanged = bookingMod.updateBookingTeacher(bAdv.id, 'ruby', 'parent', conn, later);
+  assert.strictEqual(parentChanged.teacher_id, 'ruby');
+});
+
+test('punctuality rule marks late classes as missed and blocks join until parent unlocks', () => {
+  const stu = conn.prepare('SELECT * FROM students LIMIT 1').get();
+  const now = Date.now();
+  const bk = bookingMod.createBooking({
+    studentId: stu.id,
+    scheduledStartIso: new Date(now - 25 * 60000).toISOString(), // 25 min ago (> 10m grace)
+    teacherId: 'claire',
+    actorRole: 'parent'
+  }, conn, now - 120 * 60000);
+
+  bookingMod.reconcileBookings(stu.id, conn, now);
+  const fresh = conn.prepare('SELECT * FROM bookings WHERE id = ?').get(bk.id);
+  assert.strictEqual(fresh.status, 'missed');
+  assert.strictEqual(bookingMod.canJoinBooking(fresh, conn, now).ok, false);
+
+  // Parent secret emergency unlock opens it immediately
+  const unlocked = bookingMod.parentUnlockBooking(bk.id, conn, now);
+  assert.strictEqual(unlocked.status, 'booked');
+  assert.strictEqual(bookingMod.canJoinBooking(unlocked, conn, now).ok, true);
+});
+
+test('auto-schedule fills remaining classes for the month & monthly quota report computes status', () => {
+  const stu = conn.prepare('SELECT * FROM students LIMIT 1').get();
+  const res = bookingMod.autoScheduleMonth(stu.id, { days: [0, 1, 2, 3, 4, 5, 6], hour: 18, minute: 0, targetCount: 14 }, conn);
+  assert.ok(res.totalThisMonth >= 1);
+  const report = bookingMod.getMonthlyQuotaReport(stu.family_id, conn);
+  assert.ok(report.some((r) => r.studentId === stu.id && typeof r.alertText === 'string'));
+});
+
+test('per-teacher separate memory tracks individual teachers & adaptive difficulty adjusts level', () => {
+  const stu = conn.prepare('SELECT * FROM students LIMIT 1').get();
+  const startLv = stu.level;
+  // Record two high-accuracy classes with Teacher Ruby -> level should step up!
+  memoryMod.recordClassOutcome({
+    studentId: stu.id, teacherId: 'ruby', outfitId: 'ruby-sunny-blouse', sceneId: 'sweet-bakery',
+    starsEarned: 5, accuracyPct: 95, avgResponseSec: 2, newMasteredWords: ['cupcake', 'strawberry'],
+    summary: 'Mastered bakery words', personalNote: 'Loves mango ice cream', insideJoke: 'Bobo ate the menu!'
+  }, conn);
+  const out2 = memoryMod.recordClassOutcome({
+    studentId: stu.id, teacherId: 'ruby', outfitId: 'ruby-berry-scarf', sceneId: 'sunny-beach',
+    starsEarned: 5, accuracyPct: 96, avgResponseSec: 2, newMasteredWords: ['pineapple'],
+    summary: 'Aced beach roleplay'
+  }, conn);
+  assert.ok(out2.level >= startLv);
+
+  const rubyCtx = memoryMod.getTeacherStudentContext(stu.id, 'ruby', conn);
+  const arthurCtx = memoryMod.getTeacherStudentContext(stu.id, 'arthur', conn);
+  assert.strictEqual(rubyCtx.relationship.haveMetBefore, true);
+  assert.ok(rubyCtx.relationship.insideJokes.includes('Bobo ate the menu!'));
+  assert.strictEqual(arthurCtx.relationship.haveMetBefore, false);
+  // Yet Arthur still sees the shared academy logbook from Ruby's class!
+  assert.ok(arthurCtx.student.masteredWords.includes('cupcake'));
+});
+
+test('daily lesson plan builds 3-4 distinct games from the 10-game library', () => {
+  assert.strictEqual(gamesMod.GAME_MODES.length, 10);
+  const plan = gamesMod.buildDailyLessonPlan({ level: 3, placement_done: 1, weak_words_json: '["giraffe"]' }, 20);
+  assert.strictEqual(plan.steps.length, 4);
+  const uniqueIds = new Set(plan.steps.map((s) => s.gameId));
+  assert.strictEqual(uniqueIds.size, 4);
+});
+
+test('moments storage saves, retrieves, and deletes clips cleanly', () => {
+  const stu = conn.prepare('SELECT * FROM students LIMIT 1').get();
+  const saved = momentsMod.saveMoment({
+    studentId: stu.id, familyId: stu.family_id, teacherId: 'maya',
+    tag: 'sleepy', caption: 'Fell asleep mid-safari!', buffer: Buffer.from('fake-webm-bytes'), durationSec: 16
+  }, conn);
+  assert.ok(saved.id.startsWith('mom_'));
+  const found = momentsMod.getMomentFile(saved.id, conn);
+  assert.ok(found && fs.existsSync(found.fullPath));
+  assert.strictEqual(momentsMod.deleteMoment(saved.id, conn), true);
+});
+
+test('budget auto-fallback switches engine to free Gateway Hydrogen when monthly cap reached', () => {
+  dbMod.updateSettings({ engineMode: 'gemini-live', ttsProvider: 'gemini-tts', avatarProvider: 'simli', cameraMode: 'full-1fps', monthlyBudgetCapThb: 50, autoFallbackOnBudget: true }, conn);
+  aiEngine.recordTelemetry({ engineMode: 'gemini-live', brainProvider: 'gemini-live', ttsProvider: 'gemini-live', avatarProvider: 'simli', cameraMode: 'full-1fps', costThb: 60 }, conn);
+  const resolved = aiEngine.resolveEngineConfig(null, null, conn);
+  assert.strictEqual(resolved.budgetFallbackActive, true);
+  assert.strictEqual(resolved.engineMode, 'gateway-hydrogen');
+  assert.strictEqual(resolved.ttsProvider, 'edge-tts');
+  assert.strictEqual(resolved.avatarProvider, 'smart-2d');
+});
+
+test('HTTP API multi-tenant isolation & student PIN auth flow', async () => {
+  const srv = createServer(conn);
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const port = srv.address().port;
+  const req = async (p, method = 'GET', body = null, cookie = '') => {
+    const res = await fetch(`http://127.0.0.1:${port}${p}`, {
+      method,
+      headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) },
+      body: body ? JSON.stringify(body) : undefined
+    });
+    return { status: res.status, cookie: res.headers.get('set-cookie') || '', data: await res.json() };
+  };
+
+  try {
+    const health = await req('/api/health');
+    assert.strictEqual(health.status, 200);
+    assert.strictEqual(health.data.ok, true);
+
+    // Super Admin login
+    const login = await req('/api/auth/login', 'POST', { email: 'asri.utcc@gmail.com', password: '2569' });
+    assert.strictEqual(login.status, 200);
+    assert.strictEqual(login.data.role, 'superadmin');
+
+    // Create relative family B
+    const famB = await req('/api/admin/families', 'POST', {
+      familyName: 'บ้านน้าบี', parentName: 'น้าบี', parentEmail: 'auntb@example.com', parentPassword: 'pass1234'
+    }, login.cookie);
+    assert.strictEqual(famB.status, 201);
+
+    // Login as Parent B -> MUST see 0 students (cannot see Primary Family's students!)
+    const loginB = await req('/api/auth/login', 'POST', { email: 'auntb@example.com', password: 'pass1234' });
+    assert.strictEqual(loginB.status, 200);
+    const kidsB = await req('/api/students', 'GET', null, loginB.cookie);
+    assert.strictEqual(kidsB.data.students.length, 0);
+
+    // Parent B cannot access Super Admin overview
+    const denied = await req('/api/admin/overview', 'GET', null, loginB.cookie);
+    assert.strictEqual(denied.status, 403);
+  } finally {
+    await new Promise((r) => srv.close(r));
+  }
+});

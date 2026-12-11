@@ -241,7 +241,7 @@
         frame.src = tab.url;
         frame.title = tab.label;
         frame.setAttribute('referrerpolicy', 'no-referrer');
-        frame.setAttribute('allow', 'fullscreen; clipboard-read; clipboard-write');
+        frame.setAttribute('allow', 'camera; microphone; autoplay; fullscreen; clipboard-read; clipboard-write');
 
         reloadBtn.addEventListener('click', () => {
             frame.src = tab.url;

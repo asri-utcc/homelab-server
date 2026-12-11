@@ -1,0 +1,27 @@
+{
+  "id": "brightspeak-academy",
+  "label": "BrightSpeak VIP Academy (เรียนภาษาอังกฤษ AI)",
+  "emoji": "🎓",
+  "icon": "auto",
+  "group": "Education & Family",
+  "url": "/brightspeak/",
+  "description": "ห้องเรียนภาษาอังกฤษ AI ตัวต่อตัวแบบวิดีโอคอลสำหรับเด็ก (5 ครู 15 ชุด · 8 ฉากหลัง · 10 เกมโต้ตอบ · คาบวัดระดับ + ปรับความยากอัตโนมัติ · บัญชีผู้ปกครองแยกบ้าน · ระบบจอง/Auto-Schedule · คลิป Special Moments)",
+  "version": "1.0.0",
+  "embed": true,
+  "family": true,
+  "healthCheck": {
+    "url": "/brightspeak/api/health"
+  },
+  "entryPoints": [
+    { "label": "BrightSpeak Classroom UI", "url": "/brightspeak/", "type": "ui" },
+    { "label": "Health Check API", "url": "/brightspeak/api/health", "type": "api" },
+    { "label": "Teachers & Games Catalog API", "url": "/brightspeak/api/catalog", "type": "api" }
+  ],
+  "functions": [
+    { "name": "1-on-1 AI Video Classroom", "description": "เรียนภาษาอังกฤษสดแบบ Full Immersion พร้อม 10 เกมโต้ตอบและปรับระดับความยากอัตโนมัติ", "endpoint": "/brightspeak/", "method": "GET" },
+    { "name": "Multi-Tenant Parent Portal", "description": "แยกบัญชีผู้ปกครองแต่ละบ้าน โปรไฟล์เด็ก (PIN 4 หลัก) และแจ้งเตือนเป้าเรียนประจำเดือน", "endpoint": "/brightspeak/api/students", "method": "GET" },
+    { "name": "Booking & Auto-Schedule", "description": "จองเวลา/เลือกครูล่วงหน้า ล็อกครูก่อน 1 ชม. หรือให้ระบบจัดตารางอัตโนมัติทั้งเดือน", "endpoint": "/brightspeak/api/bookings/auto-schedule", "method": "POST" },
+    { "name": "Special Moments Clips", "description": "บันทึกคลิปสั้น 15–25 วินาทีช่วงโมเมนต์น่ารัก/สำคัญของนักเรียนให้ผู้ปกครองเปิดดูได้", "endpoint": "/brightspeak/api/moments", "method": "GET" },
+    { "name": "Engine Benchmark & Cost HUD", "description": "สลับโหมด Gateway (gemini-hydrogen) / Direct Gemini / Gemini Live 1fps พร้อมวัดดีเลย์และต้นทุนจริง", "endpoint": "/brightspeak/api/admin/benchmark", "method": "POST" }
+  ]
+}

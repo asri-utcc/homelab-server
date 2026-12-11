@@ -2813,7 +2813,12 @@ def maybe_send_telegram(job_dir: Path, video_path: Path, caption: str, enabled: 
     write_status(job_dir, status="delivering", stage="delivering", progress=97, message="กำลังส่งวิดีโอเข้า Telegram...")
     cmd = [MOTION_STUDIO_BIN, "send-telegram", str(video_path), caption]
     append_log(job_dir, f"Sending video to Telegram: {video_path.name}")
-    rc, stdout, stderr = _run_subprocess(cmd, cwd=BASE_DIR, timeout=240)
+    try:
+        # nén ไฟล์ >48MB + อัปโหลดช้า (Telegram uplink บางช่วงเหลือ ~60KB/s) ต้องเผื่อเวลาให้พอ
+        rc, stdout, stderr = _run_subprocess(cmd, cwd=BASE_DIR, timeout=900)
+    except TimeoutError as exc:
+        append_log(job_dir, f"Telegram send failed (non-fatal): {exc}")
+        return False, str(exc)[:200]
     if rc != 0:
         err = (stderr or stdout or f"send-telegram exited {rc}").strip()
         append_log(job_dir, f"Telegram send failed (non-fatal): {err}")

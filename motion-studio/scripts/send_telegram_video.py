@@ -14,6 +14,8 @@ import sys
 
 ENV_PATH = "/home/dev/projects/.telegram.env"
 MAX_TELEGRAM_BYTES = 48 * 1024 * 1024
+UPLOAD_ATTEMPTS = 3
+UPLOAD_ATTEMPT_SEC = 240
 
 
 def load_env(path: str) -> dict[str, str]:
@@ -135,6 +137,8 @@ def main() -> int:
     cmd = [
         "curl",
         "-sS",
+        "--max-time",
+        str(UPLOAD_ATTEMPT_SEC),
         "-X",
         "POST",
         url,
@@ -153,8 +157,18 @@ def main() -> int:
         "-F",
         "supports_streaming=true",
     ]
-    res_raw = subprocess.check_output(cmd, text=True, timeout=180)
-    res = json.loads(res_raw)
+    res = None
+    last_err = ""
+    for attempt in range(1, UPLOAD_ATTEMPTS + 1):
+        try:
+            res = json.loads(subprocess.check_output(cmd, text=True, timeout=UPLOAD_ATTEMPT_SEC + 15))
+            break
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, json.JSONDecodeError) as exc:
+            last_err = f"{type(exc).__name__}: {exc}"
+            print(f"[send-telegram] upload attempt {attempt}/{UPLOAD_ATTEMPTS} failed: {last_err}", file=sys.stderr)
+    if res is None:
+        print(json.dumps({"ok": False, "error": f"Upload failed after {UPLOAD_ATTEMPTS} attempts: {last_err}"}))
+        return 1
     if res.get("ok"):
         msg = res.get("result", {})
         print(

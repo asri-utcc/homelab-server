@@ -25,6 +25,7 @@
     .controls button { font: inherit; font-weight: 700; border: 0; border-radius: 12px; padding: 10px 14px; cursor: pointer; color: #0f172a; background: #fde68a; }
     .controls button.alt { background: #c7d2fe; }
     .controls button.on { outline: 3px solid #f472b6; }
+    .controls select { font: inherit; font-weight: 700; border: 0; border-radius: 12px; padding: 10px 12px; background: #fff; color: #0f172a; }
     .notes { font-size: 0.88rem; color: #cbd5e1; line-height: 1.55; background: rgba(15,23,42,0.6); border-radius: 14px; padding: 10px 14px; }
     .notes b { color: #fde68a; }
     /* embedded single-tile mode (used for the 2D side) */
@@ -40,6 +41,7 @@
     <p class="sub">ซ้าย = ระบบเดิม (ภาพนิ่ง + ปากสไปรต์) · ขวา = วิดีโอคนจริงจาก Google Flow วนลูปไร้รอยต่อ สลับท่าตามจังหวะพูด/ฟัง/ชม</p>
 
     <div class="controls">
+      <select id="pick-outfit" title="เลือกครู / ชุด"></select>
       <button id="b-say">🔊 ครูพูดประโยคตัวอย่าง</button>
       <button id="b-talk" class="alt">🗣️ กำลังพูด (ค้าง)</button>
       <button id="b-listen" class="alt">👂 กำลังฟังเด็ก</button>
@@ -50,13 +52,13 @@
     <div class="grid">
       <div class="panel">
         <h2>2D Photo Rig (ปัจจุบัน) <small>ภาพนิ่ง + ปาก 4 ท่า</small></h2>
-        <div class="tile"><iframe id="rig2d" title="2D rig" src="poc-video.html?teacher=2d&embed=1"></iframe></div>
+        <div class="tile"><iframe id="rig2d" title="2D rig"></iframe></div>
       </div>
       <div class="panel">
-        <h2>Living Video (ใหม่) <small>Omni 1.2 Flash · 720p · 4 ลูป</small></h2>
+        <h2>Living Video (ใหม่) <small id="clip-count">Omni 1.2 Flash · 720p</small></h2>
         <div class="tile">
           <div class="smart-2d-stage"><canvas id="cv-video" class="teacher-face-canvas"></canvas></div>
-          <div class="live-dot">LIVE · Teacher Maya</div>
+          <div class="live-dot" id="live-dot">LIVE · Teacher Maya</div>
           <div class="clip-tag" id="clip-tag">loading…</div>
         </div>
       </div>
@@ -77,11 +79,12 @@
   <script src="avatar-rig.js?v=17"></script>
   <script>
     (function () {
-      const OUTFIT = 'maya-coral-cardigan';
-      const IMG = '/assets/teachers/maya-coral-cardigan.png';
-      const base = window.location.pathname.startsWith('/brightspeak') ? '/brightspeak' : '';
       const params = new URLSearchParams(window.location.search);
+      const OUTFIT = /^[a-z]+-[a-z-]+$/.test(params.get('outfit') || '') ? params.get('outfit') : 'maya-coral-cardigan';
+      const IMG = `/assets/teachers/${OUTFIT}.png`;
+      const base = window.location.pathname.startsWith('/brightspeak') ? '/brightspeak' : '';
       const embed = params.get('embed') === '1';
+      const NAMES = { maya: 'Teacher Maya', leo: 'Teacher Leo', claire: 'Teacher Claire', arthur: 'Grandpa Arthur', ruby: 'Auntie Ruby' };
       const A = window.BrightSpeakAvatar;
       const V = window.BrightSpeakVideoTeacher;
 
@@ -99,6 +102,17 @@
       }
 
       const rig2d = document.getElementById('rig2d');
+      rig2d.src = `poc-video.html?teacher=2d&embed=1&outfit=${OUTFIT}`;
+      document.getElementById('live-dot').textContent = `LIVE · ${NAMES[OUTFIT.split('-')[0]] || ''}`;
+      const pick = document.getElementById('pick-outfit');
+      fetch(`${base}/assets/teachers/video-loops/manifest.json`, { cache: 'no-store' }).then((r) => r.json()).then((m) => {
+        pick.innerHTML = Object.keys(m).map((id) => {
+          const n = Object.keys(m[id].clips || {}).length;
+          if (id === OUTFIT) document.getElementById('clip-count').textContent = `Omni 1.2 Flash · 720p · ${n} คลิป`;
+          return `<option value="${id}"${id === OUTFIT ? ' selected' : ''}>${NAMES[id.split('-')[0]] || id} · ${id.split('-').slice(1).join(' ')} (${n} คลิป)</option>`;
+        }).join('');
+      }).catch(() => {});
+      pick.onchange = () => { window.location.search = `?outfit=${encodeURIComponent(pick.value)}`; };
       const send = (msg) => { try { rig2d.contentWindow.postMessage(msg, '*'); } catch (_) {} };
       const starsEl = document.getElementById('cls-stars');
       const tag = document.getElementById('clip-tag');
@@ -122,7 +136,8 @@
         if (synth && synth.getVoices().length) {
           synth.cancel();
           const u = new SpeechSynthesisUtterance(text);
-          const v = synth.getVoices().find((x) => /en-US/i.test(x.lang) && /female|samantha|aria|jenny|ava/i.test(x.name)) || synth.getVoices().find((x) => /^en/i.test(x.lang));
+          const male = /^(leo|arthur)-/.test(OUTFIT);
+          const v = synth.getVoices().find((x) => /^en/i.test(x.lang) && (male ? /\bmale|daniel|guy|andrew|brian|david|george|ryan/i : /female|samantha|aria|jenny|ava|emma|sonia/i).test(x.name)) || synth.getVoices().find((x) => /^en/i.test(x.lang));
           if (v) u.voice = v;
           u.rate = 0.95;
           u.onstart = () => speak(true);

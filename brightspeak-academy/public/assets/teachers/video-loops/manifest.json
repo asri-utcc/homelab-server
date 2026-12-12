@@ -8,5 +8,125 @@
       "celebrate": "/assets/teachers/video-loops/maya-coral-cardigan/celebrate.mp4",
       "wave": "/assets/teachers/video-loops/maya-coral-cardigan/wave.mp4"
     }
+  },
+  "maya-sky-polo": {
+    "source": "Google Flow Omni 1.2 Flash, Frames mode (start = end = anchor frame), 720p 16:9, audio stripped",
+    "poster": "/assets/teachers/video-loops/maya-sky-polo/poster.jpg",
+    "clips": {
+      "listen": "/assets/teachers/video-loops/maya-sky-polo/listen.mp4",
+      "talk": "/assets/teachers/video-loops/maya-sky-polo/talk.mp4"
+    }
+  },
+  "maya-denim-shirt": {
+    "source": "Google Flow Omni 1.2 Flash, Frames mode (start = end = anchor frame), 720p 16:9, audio stripped",
+    "poster": "/assets/teachers/video-loops/maya-denim-shirt/poster.jpg",
+    "clips": {
+      "listen": "/assets/teachers/video-loops/maya-denim-shirt/listen.mp4",
+      "talk": "/assets/teachers/video-loops/maya-denim-shirt/talk.mp4"
+    }
+  },
+  "leo-navy-jacket": {
+    "source": "Google Flow Omni 1.2 Flash, Frames mode (start = end = anchor frame), 720p 16:9, audio stripped",
+    "poster": "/assets/teachers/video-loops/leo-navy-jacket/poster.jpg",
+    "clips": {
+      "listen": "/assets/teachers/video-loops/leo-navy-jacket/listen.mp4",
+      "talk": "/assets/teachers/video-loops/leo-navy-jacket/talk.mp4",
+      "celebrate": "/assets/teachers/video-loops/leo-navy-jacket/celebrate.mp4",
+      "wave": "/assets/teachers/video-loops/leo-navy-jacket/wave.mp4"
+    }
+  },
+  "leo-safari-vest": {
+    "source": "Google Flow Omni 1.2 Flash, Frames mode (start = end = anchor frame), 720p 16:9, audio stripped",
+    "poster": "/assets/teachers/video-loops/leo-safari-vest/poster.jpg",
+    "clips": {
+      "listen": "/assets/teachers/video-loops/leo-safari-vest/listen.mp4",
+      "talk": "/assets/teachers/video-loops/leo-safari-vest/talk.mp4"
+    }
+  },
+  "leo-mint-sweater": {
+    "source": "Google Flow Omni 1.2 Flash, Frames mode (start = end = anchor frame), 720p 16:9, audio stripped",
+    "poster": "/assets/teachers/video-loops/leo-mint-sweater/poster.jpg",
+    "clips": {
+      "listen": "/assets/teachers/video-loops/leo-mint-sweater/listen.mp4",
+      "talk": "/assets/teachers/video-loops/leo-mint-sweater/talk.mp4"
+    }
+  },
+  "claire-emerald-blazer": {
+    "source": "Google Flow Omni 1.2 Flash, Frames mode (start = end = anchor frame), 720p 16:9, audio stripped",
+    "poster": "/assets/teachers/video-loops/claire-emerald-blazer/poster.jpg",
+    "clips": {
+      "listen": "/assets/teachers/video-loops/claire-emerald-blazer/listen.mp4",
+      "talk": "/assets/teachers/video-loops/claire-emerald-blazer/talk.mp4",
+      "celebrate": "/assets/teachers/video-loops/claire-emerald-blazer/celebrate.mp4",
+      "wave": "/assets/teachers/video-loops/claire-emerald-blazer/wave.mp4"
+    }
+  },
+  "claire-ivory-blouse": {
+    "source": "Google Flow Omni 1.2 Flash, Frames mode (start = end = anchor frame), 720p 16:9, audio stripped",
+    "poster": "/assets/teachers/video-loops/claire-ivory-blouse/poster.jpg",
+    "clips": {
+      "listen": "/assets/teachers/video-loops/claire-ivory-blouse/listen.mp4",
+      "talk": "/assets/teachers/video-loops/claire-ivory-blouse/talk.mp4"
+    }
+  },
+  "claire-burgundy-knit": {
+    "source": "Google Flow Omni 1.2 Flash, Frames mode (start = end = anchor frame), 720p 16:9, audio stripped",
+    "poster": "/assets/teachers/video-loops/claire-burgundy-knit/poster.jpg",
+    "clips": {
+      "listen": "/assets/teachers/video-loops/claire-burgundy-knit/listen.mp4",
+      "talk": "/assets/teachers/video-loops/claire-burgundy-knit/talk.mp4"
+    }
+  },
+  "arthur-tweed-bowtie": {
+    "source": "Google Flow Omni 1.2 Flash, Frames mode (start = end = anchor frame), 720p 16:9, audio stripped",
+    "poster": "/assets/teachers/video-loops/arthur-tweed-bowtie/poster.jpg",
+    "clips": {
+      "listen": "/assets/teachers/video-loops/arthur-tweed-bowtie/listen.mp4",
+      "talk": "/assets/teachers/video-loops/arthur-tweed-bowtie/talk.mp4",
+      "celebrate": "/assets/teachers/video-loops/arthur-tweed-bowtie/celebrate.mp4",
+      "wave": "/assets/teachers/video-loops/arthur-tweed-bowtie/wave.mp4"
+    }
+  },
+  "arthur-forest-cardigan": {
+    "source": "Google Flow Omni 1.2 Flash, Frames mode (start = end = anchor frame), 720p 16:9, audio stripped",
+    "poster": "/assets/teachers/video-loops/arthur-forest-cardigan/poster.jpg",
+    "clips": {
+      "listen": "/assets/teachers/video-loops/arthur-forest-cardigan/listen.mp4",
+      "talk": "/assets/teachers/video-loops/arthur-forest-cardigan/talk.mp4"
+    }
+  },
+  "arthur-tartan-shirt": {
+    "source": "Google Flow Omni 1.2 Flash, Frames mode (start = end = anchor frame), 720p 16:9, audio stripped",
+    "poster": "/assets/teachers/video-loops/arthur-tartan-shirt/poster.jpg",
+    "clips": {
+      "listen": "/assets/teachers/video-loops/arthur-tartan-shirt/listen.mp4",
+      "talk": "/assets/teachers/video-loops/arthur-tartan-shirt/talk.mp4"
+    }
+  },
+  "ruby-sunny-blouse": {
+    "source": "Google Flow Omni 1.2 Flash, Frames mode (start = end = anchor frame), 720p 16:9, audio stripped",
+    "poster": "/assets/teachers/video-loops/ruby-sunny-blouse/poster.jpg",
+    "clips": {
+      "listen": "/assets/teachers/video-loops/ruby-sunny-blouse/listen.mp4",
+      "talk": "/assets/teachers/video-loops/ruby-sunny-blouse/talk.mp4",
+      "celebrate": "/assets/teachers/video-loops/ruby-sunny-blouse/celebrate.mp4",
+      "wave": "/assets/teachers/video-loops/ruby-sunny-blouse/wave.mp4"
+    }
+  },
+  "ruby-berry-scarf": {
+    "source": "Google Flow Omni 1.2 Flash, Frames mode (start = end = anchor frame), 720p 16:9, audio stripped",
+    "poster": "/assets/teachers/video-loops/ruby-berry-scarf/poster.jpg",
+    "clips": {
+      "listen": "/assets/teachers/video-loops/ruby-berry-scarf/listen.mp4",
+      "talk": "/assets/teachers/video-loops/ruby-berry-scarf/talk.mp4"
+    }
+  },
+  "ruby-teal-tunic": {
+    "source": "Google Flow Omni 1.2 Flash, Frames mode (start = end = anchor frame), 720p 16:9, audio stripped",
+    "poster": "/assets/teachers/video-loops/ruby-teal-tunic/poster.jpg",
+    "clips": {
+      "listen": "/assets/teachers/video-loops/ruby-teal-tunic/listen.mp4",
+      "talk": "/assets/teachers/video-loops/ruby-teal-tunic/talk.mp4"
+    }
   }
 }

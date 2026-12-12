@@ -4250,6 +4250,7 @@ body::before {
     <button type="button" id="btn-config" class="btn" style="display:none;">🔑 คีย์</button>
     <button type="button" id="btn-sessions" class="btn desktop-only" title="ดูรายการแชททั้งหมดและสลับ Session">💬 แชท <span id="sessions-running-badge" style="display:none;margin-left:4px;padding:1px 5px;border-radius:10px;background:rgba(52,211,153,0.22);color:#34d399;font-size:10px;"></span><span id="sessions-unread-badge" style="display:none;margin-left:4px;padding:1px 6px;border-radius:10px;background:rgba(244,63,94,0.22);color:#fda4af;border:1px solid rgba(251,113,133,0.55);font-size:10px;font-weight:700;"></span></button>
     <button type="button" id="btn-browser-vision" class="btn desktop-only bv-toggle-btn" title="เปิด/ปิดจอแยก Browser Vision สด">🌐 Browser Vision<span class="bv-btn-dot" id="bv-topbar-dot"></span></button>
+    <button type="button" id="btn-push-notify" class="btn desktop-only" title="ตั้งค่าแจ้งเตือนเข้ามือถือเมื่อ AI ทำงานเสร็จ" style="position:relative;">🔔 แจ้งเตือน<span class="push-dot" style="display:inline-block;width:7px;height:7px;border-radius:50%;background:#64748b;margin-left:5px;vertical-align:middle;"></span></button>
     <button type="button" id="btn-new-chat" class="btn desktop-only" title="เปิดห้องแชทใหม่ (Session ใหม่)">➕ แชทใหม่</button>
     <a href="/quota" class="btn desktop-only" style="text-decoration:none;" title="เปิดหน้า AI Quota Monitor (Gemini / Claude / DeepSeek)">📊 โควตา</a>
     <button type="button" id="btn-clear" class="btn btn--danger desktop-only" title="ล้างข้อความในห้องแชทนี้">🧹 ล้าง</button>
@@ -4263,6 +4264,7 @@ body::before {
         <span class="mob-model-btn__ico" id="mobile-trigger-model-icon"></span>
         <span class="mob-model-btn__pct" id="mobile-trigger-model-quota">AUTO</span>
       </button>
+      <button type="button" id="btn-push-notify-mobile" class="mob-icon-btn" title="ตั้งค่าแจ้งเตือนเข้ามือถือเมื่อ AI ทำงานเสร็จ" style="position:relative;">🔔<span class="push-dot" style="position:absolute;top:5px;right:5px;width:6px;height:6px;border-radius:50%;background:#64748b;"></span></button>
       <button type="button" id="btn-new-chat-mobile" class="mob-icon-btn mob-icon-btn--accent" title="แชทใหม่">➕</button>
       <a href="/" class="mob-icon-btn" style="text-decoration:none;" title="กลับหน้าแดชบอร์ดหลัก">🏠</a>
       <button type="button" id="btn-open-settings" class="mob-icon-btn" title="เครื่องมือ &amp; ตั้งค่าทั้งหมด">⚙️</button>
@@ -14347,6 +14349,17 @@ body::before {
   };
 })();
 </script>
-<script src="/launcher-bar.js?v=20261205-ss1" defer></script>
+<script src="/push-client.js?v=20261212-perf1" defer></script>
+<script>
+window.addEventListener('DOMContentLoaded', function () {
+  if (window.HomelabPush && typeof window.HomelabPush.mountChatBell === 'function') {
+    window.HomelabPush.mountChatBell([
+      document.getElementById('btn-push-notify'),
+      document.getElementById('btn-push-notify-mobile'),
+    ]);
+  }
+});
+</script>
+<script src="/launcher-bar.js?v=20261212-perf1" defer></script>
 </body>
 </html>

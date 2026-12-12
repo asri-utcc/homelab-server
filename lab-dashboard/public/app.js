@@ -952,10 +952,19 @@ function switchView(viewName, updateHash = true) {
         if (target === 'overview') {
             setTimeout(() => { syncHudFrames(); drawCharts(); }, 40);
         } else if (target === 'ports' || target === 'services') {
+            if (state.lastSummary) renderActiveViewDetails(state.lastSummary);
+            refresh(true);
+        } else if (target === 'energy') {
+            if (state.lastSummary) renderEnergy(state.lastSummary);
             refresh(true);
         } else if (target === 'terminal') {
             const subtab = state.activeTermSubtab || 'gemini';
             switchTerminalSubtab(subtab);
+            if (!state.termSeeded) {
+                state.termSeeded = true;
+                const dtermOut = $('#dterm-output');
+                if (dtermOut) runDashTerm({ macro: 'wg-status' });
+            }
             if (subtab === 'shell') {
                 const out = $('#dterm-output');
                 if (out) out.scrollTop = out.scrollHeight;
@@ -2014,13 +2023,45 @@ function pushHistory(s, rate, diskRates) {
     }
 }
 
+function renderActiveViewDetails(s, net, rate, disks) {
+    if (!s) return;
+    const view = state.activeView || 'overview';
+    if (view === 'energy') {
+        renderEnergy(s);
+        return;
+    }
+    if (view === 'services' || view === 'ports') {
+        renderServices(s);
+        renderLinks(s.links);
+        renderTailscale(s.tailscale);
+        renderVpnAndMqtt(s.wireguard, s.emqx);
+        renderPortsManager(s.ports);
+        renderContainers(s.docker && s.docker.items);
+        renderPm2(s.pm2 && s.pm2.items);
+        renderKuma(s.kuma && s.kuma.items);
+        renderMongo(s.mongo);
+        if (disks) renderDisks(disks);
+        renderTemps(s.host && s.host.temps);
+        if (net && rate) renderNet(net, rate);
+        renderCores(s.host && s.host.cpu && s.host.cpu.cores);
+        renderOs(s.host || {});
+        syncHudFrames();
+        drawCharts();
+    }
+}
+
 async function refresh(force) {
     if ((state.paused || document.hidden) && !force) return;   // ไม่ poll ตอนแท็บถูกซ่อน
+    // While on Overview, overview-v2.js + SSE handle live 2.5s telemetry; throttle /api/summary to 25s
+    if (!force && (state.activeView === 'overview' || state.activeView === 'settings' || state.activeView === 'terminal')) {
+        if (state.lastAt && (Date.now() - state.lastAt) < 25000) return;
+    }
     try {
         const viewParam = encodeURIComponent(state.activeView || 'overview');
         const r = await fetch(`/api/summary?view=${viewParam}`, { cache: 'no-store' });
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         const s = await r.json();
+        state.lastSummary = s;
 
         const now = Date.now();
         const dt = (state.lastAt && now > state.lastAt) ? (now - state.lastAt) / 1000 : 0;
@@ -2057,35 +2098,35 @@ async function refresh(force) {
 
         state.lastAt = now;
 
-        ensureDiskTrendCards(disks);
+        const isServicesView = state.activeView === 'services' || state.activeView === 'ports';
+        const isEnergyView = state.activeView === 'energy';
+
+        if (isServicesView) ensureDiskTrendCards(disks);
         pushHistory(s, rate, diskRates);
 
-        renderTiles(s);
+        // Lightweight badge & overview handoff always runs
         if (typeof window.updateOverviewGalaxy === 'function') window.updateOverviewGalaxy(s, rate);
-        renderEnergy(s);
-        renderServices(s);
-        renderLinks(s.links);
-        renderTailscale(s.tailscale);
-        renderVpnAndMqtt(s.wireguard, s.emqx);
-        renderPortsManager(s.ports);
-        renderContainers(s.docker && s.docker.items);
-        renderPm2(s.pm2 && s.pm2.items);
-        renderKuma(s.kuma && s.kuma.items);
-
         const countDocker = document.getElementById('count-docker');
         if (countDocker) countDocker.textContent = (s.docker && s.docker.total) || 0;
         const countPm2 = document.getElementById('count-pm2');
         if (countPm2) countPm2.textContent = (s.pm2 && s.pm2.total) || 0;
         const countKuma = document.getElementById('count-kuma');
         if (countKuma) countKuma.textContent = (s.kuma && s.kuma.total) || 0;
-        renderDisks(disks);
-        renderTemps(s.host && s.host.temps);
-        renderNet(net, rate);
-        renderMongo(s.mongo);
-        renderCores(s.host && s.host.cpu && s.host.cpu.cores);
-        renderOs(s.host || {});
-        syncHudFrames();
-        drawCharts();
+        const sbEnergy = document.getElementById('badge-sidebar-energy');
+        const pwNow = s.energy && s.energy.realtime && s.energy.realtime.power_watts;
+        if (sbEnergy && Number.isFinite(Number(pwNow))) {
+            sbEnergy.textContent = `${Math.round(Number(pwNow))}W`;
+        }
+        const sbCont = document.getElementById('badge-sidebar-containers');
+        if (sbCont && s.docker) sbCont.textContent = `${s.docker.running}/${s.docker.total}`;
+
+        // Only render heavy DOM tables/charts for the currently visible view (saves ~85% mobile CPU!)
+        if (isServicesView) {
+            renderTiles(s);
+            renderActiveViewDetails(s, net, rate, disks);
+        } else if (isEnergyView) {
+            renderEnergy(s);
+        }
 
         // Update Sidebar Mini Vitals
         const cpuPct = (s.host && s.host.cpu && s.host.cpu.pct) || 0;
@@ -2889,10 +2930,7 @@ function bindEvents() {
         });
     }
 
-    // Seed initial output in embedded console
-    if (dtermOut) {
-        runDashTerm({ macro: 'wg-status' });
-    }
+    // Embedded console is seeded lazily on first visit to Terminal tab (never runs shell command on boot)
 
     let rt;
     window.addEventListener('resize', () => {
@@ -2918,7 +2956,11 @@ const startView = validViews.includes(initHash) ? initHash : (validViews.include
 switchView(startView, false);
 state.isReady = true;
 
-refresh(true);
+if (startView === 'overview') {
+    setTimeout(() => refresh(true), 900);
+} else {
+    refresh(true);
+}
 state.timer = setInterval(() => refresh(false), 5000);
 setInterval(() => {
     const dot = $('#live-dot');
@@ -3476,6 +3518,12 @@ function loadSettingsView() {
         initCentralBrainSettingsUI(notify);
         initPrayerSettingsUI(notify);
         initFamilySettingsUI(notify);
+        if (window.HomelabPush && typeof window.HomelabPush.mountSettingsCard === 'function') {
+            window.HomelabPush.mountSettingsCard(document.getElementById('settings-push-card'), notify);
+        }
+    }
+    if (window.HomelabPush && typeof window.HomelabPush.mountSettingsCard === 'function') {
+        window.HomelabPush.mountSettingsCard(document.getElementById('settings-push-card'), notify);
     }
     if (typeof window._syncCentralBrainSettingsUI === 'function') window._syncCentralBrainSettingsUI();
     if (typeof window._syncPrayerSettingsUI === 'function') window._syncPrayerSettingsUI();

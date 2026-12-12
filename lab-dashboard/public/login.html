@@ -870,7 +870,7 @@ html, body {
       <div class="ln"><span>3</span>
         <span class="code-row">
           <span><span class="k">const</span> remember <span class="p">=</span></span>
-          <button type="button" class="bool" id="remember" role="switch" aria-checked="false" aria-label="Keep me signed in for 30 days">false</button>
+          <button type="button" class="bool" id="remember" role="switch" aria-checked="true" aria-label="Keep me signed in for 30 days">true</button>
           <span class="c">// 30 days</span>
         </span>
       </div>
@@ -1460,8 +1460,8 @@ html, body {
   function grant(redirect) {
     setState('ok');
     dial.classList.add('is-unlocking');
-    rot.style.transform = 'rotate(' + (angle + 1080) + 'deg)';
-    gyro.style.transform = 'rotate(' + (gyroAngle - 900) + 'deg)';
+    rot.style.transform = 'rotate(' + (angle + 540) + 'deg)';
+    gyro.style.transform = 'rotate(' + (gyroAngle - 450) + 'deg)';
     saved.textContent = '✓ saved';
     saved.className = 'editor__saved ok';
     log('✓ 200 session issued', 'ok');
@@ -1473,22 +1473,30 @@ html, body {
       void shockwave.offsetWidth;
       shockwave.classList.add('is-boom');
     }
+    var target = redirect || rd;
+    if (target === '/') target = '/#overview';
+    // Fast-path on mobile / Android PWA / reduced motion: enter dashboard immediately (~320ms instead of 5.15s)
+    var isMobileOrPwa = window.innerWidth < 860 ||
+      (window.matchMedia && (window.matchMedia('(pointer: coarse)').matches || window.matchMedia('(display-mode: standalone)').matches));
+    var go = function () {
+      try {
+        if (!isMobileOrPwa && !reduceMotion) sessionStorage.setItem('vault_entry', String(Date.now()));
+      } catch (_) { /* private mode */ }
+      location.replace(target);
+    };
+    if (reduceMotion || isMobileOrPwa) {
+      log('✓ vault.unlock() → entering…', 'ok');
+      setTimeout(go, 280);
+      return;
+    }
     setTimeout(function () {
       dial.classList.add('is-granted');
       log('✓ vault.unlock() → granted', 'ok');
-    }, 620);
-    var target = redirect || rd;
-    if (target === '/') target = '/#overview';
-    var go = function () {
-      // Tells the dashboard to continue the scene: it opens out of the light
-      try { sessionStorage.setItem('vault_entry', String(Date.now())); } catch (_) { /* private mode */ }
-      location.replace(target);
-    };
-    if (reduceMotion) { setTimeout(go, 900); return; }
+    }, 360);
     setTimeout(function () {
       log('› opening vault door…', 'warn');
       openVault(go);
-    }, 1000);
+    }, 520);
   }
 
   // ══ Vault door sequence ═══════════════════════════════════════════════════
@@ -1531,8 +1539,8 @@ html, body {
       finished = true;
       go();
     };
-    // Seconds; shared with sfx.vaultOpen so picture and sound stay in sync
-    var T = { push: 0.8, wheel: 0.75, wheelDur: 1.0, bolts: 1.65, crack: 2.05, swing: 2.35, swingDur: 1.35, flood: 3.25, end: 4.15 };
+    // Snappy vault sequence on desktop (~1.4s instead of 4.15s); tap/key skips instantly
+    var T = { push: 0.3, wheel: 0.25, wheelDur: 0.35, bolts: 0.55, crack: 0.7, swing: 0.8, swingDur: 0.45, flood: 1.1, end: 1.4 };
     var ms = function (s) { return Math.round(s * 1000); };
 
     vault.hidden = false;
@@ -1645,14 +1653,14 @@ html, body {
     var MOODS = { idle: [139, 92, 246], typing: [245, 165, 36], error: [255, 77, 109], ok: [45, 226, 184] };
 
     function resize() {
-      dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       W = window.innerWidth;
       H = window.innerHeight;
+      mobile = W < 760 || (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+      dpr = mobile ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
       canvas.width = Math.round(W * dpr);
       canvas.height = Math.round(H * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       minSide = Math.min(W, H);
-      mobile = W < 700;
       var r = dial.getBoundingClientRect();
       cx = r.width ? r.left + r.width / 2 : W / 2;
       cy = r.height ? r.top + r.height / 2 : H * 0.36;
@@ -1662,7 +1670,7 @@ html, body {
     function rand(a, b) { return a + Math.random() * (b - a); }
 
     function seed() {
-      var n = mobile ? 1400 : 2800;
+      var n = mobile ? 240 : 1800;
       stars = [];
       stars.mobile = mobile;
       for (var i = 0; i < n; i++) {
@@ -1685,17 +1693,17 @@ html, body {
         }
       }
       bg = [];
-      for (var j = 0; j < (mobile ? 180 : 380); j++) {
+      for (var j = 0; j < (mobile ? 55 : 260); j++) {
         bg.push({ x: Math.random(), y: Math.random(), z: rand(0.2, 1), tw: Math.random() * TAU, s: rand(0.4, 1.7) });
       }
       // 3D Orbital Holographic Rings around the galaxy core
-      rings3d = [
+      rings3d = mobile ? [] : [
         { rad: 0.52, tiltX: 1.18, tiltZ: 0.34, speed: 0.28, color: '56,189,248', segs: 48 },
         { rad: 0.72, tiltX: -1.04, tiltZ: -0.45, speed: -0.19, color: '167,139,250', segs: 56 }
       ];
       // Floating 3D wireframe octahedron quantum nodes
       nodes3d = [];
-      var nodeCount = mobile ? 4 : 7;
+      var nodeCount = mobile ? 0 : 6;
       for (var k = 0; k < nodeCount; k++) {
         var ang = (k / nodeCount) * TAU + rand(0, 0.5);
         var dist = rand(0.42, 0.85);
@@ -1793,8 +1801,13 @@ html, body {
       ctx.stroke();
     }
 
-    var last = performance.now(), time = 0, raf = 0;
+    var last = performance.now(), lastDraw = 0, time = 0, raf = 0;
     function frame(now) {
+      if (mobile && lastDraw && (now - lastDraw) < 42) {
+        raf = requestAnimationFrame(frame);
+        return;
+      }
+      lastDraw = now;
       var dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       time += dt;

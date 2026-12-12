@@ -440,11 +440,24 @@
 
   function fireBrowserNotification(alertItem) {
     if (!('Notification' in window) || Notification.permission !== 'granted') return;
-    try {
-      new Notification(alertItem.title || 'แจ้งเตือนโมเดล AI', {
-        body: `${alertItem.modelId || ''} ${alertItem.detail || ''}`.trim()
+    const title = alertItem.title || 'แจ้งเตือนโมเดล AI';
+    const opts = {
+      body: `${alertItem.modelId || ''} ${alertItem.detail || ''}`.trim(),
+      icon: '/icons/icon-192.png',
+      badge: '/icons/icon-192.png',
+    };
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.getRegistration('/').then((reg) => {
+        if (reg && typeof reg.showNotification === 'function') {
+          return reg.showNotification(title, opts);
+        }
+        try { new Notification(title, opts); } catch {}
+      }).catch(() => {
+        try { new Notification(title, opts); } catch {}
       });
-    } catch {}
+      return;
+    }
+    try { new Notification(title, opts); } catch {}
   }
 
   async function apiJson(url, opts = {}) {

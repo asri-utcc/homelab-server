@@ -45,6 +45,7 @@ const doctorManager = require('./doctor-manager');
 const googleKeepManager = require('./google-keep-manager');
 const skillsManager = require('./skills-manager');
 const colabVideoManager = require('./colab-video-manager');
+const pushManager = require('./push-manager');
 const { createOverviewManager } = require('./overview-manager');
 const {
     createDashboardHubManager,
@@ -93,13 +94,24 @@ async function sh(cmd, args, opts) {
 
 const cache = new Map();
 const inflight = new Map();                     // รวม request ที่มาพร้อมกันให้รันคำสั่งครั้งเดียว
-function cached(key, ttlMs, producer) {
+function cached(key, ttlMs, producer, opts = {}) {
     const hit = cache.get(key);
-    if (hit && Date.now() - hit.at < ttlMs) return Promise.resolve(hit.value);
+    const now = Date.now();
+    if (hit && now - hit.at < ttlMs) return Promise.resolve(hit.value);
+    const allowSwr = opts.swr !== false;
+    const staleMaxMs = Number(opts.staleMaxMs) || Math.max(ttlMs * 8, 10 * 60 * 1000);
     if (!inflight.has(key)) {
         inflight.set(key, refreshCached(key, ttlMs, producer, hit).finally(() => inflight.delete(key)));
     }
+    // Stale-While-Revalidate: return warm snapshot immediately (<1ms) while refreshing in background
+    if (allowSwr && hit && now - hit.at < staleMaxMs) {
+        return Promise.resolve(hit.value);
+    }
     return inflight.get(key);
+}
+function peekCached(key, fallback = {}) {
+    const hit = cache.get(key);
+    return hit ? hit.value : fallback;
 }
 async function refreshCached(key, ttlMs, producer, hit) {
     const now = Date.now();
@@ -108,7 +120,10 @@ async function refreshCached(key, ttlMs, producer, hit) {
         cache.set(key, { at: now, value });
         return value;
     } catch (e) {
-        if (hit) return hit.value;              // ใช้ค่าเก่าแทนถ้าดึงใหม่ไม่ได้
+        if (hit) {
+            cache.set(key, { at: now - Math.floor(ttlMs / 2), value: hit.value });
+            return hit.value;              // ใช้ค่าเก่าแทนถ้าดึงใหม่ไม่ได้
+        }
         cache.set(key, { at: now - ttlMs / 2, value: { error: String(e.message || e) } });
         return { error: String(e.message || e) };
     }
@@ -1262,12 +1277,13 @@ async function buildSummary(opts = {}) {
     const view = String((opts && opts.view) || '').toLowerCase();
     const isPorts = view === 'ports';
     const isServices = view === 'services';
-    const [host, containers, pm2, kuma, mongo, probes, tailscale, wireguard, emqx, ports, energy] = await Promise.all([
+    const isLite = Boolean(opts && opts.lite) || view === 'overview' || view === 'energy';
+
+    const corePromises = [
         cached('host', 2000, hostMetrics),
         cached('containers', 15000, dockerContainers),
         cached('pm2', 15000, pm2Processes),
         cached('kuma', 15000, kumaMonitors),
-        cached('mongo', isServices ? 60000 : 300000, mongoStats),
         cached('probes', 10000, async () => {
             const list = await Promise.all(SERVICE_TARGETS.map(async (t) => {
                 const r = await probe(t.probe);
@@ -1275,41 +1291,63 @@ async function buildSummary(opts = {}) {
             }));
             return list;
         }),
-        // TTL ยาวขึ้นเมื่อไม่ได้เปิดหน้า Port Manager อยู่ เพื่อไม่ให้ spawn sudo ss / ufw / emqx ctl ถี่เกินจำเป็น
-        cached('tailscale', isPorts ? 15000 : 120000, tailscaleStatus),
-        cached('wireguard', isPorts ? 15000 : 120000, wireguardStats),
-        cached('emqx', isPorts ? 30000 : 300000, emqxStats),
-        cached('ports', isPorts ? 30000 : 600000, portManagerStatus),
-        cached('energy', 10000, energyMetrics),
-    ]);
+        cached('energy', 8000, energyMetrics),
+    ];
 
-    const upCount = (probes || []).filter((s) => s.up).length;
-    const running = (containers || []).filter((c) => c.state === 'running').length;
-    const kumaUp = (kuma || []).filter((m) => m.status === 'up').length;
+    // Heavy collectors (mongosh, tailscale, wg, emqx ctl, sudo ss/ufw) are only fetched when viewing Services/Ports
+    const heavyPromises = isLite
+        ? [
+            Promise.resolve(peekCached('mongo', {})),
+            Promise.resolve(peekCached('tailscale', {})),
+            Promise.resolve(peekCached('wireguard', {})),
+            Promise.resolve(peekCached('emqx', {})),
+            Promise.resolve(peekCached('ports', {})),
+        ]
+        : [
+            cached('mongo', isServices ? 60000 : 300000, mongoStats),
+            cached('tailscale', isPorts ? 15000 : 120000, tailscaleStatus),
+            cached('wireguard', isPorts ? 15000 : 120000, wireguardStats),
+            cached('emqx', isPorts ? 30000 : 300000, emqxStats),
+            cached('ports', isPorts ? 30000 : 600000, portManagerStatus),
+        ];
+
+    const [
+        host, containers, pm2, kuma, probes, energy,
+        mongo, tailscale, wireguard, emqx, ports,
+    ] = await Promise.all([...corePromises, ...heavyPromises]);
+
+    const safeProbes = Array.isArray(probes) ? probes : [];
+    const safeContainers = Array.isArray(containers) ? containers : [];
+    const safePm2 = Array.isArray(pm2) ? pm2 : [];
+    const safeKuma = Array.isArray(kuma) ? kuma : [];
+
+    const upCount = safeProbes.filter((s) => s && s.up).length;
+    const running = safeContainers.filter((c) => c && c.state === 'running').length;
+    const kumaUp = safeKuma.filter((m) => m && m.status === 'up').length;
 
     return {
         generatedAt: new Date().toISOString(),
         links: LINKS,
         host,
         docker: {
-            total: (containers || []).length,
+            total: safeContainers.length,
             running,
-            stopped: (containers || []).length - running,
-            items: containers || [],
+            stopped: safeContainers.length - running,
+            items: safeContainers,
         },
         pm2: {
-            total: (pm2 || []).length,
-            online: (pm2 || []).filter((p) => p.status === 'online').length,
-            items: pm2 || [],
+            total: safePm2.length,
+            online: safePm2.filter((p) => p && p.status === 'online').length,
+            items: safePm2,
         },
         kuma: {
-            total: (kuma || []).length,
+            total: safeKuma.length,
             up: kumaUp,
-            down: (kuma || []).length - kumaUp,
-            items: kuma || [],
+            down: safeKuma.length - kumaUp,
+            items: safeKuma,
         },
         mongo: mongo || {},
-        services: { total: (probes || []).length, up: upCount, down: (probes || []).length - upCount, items: probes || [] },
+        services: { total: safeProbes.length, up: upCount, down: safeProbes.length - upCount, items: safeProbes },
         tailscale: tailscale || {},
         wireguard: wireguard || {},
         emqx: emqx || {},
@@ -1809,41 +1847,293 @@ function readJsonBody(req, maxBytes = 64 * 1024) {
     });
 }
 
-async function serveStatic(req, res, pathname) {
+// ── Static asset cache with ETag / 304 Not Modified ──────────────────────────
+const staticAssetCache = new Map(); // file -> { mtimeMs, size, etag, data }
+
+async function serveStatic(req, res, pathname, urlObj = null) {
     let rel = pathname === '/' ? '/index.html' : pathname;
     const file = path.join(PUBLIC_DIR, path.normalize(rel).replace(/^(\.\.[\\/])+/, ''));
     if (!file.startsWith(PUBLIC_DIR)) { res.writeHead(403); res.end('forbidden'); return; }
     try {
-        let data = await fsp.readFile(file);
+        const st = await fsp.stat(file);
+        if (!st.isFile()) { res.writeHead(404); res.end('not found'); return; }
         const ext = path.extname(file);
-        if (ext === '.html' && rel !== '/login.html') {
-            let html = data.toString('utf8');
-            if (!html.includes('/launcher-bar.js')) {
-                const tags = (!html.includes('/launcher-bar.css') ? '<link rel="stylesheet" href="/launcher-bar.css?v=20261205-ss1">\n' : '')
-                    + '<script src="/launcher-bar.js?v=20261205-ss1" defer></script>\n';
-                if (html.includes('</body>')) {
-                    html = html.replace('</body>', `${tags}</body>`);
-                } else if (html.includes('</html>')) {
-                    html = html.replace('</html>', `${tags}</html>`);
-                } else {
-                    html += `\n${tags}`;
+        const mtimeMs = Math.round(st.mtimeMs);
+        let entry = staticAssetCache.get(file);
+
+        if (!entry || entry.mtimeMs !== mtimeMs || entry.size !== st.size) {
+            let data = await fsp.readFile(file);
+            if (ext === '.html' && rel !== '/login.html') {
+                let html = data.toString('utf8');
+                if (!html.includes('/launcher-bar.js')) {
+                    const tags = (!html.includes('/launcher-bar.css') ? '<link rel="stylesheet" href="/launcher-bar.css?v=20261205-ss1">\n' : '')
+                        + '<script src="/launcher-bar.js?v=20261205-ss1" defer></script>\n';
+                    if (html.includes('</body>')) {
+                        html = html.replace('</body>', `${tags}</body>`);
+                    } else if (html.includes('</html>')) {
+                        html = html.replace('</html>', `${tags}</html>`);
+                    } else {
+                        html += `\n${tags}`;
+                    }
+                    data = Buffer.from(html, 'utf8');
                 }
-                data = Buffer.from(html, 'utf8');
+            }
+            const etag = `W/"${data.length.toString(16)}-${mtimeMs.toString(16)}"`;
+            entry = { mtimeMs, size: st.size, etag, data };
+            // Keep memory footprint bounded (only cache files <= 1 MB, max 80 entries)
+            if (data.length <= 1024 * 1024) {
+                if (staticAssetCache.size > 80) staticAssetCache.clear();
+                staticAssetCache.set(file, entry);
             }
         }
+
+        const hasVersionParam = Boolean(urlObj && urlObj.searchParams && urlObj.searchParams.has('v'));
+        let cacheControl = 'no-cache';
+        if (rel === '/sw.js') {
+            cacheControl = 'no-cache, no-store, must-revalidate';
+        } else if (hasVersionParam && (ext === '.js' || ext === '.css')) {
+            cacheControl = 'public, max-age=31536000, immutable';
+        } else if (ext === '.png' || ext === '.ico' || ext === '.webp' || ext === '.svg' || ext === '.gif') {
+            cacheControl = 'public, max-age=86400';
+        } else if (ext === '.js' || ext === '.css') {
+            cacheControl = 'public, max-age=300, stale-while-revalidate=86400';
+        }
+
         const headers = {
             'Content-Type': MIME[ext] || 'application/octet-stream',
-            'Cache-Control': rel === '/sw.js' ? 'no-cache, no-store, must-revalidate' : 'no-cache'
+            'Cache-Control': cacheControl,
+            ETag: entry.etag,
+            'Last-Modified': st.mtime.toUTCString(),
         };
         if (rel === '/sw.js') {
             headers['Service-Worker-Allowed'] = '/';
         }
+
+        const inm = req.headers['if-none-match'];
+        if (rel !== '/sw.js' && inm && inm.trim() === entry.etag) {
+            res.writeHead(304, headers);
+            res.end();
+            return;
+        }
+
         res.writeHead(200, headers);
-        res.end(data);
+        res.end(entry.data);
     } catch (_) {
         res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
         res.end('not found');
     }
+}
+
+// ── Real-Time Telemetry SSE Stream (/api/stream/realtime) ────────────────────
+const realtimeClients = new Set();
+const MAX_REALTIME_CLIENTS = 30;
+let realtimeTicker = null;
+let realtimeHeartbeat = null;
+
+async function buildRealtimePulse() {
+    const [host, energy] = await Promise.all([
+        cached('host', 2000, hostMetrics),
+        cached('energy', 8000, energyMetrics),
+    ]);
+    let aiRunning = 0;
+    let aiUnread = 0;
+    let aiRunningList = [];
+    try {
+        const sessData = geminiManager.listSessions();
+        aiRunning = Array.isArray(sessData.runningSessionIds) ? sessData.runningSessionIds.length : 0;
+        aiUnread = Array.isArray(sessData.unreadSessionIds) ? sessData.unreadSessionIds.length : 0;
+        if (aiRunning > 0 && Array.isArray(sessData.sessions)) {
+            aiRunningList = sessData.sessions.filter((s) => s && s.running).slice(0, 4).map((s) => ({
+                id: s.id,
+                title: String(s.title || 'AI Chat').slice(0, 60),
+                model: s.model || 'auto',
+            }));
+        }
+    } catch (_) {}
+
+    let agentsOnline = 0;
+    let agentsTotal = 0;
+    let agentActiveJobs = 0;
+    try {
+        if (agentHubManager && typeof agentHubManager.getHubStatus === 'function') {
+            const st = await agentHubManager.getHubStatus();
+            const nodes = Array.isArray(st && st.nodes) ? st.nodes : [];
+            agentsTotal = nodes.length;
+            agentsOnline = nodes.filter((n) => n && n.online).length;
+            agentActiveJobs = nodes.reduce((acc, n) => acc + (Number(n && n.activeJobs) || 0), 0);
+        }
+    } catch (_) {}
+
+    const temps = Array.isArray(host && host.temps) ? host.temps : [];
+    const peakTempC = temps.reduce((mx, t) => {
+        const v = Number(t && t.celsius);
+        return Number.isFinite(v) && v > mx ? v : mx;
+    }, -Infinity);
+
+    return {
+        ts: Date.now(),
+        host: {
+            cpuPct: Number(host && host.cpu && host.cpu.pct) || 0,
+            memPct: Number(host && host.mem && host.mem.pct) || 0,
+            memUsed: Number(host && host.mem && host.mem.used) || 0,
+            memTotal: Number(host && host.mem && host.mem.total) || 0,
+            load: Array.isArray(host && host.load) ? host.load : [0, 0, 0],
+            peakTempC: peakTempC > -Infinity ? peakTempC : null,
+            net: (host && host.net) || { rx: 0, tx: 0, iface: {} },
+            uptimeSec: Number(host && host.uptimeSec) || 0,
+        },
+        energy: energy && !energy.error ? {
+            realtime: energy.realtime || null,
+            today: energy.today || null,
+            this_month: energy.this_month || null,
+        } : null,
+        ai: {
+            runningCount: aiRunning,
+            unreadCount: aiUnread,
+            running: aiRunningList,
+        },
+        agents: {
+            onlineNodes: agentsOnline,
+            totalNodes: agentsTotal,
+            activeJobCount: agentActiveJobs,
+        },
+    };
+}
+
+function broadcastRealtimePulse(payload) {
+    if (!realtimeClients.size) return;
+    const msg = `event: pulse\ndata: ${JSON.stringify(payload)}\n\n`;
+    for (const res of [...realtimeClients]) {
+        try {
+            res.write(msg);
+        } catch (_) {
+            realtimeClients.delete(res);
+        }
+    }
+}
+
+function ensureRealtimeLoops() {
+    if (realtimeClients.size === 0) {
+        if (realtimeTicker) { clearInterval(realtimeTicker); realtimeTicker = null; }
+        if (realtimeHeartbeat) { clearInterval(realtimeHeartbeat); realtimeHeartbeat = null; }
+        return;
+    }
+    if (!realtimeTicker) {
+        realtimeTicker = setInterval(async () => {
+            if (!realtimeClients.size) { ensureRealtimeLoops(); return; }
+            try {
+                const pulse = await buildRealtimePulse();
+                broadcastRealtimePulse(pulse);
+            } catch (_) {}
+        }, 2500);
+        if (typeof realtimeTicker.unref === 'function') realtimeTicker.unref();
+    }
+    if (!realtimeHeartbeat) {
+        realtimeHeartbeat = setInterval(() => {
+            if (!realtimeClients.size) { ensureRealtimeLoops(); return; }
+            for (const res of [...realtimeClients]) {
+                try { res.write(': ping\n\n'); } catch (_) { realtimeClients.delete(res); }
+            }
+        }, 20000);
+        if (typeof realtimeHeartbeat.unref === 'function') realtimeHeartbeat.unref();
+    }
+}
+
+async function handleRealtimeStream(req, res) {
+    if (realtimeClients.size >= MAX_REALTIME_CLIENTS) {
+        // Evict oldest idle connection
+        const oldest = realtimeClients.values().next().value;
+        if (oldest) {
+            realtimeClients.delete(oldest);
+            try { oldest.end(); } catch (_) {}
+        }
+    }
+    res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+        'X-Accel-Buffering': 'no',
+    });
+    res.write('retry: 3000\n\n');
+    realtimeClients.add(res);
+    ensureRealtimeLoops();
+
+    const cleanup = () => {
+        realtimeClients.delete(res);
+        ensureRealtimeLoops();
+    };
+    req.on('close', cleanup);
+    res.on('error', cleanup);
+
+    try {
+        const pulse = await buildRealtimePulse();
+        if (realtimeClients.has(res)) {
+            res.write(`event: pulse\ndata: ${JSON.stringify(pulse)}\n\n`);
+        }
+    } catch (_) {}
+}
+
+function compactFactoryState(state) {
+    if (!state || typeof state !== 'object') return state;
+    const rawJobs = Array.isArray(state.jobs) ? state.jobs : [];
+    const kept = [];
+    let qcCount = 0;
+    let recentOther = 0;
+    for (const j of rawJobs) {
+        if (!j) continue;
+        const col = String(j.factoryCol || '').toLowerCase();
+        const isLive = Boolean(j.alive) || col === 'running' || col === 'queued' || col === 'revising';
+        if (!isLive) {
+            if (col === 'qc') {
+                if (qcCount >= 12) continue;
+                qcCount += 1;
+            } else {
+                if (recentOther >= 6) continue;
+                recentOther += 1;
+            }
+        }
+        const versions = Array.isArray(j.versions) ? j.versions : [];
+        const latest = versions.length ? versions[versions.length - 1] : null;
+        kept.push({
+            id: j.id,
+            topic: j.topic,
+            title: j.title,
+            styleId: j.styleId,
+            durationSec: j.durationSec,
+            mode: j.mode,
+            status: j.status,
+            stage: j.stage,
+            progress: j.progress,
+            message: j.message,
+            error: j.error,
+            alive: j.alive,
+            factoryCol: j.factoryCol,
+            qcStatus: j.qcStatus,
+            lineName: j.lineName,
+            renderNode: j.renderNode,
+            createdAt: j.createdAt,
+            updatedAt: j.updatedAt,
+            versions: latest ? [{
+                version: latest.version,
+                videoPath: latest.videoPath,
+                storyboardOutPath: latest.storyboardOutPath,
+                gifOutPath: latest.gifOutPath,
+                watchUrl: latest.watchUrl,
+                downloadUrl: latest.downloadUrl,
+                durationSec: latest.durationSec,
+                sizeBytes: latest.sizeBytes,
+                costThb: latest.costThb,
+                renderNode: latest.renderNode,
+                createdAt: latest.createdAt,
+            }] : [],
+        });
+    }
+    return {
+        ...state,
+        jobs: kept,
+        totalJobsCount: rawJobs.length,
+        compact: true,
+    };
 }
 
 const server = http.createServer(async (req, res) => {
@@ -1856,7 +2146,33 @@ const server = http.createServer(async (req, res) => {
         if (p === '/api/login') return await handleLogin(req, res, url);
         if (p === '/api/logout') return handleLogout(req, res);
         if (p === '/auth') return await handleAuthCheck(req, res);
-        if (p === '/api/session') return sendJson(res, 200, await sessionInfo(req));
+        if (p === '/api/session') {
+            const info = await sessionInfo(req);
+            // Sliding 30-day session renewal on active PWA usage so Android users rarely need to re-login
+            if (info.authenticated) {
+                try {
+                    const sess = await currentSession(req);
+                    const remainingMs = sess ? (sess.exp - Date.now()) : 0;
+                    if (sess && remainingMs > 0 && remainingMs < 20 * 24 * 60 * 60 * 1000) {
+                        const env = await readEnv();
+                        const roleCfg = dashboardHubManager.getRoleConfig(env);
+                        const role = resolveRole(sess);
+                        const secret = await sessionSecret();
+                        const { token } = makeSession(sess.user, SESSION_REMEMBER_MS, secret, role, role === 'family' ? roleCfg.familyVer : null);
+                        const cookie = sessionCookie(token, SESSION_REMEMBER_MS, isSecureReq(req));
+                        info.expiresAt = new Date(Date.now() + SESSION_REMEMBER_MS).toISOString();
+                        res.writeHead(200, {
+                            'Content-Type': 'application/json; charset=utf-8',
+                            'Cache-Control': 'no-store',
+                            'Set-Cookie': cookie,
+                        });
+                        res.end(JSON.stringify(info));
+                        return;
+                    }
+                } catch (_) {}
+            }
+            return sendJson(res, 200, info);
+        }
 
         // ── Family / Guest Role Guard (opt-in: only restricts authenticated family sessions) ──
         if (p.startsWith('/api/')) {
@@ -1866,12 +2182,50 @@ const server = http.createServer(async (req, res) => {
             }
         }
 
+        if (req.method === 'GET' && p === '/api/stream/realtime') {
+            return await handleRealtimeStream(req, res);
+        }
+        // ── Mobile Push & AI Chat Completion Notification API ─────────────────
+        if (req.method === 'GET' && p === '/api/push/vapid-public-key') {
+            return sendJson(res, 200, { ok: true, publicKey: pushManager.getVapidPublicKey() });
+        }
+        if (req.method === 'GET' && p === '/api/push/config') {
+            return sendJson(res, 200, {
+                ok: true,
+                config: pushManager.getConfig(),
+                vapidPublicKey: pushManager.getVapidPublicKey(),
+                subscriptions: pushManager.listSubscriptionsSummary(),
+            });
+        }
+        if (req.method === 'POST' && p === '/api/push/config') {
+            const body = await readJsonBody(req, 16 * 1024);
+            const config = await pushManager.updateConfig(body || {});
+            return sendJson(res, 200, { ok: true, config });
+        }
+        if (req.method === 'POST' && p === '/api/push/subscribe') {
+            const body = await readJsonBody(req, 16 * 1024);
+            const sub = body && body.subscription ? body.subscription : body;
+            const resSub = await pushManager.subscribe(sub, {
+                label: body && body.label,
+                ua: req.headers['user-agent'],
+            });
+            return sendJson(res, 200, { ...resSub, subscriptions: pushManager.listSubscriptionsSummary() });
+        }
+        if (req.method === 'POST' && p === '/api/push/unsubscribe') {
+            const body = await readJsonBody(req, 16 * 1024);
+            const resUnsub = await pushManager.unsubscribe(body && body.endpoint);
+            return sendJson(res, 200, { ...resUnsub, subscriptions: pushManager.listSubscriptionsSummary() });
+        }
+        if (req.method === 'POST' && p === '/api/push/test') {
+            const body = await readJsonBody(req, 8 * 1024).catch(() => ({}));
+            return sendJson(res, 200, await pushManager.sendTestNotification({ channel: (body && body.channel) || 'all' }));
+        }
         if (p === '/api/summary') {
             return sendJson(res, 200, await buildSummary({ view: url.searchParams.get('view') || '' }));
         }
         if (req.method === 'GET' && p === '/api/overview') {
             res.setHeader('Cache-Control', 'no-store');
-            return sendJson(res, 200, await overviewManager.getOverview());
+            return sendJson(res, 200, await overviewManager.getOverview({ force: url.searchParams.get('force') === '1' }));
         }
         if (req.method === 'POST' && p === '/api/overview/seen') {
             let body;
@@ -2216,14 +2570,19 @@ const server = http.createServer(async (req, res) => {
         if (p.startsWith('/api/video-studio/factory/')) {
             const sub = p.slice('/api/video-studio/factory/'.length);
             const parts = sub.split('/').filter(Boolean);
+            if (req.method !== 'GET') cache.delete('video-factory-state');
             try {
                 if (req.method === 'GET' && sub === 'state') {
-                    const geminiCredit = await geminiManager.getGeminiCredit().catch(() => null);
-                    return sendJson(res, 200, await videoFactoryManager.getFactoryState({
-                        agentHubManager,
-                        socialPublishManager,
-                        geminiCredit,
-                    }));
+                    const isCompact = url.searchParams.get('compact') === '1';
+                    const fullState = await cached('video-factory-state', 4000, async () => {
+                        const geminiCredit = await geminiManager.getGeminiCredit().catch(() => null);
+                        return videoFactoryManager.getFactoryState({
+                            agentHubManager,
+                            socialPublishManager,
+                            geminiCredit,
+                        });
+                    });
+                    return sendJson(res, 200, isCompact ? compactFactoryState(fullState) : fullState);
                 }
                 if (req.method === 'GET' && sub === 'workers') {
                     return sendJson(res, 200, await videoFactoryManager.getWorkersSummary(agentHubManager));
@@ -3918,7 +4277,7 @@ const server = http.createServer(async (req, res) => {
             if (await browserVisionBridge.handleApi(req, res, url, { sendJson, readJsonBody, isAuthorized })) return;
         }
         if (p.startsWith('/api/')) return sendJson(res, 404, { error: 'not found' });
-        return await serveStatic(req, res, p);
+        return await serveStatic(req, res, p, url);
     } catch (e) {
         return sendJson(res, 500, { error: String(e.message || e) });
     }
@@ -3949,6 +4308,14 @@ server.listen(PORT, HOST, () => {
     } catch (e) {
         log('Notice: Video Factory pump/scheduler startup skipped:', e.message);
     }
+    // Pre-warm core telemetry caches on boot so the very first Android PWA load is instant (<50ms)
+    setTimeout(() => {
+        Promise.allSettled([
+            overviewManager.getOverview(),
+            geminiManager.getStatus(),
+            geminiManager.getQuotaSummary({ accountId: 'g1', force: false }),
+        ]).catch(() => {});
+    }, 800).unref();
     // Sync initial WireGuard client policies with iptables
     (async () => {
         try {
@@ -3964,6 +4331,10 @@ server.listen(PORT, HOST, () => {
     })();
 });
 function gracefulExit() {
+    try { if (realtimeTicker) clearInterval(realtimeTicker); } catch (_) {}
+    try { if (realtimeHeartbeat) clearInterval(realtimeHeartbeat); } catch (_) {}
+    for (const c of realtimeClients) { try { c.end(); } catch (_) {} }
+    realtimeClients.clear();
     try { videoFactoryManager.stopQueuePump(); } catch (_) {}
     try { socialPublishManager.stopScheduler(); } catch (_) {}
     const timer = setTimeout(() => process.exit(0), 800);

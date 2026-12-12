@@ -167,6 +167,13 @@ function createOverviewManager(deps = {}) {
 
     let stateCache = null;
     let writeQueue = Promise.resolve();
+    let videosDirCache = { at: 0, items: null };
+    let videosDirInflight = null;
+    let overviewCache = { at: 0, value: null };
+    let overviewInflight = null;
+    const VIDEOS_DIR_TTL_MS = 5000;
+    const OVERVIEW_CACHE_TTL_MS = 2500;
+    const OVERVIEW_STALE_MAX_MS = 30000;
 
     async function loadState() {
         if (stateCache) return stateCache;
@@ -398,51 +405,69 @@ function createOverviewManager(deps = {}) {
             }
         }
 
-        // Scan standalone CLI-rendered videos in videosDir (deduplicated against studio jobs)
+        // Scan standalone CLI-rendered videos in videosDir (cached 5s to avoid repeated stat() storms)
         try {
-            const entries = await fsp.readdir(videosDir, { withFileTypes: true });
-            const fileSet = new Set(entries.filter((e) => e.isFile()).map((e) => e.name));
-            for (const ent of entries) {
-                if (!ent.isFile()) continue;
-                const name = ent.name;
-                if (name.startsWith('.') || !name.toLowerCase().endsWith('.mp4')) continue;
-                if (name.toLowerCase().endsWith('_telegram.mp4')) continue;
-                const key = normalizeVideoKey(name);
-                if (!key || completedByKey.has(key)) continue;
-
-                const fullPath = path.join(videosDir, name);
-                let st;
-                try {
-                    st = await fsp.stat(fullPath);
-                } catch (_) {
-                    continue;
+            const nowDir = nowFn();
+            let dirItems = (videosDirCache.items && (nowDir - videosDirCache.at) < VIDEOS_DIR_TTL_MS)
+                ? videosDirCache.items
+                : null;
+            if (!dirItems) {
+                if (!videosDirInflight) {
+                    videosDirInflight = (async () => {
+                        const entries = await fsp.readdir(videosDir, { withFileTypes: true });
+                        const fileSet = new Set(entries.filter((e) => e.isFile()).map((e) => e.name));
+                        const mp4Names = entries
+                            .filter((e) => e.isFile() && !e.name.startsWith('.') && e.name.toLowerCase().endsWith('.mp4') && !e.name.toLowerCase().endsWith('_telegram.mp4'))
+                            .map((e) => e.name);
+                        const scanned = [];
+                        await Promise.all(mp4Names.map(async (name) => {
+                            const key = normalizeVideoKey(name);
+                            if (!key) return;
+                            const fullPath = path.join(videosDir, name);
+                            try {
+                                const st = await fsp.stat(fullPath);
+                                const stem = name.slice(0, -4);
+                                const storyboardName = `${stem}_storyboard.png`;
+                                const gifName = `${stem}_preview.gif`;
+                                const thumbPath = fileSet.has(storyboardName)
+                                    ? path.join(videosDir, storyboardName)
+                                    : (fileSet.has(gifName) ? path.join(videosDir, gifName) : '');
+                                scanned.push({
+                                    key,
+                                    name,
+                                    fullPath,
+                                    thumbPath,
+                                    sizeBytes: st.size || 0,
+                                    createdAtMs: Math.round(st.mtimeMs || 0),
+                                });
+                            } catch (_) {}
+                        }));
+                        videosDirCache = { at: nowFn(), items: scanned };
+                        return scanned;
+                    })().finally(() => { videosDirInflight = null; });
                 }
-                const stem = name.slice(0, -4);
-                const storyboardName = `${stem}_storyboard.png`;
-                const gifName = `${stem}_preview.gif`;
-                const thumbPath = fileSet.has(storyboardName)
-                    ? path.join(videosDir, storyboardName)
-                    : (fileSet.has(gifName) ? path.join(videosDir, gifName) : '');
-                const createdAtMs = Math.round(st.mtimeMs || 0);
-
-                completedByKey.set(key, {
-                    key,
+                dirItems = videosDirCache.items || await videosDirInflight;
+            }
+            for (const item of (dirItems || [])) {
+                if (!item.key || completedByKey.has(item.key)) continue;
+                completedByKey.set(item.key, {
+                    key: item.key,
                     source: 'motion-studio',
                     jobId: null,
-                    title: prettifyVideoTitle(name),
+                    title: prettifyVideoTitle(item.name),
                     styleId: '',
                     versionCount: 1,
                     durationSec: null,
-                    sizeBytes: st.size || 0,
+                    sizeBytes: item.sizeBytes,
                     costThb: null,
                     renderNode: '',
-                    watchUrl: buildLocalFileUrl(fullPath, false),
-                    downloadUrl: buildLocalFileUrl(fullPath, true),
-                    thumbUrl: thumbPath ? buildLocalImageUrl(thumbPath) : '',
+                    watchUrl: buildLocalFileUrl(item.fullPath, false),
+                    downloadUrl: buildLocalFileUrl(item.fullPath, true),
+                    thumbUrl: item.thumbPath ? buildLocalImageUrl(item.thumbPath) : '',
                     editorUrl: '',
-                    createdAt: createdAtMs ? new Date(createdAtMs).toISOString() : null,
-                    createdAtMs,
-                    seen: isVideoSeen(key, createdAtMs, state),
+                    createdAt: item.createdAtMs ? new Date(item.createdAtMs).toISOString() : null,
+                    createdAtMs: item.createdAtMs,
+                    seen: isVideoSeen(item.key, item.createdAtMs, state),
                 });
             }
         } catch (err) {
@@ -554,7 +579,8 @@ function createOverviewManager(deps = {}) {
         let s = null;
         if (typeof deps.buildSummary === 'function') {
             try {
-                s = await deps.buildSummary();
+                // Overview only needs host/docker/pm2/kuma/services/energy — skip heavy mongo/ports/tailscale/wg/emqx
+                s = await deps.buildSummary({ view: 'overview', lite: true });
             } catch (err) {
                 warnings.push(`summary: ${err.message}`);
             }
@@ -644,7 +670,7 @@ function createOverviewManager(deps = {}) {
         };
     }
 
-    async function getOverview() {
+    async function buildOverviewFresh() {
         const warnings = [];
         const state = await loadState();
 
@@ -671,7 +697,7 @@ function createOverviewManager(deps = {}) {
             servicesDown: infra.problems.length,
         };
 
-        return {
+        const result = {
             ok: true,
             generatedAt: new Date(nowFn()).toISOString(),
             attention,
@@ -689,6 +715,27 @@ function createOverviewManager(deps = {}) {
             },
             warnings,
         };
+        overviewCache = { at: nowFn(), value: result };
+        return result;
+    }
+
+    async function getOverview(opts = {}) {
+        const force = Boolean(opts && opts.force);
+        const now = nowFn();
+        if (!force && overviewCache.value) {
+            const age = now - overviewCache.at;
+            if (age < OVERVIEW_CACHE_TTL_MS) return overviewCache.value;
+            if (age < OVERVIEW_STALE_MAX_MS) {
+                if (!overviewInflight) {
+                    overviewInflight = buildOverviewFresh().catch(() => overviewCache.value).finally(() => { overviewInflight = null; });
+                }
+                return overviewCache.value;
+            }
+        }
+        if (!overviewInflight) {
+            overviewInflight = buildOverviewFresh().finally(() => { overviewInflight = null; });
+        }
+        return overviewInflight;
     }
 
     async function markVideoSeen(body) {
@@ -738,6 +785,7 @@ function createOverviewManager(deps = {}) {
             seenVideos: nextSeen,
             seenAllBefore: nextSeenAllBefore,
         });
+        overviewCache = { at: 0, value: null };
 
         const warnings = [];
         const videos = await collectVideos(saved, warnings);
@@ -754,7 +802,11 @@ function createOverviewManager(deps = {}) {
         getOverview,
         markVideoSeen,
         loadState,
-        resetCache() { stateCache = null; },
+        resetCache() {
+            stateCache = null;
+            videosDirCache = { at: 0, items: null };
+            overviewCache = { at: 0, value: null };
+        },
     };
 }
 

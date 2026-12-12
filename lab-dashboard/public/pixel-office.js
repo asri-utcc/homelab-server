@@ -2956,7 +2956,8 @@
       rafId = null;
       if (!shouldRun()) return;
 
-      var targetFps = reducedMotion ? 8 : 30;
+      var isMobilePerf = (typeof window !== 'undefined') && (window.innerWidth < 860 || (window.matchMedia && window.matchMedia('(pointer: coarse)').matches));
+      var targetFps = reducedMotion ? 8 : (isMobilePerf ? 16 : 26);
       var minInterval = 1000 / targetFps;
 
       if (!lastFrameTs || (ts - lastFrameTs) >= (minInterval - 1)) {
@@ -3022,7 +3023,8 @@
       var rect = hostEl.getBoundingClientRect();
       var w = Math.max(320, Math.round(rect.width || hostEl.clientWidth || WORLD_W));
       var h = Math.max(200, Math.round(rect.height || hostEl.clientHeight || Math.round(w * (WORLD_H / WORLD_W))));
-      dpr = clamp((typeof window !== 'undefined' && window.devicePixelRatio) || 1, 1, 2);
+      var maxDpr = (typeof window !== 'undefined' && window.innerWidth < 860) ? 1.25 : 2;
+      dpr = clamp((typeof window !== 'undefined' && window.devicePixelRatio) || 1, 1, maxDpr);
       viewW = w;
       viewH = h;
       var bw = Math.round(w * dpr);

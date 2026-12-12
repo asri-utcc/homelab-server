@@ -32,6 +32,7 @@ const crossTeam = require('./cross-team-orchestrator');
 const tokenUsageHelper = require('./token-usage');
 const audit = require('./audit-logger');
 const autoResumeUtils = require('./auto-resume-utils');
+const pushManager = require('./push-manager');
 
 const HOME_DIR = os.homedir();
 const AGY_BIN = process.env.AGY_BIN || path.join(HOME_DIR, '.local/bin/agy');
@@ -1003,6 +1004,28 @@ function markSessionCompletedSync(sessionId, { finishedAt = Date.now(), status =
     sess.lastCompletedAt = Math.max(ts, Number(sess.lastCompletedAt || 0));
     sess.lastCompletedStatus = status || 'completed';
     saveSessionsIndexSync();
+
+    // Fire-and-forget mobile Push + Telegram completion notification (skip manual aborts)
+    if (status !== 'aborted' && pushManager && typeof pushManager.notifyChatCompleted === 'function') {
+        try {
+            const job = lastJobs.get(sessionId) || null;
+            const startedAt = Number(job && job.startedAt) || 0;
+            const durationMs = startedAt > 0 && ts >= startedAt ? (ts - startedAt) : 0;
+            const rawOut = String((job && job.output) || sess.lastMessage || '').trim();
+            // Strip leading route banner quote if present so preview shows real AI answer
+            const previewText = rawOut.replace(/^>[^\n]*\n+/gm, '').trim().slice(0, 260);
+            const modelName = String((job && job.model) || sess.model || '');
+            Promise.resolve(pushManager.notifyChatCompleted({
+                sessionId,
+                title: sess.title || 'แชท AI',
+                status: status || 'completed',
+                finishedAt: ts,
+                durationMs,
+                preview: previewText,
+                model: modelName,
+            })).catch(() => {});
+        } catch (_) {}
+    }
 }
 
 function markSessionRead(sessionId, read = true) {
@@ -1562,7 +1585,41 @@ function init() {
 init();
 
 // ── Check CLI Status & Available Projects ────────────────────────────────────
-async function getStatus() {
+let _statusCache = { at: 0, value: null };
+let _statusInflight = null;
+const STATUS_CACHE_TTL_MS = 60_000;
+const STATUS_STALE_MAX_MS = 10 * 60_000;
+
+async function getStatus(opts = {}) {
+    const force = Boolean(opts && opts.force);
+    const now = Date.now();
+    const withLiveFields = (v) => ({
+        ...v,
+        activeRunning: activeChild !== null || activeRuns.size > 0,
+        defaultModel: getDefaultModel(),
+    });
+    if (!force && _statusCache.value) {
+        const age = now - _statusCache.at;
+        if (age < STATUS_CACHE_TTL_MS) return withLiveFields(_statusCache.value);
+        if (age < STATUS_STALE_MAX_MS) {
+            if (!_statusInflight) {
+                _statusInflight = _getStatusFresh()
+                    .then((res) => { _statusCache = { at: Date.now(), value: res }; return res; })
+                    .catch(() => _statusCache.value)
+                    .finally(() => { _statusInflight = null; });
+            }
+            return withLiveFields(_statusCache.value);
+        }
+    }
+    if (!_statusInflight) {
+        _statusInflight = _getStatusFresh()
+            .then((res) => { _statusCache = { at: Date.now(), value: res }; return res; })
+            .finally(() => { _statusInflight = null; });
+    }
+    return withLiveFields(await _statusInflight);
+}
+
+async function _getStatusFresh() {
     let installed = false;
     let version = 'unknown';
     let binPath = '';
@@ -3699,7 +3756,45 @@ async function getProviderQuotas({ force = false } = {}) {
     return { deepseek: deepseek || null, claudeWeb: claudeWeb || null, geminiWeb: geminiWeb || null, geminiCredit };
 }
 
+const _quotaSummaryCache = new Map();
+const _quotaSummaryInflight = new Map();
+const QUOTA_SUMMARY_TTL_MS = 30_000;
+const QUOTA_SUMMARY_STALE_MAX_MS = 10 * 60_000;
+
 async function getQuotaSummary({ accountId = 'g1', force = false } = {}) {
+    const cacheKey = String(accountId || 'g1');
+    const now = Date.now();
+    const hit = _quotaSummaryCache.get(cacheKey);
+    if (!force && hit && hit.value) {
+        const age = now - hit.at;
+        if (age < QUOTA_SUMMARY_TTL_MS) return hit.value;
+        if (age < QUOTA_SUMMARY_STALE_MAX_MS) {
+            if (!_quotaSummaryInflight.has(cacheKey)) {
+                const p = _getQuotaSummaryFresh({ accountId, force: false })
+                    .then((res) => {
+                        if (res && res.ok) _quotaSummaryCache.set(cacheKey, { at: Date.now(), value: res });
+                        return res;
+                    })
+                    .catch(() => hit.value)
+                    .finally(() => { _quotaSummaryInflight.delete(cacheKey); });
+                _quotaSummaryInflight.set(cacheKey, p);
+            }
+            return hit.value;
+        }
+    }
+    if (!_quotaSummaryInflight.has(cacheKey)) {
+        const p = _getQuotaSummaryFresh({ accountId, force })
+            .then((res) => {
+                if (res && res.ok) _quotaSummaryCache.set(cacheKey, { at: Date.now(), value: res });
+                return res;
+            })
+            .finally(() => { _quotaSummaryInflight.delete(cacheKey); });
+        _quotaSummaryInflight.set(cacheKey, p);
+    }
+    return _quotaSummaryInflight.get(cacheKey);
+}
+
+async function _getQuotaSummaryFresh({ accountId = 'g1', force = false } = {}) {
     const account = aiRouter.getAgyAccountExact(accountId);
     const isPrimary = account.id === 'g1' || accountId === 'g1';
     const provPromise = isPrimary
@@ -3764,6 +3859,7 @@ async function getQuotaSummary({ accountId = 'g1', force = false } = {}) {
         }
         const project = cachedProjectInfo.project || 'aicode-consumers';
 
+        const agyUsagePromise = getAgyUsage(account).catch(() => null);
         let [modelsRes, summaryRes, prov] = await Promise.all([
             postCloudCode('fetchAvailableModels', accessToken, { project }),
             postCloudCode('retrieveUserQuotaSummary', accessToken, { project }),
@@ -3928,7 +4024,7 @@ async function getQuotaSummary({ accountId = 'g1', force = false } = {}) {
         }
 
         // ── agy /usage: แหล่งเดียวกับหน้า "View Usage" ของแอป (มี Gemini weekly + Argon weekly ที่ API ข้างบนไม่ส่ง) ──
-        const usage = await getAgyUsage(account);
+        const usage = await agyUsagePromise;
         if (usage && usage.length) {
             const poolIdOf = (g) => (/argon/i.test(g) ? 'argon' : (/claude|gpt/i.test(g) ? 'claude' : (/gemini/i.test(g) ? 'gemini' : null)));
             const byPool = {};

@@ -1,40 +1,27 @@
 /**
- * Homelab Portal — Service Worker (PWA)
- * Supports offline asset caching & Web Push Notifications
+ * Homelab Portal — Service Worker (PWA) v74
+ * High-speed Android PWA caching + Native Web Push Notifications
+ * - Lean precache (fast SW install & update)
+ * - Cache-First for versioned (?v=...) JS/CSS assets (0ms instant paint on Android PWA)
+ * - Stale-While-Revalidate for unversioned static assets & icons
+ * - Network-First with fast 1.8s fallback timeout for HTML navigations (fresh yet never hangs)
+ * - Rich Push Notification handler with smart deep-link routing to /gemini?session=...
  */
 
-const CACHE_NAME = 'homelab-pwa-v73';
+const CACHE_NAME = 'homelab-pwa-v74';
 const PRECACHE_ASSETS = [
-  '/',
-  '/index.html',
-  '/styles.css',
-  '/launcher-bar.css',
-  '/launcher-bar.js',
-  '/hub-workspace.css',
-  '/hub-workspace.js',
-  '/overview-v2.css',
-  '/overview-v2.js',
-  '/pixel-office-art.js',
-  '/pixel-office.js',
-  '/pixel-office-panels.js',
-  '/workshop-3d.js',
-  '/global-bv-alerts.js',
-  '/app.js',
   '/manifest.json',
-  '/gemini.html',
-  '/bg-remove.html',
-  '/agent-hub.html',
-  '/games.html',
-  '/games/games.css',
-  '/games/snooker-engine.js',
-  '/games/snooker-ui.js',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/icon-maskable-192.png',
-  '/icons/icon-maskable-512.png'
+  '/icons/icon-maskable-512.png',
 ];
 
-// Install Event — precache core shell
+function isCacheableResponse(res) {
+  return Boolean(res && res.status === 200 && res.type === 'basic' && !res.redirected);
+}
+
+// Install Event — precache lightweight core icons & manifest immediately
 self.addEventListener('install', (event) => {
   self.skipWaiting();
   event.waitUntil(
@@ -52,78 +39,127 @@ self.addEventListener('activate', (event) => {
     caches.keys().then((keys) => {
       return Promise.all(
         keys.map((key) => {
-          if (key !== CACHE_NAME) {
-            return caches.delete(key);
-          }
+          if (key !== CACHE_NAME) return caches.delete(key);
         })
       );
     }).then(() => self.clients.claim())
   );
 });
 
-// Fetch Event — network first for APIs and HTML, cache-first/stale-while-revalidate for static assets
+// Fetch Event — optimized for instant Android PWA startup
 self.addEventListener('fetch', (event) => {
   const req = event.request;
-  const url = new URL(req.url);
+  if (req.method !== 'GET') return;
 
-  // Bypass cache completely for API calls, terminal, websockets, and external hosts
-  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/terminal') || url.pathname.startsWith('/os') || req.method !== 'GET') {
+  const url = new URL(req.url);
+  // Only handle same-origin requests; never intercept API, SSE, terminal, auth, or external CDN
+  if (url.origin !== self.location.origin) return;
+  if (
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/auth') ||
+    url.pathname.startsWith('/login') ||
+    url.pathname.startsWith('/terminal') ||
+    url.pathname.startsWith('/os') ||
+    url.pathname === '/sw.js'
+  ) {
     return;
   }
 
-  // Network-first strategy for HTML pages, JS, and CSS (ensures updates apply immediately)
-  if (req.mode === 'navigate' || req.headers.get('accept')?.includes('text/html') || url.pathname.endsWith('.js') || url.pathname.endsWith('.css') || url.search) {
+  const isHtmlNav = req.mode === 'navigate' || (req.headers.get('accept') || '').includes('text/html');
+  const isAsset = /\.(js|css|png|jpg|jpeg|webp|svg|ico|woff2?|json)$/i.test(url.pathname);
+  const isVersionedAsset = isAsset && url.searchParams.has('v');
+
+  // 1. Versioned JS/CSS (?v=...) -> Cache-First (0ms instant load; version bump updates automatically)
+  if (isVersionedAsset) {
     event.respondWith(
-      fetch(req)
-        .then((response) => {
-          if (response && response.status === 200) {
-            const clone = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
-          }
-          return response;
+      caches.open(CACHE_NAME).then((cache) =>
+        cache.match(req).then((cached) => {
+          if (cached) return cached;
+          return fetch(req).then((netRes) => {
+            if (isCacheableResponse(netRes)) {
+              cache.put(req, netRes.clone()).catch(() => {});
+            }
+            return netRes;
+          });
         })
-        .catch(() => caches.match(req).then((cached) => cached || (req.mode === 'navigate' ? caches.match('/index.html') : null)))
+      )
     );
     return;
   }
 
-  // Stale-while-revalidate for static files (CSS, JS, icons)
-  event.respondWith(
-    caches.match(req).then((cachedResponse) => {
-      const fetchPromise = fetch(req).then((networkResponse) => {
-        if (networkResponse && networkResponse.status === 200) {
-          const clone = networkResponse.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
-        }
-        return networkResponse;
-      }).catch(() => cachedResponse);
+  // 2. HTML Navigations -> Fast Network-First with 1.8s cache race so slow mobile networks never hang
+  if (isHtmlNav) {
+    event.respondWith(
+      caches.open(CACHE_NAME).then((cache) => {
+        const netPromise = fetch(req).then((netRes) => {
+          if (isCacheableResponse(netRes)) {
+            cache.put(req, netRes.clone()).catch(() => {});
+          }
+          return netRes;
+        });
 
-      return cachedResponse || fetchPromise;
-    })
+        return cache.match(req).then((cached) => {
+          if (!cached) {
+            return netPromise.catch(() => caches.match('/index.html'));
+          }
+          // Race network against 1.8s timeout: fast Wi-Fi gets fresh HTML, slow 4G paints cached shell immediately
+          let timerId;
+          const timeoutFallback = new Promise((resolve) => {
+            timerId = setTimeout(() => resolve(cached), 1800);
+          });
+          return Promise.race([
+            netPromise.then((res) => { clearTimeout(timerId); return res; }).catch(() => cached),
+            timeoutFallback,
+          ]);
+        });
+      })
+    );
+    return;
+  }
+
+  // 3. Other Static Assets -> Stale-While-Revalidate (instant paint + background refresh)
+  event.respondWith(
+    caches.open(CACHE_NAME).then((cache) =>
+      cache.match(req).then((cachedResponse) => {
+        const fetchPromise = fetch(req)
+          .then((networkResponse) => {
+            if (isCacheableResponse(networkResponse)) {
+              cache.put(req, networkResponse.clone()).catch(() => {});
+            }
+            return networkResponse;
+          })
+          .catch(() => cachedResponse);
+
+        return cachedResponse || fetchPromise;
+      })
+    )
   );
 });
 
-// ── Push Notification Support (Future expansion) ─────────────────────────────
+// ── Native Web Push Notification Receiver (Android PWA / Desktop) ────────────
 self.addEventListener('push', (event) => {
   let data = {};
   try {
     data = event.data ? event.data.json() : {};
   } catch (_) {
-    data = { title: 'Homelab Server Alert', body: event.data ? event.data.text() : 'Alert from Homelab' };
+    data = { title: 'Homelab Alert', body: event.data ? event.data.text() : 'มีการแจ้งเตือนจาก Homelab' };
   }
 
-  const title = data.title || 'Homelab Server Alert';
+  const title = data.title || 'Homelab Control Panel';
   const options = {
-    body: data.body || 'System alert or notification.',
+    body: data.body || 'แตะเพื่อเปิดดูรายละเอียด',
     icon: data.icon || '/icons/icon-192.png',
     badge: data.badge || '/icons/icon-192.png',
-    vibrate: [100, 50, 100],
+    tag: data.tag || 'homelab-general',
+    renotify: data.renotify !== false,
+    vibrate: data.vibrate || [120, 60, 120],
+    timestamp: Date.now(),
     data: {
-      url: data.url || '/'
+      url: data.url || '/',
     },
-    actions: data.actions || [
-      { action: 'open', title: 'Open Dashboard' }
-    ]
+    actions: Array.isArray(data.actions) && data.actions.length
+      ? data.actions
+      : [{ action: 'open', title: 'เปิดดู' }],
   };
 
   event.waitUntil(self.registration.showNotification(title, options));
@@ -131,17 +167,27 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetUrl = event.notification.data?.url || '/';
+  const targetUrl = (event.notification.data && event.notification.data.url) || '/';
+  const fullTargetUrl = new URL(targetUrl, self.location.origin).href;
 
   event.waitUntil(
-    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
-      for (const client of clientList) {
-        if (client.url && 'focus' in client) {
-          return client.focus();
-        }
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (clientList) => {
+      // Prefer focusing an existing tab on the exact target path (e.g. /gemini)
+      const targetPath = new URL(fullTargetUrl).pathname;
+      const exactClient = clientList.find((c) => {
+        try { return new URL(c.url).pathname === targetPath; } catch (_) { return false; }
+      });
+      const candidate = exactClient || clientList.find((c) => c.url && c.url.startsWith(self.location.origin));
+      if (candidate) {
+        try {
+          if (candidate.url !== fullTargetUrl && 'navigate' in candidate) {
+            await candidate.navigate(fullTargetUrl);
+          }
+          if ('focus' in candidate) return await candidate.focus();
+        } catch (_) {}
       }
       if (clients.openWindow) {
-        return clients.openWindow(targetUrl);
+        return clients.openWindow(fullTargetUrl);
       }
     })
   );

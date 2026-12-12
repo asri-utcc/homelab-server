@@ -13,10 +13,13 @@
 (function () {
     'use strict';
 
-    const POLL_MS = 6000;
-    const FACTORY_POLL_MS = 8000;
+    const POLL_MS = 15000;
+    const FALLBACK_POLL_MS = 6000;
+    const FACTORY_POLL_MS = 20000;
     const QUOTA_POLL_MS = 60000;
     const API_RETRY_MS = 60000;
+    const SNAPSHOT_STORAGE_KEY = 'ov2_snapshot_v1';
+    const SNAPSHOT_MAX_AGE_MS = 15 * 60 * 1000;
     const SEEN_STORAGE_KEY = 'ov2_seen_videos_v1';
     const HIST_STORAGE_KEY = 'ov2.hist.v1';
     const HIST_MAX = 60;
@@ -81,7 +84,79 @@
         cronFetchedAt: 0,
         cronInFlight: false,
         officeThemeObsInit: false,
+        sse: null,
+        sseConnected: false,
+        sseReconnectTimer: null,
+        poScriptsPromise: null,
+        wsModulePromise: null,
+        workshopInitialized: false,
     };
+
+    function loadOverviewSnapshot() {
+        try {
+            const raw = localStorage.getItem(SNAPSHOT_STORAGE_KEY);
+            if (!raw) return null;
+            const parsed = JSON.parse(raw);
+            if (!parsed || !parsed.savedAt || !parsed.data || !parsed.data.ok) return null;
+            if (Date.now() - Number(parsed.savedAt) > SNAPSHOT_MAX_AGE_MS) return null;
+            return parsed.data;
+        } catch (_) {
+            return null;
+        }
+    }
+
+    function saveOverviewSnapshot(data) {
+        if (!data || !data.ok) return;
+        try {
+            localStorage.setItem(SNAPSHOT_STORAGE_KEY, JSON.stringify({
+                savedAt: Date.now(),
+                data,
+            }));
+        } catch (_) {}
+    }
+
+    function loadScriptSequential(src) {
+        return new Promise((resolve, reject) => {
+            const existing = document.querySelector(`script[data-lazy-src="${src}"]`);
+            if (existing && existing.dataset.loaded === '1') return resolve();
+            const s = document.createElement('script');
+            s.src = src;
+            s.async = false;
+            s.dataset.lazySrc = src;
+            s.onload = () => { s.dataset.loaded = '1'; resolve(); };
+            s.onerror = reject;
+            document.body.appendChild(s);
+        });
+    }
+
+    function ensurePixelOfficeLoaded() {
+        if (window.HomelabPixelOffice && typeof window.HomelabPixelOffice.mount === 'function') {
+            return Promise.resolve();
+        }
+        if (!ui.poScriptsPromise) {
+            ui.poScriptsPromise = loadScriptSequential('/pixel-office-art.js?v=20261212-perf1')
+                .then(() => loadScriptSequential('/pixel-office.js?v=20261212-perf1'))
+                .then(() => loadScriptSequential('/pixel-office-panels.js?v=20261212-perf1'))
+                .catch((err) => {
+                    ui.poScriptsPromise = null;
+                    throw err;
+                });
+        }
+        return ui.poScriptsPromise;
+    }
+
+    function ensureWorkshop3DLoaded() {
+        if (window.HomelabWorkshop3D && typeof window.HomelabWorkshop3D.mount === 'function') {
+            return Promise.resolve();
+        }
+        if (!ui.wsModulePromise) {
+            ui.wsModulePromise = import('/workshop-3d.js?v=20261212-perf1').catch((err) => {
+                ui.wsModulePromise = null;
+                throw err;
+            });
+        }
+        return ui.wsModulePromise;
+    }
 
     const flashTimers = new WeakMap();
 
@@ -3096,7 +3171,7 @@
         ui.factoryInFlight = true;
         try {
             const [facRes, socRes] = await Promise.all([
-                fetchJsonSafe('/api/video-studio/factory/state'),
+                fetchJsonSafe('/api/video-studio/factory/state?compact=1'),
                 fetchJsonSafe('/api/video-studio/social/queue'),
             ]);
             if (facRes && facRes.ok) {
@@ -3509,6 +3584,7 @@
             doMount();
         } else {
             window.addEventListener('homelab:workshop3d-ready', doMount, { once: true });
+            ensureWorkshop3DLoaded().then(doMount).catch(() => {});
             syncWorkshop3D();
         }
     }
@@ -3709,6 +3785,7 @@
             doMount();
         } else {
             window.addEventListener('homelab:pixeloffice-ready', doMount, { once: true });
+            ensurePixelOfficeLoaded().then(doMount).catch(() => {});
             syncPixelOffice();
         }
     }
@@ -3765,6 +3842,7 @@
                 ui.lastData = data;
                 window.__labOverviewCache = data;
                 ui.lastUpdatedAt = Date.now();
+                saveOverviewSnapshot(data);
                 pushHist(data);
                 renderAll(data);
                 if (ui.wsView === '3d') syncWorkshop3D();
@@ -4819,28 +4897,194 @@
         }, WEATHER_POLL_MS);
     }
 
+    // ── Real-Time Telemetry SSE Stream (/api/stream/realtime) ───────────────
+    function applyRealtimePulse(pulse) {
+        if (!pulse || typeof pulse !== 'object') return;
+        const sbCpuFill = $('sb-cpu-fill');
+        const sbCpuVal = $('sb-cpu-val');
+        const sbMemFill = $('sb-mem-fill');
+        const sbMemVal = $('sb-mem-val');
+        if (pulse.host) {
+            const cPct = clampPct(pulse.host.cpuPct);
+            const mPct = clampPct(pulse.host.memPct);
+            if (sbCpuFill) sbCpuFill.style.width = `${cPct}%`;
+            if (sbCpuVal) sbCpuVal.textContent = `${cPct.toFixed(0)}%`;
+            if (sbMemFill) sbMemFill.style.width = `${mPct}%`;
+            if (sbMemVal) sbMemVal.textContent = `${mPct.toFixed(0)}%`;
+        }
+        const liveTxt = $('live-text');
+        if (liveTxt) liveTxt.textContent = 'LIVE';
+        const liveDot = $('live-dot');
+        if (liveDot) liveDot.classList.remove('is-stale', 'is-off');
+
+        if (!ui.lastData || !ui.lastData.ok) return;
+        const d = ui.lastData;
+        let countsChanged = false;
+
+        if (pulse.host && d.host) {
+            d.host.cpu = { ...(d.host.cpu || {}), pct: pulse.host.cpuPct };
+            d.host.mem = { ...(d.host.mem || {}), pct: pulse.host.memPct, used: pulse.host.memUsed || d.host.mem.used, total: pulse.host.memTotal || d.host.mem.total };
+            if (Array.isArray(pulse.host.load)) d.host.load = pulse.host.load;
+            if (pulse.host.peakTempC != null) d.host.peakTempC = pulse.host.peakTempC;
+            if (pulse.host.net) d.host.net = pulse.host.net;
+            if (pulse.host.uptimeSec) d.host.uptimeSec = pulse.host.uptimeSec;
+        }
+        if (pulse.energy && d.infra) {
+            d.infra.energy = { ...(d.infra.energy || {}), ...pulse.energy };
+        }
+        if (pulse.ai && d.attention) {
+            if (d.attention.aiRunning !== pulse.ai.runningCount || d.attention.aiUnread !== pulse.ai.unreadCount) {
+                countsChanged = true;
+            }
+            d.attention.aiRunning = pulse.ai.runningCount;
+            d.attention.aiUnread = pulse.ai.unreadCount;
+        }
+        if (pulse.agents && d.attention) {
+            if (d.attention.agentsOnline !== pulse.agents.onlineNodes) countsChanged = true;
+            d.attention.agentsOnline = pulse.agents.onlineNodes;
+            d.attention.agentsTotal = pulse.agents.totalNodes;
+            if (d.agents && d.agents.activeJobCount !== pulse.agents.activeJobCount) {
+                d.agents.activeJobCount = pulse.agents.activeJobCount;
+                countsChanged = true;
+            }
+        }
+
+        ui.lastUpdatedAt = Date.now();
+        pushHist(d);
+        renderKpis(d);
+        renderHeader(d);
+        if (countsChanged) {
+            // Pull full overview immediately when an AI chat or Agent job starts/finishes
+            tick(true);
+        }
+    }
+
+    function disconnectRealtimeStream() {
+        if (ui.sseReconnectTimer) {
+            clearTimeout(ui.sseReconnectTimer);
+            ui.sseReconnectTimer = null;
+        }
+        if (ui.sse) {
+            try { ui.sse.close(); } catch (_) {}
+            ui.sse = null;
+        }
+        ui.sseConnected = false;
+    }
+
+    function connectRealtimeStream() {
+        if (typeof EventSource === 'undefined') return;
+        if (document.hidden || !isOverviewActive()) return;
+        if (ui.sse) return;
+        try {
+            const es = new EventSource('/api/stream/realtime');
+            ui.sse = es;
+            es.addEventListener('open', () => {
+                ui.sseConnected = true;
+            });
+            es.addEventListener('pulse', (ev) => {
+                ui.sseConnected = true;
+                try {
+                    applyRealtimePulse(JSON.parse(ev.data));
+                } catch (_) {}
+            });
+            es.onerror = () => {
+                ui.sseConnected = false;
+                if (ui.sse === es) {
+                    try { es.close(); } catch (_) {}
+                    ui.sse = null;
+                    if (!document.hidden && isOverviewActive() && !ui.sseReconnectTimer) {
+                        ui.sseReconnectTimer = setTimeout(() => {
+                            ui.sseReconnectTimer = null;
+                            connectRealtimeStream();
+                        }, 6000);
+                    }
+                }
+            };
+        } catch (_) {
+            ui.sse = null;
+            ui.sseConnected = false;
+        }
+    }
+
+    function initWorkshopLazy() {
+        if (ui.workshopInitialized) return;
+        const startWorkshop = () => {
+            if (ui.workshopInitialized) return;
+            ui.workshopInitialized = true;
+            setWorkshopView(ui.wsView);
+        };
+        const card = $('ov3-workshop-3d');
+        const isMobile = window.innerWidth < 860;
+        if (card && typeof IntersectionObserver !== 'undefined') {
+            const io = new IntersectionObserver((entries) => {
+                if (entries.some((e) => e.isIntersecting)) {
+                    io.disconnect();
+                    startWorkshop();
+                }
+            }, { rootMargin: isMobile ? '120px' : '260px' });
+            io.observe(card);
+        }
+        // Desktop idle fallback so Pixel Office mounts smoothly after data paints
+        if (!isMobile) {
+            setTimeout(startWorkshop, 1400);
+        }
+    }
+
     // ── Boot ────────────────────────────────────────────────────────────────
     function init() {
         if (!$('ov2-root')) return;
         loadHist();
-        renderInitialSkeletons();
-        renderHeader(null);
+
+        // Instant Paint: hydrate from recent localStorage snapshot (<40ms) before network arrives
+        const cachedSnap = loadOverviewSnapshot();
+        if (cachedSnap) {
+            ui.lastData = cachedSnap;
+            window.__labOverviewCache = cachedSnap;
+            renderAll(cachedSnap);
+        } else {
+            renderInitialSkeletons();
+            renderHeader(null);
+        }
+
         if (!ui.freshTimer) {
             ui.freshTimer = setInterval(updateFreshness, 1000);
         }
         bindEvents();
         initOfficeThemeObserver();
-        setWorkshopView(ui.wsView);
         initPrayerWidget();
-        initWeatherWidget();
+
+        // Priority 1 (t=0): Primary Overview data + Real-Time SSE telemetry
         tick(true);
-        fetchQuotaData(true);
-        fetchFactoryState(true);
-        fetchCronForOffice(true);
-        setInterval(() => tick(false), POLL_MS);
+        connectRealtimeStream();
+
+        // Priority 2 (staggered): Secondary widgets & lazy office animation so Android paints fast
+        setTimeout(() => {
+            if (!document.hidden && isOverviewActive()) fetchFactoryState(true);
+            initWorkshopLazy();
+        }, 320);
+
+        setTimeout(() => {
+            initWeatherWidget();
+            if (!document.hidden && isOverviewActive()) {
+                fetchQuotaData(true);
+                fetchCronForOffice(true);
+            }
+        }, 680);
+
+        // Adaptive polling: slow full sync when SSE is alive, faster fallback if SSE drops
+        setInterval(() => {
+            if (document.hidden || !isOverviewActive()) return;
+            const minGap = ui.sseConnected ? POLL_MS : FALLBACK_POLL_MS;
+            if (Date.now() - ui.lastUpdatedAt >= minGap - 500 || ui.sseConnected) {
+                tick(false);
+            }
+        }, POLL_MS);
+        setInterval(() => {
+            if (!ui.sseConnected && !document.hidden && isOverviewActive()) tick(false);
+        }, FALLBACK_POLL_MS);
         setInterval(() => fetchFactoryState(false), FACTORY_POLL_MS);
         setInterval(() => fetchQuotaData(false), QUOTA_POLL_MS);
-        setInterval(() => fetchCronForOffice(false), 30000);
+        setInterval(() => fetchCronForOffice(false), 45000);
 
         window.addEventListener('homelab:bv-alerts-updated', () => {
             if (ui.lastData) {
@@ -4854,7 +5098,10 @@
 
         document.addEventListener('visibilitychange', () => {
             syncWorkshopActive();
-            if (!document.hidden && isOverviewActive()) {
+            if (document.hidden) {
+                disconnectRealtimeStream();
+            } else if (isOverviewActive()) {
+                connectRealtimeStream();
                 tick(false);
                 if (Date.now() - ui.factoryUpdatedAt > FACTORY_POLL_MS) fetchFactoryState(false);
                 if (Date.now() - ui.quotaUpdatedAt > QUOTA_POLL_MS) fetchQuotaData(false);
@@ -4866,9 +5113,12 @@
             const obs = new MutationObserver(() => {
                 syncWorkshopActive();
                 if (isOverviewActive() && !document.hidden) {
+                    connectRealtimeStream();
                     tick(false);
                     if (Date.now() - ui.factoryUpdatedAt > FACTORY_POLL_MS) fetchFactoryState(false);
                     if (Date.now() - ui.quotaUpdatedAt > QUOTA_POLL_MS) fetchQuotaData(false);
+                } else {
+                    disconnectRealtimeStream();
                 }
             });
             obs.observe(view, { attributes: true, attributeFilter: ['class'] });

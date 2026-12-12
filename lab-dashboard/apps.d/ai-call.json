@@ -1,0 +1,24 @@
+{
+  "id": "ai-call",
+  "label": "AI Call (โทร / วิดีโอคอลอัดสะรีดา)",
+  "emoji": "📞",
+  "icon": "auto",
+  "group": "AI & Media",
+  "url": "/call",
+  "description": "ระบบโทรคุยและวิดีโอคอลสั่งงาน AI แบบเรียลไทม์ รองรับทั้งโหมด Live (Gemini Live วิดีโอคอลสด/แชร์จอ) และโหมดฟรี (Lab Voice + VachanaTTS) สั่งงานจริงบนเซิร์ฟเวอร์พร้อมมิเตอร์ค่าใช้จ่ายสด",
+  "version": "1.0.0",
+  "embed": false,
+  "family": false,
+  "healthCheck": {
+    "url": "/api/voice/config"
+  },
+  "entryPoints": [
+    { "label": "AI Call & Video Call UI", "url": "/call", "type": "ui" },
+    { "label": "Voice Config & Usage API", "url": "/api/voice/config", "type": "api" }
+  ],
+  "functions": [
+    { "name": "Live Voice & Video Call", "description": "โทรคุยและวิดีโอคอลต่อเนื่อง พูดแทรกได้ พร้อมส่งภาพกล้อง/แชร์จอให้ AI เห็นสด", "endpoint": "/call", "method": "GET" },
+    { "name": "Free Lab Voice Mode", "description": "คุยสั่งงานด้วยเสียงโหมดประหยัดผ่าน VachanaTTS และโมเดล Lite", "endpoint": "/api/voice/turn", "method": "POST" },
+    { "name": "Voice Task Dispatch", "description": "สั่งงานเข้าแชท AI ระหว่างสาย พร้อมแจ้งเตือนโทรกลับเมื่อทำงานเสร็จ", "endpoint": "/api/voice/tasks", "method": "GET" }
+  ]
+}

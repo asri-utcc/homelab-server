@@ -19,6 +19,17 @@
   // ---------------------------------------------------------------------------
   const GAME_CATALOG = [
     {
+      id: 'valoria-rpg',
+      title: 'Valoria Online — 2.5D Action RPG',
+      subtitle: 'ผจญภัย 8 อาณาจักร • 6 สายอาชีพ (เปลี่ยนคลาส Tier 2/3) • 108 มอนสเตอร์ • Auto-Bot & ทหารรับจ้าง',
+      icon: '⚔️',
+      badge: 'พร้อมเล่น · RPG',
+      status: 'playable',
+      launchUrl: '/rpg/',
+      statText: 'เซิร์ฟเวอร์ออนไลน์ • เซฟบนคลาวด์ 4 ช่อง',
+      tags: ['2.5D Action RPG', '6 อาชีพ', 'Auto-Bot', 'รองรับมือถือ'],
+    },
+    {
       id: 'snooker',
       title: 'Championship Snooker',
       subtitle: 'สนุกเกอร์มาตรฐาน WPBSA • ฟิสิกส์จริง + เส้นช่วยเล็ง + AI 3 ระดับ',
@@ -447,7 +458,15 @@
 
         const statLine = document.createElement('span');
         statLine.className = 'game-card-stat';
-        statLine.textContent = `สถิติสูงสุด: ${stats.highBreak} แต้ม • ชนะ ${stats.framesWon} เฟรม`;
+        statLine.textContent = item.statText || `สถิติสูงสุด: ${stats.highBreak} แต้ม • ชนะ ${stats.framesWon} เฟรม`;
+
+        const launch = () => {
+          if (item.launchUrl) {
+            window.location.href = item.launchUrl;
+          } else {
+            openSnookerStage();
+          }
+        };
 
         const btn = document.createElement('button');
         btn.type = 'button';
@@ -455,13 +474,13 @@
         btn.textContent = 'เข้าเล่นเลย →';
         btn.addEventListener('click', (e) => {
           e.stopPropagation();
-          openSnookerStage();
+          launch();
         });
 
         footer.appendChild(statLine);
         footer.appendChild(btn);
         card.appendChild(footer);
-        card.addEventListener('click', openSnookerStage);
+        card.addEventListener('click', launch);
       }
 
       dom.catalogGrid.appendChild(card);

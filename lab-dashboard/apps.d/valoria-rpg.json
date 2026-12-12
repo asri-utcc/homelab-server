@@ -1,0 +1,24 @@
+{
+  "id": "valoria-rpg",
+  "label": "Valoria Online (เกม 2.5D Action RPG)",
+  "emoji": "⚔️",
+  "icon": "auto",
+  "group": "Relax & Fun",
+  "url": "/rpg/",
+  "description": "เกม Action MMORPG 2.5D ผจญภัย 8 อาณาจักร 6 สายอาชีพ (เปลี่ยนคลาส Tier 2/3 ได้อิสระ) มอนสเตอร์ 108 ชนิด ระบบ Auto-Bot, ทหารรับจ้าง และเซฟเกมบนเซิร์ฟเวอร์ 4 ช่อง",
+  "version": "1.0.0",
+  "embed": false,
+  "family": true,
+  "healthCheck": {
+    "url": "/rpg/api/health"
+  },
+  "entryPoints": [
+    { "label": "เข้าเล่น Valoria Online", "url": "/rpg/", "type": "ui" },
+    { "label": "Game Zone Hub", "url": "/games", "type": "ui" },
+    { "label": "Cloud Saves API", "url": "/rpg/api/saves", "type": "api" }
+  ],
+  "functions": [
+    { "name": "2.5D Action MMORPG", "description": "เล่นเกมผจญภัยบนมือถือและคอมพิวเตอร์ รองรับ 6 อาชีพและ Auto-Bot", "endpoint": "/rpg/", "method": "GET" },
+    { "name": "Cloud Save Slots", "description": "บันทึกและโหลดความคืบหน้าตัวละครบนเซิร์ฟเวอร์ Homelab (4 ช่อง)", "endpoint": "/rpg/api/saves", "method": "GET" }
+  ]
+}

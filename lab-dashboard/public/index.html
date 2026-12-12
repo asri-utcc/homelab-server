@@ -215,6 +215,29 @@
           <span class="sidebar__item-label">เทอร์มินัล &amp; AI</span>
           <span class="tab-badge" id="badge-sidebar-terminal" style="background:rgba(0,210,240,0.15); color:#00d2f0; border-color:#00d2f0;">CLI+AI</span>
         </button>
+        <a class="sidebar__item" href="/call" data-magnetic="true" style="text-decoration:none" title="โทรคุย &amp; วิดีโอคอลสดกับอัดสะรีดา (Gemini Live &amp; ฟรี Lab Voice)">
+          <span class="sb-ico3d sb-ico3d--call" aria-hidden="true">
+            <svg viewBox="0 0 24 24" class="ico3d-svg">
+              <defs>
+                <linearGradient id="g-call-cam" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#c4b5fd"/>
+                  <stop offset="55%" stop-color="#8b5cf6"/>
+                  <stop offset="100%" stop-color="#4c1d95"/>
+                </linearGradient>
+                <linearGradient id="g-call-lens" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#6ee7b7"/>
+                  <stop offset="100%" stop-color="#059669"/>
+                </linearGradient>
+              </defs>
+              <rect x="2.5" y="6" width="13.5" height="12" rx="3" fill="url(#g-call-cam)" stroke="#ddd6fe" stroke-width="0.7"/>
+              <path d="M16.2 10.2l4.7-2.6a.9.9 0 0 1 1.35.78v7.24a.9.9 0 0 1-1.35.78l-4.7-2.6v-3.6z" fill="url(#g-call-lens)"/>
+              <circle cx="9.2" cy="12" r="2.4" fill="#0f172a" stroke="#e9d5ff" stroke-width="0.8"/>
+              <circle class="ico3d-core" cx="9.2" cy="12" r="1.05" fill="#34d399"/>
+            </svg>
+          </span>
+          <span class="sidebar__item-label">โทร / วิดีโอคอล AI</span>
+          <span class="tab-badge" style="background:rgba(167,139,250,0.18); color:#c4b5fd; border-color:#a78bfa;">LIVE</span>
+        </a>
         <button type="button" class="sidebar__item" data-view="settings" data-magnetic="true">
           <span class="sb-ico3d sb-ico3d--settings" aria-hidden="true">
             <svg viewBox="0 0 24 24" class="ico3d-svg">
@@ -239,7 +262,7 @@
           </span>
           <span class="sidebar__item-label">ตั้งค่าระบบ (Settings)</span>
         </button>
-        <a class="sidebar__item" href="/games" data-magnetic="true" style="text-decoration:none" title="โซนเกมผ่อนคลาย · Championship Snooker & More">
+        <a class="sidebar__item" href="/games" data-magnetic="true" style="text-decoration:none" title="โซนเกมผ่อนคลาย · Valoria RPG &amp; Championship Snooker">
           <span class="sb-ico3d sb-ico3d--games" aria-hidden="true">
             <svg viewBox="0 0 24 24" class="ico3d-svg">
               <defs>
@@ -261,7 +284,7 @@
             </svg>
           </span>
           <span class="sidebar__item-label">โซนเกมผ่อนคลาย</span>
-          <span class="tab-badge" style="background:rgba(16,185,129,0.16); color:#34d399; border-color:#34d399;">🎱</span>
+          <span class="tab-badge" style="background:rgba(16,185,129,0.16); color:#34d399; border-color:#34d399;">2 เกม</span>
         </a>
       </nav>
     </div>
@@ -330,6 +353,9 @@
         <div class="desktop-status-pill desktop-only">
           <span class="livedot" id="live-dot-desktop"><i></i><span id="live-text-desktop">Live Telemetry</span></span>
         </div>
+        <a class="iconbtn" href="/call" id="btn-topbar-call" title="โทรคุย &amp; วิดีโอคอลสดกับอัดสะรีดา (AI Call)" aria-label="โทรคุย AI" style="text-decoration:none;border-color:rgba(167,139,250,0.38);color:#c4b5fd;">
+          <span aria-hidden="true" style="font-size:15px;line-height:1;">📞</span>
+        </a>
         <button class="iconbtn" id="btn-sound" title="เปิด/ปิดเสียงเอฟเฟกต์ (Sound FX)" aria-label="เปิดหรือปิดเสียงเอฟเฟกต์">
           <svg class="ico" id="sound-ico"><use href="#i-volume-on"/></svg>
         </button>
@@ -2499,7 +2525,7 @@
 <script src="/push-client.js?v=20261212-perf1" defer></script>
 <script src="/app.js?v=20261213-paneidle" defer></script>
 <script src="/overview-v2.js?v=20261212-perf1" defer></script>
-<script src="/launcher-bar.js?v=20261212-perf1" defer></script>
+<script src="/launcher-bar.js?v=20261213-callrpg" defer></script>
 <script src="/hub-workspace.js?v=20261212-perf1" defer></script>
 <script src="/global-bv-alerts.js?v=20261212-perf1" defer></script>
 <script src="/model-alerts.js?v=20261212-perf1" defer></script>

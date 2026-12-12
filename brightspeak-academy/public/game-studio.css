@@ -1,0 +1,1450 @@
+/* ==========================================================================
+   BrightSpeak Game Studio v3 — Full-Bleed Interactive Worlds & 3D Toy UI
+   Replaces top-heavy flat templates with full-height themed stages across
+   all 42 English & Math games while keeping full BrightSpeakGames API compat.
+   ========================================================================== */
+
+/* Full-height canvas foundation (eliminates bottom empty void everywhere) */
+.game-canvas {
+  display: flex !important;
+  flex-direction: column !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  background: #0f172a;
+}
+
+.preview-stage-wrap .game-canvas {
+  padding: 0 !important;
+  height: 540px;
+  min-height: 540px;
+  overflow: hidden !important;
+}
+
+.gsbox-stage .game-canvas {
+  min-height: 500px;
+  height: 520px;
+  border-radius: 18px;
+}
+
+/* Base Full-Bleed Game Stage */
+.gs-stage {
+  position: relative;
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px 16px;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+/* Soft subtle vignette so bespoke storybook worlds stay vivid and readable */
+.gs-stage::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(ellipse at center, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.04) 70%, rgba(15, 23, 42, 0.08) 100%);
+  pointer-events: none;
+}
+
+.gs-stage.gs-dark::before {
+  background: radial-gradient(ellipse at center, rgba(15, 23, 42, 0.16) 0%, rgba(15, 23, 42, 0.34) 100%);
+}
+
+/* ── 17 Thematic World Backdrops ─────────────────────────────────────────── */
+.gs-world-card-table   { background-image: url('assets/game-worlds/world-card-table.png'), radial-gradient(circle at center, #065f46, #064e3b); }
+.gs-world-sky-meadow   { background-image: url('assets/game-worlds/world-sky-meadow.png'), linear-gradient(180deg, #7dd3fc 0%, #bae6fd 65%, #86efac 100%); }
+.gs-world-carnival     { background-image: url('assets/game-worlds/world-carnival.png'), linear-gradient(180deg, #fef3c7 0%, #fde68a 100%); }
+.gs-world-train        { background-image: url('assets/game-worlds/world-train-station.png'), linear-gradient(180deg, #bae6fd 0%, #dcfce7 70%, #d6d3d1 100%); }
+.gs-world-detective    { background-image: url('assets/game-worlds/world-detective.png'), linear-gradient(180deg, #fef3c7 0%, #fed7aa 100%); }
+.gs-world-honey        { background-image: url('assets/game-worlds/world-honey-meadow.png'), linear-gradient(180deg, #fef9c3 0%, #fde68a 100%); }
+.gs-world-theater      { background-image: url('assets/game-worlds/world-theater-stage.png'), radial-gradient(circle at top, #4c1d95, #1e1b4b); }
+.gs-world-treasure     { background-image: url('assets/game-worlds/world-treasure-cave.png'), radial-gradient(circle at top, #312e81, #0f172a); }
+.gs-world-storybook    { background-image: url('assets/game-worlds/world-storybook.png'), linear-gradient(180deg, #ecfdf5 0%, #fef3c7 100%); }
+.gs-world-pizza        { background-image: url('assets/game-worlds/world-pizza-kitchen.png'), linear-gradient(180deg, #ffedd5 0%, #fed7aa 100%); }
+.gs-world-shop         { background-image: url('assets/game-worlds/world-thai-shop.png'), linear-gradient(180deg, #fdf2f8 0%, #fef3c7 100%); }
+.gs-world-space        { background-image: url('assets/game-worlds/world-space-lab.png'), radial-gradient(circle at top, #1e1b4b, #020617); }
+.gs-world-lagoon       { background-image: url('assets/game-worlds/world-river-lagoon.png'), linear-gradient(180deg, #cffafe 0%, #a5f3fc 60%, #fde68a 100%); }
+.gs-world-safari       { background-image: url('assets/scenes/safari-camp.png'), linear-gradient(180deg, #fef3c7, #fde68a); }
+.gs-world-bakery       { background-image: url('assets/scenes/sweet-bakery.png'), linear-gradient(180deg, #fff1f2, #fef3c7); }
+.gs-world-treehouse    { background-image: url('assets/scenes/treehouse-loft.png'), linear-gradient(180deg, #fef3c7, #fde68a); }
+
+/* ── Top HUD Bar (Frosted Glass Floating Capsule) ────────────────────────── */
+.gs-stage .game-phase-bar {
+  background: rgba(255, 255, 255, 0.90);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  border-radius: 16px;
+  padding: 7px 13px;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.14);
+  flex-shrink: 0;
+}
+
+.gs-stage.gs-dark .game-phase-bar {
+  background: rgba(15, 23, 42, 0.78);
+  border-color: rgba(251, 191, 36, 0.45);
+}
+
+.gs-stage.gs-dark .phase-label {
+  color: #fef3c7;
+}
+
+.gs-stage.gs-dark .phase-track {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+/* ── Spatial Arena Helpers ───────────────────────────────────────────────── */
+.gs-arena {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: stretch;
+  gap: 12px;
+}
+
+.gs-arena-center {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-evenly;
+  align-items: center;
+  gap: 12px;
+}
+
+.gs-banner {
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(8px);
+  border: 3px solid #fbbf24;
+  border-radius: 18px;
+  padding: 11px 18px;
+  font-weight: 800;
+  font-size: 1.08rem;
+  color: #1e1b4b;
+  text-align: center;
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  flex-shrink: 0;
+}
+
+.gs-banner-dark {
+  background: linear-gradient(135deg, rgba(30, 27, 75, 0.92), rgba(79, 70, 229, 0.88));
+  border: 3px solid #fbbf24;
+  color: #ffffff;
+  border-radius: 20px;
+  padding: 14px 20px;
+  text-align: center;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.34), 0 0 0 3px rgba(251, 191, 36, 0.22);
+  flex-shrink: 0;
+}
+
+.gs-dock {
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(10px);
+  border: 2px solid rgba(255, 255, 255, 0.9);
+  border-radius: 20px;
+  padding: 12px 16px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+/* ── Upgraded Tactile 3D Toy Cards ───────────────────────────────────────── */
+.gs-card-grid {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  gap: 14px;
+  width: 100%;
+  align-items: stretch;
+  grid-auto-rows: 1fr;
+}
+.gs-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.gs-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.gs-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+.gs-stage .choice-card,
+.gs-stage .safari-big-card,
+.gs-stage .food-card,
+.gs-stage .bingo-cell {
+  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+  border: 3px solid #e2e8f0;
+  border-bottom: 7px solid #cbd5e1;
+  border-radius: 22px;
+  padding: 14px 12px;
+  min-height: 112px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  box-shadow: 0 10px 22px rgba(15, 23, 42, 0.14);
+  transition: transform 0.16s cubic-bezier(.22, 1, .36, 1), border-color 0.16s, box-shadow 0.16s;
+  position: relative !important;
+  overflow: visible !important;
+}
+
+.gs-stage .choice-card:hover:not(:disabled),
+.gs-stage .safari-big-card:hover:not(:disabled),
+.gs-stage .food-card:hover:not(:disabled),
+.gs-stage .bingo-cell:hover:not(:disabled) {
+  transform: translateY(-4px) scale(1.02);
+  border-color: #6366f1;
+  border-bottom-color: #4338ca;
+  box-shadow: 0 16px 28px rgba(79, 70, 229, 0.24);
+}
+
+.gs-stage .choice-card:active:not(:disabled),
+.gs-stage .safari-big-card:active:not(:disabled),
+.gs-stage .food-card:active:not(:disabled),
+.gs-stage .bingo-cell:active:not(:disabled) {
+  transform: translateY(2px) scale(0.98);
+  border-bottom-width: 3px;
+}
+
+.gs-stage .choice-card .em,
+.gs-stage .safari-big-card .em,
+.gs-stage .food-card .em {
+  font-size: clamp(2.8rem, 4.8vw, 4.2rem);
+  line-height: 1.05;
+  filter: drop-shadow(0 4px 6px rgba(15, 23, 42, 0.14));
+}
+
+.gs-stage .choice-card .wd,
+.gs-stage .safari-big-card .wd,
+.gs-stage .food-card .wd {
+  font-size: clamp(1rem, 1.5vw, 1.24rem);
+  font-weight: 900;
+  color: #0f172a;
+}
+
+/* Tactile 3D Action Button */
+.gs-big-btn {
+  background: linear-gradient(180deg, #fcd34d 0%, #f59e0b 100%);
+  color: #451a03;
+  border: 3px solid #fef3c7;
+  border-bottom: 7px solid #b45309;
+  border-radius: 999px;
+  padding: 13px 30px;
+  font-family: inherit;
+  font-size: 1.14rem;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  box-shadow: 0 10px 24px rgba(180, 83, 9, 0.34);
+  transition: transform 0.14s, box-shadow 0.14s;
+}
+.gs-big-btn:hover:not(:disabled) { transform: translateY(-3px) scale(1.03); }
+.gs-big-btn:active:not(:disabled) { transform: translateY(2px); border-bottom-width: 3px; }
+.gs-big-btn:disabled { opacity: 0.6; cursor: default; }
+
+/* ── 1. SAFARI I-SPY (Field Guide Polaroids) ─────────────────────────────── */
+.gs-safari .safari-big-card {
+  background: linear-gradient(180deg, #fffdf7 0%, #fef9e7 100%);
+  border-color: #e7c99b;
+  border-bottom-color: #b4834b;
+}
+
+/* ── 2. FEED BOBO / MALI (Sweet Bakery Porcelain Plates) ─────────────────── */
+.gs-bakery .mascot-hero-row {
+  background: rgba(255, 255, 255, 0.95);
+  border: 3px solid #f59e0b;
+  border-bottom: 6px solid #d97706;
+  border-radius: 22px;
+  padding: 10px 16px;
+  box-shadow: 0 10px 24px rgba(180, 83, 9, 0.18);
+  flex-shrink: 0;
+}
+.gs-bakery .food-grid {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-rows: 1fr;
+  gap: 14px;
+}
+.gs-bakery .food-card {
+  background: radial-gradient(circle at 50% 42%, #ffffff 58%, #fff1f2 100%);
+  border-color: #fda4af;
+  border-bottom-color: #f43f5e;
+}
+
+/* ── 3. MAGIC ROOM (Treehouse Diorama) ───────────────────────────────────── */
+.gs-room .room-scene {
+  flex: 1 1 auto;
+  min-height: 280px;
+  border-radius: 22px;
+  border: 4px solid #f59e0b;
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.28), inset 0 0 36px rgba(15, 23, 42, 0.16);
+}
+.gs-room .room-zone {
+  background: rgba(255, 255, 255, 0.94);
+  border: 3px dashed #6366f1;
+  border-bottom: 5px solid #4f46e5;
+  border-radius: 18px;
+  padding: 9px 14px;
+  box-shadow: 0 10px 20px rgba(15, 23, 42, 0.24);
+  transition: transform 0.16s, background 0.16s;
+}
+.gs-room .room-zone:hover { transform: translate(-50%, -50%) scale(1.08); background: #eef2ff; }
+.gs-room .toy-tray {
+  background: rgba(120, 53, 15, 0.84);
+  backdrop-filter: blur(8px);
+  border: 3px solid #f59e0b;
+  border-radius: 20px;
+  padding: 10px 14px;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.25);
+}
+.gs-room .toy-btn {
+  border-bottom: 5px solid #94a3b8;
+  border-radius: 16px;
+  padding: 8px 14px;
+  font-size: 1.05rem;
+}
+.gs-room .toy-btn.selected {
+  border-color: #f59e0b;
+  border-bottom-color: #b45309;
+  background: #fef3c7;
+}
+
+/* ── 4. MEMORY FLIP (3D Velvet Card Table + Illustrated Card Backs!) ─────── */
+.gs-memory-arena {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  padding: 4px 6px;
+  perspective: 1100px;
+}
+
+.gs-flip-card {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 148px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  perspective: 1000px;
+  font-family: inherit;
+}
+
+.gs-flip-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 0.48s cubic-bezier(.22, 1, .36, 1);
+  border-radius: 20px;
+}
+
+.gs-flip-card.open .gs-flip-inner,
+.gs-flip-card.matched .gs-flip-inner {
+  transform: rotateY(180deg);
+}
+
+.gs-flip-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  border-radius: 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  box-shadow: 0 12px 24px rgba(0, 0, 0, 0.32);
+}
+
+/* Ornate Illustrated Card Back */
+.gs-flip-back {
+  background:
+    repeating-linear-gradient(45deg, rgba(251, 191, 36, 0.14) 0 10px, transparent 10px 20px),
+    repeating-linear-gradient(-45deg, rgba(251, 191, 36, 0.14) 0 10px, transparent 10px 20px),
+    linear-gradient(145deg, #312e81 0%, #4f46e5 52%, #1e1b4b 100%);
+  border: 4px solid #fde68a;
+  box-shadow: 0 12px 24px rgba(0, 0, 0, 0.36), inset 0 0 0 5px rgba(49, 46, 129, 0.85), inset 0 0 0 7px rgba(253, 230, 138, 0.6);
+}
+
+.gs-flip-back:hover {
+  filter: brightness(1.08);
+}
+
+.gs-card-emblem {
+  width: 62px;
+  height: 62px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fef3c7 0%, #f59e0b 100%);
+  border: 3px solid #fffbeb;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.9rem;
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.32);
+}
+
+.gs-card-corner {
+  position: absolute;
+  font-size: 0.82rem;
+  color: #fde68a;
+  font-weight: 900;
+  opacity: 0.9;
+}
+.gs-card-corner.tl { top: 10px; left: 12px; }
+.gs-card-corner.br { bottom: 10px; right: 12px; }
+
+/* Card Front */
+.gs-flip-front {
+  transform: rotateY(180deg);
+  background: linear-gradient(180deg, #fffdf7 0%, #fef9e7 100%);
+  border: 4px solid #6366f1;
+  box-shadow: 0 12px 24px rgba(0, 0, 0, 0.28), inset 0 0 0 4px #e0e7ff;
+  color: #1e1b4b;
+  gap: 6px;
+}
+
+.gs-flip-card.matched .gs-flip-front {
+  background: linear-gradient(180deg, #ecfdf5 0%, #d1fae5 100%);
+  border-color: #10b981;
+  box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.38), 0 10px 22px rgba(0, 0, 0, 0.24);
+}
+
+.gs-flip-pic {
+  font-size: clamp(3rem, 4.8vw, 4.1rem);
+  line-height: 1;
+  filter: drop-shadow(0 4px 6px rgba(15, 23, 42, 0.14));
+}
+
+.gs-flip-word {
+  font-size: clamp(1.2rem, 2vw, 1.55rem);
+  font-weight: 900;
+  color: #1e1b4b;
+  text-align: center;
+  line-height: 1.15;
+}
+
+.gs-flip-kind {
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #e0e7ff;
+  color: #3730a3;
+}
+
+.gs-flip-card.matched .gs-flip-kind {
+  background: #10b981;
+  color: #ffffff;
+}
+
+.gs-memory-footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: rgba(6, 78, 59, 0.76);
+  backdrop-filter: blur(8px);
+  border: 2px solid rgba(253, 230, 138, 0.55);
+  border-radius: 999px;
+  padding: 7px 18px;
+  color: #fef3c7;
+  font-weight: 800;
+  font-size: 0.88rem;
+  align-self: center;
+  flex-shrink: 0;
+}
+
+/* ── 5. BALLOON POP (True Teardrop Glossy Balloons + Strings in Sky!) ────── */
+.gs-balloon-sky {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  place-items: center;
+  gap: 8px 18px;
+  padding: 4px 12px 14px;
+}
+
+.gs-balloon-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  animation: gsFloatBalloon 2.8s ease-in-out infinite alternate;
+}
+.gs-balloon-wrap:nth-child(2n) { animation-delay: -0.9s; transform: translateY(8px); }
+.gs-balloon-wrap:nth-child(3n) { animation-delay: -1.7s; transform: translateY(-6px); }
+
+@keyframes gsFloatBalloon {
+  from { transform: translateY(-6px) rotate(-1.5deg); }
+  to   { transform: translateY(8px) rotate(1.5deg); }
+}
+
+.gs-balloon-btn {
+  position: relative !important;
+  width: 146px;
+  height: 164px;
+  border: none;
+  border-radius: 50% 50% 47% 47% / 42% 42% 58% 58%;
+  color: #ffffff;
+  font-family: inherit;
+  font-weight: 900;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 12px 10px 18px;
+  box-shadow:
+    inset -12px -16px 24px rgba(0, 0, 0, 0.22),
+    inset 10px 10px 20px rgba(255, 255, 255, 0.36),
+    0 14px 26px rgba(15, 23, 42, 0.22);
+  transition: transform 0.16s, opacity 0.25s;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.28);
+  overflow: visible !important;
+}
+
+/* Specular balloon shine */
+.gs-balloon-btn::before {
+  content: '';
+  position: absolute;
+  top: 18px;
+  left: 24px;
+  width: 26px;
+  height: 44px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0.05));
+  transform: rotate(22deg);
+  pointer-events: none;
+}
+
+/* Balloon knot */
+.gs-balloon-btn::after {
+  content: '';
+  position: absolute;
+  bottom: -9px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 16px;
+  height: 11px;
+  background: inherit;
+  clip-path: polygon(25% 0%, 75% 0%, 100% 100%, 0% 100%);
+  filter: brightness(0.84);
+  pointer-events: none;
+}
+
+.gs-balloon-btn:hover:not(:disabled) {
+  transform: scale(1.07) translateY(-4px);
+}
+
+.gs-balloon-btn.popped {
+  transform: scale(1.35);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.gs-balloon-btn .em {
+  font-size: 2.85rem;
+  line-height: 1.05;
+  filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.22));
+}
+
+.gs-balloon-btn .wd {
+  font-size: 1.02rem;
+  font-weight: 900;
+}
+
+.gs-balloon-btn .th-pill {
+  font-size: 0.74rem;
+  background: rgba(15, 23, 42, 0.26);
+  padding: 1px 8px;
+  border-radius: 999px;
+  margin-top: 2px;
+}
+
+/* Teardrop golden spotlight ring instead of rectangular box */
+.gs-balloon-btn.teacher-circle-item {
+  border: 4px solid #fef08a !important;
+  background: radial-gradient(circle at 35% 28%, #fef08a 0%, #f59e0b 85%) !important;
+  color: #451a03 !important;
+  text-shadow: none !important;
+  box-shadow: 0 0 0 6px rgba(250, 204, 21, 0.55), 0 14px 28px rgba(245, 158, 11, 0.45) !important;
+}
+.gs-balloon-btn .teacher-circle-ring {
+  border-radius: 50% 50% 47% 47% / 42% 42% 58% 58% !important;
+  inset: -8px !important;
+}
+
+.gs-balloon-string {
+  width: 24px;
+  height: 36px;
+  margin-top: 4px;
+  pointer-events: none;
+  opacity: 0.78;
+}
+.gs-balloon-wrap.is-popped .gs-balloon-string { opacity: 0; }
+
+/* ── 6. MYSTERY BOX SHOWDOWN (3D Wrapped Gift Boxes / Treasure Chests) ──── */
+.gs-mystery-grid {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.gs-gift-box {
+  position: relative;
+  border: 3px solid rgba(255, 255, 255, 0.75);
+  border-bottom: 7px solid rgba(0, 0, 0, 0.28);
+  border-radius: 20px;
+  cursor: pointer;
+  font-family: inherit;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  overflow: hidden;
+  box-shadow: 0 10px 20px rgba(15, 23, 42, 0.20);
+  transition: transform 0.16s, box-shadow 0.16s;
+  color: #ffffff;
+}
+
+/* Gift box vertical & horizontal ribbon */
+.gs-gift-box:not(.opened)::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 18px;
+  transform: translateX(-50%);
+  background: linear-gradient(90deg, rgba(254, 240, 138, 0.72), rgba(251, 191, 36, 0.92), rgba(254, 240, 138, 0.72));
+  pointer-events: none;
+}
+
+.gs-gift-box:not(.opened)::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 16px;
+  transform: translateY(-50%);
+  background: linear-gradient(180deg, rgba(254, 240, 138, 0.72), rgba(251, 191, 36, 0.92), rgba(254, 240, 138, 0.72));
+  pointer-events: none;
+}
+
+.gs-gift-box:hover:not(.opened) {
+  transform: translateY(-4px) scale(1.03) rotate(-1deg);
+  box-shadow: 0 16px 28px rgba(15, 23, 42, 0.28);
+}
+
+.gs-gift-num {
+  position: relative;
+  z-index: 2;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 30%, #ffffff 0%, #fef3c7 65%, #fbbf24 100%);
+  border: 3px solid #92400e;
+  color: #78350f;
+  font-size: 1.65rem;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 5px 12px rgba(0, 0, 0, 0.28);
+}
+
+.gs-gift-tag {
+  position: relative;
+  z-index: 2;
+  font-size: 0.72rem;
+  font-weight: 900;
+  background: rgba(15, 23, 42, 0.45);
+  color: #fef3c7;
+  padding: 2px 10px;
+  border-radius: 999px;
+}
+
+.gs-gift-box.opened {
+  background: linear-gradient(180deg, #ecfdf5 0%, #d1fae5 100%) !important;
+  border-color: #10b981;
+  border-bottom-color: #047857;
+  color: #065f46;
+}
+.gs-gift-box.opened .em { font-size: 2.5rem; line-height: 1; }
+.gs-gift-box.opened .wd { font-size: 0.92rem; font-weight: 900; color: #047857; }
+
+/* ── 7. MAGIC ACTION WHEEL (SVG Labeled Carnival Wheel!) ─────────────────── */
+.gs-wheel-layout {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(280px, 1.05fr) minmax(240px, 0.95fr);
+  gap: 20px;
+  align-items: center;
+  padding: 4px 10px;
+}
+
+.gs-wheel-mount {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.gs-wheel-pointer {
+  position: absolute;
+  top: -12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  width: 0;
+  height: 0;
+  border-left: 17px solid transparent;
+  border-right: 17px solid transparent;
+  border-top: 32px solid #ef4444;
+  filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.35));
+}
+
+.gs-wheel-svg-wrap {
+  width: 320px;
+  height: 320px;
+  max-width: 100%;
+  border-radius: 50%;
+  box-shadow: 0 18px 38px rgba(15, 23, 42, 0.32), 0 0 0 8px #78350f, 0 0 0 12px #fbbf24;
+  transition: transform 2.4s cubic-bezier(.14, .88, .22, 1);
+}
+
+.gs-wheel-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(10px);
+  border: 4px solid #f59e0b;
+  border-bottom: 8px solid #b45309;
+  border-radius: 26px;
+  padding: 24px 20px;
+  text-align: center;
+  box-shadow: 0 16px 32px rgba(15, 23, 42, 0.18);
+}
+
+.gs-wheel-mission-em { font-size: 4rem; line-height: 1; }
+.gs-wheel-mission-txt { font-size: 1.2rem; font-weight: 900; color: #1e1b4b; line-height: 1.35; }
+
+/* ── 8. SENTENCE EXPRESS TRAIN (Railway Track + Linked Wagons!) ──────────── */
+.gs-train-arena {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.gs-train-clue-pill {
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 3px solid #38bdf8;
+  border-radius: 999px;
+  padding: 8px 22px;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.14);
+}
+.gs-train-clue-pill .em { font-size: 2.6rem; line-height: 1; }
+.gs-train-clue-pill .txt { font-size: 1.05rem; font-weight: 800; color: #0f172a; }
+
+.gs-railway-scene {
+  position: relative;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 18px 14px 26px;
+  background: rgba(255, 255, 255, 0.24);
+  backdrop-filter: blur(2px);
+  border-radius: 24px;
+  border: 2px solid rgba(255, 255, 255, 0.65);
+  box-shadow: inset 0 -14px 0 rgba(120, 53, 15, 0.14), 0 8px 20px rgba(15, 23, 42, 0.10);
+}
+
+.gs-railway-cars {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 10px;
+  position: relative;
+  z-index: 2;
+}
+
+.gs-railway-rails {
+  height: 14px;
+  margin-top: -4px;
+  border-top: 4px solid #475569;
+  border-bottom: 4px solid #334155;
+  background: repeating-linear-gradient(90deg, #78350f 0 14px, transparent 14px 28px);
+  border-radius: 4px;
+}
+
+.gs-wagon {
+  position: relative;
+  min-width: 84px;
+  padding: 13px 18px 16px;
+  border-radius: 16px 16px 10px 10px;
+  font-family: inherit;
+  font-size: 1.16rem;
+  font-weight: 900;
+  border: 3px solid #ffffff;
+  border-bottom: 6px solid #047857;
+  background: linear-gradient(180deg, #34d399 0%, #10b981 100%);
+  color: #ffffff;
+  cursor: pointer;
+  box-shadow: 0 8px 16px rgba(15, 23, 42, 0.18);
+}
+
+.gs-wagon::before,
+.gs-wagon::after {
+  content: '';
+  position: absolute;
+  bottom: -11px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fbbf24 30%, #1e293b 35%);
+  border: 2px solid #f8fafc;
+}
+.gs-wagon::before { left: 12px; }
+.gs-wagon::after { right: 12px; }
+
+.gs-wagon-ghost {
+  min-width: 82px;
+  height: 54px;
+  border-radius: 16px 16px 10px 10px;
+  border: 3px dashed #64748b;
+  background: rgba(255, 255, 255, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #64748b;
+  font-weight: 800;
+  font-size: 0.92rem;
+}
+
+.gs-word-tile {
+  background: linear-gradient(180deg, #6366f1 0%, #4f46e5 100%);
+  color: #ffffff;
+  border: 3px solid #c7d2fe;
+  border-bottom: 6px solid #312e81;
+  border-radius: 16px;
+  padding: 12px 22px;
+  font-family: inherit;
+  font-size: 1.18rem;
+  font-weight: 900;
+  cursor: pointer;
+  box-shadow: 0 8px 16px rgba(49, 46, 129, 0.28);
+  transition: transform 0.14s, opacity 0.14s;
+}
+.gs-word-tile:hover:not(:disabled) { transform: translateY(-3px) scale(1.04); }
+.gs-word-tile:disabled { opacity: 0.32; transform: scale(0.94); cursor: default; }
+
+/* ── 9. SPELLING BEES (Honeycomb Medallion + Wooden Letter Tiles) ────────── */
+.gs-honey-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.gs-honey-medallion {
+  width: 132px;
+  height: 132px;
+  background: radial-gradient(circle at 35% 30%, #fffbeb 0%, #fef08a 65%, #f59e0b 100%);
+  border: 5px solid #ffffff;
+  border-radius: 34px;
+  transform: rotate(3deg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 4.5rem;
+  box-shadow: 0 14px 30px rgba(180, 83, 9, 0.28), 0 0 0 4px rgba(245, 158, 11, 0.35);
+}
+
+.gs-spell-slots {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.gs-spell-slot {
+  width: 62px;
+  height: 68px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 3px solid #f59e0b;
+  border-bottom: 6px solid #d97706;
+  color: #451a03;
+  font-size: 2rem;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: inset 0 4px 10px rgba(245, 158, 11, 0.18), 0 6px 14px rgba(15, 23, 42, 0.12);
+}
+
+.gs-spell-slot.filled {
+  background: linear-gradient(180deg, #fef08a 0%, #fbbf24 100%);
+  border-color: #b45309;
+  animation: popIn 0.22s ease-out;
+}
+
+.gs-letter-tile {
+  width: 62px;
+  height: 64px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #fb923c 0%, #ea580c 100%);
+  color: #ffffff;
+  border: 3px solid #ffedd5;
+  border-bottom: 7px solid #9a3412;
+  font-family: inherit;
+  font-size: 1.8rem;
+  font-weight: 900;
+  cursor: pointer;
+  box-shadow: 0 8px 18px rgba(154, 52, 18, 0.3);
+  transition: transform 0.14s, opacity 0.14s;
+}
+.gs-letter-tile:hover:not(:disabled) { transform: translateY(-4px) scale(1.06); }
+.gs-letter-tile:disabled { opacity: 0.28; transform: scale(0.9); cursor: default; }
+
+/* ── 10. PHONICS SPINNER (Arcade Slot Machine Cabinet!) ──────────────────── */
+.gs-slot-cabinet {
+  background: linear-gradient(180deg, #dc2626 0%, #991b1b 100%);
+  border: 5px solid #fbbf24;
+  border-bottom: 10px solid #7f1d1d;
+  border-radius: 28px;
+  padding: 18px 26px 22px;
+  box-shadow: 0 18px 36px rgba(15, 23, 42, 0.34), inset 0 2px 0 rgba(255, 255, 255, 0.35);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  max-width: 520px;
+}
+
+.gs-slot-marquee {
+  background: #1e1b4b;
+  color: #fde047;
+  border: 3px solid #fbbf24;
+  border-radius: 999px;
+  padding: 4px 20px;
+  font-size: 0.88rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+
+.gs-slot-window {
+  display: flex;
+  gap: 14px;
+  padding: 14px 18px;
+  background: #0f172a;
+  border-radius: 20px;
+  border: 4px solid #fde68a;
+  box-shadow: inset 0 8px 18px rgba(0, 0, 0, 0.65);
+}
+
+.gs-stage .phonics-reel {
+  width: 96px;
+  height: 112px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #cbd5e1 0%, #ffffff 22%, #ffffff 78%, #cbd5e1 100%);
+  color: #1e1b4b;
+  font-size: 3.4rem;
+  font-weight: 900;
+  border: 3px solid #94a3b8;
+  box-shadow: inset 0 12px 14px rgba(15, 23, 42, 0.16), inset 0 -12px 14px rgba(15, 23, 42, 0.16);
+}
+
+.gs-judge-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  width: 100%;
+  max-width: 640px;
+}
+
+.gs-paddle-btn {
+  border-radius: 20px;
+  padding: 16px 18px;
+  font-family: inherit;
+  font-size: 1.15rem;
+  font-weight: 900;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  transition: transform 0.14s;
+}
+.gs-paddle-btn:hover { transform: translateY(-3px) scale(1.02); }
+.gs-paddle-green {
+  background: linear-gradient(180deg, #34d399 0%, #059669 100%);
+  color: #ffffff;
+  border: 3px solid #a7f3d0;
+  border-bottom: 7px solid #065f46;
+  box-shadow: 0 10px 22px rgba(5, 150, 105, 0.34);
+}
+.gs-paddle-purple {
+  background: linear-gradient(180deg, #a78bfa 0%, #7c3aed 100%);
+  color: #ffffff;
+  border: 3px solid #ddd6fe;
+  border-bottom: 7px solid #4c1d95;
+  box-shadow: 0 10px 22px rgba(124, 58, 237, 0.34);
+}
+
+/* ── 11. STORY DICE (3D Ivory Story Cubes!) ──────────────────────────────── */
+.gs-dice-tray {
+  flex: 1 1 auto;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+  width: 100%;
+  align-items: stretch;
+  padding: 6px 4px;
+}
+
+.gs-stage .story-die {
+  background: linear-gradient(145deg, #ffffff 0%, #fffbeb 65%, #fde68a 100%);
+  border: 4px solid #ffffff;
+  border-bottom: 9px solid #d97706;
+  border-radius: 28px;
+  padding: 18px 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  box-shadow: 0 16px 32px rgba(15, 23, 42, 0.22);
+}
+
+.gs-die-tag {
+  background: #312e81;
+  color: #fde68a;
+  font-size: 0.78rem;
+  font-weight: 900;
+  padding: 4px 12px;
+  border-radius: 999px;
+}
+
+.gs-die-face { font-size: 4.2rem; line-height: 1; filter: drop-shadow(0 5px 8px rgba(15, 23, 42, 0.18)); }
+.gs-die-word { font-size: 1.25rem; font-weight: 900; color: #1e1b4b; }
+
+/* ── 12. COMPARATIVES PODIUM (Big-Bigger-Biggest) ────────────────────────── */
+.gs-podium-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  align-items: flex-end;
+  padding: 12px 16px 0;
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(8px);
+  border: 3px solid rgba(255, 255, 255, 0.9);
+  border-radius: 22px;
+}
+
+.gs-podium-step {
+  border-radius: 18px 18px 0 0;
+  padding: 12px 10px;
+  text-align: center;
+  font-weight: 900;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border: 3px dashed #94a3b8;
+  border-bottom: none;
+  background: rgba(241, 245, 249, 0.8);
+  color: #475569;
+}
+.gs-podium-step.s1 { min-height: 78px; }
+.gs-podium-step.s2 { min-height: 104px; }
+.gs-podium-step.s3 { min-height: 130px; }
+.gs-podium-step.filled {
+  border-style: solid;
+  border-color: #10b981;
+  background: linear-gradient(180deg, #d1fae5 0%, #6ee7b7 100%);
+  color: #064e3b;
+}
+
+/* ── 13. CATEGORY SORTER (Conveyor Belt + Sorting Crates) ────────────────── */
+.gs-conveyor-stage {
+  background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%);
+  border: 4px solid #fbbf24;
+  border-radius: 24px;
+  padding: 16px 24px;
+  text-align: center;
+  color: #ffffff;
+  box-shadow: 0 14px 28px rgba(15, 23, 42, 0.28);
+  position: relative;
+}
+.gs-conveyor-belt {
+  height: 12px;
+  margin-top: 12px;
+  border-radius: 999px;
+  background: repeating-linear-gradient(90deg, #f59e0b 0 18px, #334155 18px 36px);
+}
+.gs-crate-btn {
+  height: 100%;
+  min-height: 150px;
+  border-radius: 24px;
+  border: 4px solid #ffffff;
+  border-bottom: 9px solid rgba(0, 0, 0, 0.25);
+  color: #ffffff;
+  font-family: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  box-shadow: 0 14px 28px rgba(15, 23, 42, 0.22);
+  transition: transform 0.16s;
+}
+.gs-crate-btn:hover { transform: translateY(-4px) scale(1.02); }
+.gs-crate-0 { background: linear-gradient(180deg, #0ea5e9 0%, #0369a1 100%); }
+.gs-crate-1 { background: linear-gradient(180deg, #f97316 0%, #c2410c 100%); }
+
+/* ── 14. BINGO & DETECTIVE & CHARADES & THEATER POLISH ───────────────────── */
+.gs-bingo-board {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: rgba(255, 255, 255, 0.92);
+  border: 4px solid #f59e0b;
+  border-radius: 24px;
+  overflow: hidden;
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.28);
+}
+.gs-bingo-letters {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  background: linear-gradient(90deg, #ef4444, #f59e0b, #10b981, #3b82f6, #8b5cf6);
+  color: #ffffff;
+  font-weight: 900;
+  font-size: 1.05rem;
+  letter-spacing: 0.14em;
+  text-align: center;
+  padding: 5px 0;
+}
+.gs-bingo-grid {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding: 12px;
+}
+
+.gs-clapperboard {
+  flex: 1 1 auto;
+  width: 100%;
+  max-width: 580px;
+  border-radius: 26px;
+  overflow: hidden;
+  background: linear-gradient(180deg, #1e1b4b 0%, #312e81 100%);
+  border: 4px solid #fbbf24;
+  color: #ffffff;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 18px 36px rgba(0, 0, 0, 0.42);
+}
+.gs-clapper-top {
+  height: 30px;
+  background: repeating-linear-gradient(-55deg, #0f172a 0 22px, #f8fafc 22px 44px);
+  border-bottom: 4px solid #fbbf24;
+}
+.gs-clapper-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 18px 22px;
+  text-align: center;
+  gap: 8px;
+}
+
+.gs-stage .karaoke-stage,
+.gs-stage .video-theater-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.gs-stage .karaoke-stage {
+  background: rgba(30, 27, 75, 0.84);
+  backdrop-filter: blur(8px);
+  border: 3px solid rgba(251, 191, 36, 0.55);
+}
+.gs-stage .karaoke-lyrics {
+  flex: 1 1 auto;
+  justify-content: center;
+}
+.gs-stage .video-screen-wrap {
+  flex: 1 1 auto;
+  max-height: none;
+  min-height: 280px;
+  border: 4px solid #fbbf24;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45);
+}
+
+/* ── 15. MATH STUDIO v3 (14 Themed Interactive CPA Worlds!) ──────────────── */
+.gs-math-stage {
+  gap: 12px;
+}
+
+.gs-math-qcard {
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(10px);
+  border: 3px solid #fbbf24;
+  border-bottom: 6px solid #d97706;
+  border-radius: 20px;
+  padding: 11px 18px;
+  text-align: center;
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.14);
+  flex-shrink: 0;
+}
+
+.gs-stage.gs-dark .gs-math-qcard {
+  background: rgba(15, 23, 42, 0.88);
+  border-color: #38bdf8;
+  border-bottom-color: #0284c7;
+}
+.gs-stage.gs-dark .gs-math-qcard .math-q-text { color: #f8fafc; }
+.gs-stage.gs-dark .gs-math-qcard .math-expr { color: #fde047; }
+.gs-stage.gs-dark .gs-math-qcard .math-expr-th { color: #7dd3fc; }
+
+.gs-math-visual-arena {
+  flex: 1 1 auto;
+  min-height: 170px;
+  width: fit-content;
+  min-width: min(560px, 88%);
+  max-width: 92%;
+  align-self: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 14px 26px;
+  background: rgba(255, 255, 255, 0.56);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+  border: 3px solid rgba(255, 255, 255, 0.85);
+  border-radius: 28px;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14);
+}
+
+.gs-stage.gs-dark .gs-math-visual-arena {
+  background: rgba(15, 23, 42, 0.44);
+  border-color: rgba(125, 211, 252, 0.48);
+  color: #f8fafc;
+}
+.gs-stage.gs-dark .mv-legend { color: #cbd5e1; }
+
+.gs-math-choices {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  flex-shrink: 0;
+}
+.gs-math-choices.n2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.gs-math-choices.n4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+.gs-math-choices .math-choice {
+  min-height: 92px;
+  background: linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%);
+  border: 3px solid #cbd5e1;
+  border-bottom: 7px solid #94a3b8;
+  border-radius: 20px;
+}
+.gs-math-choices .math-choice:nth-child(1) { border-color: #93c5fd; border-bottom-color: #2563eb; }
+.gs-math-choices .math-choice:nth-child(2) { border-color: #fcd34d; border-bottom-color: #d97706; }
+.gs-math-choices .math-choice:nth-child(3) { border-color: #86efac; border-bottom-color: #16a34a; }
+.gs-math-choices .math-choice:nth-child(4) { border-color: #d8b4fe; border-bottom-color: #9333ea; }
+
+/* Upgraded Math Visual Manipulatives Sizing */
+.gs-math-visual-arena .mv-count-btn {
+  width: 74px;
+  height: 74px;
+  font-size: 2.7rem;
+  border: 3px solid #fde68a;
+  border-bottom: 6px solid #f59e0b;
+  background: #ffffff;
+  border-radius: 20px;
+  box-shadow: 0 6px 14px rgba(15, 23, 42, 0.10);
+  transition: transform 0.14s;
+}
+.gs-math-visual-arena .mv-count-btn:hover { transform: translateY(-3px) scale(1.06); }
+.gs-math-visual-arena .mv-count-btn.counted {
+  border-color: #10b981;
+  border-bottom-color: #047857;
+  background: #ecfdf5;
+}
+
+.gs-math-visual-arena .mv-tenframe {
+  grid-template-columns: repeat(5, 64px);
+  grid-template-rows: repeat(2, 64px);
+  border: 4px solid #78350f;
+  border-radius: 14px;
+  background: #fffbeb;
+  box-shadow: 0 8px 18px rgba(120, 53, 15, 0.22);
+}
+.gs-math-visual-arena .mv-cell {
+  border: 2px solid #d97706;
+  font-size: 2.1rem;
+  background: #ffffff;
+}
+.gs-math-visual-arena .mv-cell.on {
+  background: radial-gradient(circle, #fef3c7, #fde68a);
+}
+
+.gs-math-visual-arena .mv-clock { max-width: 245px; }
+.gs-math-visual-arena .mv-svg.mv-frac-pizza { max-width: 230px; }
+.gs-math-visual-arena .mv-svg.mv-frac-bar { max-width: 380px; }
+
+/* Upgraded Pattern Train Manipulative */
+.mv-train-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+}
+.mv-train-track {
+  width: 92%;
+  height: 10px;
+  margin-top: -3px;
+  border-top: 3px solid #475569;
+  border-bottom: 3px solid #334155;
+  background: repeating-linear-gradient(90deg, #78350f 0 12px, transparent 12px 24px);
+  border-radius: 4px;
+}
+.gs-math-visual-arena .mv-car {
+  min-width: 68px;
+  height: 68px;
+  border-radius: 16px 16px 10px 10px;
+  background: linear-gradient(180deg, #eef2ff 0%, #c7d2fe 100%);
+  border: 3px solid #4f46e5;
+  border-bottom: 6px solid #312e81;
+  font-size: 2.1rem;
+  position: relative;
+  box-shadow: 0 6px 12px rgba(49, 46, 129, 0.16);
+}
+.gs-math-visual-arena .mv-car.missing {
+  background: linear-gradient(180deg, #fef9c3 0%, #fde047 100%);
+  border-color: #d97706;
+  border-style: dashed;
+}
+
+/* Upgraded Thai Baht Price Tag & Money */
+.mv-price {
+  display: inline-flex;
+  align-items: center;
+  gap: 18px;
+  background: linear-gradient(180deg, #fffbeb 0%, #fef3c7 100%);
+  border: 4px solid #f59e0b;
+  border-radius: 24px;
+  padding: 16px 28px;
+  box-shadow: 0 10px 24px rgba(180, 83, 9, 0.18);
+}
+.mv-price-em { font-size: 4.4rem; line-height: 1; filter: drop-shadow(0 5px 8px rgba(0, 0, 0, 0.14)); }
+.mv-price-tag {
+  background: linear-gradient(180deg, #fde047 0%, #facc15 100%);
+  border: 3px solid #a16207;
+  border-radius: 16px;
+  padding: 10px 20px;
+  font-size: 2rem;
+  font-weight: 900;
+  color: #422006;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  box-shadow: 0 6px 12px rgba(161, 98, 7, 0.22);
+}
+.mv-sale {
+  background: #ef4444;
+  color: #ffffff;
+  font-size: 0.9rem;
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+
+.gs-math-visual-arena .mv-coin {
+  width: 64px;
+  height: 64px;
+  font-size: 1.4rem;
+  box-shadow: inset 0 -5px 0 rgba(0, 0, 0, 0.16), 0 6px 12px rgba(0, 0, 0, 0.16);
+}
+.gs-math-visual-arena .mv-note {
+  width: 108px;
+  height: 54px;
+  font-size: 1.25rem;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 3px rgba(255, 255, 255, 0.45), 0 6px 12px rgba(0, 0, 0, 0.14);
+}
+.gs-math-visual-arena .mv-hero-em {
+  font-size: 4.6rem;
+  line-height: 1;
+  filter: drop-shadow(0 6px 10px rgba(15, 23, 42, 0.18));
+}
+
+/* Responsive Mobile Tweaks */
+@media (max-width: 720px) {
+  .game-canvas { overflow-y: auto !important; }
+  .gs-stage { padding: 10px 10px 12px; gap: 10px; }
+  .gs-wheel-layout { grid-template-columns: 1fr; }
+  .gs-wheel-svg-wrap { width: 240px; height: 240px; }
+  .gs-memory-arena { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .gs-flip-card { min-height: 108px; }
+  .gs-balloon-btn { width: 106px; height: 122px; }
+  .gs-balloon-btn .em { font-size: 2rem; }
+  .gs-dice-tray { gap: 10px; }
+  .gs-math-choices { gap: 8px; }
+}

@@ -174,8 +174,8 @@ window.BrightSpeakGameCatalog = (function () {
 
   function renderGameCard(g) {
     const isChecked = state.checkedSet.has(g.id);
-    const imgSrc = g.screenshotUrl ? `${apiBase()}/${g.screenshotUrl}` : '';
-    const quizSrc = g.screenshotQuizUrl ? `${apiBase()}/${g.screenshotQuizUrl}` : '';
+    const imgSrc = g.screenshotUrl ? `${apiBase()}/${g.screenshotUrl}?v=25` : '';
+    const quizSrc = g.screenshotQuizUrl ? `${apiBase()}/${g.screenshotQuizUrl}?v=25` : '';
     const subCls = g.subject === 'math' ? 'math' : 'english';
     const stepsPreview = (g.howToPlayTh || []).slice(0, 2).map((s, i) => `<li>${i + 1}. ${esc(s)}</li>`).join('');
 
@@ -249,7 +249,7 @@ window.BrightSpeakGameCatalog = (function () {
     const rows = games.map((g) => {
       const isChecked = state.checkedSet.has(g.id);
       const thumb = g.screenshotUrl
-        ? `<img class="gcat-tbl-thumb" src="${esc(apiBase() + '/' + g.screenshotUrl)}" alt="" loading="lazy" data-open-inspector="${esc(g.id)}" />`
+        ? `<img class="gcat-tbl-thumb" src="${esc(apiBase() + '/' + g.screenshotUrl + '?v=25')}" alt="" loading="lazy" data-open-inspector="${esc(g.id)}" />`
         : `<span class="gcat-tbl-emo">${esc(g.emoji)}</span>`;
       return `
         <tr class="${isChecked ? 'is-checked' : ''}">
@@ -487,8 +487,8 @@ window.BrightSpeakGameCatalog = (function () {
     if (titleEl) titleEl.textContent = `${g.emoji} ${g.nameTh}`;
     if (subEl) subEl.textContent = `${g.name} · ${g.subjectLabelTh} · ${g.levelRangeLabel} · รหัส: ${g.id}`;
 
-    const imgMain = g.screenshotUrl ? `${apiBase()}/${g.screenshotUrl}` : '';
-    const imgQuiz = g.screenshotQuizUrl ? `${apiBase()}/${g.screenshotQuizUrl}` : '';
+    const imgMain = g.screenshotUrl ? `${apiBase()}/${g.screenshotUrl}?v=25` : '';
+    const imgQuiz = g.screenshotQuizUrl ? `${apiBase()}/${g.screenshotQuizUrl}?v=25` : '';
 
     const skillsHtml = g.skills && g.skills.length ? `
       <div class="ginsp-section">

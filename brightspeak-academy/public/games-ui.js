@@ -1488,6 +1488,91 @@ window.BrightSpeakGames = (function () {
     return { ok: true, level: lvl, hint: q.hints[lvl - 1].th, hintEn: q.hints[lvl - 1].en, moreHints: lvl < total, board: getBoardState() };
   }
 
+  // ── GAME STUDIO v3 HELPERS: THEMED FULL-BLEED WORLDS & BESPOKE SVG PROPS ──
+  const MATH_WORLD_MAP = {
+    'math-count-garden':    { world: 'gs-world-honey',    dark: false },
+    'math-more-less':       { world: 'gs-world-lagoon',   dark: false },
+    'math-pattern-train':   { world: 'gs-world-train',    dark: false },
+    'math-shape-safari':    { world: 'gs-world-safari',   dark: false },
+    'math-ten-frame':       { world: 'gs-world-bakery',   dark: false },
+    'math-story-sums':      { world: 'gs-world-storybook',dark: false },
+    'math-block-builder':   { world: 'gs-world-space',    dark: true  },
+    'math-array-garden':    { world: 'gs-world-honey',    dark: false },
+    'math-pizza-fractions': { world: 'gs-world-pizza',    dark: false },
+    'math-clock':           { world: 'gs-world-space',    dark: true  },
+    'math-baht-shop':       { world: 'gs-world-shop',     dark: false },
+    'math-measure-lab':     { world: 'gs-world-shop',     dark: false },
+    'math-graph-detective': { world: 'gs-world-detective',dark: false },
+    'math-rocket-sprint':   { world: 'gs-world-space',    dark: true  }
+  };
+
+  function createStage(worldCls, extraCls = '', dark = false) {
+    const el = document.createElement('div');
+    el.className = `gs-stage ${worldCls}${dark ? ' gs-dark' : ''}${extraCls ? ` ${extraCls}` : ''}`;
+    return el;
+  }
+
+  const BALLOON_STRING_SVG = `<svg class="gs-balloon-string" viewBox="0 0 24 38" aria-hidden="true"><path d="M12 0 Q18 10 10 19 T14 38" fill="none" stroke="rgba(71,85,105,0.75)" stroke-width="2.4" stroke-linecap="round"/></svg>`;
+
+  const TRAIN_ENGINE_SVG = `<svg width="78" height="62" viewBox="0 0 78 62" aria-hidden="true" style="flex-shrink:0;filter:drop-shadow(0 5px 8px rgba(15,23,42,.22))">
+    <rect x="6" y="10" width="12" height="16" rx="3" fill="#475569" stroke="#1e293b" stroke-width="2"/>
+    <ellipse cx="12" cy="7" rx="8" ry="4" fill="#e2e8f0"/>
+    <rect x="10" y="22" width="38" height="24" rx="7" fill="#ef4444" stroke="#991b1b" stroke-width="2.5"/>
+    <rect x="42" y="10" width="28" height="36" rx="6" fill="#f59e0b" stroke="#92400e" stroke-width="2.5"/>
+    <rect x="48" y="16" width="16" height="13" rx="3" fill="#bae6fd" stroke="#0369a1" stroke-width="2"/>
+    <rect x="38" y="6" width="36" height="6" rx="3" fill="#b91c1c"/>
+    <polygon points="4,46 12,34 12,46" fill="#64748b"/>
+    <circle cx="22" cy="49" r="9" fill="#1e293b" stroke="#fbbf24" stroke-width="3"/>
+    <circle cx="54" cy="49" r="10" fill="#1e293b" stroke="#fbbf24" stroke-width="3"/>
+  </svg>`;
+
+  function buildWheelSvg(missions) {
+    let items = (missions && missions.length ? missions : [
+      { emoji: '🦁', label: 'Roar!' }, { emoji: '💃', label: 'Dance!' },
+      { emoji: '🎤', label: 'Sing!' }, { emoji: '👏', label: 'Clap!' },
+      { emoji: '🚀', label: 'Jump!' }, { emoji: '🌟', label: 'Wave!' }
+    ]).slice(0, 8);
+    if (items.length <= 3) items = items.concat(items);
+    const n = items.length;
+    const colors = ['#f59e0b', '#3b82f6', '#10b981', '#ec4899', '#6366f1', '#ef4444', '#14b8a6', '#f97316'];
+    const cx = 160; const cy = 160; const r = 148;
+    let wedges = '';
+    for (let i = 0; i < n; i += 1) {
+      const a0 = (i / n) * 2 * Math.PI - Math.PI / 2;
+      const a1 = ((i + 1) / n) * 2 * Math.PI - Math.PI / 2;
+      const mid = (a0 + a1) / 2;
+      const large = a1 - a0 > Math.PI ? 1 : 0;
+      const x0 = (cx + r * Math.cos(a0)).toFixed(1);
+      const y0 = (cy + r * Math.sin(a0)).toFixed(1);
+      const x1 = (cx + r * Math.cos(a1)).toFixed(1);
+      const y1 = (cy + r * Math.sin(a1)).toFixed(1);
+      wedges += `<path d="M${cx} ${cy} L${x0} ${y0} A${r} ${r} 0 ${large} 1 ${x1} ${y1} Z" fill="${colors[i % colors.length]}" stroke="#ffffff" stroke-width="3"/>`;
+      const ex = (cx + r * 0.68 * Math.cos(mid)).toFixed(1);
+      const ey = (cy + r * 0.68 * Math.sin(mid) + 8).toFixed(1);
+      wedges += `<text x="${ex}" y="${ey}" text-anchor="middle" font-size="28">${escHtml(items[i].emoji || '✨')}</text>`;
+      const pegX = (cx + (r - 6) * Math.cos(a0)).toFixed(1);
+      const pegY = (cy + (r - 6) * Math.sin(a0)).toFixed(1);
+      wedges += `<circle cx="${pegX}" cy="${pegY}" r="5" fill="#fef08a" stroke="#92400e" stroke-width="2"/>`;
+    }
+    return `<svg viewBox="0 0 320 320" width="100%" height="100%" aria-hidden="true">
+      ${wedges}
+      <circle cx="${cx}" cy="${cy}" r="34" fill="#fffbeb" stroke="#f59e0b" stroke-width="6"/>
+      <text x="${cx}" y="${cy + 11}" text-anchor="middle" font-size="28">🎡</text>
+    </svg>`;
+  }
+
+  const GIFT_PALETTE = [
+    'linear-gradient(145deg, #ef4444, #b91c1c)',
+    'linear-gradient(145deg, #3b82f6, #1d4ed8)',
+    'linear-gradient(145deg, #10b981, #047857)',
+    'linear-gradient(145deg, #8b5cf6, #5b21b6)',
+    'linear-gradient(145deg, #f97316, #c2410c)',
+    'linear-gradient(145deg, #ec4899, #be185d)',
+    'linear-gradient(145deg, #06b6d4, #0e7490)',
+    'linear-gradient(145deg, #6366f1, #3730a3)',
+    'linear-gradient(145deg, #eab308, #a16207)'
+  ];
+
   function renderMathBoard(container, gameDef, payload) {
     const MV = window.BrightSpeakMathVisuals;
     const q = getActiveQuizItem();
@@ -1503,12 +1588,12 @@ window.BrightSpeakGames = (function () {
     state.currentSnapshot.currentTarget = { word: q.answerLabel, clue: promptTxt };
     setPrompt(`${gameDef.emoji} ข้อ ${cur}/${tot}: ${promptTxt}`);
 
-    const wrap = document.createElement('div');
-    wrap.className = 'stack gap-md math-board';
+    const theme = MATH_WORLD_MAP[gameDef.id] || { world: 'gs-world-honey', dark: false };
+    const wrap = createStage(theme.world, 'gs-math-stage', theme.dark);
     wrap.appendChild(buildPhaseBar({ leftText: `${gameDef.emoji} ${escHtml(payload.levelCode || '')} · ข้อ ${cur}/${tot}`, pct: (session.quizIndex / tot) * 100 }));
 
     const card = document.createElement('div');
-    card.className = 'card math-question';
+    card.className = 'gs-math-qcard';
     card.innerHTML = `
       <div class="math-q-text">${escHtml(promptTxt)}</div>
       ${lang === 'bilingual' && q.prompt.en ? `<div class="math-q-sub">${escHtml(q.prompt.en)}</div>` : ''}
@@ -1516,11 +1601,10 @@ window.BrightSpeakGames = (function () {
     `;
     wrap.appendChild(card);
 
+    const vis = document.createElement('div');
+    vis.className = 'gs-math-visual-arena';
     if (q.visual) {
-      const vis = document.createElement('div');
-      vis.className = 'math-visual';
-      vis.innerHTML = MV.render(q.visual);
-      // Counting aid: each tap numbers the next object (does not answer the question)
+      vis.innerHTML = MV.render(q.visual, { gameId: gameDef.id });
       const counted = ex.counted[q.id] || (ex.counted[q.id] = []);
       vis.querySelectorAll('.mv-count-btn').forEach((b) => {
         const idx = Number(b.dataset.countIdx);
@@ -1534,8 +1618,11 @@ window.BrightSpeakGames = (function () {
           playSfx('tap');
         };
       });
-      wrap.appendChild(vis);
+    } else {
+      // Visual hero medallion for mental-math sprint questions so center arena stays rich!
+      vis.innerHTML = `<div class="mv-hero-em">${escHtml(gameDef.emoji || '🚀')}</div><div class="mv-legend" style="font-size:1rem;font-weight:800">คิดให้ไว แล้วแตะคำตอบที่ถูกต้องด้านล่างเลย!</div>`;
     }
+    wrap.appendChild(vis);
 
     if (hintsShown > 0) {
       const hint = q.hints[Math.min(hintsShown, q.hints.length) - 1];
@@ -1546,7 +1633,7 @@ window.BrightSpeakGames = (function () {
     }
 
     const grid = document.createElement('div');
-    grid.className = `math-choices n${q.choices.length}`;
+    grid.className = `gs-math-choices math-choices n${q.choices.length}`;
     q.choices.forEach((c) => {
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -1656,9 +1743,7 @@ window.BrightSpeakGames = (function () {
         clue: isLearn ? `Learn & repeat once: ${target.word} (${target.th || ''})` : target.clue1
       };
 
-      const wrap = document.createElement('div');
-      wrap.className = 'stack gap-sm';
-      wrap.style.height = '100%';
+      const wrap = createStage('gs-world-safari', 'gs-safari');
 
       if (isLearn) {
         const doneN = session.taughtWords.size;
@@ -1695,7 +1780,7 @@ window.BrightSpeakGames = (function () {
       }
 
       const stage = document.createElement('div');
-      stage.className = `safari-stage safari-grid-stage ${isLearn ? 'learn-mode' : 'quiz-mode'}`;
+      stage.className = `gs-card-grid ${items.length <= 4 ? 'gs-cols-2' : 'gs-cols-3'} ${isLearn ? 'learn-mode' : 'quiz-mode'}`;
       items.forEach((it) => {
         const wKey = it.word.toLowerCase();
         const isTaught = session.taughtWords.has(wKey);
@@ -1789,8 +1874,7 @@ window.BrightSpeakGames = (function () {
         clue: isLearn ? `Learn food once: ${target.word} (${target.th || ''})` : target.phrase
       };
 
-      const wrap = document.createElement('div');
-      wrap.className = 'bobo-stage';
+      const wrap = createStage('gs-world-bakery', 'gs-bakery');
 
       if (isLearn) {
         const doneN = session.taughtWords.size;
@@ -1937,8 +2021,7 @@ window.BrightSpeakGames = (function () {
         clue: isLearn ? `Learn item: ${targetToy.word}` : `Put the ${targetToy.word} ${targetZone.label}`
       };
 
-      const wrap = document.createElement('div');
-      wrap.className = 'room-stage';
+      const wrap = createStage('gs-world-treehouse', 'gs-room');
       if (isLearn) {
         const doneN = session.taughtWords.size;
         const totN = session.learnQueue.length;
@@ -2050,25 +2133,34 @@ window.BrightSpeakGames = (function () {
       setPrompt(reveal
         ? `🎡 ภารกิจ (${curQ}/${totQ}): ${reveal.label} — ทำกับคุณครูเลย!`
         : `🎡 หมุนวงล้อ (${curQ}/${totQ}): แตะ SPIN แล้วทำภารกิจกับคุณครู!`);
-      const wrap = document.createElement('div');
-      wrap.className = 'wheel-stage';
+      const wrap = createStage('gs-world-carnival');
       wrap.appendChild(buildPhaseBar({ leftText: `🎡 วงล้อภารกิจ (รอบที่ ${curQ}/${totQ})`, pct: (session.quizIndex / totQ) * 100 }));
+      const layout = document.createElement('div');
+      layout.className = 'gs-wheel-layout';
+      const mount = document.createElement('div');
+      mount.className = 'gs-wheel-mount';
+      const pointer = document.createElement('div');
+      pointer.className = 'gs-wheel-pointer';
       const disc = document.createElement('div');
-      disc.className = 'wheel-disc';
+      disc.className = 'gs-wheel-svg-wrap';
       disc.style.transform = `rotate(${state.wheelAngle}deg)`;
-      disc.innerHTML = '<div class="wheel-center">🎡</div>';
-      const banner = document.createElement('div');
-      banner.className = 'mission-banner';
+      disc.innerHTML = buildWheelSvg(missions);
+      mount.append(pointer, disc);
+
+      const panel = document.createElement('div');
+      panel.className = 'gs-wheel-panel';
       if (reveal) {
-        banner.innerHTML = `<div style="font-size:2rem">${reveal.emoji}</div><div>${reveal.label}</div>`;
-        wrap.append(disc, banner, buildContinueButton('✅ ทำภารกิจแล้ว · หมุนต่อ →'));
+        panel.innerHTML = `<div class="gs-wheel-mission-em">${reveal.emoji}</div><div class="gs-wheel-mission-txt">${escHtml(reveal.label)}</div>`;
+        panel.appendChild(buildContinueButton('✅ ทำภารกิจแล้ว · หมุนต่อ →'));
+        layout.append(mount, panel);
+        wrap.appendChild(layout);
         container.appendChild(wrap);
         return;
       }
-      banner.textContent = '✨ แตะปุ่ม SPIN เพื่อสุ่มภารกิจพูดภาษาอังกฤษ!';
+      panel.innerHTML = '<div class="gs-wheel-mission-em">🎪</div><div class="gs-wheel-mission-txt">แตะปุ่มหมุนวงล้อ เพื่อสุ่มภารกิจพูดภาษาอังกฤษสนุกๆ!</div>';
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'btn btn-gold btn-lg';
+      btn.className = 'gs-big-btn';
       btn.textContent = '🎡 SPIN THE WHEEL!';
       btn.onclick = () => {
         if (btn.disabled) return;
@@ -2090,7 +2182,9 @@ window.BrightSpeakGames = (function () {
           });
         }, 1050);
       };
-      wrap.append(disc, banner, btn);
+      panel.appendChild(btn);
+      layout.append(mount, panel);
+      wrap.appendChild(layout);
       container.appendChild(wrap);
       return;
     }
@@ -2107,26 +2201,28 @@ window.BrightSpeakGames = (function () {
         ? { word: reveal.label, clue: `Outcome shown: ${reveal.outcome}` }
         : { word: ch.prompt, clue: ch.scene };
       setPrompt(`📖 นิทานเลือกทาง (${curQ}/${totQ}): ${ch.prompt}`);
-      const wrap = document.createElement('div');
-      wrap.className = 'stack gap-md';
+      const wrap = createStage('gs-world-storybook');
       wrap.appendChild(buildPhaseBar({ leftText: `📖 นิทานผจญภัย (ตอนที่ ${curQ}/${totQ})`, pct: (session.quizIndex / totQ) * 100 }));
       const box = document.createElement('div');
-      box.className = 'card';
+      box.className = 'gs-banner';
       if (reveal) {
-        box.innerHTML = `<div style="font-size:1.2rem;font-weight:700;color:#047857">${reveal.emoji} ${reveal.outcome}</div><div class="muted mt-xs">เล่าให้คุณครูฟังหน่อย ว่าเกิดอะไรขึ้น?</div>`;
-        wrap.append(box, buildContinueButton(curQ >= totQ ? '📖 จบนิทาน →' : '📖 ไปตอนต่อไป →'));
+        box.innerHTML = `<div style="font-size:1.35rem;font-weight:900;color:#047857">${reveal.emoji} ${reveal.outcome}</div><div class="muted mt-xs">เล่าให้คุณครูฟังหน่อย ว่าเกิดอะไรขึ้น?</div>`;
+        const arena = document.createElement('div');
+        arena.className = 'gs-arena-center';
+        arena.append(box, buildContinueButton(curQ >= totQ ? '📖 จบนิทาน →' : '📖 ไปตอนต่อไป →'));
+        wrap.appendChild(arena);
         container.appendChild(wrap);
         return;
       }
-      box.innerHTML = `<div style="font-size:1.15rem;font-weight:700;color:#1e1b4b">📖 ${ch.scene}</div><div class="muted mt-xs">${ch.prompt}</div>`;
+      box.innerHTML = `<div style="font-size:1.25rem;font-weight:900;color:#1e1b4b">📖 ${ch.scene}</div><div style="color:#475569;margin-top:4px;font-size:.98rem">${ch.prompt}</div>`;
       const grid = document.createElement('div');
-      grid.className = 'choice-grid';
+      grid.className = `gs-card-grid ${ch.choices.length === 2 ? 'gs-cols-2' : 'gs-cols-3'}`;
       ch.choices.forEach((c) => {
         const card = document.createElement('button');
         card.type = 'button';
         card.className = 'choice-card';
         card.dataset.word = c.label;
-        card.innerHTML = `<span class="em">${c.emoji}</span><div>${c.label}</div>`;
+        card.innerHTML = `<span class="em">${c.emoji}</span><span class="wd">${c.label}</span>`;
         card.onclick = () => {
           if (getRoundReveal()) return;
           setRoundReveal({ label: c.label, emoji: c.emoji, outcome: c.outcome });
@@ -2188,8 +2284,7 @@ window.BrightSpeakGames = (function () {
       state.currentSnapshot.visibleItems = visibleBalloons.map((b) => ({ word: b.word, th: b.th || '', emoji: b.emoji }));
       state.currentSnapshot.currentTarget = { word: target.word, th: target.th || '', clue: target.clue || `Pop ${target.word}!` };
 
-      const wrap = document.createElement('div');
-      wrap.className = 'stack gap-sm';
+      const wrap = createStage('gs-world-sky-meadow');
       if (isLearn) {
         const doneN = session.taughtWords.size;
         const totN = session.learnQueue.length;
@@ -2223,19 +2318,22 @@ window.BrightSpeakGames = (function () {
       }
 
       const grid = document.createElement('div');
-      grid.className = 'balloon-stage';
-      items.forEach((b) => {
+      grid.className = 'gs-balloon-sky';
+      const defaultBalloonColors = ['#f43f5e', '#8b5cf6', '#0ea5e9', '#ec4899', '#10b981', '#f97316'];
+      items.forEach((b, bIdx) => {
         const wKey = b.word.toLowerCase();
         const isPopped = !isLearn && session.completedWords.has(wKey) && b.id !== target.id;
         const isTaught = session.taughtWords.has(wKey);
         const isActiveLearn = isLearn && target.id === b.id;
+        const holder = document.createElement('div');
+        holder.className = `gs-balloon-wrap${isPopped ? ' is-popped' : ''}`;
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = `balloon-btn${isActiveLearn ? ' teacher-circle-item' : ''}${isPopped ? ' popped' : ''}${(isLearn && isTaught) ? ' learned-card' : ''}`;
+        btn.className = `gs-balloon-btn balloon-btn${isActiveLearn ? ' teacher-circle-item' : ''}${isPopped ? ' popped' : ''}${(isLearn && isTaught) ? ' learned-card' : ''}`;
         btn.dataset.word = b.word;
         if (isPopped) btn.disabled = true;
-        btn.style.background = b.color || '#6366f1';
-        btn.innerHTML = `${isActiveLearn ? '<span class="teacher-circle-ring" aria-hidden="true"></span>' : ''}<span class="em">${b.emoji}</span><span>${b.word}</span>${(isLearn || session.showHintForCurrent) && b.th ? `<span style="display:block;font-size:.76rem;opacity:.92;margin-top:2px">${b.th}</span>` : ''}`;
+        btn.style.background = b.color || defaultBalloonColors[bIdx % defaultBalloonColors.length];
+        btn.innerHTML = `${isActiveLearn ? '<span class="teacher-circle-ring" aria-hidden="true"></span>' : ''}<span class="em">${b.emoji}</span><span class="wd">${b.word}</span>${(isLearn || session.showHintForCurrent) && b.th ? `<span class="th-pill">${b.th}</span>` : ''}`;
         btn.onclick = () => {
           if (session.roundLocked || isPopped) return;
           if (isLearn) {
@@ -2263,6 +2361,7 @@ window.BrightSpeakGames = (function () {
             session.roundLocked = true;
             session.starsInGame += 1;
             btn.classList.add('popped');
+            holder.classList.add('is-popped');
             btn.disabled = true;
             playSfx('correct');
             burstConfetti(24);
@@ -2274,7 +2373,9 @@ window.BrightSpeakGames = (function () {
           }
           emit({ gameId: gameDef.id, action: 'pop_balloon', chosen: b.word, expected: target.word, correct });
         };
-        grid.appendChild(btn);
+        holder.appendChild(btn);
+        holder.insertAdjacentHTML('beforeend', BALLOON_STRING_SVG);
+        grid.appendChild(holder);
       });
       wrap.appendChild(grid);
       container.appendChild(wrap);
@@ -2294,25 +2395,35 @@ window.BrightSpeakGames = (function () {
       state.currentSnapshot.visibleItems = puz.answer.map((w) => ({ word: w, emoji: puz.emoji }));
       state.currentSnapshot.currentTarget = { word: puz.answer.join(' '), clue: `Build the ${puz.emoji} sentence` };
       setPrompt(`🚂 ต่อประโยค (${curQ}/${totQ}): แตะคำเรียงให้เป็นประโยค ${puz.emoji}!`);
-      const wrap = document.createElement('div');
-      wrap.className = 'stack gap-md';
+      const wrap = createStage('gs-world-train');
       wrap.appendChild(buildPhaseBar({ leftText: `🚂 รถไฟต่อประโยค (ข้อ ${curQ}/${totQ})`, pct: (session.quizIndex / totQ) * 100 }));
+      const arena = document.createElement('div');
+      arena.className = 'gs-train-arena';
+      const cluePill = document.createElement('div');
+      cluePill.className = 'gs-train-clue-pill';
+      cluePill.innerHTML = `<span class="em">${puz.emoji || '🚂'}</span><span class="txt">แตะคำด้านล่าง เพื่อต่อขบวนรถไฟประโยค (${puz.answer.length} ตู้)</span>`;
+
+      const railScene = document.createElement('div');
+      railScene.className = 'gs-railway-scene';
       const track = document.createElement('div');
-      track.className = 'train-track';
-      track.innerHTML = '<span style="font-size:1.8rem">🚂</span>';
-      const bank = document.createElement('div');
-      bank.className = 'row gap-sm';
+      track.className = 'gs-railway-cars';
+      const rails = document.createElement('div');
+      rails.className = 'gs-railway-rails';
+      railScene.append(track, rails);
+
+      const dock = document.createElement('div');
+      dock.className = 'gs-dock';
       const syncBankDisabled = () => {
         const usedIds = new Set(placed.map((p) => p.id));
         bankBtns.forEach((btn, id) => { btn.disabled = usedIds.has(id); });
       };
       const redraw = () => {
         state.trainWords = placed.map((p) => p.word);
-        track.innerHTML = '<span style="font-size:1.8rem">🚂</span>';
+        track.innerHTML = TRAIN_ENGINE_SVG;
         placed.forEach((item, idx) => {
           const c = document.createElement('button');
           c.type = 'button';
-          c.className = 'train-car placed';
+          c.className = 'gs-wagon';
           c.textContent = item.word;
           c.onclick = () => {
             if (session.roundLocked) return;
@@ -2321,6 +2432,12 @@ window.BrightSpeakGames = (function () {
           };
           track.appendChild(c);
         });
+        for (let g = placed.length; g < puz.answer.length; g += 1) {
+          const gh = document.createElement('div');
+          gh.className = 'gs-wagon-ghost';
+          gh.textContent = `#${g + 1}`;
+          track.appendChild(gh);
+        }
         syncBankDisabled();
         if (placed.length === puz.answer.length) {
           const built = placed.map((p) => p.word).join(' ');
@@ -2333,9 +2450,9 @@ window.BrightSpeakGames = (function () {
             burstConfetti();
           } else {
             playSfx('try');
-            track.classList.add('shake-miss');
+            railScene.classList.add('shake-miss');
             later(() => {
-              track.classList.remove('shake-miss');
+              railScene.classList.remove('shake-miss');
               placed.length = 0;
               session.roundLocked = false;
               redraw();
@@ -2347,7 +2464,7 @@ window.BrightSpeakGames = (function () {
       bankItems.forEach((item) => {
         const b = document.createElement('button');
         b.type = 'button';
-        b.className = 'train-car';
+        b.className = 'gs-word-tile';
         b.dataset.word = item.word;
         b.textContent = item.word;
         b.onclick = () => {
@@ -2357,18 +2474,21 @@ window.BrightSpeakGames = (function () {
           redraw();
         };
         bankBtns.set(item.id, b);
-        bank.appendChild(b);
+        dock.appendChild(b);
       });
       const resetBtn = document.createElement('button');
       resetBtn.type = 'button';
       resetBtn.className = 'btn btn-ghost btn-sm';
-      resetBtn.textContent = '↺ Reset Train';
+      resetBtn.textContent = '↺ เรียงใหม่';
       resetBtn.onclick = () => {
         if (session.roundLocked) return;
         placed.length = 0;
         redraw();
       };
-      wrap.append(track, bank, resetBtn);
+      dock.appendChild(resetBtn);
+      redraw();
+      arena.append(cluePill, railScene, dock);
+      wrap.appendChild(arena);
       container.appendChild(wrap);
       return;
     }
@@ -2382,21 +2502,20 @@ window.BrightSpeakGames = (function () {
       state.currentSnapshot.visibleItems = r.options.map((o) => ({ word: o.word, emoji: o.emoji }));
       state.currentSnapshot.currentTarget = { word: r.target, clue: `Starts with sound ${r.sound}` };
       setPrompt(`🔎 นักสืบเสียงโฟนิกส์ (${curQ}/${totQ}): รูปไหนขึ้นต้นด้วยเสียง ${r.sound}?`);
-      const wrap = document.createElement('div');
-      wrap.className = 'stack gap-md center';
+      const wrap = createStage('gs-world-detective');
       wrap.appendChild(buildPhaseBar({ leftText: `🔎 โฟนิกส์ (ข้อ ${curQ}/${totQ})`, pct: (session.quizIndex / totQ) * 100 }));
       const badge = document.createElement('div');
-      badge.className = 'bobo-order';
-      badge.style.fontSize = '1.35rem';
-      badge.textContent = `🔎 Sound Clue: ${r.sound}`;
+      badge.className = 'gs-banner';
+      badge.style.fontSize = '1.4rem';
+      badge.innerHTML = `🔎 Sound Clue: <span style="color:#4f46e5">${escHtml(r.sound)}</span>`;
       const grid = document.createElement('div');
-      grid.className = 'choice-grid';
+      grid.className = 'gs-card-grid gs-cols-3';
       r.options.forEach((o) => {
         const card = document.createElement('button');
         card.type = 'button';
         card.className = 'choice-card';
         card.dataset.word = o.word;
-        card.innerHTML = `<span class="em">${o.emoji}</span><div>${o.word}</div>`;
+        card.innerHTML = `<span class="em">${o.emoji}</span><span class="wd">${o.word}</span>`;
         card.onclick = () => {
           if (session.roundLocked) return;
           const correct = o.word === r.target;
@@ -2423,21 +2542,20 @@ window.BrightSpeakGames = (function () {
       state.currentSnapshot.currentTarget = { word: sc.title, clue: sc.starter };
       state.currentSnapshot.progressNote = `Scene ${curQ}/${totQ}: child picked ${used.length}/${ROLEPLAY_PROPS_PER_SCENE} props${used.length ? ` (${used.join(', ')})` : ''}.`;
       setPrompt(`${sc.emoji} ${sc.title} (${curQ}/${totQ}) — แสดงบทบาทสมมติกับคุณครู!`);
-      const wrap = document.createElement('div');
-      wrap.className = 'stack gap-md';
+      const wrap = createStage('gs-world-theater', '', true);
       wrap.appendChild(buildPhaseBar({ leftText: `🎭 บทบาทสมมติ (ฉากที่ ${curQ}/${totQ} · เลือกแล้ว ${used.length}/${ROLEPLAY_PROPS_PER_SCENE})`, pct: ((session.quizIndex + used.length / ROLEPLAY_PROPS_PER_SCENE) / totQ) * 100 }));
       const stage = document.createElement('div');
-      stage.className = 'card';
+      stage.className = 'gs-banner';
       stage.innerHTML = `
-        <div style="font-size:1.3rem;font-weight:700">${sc.emoji} ${sc.title}</div>
-        <div class="row gap-sm mt-xs">
-          <span class="status-chip">Teacher: ${sc.teacherRole}</span>
-          <span class="status-chip completed">You: ${sc.studentRole}</span>
+        <div style="font-size:1.35rem;font-weight:900">${sc.emoji} ${sc.title}</div>
+        <div class="row center gap-sm mt-xs">
+          <span class="status-chip">👩‍🏫 Teacher: ${sc.teacherRole}</span>
+          <span class="status-chip completed">🧒 You: ${sc.studentRole}</span>
         </div>
-        <p class="mt-sm" style="font-weight:600;color:#1e1b4b">"${sc.starter}"</p>
+        <p class="mt-xs" style="font-weight:700;color:#4338ca;font-size:1.05rem">"${sc.starter}"</p>
       `;
       const grid = document.createElement('div');
-      grid.className = 'food-grid';
+      grid.className = `gs-card-grid ${sc.props.length <= 4 ? 'gs-cols-2' : 'gs-cols-3'}`;
       sc.props.forEach((prop) => {
         const btn = document.createElement('button');
         btn.type = 'button';
@@ -2446,7 +2564,7 @@ window.BrightSpeakGames = (function () {
         if (picked) btn.style.background = '#d1fae5';
         btn.disabled = picked || sceneDone;
         btn.dataset.word = prop;
-        btn.innerHTML = `<span style="font-size:1.15rem">${prop}</span><div class="muted" style="font-size:.76rem">${picked ? '✓' : 'Tap & Speak!'}</div>`;
+        btn.innerHTML = `<span class="wd" style="font-size:1.25rem">${prop}</span><div class="th-sub">${picked ? '✓ เลือกแล้ว' : '🎭 แตะแล้วพูดเลย!'}</div>`;
         btn.onclick = () => {
           if (btn.disabled) return;
           const nextUsed = used.concat(prop);
@@ -2479,20 +2597,19 @@ window.BrightSpeakGames = (function () {
       state.currentSnapshot.visibleItems = q.options.map((o) => ({ word: o.word, emoji: o.emoji }));
       state.currentSnapshot.currentTarget = { word: q.answer, clue: q.q };
       setPrompt(`👑 บอสควิซ (${curQ}/${totQ}): ${q.q}`);
-      const wrap = document.createElement('div');
-      wrap.className = 'stack gap-md';
+      const wrap = createStage('gs-world-treasure');
       wrap.appendChild(buildPhaseBar({ leftText: `👑 บอสชิงมงกุฎ (ข้อ ${curQ}/${totQ})`, pct: (session.quizIndex / totQ) * 100 }));
       const qCard = document.createElement('div');
-      qCard.className = 'card quiz-hero';
-      qCard.innerHTML = `<div style="font-size:.82rem;color:#fde68a;font-weight:700">👑 GOLDEN CROWN SHOWDOWN</div><div style="font-size:1.2rem;font-weight:700;margin-top:6px">${q.q}</div>`;
+      qCard.className = 'gs-banner-dark';
+      qCard.innerHTML = `<div style="font-size:.82rem;color:#fde047;font-weight:900;letter-spacing:.08em">👑 GOLDEN CROWN SHOWDOWN</div><div style="font-size:1.35rem;font-weight:900;margin-top:6px">${q.q}</div>`;
       const grid = document.createElement('div');
-      grid.className = 'choice-grid';
+      grid.className = 'gs-card-grid gs-cols-3';
       q.options.forEach((o) => {
         const card = document.createElement('button');
         card.type = 'button';
         card.className = 'choice-card';
         card.dataset.word = o.word;
-        card.innerHTML = `<span class="em">${o.emoji}</span><div>${o.word}</div>`;
+        card.innerHTML = `<span class="em">${o.emoji}</span><span class="wd">${o.word}</span>`;
         card.onclick = () => {
           if (session.roundLocked) return;
           const correct = o.word === q.answer;
@@ -2515,20 +2632,19 @@ window.BrightSpeakGames = (function () {
       state.currentSnapshot.visibleItems = r.cards.map((c) => ({ word: c.word, emoji: c.emoji }));
       state.currentSnapshot.currentTarget = { word: r.oddWord, clue: r.oddReason };
       setPrompt(`🕵️ หาตัวแปลกปลอม (${curQ}/${totQ}): อันไหนไม่เข้าพวกนะ?`);
-      const wrap = document.createElement('div');
-      wrap.className = 'stack gap-md';
+      const wrap = createStage('gs-world-detective');
       wrap.appendChild(buildPhaseBar({ leftText: `🕵️ หาตัวไม่เข้าพวก (ข้อ ${curQ}/${totQ})`, pct: (session.quizIndex / totQ) * 100 }));
       const grid = document.createElement('div');
-      grid.className = 'grid-2 gap-sm';
+      grid.className = 'gs-card-grid gs-cols-2';
       const hintBox = document.createElement('div');
-      hintBox.className = 'bobo-order';
+      hintBox.className = 'gs-banner';
       hintBox.textContent = '🔍 3 อย่างอยู่กลุ่มเดียวกัน — หา 1 ตัวที่ไม่เข้าพวกให้เจอ!';
       r.cards.forEach((c) => {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'choice-card';
         btn.dataset.word = c.word;
-        btn.innerHTML = `<span class="em">${c.emoji}</span><div style="font-weight:700">${c.word}</div>`;
+        btn.innerHTML = `<span class="em">${c.emoji}</span><span class="wd">${c.word}</span>`;
         btn.onclick = () => {
           if (session.roundLocked) return;
           const correct = c.word === r.oddWord;
@@ -2569,16 +2685,14 @@ window.BrightSpeakGames = (function () {
       setPrompt(phase === 'guess'
         ? '🎩 บอกหรือแตะของที่หายไป!'
         : `🎩 ถาดความจำ (${curQ}/${totQ}): จำของทั้ง ${items.length} อย่างใน ${sec} วินาที!`);
-      const wrap = document.createElement('div');
-      wrap.className = 'stack gap-md';
+      const wrap = createStage('gs-world-card-table', '', true);
       wrap.appendChild(buildPhaseBar({ leftText: `🎩 ถาดความจำวิเศษ (ข้อ ${curQ}/${totQ})`, pct: (session.quizIndex / totQ) * 100 }));
       const banner = document.createElement('div');
-      banner.className = 'bobo-order';
+      banner.className = 'gs-banner';
       const tray = document.createElement('div');
-      tray.className = 'food-grid';
+      tray.className = `gs-card-grid ${items.length <= 4 ? 'gs-cols-2' : 'gs-cols-3'}`;
       const guessArea = document.createElement('div');
-      guessArea.className = 'row gap-xs hidden';
-      guessArea.style.flexWrap = 'wrap';
+      guessArea.className = 'gs-dock hidden';
 
       const drawTray = () => {
         tray.innerHTML = '';
@@ -2671,14 +2785,13 @@ window.BrightSpeakGames = (function () {
       state.currentSnapshot.visibleItems = cards.map((c) => ({ word: c.word, emoji: c.emoji }));
       state.currentSnapshot.currentTarget = { word: secret.word, clue: `Category ${secret.category}, starts with ${secret.phonics}` };
       setPrompt(`❓ ทายซิใครเอ่ย (${curQ}/${totQ}): แตะการ์ดลับตามคำใบ้!`);
-      const wrap = document.createElement('div');
-      wrap.className = 'stack gap-sm';
+      const wrap = createStage('gs-world-detective');
       wrap.appendChild(buildPhaseBar({ leftText: `❓ ปริศนาทายตัวลับ (ข้อ ${curQ}/${totQ})`, pct: (session.quizIndex / totQ) * 100 }));
       const clueLog = document.createElement('div');
-      clueLog.className = 'bobo-order';
+      clueLog.className = 'gs-banner';
       clueLog.textContent = `🕵️ คำใบ้ลับ: กลุ่ม "${secret.category.replace('_', ' ')}" · ขึ้นต้นเสียง ${secret.phonics}`;
       const grid = document.createElement('div');
-      grid.className = 'bingo-grid';
+      grid.className = 'gs-card-grid gs-cols-3';
       cards.forEach((c) => {
         const btn = document.createElement('button');
         btn.type = 'button';
@@ -2721,28 +2834,38 @@ window.BrightSpeakGames = (function () {
       state.currentSnapshot.currentTarget = { word: 'Match all pairs', clue: 'Flip 2 cards to match a picture with its English word' };
       state.currentSnapshot.progressNote = `Memory match: ${matchedWords.length}/${items.length} pairs matched${matchedWords.length ? ` (${matchedWords.join(', ')})` : ''}. Still face-down: ${leftWords.join(', ') || 'none'}. The game ends ONLY when every pair is matched.`;
       setPrompt(`🃏 เปิดไพ่ทีละ 2 ใบ จับคู่รูปกับคำศัพท์ให้ครบ ${items.length} คู่!`);
-      const wrap = document.createElement('div');
-      wrap.className = 'stack gap-sm';
+      const wrap = createStage('gs-world-card-table', '', true);
       wrap.appendChild(buildPhaseBar({ leftText: `🃏 จับคู่การ์ด (${matchedWords.length}/${items.length} คู่)`, pct: (matchedWords.length / items.length) * 100 }));
       const grid = document.createElement('div');
-      grid.className = 'memory-grid';
-      const cardFace = (cd) => (cd.kind === 'pic'
-        ? `<span style="font-size:2rem">${cd.display}</span>`
-        : `<span style="font-weight:800;font-size:.95rem">${cd.display}</span>`);
+      grid.className = 'gs-memory-arena';
+      const cardFrontHtml = (cd) => (cd.kind === 'pic'
+        ? `<span class="gs-flip-pic">${cd.display}</span><span class="gs-flip-kind">🖼️ PICTURE</span>`
+        : `<span class="gs-flip-word">${escHtml(cd.display)}</span><span class="gs-flip-kind">🔤 WORD</span>`);
       const btns = [];
       ms.openIdx = [];
       ms.deck.forEach((cardData, idx) => {
         const btn = document.createElement('button');
         btn.type = 'button';
         const isMatched = ms.matchedPairs.has(cardData.pairId);
-        btn.className = `memory-card${isMatched ? ' matched open' : ''}`;
+        btn.className = `gs-flip-card flip-card${isMatched ? ' matched open' : ''}`;
         btn.dataset.word = cardData.word;
-        btn.innerHTML = isMatched ? cardFace(cardData) : '<span>❓</span>';
+        btn.innerHTML = `
+          <div class="gs-flip-inner">
+            <div class="gs-flip-face gs-flip-back">
+              <span class="gs-card-corner tl">✦</span>
+              <div class="gs-card-emblem">✨</div>
+              <span class="gs-card-corner br">✦</span>
+            </div>
+            <div class="gs-flip-face gs-flip-front">
+              ${cardFrontHtml(cardData)}
+            </div>
+          </div>
+        `;
         if (isMatched) btn.disabled = true;
         btn.onclick = () => {
           if (btn.disabled || btn.classList.contains('open') || ms.openIdx.length >= 2) return;
           btn.classList.add('open');
-          btn.innerHTML = cardFace(cardData);
+          playSfx('tap');
           ms.openIdx.push(idx);
           if (ms.openIdx.length < 2) return;
           const [ia, ib] = ms.openIdx;
@@ -2767,7 +2890,7 @@ window.BrightSpeakGames = (function () {
             later(() => {
               [ia, ib].forEach((k) => {
                 const el = btns[k];
-                if (el && !el.disabled) { el.classList.remove('open'); el.innerHTML = '<span>❓</span>'; }
+                if (el && !el.disabled) el.classList.remove('open');
               });
               ms.openIdx = [];
             }, 900);
@@ -2776,7 +2899,10 @@ window.BrightSpeakGames = (function () {
         btns.push(btn);
         grid.appendChild(btn);
       });
-      wrap.append(grid);
+      const footer = document.createElement('div');
+      footer.className = 'gs-memory-footer';
+      footer.innerHTML = `✨ พลิกไพ่จับคู่รูปภาพกับคำศัพท์ · จับคู่ได้แล้ว <b>${matchedWords.length} / ${items.length}</b> คู่`;
+      wrap.append(grid, footer);
       container.appendChild(wrap);
       return;
     }
@@ -2791,22 +2917,19 @@ window.BrightSpeakGames = (function () {
       state.currentSnapshot.visibleItems = bins.map((b) => ({ word: b.label, emoji: '📦' }));
       state.currentSnapshot.currentTarget = { word: item.word, clue: `Sort "${item.word}" into the right bin` };
       setPrompt(`🏭 แยกหมวดหมู่ (${curQ}/${totQ}): "${item.word}" อยู่ถังไหนเอ่ย?`);
-      const wrap = document.createElement('div');
-      wrap.className = 'stack gap-md center';
+      const wrap = createStage('gs-world-shop');
       wrap.appendChild(buildPhaseBar({ leftText: `🏭 โรงงานแยกหมวดหมู่ (ข้อ ${curQ}/${totQ})`, pct: (session.quizIndex / totQ) * 100 }));
       const conveyor = document.createElement('div');
-      conveyor.className = 'card quiz-hero';
-      conveyor.style.textAlign = 'center';
-      conveyor.innerHTML = `<div style="font-size:3.2rem">${item.emoji}</div><div style="font-size:1.35rem;font-weight:800">${item.word}</div>`;
+      conveyor.className = 'gs-conveyor-stage';
+      conveyor.innerHTML = `<div style="font-size:4.2rem;line-height:1">${item.emoji}</div><div style="font-size:1.5rem;font-weight:900;margin-top:4px">${item.word}</div><div class="gs-conveyor-belt"></div>`;
       const binRow = document.createElement('div');
-      binRow.className = 'grid-2 gap-md';
-      bins.forEach((b) => {
+      binRow.className = 'gs-card-grid gs-cols-2';
+      bins.forEach((b, idx) => {
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = 'choice-card';
+        btn.className = `gs-crate-btn gs-crate-${idx % 2}`;
         btn.dataset.word = b.label;
-        btn.style.padding = '22px';
-        btn.innerHTML = `<div style="font-size:1.35rem;font-weight:800">${b.label}</div><div class="muted text-sm">แตะเพื่อใส่ถังนี้!</div>`;
+        btn.innerHTML = `<span style="font-size:2.4rem">📦</span><div style="font-size:1.5rem;font-weight:900">${b.label}</div><div style="font-size:.9rem;opacity:.92">แตะเพื่อใส่ลังนี้!</div>`;
         btn.onclick = () => {
           if (session.roundLocked) return;
           const correct = item.bin === b.id;
@@ -2835,11 +2958,15 @@ window.BrightSpeakGames = (function () {
       ];
       state.currentSnapshot.currentTarget = { word: cur.join('').toUpperCase(), clue: 'Blend the 3 sounds: REAL or SILLY word?' };
       setPrompt(`🎰 สล็อตผสมเสียง (${curQ}/${totQ}): อ่านออกเสียงแล้วทายว่าคำจริงหรือคำมอนสเตอร์!`);
-      const wrap = document.createElement('div');
-      wrap.className = 'stack gap-md center';
+      const wrap = createStage('gs-world-carnival');
       wrap.appendChild(buildPhaseBar({ leftText: `🎰 ผสมเสียงโฟนิกส์ (ข้อ ${curQ}/${totQ})`, pct: (session.quizIndex / totQ) * 100 }));
+      const arena = document.createElement('div');
+      arena.className = 'gs-arena-center';
+      const cabinet = document.createElement('div');
+      cabinet.className = 'gs-slot-cabinet';
+      cabinet.innerHTML = '<div class="gs-slot-marquee">✨ PHONICS WORD MACHINE ✨</div>';
       const reels = document.createElement('div');
-      reels.className = 'row center gap-sm';
+      reels.className = 'gs-slot-window';
       const drawReels = () => {
         reels.innerHTML = cur.map((ch) => `<div class="phonics-reel">${ch.toUpperCase()}</div>`).join('');
         state.currentSnapshot.currentTarget = { word: cur.join('').toUpperCase(), clue: 'Real English word or Silly Monster word?' };
@@ -2847,7 +2974,7 @@ window.BrightSpeakGames = (function () {
       drawReels();
       const spinBtn = document.createElement('button');
       spinBtn.type = 'button';
-      spinBtn.className = 'btn btn-gold btn-lg';
+      spinBtn.className = 'gs-big-btn';
       spinBtn.textContent = '🎰 SPIN PHONICS REELS!';
       spinBtn.onclick = () => {
         if (session.roundLocked) return;
@@ -2859,15 +2986,16 @@ window.BrightSpeakGames = (function () {
         playSfx('shuffle');
         drawReels();
       };
+      cabinet.append(reels, spinBtn);
       const judgeRow = document.createElement('div');
-      judgeRow.className = 'row center gap-sm';
+      judgeRow.className = 'gs-judge-grid';
       const btnReal = document.createElement('button');
       btnReal.type = 'button';
-      btnReal.className = 'btn btn-primary';
+      btnReal.className = 'gs-paddle-btn gs-paddle-green';
       btnReal.textContent = '✅ REAL English Word!';
       const btnSilly = document.createElement('button');
       btnSilly.type = 'button';
-      btnSilly.className = 'btn btn-secondary';
+      btnSilly.className = 'gs-paddle-btn gs-paddle-purple';
       btnSilly.textContent = '👾 SILLY Monster Word!';
       const judge = (pickedReal) => {
         if (session.roundLocked) return;
@@ -2887,7 +3015,8 @@ window.BrightSpeakGames = (function () {
       btnReal.onclick = () => judge(true);
       btnSilly.onclick = () => judge(false);
       judgeRow.append(btnReal, btnSilly);
-      wrap.append(reels, spinBtn, judgeRow);
+      arena.append(cabinet, judgeRow);
+      wrap.appendChild(arena);
       container.appendChild(wrap);
       return;
     }
@@ -2901,25 +3030,29 @@ window.BrightSpeakGames = (function () {
       state.currentSnapshot.visibleItems = [{ word: 'DO IT NOW!', emoji: '⚡' }, { word: 'TRICK! FREEZE!', emoji: '🧊' }];
       state.currentSnapshot.currentTarget = { word: r.command, clue: r.isTeacherSays ? 'Teacher says -> Do it!' : 'No Teacher says -> Freeze!' };
       setPrompt(`🕺 Teacher Says (${curQ}/${totQ}): ทำตามเฉพาะตอนมีคำว่า "Teacher says..."!`);
-      const wrap = document.createElement('div');
-      wrap.className = 'stack gap-md center';
+      const wrap = createStage('gs-world-theater', '', true);
       wrap.appendChild(buildPhaseBar({ leftText: `🕺 Teacher Says! (ข้อ ${curQ}/${totQ})`, pct: (session.quizIndex / totQ) * 100 }));
       const card = document.createElement('div');
-      card.className = 'card quiz-hero';
-      card.style.textAlign = 'center';
-      card.innerHTML = `<div style="font-size:3rem">${r.emoji}</div><div style="font-size:1.35rem;font-weight:800;margin-top:6px">"${r.command}"</div>`;
+      card.className = 'gs-banner-dark';
+      card.innerHTML = `<div style="font-size:3.8rem;line-height:1">${r.emoji}</div><div style="font-size:1.5rem;font-weight:900;margin-top:6px">"${r.command}"</div>`;
       const row = document.createElement('div');
-      row.className = 'grid-2 gap-md';
+      row.className = 'gs-card-grid gs-cols-2';
       const bDo = document.createElement('button');
       bDo.type = 'button';
       bDo.className = 'choice-card';
+      bDo.style.background = 'linear-gradient(180deg, #dcfce7 0%, #86efac 100%)';
+      bDo.style.borderColor = '#10b981';
+      bDo.style.borderBottomColor = '#047857';
       bDo.dataset.word = 'DO IT NOW!';
-      bDo.innerHTML = '<span class="em">⚡</span><div>DO IT NOW!</div>';
+      bDo.innerHTML = '<span class="em">⚡</span><span class="wd" style="color:#064e3b">DO IT NOW!</span>';
       const bFreeze = document.createElement('button');
       bFreeze.type = 'button';
       bFreeze.className = 'choice-card';
+      bFreeze.style.background = 'linear-gradient(180deg, #e0f2fe 0%, #7dd3fc 100%)';
+      bFreeze.style.borderColor = '#0284c7';
+      bFreeze.style.borderBottomColor = '#0369a1';
       bFreeze.dataset.word = 'TRICK! FREEZE!';
-      bFreeze.innerHTML = '<span class="em">🧊</span><div>TRICK! FREEZE!</div>';
+      bFreeze.innerHTML = '<span class="em">🧊</span><span class="wd" style="color:#0c4a6e">TRICK! FREEZE!</span>';
       bDo.onclick = () => {
         if (session.roundLocked) return;
         const correct = Boolean(r.isTeacherSays);
@@ -2949,30 +3082,32 @@ window.BrightSpeakGames = (function () {
       setPrompt(reveal
         ? `🎲 แต่งประโยคจากรูป ${reveal.rolled.map((r) => r.emoji).join(' ')} กับคุณครูเลย!`
         : `🎲 ลูกเต๋าแต่งนิทาน (${curQ}/${totQ}): ทอยลูกเต๋าแล้วแต่งประโยคสนุกๆ กับครู!`);
-      const wrap = document.createElement('div');
-      wrap.className = 'stack gap-md center';
+      const wrap = createStage('gs-world-storybook');
       wrap.appendChild(buildPhaseBar({ leftText: `🎲 ลูกเต๋านิทาน (รอบที่ ${curQ}/${totQ})`, pct: (session.quizIndex / totQ) * 100 }));
       const row = document.createElement('div');
-      row.className = 'choice-grid';
+      row.className = 'gs-dice-tray';
       const faces = reveal ? reveal.rolled : dice.map(() => ({ emoji: '🎲', word: '?' }));
       dice.forEach((d, i) => {
         const el = document.createElement('div');
         el.className = 'story-die';
-        el.innerHTML = `<div class="muted text-xs">${d.label}</div><div style="font-size:2.6rem">${faces[i].emoji}</div><div style="font-weight:800">${faces[i].word}</div>`;
+        el.innerHTML = `<div class="gs-die-tag">${d.label}</div><div class="gs-die-face">${faces[i].emoji}</div><div class="gs-die-word">${faces[i].word}</div>`;
         row.appendChild(el);
       });
       state.currentSnapshot.visibleItems = reveal ? reveal.rolled.map((r) => ({ word: r.word, emoji: r.emoji })) : [];
       state.currentSnapshot.currentTarget = reveal
         ? { word: reveal.rolled.map((r) => r.word).join(' + '), clue: 'Make ONE tiny funny sentence with these!' }
         : { word: 'Roll the dice', clue: 'Wait for the child to tap ROLL' };
+      const dock = document.createElement('div');
+      dock.className = 'gs-dock';
       if (reveal) {
-        wrap.append(row, buildContinueButton(curQ >= totQ ? '🎲 แต่งเสร็จแล้ว →' : '🎲 แต่งเสร็จแล้ว · ทอยต่อ →'));
+        dock.appendChild(buildContinueButton(curQ >= totQ ? '🎲 แต่งเสร็จแล้ว →' : '🎲 แต่งเสร็จแล้ว · ทอยต่อ →'));
+        wrap.append(row, dock);
         container.appendChild(wrap);
         return;
       }
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'btn btn-gold btn-lg';
+      btn.className = 'gs-big-btn';
       btn.textContent = '🎲 ROLL ALL 3 DICE!';
       btn.onclick = () => {
         if (getRoundReveal()) return;
@@ -2987,7 +3122,8 @@ window.BrightSpeakGames = (function () {
           teacherCueText: `The child rolled: ${combo}. Help them make ONE tiny funny sentence with these pictures (model it first). When they have said it, call board_mark_spoken_correct() for the next roll.`
         });
       };
-      wrap.append(row, btn);
+      dock.appendChild(btn);
+      wrap.append(row, dock);
       container.appendChild(wrap);
       return;
     }
@@ -3001,15 +3137,17 @@ window.BrightSpeakGames = (function () {
       if (!cur) { enterCompletedPhase(true); return; }
       state.currentSnapshot.visibleItems = cells.map((c) => ({ word: c.word, emoji: c.emoji }));
       state.currentSnapshot.currentTarget = { word: cur.word, clue: cur.clue };
-      const wrap = document.createElement('div');
-      wrap.className = 'stack gap-sm';
+      const wrap = createStage('gs-world-card-table', '', true);
       wrap.appendChild(buildPhaseBar({ leftText: `🎯 บิงโกภาษาอังกฤษ (ปั๊มแล้ว ${stamped.size} ช่อง · เรียง 3 ช่องชนะ!)`, pct: Math.min(100, (stamped.size / 3) * 100) }));
       const clueBar = document.createElement('div');
-      clueBar.className = 'bobo-order';
+      clueBar.className = 'gs-banner';
       clueBar.textContent = `🎯 BINGO CLUE: ${cur.clue}`;
       setPrompt(cur.clue);
+      const board = document.createElement('div');
+      board.className = 'gs-bingo-board';
+      board.innerHTML = '<div class="gs-bingo-letters"><span>B</span><span>I</span><span>N</span><span>G</span><span>O</span></div>';
       const grid = document.createElement('div');
-      grid.className = 'bingo-grid';
+      grid.className = 'gs-bingo-grid';
       const wins = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
       cells.forEach((c, i) => {
         const btn = document.createElement('button');
@@ -3043,7 +3181,8 @@ window.BrightSpeakGames = (function () {
         };
         grid.appendChild(btn);
       });
-      wrap.append(clueBar, grid);
+      board.appendChild(grid);
+      wrap.append(clueBar, board);
       container.appendChild(wrap);
       return;
     }
@@ -3057,23 +3196,23 @@ window.BrightSpeakGames = (function () {
       state.currentSnapshot.visibleItems = boxes.map((b) => ({ word: b.word || `Box ${b.num}`, emoji: b.emoji }));
       state.currentSnapshot.currentTarget = { word: `Open ${goalBoxes - openedNums.size} more boxes`, clue: 'Pick any numbered mystery box!' };
       setPrompt(`🎁 กล่องปริศนา (${openedNums.size}/${goalBoxes}): เลือกเปิดกล่องสนุกๆ เลย!`);
-      const wrap = document.createElement('div');
-      wrap.className = 'stack gap-sm';
+      const wrap = createStage('gs-world-carnival');
       wrap.appendChild(buildPhaseBar({ leftText: `🎁 กล่องปริศนา (เปิดแล้ว ${openedNums.size}/${goalBoxes})`, pct: (openedNums.size / Math.max(1, goalBoxes)) * 100 }));
       const reveal = document.createElement('div');
-      reveal.className = 'bobo-order';
-      reveal.textContent = session.extraState.lastReveal || '✨ แตะเลือกกล่องปริศนาได้เลย!';
+      reveal.className = 'gs-banner';
+      reveal.textContent = session.extraState.lastReveal || '🎁 แตะเลือกกล่องของขวัญปริศนาที่อยากเปิดได้เลย!';
       const grid = document.createElement('div');
-      grid.className = 'bingo-grid';
-      boxes.forEach((bx) => {
+      grid.className = 'gs-mystery-grid';
+      boxes.forEach((bx, bIdx) => {
         const isOpen = openedNums.has(bx.num);
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = `mystery-box-btn${isOpen ? ' opened' : ''}`;
+        btn.className = `gs-gift-box mystery-box mystery-box-btn${isOpen ? ' opened' : ''}`;
+        if (!isOpen) btn.style.background = GIFT_PALETTE[bIdx % GIFT_PALETTE.length];
         btn.dataset.word = bx.word || `Box ${bx.num}`;
         btn.innerHTML = isOpen
-          ? `<span class="em">${bx.emoji}</span><span class="wd">+${bx.points} pts</span>`
-          : `<span style="font-size:1.6rem;font-weight:900">${bx.num}</span><span class="mini-tag">🎁 OPEN</span>`;
+          ? `<span class="em">${bx.emoji}</span><span class="wd">+${bx.points} pts ⭐</span>`
+          : `<span class="gs-gift-num">${bx.num}</span><span class="gs-gift-tag">🎀 OPEN</span>`;
         btn.onclick = () => {
           if (session.roundLocked || openedNums.has(bx.num)) return;
           openedNums.add(bx.num);
@@ -3109,14 +3248,21 @@ window.BrightSpeakGames = (function () {
       state.currentSnapshot.currentTarget = { word: ordered.map((o) => o.word).join(' < '), clue: payload.instruction };
       state.currentSnapshot.progressNote = `Placed ${bs.picked.length}/${ordered.length} in order so far.`;
       setPrompt(payload.instruction || '📏 แตะเรียงจาก เล็กที่สุด → ใหญ่ที่สุด!');
-      const wrap = document.createElement('div');
-      wrap.className = 'stack gap-md';
+      const wrap = createStage('gs-world-sky-meadow');
+      wrap.appendChild(buildPhaseBar({ leftText: `📏 เรียงลำดับขนาด (เรียงแล้ว ${bs.picked.length}/${ordered.length})`, pct: (bs.picked.length / Math.max(1, ordered.length)) * 100 }));
       const slots = document.createElement('div');
-      slots.className = 'train-track';
+      slots.className = 'gs-podium-row';
       const row = document.createElement('div');
-      row.className = 'choice-grid';
+      row.className = 'gs-card-grid gs-cols-3';
+      const labels = ['1 · SMALLEST', '2 · BIGGER', '3 · BIGGEST'];
       const redraw = () => {
-        slots.innerHTML = '<span style="font-weight:700">📏 Smallest → Biggest:</span> ' + bs.picked.map((p) => `<span class="train-car placed">${p.emoji} ${p.word}</span>`).join(' < ');
+        slots.innerHTML = [0, 1, 2].map((idx) => {
+          const p = bs.picked[idx];
+          return `<div class="gs-podium-step s${idx + 1}${p ? ' filled' : ''}">
+            <div style="font-size:.76rem;opacity:.85">${labels[idx] || `#${idx + 1}`}</div>
+            ${p ? `<div style="font-size:2.2rem;line-height:1">${p.emoji}</div><div>${escHtml(p.word)}</div>` : '<div style="font-size:1.4rem;opacity:.45">?</div>'}
+          </div>`;
+        }).join('');
         state.currentSnapshot.progressNote = `Placed ${bs.picked.length}/${ordered.length} in order so far.`;
       };
       const checkOrder = () => {
@@ -3167,21 +3313,22 @@ window.BrightSpeakGames = (function () {
       state.currentSnapshot.visibleItems = [{ word: card.word, emoji: card.emoji }];
       state.currentSnapshot.currentTarget = { word: card.word, clue: card.hint };
       setPrompt(`🎬 ทายท่าทาง (${curQ}/${totQ}): ทำท่าหน้ากล้องให้คุณครูทายแล้วพูดคำศัพท์!`);
-      const wrap = document.createElement('div');
-      wrap.className = 'stack gap-md center';
+      const wrap = createStage('gs-world-theater', '', true);
       wrap.appendChild(buildPhaseBar({ leftText: `🎬 ใบ้ท่าทาง (ข้อ ${curQ}/${totQ})`, pct: (session.quizIndex / totQ) * 100 }));
+      const arena = document.createElement('div');
+      arena.className = 'gs-arena-center';
       const stage = document.createElement('div');
-      stage.className = 'card quiz-hero';
-      stage.style.textAlign = 'center';
-      stage.innerHTML = `<div style="font-size:.82rem;color:#fde68a">🎬 SECRET CHARADES CARD</div><div style="font-size:4rem;margin:8px 0">${card.emoji}</div><div style="font-size:1.5rem;font-weight:900">${card.word}</div><div style="opacity:.85;margin-top:4px">${card.hint}</div>`;
+      stage.className = 'gs-clapperboard';
+      stage.innerHTML = `<div class="gs-clapper-top"></div><div class="gs-clapper-body"><div style="font-size:.82rem;color:#fde047;font-weight:900;letter-spacing:.1em">🎬 SECRET CHARADES CARD</div><div style="font-size:5rem;line-height:1;margin:8px 0">${card.emoji}</div><div style="font-size:1.8rem;font-weight:900">${card.word}</div><div style="opacity:.9;font-size:1rem;color:#e0e7ff">${card.hint}</div></div>`;
       if (getRoundReveal()) {
-        wrap.append(stage, buildContinueButton(curQ >= totQ ? '🎬 จบเกมใบ้ท่า →' : '🎬 การ์ดใบต่อไป →'));
+        arena.append(stage, buildContinueButton(curQ >= totQ ? '🎬 จบเกมใบ้ท่า →' : '🎬 การ์ดใบต่อไป →'));
+        wrap.appendChild(arena);
         container.appendChild(wrap);
         return;
       }
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'btn btn-gold btn-lg';
+      btn.className = 'gs-big-btn';
       btn.textContent = '🎭 ทำท่าเสร็จแล้ว! ให้คุณครูทายเลย!';
       btn.onclick = () => {
         if (getRoundReveal()) return;
@@ -3194,7 +3341,8 @@ window.BrightSpeakGames = (function () {
           teacherCueText: `The child just acted out a secret word on camera (the answer is "${card.word}" — do not read it out first). Make 1 playful guess based on what you saw, then reveal "${card.word}", say it together, and call board_mark_spoken_correct() for the next card.`
         });
       };
-      wrap.append(stage, btn);
+      arena.append(stage, btn);
+      wrap.appendChild(arena);
       container.appendChild(wrap);
       return;
     }
@@ -3211,20 +3359,20 @@ window.BrightSpeakGames = (function () {
       state.currentSnapshot.visibleItems = [{ word: wObj.word, emoji: wObj.emoji }];
       state.currentSnapshot.currentTarget = { word: wObj.word, clue: wObj.hint };
       setPrompt(`🐝 สะกดคำ (${curQ}/${totQ}): สะกดคำของ ${wObj.emoji}! (${wObj.hint})`);
-      const wrap = document.createElement('div');
-      wrap.className = 'stack gap-md center';
+      const wrap = createStage('gs-world-honey');
       wrap.appendChild(buildPhaseBar({ leftText: `🐝 สะกดคำศัพท์ (ข้อ ${curQ}/${totQ})`, pct: (session.quizIndex / totQ) * 100 }));
-      const pic = document.createElement('div');
-      pic.style.fontSize = '3.2rem';
-      pic.textContent = wObj.emoji;
+      const arena = document.createElement('div');
+      arena.className = 'gs-arena-center';
+      const hero = document.createElement('div');
+      hero.className = 'gs-honey-hero';
+      hero.innerHTML = `<div class="gs-honey-medallion">${wObj.emoji}</div><div class="gs-banner" style="padding:7px 18px;font-size:.95rem">💡 ${escHtml(wObj.hint || 'Spell the word!')}</div>`;
       const slotBar = document.createElement('div');
-      slotBar.className = 'row center gap-xs';
+      slotBar.className = 'gs-spell-slots';
       const tileBar = document.createElement('div');
-      tileBar.className = 'row center gap-xs';
-      tileBar.style.flexWrap = 'wrap';
+      tileBar.className = 'gs-dock';
 
       const redraw = () => {
-        slotBar.innerHTML = letters.map((_, idx) => `<div class="spell-slot">${built[idx] ? built[idx].ch : '_'}</div>`).join('');
+        slotBar.innerHTML = letters.map((_, idx) => `<div class="gs-spell-slot${built[idx] ? ' filled' : ''}">${built[idx] ? built[idx].ch : '_'}</div>`).join('');
         if (built.length === letters.length) {
           const word = built.map((b) => b.ch).join('');
           const correct = word === wObj.word;
@@ -3238,7 +3386,7 @@ window.BrightSpeakGames = (function () {
             later(() => {
               session.roundLocked = false;
               built = [];
-              tileBar.querySelectorAll('button').forEach((x) => { x.disabled = false; });
+              tileBar.querySelectorAll('button.gs-letter-tile').forEach((x) => { x.disabled = false; });
               redraw();
             }, 900);
           }
@@ -3249,9 +3397,7 @@ window.BrightSpeakGames = (function () {
       scrambled.forEach((tile) => {
         const b = document.createElement('button');
         b.type = 'button';
-        b.className = 'train-car';
-        b.style.fontSize = '1.25rem';
-        b.style.minWidth = '46px';
+        b.className = 'gs-letter-tile';
         b.textContent = tile.ch;
         b.onclick = () => {
           if (session.roundLocked || b.disabled) return;
@@ -3265,14 +3411,16 @@ window.BrightSpeakGames = (function () {
       const clearBtn = document.createElement('button');
       clearBtn.type = 'button';
       clearBtn.className = 'btn btn-ghost btn-sm';
-      clearBtn.textContent = '↺ Clear Letters';
+      clearBtn.textContent = '↺ ล้าง';
       clearBtn.onclick = () => {
         if (session.roundLocked) return;
         built = [];
-        tileBar.querySelectorAll('button').forEach((x) => { x.disabled = false; });
+        tileBar.querySelectorAll('button.gs-letter-tile').forEach((x) => { x.disabled = false; });
         redraw();
       };
-      wrap.append(pic, slotBar, tileBar, clearBtn);
+      tileBar.appendChild(clearBtn);
+      arena.append(hero, slotBar);
+      wrap.append(arena, tileBar);
       container.appendChild(wrap);
       return;
     }
@@ -3286,26 +3434,30 @@ window.BrightSpeakGames = (function () {
       state.currentSnapshot.visibleItems = [{ word: 'TRUE FACT!', emoji: '✅' }, { word: 'SILLY JOKE!', emoji: '🤪' }];
       state.currentSnapshot.currentTarget = { word: item.isTrue ? 'TRUE' : 'SILLY', clue: item.statement };
       setPrompt(`🤪 จริงหรือมั่ว (${curQ}/${totQ}): ประโยคนี้จริงหรือขำๆ?!`);
-      const wrap = document.createElement('div');
-      wrap.className = 'stack gap-md';
+      const wrap = createStage('gs-world-treasure');
       wrap.appendChild(buildPhaseBar({ leftText: `🤪 จริงหรือมั่ว?! (ข้อ ${curQ}/${totQ})`, pct: (session.quizIndex / totQ) * 100 }));
       const card = document.createElement('div');
-      card.className = 'card quiz-hero';
-      card.style.textAlign = 'center';
-      card.innerHTML = `<div style="font-size:3rem">${item.emoji}</div><div style="font-size:1.3rem;font-weight:800;margin-top:6px">"${escHtml(item.statement)}"</div><div class="silly-fix-box" style="margin-top:10px;color:#fde68a;font-weight:700"></div>`;
+      card.className = 'gs-banner-dark';
+      card.innerHTML = `<div style="font-size:3.8rem;line-height:1">${item.emoji}</div><div style="font-size:1.4rem;font-weight:900;margin-top:8px">"${escHtml(item.statement)}"</div><div class="silly-fix-box" style="margin-top:10px;color:#fde047;font-weight:700"></div>`;
       const fixBox = card.querySelector('.silly-fix-box');
       const row = document.createElement('div');
-      row.className = 'grid-2 gap-md';
+      row.className = 'gs-card-grid gs-cols-2';
       const bTrue = document.createElement('button');
       bTrue.type = 'button';
       bTrue.className = 'choice-card';
+      bTrue.style.background = 'linear-gradient(180deg, #dcfce7 0%, #86efac 100%)';
+      bTrue.style.borderColor = '#10b981';
+      bTrue.style.borderBottomColor = '#047857';
       bTrue.dataset.word = 'TRUE FACT!';
-      bTrue.innerHTML = '<span class="em">✅</span><div>TRUE FACT!</div>';
+      bTrue.innerHTML = '<span class="em">✅</span><span class="wd" style="color:#064e3b">TRUE FACT!</span>';
       const bSilly = document.createElement('button');
       bSilly.type = 'button';
       bSilly.className = 'choice-card';
+      bSilly.style.background = 'linear-gradient(180deg, #fef3c7 0%, #fdba74 100%)';
+      bSilly.style.borderColor = '#f97316';
+      bSilly.style.borderBottomColor = '#c2410c';
       bSilly.dataset.word = 'SILLY JOKE!';
-      bSilly.innerHTML = '<span class="em">🤪</span><div>SILLY JOKE!</div>';
+      bSilly.innerHTML = '<span class="em">🤪</span><span class="wd" style="color:#7c2d12">SILLY JOKE!</span>';
       const check = (ans) => {
         if (session.roundLocked) return;
         const correct = ans === Boolean(item.isTrue);
@@ -3341,14 +3493,13 @@ window.BrightSpeakGames = (function () {
       state.currentSnapshot.currentTarget = { word: `Starts with ${letter}`, clue: `Tap all words starting with "${letter}"` };
       state.currentSnapshot.progressNote = `Found ${foundNow}/${foundNeeded} words starting with "${letter}". The game ends when all are found.`;
       setPrompt(`🚌 หยุดรถบัส! แตะทุกรูปที่ขึ้นต้นด้วยตัว "${letter}" (${foundNow}/${foundNeeded})`);
-      const wrap = document.createElement('div');
-      wrap.className = 'stack gap-md';
+      const wrap = createStage('gs-world-sky-meadow');
       wrap.appendChild(buildPhaseBar({ leftText: `🚌 หาคำขึ้นต้นด้วย "${letter}" (${foundNow}/${foundNeeded})`, pct: (foundNow / Math.max(1, foundNeeded)) * 100 }));
       const header = document.createElement('div');
-      header.className = 'bobo-order';
-      header.innerHTML = `🚌 MAGIC LETTER: <b style="font-size:1.5rem;color:#4f46e5">"${letter}"</b> — หาคำที่ขึ้นต้นด้วยตัวนี้ให้ครบ!`;
+      header.className = 'gs-banner';
+      header.innerHTML = `🚌 MAGIC LETTER: <b style="font-size:1.65rem;color:#4f46e5;background:#eef2ff;padding:2px 14px;border-radius:12px;border:2px solid #818cf8">"${letter}"</b> — แตะทุกรูปที่ขึ้นต้นด้วยตัวนี้!`;
       const grid = document.createElement('div');
-      grid.className = 'food-grid';
+      grid.className = 'gs-card-grid gs-cols-3';
       choices.forEach((c) => {
         const btn = document.createElement('button');
         btn.type = 'button';
@@ -3395,31 +3546,31 @@ window.BrightSpeakGames = (function () {
       state.currentSnapshot.visibleItems = r.options.map((o) => ({ word: o.word, emoji: o.emoji }));
       state.currentSnapshot.currentTarget = { word: r.answer, clue: r.clues[0] };
       setPrompt(`🔐 ไขรหัสหีบสมบัติ (${curQ}/${totQ}): ทายจากคำใบ้ให้ถูก!`);
-      const wrap = document.createElement('div');
-      wrap.className = 'stack gap-sm';
+      const wrap = createStage('gs-world-treasure');
       wrap.appendChild(buildPhaseBar({ leftText: `🔐 หีบสมบัติปริศนา (ข้อ ${curQ}/${totQ})`, pct: (session.quizIndex / totQ) * 100 }));
       const cluesBox = document.createElement('div');
-      cluesBox.className = 'card quiz-hero';
+      cluesBox.className = 'gs-banner-dark';
       const drawClues = () => {
-        cluesBox.innerHTML = '<div style="font-size:.82rem;color:#fde68a;font-weight:700">🔐 TREASURE RIDDLE VAULT</div>' +
-          r.clues.slice(0, revealed).map((cl) => `<div style="margin-top:6px;font-weight:700">• ${cl}</div>`).join('');
+        cluesBox.innerHTML = '<div style="font-size:.82rem;color:#fde047;font-weight:900;letter-spacing:.08em">🔐 TREASURE RIDDLE VAULT</div>' +
+          r.clues.slice(0, revealed).map((cl) => `<div style="margin-top:6px;font-weight:800;font-size:1.12rem">🗝️ ${cl}</div>`).join('');
       };
       drawClues();
       const moreBtn = document.createElement('button');
       moreBtn.type = 'button';
-      moreBtn.className = 'btn btn-ghost btn-sm';
+      moreBtn.className = 'btn btn-gold btn-sm';
+      moreBtn.style.alignSelf = 'center';
       moreBtn.textContent = '💡 เปิดคำใบ้ถัดไป';
       moreBtn.onclick = () => {
         if (revealed < r.clues.length) { revealed += 1; drawClues(); }
       };
       const grid = document.createElement('div');
-      grid.className = 'choice-grid';
+      grid.className = 'gs-card-grid gs-cols-3';
       r.options.forEach((o) => {
         const card = document.createElement('button');
         card.type = 'button';
         card.className = 'choice-card';
         card.dataset.word = o.word;
-        card.innerHTML = `<span class="em">${o.emoji}</span><div>${o.word}</div>`;
+        card.innerHTML = `<span class="em">${o.emoji}</span><span class="wd">${o.word}</span>`;
         card.onclick = () => {
           if (session.roundLocked) return;
           const correct = o.word === r.answer;
@@ -3461,6 +3612,7 @@ window.BrightSpeakGames = (function () {
         ? `🎵 ร้องตามคุณครูทีละท่อน (${lineIdx + 1}/${lines.length})`
         : `🎵 ${song.title} — ฟังคุณครูเล่าก่อน แล้วค่อยเริ่มร้องพร้อมกัน!`);
 
+      const stageOuter = createStage('gs-world-theater', '', true);
       const wrap = document.createElement('div');
       wrap.className = 'karaoke-stage';
       const header = document.createElement('div');
@@ -3496,7 +3648,8 @@ window.BrightSpeakGames = (function () {
         state.activeSongStartBtn = startBtn;
         controls.append(startBtn);
         wrap.append(header, lyricsBox, intro, controls);
-        container.appendChild(wrap);
+        stageOuter.appendChild(wrap);
+        container.appendChild(stageOuter);
         return;
       }
 
@@ -3511,7 +3664,8 @@ window.BrightSpeakGames = (function () {
       const isLast = lineIdx >= lines.length - 1;
       controls.append(replayBtn, buildContinueButton(isLast ? '🌟 ร้องจบเพลงแล้ว!' : '✅ ร้องท่อนนี้แล้ว →'));
       wrap.append(header, lyricsBox, actionBadge, controls);
-      container.appendChild(wrap);
+      stageOuter.appendChild(wrap);
+      container.appendChild(stageOuter);
       if (session.extraState.lastPlayedLine !== lineIdx) {
         session.extraState.lastPlayedLine = lineIdx;
         playSongLine(song, active);
@@ -3531,6 +3685,7 @@ window.BrightSpeakGames = (function () {
       state.currentSnapshot.visibleItems = (vl.pausePoints || []).map((pp) => ({ word: pp.title, emoji: vl.thumbnailEmoji || '📽️', clue: pp.teacherExplain }));
       state.currentSnapshot.currentTarget = { word: vl.title, clue: `Educational video about ${vl.topic}. Explain first before asking!` };
       setPrompt(`📽️ Video Theater: "${vl.title}" — กดเล่นคลิปแล้วฟังคุณครูอธิบายสนุกๆ กันนะ!`);
+      const stageOuter = createStage('gs-world-theater', '', true);
       const wrap = document.createElement('div');
       wrap.className = 'video-theater-stage';
 
@@ -3677,7 +3832,8 @@ window.BrightSpeakGames = (function () {
 
       ctrlBar.append(btnPlay, btnPauseAsk, timeLbl);
       wrap.append(screenWrap, ctrlBar, cueBar);
-      container.appendChild(wrap);
+      stageOuter.appendChild(wrap);
+      container.appendChild(stageOuter);
     }
   }
 

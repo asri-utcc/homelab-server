@@ -728,7 +728,81 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
   box-shadow: 0 6px 20px rgba(0,0,0,0.55);
 }
 
-@media (max-width: 960px) {
-  .hud-top-menu { right: 12px; top: auto; bottom: 180px; flex-wrap: wrap; max-width: 240px; }
+/* ============================================================================
+   MOBILE-FIRST TOUCH ERGONOMICS (Landscape & Portrait Phones + Tablets)
+   ============================================================================ */
+html, body { overscroll-behavior: none; touch-action: manipulation; }
+#gameCanvas { touch-action: none; }
+.ro-modal-body { -webkit-overflow-scrolling: touch; }
+
+/* Landscape Phones & Compact Tablets (e.g. iPhone/Android Landscape 844x390, 915x412) */
+@media (max-width: 960px), (max-height: 540px) {
+  .hud-top-left { top: max(6px, env(safe-area-inset-top)); left: max(6px, env(safe-area-inset-left)); gap: 6px; }
+  .char-plate { min-width: 196px; padding: 5px 10px 5px 6px; gap: 7px; border-radius: 12px; }
+  .portrait-ring { width: 44px; height: 44px; padding: 2px; }
+  .lv-pill { font-size: 9px; padding: 1px 6px; margin-top: -8px; }
+  .job-pill { font-size: 8.5px; }
+  .char-bars-col { min-width: 128px; gap: 3px; }
+  .char-name { font-size: 11.5px; }
+  .ro-bar-track { height: 13px; }
+  .ro-bar-val { font-size: 9px; }
+  .target-plate { min-width: 170px; padding: 5px 8px; }
+
+  .hud-left-stack { top: 84px; left: max(6px, env(safe-area-inset-left)); gap: 5px; }
+  .util-circle { width: 28px; height: 28px; }
+  .merc-slot { width: 34px; height: 34px; }
+
+  /* Sleek single-row floating menu on mobile (never collides with skill wheel!) */
+  .hud-top-menu {
+    top: max(6px, env(safe-area-inset-top)); right: 146px; left: auto; bottom: auto;
+    gap: 5px; flex-wrap: nowrap; max-width: calc(100vw - 365px);
+    overflow-x: auto; scrollbar-width: none; padding-bottom: 2px;
+  }
+  .hud-top-menu::-webkit-scrollbar { display: none; }
+  .ico-art, .ico-orb { width: 30px; height: 30px; }
+  .ico-art svg { width: 28px; height: 28px; }
+  .top-ico-btn em { font-size: 9.5px; }
+
+  .hud-right-stack { top: max(6px, env(safe-area-inset-top)); right: max(6px, env(safe-area-inset-right)); width: 132px; gap: 5px; }
+  #minimapCanvas { height: 76px; }
+  .minimap-zone { font-size: 10px; }
+  .minimap-meta { font-size: 9px; }
+  /* Hide secondary right cards on compact mobile to maximize playable canvas */
+  .farm-meter-card, .mini-quest-card { display: none; }
+
+  .hud-bottom-left { bottom: max(24px, env(safe-area-inset-bottom)); left: max(10px, env(safe-area-inset-left)); }
+  .ro-joystick { width: 102px; height: 102px; }
+  .joy-compass-svg { width: 102px; height: 102px; }
+  .sit-circle { width: 38px; height: 38px; }
   .system-log-box { display: none; }
+
+  .hud-bottom-right { bottom: max(24px, env(safe-area-inset-bottom)); right: max(10px, env(safe-area-inset-right)); gap: 6px; }
+  .wheel-row { gap: 6px; }
+  .ro-btn.sm { width: 42px; height: 42px; }
+  .ro-btn.md { width: 48px; height: 48px; }
+  .ro-btn.lg { width: 56px; height: 56px; }
+  .ro-btn.xl { width: 64px; height: 64px; }
+  .ro-btn kbd { font-size: 8px; padding: 0 4px; }
+  .ro-btn em { font-size: 8.5px; padding: 0 5px; }
+
+  .ro-modal-window { width: 96vw; max-height: 90dvh; }
+  .ro-modal-body { padding: 12px 14px; }
+  .btn { min-height: 38px; }
+}
+
+/* Portrait Phones (e.g. 390x844) */
+@media (max-width: 600px) and (orientation: portrait) {
+  .hud-top-menu {
+    top: 86px; left: 6px; right: 6px; max-width: none;
+    justify-content: flex-start; gap: 8px;
+  }
+  .hud-left-stack { top: 142px; }
+  .hud-right-stack { width: 118px; }
+  #minimapCanvas { height: 68px; }
+  .ro-joystick { width: 108px; height: 108px; }
+  .hud-bottom-right { bottom: max(28px, env(safe-area-inset-bottom)); }
+  .ro-btn.sm { width: 40px; height: 40px; }
+  .ro-btn.md { width: 46px; height: 46px; }
+  .ro-btn.lg { width: 52px; height: 52px; }
+  .ro-btn.xl { width: 60px; height: 60px; }
 }

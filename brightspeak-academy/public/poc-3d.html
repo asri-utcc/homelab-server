@@ -1,0 +1,820 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BrightSpeak 3D Teacher POC — 2D Photorealistic vs 3D Stylized (Blender + Three.js)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.162.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.162.0/examples/jsm/"
+      }
+    }
+  </script>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --card: rgba(17, 24, 39, 0.86);
+      --border: rgba(148, 163, 184, 0.22);
+      --gold: #fbbf24;
+      --pink: #fb7185;
+      --sky: #38bdf8;
+      --emerald: #34d399;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Noto Sans Thai', 'Fredoka', system-ui, sans-serif;
+      background: radial-gradient(circle at top left, #1e1b4b 0%, #0b1120 55%, #060913 100%);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 18px 20px 32px;
+    }
+    .wrap { max-width: 1280px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+    .topbar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+      background: var(--card); border: 1px solid var(--border); border-radius: 18px;
+      padding: 14px 18px; backdrop-filter: blur(12px);
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-icon {
+      width: 44px; height: 44px; border-radius: 13px;
+      background: linear-gradient(135deg, #fb7185, #f59e0b);
+      display: grid; place-items: center; font-size: 22px; box-shadow: 0 6px 18px rgba(251,113,133,0.35);
+    }
+    .brand h1 { font-family: 'Fredoka', 'Noto Sans Thai', sans-serif; font-size: 1.22rem; font-weight: 700; }
+    .brand p { font-size: 0.82rem; color: var(--muted); margin-top: 2px; }
+    .badges { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .pill {
+      font-size: 0.78rem; padding: 6px 11px; border-radius: 999px;
+      background: rgba(30, 41, 59, 0.9); border: 1px solid var(--border); color: #e2e8f0;
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+    .pill.live { border-color: rgba(52, 211, 153, 0.5); color: #6ee7b7; }
+    .pill a { color: #38bdf8; text-decoration: none; font-weight: 600; }
+
+    .compare-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 16px;
+    }
+    @media (max-width: 860px) { .compare-grid { grid-template-columns: 1fr; } }
+
+    .stage-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 22px;
+      overflow: hidden; display: flex; flex-direction: column;
+      box-shadow: 0 20px 45px rgba(0, 0, 0, 0.4);
+    }
+    .stage-card.highlight { border-color: rgba(251, 191, 36, 0.55); box-shadow: 0 20px 50px rgba(251, 191, 36, 0.14); }
+    .stage-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 12px 16px; border-bottom: 1px solid var(--border); background: rgba(15, 23, 42, 0.65);
+    }
+    .stage-title { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 0.98rem; }
+    .tag {
+      font-size: 0.72rem; font-weight: 700; padding: 3px 9px; border-radius: 999px;
+    }
+    .tag-2d { background: rgba(56, 189, 248, 0.18); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.4); }
+    .tag-3d { background: rgba(251, 191, 36, 0.18); color: #fde68a; border: 1px solid rgba(251, 191, 36, 0.45); }
+
+    .viewport {
+      position: relative; width: 100%; aspect-ratio: 4 / 3; min-height: 360px;
+      background-size: cover; background-position: center; overflow: hidden;
+    }
+    .viewport::after {
+      content: ""; position: absolute; inset: 0; pointer-events: none;
+      background: radial-gradient(circle at 50% 42%, transparent 45%, rgba(6, 10, 22, 0.48) 100%);
+    }
+    #canvas-2d, #canvas-3d {
+      position: absolute; inset: 0; width: 100%; height: 100%; display: block; z-index: 2;
+    }
+    #canvas-3d { cursor: grab; }
+    #canvas-3d:active { cursor: grabbing; }
+
+    .overlay-top {
+      position: absolute; top: 12px; left: 12px; right: 12px; z-index: 4;
+      display: flex; justify-content: space-between; align-items: flex-start; pointer-events: none;
+    }
+    .nameplate {
+      background: rgba(15, 23, 42, 0.72); backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 12px;
+      padding: 6px 11px; font-size: 0.8rem;
+    }
+    .nameplate b { display: block; font-size: 0.88rem; }
+    .nameplate span { color: #cbd5e1; font-size: 0.72rem; }
+    .hud-chip {
+      background: rgba(15, 23, 42, 0.72); backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 999px;
+      padding: 5px 10px; font-size: 0.74rem; color: #e2e8f0;
+    }
+    .speech-bubble {
+      position: absolute; bottom: 12px; left: 14px; right: 14px; z-index: 4;
+      background: rgba(15, 23, 42, 0.82); backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 14px;
+      padding: 9px 14px; font-size: 0.86rem; text-align: center; pointer-events: none;
+      color: #f8fafc; transition: opacity 0.2s;
+    }
+    .sticker-pop {
+      position: absolute; top: 58px; right: 16px; z-index: 5; font-size: 2.2rem;
+      filter: drop-shadow(0 6px 14px rgba(0,0,0,0.45));
+      opacity: 0; transform: scale(0.5); transition: all 0.25s cubic-bezier(.34,1.56,.64,1);
+      pointer-events: none;
+    }
+    .sticker-pop.show { opacity: 1; transform: scale(1.1); }
+    .loader-3d {
+      position: absolute; inset: 0; z-index: 6; display: grid; place-items: center;
+      background: rgba(11, 17, 32, 0.72); font-size: 0.92rem; color: #fde68a;
+    }
+    .loader-3d.hidden { display: none; }
+
+    .stage-foot {
+      padding: 10px 16px; font-size: 0.8rem; color: var(--muted);
+      display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px;
+      border-top: 1px solid var(--border); background: rgba(15, 23, 42, 0.45);
+    }
+
+    .controls-panel {
+      background: var(--card); border: 1px solid var(--border); border-radius: 20px;
+      padding: 16px 18px; display: flex; flex-direction: column; gap: 14px;
+    }
+    .ctrl-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .ctrl-label { font-size: 0.8rem; font-weight: 700; color: #cbd5e1; min-width: 112px; }
+    .btn {
+      font-family: inherit; font-size: 0.83rem; font-weight: 600;
+      padding: 8px 14px; border-radius: 12px; border: 1px solid var(--border);
+      background: rgba(30, 41, 59, 0.9); color: #f1f5f9; cursor: pointer;
+      transition: transform 0.12s, background 0.15s, border-color 0.15s;
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+    .btn:hover { background: rgba(51, 65, 85, 0.95); border-color: rgba(148, 163, 184, 0.45); transform: translateY(-1px); }
+    .btn:active { transform: translateY(0); }
+    .btn.active { background: rgba(56, 189, 248, 0.22); border-color: #38bdf8; color: #e0f2fe; }
+    .btn-primary {
+      background: linear-gradient(135deg, #fb7185, #f59e0b); border-color: transparent; color: #fff;
+      box-shadow: 0 6px 16px rgba(251, 113, 133, 0.3);
+    }
+    .btn-primary:hover { filter: brightness(1.07); }
+    .btn-gold {
+      background: linear-gradient(135deg, #f59e0b, #eab308); border-color: transparent; color: #0f172a;
+    }
+    .speech-input {
+      flex: 1; min-width: 220px; background: rgba(15, 23, 42, 0.9); color: #f8fafc;
+      border: 1px solid var(--border); border-radius: 12px; padding: 9px 13px; font-family: inherit; font-size: 0.86rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon">🎓</div>
+        <div>
+          <h1>BrightSpeak Studio — ทดสอบคุณครู 2D vs 3D สไตล์ Pixar (POC)</h1>
+          <p>ปั้นโมเดลด้วย Blender บนเครื่องลูกข่าย (1.58 MB GLB) · เรนเดอร์สด 60fps บนเว็บด้วย Three.js · ฟรี 0 บาท/คาบ</p>
+        </div>
+      </div>
+      <div class="badges">
+        <span class="pill live" id="fps-pill">⚡ 3D Engine: Loading...</span>
+        <span class="pill">📦 GLB: 1.58 MB · 60K tris</span>
+        <span class="pill"><a href="/3d-vault#asset=teacher-maya-3d-brightspeak-pixar-poc-9b736d" target="_blank">🧊 เปิดดูใน 3D Vault ↗</a></span>
+        <span class="pill"><a href="/brightspeak/">← กลับหน้า BrightSpeak</a></span>
+      </div>
+    </header>
+
+    <section class="compare-grid">
+      <!-- LEFT: CURRENT SMART 2D AVATAR -->
+      <article class="stage-card">
+        <div class="stage-head">
+          <div class="stage-title">🖼️ ปัจจุบัน: Smart 2D Photorealistic</div>
+          <span class="tag tag-2d">avatar-rig.js v5</span>
+        </div>
+        <div class="viewport" id="vp-2d">
+          <canvas id="canvas-2d"></canvas>
+          <div class="overlay-top">
+            <div class="nameplate">
+              <b>Teacher Maya (2D)</b>
+              <span id="label-outfit-2d">Sunny Coral Cardigan</span>
+            </div>
+            <div class="hud-chip">4-State AI Mouth Sprites</div>
+          </div>
+          <div class="sticker-pop" id="sticker-2d">🌟</div>
+          <div class="speech-bubble" id="speech-2d">Hi superstar! Ready to practice English with Teacher Maya?</div>
+        </div>
+        <div class="stage-foot">
+          <span>✅ หน้าเหมือนคนจริง 100%</span>
+          <span>⚠️ หันหน้า 3D / โบกมือ / ปรบมือไม่ได้</span>
+        </div>
+      </article>
+
+      <!-- RIGHT: NEW BLENDER + THREE.JS 3D AVATAR -->
+      <article class="stage-card highlight">
+        <div class="stage-head">
+          <div class="stage-title">✨ ใหม่ (แบบที่ 2): Stylized 3D Pixar Teacher</div>
+          <span class="tag tag-3d">Blender + Three.js</span>
+        </div>
+        <div class="viewport" id="vp-3d">
+          <canvas id="canvas-3d"></canvas>
+          <div class="loader-3d" id="loader-3d">⏳ กำลังโหลดโมเดล 3D Teacher Maya (.glb)...</div>
+          <div class="overlay-top">
+            <div class="nameplate">
+              <b>Teacher Maya (3D POC)</b>
+              <span id="label-outfit-3d">Sunny Coral Cardigan</span>
+            </div>
+            <div class="hud-chip" id="hud-3d-state">👀 มองตามเมาส์ · ลากหมุน 3D ได้</div>
+          </div>
+          <div class="sticker-pop" id="sticker-3d">🌟</div>
+          <div class="speech-bubble" id="speech-3d">Hi superstar! Ready to practice English with Teacher Maya?</div>
+        </div>
+        <div class="stage-foot">
+          <span>✅ หันหน้า 3D + สบตา + โบกมือ/ปรบมือ/ไฮไฟว์จริง</span>
+          <span>💡 ลากเมาส์บนครูเพื่อหมุนดูมุม 3D ได้เลย</span>
+        </div>
+      </article>
+    </section>
+
+    <section class="controls-panel">
+      <!-- Speak Test -->
+      <div class="ctrl-row">
+        <span class="ctrl-label">🗣️ ทดสอบพูดสด:</span>
+        <input id="inp-phrase" class="speech-input" value="Boom! Superstar alert! High-five through the screen! Can you say elephant?" />
+        <button id="btn-speak" class="btn btn-primary">🔊 พูดทดสอบพร้อมกัน (2D vs 3D)</button>
+        <button id="btn-stop" class="btn">⏹ หยุด</button>
+      </div>
+
+      <!-- 3D Gestures -->
+      <div class="ctrl-row">
+        <span class="ctrl-label">🙌 ท่าทาง 3D:</span>
+        <button class="btn btn-gold" data-gesture="wave">👋 โบกมือทักทาย (Wave)</button>
+        <button class="btn" data-gesture="clap">👏 ปรบมือชม (Clap)</button>
+        <button class="btn" data-gesture="highfive">✋ ไฮไฟว์! (High-Five)</button>
+        <button class="btn" data-gesture="think">🤔 เอียงคอคิด (Think)</button>
+        <button class="btn" data-gesture="idle">😌 ท่าพักปกติ</button>
+      </div>
+
+      <!-- Emotions -->
+      <div class="ctrl-row">
+        <span class="ctrl-label">🎭 อารมณ์/สีหน้า:</span>
+        <button class="btn active" data-emotion="happy">😊 Happy (ยิ้มอบอุ่น)</button>
+        <button class="btn" data-emotion="excited">🌟 Excited (ตื่นเต้น)</button>
+        <button class="btn" data-emotion="surprised">😮 Surprised (ตกใจน่ารัก)</button>
+        <button class="btn" data-emotion="teasing">😜 Teasing (แกล้งแซว)</button>
+        <button class="btn" data-emotion="listening">👂 Listening (ตั้งใจฟัง)</button>
+      </div>
+
+      <!-- Outfits & Scenes -->
+      <div class="ctrl-row">
+        <span class="ctrl-label">👗 เปลี่ยนชุดสด:</span>
+        <button class="btn active" data-outfit="maya-coral-cardigan">🧡 Coral Cardigan</button>
+        <button class="btn" data-outfit="maya-sky-polo">🩵 Sky Blue Polo</button>
+        <button class="btn" data-outfit="maya-denim-shirt">💙 Denim Shirt</button>
+        <span style="width:14px"></span>
+        <span class="ctrl-label" style="min-width:72px">🏛️ ฉากหลัง:</span>
+        <button class="btn active" data-scene="academy-lounge">🏛️ Oxford</button>
+        <button class="btn" data-scene="safari-camp">🦁 Safari</button>
+        <button class="btn" data-scene="treehouse-loft">🌳 Treehouse</button>
+        <button class="btn" data-scene="space-station">🚀 Space</button>
+        <button class="btn" id="btn-reset-cam">🎯 รีเซ็ตมุมกล้อง 3D</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- Load existing BrightSpeak 2D Smart Avatar Rig -->
+  <script src="avatar-rig.js?v=5"></script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    const BASE = window.location.pathname.startsWith('/brightspeak') ? '/brightspeak' : '';
+
+    const OUTFITS = {
+      'maya-coral-cardigan': {
+        label: 'Sunny Coral Cardigan',
+        img: `${BASE}/assets/teachers/maya-coral-cardigan.png`,
+        cardigan: 0xe87154, trim: 0xd66044, button: 0xc24d35, inner: 0xf4f4f6
+      },
+      'maya-sky-polo': {
+        label: 'Sky Blue Academy Polo',
+        img: `${BASE}/assets/teachers/maya-sky-polo.png`,
+        cardigan: 0x38bdf8, trim: 0x0284c7, button: 0x0369a1, inner: 0xe0f2fe
+      },
+      'maya-denim-shirt': {
+        label: 'Playful Denim Shirt',
+        img: `${BASE}/assets/teachers/maya-denim-shirt.png`,
+        cardigan: 0x4f78b8, trim: 0x3b5d96, button: 0xd4a373, inner: 0xffffff
+      }
+    };
+
+    const SCENES = {
+      'academy-lounge': `${BASE}/assets/scenes/academy-lounge.png`,
+      'safari-camp': `${BASE}/assets/scenes/safari-camp.png`,
+      'treehouse-loft': `${BASE}/assets/scenes/treehouse-loft.png`,
+      'space-station': `${BASE}/assets/scenes/space-station.png`
+    };
+
+    // Set initial scene background on both viewports
+    function applySceneBg(sceneId) {
+      const url = SCENES[sceneId] || SCENES['academy-lounge'];
+      document.getElementById('vp-2d').style.backgroundImage = `url("${url}")`;
+      document.getElementById('vp-3d').style.backgroundImage = `url("${url}")`;
+    }
+    applySceneBg('academy-lounge');
+
+    // ==================== 1. INIT 2D AVATAR (EXISTING) ====================
+    const canvas2d = document.getElementById('canvas-2d');
+    if (window.BrightSpeakAvatar) {
+      window.BrightSpeakAvatar.init(canvas2d, 'maya-coral-cardigan', OUTFITS['maya-coral-cardigan'].img);
+    }
+
+    // ==================== 2. INIT 3D AVATAR (BLENDER + THREE.JS) ====================
+    const canvas3d = document.getElementById('canvas-3d');
+    const vp3d = document.getElementById('vp-3d');
+    const loaderEl = document.getElementById('loader-3d');
+    const fpsPill = document.getElementById('fps-pill');
+
+    const renderer = new THREE.WebGLRenderer({ canvas: canvas3d, alpha: true, antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(32, 4 / 3, 0.05, 20);
+    const DEFAULT_CAM_POS = new THREE.Vector3(0.03, 0.54, 1.44);
+    const DEFAULT_TARGET = new THREE.Vector3(0.0, 0.46, 0.0);
+    camera.position.copy(DEFAULT_CAM_POS);
+
+    const controls = new OrbitControls(camera, canvas3d);
+    controls.target.copy(DEFAULT_TARGET);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.enablePan = false;
+    controls.minDistance = 0.72;
+    controls.maxDistance = 2.1;
+    controls.minPolarAngle = Math.PI * 0.25;
+    controls.maxPolarAngle = Math.PI * 0.72;
+    controls.update();
+
+    // Warm Pixar 3-point classroom studio lighting
+    const hemi = new THREE.HemisphereLight(0xfff4e6, 0x3b4d78, 1.15);
+    scene.add(hemi);
+
+    const keyLight = new THREE.DirectionalLight(0xfff5e8, 2.05);
+    keyLight.position.set(1.2, 1.8, 1.8);
+    scene.add(keyLight);
+
+    const fillLight = new THREE.DirectionalLight(0xffe8d6, 1.10);
+    fillLight.position.set(-1.3, 0.35, 1.5);
+    scene.add(fillLight);
+
+    const rimLight = new THREE.DirectionalLight(0xffd6a5, 1.45);
+    rimLight.position.set(-0.5, 1.5, -1.6);
+    scene.add(rimLight);
+
+    // Rig handles collected from GLB
+    const rig = {
+      root: null, torso: null, neck: null, head: null,
+      headMesh: null, lipUpper: null, lipLower: null,
+      mouthCavity: null, teethUpper: null, tongue: null,
+      eyeL: null, eyeR: null,
+      lidUpL: null, lidUpR: null, lidLoL: null, lidLoR: null,
+      browL: null, browR: null,
+      armL: null, forearmL: null, handL: null,
+      armR: null, forearmR: null, handR: null,
+      mats: {}
+    };
+
+    function setMorph(mesh, name, val) {
+      if (!mesh || !mesh.morphTargetDictionary || !mesh.morphTargetInfluences) return;
+      const idx = mesh.morphTargetDictionary[name];
+      if (idx !== undefined) mesh.morphTargetInfluences[idx] = Math.max(0, Math.min(1, val));
+    }
+
+    const gltfLoader = new GLTFLoader();
+    gltfLoader.load(
+      `${BASE}/assets/teachers/maya-3d-poc.glb?v=3`,
+      (gltf) => {
+        const model = gltf.scene;
+        scene.add(model);
+        rig.root = model;
+
+        model.traverse((obj) => {
+          const n = obj.name || '';
+          if (n === 'Torso_Pivot') rig.torso = obj;
+          else if (n === 'Neck_Pivot') rig.neck = obj;
+          else if (n === 'Head_Pivot') rig.head = obj;
+          else if (n === 'Head_Mesh') rig.headMesh = obj;
+          else if (n === 'Lip_Upper') rig.lipUpper = obj;
+          else if (n === 'Lip_Lower') rig.lipLower = obj;
+          else if (n === 'Mouth_Cavity') rig.mouthCavity = obj;
+          else if (n === 'Mouth_TeethUpper') rig.teethUpper = obj;
+          else if (n === 'Mouth_Tongue') rig.tongue = obj;
+          else if (n === 'Eye_L_Pivot') rig.eyeL = obj;
+          else if (n === 'Eye_R_Pivot') rig.eyeR = obj;
+          else if (n === 'Eyelid_L_Upper') rig.lidUpL = obj;
+          else if (n === 'Eyelid_R_Upper') rig.lidUpR = obj;
+          else if (n === 'Eyelid_L_Lower') rig.lidLoL = obj;
+          else if (n === 'Eyelid_R_Lower') rig.lidLoR = obj;
+          else if (n === 'Brow_L_Pivot') rig.browL = obj;
+          else if (n === 'Brow_R_Pivot') rig.browR = obj;
+          else if (n === 'Arm_L_Pivot') rig.armL = obj;
+          else if (n === 'Forearm_L_Pivot') rig.forearmL = obj;
+          else if (n === 'Hand_L_Pivot') rig.handL = obj;
+          else if (n === 'Arm_R_Pivot') rig.armR = obj;
+          else if (n === 'Forearm_R_Pivot') rig.forearmR = obj;
+          else if (n === 'Hand_R_Pivot') rig.handR = obj;
+
+          if (obj.isMesh && obj.material) {
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            for (const m of mats) {
+              if (m && m.name) rig.mats[m.name] = m;
+            }
+          }
+        });
+
+        loaderEl.classList.add('hidden');
+        // Greet user with a cheerful wave when loaded!
+        triggerGesture('wave', 2800);
+      },
+      undefined,
+      (err) => {
+        console.error('GLB load failed:', err);
+        loaderEl.textContent = '❌ โหลดโมเดล 3D ไม่สำเร็จ: ' + (err.message || err);
+      }
+    );
+
+    // ==================== 3. SHARED ANIMATION STATE ====================
+    let currentEmotion = 'happy';
+    let currentGesture = 'idle';
+    let gestureUntil = 0;
+    let isSpeaking = false;
+    let speakUntil = 0;
+    let pointerX = 0;
+    let pointerY = 0;
+
+    // Blinking
+    let nextBlinkAt = performance.now() + 2000;
+    let blinkStart = 0;
+    let blinkDur = 150;
+
+    // Smooth values
+    let smOpen = 0, smRound = 0, smSmile = 0.55;
+    let smHeadX = 0, smHeadY = 0, smHeadZ = 0;
+    let smEyeX = 0, smEyeY = 0;
+    let smBrowLY = 0, smBrowRY = 0, smBrowLZ = 0, smBrowRZ = 0;
+
+    // Arm smooth targets
+    const armState = {
+      lShX: 0, lShZ: 0, lFaX: 0, lFaZ: 0,
+      rShX: 0, rShZ: 0, rFaX: 0, rFaZ: 0, rHandZ: 0
+    };
+
+    window.addEventListener('pointermove', (e) => {
+      const rect = vp3d.getBoundingClientRect();
+      const cx = rect.left + rect.width * 0.5;
+      const cy = rect.top + rect.height * 0.45;
+      pointerX = Math.max(-1, Math.min(1, (e.clientX - cx) / (window.innerWidth * 0.45)));
+      pointerY = Math.max(-1, Math.min(1, (e.clientY - cy) / (window.innerHeight * 0.45)));
+    });
+
+    function showSticker(emoji) {
+      for (const id of ['sticker-2d', 'sticker-3d']) {
+        const el = document.getElementById(id);
+        el.textContent = emoji;
+        el.classList.add('show');
+        clearTimeout(el._t);
+        el._t = setTimeout(() => el.classList.remove('show'), 2200);
+      }
+    }
+
+    function triggerGesture(g, durationMs = 3000) {
+      currentGesture = g;
+      gestureUntil = g === 'idle' ? 0 : performance.now() + durationMs;
+      const labels = {
+        wave: '👋 โบกมือทักทาย (3D Arm Rig)',
+        clap: '👏 ปรบมือชม (3D Dual-Arm)',
+        highfive: '✋ ไฮไฟว์หน้ากล้อง! (3D Lean-In)',
+        think: '🤔 เอียงคอคิด (3D Head + Hand)',
+        idle: '👀 มองตามเมาส์ · ลากหมุน 3D ได้'
+      };
+      document.getElementById('hud-3d-state').textContent = labels[g] || labels.idle;
+      if (g === 'wave') showSticker('👋');
+      if (g === 'clap') showSticker('👏');
+      if (g === 'highfive') showSticker('✋');
+      if (g === 'think') showSticker('🤔');
+    }
+
+    function applyEmotion(emo) {
+      currentEmotion = emo;
+      if (window.BrightSpeakAvatar) {
+        window.BrightSpeakAvatar.setEmotion(emo);
+        window.BrightSpeakAvatar.setListening(emo === 'listening');
+      }
+      const stickers = { happy: '💖', excited: '🌟', surprised: '😮', teasing: '😜', listening: '👂' };
+      if (stickers[emo]) showSticker(stickers[emo]);
+      if (emo === 'excited') triggerGesture('clap', 2600);
+      if (emo === 'teasing') triggerGesture('think', 2600);
+    }
+
+    function swapOutfit(outfitId) {
+      const o = OUTFITS[outfitId];
+      if (!o) return;
+      document.getElementById('label-outfit-2d').textContent = o.label;
+      document.getElementById('label-outfit-3d').textContent = o.label;
+      if (window.BrightSpeakAvatar) {
+        window.BrightSpeakAvatar.loadOutfit(outfitId, o.img);
+      }
+      if (rig.mats['Mat_Cardigan']) rig.mats['Mat_Cardigan'].color.setHex(o.cardigan);
+      if (rig.mats['Mat_CardiganTrim']) rig.mats['Mat_CardiganTrim'].color.setHex(o.trim);
+      if (rig.mats['Mat_Button']) rig.mats['Mat_Button'].color.setHex(o.button);
+      if (rig.mats['Mat_InnerShirt']) rig.mats['Mat_InnerShirt'].color.setHex(o.inner);
+    }
+
+    function speakPhrase(text) {
+      const clean = (text || '').trim() || 'Hi superstar! Ready to play?';
+      document.getElementById('speech-2d').textContent = clean;
+      document.getElementById('speech-3d').textContent = clean;
+
+      stopSpeaking();
+      isSpeaking = true;
+      const approxMs = Math.max(2400, Math.min(9000, clean.length * 68));
+      speakUntil = performance.now() + approxMs;
+      if (window.BrightSpeakAvatar) window.BrightSpeakAvatar.setSpeaking(true, currentEmotion);
+      triggerGesture('wave', 2200);
+
+      if ('speechSynthesis' in window) {
+        try {
+          window.speechSynthesis.cancel();
+          const u = new SpeechSynthesisUtterance(clean);
+          u.lang = 'en-US';
+          u.rate = 0.96;
+          u.pitch = 1.12;
+          const voices = window.speechSynthesis.getVoices();
+          const fem = voices.find((v) => /en-US/i.test(v.lang) && /(Samantha|Ava|Zira|Google US English|Aria|Jenny)/i.test(v.name))
+                   || voices.find((v) => /en/i.test(v.lang));
+          if (fem) u.voice = fem;
+          u.onend = () => stopSpeaking();
+          u.onerror = () => {};
+          window.speechSynthesis.speak(u);
+        } catch (_) {}
+      }
+    }
+
+    function stopSpeaking() {
+      isSpeaking = false;
+      speakUntil = 0;
+      if (window.BrightSpeakAvatar) window.BrightSpeakAvatar.setSpeaking(false);
+      if ('speechSynthesis' in window) {
+        try { window.speechSynthesis.cancel(); } catch (_) {}
+      }
+    }
+
+    // Wire UI buttons
+    document.getElementById('btn-speak').addEventListener('click', () => {
+      speakPhrase(document.getElementById('inp-phrase').value);
+    });
+    document.getElementById('btn-stop').addEventListener('click', stopSpeaking);
+
+    document.querySelectorAll('[data-gesture]').forEach((btn) => {
+      btn.addEventListener('click', () => triggerGesture(btn.dataset.gesture, 3200));
+    });
+    document.querySelectorAll('[data-emotion]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('[data-emotion]').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        applyEmotion(btn.dataset.emotion);
+      });
+    });
+    document.querySelectorAll('[data-outfit]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('[data-outfit]').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        swapOutfit(btn.dataset.outfit);
+      });
+    });
+    document.querySelectorAll('[data-scene]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('[data-scene]').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        applySceneBg(btn.dataset.scene);
+      });
+    });
+    document.getElementById('btn-reset-cam').addEventListener('click', () => {
+      camera.position.copy(DEFAULT_CAM_POS);
+      controls.target.copy(DEFAULT_TARGET);
+      controls.update();
+    });
+
+    // Resize observer
+    function resize3d() {
+      const r = vp3d.getBoundingClientRect();
+      if (r.width < 10 || r.height < 10) return;
+      camera.aspect = r.width / r.height;
+      camera.updateProjectionMatrix();
+      renderer.setSize(r.width, r.height, false);
+    }
+    new ResizeObserver(resize3d).observe(vp3d);
+    resize3d();
+
+    // ==================== 4. 60FPS ANIMATION LOOP ====================
+    let frames = 0;
+    let lastFpsAt = performance.now();
+
+    function lerp(a, b, k) { return a + (b - a) * k; }
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const t = now * 0.001;
+
+      if (isSpeaking && speakUntil > 0 && now > speakUntil) {
+        stopSpeaking();
+      }
+      if (currentGesture !== 'idle' && gestureUntil > 0 && now > gestureUntil) {
+        triggerGesture('idle', 0);
+      }
+
+      // Compute lip-sync mouth targets
+      let tgtOpen = 0;
+      let tgtRound = 0;
+      let tgtSmile = currentEmotion === 'excited' ? 0.92
+                   : currentEmotion === 'surprised' ? 0.12
+                   : currentEmotion === 'teasing' ? 0.72
+                   : currentEmotion === 'listening' ? 0.42
+                   : 0.62;
+
+      if (isSpeaking) {
+        const syll = Math.max(0, Math.sin(t * 13.5) * 0.52 + Math.sin(t * 21.3) * 0.28 + 0.36);
+        tgtOpen = Math.min(0.95, syll);
+        tgtRound = Math.max(0, Math.sin(t * 6.8 + 0.7) * 0.65);
+        if (tgtRound > 0.35) tgtSmile *= 0.4;
+      } else if (currentEmotion === 'surprised') {
+        tgtOpen = 0.48;
+        tgtRound = 0.78;
+      }
+
+      smOpen  = lerp(smOpen, tgtOpen, tgtOpen > smOpen ? 0.34 : 0.22);
+      smRound = lerp(smRound, tgtRound, 0.20);
+      smSmile = lerp(smSmile, tgtSmile, 0.12);
+
+      // Blinking curve
+      let blink = 0;
+      if (now >= nextBlinkAt && blinkStart === 0) {
+        blinkStart = now;
+        blinkDur = 135 + Math.random() * 45;
+      }
+      if (blinkStart > 0) {
+        const bt = (now - blinkStart) / blinkDur;
+        if (bt >= 1) {
+          blinkStart = 0;
+          nextBlinkAt = now + 2400 + Math.random() * 3200;
+        } else {
+          blink = Math.sin(Math.pow(bt, 0.85) * Math.PI);
+        }
+      }
+
+      if (rig.root) {
+        // 1. Torso gentle breathing & high-five lean
+        const leanZ = currentGesture === 'highfive' ? 0.10 : (currentEmotion === 'listening' ? 0.04 : 0);
+        if (rig.torso) {
+          rig.torso.position.y = Math.sin(t * 1.6) * 0.004;
+          rig.torso.position.z = lerp(rig.torso.position.z, leanZ, 0.08);
+          rig.torso.rotation.y = Math.sin(t * 0.65) * 0.035;
+        }
+
+        // 2. Expressive 3D Head turn + nod + curiosity tilt
+        let tHeadY = pointerX * 0.24 + Math.sin(t * 0.8) * 0.04;
+        let tHeadX = pointerY * 0.14 + (isSpeaking ? Math.sin(t * 5.2) * smOpen * 0.06 : 0);
+        let tHeadZ = Math.sin(t * 0.6) * 0.035;
+
+        if (currentEmotion === 'listening') { tHeadZ += 0.11; tHeadX += 0.04; }
+        if (currentEmotion === 'excited') { tHeadX -= 0.04; tHeadZ = Math.sin(t * 4.5) * 0.07; }
+        if (currentEmotion === 'teasing') { tHeadZ -= 0.12; tHeadY += 0.08; }
+        if (currentGesture === 'think') { tHeadZ += 0.14; tHeadY -= 0.12; tHeadX -= 0.06; }
+
+        smHeadX = lerp(smHeadX, tHeadX, 0.10);
+        smHeadY = lerp(smHeadY, tHeadY, 0.10);
+        smHeadZ = lerp(smHeadZ, tHeadZ, 0.10);
+        if (rig.head) {
+          rig.head.rotation.set(smHeadX, smHeadY, smHeadZ);
+        }
+
+        // 3. Eye gaze tracking + Eyelids (blinking + warm smile lower-lid lift)
+        smEyeY = lerp(smEyeY, pointerX * 0.26, 0.18);
+        smEyeX = lerp(smEyeX, pointerY * 0.18, 0.18);
+        if (rig.eyeL) rig.eyeL.rotation.set(smEyeX, smEyeY, 0);
+        if (rig.eyeR) rig.eyeR.rotation.set(smEyeX, smEyeY, 0);
+
+        const lidClose = blink * 0.68 + (currentEmotion === 'surprised' ? -0.10 : 0);
+        if (rig.lidUpL) rig.lidUpL.rotation.x = lidClose;
+        if (rig.lidUpR) rig.lidUpR.rotation.x = lidClose;
+
+        const loLift = -smSmile * 0.14;
+        if (rig.lidLoL) rig.lidLoL.rotation.x = loLift;
+        if (rig.lidLoR) rig.lidLoR.rotation.x = loLift;
+
+        // 4. Expressive Eyebrows
+        let bLY = 0, bRY = 0, bLZ = 0, bRZ = 0;
+        if (currentEmotion === 'surprised') { bLY = 0.012; bRY = 0.012; }
+        else if (currentEmotion === 'excited') { bLY = 0.008; bRY = 0.008; }
+        else if (currentEmotion === 'teasing') { bLY = 0.011; bRY = -0.003; bLZ = 0.12; bRZ = -0.10; }
+        else if (currentEmotion === 'listening') { bLY = 0.004; bRY = 0.004; }
+        if (isSpeaking) {
+          const browBeat = smOpen * 0.0045;
+          bLY += browBeat; bRY += browBeat;
+        }
+        smBrowLY = lerp(smBrowLY, bLY, 0.15);
+        smBrowRY = lerp(smBrowRY, bRY, 0.15);
+        smBrowLZ = lerp(smBrowLZ, bLZ, 0.15);
+        smBrowRZ = lerp(smBrowRZ, bRZ, 0.15);
+        if (rig.browL) { rig.browL.position.y = 0.197 + smBrowLY; rig.browL.rotation.z = smBrowLZ; }
+        if (rig.browR) { rig.browR.position.y = 0.197 + smBrowRY; rig.browR.rotation.z = smBrowRZ; }
+
+        // 5. Lip-Sync Shape Keys + Mouth Cavity / Teeth / Tongue
+        setMorph(rig.headMesh, 'smile_cheeks', smSmile);
+        setMorph(rig.headMesh, 'jaw_open', smOpen * 0.85);
+        setMorph(rig.lipUpper, 'smile', smSmile);
+        setMorph(rig.lipUpper, 'round', smRound);
+        setMorph(rig.lipLower, 'smile', smSmile * (1 - smOpen * 0.55));
+        setMorph(rig.lipLower, 'open', smOpen);
+        setMorph(rig.lipLower, 'round', smRound);
+
+        if (rig.mouthCavity) {
+          const cavY = 0.24 + smOpen * 0.72 + smSmile * 0.18;
+          const cavX = (1.05 + smSmile * 0.18) * (1 - smRound * 0.36);
+          rig.mouthCavity.scale.set(cavX, cavY, 0.28);
+          rig.mouthCavity.position.y = -0.001 - smOpen * 0.007;
+        }
+        if (rig.teethUpper) {
+          rig.teethUpper.visible = (smOpen > 0.06 || smSmile > 0.32);
+          rig.teethUpper.scale.set(1.02 * (1 - smRound * 0.28), 0.22, 0.24);
+        }
+        if (rig.tongue) {
+          rig.tongue.visible = smOpen > 0.16;
+          rig.tongue.position.y = -0.0045 - smOpen * 0.009;
+        }
+
+        // 6. Full 3D Articulated Arm Gestures (Three.js: -X swings arm forward, +Z lifts right arm up, -Z lifts left arm up!)
+        let tlShX = -0.06, tlShZ = -0.08, tlFaX = -0.18, tlFaZ = 0.06;
+        let trShX = -0.06, trShZ =  0.08, trFaX = -0.18, trFaZ = -0.06, trHandZ = 0;
+
+        if (currentGesture === 'wave') {
+          trShX = -0.58; trShZ = 1.05;
+          trFaX = -0.45; trFaZ = 1.15 + Math.sin(t * 9.5) * 0.28;
+          trHandZ = Math.sin(t * 9.5 - 0.5) * 0.22;
+        } else if (currentGesture === 'clap') {
+          const clapBeat = 0.5 + 0.5 * Math.sin(t * 14.0);
+          tlShX = -0.78; tlShZ = -0.18; tlFaX = -0.95; tlFaZ =  0.55 + clapBeat * 0.36;
+          trShX = -0.78; trShZ =  0.18; trFaX = -0.95; trFaZ = -0.55 - clapBeat * 0.36;
+        } else if (currentGesture === 'highfive') {
+          trShX = -1.35; trShZ = 0.45;
+          trFaX = -0.55; trFaZ = 0.22;
+          trHandZ = Math.sin(t * 4.0) * 0.08;
+        } else if (currentGesture === 'think') {
+          trShX = -0.82; trShZ = 0.15;
+          trFaX = -1.45; trFaZ = -0.42;
+        } else if (isSpeaking) {
+          // Subtle natural hand gestures while teaching!
+          trShX = -0.22 + Math.sin(t * 3.1) * 0.10;
+          trShZ =  0.14 + Math.sin(t * 2.3) * 0.06;
+          trFaX = -0.42 + Math.sin(t * 3.8) * 0.12;
+          tlShX = -0.18 + Math.cos(t * 2.7) * 0.08;
+          tlFaX = -0.34 + Math.cos(t * 3.2) * 0.10;
+        }
+
+        const ak = 0.14;
+        armState.lShX = lerp(armState.lShX, tlShX, ak);
+        armState.lShZ = lerp(armState.lShZ, tlShZ, ak);
+        armState.lFaX = lerp(armState.lFaX, tlFaX, ak);
+        armState.lFaZ = lerp(armState.lFaZ, tlFaZ, ak);
+        armState.rShX = lerp(armState.rShX, trShX, ak);
+        armState.rShZ = lerp(armState.rShZ, trShZ, ak);
+        armState.rFaX = lerp(armState.rFaX, trFaX, ak);
+        armState.rFaZ = lerp(armState.rFaZ, trFaZ, ak);
+        armState.rHandZ = lerp(armState.rHandZ, trHandZ, ak);
+
+        if (rig.armL) rig.armL.rotation.set(armState.lShX, 0, armState.lShZ);
+        if (rig.forearmL) rig.forearmL.rotation.set(armState.lFaX, 0, armState.lFaZ);
+        if (rig.armR) rig.armR.rotation.set(armState.rShX, 0, armState.rShZ);
+        if (rig.forearmR) rig.forearmR.rotation.set(armState.rFaX, 0, armState.rFaZ);
+        if (rig.handR) rig.handR.rotation.set(0, 0, armState.rHandZ);
+      }
+
+      controls.update();
+      renderer.render(scene, camera);
+
+      frames++;
+      if (now - lastFpsAt >= 600) {
+        const fps = Math.round((frames * 1000) / (now - lastFpsAt));
+        fpsPill.textContent = `⚡ 3D WebGL: ${fps} FPS`;
+        frames = 0;
+        lastFpsAt = now;
+      }
+    }
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>

@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>BrightSpeak · Living Video Teacher (Google Flow) vs 2D Photo Rig</title>
+  <link rel="stylesheet" href="styles.css?v=17" />
+  <style>
+    body { margin: 0; min-height: 100vh; background: radial-gradient(circle at 20% 0%, #312e81 0%, #0f172a 55%); color: #e2e8f0; font-family: 'Sarabun', 'Noto Sans Thai', system-ui, sans-serif; }
+    .wrap { max-width: 1280px; margin: 0 auto; padding: 18px 16px 28px; }
+    h1 { font-size: 1.35rem; margin: 0 0 4px; }
+    .sub { color: #a5b4fc; font-size: 0.92rem; margin: 0 0 14px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .embed .grid, .embed .wrap > h1, .embed .sub, .embed .controls, .embed .notes { display: none; }
+    .panel { background: rgba(15, 23, 42, 0.7); border: 1px solid rgba(255,255,255,0.12); border-radius: 18px; padding: 10px; }
+    .panel h2 { font-size: 0.98rem; margin: 2px 4px 8px; display: flex; justify-content: space-between; gap: 8px; }
+    .panel h2 small { color: #fde68a; font-weight: 600; }
+    .tile { position: relative; aspect-ratio: 4 / 3; border-radius: 16px; overflow: hidden; background: #1e293b; }
+    .tile iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+    .tile .smart-2d-stage { position: absolute; inset: 0; }
+    .live-dot { position: absolute; top: 10px; left: 10px; z-index: 6; background: rgba(15,23,42,0.72); color: #fff; font-size: 0.78rem; padding: 4px 10px; border-radius: 999px; }
+    .live-dot::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #ef4444; margin-right: 6px; animation: pulse 1.3s infinite; }
+    .clip-tag { position: absolute; bottom: 10px; right: 10px; z-index: 6; background: rgba(79,70,229,0.85); color: #fff; font-size: 0.76rem; font-weight: 700; padding: 4px 10px; border-radius: 999px; }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 10px; }
+    .controls button { font: inherit; font-weight: 700; border: 0; border-radius: 12px; padding: 10px 14px; cursor: pointer; color: #0f172a; background: #fde68a; }
+    .controls button.alt { background: #c7d2fe; }
+    .controls button.on { outline: 3px solid #f472b6; }
+    .notes { font-size: 0.88rem; color: #cbd5e1; line-height: 1.55; background: rgba(15,23,42,0.6); border-radius: 14px; padding: 10px 14px; }
+    .notes b { color: #fde68a; }
+    /* embedded single-tile mode (used for the 2D side) */
+    .solo { display: none; }
+    .embed .solo { display: block; position: fixed; inset: 0; }
+    .embed body, body.embed { background: #1e293b; }
+    @media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>🎥 BrightSpeak · Living Video Teacher (Google Flow Omni)</h1>
+    <p class="sub">ซ้าย = ระบบเดิม (ภาพนิ่ง + ปากสไปรต์) · ขวา = วิดีโอคนจริงจาก Google Flow วนลูปไร้รอยต่อ สลับท่าตามจังหวะพูด/ฟัง/ชม</p>
+
+    <div class="controls">
+      <button id="b-say">🔊 ครูพูดประโยคตัวอย่าง</button>
+      <button id="b-talk" class="alt">🗣️ กำลังพูด (ค้าง)</button>
+      <button id="b-listen" class="alt">👂 กำลังฟังเด็ก</button>
+      <button id="b-star">⭐ เด็กตอบถูก (+1 ดาว)</button>
+      <button id="b-wave">👋 ทักทาย</button>
+    </div>
+
+    <div class="grid">
+      <div class="panel">
+        <h2>2D Photo Rig (ปัจจุบัน) <small>ภาพนิ่ง + ปาก 4 ท่า</small></h2>
+        <div class="tile"><iframe id="rig2d" title="2D rig" src="poc-video.html?teacher=2d&embed=1"></iframe></div>
+      </div>
+      <div class="panel">
+        <h2>Living Video (ใหม่) <small>Omni 1.2 Flash · 720p · 4 ลูป</small></h2>
+        <div class="tile">
+          <div class="smart-2d-stage"><canvas id="cv-video" class="teacher-face-canvas"></canvas></div>
+          <div class="live-dot">LIVE · Teacher Maya</div>
+          <div class="clip-tag" id="clip-tag">loading…</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="notes" style="margin-top:14px">
+      <b>วิธีทำงาน:</b> ทุกคลิป (ฟัง 8s · พูด 10s · ชม 6s · โบกมือ 6s) สร้างใน Google Flow โหมด Frames โดยใช้ <b>เฟรมแรก = เฟรมสุดท้าย = ภาพเดียวกัน</b>
+      จึงวนลูปได้เนียนและต่อกันได้ทุกคู่ · ผู้เล่นวิดีโอ 2 ตัวสลับกันแบบ crossfade 0.28 วินาที · เสียงวิดีโอปิดเสมอ เสียงครูยังมาจาก Gemini Live เหมือนเดิม
+      · ⭐ เพิ่มดาวเมื่อไหร่ ครูปรบมือชมอัตโนมัติ · เปิดคลาสครูโบกมือทักทาย<br>
+      <b>ข้อจำกัด:</b> ปากในคลิป "พูด" ขยับตามจังหวะพูดทั่วไป ไม่ตรงทุกพยางค์ของเสียงจริง (ถ้าต้องการตรงทุกพยางค์ต้องใช้ Simli / lip-sync AI)
+    </div>
+  </div>
+
+  <div class="solo"><div class="smart-2d-stage"><canvas id="cv-solo" class="teacher-face-canvas"></canvas></div></div>
+  <span id="cls-stars" hidden>0</span>
+
+  <script src="video-teacher.js?v=17"></script>
+  <script src="avatar-rig.js?v=17"></script>
+  <script>
+    (function () {
+      const OUTFIT = 'maya-coral-cardigan';
+      const IMG = '/assets/teachers/maya-coral-cardigan.png';
+      const base = window.location.pathname.startsWith('/brightspeak') ? '/brightspeak' : '';
+      const params = new URLSearchParams(window.location.search);
+      const embed = params.get('embed') === '1';
+      const A = window.BrightSpeakAvatar;
+      const V = window.BrightSpeakVideoTeacher;
+
+      if (embed) {
+        document.documentElement.classList.add('embed');
+        document.body.classList.add('embed');
+        A.init(document.getElementById('cv-solo'), OUTFIT, `${base}${IMG}`);
+        window.addEventListener('message', (ev) => {
+          const m = ev.data || {};
+          if (m.type === 'speaking') A.setSpeaking(m.on);
+          if (m.type === 'listening') A.setListening(m.on);
+          if (m.type === 'emotion') A.setEmotion(m.emotion);
+        });
+        return;
+      }
+
+      const rig2d = document.getElementById('rig2d');
+      const send = (msg) => { try { rig2d.contentWindow.postMessage(msg, '*'); } catch (_) {} };
+      const starsEl = document.getElementById('cls-stars');
+      const tag = document.getElementById('clip-tag');
+      const LABEL = { listen: '👂 listen loop', talk: '🗣️ talk loop', celebrate: '🎉 celebrate', wave: '👋 wave' };
+      let talkHeld = false;
+
+      A.init(document.getElementById('cv-video'), OUTFIT, `${base}${IMG}`).then(() => {
+        V.watchStars(starsEl);
+        const t = () => { tag.textContent = A.isVideoMode() ? (LABEL[V.currentClip()] || V.currentClip()) : '2D fallback'; requestAnimationFrame(t); };
+        t();
+      });
+
+      function speak(on) {
+        A.setSpeaking(on);
+        send({ type: 'speaking', on });
+      }
+
+      document.getElementById('b-say').onclick = () => {
+        const text = "Hello superstar! Today we're going on a jungle adventure. Can you say 'elephant'? E-le-phant! Wonderful, let's try it together!";
+        const synth = window.speechSynthesis;
+        if (synth && synth.getVoices().length) {
+          synth.cancel();
+          const u = new SpeechSynthesisUtterance(text);
+          const v = synth.getVoices().find((x) => /en-US/i.test(x.lang) && /female|samantha|aria|jenny|ava/i.test(x.name)) || synth.getVoices().find((x) => /^en/i.test(x.lang));
+          if (v) u.voice = v;
+          u.rate = 0.95;
+          u.onstart = () => speak(true);
+          u.onend = () => speak(false);
+          synth.speak(u);
+        } else {
+          speak(true);
+          setTimeout(() => speak(false), 6500);
+        }
+      };
+      document.getElementById('b-talk').onclick = (e) => {
+        talkHeld = !talkHeld;
+        e.currentTarget.classList.toggle('on', talkHeld);
+        speak(talkHeld);
+      };
+      document.getElementById('b-listen').onclick = () => {
+        talkHeld = false;
+        document.getElementById('b-talk').classList.remove('on');
+        speak(false);
+        A.setListening(true);
+        send({ type: 'listening', on: true });
+      };
+      document.getElementById('b-star').onclick = () => {
+        starsEl.textContent = String((Number(starsEl.textContent) || 0) + 1);
+        send({ type: 'emotion', emotion: 'excited' });
+      };
+      document.getElementById('b-wave').onclick = () => V.wave();
+    })();
+  </script>
+</body>
+</html>

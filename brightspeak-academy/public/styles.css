@@ -657,3 +657,8 @@ h1, h2, h3, h4, p { margin: 0; }
 }
 .subject-chip.english { background: #eef2ff; color: #3730a3; }
 .subject-chip.math { background: #fef3c7; color: #92400e; }
+
+/* Living Video Teacher (Google Flow loops, crossfaded) — sits where the photo rig canvas is */
+.video-teacher-layer { position: absolute; inset: 0; z-index: 2; overflow: hidden; background: #e9dfd6 center / cover no-repeat; }
+.video-teacher-player { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 30%; opacity: 0; transition: opacity 0.28s ease; pointer-events: none; }
+.video-teacher-player.on { opacity: 1; }

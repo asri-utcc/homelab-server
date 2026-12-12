@@ -324,12 +324,33 @@ async function selectModel(page, model) {
   if (!dd2) await openSettings(page);
 }
 
+// Image mode shows aspect as a dropdown ("สัดส่วนภาพ: 9:16") whose menu items read
+// "16:9 จอกว้าง"; video mode uses plain toggle buttons instead.
+async function selectImageAspect(page, aspect) {
+  const dd = await firstVisible(page, ['.cdk-overlay-container button[aria-label^="สัดส่วนภาพ"]', '.cdk-overlay-container button[aria-label^="Aspect" i]'], 1500);
+  if (!dd) return clickOverlayLabel(page, aspect, false);
+  const label = (await dd.getAttribute('aria-label').catch(() => '')) || '';
+  if (label.trim().endsWith(` ${aspect}`)) return true;
+  await dd.click({ timeout: 4000 });
+  await page.waitForTimeout(600);
+  const item = page.locator('.cdk-overlay-container [role="menuitemradio"], .cdk-overlay-container [role="menuitem"], .cdk-overlay-container [role="option"]')
+    .filter({ hasText: new RegExp(`^\\s*${aspect.replace(':', '\\:')}(\\s|$)`) }).first();
+  if (!(await item.isVisible({ timeout: 1500 }).catch(() => false))) {
+    await closeOverlays(page);
+    throw new Error(`Image aspect "${aspect}" not offered in Flow`);
+  }
+  await item.click({ timeout: 4000 });
+  await page.waitForTimeout(600);
+  return true;
+}
+
 // Configure image mode (used by image generate so a leftover video mode can never
 // silently spend credits). Returns the live cost readout.
-async function ensureImageMode(page) {
+async function ensureImageMode(page, aspect) {
   await ensureStandardPromptBox(page);
   await openSettings(page);
   await clickOverlayLabel(page, 'image');
+  if (aspect) await selectImageAspect(page, String(aspect).trim());
   const cost = await readCreditCost(page);
   await closeOverlays(page);
   const chip = await readSettingsChip(page);

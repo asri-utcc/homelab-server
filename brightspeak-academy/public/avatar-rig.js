@@ -61,6 +61,9 @@ window.BrightSpeakAvatar = (function () {
   let simliDc = null;
   let simliActive = false;
 
+  // Living Video Teacher (real Google Flow video loops) — replaces the photo canvas when the outfit has loops
+  let videoMode = false;
+
   function apiBase() {
     return window.location.pathname.startsWith('/brightspeak') ? '/brightspeak' : '';
   }
@@ -133,6 +136,12 @@ window.BrightSpeakAvatar = (function () {
     ctx2d = canvas.getContext('2d');
     await Promise.all([ensureLandmarksLoaded(), ensureVisemeManifestLoaded()]);
     await loadOutfit(outfitId, imageUrl);
+    videoMode = false;
+    canvas.style.visibility = '';
+    if (window.BrightSpeakVideoTeacher && canvas.parentElement) {
+      videoMode = await window.BrightSpeakVideoTeacher.attach(canvas.parentElement, outfitId, { greet: true });
+      if (videoMode) canvas.style.visibility = 'hidden';
+    }
     randomizeFraming('start');
     if (!running) {
       running = true;
@@ -183,6 +192,7 @@ window.BrightSpeakAvatar = (function () {
     const wasSpeaking = speaking;
     speaking = Boolean(isSpk);
     if (emotion) currentEmotion = emotion;
+    if (videoMode) window.BrightSpeakVideoTeacher.setSpeaking(speaking);
     if (speaking && !wasSpeaking && Math.random() < 0.6) {
       randomizeFraming('speaking');
     }
@@ -198,6 +208,7 @@ window.BrightSpeakAvatar = (function () {
 
   function setEmotion(emotion) {
     currentEmotion = emotion || 'happy';
+    if (videoMode) window.BrightSpeakVideoTeacher.setEmotion(currentEmotion);
     if (emotion === 'excited' || emotion === 'surprised') {
       randomizeFraming('celebrate');
     }
@@ -374,7 +385,7 @@ window.BrightSpeakAvatar = (function () {
   function renderLoop(now) {
     if (!running) return;
     rafId = requestAnimationFrame(renderLoop);
-    if (!canvas || !ctx2d || !portraitOffscreen || simliActive) return;
+    if (!canvas || !ctx2d || !portraitOffscreen || simliActive || videoMode) return;
 
     const rect = canvas.getBoundingClientRect();
     if (rect.width < 10 || rect.height < 10) return;
@@ -529,6 +540,9 @@ window.BrightSpeakAvatar = (function () {
     running = false;
     if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
     disconnectSimli();
+    if (videoMode && window.BrightSpeakVideoTeacher) window.BrightSpeakVideoTeacher.detach();
+    videoMode = false;
+    if (canvas) canvas.style.visibility = '';
     speaking = false;
     listening = false;
     smoothOpen = 0;
@@ -547,6 +561,7 @@ window.BrightSpeakAvatar = (function () {
     feedSimliPcm,
     disconnectSimli,
     isSimliActive: () => simliActive,
+    isVideoMode: () => videoMode,
     stop
   };
 })();

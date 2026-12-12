@@ -1343,7 +1343,7 @@ async function generateStandalone(prompt, opts, deps = {}) {
     // 4b. Force standard prompt box in IMAGE mode and guard credits: a leftover
     //     video mode from a previous run must never silently spend video credits.
     const flowVideo = require('./flow-video');
-    const imgMode = await flowVideo.ensureImageMode(page);
+    const imgMode = await flowVideo.ensureImageMode(page, opts.aspect);
     const imgBudget = opts.maxCredits === undefined ? 0 : Number(opts.maxCredits);
     if (imgMode.cost === null || imgMode.cost > imgBudget) {
       return {

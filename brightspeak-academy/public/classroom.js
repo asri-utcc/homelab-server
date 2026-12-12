@@ -1186,6 +1186,7 @@ window.BrightSpeakClassroom = (function () {
       if (window.BrightSpeakLive) {
         window.BrightSpeakAvatar.setAnalyser(window.BrightSpeakLive.getAnalyser());
       }
+      if (window.BrightSpeakVideoTeacher) window.BrightSpeakVideoTeacher.watchStars(document.getElementById('cls-stars'));
     }
 
     document.getElementById('cls-title').textContent = `${data.scene.emoji} ${data.scene.name}${data.lessonPlan && data.lessonPlan.subject === 'math' ? ` · 🔢 คณิตศาสตร์ ${data.lessonPlan.levelCode || ''}` : ''}`;

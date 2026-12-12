@@ -1113,6 +1113,20 @@ h1, h2, h3, h4, p { margin: 0; }
 .stime-more { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 10px 12px; font-size: 0.86rem; }
 .stime-more summary { cursor: pointer; font-weight: 700; color: #475569; }
 .stime-submit-btn { width: 100%; min-height: 52px; }
+.stime-now-bar { display: flex; gap: 8px; flex-wrap: wrap; }
+.stime-now-bar .btn { min-height: 46px; }
+.stime-now-btn { width: 100%; min-height: 50px; font-size: 1rem; }
+.stime-or-divider {
+  display: flex; align-items: center; gap: 10px;
+  color: #64748b; font-size: 0.78rem; font-weight: 700;
+}
+.stime-or-divider::before, .stime-or-divider::after {
+  content: ''; flex: 1; height: 1px; background: #e2e8f0;
+}
+.stime-late-hint {
+  background: #eff6ff; border: 1px solid #bfdbfe; color: #1e40af;
+  border-radius: 11px; padding: 8px 12px; font-size: 0.82rem; line-height: 1.45;
+}
 
 /* Simple Booking Row */
 .simple-bk-row {
@@ -1238,6 +1252,7 @@ h1, h2, h3, h4, p { margin: 0; }
   .kid-home-shell { padding: 16px 12px 36px; gap: 16px; }
   .pkid-subj-grid { grid-template-columns: 1fr; }
   .stime-day-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stime-now-bar { flex-direction: column; }
   .kid-dock { gap: 8px; }
   .kid-dock-tile { padding: 12px 6px; }
   .portal-nav { padding: 10px 12px 2px; }

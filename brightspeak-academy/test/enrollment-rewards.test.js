@@ -441,3 +441,103 @@ test('reschedule flow & 3-mode family schedule policy: free, approval, parent_on
     }
   });
 });
+
+test('instant learn-now booking & reschedule works in free/approval modes and respects parent_only', async () => {
+  await withServer(async (base) => {
+    const sa = await reqJson(base, '/api/auth/login', {
+      method: 'POST',
+      body: { email: 'asri.utcc@gmail.com', password: process.env.BRIGHTSPEAK_SUPERADMIN_PASSWORD || '2569' }
+    });
+    assert.strictEqual(sa.status, 200);
+
+    // Create a clean student enrolled in english & math
+    const cr = await reqJson(base, '/api/students', {
+      method: 'POST',
+      cookie: sa.cookie,
+      body: { name: 'น้องด่วน', nickname: 'QuickKid', age: 7, pinCode: '4321', enrollSubjects: ['english', 'math'] }
+    });
+    assert.strictEqual(cr.status, 201);
+    const stu = cr.data.student;
+
+    const stuLogin = await reqJson(base, '/api/auth/student-pin', {
+      method: 'POST',
+      body: { studentId: stu.id, pin: '4321' }
+    });
+    assert.strictEqual(stuLogin.status, 200);
+
+    try {
+      // 1. Free mode: student books English RIGHT NOW (now + 30s) -> auto-assigns teacher & canJoin immediately!
+      await reqJson(base, '/api/family/settings', { method: 'PATCH', cookie: sa.cookie, body: { studentScheduleMode: 'free' } });
+      const nowPlus30 = new Date(Date.now() + 30 * 1000).toISOString();
+      const bkNow = await reqJson(base, '/api/bookings', {
+        method: 'POST',
+        cookie: stuLogin.cookie,
+        body: { scheduledStartIso: nowPlus30, durationMin: 15, subject: 'english' }
+      });
+      assert.strictEqual(bkNow.status, 201);
+      assert.strictEqual(bkNow.data.booking.canJoin, true);
+      assert.ok(bkNow.data.booking.teacherId, 'Immediate student booking must auto-assign a teacher');
+      // Cancel so next test doesn't overlap
+      await reqJson(base, `/api/bookings/${bkNow.data.booking.id}`, { method: 'DELETE', cookie: stuLogin.cookie });
+
+      // 2. Free mode: student reschedules a future Math class to RIGHT NOW -> canJoin immediately!
+      const tFuture = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
+      const bkFut = await reqJson(base, '/api/bookings', {
+        method: 'POST',
+        cookie: stuLogin.cookie,
+        body: { scheduledStartIso: tFuture, durationMin: 15, subject: 'math' }
+      });
+      assert.strictEqual(bkFut.status, 201);
+      assert.strictEqual(bkFut.data.booking.canJoin, false);
+
+      const rsNow = await reqJson(base, `/api/bookings/${bkFut.data.booking.id}/reschedule`, {
+        method: 'POST',
+        cookie: stuLogin.cookie,
+        body: { newStartIso: new Date(Date.now() + 30 * 1000).toISOString() }
+      });
+      assert.strictEqual(rsNow.status, 200);
+      assert.strictEqual(rsNow.data.mode, 'applied');
+      assert.strictEqual(rsNow.data.booking.canJoin, true);
+      assert.ok(rsNow.data.booking.teacherId);
+      await reqJson(base, `/api/bookings/${bkFut.data.booking.id}`, { method: 'DELETE', cookie: stuLogin.cookie });
+
+      // 3. Approval mode: student requests "learn now", parent approves 40 min later -> clamped to now & unlocked!
+      await reqJson(base, '/api/family/settings', { method: 'PATCH', cookie: sa.cookie, body: { studentScheduleMode: 'approval' } });
+      const bkAppr = await reqJson(base, '/api/bookings', {
+        method: 'POST',
+        cookie: sa.cookie,
+        body: { studentId: stu.id, scheduledStartIso: tFuture, durationMin: 15, subject: 'english' }
+      });
+      assert.strictEqual(bkAppr.status, 201);
+      const bkApprId = bkAppr.data.booking.id;
+
+      const reqNow = await reqJson(base, `/api/bookings/${bkApprId}/reschedule`, {
+        method: 'POST',
+        cookie: stuLogin.cookie,
+        body: { newStartIso: new Date(Date.now() + 30 * 1000).toISOString(), note: 'เพิ่งกลับถึงบ้านค่ะ' }
+      });
+      assert.strictEqual(reqNow.status, 200);
+      assert.strictEqual(reqNow.data.mode, 'pending');
+
+      // Simulate parent approving 45 minutes later via bookingMod.decideReschedule
+      const futureApproveMs = Date.now() + 45 * 60 * 1000;
+      const decided = bookingMod.decideReschedule({ bookingId: bkApprId, approve: true }, conn, futureApproveMs);
+      assert.strictEqual(decided.approved, true);
+      assert.strictEqual(decided.booking.status, 'booked');
+      assert.strictEqual(decided.booking.parent_override_unlocked, 1);
+      const joinAfterLateApprove = bookingMod.canJoinBooking(decided.booking, conn, futureApproveMs);
+      assert.strictEqual(joinAfterLateApprove.ok, true);
+
+      // 4. Parent-only mode: student CANNOT book right now
+      await reqJson(base, '/api/family/settings', { method: 'PATCH', cookie: sa.cookie, body: { studentScheduleMode: 'parent_only' } });
+      const blkNow = await reqJson(base, '/api/bookings', {
+        method: 'POST',
+        cookie: stuLogin.cookie,
+        body: { scheduledStartIso: new Date(Date.now() + 30 * 1000).toISOString(), subject: 'math' }
+      });
+      assert.strictEqual(blkNow.status, 403);
+    } finally {
+      await reqJson(base, '/api/family/settings', { method: 'PATCH', cookie: sa.cookie, body: { studentScheduleMode: 'free' } });
+    }
+  });
+});

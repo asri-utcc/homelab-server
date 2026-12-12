@@ -281,8 +281,8 @@ function rescheduleBooking({ bookingId, newStartIso, note = '', actorRole = 'stu
   if (!Number.isFinite(newStartMs)) {
     throw Object.assign(new Error('เวลาใหม่ไม่ถูกต้องค่ะ'), { status: 400 });
   }
-  if (!isParentOrAdmin && newStartMs < nowMs + 5 * 60 * 1000) {
-    throw Object.assign(new Error('กรุณาเลือกเวลาใหม่ที่อยู่ข้างหน้าอย่างน้อย 5 นาทีค่ะ'), { status: 400 });
+  if (!isParentOrAdmin && newStartMs < nowMs - 2 * 60 * 1000) {
+    throw Object.assign(new Error('ไม่สามารถเลื่อนไปเวลาย้อนหลังได้ค่ะ กรุณาเลือกตอนนี้หรือเวลาข้างหน้า'), { status: 400 });
   }
 
   const durMin = Math.max(10, Math.min(25, Number(b.duration_min) || 15));
@@ -367,7 +367,15 @@ function decideReschedule({ bookingId, approve = true }, conn = getDb(), nowMs =
     return { approved: false, booking: conn.prepare('SELECT * FROM bookings WHERE id = ?').get(b.id) };
   }
 
-  const newStartMs = Date.parse(b.reschedule_requested_iso);
+  const rawStartMs = Date.parse(b.reschedule_requested_iso);
+  if (!Number.isFinite(rawStartMs)) {
+    throw Object.assign(new Error('เวลาที่ขอเลื่อนไม่ถูกต้องค่ะ'), { status: 400 });
+  }
+  // If time passed while waiting for parent approval (e.g. child asked "learn now"),
+  // clamp to now and unlock so approving never immediately expires into 'missed'.
+  const isImmediateApproval = rawStartMs <= nowMs + 10 * 60 * 1000;
+  const newStartMs = rawStartMs < nowMs ? nowMs : rawStartMs;
+  const effectiveIso = new Date(newStartMs).toISOString();
   const durMin = Math.max(10, Math.min(25, Number(b.duration_min) || 15));
   const overlapping = conn.prepare(`
     SELECT id, scheduled_start_iso, duration_min FROM bookings
@@ -386,12 +394,13 @@ function decideReschedule({ bookingId, approve = true }, conn = getDb(), nowMs =
   const resetAutoTeacher = b.teacher_locked_by === 'auto' && ((newStartMs - nowMs) / 60000) > lockMin;
   conn.prepare(`
     UPDATE bookings
-    SET scheduled_start_iso = ?, status = 'booked',
+    SET scheduled_start_iso = ?, status = 'booked', parent_override_unlocked = ?,
         teacher_id = ?, outfit_id = ?, scene_id = ?,
         reschedule_requested_iso = NULL, reschedule_status = 'approved', reschedule_note = ''
     WHERE id = ?
   `).run(
-    b.reschedule_requested_iso,
+    effectiveIso,
+    isImmediateApproval ? 1 : 0,
     resetAutoTeacher ? null : b.teacher_id,
     resetAutoTeacher ? null : b.outfit_id,
     resetAutoTeacher ? null : b.scene_id,

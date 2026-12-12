@@ -58,11 +58,11 @@ window.BrightSpeakApp = (function () {
   const THAI_MONTHS_SHORT = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
   const THAI_DOW = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'];
   const THAI_DOW_SHORT = ['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.'];
-  const QUICK_SLOTS = ['09:00', '10:00', '11:00', '14:00', '15:30', '16:00', '16:30', '17:00', '17:30', '18:00', '18:30', '19:00', '19:30', '20:00'];
+  const QUICK_SLOTS = ['09:00', '10:00', '11:00', '14:00', '15:30', '16:00', '16:30', '17:00', '17:30', '18:00', '18:30', '19:00', '19:30', '20:00', '20:30', '21:00'];
   const TIME_GROUPS = [
     { label: '☀️ ช่วงเช้า', slots: ['09:00', '10:00', '11:00'] },
     { label: '🌤️ ช่วงบ่าย', slots: ['14:00', '15:00', '16:00', '16:30'] },
-    { label: '🌆 ช่วงเย็น', slots: ['17:00', '17:30', '18:00', '18:30', '19:00', '19:30', '20:00'] }
+    { label: '🌆 ช่วงเย็น–ค่ำ', slots: ['17:00', '17:30', '18:00', '18:30', '19:00', '19:30', '20:00', '20:30', '21:00'] }
   ];
 
   const EN_LV_NAMES = {
@@ -543,7 +543,7 @@ window.BrightSpeakApp = (function () {
     const tomorrowKey = bkkOffsetDateKey(1);
     const dayAfterKey = bkkOffsetDateKey(2);
 
-    let selectedDate = nowHour >= 20 ? tomorrowKey : todayKey;
+    let selectedDate = nowHour >= 21 ? tomorrowKey : todayKey;
     let selectedTime = '17:30';
     let showOtherDate = false;
     let selectedDuration = booking ? (booking.durationMin || 15) : 15;
@@ -554,26 +554,35 @@ window.BrightSpeakApp = (function () {
     const isSlotInPast = (dateKey, hhmm) => {
       if (isParent) return false;
       const ms = Date.parse(bkkDateTimeToIso(dateKey, hhmm));
-      return ms < Date.now() + 10 * 60 * 1000;
+      return ms < Date.now() + 2 * 60 * 1000;
     };
     const pickValidSlot = (dk) => {
       const allSlots = TIME_GROUPS.flatMap((g) => g.slots);
       if (!isSlotInPast(dk, selectedTime)) return selectedTime;
       const firstOk = allSlots.find((tm) => !isSlotInPast(dk, tm));
-      return firstOk || '17:30';
+      if (firstOk) return firstOk;
+      if (dk === todayKey) {
+        const soonMs = Date.now() + 5 * 60 * 1000;
+        if (fmtBkkDateKey(soonMs) === todayKey) {
+          const soonBkk = new Date(soonMs + 7 * 3600 * 1000);
+          return `${String(soonBkk.getUTCHours()).padStart(2, '0')}:${String(soonBkk.getUTCMinutes()).padStart(2, '0')}`;
+        }
+        return '23:59';
+      }
+      return '17:30';
     };
     selectedTime = pickValidSlot(selectedDate);
 
     if (isResched) {
       titleEl.textContent = needsApproval ? '🕐 ขอเลื่อนเวลาเรียน' : '🕐 เปลี่ยนเวลาเรียน';
       subEl.textContent = needsApproval
-        ? 'เลือกวัน-เวลาใหม่ที่ต้องการ แล้วรอผู้ปกครองกดอนุมัติค่ะ'
-        : 'เลือกวันและเวลาใหม่ที่สะดวกได้เลยค่ะ';
+        ? 'กดขอเรียนตอนนี้เลย หรือเลือกวัน-เวลาใหม่แล้วรอผู้ปกครองอนุมัติค่ะ'
+        : 'กดเรียนตอนนี้เลย หรือเลือกวันและเวลาใหม่ที่สะดวกได้เลยค่ะ';
     } else {
       titleEl.textContent = isParent
         ? `📅 นัดเวลาเรียนให้น้อง ${student ? student.nickname : ''}`
         : '📅 เลือกเวลาเรียน';
-      subEl.textContent = 'แค่ 2 ขั้นตอน: เลือกวัน → แตะเวลา → ยืนยัน';
+      subEl.textContent = 'กดเรียนตอนนี้เลย หรือเลือกวัน → แตะเวลา → ยืนยัน';
     }
 
     openModal('modal-simple-time');
@@ -593,6 +602,50 @@ window.BrightSpeakApp = (function () {
 
       const teacherOpts = '<option value="">🎲 ให้ระบบสุ่มคุณครูให้ (แนะนำ)</option>' +
         (catalog.teachers || []).map((t) => `<option value="${t.id}" ${selectedTeacherId === t.id ? 'selected' : ''}>${esc(t.name)} (${esc(t.roleTitle)})</option>`).join('');
+
+      const allPresetsDisabled = !isParent && TIME_GROUPS.every((g) => g.slots.every((tm) => isSlotInPast(selectedDate, tm)));
+      let instantSectionHtml = '';
+      if (isParent && !isResched) {
+        instantSectionHtml = `
+          <div class="stime-now-bar">
+            <button type="button" class="btn btn-mint-soft flex-1" id="btn-st-parent-now">
+              ⚡ เปิดห้องให้น้องเรียนตอนนี้เลย
+            </button>
+            <button type="button" class="btn btn-mint" id="btn-st-parent-test-now">
+              ▶ เปิด &amp; เข้าทดสอบทันที
+            </button>
+          </div>
+          <div class="stime-or-divider"><span>หรือเลือกวันและเวลาล่วงหน้า</span></div>
+        `;
+      } else if (isParent && isResched) {
+        instantSectionHtml = `
+          <div class="stime-now-bar">
+            <button type="button" class="btn btn-mint-soft flex-1" id="btn-st-parent-resched-now">
+              ⚡ เลื่อนมาเรียนตอนนี้เลย
+            </button>
+            <button type="button" class="btn btn-mint" id="btn-st-parent-resched-test-now">
+              ▶ เลื่อน &amp; เข้าทดสอบทันที
+            </button>
+          </div>
+          <div class="stime-or-divider"><span>หรือเลือกวันและเวลาใหม่</span></div>
+        `;
+      } else if (!isParent && !isResched && scheduleMode !== 'parent_only') {
+        instantSectionHtml = `
+          <button type="button" class="btn btn-mint stime-now-btn" id="btn-st-kid-now">
+            ⚡ จองเรียน${esc(subjectLabel(selectedSubject))}ตอนนี้เลย (เข้าห้องได้ทันที!)
+          </button>
+          <div class="stime-or-divider"><span>หรือนัดเวลาล่วงหน้า</span></div>
+        `;
+      } else if (!isParent && isResched && scheduleMode !== 'parent_only') {
+        instantSectionHtml = `
+          <button type="button" class="btn ${needsApproval ? 'btn-mint-soft' : 'btn-mint'} stime-now-btn" id="btn-st-kid-resched-now">
+            ${needsApproval
+              ? '⚡ ขอเลื่อนมาเรียนตอนนี้เลย (รอผู้ปกครองอนุมัติ)'
+              : '⚡ เลื่อนมาเรียนตอนนี้เลย (เข้าห้องได้ทันที!)'}
+          </button>
+          <div class="stime-or-divider"><span>หรือเลือกวันและเวลาใหม่</span></div>
+        `;
+      }
 
       body.innerHTML = `
         <div class="stack gap-md">
@@ -620,11 +673,7 @@ window.BrightSpeakApp = (function () {
             </div>
           `)}
 
-          ${isParent && !isResched ? `
-            <button type="button" class="btn btn-mint-soft" id="btn-st-parent-now">
-              ⚡ เปิดห้องให้น้องเรียนตอนนี้เลย (ไม่ต้องรอเวลา)
-            </button>
-          ` : ''}
+          ${instantSectionHtml}
 
           <div>
             <div class="stime-step-lbl">1. เลือกวัน</div>
@@ -649,6 +698,7 @@ window.BrightSpeakApp = (function () {
 
           <div>
             <div class="stime-step-lbl">2. เลือกเวลา</div>
+            ${allPresetsDisabled ? '<div class="stime-late-hint mb-xs">🌙 เลยช่วงเวลาแนะนำวันนี้แล้ว — กดปุ่ม <b>⚡ เรียนตอนนี้เลย</b> ด้านบน หรือพิมพ์เวลาเองด้านล่างได้เลยค่ะ</div>' : ''}
             <div class="stack gap-xs">
               ${TIME_GROUPS.map((grp) => `
                 <div class="stime-group">
@@ -670,7 +720,7 @@ window.BrightSpeakApp = (function () {
 
           ${needsApproval ? `
             <label class="lbl">บอกคุณพ่อคุณแม่สั้นๆ (ไม่บังคับ)
-              <input type="text" id="inp-st-note" class="inp" maxlength="100" placeholder="เช่น ขอทำการบ้านก่อนค่ะ" value="${esc(noteText)}" autocomplete="off" data-lpignore="true" />
+              <input type="text" id="inp-st-note" class="inp" maxlength="100" placeholder="เช่น เพิ่งกลับจากข้างนอก พร้อมเรียนตอนนี้เลยค่ะ" value="${esc(noteText)}" autocomplete="off" data-lpignore="true" />
             </label>
           ` : ''}
 
@@ -743,27 +793,115 @@ window.BrightSpeakApp = (function () {
       const teaSel = document.getElementById('sel-st-teacher');
       if (teaSel) teaSel.onchange = () => { selectedTeacherId = teaSel.value || ''; };
 
+      const parentBookNow = async (enterImmediately) => {
+        if (enterImmediately && window.BrightSpeakLive) window.BrightSpeakLive.unlockAudio();
+        const b1 = document.getElementById('btn-st-parent-now');
+        const b2 = document.getElementById('btn-st-parent-test-now');
+        if (b1) b1.disabled = true;
+        if (b2) b2.disabled = true;
+        try {
+          const r = await api('/api/bookings', {
+            method: 'POST',
+            body: JSON.stringify({
+              studentId: student.id,
+              scheduledStartIso: new Date(Date.now() + 30 * 1000).toISOString(),
+              durationMin: selectedDuration || 15,
+              teacherId: selectedTeacherId || null,
+              subject: selectedSubject
+            })
+          });
+          closeModal('modal-simple-time');
+          if (enterImmediately && r.booking && r.booking.id) {
+            toast(`▶ กำลังเข้าห้องทดสอบวิชา${subjectLabel(selectedSubject)}...`);
+            enterLiveClass(r.booking.id, 'view-portal');
+          } else {
+            toast(`⚡ เปิดห้องเรียน${subjectLabel(selectedSubject)}ให้เข้าเรียนได้ทันทีแล้วค่ะ!`);
+            await onDone();
+          }
+        } catch (err) {
+          toast(`❌ ${err.message}`);
+          if (b1) b1.disabled = false;
+          if (b2) b2.disabled = false;
+        }
+      };
       const parentNowBtn = document.getElementById('btn-st-parent-now');
-      if (parentNowBtn) {
-        parentNowBtn.onclick = async () => {
-          parentNowBtn.disabled = true;
+      if (parentNowBtn) parentNowBtn.onclick = () => parentBookNow(false);
+      const parentTestNowBtn = document.getElementById('btn-st-parent-test-now');
+      if (parentTestNowBtn) parentTestNowBtn.onclick = () => parentBookNow(true);
+
+      const parentReschedNow = async (enterImmediately) => {
+        if (enterImmediately && window.BrightSpeakLive) window.BrightSpeakLive.unlockAudio();
+        const b1 = document.getElementById('btn-st-parent-resched-now');
+        const b2 = document.getElementById('btn-st-parent-resched-test-now');
+        if (b1) b1.disabled = true;
+        if (b2) b2.disabled = true;
+        try {
+          await api(`/api/bookings/${booking.id}/unlock`, { method: 'POST' });
+          closeModal('modal-simple-time');
+          if (enterImmediately) {
+            toast('▶ กำลังเข้าห้องทดสอบทันที...');
+            enterLiveClass(booking.id, 'view-portal');
+          } else {
+            toast('⚡ เลื่อนมาเรียนตอนนี้เลยเรียบร้อยค่ะ!');
+            await onDone();
+          }
+        } catch (err) {
+          toast(`❌ ${err.message}`);
+          if (b1) b1.disabled = false;
+          if (b2) b2.disabled = false;
+        }
+      };
+      const parentReschedNowBtn = document.getElementById('btn-st-parent-resched-now');
+      if (parentReschedNowBtn) parentReschedNowBtn.onclick = () => parentReschedNow(false);
+      const parentReschedTestBtn = document.getElementById('btn-st-parent-resched-test-now');
+      if (parentReschedTestBtn) parentReschedTestBtn.onclick = () => parentReschedNow(true);
+
+      const kidNowBtn = document.getElementById('btn-st-kid-now');
+      if (kidNowBtn) {
+        kidNowBtn.onclick = async () => {
+          kidNowBtn.disabled = true;
           try {
             await api('/api/bookings', {
               method: 'POST',
               body: JSON.stringify({
-                studentId: student.id,
-                scheduledStartIso: new Date(Date.now() + 60 * 1000).toISOString(),
+                scheduledStartIso: new Date(Date.now() + 30 * 1000).toISOString(),
                 durationMin: selectedDuration || 15,
-                teacherId: selectedTeacherId || null,
+                teacherId: null,
                 subject: selectedSubject
               })
             });
-            toast(`⚡ เปิดห้องเรียน${subjectLabel(selectedSubject)}ให้เข้าเรียนได้ทันทีแล้วค่ะ!`);
+            toast(`⚡ จองเรียน${subjectLabel(selectedSubject)}ตอนนี้เลยเรียบร้อย! กดปุ่มสีเขียว "▶ เข้าห้องเรียนเลย!" ได้ทันทีค่ะ`);
             closeModal('modal-simple-time');
             await onDone();
           } catch (err) {
             toast(`❌ ${err.message}`);
-            parentNowBtn.disabled = false;
+            kidNowBtn.disabled = false;
+          }
+        };
+      }
+
+      const kidReschedNowBtn = document.getElementById('btn-st-kid-resched-now');
+      if (kidReschedNowBtn) {
+        kidReschedNowBtn.onclick = async () => {
+          kidReschedNowBtn.disabled = true;
+          try {
+            const r = await api(`/api/bookings/${booking.id}/reschedule`, {
+              method: 'POST',
+              body: JSON.stringify({
+                newStartIso: new Date(Date.now() + 30 * 1000).toISOString(),
+                note: noteText || (needsApproval ? 'พร้อมเรียนตอนนี้เลยค่ะ' : '')
+              })
+            });
+            if (r.mode === 'pending') {
+              toast('📩 ส่งคำขอเรียนตอนนี้เลยให้ผู้ปกครองแล้วค่ะ รอผู้ปกครองกดอนุมัติแป๊บเดียวนะ');
+            } else {
+              toast('⚡ เลื่อนมาเรียนตอนนี้เลยแล้ว! กดปุ่มสีเขียว "▶ เข้าห้องเรียนเลย!" ได้ทันทีค่ะ');
+            }
+            closeModal('modal-simple-time');
+            await onDone();
+          } catch (err) {
+            toast(`❌ ${err.message}`);
+            kidReschedNowBtn.disabled = false;
           }
         };
       }
@@ -1180,20 +1318,50 @@ window.BrightSpeakApp = (function () {
         <div class="kid-hero-empty">
           <div class="kid-hero-sprite-lg">${spriteImgHtml(subjectSprite(enrolledList[0].subjectId), enrolledList[0].emoji, 'kid-hero-sprite-img', enrolledList[0].label.th)}</div>
           <div class="kid-hero-text">
-            <div class="kid-hero-badge">ยังไม่ได้นัดเวลา</div>
-            <h2>${canKidSchedule ? 'เลือกเวลาเรียนกันเลย!' : 'ยังไม่มีคิวเรียนตอนนี้'}</h2>
+            <div class="kid-hero-badge">พร้อมเรียนแล้ว</div>
+            <h2>${canKidSchedule ? 'พร้อมเรียนตอนนี้เลยไหม?' : 'ยังไม่มีคิวเรียนตอนนี้'}</h2>
             <p class="kid-hero-meta">${canKidSchedule
-              ? `หนูมีวิชา ${enrolledList.map((e) => e.label.th).join(' และ ')} — กดเลือกวันและเวลาที่พร้อมเรียนได้เลย`
+              ? `หนูมีวิชา ${enrolledList.map((e) => e.label.th).join(' และ ')} — กดจองเรียนตอนนี้เลย หรือนัดเวลาล่วงหน้าก็ได้ค่ะ`
               : 'ให้คุณพ่อหรือคุณแม่ช่วยนัดเวลาเรียนให้ก่อนนะ'}</p>
             <div class="kid-hero-actions mt-sm">
               ${canKidSchedule
-                ? '<button type="button" class="btn btn-gold btn-lg" id="btn-hero-pick-time">📅 เลือกเวลาเรียน</button>'
+                ? `<button type="button" class="btn btn-mint btn-lg" id="btn-hero-learn-now">⚡ จองเรียนตอนนี้เลย</button>
+                   <button type="button" class="btn btn-hero-soft" id="btn-hero-pick-time">📅 นัดเวลาล่วงหน้า</button>`
                 : '<button type="button" class="btn btn-hero-soft" id="btn-hero-open-parent">🔒 ให้ผู้ปกครองนัดเวลา</button>'}
               <button type="button" class="btn btn-hero-soft" id="btn-hero-review">🃏 ทบทวนศัพท์ฟรี</button>
             </div>
           </div>
         </div>
       `;
+      const learnNowBtn = document.getElementById('btn-hero-learn-now');
+      if (learnNowBtn) {
+        learnNowBtn.onclick = async () => {
+          if (enrolledList.length === 1) {
+            learnNowBtn.disabled = true;
+            try {
+              await api('/api/bookings', {
+                method: 'POST',
+                body: JSON.stringify({
+                  scheduledStartIso: new Date(Date.now() + 30 * 1000).toISOString(),
+                  durationMin: 15,
+                  teacherId: null,
+                  subject: enrolledList[0].subjectId
+                })
+              });
+              toast(`⚡ จองเรียน${enrolledList[0].label.th}ตอนนี้เลยแล้ว! กดปุ่มสีเขียว "▶ เข้าห้องเรียนเลย!" ได้เลยค่ะ`);
+              await loadStudentLobby();
+            } catch (err) {
+              toast(`❌ ${err.message}`);
+              learnNowBtn.disabled = false;
+            }
+          } else {
+            openSimpleTimeModal({
+              mode: 'book', student: stu, enrollments, defaultSubject: enrolledList[0].subjectId,
+              isParent: false, scheduleMode, onDone: () => loadStudentLobby()
+            });
+          }
+        };
+      }
       const pickBtn = document.getElementById('btn-hero-pick-time');
       if (pickBtn) {
         pickBtn.onclick = () => openSimpleTimeModal({
@@ -1210,6 +1378,7 @@ window.BrightSpeakApp = (function () {
         ? 'สุ่มคุณครูให้ก่อนเรียน 1 ชม.'
         : (activeBk.teacherName.startsWith('Teacher ') ? activeBk.teacherName : `คุณครู ${activeBk.teacherName}`);
       const isPendingResched = activeBk.rescheduleStatus === 'pending' && activeBk.rescheduleRequestedIso;
+      const canInstantResched = !activeBk.canJoin && scheduleMode === 'free' && activeBk.canReschedule;
       nextBox.innerHTML = `
         <div class="kid-hero-class">
           <div class="kid-hero-sprite-lg">${spriteImgHtml(subjectSprite(activeBk.subject), activeBk.subjectEmoji, 'kid-hero-sprite-img', activeBk.subjectLabel)}</div>
@@ -1231,9 +1400,11 @@ window.BrightSpeakApp = (function () {
             <div class="kid-hero-actions mt-sm">
               ${activeBk.canJoin
                 ? `<button type="button" id="btn-enter-live-class" class="btn btn-mint btn-xl">${activeBk.status === 'in_progress' ? '▶ กลับเข้าห้องเรียน!' : '▶ เข้าห้องเรียนเลย!'}</button>`
-                : `<span class="kid-wait-pill">ห้องเปิดก่อนเวลาเรียน 10 นาที</span>`}
+                : (canInstantResched
+                  ? '<button type="button" id="btn-hero-resched-now" class="btn btn-mint btn-lg">⚡ เลื่อนมาเรียนตอนนี้เลย</button>'
+                  : '<span class="kid-wait-pill">ห้องเปิดก่อนเวลาเรียน 10 นาที</span>')}
               ${canKidSchedule && activeBk.canReschedule
-                ? `<button type="button" id="btn-hero-reschedule" class="btn btn-hero-soft">${isPendingResched ? '🕐 เปลี่ยนเวลาที่ขอใหม่' : '🕐 ขอเลื่อนเวลา'}</button>`
+                ? `<button type="button" id="btn-hero-reschedule" class="btn btn-hero-soft">${isPendingResched ? '🕐 เปลี่ยนเวลาที่ขอใหม่' : (canInstantResched ? '🕐 เลื่อนเวลาอื่น' : '🕐 ขอเลื่อนเวลา')}</button>`
                 : ''}
             </div>
           </div>
@@ -1241,6 +1412,23 @@ window.BrightSpeakApp = (function () {
       `;
       const enterBtn = document.getElementById('btn-enter-live-class');
       if (enterBtn) enterBtn.onclick = () => enterLiveClass(activeBk.id, 'view-student-lobby');
+      const reschedNowBtn = document.getElementById('btn-hero-resched-now');
+      if (reschedNowBtn) {
+        reschedNowBtn.onclick = async () => {
+          reschedNowBtn.disabled = true;
+          try {
+            await api(`/api/bookings/${activeBk.id}/reschedule`, {
+              method: 'POST',
+              body: JSON.stringify({ newStartIso: new Date(Date.now() + 30 * 1000).toISOString() })
+            });
+            toast('⚡ เลื่อนมาเรียนตอนนี้เลยแล้ว! กดปุ่มสีเขียว "▶ เข้าห้องเรียนเลย!" ได้ทันทีค่ะ');
+            await loadStudentLobby();
+          } catch (err) {
+            toast(`❌ ${err.message}`);
+            reschedNowBtn.disabled = false;
+          }
+        };
+      }
       const reschedBtn = document.getElementById('btn-hero-reschedule');
       if (reschedBtn) {
         reschedBtn.onclick = () => openSimpleTimeModal({
@@ -2131,7 +2319,7 @@ window.BrightSpeakApp = (function () {
             </div>
             <div class="row gap-xs center" style="flex-wrap:wrap">
               ${nextBk.canJoin
-                ? `<button type="button" class="btn btn-primary btn-sm" data-test-cls="${nextBk.id}">▶ เข้าห้อง</button>`
+                ? `<button type="button" class="btn btn-mint btn-sm" data-test-cls="${nextBk.id}">▶ เข้าห้องเรียน</button>`
                 : `<button type="button" class="btn btn-gold btn-sm" data-p-unlock="${nextBk.id}">🎟️ เปิดเรียนตอนนี้</button>`}
               <button type="button" class="btn btn-ghost btn-sm" data-p-resched="${nextBk.id}">🕐 เลื่อน</button>
             </div>
@@ -2139,7 +2327,7 @@ window.BrightSpeakApp = (function () {
         ` : `
           <div class="pkid-next-bar empty">
             <span class="muted text-sm">${enrolledCount ? 'ยังไม่มีคิวเรียนถัดไป' : 'เปิดวิชาด้านบนเพื่อเริ่มเรียน'}</span>
-            ${enrolledCount ? `<button type="button" class="btn btn-gold btn-sm" data-p-book-any="${s.id}">📅 นัดเวลาให้ลูก</button>` : ''}
+            ${enrolledCount ? `<button type="button" class="btn btn-gold btn-sm" data-p-book-any="${s.id}">⚡ เรียนตอนนี้ / นัดเวลา</button>` : ''}
           </div>
         `;
 
@@ -2191,7 +2379,7 @@ window.BrightSpeakApp = (function () {
       sList.querySelectorAll('[data-p-unlock]').forEach((b) => {
         b.onclick = async () => {
           await api(`/api/bookings/${b.dataset.pUnlock}/unlock`, { method: 'POST' });
-          toast('🎟️ เปิดห้องเรียนให้เข้าได้ทันทีแล้วค่ะ!');
+          toast('🎟️ เปิดห้องเรียนตอนนี้แล้ว! กดปุ่มสีเขียว "▶ เข้าห้องเรียน" หรือเข้าจากหน้าเด็กได้เลยค่ะ');
           await refreshPortalData();
         };
       });

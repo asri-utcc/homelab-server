@@ -117,7 +117,30 @@ const RAW_ITEMS = [
   { id: 'ac_crystal_signet',name: 'Crystal Signet',     en: 'Crystal Signet',     th: 'แหวนผนึกคริสตัล',     type: 'equip', slot: 'accessory', lv: 28, rarity: 'epic',      icon: '💎', price: 1900, stats: { matk: 42, atk: 28, mp: 90, expPct: 12 }, desc: 'Runic ring granting +12% Bonus EXP.' },
   { id: 'ac_sun_scarab',    name: 'Solar Scarab',       en: 'Solar Scarab',       th: 'แมลงสคารับสุริยะ',    type: 'equip', slot: 'accessory', lv: 42, rarity: 'epic',      icon: '🪲', price: 3600, stats: { hp: 320, def: 40, mdef: 40, goldPct: 20 }, desc: 'Pharaoh relic granting +20% Silver drops.' },
   { id: 'ac_phoenix_feather',name:'Phoenix Plume',      en: 'Phoenix Plume',      th: 'ขนนกฟีนิกซ์อมตะ',     type: 'equip', slot: 'accessory', lv: 62, rarity: 'legendary', icon: '🪶', price: 9200, stats: { atk: 68, matk: 68, hp: 480, spd: 26, crit: 14, lifesteal: 6 }, desc: 'Radiant plume pulsing with undying flame.' },
-  { id: 'ac_valoria_heart', name: 'Megingjard Heart',   en: 'Megingjard Heart',   th: 'ดวงใจแห่งวาโลเรีย',   type: 'equip', slot: 'accessory', lv: 78, rarity: 'legendary', icon: '🌟', price: 19000,stats: { atk: 110, matk: 110, def: 75, mdef: 75, hp: 750, mp: 260, crit: 18, goldPct: 25, expPct: 25 }, desc: 'Supreme mythic treasure of Valoria.' }
+  { id: 'ac_valoria_heart', name: 'Megingjard Heart',   en: 'Megingjard Heart',   th: 'ดวงใจแห่งวาโลเรีย',   type: 'equip', slot: 'accessory', lv: 78, rarity: 'legendary', icon: '🌟', price: 19000,stats: { atk: 110, matk: 110, def: 75, mdef: 75, hp: 750, mp: 260, crit: 18, goldPct: 25, expPct: 25 }, desc: 'Supreme mythic treasure of Valoria.' },
+
+  // === RAGNAROK MONSTER CARDS (Socket into Equipment at Forge/Bag!) ===
+  { id: 'card_slime',     name: 'Emerald Slime Card',    en: 'Emerald Slime Card',    th: 'การ์ดสไลม์มรกต',       type: 'card', element: 'nature',    rarity: 'uncommon',  price: 450,  stats: { hp: 85, goldPct: 8 }, desc: 'Socket into any gear: +85 Max HP & +8% Silver Drop.' },
+  { id: 'card_wolf',      name: 'Alpha Silverfang Card', en: 'Alpha Silverfang Card', th: 'การ์ดหมาป่าเขี้ยวเงิน', type: 'card', element: 'physical',  rarity: 'rare',      price: 950,  stats: { atk: 24, crit: 8, spd: 8 }, desc: 'Socket into gear: +24 ATK, +8% CRIT & +8 ASPD.' },
+  { id: 'card_goblin',    name: 'Goblin King Card',      en: 'Goblin King Card',      th: 'การ์ดราชาก๊อบลิน',     type: 'card', element: 'physical',  rarity: 'rare',      price: 1200, stats: { atk: 32, hp: 140, goldPct: 14 }, desc: 'MVP Card: +32 ATK, +140 HP & +14% Silver Drop.' },
+  { id: 'card_arachna',   name: 'Broodqueen Arachna Card',en:'Broodqueen Arachna Card',th:'การ์ดราชินีอารัคน่า',  type: 'card', element: 'poison',    rarity: 'epic',      price: 2200, stats: { atk: 44, crit: 12, lifesteal: 5 }, desc: 'MVP Card: +44 ATK, +12% CRIT & +5% Lifesteal.' },
+  { id: 'card_golem',     name: 'Runegolem Card',        en: 'Runegolem Card',        th: 'การ์ดโกเล็มรูน',       type: 'card', element: 'lightning', rarity: 'rare',      price: 1850, stats: { def: 38, mdef: 32, hp: 260 }, desc: 'Mini-Boss Card: +38 DEF, +32 MDEF & +260 Max HP.' },
+  { id: 'card_crystallis',name: 'Crystallis Wyrm Card',  en: 'Crystallis Wyrm Card',  th: 'การ์ดมังกรคริสตัลลิส', type: 'card', element: 'ice',       rarity: 'epic',      price: 3400, stats: { matk: 68, mp: 140, crit: 10 }, desc: 'MVP Card: +68 MATK, +140 Max SP & +10% CRIT.' },
+  { id: 'card_anubis',    name: 'Anubis Guard Card',     en: 'Anubis Guard Card',     th: 'การ์ดองครักษ์อานูบิส', type: 'card', element: 'dark',      rarity: 'epic',      price: 3100, stats: { atk: 54, matk: 54, expPct: 16 }, desc: 'Rare Card: +54 ATK/MATK & +16% Bonus EXP.' },
+  { id: 'card_pharaoh',   name: 'Immortal Pharaoh Card', en: 'Immortal Pharaoh Card', th: 'การ์ดฟาโรห์อมตะ',      type: 'card', element: 'dark',      rarity: 'legendary', price: 6200, stats: { matk: 95, mp: 240, expPct: 20, goldPct: 20 }, desc: 'MVP Card: +95 MATK, +240 SP, +20% EXP & Silver!' },
+  { id: 'card_valkyrie',  name: 'Glacial Valkyrie Card', en: 'Glacial Valkyrie Card', th: 'การ์ดวาลคิรีเหมันต์',  type: 'card', element: 'holy',      rarity: 'epic',      price: 5400, stats: { def: 58, mdef: 58, hp: 420, evade: 10 }, desc: 'Mini-Boss Card: +58 DEF/MDEF, +420 HP & +10% FLEE.' },
+  { id: 'card_boreas',    name: 'Emperor Boreas Card',   en: 'Emperor Boreas Card',   th: 'การ์ดจักรพรรดิบอเรียส',type: 'card', element: 'ice',       rarity: 'legendary', price: 8500, stats: { atk: 98, matk: 98, spd: 26, crit: 15 }, desc: 'MVP Card: +98 ATK/MATK, +26 ASPD & +15% CRIT!' },
+  { id: 'card_ignis',     name: 'Ignis Dragon Card',     en: 'Ignis Dragon Card',     th: 'การ์ดเทพมังกรอิกนิส',  type: 'card', element: 'fire',      rarity: 'legendary', price: 11500,stats: { atk: 145, hp: 620, crit: 18, lifesteal: 8 }, desc: 'MVP Card: +145 ATK, +620 HP, +18% CRIT & +8% LS!' },
+  { id: 'card_chronos',   name: 'Chronos-Eterna Card',   en: 'Chronos-Eterna Card',   th: 'การ์ดเทพมังกรโครนอส',  type: 'card', element: 'holy',      rarity: 'legendary', price: 25000,stats: { atk: 210, matk: 210, hp: 950, mp: 350, crit: 24, spd: 32, expPct: 30, goldPct: 30 }, desc: 'Mythic Lv.100 Secret MVP Card — Ultimate Sovereign Power!' }
+];
+
+export const EQUIP_SETS = [
+  { id: 'set_emerald',   name: 'Emerald Vanguard Set',    items: ['wp_meadow_blade', 'ar_chain', 'ac_emerald_pend'], bonus2: { hp: 140, atk: 18 }, bonus3: { crit: 8, goldPct: 12 } },
+  { id: 'set_sylvan',    name: 'Sylvan Shadow Set',       items: ['wp_sylvan_staff', 'wp_wolf_bow', 'ar_shadow_garb', 'hm_sage_hat', 'bt_wind', 'ac_fang_neck'], bonus2: { spd: 14, evade: 8 }, bonus3: { atk: 34, matk: 34, crit: 10 } },
+  { id: 'set_crystal',   name: 'Crystal Runic Set',       items: ['wp_crystal_saber', 'wp_crystal_dagg', 'oh_crystal_orb', 'ar_crystal_plate', 'ac_crystal_signet'], bonus2: { hp: 260, matk: 42 }, bonus3: { atk: 52, matk: 52, expPct: 15 } },
+  { id: 'set_sunfire',   name: 'Sunfire Relic Set',       items: ['wp_sun_greatsword', 'wp_sun_scepter', 'oh_sun_aegis', 'hm_sun_crown', 'ar_desert_robe', 'bt_dune', 'ac_sun_scarab'], bonus2: { hp: 420, def: 48 }, bonus3: { atk: 82, matk: 82, goldPct: 22 } },
+  { id: 'set_valkyrie',  name: 'Valkyrian Frost Set',     items: ['wp_frost_bow', 'wp_frost_mace', 'hm_frost_helm', 'ar_frost_mail', 'bt_frost'], bonus2: { hp: 620, mdef: 65 }, bonus3: { atk: 110, matk: 110, crit: 14 } },
+  { id: 'set_sovereign', name: 'Eternal Sovereign Set',   items: ['wp_abyss_sovereign', 'oh_abyss_aegis', 'hm_abyss_diadem', 'ar_sovereign_mail', 'bt_abyss', 'ac_valoria_heart'], bonus2: { hp: 1100, atk: 140, matk: 140 }, bonus3: { crit: 22, lifesteal: 10, expPct: 25 } }
 ];
 
 export const ITEMS = Object.fromEntries(RAW_ITEMS.map((item) => [item.id, item]));
@@ -201,6 +224,11 @@ export function getEquipEffectiveStats(inst) {
   if (Array.isArray(inst.affixes)) {
     for (const af of inst.affixes) {
       out[af.stat] = (out[af.stat] || 0) + af.value;
+    }
+  }
+  if (inst.cardId && ITEMS[inst.cardId]?.stats) {
+    for (const [ck, cv] of Object.entries(ITEMS[inst.cardId].stats)) {
+      out[ck] = (out[ck] || 0) + cv;
     }
   }
   return out;

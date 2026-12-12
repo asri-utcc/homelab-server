@@ -11,7 +11,8 @@ import {
   awardExpAndLevelUp, recordMonsterDefeat, addLog
 } from './state.js';
 import {
-  drawTile, drawProp, drawHero, drawNpc, drawMonster, drawPet,
+  drawWorldGround, drawStructure, drawTree, getBakedMap,
+  drawProp, drawHero, drawNpc, drawMonster, drawPet,
   drawAggroBubble, drawGroundLoot, drawChest, drawWaystone, drawShrine, drawPortal, drawGatherNode
 } from './sprites.js';
 import { sfx } from './audio.js';
@@ -24,6 +25,7 @@ export class WorldEngine {
     this.clickTarget = null;
     this.clickRipple = null;
     this.facing = 1;
+    this.dir = 'down';
     this.walkPhase = 0;
     this.stepTimer = 0;
     this.cam = { x: 0, y: 0 };
@@ -32,6 +34,7 @@ export class WorldEngine {
     // Hero real-time combat states
     this.sitting = false;
     this.attackAnim = 0;
+    this.castAnim = 0;
     this.hurtFlash = 0;
     this.basicCd = 0;
     this.dashCd = 0;
@@ -40,6 +43,8 @@ export class WorldEngine {
     this.dashGhosts = [];
     this.skillCds = {}; // skillId -> seconds remaining
     this.buffs = {};    // statusId -> seconds remaining
+    this.classStacks = 0;
+    this.classStackTimer = 0;
     this.shieldHp = 0;
     this.regenTick = 0;
     this.dotTick = 0;
@@ -50,6 +55,7 @@ export class WorldEngine {
     this.selectedTargetUid = null;
     this.projectiles = [];
     this.vfx = [];
+    this.hazards = []; // ground poison/lava/frost pools from special monsters
     this.groundLoot = [];
     this.particles = [];
     this.floatingTexts = [];
@@ -120,7 +126,9 @@ export class WorldEngine {
     this.selectedTargetUid = null;
     this.projectiles = [];
     this.vfx = [];
+    this.hazards = [];
     this.groundLoot = [];
+    this.floatingTexts = [];
     this.sitting = false;
     this.portalCooldown = 0.85;
     this.currentZoneId = map.id;
@@ -205,6 +213,8 @@ export class WorldEngine {
       aggroed: false,
       aggroFlash: 0,
       hurtFlash: 0,
+      atkAnim: 0,
+      enraged: false,
       atkTimer: 0.6 + Math.random() * 0.8,
       skillTimer: 3.5 + Math.random() * 2.5,
       telegraph: null, // { x, y, radius, timer, maxTimer, skill }
@@ -233,7 +243,7 @@ export class WorldEngine {
     };
 
     (map.roamAnchors || []).forEach((anc, idx) => {
-      const isElite = idx === 5 || idx === 11;
+      const isElite = idx % 6 === 5;
       const list = isElite && elites.length ? elites : normals;
       const picked = list[idx % list.length] || pool[0];
       const safe = findWalkableNear(anc.x, anc.y);
@@ -502,12 +512,51 @@ export class WorldEngine {
     const state = this.cb.getState();
     if (!state) return false;
     const unlocked = this.getUnlockedActiveSkills(state);
-    const sk = unlocked[slotIndex];
+    const page = state.hero.skillPage || 0;
+    const sk = unlocked[page * 4 + slotIndex];
     if (!sk) {
-      this.cb.onToast?.(`Skill Slot ${slotIndex + 1} locked — invest Skill Points in Skills (K)!`, 'info');
+      this.cb.onToast?.(`Skill Slot ${slotIndex + 1} (P${page + 1}) locked — unlock more skills in Skills (K)!`, 'info');
       return false;
     }
     return this.castSkill(sk);
+  }
+
+  toggleSkillPage() {
+    const state = this.cb.getState();
+    if (!state) return;
+    state.hero.skillPage = (state.hero.skillPage || 0) === 0 ? 1 : 0;
+    sfx.click();
+    this.cb.onHudSync?.();
+  }
+
+  gainClassStack(state, target = null) {
+    const cls = CLASSES[state.hero.classId];
+    if (!cls?.trait) return;
+    const maxS = cls.trait.maxStacks || 5;
+    this.classStackTimer = 10.0;
+    this.classStacks = Math.min(maxS, this.classStacks + 1);
+    if (this.classStacks >= maxS && target && target.alive) {
+      this.classStacks = 1;
+      const tid = cls.trait.id;
+      const elemCol = tid === 'valor' ? '#ff6438' : tid === 'resonance' ? '#66d9ff' : tid === 'focus' ? '#b6f066'
+        : tid === 'venom' ? '#c866ff' : tid === 'radiance' ? '#ffe875' : '#63e8ff';
+      this.addFloatingText(state.world.x, state.world.y - 54, `✦ ${cls.trait.name.toUpperCase()}!`, elemCol, 13, true);
+      if (tid === 'radiance') {
+        const d = computeDerivedStats(state);
+        const h = Math.round(d.maxHp * 0.14);
+        state.hero.hp = Math.min(d.maxHp, state.hero.hp + h);
+        this.vfx.push({ kind: 'sanctum', x: state.world.x, y: state.world.y, radius: 75, color: '#ffe875', life: 0.55, maxLife: 0.55 });
+        this.addFloatingText(state.world.x, state.world.y - 28, `+${formatNum(h)} HP`, '#63f09b', 14);
+      } else {
+        const vfxKind = tid === 'overload' ? 'lightning' : tid === 'valor' ? 'fireBurst' : tid === 'venom' ? 'venomNova' : 'magicCircle';
+        this.vfx.push({ kind: vfxKind, x: target.x, y: target.y, radius: 110, color: elemCol, life: 0.5, maxLife: 0.5 });
+        for (const r of this.roamers) {
+          if (r.alive && Math.hypot(r.x - target.x, r.y - target.y) <= 115) {
+            this.applyHeroDamageToRoamer(r, { element: tid === 'venom' ? 'poison' : tid === 'overload' ? 'lightning' : 'physical', stat: tid === 'resonance' ? 'matk' : 'atk', power: 0.85, hits: 1, noStack: true }, false);
+          }
+        }
+      }
+    }
   }
 
   castUltimate() {
@@ -579,14 +628,16 @@ export class WorldEngine {
 
     const skLv = Math.max(1, state.hero.skillLevels[sk.id] || 1);
     const elemCol = ELEMENTS[sk.element]?.color || '#ffe470';
+    const vfxKind = sk.vfx || (sk.target === 'all' ? 'magicCircle' : 'impact');
 
     // Self Buff / Heal Skills
     if (sk.target === 'self') {
       this.sitting = false;
+      this.castAnim = 0.45;
       state.hero.mp -= sk.mp;
       this.skillCds[sk.id] = Math.max(1.2, sk.cd * (1 - derived.cdReduction));
       sfx.heal();
-      this.vfx.push({ kind: 'ring', x: state.world.x, y: state.world.y, radius: 64, color: elemCol, life: 0.55, maxLife: 0.55 });
+      this.vfx.push({ kind: 'sanctum', x: state.world.x, y: state.world.y, radius: 74, color: elemCol, life: 0.65, maxLife: 0.65 });
       if (sk.healPct) {
         const healAmt = Math.round(derived.maxHp * sk.healPct * (1 + (skLv - 1) * 0.12));
         state.hero.hp = Math.min(derived.maxHp, state.hero.hp + healAmt);
@@ -598,6 +649,7 @@ export class WorldEngine {
       }
       if (sk.status) this.buffs[sk.status.id] = sk.status.duration || 10;
       if (sk.extraStatus) this.buffs[sk.extraStatus.id] = sk.extraStatus.duration || 10;
+      this.gainClassStack(state, null);
       this.addFloatingText(state.world.x, state.world.y - 42, sk.name, elemCol, 13);
       addLog(state, `Cast ${sk.name} (-${sk.mp} SP).`);
       this.cb.onHudSync?.();
@@ -618,9 +670,12 @@ export class WorldEngine {
 
     this.sitting = false;
     state.hero.mp -= sk.mp;
-    this.skillCds[sk.id] = Math.max(0.9, sk.cd * (1 - derived.cdReduction));
+    const resCdBonus = (state.hero.classId === 'mage' ? this.classStacks * 0.03 : 0);
+    this.skillCds[sk.id] = Math.max(0.85, sk.cd * (1 - Math.min(0.55, derived.cdReduction + resCdBonus)));
     this.facing = target.x >= state.world.x ? 1 : -1;
+    this.dir = 'side';
     this.attackAnim = 1.0;
+    this.castAnim = 0.35;
 
     // Shadow Blink teleport directly beside target!
     if (sk.blink) {
@@ -628,7 +683,7 @@ export class WorldEngine {
       const bx = target.x - this.facing * 26;
       const by = target.y;
       if (this.canWalkAt(map, bx, by)) {
-        this.dashGhosts.push({ x: state.world.x, y: state.world.y, facing: this.facing, life: 0.32 });
+        this.dashGhosts.push({ x: state.world.x, y: state.world.y, facing: this.facing, dir: this.dir, life: 0.32 });
         state.world.x = bx;
         state.world.y = by;
       }
@@ -637,19 +692,20 @@ export class WorldEngine {
     if (sk.element === 'physical') sfx.slash();
     else sfx.magic();
 
-    const cx = sk.target === 'all' && (sk.range || 0) <= 125 ? state.world.x : target.x;
-    const cy = sk.target === 'all' && (sk.range || 0) <= 125 ? state.world.y : target.y;
+    const cx = sk.target === 'all' && (sk.range || 0) <= 135 ? state.world.x : target.x;
+    const cy = sk.target === 'all' && (sk.range || 0) <= 135 ? state.world.y : target.y;
     const rad = sk.radius || 80;
 
     if (sk.target === 'all') {
-      this.vfx.push({ kind: 'magicCircle', x: cx, y: cy, radius: rad, color: elemCol, life: 0.62, maxLife: 0.62 });
+      this.vfx.push({ kind: vfxKind, x: cx, y: cy, radius: rad, color: elemCol, life: 0.72, maxLife: 0.72, seed: Math.random() * 999 });
+      if (vfxKind === 'meteor' || vfxKind === 'blizzard' || vfxKind === 'holyBeam') this.screenShake = Math.max(this.screenShake, 0.16);
       const hits = this.roamers.filter((r) => r.alive && Math.hypot(r.x - cx, r.y - cy) <= rad);
       if (!hits.includes(target) && target.alive) hits.push(target);
       for (const r of hits) {
         this.applyHeroDamageToRoamer(r, { ...sk, skillLv: skLv });
       }
     } else {
-      this.vfx.push({ kind: 'impact', x: target.x, y: target.y, radius: rad * 0.7, color: elemCol, life: 0.36, maxLife: 0.36 });
+      this.vfx.push({ kind: vfxKind, x: target.x, y: target.y, radius: Math.max(54, rad), color: elemCol, life: 0.48, maxLife: 0.48, facing: this.facing, seed: Math.random() * 999 });
       this.applyHeroDamageToRoamer(target, { ...sk, skillLv: skLv });
     }
 
@@ -694,13 +750,14 @@ export class WorldEngine {
       dmg = Math.max(1, Math.round(dmg));
       totalDmg += dmg;
 
-      // Cascading RO-style damage numbers!
-      const color = isCrit ? '#ff3b30' : elemMult > 1.1 ? '#ffd84d' : isMerc ? '#9ad8ff' : '#ffffff';
-      const label = isCrit ? `${formatNum(dmg)}!` : formatNum(dmg);
-      this.addFloatingText(roamer.x, roamer.y - 24 - i * 16, label, color, isCrit ? 19 : 14, isCrit);
+      // Cascading fiery RO/Lumivara stacking damage numbers!
+      const color = isCrit ? '#ff4a2e' : elemMult > 1.1 ? '#ffd84d' : isMerc ? '#9ad8ff' : '#ffffff';
+      const label = isCrit ? `${formatNum(dmg)}` : formatNum(dmg);
+      this.addFloatingText(roamer.x, roamer.y - 26 - i * 18, label, color, isCrit ? 21 : 14, isCrit);
       if (isCrit && i === 0) sfx.crit();
       else if (i === 0) sfx.hit();
     }
+    if (!isMerc && !opts.noStack) this.gainClassStack(state, roamer);
 
     roamer.hp = Math.max(0, roamer.hp - totalDmg);
     roamer.hurtFlash = 0.16;
@@ -796,11 +853,16 @@ export class WorldEngine {
           kind: 'item',
           itemId: d.itemId,
           qty: d.qty || 1,
+          isCard: !!d.isCard || base.type === 'card',
           rarity: base.rarity || 'common',
           x: roamer.x + (Math.random() - 0.5) * 38,
           y: roamer.y + (Math.random() - 0.5) * 28,
-          life: 32
+          life: d.isCard ? 60 : 32
         });
+        if (d.isCard || base.type === 'card') {
+          this.cb.onToast?.(`🃏 RARE CARD DROP: ${base.name}!`, 'ok');
+          sfx.levelUp();
+        }
       }
     }
 
@@ -1023,6 +1085,11 @@ export class WorldEngine {
     if (this.basicCd > 0) this.basicCd = Math.max(0, this.basicCd - dt);
     if (this.dashCd > 0) this.dashCd = Math.max(0, this.dashCd - dt);
     if (this.attackAnim > 0) this.attackAnim = Math.max(0, this.attackAnim - dt * 4.5);
+    if (this.castAnim > 0) this.castAnim = Math.max(0, this.castAnim - dt);
+    if (this.classStackTimer > 0) {
+      this.classStackTimer -= dt;
+      if (this.classStackTimer <= 0) this.classStacks = 0;
+    }
     if (this.hurtFlash > 0) this.hurtFlash = Math.max(0, this.hurtFlash - dt);
     if (this.levelUpVfx > 0) this.levelUpVfx = Math.max(0, this.levelUpVfx - dt);
     if (this.screenShake > 0) this.screenShake = Math.max(0, this.screenShake - dt);
@@ -1107,7 +1174,12 @@ export class WorldEngine {
       dx /= len; dy /= len;
       const stepX = dx * speed * dt;
       const stepY = dy * speed * dt;
-      if (Math.abs(dx) > 0.05) this.facing = dx > 0 ? 1 : -1;
+      if (Math.abs(dx) > Math.abs(dy) * 0.85) {
+        this.dir = 'side';
+        this.facing = dx > 0 ? 1 : -1;
+      } else {
+        this.dir = dy < 0 ? 'up' : 'down';
+      }
 
       if (this.canWalkAt(map, state.world.x + stepX, state.world.y)) {
         state.world.x += stepX;
@@ -1232,8 +1304,8 @@ export class WorldEngine {
     }
 
     const unlocked = this.getUnlockedActiveSkills(state);
-    for (let i = 0; i < Math.min(4, unlocked.length); i++) {
-      if (!bot.useSkills?.[i]) continue;
+    for (let i = 0; i < Math.min(7, unlocked.length); i++) {
+      if (bot.useSkills?.[i] === false) continue;
       const sk = unlocked[i];
       if ((this.skillCds[sk.id] || 0) > 0 || state.hero.mp < sk.mp) continue;
       if (sk.target === 'self') {
@@ -1286,7 +1358,16 @@ export class WorldEngine {
       const m = MONSTERS[r.monsterId];
       if (!m) continue;
       if (r.hurtFlash > 0) r.hurtFlash = Math.max(0, r.hurtFlash - dt);
+      if (r.atkAnim > 0) r.atkAnim = Math.max(0, r.atkAnim - dt);
       if (r.aggroFlash > 0) r.aggroFlash = Math.max(0, r.aggroFlash - dt);
+
+      // Enrage phase below 40% HP for Elites, Mini-Bosses & MVP Bosses!
+      if (!r.enraged && (r.tier === 'boss' || r.tier === 'miniboss' || r.tier === 'elite') && r.hp < r.maxHp * 0.42) {
+        r.enraged = true;
+        sfx.bossWarn();
+        this.vfx.push({ kind: 'fireBurst', x: r.x, y: r.y, radius: 95, color: '#ff4444', life: 0.55, maxLife: 0.55 });
+        this.addFloatingText(r.x, r.y - 48, `💢 ${m.name} ENRAGED!`, '#ff4757', 14, true);
+      }
 
       // Status ticks (Burn / Poison / Bleed / Freeze / Stun)
       for (const sid of Object.keys(r.statuses)) {
@@ -1344,28 +1425,55 @@ export class WorldEngine {
 
       if (r.aggroed) {
         r.facing = px >= r.x ? 1 : -1;
-        r.atkTimer -= dt;
-        r.skillTimer -= dt;
+        r.atkTimer -= dt * (r.enraged ? 1.32 : 1.0);
+        r.skillTimer -= dt * (r.enraged ? 1.4 : 1.0);
 
-        // Boss/Mini-Boss telegraphed AoE
-        if ((r.tier === 'boss' || r.tier === 'miniboss') && r.skillTimer <= 0 && distToHero < 190) {
-          r.skillTimer = 5.5 + Math.random() * 2.5;
+        // Boss/Mini-Boss telegraphed AoE + Special Archetype Monster Abilities!
+        if ((r.tier === 'boss' || r.tier === 'miniboss' || r.tier === 'elite') && r.skillTimer <= 0 && distToHero < 210) {
+          r.skillTimer = (r.tier === 'boss' ? 4.8 : 6.0) + Math.random() * 2.2;
           const sk = m.skills[Math.floor(Math.random() * m.skills.length)] || { name: 'Slam', element: m.element, power: 1.55 };
-          r.telegraph = { x: px, y: py, radius: r.tier === 'boss' ? 92 : 70, timer: 1.15, maxTimer: 1.15, skill: sk };
+          r.telegraph = { x: px, y: py, radius: r.tier === 'boss' ? 98 : r.tier === 'miniboss' ? 76 : 58, timer: 1.12, maxTimer: 1.12, skill: sk };
           sfx.bossWarn();
-          this.addFloatingText(r.x, r.y - 44, `⚠ ${sk.name}!`, '#ff664d', 13, true);
+          this.addFloatingText(r.x, r.y - 46, `⚠ ${sk.name}!`, '#ff664d', 13, true);
           continue;
+        } else if (r.tier === 'normal' && r.skillTimer <= 0 && distToHero < 180) {
+          r.skillTimer = 5.5 + Math.random() * 3.0;
+          r.atkAnim = 0.35;
+          if (m.archetype === 'charger' && distToHero > 45) {
+            const ang = Math.atan2(py - r.y, px - r.x);
+            const lx = r.x + Math.cos(ang) * Math.min(72, distToHero - 24);
+            const ly = r.y + Math.sin(ang) * Math.min(72, distToHero - 24);
+            if (this.canWalkAt(map, lx, ly)) { r.x = lx; r.y = ly; }
+            this.vfx.push({ kind: 'slash', x: px, y: py, facing: r.facing, color: '#ff8a5c', life: 0.25, maxLife: 0.25 });
+            this.addFloatingText(r.x, r.y - 34, 'Lunge!', '#ffad66', 11);
+          } else if (m.archetype === 'webber') {
+            this.hazards.push({ x: px, y: py, radius: 44, color: '#7ee038', element: 'poison', dmg: Math.max(4, Math.round(m.stats.matk * 0.45)), life: 4.0, maxLife: 4.0, tick: 0.6, name: m.name });
+            this.addFloatingText(r.x, r.y - 34, 'Venom Pool!', '#8ee642', 11);
+          } else if (m.archetype === 'caster') {
+            const baseA = Math.atan2(py - r.y, px - r.x);
+            for (const off of [-0.28, 0, 0.28]) {
+              this.projectiles.push({
+                fromHero: false, x: r.x, y: r.y - 6,
+                targetX: r.x + Math.cos(baseA + off) * 260, targetY: r.y + Math.sin(baseA + off) * 260,
+                speed: 230, color: ELEMENTS[m.element]?.color || '#b47aff',
+                dmg: Math.round(m.stats.matk * 0.72), element: m.element, attackerName: m.name, life: 1.4
+              });
+            }
+          } else if (m.archetype === 'juggernaut' || m.archetype === 'drakeBreath') {
+            r.telegraph = { x: px, y: py, radius: 52, timer: 1.0, maxTimer: 1.0, skill: m.skills[0] || { name: 'Slam', element: m.element, power: 1.35 } };
+          }
         }
 
         if (distToHero <= (m.atkRange || 54)) {
           if (r.atkTimer <= 0) {
             r.atkTimer = m.atkCd || 1.6;
+            r.atkAnim = 0.28;
             if (m.isRangedMob) {
               this.projectiles.push({
                 fromHero: false,
                 x: r.x, y: r.y - 6,
                 targetX: px, targetY: py,
-                speed: 240,
+                speed: 245,
                 color: ELEMENTS[m.element]?.color || '#ff7b54',
                 dmg: m.stats.matk,
                 element: m.element,
@@ -1560,6 +1668,19 @@ export class WorldEngine {
       this.vfx[i].life -= dt;
       if (this.vfx[i].life <= 0) this.vfx.splice(i, 1);
     }
+    // Ground Monster Hazards (Venom Web Pools, etc.)
+    for (let i = this.hazards.length - 1; i >= 0; i--) {
+      const hz = this.hazards[i];
+      hz.life -= dt;
+      hz.tick -= dt;
+      if (hz.tick <= 0) {
+        hz.tick = 1.0;
+        if (Math.hypot(state.world.x - hz.x, state.world.y - hz.y) <= hz.radius) {
+          this.damageHero(hz.dmg, hz.element, null, hz.name);
+        }
+      }
+      if (hz.life <= 0) this.hazards.splice(i, 1);
+    }
     for (let i = this.dashGhosts.length - 1; i >= 0; i--) {
       this.dashGhosts[i].life -= dt;
       if (this.dashGhosts[i].life <= 0) this.dashGhosts.splice(i, 1);
@@ -1641,15 +1762,19 @@ export class WorldEngine {
 
     const viewW = canvasW / this.zoom;
     const viewH = canvasH / this.zoom;
-    const startCol = Math.max(0, Math.floor(this.cam.x / TILE_SIZE) - 1);
-    const endCol   = Math.min(MAP_W - 1, Math.ceil((this.cam.x + viewW) / TILE_SIZE) + 1);
-    const startRow = Math.max(0, Math.floor(this.cam.y / TILE_SIZE) - 1);
-    const endRow   = Math.min(MAP_H - 1, Math.ceil((this.cam.y + viewH) / TILE_SIZE) + 1);
 
-    for (let r = startRow; r <= endRow; r++) {
-      for (let c = startCol; c <= endCol; c++) {
-        drawTile(ctx, map.grid[r][c], c, r, c * TILE_SIZE, r * TILE_SIZE, map.id, time, map.grid);
-      }
+    // 1. Pre-baked seamless HD pixel-art organic terrain chunks (zero boxy squares!)
+    drawWorldGround(ctx, map, this.cam.x, this.cam.y, viewW, viewH, time);
+
+    // 2. Monster Ground Hazards (Venom Pools, etc.)
+    for (const hz of this.hazards) {
+      const a = Math.min(1, hz.life / 1.0) * 0.45;
+      ctx.save();
+      ctx.fillStyle = `rgba(125,225,58,${a})`;
+      ctx.strokeStyle = `rgba(195,255,95,${a * 1.4})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.ellipse(hz.x, hz.y, hz.radius, hz.radius * 0.52, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.restore();
     }
 
     // Click ripple & Auto-Bot Leash Circle (subtle)
@@ -1698,22 +1823,54 @@ export class WorldEngine {
       ctx.stroke();
     }
 
-    // Collect Y-sorted drawable entities for crisp 2.5D depth!
+    // Collect Y-sorted drawable entities for crisp 2.5D depth (Structures, Towering Trees, Props, NPCs, Monsters, Hero!)
     const drawables = [];
+    const pad = 260;
+    const vx0 = this.cam.x - pad, vx1 = this.cam.x + viewW + pad;
+    const vy0 = this.cam.y - pad, vy1 = this.cam.y + viewH + pad;
+
+    // Multi-tile 2.5D Pixel-Art Structures
+    for (const st of map.structures || []) {
+      const sx = (st.x + st.w / 2) * TILE_SIZE;
+      const sy = (st.y + st.h) * TILE_SIZE;
+      if (sx < vx0 - 140 || sx > vx1 + 140 || sy < vy0 - 140 || sy > vy1 + 140) continue;
+      drawables.push({
+        y: st.walkable ? sy - 42 : sy,
+        fn: () => {
+          drawStructure(ctx, st, map.id, time);
+          if (st.label && map.id === 'town') this.drawTag(ctx, sx, sy - st.h * TILE_SIZE + 8, st.label, '#fff1c2');
+        }
+      });
+    }
+
+    // Towering 2.5D Biome Trees (culled to viewport!)
+    const baked = getBakedMap(map);
+    for (const tr of baked.trees) {
+      if (tr.x < vx0 || tr.x > vx1 || tr.y < vy0 || tr.y > vy1) continue;
+      drawables.push({ y: tr.y, fn: () => drawTree(ctx, tr, map.id) });
+    }
+
     for (const pr of map.props || []) {
       const x = pr.x * TILE_SIZE + TILE_SIZE / 2;
-      const y = pr.y * TILE_SIZE + TILE_SIZE / 2;
-      drawables.push({ y, fn: () => drawProp(ctx, pr, x, y, time) });
+      const y = pr.y * TILE_SIZE + TILE_SIZE * 0.72;
+      if (x < vx0 || x > vx1 || y < vy0 || y > vy1) continue;
+      drawables.push({
+        y,
+        fn: () => {
+          drawProp(ctx, pr, x, y, time, map.id);
+          if (pr.label) this.drawTag(ctx, x, y - 58, pr.label, '#ffe899');
+        }
+      });
     }
     if (map.waystone) {
       const wx = map.waystone.x * TILE_SIZE + TILE_SIZE / 2;
       const wy = map.waystone.y * TILE_SIZE + TILE_SIZE / 2;
-      drawables.push({ y: wy, fn: () => { drawWaystone(ctx, wx, wy, time); this.drawTag(ctx, wx, wy - 36, 'Warp Pillar', '#8fe8ff'); } });
+      drawables.push({ y: wy, fn: () => { drawWaystone(ctx, wx, wy, time); this.drawTag(ctx, wx, wy - 48, 'Warp Pillar', '#8fe8ff'); } });
     }
     if (map.shrine) {
       const sx = map.shrine.x * TILE_SIZE + TILE_SIZE / 2;
       const sy = map.shrine.y * TILE_SIZE + TILE_SIZE / 2;
-      drawables.push({ y: sy, fn: () => { drawShrine(ctx, sx, sy, time); this.drawTag(ctx, sx, sy - 26, 'Holy Fountain', '#7ef5c8'); } });
+      drawables.push({ y: sy, fn: () => { drawShrine(ctx, sx, sy, time, map.id); this.drawTag(ctx, sx, sy - 76, 'Holy Fountain', '#7ef5c8'); } });
     }
     for (const ch of map.chests) {
       const cx = ch.x * TILE_SIZE + TILE_SIZE / 2;
@@ -1737,19 +1894,23 @@ export class WorldEngine {
     // Roaming Monsters
     for (const r of this.roamers) {
       if (!r.alive) continue;
+      if (r.x < vx0 || r.x > vx1 || r.y < vy0 || r.y > vy1) continue;
       const m = MONSTERS[r.monsterId];
       if (!m) continue;
       drawables.push({
         y: r.y,
         fn: () => {
-          drawMonster(ctx, r.x, r.y, 40, m, { time, facing: r.facing, hurtFlash: r.hurtFlash, frozen: !!r.statuses.freeze });
-          // Live HP bar directly under/over monster (just like Screenshot 1!)
-          const bw = m.tier === 'boss' ? 64 : m.tier === 'miniboss' ? 52 : 38;
-          const by = r.y + (m.tier === 'boss' ? 28 : 20);
-          ctx.fillStyle = 'rgba(10,16,30,0.85)';
+          drawMonster(ctx, r.x, r.y, 44, m, {
+            time, facing: r.facing, hurtFlash: r.hurtFlash,
+            attacking: r.atkAnim > 0, enraged: r.enraged, frozen: !!r.statuses.freeze
+          });
+          // Live HP bar directly under monster (just like Screenshot 1!)
+          const bw = m.tier === 'boss' ? 76 : m.tier === 'miniboss' ? 58 : 42;
+          const by = r.y + (m.tier === 'boss' ? 16 : 12);
+          ctx.fillStyle = 'rgba(10,16,30,0.88)';
           ctx.fillRect(Math.round(r.x - bw / 2 - 1), Math.round(by - 1), bw + 2, 6);
           const pct = Math.max(0, r.hp / Math.max(1, r.maxHp));
-          ctx.fillStyle = m.tier === 'boss' ? '#ff9933' : '#e63c48';
+          ctx.fillStyle = r.enraged ? '#ff2e4d' : m.tier === 'boss' ? '#ff9933' : '#e63c48';
           ctx.fillRect(Math.round(r.x - bw / 2), Math.round(by), Math.round(bw * pct), 4);
 
           if (m.tier === 'boss' || m.tier === 'miniboss' || r.uid === this.selectedTargetUid || r.aggroed) {
@@ -1758,7 +1919,7 @@ export class WorldEngine {
             this.drawTag(ctx, r.x, by + 16, label, col);
           }
           if (r.aggroed && r.aggroFlash > 0) {
-            drawAggroBubble(ctx, r.x + 14, r.y - 34, time);
+            drawAggroBubble(ctx, r.x + 14, r.y - 46, time);
           }
         }
       });
@@ -1769,10 +1930,11 @@ export class WorldEngine {
       drawables.push({
         y: mc.y,
         fn: () => {
-          drawHero(ctx, mc.x, mc.y, 38, mc.def.classId, {
-            palette: mc.def.palette, facing: mc.facing, walkPhase: mc.walkPhase, attackAnim: mc.attackAnim, time
+          drawHero(ctx, mc.x, mc.y, 40, mc.def.classId, {
+            palette: mc.def.palette, facing: mc.facing, dir: 'side', scale: 1.22,
+            walkPhase: mc.walkPhase, attackAnim: mc.attackAnim, time
           });
-          this.drawTag(ctx, mc.x, mc.y + 24, mc.def.name, '#9ed8ff');
+          this.drawTag(ctx, mc.x, mc.y + 18, mc.def.name, '#9ed8ff');
         }
       });
     }
@@ -1790,20 +1952,25 @@ export class WorldEngine {
         fn: () => {
           ctx.save();
           ctx.globalAlpha = g.life * 2.2;
-          drawHero(ctx, g.x, g.y, 44, state.hero.classId, { facing: g.facing, time });
+          drawHero(ctx, g.x, g.y, 44, state.hero.classId, { facing: g.facing, dir: g.dir || 'side', time });
           ctx.restore();
         }
       });
     }
 
     // Hero Sprite + Ragnarok Nameplate + Level Up Pillar!
+    const heroDerived = computeDerivedStats(state);
     drawables.push({
       y: state.world.y,
       fn: () => {
         drawHero(ctx, state.world.x, state.world.y, 44, state.hero.classId, {
           facing: this.facing,
+          dir: this.dir,
+          tier: heroDerived.tierLevel || 0,
+          equipment: state.equipment,
           walkPhase: this.walkPhase,
           attackAnim: this.attackAnim,
+          castAnim: this.castAnim,
           sitting: this.sitting,
           hurtFlash: this.hurtFlash,
           hasShield: this.shieldHp > 0,
@@ -1812,18 +1979,17 @@ export class WorldEngine {
         });
         // Iconic Ragnarok Hero HP/SP tiny overhead bar when in field
         if (map.id !== 'town') {
-          const d = computeDerivedStats(state);
-          const bx = Math.round(state.world.x - 22);
-          const by = Math.round(state.world.y + 21);
-          ctx.fillStyle = 'rgba(10,16,30,0.85)';
-          ctx.fillRect(bx - 1, by - 1, 46, 9);
+          const bx = Math.round(state.world.x - 24);
+          const by = Math.round(state.world.y + 11);
+          ctx.fillStyle = 'rgba(10,16,30,0.88)';
+          ctx.fillRect(bx - 1, by - 1, 50, 9);
           ctx.fillStyle = '#4be368';
-          ctx.fillRect(bx, by, Math.round(44 * (state.hero.hp / Math.max(1, d.maxHp))), 3);
+          ctx.fillRect(bx, by, Math.round(48 * (state.hero.hp / Math.max(1, heroDerived.maxHp))), 3);
           ctx.fillStyle = '#3da8ff';
-          ctx.fillRect(bx, by + 4, Math.round(44 * (state.hero.mp / Math.max(1, d.maxMp))), 3);
+          ctx.fillRect(bx, by + 4, Math.round(48 * (state.hero.mp / Math.max(1, heroDerived.maxMp))), 3);
         }
         const badge = state.bot?.enabled ? `⚔ ${state.hero.name} [AUTO]` : `${state.hero.name}`;
-        this.drawTag(ctx, state.world.x, state.world.y + 39, badge, state.bot?.enabled ? '#ffe875' : '#ffffff');
+        this.drawTag(ctx, state.world.x, state.world.y + 30, badge, state.bot?.enabled ? '#ffe875' : '#ffffff');
 
         // Golden Angel-Wing Level-Up Pillar!
         if (this.levelUpVfx > 0) {
@@ -1833,7 +1999,7 @@ export class WorldEngine {
           grad.addColorStop(0.5, `rgba(255,228,110,${a * 0.55})`);
           grad.addColorStop(1, `rgba(255,245,200,${a * 0.85})`);
           ctx.fillStyle = grad;
-          ctx.fillRect(state.world.x - 28, state.world.y - 160, 56, 184);
+          ctx.fillRect(state.world.x - 30, state.world.y - 160, 60, 184);
         }
       }
     });
@@ -1853,17 +2019,118 @@ export class WorldEngine {
       ctx.restore();
     }
 
-    // Skill & Impact VFX
+    // Dramatic Multi-Layered Fantasy Skill & Combat VFX!
     for (const v of this.vfx) {
       const p = 1 - v.life / v.maxLife;
+      const rad = v.radius || 70;
       ctx.save();
-      ctx.globalAlpha = Math.max(0, 1 - p);
-      if (v.kind === 'slash') {
+      ctx.globalAlpha = Math.max(0, 1 - p * 0.92);
+      if (v.kind === 'slash' || v.kind === 'slashHeavy') {
         ctx.translate(v.x, v.y);
         ctx.scale(v.facing || 1, 1);
         ctx.strokeStyle = v.color;
+        ctx.lineWidth = (v.kind === 'slashHeavy' ? 9 : 6) * (1 - p);
+        ctx.beginPath(); ctx.arc(0, 0, (v.kind === 'slashHeavy' ? 38 : 26) + p * 14, -1.25, 1.25); ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.5 * (1 - p);
+        ctx.beginPath(); ctx.arc(0, 0, (v.kind === 'slashHeavy' ? 34 : 22) + p * 14, -1.0, 1.0); ctx.stroke();
+      } else if (v.kind === 'shadowCross') {
+        ctx.strokeStyle = '#ff3878';
         ctx.lineWidth = 6 * (1 - p);
-        ctx.beginPath(); ctx.arc(0, 0, 26 + p * 12, -1.1, 1.1); ctx.stroke();
+        const s = 34 + p * 28;
+        ctx.beginPath();
+        ctx.moveTo(v.x - s, v.y - s * 0.8); ctx.lineTo(v.x + s, v.y + s * 0.8);
+        ctx.moveTo(v.x + s, v.y - s * 0.8); ctx.lineTo(v.x - s, v.y + s * 0.8);
+        ctx.stroke();
+        ctx.strokeStyle = '#e5b8ff'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(v.x, v.y, s * 0.65, 0, Math.PI * 2); ctx.stroke();
+      } else if (v.kind === 'whirlwind') {
+        ctx.translate(v.x, v.y);
+        ctx.rotate(p * 7.5);
+        for (let i = 0; i < 3; i++) {
+          ctx.rotate((Math.PI * 2) / 3);
+          ctx.strokeStyle = i === 0 ? '#ffffff' : v.color;
+          ctx.lineWidth = 5 * (1 - p);
+          ctx.beginPath(); ctx.arc(0, 0, rad * (0.35 + p * 0.65), 0, 1.5); ctx.stroke();
+        }
+      } else if (v.kind === 'meteor' || v.kind === 'fireBurst') {
+        const cnt = v.kind === 'meteor' ? 4 : 2;
+        for (let i = 0; i < cnt; i++) {
+          const ox = Math.cos(i * 1.9 + (v.seed || 0)) * rad * 0.45;
+          const oy = Math.sin(i * 2.3 + (v.seed || 0)) * rad * 0.32;
+          const fall = Math.max(0, 1 - p * 2.1);
+          const mx = v.x + ox + fall * 60;
+          const my = v.y + oy - fall * 130;
+          if (fall > 0) {
+            ctx.strokeStyle = '#ff9d3b'; ctx.lineWidth = 6;
+            ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(mx + 22, my - 45); ctx.stroke();
+            ctx.fillStyle = '#ffe566';
+            ctx.beginPath(); ctx.arc(mx, my, 11, 0, Math.PI * 2); ctx.fill();
+          } else {
+            const ep = (p - 0.45) / 0.55;
+            const g = ctx.createRadialGradient(v.x + ox, v.y + oy, 4, v.x + ox, v.y + oy, rad * 0.55 * (0.4 + ep));
+            g.addColorStop(0, 'rgba(255,245,170,0.85)');
+            g.addColorStop(0.5, 'rgba(255,105,35,0.55)');
+            g.addColorStop(1, 'rgba(255,60,20,0)');
+            ctx.fillStyle = g;
+            ctx.beginPath(); ctx.arc(v.x + ox, v.y + oy, rad * 0.55 * (0.4 + ep), 0, Math.PI * 2); ctx.fill();
+          }
+        }
+        ctx.strokeStyle = v.color; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.ellipse(v.x, v.y, rad * (0.4 + p * 0.6), rad * 0.52 * (0.4 + p * 0.6), 0, 0, Math.PI * 2); ctx.stroke();
+      } else if (v.kind === 'blizzard') {
+        ctx.fillStyle = 'rgba(110,225,255,0.22)';
+        ctx.beginPath(); ctx.ellipse(v.x, v.y, rad, rad * 0.56, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#c4f5ff'; ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.ellipse(v.x, v.y, rad * (0.5 + p * 0.5), rad * 0.56 * (0.5 + p * 0.5), 0, 0, Math.PI * 2); ctx.stroke();
+        for (let i = 0; i < 8; i++) {
+          const a = (i * Math.PI) / 4 + p * 4;
+          const sx = v.x + Math.cos(a) * rad * 0.62;
+          const sy = v.y + Math.sin(a) * rad * 0.34;
+          ctx.fillStyle = '#dcfaff';
+          ctx.beginPath(); ctx.moveTo(sx - 5, sy + 4); ctx.lineTo(sx, sy - 22 * (1 - p * 0.4)); ctx.lineTo(sx + 5, sy + 4); ctx.fill();
+        }
+      } else if (v.kind === 'lightning') {
+        for (let b = 0; b < 3; b++) {
+          const ox = (b - 1) * 32;
+          ctx.strokeStyle = b === 1 ? '#ffffff' : '#ffe859';
+          ctx.lineWidth = b === 1 ? 4 : 2.5;
+          ctx.beginPath();
+          let lx = v.x + ox, ly = v.y - 140;
+          ctx.moveTo(lx, ly);
+          for (let s = 1; s <= 6; s++) {
+            lx += (Math.sin(s * 5 + b + p * 20) * 18);
+            ly = v.y - 140 + (s / 6) * 145;
+            ctx.lineTo(lx, ly);
+          }
+          ctx.stroke();
+        }
+        ctx.strokeStyle = '#70e8ff'; ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.ellipse(v.x, v.y, rad * 0.7, rad * 0.38, 0, 0, Math.PI * 2); ctx.stroke();
+      } else if (v.kind === 'holyBeam' || v.kind === 'sanctum') {
+        const bw = v.kind === 'sanctum' ? 54 : Math.min(92, rad * 0.6);
+        const grad = ctx.createLinearGradient(v.x, v.y - 180, v.x, v.y + 18);
+        grad.addColorStop(0, 'rgba(255,248,180,0)');
+        grad.addColorStop(0.5, 'rgba(255,235,140,0.48)');
+        grad.addColorStop(1, 'rgba(255,252,210,0.85)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(v.x - bw / 2, v.y - 180, bw, 198);
+        ctx.strokeStyle = '#ffec8a'; ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.ellipse(v.x, v.y, rad * 0.72, rad * 0.38, 0, 0, Math.PI * 2); ctx.stroke();
+      } else if (v.kind === 'arrowStorm') {
+        for (let i = 0; i < 10; i++) {
+          const ax = v.x + Math.cos(i * 2.1) * rad * 0.65;
+          const ay = v.y + Math.sin(i * 1.7) * rad * 0.42;
+          const off = (1 - p) * 90;
+          ctx.strokeStyle = v.color; ctx.lineWidth = 2.5;
+          ctx.beginPath(); ctx.moveTo(ax + off * 0.5, ay - off); ctx.lineTo(ax + off * 0.5 - 12, ay - off + 22); ctx.stroke();
+        }
+        ctx.strokeStyle = v.color; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.ellipse(v.x, v.y, rad * 0.8, rad * 0.44, 0, 0, Math.PI * 2); ctx.stroke();
+      } else if (v.kind === 'venomNova') {
+        ctx.fillStyle = 'rgba(130,235,60,0.28)';
+        ctx.beginPath(); ctx.ellipse(v.x, v.y, rad * (0.4 + p * 0.6), rad * 0.52 * (0.4 + p * 0.6), 0, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#9eff4d'; ctx.lineWidth = 3; ctx.stroke();
       } else if (v.kind === 'ring' || v.kind === 'impact') {
         ctx.strokeStyle = v.color;
         ctx.lineWidth = 3.5;
@@ -1871,27 +2138,22 @@ export class WorldEngine {
       } else if (v.kind === 'magicCircle') {
         ctx.translate(v.x, v.y);
         ctx.rotate(p * 2.2);
-        const rad = v.radius * (0.65 + p * 0.35);
+        const r2 = rad * (0.65 + p * 0.35);
         ctx.fillStyle = `${v.color}28`;
-        ctx.beginPath(); ctx.arc(0, 0, rad, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = v.color;
-        ctx.lineWidth = 3;
-        ctx.beginPath(); ctx.arc(0, 0, rad, 0, Math.PI * 2); ctx.stroke();
-        ctx.beginPath(); ctx.arc(0, 0, rad * 0.72, 0, Math.PI * 2); ctx.stroke();
-        // Hexagram rune inside magic circle
+        ctx.beginPath(); ctx.arc(0, 0, r2, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = v.color; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(0, 0, r2, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.arc(0, 0, r2 * 0.72, 0, Math.PI * 2); ctx.stroke();
         for (let i = 0; i < 6; i++) {
-          const a1 = (i * Math.PI) / 3;
-          const a2 = ((i + 2) * Math.PI) / 3;
-          ctx.beginPath();
-          ctx.moveTo(Math.cos(a1) * rad * 0.9, Math.sin(a1) * rad * 0.9);
-          ctx.lineTo(Math.cos(a2) * rad * 0.9, Math.sin(a2) * rad * 0.9);
-          ctx.stroke();
+          const a1 = (i * Math.PI) / 3, a2 = ((i + 2) * Math.PI) / 3;
+          ctx.beginPath(); ctx.moveTo(Math.cos(a1) * r2 * 0.9, Math.sin(a1) * r2 * 0.9);
+          ctx.lineTo(Math.cos(a2) * r2 * 0.9, Math.sin(a2) * r2 * 0.9); ctx.stroke();
         }
       } else if (v.kind === 'burst') {
-        for (let i = 0; i < 8; i++) {
-          const ang = (i * Math.PI) / 4;
-          ctx.fillStyle = v.color;
-          ctx.fillRect(v.x + Math.cos(ang) * p * 34 - 3, v.y + Math.sin(ang) * p * 34 - 3, 6, 6);
+        for (let i = 0; i < 10; i++) {
+          const ang = (i * Math.PI) / 5;
+          ctx.fillStyle = i % 2 ? '#fff4b8' : v.color;
+          ctx.fillRect(v.x + Math.cos(ang) * p * 38 - 3, v.y + Math.sin(ang) * p * 38 - 3, 6, 6);
         }
       }
       ctx.restore();
@@ -1909,18 +2171,38 @@ export class WorldEngine {
       ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2); ctx.fill();
     }
 
-    // Bold Outlined Ragnarok Damage Numbers & Loot Popups!
+    // Bold Fiery Stacking Ragnarok/Lumivara Crit Damage Numbers with Starbursts!
     for (const ft of this.floatingTexts) {
       const a = Math.min(1, ft.life / (ft.maxLife * 0.45));
       ctx.save();
       ctx.globalAlpha = a;
+      if (ft.big && /^\d/.test(ft.text)) {
+        ctx.fillStyle = 'rgba(255,224,72,0.85)';
+        ctx.beginPath();
+        for (let k = 0; k < 10; k++) {
+          const ang = (k * Math.PI) / 5;
+          const r = k % 2 === 0 ? 18 : 9;
+          const sx = ft.x - 14 + Math.cos(ang) * r;
+          const sy = ft.y - 6 + Math.sin(ang) * r * 0.72;
+          if (k === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+        }
+        ctx.closePath(); ctx.fill();
+      }
       ctx.font = `900 ${ft.size || 14}px "Plus Jakarta Sans", "Noto Sans Thai", sans-serif`;
       ctx.textAlign = 'center';
       ctx.lineJoin = 'round';
-      ctx.strokeStyle = 'rgba(12,10,18,0.94)';
-      ctx.lineWidth = ft.big ? 5 : 3.5;
+      ctx.strokeStyle = ft.big ? '#3d0a0a' : 'rgba(12,10,18,0.95)';
+      ctx.lineWidth = ft.big ? 5.5 : 3.5;
       ctx.strokeText(ft.text, ft.x, ft.y);
-      ctx.fillStyle = ft.color;
+      if (ft.big && /^\d/.test(ft.text)) {
+        const g = ctx.createLinearGradient(ft.x, ft.y - 18, ft.x, ft.y + 4);
+        g.addColorStop(0, '#fff5a0');
+        g.addColorStop(0.5, '#ff8e2b');
+        g.addColorStop(1, '#e8232e');
+        ctx.fillStyle = g;
+      } else {
+        ctx.fillStyle = ft.color;
+      }
       ctx.fillText(ft.text, ft.x, ft.y);
       ctx.restore();
     }
@@ -1971,37 +2253,37 @@ export class WorldEngine {
     if (!state) return;
     const map = MAPS[state.world.zoneId];
     if (!map) return;
-    const pal = THEME_COLORS[map.id] || THEME_COLORS.meadow;
+    const baked = getBakedMap(map);
     const tw = mw / MAP_W;
     const th = mh / MAP_H;
 
     miniCtx.clearRect(0, 0, mw, mh);
-    for (let r = 0; r < MAP_H; r++) {
-      for (let c = 0; c < MAP_W; c++) {
-        const t = map.grid[r][c];
-        miniCtx.fillStyle = t === 3 ? pal.water : t === 4 ? pal.tree : t === 5 ? pal.wall : t === 7 ? pal.roof : t === 1 ? pal.road : t === 8 ? pal.floor : pal.ground;
-        miniCtx.fillRect(c * tw, r * th, Math.ceil(tw), Math.ceil(th));
-      }
-    }
+    miniCtx.imageSmoothingEnabled = true;
+    miniCtx.drawImage(baked.minimap, 0, 0, mw, mh);
+
     for (const p of map.portals) {
       miniCtx.fillStyle = '#5ee8ff';
-      miniCtx.fillRect(p.x * tw - 2, p.y * th - 2, 5, 5);
+      miniCtx.strokeStyle = '#09152b';
+      miniCtx.lineWidth = 1;
+      miniCtx.beginPath();
+      miniCtx.arc(p.x * tw, p.y * th, 3.2, 0, Math.PI * 2);
+      miniCtx.fill(); miniCtx.stroke();
     }
     for (const npc of map.npcs) {
       miniCtx.fillStyle = '#ffe169';
-      miniCtx.fillRect(npc.x * tw - 1.5, npc.y * th - 1.5, 4, 4);
+      miniCtx.fillRect(npc.x * tw - 1.5, npc.y * th - 1.5, 3.5, 3.5);
     }
     for (const r of this.roamers) {
       if (!r.alive) continue;
-      miniCtx.fillStyle = r.tier === 'boss' ? '#ff3b3b' : r.tier === 'miniboss' ? '#ff9436' : '#ff6b7a';
-      const sz = r.tier === 'boss' ? 5 : 3;
+      miniCtx.fillStyle = r.tier === 'boss' ? '#ff3333' : r.tier === 'miniboss' ? '#ff9436' : '#ff6b7a';
+      const sz = r.tier === 'boss' ? 5 : r.tier === 'miniboss' ? 4 : 2.5;
       miniCtx.fillRect((r.x / TILE_SIZE) * tw - sz / 2, (r.y / TILE_SIZE) * th - sz / 2, sz, sz);
     }
     const hx = (state.world.x / TILE_SIZE) * tw;
     const hy = (state.world.y / TILE_SIZE) * th;
     miniCtx.fillStyle = '#47ff85';
-    miniCtx.strokeStyle = '#0e172a';
-    miniCtx.lineWidth = 1.5;
+    miniCtx.strokeStyle = '#091426';
+    miniCtx.lineWidth = 1.6;
     miniCtx.beginPath(); miniCtx.arc(hx, hy, 3.8, 0, Math.PI * 2); miniCtx.fill(); miniCtx.stroke();
   }
 }

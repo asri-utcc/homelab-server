@@ -1,1043 +1,531 @@
-// Valoria Online — 16-Bit Pixel-Art Tile Atlas, Ragnarok Chibi Heroes, Mercenaries, Pet, 108 Outlined Monsters & VFX
+// Valoria Online v4 — Unified HD Pixel-Art Sprite & World Renderer Bridge
+// Connects art-world.js, art-chars.js, art-monsters.js & art-icons.js to WorldEngine & UI.
 
-import { THEME_COLORS, TILE_SIZE } from '../data/maps.js';
 import { CLASSES } from '../data/classes.js';
+import { RARITIES } from '../data/items.js';
+import { MAP_W, MAP_H, TILE_SIZE } from '../data/maps.js';
+import { PixelCanvas, ramp } from './pixel.js';
+import {
+  getCharacterSheet, pickFrame, lookForClass, lookForNpc, portraitDataUrl
+} from './art-chars.js';
+import { getMonsterSprite, monsterThumbUrl } from './art-monsters.js';
+import {
+  getBakedMap, getTreeSprite, getStructureSprite, getPropSprite, PX_SCALE
+} from './art-world.js';
 
-const tileCache = new Map();
-const portraitCache = new Map();
+export { getBakedMap };
 
-function makeOffscreen(w, h) {
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  return c;
-}
+// ============================================================================
+// 1. PRE-BAKED ORGANIC TERRAIN CHUNKS + ANIMATED WATER/LAVA SHIMMERS
+// ============================================================================
+export function drawWorldGround(ctx, map, camX, camY, viewW, viewH, time) {
+  const baked = getBakedMap(map);
+  const cw = baked.chunkWorldPx;
+  const c0 = Math.max(0, Math.floor(camX / cw));
+  const c1 = Math.min(baked.cols - 1, Math.floor((camX + viewW) / cw));
+  const r0 = Math.max(0, Math.floor(camY / cw));
+  const r1 = Math.min(baked.rows - 1, Math.floor((camY + viewH) / cw));
 
-function pxRect(ctx, x, y, w, h, color) {
-  ctx.fillStyle = color;
-  ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
-}
-
-function shadeHex(hex, amt) {
-  const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex || '#888888');
-  if (!m) return hex;
-  const clamp = (v) => Math.max(0, Math.min(255, v));
-  const r = clamp(parseInt(m[1], 16) + amt);
-  const g = clamp(parseInt(m[2], 16) + amt);
-  const b = clamp(parseInt(m[3], 16) + amt);
-  return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
-}
-
-function getCachedTile(themeKey, tile, variant, neighborsMask = 0) {
-  const key = `${themeKey}_${tile}_${variant}_${neighborsMask}`;
-  if (tileCache.has(key)) return tileCache.get(key);
-
-  const s = TILE_SIZE;
-  const c = makeOffscreen(s, s);
-  const ctx = c.getContext('2d');
   ctx.imageSmoothingEnabled = false;
-  const pal = THEME_COLORS[themeKey] || THEME_COLORS.meadow;
-
-  // Organic cohesive terrain fill (zero checkerboard!) with subtle 16-bit surface grain
-  pxRect(ctx, 0, 0, s, s, pal.ground);
-  const dotCol1 = shadeHex(pal.ground, 8);
-  const dotCol2 = shadeHex(pal.ground, -8);
-  const patchCol = shadeHex(pal.ground, -4);
-  if (variant % 3 === 0) {
-    ctx.fillStyle = patchCol;
-    ctx.beginPath();
-    ctx.ellipse(s * 0.5, s * 0.5, s * 0.34, s * 0.24, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  for (let i = 0; i < 12; i++) {
-    const bx = ((variant * 13 + i * 19) % (s - 4)) & ~1;
-    const by = ((variant * 7 + i * 23) % (s - 4)) & ~1;
-    pxRect(ctx, bx, by, 2, 2, i % 2 === 0 ? dotCol1 : dotCol2);
-  }
-
-  if (tile === 2) {
-    // Rich grass / snowdrift / desert ripple tuft
-    const cHi = shadeHex(pal.ground, 18);
-    const cLo = shadeHex(pal.ground2, -16);
-    for (let t = 0; t < 3; t++) {
-      const tx = 6 + ((variant * 11 + t * 13) % 26);
-      const ty = 8 + ((variant * 9 + t * 11) % 24);
-      pxRect(ctx, tx, ty + 4, 8, 2, cLo);
-      pxRect(ctx, tx, ty, 2, 6, cHi);
-      pxRect(ctx, tx + 4, ty - 2, 2, 8, cHi);
-      pxRect(ctx, tx + 8, ty + 2, 2, 4, cHi);
-    }
-  } else if (tile === 1) {
-    // Organic Rounded Cobblestone Road (individual rounded stones + earthy mortar!)
-    ctx.fillStyle = shadeHex(pal.roadTrim, -8);
-    ctx.beginPath();
-    ctx.roundRect(1, 1, s - 2, s - 2, 7);
-    ctx.fill();
-    const stoneColors = [pal.road, pal.road2, shadeHex(pal.road, 14), shadeHex(pal.road2, -10)];
-    const rows = 4;
-    const rowH = Math.floor(s / rows);
-    for (let r = 0; r < rows; r++) {
-      const offset = (r % 2) * 7;
-      const cols = 3;
-      const colW = Math.floor(s / cols);
-      for (let col = -1; col <= cols; col++) {
-        const sx = col * colW + offset + 1;
-        const sy = r * rowH + 1;
-        const sw = colW - 2.5;
-        const sh = rowH - 2.5;
-        if (sx + sw < 2 || sx > s - 2) continue;
-        const sc = stoneColors[(r * 3 + col + variant + 8) % stoneColors.length];
-        ctx.fillStyle = sc;
-        ctx.beginPath();
-        ctx.roundRect(sx, sy, sw, sh, 3.5);
-        ctx.fill();
-        ctx.fillStyle = shadeHex(sc, 18);
-        ctx.fillRect(sx + 2, sy + 1, Math.max(2, sw - 4), 2);
-      }
-    }
-  } else if (tile === 8) {
-    // Marble Forum Flagstone (like Aurelia Forum in Screenshot 2!)
-    pxRect(ctx, 0, 0, s, s, pal.floor);
-    const half = s / 2;
-    ctx.fillStyle = pal.floor2;
-    ctx.fillRect(0, 0, half, half);
-    ctx.fillRect(half, half, half, half);
-    // Crisp stone grout lines
-    ctx.strokeStyle = shadeHex(pal.floor2, -26);
-    ctx.lineWidth = 1;
-    ctx.strokeRect(0.5, 0.5, s - 1, s - 1);
-    ctx.beginPath();
-    ctx.moveTo(half, 0); ctx.lineTo(half, s);
-    ctx.moveTo(0, half); ctx.lineTo(s, half);
-    ctx.stroke();
-    // Subtle gold / biome trim highlight
-    pxRect(ctx, 2, 2, half - 4, 2, 'rgba(255,255,255,0.35)');
-    pxRect(ctx, half + 2, half + 2, half - 4, 2, 'rgba(255,255,255,0.35)');
-    if (themeKey === 'town' && variant === 0) {
-      // Decorative gold forum tile inlay
-      pxRect(ctx, half - 3, half - 3, 6, 6, pal.floorTrim);
-      pxRect(ctx, half - 1, half - 1, 2, 2, '#fff5cc');
-    }
-  } else if (tile === 6) {
-    // Pixel Wooden Bridge with side railings
-    pxRect(ctx, 0, 0, s, s, pal.water);
-    pxRect(ctx, 0, 2, s, s - 4, pal.bridge);
-    for (let y = 4; y < s - 4; y += 7) {
-      pxRect(ctx, 0, y, s, 2, shadeHex(pal.bridge, -30));
-      pxRect(ctx, 2, y + 2, s - 4, 2, shadeHex(pal.bridge, 14));
-    }
-    // Bridge rail posts
-    pxRect(ctx, 0, 0, s, 4, shadeHex(pal.bridge, -40));
-    pxRect(ctx, 0, s - 4, s, 4, shadeHex(pal.bridge, -40));
-    pxRect(ctx, 6, 0, 4, 5, '#e8c474');
-    pxRect(ctx, s - 10, 0, 4, 5, '#e8c474');
-  } else if (tile === 5) {
-    // Battlement Stone Wall / Rocky Cliff with 2.5D bevel
-    pxRect(ctx, 0, 0, s, s, shadeHex(pal.wall, -22));
-    pxRect(ctx, 0, 0, s, s - 10, pal.wall);
-    pxRect(ctx, 2, 2, s - 4, 6, pal.wallHi);
-    // Stone blocks
-    ctx.fillStyle = shadeHex(pal.wall, -30);
-    ctx.fillRect(0, 14, s, 2);
-    ctx.fillRect(0, 28, s, 2);
-    ctx.fillRect(s / 2, 0, 2, 14);
-    ctx.fillRect(10, 14, 2, 14);
-    ctx.fillRect(s - 12, 14, 2, 14);
-    // Bottom cliff shadow
-    pxRect(ctx, 0, s - 8, s, 8, shadeHex(pal.wall, -45));
-    if (themeKey === 'tundra') {
-      pxRect(ctx, 0, 0, s, 7, '#eef7ff');
-      pxRect(ctx, 4, 7, 12, 3, '#d7eafc');
-    }
-  } else if (tile === 7) {
-    // Detailed 2.5D Fantasy Cottage / Guild Hall Roof & Timber Facade!
-    const isBottomWall = (neighborsMask & 1) === 1;
-    if (isBottomWall) {
-      // Lower facade with timber beams, plastered stone wall & glowing warm window!
-      pxRect(ctx, 0, 0, s, 14, pal.roof);
-      pxRect(ctx, 0, 12, s, 3, shadeHex(pal.roof, -42));
-      pxRect(ctx, 0, 15, s, s - 15, '#e8dec5');
-      // Timber posts
-      pxRect(ctx, 0, 15, 5, s - 15, '#6b472b');
-      pxRect(ctx, s - 5, 15, 5, s - 15, '#6b472b');
-      pxRect(ctx, 0, s - 6, s, 6, '#7a7268');
-      // Glowing pixel window
-      pxRect(ctx, 13, 20, 18, 14, '#4d331d');
-      pxRect(ctx, 15, 22, 14, 10, '#ffd46e');
-      pxRect(ctx, 21, 22, 2, 10, '#4d331d');
-      pxRect(ctx, 15, 26, 14, 2, '#4d331d');
-      pxRect(ctx, 16, 23, 4, 3, '#fff6cc');
-    } else {
-      // Layered scalloped terracotta / snow-dusted roof tiles
-      pxRect(ctx, 0, 0, s, s, pal.roof);
-      for (let y = 0; y < s; y += 8) {
-        pxRect(ctx, 0, y, s, 2, pal.roofHi);
-        pxRect(ctx, 0, y + 6, s, 2, shadeHex(pal.roof, -32));
-        for (let x = (y % 16 === 0 ? 0 : 6); x < s; x += 12) {
-          pxRect(ctx, x, y + 2, 2, 4, shadeHex(pal.roof, -24));
-        }
-      }
-      if (themeKey === 'tundra') {
-        pxRect(ctx, 2, 2, s - 4, 10, '#eef7ff');
-        pxRect(ctx, 6, 12, 14, 4, '#d9ecfc');
-        pxRect(ctx, 26, 10, 12, 5, '#d9ecfc');
-      }
-    }
-  } else if (tile === 4) {
-    // Rich Layered Pixel Pine / Cypress / Crystal / Obsidian Landmark
-    ctx.fillStyle = 'rgba(15,20,30,0.28)';
-    ctx.beginPath();
-    ctx.ellipse(s * 0.5, s * 0.86, s * 0.36, s * 0.13, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    if (themeKey === 'cavern' || themeKey === 'abyss') {
-      // Faceted glowing crystal spire
-      const col = pal.tree;
-      const hi = pal.treeHi;
-      ctx.fillStyle = '#181426';
-      ctx.beginPath();
-      ctx.moveTo(s * 0.5, 2); ctx.lineTo(s * 0.84, s * 0.54); ctx.lineTo(s * 0.68, s * 0.88);
-      ctx.lineTo(s * 0.32, s * 0.88); ctx.lineTo(s * 0.16, s * 0.54); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = col;
-      ctx.beginPath();
-      ctx.moveTo(s * 0.5, 5); ctx.lineTo(s * 0.78, s * 0.54); ctx.lineTo(s * 0.64, s * 0.84);
-      ctx.lineTo(s * 0.36, s * 0.84); ctx.lineTo(s * 0.22, s * 0.54); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = hi;
-      ctx.beginPath();
-      ctx.moveTo(s * 0.5, 6); ctx.lineTo(s * 0.60, s * 0.50); ctx.lineTo(s * 0.44, s * 0.74); ctx.closePath(); ctx.fill();
-    } else if (themeKey === 'volcano') {
-      ctx.fillStyle = '#1a1215';
-      ctx.beginPath(); ctx.moveTo(s * 0.5, 3); ctx.lineTo(s * 0.84, s * 0.86); ctx.lineTo(s * 0.16, s * 0.86); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = '#362426';
-      ctx.beginPath(); ctx.moveTo(s * 0.5, 6); ctx.lineTo(s * 0.76, s * 0.82); ctx.lineTo(s * 0.24, s * 0.82); ctx.closePath(); ctx.fill();
-      pxRect(ctx, s * 0.46, 14, 3, 10, '#ff6d2e');
-      pxRect(ctx, s * 0.44, 24, 5, 6, '#ffd24d');
-    } else if (themeKey === 'desert') {
-      // Pixel Palm Tree
-      pxRect(ctx, s * 0.44, s * 0.42, 6, s * 0.44, '#7d5530');
-      pxRect(ctx, s * 0.46, s * 0.42, 2, s * 0.44, '#a67647');
-      ctx.fillStyle = pal.tree;
-      ctx.beginPath(); ctx.ellipse(s * 0.3, s * 0.38, 12, 5, -0.35, 0, Math.PI * 2); ctx.fill();
-      ctx.beginPath(); ctx.ellipse(s * 0.7, s * 0.38, 12, 5, 0.35, 0, Math.PI * 2); ctx.fill();
-      ctx.beginPath(); ctx.ellipse(s * 0.5, s * 0.28, 10, 6, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = pal.treeHi;
-      ctx.beginPath(); ctx.ellipse(s * 0.48, s * 0.25, 6, 3, 0, 0, Math.PI * 2); ctx.fill();
-    } else {
-      // HD 2.5D Organic Layered Foliage Tree / Snow Pine (Zero Boxy Rectangles!)
-      // Angled ground cast shadow
-      ctx.fillStyle = 'rgba(12, 18, 30, 0.30)';
-      ctx.beginPath();
-      ctx.ellipse(s * 0.56, s * 0.85, s * 0.38, s * 0.14, -0.15, 0, Math.PI * 2);
-      ctx.fill();
-      // Textured bark trunk with root flare
-      ctx.fillStyle = '#2b180c';
-      ctx.beginPath();
-      ctx.moveTo(s * 0.40, s * 0.60); ctx.lineTo(s * 0.60, s * 0.60);
-      ctx.lineTo(s * 0.64, s * 0.87); ctx.lineTo(s * 0.36, s * 0.87); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = '#6b4226';
-      ctx.fillRect(s * 0.43, s * 0.61, s * 0.14, s * 0.24);
-      ctx.fillStyle = '#8c5a36';
-      ctx.fillRect(s * 0.44, s * 0.61, s * 0.05, s * 0.23);
-
-      // Multi-cluster organic canopy (dark outline -> deep shadow -> mid foliage -> sunlit leaf crown)
-      const blobs = [
-        [0.50, 0.52, 0.34], [0.30, 0.48, 0.22], [0.70, 0.48, 0.22],
-        [0.50, 0.34, 0.28], [0.34, 0.32, 0.19], [0.66, 0.32, 0.19],
-        [0.50, 0.20, 0.20]
-      ];
-      ctx.fillStyle = '#122419';
-      for (const [bx, by, br] of blobs) {
-        ctx.beginPath(); ctx.arc(s * bx, s * by, s * br + 1.8, 0, Math.PI * 2); ctx.fill();
-      }
-      ctx.fillStyle = shadeHex(pal.tree, -18);
-      for (const [bx, by, br] of blobs) {
-        ctx.beginPath(); ctx.arc(s * bx, s * by + 1, s * br, 0, Math.PI * 2); ctx.fill();
-      }
-      ctx.fillStyle = pal.tree;
-      for (const [bx, by, br] of blobs) {
-        ctx.beginPath(); ctx.arc(s * bx - 1, s * by - 1, s * br * 0.86, 0, Math.PI * 2); ctx.fill();
-      }
-      ctx.fillStyle = pal.treeHi;
-      for (const [bx, by, br] of [[0.46, 0.17, 0.13], [0.34, 0.28, 0.11], [0.58, 0.28, 0.10], [0.44, 0.42, 0.12]]) {
-        ctx.beginPath(); ctx.arc(s * bx, s * by, s * br, 0, Math.PI * 2); ctx.fill();
-      }
-      if (themeKey === 'tundra') {
-        ctx.fillStyle = '#eef7ff';
-        for (const [bx, by, br] of [[0.50, 0.16, 0.14], [0.34, 0.28, 0.11], [0.64, 0.29, 0.10], [0.48, 0.40, 0.12]]) {
-          ctx.beginPath(); ctx.ellipse(s * bx, s * by, s * br * 1.15, s * br * 0.65, 0, 0, Math.PI * 2); ctx.fill();
-        }
-      }
-    }
-  } else if (tile === 9) {
-    // Blooming Flower Patch / Glowing Rune Blossom
-    const pts = [[10, 12], [28, 10], [18, 28], [32, 26], [10, 32]];
-    for (let i = 0; i < pts.length; i++) {
-      const [fx, fy] = pts[i];
-      pxRect(ctx, fx - 1, fy + 2, 4, 4, '#2a6b2e');
-      pxRect(ctx, fx - 2, fy, 6, 4, i % 2 === 0 ? pal.flower : '#ff7b89');
-      pxRect(ctx, fx, fy + 1, 2, 2, '#fff9d6');
+  for (let cy = r0; cy <= r1; cy++) {
+    for (let cx = c0; cx <= c1; cx++) {
+      const ch = baked.chunks[cy][cx];
+      ctx.drawImage(ch, cx * cw, cy * cw, ch.width * PX_SCALE, ch.height * PX_SCALE);
     }
   }
 
-  tileCache.set(key, c);
-  return c;
+  // Animated crisp pixel water / magma glints inside visible viewport
+  const sCol = Math.max(0, Math.floor(camX / TILE_SIZE));
+  const eCol = Math.min(MAP_W - 1, Math.ceil((camX + viewW) / TILE_SIZE));
+  const sRow = Math.max(0, Math.floor(camY / TILE_SIZE));
+  const eRow = Math.min(MAP_H - 1, Math.ceil((camY + viewH) / TILE_SIZE));
+  const phase = Math.floor(time / 280);
+  const glintCol = map.id === 'volcano' ? 'rgba(255,240,120,0.68)'
+    : map.id === 'abyss' ? 'rgba(232,160,255,0.55)'
+    : 'rgba(220,250,255,0.55)';
+  ctx.fillStyle = glintCol;
+  for (let r = sRow; r <= eRow; r++) {
+    for (let c = sCol; c <= eCol; c++) {
+      if (map.grid[r][c] !== 3) continue;
+      if (((c * 5 + r * 3 + phase) % 5) === 0) {
+        const wx = c * TILE_SIZE + ((c * 13 + phase * 6) % 28) + 6;
+        const wy = r * TILE_SIZE + ((r * 17 + c * 7) % 28) + 8;
+        ctx.fillRect(wx, wy, 10, 2);
+        ctx.fillRect(wx + 2, wy - 2, 4, 2);
+      }
+    }
+  }
 }
 
-export function drawTile(ctx, tile, gx, gy, px, py, themeKey, time, grid = null) {
-  const s = TILE_SIZE;
-  if (tile === 3) {
-    // Animated Shimmering Water / Lava / Void
-    const pal = THEME_COLORS[themeKey] || THEME_COLORS.meadow;
-    ctx.fillStyle = pal.water;
-    ctx.fillRect(px, py, s, s);
-    const wave = Math.sin(time * 0.0032 + gx * 0.85 + gy * 0.55) * 4;
-    ctx.fillStyle = pal.waterHi;
-    ctx.globalAlpha = themeKey === 'volcano' ? 0.65 : 0.42;
-    ctx.fillRect(Math.round(px + 6 + wave), py + 10, 14, 3);
-    ctx.fillRect(Math.round(px + 18 - wave), py + 28, 12, 3);
-    ctx.globalAlpha = 1;
-    // Shoreline edge where water touches land
-    if (grid && gy > 0 && grid[gy - 1][gx] !== 3) {
-      ctx.fillStyle = 'rgba(0,0,0,0.22)';
-      ctx.fillRect(px, py, s, 4);
-    }
-    return;
+export function drawStructure(ctx, struct, theme, time) {
+  const sp = getStructureSprite(struct.kind, theme);
+  const cx = (struct.x + struct.w / 2) * TILE_SIZE;
+  const footY = (struct.y + struct.h) * TILE_SIZE;
+  ctx.imageSmoothingEnabled = false;
+  // Long diagonal cast shadow on ground
+  if (sp.shadow) {
+    ctx.save();
+    ctx.globalAlpha = 0.28;
+    ctx.drawImage(
+      sp.shadow.canvas,
+      Math.round(cx + sp.shadow.ox * PX_SCALE),
+      Math.round(footY + sp.shadow.oy * PX_SCALE),
+      sp.shadow.canvas.width * PX_SCALE,
+      sp.shadow.canvas.height * PX_SCALE
+    );
+    ctx.restore();
   }
+  ctx.drawImage(sp.canvas, Math.round(cx - sp.w / 2), Math.round(footY - sp.foot), sp.w, sp.h);
 
-  const variant = ((gx * 7 + gy * 13) & 3);
-  let mask = 0;
-  if (tile === 7 && grid && (gy + 1 >= grid.length || grid[gy + 1][gx] !== 7)) {
-    mask = 1; // southern facade with warm glowing window!
+  // Subtle animated forge chimney smoke or sanctuary crystal pulse
+  if (struct.kind === 'blacksmith_forge') {
+    const t = (time * 0.0012) % 1;
+    ctx.save();
+    ctx.fillStyle = `rgba(215,210,205,${(1 - t) * 0.45})`;
+    ctx.beginPath();
+    ctx.arc(cx + sp.w * 0.29 + Math.sin(time * 0.002) * 8, footY - sp.foot + 6 - t * 38, 6 + t * 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
   }
-  const img = getCachedTile(themeKey, tile, variant, mask);
-  ctx.drawImage(img, px, py);
 }
 
-export function drawProp(ctx, prop, x, y, time) {
-  ctx.save();
-  ctx.translate(Math.round(x), Math.round(y));
-
-  if (prop.kind === 'lamp') {
-    ctx.fillStyle = 'rgba(0,0,0,0.28)';
-    ctx.beginPath(); ctx.ellipse(0, 12, 9, 4, 0, 0, Math.PI * 2); ctx.fill();
-    pxRect(ctx, -3, -18, 6, 30, '#2a3347');
-    pxRect(ctx, -2, -16, 2, 26, '#5c6d8c');
-    pxRect(ctx, -6, 8, 12, 5, '#c79b3c');
-    // Lantern glass & warm glow
-    const glow = 0.24 + Math.sin(time * 0.004 + x) * 0.06;
-    const grad = ctx.createRadialGradient(0, -22, 2, 0, -22, 28);
-    grad.addColorStop(0, `rgba(255,224,120,${glow + 0.2})`);
-    grad.addColorStop(1, 'rgba(255,224,120,0)');
-    ctx.fillStyle = grad;
-    ctx.beginPath(); ctx.arc(0, -22, 28, 0, Math.PI * 2); ctx.fill();
-    pxRect(ctx, -6, -28, 12, 10, '#1e2538');
-    pxRect(ctx, -4, -26, 8, 6, '#ffe585');
-    pxRect(ctx, -7, -30, 14, 3, '#d9ab48');
-  } else if (prop.kind === 'banner') {
-    pxRect(ctx, -2, -26, 4, 38, '#5e4326');
-    pxRect(ctx, -10, -24, 20, 4, '#d9ab48');
-    const sway = Math.sin(time * 0.004 + x) * 2;
-    ctx.fillStyle = '#18326e';
-    ctx.beginPath();
-    ctx.moveTo(-8, -20); ctx.lineTo(8, -20); ctx.lineTo(8 + sway, 2); ctx.lineTo(sway, 8); ctx.lineTo(-8 + sway, 2);
-    ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = '#e5bc53'; ctx.lineWidth = 1.5; ctx.stroke();
-    pxRect(ctx, -2 + sway * 0.5, -13, 4, 8, '#ffe27a');
-  } else if (prop.kind === 'crates') {
-    ctx.fillStyle = 'rgba(0,0,0,0.28)';
-    ctx.beginPath(); ctx.ellipse(0, 11, 16, 6, 0, 0, Math.PI * 2); ctx.fill();
-    // Wooden crate + festive ribbon parcel
-    pxRect(ctx, -14, -4, 16, 15, '#59371d');
-    pxRect(ctx, -12, -2, 12, 11, '#a66e3d');
-    pxRect(ctx, -12, 2, 12, 2, '#59371d');
-    pxRect(ctx, 0, -1, 13, 12, '#3c1e1e');
-    pxRect(ctx, 2, 1, 9, 8, '#c9433c');
-    pxRect(ctx, 5, 1, 3, 8, '#f5d469');
-    pxRect(ctx, 2, 4, 9, 2, '#f5d469');
-  } else if (prop.kind === 'snowman') {
-    ctx.fillStyle = 'rgba(0,0,0,0.22)';
-    ctx.beginPath(); ctx.ellipse(0, 12, 12, 5, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#1f2b3d';
-    ctx.beginPath(); ctx.arc(0, 3, 11, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.arc(0, -10, 8, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#f2f8ff';
-    ctx.beginPath(); ctx.arc(0, 3, 9.5, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.arc(0, -10, 6.8, 0, Math.PI * 2); ctx.fill();
-    pxRect(ctx, -7, -4, 14, 3, '#d93d3d'); // red scarf
-    pxRect(ctx, 3, -4, 3, 7, '#d93d3d');
-    pxRect(ctx, -3, -12, 2, 2, '#1a1a24');
-    pxRect(ctx, 2, -12, 2, 2, '#1a1a24');
-    pxRect(ctx, 0, -10, 5, 2, '#ff8024'); // carrot nose
-  } else if (prop.kind === 'sign') {
-    pxRect(ctx, -2, -8, 4, 20, '#5c3c22');
-    pxRect(ctx, -14, -18, 28, 12, '#4a2e18');
-    pxRect(ctx, -12, -16, 24, 8, '#a67647');
-    if (prop.label) {
-      ctx.font = 'bold 9px "Plus Jakarta Sans", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#fff3c4';
-      ctx.strokeStyle = 'rgba(0,0,0,0.85)';
-      ctx.lineWidth = 2.5;
-      ctx.strokeText(prop.label, 0, -23);
-      ctx.fillText(prop.label, 0, -23);
-    }
+export function drawTree(ctx, tr, theme) {
+  const sp = getTreeSprite(theme, tr.variant);
+  ctx.imageSmoothingEnabled = false;
+  if (sp.shadow) {
+    ctx.save();
+    ctx.globalAlpha = 0.30;
+    ctx.drawImage(
+      sp.shadow.canvas,
+      Math.round(tr.x + sp.shadow.ox * PX_SCALE),
+      Math.round(tr.y + sp.shadow.oy * PX_SCALE),
+      sp.shadow.canvas.width * PX_SCALE,
+      sp.shadow.canvas.height * PX_SCALE
+    );
+    ctx.restore();
   }
-  ctx.restore();
+  ctx.drawImage(sp.canvas, Math.round(tr.x - sp.cx), Math.round(tr.y - sp.foot), sp.w, sp.h);
+}
+
+export function drawProp(ctx, pr, x, y, time, theme = 'town') {
+  const sp = getPropSprite(pr.kind, theme);
+  ctx.imageSmoothingEnabled = false;
+  if (sp.shadow) {
+    ctx.save();
+    ctx.globalAlpha = 0.28;
+    ctx.drawImage(
+      sp.shadow.canvas,
+      Math.round(x + sp.shadow.ox * PX_SCALE),
+      Math.round(y + sp.shadow.oy * PX_SCALE),
+      sp.shadow.canvas.width * PX_SCALE,
+      sp.shadow.canvas.height * PX_SCALE
+    );
+    ctx.restore();
+  }
+  ctx.drawImage(sp.canvas, Math.round(x - sp.w / 2), Math.round(y - sp.foot), sp.w, sp.h);
+
+  // Warm radial lantern / brazier / runestone light bloom
+  if (pr.kind === 'lamp' || pr.kind === 'brazier' || pr.kind === 'runestone') {
+    const pulse = 0.88 + Math.sin(time * 0.006 + x) * 0.12;
+    const rad = (pr.kind === 'brazier' ? 38 : 32) * pulse;
+    const gy = y - sp.foot * 0.65;
+    const g = ctx.createRadialGradient(x, gy, 2, x, gy, rad);
+    if (pr.kind === 'runestone') {
+      g.addColorStop(0, 'rgba(110,235,255,0.45)');
+      g.addColorStop(1, 'rgba(110,235,255,0)');
+    } else {
+      g.addColorStop(0, 'rgba(255,212,115,0.48)');
+      g.addColorStop(1, 'rgba(255,180,60,0)');
+    }
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(x, gy, rad, 0, Math.PI * 2); ctx.fill();
+  }
 }
 
 // ============================================================================
-// HD 32-BIT PIXEL-ART RAGNAROK CHIBI HERO, MERCENARY & AUTO-LOOT PET
+// 2. HERO, MERCENARIES & NPCS (True HD Pixel-Art from art-chars.js!)
 // ============================================================================
 export function drawHero(ctx, x, y, size, classId, opts = {}) {
   const cls = CLASSES[classId] || CLASSES.swordsman;
-  const p = opts.palette || cls.palette;
-  const facing = opts.facing ?? 1;
-  const walk = opts.walkPhase || 0;
-  const attackAnim = opts.attackAnim || 0; // 0..1
-  const sitting = !!opts.sitting;
-  const hurt = opts.hurtFlash || 0;
-  const time = opts.time || 0;
-  const s = size * 1.12; // Slightly larger heroic presence
+  const pal = opts.palette || cls.palette;
+  const tier = opts.tier || 0;
+  const look = lookForClass(classId, pal, tier, opts.equipment || null);
+  const sheet = getCharacterSheet(look, 1);
 
-  ctx.save();
-  ctx.translate(Math.round(x), Math.round(y));
-
-  // Soft 2.5D contact shadow
-  ctx.fillStyle = 'rgba(10, 16, 30, 0.36)';
-  ctx.beginPath();
-  ctx.ellipse(0, s * 0.39, s * 0.34, s * 0.12, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Active Buff Aura Rings
-  if (opts.hasShield) {
-    ctx.strokeStyle = 'rgba(102,217,255,0.85)';
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.arc(0, -s * 0.06, s * 0.54 + Math.sin(time * 0.008) * 2, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-  if (opts.hasAtkBuff) {
-    ctx.strokeStyle = 'rgba(255,178,66,0.75)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.ellipse(0, s * 0.36, s * 0.44, s * 0.16, 0, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-  if (sitting) {
-    const pulse = (Math.sin(time * 0.006) + 1) * 0.5;
-    ctx.strokeStyle = `rgba(110,235,160,${0.35 + pulse * 0.4})`;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.ellipse(0, s * 0.37, s * 0.40, s * 0.14, 0, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-
-  ctx.scale(facing, 1);
-
-  const bob = sitting ? s * 0.12 : Math.abs(Math.sin(walk)) * -s * 0.08;
-  const legSwing = sitting ? 0 : Math.sin(walk) * s * 0.11;
-  const capeSway = Math.sin(time * 0.005 + walk) * s * 0.04;
-  const outline = '#1a1226';
-  const cloakFill = hurt > 0 ? '#ffffff' : p.cloak;
-  const armorFill = hurt > 0 ? '#ffffff' : p.armor;
-  const skinFill = hurt > 0 ? '#ffffff' : p.skin;
-
-  // 1. Flowing Layered Cape (behind body)
-  ctx.fillStyle = outline;
-  ctx.beginPath();
-  ctx.moveTo(-s * 0.22, -s * 0.08 + bob);
-  ctx.quadraticCurveTo(-s * 0.36 + capeSway, s * 0.14 + bob, -s * 0.38 + capeSway, s * 0.33 + bob);
-  ctx.lineTo(s * 0.14 + capeSway * 0.4, s * 0.31 + bob);
-  ctx.lineTo(s * 0.18, -s * 0.08 + bob);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.fillStyle = cloakFill;
-  ctx.beginPath();
-  ctx.moveTo(-s * 0.19, -s * 0.06 + bob);
-  ctx.quadraticCurveTo(-s * 0.31 + capeSway, s * 0.13 + bob, -s * 0.33 + capeSway, s * 0.29 + bob);
-  ctx.lineTo(s * 0.11 + capeSway * 0.4, s * 0.28 + bob);
-  ctx.lineTo(s * 0.15, -s * 0.06 + bob);
-  ctx.closePath();
-  ctx.fill();
-
-  // Cape inner shadow fold
-  ctx.fillStyle = shadeHex(p.cloak, -28);
-  ctx.beginPath();
-  ctx.moveTo(-s * 0.18, s * 0.06 + bob);
-  ctx.lineTo(-s * 0.28 + capeSway, s * 0.28 + bob);
-  ctx.lineTo(-s * 0.08 + capeSway * 0.5, s * 0.28 + bob);
-  ctx.closePath();
-  ctx.fill();
-
-  // 2. Articulated Boots with Cuffs
-  if (sitting) {
-    pxRect(ctx, -s * 0.16, s * 0.21 + bob, s * 0.28, s * 0.13, outline);
-    pxRect(ctx, -s * 0.13, s * 0.23 + bob, s * 0.22, s * 0.09, '#5e412c');
-    pxRect(ctx, s * 0.02, s * 0.24 + bob, s * 0.16, s * 0.08, '#7a563b');
+  // Determine 4-way facing & 12-pose frame
+  const dir = opts.dir || (Math.abs(opts.facing || 1) ? 'side' : 'down');
+  const flipLeft = (opts.facing || 1) < 0;
+  let pose = 'idle0';
+  if (opts.sitting) pose = 'sit';
+  else if ((opts.hurtFlash || 0) > 0) pose = 'hurt';
+  else if ((opts.attackAnim || 0) > 0.65) pose = 'atk1';
+  else if ((opts.attackAnim || 0) > 0.30) pose = 'atk2';
+  else if ((opts.attackAnim || 0) > 0.02) pose = 'atk3';
+  else if ((opts.castAnim || 0) > 0) pose = 'cast';
+  else if ((opts.walkPhase || 0) > 0.01) {
+    pose = `walk${Math.floor(opts.walkPhase * 1.1) % 4}`;
   } else {
-    const lFootX = -s * 0.16 - legSwing * 0.36;
-    const rFootX = s * 0.03 + legSwing * 0.36;
-    // Left boot
-    pxRect(ctx, lFootX, s * 0.18, s * 0.14, s * 0.20, outline);
-    pxRect(ctx, lFootX + 1.5, s * 0.20, s * 0.10, s * 0.15, '#593d28');
-    pxRect(ctx, lFootX + 1.5, s * 0.19, s * 0.10, s * 0.04, p.trim);
-    // Right boot
-    pxRect(ctx, rFootX, s * 0.18, s * 0.14, s * 0.20, outline);
-    pxRect(ctx, rFootX + 1.5, s * 0.20, s * 0.10, s * 0.15, '#735036');
-    pxRect(ctx, rFootX + 1.5, s * 0.19, s * 0.10, s * 0.04, p.trim);
+    pose = Math.floor((opts.time || 0) / 520) % 2 === 0 ? 'idle0' : 'idle1';
   }
 
-  // 3. Sculpted Armored Torso / Tunic + Pauldrons
-  ctx.fillStyle = outline;
+  const fr = (pose === 'idle0' && dir === 'down' && Math.floor((opts.time || 0) / 3600) % 7 === 6 && ((opts.time || 0) % 3600) < 160)
+    ? sheet.frames.blink
+    : pickFrame(sheet, dir, pose, flipLeft);
+
+  const scale = opts.scale || 1.35;
+  const dw = Math.round(sheet.w * scale);
+  const dh = Math.round(sheet.h * scale);
+  const foot = Math.round(sheet.foot * scale);
+
+  // Soft ground contact shadow
+  ctx.fillStyle = 'rgba(10,16,30,0.34)';
   ctx.beginPath();
-  ctx.roundRect(-s * 0.23, -s * 0.13 + bob, s * 0.46, s * 0.35, 5);
+  ctx.ellipse(Math.round(x), Math.round(y + 2), 18, 7, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.fillStyle = armorFill;
-  ctx.beginPath();
-  ctx.roundRect(-s * 0.195, -s * 0.10 + bob, s * 0.39, s * 0.29, 4);
-  ctx.fill();
-
-  // Torso highlight & shadow shading
-  ctx.fillStyle = shadeHex(p.armor, 26);
-  ctx.fillRect(-s * 0.16, -s * 0.08 + bob, s * 0.14, s * 0.14);
-  ctx.fillStyle = shadeHex(p.armor, -26);
-  ctx.fillRect(s * 0.06, -s * 0.08 + bob, s * 0.12, s * 0.25);
-
-  // Ornate belt & gold buckle
-  pxRect(ctx, -s * 0.20, s * 0.09 + bob, s * 0.40, s * 0.055, '#3b2416');
-  pxRect(ctx, -s * 0.055, s * 0.08 + bob, s * 0.11, s * 0.075, p.trim);
-  pxRect(ctx, -s * 0.025, s * 0.095 + bob, s * 0.05, s * 0.045, '#fff5cc');
-
-  // Shoulder Pauldrons
-  ctx.fillStyle = outline;
-  ctx.beginPath(); ctx.ellipse(-s * 0.21, -s * 0.06 + bob, s * 0.10, s * 0.085, -0.2, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.ellipse(s * 0.21, -s * 0.06 + bob, s * 0.10, s * 0.085, 0.2, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = p.trim;
-  ctx.beginPath(); ctx.ellipse(-s * 0.21, -s * 0.065 + bob, s * 0.075, s * 0.06, -0.2, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.ellipse(s * 0.21, -s * 0.065 + bob, s * 0.075, s * 0.06, 0.2, 0, Math.PI * 2); ctx.fill();
-
-  // 4. HD Chibi Anime Head (rounded jaw, soft shading, expressive eyes!)
-  const hy = -s * 0.31 + bob;
-  ctx.fillStyle = outline;
-  ctx.beginPath(); ctx.ellipse(0, hy, s * 0.275, s * 0.255, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = skinFill;
-  ctx.beginPath(); ctx.ellipse(0, hy, s * 0.24, s * 0.22, 0, 0, Math.PI * 2); ctx.fill();
-  // Soft chin/cheek shading
-  ctx.fillStyle = shadeHex(p.skin, -16);
-  ctx.beginPath(); ctx.arc(0, hy + s * 0.02, s * 0.22, Math.PI * 0.15, Math.PI * 0.85); ctx.fill();
-  ctx.fillStyle = skinFill;
-  ctx.beginPath(); ctx.ellipse(0, hy - s * 0.01, s * 0.22, s * 0.19, 0, 0, Math.PI * 2); ctx.fill();
-
-  // Large Expressive Anime Eyes (iris + pupil + dual catchlights + lash)
-  const eyeColor = classId === 'mage' ? '#38bdf8' : classId === 'ranger' ? '#22c55e' : classId === 'assassin' ? '#c084fc' : classId === 'cleric' ? '#f59e0b' : '#2563eb';
-  for (const ex of [s * 0.015, s * 0.125]) {
-    pxRect(ctx, ex - 1, hy - s * 0.055, s * 0.075, s * 0.022, '#1a1226'); // upper lash
-    pxRect(ctx, ex, hy - s * 0.04, s * 0.065, s * 0.095, '#1a1226');
-    pxRect(ctx, ex + 1, hy - s * 0.01, s * 0.048, s * 0.055, eyeColor);
-    pxRect(ctx, ex + 1.5, hy - s * 0.032, s * 0.028, s * 0.032, '#ffffff'); // primary sparkle
-    pxRect(ctx, ex + 3.5, hy + s * 0.02, s * 0.018, s * 0.018, '#ffffff'); // lower sparkle
-  }
-  // Rosy chibi blush
-  ctx.fillStyle = 'rgba(244, 114, 130, 0.45)';
-  ctx.beginPath(); ctx.ellipse(-s * 0.01, hy + s * 0.075, s * 0.035, s * 0.018, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.ellipse(s * 0.19, hy + s * 0.075, s * 0.035, s * 0.018, 0, 0, Math.PI * 2); ctx.fill();
-
-  // 5. Layered Shaded Anime Hair (back locks, crown, highlight sheen, bangs)
-  ctx.fillStyle = outline;
-  ctx.beginPath(); ctx.ellipse(-s * 0.02, hy - s * 0.06, s * 0.285, s * 0.24, 0, Math.PI * 0.88, Math.PI * 2.12); ctx.fill();
-  ctx.fillStyle = p.hair;
-  ctx.beginPath(); ctx.ellipse(-s * 0.02, hy - s * 0.06, s * 0.255, s * 0.21, 0, Math.PI * 0.90, Math.PI * 2.10); ctx.fill();
-  // Hair specular sheen arc
-  ctx.fillStyle = shadeHex(p.hair, 36);
-  ctx.beginPath(); ctx.ellipse(-s * 0.02, hy - s * 0.15, s * 0.16, s * 0.055, -0.1, 0, Math.PI * 2); ctx.fill();
-  // Side-locks & spiky bangs
-  ctx.fillStyle = p.hair;
-  ctx.beginPath();
-  ctx.moveTo(-s * 0.26, hy - s * 0.08); ctx.lineTo(-s * 0.24, hy + s * 0.12); ctx.lineTo(-s * 0.14, hy + s * 0.04); ctx.closePath(); ctx.fill();
-  ctx.beginPath();
-  ctx.moveTo(-s * 0.14, hy - s * 0.16); ctx.lineTo(-s * 0.07, hy - s * 0.02); ctx.lineTo(0, hy - s * 0.14);
-  ctx.lineTo(s * 0.07, hy - s * 0.01); ctx.lineTo(s * 0.14, hy - s * 0.14); ctx.lineTo(s * 0.21, hy - s * 0.03);
-  ctx.lineTo(s * 0.24, hy - s * 0.15); ctx.closePath(); ctx.fill();
-
-  // 6. Iconic Class Headgear (HD shaded)
-  if (classId === 'swordsman') {
-    // Winged Valkyrie / Knight Crest
-    ctx.fillStyle = outline;
-    ctx.beginPath(); ctx.moveTo(-s * 0.24, hy - s * 0.14); ctx.lineTo(0, hy - s * 0.39); ctx.lineTo(s * 0.24, hy - s * 0.14); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = p.trim;
-    ctx.beginPath(); ctx.moveTo(-s * 0.20, hy - s * 0.15); ctx.lineTo(0, hy - s * 0.35); ctx.lineTo(s * 0.20, hy - s * 0.15); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = '#ef4444';
-    ctx.beginPath(); ctx.ellipse(0, hy - s * 0.40, s * 0.055, s * 0.09, 0, 0, Math.PI * 2); ctx.fill();
-  } else if (classId === 'mage') {
-    ctx.fillStyle = outline;
-    ctx.beginPath(); ctx.moveTo(-s * 0.38, hy - s * 0.12); ctx.lineTo(s * 0.38, hy - s * 0.12); ctx.lineTo(-s * 0.06, hy - s * 0.58); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = p.cloak;
-    ctx.beginPath(); ctx.moveTo(-s * 0.33, hy - s * 0.13); ctx.lineTo(s * 0.33, hy - s * 0.13); ctx.lineTo(-s * 0.05, hy - s * 0.52); ctx.closePath(); ctx.fill();
-    pxRect(ctx, -s * 0.25, hy - s * 0.19, s * 0.50, s * 0.06, p.trim);
-  } else if (classId === 'ranger') {
-    ctx.fillStyle = outline;
-    ctx.beginPath(); ctx.arc(0, hy - s * 0.12, s * 0.26, Math.PI, 0); ctx.fill();
-    ctx.fillStyle = p.cloak;
-    ctx.beginPath(); ctx.arc(0, hy - s * 0.12, s * 0.23, Math.PI, 0); ctx.fill();
-    pxRect(ctx, -s * 0.27, hy - s * 0.16, s * 0.54, s * 0.06, p.trim);
-    ctx.fillStyle = '#fde047';
-    ctx.beginPath(); ctx.moveTo(-s * 0.18, hy - s * 0.19); ctx.lineTo(-s * 0.36, hy - s * 0.44); ctx.lineTo(-s * 0.08, hy - s * 0.25); ctx.closePath(); ctx.fill();
-  } else if (classId === 'assassin') {
-    pxRect(ctx, -s * 0.25, hy - s * 0.17, s * 0.50, s * 0.075, p.trim);
-    pxRect(ctx, -s * 0.04, hy + s * 0.06, s * 0.26, s * 0.11, '#261e38');
-  } else if (classId === 'cleric') {
-    ctx.strokeStyle = '#fef08a'; ctx.lineWidth = 2.6;
-    ctx.beginPath(); ctx.ellipse(0, hy - s * 0.36, s * 0.21, s * 0.06, 0, 0, Math.PI * 2); ctx.stroke();
-    pxRect(ctx, -s * 0.20, hy - s * 0.19, s * 0.40, s * 0.06, p.trim);
-  } else if (classId === 'spellblade') {
-    pxRect(ctx, -s * 0.24, hy - s * 0.17, s * 0.48, s * 0.065, p.trim);
-    ctx.fillStyle = '#7dd3fc';
-    ctx.beginPath(); ctx.moveTo(0, hy - s * 0.26); ctx.lineTo(s * 0.06, hy - s * 0.17); ctx.lineTo(0, hy - s * 0.09); ctx.lineTo(-s * 0.06, hy - s * 0.17); ctx.closePath(); ctx.fill();
-  }
-
-  // 7. Gleaming Weapon with Swing Arc
-  const swingRad = attackAnim > 0 ? Math.sin(attackAnim * Math.PI) * 1.4 : 0;
-  ctx.save();
-  ctx.translate(s * 0.22, s * 0.03 + bob);
-  ctx.rotate(-0.42 + swingRad);
-  drawHeroWeapon(ctx, cls.weaponType, s, p.trim);
-  ctx.restore();
-
-  ctx.restore();
-}
-
-function drawHeroWeapon(ctx, weaponType, size, trim) {
-  if (weaponType === 'sword' || weaponType === 'runeblade') {
-    const bladeCol = weaponType === 'runeblade' ? '#7dd3fc' : '#e2e8f0';
-    const bladeHi = weaponType === 'runeblade' ? '#e0f2fe' : '#ffffff';
-    ctx.fillStyle = '#1a1226';
+  // Active Buff Aura Rings underneath feet (Blessing / Kyrie Shield / Tier 3 Ascension!)
+  if (opts.hasAtkBuff || tier >= 2) {
+    const t = (opts.time || 0) * 0.004;
+    ctx.save();
+    ctx.strokeStyle = opts.hasAtkBuff ? 'rgba(255,190,72,0.85)' : 'rgba(110,225,255,0.62)';
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(-4, 0); ctx.lineTo(-4, -size * 0.44); ctx.lineTo(0, -size * 0.54); ctx.lineTo(4, -size * 0.44); ctx.lineTo(4, 0);
-    ctx.closePath(); ctx.fill();
-    ctx.fillStyle = bladeCol;
-    ctx.beginPath();
-    ctx.moveTo(-2.5, -1); ctx.lineTo(-2.5, -size * 0.43); ctx.lineTo(0, -size * 0.50); ctx.lineTo(2.5, -size * 0.43); ctx.lineTo(2.5, -1);
-    ctx.closePath(); ctx.fill();
-    pxRect(ctx, -1.5, -size * 0.44, 1.5, size * 0.40, bladeHi);
-    pxRect(ctx, -7, -4, 14, 5, '#1a1226');
-    pxRect(ctx, -6, -3, 12, 3, trim);
-    pxRect(ctx, -2, 1, 4, 8, '#5c3a21');
-    ctx.fillStyle = trim; ctx.beginPath(); ctx.arc(0, 10, 3, 0, Math.PI * 2); ctx.fill();
-  } else if (weaponType === 'staff') {
-    pxRect(ctx, -2.5, -size * 0.46, 5, size * 0.62, '#1a1226');
-    pxRect(ctx, -1.5, -size * 0.45, 3, size * 0.60, '#7c5330');
-    ctx.fillStyle = 'rgba(125,211,252,0.35)';
-    ctx.beginPath(); ctx.arc(0, -size * 0.50, size * 0.16, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#1a1226';
-    ctx.beginPath(); ctx.arc(0, -size * 0.50, size * 0.115, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#38bdf8';
-    ctx.beginPath(); ctx.arc(0, -size * 0.50, size * 0.088, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath(); ctx.arc(-2, -size * 0.52, size * 0.03, 0, Math.PI * 2); ctx.fill();
-  } else if (weaponType === 'bow') {
-    ctx.strokeStyle = '#1a1226'; ctx.lineWidth = 5.5;
-    ctx.beginPath(); ctx.arc(-4, -size * 0.08, size * 0.27, -Math.PI * 0.46, Math.PI * 0.46); ctx.stroke();
-    ctx.strokeStyle = '#a1622a'; ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.arc(-4, -size * 0.08, size * 0.27, -Math.PI * 0.46, Math.PI * 0.46); ctx.stroke();
-    ctx.strokeStyle = '#f8fafc'; ctx.lineWidth = 1.2;
-    ctx.beginPath(); ctx.moveTo(-2, -size * 0.34); ctx.lineTo(-2, size * 0.18); ctx.stroke();
-  } else if (weaponType === 'dagger') {
-    ctx.fillStyle = '#1a1226';
-    ctx.beginPath(); ctx.moveTo(-3, 0); ctx.lineTo(-3, -size * 0.26); ctx.lineTo(0, -size * 0.34); ctx.lineTo(3, -size * 0.26); ctx.lineTo(3, 0); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = '#f3e8ff';
-    ctx.beginPath(); ctx.moveTo(-1.5, -1); ctx.lineTo(-1.5, -size * 0.25); ctx.lineTo(0, -size * 0.31); ctx.lineTo(1.5, -size * 0.25); ctx.lineTo(1.5, -1); ctx.closePath(); ctx.fill();
-    pxRect(ctx, -5, -2, 10, 4, trim);
-  } else if (weaponType === 'mace') {
-    pxRect(ctx, -2, -size * 0.38, 4, size * 0.46, '#7a5a38');
-    ctx.fillStyle = '#1a1226'; ctx.beginPath(); ctx.arc(0, -size * 0.40, size * 0.125, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#fde047'; ctx.beginPath(); ctx.arc(0, -size * 0.40, size * 0.095, 0, Math.PI * 2); ctx.fill();
-    pxRect(ctx, -6, -size * 0.42, 12, 3, '#fffbeb');
-    pxRect(ctx, -1.5, -size * 0.47, 3, 13, '#fffbeb');
+    ctx.ellipse(x, y + 2, 23 + Math.sin(t) * 2, 10, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
   }
-}
 
-export function renderHeroPortraitUrl(classId, paletteOverride = null, size = 64) {
-  const key = `${classId}_${paletteOverride ? paletteOverride.cloak : 'def'}_${size}`;
-  if (portraitCache.has(key)) return portraitCache.get(key);
-  const c = makeOffscreen(size, size);
-  const ctx = c.getContext('2d');
-  // Royal navy medallion backdrop
-  const g = ctx.createRadialGradient(size * 0.5, size * 0.35, 4, size * 0.5, size * 0.5, size * 0.55);
-  g.addColorStop(0, '#2c4a82');
-  g.addColorStop(1, '#101d3b');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, size, size);
-  drawHero(ctx, size * 0.5, size * 0.72, size * 0.85, classId, { palette: paletteOverride, facing: 1 });
-  const url = c.toDataURL();
-  portraitCache.set(key, url);
-  return url;
-}
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(fr, Math.round(x - dw / 2), Math.round(y - foot + 4), dw, dh);
 
-export function drawPet(ctx, x, y, time, carryingLoot = false) {
-  const bounce = Math.abs(Math.sin(time * 0.008)) * 5;
-  ctx.save();
-  ctx.translate(Math.round(x), Math.round(y));
-  ctx.fillStyle = 'rgba(0,0,0,0.28)';
-  ctx.beginPath(); ctx.ellipse(0, 8, 10, 4, 0, 0, Math.PI * 2); ctx.fill();
-  // Cute Pink Poring-inspired Loot Sprite!
-  ctx.fillStyle = '#3d1529';
-  ctx.beginPath(); ctx.ellipse(0, -bounce, 11, 9, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = carryingLoot ? '#ffd666' : '#ff8fb8';
-  ctx.beginPath(); ctx.ellipse(0, -bounce, 9.5, 7.5, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = 'rgba(255,255,255,0.55)';
-  ctx.beginPath(); ctx.ellipse(-3, -3 - bounce, 3, 2, -0.4, 0, Math.PI * 2); ctx.fill();
-  pxRect(ctx, -4, -1 - bounce, 2, 2, '#1f1018');
-  pxRect(ctx, 2, -1 - bounce, 2, 2, '#1f1018');
-  ctx.restore();
+  // Kyrie Eleison translucent hexagonal crystal barrier dome
+  if (opts.hasShield) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(112,232,255,0.88)';
+    ctx.fillStyle = 'rgba(92,210,255,0.14)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(x, y - 24, 30, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
 }
 
 export function drawNpc(ctx, x, y, size, npc, time) {
-  const bob = Math.sin(time * 0.003 + x) * 1.5;
+  const look = lookForNpc(npc);
+  const sheet = getCharacterSheet(look, 1);
+  const pose = Math.floor(time / 640) % 2 === 0 ? 'idle0' : 'idle1';
+  const fr = pickFrame(sheet, 'down', pose, false);
+  const scale = 1.32;
+  const dw = Math.round(sheet.w * scale);
+  const dh = Math.round(sheet.h * scale);
+  const foot = Math.round(sheet.foot * scale);
+
+  ctx.fillStyle = 'rgba(10,16,30,0.34)';
+  ctx.beginPath();
+  ctx.ellipse(Math.round(x), Math.round(y + 2), 17, 6.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(fr, Math.round(x - dw / 2), Math.round(y - foot + 4), dw, dh);
+
+  // Floating RPG Quest/Shop Indicator Diamond above NPC
+  const bob = Math.sin(time * 0.005 + x) * 3;
+  const badgeY = y - foot - 10 + bob;
+  const badgeCol = npc.role === 'contracts' ? '#ffcf47'
+    : npc.role === 'forge' ? '#ff7a45'
+    : npc.role === 'shop' ? '#5ae085'
+    : npc.role === 'class' ? '#c28aff'
+    : '#7cd4ff';
   ctx.save();
-  ctx.translate(Math.round(x), Math.round(y));
-
-  ctx.fillStyle = 'rgba(0,0,0,0.34)';
-  ctx.beginPath(); ctx.ellipse(0, size * 0.36, size * 0.33, size * 0.13, 0, 0, Math.PI * 2); ctx.fill();
-
-  // Outlined pixel body
-  pxRect(ctx, -size * 0.24, -size * 0.10 + bob, size * 0.48, size * 0.44, '#181321');
-  pxRect(ctx, -size * 0.20, -size * 0.07 + bob, size * 0.40, size * 0.38, npc.color || '#6a8cd4');
-  pxRect(ctx, -size * 0.20, size * 0.12 + bob, size * 0.40, size * 0.06, '#e8bc52');
-
-  // Chibi Head
-  ctx.fillStyle = '#181321';
-  ctx.beginPath(); ctx.arc(0, -size * 0.26 + bob, size * 0.23, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#f5d4b0';
-  ctx.beginPath(); ctx.arc(0, -size * 0.26 + bob, size * 0.195, 0, Math.PI * 2); ctx.fill();
-  pxRect(ctx, -size * 0.08, -size * 0.28 + bob, 3, 4, '#1b1424');
-  pxRect(ctx, size * 0.05, -size * 0.28 + bob, 3, 4, '#1b1424');
-
-  // Floating golden NPC badge icon
-  const iconY = -size * 0.72 + Math.sin(time * 0.005 + x) * 3;
-  ctx.fillStyle = '#15254d';
-  ctx.strokeStyle = '#e8bd55';
+  ctx.fillStyle = '#0d1936';
+  ctx.strokeStyle = badgeCol;
   ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.arc(0, iconY, 12, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-  ctx.font = '13px sans-serif';
+  ctx.beginPath();
+  ctx.arc(x, badgeY, 10, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = badgeCol;
+  ctx.font = '900 11px "Plus Jakarta Sans", sans-serif';
   ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(npc.icon || '💬', 0, iconY + 1);
+  const sym = npc.role === 'contracts' ? '!' : npc.role === 'shop' ? '$' : npc.role === 'forge' ? '⚒' : npc.role === 'inn' ? '♥' : npc.role === 'class' ? '★' : '?';
+  ctx.fillText(sym, x, badgeY + 4);
   ctx.restore();
 }
 
 // ============================================================================
-// 108 UNIQUE OUTLINED PIXEL MONSTERS
+// 3. 108 HD PIXEL-ART MONSTERS (21 Anatomy Families + Boss Scaling & Auras!)
 // ============================================================================
-export function drawMonster(ctx, x, y, size, monster, opts = {}) {
-  if (!monster) return;
-  const time = opts.time || 0;
-  const facing = opts.facing ?? 1;
-  const hurt = opts.hurtFlash || 0;
-  const isBoss = monster.tier === 'boss';
-  const isMini = monster.tier === 'miniboss';
-  const isElite = monster.tier === 'elite';
-  const sc = isBoss ? 1.38 : isMini ? 1.22 : isElite ? 1.12 : 1.0;
-  const s = size * sc;
-  const bob = Math.sin(time * 0.005 + (monster.num || 1)) * (monster.shape === 'wisp' || monster.shape === 'bat' || monster.shape === 'angel' ? 4.5 : 2.2);
-  const [c1, c2, c3, eye] = monster.colors || ['#6ec968', '#337a36', '#c2f7bd', '#1a1a1a'];
+export function drawMonster(ctx, x, y, size, m, opts = {}) {
+  const sp = getMonsterSprite(m);
+  const speedMs = m.tier === 'boss' ? 210 : 185;
+  const fi = opts.attacking ? 3 : Math.floor(((opts.time || 0) + (m.num || 1) * 97) / speedMs) % 3;
+  const flipLeft = (opts.facing || 1) < 0;
+  let fr = flipLeft ? sp.left[fi] : sp.frames[fi];
+  if ((opts.hurtFlash || 0) > 0) fr = flipLeft ? sp.hurtLeft : sp.hurt;
 
-  ctx.save();
-  ctx.translate(Math.round(x), Math.round(y));
+  // Base display magnification: crisp pixel art! Bosses already have higher internal k so scale stays uniform
+  const drawScale = 1.28;
+  const dw = Math.round(fr.width * drawScale);
+  const dh = Math.round(fr.height * drawScale);
+  const foot = Math.round(sp.foot * drawScale);
+  const floatOff = sp.floats ? Math.sin((opts.time || 0) * 0.006 + m.num) * 5 : 0;
 
-  // Shadow
-  ctx.fillStyle = 'rgba(10,14,24,0.40)';
-  ctx.beginPath(); ctx.ellipse(0, s * 0.36, s * 0.36, s * 0.13, 0, 0, Math.PI * 2); ctx.fill();
+  // Ground shadow
+  const shW = Math.max(16, Math.round(dw * 0.34));
+  ctx.fillStyle = 'rgba(10,16,30,0.34)';
+  ctx.beginPath();
+  ctx.ellipse(Math.round(x), Math.round(y + 4), shW, Math.round(shW * 0.36), 0, 0, Math.PI * 2);
+  ctx.fill();
 
-  // Boss / Elite Aura Ring
-  if (isBoss || isMini || monster.feature === 'aura' || monster.feature === 'halo') {
-    ctx.strokeStyle = isBoss ? 'rgba(255,212,77,0.85)' : isMini ? 'rgba(255,130,66,0.75)' : `${c3}88`;
-    ctx.lineWidth = isBoss ? 3 : 2;
+  // MVP Boss Golden Rune Circle / Mini-Boss Ring / Enraged Crimson Aura!
+  if (m.tier === 'boss' || m.tier === 'miniboss' || opts.enraged) {
+    const t = (opts.time || 0) * 0.003;
+    const rad = m.tier === 'boss' ? 44 : 30;
+    ctx.save();
+    ctx.strokeStyle = opts.enraged ? 'rgba(255,68,68,0.92)' : m.tier === 'boss' ? 'rgba(255,212,72,0.88)' : 'rgba(255,152,72,0.75)';
+    ctx.lineWidth = opts.enraged ? 3 : 2.2;
     ctx.beginPath();
-    ctx.ellipse(0, s * 0.35, s * 0.48 + Math.sin(time * 0.006) * 2, s * 0.17, 0, 0, Math.PI * 2);
+    ctx.ellipse(x, y + 4, rad + Math.sin(t * 2) * 2.5, rad * 0.42, 0, 0, Math.PI * 2);
     ctx.stroke();
-  }
-
-  ctx.scale(facing, 1);
-
-  const primary = hurt > 0 ? '#ffffff' : c1;
-  const secondary = hurt > 0 ? '#fff0d0' : c2;
-  const accent = hurt > 0 ? '#ffffff' : c3;
-
-  // Helper for crisp dark outline on monster shapes
-  ctx.strokeStyle = '#181220';
-  ctx.lineWidth = 2.5;
-
-  const sh = monster.shape || 'slime';
-
-  // Wings behind body
-  if (monster.feature === 'wings' || sh === 'bat' || sh === 'dragon' || sh === 'drake' || sh === 'angel') {
-    const flap = Math.sin(time * 0.012 + monster.num) * 0.25;
-    ctx.fillStyle = sh === 'angel' ? accent : secondary;
-    ctx.save(); ctx.rotate(-0.2 + flap);
-    ctx.beginPath(); ctx.moveTo(-s * 0.1, -s * 0.1 + bob); ctx.lineTo(-s * 0.56, -s * 0.34 + bob); ctx.lineTo(-s * 0.42, s * 0.08 + bob); ctx.closePath(); ctx.fill(); ctx.stroke();
-    ctx.restore();
-    ctx.save(); ctx.rotate(0.2 - flap);
-    ctx.beginPath(); ctx.moveTo(s * 0.1, -s * 0.1 + bob); ctx.lineTo(s * 0.56, -s * 0.34 + bob); ctx.lineTo(s * 0.42, s * 0.08 + bob); ctx.closePath(); ctx.fill(); ctx.stroke();
     ctx.restore();
   }
 
-  if (sh === 'slime') {
-    ctx.fillStyle = primary;
-    ctx.beginPath();
-    ctx.moveTo(-s * 0.36, s * 0.26 + bob);
-    ctx.quadraticCurveTo(-s * 0.40, -s * 0.30 + bob, 0, -s * 0.32 + bob);
-    ctx.quadraticCurveTo(s * 0.40, -s * 0.30 + bob, s * 0.36, s * 0.26 + bob);
-    ctx.closePath(); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = accent;
-    ctx.beginPath(); ctx.ellipse(-s * 0.12, -s * 0.12 + bob, s * 0.11, s * 0.06, -0.4, 0, Math.PI * 2); ctx.fill();
-  } else if (sh === 'spider' || sh === 'crab' || sh === 'insect') {
-    // Legs
-    ctx.strokeStyle = '#181220'; ctx.lineWidth = 3.5;
-    for (let i = -1; i <= 1; i++) {
-      ctx.beginPath(); ctx.moveTo(-s * 0.16, i * 6 + bob); ctx.lineTo(-s * 0.44, i * 10 + 10 + bob); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(s * 0.16, i * 6 + bob); ctx.lineTo(s * 0.44, i * 10 + 10 + bob); ctx.stroke();
-    }
-    ctx.lineWidth = 2.2;
-    ctx.fillStyle = primary;
-    ctx.beginPath(); ctx.ellipse(0, bob, s * 0.30, s * 0.24, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = secondary;
-    ctx.beginPath(); ctx.arc(0, -s * 0.16 + bob, s * 0.15, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-  } else if (sh === 'wolf' || sh === 'beast') {
-    ctx.fillStyle = primary;
-    ctx.beginPath(); ctx.roundRect(-s * 0.32, -s * 0.10 + bob, s * 0.64, s * 0.34, 8); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = secondary;
-    ctx.beginPath(); ctx.arc(s * 0.22, -s * 0.16 + bob, s * 0.19, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    // Pointed ears
-    ctx.fillStyle = primary;
-    ctx.beginPath(); ctx.moveTo(s * 0.12, -s * 0.30 + bob); ctx.lineTo(s * 0.18, -s * 0.46 + bob); ctx.lineTo(s * 0.26, -s * 0.30 + bob); ctx.closePath(); ctx.fill(); ctx.stroke();
-  } else if (sh === 'golem') {
-    ctx.fillStyle = primary;
-    ctx.beginPath(); ctx.roundRect(-s * 0.34, -s * 0.26 + bob, s * 0.68, s * 0.56, 6); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = secondary;
-    ctx.fillRect(-s * 0.24, -s * 0.14 + bob, s * 0.48, s * 0.20);
-    ctx.fillStyle = accent;
-    ctx.beginPath(); ctx.arc(0, 2 + bob, s * 0.10, 0, Math.PI * 2); ctx.fill();
-  } else if (sh === 'dragon' || sh === 'drake' || sh === 'worm') {
-    ctx.fillStyle = primary;
-    ctx.beginPath(); ctx.ellipse(0, 4 + bob, s * 0.34, s * 0.26, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = secondary;
-    ctx.beginPath(); ctx.ellipse(s * 0.18, -s * 0.20 + bob, s * 0.22, s * 0.17, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = accent;
-    ctx.beginPath(); ctx.moveTo(s * 0.08, -s * 0.32 + bob); ctx.lineTo(s * 0.0, -s * 0.48 + bob); ctx.lineTo(s * 0.18, -s * 0.34 + bob); ctx.closePath(); ctx.fill(); ctx.stroke();
-  } else if (sh === 'wisp') {
-    const grad = ctx.createRadialGradient(0, -4 + bob, 2, 0, -4 + bob, s * 0.38);
-    grad.addColorStop(0, '#ffffff');
-    grad.addColorStop(0.45, primary);
-    grad.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = grad;
-    ctx.beginPath(); ctx.arc(0, -4 + bob, s * 0.38, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = primary;
-    ctx.beginPath(); ctx.arc(0, -4 + bob, s * 0.22, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-  } else if (sh === 'plant') {
-    ctx.fillStyle = secondary;
-    ctx.beginPath(); ctx.roundRect(-s * 0.18, -s * 0.04 + bob, s * 0.36, s * 0.34, 6); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = primary;
-    ctx.beginPath(); ctx.ellipse(0, -s * 0.16 + bob, s * 0.36, s * 0.20, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = accent;
-    ctx.beginPath(); ctx.arc(-s * 0.14, -s * 0.18 + bob, 4, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.arc(s * 0.14, -s * 0.14 + bob, 4, 0, Math.PI * 2); ctx.fill();
-  } else if (sh === 'mimic') {
-    ctx.fillStyle = primary;
-    ctx.beginPath(); ctx.roundRect(-s * 0.30, -s * 0.20 + bob, s * 0.60, s * 0.44, 5); ctx.fill(); ctx.stroke();
-    pxRect(ctx, -s * 0.30, -s * 0.02 + bob, s * 0.60, 6, '#1a0a10');
-    pxRect(ctx, -s * 0.07, -s * 0.06 + bob, s * 0.14, s * 0.12, accent);
-  } else {
-    // Humanoid: goblin, human, undead, mage, knight, demon, angel
-    ctx.fillStyle = secondary;
-    ctx.beginPath(); ctx.roundRect(-s * 0.23, -s * 0.06 + bob, s * 0.46, s * 0.36, 7); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = primary;
-    ctx.beginPath(); ctx.arc(0, -s * 0.22 + bob, s * 0.21, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    if (monster.feature === 'horns' || sh === 'demon') {
-      ctx.fillStyle = accent;
-      ctx.beginPath(); ctx.moveTo(-s * 0.14, -s * 0.34 + bob); ctx.lineTo(-s * 0.26, -s * 0.52 + bob); ctx.lineTo(-s * 0.05, -s * 0.38 + bob); ctx.closePath(); ctx.fill(); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(s * 0.14, -s * 0.34 + bob); ctx.lineTo(s * 0.26, -s * 0.52 + bob); ctx.lineTo(s * 0.05, -s * 0.38 + bob); ctx.closePath(); ctx.fill(); ctx.stroke();
-    }
-    if (monster.feature === 'blade') {
-      pxRect(ctx, s * 0.24, -s * 0.32 + bob, 4, s * 0.40, '#e6eef7');
-      pxRect(ctx, s * 0.20, s * 0.04 + bob, 12, 4, accent);
-    } else if (monster.feature === 'staff') {
-      pxRect(ctx, s * 0.24, -s * 0.36 + bob, 4, s * 0.52, '#6b4728');
-      ctx.fillStyle = accent;
-      ctx.beginPath(); ctx.arc(s * 0.26, -s * 0.38 + bob, 5, 0, Math.PI * 2); ctx.fill();
-    }
-  }
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(fr, Math.round(x - dw / 2), Math.round(y - foot + 4 + floatOff), dw, dh);
 
-  // Boss Crown
-  if (isBoss || monster.feature === 'crown') {
-    ctx.fillStyle = '#ffd54f';
-    ctx.beginPath();
-    ctx.moveTo(-s * 0.18, -s * 0.38 + bob);
-    ctx.lineTo(-s * 0.22, -s * 0.56 + bob);
-    ctx.lineTo(-s * 0.08, -s * 0.45 + bob);
-    ctx.lineTo(0, -s * 0.60 + bob);
-    ctx.lineTo(s * 0.08, -s * 0.45 + bob);
-    ctx.lineTo(s * 0.22, -s * 0.56 + bob);
-    ctx.lineTo(s * 0.18, -s * 0.38 + bob);
-    ctx.closePath(); ctx.fill(); ctx.stroke();
-  }
-
-  // Glowing Eyes
-  const eyeY = sh === 'slime' ? -s * 0.06 + bob : (sh === 'wolf' || sh === 'beast' || sh === 'dragon' || sh === 'drake') ? -s * 0.18 + bob : -s * 0.22 + bob;
-  const eyeOffX = (sh === 'wolf' || sh === 'beast' || sh === 'dragon' || sh === 'drake') ? s * 0.18 : 0;
-  ctx.fillStyle = eye;
-  ctx.fillRect(eyeOffX - s * 0.09, eyeY, 4, 4);
-  ctx.fillRect(eyeOffX + s * 0.05, eyeY, 4, 4);
-
-  // Frozen crystal overlay
+  // Frozen Ice Crystal Block overlay
   if (opts.frozen) {
-    ctx.fillStyle = 'rgba(110,220,255,0.45)';
-    ctx.strokeStyle = '#d4f7ff';
+    ctx.save();
+    ctx.fillStyle = 'rgba(130,228,255,0.42)';
+    ctx.strokeStyle = 'rgba(220,250,255,0.9)';
     ctx.lineWidth = 2;
-    ctx.fillRect(-s * 0.34, -s * 0.36, s * 0.68, s * 0.72);
-    ctx.strokeRect(-s * 0.34, -s * 0.36, s * 0.68, s * 0.72);
+    ctx.beginPath();
+    ctx.roundRect(Math.round(x - dw * 0.34), Math.round(y - foot * 0.85), Math.round(dw * 0.68), Math.round(foot * 0.88), 6);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
   }
-
-  ctx.restore();
 }
 
-export function drawAggroBubble(ctx, x, y, time) {
-  const pulse = Math.sin(time * 0.014) * 2;
-  ctx.save();
-  ctx.translate(Math.round(x), Math.round(y + pulse));
-  // Iconic white speech bubble with red anger mark (like Screenshot 1!)
-  ctx.fillStyle = '#ffffff';
-  ctx.strokeStyle = '#1f2942';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.roundRect(-12, -12, 24, 20, 7);
-  ctx.fill(); ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(-3, 8); ctx.lineTo(0, 13); ctx.lineTo(4, 8); ctx.closePath(); ctx.fill(); ctx.stroke();
-  ctx.font = 'bold 13px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('💢', 0, -2);
-  ctx.restore();
+// ============================================================================
+// 4. PORING PET, CHEST, WAYSTONE, FOUNTAIN, PORTAL, LOOT & AGGRO BUBBLE
+// ============================================================================
+let poringFrames = null;
+function getPoringFrames() {
+  if (poringFrames) return poringFrames;
+  const pRamp = ramp('#ff8fb8', { step: 0.09 });
+  poringFrames = [0, 1].map((f) => {
+    const pc = new PixelCanvas(24, 22, 1);
+    const rx = f ? 9.5 : 8.5, ry = f ? 6.8 : 7.8;
+    const cy = 19 - ry;
+    pc.ball(12, cy, rx, ry, pRamp, { bias: 0.14 });
+    pc.fillEllipse(8, cy - 3, 2.2, 1.5, [255, 255, 255], 220);
+    pc.rect(9, cy - 1, 2, 3, [40, 20, 35]); pc.px(9, cy - 1, [255, 255, 255]);
+    pc.rect(14, cy - 1, 2, 3, [40, 20, 35]); pc.px(14, cy - 1, [255, 255, 255]);
+    pc.px(11, cy + 3, [140, 45, 75]); pc.px(12, cy + 3, [140, 45, 75]);
+    pc.outline({ amt: 0.3 });
+    return pc.toCanvas();
+  });
+  return poringFrames;
 }
 
-export function drawGroundLoot(ctx, drop, time) {
-  const bob = Math.sin(time * 0.007 + drop.x) * 3;
-  ctx.save();
-  ctx.translate(Math.round(drop.x), Math.round(drop.y));
-  ctx.fillStyle = 'rgba(0,0,0,0.32)';
-  ctx.beginPath(); ctx.ellipse(0, 7, 9, 4, 0, 0, Math.PI * 2); ctx.fill();
-
-  const glowCol = drop.rarity === 'legendary' ? '#ffd24d' : drop.rarity === 'epic' ? '#c875ff' : drop.rarity === 'rare' ? '#5cb8ff' : '#ffe88a';
-  const grad = ctx.createRadialGradient(0, -2 + bob, 2, 0, -2 + bob, 16);
-  grad.addColorStop(0, `${glowCol}88`);
-  grad.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = grad;
-  ctx.beginPath(); ctx.arc(0, -2 + bob, 16, 0, Math.PI * 2); ctx.fill();
-
-  if (drop.kind === 'silver') {
-    ctx.fillStyle = '#1a1410';
-    ctx.beginPath(); ctx.arc(0, -2 + bob, 7, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#ffd54f';
-    ctx.beginPath(); ctx.arc(0, -2 + bob, 5.5, 0, Math.PI * 2); ctx.fill();
-    pxRect(ctx, -1, -4 + bob, 2, 4, '#fff9d6');
-  } else {
-    // Pixel Loot Pouch
-    pxRect(ctx, -7, -6 + bob, 14, 12, '#1f1620');
-    pxRect(ctx, -5, -4 + bob, 10, 8, glowCol);
-    pxRect(ctx, -3, -8 + bob, 6, 3, '#f5d469');
-  }
-  ctx.restore();
+export function drawPet(ctx, x, y, time, fetching = false) {
+  const frames = getPoringFrames();
+  const hop = Math.abs(Math.sin(time * (fetching ? 0.015 : 0.008))) * (fetching ? 8 : 4);
+  const fr = frames[hop > 2 ? 0 : 1];
+  ctx.fillStyle = 'rgba(10,16,30,0.28)';
+  ctx.beginPath(); ctx.ellipse(x, y + 3, 12, 4.5, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(fr, Math.round(x - 16), Math.round(y - 24 - hop), 32, 30);
 }
 
-export function drawChest(ctx, x, y, opened) {
-  ctx.save();
-  ctx.translate(Math.round(x), Math.round(y));
-  ctx.fillStyle = 'rgba(0,0,0,0.34)';
-  ctx.beginPath(); ctx.ellipse(0, 12, 16, 6, 0, 0, Math.PI * 2); ctx.fill();
-  pxRect(ctx, -15, -10, 30, 22, '#21150e');
-  pxRect(ctx, -13, -8, 26, 18, opened ? '#594230' : '#a8692c');
-  pxRect(ctx, -13, -8, 26, 5, opened ? '#423022' : '#d69745');
-  pxRect(ctx, -13, -1, 26, 3, '#e8bd55');
-  pxRect(ctx, -4, -3, 8, 7, opened ? '#8a7a5c' : '#ffe478');
-  ctx.restore();
+let chestSprites = null;
+function getChestSprites() {
+  if (chestSprites) return chestSprites;
+  const woodR = ramp('#9c622b', { step: 0.1 });
+  const goldR = ramp('#ebc050', { step: 0.12 });
+  const make = (opened) => {
+    const pc = new PixelCanvas(28, 26, 1);
+    pc.box(3, 10, 22, 13, woodR, { round: 2, grad: true });
+    pc.rect(5, 10, 3, 13, goldR[2]); pc.rect(20, 10, 3, 13, goldR[2]);
+    if (opened) {
+      pc.box(4, 3, 20, 7, woodR, { round: 2 });
+      pc.rect(5, 9, 18, 3, [32, 20, 18]);
+    } else {
+      pc.box(3, 5, 22, 7, woodR, { round: 2, grad: true });
+      pc.rect(3, 10, 22, 2, goldR[3]);
+      pc.box(12, 9, 4, 5, goldR, { round: 1 });
+    }
+    pc.outline({ amt: 0.28 });
+    return pc.toCanvas();
+  };
+  chestSprites = { closed: make(false), open: make(true) };
+  return chestSprites;
+}
+
+export function drawChest(ctx, x, y, opened = false) {
+  const sp = getChestSprites();
+  ctx.fillStyle = 'rgba(10,16,30,0.32)';
+  ctx.beginPath(); ctx.ellipse(x, y + 8, 17, 6, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(opened ? sp.open : sp.closed, Math.round(x - 22), Math.round(y - 26), 44, 40);
 }
 
 export function drawWaystone(ctx, x, y, time) {
-  const pulse = Math.sin(time * 0.005) * 4;
-  ctx.save();
-  ctx.translate(Math.round(x), Math.round(y));
-  const grad = ctx.createRadialGradient(0, -6, 3, 0, -6, 32);
-  grad.addColorStop(0, 'rgba(110,220,255,0.60)');
-  grad.addColorStop(1, 'rgba(110,220,255,0)');
-  ctx.fillStyle = grad;
-  ctx.beginPath(); ctx.arc(0, -6, 32, 0, Math.PI * 2); ctx.fill();
+  const hover = Math.sin(time * 0.004) * 5;
+  ctx.fillStyle = 'rgba(10,16,30,0.35)';
+  ctx.beginPath(); ctx.ellipse(x, y + 10, 22, 8, 0, 0, Math.PI * 2); ctx.fill();
+  // Rune plinth
+  ctx.fillStyle = '#d8d0be';
+  ctx.fillRect(Math.round(x - 16), Math.round(y + 2), 32, 10);
+  ctx.strokeStyle = '#6b5e4a'; ctx.lineWidth = 2;
+  ctx.strokeRect(Math.round(x - 16), Math.round(y + 2), 32, 10);
+  // Glowing floating Kafra Warp Crystal
+  const g = ctx.createRadialGradient(x, y - 22 + hover, 2, x, y - 22 + hover, 34);
+  g.addColorStop(0, 'rgba(110,235,255,0.62)');
+  g.addColorStop(1, 'rgba(110,235,255,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(x, y - 22 + hover, 34, 0, Math.PI * 2); ctx.fill();
 
-  ctx.fillStyle = '#3b4a66';
-  ctx.beginPath(); ctx.ellipse(0, 12, 18, 7, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#18243d';
-  ctx.beginPath(); ctx.moveTo(0, -28 + pulse * 0.5); ctx.lineTo(13, -6 + pulse * 0.5); ctx.lineTo(0, 10 + pulse * 0.5); ctx.lineTo(-13, -6 + pulse * 0.5); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = '#62d9ff';
-  ctx.beginPath(); ctx.moveTo(0, -24 + pulse * 0.5); ctx.lineTo(9, -6 + pulse * 0.5); ctx.lineTo(0, 7 + pulse * 0.5); ctx.lineTo(-9, -6 + pulse * 0.5); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = '#e6fbff';
-  ctx.beginPath(); ctx.moveTo(0, -20 + pulse * 0.5); ctx.lineTo(4, -6 + pulse * 0.5); ctx.lineTo(0, 2 + pulse * 0.5); ctx.closePath(); ctx.fill();
-  ctx.restore();
+  ctx.beginPath();
+  ctx.moveTo(x, y - 44 + hover);
+  ctx.lineTo(x + 13, y - 22 + hover);
+  ctx.lineTo(x, y - 2 + hover);
+  ctx.lineTo(x - 13, y - 22 + hover);
+  ctx.closePath();
+  ctx.fillStyle = '#4ad2ff';
+  ctx.fill();
+  ctx.strokeStyle = '#e8fbff';
+  ctx.lineWidth = 2;
+  ctx.stroke();
 }
 
-export function drawShrine(ctx, x, y, time) {
-  const pulse = 0.4 + Math.sin(time * 0.004) * 0.25;
-  ctx.save();
-  ctx.translate(Math.round(x), Math.round(y));
-  // Marble Healing Fountain
-  ctx.fillStyle = '#d9d0be';
-  ctx.strokeStyle = '#6e6454';
-  ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.ellipse(0, 5, 22, 12, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-  ctx.fillStyle = '#4ad4b4';
-  ctx.beginPath(); ctx.ellipse(0, 4, 17, 8.5, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = `rgba(180,255,230,${pulse})`;
-  ctx.beginPath(); ctx.arc(0, -4, 9 + pulse * 6, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#e8fff7';
-  ctx.beginPath(); ctx.arc(0, -4, 5, 0, Math.PI * 2); ctx.fill();
-  ctx.restore();
+export function drawShrine(ctx, x, y, time, theme = 'town') {
+  const sp = getPropSprite('fountain', theme);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(sp.canvas, Math.round(x - sp.w / 2), Math.round(y - sp.foot + 10), sp.w, sp.h);
+  // Animated sparkling fountain water arcs!
+  const t = (time * 0.006) % 1;
+  ctx.fillStyle = 'rgba(180,248,255,0.85)';
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2 + time * 0.002;
+    const fx = x + Math.cos(a) * (8 + t * 14);
+    const fy = y - 62 + Math.sin(t * Math.PI) * -12 + t * 24;
+    ctx.fillRect(Math.round(fx), Math.round(fy), 4, 4);
+  }
 }
 
 export function drawPortal(ctx, x, y, time) {
+  const t = time * 0.003;
   ctx.save();
-  ctx.translate(Math.round(x), Math.round(y));
-  const rot = time * 0.0035;
-  const grad = ctx.createRadialGradient(0, 0, 4, 0, 0, 26);
-  grad.addColorStop(0, 'rgba(255,240,160,0.95)');
-  grad.addColorStop(0.5, 'rgba(85,180,255,0.65)');
-  grad.addColorStop(1, 'rgba(85,180,255,0)');
-  ctx.fillStyle = grad;
-  ctx.beginPath(); ctx.arc(0, 0, 26, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = '#ffe480';
+  const g = ctx.createRadialGradient(x, y, 4, x, y, 42);
+  g.addColorStop(0, 'rgba(190,248,255,0.92)');
+  g.addColorStop(0.55, 'rgba(72,188,255,0.48)');
+  g.addColorStop(1, 'rgba(72,150,255,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.ellipse(x, y, 42, 22, 0, 0, Math.PI * 2); ctx.fill();
+
+  ctx.strokeStyle = '#ffec99';
   ctx.lineWidth = 2.5;
-  ctx.beginPath(); ctx.arc(0, 0, 15, rot, rot + Math.PI * 1.4); ctx.stroke();
-  ctx.strokeStyle = '#75e2ff';
-  ctx.beginPath(); ctx.arc(0, 0, 10, -rot * 1.3, -rot * 1.3 + Math.PI * 1.2); ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(x, y, 28 + Math.sin(t * 2) * 3, 13, 0, 0, Math.PI * 2); ctx.stroke();
+
+  // Rising warp light motes
+  ctx.fillStyle = '#e6fbff';
+  for (let i = 0; i < 6; i++) {
+    const ph = ((time * 0.001 + i * 0.17) % 1);
+    const mx = x + Math.cos(i * 1.1 + t) * 18;
+    const my = y - ph * 46;
+    ctx.globalAlpha = 1 - ph;
+    ctx.fillRect(Math.round(mx - 2), Math.round(my - 2), 4, 4);
+  }
   ctx.restore();
 }
 
 export function drawGatherNode(ctx, x, y, time) {
-  const glow = 0.5 + Math.sin(time * 0.006 + x) * 0.3;
+  const pulse = 0.8 + Math.sin(time * 0.005 + x) * 0.2;
+  ctx.fillStyle = 'rgba(10,16,30,0.32)';
+  ctx.beginPath(); ctx.ellipse(x, y + 6, 16, 6, 0, 0, Math.PI * 2); ctx.fill();
   ctx.save();
-  ctx.translate(Math.round(x), Math.round(y));
-  ctx.fillStyle = 'rgba(0,0,0,0.30)';
-  ctx.beginPath(); ctx.ellipse(0, 10, 14, 5, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#3d4c63';
-  ctx.beginPath(); ctx.moveTo(-12, 8); ctx.lineTo(-4, -10); ctx.lineTo(10, -6); ctx.lineTo(14, 8); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = `rgba(115,245,190,${glow})`;
-  ctx.beginPath(); ctx.arc(-1, -4, 5, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(7, 1, 3.5, 0, Math.PI * 2); ctx.fill();
+  const g = ctx.createRadialGradient(x, y - 6, 2, x, y - 6, 26 * pulse);
+  g.addColorStop(0, 'rgba(120,255,196,0.55)');
+  g.addColorStop(1, 'rgba(120,255,196,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(x, y - 6, 26 * pulse, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#5ee8a8';
+  ctx.strokeStyle = '#154732';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(x - 10, y + 4); ctx.lineTo(x - 6, y - 14); ctx.lineTo(x + 2, y - 4);
+  ctx.lineTo(x + 8, y - 16); ctx.lineTo(x + 12, y + 4); ctx.closePath();
+  ctx.fill(); ctx.stroke();
   ctx.restore();
 }
 
-export function renderMonsterDataUrl(monster, size = 76) {
-  const c = makeOffscreen(size, size);
-  const ctx = c.getContext('2d');
-  drawMonster(ctx, size / 2, size * 0.58, size * 0.68, monster, { time: 0 });
-  return c.toDataURL();
+export function drawGroundLoot(ctx, drop, time) {
+  const bob = Math.sin(time * 0.008 + drop.x) * 3;
+  const col = drop.kind === 'silver' ? '#ffd859' : (RARITIES[drop.rarity]?.color || '#ffffff');
+  ctx.save();
+  // Vertical rarity beam for Rare / Epic / Legendary / Card drops!
+  if (drop.kind !== 'silver' && (drop.rarity === 'rare' || drop.rarity === 'epic' || drop.rarity === 'legendary' || drop.isCard)) {
+    const grad = ctx.createLinearGradient(drop.x, drop.y - 54, drop.x, drop.y + 4);
+    grad.addColorStop(0, 'rgba(255,255,255,0)');
+    grad.addColorStop(1, col);
+    ctx.globalAlpha = 0.55;
+    ctx.fillStyle = grad;
+    ctx.fillRect(Math.round(drop.x - 5), Math.round(drop.y - 54), 10, 58);
+    ctx.globalAlpha = 1;
+  }
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.beginPath(); ctx.ellipse(drop.x, drop.y + 5, 9, 4, 0, 0, Math.PI * 2); ctx.fill();
+  if (drop.kind === 'silver') {
+    ctx.fillStyle = '#f5c542';
+    ctx.strokeStyle = '#5c3806';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.arc(drop.x, drop.y - 2 + bob, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#fff5bf';
+    ctx.fillRect(Math.round(drop.x - 2), Math.round(drop.y - 4 + bob), 2, 2);
+  } else {
+    // Treasure pouch / Monster Card!
+    ctx.fillStyle = drop.isCard ? '#ffe8a3' : '#965828';
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.roundRect(Math.round(drop.x - 7), Math.round(drop.y - 9 + bob), 14, 13, 3); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = col;
+    ctx.fillRect(Math.round(drop.x - 3), Math.round(drop.y - 5 + bob), 6, 4);
+  }
+  ctx.restore();
+}
+
+export function drawAggroBubble(ctx, x, y, time) {
+  const bob = Math.sin(time * 0.02) * 2;
+  ctx.save();
+  ctx.fillStyle = '#fff8f0';
+  ctx.strokeStyle = '#241418';
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.roundRect(x - 11, y - 11 + bob, 22, 18, 6); ctx.fill(); ctx.stroke();
+  // Classic RO red comic anger mark!
+  ctx.strokeStyle = '#e62e3d';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(x - 5, y - 6 + bob); ctx.quadraticCurveTo(x - 2, y - 3 + bob, x - 5, y + 1 + bob);
+  ctx.moveTo(x + 5, y - 6 + bob); ctx.quadraticCurveTo(x + 2, y - 3 + bob, x + 5, y + 1 + bob);
+  ctx.moveTo(x - 3, y - 7 + bob); ctx.quadraticCurveTo(x, y - 4 + bob, x + 3, y - 7 + bob);
+  ctx.moveTo(x - 3, y + 3 + bob); ctx.quadraticCurveTo(x, y + bob, x + 3, y + 3 + bob);
+  ctx.stroke();
+  ctx.restore();
+}
+
+// ============================================================================
+// 5. PORTRAIT & BESTIARY DATA URLS (Powered by HD Pixel-Art Engines!)
+// ============================================================================
+export function renderHeroPortraitUrl(classId, customPalette = null, size = 64, tier = 0, equipment = null) {
+  const cls = CLASSES[classId] || CLASSES.swordsman;
+  const look = lookForClass(classId, customPalette || cls.palette, tier, equipment);
+  return portraitDataUrl(look, size, '#1c3366');
+}
+
+export function renderMonsterDataUrl(m, size = 72) {
+  return monsterThumbUrl(m, size);
 }

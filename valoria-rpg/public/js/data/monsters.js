@@ -1,13 +1,13 @@
 // Valoria Chronicles — Complete Bestiary of 108 Distinct Monsters across 7 Biomes
 
 const ZONE_META = {
-  meadow:   { mat: 'mat_slime',   mat2: 'mat_fang',    pot: 'hp_pot_s',  eqPool: ['wp_meadow_blade', 'oh_spell_tome', 'ar_chain', 'ac_emerald_pend'] },
-  darkwood: { mat: 'mat_wood',    mat2: 'mat_silk',    pot: 'hp_pot_m',  eqPool: ['wp_sylvan_staff', 'wp_wolf_bow', 'ar_shadow_garb', 'bt_wind', 'hm_sage_hat', 'ac_fang_neck'] },
-  cavern:   { mat: 'mat_crystal', mat2: 'stone_enh',   pot: 'hp_pot_m',  eqPool: ['wp_crystal_saber', 'wp_crystal_dagg', 'oh_crystal_orb', 'ar_crystal_plate', 'ac_crystal_signet'] },
-  desert:   { mat: 'mat_sunruby', mat2: 'stone_enh',   pot: 'hp_pot_l',  eqPool: ['wp_sun_greatsword', 'wp_sun_scepter', 'oh_sun_aegis', 'hm_sun_crown', 'ar_desert_robe', 'bt_dune', 'ac_sun_scarab'] },
-  tundra:   { mat: 'mat_frost',   mat2: 'stone_bless', pot: 'hp_pot_l',  eqPool: ['wp_frost_bow', 'wp_frost_mace', 'oh_shadow_quiver', 'hm_frost_helm', 'ar_frost_mail', 'bt_frost'] },
-  volcano:  { mat: 'mat_obsidian',mat2: 'stone_bless', pot: 'hp_pot_max',eqPool: ['wp_obsidian_axe', 'wp_phoenix_staff', 'ar_obsidian_plate', 'ac_phoenix_feather'] },
-  abyss:    { mat: 'mat_abyss',   mat2: 'stone_bless', pot: 'hp_pot_max',eqPool: ['wp_abyss_sovereign', 'oh_abyss_aegis', 'hm_abyss_diadem', 'ar_sovereign_mail', 'bt_abyss', 'ac_valoria_heart'] }
+  meadow:   { mat: 'mat_slime',   mat2: 'mat_fang',    pot: 'hp_pot_s',  card: 'card_slime',   bossCard: 'card_goblin',    mbCard: 'card_wolf',     eqPool: ['wp_meadow_blade', 'oh_spell_tome', 'ar_chain', 'ac_emerald_pend'] },
+  darkwood: { mat: 'mat_wood',    mat2: 'mat_silk',    pot: 'hp_pot_m',  card: 'card_wolf',    bossCard: 'card_arachna',   mbCard: 'card_arachna',  eqPool: ['wp_sylvan_staff', 'wp_wolf_bow', 'ar_shadow_garb', 'bt_wind', 'hm_sage_hat', 'ac_fang_neck'] },
+  cavern:   { mat: 'mat_crystal', mat2: 'stone_enh',   pot: 'hp_pot_m',  card: 'card_golem',   bossCard: 'card_crystallis',mbCard: 'card_golem',    eqPool: ['wp_crystal_saber', 'wp_crystal_dagg', 'oh_crystal_orb', 'ar_crystal_plate', 'ac_crystal_signet'] },
+  desert:   { mat: 'mat_sunruby', mat2: 'stone_enh',   pot: 'hp_pot_l',  card: 'card_anubis',  bossCard: 'card_pharaoh',   mbCard: 'card_anubis',   eqPool: ['wp_sun_greatsword', 'wp_sun_scepter', 'oh_sun_aegis', 'hm_sun_crown', 'ar_desert_robe', 'bt_dune', 'ac_sun_scarab'] },
+  tundra:   { mat: 'mat_frost',   mat2: 'stone_bless', pot: 'hp_pot_l',  card: 'card_valkyrie',bossCard: 'card_boreas',    mbCard: 'card_valkyrie', eqPool: ['wp_frost_bow', 'wp_frost_mace', 'oh_shadow_quiver', 'hm_frost_helm', 'ar_frost_mail', 'bt_frost'] },
+  volcano:  { mat: 'mat_obsidian',mat2: 'stone_bless', pot: 'hp_pot_max',card: 'card_ignis',   bossCard: 'card_ignis',     mbCard: 'card_ignis',    eqPool: ['wp_obsidian_axe', 'wp_phoenix_staff', 'ar_obsidian_plate', 'ac_phoenix_feather'] },
+  abyss:    { mat: 'mat_abyss',   mat2: 'stone_bless', pot: 'hp_pot_max',card: 'card_chronos', bossCard: 'card_chronos',   mbCard: 'card_ignis',    eqPool: ['wp_abyss_sovereign', 'oh_abyss_aegis', 'hm_abyss_diadem', 'ar_sovereign_mail', 'bt_abyss', 'ac_valoria_heart'] }
 };
 
 const SKILL_BANK = {
@@ -58,20 +58,32 @@ function makeMonster(num, zone, tier, lv, thName, enName, element, weak, resist,
   if (tier === 'boss' || tier === 'miniboss') {
     drops.push({ itemId: lv >= 30 ? 'stone_bless' : 'stone_enh', chance: 0.88, qty: tier === 'boss' ? 2 : 1 });
   }
+  // Iconic Ragnarok Monster Card drop!
+  const cardId = num === 108 ? 'card_chronos' : tier === 'boss' ? zMeta.bossCard : tier === 'miniboss' ? zMeta.mbCard : zMeta.card;
+  if (cardId) {
+    drops.push({ itemId: cardId, chance: tier === 'boss' ? 0.55 : tier === 'miniboss' ? 0.24 : tier === 'elite' ? 0.08 : 0.025, qty: 1, isCard: true });
+  }
 
   const isRangedMob = shape === 'mage' || shape === 'wisp' || shape === 'angel' || shape === 'dragon';
-  const moveSpeed = tier === 'boss' ? 76 : tier === 'miniboss' ? 86 : shape === 'wolf' || shape === 'bat' ? 105 : shape === 'golem' || shape === 'plant' ? 68 : 84;
-  const atkRange = isRangedMob ? 150 : tier === 'boss' ? 88 : 54;
-  const atkCd = tier === 'boss' ? 1.55 : tier === 'miniboss' ? 1.65 : shape === 'wolf' || shape === 'insect' ? 1.35 : 1.75;
+  const archetype = shape === 'wolf' || shape === 'beast' ? 'charger'
+    : shape === 'spider' || shape === 'insect' ? 'webber'
+    : shape === 'mage' || shape === 'wisp' || shape === 'angel' ? 'caster'
+    : shape === 'golem' || shape === 'plant' || shape === 'crab' ? 'juggernaut'
+    : shape === 'dragon' || shape === 'drake' ? 'drakeBreath'
+    : shape === 'slime' ? 'leaper'
+    : 'skirmisher';
+  const moveSpeed = tier === 'boss' ? 80 : tier === 'miniboss' ? 88 : shape === 'wolf' || shape === 'bat' ? 108 : shape === 'golem' || shape === 'plant' ? 70 : 86;
+  const atkRange = isRangedMob ? 160 : tier === 'boss' ? 92 : 56;
+  const atkCd = tier === 'boss' ? 1.50 : tier === 'miniboss' ? 1.60 : shape === 'wolf' || shape === 'insect' ? 1.32 : 1.72;
   const aggro = tier !== 'normal' || lv >= 12 || shape === 'wolf' || shape === 'demon' || shape === 'undead';
 
   const tierTitle = tier === 'boss' ? 'MVP Boss' : tier === 'miniboss' ? 'Mini-Boss' : tier === 'elite' ? 'Elite Monster' : 'Field Monster';
-  const loreEn = `${tierTitle} (${element.toUpperCase()}) inhabiting ${zone.toUpperCase()}. Weak to ${weak.join(', ') || 'none'}.`;
+  const loreEn = `${tierTitle} (${element.toUpperCase()} · ${archetype}) inhabiting ${zone.toUpperCase()}. Weak to ${weak.join(', ') || 'none'}.`;
 
   return {
     id, num, zone, tier, lv,
     name: enName, en: enName, th: thName,
-    element, weak, resist, shape, colors, feature,
+    element, weak, resist, shape, colors, feature, archetype,
     stats: { hp, atk, def, matk, mdef, spd, crit },
     exp, jobExp, gold,
     moveSpeed, atkRange, atkCd, aggro, isRangedMob,

@@ -2,11 +2,11 @@
 
 import { CLASSES, MERCENARIES, getGuildRank } from '../data/classes.js';
 import {
-  ITEMS, EQUIP_SLOTS, CRAFT_RECIPES,
+  ITEMS, EQUIP_SLOTS, EQUIP_SETS, CRAFT_RECIPES,
   createItemInstance, getEquipEffectiveStats, getEnhanceCost, getEnhanceRate
 } from '../data/items.js';
 import { MONSTERS } from '../data/monsters.js';
-import { MAPS, ZONE_MAP, TILE_SIZE } from '../data/maps.js';
+import { MAPS, MAP_W, MAP_H, ZONE_MAP, TILE_SIZE, isTileWalkable } from '../data/maps.js';
 import { STORY_QUESTS, CONTRACT_TEMPLATES, CODEX_MILESTONES } from '../data/quests.js';
 
 const LOCAL_SAVE_PREFIX = 'valoria_rpg_slot_';
@@ -25,7 +25,7 @@ export function defaultBotConfig() {
     mode: 'nearest', // 'nearest' | 'quest' | 'leash'
     avoidBosses: false,
     leashRadius: 360,
-    useSkills: [true, true, true, true],
+    useSkills: [true, true, true, true, true, true, true],
     useUltimate: true,
     autoHpPct: 55,
     autoMpPct: 35,
@@ -84,7 +84,8 @@ export function createNewGameState(playerName, classId) {
       hp: 180,
       mp: 80,
       ult: 35,
-      innBuffSec: 0
+      innBuffSec: 0,
+      skillPage: 0
     },
     world: {
       zoneId: 'town',
@@ -111,7 +112,8 @@ export function createNewGameState(playerName, classId) {
         fly_wing: 10,
         return_scroll: 5,
         antidote: 3,
-        stone_enh: 2
+        stone_enh: 2,
+        card_slime: 1
       },
       equips: []
     },
@@ -171,9 +173,34 @@ export function migrateState(raw) {
       openedChests: {},
       nodeCooldowns: {}
     };
+  } else {
+    const mp = MAPS[s.world.zoneId];
+    const gx = Math.floor((s.world.x || 0) / TILE_SIZE);
+    const gy = Math.floor((s.world.y || 0) / TILE_SIZE);
+    if (gx < 2 || gy < 2 || gx >= MAP_W - 2 || gy >= MAP_H - 2 || !isTileWalkable(mp.grid[gy][gx]) || (s.version || 0) < 4) {
+      s.world.x = mp.spawn.x * TILE_SIZE + TILE_SIZE / 2;
+      s.world.y = mp.spawn.y * TILE_SIZE + TILE_SIZE / 2;
+    }
   }
+  s.version = 4;
+  if (typeof s.hero.skillPage !== 'number') s.hero.skillPage = 0;
   if (!Array.isArray(s.logs)) s.logs = [];
   return s;
+}
+
+export function getActiveSetBonuses(state) {
+  const equippedIds = new Set();
+  for (const slot of EQUIP_SLOTS) {
+    const inst = state.equipment?.[slot.id];
+    if (inst?.itemId) equippedIds.add(inst.itemId);
+  }
+  const active = [];
+  for (const set of EQUIP_SETS) {
+    let count = 0;
+    for (const id of set.items) if (equippedIds.has(id)) count++;
+    if (count >= 2) active.push({ ...set, count });
+  }
+  return active;
 }
 
 export function getCodexCount(state) {
@@ -227,6 +254,23 @@ export function computeDerivedStats(state) {
     lifesteal += (st.lifesteal || 0) / 100;
     goldPct   += (st.goldPct || 0) / 100;
     expPct    += (st.expPct || 0) / 100;
+  }
+
+  // Equipment Set Bonuses (2-pc & 3-pc)
+  const activeSets = getActiveSetBonuses(state);
+  const addFlat = (obj) => {
+    if (!obj) return;
+    maxHp += obj.hp || 0; maxMp += obj.mp || 0;
+    atk += obj.atk || 0; matk += obj.matk || 0;
+    def += obj.def || 0; mdef += obj.mdef || 0;
+    spd += obj.spd || 0; crit += obj.crit || 0; evade += obj.evade || 0;
+    lifesteal += (obj.lifesteal || 0) / 100;
+    goldPct += (obj.goldPct || 0) / 100;
+    expPct += (obj.expPct || 0) / 100;
+  };
+  for (const s of activeSets) {
+    if (s.count >= 2) addFlat(s.bonus2);
+    if (s.count >= 3) addFlat(s.bonus3);
   }
 
   const killedUnique = getCodexCount(state);
@@ -302,6 +346,8 @@ export function computeDerivedStats(state) {
     str, agi, vit, int, dex, luk,
     maxHp, maxMp, atk, matk, def, mdef, spd, aspd, moveSpeed, cdReduction, hit, crit, evade,
     lifesteal, counterChance, mpRegen, goldPct, expPct, ultGain,
+    activeSets,
+    tierLevel: h.tier3Unlocked ? 2 : h.tier2Id ? 1 : 0,
     guildRank: gRank,
     jobTitle: h.tier3Unlocked
       ? cls.advancements.tier3.name
@@ -523,6 +569,38 @@ export function craftRecipe(state, recipeId) {
   const resItem = ITEMS[rec.resultId];
   addLog(state, `Forged ${resItem.name} x${rec.qty}!`);
   return { ok: true, msg: `Crafted ${resItem.name} x${rec.qty}!` };
+}
+
+export function socketCard(state, equipUid, cardId) {
+  let target = null;
+  for (const slot of EQUIP_SLOTS) {
+    if (state.equipment[slot.id]?.uid === equipUid) target = state.equipment[slot.id];
+  }
+  if (!target) target = state.bag.equips.find((e) => e.uid === equipUid);
+  if (!target) return { ok: false, msg: 'Equipment not found.' };
+  const card = ITEMS[cardId];
+  if (!card || card.type !== 'card') return { ok: false, msg: 'Invalid Monster Card.' };
+  if ((state.bag.stack[cardId] || 0) <= 0) return { ok: false, msg: `You do not own ${card.name}.` };
+  const prevCard = target.cardId;
+  removeStackItem(state, cardId, 1);
+  if (prevCard) addItemToBag(state, prevCard, 1);
+  target.cardId = cardId;
+  const base = ITEMS[target.itemId];
+  addLog(state, `Socketed ${card.name} into ${base?.name || 'Equipment'}!`);
+  return { ok: true, msg: `Socketed ${card.name} into ${base?.name || 'Equipment'}!` };
+}
+
+export function unsocketCard(state, equipUid) {
+  let target = null;
+  for (const slot of EQUIP_SLOTS) {
+    if (state.equipment[slot.id]?.uid === equipUid) target = state.equipment[slot.id];
+  }
+  if (!target) target = state.bag.equips.find((e) => e.uid === equipUid);
+  if (!target || !target.cardId) return { ok: false, msg: 'No card socketed.' };
+  const old = ITEMS[target.cardId];
+  addItemToBag(state, target.cardId, 1);
+  target.cardId = null;
+  return { ok: true, msg: `Removed ${old?.name || 'Card'} safely back to Bag.` };
 }
 
 export function switchClass(state, newClassId) {

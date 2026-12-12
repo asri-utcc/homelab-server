@@ -1,4 +1,5 @@
-// Valoria Online — Main 60 FPS App Bootstrap, Ragnarok HUD Sync, Radial Wheel, Joystick & Hotkeys
+// Valoria Online v4.0 — 60 FPS App Bootstrap, HD Pixel-Art HUD, Skill Pages (P1/P2),
+// Class Trait Indicators, Mobile-First Touch Ergonomics, Virtual Joystick & RO Hotkeys
 
 import { CLASSES, MERCENARIES, ELEMENTS, STATUS_INFO } from './data/classes.js';
 import { ITEMS } from './data/items.js';
@@ -11,10 +12,13 @@ import {
   addItemToBag, removeStackItem, respecHero, getContractProgress, toggleMercenary,
   saveToSlot, listAllSaves, loadFromSlot, addLog
 } from './engine/state.js';
-import { renderHeroPortraitUrl } from './engine/sprites.js';
+import { renderHeroPortraitUrl, renderMonsterDataUrl } from './engine/sprites.js';
+import { hudIconUrl, actionIconUrl, skillIconUrl } from './engine/art-icons.js';
 import { WorldEngine } from './engine/world.js';
 import { GameUI, renderClassPickerCards } from './ui.js';
 import { sfx } from './engine/audio.js';
+
+const ZOOM_STEPS = [1.0, 1.25, 0.85];
 
 class ValoriaApp {
   constructor() {
@@ -29,6 +33,17 @@ class ValoriaApp {
     this.hudTickTimer = 0;
     this.showLog = true;
     this.showFarm = true;
+    this.zoomIdx = 0;
+    this.atkHoldActive = false;
+
+    // DOM diff caches to keep 60 FPS buttery smooth on mobile (zero innerHTML thrash)
+    this._portraitKey = '';
+    this._targetThumbCache = new Map();
+    this._lastTargetThumbId = '';
+    this._lastMercKey = '';
+    this._lastBuffHtml = '';
+    this._lastLogHtml = '';
+    this._lastTrackerHtml = '';
 
     this.ui = new GameUI(this);
 
@@ -46,15 +61,34 @@ class ValoriaApp {
       onQuickSave: (silent) => this.quickSave(silent)
     });
 
+    this.hydratePixelIcons();
     this.bindEvents();
     this.showTitleScreen();
     requestAnimationFrame((t) => this.loop(t));
   }
 
+  // Hydrate all static HD pixel-art icons from art-icons.js once on startup
+  hydratePixelIcons() {
+    document.querySelectorAll('.px-hud-ico[data-hudico]').forEach((img) => {
+      img.src = hudIconUrl(img.dataset.hudico);
+    });
+    document.querySelectorAll('.px-act-ico[data-actico]').forEach((img) => {
+      img.src = actionIconUrl(img.dataset.actico);
+    });
+  }
+
+  getMonsterThumbCached(m) {
+    if (!m) return '';
+    if (!this._targetThumbCache.has(m.id)) {
+      this._targetThumbCache.set(m.id, renderMonsterDataUrl(m, 48));
+    }
+    return this._targetThumbCache.get(m.id);
+  }
+
   async showTitleScreen() {
     document.getElementById('titleScreen').classList.remove('hidden');
     document.getElementById('gameApp').classList.add('hidden');
-    document.getElementById('btnTitleLang').textContent = `🌐 ${getLang().toUpperCase()}`;
+    document.getElementById('btnTitleLang').textContent = getLang().toUpperCase();
     this.renderClassPicker();
 
     const saves = await listAllSaves();
@@ -69,13 +103,17 @@ class ValoriaApp {
       const sm = latest.summary;
       contBar.classList.remove('hidden');
       contBar.innerHTML = `
-        <div>
-          <div style="font-weight:800;color:var(--gold-bright);font-size:15px">⚔️ Continue Adventure: ${sm.name} (${sm.className} · Base Lv.${sm.lv} / Job Lv.${sm.jobLv || 1})</div>
-          <div style="font-size:12px;color:#cfe0ff">Location: ${sm.zoneName} · 🪙 ${Number(sm.gold || 0).toLocaleString()} Silver · Bestiary ${sm.codexCount || 0}/${TOTAL_MONSTERS}</div>
+        <div class="continue-info">
+          <img class="continue-portrait" src="${renderHeroPortraitUrl(sm.classId || 'swordsman', null, 52)}" alt="${sm.name}" />
+          <div>
+            <div class="continue-title">Continue Adventure: ${sm.name} (${sm.className} · Base Lv.${sm.lv} / Job Lv.${sm.jobLv || 1})</div>
+            <div class="continue-meta">${sm.zoneName} · ${Number(sm.gold || 0).toLocaleString()} Silver · Bestiary ${sm.codexCount || 0}/${TOTAL_MONSTERS}</div>
+          </div>
         </div>
         <button id="btnContinueLatest" class="btn btn-gold btn-lg">▶ Continue Now</button>
       `;
       document.getElementById('btnContinueLatest').onclick = async () => {
+        sfx.unlock();
         const loaded = await loadFromSlot(latest.slot);
         if (loaded) { sfx.portal(); this.startWithState(loaded); }
       };
@@ -95,6 +133,22 @@ class ValoriaApp {
     this.state = state;
     document.getElementById('titleScreen').classList.add('hidden');
     document.getElementById('gameApp').classList.remove('hidden');
+
+    // Wider tactical framing automatically on compact mobile screens
+    if (window.innerWidth <= 860 || window.innerHeight <= 480) {
+      this.zoomIdx = 2;
+      this.world.zoom = ZOOM_STEPS[this.zoomIdx];
+    } else {
+      this.zoomIdx = 0;
+      this.world.zoom = ZOOM_STEPS[this.zoomIdx];
+    }
+
+    this._portraitKey = '';
+    this._lastMercKey = '';
+    this._lastBuffHtml = '';
+    this._lastLogHtml = '';
+    this._lastTrackerHtml = '';
+
     this.world.currentZoneId = null;
     this.world.ensureLoaded();
     this.resizeCanvas();
@@ -152,7 +206,7 @@ class ValoriaApp {
     const item = ITEMS[node.itemId];
     sfx.coin();
     addLog(this.state, `Gathered ${item?.name || node.itemId} x${node.qty}.`);
-    this.toast(`Gathered ${item?.icon || ''} ${item?.name || node.itemId} x${node.qty}`, 'ok');
+    this.toast(`Gathered ${item?.name || node.itemId} x${node.qty}`, 'ok');
     this.syncHud();
   }
 
@@ -198,11 +252,16 @@ class ValoriaApp {
       const amt = Math.round(d.maxMp * eff.healMpPct);
       this.state.hero.mp = Math.min(d.maxMp, this.state.hero.mp + amt);
     }
+    if (eff.cleanse) {
+      for (const bad of ['burn', 'poison', 'bleed', 'freeze', 'stun', 'defDown']) {
+        delete this.world.buffs[bad];
+      }
+    }
     if (eff.status) {
       this.world.buffs[eff.status] = eff.duration || 30;
     }
     sfx.heal();
-    if (!silent) this.toast(`Used ${item.name}`, 'ok');
+    if (!silent) this.toast(`Used ${pickName(item)}`, 'ok');
     this.syncHud();
     return true;
   }
@@ -236,24 +295,28 @@ class ValoriaApp {
     el.className = `toast ${kind}`;
     el.textContent = msg;
     stack.appendChild(el);
-    setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity 0.28s'; }, 2400);
-    setTimeout(() => el.remove(), 2750);
+    while (stack.children.length > 4) stack.firstElementChild.remove();
+    setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity 0.28s'; }, 2300);
+    setTimeout(() => el.remove(), 2650);
   }
 
   // ============================================================================
-  // SYNC FULL RAGNAROK HUD, TARGET BAR, FARM METER, SKILL WHEEL & SYSTEM LOG
+  // SYNC FULL v4.0 RAGNAROK HUD, TARGET BAR, CLASS TRAIT, SKILL PAGES & LOG
   // ============================================================================
   syncHud() {
     if (!this.state) return;
     const st = this.state;
     const h = st.hero;
+    const cls = CLASSES[h.classId] || CLASSES.swordsman;
     const d = computeDerivedStats(st);
-    const z = ZONE_MAP[st.world.zoneId];
+    const z = ZONE_MAP[st.world.zoneId] || ZONE_MAP.town;
 
-    // Top-Left Portrait & Bars
-    const portraitImg = document.getElementById('hudPortraitImg');
-    const nextPortrait = renderHeroPortraitUrl(h.classId, null, 64);
-    if (portraitImg.src !== nextPortrait) portraitImg.src = nextPortrait;
+    // 1. Top-Left Portrait (reflects Class, Job Tier & Equipped Gear!)
+    const pKey = `${h.classId}|${d.tierLevel}|${st.equipment?.helmet?.itemId || ''}|${st.equipment?.armor?.itemId || ''}|${st.equipment?.weapon?.itemId || ''}`;
+    if (pKey !== this._portraitKey) {
+      this._portraitKey = pKey;
+      document.getElementById('hudPortraitImg').src = renderHeroPortraitUrl(h.classId, null, 64, d.tierLevel, st.equipment);
+    }
 
     document.getElementById('hudHeroName').textContent = h.name;
     document.getElementById('hudLvBadge').textContent = `Lv.${h.lv}`;
@@ -270,9 +333,14 @@ class ValoriaApp {
     document.getElementById('txtExp').textContent = `${expPct.toFixed(1)}%`;
     document.getElementById('txtJobLv').textContent = `Job Lv.${h.jobLv || 1}`;
 
-    // Active Buff Icons
-    const buffRow = document.getElementById('buffRow');
-    let buffHtml = `<div class="buff-chip" title="Bonus EXP +${Math.round(d.expPct * 100)}%">✨<em>EXP</em></div>`;
+    // 2. Active Buffs + Class Trait Stacks + Equipment Set Indicator
+    let buffHtml = `<div class="buff-chip" title="Bonus EXP +${Math.round(d.expPct * 100)}% · Silver +${Math.round(d.goldPct * 100)}%">✨<em>EXP +${Math.round(d.expPct * 100)}%</em></div>`;
+    if (cls.trait && this.world.classStacks > 0) {
+      buffHtml += `<div class="buff-chip trait-chip" title="${cls.trait.name}: ${cls.trait.desc}">${cls.trait.icon}<em>${this.world.classStacks}/${cls.trait.maxStacks || 5}</em></div>`;
+    }
+    if (d.activeSets.length > 0) {
+      buffHtml += `<div class="buff-chip set-chip" title="${d.activeSets.map((s) => `${s.name} (${s.count}pc)`).join(', ')}">⚜️<em>Set×${d.activeSets.length}</em></div>`;
+    }
     if ((h.innBuffSec || 0) > 0) {
       buffHtml += `<div class="buff-chip" title="Royal Feast (+12% HP/ATK/MATK)">🍖<em>${Math.ceil(h.innBuffSec / 60)}m</em></div>`;
     }
@@ -281,44 +349,59 @@ class ValoriaApp {
       if (!info) continue;
       buffHtml += `<div class="buff-chip" title="${info.name}: ${info.desc}">${info.icon}<em>${Math.ceil(dur)}s</em></div>`;
     }
-    buffRow.innerHTML = buffHtml;
+    if (buffHtml !== this._lastBuffHtml) {
+      this._lastBuffHtml = buffHtml;
+      document.getElementById('buffRow').innerHTML = buffHtml;
+    }
 
-    // Target Monster HP Plate (just like Screenshot 1!)
+    // 3. Target Monster HP Plate (with live crisp pixel-art monster portrait!)
     const tgt = this.world.getSelectedTarget();
     const targetBar = document.getElementById('targetBar');
     if (tgt && tgt.alive) {
       const m = MONSTERS[tgt.monsterId];
       targetBar.classList.remove('hidden');
-      document.getElementById('targetIcon').textContent = m.tier === 'boss' ? '👑' : m.tier === 'miniboss' ? '⭐' : (ELEMENTS[m.element]?.icon || '👾');
-      document.getElementById('targetName').textContent = pickName(m);
+      targetBar.classList.toggle('is-boss', m.tier === 'boss');
+      targetBar.classList.toggle('is-miniboss', m.tier === 'miniboss');
+      const thumbImg = document.getElementById('targetThumbImg');
+      if (thumbImg && this._lastTargetThumbId !== m.id) {
+        this._lastTargetThumbId = m.id;
+        thumbImg.src = this.getMonsterThumbCached(m);
+      }
+      const tierPrefix = m.tier === 'boss' ? '👑 ' : m.tier === 'miniboss' ? '⭐ ' : '';
+      document.getElementById('targetName').textContent = `${tierPrefix}${pickName(m)}`;
       document.getElementById('targetLv').textContent = `Lv.${m.lv}`;
       const tp = Math.max(0, Math.min(100, (tgt.hp / Math.max(1, tgt.maxHp)) * 100));
       document.getElementById('targetHpFill').style.width = `${tp}%`;
-      document.getElementById('targetHpTxt').textContent = `${tgt.hp.toLocaleString()} / ${tgt.maxHp.toLocaleString()} ${Math.round(tp)}%`;
+      document.getElementById('targetHpTxt').textContent = `${tgt.hp.toLocaleString()} / ${tgt.maxHp.toLocaleString()} (${Math.round(tp)}%)`;
     } else {
       targetBar.classList.add('hidden');
     }
 
-    // F6 - F9 Mercenary Party Circles
-    const mercRow = document.getElementById('mercPartyRow');
-    mercRow.innerHTML = MERCENARIES.map((mc) => {
-      const hired = st.mercenaries.hired.includes(mc.id);
-      const active = st.mercenaries.active.includes(mc.id);
-      return `
-        <button class="merc-slot ${active ? 'active' : ''} ${!hired ? 'locked' : ''}" data-mercbtn="${mc.id}" title="${mc.name} (${mc.role}) [${mc.hotkey}] — Click to ${active ? 'Rest' : hired ? 'Deploy' : `Recruit (${mc.hireCost} Silver)`}">
-          <img src="${renderHeroPortraitUrl(mc.classId, mc.palette, 48)}" alt="${mc.name}" />
-          ${active ? '<span class="merc-dot"></span>' : ''}
-          <kbd>${mc.hotkey}</kbd>
-        </button>
-      `;
-    }).join('');
-    mercRow.querySelectorAll('[data-mercbtn]').forEach((b) => {
-      b.onclick = () => this.triggerMercenarySlot(b.dataset.mercbtn);
-    });
+    // 4. F6 - F9 Mercenary Party Circles (cached so touch taps never flicker)
+    const mercKey = `${st.mercenaries.hired.join(',')}|${st.mercenaries.active.join(',')}|${h.lv}`;
+    if (mercKey !== this._lastMercKey) {
+      this._lastMercKey = mercKey;
+      const mercRow = document.getElementById('mercPartyRow');
+      mercRow.innerHTML = MERCENARIES.map((mc) => {
+        const hired = st.mercenaries.hired.includes(mc.id);
+        const active = st.mercenaries.active.includes(mc.id);
+        return `
+          <button class="merc-slot ${active ? 'active' : ''} ${!hired ? 'locked' : 'inactive'}" data-mercbtn="${mc.id}" title="${mc.name} (${mc.role}) [${mc.hotkey}] — Click to ${active ? 'Rest' : hired ? 'Deploy' : `Recruit (${mc.hireCost} Silver)`}">
+            <img src="${renderHeroPortraitUrl(mc.classId, mc.palette, 48)}" alt="${mc.name}" />
+            ${active ? '<span class="merc-dot"></span>' : ''}
+            <kbd>${mc.hotkey}</kbd>
+          </button>
+        `;
+      }).join('');
+      mercRow.querySelectorAll('[data-mercbtn]').forEach((b) => {
+        b.onclick = () => this.triggerMercenarySlot(b.dataset.mercbtn);
+      });
+    }
 
-    // Top-Right Badges
+    // 5. Top-Right Badges
     const setBadge = (id, val, show) => {
       const el = document.getElementById(id);
+      if (!el) return;
       el.textContent = val;
       el.classList.toggle('hidden', !show);
     };
@@ -326,15 +409,16 @@ class ValoriaApp {
     setBadge('badgeSkills', `+${h.skillPoints}`, h.skillPoints > 0);
     const hasClaimable = st.contracts.active.some((c) => getContractProgress(st, c).done);
     setBadge('badgeQuests', '!', hasClaimable);
-    setBadge('badgeBag', `${Math.min(99, st.bag.equips.length + Object.keys(st.bag.stack).length)}`, st.bag.equips.length > 0);
+    const cardCount = Object.entries(st.bag.stack || {}).reduce((acc, [id, q]) => acc + (ITEMS[id]?.type === 'card' ? q : 0), 0);
+    setBadge('badgeBag', `${Math.min(99, st.bag.equips.length + cardCount)}`, st.bag.equips.length + cardCount > 0);
     setBadge('badgeBot', 'ON', !!st.bot.enabled);
 
-    // Minimap Zone + Monster Count + Coords
+    // 6. Minimap Zone + Monster Count + Coords
     document.getElementById('hudZoneName').textContent = pickName(z);
     document.getElementById('hudMobCount').textContent = this.world.roamers.filter((r) => r.alive).length;
     document.getElementById('minimapCoords').textContent = `${Math.floor(st.world.x / TILE_SIZE)}, ${Math.floor(st.world.y / TILE_SIZE)}`;
 
-    // Farm Meter
+    // 7. Farm Meter
     const fm = this.world.getFarmSummary();
     const mm = String(Math.floor(fm.elapsedSec / 60)).padStart(2, '0');
     const ss = String(fm.elapsedSec % 60).padStart(2, '0');
@@ -344,12 +428,11 @@ class ValoriaApp {
     document.getElementById('farmDps').innerHTML = `${formatNum(fm.damage)} <em>${formatNum(fm.dps)}/s</em>`;
     document.getElementById('farmKills').innerHTML = `${fm.kills} <em>${fm.killsPerMin}/m</em>`;
 
-    // Mini Quest Tracker
-    const tracker = document.getElementById('trackerBody');
+    // 8. Mini Quest Tracker
     let qHtml = '';
     const storyQ = STORY_QUESTS[st.story.chapterIndex];
     if (storyQ) {
-      qHtml += `<div style="font-weight:800;color:var(--gold-bright)">👑 ${storyQ.title.replace(/^Chapter \d+:\s*/, '')}</div>`;
+      qHtml += `<div class="mq-story-title">👑 ${storyQ.title.replace(/^Chapter \d+:\s*/, '')}</div>`;
       storyQ.objectives.forEach((o, i) => {
         const cur = st.story.progress[i] || 0;
         qHtml += `<div class="mq-line ${cur >= o.target ? 'mq-done' : ''}"><span>${o.label}</span><span>${cur}/${o.target}</span></div>`;
@@ -360,29 +443,56 @@ class ValoriaApp {
       const prog = getContractProgress(st, ct);
       if (tpl) qHtml += `<div class="mq-line ${prog.done ? 'mq-done' : ''}"><span>[${tpl.rank}] ${tpl.title.slice(0, 20)}</span><span>${prog.cur}/${prog.target}</span></div>`;
     }
-    tracker.innerHTML = qHtml || '<div style="color:#9eb3d6">Visit Guildmaster Elena for quests!</div>';
+    const finalTrackerHtml = qHtml || '<div style="color:#9eb3d6">Visit Guildmaster Elena for quests!</div>';
+    if (finalTrackerHtml !== this._lastTrackerHtml) {
+      this._lastTrackerHtml = finalTrackerHtml;
+      document.getElementById('trackerBody').innerHTML = finalTrackerHtml;
+    }
 
-    // Action Wheel & Skill Slots (1-4, F1, F, Shift, 5-8)
+    // 9. Action Wheel & Skill Slots (P1 / P2 supporting all 7 Active Skills!)
     const unlocked = this.world.getUnlockedActiveSkills(st);
+    const page = h.skillPage || 0;
+    const pageBtn = document.getElementById('btnSkillPage');
+    const pageLbl = document.getElementById('skillPageLabel');
+    if (pageLbl) pageLbl.textContent = page === 0 ? 'P1' : 'P2';
+    if (pageBtn) {
+      pageBtn.classList.toggle('page-p2', page === 1);
+      pageBtn.classList.toggle('has-p2', unlocked.length > 4);
+    }
+
     for (let i = 0; i < 4; i++) {
       const btn = document.getElementById(`skSlot${i}`);
-      const sk = unlocked[i];
+      if (!btn) continue;
+      const sk = unlocked[page * 4 + i];
+      const img = btn.querySelector('.sk-px-img');
+      const lockEl = btn.querySelector('.sk-lock');
+      const metaEl = btn.querySelector('.sk-meta');
       if (!sk) {
-        btn.classList.add('locked'); btn.classList.remove('on-cd');
-        btn.title = `Slot ${i + 1}: Unlock in Skills (K)`;
-        btn.querySelector('.sk-ico').textContent = '🔒';
-        btn.querySelector('.sk-meta').textContent = 'Lock';
+        btn.classList.add('locked');
+        btn.classList.remove('on-cd', 'no-sp');
+        btn.title = `Slot ${i + 1} (P${page + 1}): Unlock in Skills (K)`;
+        if (img) { img.classList.add('hidden'); img.dataset.skid = ''; }
+        if (lockEl) lockEl.classList.remove('hidden');
+        if (metaEl) metaEl.textContent = 'Lock';
       } else {
         btn.classList.remove('locked');
         const cd = this.world.skillCds[sk.id] || 0;
         btn.classList.toggle('on-cd', cd > 0);
-        btn.title = `${sk.name} (SP ${sk.mp}, CD ${sk.cd}s) — ${sk.desc}`;
-        btn.querySelector('.sk-ico').textContent = ELEMENTS[sk.element]?.icon || '⚔️';
-        btn.querySelector('.sk-meta').textContent = cd > 0 ? `${cd.toFixed(1)}s` : `SP ${sk.mp}`;
+        btn.classList.toggle('no-sp', h.mp < sk.mp);
+        btn.title = `${pickName(sk)} (SP ${sk.mp}, CD ${sk.cd}s) — ${sk.desc}`;
+        if (img) {
+          img.classList.remove('hidden');
+          if (img.dataset.skid !== sk.id) {
+            img.dataset.skid = sk.id;
+            img.src = skillIconUrl(sk);
+          }
+        }
+        if (lockEl) lockEl.classList.add('hidden');
+        if (metaEl) metaEl.textContent = cd > 0 ? `${cd.toFixed(1)}s` : `SP ${sk.mp}`;
       }
     }
 
-    // Ultimate, Auto-Bot, Dash, Sit & Consumable counts
+    // 10. Ultimate, Auto-Bot, Dash, Sit & Consumable counts
     const ultPct = Math.floor(h.ult || 0);
     const ultBtn = document.getElementById('btnUltimate');
     ultBtn.classList.toggle('ready', ultPct >= 100);
@@ -390,6 +500,7 @@ class ValoriaApp {
 
     const autoBtn = document.getElementById('btnAutoToggle');
     autoBtn.classList.toggle('on', !!st.bot.enabled);
+    autoBtn.classList.toggle('active', !!st.bot.enabled);
     document.getElementById('autoStateTxt').textContent = st.bot.enabled ? 'ON' : 'OFF';
 
     const dashBtn = document.getElementById('btnDash');
@@ -405,22 +516,29 @@ class ValoriaApp {
     document.getElementById('qFlyCount').textContent = st.bag.stack.fly_wing || 0;
     document.getElementById('qBflyCount').textContent = st.bag.stack.return_scroll || 0;
 
-    // Live System Combat & Loot Log
+    // 11. Live System Combat & Loot Log (newest at bottom, zero top clipping!)
     const logBox = document.getElementById('systemLogBox');
     logBox.classList.toggle('hidden', !this.showLog);
-    logBox.innerHTML = st.logs.slice(0, 5).map((l) => `<div class="sys-line"><span class="sys-tag">[System]</span>${l.text}</div>`).join('');
+    const nextLogHtml = st.logs.slice(0, 4).reverse().map((l) => `<div class="sys-line"><span class="sys-tag">[System]</span> ${l.text}</div>`).join('');
+    if (nextLogHtml !== this._lastLogHtml) {
+      this._lastLogHtml = nextLogHtml;
+      logBox.innerHTML = nextLogHtml;
+    }
 
-    // Status Bar
+    // 12. Footer Status Bar & Utility Toggles
     const now = new Date();
     document.getElementById('statusClock').textContent = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
     document.getElementById('statusFps').textContent = this.world.fps;
     document.getElementById('hudGuildRank').textContent = `Rank ${d.guildRank.rank}`;
     document.getElementById('hudCodex').textContent = `${getCodexCount(st)}/${TOTAL_MONSTERS}`;
-    document.getElementById('btnToggleLangHud').textContent = `🌐 ${getLang().toUpperCase()}`;
+    document.getElementById('btnToggleLangHud').textContent = getLang().toUpperCase();
     document.getElementById('farmMeterCard').classList.toggle('hidden', !this.showFarm);
     document.getElementById('btnTogglePet').classList.toggle('active', st.pet.enabled !== false);
-    document.getElementById('btnToggleMute').textContent = sfx.muted ? '🔇' : '🔊';
-    document.getElementById('btnToggleMute').classList.toggle('active', !sfx.muted);
+    document.getElementById('btnToggleZoom').classList.toggle('active', this.world.zoom !== 1.0);
+
+    const muteBtn = document.getElementById('btnToggleMute');
+    muteBtn.classList.toggle('active', !sfx.muted);
+    muteBtn.classList.toggle('muted', sfx.muted);
   }
 
   triggerMercenarySlot(mercId) {
@@ -444,16 +562,16 @@ class ValoriaApp {
       const st = createNewGameState(name, this.selectedClassId);
       this.startWithState(st);
       this.quickSave(true);
-      this.toast(`Welcome to Valoria Online, ${st.hero.name}!`, 'ok');
+      this.toast(`Welcome to Valoria Online v4.0, ${st.hero.name}!`, 'ok');
     };
     document.getElementById('btnTitleLoad').onclick = () => this.ui.open('saves');
     document.getElementById('btnTitleLang').onclick = () => {
       setLang(getLang() === 'en' ? 'th' : 'en');
-      document.getElementById('btnTitleLang').textContent = `🌐 ${getLang().toUpperCase()}`;
+      document.getElementById('btnTitleLang').textContent = getLang().toUpperCase();
       this.renderClassPicker();
     };
 
-    // Top-Right Ornate Menu Buttons
+    // Top-Right Ornate Floating Pixel-Art Menu
     document.querySelectorAll('.top-ico-btn').forEach((btn) => {
       btn.onclick = () => this.ui.open(btn.dataset.modal);
     });
@@ -465,6 +583,7 @@ class ValoriaApp {
     document.getElementById('btnResetFarm').onclick = () => { this.world.resetFarmStats(); sfx.click(); };
     document.getElementById('btnToggleLangHud').onclick = () => {
       setLang(getLang() === 'en' ? 'th' : 'en');
+      this._lastTrackerHtml = '';
       this.syncHud();
     };
 
@@ -475,9 +594,11 @@ class ValoriaApp {
       this.syncHud();
     };
     document.getElementById('btnToggleZoom').onclick = () => {
-      this.world.zoom = this.world.zoom === 1.0 ? 1.25 : 1.0;
-      document.getElementById('btnToggleZoom').classList.toggle('active', this.world.zoom > 1.0);
+      this.zoomIdx = (this.zoomIdx + 1) % ZOOM_STEPS.length;
+      this.world.zoom = ZOOM_STEPS[this.zoomIdx];
       sfx.click();
+      this.toast(`Camera Zoom: ${this.world.zoom}x`, 'info');
+      this.syncHud();
     };
     document.getElementById('btnTogglePet').onclick = () => {
       if (!this.state) return;
@@ -497,33 +618,45 @@ class ValoriaApp {
       this.syncHud();
     };
 
-    // Action Wheel Buttons
-    document.getElementById('btnBasicAttack').onclick = () => this.world.performBasicAttack();
-    document.getElementById('btnDash').onclick = () => this.world.performDash();
-    document.getElementById('btnAutoToggle').onclick = () => this.world.toggleAutoBot();
-    document.getElementById('btnUltimate').onclick = () => this.world.castUltimate();
-    document.getElementById('btnTargetCycle').onclick = () => this.world.cycleTarget();
-    document.getElementById('btnTargetLock').onclick = () => { this.world.lockNearestTarget(); this.syncHud(); };
-    document.getElementById('btnSitRest').onclick = () => this.world.toggleSit();
-    document.getElementById('btnPotHp').onclick = () => this.quickUsePotion('hp');
-    document.getElementById('btnPotMp').onclick = () => this.quickUsePotion('mp');
-    document.getElementById('btnFlyWing').onclick = () => this.world.useFlyWing();
-    document.getElementById('btnBflyWing').onclick = () => this.useFieldConsumable('return_scroll');
+    // Action Wheel Buttons (with Touch Hold-to-Attack for mobile ergonomics!)
+    const atkBtn = document.getElementById('btnBasicAttack');
+    atkBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      sfx.unlock();
+      this.atkHoldActive = true;
+      this.world.performBasicAttack();
+    });
+    const stopAtkHold = () => { this.atkHoldActive = false; };
+    atkBtn.addEventListener('pointerup', stopAtkHold);
+    atkBtn.addEventListener('pointercancel', stopAtkHold);
+    atkBtn.addEventListener('pointerleave', stopAtkHold);
+
+    document.getElementById('btnDash').onclick = () => { sfx.unlock(); this.world.performDash(); };
+    document.getElementById('btnAutoToggle').onclick = () => { sfx.unlock(); this.world.toggleAutoBot(); };
+    document.getElementById('btnUltimate').onclick = () => { sfx.unlock(); this.world.castUltimate(); };
+    document.getElementById('btnSkillPage').onclick = () => { sfx.unlock(); this.world.toggleSkillPage(); };
+    document.getElementById('btnTargetCycle').onclick = () => { sfx.unlock(); this.world.cycleTarget(); };
+    document.getElementById('btnTargetLock').onclick = () => { sfx.unlock(); this.world.lockNearestTarget(); this.syncHud(); };
+    document.getElementById('btnSitRest').onclick = () => { sfx.unlock(); this.world.toggleSit(); };
+    document.getElementById('btnPotHp').onclick = () => { sfx.unlock(); this.quickUsePotion('hp'); };
+    document.getElementById('btnPotMp').onclick = () => { sfx.unlock(); this.quickUsePotion('mp'); };
+    document.getElementById('btnFlyWing').onclick = () => { sfx.unlock(); this.world.useFlyWing(); };
+    document.getElementById('btnBflyWing').onclick = () => { sfx.unlock(); this.useFieldConsumable('return_scroll'); };
     for (let i = 0; i < 4; i++) {
-      document.getElementById(`skSlot${i}`).onclick = () => this.world.castSkillSlot(i);
+      document.getElementById(`skSlot${i}`).onclick = () => { sfx.unlock(); this.world.castSkillSlot(i); };
     }
 
-    // Canvas Click-to-Move / Click-to-Attack
+    // Canvas Tap-to-Move / Tap-to-Attack / Tap-to-Interact
     this.canvas.addEventListener('pointerdown', (e) => {
       if (!this.state || this.ui.activeModal) return;
       const rect = this.canvas.getBoundingClientRect();
       this.world.handleCanvasClick(e.clientX - rect.left, e.clientY - rect.top);
     });
 
-    // Virtual Compass Joystick (Pointer Drag — Touch & Mouse!)
+    // Virtual Compass Joystick (Smooth Multi-Touch Pointer Drag!)
     const joy = document.getElementById('virtualJoy');
     const knob = document.getElementById('joyKnob');
-    let joyDragging = false;
+    let joyPointerId = null;
     const updateJoy = (clientX, clientY) => {
       const rect = joy.getBoundingClientRect();
       const cx = rect.left + rect.width / 2;
@@ -538,13 +671,20 @@ class ValoriaApp {
       this.world.joy.y = dy / maxR;
     };
     joy.addEventListener('pointerdown', (e) => {
-      joyDragging = true;
+      e.preventDefault();
+      sfx.unlock();
+      joyPointerId = e.pointerId;
       joy.setPointerCapture(e.pointerId);
+      joy.classList.add('dragging');
       updateJoy(e.clientX, e.clientY);
     });
-    joy.addEventListener('pointermove', (e) => { if (joyDragging) updateJoy(e.clientX, e.clientY); });
-    const endJoy = () => {
-      joyDragging = false;
+    joy.addEventListener('pointermove', (e) => {
+      if (joyPointerId === e.pointerId) updateJoy(e.clientX, e.clientY);
+    });
+    const endJoy = (e) => {
+      if (joyPointerId !== null && e && e.pointerId !== undefined && e.pointerId !== joyPointerId) return;
+      joyPointerId = null;
+      joy.classList.remove('dragging');
       this.world.joy.x = 0; this.world.joy.y = 0;
       knob.style.transform = 'translate(-50%, -50%)';
     };
@@ -581,6 +721,7 @@ class ValoriaApp {
       else if (e.code === 'Digit7') this.world.useFlyWing();
       else if (e.code === 'Digit8') this.useFieldConsumable('return_scroll');
       else if (e.code === 'F1') { e.preventDefault(); this.world.castUltimate(); }
+      else if (e.code === 'F4') { e.preventDefault(); this.world.toggleSkillPage(); }
       else if (e.code === 'F6') { e.preventDefault(); this.triggerMercenarySlot(MERCENARIES[0].id); }
       else if (e.code === 'F7') { e.preventDefault(); this.triggerMercenarySlot(MERCENARIES[1].id); }
       else if (e.code === 'F8') { e.preventDefault(); this.triggerMercenarySlot(MERCENARIES[2].id); }
@@ -605,11 +746,14 @@ class ValoriaApp {
 
     if (this.state) {
       this.resizeCanvas();
+      if (this.atkHoldActive && !this.ui.activeModal) {
+        this.world.performBasicAttack();
+      }
       this.world.update(dt, this.canvas.width, this.canvas.height, !!this.ui.activeModal);
       this.world.render(this.ctx, this.canvas.width, this.canvas.height, now);
       this.world.renderMinimap(this.miniCtx, this.miniCanvas.width, this.miniCanvas.height);
 
-      // Refresh live HUD (HP/SP regen, cooldowns, Farm Meter, target bar, clock) at ~6Hz
+      // Refresh live HUD at ~6Hz
       this.hudTickTimer += dt;
       if (this.hudTickTimer >= 0.16) {
         this.hudTickTimer = 0;

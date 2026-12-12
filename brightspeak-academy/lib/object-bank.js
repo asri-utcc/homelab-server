@@ -1,5 +1,6 @@
 'use strict';
 const { getDb } = require('./db');
+const { yleLevelOf } = require('./curriculum/cambridge-yle');
 
 /**
  * Massive Multi-Level Learning Object Bank (360+ Distinct Items across 15 Categories, Levels 1-6)
@@ -394,6 +395,104 @@ const RAW_CATEGORIES = {
   ]
 };
 
+// Core Cambridge Pre A1 Starters words the bank was missing (family, body, clothes, home, school, food,
+// animals, toys) — the everyday words Thai ป.1–3 textbooks and the YLE Starters test actually use.
+// [id, word, emoji, minLevel, maxLevel, phonics, sizeRank, description, thai]
+const STARTERS_CORE = {
+  family_people: [
+    ['mum', 'Mum', '👩', 0, 3, '/m/', 5, 'mother who loves and hugs you every day', 'แม่'],
+    ['dad', 'Dad', '👨', 0, 3, '/d/', 6, 'father who plays and laughs with you', 'พ่อ'],
+    ['baby', 'Baby', '👶', 0, 3, '/b/', 2, 'tiny child who drinks milk and sleeps a lot', 'เด็กทารก'],
+    ['brother', 'Brother', '👦', 1, 3, '/br/', 4, 'boy in your family', 'พี่ชาย / น้องชาย'],
+    ['sister', 'Sister', '👧', 1, 3, '/s/', 4, 'girl in your family', 'พี่สาว / น้องสาว'],
+    ['grandma', 'Grandma', '👵', 1, 3, '/gr/', 5, 'your mum or dad’s mother', 'คุณยาย / คุณย่า'],
+    ['grandpa', 'Grandpa', '👴', 1, 3, '/gr/', 5, 'your mum or dad’s father', 'คุณตา / คุณปู่'],
+    ['friend', 'Friend', '🧑‍🤝‍🧑', 1, 4, '/fr/', 4, 'person you like to play with', 'เพื่อน']
+  ],
+  body_clothes: [
+    ['arm', 'Arm', '💪', 0, 3, '/ɑː/', 3, 'part of your body between your hand and shoulder', 'แขน'],
+    ['leg', 'Leg', '🦵', 0, 3, '/l/', 4, 'part of your body you walk and kick with', 'ขา'],
+    ['foot', 'Foot', '🦶', 1, 3, '/f/', 3, 'part at the end of your leg that you stand on', 'เท้า'],
+    ['mouth', 'Mouth', '👄', 0, 3, '/m/', 2, 'part of your face you eat and talk with', 'ปาก'],
+    ['shirt', 'Shirt', '👕', 0, 3, '/sh/', 4, 'clothes you wear on the top of your body', 'เสื้อ'],
+    ['dress', 'Dress', '👗', 1, 3, '/dr/', 5, 'long pretty clothes for girls', 'ชุดกระโปรง'],
+    ['socks', 'Socks', '🧦', 1, 3, '/s/', 2, 'soft clothes you wear on your feet inside shoes', 'ถุงเท้า'],
+    ['trousers', 'Trousers', '👖', 1, 3, '/tr/', 5, 'long clothes you wear on your legs', 'กางเกงขายาว'],
+    ['shorts', 'Shorts', '🩳', 1, 3, '/sh/', 3, 'short trousers for hot days', 'กางเกงขาสั้น'],
+    ['boots', 'Boots', '🥾', 1, 3, '/b/', 4, 'big strong shoes for rain and mud', 'รองเท้าบูท'],
+    ['handbag', 'Handbag', '👜', 2, 4, '/h/', 3, 'bag you carry in your hand', 'กระเป๋าถือ']
+  ],
+  home: [
+    ['door', 'Door', '🚪', 0, 3, '/d/', 7, 'you open it to go into a room', 'ประตู'],
+    ['window', 'Window', '🪟', 1, 3, '/w/', 6, 'glass in the wall so you can look outside', 'หน้าต่าง'],
+    ['sofa', 'Sofa', '🛋️', 1, 3, '/s/', 7, 'big soft seat for the whole family', 'โซฟา'],
+    ['bath', 'Bath', '🛁', 1, 3, '/b/', 7, 'you sit in water in it to get clean', 'อ่างอาบน้ำ'],
+    ['house', 'House', '🏠', 0, 3, '/h/', 9, 'building where a family lives', 'บ้าน'],
+    ['phone', 'Phone', '📱', 0, 3, '/f/', 2, 'you call your friends with it', 'โทรศัพท์'],
+    ['computer', 'Computer', '🖥️', 1, 4, '/k/', 4, 'machine with a screen for games and homework', 'คอมพิวเตอร์'],
+    ['watch', 'Watch', '⌚', 1, 3, '/w/', 1, 'little clock you wear on your arm', 'นาฬิกาข้อมือ'],
+    ['kite', 'Kite', '🪁', 1, 3, '/k/', 4, 'toy that flies in the wind on a long string', 'ว่าว'],
+    ['doll', 'Doll', '🪆', 1, 3, '/d/', 2, 'toy that looks like a little person', 'ตุ๊กตา'],
+    ['teddy', 'Teddy Bear', '🧸', 0, 3, '/t/', 3, 'soft toy bear you hug at night', 'ตุ๊กตาหมี'],
+    ['box', 'Box', '📦', 1, 3, '/b/', 3, 'you put things inside it', 'กล่อง'],
+    ['radio', 'Radio', '📻', 2, 4, '/r/', 3, 'you listen to music and news on it', 'วิทยุ']
+  ],
+  school_science: [
+    ['pen', 'Pen', '🖊️', 0, 3, '/p/', 1, 'you write with it in blue ink', 'ปากกา'],
+    ['ruler', 'Ruler', '📏', 1, 3, '/r/', 2, 'long flat stick for drawing straight lines', 'ไม้บรรทัด'],
+    ['picture', 'Picture', '🖼️', 1, 3, '/p/', 3, 'drawing or photo on the wall', 'รูปภาพ']
+  ],
+  food: [
+    ['chocolate', 'Chocolate', '🍫', 1, 3, '/ch/', 2, 'sweet brown treat made from cocoa', 'ช็อกโกแลต'],
+    ['juice', 'Juice', '🧃', 1, 3, '/j/', 2, 'drink made from fruit', 'น้ำผลไม้'],
+    ['lemon', 'Lemon', '🍋', 1, 3, '/l/', 1, 'sour yellow fruit', 'มะนาวเหลือง'],
+    ['onion', 'Onion', '🧅', 2, 4, '/ʌ/', 1, 'round vegetable that makes you cry when you cut it', 'หัวหอม'],
+    ['potato', 'Potato', '🥔', 1, 3, '/p/', 1, 'brown vegetable we make fries from', 'มันฝรั่ง'],
+    ['tomato', 'Tomato', '🍅', 1, 3, '/t/', 1, 'round red vegetable for salads', 'มะเขือเทศ'],
+    ['pear', 'Pear', '🍐', 1, 3, '/p/', 1, 'sweet green fruit', 'ลูกแพร์'],
+    ['sausage', 'Sausage', '🌭', 2, 4, '/s/', 2, 'long meat food you eat in a bun', 'ไส้กรอก'],
+    ['fries', 'Fries', '🍟', 1, 3, '/fr/', 2, 'long thin potato pieces cooked in oil', 'เฟรนช์ฟรายส์'],
+    ['meat', 'Meat', '🍖', 2, 4, '/m/', 2, 'food that comes from animals', 'เนื้อสัตว์'],
+    ['kiwi', 'Kiwi', '🥝', 2, 4, '/k/', 1, 'small brown fruit that is green inside', 'กีวี'],
+    ['pie', 'Pie', '🥧', 2, 4, '/p/', 2, 'baked food with fruit or meat inside', 'พาย']
+  ],
+  animals: [
+    ['crocodile', 'Crocodile', '🐊', 1, 3, '/kr/', 7, 'long green animal with big teeth in the river', 'จระเข้'],
+    ['goat', 'Goat', '🐐', 1, 3, '/g/', 4, 'farm animal with a little beard', 'แพะ'],
+    ['hippo', 'Hippo', '🦛', 1, 3, '/h/', 9, 'very big animal that loves the water', 'ฮิปโป'],
+    ['lizard', 'Lizard', '🦎', 1, 3, '/l/', 1, 'small animal with a long tail that loves the sun', 'จิ้งจก'],
+    ['mouse', 'Mouse', '🐭', 0, 3, '/m/', 1, 'tiny grey animal that loves cheese', 'หนู'],
+    ['snake', 'Snake', '🐍', 1, 3, '/sn/', 3, 'long animal with no legs', 'งู'],
+    ['polarbear', 'Polar Bear', '🐻‍❄️', 2, 4, '/p/', 8, 'big white bear that lives in the snow', 'หมีขั้วโลก']
+  ],
+  vehicles: [
+    ['motorbike', 'Motorbike', '🏍️', 1, 3, '/m/', 4, 'fast bike with an engine', 'มอเตอร์ไซค์'],
+    ['lorry', 'Lorry', '🚚', 2, 4, '/l/', 8, 'big truck that carries heavy things', 'รถบรรทุก']
+  ],
+  places_city: [
+    ['beach', 'Beach', '🏖️', 1, 3, '/b/', 9, 'sandy place next to the sea', 'ชายหาด'],
+    ['shop', 'Shop', '🏪', 1, 3, '/sh/', 8, 'place where you buy things', 'ร้านค้า'],
+    ['garden', 'Garden', '🏡', 2, 4, '/g/', 8, 'place with flowers and grass next to a house', 'สวน']
+  ],
+  sports_music: [
+    ['badminton', 'Badminton', '🏸', 1, 4, '/b/', 2, 'game you play with a racket and a shuttlecock', 'แบดมินตัน'],
+    ['baseball', 'Baseball', '⚾', 2, 4, '/b/', 1, 'game where you hit a small ball with a bat', 'เบสบอล'],
+    ['tabletennis', 'Table Tennis', '🏓', 2, 4, '/t/', 1, 'small tennis game on a table', 'ปิงปอง'],
+    ['hockey', 'Hockey', '🏑', 2, 4, '/h/', 2, 'game with long sticks and a small ball', 'ฮอกกี้']
+  ],
+  ocean: [
+    ['shell', 'Shell', '🐚', 1, 3, '/sh/', 1, 'pretty hard home of a sea animal on the beach', 'เปลือกหอย'],
+    ['sea', 'Sea', '🌊', 1, 3, '/s/', 10, 'big blue salty water', 'ทะเล']
+  ]
+};
+const CORE_THAI = {};
+for (const [category, tuples] of Object.entries(STARTERS_CORE)) {
+  RAW_CATEGORIES[category] = (RAW_CATEGORIES[category] || []).concat(tuples.map((t) => {
+    CORE_THAI[t[0]] = t[8];
+    return t.slice(0, 8);
+  }));
+}
+
 // Thai translations for familiar Level 1-4 words so Thai kids & AI teachers have instant crystal-clear meaning!
 const THAI_GLOSS = {
   cat: 'แมว', dog: 'หมา', bird: 'นก', lion: 'สิงโต', elephant: 'ช้าง', monkey: 'ลิง', giraffe: 'ยีราฟ',
@@ -522,10 +621,47 @@ function withArticle(text) {
 }
 
 // Expand compact tuples into rich structured learning objects (250+ curated items + procedural variations = 300+)
+// ── Curriculum alignment (Cambridge YLE wordlists ↔ Thai หลักสูตรแกนกลาง ภาษาต่างประเทศ) ──
+// Lv.0 first words → Lv.1–2 = Pre A1 Starters (ป.1–3; ~300–450 words by end of ป.3)
+// → Lv.3 = A1 Movers (ป.4–5) → Lv.4 = A2 Flyers (ป.6; ~1,050–1,200 words) → Lv.5–6 = enrichment / B1 topics.
+// A word may never sit BELOW the level of the list it first appears in, so "platypus" or "nebula"
+// can no longer reach a 6-year-old beginner.
+const LEVEL_STANDARDS = [
+  { level: 0, code: 'Pre-Starters', cefr: 'Pre A1 (first words)', thaiGrade: 'อนุบาล – ป.1 ต้น', ages: '3–6', note: 'คำแรกที่เห็นในชีวิตประจำวัน สัตว์ สี ตัวเลข 1–10 ครอบครัว ร่างกาย' },
+  { level: 1, code: 'Starters A', cefr: 'Pre A1', thaiGrade: 'ป.1', ages: '6–7', note: 'Cambridge Pre A1 Starters ครึ่งแรก + ประโยคสั้น "This is a …", "I like …"' },
+  { level: 2, code: 'Starters B', cefr: 'Pre A1', thaiGrade: 'ป.2–3', ages: '7–9', note: 'ครบคำศัพท์ Pre A1 Starters (~480 คำ) ≈ เกณฑ์ ป.3 ของหลักสูตรแกนกลาง (300–450 คำ)' },
+  { level: 3, code: 'Movers', cefr: 'A1', thaiGrade: 'ป.4–5', ages: '9–11', note: 'Cambridge A1 Movers: past simple, comparatives, เวลา, ทิศทาง' },
+  { level: 4, code: 'Flyers', cefr: 'A2', thaiGrade: 'ป.6', ages: '11–12', note: 'Cambridge A2 Flyers ≈ เกณฑ์ ป.6 (1,050–1,200 คำ)' },
+  { level: 5, code: 'Key', cefr: 'A2+', thaiGrade: 'ม.1–2', ages: '12–14', note: 'A2 Key for Schools + คำศัพท์เสริมวิทยาศาสตร์/อวกาศ' },
+  { level: 6, code: 'Preliminary', cefr: 'B1', thaiGrade: 'ม.3', ages: '14+', note: 'B1 Preliminary for Schools' }
+];
+
+// Concrete everyday words outside the YLE lists that Thai ป.1–3 textbooks still teach early
+const EARLY_EXTRAS = new Set(['pig', 'ant', 'crab', 'heart', 'corn', 'cookie', 'star', 'moon', 'rain', 'cloud', 'rainbow',
+  'rabbit', 'lion', 'panda', 'penguin', 'dolphin', 'shark', 'whale', 'doctor', 'farmer', 'triangle', 'circle', 'square',
+  'butterfly', 'strawberry', 'umbrella', 'toothbrush', 'airplane', 'cup', 'pizza', 'num_two', 'num_three', 'num_four', 'num_five',
+  'turtle', 'snail', 'ladybug', 'cheese', 'noodles', 'cookie', 'donut', 'mountain', 'hospital', 'swim', 'cook']);
+
+function curriculumBand(id, word) {
+  if (EARLY_EXTRAS.has(id)) return 'early';
+  return yleLevelOf(word) || yleLevelOf(id.replace(/_/g, ' ')) || 'enrichment';
+}
+
+function alignLevels(id, word, minLevel, maxLevel) {
+  const band = curriculumBand(id, word);
+  let lo = minLevel;
+  if (band === 'starters' || band === 'early') lo = Math.min(minLevel, 2);
+  else if (band === 'movers') lo = Math.max(minLevel, 3);
+  else if (band === 'flyers') lo = Math.max(minLevel, 4);
+  else lo = Math.max(minLevel, 5);
+  return { band, minLevel: lo, maxLevel: Math.min(6, Math.max(maxLevel, lo + 1)) };
+}
+
 const OBJECT_BANK = [];
 for (const [category, tuples] of Object.entries(RAW_CATEGORIES)) {
-  for (const [id, word, emoji, minLevel, maxLevel, rawPhonics, sizeRank, desc] of tuples) {
-    const th = THAI_GLOSS[id] || '';
+  for (const [id, word, emoji, rawMin, rawMax, rawPhonics, sizeRank, desc] of tuples) {
+    const { band, minLevel, maxLevel } = alignLevels(id, word, rawMin, rawMax);
+    const th = THAI_GLOSS[id] || CORE_THAI[id] || '';
     const phonics = fixPhonics(word, rawPhonics);
     const bare = NO_ARTICLE_CATEGORIES.has(category) || /^(num_)/.test(id);
     OBJECT_BANK.push({
@@ -537,6 +673,7 @@ for (const [category, tuples] of Object.entries(RAW_CATEGORIES)) {
       category,
       minLevel,
       maxLevel,
+      curriculumBand: band,
       phonics,
       sizeRank,
       clueEasy: bare ? `Tap ${word.toUpperCase()}!${th ? ` (${th})` : ''}` : `Tap the ${word.toUpperCase()}!${th ? ` (${th})` : ''}`,
@@ -580,10 +717,13 @@ function pickFreshObjects(studentId, { level = 1, count = 6, categories = null, 
     // Keep Starter strictly within ultra-basic Lv.0 words across all categories before spilling to Lv.1
     pool = OBJECT_BANK.filter((o) => o.minLevel === 0 && !excludeSet.has(o.id));
   }
+  // Narrow category: borrow at most ONE level up, then other categories at the child's level — never jump
+  // straight to the whole bank, which used to hand Lv.6 words ("Nebula", "Axolotl") to a Lv.1 child.
+  const inCats = (o) => !categories || !categories.length || categories.includes(o.category);
   if (pool.length < count) {
-    // Broaden slightly across adjacent levels if a specific category is narrow
-    pool = OBJECT_BANK.filter((o) => (!categories || !categories.length || categories.includes(o.category)) && !excludeSet.has(o.id));
+    pool = OBJECT_BANK.filter((o) => inCats(o) && o.minLevel <= lv + 1 && !excludeSet.has(o.id));
   }
+  if (pool.length < count) pool = OBJECT_BANK.filter((o) => o.minLevel <= Math.max(1, lv) && !excludeSet.has(o.id));
   if (pool.length < count) pool = OBJECT_BANK.filter((o) => !excludeSet.has(o.id));
 
   let seenMap = new Map();
@@ -660,8 +800,19 @@ function getStudentObjectStats(studentId, conn = getDb()) {
   };
 }
 
+function getCurriculumAudit() {
+  const byLevel = {};
+  for (const o of OBJECT_BANK) {
+    const row = byLevel[o.minLevel] || (byLevel[o.minLevel] = { starters: 0, early: 0, movers: 0, flyers: 0, enrichment: 0 });
+    row[o.curriculumBand] += 1;
+  }
+  return { total: OBJECT_BANK.length, byLevel, standards: LEVEL_STANDARDS };
+}
+
 module.exports = {
   OBJECT_BANK,
+  LEVEL_STANDARDS,
+  getCurriculumAudit,
   CATEGORIES,
   getObjectsForLevel,
   pickFreshObjects,

@@ -92,8 +92,9 @@ function reconcileBookings(studentId = null, conn = getDb(), nowMs = Date.now())
  */
 function createBooking({
   studentId, scheduledStartIso, durationMin = 15,
-  teacherId = null, actorRole = 'student', isAutoScheduled = false
+  teacherId = null, actorRole = 'student', isAutoScheduled = false, subject = 'english'
 }, conn = getDb(), nowMs = Date.now()) {
+  const subjectId = require('./subjects').normalizeSubject(subject);
   const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(studentId);
   if (!stu) throw Object.assign(new Error('Student not found'), { status: 404 });
 
@@ -151,12 +152,12 @@ function createBooking({
     INSERT INTO bookings (
       id, student_id, family_id, scheduled_start_iso, duration_min,
       teacher_id, teacher_locked_by, outfit_id, scene_id,
-      status, is_auto_scheduled, parent_override_unlocked, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'booked', ?, ?, ?)
+      status, is_auto_scheduled, parent_override_unlocked, created_at, subject
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'booked', ?, ?, ?, ?)
   `).run(
     id, studentId, stu.family_id, new Date(startMs).toISOString(), durMin,
     finalTeacherId, lockedBy, outfitId, sceneId,
-    isAutoScheduled ? 1 : 0, isParentOrAdmin && minsLeft <= 5 ? 1 : 0, nowIso
+    isAutoScheduled ? 1 : 0, isParentOrAdmin && minsLeft <= 5 ? 1 : 0, nowIso, subjectId
   );
 
   reconcileBookings(studentId, conn, nowMs);
@@ -339,6 +340,9 @@ function startClassSession(bookingId, conn = getDb(), nowMs = Date.now()) {
   if (fresh.lesson_plan_json) {
     try { lessonPlan = JSON.parse(fresh.lesson_plan_json); } catch (_) { lessonPlan = null; }
   }
+  if (!lessonPlan && fresh.subject === 'math') {
+    lessonPlan = require('./subjects').math.buildLessonPlan(stu, fresh.duration_min, conn, { settings: getAllSettings(conn), seedKey: fresh.id });
+  }
   if (!lessonPlan) {
     let readyVideos = [];
     try { readyVideos = require('./video-lessons').listVideoLessons(conn).filter((v) => v.status === 'ready' && v.hasFile); } catch (_) {}
@@ -447,6 +451,7 @@ function getMonthlyQuotaReport(familyId = null, conn = getDb(), nowMs = Date.now
 }
 
 module.exports = {
+  notifyTelegram,
   reconcileBookings,
   createBooking,
   updateBookingTeacher,

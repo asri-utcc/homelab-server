@@ -348,7 +348,7 @@ test('12. Admin Teaching Knobs, Starter Lv0 Lesson Plan & Anti-Cascade Guards', 
   const stu = conn.prepare('SELECT * FROM students LIMIT 1').get();
 
   const cfg = aiEngine.resolveEngineConfig(stu.id, stu.family_id, conn);
-  assert.strictEqual(cfg.curriculumDifficultyPreset, 'starter');
+  assert.strictEqual(cfg.curriculumDifficultyPreset, 'age');
   assert.strictEqual(cfg.teacherThaiRatioPct, 15);
   assert.strictEqual(cfg.warmupTalkStyle, 'extended');
   assert.strictEqual(cfg.victoryScreenSec, 8);
@@ -357,6 +357,7 @@ test('12. Admin Teaching Knobs, Starter Lv0 Lesson Plan & Anti-Cascade Guards', 
   // Starter Lv.0 daily plan (even after placement) must ONLY pick beginner-friendly visual games
   const allowedStarter = new Set(['safari-ispy', 'feed-bobo', 'balloon-pop', 'magic-room', 'memory-flip', 'simon-says-tpr', 'sing-along', 'video-theater',
     'odd-one-out', 'kims-memory-tray', 'category-sorter']);
+  dbMod.updateSettings({ curriculumDifficultyPreset: 'starter' }, conn);
   // Plans are random — sample several so a rare pick can't slip through
   for (let i = 0; i < 20; i += 1) {
     const plan = games.buildDailyLessonPlan({ ...stu, placement_done: 1, level: 0 }, 15, conn);

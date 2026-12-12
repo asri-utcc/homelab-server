@@ -17,11 +17,10 @@ function resolveCurriculumLevel(student, conn = null) {
   const rawLv = Number.isFinite(Number(student && student.level)) ? Math.max(0, Math.min(6, Number(student.level))) : 1;
   if (!conn) return rawLv;
   try {
-    const s = getAllSettings(conn);
-    if (s.curriculumDifficultyPreset === 'starter') return 0;
-    if (s.curriculumDifficultyPreset === 'beginner') return Math.min(1, rawLv);
-  } catch (_) {}
-  return rawLv;
+    return require('./subjects').resolveEnglishLevel(student, conn);
+  } catch (_) {
+    return rawLv;
+  }
 }
 
 /**

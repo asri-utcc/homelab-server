@@ -180,6 +180,19 @@ window.BrightSpeakApp = (function () {
    * Reusable Interactive Monthly Booking Calendar + Attendance & Gap Insights!
    * Click any date -> picks that date -> tap time slot chip -> instant booking!
    */
+  // Subjects a child can book. English comes first; math follows (taught in Thai by default).
+  const SUBJECT_CHOICES = [
+    { id: 'english', emoji: '🗣️', label: 'English' },
+    { id: 'math', emoji: '🔢', label: 'คณิตศาสตร์' }
+  ];
+  function subjectLabel(id) {
+    return id === 'math' ? 'คณิตศาสตร์' : 'ภาษาอังกฤษ';
+  }
+  function subjectChipHtml(b) {
+    const isMath = b && b.subject === 'math';
+    return `<span class="subject-chip ${isMath ? 'math' : 'english'}">${isMath ? '🔢 คณิต' : '🗣️ English'}</span>`;
+  }
+
   function renderBookingCalendar({ rootId, studentId, studentLabel = '', bookings = [], isParent = false, onChanged = () => {}, onEnterClass = null }) {
     const root = document.getElementById(rootId);
     if (!root) return;
@@ -194,7 +207,8 @@ window.BrightSpeakApp = (function () {
         selectedDate: todayKey,
         selectedTime: '17:30',
         selectedDuration: 15,
-        selectedTeacherId: ''
+        selectedTeacherId: '',
+        selectedSubject: 'english'
       };
     }
     const st = calendarStates[rootId];
@@ -347,7 +361,7 @@ window.BrightSpeakApp = (function () {
                 ${selBookings.map((b) => `
                   <div class="cal-existing-item ${b.status}">
                     <div>
-                      <b>🕒 ${fmtBkkTime(b.scheduledStartIso)}</b> (${b.actualDurationSec ? fmtDurShort(b.actualDurationSec) : `${b.durationMin} นาที`})
+                      <b>🕒 ${fmtBkkTime(b.scheduledStartIso)}</b> ${subjectChipHtml(b)} (${b.actualDurationSec ? fmtDurShort(b.actualDurationSec) : `${b.durationMin} นาที`})
                       <div class="muted text-xs">👩‍🏫 ${b.teacherName}${b.starsEarned ? ` · ⭐${b.starsEarned}` : ''}</div>
                     </div>
                     <div class="row gap-xs center">
@@ -363,7 +377,11 @@ window.BrightSpeakApp = (function () {
 
             ${(!isSelPast || isParent) ? `
               <div class="cal-book-box">
-                <div class="cal-subhead">⏰ เลือกเวลาเรียน (แตะปุ่มเวลาได้เลย):</div>
+                <div class="cal-subhead">📚 วิชาที่จะเรียน:</div>
+                <div class="cal-subject-seg">
+                  ${SUBJECT_CHOICES.map((sj) => `<button type="button" class="cal-subject-btn ${st.selectedSubject === sj.id ? 'active' : ''}" data-cal-subject="${sj.id}">${sj.emoji} ${sj.label}</button>`).join('')}
+                </div>
+                <div class="cal-subhead mt-xs">⏰ เลือกเวลาเรียน (แตะปุ่มเวลาได้เลย):</div>
                 <div class="cal-slot-grid">
                   ${QUICK_SLOTS.map((tm) => `<button type="button" class="cal-slot-btn ${st.selectedTime === tm ? 'active' : ''}" data-cal-slot="${tm}">${tm}</button>`).join('')}
                 </div>
@@ -434,6 +452,12 @@ window.BrightSpeakApp = (function () {
         }
       };
     }
+    root.querySelectorAll('[data-cal-subject]').forEach((btn) => {
+      btn.onclick = () => {
+        st.selectedSubject = btn.dataset.calSubject;
+        root.querySelectorAll('[data-cal-subject]').forEach((x) => x.classList.toggle('active', x === btn));
+      };
+    });
     const durSel = root.querySelector('[data-cal-dur]');
     if (durSel) durSel.onchange = () => { st.selectedDuration = Number(durSel.value) || 15; };
     const tSel = root.querySelector('[data-cal-teacher]');
@@ -447,10 +471,11 @@ window.BrightSpeakApp = (function () {
             studentId: isParent ? studentId : undefined,
             scheduledStartIso: iso,
             durationMin: st.selectedDuration || 15,
-            teacherId: st.selectedTeacherId || null
+            teacherId: st.selectedTeacherId || null,
+            subject: st.selectedSubject || 'english'
           })
         });
-        toast(`✅ จองคลาสวันที่ ${selParts[2]} เรียบร้อยแล้วค่ะ!`);
+        toast(`✅ จองคลาส${subjectLabel(st.selectedSubject)}วันที่ ${selParts[2]} เรียบร้อยแล้วค่ะ!`);
         await onChanged();
       } catch (e) {
         toast(`❌ ${e.message}`);
@@ -673,9 +698,16 @@ window.BrightSpeakApp = (function () {
     const stu = session.student;
     document.getElementById('stu-stars').textContent = String(stu.totalStars);
     document.getElementById('stu-streak').textContent = String(stu.streakDays);
-    document.getElementById('stu-level').textContent = String(stu.level);
+    const subj = stu.subjects || null;
+    document.getElementById('stu-level').textContent = subj ? subj.english.code : String(stu.level);
+    const mathPill = document.getElementById('stu-math-level');
+    if (mathPill) {
+      mathPill.textContent = subj ? subj.math.code : '';
+      mathPill.parentElement.classList.toggle('hidden', !subj);
+      if (subj) mathPill.parentElement.title = `คณิตศาสตร์ระดับ ${subj.math.grade}: ${subj.math.topics}`;
+    }
     document.getElementById('stu-avatar').textContent = stu.avatarEmoji;
-    document.getElementById('stu-welcome').textContent = `Hi ${stu.nickname}! Ready for VIP English?`;
+    document.getElementById('stu-welcome').textContent = `Hi ${stu.nickname}! Ready to learn today?`;
     document.getElementById('stu-plan-label').textContent = (session.family && session.family.plan_label) || 'VIP 1-on-1 Academy Pass';
     document.getElementById('stu-placement-note').textContent = stu.placementDone
       ? `Last class: ${stu.lastLessonSummary || 'Great progress! Keep shining!'}`
@@ -700,27 +732,40 @@ window.BrightSpeakApp = (function () {
     const activeBk = bookings.find((b) => b.status === 'booked' || b.status === 'in_progress');
     const nextBox = document.getElementById('next-class-content');
     if (!activeBk) {
+      // English first, then math: once today's English class is done, math becomes the main button.
+      const todayKeyL = fmtBkkDateKey(Date.now());
+      const doneToday = (sj) => bookings.some((b) => b.status === 'completed' && (b.subject || 'english') === sj
+        && fmtBkkDateKey(b.startedAt || b.scheduledStartIso) === todayKeyL);
+      const enDone = doneToday('english');
+      const mathDone = doneToday('math');
+      const mathNext = enDone && !mathDone;
+      const tip = mathNext
+        ? '🎉 เรียนภาษาอังกฤษวันนี้เสร็จแล้ว! ต่อด้วยคณิตศาสตร์กันเลยไหม?'
+        : enDone && mathDone
+          ? '🌟 วันนี้เรียนครบทั้ง 2 วิชาแล้ว เก่งมาก! จะเรียนเพิ่มก็ได้นะ'
+          : 'ยังไม่ได้จองเวลาเรียนถัดไป — แนะนำให้เรียนภาษาอังกฤษก่อน แล้วต่อด้วยคณิตศาสตร์ค่ะ';
       nextBox.innerHTML = `
         <div class="stack gap-sm mt-sm">
-          <div class="muted text-sm">ยังไม่ได้จองเวลาเรียนถัดไป — แตะเลือกวันที่และเวลาบนปฏิทินด้านล่าง หรือเริ่มเรียนทันทีได้เลยค่ะ</div>
-          <div>
-            <button type="button" id="btn-hero-book-now" class="btn btn-gold">⚡ จองเรียนตอนนี้เลย (เข้าห้องทันที)</button>
+          <div class="muted text-sm">${tip}</div>
+          <div class="row gap-sm" style="flex-wrap:wrap">
+            <button type="button" class="btn ${mathNext ? 'btn-secondary' : 'btn-gold'}" data-hero-book-now="english">🗣️ เรียนภาษาอังกฤษตอนนี้เลย</button>
+            <button type="button" class="btn ${mathNext ? 'btn-gold' : 'btn-secondary'}" data-hero-book-now="math">🔢 เรียนคณิตศาสตร์ตอนนี้เลย</button>
           </div>
         </div>
       `;
-      const heroNow = document.getElementById('btn-hero-book-now');
-      if (heroNow) {
+      nextBox.querySelectorAll('[data-hero-book-now]').forEach((heroNow) => {
         heroNow.onclick = async () => {
+          const subject = heroNow.dataset.heroBookNow;
           try {
             await api('/api/bookings', {
               method: 'POST',
-              body: JSON.stringify({ scheduledStartIso: new Date(Date.now() + 90 * 1000).toISOString(), durationMin: 15 })
+              body: JSON.stringify({ scheduledStartIso: new Date(Date.now() + 90 * 1000).toISOString(), durationMin: 15, subject })
             });
-            toast('✅ จองคลาสตอนนี้เรียบร้อย! กดเข้าห้องเรียนสดได้เลยค่ะ');
+            toast(`✅ จองคลาส${subjectLabel(subject)}ตอนนี้เรียบร้อย! กดเข้าห้องเรียนสดได้เลยค่ะ`);
             loadStudentLobby();
           } catch (e) { toast(`❌ ${e.message}`); }
         };
-      }
+      });
     } else {
       const deadlineTxt = activeBk.entryDeadlineIso
         ? `⏰ เข้าเรียนได้ถึง ${new Date(activeBk.entryDeadlineIso).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok' })} (รอไม่เกิน ${activeBk.graceMin || 30} นาทีหลังเวลาจอง)`
@@ -728,7 +773,7 @@ window.BrightSpeakApp = (function () {
       nextBox.innerHTML = `
         <div class="row between center mt-sm gap-sm">
           <div>
-            <div style="font-size:1.15rem;font-weight:700">🗓️ ${fmtBkk(activeBk.scheduledStartIso)} (${activeBk.durationMin} นาที)</div>
+            <div style="font-size:1.15rem;font-weight:700">${subjectChipHtml(activeBk)} 🗓️ ${fmtBkk(activeBk.scheduledStartIso)} (${activeBk.durationMin} นาที)</div>
             <div class="muted text-sm">👩‍🏫 ${activeBk.teacherName} ${activeBk.outfitLabel ? `· 👔 ${activeBk.outfitLabel}` : ''} ${activeBk.sceneName ? `· ${activeBk.sceneEmoji} ${activeBk.sceneName}` : ''}</div>
             <div class="muted text-sm">${deadlineTxt}</div>
             <div class="text-sm mt-xs" style="color:${activeBk.canJoin ? '#059669' : '#b45309'};font-weight:600">${activeBk.joinMessage}</div>
@@ -794,7 +839,7 @@ window.BrightSpeakApp = (function () {
       const tokLbl = b.apiTotalTokens > 0 ? ` · 🪙 ${fmtTokCompact(b.apiTotalTokens)} tok` : '';
       div.innerHTML = `
         <div style="min-width:0;flex:1">
-          <b>${fmtBkk(b.startedAt || b.scheduledStartIso)}</b> · ${durLbl}
+          <b>${fmtBkk(b.startedAt || b.scheduledStartIso)}</b> ${subjectChipHtml(b)} · ${durLbl}
           <div class="muted text-sm">👩‍🏫 ${b.teacherName}${b.starsEarned ? ` · ⭐${b.starsEarned}` : ''}${tokLbl}</div>
           ${b.summary ? `<div class="muted text-xs mt-xs" style="line-height:1.3">${esc(b.summary)}</div>` : ''}
         </div>
@@ -1033,27 +1078,47 @@ window.BrightSpeakApp = (function () {
     // Students list (with 1-click Level selector Lv.0 Starter .. Lv.6!)
     const sList = document.getElementById('portal-students-list');
     sList.innerHTML = students.length ? '' : '<p class="muted">ยังไม่มีโปรไฟล์น้อง — เพิ่มได้ทางด้านขวาเลยค่ะ</p>';
+    // English levels follow Cambridge YLE; math levels follow the Thai core curriculum (อนุบาล 1 – ป.6)
     const lvNames = {
-      0: '🌱 Lv.0 Starter (เริ่มจากศูนย์)',
-      1: '📘 Lv.1 Beginner',
-      2: '📗 Lv.2 Elementary',
-      3: '📙 Lv.3 Pre-Int',
-      4: '📕 Lv.4 Intermediate',
-      5: '🚀 Lv.5 Advanced',
-      6: '👑 Lv.6 Master'
+      0: '🌱 Pre-Starters (คำแรก · อนุบาล)',
+      1: '📘 Starters A (ป.1)',
+      2: '📗 Starters B (ป.2–3)',
+      3: '📙 Movers (ป.4–5)',
+      4: '📕 Flyers (ป.6)',
+      5: '🚀 Key (ม.1–2)',
+      6: '👑 Preliminary (ม.3)'
+    };
+    const mathLvNames = {
+      0: 'M0 อนุบาล 1', 1: 'M1 อนุบาล 2', 2: 'M2 อนุบาล 3', 3: 'M3 ป.1', 4: 'M4 ป.2',
+      5: 'M5 ป.3', 6: 'M6 ป.4', 7: 'M7 ป.5', 8: 'M8 ป.6'
     };
     students.forEach((s) => {
       const div = document.createElement('div');
       div.className = 'booking-item';
+      const sj = s.subjects || null;
+      const enLv = sj ? sj.english.level : Number(s.level);
+      const mLv = sj ? sj.math.level : 0;
+      const presetNote = !sj ? ''
+        : sj.english.preset === 'starter' ? ' · ⚠️ ตั้งค่าทั้งระบบเป็น Starter: ทุกคนเรียนอังกฤษ Lv.0'
+          : sj.english.preset === 'age' ? ` · ตามอายุ${sj.english.adjust ? ` (${sj.english.adjust > 0 ? '+' : ''}${sj.english.adjust})` : ''}` : '';
       div.innerHTML = `
-        <div>
+        <div style="min-width:0;flex:1">
           <b>${esc(s.avatarEmoji)} ${esc(s.nickname)}</b> (${esc(s.name)}, ${s.age} ขวบ)
           <div class="muted text-sm">⭐${s.totalStars} · เป้า ${s.monthlyTargetClasses} คาบ/เดือน · จำคำได้ ${s.masteredWords.length} คำ</div>
+          ${sj ? `<div class="muted text-xs">🗣️ ${esc(sj.english.code)} (${esc(sj.english.cefr)})${esc(presetNote)} · 🔢 ${esc(sj.math.code)} ${esc(sj.math.grade)}${sj.math.effectiveLevel !== sj.math.level ? ` → สอนจริง M${sj.math.effectiveLevel}` : ''}</div>` : ''}
         </div>
         <div class="row gap-xs center" style="flex-wrap:wrap">
-          <select class="inp inp-sm" style="width:auto" data-stu-level="${s.id}" title="ปรับระดับความยากของน้อง">
-            ${[0, 1, 2, 3, 4, 5, 6].map((lv) => `<option value="${lv}" ${Number(s.level) === lv ? 'selected' : ''}>${lvNames[lv]}</option>`).join('')}
-          </select>
+          <label class="text-xs muted">🗣️
+            <select class="inp inp-sm" style="width:auto" data-stu-level="${s.id}" title="ระดับภาษาอังกฤษ (Cambridge YLE)">
+              ${[0, 1, 2, 3, 4, 5, 6].map((lv) => `<option value="${lv}" ${enLv === lv ? 'selected' : ''}>${lvNames[lv]}</option>`).join('')}
+            </select>
+          </label>
+          <label class="text-xs muted">🔢
+            <select class="inp inp-sm" style="width:auto" data-stu-math-level="${s.id}" title="ระดับคณิตศาสตร์ (หลักสูตรแกนกลาง)">
+              ${[0, 1, 2, 3, 4, 5, 6, 7, 8].map((lv) => `<option value="${lv}" ${mLv === lv ? 'selected' : ''}>${mathLvNames[lv]}</option>`).join('')}
+            </select>
+          </label>
+          <button class="btn btn-secondary btn-sm" data-math-report="${s.id}">📊 ทักษะคณิต</button>
           <button class="btn btn-secondary btn-sm" data-view-mem="${s.id}">🧠 ความจำครู</button>
           <button class="btn btn-danger btn-sm" data-del-stu="${s.id}">ลบ</button>
         </div>
@@ -1065,8 +1130,43 @@ window.BrightSpeakApp = (function () {
       sel.onchange = async () => {
         const newLv = Number(sel.value);
         try {
-          await api(`/api/students/${sel.dataset.stuLevel}`, { method: 'PATCH', body: JSON.stringify({ level: newLv }) });
-          toast(`✅ ปรับระดับน้องเป็น ${lvNames[newLv]} เรียบร้อย!`);
+          await api(`/api/students/${sel.dataset.stuLevel}`, { method: 'PATCH', body: JSON.stringify({ englishLevel: newLv }) });
+          toast(`✅ ปรับระดับภาษาอังกฤษเป็น ${lvNames[newLv]} เรียบร้อย!`);
+          refreshPortalData();
+        } catch (err) { toast(`❌ ${err.message}`); }
+      };
+    });
+    sList.querySelectorAll('[data-stu-math-level]').forEach((sel) => {
+      sel.onchange = async () => {
+        const newLv = Number(sel.value);
+        try {
+          await api(`/api/students/${sel.dataset.stuMathLevel}`, { method: 'PATCH', body: JSON.stringify({ mathLevel: newLv }) });
+          toast(`✅ ปรับระดับคณิตศาสตร์เป็น ${mathLvNames[newLv]} เรียบร้อย!`);
+          refreshPortalData();
+        } catch (err) { toast(`❌ ${err.message}`); }
+      };
+    });
+    sList.querySelectorAll('[data-math-report]').forEach((b) => {
+      b.onclick = async () => {
+        try {
+          const r = await api(`/api/students/${b.dataset.mathReport}/math-skills`);
+          const stuR = students.find((x) => x.id === b.dataset.mathReport);
+          const rep = r.report;
+          document.getElementById('teacher-memory-panel').classList.remove('hidden');
+          document.getElementById('mem-panel-title').textContent = `📊 ทักษะคณิตศาสตร์ของน้อง ${stuR ? stuR.nickname : ''} · ระดับ ${rep.levelCode}`;
+          const show = rep.skills.filter((sk) => sk.level >= rep.level - 1 && sk.level <= rep.level + 1);
+          const lvTitle = (lv) => { const L = (r.levels || []).find((x) => x.level === lv); return L ? `${L.code} · ${L.grade}` : `M${lv}`; };
+          const groups = [...new Set(show.map((sk) => sk.level))];
+          document.getElementById('mem-cards-grid').innerHTML = groups.map((lv) => `
+            <div class="t-card">
+              <b>${esc(lvTitle(lv))}${lv === rep.level ? ' (ระดับปัจจุบัน)' : ''}</b>
+              ${show.filter((sk) => sk.level === lv).map((sk) => {
+                const pct = sk.mastery === null ? null : Math.round(sk.mastery * 100);
+                const icon = pct === null ? '⚪' : pct >= 75 ? '🟢' : pct >= 40 ? '🟡' : '🔴';
+                return `<div class="text-sm" title="${esc(sk.std)}">${icon} ${esc(sk.title)} <span class="muted">${pct === null ? 'ยังไม่เคยฝึก' : `${pct}% · ${sk.attempts} ครั้ง`}</span></div>`;
+              }).join('')}
+            </div>
+          `).join('');
         } catch (err) { toast(`❌ ${err.message}`); }
       };
     });
@@ -1106,7 +1206,7 @@ window.BrightSpeakApp = (function () {
       const durTxt = b.actualDurationSec ? fmtDurShort(b.actualDurationSec) : `${b.durationMin}m`;
       div.innerHTML = `
         <div style="min-width:0;flex:1">
-          <b>${esc(b.studentEmoji)} ${esc(b.studentNickname)}</b> · ${fmtBkk(b.startedAt || b.scheduledStartIso)} (${durTxt})
+          <b>${esc(b.studentEmoji)} ${esc(b.studentNickname)}</b> ${subjectChipHtml(b)} · ${fmtBkk(b.startedAt || b.scheduledStartIso)} (${durTxt})
           <div class="muted text-sm">👩‍🏫 ${b.teacherName}${b.outfitLabel ? ` · 👔 ${b.outfitLabel}` : ''}${b.starsEarned ? ` · ⭐${b.starsEarned}` : ''}</div>
           ${b.summary ? `<div class="muted text-xs mt-xs">${esc(b.summary)}</div>` : ''}
         </div>
@@ -1283,7 +1383,12 @@ window.BrightSpeakApp = (function () {
     document.getElementById('adm-grace-min').value = s.punctualityGraceMin;
     document.getElementById('adm-budget-cap').value = s.monthlyBudgetCapThb;
     document.getElementById('adm-monthly-target').value = s.defaultMonthlyTarget;
-    document.getElementById('adm-curriculum-preset').value = s.curriculumDifficultyPreset || 'starter';
+    document.getElementById('adm-curriculum-preset').value = s.curriculumDifficultyPreset || 'age';
+    document.getElementById('adm-math-lang').value = s.mathInstructionLang || 'th';
+    document.getElementById('adm-math-offset').value = String(Math.max(-1, Math.min(1, Number(s.mathLevelOffset) || 0)));
+    document.getElementById('adm-math-per-game').value = String(Number(s.mathProblemsPerGame) || 0);
+    document.getElementById('adm-math-thai-numerals').checked = s.mathShowThaiNumerals !== false;
+    document.getElementById('adm-math-auto-level').checked = s.mathAutoLevel !== false;
     document.getElementById('adm-thai-ratio').value = String(s.teacherThaiRatioPct ?? 15);
     document.getElementById('adm-warmup-style').value = s.warmupTalkStyle || 'extended';
     document.getElementById('adm-victory-sec').value = String(s.victoryScreenSec ?? 8);
@@ -1430,6 +1535,11 @@ window.BrightSpeakApp = (function () {
         monthlyBudgetCapThb: Number(document.getElementById('adm-budget-cap').value),
         defaultMonthlyTarget: Number(document.getElementById('adm-monthly-target').value),
         curriculumDifficultyPreset: document.getElementById('adm-curriculum-preset').value,
+        mathInstructionLang: document.getElementById('adm-math-lang').value,
+        mathLevelOffset: Number(document.getElementById('adm-math-offset').value) || 0,
+        mathProblemsPerGame: Number(document.getElementById('adm-math-per-game').value) || 0,
+        mathShowThaiNumerals: document.getElementById('adm-math-thai-numerals').checked,
+        mathAutoLevel: document.getElementById('adm-math-auto-level').checked,
         teacherThaiRatioPct: Number(document.getElementById('adm-thai-ratio').value),
         warmupTalkStyle: document.getElementById('adm-warmup-style').value,
         victoryScreenSec: Number(document.getElementById('adm-victory-sec').value),

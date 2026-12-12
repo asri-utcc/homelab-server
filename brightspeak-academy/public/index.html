@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=14" />
+  <link rel="stylesheet" href="styles.css?v=15" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -128,7 +128,8 @@
         <div class="row center gap-sm">
           <div class="stat-pill">⭐ <b id="stu-stars">0</b></div>
           <div class="stat-pill">🔥 <b id="stu-streak">0</b>d</div>
-          <div class="stat-pill">🎓 Lv.<b id="stu-level">1</b></div>
+          <div class="stat-pill" title="ระดับภาษาอังกฤษ (Cambridge YLE)">🗣️ <b id="stu-level">1</b></div>
+          <div class="stat-pill hidden">🔢 <b id="stu-math-level">M0</b></div>
           <button id="btn-stu-logout" class="btn btn-ghost btn-sm">ออกจากระบบ</button>
         </div>
       </header>
@@ -603,6 +604,7 @@
                   <div class="grid-2 gap-sm mt-xs">
                     <label class="lbl">ระดับเนื้อหาและคำศัพท์ (Curriculum Level)
                       <select id="adm-curriculum-preset" class="inp">
+                        <option value="age">🎂 ตามอายุ (Cambridge YLE ↔ หลักสูตรแกนกลาง) + ปรับรายคน ±2</option>
                         <option value="starter">🌱 Starter Lv.0 — เริ่มต้นจากศูนย์ (ศัพท์ง่ายสุดสำหรับเด็กไทย)</option>
                         <option value="beginner">📘 Beginner Lv.1 — พื้นฐานทั่วไป</option>
                         <option value="auto">🎯 อัตโนมัติตามเลเวลของน้องแต่ละคน (Lv.0–6)</option>
@@ -642,6 +644,46 @@
                     <label class="switch-row">
                       <input id="adm-auto-level-up" type="checkbox" />
                       <span>📈 เลื่อนระดับความยากของน้องอัตโนมัติ (ปิดไว้หากผู้ปกครองต้องการปรับระดับเอง)</span>
+                    </label>
+                  </div>
+                </div>
+
+                <div class="admin-section-box">
+                  <div class="admin-section-title">🔢 วิชาคณิตศาสตร์ (หลักสูตรแกนกลาง สสวท. ปฐมวัย–ป.6)</div>
+                  <div class="grid-2 gap-sm mt-xs">
+                    <label class="lbl">ภาษาที่คุณครูใช้สอนคณิต
+                      <select id="adm-math-lang" class="inp">
+                        <option value="th">🇹🇭 ภาษาไทยล้วน (แนะนำ)</option>
+                        <option value="bilingual">🤝 ไทย + ศัพท์คณิตภาษาอังกฤษ (plus, minus, equals)</option>
+                        <option value="en">🇬🇧 ภาษาอังกฤษ (โปรแกรม EP / Bilingual)</option>
+                      </select>
+                    </label>
+                    <label class="lbl">ปรับความยากคณิตทั้งระบบ
+                      <select id="adm-math-offset" class="inp">
+                        <option value="-1">⬇️ ง่ายลง 1 ระดับ</option>
+                        <option value="0">✅ ตามระดับของน้อง (แนะนำ)</option>
+                        <option value="1">⬆️ ยากขึ้น 1 ระดับ</option>
+                      </select>
+                    </label>
+                    <label class="lbl">จำนวนโจทย์ต่อ 1 เกม
+                      <select id="adm-math-per-game" class="inp">
+                        <option value="0">🎯 อัตโนมัติ (4 ข้อ อนุบาล · 5 ข้อ ประถม)</option>
+                        <option value="3">3 ข้อ</option>
+                        <option value="4">4 ข้อ</option>
+                        <option value="5">5 ข้อ</option>
+                        <option value="6">6 ข้อ</option>
+                        <option value="8">8 ข้อ</option>
+                      </select>
+                    </label>
+                  </div>
+                  <div class="stack gap-xs mt-xs">
+                    <label class="switch-row">
+                      <input id="adm-math-thai-numerals" type="checkbox" checked />
+                      <span>๑๒๓ แสดงเลขไทยใต้เลขอารบิก (ระดับอนุบาล–ป.2)</span>
+                    </label>
+                    <label class="switch-row">
+                      <input id="adm-math-auto-level" type="checkbox" checked />
+                      <span>📈 เลื่อนระดับคณิตอัตโนมัติจากผลรายทักษะ (ขึ้นเมื่อเชี่ยวชาญ 70% ของทักษะในระดับ · ลงเมื่อถูกน้อยกว่า 40% สองคาบติด)</span>
                     </label>
                   </div>
                 </div>
@@ -745,10 +787,12 @@
   <div id="toast-root" class="toast-root"></div>
   <div id="confetti-root" class="confetti-root"></div>
 
-  <script src="avatar-rig.js?v=14"></script>
-  <script src="live-engine.js?v=14"></script>
-  <script src="games-ui.js?v=14"></script>
-  <script src="classroom.js?v=14"></script>
-  <script src="app.js?v=14"></script>
+  <script src="avatar-rig.js?v=15"></script>
+  <script src="live-engine.js?v=15"></script>
+  <script src="math-speech.js?v=15"></script>
+  <script src="math-visuals.js?v=15"></script>
+  <script src="games-ui.js?v=15"></script>
+  <script src="classroom.js?v=15"></script>
+  <script src="app.js?v=15"></script>
 </body>
 </html>

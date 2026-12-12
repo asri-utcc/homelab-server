@@ -14,6 +14,8 @@ const memory = require('./lib/memory');
 const bookingMod = require('./lib/booking');
 const momentsMod = require('./lib/moments');
 const aiEngine = require('./lib/ai-engine');
+const subjectsMod = require('./lib/subjects');
+const mathPrompt = require('./lib/subjects/math/prompt');
 
 const PUBLIC_DIR = path.join(env.APP_DIR, 'public');
 const MAX_JSON_BODY = 12 * 1024 * 1024;   // 12 MB (for camera snapshots or base64 uploads)
@@ -172,6 +174,7 @@ function sanitizeStudent(s) {
     weakWords,
     lastLessonSummary: s.last_lesson_summary || '',
     appearanceNotes: s.appearance_notes || '',
+    subjects: (() => { try { return subjectsMod.describeStudentSubjects(s, dbMod.getDb()); } catch (_) { return null; } })(),
     createdAt: s.created_at
   };
 }
@@ -233,6 +236,9 @@ function enrichBooking(b, conn, costMap = null) {
     sceneName: scene ? scene.name : null,
     sceneEmoji: scene ? scene.emoji : null,
     status: b.status,
+    subject: subjectsMod.normalizeSubject(b.subject),
+    subjectLabel: subjectsMod.SUBJECTS[subjectsMod.normalizeSubject(b.subject)].label.th,
+    subjectEmoji: subjectsMod.SUBJECTS[subjectsMod.normalizeSubject(b.subject)].emoji,
     isAutoScheduled: Boolean(b.is_auto_scheduled),
     parentOverrideUnlocked: Boolean(b.parent_override_unlocked),
     starsEarned: b.stars_earned,
@@ -549,6 +555,12 @@ function createServer(conn = dbMod.openDb()) {
             vals.push(normalize[k](body[k]));
           }
         }
+        if (body.englishLevel !== undefined && body.englishLevel !== null) {
+          subjectsMod.setEnglishLevel(stu, clampInt(body.englishLevel, 0, 6, 0), conn);
+        }
+        if (body.mathLevel !== undefined && body.mathLevel !== null) {
+          subjectsMod.math.setLevel(stu, clampInt(body.mathLevel, 0, 8, 0), conn, 'manual');
+        }
         if (body.engineOverride !== undefined && sess.role === 'superadmin') {
           fields.push('engine_override_json = ?');
           vals.push(body.engineOverride ? JSON.stringify(body.engineOverride) : null);
@@ -566,6 +578,24 @@ function createServer(conn = dbMod.openDb()) {
         assertParentAccess(sess, stu.family_id);
         conn.prepare('DELETE FROM students WHERE id = ?').run(stu.id);
         return sendJson(res, 200, { ok: true });
+      }
+
+      const stuMathMatch = /^\/api\/students\/([^/]+)\/math-skills$/.exec(p);
+      if (stuMathMatch && method === 'GET') {
+        const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(stuMathMatch[1]);
+        assertStudentAccess(sess, stu);
+        return sendJson(res, 200, { ok: true, report: subjectsMod.math.getSkillReport(stu, conn), levels: subjectsMod.math.LEVELS });
+      }
+
+      if (p === '/api/curriculum' && method === 'GET') {
+        if (!sess) return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
+        const { getCurriculumAudit } = require('./lib/object-bank');
+        return sendJson(res, 200, {
+          ok: true,
+          subjects: subjectsMod.listSubjects(),
+          english: getCurriculumAudit(),
+          math: { levels: subjectsMod.math.LEVELS, skills: subjectsMod.math.SKILLS.map((sk) => ({ id: sk.id, level: sk.level, strand: sk.strand, title: sk.title, std: sk.std, game: sk.game })) }
+        });
       }
 
       const stuMemMatch = /^\/api\/students\/([^/]+)\/memories$/.exec(p);
@@ -636,7 +666,8 @@ function createServer(conn = dbMod.openDb()) {
           scheduledStartIso: body.scheduledStartIso,
           durationMin: body.durationMin || 15,
           teacherId: body.teacherId || null,
-          actorRole: sess.role
+          actorRole: sess.role,
+          subject: body.subject
         }, conn);
         return sendJson(res, 201, { ok: true, booking: enrichBooking(bk, conn) });
       }
@@ -740,7 +771,7 @@ function createServer(conn = dbMod.openDb()) {
           scene,
           relationship: ctx.relationship,
           lessonPlan,
-          gameDefinitions: GAME_MODES,
+          gameDefinitions: GAME_MODES.concat(subjectsMod.math.MATH_GAME_MODES),
           songs: SONGS,
           videoLessons: videoLessonsMod.listVideoLessons(conn).filter((v) => v.status === 'ready' && v.hasFile),
           objectStats: getStudentObjectStats(stu.id, conn),
@@ -760,6 +791,21 @@ function createServer(conn = dbMod.openDb()) {
         assertStudentAccess(sess, stu);
         const body = await readJson(req);
         const gameId = String(body.gameId || 'safari-ispy');
+        if (subjectsMod.math.MATH_GAME_IDS.has(gameId)) {
+          // Fresh problems for this math board at the child's current math level
+          const settings = dbMod.getAllSettings(conn);
+          const lvl = subjectsMod.math.effectiveLevel(subjectsMod.math.getProgress(stu, conn), settings);
+          const skills = subjectsMod.math.SKILLS.filter((sk) => sk.game === gameId);
+          const near = skills.filter((sk) => sk.level <= lvl).sort((a, b2) => b2.level - a.level);
+          const useLevel = near.length ? near[0].level : (skills[0] ? skills[0].level : lvl);
+          const r = subjectsMod.math.makeRng(Date.now() >>> 0);
+          const problems = subjectsMod.math.generateProblems(skills.filter((sk) => sk.level === useLevel).map((sk) => sk.id), 5, r, new Set());
+          const info = subjectsMod.math.levelInfo(useLevel);
+          return sendJson(res, 200, {
+            ok: true, gameId,
+            payload: { subject: 'math', level: useLevel, levelCode: info.code, lang: subjectsMod.math.instructionLang(settings), showThaiNumerals: settings.mathShowThaiNumerals !== false && useLevel <= 4, problems }
+          });
+        }
         const extra = {};
         if (gameId === 'sing-along' && body.songId) extra.song = getSong(body.songId);
         if (gameId === 'sing-along' && body.phase) extra.phase = body.phase;
@@ -919,8 +965,13 @@ function createServer(conn = dbMod.openDb()) {
         const ctx = memory.getTeacherStudentContext(stu.id, b.teacher_id || 'maya', conn);
         let lessonPlan = null;
         try { lessonPlan = b.lesson_plan_json ? JSON.parse(b.lesson_plan_json) : null; } catch (_) {}
-        if (!lessonPlan) lessonPlan = require('./lib/games').buildDailyLessonPlan(stu, b.duration_min, conn);
         const allSettings = dbMod.getAllSettings(conn);
+        const isMathClass = b.subject === 'math';
+        if (!lessonPlan) {
+          lessonPlan = isMathClass
+            ? subjectsMod.math.buildLessonPlan(stu, b.duration_min, conn, { settings: allSettings, seedKey: b.id })
+            : require('./lib/games').buildDailyLessonPlan(stu, b.duration_min, conn);
+        }
         const rawPrompt = memory.buildClassroomSystemPrompt(ctx, b, lessonPlan, allSettings);
         const thaiPct = Number.isFinite(Number(allSettings.teacherThaiRatioPct)) ? Number(allSettings.teacherThaiRatioPct) : 15;
         const victorySec = Number.isFinite(Number(allSettings.victoryScreenSec)) ? Number(allSettings.victoryScreenSec) : 8;
@@ -933,10 +984,12 @@ function createServer(conn = dbMod.openDb()) {
           ? `When a game completes ([GAME_COMPLETE]), cheer warmly and let the Trophy & Stats Victory Screen display for ${victorySec} seconds — DO NOT immediately call board_next_step() or rush past the celebration!`
           : 'When a game completes ([GAME_COMPLETE]), cheer warmly for their Trophy & Stats first, then call board_next_step() once!';
         // Strip HTTP JSON instruction so Live Voice speaks purely naturally!
-        const liveSystemPrompt = rawPrompt.replace(/RESPONSE FORMAT[\s\S]*$/m, '').trim() +
+        const liveSystemPrompt = isMathClass
+          ? `${rawPrompt}\n\nLIVE VOICE CALL STYLE: You are speaking LIVE on a video call. Use the board tools silently. ${winRule} If you receive [SYSTEM: CALL_RECONNECTED], just say a tiny "กลับมาแล้วนะ" and continue the SAME problem on the board — never greet again or restart.`
+          : rawPrompt.replace(/RESPONSE FORMAT[\s\S]*$/m, '').trim() +
           `\n\nLIVE VOICE CALL STYLE: You are speaking LIVE face-to-face on a video call right now. NEVER read JSON, brackets, tool names, or stage directions aloud. ${langSummary} Keep every turn to 1-2 VERY SHORT sentences, then pause and wait for the child! Use your board_* tools silently to stay 100% synced with the game board: in Phase 1 (Learn), call board_mark_spoken_correct(word) right after the child repeats each word ONCE, then let the board shuffle into Phase 2 (Random Quiz). ${winRule} NEVER call board_next_step() twice in a row or while a game is still being played! Each game has its own rules — always follow "HOW THIS GAME WORKS" in [BOARD_STATE]. For songs: explain first, call board_start_song() only when the child is ready, then sing line by line with them. NEVER say Goodbye unless [SYSTEM: GOODBYE_TIME] or [CLASS_COMPLETE] is sent! If you receive [SYSTEM: CALL_RECONNECTED], just say a tiny "I'm back!" and continue where the board is — never greet again or restart.`;
 
-        const liveTools = [{
+        const liveTools = isMathClass ? [{ functionDeclarations: mathPrompt.MATH_LIVE_TOOLS }] : [{
           functionDeclarations: [
             {
               name: 'board_show_teach_card',
@@ -1192,7 +1245,7 @@ function createServer(conn = dbMod.openDb()) {
 
         if (!summary && Array.isArray(body.transcript) && body.transcript.length >= 2 && env.GATEWAY_API_KEY) {
           try {
-            const sumPrompt = `Summarize this kids English class in strict JSON: {"summary":"1 short sentence of what was learned","personalNote":"1 warm personal fact the teacher should remember next time","insideJoke":"1 funny moment or empty string"}. Transcript:\n${body.transcript.slice(-12).map((m) => `${m.role}: ${m.content}`).join('\n')}`;
+            const sumPrompt = `Summarize this kids ${b.subject === 'math' ? 'math (taught in Thai)' : 'English'} class in strict JSON: {"summary":"1 short sentence of what was learned","personalNote":"1 warm personal fact the teacher should remember next time","insideJoke":"1 funny moment or empty string"}. Transcript:\n${body.transcript.slice(-12).map((m) => `${m.role}: ${m.content}`).join('\n')}`;
             const gw = await aiEngine.callGatewayBrain({
               messages: [{ role: 'user', content: sumPrompt }],
               model: 'gemini-hydrogen:low',
@@ -1224,8 +1277,16 @@ function createServer(conn = dbMod.openDb()) {
           personalNote,
           insideJoke,
           recommendedLevel: body.recommendedLevel ?? null,
-          bookingId: b.id
+          bookingId: b.id,
+          subject: subjectsMod.normalizeSubject(b.subject)
         }, conn);
+        if (b.subject === 'math') {
+          outcome.math = subjectsMod.math.recordOutcome(stu, Array.isArray(body.mathResults) ? body.mathResults : [], conn, dbMod.getAllSettings(conn));
+          if (outcome.math.changed && dbMod.getAllSettings(conn).telegramAlertsEnabled !== false) {
+            try { bookingMod.notifyTelegram(`🔢 <b>${cleanText(stu.nickname, 40)}</b> คณิตศาสตร์${outcome.math.changed === 'up' ? 'เลื่อนขึ้น' : 'ปรับลง'}เป็นระดับ <b>${outcome.math.levelCode}</b> (ถูก ${outcome.math.accuracyPct}%)`); } catch (_) {}
+          }
+          if (outcome.math.problems) summary = cleanText(`🔢 คณิต ${outcome.math.levelCode}: ทำ ${outcome.math.problems} ข้อ ถูก ${outcome.math.accuracyPct}% · ${summary}`, 300);
+        }
 
         conn.prepare('UPDATE bookings SET stars_earned = ?, summary = ? WHERE id = ?')
           .run(Number(body.starsEarned) || 0, summary, b.id);

@@ -50,7 +50,12 @@ const DEFAULT_SETTINGS = {
   compressionTargetTokens: 8000,      // Compress history back down to this token target
   bilingualWarmup: true,
   speechPace: 'gentle',               // 'gentle' | 'natural'
-  curriculumDifficultyPreset: 'starter', // 'starter' (Lv.0 Thai beginner) | 'auto' (per-student) | 'standard'
+  curriculumDifficultyPreset: 'age',  // 'age' (Cambridge/หลักสูตรแกนกลาง level for the child's age ± per-child adjust) | 'starter' (everyone Lv.0) | 'beginner' | 'auto' (per-student level)
+  mathInstructionLang: 'th',          // Math teacher language: 'th' | 'bilingual' (Thai + English math words) | 'en'
+  mathShowThaiNumerals: true,         // Show ๑ ๒ ๓ under 1 2 3 on math boards (M0–M4)
+  mathAutoLevel: true,                // Move the math level up/down from per-skill mastery
+  mathLevelOffset: 0,                 // Global math difficulty shift for every child (-1 easier … +1 harder)
+  mathProblemsPerGame: 0,             // 0 = auto (4 for M0–M1, 5 otherwise)
   teacherThaiRatioPct: 15,            // 0 | 15 (recommended: 85% simple EN + 15% TH hint) | 30 | 50
   warmupTalkStyle: 'extended',        // 'quick' | 'normal' | 'extended' (3-4 casual small-talk turns first)
   victoryScreenSec: 8,                // 0 (wait for teacher) | 5 | 8 | 12 seconds on Trophy screen
@@ -258,7 +263,36 @@ function openDb(customPath = null) {
     );
   `);
 
+  conn.exec(`
+    CREATE TABLE IF NOT EXISTS student_subject_progress (
+      student_id TEXT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+      subject_id TEXT NOT NULL,
+      level INTEGER NOT NULL DEFAULT 0,
+      level_source TEXT NOT NULL DEFAULT 'age',
+      adjust INTEGER NOT NULL DEFAULT 0,
+      classes_count INTEGER NOT NULL DEFAULT 0,
+      weak_streak INTEGER NOT NULL DEFAULT 0,
+      last_summary TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (student_id, subject_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS student_skill_mastery (
+      student_id TEXT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+      subject_id TEXT NOT NULL,
+      skill_id TEXT NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      correct INTEGER NOT NULL DEFAULT 0,
+      streak INTEGER NOT NULL DEFAULT 0,
+      mastery REAL NOT NULL DEFAULT 0,
+      last_seen_at TEXT,
+      next_review_at TEXT,
+      PRIMARY KEY (student_id, subject_id, skill_id)
+    );
+  `);
+
   // Safe schema migrations for existing databases
+  try { conn.exec("ALTER TABLE bookings ADD COLUMN subject TEXT NOT NULL DEFAULT 'english'"); } catch (_) {}
   try { conn.exec("ALTER TABLE students ADD COLUMN appearance_notes TEXT NOT NULL DEFAULT ''"); } catch (_) {}
   try { conn.exec("ALTER TABLE bookings ADD COLUMN classroom_events_json TEXT NOT NULL DEFAULT '[]'"); } catch (_) {}
   try { conn.exec('ALTER TABLE telemetry_logs ADD COLUMN session_key TEXT'); } catch (_) {}

@@ -104,12 +104,13 @@ function buildClassroomSystemPrompt(ctx, booking, lessonPlan, settings = null) {
   const outfit = getOutfit(teacher.id, booking.outfit_id);
   const scene = getScene(booking.scene_id);
   const cfg = settings || (() => { try { return getAllSettings(getDb()); } catch (_) { return {}; } })();
-  const preset = cfg.curriculumDifficultyPreset || 'starter';
-  const effectiveDiff = preset === 'starter'
-    ? 0
-    : preset === 'beginner'
-      ? Math.min(1, Math.max(0, Number(student.level ?? 1)))
-      : Math.max(0, Math.min(6, Number(student.level ?? 1) + (student.difficultyOffset || 0)));
+  const subjects = require('./subjects');
+  const conn = (() => { try { return getDb(); } catch (_) { return null; } })();
+  const effectiveDiff = conn
+    ? subjects.resolveEnglishLevel({ id: booking.student_id, age: student.age, level: student.level }, conn, cfg)
+    : Math.max(0, Math.min(6, Number(student.level ?? 1)));
+  const { LEVEL_STANDARDS } = require('./object-bank');
+  const std = LEVEL_STANDARDS[effectiveDiff] || LEVEL_STANDARDS[0];
 
   const thaiPct = Number.isFinite(Number(cfg.teacherThaiRatioPct)) ? Math.max(0, Math.min(60, Number(cfg.teacherThaiRatioPct))) : 15;
   const warmupStyle = cfg.warmupTalkStyle || 'extended';
@@ -125,6 +126,12 @@ function buildClassroomSystemPrompt(ctx, booking, lessonPlan, settings = null) {
   }
 
   const politeParticle = teacher.gender === 'male' ? 'ครับ' : 'ค่ะ';
+
+  if (booking.subject === 'math' || (lessonPlan && lessonPlan.subject === 'math')) {
+    return require('./subjects/math/prompt').buildMathSystemPrompt({
+      student, teacher, relationship, handoff, outfit, scene, greetingCue, politeParticle, lessonPlan, settings: cfg
+    });
+  }
 
   let languageRatioRule;
   if (thaiPct <= 5) {
@@ -180,7 +187,7 @@ function buildClassroomSystemPrompt(ctx, booking, lessonPlan, settings = null) {
     ``,
     `STUDENT PROFILE:`,
     `- Name: ${student.nickname} (age ${student.age})`,
-    `- Student Level: Level ${student.level}/6 (Active Class Curriculum Level: ${effectiveDiff === 0 ? 'Starter Lv.0 — Absolute Beginner' : `Lv.${effectiveDiff}/6`})`,
+    `- Curriculum Level: Lv.${effectiveDiff}/6 = ${std.code} (CEFR ${std.cefr}, Thai grade ${std.thaiGrade}). Use ONLY vocabulary and grammar at this level — the board words are already chosen from the Cambridge ${std.code} wordlist.`,
     `- Mastered Words: ${student.masteredWords.slice(-15).join(', ') || 'None yet (starting fresh!)'}`,
     `- Tricky Words to Review: ${student.weakWords.slice(-8).join(', ') || 'None yet'}`,
     `- Shared Academy Logbook (from last class): ${handoff.lastClassSummary || 'First class!'}`,
@@ -232,7 +239,7 @@ function recordClassOutcome({
   starsEarned = 0, accuracyPct = 80, avgResponseSec = 3,
   newMasteredWords = [], newWeakWords = [],
   summary = '', personalNote = '', insideJoke = '',
-  recommendedLevel = null, bookingId = null
+  recommendedLevel = null, bookingId = null, subject = 'english'
 }, conn = getDb()) {
   const student = conn.prepare('SELECT * FROM students WHERE id = ?').get(studentId);
   if (!student) return null;
@@ -259,6 +266,9 @@ function recordClassOutcome({
         ? curStreak + 1
         : 1;
 
+  // A math (or any non-English) class must not move the English level or word lists
+  const isEnglish = subject === 'english';
+  if (!isEnglish) { newMasteredWords = []; newWeakWords = []; recommendedLevel = null; }
   const mastered = new Set(safeJson(student.mastered_words_json, []));
   const weak = new Set(safeJson(student.weak_words_json, []));
   for (const w of newMasteredWords) { if (w) { mastered.add(String(w).toLowerCase()); weak.delete(String(w).toLowerCase()); } }
@@ -268,7 +278,9 @@ function recordClassOutcome({
   const cfg = (() => { try { return getAllSettings(conn); } catch (_) { return {}; } })();
   let nextLevel = student.level;
   let nextOffset = student.difficulty_offset || 0;
-  if (!student.placement_done && recommendedLevel !== null && recommendedLevel !== undefined) {
+  if (!isEnglish) {
+    // English level/offset untouched
+  } else if (!student.placement_done && recommendedLevel !== null && recommendedLevel !== undefined) {
     nextLevel = Math.max(0, Math.min(6, Number(recommendedLevel)));
     nextOffset = 0;
   } else if (cfg.autoLevelUp) {
@@ -285,17 +297,17 @@ function recordClassOutcome({
   const now = new Date().toISOString();
   conn.prepare(`
     UPDATE students SET
-      level = ?, difficulty_offset = ?, placement_done = 1,
+      level = ?, difficulty_offset = ?, placement_done = CASE WHEN ? THEN 1 ELSE placement_done END,
       total_stars = total_stars + ?, streak_days = ?,
       last_teacher_id = ?, last_outfit_id = ?, last_scene_id = ?,
       mastered_words_json = ?, weak_words_json = ?, last_lesson_summary = ?
     WHERE id = ?
   `).run(
-    nextLevel, nextOffset, Math.max(0, Number(starsEarned) || 0), nextStreak,
+    nextLevel, nextOffset, isEnglish ? 1 : 0, Math.max(0, Number(starsEarned) || 0), nextStreak,
     teacherId, outfitId || student.last_outfit_id, sceneId || student.last_scene_id,
     JSON.stringify([...mastered].slice(-120)),
     JSON.stringify([...weak].slice(-40)),
-    summary || student.last_lesson_summary,
+    (isEnglish && summary) || student.last_lesson_summary,
     studentId
   );
 

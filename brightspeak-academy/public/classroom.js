@@ -48,7 +48,9 @@ window.BrightSpeakClassroom = (function () {
     try {
       localStorage.setItem(progressKey(ctx.booking.id), JSON.stringify({
         stepIndex, stars, correctCount, attemptCount, remainingSec,
-        mastered: [...masteredWords].slice(-60), weak: [...weakWords].slice(-60), savedAt: Date.now()
+        mastered: [...masteredWords].slice(-60), weak: [...weakWords].slice(-60),
+        mathLog: window.BrightSpeakGames && window.BrightSpeakGames.getMathLog ? window.BrightSpeakGames.getMathLog() : [],
+        savedAt: Date.now()
       }));
     } catch (_) {}
   }
@@ -472,6 +474,15 @@ window.BrightSpeakClassroom = (function () {
           : `PLAYING (${snap.round || 1}/${snap.totalRounds || 1}) — follow HOW THIS GAME WORKS below.`;
     // IMPORTANT: NEVER leak future game names/topics while playing the current game (prevents AI hallucinating future steps!)
     const next = snap.phase === 'completed' ? getNextStepInfo() : null;
+    const mp = snap.mathProblem;
+    const mathLines = mp ? [
+      `MATH PROBLEM ${mp.number} (skill: ${mp.skill}): "${mp.prompt.th}"${mp.expr ? ` [${mp.expr}]` : ''}`,
+      `Answer choices on screen: ${mp.choices.join(' | ')}${mp.ruledOut.length ? ` — already ruled out (wrong taps): ${mp.ruledOut.join(', ')}` : ''}`,
+      `CORRECT ANSWER (for YOU only — never say it before the child has tried; never compute your own): ${mp.answer}`,
+      `Wrong tries on this problem: ${mp.wrongTries} · hints shown: ${mp.hintsShown}${mp.nextHint ? ` · next hint: "${mp.nextHint}"` : ''}`,
+      `Worked solution (use only after the child answers, or when solving together): ${mp.explain}`
+    ] : [];
+    if (snap.lastSolved) mathLines.push(`Previous problem (just solved): "${snap.lastSolved.prompt}" → ${snap.lastSolved.answer} (${snap.lastSolved.explain})`);
     const lines = [
       `[BOARD_STATE] Step ${stepIndex + 1}/${steps.length}: "${snap.gameName || step.name || 'Board'}" (gameId=${snap.gameId || step.gameId})`,
       phaseLabel,
@@ -484,7 +495,8 @@ window.BrightSpeakClassroom = (function () {
       snap.taughtWords && snap.taughtWords.length ? `Already taught in Learn phase (DO NOT REPEAT!): ${snap.taughtWords.join(', ')}` : '',
       snap.completedWords && snap.completedWords.length ? `Already answered/popped in Quiz phase (GONE/DONE — DO NOT RE-ASK!): ${snap.completedWords.join(', ')}` : '',
       snap.remainingWords && snap.remainingWords.length ? `Remaining unasked targets: ${snap.remainingWords.join(', ')}` : '',
-      `CURRENT ACTIVE TARGET ON BOARD: ${targetTxt}`,
+      ...mathLines,
+      mp ? '' : `CURRENT ACTIVE TARGET ON BOARD: ${targetTxt}`,
       next ? (next.isClassEnd ? 'After this celebration the class ENDS (all activities done) — say a warm goodbye, start nothing new.' : `Next game after celebration finishes: ${next.emoji} ${next.name}`) : '',
       `STRICT GROUNDING & SYNC RULE: ONLY ask about CURRENT ACTIVE TARGET from the visible clickable items above (or call board_set_target / board_shuffle_quiz FIRST). NEVER invent or pretend to switch to another scene/word (like Space, Sun, etc.) that is NOT in "EXACT CLICKABLE items visible on screen RIGHT NOW"! If the student says an item is missing or gone, ALWAYS call get_current_board() first and follow what is REALLY on screen!`
     ].filter(Boolean);
@@ -553,6 +565,29 @@ window.BrightSpeakClassroom = (function () {
         toast('🏆 จบเกมนี้แล้ว! +2 ดาวโบนัส — พร้อมไปเกมถัดไป!');
       }
       return { ...res, totalStars: stars, summary: formatBoardSnapshotForAI() };
+    }
+    if (name === 'board_check_answer') {
+      ensureBoardVisible();
+      const res = window.BrightSpeakGames.checkMathAnswer ? window.BrightSpeakGames.checkMathAnswer(args.spoken || args.answer || '') : { ok: false, error: 'Not available' };
+      if (res.awardedStar) {
+        stars += 1; attemptCount += 1; correctCount += 1;
+        document.getElementById('cls-stars').textContent = String(stars);
+      } else if (res.correct === false && !res.unclear) {
+        attemptCount += 1;
+      }
+      if (res.gameCompleted && res.correct) {
+        stars += 2;
+        document.getElementById('cls-stars').textContent = String(stars);
+        toast('🏆 ทำครบทุกข้อแล้ว! +2 ดาวโบนัส');
+      }
+      updateAdaptiveBadge();
+      saveProgress();
+      return { ...res, totalStars: stars, summary: formatBoardSnapshotForAI() };
+    }
+    if (name === 'board_show_hint') {
+      ensureBoardVisible();
+      const res = window.BrightSpeakGames.showMathHint ? window.BrightSpeakGames.showMathHint() : { ok: false, error: 'Not available' };
+      return { ...res, summary: formatBoardSnapshotForAI() };
     }
     if (name === 'board_next_round') {
       ensureBoardVisible();
@@ -896,6 +931,8 @@ window.BrightSpeakClassroom = (function () {
                     ? `The Victory Trophy & Stats screen is celebrating for ${victorySec} seconds before opening ${nextLbl}. Cheer warmly in 1-2 short excited sentences and DO NOT call board_next_step() immediately — let the trophy celebration shine!`
                     : `Cheer warmly in 1-2 short excited sentences for their trophy & stars, then call board_next_step() to start ${nextLbl}!`;
                   sendTurn(`[GAME_COMPLETE]\n${formatBoardSnapshotForAI()}\nWOOHOO! ${ctx.student.nickname} answered "${evt.chosen}" CORRECTLY and FINISHED ALL ROUNDS of "${gameDef.name}"! ${waitInstr}`, false);
+                } else if (gameDef.subject === 'math') {
+                  sendTurn(`${formatBoardSnapshotForAI()}\nCORRECT! ${ctx.student.nickname} tapped "${evt.chosen}". Praise in one short sentence, say WHY it is right in one short sentence (Previous problem), then read the NEW math problem on the board.`, false);
                 } else {
                   sendTurn(`${formatBoardSnapshotForAI()}\nYES! ${ctx.student.nickname} tapped "${evt.chosen}" (CORRECT!). The board moved to the NEXT RANDOM TARGET. Briefly celebrate and ask the NEW current target on screen in 1-2 short simple sentences — NEVER repeat already-completed words!`, false);
                 }
@@ -1019,6 +1056,7 @@ window.BrightSpeakClassroom = (function () {
           accuracyPct: acc,
           masteredWords: [...masteredWords],
           weakWords: [...weakWords],
+          mathResults: window.BrightSpeakGames.getMathLog ? window.BrightSpeakGames.getMathLog() : [],
           transcript: history.slice(-12)
         })
       });
@@ -1118,6 +1156,7 @@ window.BrightSpeakClassroom = (function () {
       masteredWords = new Set(resumed.mastered || []);
       weakWords = new Set(resumed.weak || []);
     }
+    if (window.BrightSpeakGames.resetMathLog) window.BrightSpeakGames.resetMathLog(resumed ? resumed.mathLog : []);
 
     // Start in Face-to-Face warm-up mode so teacher & child see each other 50/50 cleanly first!
     // (1 tap on "🎮 เปิดกระดานเกม" brings up the interactive board anytime!)
@@ -1137,7 +1176,7 @@ window.BrightSpeakClassroom = (function () {
       }
     }
 
-    document.getElementById('cls-title').textContent = `${data.scene.emoji} ${data.scene.name}`;
+    document.getElementById('cls-title').textContent = `${data.scene.emoji} ${data.scene.name}${data.lessonPlan && data.lessonPlan.subject === 'math' ? ` · 🔢 คณิตศาสตร์ ${data.lessonPlan.levelCode || ''}` : ''}`;
     document.getElementById('cls-teacher-name').textContent = data.teacher.name;
     document.getElementById('cls-outfit-badge').textContent = `👔 ${data.outfit.label}`;
     document.getElementById('cls-engine-badge').textContent = `${data.engineConfig.engineMode}`;

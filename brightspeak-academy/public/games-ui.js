@@ -49,6 +49,11 @@ window.BrightSpeakGames = (function () {
     'video-theater': 'Call board_video_control("play"). The clip pauses at teaching points: explain simply, teach 1 word, then resume. The activity ends when the clip finishes.'
   };
 
+  // One rule set for every math board (the skins differ only in pictures and topic)
+  const MATH_HOW_TO_PLAY = 'MATH BOARD: one problem at a time. NEVER calculate or judge by yourself — the correct answer and the hints are in [BOARD_STATE] MATH PROBLEM. Read the problem simply (use the picture first: Concrete → Pictorial → Abstract). The child taps an answer or says it: when they SAY it, call board_check_answer(spoken) and follow its result. Wrong answer → never tell the answer: 1st miss = one guiding question; 2nd = board_show_hint(); 3rd = board_show_hint() again and solve it together step by step. Give the child 5–10 seconds to think. The board ends by itself after the last problem.';
+  // Results of every math problem in this class (sent to the server at the end for per-skill mastery)
+  let mathLog = [];
+
   let state = {
     gameId: 'safari-ispy',
     gameName: '',
@@ -326,6 +331,32 @@ window.BrightSpeakGames = (function () {
       snap.totalRounds = Math.max(1, session.totalQuizRounds);
       snap.remainingWords = [];
     }
+    if (session.isMath) {
+      // Problem ids mean nothing to the teacher — show the problem itself instead
+      snap.remainingWords = [];
+      snap.completedWords = [];
+      snap.taughtWords = [];
+      const q = session.phase === 'quiz' ? getActiveQuizItem() : null;
+      if (q) {
+        const ex = session.extraState;
+        const hintsShown = ex.hints[q.id] || 0;
+        snap.mathProblem = {
+          number: `${session.quizIndex + 1}/${session.totalQuizRounds}`,
+          skill: q.skillTitle ? q.skillTitle.th : '',
+          prompt: q.prompt,
+          expr: q.expr || '',
+          answer: q.answerLabel,
+          choices: q.choices.map((c) => c.label || (c.accept && c.accept[0]) || c.key),
+          wrongTries: ex.tries[q.id] || 0,
+          ruledOut: (ex.wrongKeys[q.id] || []).map((k) => { const c = q.choices.find((x) => x.key === k); return c ? (c.label || (c.accept && c.accept[0]) || c.key) : k; }),
+          hintsShown,
+          nextHint: q.hints[hintsShown] ? q.hints[hintsShown].th : '',
+          explain: q.explain ? q.explain.th : ''
+        };
+      }
+      if (session.extraState.lastSolved) snap.lastSolved = session.extraState.lastSolved;
+      snap.progressNote = `Math board: problem ${Math.min(session.quizIndex + 1, session.totalQuizRounds)} of ${session.totalQuizRounds}. It ends by itself after the last problem.`;
+    }
     snap.nextStepInfo = state.nextStepInfo || null;
     snap.answerPending = Boolean(session.roundLocked);
     snap.howToPlay = getHowToPlay(session.gameId);
@@ -429,7 +460,12 @@ window.BrightSpeakGames = (function () {
     state.trainWords = [];
 
     const id = gameDef.id;
-    if (id === 'safari-ispy' || id === 'feed-bobo') {
+    session.isMath = gameDef.subject === 'math';
+    if (session.isMath) {
+      session.quizQueue = (payload.problems || []).map((pr) => ({ ...pr, word: pr.id }));
+      session.totalQuizRounds = Math.max(1, session.quizQueue.length);
+      session.extraState = { tries: {}, hints: {}, wrongKeys: {}, counted: {}, logged: {}, lastSolved: null };
+    } else if (id === 'safari-ispy' || id === 'feed-bobo') {
       const items = (payload.items || []).slice();
       session.phase = 'learn';
       session.displayItems = items.slice();
@@ -554,6 +590,7 @@ window.BrightSpeakGames = (function () {
   }
 
   function getHowToPlay(gameId) {
+    if (session.isMath && session.gameId === gameId) return MATH_HOW_TO_PLAY;
     return HOW_TO_PLAY[gameId] || '';
   }
 
@@ -636,7 +673,7 @@ window.BrightSpeakGames = (function () {
 
   // Transition Stage 1 (Learn) -> Stage 2 (Shuffled Random Quiz!)
   function transitionToRandomQuiz(notifyTeacher = true) {
-    if (isSelfPaced() || session.gameId === 'sing-along' || TALK_ROUND_GAMES.has(session.gameId)) {
+    if (session.isMath || isSelfPaced() || session.gameId === 'sing-along' || TALK_ROUND_GAMES.has(session.gameId)) {
       // Nothing to shuffle — re-rendering would only throw away the child's progress
       return getBoardState();
     }
@@ -799,6 +836,7 @@ window.BrightSpeakGames = (function () {
       return { ok: false, stale: true, gameCompleted: false, phase: session.phase, board: getBoardState() };
     }
     if (curWord) session.completedWords.add(String(curWord).toLowerCase());
+    if (session.isMath && cur) logMathResult(cur, false);
 
     if (session.customTarget) {
       // Remove customTarget from remaining queue if present so it isn't asked twice!
@@ -862,6 +900,9 @@ window.BrightSpeakGames = (function () {
 
   // Teacher Tool: board_set_target(word | "random", { mode, circleHint })
   function setTarget(wordOrRandom, opts = {}) {
+    if (session.isMath) {
+      return { ok: false, error: 'Math boards have no picture targets. Use board_check_answer(spoken) and board_show_hint().', board: getBoardState() };
+    }
     if (session.phase === 'completed') {
       return { ok: false, error: 'Game is already complete — call board_next_step() to start the next game!', gameCompleted: true };
     }
@@ -939,6 +980,8 @@ window.BrightSpeakGames = (function () {
     if (session.phase === 'completed') {
       return { ok: true, gameCompleted: true, board: getBoardState() };
     }
+    // Math: a spoken answer is CHECKED, never just accepted
+    if (session.isMath) return checkMathAnswer(word);
     const needle = String(word || '').trim().toLowerCase();
     if (isSelfPaced()) return markSelfPacedSpoken(needle, word);
     if (session.gameId === 'word-bingo') return markBingoSpoken();
@@ -1252,6 +1295,199 @@ window.BrightSpeakGames = (function () {
   }
 
   // ── MAIN RENDER DISPATCHER ────────────────────────────────────────────────
+  // ── MATH BOARD (all math skins) ───────────────────────────────────────────
+  function mathChoiceName(c) {
+    return c ? (c.label || (c.accept && c.accept[0]) || c.key) : '';
+  }
+
+  function logMathResult(q, correct) {
+    const ex = session.extraState;
+    if (!q || !q.id || !ex.logged || ex.logged[q.id]) return;
+    ex.logged[q.id] = true;
+    mathLog.push({ skillId: q.skillId, correct: Boolean(correct), wrongTries: ex.tries[q.id] || 0, hintsUsed: ex.hints[q.id] || 0 });
+  }
+
+  function mathLadderCue(q, n) {
+    if (n <= 1) return 'Do NOT say the answer. Ask ONE small guiding question about the picture (count or look together), then let the child try again.';
+    if (n === 2) return 'Do NOT say the answer. Call board_show_hint() now and say the hint in simple words.';
+    return 'Call board_show_hint() again, then work it out TOGETHER step by step, and let the child tap or say the final answer themselves.';
+  }
+
+  function markMathCorrect(q, btn) {
+    const ex = session.extraState;
+    session.roundLocked = true;
+    session.starsInGame += 1;
+    logMathResult(q, true);
+    ex.lastSolved = { prompt: q.prompt.th, answer: q.answerLabel, explain: q.explain ? q.explain.th : '' };
+    if (btn) btn.classList.add('correct');
+    const box = state.containerEl && state.containerEl.querySelector('.math-explain');
+    if (box && q.explain) { box.textContent = `✅ ${q.explain.th}`; box.classList.remove('hidden'); }
+    playSfx('correct');
+    burstConfetti(26);
+  }
+
+  function markMathWrong(q, choice) {
+    const ex = session.extraState;
+    ex.tries[q.id] = (ex.tries[q.id] || 0) + 1;
+    if (choice) {
+      const list = ex.wrongKeys[q.id] || (ex.wrongKeys[q.id] = []);
+      if (!list.includes(choice.key)) list.push(choice.key);
+    }
+    playSfx('try');
+    return ex.tries[q.id];
+  }
+
+  function checkMathAnswer(spoken) {
+    if (!session.isMath) return { ok: false, error: 'This board is not a math board.' };
+    if (session.phase === 'completed') return { ok: true, gameCompleted: true, board: getBoardState() };
+    if (session.roundLocked) {
+      return { ok: true, alreadyAnswered: true, note: 'The child already tapped the right answer — the board is moving on by itself. Just praise them.', board: getBoardState() };
+    }
+    const q = getActiveQuizItem();
+    if (!q) return { ok: false, error: 'No active problem', board: getBoardState() };
+    const speech = window.BrightSpeakMathSpeech;
+    const res = speech ? speech.checkSpoken(q, spoken) : { verdict: 'unclear', heard: String(spoken || '') };
+    if (res.verdict === 'correct') {
+      const btn = state.containerEl && state.containerEl.querySelector(`.math-choice[data-key="${CSS.escape(q.answer)}"]`);
+      markMathCorrect(q, btn);
+      session.correctInGame += 1;
+      session.attemptsInGame += 1;
+      const solved = session.extraState.lastSolved;
+      const adv = advanceRound({ notifyTeacher: false });
+      return {
+        ok: true, correct: true, heard: res.heard, awardedStar: true, markedWord: q.answerLabel, solved, ...adv,
+        instruction: adv.gameCompleted
+          ? 'Correct! That was the last problem — celebrate warmly.'
+          : 'Correct! Praise in one short sentence, explain the solution in one sentence (see "solved"), then read the NEW problem in [BOARD_STATE].'
+      };
+    }
+    if (res.verdict === 'wrong') {
+      const choice = res.choiceKey ? q.choices.find((c) => c.key === res.choiceKey) : null;
+      const n = markMathWrong(q, choice);
+      session.attemptsInGame += 1;
+      drawCurrentState();
+      return { ok: true, correct: false, heard: res.heard, wrongTries: n, instruction: mathLadderCue(q, n), board: getBoardState() };
+    }
+    return {
+      ok: true, correct: false, unclear: true, heard: res.heard,
+      instruction: 'No clear answer was heard. Ask the child to say just the answer again, or to tap it on the board. Do NOT say the answer.',
+      board: getBoardState()
+    };
+  }
+
+  function showMathHint() {
+    if (!session.isMath || session.phase !== 'quiz') return { ok: false, error: 'No math problem on the board.' };
+    const q = getActiveQuizItem();
+    if (!q) return { ok: false, error: 'No active problem' };
+    const ex = session.extraState;
+    const total = (q.hints || []).length;
+    ex.hints[q.id] = Math.min((ex.hints[q.id] || 0) + 1, total + 1);
+    const lvl = ex.hints[q.id];
+    drawCurrentState();
+    if (lvl > total) {
+      return {
+        ok: true, level: lvl, noMoreHints: true,
+        walkthrough: q.explain ? q.explain.th : '',
+        instruction: 'All hints are shown. Walk through the solution TOGETHER step by step, but let the child say or tap the final answer.',
+        board: getBoardState()
+      };
+    }
+    return { ok: true, level: lvl, hint: q.hints[lvl - 1].th, hintEn: q.hints[lvl - 1].en, moreHints: lvl < total, board: getBoardState() };
+  }
+
+  function renderMathBoard(container, gameDef, payload) {
+    const MV = window.BrightSpeakMathVisuals;
+    const q = getActiveQuizItem();
+    if (!q || !MV) { enterCompletedPhase(true); return; }
+    const ex = session.extraState;
+    const lang = payload.lang || 'th';
+    const wrongKeys = ex.wrongKeys[q.id] || [];
+    const hintsShown = ex.hints[q.id] || 0;
+    const cur = session.quizIndex + 1;
+    const tot = Math.max(1, session.totalQuizRounds);
+    const promptTxt = lang === 'en' ? q.prompt.en : q.prompt.th;
+    state.currentSnapshot.visibleItems = q.choices.filter((c) => !wrongKeys.includes(c.key)).map((c) => ({ word: mathChoiceName(c) }));
+    state.currentSnapshot.currentTarget = { word: q.answerLabel, clue: promptTxt };
+    setPrompt(`${gameDef.emoji} ข้อ ${cur}/${tot}: ${promptTxt}`);
+
+    const wrap = document.createElement('div');
+    wrap.className = 'stack gap-md math-board';
+    wrap.appendChild(buildPhaseBar({ leftText: `${gameDef.emoji} ${escHtml(payload.levelCode || '')} · ข้อ ${cur}/${tot}`, pct: (session.quizIndex / tot) * 100 }));
+
+    const card = document.createElement('div');
+    card.className = 'card math-question';
+    card.innerHTML = `
+      <div class="math-q-text">${escHtml(promptTxt)}</div>
+      ${lang === 'bilingual' && q.prompt.en ? `<div class="math-q-sub">${escHtml(q.prompt.en)}</div>` : ''}
+      ${q.expr ? `<div class="math-expr">${escHtml(q.expr)}</div>${payload.showThaiNumerals && /\d/.test(q.expr) ? `<div class="math-expr-th">${escHtml(MV.toThai(q.expr))}</div>` : ''}` : ''}
+    `;
+    wrap.appendChild(card);
+
+    if (q.visual) {
+      const vis = document.createElement('div');
+      vis.className = 'math-visual';
+      vis.innerHTML = MV.render(q.visual);
+      // Counting aid: each tap numbers the next object (does not answer the question)
+      const counted = ex.counted[q.id] || (ex.counted[q.id] = []);
+      vis.querySelectorAll('.mv-count-btn').forEach((b) => {
+        const idx = Number(b.dataset.countIdx);
+        const pos = counted.indexOf(idx);
+        if (pos >= 0) { b.classList.add('counted'); b.querySelector('.mv-count-num').textContent = String(pos + 1); }
+        b.onclick = () => {
+          if (counted.includes(idx)) return;
+          counted.push(idx);
+          b.classList.add('counted');
+          b.querySelector('.mv-count-num').textContent = String(counted.length);
+          playSfx('tap');
+        };
+      });
+      wrap.appendChild(vis);
+    }
+
+    if (hintsShown > 0) {
+      const hint = q.hints[Math.min(hintsShown, q.hints.length) - 1];
+      const hb = document.createElement('div');
+      hb.className = 'math-hint';
+      hb.textContent = hintsShown > q.hints.length ? '🤝 มาคิดด้วยกันทีละขั้นนะ' : `💡 ${lang === 'en' ? hint.en : hint.th}`;
+      wrap.appendChild(hb);
+    }
+
+    const grid = document.createElement('div');
+    grid.className = `math-choices n${q.choices.length}`;
+    q.choices.forEach((c) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'choice-card math-choice';
+      btn.dataset.key = c.key;
+      btn.dataset.word = mathChoiceName(c);
+      btn.innerHTML = MV.choiceHtml(c, { thaiNumerals: payload.showThaiNumerals });
+      if (wrongKeys.includes(c.key)) { btn.disabled = true; btn.classList.add('wrong'); }
+      btn.onclick = () => {
+        if (session.roundLocked || btn.disabled) return;
+        if (c.key === q.answer) {
+          markMathCorrect(q, btn);
+          emit({ gameId: gameDef.id, action: 'math_answer', chosen: mathChoiceName(c), expected: q.answerLabel, correct: true });
+          return;
+        }
+        const n = markMathWrong(q, c);
+        btn.disabled = true;
+        btn.classList.add('wrong');
+        state.currentSnapshot.visibleItems = q.choices.filter((x) => !(ex.wrongKeys[q.id] || []).includes(x.key)).map((x) => ({ word: mathChoiceName(x) }));
+        emit({
+          gameId: gameDef.id, action: 'math_answer', chosen: mathChoiceName(c), expected: q.answerLabel, correct: false,
+          teacherCueText: `[MATH_TRY_AGAIN] The child tapped "${mathChoiceName(c)}" — not right (wrong try ${n}). ${mathLadderCue(q, n)}`
+        });
+      };
+      grid.appendChild(btn);
+    });
+    wrap.appendChild(grid);
+
+    const explain = document.createElement('div');
+    explain.className = 'math-explain hidden';
+    wrap.appendChild(explain);
+    container.appendChild(wrap);
+  }
+
   function render(container, gameDef, opts = {}) {
     runCleanups();
     state.containerEl = container;
@@ -1301,6 +1537,11 @@ window.BrightSpeakGames = (function () {
       visibleItems: [],
       currentTarget: null
     };
+
+    if (session.isMath) {
+      renderMathBoard(container, gameDef, payload);
+      return;
+    }
 
     // ── 1. EXPLORER I-SPY ADVENTURE (2-PHASE: LEARN ONCE -> SHUFFLED RANDOM QUIZ!) ──
     if (gameDef.id === 'safari-ispy') {
@@ -3205,6 +3446,10 @@ window.BrightSpeakGames = (function () {
     getCompletedAtMs: () => session.completedAtMs || 0,
     getRoundToken,
     stopAll: () => runCleanups(),
-    playSfx
+    playSfx,
+    checkMathAnswer,
+    showMathHint,
+    getMathLog: () => mathLog.slice(),
+    resetMathLog: (entries = []) => { mathLog = Array.isArray(entries) ? entries.slice(0, 200) : []; }
   };
 })();

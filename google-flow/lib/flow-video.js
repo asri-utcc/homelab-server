@@ -403,6 +403,19 @@ async function promptBoxImageCount(page) {
   }).catch(() => 0);
 }
 
+// A fresh account's first upload shows a one-time "rights to use this image" notice
+// (สิทธิ์ในการใช้รูปภาพนี้ → ฉันยอมรับ). Our refs are our own Flow/AI-generated images.
+async function acceptUploadRightsNotice(page) {
+  const dlg = page.locator('mat-dialog-container, [role="dialog"], [role="alertdialog"]')
+    .filter({ hasText: /สิทธิ์ในการใช้รูปภาพนี้|rights to use this image/i }).last();
+  if (!(await dlg.isVisible().catch(() => false))) return false;
+  const btn = dlg.getByRole('button', { name: /^\s*(ฉันยอมรับ|I agree)\s*$/i }).first();
+  if (!(await btn.isVisible().catch(() => false))) return false;
+  await btn.click({ timeout: 4000 }).catch(() => {});
+  await page.waitForTimeout(1000);
+  return true;
+}
+
 // Upload one file via the asset picker opened by `opener`, then click it to attach.
 async function uploadAndPick(page, staged, openerSelectors) {
   const opener = await firstVisible(page, openerSelectors, 2000);
@@ -421,13 +434,20 @@ async function uploadAndPick(page, staged, openerSelectors) {
   let option = null;
   while (Date.now() < deadline) {
     await page.waitForTimeout(1500);
+    await acceptUploadRightsNotice(page);
     const opts = page.locator(VS.assetOption).filter({ hasText: staged.name });
     if (await opts.count()) {
       const txt = await opts.first().innerText().catch(() => '');
       if (!/กำลังอัปโหลด|Uploading/i.test(txt)) { option = opts.first(); break; }
     }
   }
-  if (!option) throw new Error(`Upload of ${staged.name} did not finish within 120s`);
+  if (!option) {
+    // Say what is on screen (e.g. a first-upload consent dialog on a fresh account).
+    const shot = path.join(os.tmpdir(), `google-flow-upload-timeout-${Date.now()}.png`);
+    await page.screenshot({ path: shot }).catch(() => {});
+    const seen = (await overlayText(page)).replace(/\s+/g, ' ').slice(0, 300);
+    throw new Error(`Upload of ${staged.name} did not finish within 120s (overlay: "${seen}", screenshot: ${shot})`);
+  }
   await option.click({ timeout: 5000 });
   await page.waitForTimeout(1200);
   if (/อัปโหลดสื่อ|Upload media/.test(await overlayText(page))) {
@@ -688,7 +708,7 @@ async function generateVideo(prompt, opts = {}, deps = {}) {
   if (!release) return { ok: false, exitCode: EXIT_GUARD, error: `Another google-flow video generation is running (lock ${LOCK_PATH})` };
 
   const started = Date.now();
-  const sess = await mods.browserCore.openBrowserSession({ authProfile: 'shared', viewport: '1440x900' });
+  const sess = await mods.browserCore.openBrowserSession({ authProfile: sel.authProfile(), viewport: '1440x900' });
   const captures = new Map();
   let armed = false;
   const result = { ok: false, mode: 'standalone', prompt, settings: want, estimateCredits: estimate, dryRun };
@@ -813,7 +833,7 @@ async function generateVideo(prompt, opts = {}, deps = {}) {
 async function downloadVideos(opts = {}, deps = {}) {
   const mods = deps.mods;
   if (!opts.projectUrl) return { ok: false, exitCode: 1, error: 'video-download requires --project-url' };
-  const sess = await mods.browserCore.openBrowserSession({ authProfile: 'shared', viewport: '1440x900' });
+  const sess = await mods.browserCore.openBrowserSession({ authProfile: sel.authProfile(), viewport: '1440x900' });
   const captures = new Map();
   try {
     const page = sess.page;
@@ -836,7 +856,7 @@ async function downloadVideos(opts = {}, deps = {}) {
 
 async function checkCredits(opts = {}, deps = {}) {
   const mods = deps.mods;
-  const sess = await mods.browserCore.openBrowserSession({ authProfile: 'shared', viewport: '1440x900' });
+  const sess = await mods.browserCore.openBrowserSession({ authProfile: sel.authProfile(), viewport: '1440x900' });
   try {
     const page = sess.page;
     const gate = await openProject(page, opts.projectUrl || null, { reuseExisting: true });
@@ -899,7 +919,7 @@ async function extendVideo(prompt, opts = {}, deps = {}) {
   if (!release) return { ok: false, exitCode: EXIT_GUARD, error: `Another google-flow video generation is running (lock ${LOCK_PATH})` };
 
   const started = Date.now();
-  const sess = await mods.browserCore.openBrowserSession({ authProfile: 'shared', viewport: '1440x900' });
+  const sess = await mods.browserCore.openBrowserSession({ authProfile: sel.authProfile(), viewport: '1440x900' });
   const captures = new Map();
   let armed = false;
   const result = {

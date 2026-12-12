@@ -6,7 +6,9 @@
       "listen": "/assets/teachers/video-loops/maya-coral-cardigan/listen.mp4",
       "talk": "/assets/teachers/video-loops/maya-coral-cardigan/talk.mp4",
       "celebrate": "/assets/teachers/video-loops/maya-coral-cardigan/celebrate.mp4",
-      "wave": "/assets/teachers/video-loops/maya-coral-cardigan/wave.mp4"
+      "wave": "/assets/teachers/video-loops/maya-coral-cardigan/wave.mp4",
+      "talk2": "/assets/teachers/video-loops/maya-coral-cardigan/talk2.mp4",
+      "listen2": "/assets/teachers/video-loops/maya-coral-cardigan/listen2.mp4"
     }
   },
   "maya-sky-polo": {
@@ -14,7 +16,11 @@
     "poster": "/assets/teachers/video-loops/maya-sky-polo/poster.jpg",
     "clips": {
       "listen": "/assets/teachers/video-loops/maya-sky-polo/listen.mp4",
-      "talk": "/assets/teachers/video-loops/maya-sky-polo/talk.mp4"
+      "talk": "/assets/teachers/video-loops/maya-sky-polo/talk.mp4",
+      "celebrate": "/assets/teachers/video-loops/maya-sky-polo/celebrate.mp4",
+      "wave": "/assets/teachers/video-loops/maya-sky-polo/wave.mp4",
+      "talk2": "/assets/teachers/video-loops/maya-sky-polo/talk2.mp4",
+      "listen2": "/assets/teachers/video-loops/maya-sky-polo/listen2.mp4"
     }
   },
   "maya-denim-shirt": {
@@ -22,7 +28,11 @@
     "poster": "/assets/teachers/video-loops/maya-denim-shirt/poster.jpg",
     "clips": {
       "listen": "/assets/teachers/video-loops/maya-denim-shirt/listen.mp4",
-      "talk": "/assets/teachers/video-loops/maya-denim-shirt/talk.mp4"
+      "talk": "/assets/teachers/video-loops/maya-denim-shirt/talk.mp4",
+      "celebrate": "/assets/teachers/video-loops/maya-denim-shirt/celebrate.mp4",
+      "wave": "/assets/teachers/video-loops/maya-denim-shirt/wave.mp4",
+      "talk2": "/assets/teachers/video-loops/maya-denim-shirt/talk2.mp4",
+      "listen2": "/assets/teachers/video-loops/maya-denim-shirt/listen2.mp4"
     }
   },
   "leo-navy-jacket": {
@@ -32,7 +42,9 @@
       "listen": "/assets/teachers/video-loops/leo-navy-jacket/listen.mp4",
       "talk": "/assets/teachers/video-loops/leo-navy-jacket/talk.mp4",
       "celebrate": "/assets/teachers/video-loops/leo-navy-jacket/celebrate.mp4",
-      "wave": "/assets/teachers/video-loops/leo-navy-jacket/wave.mp4"
+      "wave": "/assets/teachers/video-loops/leo-navy-jacket/wave.mp4",
+      "talk2": "/assets/teachers/video-loops/leo-navy-jacket/talk2.mp4",
+      "listen2": "/assets/teachers/video-loops/leo-navy-jacket/listen2.mp4"
     }
   },
   "leo-safari-vest": {
@@ -40,7 +52,11 @@
     "poster": "/assets/teachers/video-loops/leo-safari-vest/poster.jpg",
     "clips": {
       "listen": "/assets/teachers/video-loops/leo-safari-vest/listen.mp4",
-      "talk": "/assets/teachers/video-loops/leo-safari-vest/talk.mp4"
+      "talk": "/assets/teachers/video-loops/leo-safari-vest/talk.mp4",
+      "celebrate": "/assets/teachers/video-loops/leo-safari-vest/celebrate.mp4",
+      "wave": "/assets/teachers/video-loops/leo-safari-vest/wave.mp4",
+      "talk2": "/assets/teachers/video-loops/leo-safari-vest/talk2.mp4",
+      "listen2": "/assets/teachers/video-loops/leo-safari-vest/listen2.mp4"
     }
   },
   "leo-mint-sweater": {
@@ -48,7 +64,11 @@
     "poster": "/assets/teachers/video-loops/leo-mint-sweater/poster.jpg",
     "clips": {
       "listen": "/assets/teachers/video-loops/leo-mint-sweater/listen.mp4",
-      "talk": "/assets/teachers/video-loops/leo-mint-sweater/talk.mp4"
+      "talk": "/assets/teachers/video-loops/leo-mint-sweater/talk.mp4",
+      "celebrate": "/assets/teachers/video-loops/leo-mint-sweater/celebrate.mp4",
+      "wave": "/assets/teachers/video-loops/leo-mint-sweater/wave.mp4",
+      "talk2": "/assets/teachers/video-loops/leo-mint-sweater/talk2.mp4",
+      "listen2": "/assets/teachers/video-loops/leo-mint-sweater/listen2.mp4"
     }
   },
   "claire-emerald-blazer": {
@@ -58,7 +78,9 @@
       "listen": "/assets/teachers/video-loops/claire-emerald-blazer/listen.mp4",
       "talk": "/assets/teachers/video-loops/claire-emerald-blazer/talk.mp4",
       "celebrate": "/assets/teachers/video-loops/claire-emerald-blazer/celebrate.mp4",
-      "wave": "/assets/teachers/video-loops/claire-emerald-blazer/wave.mp4"
+      "wave": "/assets/teachers/video-loops/claire-emerald-blazer/wave.mp4",
+      "talk2": "/assets/teachers/video-loops/claire-emerald-blazer/talk2.mp4",
+      "listen2": "/assets/teachers/video-loops/claire-emerald-blazer/listen2.mp4"
     }
   },
   "claire-ivory-blouse": {
@@ -66,7 +88,11 @@
     "poster": "/assets/teachers/video-loops/claire-ivory-blouse/poster.jpg",
     "clips": {
       "listen": "/assets/teachers/video-loops/claire-ivory-blouse/listen.mp4",
-      "talk": "/assets/teachers/video-loops/claire-ivory-blouse/talk.mp4"
+      "talk": "/assets/teachers/video-loops/claire-ivory-blouse/talk.mp4",
+      "celebrate": "/assets/teachers/video-loops/claire-ivory-blouse/celebrate.mp4",
+      "wave": "/assets/teachers/video-loops/claire-ivory-blouse/wave.mp4",
+      "talk2": "/assets/teachers/video-loops/claire-ivory-blouse/talk2.mp4",
+      "listen2": "/assets/teachers/video-loops/claire-ivory-blouse/listen2.mp4"
     }
   },
   "claire-burgundy-knit": {
@@ -74,7 +100,11 @@
     "poster": "/assets/teachers/video-loops/claire-burgundy-knit/poster.jpg",
     "clips": {
       "listen": "/assets/teachers/video-loops/claire-burgundy-knit/listen.mp4",
-      "talk": "/assets/teachers/video-loops/claire-burgundy-knit/talk.mp4"
+      "talk": "/assets/teachers/video-loops/claire-burgundy-knit/talk.mp4",
+      "celebrate": "/assets/teachers/video-loops/claire-burgundy-knit/celebrate.mp4",
+      "wave": "/assets/teachers/video-loops/claire-burgundy-knit/wave.mp4",
+      "talk2": "/assets/teachers/video-loops/claire-burgundy-knit/talk2.mp4",
+      "listen2": "/assets/teachers/video-loops/claire-burgundy-knit/listen2.mp4"
     }
   },
   "arthur-tweed-bowtie": {
@@ -84,7 +114,9 @@
       "listen": "/assets/teachers/video-loops/arthur-tweed-bowtie/listen.mp4",
       "talk": "/assets/teachers/video-loops/arthur-tweed-bowtie/talk.mp4",
       "celebrate": "/assets/teachers/video-loops/arthur-tweed-bowtie/celebrate.mp4",
-      "wave": "/assets/teachers/video-loops/arthur-tweed-bowtie/wave.mp4"
+      "wave": "/assets/teachers/video-loops/arthur-tweed-bowtie/wave.mp4",
+      "talk2": "/assets/teachers/video-loops/arthur-tweed-bowtie/talk2.mp4",
+      "listen2": "/assets/teachers/video-loops/arthur-tweed-bowtie/listen2.mp4"
     }
   },
   "arthur-forest-cardigan": {
@@ -92,7 +124,11 @@
     "poster": "/assets/teachers/video-loops/arthur-forest-cardigan/poster.jpg",
     "clips": {
       "listen": "/assets/teachers/video-loops/arthur-forest-cardigan/listen.mp4",
-      "talk": "/assets/teachers/video-loops/arthur-forest-cardigan/talk.mp4"
+      "talk": "/assets/teachers/video-loops/arthur-forest-cardigan/talk.mp4",
+      "celebrate": "/assets/teachers/video-loops/arthur-forest-cardigan/celebrate.mp4",
+      "wave": "/assets/teachers/video-loops/arthur-forest-cardigan/wave.mp4",
+      "talk2": "/assets/teachers/video-loops/arthur-forest-cardigan/talk2.mp4",
+      "listen2": "/assets/teachers/video-loops/arthur-forest-cardigan/listen2.mp4"
     }
   },
   "arthur-tartan-shirt": {
@@ -100,7 +136,11 @@
     "poster": "/assets/teachers/video-loops/arthur-tartan-shirt/poster.jpg",
     "clips": {
       "listen": "/assets/teachers/video-loops/arthur-tartan-shirt/listen.mp4",
-      "talk": "/assets/teachers/video-loops/arthur-tartan-shirt/talk.mp4"
+      "talk": "/assets/teachers/video-loops/arthur-tartan-shirt/talk.mp4",
+      "celebrate": "/assets/teachers/video-loops/arthur-tartan-shirt/celebrate.mp4",
+      "wave": "/assets/teachers/video-loops/arthur-tartan-shirt/wave.mp4",
+      "talk2": "/assets/teachers/video-loops/arthur-tartan-shirt/talk2.mp4",
+      "listen2": "/assets/teachers/video-loops/arthur-tartan-shirt/listen2.mp4"
     }
   },
   "ruby-sunny-blouse": {
@@ -110,7 +150,9 @@
       "listen": "/assets/teachers/video-loops/ruby-sunny-blouse/listen.mp4",
       "talk": "/assets/teachers/video-loops/ruby-sunny-blouse/talk.mp4",
       "celebrate": "/assets/teachers/video-loops/ruby-sunny-blouse/celebrate.mp4",
-      "wave": "/assets/teachers/video-loops/ruby-sunny-blouse/wave.mp4"
+      "wave": "/assets/teachers/video-loops/ruby-sunny-blouse/wave.mp4",
+      "talk2": "/assets/teachers/video-loops/ruby-sunny-blouse/talk2.mp4",
+      "listen2": "/assets/teachers/video-loops/ruby-sunny-blouse/listen2.mp4"
     }
   },
   "ruby-berry-scarf": {
@@ -118,7 +160,10 @@
     "poster": "/assets/teachers/video-loops/ruby-berry-scarf/poster.jpg",
     "clips": {
       "listen": "/assets/teachers/video-loops/ruby-berry-scarf/listen.mp4",
-      "talk": "/assets/teachers/video-loops/ruby-berry-scarf/talk.mp4"
+      "talk": "/assets/teachers/video-loops/ruby-berry-scarf/talk.mp4",
+      "celebrate": "/assets/teachers/video-loops/ruby-berry-scarf/celebrate.mp4",
+      "wave": "/assets/teachers/video-loops/ruby-berry-scarf/wave.mp4",
+      "talk2": "/assets/teachers/video-loops/ruby-berry-scarf/talk2.mp4"
     }
   },
   "ruby-teal-tunic": {
@@ -126,7 +171,10 @@
     "poster": "/assets/teachers/video-loops/ruby-teal-tunic/poster.jpg",
     "clips": {
       "listen": "/assets/teachers/video-loops/ruby-teal-tunic/listen.mp4",
-      "talk": "/assets/teachers/video-loops/ruby-teal-tunic/talk.mp4"
+      "talk": "/assets/teachers/video-loops/ruby-teal-tunic/talk.mp4",
+      "celebrate": "/assets/teachers/video-loops/ruby-teal-tunic/celebrate.mp4",
+      "wave": "/assets/teachers/video-loops/ruby-teal-tunic/wave.mp4",
+      "talk2": "/assets/teachers/video-loops/ruby-teal-tunic/talk2.mp4"
     }
   }
 }

@@ -11,6 +11,7 @@ process.stdout.on('error', (err) => {
 
 const VALUE_FLAGS = new Set([
   'session',
+  'account',
   'aspect',
   'count',
   'model',
@@ -92,6 +93,12 @@ function applyFlag(opts, key, val) {
     case 'session':
       opts.session = String(val).trim();
       break;
+    case 'account': {
+      const profile = String(val).trim();
+      if (!/^[a-z0-9_-]{1,40}$/i.test(profile)) throw new Error(`Invalid --account "${profile}" (lab-browser auth profile, e.g. shared, pro2)`);
+      opts.account = profile;
+      break;
+    }
     case 'aspect': {
       const aspect = String(val).trim();
       if (!/^\d+:\d+$/.test(aspect)) {
@@ -211,6 +218,8 @@ Usage:
       for recalibrating selectors if Google updates the Flow UI.
 
 Options:
+  --account <profile>    lab-browser auth profile = Google account for standalone runs (default: shared;
+                         pro2 = second AI Pro account). Credits are per account.
   --session <bv_sess>    Run inside an active Browser Vision session (live view; stops immediately on paused/handoff)
                          Omit to run in standalone headless mode with shared-auth (frees RAM on exit)
   --aspect <ratio>       Aspect ratio (16:9, 4:3, 1:1, 3:4, 9:16)
@@ -263,6 +272,14 @@ async function runCli(argv, deps = {}) {
 
   const cmd = String(positionals[0]).toLowerCase();
   const rest = positionals.slice(1);
+
+  if (opts.account) {
+    // Browser Vision sessions are always --shared-auth, so another account only works standalone.
+    if (opts.session && opts.account !== 'shared') {
+      throw new Error('--account other than "shared" cannot be combined with --session (Browser Vision uses shared-auth)');
+    }
+    process.env.GOOGLE_FLOW_AUTH_PROFILE = opts.account;
+  }
 
   if (cmd === 'help') {
     stdout.write(formatHelp());

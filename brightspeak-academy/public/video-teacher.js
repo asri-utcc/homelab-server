@@ -9,6 +9,8 @@
  * - Clips are fetched whole into Blob URLs: instant switching, and iPad Safari plays them even though
  *   our static server has no HTTP Range support.
  * - Video is always muted; the voice stays Gemini Live / TTS.
+ * - Optional variants (talk2, listen2, ...) share the anchor pose; loops alternate between them so a long
+ *   class doesn't show the same nod every 8 s. Variants load after the core clips, never delaying start.
  */
 window.BrightSpeakVideoTeacher = (function () {
   const FADE_MS = 280;
@@ -94,12 +96,13 @@ window.BrightSpeakVideoTeacher = (function () {
     players.forEach((p) => layer.appendChild(p));
     stageEl.appendChild(layer);
 
+    const myLayer = layer;
+    const names = Object.keys(entry.clips);
+    const core = names.filter((n) => !/\d$/.test(n));
     try {
-      // listen first so the teacher is alive ASAP; the rest load in parallel
-      const names = Object.keys(entry.clips);
-      const urls = await Promise.all(names.map((n) => fetchBlobUrl(`${base}${entry.clips[n]}`)));
-      if (!layer) { urls.forEach((u) => URL.revokeObjectURL(u)); return false; }
-      names.forEach((n, i) => { clipUrls[n] = urls[i]; });
+      const urls = await Promise.all(core.map((n) => fetchBlobUrl(`${base}${entry.clips[n]}`)));
+      if (layer !== myLayer) { urls.forEach((u) => URL.revokeObjectURL(u)); return false; }
+      core.forEach((n, i) => { clipUrls[n] = urls[i]; });
     } catch (e) {
       console.warn('[VideoTeacher] clip load failed, using photo rig:', e.message);
       detach();
@@ -113,6 +116,13 @@ window.BrightSpeakVideoTeacher = (function () {
     clipName = first;
     oneShot = first === 'wave';
     rafId = requestAnimationFrame(tick);
+
+    // Variants are a bonus: fetch them in the background and skip any that fail.
+    names.filter((n) => !core.includes(n)).forEach((n) => {
+      fetchBlobUrl(`${base}${entry.clips[n]}`).then((u) => {
+        if (layer === myLayer) clipUrls[n] = u; else URL.revokeObjectURL(u);
+      }).catch(() => {});
+    });
     return true;
   }
 
@@ -129,8 +139,18 @@ window.BrightSpeakVideoTeacher = (function () {
     }
   }
 
-  function baseClip() {
+  function baseState() {
     return speaking && clipUrls.talk ? 'talk' : 'listen';
+  }
+
+  const stateOf = (name) => name.replace(/\d+$/, '');
+
+  // Next clip for a state: prefer a variant other than the one just played.
+  function pickClip(state) {
+    const all = Object.keys(clipUrls).filter((n) => stateOf(n) === state);
+    const others = all.filter((n) => n !== clipName);
+    const pool = others.length ? others : all;
+    return pool[Math.floor(Math.random() * pool.length)];
   }
 
   async function crossfadeTo(name, isOneShot = false) {
@@ -160,7 +180,7 @@ window.BrightSpeakVideoTeacher = (function () {
     if (switching || !cur || !cur.duration || !isFinite(cur.duration)) return;
     if (cur.currentTime >= cur.duration - END_LEAD_SEC) {
       // Every clip ends on the shared anchor pose, so this boundary crossfade is seamless.
-      crossfadeTo(baseClip(), false);
+      crossfadeTo(pickClip(baseState()), false);
     }
   }
 
@@ -172,9 +192,9 @@ window.BrightSpeakVideoTeacher = (function () {
   // Swap base loop (talk <-> listen) now, unless a one-shot is playing or the clip is about to end anyway.
   function syncBase() {
     if (!layer || oneShot) return;
-    const want = baseClip();
-    if (want === clipName || remainingSec() < LET_FINISH_SEC) return;
-    crossfadeTo(want, false);
+    const want = baseState();
+    if (want === stateOf(clipName) || remainingSec() < LET_FINISH_SEC) return;
+    crossfadeTo(pickClip(want), false);
   }
 
   function setSpeaking(isSpk) {

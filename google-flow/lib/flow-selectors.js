@@ -5,6 +5,7 @@ const path = require('path');
 const crypto = require('crypto');
 
 const FLOW_URLS = [
+  'https://flow.google.com/',
   'https://labs.google/fx/tools/flow',
   'https://flow.google',
 ];
@@ -603,7 +604,17 @@ function isLikelyResultImage(imgInfo = {}) {
   return Boolean(imgInfo.inImageTile && srcLower.includes('/asb/'));
 }
 
+/**
+ * lab-browser auth profile (Google account) for standalone runs: `shared` (default) or e.g. `pro2`.
+ * Set by `google-flow --account <profile>` via GOOGLE_FLOW_AUTH_PROFILE.
+ */
+function authProfile() {
+  const p = String(process.env.GOOGLE_FLOW_AUTH_PROFILE || '').trim();
+  return /^[a-z0-9_-]{1,40}$/i.test(p) ? p : 'shared';
+}
+
 module.exports = {
+  authProfile,
   FLOW_URLS,
   FLOW_PRIMARY_URL,
   FLOW_CANONICAL_HOST,

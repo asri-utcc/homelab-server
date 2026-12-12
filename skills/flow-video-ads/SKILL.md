@@ -107,11 +107,19 @@ Rules that save credits:
   (≈0–5 cr) but fidelity is unverified — prefer native 720p for the final.
 - Never use `--count >1`, Veo Lite fallbacks, Extend, or re-generation without telling the user the cost first.
 
+## Two accounts (`--account`)
+Standalone runs (no `--session`) pick the Google account by lab-browser auth profile: `shared` (default,
+asri.utcc) or `pro2` (j.hudajuma, also AI Pro, ~1,000 cr/month, own reset date). Each account needs its own
+`--project-url` (a project belongs to one account). A fresh account shows a one-time onboarding dialog and an
+upload-rights notice on its first upload; the CLI accepts the upload notice, the onboarding was done 2026-12-12.
+Never run two google-flow commands at once (shared lock), even on different accounts.
+
 ## Commands reference
 
 ```bash
 G=/home/dev/.local/bin/google-flow
 $G credits                                   # plan, balance, reset date (free)
+$G --account pro2 credits                    # 2nd AI Pro account (j.hudajuma); credits are per account
 $G video "<prompt>" --ref a.png [--ref b.png] --duration 15 --resolution 720p --aspect 9:16 --count 1 --dry-run
 $G video "<prompt>" --first-frame start.png [--last-frame end.png] --duration 8 --dry-run   # Frames mode
 $G video "<prompt>" ... --max-credits <n>    # real generation (required flag)

@@ -415,7 +415,7 @@ async function evalExprInPage(page, expr) {
 
 async function statusViaSession(opts, deps = {}) {
   const session = opts.session;
-  const authInfo = inspectSharedAuth('shared', deps);
+  const authInfo = inspectSharedAuth(sel.authProfile(), deps);
 
   const st = await callSessionCmd(session, 'status', [], [], deps);
   if (isPausedOrHandoffResponse(st)) {
@@ -502,7 +502,7 @@ async function statusViaSession(opts, deps = {}) {
 
 async function loginViaSession(opts, deps = {}) {
   const session = opts.session || 'default';
-  const authInfo = inspectSharedAuth('shared', deps);
+  const authInfo = inspectSharedAuth(sel.authProfile(), deps);
 
   const opened = await callSessionCmd(
     session,
@@ -1032,10 +1032,10 @@ async function findFirstVisibleLocator(page, selectors, timeoutEachMs = 1500) {
 
 async function statusStandalone(opts, deps = {}) {
   const mods = deps.browserCore && deps.authStore ? deps : loadLabBrowserModules();
-  const authInfo = inspectSharedAuth('shared', mods);
+  const authInfo = inspectSharedAuth(sel.authProfile(), mods);
 
   const sess = await mods.browserCore.openBrowserSession({
-    authProfile: 'shared',
+    authProfile: sel.authProfile(),
     viewport: '1440x900',
   });
   try {
@@ -1091,7 +1091,7 @@ async function statusStandalone(opts, deps = {}) {
 async function inspectStandalone(opts, deps = {}) {
   const mods = deps.browserCore && deps.authStore ? deps : loadLabBrowserModules();
   const sess = await mods.browserCore.openBrowserSession({
-    authProfile: 'shared',
+    authProfile: sel.authProfile(),
     viewport: '1440x900',
   });
   try {
@@ -1263,7 +1263,7 @@ async function generateStandalone(prompt, opts, deps = {}) {
   const mods = deps.browserCore && deps.authStore ? deps : loadLabBrowserModules();
 
   const sess = await mods.browserCore.openBrowserSession({
-    authProfile: 'shared',
+    authProfile: sel.authProfile(),
     viewport: '1440x900',
   });
 

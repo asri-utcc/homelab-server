@@ -127,8 +127,15 @@ window.BrightSpeakClassroom = (function () {
     return window.location.pathname.startsWith('/brightspeak') ? '/brightspeak' : '';
   }
 
+  let apiBustSeq = 0;
   async function api(path, opts = {}) {
-    const res = await fetch(`${apiBase()}${path}`, {
+    const method = String(opts.method || 'GET').toUpperCase();
+    let reqPath = path;
+    if (method === 'GET' || method === 'HEAD') {
+      const sep = reqPath.includes('?') ? '&' : '?';
+      reqPath = `${reqPath}${sep}_t=${Date.now()}_${++apiBustSeq}`;
+    }
+    const res = await fetch(`${apiBase()}${reqPath}`, {
       credentials: 'same-origin',
       cache: 'no-store',
       headers: { 'content-type': 'application/json', ...(opts.headers || {}) },

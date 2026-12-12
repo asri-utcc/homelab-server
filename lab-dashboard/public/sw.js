@@ -1,14 +1,15 @@
 /**
- * Homelab Portal — Service Worker (PWA) v74
+ * Homelab Portal — Service Worker (PWA) v76
  * High-speed Android PWA caching + Native Web Push Notifications
  * - Lean precache (fast SW install & update)
+ * - Never intercepts API routes (root or sub-app /api/) or proxied sub-apps (/brightspeak, /iot, /rpg, /gateway, etc.)
  * - Cache-First for versioned (?v=...) JS/CSS assets (0ms instant paint on Android PWA)
- * - Stale-While-Revalidate for unversioned static assets & icons
+ * - Stale-While-Revalidate for unversioned static assets & icons only
  * - Network-First with fast 1.8s fallback timeout for HTML navigations (fresh yet never hangs)
  * - Rich Push Notification handler with smart deep-link routing to /gemini?session=...
  */
 
-const CACHE_NAME = 'homelab-pwa-v75';
+const CACHE_NAME = 'homelab-pwa-v76';
 const PRECACHE_ASSETS = [
   '/manifest.json',
   '/icons/icon-192.png',
@@ -17,8 +18,38 @@ const PRECACHE_ASSETS = [
   '/icons/icon-maskable-512.png',
 ];
 
+const BYPASS_PREFIXES = [
+  '/api',
+  '/auth',
+  '/login',
+  '/terminal',
+  '/os',
+  '/brightspeak',
+  '/iot',
+  '/rpg',
+  '/gateway',
+  '/obsidian',
+  '/files',
+  '/mongo',
+  '/portainer',
+];
+
+function shouldBypassPath(pathname) {
+  if (pathname === '/sw.js') return true;
+  if (pathname.includes('/api/')) return true;
+  for (const prefix of BYPASS_PREFIXES) {
+    if (pathname === prefix || pathname.startsWith(`${prefix}/`)) return true;
+  }
+  return false;
+}
+
 function isCacheableResponse(res) {
-  return Boolean(res && res.status === 200 && res.type === 'basic' && !res.redirected);
+  if (!res || res.status !== 200 || res.type !== 'basic' || res.redirected) return false;
+  const cc = (res.headers.get('cache-control') || '').toLowerCase();
+  if (cc.includes('no-store') || cc.includes('private')) return false;
+  const ct = (res.headers.get('content-type') || '').toLowerCase();
+  if (ct.includes('text/event-stream')) return false;
+  return true;
 }
 
 // Install Event — precache lightweight core icons & manifest immediately
@@ -50,20 +81,12 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
+  if (req.cache === 'no-store') return;
 
   const url = new URL(req.url);
-  // Only handle same-origin requests; never intercept API, SSE, terminal, auth, or external CDN
+  // Only handle same-origin Lab Dashboard requests; never intercept APIs, SSE, auth, or proxied sub-apps
   if (url.origin !== self.location.origin) return;
-  if (
-    url.pathname.startsWith('/api/') ||
-    url.pathname.startsWith('/auth') ||
-    url.pathname.startsWith('/login') ||
-    url.pathname.startsWith('/terminal') ||
-    url.pathname.startsWith('/os') ||
-    url.pathname === '/sw.js'
-  ) {
-    return;
-  }
+  if (shouldBypassPath(url.pathname)) return;
 
   const isHtmlNav = req.mode === 'navigate' || (req.headers.get('accept') || '').includes('text/html');
   const isAsset = /\.(js|css|png|jpg|jpeg|webp|svg|ico|woff2?|json)$/i.test(url.pathname);
@@ -117,7 +140,8 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 3. Other Static Assets -> Stale-While-Revalidate (instant paint + background refresh)
+  // 3. Other Static Assets ONLY -> Stale-While-Revalidate (never cache arbitrary non-asset endpoints)
+  if (!isAsset) return;
   event.respondWith(
     caches.open(CACHE_NAME).then((cache) =>
       cache.match(req).then((cachedResponse) => {

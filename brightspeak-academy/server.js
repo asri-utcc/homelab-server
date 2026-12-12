@@ -294,6 +294,12 @@ function assertStudentAccess(sess, studentRow) {
   if (sess.role === 'superadmin') return true;
   if (sess.role === 'parent' && sess.familyId === studentRow.family_id) return true;
   if (sess.role === 'student' && sess.studentId === studentRow.id) return true;
+  if (sess.role === 'student') {
+    throw Object.assign(
+      new Error('บัญชีที่เข้าสู่ระบบไม่ตรงกับหน้าน้องคนนี้ (อาจมีการสลับโปรไฟล์) กำลังรีเฟรชหน้าให้ตรงกันค่ะ'),
+      { status: 403, code: 'session_mismatch' }
+    );
+  }
   throw Object.assign(new Error('Forbidden'), { status: 403 });
 }
 

@@ -541,3 +541,59 @@ test('instant learn-now booking & reschedule works in free/approval modes and re
     }
   });
 });
+
+test('cross-student reschedule returns 403 session_mismatch & cache-busted GET endpoints work cleanly', async () => {
+  await withServer(async (base) => {
+    const authMod = require('../lib/auth');
+    const adminRow = conn.prepare("SELECT id, family_id, email FROM users WHERE role = 'superadmin' LIMIT 1").get();
+    const saCookie = authMod.makeSessionCookie({
+      role: 'superadmin', userId: adminRow.id, familyId: adminRow.family_id, email: adminRow.email
+    }).split(';')[0];
+
+    const k1Res = await reqJson(base, '/api/students', {
+      method: 'POST',
+      cookie: saCookie,
+      body: { name: 'น้องเอ', nickname: 'KidA', age: 7, pinCode: '1111', enrollSubjects: ['english'] }
+    });
+    const k2Res = await reqJson(base, '/api/students', {
+      method: 'POST',
+      cookie: saCookie,
+      body: { name: 'น้องบี', nickname: 'KidB', age: 8, pinCode: '2222', enrollSubjects: ['english'] }
+    });
+    assert.strictEqual(k1Res.status, 201);
+    assert.strictEqual(k2Res.status, 201);
+    const k1 = k1Res.data.student;
+    const k2 = k2Res.data.student;
+
+    const futureIso = new Date(Date.now() + 36 * 3600 * 1000).toISOString();
+    const k2Bk = await reqJson(base, '/api/bookings', {
+      method: 'POST',
+      cookie: saCookie,
+      body: { studentId: k2.id, scheduledStartIso: futureIso, durationMin: 15, subject: 'english' }
+    });
+    assert.strictEqual(k2Bk.status, 201);
+
+    const k1Login = await reqJson(base, '/api/auth/student-pin', {
+      method: 'POST',
+      body: { studentId: k1.id, pin: '1111' }
+    });
+    assert.strictEqual(k1Login.status, 200);
+
+    // Cache-busted GET endpoints work cleanly and stay scoped to logged-in student
+    const meBust = await reqJson(base, `/api/auth/me?_t=${Date.now()}_1`, { cookie: k1Login.cookie });
+    assert.strictEqual(meBust.status, 200);
+    assert.strictEqual(meBust.data.student.id, k1.id);
+    const bkBust = await reqJson(base, `/api/bookings?_t=${Date.now()}_2`, { cookie: k1Login.cookie });
+    assert.strictEqual(bkBust.status, 200);
+    assert.ok(bkBust.data.bookings.every((b) => b.studentId === k1.id));
+
+    // Attempting to reschedule sibling's booking yields 403 + code session_mismatch
+    const crossTry = await reqJson(base, `/api/bookings/${k2Bk.data.booking.id}/reschedule`, {
+      method: 'POST',
+      cookie: k1Login.cookie,
+      body: { newStartIso: new Date(Date.now() + 30 * 1000).toISOString() }
+    });
+    assert.strictEqual(crossTry.status, 403);
+    assert.strictEqual(crossTry.data.code, 'session_mismatch');
+  });
+});

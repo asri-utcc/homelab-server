@@ -24,15 +24,30 @@ window.BrightSpeakApp = (function () {
     return String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
 
+  let apiBustSeq = 0;
   async function api(path, opts = {}) {
-    const res = await fetch(`${apiBase()}${path}`, {
+    const method = String(opts.method || 'GET').toUpperCase();
+    let reqPath = path;
+    if (method === 'GET' || method === 'HEAD') {
+      const sep = reqPath.includes('?') ? '&' : '?';
+      reqPath = `${reqPath}${sep}_t=${Date.now()}_${++apiBustSeq}`;
+    }
+    const res = await fetch(`${apiBase()}${reqPath}`, {
       credentials: 'same-origin',
       cache: 'no-store',
       headers: { 'content-type': 'application/json', ...(opts.headers || {}) },
       ...opts
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    if (!res.ok) {
+      const err = new Error(data.error || `HTTP ${res.status}`);
+      err.status = res.status;
+      err.code = data.code || null;
+      if (data.code === 'session_mismatch') {
+        setTimeout(() => { bootSession().catch(() => {}); }, 250);
+      }
+      throw err;
+    }
     return data;
   }
 
@@ -1271,7 +1286,7 @@ window.BrightSpeakApp = (function () {
       api(`/api/students/${stu.id}/enrollments`)
     ]);
 
-    const bookings = (bkRes.bookings || []).filter((b) => b.status !== 'cancelled');
+    const bookings = (bkRes.bookings || []).filter((b) => b.status !== 'cancelled' && (!b.studentId || b.studentId === stu.id));
     const enrollments = enrRes.enrollments || stu.enrollments || [];
     const enrolledList = enrollments.filter((e) => e.isEnrolled);
     const upcomingBks = bookings
@@ -2909,6 +2924,11 @@ window.BrightSpeakApp = (function () {
   }
 
   async function init() {
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.getRegistrations()
+        .then((regs) => regs.forEach((r) => r.update().catch(() => {})))
+        .catch(() => {});
+    }
     bindGate();
     bindGlobalModals();
     try {

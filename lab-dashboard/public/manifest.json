@@ -41,6 +41,17 @@
   "id": "/",
   "shortcuts": [
     {
+      "name": "โทรคุยกับ AI (อัดสะรีดา)",
+      "short_name": "โทรหา AI",
+      "url": "/call",
+      "icons": [
+        {
+          "src": "/icons/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
       "name": "Overview & Containers",
       "short_name": "Containers",
       "url": "/#containers",

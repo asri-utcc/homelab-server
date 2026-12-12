@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#05070d">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/favicon.ico">
+<title>📞 AI Call · อัดสะรีดา</title>
+<style>
+:root {
+  --bg: #05070d; --panel: rgba(255,255,255,.06); --line: rgba(255,255,255,.12);
+  --txt: #e8edf5; --dim: #8b97a8; --live: #a78bfa; --lite: #34d399; --bad: #f43f5e; --warn: #fbbf24;
+  --accent: var(--live);
+}
+body.mode-lite { --accent: var(--lite); }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--txt);
+  font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans Thai", sans-serif; overflow: hidden; }
+body { display: flex; flex-direction: column; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+button { font: inherit; color: inherit; cursor: pointer; }
+
+/* top bar */
+.top { display: flex; align-items: center; gap: 8px; padding: 10px 12px 4px; }
+.top a.back { color: var(--dim); text-decoration: none; font-size: 22px; padding: 4px 8px; }
+.seg { display: flex; background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 3px; flex: 1; max-width: 360px; margin: 0 auto; }
+.seg button { flex: 1; border: 0; background: none; padding: 8px 6px; border-radius: 999px; font-size: 13.5px; color: var(--dim); }
+.seg button.on[data-mode=live] { background: var(--live); color: #160b33; font-weight: 600; }
+.seg button.on[data-mode=lite] { background: var(--lite); color: #032018; font-weight: 600; }
+.seg button:disabled { opacity: .55; }
+.icon-btn { border: 0; background: none; font-size: 20px; padding: 6px 8px; color: var(--dim); }
+
+/* stage */
+.stage { position: relative; flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 0; }
+#orb { width: min(72vw, 330px); height: min(72vw, 330px); }
+.who { margin-top: -8px; font-size: 22px; font-weight: 600; letter-spacing: .3px; }
+.status { color: var(--dim); font-size: 14px; margin-top: 4px; min-height: 20px; text-align: center; padding: 0 16px; }
+.meter { display: flex; gap: 12px; font-size: 12px; color: var(--dim); margin-top: 6px; font-variant-numeric: tabular-nums; }
+.meter b { color: var(--txt); font-weight: 600; }
+#cam { position: absolute; right: 12px; top: 8px; width: 30vw; max-width: 160px; aspect-ratio: 3/4; object-fit: cover; border-radius: 14px;
+  border: 2px solid var(--accent); display: none; background: #000; }
+body.video #cam { display: block; }
+body.video.cam-front #cam { transform: scaleX(-1); }
+
+/* captions + tasks */
+.captions { width: 100%; max-width: 640px; padding: 0 14px; max-height: 28vh; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; margin-top: 10px;
+  mask-image: linear-gradient(to bottom, transparent 0, #000 22px); }
+.cap { font-size: 14.5px; line-height: 1.45; padding: 7px 11px; border-radius: 14px; max-width: 88%; white-space: pre-wrap; word-break: break-word; }
+.cap.user { align-self: flex-end; background: rgba(255,255,255,.08); }
+.cap.ai { align-self: flex-start; background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.cap.sys { align-self: center; font-size: 12.5px; color: var(--dim); background: none; padding: 2px; text-align: center; }
+.cap.interim { opacity: .6; font-style: italic; }
+body.no-captions .captions { display: none; }
+.tasks { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; padding: 6px 12px 0; max-width: 680px; }
+.task { font-size: 12px; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); text-decoration: none; color: var(--txt); }
+.task.running::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); margin-right: 6px; animation: blink 1s infinite; }
+.task.completed::before { content: '✅ '; } .task.failed::before, .task.timeout::before { content: '⚠️ '; } .task.aborted::before { content: '⛔ '; }
+@keyframes blink { 50% { opacity: .25; } }
+
+/* text input */
+.typebar { display: none; gap: 6px; padding: 8px 12px 0; width: 100%; max-width: 640px; margin: 0 auto; }
+body.typing .typebar { display: flex; }
+.typebar input { flex: 1; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; color: var(--txt); padding: 10px 12px; font: inherit; font-size: 15px; }
+.typebar button { border: 0; border-radius: 12px; background: var(--accent); color: #0b0b12; padding: 0 16px; font-weight: 600; }
+
+/* controls */
+.controls { display: flex; justify-content: center; align-items: center; gap: 14px; padding: 14px 10px 18px; }
+.ctl { width: 54px; height: 54px; border-radius: 50%; border: 1px solid var(--line); background: var(--panel); font-size: 22px; display: grid; place-items: center; }
+.ctl.on { background: var(--txt); color: var(--bg); }
+.ctl.off { background: rgba(244,63,94,.18); border-color: rgba(244,63,94,.5); }
+.ctl:disabled { opacity: .35; }
+.call { width: 72px; height: 72px; border-radius: 50%; border: 0; font-size: 30px; background: #22c55e; box-shadow: 0 0 0 0 rgba(34,197,94,.5); animation: ring 2s infinite; }
+body.in-call .call { background: var(--bad); animation: none; transform: rotate(135deg); }
+@keyframes ring { 70% { box-shadow: 0 0 0 18px rgba(34,197,94,0); } 100% { box-shadow: 0 0 0 0 rgba(34,197,94,0); } }
+body:not(.in-call) .incall-only { visibility: hidden; }
+
+/* settings sheet */
+.sheet { position: fixed; inset: auto 0 0 0; background: #0c111b; border-top: 1px solid var(--line); border-radius: 18px 18px 0 0; padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
+  transform: translateY(105%); transition: transform .22s ease; z-index: 10; max-height: 80vh; overflow-y: auto; }
+.sheet.open { transform: none; }
+.sheet h3 { margin: 0 0 10px; font-size: 16px; }
+.row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid rgba(255,255,255,.05); font-size: 14px; }
+.row small { display: block; color: var(--dim); font-size: 12px; }
+.row select { background: var(--panel); color: var(--txt); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font: inherit; max-width: 55%; }
+.cost { font-size: 12.5px; color: var(--dim); line-height: 1.6; margin-top: 10px; }
+.cost table { width: 100%; border-collapse: collapse; }
+.cost td { padding: 3px 0; } .cost td:last-child { text-align: right; color: var(--txt); font-variant-numeric: tabular-nums; }
+.scrim { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: none; z-index: 9; }
+.scrim.open { display: block; }
+.toast { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); background: #1f2937; border: 1px solid var(--line); padding: 9px 14px; border-radius: 12px; font-size: 13.5px; z-index: 20; display: none; max-width: 92vw; }
+</style>
+</head>
+<body class="mode-live">
+<div class="top">
+  <a class="back" href="/gemini" title="กลับแชท">‹</a>
+  <div class="seg" id="modeSeg">
+    <button data-mode="live" class="on">💎 Live (Gemini)</button>
+    <button data-mode="lite">🆓 ฟรี (Lab Voice)</button>
+  </div>
+  <button class="icon-btn" id="btnSettings" title="ตั้งค่า">⚙️</button>
+</div>
+
+<div class="stage">
+  <video id="cam" autoplay playsinline muted></video>
+  <canvas id="orb" width="660" height="660"></canvas>
+  <div class="who">อัดสะรีดา</div>
+  <div class="status" id="status">แตะปุ่มโทรเพื่อเริ่มคุย</div>
+  <div class="meter"><span>⏱ <b id="timer">00:00</b></span><span>💰 <b id="costNow">฿0.00</b></span><span id="latency"></span></div>
+  <div class="captions" id="captions"></div>
+  <div class="tasks" id="tasks"></div>
+</div>
+
+<form class="typebar" id="typebar" autocomplete="off">
+  <input id="typeInput" placeholder="พิมพ์แทรกระหว่างสาย…" enterkeyhint="send">
+  <button>ส่ง</button>
+</form>
+
+<div class="controls">
+  <button class="ctl incall-only" id="btnMute" title="ปิดไมค์">🎙️</button>
+  <button class="ctl incall-only" id="btnCam" title="เปิดกล้อง (วิดีโอคอล)">📷</button>
+  <button class="call" id="btnCall" title="โทร / วางสาย">📞</button>
+  <button class="ctl incall-only" id="btnFlip" title="สลับกล้องหน้า/หลัง">🔄</button>
+  <button class="ctl incall-only" id="btnMore" title="พิมพ์ / แชร์จอ">⌨️</button>
+</div>
+
+<div class="scrim" id="scrim"></div>
+<div class="sheet" id="sheet">
+  <h3>ตั้งค่าการโทร</h3>
+  <div class="row"><div>โมเดล Live<small>4-live ฉลาดสุด · 2.5 native ราคาเดิม</small></div><select id="optLiveModel"></select></div>
+  <div class="row"><div>เสียง Live<small>เสียงสำเร็จรูปของ Gemini</small></div><select id="optLiveVoice"></select></div>
+  <div class="row"><div>สมองโหมดฟรี<small>Gemini flash-lite (ฟรีเทียร์)</small></div><select id="optLiteModel"></select></div>
+  <div class="row"><div>เสียงโหมดฟรี<small>Vachana = เสียงไทยในเครื่อง homelab · device = เสียงมือถือ</small></div><select id="optLiteVoice"></select></div>
+  <div class="row"><div>กันเสียงสะท้อน<small>ปิดไมค์ขณะ AI พูด (ใช้ลำโพงไม่ใส่หูฟัง แล้ว AI ขัดจังหวะตัวเอง)</small></div><input type="checkbox" id="optGate"></div>
+  <div class="row"><div>คำบรรยาย<small>แสดงข้อความที่พูด</small></div><input type="checkbox" id="optCaptions" checked></div>
+  <div class="row"><div>แชร์หน้าจอ<small>เฉพาะคอมพิวเตอร์ (Android ไม่รองรับในเบราว์เซอร์)</small></div><button class="ctl" id="btnScreen" style="width:44px;height:44px;font-size:18px">🖥️</button></div>
+  <div class="cost" id="costInfo">กำลังโหลดค่าใช้จ่าย…</div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script src="/call.js?v=20261212a"></script>
+</body>
+</html>

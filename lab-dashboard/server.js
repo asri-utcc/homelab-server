@@ -33,6 +33,7 @@ const wgManager = require('./wireguard-manager');
 const geminiManager = require('./gemini-manager');
 const audit = require('./audit-logger');
 const aiRouter = require('./ai-router');
+const { createVoiceCallManager } = require('./voice-call-manager');
 const modelRegistry = require('./model-registry');
 const bgRemoveManager = require('./bg-remove-manager');
 const assetVaultManager = require('./asset-vault-manager');
@@ -46,6 +47,7 @@ const googleKeepManager = require('./google-keep-manager');
 const skillsManager = require('./skills-manager');
 const colabVideoManager = require('./colab-video-manager');
 const pushManager = require('./push-manager');
+const voiceCall = createVoiceCallManager({ geminiManager, pushManager, autoModelId: aiRouter.AUTO_MODEL_ID });
 const { createOverviewManager } = require('./overview-manager');
 const {
     createDashboardHubManager,
@@ -2182,6 +2184,9 @@ const server = http.createServer(async (req, res) => {
             }
         }
 
+        // ── AI Call: โทร/วิดีโอคอลสั่งงาน AI ด้วยเสียง (voice-call-manager.js) ──
+        if (p.startsWith('/api/voice/') && await voiceCall.handle(req, res, p, url, { sendJson, readJsonBody })) return;
+        if (p === '/call' || p === '/call/') return await serveStatic(req, res, '/call.html');
         if (req.method === 'GET' && p === '/api/stream/realtime') {
             return await handleRealtimeStream(req, res);
         }

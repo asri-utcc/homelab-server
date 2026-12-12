@@ -8,7 +8,7 @@
  * - Rich Push Notification handler with smart deep-link routing to /gemini?session=...
  */
 
-const CACHE_NAME = 'homelab-pwa-v74';
+const CACHE_NAME = 'homelab-pwa-v75';
 const PRECACHE_ASSETS = [
   '/manifest.json',
   '/icons/icon-192.png',
@@ -153,6 +153,7 @@ self.addEventListener('push', (event) => {
     tag: data.tag || 'homelab-general',
     renotify: data.renotify !== false,
     vibrate: data.vibrate || [120, 60, 120],
+    requireInteraction: data.requireInteraction === true,
     timestamp: Date.now(),
     data: {
       url: data.url || '/',

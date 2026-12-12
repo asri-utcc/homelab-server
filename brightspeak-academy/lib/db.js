@@ -57,6 +57,7 @@ const DEFAULT_SETTINGS = {
   mathLevelOffset: 0,                 // Global math difficulty shift for every child (-1 easier … +1 harder)
   mathProblemsPerGame: 0,             // 0 = auto (4 for M0–M1, 5 otherwise)
   teacherThaiRatioPct: 15,            // 0 | 15 (recommended: 85% simple EN + 15% TH hint) | 30 | 50
+  pronunciationStrictness: 'standard', // English speaking check: 'participation' | 'gentle' | 'standard' | 'strict' (per-child override in students.pronunciation_strictness)
   warmupTalkStyle: 'extended',        // 'quick' | 'normal' | 'extended' (3-4 casual small-talk turns first)
   victoryScreenSec: 8,                // 0 (wait for teacher) | 5 | 8 | 12 seconds on Trophy screen
   showStudentBoardControls: false,    // Hide step tabs / 28-mode picker / next-step from kids by default
@@ -294,6 +295,7 @@ function openDb(customPath = null) {
   // Safe schema migrations for existing databases
   try { conn.exec("ALTER TABLE bookings ADD COLUMN subject TEXT NOT NULL DEFAULT 'english'"); } catch (_) {}
   try { conn.exec("ALTER TABLE students ADD COLUMN appearance_notes TEXT NOT NULL DEFAULT ''"); } catch (_) {}
+  try { conn.exec("ALTER TABLE students ADD COLUMN pronunciation_strictness TEXT NOT NULL DEFAULT ''"); } catch (_) {} // '' = global default
   try { conn.exec("ALTER TABLE bookings ADD COLUMN classroom_events_json TEXT NOT NULL DEFAULT '[]'"); } catch (_) {}
   try { conn.exec('ALTER TABLE telemetry_logs ADD COLUMN session_key TEXT'); } catch (_) {}
   try { conn.exec('ALTER TABLE telemetry_logs ADD COLUMN turns_count INTEGER NOT NULL DEFAULT 1'); } catch (_) {}

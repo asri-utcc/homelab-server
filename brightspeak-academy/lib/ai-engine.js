@@ -103,6 +103,8 @@ function safeParseJson(text) {
  * Resolves effective engine config for a student (Global -> Family Override -> Student Override)
  * Plus enforces monthly budget cap fallback automatically if configured!
  */
+const PRONUNCIATION_LEVELS = new Set(['participation', 'gentle', 'standard', 'strict']);
+
 function resolveEngineConfig(studentId = null, familyId = null, conn = getDb()) {
   const settings = getAllSettings(conn);
   let cfg = {
@@ -124,7 +126,8 @@ function resolveEngineConfig(studentId = null, familyId = null, conn = getDb()) 
     showStudentBoardControls: Boolean(settings.showStudentBoardControls),
     autoLevelUp: Boolean(settings.autoLevelUp),
     snapshotIntervalSec: settings.snapshotIntervalSec,
-    pushToTalkDefault: settings.pushToTalkDefault
+    pushToTalkDefault: settings.pushToTalkDefault,
+    pronunciationStrictness: PRONUNCIATION_LEVELS.has(settings.pronunciationStrictness) ? settings.pronunciationStrictness : 'standard'
   };
 
   if (familyId) {
@@ -138,6 +141,12 @@ function resolveEngineConfig(studentId = null, familyId = null, conn = getDb()) 
     if (stu && stu.engine_override_json) {
       try { cfg = { ...cfg, ...JSON.parse(stu.engine_override_json) }; } catch (_) { /* ignore */ }
     }
+  }
+
+  // Per-child pronunciation strictness (set by admin) wins over the global default
+  if (studentId) {
+    const row = conn.prepare('SELECT pronunciation_strictness FROM students WHERE id = ?').get(studentId);
+    if (row && PRONUNCIATION_LEVELS.has(row.pronunciation_strictness)) cfg.pronunciationStrictness = row.pronunciation_strictness;
   }
 
   // Monthly budget auto-fallback guard

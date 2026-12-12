@@ -165,6 +165,7 @@ function sanitizeStudent(s) {
     streakDays: s.streak_days,
     monthlyTargetClasses: s.monthly_target_classes,
     dailyMinutesCap: s.daily_minutes_cap,
+    pronunciationStrictness: s.pronunciation_strictness || '',
     engineOverride,
     preferredSchedule,
     lastTeacherId: s.last_teacher_id,
@@ -530,6 +531,13 @@ function createServer(conn = dbMod.openDb()) {
         assertStudentAccess(sess, stu);
         assertParentAccess(sess, stu.family_id);
         const body = await readJson(req);
+        // Pronunciation strictness is an admin decision ('' = follow the global default) — validate before changing anything
+        let pronLevel = null;
+        if (body.pronunciationStrictness !== undefined && body.pronunciationStrictness !== null) {
+          if (sess.role !== 'superadmin') return sendJson(res, 403, { ok: false, error: 'Only admin can change pronunciation strictness' });
+          pronLevel = String(body.pronunciationStrictness);
+          if (!['', 'participation', 'gentle', 'standard', 'strict'].includes(pronLevel)) return sendJson(res, 400, { ok: false, error: 'Invalid pronunciation strictness' });
+        }
         const fields = [];
         const vals = [];
         const map = {
@@ -560,6 +568,10 @@ function createServer(conn = dbMod.openDb()) {
         }
         if (body.mathLevel !== undefined && body.mathLevel !== null) {
           subjectsMod.math.setLevel(stu, clampInt(body.mathLevel, 0, 8, 0), conn, 'manual');
+        }
+        if (pronLevel !== null) {
+          fields.push('pronunciation_strictness = ?');
+          vals.push(pronLevel);
         }
         if (body.engineOverride !== undefined && sess.role === 'superadmin') {
           fields.push('engine_override_json = ?');
@@ -987,7 +999,7 @@ function createServer(conn = dbMod.openDb()) {
         const liveSystemPrompt = isMathClass
           ? `${rawPrompt}\n\nLIVE VOICE CALL STYLE: You are speaking LIVE on a video call. Use the board tools silently. ${winRule} If you receive [SYSTEM: CALL_RECONNECTED], just say a tiny "กลับมาแล้วนะ" and continue the SAME problem on the board — never greet again or restart.`
           : rawPrompt.replace(/RESPONSE FORMAT[\s\S]*$/m, '').trim() +
-          `\n\nLIVE VOICE CALL STYLE: You are speaking LIVE face-to-face on a video call right now. NEVER read JSON, brackets, tool names, or stage directions aloud. ${langSummary} Keep every turn to 1-2 VERY SHORT sentences, then pause and wait for the child! Use your board_* tools silently to stay 100% synced with the game board: in Phase 1 (Learn), call board_mark_spoken_correct(word) right after the child repeats each word ONCE, then let the board shuffle into Phase 2 (Random Quiz). ${winRule} NEVER call board_next_step() twice in a row or while a game is still being played! Each game has its own rules — always follow "HOW THIS GAME WORKS" in [BOARD_STATE]. For songs: explain first, call board_start_song() only when the child is ready, then sing line by line with them. NEVER say Goodbye unless [SYSTEM: GOODBYE_TIME] or [CLASS_COMPLETE] is sent! If you receive [SYSTEM: CALL_RECONNECTED], just say a tiny "I'm back!" and continue where the board is — never greet again or restart.`;
+          `\n\nLIVE VOICE CALL STYLE: You are speaking LIVE face-to-face on a video call right now. NEVER read JSON, brackets, tool names, or stage directions aloud. ${langSummary} Keep every turn to 1-2 VERY SHORT sentences, then pause and wait for the child! Use your board_* tools silently to stay 100% synced with the game board: in Phase 1 (Learn), call board_mark_spoken_correct(word, heard) right after the child repeats each word, BEFORE saying "correct" — the board checks the pronunciation and may answer "try again"; then let the board shuffle into Phase 2 (Random Quiz). ${winRule} NEVER call board_next_step() twice in a row or while a game is still being played! Each game has its own rules — always follow "HOW THIS GAME WORKS" in [BOARD_STATE]. For songs: explain first, call board_start_song() only when the child is ready, then sing line by line with them. NEVER say Goodbye unless [SYSTEM: GOODBYE_TIME] or [CLASS_COMPLETE] is sent! If you receive [SYSTEM: CALL_RECONNECTED], just say a tiny "I'm back!" and continue where the board is — never greet again or restart.`;
 
         const liveTools = isMathClass ? [{ functionDeclarations: mathPrompt.MATH_LIVE_TOOLS }] : [{
           functionDeclarations: [
@@ -1041,13 +1053,14 @@ function createServer(conn = dbMod.openDb()) {
             },
             {
               name: 'board_mark_spoken_correct',
-              description: 'Call this when the child answers or repeats the current word/line ALOUD by voice. Learn phase: ticks the word and moves to the next unlearned word. Quiz/round games: awards a star and advances to the next round (or completes the game). Songs: moves to the next lyric line. Self-paced boards (memory match, mystery boxes, ordering, video): ONLY awards a star — the game continues until the child completes the board.',
+              description: 'Call this right after the child answers or repeats the current word/line ALOUD — BEFORE you praise it. The board CHECKS the pronunciation against the child\'s own microphone transcript at the admin-set strictness: if it returns ok:false / accepted:false the word was NOT accepted — do not praise it as correct, follow "instruction" (model the word, let the child try again). If it returns effort:true it was accepted only as a good try. Learn phase: ticks the word and moves to the next unlearned word. Quiz/round games: awards a star and advances. Songs: next lyric line. Self-paced boards: ONLY awards a star.',
               parameters: {
                 type: 'OBJECT',
                 properties: {
-                  word: { type: 'STRING', description: 'The word the child just spoke correctly' }
+                  word: { type: 'STRING', description: 'The target word/line the child was asked to say (the board word)' },
+                  heard: { type: 'STRING', description: 'EXACTLY what the child actually said, written in English letters as it sounded — even when wrong (e.g. target "bed" but the child said "bod" → "bod"; said "black" → "black"; mumbled → ""). NEVER just copy the target word if the child said something different.' }
                 },
-                required: ['word']
+                required: ['word', 'heard']
               }
             },
             {

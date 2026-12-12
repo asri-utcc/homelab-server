@@ -1092,6 +1092,11 @@ window.BrightSpeakApp = (function () {
       0: 'M0 อนุบาล 1', 1: 'M1 อนุบาล 2', 2: 'M2 อนุบาล 3', 3: 'M3 ป.1', 4: 'M4 ป.2',
       5: 'M5 ป.3', 6: 'M6 ป.4', 7: 'M7 ป.5', 8: 'M8 ป.6'
     };
+    const isAdmin = Boolean(session && session.role === 'superadmin');
+    const pronOpts = [
+      ['', 'ออกเสียง: ตามค่าระบบ'], ['participation', '🙌 เน้นร่วมกิจกรรม'], ['gentle', '🌱 ยืดหยุ่น'],
+      ['standard', '⭐ มาตรฐาน'], ['strict', '🎯 เข้มงวด']
+    ];
     students.forEach((s) => {
       const div = document.createElement('div');
       div.className = 'booking-item';
@@ -1118,6 +1123,11 @@ window.BrightSpeakApp = (function () {
               ${[0, 1, 2, 3, 4, 5, 6, 7, 8].map((lv) => `<option value="${lv}" ${mLv === lv ? 'selected' : ''}>${mathLvNames[lv]}</option>`).join('')}
             </select>
           </label>
+          ${isAdmin ? `<label class="text-xs muted">🎙️
+            <select class="inp inp-sm" style="width:auto" data-stu-pron="${s.id}" title="ความเข้มงวดการออกเสียงภาษาอังกฤษของน้องคนนี้ (admin)">
+              ${pronOpts.map(([v, lbl]) => `<option value="${v}" ${(s.pronunciationStrictness || '') === v ? 'selected' : ''}>${lbl}</option>`).join('')}
+            </select>
+          </label>` : ''}
           <button class="btn btn-secondary btn-sm" data-math-report="${s.id}">📊 ทักษะคณิต</button>
           <button class="btn btn-secondary btn-sm" data-view-mem="${s.id}">🧠 ความจำครู</button>
           <button class="btn btn-danger btn-sm" data-del-stu="${s.id}">ลบ</button>
@@ -1132,6 +1142,15 @@ window.BrightSpeakApp = (function () {
         try {
           await api(`/api/students/${sel.dataset.stuLevel}`, { method: 'PATCH', body: JSON.stringify({ englishLevel: newLv }) });
           toast(`✅ ปรับระดับภาษาอังกฤษเป็น ${lvNames[newLv]} เรียบร้อย!`);
+          refreshPortalData();
+        } catch (err) { toast(`❌ ${err.message}`); }
+      };
+    });
+    sList.querySelectorAll('[data-stu-pron]').forEach((sel) => {
+      sel.onchange = async () => {
+        try {
+          await api(`/api/students/${sel.dataset.stuPron}`, { method: 'PATCH', body: JSON.stringify({ pronunciationStrictness: sel.value }) });
+          toast(`✅ ตั้งความเข้มงวดการออกเสียงเป็น "${sel.options[sel.selectedIndex].text}" แล้ว (มีผลคาบถัดไป)`);
           refreshPortalData();
         } catch (err) { toast(`❌ ${err.message}`); }
       };
@@ -1390,6 +1409,7 @@ window.BrightSpeakApp = (function () {
     document.getElementById('adm-math-thai-numerals').checked = s.mathShowThaiNumerals !== false;
     document.getElementById('adm-math-auto-level').checked = s.mathAutoLevel !== false;
     document.getElementById('adm-thai-ratio').value = String(s.teacherThaiRatioPct ?? 15);
+    document.getElementById('adm-pron-strictness').value = s.pronunciationStrictness || 'standard';
     document.getElementById('adm-warmup-style').value = s.warmupTalkStyle || 'extended';
     document.getElementById('adm-victory-sec').value = String(s.victoryScreenSec ?? 8);
     document.getElementById('adm-show-board-controls').checked = Boolean(s.showStudentBoardControls);
@@ -1541,6 +1561,7 @@ window.BrightSpeakApp = (function () {
         mathShowThaiNumerals: document.getElementById('adm-math-thai-numerals').checked,
         mathAutoLevel: document.getElementById('adm-math-auto-level').checked,
         teacherThaiRatioPct: Number(document.getElementById('adm-thai-ratio').value),
+        pronunciationStrictness: document.getElementById('adm-pron-strictness').value,
         warmupTalkStyle: document.getElementById('adm-warmup-style').value,
         victoryScreenSec: Number(document.getElementById('adm-victory-sec').value),
         showStudentBoardControls: document.getElementById('adm-show-board-controls').checked,

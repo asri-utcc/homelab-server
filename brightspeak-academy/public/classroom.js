@@ -466,7 +466,7 @@ window.BrightSpeakClassroom = (function () {
       ? `LESSON PROGRESS: Final Goodbye Song (all ${Math.max(0, steps.length - 1)} activities done). ~${remMin} min left on the clock — the class ends right after this song, even if time remains.`
       : `LESSON PROGRESS: Activity ${stepIndex + 1} of ${gbIdx >= 0 ? gbIdx : steps.length} (${activitiesLeft} more after this, then the Goodbye Song). ~${remMin} min left on the clock. Play each planned activity ONCE to completion — NEVER invent extra games, repeat rounds or stall to fill time; finishing early is GOOD.`;
     const phaseLabel = snap.phase === 'learn'
-      ? `PHASE 1: LEARN & REPEAT ONCE (${snap.round || 1}/${snap.totalRounds || 1}) — Introduce each word ONCE, mark with board_mark_spoken_correct(word) when child repeats, NEVER loop back to already-taught words!`
+      ? `PHASE 1: LEARN & REPEAT ONCE (${snap.round || 1}/${snap.totalRounds || 1}) — Introduce each word ONCE, call board_mark_spoken_correct(word, heard) when child repeats (the board checks pronunciation — if accepted:false, coach one more try), NEVER loop back to already-taught words!`
       : snap.phase === 'completed'
         ? `PHASE 3: GAME COMPLETE! Trophy & Stats Celebration screen is showing! Cheer warmly for ${ctx.student.nickname} without rushing!`
         : snap.supportsLearnPhase
@@ -550,12 +550,24 @@ window.BrightSpeakClassroom = (function () {
     }
     if (name === 'board_mark_spoken_correct') {
       ensureBoardVisible();
-      const res = window.BrightSpeakGames.markSpokenCorrect(args.word || '');
+      // Pronunciation gate: the board double-checks the teacher's "correct" against the child's own mic transcript
+      const speech = {
+        heard: args.heard || '',
+        transcript: (window.BrightSpeakLive && window.BrightSpeakLive.getRecentChildSpeech) ? window.BrightSpeakLive.getRecentChildSpeech(15000) : '',
+        level: (ctx && ctx.engineConfig && ctx.engineConfig.pronunciationStrictness) || 'standard'
+      };
+      const res = window.BrightSpeakGames.markSpokenCorrect(args.word || '', speech);
+      const pron = res.pronunciation || null;
+      if (pron && pron.target && (res.accepted === false || pron.effort)) {
+        weakWords.add(pron.target);
+        if (res.accepted === false) attemptCount += 1;
+        updateAdaptiveBadge();
+      }
       if (res.awardedStar) {
         stars += 1;
         attemptCount += 1;
         correctCount += 1;
-        if (res.markedWord) masteredWords.add(res.markedWord);
+        if (res.markedWord && !(pron && pron.effort)) masteredWords.add(res.markedWord);
         document.getElementById('cls-stars').textContent = String(stars);
         updateAdaptiveBadge();
       }

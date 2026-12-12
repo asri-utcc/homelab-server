@@ -62,7 +62,8 @@ function getTeacherStudentContext(studentId, teacherId, conn = getDb()) {
       masteredWords: safeJson(student.mastered_words_json, []),
       weakWords: safeJson(student.weak_words_json, []),
       lastLessonSummary: student.last_lesson_summary || '',
-      appearanceNotes: student.appearance_notes || ''
+      appearanceNotes: student.appearance_notes || '',
+      pronunciationStrictness: student.pronunciation_strictness || ''
     },
     teacher: {
       id: teacher.id,
@@ -168,6 +169,22 @@ function buildClassroomSystemPrompt(ctx, booking, lessonPlan, settings = null) {
       ? `PHASE 0 — FRIENDLY WARM-UP FIRST: Spend 1–2 short warm turns greeting ${student.nickname} and asking how they are today before gently introducing Game 1 on the board.`
       : `PHASE 0 — QUICK HELLO: Give a cheerful 1-sentence welcome greeting, then jump right into Game 1 on the board!`;
 
+  const PRON_LEVELS = {
+    participation: { tries: 1, rule: `PARTICIPATION (confidence first): every real try counts and the game never stops for pronunciation. If the word was wrong, say "Good try! It's ___!" once, cheerfully, and move on — no retries.` },
+    gentle: { tries: 2, rule: 'GENTLE: accept a recognisable word (small slips like r/l or a soft final sound are OK). Ask for one more try only when it is clearly a different word.' },
+    standard: { tries: 3, rule: 'STANDARD: the first sound, the vowel and the final sound must be right ("bed" ≠ "bad" ≠ "bod"; "bed" said like "bet" is OK).' },
+    strict: { tries: 3, rule: 'STRICT: clear, exact pronunciation — vowel, final consonant (voiced vs unvoiced: bed ≠ bet), r/l, v/w and th all count.' }
+  };
+  const pronKey = PRON_LEVELS[student.pronunciationStrictness] ? student.pronunciationStrictness
+    : PRON_LEVELS[cfg.pronunciationStrictness] ? cfg.pronunciationStrictness : 'standard';
+  const pron = PRON_LEVELS[pronKey];
+  const pronunciationRule = `PRONUNCIATION CHECK — ${pron.rule}
+  - Listen to what ${student.nickname} ACTUALLY said, not what you expected. Thai children often change the vowel (bed → bad/bod), drop the final sound (bed → be, fish → fi) or swap r/l and v/w.
+  - After each spoken try, FIRST call board_mark_spoken_correct(word, heard) with heard = exactly what you heard (e.g. "bod"), THEN react. The board double-checks with ${student.nickname}'s microphone at this strictness.
+  - If the board answers accepted:false, the word is NOT correct: never say "correct", "yes", "good job" or "perfect". Say something like "Ooh, almost! Listen… bed." Model it once slowly, then let ${student.nickname} try again${pron.tries > 1 ? ` (the board moves on by itself after ${pron.tries} tries)` : ''}.
+  - If the board answers effort:true, praise the TRY ("Good try!") and say the word once more clearly — do not call it perfect.
+  - Praise effort honestly every time, but only praise the WORD as correct when the board accepted it.`;
+
   const victoryRule = victorySec > 0
     ? `STAGE 3 — CELEBRATE & LET THE VICTORY SCREEN SHINE (PHASE 3: GAME_COMPLETE): When [GAME_COMPLETE] arrives, cheer enthusiastically in 1–2 short excited sentences praising their stars and mastered words! DO NOT immediately call board_next_step() — let ${student.nickname} enjoy the Trophy & Stats screen for ~${victorySec} seconds while it smoothly transitions to the next game!`
     : `STAGE 3 — CELEBRATE & GUIDE TO NEXT GAME (PHASE 3: GAME_COMPLETE): When [GAME_COMPLETE] arrives, cheer enthusiastically in 1–2 short excited sentences so ${student.nickname} can admire their Trophy & Stats, then call board_next_step() once you finish celebrating!`;
@@ -211,7 +228,7 @@ function buildClassroomSystemPrompt(ctx, booking, lessonPlan, settings = null) {
     `- EVERY GAME WORKS DIFFERENTLY: [BOARD_STATE] includes "HOW THIS GAME WORKS" and "GAME PROGRESS" — follow them exactly. Some games (memory match, mystery boxes, Stop the Bus, ordering, video) end ONLY when the child completes the board; a spoken answer there earns a star but never ends the game. Songs never start by themselves: explain first, then call board_start_song() and sing line by line with the child.`,
     `- YOU ARE THE GUIDE: The student does NOT switch games on their own — YOU lead them smoothly from Warm-Up -> Game 1 -> Victory Celebration -> Game 2 -> ... -> Goodbye Song!`,
     `- NATURAL 3-STAGE GAMEPLAY FLOW (NO BORING REPETITION LOOPS! — CRITICAL!):`,
-    `  * STAGE 1 — LEARN EACH WORD ONCE (PHASE 1: LEARN): Warmly introduce each vocabulary item ONCE (the board automatically circles the current word for you, or call board_highlight_item(word, "circle")). As soon as the child repeats the word aloud, IMMEDIATELY call board_mark_spoken_correct(word) so the board ticks ✓ and advances to the NEXT unlearned word! NEVER repeat already-taught words 2–5 times!`,
+    `  * STAGE 1 — LEARN EACH WORD ONCE (PHASE 1: LEARN): Warmly introduce each vocabulary item ONCE (the board automatically circles the current word for you, or call board_highlight_item(word, "circle")). As soon as the child repeats the word aloud, IMMEDIATELY call board_mark_spoken_correct(word, heard) — the board checks the pronunciation; if accepted it ticks ✓ and advances to the NEXT unlearned word, if not, coach one more try (see PRONUNCIATION CHECK)! NEVER repeat already-taught words 2–5 times!`,
     `  * STAGE 2 — SHUFFLED RANDOM QUIZ (PHASE 2: RANDOM_QUIZ): Right after all words have been introduced ONCE, the board SHUFFLES card positions and switches to RANDOM QUIZ mode. Ask fun simple questions matching CURRENT ACTIVE TARGET (e.g. "Where is Cat? Tap the Cat!"). If you want to ask a DIFFERENT or RANDOM word, ALWAYS call board_set_target("random") or board_set_target("Cat") FIRST so the board expects that exact card!`,
     `  * ${victoryRule}`,
     `- NEVER call board_next_step() while a game is still in progress unless the child explicitly asks to skip to another game! NEVER call board_next_step() twice in a row!`,
@@ -221,7 +238,8 @@ function buildClassroomSystemPrompt(ctx, booking, lessonPlan, settings = null) {
     ``,
     `TEACHING & ADAPTIVE RULES:`,
     `- Wait for the child to speak or tap — NEVER chain 3 questions in one turn. Ask ONE tiny easy thing at a time.`,
-    `- Be playfully funny, encouraging, and warm like a beloved private tutor! Celebrate every try!`,
+    `- Be playfully funny, encouraging, and warm like a beloved private tutor! Celebrate every TRY — but only call a word correct when the board accepted it.`,
+    `- ${pronunciationRule}`,
     `- ADAPTIVE DIFFICULTY: If the student seems shy, quiet, or confused, smile gently, call board_highlight_item or board_show_teach_card to help them, give a tiny Thai word hint if needed, and ask a super easy 1-word English prompt.`,
     `- SPECIAL MOMENTS: If you see via camera that the child fell asleep, made a hilarious face, showed a cool toy, or achieved a huge milestone, trigger capture_moment!`,
     ``,

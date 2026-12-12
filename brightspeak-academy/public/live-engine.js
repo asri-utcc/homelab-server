@@ -28,6 +28,8 @@ window.BrightSpeakLive = (function () {
 
   let curOutputTranscript = '';
   let curInputTranscript = '';
+  // Child mic transcription chunks for the pronunciation gate: { at, text, overTeacher }
+  let childSpeechLog = [];
   let firstChunkAt = 0;
   let lastSendAt = 0;
   let speakingCheckTimer = null;
@@ -755,6 +757,9 @@ window.BrightSpeakLive = (function () {
 
     if (sc.inputTranscription && sc.inputTranscription.text) {
       curInputTranscript += sc.inputTranscription.text;
+      // overTeacher: heard while the teacher's audio was playing (could be speaker echo of the teacher's own model word)
+      childSpeechLog.push({ at: Date.now(), text: sc.inputTranscription.text, overTeacher: activeSources.length > 0 });
+      if (childSpeechLog.length > 60) childSpeechLog = childSpeechLog.slice(-40);
       callbacks.onChildText(curInputTranscript.trim());
     }
 
@@ -853,6 +858,7 @@ window.BrightSpeakLive = (function () {
     liveReady = false;
     curOutputTranscript = '';
     curInputTranscript = '';
+    childSpeechLog = [];
     stopMicStream();
     stopVideoStream();
     stopPlayback();
@@ -863,8 +869,17 @@ window.BrightSpeakLive = (function () {
     if (speakingCheckTimer) { clearInterval(speakingCheckTimer); speakingCheckTimer = null; }
   }
 
+  // What the child's mic transcription heard recently (independent of what the teacher model claims it heard)
+  function getRecentChildSpeech(windowMs = 15000) {
+    const since = Date.now() - windowMs;
+    const recent = childSpeechLog.filter((c) => c.at >= since);
+    const clean = recent.filter((c) => !c.overTeacher);
+    return (clean.length ? clean : recent).map((c) => c.text).join('').replace(/\s+/g, ' ').trim();
+  }
+
   return {
     setCallbacks,
+    getRecentChildSpeech,
     unlockAudio,
     getAnalyser,
     getAudioState,

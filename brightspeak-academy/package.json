@@ -5,7 +5,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node --disable-warning=ExperimentalWarning --test test/brightspeak.test.js test/math.test.js"
+    "test": "node --disable-warning=ExperimentalWarning --test test/brightspeak.test.js test/math.test.js test/pronunciation.test.js"
   },
   "engines": {
     "node": ">=22.0.0"

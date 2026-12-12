@@ -975,22 +975,74 @@ window.BrightSpeakGames = (function () {
     };
   }
 
-  // Teacher Tool: board_mark_spoken_correct(word) — when child answers by VOICE instead of tapping!
-  function markSpokenCorrect(word) {
+  // ── PRONUNCIATION GATE ─────────────────────────────────────────────────
+  // Quiz rounds where the spoken answer IS the target word (other games: spelling, true/silly, sorting… answer differently)
+  const SPOKEN_WORD_QUIZ_GAMES = new Set(['safari-ispy', 'feed-bobo', 'balloon-pop', 'magic-room', 'phonics-detective', 'boss-quiz',
+    'odd-one-out', 'kims-memory-tray', 'guess-who-grid', 'riddle-vault', 'word-bingo', 'stop-the-bus']);
+
+  // Returns null when the spoken word may be accepted, or the "try again" tool result when it may not.
+  // speech = { heard, transcript, level } from the classroom; the decision is kept in session.lastPronunciation.
+  function pronunciationGate(target, speech) {
+    session.lastPronunciation = null;
+    const P = window.BrightSpeakPronunciation;
+    if (!P || !speech || !P.isGateableTarget(target)) return null;
+    const tries = session.pronTries || (session.pronTries = {});
+    const key = `${session.gameId}|${session.phase}|${session.quizIndex}|${String(target).toLowerCase()}`;
+    const attempt = (tries[key] || 0) + 1;
+    const v = P.judge(target, { transcript: speech.transcript, heard: speech.heard, level: speech.level, attempt });
+    session.lastPronunciation = { ...v, target };
+    if (v.accept) {
+      delete tries[key];
+      return null;
+    }
+    tries[key] = attempt;
+    playSfx('try');
+    const kid = 'the child';
+    return {
+      ok: false,
+      accepted: false,
+      pronunciation: { verdict: v.verdict, target, childSaid: v.heardText || '(unclear)', attempt, maxTries: v.maxTries, level: v.level, problem: v.diagnosis.en, thaiTip: v.diagnosis.th },
+      instruction: v.verdict === 'no_speech'
+        ? `The board did NOT hear a clear attempt at "${target}". Do NOT praise it as correct. Kindly ask ${kid} to say "${target}" again, loud and clear.`
+        : `NOT correct yet — the board did NOT tick "${target}". ${v.diagnosis.en} Do NOT say "correct", "yes", "good job" or "perfect". Say something warm like "Ooh, almost! Listen… ${target}." Model it once slowly (stretch the tricky sound, a tiny Thai tip if useful: ${v.diagnosis.th}), then ask ${kid} to try again (try ${attempt + 1} of ${v.maxTries}). Call board_mark_spoken_correct again after the new try.`,
+      board: getBoardState()
+    };
+  }
+
+  // Note for the teacher when a word was let through as "good try" rather than as correct
+  function pronunciationNote() {
+    const v = session.lastPronunciation;
+    if (!v || !v.accept) return {};
+    if (!v.effort) return { pronunciation: { verdict: v.verdict, target: v.target, level: v.level } };
+    return {
+      pronunciation: { verdict: v.verdict, target: v.target, childSaid: v.heardText || '', effort: true, level: v.level, problem: v.diagnosis.en },
+      note: `Accepted as a GOOD TRY, not as perfect (${v.diagnosis.en}). Praise the effort ("Good try!"), say "${v.target}" once more clearly, and move on — do NOT call it perfect.`
+    };
+  }
+
+  // Teacher Tool: board_mark_spoken_correct(word, heard) — when child answers by VOICE instead of tapping!
+  // speech (from the classroom): { heard, transcript, level } — feeds the pronunciation gate.
+  function markSpokenCorrect(word, speech = null) {
     if (session.phase === 'completed') {
       return { ok: true, gameCompleted: true, board: getBoardState() };
     }
     // Math: a spoken answer is CHECKED, never just accepted
     if (session.isMath) return checkMathAnswer(word);
+    session.lastPronunciation = null;
     const needle = String(word || '').trim().toLowerCase();
-    if (isSelfPaced()) return markSelfPacedSpoken(needle, word);
-    if (session.gameId === 'word-bingo') return markBingoSpoken();
+    if (isSelfPaced()) return markSelfPacedSpoken(needle, word, speech);
+    if (session.gameId === 'word-bingo') return markBingoSpoken(speech);
     if (session.gameId === 'sing-along' && !session.extraState.started) {
       return { ok: false, notStarted: true, reason: 'The song has not started yet. Call board_start_song() when the child is ready to sing.', board: getBoardState() };
     }
+    const gateable = session.gameId !== 'sing-along' && !TALK_ROUND_GAMES.has(session.gameId);
 
     if (session.phase === 'learn') {
       const match = (needle && session.learnQueue.find((it) => it.word && it.word.toLowerCase() === needle)) || getActiveLearnItem();
+      if (gateable && match && match.word) {
+        const blocked = pronunciationGate(match.word, speech);
+        if (blocked) return blocked;
+      }
       if (match && match.word) {
         session.taughtWords.add(match.word.toLowerCase());
         session.lastTaughtWord = match.word;
@@ -1004,6 +1056,7 @@ window.BrightSpeakGames = (function () {
           ok: true,
           phaseChanged: 'quiz',
           phase: 'quiz',
+          ...pronunciationNote(),
           message: 'All words learned once! Switched to SHUFFLED RANDOM QUIZ mode!',
           board: getBoardState()
         };
@@ -1014,6 +1067,7 @@ window.BrightSpeakGames = (function () {
         phase: 'learn',
         markedWord: match ? match.word : word,
         nextWord: nextLearn.word,
+        ...pronunciationNote(),
         board: getBoardState()
       };
     }
@@ -1026,6 +1080,10 @@ window.BrightSpeakGames = (function () {
     }
     const cur = getActiveQuizItem();
     const matchedWord = (cur && (cur.word || cur.target || cur.answer || cur.oddWord)) || word || '';
+    if (gateable && SPOKEN_WORD_QUIZ_GAMES.has(session.gameId) && typeof matchedWord === 'string') {
+      const blocked = pronunciationGate(matchedWord, speech);
+      if (blocked) return blocked;
+    }
     session.starsInGame += 1;
     session.attemptsInGame += 1;
     session.correctInGame += 1;
@@ -1036,6 +1094,7 @@ window.BrightSpeakGames = (function () {
       ok: true,
       markedWord: matchedWord,
       awardedStar: true,
+      ...pronunciationNote(),
       ...res
     };
   }
@@ -1049,19 +1108,21 @@ window.BrightSpeakGames = (function () {
   }
 
   // Spoken answers in self-paced games: star only — except Stop-the-Bus, where saying a matching word marks it found.
-  function markSelfPacedSpoken(needle, rawWord) {
+  function markSelfPacedSpoken(needle, rawWord, speech = null) {
     if (session.gameId === 'stop-the-bus') {
       const choices = (state.payload && state.payload.choices) || [];
       const hit = choices.find((c) => c.startsWithLetter && c.word && c.word.toLowerCase() === needle);
       if (hit && !session.completedWords.has(hit.word.toLowerCase())) {
+        const blocked = pronunciationGate(hit.word, speech);
+        if (blocked) return blocked;
         session.completedWords.add(hit.word.toLowerCase());
         awardSpokenStar();
         if (session.completedWords.size >= session.totalQuizRounds) {
           enterCompletedPhase(false);
-          return { ok: true, awardedStar: true, markedWord: hit.word, gameCompleted: true, phase: 'completed', board: getBoardState() };
+          return { ok: true, awardedStar: true, markedWord: hit.word, gameCompleted: true, phase: 'completed', ...pronunciationNote(), board: getBoardState() };
         }
         drawCurrentState();
-        return { ok: true, awardedStar: true, markedWord: hit.word, gameCompleted: false, board: getBoardState() };
+        return { ok: true, awardedStar: true, markedWord: hit.word, gameCompleted: false, ...pronunciationNote(), board: getBoardState() };
       }
     }
     awardSpokenStar();
@@ -1077,21 +1138,23 @@ window.BrightSpeakGames = (function () {
   }
 
   // Bingo by voice: stamp the current clue's cell, then check for 3-in-a-row
-  function markBingoSpoken() {
+  function markBingoSpoken(speech = null) {
     const cur = getActiveQuizItem();
     const cells = session.displayItems;
     const stamped = session.extraState.stamped || (session.extraState.stamped = new Set());
     const idx = cur ? cells.findIndex((c) => c.id === cur.id) : -1;
     if (idx < 0) return { ok: false, error: 'No active bingo clue', board: getBoardState() };
+    const blocked = pronunciationGate(cells[idx].word, speech);
+    if (blocked) return blocked;
     stamped.add(idx);
     awardSpokenStar();
     if (BINGO_LINES.some((line) => line.every((k) => stamped.has(k)))) {
       session.completedWords.add(cells[idx].word.toLowerCase());
       enterCompletedPhase(false);
-      return { ok: true, awardedStar: true, markedWord: cells[idx].word, gameCompleted: true, phase: 'completed', board: getBoardState() };
+      return { ok: true, awardedStar: true, markedWord: cells[idx].word, gameCompleted: true, phase: 'completed', ...pronunciationNote(), board: getBoardState() };
     }
     const res = advanceRound({ notifyTeacher: false });
-    return { ok: true, awardedStar: true, markedWord: cells[idx].word, ...res };
+    return { ok: true, awardedStar: true, markedWord: cells[idx].word, ...pronunciationNote(), ...res };
   }
 
   // ── SHARED UI COMPONENTS: PHASE PROGRESS BAR & GAME COMPLETE SCREEN ───────

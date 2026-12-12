@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=15" />
+  <link rel="stylesheet" href="styles.css?v=16" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -620,6 +620,17 @@
                     </label>
                   </div>
                   <div class="grid-2 gap-sm mt-xs">
+                    <label class="lbl">ความเข้มงวดการออกเสียง (ค่าเริ่มต้นทุกคน · ปรับรายคนได้ที่การ์ดนักเรียน)
+                      <select id="adm-pron-strictness" class="inp">
+                        <option value="participation">🙌 เน้นร่วมกิจกรรม — ทุกความพยายามผ่าน ครูพูดคำที่ถูกให้ฟังแล้วไปต่อ</option>
+                        <option value="gentle">🌱 ยืดหยุ่น — ฟังออกว่าเป็นคำนี้ก็ผ่าน (r/l, เสียงท้ายเบาได้) · ลองได้ 2 ครั้ง</option>
+                        <option value="standard">⭐ มาตรฐาน — พยัญชนะต้น สระ เสียงท้ายต้องถูก (bed ≠ bad/bod) · ลองได้ 3 ครั้ง (แนะนำ)</option>
+                        <option value="strict">🎯 เข้มงวด — ต้องตรงคำ (bed ≠ bet, r/l, v/w) · ลองได้ 3 ครั้ง</option>
+                      </select>
+                    </label>
+                    <div class="muted text-xs" style="align-self:end">ครูจะตรวจคำที่เด็กพูดเทียบกับเสียงไมค์จริงของเด็กอีกชั้น ถ้าไม่ผ่านจะไม่ชมว่าถูก แต่ให้ฟังแล้วลองใหม่ ครบจำนวนครั้งแล้วจะไปต่อเองและบันทึกเป็นคำที่ต้องฝึก</div>
+                  </div>
+                  <div class="grid-2 gap-sm mt-xs">
                     <label class="lbl">ช่วงคุยทักทายสัพเพเหระตอนเปิดห้อง (Warm-up Talk)
                       <select id="adm-warmup-style" class="inp">
                         <option value="extended">💬 คุยทักทายอบอุ่นนานขึ้น (3–4 เทิร์นก่อนเข้าเกม · แนะนำ)</option>
@@ -787,12 +798,13 @@
   <div id="toast-root" class="toast-root"></div>
   <div id="confetti-root" class="confetti-root"></div>
 
-  <script src="avatar-rig.js?v=15"></script>
-  <script src="live-engine.js?v=15"></script>
-  <script src="math-speech.js?v=15"></script>
-  <script src="math-visuals.js?v=15"></script>
-  <script src="games-ui.js?v=15"></script>
-  <script src="classroom.js?v=15"></script>
-  <script src="app.js?v=15"></script>
+  <script src="avatar-rig.js?v=16"></script>
+  <script src="live-engine.js?v=16"></script>
+  <script src="math-speech.js?v=16"></script>
+  <script src="math-visuals.js?v=16"></script>
+  <script src="pronunciation.js?v=16"></script>
+  <script src="games-ui.js?v=16"></script>
+  <script src="classroom.js?v=16"></script>
+  <script src="app.js?v=16"></script>
 </body>
 </html>

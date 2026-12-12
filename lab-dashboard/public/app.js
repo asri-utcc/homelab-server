@@ -796,6 +796,7 @@ function switchTerminalSubtab(subtab) {
 
     if (panelShell) panelShell.style.display = (target === 'shell') ? 'block' : 'none';
     if (panelGemini) panelGemini.style.display = (target === 'gemini') ? 'block' : 'none';
+    syncChatFrameVisibility();
 
     const textEl = document.getElementById('view-title-text');
     if (textEl && state.activeView === 'terminal') {
@@ -803,6 +804,15 @@ function switchTerminalSubtab(subtab) {
             ? 'Gemini AI Assistant &amp; Project Builder'
             : 'Tactical Web Terminal &amp; Cockpit';
     }
+}
+
+// The AI chat iframe stays loaded while hidden; tell it so it can mute its
+// thinking sound and pause its animations when another view is on screen.
+function syncChatFrameVisibility() {
+    const frame = document.querySelector('#term-subpanel-gemini iframe');
+    if (!frame || !frame.contentWindow) return;
+    const visible = state.activeView === 'terminal' && (state.activeTermSubtab || 'gemini') === 'gemini';
+    try { frame.contentWindow.postMessage({ type: 'lab_pane_visibility', visible }, location.origin); } catch (_) {}
 }
 
 function updateSidebarIndicator(target) {
@@ -941,6 +951,7 @@ function switchView(viewName, updateHash = true) {
         }
 
         document.body.classList.toggle('is-mobile-terminal-view', target === 'terminal');
+        syncChatFrameVisibility();
         if (typeof syncMobileTerminalMetrics === 'function') {
             syncMobileTerminalMetrics();
             requestAnimationFrame(syncMobileTerminalMetrics);

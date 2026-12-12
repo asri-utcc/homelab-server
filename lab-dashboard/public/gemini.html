@@ -5427,15 +5427,46 @@ body::before {
 
   // Thinking sound themes live in /ai-think-sounds.js (chosen in Settings)
   function startThinkingLoop() {
-    if (!isSoundEnabled() || !window.AiThinkSounds) return;
+    if (paneIsHidden() || !isSoundEnabled() || !window.AiThinkSounds) return;
     const ctx = getAudioCtx();
     if (!ctx) return;
-    window.AiThinkSounds.start(ctx, window.AiThinkSounds.selected(), () => isRunning && isSoundEnabled());
+    window.AiThinkSounds.start(ctx, window.AiThinkSounds.selected(), () => isRunning && isSoundEnabled() && !paneIsHidden());
   }
 
   function stopThinkingLoop(immediate = false) {
     if (window.AiThinkSounds) window.AiThinkSounds.stop(immediate);
   }
+
+  // ── Pane visibility: the dashboard keeps this page alive in a display:none
+  // iframe when another view is open. While hidden (or the app is in the
+  // background) mute the thinking loop and park the canvas animations; job
+  // polling and the done chime/notification keep working.
+  let hostHidden = (() => {
+    try { return Boolean(window.frameElement && window.frameElement.getClientRects().length === 0); } catch (_) { return false; }
+  })();
+  const parkedFx = new Set();
+  function paneIsHidden() { return hostHidden || document.hidden; }
+  function scheduleFx(fn) {
+    if (paneIsHidden()) parkedFx.add(fn);
+    else requestAnimationFrame(fn);
+  }
+  function syncPaneVisibility() {
+    if (paneIsHidden()) {
+      stopThinkingLoop(true);
+      return;
+    }
+    parkedFx.forEach((fn) => requestAnimationFrame(fn));
+    parkedFx.clear();
+    if (isRunning && window.AiThinkSounds && !window.AiThinkSounds.isPlaying()) startThinkingLoop();
+  }
+  window.addEventListener('message', (ev) => {
+    if (ev.source !== window.parent || !ev.data || ev.data.type !== 'lab_pane_visibility') return;
+    const next = !ev.data.visible;
+    if (next === hostHidden) return;
+    hostHidden = next;
+    syncPaneVisibility();
+  });
+  document.addEventListener('visibilitychange', syncPaneVisibility);
 
   function playAiDoneSound() {
     if (!isSoundEnabled()) return;
@@ -5959,9 +5990,9 @@ body::before {
           }
         }
       }
-      requestAnimationFrame(frame);
+      scheduleFx(frame);
     }
-    requestAnimationFrame(frame);
+    scheduleFx(frame);
 
     // ── 3D Rotating Transparent Quantum Particle Sphere inside Core Orb ───
     (function initCoreParticleSphere() {
@@ -6055,9 +6086,9 @@ body::before {
           pCtx.fill();
         });
 
-        requestAnimationFrame(renderCoreSphere);
+        scheduleFx(renderCoreSphere);
       }
-      requestAnimationFrame(renderCoreSphere);
+      scheduleFx(renderCoreSphere);
     })();
 
     // ── 3-Tier Semantic Orbiting Planets (Telemetry, Services, Smart Home) ──
@@ -7402,9 +7433,9 @@ body::before {
         st.el.style.zIndex = st.grabbed ? '30' : (pz >= 0 ? '12' : '3');
         st.el.style.opacity = st.grabbed ? '1' : (pz < -15 ? (0.62 + (pz + 150) / 400).toFixed(2) : '1');
       }
-      requestAnimationFrame(animatePlanets);
+      scheduleFx(animatePlanets);
     }
-    requestAnimationFrame(animatePlanets);
+    scheduleFx(animatePlanets);
   })();
 
   function setAiThinkingState(thinking) {
@@ -7622,7 +7653,6 @@ body::before {
     }
   }
   loadStatus();
-  fetchQueue();
 
   // Auto-upgrade Tailscale connection to HTTPS so Web Speech API works seamlessly on PC & Mobile
   if (location.protocol === 'http:' && location.hostname.endsWith('.ts.net')) {
@@ -7633,6 +7663,7 @@ body::before {
   const _urlSessionId = _chatUrlParams.get('session') || '';
   let _pendingSearchHighlight = (_chatUrlParams.get('q') || '').trim();
   let currentSessionId = _urlSessionId || localStorage.getItem('core_active_session') || null;
+  fetchQueue(); // needs currentSessionId, so it runs after the declaration
   if (_urlSessionId) {
     localStorage.setItem('core_active_session', _urlSessionId);
   }

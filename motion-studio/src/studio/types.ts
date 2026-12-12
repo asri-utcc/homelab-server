@@ -41,7 +41,7 @@ export type TransitionType =
   | 'spring'
   | 'cut';
 
-export type SubtitleMode = 'floating' | 'bar' | 'karaoke' | 'card' | 'none';
+export type SubtitleMode = 'floating' | 'bar' | 'karaoke' | 'card' | 'silhouette' | 'parable' | 'none';
 
 export interface StylePalette {
   bg: string;
@@ -260,6 +260,20 @@ export interface StudioScene {
   highlight?: string | string[];
   narration?: string;
   source?: string;
+  sourceNarrator?: string;
+  arabic?: string;
+  arabicMeaning?: string;
+  direction?: {
+    shot?: string;
+    mood?: string;
+    pose?: string;
+    props?: string[];
+    prop?: string;
+    cast?: string[];
+    env?: string;
+    object?: string;
+    action?: string;
+  };
   startFrame: number;
   endFrame: number;
   durationFrames?: number;
@@ -461,7 +475,15 @@ function mapPatternToBgTreatment(pattern: string | undefined, isLight: boolean, 
 
 function mapSubtitleMode(raw?: StyleTokens): SubtitleMode {
   const direct = raw?.subtitle?.mode;
-  if (direct === 'floating' || direct === 'bar' || direct === 'karaoke' || direct === 'card' || direct === 'none') {
+  if (
+    direct === 'floating' ||
+    direct === 'bar' ||
+    direct === 'karaoke' ||
+    direct === 'card' ||
+    direct === 'silhouette' ||
+    direct === 'parable' ||
+    direct === 'none'
+  ) {
     return direct;
   }
   switch (raw?.typography?.subtitleStyle) {
@@ -474,6 +496,10 @@ function mapSubtitleMode(raw?: StyleTokens): SubtitleMode {
       return 'karaoke';
     case 'card':
       return 'card';
+    case 'silhouette':
+      return 'silhouette';
+    case 'parable':
+      return 'parable';
     case 'none':
       return 'none';
     default:

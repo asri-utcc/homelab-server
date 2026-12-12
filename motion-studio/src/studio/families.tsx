@@ -1659,11 +1659,11 @@ export const FamilySceneRenderer: React.FC<FamilySceneRendererProps> = (props) =
   if (isIllustratedStyle(props.styleId)) {
     return <IllustratedLayout {...props} />;
   }
-  if (props.tokens.family === 'flat-cartoon') {
-    return <FlatCartoonLayout {...props} />;
-  }
   if (hasStyleDirector(props.styleId)) {
     return <StyleDirectedLayout {...props} />;
+  }
+  if (props.tokens.family === 'flat-cartoon') {
+    return <FlatCartoonLayout {...props} />;
   }
   if (props.hasHero || (props.styleId && hasHeroSignature(props.styleId))) {
     return <HeroStyleSceneLayout {...props} />;

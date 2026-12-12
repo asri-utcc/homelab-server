@@ -64,18 +64,25 @@ RELIGIOUS_KEYWORDS = (
 
 STYLE_POOLS: dict[str, list[str]] = {
     "tech": [
-        "look-3", "look-5", "look-8", "look-9", "look-21",
-        "look-29", "look-33", "look-34", "look-38", "look-1",
+        "look-1", "look-2", "look-3", "look-5", "look-7", "look-8", "look-9",
+        "look-10", "look-12", "look-15", "look-19", "look-20", "look-21", "look-22",
+        "look-24", "look-27", "look-29", "look-33", "look-34", "look-35", "look-37",
+        "look-38", "look-39", "look-40", "look-41", "look-42", "look-45", "look-46",
+        "look-47", "look-49",
     ],
     "health": [
-        "look-5", "look-8", "look-23", "look-26", "look-31",
-        "look-33", "look-36", "look-37", "look-1", "look-21",
+        "look-1", "look-2", "look-5", "look-7", "look-8", "look-14", "look-16",
+        "look-18", "look-21", "look-23", "look-24", "look-26", "look-27", "look-31",
+        "look-33", "look-36", "look-37", "look-38", "look-39", "look-43", "look-44",
+        "look-45", "look-47", "look-48", "look-49",
     ],
     "history": [
-        "look-4", "look-6", "look-28", "look-30", "look-31",
-        "look-36", "look-43", "look-44", "look-1", "look-3",
+        "look-1", "look-3", "look-4", "look-6", "look-14", "look-16", "look-17",
+        "look-19", "look-23", "look-26", "look-28", "look-30", "look-31", "look-32",
+        "look-36", "look-43", "look-44", "look-46", "look-47", "look-48", "look-49",
     ],
     "islamic": [
+        "look-48", "look-49", "look-47",
         "sacred-night", "sacred-dawn", "sacred-sunset",
     ],
 }
@@ -780,7 +787,7 @@ def _compute_empirical_baseline(videos: list[dict[str, Any]]) -> dict[str, Any]:
             "titleGuidance": "ตั้งชื่อแนวเปิดความจริงหรือคำถามชวนสงสัย + ยุคสมัยสั้นๆ ลงท้าย #Shorts",
         },
         "islamic": {
-            "preferredStyles": ["sacred-night", "sacred-dawn", "sacred-sunset"],
+            "preferredStyles": ["look-48", "look-49", "look-47", "sacred-night", "sacred-dawn", "sacred-sunset"],
             "targetDurationSec": max(42, min(55, _compute_target_duration("islamic"))),
             "hookGuidance": "เปิดด้วยบรรยากาศสงบยามค่ำคืนที่ปลอบประโลมใจ เตือนสติอย่างอ่อนโยนตั้งแต่คำแรก",
             "topicGuidance": "เน้นดุอาอ์ ซิกรุลลอฮ์ และหะดีษเศาะฮีหฺที่ปฏิบัติได้ทันทีก่อนนอนหรือหลังละหมาด",
@@ -849,7 +856,7 @@ def synthesize_strategy(
         f"สไตล์สะอาดที่อนุญาตให้เลือกสำหรับ islamic: {json.dumps(STYLE_POOLS['islamic'])}\n\n"
         "กติกาบังคับ:\n"
         "1. targetDurationSec ของ tech, health, history, islamic ต้องเป็นจำนวนเต็มระหว่าง 28 ถึง 55 วินาที\n"
-        "2. preferredStyles ของ tech, health, history เลือกจากรายการสไตล์ที่อนุญาตอย่างน้อย 4-6 สไตล์; สำหรับ islamic เลือกจาก sacred-night, sacred-dawn, sacred-sunset\n"
+        "2. preferredStyles ของ tech, health, history เลือกจากรายการสไตล์ที่อนุญาตอย่างน้อย 6-10 สไตล์ (รวม look-47/48/49 ได้); สำหรับ islamic เลือกจาก look-48, look-49, look-47, sacred-night, sacred-dawn, sacred-sunset\n"
         "3. ห้ามแต่งสถิติเอง สำหรับ tech/health/history/news ห้ามมีเนื้อหาศาสนา (เฉพาะ islamic เท่านั้นที่เป็นศาสนาอิสลามแบบอ้างอิงหะดีษเศาะฮีหฺ/อัลกุรอาน)\n"
         "4. ตอบเป็น JSON object เดียวเท่านั้นตามโครงสร้างนี้:\n"
         "{\n"
@@ -927,7 +934,7 @@ def synthesize_strategy(
         dur = max(28, min(55, dur))
         strip_rel = slot != "islamic"
         return {
-            "preferredStyles": clean_styles[:7],
+            "preferredStyles": clean_styles[:10],
             "targetDurationSec": dur,
             "hookGuidance": _sanitize_guidance(str(raw.get("hookGuidance") or ""), strip_religious=strip_rel) or base["hookGuidance"],
             "topicGuidance": _sanitize_guidance(str(raw.get("topicGuidance") or ""), strip_religious=strip_rel) or base["topicGuidance"],

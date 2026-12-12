@@ -94,26 +94,41 @@ HEALTH_DISCLAIMER = (
 
 STYLE_POOLS: dict[str, list[str]] = {
     "tech": [
-        "look-3", "look-5", "look-8", "look-9", "look-21",
-        "look-29", "look-33", "look-34", "look-38", "look-1", "look-47",
+        "look-1", "look-2", "look-3", "look-5", "look-7", "look-8", "look-9",
+        "look-10", "look-12", "look-15", "look-19", "look-20", "look-21", "look-22",
+        "look-24", "look-27", "look-29", "look-33", "look-34", "look-35", "look-37",
+        "look-38", "look-39", "look-40", "look-41", "look-42", "look-45", "look-46",
+        "look-47", "look-49",
     ],
     "health": [
-        "look-5", "look-8", "look-23", "look-26", "look-31",
-        "look-33", "look-36", "look-37", "look-1", "look-21", "look-47",
+        "look-1", "look-2", "look-5", "look-7", "look-8", "look-14", "look-16",
+        "look-18", "look-21", "look-23", "look-24", "look-26", "look-27", "look-31",
+        "look-33", "look-36", "look-37", "look-38", "look-39", "look-43", "look-44",
+        "look-45", "look-47", "look-48", "look-49",
     ],
     "history": [
-        "look-4", "look-6", "look-28", "look-30", "look-31",
-        "look-36", "look-43", "look-44", "look-1", "look-3", "look-47",
+        "look-1", "look-3", "look-4", "look-6", "look-14", "look-16", "look-17",
+        "look-19", "look-23", "look-26", "look-28", "look-30", "look-31", "look-32",
+        "look-36", "look-43", "look-44", "look-46", "look-47", "look-48", "look-49",
     ],
     "islamic": [
+        "look-48", "look-49", "look-47",
         "sacred-night", "sacred-dawn", "sacred-sunset",
     ],
 }
 
-# สไตล์ที่ผู้ใช้ชอบ (2026-12-11): น้ำหนักสุ่มสูงกว่า. look-48/49 เป็น bespoke โรงงานเรนเดอร์เองไม่ได้
-# จึงไม่อยู่ใน STYLE_POOLS — ทำเป็นคลิปโบนัสทำมือแทน (ดู skills/motion-video-studio/references)
-FAVOURITE_STYLE_WEIGHTS: dict[str, float] = {"look-47": 3.0}
-STYLE_RECENT_DAYS = 6  # ห้ามซ้ำสไตล์ที่ใช้ไปแล้วภายใน N วันล่าสุด (ทุกสล็อตรวม)
+# สไตล์เล่าเรื่องระดับเรือธง (2026-12-13): บังคับออกทุกวัน 1-2 คลิป/วัน (ไม่ปล่อยให้สุ่มหลุด)
+# และเรนเดอร์เต็มระบบผ่าน StyleDirector (batchS/T/U) โดยไม่ถูกภาพนิ่ง Google Flow ทับ
+SIGNATURE_STYLES = frozenset({"look-47", "look-48", "look-49"})
+SIGNATURE_STYLES_BY_SLOT: dict[str, list[str]] = {
+    "tech": ["look-47", "look-49"],
+    "health": ["look-47", "look-48", "look-49"],
+    "history": ["look-47", "look-48", "look-49"],
+    "islamic": ["look-48", "look-49", "look-47"],
+}
+SACRED_CLASSIC_STYLES = ("sacred-night", "sacred-dawn", "sacred-sunset")
+FAVOURITE_STYLE_WEIGHTS: dict[str, float] = {"look-47": 3.0, "look-48": 3.0, "look-49": 3.0}
+STYLE_RECENT_DAYS = 10  # ห้ามซ้ำสไตล์ที่ใช้ไปแล้วภายใน N วันล่าสุด (ทุกสล็อตรวม)
 
 SLOT_DEFAULTS: dict[str, dict[str, Any]] = {
     "tech": {
@@ -124,7 +139,7 @@ SLOT_DEFAULTS: dict[str, dict[str, Any]] = {
         "scheduleTime": "12:00",
         "cronTime": "11:40",
         "contentMode": "standard",
-        "flowPolicy": {"enabled": True, "minImages": 0, "maxImages": 2},
+        "flowPolicy": {"enabled": True, "minImages": 0, "maxImages": 1},
         "defaultTags": ["เทคโนโลยี", "ไอที", "ความรู้ไอที", "Shorts", "ย่อโลกมายำ"],
     },
     "health": {
@@ -135,7 +150,7 @@ SLOT_DEFAULTS: dict[str, dict[str, Any]] = {
         "scheduleTime": "17:00",
         "cronTime": "16:40",
         "contentMode": "standard",
-        "flowPolicy": {"enabled": True, "minImages": 2, "maxImages": 4},
+        "flowPolicy": {"enabled": True, "minImages": 0, "maxImages": 1},
         "defaultTags": ["สุขภาพ", "ดูแลตัวเอง", "ความรู้สุขภาพ", "Shorts", "ย่อโลกมายำ"],
     },
     "history": {
@@ -146,7 +161,7 @@ SLOT_DEFAULTS: dict[str, dict[str, Any]] = {
         "scheduleTime": "22:00",
         "cronTime": "21:40",
         "contentMode": "standard",
-        "flowPolicy": {"enabled": True, "minImages": 3, "maxImages": 5},
+        "flowPolicy": {"enabled": True, "minImages": 1, "maxImages": 2},
         "defaultTags": ["ประวัติศาสตร์", "ประวัติศาสตร์น่ารู้", "สาระน่ารู้", "Shorts", "ย่อโลกมายำ"],
     },
     "islamic": {
@@ -157,7 +172,7 @@ SLOT_DEFAULTS: dict[str, dict[str, Any]] = {
         "scheduleTime": "00:00",
         "cronTime": "23:40",
         "contentMode": "sacred",
-        "flowPolicy": {"enabled": True, "minImages": 2, "maxImages": 4},
+        "flowPolicy": {"enabled": True, "minImages": 1, "maxImages": 2},
         "defaultTags": ["อิสลาม", "หะดีษ", "อัลกุรอาน", "เตือนใจ", "ดุอาอ์", "ใจที่สงบเมื่อรำลึก", "Shorts"],
     },
 }
@@ -1046,23 +1061,92 @@ def _recent_style_usage(target_date: date, slot: str) -> tuple[set[str], dict[st
     return recent, last_used
 
 
+def _last_used_for_slot(target_date: date, slot: str) -> dict[str, str]:
+    data = read_json_safe(HISTORY_PATH)
+    items = data.get("items") if isinstance(data, dict) else None
+    today = target_date.isoformat()
+    last_slot: dict[str, str] = {}
+    for it in items if isinstance(items, list) else []:
+        if not isinstance(it, dict):
+            continue
+        d, sid = str(it.get("date") or ""), str(it.get("styleId") or "")
+        if not sid or not d or d >= today or it.get("slot") != slot:
+            continue
+        last_slot[sid] = max(last_slot.get(sid, ""), d)
+    return last_slot
+
+
+def _pick_least_recently_used(
+    candidates: list[str],
+    last_used: dict[str, str],
+    used_today: set[str],
+    rng: random.Random,
+    last_slot: dict[str, str] | None = None,
+) -> str:
+    avail = [c for c in candidates if c not in used_today] or list(candidates)
+    # เรียงลำดับจากไม่เคยใช้ในสล็อตนี้ล่าสุดก่อน แล้วค่อยดูวันใช้ล่าสุดรวมทุกสล็อต
+    slot_map = last_slot or {}
+    best_key = min((slot_map.get(c, ""), last_used.get(c, "")) for c in avail)
+    tied = [c for c in avail if (slot_map.get(c, ""), last_used.get(c, "")) == best_key]
+    return rng.choice(tied)
+
+
+def _today_style_usage(target_date: date, slot: str) -> set[str]:
+    data = read_json_safe(HISTORY_PATH)
+    items = data.get("items") if isinstance(data, dict) else None
+    today = target_date.isoformat()
+    used: set[str] = set()
+    for it in items if isinstance(items, list) else []:
+        if not isinstance(it, dict):
+            continue
+        if str(it.get("date") or "") == today and it.get("slot") != slot:
+            sid = str(it.get("styleId") or "").strip()
+            if sid:
+                used.add(sid)
+    return used
+
+
 def pick_style_for_slot(
     slot: str,
     target_date: date,
     preferred_styles: list[str] | None = None,
 ) -> str:
-    """สุ่มสไตล์แบบถ่วงน้ำหนัก (ชอบ look-47) ไม่ซ้ำกับที่ใช้ใน STYLE_RECENT_DAYS วัน/วันนี้ทุกสล็อต.
-    seed ตาม (วันที่, สล็อต) → รันซ้ำวันเดิมได้ผลเดิม"""
-    pool = preferred_styles if preferred_styles and len(preferred_styles) >= (1 if slot == "islamic" else 3) else STYLE_POOLS[slot]
-    # สไตล์ที่ผู้ใช้ชอบ (ที่อยู่ใน STYLE_POOLS ของสล็อต) ต้องอยู่ใน pool เสมอ แม้ youtube_strategy.json จะกำหนด preferredStyles มาไม่รวมมัน
-    pool = list(pool) + [st for st in FAVOURITE_STYLE_WEIGHTS if st in STYLE_POOLS[slot] and st not in pool]
+    """คัดสไตล์แบบรับประกันความหลากหลาย (2026-12-13):
+    - บังคับออก look-47/48/49 ทุกวันอย่างน้อย 1–2 คลิป/วัน (1 รอบในกลุ่ม tech/health/history หมุนสล็อตทุกวัน
+      + รอบ islamic ใช้ look-48/49/47 3 ใน 4 วัน สลับ sacred-* 1 ใน 4 วัน)
+    - รอบทั่วไปที่เหลือสุ่มจากพูลเต็ม 20–30 สไตล์ของสล็อต (ห้ามซ้ำภายใน STYLE_RECENT_DAYS วัน)
+      โดย preferred_styles จาก youtube_strategy.json ให้โบนัสน้ำหนัก 1.5x แทนการบีบพูลให้แคบลง
+    """
     recent, last_used = _recent_style_usage(target_date, slot)
-    fresh = [st for st in pool if st not in recent]
-    if not fresh:  # สไตล์น้อยกว่าหน้าต่างกันซ้ำ (เช่น islamic มี 3) → เลือกที่ไม่ได้ใช้นานที่สุด
-        oldest = min(last_used.get(st, "") for st in pool)
-        fresh = [st for st in pool if last_used.get(st, "") == oldest]
+    last_slot = _last_used_for_slot(target_date, slot)
+    used_today = _today_style_usage(target_date, slot)
     rng = random.Random(f"{target_date.isoformat()}:{slot}")
-    return rng.choices(fresh, weights=[FAVOURITE_STYLE_WEIGHTS.get(st, 1.0) for st in fresh], k=1)[0]
+    day_ord = target_date.toordinal()
+
+    # 1) รอบ islamic: 3 ใน 4 วันใช้ look-48 / look-49 / look-47, อีก 1 ใน 4 วันสลับ sacred-night/dawn/sunset
+    if slot == "islamic":
+        if day_ord % 4 != 3:
+            return _pick_least_recently_used(SIGNATURE_STYLES_BY_SLOT["islamic"], last_used, used_today, rng, last_slot)
+        return _pick_least_recently_used(list(SACRED_CLASSIC_STYLES), last_used, used_today, rng, last_slot)
+
+    # 2) รอบ tech/health/history: ทุกวันบังคับ 1 สล็อตหมุนเวียนให้ได้ look-47 / look-48 / look-49
+    general_slots = ("tech", "health", "history")
+    daily_sig_slot = general_slots[day_ord % len(general_slots)]
+    if slot == daily_sig_slot:
+        return _pick_least_recently_used(SIGNATURE_STYLES_BY_SLOT[slot], last_used, used_today, rng, last_slot)
+
+    # 3) สล็อตทั่วไปที่เหลือ: สุ่มจากพูลเต็มทุกสไตล์ของสล็อต (ไม่รวม signature เพื่อกระจายสไตล์อื่นให้ทั่วถึง)
+    standard_pool = [st for st in STYLE_POOLS[slot] if st not in SIGNATURE_STYLES]
+    if not standard_pool:
+        standard_pool = list(STYLE_POOLS[slot])
+    fresh = [st for st in standard_pool if st not in recent and st not in used_today]
+    if not fresh:
+        avail = [st for st in standard_pool if st not in used_today] or standard_pool
+        oldest = min(last_used.get(st, "") for st in avail)
+        fresh = [st for st in avail if last_used.get(st, "") == oldest]
+    pref_set = set(preferred_styles or [])
+    weights = [1.5 if st in pref_set else 1.0 for st in fresh]
+    return rng.choices(fresh, weights=weights, k=1)[0]
 
 
 def atomic_write_json(path: Path, data: Any) -> None:
@@ -2794,11 +2878,15 @@ def main(argv: list[str] | None = None) -> int:
                 "minImages": int(base_flow.get("minImages", 0)),
                 "maxImages": min(5, int(base_flow.get("maxImages", 3))),
             }
-        if args.flow_session:
+        is_signature_style = style_id.lower() in SIGNATURE_STYLES
+        if is_signature_style:
+            flow_cfg = {"enabled": False, "minImages": 0, "maxImages": 0}
+        elif args.flow_session:
             flow_cfg["session"] = str(args.flow_session).strip()
             flow_cfg["haltOnGate"] = True
 
-        content_mode = SLOT_DEFAULTS[slot].get("contentMode", "standard")
+        # look-47/48/49 เรนเดอร์ผ่าน StudioEngine เสมอ (แม้เป็นสล็อต islamic) พร้อมคงกติกาเนื้อหาอิสลามครบถ้วน
+        content_mode = "standard" if is_signature_style else SLOT_DEFAULTS[slot].get("contentMode", "standard")
         created_at = now_utc_iso()
         request_payload: dict[str, Any] = {
             "id": job_id,

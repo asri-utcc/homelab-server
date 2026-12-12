@@ -9,6 +9,8 @@ import {
 } from 'remotion';
 import { CornerWatermark } from '../components/CornerWatermark';
 import { DioramaCaption } from '../components/diorama/engine';
+import { TopCaption } from '../components/parable';
+import { StoryCaption } from '../components/silhouette';
 import { SubtitleBar, SubtitleCue } from '../components/SubtitleBar';
 import { THAI_FONT_FAMILY, ThaiFontLoader } from '../components/ThaiFontLoader';
 import { StudioBackground } from './backgrounds';
@@ -17,7 +19,8 @@ import { FlowImageScene } from './FlowImageScene';
 import { NewsMediaScene } from './NewsMediaScene';
 import { StyleSignature, hasHeroSignature } from './signatures';
 import { isIllustratedStyle } from './director/doodleKit';
-import { hasStyleDirector } from './styleDirector/registry';
+import { planStyleShots } from './styleDirector/plan';
+import { getStyleDirector, hasStyleDirector } from './styleDirector/registry';
 import {
   DEFAULT_STUDIO_PROPS,
   ResolvedStyleTokens,
@@ -471,6 +474,15 @@ export const StudioEngine: React.FC<StudioProps> = (props) => {
   const isFlatCartoon = activeTokens.family === 'flat-cartoon' || normalizedStyleId === 'look-2';
   const isIllustrated = isIllustratedStyle(normalizedStyleId);
   const isStyleDirected = hasStyleDirector(normalizedStyleId);
+  const styleDirectorDef = isStyleDirected ? getStyleDirector(normalizedStyleId) : undefined;
+  const activePlannedShot = React.useMemo(() => {
+    if (!styleDirectorDef) return '';
+    const plan = planStyleShots(styleDirectorDef, scenes);
+    return plan[Math.min(activeIdx, Math.max(0, plan.length - 1))]?.shot || '';
+  }, [styleDirectorDef, scenes, activeIdx]);
+  const hideSilhouetteCaption =
+    activePlannedShot === 'sil-sky-hadith' ||
+    (activePlannedShot === 'sil-maghrib-moral' && localFrame >= Math.max(Math.round(activeDur * 0.72), activeDur - 44));
   const hasFlowImage = Boolean(activeScene.flowImage?.src);
   const isFullScene = isIllustrated || isStyleDirected || hasFlowImage;
   const hasHero = !isFlatCartoon && !isFullScene && hasHeroSignature(normalizedStyleId);
@@ -676,6 +688,16 @@ export const StudioEngine: React.FC<StudioProps> = (props) => {
       )}
       {activeTokens.subtitle.mode === 'card' && (
         <DioramaCaption cues={mergedCues} frame={frame} fps={fps} bottom={SUBTITLE_BOTTOM_SAFE + 10} />
+      )}
+      {activeTokens.subtitle.mode === 'silhouette' && !hideSilhouetteCaption && (
+        <StoryCaption
+          cues={mergedCues}
+          frame={frame}
+          brand={props.brand === 'jaisangob' ? 'ใจที่สงบเมื่อรำลึก' : 'ย่อโลกมายำ'}
+        />
+      )}
+      {activeTokens.subtitle.mode === 'parable' && (
+        <TopCaption cues={mergedCues} frame={frame} />
       )}
 
       {/* Layer 4: Standard Corner Watermark (top: 130, right: 48 Safe Zone) */}

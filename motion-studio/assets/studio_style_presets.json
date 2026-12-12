@@ -1847,11 +1847,9 @@
       "thName": "เรื่องเล่าตัวละครเงา",
       "category": "เรื่องเล่าตัวละครเงา",
       "summary": "คนเงาไร้หน้าหัวกลมขายาวเดินจริงในซอยเวกเตอร์โทนทองยามเย็น กล้องเงยขึ้นฟ้าโชว์หะดีษ แล้วก้มกลับลงสรุปบทเรียน",
-      "bespoke": true,
-      "bespokeNote": "สไตล์ทำมือ (bespoke) — ไม่ได้เรนเดอร์ผ่านโรงงานอัตโนมัติ สั่งผ่านแชทแล้วคัดลอกโปรเจกต์ต้นแบบ ดูรายละเอียดใน references/silhouette-story.md",
       "refFile": "silhouette-story.md",
       "tokens": {
-        "family": "flat-cartoon",
+        "family": "documentary-card",
         "palette": {
           "bg": "#1D130F",
           "bgSecondary": "#3D2B23",
@@ -1863,14 +1861,14 @@
           "border": "#E2B553"
         },
         "subtitle": {
-          "mode": "minimal",
+          "mode": "silhouette",
           "accentColor": "#F5C76B",
           "theme": "dark"
         },
         "typography": {
           "fontFamily": "Noto Sans Thai, Kanit, sans-serif",
           "titleWeight": 700,
-          "subtitleStyle": "minimal"
+          "subtitleStyle": "silhouette"
         },
         "motion": {
           "springDamping": 16,
@@ -1885,7 +1883,7 @@
           "grain": 0.08
         },
         "transition": "fade",
-        "promptHints": "เล่าเรื่องสั้นสไตล์ตัวละครเงาไร้หน้าเดินในซอยเวกเตอร์โทนทองยามเย็น ซับขาวกลางจอ คำสำคัญสีทอง แล้วเงยขึ้นฟ้าแสดงหะดีษ/ข้อคิด ก่อนก้มลงสรุปบทเรียน (ทำมือผ่าน src/components/silhouette)"
+        "promptHints": "เล่าเรื่องสั้นสไตล์ตัวละครเงาไร้หน้าเดินในซอยเวกเตอร์โทนทองยามเย็น ซับขาวกลางจอ คำสำคัญสีทอง แล้วเงยขึ้นฟ้าแสดงหะดีษ/ข้อคิด ก่อนก้มลงสรุปบทเรียนยามมัฆริบ (เรนเดอร์อัตโนมัติผ่าน StyleDirector batchT)"
       }
     },
     "look-49": {
@@ -1895,11 +1893,9 @@
       "thName": "นิทานอุปมากระดาษวินเทจ",
       "category": "นิทานอุปมาภาพแบน",
       "summary": "ภาพเวกเตอร์แบนโทนโปสเตอร์วินเทจบนกระดาษ ชายคนเดียวในฉากอุปมาที่เปลี่ยนไปทุกประโยค (ฝน/เมล็ด/ทะเล/ตึก) ซับสั้นกลางบน แล้วตัดเข้าโองการ/หะดีษบนฟ้าทอง",
-      "bespoke": true,
-      "bespokeNote": "สไตล์ทำมือ (bespoke) — ไม่ได้เรนเดอร์ผ่านโรงงานอัตโนมัติ สั่งผ่านแชทแล้วคัดลอกโปรเจกต์ต้นแบบ ดูรายละเอียดใน references/paper-parable.md",
       "refFile": "paper-parable.md",
       "tokens": {
-        "family": "flat-cartoon",
+        "family": "editorial-paper",
         "palette": {
           "bg": "#EFE6D4",
           "bgSecondary": "#DCD0BA",
@@ -1911,14 +1907,14 @@
           "border": "#8C5D38"
         },
         "subtitle": {
-          "mode": "minimal",
+          "mode": "parable",
           "accentColor": "#FFE2A6",
           "theme": "light"
         },
         "typography": {
           "fontFamily": "Noto Sans Thai, Kanit, sans-serif",
           "titleWeight": 700,
-          "subtitleStyle": "minimal"
+          "subtitleStyle": "parable"
         },
         "motion": {
           "springDamping": 18,
@@ -1933,7 +1929,7 @@
           "grain": 0.075
         },
         "transition": "fade",
-        "promptHints": "เล่าข้อคิดด้วยอุปมาภาพแบนวินเทจบนกระดาษ ตัวละครคนเดียวไร้หน้า 1 วลี = 1 ภาพอุปมา ซับขาวหนา 1-2 บรรทัดกลางบน คำเน้นสีทองอ่อน แล้วตัดเข้าโองการ/หะดีษบนฟ้าทอง (ทำมือผ่าน src/components/parable)"
+        "promptHints": "เล่าข้อคิดด้วยอุปมาภาพแบนวินเทจบนกระดาษ ตัวละครคนเดียวไร้หน้า 1 วลี = 1 ภาพอุปมา ซับขาวหนา 1-2 บรรทัดกลางบน คำเน้นสีทองอ่อน แล้วตัดเข้าโองการ/หะดีษบนฟ้าทอง (เรนเดอร์อัตโนมัติผ่าน StyleDirector batchU)"
       }
     }
   }

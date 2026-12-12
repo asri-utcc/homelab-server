@@ -40,11 +40,14 @@ SUBPROC_TIMEOUT_SEC = 190
 
 SLOT_POLICIES: dict[str, dict[str, int | bool]] = {
     "news": {"enabled": False, "minImages": 0, "maxImages": 0},
-    "tech": {"enabled": True, "minImages": 0, "maxImages": 2},
-    "health": {"enabled": True, "minImages": 2, "maxImages": 4},
-    "history": {"enabled": True, "minImages": 3, "maxImages": 5},
-    "islamic": {"enabled": True, "minImages": 2, "maxImages": 4},
+    "tech": {"enabled": True, "minImages": 0, "maxImages": 1},
+    "health": {"enabled": True, "minImages": 0, "maxImages": 1},
+    "history": {"enabled": True, "minImages": 1, "maxImages": 2},
+    "islamic": {"enabled": True, "minImages": 1, "maxImages": 2},
 }
+
+# Self-contained animated visual worlds — never overwrite scenes with static Flow JPEGs
+PURE_WORLD_STYLES = frozenset({"look-47", "look-48", "look-49"})
 
 ANICONIC_FORBIDDEN_RE = re.compile(
     r"\b(person|people|human|humans|man|men|woman|women|boy|girl|child|children|face|faces|"
@@ -70,6 +73,18 @@ def resolve_flow_policy(request: dict[str, Any], script: dict[str, Any]) -> dict
     sacred = content_mode == "sacred" or slot == "islamic"
     if sacred and not slot:
         slot = "islamic"
+
+    style_id = str(request.get("styleId") or "").strip().lower()
+    if style_id in PURE_WORLD_STYLES:
+        return {
+            "enabled": False,
+            "minImages": 0,
+            "maxImages": 0,
+            "session": "",
+            "haltOnGate": False,
+            "slot": slot or "general",
+            "sacred": False,
+        }
 
     # Never attach synthetic AI images to real news broadcasts
     if request.get("newsMedia") or slot == "news" or content_mode == "news":

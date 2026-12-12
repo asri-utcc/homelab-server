@@ -1,10 +1,10 @@
 import React, { useMemo } from 'react';
-import { useVideoConfig } from 'remotion';
+import { Easing, interpolate, spring, useVideoConfig } from 'remotion';
 import type { FamilySceneRendererProps } from '../families';
 import { hexToRgba, type StudioScene } from '../types';
 import { STAGE_H, STAGE_W } from './kit';
 import { planStyleShots } from './plan';
-import { getStyleDirector } from './registry';
+import { PURE_WORLD_STYLE_IDS, getStyleDirector } from './registry';
 import { SceneArtLayer, pickArtLayout } from './SceneArtLayer';
 import { DynamicMotionStage } from './DynamicMotionStage';
 
@@ -42,20 +42,48 @@ export const StyleDirectedLayout: React.FC<StyleDirectedLayoutProps> = ({
 
   if (!ShotComponent) return null;
 
+  const normStyleId = (styleId || def.styleId || '').trim().toLowerCase();
+  const isPureWorld = PURE_WORLD_STYLE_IDS.has(normStyleId);
   const p = Math.min(1, Math.max(0, localFrame / Math.max(1, durationFrames)));
-  const isOddVariant = variant % 2 === 1;
-  const scale = isOddVariant ? 1.03 - p * 0.03 : 1 + p * 0.03;
-  const transformOrigin = isOddVariant
-    ? ODD_VARIANT_ORIGINS[Math.floor(variant / 2) % ODD_VARIANT_ORIGINS.length]
-    : '50% 50%';
+  const easedP = Easing.inOut(Easing.cubic)(p);
+  const moveKind = (sceneIndex + variant) % 4;
+  const punchIn = spring({
+    frame: localFrame,
+    fps,
+    config: { damping: 18, stiffness: 170, mass: 0.7 },
+  });
+  const enterScale = interpolate(punchIn, [0, 1], [0.975, 1]);
 
-  const hasVector = Boolean(
+  let stageTransform: string | undefined;
+  let transformOrigin = '50% 50%';
+  if (!isPureWorld) {
+    let sc = 1;
+    let tx = 0;
+    let ty = 0;
+    if (moveKind === 0) {
+      sc = 1.0 + easedP * 0.075;
+    } else if (moveKind === 1) {
+      sc = 1.075 - easedP * 0.075;
+      transformOrigin = ODD_VARIANT_ORIGINS[Math.floor((sceneIndex + variant) / 2) % ODD_VARIANT_ORIGINS.length];
+    } else if (moveKind === 2) {
+      sc = 1.02 + easedP * 0.055;
+      tx = -16 + easedP * 32;
+      ty = 10 - easedP * 20;
+    } else {
+      sc = 1.075 - easedP * 0.055;
+      tx = 16 - easedP * 32;
+      ty = -8 + easedP * 16;
+    }
+    stageTransform = `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0) scale(${(sc * enterScale).toFixed(4)})`;
+  }
+
+  const hasVector = !isPureWorld && Boolean(
     scene.vector &&
       Array.isArray(scene.vector.elements) &&
       scene.vector.elements.length > 0,
   );
 
-  const art = scene.art;
+  const art = isPureWorld ? undefined : scene.art;
   const isDataShot = activeShot.startsWith('data-');
   const artLayout = art?.src
     ? pickArtLayout(sceneIndex, variant, isDataShot, hasVector)
@@ -82,7 +110,7 @@ export const StyleDirectedLayout: React.FC<StyleDirectedLayoutProps> = ({
       style={{
         position: 'absolute',
         inset: 0,
-        transform: `scale(${scale.toFixed(4)})`,
+        transform: stageTransform,
         transformOrigin,
       }}
     >

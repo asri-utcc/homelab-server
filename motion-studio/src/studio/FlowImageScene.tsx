@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Img, interpolate, spring, staticFile, useVideoConfig } from 'remotion';
+import { Easing, Img, interpolate, random, spring, staticFile, useVideoConfig } from 'remotion';
 import { THAI_FONT_FAMILY } from '../components/ThaiFontLoader';
 import { hexToRgba, type ResolvedStyleTokens, type StudioScene } from './types';
 
@@ -78,23 +78,56 @@ export const FlowImageScene: React.FC<{
     config: { damping: 19, stiffness: 118 },
   });
 
-  const panDir = sceneIndex % 2 === 0 ? 1 : -1;
-  const kenBurns = interpolate(localFrame, [0, Math.max(1, durationFrames)], [1.03, 1.11], {
-    extrapolateLeft: 'clamp',
-    extrapolateRight: 'clamp',
-  });
-  const panX = interpolate(
-    localFrame,
-    [0, Math.max(1, durationFrames)],
-    [-14 * panDir, 14 * panDir],
-    {
-      extrapolateLeft: 'clamp',
-      extrapolateRight: 'clamp',
-    },
-  );
-  const panY = interpolate(localFrame, [0, Math.max(1, durationFrames)], [10, -10], {
-    extrapolateLeft: 'clamp',
-    extrapolateRight: 'clamp',
+  const dur = Math.max(1, durationFrames);
+  const progress = Math.min(1, Math.max(0, localFrame / dur));
+  const eased = Easing.inOut(Easing.cubic)(progress);
+  const camKind = sceneIndex % 6;
+  let kenBurns = 1.05;
+  let panX = 0;
+  let panY = 0;
+  let tiltDeg = 0;
+  if (camKind === 0) {
+    // Dynamic perceptual push-in
+    kenBurns = 1.04 * Math.pow(1.19 / 1.04, eased);
+    panY = interpolate(eased, [0, 1], [14, -18]);
+  } else if (camKind === 1) {
+    // Dramatic pull-out reveal
+    kenBurns = 1.2 * Math.pow(1.04 / 1.2, eased);
+    panX = interpolate(eased, [0, 1], [-18, 18]);
+  } else if (camKind === 2) {
+    // Sweeping pan left + gentle zoom
+    kenBurns = interpolate(eased, [0, 1], [1.1, 1.17]);
+    panX = interpolate(eased, [0, 1], [42, -42]);
+    panY = interpolate(eased, [0, 1], [10, -10]);
+  } else if (camKind === 3) {
+    // Sweeping pan right + subtle roll
+    kenBurns = interpolate(eased, [0, 1], [1.14, 1.08]);
+    panX = interpolate(eased, [0, 1], [-42, 42]);
+    tiltDeg = interpolate(eased, [0, 1], [-0.9, 0.9]);
+  } else if (camKind === 4) {
+    // Diagonal rise-in
+    kenBurns = interpolate(eased, [0, 1], [1.06, 1.18]);
+    panX = interpolate(eased, [0, 1], [-26, 26]);
+    panY = interpolate(eased, [0, 1], [28, -28]);
+  } else {
+    // Micro-tilt drift-out
+    kenBurns = interpolate(eased, [0, 1], [1.18, 1.07]);
+    panX = interpolate(eased, [0, 1], [24, -24]);
+    panY = interpolate(eased, [0, 1], [-16, 20]);
+    tiltDeg = interpolate(eased, [0, 1], [0.85, -0.85]);
+  }
+  const imgTransform = `scale(${kenBurns.toFixed(4)}) translate3d(${panX.toFixed(2)}px, ${panY.toFixed(2)}px, 0) rotate(${tiltDeg.toFixed(2)}deg)`;
+  const sheenX = interpolate(progress, [0, 1], [-40, 140]);
+  const statChip = scene.stat
+    ? `${scene.stat.prefix ?? ''}${scene.stat.value}${scene.stat.suffix ?? ''}${scene.stat.unit ? ` ${scene.stat.unit}` : ''}`.trim()
+    : '';
+  const motes = Array.from({ length: 14 }, (_, i) => {
+    const mx = random(`fl-x-${sceneIndex}-${i}`) * 1080;
+    const baseY = 360 + random(`fl-y-${sceneIndex}-${i}`) * 1080;
+    const my = baseY - progress * (60 + random(`fl-s-${sceneIndex}-${i}`) * 90);
+    const r = 2.5 + random(`fl-r-${sceneIndex}-${i}`) * 5.5;
+    const op = (0.18 + random(`fl-o-${sceneIndex}-${i}`) * 0.34) * Math.sin(progress * Math.PI);
+    return { x: mx, y: my, r, op };
   });
 
   const layoutMode: 'bleed' | 'card' =
@@ -123,7 +156,7 @@ export const FlowImageScene: React.FC<{
           overflow: 'hidden',
         }}
       >
-        {/* Full-bleed 9:16 Google Flow artwork with smooth Ken-Burns */}
+        {/* Full-bleed 9:16 Google Flow artwork with dynamic camera choreography */}
         <Img
           src={src}
           onError={() => setImgFailed(true)}
@@ -133,9 +166,20 @@ export const FlowImageScene: React.FC<{
             width: '100%',
             height: '100%',
             objectFit: 'cover',
-            transform: `scale(${kenBurns.toFixed(4)}) translate3d(${panX.toFixed(2)}px, ${panY.toFixed(2)}px, 0)`,
+            transform: imgTransform,
           }}
         />
+
+        {/* Subtle drifting ambient light motes */}
+        <svg
+          width={1080}
+          height={1920}
+          style={{ position: 'absolute', inset: 0, pointerEvents: 'none', mixBlendMode: 'screen' }}
+        >
+          {motes.map((m, i) => (
+            <circle key={i} cx={m.x} cy={m.y} r={m.r} fill={hiColor} opacity={Math.max(0, m.op)} />
+          ))}
+        </svg>
 
         {/* Top & Bottom Cinematic Contrast Scrims (center y=480..1240 left clear) */}
         <div
@@ -226,6 +270,37 @@ export const FlowImageScene: React.FC<{
               }}
             >
               {renderHighlightedHeadline(titleText, scene.highlight, hiColor)}
+            </div>
+          )}
+
+          {/* Animated scene beat progress bar */}
+          <div style={{ width: '100%', height: 4, borderRadius: 99, backgroundColor: 'rgba(255,255,255,0.16)', overflow: 'hidden' }}>
+            <div
+              style={{
+                width: `${(progress * 100).toFixed(1)}%`,
+                height: '100%',
+                borderRadius: 99,
+                background: `linear-gradient(90deg, ${accent}, ${hiColor})`,
+              }}
+            />
+          </div>
+
+          {statChip && (
+            <div
+              style={{
+                alignSelf: 'flex-start',
+                padding: '8px 22px',
+                borderRadius: 16,
+                backgroundColor: 'rgba(10, 15, 30, 0.82)',
+                border: `2px solid ${hiColor}`,
+                color: hiColor,
+                fontSize: 40,
+                fontWeight: 800,
+                lineHeight: 1.3,
+                boxShadow: '0 10px 26px rgba(0,0,0,0.45)',
+              }}
+            >
+              {statChip}
             </div>
           )}
         </div>
@@ -396,7 +471,16 @@ export const FlowImageScene: React.FC<{
             width: '100%',
             height: '100%',
             objectFit: 'cover',
-            transform: `scale(${kenBurns.toFixed(4)}) translate3d(${panX.toFixed(2)}px, 0, 0)`,
+            transform: imgTransform,
+          }}
+        />
+        {/* Subtle animated light sheen sweeping across portrait frame */}
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            pointerEvents: 'none',
+            background: `linear-gradient(115deg, transparent ${sheenX - 18}%, rgba(255,255,255,0.14) ${sheenX}%, transparent ${sheenX + 18}%)`,
           }}
         />
 

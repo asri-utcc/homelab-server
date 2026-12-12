@@ -335,6 +335,33 @@ STYLE_DIRECTOR_SHOTS: dict[str, dict[str, str]] = {
         "diorama-compare-twin": "ไดโอรามาสองชุดซ้าย-ขวา ฝั่งที่แพ้เป็นภาพโปร่งแบบเอกซเรย์ พร้อม ✓/✕ และป้ายชื่อแต่ละฝั่ง (ใช้กับ compare)",
         "diorama-xray-reveal": "วัตถุกลายเป็นโปร่งใสเผยแกนสีทองข้างใน พร้อมหมุดป้ายประเด็นรอบตัว หรือคำคมบนการ์ด (ใช้กับ quote/สรุป)",
     },
+    "look-48": {
+        "sil-lane-walk": "ภาพกว้างในซอยโทนทองยามเย็น ตัวละครเงาเดินจริงตามรอยเท้าผ่านผู้คนและเด็กวิ่ง พร้อมหัวข้อเปิดบนท้องฟ้า (ซีนเปิด/เดินเรื่อง)",
+        "sil-pause-act": "ภาพกลาง-ใกล้ ตัวเอกเดินหยุด ก้มตัวเก็บ/หยิบของบนพื้น (branch/parcel/lantern/book/bag) แล้วย้ายวางอย่างเรียบร้อย (ซีนเหตุการณ์สำคัญ)",
+        "sil-encounter": "ซีนพบปะหน้าร้านชำ ตัวละครสองคนเดินเข้าหากันพร้อมถือของและป้ายชื่อ/ประเด็นเปรียบเทียบเหนือศีรษะ (ใช้กับ compare/ปฏิสัมพันธ์)",
+        "sil-journey-steps": "ตัวเอกเดินผ่านซอยต่อเนื่องพร้อมป้ายลำดับขั้นตอนหรือตัวเลขสถิติเด้งขึ้นบนท้องฟ้าทีละข้อ (ใช้กับ steps/bullets/stat)",
+        "sil-sky-hadith": "กล้องเงยขึ้นสู่ท้องฟ้าน้ำเงินพร้อมฝูงนกบินผ่าน แสดงตัวบทอาหรับ คำแปล/คำคมสำคัญทีละบรรทัด และแหล่งอ้างอิง (ซีนหะดีษ/หลักฐาน)",
+        "sil-maghrib-moral": "กล้องก้มลงสู่ซอยยามมัฆริบ ทุกคนเดินเข้ามัสยิด พร้อมสรุปบทเรียนและการ์ดปิดเบลอ (ซีนปิด/ข้อคิด)",
+    },
+    "look-49": {
+        "parable-city-rain": "เมืองตึกระฟ้าวินเทจเอียงบีบเข้ากลางสายฝน รถสีแดงวิ่งผ่าน ตัวละครยืนตัวเล็กบนทางเท้า (ซีนเปิด/อุปมาความกดดัน)",
+        "parable-burden-stack": "ภาพใกล้แบบ rack-focus ฉากหลังเบลอ ตัวละครรับกล่องภาระที่หล่นซ้อนลงในมือทีละใบตามจังหวะคำพูด (ใช้กับ bullets/ภาระ)",
+        "parable-storm-sea": "เรือลำเล็กโคลงบนคลื่นพายุหลายชั้นท่ามกลางฝนเฉียงและแสงฟ้าแลบ (อุปมาความไม่แน่นอน/มรสุม/compare)",
+        "parable-golden-sky": "ท้องฟ้าสีทองเหนือทะเลสงบพร้อมแสงตะวันลอยขึ้น แสดงโองการอาหรับหรือคำคม/ตัวเลขสำคัญพร้อมป้ายแหล่งอ้างอิง (ซีนอายะฮ์/หลักฐาน/stat)",
+        "parable-sprout-earth": "ภาพตัดขวางใต้ดินและพื้นถนนคอนกรีต เมล็ดงอกรากดันรอยร้าวแตกออกจนผลิใบและบานดอกไม้กลางฝน (อุปมาความหวัง/steps)",
+        "parable-dawn-pier": "ท่าเรือไม้ยามรุ่งอรุณ ตึกเปิดไฟอุ่น ทะเลสงบ เรือจอดปลอดภัย ตัวละครเงยหน้าเอื้อมมือรับแสงตะวัน (ซีนปิด/บทสรุป)",
+    },
+}
+
+# Self-contained animated visual worlds — never inject generic data-* shots, Flow JPEGs, Blender art, or DynamicMotionStage
+PURE_WORLD_STYLES = frozenset({"look-47", "look-48", "look-49"})
+
+SILHOUETTE_PROPS: dict[str, str] = {
+    "branch": "กิ่งไม้หนามบนทางเดิน (การขจัดสิ่งกีดขวาง/ความดีเล็กๆ)",
+    "parcel": "กล่องของขวัญ/อาหารแบ่งปัน (การให้ทาน/ช่วยเหลือ/เศาะดะเกาะฮ์)",
+    "lantern": "ตะเกียงแสงอุ่น (ทางนำ/ความหวัง/ปัญญา)",
+    "book": "หนังสือ/ตำรา (ความรู้/อัลกุรอาน/การเรียนรู้)",
+    "bag": "ถุงผ้า/สัมภาระ (การเดินทาง/ทรัพย์สิน/ความรับผิดชอบ)",
 }
 
 # look-47 Diorama Explainer: hero object vocabulary (synchronized with src/components/diorama/objects.tsx)
@@ -374,7 +401,8 @@ def sanitize_direction(raw: Any, style_id: str | None = None) -> dict[str, Any] 
     is_style_directed = sid in STYLE_DIRECTOR_SHOTS
     style_shots = STYLE_DIRECTOR_SHOTS.get(sid) or {}
     shot = str(raw.get("shot") or "").strip().lower()
-    if shot in DIRECTION_SHOTS or shot in style_shots or (is_style_directed and shot in DATA_DIRECTOR_SHOTS):
+    allow_data = is_style_directed and sid not in PURE_WORLD_STYLES
+    if shot in DIRECTION_SHOTS or shot in style_shots or (allow_data and shot in DATA_DIRECTOR_SHOTS):
         out["shot"] = shot
     mood = str(raw.get("mood") or "").strip().lower()
     if mood in DIRECTION_MOODS:
@@ -396,6 +424,9 @@ def sanitize_direction(raw: Any, style_id: str | None = None) -> dict[str, Any] 
     obj = str(raw.get("object") or "").strip().lower()
     if sid == "look-47" and obj in DIORAMA_OBJECTS:
         out["object"] = obj
+    prop = str(raw.get("prop") or "").strip().lower()
+    if sid == "look-48" and prop in SILHOUETTE_PROPS:
+        out["prop"] = prop
     action = str(raw.get("action") or "").strip()
     if action:
         out["action"] = action[:160]
@@ -1045,7 +1076,8 @@ def normalize_script(
         or str(script.get("voice") or "").strip()
         or "gemini:Charon"
     )
-    religious = sacred or is_religious_topic(topic, notes)
+    religious = sacred or str(request.get("slot") or "").strip().lower() == "islamic" or is_religious_topic(topic, notes)
+    style_id_norm = str(preset.get("id") or request.get("styleId") or "").strip().lower()
     raw_script_style = str(script.get("ttsStyle") or "").strip()
     tts_style = raw_script_style or str(preset.get("defaultTtsStyle") or "storytelling")
     raw_tts_prompt = str(script.get("ttsPrompt") or preset.get("defaultTtsPrompt") or "").strip()
@@ -1067,11 +1099,12 @@ def normalize_script(
     if tts_prompt not in (RELIGIOUS_TTS_PROMPT, DEFAULT_TTS_PROMPT):
         tts_prompt = _strip_whisper_words(tts_prompt) or (RELIGIOUS_TTS_PROMPT if religious else DEFAULT_TTS_PROMPT)
 
-    speed_raw = request.get("speed") if request.get("speed") is not None else script.get("speed", 1.05 if sacred else 1.12)
+    default_speed = 1.1 if style_id_norm == "look-48" else (1.05 if (sacred or style_id_norm == "look-49") else 1.12)
+    speed_raw = request.get("speed") if request.get("speed") is not None else script.get("speed", default_speed)
     try:
         speed = round(float(speed_raw), 2)
     except (TypeError, ValueError):
-        speed = 1.05 if sacred else 1.12
+        speed = default_speed
     speed = max(0.85, min(1.4, speed))
 
     out: dict[str, Any] = {
@@ -1192,6 +1225,10 @@ def normalize_script(
         direction = sanitize_direction(sc.get("direction"), style_id)
         if direction and not sacred:
             scene_obj["direction"] = direction
+        for rel_k in ("source", "sourceNarrator", "arabic", "arabicMeaning"):
+            rval = str(sc.get(rel_k) or "").strip()
+            if rval:
+                scene_obj[rel_k] = rval
         if sacred:
             raw_kind = str(sc.get("kind") or "").strip().lower()
             if raw_kind not in SACRED_KINDS:
@@ -1232,7 +1269,11 @@ def is_news_request(request: dict[str, Any] | None) -> bool:
 
 
 def is_sacred_request(request: dict[str, Any] | None) -> bool:
-    return str((request or {}).get("contentMode") or "").strip().lower() == "sacred"
+    req = request or {}
+    style_id = str(req.get("styleId") or "").strip().lower()
+    if style_id in PURE_WORLD_STYLES:
+        return False
+    return str(req.get("contentMode") or "").strip().lower() == "sacred"
 
 
 def resolve_brand_mode(request: dict[str, Any] | None) -> str:
@@ -1532,7 +1573,14 @@ def build_script_prompt(
         '      "steps": [{"step": "01", "title": "ขั้นที่ 1", "detail": "รายละเอียดสั้น"}],\n'
         '      "compare": {"leftTitle": "แบบเก่า", "leftItems": ["..."], "rightTitle": "แบบใหม่", "rightItems": ["..."]},\n'
         '      "quote": {"text": "คำคมหรือข้อสรุปเด่น", "author": "แหล่งที่มา"},\n'
-        '      "subtitles": [{"text": "ซับสั้นๆ 1 บรรทัด", "highlight": "คำเน้น"}],\n'
+        + (
+            '      "arabic": "ตัวบทอาหรับแท้พร้อมสระตัชกีล (ใส่เฉพาะซีนหลักฐานหะดีษ/อายะฮ์ ใช้ | แบ่งบรรทัด)",\n'
+            '      "source": "แหล่งอ้างอิงจริง เช่น บันทึกโดย บุคอรี 652 · มุสลิม 1914",\n'
+            '      "sourceNarrator": "ชื่อผู้รายงาน เช่น รายงานโดย อบูฮุร็อยเราะฮ์ ร.ฎ.",\n'
+            if religious
+            else ""
+        )
+        + '      "subtitles": [{"text": "ซับสั้นๆ 1 บรรทัด", "highlight": "คำเน้น"}],\n'
         '      "sfx": [{"name": "soft_impact", "offsetSec": 0.15, "volume": 0.24}]\n'
         "    }\n"
         "  ]\n"
@@ -1560,9 +1608,32 @@ def build_direction_rules(scene_count: int, style_id: str | None = None) -> str:
     """Extra staging instructions for illustrated and style-directed styles."""
     sid = str(style_id or "").strip().lower()
     if sid in STYLE_DIRECTOR_SHOTS:
-        shots_map = {**STYLE_DIRECTOR_SHOTS[sid], **DATA_DIRECTOR_SHOTS}
+        is_pure = sid in PURE_WORLD_STYLES
+        shots_map = dict(STYLE_DIRECTOR_SHOTS[sid]) if is_pure else {**STYLE_DIRECTOR_SHOTS[sid], **DATA_DIRECTOR_SHOTS}
         shot_ids = ", ".join(shots_map.keys())
         shot_desc = "\n".join(f"  - {k}: {v}" for k, v in shots_map.items())
+        extra_style_rules = ""
+        if sid == "look-47":
+            extra_style_rules = (
+                '- สไตล์ไดโอรามา: ใส่ "object" ใน direction เพื่อเลือกวัตถุ 3D หลักของซีน '
+                '(เช่น {"shot": "diorama-build-title", "object": "kaaba", "action": "..."}) เลือกจาก:\n'
+                + "\n".join(f"  - {k}: {v}" for k, v in DIORAMA_OBJECTS.items())
+                + "\n- เลือกวัตถุที่สื่อเรื่องของซีนนั้นจริงๆ ใช้วัตถุเดิมต่อเนื่องได้ถ้าเล่าเรื่องเดียวกัน\n"
+            )
+        elif sid == "look-48":
+            extra_style_rules = (
+                '- สไตล์ตัวละครเงา (look-48): ซีนเปิดควรใช้ sil-lane-walk, ซีนเหตุการณ์ใช้ sil-pause-act / sil-encounter / sil-journey-steps, '
+                'ซีนหลักฐาน/หะดีษหรือคำคมใช้ sil-sky-hadith (ใส่ field "arabic", "source", "sourceNarrator" ถ้าเป็นเนื้อหาศาสนา), ซีนปิดใช้ sil-maghrib-moral\n'
+                '- ใส่ "prop" ใน direction เพื่อเลือกสิ่งของในมือ/บนพื้นสำหรับซีน sil-pause-act หรือ sil-encounter เลือกจาก:\n'
+                + "\n".join(f"  - {k}: {v}" for k, v in SILHOUETTE_PROPS.items())
+                + "\n"
+            )
+        elif sid == "look-49":
+            extra_style_rules = (
+                "- สไตล์นิทานอุปมา (look-49): เล่าเรื่องแบบ 1 ซีน = 1 ภาพอุปมา ไล่จากความยาก/ความกดดัน (parable-city-rain, parable-burden-stack, parable-storm-sea) "
+                "→ จุดเปลี่ยน/หลักฐานบนฟ้าทอง (parable-golden-sky พร้อม arabic/source ถ้าเป็นศาสนา) → ความหวังงอกเงย (parable-sprout-earth) → ปิดด้วยรุ่งอรุณ (parable-dawn-pier)\n"
+                "- ซับไตเติลแต่ละท่อนสั้นกระชับไม่เกิน 18–20 ตัวอักษรไทย เพื่อวางกลางบนสวยๆ\n"
+            )
         return (
             f"\n=== การกำกับช็อตประจำสไตล์ ({sid}) ===\n"
             "ทุกซีนต้องมี field \"direction\" เพื่อเลือกมุมภาพ/ช็อตที่เหมาะกับเนื้อหาซีนนั้น:\n"
@@ -1570,17 +1641,14 @@ def build_direction_rules(scene_count: int, style_id: str | None = None) -> str:
             f"- shot ต้องเลือกจากรายการนี้เท่านั้น: {shot_ids}\n"
             f"{shot_desc}\n"
             "- ห้ามใช้ช็อตซ้ำกันเลยในคลิป ถ้าจำนวนซีนไม่เกินจำนวนช็อต\n"
-            "- ซีนที่มี stat/steps/compare/bullets/quote ให้พิจารณา data-* ที่ตรงชนิดหรือช็อตเฉพาะสไตล์ที่สื่อเนื้อหานั้น\n"
-            "- ซีนแรกและซีนสุดท้ายให้ใช้ช็อตเฉพาะสไตล์\n"
-            "- action ต้องบรรยายภาพที่ไม่ซ้ำกับซีนอื่น\n"
             + (
-                "- สไตล์ไดโอรามา: ใส่ \"object\" ใน direction เพื่อเลือกวัตถุ 3D หลักของซีน "
-                '(เช่น {"shot": "diorama-build-title", "object": "kaaba", "action": "..."}) เลือกจาก:\n'
-                + "\n".join(f"  - {k}: {v}" for k, v in DIORAMA_OBJECTS.items())
-                + "\n- เลือกวัตถุที่สื่อเรื่องของซีนนั้นจริงๆ ใช้วัตถุเดิมต่อเนื่องได้ถ้าเล่าเรื่องเดียวกัน\n"
-                if sid == "look-47"
-                else ""
+                "- ห้ามใช้ช็อต data-* ในสไตล์นี้ ให้ใช้เฉพาะช็อตประจำสไตล์ข้างต้นเท่านั้น\n"
+                if is_pure
+                else "- ซีนที่มี stat/steps/compare/bullets/quote ให้พิจารณา data-* ที่ตรงชนิดหรือช็อตเฉพาะสไตล์ที่สื่อเนื้อหานั้น\n"
             )
+            + "- ซีนแรกและซีนสุดท้ายให้ใช้ช็อตเฉพาะสไตล์\n"
+            "- action ต้องบรรยายภาพที่ไม่ซ้ำกับซีนอื่น\n"
+            + extra_style_rules
         )
 
     return (
@@ -2325,6 +2393,7 @@ def build_props(
             "flowImage",
             "kind",
             "source",
+            "sourceNarrator",
             "arabic",
             "arabicMeaning",
             "statValue",
@@ -2349,7 +2418,7 @@ def build_props(
                 else it
                 for i, it in enumerate(merged["steps"], 1)
             ]
-        if not sacred:
+        if not sacred and style_id.lower() not in PURE_WORLD_STYLES:
             art = scene_art_for(job_dir, str(merged.get("id") or ""))
             if art:
                 if isinstance(art.get("src"), str):
@@ -2366,6 +2435,11 @@ def build_props(
                 merged["vector"] = vec
             else:
                 merged.pop("vector", None)
+        else:
+            merged.pop("art", None)
+            merged.pop("vector", None)
+            if style_id.lower() in PURE_WORLD_STYLES:
+                merged.pop("flowImage", None)
         merged_scenes.append(merged)
 
     fps = int(timeline.get("fps") or script.get("fps") or 30)
@@ -2953,12 +3027,13 @@ def stage_build(
         timeline_path = job_dir / "work" / "timeline.json"
         if request.get("newsMedia") and not as_new_version and not sacred:
             run_news_media_step(job_dir, script, request)
+        is_pure_world = style_id.lower() in PURE_WORLD_STYLES
         flow_summary: dict[str, Any] = {}
-        if not as_new_version:
+        if not as_new_version and not is_pure_world:
             flow_summary = run_flow_media_step(job_dir, script, request)
-        if not flow_summary:
+        if not flow_summary and not is_pure_world:
             flow_summary = read_json(job_dir / "flow_images.json", {}) or {}
-        if not sacred:
+        if not sacred and not is_pure_world:
             art_script = {
                 **script,
                 "scenes": [

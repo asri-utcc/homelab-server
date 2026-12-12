@@ -17,8 +17,13 @@ import { BATCH_P } from './batchP';
 import { BATCH_Q } from './batchQ';
 import { BATCH_R } from './batchR';
 import { BATCH_S } from './batchS';
+import { BATCH_T } from './batchT';
+import { BATCH_U } from './batchU';
 import { DATA_SHOT_LABELS, DATA_SHOTS } from './dataShots';
 import type { StyleDirectorDef } from './types';
+
+/** Self-contained visual worlds whose native shots already cover data/narrative — never mix generic DATA_SHOTS */
+export const PURE_WORLD_STYLE_IDS = new Set(['look-47', 'look-48', 'look-49']);
 
 function normalizeId(id?: string): string {
   return (id || '').trim().toLowerCase();
@@ -69,6 +74,8 @@ function ensureInitialized(): Record<string, StyleDirectorDef> {
     BATCH_Q,
     BATCH_R,
     BATCH_S,
+    BATCH_T,
+    BATCH_U,
   ];
 
   const dataShots = DATA_SHOTS;
@@ -80,10 +87,11 @@ function ensureInitialized(): Record<string, StyleDirectorDef> {
     for (const def of batch) {
       const key = normalizeId(def.styleId);
       if (key) {
+        const isPureWorld = PURE_WORLD_STYLE_IDS.has(key);
         _directors[key] = {
           ...def,
-          shots: mergeKeepingExisting(def.shots, dataShots),
-          shotLabels: mergeKeepingExisting(def.shotLabels, dataLabels),
+          shots: isPureWorld ? { ...def.shots } : mergeKeepingExisting(def.shots, dataShots),
+          shotLabels: isPureWorld ? { ...def.shotLabels } : mergeKeepingExisting(def.shotLabels, dataLabels),
         };
       }
     }

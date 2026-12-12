@@ -38,12 +38,19 @@ function getCachedTile(themeKey, tile, variant, neighborsMask = 0) {
   ctx.imageSmoothingEnabled = false;
   const pal = THEME_COLORS[themeKey] || THEME_COLORS.meadow;
 
-  // Base terrain fill with subtle 16-bit pixel dithering
-  pxRect(ctx, 0, 0, s, s, variant % 2 === 0 ? pal.ground : pal.ground2);
-  const dotCol1 = shadeHex(pal.ground, 10);
-  const dotCol2 = shadeHex(pal.ground2, -10);
-  for (let i = 0; i < 10; i++) {
-    const bx = ((variant * 13 + i * 17) % (s - 4)) & ~1;
+  // Organic cohesive terrain fill (zero checkerboard!) with subtle 16-bit surface grain
+  pxRect(ctx, 0, 0, s, s, pal.ground);
+  const dotCol1 = shadeHex(pal.ground, 8);
+  const dotCol2 = shadeHex(pal.ground, -8);
+  const patchCol = shadeHex(pal.ground, -4);
+  if (variant % 3 === 0) {
+    ctx.fillStyle = patchCol;
+    ctx.beginPath();
+    ctx.ellipse(s * 0.5, s * 0.5, s * 0.34, s * 0.24, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  for (let i = 0; i < 12; i++) {
+    const bx = ((variant * 13 + i * 19) % (s - 4)) & ~1;
     const by = ((variant * 7 + i * 23) % (s - 4)) & ~1;
     pxRect(ctx, bx, by, 2, 2, i % 2 === 0 ? dotCol1 : dotCol2);
   }

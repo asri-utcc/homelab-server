@@ -3,22 +3,61 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Valoria Online — Ragnarok Action RPG</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23132245' stroke='%23d8ab4e' stroke-width='4'/%3E%3Ctext x='32' y='44' text-anchor='middle' font-size='34'%3E%E2%9A%94%EF%B8%8F%3C/text%3E%3C/svg%3E" />
+  <title>Valoria Online — 2.5D Action MMORPG</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='28' fill='%23122244' stroke='%23e8c068' stroke-width='4'/%3E%3Cpath d='M32 14l5 12 13 6-13 6-5 12-5-12-13-6 13-6z' fill='%23f4d17a'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;900&family=JetBrains+Mono:wght@500;700&family=Noto+Sans+Thai:wght@400;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/styles.css?v=2.1" />
+  <link rel="stylesheet" href="./css/styles.css?v=3.0" />
 </head>
 <body>
+  <!-- SHARED SVG GRADIENTS & FILTERS FOR ORNATE RPG METALLICS -->
+  <svg width="0" height="0" style="position:absolute;pointer-events:none" aria-hidden="true">
+    <defs>
+      <linearGradient id="gGold" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#fff4c8"/>
+        <stop offset="35%" stop-color="#e9be5e"/>
+        <stop offset="70%" stop-color="#b98324"/>
+        <stop offset="100%" stop-color="#7a4f0f"/>
+      </linearGradient>
+      <linearGradient id="gSilver" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#ffffff"/>
+        <stop offset="45%" stop-color="#c9d6ea"/>
+        <stop offset="100%" stop-color="#6b7e9c"/>
+      </linearGradient>
+      <linearGradient id="gCrimson" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#ff7a7a"/>
+        <stop offset="50%" stop-color="#d62d38"/>
+        <stop offset="100%" stop-color="#7d121c"/>
+      </linearGradient>
+      <linearGradient id="gSapphire" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#7cd4ff"/>
+        <stop offset="50%" stop-color="#2275d6"/>
+        <stop offset="100%" stop-color="#0f3478"/>
+      </linearGradient>
+      <linearGradient id="gEmerald" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#86f7b0"/>
+        <stop offset="50%" stop-color="#22a866"/>
+        <stop offset="100%" stop-color="#0e5735"/>
+      </linearGradient>
+      <linearGradient id="gLeather" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#d48d4c"/>
+        <stop offset="55%" stop-color="#965624"/>
+        <stop offset="100%" stop-color="#572d10"/>
+      </linearGradient>
+    </defs>
+  </svg>
+
   <!-- ==================== TITLE / CHARACTER CREATION SCREEN ==================== -->
   <section id="titleScreen" class="title-screen">
     <div class="title-backdrop"></div>
     <div class="title-container">
       <header class="title-hero">
-        <div class="crest-emblem">⚜️</div>
+        <div class="crest-emblem">
+          <svg viewBox="0 0 64 64" width="54" height="54"><path d="M32 4l8 18 18 8-18 8-8 22-8-22-18-8 18-8z" fill="url(#gGold)" stroke="#4a2e05" stroke-width="2"/><circle cx="32" cy="30" r="6" fill="#7cd4ff" stroke="#fff4c8" stroke-width="2"/></svg>
+        </div>
         <h1 class="game-title">VALORIA ONLINE</h1>
-        <p class="game-subtitle">Ragnarok-Inspired 2.5D Action MMORPG · 8 Realms · 6 Jobs · 108 Monsters · Auto-Bot &amp; Mercenaries</p>
+        <p class="game-subtitle">2.5D Action MMORPG · 8 Realms · 6 Jobs · 108 Monsters · Auto-Bot &amp; Mercenaries</p>
       </header>
 
       <div id="continueBar" class="continue-bar hidden"></div>
@@ -30,9 +69,9 @@
             <input id="heroNameInput" type="text" maxlength="20" value="Arthur" placeholder="Enter adventurer name..." />
           </div>
           <div class="creation-actions">
-            <button id="btnStartGame" class="btn btn-gold btn-lg">⚔️ Enter Valoria</button>
-            <button id="btnTitleLoad" class="btn btn-navy">💾 Load Save</button>
-            <button id="btnTitleLang" class="btn btn-cream">🌐 EN</button>
+            <button id="btnStartGame" class="btn btn-gold btn-lg">Enter Valoria</button>
+            <button id="btnTitleLoad" class="btn btn-navy">Load Save</button>
+            <button id="btnTitleLang" class="btn btn-cream">EN</button>
           </div>
         </div>
 
@@ -46,44 +85,50 @@
   <div id="gameApp" class="game-app hidden">
     <canvas id="gameCanvas"></canvas>
 
-    <!-- TOP-LEFT CHARACTER PORTRAIT FRAME + BUFFS + TARGET HP BAR -->
+    <!-- TOP-LEFT CHARACTER CREST PLATE + BUFFS + TARGET PLATE -->
     <div class="hud-top-left">
       <div class="char-plate">
         <div class="portrait-wrap" id="btnOpenStatsPortrait" title="Character Stats (C)">
-          <img id="hudPortraitImg" class="portrait-img" alt="Hero" />
+          <div class="portrait-ring">
+            <img id="hudPortraitImg" class="portrait-img" alt="Hero" />
+          </div>
           <span id="hudLvBadge" class="lv-pill">Lv.1</span>
           <span id="hudJobTitle" class="job-pill">Swordsman</span>
         </div>
         <div class="char-bars-col">
           <div class="char-name-row">
+            <span class="name-dot"></span>
             <span id="hudHeroName" class="char-name">Arthur</span>
-            <span class="silver-pill" title="Silver Currency">🪙 <strong id="hudGold">350</strong></span>
+            <span class="silver-pill" title="Silver Currency">
+              <svg viewBox="0 0 20 20" width="13" height="13"><circle cx="10" cy="10" r="8" fill="url(#gGold)" stroke="#613d08" stroke-width="1.5"/><circle cx="10" cy="10" r="4.5" fill="none" stroke="#fff4c8" stroke-width="1"/></svg>
+              <strong id="hudGold">350</strong>
+            </span>
           </div>
           <div class="ro-bar ro-hp" title="Health Points (HP)">
             <span class="ro-bar-lbl">HP</span>
-            <div class="ro-bar-track"><div id="barHp" class="ro-bar-fill hp-fill" style="width:100%"></div></div>
-            <span id="txtHp" class="ro-bar-val">180 / 180</span>
+            <div class="ro-bar-track"><div id="barHp" class="ro-bar-fill hp-fill" style="width:100%"></div><span id="txtHp" class="ro-bar-val">180 / 180</span></div>
           </div>
           <div class="ro-bar ro-sp" title="Skill Points (SP)">
             <span class="ro-bar-lbl">SP</span>
-            <div class="ro-bar-track"><div id="barMp" class="ro-bar-fill sp-fill" style="width:100%"></div></div>
-            <span id="txtMp" class="ro-bar-val">80 / 80</span>
+            <div class="ro-bar-track"><div id="barMp" class="ro-bar-fill sp-fill" style="width:100%"></div><span id="txtMp" class="ro-bar-val">80 / 80</span></div>
           </div>
           <div class="ro-exp-row">
             <span class="exp-badge">EXP</span>
             <span id="txtExp" class="exp-pct">0.0%</span>
-            <span class="job-sep">⚔</span>
+            <span class="job-sep">✦</span>
             <span id="txtJobLv" class="job-lv">Job Lv.1</span>
           </div>
         </div>
       </div>
 
-      <!-- BUFF BAR + TARGET MONSTER BAR (right of char plate) -->
+      <!-- BUFF BAR + TARGET MONSTER PLATE -->
       <div class="buff-and-target">
         <div id="buffRow" class="buff-row"></div>
         <div id="targetBar" class="target-plate hidden">
           <div class="target-top">
-            <span id="targetIcon" class="target-icon">👾</span>
+            <span id="targetIcon" class="target-icon">
+              <svg viewBox="0 0 24 24" width="16" height="16"><path d="M5 19L19 5M14 5h5v5M5 5l14 14" stroke="url(#gGold)" stroke-width="2.2" stroke-linecap="round"/></svg>
+            </span>
             <span id="targetName" class="target-name">Goblin Scout</span>
             <span id="targetLv" class="target-lv">Lv.3</span>
           </div>
@@ -95,49 +140,89 @@
       </div>
     </div>
 
-    <!-- LEFT UTILITY CIRCLE BAR + F6-F9 MERCENARY PARTY SLOTS -->
+    <!-- LEFT UTILITY MEDALLIONS + F6-F9 MERCENARY PARTY RINGS -->
     <div class="hud-left-stack">
       <div class="util-row">
-        <button id="btnToggleLog" class="util-circle active" title="Toggle System Log">💬</button>
-        <button id="btnToggleZoom" class="util-circle" title="Camera Zoom (1x / 1.25x)">🔍</button>
-        <button id="btnTogglePet" class="util-circle active" title="Toggle Auto-Loot Pet">🐾</button>
-        <button id="btnToggleFarm" class="util-circle active" title="Toggle Farm Meter">📊</button>
-        <button id="btnToggleMute" class="util-circle active" title="Toggle Sound">🔊</button>
+        <button id="btnToggleLog" class="util-circle active" title="Toggle System Log">
+          <svg viewBox="0 0 24 24" width="15" height="15"><path d="M4 5h16v11H9l-5 4V5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+        </button>
+        <button id="btnToggleZoom" class="util-circle" title="Camera Zoom (1x / 1.25x)">
+          <svg viewBox="0 0 24 24" width="15" height="15"><circle cx="11" cy="11" r="6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M20 20l-4.2-4.2" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+        </button>
+        <button id="btnTogglePet" class="util-circle active" title="Toggle Auto-Loot Pet">
+          <svg viewBox="0 0 24 24" width="15" height="15"><circle cx="12" cy="14" r="4.5" fill="currentColor"/><circle cx="7" cy="9" r="2" fill="currentColor"/><circle cx="12" cy="7" r="2" fill="currentColor"/><circle cx="17" cy="9" r="2" fill="currentColor"/></svg>
+        </button>
+        <button id="btnToggleFarm" class="util-circle active" title="Toggle Farm Meter">
+          <svg viewBox="0 0 24 24" width="15" height="15"><path d="M5 18V11M10 18V6M15 18v-8M20 18v-5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+        </button>
+        <button id="btnToggleMute" class="util-circle active" title="Toggle Sound">
+          <svg viewBox="0 0 24 24" width="15" height="15"><path d="M4 9h4l5-4v14l-5-4H4V9zm13.5 0a4.5 4.5 0 010 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
       </div>
       <div id="mercPartyRow" class="merc-party-row"></div>
     </div>
 
-    <!-- TOP-RIGHT ORNATE MENU BAR -->
+    <!-- TOP-RIGHT FLOATING ILLUSTRATED RPG MENU (ZERO BOXES!) -->
     <nav class="hud-top-menu">
       <button class="top-ico-btn" data-modal="stats" title="Stats (C)">
-        <span class="ico-orb">🧑</span><em>Stats</em><i id="badgeStats" class="ico-badge hidden"></i>
+        <span class="ico-art">
+          <svg viewBox="0 0 40 40" width="34" height="34"><circle cx="20" cy="14" r="7.5" fill="#ffd9b3" stroke="#3a1f0d" stroke-width="2"/><path d="M12 12c1-5 15-5 16 0-2-2-14-2-16 0z" fill="#c93b2b"/><path d="M8 35c1-8 23-8 24 0z" fill="url(#gSapphire)" stroke="#1b2b4a" stroke-width="2"/><path d="M16 25l4 4 4-4" fill="none" stroke="url(#gGold)" stroke-width="2.2"/></svg>
+        </span>
+        <em>Stats</em><i id="badgeStats" class="ico-badge hidden"></i>
       </button>
       <button class="top-ico-btn" data-modal="skills" title="Skills (K)">
-        <span class="ico-orb">✨</span><em>Skills</em><i id="badgeSkills" class="ico-badge hidden"></i>
+        <span class="ico-art">
+          <svg viewBox="0 0 40 40" width="34" height="34"><path d="M20 4l4 11 11 4-11 4-4 13-4-13-11-4 11-4z" fill="url(#gGold)" stroke="#4d2c05" stroke-width="2"/><circle cx="20" cy="19" r="4.5" fill="url(#gSapphire)" stroke="#fff" stroke-width="1.5"/></svg>
+        </span>
+        <em>Skills</em><i id="badgeSkills" class="ico-badge hidden"></i>
       </button>
       <button class="top-ico-btn" data-modal="class" title="Job Class">
-        <span class="ico-orb">🛡️</span><em>Class</em>
+        <span class="ico-art">
+          <svg viewBox="0 0 40 40" width="34" height="34"><path d="M20 5l13 5v10c0 8-5.5 13-13 16C12.5 33 7 28 7 20V10l13-5z" fill="url(#gSapphire)" stroke="url(#gGold)" stroke-width="2.5"/><path d="M20 11v18M13 18h14" stroke="url(#gGold)" stroke-width="2.6" stroke-linecap="round"/></svg>
+        </span>
+        <em>Class</em>
       </button>
-      <button class="top-ico-btn" data-modal="contracts" title="Quests & Contracts (Q)">
-        <span class="ico-orb">📜</span><em>Quests</em><i id="badgeQuests" class="ico-badge hidden"></i>
+      <button class="top-ico-btn" data-modal="contracts" title="Quests &amp; Contracts (Q)">
+        <span class="ico-art">
+          <svg viewBox="0 0 40 40" width="34" height="34"><rect x="9" y="6" width="22" height="28" rx="3" fill="#f7e8c4" stroke="#6b4514" stroke-width="2.2"/><path d="M14 14h12M14 20h12M14 26h8" stroke="#8a5a1e" stroke-width="2.2" stroke-linecap="round"/><circle cx="28" cy="29" r="5" fill="url(#gCrimson)" stroke="#ffd68a" stroke-width="1.6"/></svg>
+        </span>
+        <em>Quests</em><i id="badgeQuests" class="ico-badge hidden"></i>
       </button>
-      <button class="top-ico-btn" data-modal="bag" title="Equipment & Bag (I)">
-        <span class="ico-orb">🎒</span><em>Bag</em><i id="badgeBag" class="ico-badge green hidden"></i>
+      <button class="top-ico-btn" data-modal="bag" title="Equipment &amp; Bag (I)">
+        <span class="ico-art">
+          <svg viewBox="0 0 40 40" width="34" height="34"><path d="M13 13c0-5 14-5 14 0" fill="none" stroke="#5c3010" stroke-width="3"/><rect x="8" y="13" width="24" height="21" rx="6" fill="url(#gLeather)" stroke="#3e1e08" stroke-width="2.2"/><path d="M8 21h24" stroke="#3e1e08" stroke-width="2"/><rect x="17" y="18" width="6" height="6" rx="1.5" fill="url(#gGold)" stroke="#4a2c05" stroke-width="1.5"/></svg>
+        </span>
+        <em>Bag</em><i id="badgeBag" class="ico-badge green hidden"></i>
       </button>
       <button class="top-ico-btn" data-modal="codex" title="108 Monster Bestiary (B)">
-        <span class="ico-orb">📖</span><em>Bestiary</em>
+        <span class="ico-art">
+          <svg viewBox="0 0 40 40" width="34" height="34"><rect x="7" y="6" width="26" height="28" rx="3" fill="url(#gCrimson)" stroke="url(#gGold)" stroke-width="2.2"/><path d="M12 6v28" stroke="#4d0d14" stroke-width="2.5"/><path d="M22 14l2.5 5 5 1-3.8 3.5 1 5-4.7-2.6-4.7 2.6 1-5-3.8-3.5 5-1z" fill="url(#gGold)"/></svg>
+        </span>
+        <em>Bestiary</em>
       </button>
       <button class="top-ico-btn" data-modal="bot" title="Auto-Bot Settings (O)">
-        <span class="ico-orb">🤖</span><em>Bot</em><i id="badgeBot" class="ico-badge gold hidden">ON</i>
+        <span class="ico-art">
+          <svg viewBox="0 0 40 40" width="34" height="34"><rect x="9" y="12" width="22" height="19" rx="5" fill="url(#gSilver)" stroke="#23324a" stroke-width="2.2"/><path d="M20 6v6" stroke="url(#gGold)" stroke-width="2.5"/><circle cx="20" cy="5.5" r="2.5" fill="#5ce1ff"/><circle cx="15.5" cy="20" r="2.6" fill="#20e3b2"/><circle cx="24.5" cy="20" r="2.6" fill="#20e3b2"/><path d="M15 26h10" stroke="#23324a" stroke-width="2.2" stroke-linecap="round"/></svg>
+        </span>
+        <em>Bot</em><i id="badgeBot" class="ico-badge gold hidden">ON</i>
       </button>
-      <button class="top-ico-btn" data-modal="forge" title="Blacksmith Refine +15 & Craft">
-        <span class="ico-orb">⚒️</span><em>Forge</em>
+      <button class="top-ico-btn" data-modal="forge" title="Blacksmith Refine +15 &amp; Craft">
+        <span class="ico-art">
+          <svg viewBox="0 0 40 40" width="34" height="34"><path d="M7 18h26l-4 7H11z" fill="url(#gSilver)" stroke="#1e293b" stroke-width="2"/><path d="M13 25h14l2 8H11z" fill="#475569" stroke="#1e293b" stroke-width="2"/><path d="M16 14l9-8 4 4-9 8z" fill="url(#gGold)" stroke="#4a2e05" stroke-width="1.8"/></svg>
+        </span>
+        <em>Forge</em>
       </button>
       <button class="top-ico-btn" data-modal="shop" title="Kafra Shop">
-        <span class="ico-orb">🏪</span><em>Shop</em>
+        <span class="ico-art">
+          <svg viewBox="0 0 40 40" width="34" height="34"><path d="M6 17l4-10h20l4 10z" fill="url(#gGold)" stroke="#5c3a06" stroke-width="2"/><path d="M10 17l3 14h14l3-14" fill="url(#gGold)" stroke="#5c3a06" stroke-width="2"/><circle cx="20" cy="23" r="4" fill="url(#gCrimson)" stroke="#fff4c8" stroke-width="1.4"/></svg>
+        </span>
+        <em>Shop</em>
       </button>
-      <button class="top-ico-btn" data-modal="saves" title="Saves, World Map & Settings (Esc)">
-        <span class="ico-orb">⚙️</span><em>More</em>
+      <button class="top-ico-btn" data-modal="saves" title="Saves, World Map &amp; Settings (Esc)">
+        <span class="ico-art">
+          <svg viewBox="0 0 40 40" width="34" height="34"><rect x="8" y="8" width="10" height="10" rx="2" fill="url(#gCrimson)" stroke="url(#gGold)" stroke-width="1.6"/><rect x="22" y="8" width="10" height="10" rx="2" fill="url(#gSapphire)" stroke="url(#gGold)" stroke-width="1.6"/><rect x="8" y="22" width="10" height="10" rx="2" fill="url(#gEmerald)" stroke="url(#gGold)" stroke-width="1.6"/><rect x="22" y="22" width="10" height="10" rx="2" fill="url(#gGold)" stroke="#5c3a06" stroke-width="1.6"/></svg>
+        </span>
+        <em>More</em>
       </button>
     </nav>
 
@@ -147,112 +232,173 @@
         <div class="minimap-header">
           <span class="ch-pill">CH 1</span>
           <div class="minimap-hdr-btns">
-            <button id="btnOpenWorldMap" class="mini-hdr-btn" title="Open World Map (M)">🗺️</button>
-            <button id="btnQuickSaveTop" class="mini-hdr-btn" title="Quick Cloud Save">💾</button>
+            <button id="btnOpenWorldMap" class="mini-hdr-btn" title="Open World Map (M)">
+              <svg viewBox="0 0 20 20" width="12" height="12"><path d="M3 5l5-2 4 2 5-2v12l-5 2-4-2-5 2V5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+            </button>
+            <button id="btnQuickSaveTop" class="mini-hdr-btn" title="Quick Cloud Save">
+              <svg viewBox="0 0 20 20" width="12" height="12"><path d="M4 3h9l3 3v11H4V3zm3 0v5h6V3M7 13h6v4H7z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+            </button>
           </div>
         </div>
         <canvas id="minimapCanvas" width="164" height="114"></canvas>
         <div class="minimap-footer">
           <div id="hudZoneName" class="minimap-zone">Valoria Forum</div>
           <div class="minimap-meta">
-            <span>👾 <b id="hudMobCount">0</b></span>
+            <span><b id="hudMobCount">0</b> mobs</span>
             <span>⌖ <b id="minimapCoords">17, 12</b></span>
           </div>
         </div>
       </div>
 
-      <!-- FARM METER (Matching Screenshot 1 & 2!) -->
+      <!-- COMPACT TRANSLUCENT FARM METER -->
       <div id="farmMeterCard" class="farm-meter-card">
         <div class="farm-hdr">
-          <span class="farm-title">📊 Farm Meter</span>
+          <span class="farm-title">Farm Meter</span>
           <span id="farmClock" class="farm-clock">00:00</span>
           <button id="btnResetFarm" class="farm-reset">Reset</button>
         </div>
         <div class="farm-grid">
-          <div class="farm-row"><span>🪙 Silver</span><b id="farmSilver">+0 <em>0/m</em></b></div>
-          <div class="farm-row"><span>⭐ EXP / Job</span><b id="farmExp">+0 <em>0/m</em></b></div>
-          <div class="farm-row"><span>⚔️ Damage</span><b id="farmDps">0 <em>0/s</em></b></div>
-          <div class="farm-row"><span>💀 Monsters</span><b id="farmKills">0 <em>0/m</em></b></div>
+          <div class="farm-row"><span>Silver</span><b id="farmSilver">+0 <em>0/m</em></b></div>
+          <div class="farm-row"><span>EXP / Job</span><b id="farmExp">+0 <em>0/m</em></b></div>
+          <div class="farm-row"><span>Damage</span><b id="farmDps">0 <em>0/s</em></b></div>
+          <div class="farm-row"><span>Kills</span><b id="farmKills">0 <em>0/m</em></b></div>
         </div>
       </div>
 
       <!-- COMPACT QUEST TRACKER -->
       <div id="miniQuestCard" class="mini-quest-card">
         <div class="mq-hdr">
-          <span>📜 Active Quest</span>
+          <span>Active Quest</span>
           <button id="btnOpenContractsMini" class="mq-link">Board</button>
         </div>
         <div id="trackerBody" class="mq-body"></div>
       </div>
     </aside>
 
-    <!-- BOTTOM-LEFT: VIRTUAL COMPASS JOYSTICK + SIT (R) + LIVE SYSTEM LOG -->
+    <!-- BOTTOM-LEFT: ORNATE COMPASS JOYSTICK + SIT (R) + BORDERLESS SYSTEM LOG -->
     <div class="hud-bottom-left">
       <div class="joy-and-sit">
         <div id="virtualJoy" class="ro-joystick" aria-label="Movement Joystick">
+          <svg class="joy-compass-svg" viewBox="0 0 120 120" width="112" height="112" aria-hidden="true">
+            <circle cx="60" cy="60" r="54" fill="rgba(11,22,48,0.48)" stroke="url(#gGold)" stroke-width="2.5"/>
+            <circle cx="60" cy="60" r="44" fill="none" stroke="rgba(232,192,104,0.35)" stroke-width="1" stroke-dasharray="4 4"/>
+            <path d="M60 8l6 12H54zM60 112l6-12H54zM8 60l12-6v12zM112 60l-12-6v12z" fill="url(#gGold)" opacity="0.88"/>
+          </svg>
           <span class="joy-dir j-n">W</span>
           <span class="joy-dir j-s">S</span>
           <span class="joy-dir j-w">A</span>
           <span class="joy-dir j-e">D</span>
-          <div id="joyKnob" class="joy-knob">✦</div>
+          <div id="joyKnob" class="joy-knob"></div>
         </div>
-        <button id="btnSitRest" class="sit-circle" title="Sit & Recover HP/SP (R)">
+        <button id="btnSitRest" class="sit-circle" title="Sit &amp; Recover HP/SP (R)">
           <kbd>R</kbd>
-          <span>🧘</span>
+          <svg viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="6" r="2.5" fill="currentColor"/><path d="M7 18c1-4 3-6 5-6s4 2 5 6M9 13l-3 2M15 13l3 2" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/></svg>
         </button>
       </div>
       <div id="systemLogBox" class="system-log-box"></div>
     </div>
 
-    <!-- BOTTOM-RIGHT: RAGNAROK RADIAL ACTION & SKILL WHEEL -->
+    <!-- BOTTOM-RIGHT: SCULPTED GOLD MEDALLION ACTION CLUSTER -->
     <div class="hud-bottom-right">
-      <!-- Row 1: Utility + Ultimate + AUTO-BOT -->
+      <!-- Row 1: Target Utility + Ultimate + AUTO-BOT -->
       <div class="wheel-row">
-        <button id="btnTargetCycle" class="ro-btn sm" title="Cycle Monster Target (Tab)"><kbd>Tab</kbd><span>🎯</span></button>
-        <button id="btnTargetLock" class="ro-btn sm" title="Lock Nearest Monster (Ctrl)"><kbd>Ctrl</kbd><span>◎</span></button>
-        <button id="btnUltimate" class="ro-btn md ult-btn" title="Ultimate Skill (F1)"><kbd>F1</kbd><span>🌟</span><em id="ultPctTxt">35%</em></button>
-        <button id="btnAutoToggle" class="ro-btn md auto-btn" title="Toggle Auto-Bot Farming (F)"><kbd>F</kbd><span>⚔️</span><em id="autoStateTxt">OFF</em></button>
+        <button id="btnTargetCycle" class="ro-btn sm" title="Cycle Monster Target (Tab)">
+          <kbd>Tab</kbd>
+          <svg viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="12" r="7" fill="none" stroke="url(#gGold)" stroke-width="2"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4" stroke="url(#gGold)" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="2" fill="#7cd4ff"/></svg>
+        </button>
+        <button id="btnTargetLock" class="ro-btn sm" title="Lock Nearest Monster (Ctrl)">
+          <kbd>Ctrl</kbd>
+          <svg viewBox="0 0 24 24" width="20" height="20"><path d="M7 7h10v10H7z" fill="none" stroke="url(#gSilver)" stroke-width="1.8" stroke-dasharray="3 2"/><circle cx="12" cy="12" r="3.5" fill="url(#gCrimson)"/></svg>
+        </button>
+        <button id="btnUltimate" class="ro-btn md ult-btn" title="Ultimate Skill (F1)">
+          <kbd>F1</kbd>
+          <svg viewBox="0 0 28 28" width="26" height="26"><path d="M14 2l3.2 8.2L25 14l-7.8 3.8L14 26l-3.2-8.2L3 14l7.8-3.8z" fill="url(#gGold)" stroke="#593204" stroke-width="1.4"/></svg>
+          <em id="ultPctTxt">35%</em>
+        </button>
+        <button id="btnAutoToggle" class="ro-btn md auto-btn" title="Toggle Auto-Bot Farming (F)">
+          <kbd>F</kbd>
+          <svg viewBox="0 0 28 28" width="26" height="26"><path d="M6 22L22 6M17 6h5v5M22 22L6 6M6 11V6h5" stroke="url(#gGold)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <em id="autoStateTxt">OFF</em>
+        </button>
       </div>
       <!-- Row 2: Potions + Fly/Butterfly Wings + DASH -->
       <div class="wheel-row">
-        <button id="btnPotHp" class="ro-btn sm item-btn" title="Red / HP Potion (5)"><kbd>5</kbd><span>🧪</span><em id="qHpCount">12</em></button>
-        <button id="btnPotMp" class="ro-btn sm item-btn" title="Blue / SP Potion (6)"><kbd>6</kbd><span>💧</span><em id="qMpCount">8</em></button>
-        <button id="btnFlyWing" class="ro-btn sm item-btn" title="Fly Wing — Random Teleport (7)"><kbd>7</kbd><span>🪽</span><em id="qFlyCount">10</em></button>
-        <button id="btnBflyWing" class="ro-btn sm item-btn" title="Butterfly Wing — Return to Forum (8)"><kbd>8</kbd><span>🦋</span><em id="qBflyCount">5</em></button>
-        <button id="btnDash" class="ro-btn lg dash-btn" title="Dash / Dodge Roll (Shift)"><kbd>Shift</kbd><span>»</span><em id="dashCdTxt">DASH</em></button>
+        <button id="btnPotHp" class="ro-btn sm item-btn" title="Red / HP Potion (5)">
+          <kbd>5</kbd>
+          <svg viewBox="0 0 24 24" width="20" height="20"><path d="M9 3h6v3l4 6a6 6 0 01-5 9h-4a6 6 0 01-5-9l4-6V3z" fill="url(#gCrimson)" stroke="#ffd6d6" stroke-width="1.4"/></svg>
+          <em id="qHpCount">12</em>
+        </button>
+        <button id="btnPotMp" class="ro-btn sm item-btn" title="Blue / SP Potion (6)">
+          <kbd>6</kbd>
+          <svg viewBox="0 0 24 24" width="20" height="20"><path d="M9 3h6v3l4 6a6 6 0 01-5 9h-4a6 6 0 01-5-9l4-6V3z" fill="url(#gSapphire)" stroke="#d6f0ff" stroke-width="1.4"/></svg>
+          <em id="qMpCount">8</em>
+        </button>
+        <button id="btnFlyWing" class="ro-btn sm item-btn" title="Fly Wing — Random Teleport (7)">
+          <kbd>7</kbd>
+          <svg viewBox="0 0 24 24" width="20" height="20"><path d="M4 17c4-10 10-12 16-12-2 5-5 8-9 9 3 1 5 2 6 4-5 1-9 0-13-1z" fill="url(#gSilver)" stroke="#334155" stroke-width="1.3"/></svg>
+          <em id="qFlyCount">10</em>
+        </button>
+        <button id="btnBflyWing" class="ro-btn sm item-btn" title="Butterfly Wing — Return to Forum (8)">
+          <kbd>8</kbd>
+          <svg viewBox="0 0 24 24" width="20" height="20"><path d="M12 12C9 6 4 5 4 10c0 3 4 4 8 2zm0 0c3-6 8-7 8-2 0 3-4 4-8 2zm0 0c-3 3-6 7-3 8 2 1 3-3 3-8zm0 0c3 3 6 7 3 8-2 1-3-3-3-8z" fill="url(#gGold)" stroke="#5c3a06" stroke-width="1.2"/></svg>
+          <em id="qBflyCount">5</em>
+        </button>
+        <button id="btnDash" class="ro-btn lg dash-btn" title="Dash / Dodge Roll (Shift)">
+          <kbd>Shift</kbd>
+          <svg viewBox="0 0 32 32" width="30" height="30"><path d="M7 9l8 7-8 7M16 9l8 7-8 7" fill="none" stroke="url(#gSilver)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <em id="dashCdTxt">DASH</em>
+        </button>
       </div>
       <!-- Row 3: Active Class Skills (1-4) + Basic Attack (Space) -->
       <div class="wheel-row">
-        <button class="ro-btn md skill-slot" data-slot="0" id="skSlot0"><kbd>1</kbd><span class="sk-ico">⚔️</span><em class="sk-meta">SP 10</em></button>
+        <button class="ro-btn md skill-slot" data-slot="0" id="skSlot0"><kbd>1</kbd><span class="sk-ico">⚔</span><em class="sk-meta">SP 10</em></button>
         <button class="ro-btn md skill-slot" data-slot="1" id="skSlot1"><kbd>2</kbd><span class="sk-ico">🔒</span><em class="sk-meta">Lock</em></button>
         <button class="ro-btn md skill-slot" data-slot="2" id="skSlot2"><kbd>3</kbd><span class="sk-ico">🔒</span><em class="sk-meta">Lock</em></button>
         <button class="ro-btn md skill-slot" data-slot="3" id="skSlot3"><kbd>4</kbd><span class="sk-ico">🔒</span><em class="sk-meta">Lock</em></button>
-        <button id="btnBasicAttack" class="ro-btn xl atk-btn" title="Basic Attack / Interact (Space)"><kbd>Space</kbd><span>⚔️</span><em>ATK</em></button>
+        <button id="btnBasicAttack" class="ro-btn xl atk-btn" title="Basic Attack / Interact (Space)">
+          <kbd>Space</kbd>
+          <svg viewBox="0 0 36 36" width="34" height="34"><path d="M8 28L28 8M21 8h7v7M28 28L8 8M8 15V8h7" stroke="url(#gGold)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <em>ATK</em>
+        </button>
       </div>
     </div>
 
-    <!-- BOTTOM STATUS BAR (Matching Screenshot 1 & 3!) -->
+    <!-- BOTTOM STATUS BAR -->
     <footer class="ro-status-bar">
       <span id="statusClock">18:55</span>
-      <span class="sep">|</span>
+      <span class="sep">·</span>
       <span>FPS <b id="statusFps">60</b></span>
-      <span class="sep">|</span>
+      <span class="sep">·</span>
       <span>Ping <b id="statusPing">14 ms</b></span>
-      <span class="sep">|</span>
-      <span>🏅 <b id="hudGuildRank">Rank F</b></span>
-      <span class="sep">|</span>
-      <span>📖 <b id="hudCodex">0/108</b></span>
-      <span class="sep">|</span>
-      <button id="btnToggleLangHud" class="status-lang-btn" title="Switch EN / TH">🌐 EN</button>
+      <span class="sep">·</span>
+      <span>Guild <b id="hudGuildRank">Rank F</b></span>
+      <span class="sep">·</span>
+      <span>Bestiary <b id="hudCodex">0/108</b></span>
+      <span class="sep">·</span>
+      <button id="btnToggleLangHud" class="status-lang-btn" title="Switch EN / TH">EN</button>
     </footer>
   </div>
 
-  <!-- ==================== ORNATE ROYAL NAVY & PARCHMENT MODAL ==================== -->
+  <!-- ==================== ORNATE ROYAL FILIGREE & PARCHMENT MODAL ==================== -->
   <div id="modalBackdrop" class="modal-backdrop hidden">
     <div class="ro-modal-window" role="dialog" aria-modal="true">
+      <!-- Top-center ornate diamond jewel crest -->
+      <div class="ro-modal-crest" aria-hidden="true">
+        <svg viewBox="0 0 80 28" width="80" height="28">
+          <path d="M4 22 Q24 22 40 4 Q56 22 76 22 Z" fill="url(#gGold)" stroke="#5c3806" stroke-width="1.5"/>
+          <path d="M40 7l7 8-7 8-7-8z" fill="#7cd4ff" stroke="#fff4c8" stroke-width="1.5"/>
+        </svg>
+      </div>
+      <!-- Corner filigree brackets -->
+      <span class="filigree-corner fc-tl" aria-hidden="true"></span>
+      <span class="filigree-corner fc-tr" aria-hidden="true"></span>
+      <span class="filigree-corner fc-bl" aria-hidden="true"></span>
+      <span class="filigree-corner fc-br" aria-hidden="true"></span>
+
       <div class="ro-modal-header">
-        <span class="modal-fleur">⚜</span>
+        <span class="modal-fleur">✦</span>
         <h2 id="modalTitle">Valoria Menu</h2>
+        <span class="modal-fleur">✦</span>
         <button id="btnCloseModal" class="ro-close-btn" title="Close (Esc)">✕</button>
       </div>
       <div id="modalBody" class="ro-modal-body"></div>
@@ -262,6 +408,6 @@
   <!-- TOAST STACK -->
   <div id="toastStack" class="toast-stack"></div>
 
-  <script type="module" src="./js/main.js?v=2.1"></script>
+  <script type="module" src="./js/main.js?v=3.0"></script>
 </body>
 </html>

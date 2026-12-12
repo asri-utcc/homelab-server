@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Valoria Online — Ragnarok Action RPG</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23132245' stroke='%23d8ab4e' stroke-width='4'/%3E%3Ctext x='32' y='44' text-anchor='middle' font-size='34'%3E%E2%9A%94%EF%B8%8F%3C/text%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;900&family=JetBrains+Mono:wght@500;700&family=Noto+Sans+Thai:wght@400;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./css/styles.css?v=2.1" />
+</head>
+<body>
+  <!-- ==================== TITLE / CHARACTER CREATION SCREEN ==================== -->
+  <section id="titleScreen" class="title-screen">
+    <div class="title-backdrop"></div>
+    <div class="title-container">
+      <header class="title-hero">
+        <div class="crest-emblem">⚜️</div>
+        <h1 class="game-title">VALORIA ONLINE</h1>
+        <p class="game-subtitle">Ragnarok-Inspired 2.5D Action MMORPG · 8 Realms · 6 Jobs · 108 Monsters · Auto-Bot &amp; Mercenaries</p>
+      </header>
+
+      <div id="continueBar" class="continue-bar hidden"></div>
+
+      <div class="parchment-panel creation-panel">
+        <div class="creation-top">
+          <div class="field-group">
+            <label for="heroNameInput">Character Name</label>
+            <input id="heroNameInput" type="text" maxlength="20" value="Arthur" placeholder="Enter adventurer name..." />
+          </div>
+          <div class="creation-actions">
+            <button id="btnStartGame" class="btn btn-gold btn-lg">⚔️ Enter Valoria</button>
+            <button id="btnTitleLoad" class="btn btn-navy">💾 Load Save</button>
+            <button id="btnTitleLang" class="btn btn-cream">🌐 EN</button>
+          </div>
+        </div>
+
+        <div class="class-picker-label">Choose Starting Job (Switch Jobs &amp; Advance to Tier 2 / Tier 3 anytime)</div>
+        <div id="classGrid" class="class-grid"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== FULLSCREEN ACTION MMORPG VIEWPORT ==================== -->
+  <div id="gameApp" class="game-app hidden">
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- TOP-LEFT CHARACTER PORTRAIT FRAME + BUFFS + TARGET HP BAR -->
+    <div class="hud-top-left">
+      <div class="char-plate">
+        <div class="portrait-wrap" id="btnOpenStatsPortrait" title="Character Stats (C)">
+          <img id="hudPortraitImg" class="portrait-img" alt="Hero" />
+          <span id="hudLvBadge" class="lv-pill">Lv.1</span>
+          <span id="hudJobTitle" class="job-pill">Swordsman</span>
+        </div>
+        <div class="char-bars-col">
+          <div class="char-name-row">
+            <span id="hudHeroName" class="char-name">Arthur</span>
+            <span class="silver-pill" title="Silver Currency">🪙 <strong id="hudGold">350</strong></span>
+          </div>
+          <div class="ro-bar ro-hp" title="Health Points (HP)">
+            <span class="ro-bar-lbl">HP</span>
+            <div class="ro-bar-track"><div id="barHp" class="ro-bar-fill hp-fill" style="width:100%"></div></div>
+            <span id="txtHp" class="ro-bar-val">180 / 180</span>
+          </div>
+          <div class="ro-bar ro-sp" title="Skill Points (SP)">
+            <span class="ro-bar-lbl">SP</span>
+            <div class="ro-bar-track"><div id="barMp" class="ro-bar-fill sp-fill" style="width:100%"></div></div>
+            <span id="txtMp" class="ro-bar-val">80 / 80</span>
+          </div>
+          <div class="ro-exp-row">
+            <span class="exp-badge">EXP</span>
+            <span id="txtExp" class="exp-pct">0.0%</span>
+            <span class="job-sep">⚔</span>
+            <span id="txtJobLv" class="job-lv">Job Lv.1</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- BUFF BAR + TARGET MONSTER BAR (right of char plate) -->
+      <div class="buff-and-target">
+        <div id="buffRow" class="buff-row"></div>
+        <div id="targetBar" class="target-plate hidden">
+          <div class="target-top">
+            <span id="targetIcon" class="target-icon">👾</span>
+            <span id="targetName" class="target-name">Goblin Scout</span>
+            <span id="targetLv" class="target-lv">Lv.3</span>
+          </div>
+          <div class="target-hp-track">
+            <div id="targetHpFill" class="target-hp-fill" style="width:100%"></div>
+            <span id="targetHpTxt" class="target-hp-txt">100 / 100 100%</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- LEFT UTILITY CIRCLE BAR + F6-F9 MERCENARY PARTY SLOTS -->
+    <div class="hud-left-stack">
+      <div class="util-row">
+        <button id="btnToggleLog" class="util-circle active" title="Toggle System Log">💬</button>
+        <button id="btnToggleZoom" class="util-circle" title="Camera Zoom (1x / 1.25x)">🔍</button>
+        <button id="btnTogglePet" class="util-circle active" title="Toggle Auto-Loot Pet">🐾</button>
+        <button id="btnToggleFarm" class="util-circle active" title="Toggle Farm Meter">📊</button>
+        <button id="btnToggleMute" class="util-circle active" title="Toggle Sound">🔊</button>
+      </div>
+      <div id="mercPartyRow" class="merc-party-row"></div>
+    </div>
+
+    <!-- TOP-RIGHT ORNATE MENU BAR -->
+    <nav class="hud-top-menu">
+      <button class="top-ico-btn" data-modal="stats" title="Stats (C)">
+        <span class="ico-orb">🧑</span><em>Stats</em><i id="badgeStats" class="ico-badge hidden"></i>
+      </button>
+      <button class="top-ico-btn" data-modal="skills" title="Skills (K)">
+        <span class="ico-orb">✨</span><em>Skills</em><i id="badgeSkills" class="ico-badge hidden"></i>
+      </button>
+      <button class="top-ico-btn" data-modal="class" title="Job Class">
+        <span class="ico-orb">🛡️</span><em>Class</em>
+      </button>
+      <button class="top-ico-btn" data-modal="contracts" title="Quests & Contracts (Q)">
+        <span class="ico-orb">📜</span><em>Quests</em><i id="badgeQuests" class="ico-badge hidden"></i>
+      </button>
+      <button class="top-ico-btn" data-modal="bag" title="Equipment & Bag (I)">
+        <span class="ico-orb">🎒</span><em>Bag</em><i id="badgeBag" class="ico-badge green hidden"></i>
+      </button>
+      <button class="top-ico-btn" data-modal="codex" title="108 Monster Bestiary (B)">
+        <span class="ico-orb">📖</span><em>Bestiary</em>
+      </button>
+      <button class="top-ico-btn" data-modal="bot" title="Auto-Bot Settings (O)">
+        <span class="ico-orb">🤖</span><em>Bot</em><i id="badgeBot" class="ico-badge gold hidden">ON</i>
+      </button>
+      <button class="top-ico-btn" data-modal="forge" title="Blacksmith Refine +15 & Craft">
+        <span class="ico-orb">⚒️</span><em>Forge</em>
+      </button>
+      <button class="top-ico-btn" data-modal="shop" title="Kafra Shop">
+        <span class="ico-orb">🏪</span><em>Shop</em>
+      </button>
+      <button class="top-ico-btn" data-modal="saves" title="Saves, World Map & Settings (Esc)">
+        <span class="ico-orb">⚙️</span><em>More</em>
+      </button>
+    </nav>
+
+    <!-- RIGHT SIDE: ORNATE MINIMAP + FARM METER + MINI QUEST TRACKER -->
+    <aside class="hud-right-stack">
+      <div class="ro-minimap-frame">
+        <div class="minimap-header">
+          <span class="ch-pill">CH 1</span>
+          <div class="minimap-hdr-btns">
+            <button id="btnOpenWorldMap" class="mini-hdr-btn" title="Open World Map (M)">🗺️</button>
+            <button id="btnQuickSaveTop" class="mini-hdr-btn" title="Quick Cloud Save">💾</button>
+          </div>
+        </div>
+        <canvas id="minimapCanvas" width="164" height="114"></canvas>
+        <div class="minimap-footer">
+          <div id="hudZoneName" class="minimap-zone">Valoria Forum</div>
+          <div class="minimap-meta">
+            <span>👾 <b id="hudMobCount">0</b></span>
+            <span>⌖ <b id="minimapCoords">17, 12</b></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- FARM METER (Matching Screenshot 1 & 2!) -->
+      <div id="farmMeterCard" class="farm-meter-card">
+        <div class="farm-hdr">
+          <span class="farm-title">📊 Farm Meter</span>
+          <span id="farmClock" class="farm-clock">00:00</span>
+          <button id="btnResetFarm" class="farm-reset">Reset</button>
+        </div>
+        <div class="farm-grid">
+          <div class="farm-row"><span>🪙 Silver</span><b id="farmSilver">+0 <em>0/m</em></b></div>
+          <div class="farm-row"><span>⭐ EXP / Job</span><b id="farmExp">+0 <em>0/m</em></b></div>
+          <div class="farm-row"><span>⚔️ Damage</span><b id="farmDps">0 <em>0/s</em></b></div>
+          <div class="farm-row"><span>💀 Monsters</span><b id="farmKills">0 <em>0/m</em></b></div>
+        </div>
+      </div>
+
+      <!-- COMPACT QUEST TRACKER -->
+      <div id="miniQuestCard" class="mini-quest-card">
+        <div class="mq-hdr">
+          <span>📜 Active Quest</span>
+          <button id="btnOpenContractsMini" class="mq-link">Board</button>
+        </div>
+        <div id="trackerBody" class="mq-body"></div>
+      </div>
+    </aside>
+
+    <!-- BOTTOM-LEFT: VIRTUAL COMPASS JOYSTICK + SIT (R) + LIVE SYSTEM LOG -->
+    <div class="hud-bottom-left">
+      <div class="joy-and-sit">
+        <div id="virtualJoy" class="ro-joystick" aria-label="Movement Joystick">
+          <span class="joy-dir j-n">W</span>
+          <span class="joy-dir j-s">S</span>
+          <span class="joy-dir j-w">A</span>
+          <span class="joy-dir j-e">D</span>
+          <div id="joyKnob" class="joy-knob">✦</div>
+        </div>
+        <button id="btnSitRest" class="sit-circle" title="Sit & Recover HP/SP (R)">
+          <kbd>R</kbd>
+          <span>🧘</span>
+        </button>
+      </div>
+      <div id="systemLogBox" class="system-log-box"></div>
+    </div>
+
+    <!-- BOTTOM-RIGHT: RAGNAROK RADIAL ACTION & SKILL WHEEL -->
+    <div class="hud-bottom-right">
+      <!-- Row 1: Utility + Ultimate + AUTO-BOT -->
+      <div class="wheel-row">
+        <button id="btnTargetCycle" class="ro-btn sm" title="Cycle Monster Target (Tab)"><kbd>Tab</kbd><span>🎯</span></button>
+        <button id="btnTargetLock" class="ro-btn sm" title="Lock Nearest Monster (Ctrl)"><kbd>Ctrl</kbd><span>◎</span></button>
+        <button id="btnUltimate" class="ro-btn md ult-btn" title="Ultimate Skill (F1)"><kbd>F1</kbd><span>🌟</span><em id="ultPctTxt">35%</em></button>
+        <button id="btnAutoToggle" class="ro-btn md auto-btn" title="Toggle Auto-Bot Farming (F)"><kbd>F</kbd><span>⚔️</span><em id="autoStateTxt">OFF</em></button>
+      </div>
+      <!-- Row 2: Potions + Fly/Butterfly Wings + DASH -->
+      <div class="wheel-row">
+        <button id="btnPotHp" class="ro-btn sm item-btn" title="Red / HP Potion (5)"><kbd>5</kbd><span>🧪</span><em id="qHpCount">12</em></button>
+        <button id="btnPotMp" class="ro-btn sm item-btn" title="Blue / SP Potion (6)"><kbd>6</kbd><span>💧</span><em id="qMpCount">8</em></button>
+        <button id="btnFlyWing" class="ro-btn sm item-btn" title="Fly Wing — Random Teleport (7)"><kbd>7</kbd><span>🪽</span><em id="qFlyCount">10</em></button>
+        <button id="btnBflyWing" class="ro-btn sm item-btn" title="Butterfly Wing — Return to Forum (8)"><kbd>8</kbd><span>🦋</span><em id="qBflyCount">5</em></button>
+        <button id="btnDash" class="ro-btn lg dash-btn" title="Dash / Dodge Roll (Shift)"><kbd>Shift</kbd><span>»</span><em id="dashCdTxt">DASH</em></button>
+      </div>
+      <!-- Row 3: Active Class Skills (1-4) + Basic Attack (Space) -->
+      <div class="wheel-row">
+        <button class="ro-btn md skill-slot" data-slot="0" id="skSlot0"><kbd>1</kbd><span class="sk-ico">⚔️</span><em class="sk-meta">SP 10</em></button>
+        <button class="ro-btn md skill-slot" data-slot="1" id="skSlot1"><kbd>2</kbd><span class="sk-ico">🔒</span><em class="sk-meta">Lock</em></button>
+        <button class="ro-btn md skill-slot" data-slot="2" id="skSlot2"><kbd>3</kbd><span class="sk-ico">🔒</span><em class="sk-meta">Lock</em></button>
+        <button class="ro-btn md skill-slot" data-slot="3" id="skSlot3"><kbd>4</kbd><span class="sk-ico">🔒</span><em class="sk-meta">Lock</em></button>
+        <button id="btnBasicAttack" class="ro-btn xl atk-btn" title="Basic Attack / Interact (Space)"><kbd>Space</kbd><span>⚔️</span><em>ATK</em></button>
+      </div>
+    </div>
+
+    <!-- BOTTOM STATUS BAR (Matching Screenshot 1 & 3!) -->
+    <footer class="ro-status-bar">
+      <span id="statusClock">18:55</span>
+      <span class="sep">|</span>
+      <span>FPS <b id="statusFps">60</b></span>
+      <span class="sep">|</span>
+      <span>Ping <b id="statusPing">14 ms</b></span>
+      <span class="sep">|</span>
+      <span>🏅 <b id="hudGuildRank">Rank F</b></span>
+      <span class="sep">|</span>
+      <span>📖 <b id="hudCodex">0/108</b></span>
+      <span class="sep">|</span>
+      <button id="btnToggleLangHud" class="status-lang-btn" title="Switch EN / TH">🌐 EN</button>
+    </footer>
+  </div>
+
+  <!-- ==================== ORNATE ROYAL NAVY & PARCHMENT MODAL ==================== -->
+  <div id="modalBackdrop" class="modal-backdrop hidden">
+    <div class="ro-modal-window" role="dialog" aria-modal="true">
+      <div class="ro-modal-header">
+        <span class="modal-fleur">⚜</span>
+        <h2 id="modalTitle">Valoria Menu</h2>
+        <button id="btnCloseModal" class="ro-close-btn" title="Close (Esc)">✕</button>
+      </div>
+      <div id="modalBody" class="ro-modal-body"></div>
+    </div>
+  </div>
+
+  <!-- TOAST STACK -->
+  <div id="toastStack" class="toast-stack"></div>
+
+  <script type="module" src="./js/main.js?v=2.1"></script>
+</body>
+</html>

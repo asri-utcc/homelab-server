@@ -1,0 +1,1202 @@
+// Valoria Online — Royal Navy & Cream Parchment Modals (Stats, Skills, Class, Bot, Quests, Bag, Bestiary 108, Map, Forge, Shop, Inn, Saves)
+
+import { CLASSES, ELEMENTS, GUILD_RANKS, MERCENARIES } from './data/classes.js';
+import {
+  ITEMS, RARITIES, EQUIP_SLOTS, SHOP_STOCK, CRAFT_RECIPES,
+  getEquipEffectiveStats, getEnhanceCost, getEnhanceRate
+} from './data/items.js';
+import { ZONES, ZONE_MAP, MAPS } from './data/maps.js';
+import { MONSTERS, MONSTER_LIST, TOTAL_MONSTERS } from './data/monsters.js';
+import { STORY_QUESTS, CONTRACT_TEMPLATES, CODEX_MILESTONES } from './data/quests.js';
+import { getLang, setLang, pickName, formatNum } from './data/i18n.js';
+import {
+  computeDerivedStats, expForLevel, expForJobLevel, getCodexCount,
+  equipItem, unequipSlot, autoEquipBest, enhanceEquipment, craftRecipe,
+  switchClass, respecHero, acceptContract, claimContract, claimStoryQuest,
+  refreshContractBoard, getContractProgress, addItemToBag, removeStackItem,
+  toggleMercenary, saveToSlot, listAllSaves, loadFromSlot, deleteSlot, migrateState
+} from './engine/state.js';
+import { renderMonsterDataUrl, renderHeroPortraitUrl } from './engine/sprites.js';
+import { sfx } from './engine/audio.js';
+
+const monsterThumbCache = new Map();
+function getMonsterThumb(m) {
+  if (!monsterThumbCache.has(m.id)) monsterThumbCache.set(m.id, renderMonsterDataUrl(m, 68));
+  return monsterThumbCache.get(m.id);
+}
+
+function statPillsHtml(stats, affixes = []) {
+  const labels = { hp: 'HP', mp: 'SP', atk: 'ATK', matk: 'MATK', def: 'DEF', mdef: 'MDEF', spd: 'ASPD', crit: 'CRIT%', evade: 'FLEE%', lifesteal: 'LS%', goldPct: 'Silver%', expPct: 'EXP%' };
+  let html = '';
+  for (const [k, v] of Object.entries(stats || {})) {
+    if (!v) continue;
+    html += `<span class="item-stat-pill">${labels[k] || k} +${v}</span>`;
+  }
+  for (const af of affixes || []) {
+    html += `<span class="affix-pill">✦ ${af.label} +${af.value}${af.suffix || ''}</span>`;
+  }
+  return html;
+}
+
+export class GameUI {
+  constructor(app) {
+    this.app = app;
+    this.activeModal = null;
+    this.extra = null;
+    this.bagTab = 'equip';
+    this.forgeTab = 'enhance';
+    this.forgeSelectedUid = null;
+    this.shopTab = 'buy';
+    this.codexFilterZone = 'all';
+    this.codexSearch = '';
+    this.codexSelectedId = null;
+
+    document.getElementById('btnCloseModal').addEventListener('click', () => this.close());
+    document.getElementById('modalBackdrop').addEventListener('click', (e) => {
+      if (e.target.id === 'modalBackdrop') this.close();
+    });
+  }
+
+  open(modalKey, extra = null) {
+    this.activeModal = modalKey;
+    this.extra = extra;
+    document.getElementById('modalBackdrop').classList.remove('hidden');
+    sfx.click();
+    this.renderCurrentModal();
+  }
+
+  close() {
+    this.activeModal = null;
+    document.getElementById('modalBackdrop').classList.add('hidden');
+  }
+
+  renderCurrentModal() {
+    if (!this.activeModal) return;
+    const titleEl = document.getElementById('modalTitle');
+    const bodyEl = document.getElementById('modalBody');
+    const st = this.app.state;
+
+    if (!st && this.activeModal !== 'saves') { this.close(); return; }
+
+    switch (this.activeModal) {
+      case 'stats':     this.renderStatsModal(titleEl, bodyEl); break;
+      case 'skills':    this.renderSkillsModal(titleEl, bodyEl, 'skills'); break;
+      case 'class':     this.renderSkillsModal(titleEl, bodyEl, 'class'); break;
+      case 'bag':       this.renderBagModal(titleEl, bodyEl); break;
+      case 'bot':       this.renderBotModal(titleEl, bodyEl); break;
+      case 'contracts': this.renderContractsModal(titleEl, bodyEl); break;
+      case 'codex':     this.renderCodexModal(titleEl, bodyEl); break;
+      case 'map':       this.renderMapModal(titleEl, bodyEl); break;
+      case 'forge':     this.renderForgeModal(titleEl, bodyEl); break;
+      case 'shop':      this.renderShopModal(titleEl, bodyEl); break;
+      case 'inn':       this.renderInnModal(titleEl, bodyEl); break;
+      case 'npc':       this.renderNpcTalkModal(titleEl, bodyEl, this.extra); break;
+      case 'saves':     this.renderSavesModal(titleEl, bodyEl); break;
+    }
+  }
+
+  // ==================== 1. CHARACTER STATS (C) & MERCENARY PARTY ====================
+  renderStatsModal(titleEl, bodyEl) {
+    const st = this.app.state;
+    const h = st.hero;
+    const cls = CLASSES[h.classId];
+    const d = computeDerivedStats(st);
+    const needBase = expForLevel(h.lv);
+    const needJob = expForJobLevel(h.jobLv || 1);
+
+    titleEl.textContent = `Character Status — ${h.name}`;
+    bodyEl.innerHTML = `
+      <div class="ro-banner">
+        <div style="display:flex;align-items:center;gap:12px">
+          <img src="${renderHeroPortraitUrl(h.classId, null, 64)}" style="width:54px;height:54px;border-radius:50%;border:2px solid var(--gold-bright);image-rendering:pixelated" />
+          <div>
+            <div style="font-size:17px;font-weight:900">${h.name} · <strong>${d.jobTitle}</strong></div>
+            <div style="font-size:12px;color:#cfe0ff">Base Lv.${h.lv} (${Math.floor((h.exp / needBase) * 100)}%) · Job Lv.${h.jobLv || 1} (${Math.floor(((h.jobExp || 0) / needJob) * 100)}%) · Guild Rank ${d.guildRank.rank} (${d.guildRank.title})</div>
+          </div>
+        </div>
+        <div style="display:flex;gap:8px">
+          <button class="btn btn-gold btn-sm" id="btnAutoEquipFromStats">⚡ Auto-Equip Best</button>
+          <button class="btn btn-cream btn-sm" id="btnOpenBagFromStats">🎒 Open Bag</button>
+        </div>
+      </div>
+
+      <div class="two-col">
+        <div class="p-card">
+          <h3>Primary Attributes <span style="float:right;color:#a36b08">Stat Points: ${h.statPoints}</span></h3>
+          ${[
+            ['str', 'STR', 'Melee ATK, Max HP & Carry Power', d.str],
+            ['agi', 'AGI', 'Attack Speed (ASPD), Move SPD & FLEE', d.agi],
+            ['vit', 'VIT', 'Max HP, Physical DEF & HP Regen', d.vit],
+            ['int', 'INT', 'Magic ATK, Max SP, MDEF & SP Regen', d.int],
+            ['dex', 'DEX', 'HIT Accuracy, Ranged/Cast Speed & CDR', d.dex],
+            ['luk', 'LUK', 'CRIT Rate & Lucky FLEE', d.luk]
+          ].map(([k, lbl, desc, val]) => `
+            <div class="stat-row-line">
+              <div><strong>${lbl}</strong> <span style="font-size:11px;color:var(--ink-muted)">— ${desc}</span></div>
+              <div style="display:flex;align-items:center;gap:6px">
+                <span class="mono">${val}</span>
+                <button class="btn btn-gold btn-sm" data-addstat="${k}" ${h.statPoints <= 0 ? 'disabled' : ''}>+1</button>
+                <button class="btn btn-cream btn-sm" data-addstat5="${k}" ${h.statPoints < 5 ? 'disabled' : ''}>+5</button>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+
+        <div class="p-card">
+          <h3>Combat Power &amp; Sub-Stats</h3>
+          <div class="stat-row-line"><span>Max HP / Max SP</span><span class="mono">${d.maxHp.toLocaleString()} / ${d.maxMp.toLocaleString()}</span></div>
+          <div class="stat-row-line"><span>ATK / MATK</span><span class="mono">${d.atk} / ${d.matk}</span></div>
+          <div class="stat-row-line"><span>DEF / MDEF</span><span class="mono">${d.def} / ${d.mdef}</span></div>
+          <div class="stat-row-line"><span>ASPD / Move Speed</span><span class="mono">${d.aspd} / ${d.moveSpeed}</span></div>
+          <div class="stat-row-line"><span>CRIT / FLEE / HIT</span><span class="mono">${d.crit}% / ${d.evade}% / ${d.hit}</span></div>
+          <div class="stat-row-line"><span>Lifesteal / Skill CDR</span><span class="mono">${Math.round(d.lifesteal * 100)}% / ${Math.round(d.cdReduction * 100)}%</span></div>
+          <div class="stat-row-line"><span>Silver Bonus / EXP Bonus</span><span class="mono">+${Math.round(d.goldPct * 100)}% / +${Math.round(d.expPct * 100)}%</span></div>
+          <div class="stat-row-line"><span>Total Monsters Slain / MVPs</span><span class="mono">${st.statsLog.totalKills.toLocaleString()} / ${st.statsLog.bossKills}</span></div>
+        </div>
+      </div>
+
+      <div class="p-card">
+        <h3>Mercenary Party Companions (F6 – F9 Hotkeys)</h3>
+        <div class="three-col">
+          ${MERCENARIES.map((mc) => {
+            const hired = st.mercenaries.hired.includes(mc.id);
+            const active = st.mercenaries.active.includes(mc.id);
+            return `
+              <div class="item-card">
+                <div class="item-head">
+                  <div style="display:flex;align-items:center;gap:8px">
+                    <img src="${renderHeroPortraitUrl(mc.classId, mc.palette, 48)}" style="width:38px;height:38px;border-radius:50%;border:2px solid var(--gold-main);image-rendering:pixelated" />
+                    <div>
+                      <div class="item-title">${mc.name} <span style="font-size:10px;color:#8c6520">[${mc.hotkey}]</span></div>
+                      <div class="item-meta">${mc.role} · Req Lv.${mc.unlockLv}</div>
+                    </div>
+                  </div>
+                </div>
+                <div class="item-meta">${mc.desc}</div>
+                <div class="item-actions">
+                  <button class="btn btn-sm ${active ? 'btn-emerald' : hired ? 'btn-navy' : 'btn-gold'}" data-merc="${mc.id}">
+                    ${active ? '✓ Deployed (Rest)' : hired ? '⚔ Deploy' : `🪙 Recruit (${mc.hireCost} Silver)`}
+                  </button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    `;
+
+    bodyEl.querySelectorAll('[data-addstat]').forEach((btn) => {
+      btn.onclick = () => {
+        const k = btn.dataset.addstat;
+        if (st.hero.statPoints <= 0) return;
+        st.hero.alloc[k] = (st.hero.alloc[k] || 0) + 1;
+        st.hero.statPoints -= 1;
+        sfx.click();
+        this.app.syncHud();
+        this.renderCurrentModal();
+      };
+    });
+    bodyEl.querySelectorAll('[data-addstat5]').forEach((btn) => {
+      btn.onclick = () => {
+        const k = btn.dataset.addstat5;
+        if (st.hero.statPoints < 5) return;
+        st.hero.alloc[k] = (st.hero.alloc[k] || 0) + 5;
+        st.hero.statPoints -= 5;
+        sfx.click();
+        this.app.syncHud();
+        this.renderCurrentModal();
+      };
+    });
+    bodyEl.querySelectorAll('[data-merc]').forEach((btn) => {
+      btn.onclick = () => {
+        const res = toggleMercenary(st, btn.dataset.merc);
+        this.app.toast(res.msg, res.ok ? 'ok' : 'err');
+        if (res.ok) {
+          sfx.heal();
+          this.app.world.syncMercenaries(false);
+          this.app.syncHud();
+          this.renderCurrentModal();
+        }
+      };
+    });
+    bodyEl.querySelector('#btnAutoEquipFromStats').onclick = () => {
+      const ch = autoEquipBest(st);
+      this.app.toast(ch > 0 ? `Auto-equipped ${ch} stronger items!` : 'Best available gear already equipped.', 'ok');
+      this.app.syncHud();
+      this.renderCurrentModal();
+    };
+    bodyEl.querySelector('#btnOpenBagFromStats').onclick = () => this.open('bag');
+  }
+
+  // ==================== 2. AUTO-BOT SETTINGS MODAL (O) ====================
+  renderBotModal(titleEl, bodyEl) {
+    const st = this.app.state;
+    const bot = st.bot;
+    const unlocked = this.app.world.getUnlockedActiveSkills(st);
+
+    titleEl.textContent = 'Auto-Bot Hunting & Farming Console';
+    bodyEl.innerHTML = `
+      <div class="ro-banner">
+        <div>
+          <div style="font-size:16px;font-weight:900">🤖 Ragnarok Auto-Bot Status: <strong style="color:${bot.enabled ? '#85ff9f' : '#ff998a'}">${bot.enabled ? 'ACTIVE (FARMING)' : 'STANDBY (OFF)'}</strong></div>
+          <div style="font-size:12px;color:#cfe0ff">Press <strong>F</strong> anytime to toggle Auto-Bot. Works live on all 7 hunting fields with Pet Auto-Loot!</div>
+        </div>
+        <div style="display:flex;gap:8px">
+          <button class="btn ${bot.enabled ? 'btn-crimson' : 'btn-emerald'}" id="btnBotToggleBig">${bot.enabled ? '⏹ Stop Auto-Bot (F)' : '▶ Start Auto-Bot (F)'}</button>
+          ${st.world.zoneId === 'town' ? `<button class="btn btn-gold" id="btnBotWarpMeadow">🗺 Warp to Emerald Meadow</button>` : ''}
+        </div>
+      </div>
+
+      <div class="two-col">
+        <div class="p-card">
+          <h3>Targeting &amp; Hunting AI</h3>
+          <div style="display:flex;flex-direction:column;gap:8px">
+            <div class="bot-toggle-row">
+              <span>Target Priority Mode</span>
+              <select id="selBotMode" style="padding:4px 8px;border-radius:6px;border:1.5px solid var(--parchment-border);font-weight:700">
+                <option value="nearest" ${bot.mode === 'nearest' ? 'selected' : ''}>Nearest Monster</option>
+                <option value="quest" ${bot.mode === 'quest' ? 'selected' : ''}>Quest &amp; Contract Targets First</option>
+                <option value="leash" ${bot.mode === 'leash' ? 'selected' : ''}>Stay Near Farm Anchor</option>
+              </select>
+            </div>
+            <label class="bot-toggle-row">
+              <span>Avoid MVP &amp; Mini-Bosses</span>
+              <input type="checkbox" id="chkAvoidBoss" ${bot.avoidBosses ? 'checked' : ''} />
+            </label>
+            <label class="bot-toggle-row">
+              <span>Auto-Cast Ultimate (F1 at 100%)</span>
+              <input type="checkbox" id="chkUseUlt" ${bot.useUltimate ? 'checked' : ''} />
+            </label>
+            <label class="bot-toggle-row">
+              <span>Poring Pet Auto-Loot Drops</span>
+              <input type="checkbox" id="chkAutoPet" ${bot.autoLootPet ? 'checked' : ''} />
+            </label>
+          </div>
+
+          <h3 style="margin-top:12px">Auto-Skill Rotation (Hotkeys 1–4)</h3>
+          <div style="display:flex;flex-direction:column;gap:6px">
+            ${[0, 1, 2, 3].map((i) => {
+              const sk = unlocked[i];
+              return `
+                <label class="bot-toggle-row">
+                  <span>Slot ${i + 1}: <strong>${sk ? `${sk.name} (SP ${sk.mp})` : 'Locked — Unlock in Skills (K)'}</strong></span>
+                  <input type="checkbox" data-botsk="${i}" ${bot.useSkills[i] ? 'checked' : ''} ${!sk ? 'disabled' : ''} />
+                </label>
+              `;
+            }).join('')}
+          </div>
+        </div>
+
+        <div class="p-card">
+          <h3>Auto-Recovery &amp; Survival Thresholds</h3>
+          <div style="display:flex;flex-direction:column;gap:9px">
+            <div class="bot-toggle-row">
+              <span>Auto HP Potion below <strong id="lblHpPct">${bot.autoHpPct}%</strong></span>
+              <input type="range" id="rngHpPct" min="15" max="90" step="5" value="${bot.autoHpPct}" />
+            </div>
+            <div class="bot-toggle-row">
+              <span>Auto SP Potion below <strong id="lblMpPct">${bot.autoMpPct}%</strong></span>
+              <input type="range" id="rngMpPct" min="10" max="85" step="5" value="${bot.autoMpPct}" />
+            </div>
+            <div class="bot-toggle-row">
+              <span>Auto Sit &amp; Rest (R) below <strong id="lblSitPct">${bot.autoSitPct}%</strong></span>
+              <input type="range" id="rngSitPct" min="0" max="80" step="5" value="${bot.autoSitPct}" />
+            </div>
+            <div class="bot-toggle-row">
+              <span>Emergency Fly Wing below <strong id="lblFlyPct">${bot.autoFlyWingPct}%</strong></span>
+              <input type="range" id="rngFlyPct" min="0" max="45" step="2" value="${bot.autoFlyWingPct}" />
+            </div>
+          </div>
+
+          <div class="p-card-highlight" style="margin-top:12px">
+            <div style="font-size:12.5px;font-weight:800;color:var(--navy-main);margin-bottom:4px">Current Supply Check</div>
+            <div style="font-size:12px;color:var(--ink-dark)">
+              🧪 HP Potions: <strong>${(st.bag.stack.hp_pot_s || 0) + (st.bag.stack.hp_pot_m || 0) + (st.bag.stack.hp_pot_l || 0) + (st.bag.stack.hp_pot_max || 0)}</strong> ·
+              💧 SP Potions: <strong>${(st.bag.stack.mp_pot_s || 0) + (st.bag.stack.mp_pot_m || 0) + (st.bag.stack.mp_pot_l || 0)}</strong> ·
+              🪽 Fly Wings: <strong>${st.bag.stack.fly_wing || 0}</strong>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    bodyEl.querySelector('#btnBotToggleBig').onclick = () => {
+      this.app.world.toggleAutoBot();
+      this.renderCurrentModal();
+    };
+    bodyEl.querySelector('#btnBotWarpMeadow')?.addEventListener('click', () => {
+      this.close();
+      this.app.world.enterZone('meadow');
+      this.app.world.toggleAutoBot(true);
+    });
+    bodyEl.querySelector('#selBotMode').onchange = (e) => { bot.mode = e.target.value; };
+    bodyEl.querySelector('#chkAvoidBoss').onchange = (e) => { bot.avoidBosses = e.target.checked; };
+    bodyEl.querySelector('#chkUseUlt').onchange = (e) => { bot.useUltimate = e.target.checked; };
+    bodyEl.querySelector('#chkAutoPet').onchange = (e) => { bot.autoLootPet = e.target.checked; st.pet.enabled = e.target.checked; this.app.syncHud(); };
+    bodyEl.querySelectorAll('[data-botsk]').forEach((el) => {
+      el.onchange = () => { bot.useSkills[Number(el.dataset.botsk)] = el.checked; };
+    });
+    const bindRange = (id, lbl, key) => {
+      const el = bodyEl.querySelector(id);
+      el.oninput = () => { bot[key] = Number(el.value); bodyEl.querySelector(lbl).textContent = `${el.value}%`; };
+    };
+    bindRange('#rngHpPct', '#lblHpPct', 'autoHpPct');
+    bindRange('#rngMpPct', '#lblMpPct', 'autoMpPct');
+    bindRange('#rngSitPct', '#lblSitPct', 'autoSitPct');
+    bindRange('#rngFlyPct', '#lblFlyPct', 'autoFlyWingPct');
+  }
+
+  // ==================== 3. EQUIPMENT & BAG (I) ====================
+  renderBagModal(titleEl, bodyEl) {
+    const st = this.app.state;
+    const d = computeDerivedStats(st);
+
+    titleEl.textContent = `Equipment & Inventory — 🪙 ${st.hero.gold.toLocaleString()} Silver`;
+    bodyEl.innerHTML = `
+      <div class="ro-banner">
+        <div>
+          <strong>Equipped Gear (6 Slots)</strong> · ATK ${d.atk} · MATK ${d.matk} · DEF ${d.def} · HP ${d.maxHp}
+        </div>
+        <button class="btn btn-gold btn-sm" id="btnAutoEquip">⚡ Auto-Equip Best</button>
+      </div>
+
+      <div class="three-col">
+        ${EQUIP_SLOTS.map((slot) => {
+          const inst = st.equipment[slot.id];
+          const base = inst ? ITEMS[inst.itemId] : null;
+          const r = inst ? RARITIES[inst.rarity] : null;
+          return `
+            <div class="item-card">
+              <div class="item-head">
+                <span class="item-meta">${slot.icon} ${slot.name}</span>
+                ${inst ? `<button class="btn btn-cream btn-sm" data-unequip="${slot.id}">Remove</button>` : ''}
+              </div>
+              ${inst && base ? `
+                <div class="item-title" style="color:${r?.darkColor || '#222'}">${base.icon} ${pickName(base)} ${inst.enhance ? `+${inst.enhance}` : ''}</div>
+                <div class="item-stats">${statPillsHtml(getEquipEffectiveStats(inst), inst.affixes)}</div>
+              ` : `<div class="item-meta" style="padding:8px 0">Empty Slot</div>`}
+            </div>
+          `;
+        }).join('')}
+      </div>
+
+      <div class="ro-tabs">
+        <button class="ro-tab ${this.bagTab === 'equip' ? 'active' : ''}" data-btab="equip">⚔️ Equipment (${st.bag.equips.length})</button>
+        <button class="ro-tab ${this.bagTab === 'consumable' ? 'active' : ''}" data-btab="consumable">🧪 Potions &amp; Wings</button>
+        <button class="ro-tab ${this.bagTab === 'material' ? 'active' : ''}" data-btab="material">💎 Materials &amp; Ores</button>
+      </div>
+      <div id="bagGrid" class="three-col"></div>
+    `;
+
+    bodyEl.querySelector('#btnAutoEquip').onclick = () => {
+      const ch = autoEquipBest(st);
+      sfx.heal();
+      this.app.toast(ch > 0 ? `Equipped ${ch} upgrades!` : 'Already wearing optimal gear.', 'ok');
+      this.app.syncHud();
+      this.renderCurrentModal();
+    };
+    bodyEl.querySelectorAll('[data-unequip]').forEach((b) => {
+      b.onclick = () => { unequipSlot(st, b.dataset.unequip); sfx.click(); this.app.syncHud(); this.renderCurrentModal(); };
+    });
+    bodyEl.querySelectorAll('[data-btab]').forEach((b) => {
+      b.onclick = () => { this.bagTab = b.dataset.btab; this.renderCurrentModal(); };
+    });
+
+    const grid = bodyEl.querySelector('#bagGrid');
+    if (this.bagTab === 'equip') {
+      if (!st.bag.equips.length) {
+        grid.innerHTML = `<div class="p-card">No unequipped gear in bag. Hunt monsters or visit the Forge &amp; Shop!</div>`;
+      } else {
+        grid.innerHTML = st.bag.equips.map((inst) => {
+          const base = ITEMS[inst.itemId];
+          if (!base) return '';
+          const r = RARITIES[inst.rarity] || RARITIES.common;
+          const sellPrice = Math.round(base.price * 0.45 * (1 + (inst.enhance || 0) * 0.15));
+          return `
+            <div class="item-card">
+              <div class="item-head">
+                <span class="item-title" style="color:${r.darkColor}">${base.icon} ${pickName(base)} ${inst.enhance ? `+${inst.enhance}` : ''}</span>
+                <span class="item-meta">Lv.${base.lv}</span>
+              </div>
+              <div class="item-stats">${statPillsHtml(getEquipEffectiveStats(inst), inst.affixes)}</div>
+              <div class="item-actions">
+                <button class="btn btn-gold btn-sm" data-equip="${inst.uid}">Equip</button>
+                <button class="btn btn-cream btn-sm" data-selleq="${inst.uid}">Sell (${sellPrice})</button>
+              </div>
+            </div>
+          `;
+        }).join('');
+        grid.querySelectorAll('[data-equip]').forEach((b) => {
+          b.onclick = () => {
+            const res = equipItem(st, b.dataset.equip);
+            this.app.toast(res.msg, res.ok ? 'ok' : 'err');
+            if (res.ok) { sfx.click(); this.app.syncHud(); this.renderCurrentModal(); }
+          };
+        });
+        grid.querySelectorAll('[data-selleq]').forEach((b) => {
+          b.onclick = () => {
+            const idx = st.bag.equips.findIndex((e) => e.uid === b.dataset.selleq);
+            if (idx < 0) return;
+            const inst = st.bag.equips.splice(idx, 1)[0];
+            const base = ITEMS[inst.itemId];
+            const gain = Math.round((base?.price || 20) * 0.45 * (1 + (inst.enhance || 0) * 0.15));
+            st.hero.gold += gain;
+            sfx.coin();
+            this.app.toast(`Sold ${base?.name} for +${gain} Silver`, 'ok');
+            this.app.syncHud();
+            this.renderCurrentModal();
+          };
+        });
+      }
+    } else {
+      const entries = Object.entries(st.bag.stack).filter(([id, qty]) => qty > 0 && ITEMS[id]?.type === this.bagTab);
+      if (!entries.length) {
+        grid.innerHTML = `<div class="p-card">No items in this category yet.</div>`;
+      } else {
+        grid.innerHTML = entries.map(([id, qty]) => {
+          const it = ITEMS[id];
+          const r = RARITIES[it.rarity] || RARITIES.common;
+          return `
+            <div class="item-card">
+              <div class="item-head">
+                <span class="item-title" style="color:${r.darkColor}">${it.icon} ${pickName(it)}</span>
+                <span class="item-stat-pill">x${qty}</span>
+              </div>
+              <div class="item-meta">${it.desc}</div>
+              <div class="item-actions">
+                ${it.type === 'consumable' ? `<button class="btn btn-emerald btn-sm" data-useitem="${id}">Use</button>` : ''}
+                <button class="btn btn-cream btn-sm" data-sellstack="${id}">Sell 1 (+${Math.round(it.price * 0.45)})</button>
+              </div>
+            </div>
+          `;
+        }).join('');
+        grid.querySelectorAll('[data-useitem]').forEach((b) => {
+          b.onclick = () => { this.app.useFieldConsumable(b.dataset.useitem); this.renderCurrentModal(); };
+        });
+        grid.querySelectorAll('[data-sellstack]').forEach((b) => {
+          b.onclick = () => {
+            const id = b.dataset.sellstack;
+            if (removeStackItem(st, id, 1)) {
+              const gain = Math.round((ITEMS[id]?.price || 10) * 0.45);
+              st.hero.gold += gain;
+              sfx.coin();
+              this.app.syncHud();
+              this.renderCurrentModal();
+            }
+          };
+        });
+      }
+    }
+  }
+
+  // ==================== 4. SKILLS & JOB ADVANCEMENT (K / Class) ====================
+  renderSkillsModal(titleEl, bodyEl, mode = 'skills') {
+    const st = this.app.state;
+    const h = st.hero;
+    const cls = CLASSES[h.classId];
+    const d = computeDerivedStats(st);
+
+    titleEl.textContent = mode === 'class' ? `Job Master — ${d.jobTitle}` : `Skill Tree — ${d.jobTitle}`;
+    bodyEl.innerHTML = `
+      <div class="ro-banner">
+        <div>
+          <div style="font-size:16px;font-weight:900">${cls.icon} ${d.jobTitle} · <strong>Base Lv.${h.lv} / Job Lv.${h.jobLv || 1}</strong></div>
+          <div style="font-size:12px;color:#cfe0ff">${cls.desc}</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px">
+          <span style="font-family:var(--font-mono);font-weight:900;color:var(--gold-bright)">Skill Points: ${h.skillPoints}</span>
+          <button class="btn btn-cream btn-sm" id="btnRespecFree">🔄 Reset Build</button>
+        </div>
+      </div>
+
+      ${mode === 'class' ? `
+        <div class="p-card-highlight">
+          <h3>Job Promotion (Tier 2 at Lv.15 · Tier 3 at Lv.35)</h3>
+          <div class="two-col">
+            ${cls.advancements.tier2.map((t2) => {
+              const chosen = h.tier2Id === t2.id;
+              const canPick = h.lv >= 15 && !h.tier2Id;
+              return `
+                <div class="item-card">
+                  <div class="item-title">⭐ Tier 2: ${t2.name} ${chosen ? '✓' : ''}</div>
+                  <div class="item-meta">${t2.desc}</div>
+                  <div class="item-actions">
+                    <button class="btn btn-sm ${chosen ? 'btn-emerald' : 'btn-gold'}" data-t2="${t2.id}" ${!canPick ? 'disabled' : ''}>
+                      ${chosen ? 'Promoted' : h.lv < 15 ? 'Requires Lv.15' : 'Promote Now'}
+                    </button>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+          <div class="item-card" style="margin-top:8px">
+            <div class="item-head">
+              <div>
+                <div class="item-title">👑 Tier 3 Transcendent: ${cls.advancements.tier3.name} ${h.tier3Unlocked ? '✓' : ''}</div>
+                <div class="item-meta">${cls.advancements.tier3.desc}</div>
+              </div>
+              <button class="btn btn-gold btn-sm" id="btnUnlockT3" ${h.lv < 35 || !h.tier2Id || h.tier3Unlocked ? 'disabled' : ''}>
+                ${h.tier3Unlocked ? 'Transcended ✓' : h.lv < 35 ? 'Requires Lv.35' : !h.tier2Id ? 'Promote Tier 2 First' : 'Transcend!'}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="p-card">
+          <h3>Switch Base Job Anytime (All Skill Points Refunded Free)</h3>
+          <div class="three-col">
+            ${Object.values(CLASSES).map((c) => `
+              <div class="item-card">
+                <div style="display:flex;align-items:center;gap:8px">
+                  <img src="${renderHeroPortraitUrl(c.id, null, 48)}" style="width:40px;height:40px;border-radius:50%;border:2px solid var(--gold-main);image-rendering:pixelated" />
+                  <div>
+                    <div class="item-title">${c.icon} ${c.name}</div>
+                    <div class="item-meta">${c.role}</div>
+                  </div>
+                </div>
+                <div class="item-actions">
+                  <button class="btn btn-sm ${c.id === h.classId ? 'btn-emerald' : 'btn-navy'}" data-swcls="${c.id}" ${c.id === h.classId ? 'disabled' : ''}>
+                    ${c.id === h.classId ? 'Active Job' : `Change to ${c.name}`}
+                  </button>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      ` : `
+        <div class="p-card-highlight">
+          <div class="item-head">
+            <div>
+              <div class="item-title">🌟 Ultimate Skill (F1 at 100% Gauge): ${cls.ultimate.name}</div>
+              <div class="item-meta">${cls.ultimate.desc}</div>
+            </div>
+            <span class="item-stat-pill">${ELEMENTS[cls.ultimate.element]?.icon || ''} ${ELEMENTS[cls.ultimate.element]?.name || ''}</span>
+          </div>
+        </div>
+
+        <div class="three-col">
+          ${cls.skills.map((sk) => {
+            const curLv = h.skillLevels[sk.id] || 0;
+            const locked = h.lv < sk.unlockLv;
+            const canUp = !locked && curLv < 5 && h.skillPoints > 0;
+            const elem = ELEMENTS[sk.element];
+            return `
+              <div class="item-card">
+                <div class="item-head">
+                  <span class="item-title">${sk.type === 'passive' ? '💠' : (elem?.icon || '⚔️')} ${pickName(sk)}</span>
+                  <span class="item-stat-pill">Lv.${curLv}/5</span>
+                </div>
+                <div class="item-meta">${sk.type === 'active' ? `SP ${sk.mp} · CD ${sk.cd}s · ${sk.target === 'all' ? 'AoE' : sk.target === 'self' ? 'Buff/Heal' : 'Single'}` : 'Passive Mastery'} · Unlock Lv.${sk.unlockLv}</div>
+                <div class="item-meta" style="color:var(--ink-dark)">${sk.desc}</div>
+                <div class="item-actions">
+                  <button class="btn btn-sm ${canUp ? 'btn-gold' : 'btn-cream'}" data-upsk="${sk.id}" ${!canUp ? 'disabled' : ''}>
+                    ${locked ? `Unlock Lv.${sk.unlockLv}` : curLv >= 5 ? 'MAX' : '+ Upgrade Skill'}
+                  </button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `}
+    `;
+
+    bodyEl.querySelector('#btnRespecFree').onclick = () => {
+      respecHero(st);
+      sfx.levelUp();
+      this.app.toast('Stat & Skill Points refunded!', 'ok');
+      this.app.syncHud();
+      this.renderCurrentModal();
+    };
+    bodyEl.querySelectorAll('[data-upsk]').forEach((b) => {
+      b.onclick = () => {
+        const id = b.dataset.upsk;
+        if (st.hero.skillPoints <= 0) return;
+        st.hero.skillLevels[id] = (st.hero.skillLevels[id] || 0) + 1;
+        st.hero.skillPoints -= 1;
+        sfx.heal();
+        this.app.syncHud();
+        this.renderCurrentModal();
+      };
+    });
+    bodyEl.querySelectorAll('[data-t2]').forEach((b) => {
+      b.onclick = () => {
+        st.hero.tier2Id = b.dataset.t2;
+        sfx.levelUp();
+        this.app.toast('Job Promoted to Tier 2!', 'ok');
+        this.app.syncHud();
+        this.renderCurrentModal();
+      };
+    });
+    bodyEl.querySelector('#btnUnlockT3')?.addEventListener('click', () => {
+      st.hero.tier3Unlocked = true;
+      sfx.levelUp();
+      this.app.toast('Transcended to Tier 3 Sovereign Job!', 'ok');
+      this.app.syncHud();
+      this.renderCurrentModal();
+    });
+    bodyEl.querySelectorAll('[data-swcls]').forEach((b) => {
+      b.onclick = () => {
+        const res = switchClass(st, b.dataset.swcls);
+        if (res.ok) { sfx.portal(); this.app.toast(res.msg, 'ok'); this.app.syncHud(); this.renderCurrentModal(); }
+      };
+    });
+  }
+
+  // ==================== 5. QUESTS & MERCENARY CONTRACTS (Q) ====================
+  renderContractsModal(titleEl, bodyEl) {
+    const st = this.app.state;
+    const d = computeDerivedStats(st);
+    const storyQ = STORY_QUESTS[st.story.chapterIndex];
+
+    titleEl.textContent = `Valoria Guild — Story Quests & Mercenary Contracts`;
+    bodyEl.innerHTML = `
+      <div class="ro-banner">
+        <div>
+          <div><strong>Guild Rank ${d.guildRank.rank} — ${d.guildRank.title}</strong></div>
+          <div style="font-size:12px;color:#cfe0ff">Reputation: ${st.hero.guildRep} · Shop Discount ${Math.round(d.guildRank.shopDiscount * 100)}% · Bonus Silver +${Math.round(d.guildRank.bonusGold * 100)}% · EXP +${Math.round(d.guildRank.bonusExp * 100)}%</div>
+        </div>
+        <button class="btn btn-gold btn-sm" id="btnRefreshBoard">🔄 Refresh Bounty Board</button>
+      </div>
+
+      <div class="p-card-highlight">
+        <h3>👑 Main Story Quest</h3>
+        ${storyQ ? `
+          <div class="item-title" style="font-size:15px;color:var(--navy-main)">${storyQ.title}</div>
+          <div class="item-meta" style="margin:4px 0 8px">${storyQ.desc}</div>
+          ${storyQ.objectives.map((o, idx) => {
+            const cur = st.story.progress[idx] || 0;
+            return `<div class="stat-row-line"><span>${cur >= o.target ? '✅' : '⚔️'} ${o.label}</span><span class="mono">${cur} / ${o.target}</span></div>`;
+          }).join('')}
+          <div class="item-actions" style="margin-top:8px">
+            <button class="btn btn-gold btn-sm" id="btnClaimStory" ${storyQ.objectives.every((o, i) => (st.story.progress[i] || 0) >= o.target) ? '' : 'disabled'}>🎁 Claim Story Reward (+${storyQ.rewards.gold} Silver, +${storyQ.rewards.exp} EXP)</button>
+            <button class="btn btn-navy btn-sm" id="btnWarpStory">🗺 Warp to ${ZONE_MAP[storyQ.zone]?.name}</button>
+          </div>
+        ` : `<div style="font-weight:800;color:#1d703b">🏆 All 8 Story Chapters Completed! You are the Sovereign of Valoria!</div>`}
+      </div>
+
+      <div class="two-col">
+        <div class="p-card">
+          <h3>Active Contracts (${st.contracts.active.length}/5)</h3>
+          ${!st.contracts.active.length ? `<div class="item-meta">No active contracts yet. Accept bounties on the right!</div>` :
+            st.contracts.active.map((ct) => {
+              const tpl = CONTRACT_TEMPLATES.find((t) => t.id === ct.templateId);
+              const prog = getContractProgress(st, ct);
+              return `
+                <div class="item-card" style="margin-bottom:8px">
+                  <div class="item-head">
+                    <span class="item-title">[Rank ${tpl.rank}] ${tpl.title}</span>
+                    <span class="item-stat-pill">${prog.cur}/${prog.target}</span>
+                  </div>
+                  <div class="item-meta">${tpl.desc}</div>
+                  <div class="item-actions">
+                    <button class="btn btn-sm ${prog.done ? 'btn-emerald' : 'btn-cream'}" data-claimct="${ct.id}" ${prog.done ? '' : 'disabled'}>
+                      ${prog.done ? `🎁 Claim (+${tpl.rewards.gold} Silver)` : 'In Progress'}
+                    </button>
+                    <button class="btn btn-crimson btn-sm" data-dropct="${ct.id}">Abandon</button>
+                  </div>
+                </div>
+              `;
+            }).join('')
+          }
+        </div>
+
+        <div class="p-card">
+          <h3>Guild Bounty Board</h3>
+          ${st.contracts.boardIds.map((tid) => {
+            const tpl = CONTRACT_TEMPLATES.find((t) => t.id === tid);
+            if (!tpl) return '';
+            const taken = st.contracts.active.some((c) => c.templateId === tid);
+            return `
+              <div class="item-card" style="margin-bottom:8px">
+                <div class="item-head">
+                  <span class="item-title">[Rank ${tpl.rank}] ${tpl.title}</span>
+                  <span class="item-meta">${tpl.zone === 'all' ? 'All Zones' : ZONE_MAP[tpl.zone]?.name}</span>
+                </div>
+                <div class="item-meta">${tpl.desc}</div>
+                <div class="item-meta" style="color:#8c6520;font-weight:700">Reward: 🪙 ${tpl.rewards.gold} · EXP ${tpl.rewards.exp} · +${tpl.rewards.rep} Rep</div>
+                <div class="item-actions">
+                  <button class="btn btn-sm ${taken ? 'btn-cream' : 'btn-gold'}" data-accct="${tid}" ${taken ? 'disabled' : ''}>${taken ? 'Accepted' : '📜 Accept Contract'}</button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    `;
+
+    bodyEl.querySelector('#btnRefreshBoard').onclick = () => { refreshContractBoard(st); sfx.click(); this.renderCurrentModal(); };
+    bodyEl.querySelector('#btnClaimStory')?.addEventListener('click', () => {
+      const res = claimStoryQuest(st);
+      if (res.ok) { sfx.levelUp(); this.app.toast(res.msg, 'ok'); this.app.syncHud(); this.renderCurrentModal(); }
+    });
+    bodyEl.querySelector('#btnWarpStory')?.addEventListener('click', () => {
+      this.close();
+      this.app.world.enterZone(storyQ.zone);
+    });
+    bodyEl.querySelectorAll('[data-accct]').forEach((b) => {
+      b.onclick = () => {
+        const res = acceptContract(st, b.dataset.accct);
+        this.app.toast(res.msg, res.ok ? 'ok' : 'err');
+        if (res.ok) { sfx.click(); this.app.syncHud(); this.renderCurrentModal(); }
+      };
+    });
+    bodyEl.querySelectorAll('[data-claimct]').forEach((b) => {
+      b.onclick = () => {
+        const res = claimContract(st, b.dataset.claimct);
+        this.app.toast(res.msg, res.ok ? 'ok' : 'err');
+        if (res.ok) { sfx.chest(); this.app.syncHud(); this.renderCurrentModal(); }
+      };
+    });
+    bodyEl.querySelectorAll('[data-dropct]').forEach((b) => {
+      b.onclick = () => {
+        st.contracts.active = st.contracts.active.filter((c) => c.id !== b.dataset.dropct);
+        this.app.syncHud();
+        this.renderCurrentModal();
+      };
+    });
+  }
+
+  // ==================== 6. 108 MONSTER BESTIARY (B) ====================
+  renderCodexModal(titleEl, bodyEl) {
+    const st = this.app.state;
+    const killedUnique = getCodexCount(st);
+
+    titleEl.textContent = `Monster Bestiary — ${killedUnique} / ${TOTAL_MONSTERS} Conquered`;
+    const filtered = MONSTER_LIST.filter((m) => {
+      if (this.codexFilterZone !== 'all' && m.zone !== this.codexFilterZone) return false;
+      if (this.codexSearch) {
+        const q = this.codexSearch.toLowerCase();
+        return m.name.toLowerCase().includes(q) || (m.th || '').toLowerCase().includes(q) || m.id.includes(q);
+      }
+      return true;
+    });
+
+    const selected = this.codexSelectedId ? MONSTERS[this.codexSelectedId] : null;
+    bodyEl.innerHTML = `
+      <div class="ro-banner">
+        <div>
+          <strong>Bestiary Permanent Stat Milestones:</strong>
+          <div style="font-size:11.5px;color:#cfe0ff;margin-top:3px">
+            ${CODEX_MILESTONES.map((ms) => `<span style="margin-right:10px;color:${killedUnique >= ms.count ? '#80ff9e' : '#9eb3d6'}">${killedUnique >= ms.count ? '✅' : '🔒'} ${ms.count}: ${ms.bonus}</span>`).join('')}
+          </div>
+        </div>
+      </div>
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <div class="ro-tabs" style="border:none;padding:0;flex:1">
+          <button class="ro-tab ${this.codexFilterZone === 'all' ? 'active' : ''}" data-cz="all">All (108)</button>
+          ${ZONES.filter((z) => z.id !== 'town').map((z) => `
+            <button class="ro-tab ${this.codexFilterZone === z.id ? 'active' : ''}" data-cz="${z.id}">${z.name.split(' ')[0]}</button>
+          `).join('')}
+        </div>
+        <input id="codexSearchInp" type="text" value="${this.codexSearch}" placeholder="Search monster..." style="padding:6px 10px;border-radius:6px;border:2px solid var(--parchment-border);background:#fffdf5;font-size:12.5px" />
+      </div>
+
+      ${selected ? (() => {
+        const rec = st.codex[selected.id] || { seen: 0, killed: 0 };
+        return `
+          <div class="p-card-highlight" style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">
+            <img src="${getMonsterThumb(selected)}" style="width:76px;height:76px;image-rendering:pixelated;background:var(--navy-main);border-radius:10px;border:2px solid var(--gold-main)" />
+            <div style="flex:1;min-width:220px">
+              <div style="font-size:16px;font-weight:900;color:var(--navy-main)">#${String(selected.num).padStart(3, '0')} ${selected.name} (Lv.${selected.lv} · ${selected.tier.toUpperCase()})</div>
+              <div style="font-size:12px;color:var(--ink-muted);margin:3px 0">${selected.lore}</div>
+              <div style="font-size:12px;font-family:var(--font-mono)">HP ${selected.stats.hp.toLocaleString()} · ATK ${selected.stats.atk} · DEF ${selected.stats.def} · EXP ${selected.exp} · Silver ${selected.gold} · Slain: ${rec.killed}</div>
+              <div style="font-size:11.5px;margin-top:4px">
+                Weak: ${selected.weak.map((e) => `${ELEMENTS[e]?.icon || ''}${ELEMENTS[e]?.name || e}`).join(', ') || 'None'} ·
+                Drops: ${selected.drops.map((dr) => ITEMS[dr.itemId]?.name || dr.itemId).join(', ')}
+              </div>
+            </div>
+            <button class="btn btn-navy btn-sm" id="btnWarpCodexZone">🗺 Hunt in ${ZONE_MAP[selected.zone]?.name}</button>
+          </div>
+        `;
+      })() : ''}
+
+      <div class="codex-grid">
+        ${filtered.map((m) => {
+          const rec = st.codex[m.id];
+          const killed = rec?.killed || 0;
+          return `
+            <div class="codex-card ${killed === 0 ? 'unseen' : ''}" data-cm="${m.id}">
+              <div class="codex-num">#${String(m.num).padStart(3, '0')} · Lv.${m.lv} ${m.tier === 'boss' ? '👑' : m.tier === 'miniboss' ? '⭐' : ''}</div>
+              <img src="${getMonsterThumb(m)}" alt="${m.name}" />
+              <div class="codex-name">${pickName(m)}</div>
+              <div class="codex-num">${ELEMENTS[m.element]?.icon || ''} ${killed > 0 ? `Slain ${killed}` : 'Undiscovered'}</div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+
+    bodyEl.querySelectorAll('[data-cz]').forEach((b) => {
+      b.onclick = () => { this.codexFilterZone = b.dataset.cz; this.renderCurrentModal(); };
+    });
+    const inp = bodyEl.querySelector('#codexSearchInp');
+    inp.oninput = () => { this.codexSearch = inp.value; this.renderCurrentModal(); };
+    bodyEl.querySelectorAll('[data-cm]').forEach((c) => {
+      c.onclick = () => { this.codexSelectedId = c.dataset.cm; sfx.click(); this.renderCurrentModal(); };
+    });
+    bodyEl.querySelector('#btnWarpCodexZone')?.addEventListener('click', () => {
+      this.close();
+      this.app.world.enterZone(selected.zone);
+    });
+  }
+
+  // ==================== 7. WORLD MAP & KAFRA WARP (M) ====================
+  renderMapModal(titleEl, bodyEl) {
+    const st = this.app.state;
+    titleEl.textContent = 'Valoria World Map — Instant Kafra Warp';
+    bodyEl.innerHTML = `
+      <div class="ro-banner">
+        <div><strong>8 Interconnected Realms</strong> · Warp instantaneously to any region to hunt, farm, or challenge MVPs!</div>
+      </div>
+      <div class="three-col">
+        ${ZONES.map((z) => {
+          const cur = st.world.zoneId === z.id;
+          return `
+            <div class="zone-card ${cur ? 'current' : ''}">
+              <div class="item-head">
+                <strong style="color:var(--navy-main);font-size:14px">${z.name}</strong>
+                <span class="item-stat-pill">${z.lvRange}</span>
+              </div>
+              <div class="item-meta">${z.desc}</div>
+              <div class="item-actions">
+                <button class="btn btn-sm ${cur ? 'btn-emerald' : 'btn-gold'}" data-warp="${z.id}" ${cur ? 'disabled' : ''}>
+                  ${cur ? '📍 Current Zone' : '✨ Warp Here'}
+                </button>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+    bodyEl.querySelectorAll('[data-warp]').forEach((b) => {
+      b.onclick = () => {
+        this.close();
+        this.app.world.enterZone(b.dataset.warp);
+      };
+    });
+  }
+
+  // ==================== 8. BLACKSMITH FORGE (+15 REFINE & CRAFTING) ====================
+  renderForgeModal(titleEl, bodyEl) {
+    const st = this.app.state;
+    titleEl.textContent = `Blacksmith Borin — Refine (+15) & Legendary Crafting`;
+
+    const allGear = [];
+    for (const sl of EQUIP_SLOTS) {
+      if (st.equipment[sl.id]) allGear.push({ inst: st.equipment[sl.id], equipped: true });
+    }
+    for (const inst of st.bag.equips) allGear.push({ inst, equipped: false });
+    if (!this.forgeSelectedUid && allGear.length) this.forgeSelectedUid = allGear[0].inst.uid;
+
+    bodyEl.innerHTML = `
+      <div class="ro-banner">
+        <div>🪙 Silver: <strong>${st.hero.gold.toLocaleString()}</strong> · 💎 Oridecon: <strong>${st.bag.stack.stone_enh || 0}</strong> · ✨ Enriched Elunium: <strong>${st.bag.stack.stone_bless || 0}</strong></div>
+        <div class="ro-tabs" style="border:none;padding:0">
+          <button class="ro-tab ${this.forgeTab === 'enhance' ? 'active' : ''}" data-ftab="enhance">⚒️ Refine (+15)</button>
+          <button class="ro-tab ${this.forgeTab === 'craft' ? 'active' : ''}" data-ftab="craft">🔥 Craft Gear (18)</button>
+        </div>
+      </div>
+      <div id="forgeContent"></div>
+    `;
+
+    bodyEl.querySelectorAll('[data-ftab]').forEach((b) => {
+      b.onclick = () => { this.forgeTab = b.dataset.ftab; this.renderCurrentModal(); };
+    });
+
+    const content = bodyEl.querySelector('#forgeContent');
+    if (this.forgeTab === 'enhance') {
+      const selEntry = allGear.find((g) => g.inst.uid === this.forgeSelectedUid) || allGear[0];
+      const sel = selEntry?.inst;
+      const base = sel ? ITEMS[sel.itemId] : null;
+      const cost = sel ? getEnhanceCost(sel) : null;
+
+      content.innerHTML = `
+        <div class="two-col">
+          <div class="p-card">
+            <h3>Select Gear to Refine</h3>
+            <div style="display:flex;flex-direction:column;gap:6px;max-height:360px;overflow-y:auto">
+              ${allGear.map(({ inst, equipped }) => {
+                const b = ITEMS[inst.itemId];
+                const r = RARITIES[inst.rarity] || RARITIES.common;
+                return `
+                  <button class="item-card" style="text-align:left;cursor:pointer;border-color:${inst.uid === sel?.uid ? 'var(--navy-main)' : 'var(--parchment-border)'}" data-fsel="${inst.uid}">
+                    <div class="item-head">
+                      <span class="item-title" style="color:${r.darkColor}">${b.icon} ${pickName(b)} ${inst.enhance ? `+${inst.enhance}` : ''}</span>
+                      <span class="item-stat-pill">${equipped ? 'Equipped' : 'Bag'}</span>
+                    </div>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          </div>
+
+          <div class="p-card-highlight">
+            ${sel && base ? `
+              <h3>${base.icon} ${pickName(base)} <span style="color:#a36b08">+${sel.enhance || 0} → +${Math.min(15, (sel.enhance || 0) + 1)}</span></h3>
+              <div class="item-stats" style="margin-bottom:10px">${statPillsHtml(getEquipEffectiveStats(sel), sel.affixes)}</div>
+              <div class="stat-row-line"><span>Refine Fee</span><span class="mono">🪙 ${cost.gold.toLocaleString()} Silver</span></div>
+              <div class="stat-row-line"><span>Ore Required</span><span class="mono">×${cost.stones} Oridecon / Elunium</span></div>
+              <div class="stat-row-line"><span>Success Rate (Normal / Enriched)</span><span class="mono">${getEnhanceRate(sel.enhance || 0, false)}% / ${getEnhanceRate(sel.enhance || 0, true)}%</span></div>
+              <div class="item-meta" style="margin:8px 0">Safe up to +6. At +7 or above, normal failures downgrade by -1; Enriched Elunium protects level!</div>
+              <div class="item-actions">
+                <button class="btn btn-gold" id="btnRefNorm" ${(sel.enhance || 0) >= 15 ? 'disabled' : ''}>⚒️ Refine (Oridecon)</button>
+                <button class="btn btn-navy" id="btnRefBless" ${(sel.enhance || 0) >= 15 ? 'disabled' : ''}>✨ Safe Refine (Enriched Elunium)</button>
+              </div>
+            ` : `<div>No equipment available to refine.</div>`}
+          </div>
+        </div>
+      `;
+      content.querySelectorAll('[data-fsel]').forEach((b) => {
+        b.onclick = () => { this.forgeSelectedUid = b.dataset.fsel; this.renderCurrentModal(); };
+      });
+      content.querySelector('#btnRefNorm')?.addEventListener('click', () => {
+        const res = enhanceEquipment(st, sel.uid, false);
+        this.app.toast(res.msg, res.success ? 'ok' : 'err');
+        res.success ? sfx.levelUp() : sfx.fail();
+        this.app.syncHud(); this.renderCurrentModal();
+      });
+      content.querySelector('#btnRefBless')?.addEventListener('click', () => {
+        const res = enhanceEquipment(st, sel.uid, true);
+        this.app.toast(res.msg, res.success ? 'ok' : 'err');
+        res.success ? sfx.levelUp() : sfx.fail();
+        this.app.syncHud(); this.renderCurrentModal();
+      });
+    } else {
+      content.innerHTML = `<div class="three-col">
+        ${CRAFT_RECIPES.map((rec) => {
+          const out = ITEMS[rec.resultId];
+          const r = RARITIES[out?.rarity] || RARITIES.common;
+          const matsOk = Object.entries(rec.mats).every(([m, need]) => (st.bag.stack[m] || 0) >= need) && st.hero.gold >= rec.gold;
+          return `
+            <div class="item-card">
+              <div class="item-title" style="color:${r.darkColor}">${out.icon} ${pickName(out)} ×${rec.qty}</div>
+              <div class="item-meta">${rec.desc}</div>
+              <div class="item-meta" style="font-family:var(--font-mono)">🪙 ${rec.gold.toLocaleString()} · ${Object.entries(rec.mats).map(([m, n]) => `${ITEMS[m]?.name || m} ${st.bag.stack[m] || 0}/${n}`).join(', ')}</div>
+              <div class="item-actions">
+                <button class="btn btn-sm ${matsOk ? 'btn-gold' : 'btn-cream'}" data-craft="${rec.id}" ${!matsOk ? 'disabled' : ''}>🔥 Forge</button>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>`;
+      content.querySelectorAll('[data-craft]').forEach((b) => {
+        b.onclick = () => {
+          const res = craftRecipe(st, b.dataset.craft);
+          this.app.toast(res.msg, res.ok ? 'ok' : 'err');
+          if (res.ok) { sfx.chest(); this.app.syncHud(); this.renderCurrentModal(); }
+        };
+      });
+    }
+  }
+
+  // ==================== 9. KAFRA SHOP ====================
+  renderShopModal(titleEl, bodyEl) {
+    const st = this.app.state;
+    const d = computeDerivedStats(st);
+    const disc = d.guildRank.shopDiscount;
+    titleEl.textContent = `Kafra Merchant Aria — General Store`;
+    bodyEl.innerHTML = `
+      <div class="ro-banner">
+        <div>🪙 Silver: <strong>${st.hero.gold.toLocaleString()}</strong> · Guild Rank ${d.guildRank.rank} Discount: <strong>-${Math.round(disc * 100)}%</strong></div>
+      </div>
+      <div class="three-col">
+        ${SHOP_STOCK.map((id) => {
+          const it = ITEMS[id];
+          if (!it) return '';
+          const price = Math.max(1, Math.round(it.price * (1 - disc)));
+          const r = RARITIES[it.rarity] || RARITIES.common;
+          return `
+            <div class="item-card">
+              <div class="item-head">
+                <span class="item-title" style="color:${r.darkColor}">${it.icon} ${pickName(it)}</span>
+                <span class="item-stat-pill">🪙 ${price.toLocaleString()}</span>
+              </div>
+              <div class="item-meta">${it.desc}</div>
+              <div class="item-actions">
+                <button class="btn btn-gold btn-sm" data-buy="${id}" data-qty="1" ${st.hero.gold < price ? 'disabled' : ''}>Buy 1</button>
+                ${it.type !== 'equip' ? `<button class="btn btn-cream btn-sm" data-buy="${id}" data-qty="5" ${st.hero.gold < price * 5 ? 'disabled' : ''}>Buy 5</button>` : ''}
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+    bodyEl.querySelectorAll('[data-buy]').forEach((b) => {
+      b.onclick = () => {
+        const id = b.dataset.buy;
+        const qty = Number(b.dataset.qty || 1);
+        const it = ITEMS[id];
+        const cost = Math.max(1, Math.round(it.price * (1 - disc))) * qty;
+        if (st.hero.gold < cost) return;
+        st.hero.gold -= cost;
+        addItemToBag(st, id, qty, { bonusAffixRoll: true });
+        sfx.coin();
+        this.app.toast(`Purchased ${it.name} x${qty}!`, 'ok');
+        this.app.syncHud();
+        this.renderCurrentModal();
+      };
+    });
+  }
+
+  // ==================== 10. ROYAL INN & NPC DIALOG ====================
+  renderInnModal(titleEl, bodyEl) {
+    const st = this.app.state;
+    titleEl.textContent = 'Valoria Royal Inn — Innkeeper Barnaby';
+    bodyEl.innerHTML = `
+      <div class="p-card-highlight">
+        <h3>🛏️ Rest &amp; Adventurer's Feast (Free!)</h3>
+        <p style="font-size:13px;margin-bottom:12px">Restore 100% HP &amp; SP immediately and gain the <strong>Hearty Feast Buff (+12% Max HP, ATK &amp; MATK for 10 minutes)</strong>!</p>
+        <button class="btn btn-emerald btn-lg" id="btnInnRest">🍖 Rest &amp; Claim Feast Buff</button>
+      </div>
+    `;
+    bodyEl.querySelector('#btnInnRest').onclick = () => {
+      st.hero.innBuffSec = 600;
+      const d = computeDerivedStats(st);
+      st.hero.hp = d.maxHp;
+      st.hero.mp = d.maxMp;
+      sfx.heal();
+      this.app.toast('Rested at Royal Inn! HP/SP 100% + 10m Feast Buff (+12% Stats)!', 'ok');
+      this.app.syncHud();
+      this.close();
+    };
+  }
+
+  renderNpcTalkModal(titleEl, bodyEl, npc) {
+    titleEl.textContent = `${npc?.icon || '💬'} ${npc?.name || 'Adventurer'}`;
+    bodyEl.innerHTML = `
+      <div class="p-card-highlight">
+        <p style="font-size:14px;line-height:1.6">${npc?.greeting || 'Safe travels across Valoria!'}</p>
+        <div class="item-actions" style="margin-top:12px">
+          <button class="btn btn-gold" id="btnNpcClose">Got it!</button>
+        </div>
+      </div>
+    `;
+    bodyEl.querySelector('#btnNpcClose').onclick = () => this.close();
+  }
+
+  // ==================== 11. SAVES, CLOUD SYNC & SETTINGS (Esc) ====================
+  async renderSavesModal(titleEl, bodyEl) {
+    const st = this.app.state;
+    titleEl.textContent = 'Save Slots, Cloud Sync & System Settings';
+    bodyEl.innerHTML = `<div class="p-card">Loading save slots...</div>`;
+    const saves = await listAllSaves();
+
+    bodyEl.innerHTML = `
+      <div class="ro-banner">
+        <div><strong>Dual Save System</strong> · Synced automatically to both LocalStorage and Homelab Cloud Save!</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <button class="btn btn-cream btn-sm" id="btnSwitchLangModal">🌐 Language: ${getLang().toUpperCase()}</button>
+          ${st ? `<button class="btn btn-navy btn-sm" id="btnExportSave">⬇ Export .JSON</button>` : ''}
+          <label class="btn btn-navy btn-sm" style="cursor:pointer">⬆ Import .JSON<input type="file" id="inpImportSave" accept=".json" style="display:none" /></label>
+          ${st ? `<button class="btn btn-crimson btn-sm" id="btnBackTitle">🏠 Title Screen</button>` : ''}
+        </div>
+      </div>
+
+      <div class="two-col">
+        ${['0', '1', '2', '3'].map((slot) => {
+          const rec = saves[slot];
+          const sm = rec?.summary;
+          return `
+            <div class="item-card">
+              <div class="item-head">
+                <span class="item-title">${slot === '0' ? '⚡ Slot 0 (Auto-Save)' : `💾 Save Slot ${slot}`}</span>
+                <span class="item-stat-pill">${rec ? (rec.source === 'cloud' ? '☁ Cloud' : '💻 Local') : 'Empty'}</span>
+              </div>
+              ${sm ? `
+                <div class="item-meta" style="color:var(--navy-main);font-weight:700">${sm.name} · ${sm.className} Base Lv.${sm.lv} / Job Lv.${sm.jobLv || 1}</div>
+                <div class="item-meta">${sm.zoneName} · 🪙 ${Number(sm.gold || 0).toLocaleString()} · Bestiary ${sm.codexCount || 0}/${TOTAL_MONSTERS}</div>
+              ` : `<div class="item-meta">Empty Save Slot</div>`}
+              <div class="item-actions">
+                ${st ? `<button class="btn btn-gold btn-sm" data-save="${slot}">💾 Save</button>` : ''}
+                ${rec ? `<button class="btn btn-emerald btn-sm" data-load="${slot}">▶ Load</button>` : ''}
+                ${rec ? `<button class="btn btn-crimson btn-sm" data-del="${slot}">🗑 Delete</button>` : ''}
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+
+    bodyEl.querySelector('#btnSwitchLangModal').onclick = () => {
+      setLang(getLang() === 'en' ? 'th' : 'en');
+      this.app.syncHud();
+      this.renderCurrentModal();
+    };
+    bodyEl.querySelector('#btnBackTitle')?.addEventListener('click', () => {
+      this.close();
+      this.app.showTitleScreen();
+    });
+    bodyEl.querySelector('#btnExportSave')?.addEventListener('click', () => {
+      const blob = new Blob([JSON.stringify(st, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `valoria_${st.hero.name}_lv${st.hero.lv}.json`;
+      a.click();
+    });
+    bodyEl.querySelector('#inpImportSave')?.addEventListener('change', (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = migrateState(JSON.parse(reader.result));
+          if (!parsed) throw new Error('Invalid save');
+          this.close();
+          this.app.startWithState(parsed);
+          this.app.toast('Imported save file successfully!', 'ok');
+        } catch {
+          this.app.toast('Invalid save JSON file.', 'err');
+        }
+      };
+      reader.readAsText(f);
+    });
+    bodyEl.querySelectorAll('[data-save]').forEach((b) => {
+      b.onclick = async () => {
+        const res = await saveToSlot(b.dataset.save, st);
+        sfx.chest();
+        this.app.toast(`Saved to Slot ${b.dataset.save}${res.cloudOk ? ' (Cloud Synced ☁)' : ' (Local)'}!`, 'ok');
+        this.renderCurrentModal();
+      };
+    });
+    bodyEl.querySelectorAll('[data-load]').forEach((b) => {
+      b.onclick = async () => {
+        const loaded = await loadFromSlot(b.dataset.load);
+        if (loaded) { sfx.portal(); this.close(); this.app.startWithState(loaded); this.app.toast(`Loaded Slot ${b.dataset.load}!`, 'ok'); }
+      };
+    });
+    bodyEl.querySelectorAll('[data-del]').forEach((b) => {
+      b.onclick = async () => { await deleteSlot(b.dataset.del); this.renderCurrentModal(); };
+    });
+  }
+}
+
+export function renderClassPickerCards(container, selectedClassId, onSelect) {
+  container.innerHTML = Object.values(CLASSES).map((c) => {
+    const sel = c.id === selectedClassId;
+    const bs = c.baseStats;
+    return `
+      <div class="class-card ${sel ? 'selected' : ''}" data-cid="${c.id}">
+        <div class="class-card-portrait">
+          <img src="${renderHeroPortraitUrl(c.id, null, 64)}" alt="${c.name}" />
+        </div>
+        <div style="flex:1">
+          <h3>${c.icon} ${pickName(c)}</h3>
+          <div class="role">${c.role}</div>
+          <div class="desc">${c.desc}</div>
+          <div class="class-stat-chips">
+            <span class="stat-chip">STR ${bs.str}</span>
+            <span class="stat-chip">AGI ${bs.agi}</span>
+            <span class="stat-chip">VIT ${bs.vit}</span>
+            <span class="stat-chip">INT ${bs.int}</span>
+            <span class="stat-chip">DEX ${bs.dex}</span>
+            <span class="stat-chip">LUK ${bs.luk}</span>
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+  container.querySelectorAll('[data-cid]').forEach((card) => {
+    card.onclick = () => { sfx.click(); onSelect(card.dataset.cid); };
+  });
+}

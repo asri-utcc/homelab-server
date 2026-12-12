@@ -1,0 +1,12 @@
+{
+  "name": "valoria-rpg",
+  "version": "1.0.0",
+  "description": "Valoria Chronicles — Full-Featured 2D Fantasy Web RPG with 108 Monsters, 6 Classes, Guild Contracts, Forge & Cloud Saves",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

@@ -1,8 +1,10 @@
 'use strict';
+const fs = require('fs');
+const path = require('path');
 
 /**
- * 5 Distinct Teachers (3 Female, 2 Male — varied ages & voices matching gender/age)
- * Each teacher has 3 distinct outfits (15 total looks) + unique personality & catchphrases
+ * 8 Distinct Teachers (5 Female, 3 Male — varied ages, cultures & voices matching gender/age)
+ * Each teacher has 3 distinct outfits (24 total looks) + unique personality & catchphrases
  */
 const TEACHERS = [
   {
@@ -114,6 +116,72 @@ const TEACHERS = [
       { id: 'ruby-berry-scarf', label: 'Berry Cardigan & Scarf', image: '/assets/teachers/ruby-berry-scarf.png', color: '#BE185D', simliFaceId: '' },
       { id: 'ruby-teal-tunic', label: 'Teal Embroidered Tunic', image: '/assets/teachers/ruby-teal-tunic.png', color: '#0D9488', simliFaceId: '' }
     ]
+  },
+  {
+    id: 'amina',
+    name: 'Teacher Amina',
+    gender: 'female',
+    age: 27,
+    roleTitle: 'Gentle Storytelling & Daily English Coach',
+    accent: 'Warm Southeast Asian International English (Clear & Gentle)',
+    personality: 'Warm, patient Malaysian Muslim older-sister teacher wearing a graceful hijab. Makes shy kids feel safe and proud with soothing encouragement, cozy everyday stories, and joyful celebrations ("MashaAllah, what a lovely sentence! Let us try one more together!").',
+    catchphrases: ['MashaAllah, wonderful job!', 'Take a calm breath—you have got this!', 'High-five from my cozy classroom!'],
+    voices: {
+      edge: { voice: 'en-US-AvaMultilingualNeural', rate: '-11%', pitch: '+1Hz' },
+      geminiTts: 'Zephyr',
+      geminiLive: 'Zephyr'
+    },
+    accentColor: '#10B981',
+    badge: '🌿 Gentle Storyteller',
+    outfits: [
+      { id: 'amina-sage-hijab', label: 'Sage Hijab & Cream Cardigan', image: '/assets/teachers/amina-sage-hijab.png', color: '#6EE7B7', simliFaceId: '' },
+      { id: 'amina-dusty-rose', label: 'Dusty Rose Hijab & Ivory Blouse', image: '/assets/teachers/amina-dusty-rose.png', color: '#F472B6', simliFaceId: '' },
+      { id: 'amina-navy-tunic', label: 'Champagne Hijab & Navy Tunic', image: '/assets/teachers/amina-navy-tunic.png', color: '#1E3A8A', simliFaceId: '' }
+    ]
+  },
+  {
+    id: 'tariq',
+    name: 'Teacher Tariq',
+    gender: 'male',
+    age: 33,
+    roleTitle: 'Explorer English & Math Mentor',
+    accent: 'Warm International English (Clear & Reassuring Male)',
+    personality: 'Charismatic, encouraging Arab Muslim big-brother mentor who turns English and math into desert-star and world-explorer quests. Celebrates curiosity and clever thinking ("Aha! Look at that sharp explorer brain—let us test it on the next clue!").',
+    catchphrases: ['MashaAllah, brilliant explorer!', 'Ready for our next discovery quest?', 'That answer shines like a compass star!'],
+    voices: {
+      edge: { voice: 'en-US-AndrewMultilingualNeural', rate: '-9%', pitch: '-3Hz' },
+      geminiTts: 'Orus',
+      geminiLive: 'Orus'
+    },
+    accentColor: '#0F766E',
+    badge: '🧭 Explorer Mentor',
+    outfits: [
+      { id: 'tariq-olive-blazer', label: 'Warm Olive Blazer', image: '/assets/teachers/tariq-olive-blazer.png', color: '#4D7C0F', simliFaceId: '' },
+      { id: 'tariq-ivory-thobe', label: 'Ivory Thobe & Slate Waistcoat', image: '/assets/teachers/tariq-ivory-thobe.png', color: '#64748B', simliFaceId: '' },
+      { id: 'tariq-burgundy-knit', label: 'Burgundy Crewneck Knit', image: '/assets/teachers/tariq-burgundy-knit.png', color: '#881337', simliFaceId: '' }
+    ]
+  },
+  {
+    id: 'layla',
+    name: 'Teacher Layla',
+    gender: 'female',
+    age: 30,
+    roleTitle: 'Creative British English & Word Games Tutor',
+    accent: 'British English (Warm, Bright & Creative)',
+    personality: 'Bright, imaginative British Muslim teacher wearing a stylish hijab who loves word puzzles, riddles, drawing clues, and playful phonics games. Keeps kids giggling and talking boldly ("Ooh, lovely try! Let us sprinkle a little word magic and say it together!").',
+    catchphrases: ['Brilliant word magic!', 'Ooh, what a clever guess!', 'Spot on—gold star for you!'],
+    voices: {
+      edge: { voice: 'en-US-EmmaMultilingualNeural', rate: '-10%', pitch: '+1Hz' },
+      geminiTts: 'Aoede',
+      geminiLive: 'Aoede'
+    },
+    accentColor: '#0284C7',
+    badge: '🎨 Creative Tutor',
+    outfits: [
+      { id: 'layla-sky-hijab', label: 'Sky Blue Hijab & Oatmeal Cardigan', image: '/assets/teachers/layla-sky-hijab.png', color: '#38BDF8', simliFaceId: '' },
+      { id: 'layla-plum-blazer', label: 'Cream Hijab & Plum Blazer', image: '/assets/teachers/layla-plum-blazer.png', color: '#9D174D', simliFaceId: '' },
+      { id: 'layla-mustard-blouse', label: 'Taupe Hijab & Honey Mustard Blouse', image: '/assets/teachers/layla-mustard-blouse.png', color: '#CA8A04', simliFaceId: '' }
+    ]
   }
 ];
 
@@ -149,10 +217,18 @@ function pickRandomTeacher(excludeTeacherId = null) {
   return pool[Math.floor(Math.random() * pool.length)] || TEACHERS[0];
 }
 
+const VIDEO_LOOPS_DIR = path.resolve(__dirname, '..', 'public', 'assets', 'teachers', 'video-loops');
+
+function hasVideoLoop(outfitId) {
+  return fs.existsSync(path.join(VIDEO_LOOPS_DIR, outfitId, 'listen.mp4'));
+}
+
 function pickRandomOutfit(teacherId, excludeOutfitId = null) {
   const t = getTeacher(teacherId);
-  const pool = t.outfits.filter((o) => o.id !== excludeOutfitId);
-  return pool[Math.floor(Math.random() * pool.length)] || t.outfits[0];
+  const videoReady = t.outfits.filter((o) => hasVideoLoop(o.id));
+  const candidates = videoReady.length ? videoReady : t.outfits;
+  const pool = candidates.filter((o) => o.id !== excludeOutfitId);
+  return pool[Math.floor(Math.random() * pool.length)] || candidates[0] || t.outfits[0];
 }
 
 function pickRandomScene(excludeSceneId = null) {

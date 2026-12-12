@@ -84,7 +84,11 @@
       const IMG = `/assets/teachers/${OUTFIT}.png`;
       const base = window.location.pathname.startsWith('/brightspeak') ? '/brightspeak' : '';
       const embed = params.get('embed') === '1';
-      const NAMES = { maya: 'Teacher Maya', leo: 'Teacher Leo', claire: 'Teacher Claire', arthur: 'Grandpa Arthur', ruby: 'Auntie Ruby' };
+      const NAMES = {
+        maya: 'Teacher Maya', leo: 'Teacher Leo', claire: 'Teacher Claire',
+        arthur: 'Grandpa Arthur', ruby: 'Auntie Ruby',
+        amina: 'Teacher Amina', tariq: 'Teacher Tariq', layla: 'Teacher Layla'
+      };
       const A = window.BrightSpeakAvatar;
       const V = window.BrightSpeakVideoTeacher;
 
@@ -136,7 +140,7 @@
         if (synth && synth.getVoices().length) {
           synth.cancel();
           const u = new SpeechSynthesisUtterance(text);
-          const male = /^(leo|arthur)-/.test(OUTFIT);
+          const male = /^(leo|arthur|tariq)-/.test(OUTFIT);
           const v = synth.getVoices().find((x) => /^en/i.test(x.lang) && (male ? /\bmale|daniel|guy|andrew|brian|david|george|ryan/i : /female|samantha|aria|jenny|ava|emma|sonia/i).test(x.name)) || synth.getVoices().find((x) => /^en/i.test(x.lang));
           if (v) u.voice = v;
           u.rate = 0.95;

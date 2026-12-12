@@ -177,5 +177,29 @@
       "wave": "/assets/teachers/video-loops/ruby-teal-tunic/wave.mp4",
       "talk2": "/assets/teachers/video-loops/ruby-teal-tunic/talk2.mp4"
     }
+  },
+  "amina-sage-hijab": {
+    "source": "Google Flow Omni 1.2 Flash, Frames mode (start = end = anchor frame), 720p 16:9, audio stripped",
+    "poster": "/assets/teachers/video-loops/amina-sage-hijab/poster.jpg",
+    "clips": {
+      "listen": "/assets/teachers/video-loops/amina-sage-hijab/listen.mp4",
+      "talk": "/assets/teachers/video-loops/amina-sage-hijab/talk.mp4"
+    }
+  },
+  "tariq-olive-blazer": {
+    "source": "Google Flow Omni 1.2 Flash, Frames mode (start = end = anchor frame), 720p 16:9, audio stripped",
+    "poster": "/assets/teachers/video-loops/tariq-olive-blazer/poster.jpg",
+    "clips": {
+      "listen": "/assets/teachers/video-loops/tariq-olive-blazer/listen.mp4",
+      "talk": "/assets/teachers/video-loops/tariq-olive-blazer/talk.mp4"
+    }
+  },
+  "layla-sky-hijab": {
+    "source": "Google Flow Omni 1.2 Flash, Frames mode (start = end = anchor frame), 720p 16:9, audio stripped",
+    "poster": "/assets/teachers/video-loops/layla-sky-hijab/poster.jpg",
+    "clips": {
+      "listen": "/assets/teachers/video-loops/layla-sky-hijab/listen.mp4",
+      "talk": "/assets/teachers/video-loops/layla-sky-hijab/talk.mp4"
+    }
   }
 }

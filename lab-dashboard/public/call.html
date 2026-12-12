@@ -129,6 +129,7 @@ body:not(.in-call) .incall-only { visibility: hidden; }
   <div class="row"><div>โมเดล Live<small>4-live ฉลาดสุด · 2.5 native ราคาเดิม</small></div><select id="optLiveModel"></select></div>
   <div class="row"><div>เสียง Live<small>เสียงสำเร็จรูปของ Gemini</small></div><select id="optLiveVoice"></select></div>
   <div class="row"><div>สมองโหมดฟรี<small>Gemini flash-lite (ฟรีเทียร์)</small></div><select id="optLiteModel"></select></div>
+  <div class="row"><div>ระบบฟังเสียง (โหมดฟรี)<small>อัตโนมัติจะสลับไป Whisper บน homelab ถ้า Web Speech มีปัญหา</small></div><select id="optLiteStt"><option value="auto">อัตโนมัติ (แนะนำ)</option><option value="webspeech">Web Speech (บนเครื่อง)</option><option value="whisper">Whisper Local (homelab)</option></select></div>
   <div class="row"><div>เสียงโหมดฟรี<small>Vachana = เสียงไทยในเครื่อง homelab · device = เสียงมือถือ</small></div><select id="optLiteVoice"></select></div>
   <div class="row"><div>กันเสียงสะท้อน<small>ปิดไมค์ขณะ AI พูด (ใช้ลำโพงไม่ใส่หูฟัง แล้ว AI ขัดจังหวะตัวเอง)</small></div><input type="checkbox" id="optGate"></div>
   <div class="row"><div>คำบรรยาย<small>แสดงข้อความที่พูด</small></div><input type="checkbox" id="optCaptions" checked></div>
@@ -137,6 +138,6 @@ body:not(.in-call) .incall-only { visibility: hidden; }
 </div>
 <div class="toast" id="toast"></div>
 
-<script src="/call.js?v=20261212a"></script>
+<script src="/call.js?v=20261213a"></script>
 </body>
 </html>

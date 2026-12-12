@@ -8,7 +8,7 @@
   const LS = 'aiCall.prefs.v1';
   const prefs = Object.assign({
     mode: 'live', liveModel: 'gemini-4-live', liveVoice: 'Aoede', liteModel: 'gemini-3.1-flash-lite',
-    liteVoice: 'vachana:th_f_1', gate: false, captions: true,
+    liteVoice: 'vachana:th_f_1', liteStt: 'auto', gate: false, captions: true,
   }, JSON.parse(localStorage.getItem(LS) || '{}'));
   const savePrefs = () => localStorage.setItem(LS, JSON.stringify(prefs));
 
@@ -23,7 +23,10 @@
     micAnalyser: null, nextPlayAt: 0, sources: new Set(), aiSpeaking: false, lastUserEndAt: 0,
     aiCap: null, userCap: null, closingOnPurpose: false,
     // lite
-    rec: null, recActive: false, thinking: false, history: [], speakQueue: [], speaking: false, audioEl: null, liteGen: 0,
+    rec: null, recActive: false, recGen: 0, listenTimer: null, commitTimer: null, commitSpeechNow: null,
+    hearingSpeech: false, srFails: 0, forceWhisper: false, liteAbort: null,
+    thinking: false, history: [], speakQueue: [], speaking: false, audioEl: null, stopAudio: null,
+    pendingAnnounce: [], liteGen: 0,
   };
 
   // ── UI helpers ────────────────────────────────────────────────────────
@@ -85,7 +88,7 @@
     if (document.hidden) return;
     const W = orb.width, C = W / 2;
     const ai = st.mode === 'live' ? level(st.playAnalyser) : (st.speaking ? 0.35 + 0.25 * Math.sin(phase * 7) ** 2 : 0);
-    const me = st.muted ? 0 : level(st.micAnalyser);
+    const me = st.muted ? 0 : (st.micAnalyser ? level(st.micAnalyser) : (st.recActive ? (st.hearingSpeech ? 0.38 + 0.22 * Math.sin(phase * 9) ** 2 : 0.08 + 0.04 * Math.sin(phase * 3) ** 2) : 0));
     smoothAi += (ai - smoothAi) * 0.25; smoothMe += (me - smoothMe) * 0.25; phase += 0.016;
     g.clearRect(0, 0, W, W);
     const accent = getComputedStyle(document.body).getPropertyValue('--accent').trim() || '#a78bfa';
@@ -113,6 +116,25 @@
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
     });
     return st.micStream;
+  }
+  function releaseMic() {
+    try { st.capCtx && st.capCtx.close(); } catch (_) {}
+    st.capCtx = st.micAnalyser = null;
+    if (st.micStream) { st.micStream.getTracks().forEach((t) => t.stop()); st.micStream = null; }
+  }
+  function unlockAudio() {
+    try {
+      const a = st.audioEl || (st.audioEl = new Audio());
+      a.setAttribute('playsinline', '');
+      a.muted = true;
+      const silentSrc = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+      a.src = silentSrc;
+      const p = a.play();
+      if (p && typeof p.then === 'function') {
+        p.then(() => { if (a.src === silentSrc) { a.pause(); a.muted = false; } })
+         .catch(() => { if (a.src === silentSrc) a.muted = false; });
+      } else { a.pause(); a.muted = false; }
+    } catch (_) {}
   }
   async function wake() {
     try { if ('wakeLock' in navigator && !st.wakeLock) { st.wakeLock = await navigator.wakeLock.request('screen'); st.wakeLock.addEventListener('release', () => { st.wakeLock = null; }); } } catch (_) {}
@@ -192,7 +214,9 @@
     if (st.mode === 'live' && st.ws && st.ws.readyState === 1) {
       st.ws.send(JSON.stringify({ realtimeInput: { text: `[ระบบ] ${taskSentence(t)} — แจ้งบังยีสั้นๆ แบบภาษาพูด` } }));
     } else if (st.mode === 'lite') {
-      speakLite(`${t.status === 'completed' ? 'บังยีคะ' : 'บังยีคะ ขอแจ้งว่า'} ${taskSentence(t).replace(/"/g, '')}ค่ะ`);
+      const msg = `${t.status === 'completed' ? 'บังยีคะ' : 'บังยีคะ ขอแจ้งว่า'} ${taskSentence(t).replace(/"/g, '')}ค่ะ`;
+      if (st.speaking || st.thinking) st.pendingAnnounce.push(msg);
+      else speakLite(msg);
     }
   }
 
@@ -231,7 +255,7 @@
     const mic = await getMic();
     st.capCtx = new AudioContext();
     const url = URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' }));
-    await st.capCtx.audioWorklet.addModule(url);
+    try { await st.capCtx.audioWorklet.addModule(url); } finally { URL.revokeObjectURL(url); }
     const src = st.capCtx.createMediaStreamSource(mic);
     st.micAnalyser = st.capCtx.createAnalyser(); st.micAnalyser.fftSize = 512;
     st.worklet = new AudioWorkletNode(st.capCtx, 'pcm16');
@@ -395,99 +419,400 @@
 
   // ══ LITE (FREE) MODE ══════════════════════════════════════════════════
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  async function startLite(greet) {
+  const IS_ANDROID = /Android/i.test(navigator.userAgent || '');
+  const WHISPER_HALLUCINATION_RE = /^(?:ขอบคุณ(?:ครับ|ค่ะ)?ที่รับชม|โปรดกดติดตาม|กดติดตาม|อย่าลืมกด(?:ไลค์|ติดตาม)|subtitles?\s+by|thank you for watching|thanks for watching)[.\s!…]*$/i;
+
+  function effectiveLiteStt() {
+    if (prefs.liteStt === 'whisper') return 'whisper';
+    if (prefs.liteStt === 'webspeech') return SR ? 'webspeech' : 'whisper';
+    return (SR && !st.forceWhisper) ? 'webspeech' : 'whisper';
+  }
+
+  async function ensureVadMic() {
     const mic = await getMic();
-    // analyser สำหรับวงแหวนเสียงผู้ใช้ (และ VAD ตอนไม่มี Web Speech)
-    st.capCtx = new AudioContext();
-    st.micAnalyser = st.capCtx.createAnalyser(); st.micAnalyser.fftSize = 512;
-    st.capCtx.createMediaStreamSource(mic).connect(st.micAnalyser);
+    if (st.muted) mic.getAudioTracks().forEach((t) => { t.enabled = false; });
+    if (!st.capCtx || st.capCtx.state === 'closed') {
+      st.capCtx = new AudioContext();
+      st.micAnalyser = st.capCtx.createAnalyser();
+      st.micAnalyser.fftSize = 512;
+      st.capCtx.createMediaStreamSource(mic).connect(st.micAnalyser);
+    }
+    if (st.capCtx.state === 'suspended') {
+      try { await st.capCtx.resume(); } catch (_) {}
+    }
+    return mic;
+  }
+
+  function clearListenTimers() {
+    clearTimeout(st.listenTimer); st.listenTimer = null;
+    clearTimeout(st.commitTimer); st.commitTimer = null;
+  }
+
+  function abortLiteNet() {
+    if (st.liteAbort) { try { st.liteAbort.abort(); } catch (_) {} st.liteAbort = null; }
+  }
+
+  async function startLite(greet) {
     st.history = [];
+    st.pendingAnnounce = [];
+    st.srFails = 0;
+    st.forceWhisper = false;
+    // ห้ามเปิด getUserMedia ค้างไว้ตอนใช้ Web Speech (บน Android Chrome จะชน AudioRecord จนฟังแป๊บเดียวแล้วตัด!)
+    if (effectiveLiteStt() === 'whisper') {
+      await ensureVadMic();
+    } else {
+      releaseMic();
+    }
     if (greet) await liteTurn(greet, { system: true });
     else speakLite('สวัสดีค่ะบังยี มีอะไรให้อัดสะรีดาช่วยคะ');
   }
+
   function stopLite() {
     st.liteGen++;
-    stopListening(); stopSpeaking();
-    try { st.capCtx && st.capCtx.close(); } catch (_) {}
-    st.capCtx = st.micAnalyser = null;
+    clearListenTimers();
+    abortLiteNet();
+    stopListening();
     stopVad();
+    stopSpeaking();
+    st.thinking = false;
+    st.pendingAnnounce = [];
+    releaseMic();
+  }
+
+  function switchToWhisperFallback(reason) {
+    if (st.forceWhisper) return;
+    st.forceWhisper = true;
+    stopListening();
+    addCap('sys', `🎙️ สลับเป็น Whisper ในเครื่องอัตโนมัติ${reason ? ` (${reason})` : ''}`);
+    toast('สลับเป็น Whisper Local อัตโนมัติ', 3000);
+    if (st.inCall && st.mode === 'lite' && !st.muted && !st.speaking && !st.thinking) {
+      startVad();
+    }
   }
 
   function listen() {
+    clearListenTimers();
     if (!st.inCall || st.mode !== 'lite' || st.muted || st.speaking || st.thinking) return;
-    if (!SR) return startVad();
+    if (effectiveLiteStt() === 'whisper') return startVad();
     if (st.recActive) return;
+
+    // ปล่อย getUserMedia ออกก่อนเริ่ม Web Speech กันชนไมค์บนมือถือ
+    if (st.micStream) releaseMic();
+
+    const myGen = ++st.recGen;
+    const liteGen = st.liteGen;
     const rec = new SR();
-    rec.lang = 'th-TH'; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
-    let interimEl = null, finalText = '';
-    rec.onstart = () => { st.recActive = true; setStatus('🎧 กำลังฟัง… พูดได้เลยค่ะ'); };
+    rec.lang = 'th-TH';
+    rec.interimResults = true;
+    // Desktop: continuous=true + silence timer (ไม่ตัดกลางประโยค)
+    // Android: continuous=false (เลี่ยงบั๊ก Chrome Android ทำคำซ้ำ) + เก็บ interim ไว้ไม่ให้หายเมื่อตัดก่อน isFinal
+    rec.continuous = !IS_ANDROID;
+    rec.maxAlternatives = 1;
+
+    let interimEl = null;
+    let finalText = '';
+    let lastInterim = '';
+    let lastError = null;
+    let committed = false;
+    const startedAt = Date.now();
+
+    const commitNow = () => {
+      if (committed || myGen !== st.recGen || liteGen !== st.liteGen) return;
+      const text = (finalText + (finalText && lastInterim ? ' ' : '') + lastInterim).trim();
+      if (!text) return;
+      committed = true;
+      clearListenTimers();
+      st.commitSpeechNow = null;
+      st.hearingSpeech = false;
+      if (interimEl) { interimEl.remove(); interimEl = null; }
+      try { rec.onend = null; rec.onerror = null; rec.stop(); } catch (_) {}
+      st.rec = null; st.recActive = false;
+      st.srFails = 0;
+      liteTurn(text);
+    };
+
+    const scheduleCommit = (ms) => {
+      clearTimeout(st.commitTimer);
+      st.commitTimer = setTimeout(() => {
+        if (myGen !== st.recGen || liteGen !== st.liteGen) return;
+        commitNow();
+      }, ms);
+    };
+
+    rec.onstart = () => {
+      if (myGen !== st.recGen) return;
+      st.recActive = true;
+      st.hearingSpeech = false;
+      st.commitSpeechNow = commitNow;
+      setStatus('🎧 กำลังฟัง… พูดได้เลยค่ะ');
+    };
+
     rec.onresult = (e) => {
-      let interim = '';
-      for (let i = e.resultIndex; i < e.results.length; i++) {
-        if (e.results[i].isFinal) finalText += e.results[i][0].transcript; else interim += e.results[i][0].transcript;
+      if (myGen !== st.recGen || liteGen !== st.liteGen || committed) return;
+      let fin = '';
+      let intr = '';
+      for (let i = 0; i < e.results.length; i++) {
+        const seg = (e.results[i][0] && e.results[i][0].transcript) || '';
+        if (e.results[i].isFinal) fin += seg;
+        else intr += seg;
       }
-      if (interim) { if (!interimEl) interimEl = addCap('user', '', { interim: true }); interimEl.textContent = interim; }
+      finalText = fin.trim();
+      lastInterim = intr.trim();
+      const preview = (finalText + (finalText && lastInterim ? ' ' : '') + lastInterim).trim();
+      if (preview) {
+        st.hearingSpeech = true;
+        if (!interimEl) interimEl = addCap('user', '', { interim: true });
+        interimEl.textContent = preview;
+        setStatus(IS_ANDROID ? '🎙️ กำลังรับเสียง…' : '🎙️ กำลังรับเสียง… (หยุดพูด 1.5 วิ หรือแตะวงกลมเพื่อส่ง)');
+        if (!IS_ANDROID) {
+          scheduleCommit(lastInterim ? 2200 : 1500);
+        }
+      }
     };
-    rec.onerror = (e) => { if (e.error === 'not-allowed') { toast('ไม่ได้รับสิทธิ์ไมค์'); } };
+
+    rec.onerror = (e) => {
+      if (myGen !== st.recGen) return;
+      lastError = e && e.error ? e.error : 'unknown';
+      if (lastError === 'not-allowed') {
+        toast('ไม่ได้รับสิทธิ์ไมค์ กรุณาอนุญาตไมโครโฟนในเบราว์เซอร์', 5000);
+        setStatus('🚫 ไม่ได้รับสิทธิ์ไมโครโฟน');
+      }
+    };
+
     rec.onend = () => {
-      st.recActive = false; st.rec = null;
-      if (interimEl) interimEl.remove();
-      const t = finalText.trim();
-      if (t) liteTurn(t); else setTimeout(listen, 150);
+      if (myGen !== st.recGen) return;
+      clearListenTimers();
+      st.recActive = false;
+      st.rec = null;
+      st.hearingSpeech = false;
+      st.commitSpeechNow = null;
+      if (interimEl) { interimEl.remove(); interimEl = null; }
+      if (committed || liteGen !== st.liteGen || !st.inCall || st.mode !== 'lite' || st.muted || st.speaking || st.thinking) return;
+
+      const spoken = (finalText + (finalText && lastInterim ? ' ' : '') + lastInterim).trim();
+      if (spoken) {
+        st.srFails = 0;
+        liteTurn(spoken);
+        return;
+      }
+
+      if (lastError === 'not-allowed') return;
+
+      const fatalSr = lastError === 'audio-capture' || lastError === 'network' || lastError === 'service-not-allowed' || lastError === 'language-not-supported';
+      const elapsed = Date.now() - startedAt;
+      if (fatalSr) {
+        if (prefs.liteStt !== 'webspeech') return switchToWhisperFallback(lastError);
+        st.srFails += 1;
+        toast(`Web Speech มีปัญหา (${lastError}) — แนะนำสลับเป็น Whisper Local ในตั้งค่า`, 4500);
+        if (st.srFails >= 2) { setStatus(`⚠️ Web Speech ใช้งานไม่ได้ (${lastError})`); return; }
+      } else if (lastError === 'no-speech' && elapsed >= 2000) {
+        // เงียบปกติจนหมดรอบ ไม่นับเป็นความล้มเหลว
+        st.srFails = 0;
+      } else if (elapsed < 1200) {
+        // ตัดเร็วผิดปกติ (เช่น ไมค์ชนหรือบริการบนเครื่องปิดเองทันที)
+        st.srFails += 1;
+        if (st.srFails >= 3) {
+          if (prefs.liteStt !== 'webspeech') return switchToWhisperFallback('Web Speech ตัดเองซ้ำๆ');
+          toast('Web Speech ตัดเองซ้ำๆ — แนะนำเปลี่ยนระบบฟังเสียงเป็น Whisper Local ในตั้งค่า ⚙️', 5500);
+          setStatus('⚠️ Web Speech ตัดเองซ้ำๆ (เปลี่ยนเป็น Whisper ในตั้งค่า ⚙️)');
+          return;
+        }
+      }
+
+      const delay = Math.min(1500, 400 + st.srFails * 350);
+      st.listenTimer = setTimeout(() => {
+        if (liteGen === st.liteGen) listen();
+      }, delay);
     };
+
     st.rec = rec;
-    try { rec.start(); } catch (_) { st.recActive = false; }
-  }
-  function stopListening() {
-    if (st.rec) { try { st.rec.onend = null; st.rec.abort(); } catch (_) {} }
-    st.rec = null; st.recActive = false;
+    try {
+      rec.start();
+    } catch (err) {
+      st.rec = null;
+      st.recActive = false;
+      st.srFails += 1;
+      if (st.srFails >= 2 && prefs.liteStt !== 'webspeech') {
+        switchToWhisperFallback(err && err.name ? err.name : 'start-failed');
+      } else {
+        st.listenTimer = setTimeout(() => { if (liteGen === st.liteGen) listen(); }, 500);
+      }
+    }
   }
 
-  // ทางสำรองเมื่อเบราว์เซอร์ไม่มี Web Speech: อัดเสียงตาม VAD → Whisper ในเครื่อง (/api/stt/transcribe)
+  function stopListening() {
+    st.recGen++;
+    clearListenTimers();
+    st.commitSpeechNow = null;
+    st.hearingSpeech = false;
+    if (st.rec) {
+      try { st.rec.onend = null; st.rec.onerror = null; st.rec.onresult = null; st.rec.abort(); } catch (_) {}
+    }
+    st.rec = null;
+    st.recActive = false;
+  }
+
+  // Whisper Local VAD: อัดเสียงตามระดับเสียง (ปรับฐานเสียงรบกวนอัตโนมัติ) → /api/stt/transcribe
   let vad = null;
-  function startVad() {
-    if (vad || !st.micStream) return;
+  function pickRecorderMime() {
+    if (!window.MediaRecorder || !MediaRecorder.isTypeSupported) return '';
+    return ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4']
+      .find((m) => MediaRecorder.isTypeSupported(m)) || '';
+  }
+
+  function commitVadNow() {
+    if (!vad || !vad.rec || vad.stopping) return false;
+    if (vad.rec.state === 'recording') {
+      vad.stopping = true;
+      try { vad.rec.stop(); } catch (_) { vad.stopping = false; }
+      return true;
+    }
+    return false;
+  }
+
+  async function startVad() {
+    if (vad || !st.inCall || st.mode !== 'lite' || st.muted || st.speaking || st.thinking) return;
+    const gen = st.liteGen;
+    try {
+      await ensureVadMic();
+    } catch (err) {
+      if (gen !== st.liteGen) return;
+      toast('เปิดไมค์ไม่ได้: ' + (err && err.message || err), 5000);
+      setStatus('🚫 เปิดไมโครโฟนไม่ได้');
+      return;
+    }
+    if (gen !== st.liteGen || !st.inCall || st.mode !== 'lite' || st.muted || st.speaking || st.thinking || !st.micStream) return;
+    if (!window.MediaRecorder) {
+      toast('เบราว์เซอร์นี้ไม่รองรับการอัดเสียง (MediaRecorder)', 5000);
+      setStatus('⚠️ ไม่รองรับการอัดเสียง');
+      return;
+    }
+
     const buf = new Uint8Array(512);
-    vad = { rec: null, chunks: [], voiceAt: 0, startAt: 0, timer: null };
-    setStatus('🎧 กำลังฟัง (Whisper ในเครื่อง)…');
-    vad.timer = setInterval(() => {
-      if (!st.micAnalyser) return;
+    const mimeType = pickRecorderMime();
+    const myVad = {
+      rec: null, chunks: [], voiceAt: 0, startAt: 0, timer: null,
+      stopping: false, noiseFloor: 0.012, samples: 0,
+    };
+    vad = myVad;
+    setStatus('🎧 กำลังฟัง (Whisper Local)… พูดได้เลยค่ะ');
+
+    myVad.timer = setInterval(() => {
+      if (vad !== myVad || !st.micAnalyser || myVad.stopping) return;
       st.micAnalyser.getByteTimeDomainData(buf);
-      let s = 0; for (const v of buf) s += ((v - 128) / 128) ** 2;
+      let s = 0;
+      for (let i = 0; i < buf.length; i++) { const d = (buf[i] - 128) / 128; s += d * d; }
       const rms = Math.sqrt(s / buf.length);
       const now = Date.now();
-      if (rms > 0.035) {
-        vad.voiceAt = now;
-        if (!vad.rec) {
-          vad.chunks = []; vad.startAt = now;
-          vad.rec = new MediaRecorder(st.micStream);
-          vad.rec.ondataavailable = (e) => e.data.size && vad && vad.chunks.push(e.data);
-          vad.rec.onstop = async () => {
-            if (!vad) return;
-            const blob = new Blob(vad.chunks, { type: vad.rec.mimeType || 'audio/webm' });
-            const dur = vad.voiceAt - vad.startAt; vad.rec = null;
-            if (dur < 400) return;
+
+      // ปรับฐานเสียงรบกวนอัตโนมัติขณะยังไม่เริ่มอัด
+      if (!myVad.rec) {
+        myVad.samples++;
+        const alpha = myVad.samples < 15 ? 0.25 : 0.05;
+        myVad.noiseFloor = myVad.noiseFloor * (1 - alpha) + Math.min(rms, 0.05) * alpha;
+      }
+
+      const startThr = Math.max(0.018, Math.min(0.055, myVad.noiseFloor * 2.3 + 0.007));
+      const holdThr = startThr * 0.65;
+
+      if (!myVad.rec) {
+        if (rms > startThr) {
+          myVad.chunks = [];
+          myVad.startAt = now;
+          myVad.voiceAt = now;
+          st.hearingSpeech = true;
+          let rec;
+          try {
+            rec = mimeType ? new MediaRecorder(st.micStream, { mimeType }) : new MediaRecorder(st.micStream);
+          } catch (_) {
+            rec = new MediaRecorder(st.micStream);
+          }
+          myVad.rec = rec;
+          setStatus('🎙️ กำลังรับเสียง (Whisper)… หยุดพูด 1.5 วิ หรือแตะวงกลมเพื่อส่ง');
+          rec.ondataavailable = (e) => { if (e.data && e.data.size && vad === myVad) myVad.chunks.push(e.data); };
+          rec.onstop = async () => {
+            if (vad !== myVad) return;
+            const chunks = myVad.chunks.slice();
+            const dur = myVad.voiceAt - myVad.startAt;
+            const recMime = rec.mimeType || mimeType || 'audio/webm';
+            myVad.rec = null;
+            myVad.stopping = false;
+            myVad.chunks = [];
+            st.hearingSpeech = false;
+            const blob = new Blob(chunks, { type: recMime });
+            if (dur < 250 || blob.size < 1200) {
+              setStatus('🎧 กำลังฟัง (Whisper Local)… พูดได้เลยค่ะ');
+              return;
+            }
             stopVad();
-            st.thinking = true; setStatus('📝 กำลังถอดเสียง…');
+            if (gen !== st.liteGen || !st.inCall || st.muted) return;
+            st.thinking = true;
+            setStatus('📝 กำลังถอดเสียงด้วย Whisper…');
+            abortLiteNet();
+            const ac = new AbortController();
+            st.liteAbort = ac;
             try {
-              const r = await fetch('/api/stt/transcribe?lang=th', { method: 'POST', headers: { 'content-type': blob.type }, body: blob });
-              const j = await r.json();
+              const r = await fetch('/api/stt/transcribe?lang=th', {
+                method: 'POST',
+                headers: { 'content-type': blob.type || 'audio/webm' },
+                body: blob,
+                signal: ac.signal,
+              });
+              if (r.status === 401 || (r.redirected && /\/login/.test(r.url))) {
+                location.href = '/login?next=' + encodeURIComponent(location.pathname + location.search);
+                return;
+              }
+              const j = await r.json().catch(() => ({ ok: false, error: `HTTP ${r.status}` }));
+              if (gen !== st.liteGen) return;
               st.thinking = false;
-              if (j.text && j.text.trim()) liteTurn(j.text.trim()); else listen();
-            } catch (_) { st.thinking = false; listen(); }
+              if (!r.ok || j.ok === false) {
+                addCap('sys', '⚠️ ถอดเสียงไม่สำเร็จ: ' + (j.error || `HTTP ${r.status}`));
+                st.listenTimer = setTimeout(() => { if (gen === st.liteGen) listen(); }, 600);
+                return;
+              }
+              const txt = String(j.text || '').trim();
+              if (txt && !(dur < 700 && WHISPER_HALLUCINATION_RE.test(txt))) {
+                liteTurn(txt);
+              } else {
+                listen();
+              }
+            } catch (err) {
+              if (gen !== st.liteGen) return;
+              st.thinking = false;
+              if (!err || err.name !== 'AbortError') {
+                addCap('sys', '⚠️ เชื่อมต่อ Whisper ไม่สำเร็จ: ' + (err && err.message || 'error'));
+              }
+              st.listenTimer = setTimeout(() => { if (gen === st.liteGen) listen(); }, 600);
+            } finally {
+              if (st.liteAbort === ac) st.liteAbort = null;
+            }
           };
-          vad.rec.start(250);
+          rec.start(250);
         }
-      } else if (vad.rec && now - vad.voiceAt > 900) {
-        vad.rec.stop();
+      } else {
+        if (rms > holdThr) {
+          myVad.voiceAt = now;
+        } else if (now - myVad.voiceAt > 1500) {
+          commitVadNow();
+        }
+        if (now - myVad.startAt > 25000) {
+          commitVadNow();
+        }
       }
     }, 60);
   }
+
   function stopVad() {
     if (!vad) return;
-    clearInterval(vad.timer);
-    if (vad.rec && vad.rec.state !== 'inactive') { vad.rec.onstop = null; try { vad.rec.stop(); } catch (_) {} }
+    const cur = vad;
     vad = null;
+    st.hearingSpeech = false;
+    clearInterval(cur.timer);
+    if (cur.rec && cur.rec.state !== 'inactive') {
+      cur.rec.onstop = null;
+      cur.rec.ondataavailable = null;
+      try { cur.rec.stop(); } catch (_) {}
+    }
   }
 
   async function liteTurn(text, { system = false } = {}) {
@@ -496,10 +821,13 @@
     if (!system) addCap('user', text);
     st.thinking = true; setStatus('💭 กำลังคิด…');
     const t0 = performance.now();
+    abortLiteNet();
+    const ac = new AbortController();
+    st.liteAbort = ac;
     try {
       const body = { text, history: st.history, model: prefs.liteModel };
       if (st.video) body.image = grabFrame(768, 0.6);
-      const j = await api('/api/voice/brain', body);
+      const j = await api('/api/voice/brain', body, { signal: ac.signal });
       if (gen !== st.liteGen) return;
       st.thinking = false;
       $('latency').textContent = `⚡ ${((performance.now() - t0) / 1000).toFixed(1)}s`;
@@ -515,8 +843,11 @@
     } catch (err) {
       if (gen !== st.liteGen) return;
       st.thinking = false;
+      if (err && err.name === 'AbortError') return;
       addCap('sys', '⚠️ ' + err.message);
       speakLite('ขอโทษค่ะ ระบบตอบไม่ได้ชั่วคราว ลองพูดใหม่อีกครั้งนะคะ');
+    } finally {
+      if (st.liteAbort === ac) st.liteAbort = null;
     }
   }
 
@@ -540,7 +871,17 @@
     }).then((r) => (r.ok ? r.blob() : Promise.reject(new Error('tts ' + r.status)))));
     const playNext = async (i) => {
       if (gen !== st.liteGen || !st.speaking) return;
-      if (i >= items.length) { st.speaking = false; return listen(); }
+      if (i >= items.length) {
+        st.speaking = false;
+        if (st.pendingAnnounce.length) {
+          const nextMsg = st.pendingAnnounce.shift();
+          return speakLite(nextMsg);
+        }
+        // รอเสียงก้องจากลำโพงจางลง ~350ms ก่อนเปิดไมค์ฟังต่อ
+        setStatus(st.muted ? '🔇 ปิดไมค์อยู่' : '🎧 พร้อมฟัง…');
+        st.listenTimer = setTimeout(() => { if (gen === st.liteGen) listen(); }, 350);
+        return;
+      }
       if (!useDevice && items[i + 1]) fetchAudio(items[i + 1]).catch(() => {});
       try {
         if (useDevice) await speakDevice(items[i].text);
@@ -550,6 +891,7 @@
           await playBlob(blob);
         }
       } catch (_) {
+        if (gen !== st.liteGen || !st.speaking) return;
         try { await speakDevice(items[i].text); } catch (_) {}
       }
       playNext(i + 1);
@@ -557,27 +899,52 @@
     playNext(0);
   }
   function playBlob(blob) {
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
+      if (!blob || blob.size < 100) return reject(new Error('empty audio'));
       const a = st.audioEl || (st.audioEl = new Audio());
+      a.muted = false;
       const url = URL.createObjectURL(blob);
-      a.src = url; a.onended = a.onerror = a.onpause = () => { URL.revokeObjectURL(url); resolve(); };
-      a.play().catch(() => resolve());
+      let done = false;
+      const finish = (ok, err) => {
+        if (done) return;
+        done = true;
+        a.onended = null;
+        a.onerror = null;
+        if (st.stopAudio === cancel) st.stopAudio = null;
+        URL.revokeObjectURL(url);
+        if (ok) resolve(); else reject(err || new Error('audio playback failed'));
+      };
+      const cancel = () => {
+        try { a.pause(); } catch (_) {}
+        finish(true);
+      };
+      st.stopAudio = cancel;
+      a.onended = () => finish(true);
+      a.onerror = () => finish(false, new Error('audio decode error'));
+      a.src = url;
+      const p = a.play();
+      if (p && typeof p.catch === 'function') p.catch((err) => finish(false, err));
     });
   }
   function speakDevice(text) {
     return new Promise((resolve) => {
       if (!('speechSynthesis' in window)) return resolve();
+      let done = false;
+      const finish = () => { if (done) return; done = true; clearTimeout(guard); resolve(); };
+      const guard = setTimeout(finish, Math.max(8000, String(text || '').length * 180));
+      try { speechSynthesis.cancel(); } catch (_) {}
       const u = new SpeechSynthesisUtterance(text);
       u.lang = 'th-TH'; u.rate = 1.05;
       const v = speechSynthesis.getVoices().find((x) => /th/i.test(x.lang));
       if (v) u.voice = v;
-      u.onend = u.onerror = () => resolve();
-      speechSynthesis.speak(u);
+      u.onend = u.onerror = finish;
+      try { speechSynthesis.speak(u); } catch (_) { finish(); }
     });
   }
   function stopSpeaking() {
     st.speaking = false;
-    if (st.audioEl) { try { st.audioEl.pause(); } catch (_) {} }
+    if (st.stopAudio) { const fn = st.stopAudio; st.stopAudio = null; fn(); }
+    else if (st.audioEl) { try { st.audioEl.pause(); } catch (_) {} }
     try { speechSynthesis.cancel(); } catch (_) {}
   }
 
@@ -587,6 +954,8 @@
     if (!navigator.mediaDevices || !window.isSecureContext) return toast('ต้องเปิดผ่าน https เพื่อใช้ไมค์');
     st.inCall = true; st.startedAt = Date.now(); st.costThb = 0; st.announced = new Set(); st.liteGen++;
     st.usage = { textIn: 0, audioIn: 0, videoIn: 0, textOut: 0, audioOut: 0 };
+    // ปลดล็อก <audio> ภายใน user gesture ทันที กันมือถือบล็อก autoplay หลัง fetch /api/tts
+    if (st.mode === 'lite') unlockAudio();
     document.body.classList.add('in-call');
     $('modeSeg').querySelectorAll('button').forEach((b) => { b.disabled = true; });
     $('captions').innerHTML = '';
@@ -618,6 +987,8 @@
     const seconds = (Date.now() - st.startedAt) / 1000;
     const mode = st.mode;
     st.inCall = false;
+    st.muted = false;
+    $('btnMute').classList.remove('off'); $('btnMute').textContent = '🎙️';
     clearInterval(st.tickTimer); clearInterval(st.taskTimer);
     if (mode === 'live') stopLive(); else stopLite();
     stopVideo();
@@ -651,7 +1022,8 @@
     if (st.micStream) st.micStream.getAudioTracks().forEach((t) => { t.enabled = !st.muted; });
     if (st.mode === 'lite') { if (st.muted) { stopListening(); stopVad(); } else listen(); }
     if (st.mode === 'live' && st.muted && st.ws && st.ws.readyState === 1) st.ws.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } }));
-    setStatus(st.muted ? '🔇 ปิดไมค์อยู่' : '🎧 กำลังฟัง…');
+    if (st.muted) setStatus('🔇 ปิดไมค์อยู่');
+    else if (!st.speaking && !st.thinking && !st.aiSpeaking) setStatus('🎧 กำลังฟัง…');
   });
   $('btnCam').addEventListener('click', () => (st.video ? stopVideo() : startVideo('cam')));
   $('btnFlip').addEventListener('click', () => { st.facing = st.facing === 'user' ? 'environment' : 'user'; if (st.camStream) startVideo('cam'); });
@@ -666,13 +1038,16 @@
     const t = $('typeInput').value.trim(); if (!t || !st.inCall) return;
     $('typeInput').value = '';
     if (st.mode === 'live' && st.ws && st.ws.readyState === 1) { addCap('user', t); st.lastUserEndAt = Date.now(); st.ws.send(JSON.stringify({ realtimeInput: { text: t } })); }
-    else if (st.mode === 'lite') { st.liteGen++; stopSpeaking(); liteTurn(t); }
+    else if (st.mode === 'lite') { st.liteGen++; abortLiteNet(); st.thinking = false; stopSpeaking(); liteTurn(t); }
   });
-  // แตะวงกลม = พูดแทรก (โหมดฟรี)
+  // แตะวงกลม = พูดแทรก หรือส่งคำพูดทันที (โหมดฟรี)
   orb.addEventListener('click', () => {
     if (!st.inCall) return startCall();
-    if (st.mode === 'lite' && (st.speaking || st.thinking)) { st.liteGen++; st.thinking = false; stopSpeaking(); listen(); }
-    else if (st.mode === 'live') stopPlayback();
+    if (st.mode === 'lite') {
+      if (st.speaking || st.thinking) { st.liteGen++; abortLiteNet(); st.thinking = false; stopSpeaking(); listen(); }
+      else if (st.commitSpeechNow && st.hearingSpeech) { st.commitSpeechNow(); }
+      else if (commitVadNow()) { /* ส่งคลิปเสียงเข้า Whisper ทันที */ }
+    } else if (st.mode === 'live') stopPlayback();
   });
 
   // settings sheet
@@ -686,6 +1061,14 @@
   }
   $('optGate').checked = prefs.gate;
   $('optGate').onchange = () => { prefs.gate = $('optGate').checked; savePrefs(); };
+  $('optLiteStt').value = prefs.liteStt || 'auto';
+  $('optLiteStt').onchange = () => {
+    prefs.liteStt = $('optLiteStt').value; savePrefs();
+    st.forceWhisper = false; st.srFails = 0;
+    if (st.inCall && st.mode === 'lite' && !st.speaking && !st.thinking && !st.muted) {
+      stopListening(); stopVad(); listen();
+    }
+  };
   $('optCaptions').checked = prefs.captions;
   document.body.classList.toggle('no-captions', !prefs.captions);
   $('optCaptions').onchange = () => { prefs.captions = $('optCaptions').checked; savePrefs(); document.body.classList.toggle('no-captions', !prefs.captions); };

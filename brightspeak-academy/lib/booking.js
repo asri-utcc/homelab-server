@@ -15,6 +15,21 @@ function minutesUntil(iso, nowMs = Date.now()) {
   return (Date.parse(iso) - nowMs) / 60000;
 }
 
+const VALID_SCHEDULE_MODES = new Set(['free', 'approval', 'parent_only']);
+
+function resolveScheduleMode(familyId = null, conn = getDb()) {
+  if (familyId) {
+    const fam = conn.prepare('SELECT student_schedule_mode FROM families WHERE id = ?').get(familyId);
+    if (fam && VALID_SCHEDULE_MODES.has(fam.student_schedule_mode)) {
+      return fam.student_schedule_mode;
+    }
+  }
+  const settings = getAllSettings(conn);
+  if (settings.allowStudentBooking === false) return 'parent_only';
+  if (VALID_SCHEDULE_MODES.has(settings.studentScheduleMode)) return settings.studentScheduleMode;
+  return 'free';
+}
+
 const BKK_OFFSET_MS = 7 * 3600 * 1000;
 
 // A class left 'in_progress' (tab closed, iPad died) would stay joinable forever and never count.
@@ -111,8 +126,9 @@ function createBooking({
   const minsLeft = (startMs - nowMs) / 60000;
 
   const isParentOrAdmin = actorRole === 'parent' || actorRole === 'superadmin';
-  if (!isParentOrAdmin && settings.allowStudentBooking === false) {
-    throw Object.assign(new Error('ระบบตั้งค่าให้ผู้ปกครองเป็นผู้จัดตารางเรียนให้น้องค่ะ'), { status: 403, code: 'student_booking_disabled' });
+  const scheduleMode = resolveScheduleMode(stu.family_id, conn);
+  if (!isParentOrAdmin && scheduleMode === 'parent_only') {
+    throw Object.assign(new Error('บ้านนี้ตั้งค่าให้ผู้ปกครองเป็นผู้จัดตารางเรียนให้น้องค่ะ'), { status: 403, code: 'student_booking_disabled' });
   }
 
   // Students cannot book in the past; parents can book immediate makeup classes
@@ -227,11 +243,197 @@ function parentUnlockBooking(bookingId, conn = getDb(), nowMs = Date.now()) {
   conn.prepare(`
     UPDATE bookings
     SET status = 'booked', parent_override_unlocked = 1, scheduled_start_iso = ?,
-        teacher_id = ?, outfit_id = ?, scene_id = ?
+        teacher_id = ?, outfit_id = ?, scene_id = ?,
+        reschedule_requested_iso = NULL, reschedule_status = '', reschedule_note = '', reschedule_requested_at = NULL
     WHERE id = ?
   `).run(new Date(nowMs).toISOString(), teacherId, outfitId, sceneId, bookingId);
 
   return conn.prepare('SELECT * FROM bookings WHERE id = ?').get(bookingId);
+}
+
+/**
+ * Reschedule an upcoming booking:
+ * - Parent / Super Admin OR Student in 'free' mode: moves time immediately (with overlap guard)
+ * - Student in 'approval' mode: stores pending reschedule request for parent 1-tap approval
+ * - Student in 'parent_only' mode: rejected (403)
+ */
+function rescheduleBooking({ bookingId, newStartIso, note = '', actorRole = 'student' }, conn = getDb(), nowMs = Date.now()) {
+  const b = conn.prepare('SELECT * FROM bookings WHERE id = ?').get(bookingId);
+  if (!b) throw Object.assign(new Error('ไม่พบคิวเรียนนี้ค่ะ'), { status: 404 });
+
+  const isParentOrAdmin = actorRole === 'parent' || actorRole === 'superadmin';
+  const allowedStatuses = isParentOrAdmin ? ['booked', 'missed'] : ['booked'];
+  if (!allowedStatuses.includes(b.status)) {
+    throw Object.assign(new Error('เลื่อนเวลาได้เฉพาะคิวที่ยังไม่เริ่มเรียนค่ะ'), { status: 409 });
+  }
+
+  const scheduleMode = resolveScheduleMode(b.family_id, conn);
+  if (!isParentOrAdmin && scheduleMode === 'parent_only') {
+    throw Object.assign(new Error('บ้านนี้ตั้งค่าให้ผู้ปกครองเป็นผู้จัดเวลาเรียนให้เท่านั้นค่ะ'), { status: 403, code: 'student_booking_disabled' });
+  }
+
+  const origStartMs = Date.parse(b.scheduled_start_iso);
+  if (!isParentOrAdmin && Number.isFinite(origStartMs) && origStartMs <= nowMs) {
+    throw Object.assign(new Error('ถึงเวลาเรียนแล้ว ไม่สามารถขอเลื่อนเวลาได้ค่ะ'), { status: 400, code: 'already_started' });
+  }
+
+  const newStartMs = Date.parse(newStartIso);
+  if (!Number.isFinite(newStartMs)) {
+    throw Object.assign(new Error('เวลาใหม่ไม่ถูกต้องค่ะ'), { status: 400 });
+  }
+  if (!isParentOrAdmin && newStartMs < nowMs + 5 * 60 * 1000) {
+    throw Object.assign(new Error('กรุณาเลือกเวลาใหม่ที่อยู่ข้างหน้าอย่างน้อย 5 นาทีค่ะ'), { status: 400 });
+  }
+
+  const durMin = Math.max(10, Math.min(25, Number(b.duration_min) || 15));
+  const overlapping = conn.prepare(`
+    SELECT id, scheduled_start_iso, duration_min FROM bookings
+    WHERE student_id = ? AND id != ? AND status IN ('booked', 'in_progress')
+  `).all(b.student_id, b.id).find((o) => {
+    const oStart = Date.parse(o.scheduled_start_iso);
+    const oEnd = oStart + (Number(o.duration_min) || 15) * 60000;
+    return newStartMs < oEnd && oStart < newStartMs + durMin * 60000;
+  });
+  if (overlapping) {
+    throw Object.assign(new Error('มีคิวเรียนอื่นในช่วงเวลานี้แล้วค่ะ ลองเลือกเวลาอื่นนะ'), { status: 409, code: 'overlap' });
+  }
+
+  const cleanIso = new Date(newStartMs).toISOString();
+  const cleanNote = String(note || '').trim().slice(0, 140);
+  const nowIso = new Date(nowMs).toISOString();
+
+  if (!isParentOrAdmin && scheduleMode === 'approval') {
+    conn.prepare(`
+      UPDATE bookings
+      SET reschedule_requested_iso = ?, reschedule_status = 'pending',
+          reschedule_note = ?, reschedule_requested_at = ?
+      WHERE id = ?
+    `).run(cleanIso, cleanNote, nowIso, b.id);
+    const stu = conn.prepare('SELECT nickname FROM students WHERE id = ?').get(b.student_id);
+    const newTimeLbl = new Date(newStartMs).toLocaleString('th-TH', {
+      day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok'
+    });
+    conn.prepare('INSERT INTO alerts (id, family_id, student_id, type, message, sent_telegram, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)').run(
+      genId('alr_'), b.family_id, b.student_id, 'reschedule_request',
+      `🕐 น้อง${stu ? stu.nickname : ''} ขอเลื่อนเวลาเรียนเป็น ${newTimeLbl}`, nowIso
+    );
+    return { mode: 'pending', booking: conn.prepare('SELECT * FROM bookings WHERE id = ?').get(b.id) };
+  }
+
+  const settings = getAllSettings(conn);
+  const lockMin = (Number(settings.teacherLockHours) || 1) * 60;
+  const resetAutoTeacher = b.teacher_locked_by === 'auto' && ((newStartMs - nowMs) / 60000) > lockMin;
+  conn.prepare(`
+    UPDATE bookings
+    SET scheduled_start_iso = ?, status = 'booked', parent_override_unlocked = ?,
+        teacher_id = ?, outfit_id = ?, scene_id = ?,
+        reschedule_requested_iso = NULL, reschedule_status = '', reschedule_note = '', reschedule_requested_at = NULL
+    WHERE id = ?
+  `).run(
+    cleanIso,
+    isParentOrAdmin && ((newStartMs - nowMs) / 60000) <= 5 ? 1 : 0,
+    resetAutoTeacher ? null : b.teacher_id,
+    resetAutoTeacher ? null : b.outfit_id,
+    resetAutoTeacher ? null : b.scene_id,
+    b.id
+  );
+  reconcileBookings(b.student_id, conn, nowMs);
+  return { mode: 'applied', booking: conn.prepare('SELECT * FROM bookings WHERE id = ?').get(b.id) };
+}
+
+function cancelRescheduleRequest(bookingId, conn = getDb()) {
+  const b = conn.prepare('SELECT * FROM bookings WHERE id = ?').get(bookingId);
+  if (!b) throw Object.assign(new Error('Booking not found'), { status: 404 });
+  conn.prepare(`
+    UPDATE bookings
+    SET reschedule_requested_iso = NULL, reschedule_status = '', reschedule_note = '', reschedule_requested_at = NULL
+    WHERE id = ?
+  `).run(b.id);
+  return conn.prepare('SELECT * FROM bookings WHERE id = ?').get(b.id);
+}
+
+function decideReschedule({ bookingId, approve = true }, conn = getDb(), nowMs = Date.now()) {
+  const b = conn.prepare('SELECT * FROM bookings WHERE id = ?').get(bookingId);
+  if (!b) throw Object.assign(new Error('Booking not found'), { status: 404 });
+  if (b.reschedule_status !== 'pending' || !b.reschedule_requested_iso) {
+    throw Object.assign(new Error('ไม่มีคำขอเลื่อนเวลาที่รออนุมัติค่ะ'), { status: 409 });
+  }
+  if (!approve) {
+    conn.prepare(`
+      UPDATE bookings
+      SET reschedule_requested_iso = NULL, reschedule_status = 'rejected', reschedule_note = ''
+      WHERE id = ?
+    `).run(b.id);
+    return { approved: false, booking: conn.prepare('SELECT * FROM bookings WHERE id = ?').get(b.id) };
+  }
+
+  const newStartMs = Date.parse(b.reschedule_requested_iso);
+  const durMin = Math.max(10, Math.min(25, Number(b.duration_min) || 15));
+  const overlapping = conn.prepare(`
+    SELECT id, scheduled_start_iso, duration_min FROM bookings
+    WHERE student_id = ? AND id != ? AND status IN ('booked', 'in_progress')
+  `).all(b.student_id, b.id).find((o) => {
+    const oStart = Date.parse(o.scheduled_start_iso);
+    const oEnd = oStart + (Number(o.duration_min) || 15) * 60000;
+    return newStartMs < oEnd && oStart < newStartMs + durMin * 60000;
+  });
+  if (overlapping) {
+    throw Object.assign(new Error('เวลาที่น้องขอเลื่อนไปซ้อนกับคิวอื่นแล้วค่ะ กรุณาปฏิเสธหรือเลือกเวลาอื่น'), { status: 409, code: 'overlap' });
+  }
+
+  const settings = getAllSettings(conn);
+  const lockMin = (Number(settings.teacherLockHours) || 1) * 60;
+  const resetAutoTeacher = b.teacher_locked_by === 'auto' && ((newStartMs - nowMs) / 60000) > lockMin;
+  conn.prepare(`
+    UPDATE bookings
+    SET scheduled_start_iso = ?, status = 'booked',
+        teacher_id = ?, outfit_id = ?, scene_id = ?,
+        reschedule_requested_iso = NULL, reschedule_status = 'approved', reschedule_note = ''
+    WHERE id = ?
+  `).run(
+    b.reschedule_requested_iso,
+    resetAutoTeacher ? null : b.teacher_id,
+    resetAutoTeacher ? null : b.outfit_id,
+    resetAutoTeacher ? null : b.scene_id,
+    b.id
+  );
+  reconcileBookings(b.student_id, conn, nowMs);
+  return { approved: true, booking: conn.prepare('SELECT * FROM bookings WHERE id = ?').get(b.id) };
+}
+
+function getPendingReschedules(familyId = null, conn = getDb()) {
+  const rows = familyId
+    ? conn.prepare(`
+        SELECT b.*, s.nickname, s.name AS student_name, s.avatar_emoji
+        FROM bookings b JOIN students s ON s.id = b.student_id
+        WHERE b.status = 'booked' AND b.reschedule_status = 'pending' AND b.reschedule_requested_iso IS NOT NULL AND b.family_id = ?
+        ORDER BY b.reschedule_requested_at DESC
+      `).all(familyId)
+    : conn.prepare(`
+        SELECT b.*, s.nickname, s.name AS student_name, s.avatar_emoji
+        FROM bookings b JOIN students s ON s.id = b.student_id
+        WHERE b.status = 'booked' AND b.reschedule_status = 'pending' AND b.reschedule_requested_iso IS NOT NULL
+        ORDER BY b.reschedule_requested_at DESC
+      `).all();
+  return rows.map((r) => {
+    const subj = subjectsMod.normalizeSubject(r.subject);
+    const sj = subjectsMod.SUBJECTS[subj];
+    return {
+      bookingId: r.id,
+      studentId: r.student_id,
+      familyId: r.family_id,
+      studentNickname: r.nickname,
+      studentName: r.student_name,
+      studentEmoji: r.avatar_emoji,
+      subject: subj,
+      subjectLabel: sj ? sj.label.th : subj,
+      subjectEmoji: sj ? sj.emoji : '📚',
+      originalStartIso: r.scheduled_start_iso,
+      requestedStartIso: r.reschedule_requested_iso,
+      note: r.reschedule_note || '',
+      requestedAt: r.reschedule_requested_at
+    };
+  });
 }
 
 /**
@@ -531,10 +733,15 @@ function getMonthlyQuotaReport(familyId = null, conn = getDb(), nowMs = Date.now
 
 module.exports = {
   notifyTelegram,
+  resolveScheduleMode,
   reconcileBookings,
   createBooking,
   updateBookingTeacher,
   parentUnlockBooking,
+  rescheduleBooking,
+  cancelRescheduleRequest,
+  decideReschedule,
+  getPendingReschedules,
   autoScheduleMonth,
   canJoinBooking,
   startClassSession,

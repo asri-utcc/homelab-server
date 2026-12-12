@@ -102,6 +102,7 @@ const DEFAULT_SETTINGS = {
   momentsRetentionDays: 30,
   pushToTalkDefault: false,
   allowStudentBooking: true,
+  studentScheduleMode: 'free',        // 'free' (kid picks/reschedules) | 'approval' (reschedules wait for parent) | 'parent_only'
   simliApiKey: '',
   geminiApiKeyOverride: '',
   heygenApiKey: '',
@@ -354,6 +355,11 @@ function openDb(customPath = null) {
   try { conn.exec("ALTER TABLE students ADD COLUMN equipped_frame TEXT NOT NULL DEFAULT 'frame-classic'"); } catch (_) {}
   try { conn.exec("ALTER TABLE students ADD COLUMN equipped_companion TEXT NOT NULL DEFAULT ''"); } catch (_) {}
   try { conn.exec("ALTER TABLE bookings ADD COLUMN classroom_events_json TEXT NOT NULL DEFAULT '[]'"); } catch (_) {}
+  try { conn.exec("ALTER TABLE families ADD COLUMN student_schedule_mode TEXT NOT NULL DEFAULT ''"); } catch (_) {}
+  try { conn.exec('ALTER TABLE bookings ADD COLUMN reschedule_requested_iso TEXT'); } catch (_) {}
+  try { conn.exec("ALTER TABLE bookings ADD COLUMN reschedule_status TEXT NOT NULL DEFAULT ''"); } catch (_) {}
+  try { conn.exec("ALTER TABLE bookings ADD COLUMN reschedule_note TEXT NOT NULL DEFAULT ''"); } catch (_) {}
+  try { conn.exec('ALTER TABLE bookings ADD COLUMN reschedule_requested_at TEXT'); } catch (_) {}
   try { conn.exec('ALTER TABLE telemetry_logs ADD COLUMN session_key TEXT'); } catch (_) {}
   try { conn.exec('ALTER TABLE telemetry_logs ADD COLUMN turns_count INTEGER NOT NULL DEFAULT 1'); } catch (_) {}
   try { conn.exec('ALTER TABLE telemetry_logs ADD COLUMN input_tokens INTEGER NOT NULL DEFAULT 0'); } catch (_) {}
@@ -430,6 +436,7 @@ function sanitizeSettingValue(key, v) {
     case 'mathInstructionLang': return ['th', 'bilingual', 'en'].includes(v) ? v : DEFAULT_SETTINGS.mathInstructionLang;
     case 'pronunciationStrictness': return ['participation', 'gentle', 'standard', 'strict'].includes(v) ? v : DEFAULT_SETTINGS.pronunciationStrictness;
     case 'warmupTalkStyle': return ['quick', 'normal', 'extended'].includes(v) ? v : DEFAULT_SETTINGS.warmupTalkStyle;
+    case 'studentScheduleMode': return ['free', 'approval', 'parent_only'].includes(v) ? v : DEFAULT_SETTINGS.studentScheduleMode;
     case 'liveVideoIntervalSec': return Math.round(clampNum(v, 1, 15, 4));
     case 'compressionTriggerTokens': return Math.round(clampNum(v, 4000, 100000, 16000));
     case 'compressionTargetTokens': return Math.round(clampNum(v, 2000, 60000, 8000));
@@ -463,7 +470,17 @@ function sanitizeSettingValue(key, v) {
 
 function updateSettings(patch, conn = db) {
   const allowed = new Set(Object.keys(DEFAULT_SETTINGS));
-  for (const [k, v] of Object.entries(patch || {})) {
+  const p = { ...(patch || {}) };
+  // Keep legacy boolean allowStudentBooking and 3-state studentScheduleMode in sync
+  if (p.studentScheduleMode !== undefined && p.allowStudentBooking === undefined) {
+    const m = sanitizeSettingValue('studentScheduleMode', p.studentScheduleMode);
+    p.studentScheduleMode = m;
+    p.allowStudentBooking = m !== 'parent_only';
+  } else if (p.allowStudentBooking !== undefined && p.studentScheduleMode === undefined) {
+    p.allowStudentBooking = Boolean(p.allowStudentBooking);
+    p.studentScheduleMode = p.allowStudentBooking ? 'free' : 'parent_only';
+  }
+  for (const [k, v] of Object.entries(p)) {
     if (allowed.has(k)) setSetting(k, sanitizeSettingValue(k, v), conn);
   }
   return getAllSettings(conn);

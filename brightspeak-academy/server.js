@@ -278,6 +278,10 @@ function enrichBooking(b, conn, costMap = null) {
     entryDeadlineIso: joinCheck.entryDeadlineIso || null,
     waitRemainingMin: joinCheck.waitRemainingMin ?? null,
     classroomEvents: (() => { try { return JSON.parse(b.classroom_events_json || '[]'); } catch (_) { return []; } })(),
+    rescheduleStatus: b.reschedule_status || '',
+    rescheduleRequestedIso: b.reschedule_requested_iso || null,
+    rescheduleNote: b.reschedule_note || '',
+    canReschedule: b.status === 'booked' && minsLeft > 0,
     canJoin: joinCheck.ok,
     joinMessage: joinCheck.message || 'Ready to enter VIP Classroom!',
     createdAt: b.created_at
@@ -381,10 +385,12 @@ function createServer(conn = dbMod.openDb()) {
         if (sess.role === 'student') {
           const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(sess.studentId);
           if (!stu || !isFamilyActive(stu.family_id, conn)) return sendJson(res, 200, { ok: true, authenticated: false, user: null });
-          const fam = conn.prepare('SELECT id, name, family_code, plan_label, moments_enabled FROM families WHERE id = ?').get(stu.family_id);
+          const fam = conn.prepare('SELECT id, name, family_code, plan_label, moments_enabled, student_schedule_mode FROM families WHERE id = ?').get(stu.family_id);
+          const scheduleMode = bookingMod.resolveScheduleMode(stu.family_id, conn);
           return sendJson(res, 200, {
             ok: true, authenticated: true, role: 'student',
             family: fam, student: sanitizeStudent(stu, conn),
+            scheduleMode,
             engineConfig: aiEngine.resolveEngineConfig(stu.id, stu.family_id, conn),
             settings: sanitizeSettingsForClient(settings, false)
           });
@@ -393,13 +399,14 @@ function createServer(conn = dbMod.openDb()) {
         const usr = conn.prepare('SELECT id, family_id, email, role, display_name, status FROM users WHERE id = ?').get(sess.userId);
         if (!usr || usr.status !== 'active') return sendJson(res, 200, { ok: true, authenticated: false, user: null });
         const fam = usr.family_id ? conn.prepare('SELECT * FROM families WHERE id = ?').get(usr.family_id) : null;
+        const scheduleMode = bookingMod.resolveScheduleMode(usr.family_id, conn);
         const students = usr.role === 'superadmin'
           ? conn.prepare('SELECT * FROM students ORDER BY created_at ASC').all().map((s) => sanitizeStudent(s, conn))
           : conn.prepare('SELECT * FROM students WHERE family_id = ? ORDER BY created_at ASC').all(usr.family_id).map((s) => sanitizeStudent(s, conn));
         return sendJson(res, 200, {
           ok: true, authenticated: true, role: usr.role,
           user: { id: usr.id, email: usr.email, displayName: usr.display_name, role: usr.role, familyId: usr.family_id },
-          family: fam, students,
+          family: fam, scheduleMode, students,
           settings: sanitizeSettingsForClient(settings, usr.role === 'superadmin')
         });
       }
@@ -501,8 +508,9 @@ function createServer(conn = dbMod.openDb()) {
           return sendJson(res, 403, { ok: false, error: 'บัญชีครอบครัวยังไม่ได้รับอนุมัติหรือถูกระงับการใช้งานค่ะ' });
         }
         authFailures.delete(pinStuKey);
-        const fam = conn.prepare('SELECT id, name, family_code, plan_label, moments_enabled FROM families WHERE id = ?').get(stu.family_id);
+        const fam = conn.prepare('SELECT id, name, family_code, plan_label, moments_enabled, student_schedule_mode FROM families WHERE id = ?').get(stu.family_id);
         const settings = dbMod.getAllSettings(conn);
+        const scheduleMode = bookingMod.resolveScheduleMode(stu.family_id, conn);
         const cookie = auth.makeSessionCookie({ role: 'student', studentId: stu.id, familyId: stu.family_id }, isHttpsRequest(req));
         return sendJson(res, 200, {
           ok: true,
@@ -510,6 +518,7 @@ function createServer(conn = dbMod.openDb()) {
           role: 'student',
           family: fam,
           student: sanitizeStudent(stu, conn),
+          scheduleMode,
           engineConfig: aiEngine.resolveEngineConfig(stu.id, stu.family_id, conn),
           settings: sanitizeSettingsForClient(settings, false)
         }, { 'set-cookie': cookie });
@@ -900,6 +909,48 @@ function createServer(conn = dbMod.openDb()) {
         return sendJson(res, 200, { ok: true, booking: enrichBooking(unlocked, conn) });
       }
 
+      if (p === '/api/reschedules/pending' && method === 'GET') {
+        assertParentAccess(sess);
+        const famId = sess.role === 'superadmin' ? null : sess.familyId;
+        return sendJson(res, 200, { ok: true, pending: bookingMod.getPendingReschedules(famId, conn) });
+      }
+
+      const bkReschedMatch = /^\/api\/bookings\/([^/]+)\/reschedule$/.exec(p);
+      if (bkReschedMatch && method === 'POST') {
+        if (!sess) return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
+        const b = conn.prepare('SELECT * FROM bookings WHERE id = ?').get(bkReschedMatch[1]);
+        if (!b) return sendJson(res, 404, { ok: false, error: 'Booking not found' });
+        const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(b.student_id);
+        assertStudentAccess(sess, stu);
+        const body = await readJson(req);
+        const result = bookingMod.rescheduleBooking({
+          bookingId: b.id,
+          newStartIso: body.newStartIso || body.scheduledStartIso,
+          note: body.note || '',
+          actorRole: sess.role
+        }, conn);
+        return sendJson(res, 200, { ok: true, mode: result.mode, booking: enrichBooking(result.booking, conn) });
+      }
+      if (bkReschedMatch && method === 'DELETE') {
+        if (!sess) return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
+        const b = conn.prepare('SELECT * FROM bookings WHERE id = ?').get(bkReschedMatch[1]);
+        if (!b) return sendJson(res, 404, { ok: false, error: 'Booking not found' });
+        const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(b.student_id);
+        assertStudentAccess(sess, stu);
+        const updated = bookingMod.cancelRescheduleRequest(b.id, conn);
+        return sendJson(res, 200, { ok: true, booking: enrichBooking(updated, conn) });
+      }
+
+      const bkReschedDecideMatch = /^\/api\/bookings\/([^/]+)\/reschedule\/decide$/.exec(p);
+      if (bkReschedDecideMatch && method === 'POST') {
+        const b = conn.prepare('SELECT * FROM bookings WHERE id = ?').get(bkReschedDecideMatch[1]);
+        if (!b) return sendJson(res, 404, { ok: false, error: 'Booking not found' });
+        assertParentAccess(sess, b.family_id);
+        const body = await readJson(req);
+        const result = bookingMod.decideReschedule({ bookingId: b.id, approve: body.approve !== false }, conn);
+        return sendJson(res, 200, { ok: true, approved: result.approved, booking: enrichBooking(result.booking, conn) });
+      }
+
       const bkDelMatch = /^\/api\/bookings\/([^/]+)$/.exec(p);
       if (bkDelMatch && method === 'DELETE') {
         if (!sess) return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
@@ -907,11 +958,14 @@ function createServer(conn = dbMod.openDb()) {
         if (!b) return sendJson(res, 404, { ok: false, error: 'Booking not found' });
         const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(b.student_id);
         assertStudentAccess(sess, stu);
+        if (sess.role === 'student' && bookingMod.resolveScheduleMode(stu.family_id, conn) === 'parent_only') {
+          return sendJson(res, 403, { ok: false, error: 'บ้านนี้ให้ผู้ปกครองเป็นผู้ยกเลิกหรือจัดเวลาเรียนเท่านั้นค่ะ' });
+        }
         // Finished/live classes are history (stars, costs, calendar) — only upcoming or missed slots can be cancelled
         if (!['booked', 'missed'].includes(b.status)) {
           return sendJson(res, 409, { ok: false, error: 'ยกเลิกได้เฉพาะคิวที่ยังไม่ได้เรียนค่ะ' });
         }
-        conn.prepare("UPDATE bookings SET status = 'cancelled' WHERE id = ?").run(b.id);
+        conn.prepare("UPDATE bookings SET status = 'cancelled', reschedule_requested_iso = NULL, reschedule_status = '' WHERE id = ?").run(b.id);
         return sendJson(res, 200, { ok: true });
       }
 
@@ -921,6 +975,9 @@ function createServer(conn = dbMod.openDb()) {
         const targetStudentId = sess.role === 'student' ? sess.studentId : body.studentId;
         const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(targetStudentId);
         assertStudentAccess(sess, stu);
+        if (sess.role === 'student' && bookingMod.resolveScheduleMode(stu.family_id, conn) === 'parent_only') {
+          return sendJson(res, 403, { ok: false, error: 'บ้านนี้ให้ผู้ปกครองเป็นผู้จัดตารางเรียนเท่านั้นค่ะ' });
+        }
         const result = bookingMod.autoScheduleMonth(stu.id, {
           days: Array.isArray(body.days) && body.days.length ? body.days.map(Number) : [1, 3, 5, 6],
           hour: (body.hour !== null && body.hour !== undefined && body.hour !== '' && Number.isFinite(Number(body.hour))) ? Number(body.hour) : 17,
@@ -1653,13 +1710,19 @@ function createServer(conn = dbMod.openDb()) {
         if (body.momentsEnabled !== undefined) {
           conn.prepare('UPDATE families SET moments_enabled = ? WHERE id = ?').run(body.momentsEnabled ? 1 : 0, famId);
         }
+        if (body.studentScheduleMode !== undefined) {
+          const mode = ['free', 'approval', 'parent_only', ''].includes(String(body.studentScheduleMode))
+            ? String(body.studentScheduleMode) : 'free';
+          conn.prepare('UPDATE families SET student_schedule_mode = ? WHERE id = ?').run(mode, famId);
+        }
         if (body.name) {
           conn.prepare('UPDATE families SET name = ? WHERE id = ?').run(cleanText(body.name, 80), famId);
         }
         if (body.planLabel && sess.role === 'superadmin') {
           conn.prepare('UPDATE families SET plan_label = ? WHERE id = ?').run(cleanText(body.planLabel, 120), famId);
         }
-        return sendJson(res, 200, { ok: true, family: conn.prepare('SELECT * FROM families WHERE id = ?').get(famId) });
+        const fam = conn.prepare('SELECT * FROM families WHERE id = ?').get(famId);
+        return sendJson(res, 200, { ok: true, family: fam, scheduleMode: bookingMod.resolveScheduleMode(famId, conn) });
       }
 
       // ── Super Admin Portal Routes ───────────────────────

@@ -365,3 +365,79 @@ test('frontend hardening guards: classroom Math cue, games-ui roundLocked/timers
   assert.ok(htmlSrc.includes('id="vid-gen-minlv" type="number" min="0"'), 'Video factory minLevel must allow Lv.0');
   assert.ok(!/value=["']admin["']/i.test(htmlSrc), 'HTML must never default any input to admin');
 });
+
+test('reschedule flow & 3-mode family schedule policy: free, approval, parent_only', async () => {
+  await withServer(async (base) => {
+    const sa = await reqJson(base, '/api/auth/login', {
+      method: 'POST',
+      body: { email: 'asri.utcc@gmail.com', password: process.env.BRIGHTSPEAK_SUPERADMIN_PASSWORD || '2569' }
+    });
+    assert.strictEqual(sa.status, 200);
+
+    const stu = conn.prepare('SELECT * FROM students LIMIT 1').get();
+    enrollmentMod.enrollSubject({ studentId: stu.id, subjectId: 'english', status: 'enrolled', actorRole: 'superadmin' }, conn);
+    const stuLogin = await reqJson(base, '/api/auth/student-pin', {
+      method: 'POST',
+      body: { studentId: stu.id, pin: stu.pin_code }
+    });
+    assert.strictEqual(stuLogin.status, 200);
+
+    const t1 = new Date(Date.now() + 4 * 3600 * 1000).toISOString();
+    const t2 = new Date(Date.now() + 6 * 3600 * 1000).toISOString();
+    const t3 = new Date(Date.now() + 8 * 3600 * 1000).toISOString();
+    const t4 = new Date(Date.now() + 10 * 3600 * 1000).toISOString();
+
+    try {
+      // 1. Free mode: student books & reschedules immediately
+      await reqJson(base, '/api/family/settings', { method: 'PATCH', cookie: sa.cookie, body: { studentScheduleMode: 'free' } });
+      const bk = await reqJson(base, '/api/bookings', { method: 'POST', cookie: stuLogin.cookie, body: { scheduledStartIso: t1, subject: 'english' } });
+      assert.strictEqual(bk.status, 201);
+      const bkId = bk.data.booking.id;
+
+      const rsFree = await reqJson(base, `/api/bookings/${bkId}/reschedule`, {
+        method: 'POST', cookie: stuLogin.cookie, body: { newStartIso: t2 }
+      });
+      assert.strictEqual(rsFree.status, 200);
+      assert.strictEqual(rsFree.data.mode, 'applied');
+      assert.strictEqual(rsFree.data.booking.scheduledStartIso, t2);
+
+      // 2. Approval mode: student reschedule becomes pending -> parent approves -> slot updates
+      await reqJson(base, '/api/family/settings', { method: 'PATCH', cookie: sa.cookie, body: { studentScheduleMode: 'approval' } });
+      const rsPend = await reqJson(base, `/api/bookings/${bkId}/reschedule`, {
+        method: 'POST', cookie: stuLogin.cookie, body: { newStartIso: t3, note: 'ติดทำการบ้าน' }
+      });
+      assert.strictEqual(rsPend.status, 200);
+      assert.strictEqual(rsPend.data.mode, 'pending');
+      assert.strictEqual(rsPend.data.booking.scheduledStartIso, t2); // original time stays intact!
+      assert.strictEqual(rsPend.data.booking.rescheduleStatus, 'pending');
+
+      const pendList = await reqJson(base, '/api/reschedules/pending', { cookie: sa.cookie });
+      assert.strictEqual(pendList.status, 200);
+      assert.ok(pendList.data.pending.some((p) => p.bookingId === bkId));
+
+      const appr = await reqJson(base, `/api/bookings/${bkId}/reschedule/decide`, {
+        method: 'POST', cookie: sa.cookie, body: { approve: true }
+      });
+      assert.strictEqual(appr.status, 200);
+      assert.strictEqual(appr.data.approved, true);
+      assert.strictEqual(appr.data.booking.scheduledStartIso, t3);
+
+      // 3. Parent-only mode: student reschedule & delete rejected with 403; parent still succeeds!
+      await reqJson(base, '/api/family/settings', { method: 'PATCH', cookie: sa.cookie, body: { studentScheduleMode: 'parent_only' } });
+      const rsBlocked = await reqJson(base, `/api/bookings/${bkId}/reschedule`, {
+        method: 'POST', cookie: stuLogin.cookie, body: { newStartIso: t4 }
+      });
+      assert.strictEqual(rsBlocked.status, 403);
+      const delBlocked = await reqJson(base, `/api/bookings/${bkId}`, { method: 'DELETE', cookie: stuLogin.cookie });
+      assert.strictEqual(delBlocked.status, 403);
+
+      const parResched = await reqJson(base, `/api/bookings/${bkId}/reschedule`, {
+        method: 'POST', cookie: sa.cookie, body: { newStartIso: t4 }
+      });
+      assert.strictEqual(parResched.status, 200);
+      assert.strictEqual(parResched.data.booking.scheduledStartIso, t4);
+    } finally {
+      await reqJson(base, '/api/family/settings', { method: 'PATCH', cookie: sa.cookie, body: { studentScheduleMode: 'free' } });
+    }
+  });
+});

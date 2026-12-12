@@ -224,6 +224,7 @@ window.BrightSpeakApp = (function () {
   function closeModal(id) {
     const el = document.getElementById(id);
     if (el) el.classList.add('hidden');
+    if (id === 'modal-parent-login') clearParentPinKeyListener();
   }
   function bindGlobalModals() {
     document.querySelectorAll('[data-close-modal]').forEach((btn) => {
@@ -231,12 +232,12 @@ window.BrightSpeakApp = (function () {
     });
     document.querySelectorAll('.modal-backdrop').forEach((bg) => {
       bg.addEventListener('click', (e) => {
-        if (e.target === bg) bg.classList.add('hidden');
+        if (e.target === bg) closeModal(bg.id);
       });
     });
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
-        document.querySelectorAll('.modal-backdrop:not(.hidden)').forEach((bg) => bg.classList.add('hidden'));
+        document.querySelectorAll('.modal-backdrop:not(.hidden)').forEach((bg) => closeModal(bg.id));
       }
     });
   }
@@ -277,6 +278,406 @@ window.BrightSpeakApp = (function () {
         toggleBtn.classList.add('is-active');
       }
     }
+    if (panelName === 'parent') {
+      mountParentAuthWidget(document.getElementById('gate-parent-auth-root'), {
+        onSuccess: async () => { await bootSession(); }
+      });
+    }
+  }
+
+  // ==================== WEBAUTHN (PASSKEY) & MULTI-METHOD PARENT AUTH ====================
+  function b64urlToBuf(str) {
+    const pad = '='.repeat((4 - (str.length % 4)) % 4);
+    const b64 = (String(str || '') + pad).replace(/-/g, '+').replace(/_/g, '/');
+    const bin = atob(b64);
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) arr[i] = bin.charCodeAt(i);
+    return arr.buffer;
+  }
+
+  function bufToB64url(buf) {
+    const bytes = new Uint8Array(buf);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+  }
+
+  function supportsPasskey() {
+    return typeof window !== 'undefined' && Boolean(window.PublicKeyCredential && navigator.credentials);
+  }
+
+  function getRememberedFamilyCode() {
+    if (session && session.family && session.family.family_code) return session.family.family_code;
+    if (pickedFamily && pickedFamily.family_code) return pickedFamily.family_code;
+    try { return localStorage.getItem(LS_FAMILY_CODE) || 'VIP-HOME01'; } catch (_) { return 'VIP-HOME01'; }
+  }
+
+  function defaultDeviceLabel() {
+    const ua = navigator.userAgent || '';
+    if (/iPad/i.test(ua)) return 'iPad เครื่องนี้';
+    if (/iPhone/i.test(ua)) return 'iPhone เครื่องนี้';
+    if (/Macintosh/i.test(ua)) return 'Mac เครื่องนี้';
+    if (/Android/i.test(ua)) return 'Android เครื่องนี้';
+    if (/Windows/i.test(ua)) return 'Windows เครื่องนี้';
+    return 'อุปกรณ์นี้ (Face ID / Touch ID)';
+  }
+
+  async function registerDevicePasskey(customName = '') {
+    if (!supportsPasskey()) {
+      throw new Error('เบราว์เซอร์หรือการเชื่อมต่อนี้ไม่รองรับ Passkey (ต้องเปิดผ่าน HTTPS เช่น homelab.tail285279.ts.net ค่ะ)');
+    }
+    const opt = await api('/api/auth/passkey/register/options', { method: 'POST', body: '{}' });
+    const pk = opt.publicKey;
+    const cred = await navigator.credentials.create({
+      publicKey: {
+        ...pk,
+        challenge: b64urlToBuf(pk.challenge),
+        user: { ...pk.user, id: b64urlToBuf(pk.user.id) },
+        excludeCredentials: (pk.excludeCredentials || []).map((c) => ({ ...c, id: b64urlToBuf(c.id) }))
+      }
+    });
+    if (!cred) throw new Error('ยกเลิกการลงทะเบียน Passkey ค่ะ');
+    const transports = typeof cred.response.getTransports === 'function' ? cred.response.getTransports() : [];
+    const res = await api('/api/auth/passkey/register/verify', {
+      method: 'POST',
+      body: JSON.stringify({
+        challengeId: opt.challengeId,
+        deviceName: (customName || '').trim() || defaultDeviceLabel(),
+        response: {
+          clientDataJSON: bufToB64url(cred.response.clientDataJSON),
+          attestationObject: bufToB64url(cred.response.attestationObject),
+          transports
+        }
+      })
+    });
+    return res.passkey;
+  }
+
+  async function loginWithPasskey(familyCode = '') {
+    if (!supportsPasskey()) {
+      throw new Error('เครื่องนี้ไม่รองรับ Passkey หรือไม่ได้เปิดผ่าน HTTPS ค่ะ');
+    }
+    const opt = await api('/api/auth/passkey/login/options', {
+      method: 'POST',
+      body: JSON.stringify({ familyCode })
+    });
+    const pk = opt.publicKey;
+    const assertion = await navigator.credentials.get({
+      publicKey: {
+        ...pk,
+        challenge: b64urlToBuf(pk.challenge),
+        allowCredentials: (pk.allowCredentials || []).map((c) => ({ ...c, id: b64urlToBuf(c.id) }))
+      }
+    });
+    if (!assertion) throw new Error('ยกเลิกการสแกน Passkey ค่ะ');
+    return api('/api/auth/passkey/login/verify', {
+      method: 'POST',
+      body: JSON.stringify({
+        challengeId: opt.challengeId,
+        credentialId: assertion.id,
+        response: {
+          clientDataJSON: bufToB64url(assertion.response.clientDataJSON),
+          authenticatorData: bufToB64url(assertion.response.authenticatorData),
+          signature: bufToB64url(assertion.response.signature),
+          userHandle: assertion.response.userHandle ? bufToB64url(assertion.response.userHandle) : null
+        }
+      })
+    });
+  }
+
+  let activeParentPinKeyListener = null;
+  function clearParentPinKeyListener() {
+    if (activeParentPinKeyListener) {
+      document.removeEventListener('keydown', activeParentPinKeyListener);
+      activeParentPinKeyListener = null;
+    }
+  }
+
+  async function mountParentAuthWidget(containerEl, { onSuccess = () => {}, testMode = false } = {}) {
+    if (!containerEl) return;
+    clearParentPinKeyListener();
+    containerEl.innerHTML = '<div class="muted text-sm" style="text-align:center;padding:18px">⏳ กำลังโหลดวิธีเข้าสู่ระบบ...</div>';
+
+    const famCode = getRememberedFamilyCode();
+    let opts;
+    try {
+      opts = await api(`/api/auth/options?familyCode=${encodeURIComponent(famCode)}`);
+    } catch (_) {
+      opts = {
+        defaultMethod: 'email',
+        methods: {
+          pin: { enabled: false, hasFamily: false },
+          sso: { enabled: false, ready: false },
+          passkey: { enabled: false, registeredCount: 0 },
+          email: { enabled: true }
+        }
+      };
+    }
+
+    const m = opts.methods || {};
+    const tabs = [];
+    if (m.pin && m.pin.enabled && m.pin.hasFamily) tabs.push({ id: 'pin', label: '🔢 PIN', ready: true });
+    if (m.sso && m.sso.enabled) tabs.push({ id: 'sso', label: '⚡ Homelab', ready: Boolean(m.sso.ready) });
+    if (m.passkey && m.passkey.enabled) tabs.push({ id: 'passkey', label: '🪪 Face ID', ready: Boolean(m.passkey.registeredCount > 0 && supportsPasskey() && m.passkey.isHttps) });
+    tabs.push({ id: 'email', label: '✉️ อีเมล', ready: true });
+
+    const preferred = opts.defaultMethod || 'pin';
+    let activeTab = 'email';
+    if (tabs.some((t) => t.id === preferred)) {
+      const prefTab = tabs.find((t) => t.id === preferred);
+      // If preferred is passkey/sso and not ready on this device, fall back to a ready quick method unless testMode
+      if (prefTab.ready || testMode) activeTab = preferred;
+      else {
+        const readyQuick = tabs.find((t) => t.ready && t.id !== 'email');
+        activeTab = readyQuick ? readyQuick.id : 'email';
+      }
+    } else {
+      const readyQuick = tabs.find((t) => t.ready && t.id !== 'email');
+      activeTab = readyQuick ? readyQuick.id : 'email';
+    }
+
+    let pPinBuf = '';
+    let pPinBusy = false;
+
+    const render = () => {
+      clearParentPinKeyListener();
+      const tabsHtml = tabs.length > 1 ? `
+        <div class="pauth-tabs" role="tablist">
+          ${tabs.map((t) => `
+            <button type="button" class="pauth-tab ${activeTab === t.id ? 'active' : ''}" data-pauth-tab="${t.id}" role="tab" aria-selected="${activeTab === t.id}">
+              <span>${t.label}</span>
+              ${t.ready && (t.id === 'sso' || t.id === 'passkey') ? '<span class="pauth-dot" title="พร้อมใช้งาน"></span>' : ''}
+            </button>
+          `).join('')}
+        </div>
+      ` : '';
+
+      let bodyHtml = '';
+      if (activeTab === 'pin') {
+        bodyHtml = `
+          <div class="pauth-pin-wrap">
+            <div class="pauth-fam-pill">🏠 ${esc(m.pin.familyName || m.pin.familyCode)} · <code>${esc(m.pin.familyCode)}</code></div>
+            <div class="muted text-xs mt-xs">กดรหัส PIN ผู้ปกครอง 4 หลักเพื่อเข้าใช้งานทันที</div>
+            <div class="pauth-pin-dots" data-pauth-dots><span></span><span></span><span></span><span></span></div>
+            <div class="pauth-pin-pad" data-pauth-pad>
+              <button type="button" data-pdigit="1">1</button><button type="button" data-pdigit="2">2</button><button type="button" data-pdigit="3">3</button>
+              <button type="button" data-pdigit="4">4</button><button type="button" data-pdigit="5">5</button><button type="button" data-pdigit="6">6</button>
+              <button type="button" data-pdigit="7">7</button><button type="button" data-pdigit="8">8</button><button type="button" data-pdigit="9">9</button>
+              <button type="button" data-paction="clear">ล้าง</button><button type="button" data-pdigit="0">0</button><button type="button" data-paction="back">⌫</button>
+            </div>
+            <div class="info-msg mt-xs" data-pauth-status></div>
+            <div class="err-msg mt-xs" data-pauth-err></div>
+          </div>
+        `;
+      } else if (activeTab === 'sso') {
+        if (m.sso && m.sso.ready) {
+          bodyHtml = `
+            <div class="pauth-action-card sso-ready">
+              <div class="pauth-action-ico">⚡</div>
+              <b>พบการล็อกอิน Homelab Admin (${esc(m.sso.user || 'admin')})</b>
+              <p class="muted text-xs mt-xs">แตะปุ่มด้านล่างเพื่อเข้าหน้าผู้ปกครอง/แอดมินทันที ไม่ต้องกรอกรหัสผ่านซ้ำค่ะ</p>
+              <button type="button" class="btn btn-mint btn-lg mt-sm" style="width:100%" data-pauth-sso-go>⚡ เข้าทันที (บัญชี Homelab)</button>
+              <div class="err-msg mt-xs" data-pauth-err></div>
+            </div>
+          `;
+        } else {
+          const why = m.sso && m.sso.reason === 'not_admin_role'
+            ? 'เครื่องนี้ล็อกอิน Homelab เป็นบัญชีคนในบ้าน (Family) ไม่ใช่สิทธิ์ Admin ค่ะ'
+            : 'ยังไม่พบการล็อกอินบัญชี Admin ของ Homelab Dashboard บนเบราว์เซอร์นี้ค่ะ';
+          bodyHtml = `
+            <div class="pauth-action-card">
+              <div class="pauth-action-ico">🔐</div>
+              <b>ยังไม่พร้อมเข้าด้วย Homelab SSO</b>
+              <p class="muted text-xs mt-xs">${esc(why)}</p>
+              <div class="row gap-xs mt-sm" style="justify-content:center;flex-wrap:wrap">
+                <a href="/login?rd=%2Fbrightspeak%2F" class="btn btn-secondary btn-sm">🔑 ล็อกอิน Homelab</a>
+                ${m.pin && m.pin.enabled && m.pin.hasFamily ? '<button type="button" class="btn btn-primary btn-sm" data-pauth-jump="pin">🔢 ใช้ PIN 4 หลักแทน</button>' : '<button type="button" class="btn btn-primary btn-sm" data-pauth-jump="email">✉️ ใช้อีเมลแทน</button>'}
+              </div>
+            </div>
+          `;
+        }
+      } else if (activeTab === 'passkey') {
+        const canScan = supportsPasskey() && m.passkey && m.passkey.isHttps && m.passkey.registeredCount > 0;
+        if (canScan) {
+          bodyHtml = `
+            <div class="pauth-action-card">
+              <div class="pauth-action-ico">🪪</div>
+              <b>เข้าใช้งานด้วย Face ID / Touch ID</b>
+              <p class="muted text-xs mt-xs">พร้อมใช้งาน (${m.passkey.registeredCount} อุปกรณ์ในระบบ) — สแกนหน้าหรือลายนิ้วมือได้เลยค่ะ</p>
+              <button type="button" class="btn btn-primary btn-lg mt-sm" style="width:100%" data-pauth-passkey-go>🪪 สแกน Face ID / Touch ID</button>
+              <div class="info-msg mt-xs" data-pauth-status></div>
+              <div class="err-msg mt-xs" data-pauth-err></div>
+            </div>
+          `;
+        } else {
+          const reasonMsg = !supportsPasskey() || !(m.passkey && m.passkey.isHttps)
+            ? 'Passkey ต้องเปิดผ่าน HTTPS (เช่น https://homelab.tail285279.ts.net/brightspeak/) และใช้เบราว์เซอร์ที่รองรับค่ะ'
+            : 'ยังไม่ได้ลงทะเบียน Face ID / Touch ID ในระบบ — เข้าด้วย PIN หรืออีเมลก่อน แล้วกดปุ่ม "🔐 PIN / Face ID" ในหน้าผู้ปกครองเพื่อลงทะเบียนเครื่องนี้ค่ะ';
+          bodyHtml = `
+            <div class="pauth-action-card">
+              <div class="pauth-action-ico">🪪</div>
+              <b>ยังไม่ได้ตั้งค่า Face ID / Touch ID</b>
+              <p class="muted text-xs mt-xs">${esc(reasonMsg)}</p>
+              <div class="row gap-xs mt-sm" style="justify-content:center;flex-wrap:wrap">
+                ${m.pin && m.pin.enabled && m.pin.hasFamily ? '<button type="button" class="btn btn-primary btn-sm" data-pauth-jump="pin">🔢 เข้าด้วย PIN 4 หลัก</button>' : ''}
+                <button type="button" class="btn btn-secondary btn-sm" data-pauth-jump="email">✉️ เข้าด้วยอีเมล</button>
+              </div>
+            </div>
+          `;
+        }
+      } else {
+        bodyHtml = `
+          <form class="stack gap-sm" data-pauth-email-form autocomplete="on">
+            <label class="lbl">อีเมลผู้ปกครอง
+              <input name="email" type="email" placeholder="parent@example.com" autocomplete="username" required class="inp inp-lg" />
+            </label>
+            <label class="lbl">รหัสผ่าน / PIN
+              <input name="password" type="password" placeholder="••••" autocomplete="current-password" required class="inp inp-lg" />
+            </label>
+            <button type="submit" class="btn btn-primary btn-lg mt-xs">เข้าหน้าผู้ปกครอง</button>
+            <div class="err-msg" data-pauth-err></div>
+          </form>
+        `;
+      }
+
+      // Quick shortcut strip when SSO is ready and user is currently viewing PIN/Email
+      const quickStrip = (m.sso && m.sso.enabled && m.sso.ready && activeTab !== 'sso')
+        ? `<div class="pauth-sso-quick-strip"><button type="button" class="btn btn-mint btn-sm" data-pauth-sso-go>⚡ เข้าทันทีด้วยบัญชี Homelab (${esc(m.sso.user || 'admin')})</button></div>`
+        : '';
+
+      containerEl.innerHTML = `${tabsHtml}${bodyHtml}${quickStrip}`;
+
+      containerEl.querySelectorAll('[data-pauth-tab], [data-pauth-jump]').forEach((b) => {
+        b.onclick = () => {
+          activeTab = b.dataset.pauthTab || b.dataset.pauthJump;
+          pPinBuf = '';
+          pPinBusy = false;
+          render();
+        };
+      });
+
+      const errEl = containerEl.querySelector('[data-pauth-err]');
+      const stEl = containerEl.querySelector('[data-pauth-status]');
+
+      // Bind PIN keypad
+      const pad = containerEl.querySelector('[data-pauth-pad]');
+      if (pad) {
+        const drawDots = () => {
+          containerEl.querySelectorAll('[data-pauth-dots] span').forEach((sp, i) => sp.classList.toggle('filled', i < pPinBuf.length));
+        };
+        const submitParentPin = async (pinStr) => {
+          pPinBusy = true;
+          if (stEl) stEl.textContent = '⏳ กำลังตรวจสอบ PIN ผู้ปกครอง...';
+          if (errEl) errEl.textContent = '';
+          try {
+            await api('/api/auth/parent-pin', {
+              method: 'POST',
+              body: JSON.stringify({ familyCode: m.pin.familyCode, pin: pinStr })
+            });
+            clearParentPinKeyListener();
+            toast('🔓 เข้าสู่ระบบผู้ปกครองด้วย PIN เรียบร้อยค่ะ');
+            await onSuccess('pin');
+          } catch (err) {
+            if (stEl) stEl.textContent = '';
+            if (errEl) errEl.textContent = err.message;
+            pPinBuf = '';
+            drawDots();
+          } finally {
+            pPinBusy = false;
+          }
+        };
+        const onKey = (digit, action) => {
+          if (pPinBusy) return;
+          if (errEl) errEl.textContent = '';
+          if (action === 'clear') pPinBuf = '';
+          else if (action === 'back') pPinBuf = pPinBuf.slice(0, -1);
+          else if (digit && pPinBuf.length < 4) pPinBuf += digit;
+          drawDots();
+          if (pPinBuf.length === 4) submitParentPin(pPinBuf);
+        };
+        let lastTouch = 0;
+        pad.addEventListener('touchend', (e) => {
+          const btn = e.target.closest('button');
+          if (!btn) return;
+          e.preventDefault();
+          lastTouch = Date.now();
+          onKey(btn.dataset.pdigit, btn.dataset.paction);
+        }, { passive: false });
+        pad.addEventListener('click', (e) => {
+          if (Date.now() - lastTouch < 500) return;
+          const btn = e.target.closest('button');
+          if (btn) onKey(btn.dataset.pdigit, btn.dataset.paction);
+        });
+        activeParentPinKeyListener = (e) => {
+          if (!document.body.contains(pad)) { clearParentPinKeyListener(); return; }
+          if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+          if (/^\d$/.test(e.key)) { e.preventDefault(); onKey(e.key, null); }
+          else if (e.key === 'Backspace') { e.preventDefault(); onKey(null, 'back'); }
+        };
+        document.addEventListener('keydown', activeParentPinKeyListener);
+      }
+
+      // Bind Homelab SSO buttons
+      containerEl.querySelectorAll('[data-pauth-sso-go]').forEach((btn) => {
+        btn.onclick = async () => {
+          btn.disabled = true;
+          if (errEl) errEl.textContent = '';
+          try {
+            await api('/api/auth/homelab-sso', { method: 'POST', body: '{}' });
+            clearParentPinKeyListener();
+            toast('⚡ เข้าสู่ระบบด้วยบัญชี Homelab เรียบร้อยค่ะ');
+            await onSuccess('sso');
+          } catch (err) {
+            if (errEl) errEl.textContent = err.message;
+            else toast(`❌ ${err.message}`);
+            btn.disabled = false;
+          }
+        };
+      });
+
+      // Bind Passkey button
+      const pkBtn = containerEl.querySelector('[data-pauth-passkey-go]');
+      if (pkBtn) {
+        pkBtn.onclick = async () => {
+          pkBtn.disabled = true;
+          if (errEl) errEl.textContent = '';
+          if (stEl) stEl.textContent = '🪪 กรุณาสแกน Face ID / Touch ID...';
+          try {
+            await loginWithPasskey(m.pin && m.pin.hasFamily ? m.pin.familyCode : '');
+            clearParentPinKeyListener();
+            toast('🪪 ยืนยันตัวตนด้วย Passkey เรียบร้อยค่ะ');
+            await onSuccess('passkey');
+          } catch (err) {
+            if (stEl) stEl.textContent = '';
+            if (errEl) errEl.textContent = err.name === 'NotAllowedError' ? 'ยกเลิกการสแกน Face ID / Touch ID ค่ะ' : err.message;
+            pkBtn.disabled = false;
+          }
+        };
+      }
+
+      // Bind Email form
+      const emailForm = containerEl.querySelector('[data-pauth-email-form]');
+      if (emailForm) {
+        emailForm.onsubmit = async (e) => {
+          e.preventDefault();
+          if (errEl) errEl.textContent = '';
+          const email = emailForm.querySelector('input[name="email"]').value.trim();
+          const password = emailForm.querySelector('input[name="password"]').value;
+          try {
+            await api('/api/auth/login', {
+              method: 'POST',
+              body: JSON.stringify({ email, password })
+            });
+            clearParentPinKeyListener();
+            await onSuccess('email');
+          } catch (err) {
+            if (errEl) errEl.textContent = err.message;
+          }
+        };
+      }
+    };
+
+    render();
   }
 
   async function loadFamilyByCode(code, { silent = false } = {}) {
@@ -446,48 +847,6 @@ window.BrightSpeakApp = (function () {
       if (btn) handlePinInput(btn);
     });
 
-    // Gate Parent Login
-    document.getElementById('form-parent-login').onsubmit = async (e) => {
-      e.preventDefault();
-      document.getElementById('login-error').textContent = '';
-      try {
-        await api('/api/auth/login', {
-          method: 'POST',
-          body: JSON.stringify({
-            email: document.getElementById('login-email').value.trim(),
-            password: document.getElementById('login-password').value
-          })
-        });
-        await bootSession();
-      } catch (err) {
-        document.getElementById('login-error').textContent = err.message;
-      }
-    };
-
-    // Quick Parent Login Modal (from Student Screen!)
-    const modalParentForm = document.getElementById('form-modal-parent-login');
-    if (modalParentForm) {
-      modalParentForm.onsubmit = async (e) => {
-        e.preventDefault();
-        const errEl = document.getElementById('modal-login-error');
-        if (errEl) errEl.textContent = '';
-        try {
-          await api('/api/auth/login', {
-            method: 'POST',
-            body: JSON.stringify({
-              email: document.getElementById('modal-login-email').value.trim(),
-              password: document.getElementById('modal-login-password').value
-            })
-          });
-          document.getElementById('modal-login-password').value = '';
-          closeModal('modal-parent-login');
-          await bootSession();
-        } catch (err) {
-          if (errEl) errEl.textContent = err.message;
-        }
-      };
-    }
-
     // Register Relative Parent
     document.getElementById('form-register-parent').onsubmit = async (e) => {
       e.preventDefault();
@@ -516,14 +875,114 @@ window.BrightSpeakApp = (function () {
     dots.forEach((d, i) => d.classList.toggle('filled', i < pinBuffer.length));
   }
 
-  function openParentQuickLogin() {
-    const errEl = document.getElementById('modal-login-error');
-    if (errEl) errEl.textContent = '';
-    const pwEl = document.getElementById('modal-login-password');
-    if (pwEl) pwEl.value = '';
+  function openParentQuickLogin({ testMode = false } = {}) {
+    const titleEl = document.getElementById('plogin-title');
+    const subEl = document.getElementById('plogin-sub');
+    if (titleEl) titleEl.textContent = testMode ? '🧪 ทดสอบวิธีเข้าสู่ระบบผู้ปกครอง' : '🔒 เข้าโหมดผู้ปกครอง';
+    if (subEl) subEl.textContent = testMode
+      ? 'ลองสลับแท็บและทดสอบวิธีที่เปิดใช้งานไว้ได้เลยค่ะ (กดบันทึกการตั้งค่าก่อนเพื่อให้ผลล่าสุด)'
+      : 'สำหรับคุณพ่อคุณแม่จัดการวิชาและเวลาเรียน';
     openModal('modal-parent-login');
-    const emEl = document.getElementById('modal-login-email');
-    if (emEl) setTimeout(() => emEl.focus(), 60);
+    mountParentAuthWidget(document.getElementById('modal-parent-auth-root'), {
+      testMode,
+      onSuccess: async () => {
+        closeModal('modal-parent-login');
+        await bootSession();
+      }
+    });
+  }
+
+  async function openMyAuthModal() {
+    openModal('modal-my-auth');
+    const body = document.getElementById('myauth-body');
+    body.innerHTML = '<div class="muted text-sm" style="text-align:center;padding:24px">⏳ กำลังโหลดข้อมูล...</div>';
+    try {
+      const pkRes = await api('/api/auth/passkey/list');
+      const passkeys = pkRes.passkeys || [];
+      const hasCustomPin = Boolean(session && session.user && session.user.hasCustomPin);
+      const canPk = supportsPasskey();
+      body.innerHTML = `
+        <div class="stack gap-md">
+          <div class="enroll-sched-box">
+            <div class="row between center gap-xs">
+              <b>🔢 PIN ผู้ปกครอง 4 หลักของฉัน</b>
+              <span class="status-chip completed">${hasCustomPin ? 'ตั้ง PIN แยกไว้แล้ว' : 'ใช้รหัส 4 หลักเดิม'}</span>
+            </div>
+            <p class="muted text-xs mt-xs">ใช้กดเข้าหน้าผู้ปกครองแบบไวบน iPad (ไม่ต้องพิมพ์อีเมล)</p>
+            <div class="row gap-xs mt-sm">
+              <input id="myauth-pin-input" type="password" inputmode="numeric" maxlength="4" pattern="\\d{4}" placeholder="ใส่เลข 4 หลักใหม่ เช่น 2569" autocomplete="off" class="inp flex-1" />
+              <button type="button" id="btn-myauth-save-pin" class="btn btn-gold btn-sm">💾 บันทึก PIN</button>
+            </div>
+          </div>
+
+          <div class="enroll-sched-box">
+            <div class="row between center gap-xs">
+              <b>🪪 Face ID / Touch ID (Passkey)</b>
+              <span class="status-chip">${passkeys.length} เครื่อง</span>
+            </div>
+            <p class="muted text-xs mt-xs">${canPk
+              ? 'ลงทะเบียนเครื่องนี้ไว้สแกนหน้า/ลายนิ้วมือเข้าหน้าผู้ปกครองได้ใน 1 แตะค่ะ'
+              : 'เบราว์เซอร์นี้หรือการเชื่อมต่อแบบ HTTP ไม่รองรับ Passkey (ต้องเปิดผ่าน HTTPS ค่ะ)'}</p>
+            ${canPk ? `
+              <div class="row gap-xs mt-sm">
+                <input id="myauth-pk-name" type="text" placeholder="ชื่อเครื่อง เช่น ${esc(defaultDeviceLabel())}" class="inp flex-1" />
+                <button type="button" id="btn-myauth-add-pk" class="btn btn-primary btn-sm">➕ ลงทะเบียนเครื่องนี้</button>
+              </div>
+            ` : ''}
+            <div class="stack gap-xs mt-sm" id="myauth-pk-list">
+              ${passkeys.length ? passkeys.map((pk) => `
+                <div class="auth-passkey-row">
+                  <div>
+                    <b>🪪 ${esc(pk.deviceName)}</b>
+                    <div class="muted text-xs">เพิ่มเมื่อ ${esc(fmtDateShortThai(pk.createdAt.slice(0, 10)))}${pk.lastUsedAt ? ` · ใช้ล่าสุด ${esc(fmtBkkTime(pk.lastUsedAt))}` : ''}</div>
+                  </div>
+                  <button type="button" class="btn btn-ghost btn-xs" data-myauth-del-pk="${pk.id}">🗑️</button>
+                </div>
+              `).join('') : '<div class="muted text-xs">ยังไม่มีอุปกรณ์ที่ลงทะเบียน Passkey</div>'}
+            </div>
+          </div>
+        </div>
+      `;
+
+      const savePinBtn = document.getElementById('btn-myauth-save-pin');
+      if (savePinBtn) {
+        savePinBtn.onclick = async () => {
+          const pinVal = (document.getElementById('myauth-pin-input').value || '').trim();
+          if (!/^\d{4}$/.test(pinVal)) return toast('❌ กรุณาใส่ตัวเลข 4 หลักค่ะ');
+          try {
+            await api('/api/auth/parent-pin/set', { method: 'POST', body: JSON.stringify({ pin: pinVal }) });
+            if (session && session.user) session.user.hasCustomPin = true;
+            toast('✅ บันทึก PIN ผู้ปกครอง 4 หลักเรียบร้อยค่ะ!');
+            openMyAuthModal();
+          } catch (err) { toast(`❌ ${err.message}`); }
+        };
+      }
+      const addPkBtn = document.getElementById('btn-myauth-add-pk');
+      if (addPkBtn) {
+        addPkBtn.onclick = async () => {
+          addPkBtn.disabled = true;
+          try {
+            const devName = document.getElementById('myauth-pk-name').value.trim();
+            await registerDevicePasskey(devName);
+            toast('✅ ลงทะเบียน Face ID / Touch ID เรียบร้อยค่ะ!');
+            openMyAuthModal();
+          } catch (err) {
+            toast(`❌ ${err.name === 'NotAllowedError' ? 'ยกเลิกการลงทะเบียน Passkey ค่ะ' : err.message}`);
+            addPkBtn.disabled = false;
+          }
+        };
+      }
+      body.querySelectorAll('[data-myauth-del-pk]').forEach((b) => {
+        b.onclick = async () => {
+          if (!confirm('ลบ Passkey ของอุปกรณ์นี้ใช่ไหมคะ?')) return;
+          await api(`/api/auth/passkey/${b.dataset.myauthDelPk}`, { method: 'DELETE' });
+          toast('ลบ Passkey แล้วค่ะ');
+          openMyAuthModal();
+        };
+      });
+    } catch (err) {
+      body.innerHTML = `<div class="err-msg">${esc(err.message)}</div>`;
+    }
   }
 
   // ==================== SUPER-SIMPLE 2-STEP TIME PICKER & RESCHEDULE SHEET ====================
@@ -1522,6 +1981,71 @@ window.BrightSpeakApp = (function () {
       });
     }
 
+    // 0. PARENT QUICK PREVIEW BAR (1-tap return to Parent Portal & instant sibling switcher!)
+    const prevBar = document.getElementById('parent-preview-bar');
+    const prevInfo = session && session.parentPreview && session.parentPreview.active ? session.parentPreview : null;
+    if (prevBar) {
+      if (prevInfo) {
+        const siblings = prevInfo.students || [];
+        prevBar.innerHTML = `
+          <div class="parent-preview-inner">
+            <div class="row center gap-sm" style="flex-wrap:wrap">
+              <span class="parent-preview-label">👁️ โหมดดูหน้าลูก (${esc(prevInfo.displayName || 'ผู้ปกครอง')})</span>
+              ${siblings.length > 1 ? `
+                <div class="preview-kid-pills">
+                  ${siblings.map((k) => `<button type="button" class="preview-kid-pill ${k.id === stu.id ? 'active' : ''}" data-prev-switch="${k.id}">${esc(k.avatarEmoji || '🧒')} ${esc(k.nickname)}</button>`).join('')}
+                </div>
+              ` : ''}
+            </div>
+            <div class="row center gap-xs">
+              <button type="button" id="btn-exit-parent-preview" class="btn-preview-return">↩ กลับหน้าผู้ปกครอง</button>
+              <button type="button" id="btn-preview-handoff-kid" class="btn-preview-handoff" title="ออกจากโหมดผู้ปกครองแล้วส่งหน้าเลือกน้องให้ลูกเล่น">🔒 ส่งให้ลูกจริง</button>
+            </div>
+          </div>
+        `;
+        prevBar.classList.remove('hidden');
+        const retBtn = document.getElementById('btn-exit-parent-preview');
+        if (retBtn) {
+          retBtn.onclick = async () => {
+            retBtn.disabled = true;
+            try {
+              await api('/api/auth/exit-preview', { method: 'POST', body: '{}' });
+              await bootSession();
+            } catch (err) {
+              toast(`❌ ${err.message}`);
+              retBtn.disabled = false;
+            }
+          };
+        }
+        const handoffBtn = document.getElementById('btn-preview-handoff-kid');
+        if (handoffBtn) {
+          handoffBtn.onclick = async () => {
+            await api('/api/auth/logout', { method: 'POST' });
+            await bootSession();
+          };
+        }
+        prevBar.querySelectorAll('[data-prev-switch]').forEach((b) => {
+          b.onclick = async () => {
+            if (b.dataset.prevSwitch === stu.id) return;
+            b.disabled = true;
+            try {
+              await api('/api/auth/preview-student', {
+                method: 'POST',
+                body: JSON.stringify({ studentId: b.dataset.prevSwitch })
+              });
+              await bootSession();
+            } catch (err) {
+              toast(`❌ ${err.message}`);
+              b.disabled = false;
+            }
+          };
+        });
+      } else {
+        prevBar.innerHTML = '';
+        prevBar.classList.add('hidden');
+      }
+    }
+
     // 3. TOP BAR & BOTTOM DOCK ACTIONS
     const openShop = () => openStarShopModal(stu.id, () => loadStudentLobby());
     const openReview = () => openReviewDeckModal(stu.id);
@@ -1533,7 +2057,18 @@ window.BrightSpeakApp = (function () {
     document.getElementById('btn-open-shop').onclick = openShop;
     document.getElementById('btn-open-review').onclick = openReview;
     document.getElementById('btn-open-my-schedule').onclick = openMySched;
-    document.getElementById('btn-stu-parent-mode').onclick = () => openParentQuickLogin();
+    const stuParentBtn = document.getElementById('btn-stu-parent-mode');
+    if (stuParentBtn) {
+      stuParentBtn.textContent = prevInfo ? '↩ กลับผู้ปกครอง' : '🔒 ผู้ปกครอง';
+      stuParentBtn.onclick = async () => {
+        if (prevInfo) {
+          await api('/api/auth/exit-preview', { method: 'POST', body: '{}' });
+          await bootSession();
+          return;
+        }
+        openParentQuickLogin();
+      };
+    }
     document.getElementById('btn-stu-logout').onclick = async () => {
       await api('/api/auth/logout', { method: 'POST' });
       await bootSession();
@@ -2074,6 +2609,7 @@ window.BrightSpeakApp = (function () {
     document.querySelectorAll('.pnav-btn').forEach((btn) => {
       btn.onclick = () => switchPortalTab(btn.dataset.tab);
     });
+    switchPortalTab('kids');
     const topCostPill = document.getElementById('portal-month-cost-pill');
     if (topCostPill) topCostPill.onclick = () => switchPortalTab('costs');
 
@@ -2087,6 +2623,9 @@ window.BrightSpeakApp = (function () {
       await api('/api/auth/logout', { method: 'POST' });
       await bootSession();
     };
+
+    const authSetupBtn = document.getElementById('btn-portal-auth-setup');
+    if (authSetupBtn) authSetupBtn.onclick = () => openMyAuthModal();
 
     document.getElementById('btn-portal-logout').onclick = async () => {
       await api('/api/auth/logout', { method: 'POST' });
@@ -2346,10 +2885,11 @@ window.BrightSpeakApp = (function () {
           </div>
         `;
 
+        const canPreview = !(session && session.settings && session.settings.parentQuickChildPreviewEnabled === false);
         const card = document.createElement('div');
         card.className = 'card pkid-card';
         card.innerHTML = `
-          <div class="row between center gap-sm">
+          <div class="row between center gap-sm" style="flex-wrap:wrap">
             <div class="row center gap-sm" style="min-width:0">
               <div class="portal-stu-sprite">${spriteImgHtml(s.avatarSpriteUrl, s.avatarEmoji, 'portal-sprite-img', s.nickname)}</div>
               <div style="min-width:0">
@@ -2357,12 +2897,31 @@ window.BrightSpeakApp = (function () {
                 <div class="muted text-xs">⭐ ${s.totalStars} ดาว${q ? ` · เดือนนี้ ${q.completed}/${q.target} คาบ` : ''}</div>
               </div>
             </div>
-            <button type="button" class="btn btn-ghost btn-sm" data-p-detail="${s.id}">⚙️ ตั้งค่า / รายงาน</button>
+            <div class="row center gap-xs" style="flex-wrap:wrap">
+              ${canPreview ? `<button type="button" class="btn btn-secondary btn-sm" data-p-preview="${s.id}" title="สลับไปดูหน้าของน้องและกลับหน้าผู้ปกครองได้ใน 1 แตะ">👁️ ดูหน้าลูก</button>` : ''}
+              <button type="button" class="btn btn-ghost btn-sm" data-p-detail="${s.id}">⚙️ ตั้งค่า / รายงาน</button>
+            </div>
           </div>
           <div class="pkid-subj-grid mt-sm">${subjTilesHtml}</div>
           <div class="mt-sm">${nextBarHtml}</div>
         `;
         sList.appendChild(card);
+      });
+
+      sList.querySelectorAll('[data-p-preview]').forEach((b) => {
+        b.onclick = async () => {
+          b.disabled = true;
+          try {
+            await api('/api/auth/preview-student', {
+              method: 'POST',
+              body: JSON.stringify({ studentId: b.dataset.pPreview })
+            });
+            await bootSession();
+          } catch (err) {
+            toast(`❌ ${err.message}`);
+            b.disabled = false;
+          }
+        };
       });
 
       sList.querySelectorAll('[data-p-detail]').forEach((b) => {
@@ -2630,6 +3189,89 @@ window.BrightSpeakApp = (function () {
   async function loadAdminTab() {
     const data = await api('/api/admin/overview');
     const s = data.settings;
+    // Parent Auth Control Center (3 Methods + Quick Preview)
+    const authDefEl = document.getElementById('adm-auth-default');
+    if (authDefEl) authDefEl.value = s.parentAuthDefaultMethod || 'pin';
+    const authPinEl = document.getElementById('adm-auth-pin');
+    if (authPinEl) authPinEl.checked = s.parentAuthPinEnabled !== false;
+    const authSsoEl = document.getElementById('adm-auth-sso');
+    if (authSsoEl) authSsoEl.checked = s.parentAuthSsoEnabled !== false;
+    const authPkEl = document.getElementById('adm-auth-passkey');
+    if (authPkEl) authPkEl.checked = s.parentAuthPasskeyEnabled !== false;
+    const authPrevEl = document.getElementById('adm-auth-preview');
+    if (authPrevEl) authPrevEl.checked = s.parentQuickChildPreviewEnabled !== false;
+
+    const diag = data.authDiagnostics || {};
+    const pinBadge = document.getElementById('adm-pin-badge');
+    if (pinBadge) pinBadge.textContent = diag.hasCustomPin ? 'ตั้ง PIN แยกแล้ว' : 'ใช้รหัส 4 หลักเดิม';
+    const ssoBadge = document.getElementById('adm-sso-badge');
+    if (ssoBadge) {
+      const ssoOk = Boolean(diag.homelabSso && diag.homelabSso.available);
+      ssoBadge.className = `status-chip ${ssoOk ? 'completed' : ''}`;
+      ssoBadge.textContent = ssoOk ? `🟢 พร้อม (${diag.homelabSso.user})` : '⚪ ยังไม่ล็อกอิน Lab Admin';
+    }
+    const passkeys = data.passkeys || [];
+    const pkBadge = document.getElementById('adm-passkey-badge');
+    if (pkBadge) {
+      pkBadge.className = `status-chip ${passkeys.length ? 'completed' : ''}`;
+      pkBadge.textContent = passkeys.length ? `✅ ${passkeys.length} เครื่อง` : 'ยังไม่ได้ลงทะเบียน';
+    }
+    const pkList = document.getElementById('adm-passkey-list');
+    if (pkList) {
+      pkList.innerHTML = passkeys.length ? passkeys.map((pk) => `
+        <div class="auth-passkey-row">
+          <div style="min-width:0">
+            <b>🪪 ${esc(pk.deviceName)}</b>
+            <div class="muted text-xs">${esc(pk.ownerName)}${pk.lastUsedAt ? ` · ใช้ล่าสุด ${esc(fmtBkkTime(pk.lastUsedAt))}` : ''}</div>
+          </div>
+          <button type="button" class="btn btn-ghost btn-xs" data-adm-del-pk="${pk.id}">🗑️</button>
+        </div>
+      `).join('') : '<div class="muted text-xs">ยังไม่มีอุปกรณ์ที่ลงทะเบียน Passkey</div>';
+      pkList.querySelectorAll('[data-adm-del-pk]').forEach((b) => {
+        b.onclick = async () => {
+          if (!confirm('ลบ Passkey ของอุปกรณ์นี้ใช่ไหมคะ?')) return;
+          await api(`/api/auth/passkey/${b.dataset.admDelPk}`, { method: 'DELETE' });
+          toast('ลบ Passkey เรียบร้อยค่ะ');
+          loadAdminTab();
+        };
+      });
+    }
+    const savePinBtn = document.getElementById('btn-adm-save-pin');
+    if (savePinBtn) {
+      savePinBtn.onclick = async () => {
+        const inp = document.getElementById('adm-my-pin-input');
+        const val = (inp ? inp.value : '').trim();
+        if (!/^\d{4}$/.test(val)) return toast('❌ กรุณาใส่ตัวเลข 4 หลักค่ะ (เช่น 2569)');
+        try {
+          await api('/api/auth/parent-pin/set', { method: 'POST', body: JSON.stringify({ pin: val }) });
+          if (inp) inp.value = '';
+          toast('✅ บันทึก PIN ผู้ปกครอง 4 หลักใหม่เรียบร้อยค่ะ!');
+          loadAdminTab();
+        } catch (err) { toast(`❌ ${err.message}`); }
+      };
+    }
+    const addPkBtn = document.getElementById('btn-adm-add-passkey');
+    if (addPkBtn) {
+      addPkBtn.onclick = async () => {
+        addPkBtn.disabled = true;
+        try {
+          const inp = document.getElementById('adm-passkey-device');
+          await registerDevicePasskey(inp ? inp.value.trim() : '');
+          if (inp) inp.value = '';
+          toast('✅ ลงทะเบียน Face ID / Touch ID เครื่องนี้เรียบร้อยค่ะ!');
+          loadAdminTab();
+        } catch (err) {
+          toast(`❌ ${err.name === 'NotAllowedError' ? 'ยกเลิกการลงทะเบียน Passkey ค่ะ' : err.message}`);
+        } finally {
+          addPkBtn.disabled = false;
+        }
+      };
+    }
+    const testAuthBtn = document.getElementById('btn-adm-test-auth-modal');
+    if (testAuthBtn) {
+      testAuthBtn.onclick = () => openParentQuickLogin({ testMode: true });
+    }
+
     document.getElementById('adm-engine-mode').value = s.engineMode;
     document.getElementById('adm-tts-provider').value = s.ttsProvider;
     document.getElementById('adm-avatar-provider').value = s.avatarProvider;
@@ -2799,16 +3441,23 @@ window.BrightSpeakApp = (function () {
         autoLevelUp: document.getElementById('adm-auto-level-up').checked,
         studentScheduleMode: sMode,
         allowStudentBooking: sMode !== 'parent_only',
-        autoFallbackOnBudget: document.getElementById('adm-auto-fallback').checked
+        autoFallbackOnBudget: document.getElementById('adm-auto-fallback').checked,
+        parentAuthDefaultMethod: document.getElementById('adm-auth-default') ? document.getElementById('adm-auth-default').value : 'pin',
+        parentAuthPinEnabled: document.getElementById('adm-auth-pin') ? document.getElementById('adm-auth-pin').checked : true,
+        parentAuthSsoEnabled: document.getElementById('adm-auth-sso') ? document.getElementById('adm-auth-sso').checked : true,
+        parentAuthPasskeyEnabled: document.getElementById('adm-auth-passkey') ? document.getElementById('adm-auth-passkey').checked : true,
+        parentQuickChildPreviewEnabled: document.getElementById('adm-auth-preview') ? document.getElementById('adm-auth-preview').checked : true
       };
       const sk = document.getElementById('adm-simli-key').value.trim();
       const gk = document.getElementById('adm-gemini-key').value.trim();
       if (sk) patch.simliApiKey = sk;
       if (gk) patch.geminiApiKeyOverride = gk;
-      await api('/api/admin/settings', { method: 'PATCH', body: JSON.stringify(patch) });
+      const saved = await api('/api/admin/settings', { method: 'PATCH', body: JSON.stringify(patch) });
+      if (session && saved && saved.settings) session.settings = saved.settings;
       document.getElementById('adm-simli-key').value = '';
       document.getElementById('adm-gemini-key').value = '';
       toast('💾 บันทึกการตั้งค่าระบบเรียบร้อย!');
+      await refreshPortalData();
       loadAdminTab();
     };
 
@@ -2887,13 +3536,15 @@ window.BrightSpeakApp = (function () {
 
   // ==================== BOOT & GATE RESET ====================
   function resetGateState() {
+    clearParentPinKeyListener();
     pickedStudent = null;
     pinBuffer = '';
     pinSubmitting = false;
     drawPinDots();
     showGatePanel('student');
-    ['login-password', 'modal-login-password'].forEach((id) => { const el = document.getElementById(id); if (el) el.value = ''; });
-    ['login-error', 'modal-login-error', 'pin-error'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = ''; });
+    ['pin-error'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = ''; });
+    const prevBar = document.getElementById('parent-preview-bar');
+    if (prevBar) { prevBar.innerHTML = ''; prevBar.classList.add('hidden'); }
     ['portal-calendar-root', 'portal-students-list', 'portal-upcoming-list', 'portal-past-list', 'stu-courses-grid', 'next-class-content'].forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.innerHTML = '';

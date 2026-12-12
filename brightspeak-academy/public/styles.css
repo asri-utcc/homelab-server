@@ -1257,3 +1257,139 @@ h1, h2, h3, h4, p { margin: 0; }
   .kid-dock-tile { padding: 12px 6px; }
   .portal-nav { padding: 10px 12px 2px; }
 }
+
+
+/* ==================== MULTI-METHOD PARENT AUTH & PREVIEW MODE (v22) ==================== */
+.parent-preview-bar {
+  position: sticky; top: 0; z-index: 45;
+  background: linear-gradient(90deg, #1e1b4b, #312e81);
+  color: #fff;
+  padding: 8px 16px;
+  border-bottom: 2px solid #f59e0b;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.22);
+}
+.parent-preview-inner {
+  max-width: 960px; margin: 0 auto;
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; flex-wrap: wrap;
+}
+.parent-preview-label {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 0.85rem; font-weight: 700; color: #fde68a;
+}
+.preview-kid-pills { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.preview-kid-pill {
+  border: 1.5px solid rgba(255,255,255,0.28);
+  background: rgba(255,255,255,0.12);
+  color: #fff; font-family: inherit; font-weight: 700; font-size: 0.8rem;
+  padding: 4px 10px; border-radius: 999px; cursor: pointer; transition: .12s;
+}
+.preview-kid-pill:hover { background: rgba(255,255,255,0.24); }
+.preview-kid-pill.active { background: #fbbf24; color: #1e1b4b; border-color: #fbbf24; }
+.btn-preview-return {
+  background: #fbbf24; color: #1e1b4b; border: none;
+  font-family: inherit; font-weight: 800; font-size: 0.84rem;
+  padding: 6px 14px; border-radius: 999px; cursor: pointer;
+  box-shadow: 0 3px 10px rgba(251, 191, 36, 0.35);
+}
+.btn-preview-return:hover { background: #fcd34d; }
+.btn-preview-handoff {
+  background: transparent; color: rgba(255,255,255,0.85);
+  border: 1px solid rgba(255,255,255,0.32);
+  font-family: inherit; font-weight: 600; font-size: 0.78rem;
+  padding: 5px 10px; border-radius: 999px; cursor: pointer;
+}
+.btn-preview-handoff:hover { background: rgba(255,255,255,0.14); color: #fff; }
+
+/* Multi-Method Parent Login Panel (Shared between Gate & Quick Modal) */
+.pauth-tabs {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+  gap: 6px; background: #f1f5f9; padding: 4px; border-radius: 14px;
+  margin-bottom: 14px;
+}
+.pauth-tab {
+  border: none; background: transparent; color: #475569;
+  font-family: inherit; font-weight: 700; font-size: 0.82rem;
+  padding: 8px 6px; border-radius: 10px; cursor: pointer; transition: .14s;
+  display: flex; align-items: center; justify-content: center; gap: 4px;
+  white-space: nowrap;
+}
+.pauth-tab:hover { color: #1e1b4b; background: rgba(255,255,255,0.65); }
+.pauth-tab.active {
+  background: #fff; color: #312e81;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.09);
+}
+.pauth-tab .pauth-dot {
+  width: 7px; height: 7px; border-radius: 999px; background: #10b981; flex-shrink: 0;
+}
+
+.pauth-fam-pill {
+  display: inline-flex; align-items: center; gap: 6px;
+  background: #eef2ff; color: #312e81; border: 1px solid #c7d2fe;
+  padding: 5px 12px; border-radius: 999px; font-size: 0.8rem; font-weight: 700;
+}
+.pauth-pin-wrap { text-align: center; }
+.pauth-pin-dots {
+  display: flex; justify-content: center; gap: 14px; margin: 12px 0 14px;
+}
+.pauth-pin-dots span {
+  width: 16px; height: 16px; border-radius: 50%;
+  border: 2.5px solid #cbd5e1; background: #fff; transition: .14s;
+}
+.pauth-pin-dots span.filled {
+  background: #4f46e5; border-color: #4f46e5; transform: scale(1.12);
+}
+.pauth-pin-pad {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+  max-width: 268px; margin: 0 auto;
+}
+.pauth-pin-pad button {
+  height: 52px; border-radius: 14px;
+  border: 1.5px solid #e2e8f0; background: #f8fafc;
+  color: #1e1b4b; font-family: inherit; font-size: 1.25rem; font-weight: 800;
+  cursor: pointer; transition: .1s; user-select: none; -webkit-tap-highlight-color: transparent;
+}
+.pauth-pin-pad button:hover { background: #eef2ff; border-color: #a5b4fc; }
+.pauth-pin-pad button:active { transform: scale(0.95); background: #e0e7ff; }
+.pauth-pin-pad button[data-paction] { font-size: 0.92rem; color: #475569; background: #fff; }
+
+.pauth-action-card {
+  background: linear-gradient(145deg, #f8fafc, #eef2ff);
+  border: 1.5px solid #c7d2fe; border-radius: 18px; padding: 18px 16px;
+  text-align: center;
+}
+.pauth-action-card.sso-ready {
+  background: linear-gradient(145deg, #ecfdf5, #d1fae5);
+  border-color: #6ee7b7;
+}
+.pauth-action-ico { font-size: 2.2rem; line-height: 1; margin-bottom: 8px; }
+.pauth-sso-quick-strip {
+  margin-top: 12px; padding-top: 10px; border-top: 1px dashed #e2e8f0;
+  display: flex; justify-content: center; gap: 8px; flex-wrap: wrap;
+}
+
+/* Admin Auth Control Center */
+.auth-methods-grid {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px;
+}
+.auth-method-card {
+  background: #f8fafc; border: 1.5px solid #e2e8f0; border-radius: 16px;
+  padding: 14px; display: flex; flex-direction: column;
+}
+.auth-test-box {
+  background: #f8fafc; border: 1.5px dashed #cbd5e1; border-radius: 14px;
+  padding: 10px 14px; display: flex; flex-direction: column; justify-content: center;
+}
+.auth-passkey-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 7px 10px;
+  font-size: 0.8rem;
+}
+
+@media (max-width: 960px) {
+  .auth-methods-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 639px) {
+  .parent-preview-inner { justify-content: center; }
+  .pauth-tabs { grid-template-columns: repeat(2, 1fr); }
+}

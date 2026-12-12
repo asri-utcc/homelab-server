@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20" />
+  <link rel="stylesheet" href="styles.css?v=22" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -82,23 +82,14 @@
           </div>
         </div>
 
-        <!-- Parent / Admin Login Panel -->
+        <!-- Parent / Admin Login Panel (Multi-Method: PIN / Homelab SSO / Passkey / Email) -->
         <div id="gate-parent" class="gate-panel card hidden">
           <div class="row between center mb-sm">
             <h2 class="gate-heading">👨‍👩‍👧‍👦 เข้าสู่ระบบผู้ปกครอง</h2>
             <button type="button" id="btn-back-to-kids" class="btn btn-ghost btn-sm">← กลับหน้าเด็ก</button>
           </div>
-          <p class="muted text-sm mb-md">เปิด-ปิดวิชาเรียนของลูก จัดตารางเรียน อนุมัติคำขอเลื่อนเวลา และดูรายงานการเรียน</p>
-          <form id="form-parent-login" class="stack gap-sm" autocomplete="off">
-            <label class="lbl">อีเมลผู้ปกครอง
-              <input id="login-email" type="email" placeholder="parent@example.com" autocomplete="off" data-lpignore="true" required class="inp inp-lg" />
-            </label>
-            <label class="lbl">รหัสผ่าน / PIN
-              <input id="login-password" type="password" placeholder="••••" autocomplete="new-password" data-lpignore="true" required class="inp inp-lg" />
-            </label>
-            <button type="submit" class="btn btn-primary btn-lg mt-xs">เข้าหน้าผู้ปกครอง</button>
-            <div id="login-error" class="err-msg"></div>
-          </form>
+          <p class="muted text-sm mb-sm">เปิด-ปิดวิชาเรียนของลูก จัดตารางเรียน อนุมัติคำขอเลื่อนเวลา และดูรายงานการเรียน</p>
+          <div id="gate-parent-auth-root"></div>
           <div class="gate-sublink-row">
             <button type="button" id="btn-show-register" class="link-btn">✨ ยังไม่มีบัญชี? สมัครครอบครัวญาติใหม่</button>
           </div>
@@ -133,6 +124,8 @@
 
     <!-- 2. CALM, SIMPLE STUDENT HOME (Single-Column Focus — Zero Clutter!) -->
     <section id="view-student-lobby" class="view hidden">
+      <!-- Shown ONLY when parent clicked "👁️ ดูหน้าลูก" — 1 tap returns straight to Parent Portal! -->
+      <div id="parent-preview-bar" class="parent-preview-bar hidden"></div>
       <header class="kid-topbar">
         <div class="kid-topbar-inner">
           <button type="button" id="stu-profile-chip" class="kid-profile-btn" title="แตะเพื่อเปลี่ยนคู่หูในร้านรางวัล">
@@ -311,7 +304,8 @@
             <span id="portal-family-code-pill" class="portal-code-chip"></span>
           </div>
           <div class="row center gap-xs" style="flex-wrap:wrap">
-            <button type="button" id="btn-portal-switch-kid" class="btn btn-gold btn-sm">🧒 กลับหน้าเด็ก</button>
+            <button type="button" id="btn-portal-switch-kid" class="btn btn-gold btn-sm" title="ออกจากระบบผู้ปกครองเพื่อส่งหน้าจอให้ลูกเลือกโปรไฟล์เอง">🧒 ส่งเครื่องให้ลูก</button>
+            <button type="button" id="btn-portal-auth-setup" class="btn btn-secondary btn-sm" title="ตั้งค่า PIN 4 หลัก / Face ID ของฉัน">🔐 PIN / Face ID</button>
             <button type="button" id="portal-month-cost-pill" class="portal-cost-chip" title="ดูรายละเอียดค่าใช้จ่ายรายคาบ">💰 ฿0.00</button>
             <span id="portal-user-name" class="muted text-xs portal-user-lbl"></span>
             <button type="button" id="btn-portal-logout" class="btn btn-ghost btn-sm">ออก</button>
@@ -479,6 +473,81 @@
         <div id="ptab-admin" class="ptab hidden">
           <form id="form-admin-settings" class="stack gap-md" autocomplete="off">
             <details class="card admin-acc" open>
+              <summary class="admin-acc-sum">🔐 วิธีเข้าสู่ระบบผู้ปกครอง (ทดสอบ &amp; เลือกใช้ได้ทั้ง 3 แบบ)</summary>
+              <div class="stack gap-sm mt-sm">
+                <p class="muted text-sm">เปิด-ปิดแต่ละวิธีได้อย่างอิสระ ลองกดทดสอบดูว่าแบบไหนสะดวกและเหมาะกับเครื่องที่ใช้งานที่สุด แล้วค่อยเลือกเปิดเฉพาะแบบที่ชอบได้เลยค่ะ (อีเมล+รหัสผ่านเปิดไว้เป็นทางสำรองเสมอ และปลดล็อกให้เบราว์เซอร์จำรหัสได้แล้ว)</p>
+
+                <div class="grid-2 gap-sm">
+                  <label class="lbl">วิธีเริ่มต้นที่แสดงก่อนเมื่อกด "🔒 ผู้ปกครอง"
+                    <select id="adm-auth-default" class="inp">
+                      <option value="pin">🔢 แบบที่ 1: แป้นกด PIN 4 หลัก (แนะนำสำหรับ iPad บ้าน)</option>
+                      <option value="sso">⚡ แบบที่ 2: เข้าทันทีด้วยบัญชี Homelab (SSO)</option>
+                      <option value="passkey">🪪 แบบที่ 3: สแกน Face ID / Touch ID (Passkey)</option>
+                      <option value="email">✉️ แบบเดิม: อีเมล + รหัสผ่าน (จำรหัสในเบราว์เซอร์ได้)</option>
+                    </select>
+                  </label>
+                  <div class="auth-test-box">
+                    <div class="lbl">🧪 ลองทดสอบหน้าล็อกอินจริง</div>
+                    <button type="button" id="btn-adm-test-auth-modal" class="btn btn-secondary btn-sm mt-xs">🔍 เปิดหน้าต่างทดสอบวิธีเข้าสู่ระบบ</button>
+                  </div>
+                </div>
+
+                <div class="auth-methods-grid">
+                  <!-- Method 1: 4-Digit Parent PIN -->
+                  <div class="auth-method-card">
+                    <div class="row between center gap-xs">
+                      <label class="switch-row">
+                        <input id="adm-auth-pin" type="checkbox" checked />
+                        <b>🔢 แบบที่ 1: แป้นกด PIN 4 หลัก</b>
+                      </label>
+                      <span id="adm-pin-badge" class="status-chip completed">พร้อมใช้</span>
+                    </div>
+                    <p class="muted text-xs mt-xs">จิ้มตัวเลข 4 หลักบนเครื่องที่จำรหัสบ้านแล้ว เข้าได้ใน 1 วิ เหมือน Netflix / YouTube Kids (ค่าเริ่มต้นใช้รหัส 4 หลักเดิมได้เลย)</p>
+                    <div class="row gap-xs mt-sm center">
+                      <input id="adm-my-pin-input" type="password" inputmode="numeric" maxlength="4" pattern="\d{4}" placeholder="ตั้ง PIN 4 หลักใหม่ (เช่น 2569)" autocomplete="off" class="inp inp-sm flex-1" />
+                      <button type="button" id="btn-adm-save-pin" class="btn btn-gold btn-xs">💾 บันทึก PIN</button>
+                    </div>
+                  </div>
+
+                  <!-- Method 2: Homelab Dashboard SSO -->
+                  <div class="auth-method-card">
+                    <div class="row between center gap-xs">
+                      <label class="switch-row">
+                        <input id="adm-auth-sso" type="checkbox" checked />
+                        <b>⚡ แบบที่ 2: บัญชี Homelab (SSO)</b>
+                      </label>
+                      <span id="adm-sso-badge" class="status-chip">กำลังเช็ก...</span>
+                    </div>
+                    <p class="muted text-xs mt-xs">กด 1 แตะเข้าทันทีหากเครื่องนี้ล็อกอิน <b>Homelab Admin</b> (<code>lab_session</code>) อยู่แล้ว (ตรวจสิทธิ์ Admin เท่านั้น ไม่รวมบัญชีคนในบ้าน)</p>
+                    <div id="adm-sso-note" class="muted text-xs mt-xs">⚠️ ข้อควรระวัง: หาก iPad ที่ให้ลูกเล่นล็อกอิน Homelab Admin ค้างไว้ แนะนำให้ปิดโหมดนี้หลังทดสอบเสร็จ</div>
+                  </div>
+
+                  <!-- Method 3: Passkey (Face ID / Touch ID) -->
+                  <div class="auth-method-card">
+                    <div class="row between center gap-xs">
+                      <label class="switch-row">
+                        <input id="adm-auth-passkey" type="checkbox" checked />
+                        <b>🪪 แบบที่ 3: Face ID / Touch ID</b>
+                      </label>
+                      <span id="adm-passkey-badge" class="status-chip">0 เครื่อง</span>
+                    </div>
+                    <p class="muted text-xs mt-xs">สแกนหน้าหรือลายนิ้วมือเข้าทันที เด็กแอบจำ PIN ไม่ได้ (ใช้ได้ผ่าน HTTPS เช่น <code>homelab.tail285279.ts.net</code>)</p>
+                    <div class="row gap-xs mt-sm center">
+                      <input id="adm-passkey-device" type="text" placeholder="ชื่อเครื่อง เช่น iPhone บังยี, iPad บ้าน" class="inp inp-sm flex-1" />
+                      <button type="button" id="btn-adm-add-passkey" class="btn btn-primary btn-xs">➕ ลงทะเบียนเครื่องนี้</button>
+                    </div>
+                    <div id="adm-passkey-list" class="stack gap-xs mt-xs"></div>
+                  </div>
+                </div>
+
+                <label class="switch-row mt-xs">
+                  <input id="adm-auth-preview" type="checkbox" checked />
+                  <span>👁️ เปิดปุ่ม <b>"ดูหน้าลูก"</b> บนการ์ดเด็ก (สลับเทสต์หน้าเด็ก ↔ ผู้ปกครองใน 1 แตะ โดยไม่ลบ session ผู้ปกครอง — แยกกับปุ่ม "ส่งเครื่องให้ลูก")</span>
+                </label>
+              </div>
+            </details>
+
+            <details class="card admin-acc">
               <summary class="admin-acc-sum">🎛️ เครื่องยนต์ AI, เสียง, กล้อง และงบประมาณ</summary>
               <div class="stack gap-sm mt-sm">
                 <div class="grid-2 gap-sm">
@@ -754,28 +823,31 @@
 
   <!-- ==================== CLEAN MODALS ==================== -->
 
-  <!-- Quick Parent Login from Student Screen -->
+  <!-- Quick Parent Login from Student Screen (Supports PIN / Homelab SSO / Passkey / Email) -->
   <div id="modal-parent-login" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="plogin-title">
     <div class="modal-dialog modal-sm">
       <div class="modal-head">
         <div>
           <h3 id="plogin-title">🔒 เข้าโหมดผู้ปกครอง</h3>
-          <div class="muted text-xs">สำหรับคุณพ่อคุณแม่จัดการวิชาและเวลาเรียน</div>
+          <div class="muted text-xs" id="plogin-sub">สำหรับคุณพ่อคุณแม่จัดการวิชาและเวลาเรียน</div>
         </div>
         <button type="button" class="btn btn-ghost btn-sm" data-close-modal="modal-parent-login">✕</button>
       </div>
-      <div class="modal-body">
-        <form id="form-modal-parent-login" class="stack gap-sm" autocomplete="off">
-          <label class="lbl">อีเมลผู้ปกครอง
-            <input id="modal-login-email" type="email" placeholder="parent@example.com" autocomplete="off" data-lpignore="true" required class="inp inp-lg" />
-          </label>
-          <label class="lbl">รหัสผ่าน / PIN
-            <input id="modal-login-password" type="password" placeholder="••••" autocomplete="new-password" data-lpignore="true" required class="inp inp-lg" />
-          </label>
-          <button type="submit" class="btn btn-primary btn-lg mt-xs">เข้าหน้าผู้ปกครอง</button>
-          <div id="modal-login-error" class="err-msg"></div>
-        </form>
+      <div class="modal-body" id="modal-parent-auth-root"></div>
+    </div>
+  </div>
+
+  <!-- Parent Personal Auth Setup Modal (4-Digit PIN & Passkeys for any Parent/Admin) -->
+  <div id="modal-my-auth" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="myauth-title">
+    <div class="modal-dialog modal-md">
+      <div class="modal-head">
+        <div>
+          <h3 id="myauth-title">🔐 ตั้งค่า PIN 4 หลัก &amp; Face ID ของฉัน</h3>
+          <div class="muted text-xs">ตั้งค่าวิธีเข้าสู่ระบบแบบไวสำหรับบัญชีผู้ปกครองนี้</div>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" data-close-modal="modal-my-auth">✕ ปิด</button>
       </div>
+      <div class="modal-body" id="myauth-body"></div>
     </div>
   </div>
 
@@ -943,7 +1015,7 @@
   <script src="math-visuals.js?v=20"></script>
   <script src="pronunciation.js?v=20"></script>
   <script src="games-ui.js?v=20"></script>
-  <script src="classroom.js?v=21"></script>
-  <script src="app.js?v=21"></script>
+  <script src="classroom.js?v=22"></script>
+  <script src="app.js?v=22"></script>
 </body>
 </html>

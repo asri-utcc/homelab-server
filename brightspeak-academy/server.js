@@ -18,6 +18,8 @@ const subjectsMod = require('./lib/subjects');
 const mathPrompt = require('./lib/subjects/math/prompt');
 const enrollmentMod = require('./lib/enrollment');
 const rewardsMod = require('./lib/rewards');
+const homelabSso = require('./lib/homelab-sso');
+const webauthnMod = require('./lib/webauthn');
 
 const PUBLIC_DIR = path.join(env.APP_DIR, 'public');
 const MAX_JSON_BODY = 12 * 1024 * 1024;   // 12 MB (for camera snapshots or base64 uploads)
@@ -330,7 +332,10 @@ function serveStatic(req, res, urlPath) {
   fs.createReadStream(fullPath).pipe(res);
 }
 
-function createServer(conn = dbMod.openDb()) {
+function createServer(conn = dbMod.openDb(), opts = {}) {
+  const verifySsoFn = typeof opts.verifyHomelabSso === 'function'
+    ? opts.verifyHomelabSso
+    : (req) => homelabSso.verifyHomelabAdminSession(req);
   // Periodic background housekeeping (reconcile missed bookings + clean expired 30-day clips)
   const sweepTimer = setInterval(() => {
     try {
@@ -393,28 +398,243 @@ function createServer(conn = dbMod.openDb()) {
           if (!stu || !isFamilyActive(stu.family_id, conn)) return sendJson(res, 200, { ok: true, authenticated: false, user: null });
           const fam = conn.prepare('SELECT id, name, family_code, plan_label, moments_enabled, student_schedule_mode FROM families WHERE id = ?').get(stu.family_id);
           const scheduleMode = bookingMod.resolveScheduleMode(stu.family_id, conn);
+          let parentPreview = null;
+          if (sess.previewParent && sess.previewParent.userId && settings.parentQuickChildPreviewEnabled !== false) {
+            const pUsr = conn.prepare('SELECT id, family_id, role, display_name, status FROM users WHERE id = ?').get(sess.previewParent.userId);
+            if (pUsr && pUsr.status === 'active') {
+              const siblings = pUsr.role === 'superadmin'
+                ? conn.prepare('SELECT id, nickname, avatar_emoji FROM students ORDER BY created_at ASC').all()
+                : conn.prepare('SELECT id, nickname, avatar_emoji FROM students WHERE family_id = ? ORDER BY created_at ASC').all(pUsr.family_id);
+              parentPreview = {
+                active: true,
+                role: pUsr.role,
+                displayName: pUsr.display_name,
+                students: siblings.map((x) => ({ id: x.id, nickname: x.nickname, avatarEmoji: x.avatar_emoji }))
+              };
+            }
+          }
           return sendJson(res, 200, {
             ok: true, authenticated: true, role: 'student',
             family: fam, student: sanitizeStudent(stu, conn),
             scheduleMode,
+            parentPreview,
             engineConfig: aiEngine.resolveEngineConfig(stu.id, stu.family_id, conn),
             settings: sanitizeSettingsForClient(settings, false)
           });
         }
 
-        const usr = conn.prepare('SELECT id, family_id, email, role, display_name, status FROM users WHERE id = ?').get(sess.userId);
+        const usr = conn.prepare('SELECT id, family_id, email, role, display_name, status, parent_pin_hash FROM users WHERE id = ?').get(sess.userId);
         if (!usr || usr.status !== 'active') return sendJson(res, 200, { ok: true, authenticated: false, user: null });
         const fam = usr.family_id ? conn.prepare('SELECT * FROM families WHERE id = ?').get(usr.family_id) : null;
         const scheduleMode = bookingMod.resolveScheduleMode(usr.family_id, conn);
         const students = usr.role === 'superadmin'
           ? conn.prepare('SELECT * FROM students ORDER BY created_at ASC').all().map((s) => sanitizeStudent(s, conn))
           : conn.prepare('SELECT * FROM students WHERE family_id = ? ORDER BY created_at ASC').all(usr.family_id).map((s) => sanitizeStudent(s, conn));
+        const passkeyCount = conn.prepare('SELECT COUNT(*) AS n FROM webauthn_credentials WHERE user_id = ?').get(usr.id).n;
         return sendJson(res, 200, {
           ok: true, authenticated: true, role: usr.role,
-          user: { id: usr.id, email: usr.email, displayName: usr.display_name, role: usr.role, familyId: usr.family_id },
+          user: {
+            id: usr.id, email: usr.email, displayName: usr.display_name, role: usr.role,
+            familyId: usr.family_id, hasCustomPin: Boolean(usr.parent_pin_hash), passkeyCount
+          },
           family: fam, scheduleMode, students,
           settings: sanitizeSettingsForClient(settings, usr.role === 'superadmin')
         });
+      }
+
+      // Public Auth Options Discovery (PIN / Homelab SSO / Passkey / Email — controlled by Admin)
+      if (p === '/api/auth/options' && method === 'GET') {
+        const settings = dbMod.getAllSettings(conn);
+        const reqFamCode = String(url.searchParams.get('familyCode') || '').trim().toUpperCase();
+        let fam = null;
+        if (reqFamCode) {
+          const fRow = conn.prepare('SELECT id, name, family_code FROM families WHERE UPPER(family_code) = ?').get(reqFamCode);
+          if (fRow && isFamilyActive(fRow.id, conn)) fam = fRow;
+        }
+        const ssoEnabled = settings.parentAuthSsoEnabled !== false;
+        const ssoInfo = ssoEnabled ? await verifySsoFn(req) : { available: false, reason: 'disabled' };
+        const passkeyEnabled = settings.parentAuthPasskeyEnabled !== false;
+        let passkeyCount = 0;
+        if (passkeyEnabled) {
+          if (fam) {
+            passkeyCount = conn.prepare(`
+              SELECT COUNT(*) AS n FROM webauthn_credentials c
+              JOIN users u ON u.id = c.user_id
+              WHERE u.status = 'active' AND (u.family_id = ? OR u.role = 'superadmin')
+            `).get(fam.id).n;
+          } else {
+            passkeyCount = conn.prepare(`
+              SELECT COUNT(*) AS n FROM webauthn_credentials c
+              JOIN users u ON u.id = c.user_id
+              WHERE u.status = 'active'
+            `).get().n;
+          }
+        }
+        const rp = webauthnMod.deriveRpContext(req);
+        return sendJson(res, 200, {
+          ok: true,
+          defaultMethod: settings.parentAuthDefaultMethod || 'pin',
+          quickChildPreviewEnabled: settings.parentQuickChildPreviewEnabled !== false,
+          methods: {
+            pin: {
+              enabled: settings.parentAuthPinEnabled !== false,
+              hasFamily: Boolean(fam),
+              familyName: fam ? fam.name : '',
+              familyCode: fam ? fam.family_code : ''
+            },
+            sso: {
+              enabled: ssoEnabled,
+              ready: Boolean(ssoInfo && ssoInfo.available),
+              user: ssoInfo && ssoInfo.available ? ssoInfo.user : null,
+              reason: ssoInfo && !ssoInfo.available ? ssoInfo.reason : null
+            },
+            passkey: {
+              enabled: passkeyEnabled,
+              registeredCount: passkeyCount,
+              rpId: rp.rpId,
+              isHttps: isHttpsRequest(req) || rp.rpId === 'localhost' || rp.rpId === '127.0.0.1'
+            },
+            email: { enabled: true }
+          }
+        });
+      }
+
+      // Method 1: Parent 4-Digit PIN Login (scoped to remembered familyCode)
+      if (p === '/api/auth/parent-pin' && method === 'POST') {
+        const settings = dbMod.getAllSettings(conn);
+        if (settings.parentAuthPinEnabled === false) {
+          return sendJson(res, 403, { ok: false, error: 'ผู้ดูแลระบบปิดการเข้าสู่ระบบด้วย PIN ผู้ปกครองไว้ค่ะ' });
+        }
+        const body = await readJson(req);
+        const famCode = String(body.familyCode || '').trim().toUpperCase();
+        const pin = String(body.pin || '').trim();
+        const ipKey = `parent-pin-ip:${clientIp(req)}`;
+        const famKey = `parent-pin-fam:${famCode || 'default'}`;
+        if (authLocked(ipKey, 20) || authLocked(famKey, 8)) return tooManyAttempts(res);
+        if (!famCode || !/^\d{4}$/.test(pin)) {
+          return sendJson(res, 400, { ok: false, error: 'กรุณาระบุรหัสบ้านและรหัส PIN ผู้ปกครอง 4 หลักค่ะ' });
+        }
+        const fam = conn.prepare('SELECT * FROM families WHERE UPPER(family_code) = ?').get(famCode);
+        if (!fam || !isFamilyActive(fam.id, conn)) {
+          noteAuthFailure(ipKey);
+          noteAuthFailure(famKey);
+          return sendJson(res, 401, { ok: false, error: 'รหัสบ้านหรือรหัส PIN ผู้ปกครองไม่ถูกต้องค่ะ' });
+        }
+        const candidates = conn.prepare("SELECT * FROM users WHERE family_id = ? AND status = 'active' ORDER BY CASE role WHEN 'superadmin' THEN 0 ELSE 1 END, created_at ASC").all(fam.id);
+        let matched = null;
+        for (const u of candidates) {
+          const hashToCheck = u.parent_pin_hash ? u.parent_pin_hash : u.password_hash;
+          if (hashToCheck && dbMod.verifyPassword(pin, hashToCheck)) {
+            matched = u;
+            break;
+          }
+        }
+        if (!matched) {
+          noteAuthFailure(ipKey);
+          noteAuthFailure(famKey);
+          return sendJson(res, 401, { ok: false, error: 'รหัส PIN ผู้ปกครอง 4 หลักไม่ถูกต้องค่ะ' });
+        }
+        authFailures.delete(famKey);
+        const cookie = auth.makeSessionCookie({ role: matched.role, userId: matched.id, familyId: matched.family_id, email: matched.email }, isHttpsRequest(req));
+        return sendJson(res, 200, {
+          ok: true, role: matched.role, method: 'pin',
+          user: { id: matched.id, email: matched.email, displayName: matched.display_name, role: matched.role, familyId: matched.family_id }
+        }, { 'set-cookie': cookie });
+      }
+
+      // Method 2: Homelab Dashboard Admin SSO (1-tap when lab_session admin cookie is valid)
+      if (p === '/api/auth/homelab-sso' && method === 'POST') {
+        const settings = dbMod.getAllSettings(conn);
+        if (settings.parentAuthSsoEnabled === false) {
+          return sendJson(res, 403, { ok: false, error: 'ผู้ดูแลระบบปิดการเข้าสู่ระบบด้วยบัญชี Homelab (SSO) ไว้ค่ะ' });
+        }
+        const ssoInfo = await verifySsoFn(req);
+        if (!ssoInfo || !ssoInfo.available) {
+          const msg = ssoInfo && ssoInfo.reason === 'not_admin_role'
+            ? 'บัญชี Homelab บนเครื่องนี้ไม่ใช่สิทธิ์ Admin (เป็นบัญชีคนในบ้าน) จึงไม่สามารถใช้ SSO เข้าหน้าแอดมินได้ค่ะ'
+            : 'ยังไม่พบการล็อกอินบัญชี Admin ของ Homelab Dashboard บนเบราว์เซอร์นี้ค่ะ';
+          return sendJson(res, 401, { ok: false, error: msg, reason: ssoInfo ? ssoInfo.reason : 'unauthenticated' });
+        }
+        const usr = conn.prepare("SELECT * FROM users WHERE role = 'superadmin' AND status = 'active' ORDER BY created_at ASC LIMIT 1").get();
+        if (!usr) return sendJson(res, 404, { ok: false, error: 'ไม่พบบัญชี Super Admin ในระบบ BrightSpeak' });
+        const cookie = auth.makeSessionCookie({ role: usr.role, userId: usr.id, familyId: usr.family_id, email: usr.email }, isHttpsRequest(req));
+        return sendJson(res, 200, {
+          ok: true, role: usr.role, method: 'sso', ssoUser: ssoInfo.user,
+          user: { id: usr.id, email: usr.email, displayName: usr.display_name, role: usr.role, familyId: usr.family_id }
+        }, { 'set-cookie': cookie });
+      }
+
+      // Method 3: Passkey (WebAuthn Face ID / Touch ID) — Login Options & Verify
+      if (p === '/api/auth/passkey/login/options' && method === 'POST') {
+        const settings = dbMod.getAllSettings(conn);
+        if (settings.parentAuthPasskeyEnabled === false) {
+          return sendJson(res, 403, { ok: false, error: 'ผู้ดูแลระบบปิดการเข้าสู่ระบบด้วย Passkey (Face ID / Touch ID) ไว้ค่ะ' });
+        }
+        const body = await readJson(req);
+        const famCode = String(body.familyCode || '').trim().toUpperCase();
+        let fam = null;
+        if (famCode) {
+          const fRow = conn.prepare('SELECT id FROM families WHERE UPPER(family_code) = ?').get(famCode);
+          if (fRow && isFamilyActive(fRow.id, conn)) fam = fRow;
+        }
+        const creds = fam
+          ? conn.prepare(`
+              SELECT c.credential_id, c.transports_json FROM webauthn_credentials c
+              JOIN users u ON u.id = c.user_id
+              WHERE u.status = 'active' AND (u.family_id = ? OR u.role = 'superadmin')
+            `).all(fam.id)
+          : conn.prepare(`
+              SELECT c.credential_id, c.transports_json FROM webauthn_credentials c
+              JOIN users u ON u.id = c.user_id
+              WHERE u.status = 'active'
+            `).all();
+        if (!creds.length) {
+          return sendJson(res, 404, { ok: false, error: 'ยังไม่ได้ลงทะเบียน Face ID / Touch ID ในระบบ กรุณาเข้าด้วย PIN หรืออีเมลก่อนแล้วไปลงทะเบียนในตั้งค่าค่ะ' });
+        }
+        const rp = webauthnMod.deriveRpContext(req);
+        const opt = webauthnMod.beginAuthentication({ rpId: rp.rpId, origin: rp.origin, familyId: fam ? fam.id : null, allowCredentials: creds });
+        return sendJson(res, 200, { ok: true, ...opt });
+      }
+
+      if (p === '/api/auth/passkey/login/verify' && method === 'POST') {
+        const settings = dbMod.getAllSettings(conn);
+        if (settings.parentAuthPasskeyEnabled === false) {
+          return sendJson(res, 403, { ok: false, error: 'ผู้ดูแลระบบปิดการเข้าสู่ระบบด้วย Passkey (Face ID / Touch ID) ไว้ค่ะ' });
+        }
+        const ipKey = `passkey-ip:${clientIp(req)}`;
+        if (authLocked(ipKey, 20)) return tooManyAttempts(res);
+        const body = await readJson(req);
+        const challengeId = String(body.challengeId || '');
+        const credentialId = String(body.credentialId || body.id || '');
+        const cred = conn.prepare('SELECT * FROM webauthn_credentials WHERE credential_id = ?').get(credentialId);
+        if (!cred) {
+          noteAuthFailure(ipKey);
+          return sendJson(res, 401, { ok: false, error: 'ไม่พบ Passkey นี้ในระบบค่ะ' });
+        }
+        const usr = conn.prepare('SELECT * FROM users WHERE id = ?').get(cred.user_id);
+        if (!usr || usr.status !== 'active') {
+          return sendJson(res, 403, { ok: false, error: 'บัญชีผู้ปกครองนี้ไม่ได้เปิดใช้งานค่ะ' });
+        }
+        const rp = webauthnMod.deriveRpContext(req);
+        try {
+          const vr = webauthnMod.verifyAuthentication({
+            challengeId,
+            response: body.response || {},
+            credential: cred,
+            expectedOrigin: rp.origin,
+            expectedRpId: rp.rpId
+          });
+          conn.prepare('UPDATE webauthn_credentials SET sign_count = ?, last_used_at = ? WHERE id = ?')
+            .run(vr.newSignCount, new Date().toISOString(), cred.id);
+        } catch (err) {
+          noteAuthFailure(ipKey);
+          throw err;
+        }
+        const cookie = auth.makeSessionCookie({ role: usr.role, userId: usr.id, familyId: usr.family_id, email: usr.email }, isHttpsRequest(req));
+        return sendJson(res, 200, {
+          ok: true, role: usr.role, method: 'passkey', deviceName: cred.device_name,
+          user: { id: usr.id, email: usr.email, displayName: usr.display_name, role: usr.role, familyId: usr.family_id }
+        }, { 'set-cookie': cookie });
       }
 
       if (p === '/api/auth/login' && method === 'POST') {
@@ -532,6 +752,159 @@ function createServer(conn = dbMod.openDb()) {
 
       // ── Authenticated Routes Below ──────────────────────
       const sess = auth.getSession(req);
+
+      // Parent/Admin: Set or clear 4-digit Parent PIN
+      if (p === '/api/auth/parent-pin/set' && method === 'POST') {
+        assertParentAccess(sess);
+        const body = await readJson(req);
+        const rawPin = String(body.pin ?? '').trim();
+        if (rawPin === '') {
+          conn.prepare("UPDATE users SET parent_pin_hash = '' WHERE id = ?").run(sess.userId);
+          return sendJson(res, 200, { ok: true, hasCustomPin: false, message: 'รีเซ็ตให้ใช้รหัสผ่านเดิมเป็น PIN แล้วค่ะ' });
+        }
+        if (!/^\d{4}$/.test(rawPin)) {
+          return sendJson(res, 400, { ok: false, error: 'PIN ผู้ปกครองต้องเป็นตัวเลข 4 หลักเท่านั้นค่ะ (เช่น 2569)' });
+        }
+        conn.prepare('UPDATE users SET parent_pin_hash = ? WHERE id = ?').run(dbMod.hashPassword(rawPin), sess.userId);
+        return sendJson(res, 200, { ok: true, hasCustomPin: true, message: 'บันทึก PIN ผู้ปกครอง 4 หลักเรียบร้อยแล้วค่ะ!' });
+      }
+
+      // Parent/Admin: Manage Passkeys (Face ID / Touch ID / Windows Hello)
+      if (p === '/api/auth/passkey/list' && method === 'GET') {
+        assertParentAccess(sess);
+        const rows = conn.prepare(`
+          SELECT id, user_id, credential_id, alg, sign_count, device_name, created_at, last_used_at
+          FROM webauthn_credentials WHERE user_id = ? ORDER BY created_at DESC
+        `).all(sess.userId);
+        return sendJson(res, 200, {
+          ok: true,
+          passkeys: rows.map((r) => ({
+            id: r.id,
+            deviceName: r.device_name,
+            alg: r.alg,
+            signCount: r.sign_count,
+            createdAt: r.created_at,
+            lastUsedAt: r.last_used_at
+          }))
+        });
+      }
+
+      if (p === '/api/auth/passkey/register/options' && method === 'POST') {
+        assertParentAccess(sess);
+        const usr = conn.prepare('SELECT id, family_id, email, display_name FROM users WHERE id = ?').get(sess.userId);
+        if (!usr) return sendJson(res, 404, { ok: false, error: 'User not found' });
+        const existing = conn.prepare('SELECT credential_id FROM webauthn_credentials WHERE user_id = ?').all(usr.id).map((r) => r.credential_id);
+        const rp = webauthnMod.deriveRpContext(req);
+        const opt = webauthnMod.beginRegistration({
+          user: usr,
+          rpId: rp.rpId,
+          rpName: rp.rpName,
+          origin: rp.origin,
+          existingCredentialIds: existing
+        });
+        return sendJson(res, 200, { ok: true, ...opt });
+      }
+
+      if (p === '/api/auth/passkey/register/verify' && method === 'POST') {
+        assertParentAccess(sess);
+        const body = await readJson(req);
+        const rp = webauthnMod.deriveRpContext(req);
+        const verified = webauthnMod.verifyRegistration({
+          challengeId: String(body.challengeId || ''),
+          response: body.response || {},
+          expectedOrigin: rp.origin,
+          expectedRpId: rp.rpId
+        });
+        if (verified.userId !== sess.userId) {
+          return sendJson(res, 403, { ok: false, error: 'Session ไม่ตรงกับผู้ใช้ที่ขอลงทะเบียน Passkey' });
+        }
+        const exists = conn.prepare('SELECT id FROM webauthn_credentials WHERE credential_id = ?').get(verified.credentialId);
+        if (exists) {
+          return sendJson(res, 409, { ok: false, error: 'อุปกรณ์นี้ลงทะเบียน Passkey ไว้แล้วค่ะ' });
+        }
+        const id = dbMod.genId('pk_');
+        const deviceName = cleanText(body.deviceName || 'อุปกรณ์นี้ (Face ID / Touch ID)', 60) || 'อุปกรณ์นี้';
+        const now = new Date().toISOString();
+        conn.prepare(`
+          INSERT INTO webauthn_credentials (id, user_id, credential_id, public_key_spki, alg, sign_count, device_name, transports_json, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(id, sess.userId, verified.credentialId, verified.publicKeySpki, verified.alg, verified.signCount, deviceName, JSON.stringify(verified.transports || []), now);
+        return sendJson(res, 201, {
+          ok: true,
+          passkey: { id, deviceName, alg: verified.alg, signCount: verified.signCount, createdAt: now, lastUsedAt: null }
+        });
+      }
+
+      const pkDelMatch = /^\/api\/auth\/passkey\/([^/]+)$/.exec(p);
+      if (pkDelMatch && method === 'DELETE') {
+        assertParentAccess(sess);
+        const pk = conn.prepare('SELECT id, user_id FROM webauthn_credentials WHERE id = ?').get(pkDelMatch[1]);
+        if (!pk) return sendJson(res, 404, { ok: false, error: 'ไม่พบ Passkey ที่ต้องการลบ' });
+        if (sess.role !== 'superadmin' && pk.user_id !== sess.userId) {
+          return sendJson(res, 403, { ok: false, error: 'ไม่มีสิทธิ์ลบ Passkey ของผู้อื่น' });
+        }
+        conn.prepare('DELETE FROM webauthn_credentials WHERE id = ?').run(pk.id);
+        return sendJson(res, 200, { ok: true });
+      }
+
+      // Parent/Admin Quick Preview Student View (1-tap switch without logging out parent!)
+      if (p === '/api/auth/preview-student' && method === 'POST') {
+        if (!sess) return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
+        const settings = dbMod.getAllSettings(conn);
+        if (settings.parentQuickChildPreviewEnabled === false) {
+          return sendJson(res, 403, { ok: false, error: 'ผู้ดูแลระบบปิดโหมดสลับดูหน้าลูกไว้ค่ะ' });
+        }
+        const actingParent = (sess.role === 'parent' || sess.role === 'superadmin')
+          ? { role: sess.role, userId: sess.userId, familyId: sess.familyId, email: sess.email }
+          : (sess.previewParent && sess.previewParent.userId ? sess.previewParent : null);
+        if (!actingParent) {
+          return sendJson(res, 403, { ok: false, error: 'เฉพาะผู้ปกครองหรือแอดมินเท่านั้นที่ใช้โหมดดูหน้าลูกได้ค่ะ' });
+        }
+        const pUsr = conn.prepare('SELECT id, family_id, email, role, display_name, status FROM users WHERE id = ?').get(actingParent.userId);
+        if (!pUsr || pUsr.status !== 'active') {
+          return sendJson(res, 401, { ok: false, error: 'บัญชีผู้ปกครองหมดอายุแล้ว กรุณาเข้าสู่ระบบใหม่ค่ะ' });
+        }
+        const body = await readJson(req);
+        const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(String(body.studentId || ''));
+        if (!stu) return sendJson(res, 404, { ok: false, error: 'ไม่พบโปรไฟล์น้องค่ะ' });
+        if (pUsr.role !== 'superadmin' && stu.family_id !== pUsr.family_id) {
+          return sendJson(res, 403, { ok: false, error: 'ไม่มีสิทธิ์เข้าดูโปรไฟล์น้องของครอบครัวอื่นค่ะ' });
+        }
+        const cookie = auth.makeSessionCookie({
+          role: 'student',
+          studentId: stu.id,
+          familyId: stu.family_id,
+          previewParent: {
+            role: pUsr.role,
+            userId: pUsr.id,
+            familyId: pUsr.family_id,
+            email: pUsr.email
+          }
+        }, isHttpsRequest(req));
+        return sendJson(res, 200, { ok: true, studentId: stu.id, studentNickname: stu.nickname }, { 'set-cookie': cookie });
+      }
+
+      // Return directly from Student Preview -> Parent/Admin Portal (1-tap!)
+      if (p === '/api/auth/exit-preview' && method === 'POST') {
+        if (!sess || !sess.previewParent || !sess.previewParent.userId) {
+          return sendJson(res, 403, { ok: false, error: 'ไม่ได้อยู่ในโหมดดูหน้าลูกของผู้ปกครองค่ะ' });
+        }
+        const pUsr = conn.prepare('SELECT id, family_id, email, role, display_name, status FROM users WHERE id = ?').get(sess.previewParent.userId);
+        if (!pUsr || pUsr.status !== 'active') {
+          return sendJson(res, 401, { ok: false, error: 'บัญชีผู้ปกครองถูกระงับหรือไม่พบในระบบ' });
+        }
+        const cookie = auth.makeSessionCookie({
+          role: pUsr.role,
+          userId: pUsr.id,
+          familyId: pUsr.family_id,
+          email: pUsr.email
+        }, isHttpsRequest(req));
+        return sendJson(res, 200, {
+          ok: true,
+          role: pUsr.role,
+          user: { id: pUsr.id, email: pUsr.email, displayName: pUsr.display_name, role: pUsr.role, familyId: pUsr.family_id }
+        }, { 'set-cookie': cookie });
+      }
 
       // Students CRUD (Multi-tenant)
       if (p === '/api/students' && method === 'GET') {
@@ -1743,6 +2116,24 @@ function createServer(conn = dbMod.openDb()) {
         const quotaReport = bookingMod.getMonthlyQuotaReport(null, conn, Date.now(), false);
         const videoLessons = videoLessonsMod.listVideoLessons(conn);
         const factoryFiles = videoLessonsMod.listFactoryOutputFiles();
+        const passkeys = conn.prepare(`
+          SELECT c.id, c.user_id, c.device_name, c.alg, c.sign_count, c.created_at, c.last_used_at, u.display_name, u.email
+          FROM webauthn_credentials c
+          JOIN users u ON u.id = c.user_id
+          ORDER BY c.created_at DESC
+        `).all().map((r) => ({
+          id: r.id,
+          userId: r.user_id,
+          ownerName: r.display_name,
+          ownerEmail: r.email,
+          deviceName: r.device_name,
+          alg: r.alg,
+          signCount: r.sign_count,
+          createdAt: r.created_at,
+          lastUsedAt: r.last_used_at
+        }));
+        const homelabSsoStatus = await verifySsoFn(req);
+        const currentAdmin = conn.prepare('SELECT parent_pin_hash FROM users WHERE id = ?').get(sess.userId);
         return sendJson(res, 200, {
           ok: true,
           settings: sanitizeSettingsForClient(settings, true),
@@ -1751,6 +2142,13 @@ function createServer(conn = dbMod.openDb()) {
           students,
           videoLessons,
           factoryFiles,
+          passkeys,
+          authDiagnostics: {
+            homelabSso: homelabSsoStatus,
+            hasCustomPin: Boolean(currentAdmin && currentAdmin.parent_pin_hash),
+            rp: webauthnMod.deriveRpContext(req),
+            isHttps: isHttpsRequest(req)
+          },
           objectBankStats: { totalObjects: OBJECT_BANK.length, categoriesCount: CATEGORIES.length, totalGames: GAME_MODES.length, totalSongs: SONGS.length },
           benchmark,
           quotaReport

@@ -103,6 +103,11 @@ const DEFAULT_SETTINGS = {
   pushToTalkDefault: false,
   allowStudentBooking: true,
   studentScheduleMode: 'free',        // 'free' (kid picks/reschedules) | 'approval' (reschedules wait for parent) | 'parent_only'
+  parentAuthPinEnabled: true,         // Method 1: 4-digit Parent PIN keypad
+  parentAuthSsoEnabled: true,         // Method 2: 1-tap Homelab Dashboard Admin SSO
+  parentAuthPasskeyEnabled: true,     // Method 3: Face ID / Touch ID (WebAuthn Passkey)
+  parentAuthDefaultMethod: 'pin',     // 'pin' | 'sso' | 'passkey' | 'email'
+  parentQuickChildPreviewEnabled: true, // 1-tap "👁️ ดูหน้าลูก" without logging out parent
   simliApiKey: '',
   geminiApiKeyOverride: '',
   heygenApiKey: '',
@@ -344,6 +349,21 @@ function openDb(customPath = null) {
       purchased_at TEXT NOT NULL,
       PRIMARY KEY (student_id, item_id)
     );
+
+    CREATE TABLE IF NOT EXISTS webauthn_credentials (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      credential_id TEXT UNIQUE NOT NULL,
+      public_key_spki TEXT NOT NULL,
+      alg INTEGER NOT NULL DEFAULT -7,
+      sign_count INTEGER NOT NULL DEFAULT 0,
+      device_name TEXT NOT NULL DEFAULT 'อุปกรณ์นี้',
+      transports_json TEXT NOT NULL DEFAULT '[]',
+      created_at TEXT NOT NULL,
+      last_used_at TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_webauthn_user ON webauthn_credentials(user_id);
   `);
 
   // Safe schema migrations for existing databases
@@ -356,6 +376,7 @@ function openDb(customPath = null) {
   try { conn.exec("ALTER TABLE students ADD COLUMN equipped_companion TEXT NOT NULL DEFAULT ''"); } catch (_) {}
   try { conn.exec("ALTER TABLE bookings ADD COLUMN classroom_events_json TEXT NOT NULL DEFAULT '[]'"); } catch (_) {}
   try { conn.exec("ALTER TABLE families ADD COLUMN student_schedule_mode TEXT NOT NULL DEFAULT ''"); } catch (_) {}
+  try { conn.exec("ALTER TABLE users ADD COLUMN parent_pin_hash TEXT NOT NULL DEFAULT ''"); } catch (_) {}
   try { conn.exec('ALTER TABLE bookings ADD COLUMN reschedule_requested_iso TEXT'); } catch (_) {}
   try { conn.exec("ALTER TABLE bookings ADD COLUMN reschedule_status TEXT NOT NULL DEFAULT ''"); } catch (_) {}
   try { conn.exec("ALTER TABLE bookings ADD COLUMN reschedule_note TEXT NOT NULL DEFAULT ''"); } catch (_) {}
@@ -437,6 +458,7 @@ function sanitizeSettingValue(key, v) {
     case 'pronunciationStrictness': return ['participation', 'gentle', 'standard', 'strict'].includes(v) ? v : DEFAULT_SETTINGS.pronunciationStrictness;
     case 'warmupTalkStyle': return ['quick', 'normal', 'extended'].includes(v) ? v : DEFAULT_SETTINGS.warmupTalkStyle;
     case 'studentScheduleMode': return ['free', 'approval', 'parent_only'].includes(v) ? v : DEFAULT_SETTINGS.studentScheduleMode;
+    case 'parentAuthDefaultMethod': return ['pin', 'sso', 'passkey', 'email'].includes(v) ? v : DEFAULT_SETTINGS.parentAuthDefaultMethod;
     case 'liveVideoIntervalSec': return Math.round(clampNum(v, 1, 15, 4));
     case 'compressionTriggerTokens': return Math.round(clampNum(v, 4000, 100000, 16000));
     case 'compressionTargetTokens': return Math.round(clampNum(v, 2000, 60000, 8000));
@@ -462,6 +484,10 @@ function sanitizeSettingValue(key, v) {
     case 'telegramAlertsEnabled':
     case 'pushToTalkDefault':
     case 'allowStudentBooking':
+    case 'parentAuthPinEnabled':
+    case 'parentAuthSsoEnabled':
+    case 'parentAuthPasskeyEnabled':
+    case 'parentQuickChildPreviewEnabled':
       return Boolean(v);
     default:
       return v;

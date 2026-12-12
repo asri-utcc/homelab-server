@@ -2591,20 +2591,26 @@ window.BrightSpeakApp = (function () {
       try { localStorage.setItem(LS_FAMILY_CODE, famCode); } catch (_) {}
     }
     document.getElementById('pnav-admin').classList.toggle('hidden', !isSuper);
+    const pnavGames = document.getElementById('pnav-games-catalog');
+    if (pnavGames) pnavGames.classList.toggle('hidden', !isSuper);
     document.getElementById('admin-family-select-wrap').classList.toggle('hidden', !isSuper);
     document.getElementById('toggle-family-moments').checked = Boolean(!session.family || session.family.moments_enabled);
 
     const switchPortalTab = (tabName) => {
       document.querySelectorAll('.pnav-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tabName));
-      ['kids', 'schedule', 'costs', 'moments', 'admin'].forEach((t) => {
+      ['kids', 'schedule', 'costs', 'moments', 'games-catalog', 'admin'].forEach((t) => {
         const panel = document.getElementById(`ptab-${t}`);
         if (panel) panel.classList.toggle('hidden', t !== tabName);
       });
       if (tabName === 'schedule') renderPortalScheduleTab();
       if (tabName === 'costs') loadCostsTab();
       if (tabName === 'moments') loadMomentsTab();
+      if (tabName === 'games-catalog' && isSuper && window.BrightSpeakGameCatalog) window.BrightSpeakGameCatalog.load();
       if (tabName === 'admin' && isSuper) loadAdminTab();
     };
+
+    const jumpGamesBtn = document.getElementById('btn-adm-open-games-catalog');
+    if (jumpGamesBtn) jumpGamesBtn.onclick = () => switchPortalTab('games-catalog');
 
     document.querySelectorAll('.pnav-btn').forEach((btn) => {
       btn.onclick = () => switchPortalTab(btn.dataset.tab);

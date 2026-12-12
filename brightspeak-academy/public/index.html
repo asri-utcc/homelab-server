@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=22" />
+  <link rel="stylesheet" href="styles.css?v=24" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -318,6 +318,7 @@
         <button class="pnav-btn" data-tab="schedule">📅 ตารางเรียน</button>
         <button class="pnav-btn" data-tab="costs">💰 ค่าใช้จ่าย</button>
         <button class="pnav-btn" data-tab="moments">🎬 คลิปโมเมนต์</button>
+        <button class="pnav-btn hidden" data-tab="games-catalog" id="pnav-games-catalog">🎮 คลังเกม &amp; คู่มือ</button>
         <button class="pnav-btn hidden" data-tab="admin" id="pnav-admin">⚙️ ตั้งค่าระบบ</button>
       </nav>
 
@@ -469,8 +470,22 @@
           <div id="moments-grid" class="moments-grid"></div>
         </div>
 
+        <!-- Tab 4.5: Super Admin Game Catalog & QA Inspector -->
+        <div id="ptab-games-catalog" class="ptab hidden">
+          <div id="games-catalog-root" class="stack gap-md"></div>
+        </div>
+
         <!-- Tab 5: Super Admin (Organized Collapsible Sections) -->
         <div id="ptab-admin" class="ptab hidden">
+          <div class="card gcat-jump-banner mb-md">
+            <div class="row between center gap-sm" style="flex-wrap:wrap">
+              <div>
+                <h3 style="margin:0">🎮 คลังเกมการเรียนรู้ &amp; คู่มือตรวจงาน (42 รูปแบบ)</h3>
+                <p class="muted text-sm mt-xs">ดูภาพแคปหน้าจอจริงของทุกเกม (ภาษาอังกฤษ 28 แบบ · คณิตศาสตร์ 14 แบบ) อ่านวิธีเล่น จุดตรวจแอดมิน และทดลองเล่นจริงได้ทันที</p>
+              </div>
+              <button type="button" id="btn-adm-open-games-catalog" class="btn btn-gold">🔍 เปิดคลังเกมทั้งหมด →</button>
+            </div>
+          </div>
           <form id="form-admin-settings" class="stack gap-md" autocomplete="off">
             <details class="card admin-acc" open>
               <summary class="admin-acc-sum">🔐 วิธีเข้าสู่ระบบผู้ปกครอง (ทดสอบ &amp; เลือกใช้ได้ทั้ง 3 แบบ)</summary>
@@ -1004,6 +1019,34 @@
     </div>
   </div>
 
+  <!-- Admin: Game Inspector Modal (Full Screenshot + Step-by-Step Guide + QA Checkpoints) -->
+  <div id="modal-game-inspector" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="ginsp-title">
+    <div class="modal-dialog modal-xl">
+      <div class="modal-head">
+        <div>
+          <h3 id="ginsp-title">📖 คู่มือ &amp; ตัวอย่างเกม</h3>
+          <div class="muted text-xs" id="ginsp-sub">รายละเอียดวิธีเล่นและจุดตรวจสอบสำหรับแอดมิน</div>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" data-close-modal="modal-game-inspector">✕ ปิด</button>
+      </div>
+      <div class="modal-body" id="ginsp-body"></div>
+    </div>
+  </div>
+
+  <!-- Admin: Live Interactive Game Sandbox Modal -->
+  <div id="modal-game-sandbox" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="gsbox-title">
+    <div class="modal-dialog modal-xl">
+      <div class="modal-head">
+        <div>
+          <h3 id="gsbox-title">▶️ ทดลองเล่นจริง</h3>
+          <div class="muted text-xs" id="gsbox-sub">กระดานทดสอบสำหรับแอดมิน</div>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" data-close-modal="modal-game-sandbox">✕ ปิด</button>
+      </div>
+      <div class="modal-body" id="gsbox-body"></div>
+    </div>
+  </div>
+
   <!-- Toast & Confetti Layer -->
   <div id="toast-root" class="toast-root"></div>
   <div id="confetti-root" class="confetti-root"></div>
@@ -1016,6 +1059,7 @@
   <script src="pronunciation.js?v=20"></script>
   <script src="games-ui.js?v=20"></script>
   <script src="classroom.js?v=22"></script>
-  <script src="app.js?v=22"></script>
+  <script src="admin-game-catalog.js?v=24"></script>
+  <script src="app.js?v=24"></script>
 </body>
 </html>

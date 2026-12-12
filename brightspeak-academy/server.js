@@ -20,6 +20,7 @@ const enrollmentMod = require('./lib/enrollment');
 const rewardsMod = require('./lib/rewards');
 const homelabSso = require('./lib/homelab-sso');
 const webauthnMod = require('./lib/webauthn');
+const gameCatalogMod = require('./lib/game-catalog');
 
 const PUBLIC_DIR = path.join(env.APP_DIR, 'public');
 const MAX_JSON_BODY = 12 * 1024 * 1024;   // 12 MB (for camera snapshots or base64 uploads)
@@ -2153,6 +2154,25 @@ function createServer(conn = dbMod.openDb(), opts = {}) {
           benchmark,
           quotaReport
         });
+      }
+
+      if (p === '/api/admin/game-catalog' && method === 'GET') {
+        assertSuperAdmin(sess);
+        return sendJson(res, 200, { ok: true, ...gameCatalogMod.buildGameCatalog() });
+      }
+
+      if (p === '/api/admin/game-catalog/preview' && method === 'POST') {
+        assertSuperAdmin(sess);
+        const body = await readJson(req);
+        const gameId = String(body.gameId || '').trim();
+        if (!gameId) return sendJson(res, 400, { ok: false, error: 'กรุณาระบุรหัสเกม' });
+        const preview = gameCatalogMod.buildPreviewPayload(gameId, {
+          level: body.level,
+          lang: body.lang,
+          seed: body.seed
+        }, conn);
+        if (!preview) return sendJson(res, 404, { ok: false, error: 'ไม่พบเกมที่ต้องการ' });
+        return sendJson(res, 200, { ok: true, ...preview });
       }
 
       if (p === '/api/admin/families' && method === 'POST') {

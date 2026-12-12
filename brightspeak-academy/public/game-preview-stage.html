@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BrightSpeak Game Preview Stage</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css?v=23" />
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: #e2e8f0;
+      width: 960px;
+      min-height: 620px;
+      overflow-x: hidden;
+    }
+    .preview-stage-wrap {
+      width: 960px;
+      min-height: 620px;
+      padding: 14px;
+      background: linear-gradient(145deg, #eef2ff 0%, #f8fafc 50%, #fef3c7 100%);
+      display: flex;
+      flex-direction: column;
+    }
+    .preview-stage-wrap .board-pane {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      background: #ffffff;
+      border-radius: 22px;
+      box-shadow: 0 12px 32px rgba(15, 23, 42, 0.12);
+      border: 1px solid rgba(15, 23, 42, 0.08);
+      overflow: hidden;
+      min-height: 592px;
+    }
+    .preview-stage-wrap .board-top {
+      padding: 12px 18px;
+      border-bottom: 1px solid #e5ebf5;
+      background: #ffffff;
+    }
+    .preview-stage-wrap .game-canvas {
+      flex: 1;
+      padding: 16px 20px;
+      overflow: visible;
+    }
+    .preview-phase-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      background: #eef2ff;
+      color: #312e81;
+      border: 1px solid #c7d2fe;
+    }
+    .preview-phase-pill.math {
+      background: #ecfdf5;
+      color: #065f46;
+      border-color: #a7f3d0;
+    }
+  </style>
+</head>
+<body>
+  <div id="stage-root" class="preview-stage-wrap">
+    <div class="board-pane">
+      <div class="board-top">
+        <div class="row center gap-xs">
+          <span id="board-game-emoji" class="board-emoji">🦁</span>
+          <div>
+            <div id="board-game-name" class="board-title">Game Preview</div>
+            <div id="board-game-prompt" class="board-sub">Ready</div>
+          </div>
+        </div>
+        <div class="row center gap-xs">
+          <span id="stage-meta-pill" class="preview-phase-pill">Lv.2</span>
+        </div>
+      </div>
+      <div id="game-canvas" class="game-canvas"></div>
+    </div>
+  </div>
+  <div id="confetti-root" class="confetti-root"></div>
+
+  <script src="math-visuals.js?v=23"></script>
+  <script src="games-ui.js?v=23"></script>
+  <script>
+    window.__renderPreview = function (gameDef, payload, opts) {
+      opts = opts || {};
+      const canvas = document.getElementById('game-canvas');
+      document.getElementById('board-game-emoji').textContent = gameDef.emoji || '🎮';
+      document.getElementById('board-game-name').textContent = gameDef.name || gameDef.id;
+      const pill = document.getElementById('stage-meta-pill');
+      pill.textContent = opts.badgeText || (gameDef.subject === 'math' ? 'คณิตศาสตร์' : 'ภาษาอังกฤษ');
+      pill.className = 'preview-phase-pill' + (gameDef.subject === 'math' ? ' math' : '');
+
+      window.BrightSpeakGames.stopAll();
+      const confRoot = document.getElementById('confetti-root');
+      if (confRoot) confRoot.innerHTML = '';
+      window.BrightSpeakGames.render(canvas, gameDef, {
+        payload: payload,
+        stepKey: 'preview-' + gameDef.id + '-' + Date.now(),
+        forceReset: true,
+        hideStudentBoardControls: false,
+        victoryDisplaySec: 0,
+        isTeacherSpeakingFn: () => true // keep Kim's Memory countdown paused while capturing study view!
+      });
+
+      if (opts.shuffleToQuiz) {
+        window.BrightSpeakGames.shuffleToQuiz();
+      }
+      if (opts.startSong) {
+        window.BrightSpeakGames.startSong();
+      }
+      if (confRoot) confRoot.innerHTML = '';
+      return { ok: true, state: window.BrightSpeakGames.getBoardState() };
+    };
+  </script>
+</body>
+</html>

@@ -4,7 +4,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
 const env = require('./env');
-const { getDb, getAllSettings, genId, DATA_DIR } = require('./db');
+const { getDb, getAllSettings, genId, DATA_DIR, bkkMonthRangeIso, bkkCurrentMonthRangeIso } = require('./db');
 const { getTeacher, getOutfit } = require('./teachers');
 
 const TTS_CACHE_DIR = path.join(DATA_DIR, 'tts');
@@ -119,7 +119,10 @@ function resolveEngineConfig(studentId = null, familyId = null, conn = getDb()) 
     contextCompressionEnabled: settings.contextCompressionEnabled !== false,
     compressionTriggerTokens: Number(settings.compressionTriggerTokens) || 16000,
     compressionTargetTokens: Number(settings.compressionTargetTokens) || 8000,
-    curriculumDifficultyPreset: settings.curriculumDifficultyPreset || 'starter',
+    curriculumDifficultyPreset: settings.curriculumDifficultyPreset || 'age',
+    mathInstructionLang: ['th', 'bilingual', 'en'].includes(settings.mathInstructionLang) ? settings.mathInstructionLang : 'th',
+    mathShowThaiNumerals: settings.mathShowThaiNumerals !== false,
+    allowStudentBooking: settings.allowStudentBooking !== false,
     teacherThaiRatioPct: Number.isFinite(Number(settings.teacherThaiRatioPct)) ? Number(settings.teacherThaiRatioPct) : 15,
     warmupTalkStyle: settings.warmupTalkStyle || 'extended',
     victoryScreenSec: Number.isFinite(Number(settings.victoryScreenSec)) ? Number(settings.victoryScreenSec) : 8,
@@ -149,9 +152,9 @@ function resolveEngineConfig(studentId = null, familyId = null, conn = getDb()) 
     if (row && PRONUNCIATION_LEVELS.has(row.pronunciation_strictness)) cfg.pronunciationStrictness = row.pronunciation_strictness;
   }
 
-  // Monthly budget auto-fallback guard
-  const monthPrefix = new Date().toISOString().slice(0, 7);
-  const spentRow = conn.prepare('SELECT COALESCE(SUM(cost_thb), 0) AS spent FROM telemetry_logs WHERE created_at LIKE ?').get(`${monthPrefix}%`);
+  // Monthly budget auto-fallback guard (Bangkok calendar month!)
+  const { startIso: mStart, endIso: mEnd } = bkkCurrentMonthRangeIso();
+  const spentRow = conn.prepare('SELECT COALESCE(SUM(cost_thb), 0) AS spent FROM telemetry_logs WHERE created_at >= ? AND created_at < ?').get(mStart, mEnd);
   const spentMonthThb = Number(spentRow && spentRow.spent) || 0;
   const budgetCap = Number(settings.monthlyBudgetCapThb) || 0;
   let budgetFallbackActive = false;
@@ -577,7 +580,7 @@ function getBenchmarkSummary(conn = getDb()) {
     ORDER BY total_cost_thb DESC, avg_total_ms ASC
   `).all();
 
-  const monthPrefix = new Date().toISOString().slice(0, 7);
+  const { monthPrefix, startIso: bmStart, endIso: bmEnd } = bkkCurrentMonthRangeIso();
   const monthAgg = conn.prepare(`
     SELECT
       COALESCE(SUM(cost_thb), 0) AS total_cost,
@@ -588,8 +591,8 @@ function getBenchmarkSummary(conn = getDb()) {
       COALESCE(SUM(CASE WHEN brain_provider LIKE 'gemini-live%' THEN cost_thb ELSE 0 END), 0) AS live_cost,
       COALESCE(SUM(CASE WHEN brain_provider LIKE 'gemini-live%' THEN duration_sec ELSE 0 END), 0) AS live_sec
     FROM telemetry_logs
-    WHERE created_at LIKE ?
-  `).get(`${monthPrefix}%`) || {};
+    WHERE created_at >= ? AND created_at < ?
+  `).get(bmStart, bmEnd) || {};
 
   const recent = conn.prepare('SELECT * FROM telemetry_logs ORDER BY COALESCE(updated_at, created_at) DESC LIMIT 20').all();
 
@@ -684,13 +687,15 @@ function getLessonCostLedger({ familyId = null, studentId = null, month = null, 
     params.push(studentId);
   }
   if (month && /^\d{4}-\d{2}$/.test(month)) {
-    where.push("COALESCE(b.started_at, b.scheduled_start_iso) LIKE ?");
-    params.push(`${month}%`);
+    const [my, mm] = month.split('-').map(Number);
+    const [msIso, meIso] = bkkMonthRangeIso(my, mm - 1);
+    where.push('COALESCE(b.started_at, b.scheduled_start_iso) >= ? AND COALESCE(b.started_at, b.scheduled_start_iso) < ?');
+    params.push(msIso, meIso);
   }
 
   const rows = conn.prepare(`
     SELECT
-      b.id, b.student_id, b.family_id, b.teacher_id, b.status,
+      b.id, b.student_id, b.family_id, b.teacher_id, b.status, b.subject,
       b.scheduled_start_iso, b.started_at, b.completed_at, b.duration_min,
       b.stars_earned, b.summary,
       s.nickname AS student_nickname, s.avatar_emoji AS student_emoji
@@ -756,6 +761,7 @@ function getLessonCostLedger({ familyId = null, studentId = null, month = null, 
       studentId: r.student_id,
       studentNickname: r.student_nickname,
       studentEmoji: r.student_emoji || '🧒',
+      subject: r.subject || 'english',
       teacherId: r.teacher_id,
       teacherName: teacher ? teacher.name : 'AI Tutor',
       status: r.status,

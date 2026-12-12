@@ -110,7 +110,44 @@ window.BrightSpeakApp = (function () {
 
   const calendarStates = {};
 
-  function computeMonthAttendanceStats(year, monthIdx, dayMap, todayKey) {
+  function spriteImgHtml(url, fallbackEmoji = '🦁', cls = 'sprite-img', alt = '') {
+    if (!url) return `<span class="sprite-fallback">${esc(fallbackEmoji)}</span>`;
+    const full = url.startsWith('http') ? url : `${apiBase()}${url}`;
+    const safeFb = esc(fallbackEmoji).replace(/'/g, '&#39;');
+    return `<img class="${cls}" src="${esc(full)}" alt="${esc(alt)}" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'sprite-fallback',textContent:'${safeFb}'}))" />`;
+  }
+
+  const THAI_DOW_SHORT = ['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.'];
+  function formatDaysThai(days) {
+    if (!Array.isArray(days) || !days.length) return 'ยังไม่กำหนดวัน';
+    return days.map((d) => THAI_DOW_SHORT[Number(d)] || '').filter(Boolean).join(' ');
+  }
+
+  function openModal(id) {
+    const el = document.getElementById(id);
+    if (el) el.classList.remove('hidden');
+  }
+  function closeModal(id) {
+    const el = document.getElementById(id);
+    if (el) el.classList.add('hidden');
+  }
+  function bindGlobalModals() {
+    document.querySelectorAll('[data-close-modal]').forEach((btn) => {
+      btn.onclick = () => closeModal(btn.dataset.closeModal);
+    });
+    document.querySelectorAll('.modal-backdrop').forEach((bg) => {
+      bg.addEventListener('click', (e) => {
+        if (e.target === bg) bg.classList.add('hidden');
+      });
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        document.querySelectorAll('.modal-backdrop:not(.hidden)').forEach((bg) => bg.classList.add('hidden'));
+      }
+    });
+  }
+
+  function computeMonthAttendanceStats(year, monthIdx, dayMap, todayKey, minStartDateKey = '') {
     const daysInMonth = new Date(Date.UTC(year, monthIdx + 1, 0)).getUTCDate();
     const todayParts = todayKey.split('-').map(Number);
     const isCurrentMonth = todayParts[0] === year && (todayParts[1] - 1) === monthIdx;
@@ -137,7 +174,8 @@ window.BrightSpeakApp = (function () {
       upcomingClasses += bookCount;
       missedClasses += missCount;
 
-      if (d <= maxEvalDay) {
+      const beforeStart = minStartDateKey && key < minStartDateKey;
+      if (d <= maxEvalDay && !beforeStart) {
         if (doneCount > 0) {
           attendedDays += 1;
           curStudyStreak += 1;
@@ -156,6 +194,7 @@ window.BrightSpeakApp = (function () {
     if (maxEvalDay > 0) {
       for (let d = maxEvalDay; d >= 1; d -= 1) {
         const key = `${year}-${String(monthIdx + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        if (minStartDateKey && key < minStartDateKey) break;
         const list = dayMap.get(key) || [];
         if (list.some((b) => b.status === 'completed')) break;
         trailingRestDays += 1;
@@ -193,14 +232,22 @@ window.BrightSpeakApp = (function () {
     return `<span class="subject-chip ${isMath ? 'math' : 'english'}">${isMath ? '🔢 คณิต' : '🗣️ English'}</span>`;
   }
 
-  function renderBookingCalendar({ rootId, studentId, studentLabel = '', bookings = [], isParent = false, onChanged = () => {}, onEnterClass = null }) {
+  function renderBookingCalendar({ rootId, studentId, studentLabel = '', bookings = [], enrollments = [], allowStudentBooking = true, studentCreatedAt = '', isParent = false, onChanged = () => {}, onEnterClass = null, onRequestEnroll = null }) {
     const root = document.getElementById(rootId);
     if (!root) return;
 
     const todayKey = fmtBkkDateKey(Date.now());
     const [tY, tM] = todayKey.split('-').map(Number);
+    const minStartDateKey = studentCreatedAt ? fmtBkkDateKey(studentCreatedAt) : '';
+    const enrollMap = new Map((enrollments || []).map((e) => [e.subjectId, e]));
+    const isSubjEnrolled = (sid) => {
+      if (!enrollments || !enrollments.length) return true;
+      const e = enrollMap.get(sid);
+      return Boolean(e && e.isEnrolled);
+    };
 
     if (!calendarStates[rootId]) {
+      const firstEnr = (enrollments || []).find((e) => e.isEnrolled);
       calendarStates[rootId] = {
         year: tY,
         month: tM - 1,
@@ -208,10 +255,14 @@ window.BrightSpeakApp = (function () {
         selectedTime: '17:30',
         selectedDuration: 15,
         selectedTeacherId: '',
-        selectedSubject: 'english'
+        selectedSubject: firstEnr ? firstEnr.subjectId : 'english'
       };
     }
     const st = calendarStates[rootId];
+    if (!isSubjEnrolled(st.selectedSubject)) {
+      const alt = (enrollments || []).find((e) => e.isEnrolled);
+      if (alt) st.selectedSubject = alt.subjectId;
+    }
 
     // Filter bookings for this student (ignore cancelled for calendar clutter)
     const stuBookings = (bookings || []).filter((b) => (!studentId || b.studentId === studentId) && b.status !== 'cancelled');
@@ -223,7 +274,7 @@ window.BrightSpeakApp = (function () {
       dayMap.get(dk).push(b);
     }
 
-    const stats = computeMonthAttendanceStats(st.year, st.month, dayMap, todayKey);
+    const stats = computeMonthAttendanceStats(st.year, st.month, dayMap, todayKey, minStartDateKey);
     const firstDow = new Date(Date.UTC(st.year, st.month, 1)).getUTCDay();
     const daysInMonth = stats.daysInMonth;
 
@@ -239,6 +290,8 @@ window.BrightSpeakApp = (function () {
     const selDatePretty = `${selParts[2]} ${THAI_MONTHS[(selParts[1] || 1) - 1]} ${selParts[0] + 543}`;
     const isSelToday = st.selectedDate === todayKey;
     const isSelPast = st.selectedDate < todayKey;
+    const selSubjEnr = enrollMap.get(st.selectedSubject) || null;
+    const selSubjAllowed = isSubjEnrolled(st.selectedSubject);
 
     const teacherOpts = `<option value="">🎲 สุ่มครูอัตโนมัติ (ก่อนเรียน 1 ชม.)</option>` +
       (catalog.teachers || []).map((t) => `<option value="${t.id}" ${st.selectedTeacherId === t.id ? 'selected' : ''}>${t.name} (${t.roleTitle})</option>`).join('');
@@ -256,7 +309,8 @@ window.BrightSpeakApp = (function () {
       const isToday = dk === todayKey;
       const isSel = dk === st.selectedDate;
       const isPast = dk < todayKey;
-      const isRest = isPast && !doneList.length && !upList.length && !missList.length;
+      const beforeStart = minStartDateKey && dk < minStartDateKey;
+      const isRest = isPast && !beforeStart && !doneList.length && !upList.length && !missList.length;
 
       // Check consecutive study day with previous day for streak highlight
       const prevKey = d > 1 ? `${st.year}-${String(st.month + 1).padStart(2, '0')}-${String(d - 1).padStart(2, '0')}` : '';
@@ -277,10 +331,13 @@ window.BrightSpeakApp = (function () {
       const pills = [];
       if (doneList.length) {
         const starsSum = doneList.reduce((acc, x) => acc + (Number(x.starsEarned) || 0), 0);
-        pills.push(`<span class="cal-pill done">${isStreakDay ? '🔥' : '✓'} ${doneList.length > 1 ? `${doneList.length} คาบ` : (starsSum ? `⭐${starsSum}` : 'เรียนแล้ว')}</span>`);
+        const subjIcon = doneList.every((x) => x.subject === 'math') ? '🔢' : (doneList.some((x) => x.subject === 'math') ? '🗣️🔢' : '✓');
+        pills.push(`<span class="cal-pill done">${isStreakDay ? '🔥' : subjIcon} ${doneList.length > 1 ? `${doneList.length} คาบ` : (starsSum ? `⭐${starsSum}` : 'เรียนแล้ว')}</span>`);
       }
       if (upList.length) {
-        pills.push(`<span class="cal-pill booked">🕒 ${fmtBkkTime(upList[0].scheduledStartIso)}${upList.length > 1 ? ` +${upList.length - 1}` : ''}</span>`);
+        const firstSubj = upList[0].subject === 'math' ? '🔢' : '🗣️';
+        const pillCls = upList[0].subject === 'math' ? 'cal-pill booked math-pill' : 'cal-pill booked';
+        pills.push(`<span class="${pillCls}">${firstSubj} ${fmtBkkTime(upList[0].scheduledStartIso)}${upList.length > 1 ? ` +${upList.length - 1}` : ''}</span>`);
       }
       if (missList.length && !doneList.length) {
         pills.push(`<span class="cal-pill missed">⏰ พลาด</span>`);
@@ -298,10 +355,15 @@ window.BrightSpeakApp = (function () {
     }
 
     const restStatText = stats.attendedDays === 0
-      ? (stats.maxEvalDay > 0 ? `ยังไม่เริ่ม (${stats.maxEvalDay} วัน)` : 'เดือนหน้า')
+      ? (stats.maxEvalDay > 0 ? `ยังไม่เริ่ม` : 'เดือนหน้า')
       : stats.maxRestGap > 0
         ? `หยุดยาวสุด ${stats.maxRestGap} วัน`
         : 'ไม่เคยหยุดเลย! 🌟';
+
+    const canShowBookBox = (!isSelPast || isParent) && (isParent || allowStudentBooking);
+    const parentNowBtn = (isSelToday && isParent && selSubjAllowed)
+      ? `<button type="button" class="btn btn-gold btn-xs" data-cal-book-now="1">⚡ จองเรียนตอนนี้เลย (ผู้ปกครอง)</button>`
+      : '';
 
     root.innerHTML = `
       <div class="cal-shell">
@@ -340,8 +402,9 @@ window.BrightSpeakApp = (function () {
             <div class="cal-grid">${cellsHtml.join('')}</div>
             <div class="cal-legend">
               <span><i class="dot done"></i> เรียนแล้ว (🔥 ติดกัน)</span>
-              <span><i class="dot booked"></i> จองเวลาไว้</span>
-              <span><i class="dot rest"></i> วันหยุดพัก</span>
+              <span><i class="dot booked"></i> 🗣️ อังกฤษ</span>
+              <span><i class="dot booked-math"></i> 🔢 คณิตศาสตร์</span>
+              <span><i class="dot rest"></i> วันพัก</span>
               <span><i class="dot missed"></i> พลาดนัด</span>
             </div>
           </div>
@@ -352,7 +415,7 @@ window.BrightSpeakApp = (function () {
                 <div class="cal-drawer-kicker">${isSelToday ? '✨ วันนี้ (TODAY)' : isSelPast ? '📜 ย้อนหลัง' : '📌 เลือกเวลาจองคิว'}</div>
                 <h4 class="cal-drawer-date">📅 ${selDatePretty}</h4>
               </div>
-              ${isSelToday ? `<button type="button" class="btn btn-gold btn-xs" data-cal-book-now="1">⚡ จองเรียนตอนนี้เลย</button>` : ''}
+              ${parentNowBtn}
             </div>
 
             ${selBookings.length ? `
@@ -373,44 +436,58 @@ window.BrightSpeakApp = (function () {
                   </div>
                 `).join('')}
               </div>
-            ` : `<div class="cal-empty-day">ยังไม่มีคิวเรียนในวันที่ ${selParts[2]} — กดเลือกเวลาด้านล่างเพื่อจองได้เลย!</div>`}
+            ` : `<div class="cal-empty-day">ยังไม่มีคิวเรียนในวันที่ ${selParts[2]} — เลือกวิชาที่ลงทะเบียนแล้วและเวลาเรียนด้านล่างได้เลย!</div>`}
 
-            ${(!isSelPast || isParent) ? `
+            ${canShowBookBox ? `
               <div class="cal-book-box">
-                <div class="cal-subhead">📚 วิชาที่จะเรียน:</div>
+                <div class="cal-subhead">📚 วิชาที่จะจองเรียน:</div>
                 <div class="cal-subject-seg">
-                  ${SUBJECT_CHOICES.map((sj) => `<button type="button" class="cal-subject-btn ${st.selectedSubject === sj.id ? 'active' : ''}" data-cal-subject="${sj.id}">${sj.emoji} ${sj.label}</button>`).join('')}
+                  ${SUBJECT_CHOICES.map((sj) => {
+                    const enr = enrollMap.get(sj.id);
+                    const ok = isSubjEnrolled(sj.id);
+                    const tag = !ok ? (enr && enr.isPending ? ' ⏳' : ' 🔒') : '';
+                    return `<button type="button" class="cal-subject-btn ${st.selectedSubject === sj.id ? 'active' : ''}${!ok ? ' locked-subj' : ''}" data-cal-subject="${sj.id}">${sj.emoji} ${sj.label}${tag}</button>`;
+                  }).join('')}
                 </div>
-                <div class="cal-subhead mt-xs">⏰ เลือกเวลาเรียน (แตะปุ่มเวลาได้เลย):</div>
-                <div class="cal-slot-grid">
-                  ${QUICK_SLOTS.map((tm) => `<button type="button" class="cal-slot-btn ${st.selectedTime === tm ? 'active' : ''}" data-cal-slot="${tm}">${tm}</button>`).join('')}
-                </div>
-                <div class="grid-2 gap-xs mt-xs">
-                  <label class="lbl text-xs">หรือพิมพ์เวลาเอง
-                    <input type="time" class="inp inp-sm" data-cal-custom-time="1" value="${st.selectedTime}" />
+                ${!selSubjAllowed ? `
+                  <div class="cal-enroll-gate mt-xs">
+                    <div><b>🔒 ยังไม่ได้ลงทะเบียนวิชา${subjectLabel(st.selectedSubject)}</b></div>
+                    <div class="muted text-xs mt-xs">${selSubjEnr && selSubjEnr.isPending ? 'ส่งคำขอลงทะเบียนแล้ว รอผู้ปกครองอนุมัติก่อนจึงจะจองเวลาเรียนได้ค่ะ' : 'ต้องลงทะเบียนวิชานี้ก่อนจึงจะจองตารางเรียนได้ค่ะ'}</div>
+                    ${onRequestEnroll ? `<button type="button" class="btn btn-gold btn-sm mt-xs" data-cal-req-enroll="${st.selectedSubject}" ${selSubjEnr && selSubjEnr.isPending && !isParent ? 'disabled' : ''}>${isParent ? `📝 ลงทะเบียนวิชา${subjectLabel(st.selectedSubject)}ให้เลย` : (selSubjEnr && selSubjEnr.isPending ? '⏳ รอผู้ปกครองอนุมัติ' : `📝 ขอลงทะเบียนวิชา${subjectLabel(st.selectedSubject)}`)}</button>` : ''}
+                  </div>
+                ` : `
+                  <div class="cal-subhead mt-xs">⏰ เลือกเวลาเรียน (แตะปุ่มเวลาได้เลย):</div>
+                  <div class="cal-slot-grid">
+                    ${QUICK_SLOTS.map((tm) => `<button type="button" class="cal-slot-btn ${st.selectedTime === tm ? 'active' : ''}" data-cal-slot="${tm}">${tm}</button>`).join('')}
+                  </div>
+                  <div class="grid-2 gap-xs mt-xs">
+                    <label class="lbl text-xs">หรือพิมพ์เวลาเอง
+                      <input type="time" class="inp inp-sm" data-cal-custom-time="1" value="${st.selectedTime}" />
+                    </label>
+                    <label class="lbl text-xs">ระยะเวลาคาบ
+                      <select class="inp inp-sm" data-cal-dur="1">
+                        <option value="10" ${st.selectedDuration === 10 ? 'selected' : ''}>10 นาที</option>
+                        <option value="15" ${st.selectedDuration === 15 ? 'selected' : ''}>15 นาที (แนะนำ)</option>
+                        <option value="20" ${st.selectedDuration === 20 ? 'selected' : ''}>20 นาที</option>
+                      </select>
+                    </label>
+                  </div>
+                  <label class="lbl text-xs mt-xs">เลือกคุณครู
+                    <select class="inp inp-sm" data-cal-teacher="1">${teacherOpts}</select>
                   </label>
-                  <label class="lbl text-xs">ระยะเวลาคาบ
-                    <select class="inp inp-sm" data-cal-dur="1">
-                      <option value="10" ${st.selectedDuration === 10 ? 'selected' : ''}>10 นาที</option>
-                      <option value="15" ${st.selectedDuration === 15 ? 'selected' : ''}>15 นาที (แนะนำ)</option>
-                      <option value="20" ${st.selectedDuration === 20 ? 'selected' : ''}>20 นาที</option>
-                    </select>
-                  </label>
-                </div>
-                <label class="lbl text-xs mt-xs">เลือกคุณครู
-                  <select class="inp inp-sm" data-cal-teacher="1">${teacherOpts}</select>
-                </label>
-                <button type="button" class="btn btn-gold mt-sm" style="width:100%" data-cal-submit="1">
-                  📌 ยืนยันจองวันที่ ${selParts[2]} ${THAI_MONTHS[(selParts[1] || 1) - 1]} เวลา ${st.selectedTime} น.
-                </button>
+                  <button type="button" class="btn btn-gold mt-sm" style="width:100%" data-cal-submit="1">
+                    📌 ยืนยันจอง${subjectLabel(st.selectedSubject)} วันที่ ${selParts[2]} ${THAI_MONTHS[(selParts[1] || 1) - 1]} เวลา ${st.selectedTime} น.
+                  </button>
+                `}
               </div>
-            ` : `<div class="muted text-xs mt-sm">วันที่ผ่านมาแล้ว (ผู้ปกครองสามารถจองชดเชยได้ในหน้าผู้ปกครองค่ะ)</div>`}
+            ` : `<div class="muted text-xs mt-sm">${!isParent && !allowStudentBooking ? '🔒 บ้านนี้ตั้งค่าให้ผู้ปกครองเป็นผู้จัดตารางเรียนให้เท่านั้นค่ะ' : 'วันที่ผ่านมาแล้ว (ผู้ปกครองสามารถจองชดเชยได้ในหน้าผู้ปกครองค่ะ)'}</div>`}
           </div>
         </div>
       </div>
     `;
 
     // Wire calendar events
+    const rerenderArgs = { rootId, studentId, studentLabel, bookings, enrollments, allowStudentBooking, studentCreatedAt, isParent, onChanged, onEnterClass, onRequestEnroll };
     root.querySelectorAll('[data-cal-nav]').forEach((btn) => {
       btn.onclick = () => {
         const delta = Number(btn.dataset.calNav) || 0;
@@ -418,7 +495,7 @@ window.BrightSpeakApp = (function () {
         st.year = nextDate.getUTCFullYear();
         st.month = nextDate.getUTCMonth();
         st.selectedDate = `${st.year}-${String(st.month + 1).padStart(2, '0')}-01`;
-        renderBookingCalendar({ rootId, studentId, studentLabel, bookings, isParent, onChanged, onEnterClass });
+        renderBookingCalendar(rerenderArgs);
       };
     });
     const todayBtn = root.querySelector('[data-cal-today]');
@@ -427,19 +504,19 @@ window.BrightSpeakApp = (function () {
         st.year = tY;
         st.month = tM - 1;
         st.selectedDate = todayKey;
-        renderBookingCalendar({ rootId, studentId, studentLabel, bookings, isParent, onChanged, onEnterClass });
+        renderBookingCalendar(rerenderArgs);
       };
     }
     root.querySelectorAll('[data-cal-date]').forEach((cell) => {
       cell.onclick = () => {
         st.selectedDate = cell.dataset.calDate;
-        renderBookingCalendar({ rootId, studentId, studentLabel, bookings, isParent, onChanged, onEnterClass });
+        renderBookingCalendar(rerenderArgs);
       };
     });
     root.querySelectorAll('[data-cal-slot]').forEach((slotBtn) => {
       slotBtn.onclick = () => {
         st.selectedTime = slotBtn.dataset.calSlot;
-        renderBookingCalendar({ rootId, studentId, studentLabel, bookings, isParent, onChanged, onEnterClass });
+        renderBookingCalendar(rerenderArgs);
       };
     });
     const customTime = root.querySelector('[data-cal-custom-time]');
@@ -448,16 +525,20 @@ window.BrightSpeakApp = (function () {
         if (customTime.value) {
           st.selectedTime = customTime.value;
           const sub = root.querySelector('[data-cal-submit]');
-          if (sub) sub.textContent = `📌 ยืนยันจองวันที่ ${selParts[2]} ${THAI_MONTHS[(selParts[1] || 1) - 1]} เวลา ${st.selectedTime} น.`;
+          if (sub) sub.textContent = `📌 ยืนยันจอง${subjectLabel(st.selectedSubject)} วันที่ ${selParts[2]} ${THAI_MONTHS[(selParts[1] || 1) - 1]} เวลา ${st.selectedTime} น.`;
         }
       };
     }
     root.querySelectorAll('[data-cal-subject]').forEach((btn) => {
       btn.onclick = () => {
         st.selectedSubject = btn.dataset.calSubject;
-        root.querySelectorAll('[data-cal-subject]').forEach((x) => x.classList.toggle('active', x === btn));
+        renderBookingCalendar(rerenderArgs);
       };
     });
+    const reqEnrollBtn = root.querySelector('[data-cal-req-enroll]');
+    if (reqEnrollBtn && typeof onRequestEnroll === 'function') {
+      reqEnrollBtn.onclick = () => onRequestEnroll(reqEnrollBtn.dataset.calReqEnroll);
+    }
     const durSel = root.querySelector('[data-cal-dur]');
     if (durSel) durSel.onchange = () => { st.selectedDuration = Number(durSel.value) || 15; };
     const tSel = root.querySelector('[data-cal-teacher]');
@@ -565,7 +646,16 @@ window.BrightSpeakApp = (function () {
         r.students.forEach((s) => {
           const card = document.createElement('div');
           card.className = 'avatar-card';
-          card.innerHTML = `<div class="emo">${esc(s.avatar_emoji)}</div><div class="nm">${esc(s.nickname)}</div><div class="meta">${esc(s.name)} · Lv.${s.level} · ⭐${s.total_stars}</div>`;
+          const enrIds = Array.isArray(s.enrolled_subjects) ? s.enrolled_subjects : [];
+          const subjTags = enrIds.length
+            ? enrIds.map((id) => `<span class="mini-subj-pill ${id}">${id === 'math' ? '🔢 คณิต' : '🗣️ EN'}</span>`).join('')
+            : '<span class="mini-subj-pill none">รอลงทะเบียนวิชา</span>';
+          card.innerHTML = `
+            <div class="avatar-sprite-box">${spriteImgHtml(s.avatar_sprite_url, s.avatar_emoji, 'avatar-sprite-img', s.nickname)}</div>
+            <div class="nm">${esc(s.nickname)}</div>
+            <div class="meta">${esc(s.name)} · ⭐${s.total_stars}</div>
+            <div class="row center gap-xs mt-xs" style="justify-content:center;flex-wrap:wrap">${subjTags}</div>
+          `;
           card.onclick = () => {
             pickedStudent = s;
             pinBuffer = '';
@@ -692,11 +782,423 @@ window.BrightSpeakApp = (function () {
     dots.forEach((d, i) => d.classList.toggle('filled', i < pinBuffer.length));
   }
 
+  // ==================== INTERACTIVE MODALS: STAR SHOP, REVIEW DECK, ENROLL & TIMETABLE ====================
+  const EN_LV_NAMES = {
+    0: '🌱 Pre-Starters (คำแรก · อนุบาล)',
+    1: '📘 Starters A (ป.1)',
+    2: '📗 Starters B (ป.2–3)',
+    3: '📙 Movers (ป.4–5)',
+    4: '📕 Flyers (ป.6)',
+    5: '🚀 Key (ม.1–2)',
+    6: '👑 Preliminary (ม.3)'
+  };
+  const MATH_LV_NAMES = {
+    0: 'M0 อนุบาล 1 (3–4 ปี)', 1: 'M1 อนุบาล 2 (4–5 ปี)', 2: 'M2 อนุบาล 3 (5–6 ปี)',
+    3: 'M3 ป.1 (6–7 ปี)', 4: 'M4 ป.2 (7–8 ปี)', 5: 'M5 ป.3 (8–9 ปี)',
+    6: 'M6 ป.4 (9–10 ปี)', 7: 'M7 ป.5 (10–11 ปี)', 8: 'M8 ป.6 (11–12 ปี)'
+  };
+
+  async function openStarShopModal(studentId, onUpdated = () => {}) {
+    openModal('modal-shop');
+    const body = document.getElementById('shop-modal-body');
+    const sub = document.getElementById('shop-wallet-sub');
+    body.innerHTML = '<div class="muted" style="padding:24px;text-align:center">⏳ กำลังเปิดหีบสมบัติร้านรางวัล...</div>';
+    try {
+      const res = await api(`/api/students/${studentId}/rewards`);
+      const rw = res.rewards;
+      if (sub) {
+        sub.textContent = `ดาวที่ใช้แลกได้: ${rw.availableStars} ⭐ · ดาวสะสมตลอดกาล: ${rw.totalStars} ⭐ (แลกแล้วไม่ลดอันดับ!)`;
+      }
+      const companions = (rw.items || []).filter((x) => x.category === 'companion');
+      const frames = (rw.items || []).filter((x) => x.category === 'frame');
+      const badges = rw.badges || [];
+
+      const renderItemBtn = (it, equippedId) => {
+        const isEq = it.id === equippedId;
+        if (isEq) return '<button type="button" class="btn btn-secondary btn-xs" disabled>✓ กำลังใช้อยู่</button>';
+        if (it.owned) return `<button type="button" class="btn btn-primary btn-xs" data-shop-equip="${it.id}">✨ สวมใส่เลย</button>`;
+        return `<button type="button" class="btn btn-gold btn-xs" data-shop-buy="${it.id}" ${it.canAfford ? '' : 'disabled'}>${it.canAfford ? `🎁 แลก ${it.cost} ⭐` : `🔒 ขาดอีก ${it.cost - rw.availableStars} ⭐`}</button>`;
+      };
+
+      body.innerHTML = `
+        <div class="shop-wallet-bar">
+          <div class="shop-wallet-pill gold">⭐ ใช้แลกได้ <b>${rw.availableStars}</b> ดาว</div>
+          <div class="shop-wallet-pill">🏆 สะสมทั้งหมด <b>${rw.totalStars}</b> ดาว</div>
+          <div class="shop-wallet-pill">🏅 ปลดล็อกเหรียญแล้ว <b>${badges.filter((b) => b.earned).length}/${badges.length}</b></div>
+        </div>
+
+        <h4 class="shop-sec-title">🐾 คู่หูและอวาตาร์ 3D Storybook</h4>
+        <div class="shop-grid">
+          ${companions.map((it) => `
+            <div class="shop-card rarity-${esc(it.rarity)} ${it.id === rw.avatarSprite ? 'equipped' : ''}">
+              <span class="rarity-pill ${esc(it.rarity)}">${esc(it.rarity.toUpperCase())}</span>
+              <div class="shop-sprite-wrap">${spriteImgHtml(it.sprite, it.emoji, 'shop-sprite-img', it.name)}</div>
+              <div class="shop-item-name">${esc(it.name)}</div>
+              <div class="shop-item-tag">${esc(it.tagline)}</div>
+              <div class="mt-xs">${renderItemBtn(it, rw.avatarSprite)}</div>
+            </div>
+          `).join('')}
+        </div>
+
+        <h4 class="shop-sec-title mt-md">🖼️ กรอบบัตร VIP Pass สุดหรู</h4>
+        <div class="shop-grid frames-grid">
+          ${frames.map((it) => `
+            <div class="shop-card rarity-${esc(it.rarity)} ${it.id === rw.equippedFrame ? 'equipped' : ''}">
+              <span class="rarity-pill ${esc(it.rarity)}">${esc(it.rarity.toUpperCase())}</span>
+              <div class="frame-swatch" style="background:${it.previewBg}"><span>${esc(it.emoji)}</span></div>
+              <div class="shop-item-name">${esc(it.name)}</div>
+              <div class="shop-item-tag">${esc(it.tagline)}</div>
+              <div class="mt-xs">${renderItemBtn(it, rw.equippedFrame)}</div>
+            </div>
+          `).join('')}
+        </div>
+
+        <h4 class="shop-sec-title mt-md">🏅 เหรียญความสำเร็จ (Achievement Badges)</h4>
+        <div class="badges-grid">
+          ${badges.map((b) => `
+            <div class="badge-card ${b.earned ? 'earned' : 'locked'}">
+              <div class="badge-em">${esc(b.emoji)}</div>
+              <div class="flex-1" style="min-width:0">
+                <div class="badge-title">${esc(b.title)}</div>
+                <div class="muted text-xs">${esc(b.desc)}</div>
+              </div>
+              <span class="status-chip ${b.earned ? 'completed' : ''}">${esc(b.progress)}</span>
+            </div>
+          `).join('')}
+        </div>
+      `;
+
+      body.querySelectorAll('[data-shop-buy]').forEach((btn) => {
+        btn.onclick = async () => {
+          btn.disabled = true;
+          try {
+            const r = await api(`/api/students/${studentId}/rewards/buy`, {
+              method: 'POST',
+              body: JSON.stringify({ itemId: btn.dataset.shopBuy })
+            });
+            if (r.student && session && session.student && session.student.id === studentId) {
+              session.student = r.student;
+            }
+            if (window.BrightSpeakGames && typeof window.BrightSpeakGames.burstConfetti === 'function') {
+              window.BrightSpeakGames.burstConfetti(32);
+            }
+            toast(`🎉 แลกรางวัล "${r.item.name}" และสวมใส่ให้เรียบร้อยแล้วค่ะ!`);
+            await onUpdated();
+            await openStarShopModal(studentId, onUpdated);
+          } catch (err) {
+            toast(`❌ ${err.message}`);
+            btn.disabled = false;
+          }
+        };
+      });
+
+      body.querySelectorAll('[data-shop-equip]').forEach((btn) => {
+        btn.onclick = async () => {
+          btn.disabled = true;
+          try {
+            const r = await api(`/api/students/${studentId}/rewards/equip`, {
+              method: 'POST',
+              body: JSON.stringify({ itemId: btn.dataset.shopEquip })
+            });
+            if (r.student && session && session.student && session.student.id === studentId) {
+              session.student = r.student;
+            }
+            toast('✨ เปลี่ยนลุคคู่หู/กรอบบัตร VIP เรียบร้อยแล้วค่ะ!');
+            await onUpdated();
+            await openStarShopModal(studentId, onUpdated);
+          } catch (err) {
+            toast(`❌ ${err.message}`);
+            btn.disabled = false;
+          }
+        };
+      });
+    } catch (e) {
+      body.innerHTML = `<div class="err-msg">โหลดร้านรางวัลไม่สำเร็จ: ${esc(e.message)}</div>`;
+    }
+  }
+
+  async function openReviewDeckModal(studentId) {
+    openModal('modal-review');
+    const body = document.getElementById('review-modal-body');
+    body.innerHTML = '<div class="muted" style="padding:24px;text-align:center">⏳ กำลังเตรียมแฟลชการ์ดทบทวน...</div>';
+    try {
+      const res = await api(`/api/students/${studentId}/review-deck`);
+      const cards = res.cards || [];
+      const mathFocus = res.mathFocus || [];
+      let idx = 0;
+      let flipped = false;
+
+      const speakWord = (word) => {
+        try {
+          if (!('speechSynthesis' in window)) return toast('เบราว์เซอร์นี้ไม่รองรับเสียงอ่านฟรีค่ะ');
+          window.speechSynthesis.cancel();
+          const u = new SpeechSynthesisUtterance(word);
+          u.lang = 'en-US';
+          u.rate = 0.84;
+          window.speechSynthesis.speak(u);
+        } catch (_) {}
+      };
+
+      const draw = () => {
+        const c = cards[idx] || null;
+        const badgeTxt = !c ? ''
+          : c.status === 'practice' ? '🎯 คำที่ควรฝึกซ้ำ'
+            : c.status === 'mastered' ? '⭐ จำได้แล้ว' : '✨ ศัพท์แนะนำระดับน้อง';
+        body.innerHTML = `
+          ${c ? `
+            <div class="flashcard-stage">
+              <div class="row between center mb-xs">
+                <span class="status-chip ${c.status === 'mastered' ? 'completed' : ''}">${badgeTxt}</span>
+                <span class="muted text-xs">ใบที่ ${idx + 1} / ${cards.length}</span>
+              </div>
+              <button type="button" class="flashcard-card ${flipped ? 'flipped' : ''}" id="fc-card-btn">
+                <div class="fc-emoji">${esc(c.emoji)}</div>
+                <div class="fc-word">${esc(c.word)}</div>
+                ${flipped
+                  ? `<div class="fc-answer"><b>🇹🇭 ${esc(c.th || 'ฝึกออกเสียงให้ชัดนะ!')}</b>${c.clue ? `<div class="muted text-sm mt-xs">${esc(c.clue)}</div>` : ''}</div>`
+                  : '<div class="muted text-sm mt-xs">👆 แตะการ์ดเพื่อพลิกดูคำแปล</div>'}
+              </button>
+              <div class="row center gap-sm mt-sm" style="justify-content:center;flex-wrap:wrap">
+                <button type="button" class="btn btn-ghost btn-sm" id="fc-prev" ${cards.length <= 1 ? 'disabled' : ''}>◀ ก่อนหน้า</button>
+                <button type="button" class="btn btn-gold btn-sm" id="fc-speak">🔊 ฟังเสียงอ่าน (ฟรี)</button>
+                <button type="button" class="btn btn-primary btn-sm" id="fc-next" ${cards.length <= 1 ? 'disabled' : ''}>ถัดไป ▶</button>
+              </div>
+            </div>
+          ` : '<div class="cal-empty-day">ยังไม่มีคำศัพท์ในชุดทบทวน</div>'}
+
+          ${mathFocus.length ? `
+            <div class="mt-md">
+              <h4 class="shop-sec-title">🔢 ทักษะคณิตศาสตร์ระดับ ${esc(res.mathLevel || '')} ที่กำลังฝึก</h4>
+              <div class="stack gap-xs mt-xs">
+                ${mathFocus.map((sk) => {
+                  const pct = sk.mastery === null ? null : Math.round(sk.mastery * 100);
+                  const icon = pct === null ? '⚪' : pct >= 75 ? '🟢' : pct >= 40 ? '🟡' : '🔴';
+                  return `<div class="booking-item"><span>${icon} <b>${esc(sk.title)}</b></span><span class="muted text-xs">${pct === null ? 'ยังไม่เคยฝึก' : `${pct}% (${sk.attempts} ครั้ง)`}</span></div>`;
+                }).join('')}
+              </div>
+            </div>
+          ` : ''}
+        `;
+        const fcBtn = document.getElementById('fc-card-btn');
+        if (fcBtn) fcBtn.onclick = () => { flipped = !flipped; draw(); };
+        const spBtn = document.getElementById('fc-speak');
+        if (spBtn && c) spBtn.onclick = () => speakWord(c.word);
+        const prevBtn = document.getElementById('fc-prev');
+        if (prevBtn) prevBtn.onclick = () => { idx = (idx - 1 + cards.length) % cards.length; flipped = false; draw(); };
+        const nextBtn = document.getElementById('fc-next');
+        if (nextBtn) nextBtn.onclick = () => { idx = (idx + 1) % cards.length; flipped = false; draw(); };
+      };
+      draw();
+    } catch (e) {
+      body.innerHTML = `<div class="err-msg">โหลดชุดทบทวนไม่สำเร็จ: ${esc(e.message)}</div>`;
+    }
+  }
+
+  function openEnrollScheduleModal({ student, enrollments = [], isParent = false, defaultSubject = 'english', onDone = () => {} }) {
+    openModal('modal-enroll-sched');
+    const titleEl = document.getElementById('enroll-modal-title');
+    const subEl = document.getElementById('enroll-modal-sub');
+    const body = document.getElementById('enroll-modal-body');
+
+    const enrMap = new Map((enrollments || []).map((e) => [e.subjectId, e]));
+    let selectedSubject = defaultSubject || 'english';
+    if (!isParent) {
+      const enrolledOnly = (enrollments || []).filter((e) => e.isEnrolled);
+      if (!enrolledOnly.length) {
+        titleEl.textContent = '🗓️ จัดตารางเรียนประจำสัปดาห์';
+        subEl.textContent = 'ยังไม่ได้ลงทะเบียนวิชาค่ะ';
+        body.innerHTML = '<div class="cal-empty-day">กรุณาลงทะเบียนวิชาภาษาอังกฤษ หรือ คณิตศาสตร์ก่อน จึงจะจัดตารางเรียนได้นะคะ!</div>';
+        return;
+      }
+      if (!enrolledOnly.some((e) => e.subjectId === selectedSubject)) {
+        selectedSubject = enrolledOnly[0].subjectId;
+      }
+    }
+
+    const drawForm = () => {
+      const curEnr = enrMap.get(selectedSubject) || {
+        subjectId: selectedSubject,
+        status: 'not_enrolled',
+        weeklyDays: selectedSubject === 'math' ? [2, 4, 6] : [1, 3, 5],
+        preferredHour: 17,
+        preferredMinute: 30,
+        durationMin: 15,
+        monthlyTarget: 12
+      };
+      const enLv = student.subjects ? student.subjects.english.level : Number(student.level || 0);
+      const mLv = student.subjects ? student.subjects.math.level : 0;
+      const daysSet = new Set(curEnr.weeklyDays || [1, 3, 5]);
+      const dayLabels = [[1, 'จันทร์'], [2, 'อังคาร'], [3, 'พุธ'], [4, 'พฤหัส'], [5, 'ศุกร์'], [6, 'เสาร์'], [0, 'อาทิตย์']];
+
+      titleEl.textContent = isParent
+        ? `📝 ลงทะเบียนวิชา & จัดตารางของ ${student.nickname}`
+        : `🗓️ ตั้งตารางเรียนประจำสัปดาห์ของ ${student.nickname}`;
+      subEl.textContent = isParent
+        ? 'ขั้นที่ 1: เลือกวิชาและระดับเรียน · ขั้นที่ 2: กำหนดวัน-เวลาเรียนแล้วระบบสร้างคิวให้ทั้งเดือนทันที!'
+        : 'เลือกวิชาที่ลงทะเบียนแล้ว กำหนดวันและเวลาที่สะดวก ระบบจะจัดคิวทั้งเดือนให้ตรงเวลาค่ะ';
+
+      const subjTabs = isParent
+        ? SUBJECT_CHOICES
+        : SUBJECT_CHOICES.filter((sj) => {
+            const e = enrMap.get(sj.id);
+            return e && e.isEnrolled;
+          });
+
+      body.innerHTML = `
+        <form id="form-modal-enroll-sched" class="stack gap-sm" autocomplete="off">
+          <div>
+            <div class="lbl mb-xs">1) เลือกวิชา</div>
+            <div class="cal-subject-seg">
+              ${subjTabs.map((sj) => {
+                const e = enrMap.get(sj.id);
+                const badge = e && e.isEnrolled ? ' ✅' : (e && e.isPending ? ' ⏳' : '');
+                return `<button type="button" class="cal-subject-btn ${selectedSubject === sj.id ? 'active' : ''}" data-es-subj="${sj.id}">${sj.emoji} ${sj.label}${badge}</button>`;
+              }).join('')}
+            </div>
+          </div>
+
+          ${isParent ? `
+            <div class="grid-2 gap-sm">
+              <label class="lbl">สถานะการลงทะเบียน
+                <select id="es-status" class="inp">
+                  <option value="enrolled" ${curEnr.status !== 'paused' ? 'selected' : ''}>✅ ลงทะเบียนเรียน (เปิดเรียนได้)</option>
+                  <option value="paused" ${curEnr.status === 'paused' ? 'selected' : ''}>⏸️ พักการเรียนชั่วคราว</option>
+                </select>
+              </label>
+              <label class="lbl">${selectedSubject === 'math' ? 'ระดับคณิตศาสตร์เริ่มต้น' : 'ระดับภาษาอังกฤษเริ่มต้น'}
+                <select id="es-level" class="inp">
+                  ${selectedSubject === 'math'
+                    ? Object.entries(MATH_LV_NAMES).map(([k, v]) => `<option value="${k}" ${Number(k) === mLv ? 'selected' : ''}>${v}</option>`).join('')
+                    : Object.entries(EN_LV_NAMES).map(([k, v]) => `<option value="${k}" ${Number(k) === enLv ? 'selected' : ''}>${v}</option>`).join('')}
+                </select>
+              </label>
+            </div>
+          ` : ''}
+
+          <div>
+            <div class="lbl mb-xs">2) วันที่เรียนประจำสัปดาห์</div>
+            <div class="day-chips" id="es-days">
+              ${dayLabels.map(([val, lbl]) => `<label><input type="checkbox" value="${val}" ${daysSet.has(val) ? 'checked' : ''} /> ${lbl}</label>`).join('')}
+            </div>
+          </div>
+
+          <div class="grid-3 gap-sm">
+            <label class="lbl">เวลาเริ่ม (ชั่วโมง)
+              <input id="es-hour" type="number" min="6" max="22" value="${curEnr.preferredHour ?? 17}" class="inp" />
+            </label>
+            <label class="lbl">นาที
+              <input id="es-min" type="number" min="0" max="55" step="5" value="${curEnr.preferredMinute ?? 30}" class="inp" />
+            </label>
+            <label class="lbl">ความยาว/คาบ
+              <select id="es-dur" class="inp">
+                <option value="10" ${curEnr.durationMin === 10 ? 'selected' : ''}>10 นาที</option>
+                <option value="15" ${(curEnr.durationMin || 15) === 15 ? 'selected' : ''}>15 นาที</option>
+                <option value="20" ${curEnr.durationMin === 20 ? 'selected' : ''}>20 นาที</option>
+              </select>
+            </label>
+          </div>
+
+          <label class="lbl">เป้าจำนวนคาบในเดือนนี้ (วิชานี้)
+            <input id="es-target" type="number" min="4" max="28" value="${curEnr.monthlyTarget ?? 12}" class="inp" />
+          </label>
+
+          ${isParent ? `
+            <label class="switch-row">
+              <input id="es-auto-gen" type="checkbox" checked />
+              <span>✨ สร้างตารางเรียนอัตโนมัติตามวัน-เวลานี้ให้ครบเป้าเดือนนี้ทันที!</span>
+            </label>
+          ` : ''}
+
+          <div class="row gap-sm mt-xs" style="justify-content:flex-end">
+            ${isParent && curEnr.isEnrolled ? `<button type="button" class="btn btn-danger btn-sm" id="es-unenroll">ถอนรายวิชานี้</button>` : ''}
+            <button type="submit" class="btn btn-gold flex-1">${isParent ? `✅ บันทึกการลงทะเบียน & จัดตาราง${subjectLabel(selectedSubject)}` : `✨ สร้างตารางเรียน${subjectLabel(selectedSubject)}อัตโนมัติ`}</button>
+          </div>
+        </form>
+      `;
+
+      body.querySelectorAll('[data-es-subj]').forEach((b) => {
+        b.onclick = () => { selectedSubject = b.dataset.esSubj; drawForm(); };
+      });
+
+      const unBtn = document.getElementById('es-unenroll');
+      if (unBtn) {
+        unBtn.onclick = async () => {
+          if (!confirm(`ยืนยันถอนการลงทะเบียนวิชา${subjectLabel(selectedSubject)}ของน้อง ${student.nickname}?`)) return;
+          try {
+            await api(`/api/students/${student.id}/enrollments/${selectedSubject}`, { method: 'DELETE' });
+            toast(`ถอนวิชา${subjectLabel(selectedSubject)}เรียบร้อยแล้วค่ะ`);
+            closeModal('modal-enroll-sched');
+            await onDone();
+          } catch (err) { toast(`❌ ${err.message}`); }
+        };
+      }
+
+      document.getElementById('form-modal-enroll-sched').onsubmit = async (e) => {
+        e.preventDefault();
+        const days = [...document.querySelectorAll('#es-days input:checked')].map((x) => Number(x.value));
+        if (!days.length) return toast('กรุณาเลือกวันเรียนอย่างน้อย 1 วันค่ะ');
+        const hour = Number(document.getElementById('es-hour').value);
+        const minute = Number(document.getElementById('es-min').value);
+        const durationMin = Number(document.getElementById('es-dur').value) || 15;
+        const targetCount = Number(document.getElementById('es-target').value) || 12;
+
+        try {
+          if (isParent) {
+            const status = document.getElementById('es-status').value;
+            const level = Number(document.getElementById('es-level').value);
+            const autoSchedule = Boolean(document.getElementById('es-auto-gen').checked) && status === 'enrolled';
+            const r = await api(`/api/students/${student.id}/enrollments`, {
+              method: 'POST',
+              body: JSON.stringify({
+                subjectId: selectedSubject,
+                status,
+                level,
+                weeklyDays: days,
+                preferredHour: hour,
+                preferredMinute: minute,
+                durationMin,
+                monthlyTarget: targetCount,
+                autoSchedule
+              })
+            });
+            const created = r.scheduleResult ? r.scheduleResult.createdCount : 0;
+            toast(autoSchedule
+              ? `✅ ลงทะเบียนวิชา${subjectLabel(selectedSubject)} และสร้างคิวเรียนเพิ่ม ${created} คาบเรียบร้อยค่ะ!`
+              : `✅ บันทึกการลงทะเบียนวิชา${subjectLabel(selectedSubject)}เรียบร้อยค่ะ!`);
+          } else {
+            const r = await api('/api/bookings/auto-schedule', {
+              method: 'POST',
+              body: JSON.stringify({
+                subject: selectedSubject,
+                days,
+                hour,
+                minute,
+                durationMin,
+                targetCount
+              })
+            });
+            toast(`✨ จัดตาราง${subjectLabel(selectedSubject)}เพิ่มให้ ${r.createdCount} คาบเรียบร้อยค่ะ!`);
+          }
+          closeModal('modal-enroll-sched');
+          await onDone();
+        } catch (err) {
+          toast(`❌ ${err.message}`);
+        }
+      };
+    };
+    drawForm();
+  }
+
   // ==================== STUDENT VIP LOBBY ====================
   async function loadStudentLobby() {
     showView('view-student-lobby');
     const stu = session.student;
+    const availStars = stu.availableStars !== undefined ? stu.availableStars : stu.totalStars;
     document.getElementById('stu-stars').textContent = String(stu.totalStars);
+    const starsPill = document.getElementById('stu-stars-pill');
+    if (starsPill) starsPill.title = `ดาวสะสมทั้งหมด ${stu.totalStars} ⭐ · ใช้แลกในร้านรางวัลได้ ${availStars} ⭐`;
+    const availEl = document.getElementById('stu-avail-stars');
+    if (availEl) availEl.textContent = String(availStars);
     document.getElementById('stu-streak').textContent = String(stu.streakDays);
     const subj = stu.subjects || null;
     document.getElementById('stu-level').textContent = subj ? subj.english.code : String(stu.level);
@@ -706,18 +1208,42 @@ window.BrightSpeakApp = (function () {
       mathPill.parentElement.classList.toggle('hidden', !subj);
       if (subj) mathPill.parentElement.title = `คณิตศาสตร์ระดับ ${subj.math.grade}: ${subj.math.topics}`;
     }
-    document.getElementById('stu-avatar').textContent = stu.avatarEmoji;
+
+    // Apply equipped VIP Pass Frame & 3D Companion/Avatar Sprite!
+    const vipCard = document.getElementById('stu-vip-pass-card');
+    if (vipCard) {
+      vipCard.className = `vip-pass-card ${stu.equippedFrame || 'frame-classic'}`;
+    }
+    const avatarBox = document.getElementById('stu-avatar');
+    if (avatarBox) {
+      avatarBox.innerHTML = spriteImgHtml(stu.avatarSpriteUrl, stu.avatarEmoji, 'big-avatar-img', stu.nickname);
+      avatarBox.onclick = () => openStarShopModal(stu.id, () => loadStudentLobby());
+    }
     document.getElementById('stu-welcome').textContent = `Hi ${stu.nickname}! Ready to learn today?`;
     document.getElementById('stu-plan-label').textContent = (session.family && session.family.plan_label) || 'VIP 1-on-1 Academy Pass';
     document.getElementById('stu-placement-note').textContent = stu.placementDone
       ? `Last class: ${stu.lastLessonSummary || 'Great progress! Keep shining!'}`
       : '✨ คาบแรกของคุณคือ "Fun Placement Class" วัดระดับความเก่งแบบสนุกๆ ค่ะ!';
 
-    const [bkRes, qRes, memRes] = await Promise.all([
+    const [bkRes, qRes, memRes, enrRes, rwRes] = await Promise.all([
       api('/api/bookings'),
       api('/api/quota-report'),
-      api(`/api/students/${stu.id}/memories`)
+      api(`/api/students/${stu.id}/memories`),
+      api(`/api/students/${stu.id}/enrollments`),
+      api(`/api/students/${stu.id}/rewards`).catch(() => ({ rewards: null }))
     ]);
+
+    const enrollments = enrRes.enrollments || stu.enrollments || [];
+    const rewards = rwRes && rwRes.rewards;
+    const allowStudentBooking = !(session.engineConfig && session.engineConfig.allowStudentBooking === false);
+
+    // Achievement Badges mini-strip inside VIP Pass
+    const badgesStrip = document.getElementById('stu-badges-strip');
+    if (badgesStrip && rewards && Array.isArray(rewards.badges)) {
+      badgesStrip.innerHTML = rewards.badges.map((b) =>
+        `<span class="badge-mini-chip ${b.earned ? 'earned' : 'locked'}" title="${esc(b.title)} — ${esc(b.desc)} (${esc(b.progress)})">${esc(b.emoji)}</span>`
+      ).join('');
+    }
 
     // Monthly Quota Banner
     const myQ = (qRes.report || []).find((r) => r.studentId === stu.id);
@@ -727,58 +1253,133 @@ window.BrightSpeakApp = (function () {
       qb.textContent = myQ.alertText;
     }
 
-    // Next Booked Class Hero
-    const bookings = bkRes.bookings || [];
-    const activeBk = bookings.find((b) => b.status === 'booked' || b.status === 'in_progress');
-    const nextBox = document.getElementById('next-class-content');
-    if (!activeBk) {
-      // English first, then math: once today's English class is done, math becomes the main button.
-      const todayKeyL = fmtBkkDateKey(Date.now());
-      const doneToday = (sj) => bookings.some((b) => b.status === 'completed' && (b.subject || 'english') === sj
-        && fmtBkkDateKey(b.startedAt || b.scheduledStartIso) === todayKeyL);
-      const enDone = doneToday('english');
-      const mathDone = doneToday('math');
-      const mathNext = enDone && !mathDone;
-      const tip = mathNext
-        ? '🎉 เรียนภาษาอังกฤษวันนี้เสร็จแล้ว! ต่อด้วยคณิตศาสตร์กันเลยไหม?'
-        : enDone && mathDone
-          ? '🌟 วันนี้เรียนครบทั้ง 2 วิชาแล้ว เก่งมาก! จะเรียนเพิ่มก็ได้นะ'
-          : 'ยังไม่ได้จองเวลาเรียนถัดไป — แนะนำให้เรียนภาษาอังกฤษก่อน แล้วต่อด้วยคณิตศาสตร์ค่ะ';
-      nextBox.innerHTML = `
-        <div class="stack gap-sm mt-sm">
-          <div class="muted text-sm">${tip}</div>
-          <div class="row gap-sm" style="flex-wrap:wrap">
-            <button type="button" class="btn ${mathNext ? 'btn-secondary' : 'btn-gold'}" data-hero-book-now="english">🗣️ เรียนภาษาอังกฤษตอนนี้เลย</button>
-            <button type="button" class="btn ${mathNext ? 'btn-gold' : 'btn-secondary'}" data-hero-book-now="math">🔢 เรียนคณิตศาสตร์ตอนนี้เลย</button>
+    // Course Enrollment & Weekly Schedule Band (English + Math)
+    const requestSubjectEnroll = async (subjectId) => {
+      try {
+        await api(`/api/students/${stu.id}/enrollments`, {
+          method: 'POST',
+          body: JSON.stringify({ subjectId })
+        });
+        toast(`📝 ส่งคำขอลงทะเบียนวิชา${subjectLabel(subjectId)}ให้ผู้ปกครองอนุมัติแล้วค่ะ!`);
+        await loadStudentLobby();
+      } catch (e) { toast(`❌ ${e.message}`); }
+    };
+
+    const coursesGrid = document.getElementById('stu-courses-grid');
+    if (coursesGrid) {
+      coursesGrid.innerHTML = enrollments.map((enr) => {
+        const isMath = enr.subjectId === 'math';
+        const lvTxt = enr.levelInfo
+          ? (isMath ? `${enr.levelInfo.code} · ${enr.levelInfo.grade}` : `${enr.levelInfo.code} (${enr.levelInfo.cefr})`)
+          : '';
+        const statusChip = enr.isEnrolled
+          ? (enr.upcomingCount > 0 ? '<span class="course-status ready">✅ พร้อมเรียน</span>' : '<span class="course-status need-sched">🗓️ รอจัดตาราง</span>')
+          : enr.isPending
+            ? '<span class="course-status pending">⏳ รอผู้ปกครองอนุมัติ</span>'
+            : '<span class="course-status locked">🔒 ยังไม่ได้ลงทะเบียน</span>';
+        const schedInfo = enr.isEnrolled
+          ? (enr.upcomingCount > 0
+            ? `📅 คิวถัดไป: <b>${fmtBkk(enr.nextBookingIso)}</b> (จองไว้ ${enr.upcomingCount} คาบ · จบแล้ว ${enr.completedCount} คาบ)`
+            : `🗓️ กำหนดไว้: ${formatDaysThai(enr.weeklyDays)} เวลา ${String(enr.preferredHour).padStart(2, '0')}:${String(enr.preferredMinute).padStart(2, '0')} น. · <b>ยังไม่มีคิวถัดไป</b>`)
+          : (enr.isPending
+            ? 'ส่งคำขอลงทะเบียนแล้ว เมื่อผู้ปกครองกดอนุมัติจะจัดตารางเรียนได้ทันทีค่ะ'
+            : (isMath ? 'หลักสูตร สสวท. อายุ 3–12 ปี สอนสดทีละขั้นตอนเข้าใจง่าย' : 'หลักสูตร Cambridge YLE ฝึกพูด-ออกเสียง 1 ต่อ 1 กับครู VIP'));
+        const actionBtn = enr.isEnrolled
+          ? (allowStudentBooking
+            ? `<button type="button" class="btn ${enr.upcomingCount > 0 ? 'btn-secondary' : 'btn-gold'} btn-sm" data-course-sched="${enr.subjectId}">${enr.upcomingCount > 0 ? '🗓️ ปรับตารางเรียน' : '🗓️ จัดตารางเรียนวิชานี้'}</button>`
+            : '<span class="muted text-xs">📅 ผู้ปกครองจัดตารางให้ค่ะ</span>')
+          : enr.isPending
+            ? '<button type="button" class="btn btn-ghost btn-sm" disabled>⏳ รอผู้ปกครองอนุมัติ</button>'
+            : `<button type="button" class="btn btn-gold btn-sm" data-course-req="${enr.subjectId}">📝 ขอลงทะเบียนวิชานี้</button>`;
+
+        return `
+          <div class="course-card ${isMath ? 'math' : 'english'} ${enr.isEnrolled ? 'enrolled' : ''}">
+            <div class="course-sprite-wrap">${spriteImgHtml(enr.sprite, enr.emoji, 'course-sprite-img', enr.label.th)}</div>
+            <div class="flex-1" style="min-width:0">
+              <div class="row between center gap-xs" style="flex-wrap:wrap">
+                <b class="course-title">${esc(enr.emoji)} ${esc(enr.label.th)}</b>
+                ${statusChip}
+              </div>
+              ${lvTxt ? `<div class="course-lv">${esc(lvTxt)}</div>` : ''}
+              <div class="course-desc">${schedInfo}</div>
+              <div class="mt-xs">${actionBtn}</div>
+            </div>
           </div>
-        </div>
-      `;
-      nextBox.querySelectorAll('[data-hero-book-now]').forEach((heroNow) => {
-        heroNow.onclick = async () => {
-          const subject = heroNow.dataset.heroBookNow;
-          try {
-            await api('/api/bookings', {
-              method: 'POST',
-              body: JSON.stringify({ scheduledStartIso: new Date(Date.now() + 90 * 1000).toISOString(), durationMin: 15, subject })
-            });
-            toast(`✅ จองคลาส${subjectLabel(subject)}ตอนนี้เรียบร้อย! กดเข้าห้องเรียนสดได้เลยค่ะ`);
-            loadStudentLobby();
-          } catch (e) { toast(`❌ ${e.message}`); }
-        };
+        `;
+      }).join('');
+
+      coursesGrid.querySelectorAll('[data-course-req]').forEach((b) => {
+        b.onclick = () => requestSubjectEnroll(b.dataset.courseReq);
       });
+      coursesGrid.querySelectorAll('[data-course-sched]').forEach((b) => {
+        b.onclick = () => openEnrollScheduleModal({
+          student: stu, enrollments, isParent: false, defaultSubject: b.dataset.courseSched,
+          onDone: () => loadStudentLobby()
+        });
+      });
+    }
+
+    // Next Booked Class Hero (Strict Enrollment + Schedule Flow: prioritize in_progress first!)
+    const bookings = bkRes.bookings || [];
+    const activeBk = bookings.find((b) => b.status === 'in_progress') || bookings.find((b) => b.status === 'booked');
+    const nextBox = document.getElementById('next-class-content');
+    const enrolledList = enrollments.filter((e) => e.isEnrolled);
+    const pendingList = enrollments.filter((e) => e.isPending);
+
+    if (!activeBk) {
+      if (!enrolledList.length) {
+        nextBox.innerHTML = `
+          <div class="stack gap-sm mt-sm">
+            <div class="hero-gate-callout">
+              <b>${pendingList.length ? '⏳ ส่งคำขอลงทะเบียนวิชาแล้ว!' : '📝 ขั้นตอนที่ 1: ลงทะเบียนวิชาก่อนเริ่มเรียน'}</b>
+              <div class="muted text-sm mt-xs">${pendingList.length
+                ? 'กรุณาให้ผู้ปกครองเข้าหน้า Parent Portal เพื่ออนุมัติวิชาและจัดตารางเรียนให้น้องนะคะ'
+                : 'เลือกวิชาที่ต้องการเรียน (ภาษาอังกฤษ หรือ คณิตศาสตร์) ในกล่อง "คอร์สเรียนของฉัน" ด้านล่าง แล้วจัดตารางเรียนก่อนเข้าห้องเรียนสดค่ะ'}</div>
+            </div>
+            <div class="row gap-sm" style="flex-wrap:wrap">
+              <button type="button" class="btn btn-gold" id="btn-hero-go-courses">📚 ไปเลือกวิชาลงทะเบียน</button>
+              <button type="button" class="btn btn-secondary" id="btn-hero-review-free">🃏 ฝึกแฟลชการ์ดรอไปก่อน (ฟรี)</button>
+            </div>
+          </div>
+        `;
+        const goC = document.getElementById('btn-hero-go-courses');
+        if (goC) goC.onclick = () => { const el = document.getElementById('stu-courses-band'); if (el) el.scrollIntoView({ behavior: 'smooth' }); };
+        const revF = document.getElementById('btn-hero-review-free');
+        if (revF) revF.onclick = () => openReviewDeckModal(stu.id);
+      } else {
+        nextBox.innerHTML = `
+          <div class="stack gap-sm mt-sm">
+            <div class="hero-gate-callout ready">
+              <b>🗓️ ขั้นตอนที่ 2: จัดตารางเรียนสำหรับวิชาที่ลงทะเบียนแล้ว</b>
+              <div class="muted text-sm mt-xs">น้องลงทะเบียนแล้ว ${enrolledList.map((e) => `${e.emoji} ${e.label.th}`).join(' และ ')} — ${allowStudentBooking ? 'จัดตารางประจำสัปดาห์หรือเลือกวัน-เวลาที่สะดวกบนปฏิทินได้เลยค่ะ!' : 'รอผู้ปกครองจัดตารางเรียนให้นะคะ'}</div>
+            </div>
+            <div class="row gap-sm" style="flex-wrap:wrap">
+              ${allowStudentBooking ? '<button type="button" class="btn btn-gold" id="btn-hero-open-sched">🗓️ จัดตารางเรียนประจำสัปดาห์</button>' : ''}
+              <button type="button" class="btn btn-secondary" id="btn-hero-go-cal">📅 เลือกวันบนปฏิทิน</button>
+              <button type="button" class="btn btn-ghost" id="btn-hero-review-free">🃏 ทบทวนแฟลชการ์ดฟรี</button>
+            </div>
+          </div>
+        `;
+        const openSc = document.getElementById('btn-hero-open-sched');
+        if (openSc) openSc.onclick = () => openEnrollScheduleModal({ student: stu, enrollments, isParent: false, defaultSubject: enrolledList[0].subjectId, onDone: () => loadStudentLobby() });
+        const goCal = document.getElementById('btn-hero-go-cal');
+        if (goCal) goCal.onclick = () => { const el = document.getElementById('stu-calendar-root'); if (el) el.scrollIntoView({ behavior: 'smooth' }); };
+        const revF = document.getElementById('btn-hero-review-free');
+        if (revF) revF.onclick = () => openReviewDeckModal(stu.id);
+      }
     } else {
       const deadlineTxt = activeBk.entryDeadlineIso
         ? `⏰ เข้าเรียนได้ถึง ${new Date(activeBk.entryDeadlineIso).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok' })} (รอไม่เกิน ${activeBk.graceMin || 30} นาทีหลังเวลาจอง)`
         : '';
       nextBox.innerHTML = `
-        <div class="row between center mt-sm gap-sm">
+        <div class="row between center mt-sm gap-sm" style="flex-wrap:wrap">
           <div>
             <div style="font-size:1.15rem;font-weight:700">${subjectChipHtml(activeBk)} 🗓️ ${fmtBkk(activeBk.scheduledStartIso)} (${activeBk.durationMin} นาที)</div>
             <div class="muted text-sm">👩‍🏫 ${activeBk.teacherName} ${activeBk.outfitLabel ? `· 👔 ${activeBk.outfitLabel}` : ''} ${activeBk.sceneName ? `· ${activeBk.sceneEmoji} ${activeBk.sceneName}` : ''}</div>
             <div class="muted text-sm">${deadlineTxt}</div>
             <div class="text-sm mt-xs" style="color:${activeBk.canJoin ? '#059669' : '#b45309'};font-weight:600">${activeBk.joinMessage}</div>
           </div>
-          <button id="btn-enter-live-class" class="btn btn-gold btn-lg" ${activeBk.canJoin ? '' : 'disabled'}>📞 เข้าห้องเรียนสดเลย!</button>
+          <button id="btn-enter-live-class" class="btn btn-gold btn-lg" ${activeBk.canJoin ? '' : 'disabled'}>${activeBk.status === 'in_progress' ? '▶ กลับเข้าห้องเรียน!' : '📞 เข้าห้องเรียนสดเลย!'}</button>
         </div>
       `;
       const enterBtn = document.getElementById('btn-enter-live-class');
@@ -892,8 +1493,12 @@ window.BrightSpeakApp = (function () {
       studentId: stu.id,
       studentLabel: stu.nickname,
       bookings,
+      enrollments,
+      allowStudentBooking,
+      studentCreatedAt: stu.createdAt || '',
       isParent: false,
       onChanged: () => loadStudentLobby(),
+      onRequestEnroll: (subjId) => requestSubjectEnroll(subjId),
       onEnterClass: async (bkId) => {
         if (window.BrightSpeakLive) window.BrightSpeakLive.unlockAudio();
         showView('view-classroom');
@@ -909,13 +1514,18 @@ window.BrightSpeakApp = (function () {
     // Actions
     document.getElementById('btn-refresh-stu').onclick = () => loadStudentLobby();
     document.getElementById('btn-stu-logout').onclick = async () => { await api('/api/auth/logout', { method: 'POST' }); await bootSession(); };
-    document.getElementById('btn-stu-autosched').onclick = async () => {
-      try {
-        const r = await api('/api/bookings/auto-schedule', { method: 'POST', body: JSON.stringify({ days: [1, 3, 5, 6], hour: 17, minute: 30 }) });
-        toast(`✨ จัดตารางเรียนอัตโนมัติเพิ่มให้ ${r.createdCount} คาบ (รวมเดือนนี้ ${r.totalThisMonth}/${r.monthlyGoal} คาบ)!`);
-        loadStudentLobby();
-      } catch (e) { toast(e.message); }
-    };
+    const openShopFn = () => openStarShopModal(stu.id, () => loadStudentLobby());
+    const openReviewFn = () => openReviewDeckModal(stu.id);
+    const openTimetableFn = () => openEnrollScheduleModal({ student: stu, enrollments, isParent: false, onDone: () => loadStudentLobby() });
+    ['btn-open-shop', 'btn-open-shop-top'].forEach((id) => { const el = document.getElementById(id); if (el) el.onclick = openShopFn; });
+    ['btn-open-review', 'btn-open-review-top'].forEach((id) => { const el = document.getElementById(id); if (el) el.onclick = openReviewFn; });
+    ['btn-open-timetable', 'btn-stu-autosched'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) {
+        el.disabled = !allowStudentBooking || !enrolledList.length;
+        el.onclick = openTimetableFn;
+      }
+    });
   }
 
   // ==================== PARENT & SUPER ADMIN PORTAL ====================
@@ -968,6 +1578,7 @@ window.BrightSpeakApp = (function () {
 
     document.getElementById('form-add-student').onsubmit = async (e) => {
       e.preventDefault();
+      const enrollSubjects = [...document.querySelectorAll('#new-stu-enroll-subjects input:checked')].map((x) => x.value);
       try {
         await api('/api/students', {
           method: 'POST',
@@ -979,10 +1590,13 @@ window.BrightSpeakApp = (function () {
             monthlyTargetClasses: Number(document.getElementById('new-stu-target').value),
             dailyMinutesCap: Number(document.getElementById('new-stu-cap').value),
             avatarEmoji: document.getElementById('new-stu-emoji').value,
+            enrollSubjects,
             familyId: isSuper ? (document.getElementById('new-stu-family').value || undefined) : undefined
           })
         });
-        toast('✅ เพิ่มโปรไฟล์เด็กเรียบร้อย!');
+        toast(enrollSubjects.length
+          ? '✅ เพิ่มโปรไฟล์น้อง & ลงทะเบียนวิชาแล้ว! ขั้นต่อไปกด "📝 ลงทะเบียน & จัดตาราง" เพื่อกำหนดวันเรียนค่ะ'
+          : '✅ เพิ่มโปรไฟล์น้องเรียบร้อย! ขั้นต่อไปกดปุ่ม "📝 ลงทะเบียน & จัดตาราง" บนการ์ดน้องเพื่อเลือกวิชาและวันเรียนค่ะ');
         e.target.reset();
         await refreshPortalData();
       } catch (err) { toast(err.message); }
@@ -991,11 +1605,14 @@ window.BrightSpeakApp = (function () {
     document.getElementById('form-parent-autosched').onsubmit = async (e) => {
       e.preventDefault();
       const days = [...document.querySelectorAll('#auto-days input:checked')].map((x) => Number(x.value));
+      const subjectSel = document.getElementById('auto-subject');
+      const subject = subjectSel ? subjectSel.value : 'english';
       try {
         const r = await api('/api/bookings/auto-schedule', {
           method: 'POST',
           body: JSON.stringify({
             studentId: document.getElementById('auto-student').value,
+            subject,
             days,
             hour: Number(document.getElementById('auto-hour').value),
             minute: Number(document.getElementById('auto-min').value),
@@ -1016,12 +1633,51 @@ window.BrightSpeakApp = (function () {
   }
 
   async function refreshPortalData() {
-    const [stuRes, bkRes, qRes] = await Promise.all([
+    const [stuRes, bkRes, qRes, pendRes] = await Promise.all([
       api('/api/students'),
       api('/api/bookings'),
-      api('/api/quota-report')
+      api('/api/quota-report'),
+      api('/api/enrollments/pending').catch(() => ({ pending: [] }))
     ]);
     const students = stuRes.students || [];
+    const pendingEnrollments = pendRes.pending || [];
+
+    // Pending Course Enrollment Requests Banner (Parent Approval Queue!)
+    const pendBox = document.getElementById('portal-pending-enrollments');
+    if (pendBox) {
+      pendBox.innerHTML = pendingEnrollments.map((p) => `
+        <div class="booking-item pending-enroll-banner">
+          <div>
+            <b>📝 คำขอลงทะเบียนเรียนใหม่: ${esc(p.studentEmoji)} ${esc(p.studentNickname)}</b> ขอลงทะเบียนวิชา <b>${esc(p.subjectEmoji)} ${esc(p.subjectLabel)}</b>
+            <div class="muted text-xs">กดอนุมัติเพื่อกำหนดระดับเรียนและจัดตารางประจำสัปดาห์ให้น้องได้เลยค่ะ</div>
+          </div>
+          <div class="row gap-xs center">
+            <button type="button" class="btn btn-gold btn-sm" data-approve-enr-stu="${p.studentId}" data-approve-enr-subj="${p.subjectId}">✅ อนุมัติ &amp; จัดตาราง</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-reject-enr-stu="${p.studentId}" data-reject-enr-subj="${p.subjectId}">✕ ปฏิเสธ</button>
+          </div>
+        </div>
+      `).join('');
+      pendBox.querySelectorAll('[data-approve-enr-stu]').forEach((btn) => {
+        btn.onclick = () => {
+          const stObj = students.find((x) => x.id === btn.dataset.approveEnrStu);
+          if (!stObj) return;
+          openEnrollScheduleModal({
+            student: stObj,
+            enrollments: stObj.enrollments || [],
+            isParent: true,
+            defaultSubject: btn.dataset.approveEnrSubj,
+            onDone: () => refreshPortalData()
+          });
+        };
+      });
+      pendBox.querySelectorAll('[data-reject-enr-stu]').forEach((btn) => {
+        btn.onclick = async () => {
+          await api(`/api/students/${btn.dataset.rejectEnrStu}/enrollments/${btn.dataset.rejectEnrSubj}`, { method: 'DELETE' });
+          toast('ปฏิเสธคำขอลงทะเบียนแล้วค่ะ');
+          refreshPortalData();
+        };
+      });
+    }
 
     // Quota alerts
     const alertBox = document.getElementById('portal-quota-alerts');
@@ -1062,8 +1718,20 @@ window.BrightSpeakApp = (function () {
         studentId: activeStuId,
         studentLabel: activeStu ? `${activeStu.avatarEmoji} ${activeStu.nickname}` : '',
         bookings: bks,
+        enrollments: activeStu ? (activeStu.enrollments || []) : [],
+        studentCreatedAt: activeStu ? (activeStu.createdAt || '') : '',
         isParent: true,
         onChanged: () => refreshPortalData(),
+        onRequestEnroll: (subjId) => {
+          if (!activeStu) return;
+          openEnrollScheduleModal({
+            student: activeStu,
+            enrollments: activeStu.enrollments || [],
+            isParent: true,
+            defaultSubject: subjId,
+            onDone: () => refreshPortalData()
+          });
+        },
         onEnterClass: async (bkId) => {
           if (window.BrightSpeakLive) window.BrightSpeakLive.unlockAudio();
           showView('view-classroom');
@@ -1099,20 +1767,33 @@ window.BrightSpeakApp = (function () {
     ];
     students.forEach((s) => {
       const div = document.createElement('div');
-      div.className = 'booking-item';
+      div.className = 'booking-item portal-stu-card';
       const sj = s.subjects || null;
       const enLv = sj ? sj.english.level : Number(s.level);
       const mLv = sj ? sj.math.level : 0;
+      const enrList = s.enrollments || [];
+      const enrBadges = enrList.map((e) => {
+        const cls = e.isEnrolled ? (e.upcomingCount > 0 ? 'completed' : 'booked') : (e.isPending ? 'pending' : 'locked');
+        const txt = e.isEnrolled
+          ? `${e.emoji} ${e.subjectId === 'math' ? 'คณิต' : 'EN'}: ${e.upcomingCount > 0 ? `${e.upcomingCount} คิว` : 'ยังไม่จัดตาราง'}`
+          : e.isPending ? `${e.emoji} รออนุมัติ` : `${e.emoji} ยังไม่ลงทะเบียน`;
+        return `<span class="enr-mini-chip ${cls}">${txt}</span>`;
+      }).join('');
       const presetNote = !sj ? ''
         : sj.english.preset === 'starter' ? ' · ⚠️ ตั้งค่าทั้งระบบเป็น Starter: ทุกคนเรียนอังกฤษ Lv.0'
           : sj.english.preset === 'age' ? ` · ตามอายุ${sj.english.adjust ? ` (${sj.english.adjust > 0 ? '+' : ''}${sj.english.adjust})` : ''}` : '';
       div.innerHTML = `
-        <div style="min-width:0;flex:1">
-          <b>${esc(s.avatarEmoji)} ${esc(s.nickname)}</b> (${esc(s.name)}, ${s.age} ขวบ)
-          <div class="muted text-sm">⭐${s.totalStars} · เป้า ${s.monthlyTargetClasses} คาบ/เดือน · จำคำได้ ${s.masteredWords.length} คำ</div>
-          ${sj ? `<div class="muted text-xs">🗣️ ${esc(sj.english.code)} (${esc(sj.english.cefr)})${esc(presetNote)} · 🔢 ${esc(sj.math.code)} ${esc(sj.math.grade)}${sj.math.effectiveLevel !== sj.math.level ? ` → สอนจริง M${sj.math.effectiveLevel}` : ''}</div>` : ''}
+        <div class="row center gap-sm" style="min-width:0;flex:1">
+          <div class="portal-stu-sprite">${spriteImgHtml(s.avatarSpriteUrl, s.avatarEmoji, 'portal-sprite-img', s.nickname)}</div>
+          <div style="min-width:0;flex:1">
+            <b>${esc(s.nickname)}</b> (${esc(s.name)}, ${s.age} ขวบ)
+            <div class="muted text-sm">⭐${s.totalStars} · เป้า ${s.monthlyTargetClasses} คาบ/เดือน · จำคำได้ ${s.masteredWords.length} คำ</div>
+            ${sj ? `<div class="muted text-xs">🗣️ ${esc(sj.english.code)} (${esc(sj.english.cefr)})${esc(presetNote)} · 🔢 ${esc(sj.math.code)} ${esc(sj.math.grade)}${sj.math.effectiveLevel !== sj.math.level ? ` → สอนจริง M${sj.math.effectiveLevel}` : ''}</div>` : ''}
+            <div class="row gap-xs mt-xs" style="flex-wrap:wrap">${enrBadges}</div>
+          </div>
         </div>
         <div class="row gap-xs center" style="flex-wrap:wrap">
+          <button class="btn btn-gold btn-sm" data-enroll-stu="${s.id}">📝 ลงทะเบียน &amp; จัดตาราง</button>
           <label class="text-xs muted">🗣️
             <select class="inp inp-sm" style="width:auto" data-stu-level="${s.id}" title="ระดับภาษาอังกฤษ (Cambridge YLE)">
               ${[0, 1, 2, 3, 4, 5, 6].map((lv) => `<option value="${lv}" ${enLv === lv ? 'selected' : ''}>${lvNames[lv]}</option>`).join('')}
@@ -1134,6 +1815,20 @@ window.BrightSpeakApp = (function () {
         </div>
       `;
       sList.appendChild(div);
+    });
+
+    sList.querySelectorAll('[data-enroll-stu]').forEach((b) => {
+      b.onclick = () => {
+        const stObj = students.find((x) => x.id === b.dataset.enrollStu);
+        if (!stObj) return;
+        openEnrollScheduleModal({
+          student: stObj,
+          enrollments: stObj.enrollments || [],
+          isParent: true,
+          defaultSubject: 'english',
+          onDone: () => refreshPortalData()
+        });
+      };
     });
 
     sList.querySelectorAll('[data-stu-level]').forEach((sel) => {
@@ -1249,6 +1944,7 @@ window.BrightSpeakApp = (function () {
 
     bList.querySelectorAll('[data-test-cls]').forEach((btn) => {
       btn.onclick = async () => {
+        if (window.BrightSpeakLive) window.BrightSpeakLive.unlockAudio();
         showView('view-classroom');
         try { await window.BrightSpeakClassroom.enter(btn.dataset.testCls, () => bootSession()); }
         catch (e) { toast(e.message); showView('view-portal'); }
@@ -1326,6 +2022,7 @@ window.BrightSpeakApp = (function () {
             <div class="cost-lesson-main">
               <div class="cost-lesson-head">
                 <b>${esc(l.studentEmoji)} ${esc(l.studentNickname)}</b>
+                ${subjectChipHtml(l)}
                 <span>·</span>
                 <b>🗓️ ${fmtBkk(l.startedAt || l.scheduledStartIso)}</b>
                 <span class="status-chip ${l.status}">${l.status === 'completed' ? 'เรียนแล้ว' : 'กำลังเรียน'}</span>
@@ -1414,6 +2111,8 @@ window.BrightSpeakApp = (function () {
     document.getElementById('adm-victory-sec').value = String(s.victoryScreenSec ?? 8);
     document.getElementById('adm-show-board-controls').checked = Boolean(s.showStudentBoardControls);
     document.getElementById('adm-auto-level-up').checked = Boolean(s.autoLevelUp);
+    const allowStuBookEl = document.getElementById('adm-allow-stu-book');
+    if (allowStuBookEl) allowStuBookEl.checked = s.allowStudentBooking !== false;
     document.getElementById('adm-auto-fallback').checked = Boolean(s.autoFallbackOnBudget);
     document.getElementById('adm-simli-status').textContent = s.hasSimliKey ? '(✅ ตั้งค่าแล้ว)' : '(ยังไม่ได้ใส่)';
     document.getElementById('adm-gemini-status').textContent = s.hasGeminiKey ? '(✅ พร้อมใช้)' : '(ยังไม่ได้ใส่)';
@@ -1566,6 +2265,7 @@ window.BrightSpeakApp = (function () {
         victoryScreenSec: Number(document.getElementById('adm-victory-sec').value),
         showStudentBoardControls: document.getElementById('adm-show-board-controls').checked,
         autoLevelUp: document.getElementById('adm-auto-level-up').checked,
+        allowStudentBooking: document.getElementById('adm-allow-stu-book') ? document.getElementById('adm-allow-stu-book').checked : true,
         autoFallbackOnBudget: document.getElementById('adm-auto-fallback').checked
       };
       const sk = document.getElementById('adm-simli-key').value.trim();
@@ -1587,7 +2287,7 @@ window.BrightSpeakApp = (function () {
     document.getElementById('btn-run-benchmark').onclick = async (e) => {
       const btn = e.target;
       btn.disabled = true;
-      btn.textContent = '⏳ กำลังทดสอบเทียบทั้ง 2 โหมด...';
+      btn.textContent = '⏳ กำลังทดสอบเทียบทั้ง 3 โหมด...';
       try {
         const r = await api('/api/admin/benchmark', { method: 'POST' });
         const box = document.getElementById('adm-benchmark-results');
@@ -1675,10 +2375,34 @@ window.BrightSpeakApp = (function () {
     }
   }
 
+  function resetGateState() {
+    pickedStudent = null;
+    pinBuffer = '';
+    pinSubmitting = false;
+    drawPinDots();
+    const fc = document.getElementById('family-code-step');
+    const sp = document.getElementById('student-picker-step');
+    const pn = document.getElementById('student-pin-step');
+    if (fc) fc.classList.remove('hidden');
+    if (sp) sp.classList.add('hidden');
+    if (pn) pn.classList.add('hidden');
+    const lp = document.getElementById('login-password');
+    if (lp) lp.value = '';
+    const le = document.getElementById('login-error');
+    if (le) le.textContent = '';
+    const pe = document.getElementById('pin-error');
+    if (pe) pe.textContent = '';
+    ['portal-calendar-root', 'portal-students-list', 'portal-bookings-list', 'stu-calendar-root', 'stu-bookings-list'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.innerHTML = '';
+    });
+  }
+
   async function bootSession() {
     const me = await api('/api/auth/me');
     session = me;
     if (!me.authenticated) {
+      resetGateState();
       showView('view-gate');
       return;
     }
@@ -1688,6 +2412,7 @@ window.BrightSpeakApp = (function () {
 
   async function init() {
     bindGate();
+    bindGlobalModals();
     try {
       catalog = await api('/api/catalog');
       await bootSession();

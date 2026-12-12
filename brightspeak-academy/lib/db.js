@@ -36,6 +36,34 @@ function genFamilyCode() {
   return out;
 }
 
+const BKK_OFFSET_MS = 7 * 3600 * 1000;
+
+function bkkMonthRangeIso(year, monthIdx) {
+  return [
+    new Date(Date.UTC(year, monthIdx, 1) - BKK_OFFSET_MS).toISOString(),
+    new Date(Date.UTC(year, monthIdx + 1, 1) - BKK_OFFSET_MS).toISOString()
+  ];
+}
+
+function bkkCurrentMonthRangeIso(nowMs = Date.now()) {
+  const d = new Date(nowMs + BKK_OFFSET_MS);
+  const y = d.getUTCFullYear();
+  const m = d.getUTCMonth();
+  const [startIso, endIso] = bkkMonthRangeIso(y, m);
+  return {
+    monthPrefix: `${y}-${String(m + 1).padStart(2, '0')}`,
+    startIso,
+    endIso
+  };
+}
+
+function bkkDateKey(nowMs = Date.now()) {
+  const ms = typeof nowMs === 'number' ? nowMs : Date.parse(nowMs);
+  if (!Number.isFinite(ms)) return '';
+  const d = new Date(ms + BKK_OFFSET_MS);
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+}
+
 const DEFAULT_SETTINGS = {
   engineMode: 'gemini-live',          // 'gateway-hydrogen' | 'gemini-direct' | 'gemini-live'
   gatewayModel: 'gemini-hydrogen:low',
@@ -73,6 +101,7 @@ const DEFAULT_SETTINGS = {
   telegramAlertsEnabled: true,
   momentsRetentionDays: 30,
   pushToTalkDefault: false,
+  allowStudentBooking: true,
   simliApiKey: '',
   geminiApiKeyOverride: '',
   heygenApiKey: '',
@@ -290,12 +319,40 @@ function openDb(customPath = null) {
       next_review_at TEXT,
       PRIMARY KEY (student_id, subject_id, skill_id)
     );
+
+    CREATE TABLE IF NOT EXISTS student_enrollments (
+      student_id TEXT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+      subject_id TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'enrolled' CHECK(status IN ('enrolled', 'pending', 'paused')),
+      schedule_configured INTEGER NOT NULL DEFAULT 0,
+      weekly_days_json TEXT NOT NULL DEFAULT '[1,3,5]',
+      preferred_hour INTEGER NOT NULL DEFAULT 17,
+      preferred_minute INTEGER NOT NULL DEFAULT 30,
+      duration_min INTEGER NOT NULL DEFAULT 15,
+      monthly_target INTEGER NOT NULL DEFAULT 12,
+      enrolled_by TEXT NOT NULL DEFAULT 'parent',
+      enrolled_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (student_id, subject_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS student_shop_items (
+      student_id TEXT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+      item_id TEXT NOT NULL,
+      cost_stars INTEGER NOT NULL DEFAULT 0,
+      purchased_at TEXT NOT NULL,
+      PRIMARY KEY (student_id, item_id)
+    );
   `);
 
   // Safe schema migrations for existing databases
   try { conn.exec("ALTER TABLE bookings ADD COLUMN subject TEXT NOT NULL DEFAULT 'english'"); } catch (_) {}
   try { conn.exec("ALTER TABLE students ADD COLUMN appearance_notes TEXT NOT NULL DEFAULT ''"); } catch (_) {}
   try { conn.exec("ALTER TABLE students ADD COLUMN pronunciation_strictness TEXT NOT NULL DEFAULT ''"); } catch (_) {} // '' = global default
+  try { conn.exec('ALTER TABLE students ADD COLUMN stars_spent INTEGER NOT NULL DEFAULT 0'); } catch (_) {}
+  try { conn.exec("ALTER TABLE students ADD COLUMN avatar_sprite TEXT NOT NULL DEFAULT ''"); } catch (_) {}
+  try { conn.exec("ALTER TABLE students ADD COLUMN equipped_frame TEXT NOT NULL DEFAULT 'frame-classic'"); } catch (_) {}
+  try { conn.exec("ALTER TABLE students ADD COLUMN equipped_companion TEXT NOT NULL DEFAULT ''"); } catch (_) {}
   try { conn.exec("ALTER TABLE bookings ADD COLUMN classroom_events_json TEXT NOT NULL DEFAULT '[]'"); } catch (_) {}
   try { conn.exec('ALTER TABLE telemetry_logs ADD COLUMN session_key TEXT'); } catch (_) {}
   try { conn.exec('ALTER TABLE telemetry_logs ADD COLUMN turns_count INTEGER NOT NULL DEFAULT 1'); } catch (_) {}
@@ -316,6 +373,26 @@ function openDb(customPath = null) {
 
   if (!customPath) db = conn;
   seedInitialData(conn);
+  // Safe backfill: any existing student with non-cancelled bookings in a subject gets an 'enrolled' record
+  // so existing production students stay seamlessly enrolled in subjects they already attend.
+  try {
+    const nowIso = new Date().toISOString();
+    const pairs = conn.prepare(`
+      SELECT DISTINCT student_id, COALESCE(NULLIF(subject, ''), 'english') AS subject_id
+      FROM bookings WHERE status != 'cancelled'
+    `).all();
+    const ins = conn.prepare(`
+      INSERT OR IGNORE INTO student_enrollments (
+        student_id, subject_id, status, schedule_configured, weekly_days_json,
+        preferred_hour, preferred_minute, duration_min, monthly_target,
+        enrolled_by, enrolled_at, updated_at
+      ) VALUES (?, ?, 'enrolled', 1, ?, 17, 30, 15, 12, 'migration', ?, ?)
+    `);
+    for (const r of pairs) {
+      const defDays = r.subject_id === 'math' ? '[2,4,6]' : '[1,3,5]';
+      ins.run(r.student_id, r.subject_id, defDays, nowIso, nowIso);
+    }
+  } catch (_) {}
   return conn;
 }
 
@@ -337,10 +414,57 @@ function setSetting(key, value, conn = db) {
   `).run(key, JSON.stringify(value), now);
 }
 
+function clampNum(v, min, max, fallback) {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
+}
+
+function sanitizeSettingValue(key, v) {
+  switch (key) {
+    case 'engineMode': return ['gateway-hydrogen', 'gemini-direct', 'gemini-live'].includes(v) ? v : DEFAULT_SETTINGS.engineMode;
+    case 'ttsProvider': return ['edge-tts', 'gemini-tts', 'gemini-live', 'browser'].includes(v) ? v : DEFAULT_SETTINGS.ttsProvider;
+    case 'avatarProvider': return ['smart-2d', 'simli', 'heygen-slot'].includes(v) ? v : DEFAULT_SETTINGS.avatarProvider;
+    case 'cameraMode': return ['full-1fps', 'snapshot', 'local'].includes(v) ? v : DEFAULT_SETTINGS.cameraMode;
+    case 'speechPace': return ['gentle', 'natural'].includes(v) ? v : DEFAULT_SETTINGS.speechPace;
+    case 'curriculumDifficultyPreset': return ['age', 'starter', 'beginner', 'auto'].includes(v) ? v : DEFAULT_SETTINGS.curriculumDifficultyPreset;
+    case 'mathInstructionLang': return ['th', 'bilingual', 'en'].includes(v) ? v : DEFAULT_SETTINGS.mathInstructionLang;
+    case 'pronunciationStrictness': return ['participation', 'gentle', 'standard', 'strict'].includes(v) ? v : DEFAULT_SETTINGS.pronunciationStrictness;
+    case 'warmupTalkStyle': return ['quick', 'normal', 'extended'].includes(v) ? v : DEFAULT_SETTINGS.warmupTalkStyle;
+    case 'liveVideoIntervalSec': return Math.round(clampNum(v, 1, 15, 4));
+    case 'compressionTriggerTokens': return Math.round(clampNum(v, 4000, 100000, 16000));
+    case 'compressionTargetTokens': return Math.round(clampNum(v, 2000, 60000, 8000));
+    case 'mathLevelOffset': return Math.round(clampNum(v, -2, 2, 0));
+    case 'mathProblemsPerGame': return Math.round(clampNum(v, 0, 10, 0));
+    case 'teacherThaiRatioPct': return Math.round(clampNum(v, 0, 60, 15));
+    case 'victoryScreenSec': return Math.round(clampNum(v, 0, 20, 8));
+    case 'snapshotIntervalSec': return Math.round(clampNum(v, 3, 30, 8));
+    case 'punctualityGraceMin': return Math.round(clampNum(v, 5, 60, 30));
+    case 'earlyJoinMin': return Math.round(clampNum(v, 5, 60, 10));
+    case 'teacherLockHours': return Math.round(clampNum(v, 0, 24, 1));
+    case 'defaultMonthlyTarget': return Math.round(clampNum(v, 4, 30, 16));
+    case 'defaultClassDurationMin': return Math.round(clampNum(v, 10, 25, 15));
+    case 'monthlyBudgetCapThb': return Math.round(clampNum(v, 0, 100000, 2000));
+    case 'momentsRetentionDays': return Math.round(clampNum(v, 7, 365, 30));
+    case 'contextCompressionEnabled':
+    case 'bilingualWarmup':
+    case 'mathShowThaiNumerals':
+    case 'mathAutoLevel':
+    case 'showStudentBoardControls':
+    case 'autoLevelUp':
+    case 'autoFallbackOnBudget':
+    case 'telegramAlertsEnabled':
+    case 'pushToTalkDefault':
+    case 'allowStudentBooking':
+      return Boolean(v);
+    default:
+      return v;
+  }
+}
+
 function updateSettings(patch, conn = db) {
   const allowed = new Set(Object.keys(DEFAULT_SETTINGS));
   for (const [k, v] of Object.entries(patch || {})) {
-    if (allowed.has(k)) setSetting(k, v, conn);
+    if (allowed.has(k)) setSetting(k, sanitizeSettingValue(k, v), conn);
   }
   return getAllSettings(conn);
 }
@@ -428,6 +552,17 @@ function seedInitialData(conn) {
       INSERT INTO bookings (id, student_id, family_id, scheduled_start_iso, duration_min, teacher_id, teacher_locked_by, outfit_id, scene_id, status, created_at)
       VALUES (?, ?, ?, ?, 15, NULL, 'auto', NULL, NULL, 'booked', ?)
     `).run(genId('bk_'), s2, famId, tomorrowIso, now);
+
+    // Seed English enrollment for demo students (matching their seeded English timetable)
+    for (const sid of [s1, s2]) {
+      conn.prepare(`
+        INSERT OR IGNORE INTO student_enrollments (
+          student_id, subject_id, status, schedule_configured, weekly_days_json,
+          preferred_hour, preferred_minute, duration_min, monthly_target,
+          enrolled_by, enrolled_at, updated_at
+        ) VALUES (?, 'english', 'enrolled', 1, '[1,3,5,6]', 17, 30, 15, 16, 'superadmin', ?, ?)
+      `).run(sid, now, now);
+    }
   }
 }
 
@@ -442,6 +577,9 @@ module.exports = {
   verifyPassword,
   genId,
   genFamilyCode,
+  bkkMonthRangeIso,
+  bkkCurrentMonthRangeIso,
+  bkkDateKey,
   DATA_DIR,
   DB_PATH
 };

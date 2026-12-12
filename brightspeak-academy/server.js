@@ -16,6 +16,8 @@ const momentsMod = require('./lib/moments');
 const aiEngine = require('./lib/ai-engine');
 const subjectsMod = require('./lib/subjects');
 const mathPrompt = require('./lib/subjects/math/prompt');
+const enrollmentMod = require('./lib/enrollment');
+const rewardsMod = require('./lib/rewards');
 
 const PUBLIC_DIR = path.join(env.APP_DIR, 'public');
 const MAX_JSON_BODY = 12 * 1024 * 1024;   // 12 MB (for camera snapshots or base64 uploads)
@@ -141,7 +143,7 @@ function sendFileRange(req, res, fullPath, mimeType) {
   return fs.createReadStream(fullPath).pipe(res);
 }
 
-function sanitizeStudent(s) {
+function sanitizeStudent(s, conn = dbMod.getDb()) {
   if (!s) return null;
   let preferredSchedule = null;
   let engineOverride = null;
@@ -151,6 +153,12 @@ function sanitizeStudent(s) {
   try { engineOverride = s.engine_override_json ? JSON.parse(s.engine_override_json) : null; } catch (_) {}
   try { masteredWords = JSON.parse(s.mastered_words_json || '[]'); } catch (_) {}
   try { weakWords = JSON.parse(s.weak_words_json || '[]'); } catch (_) {}
+  const avatarSprite = rewardsMod.resolveAvatarSprite(s);
+  const starsSpent = Math.max(0, Number(s.stars_spent) || 0);
+  const totalStars = Math.max(0, Number(s.total_stars) || 0);
+  const equippedCompanion = (s.equipped_companion && rewardsMod.SHOP_ITEM_MAP.has(s.equipped_companion))
+    ? s.equipped_companion : avatarSprite;
+  const equippedFrame = rewardsMod.SHOP_ITEM_MAP.has(s.equipped_frame) ? s.equipped_frame : 'frame-classic';
   return {
     id: s.id,
     familyId: s.family_id,
@@ -158,10 +166,17 @@ function sanitizeStudent(s) {
     nickname: s.nickname,
     age: s.age,
     avatarEmoji: s.avatar_emoji,
+    avatarSprite,
+    avatarSpriteUrl: rewardsMod.getSpriteUrl(avatarSprite),
+    equippedCompanion,
+    equippedCompanionUrl: rewardsMod.getSpriteUrl(equippedCompanion),
+    equippedFrame,
     level: s.level,
     difficultyOffset: s.difficulty_offset,
     placementDone: Boolean(s.placement_done),
-    totalStars: s.total_stars,
+    totalStars,
+    starsSpent,
+    availableStars: Math.max(0, totalStars - starsSpent),
     streakDays: s.streak_days,
     monthlyTargetClasses: s.monthly_target_classes,
     dailyMinutesCap: s.daily_minutes_cap,
@@ -175,9 +190,15 @@ function sanitizeStudent(s) {
     weakWords,
     lastLessonSummary: s.last_lesson_summary || '',
     appearanceNotes: s.appearance_notes || '',
-    subjects: (() => { try { return subjectsMod.describeStudentSubjects(s, dbMod.getDb()); } catch (_) { return null; } })(),
+    subjects: (() => { try { return subjectsMod.describeStudentSubjects(s, conn); } catch (_) { return null; } })(),
+    enrollments: (() => { try { return enrollmentMod.getStudentEnrollments(s.id, conn); } catch (_) { return []; } })(),
     createdAt: s.created_at
   };
+}
+
+function isFamilyActive(familyId, conn) {
+  const row = conn.prepare("SELECT COUNT(*) AS n FROM users WHERE family_id = ? AND status = 'active'").get(familyId);
+  return Boolean(row && row.n > 0);
 }
 
 function sanitizeSettingsForClient(settings, isSuperAdmin = false) {
@@ -345,6 +366,8 @@ function createServer(conn = dbMod.openDb()) {
             categoriesCount: CATEGORIES.length,
             categories: CATEGORIES
           },
+          subjects: subjectsMod.listSubjects().map((sj) => ({ ...sj, sprite: enrollmentMod.SUBJECT_SPRITES[sj.id] || '' })),
+          shopItems: rewardsMod.SHOP_ITEMS,
           videoLessons: videoLessonsMod.listVideoLessons(conn)
         });
       }
@@ -357,11 +380,11 @@ function createServer(conn = dbMod.openDb()) {
 
         if (sess.role === 'student') {
           const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(sess.studentId);
-          if (!stu) return sendJson(res, 200, { ok: true, authenticated: false, user: null });
+          if (!stu || !isFamilyActive(stu.family_id, conn)) return sendJson(res, 200, { ok: true, authenticated: false, user: null });
           const fam = conn.prepare('SELECT id, name, family_code, plan_label, moments_enabled FROM families WHERE id = ?').get(stu.family_id);
           return sendJson(res, 200, {
             ok: true, authenticated: true, role: 'student',
-            family: fam, student: sanitizeStudent(stu),
+            family: fam, student: sanitizeStudent(stu, conn),
             engineConfig: aiEngine.resolveEngineConfig(stu.id, stu.family_id, conn),
             settings: sanitizeSettingsForClient(settings, false)
           });
@@ -371,8 +394,8 @@ function createServer(conn = dbMod.openDb()) {
         if (!usr || usr.status !== 'active') return sendJson(res, 200, { ok: true, authenticated: false, user: null });
         const fam = usr.family_id ? conn.prepare('SELECT * FROM families WHERE id = ?').get(usr.family_id) : null;
         const students = usr.role === 'superadmin'
-          ? conn.prepare('SELECT * FROM students ORDER BY created_at ASC').all().map(sanitizeStudent)
-          : conn.prepare('SELECT * FROM students WHERE family_id = ? ORDER BY created_at ASC').all(usr.family_id).map(sanitizeStudent);
+          ? conn.prepare('SELECT * FROM students ORDER BY created_at ASC').all().map((s) => sanitizeStudent(s, conn))
+          : conn.prepare('SELECT * FROM students WHERE family_id = ? ORDER BY created_at ASC').all(usr.family_id).map((s) => sanitizeStudent(s, conn));
         return sendJson(res, 200, {
           ok: true, authenticated: true, role: usr.role,
           user: { id: usr.id, email: usr.email, displayName: usr.display_name, role: usr.role, familyId: usr.family_id },
@@ -448,7 +471,14 @@ function createServer(conn = dbMod.openDb()) {
           noteAuthFailure(famKey);
           return sendJson(res, 404, { ok: false, error: 'ไม่พบรหัสครอบครัวนี้ค่ะ กรุณาตรวจสอบรหัสจากผู้ปกครอง' });
         }
-        const kids = conn.prepare('SELECT id, name, nickname, age, avatar_emoji, level, total_stars, streak_days FROM students WHERE family_id = ? ORDER BY created_at ASC').all(fam.id);
+        if (!isFamilyActive(fam.id, conn)) {
+          return sendJson(res, 403, { ok: false, error: 'บัญชีครอบครัวนี้กำลังรอแอดมินอนุมัติหรือถูกระงับการใช้งานค่ะ' });
+        }
+        const kids = conn.prepare('SELECT id, name, nickname, age, avatar_emoji, avatar_sprite, level, total_stars, streak_days FROM students WHERE family_id = ? ORDER BY created_at ASC').all(fam.id).map((k) => {
+          const sp = rewardsMod.resolveAvatarSprite(k);
+          const enr = enrollmentMod.getEnrolledSubjectIds(k.id, conn);
+          return { ...k, avatar_sprite: sp, avatar_sprite_url: rewardsMod.getSpriteUrl(sp), enrolled_subjects: enr };
+        });
         return sendJson(res, 200, { ok: true, family: fam, students: kids });
       }
 
@@ -467,6 +497,9 @@ function createServer(conn = dbMod.openDb()) {
           noteAuthFailure(pinStuKey);
           return sendJson(res, 401, { ok: false, error: 'รหัส PIN 4 หลักไม่ถูกต้องค่ะ ลองใหม่อีกครั้งนะ!' });
         }
+        if (!isFamilyActive(stu.family_id, conn)) {
+          return sendJson(res, 403, { ok: false, error: 'บัญชีครอบครัวยังไม่ได้รับอนุมัติหรือถูกระงับการใช้งานค่ะ' });
+        }
         authFailures.delete(pinStuKey);
         const fam = conn.prepare('SELECT id, name, family_code, plan_label, moments_enabled FROM families WHERE id = ?').get(stu.family_id);
         const settings = dbMod.getAllSettings(conn);
@@ -476,7 +509,7 @@ function createServer(conn = dbMod.openDb()) {
           authenticated: true,
           role: 'student',
           family: fam,
-          student: sanitizeStudent(stu),
+          student: sanitizeStudent(stu, conn),
           engineConfig: aiEngine.resolveEngineConfig(stu.id, stu.family_id, conn),
           settings: sanitizeSettingsForClient(settings, false)
         }, { 'set-cookie': cookie });
@@ -492,7 +525,7 @@ function createServer(conn = dbMod.openDb()) {
         if (sess.role === 'superadmin') rows = conn.prepare('SELECT * FROM students ORDER BY created_at ASC').all();
         else if (sess.role === 'parent') rows = conn.prepare('SELECT * FROM students WHERE family_id = ? ORDER BY created_at ASC').all(sess.familyId);
         else rows = conn.prepare('SELECT * FROM students WHERE id = ?').all(sess.studentId);
-        return sendJson(res, 200, { ok: true, students: rows.map(sanitizeStudent) });
+        return sendJson(res, 200, { ok: true, students: rows.map((s) => sanitizeStudent(s, conn)) });
       }
 
       if (p === '/api/students' && method === 'POST') {
@@ -507,22 +540,34 @@ function createServer(conn = dbMod.openDb()) {
         }
         const id = dbMod.genId('stu_');
         const settings = dbMod.getAllSettings(conn);
+        const avatarEmoji = cleanText(body.avatarEmoji || '🦁', 8) || '🦁';
+        const avatarSprite = (body.avatarSprite && rewardsMod.SHOP_ITEM_MAP.has(body.avatarSprite))
+          ? body.avatarSprite
+          : (rewardsMod.EMOJI_TO_SPRITE[avatarEmoji] || 'avatar-lion');
         conn.prepare(`
           INSERT INTO students (
-            id, family_id, name, nickname, age, avatar_emoji, pin_code, level,
+            id, family_id, name, nickname, age, avatar_emoji, avatar_sprite, equipped_companion, pin_code, level,
             monthly_target_classes, daily_minutes_cap, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).run(
           id, targetFamilyId, name, nickname,
           clampInt(body.age, 3, 14, 7),
-          cleanText(body.avatarEmoji || '🦊', 8) || '🦊',
+          avatarEmoji, avatarSprite, avatarSprite,
           String(body.pinCode || '1234').replace(/\D/g, '').slice(0, 4).padStart(4, '0'),
           Math.max(0, Math.min(6, Number(body.level ?? 0))),
           Math.max(4, Math.min(30, Number(body.monthlyTargetClasses) || settings.defaultMonthlyTarget || 16)),
           Math.max(10, Math.min(60, Number(body.dailyMinutesCap) || 20)),
           new Date().toISOString()
         );
-        return sendJson(res, 201, { ok: true, student: sanitizeStudent(conn.prepare('SELECT * FROM students WHERE id = ?').get(id)) });
+        // Optional explicit subject enrollment right on profile creation (otherwise student must enroll first!)
+        if (Array.isArray(body.enrollSubjects)) {
+          for (const sj of body.enrollSubjects) {
+            if (subjectsMod.SUBJECTS[sj]) {
+              enrollmentMod.enrollSubject({ studentId: id, subjectId: sj, status: 'enrolled', actorRole: sess.role }, conn);
+            }
+          }
+        }
+        return sendJson(res, 201, { ok: true, student: sanitizeStudent(conn.prepare('SELECT * FROM students WHERE id = ?').get(id), conn) });
       }
 
       const stuMatch = /^\/api\/students\/([^/]+)$/.exec(p);
@@ -581,7 +626,7 @@ function createServer(conn = dbMod.openDb()) {
           vals.push(stu.id);
           conn.prepare(`UPDATE students SET ${fields.join(', ')} WHERE id = ?`).run(...vals);
         }
-        return sendJson(res, 200, { ok: true, student: sanitizeStudent(conn.prepare('SELECT * FROM students WHERE id = ?').get(stu.id)) });
+        return sendJson(res, 200, { ok: true, student: sanitizeStudent(conn.prepare('SELECT * FROM students WHERE id = ?').get(stu.id), conn) });
       }
 
       if (stuMatch && method === 'DELETE') {
@@ -590,6 +635,156 @@ function createServer(conn = dbMod.openDb()) {
         assertParentAccess(sess, stu.family_id);
         conn.prepare('DELETE FROM students WHERE id = ?').run(stu.id);
         return sendJson(res, 200, { ok: true });
+      }
+
+      // ── Course Enrollment & Weekly Timetable Configuration ──
+      if (p === '/api/enrollments/pending' && method === 'GET') {
+        assertParentAccess(sess);
+        const famId = sess.role === 'superadmin' ? null : sess.familyId;
+        return sendJson(res, 200, { ok: true, pending: enrollmentMod.getPendingEnrollments(famId, conn) });
+      }
+
+      const stuEnrMatch = /^\/api\/students\/([^/]+)\/enrollments$/.exec(p);
+      if (stuEnrMatch && method === 'GET') {
+        const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(stuEnrMatch[1]);
+        assertStudentAccess(sess, stu);
+        return sendJson(res, 200, { ok: true, enrollments: enrollmentMod.getStudentEnrollments(stu.id, conn) });
+      }
+      if (stuEnrMatch && method === 'POST') {
+        const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(stuEnrMatch[1]);
+        assertStudentAccess(sess, stu);
+        const body = await readJson(req);
+        const subjectId = String(body.subjectId || body.subject || '');
+        const isParentOrAdmin = sess.role === 'parent' || sess.role === 'superadmin';
+        // Optional initial level setting by parent/admin during enrollment
+        if (isParentOrAdmin && subjectId === 'english' && body.level !== undefined && body.level !== null && body.level !== '') {
+          subjectsMod.setEnglishLevel(stu, clampInt(body.level, 0, 6, 0), conn);
+        }
+        if (isParentOrAdmin && subjectId === 'math' && body.level !== undefined && body.level !== null && body.level !== '') {
+          subjectsMod.math.setLevel(stu, clampInt(body.level, 0, 8, 0), conn, 'manual');
+        }
+        const enrollment = enrollmentMod.enrollSubject({
+          studentId: stu.id,
+          subjectId,
+          status: body.status || 'enrolled',
+          weeklyDays: body.weeklyDays || body.days || null,
+          preferredHour: body.preferredHour ?? body.hour ?? null,
+          preferredMinute: body.preferredMinute ?? body.minute ?? null,
+          durationMin: body.durationMin ?? null,
+          monthlyTarget: body.monthlyTarget ?? body.targetCount ?? null,
+          actorRole: sess.role
+        }, conn);
+
+        let scheduleResult = null;
+        if (isParentOrAdmin && enrollment.isEnrolled && body.autoSchedule) {
+          scheduleResult = bookingMod.autoScheduleMonth(stu.id, {
+            subject: subjectId,
+            days: enrollment.weeklyDays,
+            hour: enrollment.preferredHour,
+            minute: enrollment.preferredMinute,
+            durationMin: enrollment.durationMin,
+            targetCount: enrollment.monthlyTarget
+          }, conn);
+        }
+        const freshStu = conn.prepare('SELECT * FROM students WHERE id = ?').get(stu.id);
+        return sendJson(res, 201, {
+          ok: true,
+          enrollment: enrollmentMod.getStudentEnrollments(stu.id, conn).find((e) => e.subjectId === subjectId),
+          enrollments: enrollmentMod.getStudentEnrollments(stu.id, conn),
+          scheduleResult,
+          student: sanitizeStudent(freshStu, conn)
+        });
+      }
+
+      const stuEnrItemMatch = /^\/api\/students\/([^/]+)\/enrollments\/([^/]+)$/.exec(p);
+      if (stuEnrItemMatch && method === 'PATCH') {
+        const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(stuEnrItemMatch[1]);
+        assertStudentAccess(sess, stu);
+        assertParentAccess(sess, stu.family_id);
+        const subjectId = stuEnrItemMatch[2];
+        const body = await readJson(req);
+        const enrollment = enrollmentMod.enrollSubject({
+          studentId: stu.id,
+          subjectId,
+          status: body.status || 'enrolled',
+          weeklyDays: body.weeklyDays || body.days || null,
+          preferredHour: body.preferredHour ?? body.hour ?? null,
+          preferredMinute: body.preferredMinute ?? body.minute ?? null,
+          durationMin: body.durationMin ?? null,
+          monthlyTarget: body.monthlyTarget ?? body.targetCount ?? null,
+          actorRole: sess.role
+        }, conn);
+        return sendJson(res, 200, { ok: true, enrollment, enrollments: enrollmentMod.getStudentEnrollments(stu.id, conn) });
+      }
+      if (stuEnrItemMatch && method === 'DELETE') {
+        const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(stuEnrItemMatch[1]);
+        assertStudentAccess(sess, stu);
+        assertParentAccess(sess, stu.family_id);
+        enrollmentMod.unenrollSubject(stu.id, stuEnrItemMatch[2], conn);
+        return sendJson(res, 200, { ok: true, enrollments: enrollmentMod.getStudentEnrollments(stu.id, conn) });
+      }
+
+      // ── Star Reward Shop, Companions & Achievement Badges ──
+      const stuRewardsMatch = /^\/api\/students\/([^/]+)\/rewards$/.exec(p);
+      if (stuRewardsMatch && method === 'GET') {
+        const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(stuRewardsMatch[1]);
+        assertStudentAccess(sess, stu);
+        return sendJson(res, 200, { ok: true, rewards: rewardsMod.getStudentRewardsState(stu.id, conn) });
+      }
+      const stuRewardsBuyMatch = /^\/api\/students\/([^/]+)\/rewards\/buy$/.exec(p);
+      if (stuRewardsBuyMatch && method === 'POST') {
+        const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(stuRewardsBuyMatch[1]);
+        assertStudentAccess(sess, stu);
+        const body = await readJson(req);
+        const result = rewardsMod.buyShopItem(stu.id, body.itemId, conn);
+        const freshStu = conn.prepare('SELECT * FROM students WHERE id = ?').get(stu.id);
+        return sendJson(res, 200, { ok: true, ...result, student: sanitizeStudent(freshStu, conn) });
+      }
+      const stuRewardsEquipMatch = /^\/api\/students\/([^/]+)\/rewards\/equip$/.exec(p);
+      if (stuRewardsEquipMatch && method === 'POST') {
+        const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(stuRewardsEquipMatch[1]);
+        assertStudentAccess(sess, stu);
+        const body = await readJson(req);
+        const state = rewardsMod.equipShopItem(stu.id, body, conn);
+        const freshStu = conn.prepare('SELECT * FROM students WHERE id = ?').get(stu.id);
+        return sendJson(res, 200, { ok: true, state, student: sanitizeStudent(freshStu, conn) });
+      }
+
+      // ── Free 0-THB Interactive Flashcard Review Deck (English Vocab + Math Skills) ──
+      const stuReviewMatch = /^\/api\/students\/([^/]+)\/review-deck$/.exec(p);
+      if (stuReviewMatch && method === 'GET') {
+        const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(stuReviewMatch[1]);
+        assertStudentAccess(sess, stu);
+        let mastered = [];
+        let weak = [];
+        try { mastered = JSON.parse(stu.mastered_words_json || '[]'); } catch (_) {}
+        try { weak = JSON.parse(stu.weak_words_json || '[]'); } catch (_) {}
+        const byWord = new Map(OBJECT_BANK.map((o) => [String(o.word || '').toLowerCase(), o]));
+        const toCard = (w, status) => {
+          const hit = byWord.get(String(w || '').toLowerCase());
+          return {
+            word: hit ? hit.word : String(w || ''),
+            th: hit ? (hit.th || '') : '',
+            emoji: hit ? hit.emoji : '✨',
+            clue: hit ? (hit.clueEasy || hit.desc || '') : '',
+            status
+          };
+        };
+        const cards = [
+          ...weak.slice(0, 12).map((w) => toCard(w, 'practice')),
+          ...mastered.slice(-18).reverse().map((w) => toCard(w, 'mastered'))
+        ];
+        // If brand new student, provide 6 starter flashcards at their level so review deck is never empty!
+        if (!cards.length) {
+          const lv = subjectsMod.resolveEnglishLevel(stu, conn);
+          const starter = OBJECT_BANK.filter((o) => o.minLevel <= lv && lv <= o.maxLevel).slice(0, 8);
+          for (const o of starter) cards.push({ word: o.word, th: o.th || '', emoji: o.emoji, clue: o.clueEasy || o.desc || '', status: 'preview' });
+        }
+        const mathReport = subjectsMod.math.getSkillReport(stu, conn);
+        const mathFocus = mathReport.skills
+          .filter((sk) => sk.level === mathReport.level)
+          .slice(0, 6);
+        return sendJson(res, 200, { ok: true, cards, mathLevel: mathReport.levelCode, mathFocus });
       }
 
       const stuMathMatch = /^\/api\/students\/([^/]+)\/math-skills$/.exec(p);
@@ -624,7 +819,7 @@ function createServer(conn = dbMod.openDb()) {
             ...ctx.relationship
           };
         });
-        return sendJson(res, 200, { ok: true, student: sanitizeStudent(stu), memories });
+        return sendJson(res, 200, { ok: true, student: sanitizeStudent(stu, conn), memories });
       }
 
       // ── Bookings, 1-Hr Teacher Lock & Auto-Schedule ─────
@@ -728,10 +923,11 @@ function createServer(conn = dbMod.openDb()) {
         assertStudentAccess(sess, stu);
         const result = bookingMod.autoScheduleMonth(stu.id, {
           days: Array.isArray(body.days) && body.days.length ? body.days.map(Number) : [1, 3, 5, 6],
-          hour: Number.isFinite(Number(body.hour)) ? Number(body.hour) : 17,
-          minute: Number.isFinite(Number(body.minute)) ? Number(body.minute) : 30,
+          hour: (body.hour !== null && body.hour !== undefined && body.hour !== '' && Number.isFinite(Number(body.hour))) ? Number(body.hour) : 17,
+          minute: (body.minute !== null && body.minute !== undefined && body.minute !== '' && Number.isFinite(Number(body.minute))) ? Number(body.minute) : 30,
           durationMin: Number(body.durationMin) || 15,
-          targetCount: body.targetCount ? Number(body.targetCount) : null
+          targetCount: body.targetCount ? Number(body.targetCount) : null,
+          subject: body.subject || 'english'
         }, conn);
         return sendJson(res, 200, {
           ok: true,
@@ -773,7 +969,7 @@ function createServer(conn = dbMod.openDb()) {
         return sendJson(res, 200, {
           ok: true,
           booking: enrichBooking(booking, conn),
-          student: sanitizeStudent(stu),
+          student: sanitizeStudent(stu, conn),
           teacher: {
             id: teacher.id, name: teacher.name, age: teacher.age, gender: teacher.gender,
             roleTitle: teacher.roleTitle, accent: teacher.accent, accentColor: teacher.accentColor,
@@ -849,8 +1045,13 @@ function createServer(conn = dbMod.openDb()) {
         const ctx = memory.getTeacherStudentContext(stu.id, b.teacher_id || 'maya', conn);
         let lessonPlan = null;
         try { lessonPlan = b.lesson_plan_json ? JSON.parse(b.lesson_plan_json) : null; } catch (_) {}
-        if (!lessonPlan) lessonPlan = require('./lib/games').buildDailyLessonPlan(stu, b.duration_min, conn);
-        const systemPrompt = memory.buildClassroomSystemPrompt(ctx, b, lessonPlan, dbMod.getAllSettings(conn));
+        const turnSettings = dbMod.getAllSettings(conn);
+        if (!lessonPlan) {
+          lessonPlan = b.subject === 'math'
+            ? subjectsMod.math.buildLessonPlan(stu, b.duration_min, conn, { settings: turnSettings, seedKey: b.id })
+            : require('./lib/games').buildDailyLessonPlan(stu, b.duration_min, conn);
+        }
+        const systemPrompt = memory.buildClassroomSystemPrompt(ctx, b, lessonPlan, turnSettings);
 
         const history = Array.isArray(body.history) ? body.history.slice(-10) : [];
         const userMessage = String(body.userMessage || 'Start the class warmly!').slice(0, 1200);
@@ -1235,7 +1436,7 @@ function createServer(conn = dbMod.openDb()) {
             alreadyCompleted: true,
             outcome: { level: cur.level, difficultyOffset: cur.difficulty_offset },
             summary: b.summary,
-            student: sanitizeStudent(cur)
+            student: sanitizeStudent(cur, conn)
           });
         }
         if (b.status !== 'in_progress') {
@@ -1246,7 +1447,7 @@ function createServer(conn = dbMod.openDb()) {
           .run(new Date().toISOString(), b.id);
         if (!claim.changes) {
           const cur = conn.prepare('SELECT * FROM students WHERE id = ?').get(stu.id);
-          return sendJson(res, 200, { ok: true, alreadyCompleted: true, outcome: { level: cur.level }, summary: '', student: sanitizeStudent(cur) });
+          return sendJson(res, 200, { ok: true, alreadyCompleted: true, outcome: { level: cur.level }, summary: '', student: sanitizeStudent(cur, conn) });
         }
         body.starsEarned = clampInt(body.starsEarned, 0, 300, 0);
         body.accuracyPct = clampInt(body.accuracyPct, 0, 100, 80);
@@ -1308,7 +1509,7 @@ function createServer(conn = dbMod.openDb()) {
           ok: true,
           outcome,
           summary,
-          student: sanitizeStudent(conn.prepare('SELECT * FROM students WHERE id = ?').get(stu.id))
+          student: sanitizeStudent(conn.prepare('SELECT * FROM students WHERE id = ?').get(stu.id), conn)
         });
       }
 
@@ -1468,7 +1669,7 @@ function createServer(conn = dbMod.openDb()) {
         const settings = dbMod.getAllSettings(conn);
         const families = conn.prepare('SELECT * FROM families ORDER BY created_at ASC').all();
         const users = conn.prepare('SELECT id, family_id, email, role, display_name, status, created_at FROM users ORDER BY created_at ASC').all();
-        const students = conn.prepare('SELECT * FROM students ORDER BY created_at ASC').all().map(sanitizeStudent);
+        const students = conn.prepare('SELECT * FROM students ORDER BY created_at ASC').all().map((s) => sanitizeStudent(s, conn));
         const benchmark = aiEngine.getBenchmarkSummary(conn);
         const quotaReport = bookingMod.getMonthlyQuotaReport(null, conn, Date.now(), false);
         const videoLessons = videoLessonsMod.listVideoLessons(conn);

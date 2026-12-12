@@ -38,6 +38,13 @@ window.BrightSpeakClassroom = (function () {
   let advanceInProgress = false;
   let teacherSpeaking = false;
   let finishing = false;
+  let reconnectFallbackTimer = null;
+  let pendingHttpTurn = null;
+  let enterSeq = 0;
+
+  function isMathClass() {
+    return Boolean(ctx && ((ctx.booking && ctx.booking.subject === 'math') || (ctx.lessonPlan && ctx.lessonPlan.subject === 'math')));
+  }
 
   // If the iPad reloads or the tab is closed mid-class, come back to the same activity, stars and clock
   // instead of restarting at game 1 with a fresh 15 minutes.
@@ -179,9 +186,19 @@ window.BrightSpeakClassroom = (function () {
   function updateAdaptiveBadge() {
     const el = document.getElementById('cls-adaptive-badge');
     if (!el || !ctx) return;
-    const preset = (ctx.engineConfig && ctx.engineConfig.curriculumDifficultyPreset) || 'starter';
-    const effLv = preset === 'starter' ? 0 : (Number(ctx.student.level) || 0);
-    const lvLabel = effLv === 0 ? '🌱 Starter (เริ่มต้นจากศูนย์)' : `🎓 Lv.${effLv}`;
+    let lvLabel;
+    if (isMathClass()) {
+      const mSub = ctx.student && ctx.student.subjects && ctx.student.subjects.math;
+      const code = (ctx.lessonPlan && ctx.lessonPlan.levelCode) || (mSub && mSub.code) || 'M0';
+      const grade = mSub && mSub.grade ? ` (${mSub.grade})` : '';
+      lvLabel = `🔢 คณิต ${code}${grade}`;
+    } else {
+      const enSub = ctx.student && ctx.student.subjects && ctx.student.subjects.english;
+      const preset = (ctx.engineConfig && ctx.engineConfig.curriculumDifficultyPreset) || 'age';
+      const effLv = enSub ? Number(enSub.level) : (preset === 'starter' ? 0 : (Number(ctx.student.level) || 0));
+      const code = enSub && enSub.code ? enSub.code : (effLv === 0 ? 'Starter' : `Lv.${effLv}`);
+      lvLabel = effLv === 0 ? `🌱 ${code} (เริ่มต้นจากศูนย์)` : `🎓 Lv.${effLv} · ${code}`;
+    }
     if (attemptCount === 0) {
       el.textContent = `${lvLabel} · พร้อมเรียนรู้`;
       return;
@@ -294,7 +311,11 @@ window.BrightSpeakClassroom = (function () {
     }
 
     // Path 2: HTTP Brain + TTS Mode (Gateway Hydrogen / Direct Gemini) with iPad-safe Web Audio playback!
-    if (busy) return;
+    if (busy) {
+      // Queue latest cue so rapid game taps are never silently lost!
+      pendingHttpTurn = { userMessage, includeSnapshot };
+      return;
+    }
     busy = true;
     const mode = ctx.engineConfig.engineMode;
     setLatencyHud(`⏳ กำลังคิด...`);
@@ -309,6 +330,7 @@ window.BrightSpeakClassroom = (function () {
           snapshotBase64: snap
         })
       });
+      if (!ctx || finishing) return;
       history.push({ role: 'user', content: userMessage });
       history.push({ role: 'assistant', content: res.speech });
 
@@ -335,11 +357,17 @@ window.BrightSpeakClassroom = (function () {
         );
       }
     } catch (e) {
+      if (!ctx || finishing) return;
       setLatencyHud('⚠️ Fallback');
-      setTeacherSpeech('เก่งมากเลย! ลองกดเล่นอันต่อไปกันนะ! Let us try the next one!', 'happy');
+      setTeacherSpeech(isMathClass() ? 'เก่งมากเลย! ลองทำข้อต่อไปกันนะ!' : 'เก่งมากเลย! ลองกดเล่นอันต่อไปกันนะ! Let us try the next one!', 'happy');
       toast(`AI Turn note: ${e.message}`);
     } finally {
       busy = false;
+      const queued = pendingHttpTurn;
+      pendingHttpTurn = null;
+      if (queued && ctx && !finishing) {
+        setTimeout(() => { if (ctx && !finishing) sendTurn(queued.userMessage, queued.includeSnapshot); }, 120);
+      }
     }
   }
 
@@ -563,6 +591,9 @@ window.BrightSpeakClassroom = (function () {
         if (res.accepted === false) attemptCount += 1;
         updateAdaptiveBadge();
       }
+      if (res.accepted !== false && window.BrightSpeakLive && window.BrightSpeakLive.markChildSpeechCheckpoint) {
+        window.BrightSpeakLive.markChildSpeechCheckpoint();
+      }
       if (res.awardedStar) {
         stars += 1;
         attemptCount += 1;
@@ -635,6 +666,7 @@ window.BrightSpeakClassroom = (function () {
       stepNonce += 1;
       lastStepChangedAt = Date.now();
       renderCurrentGame(true);
+      saveProgress();
       return { ok: true, stepNumber: num, board: window.BrightSpeakGames.getBoardState(), summary: formatBoardSnapshotForAI() };
     }
     if (name === 'board_award_star') {
@@ -687,6 +719,8 @@ window.BrightSpeakClassroom = (function () {
     } else if (act.type === 'switch_game' && act.gameId) {
       const idx = ctx.lessonPlan.steps.findIndex((s) => s.gameId === act.gameId);
       if (idx >= 0) { stepIndex = idx; stepNonce += 1; renderCurrentGame(true); }
+    } else if (act.type === 'highlight' && act.target) {
+      window.BrightSpeakGames.highlightWord(act.target, 'circle');
     } else if (act.type === 'next_round') {
       window.BrightSpeakGames.advanceRound({ notifyTeacher: false });
     } else if (act.type === 'next_step') {
@@ -733,6 +767,7 @@ window.BrightSpeakClassroom = (function () {
       stepIndex = ctx.lessonPlan.steps.length - 1;
       stepNonce += 1;
       renderCurrentGame(true);
+      saveProgress();
       if (notifyTeacher) {
         sendTurn(`${formatBoardSnapshotForAI()}\nWe just switched the board to "${label}". Warmly introduce this brand-new activity in 1-2 short Thai+English sentences and introduce the FIRST circled word/item on screen!`, false);
       }
@@ -769,12 +804,13 @@ window.BrightSpeakClassroom = (function () {
   }
 
   // Connect true Gemini Live WebSocket (Models: gemini-3.1-flash-live-preview / 2.5 Native Audio)
-  async function connectGeminiLiveIfEnabled() {
-    if (!ctx || ctx.engineConfig.engineMode !== 'gemini-live') return false;
+  async function connectGeminiLiveIfEnabled(seq = enterSeq) {
+    if (!ctx || finishing || seq !== enterSeq || ctx.engineConfig.engineMode !== 'gemini-live') return false;
     if (!window.BrightSpeakLive) return false;
     try {
       setLatencyHud('🔌 เชื่อม Gemini Live...');
       const liveCfg = await api(`/api/classroom/${ctx.booking.id}/live-config`, { method: 'POST' });
+      if (!ctx || finishing || seq !== enterSeq) return false;
       if (!liveCfg.ok || !liveCfg.wsUrl) return false;
 
       const connected = await window.BrightSpeakLive.connect(liveCfg, {
@@ -782,6 +818,10 @@ window.BrightSpeakClassroom = (function () {
         captureFrameFn: captureWebcamFrame,
         cameraMode: ctx.engineConfig.cameraMode || 'full-1fps'
       });
+      if (!ctx || finishing || seq !== enterSeq) {
+        window.BrightSpeakLive.disconnect();
+        return false;
+      }
       if (connected) {
         const compBadge = liveCfg.contextWindowCompression ? ' · 🗜️ประหยัดบริบท' : '';
         document.getElementById('cls-engine-badge').textContent = `⚡ Gemini Live 3.1${compBadge}`;
@@ -846,10 +886,17 @@ window.BrightSpeakClassroom = (function () {
   }
 
   function renderCurrentGame(forceReset = false) {
-    const steps = ctx.lessonPlan.steps || [];
+    const steps = (ctx && ctx.lessonPlan && ctx.lessonPlan.steps) || [];
+    if (!steps.length) {
+      setTimeout(() => finishClass('lesson-complete'), 400);
+      return;
+    }
     const step = steps[stepIndex] || steps[0];
     const gameDef = (ctx.gameDefinitions || []).find((g) => g.id === step.gameId) || ctx.gameDefinitions[0];
     const showControls = Boolean(ctx && ctx.engineConfig && ctx.engineConfig.showStudentBoardControls);
+    if (window.BrightSpeakLive && window.BrightSpeakLive.markChildSpeechCheckpoint) {
+      window.BrightSpeakLive.markChildSpeechCheckpoint();
+    }
 
     document.getElementById('cls-step-pill').textContent = `ด่าน ${stepIndex + 1}/${steps.length}`;
     document.getElementById('board-game-emoji').textContent = gameDef.emoji;
@@ -1032,6 +1079,7 @@ window.BrightSpeakClassroom = (function () {
           stepNonce += 1;
           lastStepChangedAt = Date.now();
           renderCurrentGame(true);
+          saveProgress();
           toast('🎵 เหลือเวลา 1 นาทีสุดท้าย — มาถึงช่วงเพลง Goodbye Song ประจำวัยกันแล้วค่ะ!');
           sendTurn(`[SYSTEM: GOODBYE_TIME]\n${formatBoardSnapshotForAI()}\n1 minute left! Cheerfully tell ${ctx.student.nickname} in 1 short sentence it is time for our Goodbye Song, then call board_start_song() and sing it line by line together.`, false);
         }
@@ -1044,6 +1092,12 @@ window.BrightSpeakClassroom = (function () {
     if (!ctx || finishing) return;
     // Timer, "class complete" and the End button can all fire — record the class exactly once
     finishing = true;
+    enterSeq += 1;
+    clearTimeout(reconnectFallbackTimer);
+    reconnectFallbackTimer = null;
+    pendingHttpTurn = null;
+    const wasMath = isMathClass();
+    const mathLvCode = (ctx.lessonPlan && ctx.lessonPlan.levelCode) || '';
     const minutesSaved = reason === 'lesson-complete' ? Math.floor(remainingSec / 60) : 0;
     clearInterval(timerId);
     clearInterval(telemetryFlushTimer);
@@ -1077,7 +1131,10 @@ window.BrightSpeakClassroom = (function () {
         ? ` · ใช้จริง ${formatTokShort(finalLiveStats.totalTokens)} tok (฿${finalLiveStats.costThb.toFixed(2)})`
         : '';
       const earlyNote = minutesSaved > 0 ? ` · เรียนครบทุกบทก่อนเวลา ${minutesSaved} นาที 🎉` : '';
-      toast(`🏆 จบคลาส VIP เรียบร้อย! ได้รับ ⭐ ${stars} ดาว · Lv.${done.outcome.level}${earlyNote}${costSummary}`);
+      const lvDoneTxt = wasMath
+        ? `คณิต ${(done.outcome && done.outcome.math && done.outcome.math.levelCode) || mathLvCode}`
+        : `Lv.${done.outcome.level}`;
+      toast(`🏆 จบคลาส VIP เรียบร้อย! ได้รับ ⭐ ${stars} ดาว · ${lvDoneTxt}${earlyNote}${costSummary}`);
     } catch (e) {
       toast(`บันทึกจบคลาส: ${e.message}`);
     }
@@ -1088,6 +1145,11 @@ window.BrightSpeakClassroom = (function () {
   async function enter(bookingId, onExit) {
     onExitCb = onExit;
     finishing = false;
+    enterSeq += 1;
+    const mySeq = enterSeq;
+    clearTimeout(reconnectFallbackTimer);
+    reconnectFallbackTimer = null;
+    pendingHttpTurn = null;
     stepIndex = 0;
     stepNonce = 0;
     lastStepChangedAt = Date.now();
@@ -1139,9 +1201,12 @@ window.BrightSpeakClassroom = (function () {
           setLatencyHud('🔄 Live หลุด → กำลังลองเชื่อมใหม่...');
           updateMicButtonUI();
           // One last fresh Live session (same teacher voice) before settling for the HTTP fallback
-          setTimeout(async () => {
-            if (!ctx) return;
-            const ok = await connectGeminiLiveIfEnabled();
+          clearTimeout(reconnectFallbackTimer);
+          reconnectFallbackTimer = setTimeout(async () => {
+            reconnectFallbackTimer = null;
+            if (!ctx || finishing || mySeq !== enterSeq) return;
+            const ok = await connectGeminiLiveIfEnabled(mySeq);
+            if (!ctx || finishing || mySeq !== enterSeq) return;
             if (ok) sendLiveRecapCue();
             else setLatencyHud('⚠️ Live หลุด → ใช้โหมดสำรองอัตโนมัติ');
             updateMicButtonUI();
@@ -1228,20 +1293,29 @@ window.BrightSpeakClassroom = (function () {
       }, { passive: true });
     }
 
-    // Mode Picker (28 Games + 13 Songs + Video Theater)
+    // Mode Picker (filtered by subject so English/Math tools always stay 100% synced!)
     const picker = document.getElementById('cls-mode-picker');
+    const mathMode = isMathClass();
     if (picker) {
-      const gameOpts = (data.gameDefinitions || [])
-        .filter((g) => !['sing-along', 'video-theater'].includes(g.id))
-        .map((g) => `<option value="game:${g.id}">${g.emoji} ${g.name} (Lv.${g.minLevel}-${g.maxLevel})</option>`).join('');
-      const songOpts = (data.songs || [])
-        .map((s) => `<option value="song:${s.id}">${s.emoji} Song: ${s.title} (Lv.${s.minLevel}-${s.maxLevel})</option>`).join('');
-      const vidOpts = (data.videoLessons || [])
-        .map((v) => `<option value="video:${v.id}">📽️ Video: ${v.title} (Lv.${v.minLevel}-${v.maxLevel})</option>`).join('');
-      picker.innerHTML = `<option value="">🎮 เปลี่ยนเกม / เพลง / วิดีโอ (28 โหมด)...</option>` +
-        (vidOpts ? `<optgroup label="📽️ VIP Video Theater (ดูคลิป+ครูหยุดอธิบาย)">${vidOpts}</optgroup>` : '') +
-        `<optgroup label="🎵 เพลงร้องตามวัย (ABC / Topic / Goodbye)">${songOpts}</optgroup>` +
-        `<optgroup label="🎮 เกมโต้ตอบ 26 แบบ (Object ใหม่ไม่ซ้ำ)">${gameOpts}</optgroup>`;
+      if (mathMode) {
+        const mathOpts = (data.gameDefinitions || [])
+          .filter((g) => g.subject === 'math')
+          .map((g) => `<option value="game:${g.id}">${g.emoji} ${g.name} (M${g.minLevel}–M${g.maxLevel})</option>`).join('');
+        picker.innerHTML = `<option value="">🔢 เปลี่ยนกระดานคณิตศาสตร์...</option>` +
+          `<optgroup label="🔢 เกมคณิตศาสตร์ (หลักสูตรแกนกลาง)">${mathOpts}</optgroup>`;
+      } else {
+        const gameOpts = (data.gameDefinitions || [])
+          .filter((g) => g.subject !== 'math' && !['sing-along', 'video-theater'].includes(g.id))
+          .map((g) => `<option value="game:${g.id}">${g.emoji} ${g.name} (Lv.${g.minLevel}-${g.maxLevel})</option>`).join('');
+        const songOpts = (data.songs || [])
+          .map((s) => `<option value="song:${s.id}">${s.emoji} Song: ${s.title} (Lv.${s.minLevel}-${s.maxLevel})</option>`).join('');
+        const vidOpts = (data.videoLessons || [])
+          .map((v) => `<option value="video:${v.id}">📽️ Video: ${v.title} (Lv.${v.minLevel}-${v.maxLevel})</option>`).join('');
+        picker.innerHTML = `<option value="">🎮 เปลี่ยนเกม / เพลง / วิดีโอ (28 โหมด)...</option>` +
+          (vidOpts ? `<optgroup label="📽️ VIP Video Theater (ดูคลิป+ครูหยุดอธิบาย)">${vidOpts}</optgroup>` : '') +
+          `<optgroup label="🎵 เพลงร้องตามวัย (ABC / Topic / Goodbye)">${songOpts}</optgroup>` +
+          `<optgroup label="🎮 เกมโต้ตอบ 26 แบบ (Object ใหม่ไม่ซ้ำ)">${gameOpts}</optgroup>`;
+      }
       picker.onchange = () => {
         const val = picker.value;
         picker.value = '';
@@ -1255,12 +1329,14 @@ window.BrightSpeakClassroom = (function () {
 
     const gbBtn = document.getElementById('btn-goodbye-song');
     if (gbBtn) {
+      gbBtn.classList.toggle('hidden', mathMode);
       gbBtn.onclick = () => {
         const gbIdx = ctx.lessonPlan.steps.findIndex((s) => s.isGoodbye);
         if (gbIdx >= 0) {
           stepIndex = gbIdx;
           stepNonce += 1;
           renderCurrentGame(true);
+          saveProgress();
           sendTurn(`[SYSTEM: GOODBYE_TIME]\n${formatBoardSnapshotForAI()}\nLet us sing our Goodbye Song ("${ctx.lessonPlan.steps[gbIdx].name}") together! Invite ${ctx.student.nickname} warmly in 1-2 short Thai+English sentences.`, false);
         } else {
           jumpToMode('sing-along', { phase: 'goodbye' });
@@ -1286,7 +1362,11 @@ window.BrightSpeakClassroom = (function () {
       if (window.BrightSpeakLive) {
         window.BrightSpeakLive.unlockAudio();
         if (window.BrightSpeakLive.isLiveConnected()) {
-          window.BrightSpeakLive.sendTextCue('Please repeat your last sentence more slowly and gently with a tiny Thai hint so the child can follow easily.');
+          const mathLang = (ctx && ctx.engineConfig && ctx.engineConfig.mathInstructionLang) || 'th';
+          const cue = isMathClass() && mathLang !== 'en'
+            ? 'กรุณาพูดประโยคเมื่อสักครู่ช้าๆ และอธิบายให้เข้าใจง่ายขึ้นอีกนิดนะคะ'
+            : 'Please repeat your last sentence more slowly and gently with a tiny Thai hint so the child can follow easily.';
+          window.BrightSpeakLive.sendTextCue(cue);
         } else {
           window.BrightSpeakLive.playEncodedAudio(lastTeacherAudioB64, lastTeacherAudioMime, lastTeacherSpeech, 0.78);
         }
@@ -1307,29 +1387,45 @@ window.BrightSpeakClassroom = (function () {
     };
 
     await startChildCamera();
+    if (!ctx || finishing || mySeq !== enterSeq) return;
     await connectSimliIfEnabled();
-    await connectGeminiLiveIfEnabled();
+    if (!ctx || finishing || mySeq !== enterSeq) return;
+    await connectGeminiLiveIfEnabled(mySeq);
+    if (!ctx || finishing || mySeq !== enterSeq) return;
     updateMicButtonUI();
     if (window.BrightSpeakLive) updateAudioUnlockBanner(window.BrightSpeakLive.getAudioState());
 
-    // Natural Warm Small-Talk Opening aligned with Admin warmupTalkStyle & teacherThaiRatioPct!
-    const warmupStyle = (data.engineConfig && data.engineConfig.warmupTalkStyle) || 'extended';
-    const thaiPct = Number.isFinite(Number(data.engineConfig && data.engineConfig.teacherThaiRatioPct))
-      ? Number(data.engineConfig.teacherThaiRatioPct)
-      : 15;
-    const langHint = thaiPct <= 5
-      ? 'Speak ONLY slow, super-simple English!'
-      : thaiPct <= 20
-        ? `Speak primarily slow, super-simple English (~${100 - thaiPct}%) with at most 1-2 tiny Thai words ONLY if helpful — NO full Thai sentences!`
-        : `Mix simple English (~${100 - thaiPct}%) with gentle Thai (~${thaiPct}%).`;
-    const warmupInstr = warmupStyle === 'extended'
-      ? `First enjoy 3-4 fun casual small-talk turns BEFORE starting the board game! On this VERY FIRST turn, greet ${data.student.nickname} warmly, smile, and ask how they are feeling today (e.g. "Hello ${data.student.nickname}! Happy to see you! How are you today?"), then wait for them to reply. Over the next 2-3 turns, chat about fun everyday things (what they ate, what they did today, favorite animal/color) before inviting them to play Game 1 on the board!`
-      : warmupStyle === 'normal'
-        ? `First greet ${data.student.nickname} warmly and ask how they are today for 1-2 short turns, then smoothly invite them to Game 1 on the board!`
-        : `Give a short cheerful greeting and smoothly introduce the first item on the board!`;
-    const introCue = resumed
-      ? `[SYSTEM: CLASS_RESUMED]\n${formatBoardSnapshotForAI()}\n\nThe app reloaded in the MIDDLE of class — ${data.student.nickname} is back. ${langHint} Do NOT do warm-up small talk again and do NOT restart: say a tiny "Welcome back!" and continue the activity on the board right now. NEVER say Goodbye yet!`
-      : `${formatBoardSnapshotForAI()}\n\nClass just started! ${langHint} ${warmupInstr} Remember: 1-2 VERY SHORT sentences max per turn, wait for ${data.student.nickname} to reply, and NEVER say Goodbye yet!`;
+    // Subject-aware Natural Opening: Math obeys mathInstructionLang (Thai-first!), English obeys teacherThaiRatioPct!
+    let introCue;
+    if (mathMode) {
+      const mLang = (data.lessonPlan && data.lessonPlan.lang) || (data.engineConfig && data.engineConfig.mathInstructionLang) || 'th';
+      const mLangHint = mLang === 'en'
+        ? 'Speak slow, super-simple English (with a short Thai helper only if needed).'
+        : mLang === 'bilingual'
+          ? 'พูดภาษาไทยอย่างอบอุ่น ช้าๆ ชัดๆ แล้วแทรกคำศัพท์คณิตภาษาอังกฤษสั้นๆ!'
+          : 'พูดภาษาไทยเป็นหลัก 100% น้ำเสียงอบอุ่น ช้า ชัด เป็นกันเอง!';
+      introCue = resumed
+        ? `[SYSTEM: CLASS_RESUMED]\n${formatBoardSnapshotForAI()}\n\nแอปเพิ่งรีโหลดกลางคาบคณิตศาสตร์ น้อง ${data.student.nickname} กลับมาแล้ว ${mLangHint} ไม่ต้องทักทายยาวซ้ำ ให้พูดสั้นๆ ว่า "กลับมาแล้วนะ" แล้วทำโจทย์ข้อปัจจุบันบนกระดานต่อได้เลย!`
+        : `${formatBoardSnapshotForAI()}\n\nเริ่มคาบคณิตศาสตร์แล้ว! ${mLangHint} ทักทายน้อง ${data.student.nickname} อย่างอบอุ่นสั้นๆ 1–2 ประโยค ถามสารทุกข์สุกดิบเบาๆ ก่อน แล้วชวนดูโจทย์ข้อแรกบนกระดาน (ห้ามพูดเกิน 2 ประโยค และรอให้น้องตอบก่อนนะ!)`;
+    } else {
+      const warmupStyle = (data.engineConfig && data.engineConfig.warmupTalkStyle) || 'extended';
+      const thaiPct = Number.isFinite(Number(data.engineConfig && data.engineConfig.teacherThaiRatioPct))
+        ? Number(data.engineConfig.teacherThaiRatioPct)
+        : 15;
+      const langHint = thaiPct <= 5
+        ? 'Speak ONLY slow, super-simple English!'
+        : thaiPct <= 20
+          ? `Speak primarily slow, super-simple English (~${100 - thaiPct}%) with at most 1-2 tiny Thai words ONLY if helpful — NO full Thai sentences!`
+          : `Mix simple English (~${100 - thaiPct}%) with gentle Thai (~${thaiPct}%).`;
+      const warmupInstr = warmupStyle === 'extended'
+        ? `First enjoy 3-4 fun casual small-talk turns BEFORE starting the board game! On this VERY FIRST turn, greet ${data.student.nickname} warmly, smile, and ask how they are feeling today (e.g. "Hello ${data.student.nickname}! Happy to see you! How are you today?"), then wait for them to reply. Over the next 2-3 turns, chat about fun everyday things (what they ate, what they did today, favorite animal/color) before inviting them to play Game 1 on the board!`
+        : warmupStyle === 'normal'
+          ? `First greet ${data.student.nickname} warmly and ask how they are today for 1-2 short turns, then smoothly invite them to Game 1 on the board!`
+          : `Give a short cheerful greeting and smoothly introduce the first item on the board!`;
+      introCue = resumed
+        ? `[SYSTEM: CLASS_RESUMED]\n${formatBoardSnapshotForAI()}\n\nThe app reloaded in the MIDDLE of class — ${data.student.nickname} is back. ${langHint} Do NOT do warm-up small talk again and do NOT restart: say a tiny "Welcome back!" and continue the activity on the board right now. NEVER say Goodbye yet!`
+        : `${formatBoardSnapshotForAI()}\n\nClass just started! ${langHint} ${warmupInstr} Remember: 1-2 VERY SHORT sentences max per turn, wait for ${data.student.nickname} to reply, and NEVER say Goodbye yet!`;
+    }
     sendTurn(introCue, true);
   }
 

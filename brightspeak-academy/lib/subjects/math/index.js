@@ -61,6 +61,7 @@ function instructionLang(settings = {}) {
 
 // ── Problem generation ──
 function generateProblems(skillIds, count, r, usedSigs) {
+  if (!Array.isArray(skillIds) || !skillIds.length || count <= 0) return [];
   const out = [];
   let guard = 0;
   let k = 0;
@@ -140,6 +141,7 @@ function buildLessonPlan(student, durationMin = 15, conn, { settings = {}, seedK
     const def = gameDef(g.gameId);
     const skillIds = g.skills.slice().sort((a, b) => m(a.id) - m(b.id)).map((s) => s.id);
     const problems = generateProblems(skillIds, perGame, r, usedSigs);
+    if (!problems.length) return null;
     return {
       step: i + 1,
       gameId: g.gameId,
@@ -159,7 +161,7 @@ function buildLessonPlan(student, durationMin = 15, conn, { settings = {}, seedK
         problems
       }
     };
-  });
+  }).filter(Boolean).map((st, idx) => ({ ...st, step: idx + 1 }));
 
   const info = levelInfo(level);
   return {

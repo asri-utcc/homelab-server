@@ -134,15 +134,33 @@ window.BrightSpeakGames = (function () {
     return out;
   }
 
+  let stopSeq = 0;
+
   // Delayed board actions (complete game, shuffle to quiz, redraw) must only touch the game that
-  // scheduled them: if the step changed meanwhile (timer, teacher, Goodbye jump) the callback is dropped,
+  // scheduled them: if the step changed meanwhile (timer, teacher, Goodbye jump, or stopAll) the callback is dropped,
   // otherwise e.g. a memory-match's "all pairs done" timer would instantly complete the NEXT game.
   function later(fn, ms) {
     const owner = session;
+    const seq = stopSeq;
     return setTimeout(() => {
-      if (session !== owner) return;
+      if (session !== owner || stopSeq !== seq) return;
       fn();
     }, ms);
+  }
+
+  function mascotSpriteUrl(mascot) {
+    const nm = String((mascot && (mascot.name || mascot.thaiName)) || '').toLowerCase();
+    const em = String((mascot && mascot.emoji) || '');
+    if (nm.includes('elephant') || nm.includes('mali') || nm.includes('ช้าง') || em.includes('🐘')) {
+      return `${apiBase()}/assets/sprites/avatar-elephant.png`;
+    }
+    if (nm.includes('cat') || nm.includes('mochi') || nm.includes('แมว') || em.includes('🐱')) {
+      return `${apiBase()}/assets/sprites/avatar-cat.png`;
+    }
+    if (nm.includes('panda') || em.includes('🐼')) return `${apiBase()}/assets/sprites/avatar-panda.png`;
+    if (nm.includes('lion') || em.includes('🦁')) return `${apiBase()}/assets/sprites/avatar-lion.png`;
+    if (nm.includes('dino') || em.includes('🦖')) return `${apiBase()}/assets/sprites/avatar-dino.png`;
+    return '';
   }
 
   function escHtml(v) {
@@ -157,6 +175,7 @@ window.BrightSpeakGames = (function () {
   }
 
   function runCleanups() {
+    stopSeq += 1;
     clearVictoryTimer();
     while (state.cleanupFns.length) {
       const fn = state.cleanupFns.pop();
@@ -1199,15 +1218,21 @@ window.BrightSpeakGames = (function () {
     const nextWord = isClassEnd ? 'สรุปผลการเรียน' : 'ด่านต่อไป';
     const rawWords = [...new Set([...session.completedWords, ...session.taughtWords])];
     const itemLookup = new Map((session.displayItems || []).map((it) => [String(it.word || '').toLowerCase(), it]));
-    const wordsMeta = rawWords.slice(0, 8).map((w) => {
-      const m = itemLookup.get(String(w).toLowerCase());
-      const pretty = m ? m.word : (w.charAt(0).toUpperCase() + w.slice(1));
-      return {
-        word: pretty,
-        emoji: (m && m.emoji) || '✨',
-        th: (m && m.th) || ''
-      };
-    });
+    const wordsMeta = session.isMath
+      ? (session.quizQueue || []).slice(0, 8).map((pr) => ({
+        word: pr.expr ? String(pr.expr).replace('?', pr.answerLabel || pr.answer) : String(pr.answerLabel || pr.answer || ''),
+        emoji: '✅',
+        th: ''
+      })).filter((m) => m.word)
+      : rawWords.slice(0, 8).map((w) => {
+        const m = itemLookup.get(String(w).toLowerCase());
+        const pretty = m ? m.word : (w.charAt(0).toUpperCase() + w.slice(1));
+        return {
+          word: pretty,
+          emoji: (m && m.emoji) || '✨',
+          th: (m && m.th) || ''
+        };
+      });
 
     const totalStarsEarned = Math.max(2, (session.starsInGame || session.completedWords.size || 0) + 2);
     const accPct = session.attemptsInGame > 0
@@ -1225,22 +1250,27 @@ window.BrightSpeakGames = (function () {
     let paused = false;
     let fired = false;
 
+    const trophyUrl = `${apiBase()}/assets/sprites/trophy-gold.png`;
+    const unitWord = session.isMath ? 'ข้อ' : 'คำ';
+    const unitLabel = session.isMath ? 'โจทย์ที่พิชิตได้' : 'คำศัพท์ที่พิชิตได้';
+    const wordsHeading = session.isMath ? '🔢 คำตอบที่ทำได้ในด่านนี้:' : '📚 คำศัพท์ที่เรียนและตอบถูกในด่านนี้:';
+
     const card = document.createElement('div');
     card.className = 'game-complete-card';
     card.innerHTML = `
       <div class="gc-ribbon">
         <span class="gc-ribbon-pill">${isClassEnd ? '🎓 เรียนครบทุกบทแล้ว! · CLASS COMPLETE!' : '🎉 จบเกมแล้ว! · STAGE CLEAR!'}</span>
-        <span class="gc-game-pill">${session.gameEmoji || '🎮'} ${session.gameName}</span>
+        <span class="gc-game-pill">${escHtml(session.gameEmoji || '🎮')} ${escHtml(session.gameName)}</span>
       </div>
 
       <div class="gc-hero">
         <div class="gc-trophy-wrap">
           <div class="gc-trophy-glow"></div>
-          <div class="gc-trophy">🏆</div>
+          <div class="gc-trophy"><img class="gc-trophy-img" src="${trophyUrl}" alt="Trophy" onerror="this.replaceWith(document.createTextNode('🏆'))" /></div>
           <div class="gc-stars-row">${'⭐'.repeat(starRank)}${'☆'.repeat(3 - starRank)}</div>
         </div>
         <h3 class="gc-title">${rankTitle}</h3>
-        <div class="gc-subtitle">ผ่านด่าน <b>${session.gameName}</b> ครบทุกข้อแล้ว มาดูสถิติความเก่งกันเลย!</div>
+        <div class="gc-subtitle">ผ่านด่าน <b>${escHtml(session.gameName)}</b> ครบทุกข้อแล้ว มาดูสถิติความเก่งกันเลย!</div>
       </div>
 
       <div class="gc-stats-grid">
@@ -1253,15 +1283,15 @@ window.BrightSpeakGames = (function () {
           <div class="gc-stat-lbl">ความแม่นยำ</div>
         </div>
         <div class="gc-stat-box indigo">
-          <div class="gc-stat-val">${wordsMeta.length || Math.max(1, session.totalQuizRounds)} คำ</div>
-          <div class="gc-stat-lbl">คำศัพท์ที่พิชิตได้</div>
+          <div class="gc-stat-val">${wordsMeta.length || Math.max(1, session.totalQuizRounds)} ${unitWord}</div>
+          <div class="gc-stat-lbl">${unitLabel}</div>
         </div>
       </div>
 
       ${wordsMeta.length ? `
         <div class="gc-words-wrap">
-          <div class="gc-words-heading">📚 คำศัพท์ที่เรียนและตอบถูกในด่านนี้:</div>
-          <div class="gc-words">${wordsMeta.map((m) => `<span class="gc-word-chip"><span>${m.emoji}</span> <b>${m.word}</b>${m.th ? ` <small>(${m.th})</small>` : ''}</span>`).join('')}</div>
+          <div class="gc-words-heading">${wordsHeading}</div>
+          <div class="gc-words">${wordsMeta.map((m) => `<span class="gc-word-chip"><span>${escHtml(m.emoji)}</span> <b>${escHtml(m.word)}</b>${m.th ? ` <small>(${escHtml(m.th)})</small>` : ''}</span>`).join('')}</div>
         </div>
       ` : ''}
 
@@ -1609,7 +1639,7 @@ window.BrightSpeakGames = (function () {
     // ── 1. EXPLORER I-SPY ADVENTURE (2-PHASE: LEARN ONCE -> SHUFFLED RANDOM QUIZ!) ──
     if (gameDef.id === 'safari-ispy') {
       const items = session.displayItems;
-      if (!items.length) return;
+      if (!items.length) { enterCompletedPhase(true); return; }
       const isLearn = session.phase === 'learn';
       const target = isLearn ? getActiveLearnItem() : getActiveQuizItem();
       if (!target) {
@@ -1741,7 +1771,7 @@ window.BrightSpeakGames = (function () {
     // ── 2. FEED MALI THE BABY ELEPHANT (2-PHASE: LEARN FOODS -> RANDOM FEED!) ──
     if (gameDef.id === 'feed-bobo') {
       const items = session.displayItems;
-      if (!items.length) return;
+      if (!items.length) { enterCompletedPhase(true); return; }
       const isLearn = session.phase === 'learn';
       const target = isLearn ? getActiveLearnItem() : getActiveQuizItem();
       if (!target) {
@@ -1777,7 +1807,16 @@ window.BrightSpeakGames = (function () {
         wrap.appendChild(buildPhaseBar({
           leftText: `🎲 ช่วงที่ 2/2 · สุ่มป้อน${mascot.thaiName} (ข้อ ${qp.current}/${qp.total})`,
           pct: qp.pct,
-          rightButtons: [{ label: '🔀 สุ่มเมนูอื่น', className: 'btn btn-ghost btn-xs', onClick: () => setTarget('random') }]
+          rightButtons: [{ label: '🔀 สุ่มเมนูอื่น', className: 'btn btn-ghost btn-xs', onClick: () => {
+            const r = setTarget('random');
+            if (r.ok && r.target) {
+              emit({
+                gameId: gameDef.id, action: 'shuffle_target', chosen: r.target, expected: r.target,
+                correct: true, noScore: true, stayRound: true,
+                teacherCueText: `The child shuffled the menu! The NEW food target is "${r.target}"${r.thai ? ` (${r.thai})` : ''}. Ask the child to feed ${mascot.name} the "${r.target}" in 1 short fun sentence!`
+              });
+            }
+          } }]
         }));
       }
 
@@ -1785,7 +1824,15 @@ window.BrightSpeakGames = (function () {
       heroRow.className = 'mascot-hero-row';
       const bobo = document.createElement('div');
       bobo.className = 'bobo-dragon';
-      bobo.innerHTML = `<div class="mascot-em">${mascot.emoji}</div><div class="mascot-nm">${mascot.thaiName}</div>`;
+      const mSprite = mascotSpriteUrl(mascot);
+      const renderMascotFace = (moodEmoji, labelHtml) => {
+        if (mSprite) {
+          const badge = moodEmoji ? `<span class="mascot-mood-badge">${moodEmoji}</span>` : '';
+          return `<div class="mascot-sprite-wrap"><img class="mascot-sprite-img" src="${mSprite}" alt="${escHtml(mascot.thaiName)}" onerror="this.replaceWith(document.createTextNode('${escHtml(mascot.emoji)}'))" />${badge}</div><div class="mascot-nm">${labelHtml}</div>`;
+        }
+        return `<div class="mascot-em">${moodEmoji || mascot.emoji}</div><div class="mascot-nm">${labelHtml}</div>`;
+      };
+      bobo.innerHTML = renderMascotFace('', escHtml(mascot.thaiName));
       const order = document.createElement('div');
       order.className = 'bobo-order';
       order.innerHTML = isLearn
@@ -1842,8 +1889,8 @@ window.BrightSpeakGames = (function () {
           const correct = f.id === target.id;
           bobo.className = `bobo-dragon ${correct ? 'happy' : 'yuck'}`;
           bobo.innerHTML = correct
-            ? `<div class="mascot-em">${mascot.happyEmoji}</div><div class="mascot-nm" style="color:#047857">Yummy! อร่อยมาก!</div>`
-            : `<div class="mascot-em">${mascot.yuckEmoji}</div><div class="mascot-nm" style="color:#b91c1c">ลองอันอื่นดูนะ!</div>`;
+            ? renderMascotFace('💖', '<span style="color:#047857">Yummy! อร่อยมาก!</span>')
+            : renderMascotFace('😅', '<span style="color:#b91c1c">ลองอันอื่นดูนะ!</span>');
           if (correct) {
             session.roundLocked = true;
             session.starsInGame += 1;
@@ -1871,7 +1918,7 @@ window.BrightSpeakGames = (function () {
     if (gameDef.id === 'magic-room') {
       const toys = session.displayItems;
       const zones = payload.zones || [];
-      if (!toys.length || !zones.length) return;
+      if (!toys.length || !zones.length) { enterCompletedPhase(true); return; }
       const isLearn = session.phase === 'learn';
       const target = isLearn ? getActiveLearnItem() : getActiveQuizItem();
       if (!target) {
@@ -1957,19 +2004,23 @@ window.BrightSpeakGames = (function () {
         tb.className = `toy-btn ${t.id === state.selectedToy.id ? 'selected' : ''}${isActiveLearn ? ' teacher-circle-item' : ''}${isLearn && isTaught ? ' learned-card' : ''}`;
         tb.innerHTML = `${isActiveLearn ? '<span class="teacher-circle-ring" aria-hidden="true"></span>' : ''}<span class="em">${t.emoji}</span><span>${t.word}</span>${t.th ? `<span class="th-sub">${t.th}</span>` : ''}`;
         tb.onclick = () => {
+          if (session.roundLocked) return;
           if (isLearn) {
+            session.roundLocked = true;
             session.taughtWords.add(wKey);
             session.lastTaughtWord = t.word;
             playSfx('correct');
             const nextL = getActiveLearnItem();
             if (!nextL) later(() => transitionToRandomQuiz(true), 500);
             else {
-              drawCurrentState();
-              emit({
-                gameId: gameDef.id, action: 'learn_word', chosen: t.word, expected: t.word,
-                correct: true, noScore: true, stayRound: true,
-                teacherCueText: `Nice! Child learned "${t.word}". Now introduce "${nextL.word}" (${nextL.th || ''}) in 1 short sentence!`
-              });
+              later(() => {
+                drawCurrentState();
+                emit({
+                  gameId: gameDef.id, action: 'learn_word', chosen: t.word, expected: t.word,
+                  correct: true, noScore: true, stayRound: true,
+                  teacherCueText: `Nice! Child learned "${t.word}". Now introduce "${nextL.word}" (${nextL.th || ''}) in 1 short sentence!`
+                });
+              }, 350);
             }
             return;
           }
@@ -2027,7 +2078,7 @@ window.BrightSpeakGames = (function () {
         disc.style.transform = `rotate(${state.wheelAngle}deg)`;
         playSfx('shuffle');
         const roundAtSpin = session.quizIndex;
-        setTimeout(() => {
+        later(() => {
           if (session.gameId !== 'magic-wheel' || session.quizIndex !== roundAtSpin || session.phase === 'completed') return;
           setRoundReveal({ label: pick.label, emoji: pick.emoji });
           burstConfetti(18);
@@ -2097,7 +2148,7 @@ window.BrightSpeakGames = (function () {
     // ── 6. BALLOON POP SPEED RUSH (2-PHASE: LEARN -> SHUFFLED RANDOM POP!) ──
     if (gameDef.id === 'balloon-pop') {
       const items = session.displayItems;
-      if (!items.length) return;
+      if (!items.length) { enterCompletedPhase(true); return; }
       const isLearn = session.phase === 'learn';
 
       // Hard safety guard in Quiz phase: NEVER render an empty/unclickable board!
@@ -2158,7 +2209,16 @@ window.BrightSpeakGames = (function () {
         wrap.appendChild(buildPhaseBar({
           leftText: `🎈 ช่วงที่ 2/2 · สุ่มเจาะลูกโป่ง (ข้อ ${curNum}/${totN} · เหลือ ${visibleBalloons.length} ลูก)`,
           pct: (poppedN / totN) * 100,
-          rightButtons: [{ label: '🔀 สุ่มคำใหม่', className: 'btn btn-ghost btn-xs', onClick: () => setTarget('random') }]
+          rightButtons: [{ label: '🔀 สุ่มคำใหม่', className: 'btn btn-ghost btn-xs', onClick: () => {
+            const r = setTarget('random');
+            if (r.ok && r.target) {
+              emit({
+                gameId: gameDef.id, action: 'shuffle_target', chosen: r.target, expected: r.target,
+                correct: true, noScore: true, stayRound: true,
+                teacherCueText: `The child shuffled to a new balloon! The NEW target balloon is "${r.target}"${r.thai ? ` (${r.thai})` : ''}. Ask them to pop "${r.target}" in 1 short fun sentence!`
+              });
+            }
+          } }]
         }));
       }
 
@@ -2228,6 +2288,9 @@ window.BrightSpeakGames = (function () {
       const curQ = session.quizIndex + 1;
       const totQ = Math.max(1, session.totalQuizRounds);
       state.trainWords = [];
+      const bankItems = fisherYates(puz.answer.map((w, i) => ({ id: i, word: w })));
+      const placed = [];
+      const bankBtns = new Map();
       state.currentSnapshot.visibleItems = puz.answer.map((w) => ({ word: w, emoji: puz.emoji }));
       state.currentSnapshot.currentTarget = { word: puz.answer.join(' '), clue: `Build the ${puz.emoji} sentence` };
       setPrompt(`🚂 ต่อประโยค (${curQ}/${totQ}): แตะคำเรียงให้เป็นประโยค ${puz.emoji}!`);
@@ -2239,39 +2302,72 @@ window.BrightSpeakGames = (function () {
       track.innerHTML = '<span style="font-size:1.8rem">🚂</span>';
       const bank = document.createElement('div');
       bank.className = 'row gap-sm';
-      const scrambled = fisherYates(puz.answer);
+      const syncBankDisabled = () => {
+        const usedIds = new Set(placed.map((p) => p.id));
+        bankBtns.forEach((btn, id) => { btn.disabled = usedIds.has(id); });
+      };
       const redraw = () => {
+        state.trainWords = placed.map((p) => p.word);
         track.innerHTML = '<span style="font-size:1.8rem">🚂</span>';
-        state.trainWords.forEach((w, idx) => {
+        placed.forEach((item, idx) => {
           const c = document.createElement('button');
           c.type = 'button';
           c.className = 'train-car placed';
-          c.textContent = w;
-          c.onclick = () => { state.trainWords.splice(idx, 1); redraw(); };
+          c.textContent = item.word;
+          c.onclick = () => {
+            if (session.roundLocked) return;
+            placed.splice(idx, 1);
+            redraw();
+          };
           track.appendChild(c);
         });
-        if (state.trainWords.length === puz.answer.length) {
-          const built = state.trainWords.join(' ');
+        syncBankDisabled();
+        if (placed.length === puz.answer.length) {
+          const built = placed.map((p) => p.word).join(' ');
           const expected = puz.answer.join(' ');
           const correct = built === expected;
-          if (correct) { playSfx('correct'); burstConfetti(); } else playSfx('try');
+          session.roundLocked = true;
+          if (correct) {
+            session.starsInGame += 1;
+            playSfx('correct');
+            burstConfetti();
+          } else {
+            playSfx('try');
+            track.classList.add('shake-miss');
+            later(() => {
+              track.classList.remove('shake-miss');
+              placed.length = 0;
+              session.roundLocked = false;
+              redraw();
+            }, 900);
+          }
           emit({ gameId: gameDef.id, action: 'build_sentence', chosen: built, expected, correct, isMilestone: correct });
         }
       };
-      scrambled.forEach((w) => {
+      bankItems.forEach((item) => {
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'train-car';
-        b.dataset.word = w;
-        b.textContent = w;
-        b.onclick = () => { state.trainWords.push(w); redraw(); };
+        b.dataset.word = item.word;
+        b.textContent = item.word;
+        b.onclick = () => {
+          if (session.roundLocked || b.disabled) return;
+          placed.push(item);
+          playSfx('tap');
+          redraw();
+        };
+        bankBtns.set(item.id, b);
         bank.appendChild(b);
       });
       const resetBtn = document.createElement('button');
       resetBtn.type = 'button';
       resetBtn.className = 'btn btn-ghost btn-sm';
       resetBtn.textContent = '↺ Reset Train';
-      resetBtn.onclick = () => { state.trainWords = []; redraw(); };
+      resetBtn.onclick = () => {
+        if (session.roundLocked) return;
+        placed.length = 0;
+        redraw();
+      };
       wrap.append(track, bank, resetBtn);
       container.appendChild(wrap);
       return;
@@ -2463,11 +2559,16 @@ window.BrightSpeakGames = (function () {
       if (!items.length || !missing) { enterCompletedPhase(true); return; }
       const curQ = session.quizIndex + 1;
       const totQ = Math.max(1, session.totalQuizRounds);
-      state.currentSnapshot.visibleItems = items.map((o) => ({ word: o.word, emoji: o.emoji }));
-      state.currentSnapshot.currentTarget = { word: '(secret until the cloth covers the tray)', clue: 'STUDY phase — say "Look carefully!" and stay quiet; never name the item that will vanish' };
-      let phase = 'study';
+      const kimPhases = session.extraState.kimPhases || (session.extraState.kimPhases = {});
+      let phase = kimPhases[session.quizIndex] || 'study';
       let sec = Math.max(6, payload.studySeconds || 6);
-      setPrompt(`🎩 ถาดความจำ (${curQ}/${totQ}): จำของทั้ง ${items.length} อย่างใน ${sec} วินาที!`);
+      state.currentSnapshot.visibleItems = items.map((o) => ({ word: o.word, emoji: o.emoji }));
+      state.currentSnapshot.currentTarget = phase === 'guess'
+        ? { word: missing.word, clue: `GUESS phase — the vanished item is "${missing.word}". Ask "What is missing?" — do not say the answer.` }
+        : { word: '(secret until the cloth covers the tray)', clue: 'STUDY phase — say "Look carefully!" and stay quiet; never name the item that will vanish' };
+      setPrompt(phase === 'guess'
+        ? '🎩 บอกหรือแตะของที่หายไป!'
+        : `🎩 ถาดความจำ (${curQ}/${totQ}): จำของทั้ง ${items.length} อย่างใน ${sec} วินาที!`);
       const wrap = document.createElement('div');
       wrap.className = 'stack gap-md';
       wrap.appendChild(buildPhaseBar({ leftText: `🎩 ถาดความจำวิเศษ (ข้อ ${curQ}/${totQ})`, pct: (session.quizIndex / totQ) * 100 }));
@@ -2495,47 +2596,66 @@ window.BrightSpeakGames = (function () {
         });
       };
 
-      drawTray();
-      banner.textContent = `👀 จ้องดีๆ นะ! ผ้าวิเศษจะคลุมใน ${sec} วิ...`;
-      const tid = setInterval(() => {
-        // Countdown only runs while the teacher is quiet, so the child really gets to look
-        if (typeof state.isTeacherSpeakingFn === 'function' && state.isTeacherSpeakingFn()) {
-          banner.textContent = `👀 ฟังคุณครูก่อนนะ แล้วจ้องของให้ดีๆ... (${sec})`;
-          return;
-        }
-        sec -= 1;
-        if (sec > 0) {
-          banner.textContent = `👀 จ้องดีๆ นะ! ผ้าวิเศษจะคลุมใน ${sec} วิ...`;
-        } else {
-          clearInterval(tid);
-          phase = 'guess';
-          drawTray();
-          banner.textContent = '✨ โอมเพี้ยง! มี 1 ชิ้นหายไป — ชิ้นไหนหายไปเอ่ย?!';
-          setPrompt('🎩 บอกหรือแตะของที่หายไป!');
-          state.currentSnapshot.currentTarget = { word: missing.word, clue: `GUESS phase — the vanished item is "${missing.word}". Ask "What is missing?" — do not say the answer.` };
+      const enterGuessMode = (notifyTeacher) => {
+        phase = 'guess';
+        kimPhases[session.quizIndex] = 'guess';
+        drawTray();
+        banner.textContent = '✨ โอมเพี้ยง! มี 1 ชิ้นหายไป — ชิ้นไหนหายไปเอ่ย?!';
+        setPrompt('🎩 บอกหรือแตะของที่หายไป!');
+        state.currentSnapshot.currentTarget = { word: missing.word, clue: `GUESS phase — the vanished item is "${missing.word}". Ask "What is missing?" — do not say the answer.` };
+        if (notifyTeacher) {
           emit({
             gameId: gameDef.id, action: 'kims_cover', chosen: 'Tray covered', expected: missing.word,
             correct: true, noScore: true, stayRound: true,
             teacherCueText: `Abracadabra — one item vanished from the tray (it is "${missing.word}", keep it secret). Ask the child "What is missing?" in 1 short sentence and wait.`
           });
-          guessArea.classList.remove('hidden');
-          guessArea.innerHTML = '';
-          fisherYates(items).forEach((it) => {
-            const gb = document.createElement('button');
-            gb.type = 'button';
-            gb.className = 'btn btn-secondary btn-sm';
-            gb.dataset.word = it.word;
-            gb.textContent = `${it.emoji} ${it.word}`;
-            gb.onclick = () => {
-              const correct = it.id === missing.id;
-              if (correct) { playSfx('correct'); burstConfetti(); } else playSfx('try');
-              emit({ gameId: gameDef.id, action: 'kims_missing', chosen: it.word, expected: missing.word, correct });
-            };
-            guessArea.appendChild(gb);
-          });
         }
-      }, 1000);
-      state.cleanupFns.push(() => clearInterval(tid));
+        guessArea.classList.remove('hidden');
+        guessArea.innerHTML = '';
+        fisherYates(items).forEach((it) => {
+          const gb = document.createElement('button');
+          gb.type = 'button';
+          gb.className = 'btn btn-secondary btn-sm';
+          gb.dataset.word = it.word;
+          gb.textContent = `${it.emoji} ${it.word}`;
+          gb.onclick = () => {
+            if (session.roundLocked) return;
+            const correct = it.id === missing.id;
+            if (correct) {
+              session.roundLocked = true;
+              session.starsInGame += 1;
+              playSfx('correct');
+              burstConfetti();
+            } else {
+              playSfx('try');
+            }
+            emit({ gameId: gameDef.id, action: 'kims_missing', chosen: it.word, expected: missing.word, correct });
+          };
+          guessArea.appendChild(gb);
+        });
+      };
+
+      drawTray();
+      if (phase === 'guess') {
+        enterGuessMode(false);
+      } else {
+        banner.textContent = `👀 จ้องดีๆ นะ! ผ้าวิเศษจะคลุมใน ${sec} วิ...`;
+        const tid = setInterval(() => {
+          // Countdown only runs while the teacher is quiet, so the child really gets to look
+          if (typeof state.isTeacherSpeakingFn === 'function' && state.isTeacherSpeakingFn()) {
+            banner.textContent = `👀 ฟังคุณครูก่อนนะ แล้วจ้องของให้ดีๆ... (${sec})`;
+            return;
+          }
+          sec -= 1;
+          if (sec > 0) {
+            banner.textContent = `👀 จ้องดีๆ นะ! ผ้าวิเศษจะคลุมใน ${sec} วิ...`;
+          } else {
+            clearInterval(tid);
+            enterGuessMode(true);
+          }
+        }, 1000);
+        state.cleanupFns.push(() => clearInterval(tid));
+      }
       wrap.append(banner, tray, guessArea);
       container.appendChild(wrap);
       return;
@@ -2566,8 +2686,11 @@ window.BrightSpeakGames = (function () {
         btn.dataset.word = c.word;
         btn.innerHTML = `<span class="em">${c.emoji}</span><span class="wd">${c.word}</span><span class="mini-tag">${c.category.split('_')[0]}</span>`;
         btn.onclick = () => {
+          if (session.roundLocked) return;
           const correct = c.id === secret.id;
           if (correct) {
+            session.roundLocked = true;
+            session.starsInGame += 1;
             btn.classList.add('stamped');
             playSfx('correct');
             burstConfetti(28);
@@ -2589,7 +2712,7 @@ window.BrightSpeakGames = (function () {
     if (gameDef.id === 'memory-flip') {
       const items = payload.items || [];
       const ms = session.extraState;
-      if (!items.length || !ms.deck) return;
+      if (!items.length || !ms.deck) { enterCompletedPhase(true); return; }
       const matchedWords = items.filter((it) => ms.matchedPairs.has(it.id)).map((it) => it.word);
       const leftWords = items.filter((it) => !ms.matchedPairs.has(it.id)).map((it) => it.word);
       state.currentSnapshot.round = matchedWords.length + 1;
@@ -2641,7 +2764,7 @@ window.BrightSpeakGames = (function () {
             else later(() => { if (session.phase !== 'completed') drawCurrentState(); }, 700);
           } else {
             playSfx('try');
-            setTimeout(() => {
+            later(() => {
               [ia, ib].forEach((k) => {
                 const el = btns[k];
                 if (el && !el.disabled) { el.classList.remove('open'); el.innerHTML = '<span>❓</span>'; }
@@ -2727,6 +2850,7 @@ window.BrightSpeakGames = (function () {
       spinBtn.className = 'btn btn-gold btn-lg';
       spinBtn.textContent = '🎰 SPIN PHONICS REELS!';
       spinBtn.onclick = () => {
+        if (session.roundLocked) return;
         cur = [
           onsets[Math.floor(Math.random() * onsets.length)],
           vowels[Math.floor(Math.random() * vowels.length)],
@@ -2746,10 +2870,18 @@ window.BrightSpeakGames = (function () {
       btnSilly.className = 'btn btn-secondary';
       btnSilly.textContent = '👾 SILLY Monster Word!';
       const judge = (pickedReal) => {
+        if (session.roundLocked) return;
         const w = cur.join('');
         const isReal = realSet.has(w);
         const correct = pickedReal === isReal;
-        if (correct) { playSfx('correct'); burstConfetti(); } else playSfx('try');
+        if (correct) {
+          session.roundLocked = true;
+          session.starsInGame += 1;
+          playSfx('correct');
+          burstConfetti();
+        } else {
+          playSfx('try');
+        }
         emit({ gameId: gameDef.id, action: 'phonics_spin', chosen: `${w.toUpperCase()} (${pickedReal ? 'Real' : 'Silly'})`, expected: `${w.toUpperCase()} (${isReal ? 'Real' : 'Silly'})`, correct });
       };
       btnReal.onclick = () => judge(true);
@@ -2809,7 +2941,7 @@ window.BrightSpeakGames = (function () {
     // ── 18. ROLL-A-STORY MAGIC DICE (FINITE 2 ROLLS!) ───────────────────────
     if (gameDef.id === 'story-dice') {
       const dice = payload.dice || [];
-      if (!dice.length) return;
+      if (!dice.length) { enterCompletedPhase(true); return; }
       const curQ = session.quizIndex + 1;
       const totQ = Math.max(1, session.totalQuizRounds);
       if (session.quizIndex >= totQ) { enterCompletedPhase(true); return; }
@@ -2863,7 +2995,7 @@ window.BrightSpeakGames = (function () {
     // ── 19. CLUE-MASTER ENGLISH BINGO (COMPLETES ON BINGO!) ─────────────────
     if (gameDef.id === 'word-bingo') {
       const cells = session.displayItems;
-      if (!cells.length) return;
+      if (!cells.length) { enterCompletedPhase(true); return; }
       const stamped = session.extraState.stamped || (session.extraState.stamped = new Set());
       const cur = getActiveQuizItem();
       if (!cur) { enterCompletedPhase(true); return; }
@@ -2919,6 +3051,7 @@ window.BrightSpeakGames = (function () {
     // ── 20. MYSTERY BOX SHOWDOWN (COMPLETES AFTER 4 BOXES!) ─────────────────
     if (gameDef.id === 'baamboozle-boxes') {
       const boxes = payload.boxes || [];
+      if (!boxes.length) { enterCompletedPhase(true); return; }
       const openedNums = session.extraState.openedNums || (session.extraState.openedNums = new Set());
       const goalBoxes = Math.min(4, boxes.length);
       state.currentSnapshot.visibleItems = boxes.map((b) => ({ word: b.word || `Box ${b.num}`, emoji: b.emoji }));
@@ -2942,13 +3075,16 @@ window.BrightSpeakGames = (function () {
           ? `<span class="em">${bx.emoji}</span><span class="wd">+${bx.points} pts</span>`
           : `<span style="font-size:1.6rem;font-weight:900">${bx.num}</span><span class="mini-tag">🎁 OPEN</span>`;
         btn.onclick = () => {
-          if (openedNums.has(bx.num)) return;
+          if (session.roundLocked || openedNums.has(bx.num)) return;
           openedNums.add(bx.num);
+          session.starsInGame += 1;
           session.extraState.lastReveal = `${bx.emoji} Box #${bx.num}: ${bx.prompt}`;
           playSfx('correct');
           burstConfetti(bx.type === 'bonus' ? 30 : 14);
           if (openedNums.size >= goalBoxes) {
+            session.roundLocked = true;
             drawCurrentState();
+            session.roundLocked = true;
             emit({ gameId: gameDef.id, action: 'open_mystery_box', chosen: bx.prompt, expected: bx.word || bx.type, correct: true, stayRound: true });
             later(() => enterCompletedPhase(true), 2000);
           } else {
@@ -2966,7 +3102,7 @@ window.BrightSpeakGames = (function () {
     // ── 21. ORDER IT! COMPARATIVES RACE ─────────────────────────────────────
     if (gameDef.id === 'big-bigger-biggest') {
       const ordered = payload.ordered || [];
-      if (!ordered.length) return;
+      if (!ordered.length) { enterCompletedPhase(true); return; }
       const bs = session.extraState;
       const scrambled = bs.scrambled && bs.scrambled.length ? bs.scrambled : ordered;
       state.currentSnapshot.visibleItems = ordered.map((o) => ({ word: o.word, emoji: o.emoji }));
@@ -3092,9 +3228,21 @@ window.BrightSpeakGames = (function () {
         if (built.length === letters.length) {
           const word = built.map((b) => b.ch).join('');
           const correct = word === wObj.word;
-          if (correct) { playSfx('correct'); burstConfetti(); } else playSfx('try');
+          session.roundLocked = true;
+          if (correct) {
+            session.starsInGame += 1;
+            playSfx('correct');
+            burstConfetti();
+          } else {
+            playSfx('try');
+            later(() => {
+              session.roundLocked = false;
+              built = [];
+              tileBar.querySelectorAll('button').forEach((x) => { x.disabled = false; });
+              redraw();
+            }, 900);
+          }
           emit({ gameId: gameDef.id, action: 'spell_word', chosen: word, expected: wObj.word, correct });
-          if (!correct) setTimeout(() => { built = []; tileBar.querySelectorAll('button').forEach((x) => { x.disabled = false; }); redraw(); }, 900);
         }
       };
       redraw();
@@ -3106,8 +3254,10 @@ window.BrightSpeakGames = (function () {
         b.style.minWidth = '46px';
         b.textContent = tile.ch;
         b.onclick = () => {
+          if (session.roundLocked || b.disabled) return;
           b.disabled = true;
           built.push(tile);
+          playSfx('tap');
           redraw();
         };
         tileBar.appendChild(b);
@@ -3116,7 +3266,12 @@ window.BrightSpeakGames = (function () {
       clearBtn.type = 'button';
       clearBtn.className = 'btn btn-ghost btn-sm';
       clearBtn.textContent = '↺ Clear Letters';
-      clearBtn.onclick = () => { built = []; tileBar.querySelectorAll('button').forEach((x) => { x.disabled = false; }); redraw(); };
+      clearBtn.onclick = () => {
+        if (session.roundLocked) return;
+        built = [];
+        tileBar.querySelectorAll('button').forEach((x) => { x.disabled = false; });
+        redraw();
+      };
       wrap.append(pic, slotBar, tileBar, clearBtn);
       container.appendChild(wrap);
       return;
@@ -3137,7 +3292,8 @@ window.BrightSpeakGames = (function () {
       const card = document.createElement('div');
       card.className = 'card quiz-hero';
       card.style.textAlign = 'center';
-      card.innerHTML = `<div style="font-size:3rem">${item.emoji}</div><div style="font-size:1.3rem;font-weight:800;margin-top:6px">"${item.statement}"</div>`;
+      card.innerHTML = `<div style="font-size:3rem">${item.emoji}</div><div style="font-size:1.3rem;font-weight:800;margin-top:6px">"${escHtml(item.statement)}"</div><div class="silly-fix-box" style="margin-top:10px;color:#fde68a;font-weight:700"></div>`;
+      const fixBox = card.querySelector('.silly-fix-box');
       const row = document.createElement('div');
       row.className = 'grid-2 gap-md';
       const bTrue = document.createElement('button');
@@ -3151,9 +3307,17 @@ window.BrightSpeakGames = (function () {
       bSilly.dataset.word = 'SILLY JOKE!';
       bSilly.innerHTML = '<span class="em">🤪</span><div>SILLY JOKE!</div>';
       const check = (ans) => {
+        if (session.roundLocked) return;
         const correct = ans === Boolean(item.isTrue);
-        if (correct) { playSfx('correct'); burstConfetti(); } else playSfx('try');
-        card.innerHTML += `<div style="margin-top:10px;color:#fde68a;font-weight:700">${item.fix}</div>`;
+        if (correct) {
+          session.roundLocked = true;
+          session.starsInGame += 1;
+          playSfx('correct');
+          burstConfetti();
+        } else {
+          playSfx('try');
+        }
+        if (fixBox) fixBox.textContent = item.fix || '';
         emit({ gameId: gameDef.id, action: 'true_or_silly', chosen: ans ? 'TRUE' : 'SILLY', expected: item.isTrue ? 'TRUE' : 'SILLY', correct });
       };
       bTrue.onclick = () => check(true);
@@ -3168,6 +3332,7 @@ window.BrightSpeakGames = (function () {
     if (gameDef.id === 'stop-the-bus') {
       const letter = payload.letter || 'S';
       const choices = payload.choices || [];
+      if (!choices.length) { enterCompletedPhase(true); return; }
       const foundNeeded = session.totalQuizRounds;
       const foundNow = choices.filter((c) => c.startsWithLetter && session.completedWords.has(c.word.toLowerCase())).length;
       state.currentSnapshot.round = Math.min(foundNeeded, foundNow + 1);
@@ -3256,8 +3421,16 @@ window.BrightSpeakGames = (function () {
         card.dataset.word = o.word;
         card.innerHTML = `<span class="em">${o.emoji}</span><div>${o.word}</div>`;
         card.onclick = () => {
+          if (session.roundLocked) return;
           const correct = o.word === r.answer;
-          if (correct) { playSfx('correct'); burstConfetti(32); } else playSfx('try');
+          if (correct) {
+            session.roundLocked = true;
+            session.starsInGame += 1;
+            playSfx('correct');
+            burstConfetti(32);
+          } else {
+            playSfx('try');
+          }
           emit({ gameId: gameDef.id, action: 'riddle_vault', chosen: o.word, expected: r.answer, correct, isMilestone: correct });
         };
         grid.appendChild(card);
@@ -3378,8 +3551,8 @@ window.BrightSpeakGames = (function () {
       screenWrap.append(video, overlay);
 
       const pausePoints = Array.isArray(vl.pausePoints) ? vl.pausePoints : [];
-      // Each chapter pauses by itself once so the teacher explains it — no need for anyone to hit Pause
-      const firedCues = new Set();
+      // Each chapter pauses by itself once so the teacher explains it — persisted across redraws
+      const firedCues = session.extraState.firedCues || (session.extraState.firedCues = new Set());
       const triggerCuePause = (cue, manual = false) => {
         video.pause();
         if (cue.id) firedCues.add(cue.id);
@@ -3469,6 +3642,22 @@ window.BrightSpeakGames = (function () {
         triggerCuePause(nearest, true);
       };
 
+      video.onerror = () => {
+        if (session.gameId !== 'video-theater' || session.phase === 'completed') return;
+        overlay.innerHTML = `
+          <div class="explain-card">
+            <div class="explain-badge">📽️ VIDEO FALLBACK</div>
+            <h4>${escHtml(vl.title)}</h4>
+            <p class="explain-text">วิดีโอนี้โหลดไม่ได้ชั่วคราว มาคุยคำศัพท์เรื่อง "${escHtml(vl.topic)}" กับคุณครูแทน หรือไปด่านต่อไปได้เลยค่ะ!</p>
+            <div class="row center gap-sm mt-sm">
+              <button type="button" class="btn btn-gold" id="btn-theater-skip">ไปด่านต่อไป →</button>
+            </div>
+          </div>
+        `;
+        overlay.classList.remove('hidden');
+        const skipBtn = overlay.querySelector('#btn-theater-skip');
+        if (skipBtn) skipBtn.onclick = () => enterCompletedPhase(true);
+      };
       video.onended = () => {
         if (session.gameId !== 'video-theater' || session.phase === 'completed') return;
         session.completedWords.add(String(vl.topic || vl.title).toLowerCase());

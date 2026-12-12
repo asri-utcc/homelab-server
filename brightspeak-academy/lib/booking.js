@@ -1,8 +1,10 @@
 'use strict';
 const { execFile } = require('child_process');
-const { getDb, getAllSettings, genId } = require('./db');
-const { getTeacher, pickRandomTeacher, pickRandomOutfit, pickRandomScene } = require('./teachers');
+const { getDb, getAllSettings, genId, bkkMonthRangeIso, bkkDateKey } = require('./db');
+const { TEACHERS, getTeacher, pickRandomTeacher, pickRandomOutfit, pickRandomScene } = require('./teachers');
 const { buildDailyLessonPlan } = require('./games');
+const enrollmentMod = require('./enrollment');
+const subjectsMod = require('./subjects');
 const env = require('./env');
 
 function notifyTelegram(html) {
@@ -14,15 +16,6 @@ function minutesUntil(iso, nowMs = Date.now()) {
 }
 
 const BKK_OFFSET_MS = 7 * 3600 * 1000;
-
-// [startIso, endIso) of a Bangkok calendar month in UTC — bookings are stored as UTC ISO strings,
-// so a "LIKE 'YYYY-MM%'" prefix match puts 00:00–06:59 Bangkok on the 1st into the wrong month.
-function bkkMonthRangeIso(year, monthIdx) {
-  return [
-    new Date(Date.UTC(year, monthIdx, 1) - BKK_OFFSET_MS).toISOString(),
-    new Date(Date.UTC(year, monthIdx + 1, 1) - BKK_OFFSET_MS).toISOString()
-  ];
-}
 
 // A class left 'in_progress' (tab closed, iPad died) would stay joinable forever and never count.
 // Close it once the booked time plus a generous buffer has passed.
@@ -94,9 +87,21 @@ function createBooking({
   studentId, scheduledStartIso, durationMin = 15,
   teacherId = null, actorRole = 'student', isAutoScheduled = false, subject = 'english'
 }, conn = getDb(), nowMs = Date.now()) {
-  const subjectId = require('./subjects').normalizeSubject(subject);
+  if (subject !== undefined && subject !== null && !subjectsMod.SUBJECTS[subject]) {
+    throw Object.assign(new Error(`ไม่พบวิชา "${subject}" ในระบบค่ะ`), { status: 400 });
+  }
+  const subjectId = subjectsMod.normalizeSubject(subject);
   const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(studentId);
   if (!stu) throw Object.assign(new Error('Student not found'), { status: 404 });
+
+  // Enrollment Gate: a child MUST be enrolled in this subject before booking or attending classes!
+  if (!enrollmentMod.isEnrolled(studentId, subjectId, conn)) {
+    const sjLbl = subjectsMod.SUBJECTS[subjectId].label.th;
+    throw Object.assign(
+      new Error(`น้อง${stu.nickname}ยังไม่ได้ลงทะเบียนเรียนวิชา${sjLbl}ค่ะ กรุณาลงทะเบียนวิชานี้ก่อนจัดตารางเรียนนะคะ`),
+      { status: 403, code: 'not_enrolled', subject: subjectId }
+    );
+  }
 
   const startMs = Date.parse(scheduledStartIso);
   if (!Number.isFinite(startMs)) throw Object.assign(new Error('Invalid scheduled time'), { status: 400 });
@@ -106,6 +111,9 @@ function createBooking({
   const minsLeft = (startMs - nowMs) / 60000;
 
   const isParentOrAdmin = actorRole === 'parent' || actorRole === 'superadmin';
+  if (!isParentOrAdmin && settings.allowStudentBooking === false) {
+    throw Object.assign(new Error('ระบบตั้งค่าให้ผู้ปกครองเป็นผู้จัดตารางเรียนให้น้องค่ะ'), { status: 403, code: 'student_booking_disabled' });
+  }
 
   // Students cannot book in the past; parents can book immediate makeup classes
   if (!isParentOrAdmin && minsLeft < -2) {
@@ -116,6 +124,9 @@ function createBooking({
   let finalTeacherId = teacherId || null;
   let lockedBy = 'auto';
   if (finalTeacherId) {
+    if (!TEACHERS.some((t) => t.id === finalTeacherId)) {
+      throw Object.assign(new Error(`ไม่พบคุณครู "${finalTeacherId}" ในระบบค่ะ`), { status: 400 });
+    }
     if (!isParentOrAdmin && minsLeft < lockMin) {
       throw Object.assign(new Error(`Students must choose a specific teacher at least ${settings.teacherLockHours} hour(s) before class so the teacher can prepare!`), { status: 400 });
     }
@@ -160,6 +171,7 @@ function createBooking({
     isAutoScheduled ? 1 : 0, isParentOrAdmin && minsLeft <= 5 ? 1 : 0, nowIso, subjectId
   );
 
+  enrollmentMod.markScheduleConfigured(studentId, subjectId, {}, conn);
   reconcileBookings(studentId, conn, nowMs);
   return conn.prepare('SELECT * FROM bookings WHERE id = ?').get(id);
 }
@@ -226,16 +238,42 @@ function parentUnlockBooking(bookingId, conn = getDb(), nowMs = Date.now()) {
  * Auto-Schedule Generator: automatically fills the rest of the month up to student's monthly target
  * based on preferred weekdays (0=Sun..6=Sat) and preferred local time (Asia/Bangkok UTC+7)
  */
-function autoScheduleMonth(studentId, { days = [1, 3, 5, 6], hour = 17, minute = 30, durationMin = 15, targetCount = null } = {}, conn = getDb(), nowMs = Date.now()) {
+function autoScheduleMonth(studentId, { days = [1, 3, 5, 6], hour = 17, minute = 30, durationMin = 15, targetCount = null, subject = 'english' } = {}, conn = getDb(), nowMs = Date.now()) {
   const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(studentId);
   if (!stu) throw Object.assign(new Error('Student not found'), { status: 404 });
 
+  const cleanDays = [...new Set((Array.isArray(days) ? days : [1, 3, 5, 6]).map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))];
+  if (!cleanDays.length) {
+    throw Object.assign(new Error('กรุณาเลือกวันเรียนอย่างน้อย 1 วันค่ะ'), { status: 400 });
+  }
+  const hasNum = (v) => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
+  const cleanHour = Math.max(6, Math.min(22, hasNum(hour) ? Math.round(Number(hour)) : 17));
+  const cleanMinute = Math.max(0, Math.min(55, hasNum(minute) ? Math.round(Number(minute)) : 30));
+  const cleanDur = Math.max(10, Math.min(25, Number(durationMin) || 15));
+
+  // Resolve enrolled target subject(s)
+  let targetSubjects = [];
+  if (subject === 'both' || subject === 'all') {
+    targetSubjects = enrollmentMod.getEnrolledSubjectIds(studentId, conn);
+    if (!targetSubjects.length) {
+      throw Object.assign(new Error(`น้อง${stu.nickname}ยังไม่ได้ลงทะเบียนวิชาเรียนใดเลยค่ะ กรุณาลงทะเบียนวิชาก่อนจัดตารางเรียนนะคะ`), { status: 403, code: 'not_enrolled' });
+    }
+  } else {
+    if (!subjectsMod.SUBJECTS[subject]) {
+      throw Object.assign(new Error(`ไม่พบวิชา "${subject}" ในระบบค่ะ`), { status: 400 });
+    }
+    if (!enrollmentMod.isEnrolled(studentId, subject, conn)) {
+      const sjLbl = subjectsMod.SUBJECTS[subject].label.th;
+      throw Object.assign(new Error(`น้อง${stu.nickname}ยังไม่ได้ลงทะเบียนวิชา${sjLbl}ค่ะ กรุณาลงทะเบียนวิชาก่อนจัดตารางเรียนนะคะ`), { status: 403, code: 'not_enrolled', subject });
+    }
+    targetSubjects = [subject];
+  }
+
   // Save preferred schedule for future reference
   conn.prepare('UPDATE students SET preferred_schedule_json = ? WHERE id = ?').run(
-    JSON.stringify({ days, hour, minute, durationMin }), studentId
+    JSON.stringify({ days: cleanDays, hour: cleanHour, minute: cleanMinute, durationMin: cleanDur, subject }), studentId
   );
 
-  const now = new Date(nowMs);
   const bkkOffsetMs = 7 * 3600 * 1000;
   const bkkNow = new Date(nowMs + bkkOffsetMs);
   const year = bkkNow.getUTCFullYear();
@@ -244,42 +282,63 @@ function autoScheduleMonth(studentId, { days = [1, 3, 5, 6], hour = 17, minute =
   const [monthStartIso, monthEndIso] = bkkMonthRangeIso(year, month);
 
   const existingMonth = conn.prepare(`
-    SELECT scheduled_start_iso, status FROM bookings
+    SELECT scheduled_start_iso, status, subject FROM bookings
     WHERE student_id = ? AND scheduled_start_iso >= ? AND scheduled_start_iso < ? AND status IN ('booked', 'in_progress', 'completed')
   `).all(studentId, monthStartIso, monthEndIso);
 
-  const occupiedDays = new Set(existingMonth.map((b) => new Date(Date.parse(b.scheduled_start_iso) + bkkOffsetMs).getUTCDate()));
+  // Track occupied (dateKey + subject) so a child can schedule English AND Math on the same day at different hours!
+  const occupiedByDaySubj = new Set(existingMonth.map((b) => `${bkkDateKey(b.scheduled_start_iso)}|${subjectsMod.normalizeSubject(b.subject)}`));
+  const existingForTargets = existingMonth.filter((b) => targetSubjects.includes(subjectsMod.normalizeSubject(b.subject)));
   const goal = Math.max(4, Math.min(28, Number(targetCount) || stu.monthly_target_classes || 16));
-  let remaining = Math.max(0, goal - existingMonth.length);
+  let remaining = Math.max(0, goal - existingForTargets.length);
   const created = [];
 
-  for (let d = bkkNow.getUTCDate(); d <= daysInMonth && remaining > 0; d += 1) {
-    if (occupiedDays.has(d)) continue;
-    const utcCandidateMs = Date.UTC(year, month, d, hour, minute, 0) - bkkOffsetMs;
+  // Scan from today through end of month (and up to 10 days into next month if fewer than 4 days remain this month)
+  const extraNextMonthDays = (daysInMonth - bkkNow.getUTCDate()) < 4 ? 10 : 0;
+  const totalScanDays = (daysInMonth - bkkNow.getUTCDate()) + extraNextMonthDays;
+
+  for (let offset = 0; offset <= totalScanDays && remaining > 0; offset += 1) {
+    const candDate = new Date(Date.UTC(year, month, bkkNow.getUTCDate() + offset, cleanHour, cleanMinute, 0) - bkkOffsetMs);
+    const utcCandidateMs = candDate.getTime();
     if (utcCandidateMs < nowMs + 70 * 60 * 1000) continue; // at least > 1h ahead
     const dow = new Date(utcCandidateMs + bkkOffsetMs).getUTCDay();
-    if (!days.includes(dow)) continue;
+    if (!cleanDays.includes(dow)) continue;
+
+    const dk = bkkDateKey(utcCandidateMs);
+    const pickSubj = targetSubjects[created.length % targetSubjects.length];
+    if (occupiedByDaySubj.has(`${dk}|${pickSubj}`)) continue;
 
     let bk;
     try {
       bk = createBooking({
         studentId,
         scheduledStartIso: new Date(utcCandidateMs).toISOString(),
-        durationMin,
+        durationMin: cleanDur,
         teacherId: null, // auto-random teacher 1h before class
         actorRole: 'parent',
-        isAutoScheduled: true
+        isAutoScheduled: true,
+        subject: pickSubj
       }, conn, nowMs);
     } catch (e) {
       if (e.code === 'overlap') continue;
       throw e;
     }
     created.push(bk);
-    occupiedDays.add(d);
+    occupiedByDaySubj.add(`${dk}|${pickSubj}`);
     remaining -= 1;
   }
 
-  return { createdCount: created.length, monthlyGoal: goal, totalThisMonth: existingMonth.length + created.length, created };
+  for (const sj of targetSubjects) {
+    enrollmentMod.markScheduleConfigured(studentId, sj, { days: cleanDays, hour: cleanHour, minute: cleanMinute, durationMin: cleanDur }, conn);
+  }
+
+  return {
+    createdCount: created.length,
+    monthlyGoal: goal,
+    totalThisMonth: existingForTargets.length + created.length,
+    subjects: targetSubjects,
+    created
+  };
 }
 
 /**
@@ -327,6 +386,11 @@ function startClassSession(bookingId, conn = getDb(), nowMs = Date.now()) {
   if (!b) throw Object.assign(new Error('Booking not found'), { status: 404 });
   reconcileBookings(b.student_id, conn, nowMs);
   const fresh = conn.prepare('SELECT * FROM bookings WHERE id = ?').get(bookingId);
+  const subjectId = subjectsMod.normalizeSubject(fresh.subject);
+  if (!enrollmentMod.isEnrolled(fresh.student_id, subjectId, conn)) {
+    const sjLbl = subjectsMod.SUBJECTS[subjectId].label.th;
+    throw Object.assign(new Error(`ยังไม่ได้ลงทะเบียนวิชา${sjLbl}ค่ะ กรุณาลงทะเบียนวิชาก่อนเข้าห้องเรียนนะคะ`), { status: 403, code: 'not_enrolled' });
+  }
   const check = canJoinBooking(fresh, conn, nowMs);
   if (!check.ok) throw Object.assign(new Error(check.message), { status: 403, code: check.reason });
 
@@ -385,11 +449,16 @@ function getMonthlyQuotaReport(familyId = null, conn = getDb(), nowMs = Date.now
   const behindAlerts = [];
 
   for (const stu of students) {
+    const enrolledSubjects = enrollmentMod.getEnrolledSubjectIds(stu.id, conn);
     const counts = conn.prepare(`
       SELECT
         SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) AS completed,
-        SUM(CASE WHEN status = 'booked' THEN 1 ELSE 0 END) AS upcoming,
-        SUM(CASE WHEN status = 'missed' THEN 1 ELSE 0 END) AS missed
+        SUM(CASE WHEN status IN ('booked', 'in_progress') THEN 1 ELSE 0 END) AS upcoming,
+        SUM(CASE WHEN status = 'missed' THEN 1 ELSE 0 END) AS missed,
+        SUM(CASE WHEN status = 'completed' AND subject = 'english' THEN 1 ELSE 0 END) AS en_completed,
+        SUM(CASE WHEN status IN ('booked', 'in_progress') AND subject = 'english' THEN 1 ELSE 0 END) AS en_upcoming,
+        SUM(CASE WHEN status = 'completed' AND subject = 'math' THEN 1 ELSE 0 END) AS math_completed,
+        SUM(CASE WHEN status IN ('booked', 'in_progress') AND subject = 'math' THEN 1 ELSE 0 END) AS math_upcoming
       FROM bookings
       WHERE student_id = ? AND scheduled_start_iso >= ? AND scheduled_start_iso < ?
     `).get(stu.id, monthStartIso, monthEndIso);
@@ -401,11 +470,13 @@ function getMonthlyQuotaReport(familyId = null, conn = getDb(), nowMs = Date.now
     const expectedByNow = Math.max(1, Math.floor(target * expectedRatio));
     const remainingToGoal = Math.max(0, target - completed);
     const daysLeft = Math.max(0, daysInMonth - dayOfMonth);
-    const status = completed >= target
-      ? 'achieved'
-      : (completed + upcoming < target && dayOfMonth >= 5) || (completed < expectedByNow - 1 && dayOfMonth >= 7)
-        ? 'behind'
-        : 'on_track';
+    const status = enrolledSubjects.length === 0
+      ? 'not_enrolled'
+      : completed >= target
+        ? 'achieved'
+        : (completed + upcoming < target && dayOfMonth >= 5) || (completed < expectedByNow - 1 && dayOfMonth >= 7)
+          ? 'behind'
+          : 'on_track';
 
     const item = {
       studentId: stu.id,
@@ -413,6 +484,11 @@ function getMonthlyQuotaReport(familyId = null, conn = getDb(), nowMs = Date.now
       name: stu.name,
       nickname: stu.nickname,
       month: monthPrefix,
+      enrolledSubjects,
+      bySubject: {
+        english: { completed: Number(counts.en_completed) || 0, upcoming: Number(counts.en_upcoming) || 0 },
+        math: { completed: Number(counts.math_completed) || 0, upcoming: Number(counts.math_upcoming) || 0 }
+      },
       completed,
       upcoming,
       missed,
@@ -421,19 +497,22 @@ function getMonthlyQuotaReport(familyId = null, conn = getDb(), nowMs = Date.now
       daysLeft,
       progressPct: Math.min(100, Math.round((completed / target) * 100)),
       status,
-      alertText: status === 'behind'
-        ? `⚠️ น้อง${stu.nickname} เรียนไปแล้ว ${completed}/${target} คาบในเดือนนี้ (จองไว้อีก ${upcoming} คาบ · เหลือเวลาอีก ${daysLeft} วัน) — รีบจองเวลาเพิ่มเพื่อให้ครบเป้าค่ะ!`
-        : status === 'achieved'
-          ? `🏆 ยอดเยี่ยม! น้อง${stu.nickname} เรียนครบเป้า ${completed}/${target} คาบเดือนนี้แล้ว!`
-          : `✅ น้อง${stu.nickname} กำลังทำได้ดี (${completed}/${target} คาบ · จองเพิ่มแล้ว ${upcoming} คาบ)`
+      alertText: status === 'not_enrolled'
+        ? `📝 น้อง${stu.nickname} ยังไม่ได้ลงทะเบียนวิชาเรียน — ลงทะเบียนภาษาอังกฤษหรือคณิตศาสตร์แล้วจัดตารางเรียนได้เลยค่ะ`
+        : status === 'behind'
+          ? `⚠️ น้อง${stu.nickname} เรียนไปแล้ว ${completed}/${target} คาบในเดือนนี้ (จองไว้อีก ${upcoming} คาบ · เหลือเวลาอีก ${daysLeft} วัน) — รีบจองเวลาเพิ่มเพื่อให้ครบเป้าค่ะ!`
+          : status === 'achieved'
+            ? `🏆 ยอดเยี่ยม! น้อง${stu.nickname} เรียนครบเป้า ${completed}/${target} คาบเดือนนี้แล้ว!`
+            : `✅ น้อง${stu.nickname} กำลังทำได้ดี (${completed}/${target} คาบ · จองเพิ่มแล้ว ${upcoming} คาบ)`
     };
     report.push(item);
 
     if (status === 'behind') {
       behindAlerts.push(item);
-      // Record at most 1 quota alert per student per day
-      const todayPrefix = new Date(nowMs).toISOString().slice(0, 10);
-      const existsToday = conn.prepare("SELECT id FROM alerts WHERE student_id = ? AND type = 'monthly_quota' AND created_at LIKE ?").get(stu.id, `${todayPrefix}%`);
+      // Record at most 1 quota alert per student per Bangkok day
+      const todayBkk = bkkDateKey(nowMs);
+      const recentAlert = conn.prepare("SELECT created_at FROM alerts WHERE student_id = ? AND type = 'monthly_quota' ORDER BY created_at DESC LIMIT 1").get(stu.id);
+      const existsToday = recentAlert && bkkDateKey(recentAlert.created_at) === todayBkk;
       if (!existsToday) {
         conn.prepare('INSERT INTO alerts (id, family_id, student_id, type, message, sent_telegram, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
           genId('alr_'), stu.family_id, stu.id, 'monthly_quota', item.alertText, sendTelegramIfBehind ? 1 : 0, new Date(nowMs).toISOString()

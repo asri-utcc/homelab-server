@@ -30,6 +30,7 @@ window.BrightSpeakLive = (function () {
   let curInputTranscript = '';
   // Child mic transcription chunks for the pronunciation gate: { at, text, overTeacher }
   let childSpeechLog = [];
+  let childSpeechCheckpointAt = 0;
   let firstChunkAt = 0;
   let lastSendAt = 0;
   let speakingCheckTimer = null;
@@ -444,15 +445,17 @@ window.BrightSpeakLive = (function () {
 
         const pcm16 = downsampleTo16kInt16(input, audioCtx.sampleRate);
         const b64 = arrayBufferToBase64(pcm16.buffer);
-        if (isGemini31) {
-          ws.send(JSON.stringify({
-            realtimeInput: { audio: { mimeType: 'audio/pcm;rate=16000', data: b64 } }
-          }));
-        } else {
-          ws.send(JSON.stringify({
-            realtimeInput: { mediaChunks: [{ mimeType: 'audio/pcm;rate=16000', data: b64 }] }
-          }));
-        }
+        try {
+          if (isGemini31) {
+            ws.send(JSON.stringify({
+              realtimeInput: { audio: { mimeType: 'audio/pcm;rate=16000', data: b64 } }
+            }));
+          } else {
+            ws.send(JSON.stringify({
+              realtimeInput: { mediaChunks: [{ mimeType: 'audio/pcm;rate=16000', data: b64 }] }
+            }));
+          }
+        } catch (_) {}
       };
 
       micSourceNode.connect(micProcessor);
@@ -482,11 +485,13 @@ window.BrightSpeakLive = (function () {
       if (!frame) return;
       const data = frame.replace(/^data:image\/jpeg;base64,/, '');
       if (usageState) usageState.videoFramesSent += 1;
-      if (isGemini31) {
-        ws.send(JSON.stringify({ realtimeInput: { video: { mimeType: 'image/jpeg', data } } }));
-      } else {
-        ws.send(JSON.stringify({ realtimeInput: { mediaChunks: [{ mimeType: 'image/jpeg', data }] } }));
-      }
+      try {
+        if (isGemini31) {
+          ws.send(JSON.stringify({ realtimeInput: { video: { mimeType: 'image/jpeg', data } } }));
+        } else {
+          ws.send(JSON.stringify({ realtimeInput: { mediaChunks: [{ mimeType: 'image/jpeg', data }] } }));
+        }
+      } catch (_) {}
     }, safeInterval);
   }
 
@@ -859,6 +864,7 @@ window.BrightSpeakLive = (function () {
     curOutputTranscript = '';
     curInputTranscript = '';
     childSpeechLog = [];
+    childSpeechCheckpointAt = 0;
     stopMicStream();
     stopVideoStream();
     stopPlayback();
@@ -869,9 +875,13 @@ window.BrightSpeakLive = (function () {
     if (speakingCheckTimer) { clearInterval(speakingCheckTimer); speakingCheckTimer = null; }
   }
 
+  function markChildSpeechCheckpoint() {
+    childSpeechCheckpointAt = Date.now();
+  }
+
   // What the child's mic transcription heard recently (independent of what the teacher model claims it heard)
   function getRecentChildSpeech(windowMs = 15000) {
-    const since = Date.now() - windowMs;
+    const since = Math.max(Date.now() - windowMs, childSpeechCheckpointAt ? childSpeechCheckpointAt - 1200 : 0);
     const recent = childSpeechLog.filter((c) => c.at >= since);
     const clean = recent.filter((c) => !c.overTeacher);
     return (clean.length ? clean : recent).map((c) => c.text).join('').replace(/\s+/g, ' ').trim();
@@ -880,6 +890,7 @@ window.BrightSpeakLive = (function () {
   return {
     setCallbacks,
     getRecentChildSpeech,
+    markChildSpeechCheckpoint,
     unlockAudio,
     getAnalyser,
     getAudioState,

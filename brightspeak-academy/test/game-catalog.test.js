@@ -10,14 +10,14 @@ const { createServer } = require('../server');
 const dbMod = require('../lib/db');
 const authMod = require('../lib/auth');
 
-test('game catalog covers all 42 games with complete Thai guides and real PNG screenshots', () => {
+test('game catalog covers all 37 curated games with complete Thai guides and real PNG screenshots', () => {
   const cat = gameCatalogMod.buildGameCatalog();
-  assert.equal(cat.totalGames, 42);
+  assert.equal(cat.totalGames, 37);
   assert.equal(cat.subjects.length, 2);
 
   const en = cat.subjects.find((s) => s.id === 'english');
   const ma = cat.subjects.find((s) => s.id === 'math');
-  assert.equal(en.totalGames, 28);
+  assert.equal(en.totalGames, 23);
   assert.equal(ma.totalGames, 14);
   assert.ok(ma.totalSkills >= 70);
 
@@ -40,7 +40,7 @@ test('game catalog covers all 42 games with complete Thai guides and real PNG sc
   }
 });
 
-test('buildPreviewPayload hydrates every single one of the 42 games cleanly', () => {
+test('buildPreviewPayload hydrates every single one of the 37 games cleanly', () => {
   const conn = dbMod.getDb();
   const cat = gameCatalogMod.buildGameCatalog();
   for (const g of cat.games) {
@@ -83,7 +83,7 @@ test('admin game-catalog HTTP API enforces superadmin auth and serves catalog + 
     assert.equal(rCat.status, 200);
     const catJson = await rCat.json();
     assert.equal(catJson.ok, true);
-    assert.equal(catJson.totalGames, 42);
+    assert.equal(catJson.totalGames, 37);
 
     const rPrev = await fetch(`${base}/api/admin/game-catalog/preview`, {
       method: 'POST',

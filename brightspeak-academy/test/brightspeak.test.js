@@ -139,10 +139,10 @@ test('per-teacher separate memory tracks individual teachers & adaptive difficul
   assert.ok(arthurCtx.student.masteredWords.includes('cupcake'));
 });
 
-test('28-mode library, 280+ non-repeating object bank, age-matched Goodbye song & warm recognition prompt', () => {
+test('23-mode Thai-kid curated library, 280+ non-repeating object bank, age-matched Goodbye song & warm recognition prompt', () => {
   const objBank = require('../lib/object-bank');
   const songsMod = require('../lib/songs');
-  assert.ok(gamesMod.GAME_MODES.length >= 28, `Expected >=28 modes, got ${gamesMod.GAME_MODES.length}`);
+  assert.ok(gamesMod.GAME_MODES.length >= 23, `Expected >=23 modes, got ${gamesMod.GAME_MODES.length}`);
   assert.ok(objBank.OBJECT_BANK.length >= 250, `Expected >=250 objects, got ${objBank.OBJECT_BANK.length}`);
 
   const stu = conn.prepare('SELECT * FROM students LIMIT 1').get();
@@ -307,12 +307,12 @@ test('11. Game Engine v2 Anti-Looping Prompt, Starter Lv0 vs Lv1 Payloads & Live
   assert.strictEqual(ispyStarter.items.length, 4, 'Starter Lv0 safari-ispy should hydrate 4 easy first words');
   assert.strictEqual(feedStarter.items.length, 4, 'Starter Lv0 feed-bobo should hydrate 4 easy foods');
 
-  // Switch preset to 'auto' -> Lv.1 hydrates 5 crisp items
+  // Switch preset to 'auto' -> Lv.1 hydrates 6 symmetric items (3x2 grid with zero awkward holes!)
   dbMod.updateSettings({ curriculumDifficultyPreset: 'auto' }, conn);
   const ispy = games.hydrateGamePayload('safari-ispy', { ...stu, level: 1 }, conn);
   const feed = games.hydrateGamePayload('feed-bobo', { ...stu, level: 1 }, conn);
-  assert.strictEqual(ispy.items.length, 5, 'Lv1 safari-ispy should hydrate 5 crisp items');
-  assert.strictEqual(feed.items.length, 5, 'Lv1 feed-bobo should hydrate 5 crisp items');
+  assert.strictEqual(ispy.items.length, 6, 'Lv1 safari-ispy should hydrate 6 symmetric items');
+  assert.strictEqual(feed.items.length, 6, 'Lv1 feed-bobo should hydrate 6 symmetric items');
 
   // Restore starter preset and verify system prompt honors low Thai ratio (15%), extended warm-up & victory screen
   dbMod.updateSettings({
@@ -354,9 +354,9 @@ test('12. Admin Teaching Knobs, Starter Lv0 Lesson Plan & Anti-Cascade Guards', 
   assert.strictEqual(cfg.victoryScreenSec, 8);
   assert.strictEqual(cfg.showStudentBoardControls, false);
 
-  // Starter Lv.0 daily plan (even after placement) must ONLY pick beginner-friendly visual games
-  const allowedStarter = new Set(['safari-ispy', 'feed-bobo', 'balloon-pop', 'magic-room', 'memory-flip', 'simon-says-tpr', 'sing-along', 'video-theater',
-    'odd-one-out', 'kims-memory-tray', 'category-sorter']);
+  // Starter Lv.0 daily plan (even after placement) must ONLY pick beginner-friendly Thai-kid visual games
+  const allowedStarter = new Set(['safari-ispy', 'feed-bobo', 'claw-machine', 'whack-a-word', 'boba-chef', 'dress-up-mali',
+    'balloon-pop', 'magic-room', 'memory-flip', 'baamboozle-boxes', 'odd-one-out', 'category-sorter', 'sing-along', 'video-theater']);
   dbMod.updateSettings({ curriculumDifficultyPreset: 'starter' }, conn);
   // Plans are random — sample several so a rare pick can't slip through
   for (let i = 0; i < 20; i += 1) {

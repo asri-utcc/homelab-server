@@ -76,6 +76,10 @@
 .gs-world-safari       { background-image: url('assets/scenes/safari-camp.png'), linear-gradient(180deg, #fef3c7, #fde68a); }
 .gs-world-bakery       { background-image: url('assets/scenes/sweet-bakery.png'), linear-gradient(180deg, #fff1f2, #fef3c7); }
 .gs-world-treehouse    { background-image: url('assets/scenes/treehouse-loft.png'), linear-gradient(180deg, #fef3c7, #fde68a); }
+.gs-world-claw         { background-image: url('assets/game-worlds/world-claw-arcade.png'), linear-gradient(180deg, #fce7f3 0%, #dbeafe 100%); }
+.gs-world-whack        { background-image: url('assets/game-worlds/world-whack-meadow.png'), linear-gradient(180deg, #bae6fd 0%, #86efac 100%); }
+.gs-world-boba         { background-image: url('assets/game-worlds/world-boba-cafe.png'), linear-gradient(180deg, #fff1f2 0%, #fef3c7 100%); }
+.gs-world-dressup      { background-image: url('assets/game-worlds/world-dressup-boutique.png'), linear-gradient(180deg, #fdf4ff 0%, #fef3c7 100%); }
 
 /* ── Top HUD Bar (Frosted Glass Floating Capsule) ────────────────────────── */
 .gs-stage .game-phase-bar {
@@ -163,7 +167,7 @@
   flex-shrink: 0;
 }
 
-/* ── Upgraded Tactile 3D Toy Cards ───────────────────────────────────────── */
+/* ── Upgraded Tactile 3D Toy Cards (Container-Query Proportional Scaling!) ─ */
 .gs-card-grid {
   flex: 1 1 auto;
   min-height: 0;
@@ -181,23 +185,32 @@
 .gs-stage .safari-big-card,
 .gs-stage .food-card,
 .gs-stage .bingo-cell {
-  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+  container-type: size;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.97) 0%, rgba(248, 250, 252, 0.95) 100%);
   border: 3px solid #e2e8f0;
-  border-bottom: 7px solid #cbd5e1;
-  border-radius: 22px;
-  padding: 14px 12px;
+  border-bottom: 8px solid #cbd5e1;
+  border-radius: 24px;
+  padding: 12px 10px;
   min-height: 112px;
   height: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  box-shadow: 0 10px 22px rgba(15, 23, 42, 0.14);
+  gap: clamp(4px, 3cqh, 12px);
+  box-shadow: 0 12px 24px rgba(15, 23, 42, 0.16);
   transition: transform 0.16s cubic-bezier(.22, 1, .36, 1), border-color 0.16s, box-shadow 0.16s;
   position: relative !important;
   overflow: visible !important;
 }
+
+/* Vibrant subtle pastel card accents so cards feel like collectible toy tiles, never blank white sheets */
+.gs-card-grid > .choice-card:nth-child(6n+1) { border-color: #93c5fd; border-bottom-color: #3b82f6; background: linear-gradient(180deg, #ffffff 0%, #eff6ff 100%); }
+.gs-card-grid > .choice-card:nth-child(6n+2) { border-color: #fcd34d; border-bottom-color: #f59e0b; background: linear-gradient(180deg, #ffffff 0%, #fffbeb 100%); }
+.gs-card-grid > .choice-card:nth-child(6n+3) { border-color: #f9a8d4; border-bottom-color: #ec4899; background: linear-gradient(180deg, #ffffff 0%, #fdf2f8 100%); }
+.gs-card-grid > .choice-card:nth-child(6n+4) { border-color: #86efac; border-bottom-color: #10b981; background: linear-gradient(180deg, #ffffff 0%, #ecfdf5 100%); }
+.gs-card-grid > .choice-card:nth-child(6n+5) { border-color: #c4b5fd; border-bottom-color: #8b5cf6; background: linear-gradient(180deg, #ffffff 0%, #f5f3ff 100%); }
+.gs-card-grid > .choice-card:nth-child(6n+6) { border-color: #fdba74; border-bottom-color: #f97316; background: linear-gradient(180deg, #ffffff 0%, #fff7ed 100%); }
 
 .gs-stage .choice-card:hover:not(:disabled),
 .gs-stage .safari-big-card:hover:not(:disabled),
@@ -217,20 +230,70 @@
   border-bottom-width: 3px;
 }
 
+/* Giant proportionally-scaled artwork inside every card (fills 65-75% of card area!) */
 .gs-stage .choice-card .em,
 .gs-stage .safari-big-card .em,
 .gs-stage .food-card .em {
-  font-size: clamp(2.8rem, 4.8vw, 4.2rem);
-  line-height: 1.05;
+  width: clamp(72px, 56cqmin, 168px);
+  height: clamp(72px, 56cqmin, 168px);
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 28%, #ffffff 0%, #fef9c3 64%, #fde68a 100%);
+  border: 3px solid rgba(255, 255, 255, 0.95);
+  box-shadow: inset 0 -6px 12px rgba(245, 158, 11, 0.18), 0 8px 18px rgba(15, 23, 42, 0.12);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: clamp(3.1rem, 37cqmin, 6.8rem);
+  line-height: 1;
+  flex-shrink: 0;
   filter: drop-shadow(0 4px 6px rgba(15, 23, 42, 0.14));
 }
+
+.gs-card-grid > .choice-card:nth-child(6n+1) .em { background: radial-gradient(circle at 32% 28%, #ffffff 0%, #dbeafe 65%, #93c5fd 100%); }
+.gs-card-grid > .choice-card:nth-child(6n+2) .em { background: radial-gradient(circle at 32% 28%, #ffffff 0%, #fef3c7 65%, #fcd34d 100%); }
+.gs-card-grid > .choice-card:nth-child(6n+3) .em { background: radial-gradient(circle at 32% 28%, #ffffff 0%, #fce7f3 65%, #f9a8d4 100%); }
+.gs-card-grid > .choice-card:nth-child(6n+4) .em { background: radial-gradient(circle at 32% 28%, #ffffff 0%, #d1fae5 65%, #6ee7b7 100%); }
+.gs-card-grid > .choice-card:nth-child(6n+5) .em { background: radial-gradient(circle at 32% 28%, #ffffff 0%, #ede9fe 65%, #c4b5fd 100%); }
+.gs-card-grid > .choice-card:nth-child(6n+6) .em { background: radial-gradient(circle at 32% 28%, #ffffff 0%, #ffedd5 65%, #fdba74 100%); }
 
 .gs-stage .choice-card .wd,
 .gs-stage .safari-big-card .wd,
 .gs-stage .food-card .wd {
-  font-size: clamp(1rem, 1.5vw, 1.24rem);
+  font-size: clamp(1.15rem, 13.5cqmin, 2.05rem);
   font-weight: 900;
   color: #0f172a;
+  line-height: 1.12;
+  letter-spacing: -0.01em;
+}
+
+.gs-stage .choice-card .th-sub,
+.gs-stage .safari-big-card .th-sub,
+.gs-stage .food-card .th-sub {
+  font-size: clamp(0.84rem, 9cqmin, 1.18rem);
+  font-weight: 800;
+  color: #4338ca;
+  background: rgba(224, 231, 255, 0.85);
+  padding: 2px 12px;
+  border-radius: 999px;
+  line-height: 1.25;
+}
+
+/* Bingo cells scale cleanly inside 3x3 grid */
+.gs-stage .bingo-cell {
+  padding: 6px 6px;
+  min-height: 0;
+  gap: 2px;
+}
+.gs-stage .bingo-cell .em {
+  font-size: clamp(2.1rem, 48cqmin, 3.6rem);
+  line-height: 1;
+  filter: drop-shadow(0 3px 5px rgba(15, 23, 42, 0.14));
+}
+.gs-stage .bingo-cell .wd {
+  font-size: clamp(0.88rem, 16cqmin, 1.18rem);
+  font-weight: 900;
+  color: #0f172a;
+  line-height: 1.1;
 }
 
 /* Tactile 3D Action Button */
@@ -412,14 +475,15 @@
 .gs-card-corner.tl { top: 10px; left: 12px; }
 .gs-card-corner.br { bottom: 10px; right: 12px; }
 
-/* Card Front */
+/* Card Front (Container-Query Proportional Scaling!) */
 .gs-flip-front {
+  container-type: size;
   transform: rotateY(180deg);
   background: linear-gradient(180deg, #fffdf7 0%, #fef9e7 100%);
   border: 4px solid #6366f1;
   box-shadow: 0 12px 24px rgba(0, 0, 0, 0.28), inset 0 0 0 4px #e0e7ff;
   color: #1e1b4b;
-  gap: 6px;
+  gap: 8px;
 }
 
 .gs-flip-card.matched .gs-flip-front {
@@ -429,13 +493,13 @@
 }
 
 .gs-flip-pic {
-  font-size: clamp(3rem, 4.8vw, 4.1rem);
+  font-size: clamp(3.6rem, 56cqmin, 6rem);
   line-height: 1;
-  filter: drop-shadow(0 4px 6px rgba(15, 23, 42, 0.14));
+  filter: drop-shadow(0 5px 8px rgba(15, 23, 42, 0.18));
 }
 
 .gs-flip-word {
-  font-size: clamp(1.2rem, 2vw, 1.55rem);
+  font-size: clamp(1.35rem, 20cqmin, 2.2rem);
   font-weight: 900;
   color: #1e1b4b;
   text-align: center;
@@ -504,8 +568,8 @@
 
 .gs-balloon-btn {
   position: relative !important;
-  width: 146px;
-  height: 164px;
+  width: 168px;
+  height: 184px;
   border: none;
   border-radius: 50% 50% 47% 47% / 42% 42% 58% 58%;
   color: #ffffff;
@@ -516,7 +580,7 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
+  gap: 3px;
   padding: 12px 10px 18px;
   box-shadow:
     inset -12px -16px 24px rgba(0, 0, 0, 0.22),
@@ -567,13 +631,13 @@
 }
 
 .gs-balloon-btn .em {
-  font-size: 2.85rem;
-  line-height: 1.05;
-  filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.22));
+  font-size: 3.6rem;
+  line-height: 1.02;
+  filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.24));
 }
 
 .gs-balloon-btn .wd {
-  font-size: 1.02rem;
+  font-size: 1.18rem;
   font-weight: 900;
 }
 
@@ -1299,16 +1363,522 @@
 .gs-math-choices.n4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 
 .gs-math-choices .math-choice {
-  min-height: 92px;
+  container-type: inline-size;
+  min-height: 98px;
+  padding: 10px 14px;
+  font-size: clamp(1.35rem, 2.4vw, 2rem);
+  font-weight: 900;
   background: linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%);
   border: 3px solid #cbd5e1;
-  border-bottom: 7px solid #94a3b8;
-  border-radius: 20px;
+  border-bottom: 8px solid #94a3b8;
+  border-radius: 22px;
 }
-.gs-math-choices .math-choice:nth-child(1) { border-color: #93c5fd; border-bottom-color: #2563eb; }
-.gs-math-choices .math-choice:nth-child(2) { border-color: #fcd34d; border-bottom-color: #d97706; }
-.gs-math-choices .math-choice:nth-child(3) { border-color: #86efac; border-bottom-color: #16a34a; }
-.gs-math-choices .math-choice:nth-child(4) { border-color: #d8b4fe; border-bottom-color: #9333ea; }
+.gs-math-choices .math-choice .em {
+  width: auto !important;
+  height: auto !important;
+  background: none !important;
+  border: none !important;
+  box-shadow: none !important;
+  font-size: clamp(2.1rem, 4vw, 3rem) !important;
+}
+.gs-math-choices .math-choice .wd {
+  font-size: clamp(1.3rem, 2.3vw, 1.95rem) !important;
+}
+.gs-math-choices .math-choice:nth-child(1) { border-color: #93c5fd; border-bottom-color: #2563eb; background: linear-gradient(180deg, #ffffff 0%, #eff6ff 100%); }
+.gs-math-choices .math-choice:nth-child(2) { border-color: #fcd34d; border-bottom-color: #d97706; background: linear-gradient(180deg, #ffffff 0%, #fffbeb 100%); }
+.gs-math-choices .math-choice:nth-child(3) { border-color: #86efac; border-bottom-color: #16a34a; background: linear-gradient(180deg, #ffffff 0%, #ecfdf5 100%); }
+.gs-math-choices .math-choice:nth-child(4) { border-color: #d8b4fe; border-bottom-color: #9333ea; background: linear-gradient(180deg, #ffffff 0%, #f5f3ff 100%); }
+
+/* ── 16. THAI-KID GAME STUDIO v4: 4 BRAND-NEW GAMES + MONSTER BOSS BATTLE ── */
+
+/* 16A. CLAW MACHINE TOY CATCH (Arcade Glass Cabinet + Animated Sliding Claw!) */
+.gs-claw-cabinet {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.42) 0%, rgba(254, 243, 199, 0.34) 100%);
+  border: 6px solid #ec4899;
+  border-bottom: 12px solid #be185d;
+  border-radius: 28px;
+  box-shadow: 0 18px 36px rgba(15, 23, 42, 0.28), inset 0 0 0 4px rgba(255, 255, 255, 0.72);
+  overflow: hidden;
+  position: relative;
+}
+
+.gs-claw-marquee {
+  background: linear-gradient(90deg, #f43f5e, #ec4899, #a855f7, #3b82f6);
+  color: #ffffff;
+  font-weight: 900;
+  font-size: 0.96rem;
+  letter-spacing: 0.06em;
+  text-align: center;
+  padding: 6px 14px;
+  border-bottom: 4px solid #fde047;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.25);
+  flex-shrink: 0;
+}
+
+.gs-claw-rail {
+  position: relative;
+  height: 68px;
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.16) 0%, transparent 100%);
+  border-bottom: 2px dashed rgba(255, 255, 255, 0.45);
+  flex-shrink: 0;
+}
+.gs-claw-rail::before {
+  content: '';
+  position: absolute;
+  top: 10px;
+  left: 16px;
+  right: 16px;
+  height: 8px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #e2e8f0, #64748b);
+  box-shadow: 0 3px 6px rgba(0, 0, 0, 0.22);
+}
+
+.gs-claw-rig {
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  transition: left 0.45s cubic-bezier(.22, 1, .36, 1);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  z-index: 8;
+  pointer-events: none;
+}
+.gs-claw-carriage {
+  width: 44px;
+  height: 18px;
+  border-radius: 8px;
+  background: linear-gradient(180deg, #fde047, #f59e0b);
+  border: 2px solid #78350f;
+  box-shadow: 0 3px 6px rgba(0, 0, 0, 0.25);
+}
+.gs-claw-cable {
+  width: 4px;
+  height: 14px;
+  background: #334155;
+  transition: height 0.38s ease-in-out;
+}
+.gs-claw-rig.dropping .gs-claw-cable {
+  height: 118px;
+}
+.gs-claw-svg {
+  width: 62px;
+  height: 44px;
+  margin-top: -2px;
+  filter: drop-shadow(0 4px 6px rgba(15, 23, 42, 0.3));
+}
+
+.gs-claw-pit {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-rows: 1fr;
+  gap: 12px;
+  padding: 12px 16px 14px;
+  align-items: stretch;
+}
+.gs-claw-pit.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+.gs-capsule-btn {
+  container-type: size;
+  position: relative !important;
+  border-radius: 26px;
+  border: 4px solid rgba(255, 255, 255, 0.92);
+  border-bottom: 8px solid rgba(15, 23, 42, 0.22);
+  background: radial-gradient(circle at 30% 24%, rgba(255, 255, 255, 0.96) 0%, rgba(255, 255, 255, 0.86) 58%, rgba(255, 255, 255, 0.72) 100%);
+  cursor: pointer;
+  font-family: inherit;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(2px, 2.5cqh, 8px);
+  padding: 8px;
+  box-shadow: inset 0 12px 22px rgba(255, 255, 255, 0.72), 0 10px 20px rgba(15, 23, 42, 0.16);
+  transition: transform 0.18s, opacity 0.3s;
+  overflow: visible !important;
+}
+.gs-capsule-btn:hover:not(:disabled) {
+  transform: translateY(-5px) scale(1.03);
+}
+.gs-capsule-btn.caught {
+  transform: translateY(-48px) scale(0.4);
+  opacity: 0;
+  pointer-events: none;
+}
+.gs-capsule-dome {
+  width: clamp(68px, 54cqmin, 128px);
+  height: clamp(68px, 54cqmin, 128px);
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: clamp(2.8rem, 36cqmin, 5.2rem);
+  line-height: 1;
+  border: 4px solid #ffffff;
+  box-shadow: inset -6px -10px 14px rgba(0, 0, 0, 0.14), inset 8px 8px 14px rgba(255, 255, 255, 0.7), 0 8px 14px rgba(15, 23, 42, 0.16);
+}
+.gs-capsule-btn .wd {
+  font-size: clamp(1.05rem, 13.5cqmin, 1.65rem);
+  font-weight: 900;
+  color: #0f172a;
+}
+.gs-capsule-btn .th-sub {
+  font-size: clamp(0.8rem, 9cqmin, 1.05rem);
+  font-weight: 800;
+  color: #be185d;
+  background: rgba(252, 231, 243, 0.92);
+  padding: 1px 10px;
+  border-radius: 999px;
+}
+
+/* 16B. WHACK-A-WORD ARCADE (Sunny Grassy Burrows + Cute Pop-Up Moles!) */
+.gs-whack-grid {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-rows: 1fr;
+  gap: 14px;
+  padding: 6px 4px;
+}
+.gs-whack-grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+.gs-mole-btn {
+  container-type: size;
+  position: relative !important;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  font-family: inherit;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 6px 6px 0;
+  transition: transform 0.14s;
+  overflow: visible !important;
+}
+.gs-mole-btn:hover:not(:disabled) { transform: translateY(-4px) scale(1.03); }
+.gs-mole-btn:active:not(:disabled) { transform: translateY(4px) scale(0.96); }
+
+.gs-mole-card {
+  width: 92%;
+  flex: 1 1 auto;
+  background: linear-gradient(180deg, #fffbeb 0%, #fef3c7 100%);
+  border: 4px solid #b45309;
+  border-bottom: 6px solid #78350f;
+  border-radius: 26px 26px 18px 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 8px;
+  box-shadow: 0 12px 22px rgba(15, 23, 42, 0.22);
+  position: relative;
+  z-index: 2;
+  animation: gsMoleBob 2.4s ease-in-out infinite alternate;
+}
+.gs-mole-btn:nth-child(2n) .gs-mole-card { animation-delay: -0.7s; }
+.gs-mole-btn:nth-child(3n) .gs-mole-card { animation-delay: -1.4s; }
+
+@keyframes gsMoleBob {
+  from { transform: translateY(0px); }
+  to   { transform: translateY(-6px); }
+}
+
+.gs-mole-ears {
+  position: absolute;
+  top: -12px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #92400e;
+  color: #fef3c7;
+  font-size: 0.78rem;
+  font-weight: 900;
+  padding: 2px 12px;
+  border-radius: 999px;
+  border: 2px solid #fde68a;
+  white-space: nowrap;
+}
+.gs-mole-card .em {
+  font-size: clamp(2.8rem, 42cqmin, 5.4rem);
+  line-height: 1;
+  filter: drop-shadow(0 4px 6px rgba(15, 23, 42, 0.16));
+}
+.gs-mole-card .wd {
+  font-size: clamp(1.08rem, 14cqmin, 1.7rem);
+  font-weight: 900;
+  color: #451a03;
+  line-height: 1.1;
+}
+.gs-mole-card .th-sub {
+  font-size: clamp(0.8rem, 9cqmin, 1.05rem);
+  font-weight: 800;
+  color: #92400e;
+  background: rgba(254, 215, 170, 0.85);
+  padding: 1px 10px;
+  border-radius: 999px;
+}
+
+.gs-mole-mound {
+  width: 100%;
+  height: 26px;
+  margin-top: -10px;
+  border-radius: 50% 50% 24% 24% / 75% 75% 25% 25%;
+  background: radial-gradient(ellipse at center top, #92400e 0%, #78350f 55%, #451a03 100%);
+  border: 3px solid #16a34a;
+  box-shadow: 0 6px 12px rgba(0, 0, 0, 0.28);
+  z-index: 3;
+  flex-shrink: 0;
+}
+
+.gs-mole-btn.bonked .gs-mole-card {
+  background: linear-gradient(180deg, #dcfce7 0%, #86efac 100%);
+  border-color: #16a34a;
+  transform: scale(0.92) translateY(8px);
+}
+
+/* 16C. BOBA & THAI SNACK CHEF (Live Animated SVG Boba Cup + Pastel Counter!) */
+.gs-boba-arena {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(220px, 0.82fr) minmax(300px, 1.18fr);
+  gap: 16px;
+  align-items: stretch;
+}
+
+.gs-boba-cup-panel {
+  background: rgba(255, 255, 255, 0.90);
+  backdrop-filter: blur(8px);
+  border: 4px solid #f472b6;
+  border-bottom: 8px solid #db2777;
+  border-radius: 26px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  box-shadow: 0 14px 28px rgba(15, 23, 42, 0.16);
+}
+
+.gs-boba-customer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #fdf2f8;
+  border: 2px solid #fbcfe8;
+  border-radius: 16px;
+  padding: 6px 12px;
+  width: 100%;
+}
+.gs-boba-customer .em { font-size: 2.3rem; line-height: 1; }
+.gs-boba-customer .ord-en { font-size: 0.96rem; font-weight: 900; color: #831843; line-height: 1.2; }
+.gs-boba-customer .ord-th { font-size: 0.8rem; font-weight: 800; color: #be185d; }
+
+.gs-boba-svg {
+  width: 230px;
+  height: 270px;
+  max-height: 100%;
+  flex: 1 1 auto;
+  filter: drop-shadow(0 10px 18px rgba(15, 23, 42, 0.18));
+}
+
+.gs-boba-right {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+
+/* Wide horizontal toy-row cards inside split-screen games (Boba Chef & Dress-Up Mali) */
+.gs-boba-right .gs-card-grid {
+  grid-template-columns: 1fr;
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.gs-boba-right .choice-card {
+  flex-direction: row;
+  justify-content: flex-start;
+  text-align: left;
+  padding: 10px 22px;
+  gap: 18px;
+  min-height: 0;
+}
+.gs-boba-right .choice-card .em {
+  width: clamp(66px, 74cqh, 96px);
+  height: clamp(66px, 74cqh, 96px);
+  font-size: clamp(2.5rem, 52cqh, 3.9rem);
+}
+.gs-boba-right .choice-card .wd {
+  font-size: clamp(1.3rem, 26cqh, 1.85rem);
+  flex: 1;
+}
+.gs-boba-right .choice-card .th-sub {
+  font-size: clamp(0.95rem, 18cqh, 1.2rem);
+  padding: 5px 14px;
+}
+
+.gs-boba-step-bar {
+  background: linear-gradient(135deg, #db2777 0%, #f43f5e 100%);
+  color: #ffffff;
+  border: 3px solid #fde68a;
+  border-radius: 18px;
+  padding: 10px 16px;
+  text-align: center;
+  box-shadow: 0 8px 18px rgba(219, 39, 119, 0.28);
+  flex-shrink: 0;
+}
+.gs-boba-step-bar .st-en { font-size: 1.15rem; font-weight: 900; }
+.gs-boba-step-bar .st-th { font-size: 0.88rem; font-weight: 700; color: #fef3c7; }
+
+/* 16D. DRESS-UP MALI STUDIO (Boutique Stage + Live Layered Mascot Wearables!) */
+.gs-dressup-arena {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(240px, 0.92fr) minmax(300px, 1.08fr);
+  gap: 16px;
+  align-items: stretch;
+}
+
+.gs-mali-boutique {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.90) 0%, rgba(254, 243, 199, 0.88) 100%);
+  border: 4px solid #a855f7;
+  border-bottom: 8px solid #7e22ce;
+  border-radius: 28px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  box-shadow: 0 14px 28px rgba(15, 23, 42, 0.18);
+  overflow: hidden;
+}
+
+.gs-mali-figure {
+  position: relative;
+  width: 268px;
+  height: 288px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.gs-mali-sprite {
+  width: 248px;
+  height: 248px;
+  object-fit: contain;
+  filter: drop-shadow(0 12px 18px rgba(15, 23, 42, 0.2));
+}
+.gs-mali-pedestal {
+  width: 220px;
+  height: 28px;
+  margin-top: -14px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, #fde047 0%, #f59e0b 65%, #b45309 100%);
+  border: 3px solid #ffffff;
+  box-shadow: 0 8px 16px rgba(180, 83, 9, 0.28);
+}
+
+.gs-wear-slot {
+  position: absolute;
+  font-size: 3.4rem;
+  line-height: 1;
+  filter: drop-shadow(0 4px 6px rgba(15, 23, 42, 0.3));
+  animation: popIn 0.28s cubic-bezier(.22, 1, .36, 1);
+  pointer-events: none;
+}
+.gs-wear-hat       { top: -6px; left: 50%; transform: translateX(-50%) rotate(-6deg); font-size: 4rem; }
+.gs-wear-eyes      { top: 72px; left: 50%; transform: translateX(-50%); font-size: 3.1rem; }
+.gs-wear-outfit    { bottom: 26px; left: 50%; transform: translateX(-50%); font-size: 3.6rem; }
+.gs-wear-accessory { bottom: 48px; right: 4px; transform: rotate(12deg); font-size: 3.4rem; }
+
+.gs-mali-worn-pills {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+.gs-worn-pill {
+  background: #f3e8ff;
+  border: 2px solid #c084fc;
+  color: #581c87;
+  font-size: 0.78rem;
+  font-weight: 800;
+  padding: 2px 10px;
+  border-radius: 999px;
+}
+
+/* 16E. MONSTER BOSS BATTLE (Upgraded boss-quiz with 3-Heart HP Bar!) */
+.gs-boss-banner {
+  background: linear-gradient(135deg, rgba(30, 27, 75, 0.94) 0%, rgba(88, 28, 135, 0.92) 100%);
+  border: 4px solid #fbbf24;
+  border-bottom: 8px solid #b45309;
+  border-radius: 24px;
+  padding: 12px 20px;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  box-shadow: 0 14px 28px rgba(15, 23, 42, 0.36);
+  flex-shrink: 0;
+}
+.gs-boss-avatar {
+  width: 96px;
+  height: 96px;
+  border-radius: 24px;
+  background: radial-gradient(circle at 35% 30%, #fef08a 0%, #f59e0b 100%);
+  border: 4px solid #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 4.2rem;
+  line-height: 1;
+  flex-shrink: 0;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.32);
+  animation: gsBossFloat 2s ease-in-out infinite alternate;
+}
+@keyframes gsBossFloat {
+  from { transform: translateY(0) rotate(-3deg); }
+  to   { transform: translateY(-6px) rotate(3deg); }
+}
+.gs-boss-info { flex: 1; text-align: left; }
+.gs-boss-hp-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.gs-boss-name {
+  font-size: 0.9rem;
+  font-weight: 900;
+  color: #fde047;
+  letter-spacing: 0.04em;
+}
+.gs-boss-hearts {
+  display: inline-flex;
+  gap: 4px;
+  font-size: 1.35rem;
+}
+.gs-boss-clue {
+  font-size: clamp(1.2rem, 2.1vw, 1.65rem);
+  font-weight: 900;
+  color: #ffffff;
+  line-height: 1.25;
+}
 
 /* Upgraded Math Visual Manipulatives Sizing */
 .gs-math-visual-arena .mv-count-btn {
@@ -1443,8 +2013,11 @@
   .gs-wheel-svg-wrap { width: 240px; height: 240px; }
   .gs-memory-arena { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
   .gs-flip-card { min-height: 108px; }
-  .gs-balloon-btn { width: 106px; height: 122px; }
-  .gs-balloon-btn .em { font-size: 2rem; }
-  .gs-dice-tray { gap: 10px; }
+  .gs-balloon-btn { width: 112px; height: 128px; }
+  .gs-balloon-btn .em { font-size: 2.3rem; }
+  .gs-boba-arena, .gs-dressup-arena { grid-template-columns: 1fr; }
+  .gs-boss-banner { flex-direction: column; text-align: center; gap: 8px; }
+  .gs-boss-info { text-align: center; }
+  .gs-boss-hp-row { justify-content: center; }
   .gs-math-choices { gap: 8px; }
 }

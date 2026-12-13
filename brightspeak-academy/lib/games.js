@@ -24,14 +24,13 @@ function resolveCurriculumLevel(student, conn = null) {
 }
 
 /**
- * 28 Distinct Interactive Teaching, Game, Sing-Along & Video Theater Modes!
- * - Original 10 core games (now dynamically hydrated from 280+ Object Bank!)
- * - +16 research-backed ESL edutainment games (Baamboozle, Wordwall, Gru Languages, Montessori TPR, Phonics Spinner, Kim's Memory, Guess Who, Bingo, Story Dice, Charades, Spelling Bee, True/Silly, Stop the Bus, Riddle Vault, Comparatives, Category Sorter)
- * - +Sing-Along Karaoke Studio (age/level songs + mandatory Goodbye Song finale)
- * - +VIP Video Theater (play Video Factory clips -> auto-pause -> Teacher explains -> resume!)
+ * 23 Curated Thai-Kid-First Interactive Teaching, Game, Sing-Along & Video Theater Modes!
+ * - 17 proven, instant-grasp ESL games (refactored with Monster Boss Battle & Gacha Blind Box)
+ * - +4 brand-new Thai-kid favorites: Claw Machine Catch, Whack-a-Word Arcade, Boba & Snack Chef, Dress-Up Mali
+ * - +Sing-Along Karaoke Studio & VIP Video Theater
  */
 const GAME_MODES = [
-  // ── ORIGINAL 10 (Upgraded with Dynamic Non-Repeating Objects!) ─────────────
+  // ── CORE VISUAL & ACTION GAMES ────────────────────────────────────────────
   {
     id: 'safari-ispy',
     name: 'Explorer I-Spy Adventure',
@@ -51,6 +50,51 @@ const GAME_MODES = [
     description: 'Cute baby elephant Mali is hungry! Learn yummy everyday foods & Thai favorites first, then feed Mali!'
   },
   {
+    id: 'claw-machine',
+    name: 'Claw Machine Toy Catch',
+    emoji: '🕹️',
+    minLevel: 0, maxLevel: 6,
+    skill: 'Active Listening & Word Catch',
+    category: 'Listening',
+    description: 'Aim the arcade claw to grab the exact plushie capsule matching Teacher’s English word or clue!'
+  },
+  {
+    id: 'whack-a-word',
+    name: 'Whack-a-Word Arcade',
+    emoji: '🔨',
+    minLevel: 0, maxLevel: 5,
+    skill: 'Fast Listening & Reaction',
+    category: 'Listening',
+    description: 'Cute moles pop out of garden burrows holding picture signs — bonk the mole matching Teacher’s word!'
+  },
+  {
+    id: 'boba-chef',
+    name: 'Boba & Thai Snack Chef',
+    emoji: '🧋',
+    minLevel: 0, maxLevel: 6,
+    skill: 'Food, Drinks & Following Orders',
+    category: 'Vocabulary',
+    description: 'Mix yummy Thai milk tea, smoothies, and toppings step-by-step to serve happy animal customers!'
+  },
+  {
+    id: 'dress-up-mali',
+    name: 'Dress-Up Mali Studio',
+    emoji: '👒',
+    minLevel: 0, maxLevel: 5,
+    skill: 'Clothes, Colors & Accessories',
+    category: 'Vocabulary',
+    description: 'Style Mali the Baby Elephant with hats, sunglasses, outfits, and accessories following English requests!'
+  },
+  {
+    id: 'balloon-pop',
+    name: 'Balloon Pop Speed Rush',
+    emoji: '🎈',
+    minLevel: 0, maxLevel: 6,
+    skill: 'Fast Listening & Word Recognition',
+    category: 'Listening',
+    description: 'Pop the exact floating balloon matching Teacher’s English clue!'
+  },
+  {
     id: 'magic-room',
     name: 'Magic Treehouse Decorator',
     emoji: '🏠',
@@ -60,13 +104,40 @@ const GAME_MODES = [
     description: 'Place fresh toys ON the bed, UNDER the table, IN the box, or BY the window following English instructions.'
   },
   {
+    id: 'memory-flip',
+    name: 'Picture-Word Memory Flip',
+    emoji: '🃏',
+    minLevel: 0, maxLevel: 5,
+    skill: 'Reading & Sight-Word Matching',
+    category: 'Memory',
+    description: 'Flip 3D cards on the velvet table to match each picture to its exact English word and read it aloud!'
+  },
+  {
+    id: 'baamboozle-boxes',
+    name: 'Gacha Blind Box Surprise',
+    emoji: '🎁',
+    minLevel: 0, maxLevel: 6,
+    skill: 'Speaking & Art-Toy Blind Box Fun',
+    category: 'Speaking',
+    description: 'Unbox pastel Gacha Blind Boxes for cute English speaking tasks, +2 Bonus Stars, and silly-voice surprises!'
+  },
+  {
     id: 'magic-wheel',
     name: 'Spin the Magic Action Wheel',
     emoji: '🎡',
     minLevel: 1, maxLevel: 6,
     skill: 'Speaking & TPR Movement',
     category: 'Speaking',
-    description: 'Spin the wheel for fun level-scaled speaking, acting, and quick-thinking challenges!'
+    description: 'Spin the carnival wheel for fun level-scaled speaking, acting, and quick-thinking challenges!'
+  },
+  {
+    id: 'mini-roleplay',
+    name: 'VIP Mini-Theater Roleplay',
+    emoji: '🎭',
+    minLevel: 1, maxLevel: 6,
+    skill: 'Real-Life Conversational Fluency',
+    category: 'Speaking',
+    description: 'Step into real-world Thai & global shops (Fruit Stand, Ice Cream Shop, Vet Clinic, Space Control) and order in English!'
   },
   {
     id: 'choose-story',
@@ -78,13 +149,49 @@ const GAME_MODES = [
     description: 'Steer an illustrated adventure story by picking paths and speaking the hero’s lines aloud!'
   },
   {
-    id: 'balloon-pop',
-    name: 'Balloon Pop Speed Rush',
-    emoji: '🎈',
-    minLevel: 0, maxLevel: 6,
-    skill: 'Fast Listening & Word Recognition',
+    id: 'phonics-detective',
+    name: 'Phonics Sound Detective',
+    emoji: '🔎',
+    minLevel: 1, maxLevel: 4,
+    skill: 'Phonics & Pronunciation',
+    category: 'Phonics',
+    description: 'Listen to the starting phonics sound (/s/, /ch/, /sh/, /b/) and tap the matching big picture card!'
+  },
+  {
+    id: 'word-bingo',
+    name: 'Clue-Master English Bingo',
+    emoji: '🎯',
+    minLevel: 1, maxLevel: 6,
+    skill: 'Listening to Definitions & Clues',
     category: 'Listening',
-    description: 'Pop the exact floating balloon matching Teacher’s English clue before time runs out!'
+    description: 'Listen to Teacher’s English clue and stamp 3 in a row to shout BINGO!'
+  },
+  {
+    id: 'odd-one-out',
+    name: 'Odd One Out Detective',
+    emoji: '🕵️',
+    minLevel: 0, maxLevel: 6,
+    skill: 'Critical Thinking & Categorizing',
+    category: 'Logic',
+    description: 'Spot which of the 4 big picture cards does NOT belong in the group!'
+  },
+  {
+    id: 'category-sorter',
+    name: 'Category Sorting Factory',
+    emoji: '🏭',
+    minLevel: 0, maxLevel: 6,
+    skill: 'Categorization & Concept Vocabulary',
+    category: 'Logic',
+    description: 'Sort incoming objects into the right category bins fast (Animals vs Food, Ocean vs Space)!'
+  },
+  {
+    id: 'big-bigger-biggest',
+    name: 'Order It! Comparatives Race',
+    emoji: '📏',
+    minLevel: 1, maxLevel: 6,
+    skill: 'Comparatives & Superlatives',
+    category: 'Grammar',
+    description: 'Arrange 3–4 objects from smallest to BIGGEST on the podium and speak the comparative sentence!'
   },
   {
     id: 'sentence-train',
@@ -96,177 +203,22 @@ const GAME_MODES = [
     description: 'Tap train cars in the right grammatical order, then read the completed sentence aloud!'
   },
   {
-    id: 'phonics-detective',
-    name: 'Phonics Sound Detective',
-    emoji: '🔎',
-    minLevel: 1, maxLevel: 4,
-    skill: 'Phonics & Pronunciation',
-    category: 'Phonics',
-    description: 'Listen to the starting phonics sound (/s/, /ch/, /sh/, /br/) and tap the matching fresh picture!'
-  },
-  {
-    id: 'mini-roleplay',
-    name: 'VIP Mini-Theater Roleplay',
-    emoji: '🎭',
-    minLevel: 2, maxLevel: 6,
-    skill: 'Real-Life Conversational Fluency',
-    category: 'Speaking',
-    description: 'Step into real-world scenes (Ice Cream Shop, Space Control, Vet Clinic, Airport) and act out a dialogue!'
-  },
-  {
-    id: 'boss-quiz',
-    name: 'Crown Boss Review Show',
-    emoji: '👑',
-    minLevel: 1, maxLevel: 6,
-    skill: 'Spaced-Repetition Mastery',
-    category: 'Review',
-    description: 'Quiz-show showdown reviewing tricky & newly learned words to win the Golden Crown!'
-  },
-
-  // ── +16 BRAND-NEW PROVEN INTERACTIVE ESL GAMES ────────────────────────────
-  {
-    id: 'odd-one-out',
-    name: 'Odd One Out Detective',
-    emoji: '🕵️',
-    minLevel: 0, maxLevel: 6,
-    skill: 'Critical Thinking & Explaining Why',
-    category: 'Logic',
-    description: 'Spot which of the 4 objects does NOT belong in the group — and explain WHY in English!'
-  },
-  {
-    id: 'kims-memory-tray',
-    name: 'Kim’s Magic Memory Tray',
-    emoji: '🎩',
-    minLevel: 0, maxLevel: 6,
-    skill: 'Visual Memory & Instant Recall',
-    category: 'Memory',
-    description: 'Study the objects on the magic tray for 5 seconds → blanket covers it → one vanishes! Shout what is missing!'
-  },
-  {
-    id: 'guess-who-grid',
-    name: 'Mystery Guess Who?!',
-    emoji: '❓',
-    minLevel: 2, maxLevel: 6,
-    skill: 'Asking Yes/No Questions & Adjectives',
-    category: 'Speaking',
-    description: 'Teacher picks a secret card from the grid; ask/pick clue filters to eliminate cards until you catch the mystery item!'
-  },
-  {
-    id: 'memory-flip',
-    name: 'Picture-Word Memory Flip',
-    emoji: '🃏',
-    minLevel: 0, maxLevel: 5,
-    skill: 'Reading & Sight-Word Matching',
-    category: 'Memory',
-    description: 'Flip pairs of cards to match each picture to its exact English word and read it aloud!'
-  },
-  {
-    id: 'category-sorter',
-    name: 'Category Sorting Factory',
-    emoji: '🏭',
-    minLevel: 0, maxLevel: 6,
-    skill: 'Categorization & Concept Vocabulary',
-    category: 'Logic',
-    description: 'Sort incoming objects into the right category bins fast (e.g., Ocean vs Space, Animals vs Food)!'
-  },
-  {
-    id: 'phonics-spinner',
-    name: '3-Slot Phonics Word Spinner',
-    emoji: '🎰',
-    minLevel: 1, maxLevel: 4,
-    skill: 'Phonics Blending & Decoding',
-    category: 'Phonics',
-    description: 'Spin Onset + Vowel + Ending slots to blend sounds aloud and decide: Real English Word or Silly Monster Word?!'
-  },
-  {
-    id: 'simon-says-tpr',
-    name: 'Teacher Says! Action Challenge',
-    emoji: '🕺',
-    minLevel: 0, maxLevel: 5,
-    skill: 'Active Listening & Action Verbs (TPR)',
-    category: 'Movement',
-    description: 'Follow the fun action ONLY when Teacher starts with "Teacher says..." — freeze if it is a trick!'
-  },
-  {
-    id: 'story-dice',
-    name: 'Roll-a-Story Magic Dice',
-    emoji: '🎲',
-    minLevel: 2, maxLevel: 6,
-    skill: 'Creative Storytelling & Sentences',
-    category: 'Storytelling',
-    description: 'Roll 3 picture dice (Hero + Place + Magic Object) and invent a hilarious English story sentence with Teacher!'
-  },
-  {
-    id: 'word-bingo',
-    name: 'Clue-Master English Bingo',
-    emoji: '🎯',
-    minLevel: 1, maxLevel: 6,
-    skill: 'Listening to Definitions & Clues',
-    category: 'Listening',
-    description: 'Listen to Teacher’s English clue instead of the direct word — stamp 3 in a row to shout BINGO!'
-  },
-  {
-    id: 'baamboozle-boxes',
-    name: 'Mystery Box Showdown',
-    emoji: '🎁',
-    minLevel: 1, maxLevel: 6,
-    skill: 'Game-Show Speaking & Suspense',
-    category: 'Speaking',
-    description: 'Open numbered mystery boxes for English mini-challenges, +2 Bonus Stars, or hilarious silly-voice twists!'
-  },
-  {
-    id: 'big-bigger-biggest',
-    name: 'Order It! Comparatives Race',
-    emoji: '📏',
-    minLevel: 2, maxLevel: 6,
-    skill: 'Comparatives & Superlatives',
-    category: 'Grammar',
-    description: 'Arrange 3–4 objects from smallest to BIGGEST (or slowest to FASTEST) and speak the comparative sentence!'
-  },
-  {
-    id: 'emoji-charades',
-    name: 'Act It Out! Charades Studio',
-    emoji: '🎬',
-    minLevel: 1, maxLevel: 6,
-    skill: 'Verbs, Emotions & Expressive Acting',
-    category: 'Movement',
-    description: 'Act out the secret card on camera for Teacher to guess — or decode Teacher’s clue to win stars!'
-  },
-  {
     id: 'spelling-bees',
     name: 'Alphabet Soup Spelling Bee',
     emoji: '🐝',
     minLevel: 2, maxLevel: 6,
     skill: 'Spelling & Letter Sequencing',
     category: 'Phonics',
-    description: 'Tap scrambled golden letter tiles in the right order to spell the fresh picture word!'
+    description: 'Tap scrambled golden letter tiles in the right order to spell the picture word!'
   },
   {
-    id: 'true-or-silly',
-    name: 'True or Silly?! Fact Blaster',
-    emoji: '🤪',
-    minLevel: 2, maxLevel: 6,
-    skill: 'Comprehension & Correcting Sentences',
-    category: 'Logic',
-    description: 'Decide if Teacher’s wild English statement is TRUE ✅ or SILLY 🤪 — and fix the silly ones!'
-  },
-  {
-    id: 'stop-the-bus',
-    name: 'Stop the Bus! Categories Blitz',
-    emoji: '🚌',
-    minLevel: 3, maxLevel: 6,
-    skill: 'Rapid Vocabulary Retrieval',
-    category: 'Vocabulary',
-    description: 'Given a magic starting letter, pick or shout matching words across 3 categories before the bus zooms away!'
-  },
-  {
-    id: 'riddle-vault',
-    name: '3-Clue Treasure Riddle Vault',
-    emoji: '🔐',
-    minLevel: 3, maxLevel: 6,
-    skill: 'Deductive Reasoning & Advanced Clues',
-    category: 'Logic',
-    description: 'Crack the treasure chest from 3 progressive English riddles — guess on Clue #1 for a Triple-Star Jackpot!'
+    id: 'boss-quiz',
+    name: 'Monster Boss Battle',
+    emoji: '👾',
+    minLevel: 1, maxLevel: 6,
+    skill: 'Spaced-Repetition Mastery Battle',
+    category: 'Review',
+    description: 'Defeat the goofy 3-HP Monster Boss by tapping the right English word to fire Star Beams!'
   },
 
   // ── +2 SPECIAL CORE CLASSROOM MODES ───────────────────────────────────────
@@ -338,33 +290,83 @@ const WHEEL_MISSIONS = [
   { minLevel: 5, label: 'Explain in 2 English sentences why oceans or space are amazing!', emoji: '🌌', color: '#0EA5E9' }
 ];
 
-const TRUE_SILLY_BANK = [
-  { level: 1, statement: 'A fish lives underwater in the ocean!', isTrue: true, fix: 'Yes! Fish swim in water.', emoji: '🐟' },
-  { level: 1, statement: 'Elephants fly to school with tiny pink wings!', isTrue: false, fix: 'Silly! Elephants walk on land and cannot fly!', emoji: '🐘' },
-  { level: 2, statement: 'Bananas grow purple and taste like pizza!', isTrue: false, fix: 'Silly! Bananas are yellow and taste sweet!', emoji: '🍌' },
-  { level: 2, statement: 'Penguins cannot fly, but they are amazing swimmers!', isTrue: true, fix: 'True! Penguins zip underwater like torpedoes!', emoji: '🐧' },
-  { level: 3, statement: 'An octopus has three hearts and eight arms!', isTrue: true, fix: 'True! Octopuses are super smart sea creatures!', emoji: '🐙' },
-  { level: 3, statement: 'Astronauts ride bicycles all the way to Saturn!', isTrue: false, fix: 'Silly! Astronauts travel in rockets and spacecraft!', emoji: '🪐' },
-  { level: 4, statement: 'A cheetah is the fastest land animal on Earth!', isTrue: true, fix: 'True! Cheetahs sprint up to 110 km/h!', emoji: '🐆' },
-  { level: 4, statement: 'Plants make food by eating chocolate cookies at midnight!', isTrue: false, fix: 'Silly! Plants make food using sunlight (photosynthesis)!', emoji: '🍃' },
-  { level: 5, statement: 'Honeybees dance to show other bees where flowers are!', isTrue: true, fix: 'True! It is called the waggle dance!', emoji: '🐝' },
-  { level: 5, statement: 'The Sun orbits around the Moon every Tuesday!', isTrue: false, fix: 'Silly! The Moon orbits Earth, and Earth orbits the Sun!', emoji: '☀️' }
+// ── THAI-KID FAVORITE BANKS (Boba Chef, Dress-Up Mali, Monster Boss) ──────
+const BOBA_CUSTOMERS = [
+  { name: 'Mali the Elephant', thaiName: 'น้องช้างมะลิ', emoji: '🐘' },
+  { name: 'Mochi the Cat', thaiName: 'น้องแมวโมจิ', emoji: '🐱' },
+  { name: 'Khao the Puppy', thaiName: 'น้องหมาข้าวปั้น', emoji: '🐶' },
+  { name: 'Pao the Panda', thaiName: 'น้องแพนด้าเปา', emoji: '🐼' }
 ];
 
-const PHONICS_SPINNER_SETS = [
-  { onsets: ['c', 'b', 'h', 'm', 's', 'r'], vowels: ['a', 'e', 'i', 'o', 'u'], endings: ['t', 'p', 'n', 'g', 'd'], realWords: new Set(['cat','bat','hat','mat','sat','rat','cap','map','sap','rap','can','ban','man','ran','bag','rag','sag','bad','had','mad','sad','bed','red','hen','men','pen','pet','bet','met','set','big','dig','pig','wig','bin','pin','sin','tin','bit','hit','sit','hot','cot','pot','rot','hop','mop','top','dog','hog','log','bug','hug','mug','rug','bun','fun','run','sun','bus','cup','pup','cut','hut','nut']) }
+const BOBA_BASES = [
+  { id: 'milk-tea', word: 'Milk Tea', th: 'ชานม', emoji: '🧋', color: '#d99b66' },
+  { id: 'fresh-milk', word: 'Fresh Milk', th: 'นมสด', emoji: '🥛', color: '#fef3c7' },
+  { id: 'green-tea', word: 'Green Tea', th: 'ชาเขียว', emoji: '🍵', color: '#86efac' },
+  { id: 'soda', word: 'Sparkling Soda', th: 'โซดาซ่า', emoji: '🫧', color: '#7dd3fc' }
 ];
 
-const SIMON_COMMANDS = [
-  { minLevel: 1, text: 'Touch your nose!', emoji: '👃' },
-  { minLevel: 1, text: 'Clap your hands 3 times!', emoji: '👏' },
-  { minLevel: 1, text: 'Wave hello like a superstar!', emoji: '👋' },
-  { minLevel: 1, text: 'Make a funny lion face!', emoji: '🦁' },
-  { minLevel: 2, text: 'Point to something behind you!', emoji: '👉' },
-  { minLevel: 2, text: 'Freeze like a frozen statue!', emoji: '🧊' },
-  { minLevel: 2, text: 'Pretend to swim in the ocean!', emoji: '🏊' },
-  { minLevel: 3, text: 'Balance a pretend book on your head!', emoji: '📖' },
-  { minLevel: 4, text: 'Give a robot salute and say "Mission Ready!"', emoji: '🤖' }
+const BOBA_FLAVORS = [
+  { id: 'strawberry', word: 'Strawberry', th: 'สตรอว์เบอร์รี', emoji: '🍓', color: '#fda4af' },
+  { id: 'mango', word: 'Mango', th: 'มะม่วงสุก', emoji: '🥭', color: '#fcd34d' },
+  { id: 'chocolate', word: 'Chocolate', th: 'ช็อกโกแลต', emoji: '🍫', color: '#92400e' },
+  { id: 'banana', word: 'Banana', th: 'กล้วยหอม', emoji: '🍌', color: '#fef08a' },
+  { id: 'melon', word: 'Watermelon', th: 'แตงโม', emoji: '🍉', color: '#fb7185' }
+];
+
+const BOBA_TOPPINGS = [
+  { id: 'boba', word: 'Boba Pearls', th: 'ไข่มุกหนึบ', emoji: '⚫', color: '#292524' },
+  { id: 'ice-cream', word: 'Ice Cream', th: 'ไอศกรีม', emoji: '🍨', color: '#f9a8d4' },
+  { id: 'whip', word: 'Whipped Cream', th: 'วิปครีม', emoji: '🍦', color: '#ffffff' },
+  { id: 'pudding', word: 'Egg Pudding', th: 'พุดดิ้ง', emoji: '🍮', color: '#fbbf24' },
+  { id: 'honey', word: 'Sweet Honey', th: 'น้ำผึ้ง', emoji: '🍯', color: '#f59e0b' }
+];
+
+const DRESSUP_SLOTS = [
+  {
+    slot: 'hat',
+    slotTh: 'หมวก / เครื่องหัว',
+    items: [
+      { id: 'crown', word: 'Golden Crown', th: 'มงกุฎทอง', emoji: '👑', color: '#fef08a' },
+      { id: 'cap', word: 'Blue Cap', th: 'หมวกแก๊ป', emoji: '🧢', color: '#bfdbfe' },
+      { id: 'wizard', word: 'Magic Hat', th: 'หมวกพ่อมด', emoji: '🎩', color: '#ddd6fe' },
+      { id: 'sunhat', word: 'Sun Hat', th: 'หมวกกันแดด', emoji: '👒', color: '#fed7aa' }
+    ]
+  },
+  {
+    slot: 'eyes',
+    slotTh: 'แว่นตาสุดเท่',
+    items: [
+      { id: 'sunglasses', word: 'Cool Sunglasses', th: 'แว่นกันแดด', emoji: '🕶️', color: '#cbd5e1' },
+      { id: 'glasses', word: 'Smart Glasses', th: 'แว่นตาเรียน', emoji: '👓', color: '#e0e7ff' },
+      { id: 'goggles', word: 'Swim Goggles', th: 'แว่นว่ายน้ำ', emoji: '🥽', color: '#bae6fd' }
+    ]
+  },
+  {
+    slot: 'outfit',
+    slotTh: 'ชุดและเสื้อผ้า',
+    items: [
+      { id: 'tshirt', word: 'Blue T-Shirt', th: 'เสื้อยืดฟ้า', emoji: '👕', color: '#93c5fd' },
+      { id: 'dress', word: 'Party Dress', th: 'ชุดกระโปรง', emoji: '👗', color: '#fbcfe8' },
+      { id: 'coat', word: 'Cozy Jacket', th: 'เสื้อแจ็กเก็ต', emoji: '🧥', color: '#fde68a' },
+      { id: 'scarf', word: 'Red Scarf', th: 'ผ้าพันคอ', emoji: '🧣', color: '#fecaca' }
+    ]
+  },
+  {
+    slot: 'accessory',
+    slotTh: 'ของถือคู่ใจ',
+    items: [
+      { id: 'wand', word: 'Magic Wand', th: 'ไม้กายสิทธิ์', emoji: '🪄', color: '#f5d0fe' },
+      { id: 'guitar', word: 'Rock Guitar', th: 'กีตาร์', emoji: '🎸', color: '#fecdd3' },
+      { id: 'bag', word: 'School Bag', th: 'กระเป๋านักเรียน', emoji: '🎒', color: '#bbf7d0' },
+      { id: 'umbrella', word: 'Rainbow Umbrella', th: 'ร่มสายรุ้ง', emoji: '☂️', color: '#c7d2fe' }
+    ]
+  }
+];
+
+const MONSTER_BOSSES = [
+  { name: 'Giggle Slime', thaiName: 'บอสสไลม์จอมกวน', emoji: '👾', color: '#8b5cf6', maxHp: 3 },
+  { name: 'Chomp Dino', thaiName: 'บอสไดโนเสาร์หิวคำศัพท์', emoji: '🦖', color: '#10b981', maxHp: 3 },
+  { name: 'Captain Robo', thaiName: 'บอสหุ่นยนต์อวกาศ', emoji: '🤖', color: '#3b82f6', maxHp: 3 }
 ];
 
 /**
@@ -400,7 +402,8 @@ function hydrateGamePayload(gameId, student, conn = null, extra = {}) {
             { title: 'Cosmic Space Station', cats: ['space', 'tech_inventions'] }
           ];
       const theme = themes[Math.floor(Math.random() * themes.length)];
-      const objs = fresh(level === 0 ? 4 : level <= 2 ? 5 : 6, theme.cats);
+      // Always even count (4 or 6) so cards fill 2x2 or 3x2 grids symmetrically with zero awkward corner holes!
+      const objs = fresh(level === 0 ? 4 : 6, theme.cats);
       const coords = [[22, 28], [50, 24], [78, 28], [22, 72], [50, 74], [78, 72]];
       return {
         themeTitle: theme.title,
@@ -413,7 +416,7 @@ function hydrateGamePayload(gameId, student, conn = null, extra = {}) {
     }
 
     case 'feed-bobo': {
-      const foods = fresh(level === 0 ? 4 : level <= 2 ? 5 : 6, ['food']);
+      const foods = fresh(level === 0 ? 4 : 6, ['food']);
       const mascots = [
         { name: 'Mali the Baby Elephant', thaiName: 'น้องช้างมะลิ', emoji: '🐘', happyEmoji: '🐘💖', yuckEmoji: '🐘😅' },
         { name: 'Mochi the Hungry Cat', thaiName: 'น้องแมวโมจิ', emoji: '🐱', happyEmoji: '😻', yuckEmoji: '🙀' },
@@ -493,33 +496,158 @@ function hydrateGamePayload(gameId, student, conn = null, extra = {}) {
         rounds.push({
           sound: `${target.phonics} "${target.word.slice(0, 2).toLowerCase()}..."`,
           target: target.word,
-          options: shuffled([target, ...distractors]).map((o) => ({ word: o.word, emoji: o.emoji }))
+          options: shuffled([target, ...distractors]).map((o) => ({ word: o.word, th: o.th || '', emoji: o.emoji }))
         });
       }
       return { rounds };
     }
 
     case 'mini-roleplay': {
-      const sc = ROLEPLAY_SCENARIOS.filter((s) => s.minLevel <= level);
+      const sc = ROLEPLAY_SCENARIOS.filter((s) => s.minLevel <= Math.max(1, level));
       return { scenarios: sc.slice(-3) };
     }
 
     case 'boss-quiz': {
       const objs = fresh(9);
+      const boss = MONSTER_BOSSES[Math.floor(Math.random() * MONSTER_BOSSES.length)];
       const questions = [];
       for (let i = 0; i + 2 < objs.length; i += 3) {
         const target = objs[i];
         const opts = shuffled([objs[i], objs[i + 1], objs[i + 2]]);
+        // Short, punchy kid-friendly battle clue (never a long unreadable paragraph for Lv.1-2!)
+        const battleClue = level <= 1
+          ? `Find: "${target.word}"!`
+          : level <= 3
+            ? (target.clueEasy || `Find the ${target.word}!`)
+            : `Which one is ${withArticle(target.desc)}?`;
         questions.push({
-          q: `Which one is ${withArticle(target.desc)}?`,
+          q: battleClue,
           answer: target.word,
-          options: opts.map((o) => ({ word: o.word, emoji: o.emoji }))
+          answerTh: target.th || '',
+          options: opts.map((o) => ({ word: o.word, th: o.th || '', emoji: o.emoji }))
         });
       }
-      return { defaultQuestions: questions };
+      return { boss, defaultQuestions: questions };
     }
 
-    // ── NEW 16 GAMES DYNAMIC PAYLOADS ──────────────────────────────────────
+    // ── 4 BRAND-NEW THAI-KID FAVORITE GAMES ──────────────────────────────────
+    case 'claw-machine': {
+      const capColors = ['#f472b6', '#38bdf8', '#fbbf24', '#a78bfa', '#34d399', '#fb923c'];
+      const count = level === 0 ? 4 : 6;
+      const toys = fresh(count, level <= 1 ? ['animals', 'food', 'home', 'vehicles'] : null);
+      return {
+        introStory: 'Welcome to the Claw Machine Arcade! Learn the toy capsules first, then aim the claw to catch them!',
+        items: toys.map((o, i) => ({
+          id: o.id,
+          word: o.word,
+          th: o.th || '',
+          emoji: o.emoji,
+          capsuleColor: capColors[i % capColors.length],
+          clue1: level <= 1 ? `Catch the ${o.word}!` : clueFor(o)
+        }))
+      };
+    }
+
+    case 'whack-a-word': {
+      const holeCount = level === 0 ? 4 : 6;
+      const pool = fresh(Math.max(12, holeCount * 2));
+      const rounds = [];
+      for (let r = 0; r < 4; r += 1) {
+        const target = pool[r % pool.length];
+        if (!target) break;
+        const distractors = shuffled(pool.filter((o) => o.id !== target.id)).slice(0, holeCount - 1);
+        const holes = shuffled([target, ...distractors]).map((o) => ({
+          id: o.id,
+          word: o.word,
+          th: o.th || '',
+          emoji: o.emoji
+        }));
+        rounds.push({
+          targetWord: target.word,
+          targetTh: target.th || '',
+          targetEmoji: target.emoji,
+          clue: level <= 1 ? `Bonk: ${target.word}!` : clueFor(target),
+          holes
+        });
+      }
+      return { rounds };
+    }
+
+    case 'boba-chef': {
+      const customers = shuffled(BOBA_CUSTOMERS);
+      const orders = [];
+      const includeBase = level >= 2;
+      for (let i = 0; i < 3; i += 1) {
+        const customer = customers[i % customers.length];
+        const base = BOBA_BASES[(i + Math.floor(Math.random() * BOBA_BASES.length)) % BOBA_BASES.length];
+        const flavor = BOBA_FLAVORS[(i + Math.floor(Math.random() * BOBA_FLAVORS.length)) % BOBA_FLAVORS.length];
+        const topping = BOBA_TOPPINGS[(i + Math.floor(Math.random() * BOBA_TOPPINGS.length)) % BOBA_TOPPINGS.length];
+        const pickChoices = (arr, expected) => shuffled([expected, ...shuffled(arr.filter((x) => x.id !== expected.id)).slice(0, 2)]);
+        const steps = [];
+        if (includeBase) {
+          steps.push({
+            kind: 'base',
+            label: 'Step 1 · Choose Drink Base',
+            labelTh: 'ขั้นที่ 1 · เลือกน้ำเบส',
+            expected: base,
+            choices: pickChoices(BOBA_BASES, base)
+          });
+        }
+        steps.push({
+          kind: 'flavor',
+          label: includeBase ? 'Step 2 · Add Yummy Flavor' : 'Step 1 · Add Yummy Flavor',
+          labelTh: includeBase ? 'ขั้นที่ 2 · เติมรสชาติ' : 'ขั้นที่ 1 · เลือกรสชาติ',
+          expected: flavor,
+          choices: pickChoices(BOBA_FLAVORS, flavor)
+        });
+        steps.push({
+          kind: 'topping',
+          label: includeBase ? 'Step 3 · Add Topping!' : 'Step 2 · Add Topping!',
+          labelTh: includeBase ? 'ขั้นที่ 3 · ใส่ท็อปปิ้ง!' : 'ขั้นที่ 2 · ใส่ท็อปปิ้ง!',
+          expected: topping,
+          choices: pickChoices(BOBA_TOPPINGS, topping)
+        });
+        const orderEn = includeBase
+          ? `${flavor.word} ${base.word} + ${topping.word}`
+          : `${flavor.word} Drink + ${topping.word}`;
+        const orderTh = includeBase
+          ? `${base.th}${flavor.th} ใส่${topping.th}`
+          : `น้ำ${flavor.th} ใส่${topping.th}`;
+        orders.push({
+          customer,
+          orderEn,
+          orderTh,
+          defaultBaseColor: base.color,
+          steps
+        });
+      }
+      return { orders };
+    }
+
+    case 'dress-up-mali': {
+      const rounds = DRESSUP_SLOTS.map((slotDef) => {
+        const expected = slotDef.items[Math.floor(Math.random() * slotDef.items.length)];
+        const others = shuffled(slotDef.items.filter((x) => x.id !== expected.id)).slice(0, 2);
+        const choices = shuffled([expected, ...others]);
+        return {
+          slot: slotDef.slot,
+          slotTh: slotDef.slotTh,
+          expectedId: expected.id,
+          expectedWord: expected.word,
+          expectedTh: expected.th,
+          expectedEmoji: expected.emoji,
+          command: `Put on the ${expected.word}!`,
+          commandTh: `ใส่ "${expected.th}" ให้น้องช้างมะลิหน่อย!`,
+          choices
+        };
+      });
+      return {
+        mascot: { name: 'Mali the Baby Elephant', thaiName: 'น้องช้างมะลิ', emoji: '🐘' },
+        rounds
+      };
+    }
+
+    // ── CURATED CLASSIC GAMES ───────────────────────────────────────────────
     case 'odd-one-out': {
       // Lv.0–1 only use categories that have enough first words (pictures a 4-year-old knows)
       const pairs = level <= 1
@@ -537,35 +665,16 @@ function hydrateGamePayload(gameId, student, conn = null, extra = {}) {
           mainCategory: mainCat.replace(/_/g, ' '),
           oddWord: intruder.word,
           oddReason: `${intruder.word} belongs to ${oddCat.replace(/_/g, ' ')}, while the other 3 are ${mainCat.replace(/_/g, ' ')}!`,
-          cards: cards.map((c) => ({ id: c.id, word: c.word, emoji: c.emoji, category: c.category }))
+          cards: cards.map((c) => ({ id: c.id, word: c.word, th: c.th || '', emoji: c.emoji, category: c.category }))
         });
       }
       return { rounds };
     }
 
-    case 'kims-memory-tray': {
-      const count = level === 0 ? 4 : level <= 2 ? 5 : level <= 4 ? 6 : 8;
-      const items = fresh(count);
-      return {
-        studySeconds: level === 0 ? 8 : level <= 2 ? 6 : 5,
-        items: items.map((o) => ({ id: o.id, word: o.word, emoji: o.emoji }))
-      };
-    }
-
-    case 'guess-who-grid': {
-      const cards = fresh(9, ['animals', 'ocean', 'jobs', 'dinosaurs_fantasy']);
-      return {
-        cards: cards.map((c) => ({
-          id: c.id, word: c.word, emoji: c.emoji, category: c.category,
-          phonics: c.phonics, sizeRank: c.sizeRank, desc: c.desc
-        }))
-      };
-    }
-
     case 'memory-flip': {
       const pairsCount = level <= 2 ? 4 : 6;
       const items = fresh(pairsCount);
-      return { items: items.map((o) => ({ id: o.id, word: o.word, emoji: o.emoji })) };
+      return { items: items.map((o) => ({ id: o.id, word: o.word, th: o.th || '', emoji: o.emoji })) };
     }
 
     case 'category-sorter': {
@@ -588,47 +697,24 @@ function hydrateGamePayload(gameId, student, conn = null, extra = {}) {
       };
     }
 
-    case 'phonics-spinner': {
-      const s = PHONICS_SPINNER_SETS[0];
-      return { onsets: s.onsets, vowels: s.vowels, endings: s.endings, realWords: [...s.realWords] };
-    }
-
-    case 'simon-says-tpr': {
-      const cmds = SIMON_COMMANDS.filter((c) => c.minLevel <= Math.max(1, level));
-      const rounds = cmds.slice(0, level === 0 ? 4 : 6).map((c, idx) => {
-        const isTeacherSays = idx % 3 !== 2; // 2 obey, 1 sneaky trick!
-        return { isTeacherSays, command: isTeacherSays ? `Teacher says: ${c.text}` : c.text, emoji: c.emoji };
-      });
-      return { rounds };
-    }
-
-    case 'story-dice': {
-      const heroes = fresh(4, ['animals', 'jobs', 'dinosaurs_fantasy']);
-      const places = fresh(4, ['places_city', 'nature', 'space', 'world_culture']);
-      const props = fresh(4, ['home', 'food', 'tech_inventions', 'vehicles']);
-      return {
-        dice: [
-          { label: 'Hero', faces: heroes.map((o) => ({ word: o.word, emoji: o.emoji })) },
-          { label: 'Place', faces: places.map((o) => ({ word: o.word, emoji: o.emoji })) },
-          { label: 'Magic Item', faces: props.map((o) => ({ word: o.word, emoji: o.emoji })) }
-        ]
-      };
-    }
-
     case 'word-bingo': {
       const items = fresh(9);
       return {
-        grid: items.map((o) => ({ id: o.id, word: o.word, emoji: o.emoji, clue: clueFor(o) }))
+        grid: items.map((o) => ({ id: o.id, word: o.word, th: o.th || '', emoji: o.emoji, clue: clueFor(o) }))
       };
     }
 
     case 'baamboozle-boxes': {
       const objs = fresh(6);
       const boxes = [
-        ...objs.map((o, i) => ({ num: i + 1, type: 'question', word: o.word, emoji: o.emoji, prompt: `Say a sentence (or tell Teacher) about: ${o.emoji} ${o.word}!`, points: 10 })),
-        { num: 7, type: 'bonus', prompt: '🌟 LUCKY STAR! Free +2 Bonus Stars! Give Teacher a high-five!', emoji: '🌟', points: 20 },
-        { num: 8, type: 'twist', prompt: '🤖 ROBOT VOICE! Speak your next English answer like a funny robot!', emoji: '🤖', points: 15 },
-        { num: 9, type: 'bonus', prompt: '🎉 DANCE BREAK! Do a 3-second victory dance for +2 Stars!', emoji: '💃', points: 20 }
+        ...objs.map((o, i) => ({
+          num: i + 1, type: 'question', word: o.word, th: o.th || '', emoji: o.emoji,
+          prompt: level <= 1 ? `Say "${o.word}!" loudly!` : `Say a fun sentence about ${o.emoji} ${o.word}!`,
+          points: 10
+        })),
+        { num: 7, type: 'bonus', prompt: '🌟 SECRET RARE! Free +2 Bonus Stars! High-five Teacher!', emoji: '🌟', points: 20 },
+        { num: 8, type: 'twist', prompt: '🤖 ROBOT VOICE! Say your next English word like a robot!', emoji: '🤖', points: 15 },
+        { num: 9, type: 'bonus', prompt: '🎉 HAPPY DANCE! Do a 3-second victory dance for +2 Stars!', emoji: '💃', points: 20 }
       ].sort(() => Math.random() - 0.5).map((b, idx) => ({ ...b, num: idx + 1 }));
       return { boxes };
     }
@@ -644,14 +730,7 @@ function hydrateGamePayload(gameId, student, conn = null, extra = {}) {
       const ordered = unique.slice().sort((a, b) => a.sizeRank - b.sizeRank);
       return {
         instruction: 'Tap from SMALLEST → BIGGEST, then say "___ is bigger than ___!"',
-        ordered: ordered.map((o) => ({ id: o.id, word: o.word, emoji: o.emoji, sizeRank: o.sizeRank }))
-      };
-    }
-
-    case 'emoji-charades': {
-      const items = fresh(6, ['emotions_actions', 'everyday_actions', 'animals', 'jobs']);
-      return {
-        cards: items.map((o) => ({ id: o.id, word: o.word, emoji: o.emoji, hint: o.desc }))
+        ordered: ordered.map((o) => ({ id: o.id, word: o.word, th: o.th || '', emoji: o.emoji, sizeRank: o.sizeRank }))
       };
     }
 
@@ -659,53 +738,8 @@ function hydrateGamePayload(gameId, student, conn = null, extra = {}) {
       const pool = fresh(20).filter((o) => /^[a-z]+$/i.test(o.word) && o.word.length >= (level <= 2 ? 3 : 4) && o.word.length <= (level <= 2 ? 5 : level <= 4 ? 7 : 10));
       const picks = (pool.length >= 3 ? pool : OBJECT_BANK.filter((o) => /^[a-z]{3,6}$/i.test(o.word))).slice(0, 4);
       return {
-        words: picks.map((o) => ({ id: o.id, word: o.word.toUpperCase(), emoji: o.emoji, hint: o.desc }))
+        words: picks.map((o) => ({ id: o.id, word: o.word.toUpperCase(), th: o.th || '', emoji: o.emoji, hint: o.desc }))
       };
-    }
-
-    case 'true-or-silly': {
-      const pool = TRUE_SILLY_BANK.filter((t) => t.level <= level + 1);
-      return { statements: pool.sort(() => Math.random() - 0.5).slice(0, 5) };
-    }
-
-    case 'stop-the-bus': {
-      const letters = ['S', 'C', 'B', 'P', 'M', 'T', 'A'];
-      const letter = letters[Math.floor(Math.random() * letters.length)];
-      const matching = OBJECT_BANK.filter((o) => o.word.toUpperCase().startsWith(letter));
-      const decoys = OBJECT_BANK.filter((o) => !o.word.toUpperCase().startsWith(letter)).sort(() => Math.random() - 0.5).slice(0, 6);
-      const targets = matching.sort(() => Math.random() - 0.5).slice(0, 3);
-      return {
-        letter,
-        targets: targets.map((o) => ({ id: o.id, word: o.word, emoji: o.emoji, category: o.category })),
-        choices: [...targets, ...decoys.slice(0, 3)].sort(() => Math.random() - 0.5).map((o) => ({ id: o.id, word: o.word, emoji: o.emoji, startsWithLetter: o.word.toUpperCase().startsWith(letter) }))
-      };
-    }
-
-    case 'riddle-vault': {
-      // Options must differ in category AND first letter, or clue 1 / clue 3 point at two answers
-      const objs = fresh(15);
-      const rounds = [];
-      const used = new Set();
-      for (const t of objs) {
-        if (rounds.length >= 3) break;
-        if (used.has(t.id)) continue;
-        const others = objs.filter((o) => !used.has(o.id) && o.id !== t.id
-          && o.category !== t.category && o.word[0].toLowerCase() !== t.word[0].toLowerCase()).slice(0, 2);
-        if (others.length < 2) continue;
-        [t, ...others].forEach((o) => used.add(o.id));
-        const opts = shuffled([t, ...others]);
-        rounds.push({
-          answer: t.word,
-          emoji: t.emoji,
-          clues: [
-            `Clue 1 (3⭐): I belong to the "${t.category.replace(/_/g, ' ')}" world!`,
-            `Clue 2 (2⭐): I am ${withArticle(t.desc)}.`,
-            `Clue 3 (1⭐): My name starts with the sound ${t.phonics} ("${t.word[0]}...")!`
-          ],
-          options: opts.map((o) => ({ word: o.word, emoji: o.emoji }))
-        });
-      }
-      return { rounds };
     }
 
     case 'sing-along': {
@@ -731,10 +765,10 @@ function hydrateGamePayload(gameId, student, conn = null, extra = {}) {
 // Used to size each lesson plan to the booked duration so a fast learner can finish early
 // instead of the teacher inventing filler games to burn the clock.
 const GAME_EST_MIN = {
-  'safari-ispy': 3, 'feed-bobo': 3, 'balloon-pop': 2.5, 'magic-room': 3.5,
+  'safari-ispy': 3, 'feed-bobo': 3, 'claw-machine': 3, 'whack-a-word': 2.5,
+  'boba-chef': 3, 'dress-up-mali': 2.5, 'balloon-pop': 2.5, 'magic-room': 3.5,
   'memory-flip': 3, 'choose-story': 3, 'mini-roleplay': 3, 'magic-wheel': 2.5,
-  'kims-memory-tray': 2.5, 'word-bingo': 3, 'baamboozle-boxes': 3, 'story-dice': 2.5,
-  'emoji-charades': 2.5, 'stop-the-bus': 2.5, 'big-bigger-biggest': 1.5
+  'word-bingo': 3, 'baamboozle-boxes': 3, 'big-bigger-biggest': 1.5, 'boss-quiz': 2.5
 };
 const DEFAULT_GAME_EST_MIN = 2.5;
 const WARMUP_EST_MIN = 1.5;

@@ -34,30 +34,25 @@ const MATH_CAPTURE_LEVEL = {
 const ENGLISH_CAPTURE_LEVEL = {
   'safari-ispy': 1,
   'feed-bobo': 1,
-  'magic-room': 1,
-  'magic-wheel': 2,
-  'choose-story': 2,
+  'claw-machine': 1,
+  'whack-a-word': 1,
+  'boba-chef': 2,
+  'dress-up-mali': 1,
   'balloon-pop': 1,
-  'sentence-train': 2,
-  'phonics-detective': 2,
-  'mini-roleplay': 2,
-  'boss-quiz': 2,
-  'odd-one-out': 2,
-  'kims-memory-tray': 2,
-  'guess-who-grid': 3,
+  'magic-room': 1,
   'memory-flip': 2,
-  'category-sorter': 2,
-  'phonics-spinner': 2,
-  'simon-says-tpr': 2,
-  'story-dice': 3,
-  'word-bingo': 2,
   'baamboozle-boxes': 2,
-  'big-bigger-biggest': 3,
-  'emoji-charades': 2,
+  'magic-wheel': 2,
+  'mini-roleplay': 1,
+  'choose-story': 2,
+  'phonics-detective': 2,
+  'word-bingo': 2,
+  'odd-one-out': 2,
+  'category-sorter': 2,
+  'big-bigger-biggest': 2,
+  'sentence-train': 2,
   'spelling-bees': 3,
-  'true-or-silly': 3,
-  'stop-the-bus': 3,
-  'riddle-vault': 3,
+  'boss-quiz': 2,
   'sing-along': 2,
   'video-theater': 2
 };
@@ -139,6 +134,14 @@ async function main() {
             const box = document.querySelector('#game-canvas .mystery-box');
             if (box) box.click();
           });
+        } else if (g.id === 'boba-chef') {
+          await page.evaluate((ord) => {
+            const step0 = ord && ord.steps && ord.steps[0];
+            const exp = step0 && step0.expected && step0.expected.word;
+            if (!exp) return;
+            const btn = Array.from(document.querySelectorAll('#game-canvas button[data-word]')).find((b) => b.dataset.word === exp);
+            if (btn) btn.click();
+          }, preview.payload && preview.payload.orders && preview.payload.orders[0]);
         } else if (g.id === 'video-theater') {
           await page.evaluate(async () => {
             const vid = document.querySelector('#game-canvas video');

@@ -85,6 +85,9 @@ STYLE_POOLS: dict[str, list[str]] = {
         "look-48", "look-49", "look-47",
         "sacred-night", "sacred-dawn", "sacred-sunset",
     ],
+    "tazkiyah": [
+        "look-50",
+    ],
 }
 
 SEED_VIDEO_META: dict[str, dict[str, Any]] = {

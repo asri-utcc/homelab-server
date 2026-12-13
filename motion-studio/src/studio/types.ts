@@ -41,7 +41,7 @@ export type TransitionType =
   | 'spring'
   | 'cut';
 
-export type SubtitleMode = 'floating' | 'bar' | 'karaoke' | 'card' | 'silhouette' | 'parable' | 'none';
+export type SubtitleMode = 'floating' | 'bar' | 'karaoke' | 'card' | 'silhouette' | 'parable' | 'cutout' | 'none';
 
 export interface StylePalette {
   bg: string;
@@ -272,6 +272,7 @@ export interface StudioScene {
     cast?: string[];
     env?: string;
     object?: string;
+    beats?: string[];
     action?: string;
   };
   startFrame: number;
@@ -482,6 +483,7 @@ function mapSubtitleMode(raw?: StyleTokens): SubtitleMode {
     direct === 'card' ||
     direct === 'silhouette' ||
     direct === 'parable' ||
+    direct === 'cutout' ||
     direct === 'none'
   ) {
     return direct;
@@ -500,6 +502,8 @@ function mapSubtitleMode(raw?: StyleTokens): SubtitleMode {
       return 'silhouette';
     case 'parable':
       return 'parable';
+    case 'cutout':
+      return 'cutout';
     case 'none':
       return 'none';
     default:

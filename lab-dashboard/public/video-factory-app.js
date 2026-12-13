@@ -2102,6 +2102,7 @@
   // ── 1.5 TOPIC QUEUE BOARD (OPT-OUT QUEUE) ──────────────────────────────────
   const TOPIC_SLOTS_FALLBACK = {
     tech: { slot: 'tech', label: 'เทคโนโลยี', emoji: '💻', scheduleTime: '12:00 น.' },
+    tazkiyah: { slot: 'tazkiyah', label: 'ขัดเกลาใจใกล้ชิดอัลลอฮ์', emoji: '🪞', scheduleTime: '15:00 น.' },
     health: { slot: 'health', label: 'สุขภาพ', emoji: '💚', scheduleTime: '17:00 น.' },
     history: { slot: 'history', label: 'ประวัติศาสตร์น่ารู้', emoji: '🏛️', scheduleTime: '22:00 น.' },
     islamic: { slot: 'islamic', label: 'ศาสนาอิสลาม', emoji: '🌙', scheduleTime: '00:00 น.' },
@@ -2131,7 +2132,7 @@
     const tabsEl = $('topic-slot-tabs');
     if (!q || !listEl || !tabsEl) return;
 
-    const order = Array.isArray(q.slotsOrder) ? q.slotsOrder : ['tech', 'health', 'history', 'islamic'];
+    const order = Array.isArray(q.slotsOrder) ? q.slotsOrder : ['tech', 'tazkiyah', 'health', 'history', 'islamic'];
     const metaMap = q.slotsMeta || TOPIC_SLOTS_FALLBACK;
     if (!order.includes(state.topicSlot)) state.topicSlot = order[0];
 

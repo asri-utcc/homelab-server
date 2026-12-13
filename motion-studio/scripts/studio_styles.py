@@ -42,7 +42,7 @@ VALID_FAMILIES = (
     "iso-3d",
     "flat-cartoon",
 )
-VALID_SUBTITLE_STYLES = ("pill", "minimal", "bold-bar", "karaoke", "card", "none")
+VALID_SUBTITLE_STYLES = ("pill", "minimal", "bold-bar", "karaoke", "card", "silhouette", "parable", "cutout", "none")
 VALID_TRANSITIONS = ("spring", "slide", "zoom", "wipe", "fade", "lightLeak", "iris", "cut")
 VALID_BG_PATTERNS = ("grid", "dots", "noise", "lines", "radial", "paper", "flat", "gradient", "starfield", "spotlight", "none")
 

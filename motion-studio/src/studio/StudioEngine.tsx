@@ -8,6 +8,7 @@ import {
   useVideoConfig,
 } from 'remotion';
 import { CornerWatermark } from '../components/CornerWatermark';
+import { TornCaption } from '../components/cutout';
 import { DioramaCaption } from '../components/diorama/engine';
 import { TopCaption } from '../components/parable';
 import { StoryCaption } from '../components/silhouette';
@@ -698,6 +699,9 @@ export const StudioEngine: React.FC<StudioProps> = (props) => {
       )}
       {activeTokens.subtitle.mode === 'parable' && (
         <TopCaption cues={mergedCues} frame={frame} />
+      )}
+      {activeTokens.subtitle.mode === 'cutout' && (
+        <TornCaption cues={mergedCues} frame={frame} bottom={SUBTITLE_BOTTOM_SAFE + 10} />
       )}
 
       {/* Layer 4: Standard Corner Watermark (top: 130, right: 48 Safe Zone) */}

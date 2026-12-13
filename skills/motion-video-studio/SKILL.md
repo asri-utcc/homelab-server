@@ -57,6 +57,9 @@ Do NOT load all reference files at once. Pick the target style/aspect first, the
    - **หมวด 8 — นิทานอุปมาภาพแบน (1 แบบ, 2026-12-10):** [references/paper-parable.md](./references/paper-parable.md)
      **`look-49` Paper Parable** — เวกเตอร์แบนโทนโปสเตอร์วินเทจใต้ฟิลเตอร์กระดาษเก่า ชายไร้หน้าคนเดียว **1 วลี = 1 ภาพอุปมา** (ตึกกดทับ/กล่องทับมือ/เรือกลางพายุ/ต้นกล้าดันพื้นถนน) ซับขาวกลางบนทีละวลี ซีนโองการบนฟ้าทอง ใช้ได้ทุกธีมโลก ธรรมชาติ ตึกระฟ้า ทะเล หรืออวกาศ (เอนจิน `src/components/parable/`, ตัวอย่าง `ParableEase`)
 
+   - **หมวด 9 — กระดาษตัดส่องใจ / ขัดเกลาตนเอง (1 แบบ, 2026-12-13):** [references/muhasabah-cutout.md](./references/muhasabah-cutout.md)
+     **`look-50` Muhasabah Cutout** — กระดาษตัด 2D โทนฟ้าครามหม่น-ครีม-ทอง แปะเทปโพลารอยด์ ป้ายกระดาษฉีก หัวใจเปิดฝาลอกเทป กระจกส่องใจขัดเกลา และแว่นขยาย 2 หัวใจ **เด้งตามคำพูดทีละคำผ่าน `direction.beats`** ซับแถบกระดาษฉีกด้านล่าง ใช้เป็นสไตล์เรือธงของสล็อตรอบ 15:00 น. (`tazkiyah`) บนแบรนด์ใจที่สงบเมื่อรำลึก (เอนจิน `src/components/cutout/` + `StyleDirector batchV`)
+
 Search styles anytime via CLI: `/home/dev/.local/bin/motion-studio styles --search "isometric"`
 
 ## Cinematic FX Library (`src/components/fx`)

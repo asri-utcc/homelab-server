@@ -67,7 +67,8 @@ STRATEGY_PATH = Path("/home/dev/.gemini/outputs/video-studio/youtube_strategy.js
 DASHBOARD_ORIGIN = "https://homelab.tail285279.ts.net"
 
 QUEUE_TARGET_SIZE = 10
-ALL_SLOTS = ("tech", "health", "history", "islamic")
+ALL_SLOTS = ("tech", "tazkiyah", "health", "history", "islamic")
+ISLAMIC_SLOTS = frozenset({"islamic", "tazkiyah"})
 
 DEFAULT_DURATION = 50
 MIN_DURATION = 25
@@ -185,6 +186,18 @@ SLOT_SUBDOMAINS: dict[str, tuple[str, ...]] = {
         "การจัดการอารมณ์โกรธ เศร้า วิตกกังวล และความอิจฉาตามคำสอนหะดีษเศาะฮีหฺ",
         "การใคร่ครวญสัญญาณแห่งธรรมชาติ จักรวาล และน้ำฝนในอัลกุรอาน",
     ),
+    "tazkiyah": (
+        "การตรวจสอบเหนียตและริยาอ์แบบแนบเนียน (อยากให้คนชม อยากดูดี ดูเก่ง หรือดูเคร่งบนโซเชียล)",
+        "ความเคยชินกับหน้าจอมือถือและการเลื่อนฟีดที่ขโมยเวลาอัลกุรอานและซิกรุลลอฮ์โดยไม่รู้ตัว",
+        "การวิพากษ์ใจตัวเองเวลาละหมาดรีบร้อน ตัวอยู่บนพรมแต่ใจยังวิ่งอยู่กับเรื่องดุนยา",
+        "การระวังใจตัวเองและไม่รีบตัดสินหรือล้วงเจตนาในหัวใจคนอื่น (ฮุสนุซซ็อน — มองพี่น้องในแง่ดี)",
+        "ความอิจฉาและการเปรียบเทียบชีวิตเรากับคนอื่นบนหน้าจอจนลืมขอบคุณนิอ์มะฮ์ที่อัลลอฮ์ทรงประทาน",
+        "ความโกรธที่เผลอลงกับคนในบ้าน แต่กลับอ่อนโยนและสุภาพกับคนแปลกหน้าข้างนอก",
+        "กับดักคำว่า 'เดี๋ยวค่อยเริ่ม' การผลัดวันประกันพรุ่งการเตาบะฮ์และการทำความดี",
+        "การพูดจาที่ดูเหมือนหวังดีแต่แฝงการซ้ำเติม การนินทา (ฆีบะฮ์) ที่แนบเนียนในวงสนทนา",
+        "การทำอิบาดะฮ์ลับๆ ที่มีแค่เรากับอัลลอฮ์ ﷻ รู้ (ค็อบอีอะฮ์) เพื่อฝึกความบริสุทธิ์ใจ",
+        "ความเย่อหยิ่งในความดี (อุจญ์บ์) เมื่อรู้สึกว่าตัวเองดีกว่าคนอื่น และวิธีกลับสู่ความถ่อมตน",
+    ),
 }
 
 EXTERNAL_RSS_FEEDS: dict[str, tuple[tuple[str, str], ...]] = {
@@ -202,6 +215,7 @@ EXTERNAL_RSS_FEEDS: dict[str, tuple[tuple[str, str], ...]] = {
         ("Smithsonian-History", "https://www.smithsonianmag.com/rss/history/"),
     ),
     "islamic": (),
+    "tazkiyah": (),
 }
 
 JOB_ID_RE = re.compile(r"^[a-z0-9-]{6,40}$")
@@ -243,16 +257,20 @@ STYLE_POOLS: dict[str, list[str]] = {
         "look-48", "look-49", "look-47",
         "sacred-night", "sacred-dawn", "sacred-sunset",
     ],
+    "tazkiyah": [
+        "look-50",
+    ],
 }
 
 # สไตล์เล่าเรื่องระดับเรือธง (2026-12-13): บังคับออกทุกวัน 1-2 คลิป/วัน (ไม่ปล่อยให้สุ่มหลุด)
-# และเรนเดอร์เต็มระบบผ่าน StyleDirector (batchS/T/U) โดยไม่ถูกภาพนิ่ง Google Flow ทับ
-SIGNATURE_STYLES = frozenset({"look-47", "look-48", "look-49"})
+# และเรนเดอร์เต็มระบบผ่าน StyleDirector (batchS/T/U/V) โดยไม่ถูกภาพนิ่ง Google Flow ทับ
+SIGNATURE_STYLES = frozenset({"look-47", "look-48", "look-49", "look-50"})
 SIGNATURE_STYLES_BY_SLOT: dict[str, list[str]] = {
     "tech": ["look-47", "look-49"],
     "health": ["look-47", "look-48", "look-49"],
     "history": ["look-47", "look-48", "look-49"],
     "islamic": ["look-48", "look-49", "look-47"],
+    "tazkiyah": ["look-50"],
 }
 SACRED_CLASSIC_STYLES = ("sacred-night", "sacred-dawn", "sacred-sunset")
 FAVOURITE_STYLE_WEIGHTS: dict[str, float] = {"look-47": 3.0, "look-48": 3.0, "look-49": 3.0}
@@ -302,6 +320,17 @@ SLOT_DEFAULTS: dict[str, dict[str, Any]] = {
         "contentMode": "sacred",
         "flowPolicy": {"enabled": True, "minImages": 1, "maxImages": 2},
         "defaultTags": ["อิสลาม", "หะดีษ", "อัลกุรอาน", "เตือนใจ", "ดุอาอ์", "ใจที่สงบเมื่อรำลึก", "Shorts"],
+    },
+    "tazkiyah": {
+        "bgm": "dawn_ambient",
+        "category": "27",
+        "labelTh": "ขัดเกลาใจใกล้ชิดอัลลอฮ์ (รอบบ่าย 3)",
+        "emoji": "🪞",
+        "scheduleTime": "15:00",
+        "cronTime": "14:40",
+        "contentMode": "standard",
+        "flowPolicy": {"enabled": False, "minImages": 0, "maxImages": 0},
+        "defaultTags": ["ขัดเกลาตนเอง", "วิพากษ์ตัวเอง", "มุหาสะบะฮ์", "อิสลาม", "เตือนใจ", "ใจที่สงบเมื่อรำลึก", "Shorts"],
     },
 }
 
@@ -1088,6 +1117,72 @@ FALLBACK_BANK: dict[str, list[dict[str, Any]]] = {
             "tags": ["อิสลาม", "อัลกะฮ์ฟี", "วันศุกร์", "อัลกุรอาน", "ใจที่สงบเมื่อรำลึก", "Shorts"],
         },
     ],
+    "tazkiyah": [
+        {
+            "topic": "ทำไมเราถึงพูดว่า 'ไม่มีเวลาอ่านกุรอาน' ทั้งที่เลื่อนมือถือได้เป็นชั่วโมง?",
+            "ytTitle": "เราไม่มีเวลาอ่านกุรอานจริงหรือ? ลองวิพากษ์ใจตัวเองดูสักนาที #Shorts",
+            "summary": "ชวนทบทวนความเคยชินเล็กๆ ที่เราหยิบมือถือเช็กฟีด เช็กแชท ดูคลิปสั้นได้ไม่รู้จบ แต่พอจะเปิดอัลกุรอานกลับบอกว่าเหนื่อย ลอกเทปคำว่า 'ไม่มีเวลา' ออกเพื่อเห็นสิ่งที่ใจเราให้ความสำคัญจริง แล้วเริ่มใหม่วันละ 1 หน้าเพื่ออัลลอฮ์ ﷻ",
+            "source": "ซูเราะฮ์ อัชชัมส์ 91:9 (แท้จริงผู้ที่ขัดเกลาจิตใจย่อมประสบความสำเร็จ)",
+            "angle": "เปิดด้วยกิจวัตรจับมือถือ -> ยอมรับว่าเราก็เหนื่อยจริง -> ลอกเทปคำว่าไม่มีเวลา -> กระจกส่องใจปรับลำดับความสำคัญ -> เริ่มวันละนิดเพื่ออัลลอฮ์",
+            "tags": ["ขัดเกลาตนเอง", "วิพากษ์ตัวเอง", "อัลกุรอาน", "อิสลาม", "ใจที่สงบเมื่อรำลึก", "Shorts"],
+        },
+        {
+            "topic": "ภายใต้คำว่า 'ไม่คิดอะไร' เวลาเราทำความดีแล้วแอบอยากให้คนเห็น",
+            "ytTitle": "แอบอยากให้คนชมเวลาทำดี? มาเช็กหัวใจใต้คำว่า 'ไม่คิดอะไร' กันเถอะ #Shorts",
+            "summary": "บางครั้งเราบริจาค เราช่วยคน เราแชร์ข้อคิดดีๆ ด้วยใจที่ตั้งใจดีจริงๆ แต่ลึกๆ ใต้คำว่า 'ไม่คิดอะไร' อาจมีเสียงเล็กๆ ที่ดีใจเมื่อมีคนชื่นชม ชวนฝึกส่องกระจกตรวจเหนียต ไม่ตัดสินใคร และซ่อนความดีเล็กๆ ไว้ให้มีแค่เรากับอัลลอฮ์ ﷻ รู้",
+            "source": "บันทึกโดย บุคอรี 1 · มุสลิม 1907 (แท้จริงการงานทั้งหลายขึ้นอยู่กับเจตนา)",
+            "angle": "ยกตัวอย่างการแชร์ความดี -> ปลดเกราะว่าไม่ได้เสแสร้ง -> ลอกเทปไม่คิดอะไร -> กระจกส่องเหนียตและอิสติฆฟาร -> ระวังใจเรา อย่าล้วงใจคนอื่น",
+            "tags": ["ขัดเกลาตนเอง", "ริยาอ์", "เหนียต", "วิพากษ์ตัวเอง", "ใจที่สงบเมื่อรำลึก", "Shorts"],
+        },
+        {
+            "topic": "ทำไมเรามักใจเย็นกับคนแปลกหน้า แต่กลับเผลอหงุดหงิดใส่คนในบ้าน?",
+            "ytTitle": "ทำไมเราสุภาพกับคนนอก แต่เผลอเสียงแข็งกับคนในบ้าน? มาส่องใจตัวเองกัน #Shorts",
+            "summary": "ข้างนอกเรายิ้มแย้ม คุมอารมณ์ได้ดี เพราะเราระวังสายตาผู้คน แต่พอกลับบ้านกลับเผลอวางการ์ดแล้วปล่อยคำพูดแรงๆ ใส่คนที่รักเราที่สุด ชวนส่องกระจกใจด้วยคำสอนท่านนบี ﷺ ที่ว่า 'ผู้ที่ดีที่สุดในหมู่พวกท่านคือผู้ที่ดีที่สุดต่อครอบครัว'",
+            "source": "บันทึกโดย อัตติรมิซี 3895 · อิบนุมาญะฮ์ 1977 (หะดีษเศาะฮีหฺ)",
+            "angle": "เทียบภาพข้างนอกกับในบ้าน -> ยอมรับว่าเราเหนื่อยจากข้างนอก -> ลอกเทปคำว่าคนกันเอง -> กระจกส่องใจขอโทษและอ่อนโยนขึ้น",
+            "tags": ["ขัดเกลาตนเอง", "ครอบครัว", "อัคลาก", "วิพากษ์ตัวเอง", "ใจที่สงบเมื่อรำลึก", "Shorts"],
+        },
+        {
+            "topic": "ตัวอยู่บนพรมละหมาด แต่ใจวิ่งไปถึงงานพรุ่งนี้แล้ว — ทำไมเราถึงรีบละหมาดให้เสร็จๆ ไป?",
+            "ytTitle": "ตัวอยู่บนพรมละหมาด แต่ใจวิ่งไปไกลแล้ว? มาทบทวนใจก่อนเข้าเฝ้าอัลลอฮ์ #Shorts",
+            "summary": "หลายครั้งเราทำละหมาดเหมือนเช็กลิสต์ให้จบๆ ไป ใจคิดเรื่องงาน เรื่องแชท เรื่องพรุ่งนี้ ชวนถามตัวเองอย่างอ่อนโยนว่าเรากำลังรีบจากใครไปหาอะไร แล้วเริ่มขัดเกลาสมาธิ (คุชูอ์) แค่หยุดหายใจช้าๆ ก่อนตักบีรและรู้ว่าอัลลอฮ์ ﷻ กำลังฟังเราอยู่",
+            "source": "ซูเราะฮ์ อัลมุอ์มินูน 23:1-2 (แท้จริงบรรดาผู้ศรัทธาที่นอบน้อมในละหมาดย่อมสำเร็จ)",
+            "angle": "ภาพละหมาดรีบๆ -> ยอมรับว่าใจมนุษย์วอกแวกเป็นเรื่องปกติ -> ลอกเทปคำว่าเสร็จแล้ว -> กระจกส่องคุชูอ์ -> ชวนคุยกับใจก่อนตักบีร",
+            "tags": ["ขัดเกลาตนเอง", "ละหมาด", "คุชูอ์", "วิพากษ์ตัวเอง", "ใจที่สงบเมื่อรำลึก", "Shorts"],
+        },
+        {
+            "topic": "กับดักคำว่า 'เดี๋ยวค่อยเริ่ม' ที่ทำให้เราผลัดวันเตาบะฮ์ไปเรื่อยๆ",
+            "ytTitle": "คำว่า 'เดี๋ยวค่อยเปลี่ยน' กำลังขโมยเวลาใกล้ชิดอัลลอฮ์ไปจากเราหรือเปล่า? #Shorts",
+            "summary": "เดี๋ยวค่อยเลิกนิสัยนี้ เดี๋ยวค่อยตั้งใจละหมาด เดี๋ยวรอรอมฎอนหน้า คำว่าเดี๋ยวค่อยฟังดูไม่ร้ายแรง แต่แท้จริงคือกับดักที่ทำให้ใจเราห่างจากอัลลอฮ์ทีละนิดโดยไม่รู้ตัว ชวนเริ่มก้าวเล็กๆ วันนี้เลย เพราะประตูเตาบะฮ์ยังเปิดอยู่เสมอ",
+            "source": "บันทึกโดย มุสลิม 2759 (อัลลอฮ์ทรงแบพระหัตถ์รับการเตาบะฮ์ทั้งกลางวันและกลางคืน)",
+            "angle": "โพลารอยด์คำผัดวัน -> ยอมรับว่าการเปลี่ยนแปลงมันยาก -> ลอกเทปคำว่ายังไม่พร้อม -> กระจกส่องใจเริ่มก้าวเล็กที่สุดวันนี้",
+            "tags": ["ขัดเกลาตนเอง", "เตาบะฮ์", "อิสติฆฟาร", "วิพากษ์ตัวเอง", "ใจที่สงบเมื่อรำลึก", "Shorts"],
+        },
+        {
+            "topic": "เมื่อไถหน้าจอแล้วรู้สึกชีวิตตัวเองไม่ดีพอ — เรากำลังลืมขอบคุณนิอ์มะฮ์อยู่ไหม?",
+            "ytTitle": "ยิ่งไถฟีด ยิ่งรู้สึกชีวิตตัวเองขาด? ลองเช็กหัวใจเรื่องความขอบคุณดูสักครู่ #Shorts",
+            "summary": "บนหน้าจอเราเห็นแต่ช่วงเวลาดีที่สุดของคนอื่น จนเผลอเปรียบเทียบแล้วรู้สึกว่าชีวิตเราไม่พอ ทั้งที่รอบตัวเรามีความโปรดปรานมากมายที่เรามองข้าม หะดีษสอนให้มองคนที่ต่ำกว่าในเรื่องดุนยา เพื่อใจจะได้รู้จักขอบคุณอัลลอฮ์ ﷻ มากขึ้น",
+            "source": "บันทึกโดย มุสลิม 2963 (จงมองผู้ที่ต่ำกว่าท่าน อย่ามองผู้ที่สูงกว่า เพื่อจะได้ไม่ดูแคลนนิอ์มะฮ์)",
+            "angle": "สตอรีความสำเร็จคนอื่น -> ยอมรับว่าเปรียบเทียบเป็นธรรมชาติมนุษย์ -> ลอกเทปคำว่าไม่พอ -> กระจกส่องใจนับนิอ์มะฮ์ที่มีวันนี้",
+            "tags": ["ขัดเกลาตนเอง", "ชุโกร์", "ขอบคุณอัลลอฮ์", "วิพากษ์ตัวเอง", "ใจที่สงบเมื่อรำลึก", "Shorts"],
+        },
+        {
+            "topic": "เราห่วงคำพูดคนอื่นมากเกินไป จนลืมถามว่าอัลลอฮ์ ﷻ ทรงพอพระทัยไหม?",
+            "ytTitle": "เราแคร์สายตาคนรอบข้าง มากกว่าสายตาของอัลลอฮ์อยู่หรือเปล่า? #Shorts",
+            "summary": "ก่อนตัดสินใจอะไรหลายอย่าง เรามักถามก่อนว่าคนจะมองยังไง คนจะชมไหม แต่กลับลืมถามว่าอัลลอฮ์ ﷻ ทรงพอพระทัยหรือเปล่า ชวนขัดเกลาหัวใจให้คืนเข็มทิศกลับสู่ความพอพระทัยของพระองค์ แล้วหัวใจจะเบาและเป็นอิสระขึ้นอย่างน่าอัศจรรย์",
+            "source": "บันทึกโดย อัตติรมิซี 2414 (ผู้ใดแสวงหาความพอพระทัยของอัลลอฮ์ พระองค์จะทรงพอพระทัยและทำให้ผู้คนรักเขา)",
+            "angle": "ป้ายสายตาผู้คนรอบตัว -> ยอมรับว่ามนุษย์ต้องการการยอมรับ -> ลอกเทปกลัวคนว่า -> กระจกส่องเข็มทิศหัวใจสู่ความพอพระทัยของอัลลอฮ์",
+            "tags": ["ขัดเกลาตนเอง", "อิคลาส", "วิพากษ์ตัวเอง", "อิสลาม", "ใจที่สงบเมื่อรำลึก", "Shorts"],
+        },
+        {
+            "topic": "การนินทาในคราบคำว่า 'เล่าให้ฟังเฉยๆ ไม่ได้เกลียดนะ' — เช็กใจก่อนพูดถึงใคร",
+            "ytTitle": "'เล่าให้ฟังเฉยๆ ไม่ได้นินทานะ' — มาส่องใจใต้ประโยคคุ้นหูนี้กันเถอะ #Shorts",
+            "summary": "หลายครั้งในวงสนทนา เราหยิบเรื่องคนอื่นมาเล่าพร้อมออกตัวว่า 'ไม่ได้นินทานะ แค่เป็นห่วง' แต่ถ้าเจ้าตัวมาได้ยิน เขาจะเสียใจไหม? ชวนระวังลิ้นและหัวใจตัวเอง เพราะทุกคำที่หลุดออกไปกำลังถูกบันทึกไว้",
+            "source": "บันทึกโดย มุสลิม 2589 (การนินทาคือการกล่าวถึงพี่น้องในสิ่งที่เขาไม่ชอบ แม้จะเป็นเรื่องจริงก็ตาม)",
+            "angle": "ฟองคำพูดในวงแชท -> ยอมรับว่าเผลอหลุดปากได้ง่าย -> ลอกเทปคำว่าแค่เล่า -> กระจกส่องใจฝึกหุบปากแล้วขอดุอาอ์ให้เขาแทน",
+            "tags": ["ขัดเกลาตนเอง", "ระวังคำพูด", "ฆีบะฮ์", "วิพากษ์ตัวเอง", "ใจที่สงบเมื่อรำลึก", "Shorts"],
+        },
+    ],
 }
 
 
@@ -1156,7 +1251,7 @@ def load_strategy_for_slot(slot: str) -> dict[str, Any]:
             target_dur = None
 
     top_perf = raw.get("topPerformers") if isinstance(raw.get("topPerformers"), list) else []
-    sanitize = (lambda s: s.strip()) if slot == "islamic" else _strip_religious_keywords
+    sanitize = (lambda s: s.strip()) if slot in ISLAMIC_SLOTS else _strip_religious_keywords
     return {
         "date": str(data.get("date") or "").strip(),
         "preferredStyles": dedup_styles,
@@ -1250,6 +1345,10 @@ def pick_style_for_slot(
     used_today = _today_style_usage(target_date, slot)
     rng = random.Random(f"{target_date.isoformat()}:{slot}")
     day_ord = target_date.toordinal()
+
+    # 0) รอบ tazkiyah (15:00 น.): ล็อกสไตล์เรือธง look-50 (Muhasabah Cutout — กระดาษตัดส่องใจ) ทุกวัน
+    if slot == "tazkiyah":
+        return "look-50"
 
     # 1) รอบ islamic: 3 ใน 4 วันใช้ look-48 / look-49 / look-47, อีก 1 ใน 4 วันสลับ sacred-night/dawn/sunset
     if slot == "islamic":
@@ -1828,6 +1927,12 @@ def _slot_prompt_desc(slot: str) -> str:
         return "สุขภาพ การดูแลร่างกาย โภชนาการ การนอน การออกกำลังกาย หรือการป้องกันโรคตามหลักการแพทย์มาตรฐาน (WHO/CDC)"
     if slot == "history":
         return "ประวัติศาสตร์น่ารู้ ทั้งประวัติศาสตร์โลก เอเชีย อารยธรรมโบราณ สิ่งประดิษฐ์เปลี่ยนโลก และประวัติศาสตร์ไทยที่มีหลักฐานทางประวัติศาสตร์ชัดเจน"
+    if slot == "tazkiyah":
+        return (
+            "การขัดเกลาตนเอง วิพากษ์ใจตัวเอง (มุหาสะบะฮ์ / ตะซกิยะตุนนัฟส์) เพื่อเป็นมุสลิมที่ดีขึ้นและใกล้ชิดอัลลอฮ์ ﷻ มากขึ้น "
+            "ในสไตล์เพื่อนคุยกันอย่างอ่อนโยนแต่วิเคราะห์ลึกถึงพฤติกรรมใกล้ตัวในชีวิตประจำวันและเจตนาเบื้องหลัง "
+            "(ต้องอ้างอิงเฉพาะอายะฮ์อัลกุรอานหรือหะดีษเศาะฮีหฺ/หะซันที่ตรวจสอบได้จริงเท่านั้น)"
+        )
     return (
         "ศาสนาอิสลาม คำสอนอัลกุรอานและหะดีษเศาะฮีหฺ/หะซัน ซิกรุลลอฮ์ ดุอาอ์ มารยาท และข้อคิดเตือนใจก่อนนอน "
         "(ต้องระบุแหล่งอ้างอิงหะดีษ/ซูเราะฮ์แท้จริงเท่านั้น ห้ามใช้หะดีษเฎาะอีฟ)"
@@ -1885,7 +1990,7 @@ def _format_queue_entry(slot: str, item: dict[str, Any], *, origin: str) -> dict
     source = str(item.get("source") or "").strip()
     raw_tags = item.get("tags")
     tags = [str(x).strip() for x in raw_tags if str(x).strip()] if isinstance(raw_tags, list) else []
-    if slot == "islamic":
+    if slot in ISLAMIC_SLOTS:
         tags = [t for t in tags if t != "ย่อโลกมายำ"]
         if "ใจที่สงบเมื่อรำลึก" not in tags:
             tags.append("ใจที่สงบเมื่อรำลึก")
@@ -1920,8 +2025,10 @@ def _run_agy_batch_topics(
     past_block = "\n".join(f"- {t}" for t in exclusion_topics[:220])
     slot_desc = _slot_prompt_desc(slot)
     extra_rule = (
-        "2. เนื้อหาอิสลามต้องอ้างอิงเฉพาะหะดีษเศาะฮีหฺ/หะซัน หรือซูเราะฮ์-อายะฮ์ในอัลกุรอานที่ตรวจสอบได้จริงเท่านั้น ห้ามแต่งเลขหะดีษเองเด็ดขาด และใส่ฟิลด์ \"source\" และ \"skyMode\" (\"night\"|\"dawn\"|\"sunset\") ทุกหัวข้อ\n"
-        if slot == "islamic"
+        "2. เนื้อหาอิสลามต้องอ้างอิงเฉพาะหะดีษเศาะฮีหฺ/หะซัน หรือซูเราะฮ์-อายะฮ์ในอัลกุรอานที่ตรวจสอบได้จริงเท่านั้น ห้ามแต่งเลขหะดีษเองเด็ดขาด และใส่ฟิลด์ \"source\" ทุกหัวข้อ"
+        + (" พร้อม \"skyMode\" (\"night\"|\"dawn\"|\"sunset\")" if slot == "islamic" else " โดยเน้นมุมวิพากษ์ตนเองและขัดเกลาใจอย่างอ่อนโยน ใช้สรรพนาม 'เรา'")
+        + "\n"
+        if slot in ISLAMIC_SLOTS
         else "2. ข้อมูลต้องตรวจสอบข้อเท็จจริงได้จริง ห้ามแต่งสถิติเอง ห้ามเรื่องการเงิน/คริปโต ห้ามเคลมรักษาโรคเกินจริง ห้ามเรื่องศาสนา\n"
     )
     strategy_hint = ""
@@ -1951,7 +2058,7 @@ def _run_agy_batch_topics(
         )
 
     ask_count = min(count + 3, 14)
-    brand_tag = "ใจที่สงบเมื่อรำลึก" if slot == "islamic" else "ย่อโลกมายำ"
+    brand_tag = "ใจที่สงบเมื่อรำลึก" if slot in ISLAMIC_SLOTS else "ย่อโลกมายำ"
     prompt = (
         f"ช่วยคิด {ask_count} หัวข้อใหม่เอี่ยมที่แตกต่างกันโดยสิ้นเชิง สำหรับทำคลิปสั้น YouTube #Shorts ภาษาไทย หมวด: {slot_desc}\n\n"
         "ข้อกำหนดบังคับ (เคร่งครัดมาก):\n"
@@ -2017,7 +2124,7 @@ def _run_agy_batch_topics(
                 source_raw = str(raw.get("source") or "").strip()
                 if not topic:
                     continue
-                if slot != "islamic":
+                if slot not in ISLAMIC_SLOTS:
                     try:
                         assert_non_religious(topic, f"{summary} {angle} {source_raw}")
                     except ValueError:
@@ -2198,12 +2305,14 @@ def pick_fresh_topic(
             strategy_block = "\n[แนวทางวิธีนำเสนอจากสถิติช่อง]\n" + "\n".join(hints) + "\n"
 
     safety_line = (
-        "2. ใช้เฉพาะหะดีษเศาะฮีหฺ/หะซัน หรืออัลกุรอานที่ตรวจสอบได้จริงเท่านั้น ห้ามแต่งเลขหะดีษเอง พร้อมใส่ source และ skyMode\n"
-        if slot == "islamic"
+        "2. ใช้เฉพาะหะดีษเศาะฮีหฺ/หะซัน หรืออัลกุรอานที่ตรวจสอบได้จริงเท่านั้น ห้ามแต่งเลขหะดีษเอง พร้อมใส่ source"
+        + (" และ skyMode" if slot == "islamic" else " เน้นมุมวิพากษ์ตนเองและขัดเกลาใจอย่างอ่อนโยน ใช้สรรพนาม 'เรา'")
+        + "\n"
+        if slot in ISLAMIC_SLOTS
         else "2. ข้อมูลต้องอ้างอิงหลักฐานหรือกลไกที่ตรวจสอบได้ ห้ามแต่งสถิติเอง ห้ามเรื่องการเงิน/คริปโต ห้ามเคลมรักษาโรคเกินจริง ห้ามเรื่องศาสนา\n"
     )
     sub_line = f"หมวดย่อยที่ต้องเน้นรอบนี้: {chosen_sub}\n" if chosen_sub else ""
-    brand_tag = "ใจที่สงบเมื่อรำลึก" if slot == "islamic" else "ย่อโลกมายำ"
+    brand_tag = "ใจที่สงบเมื่อรำลึก" if slot in ISLAMIC_SLOTS else "ย่อโลกมายำ"
     prompt = (
         f"ช่วยคิด 1 หัวข้อใหม่เอี่ยมสำหรับทำคลิปสั้น YouTube #Shorts ภาษาไทย ประจำวันที่ {target_date.isoformat()} "
         f"หมวด: {slot_desc}\n{sub_line}\n"
@@ -2263,7 +2372,7 @@ def pick_fresh_topic(
             tags = [str(x).strip() for x in raw_tags if str(x).strip()] if isinstance(raw_tags, list) else []
             if not topic:
                 continue
-            if slot != "islamic":
+            if slot not in ISLAMIC_SLOTS:
                 try:
                     assert_non_religious(topic, f"{summary} {angle} {source_ref}")
                 except ValueError:
@@ -2350,6 +2459,19 @@ def build_slot_notes(
             "โครงสร้าง: 1) Hook ที่น่าทึ่งใน 3 วินาทีแรก 2) เล่าเหตุการณ์จริง บริบท ยุคสมัย และจุดพลิกผันที่ตรวจสอบได้ทางประวัติศาสตร์ "
             "3) บทสรุปหรือเกร็ดสำคัญที่ยังเชื่อมโยงถึงโลกปัจจุบัน ห้ามแต่งตัวเลขหรือแต่งเรื่องเสริมเอง "
             "โทนเสียงสารคดีเล่าเรื่องสนุก ชวนติดตาม ชัดเจน"
+            f"{summary_part}{source_part}{hook_part}{angle_part}"
+        )[:1100]
+    if slot == "tazkiyah":
+        return (
+            f"คลิปสั้นขัดเกลาตนเองและวิพากษ์ใจ (มุหาสะบะฮ์ · สไตล์ look-50 กระดาษตัดส่องใจ) เรื่อง '{topic}' ความยาวเป้าหมาย {duration_sec} วินาที "
+            "น้ำเสียงเพื่อนสนิทชวนคุยกับใจตัวเองอย่างอ่อนโยนแต่ตรงจุด ใช้สรรพนาม 'เรา' เสมอ ห้ามชี้นิ้วสั่งสอนหรือดุว่า "
+            "โครงสร้าง 6 ซีน: 1) ยกตัวอย่างพฤติกรรมใกล้ตัวที่ทุกคนเผลอทำ (cutout-polaroid-wall) "
+            "2) เจาะชั้นที่แนบเนียนขึ้นพร้อมปลดเกราะลดแรงต้าน 'ไม่ได้บอกว่าเราไม่ดีนะ' (cutout-story-frame / cutout-label-storm) "
+            "3) ความเคยชินที่สะสมจนไม่รู้ตัว (cutout-shelf-showcase) "
+            "4) จุดพีค — ตั้งคำถามตรงเข้าเจตนาเบื้องหลัง ลอกเทปคำอ้างออกจากหัวใจ (cutout-heart-unmask) "
+            "5) กระจกส่องใจ รู้ตัว ขออภัย (อิสติฆฟาร) ปรับปรุง พร้อมหลักฐานอายะฮ์/หะดีษเศาะฮีหฺจริงและตัวบทอาหรับ (cutout-mirror-polish) "
+            "6) หลักทองสองฝั่ง (ระวังใจตัวเอง vs อย่ารีบตัดสินใคร) หรือเปิดวงสนทนาระหว่างตัวเรากับตัวเราเอง จบด้วย วัลลอฮุอะอฺลัม (cutout-two-hearts) "
+            "ทุกซีนต้องใส่ direction.beats 2–5 คำสั้นตรงลำดับคำพูด ใช้เสียงผู้ชายอบอุ่นเต็มเสียง ห้ามกระซิบ"
             f"{summary_part}{source_part}{hook_part}{angle_part}"
         )[:1100]
     if slot == "islamic":
@@ -2496,13 +2618,13 @@ YT_ISLAMIC_TOKEN_PATH = Path("/home/dev/.config/lab-social/youtube_token_islamic
 
 
 def _resolve_yt_channel_alias(slot: str) -> str | None:
-    if slot == "islamic" and YT_ISLAMIC_TOKEN_PATH.exists():
+    if slot in ISLAMIC_SLOTS and YT_ISLAMIC_TOKEN_PATH.exists():
         return "islamic"
     return None
 
 
 def _resolve_slot_brand(slot: str) -> str:
-    if slot != "islamic":
+    if slot not in ISLAMIC_SLOTS:
         return "yaolok"
     return "jaisangob" if _resolve_yt_channel_alias(slot) == "islamic" else "dual"
 
@@ -2664,7 +2786,7 @@ FB_ISLAMIC_TOKEN_PATH = Path("/home/dev/.config/lab-social/facebook_token_islami
 
 
 def _resolve_fb_page_alias(slot: str) -> str | None:
-    if slot == "islamic" and FB_ISLAMIC_TOKEN_PATH.exists():
+    if slot in ISLAMIC_SLOTS and FB_ISLAMIC_TOKEN_PATH.exists():
         return "islamic"
     return None
 
@@ -3005,13 +3127,13 @@ def mark_job_error(job_dir: Path, error_msg: str) -> None:
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="สร้างคลิปความรู้ประจำวัน 4 รอบ (tech/health/history/islamic) + คิวหัวข้อ 10 เรื่อง/รอบ + อัปโหลด YouTube/Facebook + ส่ง Telegram"
+        description="สร้างคลิปความรู้ประจำวัน 5 รอบ (tech/tazkiyah/health/history/islamic) + คิวหัวข้อ 10 เรื่อง/รอบ + อัปโหลด YouTube/Facebook + ส่ง Telegram"
     )
     parser.add_argument(
         "--slot",
         choices=list(ALL_SLOTS),
         default=None,
-        help="รอบเนื้อหา: tech, health, history หรือ islamic",
+        help="รอบเนื้อหา: tech, tazkiyah, health, history หรือ islamic",
     )
     parser.add_argument("--init-queue", action="store_true", help="สร้าง/เติมคิวหัวข้อล่วงหน้าให้ครบ 10 หัวข้อทุกหมวด (ใช้คลังคัดสรรทันที)")
     parser.add_argument(
@@ -3066,7 +3188,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     args = parser.parse_args(argv)
     if not args.init_queue and not args.refill_queue and not args.dedup_queue and not args.slot:
-        parser.error("กรุณาระบุ --slot (tech/health/history/islamic) หรือใช้ --init-queue / --refill-queue / --dedup-queue")
+        parser.error("กรุณาระบุ --slot (tech/tazkiyah/health/history/islamic) หรือใช้ --init-queue / --refill-queue / --dedup-queue")
     return args
 
 
@@ -3092,7 +3214,7 @@ def main(argv: list[str] | None = None) -> int:
 
     slot: str = args.slot
     slot_strategy = load_strategy_for_slot(slot)
-    default_dur = 55 if slot == "islamic" else DEFAULT_DURATION
+    default_dur = 60 if slot == "tazkiyah" else (55 if slot == "islamic" else DEFAULT_DURATION)
     duration_sec = int(args.duration) if args.duration is not None else int(slot_strategy.get("targetDurationSec") or default_dur)
     if duration_sec < MIN_DURATION or duration_sec > MAX_DURATION:
         print(f"Error: --duration ต้องอยู่ระหว่าง {MIN_DURATION} ถึง {MAX_DURATION} วินาที", file=sys.stderr)
@@ -3268,7 +3390,7 @@ def main(argv: list[str] | None = None) -> int:
             summary=topic_summary,
             source_ref=topic_source_ref,
         )
-        if slot != "islamic":
+        if slot not in ISLAMIC_SLOTS:
             assert_non_religious(topic, notes)
 
         flow_mode_arg = str(args.flow_images or "auto").strip().lower()
@@ -3477,7 +3599,7 @@ def main(argv: list[str] | None = None) -> int:
         if not args.no_facebook:
             latest_after_yt = read_json_safe(job_dir / "job.json")
             fb_job_data = latest_after_yt if isinstance(latest_after_yt, dict) else job_data
-            fb_brand = "jaisangob" if slot == "islamic" else "yaolok"
+            fb_brand = "jaisangob" if slot in ISLAMIC_SLOTS else "yaolok"
             fb_video_path = ensure_branded_video(video_path, job_dir, fb_job_data, env, brand=fb_brand)
             fb_info = upload_to_facebook(
                 slot=slot,

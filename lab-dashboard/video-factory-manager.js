@@ -37,7 +37,7 @@ const PREFS_PATH = path.join(FACTORY_DIR, 'factory_prefs.json');
 const TOPIC_QUEUE_PATH = path.join(videoStudioManager.OUT_ROOT, 'daily_topic_queue.json');
 const DAILY_NEWS_SCRIPT = '/home/dev/projects/daily-news-clip.py';
 const DAILY_CONTENT_SCRIPT = '/home/dev/projects/daily-content-clip.py';
-const TOPIC_SLOTS = ['tech', 'health', 'history', 'islamic'];
+const TOPIC_SLOTS = ['tech', 'tazkiyah', 'health', 'history', 'islamic'];
 const TOPIC_SLOTS_META = {
     tech: {
         slot: 'tech',
@@ -46,6 +46,14 @@ const TOPIC_SLOTS_META = {
         scheduleTime: '12:00 น.',
         cronTime: '11:40 น.',
         description: 'ไอที AI ฮาร์ดแวร์ เครือข่าย ความปลอดภัยไซเบอร์ และเทคโนโลยีใกล้ตัว',
+    },
+    tazkiyah: {
+        slot: 'tazkiyah',
+        label: 'ขัดเกลาใจใกล้ชิดอัลลอฮ์',
+        emoji: '🪞',
+        scheduleTime: '15:00 น.',
+        cronTime: '14:40 น.',
+        description: 'วิพากษ์ตนเองและขัดเกลาใจ (มุหาสะบะฮ์ · สไตล์ look-50 กระดาษตัดส่องใจ · แบรนด์ใจที่สงบเมื่อรำลึก)',
     },
     health: {
         slot: 'health',
@@ -131,6 +139,26 @@ const DEFAULT_LINES = [
         defaultTopic: 'ดึงจากบอร์ดคิวหัวข้อ (Tech)',
         lastRunAt: null,
         lastRunStatus: 'พร้อมใช้งาน (Cron 11:40 น.)',
+    },
+    {
+        id: 'line-daily-tazkiyah',
+        name: 'ขัดเกลาใจใกล้ชิดอัลลอฮ์ (รอบบ่าย 3 · ใจที่สงบเมื่อรำลึก)',
+        description: 'หยิบหัวข้อ #1 จากบอร์ดคิวหมวด Tazkiyah สไตล์กระดาษตัดส่องใจ (look-50) เด้งตามคำพูดทีละจังหวะ ลง YouTube + Facebook/Story แบรนด์ใจที่สงบเมื่อรำลึก',
+        schedule: 'ทุกวัน 14:40 น. (โพสต์ ~15:00 น.)',
+        cron: '40 14 * * *',
+        styleId: 'look-50',
+        voice: 'gemini:Charon',
+        bgm: 'dawn_ambient',
+        durationSec: 60,
+        stopGate: 'autopilot',
+        contentMode: 'standard',
+        brand: 'jaisangob',
+        dailySlot: 'tazkiyah',
+        active: true,
+        builtin: true,
+        defaultTopic: 'ดึงจากบอร์ดคิวหัวข้อ (Tazkiyah)',
+        lastRunAt: null,
+        lastRunStatus: 'พร้อมใช้งาน (Cron 14:40 น.)',
     },
     {
         id: 'line-daily-health',
@@ -1417,7 +1445,7 @@ function normalizeQueueDoc(raw) {
         version: 1,
         targetPerSlot: 10,
         updatedAt: new Date().toISOString(),
-        slots: { tech: [], health: [], history: [], islamic: [] },
+        slots: { tech: [], tazkiyah: [], health: [], history: [], islamic: [] },
         rejected: [],
         used: [],
     };
@@ -1606,8 +1634,9 @@ async function addManualTopic(slot, payload = {}) {
         ? payload.tags
         : String(payload.tags || '').split(',');
     const tags = rawTags.map((t) => String(t).trim()).filter(Boolean).slice(0, 15);
-    const brandTag = cleanSlot === 'islamic' ? 'ใจที่สงบเมื่อรำลึก' : 'ย่อโลกมายำ';
-    const cleanedTags = cleanSlot === 'islamic' ? tags.filter((t) => t !== 'ย่อโลกมายำ') : tags;
+    const isIslamicBrand = cleanSlot === 'islamic' || cleanSlot === 'tazkiyah';
+    const brandTag = isIslamicBrand ? 'ใจที่สงบเมื่อรำลึก' : 'ย่อโลกมายำ';
+    const cleanedTags = isIslamicBrand ? tags.filter((t) => t !== 'ย่อโลกมายำ') : tags;
     const id = `t-${cleanSlot}-${crypto.randomBytes(5).toString('hex')}`;
     const entry = {
         id,
@@ -1671,6 +1700,7 @@ async function getFactoryState({ agentHubManager = null, socialPublishManager = 
         let inferredLine = 'สั่งอิสระ';
         if (jid.startsWith('daily-news-')) inferredLine = 'ข่าวเช้า Broadcast v2';
         else if (jid.startsWith('daily-tech-')) inferredLine = 'เทคโนโลยี (รอบเที่ยง)';
+        else if (jid.startsWith('daily-tazkiyah-')) inferredLine = 'ขัดเกลาใจใกล้ชิดอัลลอฮ์ (รอบบ่าย 3)';
         else if (jid.startsWith('daily-health-')) inferredLine = 'สุขภาพ (รอบเย็น)';
         else if (jid.startsWith('daily-history-')) inferredLine = 'ประวัติศาสตร์น่ารู้ (รอบ 4 ทุ่ม)';
         else if (jid.startsWith('daily-islamic-')) inferredLine = 'ศาสนาอิสลาม (รอบเที่ยงคืน)';

@@ -118,6 +118,18 @@ JOB_SPECS: tuple[JobSpec, ...] = (
         log_filename="daily_tech_clip.log",
     ),
     JobSpec(
+        spec_id="daily_tazkiyah_clip",
+        label_th="คลิปขัดเกลาใจใกล้ชิดอัลลอฮ์รอบบ่าย 3 (14:40)",
+        cron_hour=14,
+        cron_minute=40,
+        max_delay_hours=7.0,  # recover up to 21:40
+        public_post=True,
+        kind="content_clip",
+        slot="tazkiyah",
+        lock_path="/tmp/daily-content-clip-tazkiyah.lock",
+        log_filename="daily_tazkiyah_clip.log",
+    ),
+    JobSpec(
         spec_id="daily_health_clip",
         label_th="คลิปสุขภาพรอบเย็น (16:40)",
         cron_hour=16,

@@ -351,10 +351,19 @@ STYLE_DIRECTOR_SHOTS: dict[str, dict[str, str]] = {
         "parable-sprout-earth": "ภาพตัดขวางใต้ดินและพื้นถนนคอนกรีต เมล็ดงอกรากดันรอยร้าวแตกออกจนผลิใบและบานดอกไม้กลางฝน (อุปมาความหวัง/steps)",
         "parable-dawn-pier": "ท่าเรือไม้ยามรุ่งอรุณ ตึกเปิดไฟอุ่น ทะเลสงบ เรือจอดปลอดภัย ตัวละครเงยหน้าเอื้อมมือรับแสงตะวัน (ซีนปิด/บทสรุป)",
     },
+    "look-50": {
+        "cutout-polaroid-wall": "กำแพงโพลารอยด์แปะเทปใสเด้งขึ้นทีละใบตรงคำพูด (2–6 ใบตาม direction.beats) + ตัวละครไร้หน้ายืนมอง (ซีนเปิด/ยกตัวอย่างพฤติกรรมใกล้ตัว)",
+        "cutout-story-frame": "กรอบมือถือ/สตอรีขอบครีมพร้อมห้องหน้าต่างจันทร์เสี้ยวและฟองคำพูดเด้งขึ้นทีละฟองตามคำพูด (เจาะชั้นที่แนบเนียนของชีวิตประจำวัน)",
+        "cutout-label-storm": "ตัวละครไร้หน้ากลางจอพร้อมป้ายกระดาษฉีกแปะเทปเด้งล้อมรอบทีละคำตาม direction.beats (ภาพลักษณ์/เสียงในใจที่สะสม)",
+        "cutout-shelf-showcase": "ชั้นวาง 3 ชั้นแสดงสิ่งของกระดาษตัดเด้งขึ้นวางทีละชิ้น + หัวใจทองด้านล่างพร้อมเทปคำว่าไม่รู้ตัว (ความเคยชิน/รายการสิ่งที่เป็นไปเอง)",
+        "cutout-heart-unmask": "ซีนพีค! หัวใจทองถูกแปะเทปคำอ้าง (beats[0] เช่น ไม่คิดอะไร) แล้วเทปลอกออก ฝาหัวใจเปิดปล่อยป้ายเจตนาที่ซ่อนอยู่ (beats[1..]) พุ่งออกมาทีละใบ",
+        "cutout-mirror-polish": "หัวใจทองส่องกระจกวงรีกรอบทอง เห็นจุดด่างดำของนัฟซูแล้วค่อยๆ จางหายกลายเป็นประกายแสงทองจากการรู้ตัว/อิสติฆฟาร พร้อมการ์ดอายะฮ์หรือหะดีษเศาะฮีหฺด้านบน (ซีนมุหาสะบะฮ์/หลักฐาน)",
+        "cutout-two-hearts": "หัวใจทอง (ใจเรา) คู่กับหัวใจเทา (ใจคนอื่น) พร้อมแว่นขยายส่องใจเรา (✓) และเครื่องหมาย ✕ ห้ามล้วงใจคนอื่น หรือวงสนทนาระหว่างใจเรากับเงาในกระจก (ซีนปิด/หลักคิดสองฝั่ง)",
+    },
 }
 
 # Self-contained animated visual worlds — never inject generic data-* shots, Flow JPEGs, Blender art, or DynamicMotionStage
-PURE_WORLD_STYLES = frozenset({"look-47", "look-48", "look-49"})
+PURE_WORLD_STYLES = frozenset({"look-47", "look-48", "look-49", "look-50"})
 
 SILHOUETTE_PROPS: dict[str, str] = {
     "branch": "กิ่งไม้หนามบนทางเดิน (การขจัดสิ่งกีดขวาง/ความดีเล็กๆ)",
@@ -427,6 +436,11 @@ def sanitize_direction(raw: Any, style_id: str | None = None) -> dict[str, Any] 
     prop = str(raw.get("prop") or "").strip().lower()
     if sid == "look-48" and prop in SILHOUETTE_PROPS:
         out["prop"] = prop
+    raw_beats = raw.get("beats")
+    if isinstance(raw_beats, list):
+        clean_beats = [str(b).strip()[:22] for b in raw_beats if str(b).strip()][:6]
+        if clean_beats:
+            out["beats"] = clean_beats
     action = str(raw.get("action") or "").strip()
     if action:
         out["action"] = action[:160]
@@ -452,6 +466,15 @@ RELIGIOUS_TTS_PROMPT = (
     "measured pace (~13-14 syllables per second) with short pauses only at sentence ends. "
     "Pronounce Thai and Arabic-origin terms cleanly and accurately. "
     "Maintain a clear, full-volume speaking tone throughout, never soft-spoken or sing-song."
+)
+
+MUHASABAH_TTS_PROMPT = (
+    "Narrate as a warm, sincere, thoughtful Thai male friend having an honest heart-to-heart "
+    "self-reflection conversation (Muhasabah). Speak at a clear, normal full speaking volume from "
+    "the very first word—gentle, empathetic, reflective, never preachy, never scolding, and never "
+    "soft-spoken or breathy. Keep a smooth conversational rhythm (~12.5-13.5 syllables per second) "
+    "with crisp articulation on key self-questioning words so each visual cutout beat lands naturally. "
+    "Pronounce Thai and Arabic-origin Islamic terms cleanly and accurately."
 )
 
 RELIGIOUS_KEYWORDS = (
@@ -1076,14 +1099,19 @@ def normalize_script(
         or str(script.get("voice") or "").strip()
         or "gemini:Charon"
     )
-    religious = sacred or str(request.get("slot") or "").strip().lower() == "islamic" or is_religious_topic(topic, notes)
+    religious = sacred or str(request.get("slot") or "").strip().lower() in ("islamic", "tazkiyah") or is_religious_topic(topic, notes)
     style_id_norm = str(preset.get("id") or request.get("styleId") or "").strip().lower()
     raw_script_style = str(script.get("ttsStyle") or "").strip()
     tts_style = raw_script_style or str(preset.get("defaultTtsStyle") or "storytelling")
     raw_tts_prompt = str(script.get("ttsPrompt") or preset.get("defaultTtsPrompt") or "").strip()
     tts_prompt = raw_tts_prompt or DEFAULT_TTS_PROMPT
 
-    if religious and not explicit_voice:
+    if style_id_norm == "look-50":
+        if not explicit_voice and _is_female_voice(voice):
+            voice = "gemini:Charon"
+        tts_style = "religious"
+        tts_prompt = MUHASABAH_TTS_PROMPT
+    elif religious and not explicit_voice:
         if _is_female_voice(voice):
             voice = "gemini:Charon"
         if raw_script_style not in ("gravitas", "religious"):
@@ -1096,10 +1124,14 @@ def normalize_script(
         tts_style = "religious"
         tts_prompt = RELIGIOUS_TTS_PROMPT
 
-    if tts_prompt not in (RELIGIOUS_TTS_PROMPT, DEFAULT_TTS_PROMPT):
+    if tts_prompt not in (RELIGIOUS_TTS_PROMPT, MUHASABAH_TTS_PROMPT, DEFAULT_TTS_PROMPT):
         tts_prompt = _strip_whisper_words(tts_prompt) or (RELIGIOUS_TTS_PROMPT if religious else DEFAULT_TTS_PROMPT)
 
-    default_speed = 1.1 if style_id_norm == "look-48" else (1.05 if (sacred or style_id_norm == "look-49") else 1.12)
+    default_speed = (
+        1.04
+        if style_id_norm == "look-50"
+        else (1.1 if style_id_norm == "look-48" else (1.05 if (sacred or style_id_norm == "look-49") else 1.12))
+    )
     speed_raw = request.get("speed") if request.get("speed") is not None else script.get("speed", default_speed)
     try:
         speed = round(float(speed_raw), 2)
@@ -1633,6 +1665,25 @@ def build_direction_rules(scene_count: int, style_id: str | None = None) -> str:
                 "- สไตล์นิทานอุปมา (look-49): เล่าเรื่องแบบ 1 ซีน = 1 ภาพอุปมา ไล่จากความยาก/ความกดดัน (parable-city-rain, parable-burden-stack, parable-storm-sea) "
                 "→ จุดเปลี่ยน/หลักฐานบนฟ้าทอง (parable-golden-sky พร้อม arabic/source ถ้าเป็นศาสนา) → ความหวังงอกเงย (parable-sprout-earth) → ปิดด้วยรุ่งอรุณ (parable-dawn-pier)\n"
                 "- ซับไตเติลแต่ละท่อนสั้นกระชับไม่เกิน 18–20 ตัวอักษรไทย เพื่อวางกลางบนสวยๆ\n"
+            )
+        elif sid == "look-50":
+            extra_style_rules = (
+                "- สไตล์กระดาษตัดส่องใจ (look-50 — Muhasabah Cutout): เป็นคลิปขัดเกลาตนเอง-วิพากษ์ใจเพื่อให้ใกล้ชิดอัลลอฮ์ ﷻ มากขึ้น\n"
+                "- **กฎการเขียนบทและน้ำเสียง (สำคัญมาก!):**\n"
+                "  1. ใช้สรรพนาม 'เรา' / 'ตัวเรา' เสมอ ห้ามชี้นิ้วสั่งสอนหรือดุว่า ('คุณต้อง...', 'อย่าทำ!') ให้เล่าแบบเพื่อนสนิทนั่งทบทวนใจไปด้วยกันด้วยความอ่อนโยนแต่ตรงจุด\n"
+                "  2. ไล่จังหวะ 6 ช็อตให้ครบอารมณ์:\n"
+                "     - ซีน 1 (cutout-polaroid-wall): ยกตัวอย่างพฤติกรรมใกล้ตัวที่ทุกคนเผลอทำ 3–4 แบบ\n"
+                "     - ซีน 2 (cutout-story-frame หรือ cutout-label-storm): ชี้ให้เห็นชั้นที่แนบเนียนขึ้น ('บางทีมันก็ซับซ้อนกว่า...') และยอมรับความเป็นมนุษย์เพื่อลดแรงต้าน ('ไม่ได้บอกว่าเราไม่ดีนะ...')\n"
+                "     - ซีน 3 (cutout-shelf-showcase หรือ cutout-label-storm): สิ่งที่ทำจนเป็นความเคยชินแบบไม่รู้ตัว\n"
+                "     - ซีน 4 (cutout-heart-unmask): จุดพีค — ตั้งคำถามตรงเข้าเจตนาเบื้องหลัง ลอกเทปคำอ้าง (เช่น 'ไม่คิดอะไร', 'แค่นิดเดียว') ออกจากหัวใจแล้วเผยสิ่งที่ซ่อนอยู่\n"
+                "     - ซีน 5 (cutout-mirror-polish): กระจกส่องใจ — เมื่อเห็นจุดบกพร่องอันเป็นปกติของมนุษย์ ก็ได้รู้ตัว ขออภัย (อิสติฆฟาร) และปรับปรุง พร้อมใส่ field 'arabic' (ใช้ | แบ่งบรรทัดถ้ามี 2 บรรทัด) และ 'source' จากอัลกุรอาน/หะดีษเศาะฮีหฺจริง 1 บท\n"
+                "     - ซีน 6 (cutout-two-hearts): หลักคิดสองฝั่ง (เช่น ระวังหัวใจตัวเอง vs ระวังล้วงใจคนอื่น) หรือเปิดวงสนทนาระหว่างตัวเรากับตัวเราเอง ปิดท้ายด้วย 'วัลลอฮุอะอฺลัม'\n"
+                "- **กฎการเด้งภาพทีละคำ (Word-Synced Beats — บังคับใส่ทุกซีน!):**\n"
+                "  - ทุกซีนต้องใส่ \"beats\": [\"คำสั้น1\", \"คำสั้น2\", \"คำสั้น3\"] (2–5 คำสั้นๆ คำละ 3–14 ตัวอักษร ที่ตรงกับคำที่พูดในซีนนั้นตามลำดับเวลา) ใน direction เช่น:\n"
+                "    \"direction\": {\"shot\": \"cutout-polaroid-wall\", \"beats\": [\"เลื่อนฟีด\", \"เช็กแชท\", \"ดูคลิปสั้น\", \"ลืมอ่านกุรอาน\"], \"action\": \"...\"}\n"
+                "  - สำหรับซีน cutout-heart-unmask: beats[0] คือประโยคข้ออ้างจริงของหัวข้อนั้น (เช่น \"ไม่คิดอะไร\", \"แค่นิดเดียว\", \"ไม่มีเวลา\" — ห้ามเขียนคำว่า 'คำอ้างบนเทป') ส่วน beats[1..3] คือเจตนาที่ซ่อนอยู่จริงที่จะพุ่งออกมาเมื่อเทปลอกออก\n"
+                "  - สำหรับซีน cutout-two-hearts: beats[0] คือหลักฝั่งใจเรา (เช่น \"ระวังหัวใจตัวเอง\") และ beats[1] คือหลักฝั่งคนอื่น (เช่น \"อย่ารีบตัดสินใคร\") — ห้ามเขียนคำเมตาอย่าง 'คำถามเช็กหัวใจ'\n"
+                "- ซับไตเติลแต่ละท่อนสั้นกระชับ 14–22 ตัวอักษรไทย ตรงตามคำพูดเป๊ะ เพื่อวางบนแถบกระดาษฉีกสีครีมด้านล่างได้สวย 1–2 บรรทัด\n"
             )
         return (
             f"\n=== การกำกับช็อตประจำสไตล์ ({sid}) ===\n"

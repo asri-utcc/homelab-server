@@ -1931,6 +1931,52 @@
         "transition": "fade",
         "promptHints": "เล่าข้อคิดด้วยอุปมาภาพแบนวินเทจบนกระดาษ ตัวละครคนเดียวไร้หน้า 1 วลี = 1 ภาพอุปมา ซับขาวหนา 1-2 บรรทัดกลางบน คำเน้นสีทองอ่อน แล้วตัดเข้าโองการ/หะดีษบนฟ้าทอง (เรนเดอร์อัตโนมัติผ่าน StyleDirector batchU)"
       }
+    },
+    "look-50": {
+      "id": "look-50",
+      "num": 50,
+      "enName": "Muhasabah Cutout",
+      "thName": "กระดาษตัดส่องใจ",
+      "category": "ขัดเกลาตนเองส่องใจ",
+      "summary": "งานกระดาษตัด 2D โทนฟ้าครามหม่น-ครีม-ทอง แปะเทปโพลารอยด์ ป้ายฉีก และกระจกส่องหัวใจ เด้งตามคำพูดทีละจังหวะ ซับแถบกระดาษฉีกด้านล่าง",
+      "refFile": "muhasabah-cutout.md",
+      "tokens": {
+        "family": "editorial-paper",
+        "palette": {
+          "bg": "#5B6185",
+          "bgSecondary": "#4F5579",
+          "fg": "#ECE9CF",
+          "muted": "#B4B9D4",
+          "accent": "#ECC96D",
+          "accent2": "#443B69",
+          "cardBg": "#ECE9CF",
+          "border": "#443B69"
+        },
+        "subtitle": {
+          "mode": "cutout",
+          "accentColor": "#ECC96D",
+          "theme": "light"
+        },
+        "typography": {
+          "fontFamily": "Noto Sans Thai, Kanit, sans-serif",
+          "titleWeight": 700,
+          "subtitleStyle": "cutout"
+        },
+        "motion": {
+          "springDamping": 14,
+          "springStiffness": 200,
+          "transitionType": "fade",
+          "parallaxStrength": 0.25,
+          "glowIntensity": 0
+        },
+        "background": {
+          "pattern": "paper",
+          "vignette": 0.28,
+          "grain": 0.055
+        },
+        "transition": "fade",
+        "promptHints": "เล่าเรื่องขัดเกลาตนเอง-วิพากษ์ใจ (มุหาสะบะฮ์) ด้วยน้ำเสียงเพื่อนคุยกันอย่างอ่อนโยนแต่ตรงใจ ใช้สรรพนาม เรา เสมอ โครงสร้าง: ยกภาพชีวิตประจำวัน → ชี้ชั้นที่แนบเนียน → ยอมรับเจตนาดีลดแรงต้าน → ตั้งคำถามส่องเจตนาเบื้องหลัง → กระจกส่องใจขออภัยและปรับปรุงพร้อมหลักฐานอายะฮ์/หะดีษเศาะฮีหฺ → ปิดด้วยหลัก 2 ฝั่ง (ระวังใจเรา อย่าล้วงใจคนอื่น) ภาพกระดาษตัด 5 สี คราม-ม่วง-ครีม-ทอง เด้งทีละคำตาม direction.beats (StyleDirector batchV)"
+      }
     }
   }
 }

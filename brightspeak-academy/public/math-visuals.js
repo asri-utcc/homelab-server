@@ -334,7 +334,10 @@ window.BrightSpeakMathVisuals = (function () {
     if (c.repeat) return `<div class="mv-objects tiny">${emojiRow(c.repeat.em, c.repeat.n)}</div>`;
     const parts = [];
     if (c.swatch) parts.push(`<span class="mv-swatch" style="background:${esc(c.swatch)}"></span>`);
-    if (c.em) parts.push(`<span class="mv-choice-em" style="font-size:${(2.4 * (Number(c.scale) || 1)).toFixed(2)}rem">${esc(c.em)}</span>`);
+    if (c.em) {
+      const sc = Math.max(0.55, Math.min(1.65, Number(c.scale) || 1));
+      parts.push(`<span class="mv-choice-em" style="font-size:clamp(${(1.25 * sc).toFixed(2)}rem, ${(4.2 * sc).toFixed(2)}cqh, ${(2.35 * sc).toFixed(2)}rem)">${esc(c.em)}</span>`);
+    }
     if (c.label) {
       parts.push(`<span class="mv-choice-label">${esc(c.label)}</span>`);
       if (opts.thaiNumerals && /\d/.test(c.label) && !c.swatch) parts.push(`<span class="mv-thai-num">${esc(toThai(c.label))}</span>`);

@@ -4,12 +4,15 @@
    all 42 English & Math games while keeping full BrightSpeakGames API compat.
    ========================================================================== */
 
-/* Full-height canvas foundation (eliminates bottom empty void everywhere) */
+/* Full-height canvas foundation (eliminates bottom empty void AND bottom clipping everywhere!) */
 .game-canvas {
+  container-type: size;
+  container-name: game-canvas;
   display: flex !important;
   flex-direction: column !important;
   padding: 0 !important;
   overflow: hidden !important;
+  min-height: 0 !important;
   background: #0f172a;
 }
 
@@ -26,18 +29,18 @@
   border-radius: 18px;
 }
 
-/* Base Full-Bleed Game Stage */
+/* Base Full-Bleed Game Stage (100% locked inside .game-canvas, never pushes past bottom!) */
 .gs-stage {
   position: relative;
-  flex: 1 1 auto;
+  flex: 1 1 0;
   width: 100%;
   height: 100%;
-  min-height: 100%;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 12px;
-  padding: 14px 18px 16px;
+  gap: clamp(6px, 1.6cqh, 12px);
+  padding: clamp(8px, 1.8cqh, 14px) clamp(10px, 2cqw, 18px) clamp(10px, 2cqh, 16px);
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
@@ -87,8 +90,8 @@
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   border: 2px solid rgba(255, 255, 255, 0.85);
-  border-radius: 16px;
-  padding: 7px 13px;
+  border-radius: 14px;
+  padding: clamp(4px, 1cqh, 7px) 12px;
   box-shadow: 0 6px 20px rgba(15, 23, 42, 0.14);
   flex-shrink: 0;
 }
@@ -156,26 +159,26 @@
   background: rgba(255, 255, 255, 0.88);
   backdrop-filter: blur(10px);
   border: 2px solid rgba(255, 255, 255, 0.9);
-  border-radius: 20px;
-  padding: 12px 16px;
+  border-radius: 18px;
+  padding: clamp(6px, 1.5cqh, 12px) clamp(10px, 2cqw, 16px);
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: clamp(6px, 1.4cqh, 10px);
   flex-shrink: 0;
 }
 
 /* ── Upgraded Tactile 3D Toy Cards (Container-Query Proportional Scaling!) ─ */
 .gs-card-grid {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-height: 0;
   display: grid;
-  gap: 14px;
+  gap: clamp(8px, 1.8cqh, 14px);
   width: 100%;
   align-items: stretch;
-  grid-auto-rows: 1fr;
+  grid-auto-rows: minmax(0, 1fr);
 }
 .gs-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .gs-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -188,20 +191,20 @@
   container-type: size;
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.97) 0%, rgba(248, 250, 252, 0.95) 100%);
   border: 3px solid #e2e8f0;
-  border-bottom: 8px solid #cbd5e1;
-  border-radius: 24px;
-  padding: 12px 10px;
-  min-height: 112px;
+  border-bottom: 7px solid #cbd5e1;
+  border-radius: 22px;
+  padding: clamp(6px, 4cqh, 12px) 8px;
+  min-height: 0;
   height: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: clamp(4px, 3cqh, 12px);
-  box-shadow: 0 12px 24px rgba(15, 23, 42, 0.16);
+  gap: clamp(2px, 2.6cqh, 10px);
+  box-shadow: 0 10px 22px rgba(15, 23, 42, 0.15);
   transition: transform 0.16s cubic-bezier(.22, 1, .36, 1), border-color 0.16s, box-shadow 0.16s;
   position: relative !important;
-  overflow: visible !important;
+  overflow: hidden !important;
 }
 
 /* Vibrant subtle pastel card accents so cards feel like collectible toy tiles, never blank white sheets */
@@ -234,8 +237,8 @@
 .gs-stage .choice-card .em,
 .gs-stage .safari-big-card .em,
 .gs-stage .food-card .em {
-  width: clamp(72px, 56cqmin, 168px);
-  height: clamp(72px, 56cqmin, 168px);
+  width: clamp(44px, 46cqmin, 152px);
+  height: clamp(44px, 46cqmin, 152px);
   border-radius: 50%;
   background: radial-gradient(circle at 32% 28%, #ffffff 0%, #fef9c3 64%, #fde68a 100%);
   border: 3px solid rgba(255, 255, 255, 0.95);
@@ -243,7 +246,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: clamp(3.1rem, 37cqmin, 6.8rem);
+  font-size: clamp(1.9rem, 31cqmin, 6.2rem);
   line-height: 1;
   flex-shrink: 0;
   filter: drop-shadow(0 4px 6px rgba(15, 23, 42, 0.14));
@@ -259,23 +262,28 @@
 .gs-stage .choice-card .wd,
 .gs-stage .safari-big-card .wd,
 .gs-stage .food-card .wd {
-  font-size: clamp(1.15rem, 13.5cqmin, 2.05rem);
+  font-size: clamp(0.92rem, 12.5cqmin, 1.95rem);
   font-weight: 900;
   color: #0f172a;
-  line-height: 1.12;
+  line-height: 1.1;
   letter-spacing: -0.01em;
+  max-width: 100%;
 }
 
 .gs-stage .choice-card .th-sub,
 .gs-stage .safari-big-card .th-sub,
 .gs-stage .food-card .th-sub {
-  font-size: clamp(0.84rem, 9cqmin, 1.18rem);
+  font-size: clamp(0.72rem, 8.2cqmin, 1.12rem);
   font-weight: 800;
   color: #4338ca;
   background: rgba(224, 231, 255, 0.85);
-  padding: 2px 12px;
+  padding: 1px 10px;
   border-radius: 999px;
-  line-height: 1.25;
+  line-height: 1.2;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Bingo cells scale cleanly inside 3x3 grid */
@@ -327,19 +335,19 @@
 .gs-bakery .mascot-hero-row {
   background: rgba(255, 255, 255, 0.95);
   border: 3px solid #f59e0b;
-  border-bottom: 6px solid #d97706;
-  border-radius: 22px;
-  padding: 10px 16px;
+  border-bottom: 5px solid #d97706;
+  border-radius: 20px;
+  padding: clamp(6px, 1.4cqh, 10px) 14px;
   box-shadow: 0 10px 24px rgba(180, 83, 9, 0.18);
   flex-shrink: 0;
 }
 .gs-bakery .food-grid {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-height: 0;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  grid-auto-rows: 1fr;
-  gap: 14px;
+  grid-auto-rows: minmax(0, 1fr);
+  gap: clamp(8px, 1.8cqh, 14px);
 }
 .gs-bakery .food-card {
   background: radial-gradient(circle at 50% 42%, #ffffff 58%, #fff1f2 100%);
@@ -349,8 +357,8 @@
 
 /* ── 3. MAGIC ROOM (Treehouse Diorama) ───────────────────────────────────── */
 .gs-room .room-scene {
-  flex: 1 1 auto;
-  min-height: 280px;
+  flex: 1 1 0;
+  min-height: 0;
   border-radius: 22px;
   border: 4px solid #f59e0b;
   box-shadow: 0 12px 30px rgba(15, 23, 42, 0.28), inset 0 0 36px rgba(15, 23, 42, 0.16);
@@ -401,7 +409,7 @@
   position: relative;
   width: 100%;
   height: 100%;
-  min-height: 148px;
+  min-height: 0;
   padding: 0;
   border: none;
   background: transparent;
@@ -828,38 +836,40 @@
 
 /* ── 8. SENTENCE EXPRESS TRAIN (Railway Track + Linked Wagons!) ──────────── */
 .gs-train-arena {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 14px;
+  gap: clamp(6px, 1.5cqh, 12px);
 }
 
 .gs-train-clue-pill {
   align-self: center;
   display: inline-flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   background: rgba(255, 255, 255, 0.94);
   border: 3px solid #38bdf8;
   border-radius: 999px;
-  padding: 8px 22px;
+  padding: clamp(4px, 1cqh, 8px) 18px;
   box-shadow: 0 8px 20px rgba(15, 23, 42, 0.14);
+  flex-shrink: 0;
 }
-.gs-train-clue-pill .em { font-size: 2.6rem; line-height: 1; }
-.gs-train-clue-pill .txt { font-size: 1.05rem; font-weight: 800; color: #0f172a; }
+.gs-train-clue-pill .em { font-size: clamp(1.8rem, 4.5cqh, 2.5rem); line-height: 1; }
+.gs-train-clue-pill .txt { font-size: clamp(0.9rem, 2.1cqh, 1.05rem); font-weight: 800; color: #0f172a; }
 
 .gs-railway-scene {
   position: relative;
-  flex: 1 1 auto;
+  flex: 1 1 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  padding: 18px 14px 26px;
+  padding: clamp(8px, 2cqh, 16px) 14px clamp(12px, 2.5cqh, 22px);
   background: rgba(255, 255, 255, 0.24);
   backdrop-filter: blur(2px);
-  border-radius: 24px;
+  border-radius: 22px;
   border: 2px solid rgba(255, 255, 255, 0.65);
   box-shadow: inset 0 -14px 0 rgba(120, 53, 15, 0.14), 0 8px 20px rgba(15, 23, 42, 0.10);
 }
@@ -1164,9 +1174,9 @@
   background: rgba(241, 245, 249, 0.8);
   color: #475569;
 }
-.gs-podium-step.s1 { min-height: 78px; }
-.gs-podium-step.s2 { min-height: 104px; }
-.gs-podium-step.s3 { min-height: 130px; }
+.gs-podium-step.s1 { min-height: clamp(50px, 12cqh, 76px); }
+.gs-podium-step.s2 { min-height: clamp(64px, 16cqh, 98px); }
+.gs-podium-step.s3 { min-height: clamp(78px, 20cqh, 120px); }
 .gs-podium-step.filled {
   border-style: solid;
   border-color: #10b981;
@@ -1193,7 +1203,7 @@
 }
 .gs-crate-btn {
   height: 100%;
-  min-height: 150px;
+  min-height: 0;
   border-radius: 24px;
   border: 4px solid #ffffff;
   border-bottom: 9px solid rgba(0, 0, 0, 0.25);
@@ -1276,45 +1286,53 @@
 
 .gs-stage .karaoke-stage,
 .gs-stage .video-theater-stage {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
+  overflow: hidden;
 }
 .gs-stage .karaoke-stage {
   background: rgba(30, 27, 75, 0.84);
   backdrop-filter: blur(8px);
   border: 3px solid rgba(251, 191, 36, 0.55);
+  padding: clamp(10px, 2cqh, 16px) 16px;
 }
 .gs-stage .karaoke-lyrics {
-  flex: 1 1 auto;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
   justify-content: center;
 }
 .gs-stage .video-screen-wrap {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   max-height: none;
-  min-height: 280px;
+  min-height: 0;
   border: 4px solid #fbbf24;
   box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45);
 }
 
-/* ── 15. MATH STUDIO v3 (14 Themed Interactive CPA Worlds!) ──────────────── */
+/* ── 15. MATH STUDIO v4 (14 Themed Interactive CPA Worlds — Zero-Clip iPad!) ── */
 .gs-math-stage {
-  gap: 12px;
+  gap: clamp(6px, 1.4cqh, 10px);
 }
 
 .gs-math-qcard {
   background: rgba(255, 255, 255, 0.94);
   backdrop-filter: blur(10px);
   border: 3px solid #fbbf24;
-  border-bottom: 6px solid #d97706;
-  border-radius: 20px;
-  padding: 11px 18px;
+  border-bottom: 5px solid #d97706;
+  border-radius: 18px;
+  padding: clamp(6px, 1.4cqh, 10px) 14px;
   text-align: center;
   box-shadow: 0 8px 22px rgba(15, 23, 42, 0.14);
   flex-shrink: 0;
 }
+.gs-math-qcard .math-q-text { font-size: clamp(0.96rem, 2.6cqh, 1.32rem); line-height: 1.24; }
+.gs-math-qcard .math-q-sub { font-size: clamp(0.76rem, 1.7cqh, 0.9rem); margin-top: 2px; }
+.gs-math-qcard .math-expr { font-size: clamp(1.35rem, 4.4cqh, 2.35rem); margin-top: 2px; line-height: 1.12; }
+.gs-math-qcard .math-expr-th { font-size: clamp(0.88rem, 2.1cqh, 1.2rem); }
 
 .gs-stage.gs-dark .gs-math-qcard {
   background: rgba(15, 23, 42, 0.88);
@@ -1326,25 +1344,36 @@
 .gs-stage.gs-dark .gs-math-qcard .math-expr-th { color: #7dd3fc; }
 
 .gs-math-visual-arena {
-  flex: 1 1 auto;
-  min-height: 170px;
-  width: fit-content;
-  min-width: min(560px, 88%);
-  max-width: 92%;
+  flex: 1 1 0;
+  min-height: 0;
+  width: min(94%, 640px);
   align-self: center;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  padding: 14px 26px;
-  background: rgba(255, 255, 255, 0.56);
+  gap: clamp(4px, 1cqh, 8px);
+  padding: clamp(6px, 1.6cqh, 14px) clamp(12px, 2.6cqw, 24px);
+  background: rgba(255, 255, 255, 0.58);
   backdrop-filter: blur(5px);
   -webkit-backdrop-filter: blur(5px);
   border: 3px solid rgba(255, 255, 255, 0.85);
-  border-radius: 28px;
+  border-radius: 24px;
   box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14);
+  overflow: hidden;
 }
+.gs-math-visual-arena .mv-svg {
+  max-height: 100%;
+  width: auto;
+  max-width: 100%;
+}
+.gs-math-visual-arena .mv-objects { font-size: clamp(1.35rem, 4.2cqh, 2.35rem); gap: clamp(4px, 0.9cqw, 10px); }
+.gs-math-visual-arena .mv-objects.small { font-size: clamp(1.15rem, 3.6cqh, 1.95rem); }
+.gs-math-visual-arena .mv-array { gap: clamp(2px, 0.7cqh, 6px); font-size: clamp(1rem, 3.2cqh, 1.85rem); }
+.gs-math-visual-arena .mv-blocks { max-height: 100%; overflow: hidden; }
+.gs-math-visual-arena .mv-ten-bar { height: clamp(46px, 14cqh, 84px); }
+.gs-math-visual-arena .mv-hundred-flat { width: clamp(50px, 14cqh, 82px); height: clamp(50px, 14cqh, 82px); }
+.gs-math-visual-arena .mv-legend { font-size: clamp(0.78rem, 2cqh, 0.96rem) !important; }
 
 .gs-stage.gs-dark .gs-math-visual-arena {
   background: rgba(15, 23, 42, 0.44);
@@ -1353,25 +1382,49 @@
 }
 .gs-stage.gs-dark .mv-legend { color: #cbd5e1; }
 
+.gs-math-stage .math-hint,
+.gs-math-stage .math-explain {
+  padding: clamp(5px, 1cqh, 8px) 12px;
+  font-size: clamp(0.84rem, 2.1cqh, 1rem);
+  flex-shrink: 0;
+}
+
 .gs-math-choices {
   display: grid;
-  gap: 14px;
+  gap: clamp(8px, 1.5cqw, 14px);
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  flex-shrink: 0;
+  flex: 0 0 auto;
+  width: 100%;
 }
 .gs-math-choices.n2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .gs-math-choices.n4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 
 .gs-math-choices .math-choice {
   container-type: inline-size;
-  min-height: 98px;
-  padding: 10px 14px;
-  font-size: clamp(1.35rem, 2.4vw, 2rem);
+  min-height: clamp(66px, 16cqh, 98px);
+  height: auto;
+  padding: clamp(6px, 1.4cqh, 10px) 10px;
+  gap: clamp(2px, 0.6cqh, 5px);
+  font-size: clamp(1.15rem, 2.8cqh, 1.75rem);
   font-weight: 900;
   background: linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%);
   border: 3px solid #cbd5e1;
-  border-bottom: 8px solid #94a3b8;
-  border-radius: 22px;
+  border-bottom: 6px solid #94a3b8;
+  border-radius: 20px;
+  overflow: hidden !important;
+}
+.gs-math-choices .math-choice .mv-choice-em {
+  line-height: 1;
+  display: inline-block;
+  flex-shrink: 0;
+}
+.gs-math-choices .math-choice .mv-choice-label {
+  font-size: clamp(1.2rem, 3.8cqh, 1.95rem);
+  line-height: 1.12;
+}
+.gs-math-choices .math-choice .mv-thai-num {
+  font-size: clamp(0.85rem, 2.2cqh, 1.08rem);
+  line-height: 1.1;
 }
 .gs-math-choices .math-choice .em {
   width: auto !important;
@@ -1379,10 +1432,10 @@
   background: none !important;
   border: none !important;
   box-shadow: none !important;
-  font-size: clamp(2.1rem, 4vw, 3rem) !important;
+  font-size: clamp(1.7rem, 4.4cqh, 2.6rem) !important;
 }
 .gs-math-choices .math-choice .wd {
-  font-size: clamp(1.3rem, 2.3vw, 1.95rem) !important;
+  font-size: clamp(1.05rem, 3cqh, 1.65rem) !important;
 }
 .gs-math-choices .math-choice:nth-child(1) { border-color: #93c5fd; border-bottom-color: #2563eb; background: linear-gradient(180deg, #ffffff 0%, #eff6ff 100%); }
 .gs-math-choices .math-choice:nth-child(2) { border-color: #fcd34d; border-bottom-color: #d97706; background: linear-gradient(180deg, #ffffff 0%, #fffbeb 100%); }
@@ -1649,115 +1702,128 @@
 
 /* 16C. BOBA & THAI SNACK CHEF (Live Animated SVG Boba Cup + Pastel Counter!) */
 .gs-boba-arena {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(220px, 0.82fr) minmax(300px, 1.18fr);
-  gap: 16px;
+  grid-template-columns: minmax(170px, 0.8fr) minmax(220px, 1.2fr);
+  gap: clamp(8px, 1.8cqw, 16px);
   align-items: stretch;
 }
 
 .gs-boba-cup-panel {
+  min-height: 0;
+  overflow: hidden;
   background: rgba(255, 255, 255, 0.90);
   backdrop-filter: blur(8px);
   border: 4px solid #f472b6;
   border-bottom: 8px solid #db2777;
-  border-radius: 26px;
-  padding: 12px 14px;
+  border-radius: 24px;
+  padding: clamp(6px, 1.4cqh, 12px) 10px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: clamp(4px, 1cqh, 8px);
   box-shadow: 0 14px 28px rgba(15, 23, 42, 0.16);
 }
 
 .gs-boba-customer {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   background: #fdf2f8;
   border: 2px solid #fbcfe8;
-  border-radius: 16px;
-  padding: 6px 12px;
+  border-radius: 14px;
+  padding: 5px 10px;
   width: 100%;
+  flex-shrink: 0;
 }
-.gs-boba-customer .em { font-size: 2.3rem; line-height: 1; }
-.gs-boba-customer .ord-en { font-size: 0.96rem; font-weight: 900; color: #831843; line-height: 1.2; }
-.gs-boba-customer .ord-th { font-size: 0.8rem; font-weight: 800; color: #be185d; }
+.gs-boba-customer .em { font-size: clamp(1.6rem, 4cqh, 2.2rem); line-height: 1; }
+.gs-boba-customer .ord-en { font-size: clamp(0.8rem, 1.9cqh, 0.96rem); font-weight: 900; color: #831843; line-height: 1.2; }
+.gs-boba-customer .ord-th { font-size: clamp(0.7rem, 1.6cqh, 0.8rem); font-weight: 800; color: #be185d; }
 
 .gs-boba-svg {
-  width: 230px;
-  height: 270px;
+  width: auto;
+  max-width: 100%;
+  height: 100%;
+  min-height: 0;
   max-height: 100%;
-  flex: 1 1 auto;
+  flex: 1 1 0;
   filter: drop-shadow(0 10px 18px rgba(15, 23, 42, 0.18));
 }
 
 .gs-boba-right {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: clamp(6px, 1.4cqh, 12px);
   min-height: 0;
+  min-width: 0;
 }
 
 /* Wide horizontal toy-row cards inside split-screen games (Boba Chef & Dress-Up Mali) */
 .gs-boba-right .gs-card-grid {
   grid-template-columns: 1fr;
   grid-template-rows: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  gap: clamp(6px, 1.4cqh, 12px);
 }
 .gs-boba-right .choice-card {
   flex-direction: row;
   justify-content: flex-start;
   text-align: left;
-  padding: 10px 22px;
-  gap: 18px;
+  padding: clamp(4px, 1cqh, 10px) clamp(10px, 2cqw, 20px);
+  gap: clamp(8px, 1.8cqw, 16px);
   min-height: 0;
 }
 .gs-boba-right .choice-card .em {
-  width: clamp(66px, 74cqh, 96px);
-  height: clamp(66px, 74cqh, 96px);
-  font-size: clamp(2.5rem, 52cqh, 3.9rem);
+  width: clamp(36px, 68cqh, 88px);
+  height: clamp(36px, 68cqh, 88px);
+  font-size: clamp(1.45rem, 46cqh, 3.4rem);
 }
 .gs-boba-right .choice-card .wd {
-  font-size: clamp(1.3rem, 26cqh, 1.85rem);
+  font-size: clamp(0.86rem, 20cqh, 1.48rem);
   flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .gs-boba-right .choice-card .th-sub {
-  font-size: clamp(0.95rem, 18cqh, 1.2rem);
-  padding: 5px 14px;
+  font-size: clamp(0.72rem, 17cqh, 1.1rem);
+  padding: 2px 10px;
+  flex-shrink: 0;
 }
 
 .gs-boba-step-bar {
   background: linear-gradient(135deg, #db2777 0%, #f43f5e 100%);
   color: #ffffff;
   border: 3px solid #fde68a;
-  border-radius: 18px;
-  padding: 10px 16px;
+  border-radius: 16px;
+  padding: clamp(5px, 1.2cqh, 10px) 12px;
   text-align: center;
   box-shadow: 0 8px 18px rgba(219, 39, 119, 0.28);
   flex-shrink: 0;
 }
-.gs-boba-step-bar .st-en { font-size: 1.15rem; font-weight: 900; }
-.gs-boba-step-bar .st-th { font-size: 0.88rem; font-weight: 700; color: #fef3c7; }
+.gs-boba-step-bar .st-en { font-size: clamp(0.9rem, 2.2cqh, 1.12rem); font-weight: 900; }
+.gs-boba-step-bar .st-th { font-size: clamp(0.74rem, 1.7cqh, 0.86rem); font-weight: 700; color: #fef3c7; }
 
 /* 16D. DRESS-UP MALI STUDIO (Boutique Stage + Live Layered Mascot Wearables!) */
 .gs-dressup-arena {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(240px, 0.92fr) minmax(300px, 1.08fr);
-  gap: 16px;
+  grid-template-columns: minmax(180px, 0.88fr) minmax(220px, 1.12fr);
+  gap: clamp(8px, 1.8cqw, 16px);
   align-items: stretch;
 }
 
 .gs-mali-boutique {
+  min-height: 0;
+  min-width: 0;
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.90) 0%, rgba(254, 243, 199, 0.88) 100%);
   border: 4px solid #a855f7;
   border-bottom: 8px solid #7e22ce;
-  border-radius: 28px;
-  padding: 14px;
+  border-radius: 26px;
+  padding: clamp(6px, 1.4cqh, 14px);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1769,26 +1835,28 @@
 
 .gs-mali-figure {
   position: relative;
-  width: 268px;
-  height: 288px;
+  width: clamp(148px, 44cqh, 252px);
+  height: clamp(156px, 48cqh, 272px);
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 1;
 }
 .gs-mali-sprite {
-  width: 248px;
-  height: 248px;
+  width: 92%;
+  height: 92%;
   object-fit: contain;
   filter: drop-shadow(0 12px 18px rgba(15, 23, 42, 0.2));
 }
 .gs-mali-pedestal {
-  width: 220px;
-  height: 28px;
-  margin-top: -14px;
+  width: min(85%, 210px);
+  height: clamp(16px, 4cqh, 26px);
+  margin-top: -10px;
   border-radius: 50%;
   background: radial-gradient(ellipse at center, #fde047 0%, #f59e0b 65%, #b45309 100%);
   border: 3px solid #ffffff;
   box-shadow: 0 8px 16px rgba(180, 83, 9, 0.28);
+  flex-shrink: 0;
 }
 
 .gs-wear-slot {
@@ -1880,15 +1948,15 @@
   line-height: 1.25;
 }
 
-/* Upgraded Math Visual Manipulatives Sizing */
+/* Upgraded Math Visual Manipulatives Sizing (Proportional to Canvas Height — Zero Clip!) */
 .gs-math-visual-arena .mv-count-btn {
-  width: 74px;
-  height: 74px;
-  font-size: 2.7rem;
+  width: clamp(46px, 12cqh, 72px);
+  height: clamp(46px, 12cqh, 72px);
+  font-size: clamp(1.65rem, 4.8cqh, 2.6rem);
   border: 3px solid #fde68a;
-  border-bottom: 6px solid #f59e0b;
+  border-bottom: 5px solid #f59e0b;
   background: #ffffff;
-  border-radius: 20px;
+  border-radius: 18px;
   box-shadow: 0 6px 14px rgba(15, 23, 42, 0.10);
   transition: transform 0.14s;
 }
@@ -1900,8 +1968,8 @@
 }
 
 .gs-math-visual-arena .mv-tenframe {
-  grid-template-columns: repeat(5, 64px);
-  grid-template-rows: repeat(2, 64px);
+  grid-template-columns: repeat(5, clamp(38px, 10cqh, 62px));
+  grid-template-rows: repeat(2, clamp(38px, 10cqh, 62px));
   border: 4px solid #78350f;
   border-radius: 14px;
   background: #fffbeb;
@@ -1909,16 +1977,16 @@
 }
 .gs-math-visual-arena .mv-cell {
   border: 2px solid #d97706;
-  font-size: 2.1rem;
+  font-size: clamp(1.25rem, 4cqh, 2.05rem);
   background: #ffffff;
 }
 .gs-math-visual-arena .mv-cell.on {
   background: radial-gradient(circle, #fef3c7, #fde68a);
 }
 
-.gs-math-visual-arena .mv-clock { max-width: 245px; }
-.gs-math-visual-arena .mv-svg.mv-frac-pizza { max-width: 230px; }
-.gs-math-visual-arena .mv-svg.mv-frac-bar { max-width: 380px; }
+.gs-math-visual-arena .mv-clock { max-width: clamp(120px, 34cqh, 225px); max-height: clamp(120px, 34cqh, 225px); }
+.gs-math-visual-arena .mv-svg.mv-frac-pizza { max-width: clamp(120px, 34cqh, 215px); max-height: clamp(120px, 34cqh, 215px); }
+.gs-math-visual-arena .mv-svg.mv-frac-bar { max-width: 360px; max-height: clamp(70px, 24cqh, 140px); }
 
 /* Upgraded Pattern Train Manipulative */
 .mv-train-wrap {
@@ -1937,13 +2005,13 @@
   border-radius: 4px;
 }
 .gs-math-visual-arena .mv-car {
-  min-width: 68px;
-  height: 68px;
-  border-radius: 16px 16px 10px 10px;
+  min-width: clamp(44px, 9cqw, 66px);
+  height: clamp(44px, 10cqh, 66px);
+  border-radius: 14px 14px 10px 10px;
   background: linear-gradient(180deg, #eef2ff 0%, #c7d2fe 100%);
   border: 3px solid #4f46e5;
-  border-bottom: 6px solid #312e81;
-  font-size: 2.1rem;
+  border-bottom: 5px solid #312e81;
+  font-size: clamp(1.35rem, 3.8cqh, 2rem);
   position: relative;
   box-shadow: 0 6px 12px rgba(49, 46, 129, 0.16);
 }
@@ -1957,52 +2025,58 @@
 .mv-price {
   display: inline-flex;
   align-items: center;
-  gap: 18px;
+  gap: clamp(10px, 2cqw, 18px);
   background: linear-gradient(180deg, #fffbeb 0%, #fef3c7 100%);
   border: 4px solid #f59e0b;
-  border-radius: 24px;
-  padding: 16px 28px;
+  border-radius: 22px;
+  padding: clamp(8px, 2cqh, 14px) clamp(14px, 3cqw, 26px);
   box-shadow: 0 10px 24px rgba(180, 83, 9, 0.18);
 }
-.mv-price-em { font-size: 4.4rem; line-height: 1; filter: drop-shadow(0 5px 8px rgba(0, 0, 0, 0.14)); }
+.mv-price-em { font-size: clamp(2.4rem, 9cqh, 4.2rem); line-height: 1; filter: drop-shadow(0 5px 8px rgba(0, 0, 0, 0.14)); }
 .mv-price-tag {
   background: linear-gradient(180deg, #fde047 0%, #facc15 100%);
   border: 3px solid #a16207;
-  border-radius: 16px;
-  padding: 10px 20px;
-  font-size: 2rem;
+  border-radius: 14px;
+  padding: clamp(5px, 1.4cqh, 10px) clamp(12px, 2cqw, 18px);
+  font-size: clamp(1.25rem, 4cqh, 1.95rem);
   font-weight: 900;
   color: #422006;
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   box-shadow: 0 6px 12px rgba(161, 98, 7, 0.22);
 }
 .mv-sale {
   background: #ef4444;
   color: #ffffff;
-  font-size: 0.9rem;
-  padding: 3px 10px;
+  font-size: 0.85rem;
+  padding: 2px 9px;
   border-radius: 999px;
 }
 
 .gs-math-visual-arena .mv-coin {
-  width: 64px;
-  height: 64px;
-  font-size: 1.4rem;
+  width: clamp(42px, 10cqh, 62px);
+  height: clamp(42px, 10cqh, 62px);
+  font-size: clamp(1rem, 2.6cqh, 1.35rem);
   box-shadow: inset 0 -5px 0 rgba(0, 0, 0, 0.16), 0 6px 12px rgba(0, 0, 0, 0.16);
 }
 .gs-math-visual-arena .mv-note {
-  width: 108px;
-  height: 54px;
-  font-size: 1.25rem;
+  width: clamp(76px, 16cqw, 106px);
+  height: clamp(38px, 8.5cqh, 52px);
+  font-size: clamp(0.95rem, 2.4cqh, 1.2rem);
   border-radius: 10px;
   box-shadow: inset 0 0 0 3px rgba(255, 255, 255, 0.45), 0 6px 12px rgba(0, 0, 0, 0.14);
 }
 .gs-math-visual-arena .mv-hero-em {
-  font-size: 4.6rem;
+  font-size: clamp(2.4rem, 11cqh, 4.4rem);
   line-height: 1;
   filter: drop-shadow(0 6px 10px rgba(15, 23, 42, 0.18));
+}
+
+/* Emergency safety-net scroll ONLY on ultra-short screens (e.g. landscape phones < 560px tall) */
+@media (max-height: 560px) {
+  .game-canvas { overflow-y: auto !important; }
+  .gs-stage { height: auto; min-height: 100%; overflow: visible; }
 }
 
 /* Responsive Mobile Tweaks */

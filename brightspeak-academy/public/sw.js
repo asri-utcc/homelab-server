@@ -8,7 +8,7 @@
  */
 
 const CACHE_PREFIX = 'brightspeak-pwa-';
-const CACHE_NAME = `${CACHE_PREFIX}v1`;
+const CACHE_NAME = `${CACHE_PREFIX}v2`;
 
 const PRECACHE_REL = [
   'manifest.webmanifest',

@@ -769,28 +769,28 @@ def _compute_empirical_baseline(videos: list[dict[str, Any]]) -> dict[str, Any]:
             "preferredStyles": _build_preferred_styles("tech"),
             "targetDurationSec": _compute_target_duration("tech"),
             "hookGuidance": "เปิด 3 วิแรกด้วยคำถามชวนสงสัยหรือปัญหาใกล้ตัว ภาพพื้นสว่างอ่านง่าย ตัวเลขชัดไม่ซับซ้อน",
-            "topicGuidance": "เน้นเทคโนโลยีใกล้ตัวที่คนใช้งานจริงทุกวันหรือแก้ปัญหาได้ทันที",
+            "topicGuidance": "เน้นความหลากหลายของเทคโนโลยีและวิศวกรรมทั่วโลกที่แปลกใหม่ ไม่วนเรื่องเดิมซ้ำ (อวกาศ หุ่นยนต์ พลังงาน วัสดุศาสตร์ ชิป การแพทย์ เครือข่าย)",
             "titleGuidance": "ตั้งชื่อสั้นกระชับ มีคำถามหรือคำว่า 'ยังไง/ทำไม' + เวลาสั้นๆ ลงท้าย #Shorts",
         },
         "health": {
             "preferredStyles": _build_preferred_styles("health"),
             "targetDurationSec": _compute_target_duration("health"),
             "hookGuidance": "เริ่มด้วยอาการหรือพฤติกรรมใกล้ตัวที่ทำผิดบ่อย ดึงคนหยุดนิ้วใน 3 วิแรกด้วยภาพการ์ตูน/แผนภาพสว่าง",
-            "topicGuidance": "เน้นสุขภาพดูแลตัวเองทำได้ทันทีและข้อควรระวัง (สไตล์เดียวกับ Intermittent Fasting)",
+            "topicGuidance": "เน้นความรู้การแพทย์และชีววิทยาร่างกายที่หลากหลายทั่วทุกอวัยวะ (หัวใจ สมอง ลำไส้ ภูมิคุ้มกัน ฮอร์โมน กระดูก หู ไต ผิวหนัง) ไม่วนแต่เรื่องเดิม",
             "titleGuidance": "เน้นผลลัพธ์ + ข้อควรระวัง ชวนให้ดูต่อและกดเข้าดูคลิปอื่นในช่อง ลงท้าย #Shorts",
         },
         "history": {
             "preferredStyles": _build_preferred_styles("history"),
             "targetDurationSec": _compute_target_duration("history"),
             "hookGuidance": "เปิดด้วยความเชื่อผิดๆ หรือเหตุการณ์พลิกผันชวนทึ่งใน 3 วิแรก ให้คนอยากรู้ความจริง",
-            "topicGuidance": "เน้นเกร็ดประวัติศาสตร์โลก/เอเชีย/ไทยที่มีหลักฐานชัดเจน เชื่อมโยงกับปัจจุบัน",
+            "topicGuidance": "เน้นเกร็ดประวัติศาสตร์จากทุกทวีปและทุกยุคสมัยที่มีหลักฐานชัดเจน หลากหลายประเทศและเหตุการณ์ ไม่วนเรื่องเดิม",
             "titleGuidance": "ตั้งชื่อแนวเปิดความจริงหรือคำถามชวนสงสัย + ยุคสมัยสั้นๆ ลงท้าย #Shorts",
         },
         "islamic": {
             "preferredStyles": ["look-48", "look-49", "look-47", "sacred-night", "sacred-dawn", "sacred-sunset"],
             "targetDurationSec": max(42, min(55, _compute_target_duration("islamic"))),
             "hookGuidance": "เปิดด้วยบรรยากาศสงบยามค่ำคืนที่ปลอบประโลมใจ เตือนสติอย่างอ่อนโยนตั้งแต่คำแรก",
-            "topicGuidance": "เน้นดุอาอ์ ซิกรุลลอฮ์ และหะดีษเศาะฮีหฺที่ปฏิบัติได้ทันทีก่อนนอนหรือหลังละหมาด",
+            "topicGuidance": "เน้นคำสอนอิสลามที่หลากหลายจากอัลกุรอาน หะดีษเศาะฮีหฺ ซีเราะฮ์ เศาะหาบะฮ์ อัคลาก อัสมาอุลฮุสนา และเรื่องราวบรรดานบี ไม่วนเฉพาะเรื่องก่อนนอนหรือหลังละหมาด",
             "titleGuidance": "ตั้งชื่อสุภาพ ชวนบันทึกไว้เตือนใจ เห็นคุณค่าชัดใน 1 ประโยค ลงท้าย #Shorts",
         },
         "news": {
@@ -858,7 +858,8 @@ def synthesize_strategy(
         "1. targetDurationSec ของ tech, health, history, islamic ต้องเป็นจำนวนเต็มระหว่าง 28 ถึง 55 วินาที\n"
         "2. preferredStyles ของ tech, health, history เลือกจากรายการสไตล์ที่อนุญาตอย่างน้อย 6-10 สไตล์ (รวม look-47/48/49 ได้); สำหรับ islamic เลือกจาก look-48, look-49, look-47, sacred-night, sacred-dawn, sacred-sunset\n"
         "3. ห้ามแต่งสถิติเอง สำหรับ tech/health/history/news ห้ามมีเนื้อหาศาสนา (เฉพาะ islamic เท่านั้นที่เป็นศาสนาอิสลามแบบอ้างอิงหะดีษเศาะฮีหฺ/อัลกุรอาน)\n"
-        "4. ตอบเป็น JSON object เดียวเท่านั้นตามโครงสร้างนี้:\n"
+        "4. สำคัญมาก: topicGuidance ต้องพูดถึง 'รูปแบบการเล่าเรื่องและมิติความหลากหลาย' เท่านั้น ห้ามเจาะจงชื่อหัวข้อเดิมซ้ำๆ (เช่น ห้ามสั่งให้วนแต่เรื่องกาแฟ การเดิน ก่อนนอน หรือหลังละหมาด)\n"
+        "5. ตอบเป็น JSON object เดียวเท่านั้นตามโครงสร้างนี้:\n"
         "{\n"
         '  "slots": {\n'
         '    "tech": {"preferredStyles": [...], "targetDurationSec": 35, "hookGuidance": "...", "topicGuidance": "...", "titleGuidance": "..."},\n'

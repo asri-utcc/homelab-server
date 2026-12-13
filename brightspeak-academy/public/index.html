@@ -2,12 +2,23 @@
 <html lang="th">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>BrightSpeak Academy — ห้องเรียนสด 1 ต่อ 1 อังกฤษ &amp; คณิตศาสตร์</title>
+  <meta name="application-name" content="BrightSpeak" />
+  <meta name="theme-color" content="#1e1b4b" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="BrightSpeak" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png" />
+  <link rel="apple-touch-icon" sizes="167x167" href="icons/apple-touch-icon-167.png" />
+  <link rel="apple-touch-icon" sizes="152x152" href="icons/apple-touch-icon-152.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=25" />
+  <link rel="stylesheet" href="styles.css?v=26" />
   <link rel="stylesheet" href="game-studio.css?v=25" />
 </head>
 <body>
@@ -34,7 +45,10 @@
               <p class="gate-tagline">ห้องเรียนสด 1 ต่อ 1 · ภาษาอังกฤษ &amp; คณิตศาสตร์</p>
             </div>
           </div>
-          <button type="button" id="btn-gate-parent-toggle" class="btn btn-parent-pill">🔒 สำหรับผู้ปกครอง</button>
+          <div class="gate-topbar-actions">
+            <button type="button" id="btn-gate-pwa-install" class="btn btn-pwa-pill hidden">📲 ติดตั้งบน iPad</button>
+            <button type="button" id="btn-gate-parent-toggle" class="btn btn-parent-pill">🔒 สำหรับผู้ปกครอง</button>
+          </div>
         </header>
 
         <!-- Student Kiosk Entry (Default) -->
@@ -1048,6 +1062,40 @@
     </div>
   </div>
 
+  <!-- PWA Install Guide Modal (iPad Safari / Android Tablet) -->
+  <div id="modal-pwa-install" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="pwa-modal-title">
+    <div class="modal-dialog modal-md">
+      <div class="modal-head">
+        <div>
+          <h3 id="pwa-modal-title">📲 ติดตั้ง BrightSpeak เป็นแอปบน iPad</h3>
+          <div class="muted text-xs">เปิดเต็มจอเหมือนแอปจริง แตะเข้าเรียนได้ทุกวันจากหน้าจอโฮม</div>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" data-close-modal="modal-pwa-install">✕ ปิด</button>
+      </div>
+      <div class="modal-body" id="pwa-install-body">
+        <div class="pwa-hero-preview">
+          <img src="icons/icon-192.png" alt="BrightSpeak App Icon" class="pwa-hero-icon" />
+          <div>
+            <div style="font-weight:700;font-size:1.05rem;">BrightSpeak</div>
+            <div class="muted text-xs">แอปแยกอิสระสำหรับน้องๆ ไม่ปนกับหน้าจัดการเซิร์ฟเวอร์</div>
+          </div>
+        </div>
+        <div id="pwa-native-install-wrap" class="hidden" style="margin-bottom:14px;">
+          <button type="button" id="btn-pwa-native-prompt" class="btn btn-gold btn-lg" style="width:100%;">✨ ติดตั้งแอปลงเครื่องทันที</button>
+        </div>
+        <ol class="pwa-guide-steps">
+          <li><strong>เปิดด้วย Safari บน iPad</strong> (ล็อกอิน <code>Tailscale</code> และเปิดสวิตช์ VPN สีเขียวไว้ก่อน)</li>
+          <li>แตะปุ่ม <strong>แชร์ (⬆️ สี่เหลี่ยมมีลูกศรชี้ขึ้น)</strong> ที่แถบด้านบนขวาของ Safari</li>
+          <li>เลื่อนลงแล้วเลือก <strong>เพิ่มไปยังหน้าจอโฮม (Add to Home Screen)</strong></li>
+          <li>แตะ <strong>เพิ่ม (Add)</strong> — จะได้ไอคอนน้องสิงโต <strong>BrightSpeak</strong> บนหน้าจอโฮมทันที!</li>
+        </ol>
+        <div class="pwa-tip-box">
+          💡 <strong>ทิปสำหรับ iPad น้องๆ:</strong> ในแอป Tailscale แนะนำเปิด <em>VPN On Demand</em> ไว้ จะได้เชื่อมต่อห้องเรียนอัตโนมัติทุกครั้งที่น้องเปิดแอปค่ะ
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast & Confetti Layer -->
   <div id="toast-root" class="toast-root"></div>
   <div id="confetti-root" class="confetti-root"></div>
@@ -1061,6 +1109,6 @@
   <script src="games-ui.js?v=25"></script>
   <script src="classroom.js?v=22"></script>
   <script src="admin-game-catalog.js?v=25"></script>
-  <script src="app.js?v=24"></script>
+  <script src="app.js?v=26"></script>
 </body>
 </html>

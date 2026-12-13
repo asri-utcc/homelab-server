@@ -2138,3 +2138,83 @@ h1, h2, h3, h4, p { margin: 0; }
   .gcat-grid { grid-template-columns: 1fr; }
   .ginsp-grid { grid-template-columns: 1fr; }
 }
+
+/* ==================== IPAD / STANDALONE PWA POLISH ==================== */
+html, body {
+  min-height: 100dvh;
+  overscroll-behavior-y: none;
+}
+
+button, .btn, .avatar-card, .choice-card, .pin-pad button {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.app-shell {
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
+.gate-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.btn-pwa-pill {
+  background: linear-gradient(135deg, #eef2ff, #e0e7ff);
+  color: #312e81;
+  border: 1.5px solid #c7d2fe;
+  border-radius: 999px;
+  padding: 9px 14px;
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.btn-pwa-pill:hover {
+  background: linear-gradient(135deg, #e0e7ff, #c7d2fe);
+}
+
+.pwa-hero-preview {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  background: linear-gradient(135deg, #f8fafc, #eef2ff);
+  border: 1.5px solid #e0e7ff;
+  border-radius: 18px;
+  margin-bottom: 14px;
+}
+
+.pwa-hero-icon {
+  width: 60px;
+  height: 60px;
+  border-radius: 15px;
+  box-shadow: 0 8px 20px rgba(49, 46, 129, 0.22);
+  flex-shrink: 0;
+}
+
+.pwa-guide-steps {
+  margin: 0 0 14px;
+  padding-left: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 0.94rem;
+  line-height: 1.55;
+  color: #1e293b;
+}
+
+.pwa-tip-box {
+  background: #fffbeb;
+  border: 1.5px solid #fde68a;
+  color: #78350f;
+  border-radius: 14px;
+  padding: 11px 14px;
+  font-size: 0.86rem;
+  line-height: 1.5;
+}

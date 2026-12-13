@@ -3,7 +3,7 @@ const crypto = require('crypto');
 const env = require('./env');
 
 const COOKIE_NAME = 'bs_session';
-const TOKEN_TTL_MS = 14 * 24 * 3600 * 1000;
+const TOKEN_TTL_MS = 30 * 24 * 3600 * 1000;
 
 function signPayload(payloadObj) {
   const data = Buffer.from(JSON.stringify({ ...payloadObj, exp: Date.now() + TOKEN_TTL_MS })).toString('base64url');

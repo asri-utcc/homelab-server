@@ -3580,12 +3580,89 @@ window.BrightSpeakApp = (function () {
     else await loadPortal();
   }
 
-  async function init() {
-    if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.getRegistrations()
-        .then((regs) => regs.forEach((r) => r.update().catch(() => {})))
-        .catch(() => {});
+  // ==================== STANDALONE PWA (IPAD & TABLET) ====================
+  let deferredInstallPrompt = null;
+
+  function isStandalonePwa() {
+    try {
+      return Boolean(
+        window.navigator.standalone === true ||
+        (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
+      );
+    } catch (_) {
+      return false;
     }
+  }
+
+  function registerBrightSpeakSw() {
+    if (!('serviceWorker' in navigator)) return;
+    const base = apiBase();
+    const swUrl = `${base}/sw.js`;
+    const scope = `${base}/`;
+    navigator.serviceWorker.register(swUrl, { scope })
+      .then((reg) => {
+        reg.update().catch(() => {});
+      })
+      .catch((err) => {
+        console.warn('[BrightSpeak PWA] SW registration skipped:', err && err.message ? err.message : err);
+      });
+  }
+
+  function initPwaInstall() {
+    const btn = document.getElementById('btn-gate-pwa-install');
+    const modal = document.getElementById('modal-pwa-install');
+    const nativeWrap = document.getElementById('pwa-native-install-wrap');
+    const nativeBtn = document.getElementById('btn-pwa-native-prompt');
+    if (!btn || !modal) return;
+
+    const standalone = isStandalonePwa();
+    if (standalone) {
+      document.documentElement.classList.add('is-standalone-pwa');
+      btn.classList.add('hidden');
+      return;
+    }
+
+    const ua = navigator.userAgent || '';
+    const isIpadOrIos = /iPad|iPhone|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    btn.textContent = isIpadOrIos ? '📲 ติดตั้งบน iPad' : '📲 ติดตั้งเป็นแอป';
+    btn.classList.remove('hidden');
+
+    btn.addEventListener('click', () => {
+      if (nativeWrap) nativeWrap.classList.toggle('hidden', !deferredInstallPrompt);
+      modal.classList.remove('hidden');
+    });
+
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      if (nativeWrap) nativeWrap.classList.remove('hidden');
+    });
+
+    if (nativeBtn) {
+      nativeBtn.addEventListener('click', async () => {
+        if (!deferredInstallPrompt) return;
+        deferredInstallPrompt.prompt();
+        const choice = await deferredInstallPrompt.userChoice.catch(() => null);
+        deferredInstallPrompt = null;
+        if (nativeWrap) nativeWrap.classList.add('hidden');
+        if (choice && choice.outcome === 'accepted') {
+          modal.classList.add('hidden');
+          btn.classList.add('hidden');
+          toast('🎉 ติดตั้งแอป BrightSpeak เรียบร้อยแล้วค่ะ!');
+        }
+      });
+    }
+
+    window.addEventListener('appinstalled', () => {
+      deferredInstallPrompt = null;
+      btn.classList.add('hidden');
+      modal.classList.add('hidden');
+    });
+  }
+
+  async function init() {
+    registerBrightSpeakSw();
+    initPwaInstall();
     bindGate();
     bindGlobalModals();
     try {

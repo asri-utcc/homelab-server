@@ -31,6 +31,8 @@ const MIME = {
   '.css': 'text/css; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.ico': 'image/x-icon',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
@@ -325,11 +327,14 @@ function serveStatic(req, res, urlPath) {
     fullPath = path.join(PUBLIC_DIR, 'index.html');
   }
   const ext = path.extname(fullPath).toLowerCase();
-  res.writeHead(200, {
+  const baseName = path.basename(fullPath).toLowerCase();
+  const noCache = ext === '.html' || ext === '.webmanifest' || baseName === 'sw.js';
+  const headers = {
     'content-type': MIME[ext] || 'application/octet-stream',
-    'cache-control': ext === '.html' ? 'no-cache' : 'public, max-age=3600',
+    'cache-control': noCache ? 'no-cache, no-store, must-revalidate' : 'public, max-age=3600',
     'x-content-type-options': 'nosniff'
-  });
+  };
+  res.writeHead(200, headers);
   fs.createReadStream(fullPath).pipe(res);
 }
 

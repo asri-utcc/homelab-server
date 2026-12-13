@@ -29,39 +29,49 @@ const SKILL_BANK = {
   cataclysm:  { name: 'Abyssal Judgment', element: 'dark',     power: 2.00, aoe: true, status: { id: 'defDown', duration: 6, chance: 0.75 } }
 };
 
+export const ELITE_AFFIXES = [
+  { id: 'swift',    name: 'Swift',     th: 'สายลมคลั่ง',  color: '#63e8ff', icon: '⚡', desc: '+32% Speed & Attack Rate',          spdMult: 1.32, cdMult: 0.76 },
+  { id: 'armored',  name: 'Armored',   th: 'เกราะศิลา',   color: '#cfd8e8', icon: '🛡️', desc: '+45% DEF/MDEF & +20% HP',           hpMult: 1.20, defMult: 1.45 },
+  { id: 'vampiric', name: 'Vampiric',  th: 'ดูดเลือด',    color: '#ff5277', icon: '🩸', desc: 'Heals 30% of damage dealt',         lifesteal: 0.30, atkMult: 1.10 },
+  { id: 'arcane',   name: 'Arcane',    th: 'มนตราทมิฬ',   color: '#c084fc', icon: '🔮', desc: 'Casts elemental orb novas',         matkMult: 1.22, castNova: true },
+  { id: 'berserk',  name: 'Berserker', th: 'คลุ้มคลั่ง',  color: '#ff7043', icon: '💢', desc: '+30% ATK & Enrages at 60% HP',      atkMult: 1.30, enrageAt: 0.60 }
+];
+
 function makeMonster(num, zone, tier, lv, thName, enName, element, weak, resist, shape, colors, feature, skillIds, loreTh) {
   const id = `m${String(num).padStart(3, '0')}`;
-  const tierMult = tier === 'boss' ? 4.6 : tier === 'miniboss' ? 2.9 : tier === 'elite' ? 1.85 : 1.0;
-  const atkMult  = tier === 'boss' ? 1.45 : tier === 'miniboss' ? 1.25 : tier === 'elite' ? 1.15 : 1.0;
-  const rewardMult = tier === 'boss' ? 6.5 : tier === 'miniboss' ? 3.6 : tier === 'elite' ? 2.2 : 1.0;
+  const tierMult   = tier === 'boss' ? 6.2 : tier === 'miniboss' ? 3.8 : tier === 'elite' ? 2.4 : 1.0;
+  const atkMult    = tier === 'boss' ? 1.65 : tier === 'miniboss' ? 1.40 : tier === 'elite' ? 1.25 : 1.0;
+  const defMult    = tier === 'boss' ? 1.38 : tier === 'miniboss' ? 1.22 : tier === 'elite' ? 1.16 : 1.0;
+  const rewardMult = tier === 'boss' ? 8.5 : tier === 'miniboss' ? 4.5 : tier === 'elite' ? 2.6 : 1.0;
 
-  const hp   = Math.round((54 + lv * 26 + Math.pow(lv, 1.58) * 4.1) * tierMult);
-  const atk  = Math.round((8  + lv * 3.1 + Math.pow(lv, 1.20) * 0.50) * atkMult);
-  const matk = Math.round((7  + lv * 2.9 + Math.pow(lv, 1.18) * 0.48) * atkMult);
-  const def  = Math.round((4  + lv * 2.0 + Math.pow(lv, 1.14) * 0.33) * (tier === 'boss' ? 1.25 : 1.0));
-  const mdef = Math.round((4  + lv * 1.9 + Math.pow(lv, 1.13) * 0.32) * (tier === 'boss' ? 1.25 : 1.0));
-  const spd  = Math.round(8 + lv * 0.75 + (tier === 'boss' ? 8 : tier === 'elite' ? 4 : 0));
-  const crit = Math.min(35, 5 + Math.floor(lv / 8) + (tier === 'boss' ? 8 : tier === 'elite' ? 4 : 0));
+  const hp   = Math.round((125 + lv * 64 + Math.pow(lv, 1.66) * 9.8) * tierMult);
+  const atk  = Math.round((14  + lv * 4.8 + Math.pow(lv, 1.24) * 0.85) * atkMult);
+  const matk = Math.round((13  + lv * 4.6 + Math.pow(lv, 1.22) * 0.82) * atkMult);
+  const def  = Math.round((7   + lv * 3.0 + Math.pow(lv, 1.18) * 0.52) * defMult);
+  const mdef = Math.round((7   + lv * 2.9 + Math.pow(lv, 1.17) * 0.50) * defMult);
+  const spd  = Math.round(10 + lv * 0.82 + (tier === 'boss' ? 10 : tier === 'miniboss' ? 6 : tier === 'elite' ? 5 : 0));
+  const crit = Math.min(38, 6 + Math.floor(lv / 7) + (tier === 'boss' ? 10 : tier === 'elite' ? 5 : 0));
+  const guardMax = tier === 'boss' ? 12 : tier === 'miniboss' ? 8 : tier === 'elite' ? 5 : 0;
 
-  const exp    = Math.round((20 + lv * 13 + Math.pow(lv, 1.45) * 2.0) * rewardMult);
-  const jobExp = Math.round(exp * 0.78);
-  const gold   = Math.round((14 + lv * 8.2 + Math.pow(lv, 1.32) * 1.25) * rewardMult);
+  const exp    = Math.round((30 + lv * 18 + Math.pow(lv, 1.48) * 2.7) * rewardMult);
+  const jobExp = Math.round(exp * 0.82);
+  const gold   = Math.round((20 + lv * 11 + Math.pow(lv, 1.35) * 1.6) * rewardMult);
 
   const zMeta = ZONE_META[zone];
   const eqPick = zMeta.eqPool[(num - 1) % zMeta.eqPool.length];
   const drops = [
-    { itemId: zMeta.mat,  chance: tier === 'normal' ? 0.58 : 0.92, qty: tier === 'boss' ? 3 : tier === 'miniboss' ? 2 : 1 },
-    { itemId: zMeta.mat2, chance: tier === 'normal' ? 0.28 : 0.75, qty: tier === 'boss' ? 2 : 1 },
-    { itemId: zMeta.pot,  chance: tier === 'normal' ? 0.22 : 0.60, qty: 1 },
-    { itemId: eqPick,     chance: tier === 'boss' ? 0.94 : tier === 'miniboss' ? 0.58 : tier === 'elite' ? 0.30 : 0.09, qty: 1 }
+    { itemId: zMeta.mat,  chance: tier === 'normal' ? 0.62 : 0.94, qty: tier === 'boss' ? 4 : tier === 'miniboss' ? 2 : 1 },
+    { itemId: zMeta.mat2, chance: tier === 'normal' ? 0.32 : 0.78, qty: tier === 'boss' ? 3 : 1 },
+    { itemId: zMeta.pot,  chance: tier === 'normal' ? 0.28 : 0.65, qty: tier === 'boss' ? 2 : 1 },
+    { itemId: eqPick,     chance: tier === 'boss' ? 0.96 : tier === 'miniboss' ? 0.64 : tier === 'elite' ? 0.36 : 0.11, qty: 1 }
   ];
   if (tier === 'boss' || tier === 'miniboss') {
-    drops.push({ itemId: lv >= 30 ? 'stone_bless' : 'stone_enh', chance: 0.88, qty: tier === 'boss' ? 2 : 1 });
+    drops.push({ itemId: lv >= 30 ? 'stone_bless' : 'stone_enh', chance: 0.90, qty: tier === 'boss' ? 3 : 1 });
   }
   // Iconic Ragnarok Monster Card drop!
   const cardId = num === 108 ? 'card_chronos' : tier === 'boss' ? zMeta.bossCard : tier === 'miniboss' ? zMeta.mbCard : zMeta.card;
   if (cardId) {
-    drops.push({ itemId: cardId, chance: tier === 'boss' ? 0.55 : tier === 'miniboss' ? 0.24 : tier === 'elite' ? 0.08 : 0.025, qty: 1, isCard: true });
+    drops.push({ itemId: cardId, chance: tier === 'boss' ? 0.60 : tier === 'miniboss' ? 0.28 : tier === 'elite' ? 0.10 : 0.032, qty: 1, isCard: true });
   }
 
   const isRangedMob = shape === 'mage' || shape === 'wisp' || shape === 'angel' || shape === 'dragon';
@@ -72,10 +82,11 @@ function makeMonster(num, zone, tier, lv, thName, enName, element, weak, resist,
     : shape === 'dragon' || shape === 'drake' ? 'drakeBreath'
     : shape === 'slime' ? 'leaper'
     : 'skirmisher';
-  const moveSpeed = tier === 'boss' ? 80 : tier === 'miniboss' ? 88 : shape === 'wolf' || shape === 'bat' ? 108 : shape === 'golem' || shape === 'plant' ? 70 : 86;
-  const atkRange = isRangedMob ? 160 : tier === 'boss' ? 92 : 56;
-  const atkCd = tier === 'boss' ? 1.50 : tier === 'miniboss' ? 1.60 : shape === 'wolf' || shape === 'insect' ? 1.32 : 1.72;
-  const aggro = tier !== 'normal' || lv >= 12 || shape === 'wolf' || shape === 'demon' || shape === 'undead';
+  const moveSpeed = tier === 'boss' ? 88 : tier === 'miniboss' ? 96 : shape === 'wolf' || shape === 'bat' ? 116 : shape === 'golem' || shape === 'plant' ? 76 : 94;
+  const atkRange = isRangedMob ? 170 : tier === 'boss' ? 96 : 58;
+  const atkCd = tier === 'boss' ? 1.35 : tier === 'miniboss' ? 1.45 : shape === 'wolf' || shape === 'insect' ? 1.22 : 1.55;
+  const aggro = tier !== 'normal' || lv >= 11 || shape === 'wolf' || shape === 'demon' || shape === 'undead';
+  const packLink = shape === 'wolf' || shape === 'goblin' || shape === 'spider' || shape === 'insect';
 
   const tierTitle = tier === 'boss' ? 'MVP Boss' : tier === 'miniboss' ? 'Mini-Boss' : tier === 'elite' ? 'Elite Monster' : 'Field Monster';
   const loreEn = `${tierTitle} (${element.toUpperCase()} · ${archetype}) inhabiting ${zone.toUpperCase()}. Weak to ${weak.join(', ') || 'none'}.`;
@@ -85,8 +96,9 @@ function makeMonster(num, zone, tier, lv, thName, enName, element, weak, resist,
     name: enName, en: enName, th: thName,
     element, weak, resist, shape, colors, feature, archetype,
     stats: { hp, atk, def, matk, mdef, spd, crit },
+    guardMax,
     exp, jobExp, gold,
-    moveSpeed, atkRange, atkCd, aggro, isRangedMob,
+    moveSpeed, atkRange, atkCd, aggro, isRangedMob, packLink,
     skills: skillIds.map((sid) => ({ id: sid, ...(SKILL_BANK[sid] || SKILL_BANK.tackle) })),
     drops,
     lore: loreEn,

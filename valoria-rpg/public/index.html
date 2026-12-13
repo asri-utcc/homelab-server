@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>Valoria Online v4.0 — HD Pixel-Art 2.5D MMORPG</title>
+  <title>Valoria Online v5.0 — HD Pixel-Art 2.5D MMORPG</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='28' fill='%23122244' stroke='%23e8c068' stroke-width='4'/%3E%3Cpath d='M32 14l5 12 13 6-13 6-5 12-5-12-13-6 13-6z' fill='%23f4d17a'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;900&family=JetBrains+Mono:wght@500;700&family=Noto+Sans+Thai:wght@400;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/styles.css?v=4.03" />
+  <link rel="stylesheet" href="./css/styles.css?v=5.0" />
 </head>
 <body>
   <!-- SHARED SVG GRADIENTS FOR ORNATE BAROQUE GOLD FRAMES -->
@@ -37,7 +37,7 @@
           <svg viewBox="0 0 64 64" width="56" height="56"><path d="M32 4l8 18 18 8-18 8-8 22-8-22-18-8 18-8z" fill="url(#gGold)" stroke="#4a2e05" stroke-width="2"/><circle cx="32" cy="30" r="6" fill="#7cd4ff" stroke="#fff4c8" stroke-width="2"/></svg>
         </div>
         <h1 class="game-title">VALORIA ONLINE</h1>
-        <p class="game-subtitle">HD Pixel-Art 2.5D Action MMORPG · 8 Vast Realms · 6 Jobs &amp; 72 Skills · 108 Monsters · Cards &amp; Auto-Bot</p>
+        <p class="game-subtitle">HD Pixel-Art 2.5D Action MMORPG · 8 Vast Realms · 6 Jobs &amp; 72 Skills · 108 Tactical Monsters · Smart Auto-Bot</p>
       </header>
 
       <div id="continueBar" class="continue-bar hidden"></div>
@@ -65,7 +65,7 @@
   <div id="gameApp" class="game-app hidden">
     <canvas id="gameCanvas"></canvas>
 
-    <!-- TOP-LEFT CHARACTER CREST PLATE + BUFFS + TARGET MONSTER PLATE -->
+    <!-- TOP-LEFT: SLEEK CHARACTER CREST PLATE + SLIM BUFF STRIP -->
     <div class="hud-top-left">
       <div class="char-plate">
         <div class="portrait-wrap" id="btnOpenStatsPortrait" title="Character Stats (C)">
@@ -80,7 +80,7 @@
             <span class="name-dot"></span>
             <span id="hudHeroName" class="char-name">Arthur</span>
             <span class="silver-pill" title="Silver Currency">
-              <svg viewBox="0 0 20 20" width="13" height="13"><circle cx="10" cy="10" r="8" fill="url(#gGold)" stroke="#613d08" stroke-width="1.5"/><circle cx="10" cy="10" r="4.5" fill="none" stroke="#fff4c8" stroke-width="1"/></svg>
+              <svg viewBox="0 0 20 20" width="12" height="12"><circle cx="10" cy="10" r="8" fill="url(#gGold)" stroke="#613d08" stroke-width="1.5"/><circle cx="10" cy="10" r="4.5" fill="none" stroke="#fff4c8" stroke-width="1"/></svg>
               <strong id="hudGold">350</strong>
             </span>
           </div>
@@ -98,35 +98,43 @@
             <span class="job-sep">✦</span>
             <span id="txtJobLv" class="job-lv">Job Lv.1</span>
           </div>
+          <div class="exp-micro-track"><div id="barExpMicro" class="exp-micro-fill" style="width:0%"></div></div>
         </div>
       </div>
+      <div id="buffRow" class="buff-row"></div>
+    </div>
 
-      <!-- BUFF BAR + TARGET MONSTER PLATE -->
-      <div class="buff-and-target">
-        <div id="buffRow" class="buff-row"></div>
-        <div id="targetBar" class="target-plate hidden">
+    <!-- TOP-CENTER: RAZOR-SLIM TARGET MONSTER PILL (NEVER BLOCKS CENTER VIEWPORT!) -->
+    <div id="targetBar" class="target-plate hidden">
+      <div class="target-main">
+        <span id="targetIcon" class="target-icon">
+          <img id="targetThumbImg" class="target-thumb" alt="" />
+        </span>
+        <div class="target-info-col">
           <div class="target-top">
-            <span id="targetIcon" class="target-icon">
-              <img id="targetThumbImg" class="target-thumb" alt="" />
-            </span>
             <span id="targetName" class="target-name">Goblin Scout</span>
+            <span id="targetAffix" class="target-affix hidden"></span>
             <span id="targetLv" class="target-lv">Lv.3</span>
           </div>
           <div class="target-hp-track">
             <div id="targetHpFill" class="target-hp-fill" style="width:100%"></div>
-            <span id="targetHpTxt" class="target-hp-txt">100 / 100 100%</span>
+            <span id="targetHpTxt" class="target-hp-txt">100 / 100 (100%)</span>
+          </div>
+          <div id="targetGuardRow" class="target-guard-track hidden">
+            <div id="targetGuardFill" class="target-guard-fill" style="width:100%"></div>
           </div>
         </div>
+        <button id="btnClearTarget" class="target-clear-btn" title="Clear Target">✕</button>
       </div>
     </div>
 
-    <!-- LEFT UTILITY MEDALLIONS + F6-F9 MERCENARY PARTY RINGS -->
+    <!-- DESKTOP LEFT UTILITY MEDALLIONS + MERCENARY PARTY RINGS (Hidden on mobile for clean screen!) -->
     <div class="hud-left-stack">
       <div class="util-row">
         <button id="btnToggleLog" class="util-circle active" title="Toggle System Log">
           <svg viewBox="0 0 24 24" width="15" height="15"><path d="M4 5h16v11H9l-5 4V5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
         </button>
-        <button id="btnToggleZoom" class="util-circle" title="Camera Zoom (1x / 1.25x / 0.85x)">
+        <button id="btnToggleZoom" class="util-circle" title="Camera Zoom (1x / 1.2x / 0.85x)">
           <svg viewBox="0 0 24 24" width="15" height="15"><circle cx="11" cy="11" r="6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M20 20l-4.2-4.2" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
         </button>
         <button id="btnTogglePet" class="util-circle active" title="Toggle Auto-Loot Pet">
@@ -142,7 +150,7 @@
       <div id="mercPartyRow" class="merc-party-row"></div>
     </div>
 
-    <!-- TOP-RIGHT FLOATING HD PIXEL-ART RPG MENU (ZERO BOXES — LUMIVARA/RO STYLE!) -->
+    <!-- DESKTOP TOP-RIGHT FLOATING HD PIXEL-ART RPG MENU -->
     <nav class="hud-top-menu">
       <button class="top-ico-btn" data-modal="stats" title="Stats (C)">
         <span class="ico-art"><img class="px-hud-ico" data-hudico="stats" alt="Stats" /></span>
@@ -186,7 +194,55 @@
       </button>
     </nav>
 
-    <!-- RIGHT SIDE: GENUINE RENDERED MINIMAP + FARM METER + MINI QUEST TRACKER -->
+    <!-- MOBILE COMPACT TOP-RIGHT SHORTCUTS + MENU DRAWER TRIGGER (Zero Clutter!) -->
+    <div class="mobile-top-actions">
+      <button class="mob-pill-btn" data-modal="bag" title="Bag &amp; Gear">
+        <img class="px-hud-ico" data-hudico="bag" alt="Bag" />
+        <i id="mobBadgeBag" class="ico-badge green hidden"></i>
+      </button>
+      <button class="mob-pill-btn" data-modal="contracts" title="Quests">
+        <img class="px-hud-ico" data-hudico="contracts" alt="Quests" />
+        <i id="mobBadgeQuests" class="ico-badge hidden"></i>
+      </button>
+      <button id="btnMobileMenu" class="mob-pill-btn mob-menu-trigger" title="Open Valoria Menu">
+        <svg viewBox="0 0 24 24" width="20" height="20"><path d="M4 6h16M4 12h16M4 18h16" stroke="#fff3c4" stroke-width="2.4" stroke-linecap="round"/></svg>
+        <i id="mobBadgeMenu" class="ico-badge hidden"></i>
+      </button>
+    </div>
+
+    <!-- MOBILE ROYAL MENU DRAWER (Collapsible Glass Overlay) -->
+    <div id="mobileMenuDrawer" class="mobile-drawer hidden">
+      <div class="drawer-hdr">
+        <span class="drawer-title">✦ VALORIA MENU ✦</span>
+        <div class="drawer-quick-toggles">
+          <button id="mobToggleSound" class="drawer-mini-btn" title="Sound">🔊</button>
+          <button id="mobToggleZoom" class="drawer-mini-btn" title="Zoom">🔍</button>
+          <button id="mobTogglePet" class="drawer-mini-btn" title="Auto-Loot Pet">🐾</button>
+          <button id="mobToggleLang" class="drawer-mini-btn" title="Language">EN</button>
+          <button id="btnCloseDrawer" class="drawer-close-btn">✕</button>
+        </div>
+      </div>
+      <div class="drawer-grid">
+        <button class="drawer-tile" data-modal="stats"><img class="px-hud-ico" data-hudico="stats" alt="" /><span>Stats</span><i id="drBadgeStats" class="ico-badge hidden"></i></button>
+        <button class="drawer-tile" data-modal="skills"><img class="px-hud-ico" data-hudico="skills" alt="" /><span>Skills</span><i id="drBadgeSkills" class="ico-badge hidden"></i></button>
+        <button class="drawer-tile" data-modal="class"><img class="px-hud-ico" data-hudico="class" alt="" /><span>Class</span></button>
+        <button class="drawer-tile" data-modal="party"><img class="px-hud-ico" data-hudico="class" alt="" /><span>Party</span><i id="drBadgeParty" class="ico-badge green hidden"></i></button>
+        <button class="drawer-tile" data-modal="bot"><img class="px-hud-ico" data-hudico="bot" alt="" /><span>Auto-Bot</span><i id="drBadgeBot" class="ico-badge gold hidden">ON</i></button>
+        <button class="drawer-tile" data-modal="contracts"><img class="px-hud-ico" data-hudico="contracts" alt="" /><span>Quests</span><i id="drBadgeQuests" class="ico-badge hidden"></i></button>
+        <button class="drawer-tile" data-modal="bag"><img class="px-hud-ico" data-hudico="bag" alt="" /><span>Bag</span></button>
+        <button class="drawer-tile" data-modal="forge"><img class="px-hud-ico" data-hudico="forge" alt="" /><span>Forge</span></button>
+        <button class="drawer-tile" data-modal="shop"><img class="px-hud-ico" data-hudico="shop" alt="" /><span>Shop</span></button>
+        <button class="drawer-tile" data-modal="codex"><img class="px-hud-ico" data-hudico="codex" alt="" /><span>Bestiary</span></button>
+        <button class="drawer-tile" data-modal="map"><img class="px-hud-ico" data-hudico="saves" alt="" /><span>World Map</span></button>
+        <button class="drawer-tile" data-modal="saves"><img class="px-hud-ico" data-hudico="saves" alt="" /><span>Saves</span></button>
+      </div>
+      <div class="drawer-footer">
+        <span id="drawerInfoTxt">Guild Rank F · Bestiary 0/108</span>
+        <button id="mobQuickSaveBtn" class="btn btn-gold btn-sm">💾 Quick Save</button>
+      </div>
+    </div>
+
+    <!-- RIGHT SIDE: COMPACT MINIMAP + DESKTOP FARM METER & QUEST TRACKER -->
     <aside class="hud-right-stack">
       <div class="ro-minimap-frame">
         <div class="minimap-header">
@@ -210,7 +266,7 @@
         </div>
       </div>
 
-      <!-- COMPACT TRANSLUCENT FARM METER -->
+      <!-- COMPACT TRANSLUCENT FARM METER (Desktop) -->
       <div id="farmMeterCard" class="farm-meter-card">
         <div class="farm-hdr">
           <span class="farm-title">Farm Meter</span>
@@ -225,7 +281,7 @@
         </div>
       </div>
 
-      <!-- COMPACT QUEST TRACKER -->
+      <!-- COMPACT QUEST TRACKER (Desktop) -->
       <div id="miniQuestCard" class="mini-quest-card">
         <div class="mq-hdr">
           <span>Active Quest</span>
@@ -240,9 +296,9 @@
       <div class="joy-and-sit">
         <div id="virtualJoy" class="ro-joystick" aria-label="Movement Joystick">
           <svg class="joy-compass-svg" viewBox="0 0 120 120" width="116" height="116" aria-hidden="true">
-            <circle cx="60" cy="60" r="54" fill="rgba(11,22,48,0.42)" stroke="url(#gGold)" stroke-width="2.5"/>
-            <circle cx="60" cy="60" r="44" fill="none" stroke="rgba(236,191,94,0.42)" stroke-width="1.2" stroke-dasharray="4 4"/>
-            <path d="M60 7l6 13H54zM60 113l6-13H54zM7 60l13-6v12zM113 60l-13-6v12z" fill="url(#gGold)" opacity="0.92"/>
+            <circle cx="60" cy="60" r="54" fill="rgba(11,22,48,0.34)" stroke="url(#gGold)" stroke-width="2.4"/>
+            <circle cx="60" cy="60" r="44" fill="none" stroke="rgba(236,191,94,0.38)" stroke-width="1.2" stroke-dasharray="4 4"/>
+            <path d="M60 7l6 13H54zM60 113l6-13H54zM7 60l13-6v12zM113 60l-13-6v12z" fill="url(#gGold)" opacity="0.88"/>
           </svg>
           <span class="joy-dir j-n">W</span>
           <span class="joy-dir j-s">S</span>
@@ -250,7 +306,7 @@
           <span class="joy-dir j-e">D</span>
           <div id="joyKnob" class="joy-knob"></div>
         </div>
-        <button id="btnSitRest" class="sit-circle" title="Sit &amp; Recover HP/SP (R)">
+        <button id="btnSitRest" class="sit-circle desktop-only-btn" title="Sit &amp; Recover HP/SP (R)">
           <kbd>R</kbd>
           <svg viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="6" r="2.5" fill="currentColor"/><path d="M7 18c1-4 3-6 5-6s4 2 5 6M9 13l-3 2M15 13l3 2" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/></svg>
         </button>
@@ -258,15 +314,41 @@
       <div id="systemLogBox" class="system-log-box"></div>
     </div>
 
-    <!-- BOTTOM-RIGHT: MOBILE-FIRST SCULPTED GOLD MEDALLION ACTION CLUSTER -->
+    <!-- BOTTOM-CENTER MOBILE QUICK BAR (Auto-Bot + Potions + Sit + Fly Wing — Sleek 34px Bar!) -->
+    <div class="mobile-quick-bar">
+      <div class="mqb-auto-group">
+        <button id="mobAutoBtn" class="mqb-btn mqb-auto" title="Toggle Smart Auto-Bot">
+          <span class="mqb-dot"></span>
+          <span id="mobAutoLbl">AUTO</span>
+        </button>
+        <button id="mobBotGear" class="mqb-gear" title="Bot AI Settings">⚙</button>
+      </div>
+      <button id="mobPotHp" class="mqb-btn" title="HP Potion">
+        <img class="px-act-ico xs" data-actico="hp" alt="HP" />
+        <b id="mobHpCount">12</b>
+      </button>
+      <button id="mobPotMp" class="mqb-btn" title="SP Potion">
+        <img class="px-act-ico xs" data-actico="mp" alt="SP" />
+        <b id="mobMpCount">8</b>
+      </button>
+      <button id="mobFlyBtn" class="mqb-btn" title="Fly Wing Teleport">
+        <img class="px-act-ico xs" data-actico="fly" alt="Fly" />
+        <b id="mobFlyCount">10</b>
+      </button>
+      <button id="mobSitBtn" class="mqb-btn" title="Sit &amp; Rest">
+        <svg viewBox="0 0 24 24" width="15" height="15"><circle cx="12" cy="6" r="2.5" fill="currentColor"/><path d="M7 18c1-4 3-6 5-6s4 2 5 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/></svg>
+      </button>
+    </div>
+
+    <!-- BOTTOM-RIGHT: SCULPTED ACTION CLUSTER (Desktop Rows / Mobile Ergonomic Radial Arc!) -->
     <div class="hud-bottom-right">
       <!-- Row 1: Target + Skill Page (P1/P2) + Ultimate + AUTO-BOT -->
-      <div class="wheel-row">
-        <button id="btnTargetCycle" class="ro-btn sm" title="Cycle Monster Target (Tab)">
+      <div class="wheel-row wheel-row-top">
+        <button id="btnTargetCycle" class="ro-btn sm desktop-only-btn" title="Cycle Monster Target (Tab)">
           <kbd>Tab</kbd>
           <svg viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="12" r="7" fill="none" stroke="url(#gGold)" stroke-width="2"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4" stroke="url(#gGold)" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="2" fill="#7cd4ff"/></svg>
         </button>
-        <button id="btnTargetLock" class="ro-btn sm" title="Lock Nearest Monster (Ctrl)">
+        <button id="btnTargetLock" class="ro-btn sm desktop-only-btn" title="Lock Nearest Monster (Ctrl)">
           <kbd>Ctrl</kbd>
           <svg viewBox="0 0 24 24" width="20" height="20"><path d="M7 7h10v10H7z" fill="none" stroke="url(#gSilver)" stroke-width="1.8" stroke-dasharray="3 2"/><circle cx="12" cy="12" r="3.5" fill="#ff4d57"/></svg>
         </button>
@@ -279,30 +361,30 @@
           <img class="px-act-ico" data-actico="ult" alt="Ultimate" />
           <em id="ultPctTxt">35%</em>
         </button>
-        <button id="btnAutoToggle" class="ro-btn md auto-btn" title="Toggle Auto-Bot Farming (F)">
+        <button id="btnAutoToggle" class="ro-btn md auto-btn desktop-only-btn" title="Toggle Auto-Bot Farming (F)">
           <kbd>F</kbd>
           <img class="px-act-ico" data-actico="auto" alt="Auto" />
           <em id="autoStateTxt">OFF</em>
         </button>
       </div>
       <!-- Row 2: Pixel Potions + Fly/Butterfly Wings + DASH -->
-      <div class="wheel-row">
-        <button id="btnPotHp" class="ro-btn sm item-btn" title="HP Potion (5)">
+      <div class="wheel-row wheel-row-mid">
+        <button id="btnPotHp" class="ro-btn sm item-btn desktop-only-btn" title="HP Potion (5)">
           <kbd>5</kbd>
           <img class="px-act-ico sm" data-actico="hp" alt="HP" />
           <em id="qHpCount">12</em>
         </button>
-        <button id="btnPotMp" class="ro-btn sm item-btn" title="SP Potion (6)">
+        <button id="btnPotMp" class="ro-btn sm item-btn desktop-only-btn" title="SP Potion (6)">
           <kbd>6</kbd>
           <img class="px-act-ico sm" data-actico="mp" alt="SP" />
           <em id="qMpCount">8</em>
         </button>
-        <button id="btnFlyWing" class="ro-btn sm item-btn" title="Fly Wing — Random Teleport (7)">
+        <button id="btnFlyWing" class="ro-btn sm item-btn desktop-only-btn" title="Fly Wing — Random Teleport (7)">
           <kbd>7</kbd>
           <img class="px-act-ico sm" data-actico="fly" alt="Fly" />
           <em id="qFlyCount">10</em>
         </button>
-        <button id="btnBflyWing" class="ro-btn sm item-btn" title="Butterfly Wing — Return to Forum (8)">
+        <button id="btnBflyWing" class="ro-btn sm item-btn desktop-only-btn" title="Butterfly Wing — Return to Forum (8)">
           <kbd>8</kbd>
           <img class="px-act-ico sm" data-actico="bfly" alt="Town" />
           <em id="qBflyCount">5</em>
@@ -314,7 +396,7 @@
         </button>
       </div>
       <!-- Row 3: Active Class Skills (1-4 on P1 / P2) + Basic Attack (Space) -->
-      <div class="wheel-row">
+      <div class="wheel-row wheel-row-bot">
         <button class="ro-btn md skill-slot" data-slot="0" id="skSlot0"><kbd>1</kbd><img class="sk-px-img" alt="" /><span class="sk-lock">🔒</span><em class="sk-meta">SP 10</em></button>
         <button class="ro-btn md skill-slot" data-slot="1" id="skSlot1"><kbd>2</kbd><img class="sk-px-img" alt="" /><span class="sk-lock">🔒</span><em class="sk-meta">Lock</em></button>
         <button class="ro-btn md skill-slot" data-slot="2" id="skSlot2"><kbd>3</kbd><img class="sk-px-img" alt="" /><span class="sk-lock">🔒</span><em class="sk-meta">Lock</em></button>
@@ -327,7 +409,7 @@
       </div>
     </div>
 
-    <!-- BOTTOM STATUS BAR -->
+    <!-- BOTTOM STATUS BAR (Desktop only — hidden on mobile for max viewport!) -->
     <footer class="ro-status-bar">
       <span id="statusClock">01:15</span>
       <span class="sep">·</span>
@@ -374,6 +456,6 @@
   <!-- TOAST STACK -->
   <div id="toastStack" class="toast-stack"></div>
 
-  <script type="module" src="./js/main.js?v=4.03"></script>
+  <script type="module" src="./js/main.js?v=5.0"></script>
 </body>
 </html>

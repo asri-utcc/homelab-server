@@ -249,22 +249,17 @@ function bakeChunk(map, br, cx, cy) {
         }
       }
 
-      // Organic Water / Lava / Void (3) — smooth shoreline + foam + depth!
-      const inWater = t === 3 || (t !== 6 && t !== 8 && t !== 5 && isSoftType(grid, fx, fy, 3, seed + 55, 0.22));
-      if (inWater && t !== 6) {
-        const nearLand = !isSoftType(grid, fx - 0.28, fy, 3, seed + 55, 0.22)
-          || !isSoftType(grid, fx + 0.28, fy, 3, seed + 55, 0.22)
-          || !isSoftType(grid, fx, fy - 0.28, 3, seed + 55, 0.22)
-          || !isSoftType(grid, fx, fy + 0.28, 3, seed + 55, 0.22);
-        const rimBank = !isSoftType(grid, fx - 0.12, fy, 3, seed + 55, 0.22)
-          || !isSoftType(grid, fx + 0.12, fy, 3, seed + 55, 0.22)
-          || !isSoftType(grid, fx, fy - 0.12, 3, seed + 55, 0.22)
-          || !isSoftType(grid, fx, fy + 0.12, 3, seed + 55, 0.22);
+      // Organic Water / Lava / Void (3) — crisp shoreline stays strictly inside water tiles so hero never walks on water!
+      const waterCov = softCoverage(grid, fx, fy, 3, seed + 55, 0.22);
+      const inWater = t === 3 && waterCov >= 0.26;
+      if (inWater) {
+        const rimBank = waterCov < 0.42;
+        const nearLand = waterCov < 0.64;
         if (rimBank) {
           col = theme === 'volcano' ? R_SLATE[0] : theme === 'tundra' ? R_SNOW[2] : br.dirt[1];
         } else if (nearLand) {
           col = theme === 'volcano' ? R_FIRE[3] : br.water[3];
-          if (hFine > 0.84) col = br.waterHi;
+          if (hFine > 0.80) col = br.waterHi;
         } else {
           const wave = Math.sin(wx * 0.22 + nMacro * 6) * Math.cos(wy * 0.18 - nMid * 4);
           col = br.water[wave > 0.55 ? 3 : wave < -0.35 ? 1 : 2];

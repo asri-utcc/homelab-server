@@ -17,7 +17,8 @@ import {
   socketCard, unsocketCard,
   switchClass, respecHero, acceptContract, claimContract, claimStoryQuest,
   refreshContractBoard, getContractProgress, addItemToBag, removeStackItem,
-  toggleMercenary, saveToSlot, listAllSaves, loadFromSlot, deleteSlot, migrateState
+  toggleMercenary, autoAllocateRecommendedStats, autoAllocateRecommendedSkills,
+  saveToSlot, listAllSaves, loadFromSlot, deleteSlot, migrateState
 } from './engine/state.js';
 import { renderMonsterDataUrl, renderHeroPortraitUrl, getBakedMap } from './engine/sprites.js';
 import { itemIconUrl, skillIconUrl, actionIconUrl } from './engine/art-icons.js';
@@ -112,6 +113,7 @@ export class GameUI {
       case 'stats':     this.renderStatsModal(titleEl, bodyEl); break;
       case 'skills':    this.renderSkillsModal(titleEl, bodyEl, 'skills'); break;
       case 'class':     this.renderSkillsModal(titleEl, bodyEl, 'class'); break;
+      case 'party':     this.renderPartyModal(titleEl, bodyEl); break;
       case 'bag':       this.renderBagModal(titleEl, bodyEl); break;
       case 'bot':       this.renderBotModal(titleEl, bodyEl); break;
       case 'contracts': this.renderContractsModal(titleEl, bodyEl); break;
@@ -146,6 +148,7 @@ export class GameUI {
           </div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
+          ${h.statPoints > 0 ? `<button class="btn btn-emerald btn-sm" id="btnAutoStats">⚡ Auto-Allocate (+${h.statPoints})</button>` : ''}
           <button class="btn btn-gold btn-sm" id="btnAutoEquipFromStats">⚡ Auto-Equip Best</button>
           <button class="btn btn-cream btn-sm" id="btnOpenBagFromStats">Bag &amp; Cards</button>
         </div>
@@ -270,6 +273,15 @@ export class GameUI {
         }
       };
     });
+    bodyEl.querySelector('#btnAutoStats')?.addEventListener('click', () => {
+      const spent = autoAllocateRecommendedStats(st);
+      if (spent > 0) {
+        sfx.levelUp();
+        this.app.toast(`Auto-allocated ${spent} Stat Points for ${d.jobTitle}!`, 'ok');
+        this.app.syncHud();
+        this.renderCurrentModal();
+      }
+    });
     bodyEl.querySelector('#btnAutoEquipFromStats').onclick = () => {
       const ch = autoEquipBest(st);
       this.app.toast(ch > 0 ? `Auto-equipped ${ch} stronger items!` : 'Best available gear already equipped.', 'ok');
@@ -277,6 +289,91 @@ export class GameUI {
       this.renderCurrentModal();
     };
     bodyEl.querySelector('#btnOpenBagFromStats').onclick = () => this.open('bag');
+  }
+
+  // ==================== 1B. MERCENARY PARTY COMPANIONS MODAL ====================
+  renderPartyModal(titleEl, bodyEl) {
+    const st = this.app.state;
+    const stance = st.mercenaries?.stance || 'assist';
+    const activeCount = st.mercenaries?.active?.length || 0;
+
+    titleEl.textContent = `Mercenary Party Companions (${activeCount}/4 Active)`;
+    bodyEl.innerHTML = `
+      <div class="ro-banner">
+        <div>
+          <div style="font-size:15px;font-weight:900">Your Optional AI Battle Companions</div>
+          <div style="font-size:12px;color:#cfe0ff">Mercenaries (like <strong>Sir Roland</strong>) are AI party partners you can deploy or dismiss anytime. Want to adventure solo? Simply click <strong>Dismiss</strong>!</div>
+        </div>
+        ${activeCount > 0 ? `<button class="btn btn-crimson btn-sm" id="btnDismissAllMercs">Dismiss All</button>` : ''}
+      </div>
+
+      <div class="p-card">
+        <h3 class="card-h3">Companion Combat Stance</h3>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          ${[
+            ['assist',     '🛡️ Assist Hero',    'Attacks your target & defends you when hit (Recommended)'],
+            ['aggressive', '⚔️ Aggressive',     'Proactively engages nearby monsters automatically'],
+            ['follow',     '🤝 Follow Only',    'Stays peacefully in formation (Healers still heal you)']
+          ].map(([id, lbl, desc]) => `
+            <button class="btn btn-sm ${stance === id ? 'btn-gold' : 'btn-cream'}" data-stance="${id}" title="${desc}">${lbl}</button>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="two-col">
+        ${MERCENARIES.map((mc) => {
+          const hired = st.mercenaries.hired.includes(mc.id);
+          const active = st.mercenaries.active.includes(mc.id);
+          return `
+            <div class="item-card" style="${active ? 'border-color:#2e9e4b;background:linear-gradient(180deg,#f3fff6,#e3f7e8)' : ''}">
+              <div class="item-head">
+                <div style="display:flex;align-items:center;gap:10px">
+                  <img src="${renderHeroPortraitUrl(mc.classId, mc.palette, 52)}" class="merc-card-portrait" />
+                  <div>
+                    <div class="item-title">${mc.name} <span class="hotkey-inline">[${mc.hotkey}]</span></div>
+                    <div class="item-meta">${mc.role} · Req Lv.${mc.unlockLv} · ${active ? '<strong style="color:#15804b">ACTIVE</strong>' : hired ? 'In Reserve' : `${mc.hireCost} Silver`}</div>
+                  </div>
+                </div>
+              </div>
+              <div class="item-meta">${mc.desc}</div>
+              <div class="item-actions">
+                <button class="btn btn-sm ${active ? 'btn-crimson' : hired ? 'btn-emerald' : 'btn-gold'}" data-partymerc="${mc.id}">
+                  ${active ? '✕ Dismiss (Rest)' : hired ? '⚔ Deploy Partner' : `Recruit (${mc.hireCost} Silver)`}
+                </button>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+
+    bodyEl.querySelector('#btnDismissAllMercs')?.addEventListener('click', () => {
+      st.mercenaries.active = [];
+      this.app.world.syncMercenaries(false);
+      this.app.toast('All mercenaries dismissed — Solo Adventure mode!', 'info');
+      this.app.syncHud();
+      this.renderCurrentModal();
+    });
+    bodyEl.querySelectorAll('[data-stance]').forEach((btn) => {
+      btn.onclick = () => {
+        st.mercenaries.stance = btn.dataset.stance;
+        sfx.click();
+        this.app.toast(`Party stance set to ${btn.dataset.stance.toUpperCase()}`, 'ok');
+        this.renderCurrentModal();
+      };
+    });
+    bodyEl.querySelectorAll('[data-partymerc]').forEach((btn) => {
+      btn.onclick = () => {
+        const res = toggleMercenary(st, btn.dataset.partymerc);
+        this.app.toast(res.msg, res.ok ? 'ok' : 'err');
+        if (res.ok) {
+          sfx.heal();
+          this.app.world.syncMercenaries(false);
+          this.app.syncHud();
+          this.renderCurrentModal();
+        }
+      };
+    });
   }
 
   // ==================== 2. AUTO-BOT SETTINGS MODAL (O) ====================
@@ -288,12 +385,13 @@ export class GameUI {
     }
     const unlocked = this.app.world.getUnlockedActiveSkills(st);
 
-    titleEl.textContent = 'Auto-Bot Hunting & Farming Console';
+    titleEl.textContent = 'Smart Auto-Bot Tactical AI Console';
+    const liveStatus = this.app.world.botStatusText || (bot.enabled ? 'Hunting' : 'Standby');
     bodyEl.innerHTML = `
       <div class="ro-banner">
         <div>
-          <div style="font-size:16px;font-weight:900">Ragnarok Auto-Bot Status: <strong style="color:${bot.enabled ? '#85ff9f' : '#ff998a'}">${bot.enabled ? 'ACTIVE (FARMING)' : 'STANDBY (OFF)'}</strong></div>
-          <div style="font-size:12px;color:#cfe0ff">Press <strong>F</strong> anytime to toggle Auto-Bot. Farms live across all 7 hunting regions with Poring Pet Auto-Loot!</div>
+          <div style="font-size:15.5px;font-weight:900">Smart Auto-Bot: <strong style="color:${bot.enabled ? '#85ff9f' : '#ff998a'}">${bot.enabled ? `ACTIVE (${liveStatus})` : 'STANDBY (OFF)'}</strong></div>
+          <div style="font-size:12px;color:#cfe0ff">Obstacle-aware BFS pathfinding, automatic boss-ring dodging, ranged kiting, and smart AoE/buff rotation!</div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn ${bot.enabled ? 'btn-crimson' : 'btn-emerald'}" id="btnBotToggleBig">${bot.enabled ? '⏹ Stop Auto-Bot (F)' : '▶ Start Auto-Bot (F)'}</button>
@@ -301,24 +399,51 @@ export class GameUI {
         </div>
       </div>
 
+      <div class="p-card p-card-highlight">
+        <h3 class="card-h3">1-Tap Smart AI Presets</h3>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          ${[
+            ['quest',    '🎯 Quest Hunter',  'Focuses Story & Contract mobs, smart dodge & kiting'],
+            ['balanced', '⚔️ Balanced Farm', 'Fast grinding, avoids lethal MVPs, smart AoE skills'],
+            ['safe',     '🛡️ Safe Grind',    'High potion/sit thresholds, anchor leash, cautious'],
+            ['boss',     '👑 Boss Hunter',   'Seeks Elites, Mini-Bosses & MVPs with full burst + dodge']
+          ].map(([pid, plbl, pdesc]) => `
+            <button class="btn btn-sm ${(bot.preset || 'balanced') === pid ? 'btn-gold' : 'btn-navy'}" data-botpreset="${pid}" title="${pdesc}">${plbl}</button>
+          `).join('')}
+        </div>
+      </div>
+
       <div class="two-col">
         <div class="p-card">
-          <h3 class="card-h3">Targeting &amp; Hunting AI</h3>
+          <h3 class="card-h3">Tactical Combat &amp; Targeting AI</h3>
           <div style="display:flex;flex-direction:column;gap:4px">
             <div class="bot-toggle-row">
               <span>Target Priority Mode</span>
               <select id="selBotMode" class="ro-select">
-                <option value="nearest" ${bot.mode === 'nearest' ? 'selected' : ''}>Nearest Monster</option>
+                <option value="nearest" ${bot.mode === 'nearest' ? 'selected' : ''}>Nearest Reachable Monster</option>
                 <option value="quest" ${bot.mode === 'quest' ? 'selected' : ''}>Quest &amp; Contract Targets First</option>
                 <option value="leash" ${bot.mode === 'leash' ? 'selected' : ''}>Stay Near Farm Anchor</option>
+                <option value="boss" ${bot.mode === 'boss' ? 'selected' : ''}>Hunt Elites, Mini-Bosses &amp; MVPs</option>
               </select>
             </div>
+            <label class="bot-toggle-row">
+              <span>Smart Telegraph Dodge (Auto-Dash Danger)</span>
+              <input type="checkbox" id="chkAutoDodge" ${bot.autoDodge !== false ? 'checked' : ''} />
+            </label>
+            <label class="bot-toggle-row">
+              <span>Smart Ranged Kiting (Archer / Mage)</span>
+              <input type="checkbox" id="chkAutoKite" ${bot.autoKite !== false ? 'checked' : ''} />
+            </label>
+            <label class="bot-toggle-row">
+              <span>Smart Skill &amp; AoE Priority Rotation</span>
+              <input type="checkbox" id="chkSmartSkills" ${bot.smartSkills !== false ? 'checked' : ''} />
+            </label>
             <label class="bot-toggle-row">
               <span>Avoid MVP &amp; Mini-Bosses</span>
               <input type="checkbox" id="chkAvoidBoss" ${bot.avoidBosses ? 'checked' : ''} />
             </label>
             <label class="bot-toggle-row">
-              <span>Auto-Cast Ultimate (F1 at 100%)</span>
+              <span>Auto-Cast Ultimate (Smart Timing)</span>
               <input type="checkbox" id="chkUseUlt" ${bot.useUltimate ? 'checked' : ''} />
             </label>
             <label class="bot-toggle-row">
@@ -387,7 +512,18 @@ export class GameUI {
       this.app.world.enterZone('meadow');
       this.app.world.toggleAutoBot(true);
     });
+    bodyEl.querySelectorAll('[data-botpreset]').forEach((b) => {
+      b.onclick = () => {
+        this.app.world.applyBotPreset(b.dataset.botpreset);
+        sfx.click();
+        this.app.toast(`Applied AI Preset: ${b.dataset.botpreset.toUpperCase()}`, 'ok');
+        this.renderCurrentModal();
+      };
+    });
     bodyEl.querySelector('#selBotMode').onchange = (e) => { bot.mode = e.target.value; };
+    bodyEl.querySelector('#chkAutoDodge').onchange = (e) => { bot.autoDodge = e.target.checked; };
+    bodyEl.querySelector('#chkAutoKite').onchange = (e) => { bot.autoKite = e.target.checked; };
+    bodyEl.querySelector('#chkSmartSkills').onchange = (e) => { bot.smartSkills = e.target.checked; };
     bodyEl.querySelector('#chkAvoidBoss').onchange = (e) => { bot.avoidBosses = e.target.checked; };
     bodyEl.querySelector('#chkUseUlt').onchange = (e) => { bot.useUltimate = e.target.checked; };
     bodyEl.querySelector('#chkAutoPet').onchange = (e) => { bot.autoLootPet = e.target.checked; st.pet.enabled = e.target.checked; this.app.syncHud(); };
@@ -631,6 +767,7 @@ export class GameUI {
         </div>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
           <span class="pts-banner">Skill Points: ${h.skillPoints}</span>
+          ${h.skillPoints > 0 ? `<button class="btn btn-emerald btn-sm" id="btnAutoSkills">⚡ Auto-Learn (+${h.skillPoints})</button>` : ''}
           <button class="btn btn-cream btn-sm" id="btnRespecFree">Reset Build</button>
         </div>
       </div>
@@ -778,6 +915,17 @@ export class GameUI {
 
     bodyEl.querySelector('#tabModeSkills').onclick = () => { this.activeModal = 'skills'; this.renderCurrentModal(); };
     bodyEl.querySelector('#tabModeClass').onclick = () => { this.activeModal = 'class'; this.renderCurrentModal(); };
+    bodyEl.querySelector('#btnAutoSkills')?.addEventListener('click', () => {
+      const spent = autoAllocateRecommendedSkills(st);
+      if (spent > 0) {
+        sfx.levelUp();
+        this.app.toast(`Learned & upgraded ${spent} Skill Points!`, 'ok');
+        this.app.syncHud();
+        this.renderCurrentModal();
+      } else {
+        this.app.toast('No eligible skills to upgrade at your current level.', 'info');
+      }
+    });
     bodyEl.querySelector('#btnRespecFree').onclick = () => {
       respecHero(st);
       sfx.levelUp();

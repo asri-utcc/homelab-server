@@ -18,7 +18,7 @@ import { WorldEngine } from './engine/world.js';
 import { GameUI, renderClassPickerCards } from './ui.js';
 import { sfx } from './engine/audio.js';
 
-const ZOOM_STEPS = [1.0, 1.25, 0.85];
+const ZOOM_STEPS = [1.0, 1.2, 0.9];
 
 class ValoriaApp {
   constructor() {
@@ -35,6 +35,9 @@ class ValoriaApp {
     this.showFarm = true;
     this.zoomIdx = 0;
     this.atkHoldActive = false;
+    this.dpr = Math.min(2, window.devicePixelRatio || 1);
+    this.viewW = window.innerWidth;
+    this.viewH = window.innerHeight;
 
     // DOM diff caches to keep 60 FPS buttery smooth on mobile (zero innerHTML thrash)
     this._portraitKey = '';
@@ -156,11 +159,16 @@ class ValoriaApp {
   }
 
   resizeCanvas() {
-    const w = Math.max(320, window.innerWidth);
-    const h = Math.max(240, window.innerHeight);
-    if (this.canvas.width !== w || this.canvas.height !== h) {
-      this.canvas.width = w;
-      this.canvas.height = h;
+    this.dpr = Math.min(2, window.devicePixelRatio || 1);
+    const cssW = Math.max(320, window.innerWidth);
+    const cssH = Math.max(240, window.innerHeight);
+    this.viewW = cssW;
+    this.viewH = cssH;
+    const bw = Math.round(cssW * this.dpr);
+    const bh = Math.round(cssH * this.dpr);
+    if (this.canvas.width !== bw || this.canvas.height !== bh) {
+      this.canvas.width = bw;
+      this.canvas.height = bh;
     }
   }
 
@@ -332,9 +340,14 @@ class ValoriaApp {
     document.getElementById('txtMp').textContent = `${h.mp.toLocaleString()} / ${d.maxMp.toLocaleString()}`;
     document.getElementById('txtExp').textContent = `${expPct.toFixed(1)}%`;
     document.getElementById('txtJobLv').textContent = `Job Lv.${h.jobLv || 1}`;
+    const microExp = document.getElementById('barExpMicro');
+    if (microExp) microExp.style.width = `${expPct}%`;
 
-    // 2. Active Buffs + Class Trait Stacks + Equipment Set Indicator
-    let buffHtml = `<div class="buff-chip" title="Bonus EXP +${Math.round(d.expPct * 100)}% · Silver +${Math.round(d.goldPct * 100)}%">✨<em>EXP +${Math.round(d.expPct * 100)}%</em></div>`;
+    // 2. Active Buffs + Class Trait Stacks + Equipment Set Indicator (clean — no EXP +0% clutter!)
+    let buffHtml = '';
+    if (Math.round(d.expPct * 100) > 0) {
+      buffHtml += `<div class="buff-chip" title="Bonus EXP +${Math.round(d.expPct * 100)}% · Silver +${Math.round(d.goldPct * 100)}%">✨<em>EXP +${Math.round(d.expPct * 100)}%</em></div>`;
+    }
     if (cls.trait && this.world.classStacks > 0) {
       buffHtml += `<div class="buff-chip trait-chip" title="${cls.trait.name}: ${cls.trait.desc}">${cls.trait.icon}<em>${this.world.classStacks}/${cls.trait.maxStacks || 5}</em></div>`;
     }
@@ -354,7 +367,7 @@ class ValoriaApp {
       document.getElementById('buffRow').innerHTML = buffHtml;
     }
 
-    // 3. Target Monster HP Plate (with live crisp pixel-art monster portrait!)
+    // 3. Razor-Slim Top-Center Target Monster Pill (with Affix + Guard/Break Gauge!)
     const tgt = this.world.getSelectedTarget();
     const targetBar = document.getElementById('targetBar');
     if (tgt && tgt.alive) {
@@ -370,9 +383,35 @@ class ValoriaApp {
       const tierPrefix = m.tier === 'boss' ? '👑 ' : m.tier === 'miniboss' ? '⭐ ' : '';
       document.getElementById('targetName').textContent = `${tierPrefix}${pickName(m)}`;
       document.getElementById('targetLv').textContent = `Lv.${m.lv}`;
+      const affixEl = document.getElementById('targetAffix');
+      if (affixEl) {
+        if (tgt.affix) {
+          affixEl.classList.remove('hidden');
+          affixEl.textContent = `${tgt.affix.icon} ${pickName(tgt.affix)}`;
+          affixEl.style.color = tgt.affix.color;
+        } else if (tgt.breakTimer > 0) {
+          affixEl.classList.remove('hidden');
+          affixEl.textContent = '💥 BREAK';
+          affixEl.style.color = '#78e6ff';
+        } else {
+          affixEl.classList.add('hidden');
+        }
+      }
       const tp = Math.max(0, Math.min(100, (tgt.hp / Math.max(1, tgt.maxHp)) * 100));
       document.getElementById('targetHpFill').style.width = `${tp}%`;
       document.getElementById('targetHpTxt').textContent = `${tgt.hp.toLocaleString()} / ${tgt.maxHp.toLocaleString()} (${Math.round(tp)}%)`;
+      const guardRow = document.getElementById('targetGuardRow');
+      const guardFill = document.getElementById('targetGuardFill');
+      if (guardRow && guardFill) {
+        if (tgt.guardMax > 0) {
+          guardRow.classList.remove('hidden');
+          const gp = tgt.breakTimer > 0 ? (tgt.breakTimer / 3.6) * 100 : (tgt.guard / tgt.guardMax) * 100;
+          guardFill.style.width = `${Math.max(0, Math.min(100, gp))}%`;
+          guardFill.classList.toggle('broken', tgt.breakTimer > 0);
+        } else {
+          guardRow.classList.add('hidden');
+        }
+      }
     } else {
       targetBar.classList.add('hidden');
     }
@@ -410,8 +449,23 @@ class ValoriaApp {
     const hasClaimable = st.contracts.active.some((c) => getContractProgress(st, c).done);
     setBadge('badgeQuests', '!', hasClaimable);
     const cardCount = Object.entries(st.bag.stack || {}).reduce((acc, [id, q]) => acc + (ITEMS[id]?.type === 'card' ? q : 0), 0);
-    setBadge('badgeBag', `${Math.min(99, st.bag.equips.length + cardCount)}`, st.bag.equips.length + cardCount > 0);
+    const bagItems = Math.min(99, st.bag.equips.length + cardCount);
+    setBadge('badgeBag', `${bagItems}`, bagItems > 0);
     setBadge('badgeBot', 'ON', !!st.bot.enabled);
+
+    // Mobile compact badges & Royal Menu Drawer badges
+    setBadge('mobBadgeBag', `${bagItems}`, bagItems > 0);
+    setBadge('mobBadgeQuests', '!', hasClaimable);
+    const pendingPts = (h.statPoints > 0 ? 1 : 0) + (h.skillPoints > 0 ? 1 : 0);
+    setBadge('mobBadgeMenu', pendingPts > 0 ? '!' : '', pendingPts > 0);
+    setBadge('drBadgeStats', `+${h.statPoints}`, h.statPoints > 0);
+    setBadge('drBadgeSkills', `+${h.skillPoints}`, h.skillPoints > 0);
+    setBadge('drBadgeQuests', '!', hasClaimable);
+    setBadge('drBadgeBot', 'ON', !!st.bot.enabled);
+    const activeMercs = st.mercenaries?.active?.length || 0;
+    setBadge('drBadgeParty', `${activeMercs}`, activeMercs > 0);
+    const drInfo = document.getElementById('drawerInfoTxt');
+    if (drInfo) drInfo.textContent = `Guild Rank ${d.guildRank.rank} · Bestiary ${getCodexCount(st)}/${TOTAL_MONSTERS}`;
 
     // 6. Minimap Zone + Monster Count + Coords
     document.getElementById('hudZoneName').textContent = pickName(z);
@@ -511,10 +565,33 @@ class ValoriaApp {
 
     const hpCount = (st.bag.stack.hp_pot_s || 0) + (st.bag.stack.hp_pot_m || 0) + (st.bag.stack.hp_pot_l || 0) + (st.bag.stack.hp_pot_max || 0);
     const mpCount = (st.bag.stack.mp_pot_s || 0) + (st.bag.stack.mp_pot_m || 0) + (st.bag.stack.mp_pot_l || 0);
+    const flyCount = st.bag.stack.fly_wing || 0;
     document.getElementById('qHpCount').textContent = hpCount;
     document.getElementById('qMpCount').textContent = mpCount;
-    document.getElementById('qFlyCount').textContent = st.bag.stack.fly_wing || 0;
+    document.getElementById('qFlyCount').textContent = flyCount;
     document.getElementById('qBflyCount').textContent = st.bag.stack.return_scroll || 0;
+
+    // Mobile Bottom-Center Quick Bar sync
+    const mobAutoBtn = document.getElementById('mobAutoBtn');
+    const mobAutoLbl = document.getElementById('mobAutoLbl');
+    if (mobAutoBtn) mobAutoBtn.classList.toggle('on', !!st.bot.enabled);
+    if (mobAutoLbl) {
+      const shortSt = st.bot.enabled
+        ? (this.world.botStatusText === 'Dodging!' ? 'DODGE' : this.world.botStatusText === 'Kiting' ? 'KITE' : 'AUTO')
+        : 'AUTO';
+      mobAutoLbl.textContent = shortSt;
+    }
+    const mobHpEl = document.getElementById('mobHpCount');
+    const mobMpEl = document.getElementById('mobMpCount');
+    const mobFlyEl = document.getElementById('mobFlyCount');
+    if (mobHpEl) mobHpEl.textContent = hpCount;
+    if (mobMpEl) mobMpEl.textContent = mpCount;
+    if (mobFlyEl) mobFlyEl.textContent = flyCount;
+    document.getElementById('mobSitBtn')?.classList.toggle('active', this.world.sitting);
+    const mobLang = document.getElementById('mobToggleLang');
+    if (mobLang) mobLang.textContent = getLang().toUpperCase();
+    document.getElementById('mobToggleSound')?.classList.toggle('off', sfx.muted);
+    document.getElementById('mobTogglePet')?.classList.toggle('off', st.pet.enabled === false);
 
     // 11. Live System Combat & Loot Log (newest at bottom, zero top clipping!)
     const logBox = document.getElementById('systemLogBox');
@@ -562,7 +639,7 @@ class ValoriaApp {
       const st = createNewGameState(name, this.selectedClassId);
       this.startWithState(st);
       this.quickSave(true);
-      this.toast(`Welcome to Valoria Online v4.0, ${st.hero.name}!`, 'ok');
+      this.toast(`Welcome to Valoria Online v5.0, ${st.hero.name}!`, 'ok');
     };
     document.getElementById('btnTitleLoad').onclick = () => this.ui.open('saves');
     document.getElementById('btnTitleLang').onclick = () => {
@@ -571,10 +648,50 @@ class ValoriaApp {
       this.renderClassPicker();
     };
 
-    // Top-Right Ornate Floating Pixel-Art Menu
-    document.querySelectorAll('.top-ico-btn').forEach((btn) => {
-      btn.onclick = () => this.ui.open(btn.dataset.modal);
+    // Top-Right Ornate Floating Pixel-Art Menu + Mobile Shortcuts & Royal Drawer
+    const drawerEl = document.getElementById('mobileMenuDrawer');
+    const closeDrawer = () => drawerEl?.classList.add('hidden');
+    document.querySelectorAll('.top-ico-btn, .mob-pill-btn[data-modal], .drawer-tile[data-modal]').forEach((btn) => {
+      btn.onclick = () => { closeDrawer(); this.ui.open(btn.dataset.modal); };
     });
+    document.getElementById('btnMobileMenu')?.addEventListener('click', () => {
+      sfx.click();
+      drawerEl?.classList.toggle('hidden');
+    });
+    document.getElementById('btnCloseDrawer')?.addEventListener('click', closeDrawer);
+    document.getElementById('btnClearTarget')?.addEventListener('click', () => {
+      this.world.selectedTargetUid = null;
+      this.syncHud();
+    });
+    document.getElementById('mobQuickSaveBtn')?.addEventListener('click', () => { closeDrawer(); this.quickSave(false); });
+    document.getElementById('mobToggleSound')?.addEventListener('click', () => { sfx.toggleMute(); this.syncHud(); });
+    document.getElementById('mobToggleZoom')?.addEventListener('click', () => {
+      this.zoomIdx = (this.zoomIdx + 1) % ZOOM_STEPS.length;
+      this.world.zoom = ZOOM_STEPS[this.zoomIdx];
+      sfx.click();
+      this.toast(`Camera Zoom: ${this.world.zoom}x`, 'info');
+      this.syncHud();
+    });
+    document.getElementById('mobTogglePet')?.addEventListener('click', () => {
+      if (!this.state) return;
+      this.state.pet.enabled = !this.state.pet.enabled;
+      this.state.bot.autoLootPet = this.state.pet.enabled;
+      sfx.click();
+      this.toast(`Auto-Loot Pet ${this.state.pet.enabled ? 'ON' : 'OFF'}`, 'info');
+      this.syncHud();
+    });
+    document.getElementById('mobToggleLang')?.addEventListener('click', () => {
+      setLang(getLang() === 'en' ? 'th' : 'en');
+      this._lastTrackerHtml = '';
+      this.syncHud();
+    });
+    // Mobile Bottom-Center Quick Bar
+    document.getElementById('mobAutoBtn')?.addEventListener('click', () => { sfx.unlock(); this.world.toggleAutoBot(); });
+    document.getElementById('mobBotGear')?.addEventListener('click', () => { closeDrawer(); this.ui.open('bot'); });
+    document.getElementById('mobPotHp')?.addEventListener('click', () => { sfx.unlock(); this.quickUsePotion('hp'); });
+    document.getElementById('mobPotMp')?.addEventListener('click', () => { sfx.unlock(); this.quickUsePotion('mp'); });
+    document.getElementById('mobFlyBtn')?.addEventListener('click', () => { sfx.unlock(); this.world.useFlyWing(); });
+    document.getElementById('mobSitBtn')?.addEventListener('click', () => { sfx.unlock(); this.world.toggleSit(); });
     document.getElementById('btnOpenStatsPortrait').onclick = () => this.ui.open('stats');
     document.getElementById('btnOpenWorldMap').onclick = () => this.ui.open('map');
     document.getElementById('minimapCanvas').onclick = () => this.ui.open('map');
@@ -749,8 +866,8 @@ class ValoriaApp {
       if (this.atkHoldActive && !this.ui.activeModal) {
         this.world.performBasicAttack();
       }
-      this.world.update(dt, this.canvas.width, this.canvas.height, !!this.ui.activeModal);
-      this.world.render(this.ctx, this.canvas.width, this.canvas.height, now);
+      this.world.update(dt, this.viewW, this.viewH, !!this.ui.activeModal);
+      this.world.render(this.ctx, this.viewW, this.viewH, now, this.dpr);
       this.world.renderMinimap(this.miniCtx, this.miniCanvas.width, this.miniCanvas.height);
 
       // Refresh live HUD at ~6Hz

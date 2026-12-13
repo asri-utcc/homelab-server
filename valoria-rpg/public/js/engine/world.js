@@ -1,7 +1,7 @@
 // Valoria Online — 60 FPS Real-Time Ragnarok Action World, Live Overworld Combat, Auto-Bot, Mercenaries, Pet & Farm Meter
 
 import { MAPS, MAP_W, MAP_H, TILE_SIZE, ZONE_MAP, THEME_COLORS, isTileWalkable } from '../data/maps.js';
-import { MONSTERS, getMonstersByZone } from '../data/monsters.js';
+import { MONSTERS, ELITE_AFFIXES, getMonstersByZone } from '../data/monsters.js';
 import { CLASSES, MERCENARIES, ELEMENTS, getElementMultiplier } from '../data/classes.js';
 import { ITEMS, RARITIES } from '../data/items.js';
 import { STORY_QUESTS, CONTRACT_TEMPLATES } from '../data/quests.js';
@@ -66,6 +66,13 @@ export class WorldEngine {
     this.botLeash = null; // { x, y }
     this.botThinkTimer = 0;
     this.botPotCd = 0;
+    this.botPath = [];
+    this.botPathTargetUid = null;
+    this.botPathTimer = 0;
+    this.botStuckPos = null;
+    this.botStuckTime = 0;
+    this.botBlacklist = new Map();
+    this.botStatusText = '';
     this.farm = this.newFarmStats();
 
     this.interactHint = null;
@@ -133,6 +140,9 @@ export class WorldEngine {
     this.portalCooldown = 0.85;
     this.currentZoneId = map.id;
     this.botLeash = { x: sx, y: sy };
+    this.botPath = [];
+    this.botPathTargetUid = null;
+    this.botBlacklist.clear();
 
     this.pet.x = sx - 28;
     this.pet.y = sy + 14;
@@ -199,31 +209,41 @@ export class WorldEngine {
     const normals = pool.filter((m) => m.tier === 'normal');
     const elites  = pool.filter((m) => m.tier === 'elite');
 
-    const makeRoamer = (uid, m, ax, ay, stationary = false) => ({
-      uid,
-      monsterId: m.id,
-      tier: m.tier,
-      anchorX: ax, anchorY: ay,
-      x: ax, y: ay,
-      vx: 0, vy: 0,
-      knockVx: 0, knockVy: 0,
-      facing: 1,
-      hp: m.stats.hp,
-      maxHp: m.stats.hp,
-      aggroed: false,
-      aggroFlash: 0,
-      hurtFlash: 0,
-      atkAnim: 0,
-      enraged: false,
-      atkTimer: 0.6 + Math.random() * 0.8,
-      skillTimer: 3.5 + Math.random() * 2.5,
-      telegraph: null, // { x, y, radius, timer, maxTimer, skill }
-      statuses: {}, // { burn: { dur, dmg }, freeze: { dur }, ... }
-      aiTimer: 1 + Math.random() * 2,
-      respawnTimer: 0,
-      alive: true,
-      stationary
-    });
+    const makeRoamer = (uid, m, ax, ay, stationary = false) => {
+      const affix = m.tier === 'elite'
+        ? ELITE_AFFIXES[Math.floor(Math.random() * ELITE_AFFIXES.length)]
+        : null;
+      const maxHp = Math.round(m.stats.hp * (affix?.hpMult || 1.0));
+      return {
+        uid,
+        monsterId: m.id,
+        tier: m.tier,
+        affix,
+        anchorX: ax, anchorY: ay,
+        x: ax, y: ay,
+        vx: 0, vy: 0,
+        knockVx: 0, knockVy: 0,
+        facing: 1,
+        hp: maxHp,
+        maxHp,
+        guard: m.guardMax || 0,
+        guardMax: m.guardMax || 0,
+        breakTimer: 0,
+        aggroed: false,
+        aggroFlash: 0,
+        hurtFlash: 0,
+        atkAnim: 0,
+        enraged: false,
+        atkTimer: 0.6 + Math.random() * 0.8,
+        skillTimer: 3.2 + Math.random() * 2.4,
+        telegraph: null, // { shape: 'circle'|'line', x, y, x2, y2, radius, width, timer, maxTimer, skill }
+        statuses: {}, // { burn: { dur, dmg }, freeze: { dur }, ... }
+        aiTimer: 1 + Math.random() * 2,
+        respawnTimer: 0,
+        alive: true,
+        stationary
+      };
+    };
 
     const findWalkableNear = (tx, ty) => {
       if (tx >= 1 && ty >= 1 && tx < MAP_W - 1 && ty < MAP_H - 1 && isTileWalkable(map.grid[ty][tx])) {
@@ -320,9 +340,10 @@ export class WorldEngine {
     this.cb.onHudSync?.();
   }
 
-  lockNearestTarget(preferQuest = false, avoidBosses = false, maxDist = 560) {
+  lockNearestTarget(preferQuest = false, avoidBosses = false, maxDist = 560, preferBoss = false) {
     const state = this.cb.getState();
     if (!state) return null;
+    const now = Date.now();
     const storyQ = STORY_QUESTS[state.story.chapterIndex];
     const wantedIds = new Set();
     if (preferQuest) {
@@ -339,16 +360,104 @@ export class WorldEngine {
     let bestScore = Infinity;
     for (const r of this.roamers) {
       if (!r.alive) continue;
+      if ((this.botBlacklist.get(r.uid) || 0) > now) continue;
       if (avoidBosses && (r.tier === 'boss' || r.tier === 'miniboss')) continue;
       const dist = Math.hypot(r.x - state.world.x, r.y - state.world.y);
       if (dist > maxDist) continue;
       let score = dist;
-      if (r.aggroed) score -= 95;
-      if (preferQuest && wantedIds.has(r.monsterId)) score -= 240;
+      if (r.aggroed) score -= 115;
+      if (preferQuest && wantedIds.has(r.monsterId)) score -= 280;
+      if (preferBoss && (r.tier === 'boss' || r.tier === 'miniboss' || r.tier === 'elite')) score -= 320;
       if (score < bestScore) { bestScore = score; best = r; }
     }
     if (best) this.selectedTargetUid = best.uid;
     return best;
+  }
+
+  // Lightweight grid BFS pathfinder (routes cleanly around rivers, cliffs, walls & structures!)
+  findTilePath(map, startPxX, startPxY, goalPxX, goalPxY, maxVisited = 460) {
+    const sx = Math.floor(startPxX / TILE_SIZE);
+    const sy = Math.floor(startPxY / TILE_SIZE);
+    const gx = Math.floor(goalPxX / TILE_SIZE);
+    const gy = Math.floor(goalPxY / TILE_SIZE);
+    if (sx === gx && sy === gy) return [];
+    if (gx < 0 || gy < 0 || gx >= MAP_W || gy >= MAP_H) return null;
+
+    // Fast straight-line check first (avoids BFS when line of sight is completely clear!)
+    const steps = Math.ceil(Math.hypot(goalPxX - startPxX, goalPxY - startPxY) / 22);
+    let clear = true;
+    for (let i = 1; i < steps; i++) {
+      const t = i / steps;
+      if (!this.canWalkAt(map, startPxX + (goalPxX - startPxX) * t, startPxY + (goalPxY - startPxY) * t)) {
+        clear = false; break;
+      }
+    }
+    if (clear) return [{ x: goalPxX, y: goalPxY }];
+
+    const startKey = sy * MAP_W + sx;
+    const goalKey = gy * MAP_W + gx;
+    const queue = [startKey];
+    const cameFrom = new Map([[startKey, -1]]);
+    const dirs = [[1,0],[-1,0],[0,1],[0,-1]];
+    let visited = 0;
+    let found = false;
+    let closestKey = startKey;
+    let closestDist = Math.hypot(gx - sx, gy - sy);
+
+    let head = 0;
+    while (head < queue.length && visited < maxVisited) {
+      const cur = queue[head++];
+      visited++;
+      if (cur === goalKey) { found = true; break; }
+      const cx = cur % MAP_W;
+      const cy = (cur - cx) / MAP_W;
+      for (const [dx, dy] of dirs) {
+        const nx = cx + dx, ny = cy + dy;
+        if (nx < 1 || ny < 1 || nx >= MAP_W - 1 || ny >= MAP_H - 1) continue;
+        const nk = ny * MAP_W + nx;
+        if (cameFrom.has(nk)) continue;
+        if (!isTileWalkable(map.grid[ny][nx])) continue;
+        cameFrom.set(nk, cur);
+        queue.push(nk);
+        const d = Math.hypot(gx - nx, gy - ny);
+        if (d < closestDist) { closestDist = d; closestKey = nk; }
+      }
+    }
+
+    const endKey = found ? goalKey : (closestDist < Math.hypot(gx - sx, gy - sy) - 1.5 ? closestKey : -1);
+    if (endKey < 0) return null;
+
+    const raw = [];
+    let k = endKey;
+    while (k !== -1 && k !== startKey) {
+      const rx = k % MAP_W;
+      const ry = (k - rx) / MAP_W;
+      raw.push({ x: rx * TILE_SIZE + TILE_SIZE / 2, y: ry * TILE_SIZE + TILE_SIZE / 2 });
+      k = cameFrom.get(k);
+    }
+    raw.reverse();
+    return raw;
+  }
+
+  applyBotPreset(presetId) {
+    const state = this.cb.getState();
+    if (!state) return;
+    const b = state.bot;
+    b.preset = presetId;
+    if (presetId === 'quest') {
+      b.mode = 'quest'; b.avoidBosses = false; b.autoDodge = true; b.autoKite = true; b.smartSkills = true;
+      b.autoHpPct = 55; b.autoMpPct = 35; b.autoSitPct = 40; b.autoFlyWingPct = 16;
+    } else if (presetId === 'safe') {
+      b.mode = 'leash'; b.avoidBosses = true; b.autoDodge = true; b.autoKite = true; b.smartSkills = true;
+      b.autoHpPct = 70; b.autoMpPct = 45; b.autoSitPct = 55; b.autoFlyWingPct = 26;
+    } else if (presetId === 'boss') {
+      b.mode = 'boss'; b.avoidBosses = false; b.autoDodge = true; b.autoKite = true; b.smartSkills = true;
+      b.autoHpPct = 65; b.autoMpPct = 40; b.autoSitPct = 35; b.autoFlyWingPct = 12;
+    } else {
+      b.preset = 'balanced'; b.mode = 'nearest'; b.avoidBosses = true; b.autoDodge = true; b.autoKite = true; b.smartSkills = true;
+      b.autoHpPct = 55; b.autoMpPct = 35; b.autoSitPct = 42; b.autoFlyWingPct = 18;
+    }
+    this.cb.onHudSync?.();
   }
 
   toggleSit() {
@@ -481,12 +590,14 @@ export class WorldEngine {
 
     if (cls.isRanged) {
       sfx.arrow();
-      const projCol = cls.id === 'mage' ? '#63d8ff' : cls.id === 'cleric' ? '#fff08a' : '#e6d7a8';
+      const projCol = cls.id === 'mage' ? '#63d8ff' : cls.id === 'cleric' ? '#fff08a' : '#f2df9e';
+      const projStyle = cls.id === 'ranger' ? 'arrow' : cls.id === 'cleric' ? 'holy' : 'bolt';
       this.projectiles.push({
         fromHero: true,
-        x: state.world.x, y: state.world.y - 8,
+        style: projStyle,
+        x: state.world.x, y: state.world.y - 10,
         targetUid: target.uid,
-        speed: 440,
+        speed: cls.id === 'ranger' ? 520 : 460,
         color: projCol,
         element: cls.id === 'cleric' ? 'holy' : cls.id === 'mage' ? 'lightning' : 'physical',
         stat: cls.id === 'mage' || cls.id === 'cleric' ? 'matk' : 'atk',
@@ -735,35 +846,63 @@ export class WorldEngine {
     if (this.buffs.atkUp > 0) baseOff *= 1.28;
     if (isMerc) baseOff *= (opts.mercMult || 0.55);
 
-    const rawDef = opts.stat === 'matk' ? m.stats.mdef : m.stats.def;
+    const rawDef = (opts.stat === 'matk' ? m.stats.mdef : m.stats.def) * (roamer.affix?.defMult || 1.0);
     const defEff = rawDef * (roamer.statuses.defDown ? 0.70 : 1.0) * (1 - (opts.ignoreDef || 0));
     const elemMult = getElementMultiplier(opts.element || 'physical', m.weak, m.resist);
+    const breakMult = roamer.breakTimer > 0 ? 1.35 : 1.0;
     const critChance = Math.min(95, derived.crit + (opts.bonusCrit || 0) + (this.buffs.haste > 0 ? 12 : 0));
 
     let totalDmg = 0;
     for (let i = 0; i < hits; i++) {
-      let dmg = Math.max(1, (baseOff * (opts.power || 1.0) * lvScale) - defEff * 0.42);
+      let dmg = Math.max(1, (baseOff * (opts.power || 1.0) * lvScale) - defEff * 0.48);
       if (opts.executeBonus && roamer.hp / roamer.maxHp < 0.5) dmg *= (1 + opts.executeBonus);
-      dmg *= elemMult * (0.93 + Math.random() * 0.14);
+      dmg *= elemMult * breakMult * (0.93 + Math.random() * 0.14);
       const isCrit = Math.random() * 100 < critChance;
       if (isCrit) dmg *= 1.72;
       dmg = Math.max(1, Math.round(dmg));
       totalDmg += dmg;
 
       // Cascading fiery RO/Lumivara stacking damage numbers!
-      const color = isCrit ? '#ff4a2e' : elemMult > 1.1 ? '#ffd84d' : isMerc ? '#9ad8ff' : '#ffffff';
-      const label = isCrit ? `${formatNum(dmg)}` : formatNum(dmg);
-      this.addFloatingText(roamer.x, roamer.y - 26 - i * 18, label, color, isCrit ? 21 : 14, isCrit);
+      const color = isCrit ? '#ff4a2e' : elemMult > 1.1 ? '#ffd84d' : elemMult < 0.9 ? '#94a3b8' : isMerc ? '#9ad8ff' : '#ffffff';
+      const suffix = elemMult > 1.1 && i === 0 ? '!' : '';
+      const label = `${formatNum(dmg)}${suffix}`;
+      this.addFloatingText(roamer.x, roamer.y - 26 - i * 18, label, color, isCrit ? 20 : 14, isCrit);
       if (isCrit && i === 0) sfx.crit();
       else if (i === 0) sfx.hit();
     }
     if (!isMerc && !opts.noStack) this.gainClassStack(state, roamer);
+
+    // Guard / Stagger Break Gauge on Elites, Mini-Bosses & MVP Bosses!
+    if (roamer.guardMax > 0 && roamer.breakTimer <= 0 && !isMerc) {
+      const chip = elemMult > 1.1 ? 2.0 : (opts.power || 1) >= 1.3 ? 1.0 : 0.45;
+      roamer.guard = Math.max(0, roamer.guard - chip);
+      if (roamer.guard <= 0) {
+        roamer.breakTimer = 3.6;
+        roamer.telegraph = null; // Interrupts boss/elite cast!
+        this.screenShake = Math.max(this.screenShake, 0.18);
+        sfx.crit();
+        this.vfx.push({ kind: 'ring', x: roamer.x, y: roamer.y, radius: 74, color: '#ffe566', life: 0.48, maxLife: 0.48 });
+        this.addFloatingText(roamer.x, roamer.y - 54, '💥 GUARD BREAK! +35% DMG', '#ffe866', 14, true);
+      }
+    }
 
     roamer.hp = Math.max(0, roamer.hp - totalDmg);
     roamer.hurtFlash = 0.16;
     if (!roamer.aggroed) {
       roamer.aggroed = true;
       roamer.aggroFlash = 1.6;
+      // Social Pack-Assist: alert 1 nearby pack buddy (never whole map) for dynamic fights!
+      if (m.packLink && roamer.tier === 'normal') {
+        let linked = 0;
+        for (const other of this.roamers) {
+          if (other === roamer || !other.alive || other.aggroed || other.tier !== 'normal') continue;
+          if (Math.hypot(other.x - roamer.x, other.y - roamer.y) < 118) {
+            other.aggroed = true;
+            other.aggroFlash = 1.4;
+            if (++linked >= 1) break;
+          }
+        }
+      }
     }
 
     // Small knockback away from hero
@@ -1238,92 +1377,268 @@ export class WorldEngine {
     const bot = state.bot;
     const hpPct = (state.hero.hp / Math.max(1, derived.maxHp)) * 100;
     const mpPct = (state.hero.mp / Math.max(1, derived.maxMp)) * 100;
+    const px = state.world.x;
+    const py = state.world.y;
 
     // 1. Emergency Fly Wing escape if HP critical
     if (hpPct < (bot.autoFlyWingPct || 16) && map.id !== 'town' && (state.bag.stack.fly_wing || 0) > 0 && this.botPotCd <= 0) {
       this.botPotCd = 2.0;
+      this.botStatusText = 'Escape!';
       this.useFlyWing();
       return null;
     }
 
-    // 2. Auto Potions
+    // 2. Smart Tiered Auto Potions (biggest pot in emergency <28%, smallest adequate pot otherwise!)
     if (this.botPotCd <= 0) {
       if (hpPct < (bot.autoHpPct || 55)) {
-        const hpId = ['hp_pot_s', 'hp_pot_m', 'hp_pot_l', 'hp_pot_max'].find((id) => (state.bag.stack[id] || 0) > 0);
+        const hpOrder = hpPct < 28
+          ? ['hp_pot_max', 'hp_pot_l', 'hp_pot_m', 'hp_pot_s']
+          : ['hp_pot_s', 'hp_pot_m', 'hp_pot_l', 'hp_pot_max'];
+        const hpId = hpOrder.find((id) => (state.bag.stack[id] || 0) > 0);
         if (hpId) {
-          this.botPotCd = 1.0;
+          this.botPotCd = 0.9;
           this.cb.onUseConsumable?.(hpId, true);
         }
       } else if (mpPct < (bot.autoMpPct || 35)) {
         const mpId = ['mp_pot_s', 'mp_pot_m', 'mp_pot_l'].find((id) => (state.bag.stack[id] || 0) > 0);
         if (mpId) {
-          this.botPotCd = 1.0;
+          this.botPotCd = 0.9;
           this.cb.onUseConsumable?.(mpId, true);
         }
       }
     }
 
-    if (map.id === 'town') return null;
+    if (map.id === 'town') {
+      this.botStatusText = 'Standby (Town)';
+      return null;
+    }
 
-    // 3. Auto Sit to rest if no monster aggroed and HP/SP below sit threshold
+    // 3. Smart Auto-Dodge: Dash or Sidestep OUT of red telegraphs & poison hazards!
+    if (bot.autoDodge !== false) {
+      let dangerX = null, dangerY = null, dangerR = 0;
+      for (const r of this.roamers) {
+        if (!r.alive || !r.telegraph) continue;
+        const tg = r.telegraph;
+        if (tg.shape === 'line') {
+          const distLine = this.pointToSegDist(px, py, tg.x, tg.y, tg.x2, tg.y2);
+          if (distLine <= (tg.width || 36) + 12) {
+            // Perpendicular evade vector!
+            const ldx = tg.x2 - tg.x, ldy = tg.y2 - tg.y;
+            const len = Math.hypot(ldx, ldy) || 1;
+            const perpX = -ldy / len, perpY = ldx / len;
+            const candA = { x: px + perpX * 64, y: py + perpY * 64 };
+            const sign = this.canWalkAt(map, candA.x, candA.y) ? 1 : -1;
+            if (this.dashCd <= 0 && tg.timer < 0.72) {
+              this.dashVec = { x: perpX * sign, y: perpY * sign };
+              this.dashTimer = 0.22; this.dashCd = 2.0;
+              sfx.dash();
+              this.addFloatingText(px, py - 30, 'SMART DODGE!', '#7ae6ff', 12);
+              return null;
+            }
+            this.botStatusText = 'Dodging!';
+            return { dx: perpX * sign, dy: perpY * sign };
+          }
+        } else if (Math.hypot(px - tg.x, py - tg.y) <= tg.radius + 10) {
+          dangerX = tg.x; dangerY = tg.y; dangerR = tg.radius;
+          if (this.dashCd <= 0 && tg.timer < 0.68) {
+            const ang = Math.atan2(py - tg.y, px - tg.x);
+            const evX = Math.cos(ang), evY = Math.sin(ang);
+            if (this.canWalkAt(map, px + evX * 48, py + evY * 48)) {
+              this.dashVec = { x: evX, y: evY };
+              this.dashTimer = 0.22; this.dashCd = 2.0;
+              sfx.dash();
+              this.addFloatingText(px, py - 30, 'SMART DODGE!', '#7ae6ff', 12);
+              return null;
+            }
+          }
+          break;
+        }
+      }
+      if (dangerX === null) {
+        for (const hz of this.hazards) {
+          if (Math.hypot(px - hz.x, py - hz.y) <= hz.radius + 8) {
+            dangerX = hz.x; dangerY = hz.y; dangerR = hz.radius; break;
+          }
+        }
+      }
+      if (dangerX !== null) {
+        this.botStatusText = 'Dodging!';
+        const baseAng = Math.atan2(py - dangerY, px - dangerX);
+        for (const off of [0, 0.65, -0.65, 1.3, -1.3, Math.PI]) {
+          const ex = Math.cos(baseAng + off), ey = Math.sin(baseAng + off);
+          if (this.canWalkAt(map, px + ex * 28, py + ey * 28)) {
+            return { dx: ex, dy: ey };
+          }
+        }
+      }
+    }
+
+    // 4. Auto Sit to rest if no monster aggroed and HP/SP below sit threshold
     const anyAggro = this.roamers.some((r) => r.alive && r.aggroed);
     if (!anyAggro && (hpPct < (bot.autoSitPct || 42) || mpPct < 25)) {
       this.sitting = true;
+      this.botStatusText = 'Resting';
       return null;
     }
     if (this.sitting && hpPct >= 88 && mpPct >= 75) {
       this.sitting = false;
     }
-    if (this.sitting) return null;
+    if (this.sitting) { this.botStatusText = 'Resting'; return null; }
 
-    // 4. Target Selection
+    // 5. Smart Target Selection (respects Quest / Boss / Leash / Blacklist)
     let target = this.getSelectedTarget();
-    if (!target || (bot.avoidBosses && (target.tier === 'boss' || target.tier === 'miniboss'))) {
-      const leashMax = bot.mode === 'leash' ? (bot.leashRadius || 360) : 900;
-      target = this.lockNearestTarget(bot.mode === 'quest', bot.avoidBosses, leashMax);
+    if (!target
+      || (bot.avoidBosses && (target.tier === 'boss' || target.tier === 'miniboss'))
+      || (this.botBlacklist.get(target.uid) || 0) > Date.now()) {
+      const leashMax = bot.mode === 'leash' ? (bot.leashRadius || 360) : 1100;
+      target = this.lockNearestTarget(bot.mode === 'quest', bot.avoidBosses, leashMax, bot.mode === 'boss');
     }
     if (!target) {
-      // Return softly toward leash anchor while waiting for respawns
+      this.botStatusText = 'Patrolling';
       if (this.botLeash) {
-        const lx = this.botLeash.x - state.world.x;
-        const ly = this.botLeash.y - state.world.y;
-        const ld = Math.hypot(lx, ly);
-        if (ld > 40) return { dx: lx / ld, dy: ly / ld };
+        const ld = Math.hypot(this.botLeash.x - px, this.botLeash.y - py);
+        if (ld > 46) return this.steerAlongPath(dt, map, px, py, this.botLeash.x, this.botLeash.y, '_leash');
       }
       return null;
     }
 
     const cls = CLASSES[state.hero.classId] || CLASSES.swordsman;
-    const dist = Math.hypot(target.x - state.world.x, target.y - state.world.y);
+    const dist = Math.hypot(target.x - px, target.y - py);
     const desiredRange = (cls.attackRange || 64) - 6;
 
-    // 5. Try Ultimate & Active Skills when within range
-    if (bot.useUltimate && (state.hero.ult || 0) >= 100 && dist <= 200) {
-      this.castUltimate();
-      return null;
-    }
+    // Count nearby monsters clustered around target for smart AoE & Ultimate decisions
+    const clusterCount = this.roamers.reduce((acc, r) => (
+      r.alive && Math.hypot(r.x - target.x, r.y - target.y) <= 135 ? acc + 1 : acc
+    ), 0);
 
-    const unlocked = this.getUnlockedActiveSkills(state);
-    for (let i = 0; i < Math.min(7, unlocked.length); i++) {
-      if (bot.useSkills?.[i] === false) continue;
-      const sk = unlocked[i];
-      if ((this.skillCds[sk.id] || 0) > 0 || state.hero.mp < sk.mp) continue;
-      if (sk.target === 'self') {
-        if (sk.healPct && hpPct < 72) { this.castSkill(sk); return null; }
-        if (sk.shieldPct && this.shieldHp <= 0) { this.castSkill(sk); return null; }
-        if (sk.status && !this.buffs[sk.status.id]) { this.castSkill(sk); return null; }
-      } else if (dist <= (sk.range || 120) + 12) {
-        this.castSkill(sk);
+    // 6. Smart Ultimate: fire on Elites/Mini-Bosses/Bosses, packs (2+), or healthy mobs (>40% HP)!
+    if (bot.useUltimate && (state.hero.ult || 0) >= 100 && dist <= 220) {
+      const worthUlt = !bot.smartSkills
+        || target.tier !== 'normal'
+        || clusterCount >= 2
+        || (target.hp / Math.max(1, target.maxHp)) > 0.45;
+      if (worthUlt) {
+        this.botStatusText = 'Ultimate!';
+        this.castUltimate();
         return null;
       }
     }
 
-    // 6. Basic attack if in range, else move toward target!
+    // 7. Smart Skill Rotation (Self-Buffs/Heals -> AoE on Packs -> Single-Target Nukes)
+    const unlocked = this.getUnlockedActiveSkills(state);
+    const readySkills = [];
+    for (let i = 0; i < Math.min(7, unlocked.length); i++) {
+      if (bot.useSkills?.[i] === false) continue;
+      const sk = unlocked[i];
+      if ((this.skillCds[sk.id] || 0) > 0 || state.hero.mp < sk.mp) continue;
+      readySkills.push(sk);
+    }
+
+    // Self heals / shields / buffs first
+    for (const sk of readySkills) {
+      if (sk.target !== 'self') continue;
+      if (sk.healPct && hpPct < 68) { this.castSkill(sk); return null; }
+      if (sk.shieldPct && this.shieldHp <= 0 && dist < 240) { this.castSkill(sk); return null; }
+      if (sk.status && !this.buffs[sk.status.id] && dist < 260) { this.castSkill(sk); return null; }
+    }
+
+    // Offensive skills sorted by situational priority
+    const offSkills = readySkills.filter((sk) => sk.target !== 'self' && dist <= (sk.range || 120) + 14);
+    if (offSkills.length > 0) {
+      if (bot.smartSkills !== false) {
+        offSkills.sort((a, b) => {
+          const score = (s) => {
+            let sc = (s.power || 1) * (s.hits || 1);
+            if (s.target === 'all' && clusterCount >= 2) sc += 2.5;
+            if (s.target === 'single' && clusterCount === 1) sc += 0.8;
+            if (s.executeBonus && target.hp / target.maxHp < 0.5) sc += 2.0;
+            if (s.status?.id === 'defDown' && !target.statuses.defDown && target.tier !== 'normal') sc += 2.2;
+            return sc;
+          };
+          return score(b) - score(a);
+        });
+      }
+      this.botStatusText = `Casting ${offSkills[0].name}`;
+      this.castSkill(offSkills[0]);
+      return null;
+    }
+
+    // 8. Ranged Kiting: if Archer/Mage and melee enemy gets too close (< 96px), step back while shooting!
+    if (bot.autoKite !== false && cls.isRanged && dist < 96 && target.aggroed && this.basicCd > 0.08) {
+      const ang = Math.atan2(py - target.y, px - target.x);
+      for (const off of [0, 0.55, -0.55, 1.1, -1.1]) {
+        const kx = Math.cos(ang + off), ky = Math.sin(ang + off);
+        if (this.canWalkAt(map, px + kx * 26, py + ky * 26)) {
+          this.botStatusText = 'Kiting';
+          return { dx: kx, dy: ky };
+        }
+      }
+    }
+
+    // 9. Basic attack if in range, else navigate cleanly via obstacle-aware BFS path!
     if (dist <= desiredRange + (target.tier === 'boss' ? 24 : 10)) {
+      this.botStatusText = 'Fighting';
+      this.botStuckTime = 0;
       this.performBasicAttack(target);
       return null;
     }
-    return { dx: (target.x - state.world.x) / dist, dy: (target.y - state.world.y) / dist };
+
+    this.botStatusText = 'Hunting';
+    return this.steerAlongPath(dt, map, px, py, target.x, target.y, target.uid);
+  }
+
+  steerAlongPath(dt, map, px, py, tx, ty, targetUid) {
+    // Stuck detector: if barely moved in 1.25s while chasing, blacklist target for 6s & pick another!
+    if (!this.botStuckPos) {
+      this.botStuckPos = { x: px, y: py };
+      this.botStuckTime = 0;
+    } else {
+      this.botStuckTime += dt;
+      if (this.botStuckTime >= 1.25) {
+        const moved = Math.hypot(px - this.botStuckPos.x, py - this.botStuckPos.y);
+        this.botStuckPos = { x: px, y: py };
+        this.botStuckTime = 0;
+        if (moved < 16 && targetUid !== '_leash') {
+          this.botBlacklist.set(targetUid, Date.now() + 6500);
+          this.selectedTargetUid = null;
+          this.botPath = [];
+          return null;
+        }
+      }
+    }
+
+    this.botPathTimer -= dt;
+    if (this.botPathTargetUid !== targetUid || this.botPathTimer <= 0 || this.botPath.length === 0) {
+      this.botPathTargetUid = targetUid;
+      this.botPathTimer = 0.55;
+      const found = this.findTilePath(map, px, py, tx, ty);
+      if (!found) {
+        if (targetUid !== '_leash') {
+          this.botBlacklist.set(targetUid, Date.now() + 7000);
+          this.selectedTargetUid = null;
+        }
+        this.botPath = [];
+        return null;
+      }
+      this.botPath = found;
+    }
+
+    while (this.botPath.length > 0 && Math.hypot(this.botPath[0].x - px, this.botPath[0].y - py) < 18) {
+      this.botPath.shift();
+    }
+    const wp = this.botPath[0] || { x: tx, y: ty };
+    const dx = wp.x - px;
+    const dy = wp.y - py;
+    const d = Math.hypot(dx, dy) || 1;
+    return { dx: dx / d, dy: dy / d };
+  }
+
+  pointToSegDist(px, py, x1, y1, x2, y2) {
+    const vx = x2 - x1, vy = y2 - y1;
+    const l2 = vx * vx + vy * vy;
+    if (l2 < 1) return Math.hypot(px - x1, py - y1);
+    const t = Math.max(0, Math.min(1, ((px - x1) * vx + (py - y1) * vy) / l2));
+    return Math.hypot(px - (x1 + t * vx), py - (y1 + t * vy));
   }
 
   updateMonsters(dt, state, map) {
@@ -1347,8 +1662,16 @@ export class WorldEngine {
             r.monsterId = elites[Math.floor(Math.random() * elites.length)].id;
           }
           const mNew = MONSTERS[r.monsterId];
+          r.affix = mNew.tier === 'elite'
+            ? ELITE_AFFIXES[Math.floor(Math.random() * ELITE_AFFIXES.length)]
+            : null;
           r.x = r.anchorX; r.y = r.anchorY;
-          r.hp = mNew.stats.hp; r.maxHp = mNew.stats.hp;
+          r.maxHp = Math.round(mNew.stats.hp * (r.affix?.hpMult || 1.0));
+          r.hp = r.maxHp;
+          r.guardMax = mNew.guardMax || 0;
+          r.guard = r.guardMax;
+          r.breakTimer = 0;
+          r.enraged = false;
           r.alive = true; r.aggroed = false; r.statuses = {}; r.telegraph = null;
           this.vfx.push({ kind: 'ring', x: r.x, y: r.y, radius: 34, color: '#ffffff', life: 0.35, maxLife: 0.35 });
         }
@@ -1360,9 +1683,15 @@ export class WorldEngine {
       if (r.hurtFlash > 0) r.hurtFlash = Math.max(0, r.hurtFlash - dt);
       if (r.atkAnim > 0) r.atkAnim = Math.max(0, r.atkAnim - dt);
       if (r.aggroFlash > 0) r.aggroFlash = Math.max(0, r.aggroFlash - dt);
+      if (r.breakTimer > 0) {
+        r.breakTimer = Math.max(0, r.breakTimer - dt);
+        if (r.breakTimer <= 0 && r.guardMax > 0) r.guard = r.guardMax;
+        continue; // Staggered!
+      }
 
-      // Enrage phase below 40% HP for Elites, Mini-Bosses & MVP Bosses!
-      if (!r.enraged && (r.tier === 'boss' || r.tier === 'miniboss' || r.tier === 'elite') && r.hp < r.maxHp * 0.42) {
+      // Enrage phase below threshold for Elites, Mini-Bosses & MVP Bosses!
+      const enrageRatio = r.affix?.enrageAt || 0.42;
+      if (!r.enraged && (r.tier === 'boss' || r.tier === 'miniboss' || r.tier === 'elite') && r.hp < r.maxHp * enrageRatio) {
         r.enraged = true;
         sfx.bossWarn();
         this.vfx.push({ kind: 'fireBurst', x: r.x, y: r.y, radius: 95, color: '#ff4444', life: 0.55, maxLife: 0.55 });
@@ -1394,16 +1723,38 @@ export class WorldEngine {
       // Skip AI while frozen/stunned
       if (r.statuses.freeze || r.statuses.stun) continue;
 
-      // Boss Telegraphed AoE Slam!
+      // Boss/Elite Telegraphed AoE Slam OR Directional Line Charge!
       if (r.telegraph) {
         r.telegraph.timer -= dt;
         if (r.telegraph.timer <= 0) {
           const tg = r.telegraph;
           r.telegraph = null;
-          this.vfx.push({ kind: 'magicCircle', x: tg.x, y: tg.y, radius: tg.radius, color: '#ff4747', life: 0.5, maxLife: 0.5 });
-          this.screenShake = 0.22;
-          if (Math.hypot(px - tg.x, py - tg.y) <= tg.radius) {
-            this.damageHero(Math.round(m.stats.atk * (tg.skill.power || 1.6)), tg.skill.element, tg.skill.status, m.name);
+          const atkScale = (r.affix?.atkMult || 1.0) * (r.enraged ? 1.25 : 1.0);
+          if (tg.shape === 'line') {
+            this.vfx.push({ kind: 'fireBurst', x: tg.x2, y: tg.y2, radius: 56, color: '#ff5247', life: 0.45, maxLife: 0.45 });
+            this.screenShake = 0.2;
+            if (!r.stationary && this.canWalkAt(map, tg.x2, tg.y2)) { r.x = tg.x2; r.y = tg.y2; }
+            if (this.pointToSegDist(px, py, tg.x, tg.y, tg.x2, tg.y2) <= (tg.width || 36)) {
+              const dmgVal = Math.round(m.stats.atk * (tg.skill.power || 1.55) * atkScale);
+              this.damageHero(dmgVal, tg.skill.element, tg.skill.status, m.name);
+              if (r.affix?.lifesteal) {
+                const vh = Math.round(dmgVal * r.affix.lifesteal);
+                r.hp = Math.min(r.maxHp, r.hp + vh);
+                this.addFloatingText(r.x, r.y - 36, `+${vh}`, '#ff5e88', 12);
+              }
+            }
+          } else {
+            this.vfx.push({ kind: 'magicCircle', x: tg.x, y: tg.y, radius: tg.radius, color: '#ff4747', life: 0.5, maxLife: 0.5 });
+            this.screenShake = 0.22;
+            if (Math.hypot(px - tg.x, py - tg.y) <= tg.radius) {
+              const dmgVal = Math.round(m.stats.atk * (tg.skill.power || 1.6) * atkScale);
+              this.damageHero(dmgVal, tg.skill.element, tg.skill.status, m.name);
+              if (r.affix?.lifesteal) {
+                const vh = Math.round(dmgVal * r.affix.lifesteal);
+                r.hp = Math.min(r.maxHp, r.hp + vh);
+                this.addFloatingText(r.x, r.y - 36, `+${vh}`, '#ff5e88', 12);
+              }
+            }
           }
         }
         continue;
@@ -1428,14 +1779,45 @@ export class WorldEngine {
         r.atkTimer -= dt * (r.enraged ? 1.32 : 1.0);
         r.skillTimer -= dt * (r.enraged ? 1.4 : 1.0);
 
-        // Boss/Mini-Boss telegraphed AoE + Special Archetype Monster Abilities!
-        if ((r.tier === 'boss' || r.tier === 'miniboss' || r.tier === 'elite') && r.skillTimer <= 0 && distToHero < 210) {
-          r.skillTimer = (r.tier === 'boss' ? 4.8 : 6.0) + Math.random() * 2.2;
+        // Boss/Mini-Boss/Elite telegraphed AoE, Line Charge & Arcane Orb Novas!
+        if ((r.tier === 'boss' || r.tier === 'miniboss' || r.tier === 'elite') && r.skillTimer <= 0 && distToHero < 230) {
+          r.skillTimer = (r.tier === 'boss' ? 4.4 : 5.4) + Math.random() * 2.0;
           const sk = m.skills[Math.floor(Math.random() * m.skills.length)] || { name: 'Slam', element: m.element, power: 1.55 };
-          r.telegraph = { x: px, y: py, radius: r.tier === 'boss' ? 98 : r.tier === 'miniboss' ? 76 : 58, timer: 1.12, maxTimer: 1.12, skill: sk };
-          sfx.bossWarn();
-          this.addFloatingText(r.x, r.y - 46, `⚠ ${sk.name}!`, '#ff664d', 13, true);
-          continue;
+          if (r.affix?.castNova && Math.random() < 0.5) {
+            // Arcane Elite 6-way elemental orb burst!
+            for (let k = 0; k < 6; k++) {
+              const a = (k * Math.PI) / 3 + Math.random() * 0.2;
+              this.projectiles.push({
+                fromHero: false, style: 'orb', x: r.x, y: r.y - 6,
+                targetX: r.x + Math.cos(a) * 240, targetY: r.y + Math.sin(a) * 240,
+                speed: 205, color: '#c084fc',
+                dmg: Math.round(m.stats.matk * 0.85 * (r.affix.matkMult || 1)), element: m.element, attackerName: m.name, life: 1.4
+              });
+            }
+            this.addFloatingText(r.x, r.y - 46, '🔮 Arcane Nova!', '#d8a6ff', 13, true);
+          } else if ((m.archetype === 'charger' || m.archetype === 'drakeBreath') && distToHero > 60 && Math.random() < 0.55) {
+            // Directional Line Charge / Breath Telegraph!
+            const ang = Math.atan2(py - r.y, px - r.x);
+            const reach = Math.min(200, distToHero + 56);
+            r.telegraph = {
+              shape: 'line', x: r.x, y: r.y,
+              x2: r.x + Math.cos(ang) * reach, y2: r.y + Math.sin(ang) * reach,
+              width: r.tier === 'boss' ? 42 : 32,
+              timer: 1.08, maxTimer: 1.08, skill: sk
+            };
+            sfx.bossWarn();
+            this.addFloatingText(r.x, r.y - 46, `⚠ ${sk.name}!`, '#ff664d', 13, true);
+            continue;
+          } else {
+            r.telegraph = {
+              shape: 'circle', x: px, y: py,
+              radius: r.tier === 'boss' ? 98 : r.tier === 'miniboss' ? 76 : 60,
+              timer: 1.15, maxTimer: 1.15, skill: sk
+            };
+            sfx.bossWarn();
+            this.addFloatingText(r.x, r.y - 46, `⚠ ${sk.name}!`, '#ff664d', 13, true);
+            continue;
+          }
         } else if (r.tier === 'normal' && r.skillTimer <= 0 && distToHero < 180) {
           r.skillTimer = 5.5 + Math.random() * 3.0;
           r.atkAnim = 0.35;
@@ -1466,28 +1848,36 @@ export class WorldEngine {
 
         if (distToHero <= (m.atkRange || 54)) {
           if (r.atkTimer <= 0) {
-            r.atkTimer = m.atkCd || 1.6;
+            r.atkTimer = (m.atkCd || 1.6) * (r.affix?.cdMult || 1.0);
             r.atkAnim = 0.28;
+            const atkMult = (r.affix?.atkMult || 1.0) * (r.enraged ? 1.22 : 1.0);
             if (m.isRangedMob) {
               this.projectiles.push({
                 fromHero: false,
+                style: 'orb',
                 x: r.x, y: r.y - 6,
                 targetX: px, targetY: py,
-                speed: 245,
+                speed: 255,
                 color: ELEMENTS[m.element]?.color || '#ff7b54',
-                dmg: m.stats.matk,
+                dmg: Math.round(m.stats.matk * (r.affix?.matkMult || 1.0) * (r.enraged ? 1.2 : 1.0)),
                 element: m.element,
                 attackerName: m.name,
                 life: 1.8
               });
             } else {
+              const dmgVal = Math.round(m.stats.atk * atkMult);
               this.vfx.push({ kind: 'slash', x: px, y: py, facing: r.facing, color: '#ff7066', life: 0.2, maxLife: 0.2 });
-              this.damageHero(m.stats.atk, m.element, m.skills[0]?.status, m.name);
+              this.damageHero(dmgVal, m.element, m.skills[0]?.status, m.name);
+              if (r.affix?.lifesteal) {
+                const vh = Math.max(4, Math.round(dmgVal * r.affix.lifesteal));
+                r.hp = Math.min(r.maxHp, r.hp + vh);
+                this.addFloatingText(r.x, r.y - 34, `+${vh}`, '#ff5e88', 11);
+              }
             }
           }
         } else if (!r.stationary) {
           // Chase Hero
-          const spd = (m.moveSpeed || 82) * dt;
+          const spd = (m.moveSpeed || 82) * (r.affix?.spdMult || 1.0) * (r.enraged ? 1.15 : 1.0) * dt;
           const mx = ((px - r.x) / distToHero) * spd;
           const my = ((py - r.y) / distToHero) * spd;
           if (this.canWalkAt(map, r.x + mx, r.y)) r.x += mx;
@@ -1521,7 +1911,14 @@ export class WorldEngine {
   updateMercenaries(dt, state, map, derived) {
     const px = state.world.x;
     const py = state.world.y;
-    const heroTarget = this.getSelectedTarget() || this.roamers.find((r) => r.alive && r.aggroed && Math.hypot(r.x - px, r.y - py) < 280);
+    const stance = state.mercenaries?.stance || 'assist';
+    let heroTarget = null;
+    if (stance === 'assist') {
+      heroTarget = this.getSelectedTarget() || this.roamers.find((r) => r.alive && r.aggroed && Math.hypot(r.x - px, r.y - py) < 280);
+    } else if (stance === 'aggressive') {
+      heroTarget = this.getSelectedTarget()
+        || this.roamers.find((r) => r.alive && Math.hypot(r.x - px, r.y - py) < 240);
+    }
 
     this.mercs.forEach((mc, idx) => {
       if (mc.cd > 0) mc.cd -= dt;
@@ -1743,12 +2140,14 @@ export class WorldEngine {
   // ============================================================================
   // RENDER 60 FPS PIXEL-ART WORLD + COMBAT VFX + DAMAGE NUMBERS
   // ============================================================================
-  render(ctx, canvasW, canvasH, time) {
+  render(ctx, canvasW, canvasH, time, dpr = 1) {
     const state = this.cb.getState();
     if (!state) return;
     const map = MAPS[state.world.zoneId];
     if (!map) return;
 
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.imageSmoothingEnabled = false;
     ctx.fillStyle = '#0e1629';
     ctx.fillRect(0, 0, canvasW, canvasH);
@@ -1793,18 +2192,35 @@ export class WorldEngine {
       this.drawTag(ctx, px, py - 30, p.label, '#ffe899');
     }
 
-    // Boss Telegraph Danger Rings (drawn underneath sprites)
+    // Boss / Elite Telegraph Danger Rings & Directional Charge Lines (drawn underneath sprites)
     for (const r of this.roamers) {
       if (r.alive && r.telegraph) {
         const tg = r.telegraph;
-        const pct = 1 - tg.timer / tg.maxTimer;
-        ctx.fillStyle = `rgba(235,45,45,${0.18 + pct * 0.25})`;
-        ctx.beginPath(); ctx.arc(tg.x, tg.y, tg.radius, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = '#ff4d4d';
-        ctx.lineWidth = 2.5;
-        ctx.beginPath(); ctx.arc(tg.x, tg.y, tg.radius, 0, Math.PI * 2); ctx.stroke();
-        ctx.fillStyle = 'rgba(255,80,60,0.32)';
-        ctx.beginPath(); ctx.arc(tg.x, tg.y, tg.radius * pct, 0, Math.PI * 2); ctx.fill();
+        const pct = Math.max(0, Math.min(1, 1 - tg.timer / tg.maxTimer));
+        ctx.save();
+        if (tg.shape === 'line') {
+          const ang = Math.atan2(tg.y2 - tg.y, tg.x2 - tg.x);
+          const len = Math.hypot(tg.x2 - tg.x, tg.y2 - tg.y);
+          const w = (tg.width || 34) * 2;
+          ctx.translate(tg.x, tg.y);
+          ctx.rotate(ang);
+          ctx.fillStyle = `rgba(235,45,45,${0.18 + pct * 0.22})`;
+          ctx.fillRect(0, -w / 2, len, w);
+          ctx.fillStyle = 'rgba(255,90,60,0.34)';
+          ctx.fillRect(0, -w / 2, len * pct, w);
+          ctx.strokeStyle = '#ff5252';
+          ctx.lineWidth = 2.2;
+          ctx.strokeRect(0, -w / 2, len, w);
+        } else {
+          ctx.fillStyle = `rgba(235,45,45,${0.18 + pct * 0.25})`;
+          ctx.beginPath(); ctx.arc(tg.x, tg.y, tg.radius, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = '#ff4d4d';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath(); ctx.arc(tg.x, tg.y, tg.radius, 0, Math.PI * 2); ctx.stroke();
+          ctx.fillStyle = 'rgba(255,80,60,0.32)';
+          ctx.beginPath(); ctx.arc(tg.x, tg.y, tg.radius * pct, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.restore();
       }
     }
 
@@ -1904,19 +2320,50 @@ export class WorldEngine {
             time, facing: r.facing, hurtFlash: r.hurtFlash,
             attacking: r.atkAnim > 0, enraged: r.enraged, frozen: !!r.statuses.freeze
           });
-          // Live HP bar directly under monster (just like Screenshot 1!)
-          const bw = m.tier === 'boss' ? 76 : m.tier === 'miniboss' ? 58 : 42;
-          const by = r.y + (m.tier === 'boss' ? 16 : 12);
-          ctx.fillStyle = 'rgba(10,16,30,0.88)';
-          ctx.fillRect(Math.round(r.x - bw / 2 - 1), Math.round(by - 1), bw + 2, 6);
-          const pct = Math.max(0, r.hp / Math.max(1, r.maxHp));
-          ctx.fillStyle = r.enraged ? '#ff2e4d' : m.tier === 'boss' ? '#ff9933' : '#e63c48';
-          ctx.fillRect(Math.round(r.x - bw / 2), Math.round(by), Math.round(bw * pct), 4);
+          // Elite Affix Aura Ring (distinct color per affix!)
+          if (r.affix) {
+            ctx.save();
+            ctx.strokeStyle = r.affix.color;
+            ctx.globalAlpha = 0.72;
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.ellipse(r.x, r.y + 4, 24, 9.5, 0, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+          }
+          // Clean overhead HP + Guard/Break bars (show only when targeted, damaged, aggroed, or Elite/Boss!)
+          const isImportant = m.tier !== 'normal' || r.uid === this.selectedTargetUid || r.aggroed || r.hp < r.maxHp;
+          if (isImportant) {
+            const bw = m.tier === 'boss' ? 76 : m.tier === 'miniboss' ? 58 : m.tier === 'elite' ? 48 : 38;
+            const by = r.y + (m.tier === 'boss' ? 16 : 11);
+            ctx.fillStyle = 'rgba(10,16,30,0.88)';
+            ctx.fillRect(Math.round(r.x - bw / 2 - 1), Math.round(by - 1), bw + 2, r.guardMax > 0 ? 10 : 6);
+            const pct = Math.max(0, r.hp / Math.max(1, r.maxHp));
+            ctx.fillStyle = r.breakTimer > 0 ? '#ffe066' : r.enraged ? '#ff2e4d' : m.tier === 'boss' ? '#ff9933' : '#e63c48';
+            ctx.fillRect(Math.round(r.x - bw / 2), Math.round(by), Math.round(bw * pct), 4);
+            // Slim golden Guard / Stagger bar beneath HP for Elites & Bosses
+            if (r.guardMax > 0) {
+              const gPct = r.breakTimer > 0 ? (r.breakTimer / 3.6) : (r.guard / r.guardMax);
+              ctx.fillStyle = r.breakTimer > 0 ? '#78e6ff' : '#f5c542';
+              ctx.fillRect(Math.round(r.x - bw / 2), Math.round(by + 5), Math.round(bw * Math.max(0, Math.min(1, gPct))), 3);
+            }
 
-          if (m.tier === 'boss' || m.tier === 'miniboss' || r.uid === this.selectedTargetUid || r.aggroed) {
-            const label = m.tier === 'boss' ? `👑 MVP ${m.name}` : m.tier === 'miniboss' ? `⭐ ${m.name}` : `${m.name} Lv.${m.lv}`;
-            const col = m.tier === 'boss' ? '#ffd859' : m.tier === 'miniboss' ? '#ff9f54' : '#ffffff';
-            this.drawTag(ctx, r.x, by + 16, label, col);
+            if (m.tier === 'boss' || m.tier === 'miniboss' || m.tier === 'elite' || r.uid === this.selectedTargetUid) {
+              const affixTag = r.affix ? `${r.affix.icon}` : '';
+              const label = m.tier === 'boss' ? `👑 ${m.name}` : m.tier === 'miniboss' ? `⭐ ${m.name}` : `${affixTag}${m.name} Lv.${m.lv}`;
+              const col = m.tier === 'boss' ? '#ffd859' : m.tier === 'miniboss' ? '#ff9f54' : r.affix ? r.affix.color : '#ffffff';
+              this.drawTag(ctx, r.x, by + (r.guardMax > 0 ? 20 : 16), label, col);
+            }
+          }
+          // Casting progress bar above monster head when winding up a telegraph!
+          if (r.telegraph) {
+            const pct = Math.max(0, Math.min(1, 1 - r.telegraph.timer / r.telegraph.maxTimer));
+            const cw = 48;
+            const cy = r.y - 46;
+            ctx.fillStyle = 'rgba(10,14,28,0.9)';
+            ctx.fillRect(Math.round(r.x - cw / 2 - 1), Math.round(cy - 1), cw + 2, 6);
+            ctx.fillStyle = '#ff6b47';
+            ctx.fillRect(Math.round(r.x - cw / 2), Math.round(cy), Math.round(cw * pct), 4);
           }
           if (r.aggroed && r.aggroFlash > 0) {
             drawAggroBubble(ctx, r.x + 14, r.y - 46, time);
@@ -1934,7 +2381,7 @@ export class WorldEngine {
             palette: mc.def.palette, facing: mc.facing, dir: 'side', scale: 1.22,
             walkPhase: mc.walkPhase, attackAnim: mc.attackAnim, time
           });
-          this.drawTag(ctx, mc.x, mc.y + 18, mc.def.name, '#9ed8ff');
+          this.drawTag(ctx, mc.x, mc.y + 18, `🛡 ${mc.def.name} (Ally)`, '#8fd8ff');
         }
       });
     }
@@ -1984,9 +2431,9 @@ export class WorldEngine {
           ctx.fillStyle = 'rgba(10,16,30,0.88)';
           ctx.fillRect(bx - 1, by - 1, 50, 9);
           ctx.fillStyle = '#4be368';
-          ctx.fillRect(bx, by, Math.round(48 * (state.hero.hp / Math.max(1, heroDerived.maxHp))), 3);
+          ctx.fillRect(bx, by, Math.round(48 * Math.max(0, Math.min(1, state.hero.hp / Math.max(1, heroDerived.maxHp)))), 3);
           ctx.fillStyle = '#3da8ff';
-          ctx.fillRect(bx, by + 4, Math.round(48 * (state.hero.mp / Math.max(1, heroDerived.maxMp))), 3);
+          ctx.fillRect(bx, by + 4, Math.round(48 * Math.max(0, Math.min(1, state.hero.mp / Math.max(1, heroDerived.maxMp)))), 3);
         }
         const badge = state.bot?.enabled ? `⚔ ${state.hero.name} [AUTO]` : `${state.hero.name}`;
         this.drawTag(ctx, state.world.x, state.world.y + 30, badge, state.bot?.enabled ? '#ffe875' : '#ffffff');
@@ -2007,15 +2454,42 @@ export class WorldEngine {
     drawables.sort((a, b) => a.y - b.y);
     for (const d of drawables) d.fn();
 
-    // Projectiles
+    // Projectiles (Styled Directional Arrows, Arcane Bolts & Glowing Orbs!)
     for (const p of this.projectiles) {
+      let tx = p.targetX ?? p.x + 10, ty = p.targetY ?? p.y;
+      if (p.fromHero && p.targetUid) {
+        const tgt = this.roamers.find((r) => r.uid === p.targetUid);
+        if (tgt) { tx = tgt.x; ty = tgt.y; }
+      }
+      const ang = Math.atan2(ty - p.y, tx - p.x);
       ctx.save();
-      ctx.fillStyle = p.color;
-      ctx.shadowColor = p.color;
-      ctx.shadowBlur = 10;
-      ctx.beginPath(); ctx.arc(p.x, p.y, 5.5, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath(); ctx.arc(p.x, p.y, 2.5, 0, Math.PI * 2); ctx.fill();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(ang);
+      if (p.style === 'arrow') {
+        // Crisp glowing feathered arrow!
+        ctx.strokeStyle = 'rgba(255,244,185,0.45)';
+        ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.moveTo(-16, 0); ctx.lineTo(6, 0); ctx.stroke();
+        ctx.strokeStyle = '#d9b56c';
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(-10, 0); ctx.lineTo(7, 0); ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath(); ctx.moveTo(10, 0); ctx.lineTo(4, -3.5); ctx.lineTo(4, 3.5); ctx.closePath(); ctx.fill();
+      } else {
+        // Glowing elemental comet bolt!
+        const g = ctx.createLinearGradient(-16, 0, 7, 0);
+        g.addColorStop(0, 'rgba(255,255,255,0)');
+        g.addColorStop(1, p.color);
+        ctx.strokeStyle = g;
+        ctx.lineWidth = 5;
+        ctx.beginPath(); ctx.moveTo(-16, 0); ctx.lineTo(4, 0); ctx.stroke();
+        ctx.fillStyle = p.color;
+        ctx.shadowColor = p.color;
+        ctx.shadowBlur = 10;
+        ctx.beginPath(); ctx.arc(2, 0, 5.2, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath(); ctx.arc(2, 0, 2.4, 0, Math.PI * 2); ctx.fill();
+      }
       ctx.restore();
     }
 
@@ -2209,12 +2683,20 @@ export class WorldEngine {
 
     ctx.restore();
 
-    // Subtle biome atmosphere tint
+    // Subtle biome atmosphere tint + cinematic soft edge vignette
     const amb = THEME_COLORS[map.id]?.ambient;
     if (amb) {
       ctx.fillStyle = amb;
       ctx.fillRect(0, 0, canvasW, canvasH);
     }
+    const vig = ctx.createRadialGradient(
+      canvasW * 0.5, canvasH * 0.5, Math.min(canvasW, canvasH) * 0.36,
+      canvasW * 0.5, canvasH * 0.5, Math.max(canvasW, canvasH) * 0.72
+    );
+    vig.addColorStop(0, 'rgba(0,0,0,0)');
+    vig.addColorStop(1, 'rgba(5,10,24,0.28)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, canvasW, canvasH);
 
     // Bottom-center Interact Prompt Pill
     if (this.interactHint) {
@@ -2233,6 +2715,7 @@ export class WorldEngine {
       ctx.fillText(this.interactHint, canvasW / 2, by + 20);
       ctx.restore();
     }
+    ctx.restore();
   }
 
   drawTag(ctx, x, y, text, color = '#ffffff') {

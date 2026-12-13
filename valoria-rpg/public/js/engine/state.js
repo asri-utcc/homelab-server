@@ -22,9 +22,13 @@ export function expForJobLevel(jlv) {
 export function defaultBotConfig() {
   return {
     enabled: false,
-    mode: 'nearest', // 'nearest' | 'quest' | 'leash'
+    preset: 'balanced', // 'quest' | 'balanced' | 'safe' | 'boss'
+    mode: 'nearest',    // 'nearest' | 'quest' | 'leash' | 'boss'
     avoidBosses: false,
     leashRadius: 360,
+    autoDodge: true,
+    autoKite: true,
+    smartSkills: true,
     useSkills: [true, true, true, true, true, true, true],
     useUltimate: true,
     autoHpPct: 55,
@@ -98,7 +102,8 @@ export function createNewGameState(playerName, classId) {
     bot: defaultBotConfig(),
     mercenaries: {
       hired: ['merc_knight'],
-      active: ['merc_knight']
+      active: [],
+      stance: 'assist' // 'aggressive' | 'assist' | 'follow'
     },
     pet: {
       name: 'Poring Sprite',
@@ -159,7 +164,8 @@ export function migrateState(raw) {
   }
   if (!s.bot) s.bot = defaultBotConfig();
   else s.bot = { ...defaultBotConfig(), ...s.bot };
-  if (!s.mercenaries) s.mercenaries = { hired: ['merc_knight'], active: ['merc_knight'] };
+  if (!s.mercenaries) s.mercenaries = { hired: ['merc_knight'], active: [], stance: 'assist' };
+  if (!s.mercenaries.stance) s.mercenaries.stance = 'assist';
   if (!s.pet) s.pet = { name: 'Poring Sprite', enabled: true };
   if (!s.bag) s.bag = { stack: {}, equips: [] };
   if (!s.bag.stack) s.bag.stack = {};
@@ -182,8 +188,12 @@ export function migrateState(raw) {
       s.world.y = mp.spawn.y * TILE_SIZE + TILE_SIZE / 2;
     }
   }
-  s.version = 4;
+  s.version = 5;
   if (typeof s.hero.skillPage !== 'number') s.hero.skillPage = 0;
+  // Never leave player stranded on empty P2 skill page if <= 4 active skills unlocked
+  const clsMig = CLASSES[s.hero.classId] || CLASSES.swordsman;
+  const activeUnlockedCount = clsMig.skills.filter((sk) => sk.type === 'active' && (s.hero.skillLevels?.[sk.id] || 0) > 0).length;
+  if (s.hero.skillPage > 0 && activeUnlockedCount <= 4) s.hero.skillPage = 0;
   if (!Array.isArray(s.logs)) s.logs = [];
   return s;
 }
@@ -426,7 +436,7 @@ export function awardExpAndLevelUp(state, rawExp, rawJobExp = null) {
 export function toggleMercenary(state, mercId) {
   const m = MERCENARIES.find((x) => x.id === mercId);
   if (!m) return { ok: false, msg: 'Mercenary not found.' };
-  if (!state.mercenaries) state.mercenaries = { hired: ['merc_knight'], active: ['merc_knight'] };
+  if (!state.mercenaries) state.mercenaries = { hired: ['merc_knight'], active: [], stance: 'assist' };
   const hired = state.mercenaries.hired;
   const active = state.mercenaries.active;
 
@@ -447,11 +457,75 @@ export function toggleMercenary(state, mercId) {
   const idx = active.indexOf(mercId);
   if (idx >= 0) {
     active.splice(idx, 1);
-    return { ok: true, activeNow: false, msg: `${m.name} is resting in reserve.` };
+    return { ok: true, activeNow: false, msg: `${m.name} dismissed to Reserve.` };
   } else {
     active.push(mercId);
-    return { ok: true, activeNow: true, msg: `Summoned ${m.name} to fight beside you!` };
+    return { ok: true, activeNow: true, msg: `Deployed ${m.name} (${m.role}) to fight beside you!` };
   }
+}
+
+export function autoAllocateRecommendedStats(state) {
+  const h = state.hero;
+  const pts = h.statPoints || 0;
+  if (pts <= 0) return 0;
+  const weights = {
+    swordsman:  [['str', 4], ['vit', 3], ['dex', 2], ['agi', 1]],
+    mage:       [['int', 5], ['dex', 3], ['vit', 1], ['luk', 1]],
+    ranger:     [['dex', 4], ['agi', 3], ['luk', 2], ['vit', 1]],
+    assassin:   [['agi', 4], ['str', 3], ['luk', 2], ['vit', 1]],
+    cleric:     [['int', 4], ['vit', 3], ['dex', 2], ['luk', 1]],
+    spellblade: [['str', 3], ['int', 3], ['agi', 2], ['vit', 2]]
+  }[h.classId] || [['str', 4], ['vit', 3], ['dex', 2], ['agi', 1]];
+  const totalW = weights.reduce((a, [, w]) => a + w, 0);
+  let rem = pts;
+  for (let i = 0; i < weights.length && rem > 0; i++) {
+    const [stat, w] = weights[i];
+    const add = i === weights.length - 1 ? rem : Math.min(rem, Math.floor((pts * w) / totalW));
+    if (add > 0) {
+      h.alloc[stat] = (h.alloc[stat] || 0) + add;
+      rem -= add;
+    }
+  }
+  if (rem > 0) {
+    h.alloc[weights[0][0]] = (h.alloc[weights[0][0]] || 0) + rem;
+  }
+  h.statPoints = 0;
+  const d = computeDerivedStats(state);
+  h.hp = Math.min(d.maxHp, h.hp + Math.round(d.maxHp * 0.15));
+  h.mp = Math.min(d.maxMp, h.mp + Math.round(d.maxMp * 0.15));
+  return pts;
+}
+
+export function autoAllocateRecommendedSkills(state) {
+  const h = state.hero;
+  const cls = CLASSES[h.classId] || CLASSES.swordsman;
+  let spent = 0;
+  // Pass 1: Unlock every eligible active & passive skill to Lv.1 first
+  for (const sk of cls.skills) {
+    if (h.skillPoints <= 0) break;
+    const cur = h.skillLevels[sk.id] || 0;
+    if (cur === 0 && h.lv >= sk.unlockLv) {
+      h.skillLevels[sk.id] = 1;
+      h.skillPoints -= 1;
+      spent += 1;
+    }
+  }
+  // Pass 2: Level up unlocked skills evenly up to Lv.5
+  let progressed = true;
+  while (h.skillPoints > 0 && progressed) {
+    progressed = false;
+    for (const sk of cls.skills) {
+      if (h.skillPoints <= 0) break;
+      const cur = h.skillLevels[sk.id] || 0;
+      if (cur > 0 && cur < 5 && h.lv >= sk.unlockLv) {
+        h.skillLevels[sk.id] = cur + 1;
+        h.skillPoints -= 1;
+        spent += 1;
+        progressed = true;
+      }
+    }
+  }
+  return spent;
 }
 
 export function equipItem(state, uid) {

@@ -555,6 +555,17 @@ def inspect_job_instance(
                     if updated_dt and (now_bkk - updated_dt).total_seconds() < RETRY_COOLDOWN_SEC and trigger == "cron":
                         base_info["reason"] = "error_cooldown_wait"
                         return base_info
+                    # Gemini daily quota resets at midnight Pacific (08:00 UTC = 15:00 BKK);
+                    # retrying before then would just burn the single attempt on another 429
+                    err_txt = str(job_data.get("error") or "").lower()
+                    if updated_dt and "exceeded your current quota" in err_txt:
+                        upd_utc = updated_dt.astimezone(timezone.utc)
+                        reset_utc = upd_utc.replace(hour=8, minute=0, second=0, microsecond=0)
+                        if reset_utc <= upd_utc:
+                            reset_utc += timedelta(days=1)
+                        if now_bkk.astimezone(timezone.utc) < reset_utc + timedelta(minutes=2):
+                            base_info["reason"] = f"quota_reset_wait (until {reset_utc.astimezone(BKK_TZ):%H:%M})"
+                            return base_info
                     raw_defect = f"failed_status ({status})"
                 max_attempts = 1
             else:

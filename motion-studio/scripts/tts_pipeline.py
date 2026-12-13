@@ -278,6 +278,14 @@ def _parse_pcm_rate(mime_type: str) -> int:
     return int(m.group(1)) if m else 24000
 
 
+class GeminiDailyQuotaError(RuntimeError):
+    """generate_requests_per_model_per_day exhausted (resets at midnight Pacific = 15:00 BKK)."""
+
+
+# Models whose daily quota hit 429 during this process; skipped for the remaining scenes
+_EXHAUSTED_GEMINI_MODELS: set[str] = set()
+
+
 def _synth_gemini_sync(
     text: str,
     voice_name: str,
@@ -371,6 +379,9 @@ def _synth_gemini_sync(
             # Auth / bad key / invalid voice errors should fail immediately
             if e.code in (400, 401, 403, 404):
                 raise RuntimeError(f"Gemini TTS HTTP {e.code}: {err_body}") from e
+            # Daily per-model quota (RPD) won't recover with backoff: bail out so the caller can switch model
+            if e.code == 429 and "per_day" in err_body:
+                raise GeminiDailyQuotaError(f"Gemini TTS HTTP 429 daily quota ({model}): {err_body}") from e
             # 429 or 5xx: retry with backoff
             retry_after = e.headers.get("Retry-After") if e.headers else None
             delay = float(retry_after) if (retry_after and retry_after.isdigit()) else wait_s
@@ -497,20 +508,36 @@ async def synth_scene(
                 "or /home/dev/.gemini/.env (get a free key at https://aistudio.google.com/apikey)."
             )
         t_call = time.monotonic()
-        usage_raw = await asyncio.to_thread(
-            _synth_gemini_sync,
-            spoken_text,
-            g_voice,
-            model,
-            style_prompt,
-            api_key,
-            raw_audio_path,
-            65,
-            not has_custom_prompt,
-        )
+        # Each Gemini TTS model has its own daily request quota: fall through to the next one on RPD 429
+        usage_raw = None
+        used_model = model
+        last_quota_err: Exception | None = None
+        for cand in [model] + [m for m in GEMINI_MODELS if m != model]:
+            if cand in _EXHAUSTED_GEMINI_MODELS:
+                continue
+            try:
+                usage_raw = await asyncio.to_thread(
+                    _synth_gemini_sync,
+                    spoken_text,
+                    g_voice,
+                    cand,
+                    style_prompt,
+                    api_key,
+                    raw_audio_path,
+                    65,
+                    not has_custom_prompt,
+                )
+                used_model = cand
+                break
+            except GeminiDailyQuotaError as e:
+                _EXHAUSTED_GEMINI_MODELS.add(cand)
+                last_quota_err = e
+                print(f"[tts_pipeline] {cand} daily quota exhausted; trying next Gemini TTS model", file=sys.stderr, flush=True)
+        if usage_raw is None:
+            raise RuntimeError(f"Gemini TTS failed: all models hit daily quota: {last_quota_err}")
         call_elapsed = time.monotonic() - t_call
         cost_info = credit_ledger.calc_usage_cost(
-            model,
+            used_model,
             usage_raw.get("promptTokens", 0),
             usage_raw.get("outputTokens", 0),
             usage_raw.get("thoughtsTokens", 0),
@@ -526,7 +553,7 @@ async def synth_scene(
         remaining_delay = max(0.0, gemini_delay - call_elapsed)
         if remaining_delay > 0:
             await asyncio.sleep(remaining_delay)
-        return [], f"gemini:{model}", cost_info
+        return [], f"gemini:{used_model}", cost_info
 
     # 2) Local VachanaTTS via stt-service
     if voice.startswith("vachana:"):

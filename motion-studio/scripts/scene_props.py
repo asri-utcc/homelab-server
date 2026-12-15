@@ -1,0 +1,359 @@
+#!/usr/bin/env python3
+"""Story Props: AI-drawn, topic-specific vector objects for the pure-world styles (look-47/48/49).
+
+The pure-world styles keep their own world, palette and drawing grammar, but their built-in object
+vocabularies are tiny (boxes, boats, sprouts, branches, a 13-object diorama set). Without new objects every
+topic — Bluetooth, Dark Mode, touch screens — got squeezed into the same few metaphors. This stage asks the
+AI to *draw new props for each scene* in the style's look (small vector specs in a 400x400 box) so the
+world shots can show what the narration is actually about.
+
+Usage: venv/bin/python scripts/scene_props.py --job <jobDir> [--only s1,s2] [--no-ai] [--force]
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Any
+
+SCRIPTS_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(SCRIPTS_DIR))
+import scene_vector as sv  # noqa: E402
+import studio_job as sj  # noqa: E402
+
+CACHE_DIR = Path("/home/dev/.gemini/outputs/video-studio/scene-props-cache")
+SPEC_VERSION = 1
+PROP_STYLES = frozenset({"look-47", "look-48", "look-49"})
+ROLES = ("hero", "held", "extra")
+MAX_PROPS = 3
+BOX = 400
+
+# Drawing grammar per style: keep the look, invent the objects.
+STYLE_ART: dict[str, str] = {
+    "look-47": (
+        "Miniature paper-craft DIORAMA object seen in 3/4 isometric view (~30 degrees from above). Every solid shows "
+        "a light TOP face, a mid FRONT face and a darker SIDE face (same hue, 3 values). Chunky simplified toy-like "
+        "forms with slightly rounded corners, a thin warm-ink outline (#3A2E24, strokeWidth 2-3) and a soft "
+        "rgba(60,40,20,0.18) ellipse shadow under the base. Cream/kraft paper tones (#F3E9D6, #E0CFAE, #B9A27E) "
+        "with ONE saturated accent per prop (yellow #F2B630, red #D9453B, teal #2F8F8A or sky #6FA8DC)."
+    ),
+    "look-48": (
+        "Golden-hour SILHOUETTE shadow-play. The object must read by its outline alone: body filled warm near-black "
+        "(#2A1F1A / #3A2A22), a thin warm rim-light strip along ONE edge (#F2C86A or #FFD9A0, opacity 0.7-0.9), and at "
+        "most 1-2 small muted accent colours for the key detail only (teal #2F7F7A, brick #B5552F, amber glow "
+        "#FFC873). Bold simple shapes, no outlines, no gradients, no tiny details."
+    ),
+    "look-49": (
+        "Flat muted VINTAGE POSTER vector (1960s picture-book). Desaturated warm palette only: cream #EFE6D4, "
+        "paper #DCD0BA, kraft #C68A4C, slate blue #5C8EA0 / #3F7E99, dusty red #B2483A, olive #79B04A, "
+        "mustard #E2B97E, ink #3A2E24. NO outlines. Give volume with one darker shade shape on the right side and "
+        "one lighter highlight shape. Simple rounded geometric forms, generous negative space."
+    ),
+}
+
+ROLE_RULES = (
+    '- role "hero": the main object that shows what this scene is about. It stands on the ground: centre x=200, '
+    "bottom contact at y=380, fill most of the 400x400 box. Comparisons (A vs B) may draw both side by side.\n"
+    '- role "held": a small hand-held item the character holds (phone, card, tool, scroll…), centred at (200,200), '
+    "about 220px across. Only if the scene has someone using/holding something.\n"
+    '- role "extra": a small supporting object/icon (pixel, battery, signal wave, rune stone, coin…) centred at '
+    "(200,200), about 260px across; these pop in one by one beside the hero.\n"
+)
+
+
+def _log(job_dir: Path | None, msg: str) -> None:
+    if job_dir is not None:
+        try:
+            sj.append_log(job_dir, f"[scene-props] {msg}")
+        except Exception:
+            pass
+    print(f"[scene-props] {msg}", file=sys.stderr)
+
+
+def _clean_text(v: Any, n: int) -> str:
+    return re.sub(r"[<>]", "", str(v or "")).strip()[:n]
+
+
+def validate_props(raw: Any, palette: dict[str, str] | None = None) -> list[dict[str, Any]]:
+    """Sanitize an AI props doc into a list of prop specs (may be empty)."""
+    items = raw.get("props") if isinstance(raw, dict) else raw
+    if not isinstance(items, list):
+        return []
+    pal = palette or {}
+    out: list[dict[str, Any]] = []
+    seen_roles: dict[str, int] = {}
+    for i, item in enumerate(items[: MAX_PROPS + 2]):
+        if not isinstance(item, dict):
+            continue
+        role = str(item.get("role") or "extra").strip().lower()
+        if role not in ROLES:
+            role = "extra"
+        # one hero, one held; anything else becomes an extra
+        if role in ("hero", "held") and seen_roles.get(role):
+            role = "extra"
+        counter = [0]
+        els: list[dict[str, Any]] = []
+        for el in item.get("elements") or []:
+            if counter[0] >= sv.MAX_ELEMENTS:
+                break
+            san = sv._sanitize_element(el, pal, counter, depth=0)
+            if san is not None:
+                els.append(san)
+        if len(els) < 3:
+            continue
+        seen_roles[role] = seen_roles.get(role, 0) + 1
+        out.append(
+            {
+                "id": f"p{i + 1}",
+                "role": role,
+                "name": _clean_text(item.get("name"), 60),
+                "elements": els,
+            }
+        )
+        if len(out) >= MAX_PROPS:
+            break
+    # Promote the first prop to hero if the AI forgot one
+    if out and not any(p["role"] == "hero" for p in out):
+        out[0]["role"] = "hero"
+    return out
+
+
+def _scene_brief(sc: dict[str, Any]) -> dict[str, Any]:
+    d = sc.get("direction") if isinstance(sc.get("direction"), dict) else {}
+    return {
+        "title": sc.get("title"),
+        "subtitle": sc.get("subtitle"),
+        "narration": _clean_text(sc.get("narration"), 320),
+        "propBrief": d.get("propBrief"),
+        "action": d.get("action"),
+        "shot": d.get("shot"),
+        "beats": d.get("beats"),
+    }
+
+
+def _cache_key(sc: dict[str, Any], style_id: str, title: str) -> str:
+    payload = {"v": SPEC_VERSION, "style": style_id, "title": title, **_scene_brief(sc)}
+    return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:24]
+
+
+def _ai_props(
+    job_dir: Path,
+    sc: dict[str, Any],
+    style_id: str,
+    palette: dict[str, str],
+    title: str,
+    outline: list[str],
+) -> list[dict[str, Any]]:
+    prompt = (
+        "You are an illustrator drawing NEW props for one scene of a Thai vertical explainer video. The video has a "
+        "fixed visual style (world, character, colour grade); your job is to invent the OBJECTS that show what this "
+        "scene is literally about — never generic metaphors (no boxes, boats, sprouts, rain, random buildings) "
+        "unless the narration is literally about them.\n\n"
+        f"STYLE GRAMMAR — follow exactly:\n{STYLE_ART[style_id]}\n\n"
+        "Return ONLY one JSON object (no markdown):\n"
+        '{"props": [ {"role": "hero"|"held"|"extra", "name": "short Thai name", "elements": [ ... ]} ]}\n'
+        "Each prop is drawn in its own 0..400 x 0..400 box. Element schema (same as SVG):\n"
+        '  {"kind": "rect"|"circle"|"ellipse"|"path"|"polygon"|"line"|"group", "x","y","w","h","r","rx","ry",\n'
+        '   "d": "M ... Z", "points": [[x,y],...], "fill": "#rrggbb"|"rgba(r,g,b,a)"|"none", "stroke", "strokeWidth",\n'
+        '   "opacity", "children": [...], "anim": {"enter": "fade"|"pop"|"slide-up"|"draw"|"none", "delay": 0-3,\n'
+        '   "dur": 0.2-2, "loop": "none"|"float"|"pulse"|"spin"|"sway"|"orbit", "loopAmp": 0-60, "loopSpeed": 0.2-3}}\n'
+        "RULES:\n"
+        f"- 1 to {MAX_PROPS} props; exactly one hero.\n"
+        + ROLE_RULES
+        + "- 10 to 32 elements per prop, layered back-to-front. Draw recognisable, specific objects (e.g. a phone "
+        "with an OLED screen whose pixels switch off, a Viking king with a blue tooth, a rune stone carved with "
+        "ᚼ ᛒ drawn as strokes, an LCD backlight panel behind liquid-crystal layers).\n"
+        "- Use anim to tell the scene: staggered enter delays 0-2.5s for parts that appear in order, loops only for "
+        "things that really move (signal waves pulse, fan spins, light flickers). Most structural parts: enter fade/pop, loop none.\n"
+        "- NEVER draw letters, digits or words (on-screen text is added by the engine). Logos/runes may be drawn as simple strokes.\n"
+        "- Never draw human faces; people, if any, are faceless.\n"
+        f"- Video title: {title}\n"
+        f"- Whole video outline (for consistency of recurring objects): {json.dumps(outline, ensure_ascii=False)}\n"
+        f"- THIS scene: {json.dumps(_scene_brief(sc), ensure_ascii=False)}\n"
+    )
+    text, model = sj.run_agy_with_fallback(job_dir, prompt, timeout=150, task="video.vector-spec")
+    raw = sj.extract_json_object(text)
+    props = validate_props(raw, palette)
+    for p in props:
+        p["model"] = _clean_text(model, 80)
+    return props
+
+
+def plan_prop_briefs(
+    job_dir: Path,
+    script: dict[str, Any],
+    style_id: str,
+    shots: dict[str, str],
+    prop_shot: str,
+    religious: bool,
+) -> list[str]:
+    """Fill direction.propBrief (and re-pick shots) for scenes that lack one — e.g. scripts written before
+    Story Props existed, or when the script model forgot. One AI call for the whole clip. Mutates script."""
+    scenes = [sc for sc in script.get("scenes") or [] if isinstance(sc, dict)]
+    todo = [
+        sc
+        for sc in scenes
+        if not (sc.get("arabic") or sc.get("source"))
+        and not str(((sc.get("direction") or {}) if isinstance(sc.get("direction"), dict) else {}).get("propBrief") or "").strip()
+    ]
+    if not todo:
+        return []
+    brief = [
+        {
+            "id": sc.get("id"),
+            "title": sc.get("title"),
+            "narration": _clean_text(sc.get("narration"), 300),
+            "currentShot": (sc.get("direction") or {}).get("shot") if isinstance(sc.get("direction"), dict) else None,
+        }
+        for sc in scenes
+    ]
+    shot_lines = "\n".join(f"  - {k}: {v}" for k, v in shots.items())
+    prompt = (
+        "You are the art director of a Thai vertical explainer video. The visual style fixes the world, colours and "
+        "drawing technique, but every scene must SHOW what its narration is literally about with concrete objects "
+        "that an illustrator will draw from scratch.\n"
+        f"Video title: {script.get('title') or ''}\n"
+        f"Style: {style_id}. Available shots:\n{shot_lines}\n"
+        f"Scenes: {json.dumps(brief, ensure_ascii=False)}\n\n"
+        "Return ONLY JSON: {\"scenes\": [{\"id\": \"...\", \"shot\": \"...\", \"propBrief\": \"...\"}]} for these ids: "
+        f"{json.dumps([sc.get('id') for sc in todo], ensure_ascii=False)}\n"
+        "RULES:\n"
+        "- propBrief (Thai, <=200 chars): 1-3 specific, drawable objects taken from the narration, labelled "
+        "'หลัก:' (main object), optional 'ในมือ:' (item the character holds) and 'ประกอบ:' (small items that pop in). "
+        "Example: 'หลัก: สมาร์ตโฟนจอ OLED ครึ่งจอดำ พิกเซลดับทีละจุด; ในมือ: แบตเตอรี่ขีดเขียว; ประกอบ: พิกเซล RGB'.\n"
+        "- Never use generic metaphors (boxes, boats, rain, sprouts, random buildings, lanterns) unless the narration "
+        "is literally about them.\n"
+        f"- shot: use {prop_shot} for scenes about the topic itself"
+        + (
+            "; keep the scene's current shot only when it already fits a reflective/moral beat."
+            if religious
+            else "; this is NOT a religious clip, so use at most ONE of the other shots in the whole clip, never on the first scene, and never a mosque/maghrib shot."
+        )
+        + "\n"
+    )
+    text, _model = sj.run_agy_with_fallback(job_dir, prompt, timeout=150, task="video.vector-spec")
+    raw = sj.extract_json_object(text)
+    items = raw.get("scenes") if isinstance(raw, dict) else None
+    if not isinstance(items, list):
+        return []
+    by_id = {str(sc.get("id")): sc for sc in todo}
+    notes: list[str] = []
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        sc = by_id.get(str(it.get("id")))
+        if sc is None:
+            continue
+        pb = _clean_text(it.get("propBrief"), 220)
+        if not pb:
+            continue
+        d = dict(sc.get("direction") or {}) if isinstance(sc.get("direction"), dict) else {}
+        d["propBrief"] = pb
+        shot = str(it.get("shot") or "").strip().lower()
+        if shot in shots:
+            d["shot"] = shot
+        sc["direction"] = d
+        notes.append(f"{sc.get('id')}: {d.get('shot')} ← {pb[:60]}")
+    return notes
+
+
+def run_scene_props_stage(
+    job_dir: str | Path,
+    script: dict[str, Any],
+    request: dict[str, Any],
+    only: list[str] | None = None,
+    use_ai: bool = True,
+    force: bool = False,
+) -> dict[str, Any]:
+    job_dir = Path(job_dir)
+    style_id = str(request.get("styleId") or "").strip().lower()
+    if style_id not in PROP_STYLES:
+        return {}
+    try:
+        palette = sv._style_palette(style_id)
+        title = str(script.get("title") or request.get("topic") or "")
+        scenes = [sc for sc in script.get("scenes") or [] if isinstance(sc, dict)]
+        by_id = {sv._scene_id(sc, i): sc for i, sc in enumerate(scenes)}
+        outline = [
+            _clean_text(f"{sc.get('title') or ''} — {(sc.get('direction') or {}).get('propBrief') or ''}", 140)
+            for sc in scenes
+        ]
+        targets = [sid for sid in (only or by_id.keys()) if sid in by_id]
+        # Religious-evidence scenes stay text-on-sky; they don't need props
+        targets = [sid for sid in targets if not (by_id[sid].get("arabic") or by_id[sid].get("source"))]
+
+        existing = sj.read_json(job_dir / "scene_props.json", {}) or {}
+        out: dict[str, Any] = dict(existing.get("scenes") or {}) if only else {}
+        CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        t0 = time.time()
+        stats = {"cached": 0, "generated": 0, "failed": 0}
+
+        def work(sid: str) -> tuple[str, list[dict[str, Any]], str]:
+            sc = by_id[sid]
+            key = _cache_key(sc, style_id, title)
+            cpath = CACHE_DIR / f"{key}.json"
+            if cpath.exists() and not force:
+                props = validate_props(sj.read_json(cpath, None), palette)
+                if props:
+                    return sid, props, "cached"
+            if not use_ai:
+                return sid, [], "failed"
+            for attempt in range(2):
+                try:
+                    props = _ai_props(job_dir, sc, style_id, palette, title, outline)
+                except Exception as exc:  # noqa: BLE001
+                    _log(job_dir, f"{sid}: AI error ({exc}) attempt {attempt + 1}")
+                    props = []
+                if props:
+                    sj.atomic_write_json(cpath, {"props": props})
+                    return sid, props, "generated"
+            return sid, [], "failed"
+
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            for sid, props, how in pool.map(work, targets):
+                stats[how] += 1
+                if props:
+                    out[sid] = props
+                    names = ", ".join(f"{p['role']}:{p['name'] or p['id']}({len(p['elements'])})" for p in props)
+                    _log(job_dir, f"{sid}: {how} → {names}")
+                else:
+                    _log(job_dir, f"{sid}: no props (scene will use the style's own shots)")
+
+        sj.atomic_write_json(job_dir / "scene_props.json", {"version": SPEC_VERSION, "styleId": style_id, "scenes": out})
+        summary = {**stats, "scenes": len(out), "totalSec": round(time.time() - t0, 1)}
+        _log(job_dir, f"done {summary}")
+        return summary
+    except Exception as exc:  # noqa: BLE001
+        _log(job_dir, f"stage failed, continuing without story props: {exc}")
+        return {}
+
+
+def scene_props_for(job_dir: Path, scene_id: str, palette: dict[str, str] | None = None) -> list[dict[str, Any]]:
+    doc = sj.read_json(Path(job_dir) / "scene_props.json", None)
+    entry = ((doc or {}).get("scenes") or {}).get(scene_id) if isinstance(doc, dict) else None
+    return validate_props({"props": entry}, palette) if isinstance(entry, list) else []
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Story Props generator (look-47/48/49)")
+    ap.add_argument("--job", required=True)
+    ap.add_argument("--only", help="Comma-separated scene IDs")
+    ap.add_argument("--no-ai", action="store_true")
+    ap.add_argument("--force", action="store_true", help="Ignore cache and redraw")
+    a = ap.parse_args()
+    job_dir = Path(a.job)
+    script = sj.read_json(job_dir / "script.json", {}) or {}
+    request = sj.read_json(job_dir / "request.json", {}) or {}
+    only = [x.strip() for x in a.only.split(",") if x.strip()] if a.only else None
+    res = run_scene_props_stage(job_dir, script, request, only=only, use_ai=not a.no_ai, force=a.force)
+    print(json.dumps(res, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

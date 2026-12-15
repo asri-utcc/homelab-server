@@ -8,6 +8,7 @@ import {
   clamp01,
   easeOutBack,
   easeOutCubic,
+  makeProjector,
   prog,
   type CamKey,
   type DioCamera,
@@ -23,6 +24,7 @@ import {
   normalizeDioramaObject,
   type DioramaObject,
 } from '../../components/diorama/objects';
+import { PropShadow, StoryProp, beatFrames, hasStoryProps, scenePropsOf } from '../../components/storyprops';
 import { splitThaiWords } from '../families';
 import type { StudioScene } from '../types';
 import { STAGE_H, STAGE_W, sceneTexts } from './kit';
@@ -371,6 +373,88 @@ const Look47XrayReveal: React.FC<StyleShotArgs> = ({ scene, sceneIndex, localFra
   );
 };
 
+// ---------------------------------------------------------------------------
+// Shot 6: AI-drawn topic object on a paper plinth (scripts/scene_props.py);
+// extras pop in beside it on the cue beats with diorama pin labels.
+// ---------------------------------------------------------------------------
+const PropPin: React.FC<{ x: number; y: number; text: string; opacity: number }> = ({ x, y, text, opacity }) =>
+  text ? (
+    <div
+      style={{
+        position: 'absolute',
+        left: x,
+        top: y,
+        transform: 'translate(-50%, 0)',
+        opacity,
+        background: DIO.white,
+        border: `2.5px solid ${DIO.ink}`,
+        borderRadius: 14,
+        padding: '4px 16px 7px',
+        fontFamily: THAI_FONT_FAMILY,
+        fontWeight: 700,
+        fontSize: 30,
+        lineHeight: 1.4,
+        color: DIO.ink,
+        whiteSpace: 'nowrap',
+        boxShadow: '0 5px 0 rgba(58,48,38,0.16)',
+      }}
+    >
+      {shortLabel(text, 22)}
+    </div>
+  ) : null;
+
+const Look47PropHero: React.FC<StyleShotArgs> = ({ scene, sceneIndex, localFrame, durationFrames, fps, tokens, variant = 0 }) => {
+  const t = sceneTexts(scene);
+  const { hero, held, extras } = scenePropsOf(scene);
+  const side = [...extras, ...(held ? [held] : [])].slice(0, 2);
+  const plinthH = 34;
+  const cam = cameraAt(localFrame, orbitKeys(durationFrames, variant, 0.92, 1.04, [0, 0, 190]), BASE_CAM);
+  const rise = easeOutBack(prog(localFrame, 2, 16), 1.3);
+  const solids: Solid[] = [box('plinth', 0, 0, 150, 150, plinthH, { color: DIO.stone, topColor: DIO.paperDeep }, { build: clamp01(rise) })];
+  const anchor = makeProjector(cam).p([0, 0, plinthH]);
+  const beats = beatFrames(scene, side.length, durationFrames, 0.32, 0.66);
+  const labels = (scene.direction?.beats || []).filter(Boolean);
+  const heroSize = 600;
+  const spots = side.map((_, i) => [i === 0 ? 200 : 880, anchor[1] - heroSize * 0.82 + i * 60] as [number, number]);
+
+  return (
+    <>
+      <DioramaScene width={STAGE_W} height={STAGE_H} frame={localFrame} fps={fps} camera={cam} solids={solids} ground={plaza()}>
+        <svg width={STAGE_W} height={STAGE_H} style={{ position: 'absolute', inset: 0 }}>
+          {hero ? (
+            <>
+              <PropShadow x={anchor[0]} y={anchor[1]} w={300} color="rgba(58,48,38,0.22)" opacity={clamp01(localFrame / 12)} />
+              <StoryProp prop={hero} x={anchor[0]} y={anchor[1] + 6} size={heroSize} frame={localFrame} fps={fps} tokens={tokens} at={8} enter="pop" />
+            </>
+          ) : null}
+          {side.map((p, i) => {
+            const [sx, sy] = spots[i];
+            const on = clamp01((localFrame - beats[i]) / 10);
+            return (
+              <g key={p.id}>
+                <polyline
+                  points={`${sx},${sy + 110} ${sx + (anchor[0] - sx) * 0.45},${sy + 160} ${anchor[0] + (sx < anchor[0] ? -120 : 120)},${anchor[1] - heroSize * 0.45}`}
+                  fill="none"
+                  stroke={DIO.ink}
+                  strokeWidth={2.6}
+                  strokeDasharray="8 7"
+                  opacity={on * 0.7}
+                />
+                <StoryProp prop={p} x={sx} y={sy} size={250} anchor="center" frame={localFrame} fps={fps} tokens={tokens} at={beats[i]} />
+              </g>
+            );
+          })}
+        </svg>
+        {side.map((p, i) => (
+          <PropPin key={p.id} x={spots[i][0]} y={spots[i][1] + 104} text={labels[i] || p.name || ''} opacity={clamp01((localFrame - beats[i] - 6) / 8)} />
+        ))}
+      </DioramaScene>
+      <Badge text={t.badge} localFrame={localFrame} />
+      <TitleCard text={t.title} highlight={firstHighlight(scene)} sub={t.subtitle} localFrame={localFrame} />
+    </>
+  );
+};
+
 // ============================================================================
 // REGISTRY — BATCH_S (look-47)
 // ============================================================================
@@ -385,7 +469,9 @@ export const BATCH_S: StyleDirectorDef[] = [
       'diorama-measure-stat': Look47MeasureStat,
       'diorama-compare-twin': Look47CompareTwin,
       'diorama-xray-reveal': Look47XrayReveal,
+      'diorama-prop-hero': Look47PropHero,
     },
+    repeatable: ['diorama-prop-hero'],
     shotLabels: {
       'diorama-build-title':
         'วัตถุ 3D จิ๋วชิ้นเดียวกลางลานกระดาษครีม ประกอบตัวจากบล็อกที่ลอยมา กล้องหมุนรอบช้าๆ พร้อมการ์ดหัวข้อขาวไฮไลต์คำสำคัญสีเหลือง',
@@ -397,8 +483,13 @@ export const BATCH_S: StyleDirectorDef[] = [
         'ไดโอรามาสองชุดซ้าย-ขวา ฝั่งที่แพ้เป็นภาพโปร่ง (x-ray) พร้อมเครื่องหมาย ✓ / ✕ และป้ายชื่อแต่ละฝั่ง',
       'diorama-xray-reveal':
         'วัตถุกลายเป็นโปร่งใสแบบเอกซเรย์เผยแกนสีทองข้างใน พร้อมหมุดป้ายประเด็นรอบตัว หรือคำคมบนการ์ด',
+      'diorama-prop-hero':
+        'วัตถุที่ AI วาดใหม่ตามเนื้อหาซีนตั้งบนแท่นกระดาษ ของประกอบเด้งขึ้นข้างๆ พร้อมหมุดป้ายตามจังหวะคำพูด',
     },
     infer: (scene) => {
+      if (hasStoryProps(scene) && !scene.stat && !scene.compare && !(Array.isArray(scene.steps) && scene.steps.length >= 2)) {
+        return 'diorama-prop-hero';
+      }
       if (scene.stat) return 'diorama-measure-stat';
       if (scene.compare) return 'diorama-compare-twin';
       if (Array.isArray(scene.steps) && scene.steps.length >= 2) return 'diorama-steps-stack';

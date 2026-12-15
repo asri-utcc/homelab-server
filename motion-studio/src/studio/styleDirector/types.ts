@@ -22,5 +22,7 @@ export interface StyleDirectorDef {
   shots: Record<string, React.FC<StyleShotArgs>>;
   shotLabels: Record<string, string>;
   infer?: (scene: StudioScene) => string | null;
+  /** shots exempt from the no-repeat budget (AI-prop shots whose content changes every scene) */
+  repeatable?: string[];
   caption?: 'bar' | 'floating' | 'none';
 }

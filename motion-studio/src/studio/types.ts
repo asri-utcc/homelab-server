@@ -214,6 +214,13 @@ export interface StudioVectorAnim {
   loopSpeed?: number;
 }
 
+export interface StudioStoryProp {
+  id: string;
+  role: 'hero' | 'held' | 'extra';
+  name?: string;
+  elements: StudioVectorElement[];
+}
+
 export interface StudioVectorElement {
   id?: string;
   kind: StudioVectorElementKind;
@@ -274,6 +281,7 @@ export interface StudioScene {
     object?: string;
     beats?: string[];
     action?: string;
+    propBrief?: string;
   };
   startFrame: number;
   endFrame: number;
@@ -303,6 +311,10 @@ export interface StudioScene {
     hero?: string;
   };
   vector?: StudioVectorSpec;
+  /** AI-drawn topic objects for look-47/48/49 (scripts/scene_props.py), each in a 0..400 box */
+  storyProps?: StudioStoryProp[];
+  /** look-47/48/49: 'secular' swaps religious landmarks (masjid) for neutral ones */
+  worldTheme?: 'religious' | 'secular';
   // Real news media (photo / short clip) shown by NewsMediaScene; src relative to public/
   media?: {
     type: 'image' | 'video';

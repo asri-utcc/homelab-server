@@ -30,6 +30,7 @@ import {
   type Track,
   type V2,
 } from '../../components/silhouette';
+import { PropShadow, StoryProp, beatFrames, hasStoryProps, scenePropsOf } from '../../components/storyprops';
 import type { StudioScene } from '../types';
 import { STAGE_H, STAGE_W, sceneTexts } from './kit';
 import type { StyleDirectorDef, StyleShotArgs } from './types';
@@ -64,6 +65,11 @@ function sceneHaystack(scene: StudioScene): string {
 function isIslamicScene(scene: StudioScene): boolean {
   if (scene.arabic || scene.source) return true;
   return RELIGIOUS_RE.test(sceneHaystack(scene));
+}
+
+/** build_props marks non-religious clips so the soi shows a town hall instead of the masjid */
+function isSecular(scene: StudioScene): boolean {
+  return scene.worldTheme === 'secular';
 }
 
 function inferPropKind(scene: StudioScene): SilPropKind {
@@ -171,8 +177,9 @@ const Stage: React.FC<{
   dusk?: number;
   blur?: number;
   shopkeeper?: boolean;
+  secular?: boolean;
   children?: React.ReactNode;
-}> = ({ cam, frame, dusk = 0, blur = 0, shopkeeper = true, children }) => {
+}> = ({ cam, frame, dusk = 0, blur = 0, shopkeeper = true, secular = false, children }) => {
   const keeper = shopkeeper ? (
     <Figure
       pose={poseAt({ spec: ADULT, x0: 905, facing0: 1, acts: [] }, frame, 40)}
@@ -187,7 +194,7 @@ const Stage: React.FC<{
   ) : null;
   return (
     <AbsoluteFill style={{ filter: blur > 0 ? `blur(${blur}px) brightness(${1 - blur * 0.025})` : undefined }}>
-      <SoiWorld cam={cam} frame={frame} dusk={dusk} shopInterior={keeper}>
+      <SoiWorld cam={cam} frame={frame} dusk={dusk} shopInterior={keeper} secular={secular}>
         <FigureDefs />
         {children}
       </SoiWorld>
@@ -353,7 +360,7 @@ const Look48LaneWalk: React.FC<StyleShotArgs> = ({ scene, sceneIndex, localFrame
 
   return (
     <AbsoluteFill>
-      <Stage cam={cam} frame={f + sceneIndex * 240}>
+      <Stage secular={isSecular(scene)} cam={cam} frame={f + sceneIndex * 240}>
         {drawActors(actors, f)}
       </Stage>
       <StoryTitle series={series} line1={line1} line2={line2 || t.badge || ''} frame={localFrame} out={Math.max(45, durationFrames - 22)} quote={Boolean(line2)} />
@@ -446,7 +453,7 @@ const Look48PauseAct: React.FC<StyleShotArgs> = ({ scene, sceneIndex, localFrame
 
   return (
     <AbsoluteFill>
-      <Stage cam={cam} frame={f + 420 + sceneIndex * 180}>
+      <Stage secular={isSecular(scene)} cam={cam} frame={f + 420 + sceneIndex * 180}>
         {f < pickAt ? <SilProp kind={propKind} x={groundProp[0]} y={groundProp[1]} rot={4} /> : null}
         {f >= releaseAt ? <SilProp kind={propKind} x={placedProp[0]} y={placedProp[1]} rot={2} /> : null}
         {drawActors([hero, passer], f)}
@@ -515,7 +522,7 @@ const Look48Encounter: React.FC<StyleShotArgs> = ({ scene, sceneIndex, localFram
 
   return (
     <AbsoluteFill>
-      <Stage cam={cam} frame={f + 780 + sceneIndex * 150}>
+      <Stage secular={isSecular(scene)} cam={cam} frame={f + 780 + sceneIndex * 150}>
         {drawActors([hero, friend], f)}
       </Stage>
       <StoryTitle line1={line1} line2={line2} quote={false} frame={localFrame} out={Math.max(40, durationFrames - 16)} />
@@ -577,7 +584,7 @@ const Look48JourneySteps: React.FC<StyleShotArgs> = ({ scene, sceneIndex, localF
 
   return (
     <AbsoluteFill>
-      <Stage cam={cam} frame={f + 1020 + sceneIndex * 140}>
+      <Stage secular={isSecular(scene)} cam={cam} frame={f + 1020 + sceneIndex * 140}>
         {drawActors([hero, child1], f)}
       </Stage>
       <div
@@ -692,7 +699,7 @@ const Look48SkyHadith: React.FC<StyleShotArgs> = ({ scene, sceneIndex, localFram
 
   return (
     <AbsoluteFill>
-      <Stage cam={cam} frame={localFrame + 1200 + sceneIndex * 100} />
+      <Stage secular={isSecular(scene)} cam={cam} frame={localFrame + 1200 + sceneIndex * 100} />
       <AbsoluteFill
         style={{
           background: 'radial-gradient(ellipse 68% 42% at 50% 40%, rgba(18,28,52,0.38), rgba(18,28,52,0) 100%)',
@@ -779,7 +786,7 @@ const Look48MaghribMoral: React.FC<StyleShotArgs> = ({ scene, sceneIndex, localF
 
   return (
     <AbsoluteFill>
-      <Stage cam={cam} frame={f + 1600} dusk={dusk} blur={blur}>
+      <Stage secular={isSecular(scene)} cam={cam} frame={f + 1600} dusk={dusk} blur={blur}>
         {drawActors(actors, f)}
       </Stage>
       <StoryTitle line1={line1} line2={line2} quote={false} frame={localFrame} at={Math.max(8, tiltDown - 10)} out={Math.max(30, endStart - 10)} />
@@ -790,6 +797,92 @@ const Look48MaghribMoral: React.FC<StyleShotArgs> = ({ scene, sceneIndex, localF
         sub={line1.slice(0, 26)}
       />
       <Atmosphere frame={localFrame} dusk={dusk} seed={`dusk-${sceneIndex}`} />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Shot 7: sil-prop-scene — the hero walks up to the scene's own AI-drawn object
+// (scripts/scene_props.py), holding a topic item; extras pop in on the cue beats.
+// ---------------------------------------------------------------------------
+const Look48PropScene: React.FC<StyleShotArgs> = ({ scene, sceneIndex, localFrame, durationFrames, fps, tokens, variant = 0 }) => {
+  const f = localFrame * LOOK48_TEMPO;
+  const dur = Math.max(60, durationFrames * LOOK48_TEMPO);
+  const islamic = isIslamicScene(scene);
+  const { hero, held, extras } = scenePropsOf(scene);
+  const flip = sceneIndex % 2 === 1;
+  // Spread repeats across the soi (shop, wall, landmark, garden) so the backdrop changes scene to scene.
+  // Lane lands at screen y≈1190 so the bottom captions (y≈1300) never cover feet or prop bases.
+  const baseCx = [760, 1650, 2550, 1200][(sceneIndex + variant) % 4];
+  const cam = camAt(
+    [
+      { f: 0, cx: baseCx, cy: 933, z: 1.26 },
+      { f: dur, cx: baseCx + 40, cy: 936, z: 1.32 },
+    ],
+    f,
+  );
+  const walkFrom = flip ? baseCx + 560 : baseCx - 560;
+  const walkTo = flip ? baseCx + 220 : baseCx - 220;
+  const arrive = Math.min(dur * 0.5, 70);
+  const heroTrack: Track = {
+    spec: ADULT,
+    x0: walkFrom,
+    facing0: flip ? -1 : 1,
+    acts: [
+      ...(held ? [{ type: 'carry' as const, start: 0, on: true }] : []),
+      { type: 'walk', start: 2, to: walkTo, style: WALK, carry: Boolean(held) },
+      { type: 'nod', start: arrive + 6, dur: 30, amount: 14 },
+    ],
+  };
+  const actor: Actor = {
+    track: heroTrack,
+    outfit: islamic ? 'jubah' : 'plain',
+    cap: islamic,
+    seed: 30 + sceneIndex,
+    lane: fixedLane('mid'),
+    holding: held
+      ? () => (h) => (
+          <StoryProp prop={held} x={h[0]} y={h[1] - 30} size={130} anchor="center" frame={localFrame} fps={fps} tokens={tokens} enter="none" />
+        )
+      : undefined,
+  };
+  const groundY = toScreen(cam, 0, LANE.mid)[1] + 6;
+  const heroX = flip ? 360 : 720;
+  const beats = beatFrames(scene, extras.length, durationFrames, 0.32, 0.7);
+  const t = sceneTexts(scene);
+  const [line1, line2] = splitTwoLines(t.title, t.subtitle);
+
+  return (
+    <AbsoluteFill>
+      <Stage secular={isSecular(scene)} cam={cam} frame={f + 300 + sceneIndex * 160}>
+        {drawActors([actor], f)}
+      </Stage>
+      <svg width={STAGE_W} height={STAGE_H} style={{ position: 'absolute', inset: 0 }}>
+        {hero ? (
+          <>
+            <PropShadow x={heroX} y={groundY} w={500} color="rgba(26,14,8,0.42)" opacity={Math.min(1, localFrame / 12)} />
+            <StoryProp prop={hero} x={heroX} y={groundY} size={530} frame={localFrame} fps={fps} tokens={tokens} at={10} enter="rise" />
+          </>
+        ) : null}
+        {extras.slice(0, 2).map((ex, i) => (
+          <StoryProp
+            key={ex.id}
+            prop={ex}
+            x={Math.max(140, Math.min(940, heroX + (i === 0 ? -1 : 1) * (flip ? -1 : 1) * 230))}
+            y={(i === 0 ? 720 : 660) + Math.sin((localFrame + i * 30) / 20) * 9}
+            size={260}
+            anchor="center"
+            frame={localFrame}
+            fps={fps}
+            tokens={tokens}
+            at={beats[i]}
+          />
+        ))}
+      </svg>
+      {/* warm scrim so the title never fights the shop sign / rooftops behind it */}
+      <AbsoluteFill style={{ background: 'linear-gradient(180deg, rgba(40,22,12,0.5) 0%, rgba(40,22,12,0.32) 22%, rgba(40,22,12,0) 34%)' }} />
+      <StoryTitle line1={line1} line2={line2} quote={false} frame={localFrame} out={Math.max(38, durationFrames - 18)} />
+      <Atmosphere frame={localFrame} seed={`prop-${sceneIndex}`} />
     </AbsoluteFill>
   );
 };
@@ -809,7 +902,9 @@ export const BATCH_T: StyleDirectorDef[] = [
       'sil-journey-steps': Look48JourneySteps,
       'sil-sky-hadith': Look48SkyHadith,
       'sil-maghrib-moral': Look48MaghribMoral,
+      'sil-prop-scene': Look48PropScene,
     },
+    repeatable: ['sil-prop-scene'],
     shotLabels: {
       'sil-lane-walk':
         'ภาพกว้างในซอยเวกเตอร์โทนทองยามเย็น ตัวละครเงาเดินจริงตามรอยเท้าผ่านผู้คนและเด็กวิ่ง พร้อมหัวข้อเปิดบนท้องฟ้า',
@@ -823,9 +918,12 @@ export const BATCH_T: StyleDirectorDef[] = [
         'กล้องเงยขึ้นสู่ท้องฟ้าน้ำเงินพร้อมฝูงนกบินผ่าน แสดงตัวบทอาหรับ คำแปล/คำคมสำคัญทีละบรรทัด และแหล่งอ้างอิง',
       'sil-maghrib-moral':
         'กล้องก้มลงสู่ซอยยามมัฆริบที่แสงค่อยๆ เปลี่ยนเป็นพลบค่ำ ทุกคนเดินเข้าสู่มัสยิด พร้อมสรุปบทเรียนและการ์ดปิดเบลอ',
+      'sil-prop-scene':
+        'ตัวละครเงาเดินมาหยุดหน้าวัตถุที่ AI วาดใหม่ตามเนื้อหาซีน ถือของที่เกี่ยวข้อง ของประกอบเด้งขึ้นตามจังหวะคำพูด',
     },
     infer: (scene) => {
       if (scene.arabic || scene.source) return 'sil-sky-hadith';
+      if (hasStoryProps(scene)) return 'sil-prop-scene';
       if (scene.compare) return 'sil-encounter';
       if (scene.stat || (Array.isArray(scene.steps) && scene.steps.length >= 2)) return 'sil-journey-steps';
       if (scene.quote?.text) return 'sil-maghrib-moral';

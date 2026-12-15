@@ -334,6 +334,7 @@ STYLE_DIRECTOR_SHOTS: dict[str, dict[str, str]] = {
         "diorama-measure-stat": "วัตถุหลักคู่กับแท่งสีเหลืองที่โตตามตัวเลข มีเส้นวัดระยะสีแดงและป้ายตัวเลขนับขึ้น (ใช้กับ stat)",
         "diorama-compare-twin": "ไดโอรามาสองชุดซ้าย-ขวา ฝั่งที่แพ้เป็นภาพโปร่งแบบเอกซเรย์ พร้อม ✓/✕ และป้ายชื่อแต่ละฝั่ง (ใช้กับ compare)",
         "diorama-xray-reveal": "วัตถุกลายเป็นโปร่งใสเผยแกนสีทองข้างใน พร้อมหมุดป้ายประเด็นรอบตัว หรือคำคมบนการ์ด (ใช้กับ quote/สรุป)",
+        "diorama-prop-hero": "วัตถุใหม่ที่วาดเฉพาะเรื่อง (ตาม direction.propBrief) ตั้งบนแท่นกระดาษครีม ประกอบตัวทีละส่วน + ของประกอบเด้งขึ้นตามจังหวะคำพูดพร้อมหมุดป้าย (ใช้ซ้ำได้ — ช็อตหลักของเนื้อหาเทคโนโลยี/วิทยาศาสตร์/ประวัติศาสตร์)",
     },
     "look-48": {
         "sil-lane-walk": "ภาพกว้างในซอยโทนทองยามเย็น ตัวละครเงาเดินจริงตามรอยเท้าผ่านผู้คนและเด็กวิ่ง พร้อมหัวข้อเปิดบนท้องฟ้า (ซีนเปิด/เดินเรื่อง)",
@@ -341,7 +342,8 @@ STYLE_DIRECTOR_SHOTS: dict[str, dict[str, str]] = {
         "sil-encounter": "ซีนพบปะหน้าร้านชำ ตัวละครสองคนเดินเข้าหากันพร้อมถือของและป้ายชื่อ/ประเด็นเปรียบเทียบเหนือศีรษะ (ใช้กับ compare/ปฏิสัมพันธ์)",
         "sil-journey-steps": "ตัวเอกเดินผ่านซอยต่อเนื่องพร้อมป้ายลำดับขั้นตอนหรือตัวเลขสถิติเด้งขึ้นบนท้องฟ้าทีละข้อ (ใช้กับ steps/bullets/stat)",
         "sil-sky-hadith": "กล้องเงยขึ้นสู่ท้องฟ้าน้ำเงินพร้อมฝูงนกบินผ่าน แสดงตัวบทอาหรับ คำแปล/คำคมสำคัญทีละบรรทัด และแหล่งอ้างอิง (ซีนหะดีษ/หลักฐาน)",
-        "sil-maghrib-moral": "กล้องก้มลงสู่ซอยยามมัฆริบ ทุกคนเดินเข้ามัสยิด พร้อมสรุปบทเรียนและการ์ดปิดเบลอ (ซีนปิด/ข้อคิด)",
+        "sil-maghrib-moral": "กล้องก้มลงสู่ซอยยามมัฆริบ ทุกคนเดินเข้ามัสยิด พร้อมสรุปบทเรียนและการ์ดปิดเบลอ (ซีนปิด/ข้อคิด — เฉพาะเนื้อหาศาสนา)",
+        "sil-prop-scene": "ตัวละครเงาเดินเข้ามาหยุดหน้า 'วัตถุใหม่ที่วาดเฉพาะเรื่อง' (ตาม direction.propBrief) ขนาดใหญ่ในซอย ถือของที่เกี่ยวข้องในมือ และของประกอบเด้งขึ้นตามจังหวะคำพูด (ใช้ซ้ำได้ — ช็อตหลักของเนื้อหาที่ไม่ใช่นิทานศาสนา)",
     },
     "look-49": {
         "parable-city-rain": "เมืองตึกระฟ้าวินเทจเอียงบีบเข้ากลางสายฝน รถสีแดงวิ่งผ่าน ตัวละครยืนตัวเล็กบนทางเท้า (ซีนเปิด/อุปมาความกดดัน)",
@@ -350,6 +352,7 @@ STYLE_DIRECTOR_SHOTS: dict[str, dict[str, str]] = {
         "parable-golden-sky": "ท้องฟ้าสีทองเหนือทะเลสงบพร้อมแสงตะวันลอยขึ้น แสดงโองการอาหรับหรือคำคม/ตัวเลขสำคัญพร้อมป้ายแหล่งอ้างอิง (ซีนอายะฮ์/หลักฐาน/stat)",
         "parable-sprout-earth": "ภาพตัดขวางใต้ดินและพื้นถนนคอนกรีต เมล็ดงอกรากดันรอยร้าวแตกออกจนผลิใบและบานดอกไม้กลางฝน (อุปมาความหวัง/steps)",
         "parable-dawn-pier": "ท่าเรือไม้ยามรุ่งอรุณ ตึกเปิดไฟอุ่น ทะเลสงบ เรือจอดปลอดภัย ตัวละครเงยหน้าเอื้อมมือรับแสงตะวัน (ซีนปิด/บทสรุป)",
+        "parable-prop-stage": "ตัวละคร Everyman ยืนคู่กับ 'วัตถุใหม่ที่วาดเฉพาะเรื่อง' (ตาม direction.propBrief) ขนาดใหญ่บนฉากกระดาษวินเทจ ถือของในมือได้ และของประกอบเด้งขึ้นตามจังหวะคำพูด (ใช้ซ้ำได้ — ช็อตหลักของเนื้อหาเทคโนโลยี/วิทยาศาสตร์/ประวัติศาสตร์)",
     },
     "look-50": {
         "cutout-polaroid-wall": "กำแพงโพลารอยด์แปะเทปใสเด้งขึ้นทีละใบตรงคำพูด (2–6 ใบตาม direction.beats) + ตัวละครไร้หน้ายืนมอง (ซีนเปิด/ยกตัวอย่างพฤติกรรมใกล้ตัว)",
@@ -364,6 +367,21 @@ STYLE_DIRECTOR_SHOTS: dict[str, dict[str, str]] = {
 
 # Self-contained animated visual worlds — never inject generic data-* shots, Flow JPEGs, Blender art, or DynamicMotionStage
 PURE_WORLD_STYLES = frozenset({"look-47", "look-48", "look-49", "look-50"})
+
+# Pure worlds whose objects are AI-drawn per scene (scripts/scene_props.py). The world/palette/drawing grammar stay
+# fixed; the objects must come from the topic. PROP_SHOTS may repeat; METAPHOR_SHOTS are the old fixed metaphors,
+# rationed for non-religious topics so a Bluetooth clip never becomes a rainy city + boat + sprout again.
+STORY_PROP_STYLES = frozenset({"look-47", "look-48", "look-49"})
+PROP_SHOTS: dict[str, str] = {
+    "look-47": "diorama-prop-hero",
+    "look-48": "sil-prop-scene",
+    "look-49": "parable-prop-stage",
+}
+METAPHOR_SHOTS: dict[str, frozenset[str]] = {
+    "look-48": frozenset({"sil-pause-act", "sil-encounter", "sil-maghrib-moral"}),
+    "look-49": frozenset({"parable-city-rain", "parable-burden-stack", "parable-storm-sea", "parable-sprout-earth", "parable-dawn-pier"}),
+}
+RELIGIOUS_SHOTS = frozenset({"sil-maghrib-moral"})
 
 SILHOUETTE_PROPS: dict[str, str] = {
     "branch": "กิ่งไม้หนามบนทางเดิน (การขจัดสิ่งกีดขวาง/ความดีเล็กๆ)",
@@ -444,6 +462,10 @@ def sanitize_direction(raw: Any, style_id: str | None = None) -> dict[str, Any] 
     action = str(raw.get("action") or "").strip()
     if action:
         out["action"] = action[:160]
+    if sid in STORY_PROP_STYLES:
+        brief = re.sub(r"[<>]", "", str(raw.get("propBrief") or "")).strip()
+        if brief:
+            out["propBrief"] = brief[:220]
     return out or None
 
 VISUAL_ALIASES = {"hero": "title", "outro": "quote", "diagram": "steps"}
@@ -1651,6 +1673,8 @@ def build_direction_rules(scene_count: int, style_id: str | None = None) -> str:
                 '(เช่น {"shot": "diorama-build-title", "object": "kaaba", "action": "..."}) เลือกจาก:\n'
                 + "\n".join(f"  - {k}: {v}" for k, v in DIORAMA_OBJECTS.items())
                 + "\n- เลือกวัตถุที่สื่อเรื่องของซีนนั้นจริงๆ ใช้วัตถุเดิมต่อเนื่องได้ถ้าเล่าเรื่องเดียวกัน\n"
+                + "- ถ้ารายการข้างบนไม่มีวัตถุที่ตรงเรื่อง (เช่น หูฟัง จอ OLED ชิป ถุงมือ เรือไวกิ้ง) ห้ามฝืนใช้ของใกล้เคียง "
+                "ให้ใช้ช็อต diorama-prop-hero แล้วบรรยายวัตถุที่ต้องวาดใหม่ใน propBrief แทน\n"
             )
         elif sid == "look-48":
             extra_style_rules = (
@@ -1658,10 +1682,13 @@ def build_direction_rules(scene_count: int, style_id: str | None = None) -> str:
                 'ซีนหลักฐาน/หะดีษหรือคำคมใช้ sil-sky-hadith (ใส่ field "arabic", "source", "sourceNarrator" ถ้าเป็นเนื้อหาศาสนา), ซีนปิดใช้ sil-maghrib-moral\n'
                 '- ใส่ "prop" ใน direction เพื่อเลือกสิ่งของในมือ/บนพื้นสำหรับซีน sil-pause-act หรือ sil-encounter เลือกจาก:\n'
                 + "\n".join(f"  - {k}: {v}" for k, v in SILHOUETTE_PROPS.items())
-                + "\n"
+                + "\n- ถ้าหัวข้อไม่ใช่นิทาน/หะดีษ (เช่น เทคโนโลยี ประวัติศาสตร์ สุขภาพ) ให้ใช้ sil-prop-scene เป็นหลัก (ใช้ซ้ำได้) "
+                "ห้ามใช้ sil-maghrib-moral (มีมัสยิด) และห้ามใช้ prop 5 ชิ้นข้างบนแทนของในเรื่อง\n"
             )
         elif sid == "look-49":
             extra_style_rules = (
+                "- ถ้าหัวข้อเป็นเทคโนโลยี/วิทยาศาสตร์/สุขภาพ/ประวัติศาสตร์ ให้ใช้ parable-prop-stage เป็นหลัก (ใช้ซ้ำได้) "
+                "และใช้ภาพอุปมาเดิม (เมือง-ฝน/กล่อง/เรือ/ต้นกล้า/ท่าเรือ) ได้ไม่เกิน 1–2 ซีนเฉพาะท่อนที่พูดถึงความรู้สึกจริงๆ เท่านั้น\n"
                 "- สไตล์นิทานอุปมา (look-49): เล่าเรื่องแบบ 1 ซีน = 1 ภาพอุปมา ไล่จากความยาก/ความกดดัน (parable-city-rain, parable-burden-stack, parable-storm-sea) "
                 "→ จุดเปลี่ยน/หลักฐานบนฟ้าทอง (parable-golden-sky พร้อม arabic/source ถ้าเป็นศาสนา) → ความหวังงอกเงย (parable-sprout-earth) → ปิดด้วยรุ่งอรุณ (parable-dawn-pier)\n"
                 "- ซับไตเติลแต่ละท่อนสั้นกระชับไม่เกิน 18–20 ตัวอักษรไทย เพื่อวางกลางบนสวยๆ\n"
@@ -1685,13 +1712,26 @@ def build_direction_rules(scene_count: int, style_id: str | None = None) -> str:
                 "  - สำหรับซีน cutout-two-hearts: beats[0] คือหลักฝั่งใจเรา (เช่น \"ระวังหัวใจตัวเอง\") และ beats[1] คือหลักฝั่งคนอื่น (เช่น \"อย่ารีบตัดสินใคร\") — ห้ามเขียนคำเมตาอย่าง 'คำถามเช็กหัวใจ'\n"
                 "- ซับไตเติลแต่ละท่อนสั้นกระชับ 14–22 ตัวอักษรไทย ตรงตามคำพูดเป๊ะ เพื่อวางบนแถบกระดาษฉีกสีครีมด้านล่างได้สวย 1–2 บรรทัด\n"
             )
+        if sid in STORY_PROP_STYLES:
+            extra_style_rules += (
+                "- **วาดวัตถุใหม่ตามเนื้อหา (บังคับทุกซีน):** สไตล์นี้กำหนดแค่โลก/โทนสี/วิธีวาด แต่วัตถุในภาพต้องมาจากเรื่องที่เล่าจริง "
+                "ระบบจะให้ AI วาดวัตถุใหม่ตาม \"propBrief\" ใน direction ของแต่ละซีน ให้บรรยาย 1–3 วัตถุที่เป็นรูปธรรม เจาะจง และตรงกับประโยคที่พูดในซีน "
+                "ระบุว่าอะไรคือวัตถุหลัก อะไรถือในมือ และอะไรเด้งขึ้นประกอบ เช่น:\n"
+                '  "propBrief": "หลัก: สมาร์ตโฟนจอ OLED ครึ่งจอดำ พิกเซลดับทีละจุด; ในมือ: แบตเตอรี่ขีดเขียว; ประกอบ: พิกเซล RGB 3 ดวง"\n'
+                '  "propBrief": "หลัก: กษัตริย์ไวกิ้งไร้หน้าสวมหมวกเหล็ก ยิ้มโชว์ฟันสีน้ำเงินคล้ำ; ประกอบ: หินแกะอักษรรูน ᚼ และ ᛒ"\n'
+                "- ห้ามใช้ภาพอุปมาทั่วไปที่ไม่เกี่ยวกับเนื้อหา (คนยืนกลางตึก/ฝน/กล่องหล่น/เรือ/ต้นกล้า) กับหัวข้อเทคโนโลยี/วิทยาศาสตร์/ประวัติศาสตร์\n"
+            )
         return (
             f"\n=== การกำกับช็อตประจำสไตล์ ({sid}) ===\n"
             "ทุกซีนต้องมี field \"direction\" เพื่อเลือกมุมภาพ/ช็อตที่เหมาะกับเนื้อหาซีนนั้น:\n"
             '"direction": {"shot": "...", "action": "อธิบายสั้นๆ ว่าซีนนี้เน้นภาพอะไร"}\n'
             f"- shot ต้องเลือกจากรายการนี้เท่านั้น: {shot_ids}\n"
             f"{shot_desc}\n"
-            "- ห้ามใช้ช็อตซ้ำกันเลยในคลิป ถ้าจำนวนซีนไม่เกินจำนวนช็อต\n"
+            + (
+                f"- ห้ามใช้ช็อตซ้ำกันเลยในคลิป ยกเว้น {PROP_SHOTS[sid]} ที่ใช้ซ้ำได้ทุกซีน\n"
+                if sid in PROP_SHOTS
+                else "- ห้ามใช้ช็อตซ้ำกันเลยในคลิป ถ้าจำนวนซีนไม่เกินจำนวนช็อต\n"
+            )
             + (
                 "- ห้ามใช้ช็อต data-* ในสไตล์นี้ ให้ใช้เฉพาะช็อตประจำสไตล์ข้างต้นเท่านั้น\n"
                 if is_pure
@@ -2385,6 +2425,100 @@ def run_scene_vector_step(job_dir: Path, script: dict[str, Any], request: dict[s
         append_log(job_dir, f"[scene-vector] skipped: {exc}")
 
 
+RELIGIOUS_SLOTS = frozenset({"islamic", "tazkiyah"})
+
+
+def is_religious_job(script: dict[str, Any], request: dict[str, Any]) -> bool:
+    if str(request.get("slot") or "").strip().lower() in RELIGIOUS_SLOTS:
+        return True
+    scenes = [sc for sc in script.get("scenes") or [] if isinstance(sc, dict)]
+    return any(sc.get("arabic") for sc in scenes)
+
+
+def enforce_story_prop_shots(script: dict[str, Any], style_id: str, religious: bool) -> list[str]:
+    """Route topic scenes of look-47/48/49 to the AI-prop shot; ration the fixed metaphor shots.
+
+    Returns a list of change notes (empty if nothing changed). Mutates script in place.
+    """
+    sid = str(style_id or "").strip().lower()
+    prop_shot = PROP_SHOTS.get(sid)
+    if not prop_shot or religious:
+        return []
+    metaphors = METAPHOR_SHOTS.get(sid, frozenset())
+    scenes = [sc for sc in script.get("scenes") or [] if isinstance(sc, dict)]
+    notes: list[str] = []
+    metaphor_budget = 1
+    for i, sc in enumerate(scenes):
+        if sc.get("arabic") or sc.get("source"):
+            continue
+        d = sc.get("direction") if isinstance(sc.get("direction"), dict) else {}
+        shot = str(d.get("shot") or "").strip().lower()
+        new_shot = shot
+        if shot in RELIGIOUS_SHOTS:
+            new_shot = prop_shot
+        elif shot in metaphors:
+            # keep at most one fixed metaphor, and never on the hook — the hook must show the topic
+            if i == 0 or metaphor_budget <= 0:
+                new_shot = prop_shot
+            else:
+                metaphor_budget -= 1
+        elif sid == "look-47" and shot in ("diorama-build-title", "diorama-xray-reveal", "") and not d.get("object"):
+            new_shot = prop_shot
+        elif not shot:
+            new_shot = prop_shot
+        if new_shot != shot:
+            d = {**d, "shot": new_shot}
+            if not d.get("propBrief"):
+                d["propBrief"] = str(d.get("action") or sc.get("title") or "")[:220]
+            sc["direction"] = d
+            notes.append(f"{sc.get('id') or i + 1}: {shot or '-'} → {new_shot}")
+    return notes
+
+
+def run_scene_props_step(job_dir: Path, script: dict[str, Any], request: dict[str, Any]) -> None:
+    style_id = str(request.get("styleId") or "").strip().lower()
+    if style_id not in STORY_PROP_STYLES:
+        return
+    try:
+        import scene_props  # local module in scripts/
+
+        religious = is_religious_job(script, request)
+        planned = scene_props.plan_prop_briefs(
+            job_dir, script, style_id, STYLE_DIRECTOR_SHOTS.get(style_id, {}), PROP_SHOTS[style_id], religious
+        )
+        if planned:
+            append_log(job_dir, f"[scene-props] planned briefs: {'; '.join(planned)}")
+        notes = enforce_story_prop_shots(script, style_id, religious)
+        if planned or notes:
+            atomic_write_json(job_dir / "script.json", script)
+        if notes:
+            append_log(job_dir, f"[scene-props] shot routing: {'; '.join(notes)}")
+
+        scene_props.run_scene_props_stage(job_dir, script, {**request, "id": request.get("id") or job_dir.name})
+        # A prop shot without props would be an empty stage — let the planner pick a style shot instead
+        drawn = (read_json(job_dir / "scene_props.json", {}) or {}).get("scenes") or {}
+        dropped = []
+        for sc in script.get("scenes") or []:
+            d = sc.get("direction") if isinstance(sc, dict) else None
+            if isinstance(d, dict) and d.get("shot") == PROP_SHOTS[style_id] and not drawn.get(str(sc.get("id"))):
+                d.pop("shot", None)
+                dropped.append(str(sc.get("id")))
+        if dropped:
+            append_log(job_dir, f"[scene-props] no props drawn for {', '.join(dropped)} → planner picks the shot")
+            atomic_write_json(job_dir / "script.json", script)
+    except Exception as exc:  # noqa: BLE001
+        append_log(job_dir, f"[scene-props] skipped: {exc}")
+
+
+def scene_props_for(job_dir: Path, scene_id: str, palette: dict[str, str] | None = None) -> list[dict[str, Any]]:
+    try:
+        import scene_props  # local module in scripts/
+
+        return scene_props.scene_props_for(job_dir, scene_id, palette)
+    except Exception:
+        return []
+
+
 def scene_vector_for(
     job_dir: Path,
     scene_id: str,
@@ -2419,6 +2553,7 @@ def build_props(
         str(s.get("id")): s for s in script_scenes if isinstance(s, dict) and s.get("id")
     }
 
+    religious_job = is_religious_job(script, request)
     merged_scenes: list[dict[str, Any]] = []
     tl_scenes = timeline.get("scenes") or []
     for idx, tl_sc in enumerate(tl_scenes):
@@ -2491,6 +2626,12 @@ def build_props(
             merged.pop("vector", None)
             if style_id.lower() in PURE_WORLD_STYLES:
                 merged.pop("flowImage", None)
+        merged.pop("storyProps", None)
+        if style_id.lower() in STORY_PROP_STYLES:
+            merged["worldTheme"] = "religious" if religious_job else "secular"
+            sprops = scene_props_for(job_dir, str(merged.get("id") or ""))
+            if sprops:
+                merged["storyProps"] = sprops
         merged_scenes.append(merged)
 
     fps = int(timeline.get("fps") or script.get("fps") or 30)
@@ -3095,6 +3236,8 @@ def stage_build(
             }
             run_scene_art_step(job_dir, art_script, request)
             run_scene_vector_step(job_dir, art_script, request)
+        if style_id.lower() in STORY_PROP_STYLES and not as_new_version:
+            run_scene_props_step(job_dir, script, request)
         props_path = build_props(job_dir, script, timeline, request)
 
         delta = credit_ledger.summarize_ledger_slice(ledger_start)

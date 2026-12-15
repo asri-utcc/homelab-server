@@ -41,3 +41,10 @@
 4. `motion-studio render <Comp> -o video_silent.mp4 --props /tmp/<slug>/timeline.json` (offload อัตโนมัติ) → ดูเฟรมจากไฟล์จริง
 5. `mix --bgm dawn_ambient --bgm-vol 0.12` → `brand_video.py --brand jaisangob` (ลายน้ำมุมอยู่ในคอมโพสิชันแล้ว ไม่ต้อง `--watermark`) → เช็ก True Peak ≤ −1.5 (ถ้าเกิน: `loudnorm TP=-2` แบบ `-c:v copy`) → `preview`
 6. ส่ง Telegram + โพสต์ YouTube `--channel islamic` + Facebook `--page islamic` (Reel + Story)
+
+## Story Props — วาดวัตถุใหม่ตามเนื้อหา (2026-12-15)
+สไตล์นี้กำหนด **โลก/โทนสี/วิธีวาด** เท่านั้น — วัตถุในภาพต้องมาจากเรื่องที่เล่า ห้ามยัดหัวข้อเทค/ประวัติศาสตร์ลงภาพอุปมาเดิม (เมือง-ฝน, กล่องหล่น, เรือ, ต้นกล้า, ตะเกียง, มัสยิด)
+- โรงงาน: `direction.propBrief` ต่อซีน → `scripts/scene_props.py` ให้ AI วาด 1–3 วัตถุ (hero/held/extra, กรอบ 400×400) ตามไวยากรณ์ภาพของสไตล์ → `scene.storyProps` → ช็อต `diorama-prop-hero` / `sil-prop-scene` / `parable-prop-stage` (ใช้ซ้ำได้)
+- คลิปไม่ใช่ศาสนา: ภาพอุปมาเดิมได้ไม่เกิน 1 ซีน, look-48 เปลี่ยนมัสยิดเป็นศาลากลาง+หอนาฬิกา (`worldTheme: secular`)
+- สคริปต์เก่าที่ไม่มี propBrief: `plan_prop_briefs` ให้ AI วางใหม่จากคำบรรยาย; วาดซ้ำ: `venv/bin/python scripts/scene_props.py --job <dir> --force`
+- คลิป bespoke ก็ใช้ `<StoryProp>` จาก `src/components/storyprops` ได้ — ต้องวาดวัตถุใหม่ทุกเรื่อง

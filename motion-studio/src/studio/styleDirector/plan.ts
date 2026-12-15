@@ -55,12 +55,17 @@ export function planStyleShots(
   def: StyleDirectorDef,
   scenes: StudioScene[],
 ): PlannedStyleShot[] {
-  const keys = Object.keys(def.shots);
+  const repeatable = new Set(def.repeatable || []);
+  const repUsage: Record<string, number> = {};
+  // Repeatable shots never join the budget rounds; they are only used when a scene asks for them.
+  const allKeys = Object.keys(def.shots);
+  const nonRep = allKeys.filter((k) => !repeatable.has(k));
+  const keys = nonRep.length > 0 ? nonRep : allKeys;
   if (scenes.length === 0) return [];
   if (keys.length === 0) return scenes.map(() => ({ shot: '', variant: 0 }));
 
   const keyByLower = new Map<string, string>();
-  for (const k of keys) {
+  for (const k of allKeys) {
     keyByLower.set(k.toLowerCase(), k);
   }
 
@@ -81,6 +86,17 @@ export function planStyleShots(
   let consecutiveData = 0;
 
   for (let i = 0; i < scenes.length; i++) {
+    // Repeatable shots (AI-prop stages) bypass the round budget when directed/inferred.
+    const wanted = directedKeys[i] || inferredKeys[i];
+    if (wanted && repeatable.has(wanted)) {
+      const variant = repUsage[wanted] || 0;
+      repUsage[wanted] = variant + 1;
+      prev = wanted;
+      consecutiveData = 0;
+      result.push({ shot: wanted, variant });
+      continue;
+    }
+
     // (a) Budget pool: only keys at current minimum usage.
     let minUsage = Infinity;
     for (const k of keys) {

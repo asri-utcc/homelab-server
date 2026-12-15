@@ -757,3 +757,17 @@ export const DynamicMotionStage: React.FC<DynamicMotionStageProps> = ({
     </div>
   );
 };
+
+/** Render AI vector elements (e.g. story props) inside an existing <svg>; shares the stage's anim + sanitising. */
+export function renderVectorElements(
+  elements: StudioVectorElement[] | undefined,
+  keyPrefix: string,
+  localFrame: number,
+  fps: number,
+  tokens: ResolvedStyleTokens,
+): React.ReactNode[] {
+  if (!Array.isArray(elements)) return [];
+  return elements
+    .slice(0, MAX_ELEMENTS)
+    .map((el, idx) => renderElement(el, `${keyPrefix}-${el?.id || idx}`, 0, localFrame, fps, tokens));
+}

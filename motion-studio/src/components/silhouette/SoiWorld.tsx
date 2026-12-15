@@ -239,6 +239,8 @@ export interface SoiWorldProps {
   children?: React.ReactNode;
   /** drawn inside the shop, behind the counter */
   shopInterior?: React.ReactNode;
+  /** non-religious topics: swap the masjid + minaret for a town hall + clock tower */
+  secular?: boolean;
 }
 
 const Sky: React.FC<{ cam: Cam; frame: number; dusk: number }> = ({ cam, frame, dusk }) => {
@@ -297,7 +299,29 @@ const Distant: React.FC<{ cam: Cam }> = ({ cam }) => {
   );
 };
 
-export const SoiWorld: React.FC<SoiWorldProps> = ({ cam, frame, dusk = 0, children, shopInterior }) => {
+/** Secular landmark occupying the masjid's lot (x 2650..3310): town hall + clock tower. */
+const TownHall: React.FC<{ lamp: number }> = ({ lamp }) => (
+  <>
+    <rect x={2660} y={520} width={640} height={340} fill={W.mosque} />
+    <path d="M 2640 524 L 2980 380 L 3320 524 Z" fill={W.mosqueShade} />
+    {[0, 1, 2, 3].map((k) => (
+      <g key={k}>
+        <rect x={2708 + k * 150} y={600} width={70} height={150} rx={6} fill={W.teal} />
+        <rect x={2718 + k * 150} y={610} width={50} height={130} rx={4} fill="#F6D48F" opacity={0.35 + lamp * 0.65} />
+      </g>
+    ))}
+    <rect x={2650} y={505} width={660} height={22} rx={4} fill={W.mosqueShade} />
+    {/* clock tower */}
+    <rect x={3190} y={-60} width={110} height={1060} fill={W.mosque} />
+    <rect x={3190} y={-60} width={30} height={1060} fill={W.mosqueShade} opacity={0.6} />
+    <path d="M 3176 -60 L 3245 -190 L 3314 -60 Z" fill={W.dome} />
+    <circle cx={3245} cy={40} r={40} fill="#F6EBD3" stroke={W.mosqueShade} strokeWidth={8} />
+    <path d="M 3245 40 L 3245 14 M 3245 40 L 3264 50" stroke="#4A3A2C" strokeWidth={6} strokeLinecap="round" />
+    <rect x={3176} y={120} width={138} height={24} rx={4} fill={W.mosqueShade} />
+  </>
+);
+
+export const SoiWorld: React.FC<SoiWorldProps> = ({ cam, frame, dusk = 0, children, shopInterior, secular = false }) => {
   const lamp = Math.max(0, Math.min(1, (dusk - 0.3) / 0.5));
   return (
     <svg width={1080} height={1920} viewBox="0 0 1080 1920" style={{ position: 'absolute', inset: 0 }}>
@@ -405,6 +429,10 @@ export const SoiWorld: React.FC<SoiWorldProps> = ({ cam, frame, dusk = 0, childr
         <circle cx={2292} cy={560} r={14} fill="#FFE9B8" opacity={0.25 + lamp * 0.75} />
         <circle cx={2292} cy={560} r={150} fill="url(#soiLampGlow)" opacity={lamp} />
 
+        {secular ? (
+          <TownHall lamp={lamp} />
+        ) : (
+          <>
         {/* ---------- masjid D ---------- */}
         <rect x={2660} y={560} width={640} height={300} fill={W.mosque} />
         {[0, 1, 2, 3].map((k) => (
@@ -438,6 +466,8 @@ export const SoiWorld: React.FC<SoiWorldProps> = ({ cam, frame, dusk = 0, childr
         <path d="M 3200 -120 Q 3196 -200 3237 -240 Q 3278 -200 3274 -120 Z" fill={W.dome} />
         <rect x={3233} y={-290} width={8} height={54} fill={W.gold} />
         <path d="M 3247 -300 A 15 15 0 1 1 3247 -326 A 11 11 0 1 0 3247 -300 Z" fill={W.gold} />
+          </>
+        )}
         {/* courtyard wall + gate */}
         <rect x={2280} y={760} width={1120} height={240} fill="#EFE2C8" />
         <rect x={2270} y={742} width={1140} height={24} rx={5} fill={W.mosqueShade} />

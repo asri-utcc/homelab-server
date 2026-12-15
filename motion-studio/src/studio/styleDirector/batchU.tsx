@@ -8,6 +8,7 @@ import {
   Camera,
   Cloud,
   Everyman,
+  H,
   Layer,
   Mountains,
   P,
@@ -25,6 +26,7 @@ import {
   makeSkyline,
   swellY,
 } from '../../components/parable';
+import { PropShadow, StoryProp, beatFrames, hasStoryProps, scenePropsOf } from '../../components/storyprops';
 import type { StudioScene } from '../types';
 import { sceneTexts } from './kit';
 import type { StyleDirectorDef, StyleShotArgs } from './types';
@@ -418,6 +420,120 @@ const Look49DawnPier: React.FC<StyleShotArgs> = ({ scene, sceneIndex, localFrame
   );
 };
 
+// ---------------------------------------------------------------------------
+// Shot 7: parable-prop-stage — Everyman beside the scene's own AI-drawn objects
+// (scripts/scene_props.py). The world/grade stay look-49; the objects come from the topic.
+// ---------------------------------------------------------------------------
+const PROP_FAR = makeSkyline('u-pf', -220, W + 220, 300, 640, P.tower);
+
+const PropBackdrop: React.FC<{ kind: number; f: number; dur: number; seed: string }> = ({ kind, f, dur, seed }) => {
+  const ground = 1490;
+  if (kind === 1) {
+    return (
+      <>
+        <Layer blur={2}>
+          <Sky g={P.skyGold} />
+          <SunGlow x={820} y={lerp(f, 0, dur, 1180, 1100)} r={70} glow={0.8} disc={0.7} />
+          <Cloud x={220} y={700} s={1.1} opacity={0.85} />
+          <Mountains y={ground - 10} color={P.mountainFar} seed={`${seed}-m`} h={140} />
+        </Layer>
+        <Layer>
+          <rect x={-100} y={ground - 20} width={W + 200} height={H} fill={P.grass} />
+          <rect x={-100} y={ground + 70} width={W + 200} height={H} fill={P.grassDark} opacity={0.55} />
+          <path d={`M 380 ${H} Q 520 ${ground + 120} 560 ${ground - 20} L 600 ${ground - 20} Q 640 ${ground + 120} 840 ${H} Z`} fill={P.path} opacity={0.8} />
+        </Layer>
+      </>
+    );
+  }
+  if (kind === 2) {
+    return (
+      <>
+        <Layer blur={2}>
+          <Sky g={P.skyDawn} />
+          <SunGlow x={260} y={1220} r={64} glow={0.7} />
+          <Cloud x={820} y={640} s={1} opacity={0.85} />
+          <Sea y={ground - 230} frame={f} color="#6E98A6" deep="#457C92" lines={6} />
+        </Layer>
+        <Layer>
+          <polygon points={`-100,${ground - 20} ${W + 100},${ground - 20} ${W + 100},${H} -100,${H}`} fill={P.wood} />
+          <rect x={-100} y={ground - 32} width={W + 200} height={16} fill={P.woodDark} />
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            <rect key={i} x={-20 + i * 210} y={ground - 16} width={7} height={500} fill={P.woodDark} opacity={0.45} />
+          ))}
+        </Layer>
+      </>
+    );
+  }
+  return (
+    <>
+      <Layer blur={4}>
+        <Sky g={P.skyDay} />
+        <Cloud x={200} y={640} s={1.2} opacity={0.9} />
+        <Cloud x={900} y={560} s={0.9} opacity={0.85} />
+        <Skyline towers={PROP_FAR} base={ground - 10} windowColor="#A3ACAD" />
+      </Layer>
+      <Layer>
+        <rect x={-100} y={ground - 20} width={W + 200} height={H} fill="#D9CDB5" />
+        <rect x={-100} y={ground - 24} width={W + 200} height={10} fill="#C4B596" />
+        <rect x={-100} y={ground + 150} width={W + 200} height={H} fill="#CDBFA4" opacity={0.6} />
+      </Layer>
+    </>
+  );
+};
+
+const Look49PropStage: React.FC<StyleShotArgs> = ({ scene, sceneIndex, localFrame, durationFrames, fps, tokens, variant = 0 }) => {
+  const islamic = isIslamicScene(scene);
+  const { hero, held, extras } = scenePropsOf(scene);
+  const flip = sceneIndex % 2 === 1;
+  const ground = 1490;
+  const heroX = flip ? 420 : 660;
+  const manX = flip ? 830 : 250;
+  const heroAt = 8;
+  const beats = beatFrames(scene, extras.length, durationFrames, 0.3, 0.68);
+  const point = spring({ frame: Math.max(0, localFrame - 22), fps, config: { damping: 16, stiffness: 70 } });
+  const towardHero = flip ? 'left' : 'right';
+  const pointArm = { sh: 10 + point * 68, el: -6 - point * 10 };
+  const rest = { sh: 8, el: 4 };
+  const holdArms = { sh: 10, el: -55 };
+
+  return (
+    <AbsoluteFill>
+      <Camera zoom={lerp(localFrame, 0, durationFrames, 1.0, 1.07)} focus={[540, 1250]}>
+        <PropBackdrop kind={(sceneIndex + variant) % 3} f={localFrame} dur={durationFrames} seed={`pp-${sceneIndex}`} />
+        <Layer>
+          {hero ? (
+            <>
+              <PropShadow x={heroX} y={ground} w={560} opacity={Math.min(1, localFrame / 14)} />
+              <StoryProp prop={hero} x={heroX} y={ground} size={600} frame={localFrame} fps={fps} tokens={tokens} at={heroAt} enter="rise" />
+            </>
+          ) : null}
+          <Everyman
+            x={manX}
+            y={ground + 20}
+            s={0.9}
+            frame={localFrame}
+            left={held ? holdArms : towardHero === 'left' ? pointArm : rest}
+            right={held ? holdArms : towardHero === 'right' ? pointArm : rest}
+            lookUp={held ? 0 : point * 0.25}
+            headTilt={held ? 6 : 0}
+            outfit={{ cap: islamic }}
+            hold={held ? <StoryProp prop={held} x={0} y={-262} size={290} anchor="center" frame={localFrame} fps={fps} tokens={tokens} at={4} enter="fade" /> : undefined}
+          />
+          {extras.slice(0, 2).map((ex, i) => {
+            const ex_x = i === 0 ? manX : heroX + (flip ? -150 : 150);
+            const ex_y = (i === 0 ? 770 : 690) + Math.sin((localFrame + i * 40) / 22) * 10;
+            return (
+              <StoryProp key={ex.id} prop={ex} x={Math.max(150, Math.min(930, ex_x))} y={ex_y} size={300} anchor="center" frame={localFrame} fps={fps} tokens={tokens} at={beats[i]} enter="pop" />
+            );
+          })}
+        </Layer>
+      </Camera>
+      <ParticleField count={18} seed={`pp-dust-${sceneIndex}`} color="#FFE6B8" drift={14} size={3} opacity={0.4} bokehRatio={0.25} />
+      <PaperGrade />
+    </AbsoluteFill>
+  );
+};
+
 // ============================================================================
 // REGISTRY — BATCH_U (look-49)
 // ============================================================================
@@ -433,7 +549,9 @@ export const BATCH_U: StyleDirectorDef[] = [
       'parable-golden-sky': Look49GoldenSky,
       'parable-sprout-earth': Look49SproutEarth,
       'parable-dawn-pier': Look49DawnPier,
+      'parable-prop-stage': Look49PropStage,
     },
+    repeatable: ['parable-prop-stage'],
     shotLabels: {
       'parable-city-rain':
         'เมืองตึกระฟ้าวินเทจเอียงบีบเข้ากลางสายฝน รถสีแดงวิ่งผ่าน ตัวละครยืนตัวเล็กบนทางเท้า (อุปมาความกดดัน/ติดอยู่)',
@@ -447,9 +565,13 @@ export const BATCH_U: StyleDirectorDef[] = [
         'ภาพตัดขวางใต้ดินและพื้นถนนคอนกรีต เมล็ดงอกรากดันรอยร้าวแตกออกจนผลิใบและบานดอกไม้ท่ามกลางฝน (สิ่งดีซ่อนอยู่)',
       'parable-dawn-pier':
         'ท่าเรือไม้ยามรุ่งอรุณ ตึกเปิดไฟอุ่น ทะเลสงบ เรือจอดปลอดภัย ตัวละครเงยหน้าเอื้อมมือรับแสงตะวัน (บทสรุป/ความหวัง)',
+      'parable-prop-stage':
+        'ตัวละครยืนคู่กับวัตถุที่ AI วาดใหม่ตามเนื้อหาซีน (เช่น จอ OLED, ชิป, กษัตริย์ไวกิ้ง) บนฉากกระดาษวินเทจ ของประกอบเด้งขึ้นตามจังหวะคำพูด',
     },
     infer: (scene) => {
-      if (scene.arabic || scene.source || scene.stat) return 'parable-golden-sky';
+      if (scene.arabic || scene.source) return 'parable-golden-sky';
+      if (hasStoryProps(scene)) return 'parable-prop-stage';
+      if (scene.stat) return 'parable-golden-sky';
       if (Array.isArray(scene.bullets) && scene.bullets.length >= 2) return 'parable-burden-stack';
       if (Array.isArray(scene.steps) && scene.steps.length >= 2) return 'parable-sprout-earth';
       if (scene.compare) return 'parable-storm-sea';

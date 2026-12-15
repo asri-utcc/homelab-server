@@ -10,6 +10,7 @@ import {
 import { CornerWatermark } from '../components/CornerWatermark';
 import { TornCaption } from '../components/cutout';
 import { DioramaCaption } from '../components/diorama/engine';
+import { InkCaption } from '../components/lineart/InkCaption';
 import { TopCaption } from '../components/parable';
 import { StoryCaption } from '../components/silhouette';
 import { SubtitleBar, SubtitleCue } from '../components/SubtitleBar';
@@ -702,6 +703,9 @@ export const StudioEngine: React.FC<StudioProps> = (props) => {
       )}
       {activeTokens.subtitle.mode === 'cutout' && (
         <TornCaption cues={mergedCues} frame={frame} bottom={SUBTITLE_BOTTOM_SAFE + 10} />
+      )}
+      {activeTokens.subtitle.mode === 'lineart' && (
+        <InkCaption cues={mergedCues} frame={frame} />
       )}
 
       {/* Layer 4: Standard Corner Watermark (top: 130, right: 48 Safe Zone) */}

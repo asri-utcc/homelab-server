@@ -28,7 +28,7 @@ import studio_job as sj  # noqa: E402
 
 CACHE_DIR = Path("/home/dev/.gemini/outputs/video-studio/scene-props-cache")
 SPEC_VERSION = 1
-PROP_STYLES = frozenset({"look-47", "look-48", "look-49"})
+PROP_STYLES = frozenset({"look-47", "look-48", "look-49", "look-51"})
 ROLES = ("hero", "held", "extra")
 MAX_PROPS = 3
 BOX = 400
@@ -53,6 +53,13 @@ STYLE_ART: dict[str, str] = {
         "paper #DCD0BA, kraft #C68A4C, slate blue #5C8EA0 / #3F7E99, dusty red #B2483A, olive #79B04A, "
         "mustard #E2B97E, ink #3A2E24. NO outlines. Give volume with one darker shade shape on the right side and "
         "one lighter highlight shape. Simple rounded geometric forms, generous negative space."
+    ),
+    "look-51": (
+        "Hand-drawn INK LINE ART on white paper with a light muted watercolour wash. Crisp black ink outlines "
+        "(#1C1C1C, strokeWidth 3-4) on every main form; fill main areas with paper white (#FDFDFC) or light muted "
+        "washes only: soft sky/water (#BCD6E6, #6F9CBD), warm sand (#EFE1C2), ochre (#D9A441), terracotta accent "
+        "(#C8642A), sage green (#8FAE86), slate blue (#3F5873). Use clean recognisable silhouettes and simple "
+        "detail strokes (#6B6862), no heavy dark solid blobs, no neon colours, no gradients."
     ),
 }
 
@@ -228,13 +235,18 @@ def plan_prop_briefs(
         "Example: 'หลัก: สมาร์ตโฟนจอ OLED ครึ่งจอดำ พิกเซลดับทีละจุด; ในมือ: แบตเตอรี่ขีดเขียว; ประกอบ: พิกเซล RGB'.\n"
         "- Never use generic metaphors (boxes, boats, rain, sprouts, random buildings, lanterns) unless the narration "
         "is literally about them.\n"
-        f"- shot: use {prop_shot} for scenes about the topic itself"
         + (
-            "; keep the scene's current shot only when it already fits a reflective/moral beat."
-            if religious
-            else "; this is NOT a religious clip, so use at most ONE of the other shots in the whole clip, never on the first scene, and never a mosque/maghrib shot."
+            "- shot: pick the ink-* shot that best matches each scene's structure (ink-walk-in, ink-sketch-hero, "
+            "ink-compare, ink-steps, ink-stat, ink-quote) — every ink-* shot draws the topic's Story Props, so vary shots across scenes.\n"
+            if style_id == "look-51"
+            else f"- shot: use {prop_shot} for scenes about the topic itself"
+            + (
+                "; keep the scene's current shot only when it already fits a reflective/moral beat."
+                if religious
+                else "; this is NOT a religious clip, so use at most ONE of the other shots in the whole clip, never on the first scene, and never a mosque/maghrib shot."
+            )
+            + "\n"
         )
-        + "\n"
     )
     text, _model = sj.run_agy_with_fallback(job_dir, prompt, timeout=150, task="video.vector-spec")
     raw = sj.extract_json_object(text)

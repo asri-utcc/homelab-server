@@ -47,7 +47,7 @@ SLOT_POLICIES: dict[str, dict[str, int | bool]] = {
 }
 
 # Self-contained animated visual worlds — never overwrite scenes with static Flow JPEGs
-PURE_WORLD_STYLES = frozenset({"look-47", "look-48", "look-49"})
+PURE_WORLD_STYLES = frozenset({"look-47", "look-48", "look-49", "look-50", "look-51"})
 
 ANICONIC_FORBIDDEN_RE = re.compile(
     r"\b(person|people|human|humans|man|men|woman|women|boy|girl|child|children|face|faces|"

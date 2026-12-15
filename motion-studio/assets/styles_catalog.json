@@ -1600,5 +1600,55 @@
       "ฮาร์ดคัต ซูมเร็ว ทรานซิชันหวือหวา และดนตรีมีกลอง (ใช้ dawn_ambient)"
     ],
     "prompt": "Make a 9:16 (1080x1920, 30 fps) Remotion reflective reel in the 'paper parable' look: flat geometric vector illustrations in muted vintage poster colours (dusty sky blue, sand, olive green, teal sea) under an aged-paper finish (sepia multiply, mottled paper fibres, cream haze at the top, film grain, brown vignette). One recurring faceless everyman (hair + beard shapes, no eyes or mouth, white thobe, grey trousers) appears in a new visual metaphor for every narrated phrase - e.g. towering skyscrapers in rain, boxes landing in his arms, a small boat in a storm, a sprout breaking through pavement, a dawn pier. Slow push-ins, wide-to-close rack-focus cuts with blurred backgrounds, one storytelling micro-animation per scene, 12-frame dissolves only. Bold cream-white Thai captions, one short phrase at a time, centred near the top. The scripture beat sits on a golden sky over a calm sea with Arabic text and a small source pill."
+  },
+  {
+    "id": "look-50",
+    "num": 50,
+    "enName": "Muhasabah Cutout",
+    "thName": "กระดาษตัดส่องใจ",
+    "category": "ขัดเกลาตนเองส่องใจ",
+    "refFile": "muhasabah-cutout.md",
+    "summary": "งานกระดาษตัด 2D โทนฟ้าครามหม่น-ครีม-ทอง แปะเทปโพลารอยด์ ป้ายฉีก และกระจกส่องหัวใจ เด้งตามคำพูดทีละจังหวะ ซับแถบกระดาษฉีกด้านล่าง",
+    "intro": "สไตล์กระดาษตัด 2D สำหรับคลิปขัดเกลาตนเองและวิพากษ์ใจ (มุหาสะบะฮ์) โทนฟ้าครามหม่น-ม่วง-ครีม-ทอง แปะเทปโพลารอยด์และป้ายกระดาษฉีกเด้งขึ้นทีละคำตามเสียงพากย์ พร้อมหัวใจทองลอกเทปคำอ้างและกระจกส่องใจ",
+    "visual": [
+      "ชุดสี 5 สี: พื้นคราม #5B6185, ม่วงเข้ม #443B69, กระดาษครีม #ECE9CF, ทองอุ่น #ECC96D, แดงสนิม #C85C4C",
+      "ตัวละครไร้หน้าและหัวใจทองแบบกระดาษตัดมีเงาบาง",
+      "ซับแถบกระดาษฉีกสีครีมด้านล่างพร้อมคำเน้น"
+    ],
+    "motion": [
+      "โพลารอยด์ ป้ายกระดาษฉีก และฟองคำพูดเด้งขึ้นทีละจังหวะตรงกับ direction.beats",
+      "เทปคำอ้างลอกออกจากหัวใจทองและฝาเปิดปล่อยเจตนาที่ซ่อนอยู่"
+    ],
+    "avoid": [
+      "น้ำเสียงสั่งสอนหรือดุว่า — ใช้สรรพนาม เรา เสมอ",
+      "สีสันฉูดฉาดหรือเอฟเฟกต์นีออน"
+    ],
+    "prompt": "Make a 9:16 (1080x1920, 30 fps) Remotion self-reflection reel in the 'Muhasabah Cutout' paper-cutout style: muted indigo background, cream torn-paper labels, taped polaroids, golden heart unmasking hidden intentions, oval golden mirror with scripture card, word-synced pop-in beats, and torn-paper bottom captions."
+  },
+  {
+    "id": "look-51",
+    "num": 51,
+    "enName": "Ink Line Art",
+    "thName": "ลายเส้นหมึกบนกระดาษ",
+    "category": "แอนิเมชันวาดเส้นหมึก",
+    "refFile": "line-art-animation.md",
+    "summary": "ลายเส้นหมึกดำบางบนกระดาษขาวในกรอบการ์ดพื้นเทาอุ่น ตัวละครลายเส้นเดินเท้าติดพื้นจริง วัตถุเฉพาะเรื่องวาดเส้นหมึกทีละเส้นแล้วระบายสีน้ำอ่อน พร้อมป้ายลายมือและซับขีดเส้นใต้สีส้มอิฐ",
+    "intro": "แอนิเมชันลายเส้นหมึกบนกระดาษ (ต่อยอดจาก JDhruv14/line-art-animation): การ์ดกระดาษขาวขอบหมึกบนพื้นหน้ากระดาษสีเทาอุ่น หัวข้อลายมือด้านบน ตัวละครลายเส้นแขนขาคู่เปิดเดินจริงแบบเท้าไม่ไถล วัตถุหลักและของประกอบทุกชิ้นถูกสร้างเฉพาะเนื้อหาแต่ละซีน (Story Props) แล้ววาดเส้นหมึกทีละเส้นก่อนลงสีน้ำอ่อน พร้อมลูกศร ป้ายลายมือ และซับหมึกดำใต้การ์ดที่ขีดเส้นใต้คำสำคัญด้วยหมึกสีส้มอิฐ",
+    "visual": [
+      "ชุดสีกระดาษและหมึก: พื้นหน้า #EBE8E2, การ์ดกระดาษ #FDFDFC, หมึกดำ #1C1C1C, หมึกอ่อน #6B6862, เน้นส้มอิฐ #C8642A, สีน้ำฟ้า #BCD6E6/#6F9CBD, ทราย #EFE1C2, เขียวเซจ #8FAE86",
+      "ฟิลเตอร์ขอบหมึกสั่นเล็กน้อย (feDisplacementMap) ให้เส้นเวกเตอร์อ่านเหมือนปากกาบนกระดาษจริง",
+      "ตัวละครลายเส้นแบบ open double-stroke limbs และเท้าติดพื้นด้วย gait solver",
+      "ซับไตเติลหมึกดำใต้การ์ด (y≈1546) เน้นคำสำคัญสีส้มอิฐพร้อมเส้นขีดใต้ที่วาดขึ้นสด"
+    ],
+    "motion": [
+      "วัตถุหลักและของประกอบวาดโครงเส้นหมึกทีละเส้น (stroke-dash draw) ก่อนค่อยๆ เติมสีน้ำอ่อน",
+      "ตัวละครเดินเข้ามาหยุดข้างวัตถุแล้วชี้/ถือ/คิด/โบกมือตามจังหวะคำพูด",
+      "ลูกศร วงกลมขีดวน ✓/✕ และเส้นขีดใต้ลากเส้นขึ้นสดตามคิวเสียง"
+    ],
+    "avoid": [
+      "พื้นหลังมืด นีออน ไล่สีหวือหวา หรือวัตถุ 3D มันวาว",
+      "ใช้วัตถุซ้ำเดิมข้ามเรื่อง — ทุกซีนต้องวาดวัตถุเฉพาะเนื้อหาผ่าน Story Props"
+    ],
+    "prompt": "Make a 9:16 (1080x1920, 30 fps) Remotion explainer reel in the 'Ink Line Art' style: warm grey paper page (#EBE8E2), hand-lettered Thai header, crisp white ink-bordered card (#FDFDFC), thin wobbly black ink strokes (#1C1C1C) with muted watercolour washes (#C8642A terracotta, #6F9CBD slate blue, #8FAE86 sage, #EFE1C2 sand), a double-stroke line-art walker with foot-locked gait, topic-specific story props that draw themselves stroke by stroke before washes fill in, curved ink arrows, scribbled highlight loops, and clean black captions beneath the card with a drawn terracotta underline."
   }
 ]

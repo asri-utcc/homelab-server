@@ -41,7 +41,7 @@ export type TransitionType =
   | 'spring'
   | 'cut';
 
-export type SubtitleMode = 'floating' | 'bar' | 'karaoke' | 'card' | 'silhouette' | 'parable' | 'cutout' | 'none';
+export type SubtitleMode = 'floating' | 'bar' | 'karaoke' | 'card' | 'silhouette' | 'parable' | 'cutout' | 'lineart' | 'none';
 
 export interface StylePalette {
   bg: string;
@@ -496,6 +496,7 @@ function mapSubtitleMode(raw?: StyleTokens): SubtitleMode {
     direct === 'silhouette' ||
     direct === 'parable' ||
     direct === 'cutout' ||
+    direct === 'lineart' ||
     direct === 'none'
   ) {
     return direct;
@@ -516,6 +517,8 @@ function mapSubtitleMode(raw?: StyleTokens): SubtitleMode {
       return 'parable';
     case 'cutout':
       return 'cutout';
+    case 'lineart':
+      return 'lineart';
     case 'none':
       return 'none';
     default:

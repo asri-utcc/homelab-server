@@ -363,19 +363,29 @@ STYLE_DIRECTOR_SHOTS: dict[str, dict[str, str]] = {
         "cutout-mirror-polish": "หัวใจทองส่องกระจกวงรีกรอบทอง เห็นจุดด่างดำของนัฟซูแล้วค่อยๆ จางหายกลายเป็นประกายแสงทองจากการรู้ตัว/อิสติฆฟาร พร้อมการ์ดอายะฮ์หรือหะดีษเศาะฮีหฺด้านบน (ซีนมุหาสะบะฮ์/หลักฐาน)",
         "cutout-two-hearts": "หัวใจทอง (ใจเรา) คู่กับหัวใจเทา (ใจคนอื่น) พร้อมแว่นขยายส่องใจเรา (✓) และเครื่องหมาย ✕ ห้ามล้วงใจคนอื่น หรือวงสนทนาระหว่างใจเรากับเงาในกระจก (ซีนปิด/หลักคิดสองฝั่ง)",
     },
+    "look-51": {
+        "ink-walk-in": "ตัวละครลายเส้นเดินเข้ามาหยุดข้างวัตถุหลักที่วาดด้วยหมึกทีละเส้นแล้วลงสีน้ำอ่อน พร้อมของประกอบและป้ายลายมือ (ซีนเปิด/แนะนำเรื่อง)",
+        "ink-sketch-hero": "ภาพสเก็ตช์ใหญ่ของวัตถุหลักกลางการ์ดกระดาษขาว วาดเส้นหมึกทีละเส้นพร้อมของประกอบ ลูกศรสีส้มอิฐ และป้ายลายมือรอบตัว (ซีนอธิบายกลไก/โครงสร้าง)",
+        "ink-compare": "การ์ดกระดาษแบ่งครึ่งด้วยเส้นประหมึก วัตถุฝั่งซ้าย-ขวาวาดทีละฝั่ง พร้อม ✓/✕ ลายมือ (ใช้กับ compare)",
+        "ink-steps": "วงกลมเลขลายมือขีดวนขึ้นทีละข้อตามจังหวะคำพูด ตัวละครลายเส้นยืนชี้ข้างวัตถุหลัก (ใช้กับ steps/bullets)",
+        "ink-stat": "ตัวเลขลายมือนับขึ้นในวงหมึกขีดวน พร้อมวัตถุหลักและตัวละครลายเส้นยืนชี้ (ใช้กับ stat)",
+        "ink-quote": "กรอบหมึกวาดรอบคำคม/โองการ/หะดีษพร้อมแหล่งอ้างอิง ตัวละครลายเส้นเดินมาหยุดกลางภาพและโบกมือ (ใช้กับ quote/สรุป/หลักฐาน)",
+        "ink-plain": "หน้ากระดาษลายเส้นพื้นฐานพร้อมตัวละคร (สำรองเมื่อไม่มีวัตถุ)",
+    },
 }
 
 # Self-contained animated visual worlds — never inject generic data-* shots, Flow JPEGs, Blender art, or DynamicMotionStage
-PURE_WORLD_STYLES = frozenset({"look-47", "look-48", "look-49", "look-50"})
+PURE_WORLD_STYLES = frozenset({"look-47", "look-48", "look-49", "look-50", "look-51"})
 
 # Pure worlds whose objects are AI-drawn per scene (scripts/scene_props.py). The world/palette/drawing grammar stay
 # fixed; the objects must come from the topic. PROP_SHOTS may repeat; METAPHOR_SHOTS are the old fixed metaphors,
 # rationed for non-religious topics so a Bluetooth clip never becomes a rainy city + boat + sprout again.
-STORY_PROP_STYLES = frozenset({"look-47", "look-48", "look-49"})
+STORY_PROP_STYLES = frozenset({"look-47", "look-48", "look-49", "look-51"})
 PROP_SHOTS: dict[str, str] = {
     "look-47": "diorama-prop-hero",
     "look-48": "sil-prop-scene",
     "look-49": "parable-prop-stage",
+    "look-51": "ink-walk-in",
 }
 METAPHOR_SHOTS: dict[str, frozenset[str]] = {
     "look-48": frozenset({"sil-pause-act", "sil-encounter", "sil-maghrib-moral"}),
@@ -1152,7 +1162,11 @@ def normalize_script(
     default_speed = (
         1.04
         if style_id_norm == "look-50"
-        else (1.1 if style_id_norm == "look-48" else (1.05 if (sacred or style_id_norm == "look-49") else 1.12))
+        else (
+            1.1
+            if style_id_norm in ("look-48", "look-51")
+            else (1.05 if (sacred or style_id_norm == "look-49") else 1.12)
+        )
     )
     speed_raw = request.get("speed") if request.get("speed") is not None else script.get("speed", default_speed)
     try:
@@ -1711,6 +1725,14 @@ def build_direction_rules(scene_count: int, style_id: str | None = None) -> str:
                 "  - สำหรับซีน cutout-heart-unmask: beats[0] คือประโยคข้ออ้างจริงของหัวข้อนั้น (เช่น \"ไม่คิดอะไร\", \"แค่นิดเดียว\", \"ไม่มีเวลา\" — ห้ามเขียนคำว่า 'คำอ้างบนเทป') ส่วน beats[1..3] คือเจตนาที่ซ่อนอยู่จริงที่จะพุ่งออกมาเมื่อเทปลอกออก\n"
                 "  - สำหรับซีน cutout-two-hearts: beats[0] คือหลักฝั่งใจเรา (เช่น \"ระวังหัวใจตัวเอง\") และ beats[1] คือหลักฝั่งคนอื่น (เช่น \"อย่ารีบตัดสินใคร\") — ห้ามเขียนคำเมตาอย่าง 'คำถามเช็กหัวใจ'\n"
                 "- ซับไตเติลแต่ละท่อนสั้นกระชับ 14–22 ตัวอักษรไทย ตรงตามคำพูดเป๊ะ เพื่อวางบนแถบกระดาษฉีกสีครีมด้านล่างได้สวย 1–2 บรรทัด\n"
+            )
+        elif sid == "look-51":
+            extra_style_rules = (
+                "- สไตล์ลายเส้นหมึกบนกระดาษ (look-51 — Ink Line Art): ทุกช็อตวาดวัตถุเฉพาะเนื้อหาด้วยเส้นหมึกดำทีละเส้นแล้วระบายสีน้ำอ่อนบนการ์ดกระดาษขาว\n"
+                "- สลับช็อตให้หลากหลายตามโครงสร้างซีน: ซีนเปิดใช้ ink-walk-in, อธิบายกลไก/ชิ้นส่วนใช้ ink-sketch-hero, "
+                "เปรียบเทียบใช้ ink-compare, ขั้นตอน/รายการใช้ ink-steps, ตัวเลขสถิติใช้ ink-stat, สรุป/คำคม/โองการใช้ ink-quote\n"
+                "- ใส่ \"beats\": [\"คำสั้น1\", \"คำสั้น2\"] (2–3 ป้ายสั้นๆ) ใน direction สำหรับซีน ink-walk-in / ink-sketch-hero / ink-steps เพื่อให้ป้ายลายมือขึ้นตรงจังหวะ\n"
+                "- ซับไตเติลแต่ละท่อนสั้นกระชับ 16–26 ตัวอักษรไทย วางใต้การ์ดกระดาษพร้อมขีดเส้นใต้คำสำคัญด้วยหมึกส้มอิฐ\n"
             )
         if sid in STORY_PROP_STYLES:
             extra_style_rules += (

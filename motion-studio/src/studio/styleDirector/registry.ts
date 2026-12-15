@@ -20,11 +20,12 @@ import { BATCH_S } from './batchS';
 import { BATCH_T } from './batchT';
 import { BATCH_U } from './batchU';
 import { BATCH_V } from './batchV';
+import { BATCH_W } from './batchW';
 import { DATA_SHOT_LABELS, DATA_SHOTS } from './dataShots';
 import type { StyleDirectorDef } from './types';
 
 /** Self-contained visual worlds whose native shots already cover data/narrative — never mix generic DATA_SHOTS */
-export const PURE_WORLD_STYLE_IDS = new Set(['look-47', 'look-48', 'look-49', 'look-50']);
+export const PURE_WORLD_STYLE_IDS = new Set(['look-47', 'look-48', 'look-49', 'look-50', 'look-51']);
 
 function normalizeId(id?: string): string {
   return (id || '').trim().toLowerCase();
@@ -78,6 +79,7 @@ function ensureInitialized(): Record<string, StyleDirectorDef> {
     BATCH_T,
     BATCH_U,
     BATCH_V,
+    BATCH_W,
   ];
 
   const dataShots = DATA_SHOTS;

@@ -1977,6 +1977,52 @@
         "transition": "fade",
         "promptHints": "เล่าเรื่องขัดเกลาตนเอง-วิพากษ์ใจ (มุหาสะบะฮ์) ด้วยน้ำเสียงเพื่อนคุยกันอย่างอ่อนโยนแต่ตรงใจ ใช้สรรพนาม เรา เสมอ โครงสร้าง: ยกภาพชีวิตประจำวัน → ชี้ชั้นที่แนบเนียน → ยอมรับเจตนาดีลดแรงต้าน → ตั้งคำถามส่องเจตนาเบื้องหลัง → กระจกส่องใจขออภัยและปรับปรุงพร้อมหลักฐานอายะฮ์/หะดีษเศาะฮีหฺ → ปิดด้วยหลัก 2 ฝั่ง (ระวังใจเรา อย่าล้วงใจคนอื่น) ภาพกระดาษตัด 5 สี คราม-ม่วง-ครีม-ทอง เด้งทีละคำตาม direction.beats (StyleDirector batchV)"
       }
+    },
+    "look-51": {
+      "id": "look-51",
+      "num": 51,
+      "enName": "Ink Line Art",
+      "thName": "ลายเส้นหมึกบนกระดาษ",
+      "category": "แอนิเมชันวาดเส้นหมึก",
+      "summary": "ลายเส้นหมึกดำบางบนกระดาษขาวในกรอบการ์ดพื้นเทาอุ่น ตัวละครลายเส้นเดินเท้าติดพื้นจริง วัตถุหลักและของประกอบเฉพาะเรื่องถูกวาดเส้นหมึกทีละเส้นแล้วระบายสีน้ำอ่อน ป้ายและซับลายมือขีดเส้นใต้สีส้มอิฐ",
+      "refFile": "line-art-animation.md",
+      "tokens": {
+        "family": "editorial-paper",
+        "palette": {
+          "bg": "#EBE8E2",
+          "bgSecondary": "#DFDBD3",
+          "fg": "#1C1C1C",
+          "muted": "#6B6862",
+          "accent": "#C8642A",
+          "accent2": "#6F9CBD",
+          "cardBg": "#FDFDFC",
+          "border": "#1C1C1C"
+        },
+        "subtitle": {
+          "mode": "lineart",
+          "accentColor": "#C8642A",
+          "theme": "light"
+        },
+        "typography": {
+          "fontFamily": "Mali, Noto Sans Thai, sans-serif",
+          "titleWeight": 700,
+          "subtitleStyle": "lineart"
+        },
+        "motion": {
+          "springDamping": 16,
+          "springStiffness": 150,
+          "transitionType": "fade",
+          "parallaxStrength": 0.15,
+          "glowIntensity": 0
+        },
+        "background": {
+          "pattern": "paper",
+          "vignette": 0.12,
+          "grain": 0.03
+        },
+        "transition": "fade",
+        "promptHints": "อธิบายเรื่องยากให้เห็นภาพด้วยลายเส้นหมึกดำบนกระดาษขาวในกรอบการ์ดพื้นเทาอุ่น ตัวละครลายเส้นเดินจริงแบบเท้าติดพื้น ข้างวัตถุเฉพาะเรื่องที่วาดเส้นหมึกทีละเส้นแล้วระบายสีน้ำอ่อน พร้อมลูกศร ป้ายลายมือ และซับหมึกดำขีดเส้นใต้สีส้มอิฐใต้การ์ด (StyleDirector batchW + Story Props)"
+      }
     }
   }
 }

@@ -21,6 +21,7 @@ import os
 from pathlib import Path
 import random
 import re
+import secrets
 import subprocess
 import time
 import sys
@@ -64,7 +65,9 @@ HISTORY_PATH = Path("/home/dev/.gemini/outputs/video-studio/daily_topics_history
 QUEUE_PATH = Path("/home/dev/.gemini/outputs/video-studio/daily_topic_queue.json")
 QUEUE_LOCK_PATH = "/tmp/daily-topic-queue.lock"
 STRATEGY_PATH = Path("/home/dev/.gemini/outputs/video-studio/youtube_strategy.json")
+STUDIO_PRESETS_PATH = Path("/home/dev/.local/share/motion-studio/assets/studio_style_presets.json")
 DASHBOARD_ORIGIN = "https://homelab.tail285279.ts.net"
+TOP_STYLE_COUNT = 5
 
 QUEUE_TARGET_SIZE = 10
 ALL_SLOTS = ("tech", "tazkiyah", "health", "history", "islamic")
@@ -240,21 +243,22 @@ STYLE_POOLS: dict[str, list[str]] = {
         "look-10", "look-12", "look-15", "look-19", "look-20", "look-21", "look-22",
         "look-24", "look-27", "look-29", "look-33", "look-34", "look-35", "look-37",
         "look-38", "look-39", "look-40", "look-41", "look-42", "look-45", "look-46",
-        "look-47", "look-49",
+        "look-47", "look-49", "look-51",
     ],
     "health": [
         "look-1", "look-2", "look-5", "look-7", "look-8", "look-14", "look-16",
         "look-18", "look-21", "look-23", "look-24", "look-26", "look-27", "look-31",
         "look-33", "look-36", "look-37", "look-38", "look-39", "look-43", "look-44",
-        "look-45", "look-47", "look-48", "look-49",
+        "look-45", "look-47", "look-48", "look-49", "look-51",
     ],
     "history": [
         "look-1", "look-3", "look-4", "look-6", "look-14", "look-16", "look-17",
         "look-19", "look-23", "look-26", "look-28", "look-30", "look-31", "look-32",
         "look-36", "look-43", "look-44", "look-46", "look-47", "look-48", "look-49",
+        "look-51",
     ],
     "islamic": [
-        "look-48", "look-49", "look-47",
+        "look-48", "look-49", "look-47", "look-51",
         "sacred-night", "sacred-dawn", "sacred-sunset",
     ],
     "tazkiyah": [
@@ -262,18 +266,18 @@ STYLE_POOLS: dict[str, list[str]] = {
     ],
 }
 
-# สไตล์เล่าเรื่องระดับเรือธง (2026-12-13): บังคับออกทุกวัน 1-2 คลิป/วัน (ไม่ปล่อยให้สุ่มหลุด)
-# และเรนเดอร์เต็มระบบผ่าน StyleDirector (batchS/T/U/V) โดยไม่ถูกภาพนิ่ง Google Flow ทับ
-SIGNATURE_STYLES = frozenset({"look-47", "look-48", "look-49", "look-50"})
+# สไตล์โลกเฉพาะตัว (Pure World / StyleDirector batchS-W): เรนเดอร์เต็มระบบโดยไม่ถูกภาพนิ่ง Google Flow ทับ
+SIGNATURE_STYLES = frozenset({"look-47", "look-48", "look-49", "look-50", "look-51"})
 SIGNATURE_STYLES_BY_SLOT: dict[str, list[str]] = {
-    "tech": ["look-47", "look-49"],
-    "health": ["look-47", "look-48", "look-49"],
-    "history": ["look-47", "look-48", "look-49"],
-    "islamic": ["look-48", "look-49", "look-47"],
+    "tech": ["look-47", "look-49", "look-51"],
+    "health": ["look-47", "look-48", "look-49", "look-51"],
+    "history": ["look-47", "look-48", "look-49", "look-51"],
+    "islamic": ["look-48", "look-49", "look-47", "look-51"],
     "tazkiyah": ["look-50"],
 }
 SACRED_CLASSIC_STYLES = ("sacred-night", "sacred-dawn", "sacred-sunset")
-FAVOURITE_STYLE_WEIGHTS: dict[str, float] = {"look-47": 3.0, "look-48": 3.0, "look-49": 3.0}
+GENERAL_EXCLUDED_STYLES = frozenset({"look-50"})
+FAVOURITE_STYLE_WEIGHTS: dict[str, float] = {"look-47": 3.0, "look-48": 3.0, "look-49": 3.0, "look-51": 3.0}
 STYLE_RECENT_DAYS = 10  # ห้ามซ้ำสไตล์ที่ใช้ไปแล้วภายใน N วันล่าสุด (ทุกสล็อตรวม)
 
 SLOT_DEFAULTS: dict[str, dict[str, Any]] = {
@@ -1329,51 +1333,374 @@ def _today_style_usage(target_date: date, slot: str) -> set[str]:
     return used
 
 
+_STYLE_CATALOG_CACHE: dict[str, dict[str, str]] | None = None
+
+SACRED_CATALOG_META: dict[str, dict[str, str]] = {
+    "sacred-night": {
+        "enName": "Sacred Night",
+        "thName": "ฟ้ายามค่ำคืนศักดิ์สิทธิ์",
+        "category": "อิสลาม/ดุอาอ์",
+        "summary": "ท้องฟ้ายามค่ำคืนมีดาวและแสงจันทร์นุ่ม สงบ เคารพ เหมาะกับดุอาอ์ อายะฮ์ และข้อคิดก่อนนอน",
+    },
+    "sacred-dawn": {
+        "enName": "Sacred Dawn",
+        "thName": "ฟ้ารุ่งอรุณศรัทธา",
+        "category": "อิสลาม/ความหวัง",
+        "summary": "แสงรุ่งอรุณโทนอุ่นอ่อนโยน เหมาะกับคำสอนเรื่องความหวัง การเริ่มต้นใหม่ ความเมตตา และซิกรุลลอฮ์",
+    },
+    "sacred-sunset": {
+        "enName": "Sacred Sunset",
+        "thName": "ฟ้าอัสดงเตือนใจ",
+        "category": "อิสลาม/บทเรียน",
+        "summary": "ท้องฟ้าสีทองยามอัสดง สงบ ลึกซึ้ง เหมาะกับหะดีษเตือนสติ บทเรียนชีวิต และความอดทน",
+    },
+}
+
+# กฎจับคู่คำสำคัญในเนื้อหากับสไตล์ภาพ (ใช้เป็นตัวช่วยและระบบสำรองเมื่อ AI ไม่ตอบ)
+CONTENT_STYLE_AFFINITY_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (r"(vs\.?|เทียบ|เปรียบเทียบ|ต่างกัน|ดีกว่า|ก่อน.?หลัง|before|after|vs\b)", ("look-27", "look-23", "look-51", "look-47", "look-45")),
+    (r"(กลไก|ทำงานยังไง|ทำไม.*ถึง|ขั้นตอน|โครงสร้าง|แยกชิ้น|ส่วนประกอบ|วิศวกรรม|เครื่อง|ชิป|แบต|จอ|เซนเซอร์|วงจร|พิมพ์เขียว|กลั่น|กรอง)", ("look-51", "look-46", "look-29", "look-47", "look-21", "look-9", "look-10")),
+    (r"(แอป|มือถือ|สมาร์ตโฟน|ios|android|apple|ui|หน้าจอ|แจ้งเตือน|แชต|โซเชียล|เว็บไซต์|คอม|แล็ปท็อป|ซอฟต์แวร์|รหัส|โค้ด|ai\b|เอไอ)", ("look-39", "look-38", "look-34", "look-35", "look-20", "look-22", "look-15", "look-1")),
+    (r"(สถิติ|เปอร์เซ็นต์|%|อันดับ|ranking|กราฟ|ตัวเลข|กี่|เท่าไหร่|สูงสุด|มากที่สุด|สัดส่วน|ข้อมูล)", ("look-33", "look-24", "look-18", "look-16", "look-45", "look-51")),
+    (r"(คลื่น|สัญญาณ|วิทยุ|เสียง|แสง|เรดาร์|ไฟฟ้า|ควอนตัม|อวกาศ|ดาวเทียม|เรโทร|ยุค\s*80|ยุค\s*90|crt|อนาล็อก)", ("look-41", "look-40", "look-3", "look-1", "look-37", "look-9")),
+    (r"(ประวัติศาสตร์|โบราณ|สงคราม|จักรวรรดิ|กษัตริย์|ยุค|ศตวรรษ|เส้นทาง|แผนที่|เดินเรือ|อารยธรรม|ค้นพบ|ไทม์ไลน์)", ("look-36", "look-6", "look-28", "look-4", "look-30", "look-48", "look-49", "look-51", "look-31")),
+    (r"(เงิน|ราคา|ต้นทุน|แพง|ถูก|เศรษฐกิจ|ธุรกิจ|บิล|ใบเสร็จ|ภาษี|ลงทุน|รายได้)", ("look-11", "look-13", "look-24", "look-12", "look-47", "look-33")),
+    (r"(สุขภาพ|ร่างกาย|สมอง|หัวใจ|เลือด|ความดัน|นอน|อาหาร|กิน|น้ำตาล|ลำไส้|ภูมิคุ้มกัน|กล้ามเนื้อ|ออกกำลัง|หมอ|โรค|ฮอร์โมน)", ("look-51", "look-47", "look-21", "look-18", "look-23", "look-2", "look-5", "look-39", "look-43")),
+    (r"(จิตวิทยา|นิสัย|ความเชื่อ|ความลับ|เบื้องหลัง|ลึกๆ|น้ำแข็ง|เรื่องเล่า|ชีวิต|ข้อคิด|อุปมา|นิทาน|สังคม)", ("look-14", "look-49", "look-48", "look-51", "look-8", "look-5", "look-42", "look-44", "look-31")),
+    (r"(โลก|ประเทศ|ข้ามทวีป|สายเคเบิล|อินเทอร์เน็ต|การบิน|ขนส่ง|ภูมิศาสตร์|ทะเล|มหาสมุทร)", ("look-19", "look-28", "look-4", "look-47", "look-51")),
+    (r"(วัน|ชั่วโมง|นาที|ปี|อายุ|ระยะเวลา|กี่วัน|ต่อเนื่อง|สะสม|สถิติโลก|รางวัล)", ("look-26", "look-17", "look-36", "look-6")),
+    (r"(ข่าว|พาดหัว|วิจัย|งานวิจัย|รายงาน|เอกสาร|โพสต์|ไวรัล)", ("look-32", "look-31", "look-42", "look-43", "look-25")),
+)
+
+
+def _load_style_catalog() -> dict[str, dict[str, str]]:
+    global _STYLE_CATALOG_CACHE
+    if _STYLE_CATALOG_CACHE is not None:
+        return _STYLE_CATALOG_CACHE
+    catalog: dict[str, dict[str, str]] = {}
+    raw = read_json_safe(STUDIO_PRESETS_PATH)
+    presets = (raw.get("presets") if isinstance(raw, dict) else None) or (raw if isinstance(raw, dict) else {})
+    if isinstance(presets, dict):
+        for sid, info in presets.items():
+            if not isinstance(info, dict):
+                continue
+            key = str(sid).strip().lower()
+            if not key:
+                continue
+            catalog[key] = {
+                "enName": str(info.get("enName") or key).strip(),
+                "thName": str(info.get("thName") or "").strip(),
+                "category": str(info.get("category") or "").strip(),
+                "summary": str(info.get("summary") or "").strip(),
+            }
+    for sid, meta in SACRED_CATALOG_META.items():
+        catalog.setdefault(sid, dict(meta))
+    _STYLE_CATALOG_CACHE = catalog
+    return catalog
+
+
+def _eligible_styles_for_slot(slot: str, catalog: dict[str, dict[str, str]]) -> list[str]:
+    if slot == "tazkiyah":
+        return ["look-50"]
+    if slot == "islamic":
+        return list(STYLE_POOLS["islamic"])
+    # สำหรับ tech / health / history: เปิดครบทุกสไตล์ในคลัง (~50 สไตล์ รวมถึง look-51) ยกเว้น look-50 (สงวนให้ tazkiyah) และ sacred-*
+    all_looks = [
+        sid for sid in catalog.keys()
+        if sid.startswith("look-") and sid not in GENERAL_EXCLUDED_STYLES
+    ]
+    if all_looks:
+        def _look_sort_key(s: str) -> tuple[int, str]:
+            m = re.match(r"^look-(\d+)$", s)
+            return (int(m.group(1)) if m else 9999, s)
+        return sorted(all_looks, key=_look_sort_key)
+    seen: list[str] = []
+    for k in ("tech", "health", "history"):
+        for st in STYLE_POOLS.get(k, []):
+            if st not in GENERAL_EXCLUDED_STYLES and st not in seen:
+                seen.append(st)
+    return seen
+
+
+def _build_fresh_style_pool(
+    eligible: list[str],
+    recent: set[str],
+    used_today: set[str],
+    last_used: dict[str, str],
+    last_slot: dict[str, str],
+    min_candidates: int = TOP_STYLE_COUNT,
+) -> list[str]:
+    fresh = [st for st in eligible if st not in recent and st not in used_today]
+    if len(fresh) >= min_candidates:
+        return fresh
+    # เติมสไตล์ที่ไม่ได้ใช้วันนี้ก่อน โดยเรียงจากเก่าที่สุด (ไม่เคยใช้มาก่อนขึ้นก่อน)
+    rem = [st for st in eligible if st not in fresh and st not in used_today]
+    rem.sort(key=lambda st: (last_slot.get(st, ""), last_used.get(st, ""), st))
+    pool = fresh + rem
+    if len(pool) >= min_candidates:
+        return pool[: max(min_candidates, len(fresh) + 8)]
+    # กรณีสุดวิสัย (เช่น พูลเล็กมาก): เติมที่เหลือ
+    tail = [st for st in eligible if st not in pool]
+    tail.sort(key=lambda st: (last_slot.get(st, ""), last_used.get(st, ""), st))
+    return pool + tail
+
+
+def _rank_top5_styles_heuristic(
+    *,
+    slot: str,
+    pool: list[str],
+    topic: str,
+    summary: str,
+    angle: str,
+    preferred_styles: list[str] | None,
+    last_used: dict[str, str],
+    last_slot: dict[str, str],
+    catalog: dict[str, dict[str, str]],
+    count: int = TOP_STYLE_COUNT,
+) -> tuple[list[str], dict[str, str]]:
+    text = f"{topic} {summary} {angle}".lower()
+    slot_pool_set = set(STYLE_POOLS.get(slot, []))
+    pref_set = set(preferred_styles or [])
+    scores: dict[str, float] = {st: 0.0 for st in pool}
+    reasons: dict[str, str] = {}
+
+    for pat, styles in CONTENT_STYLE_AFFINITY_RULES:
+        if re.search(pat, text, flags=re.IGNORECASE):
+            for rank_i, st in enumerate(styles):
+                if st in scores:
+                    bonus = max(1.2, 3.6 - rank_i * 0.45)
+                    scores[st] += bonus
+                    reasons.setdefault(st, "ตรงกับรูปแบบเนื้อหาในหัวข้อ")
+
+    # จับคู่คำใน summary/category ของแต่ละสไตล์กับเนื้อหา
+    tokens = {tok for tok in re.findall(r"[a-z]{3,}|[ก-๙]{3,}", text) if tok not in THAI_STOPWORDS}
+    for st in pool:
+        meta = catalog.get(st) or {}
+        blob = f"{meta.get('thName', '')} {meta.get('enName', '')} {meta.get('category', '')} {meta.get('summary', '')}".lower()
+        overlap = sum(1 for tok in tokens if tok in blob)
+        if overlap:
+            scores[st] += min(3.0, overlap * 0.75)
+        if st in slot_pool_set:
+            scores[st] += 1.4
+        if st in pref_set:
+            scores[st] += 0.8
+        # ให้โบนัสความสดใหม่ (ไม่เคยใช้เลย / ใช้มานานแล้ว)
+        if not last_used.get(st):
+            scores[st] += 0.9
+        elif not last_slot.get(st):
+            scores[st] += 0.45
+        # สัญญาณ tie-break เล็กน้อยตาม topic+style เพื่อไม่ให้คะแนนเท่ากันแล้วออก look-1 ตลอด
+        h = int(hashlib.sha256(f"{topic}:{st}".encode("utf-8")).hexdigest()[:8], 16)
+        scores[st] += (h % 1000) / 2500.0
+
+    ranked = sorted(pool, key=lambda st: (-scores[st], last_used.get(st, ""), st))
+    top = ranked[: min(count, len(ranked))]
+    for st in top:
+        meta = catalog.get(st) or {}
+        reasons.setdefault(st, meta.get("thName") or meta.get("enName") or st)
+    return top, reasons
+
+
+def _rank_top5_styles_ai(
+    *,
+    slot: str,
+    pool: list[str],
+    topic: str,
+    summary: str,
+    angle: str,
+    preferred_styles: list[str] | None,
+    catalog: dict[str, dict[str, str]],
+    count: int = TOP_STYLE_COUNT,
+) -> tuple[list[str], dict[str, str]]:
+    if not topic.strip() or len(pool) <= count:
+        return [], {}
+    pool_set = set(pool)
+    catalog_lines: list[str] = []
+    for st in pool:
+        meta = catalog.get(st) or {}
+        th = meta.get("thName") or ""
+        en = meta.get("enName") or st
+        cat = meta.get("category") or ""
+        desc = (meta.get("summary") or "")[:120]
+        catalog_lines.append(f"- {st} | {th} ({en}) [{cat}]: {desc}")
+    pref_hint = [st for st in (preferred_styles or []) if st in pool_set][:8]
+    prompt = (
+        f"คุณคือ Creative Director ของโรงงานวิดีโอสั้นแนวตั้ง 9:16 ภาษาไทย (หมวด: {slot})\n"
+        f"หัวข้อคลิป: {topic}\n"
+        + (f"สรุปเนื้อหา: {summary[:300]}\n" if summary else "")
+        + (f"มุมเล่าเรื่อง: {angle[:180]}\n" if angle else "")
+        + (f"สไตล์ที่เคยทำผลงานดีในหมวดนี้ (เป็นเพียงคำแนะนำ ไม่บังคับ): {', '.join(pref_hint)}\n" if pref_hint else "")
+        + f"\nรายชื่อสไตล์ที่พร้อมใช้งาน (คัดสไตล์ที่ใช้ซ้ำช่วงนี้ไปแล้วออกแล้ว — มีทั้งหมด {len(pool)} สไตล์):\n"
+        + "\n".join(catalog_lines)
+        + f"\n\nภารกิจ: คัดเลือกสไตล์ที่ **เหมาะสมกับเนื้อหาและวิธีเล่าเรื่องของคลิปนี้มากที่สุดจำนวน {count} สไตล์** "
+        "(ไม่ซ้ำกัน และควรมีความหลากหลายทางภาพทั้ง 5 แบบ เช่น วาดเส้น/3D/อินโฟกราฟิก/เล่าเรื่อง/เอดิทอเรียล ไม่เลือกสไตล์ที่หน้าตาคล้ายกันหมด)\n"
+        "ตอบกลับเป็น JSON object เดียวเท่านั้น ห้ามมีข้อความอื่น:\n"
+        '{"top5": [{"id": "look-...", "reason": "เหตุผลสั้นๆ 1 วลี"}]}'
+    )
+    homes = _list_agy_homes()
+    fixed_attempts = [
+        ("gemini-3-flash", homes[0]),
+        ("gemini-2.5-flash", homes[0]),
+    ]
+    if len(homes) > 1:
+        fixed_attempts.append(("gemini-3-flash", homes[1]))
+    attempts = _router_attempts("video.style-pick", fixed_attempts)[:3]
+    for model, home in attempts:
+        cmd = [
+            AGY_BIN,
+            "-p",
+            prompt,
+            "--model",
+            model,
+            "--disable-slash-commands",
+            "--dangerously-skip-permissions",
+            "--print-timeout",
+            "45s",
+        ]
+        env = {**os.environ, "HOME": home} if home else dict(os.environ)
+        try:
+            res = _run_agy_recorded(
+                model, home, cmd,
+                cwd="/home/dev/projects",
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=60,
+                check=False,
+            )
+            if res.returncode != 0:
+                continue
+            parsed = _extract_json_object(res.stdout or "")
+            raw_list = parsed.get("top5") if isinstance(parsed, dict) else None
+            if not isinstance(raw_list, list):
+                continue
+            picked: list[str] = []
+            reasons: dict[str, str] = {}
+            for item in raw_list:
+                sid = str(item.get("id") if isinstance(item, dict) else item).strip().lower()
+                if sid in pool_set and sid not in picked:
+                    picked.append(sid)
+                    if isinstance(item, dict) and item.get("reason"):
+                        reasons[sid] = str(item.get("reason")).strip()[:100]
+                if len(picked) >= count:
+                    break
+            if len(picked) >= min(3, count):
+                return picked, reasons
+        except Exception:
+            continue
+    return [], {}
+
+
+def select_style_top5_random(
+    slot: str,
+    target_date: date,
+    preferred_styles: list[str] | None = None,
+    *,
+    topic: str = "",
+    summary: str = "",
+    angle: str = "",
+    use_ai: bool = True,
+) -> dict[str, Any]:
+    """คัดสไตล์แบบ Top-5 เหมาะกับเนื้อหา แล้วสุ่ม 1 ใน 5 (2026-12-15):
+    - รอบ tazkiyah (15:00 น.): คงสไตล์เรือธง look-50 (กระดาษตัดส่องใจ) ตามโครงสร้างเฉพาะ 6 ซีน
+    - รอบ tech / health / history / islamic:
+      1) เปิดพูลสไตล์ทั้งหมดที่เข้าเกณฑ์ (50 สไตล์สำหรับ tech/health/history รวมถึง look-51; 7 สไตล์สำหรับ islamic)
+         และกรองสไตล์ที่เพิ่งใช้ภายใน STYLE_RECENT_DAYS วัน / วันนี้ออกก่อนเพื่อไม่ให้ซ้ำ
+      2) ให้ AI คัด Top 5 สไตล์ที่เหมาะกับเนื้อหา (topic + summary + angle) ที่สุด (มีตัวจัดอันดับสำรองเมื่อ AI ไม่ตอบ)
+      3) สุ่มเลือก 1 สไตล์จาก Top 5 ด้วยความสุ่มจริง (secrets.choice)
+    """
+    if slot == "tazkiyah":
+        return {
+            "styleId": "look-50",
+            "top5": ["look-50"],
+            "method": "tazkiyah-signature",
+            "reasons": {"look-50": "สไตล์กระดาษตัดส่องใจเฉพาะหมวด Tazkiyah"},
+        }
+
+    catalog = _load_style_catalog()
+    eligible = _eligible_styles_for_slot(slot, catalog)
+    recent, last_used = _recent_style_usage(target_date, slot)
+    last_slot = _last_used_for_slot(target_date, slot)
+    used_today = _today_style_usage(target_date, slot)
+
+    # สำหรับ islamic พูลมี 7 สไตล์ กรองแค่วันนี้ + สไตล์ล่าสุดของสล็อตนี้เพื่อคงตัวเลือก >= 5
+    if slot == "islamic":
+        latest_islamic = max(last_slot.items(), key=lambda kv: kv[1])[0] if last_slot else ""
+        islamic_recent = {latest_islamic} if latest_islamic else set()
+        pool = _build_fresh_style_pool(eligible, islamic_recent, used_today, last_used, last_slot, min_candidates=TOP_STYLE_COUNT)
+    else:
+        pool = _build_fresh_style_pool(eligible, recent, used_today, last_used, last_slot, min_candidates=TOP_STYLE_COUNT)
+
+    top5: list[str] = []
+    reasons: dict[str, str] = {}
+    method = "heuristic-top5"
+
+    if use_ai and topic.strip() and len(pool) > TOP_STYLE_COUNT:
+        ai_top, ai_reasons = _rank_top5_styles_ai(
+            slot=slot,
+            pool=pool,
+            topic=topic,
+            summary=summary,
+            angle=angle,
+            preferred_styles=preferred_styles,
+            catalog=catalog,
+            count=TOP_STYLE_COUNT,
+        )
+        if ai_top:
+            top5 = list(ai_top)
+            reasons.update(ai_reasons)
+            method = "ai-top5"
+
+    if len(top5) < min(TOP_STYLE_COUNT, len(pool)):
+        heur_top, heur_reasons = _rank_top5_styles_heuristic(
+            slot=slot,
+            pool=pool,
+            topic=topic,
+            summary=summary,
+            angle=angle,
+            preferred_styles=preferred_styles,
+            last_used=last_used,
+            last_slot=last_slot,
+            catalog=catalog,
+            count=TOP_STYLE_COUNT,
+        )
+        for st in heur_top:
+            if st not in top5:
+                top5.append(st)
+                reasons.setdefault(st, heur_reasons.get(st, ""))
+            if len(top5) >= TOP_STYLE_COUNT:
+                break
+
+    chosen = secrets.choice(top5)
+    return {
+        "styleId": chosen,
+        "top5": top5,
+        "method": method,
+        "reasons": {st: reasons.get(st, "") for st in top5},
+    }
+
+
 def pick_style_for_slot(
     slot: str,
     target_date: date,
     preferred_styles: list[str] | None = None,
+    *,
+    topic: str = "",
+    summary: str = "",
+    angle: str = "",
+    use_ai: bool = True,
 ) -> str:
-    """คัดสไตล์แบบรับประกันความหลากหลาย (2026-12-13):
-    - บังคับออก look-47/48/49 ทุกวันอย่างน้อย 1–2 คลิป/วัน (1 รอบในกลุ่ม tech/health/history หมุนสล็อตทุกวัน
-      + รอบ islamic ใช้ look-48/49/47 3 ใน 4 วัน สลับ sacred-* 1 ใน 4 วัน)
-    - รอบทั่วไปที่เหลือสุ่มจากพูลเต็ม 20–30 สไตล์ของสล็อต (ห้ามซ้ำภายใน STYLE_RECENT_DAYS วัน)
-      โดย preferred_styles จาก youtube_strategy.json ให้โบนัสน้ำหนัก 1.5x แทนการบีบพูลให้แคบลง
-    """
-    recent, last_used = _recent_style_usage(target_date, slot)
-    last_slot = _last_used_for_slot(target_date, slot)
-    used_today = _today_style_usage(target_date, slot)
-    rng = random.Random(f"{target_date.isoformat()}:{slot}")
-    day_ord = target_date.toordinal()
-
-    # 0) รอบ tazkiyah (15:00 น.): ล็อกสไตล์เรือธง look-50 (Muhasabah Cutout — กระดาษตัดส่องใจ) ทุกวัน
-    if slot == "tazkiyah":
-        return "look-50"
-
-    # 1) รอบ islamic: 3 ใน 4 วันใช้ look-48 / look-49 / look-47, อีก 1 ใน 4 วันสลับ sacred-night/dawn/sunset
-    if slot == "islamic":
-        if day_ord % 4 != 3:
-            return _pick_least_recently_used(SIGNATURE_STYLES_BY_SLOT["islamic"], last_used, used_today, rng, last_slot)
-        return _pick_least_recently_used(list(SACRED_CLASSIC_STYLES), last_used, used_today, rng, last_slot)
-
-    # 2) รอบ tech/health/history: ทุกวันบังคับ 1 สล็อตหมุนเวียนให้ได้ look-47 / look-48 / look-49
-    general_slots = ("tech", "health", "history")
-    daily_sig_slot = general_slots[day_ord % len(general_slots)]
-    if slot == daily_sig_slot:
-        return _pick_least_recently_used(SIGNATURE_STYLES_BY_SLOT[slot], last_used, used_today, rng, last_slot)
-
-    # 3) สล็อตทั่วไปที่เหลือ: สุ่มจากพูลเต็มทุกสไตล์ของสล็อต (ไม่รวม signature เพื่อกระจายสไตล์อื่นให้ทั่วถึง)
-    standard_pool = [st for st in STYLE_POOLS[slot] if st not in SIGNATURE_STYLES]
-    if not standard_pool:
-        standard_pool = list(STYLE_POOLS[slot])
-    fresh = [st for st in standard_pool if st not in recent and st not in used_today]
-    if not fresh:
-        avail = [st for st in standard_pool if st not in used_today] or standard_pool
-        oldest = min(last_used.get(st, "") for st in avail)
-        fresh = [st for st in avail if last_used.get(st, "") == oldest]
-    pref_set = set(preferred_styles or [])
-    weights = [1.5 if st in pref_set else 1.0 for st in fresh]
-    return rng.choices(fresh, weights=weights, k=1)[0]
+    """Wrapper คืนเฉพาะ styleId จากระบบคัด Top-5 เหมาะกับเนื้อหาแล้วสุ่ม 1 ใน 5."""
+    res = select_style_top5_random(
+        slot,
+        target_date,
+        preferred_styles,
+        topic=topic,
+        summary=summary,
+        angle=angle,
+        use_ai=use_ai,
+    )
+    return str(res["styleId"])
 
 
 def atomic_write_json(path: Path, data: Any) -> None:
@@ -3220,11 +3547,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Error: --duration ต้องอยู่ระหว่าง {MIN_DURATION} ถึง {MAX_DURATION} วินาที", file=sys.stderr)
         return 1
 
-    style_id = str(
-        args.style or pick_style_for_slot(slot, target_date, slot_strategy.get("preferredStyles"))
-    ).strip()
-    if not JOB_ID_RE.fullmatch(style_id):
-        print(f"Error: --style ไม่ตรงรูปแบบ ^[a-z0-9-]{{6,40}}$ (ได้รับ '{style_id}')", file=sys.stderr)
+    explicit_style = str(args.style or "").strip()
+    if explicit_style and not JOB_ID_RE.fullmatch(explicit_style):
+        print(f"Error: --style ไม่ตรงรูปแบบ ^[a-z0-9-]{{6,40}}$ (ได้รับ '{explicit_style}')", file=sys.stderr)
         return 1
 
     bgm = str(args.bgm or SLOT_DEFAULTS[slot]["bgm"]).strip()
@@ -3279,6 +3604,7 @@ def main(argv: list[str] | None = None) -> int:
             ):
                 existing_req = read_json_safe(job_dir / "request.json")
                 req_meta = existing_req if isinstance(existing_req, dict) else {}
+                style_id_done = str(req_meta.get("styleId") or existing_job.get("styleId") or explicit_style or "").strip()
                 topic_done = str(existing_job.get("topic") or req_meta.get("topic") or existing_info["title"]).strip()
                 yt_title_done = str(req_meta.get("ytTitle") or topic_done).strip()
                 tags_done = req_meta.get("ytTags") if isinstance(req_meta.get("ytTags"), list) else []
@@ -3302,7 +3628,7 @@ def main(argv: list[str] | None = None) -> int:
                         topic=topic_done,
                         yt_title=str(yt_info.get("title") or yt_title_done),
                         yt_url=str(yt_info.get("url") or ""),
-                        style_id=style_id,
+                        style_id=style_id_done,
                     )
                     if send_telegram:
                         credit = read_credit_info(env)
@@ -3311,7 +3637,7 @@ def main(argv: list[str] | None = None) -> int:
                             target_date=target_date,
                             job_id=job_id,
                             topic=topic_done,
-                            style_id=style_id,
+                            style_id=style_id_done,
                             info=existing_info,
                             credit=credit,
                             yt_info=yt_info,
@@ -3333,7 +3659,8 @@ def main(argv: list[str] | None = None) -> int:
         queue_topic_id = ""
         topic_summary = ""
         topic_source_ref = ""
-        sky_mode = style_id.split("sacred-", 1)[1] if style_id.startswith("sacred-") else "night"
+        sky_mode = ""
+        req_meta: dict[str, Any] = {}
 
         if resume_existing:
             req_old = read_json_safe(job_dir / "request.json")
@@ -3381,6 +3708,43 @@ def main(argv: list[str] | None = None) -> int:
                         sky_mode = str(picked.get("skyMode")).strip()
                     topic_source = picked["source"]
 
+        # คัดเลือกสไตล์หลังรู้หัวข้อ/เนื้อหาแล้ว: หา Top 5 ที่เหมาะกับเนื้อหาแล้วสุ่ม 1 ใน 5
+        style_top5: list[str] = []
+        style_method = "manual"
+        style_reasons: dict[str, str] = {}
+        if explicit_style:
+            style_id = explicit_style
+            style_top5 = [style_id]
+            style_method = "manual"
+        elif resume_existing and str(req_meta.get("styleId") or (existing_job or {}).get("styleId") or "").strip():
+            style_id = str(req_meta.get("styleId") or (existing_job or {}).get("styleId") or "").strip()
+            raw_cands = req_meta.get("styleCandidates")
+            style_top5 = list(raw_cands) if isinstance(raw_cands, list) else [style_id]
+            style_method = str(req_meta.get("styleSelectionMethod") or "resume")
+        else:
+            pick_res = select_style_top5_random(
+                slot,
+                target_date,
+                slot_strategy.get("preferredStyles"),
+                topic=topic,
+                summary=topic_summary,
+                angle=angle,
+                use_ai=not getattr(args, "no_ai", False),
+            )
+            style_id = str(pick_res["styleId"]).strip()
+            style_top5 = list(pick_res.get("top5") or [style_id])
+            style_method = str(pick_res.get("method") or "top5-random")
+            style_reasons = dict(pick_res.get("reasons") or {})
+            print(
+                f"[style-pick] Top-5 ({style_method}) สำหรับ '{topic[:60]}': {style_top5} -> สุ่มได้ {style_id}",
+                flush=True,
+            )
+        if not JOB_ID_RE.fullmatch(style_id):
+            print(f"Error: styleId ไม่ตรงรูปแบบ ^[a-z0-9-]{{6,40}}$ (ได้รับ '{style_id}')", file=sys.stderr)
+            return 1
+        if not sky_mode:
+            sky_mode = style_id.split("sacred-", 1)[1] if style_id.startswith("sacred-") else "night"
+
         notes = build_slot_notes(
             slot,
             topic,
@@ -3417,13 +3781,15 @@ def main(argv: list[str] | None = None) -> int:
             flow_cfg["session"] = str(args.flow_session).strip()
             flow_cfg["haltOnGate"] = True
 
-        # look-47/48/49 เรนเดอร์ผ่าน StudioEngine เสมอ (แม้เป็นสล็อต islamic) พร้อมคงกติกาเนื้อหาอิสลามครบถ้วน
+        # look-47/48/49/51 เรนเดอร์ผ่าน StudioEngine เสมอ (แม้เป็นสล็อต islamic) พร้อมคงกติกาเนื้อหาอิสลามครบถ้วน
         content_mode = "standard" if is_signature_style else SLOT_DEFAULTS[slot].get("contentMode", "standard")
         created_at = now_utc_iso()
         request_payload: dict[str, Any] = {
             "id": job_id,
             "topic": topic,
             "styleId": style_id,
+            "styleCandidates": style_top5,
+            "styleSelectionMethod": style_method,
             "durationSec": duration_sec,
             "mode": "oneshot",
             "bgm": bgm,
@@ -3460,6 +3826,12 @@ def main(argv: list[str] | None = None) -> int:
                 f"  contentMode: {content_mode} | styleId: {style_id} | durationSec: {duration_sec} | bgm: {bgm} | "
                 f"strategyDate: {slot_strategy.get('date') or 'none'} | sendTelegram: {send_telegram}"
             )
+            if style_top5:
+                print(f"  styleTop5 ({style_method}): {', '.join(style_top5)} -> picked: {style_id}")
+                for sid_c in style_top5:
+                    if style_reasons.get(sid_c):
+                        mark = "★" if sid_c == style_id else "·"
+                        print(f"    {mark} {sid_c}: {style_reasons[sid_c]}")
             print(f"  tags: {', '.join(tags)}")
             print(f"  notes ({len(notes)} chars): {notes}")
             return 0

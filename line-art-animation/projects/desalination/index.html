@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>กลั่นน้ำทะเลเป็นน้ำจืด · line-art</title>
+<style>
+  @font-face { font-family: 'Purisa'; src: url('fonts/Purisa-Bold.ttf'); font-weight: 700; }
+  @font-face { font-family: 'NotoThai'; src: url('fonts/NotoSansThai-Bold.ttf'); font-weight: 700; }
+  html, body { margin: 0; height: 100%; background: #ebe8e2; overflow: hidden; }
+  body { display: grid; place-items: center; }
+  #stage { height: 100vh; aspect-ratio: 9 / 16; max-width: 100vw; }
+  #stage svg { display: block; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+  <div id="stage"></div>
+  <script src="./timeline.js"></script>
+  <script type="module" src="./main.ts"></script>
+</body>
+</html>

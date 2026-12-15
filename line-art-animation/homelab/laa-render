@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# laa-render — homelab wrapper for the line-art-animation kit.
+#   laa-render build <projectDir> [--data timeline.json]      → <projectDir>/dist/index.html (single file, works on file://)
+#   laa-render still <projectDir> <sec> [-o out.png] [--size WxH]   one frame on homelab (light, nice'd)
+#   laa-render video <projectDir> --seconds N [--fps 30] [--size 1080x1920] [--node asridaytrade] -o out.mp4
+# Video capture + encode is ALWAYS offloaded to an Agent Hub worker (agent-ctl run); never runs on homelab.
+set -euo pipefail
+KIT="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+ESBUILD=/home/dev/.local/share/motion-studio/node_modules/.bin/esbuild
+AGENT=/home/dev/.local/bin/agent-ctl
+cmd=${1:-}; shift || true
+die() { echo "laa-render: $*" >&2; exit 1; }
+
+build() {
+  local dir=$1; shift; local data=""
+  while [[ $# -gt 0 ]]; do case $1 in --data) data=$2; shift 2;; *) die "unknown build arg $1";; esac; done
+  dir=$(readlink -f "$dir"); mkdir -p "$dir/dist"
+  local entry; entry=$(grep -oP '<script type="module" src="\./\K[^"]+' "$dir/index.html" | head -1)
+  [[ -n $entry ]] || die "index.html needs <script type=\"module\" src=\"./<entry>.ts\">"
+  "$ESBUILD" "$dir/$entry" --bundle --format=iife --target=chrome110 --log-level=warning --outfile="$dir/dist/bundle.js"
+  python3 - "$dir" "$data" <<'PY'
+import base64, json, mimetypes, os, re, sys
+d, data = sys.argv[1], sys.argv[2]
+html = open(os.path.join(d, 'index.html'), encoding='utf-8').read()
+def inline_url(m):
+    p = os.path.join(d, m.group(1))
+    mt = {'.ttf': 'font/ttf', '.otf': 'font/otf', '.woff2': 'font/woff2', '.woff': 'font/woff'}.get(os.path.splitext(p)[1]) or mimetypes.guess_type(p)[0] or 'application/octet-stream'
+    return "url('data:%s;base64,%s')" % (mt, base64.b64encode(open(p, 'rb').read()).decode())
+html = re.sub(r"url\('(?!data:|https?:)([^']+)'\)", inline_url, html)
+tl = ''
+if data:
+    tl = '<script>window.__TL = %s;</script>' % json.dumps(json.load(open(data, encoding='utf-8')), ensure_ascii=False)
+html = re.sub(r'<script src="\./timeline\.js"></script>', lambda m: tl, html)
+js = open(os.path.join(d, 'dist', 'bundle.js'), encoding='utf-8').read().replace('</script', '<\\/script')
+html = re.sub(r'<script type="module" src="\./[^"]+"></script>', lambda m: '<script>\n' + js + '\n</script>', html)
+open(os.path.join(d, 'dist', 'index.html'), 'w', encoding='utf-8').write(html)
+print(os.path.join(d, 'dist', 'index.html'), f'{len(html)/1024:.0f} KB')
+PY
+}
+
+size_wh() { W=${1%x*}; H=${1#*x}; }
+
+case $cmd in
+  build) build "$@";;
+  still)
+    dir=$1 sec=$2; shift 2; out="" size=1080x1920
+    while [[ $# -gt 0 ]]; do case $1 in -o) out=$2; shift 2;; --size) size=$2; shift 2;; *) die "unknown arg $1";; esac; done
+    size_wh "$size"; dir=$(readlink -f "$dir"); out=${out:-$dir/dist/still_${sec}.png}
+    tmp=$(mktemp -d /tmp/laa-still.XXXX)
+    nice -n 15 node "$KIT/scripts/capture.ts" "file://$dir/dist/index.html?debug" "$tmp" 1 30 "$W" "$H" "__step($sec)" >/dev/null
+    mv "$tmp/f0000.png" "$out"; rm -rf "$tmp"; echo "$out";;
+  video)
+    dir=$1; shift; secs="" fps=30 size=1080x1920 node=asridaytrade out=""
+    while [[ $# -gt 0 ]]; do case $1 in --seconds) secs=$2; shift 2;; --fps) fps=$2; shift 2;; --size) size=$2; shift 2;; --node) node=$2; shift 2;; -o) out=$2; shift 2;; *) die "unknown arg $1";; esac; done
+    [[ -n $secs && -n $out ]] || die "video needs --seconds and -o"
+    size_wh "$size"; dir=$(readlink -f "$dir")
+    frames=$(python3 -c "import math;print(math.ceil($secs*$fps))")
+    job=$(mktemp -d /tmp/laa-job.XXXX)
+    cp "$dir/dist/index.html" "$KIT/scripts/capture.ts" "$job/"
+    cat > "$job/run.bat" <<'BAT'
+@echo off
+setlocal
+set "CHROME=C:\Program Files\Google\Chrome\Application\chrome.exe"
+if not exist "%CHROME%" set "CHROME=C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
+set "U=%LAB_IN_DIR:\=/%"
+echo LAB_PROGRESS 5 capturing %LAA_FRAMES% frames
+node --experimental-strip-types --no-warnings "%LAB_IN_DIR%\capture.ts" "file:///%U%/index.html?debug" "%LAB_WORK_DIR%\frames" %LAA_FRAMES% %LAA_FPS% %LAA_W% %LAA_H% || exit /b 1
+echo LAB_PROGRESS 85 encoding
+ffmpeg -y -v error -framerate %LAA_FPS% -i "%LAB_WORK_DIR%\frames\f%%04d.png" -c:v libx264 -preset slow -crf 16 -pix_fmt yuv420p -movflags +faststart -tune animation "%LAB_OUT_DIR%\video.mp4" || exit /b 1
+echo LAB_PROGRESS 100 done
+BAT
+    cat > "$job/run.sh" <<'SH'
+set -e
+U="$LAB_IN_DIR"
+node --experimental-strip-types --no-warnings "$LAB_IN_DIR/capture.ts" "file://$U/index.html?debug" "$LAB_WORK_DIR/frames" "$LAA_FRAMES" "$LAA_FPS" "$LAA_W" "$LAA_H"
+ffmpeg -y -v error -framerate "$LAA_FPS" -i "$LAB_WORK_DIR/frames/f%04d.png" -c:v libx264 -preset slow -crf 16 -pix_fmt yuv420p -movflags +faststart -tune animation "$LAB_OUT_DIR/video.mp4"
+SH
+    od=/home/dev/.gemini/outputs/offload/laa-$(basename "$job")
+    set +e
+    "$AGENT" run --name "line-art-render" --node "$node" --requires ffmpeg --input "$job/index.html" --input "$job/capture.ts" --input "$job/run.bat" --input "$job/run.sh" \
+      --env LAA_FRAMES="$frames" --env LAA_FPS="$fps" --env LAA_W="$W" --env LAA_H="$H" \
+      --cmd-win 'call "%LAB_IN_DIR%\run.bat"' --cmd-posix 'sh "$LAB_IN_DIR/run.sh"' \
+      --timeout 5400 --out-dir "$od"
+    rc=$?; set -e
+    [[ $rc -eq 0 ]] || { echo "worker job failed (rc=$rc); log: $od/_job.log" >&2; exit $rc; }
+    f=$(find "$od" -name video.mp4 | head -1); [[ -n $f ]] || die "no video.mp4 in $od"
+    mkdir -p "$(dirname "$out")"; mv "$f" "$out"; rm -rf "$job"; echo "$out";;
+  *) sed -n 2,7p "$0"; exit 1;;
+esac

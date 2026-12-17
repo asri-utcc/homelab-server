@@ -42,7 +42,7 @@ def lint_hook(hook: str, slot: str = "") -> list[str]:
 
 def lint_title(title: str) -> list[str]:
     out = []
-    t = re.sub(r"#\w+", "", title).strip()
+    t = re.sub(r"#\S+", "", title).strip()
     if len(t) > TITLE_MAX:
         out.append(f"ชื่อยาวเกิน {TITLE_MAX} ตัวอักษร (ตอนนี้ {len(t)})")
     if not re.search(r"\d", t):

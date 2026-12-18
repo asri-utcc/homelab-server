@@ -20,7 +20,10 @@ object NotificationHelper {
 
     const val CHANNEL_AI_ALERTS = "homelab_ai_alerts"
     const val CHANNEL_BG_SERVICE = "homelab_bg_service"
+    const val CHANNEL_INCOMING_CALL = "homelab_wahid_incoming_call"
+    const val CHANNEL_ONGOING_CALL = "homelab_wahid_ongoing_call"
     const val SERVICE_NOTIF_ID = 1001
+    const val CALL_NOTIF_ID = 1050
     const val EXTRA_OPEN_PATH = "homelab_open_path"
 
     fun ensureChannels(context: Context) {
@@ -51,8 +54,35 @@ object NotificationHelper {
             setSound(null, null)
         }
 
+        val incomingCallChannel = NotificationChannel(
+            CHANNEL_INCOMING_CALL,
+            "สายเรียกเข้าจากพ่อบ้านวาฮิด",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "สายเรียกเข้าเต็มจอจากวาฮิดเมื่อมีเรื่องด่วนหรืองานเสร็จ"
+            enableVibration(true)
+            vibrationPattern = longArrayOf(0, 500, 300, 500)
+            enableLights(true)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            setBypassDnd(true)
+            setSound(null, null) // Ringtone handled directly by WahidCallService for instant stop
+        }
+
+        val ongoingCallChannel = NotificationChannel(
+            CHANNEL_ONGOING_CALL,
+            "สายสนทนากับวาฮิดที่กำลังใช้งาน",
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            description = "สถานะสายโทร AI วาฮิดที่กำลังเปิดใช้งานอยู่"
+            setShowBadge(false)
+            enableVibration(false)
+            setSound(null, null)
+        }
+
         nm.createNotificationChannel(aiChannel)
         nm.createNotificationChannel(svcChannel)
+        nm.createNotificationChannel(incomingCallChannel)
+        nm.createNotificationChannel(ongoingCallChannel)
     }
 
     fun hasPostPermission(context: Context): Boolean {

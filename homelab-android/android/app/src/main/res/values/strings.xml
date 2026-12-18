@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Homelab</string>
+    <string name="widget_wahid_desc">ปุ่มโทรด่วนหาวาฮิด (รับสายใน ~3 วินาที สลับโหมดฟรี/Live ได้)</string>
+    <string name="tile_wahid_label">โทรหาวาฮิด</string>
 </resources>

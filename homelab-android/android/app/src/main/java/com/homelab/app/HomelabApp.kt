@@ -1,6 +1,7 @@
 package com.homelab.app
 
 import android.app.Application
+import com.homelab.app.call.WahidTelecomService
 import com.homelab.app.core.BluetoothTrustManager
 import com.homelab.app.core.NotificationHelper
 import com.homelab.app.core.SecureVault
@@ -19,6 +20,7 @@ class HomelabApp : Application() {
         tailscale = TailscaleController(this)
         NotificationHelper.ensureChannels(this)
         BluetoothTrustManager.registerAclReceiver(this)
+        WahidTelecomService.ensurePhoneAccountRegistered(this)
     }
 
     override fun onTerminate() {

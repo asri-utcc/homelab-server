@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.net.Uri
+import android.net.http.SslError
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
@@ -69,7 +70,8 @@ private class HomelabJsBridge(
     private val onRequestNotificationPermission: () -> Unit,
     private val onRequestHealthConnect: () -> Unit,
     private val onTriggerSyncNow: () -> Unit,
-    private val onOpenSettings: () -> Unit
+    private val onOpenSettings: () -> Unit,
+    private val onStartNativeCall: (String) -> Unit
 ) {
     private fun runOnMain(block: () -> Unit) {
         ContextCompat.getMainExecutor(context).execute(block)
@@ -99,6 +101,11 @@ private class HomelabJsBridge(
     }
 
     @JavascriptInterface
+    fun startNativeCall(mode: String?) {
+        runOnMain { onStartNativeCall(mode.orEmpty()) }
+    }
+
+    @JavascriptInterface
     fun getAppVersion(): String = BuildConfig.VERSION_NAME
 }
 
@@ -118,7 +125,8 @@ fun WebPortalScreen(
     onOpenSettings: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onRequestHealthConnect: () -> Unit,
-    onTriggerSyncNow: () -> Unit
+    onTriggerSyncNow: () -> Unit,
+    onStartNativeCall: (String) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -221,7 +229,8 @@ fun WebPortalScreen(
                                 onRequestNotificationPermission = onRequestNotificationPermission,
                                 onRequestHealthConnect = onRequestHealthConnect,
                                 onTriggerSyncNow = onTriggerSyncNow,
-                                onOpenSettings = onOpenSettings
+                                onOpenSettings = onOpenSettings,
+                                onStartNativeCall = onStartNativeCall
                             ),
                             "HomelabAndroid"
                         )
@@ -304,6 +313,35 @@ fun WebPortalScreen(
                                 CookieManager.getInstance().flush()
                                 updateRouteFromUrl(url)
                                 view?.evaluateJavascript(ANDROID_BRIDGE_JS, null)
+                            }
+
+                            @SuppressLint("WebViewClientOnReceivedSslError")
+                            override fun onReceivedSslError(
+                                view: WebView?,
+                                handler: SslErrorHandler?,
+                                error: SslError?
+                            ) {
+                                val errHost = runCatching { Uri.parse(error?.url.orEmpty()).host.orEmpty() }.getOrDefault("")
+                                // Allow local homelab LAN/loopback internal certs only; strictly cancel unknown hosts
+                                if (errHost == "192.168.1.123" || errHost == "127.0.0.1" || errHost == "localhost") {
+                                    handler?.proceed()
+                                } else {
+                                    handler?.cancel()
+                                }
+                            }
+
+                            override fun onReceivedError(
+                                view: WebView?,
+                                request: WebResourceRequest?,
+                                error: WebResourceError?
+                            ) {
+                                super.onReceivedError(view, request, error)
+                                if (request?.isForMainFrame == true) {
+                                    val msg = error?.description?.toString().orEmpty()
+                                    if (msg.isNotBlank()) {
+                                        Toast.makeText(ctx, "โหลดหน้าไม่สำเร็จ: $msg", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
                             }
                         }
 
@@ -550,12 +588,12 @@ fun WebPortalScreen(
                     MenuTile(
                         modifier = Modifier.weight(1f),
                         icon = Icons.Rounded.Call,
-                        title = "โทร / วิดีโอคอล AI",
-                        subtitle = "คุยสดกับวาฮิด",
+                        title = "โทรหาวาฮิด (Native)",
+                        subtitle = "รับสาย ~3 วิ · Watch 6 HFP",
                         accent = LabColors.Emerald,
                         onClick = {
                             showMenuSheet = false
-                            webViewRef?.loadUrl("$cleanBase/call")
+                            onStartNativeCall("")
                         }
                     )
                 }
@@ -771,9 +809,19 @@ private fun downloadFileToDownloads(
             val reqBuilder = Request.Builder().url(url)
             if (cookie.isNotBlank()) reqBuilder.header("Cookie", cookie)
 
-            val client = OkHttpClient()
+            val client = OkHttpClient.Builder()
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .build()
             client.newCall(reqBuilder.build()).execute().use { resp ->
+                if (resp.code in 300..399 || resp.code == 401 || resp.code == 403) {
+                    throw IllegalStateException("เซสชันหมดอายุ (${resp.code}) กรุณารีเฟรชแล้วดาวน์โหลดใหม่")
+                }
                 if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
+                val respCt = resp.header("Content-Type").orEmpty()
+                if (fileName.endsWith(".apk", ignoreCase = true) && respCt.contains("text/html", ignoreCase = true)) {
+                    throw IllegalStateException("ได้รับหน้าเว็บแทนไฟล์ APK (กรุณาล็อกอินใหม่)")
+                }
                 val body = resp.body ?: throw IllegalStateException("Empty response")
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

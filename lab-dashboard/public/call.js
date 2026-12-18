@@ -7,21 +7,22 @@
   const params = new URLSearchParams(location.search);
   const LS = 'aiCall.prefs.v2';
   const prefs = Object.assign({
-    mode: 'live', liveModel: 'gemini-4-live', liveVoice: 'Charon', liteModel: 'gemini-3.1-flash-lite',
+    mode: 'lite', liveModel: 'gemini-4-live', liveVoice: 'Charon', liteModel: 'gemini-3.1-flash-lite',
     liteVoice: 'vachana:th_m_1', liteStt: 'auto', gate: false, captions: true,
   }, JSON.parse(localStorage.getItem(LS) || '{}'));
   const savePrefs = () => localStorage.setItem(LS, JSON.stringify(prefs));
 
   let cfg = null;
   const st = {
-    inCall: false, mode: prefs.mode, muted: false, startedAt: 0, costThb: 0,
+    inCall: false, mode: prefs.mode, muted: false, startedAt: 0, liveSegmentStartedAt: 0, costThb: 0,
     usage: { textIn: 0, audioIn: 0, videoIn: 0, textOut: 0, audioOut: 0 }, turnUsage: null,
     video: false, facing: 'user', camStream: null, screenStream: null, frameTimer: null,
     micStream: null, wakeLock: null, taskTimer: null, tickTimer: null, announced: new Set(),
+    switchingMode: false, activeCallSummary: '',
     // live
     ws: null, resumeHandle: null, reconnects: 0, capCtx: null, worklet: null, playCtx: null, playAnalyser: null,
     micAnalyser: null, nextPlayAt: 0, sources: new Set(), aiSpeaking: false, lastUserEndAt: 0,
-    aiCap: null, userCap: null, closingOnPurpose: false,
+    aiCap: null, userCap: null, closingOnPurpose: false, liveReady: false, liveUserTurnText: '', liveAiTurnText: '',
     // lite
     rec: null, recActive: false, recGen: 0, listenTimer: null, commitTimer: null, commitSpeechNow: null,
     hearingSpeech: false, srFails: 0, forceWhisper: false, liteAbort: null,
@@ -54,9 +55,43 @@
   const fmtTime = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
   function refreshMeter() {
     if (st.inCall) $('timer').textContent = fmtTime((Date.now() - st.startedAt) / 1000);
-    const usd = st.mode === 'live' ? liveCostUsd(st.usage) : 0;
-    const thb = st.mode === 'live' ? usd * ((cfg && cfg.usdThb) || 34) : st.costThb;
+    const liveThb = st.mode === 'live' ? liveCostUsd(st.usage) * ((cfg && cfg.usdThb) || 34) : 0;
+    const thb = st.costThb + liveThb;
     $('costNow').textContent = `฿${thb.toFixed(thb < 1 ? 3 : 2)}`;
+  }
+  function buildHandoffContext(hist = st.history) {
+    if (!Array.isArray(hist) || !hist.length) return '';
+    const lines = [];
+    for (const h of hist.slice(-12)) {
+      const t = String((h && h.text) || '').trim();
+      if (!t) continue;
+      lines.push(`${h.role === 'model' ? 'วาฮิด' : 'นายท่าน'}: ${t.slice(0, 400)}`);
+    }
+    const joined = lines.join('\n');
+    return joined.length > 3000 ? joined.slice(0, 2999) + '…' : joined;
+  }
+  function flushLiveTurnHistory() {
+    const u = String(st.liveUserTurnText || '').trim();
+    const a = String(st.liveAiTurnText || '').trim();
+    if (u) st.history.push({ role: 'user', text: u.slice(0, 1500) });
+    if (a) st.history.push({ role: 'model', text: a.slice(0, 1500) });
+    if (u || a) st.history = st.history.slice(-16);
+    st.liveUserTurnText = '';
+    st.liveAiTurnText = '';
+  }
+  function usageHasTokens(u) {
+    return !!(u && (u.textIn || u.audioIn || u.videoIn || u.textOut || u.audioOut));
+  }
+  function reportAndResetLiveUsage() {
+    const liveSec = Math.max(0, (Date.now() - (st.liveSegmentStartedAt || st.startedAt)) / 1000);
+    const usageSnap = { ...st.usage };
+    const usd = liveCostUsd(usageSnap);
+    if (usd > 0) st.costThb += usd * ((cfg && cfg.usdThb) || 34);
+    st.usage = { textIn: 0, audioIn: 0, videoIn: 0, textOut: 0, audioOut: 0 };
+    st.turnUsage = null;
+    st.liveSegmentStartedAt = 0;
+    if (liveSec <= 1 && !usageHasTokens(usageSnap)) return Promise.resolve(null);
+    return api('/api/voice/usage', { model: prefs.liveModel, usage: usageSnap, seconds: liveSec, video: st.video }).catch(() => null);
   }
   function liveCostUsd(u) {
     if (!cfg) return 0;
@@ -295,9 +330,13 @@
     if (st.inCall && st.mode === 'live') setStatus(on ? '🔊 วาฮิดกำลังพูด… (พูดแทรกได้เลย)' : '🎧 กำลังฟัง…');
   }
 
-  async function connectLive({ greet = null } = {}) {
+  async function connectLive({ greet = null, handoffContext = '', history = null, callbackSummary = '' } = {}) {
     setStatus(st.resumeHandle ? 'กำลังต่อสายใหม่…' : 'กำลังต่อสาย…');
-    const tok = await api('/api/voice/live-token', { model: prefs.liveModel, voice: prefs.liveVoice, resumeHandle: st.resumeHandle });
+    const tokBody = { model: prefs.liveModel, voice: prefs.liveVoice, resumeHandle: st.resumeHandle };
+    if (handoffContext) tokBody.handoffContext = String(handoffContext).slice(0, 3000);
+    if (Array.isArray(history) && history.length) tokBody.history = history.slice(-12);
+    if (callbackSummary) tokBody.callbackSummary = String(callbackSummary).slice(0, 800);
+    const tok = await api('/api/voice/live-token', tokBody);
     st.liveReady = false;
     const ws = new WebSocket(tok.wsUrl);
     st.ws = ws;
@@ -310,11 +349,15 @@
     ws.onclose = (ev) => {
       if (st.ws !== ws) return;
       st.liveReady = false;
-      if (!st.inCall || st.closingOnPurpose) return;
+      if (!st.inCall || st.closingOnPurpose || st.mode !== 'live') return;
       if (st.reconnects < 4) {
         st.reconnects += 1;
         addCap('sys', `สายหลุด (${ev.code}) กำลังต่อใหม่…`);
-        setTimeout(() => connectLive().catch((e) => { toast('ต่อสายใหม่ไม่ได้: ' + e.message); hangup(); }), 600 * st.reconnects);
+        setTimeout(() => connectLive({
+          handoffContext: buildHandoffContext(),
+          history: st.history.slice(-12),
+          callbackSummary: st.activeCallSummary,
+        }).catch((e) => { toast('ต่อสายใหม่ไม่ได้: ' + e.message); hangup(); }), 600 * st.reconnects);
       } else { toast(`สายหลุด: ${ev.code} ${ev.reason || ''}`); hangup(); }
     };
   }
@@ -334,7 +377,11 @@
     if (m.goAway) {
       // ต่อใหม่ก่อนโดนตัด (connection ~10 นาที) ด้วย resumption handle
       const old = st.ws; st.closingOnPurpose = true;
-      connectLive().then(() => { st.closingOnPurpose = false; try { old.close(1000); } catch (_) {} })
+      connectLive({
+        handoffContext: buildHandoffContext(),
+        history: st.history.slice(-12),
+        callbackSummary: st.activeCallSummary,
+      }).then(() => { st.closingOnPurpose = false; try { old.close(1000); } catch (_) {} })
         .catch(() => { st.closingOnPurpose = false; });
       return;
     }
@@ -342,9 +389,10 @@
     if (m.toolCall) { handleLiveTools(m.toolCall.functionCalls || []); return; }
     const sc = m.serverContent;
     if (!sc) return;
-    if (sc.interrupted) { stopPlayback(); st.aiCap = null; }
+    if (sc.interrupted) { stopPlayback(); st.aiCap = null; flushLiveTurnHistory(); }
     if (sc.inputTranscription && sc.inputTranscription.text) {
       st.userCap = appendCap(st.userCap, 'user', sc.inputTranscription.text);
+      st.liveUserTurnText += sc.inputTranscription.text;
       st.lastUserEndAt = Date.now();
     }
     if (sc.modelTurn && sc.modelTurn.parts) {
@@ -359,9 +407,11 @@
     if (sc.outputTranscription && sc.outputTranscription.text) {
       st.userCap = null;
       st.aiCap = appendCap(st.aiCap, 'ai', sc.outputTranscription.text);
+      st.liveAiTurnText += sc.outputTranscription.text;
     }
     if (sc.turnComplete) {
       st.aiCap = null; st.userCap = null;
+      flushLiveTurnHistory();
       if (st.turnUsage) {
         const b = bucket(st.turnUsage);
         for (const k of Object.keys(st.usage)) st.usage[k] += b[k];
@@ -388,6 +438,7 @@
   }
   async function handleLiveTools(calls) {
     const responses = [];
+    let pendingSwitch = null;
     for (const c of calls) {
       addCap('sys', `🛠️ ${toolLabel(c.name)}…`);
       let result;
@@ -397,15 +448,33 @@
         result = (await api('/api/voice/tool', body)).result;
       } catch (err) { result = { error: err.message }; }
       if (c.name === 'run_lab_task' && result && result.ok) { addCap('sys', `📋 ส่งงานแล้ว: ${result.title}`); pollTasks(); }
+      if (c.name === 'switch_call_mode' && result && result.ok && result.switched && (result.target_mode === 'live' || result.target_mode === 'lite')) {
+        pendingSwitch = { target: result.target_mode, reason: (c.args && c.args.reason) || 'สั่งด้วยเสียง' };
+      }
       responses.push({ id: c.id, name: c.name, response: { result } });
     }
     if (st.ws && st.ws.readyState === 1) st.ws.send(JSON.stringify({ toolResponse: { functionResponses: responses } }));
+    if (pendingSwitch && pendingSwitch.target !== st.mode) {
+      setTimeout(() => {
+        if (st.inCall && st.mode === 'live' && pendingSwitch.target !== st.mode) {
+          hotSwitchMode(pendingSwitch.target, pendingSwitch.reason);
+        }
+      }, 350);
+    }
   }
-  const toolLabel = (n) => ({ get_lab_status: 'ดูสถานะเซิร์ฟเวอร์', get_energy: 'อ่านมิเตอร์ไฟ', run_lab_task: 'ส่งงานให้ทีม AI', check_tasks: 'เช็คงาน', cancel_task: 'ยกเลิกงาน' }[n] || n);
+  const toolLabel = (n) => ({
+    get_lab_status: 'ดูสถานะเซิร์ฟเวอร์',
+    get_energy: 'อ่านมิเตอร์ไฟ',
+    get_health_summary: 'เช็คสุขภาพและมือถือ',
+    switch_call_mode: 'สลับโหมดสาย',
+    run_lab_task: 'ส่งงานให้ทีม AI',
+    check_tasks: 'เช็คงาน',
+    cancel_task: 'ยกเลิกงาน',
+  }[n] || n);
 
-  async function startLive(greet) {
+  async function startLive(greet, liveOpts = {}) {
     await setupLiveAudio();
-    await connectLive({ greet });
+    await connectLive({ greet, ...liveOpts });
   }
   function stopLive() {
     st.closingOnPurpose = true;
@@ -452,8 +521,8 @@
     if (st.liteAbort) { try { st.liteAbort.abort(); } catch (_) {} st.liteAbort = null; }
   }
 
-  async function startLite(greet) {
-    st.history = [];
+  async function startLite(greet, { preserveHistory = false, speakText = null } = {}) {
+    if (!preserveHistory) st.history = [];
     st.pendingAnnounce = [];
     st.srFails = 0;
     st.forceWhisper = false;
@@ -463,8 +532,15 @@
     } else {
       releaseMic();
     }
-    if (greet) await liteTurn(greet, { system: true });
-    else speakLite('สวัสดีขอรับ นายท่าน มีสิ่งใดให้บ่าววาฮิดรับใช้ครับ');
+    if (speakText) {
+      addCap('ai', speakText);
+      speakLite(speakText);
+    } else if (greet) await liteTurn(greet, { system: true });
+    else {
+      const hello = 'สวัสดีขอรับ นายท่าน มีสิ่งใดให้บ่าววาฮิดรับใช้ครับ';
+      addCap('ai', hello);
+      speakLite(hello);
+    }
   }
 
   function stopLite() {
@@ -839,6 +915,10 @@
       st.history.push({ role: 'user', text: system ? `(ระบบ) ${text}` : text }, { role: 'model', text: j.reply });
       st.history = st.history.slice(-16);
       addCap('ai', j.reply);
+      if ((j.switchMode === 'live' || j.switchMode === 'lite') && j.switchMode !== st.mode && st.inCall) {
+        hotSwitchMode(j.switchMode, 'สั่งด้วยเสียง');
+        return;
+      }
       speakLite(j.reply);
     } catch (err) {
       if (gen !== st.liteGen) return;
@@ -948,33 +1028,132 @@
     try { speechSynthesis.cancel(); } catch (_) {}
   }
 
+  function applyModeClasses(mode) {
+    st.mode = prefs.mode = mode; savePrefs();
+    document.body.classList.toggle('mode-lite', mode === 'lite');
+    document.body.classList.toggle('mode-live', mode === 'live');
+    $('modeSeg').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
+  }
+
+  async function hotSwitchMode(targetMode, reason = '') {
+    if (targetMode !== 'live' && targetMode !== 'lite') return;
+    if (!st.inCall) return setMode(targetMode);
+    if (st.switchingMode || targetMode === st.mode) return;
+    st.switchingMode = true;
+    const prevMode = st.mode;
+    $('modeSeg').querySelectorAll('button').forEach((b) => { b.disabled = true; });
+    try {
+      if (prevMode === 'live') flushLiveTurnHistory();
+      const historySnapshot = st.history.slice(-12);
+      const handoffContext = buildHandoffContext(historySnapshot);
+
+      if (targetMode === 'lite') {
+        setStatus('🔄 กำลังสลับเป็นโหมดประหยัด (Lite)…');
+        reportAndResetLiveUsage();
+        stopLive();
+        clearInterval(st.frameTimer); st.frameTimer = null;
+        unlockAudio();
+        applyModeClasses('lite');
+        addCap('sys', `🔄 สลับเป็นโหมดประหยัด (Lite)${reason ? ` · ${reason}` : ''}`);
+        st.history = historySnapshot;
+        st.liteGen++;
+        await startLite(null, {
+          preserveHistory: true,
+          speakText: 'สลับกลับมาโหมดประหยัดเรียบร้อยแล้วขอรับ นายท่าน สนทนาต่อได้เลยครับ',
+        });
+      } else {
+        setStatus('🔄 กำลังสลับเป็นโหมด Live (คุยสด)…');
+        stopLite();
+        st.usage = { textIn: 0, audioIn: 0, videoIn: 0, textOut: 0, audioOut: 0 };
+        st.turnUsage = null;
+        st.liveSegmentStartedAt = Date.now();
+        applyModeClasses('live');
+        addCap('sys', `🔄 สลับเป็นโหมด Live (คุยสด)${reason ? ` · ${reason}` : ''}`);
+        await startLive('[ระบบ] เพิ่งสลับจากโหมดประหยัด (Lite) มาเป็นโหมด Live กลางสายแล้ว ให้ตอบรับสั้นๆ แบบพ่อบ้านชายว่าพร้อมคุยสดต่อเนื่องจากเรื่องเดิมครับ', {
+          handoffContext,
+          history: historySnapshot,
+          callbackSummary: st.activeCallSummary,
+        });
+      }
+      refreshMeter();
+    } catch (err) {
+      toast(`สลับโหมดเป็น ${targetMode} ไม่สำเร็จ: ${err.message}`, 5000);
+      addCap('sys', `⚠️ สลับโหมดไม่สำเร็จ: ${err.message}`);
+      if (st.inCall) {
+        if (targetMode === 'live') {
+          stopLive();
+          st.liveSegmentStartedAt = 0;
+          applyModeClasses('lite');
+          st.history = st.history.slice(-16);
+          st.liteGen++;
+          await startLite(null, {
+            preserveHistory: true,
+            speakText: 'ขออภัยขอรับ นายท่าน เปิดโหมด Live ไม่สำเร็จ บ่าวคงสายไว้ที่โหมดประหยัดให้ครับ',
+          }).catch(() => {});
+        } else {
+          stopLite();
+          applyModeClasses('live');
+          st.liveSegmentStartedAt = Date.now();
+          await startLive(null, {
+            handoffContext: buildHandoffContext(),
+            history: st.history.slice(-12),
+            callbackSummary: st.activeCallSummary,
+          }).catch(() => hangup());
+        }
+      }
+    } finally {
+      st.switchingMode = false;
+      $('modeSeg').querySelectorAll('button').forEach((b) => { b.disabled = false; });
+      refreshMeter();
+    }
+  }
+
   // ══ CALL CONTROL ══════════════════════════════════════════════════════
   async function startCall() {
     if (st.inCall) return;
     if (!navigator.mediaDevices || !window.isSecureContext) return toast('ต้องเปิดผ่าน https เพื่อใช้ไมค์');
-    st.inCall = true; st.startedAt = Date.now(); st.costThb = 0; st.announced = new Set(); st.liteGen++;
+    st.inCall = true; st.startedAt = Date.now(); st.liveSegmentStartedAt = st.mode === 'live' ? st.startedAt : 0;
+    st.costThb = 0; st.announced = new Set(); st.liteGen++; st.switchingMode = false;
+    st.liveUserTurnText = ''; st.liveAiTurnText = ''; st.history = [];
     st.usage = { textIn: 0, audioIn: 0, videoIn: 0, textOut: 0, audioOut: 0 };
-    // ปลดล็อก <audio> ภายใน user gesture ทันที กันมือถือบล็อก autoplay หลัง fetch /api/tts
-    if (st.mode === 'lite') unlockAudio();
+    // ปลดล็อก <audio> ภายใน user gesture ทันที กันมือถือบล็อก autoplay และรองรับสลับ live → lite กลางสาย
+    unlockAudio();
     document.body.classList.add('in-call');
-    $('modeSeg').querySelectorAll('button').forEach((b) => { b.disabled = true; });
+    $('modeSeg').querySelectorAll('button').forEach((b) => { b.disabled = false; });
     $('captions').innerHTML = '';
     wake();
     st.tickTimer = setInterval(refreshMeter, 1000);
     st.taskTimer = setInterval(pollTasks, 4000);
     let greet = null;
     const cb = params.get('callback');
+    const urlSummary = (params.get('callSummary') || '').trim();
+    if (urlSummary && !st.activeCallSummary) st.activeCallSummary = urlSummary;
     if (cb) {
       try {
         const j = await api(`/api/voice/tasks?id=${encodeURIComponent(cb)}`);
         const t = j.tasks && j.tasks[0];
-        if (t) { st.announced.add(t.id); api('/api/voice/announced', { id: t.id }).catch(() => {}); greet = `[ระบบ] นายท่านรับสายที่โทรกลับเรื่องงาน — ${taskSentence(t)} ทักทายแล้วรายงานผลให้นายท่านฟังสั้นๆ`; }
+        if (t) {
+          st.announced.add(t.id);
+          api('/api/voice/announced', { id: t.id }).catch(() => {});
+          st.activeCallSummary = t.summary || taskSentence(t);
+          greet = `[ระบบ] นายท่านรับสายที่โทรกลับเรื่องงาน — ${taskSentence(t)} ทักทายแล้วรายงานผลให้นายท่านฟังสั้นๆ`;
+        }
       } catch (_) {}
+    } else if (st.activeCallSummary) {
+      addCap('sys', `📞 ${st.activeCallSummary}`);
+      greet = `[ระบบ] นายท่านรับสายที่วาฮิดโทรหา เรื่อง: ${st.activeCallSummary} ทักทายแล้วรายงานให้นายท่านฟังสั้นๆ`;
+    }
+    if (cb || urlSummary || params.get('callId') || params.get('autoAnswer') || params.get('mode')) {
       history.replaceState(null, '', '/call');
     }
     try {
-      if (st.mode === 'live') await startLive(greet || '[ระบบ] นายท่านเพิ่งต่อสายเข้ามา ทักทายแบบพ่อบ้านชายสั้นๆ ไม่เกินหนึ่งประโยค');
-      else await startLite(greet);
+      if (st.mode === 'live') {
+        await startLive(greet || '[ระบบ] นายท่านเพิ่งต่อสายเข้ามา ทักทายแบบพ่อบ้านชายสั้นๆ ไม่เกินหนึ่งประโยค', {
+          callbackSummary: st.activeCallSummary,
+        });
+      } else {
+        await startLite(greet);
+      }
       pollTasks();
     } catch (err) {
       toast('เริ่มสายไม่ได้: ' + err.message, 6000);
@@ -988,9 +1167,16 @@
     const mode = st.mode;
     st.inCall = false;
     st.muted = false;
+    st.switchingMode = false;
     $('btnMute').classList.remove('off'); $('btnMute').textContent = '🎙️';
     clearInterval(st.tickTimer); clearInterval(st.taskTimer);
-    if (mode === 'live') stopLive(); else stopLite();
+    let usagePromise = null;
+    if (mode === 'live') {
+      usagePromise = reportAndResetLiveUsage();
+      stopLive();
+    } else {
+      stopLite();
+    }
     stopVideo();
     if (st.micStream) { st.micStream.getTracks().forEach((t) => t.stop()); st.micStream = null; }
     try { st.wakeLock && st.wakeLock.release(); } catch (_) {}
@@ -998,19 +1184,18 @@
     $('modeSeg').querySelectorAll('button').forEach((b) => { b.disabled = false; });
     refreshMeter();
     setStatus(`วางสายแล้ว · ${fmtTime(seconds)}`);
-    if (mode === 'live' && seconds > 2) {
-      api('/api/voice/usage', { model: prefs.liveModel, usage: st.usage, seconds, video: false })
-        .then((j) => { setStatus(`วางสายแล้ว · ${fmtTime(seconds)} · ค่าใช้จ่าย ~฿${j.costThb}`); loadConfig(); }).catch(() => {});
+    if (usagePromise) {
+      usagePromise.then((j) => {
+        if (j && j.costThb != null) setStatus(`วางสายแล้ว · ${fmtTime(seconds)} · ค่าใช้จ่าย ~฿${j.costThb}`);
+        loadConfig();
+      }).catch(() => loadConfig());
     } else loadConfig();
   }
 
   // ── wiring ────────────────────────────────────────────────────────────
   function setMode(mode) {
-    if (st.inCall) return;
-    st.mode = prefs.mode = mode; savePrefs();
-    document.body.classList.toggle('mode-lite', mode === 'lite');
-    document.body.classList.toggle('mode-live', mode === 'live');
-    $('modeSeg').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
+    if (st.inCall) return hotSwitchMode(mode, 'กดสลับโหมด');
+    applyModeClasses(mode);
     if (mode === 'lite' && !SR) addCap('sys', 'เบราว์เซอร์นี้ไม่มี Web Speech — จะใช้ Whisper ในเครื่องแทน (ช้ากว่า)');
     setStatus(mode === 'live' ? 'Live: คุยต่อเนื่อง พูดแทรกได้ เห็นภาพกล้องแบบสด' : 'ฟรี: ฟังทีละประโยค ตอบด้วยเสียงไทยในเครื่อง');
   }
@@ -1096,11 +1281,25 @@
     }
   }
 
+  const urlMode = params.get('mode');
+  if (urlMode === 'live' || urlMode === 'lite') { prefs.mode = urlMode; savePrefs(); }
   setMode(prefs.mode);
   loadConfig();
+  const initSummary = (params.get('callSummary') || '').trim();
+  if (initSummary) st.activeCallSummary = initSummary;
   if (params.get('callback')) {
-    setStatus('📞 วาฮิดโทรกลับรายงานงานที่สั่งไว้ — แตะปุ่มเขียวเพื่อรับสาย');
+    setStatus(initSummary ? `📞 ${initSummary}` : '📞 วาฮิดโทรกลับรายงานงานที่สั่งไว้ — แตะปุ่มเขียวเพื่อรับสาย');
     $('btnCall').focus();
+  } else if (initSummary) {
+    setStatus(`📞 ${initSummary}`);
+    $('btnCall').focus();
+  }
+  if (params.get('autoAnswer') === '1') {
+    setTimeout(() => {
+      if (!st.inCall) startCall().catch(() => {
+        setStatus('📞 แตะปุ่มเขียวเพื่อรับสายจากวาฮิดครับ');
+      });
+    }, 150);
   }
   if ('speechSynthesis' in window) speechSynthesis.getVoices();
   window.addEventListener('pagehide', () => { if (st.inCall) hangup(); });

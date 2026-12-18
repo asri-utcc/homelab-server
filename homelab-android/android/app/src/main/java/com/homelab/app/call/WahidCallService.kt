@@ -1,0 +1,741 @@
+package com.homelab.app.call
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.media.AudioAttributes
+import android.media.Ringtone
+import android.media.RingtoneManager
+import android.os.Build
+import android.os.IBinder
+import android.os.PowerManager
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import android.telecom.DisconnectCause
+import androidx.core.app.NotificationCompat
+import androidx.core.app.Person
+import androidx.core.content.ContextCompat
+import com.homelab.app.HomelabApp
+import com.homelab.app.R
+import com.homelab.app.core.AutoAuthClient
+import com.homelab.app.core.NotificationHelper
+import com.homelab.app.core.TunnelStatus
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.util.concurrent.TimeUnit
+
+/**
+ * Foreground Service managing Native Wahid Voice Calls (outgoing via Widget/Watch 6 & incoming via SSE).
+ * Keeps microphone, Bluetooth HFP (REDMI Watch 6), and Tailscale tunnel alive even when screen locks.
+ */
+class WahidCallService : Service() {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var engine: WahidAudioEngine? = null
+    private var connectJob: Job? = null
+    private var timerJob: Job? = null
+    private var ringTimeoutJob: Job? = null
+    private var ringtone: Ringtone? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var activeIncomingPayload: IncomingCallPayload? = null
+
+    private val heartbeatClient = OkHttpClient.Builder()
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(6, TimeUnit.SECONDS)
+        .build()
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        NotificationHelper.ensureChannels(this)
+        WahidTelecomService.ensurePhoneAccountRegistered(this)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val action = intent?.action.orEmpty()
+        when (action) {
+            ACTION_START_OUTGOING -> {
+                val modeStr = intent?.getStringExtra(EXTRA_MODE)
+                val fromWatch = intent?.getBooleanExtra(EXTRA_FROM_WATCH, false) ?: false
+                val app = application as HomelabApp
+                val mode = if (!modeStr.isNullOrBlank()) CallMode.fromString(modeStr) else CallMode.fromString(app.vault.defaultCallMode)
+                handleStartOutgoing(mode = mode, fromWatch = fromWatch)
+            }
+            ACTION_INCOMING_CALL -> {
+                val payload = IncomingCallPayload(
+                    callId = intent?.getStringExtra(EXTRA_CALL_ID).orEmpty().ifBlank { "call_${System.currentTimeMillis()}" },
+                    callerName = intent?.getStringExtra(EXTRA_CALLER_NAME).orEmpty().ifBlank { "วาฮิด (Homelab)" },
+                    title = intent?.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "📞 วาฮิดโทรหา" },
+                    reason = intent?.getStringExtra(EXTRA_REASON).orEmpty(),
+                    summary = intent?.getStringExtra(EXTRA_SUMMARY).orEmpty(),
+                    urgency = intent?.getStringExtra(EXTRA_URGENCY).orEmpty().ifBlank { "important" },
+                    mode = CallMode.fromString(intent?.getStringExtra(EXTRA_MODE)),
+                    category = intent?.getStringExtra(EXTRA_CATEGORY).orEmpty().ifBlank { "general" },
+                    taskId = intent?.getStringExtra(EXTRA_TASK_ID).orEmpty()
+                )
+                handleIncomingRinging(payload)
+            }
+            ACTION_ANSWER_INCOMING -> {
+                val overrideMode = intent?.getStringExtra(EXTRA_MODE)?.takeIf { it.isNotBlank() }?.let { CallMode.fromString(it) }
+                handleAnswerIncoming(overrideMode)
+            }
+            ACTION_SWITCH_MODE -> {
+                val target = CallMode.fromString(intent?.getStringExtra(EXTRA_MODE))
+                engine?.hotSwitchMode(target, reason = "สลับโหมดจากหน้าจอสายโทร")
+            }
+            ACTION_TOGGLE_MUTE -> {
+                val nextMute = !_state.value.muted
+                _state.value = _state.value.copy(muted = nextMute)
+                engine?.setMuted(nextMute)
+            }
+            ACTION_SET_AUDIO_ROUTE -> {
+                val routeName = intent?.getStringExtra(EXTRA_AUDIO_ROUTE).orEmpty()
+                val route = runCatching { AudioRouteMode.valueOf(routeName) }.getOrDefault(AudioRouteMode.SPEAKER)
+                engine?.setAudioRoute(route)
+            }
+            ACTION_INTERRUPT -> {
+                engine?.interruptSpeaking()
+            }
+            ACTION_PROMOTE_MIC_FGS -> {
+                val st = _state.value
+                if (st.phase == CallPhase.ACTIVE || st.phase == CallPhase.CONNECTING) {
+                    startCallForeground(
+                        buildOngoingCallNotification("กำลังสนทนากับวาฮิด · ${st.mode.labelTh}"),
+                        includeMic = true
+                    )
+                }
+            }
+            ACTION_END_CALL -> {
+                teardownCall(endedStatus = "วางสายแล้ว")
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        stopRinging()
+        engine?.stop()
+        engine = null
+        WahidTelecomService.disconnectActive(DisconnectCause.LOCAL)
+        releaseWakeLock()
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    // ── Outgoing Call (Widget / Watch 6 Dial / Control Center) ────────────────
+
+    private fun handleStartOutgoing(mode: CallMode, fromWatch: Boolean) {
+        if (_state.value.phase == CallPhase.ACTIVE || _state.value.phase == CallPhase.CONNECTING) {
+            bringCallUiToFront(this)
+            return
+        }
+        stopRinging()
+        activeIncomingPayload = null
+
+        val callId = "out_${System.currentTimeMillis()}"
+        _state.value = WahidCallUiState(
+            phase = CallPhase.CONNECTING,
+            callId = callId,
+            direction = CallDirection.OUTGOING,
+            mode = mode,
+            callerName = "วาฮิด (Homelab)",
+            subtitle = if (fromWatch) "⌚ โทรจาก REDMI Watch 6" else "กำลังต่อสายหาวาฮิด...",
+            statusText = "กำลังเปิดสายและเชื่อมต่อ Homelab...",
+            initiatedFromWatch = fromWatch
+        )
+
+        startCallForeground(buildOngoingCallNotification("กำลังต่อสายหาวาฮิด (${mode.labelTh})..."), includeMic = true)
+        acquireWakeLock()
+        WahidTelecomService.notifyOutgoingCall(this, callId, "วาฮิด (Homelab)")
+        bringCallUiToFront(this)
+
+        beginVoiceSession(mode = mode, preferBluetooth = fromWatch || (application as HomelabApp).vault.preferBluetoothAudio, incomingSummary = "")
+    }
+
+    // ── Incoming Call (Wahid calling the user like LINE/Messenger) ────────────
+
+    private fun handleIncomingRinging(payload: IncomingCallPayload) {
+        // Ignore if already in an active call
+        if (_state.value.phase == CallPhase.ACTIVE || _state.value.phase == CallPhase.CONNECTING) {
+            NotificationHelper.showAlertNotification(
+                context = this,
+                eventId = System.currentTimeMillis(),
+                title = payload.title,
+                body = payload.summary.ifBlank { payload.reason },
+                url = if (payload.taskId.isNotBlank()) "/call?callback=${payload.taskId}" else "/call"
+            )
+            return
+        }
+
+        activeIncomingPayload = payload
+        _state.value = WahidCallUiState(
+            phase = CallPhase.RINGING_INCOMING,
+            callId = payload.callId,
+            direction = CallDirection.INCOMING,
+            mode = payload.mode,
+            callerName = payload.callerName,
+            subtitle = when (payload.urgency) {
+                "critical" -> "🚨 สายด่วนวิกฤตจาก Homelab"
+                else -> "📞 สายเรียกเข้าจากพ่อบ้านวาฮิด"
+            },
+            incomingSummary = payload.summary.ifBlank { payload.reason },
+            urgency = payload.urgency,
+            statusText = "แตะรับสายเพื่อฟังรายงานจากวาฮิด..."
+        )
+
+        startCallForeground(buildIncomingCallNotification(payload), includeMic = false)
+        acquireWakeLock()
+        WahidTelecomService.notifyIncomingCall(this, payload.callId, payload.callerName)
+        startRinging()
+        bringCallUiToFront(this)
+
+        // Auto-timeout missed incoming call after 40 seconds
+        ringTimeoutJob?.cancel()
+        ringTimeoutJob = scope.launch {
+            delay(40_000L)
+            if (_state.value.phase == CallPhase.RINGING_INCOMING) {
+                val p = activeIncomingPayload
+                teardownCall("สายไม่ได้รับ")
+                if (p != null) {
+                    NotificationHelper.showAlertNotification(
+                        context = this@WahidCallService,
+                        eventId = System.currentTimeMillis(),
+                        title = "📞 สายที่ไม่ได้รับ · ${p.callerName}",
+                        body = p.summary.ifBlank { "วาฮิดโทรหาแต่นายท่านไม่ได้รับสาย" },
+                        url = if (p.taskId.isNotBlank()) "/call?callback=${p.taskId}" else "/call"
+                    )
+                }
+            }
+        }
+    }
+
+    private fun handleAnswerIncoming(overrideMode: CallMode?) {
+        val payload = activeIncomingPayload
+        if (_state.value.phase != CallPhase.RINGING_INCOMING) {
+            if (_state.value.phase == CallPhase.IDLE) {
+                handleStartOutgoing(overrideMode ?: CallMode.LITE, fromWatch = false)
+            }
+            return
+        }
+        stopRinging()
+        ringTimeoutJob?.cancel()
+
+        val chosenMode = overrideMode ?: payload?.mode ?: CallMode.LITE
+        val summary = payload?.summary.orEmpty().ifBlank { payload?.reason.orEmpty() }
+        _state.value = _state.value.copy(
+            phase = CallPhase.CONNECTING,
+            mode = chosenMode,
+            statusText = "กำลังรับสาย..."
+        )
+
+        startCallForeground(buildOngoingCallNotification("กำลังสนทนากับวาฮิด (${chosenMode.labelTh})"), includeMic = true)
+        WahidTelecomService.markActive()
+        bringCallUiToFront(this)
+
+        val app = application as HomelabApp
+        beginVoiceSession(mode = chosenMode, preferBluetooth = app.vault.preferBluetoothAudio, incomingSummary = summary)
+    }
+
+    // ── Connect Tunnel + Auth + AudioEngine (Target ~2-3s) ────────────────────
+
+    private fun beginVoiceSession(mode: CallMode, preferBluetooth: Boolean, incomingSummary: String) {
+        connectJob?.cancel()
+        connectJob = scope.launch {
+            if (ContextCompat.checkSelfPermission(this@WahidCallService, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                _state.value = _state.value.copy(
+                    phase = CallPhase.ERROR,
+                    errorText = "ยังไม่ได้อนุญาตสิทธิ์ไมโครโฟน กรุณากดอนุญาตในหน้าจอสายโทรแล้วโทรใหม่อีกครั้งขอรับ"
+                )
+                return@launch
+            }
+
+            val app = application as HomelabApp
+            if (!app.vault.setupCompleted) {
+                _state.value = _state.value.copy(
+                    phase = CallPhase.ERROR,
+                    errorText = "กรุณาตั้งค่าแอป Homelab ให้เสร็จก่อนเริ่มโทรขอรับ"
+                )
+                return@launch
+            }
+
+            // Ensure embedded Tailscale (or Direct mode) is running
+            if (app.tailscale.state.value.status != TunnelStatus.CONNECTED) {
+                _state.value = _state.value.copy(statusText = "กำลังปลุกท่อ Tailscale เข้าบ้าน...")
+                app.tailscale.start(app.vault)
+                val deadline = System.currentTimeMillis() + 18_000L
+                while (isActive && System.currentTimeMillis() < deadline) {
+                    val st = app.tailscale.state.value
+                    if (st.status == TunnelStatus.CONNECTED && st.localProxyUrl.isNotBlank()) break
+                    if (st.status == TunnelStatus.ERROR || st.status == TunnelStatus.NEEDS_LOGIN) {
+                        _state.value = _state.value.copy(
+                            phase = CallPhase.ERROR,
+                            errorText = "เชื่อมต่อ Tailscale ไม่สำเร็จ: ${st.detail}"
+                        )
+                        return@launch
+                    }
+                    delay(150L)
+                }
+            }
+
+            val baseUrl = app.tailscale.state.value.localProxyUrl.trimEnd('/')
+            if (baseUrl.isBlank()) {
+                _state.value = _state.value.copy(
+                    phase = CallPhase.ERROR,
+                    errorText = "ท่อเชื่อมต่อ Homelab ยังไม่พร้อม (หมดเวลา) กรุณาลองใหม่อีกครั้งขอรับ"
+                )
+                return@launch
+            }
+
+            // Ensure dashboard session cookie is ready
+            val authRes = AutoAuthClient.ensureSession(baseUrl, app.vault.dashboardPassword)
+            if (!authRes.authenticated) {
+                _state.value = _state.value.copy(
+                    phase = CallPhase.ERROR,
+                    errorText = "ล็อกอิน Homelab ไม่สำเร็จ: ${authRes.message}"
+                )
+                return@launch
+            }
+
+            // Mark call ACTIVE and spin up audio engine immediately
+            WahidTelecomService.markActive()
+            _state.value = _state.value.copy(
+                phase = CallPhase.ACTIVE,
+                mode = mode,
+                subtitle = if (mode == CallMode.LIVE) "⚡ โหมด Gemini Live" else "💚 โหมดฟรี / ประหยัด",
+                statusText = "เชื่อมต่อแล้ว — วาฮิดกำลังรับสาย...",
+                errorText = null
+            )
+            updateOngoingNotification("กำลังสนทนากับวาฮิด · ${mode.labelTh}")
+            startDurationAndHeartbeatTimer(baseUrl)
+
+            val eng = WahidAudioEngine(
+                context = applicationContext,
+                scope = scope,
+                callbacks = object : WahidAudioEngine.Callbacks {
+                    override fun onModeChanged(mode: CallMode) {
+                        _state.value = _state.value.copy(
+                            phase = CallPhase.ACTIVE,
+                            mode = mode,
+                            subtitle = if (mode == CallMode.LIVE) "⚡ โหมด Gemini Live" else "💚 โหมดฟรี / ประหยัด"
+                        )
+                        updateOngoingNotification("กำลังสนทนากับวาฮิด · ${mode.labelTh}")
+                    }
+
+                    override fun onStatusChanged(status: String) {
+                        _state.value = _state.value.copy(statusText = status)
+                    }
+
+                    override fun onTranscriptAdded(role: String, text: String) {
+                        val list = (_state.value.transcript + CallTranscriptItem(role = role, text = text)).takeLast(40)
+                        _state.value = _state.value.copy(transcript = list)
+                    }
+
+                    override fun onSpeakingState(aiSpeaking: Boolean, userSpeaking: Boolean, thinking: Boolean) {
+                        _state.value = _state.value.copy(
+                            isAiSpeaking = aiSpeaking,
+                            isUserSpeaking = userSpeaking,
+                            isThinking = thinking
+                        )
+                    }
+
+                    override fun onCostUpdated(costThb: Double) {
+                        _state.value = _state.value.copy(estimatedCostThb = costThb)
+                    }
+
+                    override fun onAudioRouteUpdated(route: AudioRouteMode, btAvailable: Boolean, btName: String) {
+                        _state.value = _state.value.copy(
+                            audioRoute = route,
+                            bluetoothAvailable = btAvailable,
+                            bluetoothDeviceName = btName
+                        )
+                    }
+
+                    override fun onError(message: String) {
+                        _state.value = _state.value.copy(statusText = "⚠️ $message")
+                    }
+                }
+            )
+            engine = eng
+            eng.start(
+                serverBaseUrl = baseUrl,
+                initialMode = mode,
+                preferBluetooth = preferBluetooth,
+                incomingSummary = incomingSummary
+            )
+        }
+    }
+
+    private fun startDurationAndHeartbeatTimer(baseUrl: String) {
+        timerJob?.cancel()
+        timerJob = scope.launch {
+            val startedAt = System.currentTimeMillis()
+            var beatTick = 0
+            while (isActive && _state.value.phase == CallPhase.ACTIVE) {
+                val sec = (System.currentTimeMillis() - startedAt) / 1000L
+                _state.value = _state.value.copy(durationSec = sec)
+                beatTick++
+                if (beatTick % 5 == 0) {
+                    runCatching {
+                        val cookie = android.webkit.CookieManager.getInstance().getCookie(baseUrl).orEmpty()
+                        val req = Request.Builder()
+                            .url("$baseUrl/api/voice/tasks?inCall=1")
+                            .apply { if (cookie.isNotBlank()) header("Cookie", cookie) }
+                            .get()
+                            .build()
+                        heartbeatClient.newCall(req).execute().close()
+                    }
+                }
+                delay(1000L)
+            }
+        }
+    }
+
+    private fun teardownCall(endedStatus: String) {
+        stopRinging()
+        ringTimeoutJob?.cancel()
+        connectJob?.cancel()
+        timerJob?.cancel()
+        engine?.stop()
+        engine = null
+        activeIncomingPayload = null
+        WahidTelecomService.disconnectActive(DisconnectCause.LOCAL)
+        releaseWakeLock()
+
+        _state.value = _state.value.copy(
+            phase = CallPhase.ENDED,
+            statusText = endedStatus,
+            isAiSpeaking = false,
+            isUserSpeaking = false,
+            isThinking = false
+        )
+
+        runCatching {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.cancel(NotificationHelper.CALL_NOTIF_ID)
+        }
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+
+        // Reset to IDLE shortly after UI closes
+        scope.launch {
+            delay(1500L)
+            if (_state.value.phase == CallPhase.ENDED) {
+                _state.value = WahidCallUiState(phase = CallPhase.IDLE)
+            }
+        }
+    }
+
+    // ── Ringtone & Vibration for Incoming Calls ───────────────────────────────
+
+    private fun startRinging() {
+        stopRinging()
+        runCatching {
+            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            ringtone = RingtoneManager.getRingtone(this, uri)?.apply {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    isLooping = true
+                }
+                audioAttributes = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+                play()
+            }
+        }
+        runCatching {
+            val pattern = longArrayOf(0, 600, 400, 600, 800)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val vm = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager
+                vm.defaultVibrator.vibrate(VibrationEffect.createWaveform(pattern, 0))
+            } else {
+                @Suppress("DEPRECATION")
+                val v = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    v.vibrate(VibrationEffect.createWaveform(pattern, 0))
+                } else {
+                    @Suppress("DEPRECATION")
+                    v.vibrate(pattern, 0)
+                }
+            }
+        }
+    }
+
+    private fun stopRinging() {
+        runCatching { ringtone?.stop() }
+        ringtone = null
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val vm = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager
+                vm.defaultVibrator.cancel()
+            } else {
+                @Suppress("DEPRECATION")
+                (getSystemService(Context.VIBRATOR_SERVICE) as Vibrator).cancel()
+            }
+        }
+    }
+
+    // ── Foreground Service & CallStyle Notifications ──────────────────────────
+
+    private fun startCallForeground(notification: Notification, includeMic: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val hasMic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            val primaryType = if (includeMic && hasMic) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            } else {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
+            }
+            runCatching {
+                startForeground(NotificationHelper.CALL_NOTIF_ID, notification, primaryType)
+            }.onFailure {
+                // On Android 14/15 if started from background (e.g. Watch 6 dial while screen locked),
+                // start with PHONE_CALL first and promote with MICROPHONE once CallActivity resumes.
+                runCatching {
+                    startForeground(
+                        NotificationHelper.CALL_NOTIF_ID,
+                        notification,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
+                    )
+                }.onFailure {
+                    runCatching { startForeground(NotificationHelper.CALL_NOTIF_ID, notification) }
+                }
+            }
+        } else {
+            startForeground(NotificationHelper.CALL_NOTIF_ID, notification)
+        }
+    }
+
+    private fun buildServicePendingIntent(reqCode: Int, intent: Intent): PendingIntent {
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            PendingIntent.getForegroundService(this, reqCode, intent, flags)
+        } else {
+            PendingIntent.getService(this, reqCode, intent, flags)
+        }
+    }
+
+    private fun updateOngoingNotification(text: String) {
+        runCatching {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.notify(NotificationHelper.CALL_NOTIF_ID, buildOngoingCallNotification(text))
+        }
+    }
+
+    private fun buildIncomingCallNotification(payload: IncomingCallPayload): Notification {
+        val fullScreenIntent = Intent(this, CallActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val fullScreenPi = PendingIntent.getActivity(
+            this,
+            5001,
+            fullScreenIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val answerIntent = Intent(this, WahidCallService::class.java).setAction(ACTION_ANSWER_INCOMING)
+        val answerPi = buildServicePendingIntent(5002, answerIntent)
+        val declineIntent = Intent(this, WahidCallService::class.java).setAction(ACTION_END_CALL)
+        val declinePi = buildServicePendingIntent(5003, declineIntent)
+
+        val caller = Person.Builder()
+            .setName(payload.callerName)
+            .setImportant(true)
+            .build()
+
+        return NotificationCompat.Builder(this, NotificationHelper.CHANNEL_INCOMING_CALL)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(payload.title)
+            .setContentText(payload.summary.ifBlank { "สายเรียกเข้าจากพ่อบ้านวาฮิด" })
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setOngoing(true)
+            .setAutoCancel(false)
+            .setFullScreenIntent(fullScreenPi, true)
+            .setContentIntent(fullScreenPi)
+            .setStyle(NotificationCompat.CallStyle.forIncomingCall(caller, declinePi, answerPi))
+            .build()
+    }
+
+    private fun buildOngoingCallNotification(statusText: String): Notification {
+        val openIntent = Intent(this, CallActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val openPi = PendingIntent.getActivity(
+            this,
+            5010,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val hangupIntent = Intent(this, WahidCallService::class.java).setAction(ACTION_END_CALL)
+        val hangupPi = buildServicePendingIntent(5011, hangupIntent)
+        val caller = Person.Builder()
+            .setName("วาฮิด (Homelab)")
+            .setImportant(true)
+            .build()
+
+        return NotificationCompat.Builder(this, NotificationHelper.CHANNEL_ONGOING_CALL)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("วาฮิด (Homelab)")
+            .setContentText(statusText)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setOngoing(true)
+            .setUsesChronometer(true)
+            .setContentIntent(openPi)
+            .setStyle(NotificationCompat.CallStyle.forOngoingCall(caller, hangupPi))
+            .build()
+    }
+
+    private fun acquireWakeLock() {
+        runCatching {
+            if (wakeLock?.isHeld == true) return
+            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "HomelabApp:WahidCallWakeLock").apply {
+                acquire(30 * 60 * 1000L) // max 30 min safety
+            }
+        }
+    }
+
+    private fun releaseWakeLock() {
+        runCatching {
+            if (wakeLock?.isHeld == true) wakeLock?.release()
+        }
+        wakeLock = null
+    }
+
+    companion object {
+        const val ACTION_START_OUTGOING = "com.homelab.app.call.START_OUTGOING"
+        const val ACTION_INCOMING_CALL = "com.homelab.app.call.INCOMING_CALL"
+        const val ACTION_ANSWER_INCOMING = "com.homelab.app.call.ANSWER_INCOMING"
+        const val ACTION_SWITCH_MODE = "com.homelab.app.call.SWITCH_MODE"
+        const val ACTION_TOGGLE_MUTE = "com.homelab.app.call.TOGGLE_MUTE"
+        const val ACTION_SET_AUDIO_ROUTE = "com.homelab.app.call.SET_AUDIO_ROUTE"
+        const val ACTION_INTERRUPT = "com.homelab.app.call.INTERRUPT"
+        const val ACTION_PROMOTE_MIC_FGS = "com.homelab.app.call.PROMOTE_MIC_FGS"
+        const val ACTION_END_CALL = "com.homelab.app.call.END_CALL"
+
+        const val EXTRA_MODE = "extra_mode"
+        const val EXTRA_FROM_WATCH = "extra_from_watch"
+        const val EXTRA_CALL_ID = "extra_call_id"
+        const val EXTRA_CALLER_NAME = "extra_caller_name"
+        const val EXTRA_TITLE = "extra_title"
+        const val EXTRA_REASON = "extra_reason"
+        const val EXTRA_SUMMARY = "extra_summary"
+        const val EXTRA_URGENCY = "extra_urgency"
+        const val EXTRA_CATEGORY = "extra_category"
+        const val EXTRA_TASK_ID = "extra_task_id"
+        const val EXTRA_AUDIO_ROUTE = "extra_audio_route"
+
+        private val _state = MutableStateFlow(WahidCallUiState())
+        val state: StateFlow<WahidCallUiState> = _state.asStateFlow()
+
+        fun startOutgoingCall(context: Context, mode: CallMode? = null, fromWatch: Boolean = false) {
+            val intent = Intent(context, WahidCallService::class.java).apply {
+                action = ACTION_START_OUTGOING
+                if (mode != null) putExtra(EXTRA_MODE, mode.apiValue)
+                putExtra(EXTRA_FROM_WATCH, fromWatch)
+            }
+            runCatching { ContextCompat.startForegroundService(context, intent) }
+        }
+
+        fun handleIncomingCall(context: Context, payload: IncomingCallPayload) {
+            val intent = Intent(context, WahidCallService::class.java).apply {
+                action = ACTION_INCOMING_CALL
+                putExtra(EXTRA_CALL_ID, payload.callId)
+                putExtra(EXTRA_CALLER_NAME, payload.callerName)
+                putExtra(EXTRA_TITLE, payload.title)
+                putExtra(EXTRA_REASON, payload.reason)
+                putExtra(EXTRA_SUMMARY, payload.summary)
+                putExtra(EXTRA_URGENCY, payload.urgency)
+                putExtra(EXTRA_MODE, payload.mode.apiValue)
+                putExtra(EXTRA_CATEGORY, payload.category)
+                putExtra(EXTRA_TASK_ID, payload.taskId)
+            }
+            runCatching { ContextCompat.startForegroundService(context, intent) }
+        }
+
+        fun answerIncoming(context: Context, overrideMode: CallMode? = null) {
+            val intent = Intent(context, WahidCallService::class.java).apply {
+                action = ACTION_ANSWER_INCOMING
+                if (overrideMode != null) putExtra(EXTRA_MODE, overrideMode.apiValue)
+            }
+            runCatching { ContextCompat.startForegroundService(context, intent) }
+        }
+
+        fun switchMode(context: Context, target: CallMode) {
+            val intent = Intent(context, WahidCallService::class.java).apply {
+                action = ACTION_SWITCH_MODE
+                putExtra(EXTRA_MODE, target.apiValue)
+            }
+            runCatching { context.startService(intent) }
+        }
+
+        fun toggleMute(context: Context) {
+            runCatching {
+                context.startService(Intent(context, WahidCallService::class.java).setAction(ACTION_TOGGLE_MUTE))
+            }
+        }
+
+        fun setAudioRoute(context: Context, route: AudioRouteMode) {
+            val intent = Intent(context, WahidCallService::class.java).apply {
+                action = ACTION_SET_AUDIO_ROUTE
+                putExtra(EXTRA_AUDIO_ROUTE, route.name)
+            }
+            runCatching { context.startService(intent) }
+        }
+
+        fun interrupt(context: Context) {
+            runCatching {
+                context.startService(Intent(context, WahidCallService::class.java).setAction(ACTION_INTERRUPT))
+            }
+        }
+
+        fun promoteForegroundWithMic(context: Context) {
+            runCatching {
+                ContextCompat.startForegroundService(
+                    context,
+                    Intent(context, WahidCallService::class.java).setAction(ACTION_PROMOTE_MIC_FGS)
+                )
+            }
+        }
+
+        fun endCall(context: Context) {
+            runCatching {
+                context.startService(Intent(context, WahidCallService::class.java).setAction(ACTION_END_CALL))
+            }
+        }
+
+        fun bringCallUiToFront(context: Context) {
+            runCatching {
+                val i = Intent(context, CallActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                }
+                context.startActivity(i)
+            }
+        }
+
+        fun onTelecomAudioRouteChanged(route: AudioRouteMode) {
+            _state.value = _state.value.copy(audioRoute = route)
+        }
+    }
+}

@@ -48,7 +48,7 @@ const skillsManager = require('./skills-manager');
 const colabVideoManager = require('./colab-video-manager');
 const pushManager = require('./push-manager');
 const personalDb = require('./personal-db-manager');
-const voiceCall = createVoiceCallManager({ geminiManager, pushManager, autoModelId: aiRouter.AUTO_MODEL_ID });
+const voiceCall = createVoiceCallManager({ geminiManager, pushManager, personalDb, autoModelId: aiRouter.AUTO_MODEL_ID });
 const { createOverviewManager } = require('./overview-manager');
 const {
     createDashboardHubManager,

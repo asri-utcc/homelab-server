@@ -10,6 +10,9 @@ import android.os.IBinder
 import android.webkit.CookieManager
 import androidx.core.content.ContextCompat
 import com.homelab.app.HomelabApp
+import com.homelab.app.call.CallMode
+import com.homelab.app.call.IncomingCallPayload
+import com.homelab.app.call.WahidCallService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -41,6 +44,8 @@ class HomelabBackgroundService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var sseJob: Job? = null
     private var syncJob: Job? = null
+    @Volatile private var authPausedByCircuitBreaker: Boolean = false
+    @Volatile private var consecutiveAuthFails: Int = 0
 
     private val sseClient = OkHttpClient.Builder()
         .followRedirects(false)
@@ -66,6 +71,11 @@ class HomelabBackgroundService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        // Reset auth circuit breaker whenever user explicitly starts/syncs/updates settings
+        if (action == ACTION_START || action == ACTION_SYNC_NOW || action == ACTION_RESET_AUTH) {
+            consecutiveAuthFails = 0
+            authPausedByCircuitBreaker = false
+        }
         val app = application as HomelabApp
         if (app.vault.setupCompleted) {
             app.tailscale.start(app.vault)
@@ -74,6 +84,12 @@ class HomelabBackgroundService : Service() {
             scope.launch { performFullSync(forceHealth = true) }
         }
         return START_STICKY
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        // Android 15 (targetSdk 35) dataSync FGS 6-hour quota safety: stop gracefully instead of RemoteServiceException
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf(startId)
     }
 
     override fun onDestroy() {
@@ -127,7 +143,25 @@ class HomelabBackgroundService : Service() {
                 val cm = CookieManager.getInstance()
                 var cookie = cm.getCookie(baseUrl).orEmpty()
                 if (cookie.isBlank()) {
-                    AutoAuthClient.ensureSession(baseUrl, app.vault.dashboardPassword)
+                    if (authPausedByCircuitBreaker) {
+                        updateServiceNotification("หยุดล็อกอินอัตโนมัติชั่วคราว (รหัสผ่านไม่ตรง — กดตั้งค่า)")
+                        delay(30_000L)
+                        continue
+                    }
+                    if (app.vault.dashboardPassword.isBlank()) {
+                        updateServiceNotification("รอการล็อกอิน Dashboard ในหน้าแอป...")
+                        delay(10_000L)
+                        continue
+                    }
+                    val authRes = AutoAuthClient.ensureSession(baseUrl, app.vault.dashboardPassword)
+                    if (!authRes.authenticated) {
+                        handleBackgroundAuthFailure(authRes.message)
+                        delay(computeAuthBackoffMs())
+                        continue
+                    } else {
+                        consecutiveAuthFails = 0
+                        authPausedByCircuitBreaker = false
+                    }
                     cookie = cm.getCookie(baseUrl).orEmpty()
                 }
 
@@ -154,8 +188,19 @@ class HomelabBackgroundService : Service() {
                             (resp.isSuccessful && !contentType.contains("text/event-stream", ignoreCase = true))
                         if (isAuthRedirectOrDenied) {
                             _status.value = _status.value.copy(sseConnected = false)
-                            AutoAuthClient.ensureSession(baseUrl, app.vault.dashboardPassword)
-                            delay(3000L)
+                            if (authPausedByCircuitBreaker) {
+                                delay(30_000L)
+                                return@use
+                            }
+                            val authRes = AutoAuthClient.ensureSession(baseUrl, app.vault.dashboardPassword)
+                            if (authRes.authenticated) {
+                                consecutiveAuthFails = 0
+                                authPausedByCircuitBreaker = false
+                                delay(2000L)
+                            } else {
+                                handleBackgroundAuthFailure(authRes.message)
+                                delay(computeAuthBackoffMs())
+                            }
                             return@use
                         }
                         if (!resp.isSuccessful) {
@@ -166,6 +211,8 @@ class HomelabBackgroundService : Service() {
                         }
 
                         backoffMs = 3000L
+                        consecutiveAuthFails = 0
+                        authPausedByCircuitBreaker = false
                         _status.value = _status.value.copy(sseConnected = true)
                         refreshStatusBanner(app)
 
@@ -243,10 +290,39 @@ class HomelabBackgroundService : Service() {
                 if (id > 0L && id <= app.vault.lastNotifEventId) return
                 if (id > 0L) app.vault.lastNotifEventId = id
 
+                val type = json.optString("type", "general")
                 val title = json.optString("title", "วาฮิด Homelab")
                 val body = json.optString("body", "แตะเพื่อเปิดดูรายละเอียด")
                 val url = json.optString("url", "/gemini")
                 val tag = json.optString("tag", "")
+                val extra = json.optJSONObject("extra")
+
+                if (type == "incoming_call") {
+                    val callId = extra?.optString("callId").orEmpty().ifBlank { "call_$id" }
+                    val callerName = extra?.optString("callerName").orEmpty().ifBlank { "วาฮิด (Homelab)" }
+                    val reason = extra?.optString("reason").orEmpty()
+                    val summary = extra?.optString("summary").orEmpty().ifBlank { body }
+                    val urgency = extra?.optString("urgency").orEmpty().ifBlank { "important" }
+                    val mode = CallMode.fromString(extra?.optString("mode"))
+                    val category = extra?.optString("category").orEmpty().ifBlank { "general" }
+                    val taskId = extra?.optString("taskId").orEmpty()
+                    WahidCallService.handleIncomingCall(
+                        context = this,
+                        payload = IncomingCallPayload(
+                            callId = callId,
+                            callerName = callerName,
+                            title = title,
+                            reason = reason,
+                            summary = summary,
+                            urgency = urgency,
+                            mode = mode,
+                            category = category,
+                            taskId = taskId
+                        )
+                    )
+                    return
+                }
+
                 NotificationHelper.showAlertNotification(
                     context = this,
                     eventId = if (id > 0L) id else System.currentTimeMillis(),
@@ -256,6 +332,33 @@ class HomelabBackgroundService : Service() {
                     tag = tag
                 )
             }
+        }
+    }
+
+    private fun handleBackgroundAuthFailure(reason: String) {
+        consecutiveAuthFails++
+        val hitRateLimit = reason.contains("429")
+        if (consecutiveAuthFails >= 3 || hitRateLimit) {
+            authPausedByCircuitBreaker = true
+            updateServiceNotification("⚠️ หยุดล็อกอินอัตโนมัติ (รหัสผ่านไม่ตรงหรือติดจำกัด)")
+            NotificationHelper.showAlertNotification(
+                context = this,
+                eventId = 99001L,
+                title = "⚠️ Homelab: กรุณาตรวจสอบรหัสผ่าน Dashboard",
+                body = "หยุดล็อกอินอัตโนมัติชั่วคราวเพื่อป้องกัน IP ถูกบล็อก ($reason) — เปิดแอปเพื่อตรวจสอบรหัสผ่าน",
+                url = "/",
+                tag = "homelab-auth-paused"
+            )
+        } else {
+            updateServiceNotification("ล็อกอินเบื้องหลังไม่สำเร็จ ($consecutiveAuthFails/3) กำลังรอ...")
+        }
+    }
+
+    private fun computeAuthBackoffMs(): Long {
+        return when (consecutiveAuthFails) {
+            1 -> 6_000L
+            2 -> 18_000L
+            else -> 60_000L
         }
     }
 
@@ -290,6 +393,7 @@ class HomelabBackgroundService : Service() {
     companion object {
         const val ACTION_START = "com.homelab.app.action.START_BG"
         const val ACTION_SYNC_NOW = "com.homelab.app.action.SYNC_NOW"
+        const val ACTION_RESET_AUTH = "com.homelab.app.action.RESET_AUTH"
         const val ACTION_STOP = "com.homelab.app.action.STOP_BG"
 
         private val _status = MutableStateFlow(BgServiceUiState())

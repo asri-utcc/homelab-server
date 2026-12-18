@@ -2,11 +2,15 @@ package com.homelab.app
 
 import android.Manifest
 import android.app.Activity
+import android.app.NotificationManager
+import android.app.role.RoleManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.ContactsContract
+import android.provider.Settings
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.widget.Toast
@@ -19,6 +23,10 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.health.connect.client.PermissionController
 import androidx.lifecycle.lifecycleScope
+import com.homelab.app.call.CallMode
+import com.homelab.app.call.IncomingCallPayload
+import com.homelab.app.call.WahidCallService
+import com.homelab.app.call.WahidCallWidgetProvider
 import com.homelab.app.core.AutoAuthClient
 import com.homelab.app.core.BiometricHelper
 import com.homelab.app.core.BluetoothTrustManager
@@ -83,6 +91,17 @@ class MainActivity : FragmentActivity() {
         if (app.vault.setupCompleted && app.vault.backgroundServiceEnabled) {
             HomelabBackgroundService.start(this)
             HomelabBackgroundService.triggerSyncNow(this)
+        }
+    }
+
+    private val roleLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { _ ->
+        permissionsRevisionState.intValue++
+        if (isCallRedirectionRoleHeld()) {
+            Toast.makeText(this, "⌚ เปิดสิทธิ์ดักเบอร์นาฬิกา REDMI Watch 6 สำเร็จแล้วขอรับ!", Toast.LENGTH_LONG).show()
+        } else {
+            Toast.makeText(this, "ยังไม่ได้เลือก Homelab เป็นตัวจัดการดักสายโทรออก (Call Redirection)", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -157,11 +176,110 @@ class MainActivity : FragmentActivity() {
         }
         lifecycleScope.launch {
             runCatching {
-                healthConnectLauncher.launch(HealthConnectManager.REQUIRED_PERMISSIONS)
+                healthConnectLauncher.launch(HealthConnectManager.ALL_PERMISSIONS_WITH_BACKGROUND)
             }.onFailure {
-                HealthConnectManager.openInstallOrSettings(this@MainActivity)
+                runCatching {
+                    healthConnectLauncher.launch(HealthConnectManager.REQUIRED_PERMISSIONS)
+                }.onFailure {
+                    HealthConnectManager.openInstallOrSettings(this@MainActivity)
+                }
             }
         }
+    }
+
+    fun isCallRedirectionRoleHeld(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
+        return runCatching {
+            val rm = getSystemService(RoleManager::class.java)
+            rm?.isRoleHeld(RoleManager.ROLE_CALL_REDIRECTION) == true
+        }.getOrDefault(false)
+    }
+
+    fun requestCallRedirectionRole() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            Toast.makeText(this, "ฟีเจอร์ดักเบอร์นาฬิกาต้องใช้ Android 10 ขึ้นไปขอรับ", Toast.LENGTH_SHORT).show()
+            return
+        }
+        runCatching {
+            val rm = getSystemService(RoleManager::class.java)
+            if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_CALL_REDIRECTION)) {
+                roleLauncher.launch(rm.createRequestRoleIntent(RoleManager.ROLE_CALL_REDIRECTION))
+            } else {
+                Toast.makeText(this, "เครื่องนี้ไม่รองรับบทบาท Call Redirection", Toast.LENGTH_SHORT).show()
+            }
+        }.onFailure {
+            Toast.makeText(this, "เปิดหน้าขอสิทธิ์ไม่สำเร็จ: ${it.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun openInsertWatchContact(number: String, contactName: String) {
+        runCatching {
+            val intent = Intent(ContactsContract.Intents.Insert.ACTION).apply {
+                type = ContactsContract.RawContacts.CONTENT_TYPE
+                putExtra(ContactsContract.Intents.Insert.NAME, contactName)
+                putExtra(ContactsContract.Intents.Insert.PHONE, number)
+                putExtra(ContactsContract.Intents.Insert.NOTES, "เบอร์จำลองสำหรับโทรหาวาฮิด (Homelab) จากนาฬิกา REDMI Watch 6 — เสียค่าโทร 0 บาท")
+            }
+            startActivity(intent)
+        }.onFailure {
+            Toast.makeText(this, "เปิดแอปรายชื่อไม่สำเร็จ กรุณาบันทึกเบอร์ $number ด้วยตนเองขอรับ", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    fun pinWahidCallWidget() {
+        val ok = WahidCallWidgetProvider.requestPinWidget(this)
+        if (ok) {
+            Toast.makeText(this, "📌 กำลังเพิ่มปุ่ม Widget โทรหาวาฮิดบนหน้าจอโฮม...", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(this, "กรุณากดค้างที่หน้าจอโฮม → Widgets → เลือก 'โทรหาวาฮิด (Homelab)' ขอรับ", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    fun canUseFullScreenIntentCompat(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return true
+        return runCatching {
+            val nm = getSystemService(NotificationManager::class.java)
+            nm?.canUseFullScreenIntent() != false
+        }.getOrDefault(true)
+    }
+
+    fun openFullScreenIntentSettings() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            runCatching {
+                val intent = Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT).apply {
+                    data = Uri.parse("package:$packageName")
+                }
+                startActivity(intent)
+                return
+            }
+        }
+        runCatching {
+            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.parse("package:$packageName")
+            }
+            startActivity(intent)
+        }
+    }
+
+    fun startNativeWahidCall(modeStr: String? = null) {
+        val mode = modeStr?.takeIf { it.isNotBlank() }?.let { CallMode.fromString(it) }
+        WahidCallService.startOutgoingCall(this, mode = mode, fromWatch = false)
+    }
+
+    fun triggerTestIncomingWahidCall() {
+        WahidCallService.handleIncomingCall(
+            context = this,
+            payload = IncomingCallPayload(
+                callId = "test_${System.currentTimeMillis()}",
+                callerName = "วาฮิด (Homelab)",
+                title = "📞 ทดสอบสายเรียกเข้าจากวาฮิด",
+                reason = "ทดสอบระบบสายเข้าเต็มจอและแจ้งเตือนข้อมือ",
+                summary = "ทดสอบสายเรียกเข้าจากบ่าววาฮิดครับ นายท่าน กดรับสายเพื่อเริ่มสนทนาในโหมดฟรีได้เลยขอรับ",
+                urgency = "important",
+                mode = CallMode.LITE,
+                category = "test"
+            )
+        )
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -242,16 +360,13 @@ class MainActivity : FragmentActivity() {
                     }
                 }
 
-                // Auto-start embedded Tailscale + Background Notification/Sync Service once unlocked
+                // Auto-start embedded Tailscale once unlocked (delay BackgroundService until ensureSession completes to prevent login race / 429)
                 LaunchedEffect(setupDone, unlocked) {
                     if (setupDone && unlocked) {
                         tailscale.start(vault)
                         if (!askedInitialPerms) {
                             askedInitialPerms = true
                             requestCoreRuntimePermissions()
-                        }
-                        if (vault.backgroundServiceEnabled) {
-                            HomelabBackgroundService.start(this@MainActivity)
                         }
                     }
                 }
@@ -337,10 +452,18 @@ class MainActivity : FragmentActivity() {
                             bgServiceState = bgServiceState,
                             biometricAvailable = biometricAvailable,
                             permissionsRevision = permRev,
+                            isCallRedirectionGranted = isCallRedirectionRoleHeld(),
+                            canUseFullScreenIntent = canUseFullScreenIntentCompat(),
                             onGetDebugLogs = { tailscale.getDebugLogs() },
                             onRequestNotificationPermission = { requestNotificationPermissionOnly() },
                             onRequestBluetoothPermission = { requestBluetoothPermissionOnly() },
                             onRequestHealthConnect = { requestHealthConnectAccess() },
+                            onRequestCallRedirectionRole = { requestCallRedirectionRole() },
+                            onInsertWatchContact = { num, name -> openInsertWatchContact(num, name) },
+                            onPinCallWidget = { pinWahidCallWidget() },
+                            onOpenFullScreenSettings = { openFullScreenIntentSettings() },
+                            onTestIncomingCall = { triggerTestIncomingWahidCall() },
+                            onStartNativeCall = { mode -> startNativeWahidCall(mode) },
                             onTriggerSyncNow = {
                                 HomelabBackgroundService.start(this@MainActivity)
                                 HomelabBackgroundService.triggerSyncNow(this@MainActivity)
@@ -390,7 +513,8 @@ class MainActivity : FragmentActivity() {
                             onTriggerSyncNow = {
                                 HomelabBackgroundService.start(this@MainActivity)
                                 HomelabBackgroundService.triggerSyncNow(this@MainActivity)
-                            }
+                            },
+                            onStartNativeCall = { mode -> startNativeWahidCall(mode) }
                         )
                     }
 

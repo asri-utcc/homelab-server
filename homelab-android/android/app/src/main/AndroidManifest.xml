@@ -13,10 +13,15 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
-    <!-- Native Notifications & Background Service -->
+    <!-- Native Notifications, Voice Calls & Background Service -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
@@ -98,6 +103,70 @@
             android:name=".core.HomelabBackgroundService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!-- Native Wahid Voice Call Activity (Full-Screen on Lock Screen) -->
+        <activity
+            android:name=".call.CallActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:excludeFromRecents="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden" />
+
+        <!-- Native Wahid Voice Call Foreground Service (phoneCall + microphone) -->
+        <service
+            android:name=".call.WahidCallService"
+            android:exported="false"
+            android:foregroundServiceType="phoneCall|microphone" />
+
+        <!-- Self-Managed Android Telecom ConnectionService (Bluetooth HFP / Watch 6 Audio) -->
+        <service
+            android:name=".call.WahidTelecomService"
+            android:exported="true"
+            android:permission="android.permission.BIND_TELECOM_CONNECTION_SERVICE">
+            <intent-filter>
+                <action android:name="android.telecom.ConnectionService" />
+            </intent-filter>
+        </service>
+
+        <!-- REDMI Watch 6 Magic Dial Intercept (ROLE_CALL_REDIRECTION, 0 THB carrier cost) -->
+        <service
+            android:name=".call.WahidCallRedirectionService"
+            android:exported="true"
+            android:permission="android.permission.BIND_CALL_REDIRECTION_SERVICE">
+            <intent-filter>
+                <action android:name="android.telecom.CallRedirectionService" />
+            </intent-filter>
+        </service>
+
+        <!-- Quick Settings Tile ("โทรหาวาฮิด") -->
+        <service
+            android:name=".call.WahidCallTileService"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/tile_wahid_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!-- Home Screen Quick Call Widget (~3s pickup) -->
+        <receiver
+            android:name=".call.WahidCallWidgetProvider"
+            android:exported="true"
+            android:label="โทรหาวาฮิด (Homelab)">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.homelab.app.widget.CALL_LITE" />
+                <action android:name="com.homelab.app.widget.CALL_LIVE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/wahid_call_widget_info" />
+        </receiver>
 
         <receiver
             android:name=".core.BootCompletedReceiver"

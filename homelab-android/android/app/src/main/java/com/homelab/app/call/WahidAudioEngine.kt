@@ -1,0 +1,1199 @@
+package com.homelab.app.call
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
+import android.media.AudioFormat
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.media.AudioRecord
+import android.media.AudioTrack
+import android.media.MediaPlayer
+import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.NoiseSuppressor
+import android.os.Build
+import android.util.Base64
+import android.util.Log
+import android.webkit.CookieManager
+import com.homelab.app.HomelabApp
+import com.homelab.app.core.AutoAuthClient
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.sqrt
+
+/**
+ * Dual-mode Native Voice Engine for Wahid:
+ * - LITE (free/economical): AudioRecord(VOICE_COMMUNICATION) + VAD -> /api/stt/transcribe -> /api/voice/brain -> /api/tts (Vachana male voice)
+ * - LIVE (Gemini Live): Ephemeral token -> OkHttp WebSocket PCM 16kHz in / PCM 24kHz out + real-time tools + barge-in
+ * Supports seamless mid-call hot-switching (Lite <-> Live) triggered either by voice command or UI tap.
+ */
+class WahidAudioEngine(
+    private val context: Context,
+    private val scope: CoroutineScope,
+    private val callbacks: Callbacks
+) {
+    interface Callbacks {
+        fun onModeChanged(mode: CallMode)
+        fun onStatusChanged(status: String)
+        fun onTranscriptAdded(role: String, text: String)
+        fun onSpeakingState(aiSpeaking: Boolean, userSpeaking: Boolean, thinking: Boolean)
+        fun onCostUpdated(costThb: Double)
+        fun onAudioRouteUpdated(route: AudioRouteMode, btAvailable: Boolean, btName: String)
+        fun onError(message: String)
+    }
+
+    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private var focusRequest: AudioFocusRequest? = null
+
+    private val httpClient = OkHttpClient.Builder()
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(45, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
+        .followRedirects(false)
+        .build()
+
+    private val wsClient = OkHttpClient.Builder()
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(0, TimeUnit.SECONDS)
+        .pingInterval(20, TimeUnit.SECONDS)
+        .build()
+
+    @Volatile private var baseUrl: String = ""
+    @Volatile private var currentMode: CallMode = CallMode.LITE
+    @Volatile private var muted: Boolean = false
+    @Volatile private var active: Boolean = false
+    @Volatile private var switching: Boolean = false
+    @Volatile private var aiSpeaking: Boolean = false
+    @Volatile private var currentRoute: AudioRouteMode = AudioRouteMode.SPEAKER
+
+    private var modeJob: Job? = null
+    private var liveWebSocket: WebSocket? = null
+    private var liveAudioRecord: AudioRecord? = null
+    private var liveAudioTrack: AudioTrack? = null
+    private var liteMediaPlayer: MediaPlayer? = null
+    private var liteAudioRecord: AudioRecord? = null
+    private val liveSetupReady = AtomicBoolean(false)
+    private var liveModelUsed: String = "gemini-4-live"
+    private var liveStartedAtMs: Long = 0L
+
+    // Live token usage accumulators
+    private var liveTextIn = 0L
+    private var liveAudioIn = 0L
+    private var liveVideoIn = 0L
+    private var liveTextOut = 0L
+    private var liveAudioOut = 0L
+    private var accumulatedCostThb = 0.0
+
+    // Shared conversation history for seamless Lite <-> Live handoff
+    private val historyLock = Any()
+    private val history = mutableListOf<Pair<String, String>>() // ("user"|"model", text)
+
+    fun start(
+        serverBaseUrl: String,
+        initialMode: CallMode,
+        preferBluetooth: Boolean,
+        incomingSummary: String = ""
+    ) {
+        baseUrl = serverBaseUrl.trimEnd('/')
+        currentMode = initialMode
+        active = true
+        muted = false
+        accumulatedCostThb = 0.0
+        synchronized(historyLock) { history.clear() }
+
+        configureCommunicationAudio(preferBluetooth)
+        launchMode(initialMode, incomingSummary = incomingSummary, isHotSwitch = false)
+    }
+
+    fun setMuted(isMuted: Boolean) {
+        muted = isMuted
+        if (isMuted && currentMode == CallMode.LIVE) {
+            runCatching {
+                liveWebSocket?.send(JSONObject().put("realtimeInput", JSONObject().put("audioStreamEnd", true)).toString())
+            }
+        }
+    }
+
+    fun interruptSpeaking() {
+        stopPlaybackOnly()
+    }
+
+    fun hotSwitchMode(targetMode: CallMode, reason: String = "") {
+        if (!active) return
+        if (targetMode == currentMode && !switching) return
+        if (switching) return
+        switching = true
+
+        scope.launch(Dispatchers.IO) {
+            try {
+                val fromMode = currentMode
+                callbacks.onStatusChanged(
+                    if (targetMode == CallMode.LIVE) "⚡ กำลังสลับเป็นโหมด Gemini Live (จ่ายตังค์)..."
+                    else "💚 กำลังสลับกลับเป็นโหมดฟรี / ประหยัด..."
+                )
+                callbacks.onTranscriptAdded(
+                    "sys",
+                    if (targetMode == CallMode.LIVE) "สลับเป็นโหมด Gemini Live (ตอบไวเรียลไทม์)"
+                    else "สลับกลับเป็นโหมดฟรี / ประหยัด (หยุดคิดค่า Live แล้ว)"
+                )
+
+                // Stop previous engine cleanly (and log Live usage if leaving Live)
+                stopCurrentModeResources(logLiveUsage = (fromMode == CallMode.LIVE))
+                currentMode = targetMode
+                callbacks.onModeChanged(targetMode)
+
+                launchMode(
+                    mode = targetMode,
+                    incomingSummary = reason,
+                    isHotSwitch = true
+                )
+            } finally {
+                switching = false
+            }
+        }
+    }
+
+    fun setAudioRoute(route: AudioRouteMode) {
+        currentRoute = route
+        applyAudioRoute(route)
+        WahidTelecomService.requestAudioRoute(route)
+    }
+
+    fun refreshBluetoothAvailability() {
+        val (avail, name) = detectBluetoothCommDevice()
+        callbacks.onAudioRouteUpdated(currentRoute, avail, name)
+    }
+
+    fun stop() {
+        active = false
+        switching = false
+        val wasLive = (currentMode == CallMode.LIVE)
+        scope.launch(Dispatchers.IO) {
+            stopCurrentModeResources(logLiveUsage = wasLive)
+        }
+        releaseCommunicationAudio()
+    }
+
+    // ── Audio Routing & Focus (Bluetooth HFP Watch 6 / Headset / Speaker / Earpiece) ──
+
+    private fun configureCommunicationAudio(preferBluetooth: Boolean) {
+        runCatching {
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+                    .setAudioAttributes(attrs)
+                    .setAcceptsDelayedFocusGain(false)
+                    .build()
+                focusRequest = req
+                audioManager.requestAudioFocus(req)
+            } else {
+                @Suppress("DEPRECATION")
+                audioManager.requestAudioFocus(null, AudioManager.STREAM_VOICE_CALL, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            }
+            audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+        }
+
+        val (btAvail, btName) = detectBluetoothCommDevice()
+        val chosen = when {
+            preferBluetooth && btAvail -> AudioRouteMode.BLUETOOTH
+            else -> AudioRouteMode.SPEAKER
+        }
+        currentRoute = chosen
+        applyAudioRoute(chosen)
+        WahidTelecomService.requestAudioRoute(chosen)
+        callbacks.onAudioRouteUpdated(chosen, btAvail, btName)
+    }
+
+    private fun detectBluetoothCommDevice(): Pair<Boolean, String> {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val dev = runCatching {
+                audioManager.availableCommunicationDevices.firstOrNull {
+                    it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                        it.type == AudioDeviceInfo.TYPE_BLE_HEADSET
+                }
+            }.getOrNull()
+            if (dev != null) {
+                return true to (dev.productName?.toString().orEmpty().ifBlank { "Bluetooth HFP" })
+            }
+        }
+        val sco = runCatching {
+            audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull {
+                it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                    it.type == AudioDeviceInfo.TYPE_BLE_HEADSET
+            }
+        }.getOrNull()
+        return if (sco != null) {
+            true to (sco.productName?.toString().orEmpty().ifBlank { "Bluetooth HFP" })
+        } else {
+            false to ""
+        }
+    }
+
+    private fun applyAudioRoute(route: AudioRouteMode) {
+        val (btAvail, btName) = detectBluetoothCommDevice()
+        runCatching {
+            audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val devices = audioManager.availableCommunicationDevices
+                val target = when (route) {
+                    AudioRouteMode.BLUETOOTH -> devices.firstOrNull {
+                        it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                            it.type == AudioDeviceInfo.TYPE_BLE_HEADSET
+                    }
+                    AudioRouteMode.SPEAKER -> devices.firstOrNull {
+                        it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+                    }
+                    AudioRouteMode.EARPIECE -> devices.firstOrNull {
+                        it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+                    }
+                }
+                if (target != null) {
+                    audioManager.setCommunicationDevice(target)
+                } else {
+                    audioManager.clearCommunicationDevice()
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                when (route) {
+                    AudioRouteMode.BLUETOOTH -> {
+                        audioManager.isSpeakerphoneOn = false
+                        audioManager.startBluetoothSco()
+                        audioManager.isBluetoothScoOn = true
+                    }
+                    AudioRouteMode.SPEAKER -> {
+                        audioManager.isBluetoothScoOn = false
+                        audioManager.stopBluetoothSco()
+                        audioManager.isSpeakerphoneOn = true
+                    }
+                    AudioRouteMode.EARPIECE -> {
+                        audioManager.isBluetoothScoOn = false
+                        audioManager.stopBluetoothSco()
+                        audioManager.isSpeakerphoneOn = false
+                    }
+                }
+            }
+        }
+        callbacks.onAudioRouteUpdated(route, btAvail, btName)
+    }
+
+    private fun releaseCommunicationAudio() {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                audioManager.clearCommunicationDevice()
+            } else {
+                @Suppress("DEPRECATION")
+                audioManager.isBluetoothScoOn = false
+                @Suppress("DEPRECATION")
+                audioManager.stopBluetoothSco()
+                @Suppress("DEPRECATION")
+                audioManager.isSpeakerphoneOn = false
+            }
+            audioManager.mode = AudioManager.MODE_NORMAL
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                focusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+            } else {
+                @Suppress("DEPRECATION")
+                audioManager.abandonAudioFocus(null)
+            }
+            focusRequest = null
+        }
+    }
+
+    private fun stopPlaybackOnly() {
+        aiSpeaking = false
+        runCatching {
+            liteMediaPlayer?.let {
+                if (it.isPlaying) it.stop()
+                it.reset()
+                it.release()
+            }
+            liteMediaPlayer = null
+        }
+        runCatching {
+            liveAudioTrack?.pause()
+            liveAudioTrack?.flush()
+            liveAudioTrack?.play()
+        }
+        callbacks.onSpeakingState(aiSpeaking = false, userSpeaking = false, thinking = false)
+    }
+
+    private suspend fun stopCurrentModeResources(logLiveUsage: Boolean) {
+        modeJob?.cancel()
+        modeJob = null
+
+        val liveDurSec = if (liveStartedAtMs > 0L) (System.currentTimeMillis() - liveStartedAtMs) / 1000.0 else 0.0
+        val shouldLog = logLiveUsage && liveDurSec > 2.0 && (liveAudioIn > 0L || liveTextIn > 0L || liveAudioOut > 0L)
+        val usageSnap = if (shouldLog) {
+            JSONObject().apply {
+                put("textIn", liveTextIn)
+                put("audioIn", liveAudioIn)
+                put("videoIn", liveVideoIn)
+                put("textOut", liveTextOut)
+                put("audioOut", liveAudioOut)
+            }
+        } else null
+        liveStartedAtMs = 0L
+
+        runCatching { liveWebSocket?.close(1000, "switch_or_hangup") }
+        liveWebSocket = null
+        liveSetupReady.set(false)
+
+        runCatching {
+            liveAudioRecord?.stop()
+            liveAudioRecord?.release()
+        }
+        liveAudioRecord = null
+
+        runCatching {
+            liveAudioTrack?.stop()
+            liveAudioTrack?.release()
+        }
+        liveAudioTrack = null
+
+        runCatching {
+            liteAudioRecord?.stop()
+            liteAudioRecord?.release()
+        }
+        liteAudioRecord = null
+
+        stopPlaybackOnly()
+
+        if (usageSnap != null && baseUrl.isNotBlank()) {
+            runCatching {
+                val payload = JSONObject().apply {
+                    put("model", liveModelUsed)
+                    put("seconds", liveDurSec)
+                    put("video", false)
+                    put("usage", usageSnap)
+                }
+                postJson("$baseUrl/api/voice/usage", payload)
+            }
+        }
+    }
+
+    // ── Mode Dispatcher ───────────────────────────────────────────────────────
+
+    private fun launchMode(mode: CallMode, incomingSummary: String, isHotSwitch: Boolean) {
+        modeJob?.cancel()
+        currentMode = mode
+        callbacks.onModeChanged(mode)
+        modeJob = scope.launch(Dispatchers.IO) {
+            if (mode == CallMode.LITE) {
+                runLiteLoop(incomingSummary = incomingSummary, isHotSwitch = isHotSwitch)
+            } else {
+                runLiveSession(incomingSummary = incomingSummary, isHotSwitch = isHotSwitch)
+            }
+        }
+    }
+
+    // ── LITE MODE (Free / Economical: AudioRecord VAD -> Whisper STT -> Flash-Lite -> Vachana TTS) ──
+
+    @SuppressLint("MissingPermission")
+    private suspend fun runLiteLoop(incomingSummary: String, isHotSwitch: Boolean) {
+        callbacks.onStatusChanged("💚 โหมดฟรี · กำลังเปิดสาย...")
+
+        // 1. Fast greeting (~0.1s from local cache after first call, or speaks incoming summary)
+        val greetingText = when {
+            isHotSwitch -> "สลับกลับเป็นโหมดประหยัดเรียบร้อยครับ นายท่าน สั่งงานต่อได้เลยขอรับ"
+            incomingSummary.isNotBlank() -> "ขอรับ นายท่าน บ่าววาฮิดโทรแจ้งครับ $incomingSummary"
+            else -> "ขอรับ นายท่าน วาฮิดรับสายแล้วครับ มีเรื่องใดให้บ่าวรับใช้ขอรับ"
+        }
+        val useCache = !isHotSwitch && incomingSummary.isBlank()
+        callbacks.onTranscriptAdded("model", greetingText)
+        appendHistory("model", greetingText)
+        speakLiteTts(greetingText, cacheKey = if (useCache) "wahid_greet_lite_v1" else null)
+
+        if (!active || currentMode != CallMode.LITE) return
+
+        // 2. Open AudioRecord (16kHz mono PCM16, VOICE_COMMUNICATION -> works with Watch 6 Bluetooth SCO!)
+        val sampleRate = 16000
+        val minBuf = AudioRecord.getMinBufferSize(
+            sampleRate,
+            AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT
+        ).coerceAtLeast(3200)
+
+        val recorder = runCatching {
+            AudioRecord(
+                MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                sampleRate,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+                minBuf * 2
+            )
+        }.getOrNull()
+
+        if (recorder == null || recorder.state != AudioRecord.STATE_INITIALIZED) {
+            callbacks.onError("เปิดไมโครโฟนไม่ได้ กรุณาตรวจสอบสิทธิ์บันทึกเสียงขอรับ")
+            return
+        }
+        liteAudioRecord = recorder
+        val aec = runCatching {
+            if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(recorder.audioSessionId)?.apply { enabled = true } else null
+        }.getOrNull()
+        val ns = runCatching {
+            if (NoiseSuppressor.isAvailable()) NoiseSuppressor.create(recorder.audioSessionId)?.apply { enabled = true } else null
+        }.getOrNull()
+
+        val frameSamples = 1600 // 100ms at 16kHz
+        val pcmBuf = ShortArray(frameSamples)
+
+        try {
+            recorder.startRecording()
+            callbacks.onStatusChanged("🎧 โหมดฟรี · กำลังฟังนายท่าน...")
+
+            while (scope.isActive && active && currentMode == CallMode.LITE) {
+                if (muted || aiSpeaking) {
+                    callbacks.onSpeakingState(aiSpeaking = aiSpeaking, userSpeaking = false, thinking = false)
+                    delay(120L)
+                    continue
+                }
+
+                // Wait for speech onset via RMS VAD
+                val speechBytes = ByteArrayOutputStream()
+                val preRoll = ArrayDeque<ByteArray>(5)
+                var inSpeech = false
+                var speechMs = 0
+                var silenceMs = 0
+                val speechThreshold = 620.0
+                val maxSpeechMs = 16_000
+                val endSilenceMs = 1_150
+
+                while (scope.isActive && active && currentMode == CallMode.LITE && !muted && !aiSpeaking) {
+                    val read = recorder.read(pcmBuf, 0, frameSamples)
+                    if (read <= 0) {
+                        delay(40L)
+                        continue
+                    }
+                    val rms = computeRms(pcmBuf, read)
+                    val rawFrame = shortsToLittleEndianBytes(pcmBuf, read)
+
+                    if (!inSpeech) {
+                        if (preRoll.size >= 4) preRoll.removeFirst()
+                        preRoll.addLast(rawFrame)
+                        if (rms >= speechThreshold) {
+                            inSpeech = true
+                            speechMs = 100
+                            silenceMs = 0
+                            callbacks.onSpeakingState(aiSpeaking = false, userSpeaking = true, thinking = false)
+                            callbacks.onStatusChanged("🎙️ กำลังฟังคำสั่งนายท่าน...")
+                            while (preRoll.isNotEmpty()) speechBytes.write(preRoll.removeFirst())
+                        }
+                    } else {
+                        speechBytes.write(rawFrame)
+                        if (rms >= speechThreshold * 0.72) {
+                            speechMs += 100
+                            silenceMs = 0
+                        } else {
+                            silenceMs += 100
+                        }
+                        if (silenceMs >= endSilenceMs || speechMs >= maxSpeechMs) {
+                            break
+                        }
+                    }
+                }
+
+                callbacks.onSpeakingState(aiSpeaking = false, userSpeaking = false, thinking = false)
+                if (!active || currentMode != CallMode.LITE || !inSpeech || speechMs < 350) {
+                    continue
+                }
+
+                // 3. Transcribe speech via Homelab Whisper STT (/api/stt/transcribe?lang=th)
+                callbacks.onSpeakingState(aiSpeaking = false, userSpeaking = false, thinking = true)
+                callbacks.onStatusChanged("📝 กำลังถอดเสียงคำสั่ง...")
+                val wavBytes = wrapPcmAsWav(speechBytes.toByteArray(), sampleRate = sampleRate, channels = 1, bitsPerSample = 16)
+                val userText = transcribeWav(wavBytes).trim()
+                if (userText.length < 2) {
+                    callbacks.onSpeakingState(aiSpeaking = false, userSpeaking = false, thinking = false)
+                    callbacks.onStatusChanged("🎧 โหมดฟรี · กำลังฟังนายท่าน...")
+                    continue
+                }
+
+                callbacks.onTranscriptAdded("user", userText)
+                appendHistory("user", userText)
+
+                // Fast local voice command check for instant hot-switch to Live
+                val localSwitch = detectSwitchIntent(userText)
+                if (localSwitch == CallMode.LIVE) {
+                    val ack = "รับทราบขอรับ นายท่าน บ่าวกำลังสลับเป็นโหมด Gemini Live ให้ทันทีครับ"
+                    callbacks.onTranscriptAdded("model", ack)
+                    appendHistory("model", ack)
+                    speakLiteTts(ack, cacheKey = "wahid_switch_live_v1")
+                    hotSwitchMode(CallMode.LIVE, reason = "นายท่านสั่งสลับเป็นโหมด Live กลางสาย: $userText")
+                    return
+                }
+
+                // 4. Ask Wahid Brain (/api/voice/brain)
+                callbacks.onStatusChanged("🧠 วาฮิดกำลังคิดและตรวจสอบระบบ...")
+                val brainJson = callLiteBrain(userText)
+                callbacks.onSpeakingState(aiSpeaking = false, userSpeaking = false, thinking = false)
+                if (!active || currentMode != CallMode.LITE) return
+
+                if (brainJson == null) {
+                    callbacks.onStatusChanged("⚠️ สมองโหมดฟรีตอบช้า ลองพูดอีกครั้งขอรับ")
+                    continue
+                }
+
+                val reply = brainJson.optString("reply").trim()
+                val switchModeStr = brainJson.optString("switchMode").trim()
+                val turnCost = brainJson.optDouble("costThb", 0.0)
+                if (turnCost > 0.0) {
+                    accumulatedCostThb += turnCost
+                    callbacks.onCostUpdated(accumulatedCostThb)
+                }
+
+                if (reply.isNotBlank()) {
+                    callbacks.onTranscriptAdded("model", reply)
+                    appendHistory("model", reply)
+                    speakLiteTts(reply, cacheKey = null)
+                }
+
+                if (switchModeStr.equals("live", ignoreCase = true)) {
+                    hotSwitchMode(CallMode.LIVE, reason = "สลับเป็นโหมด Live ตามคำสั่งนายท่าน")
+                    return
+                }
+
+                if (active && currentMode == CallMode.LITE) {
+                    callbacks.onStatusChanged("🎧 โหมดฟรี · กำลังฟังนายท่าน...")
+                }
+            }
+        } catch (_: CancellationException) {
+            // Normal cancel on hangup or hot-switch
+        } catch (t: Throwable) {
+            Log.e(TAG, "Lite loop error", t)
+            if (active && currentMode == CallMode.LITE) {
+                callbacks.onError("โหมดฟรีขัดข้อง: ${t.message}")
+            }
+        } finally {
+            runCatching { aec?.release() }
+            runCatching { ns?.release() }
+            runCatching {
+                recorder.stop()
+                recorder.release()
+            }
+            if (liteAudioRecord === recorder) liteAudioRecord = null
+        }
+    }
+
+    private suspend fun transcribeWav(wavBytes: ByteArray): String {
+        return runCatching {
+            val url = "$baseUrl/api/stt/transcribe?lang=th"
+            val cookie = CookieManager.getInstance().getCookie(baseUrl).orEmpty()
+            val req = Request.Builder()
+                .url(url)
+                .apply { if (cookie.isNotBlank()) header("Cookie", cookie) }
+                .post(wavBytes.toRequestBody("audio/wav".toMediaType()))
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use ""
+                val json = JSONObject(resp.body?.string().orEmpty())
+                json.optString("text", "").trim()
+            }
+        }.getOrDefault("")
+    }
+
+    private suspend fun callLiteBrain(text: String): JSONObject? {
+        return runCatching {
+            val histArr = JSONArray()
+            synchronized(historyLock) {
+                history.takeLast(14).forEach { (role, msg) ->
+                    histArr.put(JSONObject().put("role", role).put("text", msg))
+                }
+            }
+            val payload = JSONObject().apply {
+                put("text", text)
+                put("history", histArr)
+            }
+            postJson("$baseUrl/api/voice/brain", payload)
+        }.getOrNull()
+    }
+
+    private suspend fun speakLiteTts(text: String, cacheKey: String?) {
+        val clean = text.trim()
+        if (clean.isBlank() || !active) return
+        aiSpeaking = true
+        callbacks.onSpeakingState(aiSpeaking = true, userSpeaking = false, thinking = false)
+        callbacks.onStatusChanged("🗣️ วาฮิดกำลังพูด...")
+
+        try {
+            val audioFile: File? = if (cacheKey != null) {
+                val cached = File(context.cacheDir, "$cacheKey.audio")
+                if (cached.exists() && cached.length() > 512L) {
+                    cached
+                } else {
+                    fetchTtsToFile(clean, cached)
+                }
+            } else {
+                val tmp = File(context.cacheDir, "wahid_tts_${System.currentTimeMillis()}.audio")
+                fetchTtsToFile(clean, tmp)
+            }
+
+            if (audioFile != null && audioFile.exists() && audioFile.length() > 100L && active) {
+                playAudioFileBlocking(audioFile)
+                if (cacheKey == null) runCatching { audioFile.delete() }
+            }
+        } finally {
+            aiSpeaking = false
+            callbacks.onSpeakingState(aiSpeaking = false, userSpeaking = false, thinking = false)
+        }
+    }
+
+    private fun fetchTtsToFile(text: String, dest: File): File? {
+        return runCatching {
+            val url = "$baseUrl/api/tts"
+            val cookie = CookieManager.getInstance().getCookie(baseUrl).orEmpty()
+            val payload = JSONObject().apply {
+                put("text", text)
+                put("voice", "vachana:th_m_1")
+            }
+            val req = Request.Builder()
+                .url(url)
+                .header("Content-Type", "application/json")
+                .apply { if (cookie.isNotBlank()) header("Cookie", cookie) }
+                .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val bytes = resp.body?.bytes() ?: return@use null
+                if (bytes.size < 100) return@use null
+                FileOutputStream(dest).use { it.write(bytes) }
+                dest
+            }
+        }.getOrNull()
+    }
+
+    private suspend fun playAudioFileBlocking(file: File) = withContext(Dispatchers.IO) {
+        val done = AtomicBoolean(false)
+        val mp = MediaPlayer()
+        liteMediaPlayer = mp
+        try {
+            mp.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+            mp.setDataSource(file.absolutePath)
+            mp.setOnCompletionListener { done.set(true) }
+            mp.setOnErrorListener { _, _, _ ->
+                done.set(true)
+                true
+            }
+            mp.prepare()
+            mp.start()
+            val deadline = System.currentTimeMillis() + (mp.duration.coerceIn(1500, 60_000) + 2500L)
+            while (!done.get() && active && aiSpeaking && System.currentTimeMillis() < deadline) {
+                delay(60L)
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "MediaPlayer error: ${t.message}")
+        } finally {
+            runCatching {
+                if (mp.isPlaying) mp.stop()
+                mp.reset()
+                mp.release()
+            }
+            if (liteMediaPlayer === mp) liteMediaPlayer = null
+        }
+    }
+
+    // ── LIVE MODE (Gemini Live Speech-to-Speech via Ephemeral Token WebSocket) ──
+
+    @SuppressLint("MissingPermission")
+    private suspend fun runLiveSession(incomingSummary: String, isHotSwitch: Boolean) {
+        callbacks.onStatusChanged("⚡ กำลังขอสิทธิ์และเชื่อมต่อ Gemini Live...")
+        liveSetupReady.set(false)
+        liveTextIn = 0L; liveAudioIn = 0L; liveVideoIn = 0L; liveTextOut = 0L; liveAudioOut = 0L
+
+        val handoffText = buildHandoffContext()
+        val tokenBody = JSONObject().apply {
+            put("voice", "Charon")
+            if (handoffText.isNotBlank()) put("handoffContext", handoffText)
+            if (incomingSummary.isNotBlank()) put("callbackSummary", incomingSummary)
+        }
+        val tokenResp = runCatching { postJson("$baseUrl/api/voice/live-token", tokenBody) }.getOrNull()
+        val wsUrl = tokenResp?.optString("wsUrl").orEmpty()
+        val setupObj = tokenResp?.optJSONObject("setup")
+        liveModelUsed = tokenResp?.optString("model").orEmpty().ifBlank { "gemini-4-live" }
+
+        if (wsUrl.isBlank() || setupObj == null) {
+            callbacks.onTranscriptAdded("sys", "เชื่อมต่อ Gemini Live ไม่สำเร็จ กำลังสลับกลับเป็นโหมดฟรีอัตโนมัติ")
+            hotSwitchMode(CallMode.LITE, reason = "fallback")
+            return
+        }
+
+        // Prepare 24kHz PCM16 AudioTrack for Gemini Live audio output
+        val outSampleRate = 24000
+        val outMinBuf = AudioTrack.getMinBufferSize(
+            outSampleRate,
+            AudioFormat.CHANNEL_OUT_MONO,
+            AudioFormat.ENCODING_PCM_16BIT
+        ).coerceAtLeast(4800)
+
+        val track = AudioTrack.Builder()
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(outSampleRate)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .build()
+            )
+            .setBufferSizeInBytes(outMinBuf * 3)
+            .setTransferMode(AudioTrack.MODE_STREAM)
+            .build()
+        liveAudioTrack = track
+        track.play()
+
+        val wsClosed = AtomicBoolean(false)
+        val switchBackRequested = AtomicBoolean(false)
+        val inputTranscriptBuf = StringBuilder()
+        val outputTranscriptBuf = StringBuilder()
+
+        val listener = object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                val initFrame = JSONObject().put("setup", setupObj)
+                webSocket.send(initFrame.toString())
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                handleLiveServerMessage(
+                    raw = text,
+                    ws = webSocket,
+                    track = track,
+                    inputBuf = inputTranscriptBuf,
+                    outputBuf = outputTranscriptBuf,
+                    isHotSwitch = isHotSwitch,
+                    incomingSummary = incomingSummary,
+                    switchBackRequested = switchBackRequested
+                )
+            }
+
+            override fun onMessage(webSocket: WebSocket, bytes: okio.ByteString) {
+                onMessage(webSocket, bytes.utf8())
+            }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                Log.w(TAG, "Live WS failure: ${t.message}")
+                wsClosed.set(true)
+            }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                wsClosed.set(true)
+            }
+        }
+
+        val ws = wsClient.newWebSocket(Request.Builder().url(wsUrl).build(), listener)
+        liveWebSocket = ws
+        liveStartedAtMs = System.currentTimeMillis()
+
+        // Wait up to 8s for setupComplete
+        val setupDeadline = System.currentTimeMillis() + 8000L
+        while (!liveSetupReady.get() && !wsClosed.get() && active && currentMode == CallMode.LIVE && System.currentTimeMillis() < setupDeadline) {
+            delay(60L)
+        }
+        if (!liveSetupReady.get() || wsClosed.get()) {
+            callbacks.onTranscriptAdded("sys", "สาย Gemini Live เชื่อมไม่ติด กำลังสลับกลับเป็นโหมดฟรี")
+            if (active && currentMode == CallMode.LIVE) {
+                hotSwitchMode(CallMode.LITE, reason = "live_connect_failed")
+            }
+            return
+        }
+
+        callbacks.onStatusChanged("⚡ Gemini Live · คุยโต้ตอบสดได้ทันที")
+
+        // Open 16kHz PCM16 AudioRecord to stream microphone to Gemini Live
+        val inSampleRate = 16000
+        val inMinBuf = AudioRecord.getMinBufferSize(
+            inSampleRate,
+            AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT
+        ).coerceAtLeast(3200)
+
+        val recorder = runCatching {
+            AudioRecord(
+                MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                inSampleRate,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+                inMinBuf * 2
+            )
+        }.getOrNull()
+
+        if (recorder == null || recorder.state != AudioRecord.STATE_INITIALIZED) {
+            callbacks.onError("เปิดไมโครโฟนสำหรับโหมด Live ไม่ได้ขอรับ")
+            return
+        }
+        liveAudioRecord = recorder
+        val aec = runCatching {
+            if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(recorder.audioSessionId)?.apply { enabled = true } else null
+        }.getOrNull()
+        val ns = runCatching {
+            if (NoiseSuppressor.isAvailable()) NoiseSuppressor.create(recorder.audioSessionId)?.apply { enabled = true } else null
+        }.getOrNull()
+
+        val chunkSamples = 1600 // 100ms
+        val pcmBuf = ShortArray(chunkSamples)
+
+        try {
+            recorder.startRecording()
+            while (scope.isActive && active && currentMode == CallMode.LIVE && !wsClosed.get()) {
+                if (switchBackRequested.get()) {
+                    delay(1400L)
+                    hotSwitchMode(CallMode.LITE, reason = "user_requested_lite")
+                    return
+                }
+                val read = recorder.read(pcmBuf, 0, chunkSamples)
+                if (read <= 0) {
+                    delay(30L)
+                    continue
+                }
+                if (muted) continue
+
+                val rms = computeRms(pcmBuf, read)
+                val speakingNow = rms > 700.0
+                callbacks.onSpeakingState(aiSpeaking = aiSpeaking, userSpeaking = speakingNow, thinking = false)
+
+                val bytes = shortsToLittleEndianBytes(pcmBuf, read)
+                val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                val chunkMsg = JSONObject().put(
+                    "realtimeInput",
+                    JSONObject().put(
+                        "mediaChunks",
+                        JSONArray().put(
+                            JSONObject()
+                                .put("mimeType", "audio/pcm;rate=16000")
+                                .put("data", b64)
+                        )
+                    )
+                )
+                ws.send(chunkMsg.toString())
+            }
+        } catch (_: CancellationException) {
+            // Normal cancel
+        } finally {
+            runCatching { aec?.release() }
+            runCatching { ns?.release() }
+            runCatching {
+                recorder.stop()
+                recorder.release()
+            }
+            if (liveAudioRecord === recorder) liveAudioRecord = null
+        }
+
+        if (active && currentMode == CallMode.LIVE && wsClosed.get() && !switching) {
+            callbacks.onTranscriptAdded("sys", "สาย Gemini Live หลุดการเชื่อมต่อ กำลังสลับกลับเป็นโหมดฟรีให้ต่อเนื่อง")
+            hotSwitchMode(CallMode.LITE, reason = "live_ws_closed")
+        }
+    }
+
+    private fun handleLiveServerMessage(
+        raw: String,
+        ws: WebSocket,
+        track: AudioTrack,
+        inputBuf: StringBuilder,
+        outputBuf: StringBuilder,
+        isHotSwitch: Boolean,
+        incomingSummary: String,
+        switchBackRequested: AtomicBoolean
+    ) {
+        val msg = runCatching { JSONObject(raw) }.getOrNull() ?: return
+
+        if (msg.has("setupComplete")) {
+            liveSetupReady.set(true)
+            val triggerPrompt = when {
+                isHotSwitch -> "[ระบบ] เพิ่งสลับจากโหมดประหยัดมาเป็นโหมด Gemini Live ตามคำสั่งนายท่าน แจ้งสั้นๆ 1 ประโยคว่าพร้อมรับคำสั่งในโหมด Live แล้ว"
+                incomingSummary.isNotBlank() -> "[ระบบ] นายท่านรับสายเรียกเข้าเรื่อง: $incomingSummary รายงานสั้นๆ 1-2 ประโยคแบบพ่อบ้านชายวาฮิด"
+                else -> "[ระบบ] นายท่านเพิ่งโทรเข้ามาในโหมด Live ทักทายสั้นๆ 1 ประโยคแบบพ่อบ้านชายวาฮิด"
+            }
+            val turn = JSONObject().put(
+                "clientContent",
+                JSONObject()
+                    .put(
+                        "turns",
+                        JSONArray().put(
+                            JSONObject()
+                                .put("role", "user")
+                                .put("parts", JSONArray().put(JSONObject().put("text", triggerPrompt)))
+                        )
+                    )
+                    .put("turnComplete", true)
+            )
+            ws.send(turn.toString())
+            return
+        }
+
+        // Usage tracking
+        msg.optJSONObject("usageMetadata")?.let { u ->
+            accumulateLiveUsage(u)
+        }
+
+        // Tool calls from Gemini Live
+        msg.optJSONObject("toolCall")?.optJSONArray("functionCalls")?.let { calls ->
+            scope.launch(Dispatchers.IO) {
+                val responses = JSONArray()
+                for (i in 0 until calls.length()) {
+                    val fc = calls.optJSONObject(i) ?: continue
+                    val callId = fc.optString("id")
+                    val name = fc.optString("name")
+                    val args = fc.optJSONObject("args") ?: JSONObject()
+
+                    callbacks.onStatusChanged("🔧 วาฮิดกำลังรันเครื่องมือ: $name...")
+                    if (name == "switch_call_mode") {
+                        val target = args.optString("target_mode", "lite")
+                        if (target.equals("lite", ignoreCase = true)) {
+                            switchBackRequested.set(true)
+                        }
+                    }
+
+                    val toolPayload = JSONObject().apply {
+                        put("name", name)
+                        put("args", args)
+                        put("mode", "live")
+                    }
+                    val respJson = runCatching { postJson("$baseUrl/api/voice/tool", toolPayload) }.getOrNull()
+                    val resultObj = respJson?.optJSONObject("result")
+                        ?: JSONObject().put("ok", false).put("error", "เรียกเครื่องมือไม่สำเร็จ")
+
+                    responses.put(
+                        JSONObject()
+                            .put("id", callId)
+                            .put("name", name)
+                            .put("response", JSONObject().put("result", resultObj))
+                    )
+                }
+                ws.send(JSONObject().put("toolResponse", JSONObject().put("functionResponses", responses)).toString())
+                if (active && currentMode == CallMode.LIVE) {
+                    callbacks.onStatusChanged("⚡ Gemini Live · คุยโต้ตอบสดได้ทันที")
+                }
+            }
+        }
+
+        // Server content (Audio + Transcripts + Interruption)
+        msg.optJSONObject("serverContent")?.let { sc ->
+            if (sc.optBoolean("interrupted", false)) {
+                aiSpeaking = false
+                runCatching {
+                    track.pause()
+                    track.flush()
+                    track.play()
+                }
+                callbacks.onSpeakingState(aiSpeaking = false, userSpeaking = true, thinking = false)
+            }
+
+            sc.optJSONObject("inputTranscription")?.optString("text")?.takeIf { it.isNotBlank() }?.let { chunk ->
+                inputBuf.append(chunk)
+                if (detectSwitchIntent(inputBuf.toString()) == CallMode.LITE) {
+                    switchBackRequested.set(true)
+                }
+            }
+
+            sc.optJSONObject("outputTranscription")?.optString("text")?.takeIf { it.isNotBlank() }?.let { chunk ->
+                outputBuf.append(chunk)
+            }
+
+            sc.optJSONObject("modelTurn")?.optJSONArray("parts")?.let { parts ->
+                for (i in 0 until parts.length()) {
+                    val p = parts.optJSONObject(i) ?: continue
+                    val inline = p.optJSONObject("inlineData") ?: continue
+                    val mime = inline.optString("mimeType")
+                    val b64 = inline.optString("data")
+                    if (mime.startsWith("audio/pcm") && b64.isNotBlank()) {
+                        val pcm = runCatching { Base64.decode(b64, Base64.DEFAULT) }.getOrNull() ?: continue
+                        aiSpeaking = true
+                        callbacks.onSpeakingState(aiSpeaking = true, userSpeaking = false, thinking = false)
+                        runCatching { track.write(pcm, 0, pcm.size) }
+                    }
+                }
+            }
+
+            if (sc.optBoolean("turnComplete", false)) {
+                aiSpeaking = false
+                callbacks.onSpeakingState(aiSpeaking = false, userSpeaking = false, thinking = false)
+                val userFull = inputBuf.toString().trim()
+                val aiFull = outputBuf.toString().trim()
+                inputBuf.setLength(0)
+                outputBuf.setLength(0)
+                if (userFull.isNotBlank()) {
+                    callbacks.onTranscriptAdded("user", userFull)
+                    appendHistory("user", userFull)
+                }
+                if (aiFull.isNotBlank()) {
+                    callbacks.onTranscriptAdded("model", aiFull)
+                    appendHistory("model", aiFull)
+                }
+            }
+        }
+    }
+
+    private fun accumulateLiveUsage(meta: JSONObject) {
+        val inDet = meta.optJSONArray("promptTokensDetails")
+        if (inDet != null && inDet.length() > 0) {
+            for (i in 0 until inDet.length()) {
+                val d = inDet.optJSONObject(i) ?: continue
+                val cnt = d.optLong("tokenCount", 0L)
+                when (d.optString("modality")) {
+                    "AUDIO" -> liveAudioIn += cnt
+                    "IMAGE", "VIDEO" -> liveVideoIn += cnt
+                    else -> liveTextIn += cnt
+                }
+            }
+        } else {
+            liveTextIn += meta.optLong("promptTokenCount", 0L)
+        }
+        val outDet = meta.optJSONArray("responseTokensDetails") ?: meta.optJSONArray("candidatesTokensDetails")
+        if (outDet != null && outDet.length() > 0) {
+            for (i in 0 until outDet.length()) {
+                val d = outDet.optJSONObject(i) ?: continue
+                val cnt = d.optLong("tokenCount", 0L)
+                if (d.optString("modality") == "AUDIO") liveAudioOut += cnt else liveTextOut += cnt
+            }
+        } else {
+            liveTextOut += meta.optLong("responseTokenCount", meta.optLong("candidatesTokenCount", 0L))
+        }
+        liveTextOut += meta.optLong("thoughtsTokenCount", 0L)
+
+        // Matches voice-call-manager.js PRICES.live & USD_THB = 34
+        val usd = (liveTextIn * 0.75 + liveAudioIn * 3.0 + liveVideoIn * 1.0 + liveTextOut * 4.5 + liveAudioOut * 12.0) / 1_000_000.0
+        val liveThb = usd * 34.0
+        callbacks.onCostUpdated(accumulatedCostThb + liveThb)
+    }
+
+    // ── Helpers ───────────────────────────────────────────────────────────────
+
+    private suspend fun postJson(url: String, body: JSONObject, retriedAuth: Boolean = false): JSONObject {
+        val cookie = CookieManager.getInstance().getCookie(baseUrl).orEmpty()
+        val req = Request.Builder()
+            .url(url)
+            .header("Content-Type", "application/json")
+            .header("Accept", "application/json")
+            .apply { if (cookie.isNotBlank()) header("Cookie", cookie) }
+            .post(body.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        httpClient.newCall(req).execute().use { resp ->
+            if (!retriedAuth && (resp.code == 401 || resp.code == 403 || resp.code in 300..399)) {
+                val app = context.applicationContext as? HomelabApp
+                val pw = app?.vault?.dashboardPassword.orEmpty()
+                if (pw.isNotBlank() && AutoAuthClient.ensureSession(baseUrl, pw).authenticated) {
+                    return postJson(url, body, retriedAuth = true)
+                }
+            }
+            val raw = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) {
+                throw IllegalStateException("HTTP ${resp.code}: ${raw.take(120)}")
+            }
+            return JSONObject(raw)
+        }
+    }
+
+    private fun appendHistory(role: String, text: String) {
+        synchronized(historyLock) {
+            history.add(role to text.take(800))
+            while (history.size > 20) history.removeAt(0)
+        }
+    }
+
+    private fun buildHandoffContext(): String {
+        synchronized(historyLock) {
+            if (history.isEmpty()) return ""
+            return history.takeLast(10).joinToString("\n") { (role, msg) ->
+                val who = if (role == "user") "นายท่าน" else "วาฮิด"
+                "$who: $msg"
+            }.take(2400)
+        }
+    }
+
+    companion object {
+        private const val TAG = "WahidAudioEngine"
+
+        private val SWITCH_TO_LIVE_REGEX = Regex(
+            "(คุยแบบจ่ายตัง|คุยแบบแพง|โหมดจ่ายตัง|โหมดแพง|สลับเป็น\\s*(ไลฟ์|live)|เปลี่ยนเป็น\\s*(ไลฟ์|live)|เปิดโหมด\\s*(ไลฟ์|live)|โหมดเสียตัง|ใช้\\s*gemini\\s*live)",
+            RegexOption.IGNORE_CASE
+        )
+        private val SWITCH_TO_LITE_REGEX = Regex(
+            "(คุยแบบฟรี|กลับไปแบบฟรี|คุยแบบประหยัด|โหมดฟรี|โหมดประหยัด|สลับเป็น\\s*(ฟรี|ประหยัด|lite|ไลท์)|เปลี่ยนเป็น\\s*(ฟรี|ประหยัด|lite|ไลท์)|(?<!เ)ปิดโหมด\\s*(ไลฟ์|live))",
+            RegexOption.IGNORE_CASE
+        )
+
+        fun detectSwitchIntent(text: String): CallMode? {
+            if (text.isBlank()) return null
+            if (SWITCH_TO_LIVE_REGEX.containsMatchIn(text)) return CallMode.LIVE
+            if (SWITCH_TO_LITE_REGEX.containsMatchIn(text)) return CallMode.LITE
+            return null
+        }
+
+        private fun computeRms(samples: ShortArray, count: Int): Double {
+            if (count <= 0) return 0.0
+            var sum = 0.0
+            for (i in 0 until count) {
+                val s = samples[i].toDouble()
+                sum += s * s
+            }
+            return sqrt(sum / count)
+        }
+
+        private fun shortsToLittleEndianBytes(samples: ShortArray, count: Int): ByteArray {
+            val out = ByteArray(count * 2)
+            val bb = ByteBuffer.wrap(out).order(ByteOrder.LITTLE_ENDIAN)
+            for (i in 0 until count) bb.putShort(samples[i])
+            return out
+        }
+
+        private fun wrapPcmAsWav(pcmData: ByteArray, sampleRate: Int, channels: Int, bitsPerSample: Int): ByteArray {
+            val byteRate = sampleRate * channels * bitsPerSample / 8
+            val totalDataLen = pcmData.size + 36
+            val header = ByteArray(44)
+            val bb = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN)
+            bb.put("RIFF".toByteArray(Charsets.US_ASCII))
+            bb.putInt(totalDataLen)
+            bb.put("WAVE".toByteArray(Charsets.US_ASCII))
+            bb.put("fmt ".toByteArray(Charsets.US_ASCII))
+            bb.putInt(16) // PCM chunk size
+            bb.putShort(1.toShort()) // AudioFormat = PCM
+            bb.putShort(channels.toShort())
+            bb.putInt(sampleRate)
+            bb.putInt(byteRate)
+            bb.putShort((channels * bitsPerSample / 8).toShort())
+            bb.putShort(bitsPerSample.toShort())
+            bb.put("data".toByteArray(Charsets.US_ASCII))
+            bb.putInt(pcmData.size)
+
+            val out = ByteArray(44 + pcmData.size)
+            System.arraycopy(header, 0, out, 0, 44)
+            System.arraycopy(pcmData, 0, out, 44, pcmData.size)
+            return out
+        }
+    }
+}

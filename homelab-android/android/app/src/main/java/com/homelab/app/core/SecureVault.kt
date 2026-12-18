@@ -126,6 +126,35 @@ class SecureVault(context: Context) {
         get() = prefs.getBoolean(KEY_DIRECT_MODE, false)
         set(value) = prefs.edit().putBoolean(KEY_DIRECT_MODE, value).apply()
 
+    // Native Wahid Call & REDMI Watch 6 Dial Intercept settings (v1.2.0)
+    var defaultCallMode: String
+        get() = prefs.getString(KEY_CALL_DEFAULT_MODE, "lite").orEmpty().let {
+            if (it == "live") "live" else "lite"
+        }
+        set(value) = prefs.edit().putString(KEY_CALL_DEFAULT_MODE, if (value == "live") "live" else "lite").apply()
+
+    var watchDialEnabled: Boolean
+        get() = prefs.getBoolean(KEY_WATCH_DIAL_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_WATCH_DIAL_ENABLED, value).apply()
+
+    var watchDialNumberLite: String
+        get() = prefs.getString(KEY_WATCH_DIAL_LITE, DEFAULT_WATCH_DIAL_LITE)?.trim().orEmpty()
+            .ifBlank { DEFAULT_WATCH_DIAL_LITE }
+        set(value) = prefs.edit().putString(KEY_WATCH_DIAL_LITE, normalizeDialDigits(value).ifBlank { DEFAULT_WATCH_DIAL_LITE }).apply()
+
+    var watchDialNumberLive: String
+        get() = prefs.getString(KEY_WATCH_DIAL_LIVE, DEFAULT_WATCH_DIAL_LIVE)?.trim().orEmpty()
+            .ifBlank { DEFAULT_WATCH_DIAL_LIVE }
+        set(value) = prefs.edit().putString(KEY_WATCH_DIAL_LIVE, normalizeDialDigits(value).ifBlank { DEFAULT_WATCH_DIAL_LIVE }).apply()
+
+    var preferBluetoothAudio: Boolean
+        get() = prefs.getBoolean(KEY_PREFER_BT_AUDIO, true)
+        set(value) = prefs.edit().putBoolean(KEY_PREFER_BT_AUDIO, value).apply()
+
+    var liveCostAlertThb: Float
+        get() = prefs.getFloat(KEY_LIVE_COST_ALERT_THB, 15f)
+        set(value) = prefs.edit().putFloat(KEY_LIVE_COST_ALERT_THB, value.coerceIn(1f, 500f)).apply()
+
     fun clearSecrets() {
         prefs.edit()
             .remove(KEY_DASH_PASSWORD)
@@ -151,8 +180,20 @@ class SecureVault(context: Context) {
         private const val KEY_START_PATH = "start_path"
         private const val KEY_SETUP_DONE = "setup_completed"
         private const val KEY_DIRECT_MODE = "direct_mode"
+        private const val KEY_CALL_DEFAULT_MODE = "call_default_mode"
+        private const val KEY_WATCH_DIAL_ENABLED = "watch_dial_enabled"
+        private const val KEY_WATCH_DIAL_LITE = "watch_dial_number_lite"
+        private const val KEY_WATCH_DIAL_LIVE = "watch_dial_number_live"
+        private const val KEY_PREFER_BT_AUDIO = "prefer_bt_audio"
+        private const val KEY_LIVE_COST_ALERT_THB = "live_cost_alert_thb"
 
         const val DEFAULT_TARGET_URL = "https://homelab.tail285279.ts.net"
+        const val DEFAULT_WATCH_DIAL_LITE = "9990001"
+        const val DEFAULT_WATCH_DIAL_LIVE = "9990002"
+
+        fun normalizeDialDigits(input: String): String {
+            return input.filter { it.isDigit() }
+        }
 
         fun defaultHostname(): String {
             val raw = "homelab-${Build.MODEL}"

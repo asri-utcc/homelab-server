@@ -33,6 +33,9 @@ enum class HealthConnectAvailability {
 
 object HealthConnectManager {
 
+    const val PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND =
+        "android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND"
+
     val REQUIRED_PERMISSIONS: Set<String> = setOf(
         HealthPermission.getReadPermission(StepsRecord::class),
         HealthPermission.getReadPermission(HeartRateRecord::class),
@@ -47,6 +50,9 @@ object HealthConnectManager {
         HealthPermission.getReadPermission(WeightRecord::class),
         HealthPermission.getReadPermission(RespiratoryRateRecord::class)
     )
+
+    val ALL_PERMISSIONS_WITH_BACKGROUND: Set<String> =
+        REQUIRED_PERMISSIONS + PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND
 
     fun getAvailability(context: Context): HealthConnectAvailability {
         return when (HealthConnectClient.getSdkStatus(context)) {

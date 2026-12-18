@@ -28,10 +28,18 @@ fun SettingsScreen(
     bgServiceState: BgServiceUiState,
     biometricAvailable: Boolean,
     permissionsRevision: Int,
+    isCallRedirectionGranted: Boolean,
+    canUseFullScreenIntent: Boolean,
     onGetDebugLogs: () -> String,
     onRequestNotificationPermission: () -> Unit,
     onRequestBluetoothPermission: () -> Unit,
     onRequestHealthConnect: () -> Unit,
+    onRequestCallRedirectionRole: () -> Unit,
+    onInsertWatchContact: (String, String) -> Unit,
+    onPinCallWidget: () -> Unit,
+    onOpenFullScreenSettings: () -> Unit,
+    onTestIncomingCall: () -> Unit,
+    onStartNativeCall: (String) -> Unit,
     onTriggerSyncNow: () -> Unit,
     onSaveAndReconnect: () -> Unit,
     onResetTailscale: () -> Unit,
@@ -51,6 +59,11 @@ fun SettingsScreen(
     var healthOn by remember { mutableStateOf(vault.healthSyncEnabled) }
     var directMode by remember { mutableStateOf(vault.directMode) }
     var startPath by remember { mutableStateOf(vault.startPath) }
+    var defaultCallMode by remember { mutableStateOf(vault.defaultCallMode) }
+    var watchDialOn by remember { mutableStateOf(vault.watchDialEnabled) }
+    var watchDialLite by remember { mutableStateOf(vault.watchDialNumberLite) }
+    var watchDialLive by remember { mutableStateOf(vault.watchDialNumberLive) }
+    var preferBtAudio by remember { mutableStateOf(vault.preferBluetoothAudio) }
     var showLogDialog by remember { mutableStateOf(false) }
     var debugText by remember { mutableStateOf("") }
     var btRefreshTick by remember { mutableIntStateOf(0) }
@@ -390,6 +403,172 @@ fun SettingsScreen(
             }
         }
 
+        // 3.5. Native Wahid Voice Call, Widget & REDMI Watch 6 Magic Dial Card
+        Surface(
+            color = LabColors.Surface,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, LabColors.Amber.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "📞 โทรหาวาฮิด · REDMI Watch 6 · Widget ~3 วิ",
+                    color = LabColors.Amber,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp
+                )
+                Text(
+                    "โทรคุยและสั่งงานวาฮิดได้เหมือน LINE/Messenger สลับโหมดฟรี ↔ Gemini Live กลางสายด้วยเสียงได้ทันที",
+                    color = LabColors.TextSecondary,
+                    fontSize = 11.5.sp
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = { defaultCallMode = "lite" },
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = if (defaultCallMode == "lite") LabColors.Emerald.copy(alpha = 0.2f) else LabColors.Surface,
+                            contentColor = if (defaultCallMode == "lite") LabColors.Emerald else LabColors.TextSecondary
+                        )
+                    ) {
+                        Text("💚 เริ่มต้นฟรี (Lite)", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(
+                        onClick = { defaultCallMode = "live" },
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = if (defaultCallMode == "live") LabColors.Amber.copy(alpha = 0.2f) else LabColors.Surface,
+                            contentColor = if (defaultCallMode == "live") LabColors.Amber else LabColors.TextSecondary
+                        )
+                    ) {
+                        Text("⚡ เริ่มต้น Live", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("ส่งเสียงออก Bluetooth (Watch 6 / หูฟัง) อัตโนมัติ", color = LabColors.TextPrimary, fontSize = 13.sp)
+                        Text("เมื่อเชื่อมต่ออยู่จะส่งเสียงพูด-ไมค์เข้าสาย HFP ทันที", color = LabColors.TextSecondary, fontSize = 11.sp)
+                    }
+                    Switch(checked = preferBtAudio, onCheckedChange = { preferBtAudio = it })
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("⌚ ดักเบอร์โทรจากหน้าปัด REDMI Watch 6", color = LabColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            if (isCallRedirectionGranted) {
+                                "🟢 เปิดสิทธิ์ Call Redirection แล้ว (โทรเบอร์จำลองเสีย 0 บาท)"
+                            } else {
+                                "⚪ กดปุ่มเปิดสิทธิ์ด้านล่างเพื่อดักสายจากนาฬิกา"
+                            },
+                            color = if (isCallRedirectionGranted) LabColors.Emerald else LabColors.Amber,
+                            fontSize = 11.sp
+                        )
+                    }
+                    Switch(checked = watchDialOn, onCheckedChange = { watchDialOn = it })
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedTextField(
+                        value = watchDialLite,
+                        onValueChange = { watchDialLite = it.filter { ch -> ch.isDigit() } },
+                        label = { Text("เบอร์โทรฟรี (Lite)") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = watchDialLive,
+                        onValueChange = { watchDialLive = it.filter { ch -> ch.isDigit() } },
+                        label = { Text("เบอร์โทร Live") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                if (!isCallRedirectionGranted) {
+                    Button(
+                        onClick = onRequestCallRedirectionRole,
+                        colors = ButtonDefaults.buttonColors(containerColor = LabColors.Amber, contentColor = LabColors.Background),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.Watch, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("เปิดสิทธิ์ดักเบอร์นาฬิกา (Call Redirection)", fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                if (!canUseFullScreenIntent) {
+                    OutlinedButton(
+                        onClick = onOpenFullScreenSettings,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.NotificationsActive, contentDescription = null, modifier = Modifier.size(16.dp), tint = LabColors.Rose)
+                        Spacer(Modifier.width(6.dp))
+                        Text("เปิดสิทธิ์สายเรียกเข้าเต็มจอ (Full-Screen Intent)", fontSize = 11.5.sp)
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = {
+                            onInsertWatchContact(
+                                watchDialLite.ifBlank { SecureVault.DEFAULT_WATCH_DIAL_LITE },
+                                "วาฮิด (Homelab)"
+                            )
+                        },
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                    ) {
+                        Icon(Icons.Rounded.PersonAdd, contentDescription = null, modifier = Modifier.size(16.dp), tint = LabColors.Cyan)
+                        Spacer(Modifier.width(6.dp))
+                        Text("สร้างรายชื่อ Watch 6", fontSize = 11.sp)
+                    }
+                    OutlinedButton(
+                        onClick = onPinCallWidget,
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                    ) {
+                        Icon(Icons.Rounded.Widgets, contentDescription = null, modifier = Modifier.size(16.dp), tint = LabColors.Emerald)
+                        Spacer(Modifier.width(6.dp))
+                        Text("เพิ่ม Widget หน้าโฮม", fontSize = 11.sp)
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = { onStartNativeCall(defaultCallMode) },
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                    ) {
+                        Icon(Icons.Rounded.Call, contentDescription = null, modifier = Modifier.size(16.dp), tint = LabColors.Emerald)
+                        Spacer(Modifier.width(6.dp))
+                        Text("ลองโทรออกทันที", fontSize = 11.5.sp)
+                    }
+                    OutlinedButton(
+                        onClick = onTestIncomingCall,
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                    ) {
+                        Icon(Icons.Rounded.RingVolume, contentDescription = null, modifier = Modifier.size(16.dp), tint = LabColors.Amber)
+                        Spacer(Modifier.width(6.dp))
+                        Text("ทดสอบสายเรียกเข้า", fontSize = 11.5.sp)
+                    }
+                }
+            }
+        }
+
         // 4. Start page selector
         Surface(
             color = LabColors.Surface,
@@ -543,6 +722,11 @@ fun SettingsScreen(
                 vault.healthSyncEnabled = healthOn
                 vault.directMode = directMode
                 vault.startPath = startPath
+                vault.defaultCallMode = defaultCallMode
+                vault.watchDialEnabled = watchDialOn
+                vault.watchDialNumberLite = watchDialLite
+                vault.watchDialNumberLive = watchDialLive
+                vault.preferBluetoothAudio = preferBtAudio
                 onSaveAndReconnect()
             },
             colors = ButtonDefaults.buttonColors(containerColor = LabColors.Cyan, contentColor = LabColors.Background),

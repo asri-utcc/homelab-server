@@ -449,6 +449,9 @@ func runTailscaleLifecycle(ctx context.Context, gen uint64, s *tsnet.Server, sDo
 	}()
 
 	loginTriggered := false
+	loginAttempts := 0
+	var lastLoginAttemptAt time.Time
+	consecutiveErrMsgs := 0
 	lastState := ""
 	lastAuthURL := ""
 	needsLoginSince := time.Time{}
@@ -464,6 +467,8 @@ func runTailscaleLifecycle(ctx context.Context, gen uint64, s *tsnet.Server, sDo
 		if ip != "" && lastState != "connected" {
 			lastState = "connected"
 			lastAuthURL = ""
+			consecutiveErrMsgs = 0
+			loginAttempts = 0
 			appendLog("[tsbridge] connected! tailscaleIP=%s proxy=%s", ip, proxyURL)
 			emitForGen(gen, "connected", "ท่อ Tailscale เข้ารหัสพร้อมใช้งาน", "", ip, proxyURL)
 		}
@@ -482,7 +487,12 @@ func runTailscaleLifecycle(ctx context.Context, gen uint64, s *tsnet.Server, sDo
 				errMsg := strings.TrimSpace(*n.ErrMessage)
 				appendLog("[tsbridge] backend ErrMessage: %s", errMsg)
 				if lastState != "connected" {
-					emitForGen(gen, "connecting", "Tailscale: "+errMsg, lastAuthURL, "", proxyURL)
+					consecutiveErrMsgs++
+					if consecutiveErrMsgs >= 3 {
+						emitForGen(gen, "error", "Tailscale ขัดข้อง: "+errMsg, lastAuthURL, "", proxyURL)
+					} else {
+						emitForGen(gen, "connecting", "Tailscale: "+errMsg, lastAuthURL, "", proxyURL)
+					}
 				}
 			}
 			if n.BrowseToURL != nil && strings.TrimSpace(*n.BrowseToURL) != "" {
@@ -490,6 +500,7 @@ func runTailscaleLifecycle(ctx context.Context, gen uint64, s *tsnet.Server, sDo
 				if lastState != "needs_login" || lastAuthURL != u {
 					lastState = "needs_login"
 					lastAuthURL = u
+					consecutiveErrMsgs = 0
 					appendLog("[tsbridge] BrowseToURL ready: %s", u)
 					emitForGen(gen, "needs_login", "กดปุ่มด้านล่างเพื่อยืนยันบัญชี Tailscale (ทำครั้งเดียว)", u, "", proxyURL)
 				}
@@ -532,22 +543,30 @@ func runTailscaleLifecycle(ctx context.Context, gen uint64, s *tsnet.Server, sDo
 				if needsLoginSince.IsZero() {
 					needsLoginSince = time.Now()
 				}
-				if st.AuthURL == "" && !loginTriggered && time.Since(needsLoginSince) > 1500*time.Millisecond {
+				shouldRetryLogin := !loginTriggered || (st.AuthURL == "" && loginAttempts < 3 && time.Since(lastLoginAttemptAt) > 16*time.Second)
+				if st.AuthURL == "" && shouldRetryLogin && time.Since(needsLoginSince) > 1500*time.Millisecond {
 					loginTriggered = true
-					appendLog("[tsbridge] triggering StartLoginInteractive")
+					loginAttempts++
+					lastLoginAttemptAt = time.Now()
+					attemptNo := loginAttempts
+					appendLog("[tsbridge] triggering StartLoginInteractive (attempt %d/3)", attemptNo)
 					go func() {
 						lCtx, lCancel := context.WithTimeout(ctx, 12*time.Second)
 						defer lCancel()
 						if err := lc.StartLoginInteractive(lCtx); err != nil {
-							appendLog("[tsbridge] StartLoginInteractive error: %v", err)
+							appendLog("[tsbridge] StartLoginInteractive attempt %d error: %v", attemptNo, err)
 						}
 					}()
 				}
 				if st.AuthURL != "" && (lastState != "needs_login" || lastAuthURL != st.AuthURL) {
 					lastState = "needs_login"
 					lastAuthURL = st.AuthURL
+					consecutiveErrMsgs = 0
 					appendLog("[tsbridge] Status AuthURL ready: %s", st.AuthURL)
 					emitForGen(gen, "needs_login", "กดปุ่มด้านล่างเพื่อยืนยันบัญชี Tailscale (ทำครั้งเดียว)", st.AuthURL, "", proxyURL)
+				} else if st.AuthURL == "" && loginAttempts >= 3 && time.Since(lastLoginAttemptAt) > 15*time.Second && lastState != "error" {
+					lastState = "error"
+					emitForGen(gen, "error", "ขอลิงก์ยืนยัน Tailscale ไม่สำเร็จ (หมดเวลา) กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่", "", "", proxyURL)
 				} else if lastState == "" {
 					lastState = "starting"
 					emitForGen(gen, "starting", "กำลังขอลิงก์ยืนยันบัญชี Tailscale...", "", "", proxyURL)

@@ -149,13 +149,13 @@ EDGE_VOICES = [
 
 STYLE_PRESETS = {
     "natural": {
-        "rate": -5, "pitch": 0, "volume": 0,
-        "v_speed": 0.95, "v_noise": 0.66, "v_noise_w": 0.80,
-        "gemini_prompt": "Speak in fluent, calm, composed, respectful male Thai butler voice with steady pacing and clear dignified articulation.",
+        "rate": -6, "pitch": -3, "volume": 0,
+        "v_speed": 0.92, "v_noise": 0.60, "v_noise_w": 0.74,
+        "gemini_prompt": "Speak in a deep, warm, resonant, calm, and composed Thai male butler voice with natural conversational phrasing, unhurried steady pacing, and dignified clarity.",
     },
     "warm": {
-        "rate": -9, "pitch": -2, "volume": -2,
-        "v_speed": 0.90, "v_noise": 0.75, "v_noise_w": 0.88,
+        "rate": -9, "pitch": -3, "volume": -2,
+        "v_speed": 0.89, "v_noise": 0.64, "v_noise_w": 0.78,
         "gemini_prompt": "Speak in a deeply warm, soft, soothing, and intimate Thai tone, unhurried with gentle pauses and comforting emotional warmth.",
     },
     "cheerful": {
@@ -164,9 +164,9 @@ STYLE_PRESETS = {
         "gemini_prompt": "Speak in lively, bright, cheerful, and friendly conversational Thai with genuine enthusiasm and expressive upward inflection.",
     },
     "calm": {
-        "rate": -6, "pitch": -1, "volume": 0,
-        "v_speed": 0.93, "v_noise": 0.64, "v_noise_w": 0.78,
-        "gemini_prompt": "Speak in a calm, composed, reassuring, and clear Thai voice with steady rhythm and gentle articulation.",
+        "rate": -7, "pitch": -4, "volume": 0,
+        "v_speed": 0.90, "v_noise": 0.58, "v_noise_w": 0.72,
+        "gemini_prompt": "Speak in a deeply calm, composed, reassuring, low-pitched Thai male voice with unhurried rhythm, gentle warmth, and clear articulation.",
     },
 }
 
@@ -645,7 +645,11 @@ def _vachana_synth_wav(voice_name: str, seg: SpeechSegment) -> str:
     return wav_path
 
 
-def _master_and_concat_mp3(part_files: list[tuple[str, int]]) -> bytes:
+def _master_and_concat_mp3(
+    part_files: list[tuple[str, int]],
+    pitch_scale: float = 1.0,
+    warm_male: bool = False,
+) -> bytes:
     """Concatenate segment audio files with natural pauses and warm studio mastering."""
     if not part_files:
         return b""
@@ -669,15 +673,36 @@ def _master_and_concat_mp3(part_files: list[tuple[str, int]]) -> bytes:
                 input_idx += 1
 
         concat_refs = "".join(f"[s{i}]" for i in range(input_idx))
-        master_chain = (
-            f"{concat_refs}concat=n={input_idx}:v=0:a=1,"
-            "highpass=f=75,"
-            "equalizer=f=220:t=q:w=1.2:g=2.4,"
-            "equalizer=f=3600:t=q:w=1.5:g=-2.8,"
-            "equalizer=f=7500:t=q:w=1.0:g=-1.8,"
-            "acompressor=threshold=-18dB:ratio=2.4:attack=15:release=180:makeup=2.2,"
-            "afade=t=in:st=0:d=0.015[outa]"
+        pitch_filter = (
+            f"rubberband=pitch={pitch_scale:.3f}:formant=preserved:pitchq=quality:transients=smooth:detector=soft:window=long,"
+            if pitch_scale < 0.995
+            else ""
         )
+        if warm_male:
+            master_chain = (
+                f"{concat_refs}concat=n={input_idx}:v=0:a=1,"
+                f"{pitch_filter}"
+                "highpass=f=65,"
+                "equalizer=f=135:t=q:w=1.1:g=2.8,"
+                "equalizer=f=260:t=q:w=1.2:g=1.4,"
+                "equalizer=f=3200:t=q:w=1.4:g=-2.5,"
+                "equalizer=f=6500:t=q:w=1.1:g=-2.2,"
+                "acompressor=threshold=-19dB:ratio=2.2:attack=20:release=200:makeup=2.0,"
+                "alimiter=limit=0.95,"
+                "afade=t=in:st=0:d=0.018[outa]"
+            )
+        else:
+            master_chain = (
+                f"{concat_refs}concat=n={input_idx}:v=0:a=1,"
+                f"{pitch_filter}"
+                "highpass=f=75,"
+                "equalizer=f=220:t=q:w=1.2:g=2.4,"
+                "equalizer=f=3600:t=q:w=1.5:g=-2.8,"
+                "equalizer=f=7500:t=q:w=1.0:g=-1.8,"
+                "acompressor=threshold=-18dB:ratio=2.4:attack=15:release=180:makeup=2.2,"
+                "alimiter=limit=0.95,"
+                "afade=t=in:st=0:d=0.015[outa]"
+            )
         filter_complex = ";".join(filter_inputs) + ";" + master_chain
 
         cmd.extend([
@@ -752,7 +777,8 @@ async def _synth_gemini_tts(text: str, voice_name: str, style: str) -> bytes:
                 wf.setsampwidth(2)
                 wf.setframerate(24000)
                 wf.writeframes(raw_audio)
-        return await asyncio.to_thread(_master_and_concat_mp3, [(wav_path, 0)])
+        is_male_gemini = voice_name in ("Charon", "Orus", "Puck", "Fenrir")
+        return await asyncio.to_thread(_master_and_concat_mp3, [(wav_path, 0)], 1.0, is_male_gemini)
     finally:
         if os.path.exists(wav_path):
             try:
@@ -770,12 +796,14 @@ async def _synth_vachana_tts(text: str, voice_name: str, style: str) -> bytes:
             return await _synth_edge_tts(text, fb, style)
         return b""
 
+    is_male = "_m_" in voice_name
+    pitch_scale = 0.91 if voice_name == "th_m_1" else (0.95 if voice_name == "th_m_2" else 1.0)
     wav_files: list[tuple[str, int]] = []
     try:
         for seg in segments:
             wav_path = await asyncio.to_thread(_vachana_synth_wav, voice_name, seg)
             wav_files.append((wav_path, seg.pause_ms))
-        return await asyncio.to_thread(_master_and_concat_mp3, wav_files)
+        return await asyncio.to_thread(_master_and_concat_mp3, wav_files, pitch_scale, is_male)
     finally:
         for path, _ in wav_files:
             if os.path.exists(path):
@@ -841,7 +869,8 @@ async def _synth_edge_tts(text: str, voice: str, style: str) -> bytes:
                 tmp_files.append((tf.name, seg.pause_ms))
         if not tmp_files:
             return b""
-        return await asyncio.to_thread(_master_and_concat_mp3, tmp_files)
+        is_male_edge = any(k in voice for k in ("Niwat", "Andrew", "Brian"))
+        return await asyncio.to_thread(_master_and_concat_mp3, tmp_files, 1.0, is_male_edge)
     finally:
         for path, _ in tmp_files:
             if os.path.exists(path):

@@ -19,6 +19,7 @@
   "functions": [
     { "name": "Phone Telemetry & GPS", "description": "เก็บพิกัด GPS แบตเตอรี่ แรม พื้นที่เก็บข้อมูล เครือข่าย และอุปกรณ์ Bluetooth ลง SQLite", "endpoint": "/api/mobile/telemetry", "method": "POST" },
     { "name": "Health Connect Sync", "description": "รับข้อมูลก้าวเดิน ชีพจร การนอนหลับ SpO2 แคลอรี การออกกำลังกาย จาก REDMI Watch 6 และอุปกรณ์อนาคต", "endpoint": "/api/mobile/health/sync", "method": "POST" },
-    { "name": "Personal Overview", "description": "สรุปสุขภาพวันนี้ กราฟ 7 วัน อุปกรณ์สวมใส่ และประวัติพิกัด", "endpoint": "/api/personal/overview", "method": "GET" }
+    { "name": "Personal Overview", "description": "สรุปสุขภาพวันนี้ กราฟ 7 วัน อุปกรณ์สวมใส่ และประวัติพิกัด", "endpoint": "/api/personal/overview", "method": "GET" },
+    { "name": "Daily GPS Travel Map", "description": "แผนที่ GPS เส้นทางการเดินทาง จุดแวะพักรายวัน และแปลงพิกัดเป็นชื่อสถานที่", "endpoint": "/api/personal/travel", "method": "GET" }
   ]
 }

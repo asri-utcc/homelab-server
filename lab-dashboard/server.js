@@ -2408,6 +2408,17 @@ const server = http.createServer(async (req, res) => {
             const limit = Number(url.searchParams.get('limit') || 200);
             return sendJson(res, 200, { ok: true, rows: personalDb.getTelemetryHistory({ hours, limit }) });
         }
+        if (req.method === 'GET' && p === '/api/personal/travel') {
+            res.setHeader('Cache-Control', 'no-store');
+            const date = url.searchParams.get('date') || '';
+            return sendJson(res, 200, personalDb.getTravelLog({ date }));
+        }
+        if (req.method === 'GET' && p === '/api/personal/geocode') {
+            const lat = Number(url.searchParams.get('lat'));
+            const lng = Number(url.searchParams.get('lng'));
+            const out = await personalDb.reverseGeocode(lat, lng);
+            return sendJson(res, out.ok ? 200 : 400, out);
+        }
         if (req.method === 'GET' && p === '/api/personal/health') {
             const metric = url.searchParams.get('metric') || '';
             const days = Number(url.searchParams.get('days') || 7);

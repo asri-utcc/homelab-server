@@ -119,6 +119,15 @@ function ensureDb() {
         );
         CREATE INDEX IF NOT EXISTS idx_health_metric_ts ON health_samples(metric, ts DESC);
         CREATE INDEX IF NOT EXISTS idx_health_ts ON health_samples(ts DESC);
+
+        CREATE TABLE IF NOT EXISTS geocode_cache (
+            grid_key TEXT PRIMARY KEY,
+            lat REAL NOT NULL,
+            lng REAL NOT NULL,
+            label TEXT NOT NULL DEFAULT '',
+            address_json TEXT DEFAULT '{}',
+            updated_at INTEGER NOT NULL DEFAULT 0
+        );
     `);
 
     // Seed singleton profile row
@@ -181,6 +190,322 @@ function dateKeyBangkok(ts) {
     const m = String(d.getUTCMonth() + 1).padStart(2, '0');
     const day = String(d.getUTCDate()).padStart(2, '0');
     return `${y}-${m}-${day}`;
+}
+
+function parseBangkokDateRange(dateStr) {
+    const now = Date.now();
+    const clean = String(dateStr || '').trim();
+    const m = clean.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) {
+        const start = dayStartMs(now);
+        return { dateKey: dateKeyBangkok(now), startMs: start, endMs: start + 86400 * 1000 };
+    }
+    const y = Number(m[1]);
+    const mo = Number(m[2]);
+    const d = Number(m[3]);
+    const startMs = Date.UTC(y, mo - 1, d, 0, 0, 0, 0) - 420 * 60 * 1000;
+    return { dateKey: `${m[1]}-${m[2]}-${m[3]}`, startMs, endMs: startMs + 86400 * 1000 };
+}
+
+function haversineMeters(lat1, lng1, lat2, lng2) {
+    const R = 6371000;
+    const toRad = (deg) => (deg * Math.PI) / 180;
+    const dLat = toRad(lat2 - lat1);
+    const dLng = toRad(lng2 - lng1);
+    const a = Math.sin(dLat / 2) ** 2
+        + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+    return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function geoGridKey(lat, lng) {
+    // ~110m grid key for reverse-geocode caching
+    return `${Number(lat).toFixed(3)},${Number(lng).toFixed(3)}`;
+}
+
+let lastGeocodeNetAt = 0;
+function getCachedGeocode(lat, lng) {
+    const db = ensureDb();
+    const key = geoGridKey(lat, lng);
+    const row = db.prepare('SELECT grid_key, lat, lng, label, address_json, updated_at FROM geocode_cache WHERE grid_key = ?').get(key);
+    if (!row || !row.label) return null;
+    return {
+        ok: true,
+        cached: true,
+        gridKey: row.grid_key,
+        label: row.label,
+        address: parseJsonSafe(row.address_json, {}),
+    };
+}
+
+function formatNominatimThai(data) {
+    if (!data || typeof data !== 'object') return '';
+    const a = data.address || {};
+    const primary = data.name
+        || a.amenity || a.building || a.shop || a.tourism || a.aeroway
+        || a.university || a.hospital || a.hotel || a.road || a.neighbourhood || a.suburb || '';
+    const area = a.suburb || a.quarter || a.city_district || a.town || a.village || a.district || '';
+    const province = a.city || a.state || a.province || '';
+    const parts = [];
+    for (const part of [primary, area, province]) {
+        const s = String(part || '').trim();
+        if (s && !parts.some((x) => x.toLowerCase() === s.toLowerCase())) parts.push(s);
+    }
+    if (parts.length > 0) return parts.slice(0, 3).join(', ');
+    return String(data.display_name || '').split(',').slice(0, 3).map((x) => x.trim()).filter(Boolean).join(', ');
+}
+
+async function reverseGeocode(lat, lng) {
+    const la = Number(lat);
+    const ln = Number(lng);
+    if (!Number.isFinite(la) || !Number.isFinite(ln) || Math.abs(la) > 90 || Math.abs(ln) > 180) {
+        return { ok: false, error: 'พิกัดไม่ถูกต้อง' };
+    }
+    const cached = getCachedGeocode(la, ln);
+    if (cached) return cached;
+
+    // Respect Nominatim rate limit (<= 1 req/sec)
+    const now = Date.now();
+    const waitMs = Math.max(0, 1100 - (now - lastGeocodeNetAt));
+    if (waitMs > 0) await new Promise((r) => setTimeout(r, waitMs));
+    lastGeocodeNetAt = Date.now();
+
+    try {
+        const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(la.toFixed(6))}&lon=${encodeURIComponent(ln.toFixed(6))}&zoom=16&addressdetails=1&accept-language=th,en`;
+        const resp = await fetch(url, {
+            headers: { 'User-Agent': 'HomelabPersonalHealth/1.2 (+https://homelab.tail285279.ts.net)' },
+            signal: AbortSignal.timeout(5500),
+        });
+        if (!resp.ok) return { ok: false, error: `Geocode HTTP ${resp.status}`, label: '' };
+        const data = await resp.json();
+        const label = formatNominatimThai(data) || `${la.toFixed(4)}, ${ln.toFixed(4)}`;
+        const addr = data.address || {};
+        const db = ensureDb();
+        db.prepare(`
+            INSERT INTO geocode_cache (grid_key, lat, lng, label, address_json, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(grid_key) DO UPDATE SET
+                label = excluded.label,
+                address_json = excluded.address_json,
+                updated_at = excluded.updated_at
+        `).run(geoGridKey(la, ln), la, ln, label, JSON.stringify(addr), Date.now());
+        return { ok: true, cached: false, gridKey: geoGridKey(la, ln), label, address: addr };
+    } catch (err) {
+        return { ok: false, error: err.message, label: '' };
+    }
+}
+
+function getTravelLog({ date = '' } = {}) {
+    const db = ensureDb();
+    const { dateKey, startMs, endMs } = parseBangkokDateRange(date);
+    const now = Date.now();
+    const todayKey = dateKeyBangkok(now);
+
+    // Available dates with GPS fixes (last 60 days)
+    const since60d = now - 60 * 86400 * 1000;
+    const allGpsTs = db.prepare(`
+        SELECT ts FROM phone_telemetry
+        WHERE lat IS NOT NULL AND lng IS NOT NULL AND ts >= ?
+        ORDER BY ts DESC
+    `).all(since60d);
+
+    const dateCountMap = new Map();
+    for (const r of allGpsTs) {
+        const k = dateKeyBangkok(r.ts);
+        dateCountMap.set(k, (dateCountMap.get(k) || 0) + 1);
+    }
+    const availableDates = Array.from(dateCountMap.entries())
+        .map(([d, count]) => ({ date: d, count }))
+        .sort((a, b) => (a.date < b.date ? 1 : -1))
+        .slice(0, 30);
+
+    // All GPS points for the requested Bangkok calendar day
+    const rawPoints = db.prepare(`
+        SELECT id, ts, lat, lng, accuracy_m, altitude_m, speed_mps, bearing,
+               location_provider, battery_pct, is_charging, network_type, wifi_ssid
+        FROM phone_telemetry
+        WHERE lat IS NOT NULL AND lng IS NOT NULL AND ts >= ? AND ts < ?
+        ORDER BY ts ASC
+        LIMIT 2500
+    `).all(startMs, endMs);
+
+    const points = rawPoints.map((r) => ({
+        id: r.id,
+        ts: r.ts,
+        lat: r.lat,
+        lng: r.lng,
+        accuracy_m: r.accuracy_m,
+        altitude_m: r.altitude_m,
+        speed_mps: r.speed_mps,
+        speed_kmh: r.speed_mps != null && r.speed_mps >= 0 ? Math.round(r.speed_mps * 3.6 * 10) / 10 : null,
+        bearing: r.bearing,
+        provider: r.location_provider || '',
+        battery_pct: r.battery_pct,
+        is_charging: Boolean(r.is_charging),
+        network_type: r.network_type || '',
+        wifi_ssid: r.wifi_ssid || '',
+    }));
+
+    // Cluster consecutive nearby points into candidate clusters, then filter pure highway transit points out of stationary stops
+    const rawClusters = [];
+    let totalDistanceM = 0;
+    let maxSpeedKmh = 0;
+    let lastValidPt = null;
+
+    for (const pt of points) {
+        if (pt.speed_kmh != null && pt.speed_kmh > maxSpeedKmh && pt.speed_kmh < 350) {
+            maxSpeedKmh = pt.speed_kmh;
+        }
+        const accurateEnough = pt.accuracy_m == null || pt.accuracy_m <= 1500;
+        if (lastValidPt && accurateEnough) {
+            const dist = haversineMeters(lastValidPt.lat, lastValidPt.lng, pt.lat, pt.lng);
+            const dtSec = Math.max(1, (pt.ts - lastValidPt.ts) / 1000);
+            const impliedKmh = (dist / dtSec) * 3.6;
+            // Filter GPS jitter (< 25m) and impossible teleports (> 350 km/h unless huge gap like flight)
+            if (dist >= 25 && (impliedKmh <= 350 || dist > 50000)) {
+                totalDistanceM += dist;
+                if (impliedKmh > maxSpeedKmh && impliedKmh <= 300 && dtSec >= 5) {
+                    maxSpeedKmh = Math.round(impliedKmh * 10) / 10;
+                }
+            }
+        }
+        if (accurateEnough) lastValidPt = pt;
+
+        const cur = rawClusters[rawClusters.length - 1];
+        if (!cur) {
+            rawClusters.push({
+                latSum: pt.lat,
+                lngSum: pt.lng,
+                lat: pt.lat,
+                lng: pt.lng,
+                arrivedAt: pt.ts,
+                departedAt: pt.ts,
+                pointCount: 1,
+                maxSpeedKmh: pt.speed_kmh || 0,
+                wifiCounts: pt.wifi_ssid ? { [pt.wifi_ssid]: 1 } : {},
+                networkType: pt.network_type || '',
+                batteryStart: pt.battery_pct,
+                batteryEnd: pt.battery_pct,
+                accuracyMinM: pt.accuracy_m != null ? Math.round(pt.accuracy_m) : null,
+            });
+            continue;
+        }
+
+        const distFromStop = haversineMeters(cur.lat, cur.lng, pt.lat, pt.lng);
+        const sameWifi = Boolean(pt.wifi_ssid && cur.wifiCounts[pt.wifi_ssid]);
+        const mergeRadius = sameWifi ? 250 : 130;
+
+        if (distFromStop <= mergeRadius) {
+            cur.pointCount += 1;
+            cur.latSum += pt.lat;
+            cur.lngSum += pt.lng;
+            cur.lat = cur.latSum / cur.pointCount;
+            cur.lng = cur.lngSum / cur.pointCount;
+            cur.departedAt = pt.ts;
+            if (pt.speed_kmh && pt.speed_kmh > cur.maxSpeedKmh) cur.maxSpeedKmh = pt.speed_kmh;
+            if (pt.wifi_ssid) cur.wifiCounts[pt.wifi_ssid] = (cur.wifiCounts[pt.wifi_ssid] || 0) + 1;
+            if (pt.network_type) cur.networkType = pt.network_type;
+            if (pt.battery_pct != null) cur.batteryEnd = pt.battery_pct;
+            if (pt.accuracy_m != null) {
+                const acc = Math.round(pt.accuracy_m);
+                cur.accuracyMinM = cur.accuracyMinM == null ? acc : Math.min(cur.accuracyMinM, acc);
+            }
+        } else {
+            rawClusters.push({
+                latSum: pt.lat,
+                lngSum: pt.lng,
+                lat: pt.lat,
+                lng: pt.lng,
+                arrivedAt: pt.ts,
+                departedAt: pt.ts,
+                pointCount: 1,
+                maxSpeedKmh: pt.speed_kmh || 0,
+                wifiCounts: pt.wifi_ssid ? { [pt.wifi_ssid]: 1 } : {},
+                networkType: pt.network_type || '',
+                batteryStart: pt.battery_pct,
+                batteryEnd: pt.battery_pct,
+                accuracyMinM: pt.accuracy_m != null ? Math.round(pt.accuracy_m) : null,
+            });
+        }
+    }
+
+    // Keep stationary stops (filter out single high-speed transit pings between real stops)
+    const stops = rawClusters.filter((c, idx) => {
+        if (rawClusters.length <= 2) return true;
+        if (idx === 0 || idx === rawClusters.length - 1) return true;
+        const isFastTransit = c.pointCount === 1 && c.maxSpeedKmh >= 12 && Object.keys(c.wifiCounts).length === 0;
+        return !isFastTransit;
+    });
+
+    // Compute travel segments between consecutive stationary stops using actual path points between them
+    const segments = [];
+    for (let i = 0; i < stops.length - 1; i++) {
+        const a = stops[i];
+        const b = stops[i + 1];
+        const pathPts = points.filter((p) => p.ts >= a.departedAt && p.ts <= b.arrivedAt);
+        let segDistM = 0;
+        if (pathPts.length >= 2) {
+            for (let j = 1; j < pathPts.length; j++) {
+                segDistM += haversineMeters(pathPts[j - 1].lat, pathPts[j - 1].lng, pathPts[j].lat, pathPts[j].lng);
+            }
+        }
+        if (segDistM < 1) segDistM = haversineMeters(a.lat, a.lng, b.lat, b.lng);
+        const segDurMin = Math.max(0, Math.round((b.arrivedAt - a.departedAt) / 60000));
+        const segHours = Math.max(1 / 60, (b.arrivedAt - a.departedAt) / 3600000);
+        segments.push({
+            fromIndex: i + 1,
+            toIndex: i + 2,
+            fromTs: a.departedAt,
+            toTs: b.arrivedAt,
+            distanceKm: Math.round((segDistM / 1000) * 100) / 100,
+            durationMin: segDurMin,
+            avgSpeedKmh: segDistM > 50 ? Math.round(((segDistM / 1000) / segHours) * 10) / 10 : 0,
+        });
+    }
+
+    const formattedStops = stops.map((s, idx) => {
+        const topWifi = Object.entries(s.wifiCounts).sort((a, b) => b[1] - a[1])[0];
+        const geo = getCachedGeocode(s.lat, s.lng);
+        const durationMin = Math.max(0, Math.round((s.departedAt - s.arrivedAt) / 60000));
+        return {
+            index: idx + 1,
+            lat: Math.round(s.lat * 1e6) / 1e6,
+            lng: Math.round(s.lng * 1e6) / 1e6,
+            arrivedAt: s.arrivedAt,
+            departedAt: s.departedAt,
+            durationMin,
+            pointCount: s.pointCount,
+            wifiSsid: topWifi ? topWifi[0] : '',
+            networkType: s.networkType,
+            batteryStart: s.batteryStart,
+            batteryEnd: s.batteryEnd,
+            accuracyMinM: s.accuracyMinM,
+            placeName: geo ? geo.label : '',
+            isCurrent: dateKey === todayKey && idx === stops.length - 1,
+        };
+    });
+
+    const totalMovingMin = segments.reduce((acc, seg) => acc + (seg.durationMin || 0), 0);
+    const latestOverall = getLatestTelemetry();
+
+    return {
+        ok: true,
+        date: dateKey,
+        isToday: dateKey === todayKey,
+        availableDates,
+        points,
+        stops: formattedStops,
+        segments,
+        summary: {
+            totalDistanceKm: Math.round((totalDistanceM / 1000) * 100) / 100,
+            totalStops: formattedStops.length,
+            totalMovingMin,
+            totalPoints: points.length,
+            maxSpeedKmh: Math.round(maxSpeedKmh * 10) / 10,
+            firstTs: points.length ? points[0].ts : null,
+            lastTs: points.length ? points[points.length - 1].ts : null,
+            latestPoint: points.length ? points[points.length - 1] : (latestOverall && latestOverall.latest_gps ? latestOverall.latest_gps : null),
+        },
+    };
 }
 
 // ── Profile API ──────────────────────────────────────────────────────────────
@@ -714,4 +1039,6 @@ module.exports = {
     ingestHealthBatch,
     queryHealthSamples,
     buildOverview,
+    getTravelLog,
+    reverseGeocode,
 };

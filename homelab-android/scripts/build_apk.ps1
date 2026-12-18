@@ -61,10 +61,10 @@ try {
     if (-not (Test-Path $apkSrc)) {
         throw "Expected APK not found at $apkSrc"
     }
-    $apkDst = Join-Path $outDir "Homelab-v1.0.0.apk"
+    $apkDst = Join-Path $outDir "Homelab-v1.0.1.apk"
     Copy-Item $apkSrc $apkDst -Force
     $sizeMB = [math]::Round((Get-Item $apkDst).Length / 1MB, 2)
-    Write-Host "LAB_PROGRESS 100 Built Homelab-v1.0.0.apk ($sizeMB MB)"
+    Write-Host "LAB_PROGRESS 100 Built Homelab-v1.0.1.apk ($sizeMB MB)"
 } finally {
     Pop-Location
 }

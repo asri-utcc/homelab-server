@@ -2,6 +2,10 @@ package com.homelab.app.core
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -9,6 +13,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
 import tsbridge.StatusListener
 import tsbridge.Tsbridge
 import java.io.File
@@ -36,6 +42,9 @@ class TailscaleController(private val appContext: Context) {
     private val _state = MutableStateFlow(TunnelUiState())
     val state: StateFlow<TunnelUiState> = _state.asStateFlow()
 
+    @Volatile
+    private var networkCallbackRegistered = false
+
     private val stateDir: String
         get() = File(appContext.filesDir, "homelab_tsbridge").apply { mkdirs() }.absolutePath
 
@@ -49,28 +58,42 @@ class TailscaleController(private val appContext: Context) {
             else -> TunnelStatus.STOPPED
         }
         val prev = _state.value
-        _state.value = TunnelUiState(
-            status = mapped,
-            detail = detail.orEmpty(),
-            authUrl = authURL.orEmpty(),
-            tailscaleIp = tailscaleIP.orEmpty().ifBlank { prev.tailscaleIp },
-            localProxyUrl = localProxyURL.orEmpty().ifBlank { prev.localProxyUrl }
-        )
+        if (mapped == TunnelStatus.STOPPED) {
+            _state.value = TunnelUiState(
+                status = TunnelStatus.STOPPED,
+                detail = detail.orEmpty().ifBlank { "Disconnected" }
+            )
+        } else {
+            _state.value = TunnelUiState(
+                status = mapped,
+                detail = detail.orEmpty(),
+                authUrl = authURL.orEmpty(),
+                tailscaleIp = tailscaleIP.orEmpty().ifBlank { prev.tailscaleIp },
+                localProxyUrl = localProxyURL.orEmpty().ifBlank { prev.localProxyUrl }
+            )
+        }
     }
 
     fun start(vault: SecureVault) {
         if (vault.directMode) {
-            _state.value = TunnelUiState(
-                status = TunnelStatus.CONNECTED,
-                detail = "โหมดเชื่อมต่อตรง (Direct URL)",
-                tailscaleIp = "Direct",
-                localProxyUrl = vault.targetUrl
-            )
+            scope.launch {
+                runCatching { Tsbridge.stop() }
+                _state.value = TunnelUiState(
+                    status = TunnelStatus.CONNECTED,
+                    detail = "โหมดเชื่อมต่อตรง (Direct URL)",
+                    tailscaleIp = "Direct",
+                    localProxyUrl = vault.targetUrl
+                )
+            }
             return
         }
 
         val current = _state.value.status
-        if (current == TunnelStatus.CONNECTED && _state.value.localProxyUrl.isNotBlank()) {
+        if (current == TunnelStatus.STARTING ||
+            current == TunnelStatus.CONNECTING ||
+            current == TunnelStatus.NEEDS_LOGIN ||
+            (current == TunnelStatus.CONNECTED && _state.value.localProxyUrl.isNotBlank() && _state.value.tailscaleIp != "Direct")
+        ) {
             return
         }
 
@@ -79,9 +102,11 @@ class TailscaleController(private val appContext: Context) {
             detail = "กำลังเปิดระบบ Tailscale ภายในแอป..."
         )
 
+        ensureNetworkCallback()
+
         scope.launch {
             try {
-                syncSystemDns()
+                syncSystemNetwork()
                 Tsbridge.start(
                     stateDir,
                     vault.deviceHostname,
@@ -100,10 +125,7 @@ class TailscaleController(private val appContext: Context) {
 
     fun reconnect(vault: SecureVault) {
         scope.launch {
-            try {
-                Tsbridge.stop()
-            } catch (_: Throwable) {
-            }
+            runCatching { Tsbridge.stop() }
             _state.value = TunnelUiState(status = TunnelStatus.STOPPED, detail = "กำลังเชื่อมต่อใหม่...")
             start(vault)
         }
@@ -111,10 +133,7 @@ class TailscaleController(private val appContext: Context) {
 
     fun resetLogin(vault: SecureVault) {
         scope.launch {
-            try {
-                Tsbridge.resetState(stateDir)
-            } catch (_: Throwable) {
-            }
+            runCatching { Tsbridge.resetState(stateDir) }
             _state.value = TunnelUiState(status = TunnelStatus.STOPPED, detail = "ล้างบัญชี Tailscale แล้ว")
             start(vault)
         }
@@ -122,26 +141,77 @@ class TailscaleController(private val appContext: Context) {
 
     fun stop() {
         scope.launch {
-            try {
-                Tsbridge.stop()
-            } catch (_: Throwable) {
-            }
+            runCatching { Tsbridge.stop() }
         }
     }
 
-    private fun syncSystemDns() {
+    fun getDebugLogs(): String {
+        val header = buildString {
+            val st = _state.value
+            appendLine("=== Homelab App Status ===")
+            appendLine("status=${st.status} ip=${st.tailscaleIp} proxy=${st.localProxyUrl}")
+            appendLine("detail=${st.detail}")
+            appendLine("=== Embedded tsnet / tsbridge Logs ===")
+        }
+        val tsLogs = runCatching { Tsbridge.getDebugLogs() }.getOrElse { "(unable to read logs: ${it.message})" }
+        return header + tsLogs.ifBlank { "(no logs yet)" }
+    }
+
+    private fun ensureNetworkCallback() {
+        if (networkCallbackRegistered) return
+        try {
+            val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+            val req = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            cm.registerNetworkCallback(req, object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    scope.launch { syncSystemNetwork() }
+                }
+
+                override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+                    scope.launch { syncSystemNetwork() }
+                }
+            })
+            networkCallbackRegistered = true
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun syncSystemNetwork() {
         try {
             val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             val network = cm?.activeNetwork
             val props = if (network != null) cm.getLinkProperties(network) else null
+
             val dnsCsv = props?.dnsServers
                 ?.mapNotNull { it.hostAddress }
                 ?.filter { it.isNotBlank() }
                 ?.joinToString(",")
                 .orEmpty()
             Tsbridge.setDNSServers(dnsCsv)
+
+            val ifArray = JSONArray()
+            if (props != null) {
+                val cidrs = JSONArray()
+                props.linkAddresses.forEach { la ->
+                    val host = la.address?.hostAddress?.substringBefore('%')
+                    if (!host.isNullOrBlank()) {
+                        cidrs.put("$host/${la.prefixLength}")
+                    }
+                }
+                if (cidrs.length() > 0) {
+                    val obj = JSONObject().apply {
+                        put("name", props.interfaceName ?: "android0")
+                        put("mtu", if (props.mtu > 0) props.mtu else 1500)
+                        put("cidrs", cidrs)
+                    }
+                    ifArray.put(obj)
+                }
+            }
+            Tsbridge.setAndroidInterfaces(ifArray.toString())
         } catch (_: Throwable) {
-            Tsbridge.setDNSServers("8.8.8.8,1.1.1.1")
+            runCatching { Tsbridge.setAndroidInterfaces("") }
         }
     }
 }

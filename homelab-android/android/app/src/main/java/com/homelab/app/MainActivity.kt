@@ -84,6 +84,9 @@ class MainActivity : FragmentActivity() {
                 val tunnelState by tailscale.state.collectAsState()
                 var sessionReadyForProxy by remember { mutableStateOf<String?>(null) }
                 var authStatusText by remember { mutableStateOf<String?>(null) }
+                var authErrorText by remember { mutableStateOf<String?>(null) }
+                var authServerReachable by remember { mutableStateOf(false) }
+                var authRetryCount by remember { mutableIntStateOf(0) }
 
                 // Prompt biometric automatically when locked
                 LaunchedEffect(setupDone, unlocked) {
@@ -101,28 +104,39 @@ class MainActivity : FragmentActivity() {
                     }
                 }
 
-                // Auto-start embedded Tailscale once unlocked
+                // Auto-start embedded Tailscale once setup is complete and unlocked
                 LaunchedEffect(setupDone, unlocked) {
                     if (setupDone && unlocked) {
                         tailscale.start(vault)
                     }
                 }
 
-                // Auto-login to lab-dashboard once Tailscale tunnel is connected
-                LaunchedEffect(tunnelState.status, tunnelState.localProxyUrl) {
+                // Auto-login to lab-dashboard once tunnel/direct URL is ready
+                LaunchedEffect(tunnelState.status, tunnelState.localProxyUrl, authRetryCount) {
                     if (tunnelState.status == TunnelStatus.CONNECTED && tunnelState.localProxyUrl.isNotBlank()) {
                         if (sessionReadyForProxy != tunnelState.localProxyUrl) {
-                            authStatusText = "กำลังล็อกอินเข้า Homelab อัตโนมัติ..."
+                            authErrorText = null
+                            authServerReachable = false
+                            authStatusText = "กำลังตรวจสอบการเชื่อมต่อและล็อกอิน..."
                             val res = AutoAuthClient.ensureSession(
                                 baseUrl = tunnelState.localProxyUrl,
                                 savedPassword = vault.dashboardPassword
                             )
-                            authStatusText = res.message
-                            sessionReadyForProxy = tunnelState.localProxyUrl
+                            authServerReachable = res.serverReachable
+                            if (res.authenticated || (res.serverReachable && vault.dashboardPassword.isBlank())) {
+                                authStatusText = res.message
+                                authErrorText = null
+                                sessionReadyForProxy = tunnelState.localProxyUrl
+                            } else {
+                                authStatusText = null
+                                authErrorText = res.message
+                            }
                         }
                     } else {
                         sessionReadyForProxy = null
                         authStatusText = null
+                        authErrorText = null
+                        authServerReachable = false
                     }
                 }
 
@@ -134,7 +148,6 @@ class MainActivity : FragmentActivity() {
                             onFinishSetup = {
                                 setupDone = true
                                 unlocked = true
-                                tailscale.start(vault)
                             }
                         )
                     }
@@ -158,14 +171,17 @@ class MainActivity : FragmentActivity() {
                             vault = vault,
                             tunnelState = tunnelState,
                             biometricAvailable = biometricAvailable,
+                            onGetDebugLogs = { tailscale.getDebugLogs() },
                             onSaveAndReconnect = {
                                 showSettings = false
                                 sessionReadyForProxy = null
+                                authErrorText = null
                                 tailscale.reconnect(vault)
                             },
                             onResetTailscale = {
                                 showSettings = false
                                 sessionReadyForProxy = null
+                                authErrorText = null
                                 tailscale.resetLogin(vault)
                             },
                             onClose = { showSettings = false }
@@ -194,8 +210,35 @@ class MainActivity : FragmentActivity() {
                         ConnectingScreen(
                             tunnelState = tunnelState,
                             authStatusText = authStatusText,
+                            authErrorText = authErrorText,
+                            authServerReachable = authServerReachable,
+                            isDirectMode = vault.directMode,
+                            onGetDebugLogs = { tailscale.getDebugLogs() },
                             onOpenAuthUrl = { url -> openCustomTab(url) },
-                            onRetry = { tailscale.reconnect(vault) },
+                            onSwitchToEmbeddedTailscale = {
+                                vault.directMode = false
+                                if (vault.targetUrl.contains("192.168.1.123")) {
+                                    vault.targetUrl = com.homelab.app.core.SecureVault.DEFAULT_TARGET_URL
+                                }
+                                sessionReadyForProxy = null
+                                authErrorText = null
+                                tailscale.reconnect(vault)
+                            },
+                            onOpenWebAnyway = {
+                                if (tunnelState.localProxyUrl.isNotBlank()) {
+                                    authErrorText = null
+                                    sessionReadyForProxy = tunnelState.localProxyUrl
+                                }
+                            },
+                            onRetry = {
+                                if (tunnelState.status == TunnelStatus.CONNECTED && tunnelState.localProxyUrl.isNotBlank()) {
+                                    authErrorText = null
+                                    authRetryCount++
+                                } else {
+                                    authErrorText = null
+                                    tailscale.reconnect(vault)
+                                }
+                            },
                             onOpenSettings = { showSettings = true }
                         )
                     }

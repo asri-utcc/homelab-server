@@ -7,9 +7,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteForever
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -28,6 +28,7 @@ fun SettingsScreen(
     vault: SecureVault,
     tunnelState: TunnelUiState,
     biometricAvailable: Boolean,
+    onGetDebugLogs: () -> String,
     onSaveAndReconnect: () -> Unit,
     onResetTailscale: () -> Unit,
     onClose: () -> Unit
@@ -39,6 +40,8 @@ fun SettingsScreen(
     var biometricOn by remember { mutableStateOf(vault.biometricEnabled) }
     var directMode by remember { mutableStateOf(vault.directMode) }
     var startPath by remember { mutableStateOf(vault.startPath) }
+    var showLogDialog by remember { mutableStateOf(false) }
+    var debugText by remember { mutableStateOf("") }
 
     val startOptions = listOf(
         "/" to "Dashboard หน้าหลัก",
@@ -160,9 +163,56 @@ fun SettingsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("โหมดต่อตรง (ปิด Tailscale ในแอป)", color = LabColors.TextPrimary, fontSize = 14.sp)
-                        Text("ใช้เฉพาะตอนที่เปิดแอป Tailscale แยกอยู่แล้ว", color = LabColors.TextSecondary, fontSize = 11.sp)
+                        Text(
+                            "ใช้เฉพาะตอนอยู่ Wi-Fi บ้าน (http://192.168.1.123) หรือเปิดแอป Tailscale ภายนอกไว้แล้ว",
+                            color = LabColors.TextSecondary,
+                            fontSize = 11.sp
+                        )
                     }
-                    Switch(checked = directMode, onCheckedChange = { directMode = it })
+                    Switch(
+                        checked = directMode,
+                        onCheckedChange = { on ->
+                            directMode = on
+                            if (!on && targetUrl.contains("192.168.1.123")) {
+                                targetUrl = SecureVault.DEFAULT_TARGET_URL
+                            }
+                        }
+                    )
+                }
+
+                // Quick URL presets
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            directMode = false
+                            targetUrl = SecureVault.DEFAULT_TARGET_URL
+                        },
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                    ) {
+                        Text("ใช้ Tailscale ในแอป (ทุกที่)", fontSize = 11.sp)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            directMode = true
+                            targetUrl = "http://192.168.1.123"
+                        },
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                    ) {
+                        Text("Wi-Fi บ้าน (Direct LAN)", fontSize = 11.sp)
+                    }
+                }
+
+                if (directMode && targetUrl.contains(".ts.net")) {
+                    Text(
+                        text = "⚠️ หมายเหตุ: โดเมน .ts.net ในโหมดต่อตรงจะใช้ได้เฉพาะเมื่อเปิดแอป Tailscale ปกติค้างไว้เท่านั้น (หากปิดไว้จะขึ้น connection closed)",
+                        color = LabColors.Amber,
+                        fontSize = 11.sp
+                    )
                 }
 
                 OutlinedTextField(
@@ -197,21 +247,6 @@ fun SettingsScreen(
             }
         }
 
-        // Roadmap preview card (Phase 2 & 3)
-        Surface(
-            color = LabColors.SurfaceElevated,
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .border(1.dp, LabColors.Cyan.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
-        ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("โมดูลถัดไป (Phase 2 & 3)", color = LabColors.Cyan, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                Text("• Phase 2: ซิงก์พิกัด GPS & สถานะแบตเข้า Homelab", color = LabColors.TextSecondary, fontSize = 12.sp)
-                Text("• Phase 3: ดึงข้อมูลสุขภาพจากนาฬิกาผ่าน Health Connect", color = LabColors.TextSecondary, fontSize = 12.sp)
-            }
-        }
-
         Button(
             onClick = {
                 vault.targetUrl = targetUrl
@@ -235,6 +270,19 @@ fun SettingsScreen(
         }
 
         OutlinedButton(
+            onClick = {
+                debugText = onGetDebugLogs()
+                showLogDialog = true
+            },
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Rounded.BugReport, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("ดู Log การเชื่อมต่อ (Debug)")
+        }
+
+        OutlinedButton(
             onClick = onResetTailscale,
             colors = ButtonDefaults.outlinedButtonColors(contentColor = LabColors.Rose),
             shape = RoundedCornerShape(14.dp),
@@ -244,5 +292,12 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.width(8.dp))
             Text("ออกจากบัญชี Tailscale ในแอปนี้")
         }
+    }
+
+    if (showLogDialog) {
+        DebugLogDialog(
+            debugText = debugText,
+            onDismiss = { showLogDialog = false }
+        )
     }
 }

@@ -9,14 +9,19 @@ import (
 	"net"
 	"net/http"
 	"net/http/httputil"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	_ "tailscale.com/feature/androidbin"
+	"tailscale.com/ipn"
+	"tailscale.com/net/netmon"
 	"tailscale.com/tsnet"
 )
 
@@ -26,81 +31,172 @@ type StatusListener interface {
 	OnStateChanged(state string, detail string, authURL string, tailscaleIP string, localProxyURL string)
 }
 
+type androidIfaceInput struct {
+	Name  string   `json:"name"`
+	MTU   int      `json:"mtu"`
+	CIDRs []string `json:"cidrs"`
+}
+
 var (
 	mu           sync.Mutex
 	srv          *tsnet.Server
 	httpSrv      *http.Server
 	cancelFn     context.CancelFunc
+	startDoneCh  chan struct{}
 	listenerCb   StatusListener
+	activeGen    atomic.Uint64
 	currentState = "stopped"
 	currentIP    = ""
 	currentProxy = ""
 	currentAuth  = ""
 	targetRaw    = "https://homelab.tail285279.ts.net"
 
-	dnsMu      sync.RWMutex
-	dnsServers = []string{"8.8.8.8:53", "1.1.1.1:53", "9.9.9.9:53"}
+	ifaceMu       sync.RWMutex
+	androidIfaces []netmon.Interface
+
+	logMu    sync.Mutex
+	logLines []string
 
 	secureAttrRe = regexp.MustCompile(`(?i);\s*Secure\b`)
 	domainAttrRe = regexp.MustCompile(`(?i);\s*Domain=[^;]+`)
 )
 
+const maxLogLines = 80
+
 func init() {
-	// Android lacks /etc/resolv.conf; configure a pure-Go DNS dialer using Android's
-	// active DNS servers (supplied via SetDNSServers) with reliable public fallbacks.
-	net.DefaultResolver = &net.Resolver{
-		PreferGo: true,
-		Dial: func(ctx context.Context, network, address string) (net.Conn, error) {
-			d := &net.Dialer{Timeout: 4 * time.Second}
-			dnsMu.RLock()
-			servers := append([]string(nil), dnsServers...)
-			dnsMu.RUnlock()
-			var lastErr error
-			for _, s := range servers {
-				conn, err := d.DialContext(ctx, network, s)
-				if err == nil {
-					return conn, nil
-				}
-				lastErr = err
-			}
-			if lastErr == nil {
-				lastErr = fmt.Errorf("no DNS servers available")
-			}
-			return nil, lastErr
-		},
-	}
+	// Android 11+ (API 30+) blocks NETLINK_ROUTE for app UIDs so Go's net.Interfaces()
+	// fails with permission denied. Register a getter backed by Android ConnectivityManager
+	// (via SetAndroidInterfaces), falling back to tailscale.com/feature/androidbin.
+	netmon.RegisterInterfaceGetter(getInterfacesForNetmon)
 }
 
-// SetDNSServers updates upstream DNS servers from Android ConnectivityManager.
-// Pass comma-separated IP or IP:port values (e.g. "192.168.1.1,8.8.8.8").
-func SetDNSServers(csv string) {
-	parts := strings.Split(csv, ",")
-	var list []string
-	seen := make(map[string]bool)
-	for _, p := range parts {
-		p = strings.TrimSpace(p)
-		if p == "" {
+func appendLog(format string, args ...any) {
+	msg := fmt.Sprintf(format, args...)
+	line := time.Now().Format("15:04:05") + " " + msg
+	log.Print(msg)
+
+	logMu.Lock()
+	logLines = append(logLines, line)
+	if len(logLines) > maxLogLines {
+		logLines = logLines[len(logLines)-maxLogLines:]
+	}
+	logMu.Unlock()
+}
+
+// GetDebugLogs returns recent tsbridge/tsnet diagnostic lines.
+func GetDebugLogs() string {
+	logMu.Lock()
+	defer logMu.Unlock()
+	return strings.Join(logLines, "\n")
+}
+
+// ClearDebugLogs resets the in-memory log buffer.
+func ClearDebugLogs() {
+	logMu.Lock()
+	logLines = nil
+	logMu.Unlock()
+}
+
+func getInterfacesForNetmon() ([]netmon.Interface, error) {
+	ifaceMu.RLock()
+	cached := make([]netmon.Interface, len(androidIfaces))
+	copy(cached, androidIfaces)
+	ifaceMu.RUnlock()
+
+	if len(cached) > 0 {
+		return cached, nil
+	}
+
+	ifs, err := net.Interfaces()
+	if err == nil {
+		ret := make([]netmon.Interface, len(ifs))
+		for i := range ifs {
+			ret[i].Interface = &ifs[i]
+		}
+		return ret, nil
+	}
+
+	if fb, ok := netmon.HookInterfacesFallback.GetOk(); ok {
+		if ret, fbErr := fb(); fbErr == nil && len(ret) > 0 {
+			return ret, nil
+		}
+	}
+	return nil, err
+}
+
+// SetAndroidInterfaces receives active network interfaces from Android ConnectivityManager as JSON:
+// [{"name":"wlan0","mtu":1500,"cidrs":["192.168.1.50/24"]}]
+func SetAndroidInterfaces(jsonStr string) {
+	jsonStr = strings.TrimSpace(jsonStr)
+	if jsonStr == "" {
+		ifaceMu.Lock()
+		androidIfaces = nil
+		ifaceMu.Unlock()
+		return
+	}
+
+	var parsed []androidIfaceInput
+	if err := json.Unmarshal([]byte(jsonStr), &parsed); err != nil {
+		appendLog("[tsbridge] SetAndroidInterfaces parse error: %v", err)
+		return
+	}
+
+	var built []netmon.Interface
+	for idx, item := range parsed {
+		name := strings.TrimSpace(item.Name)
+		if name == "" {
+			name = fmt.Sprintf("android%d", idx)
+		}
+		mtu := item.MTU
+		if mtu <= 0 {
+			mtu = 1500
+		}
+		var addrs []net.Addr
+		for _, cidr := range item.CIDRs {
+			pfx, err := netip.ParsePrefix(strings.TrimSpace(cidr))
+			if err != nil {
+				continue
+			}
+			addr := pfx.Addr().Unmap()
+			bits := addr.BitLen()
+			mask := net.CIDRMask(pfx.Bits(), bits)
+			addrs = append(addrs, &net.IPNet{
+				IP:   addr.AsSlice(),
+				Mask: mask,
+			})
+		}
+		if len(addrs) == 0 {
 			continue
 		}
-		if _, _, err := net.SplitHostPort(p); err != nil {
-			p = net.JoinHostPort(p, "53")
-		}
-		if !seen[p] {
-			seen[p] = true
-			list = append(list, p)
-		}
+		built = append(built, netmon.Interface{
+			Interface: &net.Interface{
+				Index: idx + 1,
+				MTU:   mtu,
+				Name:  name,
+				Flags: net.FlagUp | net.FlagRunning,
+			},
+			AltAddrs: addrs,
+		})
 	}
-	for _, fb := range []string{"8.8.8.8:53", "1.1.1.1:53"} {
-		if !seen[fb] {
-			list = append(list, fb)
-		}
-	}
-	dnsMu.Lock()
-	dnsServers = list
-	dnsMu.Unlock()
+
+	ifaceMu.Lock()
+	androidIfaces = built
+	ifaceMu.Unlock()
+	appendLog("[tsbridge] synced %d Android network interface(s)", len(built))
 }
 
-func emit(state, detail, authURL, tsIP, proxyURL string) {
+// SetDNSServers logs the active Android DNS servers for diagnostics.
+// Go's Android cgo resolver already delegates directly to bionic/dnsproxyd.
+func SetDNSServers(csv string) {
+	if strings.TrimSpace(csv) != "" {
+		appendLog("[tsbridge] Android DNS servers: %s", csv)
+	}
+}
+
+func emitForGen(gen uint64, state, detail, authURL, tsIP, proxyURL string) {
+	if gen != 0 && activeGen.Load() != gen {
+		return
+	}
 	mu.Lock()
 	currentState = state
 	currentAuth = authURL
@@ -168,14 +264,21 @@ func Start(stateDir string, hostname string, authKey string, targetURL string, l
 	_ = os.Setenv("TMPDIR", filepath.Join(stateDir, "tmp"))
 	_ = os.MkdirAll(filepath.Join(stateDir, "tmp"), 0700)
 
+	gen := activeGen.Add(1)
 	ctx, cancel := context.WithCancel(context.Background())
+	sDone := make(chan struct{})
+
+	appendLog("[tsbridge] starting gen=%d host=%s target=%s", gen, hostname, targetURL)
 
 	s := &tsnet.Server{
 		Dir:      tsDir,
 		Hostname: hostname,
 		AuthKey:  strings.TrimSpace(authKey),
 		Logf: func(format string, args ...any) {
-			log.Printf("[tsnet] "+format, args...)
+			appendLog("[tsnet] "+format, args...)
+		},
+		UserLogf: func(format string, args ...any) {
+			appendLog("[tsnet-user] "+format, args...)
 		},
 	}
 
@@ -183,6 +286,7 @@ func Start(stateDir string, hostname string, authKey string, targetURL string, l
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		cancel()
+		close(sDone)
 		return fmt.Errorf("listen loopback: %w", err)
 	}
 	proxyURL := "http://" + ln.Addr().String()
@@ -249,6 +353,7 @@ func Start(stateDir string, hostname string, authKey string, targetURL string, l
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, proxyErr error) {
+			appendLog("[tsbridge] proxy error (%s %s): %v", r.Method, r.URL.Path, proxyErr)
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			w.WriteHeader(http.StatusBadGateway)
 			_ = json.NewEncoder(w).Encode(map[string]any{
@@ -284,6 +389,7 @@ func Start(stateDir string, hostname string, authKey string, targetURL string, l
 	srv = s
 	httpSrv = hSrv
 	cancelFn = cancel
+	startDoneCh = sDone
 	listenerCb = listener
 	currentProxy = proxyURL
 	currentIP = ""
@@ -291,48 +397,130 @@ func Start(stateDir string, hostname string, authKey string, targetURL string, l
 	targetRaw = targetURL
 	mu.Unlock()
 
-	emit("starting", "Starting embedded Tailscale engine...", "", "", proxyURL)
+	emitForGen(gen, "starting", "กำลังเปิดเอนจิน Tailscale ภายในแอป...", "", "", proxyURL)
 
 	go func() {
 		if err := hSrv.Serve(ln); err != nil && err != http.ErrServerClosed {
-			log.Printf("[tsbridge] proxy serve error: %v", err)
+			appendLog("[tsbridge] proxy serve error: %v", err)
 		}
 	}()
 
-	go runTailscaleLifecycle(ctx, s, proxyURL)
+	go runTailscaleLifecycle(ctx, gen, s, sDone, proxyURL)
 	return nil
 }
 
-func runTailscaleLifecycle(ctx context.Context, s *tsnet.Server, proxyURL string) {
+func runTailscaleLifecycle(ctx context.Context, gen uint64, s *tsnet.Server, sDone chan struct{}, proxyURL string) {
 	if err := s.Start(); err != nil {
-		emit("error", "Tailscale start failed: "+err.Error(), "", "", proxyURL)
+		close(sDone)
+		appendLog("[tsbridge] s.Start failed: %v", err)
+		emitForGen(gen, "error", "เปิด Tailscale ไม่สำเร็จ: "+err.Error(), "", "", proxyURL)
 		return
 	}
+	close(sDone)
+	appendLog("[tsbridge] tsnet started, acquiring LocalClient")
 
 	lc, err := s.LocalClient()
 	if err != nil {
-		emit("error", "LocalClient failed: "+err.Error(), "", "", proxyURL)
+		appendLog("[tsbridge] LocalClient failed: %v", err)
+		emitForGen(gen, "error", "LocalClient failed: "+err.Error(), "", "", proxyURL)
 		return
 	}
 
-	// Trigger Up in background so control plane connects cleanly
+	// Watch IPN bus for instant AuthURL / Running / Error notifications
+	busCh := make(chan ipn.Notify, 16)
 	go func() {
-		_, _ = s.Up(ctx)
+		watcher, err := lc.WatchIPNBus(ctx, ipn.NotifyInitialState)
+		if err != nil {
+			appendLog("[tsbridge] WatchIPNBus error: %v", err)
+			return
+		}
+		defer watcher.Close()
+		for {
+			n, err := watcher.Next()
+			if err != nil {
+				return
+			}
+			select {
+			case busCh <- n:
+			case <-ctx.Done():
+				return
+			}
+		}
 	}()
 
 	loginTriggered := false
 	lastState := ""
 	lastAuthURL := ""
+	needsLoginSince := time.Time{}
 
-	ticker := time.NewTicker(800 * time.Millisecond)
+	handleRunning := func() {
+		stCtx, stCancel := context.WithTimeout(ctx, 5*time.Second)
+		st, err := lc.Status(stCtx)
+		stCancel()
+		if err != nil || len(st.TailscaleIPs) == 0 {
+			return
+		}
+		ip := st.TailscaleIPs[0].String()
+		if ip != "" && lastState != "connected" {
+			lastState = "connected"
+			lastAuthURL = ""
+			appendLog("[tsbridge] connected! tailscaleIP=%s proxy=%s", ip, proxyURL)
+			emitForGen(gen, "connected", "ท่อ Tailscale เข้ารหัสพร้อมใช้งาน", "", ip, proxyURL)
+		}
+	}
+
+	ticker := time.NewTicker(1200 * time.Millisecond)
 	defer ticker.Stop()
 
 	for {
 		select {
 		case <-ctx.Done():
 			return
+
+		case n := <-busCh:
+			if n.ErrMessage != nil && strings.TrimSpace(*n.ErrMessage) != "" {
+				errMsg := strings.TrimSpace(*n.ErrMessage)
+				appendLog("[tsbridge] backend ErrMessage: %s", errMsg)
+				if lastState != "connected" {
+					emitForGen(gen, "connecting", "Tailscale: "+errMsg, lastAuthURL, "", proxyURL)
+				}
+			}
+			if n.BrowseToURL != nil && strings.TrimSpace(*n.BrowseToURL) != "" {
+				u := strings.TrimSpace(*n.BrowseToURL)
+				if lastState != "needs_login" || lastAuthURL != u {
+					lastState = "needs_login"
+					lastAuthURL = u
+					appendLog("[tsbridge] BrowseToURL ready: %s", u)
+					emitForGen(gen, "needs_login", "กดปุ่มด้านล่างเพื่อยืนยันบัญชี Tailscale (ทำครั้งเดียว)", u, "", proxyURL)
+				}
+			}
+			if n.State != nil {
+				switch *n.State {
+				case ipn.Running:
+					handleRunning()
+				case ipn.NeedsLogin:
+					if needsLoginSince.IsZero() {
+						needsLoginSince = time.Now()
+					}
+					if lastAuthURL == "" && lastState != "starting" {
+						lastState = "starting"
+						emitForGen(gen, "starting", "กำลังขอลิงก์ยืนยันบัญชี Tailscale...", "", "", proxyURL)
+					}
+				case ipn.NeedsMachineAuth:
+					if lastState != "connecting" {
+						lastState = "connecting"
+						emitForGen(gen, "connecting", "รอการอนุมัติอุปกรณ์นี้ใน Tailscale Admin Console...", "", "", proxyURL)
+					}
+				case ipn.Starting:
+					if lastState != "connecting" && lastState != "connected" {
+						lastState = "connecting"
+						emitForGen(gen, "connecting", "กำลังเชื่อมท่อ Tailscale Mesh...", "", "", proxyURL)
+					}
+				}
+			}
+
 		case <-ticker.C:
-			stCtx, stCancel := context.WithTimeout(ctx, 5*time.Second)
+			stCtx, stCancel := context.WithTimeout(ctx, 4*time.Second)
 			st, err := lc.Status(stCtx)
 			stCancel()
 			if err != nil {
@@ -341,38 +529,43 @@ func runTailscaleLifecycle(ctx context.Context, s *tsnet.Server, proxyURL string
 
 			switch st.BackendState {
 			case "NeedsLogin":
-				if st.AuthURL == "" && !loginTriggered {
+				if needsLoginSince.IsZero() {
+					needsLoginSince = time.Now()
+				}
+				if st.AuthURL == "" && !loginTriggered && time.Since(needsLoginSince) > 1500*time.Millisecond {
 					loginTriggered = true
+					appendLog("[tsbridge] triggering StartLoginInteractive")
 					go func() {
-						lCtx, lCancel := context.WithTimeout(ctx, 10*time.Second)
+						lCtx, lCancel := context.WithTimeout(ctx, 12*time.Second)
 						defer lCancel()
-						_ = lc.StartLoginInteractive(lCtx)
+						if err := lc.StartLoginInteractive(lCtx); err != nil {
+							appendLog("[tsbridge] StartLoginInteractive error: %v", err)
+						}
 					}()
 				}
 				if st.AuthURL != "" && (lastState != "needs_login" || lastAuthURL != st.AuthURL) {
 					lastState = "needs_login"
 					lastAuthURL = st.AuthURL
-					emit("needs_login", "Sign in to Tailscale to link this device", st.AuthURL, "", proxyURL)
+					appendLog("[tsbridge] Status AuthURL ready: %s", st.AuthURL)
+					emitForGen(gen, "needs_login", "กดปุ่มด้านล่างเพื่อยืนยันบัญชี Tailscale (ทำครั้งเดียว)", st.AuthURL, "", proxyURL)
 				} else if lastState == "" {
 					lastState = "starting"
-					emit("starting", "Requesting Tailscale login link...", "", "", proxyURL)
+					emitForGen(gen, "starting", "กำลังขอลิงก์ยืนยันบัญชี Tailscale...", "", "", proxyURL)
+				}
+
+			case "NeedsMachineAuth":
+				if lastState != "connecting" {
+					lastState = "connecting"
+					emitForGen(gen, "connecting", "รอการอนุมัติอุปกรณ์นี้ใน Tailscale Admin Console...", "", "", proxyURL)
 				}
 
 			case "Running":
-				ip := ""
-				if len(st.TailscaleIPs) > 0 {
-					ip = st.TailscaleIPs[0].String()
-				}
-				if ip != "" && lastState != "connected" {
-					lastState = "connected"
-					lastAuthURL = ""
-					emit("connected", "Encrypted Tailscale tunnel ready", "", ip, proxyURL)
-				}
+				handleRunning()
 
 			default:
 				if lastState != "connecting" && lastState != "connected" {
 					lastState = "connecting"
-					emit("connecting", "Connecting to Tailscale mesh ("+st.BackendState+")...", "", "", proxyURL)
+					emitForGen(gen, "connecting", "กำลังเชื่อมท่อ Tailscale ("+st.BackendState+")...", "", "", proxyURL)
 				}
 			}
 		}
@@ -385,18 +578,23 @@ func ResetState(stateDir string) error {
 	if stateDir == "" {
 		return nil
 	}
+	appendLog("[tsbridge] resetting tsnet state in %s", stateDir)
 	return os.RemoveAll(filepath.Join(stateDir, "tsnet"))
 }
 
-// Stop shuts down the local reverse proxy and embedded Tailscale server.
+// Stop shuts down the local reverse proxy and embedded Tailscale server safely.
 func Stop() {
+	activeGen.Add(1)
+
 	mu.Lock()
 	cancel := cancelFn
 	h := httpSrv
 	s := srv
+	sDone := startDoneCh
 	cancelFn = nil
 	httpSrv = nil
 	srv = nil
+	startDoneCh = nil
 	currentState = "stopped"
 	currentIP = ""
 	currentAuth = ""
@@ -411,6 +609,13 @@ func Stop() {
 		ctx, c := context.WithTimeout(context.Background(), 2*time.Second)
 		_ = h.Shutdown(ctx)
 		c()
+	}
+	if sDone != nil {
+		select {
+		case <-sDone:
+		case <-time.After(10 * time.Second):
+			appendLog("[tsbridge] warning: timed out waiting for s.Start() before Close()")
+		}
 	}
 	if s != nil {
 		_ = s.Close()

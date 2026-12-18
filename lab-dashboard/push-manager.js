@@ -399,6 +399,7 @@ function getConfig() {
     };
     configCache.minDurationSec = Math.max(0, Math.min(600, Number(configCache.minDurationSec) || 0));
     configCache.webPushEnabled = configCache.webPushEnabled !== false;
+    configCache.nativeAppEnabled = configCache.nativeAppEnabled !== false;
     configCache.telegramEnabled = configCache.telegramEnabled !== false;
     configCache.notifyOnError = configCache.notifyOnError !== false;
     configCache.includePreview = configCache.includePreview !== false;
@@ -409,6 +410,7 @@ async function updateConfig(patch = {}) {
     const cur = getConfig();
     const next = { ...cur };
     if (patch.webPushEnabled !== undefined) next.webPushEnabled = Boolean(patch.webPushEnabled);
+    if (patch.nativeAppEnabled !== undefined) next.nativeAppEnabled = Boolean(patch.nativeAppEnabled);
     if (patch.telegramEnabled !== undefined) next.telegramEnabled = Boolean(patch.telegramEnabled);
     if (patch.notifyOnError !== undefined) next.notifyOnError = Boolean(patch.notifyOnError);
     if (patch.includePreview !== undefined) next.includePreview = Boolean(patch.includePreview);

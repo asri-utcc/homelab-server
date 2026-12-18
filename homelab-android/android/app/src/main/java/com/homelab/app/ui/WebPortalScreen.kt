@@ -13,6 +13,7 @@ import android.view.ViewGroup
 import android.webkit.*
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -70,27 +71,31 @@ private class HomelabJsBridge(
     private val onTriggerSyncNow: () -> Unit,
     private val onOpenSettings: () -> Unit
 ) {
+    private fun runOnMain(block: () -> Unit) {
+        ContextCompat.getMainExecutor(context).execute(block)
+    }
+
     @JavascriptInterface
     fun isNotificationGranted(): Boolean = NotificationHelper.hasPostPermission(context)
 
     @JavascriptInterface
     fun requestNotificationPermission() {
-        onRequestNotificationPermission()
+        runOnMain { onRequestNotificationPermission() }
     }
 
     @JavascriptInterface
     fun requestHealthConnectPermissions() {
-        onRequestHealthConnect()
+        runOnMain { onRequestHealthConnect() }
     }
 
     @JavascriptInterface
     fun triggerSyncNow() {
-        onTriggerSyncNow()
+        runOnMain { onTriggerSyncNow() }
     }
 
     @JavascriptInterface
     fun openAppSettings() {
-        onOpenSettings()
+        runOnMain { onOpenSettings() }
     }
 
     @JavascriptInterface
@@ -213,18 +218,10 @@ fun WebPortalScreen(
                         addJavascriptInterface(
                             HomelabJsBridge(
                                 context = ctx.applicationContext,
-                                onRequestNotificationPermission = {
-                                    post { onRequestNotificationPermission() }
-                                },
-                                onRequestHealthConnect = {
-                                    post { onRequestHealthConnect() }
-                                },
-                                onTriggerSyncNow = {
-                                    post { onTriggerSyncNow() }
-                                },
-                                onOpenSettings = {
-                                    post { onOpenSettings() }
-                                }
+                                onRequestNotificationPermission = onRequestNotificationPermission,
+                                onRequestHealthConnect = onRequestHealthConnect,
+                                onTriggerSyncNow = onTriggerSyncNow,
+                                onOpenSettings = onOpenSettings
                             ),
                             "HomelabAndroid"
                         )

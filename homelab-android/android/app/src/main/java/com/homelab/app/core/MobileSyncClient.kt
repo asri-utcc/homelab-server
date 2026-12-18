@@ -22,10 +22,27 @@ object MobileSyncClient {
     private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
 
     private val client = OkHttpClient.Builder()
+        .followRedirects(false)
+        .followSslRedirects(false)
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
         .writeTimeout(25, TimeUnit.SECONDS)
         .build()
+
+    private data class HttpResult(
+        val code: Int,
+        val contentType: String,
+        val body: String
+    ) {
+        fun isValidJsonSuccess(): Boolean =
+            code in 200..299 && contentType.contains("application/json", ignoreCase = true)
+
+        fun needsReauth(): Boolean =
+            code == 401 ||
+                code == 403 ||
+                code in 300..399 ||
+                (code in 200..299 && !contentType.contains("application/json", ignoreCase = true))
+    }
 
     private suspend fun postJsonAuthorized(
         baseUrl: String,
@@ -37,7 +54,7 @@ object MobileSyncClient {
         val fullUrl = "$cleanBase$path"
         val cm = CookieManager.getInstance()
 
-        fun executeOnce(): Pair<Int, String> {
+        fun executeOnce(): HttpResult {
             val cookie = cm.getCookie(cleanBase).orEmpty()
             val req = Request.Builder()
                 .url(fullUrl)
@@ -46,24 +63,26 @@ object MobileSyncClient {
                 .apply { if (cookie.isNotBlank()) header("Cookie", cookie) }
                 .build()
             client.newCall(req).execute().use { resp ->
-                return resp.code to (resp.body?.string().orEmpty())
+                return HttpResult(
+                    code = resp.code,
+                    contentType = resp.header("Content-Type").orEmpty(),
+                    body = resp.body?.string().orEmpty()
+                )
             }
         }
 
         try {
-            var (code, text) = executeOnce()
-            if (code == 401 || code == 403 || code == 302) {
+            var res = executeOnce()
+            if (res.needsReauth()) {
                 val auth = AutoAuthClient.ensureSession(cleanBase, vault.dashboardPassword)
                 if (auth.authenticated) {
-                    val retry = executeOnce()
-                    code = retry.first
-                    text = retry.second
+                    res = executeOnce()
                 }
             }
-            if (code in 200..299) {
-                true to text
+            if (res.isValidJsonSuccess()) {
+                true to res.body
             } else {
-                false to "HTTP $code"
+                false to "HTTP ${res.code} (${res.contentType.ifBlank { "no-json" }})"
             }
         } catch (t: Throwable) {
             false to (t.message ?: "network error")

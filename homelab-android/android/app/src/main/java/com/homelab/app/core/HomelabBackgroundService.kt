@@ -26,6 +26,7 @@ import okhttp3.Request
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
+import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 data class BgServiceUiState(
@@ -42,6 +43,8 @@ class HomelabBackgroundService : Service() {
     private var syncJob: Job? = null
 
     private val sseClient = OkHttpClient.Builder()
+        .followRedirects(false)
+        .followSslRedirects(false)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.SECONDS) // Infinite read timeout for SSE stream
         .retryOnConnectionFailure(true)
@@ -129,7 +132,8 @@ class HomelabBackgroundService : Service() {
                 }
 
                 val sinceId = app.vault.lastNotifEventId
-                val streamUrl = "$baseUrl/api/mobile/notifications/stream?since=$sinceId&device=${app.vault.deviceHostname}"
+                val encodedDevice = URLEncoder.encode(app.vault.deviceHostname, "UTF-8")
+                val streamUrl = "$baseUrl/api/mobile/notifications/stream?since=$sinceId&device=$encodedDevice"
 
                 try {
                     val req = Request.Builder()
@@ -143,7 +147,12 @@ class HomelabBackgroundService : Service() {
                         .build()
 
                     sseClient.newCall(req).execute().use { resp ->
-                        if (resp.code == 401 || resp.code == 403 || resp.code == 302) {
+                        val contentType = resp.header("Content-Type").orEmpty()
+                        val isAuthRedirectOrDenied = resp.code == 401 ||
+                            resp.code == 403 ||
+                            resp.code in 300..399 ||
+                            (resp.isSuccessful && !contentType.contains("text/event-stream", ignoreCase = true))
+                        if (isAuthRedirectOrDenied) {
                             _status.value = _status.value.copy(sseConnected = false)
                             AutoAuthClient.ensureSession(baseUrl, app.vault.dashboardPassword)
                             delay(3000L)

@@ -206,13 +206,19 @@ _ENG_LETTER_THAI = {
     "X": "เอ็กซ์", "Y": "วาย", "Z": "แซด",
 }
 
-# Tech & unit normalizations for smooth Thai spoken output
-_SPOKEN_REPLACEMENTS = [
+# Markdown/URL pre-stripping applied BEFORE Thai abbreviation & number expansion
+_MARKDOWN_PRE_STRIP = [
     (r"```[\s\S]*?```", " ดูโค้ดบนหน้าจอได้เลยขอรับ "),
     (r"\[([^\]]+)\]\((?:https?|file)://[^)]+\)", r"\1"),
+    (r"\(\s*(?:https?|file)://[^\s)]+\s*\)", " "),
+    (r"<\s*(?:https?|file)://[^\s>]+\s*>", " "),
     (r"https?://\S+", " "),
     (r"file://\S+", " "),
     (r"#L\d+(?:-L?\d+)?\b", " "),
+]
+
+# Tech & unit normalizations for smooth Thai spoken output
+_SPOKEN_REPLACEMENTS = [
     (r"(\d+(?:\.\d+)?)\s*%", r"\1 เปอร์เซ็นต์"),
     (r"(\d+(?:\.\d+)?)\s*°\s*C\b", r"\1 องศาเซลเซียส"),
     (r"(\d+(?:\.\d+)?)\s*°\s*F\b", r"\1 องศาฟาเรนไฮต์"),
@@ -643,7 +649,7 @@ def _expand_thai_abbreviations(text: str) -> str:
 
     t = re.sub(r"\bv(\d+)\.(\d+)(?:\.(\d+))?\b", lambda m: "เวอร์ชัน " + " จุด ".join(g for g in m.groups() if g is not None), t, flags=re.IGNORECASE)
     t = re.sub(r"(?<!\d)(\d+)\.(\d+)\.(\d+)(?!\d)", r"\1 จุด \2 จุด \3", t)
-    t = re.sub(r"(?<![A-Za-z0-9ก-๙])-\s*(\d[\d,]*(?:\.\d+)?)", r"ลบ\1", t)
+    t = re.sub(r"(?<![A-Za-z0-9ก-๙])-(\d[\d,]*(?:\.\d+)?)", r"ลบ\1", t)
     t = re.sub(r"(?<!\d)(\d+(?:\.\d+)?)\s*[-–—]\s*(\d+(?:\.\d+)?)(?!\d)", r"\1 ถึง \2", t)
     t = re.sub(r"(?<!\d)(\d+)\s*/\s*(\d+)(?!\d)", r"\1 ทับ \2", t)
     return t
@@ -675,16 +681,9 @@ def _spell_acronym_thai(m: re.Match) -> str:
 
 def prepare_spoken_text(raw_text: str, thai_only_phonetic: bool = False) -> str:
     """Normalize markdown/tech terms & soften phrasing into clear, accurate spoken Thai."""
-    t = _expand_thai_abbreviations(str(raw_text or ""))
-    for pattern, repl in _SPOKEN_REPLACEMENTS:
-        flags = re.IGNORECASE if pattern.startswith(r"\b") or "°" in pattern or "%" in pattern else 0
-        t = re.sub(pattern, repl, t, flags=flags)
-
-    for pattern, repl in _CONVERSATIONAL_SOFTENERS:
+    t = str(raw_text or "")
+    for pattern, repl in _MARKDOWN_PRE_STRIP:
         t = re.sub(pattern, repl, t)
-
-    t = re.sub(r"(ครับ|ขอรับ)(?:\s+\1)+", r"\1", t)
-    t = re.sub(r"([ก-๙])\s+ๆ", r"\1ๆ", t)
 
     lines = t.splitlines()
     out_lines: list[str] = []
@@ -704,6 +703,17 @@ def prepare_spoken_text(raw_text: str, thai_only_phonetic: bool = False) -> str:
             bullet_idx = 0
             out_lines.append(line)
     t = "\n".join(out_lines)
+
+    t = _expand_thai_abbreviations(t)
+    for pattern, repl in _SPOKEN_REPLACEMENTS:
+        flags = re.IGNORECASE if pattern.startswith(r"\b") or "°" in pattern or "%" in pattern else 0
+        t = re.sub(pattern, repl, t, flags=flags)
+
+    for pattern, repl in _CONVERSATIONAL_SOFTENERS:
+        t = re.sub(pattern, repl, t)
+
+    t = re.sub(r"(ครับ|ขอรับ)(?:\s+\1)+", r"\1", t)
+    t = re.sub(r"([ก-๙])\s+ๆ", r"\1ๆ", t)
 
     t = re.sub(r"[*_~`#>|]", " ", t)
     t = re.sub(r"(?<!\d):|:(?!\d)", ", ", t)

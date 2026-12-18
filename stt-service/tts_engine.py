@@ -283,44 +283,90 @@ _BRIEF_CACHE: OrderedDict[str, str] = OrderedDict()
 _BRIEF_CACHE_MAX = 64
 
 
-async def summarize_for_speech(context_text: str, fallback_text: str = "") -> str:
-    """Distill a long AI response into 2-4 natural spoken Thai sentences covering only key points."""
+_BRIEF_PROFILES: dict[str, dict] = {
+    "short": {
+        "min_source_len": 260,
+        "max_output_tokens": 240,
+        "temperature": 0.3,
+        "timeout": 5.5,
+        "guide": (
+            "สรุปแบบกระชับฉับไว (Short) ให้จบใน 3 ถึง 4 ประโยค (ความยาวรวม 240–400 ตัวอักษร):\n"
+            "- เปิดด้วยคำตอบหลักหรือผลลัพธ์สำคัญที่สุดทันที\n"
+            "- เสริมเหตุผลหรือสิ่งที่ต้องทำต่ออีกแค่ 1–2 ประโยคสั้นๆ ให้เข้าใจชัดเจน"
+        ),
+    },
+    "medium": {
+        "min_source_len": 380,
+        "max_output_tokens": 420,
+        "temperature": 0.42,
+        "timeout": 6.5,
+        "guide": (
+            "สรุปแบบปานกลาง ฟังเพลิน เข้าใจง่าย (Medium) ความยาว 5 ถึง 7 ประโยค (ประมาณ 500–850 ตัวอักษร):\n"
+            "- เล่าเหมือนผู้ช่วยคนสนิทเล่าให้เจ้าของระบบฟังตรงๆ (ห้ามพูดว่า 'สวัสดีครับท่านผู้ฟัง' หรือ 'ทีมงานของเรา')\n"
+            "- เปิดด้วยภาพรวมหรือคำตอบหลักให้ชัด แล้วอธิบายสาเหตุ จุดสำคัญ และสิ่งที่ทำไปแล้วให้เชื่อมโยงกันไม่ตัดห้วน\n"
+            "- ปิดท้ายด้วยผลลัพธ์และคำแนะนำที่นำไปใช้ต่อได้ทันที"
+        ),
+    },
+    "long": {
+        "min_source_len": 520,
+        "max_output_tokens": 680,
+        "temperature": 0.52,
+        "timeout": 8.0,
+        "guide": (
+            "เล่าสรุปแบบละเอียด สนุก มีชีวิตชีวา เข้าใจทะลุปรุโปร่ง (Long Storytelling) ความยาว 8 ถึง 11 ประโยค (ประมาณ 900–1,400 ตัวอักษร):\n"
+            "- เล่าเหมือนผู้ช่วยคู่ใจที่อธิบายเก่ง น้ำเสียงเป็นกันเอง สนุก น่าติดตาม (ห้ามพูดว่า 'สวัสดีท่านผู้ฟัง' หรือ 'ทีมงานของเรา')\n"
+            "- เปิดเรื่องให้น่าสนใจว่าประเด็นหลักคืออะไรและสำคัญยังไง\n"
+            "- เล่าไล่เรียงสาเหตุ เบื้องหลัง ประเด็นสำคัญแต่ละจุด และผลกระทบทีละขั้นพร้อมคำเชื่อมลื่นไหล เปรียบเทียบให้เห็นภาพง่าย ไม่ต้องยัดศัพท์โค้ดดิบ\n"
+            "- ปิดท้ายด้วยสรุปผลลัพธ์และคำแนะนำหรือข้อควรระวังให้ครบถ้วนโดยผู้ฟังไม่ต้องอ่านข้อความบนจอ"
+        ),
+    },
+}
+
+
+async def summarize_for_speech(context_text: str, fallback_text: str = "", mode: str = "medium") -> str:
+    """Distill a long AI response into engaging spoken Thai at the requested detail level."""
+    tier = "medium" if mode == "smart" else str(mode or "medium").strip().lower()
+    if tier not in _BRIEF_PROFILES:
+        tier = "medium"
+    profile = _BRIEF_PROFILES[tier]
+
     src = re.sub(r"\s+", " ", str(context_text or "")).strip()
     fb = str(fallback_text or src).strip()
-    if len(src) <= 260:
+    if len(src) <= profile["min_source_len"]:
         return fb
 
     api_key = get_gemini_api_key()
     if not api_key:
         return fb
 
-    cache_key = hashlib.sha256(src.encode("utf-8", errors="replace")).hexdigest()[:16]
+    cache_key = hashlib.sha256(f"{tier}:{src}".encode("utf-8", errors="replace")).hexdigest()[:16]
     if cache_key in _BRIEF_CACHE:
         _BRIEF_CACHE.move_to_end(cache_key)
         return _BRIEF_CACHE[cache_key]
 
     prompt = (
-        "คุณคือผู้ช่วยอ่านสรุปคำตอบให้ผู้ใช้ฟังทางเสียง\n"
-        "จงสรุปเฉพาะ 'จุดสำคัญ ผลลัพธ์หลัก สาเหตุ หรือสิ่งที่ต้องทำต่อ' จากข้อความด้านล่าง:\n"
-        "- พูดเป็นภาษาไทยธรรมชาติ น้ำเสียงอบอุ่น กระชับ 2 ถึง 4 ประโยค (ประมาณ 120–380 ตัวอักษร)\n"
-        "- เริ่มเข้าประเด็นสำคัญทันที ไม่ต้องเกริ่นนำซ้ำซาก เช่น ไม่ต้องพูดว่า 'จากการตรวจสอบไฟล์' หรือ 'ต่อไปนี้คือสรุป'\n"
-        "- ห้ามอ่านชื่อไฟล์ พาธไฟล์ URL ชื่อฟังก์ชัน โค้ด ตาราง หมายเลขบรรทัด หรือป้ายสถานะระบบ\n"
-        "- แปลงศัพท์เทคนิคหรือผลลัพธ์ให้ฟังเข้าใจง่ายเหมือนคนเล่าให้ฟัง\n"
-        "- ห้ามใส่หัวข้อย่อย ดอกจัน เครื่องหมาย Markdown หรืออีโมจิ\n\n"
-        f"ข้อความต้นฉบับ:\n{src[:5500]}"
+        "คุณคือผู้ช่วยอัจฉริยะที่เล่าสรุปคำตอบให้ผู้ใช้ฟังทางเสียงอย่างเป็นธรรมชาติ\n"
+        f"{profile['guide']}\n\n"
+        "กติกาสำคัญ:\n"
+        "- พูดเป็นภาษาไทยธรรมชาติ น้ำเสียงอบอุ่น เป็นกันเอง ชวนฟัง ใช้คำเชื่อมประโยคให้ลื่นไหล\n"
+        "- ห้ามอ่านชื่อไฟล์ พาธไฟล์ URL ชื่อฟังก์ชัน โค้ด ตาราง หมายเลขบรรทัด หรือป้ายสถานะระบบ (เช่น Auto, Acc2, ตรวจแล้วผ่าน)\n"
+        "- แปลงศัพท์เทคนิคหรือตัวเลขผลลัพธ์ให้เป็นภาษาพูดที่ฟังแล้วเข้าใจทันที โดยไม่ต้องใส่เครื่องหมายคำพูดครอบศัพท์\n"
+        "- ห้ามใส่หัวข้อย่อย ดอกจัน เครื่องหมาย Markdown อัญประกาศ หรืออีโมจิ\n"
+        "- ควบคุมความยาวให้พอดีตามระดับที่กำหนด และต้องเขียนให้จบประโยคบริบูรณ์ ห้ามตัดจบกลางคัน\n\n"
+        f"ข้อความต้นฉบับ:\n{src[:7500]}"
     )
 
     url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key={api_key}"
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {
-            "temperature": 0.2,
-            "maxOutputTokens": 240,
+            "temperature": profile["temperature"],
+            "maxOutputTokens": profile["max_output_tokens"],
         },
     }
 
     try:
-        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=4.5)) as session:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=profile["timeout"])) as session:
             async with session.post(url, json=payload) as resp:
                 if resp.status != 200:
                     return fb
@@ -328,7 +374,7 @@ async def summarize_for_speech(context_text: str, fallback_text: str = "") -> st
         parts = data.get("candidates", [{}])[0].get("content", {}).get("parts", [])
         brief = " ".join(str(p.get("text") or "").strip() for p in parts if p.get("text")).strip()
         brief = _EMOJI_RE.sub("", brief)
-        brief = re.sub(r"[*_~`#>|•]", " ", brief)
+        brief = re.sub(r'[*_~`#>|•"]', " ", brief)
         brief = re.sub(r"\s+", " ", brief).strip()
         if len(brief) < 15:
             return fb
@@ -490,7 +536,7 @@ def segment_with_prosody(text: str, style: str = "natural", thai_only_phonetic: 
     if buf:
         merged.append(buf)
 
-    while len(merged) > 12:
+    while len(merged) > 16:
         merged[-2] = f"{merged[-2]} {merged[-1]}".strip()
         merged.pop()
 
@@ -642,7 +688,7 @@ def _master_and_concat_mp3(part_files: list[tuple[str, int]]) -> bytes:
             out_path,
         ])
 
-        proc = subprocess.run(cmd, capture_output=True, timeout=25)
+        proc = subprocess.run(cmd, capture_output=True, timeout=35)
         if proc.returncode != 0:
             raise RuntimeError(proc.stderr.decode("utf-8", errors="replace").strip() or "ffmpeg mastering failed")
 
@@ -816,10 +862,11 @@ async def synthesize_expressive_mp3(
     chosen = (voice or "").strip() or get_default_voice()
     spoken_input = (text or "").strip()
 
-    if mode == "smart":
+    norm_mode = "medium" if mode == "smart" else str(mode or "full").strip().lower()
+    if norm_mode in _BRIEF_PROFILES:
         brief_source = (context_text or spoken_input).strip()
-        if len(brief_source) > 260:
-            spoken_input = await summarize_for_speech(brief_source, fallback_text=spoken_input)
+        if len(brief_source) > _BRIEF_PROFILES[norm_mode]["min_source_len"]:
+            spoken_input = await summarize_for_speech(brief_source, fallback_text=spoken_input, mode=norm_mode)
 
     if chosen.startswith("gemini:"):
         g_voice = chosen.split(":", 1)[1] or "Aoede"

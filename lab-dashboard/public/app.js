@@ -3431,7 +3431,8 @@ function loadSettingsView() {
         selModel.value = localStorage.getItem('core_default_model') || 'auto';
         selStt.value = localStorage.getItem('stt_engine') || 'whisper';
         if (selVoiceStyle) selVoiceStyle.value = localStorage.getItem('core_tts_style') || 'natural';
-        if (selTtsMode) selTtsMode.value = localStorage.getItem('core_tts_mode') === 'full' ? 'full' : 'smart';
+        const normalizeTtsModeVal = (v) => (['long', 'medium', 'short', 'full'].includes(v) ? v : 'medium');
+        if (selTtsMode) selTtsMode.value = normalizeTtsModeVal(localStorage.getItem('core_tts_mode'));
         chkAutoTts.checked = localStorage.getItem('core_auto_tts') === '1';
         chkSoundFx.checked = localStorage.getItem('gemini_sound_enabled') !== '0';
         chkHud.checked = localStorage.getItem('core_hud_hidden') !== '1';
@@ -3461,8 +3462,15 @@ function loadSettingsView() {
             notify('✅ บันทึกสไตล์น้ำเสียงแล้ว');
         });
         selTtsMode?.addEventListener('change', () => {
-            localStorage.setItem('core_tts_mode', selTtsMode.value === 'full' ? 'full' : 'smart');
-            notify(selTtsMode.value === 'full' ? '📖 เปลี่ยนเป็นโหมดอ่านเนื้อหาทั้งหมด' : '🎯 เปลี่ยนเป็นโหมดอ่านเฉพาะจุดสำคัญ');
+            const m = ['long', 'medium', 'short', 'full'].includes(selTtsMode.value) ? selTtsMode.value : 'medium';
+            localStorage.setItem('core_tts_mode', m);
+            const labels = {
+                long: '🎙️ เปลี่ยนเป็นสรุปยาว (เล่าละเอียด สนุก เข้าใจครบ)',
+                medium: '🎯 เปลี่ยนเป็นสรุปปานกลาง (ครบจุดสำคัญ)',
+                short: '⚡ เปลี่ยนเป็นสรุปสั้น (กระชับ ฉับไว)',
+                full: '📖 เปลี่ยนเป็นโหมดอ่านเนื้อหาทั้งหมด'
+            };
+            notify(labels[m] || labels.medium);
         });
         chkAutoTts.addEventListener('change', () => {
             localStorage.setItem('core_auto_tts', chkAutoTts.checked ? '1' : '0');

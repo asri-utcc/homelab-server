@@ -473,8 +473,10 @@
       <div class="field">
         <label for="set-tts-mode">โหมดการอ่านคำตอบ (Reading Mode)</label>
         <select id="set-tts-mode">
-          <option value="smart">🎯 อ่านเฉพาะจุดสำคัญ (สรุปสั้นๆ ตัดโค้ดและป้ายระบบ — แนะนำ)</option>
-          <option value="full">📖 อ่านเนื้อหาทั้งหมด (กรองโค้ด ตาราง และป้ายระบบออก)</option>
+          <option value="long">🎙️ สรุปยาว — เล่าละเอียด สนุก ฟังเพลิน เข้าใจครบทุกประเด็น</option>
+          <option value="medium">🎯 สรุปปานกลาง — กระชับครบจุดสำคัญ เหตุผล และผลลัพธ์ (แนะนำ)</option>
+          <option value="short">⚡ สรุปสั้น — สั้นมาก รู้คำตอบหลักในไม่กี่วินาที</option>
+          <option value="full">📖 อ่านเต็ม — อ่านเนื้อหาทั้งหมด (กรองโค้ด ตาราง และป้ายระบบ)</option>
         </select>
       </div>
       <div class="toggle-row">
@@ -924,7 +926,8 @@
   selModel.value = localStorage.getItem('core_default_model') || 'auto';
   selStt.value = localStorage.getItem('stt_engine') || 'whisper';
   if (selVoiceStyle) selVoiceStyle.value = localStorage.getItem('core_tts_style') || 'natural';
-  if (selTtsMode) selTtsMode.value = localStorage.getItem('core_tts_mode') === 'full' ? 'full' : 'smart';
+  const normalizeTtsModeVal = (v) => (['long', 'medium', 'short', 'full'].includes(v) ? v : 'medium');
+  if (selTtsMode) selTtsMode.value = normalizeTtsModeVal(localStorage.getItem('core_tts_mode'));
   chkAutoTts.checked = localStorage.getItem('core_auto_tts') === '1';
   chkSoundFx.checked = localStorage.getItem('gemini_sound_enabled') !== '0';
   chkHud.checked = localStorage.getItem('core_hud_hidden') !== '1';
@@ -977,7 +980,17 @@
   }).catch(() => {});
   selVoice.addEventListener('change', () => { localStorage.setItem('core_tts_voice', selVoice.value); showToast('✅ บันทึกเสียงพูด AI แล้ว'); });
   selVoiceStyle?.addEventListener('change', () => { localStorage.setItem('core_tts_style', selVoiceStyle.value); showToast('✅ บันทึกสไตล์น้ำเสียงแล้ว'); });
-  selTtsMode?.addEventListener('change', () => { localStorage.setItem('core_tts_mode', selTtsMode.value === 'full' ? 'full' : 'smart'); showToast(selTtsMode.value === 'full' ? '📖 เปลี่ยนเป็นโหมดอ่านเนื้อหาทั้งหมด' : '🎯 เปลี่ยนเป็นโหมดอ่านเฉพาะจุดสำคัญ'); });
+  selTtsMode?.addEventListener('change', () => {
+    const m = normalizeTtsModeVal(selTtsMode.value);
+    localStorage.setItem('core_tts_mode', m);
+    const labels = {
+      long: '🎙️ เปลี่ยนเป็นสรุปยาว (เล่าละเอียด สนุก เข้าใจครบ)',
+      medium: '🎯 เปลี่ยนเป็นสรุปปานกลาง (ครบจุดสำคัญ)',
+      short: '⚡ เปลี่ยนเป็นสรุปสั้น (กระชับ ฉับไว)',
+      full: '📖 เปลี่ยนเป็นโหมดอ่านเนื้อหาทั้งหมด'
+    };
+    showToast(labels[m] || labels.medium);
+  });
 
   let testAudio = null;
   document.getElementById('btn-test-voice').addEventListener('click', async () => {

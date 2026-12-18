@@ -1315,10 +1315,20 @@ body::before {
   color: var(--cyan);
   box-shadow: 0 0 10px rgba(0, 229, 255, 0.3);
 }
-#btn-tts-mode.is-active {
+#sel-tts-mode {
   background: rgba(16, 185, 129, 0.14);
   border-color: rgba(52, 211, 153, 0.45);
   color: #6ee7b7;
+  cursor: pointer;
+}
+#sel-tts-mode.is-full {
+  background: rgba(148, 163, 184, 0.12);
+  border-color: rgba(148, 163, 184, 0.35);
+  color: var(--ink-2);
+}
+#sel-tts-mode option {
+  background: #0b141e;
+  color: #e2e8f0;
 }
 
 .msg__body { font-size: 14px; line-height: 1.65; word-break: break-word; white-space: pre-wrap; }
@@ -4481,7 +4491,12 @@ body::before {
           <div class="core-strip-left">
             <button type="button" id="btn-sound" class="btn" style="display:none;">🔊 เสียง</button>
             <button type="button" id="btn-tts-auto" class="btn" title="อ่านคำตอบ AI ออกเสียงอัตโนมัติ (ตั้งค่าเสียงได้ที่หน้า ⚙️ ตั้งค่า)">🗣️ อ่านอัตโนมัติ</button>
-            <button type="button" id="btn-tts-mode" class="btn" title="สลับโหมดการอ่านออกเสียง: อ่านเฉพาะจุดสำคัญ หรือ อ่านเนื้อหาเต็ม (กรองโค้ดและป้ายระบบ)">🎯 จุดสำคัญ</button>
+            <select id="sel-tts-mode" class="btn" title="เลือกระดับการสรุปเสียงอ่าน (สรุปยาว / สรุปปานกลาง / สรุปสั้น / อ่านเต็ม)">
+              <option value="long">🎙️ สรุปยาว</option>
+              <option value="medium">🎯 สรุปปานกลาง</option>
+              <option value="short">⚡ สรุปสั้น</option>
+              <option value="full">📖 อ่านเต็ม</option>
+            </select>
             <select id="sel-tts-voice" class="btn" style="display:none;">
               <option value="th-TH-PremwadeeNeural">👩 เปรมวดี (ไทย - หญิง ธรรมชาติ)</option>
             </select>
@@ -4781,6 +4796,17 @@ body::before {
       </select>
     </div>
 
+    <!-- Section: TTS Reading Mode -->
+    <div class="settings-section">
+      <div class="settings-label">🎧 ระดับการสรุปเสียงอ่าน (Reading Mode)</div>
+      <select id="modal-sel-tts-mode" class="field-input" style="cursor:pointer; margin-bottom:0;">
+        <option value="long">🎙️ สรุปยาว — เล่าละเอียด สนุก ฟังเพลิน เข้าใจครบทุกประเด็น</option>
+        <option value="medium">🎯 สรุปปานกลาง — กระชับครบจุดสำคัญ เหตุผล และผลลัพธ์ (แนะนำ)</option>
+        <option value="short">⚡ สรุปสั้น — สั้นมาก รู้คำตอบหลักในไม่กี่วินาที</option>
+        <option value="full">📖 อ่านเต็ม — อ่านเนื้อหาทั้งหมด (กรองโค้ด ตาราง และป้ายระบบ)</option>
+      </select>
+    </div>
+
     <!-- Section: Additional Tools -->
     <div class="settings-section">
       <div class="settings-label">🛠️ ตัวเลือก &amp; เครื่องมือเพิ่มเติม</div>
@@ -4788,13 +4814,12 @@ body::before {
         <button type="button" id="modal-btn-pin-chat" class="btn settings-tool-btn">☆ ปักหมุดแชทนี้</button>
         <button type="button" id="modal-btn-rename-chat" class="btn settings-tool-btn">✏️ เปลี่ยนชื่อหัวข้อ</button>
         <button type="button" id="modal-btn-tts-auto" class="btn settings-tool-btn">🗣️ อ่านอัตโนมัติ: ปิด</button>
-        <button type="button" id="modal-btn-tts-mode" class="btn settings-tool-btn">🎯 อ่าน: จุดสำคัญ</button>
         <button type="button" id="modal-btn-sound" class="btn settings-tool-btn">🔊 เสียงเอฟเฟกต์ (Sound FX)</button>
         <button type="button" id="modal-btn-memory" class="btn settings-tool-btn">🧠 ความจำระยะยาว (Memory)</button>
         <button type="button" class="btn settings-tool-btn" data-mra-open title="สถานะโมเดล, อนุมัติโมเดลใหม่, Pareto และวิจัยภายนอก">🧭 จัดการโมเดล AI</button>
         <button type="button" id="modal-btn-config" class="btn btn--primary settings-tool-btn">🔑 บัญชี Google / Key</button>
         <button type="button" id="modal-btn-toggle-hud" class="btn settings-tool-btn">👁️ ลูกแก้ว 3D Visualizer</button>
-        <a href="/quota" class="btn settings-tool-btn" style="text-decoration:none;">📊 หน้าโควตา AI</a>
+        <a href="/quota" class="btn settings-tool-btn" style="text-decoration:none; grid-column: span 2;">📊 หน้าโควตา AI</a>
         <a href="/#settings" class="btn settings-tool-btn" onclick="if(window.parent!==window){window.parent.postMessage({type:'open-settings'},'*');return false;}" style="text-decoration:none; grid-column: span 2;">⚙️ ตั้งค่าระบบ Dashboard ทั้งหมด</a>
         <button type="button" id="modal-btn-clear" class="btn btn--danger settings-tool-btn" style="grid-column: span 2;">🧹 ล้างประวัติการคุย (Clear History)</button>
       </div>
@@ -10360,12 +10385,18 @@ body::before {
     }
   }
 
-  // ── Speaker / Text-to-Speech (Smart Key-Points + Expressive Neural TTS) ─
+  // ── Speaker / Text-to-Speech (Multi-Level Smart Brief + Expressive Neural TTS) ─
+  function normalizeTtsMode(raw) {
+    const v = String(raw || '').trim().toLowerCase();
+    if (v === 'long' || v === 'medium' || v === 'short' || v === 'full') return v;
+    return 'medium';
+  }
   const btnTtsAuto = document.getElementById('btn-tts-auto');
-  const btnTtsMode = document.getElementById('btn-tts-mode');
+  const selTtsMode = document.getElementById('sel-tts-mode');
+  const modalSelTtsMode = document.getElementById('modal-sel-tts-mode');
   const selTtsVoice = document.getElementById('sel-tts-voice');
   let autoTtsEnabled = localStorage.getItem('core_auto_tts') === '1';
-  let ttsReadMode = localStorage.getItem('core_tts_mode') === 'full' ? 'full' : 'smart';
+  let ttsReadMode = normalizeTtsMode(localStorage.getItem('core_tts_mode'));
   let selectedTtsVoice = localStorage.getItem('core_tts_voice') || 'vachana:th_f_1';
   let selectedTtsStyle = localStorage.getItem('core_tts_style') || 'natural';
   let neuralTtsAvailable = true;
@@ -10375,27 +10406,22 @@ body::before {
   let ttsQueueToken = 0;
 
   function syncAutoTtsBtn() {
-    const isSmart = ttsReadMode !== 'full';
+    ttsReadMode = normalizeTtsMode(ttsReadMode);
     if (btnTtsAuto) {
       btnTtsAuto.classList.toggle('is-active', autoTtsEnabled);
       btnTtsAuto.textContent = autoTtsEnabled ? '🗣️ อ่านอัตโนมัติ: เปิด' : '🗣️ อ่านอัตโนมัติ';
     }
-    if (btnTtsMode) {
-      btnTtsMode.classList.toggle('is-active', isSmart);
-      btnTtsMode.textContent = isSmart ? '🎯 จุดสำคัญ' : '📖 อ่านเต็ม';
-      btnTtsMode.title = isSmart
-        ? 'โหมดอ่านปัจจุบัน: สรุปเฉพาะจุดสำคัญ (คลิกเพื่อสลับเป็นอ่านเนื้อหาเต็ม)'
-        : 'โหมดอ่านปัจจุบัน: อ่านเนื้อหาเต็มแบบกรองโค้ดและป้ายระบบ (คลิกเพื่อสลับเป็นเฉพาะจุดสำคัญ)';
+    if (selTtsMode) {
+      selTtsMode.value = ttsReadMode;
+      selTtsMode.classList.toggle('is-full', ttsReadMode === 'full');
+    }
+    if (modalSelTtsMode) {
+      modalSelTtsMode.value = ttsReadMode;
     }
     const modalBtnTts = document.getElementById('modal-btn-tts-auto');
     if (modalBtnTts) {
       modalBtnTts.classList.toggle('btn--primary', autoTtsEnabled);
       modalBtnTts.textContent = autoTtsEnabled ? '🗣️ อ่านอัตโนมัติ: เปิด' : '🗣️ อ่านอัตโนมัติ: ปิด';
-    }
-    const modalBtnMode = document.getElementById('modal-btn-tts-mode');
-    if (modalBtnMode) {
-      modalBtnMode.classList.toggle('btn--primary', isSmart);
-      modalBtnMode.textContent = isSmart ? '🎯 อ่าน: จุดสำคัญ' : '📖 อ่าน: เนื้อหาเต็ม';
     }
   }
   syncAutoTtsBtn();
@@ -10422,7 +10448,7 @@ body::before {
       syncAutoTtsBtn();
       if (!autoTtsEnabled) stopSpeaking();
     } else if (ev.key === 'core_tts_mode') {
-      ttsReadMode = ev.newValue === 'full' ? 'full' : 'smart';
+      ttsReadMode = normalizeTtsMode(ev.newValue);
       syncAutoTtsBtn();
     } else if (ev.key === 'stt_engine' && ev.newValue) {
       sttEngine = ev.newValue;
@@ -10445,19 +10471,17 @@ body::before {
     syncAutoTtsBtn();
     if (!autoTtsEnabled) stopSpeaking();
   }
-  function toggleTtsReadMode() {
-    ttsReadMode = ttsReadMode === 'smart' ? 'full' : 'smart';
+  function setTtsReadMode(nextMode) {
+    ttsReadMode = normalizeTtsMode(nextMode);
     localStorage.setItem('core_tts_mode', ttsReadMode);
     syncAutoTtsBtn();
   }
   if (btnTtsAuto) {
     btnTtsAuto.addEventListener('click', toggleAutoTtsSetting);
   }
-  if (btnTtsMode) {
-    btnTtsMode.addEventListener('click', toggleTtsReadMode);
-  }
+  selTtsMode?.addEventListener('change', () => setTtsReadMode(selTtsMode.value));
+  modalSelTtsMode?.addEventListener('change', () => setTtsReadMode(modalSelTtsMode.value));
   document.getElementById('modal-btn-tts-auto')?.addEventListener('click', toggleAutoTtsSetting);
-  document.getElementById('modal-btn-tts-mode')?.addEventListener('click', toggleTtsReadMode);
 
   function populateVoiceSelect(neuralVoices) {
     if (!selTtsVoice) return;
@@ -10644,67 +10668,89 @@ body::before {
       return note ? { text: note, contextText: '', isShort: true } : null;
     }
 
-    if (mode !== 'smart' || fullCleanProse.length <= 260) {
-      return { text: fullCleanProse, contextText: fullCleanProse, isShort: fullCleanProse.length <= 260 };
+    const normMode = normalizeTtsMode(mode);
+    const TTS_MODE_LIMITS = {
+      short:  { minLen: 260, charBudget: 480,  maxScored: 4,  tailSlice: 420 },
+      medium: { minLen: 380, charBudget: 950,  maxScored: 8,  tailSlice: 850 },
+      long:   { minLen: 520, charBudget: 1900, maxScored: 15, tailSlice: 1700 },
+    };
+    const cfg = TTS_MODE_LIMITS[normMode];
+    if (!cfg || fullCleanProse.length <= cfg.minLen) {
+      return { text: fullCleanProse, contextText: fullCleanProse, isShort: fullCleanProse.length <= (cfg ? cfg.minLen : 260) };
     }
 
-    // Build client-side Smart Key-Points draft (0ms fallback & browser-TTS source)
+    // Build client-side multi-level draft (0ms fallback & browser-TTS source)
     const total = blocks.length;
-    const picked = [];
+    const pickedIdx = new Set();
     const seen = new Set();
     let charBudget = 0;
 
-    const addBlock = (b, maxLimit = 460) => {
+    const addBlockAt = (idx, maxLimit) => {
+      const b = blocks[idx];
       if (!b || seen.has(b.text)) return false;
       if (charBudget > 0 && charBudget + b.text.length > maxLimit) return false;
       seen.add(b.text);
-      picked.push(b.text);
+      pickedIdx.add(idx);
       charBudget += b.text.length + 1;
       return true;
     };
 
-    // Priority 1: explicit summary/conclusion/warning blocks
-    for (const b of blocks) {
+    // Priority 1: explicit summary/conclusion/warning blocks (leave room for context in medium/long)
+    const p1Cap = normMode === 'short' ? cfg.charBudget : Math.round(cfg.charBudget * 0.65);
+    for (let idx = 0; idx < total; idx++) {
+      const b = blocks[idx];
       if (b.isSummarySection || b.isVerdict || b.tag === 'blockquote') {
-        addBlock(b, 460);
+        addBlockAt(idx, p1Cap);
       }
     }
 
-    // Priority 2: score remaining non-skip blocks if we don't have enough key points yet
-    if (charBudget < 160) {
+    // Priority 2: fill remaining budget with highest-value explanatory blocks in reading order
+    if (charBudget < Math.round(cfg.charBudget * 0.78)) {
       const scored = blocks
         .map((b, idx) => {
+          if (pickedIdx.has(idx)) return { idx, score: -999 };
           let score = 0;
           if (b.isSummarySection) score += 6;
           if (b.isVerdict) score += 5;
           if (b.hasBold) score += 2;
+          if (idx === 0 && !b.isFiller) score += 2;
           if (/\d+(?:\.\d+)?\s*(?:%|บาท|kWh|W|ms|วินาที|นาที|ไฟล์|จุด|ข้อ)/i.test(b.text)) score += 2;
-          if (/(?:เรียบร้อย|สำเร็จ|สาเหตุ|แก้ไข|ปัญหา|แนะนำ|ควร|สรุป|สำคัญ|ปกติ|ล้มเหลว)/.test(b.text)) score += 2;
+          if (/(?:เรียบร้อย|สำเร็จ|สาเหตุ|แก้ไข|ปัญหา|แนะนำ|ควร|สรุป|สำคัญ|ปกติ|ล้มเหลว|เพราะ|เนื่องจาก|ผลลัพธ์)/.test(b.text)) score += 2;
           if (idx >= total - 2) score += 2;
           if (b.isSkipSection) score -= 5;
-          if (b.isFiller) score -= 4;
-          return { b, idx, score };
+          if (b.isFiller) score -= 3;
+          return { idx, score };
         })
         .filter((x) => x.score > 0)
         .sort((a, b) => b.score - a.score)
-        .slice(0, 4)
+        .slice(0, cfg.maxScored)
         .sort((a, b) => a.idx - b.idx);
 
       for (const item of scored) {
-        addBlock(item.b, 460);
+        addBlockAt(item.idx, cfg.charBudget);
       }
     }
 
-    if (picked.length === 0) {
-      for (const b of blocks.slice(-2)) {
-        addBlock(b, 420);
+    // Priority 3: if still sparse in medium/long, pad sequentially from non-skip blocks
+    if (charBudget < Math.round(cfg.charBudget * 0.5)) {
+      for (let idx = 0; idx < total; idx++) {
+        if (!blocks[idx].isSkipSection && !blocks[idx].isFiller) {
+          addBlockAt(idx, cfg.charBudget);
+        }
       }
     }
 
-    const smartDraft = (picked.join(' ') || fullCleanProse.slice(-380)).trim();
+    if (pickedIdx.size === 0) {
+      for (let idx = Math.max(0, total - 3); idx < total; idx++) {
+        addBlockAt(idx, cfg.charBudget);
+      }
+    }
+
+    const orderedText = [...pickedIdx].sort((a, b) => a - b).map((i) => blocks[i].text);
+    const smartDraft = (orderedText.join(' ') || fullCleanProse.slice(-cfg.tailSlice)).trim();
     return {
       text: smartDraft,
-      contextText: fullCleanProse.slice(0, 6000),
+      contextText: fullCleanProse.slice(0, 8000),
       isShort: false,
     };
   }
@@ -10803,7 +10849,7 @@ body::before {
     const bodyEl = msgEl.querySelector('.msg__body');
     const chosen = localStorage.getItem('core_tts_voice') || selectedTtsVoice || 'en-US-AvaMultilingualNeural';
     const chosenStyle = localStorage.getItem('core_tts_style') || selectedTtsStyle || 'natural';
-    const mode = localStorage.getItem('core_tts_mode') === 'full' ? 'full' : (ttsReadMode || 'smart');
+    const mode = normalizeTtsMode(localStorage.getItem('core_tts_mode') || ttsReadMode);
     selectedTtsVoice = chosen;
     selectedTtsStyle = chosenStyle;
     ttsReadMode = mode;
@@ -10817,7 +10863,7 @@ body::before {
     if (btn) {
       activeSpeakBtn = btn;
       btn.classList.add('is-speaking');
-      btn.textContent = (mode === 'smart' && !payload.isShort) ? '⏳ กำลังสรุปเสียง...' : '⏳ กำลังโหลด...';
+      btn.textContent = (mode !== 'full' && !payload.isShort) ? '⏳ กำลังสรุปเสียง...' : '⏳ กำลังโหลด...';
     }
 
     if (chosen.startsWith('browser:') || !neuralTtsAvailable) {

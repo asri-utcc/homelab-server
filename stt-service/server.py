@@ -102,7 +102,9 @@ class SttHandler(BaseHTTPRequestHandler):
                 voice = str(data.get("voice") or get_default_voice()).strip()
                 style = str(data.get("style") or "natural").strip().lower()
                 mode = str(data.get("mode") or "full").strip().lower()
-                if mode not in ("smart", "full"):
+                if mode == "smart":
+                    mode = "medium"
+                if mode not in ("short", "medium", "long", "full"):
                     mode = "full"
                 mp3 = asyncio.run(synthesize_expressive_mp3(text, voice=voice, style=style, mode=mode, context_text=context_text))
                 if not mp3:

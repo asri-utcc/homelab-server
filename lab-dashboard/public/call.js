@@ -476,6 +476,10 @@
     if (sc.inputTranscription && sc.inputTranscription.text) {
       st.userCap = appendCap(st.userCap, 'user', sc.inputTranscription.text);
       st.liveUserTurnText += sc.inputTranscription.text;
+      // Fallback: ถ้านายท่านสั่งวางสายแต่โมเดลไม่เรียก hangup_call ให้ตัดสายฝั่งเบราว์เซอร์เอง
+      if (!st.pendingHangup && st.inCall && LIVE_HANGUP_RE.test(st.liveUserTurnText) && !LIVE_HANGUP_NEG_RE.test(st.liveUserTurnText)) {
+        armLiveHangup('สั่งด้วยเสียง (fallback)');
+      }
       st.lastUserEndAt = Date.now();
     }
     if (sc.modelTurn && sc.modelTurn.parts) {
@@ -509,6 +513,8 @@
       }
     }
   }
+  const LIVE_HANGUP_RE = /(?:วางสาย|ตัดสาย|ปิดสาย|จบสาย|เลิกคุย|จบการสนทนา|hang\s*up|end\s*(?:the\s*)?call)/i;
+  const LIVE_HANGUP_NEG_RE = /(?:อย่า(?:เพิ่ง|พึ่ง)?|ไม่ต้อง|ห้าม|ยังไม่|เดี๋ยวก่อน|(?:แก้|เพิ่ม|สร้าง|ปรับปรุง|ตรวจ|เช็ก).{0,30}(?:วางสาย|ตัดสาย|ปิดสาย))/i;
   function clearPendingHangup() {
     if (st.hangupTimer) { clearTimeout(st.hangupTimer); st.hangupTimer = null; }
     st.pendingHangup = null;

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="color-scheme" content="dark light">
 <title>Home-lab Control Panel</title>
-<link rel="stylesheet" href="/styles.css?v=20261212-perf1">
+<link rel="stylesheet" href="/styles.css?v=20261218-mob1">
 <link rel="stylesheet" href="/launcher-bar.css?v=20261212-perf1">
 <link rel="stylesheet" href="/hub-workspace.css?v=20261212-perf1">
 <link rel="stylesheet" href="/overview-v2.css?v=20261212-perf1">
@@ -27,6 +27,7 @@
 </head>
 <body>
 <script>
+if (/HomelabAndroid/i.test(navigator.userAgent || '')) document.documentElement.classList.add('in-homelab-android');
 // Arriving from the login vault door: quick smooth fade on desktop, instant on mobile/PWA
 (function () {
   try {

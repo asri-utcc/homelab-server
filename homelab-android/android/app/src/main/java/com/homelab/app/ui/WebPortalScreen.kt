@@ -9,10 +9,10 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.view.ViewGroup
 import android.webkit.*
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,14 +20,18 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -42,6 +46,21 @@ import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
 
+private const val ANDROID_BRIDGE_JS = """
+(function() {
+  try {
+    document.documentElement.classList.add('in-homelab-android');
+    if (!document.getElementById('homelab-android-css')) {
+      var s = document.createElement('style');
+      s.id = 'homelab-android-css';
+      s.textContent = '.mobile-bottom-nav, #mobile-bottom-nav, #mob-bottom-nav { display: none !important; } .wrap { padding-bottom: 16px !important; }';
+      (document.head || document.documentElement).appendChild(s);
+    }
+  } catch (e) {}
+})();
+"""
+
+@OptIn(ExperimentalMaterial3Api::class)
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun WebPortalScreen(
@@ -57,8 +76,10 @@ fun WebPortalScreen(
     val scope = rememberCoroutineScope()
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var loadingProgress by remember { mutableIntStateOf(0) }
-    var dockExpanded by remember { mutableStateOf(true) }
     var currentPath by remember { mutableStateOf(initialPath) }
+    var currentFragment by remember { mutableStateOf("") }
+    var showMenuSheet by remember { mutableStateOf(false) }
+    var bottomBarHidden by remember { mutableStateOf(false) }
 
     val cleanBase = remember(baseUrl) { baseUrl.trimEnd('/') }
     val startUrl = remember(cleanBase, initialPath) {
@@ -66,11 +87,36 @@ fun WebPortalScreen(
         "$cleanBase$norm"
     }
 
-    BackHandler(enabled = webViewRef?.canGoBack() == true) {
-        webViewRef?.goBack()
+    fun updateRouteFromUrl(url: String?) {
+        val parsed = runCatching { Uri.parse(url.orEmpty()) }.getOrNull() ?: return
+        currentPath = parsed.path.orEmpty().ifBlank { "/" }
+        currentFragment = parsed.fragment.orEmpty()
     }
 
-    Box(
+    fun navigateSpaOrLoad(viewName: String) {
+        val wv = webViewRef ?: return
+        val isHome = currentPath == "/" || currentPath == "/index.html"
+        if (isHome) {
+            currentFragment = viewName
+            wv.evaluateJavascript(
+                "if(typeof switchView==='function'){switchView('$viewName');}else{location.hash='#$viewName';}",
+                null
+            )
+        } else {
+            val target = if (viewName == "overview") "$cleanBase/" else "$cleanBase/#$viewName"
+            wv.loadUrl(target)
+        }
+    }
+
+    BackHandler(enabled = showMenuSheet || webViewRef?.canGoBack() == true) {
+        if (showMenuSheet) {
+            showMenuSheet = false
+        } else {
+            webViewRef?.goBack()
+        }
+    }
+
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .background(LabColors.Background)
@@ -78,249 +124,418 @@ fun WebPortalScreen(
             .navigationBarsPadding()
             .imePadding()
     ) {
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { ctx ->
-                WebView(ctx).apply {
-                    setBackgroundColor(AndroidColor.parseColor("#06090E"))
-                    settings.apply {
-                        javaScriptEnabled = true
-                        domStorageEnabled = true
-                        databaseEnabled = true
-                        allowFileAccess = true
-                        allowContentAccess = true
-                        mediaPlaybackRequiresUserGesture = false
-                        javaScriptCanOpenWindowsAutomatically = true
-                        setSupportMultipleWindows(false)
-                        useWideViewPort = true
-                        loadWithOverviewMode = true
-                        builtInZoomControls = true
-                        displayZoomControls = false
-                        mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                        userAgentString = "$userAgentString HomelabAndroid/1.0"
-                    }
-
-                    val cm = CookieManager.getInstance()
-                    cm.setAcceptCookie(true)
-                    cm.setAcceptThirdPartyCookies(this, true)
-
-                    webChromeClient = object : WebChromeClient() {
-                        override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                            loadingProgress = newProgress
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        ) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                        setBackgroundColor(AndroidColor.parseColor("#06090E"))
+                        settings.apply {
+                            javaScriptEnabled = true
+                            domStorageEnabled = true
+                            databaseEnabled = true
+                            allowFileAccess = true
+                            allowContentAccess = true
+                            mediaPlaybackRequiresUserGesture = false
+                            javaScriptCanOpenWindowsAutomatically = true
+                            setSupportMultipleWindows(false)
+                            useWideViewPort = true
+                            loadWithOverviewMode = false
+                            textZoom = 100
+                            builtInZoomControls = true
+                            displayZoomControls = false
+                            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                            userAgentString = "$userAgentString HomelabAndroid/1.1"
                         }
 
-                        override fun onPermissionRequest(request: PermissionRequest?) {
-                            if (request != null) {
-                                onWebPermissionRequest(request)
+                        val cm = CookieManager.getInstance()
+                        cm.setAcceptCookie(true)
+                        cm.setAcceptThirdPartyCookies(this, true)
+
+                        webChromeClient = object : WebChromeClient() {
+                            override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                                loadingProgress = newProgress
                             }
-                        }
 
-                        override fun onShowFileChooser(
-                            webView: WebView?,
-                            filePathCallback: ValueCallback<Array<Uri>>?,
-                            fileChooserParams: FileChooserParams?
-                        ): Boolean {
-                            if (filePathCallback == null) return false
-                            val intent = try {
-                                fileChooserParams?.createIntent() ?: Intent(Intent.ACTION_GET_CONTENT).apply {
-                                    addCategory(Intent.CATEGORY_OPENABLE)
-                                    type = "*/*"
-                                }
-                            } catch (_: Throwable) {
-                                Intent(Intent.ACTION_GET_CONTENT).apply {
-                                    addCategory(Intent.CATEGORY_OPENABLE)
-                                    type = "*/*"
+                            override fun onPermissionRequest(request: PermissionRequest?) {
+                                if (request != null) {
+                                    onWebPermissionRequest(request)
                                 }
                             }
-                            onFileChooser(intent, filePathCallback)
-                            return true
-                        }
-                    }
 
-                    webViewClient = object : WebViewClient() {
-                        override fun shouldOverrideUrlLoading(
-                            view: WebView?,
-                            request: WebResourceRequest?
-                        ): Boolean {
-                            val uri = request?.url ?: return false
-                            val host = uri.host.orEmpty()
-                            if (host == "127.0.0.1" || host == "localhost" || host.endsWith(".ts.net")) {
-                                // Keep internal lab navigation inside the local proxy tunnel
-                                if (host.endsWith(".ts.net") && cleanBase.startsWith("http://127.0.0.1")) {
-                                    val rewritten = buildString {
-                                        append(cleanBase)
-                                        append(uri.encodedPath.orEmpty().ifBlank { "/" })
-                                        if (!uri.encodedQuery.isNullOrBlank()) {
-                                            append("?").append(uri.encodedQuery)
-                                        }
-                                        if (!uri.encodedFragment.isNullOrBlank()) {
-                                            append("#").append(uri.encodedFragment)
-                                        }
+                            override fun onShowFileChooser(
+                                webView: WebView?,
+                                filePathCallback: ValueCallback<Array<Uri>>?,
+                                fileChooserParams: FileChooserParams?
+                            ): Boolean {
+                                if (filePathCallback == null) return false
+                                val intent = try {
+                                    fileChooserParams?.createIntent() ?: Intent(Intent.ACTION_GET_CONTENT).apply {
+                                        addCategory(Intent.CATEGORY_OPENABLE)
+                                        type = "*/*"
                                     }
-                                    view?.loadUrl(rewritten)
+                                } catch (_: Throwable) {
+                                    Intent(Intent.ACTION_GET_CONTENT).apply {
+                                        addCategory(Intent.CATEGORY_OPENABLE)
+                                        type = "*/*"
+                                    }
+                                }
+                                onFileChooser(intent, filePathCallback)
+                                return true
+                            }
+                        }
+
+                        webViewClient = object : WebViewClient() {
+                            override fun shouldOverrideUrlLoading(
+                                view: WebView?,
+                                request: WebResourceRequest?
+                            ): Boolean {
+                                val uri = request?.url ?: return false
+                                val host = uri.host.orEmpty()
+                                if (host == "127.0.0.1" || host == "localhost" || host.endsWith(".ts.net")) {
+                                    if (host.endsWith(".ts.net") && cleanBase.startsWith("http://127.0.0.1")) {
+                                        val rewritten = buildString {
+                                            append(cleanBase)
+                                            append(uri.encodedPath.orEmpty().ifBlank { "/" })
+                                            if (!uri.encodedQuery.isNullOrBlank()) {
+                                                append("?").append(uri.encodedQuery)
+                                            }
+                                            if (!uri.encodedFragment.isNullOrBlank()) {
+                                                append("#").append(uri.encodedFragment)
+                                            }
+                                        }
+                                        view?.loadUrl(rewritten)
+                                        return true
+                                    }
+                                    return false
+                                }
+                                if (uri.scheme == "http" || uri.scheme == "https") {
+                                    onOpenExternalUrl(uri.toString())
                                     return true
                                 }
                                 return false
                             }
-                            if (uri.scheme == "http" || uri.scheme == "https") {
-                                onOpenExternalUrl(uri.toString())
-                                return true
+
+                            override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                                super.doUpdateVisitedHistory(view, url, isReload)
+                                updateRouteFromUrl(url)
                             }
-                            return false
+
+                            override fun onPageFinished(view: WebView?, url: String?) {
+                                super.onPageFinished(view, url)
+                                CookieManager.getInstance().flush()
+                                updateRouteFromUrl(url)
+                                view?.evaluateJavascript(ANDROID_BRIDGE_JS, null)
+                            }
                         }
 
-                        override fun onPageFinished(view: WebView?, url: String?) {
-                            super.onPageFinished(view, url)
-                            CookieManager.getInstance().flush()
-                            val parsed = runCatching { Uri.parse(url.orEmpty()) }.getOrNull()
-                            currentPath = parsed?.path.orEmpty().ifBlank { "/" }
+                        setDownloadListener { downloadUrl, _, contentDisposition, mimeType, _ ->
+                            val fileName = URLUtil.guessFileName(downloadUrl, contentDisposition, mimeType)
+                            downloadFileToDownloads(context, scope, downloadUrl, fileName, mimeType)
                         }
-                    }
 
-                    setDownloadListener { downloadUrl, _, contentDisposition, mimeType, _ ->
-                        val fileName = URLUtil.guessFileName(downloadUrl, contentDisposition, mimeType)
-                        downloadFileToDownloads(context, scope, downloadUrl, fileName, mimeType)
+                        loadUrl(startUrl)
+                        webViewRef = this
                     }
-
-                    loadUrl(startUrl)
-                    webViewRef = this
                 }
-            }
-        )
-
-        // Subtle loading indicator bar at top
-        if (loadingProgress in 1..99) {
-            LinearProgressIndicator(
-                progress = { loadingProgress / 100f },
-                color = LabColors.Cyan,
-                trackColor = LabColors.Surface,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.5.dp)
-                    .align(Alignment.TopCenter)
             )
-        }
 
-        // Collapsible Floating Quick-Jump Tactical Dock
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(horizontal = 12.dp, vertical = 10.dp)
-        ) {
-            AnimatedVisibility(visible = dockExpanded) {
+            // Subtle loading indicator bar at top
+            if (loadingProgress in 1..99) {
+                LinearProgressIndicator(
+                    progress = { loadingProgress / 100f },
+                    color = LabColors.Cyan,
+                    trackColor = LabColors.Surface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.5.dp)
+                        .align(Alignment.TopCenter)
+                )
+            }
+
+            // Compact restore handle only when user explicitly chose Fullscreen mode
+            if (bottomBarHidden) {
                 Surface(
-                    color = LabColors.Surface.copy(alpha = 0.94f),
-                    shape = RoundedCornerShape(24.dp),
+                    color = LabColors.Surface.copy(alpha = 0.92f),
+                    shape = RoundedCornerShape(20.dp),
                     shadowElevation = 8.dp,
-                    modifier = Modifier.border(1.dp, LabColors.Border, RoundedCornerShape(24.dp))
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 12.dp, bottom = 12.dp)
+                        .border(1.dp, LabColors.Cyan.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
+                        .clickable { bottomBarHidden = false }
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
-                        DockButton(
-                            icon = Icons.Rounded.Home,
-                            label = "Home",
-                            active = currentPath == "/" || currentPath == "/index.html",
-                            onClick = { webViewRef?.loadUrl("$cleanBase/") }
+                        Icon(
+                            Icons.Rounded.KeyboardArrowUp,
+                            contentDescription = "แสดงแถบเมนู",
+                            tint = LabColors.Cyan,
+                            modifier = Modifier.size(18.dp)
                         )
-                        DockButton(
-                            icon = Icons.Rounded.Public,
-                            label = "Chrome",
-                            active = currentPath.startsWith("/lab-browser"),
-                            onClick = { webViewRef?.loadUrl("$cleanBase/lab-browser") }
+                        Text(
+                            text = "เมนู",
+                            color = LabColors.TextPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
                         )
-                        DockButton(
-                            icon = Icons.Rounded.AutoAwesome,
-                            label = "AI",
-                            active = currentPath.startsWith("/gemini"),
-                            onClick = { webViewRef?.loadUrl("$cleanBase/gemini") }
-                        )
-                        DockButton(
-                            icon = Icons.Rounded.Terminal,
-                            label = "Term",
-                            active = currentPath.startsWith("/terminal"),
-                            onClick = { webViewRef?.loadUrl("$cleanBase/terminal") }
-                        )
-                        IconButton(
-                            onClick = { webViewRef?.reload() },
-                            modifier = Modifier.size(38.dp)
-                        ) {
-                            Icon(
-                                Icons.Rounded.Refresh,
-                                contentDescription = "Reload",
-                                tint = LabColors.TextSecondary,
-                                modifier = Modifier.size(19.dp)
-                            )
-                        }
-                        IconButton(
-                            onClick = onOpenSettings,
-                            modifier = Modifier.size(38.dp)
-                        ) {
-                            Box {
-                                Icon(
-                                    Icons.Rounded.Settings,
-                                    contentDescription = "Settings",
-                                    tint = LabColors.TextSecondary,
-                                    modifier = Modifier.size(19.dp)
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .size(8.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (tunnelState.status == TunnelStatus.CONNECTED) LabColors.Emerald
-                                            else LabColors.Amber
-                                        )
-                                        .align(Alignment.TopEnd)
-                                )
-                            }
-                        }
-                        IconButton(
-                            onClick = { dockExpanded = false },
-                            modifier = Modifier.size(34.dp)
-                        ) {
-                            Icon(
-                                Icons.Rounded.KeyboardArrowDown,
-                                contentDescription = "Hide dock",
-                                tint = LabColors.TextSecondary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
                     }
                 }
             }
+        }
 
-            if (!dockExpanded) {
-                Surface(
-                    color = LabColors.Surface.copy(alpha = 0.9f),
-                    shape = CircleShape,
-                    shadowElevation = 6.dp,
-                    modifier = Modifier
-                        .size(44.dp)
-                        .border(1.dp, LabColors.Cyan.copy(alpha = 0.6f), CircleShape)
-                        .clickable { dockExpanded = true }
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            Icons.Rounded.Apps,
-                            contentDescription = "Show dock",
-                            tint = LabColors.Cyan,
-                            modifier = Modifier.size(22.dp)
+        if (!bottomBarHidden) {
+            val isHomeActive = (currentPath == "/" || currentPath == "/index.html") &&
+                (currentFragment.isBlank() || currentFragment == "overview")
+            val isChatActive = currentPath.startsWith("/gemini")
+            val isChromeActive = currentPath.startsWith("/lab-browser")
+            val isServicesActive = (currentPath == "/" || currentPath == "/index.html") &&
+                currentFragment == "services"
+            val isMenuActive = showMenuSheet ||
+                currentPath.startsWith("/terminal") ||
+                currentPath.startsWith("/applications") ||
+                currentPath.startsWith("/call") ||
+                currentFragment == "energy" ||
+                currentFragment == "settings"
+
+            Surface(
+                color = LabColors.Surface,
+                tonalElevation = 6.dp,
+                shadowElevation = 12.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    HorizontalDivider(
+                        thickness = 1.dp,
+                        color = LabColors.Cyan.copy(alpha = 0.22f)
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(68.dp)
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                    ) {
+                        SmartNavTab(
+                            modifier = Modifier.weight(1f),
+                            icon = Icons.Rounded.Home,
+                            label = "หน้าหลัก",
+                            active = isHomeActive,
+                            accent = LabColors.Cyan,
+                            onClick = { navigateSpaOrLoad("overview") }
                         )
-                        Box(
-                            modifier = Modifier
-                                .size(9.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (tunnelState.status == TunnelStatus.CONNECTED) LabColors.Emerald
-                                    else LabColors.Amber
-                                )
-                                .align(Alignment.TopEnd)
-                                .offset(x = (-6).dp, y = 6.dp)
+                        SmartNavTab(
+                            modifier = Modifier.weight(1f),
+                            icon = Icons.Rounded.AutoAwesome,
+                            label = "แชท AI",
+                            active = isChatActive,
+                            accent = LabColors.Cyan,
+                            onClick = { webViewRef?.loadUrl("$cleanBase/gemini") }
+                        )
+                        SmartNavTab(
+                            modifier = Modifier.weight(1f),
+                            icon = Icons.Rounded.Public,
+                            label = "Chrome",
+                            active = isChromeActive,
+                            accent = LabColors.Emerald,
+                            onClick = { webViewRef?.loadUrl("$cleanBase/lab-browser") }
+                        )
+                        SmartNavTab(
+                            modifier = Modifier.weight(1f),
+                            icon = Icons.Rounded.GridView,
+                            label = "บริการ",
+                            active = isServicesActive,
+                            accent = LabColors.Cyan,
+                            onClick = { navigateSpaOrLoad("services") }
+                        )
+                        SmartNavTab(
+                            modifier = Modifier.weight(1f),
+                            icon = Icons.Rounded.Menu,
+                            label = "เมนู",
+                            active = isMenuActive,
+                            accent = LabColors.Amber,
+                            statusDotColor = if (tunnelState.status == TunnelStatus.CONNECTED) {
+                                LabColors.Emerald
+                            } else {
+                                LabColors.Amber
+                            },
+                            onClick = { showMenuSheet = true }
                         )
                     }
+                }
+            }
+        }
+    }
+
+    if (showMenuSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showMenuSheet = false },
+            containerColor = LabColors.Surface,
+            contentColor = LabColors.TextPrimary,
+            dragHandle = {
+                BottomSheetDefaults.DragHandle(color = LabColors.Border)
+            }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column {
+                        Text(
+                            text = "Homelab Control Center",
+                            color = LabColors.TextPrimary,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = if (tunnelState.status == TunnelStatus.CONNECTED) {
+                                "Tailscale Connected · ${tunnelState.tailscaleIp.ifBlank { "Online" }}"
+                            } else {
+                                tunnelState.detail
+                            },
+                            color = if (tunnelState.status == TunnelStatus.CONNECTED) {
+                                LabColors.Emerald
+                            } else {
+                                LabColors.Amber
+                            },
+                            fontSize = 12.sp
+                        )
+                    }
+                    if (webViewRef?.canGoBack() == true) {
+                        FilledTonalButton(
+                            onClick = {
+                                showMenuSheet = false
+                                webViewRef?.goBack()
+                            },
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = LabColors.SurfaceElevated,
+                                contentColor = LabColors.TextPrimary
+                            )
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("ย้อนกลับ", fontSize = 12.sp)
+                        }
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    MenuTile(
+                        modifier = Modifier.weight(1f),
+                        icon = Icons.Rounded.Bolt,
+                        title = "พลังงานไฟฟ้า",
+                        subtitle = "PZEM & ค่าไฟ",
+                        accent = LabColors.Amber,
+                        onClick = {
+                            showMenuSheet = false
+                            navigateSpaOrLoad("energy")
+                        }
+                    )
+                    MenuTile(
+                        modifier = Modifier.weight(1f),
+                        icon = Icons.Rounded.Apps,
+                        title = "แอปทั้งหมด",
+                        subtitle = "รวมเครื่องมือ Lab",
+                        accent = LabColors.Cyan,
+                        onClick = {
+                            showMenuSheet = false
+                            webViewRef?.loadUrl("$cleanBase/applications")
+                        }
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    MenuTile(
+                        modifier = Modifier.weight(1f),
+                        icon = Icons.Rounded.Terminal,
+                        title = "Terminal",
+                        subtitle = "Shell ควบคุมเครื่อง",
+                        accent = Color(0xFFC084FC),
+                        onClick = {
+                            showMenuSheet = false
+                            webViewRef?.loadUrl("$cleanBase/terminal")
+                        }
+                    )
+                    MenuTile(
+                        modifier = Modifier.weight(1f),
+                        icon = Icons.Rounded.Call,
+                        title = "โทร / วิดีโอคอล AI",
+                        subtitle = "Gemini Live Voice",
+                        accent = LabColors.Emerald,
+                        onClick = {
+                            showMenuSheet = false
+                            webViewRef?.loadUrl("$cleanBase/call")
+                        }
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    MenuTile(
+                        modifier = Modifier.weight(1f),
+                        icon = Icons.Rounded.Settings,
+                        title = "ตั้งค่าเว็บระบบ",
+                        subtitle = "AI & ระบบเซิร์ฟเวอร์",
+                        accent = LabColors.TextPrimary,
+                        onClick = {
+                            showMenuSheet = false
+                            navigateSpaOrLoad("settings")
+                        }
+                    )
+                    MenuTile(
+                        modifier = Modifier.weight(1f),
+                        icon = Icons.Rounded.Shield,
+                        title = "ตั้งค่าแอป & VPN",
+                        subtitle = "Tailscale / สแกนนิ้ว",
+                        accent = LabColors.Cyan,
+                        onClick = {
+                            showMenuSheet = false
+                            onOpenSettings()
+                        }
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    MenuTile(
+                        modifier = Modifier.weight(1f),
+                        icon = Icons.Rounded.Refresh,
+                        title = "รีเฟรชหน้านี้",
+                        subtitle = "โหลดข้อมูลใหม่",
+                        accent = LabColors.TextSecondary,
+                        onClick = {
+                            showMenuSheet = false
+                            webViewRef?.reload()
+                        }
+                    )
+                    MenuTile(
+                        modifier = Modifier.weight(1f),
+                        icon = Icons.Rounded.Fullscreen,
+                        title = "โหมดเต็มจอ",
+                        subtitle = "ซ่อนแถบเมนูชั่วคราว",
+                        accent = LabColors.TextSecondary,
+                        onClick = {
+                            showMenuSheet = false
+                            bottomBarHidden = true
+                        }
+                    )
                 }
             }
         }
@@ -328,31 +543,119 @@ fun WebPortalScreen(
 }
 
 @Composable
-private fun DockButton(
+private fun SmartNavTab(
+    modifier: Modifier = Modifier,
     icon: ImageVector,
     label: String,
     active: Boolean,
+    accent: Color,
+    statusDotColor: Color? = null,
     onClick: () -> Unit
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
+        verticalArrangement = Arrangement.Center,
+        modifier = modifier
+            .fillMaxHeight()
             .clip(RoundedCornerShape(14.dp))
-            .background(if (active) LabColors.Cyan.copy(alpha = 0.16f) else LabColors.Surface.copy(alpha = 0f))
             .clickable(onClick = onClick)
-            .padding(horizontal = 9.dp, vertical = 5.dp)
+            .padding(horizontal = 2.dp, vertical = 2.dp)
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = if (active) LabColors.Cyan else LabColors.TextSecondary,
-            modifier = Modifier.size(18.dp)
-        )
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .width(52.dp)
+                .height(30.dp)
+                .clip(RoundedCornerShape(15.dp))
+                .background(if (active) accent.copy(alpha = 0.18f) else Color.Transparent)
+                .then(
+                    if (active) {
+                        Modifier.border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(15.dp))
+                    } else {
+                        Modifier
+                    }
+                )
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = if (active) accent else LabColors.TextSecondary,
+                modifier = Modifier.size(21.dp)
+            )
+            if (statusDotColor != null) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(statusDotColor)
+                        .align(Alignment.TopEnd)
+                        .offset(x = (-10).dp, y = 4.dp)
+                )
+            }
+        }
+        Spacer(Modifier.height(3.dp))
         Text(
             text = label,
-            color = if (active) LabColors.Cyan else LabColors.TextSecondary,
-            fontSize = 10.sp
+            color = if (active) accent else LabColors.TextSecondary,
+            fontSize = 11.5.sp,
+            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Clip
         )
+    }
+}
+
+@Composable
+private fun MenuTile(
+    modifier: Modifier = Modifier,
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    accent: Color,
+    onClick: () -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(LabColors.SurfaceElevated)
+            .border(1.dp, LabColors.Border, RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 12.dp)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(accent.copy(alpha = 0.14f))
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = LabColors.TextPrimary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                color = LabColors.TextSecondary,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 

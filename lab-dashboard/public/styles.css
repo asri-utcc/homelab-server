@@ -2381,6 +2381,12 @@ html.vault-entering .app-layout {
 .mobile-bottom-nav {
     display: none;
 }
+html.in-homelab-android .mobile-bottom-nav {
+    display: none !important;
+}
+html.in-homelab-android .wrap {
+    padding-bottom: 16px !important;
+}
 
 /* ── Mobile bottom nav (<= 900px: portrait phones AND landscape phones) ─────
    NOTE: the nav is switched on at <=900px elsewhere, so its layout MUST live in
@@ -2404,8 +2410,8 @@ html.vault-entering .app-layout {
         backdrop-filter: blur(16px);
         -webkit-backdrop-filter: blur(16px);
         border-top: 1px solid var(--border);
-        padding-top: 4px;
-        padding-bottom: max(6px, env(safe-area-inset-bottom, 8px));
+        padding-top: 6px;
+        padding-bottom: max(8px, env(safe-area-inset-bottom, 8px));
         box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.35);
     }
 
@@ -2426,19 +2432,40 @@ html.vault-entering .app-layout {
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        gap: 3px;
+        gap: 4px;
         min-width: 0;
-        padding: 5px 2px 4px;
-        font-size: 10px;
+        padding: 6px 2px 5px;
+        font-size: clamp(10px, 2.7vw, 11.5px);
         font-weight: 600;
         color: var(--ink-muted);
         background: transparent;
         border: none;
         outline: none;
         cursor: pointer;
-        min-height: 52px;
+        min-height: 58px;
         touch-action: manipulation;
         transition: color .14s ease, transform .12s ease;
+    }
+    .mobile-nav-btn .mob-ico3d {
+        width: 36px;
+        height: 28px;
+        border-radius: 9px;
+        border: 1px solid rgba(148, 163, 184, 0.16);
+        background: rgba(15, 23, 42, 0.45);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        transition: transform 0.2s ease, border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+    }
+    .mobile-nav-btn .mob-ico3d .ico3d-svg {
+        width: 20px;
+        height: 20px;
+    }
+    .mobile-nav-btn.is-active .mob-ico3d {
+        transform: translateY(-1px) scale(1.06);
+        border-color: rgba(0, 210, 240, 0.55);
+        background: linear-gradient(145deg, rgba(8, 49, 66, 0.88), rgba(3, 18, 26, 0.96));
+        box-shadow: 0 0 12px rgba(0, 210, 240, 0.35);
     }
 
     .mobile-nav-btn .mob-nav-lbl {

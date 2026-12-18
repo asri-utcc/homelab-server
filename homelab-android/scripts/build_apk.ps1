@@ -61,10 +61,13 @@ try {
     if (-not (Test-Path $apkSrc)) {
         throw "Expected APK not found at $apkSrc"
     }
-    $apkDst = Join-Path $outDir "Homelab-v1.0.1.apk"
+    $verMatch = Select-String -Path (Join-Path $projDir "app\build.gradle.kts") -Pattern 'versionName\s*=\s*"([^"]+)"' | Select-Object -First 1
+    $verName = if ($verMatch) { $verMatch.Matches.Groups[1].Value } else { "1.0.2" }
+    $apkName = "Homelab-v$verName.apk"
+    $apkDst = Join-Path $outDir $apkName
     Copy-Item $apkSrc $apkDst -Force
     $sizeMB = [math]::Round((Get-Item $apkDst).Length / 1MB, 2)
-    Write-Host "LAB_PROGRESS 100 Built Homelab-v1.0.1.apk ($sizeMB MB)"
+    Write-Host "LAB_PROGRESS 100 Built $apkName ($sizeMB MB)"
 } finally {
     Pop-Location
 }

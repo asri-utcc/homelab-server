@@ -60,6 +60,9 @@ class WahidTelecomService : ConnectionService() {
                 TelecomManager.PRESENTATION_ALLOWED
             )
             setDialing()
+            if (pendingActive || WahidCallService.state.value.phase == CallPhase.ACTIVE) {
+                setActive()
+            }
         }
         activeConnection = conn
         return conn
@@ -149,6 +152,9 @@ class WahidTelecomService : ConnectionService() {
         var activeConnection: WahidConnection? = null
             private set
 
+        @Volatile
+        private var pendingActive: Boolean = false
+
         fun phoneAccountHandle(context: Context): PhoneAccountHandle {
             val component = ComponentName(context.applicationContext, WahidTelecomService::class.java)
             return PhoneAccountHandle(component, ACCOUNT_ID)
@@ -190,6 +196,7 @@ class WahidTelecomService : ConnectionService() {
         }
 
         fun notifyOutgoingCall(context: Context, callId: String, callerName: String): Boolean {
+            pendingActive = false
             return runCatching {
                 ensurePhoneAccountRegistered(context)
                 val tm = context.getSystemService(Context.TELECOM_SERVICE) as TelecomManager
@@ -216,6 +223,7 @@ class WahidTelecomService : ConnectionService() {
         }
 
         fun markActive() {
+            pendingActive = true
             runCatching { activeConnection?.setActive() }
         }
 
@@ -233,6 +241,7 @@ class WahidTelecomService : ConnectionService() {
         }
 
         fun disconnectActive(cause: Int = DisconnectCause.LOCAL) {
+            pendingActive = false
             val conn = activeConnection ?: return
             activeConnection = null
             runCatching {

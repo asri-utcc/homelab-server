@@ -48,7 +48,7 @@ const skillsManager = require('./skills-manager');
 const colabVideoManager = require('./colab-video-manager');
 const pushManager = require('./push-manager');
 const personalDb = require('./personal-db-manager');
-const voiceCall = createVoiceCallManager({ geminiManager, pushManager, personalDb, autoModelId: aiRouter.AUTO_MODEL_ID });
+const voiceCall = createVoiceCallManager({ geminiManager, pushManager, personalDb, agentHubManager, autoModelId: aiRouter.AUTO_MODEL_ID });
 const { createOverviewManager } = require('./overview-manager');
 const {
     createDashboardHubManager,
@@ -3379,7 +3379,8 @@ const server = http.createServer(async (req, res) => {
                     });
                 });
                 proxyReq.on('error', (err) => {
-                    sendJson(res, 503, { ok: false, error: err.message });
+                    if (!res.headersSent) sendJson(res, 503, { ok: false, error: err.message });
+                    else { try { res.end(); } catch (_) {} }
                     resolve();
                 });
             });
@@ -3423,7 +3424,8 @@ const server = http.createServer(async (req, res) => {
                     }
                 );
                 proxyReq.on('error', (err) => {
-                    sendJson(res, 503, { ok: false, error: `STT service unavailable: ${err.message}` });
+                    if (!res.headersSent) sendJson(res, 503, { ok: false, error: `STT service unavailable: ${err.message}` });
+                    else { try { res.end(); } catch (_) {} }
                     resolve();
                 });
                 proxyReq.on('timeout', () => {
@@ -3447,7 +3449,8 @@ const server = http.createServer(async (req, res) => {
                     });
                 });
                 proxyReq.on('error', (err) => {
-                    sendJson(res, 503, { ok: false, error: err.message });
+                    if (!res.headersSent) sendJson(res, 503, { ok: false, error: err.message });
+                    else { try { res.end(); } catch (_) {} }
                     resolve();
                 });
             });
@@ -3485,7 +3488,8 @@ const server = http.createServer(async (req, res) => {
                     }
                 );
                 proxyReq.on('error', (err) => {
-                    sendJson(res, 503, { ok: false, error: `TTS service unavailable: ${err.message}` });
+                    if (!res.headersSent) sendJson(res, 503, { ok: false, error: `TTS service unavailable: ${err.message}` });
+                    else { try { res.end(); } catch (_) {} }
                     resolve();
                 });
                 proxyReq.on('timeout', () => {
@@ -4506,6 +4510,9 @@ server.listen(PORT, HOST, () => {
         }
         if (socialPublishManager && typeof socialPublishManager.startScheduler === 'function') {
             socialPublishManager.startScheduler();
+        }
+        if (voiceCall && typeof voiceCall.startScheduler === 'function') {
+            voiceCall.startScheduler();
         }
     } catch (e) {
         log('Notice: Video Factory pump/scheduler startup skipped:', e.message);

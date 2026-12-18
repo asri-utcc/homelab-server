@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -394,6 +395,61 @@ private fun WahidCallScreen(
                         textAlign = TextAlign.Center,
                         modifier = Modifier.padding(16.dp)
                     )
+                }
+            }
+
+            // Live background task status strip (real-time AI chat execution visibility)
+            val liveTasks = state.activeTasks.filter { it.status == "running" || it.elapsedSec < 300 }.take(2)
+            if (state.phase != CallPhase.RINGING_INCOMING && liveTasks.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    liveTasks.forEach { task ->
+                        val isRunning = task.status == "running"
+                        val borderCol = if (isRunning) LabColors.Amber.copy(alpha = 0.65f) else LabColors.Emerald.copy(alpha = 0.55f)
+                        Surface(
+                            color = LabColors.SurfaceElevated.copy(alpha = 0.9f),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, borderCol, RoundedCornerShape(12.dp))
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            ) {
+                                Text(
+                                    text = if (isRunning) "⚙️" else if (task.status == "completed") "✅" else "⚠️",
+                                    fontSize = 14.sp
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = task.title,
+                                        color = LabColors.TextPrimary,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    val sub = if (isRunning) {
+                                        (task.liveStep.ifBlank { "กำลังดำเนินการในห้องแชท AI..." }) + " (${task.elapsedSec}s)"
+                                    } else {
+                                        task.summary.ifBlank { task.liveStep.ifBlank { task.status } }
+                                    }
+                                    Text(
+                                        text = sub,
+                                        color = LabColors.TextSecondary,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
 

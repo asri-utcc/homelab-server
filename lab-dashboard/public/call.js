@@ -18,7 +18,7 @@
     usage: { textIn: 0, audioIn: 0, videoIn: 0, textOut: 0, audioOut: 0 }, turnUsage: null,
     video: false, facing: 'user', camStream: null, screenStream: null, frameTimer: null,
     micStream: null, wakeLock: null, taskTimer: null, tickTimer: null, announced: new Set(),
-    switchingMode: false, activeCallSummary: '',
+    switchingMode: false, activeCallSummary: '', callSessionId: '',
     // live
     ws: null, resumeHandle: null, reconnects: 0, capCtx: null, worklet: null, playCtx: null, playAnalyser: null,
     micAnalyser: null, nextPlayAt: 0, sources: new Set(), aiSpeaking: false, lastUserEndAt: 0,
@@ -178,7 +178,13 @@
       try { navigator.mediaSession.setActionHandler('hangup', () => hangup()); } catch (_) {}
     }
   }
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && st.inCall) wake(); });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && st.inCall) {
+      wake();
+      if (st.capCtx && st.capCtx.state === 'suspended') { try { st.capCtx.resume(); } catch (_) {} }
+      if (st.playCtx && st.playCtx.state === 'suspended') { try { st.playCtx.resume(); } catch (_) {} }
+    }
+  });
 
   function grabFrame(maxW = 768, q = 0.6) {
     const v = $('cam');
@@ -216,20 +222,70 @@
     $('cam').srcObject = null; document.body.classList.remove('video'); $('btnCam').classList.remove('on');
   }
 
-  // ── tasks (งานที่สั่งด้วยเสียง) ──────────────────────────────────────
+  // ── tasks & scheduled alarms ──────────────────────────────────────────
   function renderTasks(list) {
-    const box = $('tasks'); box.innerHTML = '';
-    for (const t of (list || []).slice(0, 6)) {
+    const box = $('tasks'); if (!box) return;
+    box.innerHTML = '';
+    for (const t of (list || []).slice(0, 5)) {
+      const wrap = document.createElement('span');
+      wrap.className = `task ${t.status}`;
       const a = document.createElement('a');
-      a.className = `task ${t.status}`; a.href = t.chatUrl || '#'; a.target = '_blank';
-      a.textContent = t.title; a.title = t.summary || t.status;
-      box.appendChild(a);
+      a.href = t.chatUrl || '#';
+      a.target = '_blank';
+      a.rel = 'noopener';
+      a.style.cssText = 'color:inherit;text-decoration:none;display:inline-flex;align-items:center;gap:5px';
+      const titleSpan = document.createElement('span');
+      titleSpan.textContent = t.title;
+      a.appendChild(titleSpan);
+      if (t.status === 'running') {
+        const meta = document.createElement('span');
+        meta.className = 'task-meta';
+        meta.textContent = t.liveStep ? `· ${t.liveStep} (${t.elapsedSec || 0}s)` : `· ${t.elapsedSec || 0}s`;
+        a.appendChild(meta);
+      }
+      a.title = t.liveStep || t.summary || t.status;
+      wrap.appendChild(a);
+      if (t.status === 'running') {
+        const cancelBtn = document.createElement('button');
+        cancelBtn.type = 'button';
+        cancelBtn.className = 'task-x';
+        cancelBtn.textContent = '✕';
+        cancelBtn.title = 'ยกเลิกงานนี้';
+        cancelBtn.onclick = (ev) => {
+          ev.preventDefault(); ev.stopPropagation();
+          api('/api/voice/tasks/cancel', { id: t.id }).then(() => { toast('ยกเลิกงานแล้ว'); pollTasks(); }).catch((e) => toast(e.message));
+        };
+        wrap.appendChild(cancelBtn);
+      }
+      box.appendChild(wrap);
+    }
+  }
+  function renderSchedules(list) {
+    const box = $('schedules'); if (!box) return;
+    box.innerHTML = '';
+    for (const s of (list || []).slice(0, 4)) {
+      const chip = document.createElement('span');
+      chip.className = 'sched-chip';
+      const txt = document.createElement('span');
+      txt.textContent = `⏰ ${s.timeHHMM || ''} ${s.title}${s.repeat && s.repeat !== 'once' ? ' (' + s.repeat + ')' : ''}`;
+      chip.title = s.runAtThai || s.message || '';
+      chip.appendChild(txt);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = '✕';
+      btn.title = 'ยกเลิกเวลาโทรปลุก';
+      btn.onclick = () => {
+        api('/api/voice/schedules/cancel', { id: s.id }).then(() => { toast('ยกเลิกโทรปลุกแล้ว'); pollTasks(); }).catch((e) => toast(e.message));
+      };
+      chip.appendChild(btn);
+      box.appendChild(chip);
     }
   }
   async function pollTasks() {
     try {
       const j = await api(`/api/voice/tasks?inCall=${st.inCall ? 1 : 0}`);
       renderTasks(j.tasks);
+      if (Array.isArray(j.schedules)) renderSchedules(j.schedules);
       if (!st.inCall) return;
       for (const t of j.tasks) {
         if (t.status === 'running' || t.announced || st.announced.has(t.id)) continue;
@@ -297,15 +353,22 @@
     src.connect(st.micAnalyser); src.connect(st.worklet);
     st.worklet.port.onmessage = (e) => {
       if (!st.ws || st.ws.readyState !== 1 || !st.liveReady || st.muted) return;
-      st.ws.send(JSON.stringify({ realtimeInput: { audio: { data: b64FromBuf(e.data), mimeType: 'audio/pcm;rate=16000' } } }));
+      if (st.ws.bufferedAmount > 512 * 1024) return;
+      try {
+        st.ws.send(JSON.stringify({ realtimeInput: { audio: { data: b64FromBuf(e.data), mimeType: 'audio/pcm;rate=16000' } } }));
+      } catch (_) {}
     };
     st.playCtx = new AudioContext({ sampleRate: 24000 });
+    st.playCtx.onstatechange = () => { if (st.inCall && st.playCtx && st.playCtx.state === 'suspended') { try { st.playCtx.resume(); } catch (_) {} } };
+    st.capCtx.onstatechange = () => { if (st.inCall && st.capCtx && st.capCtx.state === 'suspended') { try { st.capCtx.resume(); } catch (_) {} } };
     st.playAnalyser = st.playCtx.createAnalyser(); st.playAnalyser.fftSize = 512;
     st.playAnalyser.connect(st.playCtx.destination);
     await st.capCtx.resume(); await st.playCtx.resume();
   }
 
   function playPcm(b64, rate = 24000) {
+    if (!st.playCtx || st.playCtx.state === 'closed') return;
+    if (st.playCtx.state === 'suspended') { try { st.playCtx.resume(); } catch (_) {} }
     const i16 = new Int16Array(bufFromB64(b64));
     const f32 = new Float32Array(i16.length);
     for (let i = 0; i < i16.length; i++) f32[i] = i16[i] / 32768;
@@ -346,19 +409,35 @@
       let m; try { m = JSON.parse(raw); } catch (_) { return; }
       onLiveMessage(m, greet);
     };
+    ws.onerror = () => {
+      // onclose will run immediately after and trigger auto-reconnect
+    };
     ws.onclose = (ev) => {
       if (st.ws !== ws) return;
       st.liveReady = false;
       if (!st.inCall || st.closingOnPurpose || st.mode !== 'live') return;
-      if (st.reconnects < 4) {
+      if (st.reconnects < 8) {
         st.reconnects += 1;
-        addCap('sys', `สายหลุด (${ev.code}) กำลังต่อใหม่…`);
-        setTimeout(() => connectLive({
-          handoffContext: buildHandoffContext(),
-          history: st.history.slice(-12),
-          callbackSummary: st.activeCallSummary,
-        }).catch((e) => { toast('ต่อสายใหม่ไม่ได้: ' + e.message); hangup(); }), 600 * st.reconnects);
-      } else { toast(`สายหลุด: ${ev.code} ${ev.reason || ''}`); hangup(); }
+        const delayMs = Math.min(5000, 700 * st.reconnects);
+        addCap('sys', `สายสะดุด (${ev.code}) กำลังต่อใหม่ครั้งที่ ${st.reconnects}…`);
+        setStatus(`🔄 กำลังต่อสาย Live ใหม่ (${st.reconnects}/8)…`);
+        setTimeout(() => {
+          if (!st.inCall || st.mode !== 'live') return;
+          connectLive({
+            handoffContext: buildHandoffContext(),
+            history: st.history.slice(-12),
+            callbackSummary: st.activeCallSummary,
+          }).catch((e) => {
+            if (st.reconnects >= 8) {
+              toast('ต่อสาย Live ไม่ได้ — สลับเป็นโหมดฟรีให้แทนครับ: ' + e.message, 4500);
+              hotSwitchMode('lite', 'Live หลุดซ้ำ สลับมาโหมดฟรีอัตโนมัติ');
+            }
+          });
+        }, delayMs);
+      } else {
+        toast(`สาย Live หลุด (${ev.code}) — สลับเป็นโหมดฟรีให้ต่อเนื่องครับ`, 4500);
+        hotSwitchMode('lite', 'Live หลุดเกินกำหนด');
+      }
     };
   }
 
@@ -382,7 +461,11 @@
         history: st.history.slice(-12),
         callbackSummary: st.activeCallSummary,
       }).then(() => { st.closingOnPurpose = false; try { old.close(1000); } catch (_) {} })
-        .catch(() => { st.closingOnPurpose = false; });
+        .catch(() => {
+          st.closingOnPurpose = false;
+          // Retry cleanly via normal reconnect instead of leaving old WS to die silently
+          try { old.close(4000, 'goAway_retry'); } catch (_) {}
+        });
       return;
     }
     if (m.usageMetadata) st.turnUsage = m.usageMetadata;
@@ -443,11 +526,20 @@
       addCap('sys', `🛠️ ${toolLabel(c.name)}…`);
       let result;
       try {
-        const body = { name: c.name, args: c.args || {}, mode: 'live' };
+        const body = {
+          name: c.name,
+          args: c.args || {},
+          mode: 'live',
+          callSessionId: st.callSessionId,
+          rawUserText: st.liveUserTurnText || '',
+        };
         if (c.name === 'run_lab_task' && st.video) body.image = grabFrame(1280, 0.75);
         result = (await api('/api/voice/tool', body)).result;
       } catch (err) { result = { error: err.message }; }
-      if (c.name === 'run_lab_task' && result && result.ok) { addCap('sys', `📋 ส่งงานแล้ว: ${result.title}`); pollTasks(); }
+      if (c.name === 'run_lab_task' && result && result.ok) { addCap('sys', `📋 ส่งงานเข้าแชทแล้ว: ${result.title}`); pollTasks(); }
+      if ((c.name === 'schedule_call' || c.name === 'cancel_scheduled_call') && result && result.ok) {
+        addCap('sys', `⏰ ${result.message || 'อัปเดตเวลาโทรปลุกแล้ว'}`); pollTasks();
+      }
       if (c.name === 'switch_call_mode' && result && result.ok && result.switched && (result.target_mode === 'live' || result.target_mode === 'lite')) {
         pendingSwitch = { target: result.target_mode, reason: (c.args && c.args.reason) || 'สั่งด้วยเสียง' };
       }
@@ -466,9 +558,15 @@
     get_lab_status: 'ดูสถานะเซิร์ฟเวอร์',
     get_energy: 'อ่านมิเตอร์ไฟ',
     get_health_summary: 'เช็คสุขภาพและมือถือ',
+    check_emails: 'ค้นหาอีเมล Gmail',
+    check_services: 'ตรวจบริการ/STT/Docker',
+    search_notes: 'ค้นหาโน้ตและความจำ',
+    schedule_call: 'ตั้งเวลาโทรปลุก',
+    list_scheduled_calls: 'ดูรายการโทรปลุก',
+    cancel_scheduled_call: 'ยกเลิกโทรปลุก',
     switch_call_mode: 'สลับโหมดสาย',
-    run_lab_task: 'ส่งงานให้ทีม AI',
-    check_tasks: 'เช็คงาน',
+    run_lab_task: 'ส่งคำสั่งตรงเข้าห้องแชท AI',
+    check_tasks: 'เช็คความคืบหน้างาน',
     cancel_task: 'ยกเลิกงาน',
   }[n] || n);
 
@@ -559,8 +657,8 @@
     if (st.forceWhisper) return;
     st.forceWhisper = true;
     stopListening();
-    addCap('sys', `🎙️ สลับเป็น Whisper ในเครื่องอัตโนมัติ${reason ? ` (${reason})` : ''}`);
-    toast('สลับเป็น Whisper Local อัตโนมัติ', 3000);
+    addCap('sys', `🎙️ สลับเป็น Typhoon ASR (ไทย) อัตโนมัติ${reason ? ` (${reason})` : ''}`);
+    toast('สลับเป็น Typhoon ASR (ไทย) อัตโนมัติ', 3000);
     if (st.inCall && st.mode === 'lite' && !st.muted && !st.speaking && !st.thinking) {
       startVad();
     }
@@ -641,7 +739,7 @@
         interimEl.textContent = preview;
         setStatus(IS_ANDROID ? '🎙️ กำลังรับเสียง…' : '🎙️ กำลังรับเสียง… (หยุดพูด 1.5 วิ หรือแตะวงกลมเพื่อส่ง)');
         if (!IS_ANDROID) {
-          scheduleCommit(lastInterim ? 2200 : 1500);
+          scheduleCommit(lastInterim ? 1600 : 1100);
         }
       }
     };
@@ -679,7 +777,7 @@
       if (fatalSr) {
         if (prefs.liteStt !== 'webspeech') return switchToWhisperFallback(lastError);
         st.srFails += 1;
-        toast(`Web Speech มีปัญหา (${lastError}) — แนะนำสลับเป็น Whisper Local ในตั้งค่า`, 4500);
+        toast(`Web Speech มีปัญหา (${lastError}) — แนะนำสลับเป็น Typhoon ASR ในตั้งค่า`, 4500);
         if (st.srFails >= 2) { setStatus(`⚠️ Web Speech ใช้งานไม่ได้ (${lastError})`); return; }
       } else if (lastError === 'no-speech' && elapsed >= 2000) {
         // เงียบปกติจนหมดรอบ ไม่นับเป็นความล้มเหลว
@@ -689,8 +787,8 @@
         st.srFails += 1;
         if (st.srFails >= 3) {
           if (prefs.liteStt !== 'webspeech') return switchToWhisperFallback('Web Speech ตัดเองซ้ำๆ');
-          toast('Web Speech ตัดเองซ้ำๆ — แนะนำเปลี่ยนระบบฟังเสียงเป็น Whisper Local ในตั้งค่า ⚙️', 5500);
-          setStatus('⚠️ Web Speech ตัดเองซ้ำๆ (เปลี่ยนเป็น Whisper ในตั้งค่า ⚙️)');
+          toast('Web Speech ตัดเองซ้ำๆ — แนะนำเปลี่ยนระบบฟังเสียงเป็น Typhoon ASR ในตั้งค่า ⚙️', 5500);
+          setStatus('⚠️ Web Speech ตัดเองซ้ำๆ (เปลี่ยนเป็น Typhoon ASR ในตั้งค่า ⚙️)');
           return;
         }
       }
@@ -771,7 +869,7 @@
       stopping: false, noiseFloor: 0.012, samples: 0,
     };
     vad = myVad;
-    setStatus('🎧 กำลังฟัง (Whisper Local)… สั่งการได้เลยขอรับ');
+    setStatus('🎧 กำลังฟัง (Typhoon ASR ไทย)… สั่งการได้เลยขอรับ');
 
     myVad.timer = setInterval(() => {
       if (vad !== myVad || !st.micAnalyser || myVad.stopping) return;
@@ -804,7 +902,7 @@
             rec = new MediaRecorder(st.micStream);
           }
           myVad.rec = rec;
-          setStatus('🎙️ กำลังรับเสียง (Whisper)… หยุดพูด 1.5 วิ หรือแตะวงกลมเพื่อส่ง');
+          setStatus('🎙️ กำลังรับเสียง (Typhoon ASR)… หยุดพูด 1.5 วิ หรือแตะวงกลมเพื่อส่ง');
           rec.ondataavailable = (e) => { if (e.data && e.data.size && vad === myVad) myVad.chunks.push(e.data); };
           rec.onstop = async () => {
             if (vad !== myVad) return;
@@ -817,13 +915,13 @@
             st.hearingSpeech = false;
             const blob = new Blob(chunks, { type: recMime });
             if (dur < 250 || blob.size < 1200) {
-              setStatus('🎧 กำลังฟัง (Whisper Local)… สั่งการได้เลยขอรับ');
+              setStatus('🎧 กำลังฟัง (Typhoon ASR ไทย)… สั่งการได้เลยขอรับ');
               return;
             }
             stopVad();
             if (gen !== st.liteGen || !st.inCall || st.muted) return;
             st.thinking = true;
-            setStatus('📝 กำลังถอดเสียงด้วย Whisper…');
+            setStatus('📝 กำลังถอดเสียงด้วย Typhoon ASR…');
             abortLiteNet();
             const ac = new AbortController();
             st.liteAbort = ac;
@@ -856,7 +954,7 @@
               if (gen !== st.liteGen) return;
               st.thinking = false;
               if (!err || err.name !== 'AbortError') {
-                addCap('sys', '⚠️ เชื่อมต่อ Whisper ไม่สำเร็จ: ' + (err && err.message || 'error'));
+                addCap('sys', '⚠️ เชื่อมต่อ Typhoon ASR ไม่สำเร็จ: ' + (err && err.message || 'error'));
               }
               st.listenTimer = setTimeout(() => { if (gen === st.liteGen) listen(); }, 600);
             } finally {
@@ -868,7 +966,7 @@
       } else {
         if (rms > holdThr) {
           myVad.voiceAt = now;
-        } else if (now - myVad.voiceAt > 1500) {
+        } else if (now - myVad.voiceAt > 1050) {
           commitVadNow();
         }
         if (now - myVad.startAt > 25000) {
@@ -901,7 +999,7 @@
     const ac = new AbortController();
     st.liteAbort = ac;
     try {
-      const body = { text, history: st.history, model: prefs.liteModel };
+      const body = { text, history: st.history, model: prefs.liteModel, callSessionId: st.callSessionId };
       if (st.video) body.image = grabFrame(768, 0.6);
       const j = await api('/api/voice/brain', body, { signal: ac.signal });
       if (gen !== st.liteGen) return;
@@ -909,7 +1007,7 @@
       $('latency').textContent = `⚡ ${((performance.now() - t0) / 1000).toFixed(1)}s`;
       for (const t of j.tools || []) {
         addCap('sys', `🛠️ ${toolLabel(t.name)}${t.name === 'run_lab_task' && t.result && t.result.ok ? ': ' + t.result.title : ''}`);
-        if (t.name === 'run_lab_task') pollTasks();
+        if (t.name === 'run_lab_task' || t.name === 'schedule_call' || t.name === 'cancel_scheduled_call') pollTasks();
       }
       st.costThb += j.costThb || 0; refreshMeter();
       st.history.push({ role: 'user', text: system ? `(ระบบ) ${text}` : text }, { role: 'model', text: j.reply });
@@ -961,9 +1059,9 @@
           const nextMsg = st.pendingAnnounce.shift();
           return speakLite(nextMsg);
         }
-        // รอเสียงก้องจากลำโพงจางลง ~350ms ก่อนเปิดไมค์ฟังต่อ
+        // รอเสียงก้องจากลำโพงจางลง ~220ms ก่อนเปิดไมค์ฟังต่อ
         setStatus(st.muted ? '🔇 ปิดไมค์อยู่' : '🎧 พร้อมฟัง…');
-        st.listenTimer = setTimeout(() => { if (gen === st.liteGen) listen(); }, 350);
+        st.listenTimer = setTimeout(() => { if (gen === st.liteGen) listen(); }, 220);
         return;
       }
       if (!useDevice && items[i + 1]) fetchAudio(items[i + 1]).catch(() => {});
@@ -1117,6 +1215,7 @@
     if (st.inCall) return;
     if (!navigator.mediaDevices || !window.isSecureContext) return toast('ต้องเปิดผ่าน https เพื่อใช้ไมค์');
     st.inCall = true; st.startedAt = Date.now(); st.liveSegmentStartedAt = st.mode === 'live' ? st.startedAt : 0;
+    st.callSessionId = `call_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
     st.costThb = 0; st.announced = new Set(); st.liteGen++; st.switchingMode = false;
     st.liveUserTurnText = ''; st.liveAiTurnText = ''; st.history = [];
     st.usage = { textIn: 0, audioIn: 0, videoIn: 0, textOut: 0, audioOut: 0 };
@@ -1200,7 +1299,7 @@
   function setMode(mode) {
     if (st.inCall) return hotSwitchMode(mode, 'กดสลับโหมด');
     applyModeClasses(mode);
-    if (mode === 'lite' && !SR) addCap('sys', 'เบราว์เซอร์นี้ไม่มี Web Speech — จะใช้ Whisper ในเครื่องแทน (ช้ากว่า)');
+    if (mode === 'lite' && !SR) addCap('sys', 'เบราว์เซอร์นี้ไม่มี Web Speech — จะใช้ Typhoon ASR (ไทย) บนเซิร์ฟเวอร์แทน');
     setStatus(mode === 'live' ? 'Live: คุยต่อเนื่อง พูดแทรกได้ เห็นภาพกล้องแบบสด' : 'ฟรี: ฟังทีละประโยค ตอบด้วยเสียงไทยในเครื่อง');
   }
   $('modeSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setMode(b.dataset.mode); });
@@ -1284,6 +1383,7 @@
         · Live คิดบริบทเดิมซ้ำทุกตาพูด สายยาวจึงแพงขึ้นเรื่อยๆ (บีบบริบทไว้ที่ 16k tokens) · เปิดกล้องเพิ่มค่าภาพ 1 เฟรม/วินาที`;
       if (!cfg.hasKey) toast('ยังไม่มี GEMINI_API_KEY — ใช้ได้เฉพาะเสียงมือถือ', 6000);
       if (!st.inCall) renderTasks(cfg.tasks);
+      if (Array.isArray(cfg.schedules)) renderSchedules(cfg.schedules);
     } catch (err) {
       if (err.message !== 'login') toast('โหลดค่าไม่สำเร็จ: ' + err.message);
     }
@@ -1309,6 +1409,21 @@
       });
     }, 150);
   }
+  if ($('btnAddAlarm')) {
+    $('btnAddAlarm').addEventListener('click', async () => {
+      const time_hhmm = ($('alarmTime') && $('alarmTime').value || '').trim();
+      const title = ($('alarmTitle') && $('alarmTitle').value || '').trim() || 'โทรปลุกตอนเช้า';
+      if (!time_hhmm) return toast('กรุณาเลือกเวลาโทรปลุกครับ');
+      try {
+        const j = await api('/api/voice/schedules', { time_hhmm, title });
+        toast(`⏰ ตั้งโทรปลุก ${j.confirmedThaiTime || time_hhmm} แล้วครับ`, 4000);
+        if ($('alarmTitle')) $('alarmTitle').value = '';
+        pollTasks();
+      } catch (e) {
+        toast('ตั้งปลุกไม่สำเร็จ: ' + e.message, 4500);
+      }
+    });
+  }
   if ('speechSynthesis' in window) speechSynthesis.getVoices();
-  window.addEventListener('pagehide', () => { if (st.inCall) hangup(); });
+  window.addEventListener('pagehide', (e) => { if (st.inCall && (!e || !e.persisted)) hangup(); });
 })();

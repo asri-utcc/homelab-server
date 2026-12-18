@@ -40,8 +40,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
 /**
@@ -397,6 +400,7 @@ class WahidCallService : Service() {
 
     private fun startDurationAndHeartbeatTimer(baseUrl: String) {
         timerJob?.cancel()
+        val announcedIds = mutableSetOf<String>()
         timerJob = scope.launch {
             val startedAt = System.currentTimeMillis()
             var beatTick = 0
@@ -404,7 +408,7 @@ class WahidCallService : Service() {
                 val sec = (System.currentTimeMillis() - startedAt) / 1000L
                 _state.value = _state.value.copy(durationSec = sec)
                 beatTick++
-                if (beatTick % 5 == 0) {
+                if (beatTick % 4 == 1) {
                     runCatching {
                         val cookie = android.webkit.CookieManager.getInstance().getCookie(baseUrl).orEmpty()
                         val req = Request.Builder()
@@ -412,7 +416,61 @@ class WahidCallService : Service() {
                             .apply { if (cookie.isNotBlank()) header("Cookie", cookie) }
                             .get()
                             .build()
-                        heartbeatClient.newCall(req).execute().close()
+                        heartbeatClient.newCall(req).execute().use { resp ->
+                            if (!resp.isSuccessful) return@use
+                            val raw = resp.body?.string().orEmpty()
+                            val json = JSONObject(raw)
+                            val arr = json.optJSONArray("tasks") ?: return@use
+                            val parsed = mutableListOf<CallTaskItem>()
+                            for (i in 0 until arr.length().coerceAtMost(4)) {
+                                val t = arr.optJSONObject(i) ?: continue
+                                val tid = t.optString("id")
+                                val title = t.optString("title")
+                                val status = t.optString("status")
+                                val liveStep = t.optString("liveStep")
+                                val elapsedSec = t.optInt("elapsedSec", 0)
+                                val summary = t.optString("summary")
+                                val chatUrl = t.optString("chatUrl")
+                                val announced = t.optBoolean("announced", false)
+                                val finishedAt = t.optLong("finishedAt", 0L)
+                                if (tid.isNotBlank()) {
+                                    parsed.add(
+                                        CallTaskItem(
+                                            id = tid,
+                                            title = title,
+                                            status = status,
+                                            liveStep = liveStep,
+                                            elapsedSec = elapsedSec,
+                                            summary = summary,
+                                            chatUrl = chatUrl
+                                        )
+                                    )
+                                }
+                                if (status != "running" && !announced && tid !in announcedIds && finishedAt >= startedAt - 10 * 60 * 1000L) {
+                                    announcedIds.add(tid)
+                                    val word = when (status) {
+                                        "completed" -> "เสร็จแล้ว"
+                                        "aborted" -> "ถูกยกเลิก"
+                                        else -> "มีปัญหา"
+                                    }
+                                    val spoken = "เรียนนายท่านครับ งาน $title $word${if (summary.isNotBlank()) " สรุปคือ $summary" else ""} ครับ"
+                                    val curList = (_state.value.transcript + CallTranscriptItem(role = "sys", text = "🔔 งาน $title $word")).takeLast(40)
+                                    _state.value = _state.value.copy(transcript = curList)
+                                    engine?.announceSystemMessage(spoken)
+                                    runCatching {
+                                        val ackBody = JSONObject().put("id", tid).toString()
+                                            .toRequestBody("application/json; charset=utf-8".toMediaType())
+                                        val ackReq = Request.Builder()
+                                            .url("$baseUrl/api/voice/announced")
+                                            .apply { if (cookie.isNotBlank()) header("Cookie", cookie) }
+                                            .post(ackBody)
+                                            .build()
+                                        heartbeatClient.newCall(ackReq).execute().close()
+                                    }
+                                }
+                            }
+                            _state.value = _state.value.copy(activeTasks = parsed)
+                        }
                     }
                 }
                 delay(1000L)
@@ -621,7 +679,7 @@ class WahidCallService : Service() {
             if (wakeLock?.isHeld == true) return
             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
             wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "HomelabApp:WahidCallWakeLock").apply {
-                acquire(30 * 60 * 1000L) // max 30 min safety
+                acquire(3 * 60 * 60 * 1000L) // max 3 hours safety
             }
         }
     }

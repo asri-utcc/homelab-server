@@ -39,6 +39,16 @@ data class CallTranscriptItem(
     val timestampMs: Long = System.currentTimeMillis()
 )
 
+data class CallTaskItem(
+    val id: String,
+    val title: String,
+    val status: String,
+    val liveStep: String = "",
+    val elapsedSec: Int = 0,
+    val summary: String = "",
+    val chatUrl: String = ""
+)
+
 data class IncomingCallPayload(
     val callId: String,
     val callerName: String = "วาฮิด (Homelab)",
@@ -72,5 +82,6 @@ data class WahidCallUiState(
     val isUserSpeaking: Boolean = false,
     val isThinking: Boolean = false,
     val initiatedFromWatch: Boolean = false,
-    val transcript: List<CallTranscriptItem> = emptyList()
+    val transcript: List<CallTranscriptItem> = emptyList(),
+    val activeTasks: List<CallTaskItem> = emptyList()
 )

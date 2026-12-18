@@ -24,6 +24,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -42,6 +44,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -103,6 +106,9 @@ class WahidAudioEngine(
     private val liveSetupReady = AtomicBoolean(false)
     private var liveModelUsed: String = "gemini-4-live"
     private var liveStartedAtMs: Long = 0L
+    @Volatile private var callSessionId: String = ""
+    @Volatile private var liveResumeHandle: String? = null
+    private val pendingAnnouncements = ConcurrentLinkedQueue<String>()
 
     // Live token usage accumulators (latched per turn and summed on turnComplete, matching public/call.js)
     private val pendingTurnUsage = AtomicReference<JSONObject?>(null)
@@ -128,6 +134,9 @@ class WahidAudioEngine(
         active = true
         muted = false
         accumulatedCostThb = 0.0
+        callSessionId = "acall_${System.currentTimeMillis().toString(36)}"
+        liveResumeHandle = null
+        pendingAnnouncements.clear()
         synchronized(historyLock) { history.clear() }
 
         configureCommunicationAudio(preferBluetooth)
@@ -145,6 +154,23 @@ class WahidAudioEngine(
 
     fun interruptSpeaking() {
         stopPlaybackOnly()
+    }
+
+    fun announceSystemMessage(text: String) {
+        val clean = text.trim()
+        if (clean.isBlank() || !active) return
+        if (currentMode == CallMode.LIVE) {
+            val ws = liveWebSocket
+            if (ws != null && liveSetupReady.get()) {
+                val frame = JSONObject().put(
+                    "realtimeInput",
+                    JSONObject().put("text", "[ระบบ] $clean — รายงานนายท่านสั้นๆ แบบพ่อบ้านชายวาฮิด")
+                )
+                runCatching { ws.send(frame.toString()) }
+            }
+        } else {
+            pendingAnnouncements.offer(clean)
+        }
     }
 
     fun hotSwitchMode(targetMode: CallMode, reason: String = "") {
@@ -485,31 +511,65 @@ class WahidAudioEngine(
             recorder.startRecording()
             callbacks.onStatusChanged("🎧 โหมดฟรี · กำลังฟังนายท่าน...")
 
+            var noiseFloor = 260.0
+            var floorSamples = 0
+            var badReadCount = 0
+
             while (scope.isActive && active && currentMode == CallMode.LITE) {
+                // Speak any queued background task completion announcements when idle
+                val queuedAnn = pendingAnnouncements.poll()
+                if (!queuedAnn.isNullOrBlank()) {
+                    callbacks.onTranscriptAdded("model", queuedAnn)
+                    appendHistory("model", queuedAnn)
+                    speakLiteWithMicPause(recorder, pcmBuf, queuedAnn, cacheKey = null)
+                    if (active && currentMode == CallMode.LITE) {
+                        callbacks.onStatusChanged("🎧 โหมดฟรี · กำลังฟังนายท่าน...")
+                    }
+                    continue
+                }
+
                 if (muted || aiSpeaking) {
                     callbacks.onSpeakingState(aiSpeaking = aiSpeaking, userSpeaking = false, thinking = false)
                     delay(120L)
                     continue
                 }
 
-                // Wait for speech onset via RMS VAD
+                // Wait for speech onset via adaptive-noise-floor RMS VAD
                 val speechBytes = ByteArrayOutputStream()
                 val preRoll = ArrayDeque<ByteArray>(5)
                 var inSpeech = false
                 var speechMs = 0
                 var silenceMs = 0
-                val speechThreshold = 620.0
-                val maxSpeechMs = 16_000
-                val endSilenceMs = 1_150
+                val maxSpeechMs = 22_000
+                val endSilenceMs = 900
 
                 while (scope.isActive && active && currentMode == CallMode.LITE && !muted && !aiSpeaking) {
+                    if (!inSpeech && pendingAnnouncements.isNotEmpty()) break
                     val read = recorder.read(pcmBuf, 0, frameSamples)
                     if (read <= 0) {
-                        delay(40L)
+                        badReadCount++
+                        if (badReadCount >= 15) {
+                            badReadCount = 0
+                            runCatching {
+                                recorder.stop()
+                                delay(120L)
+                                recorder.startRecording()
+                            }
+                        } else {
+                            delay(40L)
+                        }
                         continue
                     }
+                    badReadCount = 0
                     val rms = computeRms(pcmBuf, read)
                     val rawFrame = shortsToLittleEndianBytes(pcmBuf, read)
+
+                    if (!inSpeech) {
+                        floorSamples++
+                        val alpha = if (floorSamples < 12) 0.25 else 0.05
+                        noiseFloor = noiseFloor * (1.0 - alpha) + rms.coerceAtMost(900.0) * alpha
+                    }
+                    val speechThreshold = (noiseFloor * 2.4 + 140.0).coerceIn(360.0, 1400.0)
 
                     if (!inSpeech) {
                         if (preRoll.size >= 4) preRoll.removeFirst()
@@ -524,7 +584,7 @@ class WahidAudioEngine(
                         }
                     } else {
                         speechBytes.write(rawFrame)
-                        if (rms >= speechThreshold * 0.72) {
+                        if (rms >= speechThreshold * 0.68) {
                             speechMs += 100
                             silenceMs = 0
                         } else {
@@ -666,19 +726,38 @@ class WahidAudioEngine(
     }
 
     private suspend fun callLiteBrain(text: String): JSONObject? {
-        return runCatching {
-            val histArr = JSONArray()
-            synchronized(historyLock) {
-                history.takeLast(14).forEach { (role, msg) ->
-                    histArr.put(JSONObject().put("role", role).put("text", msg))
-                }
+        val histArr = JSONArray()
+        synchronized(historyLock) {
+            history.takeLast(14).forEach { (role, msg) ->
+                histArr.put(JSONObject().put("role", role).put("text", msg))
             }
-            val payload = JSONObject().apply {
-                put("text", text)
-                put("history", histArr)
+        }
+        val payload = JSONObject().apply {
+            put("text", text)
+            put("history", histArr)
+            if (callSessionId.isNotBlank()) put("callSessionId", callSessionId)
+        }
+        for (attempt in 0..1) {
+            val res = runCatching { postJson("$baseUrl/api/voice/brain", payload) }.getOrNull()
+            if (res != null) return res
+            if (attempt == 0 && active) delay(350L)
+        }
+        return null
+    }
+
+    private fun splitTtsSentences(text: String): List<String> {
+        val clean = text.replace(Regex("[*_`#>|]"), "").replace(Regex("https?://\\S+"), "").trim()
+        if (clean.length <= 130) return if (clean.isBlank()) emptyList() else listOf(clean)
+        val raw = clean.split(Regex("(?<=[.!?。…])\\s+|\\n+")).map { it.trim() }.filter { it.isNotEmpty() }
+        val out = mutableListOf<String>()
+        for (p in raw) {
+            if (out.isNotEmpty() && out.last().length + p.length < 115) {
+                out[out.lastIndex] = out.last() + " " + p
+            } else {
+                out.add(p)
             }
-            postJson("$baseUrl/api/voice/brain", payload)
-        }.getOrNull()
+        }
+        return out
     }
 
     private suspend fun speakLiteTts(text: String, cacheKey: String?) {
@@ -689,21 +768,36 @@ class WahidAudioEngine(
         callbacks.onStatusChanged("🗣️ วาฮิดกำลังพูด...")
 
         try {
-            val audioFile: File? = if (cacheKey != null) {
+            if (cacheKey != null) {
                 val cached = File(context.cacheDir, "$cacheKey.audio")
-                if (cached.exists() && cached.length() > 512L) {
-                    cached
-                } else {
-                    fetchTtsToFile(clean, cached)
+                val audioFile = if (cached.exists() && cached.length() > 512L) cached else fetchTtsToFile(clean, cached)
+                if (audioFile != null && audioFile.exists() && audioFile.length() > 100L && active) {
+                    playAudioFileBlocking(audioFile)
                 }
             } else {
-                val tmp = File(context.cacheDir, "wahid_tts_${System.currentTimeMillis()}.audio")
-                fetchTtsToFile(clean, tmp)
-            }
-
-            if (audioFile != null && audioFile.exists() && audioFile.length() > 100L && active) {
-                playAudioFileBlocking(audioFile)
-                if (cacheKey == null) runCatching { audioFile.delete() }
+                // Split into sentences and prefetch next sentence in parallel while playing current!
+                val sentences = splitTtsSentences(clean)
+                if (sentences.isEmpty()) return
+                var currentJob = scope.async(Dispatchers.IO) {
+                    fetchTtsToFile(sentences[0], File(context.cacheDir, "wahid_tts_${System.nanoTime()}.audio"))
+                }
+                for (i in sentences.indices) {
+                    if (!active || !aiSpeaking) {
+                        currentJob.cancel()
+                        break
+                    }
+                    val nextJob = if (i + 1 < sentences.size) {
+                        scope.async(Dispatchers.IO) {
+                            fetchTtsToFile(sentences[i + 1], File(context.cacheDir, "wahid_tts_${System.nanoTime()}.audio"))
+                        }
+                    } else null
+                    val audioFile = runCatching { currentJob.await() }.getOrNull()
+                    if (audioFile != null && audioFile.exists() && audioFile.length() > 100L && active && aiSpeaking) {
+                        playAudioFileBlocking(audioFile)
+                        runCatching { audioFile.delete() }
+                    }
+                    if (nextJob != null) currentJob = nextJob
+                }
             }
         } finally {
             aiSpeaking = false
@@ -789,6 +883,7 @@ class WahidAudioEngine(
         val handoffText = buildHandoffContext()
         val tokenBody = JSONObject().apply {
             put("voice", "Charon")
+            liveResumeHandle?.takeIf { it.isNotBlank() }?.let { put("resumeHandle", it) }
             if (handoffText.isNotBlank()) put("handoffContext", handoffText)
             if (incomingSummary.isNotBlank()) put("callbackSummary", incomingSummary)
         }
@@ -832,9 +927,17 @@ class WahidAudioEngine(
         track.play()
 
         val wsClosed = AtomicBoolean(false)
+        val goAwayReconnect = AtomicBoolean(false)
         val switchBackRequested = AtomicBoolean(false)
         val inputTranscriptBuf = StringBuilder()
         val outputTranscriptBuf = StringBuilder()
+        val pcmOutChannel = Channel<ByteArray>(capacity = 96)
+        val playbackJob = scope.launch(Dispatchers.IO) {
+            for (pcm in pcmOutChannel) {
+                if (!active || currentMode != CallMode.LIVE) break
+                runCatching { track.write(pcm, 0, pcm.size) }
+            }
+        }
 
         val listener = object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -847,11 +950,13 @@ class WahidAudioEngine(
                     raw = text,
                     ws = webSocket,
                     track = track,
+                    pcmOutChannel = pcmOutChannel,
                     inputBuf = inputTranscriptBuf,
                     outputBuf = outputTranscriptBuf,
                     isHotSwitch = isHotSwitch,
                     incomingSummary = incomingSummary,
-                    switchBackRequested = switchBackRequested
+                    switchBackRequested = switchBackRequested,
+                    goAwayReconnect = goAwayReconnect
                 )
             }
 
@@ -879,10 +984,13 @@ class WahidAudioEngine(
             delay(60L)
         }
         if (!liveSetupReady.get() || wsClosed.get()) {
+            pcmOutChannel.close()
+            playbackJob.cancel()
             runCatching { ws.close(1000, "setup_failed") }
             if (liveWebSocket === ws) liveWebSocket = null
             runCatching { track.stop(); track.release() }
             if (liveAudioTrack === track) liveAudioTrack = null
+            liveResumeHandle = null
             callbacks.onTranscriptAdded("sys", "สาย Gemini Live เชื่อมไม่ติด กำลังสลับกลับเป็นโหมดฟรี")
             if (active && currentMode == CallMode.LIVE) {
                 hotSwitchMode(CallMode.LITE, reason = "live_connect_failed")
@@ -911,6 +1019,8 @@ class WahidAudioEngine(
         }.getOrNull()
 
         if (recorder == null || recorder.state != AudioRecord.STATE_INITIALIZED) {
+            pcmOutChannel.close()
+            playbackJob.cancel()
             runCatching { ws.close(1000, "mic_init_failed") }
             if (liveWebSocket === ws) liveWebSocket = null
             runCatching { track.stop(); track.release() }
@@ -928,10 +1038,11 @@ class WahidAudioEngine(
 
         val chunkSamples = 1600 // 100ms
         val pcmBuf = ShortArray(chunkSamples)
+        var liveBadReads = 0
 
         try {
             recorder.startRecording()
-            while (scope.isActive && active && currentMode == CallMode.LIVE && !wsClosed.get()) {
+            while (scope.isActive && active && currentMode == CallMode.LIVE && !wsClosed.get() && !goAwayReconnect.get()) {
                 if (switchBackRequested.get()) {
                     delay(1400L)
                     hotSwitchMode(CallMode.LITE, reason = "user_requested_lite")
@@ -939,9 +1050,16 @@ class WahidAudioEngine(
                 }
                 val read = recorder.read(pcmBuf, 0, chunkSamples)
                 if (read <= 0) {
-                    delay(30L)
+                    liveBadReads++
+                    if (liveBadReads >= 15) {
+                        liveBadReads = 0
+                        runCatching { recorder.stop(); delay(100L); recorder.startRecording() }
+                    } else {
+                        delay(30L)
+                    }
                     continue
                 }
+                liveBadReads = 0
                 if (muted) continue
 
                 val rms = computeRms(pcmBuf, read)
@@ -964,6 +1082,8 @@ class WahidAudioEngine(
         } catch (_: CancellationException) {
             // Normal cancel
         } finally {
+            pcmOutChannel.close()
+            playbackJob.cancel()
             runCatching { aec?.release() }
             runCatching { ns?.release() }
             runCatching {
@@ -980,7 +1100,15 @@ class WahidAudioEngine(
             if (liveAudioTrack === track) liveAudioTrack = null
         }
 
-        if (active && currentMode == CallMode.LIVE && wsClosed.get() && !switching) {
+        if (active && currentMode == CallMode.LIVE && (wsClosed.get() || goAwayReconnect.get()) && !switching) {
+            if (goAwayReconnect.get() || liveResumeHandle != null) {
+                callbacks.onTranscriptAdded("sys", "🔄 กำลังต่อสาย Gemini Live ใหม่อัตโนมัติ...")
+                delay(600L)
+                if (active && currentMode == CallMode.LIVE && !switching) {
+                    runLiveSession(incomingSummary = incomingSummary, isHotSwitch = true)
+                    return
+                }
+            }
             callbacks.onTranscriptAdded("sys", "สาย Gemini Live หลุดการเชื่อมต่อ กำลังสลับกลับเป็นโหมดฟรีให้ต่อเนื่อง")
             hotSwitchMode(CallMode.LITE, reason = "live_ws_closed")
         }
@@ -990,13 +1118,26 @@ class WahidAudioEngine(
         raw: String,
         ws: WebSocket,
         track: AudioTrack,
+        pcmOutChannel: Channel<ByteArray>,
         inputBuf: StringBuilder,
         outputBuf: StringBuilder,
         isHotSwitch: Boolean,
         incomingSummary: String,
-        switchBackRequested: AtomicBoolean
+        switchBackRequested: AtomicBoolean,
+        goAwayReconnect: AtomicBoolean
     ) {
         val msg = runCatching { JSONObject(raw) }.getOrNull() ?: return
+
+        msg.optJSONObject("sessionResumptionUpdate")?.let { sru ->
+            if (sru.optBoolean("resumable", false)) {
+                val h = sru.optString("newHandle").trim()
+                if (h.isNotBlank()) liveResumeHandle = h
+            }
+        }
+        if (msg.has("goAway")) {
+            goAwayReconnect.set(true)
+            return
+        }
 
         if (msg.has("setupComplete")) {
             liveSetupReady.set(true)
@@ -1049,6 +1190,9 @@ class WahidAudioEngine(
                         put("name", name)
                         put("args", args)
                         put("mode", "live")
+                        if (callSessionId.isNotBlank()) put("callSessionId", callSessionId)
+                        val spoken = inputBuf.toString().trim()
+                        if (spoken.isNotBlank()) put("rawUserText", spoken)
                     }
                     val respJson = runCatching { postJson("$baseUrl/api/voice/tool", toolPayload) }.getOrNull()
                     val resultObj = respJson?.optJSONObject("result")
@@ -1072,6 +1216,7 @@ class WahidAudioEngine(
         msg.optJSONObject("serverContent")?.let { sc ->
             if (sc.optBoolean("interrupted", false)) {
                 aiSpeaking = false
+                while (pcmOutChannel.tryReceive().isSuccess) { /* drain buffered audio */ }
                 runCatching {
                     track.pause()
                     track.flush()
@@ -1101,7 +1246,7 @@ class WahidAudioEngine(
                         val pcm = runCatching { Base64.decode(b64, Base64.DEFAULT) }.getOrNull() ?: continue
                         aiSpeaking = true
                         callbacks.onSpeakingState(aiSpeaking = true, userSpeaking = false, thinking = false)
-                        runCatching { track.write(pcm, 0, pcm.size) }
+                        pcmOutChannel.trySend(pcm)
                     }
                 }
             }

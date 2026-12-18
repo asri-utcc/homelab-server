@@ -1,0 +1,43 @@
+# Homelab Android App (`homelab-android`)
+
+Native Android portal for the Homelab ecosystem with **embedded Tailscale (`tsnet`)**, **Biometric Unlock + Auto-Login**, and full **WebView** access to `lab-dashboard`, **Chrome Lab (`lab-browser`)**, **AI Chat**, and **Terminal** — without running a separate Tailscale or WireGuard app.
+
+## Architecture (Phase 1)
+
+1. **`tsbridge/` (Go + `tailscale.com/tsnet` → `tsbridge.aar`)**
+   - Compiled via `gomobile bind` for `arm64-v8a` and `x86_64` (Android API 26+).
+   - Runs a userspace Tailscale node inside the app (no Android `VpnService` conflict with other VPNs).
+   - Starts a loopback reverse proxy (`http://127.0.0.1:<port>`) over the encrypted Tailscale tunnel to `https://homelab.tail285279.ts.net` with WebSocket upgrade, SSE immediate flush, Cookie/Origin rewriting, and Android DNS injection.
+2. **`android/` (Kotlin + Jetpack Compose)**
+   - **Biometric Unlock (`BiometricPrompt`)** + **Android Keystore (`EncryptedSharedPreferences`)** vault.
+   - **1-Step Auto-Login:** After biometric unlock and tunnel connect, automatically checks `/api/session` or POSTs `/api/login` (`remember=1`) and injects `lab_session` into WebView's `CookieManager`.
+   - **Full-Screen Portal WebView:** Supports Dashboard, Chrome Lab (`/lab-browser`), AI Chat (`/gemini`), Terminal (`/terminal`), Voice Call mic/camera permissions, file upload chooser, and file downloads to `Downloads/`.
+   - **Collapsible Floating Tactical Dock** for 1-tap switching between Dashboard, Chrome Lab, AI Chat, Terminal, Reload, and Settings.
+
+## Offloaded Build (on Agent Hub Worker `servergigi`)
+
+Never compile Go NDK / Gradle builds directly on `homelab`. Offload to `servergigi`:
+
+```bash
+# 1. Build tsbridge.aar (caches Go, NDK r27c, gomobile under android-tsnet-v1)
+/home/dev/.local/bin/agent-ctl run \
+  --name "build-tsbridge-aar" --node servergigi --cache-key android-tsnet-v1 \
+  --input /home/dev/projects/homelab-server/homelab-android/tsbridge \
+  --input /home/dev/projects/homelab-server/homelab-android/scripts/build_tsbridge.ps1 \
+  --cmd-win 'powershell -NoProfile -ExecutionPolicy Bypass -File "%LAB_IN_DIR%\build_tsbridge.ps1"' \
+  --out-dir /home/dev/.gemini/outputs/offload/tsbridge-aar --json
+
+# 2. Build Homelab-v1.0.0.apk
+/home/dev/.local/bin/agent-ctl run \
+  --name "build-homelab-apk" --node servergigi --cache-key android-gradle-v1 \
+  --input /home/dev/projects/homelab-server/homelab-android/android \
+  --input /home/dev/.gemini/outputs/offload/tsbridge-aar/tsbridge.aar \
+  --input /home/dev/projects/homelab-server/homelab-android/scripts/build_apk.ps1 \
+  --cmd-win 'powershell -NoProfile -ExecutionPolicy Bypass -File "%LAB_IN_DIR%\build_apk.ps1"' \
+  --out-dir /home/dev/.gemini/outputs/offload/homelab-apk --json
+```
+
+## Roadmap
+- **Phase 1 (Current):** Embedded Tailscale `tsnet` + Biometric Auto-Login + Full WebView Portal (Dashboard / Chrome Lab / AI / Terminal)
+- **Phase 2:** Background GPS & Device Telemetry sync (`FusedLocationProviderClient` + `WorkManager` → `/api/mobile/telemetry`)
+- **Phase 3:** Smartwatch Health Connect sync (`androidx.health.connect` → `/api/mobile/health`)

@@ -1,0 +1,3 @@
+-keep class tsbridge.** { *; }
+-keep interface tsbridge.** { *; }
+-keep class go.** { *; }

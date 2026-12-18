@@ -153,7 +153,7 @@ Import reusable deterministic FX primitives from `../../components/fx` (see [ref
 
 ### Step 6: Deliver to User (Mandatory Auto-Telegram + Master Video Links + Cost Report)
 ทุกครั้งที่ทำวิดีโอเสร็จ **ต้องทำครบทั้ง 4 ข้อทันทีโดยไม่ต้องรอให้ผู้ใช้สั่งซ้ำ**:
-1. **ส่งไฟล์ `.mp4` พร้อมเสียงสมบูรณ์เข้า Telegram ของบังยีทุกครั้ง** *(ระบุค่าใช้จ่ายคลิปนี้เป็นบาท + ยอดเครดิตคงเหลือใน caption ด้วยเสมอ)*:
+1. **ส่งไฟล์ `.mp4` พร้อมเสียงสมบูรณ์เข้า Telegram ของนายท่านทุกครั้ง** *(ระบุค่าใช้จ่ายคลิปนี้เป็นบาท + ยอดเครดิตคงเหลือใน caption ด้วยเสมอ)*:
    ```bash
    /home/dev/.local/bin/motion-studio send-telegram /home/dev/.gemini/outputs/videos/<slug>.mp4 "คำอธิบายคลิป | 💸 ค่าเสียง: ฿X.XX · เครดิตคงเหลือ ~฿Y.YY"
    ```
@@ -167,7 +167,7 @@ Import reusable deterministic FX primitives from `../../components/fx` (see [ref
    - *(สำหรับ `.html` Interactive Diagram ใช้ `/api/gemini/local-file?path=/home/dev/.gemini/outputs/videos/<slug>.html` เช่นเดียวกัน)*
 4. **แจ้งค่าใช้จ่ายของคลิปนี้และยอดเครดิตคงเหลือทุกครั้ง (บังคับ):**
    - อ่านฟิลด์ `ttsCost` และ `credit` จากผลลัพธ์ JSON ของ `motion-studio tts` / `motion-studio mix` (หรือเช็กซ้ำด้วย `/home/dev/.local/bin/motion-studio credit`)
-   - แจ้งให้บังยีทราบในแชตทุกครั้งว่า **คลิปนี้ใช้เงินไปกี่บาท** (`฿X.XX` จาก `ttsCost.thisRunThb` / `ttsCost.clipTotalThb`, หรือ `฿0.00 (ฟรี)` หากใช้ Edge-TTS / VachanaTTS) และ **ยอดเครดิต Gemini API คงเหลือประมาณ `~฿Y.YY`**
+   - แจ้งให้นายท่านทราบในแชตทุกครั้งว่า **คลิปนี้ใช้เงินไปกี่บาท** (`฿X.XX` จาก `ttsCost.thisRunThb` / `ttsCost.clipTotalThb`, หรือ `฿0.00 (ฟรี)` หากใช้ Edge-TTS / VachanaTTS) และ **ยอดเครดิต Gemini API คงเหลือประมาณ `~฿Y.YY`**
    - หาก `credit.isLow` (`remainingThb < 10`) ให้ขึ้นคำเตือนชัดเจนในแชตด้วยว่าเครดิตใกล้หมด (ต่ำกว่า ฿10.00) และแนะนำให้เติมเงินหรือสลับไปใช้ Edge-TTS / VachanaTTS ชั่วคราว (ระบบจะส่งแจ้งเตือนเข้า Telegram อัตโนมัติเมื่อยอดลดต่ำกว่า ฿10.00)
 
 ## Islamic & Religious Content Guidelines (แนวทางเนื้อหาศาสนาและอิสลาม)

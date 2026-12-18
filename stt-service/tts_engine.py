@@ -30,7 +30,7 @@ TTS_ENV_PATH = "/home/dev/projects/.tts.env"
 GEMINI_ENV_PATH = "/home/dev/.gemini/.env"
 GEMINI_SETTINGS_PATH = "/home/dev/.gemini/settings.json"
 
-FALLBACK_EDGE_VOICE = "en-US-AvaMultilingualNeural"
+FALLBACK_EDGE_VOICE = "en-US-AndrewMultilingualNeural"
 MALE_FALLBACK_EDGE_VOICE = "en-US-AndrewMultilingualNeural"
 
 GEMINI_VOICES = [
@@ -150,8 +150,8 @@ EDGE_VOICES = [
 STYLE_PRESETS = {
     "natural": {
         "rate": -5, "pitch": 0, "volume": 0,
-        "v_speed": 0.96, "v_noise": 0.72, "v_noise_w": 0.85,
-        "gemini_prompt": "Speak in fluent, warm, natural conversational Thai with gentle human emotion, soft pacing, and natural breathing pauses, like a caring friend.",
+        "v_speed": 0.95, "v_noise": 0.66, "v_noise_w": 0.80,
+        "gemini_prompt": "Speak in fluent, calm, composed, respectful male Thai butler voice with steady pacing and clear dignified articulation.",
     },
     "warm": {
         "rate": -9, "pitch": -2, "volume": -2,
@@ -172,7 +172,7 @@ STYLE_PRESETS = {
 
 # Tech & unit normalizations for smooth Thai spoken output
 _SPOKEN_REPLACEMENTS = [
-    (r"```[\s\S]*?```", " ดูโค้ดบนหน้าจอนะคะ "),
+    (r"```[\s\S]*?```", " ดูโค้ดบนหน้าจอได้เลยขอรับ "),
     (r"\[([^\]]+)\]\((?:https?|file)://[^)]+\)", r"\1"),
     (r"https?://\S+", " "),
     (r"file://\S+", " "),
@@ -257,16 +257,16 @@ _SPOKEN_REPLACEMENTS = [
 
 # Conversational Thai phrasing softener: makes stiff reports sound warm and human
 _CONVERSATIONAL_SOFTENERS = [
-    (r"ดำเนินการเสร็จสิ้น", "จัดการเรียบร้อยดีเลยนะคะ"),
-    (r"เสร็จสิ้นแล้ว", "เรียบร้อยแล้วนะคะ"),
-    (r"เสร็จสิ้น", "เรียบร้อยแล้วนะคะ"),
-    (r"ไม่พบข้อมูล", "ยังไม่เจอข้อมูลเลยค่ะ"),
-    (r"เกิดข้อผิดพลาด", "มีติดขัดนิดนึงนะคะ"),
-    (r"สถานะปกติ", "ปกติดีทุกอย่างเลยค่ะ"),
-    (r"คำแนะนำ\s*:", "แนะนำแบบนี้นะคะ,"),
-    (r"ข้อควรระวัง\s*:", "ระวังตรงนี้นิดนึงนะคะ,"),
-    (r"หมายเหตุ\s*:", "เพิ่มเติมอีกนิดนะคะ,"),
-    (r"สรุป\s*:", "สรุปสั้นๆ นะคะ,"),
+    (r"ดำเนินการเสร็จสิ้น", "ดำเนินการเรียบร้อยแล้วขอรับ"),
+    (r"เสร็จสิ้นแล้ว", "เรียบร้อยแล้วขอรับ"),
+    (r"เสร็จสิ้น", "เรียบร้อยแล้วครับ"),
+    (r"ไม่พบข้อมูล", "ไม่พบข้อมูลครับ"),
+    (r"เกิดข้อผิดพลาด", "พบข้อขัดข้องเล็กน้อยครับ"),
+    (r"สถานะปกติ", "สถานะปกติดีทุกประการขอรับ"),
+    (r"คำแนะนำ\s*:", "บ่าวขอเรียนแนะนำดังนี้ครับ,"),
+    (r"ข้อควรระวัง\s*:", "ข้อควรระวังครับ,"),
+    (r"หมายเหตุ\s*:", "หมายเหตุเพิ่มเติมครับ,"),
+    (r"สรุป\s*:", "โดยสรุปขอรับ,"),
 ]
 
 _POS_EMOJIS = set("🎉✨✅❤️🥰😊👍🔥💚💙🌟🥳")
@@ -345,10 +345,10 @@ async def summarize_for_speech(context_text: str, fallback_text: str = "", mode:
         return _BRIEF_CACHE[cache_key]
 
     prompt = (
-        "คุณคือผู้ช่วยอัจฉริยะที่เล่าสรุปคำตอบให้ผู้ใช้ฟังทางเสียงอย่างเป็นธรรมชาติ\n"
+        "คุณคือ 'วาฮิด (Wahid)' พ่อบ้านชายผู้สุขุม เยือกเย็น ซื่อสัตย์ภักดี ที่รายงานสรุปคำตอบให้นายท่านฟังทางเสียงอย่างเป็นระเบียบและเป็นธรรมชาติ\n"
         f"{profile['guide']}\n\n"
         "กติกาสำคัญ:\n"
-        "- พูดเป็นภาษาไทยธรรมชาติ น้ำเสียงอบอุ่น เป็นกันเอง ชวนฟัง ใช้คำเชื่อมประโยคให้ลื่นไหล\n"
+        "- พูดเป็นภาษาไทยสุภาพแบบพ่อบ้านชาย สุขุม ชัดเจน เรียกผู้ใช้ว่า 'นายท่าน' แทนตัวเองว่า 'บ่าว' ลงท้าย 'ครับ' หรือ 'ขอรับ' และห้ามใช้คำว่า 'ค่ะ/คะ/นะคะ' โดยเด็ดขาด\n"
         "- ห้ามอ่านชื่อไฟล์ พาธไฟล์ URL ชื่อฟังก์ชัน โค้ด ตาราง หมายเลขบรรทัด หรือป้ายสถานะระบบ (เช่น Auto, Acc2, ตรวจแล้วผ่าน)\n"
         "- แปลงศัพท์เทคนิคหรือตัวเลขผลลัพธ์ให้เป็นภาษาพูดที่ฟังแล้วเข้าใจทันที โดยไม่ต้องใส่เครื่องหมายคำพูดครอบศัพท์\n"
         "- ห้ามใส่หัวข้อย่อย ดอกจัน เครื่องหมาย Markdown อัญประกาศ หรืออีโมจิ\n"
@@ -414,7 +414,7 @@ def get_gemini_api_key() -> str:
 
 
 def get_default_voice() -> str:
-    return "gemini:Aoede" if get_gemini_api_key() else "vachana:th_f_1"
+    return "gemini:Charon" if get_gemini_api_key() else "vachana:th_m_1"
 
 
 def get_available_voices() -> list[dict]:
@@ -488,9 +488,9 @@ def prepare_spoken_text(raw_text: str, thai_only_phonetic: bool = False) -> str:
         if re.match(r"^(?:[-*•]|\d+\.)\s+", s):
             cleaned_item = re.sub(r"^(?:[-*•]|\d+\.)\s+", "", s)
             if bullet_idx == 0:
-                out_lines.append(f"อย่างแรกนะคะ, {cleaned_item}")
+                out_lines.append(f"ประการแรกครับ, {cleaned_item}")
             elif bullet_idx == 1:
-                out_lines.append(f"ต่อมานะคะ, {cleaned_item}")
+                out_lines.append(f"ประการถัดมาครับ, {cleaned_item}")
             else:
                 out_lines.append(f"และ {cleaned_item}")
             bullet_idx += 1
@@ -869,15 +869,15 @@ async def synthesize_expressive_mp3(
             spoken_input = await summarize_for_speech(brief_source, fallback_text=spoken_input, mode=norm_mode)
 
     if chosen.startswith("gemini:"):
-        g_voice = chosen.split(":", 1)[1] or "Aoede"
+        g_voice = chosen.split(":", 1)[1] or "Charon"
         try:
             return await _synth_gemini_tts(spoken_input, g_voice, style)
         except Exception:
             # Seamless fallback to local VachanaTTS if Gemini API fails
-            return await _synth_vachana_tts(spoken_input, "th_f_1", style)
+            return await _synth_vachana_tts(spoken_input, "th_m_1", style)
 
     if chosen.startswith("vachana:"):
-        v_voice = chosen.split(":", 1)[1] or "th_f_1"
+        v_voice = chosen.split(":", 1)[1] or "th_m_1"
         return await _synth_vachana_tts(spoken_input, v_voice, style)
 
     # Edge Neural TTS (with automatic fallback for retired voices)

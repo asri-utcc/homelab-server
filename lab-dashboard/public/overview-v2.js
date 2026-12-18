@@ -954,10 +954,10 @@
     }
 
     function getGreetingByHour(h) {
-        if (h >= 5 && h <= 11) return 'อรุณสวัสดิ์, บังยี';
-        if (h >= 12 && h <= 16) return 'สวัสดีตอนบ่าย, บังยี';
-        if (h >= 17 && h <= 21) return 'สวัสดีตอนเย็น, บังยี';
-        return 'ดึกแล้วนะคะ, บังยี';
+        if (h >= 5 && h <= 11) return 'อรุณสวัสดิ์ขอรับ, นายท่าน';
+        if (h >= 12 && h <= 16) return 'สวัสดีตอนบ่ายขอรับ, นายท่าน';
+        if (h >= 17 && h <= 21) return 'สวัสดีตอนเย็นขอรับ, นายท่าน';
+        return 'ดึกแล้วขอรับ, นายท่าน';
     }
 
     function updateFreshness() {
@@ -1214,7 +1214,7 @@
             ui.attnExpanded = false;
             bodyEl.innerHTML = `
                 <div class="ov3-empty">
-                    <div class="ov3-empty__title">ทุกระบบปกติ ไม่มีรายการรอบังยีอยู่</div>
+                    <div class="ov3-empty__title">ทุกระบบปกติ ไม่มีรายการรอนายท่านอยู่</div>
                     <div class="ov3-empty__sub">แชท AI อ่านครบแล้ว · วิดีโอดูครบแล้ว · บริการทั้งหมดออนไลน์</div>
                 </div>
             `;

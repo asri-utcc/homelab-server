@@ -722,7 +722,7 @@ async function updateNodeMeta(identifier, body = {}) {
         for (const other of nodes.values()) {
             if (other.nodeId === target.nodeId) continue;
             if (String(other.alias || '').trim().toLowerCase() === aliasLower || other.nodeId.toLowerCase() === aliasLower) {
-                const err = new Error(`ชื่อเรียก "${nextAlias}" ถูกใช้งานโดยเครื่อง ${other.nodeId} อยู่แล้ว กรุณาตั้งชื่อที่ไม่ซ้ำกันค่ะ`);
+                const err = new Error(`ชื่อเรียก "${nextAlias}" ถูกใช้งานโดยเครื่อง ${other.nodeId} อยู่แล้ว กรุณาตั้งชื่อที่ไม่ซ้ำกันครับ`);
                 err.statusCode = 409;
                 throw err;
             }

@@ -5,10 +5,10 @@
   'use strict';
   const $ = (id) => document.getElementById(id);
   const params = new URLSearchParams(location.search);
-  const LS = 'aiCall.prefs.v1';
+  const LS = 'aiCall.prefs.v2';
   const prefs = Object.assign({
-    mode: 'live', liveModel: 'gemini-4-live', liveVoice: 'Aoede', liteModel: 'gemini-3.1-flash-lite',
-    liteVoice: 'vachana:th_f_1', liteStt: 'auto', gate: false, captions: true,
+    mode: 'live', liveModel: 'gemini-4-live', liveVoice: 'Charon', liteModel: 'gemini-3.1-flash-lite',
+    liteVoice: 'vachana:th_m_1', liteStt: 'auto', gate: false, captions: true,
   }, JSON.parse(localStorage.getItem(LS) || '{}'));
   const savePrefs = () => localStorage.setItem(LS, JSON.stringify(prefs));
 
@@ -139,7 +139,7 @@
   async function wake() {
     try { if ('wakeLock' in navigator && !st.wakeLock) { st.wakeLock = await navigator.wakeLock.request('screen'); st.wakeLock.addEventListener('release', () => { st.wakeLock = null; }); } } catch (_) {}
     if ('mediaSession' in navigator) {
-      navigator.mediaSession.metadata = new MediaMetadata({ title: 'สายกับอัดสะรีดา', artist: 'Homelab AI Call', artwork: [{ src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' }] });
+      navigator.mediaSession.metadata = new MediaMetadata({ title: 'สายกับวาฮิด', artist: 'Homelab AI Call', artwork: [{ src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' }] });
       try { navigator.mediaSession.setActionHandler('hangup', () => hangup()); } catch (_) {}
     }
   }
@@ -212,9 +212,9 @@
   function announceTask(t) {
     addCap('sys', `🔔 ${taskSentence(t)}`);
     if (st.mode === 'live' && st.ws && st.ws.readyState === 1) {
-      st.ws.send(JSON.stringify({ realtimeInput: { text: `[ระบบ] ${taskSentence(t)} — แจ้งบังยีสั้นๆ แบบภาษาพูด` } }));
+      st.ws.send(JSON.stringify({ realtimeInput: { text: `[ระบบ] ${taskSentence(t)} — รายงานนายท่านสั้นๆ แบบภาษาพูดของพ่อบ้านชาย` } }));
     } else if (st.mode === 'lite') {
-      const msg = `${t.status === 'completed' ? 'บังยีคะ' : 'บังยีคะ ขอแจ้งว่า'} ${taskSentence(t).replace(/"/g, '')}ค่ะ`;
+      const msg = `${t.status === 'completed' ? 'เรียนนายท่านครับ' : 'เรียนนายท่าน ขอแจ้งว่า'} ${taskSentence(t).replace(/"/g, '')}ครับ`;
       if (st.speaking || st.thinking) st.pendingAnnounce.push(msg);
       else speakLite(msg);
     }
@@ -292,7 +292,7 @@
     if (st.aiSpeaking === on) return;
     st.aiSpeaking = on;
     if (st.worklet) st.worklet.port.postMessage({ gate: on && prefs.gate });
-    if (st.inCall && st.mode === 'live') setStatus(on ? '🔊 อัดสะรีดากำลังพูด… (พูดแทรกได้เลย)' : '🎧 กำลังฟัง…');
+    if (st.inCall && st.mode === 'live') setStatus(on ? '🔊 วาฮิดกำลังพูด… (พูดแทรกได้เลย)' : '🎧 กำลังฟัง…');
   }
 
   async function connectLive({ greet = null } = {}) {
@@ -322,7 +322,7 @@
   function onLiveMessage(m, greet) {
     if (m.setupComplete) {
       st.liveReady = true; st.reconnects = 0;
-      setStatus('🎧 กำลังฟัง… พูดได้เลยค่ะ');
+      setStatus('🎧 กำลังฟัง… สั่งการได้เลยขอรับ');
       if (greet) st.ws.send(JSON.stringify({ realtimeInput: { text: greet } }));
       if (st.video && !st.frameTimer) st.frameTimer = setInterval(sendLiveFrame, 1000);
       return;
@@ -464,7 +464,7 @@
       releaseMic();
     }
     if (greet) await liteTurn(greet, { system: true });
-    else speakLite('สวัสดีค่ะบังยี มีอะไรให้อัดสะรีดาช่วยคะ');
+    else speakLite('สวัสดีขอรับ นายท่าน มีสิ่งใดให้บ่าววาฮิดรับใช้ครับ');
   }
 
   function stopLite() {
@@ -544,7 +544,7 @@
       st.recActive = true;
       st.hearingSpeech = false;
       st.commitSpeechNow = commitNow;
-      setStatus('🎧 กำลังฟัง… พูดได้เลยค่ะ');
+      setStatus('🎧 กำลังฟัง… สั่งการได้เลยขอรับ');
     };
 
     rec.onresult = (e) => {
@@ -695,7 +695,7 @@
       stopping: false, noiseFloor: 0.012, samples: 0,
     };
     vad = myVad;
-    setStatus('🎧 กำลังฟัง (Whisper Local)… พูดได้เลยค่ะ');
+    setStatus('🎧 กำลังฟัง (Whisper Local)… สั่งการได้เลยขอรับ');
 
     myVad.timer = setInterval(() => {
       if (vad !== myVad || !st.micAnalyser || myVad.stopping) return;
@@ -741,7 +741,7 @@
             st.hearingSpeech = false;
             const blob = new Blob(chunks, { type: recMime });
             if (dur < 250 || blob.size < 1200) {
-              setStatus('🎧 กำลังฟัง (Whisper Local)… พูดได้เลยค่ะ');
+              setStatus('🎧 กำลังฟัง (Whisper Local)… สั่งการได้เลยขอรับ');
               return;
             }
             stopVad();
@@ -845,7 +845,7 @@
       st.thinking = false;
       if (err && err.name === 'AbortError') return;
       addCap('sys', '⚠️ ' + err.message);
-      speakLite('ขอโทษค่ะ ระบบตอบไม่ได้ชั่วคราว ลองพูดใหม่อีกครั้งนะคะ');
+      speakLite('ขออภัยขอรับ นายท่าน ระบบขัดข้องชั่วคราว รบกวนสั่งอีกครั้งนะครับ');
     } finally {
       if (st.liteAbort === ac) st.liteAbort = null;
     }
@@ -864,7 +864,7 @@
     const gen = st.liteGen;
     const items = splitSentences(text).map((s) => ({ text: s, audio: null }));
     if (!items.length) return listen();
-    st.speaking = true; setStatus('🔊 อัดสะรีดากำลังพูด… (แตะวงกลมเพื่อพูดแทรก)');
+    st.speaking = true; setStatus('🔊 วาฮิดกำลังพูด… (แตะวงกลมเพื่อพูดแทรก)');
     const useDevice = prefs.liteVoice === 'device';
     const fetchAudio = (it) => it.audio || (it.audio = fetch('/api/tts', {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: it.text, voice: prefs.liteVoice }),
@@ -968,12 +968,12 @@
       try {
         const j = await api(`/api/voice/tasks?id=${encodeURIComponent(cb)}`);
         const t = j.tasks && j.tasks[0];
-        if (t) { st.announced.add(t.id); api('/api/voice/announced', { id: t.id }).catch(() => {}); greet = `[ระบบ] บังยีรับสายที่โทรกลับเรื่องงาน — ${taskSentence(t)} ทักทายแล้วเล่าผลให้ฟังสั้นๆ`; }
+        if (t) { st.announced.add(t.id); api('/api/voice/announced', { id: t.id }).catch(() => {}); greet = `[ระบบ] นายท่านรับสายที่โทรกลับเรื่องงาน — ${taskSentence(t)} ทักทายแล้วรายงานผลให้นายท่านฟังสั้นๆ`; }
       } catch (_) {}
       history.replaceState(null, '', '/call');
     }
     try {
-      if (st.mode === 'live') await startLive(greet || '[ระบบ] บังยีเพิ่งต่อสายเข้ามา ทักทายสั้นๆ ไม่เกินหนึ่งประโยค');
+      if (st.mode === 'live') await startLive(greet || '[ระบบ] นายท่านเพิ่งต่อสายเข้ามา ทักทายแบบพ่อบ้านชายสั้นๆ ไม่เกินหนึ่งประโยค');
       else await startLite(greet);
       pollTasks();
     } catch (err) {
@@ -1099,7 +1099,7 @@
   setMode(prefs.mode);
   loadConfig();
   if (params.get('callback')) {
-    setStatus('📞 อัดสะรีดาโทรกลับเรื่องงานที่สั่งไว้ — แตะปุ่มเขียวเพื่อรับสาย');
+    setStatus('📞 วาฮิดโทรกลับรายงานงานที่สั่งไว้ — แตะปุ่มเขียวเพื่อรับสาย');
     $('btnCall').focus();
   }
   if ('speechSynthesis' in window) speechSynthesis.getVoices();

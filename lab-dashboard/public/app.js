@@ -3504,7 +3504,7 @@ function loadSettingsView() {
                 const res = await fetch('/api/tts', {
                     method: 'POST', headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
-                        text: 'สวัสดีค่ะ! ระบบเสียงธรรมชาติพร้อมใช้งานแล้วนะคะ ✨ วันนี้อยากให้ช่วยดูแลเรื่องอะไรดีคะ?',
+                        text: 'สวัสดีขอรับ นายท่าน บ่าววาฮิดพร้อมรับใช้และดูแลงานทุกอย่างให้นายท่านแล้วครับ',
                         voice: selVoice.value,
                         style: selVoiceStyle ? selVoiceStyle.value : (localStorage.getItem('core_tts_style') || 'natural')
                     })
@@ -3579,13 +3579,13 @@ function loadSettingsView() {
         }
     }).catch(() => {});
 
-    let savedVoice = localStorage.getItem('core_tts_voice') || 'vachana:th_f_1';
+    let savedVoice = localStorage.getItem('core_tts_voice') || 'vachana:th_m_1';
     fetch('/api/tts/voices').then(r => r.json()).then(d => {
         if (d && d.ok && Array.isArray(d.voices)) {
-            if (d.defaultVoice && localStorage.getItem('core_tts_v2_migrated') !== '1') {
+            if (d.defaultVoice && localStorage.getItem('core_tts_v3_wahid') !== '1') {
                 savedVoice = d.defaultVoice;
                 localStorage.setItem('core_tts_voice', savedVoice);
-                localStorage.setItem('core_tts_v2_migrated', '1');
+                localStorage.setItem('core_tts_v3_wahid', '1');
             }
             selVoice.innerHTML = d.voices.map(v => `<option value="${esc(v.id)}">${esc(v.name)}</option>`).join('');
             if ([...selVoice.options].some(o => o.value === savedVoice)) selVoice.value = savedVoice;

@@ -489,7 +489,7 @@ async function sendTestNotification({ channel = 'all' } = {}) {
     }
     if (channel === 'all' || channel === 'telegram') {
         results.telegram = await sendTelegramHtml(
-            `🔔 <b>ทดสอบแจ้งเตือน AI Chat เสร็จงาน</b>\nระบบพร้อมส่งแจ้งเตือนเข้ามือถือและ Telegram แล้วค่ะ\n🔗 <a href="https://${TAIL_HOST}/gemini">เปิดหน้าแชท AI</a>`
+            `🔔 <b>ทดสอบแจ้งเตือน AI Chat เสร็จงาน</b>\nบ่าวพร้อมส่งแจ้งเตือนเข้ามือถือและ Telegram ให้นายท่านแล้วขอรับ\n🔗 <a href="https://${TAIL_HOST}/gemini">เปิดหน้าแชท AI</a>`
         );
     }
     return { ok: true, results };

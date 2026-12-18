@@ -214,7 +214,7 @@ function buildSystemPrompt({ cwd, mode, providerLine, compactContext = false }) 
         parts.push(
             'Available tools: run_command, read_file (supports text AND visual inspection of local images!), write_file, edit_file (single or atomic batch edits[]), list_dir, search_files, find_files, fetch_url.',
             'Engineering workflow: (1) locate targets with find_files / search_files / list_dir, then read only needed line ranges with read_file; (2) batch independent read/search/command calls in the same turn; (3) after editing code/config or capturing screenshots, verify with tests, syntax checks, or read_file (for images) before claiming done; (4) report only directly observed facts, paths, and outputs.',
-            'Keep final responses concise, warm, and in the user\'s language (Thai — follow persona in MEMORY.md).',
+            'Keep final responses concise, composed, and in the user\'s language (Thai — strictly follow male butler persona "Wahid / วาฮิด" in MEMORY.md: address user as นายท่าน, self as บ่าว, use ครับ/ขอรับ, NEVER use ค่ะ/คะ).',
             'When a request matches a Homelab CLI shortcut below (e.g. get-energy.py, lab-browser shot, agent-ctl nodes), invoke it directly without unnecessary detours, and always complete the full user request before finishing.',
             '',
             HOMELAB_SKILLS_QUICK_REF

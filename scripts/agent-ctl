@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 agent-ctl — Homelab Worker Agent Central CLI Controller
-Allows Antigravity AI (Asrida) and terminal scripts to inspect and control
+Allows Antigravity AI (Wahid) and terminal scripts to inspect and control
 any connected Windows / Linux / macOS worker node (e.g. asridaytrade, servergigi).
 
 Usage:

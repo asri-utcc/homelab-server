@@ -17,7 +17,7 @@
 
     const EXTRA_APPS = [
         { id: 'chat', label: 'AI Chat (แชท)', icon: 'auto', emoji: '💬', url: '/gemini', group: 'AI & Media', embed: true, family: false },
-        { id: 'ai-call', label: 'AI Call (โทร / วิดีโอคอลอัดสะรีดา)', icon: 'auto', emoji: '📞', url: '/call', group: 'AI & Media', embed: false, family: false },
+        { id: 'ai-call', label: 'AI Call (โทร / วิดีโอคอลวาฮิด)', icon: 'auto', emoji: '📞', url: '/call', group: 'AI & Media', embed: false, family: false },
         { id: 'valoria-rpg', label: 'Valoria Online (เกม 2.5D Action RPG)', icon: 'auto', emoji: '⚔️', url: '/rpg/', group: 'Relax & Fun', embed: false, family: true },
         { id: 'energy', label: 'Energy (ค่าไฟ)', icon: 'activity', emoji: '⚡', url: '#energy', group: 'Smart Home', embed: false, family: true },
         { id: 'cron', label: 'Cron อัตโนมัติ', icon: 'activity', emoji: '⏰', url: '/cron', group: 'System', embed: true, family: false },

@@ -18,7 +18,7 @@
     usage: { textIn: 0, audioIn: 0, videoIn: 0, textOut: 0, audioOut: 0 }, turnUsage: null,
     video: false, facing: 'user', camStream: null, screenStream: null, frameTimer: null,
     micStream: null, wakeLock: null, taskTimer: null, tickTimer: null, announced: new Set(),
-    switchingMode: false, activeCallSummary: '', callSessionId: '',
+    switchingMode: false, activeCallSummary: '', callSessionId: '', pendingHangup: null, hangupTimer: null,
     // live
     ws: null, resumeHandle: null, reconnects: 0, capCtx: null, worklet: null, playCtx: null, playAnalyser: null,
     micAnalyser: null, nextPlayAt: 0, sources: new Set(), aiSpeaking: false, lastUserEndAt: 0,
@@ -500,7 +500,29 @@
         for (const k of Object.keys(st.usage)) st.usage[k] += b[k];
         st.turnUsage = null; refreshMeter();
       }
+      if (st.pendingHangup && st.inCall) {
+        if (st.hangupTimer) clearTimeout(st.hangupTimer);
+        const remainMs = (st.playCtx && st.sources.size)
+          ? Math.max(0, Math.round((st.nextPlayAt - st.playCtx.currentTime) * 1000))
+          : 0;
+        st.hangupTimer = setTimeout(() => finishPendingHangup(), Math.min(4500, remainMs + 250));
+      }
     }
+  }
+  function clearPendingHangup() {
+    if (st.hangupTimer) { clearTimeout(st.hangupTimer); st.hangupTimer = null; }
+    st.pendingHangup = null;
+  }
+  function finishPendingHangup() {
+    if (!st.pendingHangup || !st.inCall) return;
+    clearPendingHangup();
+    hangup();
+  }
+  function armLiveHangup(reason = '') {
+    clearPendingHangup();
+    st.pendingHangup = { reason, armedAt: Date.now() };
+    addCap('sys', '📴 กำลังวางสายตามคำสั่ง…');
+    st.hangupTimer = setTimeout(() => finishPendingHangup(), 4500);
   }
   function bucket(meta) {
     const out = { textIn: 0, audioIn: 0, videoIn: 0, textOut: 0, audioOut: 0 };
@@ -522,6 +544,7 @@
   async function handleLiveTools(calls) {
     const responses = [];
     let pendingSwitch = null;
+    let pendingHangup = null;
     for (const c of calls) {
       addCap('sys', `🛠️ ${toolLabel(c.name)}…`);
       let result;
@@ -539,13 +562,23 @@
       if (c.name === 'run_lab_task' && result && result.ok) { addCap('sys', `📋 ส่งงานเข้าแชทแล้ว: ${result.title}`); pollTasks(); }
       if ((c.name === 'schedule_call' || c.name === 'cancel_scheduled_call') && result && result.ok) {
         addCap('sys', `⏰ ${result.message || 'อัปเดตเวลาโทรปลุกแล้ว'}`); pollTasks();
+      } else if (c.name === 'schedule_call' && result && result.duplicate) {
+        addCap('sys', `⚠️ ${result.error || 'เวลาโทรปลุกซ้ำกัน'}`);
+        toast(result.error || 'มีรายการโทรปลุกในเวลานี้อยู่แล้วครับ', 4500);
       }
       if (c.name === 'switch_call_mode' && result && result.ok && result.switched && (result.target_mode === 'live' || result.target_mode === 'lite')) {
         pendingSwitch = { target: result.target_mode, reason: (c.args && c.args.reason) || 'สั่งด้วยเสียง' };
       }
+      if (c.name === 'hangup_call' && result && result.ok && result.hangup !== false) {
+        pendingHangup = { reason: result.reason || (c.args && c.args.reason) || 'สั่งด้วยเสียง' };
+      }
       responses.push({ id: c.id, name: c.name, response: { result } });
     }
     if (st.ws && st.ws.readyState === 1) st.ws.send(JSON.stringify({ toolResponse: { functionResponses: responses } }));
+    if (pendingHangup && st.inCall && st.mode === 'live') {
+      armLiveHangup(pendingHangup.reason);
+      return;
+    }
     if (pendingSwitch && pendingSwitch.target !== st.mode) {
       setTimeout(() => {
         if (st.inCall && st.mode === 'live' && pendingSwitch.target !== st.mode) {
@@ -565,6 +598,7 @@
     list_scheduled_calls: 'ดูรายการโทรปลุก',
     cancel_scheduled_call: 'ยกเลิกโทรปลุก',
     switch_call_mode: 'สลับโหมดสาย',
+    hangup_call: 'วางสายโทรศัพท์',
     run_lab_task: 'ส่งคำสั่งตรงเข้าห้องแชท AI',
     check_tasks: 'เช็คความคืบหน้างาน',
     cancel_task: 'ยกเลิกงาน',
@@ -1007,12 +1041,22 @@
       $('latency').textContent = `⚡ ${((performance.now() - t0) / 1000).toFixed(1)}s`;
       for (const t of j.tools || []) {
         addCap('sys', `🛠️ ${toolLabel(t.name)}${t.name === 'run_lab_task' && t.result && t.result.ok ? ': ' + t.result.title : ''}`);
+        if (t.name === 'schedule_call' && t.result && t.result.duplicate) {
+          addCap('sys', `⚠️ ${t.result.error || 'เวลาโทรปลุกซ้ำกัน'}`);
+          toast(t.result.error || 'มีรายการโทรปลุกในเวลานี้อยู่แล้วครับ', 4500);
+        }
         if (t.name === 'run_lab_task' || t.name === 'schedule_call' || t.name === 'cancel_scheduled_call') pollTasks();
       }
       st.costThb += j.costThb || 0; refreshMeter();
       st.history.push({ role: 'user', text: system ? `(ระบบ) ${text}` : text }, { role: 'model', text: j.reply });
       st.history = st.history.slice(-16);
       addCap('ai', j.reply);
+      const shouldHangup = !!(j.hangup || (Array.isArray(j.tools) && j.tools.some((t) => t && t.name === 'hangup_call' && t.result && t.result.hangup !== false)));
+      if (shouldHangup && st.inCall) {
+        addCap('sys', '📴 กำลังวางสายตามคำสั่ง…');
+        speakLite(j.reply, { onDone: () => { if (st.inCall) hangup(); } });
+        return;
+      }
       if ((j.switchMode === 'live' || j.switchMode === 'lite') && j.switchMode !== st.mode && st.inCall) {
         hotSwitchMode(j.switchMode, 'สั่งด้วยเสียง');
         return;
@@ -1040,11 +1084,14 @@
     }
     return out;
   }
-  function speakLite(text) {
+  function speakLite(text, { onDone } = {}) {
     stopListening(); stopVad();
     const gen = st.liteGen;
     const items = splitSentences(text).map((s) => ({ text: s, audio: null }));
-    if (!items.length) return listen();
+    if (!items.length) {
+      if (typeof onDone === 'function') { onDone(); return; }
+      return listen();
+    }
     st.speaking = true; setStatus('🔊 วาฮิดกำลังพูด… (แตะวงกลมเพื่อพูดแทรก)');
     const useDevice = prefs.liteVoice === 'device';
     const spd = Math.max(0.75, Math.min(1.6, Number(prefs.liteSpeed) || 1.0));
@@ -1055,6 +1102,10 @@
       if (gen !== st.liteGen || !st.speaking) return;
       if (i >= items.length) {
         st.speaking = false;
+        if (typeof onDone === 'function') {
+          onDone();
+          return;
+        }
         if (st.pendingAnnounce.length) {
           const nextMsg = st.pendingAnnounce.shift();
           return speakLite(nextMsg);
@@ -1216,7 +1267,7 @@
     if (!navigator.mediaDevices || !window.isSecureContext) return toast('ต้องเปิดผ่าน https เพื่อใช้ไมค์');
     st.inCall = true; st.startedAt = Date.now(); st.liveSegmentStartedAt = st.mode === 'live' ? st.startedAt : 0;
     st.callSessionId = `call_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-    st.costThb = 0; st.announced = new Set(); st.liteGen++; st.switchingMode = false;
+    st.costThb = 0; st.announced = new Set(); st.liteGen++; st.switchingMode = false; clearPendingHangup();
     st.liveUserTurnText = ''; st.liveAiTurnText = ''; st.history = [];
     st.usage = { textIn: 0, audioIn: 0, videoIn: 0, textOut: 0, audioOut: 0 };
     // ปลดล็อก <audio> ภายใน user gesture ทันที กันมือถือบล็อก autoplay และรองรับสลับ live → lite กลางสาย
@@ -1271,6 +1322,7 @@
     st.inCall = false;
     st.muted = false;
     st.switchingMode = false;
+    clearPendingHangup();
     $('btnMute').classList.remove('off'); $('btnMute').textContent = '🎙️';
     clearInterval(st.tickTimer); clearInterval(st.taskTimer);
     let usagePromise = null;

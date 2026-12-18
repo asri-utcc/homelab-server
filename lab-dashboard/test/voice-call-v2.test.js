@@ -8,6 +8,9 @@ const path = require('node:path');
 const {
     createVoiceCallManager,
     resolveScheduleTime,
+    scheduleConflictReason,
+    detectHangupIntent,
+    shouldForceHangup,
     TOOL_DECLS,
 } = require('../voice-call-manager');
 
@@ -40,7 +43,7 @@ test('TOOL_DECLS includes fast direct tools and wake-up schedule tools', () => {
         'get_lab_status', 'get_energy', 'get_health_summary',
         'check_emails', 'check_services', 'search_notes',
         'schedule_call', 'list_scheduled_calls', 'cancel_scheduled_call',
-        'switch_call_mode', 'run_lab_task', 'check_tasks', 'cancel_task',
+        'switch_call_mode', 'hangup_call', 'run_lab_task', 'check_tasks', 'cancel_task',
     ]) {
         assert.ok(names.has(expected), `Missing tool: ${expected}`);
     }
@@ -184,6 +187,119 @@ test('schedule_call persists, lists, fires incoming_call bypassing Quiet Hours, 
     fs.writeFileSync(schedPath, JSON.stringify(mgr._schedules(), null, 2), { mode: 0o600 });
 });
 
+test('scheduleConflictReason detects same minute, recurring overlaps, and allows non-overlapping slots', () => {
+    const mon08 = Date.parse('2026-12-21T08:00:00+07:00');
+    const mon08Plus20s = Date.parse('2026-12-21T08:00:20+07:00');
+    const tue08 = Date.parse('2026-12-22T08:00:00+07:00');
+    const sat08 = Date.parse('2026-12-26T08:00:00+07:00');
+
+    assert.equal(scheduleConflictReason(
+        { enabled: true, runAt: mon08, timeHHMM: '08:00', repeat: 'once' },
+        { runAt: mon08Plus20s, timeHHMM: '08:00', repeat: 'once' }
+    ), 'same_datetime');
+
+    // Disabled schedule never blocks
+    assert.equal(scheduleConflictReason(
+        { enabled: false, runAt: mon08, timeHHMM: '08:00', repeat: 'once' },
+        { runAt: mon08, timeHHMM: '08:00', repeat: 'once' }
+    ), null);
+
+    // Different dates with 'once' do not conflict
+    assert.equal(scheduleConflictReason(
+        { enabled: true, runAt: mon08, timeHHMM: '08:00', repeat: 'once' },
+        { runAt: tue08, timeHHMM: '08:00', repeat: 'once' }
+    ), null);
+
+    // Recurring overlaps: daily vs weekdays conflicts, weekdays vs weekends does NOT conflict
+    assert.equal(scheduleConflictReason(
+        { enabled: true, runAt: tue08, timeHHMM: '08:00', repeat: 'daily' },
+        { runAt: mon08, timeHHMM: '08:00', repeat: 'weekdays' }
+    ), 'recurring_overlap');
+
+    assert.equal(scheduleConflictReason(
+        { enabled: true, runAt: mon08, timeHHMM: '08:00', repeat: 'weekdays' },
+        { runAt: sat08, timeHHMM: '08:00', repeat: 'weekends' }
+    ), null);
+
+    // Weekdays recurring conflicts with a Monday 'once', not with a Saturday 'once'
+    assert.equal(scheduleConflictReason(
+        { enabled: true, runAt: mon08, timeHHMM: '08:00', repeat: 'weekdays' },
+        { runAt: tue08, timeHHMM: '08:00', repeat: 'once' }
+    ), 'recurring_vs_once');
+    assert.equal(scheduleConflictReason(
+        { enabled: true, runAt: mon08, timeHHMM: '08:00', repeat: 'weekdays' },
+        { runAt: sat08, timeHHMM: '08:00', repeat: 'once' }
+    ), null);
+});
+
+test('schedule_call rejects duplicate times (sequential & concurrent), returns 409 via HTTP, and allows re-scheduling after cancel', async () => {
+    const schedPath = path.join(os.homedir(), '.gemini', 'voice-call', 'schedules.json');
+    const backupRaw = fs.existsSync(schedPath) ? fs.readFileSync(schedPath, 'utf8') : null;
+    const mgr = createVoiceCallManager({ geminiManager: {}, pushManager: {} });
+
+    try {
+        const targetIso = '2099-12-19T09:45:00+07:00';
+        const first = await mgr.scheduleCall({
+            title: 'นัดประชุมเช้า',
+            run_at_iso: targetIso,
+            repeat: 'once',
+            source: 'test',
+        });
+        assert.equal(first.ok, true);
+
+        // Second call at the exact same minute must be rejected as duplicate
+        const dup = await mgr.scheduleCall({
+            title: 'นัดซ้ำเวลาเดิม',
+            run_at_iso: '2099-12-19T09:45:30+07:00',
+            repeat: 'once',
+            source: 'test',
+        });
+        assert.equal(dup.ok, false);
+        assert.equal(dup.duplicate, true);
+        assert.equal(dup.existingSchedule.id, first.schedule.id);
+
+        // HTTP POST /api/voice/schedules must return 409 Conflict on duplicate
+        let httpStatus = 0;
+        let httpBody = null;
+        await mgr.handle(
+            { method: 'POST' },
+            {},
+            '/api/voice/schedules',
+            new URL('http://localhost/api/voice/schedules'),
+            {
+                sendJson: (_res, status, body) => { httpStatus = status; httpBody = body; },
+                readJsonBody: async () => ({ title: 'ทางเว็บซ้ำ', run_at_iso: targetIso }),
+            }
+        );
+        assert.equal(httpStatus, 409);
+        assert.equal(httpBody.ok, false);
+        assert.equal(httpBody.duplicate, true);
+
+        // Concurrent Promise.all scheduling at another time must allow only 1 winner
+        const concIso = '2099-12-20T10:15:00+07:00';
+        const [c1, c2] = await Promise.all([
+            mgr.scheduleCall({ title: 'ปลุกพร้อมกัน 1', run_at_iso: concIso, source: 'test' }),
+            mgr.scheduleCall({ title: 'ปลุกพร้อมกัน 2', run_at_iso: concIso, source: 'test' }),
+        ]);
+        assert.equal([c1.ok, c2.ok].filter(Boolean).length, 1);
+        assert.equal([c1.duplicate, c2.duplicate].filter(Boolean).length, 1);
+
+        // Cancelling the first allows scheduling that same slot again
+        const cancelled = await mgr.cancelSchedule({ id: first.schedule.id });
+        assert.equal(cancelled.ok, true);
+        const readded = await mgr.scheduleCall({
+            title: 'ตั้งใหม่หลังยกเลิก',
+            run_at_iso: targetIso,
+            repeat: 'once',
+            source: 'test',
+        });
+        assert.equal(readded.ok, true);
+    } finally {
+        if (backupRaw !== null) fs.writeFileSync(schedPath, backupRaw, { mode: 0o600 });
+        else if (fs.existsSync(schedPath)) fs.unlinkSync(schedPath);
+    }
+});
+
 test('check_services responds in <1.5s with active STT engine info', async () => {
     const mgr = createVoiceCallManager({ geminiManager: { listSessions: () => [] } });
     const t0 = Date.now();
@@ -192,4 +308,93 @@ test('check_services responds in <1.5s with active STT engine info', async () =>
     assert.equal(res.ok, true);
     assert.ok(res.stt && res.stt.ok, 'Local STT service health should respond');
     assert.ok(elapsed < 1500, `check_services(stt) took ${elapsed}ms, expected <1500ms`);
+});
+
+test('hangup_call tool and detectHangupIntent handle direct commands safely without misfiring on feature/negation phrases', async () => {
+    const mgr = createVoiceCallManager({ geminiManager: {} });
+    const res = await mgr.runTool('hangup_call', { reason: 'คุยเสร็จแล้ว' });
+    assert.equal(res.ok, true);
+    assert.equal(res.hangup, true);
+    assert.equal(res.reason, 'คุยเสร็จแล้ว');
+
+    // Positive direct hangup commands
+    for (const txt of ['วางสายเลย', 'ตัดสายได้ครับวาฮิด', 'โอเคแค่นี้นะ ปิดสายได้เลย', 'hang up now', 'end the call']) {
+        assert.equal(shouldForceHangup(txt), true, `Expected hangup intent for: ${txt}`);
+        assert.equal(detectHangupIntent(txt, []).hangup, true, `Expected detectHangupIntent=true for: ${txt}`);
+    }
+
+    // Negative / feature-request / troubleshooting phrases must NOT auto-hangup
+    for (const txt of [
+        'คุณสามารถเพิ่มฟังก์ชันการตัดสายหลังจากที่ผมสั่งให้คุณตัดสายได้ไหม',
+        'อย่าเพิ่งตัดสายนะ',
+        'ไม่ต้องวางสาย',
+        'ทำไมสายหลุดตัดสายไปเองบ่อยจัง',
+        'แก้ระบบตัดสายให้หน่อย',
+    ]) {
+        assert.equal(shouldForceHangup(txt), false, `Must NOT trigger hangup for: ${txt}`);
+        assert.equal(detectHangupIntent(txt, []).hangup, false, `Must NOT detect hangup for: ${txt}`);
+    }
+
+    // If run_lab_task ran, regex fallback must NOT hang up
+    assert.equal(
+        detectHangupIntent('วางสายและแก้โค้ดด้วย', [{ name: 'run_lab_task', result: { ok: true } }]).hangup,
+        false
+    );
+    // Explicit hangup_call tool event always triggers hangup
+    assert.equal(
+        detectHangupIntent('บ๊ายบายครับ', [{ name: 'hangup_call', args: { reason: 'บอกลา' }, result: { ok: true, hangup: true, reason: 'บอกลา' } }]).hangup,
+        true
+    );
+});
+
+test('brain() forces hangup_call when model omits tool call on direct hangup command and returns hangup=true', async () => {
+    const origFetch = globalThis.fetch;
+    let callCount = 0;
+    const reqBodies = [];
+    globalThis.fetch = async (_url, opts) => {
+        callCount++;
+        const body = JSON.parse(opts.body);
+        reqBodies.push(body);
+        if (callCount === 1) {
+            // Model hallucinates plain text reply without calling hangup_call
+            return {
+                ok: true,
+                status: 200,
+                json: async () => ({
+                    candidates: [{ content: { parts: [{ text: 'รับทราบครับ บ่าวขอวางสายเลย' }] } }],
+                    usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 10 },
+                }),
+            };
+        }
+        if (callCount === 2) {
+            // Forced ANY tool call round
+            return {
+                ok: true,
+                status: 200,
+                json: async () => ({
+                    candidates: [{ content: { parts: [{ functionCall: { name: 'hangup_call', args: { reason: 'นายท่านสั่งวางสาย' } } }] } }],
+                    usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 10 },
+                }),
+            };
+        }
+        return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+                candidates: [{ content: { parts: [{ text: 'รับทราบครับ นายท่าน บ่าวขอวางสายเลยนะขอรับ' }] } }],
+                usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 10 },
+            }),
+        };
+    };
+    try {
+        const mgr = createVoiceCallManager({ geminiManager: {} });
+        const out = await mgr.brain({ text: 'วางสายเลยครับ' });
+        assert.equal(out.ok, true);
+        assert.equal(out.hangup, true);
+        assert.equal(out.hangupReason, 'นายท่านสั่งวางสาย');
+        assert.ok(out.tools.some((t) => t.name === 'hangup_call' && t.result && t.result.hangup === true));
+        assert.deepEqual(reqBodies[1].toolConfig.functionCallingConfig.allowedFunctionNames, ['hangup_call']);
+    } finally {
+        globalThis.fetch = origFetch;
+    }
 });

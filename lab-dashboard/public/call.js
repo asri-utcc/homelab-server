@@ -472,14 +472,10 @@
     if (m.toolCall) { handleLiveTools(m.toolCall.functionCalls || []); return; }
     const sc = m.serverContent;
     if (!sc) return;
-    if (sc.interrupted) { stopPlayback(); st.aiCap = null; flushLiveTurnHistory(); }
+    if (sc.interrupted) { stopPlayback(); st.aiCap = null; st.liveTurnHadOtherTool = false; flushLiveTurnHistory(); }
     if (sc.inputTranscription && sc.inputTranscription.text) {
       st.userCap = appendCap(st.userCap, 'user', sc.inputTranscription.text);
       st.liveUserTurnText += sc.inputTranscription.text;
-      // Fallback: ถ้านายท่านสั่งวางสายแต่โมเดลไม่เรียก hangup_call ให้ตัดสายฝั่งเบราว์เซอร์เอง
-      if (!st.pendingHangup && st.inCall && LIVE_HANGUP_RE.test(st.liveUserTurnText) && !LIVE_HANGUP_NEG_RE.test(st.liveUserTurnText)) {
-        armLiveHangup('สั่งด้วยเสียง (fallback)');
-      }
       st.lastUserEndAt = Date.now();
     }
     if (sc.modelTurn && sc.modelTurn.parts) {
@@ -498,6 +494,11 @@
     }
     if (sc.turnComplete) {
       st.aiCap = null; st.userCap = null;
+      // Fallback: ตรวจครั้งเดียวตอนจบเทิร์น (ข้อความครบทุก chunk แล้ว) — ถ้านายท่านสั่งวางสายแต่โมเดลไม่เรียก hangup_call
+      if (!st.pendingHangup && st.inCall && st.mode === 'live' && !st.liveTurnHadOtherTool && shouldFallbackHangup(st.liveUserTurnText)) {
+        armLiveHangup('สั่งด้วยเสียง (fallback)');
+      }
+      st.liveTurnHadOtherTool = false;
       flushLiveTurnHistory();
       if (st.turnUsage) {
         const b = bucket(st.turnUsage);
@@ -514,7 +515,11 @@
     }
   }
   const LIVE_HANGUP_RE = /(?:วางสาย|ตัดสาย|ปิดสาย|จบสาย|เลิกคุย|จบการสนทนา|hang\s*up|end\s*(?:the\s*)?call)/i;
-  const LIVE_HANGUP_NEG_RE = /(?:อย่า(?:เพิ่ง|พึ่ง)?|ไม่ต้อง|ห้าม|ยังไม่|เดี๋ยวก่อน|(?:แก้|เพิ่ม|สร้าง|ปรับปรุง|ตรวจ|เช็ก).{0,30}(?:วางสาย|ตัดสาย|ปิดสาย))/i;
+  const LIVE_HANGUP_NEG_RE = /(?:อย่า(?:เพิ่ง|พึ่ง)?|ไม่ต้อง|ห้าม|ยังไม่|เดี๋ยวก่อน|ไม่ยอม|ไม่(?:ได้)?\s*(?:วางสาย|ตัดสาย|ปิดสาย|จบสาย)|(?:วางสาย|ตัดสาย|ปิดสาย|จบสาย)\s*(?:ไม่|พัง|เสีย)|ทำไม|เพราะอะไร|ปัญหา|ระบบ\s*(?:วางสาย|ตัดสาย|ปิดสาย)|(?:แก้|แก้ไข|เพิ่ม|สร้าง|ปรับปรุง|พัฒนา|ตรวจ|เช็ก|ทดสอบ).*(?:วางสาย|ตัดสาย|ปิดสาย|hang\s*up)|don'?t\s+hang|can'?t\s+hang|won'?t\s+hang)/i;
+  function shouldFallbackHangup(text) {
+    const t = String(text || '').trim();
+    return !!t && LIVE_HANGUP_RE.test(t) && !LIVE_HANGUP_NEG_RE.test(t);
+  }
   function clearPendingHangup() {
     if (st.hangupTimer) { clearTimeout(st.hangupTimer); st.hangupTimer = null; }
     st.pendingHangup = null;
@@ -552,6 +557,7 @@
     let pendingSwitch = null;
     let pendingHangup = null;
     for (const c of calls) {
+      if (c.name !== 'hangup_call') { st.liveTurnHadOtherTool = true; clearPendingHangup(); }
       addCap('sys', `🛠️ ${toolLabel(c.name)}…`);
       let result;
       try {

@@ -94,10 +94,16 @@ test('run_lab_task dispatches normal edit directly without confirmation wall, re
     assert.equal(executedPrompts.length, 1);
     assert.ok(executedPrompts[0].prompt.includes('แก้หน้าสุขภาพให้เพิ่มแผนที่หน่อย'));
 
-    // 2. Live streaming chunk updates liveStep!
-    onChunkCb('กำลังอ่านไฟล์ health.html และเตรียม Leaflet map...');
-    const chk = await mgr.runTool('check_tasks', { task_id: r1.task_id });
+    // 2. Live streaming chunk updates liveStep — supports real geminiManager 2-arg (type, payload) signature!
+    onChunkCb('meta', { modelInfo: { model: 'auto' } });
+    onChunkCb('thought', { currentAction: 'กำลังอ่านไฟล์ health.html และเตรียม Leaflet map...' });
+    let chk = await mgr.runTool('check_tasks', { task_id: r1.task_id });
     assert.equal(chk.tasks[0].liveStep, 'กำลังอ่านไฟล์ health.html และเตรียม Leaflet map...');
+
+    onChunkCb('stdout', 'เพิ่มโค้ดแผนที่ Leaflet เรียบร้อย กำลังตรวจ syntax...');
+    chk = await mgr.runTool('check_tasks', { task_id: r1.task_id });
+    assert.equal(chk.tasks[0].liveStep, 'เพิ่มโค้ดแผนที่ Leaflet เรียบร้อย กำลังตรวจ syntax...');
+    assert.ok(mgr._tasks()[0].outputChars > 10, 'stdout payload must accumulate outputChars');
 
     // 3. Duplicate command while still running is deduplicated (does NOT spawn second agent!)
     const rDup = await mgr.runTool('run_lab_task', {

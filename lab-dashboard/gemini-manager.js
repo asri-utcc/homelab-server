@@ -436,6 +436,21 @@ function getDirectChildPidsSync(pid) {
     return out;
 }
 
+function readProcCpuTicksSync(pid) {
+    try {
+        const raw = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
+        const closeIdx = raw.lastIndexOf(')');
+        if (closeIdx < 0) return 0;
+        const fields = raw.slice(closeIdx + 2).trim().split(/\s+/);
+        // fields[11] = utime, fields[12] = stime (0-indexed after comm)
+        const utime = parseInt(fields[11] || '0', 10) || 0;
+        const stime = parseInt(fields[12] || '0', 10) || 0;
+        return utime + stime;
+    } catch (_) {
+        return 0;
+    }
+}
+
 function readProcSummarySync(pid) {
     try {
         const statusPath = `/proc/${pid}/status`;
@@ -447,6 +462,7 @@ function readProcSummarySync(pid) {
         const rssKb = rssMatch ? parseInt(rssMatch[1], 10) : 0;
         const procState = stateMatch ? stateMatch[1] : 'S';
         const comm = nameMatch ? nameMatch[1].trim() : '';
+        const cpuTicks = readProcCpuTicksSync(pid);
         let cmdLabel = comm;
         try {
             const rawCmd = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8');
@@ -457,7 +473,7 @@ function readProcSummarySync(pid) {
                 cmdLabel = arg1 ? `${bin} ${arg1}`.slice(0, 36) : bin.slice(0, 28);
             }
         } catch (_) {}
-        return { pid, rssKb, procState, comm, cmdLabel };
+        return { pid, rssKb, procState, comm, cmdLabel, cpuTicks };
     } catch (_) {
         return null;
     }
@@ -465,15 +481,17 @@ function readProcSummarySync(pid) {
 
 function inspectProcessTreeSync(rootPid) {
     if (!rootPid || rootPid <= 0) {
-        return { pid: null, alive: false, rssMb: 0, procState: 'X', childProcs: [], childCount: 0 };
+        return { pid: null, alive: false, rssMb: 0, procState: 'X', childProcs: [], childCount: 0, childCpuTicks: 0, leafPids: [] };
     }
     const rootInfo = readProcSummarySync(rootPid);
     if (!rootInfo) {
-        return { pid: rootPid, alive: false, rssMb: 0, procState: 'X', childProcs: [], childCount: 0 };
+        return { pid: rootPid, alive: false, rssMb: 0, procState: 'X', childProcs: [], childCount: 0, childCpuTicks: 0, leafPids: [] };
     }
     let totalRssKb = rootInfo.rssKb || 0;
+    let childCpuTicks = 0;
     const shellNames = new Set(['sh', 'bash', 'dash', 'zsh']);
     const leafLabels = [];
+    const leafPids = [];
     const seenPids = new Set([rootPid]);
     const queue = [{ pid: rootPid, depth: 0 }];
 
@@ -487,11 +505,13 @@ function inspectProcessTreeSync(rootPid) {
             const cinfo = readProcSummarySync(cpid);
             if (!cinfo) continue;
             totalRssKb += cinfo.rssKb || 0;
+            childCpuTicks += cinfo.cpuTicks || 0;
             const grandChildren = depth < 3 ? getDirectChildPidsSync(cpid) : [];
             if (grandChildren.length > 0) {
                 queue.push({ pid: cpid, depth: depth + 1 });
             }
             if (!shellNames.has(cinfo.comm) || grandChildren.length === 0) {
+                leafPids.push(cpid);
                 if (cinfo.cmdLabel && !leafLabels.includes(cinfo.cmdLabel)) {
                     leafLabels.push(cinfo.cmdLabel);
                 }
@@ -505,7 +525,9 @@ function inspectProcessTreeSync(rootPid) {
         rssMb: Math.max(1, Math.round(totalRssKb / 1024)),
         procState: rootInfo.procState || 'S',
         childProcs: leafLabels.slice(0, 3),
-        childCount: Math.max(0, seenPids.size - 1)
+        childCount: Math.max(0, seenPids.size - 1),
+        childCpuTicks,
+        leafPids: leafPids.slice(0, 6)
     };
 }
 
@@ -535,11 +557,37 @@ function attachLivenessToThought(job, state, rootPid) {
     const stepElapsedSec = Math.max(0, Math.floor((now - (job._stepStartedAt || now)) / 1000));
     const totalElapsedSec = Math.max(0, Math.floor((now - (job.startedAt || now)) / 1000));
 
+    // Track child CPU movement so stuck 0%-CPU child commands (e.g. forgotten timeout / hanging I/O) are caught instead of falsely reported as healthy
+    const childKey = tree.childProcs.join(',');
+    const isRemoteWaitChild = /\b(agent-ctl|ssh|scp|rsync|gradle|gradlew|docker|curl|git|npm|pip|uv)\b/i.test(childKey);
+    if (tree.childProcs.length > 0) {
+        if (job._lastChildKey !== childKey || job._lastChildCpuTicks == null || tree.childCpuTicks > job._lastChildCpuTicks) {
+            job._lastChildKey = childKey;
+            job._lastChildCpuTicks = tree.childCpuTicks;
+            job._childCpuMovedAt = now;
+        }
+    } else {
+        job._lastChildKey = '';
+        job._lastChildCpuTicks = null;
+        job._childCpuMovedAt = now;
+    }
+    const childIdleSec = tree.childProcs.length > 0 ? Math.max(0, Math.floor((now - (job._childCpuMovedAt || now)) / 1000)) : 0;
+    const suspectedStall = Boolean(
+        tree.alive
+        && tree.childProcs.length > 0
+        && !isRemoteWaitChild
+        && silentSec >= 180
+        && childIdleSec >= 120
+    );
+
     let phase = 'llm_think';
     let phaseLabel = '🧠 กำลังรอโมเดลคิดวิเคราะห์...';
     if (!tree.alive && rootPid) {
         phase = 'lost';
         phaseLabel = '🔴 โพรเซสหยุดทำงานแล้ว';
+    } else if (suspectedStall) {
+        phase = 'stalled_child';
+        phaseLabel = `⚠️ โพรเซสลูกอาจค้าง (0% CPU ${childIdleSec}s): ${tree.childProcs.join(', ')}`;
     } else if (tree.childProcs.length > 0) {
         phase = 'child_exec';
         phaseLabel = `⚙️ รอโพรเซสลูก: ${tree.childProcs.join(', ')}`;
@@ -558,6 +606,15 @@ function attachLivenessToThought(job, state, rootPid) {
         phaseLabel = '✍️ กำลังพิมพ์คำตอบส่งกลับ...';
     }
 
+    // One-time Telegram stall alert if a local child process sits at 0% CPU for >= 7 minutes with zero progress
+    if (suspectedStall && silentSec >= 420 && childIdleSec >= 300 && !job._stallAlertSent) {
+        job._stallAlertSent = true;
+        try {
+            const msg = `⚠️ <b>แจ้งเตือนแชท AI อาจค้าง (โพรเซสลูก 0% CPU)</b>\n• Session: <code>${job.sessionId || '-'}</code>\n• Child: <code>${tree.childProcs.join(', ').replace(/[<>&]/g, '')}</code> (PIDs: ${tree.leafPids.join(', ')})\n• ไม่มีสัญญาณคืบหน้านาน ${Math.round(silentSec / 60)} นาที (CPU นิ่ง ${Math.round(childIdleSec / 60)} นาที)\n• กดหยุดหรือสั่งตรวจสอบในหน้าแชทได้ทันทีครับ นายท่าน`;
+            spawn('python3', ['/home/dev/projects/notify-telegram.py', msg], { stdio: 'ignore', detached: true }).unref();
+        } catch (_) {}
+    }
+
     // Auto-Watchdog Probe Log every 15 seconds of quiet waiting
     if (!Array.isArray(job._probeEvents)) job._probeEvents = [];
     const lastProbeOrSignal = Math.max(job._lastSignalAt || 0, job._lastProbeAt || 0);
@@ -565,7 +622,10 @@ function attachLivenessToThought(job, state, rootPid) {
         job._lastProbeAt = now;
         const childNote = tree.childProcs.length ? ` · child: ${tree.childProcs.join(', ')}` : '';
         const pidNote = rootPid ? `PID ${rootPid} ${tree.alive ? 'ALIVE' : 'LOST'} · ${tree.rssMb}MB${childNote}` : 'Engine active';
-        const probeText = `${pidNote} · ${phaseLabel} (รอต่อเนื่อง ${silentSec}s — ระบบยังทำงานปกติ)`;
+        const statusTail = suspectedStall
+            ? `รอต่อเนื่อง ${silentSec}s · CPU ลูกนิ่ง ${childIdleSec}s — เสี่ยงค้างรอ I/O หรือลืม timeout`
+            : `รอต่อเนื่อง ${silentSec}s — ระบบยังทำงานปกติ`;
+        const probeText = `${pidNote} · ${phaseLabel} (${statusTail})`;
         job._probeEvents.push({ kind: 'probe', text: probeText, ts: now });
         if (job._probeEvents.length > 24) job._probeEvents.shift();
     }
@@ -587,6 +647,9 @@ function attachLivenessToThought(job, state, rootPid) {
         procState: tree.procState,
         childProcs: tree.childProcs,
         childCount: tree.childCount,
+        leafPids: tree.leafPids,
+        childIdleSec,
+        suspectedStall,
         phase,
         phaseLabel,
         lastSignalAt: job._lastSignalAt || now,

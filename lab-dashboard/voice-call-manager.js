@@ -1277,7 +1277,15 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, agentH
             settled = true;
             clearTimeout(watchdog);
             let out = '';
-            try { out = String(geminiManager.getActiveJob(sessionId).output || ''); } catch (_) {}
+            try { out = String((geminiManager.getActiveJob(sessionId) || {}).output || ''); } catch (_) {}
+            if (!out.trim() && typeof geminiManager.getSession === 'function') {
+                try {
+                    const sessObj = geminiManager.getSession(sessionId);
+                    const msgs = (sessObj && Array.isArray(sessObj.messages)) ? sessObj.messages : [];
+                    const lastAst = [...msgs].reverse().find((m) => m && m.role === 'assistant' && m.content);
+                    if (lastAst) out = String(lastAst.content || '');
+                } catch (_) {}
+            }
             const m = out.match(/สรุปสั้น\s*[:：]\s*([^\n]+)/);
             const plain = out
                 .replace(/^>[^\n]*\n+/gm, '')
@@ -1312,12 +1320,40 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, agentH
         try {
             geminiManager.executePrompt(
                 { sessionId, prompt, mode: 'exec', model: autoModelId, images: savedImages },
-                (chunk) => {
-                    const txt = typeof chunk === 'string'
-                        ? chunk
-                        : (chunk && typeof chunk === 'object' ? (chunk.text || chunk.delta || chunk.status || chunk.message || '') : '');
+                (typeOrChunk, payload) => {
+                    let txt = '';
+                    let isStdout = false;
+                    if (payload !== undefined) {
+                        const kind = String(typeOrChunk || '').toLowerCase();
+                        if (kind === 'meta') return;
+                        if (kind === 'thought') {
+                            if (typeof payload === 'string') {
+                                txt = payload;
+                            } else if (payload && typeof payload === 'object') {
+                                txt = (payload.liveness && payload.liveness.phaseLabel)
+                                    || payload.currentAction
+                                    || payload.liveThought
+                                    || payload.label
+                                    || payload.text
+                                    || payload.summary
+                                    || '';
+                            }
+                        } else if (kind === 'stdout' || kind === 'text' || kind === 'delta') {
+                            isStdout = true;
+                            txt = typeof payload === 'string'
+                                ? payload
+                                : (payload && typeof payload === 'object' ? (payload.text || payload.delta || payload.message || '') : '');
+                        } else if (kind === 'stderr') {
+                            txt = typeof payload === 'string' ? payload : '';
+                        }
+                    } else {
+                        isStdout = true;
+                        txt = typeof typeOrChunk === 'string'
+                            ? typeOrChunk
+                            : (typeOrChunk && typeof typeOrChunk === 'object' ? (typeOrChunk.text || typeOrChunk.delta || typeOrChunk.status || typeOrChunk.message || '') : '');
+                    }
                     if (!txt) return;
-                    task.outputChars = (task.outputChars || 0) + txt.length;
+                    if (isStdout) task.outputChars = (task.outputChars || 0) + txt.length;
                     const step = extractLiveStep(txt);
                     if (step) task.liveStep = step;
                     task.updatedAt = Date.now();
@@ -1489,6 +1525,10 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, agentH
         contents.push({ role: 'user', parts: userParts });
 
         const SCHEDULE_INTENT_RE = /(โทรปลุก|ตั้งปลุก|ปลุก(?:ผม|ฉัน|ด้วย|หน่อย|ตอน|เวลา|อีก)|โทรเตือน|ตั้งเวลาโทร|นัดโทร)/i;
+        const LIST_SCHEDULE_RE = /(ดู|เช็ก|เช็ค|มี|รายการ|ตาราง).*(โทรปลุก|ตั้งปลุก|ปลุก|นัดโทร)/i;
+        const CANCEL_SCHEDULE_RE = /(ยกเลิก|ลบ|ปิด|เอาออก).*(โทรปลุก|ตั้งปลุก|ปลุก|นัดโทร)/i;
+        const ACTION_TASK_INTENT_RE = /(แก้ไข|แก้โค้ด|แก้หน้า|แก้ระบบ|แก้บั๊ก|แก้ปัญหา|เพิ่มแผนที่|เพิ่มฟีเจอร์|เพิ่มฟังก์ชัน|เพิ่มปุ่ม|เพิ่มกราฟ|สร้างหน้า|สร้างสคริปต์|ปรับปรุงหน้า|ปรับปรุงระบบ|อัปเดตแอป|บิลด์|ดีพลอย|พัฒนา)/i;
+        const PROMISE_ACTION_RE = /(รับทราบ|กำลังดำเนินการ|กำลังแก้|กำลังเพิ่ม|กำลังปรับปรุง|ส่งคำสั่ง|จะจัดการให้|บ่าวกำลัง|ดำเนินการให้)/i;
         const FAKE_CALL_RE = /\b(schedule_call|run_lab_task|check_emails|check_services|cancel_scheduled_call|list_scheduled_calls)\s*\(/i;
         const callSessionId = String(body.callSessionId || '').trim();
         const usage = { textIn: 0, audioIn: 0, videoIn: 0, textOut: 0, audioOut: 0 };
@@ -1516,11 +1556,26 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, agentH
                     const calls = parts.filter((p) => p.functionCall);
                     if (!calls.length || round === 4) {
                         const rawReply = parts.filter((p) => p.text && !p.thought).map((p) => p.text).join('').trim();
-                        // Anti-hallucination guard: if flash-lite pretended to call a tool in text or promised an alarm without calling schedule_call, force a real function call!
+                        // Anti-hallucination guard: if flash-lite pretended to call a tool in text or promised an alarm/task without calling the real tool, force a real function call!
                         if (!forcedRetryUsed && toolEvents.length === 0 && round < 3) {
+                            if (CANCEL_SCHEDULE_RE.test(text)) {
+                                forcedRetryUsed = true;
+                                forcedToolConfig = { functionCallingConfig: { mode: 'ANY', allowedFunctionNames: ['cancel_scheduled_call', 'list_scheduled_calls'] } };
+                                continue;
+                            }
+                            if (LIST_SCHEDULE_RE.test(text)) {
+                                forcedRetryUsed = true;
+                                forcedToolConfig = { functionCallingConfig: { mode: 'ANY', allowedFunctionNames: ['list_scheduled_calls'] } };
+                                continue;
+                            }
                             if (SCHEDULE_INTENT_RE.test(text) && !/ยกเลิก|ลบ|มีอะไร|ดูรายการ/.test(text)) {
                                 forcedRetryUsed = true;
                                 forcedToolConfig = { functionCallingConfig: { mode: 'ANY', allowedFunctionNames: ['schedule_call'] } };
+                                continue;
+                            }
+                            if (ACTION_TASK_INTENT_RE.test(text) && PROMISE_ACTION_RE.test(rawReply)) {
+                                forcedRetryUsed = true;
+                                forcedToolConfig = { functionCallingConfig: { mode: 'ANY', allowedFunctionNames: ['run_lab_task'] } };
                                 continue;
                             }
                             if (FAKE_CALL_RE.test(rawReply)) {

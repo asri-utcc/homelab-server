@@ -97,8 +97,9 @@ import /etc/caddy/auth.caddy
 	}
 }
 
+# Tailscale Serve proxies https://homelab.tail285279.ts.net -> http://127.0.0.1:8080 (:80); keep import routes here (never 308 redirect)
 http://homelab.tail285279.ts.net {
-	redir https://homelab.tail285279.ts.net{uri} 308
+	import routes
 }
 
 https://homelab.tail285279.ts.net {

@@ -5,9 +5,11 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
+import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -15,15 +17,25 @@ import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.runtime.*
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import androidx.health.connect.client.PermissionController
+import androidx.lifecycle.lifecycleScope
 import com.homelab.app.core.AutoAuthClient
 import com.homelab.app.core.BiometricHelper
+import com.homelab.app.core.BluetoothTrustManager
+import com.homelab.app.core.HealthConnectAvailability
+import com.homelab.app.core.HealthConnectManager
+import com.homelab.app.core.HomelabBackgroundService
+import com.homelab.app.core.NotificationHelper
 import com.homelab.app.core.TunnelStatus
 import com.homelab.app.ui.*
+import kotlinx.coroutines.launch
 
 class MainActivity : FragmentActivity() {
 
     private var pendingFileCallback: ValueCallback<Array<Uri>>? = null
     private var pendingWebPermission: PermissionRequest? = null
+    private val pendingOpenPathState = mutableStateOf<String?>(null)
+    private val permissionsRevisionState = mutableIntStateOf(0)
 
     private val fileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -63,51 +75,184 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    private val runtimePermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { _ ->
+        permissionsRevisionState.intValue++
+        val app = application as HomelabApp
+        if (app.vault.setupCompleted && app.vault.backgroundServiceEnabled) {
+            HomelabBackgroundService.start(this)
+            HomelabBackgroundService.triggerSyncNow(this)
+        }
+    }
+
+    private val healthConnectLauncher = registerForActivityResult(
+        PermissionController.createRequestPermissionResultContract()
+    ) { granted ->
+        permissionsRevisionState.intValue++
+        if (granted.isNotEmpty()) {
+            Toast.makeText(this, "🩺 เชื่อม Health Connect สำเร็จ กำลังซิงก์ข้อมูลสุขภาพ...", Toast.LENGTH_SHORT).show()
+            HomelabBackgroundService.triggerSyncNow(this)
+        } else {
+            Toast.makeText(this, "ยังไม่ได้อนุญาตสิทธิ์อ่านข้อมูลจาก Health Connect", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        extractOpenPath(intent)?.let { path ->
+            pendingOpenPathState.value = path
+        }
+    }
+
+    private fun extractOpenPath(intent: Intent?): String? {
+        val raw = intent?.getStringExtra(NotificationHelper.EXTRA_OPEN_PATH)?.trim().orEmpty()
+        return raw.ifBlank { null }
+    }
+
+    fun requestCoreRuntimePermissions() {
+        val needed = mutableListOf<String>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            needed.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+        ) {
+            needed.add(Manifest.permission.BLUETOOTH_CONNECT)
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.ACCESS_FINE_LOCATION)
+            needed.add(Manifest.permission.ACCESS_COARSE_LOCATION)
+        }
+        if (needed.isNotEmpty()) {
+            runtimePermissionLauncher.launch(needed.distinct().toTypedArray())
+        }
+    }
+
+    fun requestNotificationPermissionOnly() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            runtimePermissionLauncher.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
+        }
+    }
+
+    fun requestBluetoothPermissionOnly() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runtimePermissionLauncher.launch(arrayOf(Manifest.permission.BLUETOOTH_CONNECT))
+        }
+    }
+
+    fun requestHealthConnectAccess() {
+        val avail = HealthConnectManager.getAvailability(this)
+        if (avail != HealthConnectAvailability.AVAILABLE) {
+            Toast.makeText(
+                this,
+                "กรุณาติดตั้งหรืออัปเดตแอป Health Connect จาก Play Store ก่อนขอรับ",
+                Toast.LENGTH_LONG
+            ).show()
+            HealthConnectManager.openInstallOrSettings(this)
+            return
+        }
+        lifecycleScope.launch {
+            runCatching {
+                healthConnectLauncher.launch(HealthConnectManager.REQUIRED_PERMISSIONS)
+            }.onFailure {
+                HealthConnectManager.openInstallOrSettings(this@MainActivity)
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+
+        extractOpenPath(intent)?.let { pendingOpenPathState.value = it }
 
         val app = application as HomelabApp
         val vault = app.vault
         val tailscale = app.tailscale
         val biometricAvailable = BiometricHelper.isAvailable(this)
 
+        // Check Bluetooth Device Trust (e.g. REDMI Watch 6 connected) right on launch
+        val trustedAtLaunch = if (vault.setupCompleted) {
+            BluetoothTrustManager.findActiveTrustedDevice(this, vault)
+        } else {
+            null
+        }
+        if (trustedAtLaunch != null && vault.biometricEnabled) {
+            Toast.makeText(
+                this,
+                "⌚ ปลดล็อกอัตโนมัติผ่าน ${trustedAtLaunch.name}",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+
         setContent {
             HomelabTheme {
                 var setupDone by remember { mutableStateOf(vault.setupCompleted) }
                 var unlocked by remember {
-                    mutableStateOf(!vault.setupCompleted || !vault.biometricEnabled || !biometricAvailable)
+                    mutableStateOf(
+                        !vault.setupCompleted ||
+                            !vault.biometricEnabled ||
+                            !biometricAvailable ||
+                            trustedAtLaunch != null
+                    )
                 }
                 var lockError by remember { mutableStateOf<String?>(null) }
                 var showSettings by remember { mutableStateOf(false) }
+                var askedInitialPerms by remember { mutableStateOf(false) }
 
                 val tunnelState by tailscale.state.collectAsState()
+                val bgServiceState by HomelabBackgroundService.status.collectAsState()
+                val pendingOpenPath by pendingOpenPathState
+                val permRev by permissionsRevisionState
+
                 var sessionReadyForProxy by remember { mutableStateOf<String?>(null) }
                 var authStatusText by remember { mutableStateOf<String?>(null) }
                 var authErrorText by remember { mutableStateOf<String?>(null) }
                 var authServerReachable by remember { mutableStateOf(false) }
                 var authRetryCount by remember { mutableIntStateOf(0) }
 
-                // Prompt biometric automatically when locked
+                // Prompt biometric automatically when locked (only if no trusted Bluetooth watch connected)
                 LaunchedEffect(setupDone, unlocked) {
                     if (setupDone && !unlocked) {
-                        BiometricHelper.authenticate(
-                            activity = this@MainActivity,
-                            onSuccess = {
-                                lockError = null
-                                unlocked = true
-                            },
-                            onError = { err ->
-                                lockError = err
-                            }
-                        )
+                        val activeWatch = BluetoothTrustManager.findActiveTrustedDevice(this@MainActivity, vault)
+                        if (activeWatch != null) {
+                            Toast.makeText(
+                                this@MainActivity,
+                                "⌚ ปลดล็อกอัตโนมัติผ่าน ${activeWatch.name}",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            lockError = null
+                            unlocked = true
+                        } else {
+                            BiometricHelper.authenticate(
+                                activity = this@MainActivity,
+                                onSuccess = {
+                                    lockError = null
+                                    unlocked = true
+                                },
+                                onError = { err ->
+                                    lockError = err
+                                }
+                            )
+                        }
                     }
                 }
 
-                // Auto-start embedded Tailscale once setup is complete and unlocked
+                // Auto-start embedded Tailscale + Background Notification/Sync Service once unlocked
                 LaunchedEffect(setupDone, unlocked) {
                     if (setupDone && unlocked) {
                         tailscale.start(vault)
+                        if (!askedInitialPerms) {
+                            askedInitialPerms = true
+                            requestCoreRuntimePermissions()
+                        }
+                        if (vault.backgroundServiceEnabled) {
+                            HomelabBackgroundService.start(this@MainActivity)
+                        }
                     }
                 }
 
@@ -127,6 +272,10 @@ class MainActivity : FragmentActivity() {
                                 authStatusText = res.message
                                 authErrorText = null
                                 sessionReadyForProxy = tunnelState.localProxyUrl
+                                if (vault.backgroundServiceEnabled) {
+                                    HomelabBackgroundService.start(this@MainActivity)
+                                    HomelabBackgroundService.triggerSyncNow(this@MainActivity)
+                                }
                             } else {
                                 authStatusText = null
                                 authErrorText = res.message
@@ -153,15 +302,30 @@ class MainActivity : FragmentActivity() {
                     }
 
                     !unlocked -> {
+                        val configuredWatchNames = vault.trustedBtDevices.joinToString(", ") { it.name }
                         LockScreen(
                             errorMessage = lockError,
+                            trustedWatchHint = if (vault.bluetoothTrustEnabled && configuredWatchNames.isNotBlank()) {
+                                "ไม่พบ $configuredWatchNames เชื่อมต่ออยู่ — ยืนยันตัวตนด้วยลายนิ้วมือ"
+                            } else null,
                             onUnlockClick = {
-                                lockError = null
-                                BiometricHelper.authenticate(
-                                    activity = this@MainActivity,
-                                    onSuccess = { unlocked = true },
-                                    onError = { err -> lockError = err }
-                                )
+                                val watchNow = BluetoothTrustManager.findActiveTrustedDevice(this@MainActivity, vault)
+                                if (watchNow != null) {
+                                    Toast.makeText(
+                                        this@MainActivity,
+                                        "⌚ ปลดล็อกอัตโนมัติผ่าน ${watchNow.name}",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                    lockError = null
+                                    unlocked = true
+                                } else {
+                                    lockError = null
+                                    BiometricHelper.authenticate(
+                                        activity = this@MainActivity,
+                                        onSuccess = { unlocked = true },
+                                        onError = { err -> lockError = err }
+                                    )
+                                }
                             }
                         )
                     }
@@ -170,12 +334,27 @@ class MainActivity : FragmentActivity() {
                         SettingsScreen(
                             vault = vault,
                             tunnelState = tunnelState,
+                            bgServiceState = bgServiceState,
                             biometricAvailable = biometricAvailable,
+                            permissionsRevision = permRev,
                             onGetDebugLogs = { tailscale.getDebugLogs() },
+                            onRequestNotificationPermission = { requestNotificationPermissionOnly() },
+                            onRequestBluetoothPermission = { requestBluetoothPermissionOnly() },
+                            onRequestHealthConnect = { requestHealthConnectAccess() },
+                            onTriggerSyncNow = {
+                                HomelabBackgroundService.start(this@MainActivity)
+                                HomelabBackgroundService.triggerSyncNow(this@MainActivity)
+                                Toast.makeText(this@MainActivity, "🔄 กำลังซิงก์มือถือ & Health Connect...", Toast.LENGTH_SHORT).show()
+                            },
                             onSaveAndReconnect = {
                                 showSettings = false
                                 sessionReadyForProxy = null
                                 authErrorText = null
+                                if (vault.backgroundServiceEnabled) {
+                                    HomelabBackgroundService.start(this@MainActivity)
+                                } else {
+                                    HomelabBackgroundService.stop(this@MainActivity)
+                                }
                                 tailscale.reconnect(vault)
                             },
                             onResetTailscale = {
@@ -193,8 +372,11 @@ class MainActivity : FragmentActivity() {
                         sessionReadyForProxy == tunnelState.localProxyUrl -> {
                         WebPortalScreen(
                             baseUrl = tunnelState.localProxyUrl,
-                            initialPath = vault.startPath,
+                            initialPath = pendingOpenPath ?: vault.startPath,
+                            pendingNavigationPath = pendingOpenPath,
+                            onConsumedNavigationPath = { pendingOpenPathState.value = null },
                             tunnelState = tunnelState,
+                            bgServiceState = bgServiceState,
                             onOpenExternalUrl = { url -> openCustomTab(url) },
                             onFileChooser = { intent, cb ->
                                 pendingFileCallback?.onReceiveValue(null)
@@ -202,7 +384,13 @@ class MainActivity : FragmentActivity() {
                                 fileChooserLauncher.launch(intent)
                             },
                             onWebPermissionRequest = { req -> handleWebPermission(req) },
-                            onOpenSettings = { showSettings = true }
+                            onOpenSettings = { showSettings = true },
+                            onRequestNotificationPermission = { requestNotificationPermissionOnly() },
+                            onRequestHealthConnect = { requestHealthConnectAccess() },
+                            onTriggerSyncNow = {
+                                HomelabBackgroundService.start(this@MainActivity)
+                                HomelabBackgroundService.triggerSyncNow(this@MainActivity)
+                            }
                         )
                     }
 

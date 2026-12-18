@@ -22,11 +22,13 @@ const GEMINI_DIR = path.join(os.homedir(), '.gemini');
 const VAPID_FILE = path.join(GEMINI_DIR, 'webpush-vapid.json');
 const SUBS_FILE = path.join(GEMINI_DIR, 'webpush-subscriptions.json');
 const CONFIG_FILE = path.join(GEMINI_DIR, 'notify-config.json');
+const NATIVE_LOG_FILE = path.join(GEMINI_DIR, 'mobile-notifications.jsonl');
 const TELEGRAM_SCRIPT = '/home/dev/projects/notify-telegram.py';
 const TAIL_HOST = process.env.TAIL_HOST || 'homelab.tail285279.ts.net';
 
 const DEFAULT_CONFIG = {
     webPushEnabled: true,
+    nativeAppEnabled: true,
     telegramEnabled: true,
     minDurationSec: 8,
     notifyOnError: true,
@@ -37,6 +39,178 @@ let vapidCache = null;
 let subsCache = null;
 let configCache = null;
 const recentNotified = new Map(); // dedup key -> ts
+
+// ── Native Android App Real-Time Notification Event Bus (SSE + Catch-up) ─────
+const MAX_NATIVE_EVENTS = 150;
+const MAX_NATIVE_CLIENTS = 20;
+const nativeClients = new Map(); // res -> { device, connectedAt }
+let nativeEvents = null;
+let nativeSeq = 0;
+let nativeHeartbeatTimer = null;
+
+function loadNativeEventsSync() {
+    if (nativeEvents) return nativeEvents;
+    nativeEvents = [];
+    try {
+        if (fs.existsSync(NATIVE_LOG_FILE)) {
+            const lines = fs.readFileSync(NATIVE_LOG_FILE, 'utf8').split('\n').filter(Boolean);
+            for (const line of lines.slice(-MAX_NATIVE_EVENTS)) {
+                try {
+                    const ev = JSON.parse(line);
+                    if (ev && typeof ev.id === 'number') {
+                        nativeEvents.push(ev);
+                        if (ev.id > nativeSeq) nativeSeq = ev.id;
+                    }
+                } catch (_) {}
+            }
+        }
+    } catch (_) {}
+    if (nativeSeq === 0) nativeSeq = Math.floor(Date.now() / 1000);
+    return nativeEvents;
+}
+
+function persistNativeEventsTrimmed() {
+    try {
+        fs.mkdirSync(GEMINI_DIR, { recursive: true });
+        const list = loadNativeEventsSync();
+        const text = list.map((e) => JSON.stringify(e)).join('\n') + (list.length ? '\n' : '');
+        fs.writeFileSync(NATIVE_LOG_FILE, text, { encoding: 'utf8', mode: 0o600 });
+    } catch (_) {}
+}
+
+function ensureNativeHeartbeat() {
+    if (nativeClients.size === 0) {
+        if (nativeHeartbeatTimer) {
+            clearInterval(nativeHeartbeatTimer);
+            nativeHeartbeatTimer = null;
+        }
+        return;
+    }
+    if (!nativeHeartbeatTimer) {
+        nativeHeartbeatTimer = setInterval(() => {
+            for (const res of Array.from(nativeClients.keys())) {
+                try {
+                    res.write(`: ping ${Date.now()}\n\n`);
+                } catch (_) {
+                    nativeClients.delete(res);
+                }
+            }
+            if (nativeClients.size === 0) ensureNativeHeartbeat();
+        }, 20000);
+        if (typeof nativeHeartbeatTimer.unref === 'function') nativeHeartbeatTimer.unref();
+    }
+}
+
+function emitNativeNotification({
+    title = 'Homelab',
+    body = '',
+    url = '/',
+    tag = '',
+    type = 'general',
+    priority = 'high',
+    sessionId = '',
+    extra = {},
+} = {}) {
+    const list = loadNativeEventsSync();
+    nativeSeq += 1;
+    const ev = {
+        id: nativeSeq,
+        type: String(type || 'general'),
+        title: String(title || 'Homelab').slice(0, 140),
+        body: String(body || '').slice(0, 400),
+        url: String(url || '/').slice(0, 300),
+        tag: String(tag || `hl-${nativeSeq}`).slice(0, 80),
+        priority: String(priority || 'high'),
+        sessionId: String(sessionId || ''),
+        extra: extra && typeof extra === 'object' ? extra : {},
+        createdAt: Date.now(),
+    };
+    list.push(ev);
+    if (list.length > MAX_NATIVE_EVENTS) {
+        list.splice(0, list.length - MAX_NATIVE_EVENTS);
+    }
+    persistNativeEventsTrimmed();
+
+    const frame = `id: ${ev.id}\nevent: notification\ndata: ${JSON.stringify(ev)}\n\n`;
+    let deliveredLive = 0;
+    for (const res of Array.from(nativeClients.keys())) {
+        try {
+            res.write(frame);
+            deliveredLive += 1;
+        } catch (_) {
+            nativeClients.delete(res);
+        }
+    }
+    return { ok: true, id: ev.id, deliveredLive, activeClients: nativeClients.size };
+}
+
+function listNativeNotifications({ since = 0, limit = 30 } = {}) {
+    const list = loadNativeEventsSync();
+    const sinceNum = Number(since) || 0;
+    const safeLimit = Math.max(1, Math.min(100, Number(limit) || 30));
+    const filtered = sinceNum > 0 ? list.filter((e) => e.id > sinceNum) : list;
+    return {
+        ok: true,
+        latestId: nativeSeq,
+        activeClients: nativeClients.size,
+        events: filtered.slice(-safeLimit),
+    };
+}
+
+function getNativeStats() {
+    loadNativeEventsSync();
+    const devices = [];
+    for (const info of nativeClients.values()) {
+        devices.push({ device: info.device, connectedAt: info.connectedAt });
+    }
+    return {
+        latestId: nativeSeq,
+        activeClients: nativeClients.size,
+        devices,
+    };
+}
+
+function handleNativeNotificationStream(req, res, { since = 0, device = '' } = {}) {
+    loadNativeEventsSync();
+    if (nativeClients.size >= MAX_NATIVE_CLIENTS) {
+        const oldest = nativeClients.keys().next().value;
+        if (oldest) {
+            nativeClients.delete(oldest);
+            try { oldest.end(); } catch (_) {}
+        }
+    }
+
+    res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+        'X-Accel-Buffering': 'no',
+    });
+    res.write('retry: 4000\n');
+    res.write(`event: hello\ndata: ${JSON.stringify({ ok: true, latestId: nativeSeq, serverTime: Date.now() })}\n\n`);
+
+    const devName = String(device || req.headers['user-agent'] || 'HomelabAndroid').slice(0, 80);
+    nativeClients.set(res, { device: devName, connectedAt: Date.now() });
+    ensureNativeHeartbeat();
+
+    // Deliver any missed recent events if client passed since > 0 (cap at last 10 to avoid flood)
+    const sinceNum = Number(since || req.headers['last-event-id'] || 0) || 0;
+    if (sinceNum > 0) {
+        const missed = loadNativeEventsSync().filter((e) => e.id > sinceNum).slice(-10);
+        for (const ev of missed) {
+            try {
+                res.write(`id: ${ev.id}\nevent: notification\ndata: ${JSON.stringify(ev)}\n\n`);
+            } catch (_) {}
+        }
+    }
+
+    const cleanup = () => {
+        nativeClients.delete(res);
+        ensureNativeHeartbeat();
+    };
+    req.on('close', cleanup);
+    res.on('error', cleanup);
+}
 
 function b64uToBuf(str) {
     const norm = String(str || '').replace(/-/g, '+').replace(/_/g, '/');
@@ -336,6 +510,19 @@ async function sendWebPushToOne(sub, payloadObj, opts = {}) {
 }
 
 async function broadcastWebPush(payloadObj, opts = {}) {
+    if (!opts.skipNative && payloadObj && payloadObj.title) {
+        const cfg = getConfig();
+        if (cfg.nativeAppEnabled !== false) {
+            emitNativeNotification({
+                title: payloadObj.title,
+                body: payloadObj.body || '',
+                url: payloadObj.url || '/',
+                tag: payloadObj.tag || '',
+                type: opts.type || 'push',
+                priority: opts.urgency || 'high',
+            });
+        }
+    }
     const list = loadSubscriptionsSync();
     if (!list.length) return { ok: true, sent: 0, failed: 0, total: 0 };
 
@@ -393,7 +580,8 @@ async function notifyChatCompleted({
     model = '',
 } = {}) {
     const cfg = getConfig();
-    if (!cfg.webPushEnabled && !cfg.telegramEnabled) return { skipped: 'disabled' };
+    const nativeOn = cfg.nativeAppEnabled !== false;
+    if (!cfg.webPushEnabled && !nativeOn && !cfg.telegramEnabled) return { skipped: 'disabled' };
 
     const isErr = status === 'error' || status === 'failed';
     if (isErr && !cfg.notifyOnError) return { skipped: 'error-muted' };
@@ -429,7 +617,21 @@ async function notifyChatCompleted({
 
     const tasks = [];
     let pushRes = null;
+    let nativeRes = null;
     let tgRes = null;
+
+    if (nativeOn) {
+        nativeRes = emitNativeNotification({
+            title: pushTitle,
+            body: pushBody,
+            url: chatPath,
+            tag: `ai-chat-${sessionId || 'default'}`,
+            type: isErr ? 'ai_error' : 'ai_done',
+            priority: 'high',
+            sessionId: sessionId || '',
+            extra: { model, durLabel, status },
+        });
+    }
 
     if (cfg.webPushEnabled && loadSubscriptionsSync().length > 0) {
         tasks.push(
@@ -442,7 +644,7 @@ async function notifyChatCompleted({
                 icon: '/icons/icon-192.png',
                 badge: '/icons/icon-192.png',
                 actions: [{ action: 'open', title: 'เปิดแชท AI' }],
-            }).then((r) => { pushRes = r; }).catch((e) => { pushRes = { ok: false, error: e.message }; })
+            }, { skipNative: true }).then((r) => { pushRes = r; }).catch((e) => { pushRes = { ok: false, error: e.message }; })
         );
     }
 
@@ -471,11 +673,21 @@ async function notifyChatCompleted({
     }
 
     if (tasks.length) await Promise.all(tasks);
-    return { ok: true, push: pushRes, telegram: tgRes };
+    return { ok: true, push: pushRes, native: nativeRes, telegram: tgRes };
 }
 
 async function sendTestNotification({ channel = 'all' } = {}) {
     const results = {};
+    if (channel === 'all' || channel === 'push' || channel === 'native') {
+        results.native = emitNativeNotification({
+            title: '🔔 วาฮิด — ทดสอบแจ้งเตือนแอป Android',
+            body: 'พร้อมแจ้งเตือนเข้ามือถือทันทีเมื่อบ่าวทำงานเสร็จ แม้อยู่หน้าจอล็อกขอรับ',
+            url: '/gemini',
+            tag: 'homelab-push-test',
+            type: 'test',
+            priority: 'high',
+        });
+    }
     if (channel === 'all' || channel === 'push') {
         results.push = await broadcastWebPush({
             title: '🔔 ทดสอบแจ้งเตือน Homelab PWA',
@@ -485,7 +697,7 @@ async function sendTestNotification({ channel = 'all' } = {}) {
             renotify: true,
             icon: '/icons/icon-192.png',
             badge: '/icons/icon-192.png',
-        });
+        }, { skipNative: true });
     }
     if (channel === 'all' || channel === 'telegram') {
         results.telegram = await sendTelegramHtml(
@@ -508,4 +720,8 @@ module.exports = {
     broadcastWebPush,
     notifyChatCompleted,
     sendTestNotification,
+    emitNativeNotification,
+    listNativeNotifications,
+    getNativeStats,
+    handleNativeNotificationStream,
 };

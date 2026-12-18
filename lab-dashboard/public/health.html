@@ -1,0 +1,558 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#06090e">
+<title>Personal Vault & Health — วาฮิด Homelab</title>
+<style>
+  :root {
+    --bg: #06090e;
+    --surface: #0d1421;
+    --surface-2: #131e31;
+    --border: rgba(148, 163, 184, 0.16);
+    --ink: #e2e8f0;
+    --muted: #94a3b8;
+    --cyan: #22d3ee;
+    --emerald: #10b981;
+    --rose: #f43f5e;
+    --amber: #f59e0b;
+    --violet: #a78bfa;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    background: radial-gradient(1200px 600px at 10% -10%, rgba(34,211,238,0.10), transparent 60%),
+                radial-gradient(900px 500px at 90% 0%, rgba(16,185,129,0.08), transparent 55%),
+                var(--bg);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans Thai", Roboto, sans-serif;
+    min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 16px 14px 36px; }
+  .topbar {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 12px; margin-bottom: 18px;
+    padding: 14px 16px; border-radius: 18px;
+    background: linear-gradient(135deg, rgba(13,20,33,0.95), rgba(19,30,49,0.92));
+    border: 1px solid rgba(34,211,238,0.24);
+    box-shadow: 0 12px 32px rgba(0,0,0,0.35);
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand-ico {
+    width: 44px; height: 44px; border-radius: 14px;
+    display: grid; place-items: center; font-size: 22px;
+    background: linear-gradient(135deg, rgba(244,63,94,0.22), rgba(34,211,238,0.22));
+    border: 1px solid rgba(244,63,94,0.4);
+  }
+  .brand h1 { margin: 0; font-size: 18px; letter-spacing: 0.2px; }
+  .brand p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .btn {
+    border: 1px solid var(--border); background: var(--surface-2); color: var(--ink);
+    padding: 8px 13px; border-radius: 11px; font-size: 12.5px; font-weight: 600;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+    text-decoration: none; transition: transform .12s, border-color .15s, background .15s;
+  }
+  .btn:active { transform: scale(0.97); }
+  .btn--primary { background: linear-gradient(135deg, #06b6d4, #0891b2); border-color: rgba(34,211,238,0.5); color: #04131a; }
+  .btn--emerald { background: rgba(16,185,129,0.16); border-color: rgba(16,185,129,0.42); color: #6ee7b7; }
+  .btn--rose { background: rgba(244,63,94,0.14); border-color: rgba(244,63,94,0.38); color: #fda4af; }
+  .toast {
+    display: none; position: fixed; top: 14px; right: 14px; z-index: 9999;
+    background: #0f1b2e; border: 1px solid rgba(34,211,238,0.45);
+    color: var(--ink); padding: 10px 14px; border-radius: 12px; font-size: 12.5px;
+    box-shadow: 0 12px 30px rgba(0,0,0,0.5); max-width: min(360px, 90vw);
+  }
+  .toast.show { display: block; }
+  .grid { display: grid; gap: 12px; }
+  .grid-4 { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+  .grid-2 { grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
+  .section-title {
+    margin: 20px 0 10px; font-size: 13px; font-weight: 700; letter-spacing: 0.6px;
+    text-transform: uppercase; color: var(--cyan); display: flex; align-items: center; justify-content: space-between;
+  }
+  .card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 16px; padding: 14px 16px;
+    box-shadow: 0 6px 20px rgba(0,0,0,0.22);
+  }
+  .metric-head { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--muted); }
+  .metric-val { font-size: 28px; font-weight: 800; margin: 6px 0 4px; letter-spacing: -0.5px; }
+  .metric-sub { font-size: 12px; color: var(--muted); line-height: 1.45; }
+  .bar-track { height: 7px; border-radius: 999px; background: rgba(148,163,184,0.16); overflow: hidden; margin-top: 8px; }
+  .bar-fill { height: 100%; border-radius: 999px; transition: width .4s ease; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 600;
+    border: 1px solid var(--border); background: var(--surface-2); color: var(--muted);
+  }
+  .pill--ok { border-color: rgba(16,185,129,0.45); background: rgba(16,185,129,0.14); color: #6ee7b7; }
+  .pill--warn { border-color: rgba(245,158,11,0.45); background: rgba(245,158,11,0.14); color: #fcd34d; }
+  .pill--cyan { border-color: rgba(34,211,238,0.45); background: rgba(34,211,238,0.12); color: #67e8f9; }
+  .device-list { display: flex; flex-direction: column; gap: 10px; }
+  .dev-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 11px 12px; border-radius: 13px; background: var(--surface-2); border: 1px solid var(--border);
+  }
+  .dev-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .dev-ico { width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; font-size: 18px; background: rgba(34,211,238,0.12); flex-shrink: 0; }
+  .dev-name { font-size: 13.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dev-meta { font-size: 11.5px; color: var(--muted); }
+  .kv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 8px; margin-top: 10px; }
+  .kv { padding: 9px 10px; border-radius: 11px; background: var(--surface-2); border: 1px solid var(--border); }
+  .kv-k { font-size: 11px; color: var(--muted); }
+  .kv-v { font-size: 14px; font-weight: 700; margin-top: 3px; }
+  .chart-bars { display: flex; align-items: flex-end; gap: 8px; height: 120px; padding-top: 12px; }
+  .chart-col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 5px; height: 100%; justify-content: flex-end; }
+  .chart-bar { width: 100%; max-width: 34px; border-radius: 8px 8px 3px 3px; min-height: 4px; transition: height .35s ease; }
+  .chart-num { font-size: 10.5px; color: var(--ink); font-weight: 600; }
+  .chart-day { font-size: 10.5px; color: var(--muted); }
+  .stages { display: flex; height: 12px; border-radius: 999px; overflow: hidden; background: rgba(148,163,184,0.15); margin: 10px 0 8px; }
+  .stage-legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 11.5px; color: var(--muted); }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
+  .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+  .field label { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 4px; }
+  .field input, .field textarea {
+    width: 100%; padding: 9px 11px; border-radius: 10px;
+    background: var(--surface-2); border: 1px solid var(--border);
+    color: var(--ink); font-size: 13px; font-family: inherit;
+  }
+  .gps-item {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    padding: 8px 10px; border-radius: 10px; background: var(--surface-2); font-size: 12px;
+  }
+  .guide-box {
+    padding: 12px 14px; border-radius: 13px;
+    background: rgba(34,211,238,0.07); border: 1px solid rgba(34,211,238,0.24);
+    font-size: 12.5px; line-height: 1.6; color: #cbd5e1;
+  }
+  .guide-box strong { color: var(--cyan); }
+  .native-only { display: none; }
+  .is-native .native-only { display: inline-flex; }
+</style>
+</head>
+<body>
+<div class="toast" id="toast"></div>
+<div class="wrap">
+  <div class="topbar">
+    <div class="brand">
+      <div class="brand-ico">❤️</div>
+      <div>
+        <h1 id="page-title">Personal Vault &amp; Health</h1>
+        <p id="page-sub">กำลังโหลดฐานข้อมูลส่วนบุคคลของนายท่าน…</p>
+      </div>
+    </div>
+    <div class="actions">
+      <button class="btn btn--primary native-only" id="btn-sync-now">🔄 ซิงก์มือถือ &amp; สุขภาพทันที</button>
+      <button class="btn btn--emerald native-only" id="btn-hc-perm">🩺 เชื่อม Health Connect</button>
+      <button class="btn" id="btn-test-notify">🔔 ทดสอบแจ้งเตือน</button>
+      <button class="btn" id="btn-refresh">↻ รีเฟรช</button>
+      <a class="btn" href="/">← หน้าหลัก</a>
+    </div>
+  </div>
+
+  <!-- Health Summary Today -->
+  <div class="section-title">
+    <span>🩺 สรุปสุขภาพวันนี้ (REDMI Watch 6 / Health Connect)</span>
+    <span class="pill" id="last-health-sync">ยังไม่เคยซิงก์</span>
+  </div>
+  <div class="grid grid-4" id="health-cards">
+    <div class="card">
+      <div class="metric-head"><span>👟 ก้าวเดินวันนี้</span><span id="steps-pct">0%</span></div>
+      <div class="metric-val" id="m-steps">—</div>
+      <div class="metric-sub" id="m-steps-sub">เป้าหมาย — ก้าว</div>
+      <div class="bar-track"><div class="bar-fill" id="bar-steps" style="width:0%;background:linear-gradient(90deg,#22d3ee,#10b981);"></div></div>
+    </div>
+    <div class="card">
+      <div class="metric-head"><span>❤️ อัตราการเต้นหัวใจ</span><span id="hr-range">—</span></div>
+      <div class="metric-val" style="color:var(--rose);" id="m-hr">—</div>
+      <div class="metric-sub" id="m-hr-sub">Resting HR: — · SpO2: —</div>
+    </div>
+    <div class="card">
+      <div class="metric-head"><span>🌙 การนอนหลับล่าสุด</span><span id="sleep-goal">—</span></div>
+      <div class="metric-val" style="color:var(--violet);" id="m-sleep">—</div>
+      <div class="stages" id="sleep-stages-bar"></div>
+      <div class="stage-legend" id="sleep-stages-legend">รอข้อมูลการนอนจาก Mi Fitness → Health Connect</div>
+    </div>
+    <div class="card">
+      <div class="metric-head"><span>🔥 พลังงาน &amp; ไบโอเมตริกซ์</span><span class="pill pill--cyan">Ring Ready</span></div>
+      <div class="metric-val" style="color:var(--amber);" id="m-cal">—</div>
+      <div class="metric-sub" id="m-bio-sub">HRV: — · อุณหภูมิผิว: —</div>
+    </div>
+  </div>
+
+  <!-- Phone Telemetry + Devices -->
+  <div class="section-title">
+    <span>📱 โทรศัพท์ พิกัด GPS &amp; อุปกรณ์สวมใส่ (Bluetooth Trust)</span>
+    <span class="pill" id="push-status-pill">Push: กำลังตรวจ</span>
+  </div>
+  <div class="grid grid-2">
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+        <strong style="font-size:14.5px;">📡 สถานะมือถือ &amp; พิกัดล่าสุด</strong>
+        <span class="pill" id="tele-age">ยังไม่มีข้อมูล</span>
+      </div>
+      <div class="kv-grid" id="phone-vitals"></div>
+      <div style="margin-top:12px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
+        <div style="font-size:12px;color:var(--muted);" id="gps-summary">📍 ยังไม่มีพิกัด GPS</div>
+        <a class="btn btn--emerald" id="btn-maps" href="#" target="_blank" style="display:none;padding:6px 11px;font-size:12px;">🗺️ เปิด Google Maps</a>
+      </div>
+      <div id="gps-trail" style="margin-top:10px;display:flex;flex-direction:column;gap:6px;"></div>
+    </div>
+
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+        <strong style="font-size:14.5px;">⌚ อุปกรณ์ที่ลงทะเบียน &amp; Bluetooth Trust</strong>
+        <button class="btn native-only" id="btn-app-settings" style="padding:5px 10px;font-size:11.5px;">⚙️ ตั้งค่าในแอป</button>
+      </div>
+      <div class="device-list" id="device-list"></div>
+      <div class="guide-box" style="margin-top:12px;">
+        <strong>วิธีเชื่อม REDMI Watch 6 (Mi Fitness) เข้า Homelab:</strong><br>
+        1) เปิดแอป <b>Mi Fitness</b> → แท็บ <b>โปรไฟล์</b> → <b>ข้อมูลบุคคลที่สาม (Third-party data)</b> → เปิดซิงก์ <b>Health Connect</b><br>
+        2) ในแอป Homelab กดปุ่ม <b>🩺 เชื่อม Health Connect</b> เพื่ออนุญาตอ่านชีพจร/ก้าวเดิน/การนอน/SpO2<br>
+        3) เปิด <b>Bluetooth Device Trust</b> ในตั้งค่าแอป แล้วเลือก <b>REDMI Watch 6</b> เพื่อปลดล็อกอัตโนมัติโดยไม่ต้องสแกนนิ้ว
+      </div>
+    </div>
+  </div>
+
+  <!-- 7-day Trends & Workouts -->
+  <div class="section-title">
+    <span>📊 แนวโน้มสุขภาพ 7 วันย้อนหลัง &amp; การออกกำลังกาย</span>
+  </div>
+  <div class="grid grid-2">
+    <div class="card">
+      <strong style="font-size:14px;">👟 ก้าวเดินรายวัน (7 วัน)</strong>
+      <div class="chart-bars" id="chart-steps"></div>
+    </div>
+    <div class="card">
+      <strong style="font-size:14px;">🌙 ชั่วโมงการนอน &amp; 🏃 การออกกำลังกายล่าสุด</strong>
+      <div class="chart-bars" id="chart-sleep" style="height:95px;"></div>
+      <div id="workouts-list" style="margin-top:10px;display:flex;flex-direction:column;gap:6px;"></div>
+    </div>
+  </div>
+
+  <!-- Master Profile Editor -->
+  <div class="section-title">
+    <span>👤 ข้อมูลส่วนตัวนายท่าน (Personal Vault DB)</span>
+    <span class="pill" id="db-stats-pill">SQLite</span>
+  </div>
+  <div class="card">
+    <form id="profile-form">
+      <div class="form-grid">
+        <div class="field"><label>ชื่อเรียก</label><input name="display_name" placeholder="นายท่าน"></div>
+        <div class="field"><label>วันเกิด (YYYY-MM-DD)</label><input name="birth_date" placeholder="1990-01-01"></div>
+        <div class="field"><label>ส่วนสูง (ซม.)</label><input name="height_cm" type="number" step="0.5" placeholder="172"></div>
+        <div class="field"><label>น้ำหนัก (กก.)</label><input name="weight_kg" type="number" step="0.1" placeholder="68.5"></div>
+        <div class="field"><label>กรุ๊ปเลือด</label><input name="blood_type" placeholder="O / A / B / AB"></div>
+        <div class="field"><label>เป้าก้าวเดิน/วัน</label><input name="daily_step_goal" type="number" placeholder="8000"></div>
+        <div class="field"><label>เป้านอนหลับ (นาที/คืน)</label><input name="sleep_goal_min" type="number" placeholder="450"></div>
+        <div class="field"><label>ผู้ติดต่อฉุกเฉิน</label><input name="emergency_contact" placeholder="ชื่อ / เบอร์โทร"></div>
+      </div>
+      <div class="field" style="margin-top:10px;">
+        <label>บันทึกสุขภาพส่วนตัว / โรคประจำตัว / ยาที่ใช้ (วาฮิดใช้อ้างอิงเมื่อให้คำแนะนำ)</label>
+        <textarea name="health_notes" rows="2" placeholder="เช่น แพ้ยา..., เป้าหมายลดน้ำหนัก..."></textarea>
+      </div>
+      <div style="margin-top:12px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
+        <span style="font-size:12px;color:var(--muted);" id="bmi-line">BMI: —</span>
+        <button type="submit" class="btn btn--primary">💾 บันทึกข้อมูลส่วนตัวลง SQLite</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+(function() {
+  const isNative = Boolean(window.HomelabAndroid) || /HomelabAndroid/i.test(navigator.userAgent || '');
+  if (isNative) document.documentElement.classList.add('is-native');
+
+  function toast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => el.classList.remove('show'), 3600);
+  }
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+
+  function relTime(ts) {
+    if (!ts) return 'ยังไม่เคยซิงก์';
+    const sec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+    if (sec < 60) return `${sec} วิที่แล้ว`;
+    if (sec < 3600) return `${Math.floor(sec/60)} นาทีที่แล้ว`;
+    if (sec < 86400) return `${Math.floor(sec/3600)} ชม.ที่แล้ว`;
+    return `${Math.floor(sec/86400)} วันที่แล้ว`;
+  }
+
+  function fmtMin(m) {
+    if (!m && m !== 0) return '—';
+    const h = Math.floor(m / 60);
+    const r = Math.round(m % 60);
+    return h > 0 ? `${h} ชม. ${r} น.` : `${r} น.`;
+  }
+
+  async function loadOverview() {
+    try {
+      const res = await fetch('/api/personal/overview', { cache: 'no-store', credentials: 'same-origin' });
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.error || 'โหลดข้อมูลไม่สำเร็จ');
+      render(data);
+    } catch (err) {
+      toast('❌ โหลดข้อมูลไม่สำเร็จ: ' + err.message);
+    }
+  }
+
+  function render(d) {
+    const p = d.profile || {};
+    const t = d.today || {};
+    const tele = d.latestTelemetry;
+
+    document.getElementById('page-title').textContent = `Personal Vault · ${p.display_name || 'นายท่าน'}`;
+    document.getElementById('page-sub').textContent = `SQLite Vault · Telemetry ${d.counts.telemetryRows} รายการ · สุขภาพ ${d.counts.healthRows} รายการ`;
+    document.getElementById('db-stats-pill').textContent = `SQLite · ${d.counts.healthRows + d.counts.telemetryRows} rows`;
+    document.getElementById('last-health-sync').textContent = d.counts.lastHealthSyncAt
+      ? `ซิงก์ล่าสุด ${relTime(d.counts.lastHealthSyncAt)}`
+      : 'รอซิงก์จาก Health Connect';
+
+    const pushClients = (d.nativePush && d.nativePush.activeClients) || 0;
+    const pushPill = document.getElementById('push-status-pill');
+    pushPill.textContent = pushClients > 0 ? `🟢 Native Push เชื่อมต่อ (${pushClients})` : '⚪ Native Push รอเชื่อมต่อ';
+    pushPill.className = 'pill ' + (pushClients > 0 ? 'pill--ok' : 'pill--warn');
+
+    // Steps
+    const goal = t.stepGoal || 8000;
+    const pct = Math.min(100, Math.round(((t.steps || 0) / goal) * 100));
+    document.getElementById('m-steps').textContent = (t.steps || 0).toLocaleString();
+    document.getElementById('steps-pct').textContent = `${pct}%`;
+    document.getElementById('m-steps-sub').textContent = `เป้าหมาย ${goal.toLocaleString()} ก้าว · ระยะทาง ${((t.distanceMeters || 0)/1000).toFixed(2)} กม.`;
+    document.getElementById('bar-steps').style.width = `${pct}%`;
+
+    // Heart rate
+    const hr = t.heartRate || {};
+    document.getElementById('m-hr').textContent = hr.latest ? `${hr.latest} bpm` : '—';
+    document.getElementById('hr-range').textContent = hr.min && hr.max ? `${hr.min}–${hr.max} bpm` : 'วันนี้';
+    document.getElementById('m-hr-sub').textContent =
+      `เฉลี่ย: ${hr.avg ?? '—'} · Resting: ${t.restingHr ? t.restingHr.value + ' bpm' : '—'} · SpO2: ${t.spo2 ? t.spo2.value + '%' : '—'}`;
+
+    // Sleep
+    const sl = t.sleep;
+    document.getElementById('sleep-goal').textContent = `เป้า ${fmtMin(t.sleepGoalMin || 450)}`;
+    document.getElementById('m-sleep').textContent = sl ? fmtMin(sl.duration_min) : '—';
+    const sbar = document.getElementById('sleep-stages-bar');
+    const sleg = document.getElementById('sleep-stages-legend');
+    if (sl && sl.stages) {
+      const deep = sl.stages.deep_min || 0;
+      const rem = sl.stages.rem_min || 0;
+      const light = sl.stages.light_min || 0;
+      const awake = sl.stages.awake_min || 0;
+      const sum = Math.max(1, deep + rem + light + awake);
+      sbar.innerHTML = [
+        { v: deep, c: '#6366f1' },
+        { v: rem, c: '#22d3ee' },
+        { v: light, c: '#38bdf8' },
+        { v: awake, c: '#f59e0b' },
+      ].filter(x => x.v > 0).map(x => `<div style="width:${(x.v/sum*100).toFixed(1)}%;background:${x.c};"></div>`).join('');
+      sleg.innerHTML =
+        `<span><i class="dot" style="background:#6366f1"></i>หลับลึก ${deep}น.</span>` +
+        `<span><i class="dot" style="background:#22d3ee"></i>REM ${rem}น.</span>` +
+        `<span><i class="dot" style="background:#38bdf8"></i>หลับตื้น ${light}น.</span>` +
+        `<span><i class="dot" style="background:#f59e0b"></i>ตื่น ${awake}น.</span>`;
+    } else {
+      sbar.innerHTML = '';
+      sleg.textContent = sl ? `แหล่งข้อมูล: ${sl.source_app || 'Health Connect'}` : 'รอข้อมูลการนอนจาก Mi Fitness → Health Connect';
+    }
+
+    // Calories + Ring-ready metrics
+    document.getElementById('m-cal').textContent = (t.activeCalories || t.totalCalories) ? `${(t.activeCalories || t.totalCalories).toLocaleString()} kcal` : '—';
+    document.getElementById('m-bio-sub').textContent =
+      `HRV: ${t.hrvRmssd ? t.hrvRmssd.value + ' ms' : '—'} · ผิวหนัง: ${t.skinTempC ? t.skinTempC.value + '°C' : 'รอเซ็นเซอร์แหวน'}`;
+
+    // Phone Telemetry
+    const pv = document.getElementById('phone-vitals');
+    if (tele) {
+      document.getElementById('tele-age').textContent = `อัปเดต ${relTime(tele.ts)}`;
+      document.getElementById('tele-age').className = 'pill pill--ok';
+      const batTxt = tele.battery_pct != null
+        ? `${tele.battery_pct}% ${tele.is_charging ? '⚡ ' + (tele.charge_type || 'ชาร์จ') : ''}`
+        : '—';
+      const ramTxt = (tele.ram_used_mb && tele.ram_total_mb)
+        ? `${(tele.ram_used_mb/1024).toFixed(1)} / ${(tele.ram_total_mb/1024).toFixed(1)} GB`
+        : '—';
+      const stoTxt = (tele.storage_free_gb != null && tele.storage_total_gb != null)
+        ? `ว่าง ${tele.storage_free_gb.toFixed(1)} / ${tele.storage_total_gb.toFixed(0)} GB`
+        : '—';
+      pv.innerHTML = `
+        <div class="kv"><div class="kv-k">🔋 แบตเตอรี่</div><div class="kv-v">${esc(batTxt)}</div></div>
+        <div class="kv"><div class="kv-k">🌡️ อุณหภูมิแบต</div><div class="kv-v">${tele.battery_temp_c != null ? tele.battery_temp_c.toFixed(1) + ' °C' : '—'}</div></div>
+        <div class="kv"><div class="kv-k">📶 เครือข่าย</div><div class="kv-v">${esc(tele.network_type || '—')}${tele.wifi_ssid ? ' · ' + esc(tele.wifi_ssid) : ''}</div></div>
+        <div class="kv"><div class="kv-k">🧠 RAM</div><div class="kv-v">${esc(ramTxt)}</div></div>
+        <div class="kv"><div class="kv-k">💾 พื้นที่เก็บข้อมูล</div><div class="kv-v">${esc(stoTxt)}</div></div>
+        <div class="kv"><div class="kv-k">📱 รุ่นอุปกรณ์</div><div class="kv-v">${esc(tele.device_name || 'Android')}</div></div>
+      `;
+      const gps = tele.latest_gps;
+      const mapsBtn = document.getElementById('btn-maps');
+      if (gps && gps.lat != null && gps.lng != null) {
+        document.getElementById('gps-summary').textContent =
+          `📍 ${gps.lat.toFixed(5)}, ${gps.lng.toFixed(5)} (±${Math.round(gps.accuracy_m || 0)}m · ${relTime(gps.ts)})`;
+        mapsBtn.href = `https://maps.google.com/?q=${gps.lat},${gps.lng}`;
+        mapsBtn.style.display = 'inline-flex';
+      } else {
+        document.getElementById('gps-summary').textContent = '📍 ยังไม่มีพิกัด GPS (อนุญาตสิทธิ์ตำแหน่งในแอป Android)';
+        mapsBtn.style.display = 'none';
+      }
+    } else {
+      pv.innerHTML = '<div style="font-size:12.5px;color:var(--muted);padding:8px 0;">ยังไม่มีข้อมูลจากมือถือ — ติดตั้งแอป Homelab v1.1.0 แล้วเปิดใช้งานเพื่อส่งข้อมูลอัตโนมัติ</div>';
+    }
+
+    const trailEl = document.getElementById('gps-trail');
+    const trail = (d.gpsTrail || []).slice(0, 5);
+    trailEl.innerHTML = trail.map(g => `
+      <div class="gps-item">
+        <span>📍 ${g.lat.toFixed(5)}, ${g.lng.toFixed(5)} <span style="color:var(--muted)">(±${Math.round(g.accuracy_m||0)}m)</span></span>
+        <span style="color:var(--muted)">🔋 ${g.battery_pct ?? '—'}% · ${relTime(g.ts)}</span>
+      </div>
+    `).join('');
+
+    // Devices
+    const devEl = document.getElementById('device-list');
+    const devices = d.devices || [];
+    const ringExists = devices.some(x => x.device_type === 'ring');
+    devEl.innerHTML = devices.map(dev => {
+      const ico = dev.device_type === 'watch' ? '⌚' : dev.device_type === 'ring' ? '💍' : dev.device_type === 'phone' ? '📱' : '🔗';
+      const badges = [];
+      if (dev.connected) badges.push('<span class="pill pill--ok">เชื่อมต่ออยู่</span>');
+      else badges.push('<span class="pill">ออฟไลน์</span>');
+      if (dev.is_trusted_auth) badges.push('<span class="pill pill--cyan">🔐 Trust Auto-Login</span>');
+      if (dev.battery_pct != null) badges.push(`<span class="pill">🔋 ${dev.battery_pct}%</span>`);
+      return `
+        <div class="dev-row">
+          <div class="dev-left">
+            <div class="dev-ico">${ico}</div>
+            <div style="min-width:0;">
+              <div class="dev-name">${esc(dev.name)}</div>
+              <div class="dev-meta">${esc(dev.brand || dev.ecosystem || '')}${dev.mac_address ? ' · ' + esc(dev.mac_address) : ''}${dev.last_seen_at ? ' · ' + relTime(dev.last_seen_at) : ''}</div>
+            </div>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:5px;justify-content:flex-end;">${badges.join('')}</div>
+        </div>
+      `;
+    }).join('') + (!ringExists ? `
+      <div class="dev-row" style="border-style:dashed;opacity:0.75;">
+        <div class="dev-left">
+          <div class="dev-ico">💍</div>
+          <div>
+            <div class="dev-name">Smart Ring Slot (พร้อมรองรับในอนาคต)</div>
+            <div class="dev-meta">รองรับ Sleep Stages, HRV, Skin Temp และ Bluetooth Trust อัตโนมัติผ่าน Health Connect</div>
+          </div>
+        </div>
+        <span class="pill">Standby</span>
+      </div>
+    ` : '');
+
+    // 7-day charts
+    const trends = d.trends7d || [];
+    const maxSteps = Math.max(goal, ...trends.map(x => x.steps || 0), 1000);
+    document.getElementById('chart-steps').innerHTML = trends.map(x => {
+      const h = Math.max(5, Math.round(((x.steps || 0) / maxSteps) * 100));
+      return `
+        <div class="chart-col">
+          <div class="chart-num">${x.steps ? (x.steps >= 1000 ? (x.steps/1000).toFixed(1)+'k' : x.steps) : '0'}</div>
+          <div class="chart-bar" style="height:${h}%;background:linear-gradient(180deg,#22d3ee,#0891b2);"></div>
+          <div class="chart-day">${x.date.slice(5)}</div>
+        </div>
+      `;
+    }).join('');
+
+    const maxSleep = Math.max(540, ...trends.map(x => x.sleep_min || 0));
+    document.getElementById('chart-sleep').innerHTML = trends.map(x => {
+      const h = Math.max(5, Math.round(((x.sleep_min || 0) / maxSleep) * 100));
+      const hrs = x.sleep_min ? (x.sleep_min / 60).toFixed(1) + 'h' : '—';
+      return `
+        <div class="chart-col">
+          <div class="chart-num">${hrs}</div>
+          <div class="chart-bar" style="height:${h}%;background:linear-gradient(180deg,#a78bfa,#6366f1);"></div>
+          <div class="chart-day">${x.date.slice(5)}</div>
+        </div>
+      `;
+    }).join('');
+
+    const wEl = document.getElementById('workouts-list');
+    const workouts = (d.workouts || []).slice(0, 5);
+    wEl.innerHTML = workouts.length ? workouts.map(w => `
+      <div class="gps-item">
+        <span>🏃 <b>${esc(w.title)}</b> · ${w.duration_min} นาที</span>
+        <span style="color:var(--muted)">${relTime(w.ts)}</span>
+      </div>
+    `).join('') : '<div style="font-size:12px;color:var(--muted);">ยังไม่มีบันทึกการออกกำลังกายใน 7 วันล่าสุด</div>';
+
+    // Profile form
+    const form = document.getElementById('profile-form');
+    for (const k of ['display_name','birth_date','height_cm','weight_kg','blood_type','daily_step_goal','sleep_goal_min','emergency_contact','health_notes']) {
+      if (form.elements[k] && document.activeElement !== form.elements[k]) {
+        form.elements[k].value = p[k] ?? '';
+      }
+    }
+    document.getElementById('bmi-line').textContent = p.bmi
+      ? `BMI ปัจจุบัน: ${p.bmi} (${p.bmi < 18.5 ? 'น้ำหนักน้อย' : p.bmi < 23 ? 'สมส่วน' : p.bmi < 25 ? 'ท้วม' : 'น้ำหนักเกิน'})`
+      : 'กรอกส่วนสูงและน้ำหนักเพื่อคำนวณ BMI อัตโนมัติ';
+  }
+
+  document.getElementById('profile-form').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const fd = new FormData(ev.target);
+    const body = Object.fromEntries(fd.entries());
+    try {
+      const res = await fetch('/api/personal/profile', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin', body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.error || 'บันทึกไม่สำเร็จ');
+      toast('💾 บันทึกข้อมูลส่วนตัวลง SQLite เรียบร้อยขอรับ');
+      loadOverview();
+    } catch (err) {
+      toast('❌ ' + err.message);
+    }
+  });
+
+  document.getElementById('btn-refresh').addEventListener('click', () => { toast('↻ กำลังโหลดข้อมูลล่าสุด…'); loadOverview(); });
+  document.getElementById('btn-test-notify').addEventListener('click', async () => {
+    try {
+      const res = await fetch('/api/push/test', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin', body: JSON.stringify({ channel: 'all' }),
+      });
+      const r = await res.json();
+      const n = r.results && r.results.native ? r.results.native.deliveredLive : 0;
+      toast(`🔔 ส่งทดสอบแล้ว (แอป Android: ${n} เครื่อง · Telegram: ${r.results?.telegram?.ok ? 'OK' : '—'})`);
+    } catch (e) { toast('❌ ' + e.message); }
+  });
+
+  document.getElementById('btn-sync-now')?.addEventListener('click', () => {
+    if (window.HomelabAndroid && typeof window.HomelabAndroid.triggerSyncNow === 'function') {
+      window.HomelabAndroid.triggerSyncNow();
+      toast('🔄 สั่งซิงก์มือถือ + Health Connect ทันทีแล้วขอรับ');
+      setTimeout(loadOverview, 3500);
+    }
+  });
+  document.getElementById('btn-hc-perm')?.addEventListener('click', () => {
+    if (window.HomelabAndroid && typeof window.HomelabAndroid.requestHealthConnectPermissions === 'function') {
+      window.HomelabAndroid.requestHealthConnectPermissions();
+    }
+  });
+  document.getElementById('btn-app-settings')?.addEventListener('click', () => {
+    if (window.HomelabAndroid && typeof window.HomelabAndroid.openAppSettings === 'function') {
+      window.HomelabAndroid.openAppSettings();
+    }
+  });
+
+  loadOverview();
+  setInterval(loadOverview, 30000);
+})();
+</script>
+</body>
+</html>

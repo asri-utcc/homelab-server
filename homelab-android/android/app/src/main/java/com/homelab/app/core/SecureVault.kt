@@ -5,6 +5,13 @@ import android.content.SharedPreferences
 import android.os.Build
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class TrustedBtDevice(
+    val name: String,
+    val address: String
+)
 
 class SecureVault(context: Context) {
 
@@ -23,7 +30,6 @@ class SecureVault(context: Context) {
                 EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
             )
         } catch (_: Throwable) {
-            // Fallback in case Android Keystore was reset after restore
             ctx.getSharedPreferences("${PREFS_NAME}_fallback", Context.MODE_PRIVATE)
         }
     }
@@ -49,6 +55,64 @@ class SecureVault(context: Context) {
     var biometricEnabled: Boolean
         get() = prefs.getBoolean(KEY_BIOMETRIC_ENABLED, true)
         set(value) = prefs.edit().putBoolean(KEY_BIOMETRIC_ENABLED, value).apply()
+
+    var bluetoothTrustEnabled: Boolean
+        get() = prefs.getBoolean(KEY_BT_TRUST_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_BT_TRUST_ENABLED, value).apply()
+
+    var trustedBtDevices: List<TrustedBtDevice>
+        get() {
+            val raw = prefs.getString(KEY_TRUSTED_BT_JSON, "[]").orEmpty()
+            return try {
+                val arr = JSONArray(raw)
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val addr = obj.optString("address").trim()
+                        val name = obj.optString("name").trim()
+                        if (addr.isNotBlank() || name.isNotBlank()) {
+                            add(TrustedBtDevice(name = name.ifBlank { addr }, address = addr))
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+                emptyList()
+            }
+        }
+        set(value) {
+            val arr = JSONArray()
+            value.distinctBy { it.address.uppercase().ifBlank { it.name.lowercase() } }.forEach { dev ->
+                arr.put(JSONObject().apply {
+                    put("name", dev.name)
+                    put("address", dev.address)
+                })
+            }
+            prefs.edit().putString(KEY_TRUSTED_BT_JSON, arr.toString()).apply()
+        }
+
+    var backgroundServiceEnabled: Boolean
+        get() = prefs.getBoolean(KEY_BG_SERVICE_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_BG_SERVICE_ENABLED, value).apply()
+
+    var telemetrySyncEnabled: Boolean
+        get() = prefs.getBoolean(KEY_TELEMETRY_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_TELEMETRY_ENABLED, value).apply()
+
+    var healthSyncEnabled: Boolean
+        get() = prefs.getBoolean(KEY_HEALTH_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_HEALTH_ENABLED, value).apply()
+
+    var lastNotifEventId: Long
+        get() = prefs.getLong(KEY_LAST_NOTIF_ID, 0L)
+        set(value) = prefs.edit().putLong(KEY_LAST_NOTIF_ID, value).apply()
+
+    var lastTelemetrySyncAt: Long
+        get() = prefs.getLong(KEY_LAST_TELEMETRY_AT, 0L)
+        set(value) = prefs.edit().putLong(KEY_LAST_TELEMETRY_AT, value).apply()
+
+    var lastHealthSyncAt: Long
+        get() = prefs.getLong(KEY_LAST_HEALTH_AT, 0L)
+        set(value) = prefs.edit().putLong(KEY_LAST_HEALTH_AT, value).apply()
 
     var startPath: String
         get() = prefs.getString(KEY_START_PATH, "/").orEmpty().ifBlank { "/" }
@@ -76,6 +140,14 @@ class SecureVault(context: Context) {
         private const val KEY_TS_AUTH_KEY = "ts_auth_key"
         private const val KEY_DASH_PASSWORD = "dash_password"
         private const val KEY_BIOMETRIC_ENABLED = "biometric_enabled"
+        private const val KEY_BT_TRUST_ENABLED = "bt_trust_enabled"
+        private const val KEY_TRUSTED_BT_JSON = "trusted_bt_devices_json"
+        private const val KEY_BG_SERVICE_ENABLED = "bg_service_enabled"
+        private const val KEY_TELEMETRY_ENABLED = "telemetry_sync_enabled"
+        private const val KEY_HEALTH_ENABLED = "health_sync_enabled"
+        private const val KEY_LAST_NOTIF_ID = "last_notif_event_id"
+        private const val KEY_LAST_TELEMETRY_AT = "last_telemetry_sync_at"
+        private const val KEY_LAST_HEALTH_AT = "last_health_sync_at"
         private const val KEY_START_PATH = "start_path"
         private const val KEY_SETUP_DONE = "setup_completed"
         private const val KEY_DIRECT_MODE = "direct_mode"

@@ -2,51 +2,82 @@ package com.homelab.app.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.BugReport
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteForever
-import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.homelab.app.core.SecureVault
-import com.homelab.app.core.TunnelStatus
-import com.homelab.app.core.TunnelUiState
+import com.homelab.app.core.*
 
 @Composable
 fun SettingsScreen(
     vault: SecureVault,
     tunnelState: TunnelUiState,
+    bgServiceState: BgServiceUiState,
     biometricAvailable: Boolean,
+    permissionsRevision: Int,
     onGetDebugLogs: () -> String,
+    onRequestNotificationPermission: () -> Unit,
+    onRequestBluetoothPermission: () -> Unit,
+    onRequestHealthConnect: () -> Unit,
+    onTriggerSyncNow: () -> Unit,
     onSaveAndReconnect: () -> Unit,
     onResetTailscale: () -> Unit,
     onClose: () -> Unit
 ) {
+    val context = LocalContext.current
+
     var targetUrl by remember { mutableStateOf(vault.targetUrl) }
     var hostname by remember { mutableStateOf(vault.deviceHostname) }
     var dashPassword by remember { mutableStateOf(vault.dashboardPassword) }
     var tsAuthKey by remember { mutableStateOf(vault.tailscaleAuthKey) }
     var biometricOn by remember { mutableStateOf(vault.biometricEnabled) }
+    var btTrustOn by remember { mutableStateOf(vault.bluetoothTrustEnabled) }
+    var trustedBt by remember { mutableStateOf(vault.trustedBtDevices) }
+    var bgServiceOn by remember { mutableStateOf(vault.backgroundServiceEnabled) }
+    var telemetryOn by remember { mutableStateOf(vault.telemetrySyncEnabled) }
+    var healthOn by remember { mutableStateOf(vault.healthSyncEnabled) }
     var directMode by remember { mutableStateOf(vault.directMode) }
     var startPath by remember { mutableStateOf(vault.startPath) }
     var showLogDialog by remember { mutableStateOf(false) }
     var debugText by remember { mutableStateOf("") }
+    var btRefreshTick by remember { mutableIntStateOf(0) }
+
+    val btPermGranted = remember(permissionsRevision, btRefreshTick) {
+        BluetoothTrustManager.hasConnectPermission(context)
+    }
+    val notifPermGranted = remember(permissionsRevision) {
+        NotificationHelper.hasPostPermission(context)
+    }
+    val locPermGranted = remember(permissionsRevision) {
+        TelemetryCollector.hasLocationPermission(context)
+    }
+    val btDevices = remember(btPermGranted, permissionsRevision, btRefreshTick) {
+        if (btPermGranted) BluetoothTrustManager.listDevices(context) else emptyList()
+    }
+    var healthGrantedCount by remember { mutableIntStateOf(0) }
+    val healthAvail = remember { HealthConnectManager.getAvailability(context) }
+
+    LaunchedEffect(permissionsRevision) {
+        healthGrantedCount = HealthConnectManager.getGrantedPermissions(context).size
+    }
 
     val startOptions = listOf(
         "/" to "Dashboard หน้าหลัก",
-        "/lab-browser" to "Chrome Lab",
-        "/gemini" to "AI Chat",
+        "/gemini" to "AI Chat (วาฮิด)",
+        "/health" to "สุขภาพ & ข้อมูลส่วนตัว",
         "/terminal" to "Terminal ควบคุมเครื่อง",
         "/energy" to "ค่าไฟ & IoT"
     )
@@ -78,7 +109,7 @@ fun SettingsScreen(
             }
         }
 
-        // Status Card
+        // 1. VPN & Background Notification Status Card
         Surface(
             color = LabColors.Surface,
             shape = RoundedCornerShape(16.dp),
@@ -103,13 +134,263 @@ fun SettingsScreen(
                 if (tunnelState.tailscaleIp.isNotBlank()) {
                     Text(text = "Tailscale IP: ${tunnelState.tailscaleIp}", color = LabColors.TextPrimary, fontSize = 12.sp)
                 }
-                if (tunnelState.localProxyUrl.isNotBlank()) {
-                    Text(text = "Local Tunnel: ${tunnelState.localProxyUrl}", color = LabColors.TextSecondary, fontSize = 11.sp)
+                Text(
+                    text = if (bgServiceState.sseConnected) {
+                        "🔔 แจ้งเตือน Native: เชื่อมต่อสดแล้ว"
+                    } else {
+                        "🔔 แจ้งเตือน Native: ${bgServiceState.statusLine}"
+                    },
+                    color = if (bgServiceState.sseConnected) LabColors.Emerald else LabColors.Amber,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                if (bgServiceState.lastSyncMessage.isNotBlank()) {
+                    Text(
+                        text = "ซิงก์ล่าสุด: ${bgServiceState.lastSyncMessage}",
+                        color = LabColors.TextSecondary,
+                        fontSize = 11.sp
+                    )
                 }
             }
         }
 
-        // Start page selector
+        // 2. Bluetooth Device Trust Card (REDMI Watch 6 & Future Smart Ring)
+        Surface(
+            color = LabColors.Surface,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, LabColors.Cyan.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "⌚ Bluetooth Device Trust (REDMI Watch 6)",
+                            color = LabColors.Cyan,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp
+                        )
+                        Text(
+                            "ปลดล็อกแอปอัตโนมัติโดยไม่ต้องสแกนนิ้ว เมื่อนาฬิกา/แหวนที่เลือกเชื่อมต่ออยู่กับมือถือ",
+                            color = LabColors.TextSecondary,
+                            fontSize = 11.5.sp
+                        )
+                    }
+                    Switch(
+                        checked = btTrustOn,
+                        onCheckedChange = { btTrustOn = it }
+                    )
+                }
+
+                if (!btPermGranted) {
+                    OutlinedButton(
+                        onClick = onRequestBluetoothPermission,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.Bluetooth, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("อนุญาตสิทธิ์ Bluetooth เพื่อเลือก REDMI Watch 6")
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "เลือกอุปกรณ์ที่เชื่อถือ (${trustedBt.size} เครื่อง)",
+                            color = LabColors.TextPrimary,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        TextButton(onClick = { btRefreshTick++ }) {
+                            Text("สแกนใหม่", fontSize = 12.sp, color = LabColors.Cyan)
+                        }
+                    }
+
+                    if (btDevices.isEmpty()) {
+                        Text(
+                            text = "ไม่พบอุปกรณ์ Bluetooth ที่จับคู่ไว้ (กรุณาเปิด Bluetooth และเชื่อมต่อ REDMI Watch 6 ใน Mi Fitness)",
+                            color = LabColors.TextSecondary,
+                            fontSize = 12.sp
+                        )
+                    } else {
+                        val selectedAddrs = trustedBt.map { it.address.uppercase() }.toSet()
+                        btDevices.take(10).forEach { dev ->
+                            val isSelected = dev.address.uppercase() in selectedAddrs
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (isSelected) LabColors.Cyan.copy(alpha = 0.14f) else LabColors.SurfaceElevated)
+                                    .border(
+                                        1.dp,
+                                        if (isSelected) LabColors.Cyan.copy(alpha = 0.6f) else LabColors.Border,
+                                        RoundedCornerShape(12.dp)
+                                    )
+                                    .clickable {
+                                        trustedBt = if (isSelected) {
+                                            trustedBt.filterNot { it.address.equals(dev.address, ignoreCase = true) }
+                                        } else {
+                                            trustedBt + TrustedBtDevice(name = dev.name, address = dev.address)
+                                        }
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = if (dev.isWearable) Icons.Rounded.Watch else Icons.Rounded.Bluetooth,
+                                        contentDescription = null,
+                                        tint = if (dev.connected) LabColors.Emerald else LabColors.TextSecondary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Column {
+                                        Text(
+                                            text = dev.name,
+                                            color = LabColors.TextPrimary,
+                                            fontSize = 13.sp,
+                                            fontWeight = if (dev.isRedmiWatch6) FontWeight.Bold else FontWeight.Medium
+                                        )
+                                        Text(
+                                            text = "${if (dev.connected) "🟢 เชื่อมต่ออยู่" else "⚪ ไม่ได้เชื่อมต่อ"} · ${dev.address}",
+                                            color = if (dev.connected) LabColors.Emerald else LabColors.TextSecondary,
+                                            fontSize = 11.sp
+                                        )
+                                    }
+                                }
+                                Checkbox(
+                                    checked = isSelected,
+                                    onCheckedChange = { checked ->
+                                        trustedBt = if (checked) {
+                                            trustedBt + TrustedBtDevice(name = dev.name, address = dev.address)
+                                        } else {
+                                            trustedBt.filterNot { it.address.equals(dev.address, ignoreCase = true) }
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Notifications, Telemetry & Health Connect Card
+        Surface(
+            color = LabColors.Surface,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, LabColors.Emerald.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "🩺 แจ้งเตือน Native · Telemetry มือถือ · สุขภาพ",
+                    color = LabColors.Emerald,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("บริการแจ้งเตือนเบื้องหลัง (Native Push)", color = LabColors.TextPrimary, fontSize = 13.5.sp)
+                        Text(
+                            "เด้งแจ้งเตือนทันทีเมื่อวาฮิดคิดเสร็จ แม้ปิดหน้าจอหรือสลับแอป",
+                            color = LabColors.TextSecondary,
+                            fontSize = 11.sp
+                        )
+                    }
+                    Switch(checked = bgServiceOn, onCheckedChange = { bgServiceOn = it })
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("เก็บ Telemetry มือถือลงฐานข้อมูล", color = LabColors.TextPrimary, fontSize = 13.5.sp)
+                        Text(
+                            "GPS (${if (locPermGranted) "อนุญาตแล้ว" else "รอสิทธิ์"}), แบตเตอรี่, RAM, พื้นที่, Wi-Fi, Bluetooth",
+                            color = LabColors.TextSecondary,
+                            fontSize = 11.sp
+                        )
+                    }
+                    Switch(checked = telemetryOn, onCheckedChange = { telemetryOn = it })
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("ซิงก์ข้อมูลสุขภาพ (Mi Fitness → Health Connect)", color = LabColors.TextPrimary, fontSize = 13.5.sp)
+                        Text(
+                            when {
+                                healthAvail != HealthConnectAvailability.AVAILABLE -> "ยังไม่ได้ติดตั้งแอป Health Connect"
+                                healthGrantedCount > 0 -> "🟢 เชื่อมต่อแล้ว ($healthGrantedCount สิทธิ์อ่านข้อมูลสุขภาพ)"
+                                else -> "⚪ กดปุ่มเชื่อม Health Connect ด้านล่างเพื่ออนุญาต"
+                            },
+                            color = if (healthGrantedCount > 0) LabColors.Emerald else LabColors.Amber,
+                            fontSize = 11.sp
+                        )
+                    }
+                    Switch(checked = healthOn, onCheckedChange = { healthOn = it })
+                }
+
+                if (!notifPermGranted) {
+                    Button(
+                        onClick = onRequestNotificationPermission,
+                        colors = ButtonDefaults.buttonColors(containerColor = LabColors.Amber, contentColor = LabColors.Background),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.NotificationsActive, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("เปิดสิทธิ์การแจ้งเตือน Android (จำเป็น)", fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = onRequestHealthConnect,
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                    ) {
+                        Icon(Icons.Rounded.Favorite, contentDescription = null, modifier = Modifier.size(16.dp), tint = LabColors.Rose)
+                        Spacer(Modifier.width(6.dp))
+                        Text("เชื่อม Health Connect", fontSize = 11.5.sp)
+                    }
+                    OutlinedButton(
+                        onClick = onTriggerSyncNow,
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                    ) {
+                        Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(16.dp), tint = LabColors.Cyan)
+                        Spacer(Modifier.width(6.dp))
+                        Text("ซิงก์ข้อมูลตอนนี้", fontSize = 11.5.sp)
+                    }
+                }
+            }
+        }
+
+        // 4. Start page selector
         Surface(
             color = LabColors.Surface,
             shape = RoundedCornerShape(16.dp),
@@ -117,12 +398,14 @@ fun SettingsScreen(
                 .fillMaxWidth()
                 .border(1.dp, LabColors.Border, RoundedCornerShape(16.dp))
         ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("หน้าเริ่มต้นเมื่อเปิดแอป", color = LabColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 startOptions.forEach { (path, label) ->
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { startPath = path }
                     ) {
                         RadioButton(
                             selected = startPath == path,
@@ -134,7 +417,7 @@ fun SettingsScreen(
             }
         }
 
-        // Security & Connection fields
+        // 5. Security & Connection fields
         Surface(
             color = LabColors.Surface,
             shape = RoundedCornerShape(16.dp),
@@ -180,7 +463,6 @@ fun SettingsScreen(
                     )
                 }
 
-                // Quick URL presets
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -209,7 +491,7 @@ fun SettingsScreen(
 
                 if (directMode && targetUrl.contains(".ts.net")) {
                     Text(
-                        text = "⚠️ หมายเหตุ: โดเมน .ts.net ในโหมดต่อตรงจะใช้ได้เฉพาะเมื่อเปิดแอป Tailscale ปกติค้างไว้เท่านั้น (หากปิดไว้จะขึ้น connection closed)",
+                        text = "⚠️ หมายเหตุ: โดเมน .ts.net ในโหมดต่อตรงจะใช้ได้เฉพาะเมื่อเปิดแอป Tailscale ปกติค้างไว้เท่านั้น",
                         color = LabColors.Amber,
                         fontSize = 11.sp
                     )
@@ -254,6 +536,11 @@ fun SettingsScreen(
                 vault.dashboardPassword = dashPassword
                 vault.tailscaleAuthKey = tsAuthKey
                 vault.biometricEnabled = biometricOn
+                vault.bluetoothTrustEnabled = btTrustOn
+                vault.trustedBtDevices = trustedBt
+                vault.backgroundServiceEnabled = bgServiceOn
+                vault.telemetrySyncEnabled = telemetryOn
+                vault.healthSyncEnabled = healthOn
                 vault.directMode = directMode
                 vault.startPath = startPath
                 onSaveAndReconnect()

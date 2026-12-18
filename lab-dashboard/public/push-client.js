@@ -47,6 +47,10 @@
         }
     }
 
+    function isHomelabAndroidApp() {
+        return Boolean(window.HomelabAndroid) || /HomelabAndroid/i.test(navigator.userAgent || '');
+    }
+
     function isPushSupported() {
         return ('serviceWorker' in navigator) && ('PushManager' in window) && ('Notification' in window) && window.isSecureContext;
     }
@@ -76,12 +80,17 @@
             fetchServerState().catch(() => null),
         ]);
         return {
+            isNativeApp: isHomelabAndroidApp(),
+            nativePermGranted: (window.HomelabAndroid && typeof window.HomelabAndroid.isNotificationGranted === 'function')
+                ? Boolean(window.HomelabAndroid.isNotificationGranted())
+                : null,
+            nativeStats: (srv && srv.native) || { activeClients: 0, devices: [] },
             supported,
             secure: Boolean(window.isSecureContext),
             permission,
             subscribed: Boolean(sub && sub.endpoint),
             endpoint: sub ? sub.endpoint : null,
-            config: (srv && srv.config) || { webPushEnabled: true, telegramEnabled: true, minDurationSec: 8, notifyOnError: true },
+            config: (srv && srv.config) || { webPushEnabled: true, nativeAppEnabled: true, telegramEnabled: true, minDurationSec: 8, notifyOnError: true },
             vapidPublicKey: (srv && srv.vapidPublicKey) || '',
             subscriptions: (srv && Array.isArray(srv.subscriptions)) ? srv.subscriptions : [],
         };
@@ -198,25 +207,35 @@
             const st = await getState();
             const cfg = st.config || {};
             const devCount = st.subscriptions.length;
-            const statusText = !st.secure
-                ? '⚠️ ต้องเปิดผ่าน HTTPS เพื่อใช้งานแจ้งเตือนมือถือ'
-                : !st.supported
-                    ? 'ℹ️ อุปกรณ์นี้ไม่รองรับ Web Push (ใช้ Telegram แทนได้)'
-                    : st.subscribed
-                        ? `🟢 เครื่องนี้เปิดรับแจ้งเตือนแล้ว (${devCount} เครื่องที่ลงทะเบียน)`
-                        : st.permission === 'denied'
-                            ? '🔴 แอป/เบราว์เซอร์ถูกปิดสิทธิ์แจ้งเตือนอยู่'
-                            : `⚪ เครื่องนี้ยังไม่เปิดรับ Push (${devCount} เครื่องที่ลงทะเบียน)`;
+            const nativeClients = (st.nativeStats && st.nativeStats.activeClients) || 0;
+            const statusText = st.isNativeApp
+                ? (st.nativePermGranted === false
+                    ? '⚠️ แอป Android ยังไม่ได้รับสิทธิ์การแจ้งเตือน — กรุณากดเปิดสิทธิ์ด้านขวา'
+                    : (nativeClients > 0
+                        ? `🟢 แจ้งเตือน Native แอป Android ทำงานอยู่ (${nativeClients} ช่องทางเชื่อมต่อสด)`
+                        : '🟡 แอป Android พร้อมรับแจ้งเตือน (กำลังเชื่อมต่อช่องทางเบื้องหลัง...)'))
+                : !st.secure
+                    ? '⚠️ ต้องเปิดผ่าน HTTPS เพื่อใช้งานแจ้งเตือนมือถือ'
+                    : !st.supported
+                        ? `ℹ️ เบราว์เซอร์นี้ไม่รองรับ Web Push (แอป Android เชื่อมต่ออยู่ ${nativeClients} เครื่อง)`
+                        : st.subscribed
+                            ? `🟢 เครื่องนี้เปิดรับแจ้งเตือนแล้ว (PWA ${devCount} · แอป Android ${nativeClients})`
+                            : st.permission === 'denied'
+                                ? '🔴 แอป/เบราว์เซอร์ถูกปิดสิทธิ์แจ้งเตือนอยู่'
+                                : `⚪ เครื่องนี้ยังไม่เปิดรับ Push (PWA ${devCount} · แอป Android ${nativeClients})`;
 
             container.innerHTML = `
                 <div style="display:flex;flex-direction:column;gap:12px;">
                     <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:10px;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.22);">
                         <div style="font-size:12.5px;line-height:1.45;">
-                            <div style="font-weight:700;color:var(--ink-1);">📱 แจ้งเตือนมือถือ (Android PWA Web Push)</div>
+                            <div style="font-weight:700;color:var(--ink-1);">${st.isNativeApp ? '📱 แจ้งเตือน Native แอป Homelab Android' : '📱 แจ้งเตือนมือถือ (Android App & PWA Push)'}</div>
                             <div style="font-size:11.5px;color:var(--ink-muted);margin-top:2px;">${esc(statusText)}</div>
                         </div>
                         <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                            ${st.supported ? (
+                            ${st.isNativeApp && st.nativePermGranted === false
+                                ? '<button type="button" class="btn btn--primary btn--sm" data-push-act="native-perm">🔔 เปิดสิทธิ์แจ้งเตือนแอป</button>'
+                                : ''}
+                            ${!st.isNativeApp && st.supported ? (
                                 st.subscribed
                                     ? '<button type="button" class="btn btn--sm" data-push-act="disable">🔕 ปิดเครื่องนี้</button>'
                                     : '<button type="button" class="btn btn--primary btn--sm" data-push-act="enable">🔔 เปิดแจ้งเตือนบนเครื่องนี้</button>'
@@ -227,8 +246,12 @@
 
                     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;">
                         <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer;padding:8px 10px;border-radius:8px;border:1px solid var(--border);">
+                            <input type="checkbox" data-push-cfg="nativeAppEnabled" ${cfg.nativeAppEnabled !== false ? 'checked' : ''}>
+                            <span>📱 ส่งแจ้งเตือนเข้าแอป Android Native</span>
+                        </label>
+                        <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer;padding:8px 10px;border-radius:8px;border:1px solid var(--border);">
                             <input type="checkbox" data-push-cfg="webPushEnabled" ${cfg.webPushEnabled !== false ? 'checked' : ''}>
-                            <span>📲 ส่ง Web Push เข้ามือถือเมื่อ AI ทำเสร็จ</span>
+                            <span>📲 ส่ง Web Push (PWA/เบราว์เซอร์)</span>
                         </label>
                         <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer;padding:8px 10px;border-radius:8px;border:1px solid var(--border);">
                             <input type="checkbox" data-push-cfg="telegramEnabled" ${cfg.telegramEnabled !== false ? 'checked' : ''}>
@@ -269,14 +292,23 @@
                 await render();
             });
 
+            container.querySelector('[data-push-act="native-perm"]')?.addEventListener('click', async () => {
+                if (window.HomelabAndroid && typeof window.HomelabAndroid.requestNotificationPermission === 'function') {
+                    window.HomelabAndroid.requestNotificationPermission();
+                    notify('🔔 กรุณากดอนุญาตการแจ้งเตือนในหน้าต่าง Android');
+                    setTimeout(render, 2000);
+                }
+            });
+
             container.querySelector('[data-push-act="test"]')?.addEventListener('click', async (ev) => {
                 const btn = ev.currentTarget;
                 btn.disabled = true;
                 try {
                     const r = await sendTest('all');
+                    const nSent = r.results && r.results.native ? r.results.native.deliveredLive : 0;
                     const pSent = r.results && r.results.push ? r.results.push.sent : 0;
                     const tgOk = r.results && r.results.telegram && r.results.telegram.ok;
-                    notify(`✅ ส่งทดสอบแล้ว (Push: ${pSent} เครื่อง · Telegram: ${tgOk ? 'OK' : 'ข้าม/ผิดพลาด'})`);
+                    notify(`✅ ส่งทดสอบแล้ว (แอป Android: ${nSent} · PWA: ${pSent} · Telegram: ${tgOk ? 'OK' : 'ข้าม/ผิดพลาด'})`);
                 } catch (e) {
                     notify('❌ ' + e.message);
                 } finally {
@@ -329,14 +361,17 @@
         const updateDots = async () => {
             try {
                 const st = await getState();
-                const active = st.subscribed || (st.config && st.config.telegramEnabled);
+                const nativeOnline = st.isNativeApp && st.nativePermGranted !== false && ((st.nativeStats && st.nativeStats.activeClients) > 0 || st.config.nativeAppEnabled !== false);
+                const active = nativeOnline || st.subscribed || (st.config && st.config.telegramEnabled);
                 btnList.forEach((b) => {
                     b.dataset.pushActive = active ? '1' : '0';
                     const dot = b.querySelector('.push-dot');
-                    if (dot) dot.style.background = st.subscribed ? '#34d399' : (active ? '#38bdf8' : '#64748b');
-                    b.title = st.subscribed
-                        ? 'แจ้งเตือนมือถือเปิดอยู่ (แตะเพื่อตั้งค่า)'
-                        : 'ตั้งค่าแจ้งเตือนเข้ามือถือเมื่อ AI ทำงานเสร็จ';
+                    if (dot) dot.style.background = (nativeOnline || st.subscribed) ? '#34d399' : (active ? '#38bdf8' : '#64748b');
+                    b.title = nativeOnline
+                        ? 'แจ้งเตือน Native แอป Android เปิดอยู่ (แตะเพื่อตั้งค่า)'
+                        : st.subscribed
+                            ? 'แจ้งเตือนมือถือเปิดอยู่ (แตะเพื่อตั้งค่า)'
+                            : 'ตั้งค่าแจ้งเตือนเข้ามือถือเมื่อ AI ทำงานเสร็จ';
                 });
             } catch (_) {}
         };

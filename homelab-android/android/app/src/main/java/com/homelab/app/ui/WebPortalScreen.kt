@@ -35,6 +35,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.homelab.app.BuildConfig
+import com.homelab.app.core.BgServiceUiState
+import com.homelab.app.core.NotificationHelper
 import com.homelab.app.core.TunnelStatus
 import com.homelab.app.core.TunnelUiState
 import kotlinx.coroutines.CoroutineScope
@@ -60,17 +63,57 @@ private const val ANDROID_BRIDGE_JS = """
 })();
 """
 
+private class HomelabJsBridge(
+    private val context: Context,
+    private val onRequestNotificationPermission: () -> Unit,
+    private val onRequestHealthConnect: () -> Unit,
+    private val onTriggerSyncNow: () -> Unit,
+    private val onOpenSettings: () -> Unit
+) {
+    @JavascriptInterface
+    fun isNotificationGranted(): Boolean = NotificationHelper.hasPostPermission(context)
+
+    @JavascriptInterface
+    fun requestNotificationPermission() {
+        onRequestNotificationPermission()
+    }
+
+    @JavascriptInterface
+    fun requestHealthConnectPermissions() {
+        onRequestHealthConnect()
+    }
+
+    @JavascriptInterface
+    fun triggerSyncNow() {
+        onTriggerSyncNow()
+    }
+
+    @JavascriptInterface
+    fun openAppSettings() {
+        onOpenSettings()
+    }
+
+    @JavascriptInterface
+    fun getAppVersion(): String = BuildConfig.VERSION_NAME
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun WebPortalScreen(
     baseUrl: String,
     initialPath: String,
+    pendingNavigationPath: String?,
+    onConsumedNavigationPath: () -> Unit,
     tunnelState: TunnelUiState,
+    bgServiceState: BgServiceUiState,
     onOpenExternalUrl: (String) -> Unit,
     onFileChooser: (Intent, ValueCallback<Array<Uri>>) -> Unit,
     onWebPermissionRequest: (PermissionRequest) -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onRequestNotificationPermission: () -> Unit,
+    onRequestHealthConnect: () -> Unit,
+    onTriggerSyncNow: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -85,6 +128,17 @@ fun WebPortalScreen(
     val startUrl = remember(cleanBase, initialPath) {
         val norm = if (initialPath.startsWith("/")) initialPath else "/$initialPath"
         "$cleanBase$norm"
+    }
+
+    // Navigate directly when user taps an Android notification while app is already open
+    LaunchedEffect(pendingNavigationPath, webViewRef) {
+        val targetPath = pendingNavigationPath
+        val wv = webViewRef
+        if (!targetPath.isNullOrBlank() && wv != null) {
+            val norm = if (targetPath.startsWith("/")) targetPath else "/$targetPath"
+            wv.loadUrl("$cleanBase$norm")
+            onConsumedNavigationPath()
+        }
     }
 
     fun updateRouteFromUrl(url: String?) {
@@ -153,8 +207,27 @@ fun WebPortalScreen(
                             builtInZoomControls = true
                             displayZoomControls = false
                             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                            userAgentString = "$userAgentString HomelabAndroid/1.1"
+                            userAgentString = "$userAgentString HomelabAndroid/${BuildConfig.VERSION_NAME}"
                         }
+
+                        addJavascriptInterface(
+                            HomelabJsBridge(
+                                context = ctx.applicationContext,
+                                onRequestNotificationPermission = {
+                                    post { onRequestNotificationPermission() }
+                                },
+                                onRequestHealthConnect = {
+                                    post { onRequestHealthConnect() }
+                                },
+                                onTriggerSyncNow = {
+                                    post { onTriggerSyncNow() }
+                                },
+                                onOpenSettings = {
+                                    post { onOpenSettings() }
+                                }
+                            ),
+                            "HomelabAndroid"
+                        )
 
                         val cm = CookieManager.getInstance()
                         cm.setAcceptCookie(true)
@@ -299,13 +372,14 @@ fun WebPortalScreen(
             val isHomeActive = (currentPath == "/" || currentPath == "/index.html") &&
                 (currentFragment.isBlank() || currentFragment == "overview")
             val isChatActive = currentPath.startsWith("/gemini")
-            val isChromeActive = currentPath.startsWith("/lab-browser")
+            val isHealthActive = currentPath.startsWith("/health")
             val isServicesActive = (currentPath == "/" || currentPath == "/index.html") &&
                 currentFragment == "services"
             val isMenuActive = showMenuSheet ||
                 currentPath.startsWith("/terminal") ||
                 currentPath.startsWith("/applications") ||
                 currentPath.startsWith("/call") ||
+                currentPath.startsWith("/lab-browser") ||
                 currentFragment == "energy" ||
                 currentFragment == "settings"
 
@@ -345,11 +419,11 @@ fun WebPortalScreen(
                         )
                         SmartNavTab(
                             modifier = Modifier.weight(1f),
-                            icon = Icons.Rounded.Public,
-                            label = "Chrome",
-                            active = isChromeActive,
-                            accent = LabColors.Emerald,
-                            onClick = { webViewRef?.loadUrl("$cleanBase/lab-browser") }
+                            icon = Icons.Rounded.Favorite,
+                            label = "สุขภาพ",
+                            active = isHealthActive,
+                            accent = LabColors.Rose,
+                            onClick = { webViewRef?.loadUrl("$cleanBase/health") }
                         )
                         SmartNavTab(
                             modifier = Modifier.weight(1f),
@@ -365,10 +439,10 @@ fun WebPortalScreen(
                             label = "เมนู",
                             active = isMenuActive,
                             accent = LabColors.Amber,
-                            statusDotColor = if (tunnelState.status == TunnelStatus.CONNECTED) {
-                                LabColors.Emerald
-                            } else {
-                                LabColors.Amber
+                            statusDotColor = when {
+                                tunnelState.status == TunnelStatus.CONNECTED && bgServiceState.sseConnected -> LabColors.Emerald
+                                tunnelState.status == TunnelStatus.CONNECTED -> LabColors.Cyan
+                                else -> LabColors.Amber
                             },
                             onClick = { showMenuSheet = true }
                         )
@@ -392,7 +466,7 @@ fun WebPortalScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
                     .padding(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -406,9 +480,10 @@ fun WebPortalScreen(
                             fontSize = 17.sp,
                             fontWeight = FontWeight.Bold
                         )
+                        val notifyTag = if (bgServiceState.sseConnected) "แจ้งเตือนสด ON" else "กำลังเชื่อมแจ้งเตือน"
                         Text(
                             text = if (tunnelState.status == TunnelStatus.CONNECTED) {
-                                "Tailscale Connected · ${tunnelState.tailscaleIp.ifBlank { "Online" }}"
+                                "Tailscale ${tunnelState.tailscaleIp.ifBlank { "Online" }} · $notifyTag"
                             } else {
                                 tunnelState.detail
                             },
@@ -479,7 +554,7 @@ fun WebPortalScreen(
                         modifier = Modifier.weight(1f),
                         icon = Icons.Rounded.Call,
                         title = "โทร / วิดีโอคอล AI",
-                        subtitle = "Gemini Live Voice",
+                        subtitle = "คุยสดกับวาฮิด",
                         accent = LabColors.Emerald,
                         onClick = {
                             showMenuSheet = false
@@ -491,9 +566,35 @@ fun WebPortalScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                     MenuTile(
                         modifier = Modifier.weight(1f),
+                        icon = Icons.Rounded.Sync,
+                        title = "ซิงก์มือถือ & สุขภาพ",
+                        subtitle = "GPS / แบต / Health Connect",
+                        accent = LabColors.Rose,
+                        onClick = {
+                            showMenuSheet = false
+                            onTriggerSyncNow()
+                            Toast.makeText(context, "🔄 กำลังซิงก์ข้อมูลมือถือ & สุขภาพ...", Toast.LENGTH_SHORT).show()
+                        }
+                    )
+                    MenuTile(
+                        modifier = Modifier.weight(1f),
+                        icon = Icons.Rounded.Public,
+                        title = "Chrome Lab",
+                        subtitle = "เบราว์เซอร์บนเซิร์ฟเวอร์",
+                        accent = LabColors.Emerald,
+                        onClick = {
+                            showMenuSheet = false
+                            webViewRef?.loadUrl("$cleanBase/lab-browser")
+                        }
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    MenuTile(
+                        modifier = Modifier.weight(1f),
                         icon = Icons.Rounded.Settings,
                         title = "ตั้งค่าเว็บระบบ",
-                        subtitle = "AI & ระบบเซิร์ฟเวอร์",
+                        subtitle = "AI & แจ้งเตือนเซิร์ฟเวอร์",
                         accent = LabColors.TextPrimary,
                         onClick = {
                             showMenuSheet = false
@@ -503,8 +604,8 @@ fun WebPortalScreen(
                     MenuTile(
                         modifier = Modifier.weight(1f),
                         icon = Icons.Rounded.Shield,
-                        title = "ตั้งค่าแอป & VPN",
-                        subtitle = "Tailscale / สแกนนิ้ว",
+                        title = "ตั้งค่าแอป & Watch",
+                        subtitle = "BT Trust / VPN / สุขภาพ",
                         accent = LabColors.Cyan,
                         onClick = {
                             showMenuSheet = false
@@ -623,7 +724,7 @@ private fun MenuTile(
             .background(LabColors.SurfaceElevated)
             .border(1.dp, LabColors.Border, RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 12.dp)
+            .padding(horizontal = 12.dp, vertical = 11.dp)
     ) {
         Box(
             contentAlignment = Alignment.Center,

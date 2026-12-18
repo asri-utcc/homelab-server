@@ -47,6 +47,7 @@ const googleKeepManager = require('./google-keep-manager');
 const skillsManager = require('./skills-manager');
 const colabVideoManager = require('./colab-video-manager');
 const pushManager = require('./push-manager');
+const personalDb = require('./personal-db-manager');
 const voiceCall = createVoiceCallManager({ geminiManager, pushManager, autoModelId: aiRouter.AUTO_MODEL_ID });
 const { createOverviewManager } = require('./overview-manager');
 const {
@@ -2200,6 +2201,7 @@ const server = http.createServer(async (req, res) => {
                 config: pushManager.getConfig(),
                 vapidPublicKey: pushManager.getVapidPublicKey(),
                 subscriptions: pushManager.listSubscriptionsSummary(),
+                native: pushManager.getNativeStats(),
             });
         }
         if (req.method === 'POST' && p === '/api/push/config') {
@@ -2224,6 +2226,61 @@ const server = http.createServer(async (req, res) => {
         if (req.method === 'POST' && p === '/api/push/test') {
             const body = await readJsonBody(req, 8 * 1024).catch(() => ({}));
             return sendJson(res, 200, await pushManager.sendTestNotification({ channel: (body && body.channel) || 'all' }));
+        }
+        // ── Native Android Notification Stream & Personal Health/Telemetry DB ─
+        if (req.method === 'GET' && p === '/api/mobile/notifications/stream') {
+            const since = Number(url.searchParams.get('since') || 0);
+            const device = url.searchParams.get('device') || '';
+            return pushManager.handleNativeNotificationStream(req, res, { since, device });
+        }
+        if (req.method === 'GET' && p === '/api/mobile/notifications') {
+            const since = Number(url.searchParams.get('since') || 0);
+            const limit = Number(url.searchParams.get('limit') || 30);
+            return sendJson(res, 200, pushManager.listNativeNotifications({ since, limit }));
+        }
+        if (req.method === 'POST' && p === '/api/mobile/telemetry') {
+            const body = await readJsonBody(req, 256 * 1024);
+            return sendJson(res, 200, personalDb.recordTelemetry(body || {}));
+        }
+        if (req.method === 'POST' && p === '/api/mobile/health/sync') {
+            const body = await readJsonBody(req, 4 * 1024 * 1024);
+            const samples = Array.isArray(body) ? body : (body && Array.isArray(body.samples) ? body.samples : []);
+            return sendJson(res, 200, personalDb.ingestHealthBatch(samples));
+        }
+        if (p === '/health' || p === '/health/') {
+            return await serveStatic(req, res, '/health.html');
+        }
+        if (req.method === 'GET' && p === '/api/personal/overview') {
+            res.setHeader('Cache-Control', 'no-store');
+            return sendJson(res, 200, {
+                ...personalDb.buildOverview(),
+                nativePush: pushManager.getNativeStats(),
+            });
+        }
+        if (req.method === 'GET' && p === '/api/personal/profile') {
+            return sendJson(res, 200, { ok: true, profile: personalDb.getProfile() });
+        }
+        if (req.method === 'POST' && p === '/api/personal/profile') {
+            const body = await readJsonBody(req, 32 * 1024);
+            return sendJson(res, 200, { ok: true, profile: personalDb.updateProfile(body || {}) });
+        }
+        if (req.method === 'GET' && p === '/api/personal/telemetry') {
+            const hours = Number(url.searchParams.get('hours') || 24);
+            const limit = Number(url.searchParams.get('limit') || 200);
+            return sendJson(res, 200, { ok: true, rows: personalDb.getTelemetryHistory({ hours, limit }) });
+        }
+        if (req.method === 'GET' && p === '/api/personal/health') {
+            const metric = url.searchParams.get('metric') || '';
+            const days = Number(url.searchParams.get('days') || 7);
+            const limit = Number(url.searchParams.get('limit') || 500);
+            return sendJson(res, 200, { ok: true, rows: personalDb.queryHealthSamples({ metric, days, limit }) });
+        }
+        if (req.method === 'GET' && p === '/api/personal/devices') {
+            return sendJson(res, 200, { ok: true, devices: personalDb.listDevices() });
+        }
+        if (req.method === 'POST' && p === '/api/personal/devices') {
+            const body = await readJsonBody(req, 32 * 1024);
+            return sendJson(res, 200, { ok: true, device: personalDb.upsertDevice(body || {}) });
         }
         if (p === '/api/summary') {
             return sendJson(res, 200, await buildSummary({ view: url.searchParams.get('view') || '' }));

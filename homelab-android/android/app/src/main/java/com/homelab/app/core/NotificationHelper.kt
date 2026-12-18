@@ -1,0 +1,136 @@
+package com.homelab.app.core
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.RingtoneManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import com.homelab.app.MainActivity
+import com.homelab.app.R
+
+object NotificationHelper {
+
+    const val CHANNEL_AI_ALERTS = "homelab_ai_alerts"
+    const val CHANNEL_BG_SERVICE = "homelab_bg_service"
+    const val SERVICE_NOTIF_ID = 1001
+    const val EXTRA_OPEN_PATH = "homelab_open_path"
+
+    fun ensureChannels(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+        val aiChannel = NotificationChannel(
+            CHANNEL_AI_ALERTS,
+            "วาฮิด — แจ้งเตือน AI และระบบ",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "แจ้งเตือนทันทีเมื่อ AI ทำงานเสร็จ หรือมีเหตุการณ์สำคัญจาก Homelab"
+            enableVibration(true)
+            vibrationPattern = longArrayOf(0, 200, 120, 220)
+            enableLights(true)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            setShowBadge(true)
+        }
+
+        val svcChannel = NotificationChannel(
+            CHANNEL_BG_SERVICE,
+            "การเชื่อมต่อ Homelab เบื้องหลัง",
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            description = "รักษาท่อ Tailscale รับแจ้งเตือนสด และซิงก์สุขภาพ/Telemetry อัตโนมัติ"
+            setShowBadge(false)
+            enableVibration(false)
+            setSound(null, null)
+        }
+
+        nm.createNotificationChannel(aiChannel)
+        nm.createNotificationChannel(svcChannel)
+    }
+
+    fun hasPostPermission(context: Context): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+    }
+
+    fun buildServiceNotification(context: Context, statusText: String): Notification {
+        ensureChannels(context)
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val pi = PendingIntent.getActivity(
+            context,
+            0,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        return NotificationCompat.Builder(context, CHANNEL_BG_SERVICE)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("Homelab · วาฮิด")
+            .setContentText(statusText)
+            .setOngoing(true)
+            .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setContentIntent(pi)
+            .build()
+    }
+
+    fun showAlertNotification(
+        context: Context,
+        eventId: Long,
+        title: String,
+        body: String,
+        url: String,
+        tag: String = ""
+    ) {
+        ensureChannels(context)
+        if (!hasPostPermission(context)) return
+
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_OPEN_PATH, url.ifBlank { "/gemini" })
+        }
+        val reqCode = ((eventId and 0x7FFFFFFF).toInt()).coerceAtLeast(2000)
+        val pi = PendingIntent.getActivity(
+            context,
+            reqCode,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val defaultSound = runCatching {
+            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        }.getOrNull()
+
+        val notif = NotificationCompat.Builder(context, CHANNEL_AI_ALERTS)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title.ifBlank { "วาฮิด Homelab" })
+            .setContentText(body.ifBlank { "แตะเพื่อเปิดดูรายละเอียด" })
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body.ifBlank { "แตะเพื่อเปิดดูรายละเอียด" }))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setAutoCancel(true)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .apply { if (defaultSound != null) setSound(defaultSound) }
+            .setContentIntent(pi)
+            .build()
+
+        val notifId = if (tag.isNotBlank()) (tag.hashCode() and 0x7FFFFFFF) + 2000 else reqCode
+        runCatching {
+            NotificationManagerCompat.from(context).notify(notifId, notif)
+        }
+    }
+}

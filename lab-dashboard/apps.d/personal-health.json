@@ -1,0 +1,24 @@
+{
+  "id": "personal-health",
+  "label": "Personal Vault & Health (สุขภาพ & มือถือ)",
+  "emoji": "❤️",
+  "icon": "auto",
+  "group": "Personal & Smart Home",
+  "url": "/health",
+  "description": "ฐานข้อมูลส่วนบุคคลของนายท่าน: พิกัด GPS, แบตเตอรี่และสถานะมือถือ, ความปลอดภัย Bluetooth Trust (REDMI Watch 6), ข้อมูลสุขภาพจาก Mi Fitness / Health Connect และรองรับเซ็นเซอร์แหวนอัจฉริยะในอนาคต",
+  "version": "1.0.0",
+  "embed": false,
+  "family": false,
+  "healthCheck": {
+    "url": "/api/personal/overview"
+  },
+  "entryPoints": [
+    { "label": "Personal Health & Telemetry Dashboard", "url": "/health", "type": "ui" },
+    { "label": "Personal Overview API", "url": "/api/personal/overview", "type": "api" }
+  ],
+  "functions": [
+    { "name": "Phone Telemetry & GPS", "description": "เก็บพิกัด GPS แบตเตอรี่ แรม พื้นที่เก็บข้อมูล เครือข่าย และอุปกรณ์ Bluetooth ลง SQLite", "endpoint": "/api/mobile/telemetry", "method": "POST" },
+    { "name": "Health Connect Sync", "description": "รับข้อมูลก้าวเดิน ชีพจร การนอนหลับ SpO2 แคลอรี การออกกำลังกาย จาก REDMI Watch 6 และอุปกรณ์อนาคต", "endpoint": "/api/mobile/health/sync", "method": "POST" },
+    { "name": "Personal Overview", "description": "สรุปสุขภาพวันนี้ กราฟ 7 วัน อุปกรณ์สวมใส่ และประวัติพิกัด", "endpoint": "/api/personal/overview", "method": "GET" }
+  ]
+}

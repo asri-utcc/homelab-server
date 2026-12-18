@@ -74,6 +74,11 @@ import {
   HijrIsmailProps,
 } from './projects/diorama-hijr/HijrIsmail';
 import {
+  DEFAULT_ZAMZAM_PROPS,
+  ZamzamBeneath,
+  ZamzamBeneathProps,
+} from './projects/zamzam-beneath/ZamzamBeneath';
+import {
   DEFAULT_QUAKE_PROPS,
   QuakeTower,
   QuakeTowerProps,
@@ -292,6 +297,21 @@ export const RemotionRoot: React.FC = () => {
         defaultProps={DEFAULT_QUAKE_PROPS as Partial<QuakeTowerProps> & Record<string, unknown>}
         calculateMetadata={({ props }: { props: Partial<QuakeTowerProps> & Record<string, unknown> }) => ({
           durationInFrames: Math.max(90, props.totalFrames || DEFAULT_QUAKE_PROPS.totalFrames),
+          fps: props.fps || 30,
+          width: 1080,
+          height: 1920,
+        })}
+      />
+      <Composition
+        id="ZamzamBeneath"
+        component={ZamzamBeneath as React.ComponentType<Partial<ZamzamBeneathProps> & Record<string, unknown>>}
+        durationInFrames={DEFAULT_ZAMZAM_PROPS.totalFrames}
+        fps={30}
+        width={1080}
+        height={1920}
+        defaultProps={DEFAULT_ZAMZAM_PROPS as Partial<ZamzamBeneathProps> & Record<string, unknown>}
+        calculateMetadata={({ props }: { props: Partial<ZamzamBeneathProps> & Record<string, unknown> }) => ({
+          durationInFrames: Math.max(90, props.totalFrames || DEFAULT_ZAMZAM_PROPS.totalFrames),
           fps: props.fps || 30,
           width: 1080,
           height: 1920,

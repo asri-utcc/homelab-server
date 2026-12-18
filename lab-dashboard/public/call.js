@@ -8,7 +8,7 @@
   const LS = 'aiCall.prefs.v2';
   const prefs = Object.assign({
     mode: 'lite', liveModel: 'gemini-4-live', liveVoice: 'Charon', liteModel: 'gemini-3.1-flash-lite',
-    liteVoice: 'vachana:th_m_1', liteStt: 'auto', gate: false, captions: true,
+    liteVoice: 'vachana:th_m_1', liteStt: 'auto', liteSpeed: 1.0, gate: false, captions: true,
   }, JSON.parse(localStorage.getItem(LS) || '{}'));
   const savePrefs = () => localStorage.setItem(LS, JSON.stringify(prefs));
 
@@ -934,9 +934,12 @@
   // แบ่งประโยคแล้วเตรียมเสียงประโยคถัดไประหว่างเล่นประโยคปัจจุบัน
   function splitSentences(text) {
     const clean = String(text).replace(/[*_`#>|]/g, '').replace(/https?:\/\/\S+/g, '').trim();
-    const parts = clean.split(/(?<=[.!?。…])\s+|\n+|(?<=ค่ะ|คะ|ครับ|นะคะ)\s+/).map((s) => s.trim()).filter(Boolean);
+    const parts = clean.split(/(?<=[.!?。…])\s+|\n+/).map((s) => s.trim()).filter(Boolean);
     const out = [];
-    for (const p of parts) { if (out.length && out[out.length - 1].length < 25) out[out.length - 1] += ' ' + p; else out.push(p); }
+    for (const p of parts) {
+      if (out.length && out[out.length - 1].length + p.length < 110) out[out.length - 1] += ' ' + p;
+      else out.push(p);
+    }
     return out;
   }
   function speakLite(text) {
@@ -946,8 +949,9 @@
     if (!items.length) return listen();
     st.speaking = true; setStatus('🔊 วาฮิดกำลังพูด… (แตะวงกลมเพื่อพูดแทรก)');
     const useDevice = prefs.liteVoice === 'device';
+    const spd = Math.max(0.75, Math.min(1.6, Number(prefs.liteSpeed) || 1.0));
     const fetchAudio = (it) => it.audio || (it.audio = fetch('/api/tts', {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: it.text, voice: prefs.liteVoice }),
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: it.text, voice: prefs.liteVoice, speed: spd }),
     }).then((r) => (r.ok ? r.blob() : Promise.reject(new Error('tts ' + r.status)))));
     const playNext = async (i) => {
       if (gen !== st.liteGen || !st.speaking) return;
@@ -1014,7 +1018,7 @@
       const guard = setTimeout(finish, Math.max(8000, String(text || '').length * 180));
       try { speechSynthesis.cancel(); } catch (_) {}
       const u = new SpeechSynthesisUtterance(text);
-      u.lang = 'th-TH'; u.rate = 1.05;
+      u.lang = 'th-TH'; u.rate = Math.max(0.8, Math.min(1.6, 1.18 * (Number(prefs.liteSpeed) || 1.0)));
       const v = speechSynthesis.getVoices().find((x) => /th/i.test(x.lang));
       if (v) u.voice = v;
       u.onend = u.onerror = finish;
@@ -1254,6 +1258,10 @@
       stopListening(); stopVad(); listen();
     }
   };
+  if ($('optLiteSpeed')) {
+    $('optLiteSpeed').value = String(prefs.liteSpeed || 1.0);
+    $('optLiteSpeed').onchange = () => { prefs.liteSpeed = Number($('optLiteSpeed').value) || 1.0; savePrefs(); };
+  }
   $('optCaptions').checked = prefs.captions;
   document.body.classList.toggle('no-captions', !prefs.captions);
   $('optCaptions').onchange = () => { prefs.captions = $('optCaptions').checked; savePrefs(); document.body.classList.toggle('no-captions', !prefs.captions); };

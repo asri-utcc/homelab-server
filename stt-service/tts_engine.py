@@ -149,25 +149,61 @@ EDGE_VOICES = [
 
 STYLE_PRESETS = {
     "natural": {
-        "rate": -6, "pitch": -3, "volume": 0,
-        "v_speed": 0.92, "v_noise": 0.60, "v_noise_w": 0.74,
-        "gemini_prompt": "Speak in a deep, warm, resonant, calm, and composed Thai male butler voice with natural conversational phrasing, unhurried steady pacing, and dignified clarity.",
+        "rate": 22, "pitch": -1, "volume": 0,
+        "v_speed": 1.06, "v_noise": 0.52, "v_noise_w": 0.66, "atempo": 1.10,
+        "gemini_prompt": (
+            "Speak in a fluent, brisk, energetic yet composed, respectful male Thai butler voice "
+            "at a lively conversational pace with crisp Thai consonant articulation, accurate Thai tones, and minimal pauses."
+        ),
     },
     "warm": {
-        "rate": -9, "pitch": -3, "volume": -2,
-        "v_speed": 0.89, "v_noise": 0.64, "v_noise_w": 0.78,
-        "gemini_prompt": "Speak in a deeply warm, soft, soothing, and intimate Thai tone, unhurried with gentle pauses and comforting emotional warmth.",
+        "rate": 12, "pitch": -2, "volume": 0,
+        "v_speed": 1.02, "v_noise": 0.56, "v_noise_w": 0.70, "atempo": 1.06,
+        "gemini_prompt": (
+            "Speak in a warm, respectful, clear, and well-paced male Thai butler voice "
+            "with smooth natural flow, accurate Thai tones, and brief pauses."
+        ),
     },
     "cheerful": {
-        "rate": -1, "pitch": 3, "volume": 2,
-        "v_speed": 1.01, "v_noise": 0.76, "v_noise_w": 0.90,
-        "gemini_prompt": "Speak in lively, bright, cheerful, and friendly conversational Thai with genuine enthusiasm and expressive upward inflection.",
+        "rate": 26, "pitch": 2, "volume": 1,
+        "v_speed": 1.08, "v_noise": 0.58, "v_noise_w": 0.72, "atempo": 1.14,
+        "gemini_prompt": (
+            "Speak in a lively, bright, upbeat, and crisp conversational Thai male voice "
+            "at a brisk pace with clear Thai pronunciation and positive energy."
+        ),
     },
     "calm": {
-        "rate": -7, "pitch": -4, "volume": 0,
-        "v_speed": 0.90, "v_noise": 0.58, "v_noise_w": 0.72,
-        "gemini_prompt": "Speak in a deeply calm, composed, reassuring, low-pitched Thai male voice with unhurried rhythm, gentle warmth, and clear articulation.",
+        "rate": 16, "pitch": -2, "volume": 0,
+        "v_speed": 1.04, "v_noise": 0.50, "v_noise_w": 0.64, "atempo": 1.08,
+        "gemini_prompt": (
+            "Speak in a calm, composed, reassuring, and briskly paced male Thai voice "
+            "with steady rhythm, crisp articulation, and accurate Thai tones."
+        ),
     },
+}
+
+_THAI_DIGITS_TRANS = str.maketrans("๐๑๒๓๔๕๖๗๘๙", "0123456789")
+_DIGIT_WORDS = {
+    "0": "ศูนย์", "1": "หนึ่ง", "2": "สอง", "3": "สาม", "4": "สี่",
+    "5": "ห้า", "6": "หก", "7": "เจ็ด", "8": "แปด", "9": "เก้า",
+}
+_THAI_MONTHS = {
+    1: "มกราคม", 2: "กุมภาพันธ์", 3: "มีนาคม", 4: "เมษายน",
+    5: "พฤษภาคม", 6: "มิถุนายน", 7: "กรกฎาคม", 8: "สิงหาคม",
+    9: "กันยายน", 10: "ตุลาคม", 11: "พฤศจิกายน", 12: "ธันวาคม",
+}
+_THAI_ABBR_MONTHS = [
+    ("ม.ค.", "มกราคม"), ("ก.พ.", "กุมภาพันธ์"), ("มี.ค.", "มีนาคม"),
+    ("เม.ย.", "เมษายน"), ("พ.ค.", "พฤษภาคม"), ("มิ.ย.", "มิถุนายน"),
+    ("ก.ค.", "กรกฎาคม"), ("ส.ค.", "สิงหาคม"), ("ก.ย.", "กันยายน"),
+    ("ต.ค.", "ตุลาคม"), ("พ.ย.", "พฤศจิกายน"), ("ธ.ค.", "ธันวาคม"),
+]
+_ENG_LETTER_THAI = {
+    "A": "เอ", "B": "บี", "C": "ซี", "D": "ดี", "E": "อี", "F": "เอฟ",
+    "G": "จี", "H": "เอช", "I": "ไอ", "J": "เจ", "K": "เค", "L": "แอล",
+    "M": "เอ็ม", "N": "เอ็น", "O": "โอ", "P": "พี", "Q": "คิว", "R": "อาร์",
+    "S": "เอส", "T": "ที", "U": "ยู", "V": "วี", "W": "ดับเบิลยู",
+    "X": "เอ็กซ์", "Y": "วาย", "Z": "แซด",
 }
 
 # Tech & unit normalizations for smooth Thai spoken output
@@ -211,6 +247,7 @@ _SPOKEN_REPLACEMENTS = [
     (r"\bPM2\b", " พีเอ็มทู "),
     (r"\bTTS\b", " ทีทีเอส "),
     (r"\bSTT\b", " เอสทีที "),
+    (r"\bIoT\b", " ไอโอที "),
     (r"\bAI\b", " เอไอ "),
     (r"\bDocker\b", " ด็อกเกอร์ "),
     (r"\bServer\b", " เซิร์ฟเวอร์ "),
@@ -255,18 +292,96 @@ _SPOKEN_REPLACEMENTS = [
     (r"\s*(?:->|→|=>)\s*", " เป็น "),
 ]
 
-# Conversational Thai phrasing softener: makes stiff reports sound warm and human
+# Conversational Thai phrasing softener: makes stiff reports sound warm and human without duplicating polite particles
 _CONVERSATIONAL_SOFTENERS = [
-    (r"ดำเนินการเสร็จสิ้น", "ดำเนินการเรียบร้อยแล้วขอรับ"),
-    (r"เสร็จสิ้นแล้ว", "เรียบร้อยแล้วขอรับ"),
-    (r"เสร็จสิ้น", "เรียบร้อยแล้วครับ"),
-    (r"ไม่พบข้อมูล", "ไม่พบข้อมูลครับ"),
-    (r"เกิดข้อผิดพลาด", "พบข้อขัดข้องเล็กน้อยครับ"),
-    (r"สถานะปกติ", "สถานะปกติดีทุกประการขอรับ"),
+    (r"ดำเนินการเสร็จสิ้น(?!\s*(?:ครับ|ขอรับ|ค่ะ|คะ|นะ))", "ดำเนินการเรียบร้อยแล้วขอรับ"),
+    (r"ดำเนินการเสร็จสิ้น(?=\s*(?:ครับ|ขอรับ))", "ดำเนินการเรียบร้อยแล้ว"),
+    (r"เสร็จสิ้นแล้ว(?!\s*(?:ครับ|ขอรับ|ค่ะ|คะ|นะ))", "เรียบร้อยแล้วขอรับ"),
+    (r"เสร็จสิ้นแล้ว(?=\s*(?:ครับ|ขอรับ))", "เรียบร้อยแล้ว"),
+    (r"เสร็จสิ้น(?!\s*(?:ครับ|ขอรับ|ค่ะ|คะ|นะ))", "เรียบร้อยแล้วครับ"),
+    (r"เสร็จสิ้น(?=\s*(?:ครับ|ขอรับ))", "เรียบร้อยแล้ว"),
+    (r"ไม่พบข้อมูล(?!\s*(?:ครับ|ขอรับ|ค่ะ|คะ|นะ))", "ไม่พบข้อมูลครับ"),
+    (r"เกิดข้อผิดพลาด(?!\s*(?:ครับ|ขอรับ|ค่ะ|คะ|นะ))", "พบข้อขัดข้องเล็กน้อยครับ"),
+    (r"เกิดข้อผิดพลาด(?=\s*(?:ครับ|ขอรับ))", "พบข้อขัดข้องเล็กน้อย"),
+    (r"สถานะปกติ(?!\s*(?:ครับ|ขอรับ|ค่ะ|คะ|นะ))", "สถานะปกติดีทุกประการขอรับ"),
+    (r"สถานะปกติ(?=\s*(?:ครับ|ขอรับ))", "สถานะปกติดีทุกประการ"),
     (r"คำแนะนำ\s*:", "บ่าวขอเรียนแนะนำดังนี้ครับ,"),
     (r"ข้อควรระวัง\s*:", "ข้อควรระวังครับ,"),
     (r"หมายเหตุ\s*:", "หมายเหตุเพิ่มเติมครับ,"),
     (r"สรุป\s*:", "โดยสรุปขอรับ,"),
+]
+
+# Additional English terms translated to Thai phonetics ONLY for VachanaTTS (pure Thai VITS)
+_VACHANA_ENG_TERMS = [
+    (r"\bText-to-Speech\b", "เท็กซ์ ทู สะปี๊ด"),
+    (r"\bVachanaTTS\b", "วะชะนา ทีทีเอส"),
+    (r"\bVachana\b", "วะชะนา"),
+    (r"\bHomelab\b", "โฮมแล็บ"),
+    (r"\bTailscale\b", "เทลสะเกล"),
+    (r"\bWireGuard\b", "วายการ์ด"),
+    (r"\bWhisper\b", "วิสเปอร์"),
+    (r"\bRemotion\b", "รีโมชัน"),
+    (r"\bBlender\b", "เบลนเดอร์"),
+    (r"\bNginx\b", "เอ็นจินเอ็กซ์"),
+    (r"\bMongoDB\b", "มองโกดีบี"),
+    (r"\bSpO2\b", "เอสพีโอทู"),
+    (r"\bHRV\b", "เอชอาร์วี"),
+    (r"\bGPS\b", "จีพีเอส"),
+    (r"\bAndroid\b", "แอนดรอยด์"),
+    (r"\bSpeech\b", "สะปี๊ด"),
+    (r"\bText\b", "เท็กซ์"),
+    (r"\bVoice\b", "วอยซ์"),
+    (r"\bLive\b", "ไลฟ์"),
+    (r"\bLite\b", "ไลต์"),
+    (r"\bCall\b", "คอล"),
+    (r"\bRate\b", "เรต"),
+    (r"\bSpeed\b", "สะปี๊ด"),
+    (r"\bClear\b", "เคลียร์"),
+    (r"\bAudio\b", "ออดิโอ"),
+    (r"\bVideo\b", "วิดีโอ"),
+    (r"\bSystem\b", "ซิสเต็ม"),
+    (r"\bDefault\b", "ดีฟอลต์"),
+    (r"\bMode\b", "โหมด"),
+    (r"\bAuto\b", "ออโต้"),
+    (r"\bManual\b", "แมนนวล"),
+    (r"\bHost\b", "โฮสต์"),
+    (r"\bPort\b", "พ็อต"),
+    (r"\bNode\b", "โนด"),
+    (r"\bWorker\b", "เวิร์กเกอร์"),
+    (r"\bCron\b", "ครอน"),
+    (r"\bLog\b", "ล็อก"),
+    (r"\bTest\b", "เทสต์"),
+    (r"\bOK\b", "โอเค"),
+    (r"\bWeb\b", "เว็บ"),
+    (r"\bApp\b", "แอป"),
+    (r"\bCloud\b", "คลาวด์"),
+    (r"\bLocal\b", "โลคอล"),
+    (r"\bHealth\b", "เฮลท์"),
+    (r"\bBattery\b", "แบตเตอรี่"),
+    (r"\bWatch\b", "วอทช์"),
+    (r"\bSleep\b", "สลีป"),
+    (r"\bSteps\b", "สเต็ป"),
+    (r"\bCharon\b", "แครอน"),
+    (r"\bWahid\b", "วาฮิต"),
+]
+
+# Empirically verified Thai G2P phonetic fixes applied ONLY for VachanaTTS
+_VACHANA_PHONETIC_FIXES = [
+    ("วาฮิด", "วาฮิต"),
+    ("แดชบอร์ด", "แด๊ชบอร์ด"),
+    ("สคริปต์", "สะคริปต์"),
+    ("เบราว์เซอร์", "บราวเซอร์"),
+    ("ด็อกเกอร์", "ด็อกเก้อ"),
+    ("เทเลแกรม", "เทเลแกม"),
+    ("พอร์ต", "พ็อต"),
+    ("พรอมต์", "พร็อม"),
+    ("พรอมพ์", "พร็อม"),
+    ("อัปเดต", "อัพเดท"),
+    ("แบ็กอัป", "แบ็คอัพ"),
+    ("รีสตาร์ต", "รีสตาร์ท"),
+    ("เออร์เรอร์", "เออเร่อ"),
+    ("แอสซิสแทนต์", "แอ็ด ซิต แทน"),
+    ("มาร์กดาวน์", "มาร์ก ดาวน์"),
 ]
 
 _POS_EMOJIS = set("🎉✨✅❤️🥰😊👍🔥💚💙🌟🥳")
@@ -450,6 +565,90 @@ def _detect_emotion(raw_seg: str) -> str:
     return "neutral"
 
 
+def _digits_to_thai(s: str) -> str:
+    return " ".join(_DIGIT_WORDS.get(c, c) for c in s if c in _DIGIT_WORDS)
+
+
+def _expand_thai_abbreviations(text: str) -> str:
+    """Expand Thai abbreviations, dates, times, phone numbers, and numeric expressions cleanly."""
+    t = text.translate(_THAI_DIGITS_TRANS)
+    t = re.sub(r"[\u200b-\u200d\ufeff]", "", t)
+
+    def _phone_repl(m: re.Match) -> str:
+        groups = [g for g in re.split(r"[- ]+", m.group(0)) if g]
+        return ", ".join(_digits_to_thai(g) for g in groups)
+
+    t = re.sub(r"(?<!\d)0\d{1,2}[- ]\d{3,4}[- ]\d{4}(?!\d)", _phone_repl, t)
+    t = re.sub(r"(?<!\d)0[2689]\d{8}(?!\d)", lambda m: _digits_to_thai(m.group(0)), t)
+
+    def _time_repl(m: re.Match) -> str:
+        h = int(m.group(1))
+        mi = int(m.group(2))
+        sec = int(m.group(3)) if len(m.groups()) >= 3 and m.group(3) is not None else None
+        if h > 24 or mi > 59 or (sec is not None and sec > 59):
+            return m.group(0)
+        out = f"{h} นาฬิกา"
+        if mi > 0:
+            out += f" {mi} นาที"
+        if sec is not None and sec > 0:
+            out += f" {sec} วินาที"
+        return out
+
+    t = re.sub(r"(?<!\d)(\d{1,2})[:.](\d{2})\s*น\.", _time_repl, t)
+    t = re.sub(r"(?<!\d)(\d{1,2})\s*น\.", lambda m: f"{int(m.group(1))} นาฬิกา" if int(m.group(1)) <= 24 else m.group(0), t)
+    t = re.sub(r"(?<!\d)(\d{1,2}):(\d{2})(?::(\d{2}))?(?!\d)", _time_repl, t)
+
+    def _dmy_repl(m: re.Match) -> str:
+        d, mo, y = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        if 1 <= d <= 31 and 1 <= mo <= 12:
+            return f"{d} {_THAI_MONTHS[mo]} {y}"
+        return m.group(0)
+
+    def _ymd_repl(m: re.Match) -> str:
+        y, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        if 1900 <= y <= 2600 and 1 <= mo <= 12 and 1 <= d <= 31:
+            return f"{d} {_THAI_MONTHS[mo]} {y}"
+        return m.group(0)
+
+    t = re.sub(r"(?<!\d)(\d{1,2})/(\d{1,2})/(\d{4})(?!\d)", _dmy_repl, t)
+    t = re.sub(r"(?<!\d)(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)", _ymd_repl, t)
+
+    for abbr, full in _THAI_ABBR_MONTHS:
+        t = t.replace(abbr, f" {full} ")
+    t = t.replace("กรุงเทพฯ", "กรุงเทพมหานคร")
+    t = t.replace("ฯลฯ", " และอื่นๆ ")
+    t = re.sub(r"พ\.ร\.บ\.", " พระราชบัญญัติ ", t)
+    t = re.sub(r"พ\.ศ\.", " พุทธศักราช ", t)
+    t = re.sub(r"ค\.ศ\.", " คริสต์ศักราช ", t)
+    t = re.sub(r"รพ\.", " โรงพยาบาล", t)
+    t = re.sub(r"ครม\.", " คณะรัฐมนตรี ", t)
+    t = re.sub(r"กฟน\.", " การไฟฟ้านครหลวง ", t)
+    t = re.sub(r"กฟภ\.", " การไฟฟ้าส่วนภูมิภาค ", t)
+    t = re.sub(r"ตร\.ม\.", " ตารางเมตร ", t)
+    t = re.sub(r"ลบ\.ม\.", " ลูกบาศก์เมตร ", t)
+    t = re.sub(r"(\d+(?:\.\d+)?)\s*ชม\.", r"\1 ชั่วโมง ", t)
+    t = re.sub(r"(?<=\s)ชม\.", " ชั่วโมง ", t)
+    t = re.sub(r"(\d+(?:\.\d+)?)\s*กม\.", r"\1 กิโลเมตร ", t)
+    t = re.sub(r"(\d+(?:\.\d+)?)\s*ซม\.", r"\1 เซนติเมตร ", t)
+    t = re.sub(r"(\d+(?:\.\d+)?)\s*มม\.", r"\1 มิลลิเมตร ", t)
+    t = re.sub(r"(\d+(?:\.\d+)?)\s*มล\.", r"\1 มิลลิลิตร ", t)
+    t = re.sub(r"(\d+(?:\.\d+)?)\s*กก\.", r"\1 กิโลกรัม ", t)
+    t = re.sub(r"(\d+(?:\.\d+)?)\s*ม\.", r"\1 เมตร ", t)
+    t = re.sub(r"(\d+(?:\.\d+)?)\s*ก\.", r"\1 กรัม ", t)
+    t = re.sub(r"(?:^|(?<=\s))จ\.(?=[ก-๙])", "จังหวัด", t)
+    t = re.sub(r"(?:^|(?<=\s))อ\.(?=[ก-๙])", "อำเภอ", t)
+    t = re.sub(r"(?:^|(?<=\s))ต\.(?=[ก-๙])", "ตำบล", t)
+    t = re.sub(r"(?:^|(?<=\s))ถ\.(?=[ก-๙])", "ถนน", t)
+    t = re.sub(r"(?:^|(?<=\s))ซ\.(?=[ก-๙])", "ซอย", t)
+
+    t = re.sub(r"\bv(\d+)\.(\d+)(?:\.(\d+))?\b", lambda m: "เวอร์ชัน " + " จุด ".join(g for g in m.groups() if g is not None), t, flags=re.IGNORECASE)
+    t = re.sub(r"(?<!\d)(\d+)\.(\d+)\.(\d+)(?!\d)", r"\1 จุด \2 จุด \3", t)
+    t = re.sub(r"(?<![A-Za-z0-9ก-๙])-\s*(\d[\d,]*(?:\.\d+)?)", r"ลบ\1", t)
+    t = re.sub(r"(?<!\d)(\d+(?:\.\d+)?)\s*[-–—]\s*(\d+(?:\.\d+)?)(?!\d)", r"\1 ถึง \2", t)
+    t = re.sub(r"(?<!\d)(\d+)\s*/\s*(\d+)(?!\d)", r"\1 ทับ \2", t)
+    return t
+
+
 def _numbers_to_thai(text: str) -> str:
     """Convert Arabic numbers (including decimals) into spoken Thai words."""
     def _repl(m: re.Match) -> str:
@@ -458,20 +657,25 @@ def _numbers_to_thai(text: str) -> str:
             if "." in raw:
                 whole, frac = raw.split(".", 1)
                 w_word = num_to_thaiword(int(whole)) if whole else "ศูนย์"
-                digit_map = {"0": "ศูนย์", "1": "หนึ่ง", "2": "สอง", "3": "สาม", "4": "สี่",
-                             "5": "ห้า", "6": "หก", "7": "เจ็ด", "8": "แปด", "9": "เก้า"}
-                f_word = " ".join(digit_map.get(c, c) for c in frac)
+                f_word = "".join(_DIGIT_WORDS.get(c, c) for c in frac)
                 return f"{w_word}จุด{f_word}"
             return num_to_thaiword(int(raw))
         except Exception:
             return raw
 
-    return re.sub(r"\b\d[\d,]*(?:\.\d+)?\b", _repl, text)
+    return re.sub(r"(?<!\d)\d[\d,]*(?:\.\d+)?(?!\d)", _repl, text)
+
+
+def _spell_acronym_thai(m: re.Match) -> str:
+    word = m.group(0)
+    if word.isupper() and 2 <= len(word) <= 6:
+        return " ".join(_ENG_LETTER_THAI.get(c, c) for c in word)
+    return " "
 
 
 def prepare_spoken_text(raw_text: str, thai_only_phonetic: bool = False) -> str:
-    """Normalize markdown/tech terms & soften phrasing into warm, spoken Thai."""
-    t = str(raw_text or "")
+    """Normalize markdown/tech terms & soften phrasing into clear, accurate spoken Thai."""
+    t = _expand_thai_abbreviations(str(raw_text or ""))
     for pattern, repl in _SPOKEN_REPLACEMENTS:
         flags = re.IGNORECASE if pattern.startswith(r"\b") or "°" in pattern or "%" in pattern else 0
         t = re.sub(pattern, repl, t, flags=flags)
@@ -479,7 +683,9 @@ def prepare_spoken_text(raw_text: str, thai_only_phonetic: bool = False) -> str:
     for pattern, repl in _CONVERSATIONAL_SOFTENERS:
         t = re.sub(pattern, repl, t)
 
-    # Turn bullet/numbered list items into natural spoken transitions
+    t = re.sub(r"(ครับ|ขอรับ)(?:\s+\1)+", r"\1", t)
+    t = re.sub(r"([ก-๙])\s+ๆ", r"\1ๆ", t)
+
     lines = t.splitlines()
     out_lines: list[str] = []
     bullet_idx = 0
@@ -499,25 +705,34 @@ def prepare_spoken_text(raw_text: str, thai_only_phonetic: bool = False) -> str:
             out_lines.append(line)
     t = "\n".join(out_lines)
 
-    # Strip markdown decorators but preserve ! ? ... and newlines
     t = re.sub(r"[*_~`#>|]", " ", t)
     t = re.sub(r"(?<!\d):|:(?!\d)", ", ", t)
     t = re.sub(r"\s+(แต่ว่า|ส่วน|นอกจากนี้|สรุปคือ|อย่างไรก็ตาม)\s+", r", \1 ", t)
     if thai_only_phonetic:
+        for pattern, repl in _VACHANA_ENG_TERMS:
+            t = re.sub(pattern, f" {repl} ", t, flags=re.IGNORECASE)
+        for src_w, dst_w in _VACHANA_PHONETIC_FIXES:
+            t = t.replace(src_w, dst_w)
         t = _numbers_to_thai(t)
-        # Strip stray Latin words that a pure Thai VITS model cannot pronounce
-        t = re.sub(r"\b[A-Za-z]{2,}\b", " ", t)
+        t = re.sub(r"\b[A-Za-z]{2,}\b", _spell_acronym_thai, t)
+        t = re.sub(r"(?<![ก-๙])[A-Za-z](?![ก-๙])", " ", t)
     t = re.sub(r"[ \t]+", " ", t)
     t = re.sub(r"\n{3,}", "\n\n", t)
     return t.strip()
 
 
-def segment_with_prosody(text: str, style: str = "natural", thai_only_phonetic: bool = False) -> list[SpeechSegment]:
-    """Split text into expressive spoken segments with dynamic prosody & pauses."""
+def segment_with_prosody(
+    text: str,
+    style: str = "natural",
+    thai_only_phonetic: bool = False,
+    speed: float = 1.0,
+) -> list[SpeechSegment]:
+    """Split text into expressive spoken segments with dynamic prosody & tight natural pauses."""
     prepared = prepare_spoken_text(text, thai_only_phonetic=thai_only_phonetic)
     if not prepared:
         return []
 
+    spd = max(0.75, min(1.60, float(speed or 1.0)))
     preset = STYLE_PRESETS.get(style, STYLE_PRESETS["natural"])
     raw_parts = re.split(r"(?<=[.!?\n])\s+|\n+", prepared)
 
@@ -527,7 +742,7 @@ def segment_with_prosody(text: str, style: str = "natural", thai_only_phonetic: 
         p = part.strip()
         if not p:
             continue
-        if len(buf) + len(p) < 75 and not buf.endswith(("!", "?", "...")):
+        if len(buf) + len(p) < 130 and not buf.endswith(("!", "?", "...")):
             buf = f"{buf} {p}".strip()
         else:
             if buf:
@@ -542,6 +757,7 @@ def segment_with_prosody(text: str, style: str = "natural", thai_only_phonetic: 
 
     segments: list[SpeechSegment] = []
     total = len(merged)
+    rate_shift = round((spd - 1.0) * 75)
     for idx, raw_seg in enumerate(merged):
         emotion = _detect_emotion(raw_seg)
         clean_seg = _EMOJI_RE.sub("", raw_seg)
@@ -549,59 +765,56 @@ def segment_with_prosody(text: str, style: str = "natural", thai_only_phonetic: 
         if not clean_seg or not re.search(r"[\wก-๙]", clean_seg):
             continue
 
-        rate_d = preset["rate"]
+        rate_d = preset["rate"] + rate_shift
         pitch_d = preset["pitch"]
         vol_d = preset["volume"]
         v_speed = preset["v_speed"]
         v_noise = preset["v_noise"]
         v_noise_w = preset["v_noise_w"]
-        pause_ms = 220
+        pause_ms = 100
 
         if idx == 0 and _GREETING_RE.search(clean_seg):
-            pitch_d += 2
-            rate_d -= 2
-            v_speed -= 0.02
-            v_noise += 0.03
+            pitch_d += 1
+            v_noise += 0.02
         if emotion == "positive":
-            pitch_d += 2
+            pitch_d += 1
             rate_d += 2
-            vol_d += 2
-            v_speed += 0.03
-            v_noise += 0.04
-            pause_ms = 240
+            vol_d += 1
+            v_speed += 0.02
+            v_noise += 0.02
+            pause_ms = 110
         elif emotion == "cautious":
-            pitch_d -= 2
+            pitch_d -= 1
             rate_d -= 4
-            v_speed -= 0.05
-            v_noise -= 0.04
-            pause_ms = 290
+            v_speed -= 0.03
+            v_noise -= 0.02
+            pause_ms = 140
         elif emotion == "curious":
             pitch_d += 2
-            rate_d -= 2
-            v_noise_w += 0.04
-            pause_ms = 260
+            v_noise_w += 0.02
+            pause_ms = 120
 
         if idx == total - 1 and _SOFT_ENDING_RE.search(clean_seg):
-            rate_d -= 3
+            rate_d -= 1
             pitch_d -= 1
-            vol_d -= 3
-            v_speed -= 0.04
+            vol_d -= 1
+            v_speed -= 0.01
             pause_ms = 0
         elif idx == total - 1:
             pause_ms = 0
         elif "..." in raw_seg:
-            pause_ms = 340
+            pause_ms = 180
 
         segments.append(
             SpeechSegment(
                 text=clean_seg,
                 emotion=emotion,
-                rate_delta=max(-25, min(25, rate_d)),
+                rate_delta=max(-25, min(60, rate_d)),
                 pitch_delta=max(-12, min(12, pitch_d)),
                 volume_delta=max(-15, min(15, vol_d)),
-                v_speed=max(0.82, min(1.12, v_speed)),
-                v_noise=max(0.50, min(0.88, v_noise)),
-                v_noise_w=max(0.65, min(0.95, v_noise_w)),
+                v_speed=max(0.85, min(1.30, v_speed)),
+                v_noise=max(0.45, min(0.80, v_noise)),
+                v_noise_w=max(0.55, min(0.88, v_noise_w)),
                 pause_ms=pause_ms,
             )
         )
@@ -645,12 +858,31 @@ def _vachana_synth_wav(voice_name: str, seg: SpeechSegment) -> str:
     return wav_path
 
 
+def _build_atempo_filters(tempo: float) -> list[str]:
+    """Build FFmpeg atempo filter chain supporting any speed multiplier safely."""
+    t = max(0.5, min(2.5, float(tempo)))
+    if abs(t - 1.0) <= 0.01:
+        return []
+    filters = []
+    while t > 2.0:
+        filters.append("atempo=2.0")
+        t /= 2.0
+    while t < 0.5:
+        filters.append("atempo=0.5")
+        t /= 0.5
+    if abs(t - 1.0) > 0.01:
+        filters.append(f"atempo={t:.3f}")
+    return filters
+
+
 def _master_and_concat_mp3(
     part_files: list[tuple[str, int]],
     pitch_scale: float = 1.0,
     warm_male: bool = False,
+    tempo: float = 1.0,
+    trim_silence: bool = True,
 ) -> bytes:
-    """Concatenate segment audio files with natural pauses and warm studio mastering."""
+    """Concatenate segment audio files with tight pauses, tempo scaling, and crisp vocal mastering."""
     if not part_files:
         return b""
 
@@ -664,7 +896,12 @@ def _master_and_concat_mp3(
 
         for path, pause_ms in part_files:
             cmd.extend(["-i", path])
-            filter_inputs.append(f"[{input_idx}:a]aresample=24000,aformat=sample_fmts=fltp:channel_layouts=mono[s{input_idx}]")
+            sil = (
+                "silenceremove=start_periods=1:start_duration=0:start_threshold=-50dB"
+                ":stop_periods=-1:stop_duration=0.18:stop_threshold=-50dB,"
+                if trim_silence else ""
+            )
+            filter_inputs.append(f"[{input_idx}:a]{sil}aresample=24000,aformat=sample_fmts=fltp:channel_layouts=mono[s{input_idx}]")
             input_idx += 1
             if pause_ms > 0:
                 dur = pause_ms / 1000.0
@@ -673,35 +910,40 @@ def _master_and_concat_mp3(
                 input_idx += 1
 
         concat_refs = "".join(f"[s{i}]" for i in range(input_idx))
-        pitch_filter = (
-            f"rubberband=pitch={pitch_scale:.3f}:formant=preserved:pitchq=quality:transients=smooth:detector=soft:window=long,"
-            if pitch_scale < 0.995
-            else ""
-        )
+        safe_tempo = max(0.65, min(2.0, float(tempo or 1.0)))
+        if pitch_scale < 0.995:
+            speed_pitch_filter = (
+                f"rubberband=tempo={safe_tempo:.3f}:pitch={pitch_scale:.3f}:formant=preserved"
+                ":pitchq=quality:transients=crisp:detector=compound:window=standard,"
+            )
+        else:
+            at_filters = _build_atempo_filters(safe_tempo)
+            speed_pitch_filter = (",".join(at_filters) + ",") if at_filters else ""
+
         if warm_male:
             master_chain = (
                 f"{concat_refs}concat=n={input_idx}:v=0:a=1,"
-                f"{pitch_filter}"
-                "highpass=f=65,"
-                "equalizer=f=135:t=q:w=1.1:g=2.8,"
-                "equalizer=f=260:t=q:w=1.2:g=1.4,"
-                "equalizer=f=3200:t=q:w=1.4:g=-2.5,"
-                "equalizer=f=6500:t=q:w=1.1:g=-2.2,"
-                "acompressor=threshold=-19dB:ratio=2.2:attack=20:release=200:makeup=2.0,"
-                "alimiter=limit=0.95,"
-                "afade=t=in:st=0:d=0.018[outa]"
+                f"{speed_pitch_filter}"
+                "highpass=f=80,"
+                "equalizer=f=145:t=q:w=1.2:g=0.8,"
+                "equalizer=f=320:t=q:w=1.2:g=-1.0,"
+                "equalizer=f=2800:t=q:w=1.2:g=2.0,"
+                "equalizer=f=5200:t=q:w=1.2:g=1.0,"
+                "acompressor=threshold=-18dB:ratio=2.4:attack=10:release=140:makeup=2.4,"
+                "alimiter=limit=0.92,"
+                "afade=t=in:st=0:d=0.012[outa]"
             )
         else:
             master_chain = (
                 f"{concat_refs}concat=n={input_idx}:v=0:a=1,"
-                f"{pitch_filter}"
-                "highpass=f=75,"
-                "equalizer=f=220:t=q:w=1.2:g=2.4,"
-                "equalizer=f=3600:t=q:w=1.5:g=-2.8,"
-                "equalizer=f=7500:t=q:w=1.0:g=-1.8,"
-                "acompressor=threshold=-18dB:ratio=2.4:attack=15:release=180:makeup=2.2,"
-                "alimiter=limit=0.95,"
-                "afade=t=in:st=0:d=0.015[outa]"
+                f"{speed_pitch_filter}"
+                "highpass=f=85,"
+                "equalizer=f=220:t=q:w=1.2:g=-0.8,"
+                "equalizer=f=2800:t=q:w=1.2:g=2.0,"
+                "equalizer=f=5200:t=q:w=1.3:g=1.2,"
+                "acompressor=threshold=-18dB:ratio=2.4:attack=10:release=140:makeup=2.4,"
+                "alimiter=limit=0.92,"
+                "afade=t=in:st=0:d=0.012[outa]"
             )
         filter_complex = ";".join(filter_inputs) + ";" + master_chain
 
@@ -727,14 +969,16 @@ def _master_and_concat_mp3(
                 pass
 
 
-async def _synth_gemini_tts(text: str, voice_name: str, style: str) -> bytes:
+async def _synth_gemini_tts(text: str, voice_name: str, style: str, speed: float = 1.0) -> bytes:
     api_key = get_gemini_api_key()
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY not configured")
 
     spoken = prepare_spoken_text(text, thai_only_phonetic=False)
     preset = STYLE_PRESETS.get(style, STYLE_PRESETS["natural"])
-    prompt = f"{preset['gemini_prompt']} Do not read symbols or formatting characters aloud.\n\nRead this aloud naturally:\n{spoken}"
+    spd = max(0.75, min(1.60, float(speed or 1.0)))
+    tempo = preset.get("atempo", 1.15) * spd
+    prompt = f"{preset['gemini_prompt']} Do not read symbols or formatting characters aloud.\n\nRead this aloud naturally and briskly:\n{spoken}"
 
     url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key={api_key}"
     payload = {
@@ -778,7 +1022,7 @@ async def _synth_gemini_tts(text: str, voice_name: str, style: str) -> bytes:
                 wf.setframerate(24000)
                 wf.writeframes(raw_audio)
         is_male_gemini = voice_name in ("Charon", "Orus", "Puck", "Fenrir")
-        return await asyncio.to_thread(_master_and_concat_mp3, [(wav_path, 0)], 1.0, is_male_gemini)
+        return await asyncio.to_thread(_master_and_concat_mp3, [(wav_path, 0)], 1.0, is_male_gemini, tempo, True)
     finally:
         if os.path.exists(wav_path):
             try:
@@ -787,23 +1031,26 @@ async def _synth_gemini_tts(text: str, voice_name: str, style: str) -> bytes:
                 pass
 
 
-async def _synth_vachana_tts(text: str, voice_name: str, style: str) -> bytes:
-    segments = segment_with_prosody(text, style=style, thai_only_phonetic=True)
+async def _synth_vachana_tts(text: str, voice_name: str, style: str, speed: float = 1.0) -> bytes:
+    segments = segment_with_prosody(text, style=style, thai_only_phonetic=True, speed=speed)
     if not segments:
         # Pure English / symbol snippet stripped by thai_only_phonetic -> fallback to Edge multilingual voice
         if re.search(r"[A-Za-z0-9]", text or ""):
             fb = MALE_FALLBACK_EDGE_VOICE if "_m_" in voice_name else FALLBACK_EDGE_VOICE
-            return await _synth_edge_tts(text, fb, style)
+            return await _synth_edge_tts(text, fb, style, speed=speed)
         return b""
 
+    preset = STYLE_PRESETS.get(style, STYLE_PRESETS["natural"])
+    spd = max(0.75, min(1.60, float(speed or 1.0)))
+    tempo = preset.get("atempo", 1.15) * spd
     is_male = "_m_" in voice_name
-    pitch_scale = 0.91 if voice_name == "th_m_1" else (0.95 if voice_name == "th_m_2" else 1.0)
+    pitch_scale = 0.94 if voice_name == "th_m_1" else (0.97 if voice_name == "th_m_2" else 1.0)
     wav_files: list[tuple[str, int]] = []
     try:
         for seg in segments:
             wav_path = await asyncio.to_thread(_vachana_synth_wav, voice_name, seg)
             wav_files.append((wav_path, seg.pause_ms))
-        return await asyncio.to_thread(_master_and_concat_mp3, wav_files, pitch_scale, is_male)
+        return await asyncio.to_thread(_master_and_concat_mp3, wav_files, pitch_scale, is_male, tempo, True)
     finally:
         for path, _ in wav_files:
             if os.path.exists(path):
@@ -847,8 +1094,8 @@ async def _synth_edge_resilient(seg: SpeechSegment, voice: str) -> bytes:
     return await _synth_edge_one(seg.text, fb, _fmt_pct(seg.rate_delta), _fmt_hz(seg.pitch_delta), _fmt_pct(seg.volume_delta))
 
 
-async def _synth_edge_tts(text: str, voice: str, style: str) -> bytes:
-    segments = segment_with_prosody(text, style=style, thai_only_phonetic=False)
+async def _synth_edge_tts(text: str, voice: str, style: str, speed: float = 1.0) -> bytes:
+    segments = segment_with_prosody(text, style=style, thai_only_phonetic=False, speed=speed)
     if not segments:
         return b""
 
@@ -870,7 +1117,7 @@ async def _synth_edge_tts(text: str, voice: str, style: str) -> bytes:
         if not tmp_files:
             return b""
         is_male_edge = any(k in voice for k in ("Niwat", "Andrew", "Brian"))
-        return await asyncio.to_thread(_master_and_concat_mp3, tmp_files, 1.0, is_male_edge)
+        return await asyncio.to_thread(_master_and_concat_mp3, tmp_files, 1.0, is_male_edge, 1.0, True)
     finally:
         for path, _ in tmp_files:
             if os.path.exists(path):
@@ -886,10 +1133,12 @@ async def synthesize_expressive_mp3(
     style: str = "natural",
     mode: str = "full",
     context_text: str = "",
+    speed: float = 1.0,
 ) -> bytes:
-    """Synthesize expressive, warm, human-paced MP3 audio using the selected tier."""
+    """Synthesize expressive, brisk, clear spoken MP3 audio using the selected tier."""
     chosen = (voice or "").strip() or get_default_voice()
     spoken_input = (text or "").strip()
+    spd = max(0.75, min(1.60, float(speed or 1.0)))
 
     norm_mode = "medium" if mode == "smart" else str(mode or "full").strip().lower()
     if norm_mode in _BRIEF_PROFILES:
@@ -900,14 +1149,14 @@ async def synthesize_expressive_mp3(
     if chosen.startswith("gemini:"):
         g_voice = chosen.split(":", 1)[1] or "Charon"
         try:
-            return await _synth_gemini_tts(spoken_input, g_voice, style)
+            return await _synth_gemini_tts(spoken_input, g_voice, style, speed=spd)
         except Exception:
             # Seamless fallback to local VachanaTTS if Gemini API fails
-            return await _synth_vachana_tts(spoken_input, "th_m_1", style)
+            return await _synth_vachana_tts(spoken_input, "th_m_1", style, speed=spd)
 
     if chosen.startswith("vachana:"):
         v_voice = chosen.split(":", 1)[1] or "th_m_1"
-        return await _synth_vachana_tts(spoken_input, v_voice, style)
+        return await _synth_vachana_tts(spoken_input, v_voice, style, speed=spd)
 
     # Edge Neural TTS (with automatic fallback for retired voices)
-    return await _synth_edge_tts(spoken_input, chosen, style)
+    return await _synth_edge_tts(spoken_input, chosen, style, speed=spd)

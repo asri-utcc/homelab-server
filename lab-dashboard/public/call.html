@@ -131,6 +131,7 @@ body:not(.in-call) .incall-only { visibility: hidden; }
   <div class="row"><div>สมองโหมดฟรี<small>Gemini flash-lite (ฟรีเทียร์)</small></div><select id="optLiteModel"></select></div>
   <div class="row"><div>ระบบฟังเสียง (โหมดฟรี)<small>อัตโนมัติจะสลับไป Whisper บน homelab ถ้า Web Speech มีปัญหา</small></div><select id="optLiteStt"><option value="auto">อัตโนมัติ (แนะนำ)</option><option value="webspeech">Web Speech (บนเครื่อง)</option><option value="whisper">Whisper Local (homelab)</option></select></div>
   <div class="row"><div>เสียงโหมดฟรี<small>Vachana = เสียงไทยในเครื่อง homelab · device = เสียงมือถือ</small></div><select id="optLiteVoice"></select></div>
+  <div class="row"><div>ความเร็วเสียงพูด (โหมดฟรี)<small>ค่าเริ่มต้นปรับจูนให้กระชับและชัดเจนแล้ว</small></div><select id="optLiteSpeed"><option value="0.9">0.9x ช้าลงนิดหน่อย</option><option value="1">1.0x กระชับ (แนะนำ)</option><option value="1.1">1.1x เร็วขึ้น</option><option value="1.2">1.2x เร็วมาก</option></select></div>
   <div class="row"><div>กันเสียงสะท้อน<small>ปิดไมค์ขณะ AI พูด (ใช้ลำโพงไม่ใส่หูฟัง แล้ว AI ขัดจังหวะตัวเอง)</small></div><input type="checkbox" id="optGate"></div>
   <div class="row"><div>คำบรรยาย<small>แสดงข้อความที่พูด</small></div><input type="checkbox" id="optCaptions" checked></div>
   <div class="row"><div>แชร์หน้าจอ<small>เฉพาะคอมพิวเตอร์ (Android ไม่รองรับในเบราว์เซอร์)</small></div><button class="ctl" id="btnScreen" style="width:44px;height:44px;font-size:18px">🖥️</button></div>
@@ -138,7 +139,7 @@ body:not(.in-call) .incall-only { visibility: hidden; }
 </div>
 <div class="toast" id="toast"></div>
 
-<script src="/call.js?v=20261218-wahid"></script>
+<script src="/call.js?v=20261219-tts"></script>
 <script src="/lab-ux.js?v=20261216-1" defer></script>
 </body>
 </html>

@@ -106,7 +106,13 @@ class SttHandler(BaseHTTPRequestHandler):
                     mode = "medium"
                 if mode not in ("short", "medium", "long", "full"):
                     mode = "full"
-                mp3 = asyncio.run(synthesize_expressive_mp3(text, voice=voice, style=style, mode=mode, context_text=context_text))
+                try:
+                    raw_speed = data.get("speed") if data.get("speed") is not None else data.get("rate")
+                    speed = float(raw_speed) if raw_speed is not None else 1.0
+                except (TypeError, ValueError):
+                    speed = 1.0
+                speed = max(0.75, min(1.60, speed))
+                mp3 = asyncio.run(synthesize_expressive_mp3(text, voice=voice, style=style, mode=mode, context_text=context_text, speed=speed))
                 if not mp3:
                     self._send_json(422, {"ok": False, "error": "Empty audio output"})
                     return

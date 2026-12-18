@@ -13,7 +13,9 @@ import android.media.AudioAttributes
 import android.media.Ringtone
 import android.media.RingtoneManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -257,23 +259,41 @@ class WahidCallService : Service() {
 
     // ── Connect Tunnel + Auth + AudioEngine (Target ~2-3s) ────────────────────
 
+    private fun failSession(errorMsg: String) {
+        stopRinging()
+        ringTimeoutJob?.cancel()
+        timerJob?.cancel()
+        engine?.stop()
+        engine = null
+        activeIncomingPayload = null
+        WahidTelecomService.disconnectActive(DisconnectCause.ERROR)
+        releaseWakeLock()
+        _state.value = _state.value.copy(
+            phase = CallPhase.ERROR,
+            errorText = errorMsg,
+            isAiSpeaking = false,
+            isUserSpeaking = false,
+            isThinking = false
+        )
+        runCatching {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.cancel(NotificationHelper.CALL_NOTIF_ID)
+        }
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
     private fun beginVoiceSession(mode: CallMode, preferBluetooth: Boolean, incomingSummary: String) {
         connectJob?.cancel()
         connectJob = scope.launch {
             if (ContextCompat.checkSelfPermission(this@WahidCallService, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                _state.value = _state.value.copy(
-                    phase = CallPhase.ERROR,
-                    errorText = "ยังไม่ได้อนุญาตสิทธิ์ไมโครโฟน กรุณากดอนุญาตในหน้าจอสายโทรแล้วโทรใหม่อีกครั้งขอรับ"
-                )
+                failSession("ยังไม่ได้อนุญาตสิทธิ์ไมโครโฟน กรุณากดอนุญาตในหน้าจอสายโทรแล้วโทรใหม่อีกครั้งขอรับ")
                 return@launch
             }
 
             val app = application as HomelabApp
             if (!app.vault.setupCompleted) {
-                _state.value = _state.value.copy(
-                    phase = CallPhase.ERROR,
-                    errorText = "กรุณาตั้งค่าแอป Homelab ให้เสร็จก่อนเริ่มโทรขอรับ"
-                )
+                failSession("กรุณาตั้งค่าแอป Homelab ให้เสร็จก่อนเริ่มโทรขอรับ")
                 return@launch
             }
 
@@ -286,10 +306,7 @@ class WahidCallService : Service() {
                     val st = app.tailscale.state.value
                     if (st.status == TunnelStatus.CONNECTED && st.localProxyUrl.isNotBlank()) break
                     if (st.status == TunnelStatus.ERROR || st.status == TunnelStatus.NEEDS_LOGIN) {
-                        _state.value = _state.value.copy(
-                            phase = CallPhase.ERROR,
-                            errorText = "เชื่อมต่อ Tailscale ไม่สำเร็จ: ${st.detail}"
-                        )
+                        failSession("เชื่อมต่อ Tailscale ไม่สำเร็จ: ${st.detail}")
                         return@launch
                     }
                     delay(150L)
@@ -298,20 +315,14 @@ class WahidCallService : Service() {
 
             val baseUrl = app.tailscale.state.value.localProxyUrl.trimEnd('/')
             if (baseUrl.isBlank()) {
-                _state.value = _state.value.copy(
-                    phase = CallPhase.ERROR,
-                    errorText = "ท่อเชื่อมต่อ Homelab ยังไม่พร้อม (หมดเวลา) กรุณาลองใหม่อีกครั้งขอรับ"
-                )
+                failSession("ท่อเชื่อมต่อ Homelab ยังไม่พร้อม (หมดเวลา) กรุณาลองใหม่อีกครั้งขอรับ")
                 return@launch
             }
 
             // Ensure dashboard session cookie is ready
             val authRes = AutoAuthClient.ensureSession(baseUrl, app.vault.dashboardPassword)
             if (!authRes.authenticated) {
-                _state.value = _state.value.copy(
-                    phase = CallPhase.ERROR,
-                    errorText = "ล็อกอิน Homelab ไม่สำเร็จ: ${authRes.message}"
-                )
+                failSession("ล็อกอิน Homelab ไม่สำเร็จ: ${authRes.message}")
                 return@launch
             }
 
@@ -435,13 +446,12 @@ class WahidCallService : Service() {
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
 
-        // Reset to IDLE shortly after UI closes
-        scope.launch {
-            delay(1500L)
+        // Reset to IDLE on main looper so onDestroy()'s scope.cancel() never leaves CallPhase stuck at ENDED
+        Handler(Looper.getMainLooper()).postDelayed({
             if (_state.value.phase == CallPhase.ENDED) {
                 _state.value = WahidCallUiState(phase = CallPhase.IDLE)
             }
-        }
+        }, 1500L)
     }
 
     // ── Ringtone & Vibration for Incoming Calls ───────────────────────────────

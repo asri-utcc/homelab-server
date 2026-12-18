@@ -47,8 +47,8 @@ const TRIGGER_CATEGORY_MAP = {
     morning: 'morningBriefing',
     morningbriefing: 'morningBriefing',
 };
-const SWITCH_LITE_RE = /(คุยแบบฟรี|กลับไปแบบฟรี|กลับไปฟรี|คุยแบบประหยัด|โหมดฟรี|โหมดประหยัด|สลับเป็น\s*(?:ฟรี|ประหยัด|lite)|เปลี่ยนเป็น\s*(?:ฟรี|ประหยัด|lite)|(?<!เ)ปิดโหมด\s*(?:ไลฟ์|live)|เลิกโหมด\s*(?:ไลฟ์|live)|โหมด\s*lite|switch\s+(?:to\s+)?(?:lite|free)(?:\s+mode)?)/i;
-const SWITCH_LIVE_RE = /(คุยแบบจ่ายตังค์|คุยแบบจ่ายตัง|คุยแบบแพง|โหมดจ่ายตังค์|โหมดจ่ายตัง|โหมดแพง|สลับเป็น\s*(?:ไลฟ์|live)|เปลี่ยนเป็น\s*(?:ไลฟ์|live)|เปิดโหมด\s*(?:ไลฟ์|live)|เข้าโหมด\s*(?:ไลฟ์|live)|โหมดเสียตังค์|โหมดเสียตัง|(?:คุย|ใช้)(?:แบบ|โหมด)\s*(?:ไลฟ์|live)|switch\s+(?:to\s+)?live(?:\s+mode)?)/i;
+const SWITCH_LITE_RE = /(คุยแบบฟรี|กลับไปแบบฟรี|กลับไปฟรี|คุยแบบประหยัด|โหมดฟรี|โหมดประหยัด|(?:สลับ|เปลี่ยน)(?:เป็น|ไป)?\s*(?:โหมด\s*)?(?:ฟรี|ประหยัด|lite|ไลท์)|(?<!เ)ปิดโหมด\s*(?:ไลฟ์|live)|เลิกโหมด\s*(?:ไลฟ์|live)|โหมด\s*(?:lite|ไลท์)|switch\s+(?:to\s+)?(?:lite|free)(?:\s+mode)?)/i;
+const SWITCH_LIVE_RE = /(คุยแบบจ่ายตังค์|คุยแบบจ่ายตัง|คุยแบบแพง|โหมดจ่ายตังค์|โหมดจ่ายตัง|โหมดแพง|(?:สลับ|เปลี่ยน)(?:เป็น|ไป)?\s*(?:โหมด\s*)?(?:ไลฟ์|live)|เปิดโหมด\s*(?:ไลฟ์|live)|เข้าโหมด\s*(?:ไลฟ์|live)|โหมดเสียตังค์|โหมดเสียตัง|(?:คุย|ใช้)(?:แบบ|โหมด)\s*(?:ไลฟ์|live)|(?<!ปิด)(?<!เลิก)โหมด\s*(?:ไลฟ์|live)|switch\s+(?:to\s+)?live(?:\s+mode)?)/i;
 const HHMM_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
 const KEY_FILES = [
     ['/home/dev/projects/.tts.env', /^(?:GEMINI_TTS_API_KEY|GEMINI_API_KEY)=["']?([^"'\s#]+)/m],
@@ -895,13 +895,15 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, autoMo
                 return true;
             }
             if (req.method === 'POST' && p === '/api/voice/call-policy') {
-                const body = await readJsonBody(req, 16 * 1024);
-                const policy = await updateCallPolicy(body || {});
+                const rawBody = await readJsonBody(req, 16 * 1024);
+                const body = rawBody && typeof rawBody === 'object' ? rawBody : {};
+                const policy = await updateCallPolicy(body);
                 sendJson(res, 200, { ok: true, policy, isQuietHoursNow: isQuietHours(policy) });
                 return true;
             }
             if (req.method === 'POST' && p === '/api/voice/call-user') {
-                const body = await readJsonBody(req, 16 * 1024);
+                const rawBody = await readJsonBody(req, 16 * 1024);
+                const body = rawBody && typeof rawBody === 'object' ? rawBody : {};
                 const out = await triggerOutboundCall({
                     title: body.title,
                     reason: body.reason,

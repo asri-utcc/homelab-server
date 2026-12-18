@@ -23,6 +23,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -43,6 +44,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.sqrt
 
 /**
@@ -68,6 +70,8 @@ class WahidAudioEngine(
 
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private var focusRequest: AudioFocusRequest? = null
+    // Independent scope for posting /api/voice/usage on hangup so WahidCallService.onDestroy() never cancels it
+    private val usagePostScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
@@ -100,7 +104,8 @@ class WahidAudioEngine(
     private var liveModelUsed: String = "gemini-4-live"
     private var liveStartedAtMs: Long = 0L
 
-    // Live token usage accumulators
+    // Live token usage accumulators (latched per turn and summed on turnComplete, matching public/call.js)
+    private val pendingTurnUsage = AtomicReference<JSONObject?>(null)
     private var liveTextIn = 0L
     private var liveAudioIn = 0L
     private var liveVideoIn = 0L
@@ -192,10 +197,14 @@ class WahidAudioEngine(
         active = false
         switching = false
         val wasLive = (currentMode == CallMode.LIVE)
-        scope.launch(Dispatchers.IO) {
-            stopCurrentModeResources(logLiveUsage = wasLive)
-        }
+        val pendingUsagePayload = releaseModeResourcesSync(logLiveUsage = wasLive)
         releaseCommunicationAudio()
+        if (pendingUsagePayload != null && baseUrl.isNotBlank()) {
+            val targetUrl = "$baseUrl/api/voice/usage"
+            usagePostScope.launch {
+                runCatching { postJson(targetUrl, pendingUsagePayload) }
+            }
+        }
     }
 
     // ── Audio Routing & Focus (Bluetooth HFP Watch 6 / Headset / Speaker / Earpiece) ──
@@ -344,19 +353,28 @@ class WahidAudioEngine(
         callbacks.onSpeakingState(aiSpeaking = false, userSpeaking = false, thinking = false)
     }
 
-    private suspend fun stopCurrentModeResources(logLiveUsage: Boolean) {
+    private fun releaseModeResourcesSync(logLiveUsage: Boolean): JSONObject? {
         modeJob?.cancel()
         modeJob = null
 
+        // Flush any latched in-flight turn usage before building snapshot
+        pendingTurnUsage.getAndSet(null)?.let { accumulateLiveUsage(it) }
+
         val liveDurSec = if (liveStartedAtMs > 0L) (System.currentTimeMillis() - liveStartedAtMs) / 1000.0 else 0.0
         val shouldLog = logLiveUsage && liveDurSec > 2.0 && (liveAudioIn > 0L || liveTextIn > 0L || liveAudioOut > 0L)
-        val usageSnap = if (shouldLog) {
-            JSONObject().apply {
+        val usagePayload = if (shouldLog) {
+            val usageSnap = JSONObject().apply {
                 put("textIn", liveTextIn)
                 put("audioIn", liveAudioIn)
                 put("videoIn", liveVideoIn)
                 put("textOut", liveTextOut)
                 put("audioOut", liveAudioOut)
+            }
+            JSONObject().apply {
+                put("model", liveModelUsed)
+                put("seconds", liveDurSec)
+                put("video", false)
+                put("usage", usageSnap)
             }
         } else null
         liveStartedAtMs = 0L
@@ -384,16 +402,14 @@ class WahidAudioEngine(
         liteAudioRecord = null
 
         stopPlaybackOnly()
+        return usagePayload
+    }
 
-        if (usageSnap != null && baseUrl.isNotBlank()) {
+    private suspend fun stopCurrentModeResources(logLiveUsage: Boolean) {
+        val usagePayload = releaseModeResourcesSync(logLiveUsage = logLiveUsage)
+        if (usagePayload != null && baseUrl.isNotBlank()) {
             runCatching {
-                val payload = JSONObject().apply {
-                    put("model", liveModelUsed)
-                    put("seconds", liveDurSec)
-                    put("video", false)
-                    put("usage", usageSnap)
-                }
-                postJson("$baseUrl/api/voice/usage", payload)
+                postJson("$baseUrl/api/voice/usage", usagePayload)
             }
         }
     }
@@ -537,20 +553,20 @@ class WahidAudioEngine(
                 }
 
                 callbacks.onTranscriptAdded("user", userText)
-                appendHistory("user", userText)
 
                 // Fast local voice command check for instant hot-switch to Live
                 val localSwitch = detectSwitchIntent(userText)
                 if (localSwitch == CallMode.LIVE) {
+                    appendHistory("user", userText)
                     val ack = "รับทราบขอรับ นายท่าน บ่าวกำลังสลับเป็นโหมด Gemini Live ให้ทันทีครับ"
                     callbacks.onTranscriptAdded("model", ack)
                     appendHistory("model", ack)
-                    speakLiteTts(ack, cacheKey = "wahid_switch_live_v1")
+                    speakLiteWithMicPause(recorder, pcmBuf, ack, cacheKey = "wahid_switch_live_v1")
                     hotSwitchMode(CallMode.LIVE, reason = "นายท่านสั่งสลับเป็นโหมด Live กลางสาย: $userText")
                     return
                 }
 
-                // 4. Ask Wahid Brain (/api/voice/brain)
+                // 4. Ask Wahid Brain (/api/voice/brain) — history only holds previous turns (no duplicate user turn)
                 callbacks.onStatusChanged("🧠 วาฮิดกำลังคิดและตรวจสอบระบบ...")
                 val brainJson = callLiteBrain(userText)
                 callbacks.onSpeakingState(aiSpeaking = false, userSpeaking = false, thinking = false)
@@ -560,6 +576,8 @@ class WahidAudioEngine(
                     callbacks.onStatusChanged("⚠️ สมองโหมดฟรีตอบช้า ลองพูดอีกครั้งขอรับ")
                     continue
                 }
+
+                appendHistory("user", userText)
 
                 val reply = brainJson.optString("reply").trim()
                 val switchModeStr = brainJson.optString("switchMode").trim()
@@ -572,7 +590,7 @@ class WahidAudioEngine(
                 if (reply.isNotBlank()) {
                     callbacks.onTranscriptAdded("model", reply)
                     appendHistory("model", reply)
-                    speakLiteTts(reply, cacheKey = null)
+                    speakLiteWithMicPause(recorder, pcmBuf, reply, cacheKey = null)
                 }
 
                 if (switchModeStr.equals("live", ignoreCase = true)) {
@@ -602,7 +620,28 @@ class WahidAudioEngine(
         }
     }
 
-    private suspend fun transcribeWav(wavBytes: ByteArray): String {
+    private suspend fun speakLiteWithMicPause(
+        recorder: AudioRecord,
+        drainBuf: ShortArray,
+        text: String,
+        cacheKey: String?
+    ) {
+        runCatching { recorder.stop() }
+        try {
+            speakLiteTts(text, cacheKey)
+        } finally {
+            if (active && currentMode == CallMode.LITE) {
+                delay(140L) // Let trailing speaker/room echo decay before reopening VAD
+                runCatching {
+                    recorder.startRecording()
+                    // Drain ~200ms of residual hardware buffer so TTS tail isn't picked up as speech
+                    repeat(2) { recorder.read(drainBuf, 0, drainBuf.size) }
+                }
+            }
+        }
+    }
+
+    private suspend fun transcribeWav(wavBytes: ByteArray, retriedAuth: Boolean = false): String {
         return runCatching {
             val url = "$baseUrl/api/stt/transcribe?lang=th"
             val cookie = CookieManager.getInstance().getCookie(baseUrl).orEmpty()
@@ -612,6 +651,13 @@ class WahidAudioEngine(
                 .post(wavBytes.toRequestBody("audio/wav".toMediaType()))
                 .build()
             httpClient.newCall(req).execute().use { resp ->
+                if (!retriedAuth && (resp.code == 401 || resp.code == 403 || resp.code in 300..399)) {
+                    val app = context.applicationContext as? HomelabApp
+                    val pw = app?.vault?.dashboardPassword.orEmpty()
+                    if (pw.isNotBlank() && AutoAuthClient.ensureSession(baseUrl, pw).authenticated) {
+                        return@runCatching transcribeWav(wavBytes, retriedAuth = true)
+                    }
+                }
                 if (!resp.isSuccessful) return@use ""
                 val json = JSONObject(resp.body?.string().orEmpty())
                 json.optString("text", "").trim()
@@ -665,7 +711,7 @@ class WahidAudioEngine(
         }
     }
 
-    private fun fetchTtsToFile(text: String, dest: File): File? {
+    private suspend fun fetchTtsToFile(text: String, dest: File, retriedAuth: Boolean = false): File? {
         return runCatching {
             val url = "$baseUrl/api/tts"
             val cookie = CookieManager.getInstance().getCookie(baseUrl).orEmpty()
@@ -680,6 +726,13 @@ class WahidAudioEngine(
                 .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
                 .build()
             httpClient.newCall(req).execute().use { resp ->
+                if (!retriedAuth && (resp.code == 401 || resp.code == 403 || resp.code in 300..399)) {
+                    val app = context.applicationContext as? HomelabApp
+                    val pw = app?.vault?.dashboardPassword.orEmpty()
+                    if (pw.isNotBlank() && AutoAuthClient.ensureSession(baseUrl, pw).authenticated) {
+                        return@runCatching fetchTtsToFile(text, dest, retriedAuth = true)
+                    }
+                }
                 if (!resp.isSuccessful) return@use null
                 val bytes = resp.body?.bytes() ?: return@use null
                 if (bytes.size < 100) return@use null
@@ -730,6 +783,7 @@ class WahidAudioEngine(
     private suspend fun runLiveSession(incomingSummary: String, isHotSwitch: Boolean) {
         callbacks.onStatusChanged("⚡ กำลังขอสิทธิ์และเชื่อมต่อ Gemini Live...")
         liveSetupReady.set(false)
+        pendingTurnUsage.set(null)
         liveTextIn = 0L; liveAudioIn = 0L; liveVideoIn = 0L; liveTextOut = 0L; liveAudioOut = 0L
 
         val handoffText = buildHandoffContext()
@@ -825,6 +879,10 @@ class WahidAudioEngine(
             delay(60L)
         }
         if (!liveSetupReady.get() || wsClosed.get()) {
+            runCatching { ws.close(1000, "setup_failed") }
+            if (liveWebSocket === ws) liveWebSocket = null
+            runCatching { track.stop(); track.release() }
+            if (liveAudioTrack === track) liveAudioTrack = null
             callbacks.onTranscriptAdded("sys", "สาย Gemini Live เชื่อมไม่ติด กำลังสลับกลับเป็นโหมดฟรี")
             if (active && currentMode == CallMode.LIVE) {
                 hotSwitchMode(CallMode.LITE, reason = "live_connect_failed")
@@ -853,6 +911,10 @@ class WahidAudioEngine(
         }.getOrNull()
 
         if (recorder == null || recorder.state != AudioRecord.STATE_INITIALIZED) {
+            runCatching { ws.close(1000, "mic_init_failed") }
+            if (liveWebSocket === ws) liveWebSocket = null
+            runCatching { track.stop(); track.release() }
+            if (liveAudioTrack === track) liveAudioTrack = null
             callbacks.onError("เปิดไมโครโฟนสำหรับโหมด Live ไม่ได้ขอรับ")
             return
         }
@@ -891,12 +953,10 @@ class WahidAudioEngine(
                 val chunkMsg = JSONObject().put(
                     "realtimeInput",
                     JSONObject().put(
-                        "mediaChunks",
-                        JSONArray().put(
-                            JSONObject()
-                                .put("mimeType", "audio/pcm;rate=16000")
-                                .put("data", b64)
-                        )
+                        "audio",
+                        JSONObject()
+                            .put("data", b64)
+                            .put("mimeType", "audio/pcm;rate=16000")
                     )
                 )
                 ws.send(chunkMsg.toString())
@@ -911,6 +971,13 @@ class WahidAudioEngine(
                 recorder.release()
             }
             if (liveAudioRecord === recorder) liveAudioRecord = null
+            runCatching { ws.close(1000, "live_session_end") }
+            if (liveWebSocket === ws) liveWebSocket = null
+            runCatching {
+                track.stop()
+                track.release()
+            }
+            if (liveAudioTrack === track) liveAudioTrack = null
         }
 
         if (active && currentMode == CallMode.LIVE && wsClosed.get() && !switching) {
@@ -955,9 +1022,9 @@ class WahidAudioEngine(
             return
         }
 
-        // Usage tracking
+        // Latch latest usageMetadata for this turn; accumulate once on turnComplete (matching public/call.js)
         msg.optJSONObject("usageMetadata")?.let { u ->
-            accumulateLiveUsage(u)
+            pendingTurnUsage.set(u)
         }
 
         // Tool calls from Gemini Live
@@ -1054,6 +1121,9 @@ class WahidAudioEngine(
                     callbacks.onTranscriptAdded("model", aiFull)
                     appendHistory("model", aiFull)
                 }
+                pendingTurnUsage.getAndSet(null)?.let { u ->
+                    accumulateLiveUsage(u)
+                }
             }
         }
     }
@@ -1138,19 +1208,20 @@ class WahidAudioEngine(
     companion object {
         private const val TAG = "WahidAudioEngine"
 
-        private val SWITCH_TO_LIVE_REGEX = Regex(
-            "(คุยแบบจ่ายตัง|คุยแบบแพง|โหมดจ่ายตัง|โหมดแพง|สลับเป็น\\s*(ไลฟ์|live)|เปลี่ยนเป็น\\s*(ไลฟ์|live)|เปิดโหมด\\s*(ไลฟ์|live)|โหมดเสียตัง|ใช้\\s*gemini\\s*live)",
+        private val SWITCH_TO_LITE_REGEX = Regex(
+            "(คุยแบบฟรี|กลับไปแบบฟรี|กลับไปฟรี|คุยแบบประหยัด|โหมดฟรี|โหมดประหยัด|(?:สลับ|เปลี่ยน)(?:เป็น|ไป)?\\s*(?:โหมด\\s*)?(?:ฟรี|ประหยัด|lite|ไลท์)|(?<!เ)ปิดโหมด\\s*(?:ไลฟ์|live)|เลิกโหมด\\s*(?:ไลฟ์|live)|โหมด\\s*(?:lite|ไลท์)|switch\\s+(?:to\\s+)?(?:lite|free)(?:\\s+mode)?)",
             RegexOption.IGNORE_CASE
         )
-        private val SWITCH_TO_LITE_REGEX = Regex(
-            "(คุยแบบฟรี|กลับไปแบบฟรี|คุยแบบประหยัด|โหมดฟรี|โหมดประหยัด|สลับเป็น\\s*(ฟรี|ประหยัด|lite|ไลท์)|เปลี่ยนเป็น\\s*(ฟรี|ประหยัด|lite|ไลท์)|(?<!เ)ปิดโหมด\\s*(ไลฟ์|live))",
+        private val SWITCH_TO_LIVE_REGEX = Regex(
+            "(คุยแบบจ่ายตัง|คุยแบบแพง|โหมดจ่ายตัง|โหมดแพง|(?:สลับ|เปลี่ยน)(?:เป็น|ไป)?\\s*(?:โหมด\\s*)?(?:ไลฟ์|live)|เปิดโหมด\\s*(?:ไลฟ์|live)|เข้าโหมด\\s*(?:ไลฟ์|live)|โหมดเสียตัง|(?:คุย|ใช้)(?:แบบ|โหมด)\\s*(?:ไลฟ์|live)|(?<!ปิด)(?<!เลิก)โหมด\\s*(?:ไลฟ์|live)|ใช้\\s*gemini\\s*live|switch\\s+(?:to\\s+)?live(?:\\s+mode)?)",
             RegexOption.IGNORE_CASE
         )
 
         fun detectSwitchIntent(text: String): CallMode? {
             if (text.isBlank()) return null
-            if (SWITCH_TO_LIVE_REGEX.containsMatchIn(text)) return CallMode.LIVE
+            // Check LITE first so 'ปิดโหมด live' / 'เลิกโหมดไลฟ์' never misfires as LIVE
             if (SWITCH_TO_LITE_REGEX.containsMatchIn(text)) return CallMode.LITE
+            if (SWITCH_TO_LIVE_REGEX.containsMatchIn(text)) return CallMode.LIVE
             return null
         }
 

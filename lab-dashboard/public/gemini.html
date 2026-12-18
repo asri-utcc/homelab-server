@@ -8881,8 +8881,20 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
       }
       return null;
     }
-    function resolveLocalFileUrl(rawUrl, download = false) {
+    function normalizeHomelabUrl(rawUrl) {
       const clean = String(rawUrl || '').replace(/&amp;/g, '&').trim();
+      if (!clean) return clean;
+      try {
+        const u = new URL(clean, window.location.origin);
+        const curHost = (window.location.hostname || '').toLowerCase();
+        if ((curHost === '127.0.0.1' || curHost === 'localhost') && /\.ts\.net$/i.test(u.hostname)) {
+          return u.pathname + u.search + u.hash;
+        }
+      } catch (_) {}
+      return clean;
+    }
+    function resolveLocalFileUrl(rawUrl, download = false) {
+      const clean = normalizeHomelabUrl(rawUrl);
       let localPath = null;
       if (/^file:\/\/(\/home\/dev\/(?:projects|\.gemini)\/|\/tmp\/)/i.test(clean)) {
         localPath = clean.replace(/^file:\/\//i, '');
@@ -8890,13 +8902,20 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
         localPath = clean;
       }
       if (localPath) {
+        const dlPrefix = '/home/dev/projects/lab-dashboard/public/downloads/';
+        if (localPath.startsWith(dlPrefix)) {
+          const relFile = localPath.slice(dlPrefix.length);
+          if (relFile && !relFile.includes('/') && !relFile.includes('..')) {
+            return '/downloads/' + encodeURIComponent(relFile);
+          }
+        }
         return '/api/gemini/local-file?path=' + encodeURIComponent(localPath) + (download ? '&download=1' : '');
       }
       if (/^(?:https?:\/\/[^/\s]+)?\/api\/gemini\/local-file\?/i.test(clean)) {
         if (!download) return clean.replace(/([?&])download=1(&|$)/i, (_, p1, p2) => (p2 ? p1 : '')).replace(/[?&]$/, '');
         return /([?&])download=1(?:&|$)/i.test(clean) ? clean : clean + (clean.includes('?') ? '&download=1' : '?download=1');
       }
-      if (/^(https?:\/\/|\/api\/|\/files\/)/i.test(clean)) {
+      if (/^(https?:\/\/|\/api\/|\/files\/|\/downloads\/)/i.test(clean)) {
         return clean;
       }
       return null;
@@ -8953,7 +8972,7 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
           `<span class="md-video-title" title="${safeCaptionHtml}">🎬 ${safeCaptionHtml}</span>` +
           `<span class="md-video-actions">` +
             `<a class="md-link" href="${safeSrc}" target="_blank" rel="noopener noreferrer">เปิดเต็มจอ ↗</a>` +
-            `<a class="md-dl-chip" href="${safeDl}" download>⬇️ ดาวน์โหลด</a>` +
+            `<a class="md-dl-chip" href="${safeDl}" download onclick="return window.homelabDownloadFile(this.href, '${escAttr(getLocalFilename(dlSrc || src) || 'video.mp4')}', this)">⬇️ ดาวน์โหลด</a>` +
           `</span>` +
         `</div>` +
       `</div>`;
@@ -8981,11 +9000,12 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
             const key = getVideoDedupeKey(src);
             if (!renderedVideos.has(key)) renderedVideos.set(key, { src, dlSrc, safeCaptionHtml: label });
             return `<a class="md-link" href="${escAttr(src)}" target="_blank" rel="noopener noreferrer">🎬 ${label}</a> ` +
-                   `<a class="md-dl-chip" href="${escAttr(dlSrc)}" download title="ดาวน์โหลดไฟล์ต้นฉบับ">⬇️ ดาวน์โหลด</a>`;
+                   `<a class="md-dl-chip" href="${escAttr(dlSrc)}" download onclick="return window.homelabDownloadFile(this.href, '${escAttr(getLocalFilename(cleanUrl) || ('video.' + ext))}', this)" title="ดาวน์โหลดไฟล์ต้นฉบับ">⬇️ ดาวน์โหลด</a>`;
           }
         }
-        if (/^(html|pdf|docx?|pptx?|xlsx?|ris|bib|rtf|epub|od[tsp]|srt|vtt|txt|md|json|csv|wav|mp3|m4a|ogg|zip|glb|gltf|stl|obj|fbx|blend|ply)$/i.test(ext)) {
-          const isExplicitDl = /([?&])download=1(?:&|$)/i.test(cleanUrl);
+        if (/^(apk|html|pdf|docx?|pptx?|xlsx?|ris|bib|rtf|epub|od[tsp]|srt|vtt|txt|md|json|csv|wav|mp3|m4a|ogg|zip|glb|gltf|stl|obj|fbx|blend|ply)$/i.test(ext)) {
+          const isApk = ext === 'apk';
+          const isExplicitDl = isApk || /([?&])download=1(?:&|$)/i.test(cleanUrl);
           const fileSrc = resolveLocalFileUrl(cleanUrl, false);
           const dlSrc = resolveLocalFileUrl(cleanUrl, true) || fileSrc;
           if (fileSrc) {
@@ -8995,18 +9015,55 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
             const mainLink = isExplicitDl
               ? `<a class="md-link" href="${safeDl}" download="${safeFname}" onclick="return window.homelabDownloadFile(this.href, '${safeFname}', this)">${label}</a>`
               : `<a class="md-link" href="${escAttr(fileSrc)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+            const dlLabel = isApk ? '📲 ดาวน์โหลด & ติดตั้ง APK' : '⬇️ ดาวน์โหลด';
             return `${mainLink}` +
               `<span class="md-file-actions">` +
-                `<button type="button" class="md-dl-chip" onclick="window.homelabDownloadFile('${safeDl}', '${safeFname}', this)" title="ดาวน์โหลดไฟล์ลงเครื่อง">⬇️ ดาวน์โหลด</button>` +
-                `<button type="button" class="md-share-chip" onclick="window.homelabShareFile('${safeDl}', '${safeFname}', this)" title="แชร์หรือส่งต่อไฟล์ไปยังแอปอื่น">📤 แชร์</button>` +
+                `<button type="button" class="md-dl-chip" onclick="window.homelabDownloadFile('${safeDl}', '${safeFname}', this)" title="ดาวน์โหลดไฟล์ลงเครื่อง">${dlLabel}</button>` +
+                (isApk ? '' : `<button type="button" class="md-share-chip" onclick="window.homelabShareFile('${safeDl}', '${safeFname}', this)" title="แชร์หรือส่งต่อไฟล์ไปยังแอปอื่น">📤 แชร์</button>`) +
               `</span>`;
           }
         }
         if (/^(https?:\/\/|\/)/i.test(cleanUrl)) {
-          return `<a class="md-link" href="${escAttr(cleanUrl)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+          const normUrl = normalizeHomelabUrl(cleanUrl);
+          return `<a class="md-link" href="${escAttr(normUrl)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
         }
         return `<span class="md-link" title="${escAttr(cleanUrl)}">${label}</span>`;
       });
+      // Auto-linkify bare https:// URLs outside existing HTML tags and <a> blocks
+      s = (function linkifyBareUrls(html) {
+        const parts = html.split(/(<[^>]+>)/g);
+        let aDepth = 0;
+        for (let idx = 0; idx < parts.length; idx++) {
+          const part = parts[idx];
+          if (!part) continue;
+          if (part.startsWith('<')) {
+            if (/^<a\b/i.test(part)) aDepth++;
+            else if (/^<\/a\b/i.test(part)) aDepth = Math.max(0, aDepth - 1);
+            continue;
+          }
+          if (aDepth > 0 || !/https?:\/\//i.test(part)) continue;
+          parts[idx] = part.replace(/https?:\/\/[^\s<>()]+/gi, (rawMatch) => {
+            let urlPart = rawMatch;
+            let trailing = '';
+            while (/[.,;:!?'"\]]$/.test(urlPart)) {
+              trailing = urlPart.slice(-1) + trailing;
+              urlPart = urlPart.slice(0, -1);
+            }
+            const cleanUrl = urlPart.replace(/&amp;/g, '&');
+            const normUrl = normalizeHomelabUrl(cleanUrl);
+            const ext = getUrlExtension(cleanUrl);
+            if (ext === 'apk') {
+              const fname = getLocalFilename(cleanUrl) || 'Homelab.apk';
+              const safeFname = escAttr(fname);
+              const safeDl = escAttr(normUrl);
+              return `<a class="md-link" href="${safeDl}" download="${safeFname}" onclick="return window.homelabDownloadFile(this.href, '${safeFname}', this)">${escapeHtml(fname)}</a>` +
+                `<span class="md-file-actions"><button type="button" class="md-dl-chip" onclick="window.homelabDownloadFile('${safeDl}', '${safeFname}', this)">📲 ดาวน์โหลด & ติดตั้ง APK</button></span>` + trailing;
+            }
+            return `<a class="md-link" href="${escAttr(normUrl)}" target="_blank" rel="noopener noreferrer">${urlPart}</a>` + trailing;
+          });
+        }
+        return parts.join('');
+      })(s);
       // Bold (**text** or __text__)
       s = s.replace(/\*\*([\s\S]+?)\*\*/g, '<strong>$1</strong>');
       s = s.replace(/__([\s\S]+?)__/g, '<strong>$1</strong>');
@@ -14583,6 +14640,20 @@ if (/HomelabAndroid/i.test(navigator.userAgent || '')) document.documentElement.
 </script>
 <script>
 (function () {
+  function resolveDownloadUrl(rawUrl) {
+    const clean = String(rawUrl || '').trim();
+    if (!clean) return clean;
+    try {
+      const u = new URL(clean, window.location.origin);
+      const curHost = (window.location.hostname || '').toLowerCase();
+      if ((curHost === '127.0.0.1' || curHost === 'localhost') && /\.ts\.net$/i.test(u.hostname)) {
+        return window.location.origin + u.pathname + u.search + u.hash;
+      }
+      return u.href;
+    } catch (_) {
+      return clean;
+    }
+  }
   async function fetchFileBlob(url) {
     const res = await fetch(url, { credentials: 'same-origin' });
     if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -14590,12 +14661,44 @@ if (/HomelabAndroid/i.test(navigator.userAgent || '')) document.documentElement.
   }
   window.homelabDownloadFile = async function (url, filename, btn) {
     const orig = btn ? btn.textContent : '';
+    const finalUrl = resolveDownloadUrl(url);
+    const inAndroidApp = Boolean(window.HomelabAndroid) || /HomelabAndroid/i.test(navigator.userAgent || '');
+
+    // 1. Homelab Android v1.2.1+ Native Downloader (streams via embedded Tailscale + progress bar + auto APK installer)
+    if (window.HomelabAndroid && typeof window.HomelabAndroid.downloadFile === 'function') {
+      try {
+        if (btn && btn.tagName === 'BUTTON') {
+          btn.disabled = true;
+          btn.textContent = '⏳ กำลังโหลดในแอป...';
+        }
+        window.HomelabAndroid.downloadFile(finalUrl, filename || '');
+        if (btn && btn.tagName === 'BUTTON') {
+          setTimeout(() => { btn.textContent = orig; btn.disabled = false; }, 2200);
+        }
+        return false;
+      } catch (e) {
+        console.warn('[HomelabAndroid.downloadFile] fallback:', e);
+      }
+    }
+
+    // 2. Older Homelab Android app OR large binary/APK download: never use blob: URL (breaks WebView OkHttp & wastes RAM)
+    const isDirectStream = inAndroidApp || /\.apk(?:$|[?#])/i.test(finalUrl) || /\/downloads\//i.test(finalUrl);
+    if (isDirectStream) {
+      if (btn && btn.tagName === 'BUTTON') {
+        btn.disabled = true;
+        btn.textContent = '⬇️ กำลังเริ่มดาวน์โหลด...';
+        setTimeout(() => { btn.textContent = orig; btn.disabled = false; }, 2500);
+      }
+      window.location.href = finalUrl;
+      return false;
+    }
+
     try {
       if (btn && btn.tagName === 'BUTTON') {
         btn.disabled = true;
         btn.textContent = '⏳ กำลังโหลด...';
       }
-      const blob = await fetchFileBlob(url);
+      const blob = await fetchFileBlob(finalUrl);
       const blobUrl = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = blobUrl;
@@ -14616,7 +14719,7 @@ if (/HomelabAndroid/i.test(navigator.userAgent || '')) document.documentElement.
         btn.textContent = orig;
         btn.disabled = false;
       }
-      window.location.href = url;
+      window.location.href = finalUrl;
     }
     return false;
   };

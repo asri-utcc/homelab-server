@@ -2342,6 +2342,50 @@ const server = http.createServer(async (req, res) => {
             const samples = Array.isArray(body) ? body : (body && Array.isArray(body.samples) ? body.samples : []);
             return sendJson(res, 200, personalDb.ingestHealthBatch(samples));
         }
+        if (req.method === 'GET' && p === '/api/mobile/app-update') {
+            const dlDir = path.join(PUBLIC_DIR, 'downloads');
+            const items = [];
+            try {
+                const entries = await fsp.readdir(dlDir);
+                for (const name of entries) {
+                    const m = name.match(/^Homelab-v(\d+)\.(\d+)\.(\d+)\.apk$/i);
+                    if (!m) continue;
+                    const full = path.join(dlDir, name);
+                    const st = await fsp.stat(full).catch(() => null);
+                    if (!st || !st.isFile() || st.size < 1024 * 1024) continue;
+                    const major = Number(m[1]);
+                    const minor = Number(m[2]);
+                    const patch = Number(m[3]);
+                    items.push({
+                        version: `${major}.${minor}.${patch}`,
+                        major,
+                        minor,
+                        patch,
+                        fileName: name,
+                        downloadPath: `/downloads/${encodeURIComponent(name)}`,
+                        sizeBytes: st.size,
+                        updatedAt: st.mtime.toISOString(),
+                    });
+                }
+            } catch (_) {}
+            items.sort((a, b) => (b.major - a.major) || (b.minor - a.minor) || (b.patch - a.patch));
+            const latest = items[0] || null;
+            return sendJson(res, 200, {
+                ok: true,
+                latestVersion: latest ? latest.version : null,
+                fileName: latest ? latest.fileName : null,
+                downloadPath: latest ? latest.downloadPath : null,
+                sizeBytes: latest ? latest.sizeBytes : 0,
+                updatedAt: latest ? latest.updatedAt : null,
+                versions: items.map(({ version, fileName, downloadPath, sizeBytes, updatedAt }) => ({
+                    version,
+                    fileName,
+                    downloadPath,
+                    sizeBytes,
+                    updatedAt,
+                })),
+            });
+        }
         if (p === '/health' || p === '/health/') {
             return await serveStatic(req, res, '/health.html');
         }
@@ -3966,6 +4010,7 @@ const server = http.createServer(async (req, res) => {
             '.fbx': 'application/octet-stream',
             '.blend': 'application/octet-stream',
             '.ply': 'application/octet-stream',
+            '.apk': 'application/vnd.android.package-archive',
         };
         async function resolveAllowedLocalFile(rawPath, allowedExts, maxBytes, label = 'File') {
             const clean = String(rawPath || '').replace(/^file:\/\//i, '').trim();

@@ -33,6 +33,7 @@ import com.homelab.app.core.BluetoothTrustManager
 import com.homelab.app.core.HealthConnectAvailability
 import com.homelab.app.core.HealthConnectManager
 import com.homelab.app.core.HomelabBackgroundService
+import com.homelab.app.core.InAppDownloadManager
 import com.homelab.app.core.NotificationHelper
 import com.homelab.app.core.TunnelStatus
 import com.homelab.app.ui.*
@@ -115,6 +116,11 @@ class MainActivity : FragmentActivity() {
         } else {
             Toast.makeText(this, "ยังไม่ได้อนุญาตสิทธิ์อ่านข้อมูลจาก Health Connect", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        InAppDownloadManager.resumePendingApkInstallIfAllowed(this)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -324,6 +330,8 @@ class MainActivity : FragmentActivity() {
 
                 val tunnelState by tailscale.state.collectAsState()
                 val bgServiceState by HomelabBackgroundService.status.collectAsState()
+                val appUpdateState by InAppDownloadManager.updateState.collectAsState()
+                val downloadState by InAppDownloadManager.downloadState.collectAsState()
                 val pendingOpenPath by pendingOpenPathState
                 val permRev by permissionsRevisionState
 
@@ -450,11 +458,49 @@ class MainActivity : FragmentActivity() {
                             vault = vault,
                             tunnelState = tunnelState,
                             bgServiceState = bgServiceState,
+                            appUpdateState = appUpdateState,
+                            downloadState = downloadState,
                             biometricAvailable = biometricAvailable,
                             permissionsRevision = permRev,
                             isCallRedirectionGranted = isCallRedirectionRoleHeld(),
                             canUseFullScreenIntent = canUseFullScreenIntentCompat(),
                             onGetDebugLogs = { tailscale.getDebugLogs() },
+                            onCheckAppUpdate = {
+                                val base = tunnelState.localProxyUrl
+                                if (base.isBlank()) {
+                                    Toast.makeText(this@MainActivity, "รอท่อ Tailscale เชื่อมต่อก่อนขอรับ", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    InAppDownloadManager.checkForAppUpdate(base, vault) { st ->
+                                        val msg = when {
+                                            st.error != null -> "ตรวจอัปเดตไม่สำเร็จ: ${st.error}"
+                                            st.hasUpdate -> "✨ พบเวอร์ชันใหม่ v${st.latestVersion} พร้อมติดตั้ง!"
+                                            st.latestVersion != null -> "✅ ใช้เวอร์ชันล่าสุดแล้ว (v${st.currentVersion})"
+                                            else -> "ไม่พบไฟล์ APK บนเซิร์ฟเวอร์"
+                                        }
+                                        Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            },
+                            onDownloadAppUpdate = { path, fileName ->
+                                val base = tunnelState.localProxyUrl
+                                if (base.isBlank()) {
+                                    Toast.makeText(this@MainActivity, "รอท่อ Tailscale เชื่อมต่อก่อนขอรับ", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    InAppDownloadManager.startDownload(
+                                        context = this@MainActivity,
+                                        localBaseUrl = base,
+                                        vault = vault,
+                                        rawUrl = path,
+                                        suggestedFileName = fileName
+                                    )
+                                }
+                            },
+                            onInstallDownloadedApk = {
+                                InAppDownloadManager.installDownloadedApk(this@MainActivity)
+                            },
+                            onCancelDownload = {
+                                InAppDownloadManager.cancelDownload(this@MainActivity)
+                            },
                             onRequestNotificationPermission = { requestNotificationPermissionOnly() },
                             onRequestBluetoothPermission = { requestBluetoothPermissionOnly() },
                             onRequestHealthConnect = { requestHealthConnectAccess() },
@@ -494,6 +540,7 @@ class MainActivity : FragmentActivity() {
                         tunnelState.localProxyUrl.isNotBlank() &&
                         sessionReadyForProxy == tunnelState.localProxyUrl -> {
                         WebPortalScreen(
+                            vault = vault,
                             baseUrl = tunnelState.localProxyUrl,
                             initialPath = pendingOpenPath ?: vault.startPath,
                             pendingNavigationPath = pendingOpenPath,

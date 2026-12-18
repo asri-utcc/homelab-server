@@ -22,8 +22,10 @@ object NotificationHelper {
     const val CHANNEL_BG_SERVICE = "homelab_bg_service"
     const val CHANNEL_INCOMING_CALL = "homelab_wahid_incoming_call"
     const val CHANNEL_ONGOING_CALL = "homelab_wahid_ongoing_call"
+    const val CHANNEL_DOWNLOADS = "homelab_downloads"
     const val SERVICE_NOTIF_ID = 1001
     const val CALL_NOTIF_ID = 1050
+    const val DOWNLOAD_NOTIF_ID = 1080
     const val EXTRA_OPEN_PATH = "homelab_open_path"
 
     fun ensureChannels(context: Context) {
@@ -79,10 +81,22 @@ object NotificationHelper {
             setSound(null, null)
         }
 
+        val downloadsChannel = NotificationChannel(
+            CHANNEL_DOWNLOADS,
+            "การดาวน์โหลดและอัปเดตแอป Homelab",
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            description = "แสดงความคืบหน้าการดาวน์โหลดไฟล์และติดตั้งอัปเดต APK ภายในแอป"
+            setShowBadge(false)
+            enableVibration(false)
+            setSound(null, null)
+        }
+
         nm.createNotificationChannel(aiChannel)
         nm.createNotificationChannel(svcChannel)
         nm.createNotificationChannel(incomingCallChannel)
         nm.createNotificationChannel(ongoingCallChannel)
+        nm.createNotificationChannel(downloadsChannel)
     }
 
     fun hasPostPermission(context: Context): Boolean {
@@ -161,6 +175,83 @@ object NotificationHelper {
         val notifId = if (tag.isNotBlank()) (tag.hashCode() and 0x7FFFFFFF) + 2000 else reqCode
         runCatching {
             NotificationManagerCompat.from(context).notify(notifId, notif)
+        }
+    }
+
+    fun showDownloadProgress(
+        context: Context,
+        fileName: String,
+        percent: Int,
+        detail: String,
+        indeterminate: Boolean
+    ) {
+        ensureChannels(context)
+        if (!hasPostPermission(context)) return
+
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val pi = PendingIntent.getActivity(
+            context,
+            DOWNLOAD_NOTIF_ID,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notif = NotificationCompat.Builder(context, CHANNEL_DOWNLOADS)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("กำลังดาวน์โหลด $fileName")
+            .setContentText(detail)
+            .setOnlyAlertOnce(true)
+            .setOngoing(true)
+            .setSilent(true)
+            .setProgress(100, percent.coerceIn(0, 100), indeterminate)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setContentIntent(pi)
+            .build()
+
+        runCatching {
+            NotificationManagerCompat.from(context).notify(DOWNLOAD_NOTIF_ID, notif)
+        }
+    }
+
+    fun showDownloadFinished(
+        context: Context,
+        title: String,
+        body: String,
+        clickIntent: Intent? = null
+    ) {
+        ensureChannels(context)
+        if (!hasPostPermission(context)) return
+
+        val target = clickIntent ?: Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val pi = PendingIntent.getActivity(
+            context,
+            DOWNLOAD_NOTIF_ID + 1,
+            target,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notif = NotificationCompat.Builder(context, CHANNEL_AI_ALERTS)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .build()
+
+        runCatching {
+            NotificationManagerCompat.from(context).notify(DOWNLOAD_NOTIF_ID, notif)
+        }
+    }
+
+    fun cancelDownloadNotification(context: Context) {
+        runCatching {
+            NotificationManagerCompat.from(context).cancel(DOWNLOAD_NOTIF_ID)
         }
     }
 }

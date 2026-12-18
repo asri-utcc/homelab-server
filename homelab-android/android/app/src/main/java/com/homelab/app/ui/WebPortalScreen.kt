@@ -1,15 +1,11 @@
 package com.homelab.app.ui
 
 import android.annotation.SuppressLint
-import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.net.http.SslError
-import android.os.Build
-import android.os.Environment
-import android.provider.MediaStore
 import android.view.ViewGroup
 import android.webkit.*
 import android.widget.Toast
@@ -39,17 +35,14 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.homelab.app.BuildConfig
 import com.homelab.app.core.BgServiceUiState
+import com.homelab.app.core.DownloadStatus
+import com.homelab.app.core.DownloadUiState
+import com.homelab.app.core.InAppDownloadManager
 import com.homelab.app.core.NotificationHelper
+import com.homelab.app.core.SecureVault
 import com.homelab.app.core.TunnelStatus
 import com.homelab.app.core.TunnelUiState
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import java.io.File
-import java.io.FileOutputStream
+import kotlinx.coroutines.delay
 
 private const val ANDROID_BRIDGE_JS = """
 (function() {
@@ -71,7 +64,9 @@ private class HomelabJsBridge(
     private val onRequestHealthConnect: () -> Unit,
     private val onTriggerSyncNow: () -> Unit,
     private val onOpenSettings: () -> Unit,
-    private val onStartNativeCall: (String) -> Unit
+    private val onStartNativeCall: (String) -> Unit,
+    private val onDownloadFile: (String, String) -> Unit,
+    private val onCheckAppUpdate: () -> Unit
 ) {
     private fun runOnMain(block: () -> Unit) {
         ContextCompat.getMainExecutor(context).execute(block)
@@ -106,6 +101,19 @@ private class HomelabJsBridge(
     }
 
     @JavascriptInterface
+    fun downloadFile(url: String?, fileName: String?) {
+        val raw = url.orEmpty().trim()
+        if (raw.isNotBlank()) {
+            runOnMain { onDownloadFile(raw, fileName.orEmpty().trim()) }
+        }
+    }
+
+    @JavascriptInterface
+    fun checkAppUpdate() {
+        runOnMain { onCheckAppUpdate() }
+    }
+
+    @JavascriptInterface
     fun getAppVersion(): String = BuildConfig.VERSION_NAME
 }
 
@@ -113,6 +121,7 @@ private class HomelabJsBridge(
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun WebPortalScreen(
+    vault: SecureVault,
     baseUrl: String,
     initialPath: String,
     pendingNavigationPath: String?,
@@ -129,7 +138,6 @@ fun WebPortalScreen(
     onStartNativeCall: (String) -> Unit
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var loadingProgress by remember { mutableIntStateOf(0) }
     var currentPath by remember { mutableStateOf(initialPath) }
@@ -137,10 +145,26 @@ fun WebPortalScreen(
     var showMenuSheet by remember { mutableStateOf(false) }
     var bottomBarHidden by remember { mutableStateOf(false) }
 
+    val downloadState by InAppDownloadManager.downloadState.collectAsState()
+    val updateState by InAppDownloadManager.updateState.collectAsState()
+
     val cleanBase = remember(baseUrl) { baseUrl.trimEnd('/') }
     val startUrl = remember(cleanBase, initialPath) {
         val norm = if (initialPath.startsWith("/")) initialPath else "/$initialPath"
         "$cleanBase$norm"
+    }
+
+    // Silently check for newer Homelab APK on server once tunnel is ready
+    LaunchedEffect(cleanBase) {
+        InAppDownloadManager.checkForAppUpdate(cleanBase, vault)
+    }
+
+    // Auto-hide non-APK completion banner after 5 seconds
+    LaunchedEffect(downloadState.status, downloadState.isApk, downloadState.fileName) {
+        if (downloadState.status == DownloadStatus.COMPLETED && !downloadState.isApk) {
+            delay(5000)
+            InAppDownloadManager.dismissBanner()
+        }
     }
 
     // Navigate directly when user taps an Android notification while app is already open
@@ -230,7 +254,19 @@ fun WebPortalScreen(
                                 onRequestHealthConnect = onRequestHealthConnect,
                                 onTriggerSyncNow = onTriggerSyncNow,
                                 onOpenSettings = onOpenSettings,
-                                onStartNativeCall = onStartNativeCall
+                                onStartNativeCall = onStartNativeCall,
+                                onDownloadFile = { rawUrl, fname ->
+                                    InAppDownloadManager.startDownload(
+                                        context = context,
+                                        localBaseUrl = cleanBase,
+                                        vault = vault,
+                                        rawUrl = rawUrl,
+                                        suggestedFileName = fname.ifBlank { null }
+                                    )
+                                },
+                                onCheckAppUpdate = {
+                                    InAppDownloadManager.checkForAppUpdate(cleanBase, vault)
+                                }
                             ),
                             "HomelabAndroid"
                         )
@@ -278,6 +314,15 @@ fun WebPortalScreen(
                                 request: WebResourceRequest?
                             ): Boolean {
                                 val uri = request?.url ?: return false
+                                if (InAppDownloadManager.isHomelabDownloadUrl(uri)) {
+                                    InAppDownloadManager.startDownload(
+                                        context = context,
+                                        localBaseUrl = cleanBase,
+                                        vault = vault,
+                                        rawUrl = uri.toString()
+                                    )
+                                    return true
+                                }
                                 val host = uri.host.orEmpty()
                                 if (host == "127.0.0.1" || host == "localhost" || host.endsWith(".ts.net")) {
                                     if (host.endsWith(".ts.net") && cleanBase.startsWith("http://127.0.0.1")) {
@@ -347,7 +392,14 @@ fun WebPortalScreen(
 
                         setDownloadListener { downloadUrl, _, contentDisposition, mimeType, _ ->
                             val fileName = URLUtil.guessFileName(downloadUrl, contentDisposition, mimeType)
-                            downloadFileToDownloads(context, scope, downloadUrl, fileName, mimeType)
+                            InAppDownloadManager.startDownload(
+                                context = context,
+                                localBaseUrl = cleanBase,
+                                vault = vault,
+                                rawUrl = downloadUrl,
+                                suggestedFileName = fileName,
+                                mimeType = mimeType
+                            )
                         }
 
                         loadUrl(startUrl)
@@ -366,6 +418,19 @@ fun WebPortalScreen(
                         .fillMaxWidth()
                         .height(2.5.dp)
                         .align(Alignment.TopCenter)
+                )
+            }
+
+            // Native in-app download progress / APK install banner
+            if (downloadState.status != DownloadStatus.IDLE) {
+                InAppDownloadBanner(
+                    state = downloadState,
+                    onCancel = { InAppDownloadManager.cancelDownload(context) },
+                    onInstallApk = { InAppDownloadManager.installDownloadedApk(context) },
+                    onDismiss = { InAppDownloadManager.dismissBanner() },
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
                 )
             }
 
@@ -544,6 +609,60 @@ fun WebPortalScreen(
                             Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("ย้อนกลับ", fontSize = 12.sp)
+                        }
+                    }
+                }
+
+                if (updateState.hasUpdate && !updateState.downloadPath.isNullOrBlank()) {
+                    val latestVer = updateState.latestVersion.orEmpty()
+                    val sizeLabel = if (updateState.sizeBytes > 0) " · ${InAppDownloadManager.formatBytes(updateState.sizeBytes)}" else ""
+                    Surface(
+                        color = LabColors.Emerald.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, LabColors.Emerald.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                            .clickable {
+                                showMenuSheet = false
+                                InAppDownloadManager.startDownload(
+                                    context = context,
+                                    localBaseUrl = cleanBase,
+                                    vault = vault,
+                                    rawUrl = updateState.downloadPath!!,
+                                    suggestedFileName = updateState.fileName
+                                )
+                            }
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.SystemUpdate,
+                                contentDescription = null,
+                                tint = LabColors.Emerald,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "มีอัปเดต Homelab v$latestVer พร้อมติดตั้ง!",
+                                    color = LabColors.Emerald,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "แตะเพื่อโหลดผ่าน VPN ในตัวและติดตั้งทันที$sizeLabel",
+                                    color = LabColors.TextSecondary,
+                                    fontSize = 11.sp
+                                )
+                            }
+                            Icon(
+                                Icons.Rounded.Download,
+                                contentDescription = null,
+                                tint = LabColors.Emerald,
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
                     }
                 }
@@ -795,62 +914,140 @@ private fun MenuTile(
     }
 }
 
-private fun downloadFileToDownloads(
-    context: Context,
-    scope: CoroutineScope,
-    url: String,
-    fileName: String,
-    mimeType: String?
+@Composable
+private fun InAppDownloadBanner(
+    state: DownloadUiState,
+    onCancel: () -> Unit,
+    onInstallApk: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    Toast.makeText(context, "กำลังดาวน์โหลด $fileName...", Toast.LENGTH_SHORT).show()
-    scope.launch(Dispatchers.IO) {
-        try {
-            val cookie = CookieManager.getInstance().getCookie(url).orEmpty()
-            val reqBuilder = Request.Builder().url(url)
-            if (cookie.isNotBlank()) reqBuilder.header("Cookie", cookie)
+    val accent = when (state.status) {
+        DownloadStatus.DOWNLOADING -> LabColors.Cyan
+        DownloadStatus.COMPLETED -> LabColors.Emerald
+        DownloadStatus.NEEDS_INSTALL_PERMISSION -> LabColors.Amber
+        DownloadStatus.FAILED -> LabColors.Rose
+        DownloadStatus.IDLE -> LabColors.Cyan
+    }
 
-            val client = OkHttpClient.Builder()
-                .followRedirects(false)
-                .followSslRedirects(false)
-                .build()
-            client.newCall(reqBuilder.build()).execute().use { resp ->
-                if (resp.code in 300..399 || resp.code == 401 || resp.code == 403) {
-                    throw IllegalStateException("เซสชันหมดอายุ (${resp.code}) กรุณารีเฟรชแล้วดาวน์โหลดใหม่")
+    Surface(
+        color = LabColors.Surface.copy(alpha = 0.97f),
+        shape = RoundedCornerShape(16.dp),
+        shadowElevation = 12.dp,
+        modifier = modifier
+            .fillMaxWidth()
+            .border(1.dp, accent.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(
+                    imageVector = when (state.status) {
+                        DownloadStatus.DOWNLOADING -> Icons.Rounded.Downloading
+                        DownloadStatus.COMPLETED -> if (state.isApk) Icons.Rounded.SystemUpdate else Icons.Rounded.CheckCircle
+                        DownloadStatus.NEEDS_INSTALL_PERMISSION -> Icons.Rounded.AdminPanelSettings
+                        DownloadStatus.FAILED -> Icons.Rounded.ErrorOutline
+                        DownloadStatus.IDLE -> Icons.Rounded.Download
+                    },
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(22.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = state.fileName.ifBlank { "ดาวน์โหลดไฟล์ Homelab" },
+                        color = LabColors.TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = state.message,
+                        color = LabColors.TextSecondary,
+                        fontSize = 11.5.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
-                if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
-                val respCt = resp.header("Content-Type").orEmpty()
-                if (fileName.endsWith(".apk", ignoreCase = true) && respCt.contains("text/html", ignoreCase = true)) {
-                    throw IllegalStateException("ได้รับหน้าเว็บแทนไฟล์ APK (กรุณาล็อกอินใหม่)")
-                }
-                val body = resp.body ?: throw IllegalStateException("Empty response")
-
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    val values = ContentValues().apply {
-                        put(MediaStore.Downloads.DISPLAY_NAME, fileName)
-                        put(MediaStore.Downloads.MIME_TYPE, mimeType ?: "application/octet-stream")
-                        put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
-                    }
-                    val resolver = context.contentResolver
-                    val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                        ?: throw IllegalStateException("Cannot create download entry")
-                    resolver.openOutputStream(uri)?.use { out ->
-                        body.byteStream().copyTo(out)
+                if (state.status == DownloadStatus.DOWNLOADING) {
+                    TextButton(
+                        onClick = onCancel,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text("ยกเลิก", color = LabColors.Rose, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                 } else {
-                    @Suppress("DEPRECATION")
-                    val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-                    dir.mkdirs()
-                    FileOutputStream(File(dir, fileName)).use { out ->
-                        body.byteStream().copyTo(out)
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.Close,
+                            contentDescription = "ปิด",
+                            tint = LabColors.TextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
             }
-            withContext(Dispatchers.Main) {
-                Toast.makeText(context, "บันทึกแล้วใน Downloads/$fileName", Toast.LENGTH_LONG).show()
+
+            if (state.status == DownloadStatus.DOWNLOADING) {
+                if (state.totalBytes > 0) {
+                    LinearProgressIndicator(
+                        progress = { (state.percent / 100f).coerceIn(0f, 1f) },
+                        color = LabColors.Cyan,
+                        trackColor = LabColors.SurfaceElevated,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                    )
+                } else {
+                    LinearProgressIndicator(
+                        color = LabColors.Cyan,
+                        trackColor = LabColors.SurfaceElevated,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                    )
+                }
             }
-        } catch (t: Throwable) {
-            withContext(Dispatchers.Main) {
-                Toast.makeText(context, "ดาวน์โหลดไม่สำเร็จ: ${t.message}", Toast.LENGTH_LONG).show()
+
+            if ((state.status == DownloadStatus.COMPLETED || state.status == DownloadStatus.NEEDS_INSTALL_PERMISSION) && state.isApk) {
+                Button(
+                    onClick = onInstallApk,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (state.status == DownloadStatus.NEEDS_INSTALL_PERMISSION) LabColors.Amber else LabColors.Emerald,
+                        contentColor = LabColors.Background
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        imageVector = if (state.status == DownloadStatus.NEEDS_INSTALL_PERMISSION) Icons.Rounded.Settings else Icons.Rounded.InstallMobile,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (state.status == DownloadStatus.NEEDS_INSTALL_PERMISSION) {
+                            "เปิดสิทธิ์ติดตั้งแอปที่ไม่รู้จัก"
+                        } else {
+                            "ติดตั้งอัปเดตทันที"
+                        },
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
         }
     }

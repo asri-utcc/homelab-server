@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.homelab.app.BuildConfig
 import com.homelab.app.core.*
 
 @Composable
@@ -26,11 +27,17 @@ fun SettingsScreen(
     vault: SecureVault,
     tunnelState: TunnelUiState,
     bgServiceState: BgServiceUiState,
+    appUpdateState: AppUpdateState,
+    downloadState: DownloadUiState,
     biometricAvailable: Boolean,
     permissionsRevision: Int,
     isCallRedirectionGranted: Boolean,
     canUseFullScreenIntent: Boolean,
     onGetDebugLogs: () -> String,
+    onCheckAppUpdate: () -> Unit,
+    onDownloadAppUpdate: (String, String?) -> Unit,
+    onInstallDownloadedApk: () -> Unit,
+    onCancelDownload: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onRequestBluetoothPermission: () -> Unit,
     onRequestHealthConnect: () -> Unit,
@@ -163,6 +170,140 @@ fun SettingsScreen(
                         color = LabColors.TextSecondary,
                         fontSize = 11.sp
                     )
+                }
+            }
+        }
+
+        // 1.5. In-App Self-Updater Card (Download & Install APK directly over embedded Tailscale)
+        Surface(
+            color = LabColors.Surface,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(
+                    1.dp,
+                    if (appUpdateState.hasUpdate) LabColors.Emerald.copy(alpha = 0.6f) else LabColors.Border,
+                    RoundedCornerShape(16.dp)
+                )
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "📲 อัปเดตแอป Homelab ในตัว (v${BuildConfig.VERSION_NAME})",
+                    color = if (appUpdateState.hasUpdate) LabColors.Emerald else LabColors.TextPrimary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp
+                )
+                val statusDesc = when {
+                    appUpdateState.checking -> "กำลังตรวจสอบเวอร์ชันล่าสุดบน Homelab..."
+                    appUpdateState.error != null -> "ตรวจอัปเดตไม่สำเร็จ: ${appUpdateState.error}"
+                    appUpdateState.hasUpdate -> {
+                        val sz = if (appUpdateState.sizeBytes > 0) " (${InAppDownloadManager.formatBytes(appUpdateState.sizeBytes)})" else ""
+                        "✨ มีเวอร์ชันใหม่ v${appUpdateState.latestVersion}$sz พร้อมดาวน์โหลดผ่าน VPN ในแอปและติดตั้งทันที"
+                    }
+                    !appUpdateState.latestVersion.isNullOrBlank() -> {
+                        "ใช้เวอร์ชันล่าสุดแล้ว (เซิร์ฟเวอร์มี v${appUpdateState.latestVersion}) — โหลด APK ตรงในแอปได้โดยไม่ต้องเปิดเบราว์เซอร์หรือ Tailscale แยก"
+                    }
+                    else -> "ตรวจสอบและติดตั้งอัปเดต APK ผ่านท่อ Tailscale ในตัวแอปโดยตรง"
+                }
+                Text(
+                    text = statusDesc,
+                    color = if (appUpdateState.hasUpdate) LabColors.Emerald else LabColors.TextSecondary,
+                    fontSize = 11.5.sp
+                )
+
+                if (downloadState.status == DownloadStatus.DOWNLOADING) {
+                    Text(
+                        text = "${downloadState.fileName} · ${downloadState.message}",
+                        color = LabColors.Cyan,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    if (downloadState.totalBytes > 0) {
+                        LinearProgressIndicator(
+                            progress = { (downloadState.percent / 100f).coerceIn(0f, 1f) },
+                            color = LabColors.Cyan,
+                            trackColor = LabColors.SurfaceElevated,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                        )
+                    } else {
+                        LinearProgressIndicator(
+                            color = LabColors.Cyan,
+                            trackColor = LabColors.SurfaceElevated,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                        )
+                    }
+                } else if ((downloadState.status == DownloadStatus.COMPLETED || downloadState.status == DownloadStatus.NEEDS_INSTALL_PERMISSION) && downloadState.isApk) {
+                    Button(
+                        onClick = onInstallDownloadedApk,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (downloadState.status == DownloadStatus.NEEDS_INSTALL_PERMISSION) LabColors.Amber else LabColors.Emerald,
+                            contentColor = LabColors.Background
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.InstallMobile, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (downloadState.status == DownloadStatus.NEEDS_INSTALL_PERMISSION) {
+                                "เปิดสิทธิ์ติดตั้งแอปที่ไม่รู้จัก"
+                            } else {
+                                "ติดตั้ง ${downloadState.fileName} ทันที"
+                            },
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = onCheckAppUpdate,
+                        enabled = !appUpdateState.checking && downloadState.status != DownloadStatus.DOWNLOADING,
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                    ) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp), tint = LabColors.Cyan)
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (appUpdateState.checking) "กำลังตรวจ..." else "ตรวจอัปเดต", fontSize = 11.5.sp)
+                    }
+                    if (downloadState.status == DownloadStatus.DOWNLOADING) {
+                        OutlinedButton(
+                            onClick = onCancelDownload,
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = LabColors.Rose),
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                        ) {
+                            Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("ยกเลิกโหลด", fontSize = 11.5.sp)
+                        }
+                    } else if (!appUpdateState.downloadPath.isNullOrBlank()) {
+                        Button(
+                            onClick = { onDownloadAppUpdate(appUpdateState.downloadPath, appUpdateState.fileName) },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (appUpdateState.hasUpdate) LabColors.Emerald else LabColors.SurfaceElevated,
+                                contentColor = if (appUpdateState.hasUpdate) LabColors.Background else LabColors.TextPrimary
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                        ) {
+                            Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (appUpdateState.hasUpdate) "อัปเดต v${appUpdateState.latestVersion}" else "โหลด v${appUpdateState.latestVersion}",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
                 }
             }
         }

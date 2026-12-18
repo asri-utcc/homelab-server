@@ -1,15 +1,15 @@
 /**
- * Homelab Portal — Service Worker (PWA) v76
+ * Homelab Portal — Service Worker (PWA) v79
  * High-speed Android PWA caching + Native Web Push Notifications
  * - Lean precache (fast SW install & update)
- * - Never intercepts API routes (root or sub-app /api/) or proxied sub-apps (/brightspeak, /iot, /rpg, /gateway, etc.)
+ * - Never intercepts API routes (root or sub-app /api/), /downloads/, binary files, or proxied sub-apps
  * - Cache-First for versioned (?v=...) JS/CSS assets (0ms instant paint on Android PWA)
  * - Stale-While-Revalidate for unversioned static assets & icons only
  * - Network-First with fast 1.8s fallback timeout for HTML navigations (fresh yet never hangs)
  * - Rich Push Notification handler with smart deep-link routing to /gemini?session=...
  */
 
-const CACHE_NAME = 'homelab-pwa-v78';
+const CACHE_NAME = 'homelab-pwa-v79';
 const PRECACHE_ASSETS = [
   '/manifest.json',
   '/icons/icon-192.png',
@@ -22,6 +22,7 @@ const BYPASS_PREFIXES = [
   '/api',
   '/auth',
   '/login',
+  '/downloads',
   '/terminal',
   '/os',
   '/brightspeak',
@@ -34,9 +35,12 @@ const BYPASS_PREFIXES = [
   '/portainer',
 ];
 
+const BINARY_DOWNLOAD_RE = /\.(apk|ipa|zip|tar|gz|tgz|7z|rar|exe|msi|dmg|deb|rpm|bin|mp4|mkv|webm|mov|mp3|wav|ogg|flac|pdf|glb|gltf)$/i;
+
 function shouldBypassPath(pathname) {
   if (pathname === '/sw.js') return true;
   if (pathname.includes('/api/')) return true;
+  if (BINARY_DOWNLOAD_RE.test(pathname)) return true;
   for (const prefix of BYPASS_PREFIXES) {
     if (pathname === prefix || pathname.startsWith(`${prefix}/`)) return true;
   }
@@ -82,6 +86,7 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   if (req.cache === 'no-store') return;
+  if (req.headers.has('range')) return;
 
   const url = new URL(req.url);
   // Only handle same-origin Lab Dashboard requests; never intercept APIs, SSE, auth, or proxied sub-apps

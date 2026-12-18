@@ -1820,6 +1820,18 @@ const MIME = {
     '.webp': 'image/webp',
     '.ico': 'image/x-icon',
     '.webmanifest': 'application/manifest+json',
+    '.apk': 'application/vnd.android.package-archive',
+    '.zip': 'application/zip',
+    '.pdf': 'application/pdf',
+    '.mp4': 'video/mp4',
+    '.webm': 'video/webm',
+    '.mp3': 'audio/mpeg',
+    '.wav': 'audio/wav',
+    '.ogg': 'audio/ogg',
+    '.woff': 'font/woff',
+    '.woff2': 'font/woff2',
+    '.txt': 'text/plain; charset=utf-8',
+    '.glb': 'model/gltf-binary',
 };
 
 function sendJson(res, code, obj) {
@@ -1850,20 +1862,126 @@ function readJsonBody(req, maxBytes = 64 * 1024) {
     });
 }
 
-// ── Static asset cache with ETag / 304 Not Modified ──────────────────────────
+// ── Static asset cache with ETag / 304 Not Modified & Range streaming ─────────
 const staticAssetCache = new Map(); // file -> { mtimeMs, size, etag, data }
+
+function isIfRangeValid(ifRange, etag, mtimeMs) {
+    if (!ifRange) return true;
+    const trimmed = String(ifRange).trim();
+    if (trimmed.startsWith('W/"') || trimmed.startsWith('"')) {
+        return trimmed === etag;
+    }
+    const parsed = Date.parse(trimmed);
+    return Number.isFinite(parsed) && Math.floor(mtimeMs / 1000) <= Math.floor(parsed / 1000);
+}
+
+function streamStaticFile(req, res, file, st, headers, etag) {
+    const size = st.size;
+    const rangeHdr = req.headers.range;
+    const useRange = Boolean(rangeHdr && isIfRangeValid(req.headers['if-range'], etag, st.mtimeMs));
+
+    if (useRange) {
+        const m = /^bytes=(\d*)-(\d*)$/i.exec(String(rangeHdr).trim());
+        if (!m || (!m[1] && !m[2])) {
+            res.writeHead(416, { 'Content-Range': `bytes */${size}` });
+            res.end();
+            return;
+        }
+        let start;
+        let end;
+        if (!m[1]) {
+            const suffixLen = parseInt(m[2], 10);
+            start = Math.max(0, size - suffixLen);
+            end = size - 1;
+        } else {
+            start = parseInt(m[1], 10);
+            end = m[2] ? Math.min(parseInt(m[2], 10), size - 1) : size - 1;
+        }
+        if (size <= 0 || !Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start > end || end >= size) {
+            res.writeHead(416, { 'Content-Range': `bytes */${size}` });
+            res.end();
+            return;
+        }
+        res.writeHead(206, {
+            ...headers,
+            'Content-Range': `bytes ${start}-${end}/${size}`,
+            'Content-Length': (end - start) + 1,
+        });
+        if (req.method === 'HEAD') { res.end(); return; }
+        const stream = fs.createReadStream(file, { start, end });
+        res.on('close', () => { if (!stream.destroyed) stream.destroy(); });
+        stream.on('error', () => { if (!res.writableEnded) res.destroy(); });
+        stream.pipe(res);
+        return;
+    }
+
+    res.writeHead(200, { ...headers, 'Content-Length': size });
+    if (req.method === 'HEAD') { res.end(); return; }
+    const stream = fs.createReadStream(file);
+    res.on('close', () => { if (!stream.destroyed) stream.destroy(); });
+    stream.on('error', () => { if (!res.writableEnded) res.destroy(); });
+    stream.pipe(res);
+}
 
 async function serveStatic(req, res, pathname, urlObj = null) {
     let rel = pathname === '/' ? '/index.html' : pathname;
+    try { rel = decodeURIComponent(rel); } catch (_) {}
     const file = path.join(PUBLIC_DIR, path.normalize(rel).replace(/^(\.\.[\\/])+/, ''));
-    if (!file.startsWith(PUBLIC_DIR)) { res.writeHead(403); res.end('forbidden'); return; }
+    if (!file.startsWith(PUBLIC_DIR + path.sep) && file !== PUBLIC_DIR) { res.writeHead(403); res.end('forbidden'); return; }
     try {
         const st = await fsp.stat(file);
         if (!st.isFile()) { res.writeHead(404); res.end('not found'); return; }
-        const ext = path.extname(file);
+        const ext = path.extname(file).toLowerCase();
         const mtimeMs = Math.round(st.mtimeMs);
-        let entry = staticAssetCache.get(file);
+        const isDownload = rel.startsWith('/downloads/') || ext === '.apk';
+        const hasVersionParam = Boolean(urlObj && urlObj.searchParams && urlObj.searchParams.has('v'));
 
+        let cacheControl = 'no-cache';
+        if (rel === '/sw.js') {
+            cacheControl = 'no-cache, no-store, must-revalidate';
+        } else if (isDownload) {
+            cacheControl = 'no-cache, no-transform';
+        } else if (hasVersionParam && (ext === '.js' || ext === '.css')) {
+            cacheControl = 'public, max-age=31536000, immutable';
+        } else if (ext === '.png' || ext === '.ico' || ext === '.webp' || ext === '.svg' || ext === '.gif') {
+            cacheControl = 'public, max-age=86400';
+        } else if (ext === '.js' || ext === '.css') {
+            cacheControl = 'public, max-age=300, stale-while-revalidate=86400';
+        }
+
+        const baseHeaders = {
+            'Content-Type': MIME[ext] || 'application/octet-stream',
+            'Cache-Control': cacheControl,
+            'Last-Modified': st.mtime.toUTCString(),
+        };
+        if (rel === '/sw.js') {
+            baseHeaders['Service-Worker-Allowed'] = '/';
+        }
+        if (isDownload) {
+            baseHeaders['Accept-Ranges'] = 'bytes';
+            baseHeaders['X-Content-Type-Options'] = 'nosniff';
+            if (!urlObj || urlObj.searchParams.get('inline') !== '1') {
+                const safeName = path.basename(file).replace(/["\r\n]/g, '');
+                baseHeaders['Content-Disposition'] = `attachment; filename="${safeName}"`;
+            }
+        }
+
+        // Stream large files (>1 MB) or downloads directly from disk with Content-Length & Range support
+        if (isDownload || st.size > 1024 * 1024) {
+            const etag = `W/"${st.size.toString(16)}-${mtimeMs.toString(16)}"`;
+            baseHeaders.ETag = etag;
+            baseHeaders['Accept-Ranges'] = 'bytes';
+            const inm = req.headers['if-none-match'];
+            if (inm && inm.trim() === etag) {
+                res.writeHead(304, baseHeaders);
+                res.end();
+                return;
+            }
+            streamStaticFile(req, res, file, st, baseHeaders, etag);
+            return;
+        }
+
+        let entry = staticAssetCache.get(file);
         if (!entry || entry.mtimeMs !== mtimeMs || entry.size !== st.size) {
             let data = await fsp.readFile(file);
             if (ext === '.html' && rel !== '/login.html') {
@@ -1883,43 +2001,20 @@ async function serveStatic(req, res, pathname, urlObj = null) {
             }
             const etag = `W/"${data.length.toString(16)}-${mtimeMs.toString(16)}"`;
             entry = { mtimeMs, size: st.size, etag, data };
-            // Keep memory footprint bounded (only cache files <= 1 MB, max 80 entries)
-            if (data.length <= 1024 * 1024) {
-                if (staticAssetCache.size > 80) staticAssetCache.clear();
-                staticAssetCache.set(file, entry);
-            }
+            if (staticAssetCache.size > 80) staticAssetCache.clear();
+            staticAssetCache.set(file, entry);
         }
 
-        const hasVersionParam = Boolean(urlObj && urlObj.searchParams && urlObj.searchParams.has('v'));
-        let cacheControl = 'no-cache';
-        if (rel === '/sw.js') {
-            cacheControl = 'no-cache, no-store, must-revalidate';
-        } else if (hasVersionParam && (ext === '.js' || ext === '.css')) {
-            cacheControl = 'public, max-age=31536000, immutable';
-        } else if (ext === '.png' || ext === '.ico' || ext === '.webp' || ext === '.svg' || ext === '.gif') {
-            cacheControl = 'public, max-age=86400';
-        } else if (ext === '.js' || ext === '.css') {
-            cacheControl = 'public, max-age=300, stale-while-revalidate=86400';
-        }
-
-        const headers = {
-            'Content-Type': MIME[ext] || 'application/octet-stream',
-            'Cache-Control': cacheControl,
-            ETag: entry.etag,
-            'Last-Modified': st.mtime.toUTCString(),
-        };
-        if (rel === '/sw.js') {
-            headers['Service-Worker-Allowed'] = '/';
-        }
-
+        baseHeaders.ETag = entry.etag;
         const inm = req.headers['if-none-match'];
         if (rel !== '/sw.js' && inm && inm.trim() === entry.etag) {
-            res.writeHead(304, headers);
+            res.writeHead(304, baseHeaders);
             res.end();
             return;
         }
 
-        res.writeHead(200, headers);
+        res.writeHead(200, { ...baseHeaders, 'Content-Length': entry.data.length });
+        if (req.method === 'HEAD') { res.end(); return; }
         res.end(entry.data);
     } catch (_) {
         res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });

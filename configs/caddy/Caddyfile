@@ -53,6 +53,16 @@ import /etc/caddy/auth.caddy
 		reverse_proxy host.docker.internal:8095
 	}
 
+	redir /brightspeak /brightspeak/
+	handle_path /brightspeak/* {
+		reverse_proxy host.docker.internal:8094
+	}
+
+	redir /rpg /rpg/
+	handle_path /rpg/* {
+		reverse_proxy host.docker.internal:8093
+	}
+
 	redir /mongo /mongo/
 	handle /mongo/* {
 		import auth
@@ -74,6 +84,13 @@ import /etc/caddy/auth.caddy
 		reverse_proxy host.docker.internal:8090
 	}
 
+	handle /downloads/* {
+		import auth
+		reverse_proxy host.docker.internal:8090 {
+			flush_interval -1
+		}
+	}
+
 	handle {
 		import auth
 		reverse_proxy host.docker.internal:8090
@@ -81,7 +98,7 @@ import /etc/caddy/auth.caddy
 }
 
 http://homelab.tail285279.ts.net {
-	import routes
+	redir https://homelab.tail285279.ts.net{uri} 308
 }
 
 https://homelab.tail285279.ts.net {

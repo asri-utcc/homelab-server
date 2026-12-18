@@ -3412,6 +3412,7 @@ function loadSettingsView() {
     const selStt = document.getElementById('set-stt');
     const selVoice = document.getElementById('set-tts-voice');
     const selVoiceStyle = document.getElementById('set-tts-style');
+    const selTtsMode = document.getElementById('set-tts-mode');
     const chkAutoTts = document.getElementById('chk-set-auto-tts');
     const chkSoundFx = document.getElementById('chk-set-sound-fx');
     const chkHud = document.getElementById('chk-set-hud');
@@ -3430,6 +3431,7 @@ function loadSettingsView() {
         selModel.value = localStorage.getItem('core_default_model') || 'auto';
         selStt.value = localStorage.getItem('stt_engine') || 'whisper';
         if (selVoiceStyle) selVoiceStyle.value = localStorage.getItem('core_tts_style') || 'natural';
+        if (selTtsMode) selTtsMode.value = localStorage.getItem('core_tts_mode') === 'full' ? 'full' : 'smart';
         chkAutoTts.checked = localStorage.getItem('core_auto_tts') === '1';
         chkSoundFx.checked = localStorage.getItem('gemini_sound_enabled') !== '0';
         chkHud.checked = localStorage.getItem('core_hud_hidden') !== '1';
@@ -3457,6 +3459,10 @@ function loadSettingsView() {
         selVoiceStyle?.addEventListener('change', () => {
             localStorage.setItem('core_tts_style', selVoiceStyle.value);
             notify('✅ บันทึกสไตล์น้ำเสียงแล้ว');
+        });
+        selTtsMode?.addEventListener('change', () => {
+            localStorage.setItem('core_tts_mode', selTtsMode.value === 'full' ? 'full' : 'smart');
+            notify(selTtsMode.value === 'full' ? '📖 เปลี่ยนเป็นโหมดอ่านเนื้อหาทั้งหมด' : '🎯 เปลี่ยนเป็นโหมดอ่านเฉพาะจุดสำคัญ');
         });
         chkAutoTts.addEventListener('change', () => {
             localStorage.setItem('core_auto_tts', chkAutoTts.checked ? '1' : '0');

@@ -89,14 +89,22 @@ class SttHandler(BaseHTTPRequestHandler):
                 raw = self.rfile.read(length) if length > 0 else b"{}"
                 data = json.loads(raw.decode("utf-8"))
                 text = str(data.get("text") or "").strip()
-                if not text:
+                context_text = str(data.get("contextText") or "").strip()
+                if not text and not context_text:
                     self._send_json(400, {"ok": False, "error": "Missing text"})
                     return
+                if not text:
+                    text = context_text
                 if len(text) > 4000:
                     text = text[:4000]
+                if len(context_text) > 12000:
+                    context_text = context_text[:12000]
                 voice = str(data.get("voice") or get_default_voice()).strip()
                 style = str(data.get("style") or "natural").strip().lower()
-                mp3 = asyncio.run(synthesize_expressive_mp3(text, voice=voice, style=style))
+                mode = str(data.get("mode") or "full").strip().lower()
+                if mode not in ("smart", "full"):
+                    mode = "full"
+                mp3 = asyncio.run(synthesize_expressive_mp3(text, voice=voice, style=style, mode=mode, context_text=context_text))
                 if not mp3:
                     self._send_json(422, {"ok": False, "error": "Empty audio output"})
                     return

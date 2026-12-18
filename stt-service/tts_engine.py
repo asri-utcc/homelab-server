@@ -7,6 +7,7 @@
 
 import asyncio
 import base64
+import hashlib
 import json
 import os
 import re
@@ -14,6 +15,7 @@ import subprocess
 import tempfile
 import threading
 import wave
+from collections import OrderedDict
 from dataclasses import dataclass
 
 import aiohttp
@@ -171,8 +173,10 @@ STYLE_PRESETS = {
 # Tech & unit normalizations for smooth Thai spoken output
 _SPOKEN_REPLACEMENTS = [
     (r"```[\s\S]*?```", " ดูโค้ดบนหน้าจอนะคะ "),
+    (r"\[([^\]]+)\]\((?:https?|file)://[^)]+\)", r"\1"),
     (r"https?://\S+", " "),
     (r"file://\S+", " "),
+    (r"#L\d+(?:-L?\d+)?\b", " "),
     (r"(\d+(?:\.\d+)?)\s*%", r"\1 เปอร์เซ็นต์"),
     (r"(\d+(?:\.\d+)?)\s*°\s*C\b", r"\1 องศาเซลเซียส"),
     (r"(\d+(?:\.\d+)?)\s*°\s*F\b", r"\1 องศาฟาเรนไฮต์"),
@@ -196,6 +200,9 @@ _SPOKEN_REPLACEMENTS = [
     (r"\bHTTPS\b", " เอชทีทีพีเอส "),
     (r"\bHTTP\b", " เอชทีทีพี "),
     (r"\bURL\b", " ยูอาร์แอล "),
+    (r"\bDOM\b", " ดอม "),
+    (r"\bHTML\b", " เอชทีเอ็มแอล "),
+    (r"\bJSON\b", " เจสัน "),
     (r"\bWi-?Fi\b", " ไวไฟ "),
     (r"\bVPN\b", " วีพีเอ็น "),
     (r"\bDNS\b", " ดีเอ็นเอส "),
@@ -207,13 +214,41 @@ _SPOKEN_REPLACEMENTS = [
     (r"\bAI\b", " เอไอ "),
     (r"\bDocker\b", " ด็อกเกอร์ "),
     (r"\bServer\b", " เซิร์ฟเวอร์ "),
+    (r"\bService\b", " เซอร์วิส "),
     (r"\bDashboard\b", " แดชบอร์ด "),
     (r"\bGemini\b", " เจมินาย "),
+    (r"\bClaude\b", " คล็อด "),
     (r"\bHome Assistant\b", " โฮม แอสซิสแทนต์ "),
     (r"\bZigbee\b", " ซิกบี "),
     (r"\bTelegram\b", " เทเลแกรม "),
+    (r"\bGitHub\b", " กิตฮับ "),
+    (r"\bBrowser\b", " เบราว์เซอร์ "),
+    (r"\bMarkdown\b", " มาร์กดาวน์ "),
+    (r"\bSession\b", " เซสชัน "),
+    (r"\bRouter\b", " เราเตอร์ "),
+    (r"\bBanner\b", " แบนเนอร์ "),
+    (r"\bPython\b", " ไพธอน "),
+    (r"\bLinux\b", " ลินุกซ์ "),
+    (r"\bScript\b", " สคริปต์ "),
+    (r"\bTimeout\b", " ไทม์เอาต์ "),
+    (r"\bToken\b", " โทเค็น "),
+    (r"\bCache\b", " แคช "),
+    (r"\bProxy\b", " พร็อกซี "),
+    (r"\bModel\b", " โมเดล "),
+    (r"\bFile\b", " ไฟล์ "),
+    (r"\bFolder\b", " โฟลเดอร์ "),
+    (r"\bCode\b", " โค้ด "),
+    (r"\bUpdate\b", " อัปเดต "),
+    (r"\bRestart\b", " รีสตาร์ต "),
+    (r"\bBackup\b", " แบ็กอัป "),
+    (r"\bQueue\b", " คิว "),
+    (r"\bPrompt\b", " พรอมต์ "),
+    (r"\bCommit\b", " คอมมิต "),
     (r"\bDisk\b", " ดิสก์ "),
     (r"\bError\b", " เออเร่อ "),
+    (r"\bWarning\b", " คำเตือน "),
+    (r"\bSuccess\b", " สำเร็จ "),
+    (r"\bFailed\b", " ล้มเหลว "),
     (r"\bStatus\b", " สถานะ "),
     (r"\bOnline\b", " ออนไลน์ "),
     (r"\bOffline\b", " ออฟไลน์ "),
@@ -244,6 +279,65 @@ _SOFT_ENDING_RE = re.compile(r"(นะคะ|นะครับ|เลยค่�
 
 _VACHANA_CACHE: dict[str, Voice] = {}
 _VACHANA_THREAD_LOCK = threading.Lock()
+_BRIEF_CACHE: OrderedDict[str, str] = OrderedDict()
+_BRIEF_CACHE_MAX = 64
+
+
+async def summarize_for_speech(context_text: str, fallback_text: str = "") -> str:
+    """Distill a long AI response into 2-4 natural spoken Thai sentences covering only key points."""
+    src = re.sub(r"\s+", " ", str(context_text or "")).strip()
+    fb = str(fallback_text or src).strip()
+    if len(src) <= 260:
+        return fb
+
+    api_key = get_gemini_api_key()
+    if not api_key:
+        return fb
+
+    cache_key = hashlib.sha256(src.encode("utf-8", errors="replace")).hexdigest()[:16]
+    if cache_key in _BRIEF_CACHE:
+        _BRIEF_CACHE.move_to_end(cache_key)
+        return _BRIEF_CACHE[cache_key]
+
+    prompt = (
+        "คุณคือผู้ช่วยอ่านสรุปคำตอบให้ผู้ใช้ฟังทางเสียง\n"
+        "จงสรุปเฉพาะ 'จุดสำคัญ ผลลัพธ์หลัก สาเหตุ หรือสิ่งที่ต้องทำต่อ' จากข้อความด้านล่าง:\n"
+        "- พูดเป็นภาษาไทยธรรมชาติ น้ำเสียงอบอุ่น กระชับ 2 ถึง 4 ประโยค (ประมาณ 120–380 ตัวอักษร)\n"
+        "- เริ่มเข้าประเด็นสำคัญทันที ไม่ต้องเกริ่นนำซ้ำซาก เช่น ไม่ต้องพูดว่า 'จากการตรวจสอบไฟล์' หรือ 'ต่อไปนี้คือสรุป'\n"
+        "- ห้ามอ่านชื่อไฟล์ พาธไฟล์ URL ชื่อฟังก์ชัน โค้ด ตาราง หมายเลขบรรทัด หรือป้ายสถานะระบบ\n"
+        "- แปลงศัพท์เทคนิคหรือผลลัพธ์ให้ฟังเข้าใจง่ายเหมือนคนเล่าให้ฟัง\n"
+        "- ห้ามใส่หัวข้อย่อย ดอกจัน เครื่องหมาย Markdown หรืออีโมจิ\n\n"
+        f"ข้อความต้นฉบับ:\n{src[:5500]}"
+    )
+
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key={api_key}"
+    payload = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {
+            "temperature": 0.2,
+            "maxOutputTokens": 240,
+        },
+    }
+
+    try:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=4.5)) as session:
+            async with session.post(url, json=payload) as resp:
+                if resp.status != 200:
+                    return fb
+                data = await resp.json()
+        parts = data.get("candidates", [{}])[0].get("content", {}).get("parts", [])
+        brief = " ".join(str(p.get("text") or "").strip() for p in parts if p.get("text")).strip()
+        brief = _EMOJI_RE.sub("", brief)
+        brief = re.sub(r"[*_~`#>|•]", " ", brief)
+        brief = re.sub(r"\s+", " ", brief).strip()
+        if len(brief) < 15:
+            return fb
+        _BRIEF_CACHE[cache_key] = brief
+        while len(_BRIEF_CACHE) > _BRIEF_CACHE_MAX:
+            _BRIEF_CACHE.popitem(last=False)
+        return brief
+    except Exception:
+        return fb
 
 
 def get_gemini_api_key() -> str:
@@ -396,7 +490,7 @@ def segment_with_prosody(text: str, style: str = "natural", thai_only_phonetic: 
     if buf:
         merged.append(buf)
 
-    while len(merged) > 4:
+    while len(merged) > 12:
         merged[-2] = f"{merged[-2]} {merged[-1]}".strip()
         merged.pop()
 
@@ -569,7 +663,7 @@ async def _synth_gemini_tts(text: str, voice_name: str, style: str) -> bytes:
 
     spoken = prepare_spoken_text(text, thai_only_phonetic=False)
     preset = STYLE_PRESETS.get(style, STYLE_PRESETS["natural"])
-    prompt = f"{preset['gemini_prompt']}\n\nRead this aloud naturally:\n{spoken}"
+    prompt = f"{preset['gemini_prompt']} Do not read symbols or formatting characters aloud.\n\nRead this aloud naturally:\n{spoken}"
 
     url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key={api_key}"
     payload = {
@@ -715,21 +809,29 @@ async def synthesize_expressive_mp3(
     text: str,
     voice: str = "",
     style: str = "natural",
+    mode: str = "full",
+    context_text: str = "",
 ) -> bytes:
     """Synthesize expressive, warm, human-paced MP3 audio using the selected tier."""
     chosen = (voice or "").strip() or get_default_voice()
+    spoken_input = (text or "").strip()
+
+    if mode == "smart":
+        brief_source = (context_text or spoken_input).strip()
+        if len(brief_source) > 260:
+            spoken_input = await summarize_for_speech(brief_source, fallback_text=spoken_input)
 
     if chosen.startswith("gemini:"):
         g_voice = chosen.split(":", 1)[1] or "Aoede"
         try:
-            return await _synth_gemini_tts(text, g_voice, style)
+            return await _synth_gemini_tts(spoken_input, g_voice, style)
         except Exception:
             # Seamless fallback to local VachanaTTS if Gemini API fails
-            return await _synth_vachana_tts(text, "th_f_1", style)
+            return await _synth_vachana_tts(spoken_input, "th_f_1", style)
 
     if chosen.startswith("vachana:"):
         v_voice = chosen.split(":", 1)[1] or "th_f_1"
-        return await _synth_vachana_tts(text, v_voice, style)
+        return await _synth_vachana_tts(spoken_input, v_voice, style)
 
     # Edge Neural TTS (with automatic fallback for retired voices)
-    return await _synth_edge_tts(text, chosen, style)
+    return await _synth_edge_tts(spoken_input, chosen, style)

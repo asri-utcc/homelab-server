@@ -470,6 +470,13 @@
           <option value="calm">🎙️ สุขุม นิ่ง ชัดเจน</option>
         </select>
       </div>
+      <div class="field">
+        <label for="set-tts-mode">โหมดการอ่านคำตอบ (Reading Mode)</label>
+        <select id="set-tts-mode">
+          <option value="smart">🎯 อ่านเฉพาะจุดสำคัญ (สรุปสั้นๆ ตัดโค้ดและป้ายระบบ — แนะนำ)</option>
+          <option value="full">📖 อ่านเนื้อหาทั้งหมด (กรองโค้ด ตาราง และป้ายระบบออก)</option>
+        </select>
+      </div>
       <div class="toggle-row">
         <div>
           <div class="title">🗣️ อ่านคำตอบ AI ออกเสียงอัตโนมัติ</div>
@@ -893,6 +900,7 @@
   const selStt = document.getElementById('set-stt');
   const selVoice = document.getElementById('set-tts-voice');
   const selVoiceStyle = document.getElementById('set-tts-style');
+  const selTtsMode = document.getElementById('set-tts-mode');
   const chkAutoTts = document.getElementById('chk-auto-tts');
   const chkSoundFx = document.getElementById('chk-sound-fx');
   const chkHud = document.getElementById('chk-hud-visible');
@@ -916,6 +924,7 @@
   selModel.value = localStorage.getItem('core_default_model') || 'auto';
   selStt.value = localStorage.getItem('stt_engine') || 'whisper';
   if (selVoiceStyle) selVoiceStyle.value = localStorage.getItem('core_tts_style') || 'natural';
+  if (selTtsMode) selTtsMode.value = localStorage.getItem('core_tts_mode') === 'full' ? 'full' : 'smart';
   chkAutoTts.checked = localStorage.getItem('core_auto_tts') === '1';
   chkSoundFx.checked = localStorage.getItem('gemini_sound_enabled') !== '0';
   chkHud.checked = localStorage.getItem('core_hud_hidden') !== '1';
@@ -968,6 +977,7 @@
   }).catch(() => {});
   selVoice.addEventListener('change', () => { localStorage.setItem('core_tts_voice', selVoice.value); showToast('✅ บันทึกเสียงพูด AI แล้ว'); });
   selVoiceStyle?.addEventListener('change', () => { localStorage.setItem('core_tts_style', selVoiceStyle.value); showToast('✅ บันทึกสไตล์น้ำเสียงแล้ว'); });
+  selTtsMode?.addEventListener('change', () => { localStorage.setItem('core_tts_mode', selTtsMode.value === 'full' ? 'full' : 'smart'); showToast(selTtsMode.value === 'full' ? '📖 เปลี่ยนเป็นโหมดอ่านเนื้อหาทั้งหมด' : '🎯 เปลี่ยนเป็นโหมดอ่านเฉพาะจุดสำคัญ'); });
 
   let testAudio = null;
   document.getElementById('btn-test-voice').addEventListener('click', async () => {

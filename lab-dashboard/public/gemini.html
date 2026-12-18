@@ -1315,6 +1315,11 @@ body::before {
   color: var(--cyan);
   box-shadow: 0 0 10px rgba(0, 229, 255, 0.3);
 }
+#btn-tts-mode.is-active {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(52, 211, 153, 0.45);
+  color: #6ee7b7;
+}
 
 .msg__body { font-size: 14px; line-height: 1.65; word-break: break-word; white-space: pre-wrap; }
 .msg--assistant .msg__body { white-space: normal; }
@@ -4476,6 +4481,7 @@ body::before {
           <div class="core-strip-left">
             <button type="button" id="btn-sound" class="btn" style="display:none;">🔊 เสียง</button>
             <button type="button" id="btn-tts-auto" class="btn" title="อ่านคำตอบ AI ออกเสียงอัตโนมัติ (ตั้งค่าเสียงได้ที่หน้า ⚙️ ตั้งค่า)">🗣️ อ่านอัตโนมัติ</button>
+            <button type="button" id="btn-tts-mode" class="btn" title="สลับโหมดการอ่านออกเสียง: อ่านเฉพาะจุดสำคัญ หรือ อ่านเนื้อหาเต็ม (กรองโค้ดและป้ายระบบ)">🎯 จุดสำคัญ</button>
             <select id="sel-tts-voice" class="btn" style="display:none;">
               <option value="th-TH-PremwadeeNeural">👩 เปรมวดี (ไทย - หญิง ธรรมชาติ)</option>
             </select>
@@ -4782,6 +4788,7 @@ body::before {
         <button type="button" id="modal-btn-pin-chat" class="btn settings-tool-btn">☆ ปักหมุดแชทนี้</button>
         <button type="button" id="modal-btn-rename-chat" class="btn settings-tool-btn">✏️ เปลี่ยนชื่อหัวข้อ</button>
         <button type="button" id="modal-btn-tts-auto" class="btn settings-tool-btn">🗣️ อ่านอัตโนมัติ: ปิด</button>
+        <button type="button" id="modal-btn-tts-mode" class="btn settings-tool-btn">🎯 อ่าน: จุดสำคัญ</button>
         <button type="button" id="modal-btn-sound" class="btn settings-tool-btn">🔊 เสียงเอฟเฟกต์ (Sound FX)</button>
         <button type="button" id="modal-btn-memory" class="btn settings-tool-btn">🧠 ความจำระยะยาว (Memory)</button>
         <button type="button" class="btn settings-tool-btn" data-mra-open title="สถานะโมเดล, อนุมัติโมเดลใหม่, Pareto และวิจัยภายนอก">🧭 จัดการโมเดล AI</button>
@@ -9975,8 +9982,6 @@ body::before {
           // When queue is empty AND no job is running: finish run and persist history
           clearInterval(pollTimer);
           pollTimer = null;
-          currentTurnJobId = null;
-          currentTurnResponseBody = null;
           finishRun();
           persistHistory();
         }
@@ -10355,10 +10360,12 @@ body::before {
     }
   }
 
-  // ── Speaker / Text-to-Speech (Edge Neural TTS + Browser Fallback) ─────────
+  // ── Speaker / Text-to-Speech (Smart Key-Points + Expressive Neural TTS) ─
   const btnTtsAuto = document.getElementById('btn-tts-auto');
+  const btnTtsMode = document.getElementById('btn-tts-mode');
   const selTtsVoice = document.getElementById('sel-tts-voice');
   let autoTtsEnabled = localStorage.getItem('core_auto_tts') === '1';
+  let ttsReadMode = localStorage.getItem('core_tts_mode') === 'full' ? 'full' : 'smart';
   let selectedTtsVoice = localStorage.getItem('core_tts_voice') || 'vachana:th_f_1';
   let selectedTtsStyle = localStorage.getItem('core_tts_style') || 'natural';
   let neuralTtsAvailable = true;
@@ -10368,14 +10375,27 @@ body::before {
   let ttsQueueToken = 0;
 
   function syncAutoTtsBtn() {
+    const isSmart = ttsReadMode !== 'full';
     if (btnTtsAuto) {
       btnTtsAuto.classList.toggle('is-active', autoTtsEnabled);
       btnTtsAuto.textContent = autoTtsEnabled ? '🗣️ อ่านอัตโนมัติ: เปิด' : '🗣️ อ่านอัตโนมัติ';
+    }
+    if (btnTtsMode) {
+      btnTtsMode.classList.toggle('is-active', isSmart);
+      btnTtsMode.textContent = isSmart ? '🎯 จุดสำคัญ' : '📖 อ่านเต็ม';
+      btnTtsMode.title = isSmart
+        ? 'โหมดอ่านปัจจุบัน: สรุปเฉพาะจุดสำคัญ (คลิกเพื่อสลับเป็นอ่านเนื้อหาเต็ม)'
+        : 'โหมดอ่านปัจจุบัน: อ่านเนื้อหาเต็มแบบกรองโค้ดและป้ายระบบ (คลิกเพื่อสลับเป็นเฉพาะจุดสำคัญ)';
     }
     const modalBtnTts = document.getElementById('modal-btn-tts-auto');
     if (modalBtnTts) {
       modalBtnTts.classList.toggle('btn--primary', autoTtsEnabled);
       modalBtnTts.textContent = autoTtsEnabled ? '🗣️ อ่านอัตโนมัติ: เปิด' : '🗣️ อ่านอัตโนมัติ: ปิด';
+    }
+    const modalBtnMode = document.getElementById('modal-btn-tts-mode');
+    if (modalBtnMode) {
+      modalBtnMode.classList.toggle('btn--primary', isSmart);
+      modalBtnMode.textContent = isSmart ? '🎯 อ่าน: จุดสำคัญ' : '📖 อ่าน: เนื้อหาเต็ม';
     }
   }
   syncAutoTtsBtn();
@@ -10401,6 +10421,9 @@ body::before {
       autoTtsEnabled = ev.newValue === '1';
       syncAutoTtsBtn();
       if (!autoTtsEnabled) stopSpeaking();
+    } else if (ev.key === 'core_tts_mode') {
+      ttsReadMode = ev.newValue === 'full' ? 'full' : 'smart';
+      syncAutoTtsBtn();
     } else if (ev.key === 'stt_engine' && ev.newValue) {
       sttEngine = ev.newValue;
       if (typeof syncSttModeUi === 'function') syncSttModeUi();
@@ -10422,10 +10445,19 @@ body::before {
     syncAutoTtsBtn();
     if (!autoTtsEnabled) stopSpeaking();
   }
+  function toggleTtsReadMode() {
+    ttsReadMode = ttsReadMode === 'smart' ? 'full' : 'smart';
+    localStorage.setItem('core_tts_mode', ttsReadMode);
+    syncAutoTtsBtn();
+  }
   if (btnTtsAuto) {
     btnTtsAuto.addEventListener('click', toggleAutoTtsSetting);
   }
+  if (btnTtsMode) {
+    btnTtsMode.addEventListener('click', toggleTtsReadMode);
+  }
   document.getElementById('modal-btn-tts-auto')?.addEventListener('click', toggleAutoTtsSetting);
+  document.getElementById('modal-btn-tts-mode')?.addEventListener('click', toggleTtsReadMode);
 
   function populateVoiceSelect(neuralVoices) {
     if (!selTtsVoice) return;
@@ -10497,15 +10529,184 @@ body::before {
 
   function cleanTextForSpeech(rawText) {
     let t = String(rawText || '');
-    t = t.replace(/```[\s\S]*?```/g, ', ดูโค้ดบนหน้าจอนะคะ, ');
-    t = t.replace(/https?:\/\/\S+/g, '');
-    t = t.replace(/file:\/\/\S+/g, '');
-    // Preserve natural pauses & emotional markers for backend expressive prosody
+    t = t.replace(/```[\s\S]*?```/g, ' ');
+    t = t.replace(/\[([^\]]+)\]\((?:https?|file):\/\/[^)]+\)/g, '$1');
+    t = t.replace(/https?:\/\/\S+/g, ' ');
+    t = t.replace(/file:\/\/\S+/g, ' ');
+    t = t.replace(/(?:\/home|\/tmp|\/etc|\/var|\/usr|\/opt)\/[^\s,;)"'`]+/g, ' ');
+    t = t.replace(/#L\d+(?:-L?\d+)?\b/g, ' ');
+    t = t.replace(/\b(?:job|sess|bv_sess)_[A-Za-z0-9_]+\b/g, ' ');
+    t = t.replace(/\b(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{8,40}\b/gi, ' ');
+    t = t.replace(/\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/gi, ' ');
+    t = t.replace(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF\uFE0F]/gu, ' ');
     t = t.replace(/\n\s*[-*•]\s*/g, '\n');
     t = t.replace(/\n{3,}/g, '\n\n');
     t = t.replace(/[*_~`#>|]/g, ' ');
     t = t.replace(/[ \t]+/g, ' ').trim();
     return t;
+  }
+
+  const TTS_SYSTEM_BANNER_RE = /^(?:(?:🧠|↪️)\s*(?:Auto|สลับ|Retry)|🔍\s*ตรวจแล้ว(?:ผ่าน|ไม่ผ่าน)|📋\s*ต่อจากแชท|⚠️\s*(?:เริ่มรอบแก้ไข|ข้อผิดพลาดระบบ))/i;
+  const TTS_ROUTER_META_RE = /(?:\bAcc\d+\b|\bLadder\b|\bsubagent\b|ยาก\s*\d+\s*\/\s*100|ระดับ\s*(?:ง่าย|กลาง|ยาก|สูงสุด))/i;
+  const TTS_SUMMARY_HEADING_RE = /(?:สรุป|จุดสำคัญ|ข้อสรุป|ประเด็นสำคัญ|ผลลัพธ์|สิ่งที่(?:ทำ|แก้ไข|ตรวจพบ|เปลี่ยนแปลง)|สาเหตุ|ปัญหาที่พบ|คำตอบ|คำแนะนำ|ข้อควรระวัง|แนวทาง|ขั้นตอนถัดไป|tl;?dr|summary|key\s*(?:points?|takeaways?)|result|conclusion|root\s*cause|fix|important|verdict)/i;
+  const TTS_SKIP_HEADING_RE = /(?:รายละเอียด(?:ไฟล์|โค้ด|ขั้นตอน)|ขั้นตอนการตรวจสอบ|โค้ดที่แก้|ไฟล์ที่เกี่ยวข้อง|debug|trace|log|appendix)/i;
+  const TTS_FILLER_LINE_RE = /^(?:โอเค(?:ครับ|ค่ะ)?|ได้(?:ครับ|ค่ะ)|ได้เลย(?:ครับ|ค่ะ)|เดี๋ยว(?:ผม|หนู|เรา)?(?:ลอง|จะ)?(?:เช็ค|ตรวจ|ดู|ค้นหา|รัน|เปิด|อ่าน)|จากการ(?:ตรวจสอบ|ดู|เปิด|เช็ค|อ่าน)|ต่อไปนี้คือ|ด้านล่างนี้คือ|มาดูกัน|เริ่มจาก|ขออนุญาต)/;
+  const TTS_VERDICT_START_RE = /^(?:✅|❌|⚠️|🚨|💡|สรุป(?:คือ|สั้นๆ|ผล)?|สาเหตุ(?:หลัก)?(?:คือ)?|ผลลัพธ์(?:คือ)?|แก้ไขเรียบร้อย|สำคัญ(?:คือ)?|แนะนำ(?:ให้)?|พบปัญหา)/;
+
+  function isTechnicalInlineCode(text) {
+    const s = String(text || '').trim();
+    if (!s) return true;
+    if (/[\/\\{}\[\]()=<>]|#L\d+|^--?[a-z0-9]/i.test(s)) return true;
+    if (/^(?:https?|file):/i.test(s)) return true;
+    if (/\.(?:js|ts|jsx|tsx|py|html|css|json|md|sh|log|jsonl|ya?ml|sql|mp4|png|jpe?g|webp|pdf|glb)$/i.test(s)) return true;
+    if (/^(?:job|sess|bv_sess)_/i.test(s)) return true;
+    if (s.length > 24 && /[._:-]/.test(s)) return true;
+    return false;
+  }
+
+  function extractSpeechPayload(msgEl, mode) {
+    const bodyEl = msgEl && msgEl.querySelector('.msg__body');
+    if (!bodyEl) return null;
+
+    const clone = bodyEl.cloneNode(true);
+    const hadCode = Boolean(clone.querySelector('.md-code-block, pre'));
+    const hadTable = Boolean(clone.querySelector('.md-table-wrap, table'));
+    const hadMedia = Boolean(clone.querySelector('.md-img-card, .md-img-gallery, .md-video-card, .md-video-gallery, .md-file-actions'));
+
+    clone.querySelectorAll('.md-code-block, pre, .md-table-wrap, table, .md-img-card, .md-img-gallery, .md-video-card, .md-video-gallery, .md-file-actions, .md-dl-chip, .md-share-chip, .md-copy-btn, button, script, style, svg').forEach((n) => n.remove());
+
+    clone.querySelectorAll('blockquote').forEach((bq) => {
+      const txt = (bq.textContent || '').trim();
+      if (!txt || TTS_SYSTEM_BANNER_RE.test(txt) || (TTS_ROUTER_META_RE.test(txt) && txt.length < 320)) {
+        bq.remove();
+      }
+    });
+
+    clone.querySelectorAll('code').forEach((c) => {
+      if (isTechnicalInlineCode(c.textContent)) {
+        c.replaceWith(document.createTextNode(' '));
+      }
+    });
+
+    const blocks = [];
+    let currentHeading = '';
+    const walkNodes = clone.querySelectorAll('h1, h2, h3, h4, p, li, blockquote');
+    if (walkNodes.length > 0) {
+      walkNodes.forEach((node) => {
+        if (node.closest('blockquote') && node.tagName !== 'BLOCKQUOTE') return;
+        const tag = node.tagName.toLowerCase();
+        const rawBlockText = (node.innerText || node.textContent || '').trim();
+        const clean = cleanTextForSpeech(rawBlockText);
+        if (!clean || !/[ก-๙A-Za-z0-9]/.test(clean)) return;
+        if (/^h[1-4]$/.test(tag)) {
+          currentHeading = clean;
+          return;
+        }
+        blocks.push({
+          text: clean,
+          raw: rawBlockText,
+          tag,
+          heading: currentHeading,
+          isSummarySection: TTS_SUMMARY_HEADING_RE.test(currentHeading),
+          isSkipSection: TTS_SKIP_HEADING_RE.test(currentHeading),
+          isVerdict: TTS_VERDICT_START_RE.test(rawBlockText),
+          isFiller: TTS_FILLER_LINE_RE.test(clean),
+          hasBold: Boolean(node.querySelector('strong')),
+        });
+      });
+    } else {
+      const fallbackRaw = (clone.innerText || clone.textContent || '').trim();
+      fallbackRaw.split(/\n+/).forEach((line) => {
+        const clean = cleanTextForSpeech(line);
+        if (clean && /[ก-๙A-Za-z0-9]/.test(clean)) {
+          blocks.push({
+            text: clean,
+            raw: line,
+            tag: 'p',
+            heading: '',
+            isSummarySection: false,
+            isSkipSection: false,
+            isVerdict: TTS_VERDICT_START_RE.test(line.trim()),
+            isFiller: TTS_FILLER_LINE_RE.test(clean),
+            hasBold: false,
+          });
+        }
+      });
+    }
+
+    const fullCleanProse = blocks.map((b) => b.text).join('\n').trim();
+    if (!fullCleanProse) {
+      let note = '';
+      if (hadCode && hadMedia) note = 'เตรียมโค้ดและไฟล์ผลลัพธ์ไว้ให้บนหน้าจอแล้วค่ะ';
+      else if (hadCode) note = 'เตรียมโค้ดไว้ให้บนหน้าจอแล้วนะคะ';
+      else if (hadTable) note = 'สรุปข้อมูลเป็นตารางไว้บนหน้าจอแล้วค่ะ';
+      else if (hadMedia) note = 'แสดงไฟล์ผลลัพธ์ไว้บนหน้าจอแล้วค่ะ';
+      return note ? { text: note, contextText: '', isShort: true } : null;
+    }
+
+    if (mode !== 'smart' || fullCleanProse.length <= 260) {
+      return { text: fullCleanProse, contextText: fullCleanProse, isShort: fullCleanProse.length <= 260 };
+    }
+
+    // Build client-side Smart Key-Points draft (0ms fallback & browser-TTS source)
+    const total = blocks.length;
+    const picked = [];
+    const seen = new Set();
+    let charBudget = 0;
+
+    const addBlock = (b, maxLimit = 460) => {
+      if (!b || seen.has(b.text)) return false;
+      if (charBudget > 0 && charBudget + b.text.length > maxLimit) return false;
+      seen.add(b.text);
+      picked.push(b.text);
+      charBudget += b.text.length + 1;
+      return true;
+    };
+
+    // Priority 1: explicit summary/conclusion/warning blocks
+    for (const b of blocks) {
+      if (b.isSummarySection || b.isVerdict || b.tag === 'blockquote') {
+        addBlock(b, 460);
+      }
+    }
+
+    // Priority 2: score remaining non-skip blocks if we don't have enough key points yet
+    if (charBudget < 160) {
+      const scored = blocks
+        .map((b, idx) => {
+          let score = 0;
+          if (b.isSummarySection) score += 6;
+          if (b.isVerdict) score += 5;
+          if (b.hasBold) score += 2;
+          if (/\d+(?:\.\d+)?\s*(?:%|บาท|kWh|W|ms|วินาที|นาที|ไฟล์|จุด|ข้อ)/i.test(b.text)) score += 2;
+          if (/(?:เรียบร้อย|สำเร็จ|สาเหตุ|แก้ไข|ปัญหา|แนะนำ|ควร|สรุป|สำคัญ|ปกติ|ล้มเหลว)/.test(b.text)) score += 2;
+          if (idx >= total - 2) score += 2;
+          if (b.isSkipSection) score -= 5;
+          if (b.isFiller) score -= 4;
+          return { b, idx, score };
+        })
+        .filter((x) => x.score > 0)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 4)
+        .sort((a, b) => a.idx - b.idx);
+
+      for (const item of scored) {
+        addBlock(item.b, 460);
+      }
+    }
+
+    if (picked.length === 0) {
+      for (const b of blocks.slice(-2)) {
+        addBlock(b, 420);
+      }
+    }
+
+    const smartDraft = (picked.join(' ') || fullCleanProse.slice(-380)).trim();
+    return {
+      text: smartDraft,
+      contextText: fullCleanProse.slice(0, 6000),
+      isShort: false,
+    };
   }
 
   function splitSpeechChunks(text, maxLen = 170) {
@@ -10600,9 +10801,15 @@ body::before {
   async function speakMessage(msgEl, btnEl) {
     if (!msgEl) return;
     const bodyEl = msgEl.querySelector('.msg__body');
-    const raw = (bodyEl && (bodyEl.innerText || bodyEl.textContent)) || '';
-    const cleaned = cleanTextForSpeech(raw);
-    if (!cleaned) return;
+    const chosen = localStorage.getItem('core_tts_voice') || selectedTtsVoice || 'en-US-AvaMultilingualNeural';
+    const chosenStyle = localStorage.getItem('core_tts_style') || selectedTtsStyle || 'natural';
+    const mode = localStorage.getItem('core_tts_mode') === 'full' ? 'full' : (ttsReadMode || 'smart');
+    selectedTtsVoice = chosen;
+    selectedTtsStyle = chosenStyle;
+    ttsReadMode = mode;
+
+    const payload = extractSpeechPayload(msgEl, mode);
+    if (!payload || !payload.text) return;
 
     stopSpeaking();
     const token = ++ttsQueueToken;
@@ -10610,37 +10817,46 @@ body::before {
     if (btn) {
       activeSpeakBtn = btn;
       btn.classList.add('is-speaking');
-      btn.textContent = '⏳ กำลังโหลด...';
+      btn.textContent = (mode === 'smart' && !payload.isShort) ? '⏳ กำลังสรุปเสียง...' : '⏳ กำลังโหลด...';
     }
 
-    const chosen = localStorage.getItem('core_tts_voice') || selectedTtsVoice || 'en-US-AvaMultilingualNeural';
-    const chosenStyle = localStorage.getItem('core_tts_style') || selectedTtsStyle || 'natural';
-    selectedTtsVoice = chosen;
-    selectedTtsStyle = chosenStyle;
     if (chosen.startsWith('browser:') || !neuralTtsAvailable) {
       if (btn) btn.textContent = '⏹️ หยุด (Browser)';
       const pref = chosen.startsWith('browser:') ? decodeURIComponent(chosen.slice(8)) : '';
-      speakWithBrowser(cleaned, token, pref);
+      speakWithBrowser(payload.text, token, pref);
       return;
     }
 
-    let blob = null;
-    try {
-      const res = await fetch('/api/tts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: cleaned, voice: chosen, style: chosenStyle })
-      });
-      if (token !== ttsQueueToken) return;
-      if (!res.ok) throw new Error('TTS HTTP ' + res.status);
-      blob = await res.blob();
-      if (token !== ttsQueueToken) return;
-    } catch (err) {
-      console.warn('Edge Neural TTS fetch failed, falling back to browser voice:', err);
-      if (token !== ttsQueueToken) return;
-      if (btn) btn.textContent = '⏹️ หยุด (Browser)';
-      speakWithBrowser(cleaned, token, '');
-      return;
+    const rawLen = (bodyEl && bodyEl.dataset.raw ? bodyEl.dataset.raw.length : payload.text.length);
+    const cacheKey = `${mode}|${chosen}|${chosenStyle}|${rawLen}`;
+    let blob = (msgEl._ttsBlobCache && msgEl._ttsBlobCache[cacheKey]) || null;
+
+    if (!blob) {
+      try {
+        const res = await fetch('/api/tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            text: payload.text,
+            contextText: payload.contextText,
+            voice: chosen,
+            style: chosenStyle,
+            mode
+          })
+        });
+        if (token !== ttsQueueToken) return;
+        if (!res.ok) throw new Error('TTS HTTP ' + res.status);
+        blob = await res.blob();
+        if (token !== ttsQueueToken) return;
+        msgEl._ttsBlobCache = msgEl._ttsBlobCache || {};
+        msgEl._ttsBlobCache[cacheKey] = blob;
+      } catch (err) {
+        console.warn('Edge Neural TTS fetch failed, falling back to browser voice:', err);
+        if (token !== ttsQueueToken) return;
+        if (btn) btn.textContent = '⏹️ หยุด (Browser)';
+        speakWithBrowser(payload.text, token, '');
+        return;
+      }
     }
 
     try {
@@ -10667,7 +10883,7 @@ body::before {
     }
   }
 
-  function finishRun() {
+  function finishRun(opts = {}) {
     const finishedBody = currentTurnResponseBody;
     isSseActive = false;
     isRunning = false;
@@ -10690,7 +10906,7 @@ body::before {
     if (currentSessionId && document.visibilityState === 'visible') {
       markSessionRead(currentSessionId);
     }
-    if (autoTtsEnabled && finishedBody && finishedBody.closest) {
+    if (!opts.aborted && autoTtsEnabled && finishedBody && finishedBody.closest) {
       const msgEl = finishedBody.closest('.msg--assistant');
       if (msgEl) speakMessage(msgEl);
     }
@@ -10708,7 +10924,7 @@ body::before {
         body: JSON.stringify({ sessionId: currentSessionId })
       });
     } catch (_) {}
-    finishRun();
+    finishRun({ aborted: true });
   });
 
   // ── Voice Command Input (Web Speech API) ──────────────────────────────────

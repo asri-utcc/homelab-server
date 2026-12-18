@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const CALL_JS = fs.readFileSync(path.join(__dirname, '..', 'public', 'call.js'), 'utf8');
 
-function createHarness({ userAgent = 'Mozilla/5.0 (Linux; Android 14) Chrome/130', withSR = true, prefs = {} } = {}) {
+function createHarness({ userAgent = 'Mozilla/5.0 (Linux; Android 14) Chrome/130', withSR = true, prefs = {}, brainHandler = null } = {}) {
   const elements = new Map();
   const makeEl = (id, tag = 'div') => {
     const classes = new Set();
@@ -175,9 +175,12 @@ function createHarness({ userAgent = 'Mozilla/5.0 (Linux; Android 14) Chrome/130
     }
     if (url === '/api/voice/brain') {
       const body = JSON.parse(opts.body || '{}');
+      const payload = brainHandler
+        ? brainHandler(body)
+        : { ok: true, model: 'gemini-3.1-flash-lite', reply: `รับทราบเรื่อง ${body.text} ค่ะ`, tools: [], costThb: 0.01 };
       return {
         ok: true, status: 200,
-        json: async () => ({ ok: true, model: 'gemini-3.1-flash-lite', reply: `รับทราบเรื่อง ${body.text} ค่ะ`, tools: [], costThb: 0.01 }),
+        json: async () => payload,
       };
     }
     return { ok: true, status: 200, json: async () => ({ ok: true }) };
@@ -330,4 +333,34 @@ test('3 rapid empty Web Speech cut-offs auto-switch to Whisper Local instead of 
   assert.equal(h.stats.getUserMediaCalls, 1, 'Must switch to Whisper Local after 3 rapid cut-offs');
   assert.equal(h.stats.audioCtxResumeCalls, 1, 'Must resume AudioContext for Whisper VAD');
   h.hangup();
+});
+
+test('hangup_call / brain hangup=true speaks farewell first, then ends call without reopening mic', async () => {
+  const h = createHarness({
+    withSR: true,
+    prefs: { liteStt: 'auto' },
+    brainHandler: () => ({
+      ok: true,
+      model: 'gemini-3.1-flash-lite',
+      reply: 'รับทราบครับ นายท่าน บ่าวขอวางสายเลยนะขอรับ',
+      tools: [{ name: 'hangup_call', args: { reason: 'นายท่านสั่งวางสาย' }, result: { ok: true, hangup: true } }],
+      hangup: true,
+      hangupReason: 'นายท่านสั่งวางสาย',
+      costThb: 0.01,
+    }),
+  });
+  h.startCall();
+  await sleep(480);
+  const srCountBefore = h.stats.srInstances.length;
+  const sr = h.stats.srInstances.at(-1);
+  sr.onresult({ results: [{ isFinal: true, 0: { transcript: 'วางสายเลยครับ' } }] });
+  sr.onend();
+
+  // Wait for brain + farewell audio (20ms) + hangup
+  await sleep(250);
+  const ttsCalls = h.stats.fetchCalls.filter((c) => c.url === '/api/tts');
+  assert.ok(ttsCalls.some((c) => JSON.parse(c.opts.body).text.includes('ขอวางสาย')), 'Should play farewell TTS audio before hanging up');
+  assert.equal(h.elements.get('body').classList.contains('in-call'), false, 'Call must end after farewell finishes');
+  assert.match(h.elements.get('status').textContent, /วางสายแล้ว/);
+  assert.equal(h.stats.srInstances.length, srCountBefore, 'Must NOT reopen SpeechRecognition after hangup');
 });

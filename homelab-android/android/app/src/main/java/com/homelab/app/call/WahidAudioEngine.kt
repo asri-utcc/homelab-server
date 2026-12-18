@@ -47,6 +47,7 @@ import java.nio.ByteOrder
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.sqrt
 
@@ -68,6 +69,7 @@ class WahidAudioEngine(
         fun onSpeakingState(aiSpeaking: Boolean, userSpeaking: Boolean, thinking: Boolean)
         fun onCostUpdated(costThb: Double)
         fun onAudioRouteUpdated(route: AudioRouteMode, btAvailable: Boolean, btName: String)
+        fun onHangupRequested(reason: String)
         fun onError(message: String)
     }
 
@@ -641,6 +643,8 @@ class WahidAudioEngine(
 
                 val reply = brainJson.optString("reply").trim()
                 val switchModeStr = brainJson.optString("switchMode").trim()
+                val hangupRequested = brainJson.optBoolean("hangup", false)
+                val hangupReason = brainJson.optString("hangupReason", "นายท่านสั่งวางสาย").trim()
                 val turnCost = brainJson.optDouble("costThb", 0.0)
                 if (turnCost > 0.0) {
                     accumulatedCostThb += turnCost
@@ -651,6 +655,12 @@ class WahidAudioEngine(
                     callbacks.onTranscriptAdded("model", reply)
                     appendHistory("model", reply)
                     speakLiteWithMicPause(recorder, pcmBuf, reply, cacheKey = null)
+                }
+
+                if (hangupRequested) {
+                    callbacks.onTranscriptAdded("sys", "📴 กำลังวางสายตามคำสั่ง…")
+                    callbacks.onHangupRequested(hangupReason.ifBlank { "นายท่านสั่งวางสาย" })
+                    return
                 }
 
                 if (switchModeStr.equals("live", ignoreCase = true)) {
@@ -929,6 +939,10 @@ class WahidAudioEngine(
         val wsClosed = AtomicBoolean(false)
         val goAwayReconnect = AtomicBoolean(false)
         val switchBackRequested = AtomicBoolean(false)
+        val hangupRequested = AtomicBoolean(false)
+        val hangupArmedAt = AtomicLong(0L)
+        val hangupTurnDoneAt = AtomicLong(0L)
+        val hangupReasonRef = AtomicReference("นายท่านสั่งวางสาย")
         val inputTranscriptBuf = StringBuilder()
         val outputTranscriptBuf = StringBuilder()
         val pcmOutChannel = Channel<ByteArray>(capacity = 96)
@@ -956,7 +970,11 @@ class WahidAudioEngine(
                     isHotSwitch = isHotSwitch,
                     incomingSummary = incomingSummary,
                     switchBackRequested = switchBackRequested,
-                    goAwayReconnect = goAwayReconnect
+                    goAwayReconnect = goAwayReconnect,
+                    hangupRequested = hangupRequested,
+                    hangupArmedAt = hangupArmedAt,
+                    hangupTurnDoneAt = hangupTurnDoneAt,
+                    hangupReasonRef = hangupReasonRef
                 )
             }
 
@@ -1043,6 +1061,17 @@ class WahidAudioEngine(
         try {
             recorder.startRecording()
             while (scope.isActive && active && currentMode == CallMode.LIVE && !wsClosed.get() && !goAwayReconnect.get()) {
+                if (hangupRequested.get()) {
+                    val turnDone = hangupTurnDoneAt.get()
+                    val armedAt = hangupArmedAt.get()
+                    val nowMs = System.currentTimeMillis()
+                    val readyToHangup = (turnDone > 0L && (nowMs - turnDone) >= 800L && pcmOutChannel.isEmpty)
+                        || (armedAt > 0L && (nowMs - armedAt) >= 4500L)
+                    if (readyToHangup) {
+                        callbacks.onHangupRequested(hangupReasonRef.get())
+                        return
+                    }
+                }
                 if (switchBackRequested.get()) {
                     delay(1400L)
                     hotSwitchMode(CallMode.LITE, reason = "user_requested_lite")
@@ -1100,7 +1129,7 @@ class WahidAudioEngine(
             if (liveAudioTrack === track) liveAudioTrack = null
         }
 
-        if (active && currentMode == CallMode.LIVE && (wsClosed.get() || goAwayReconnect.get()) && !switching) {
+        if (active && currentMode == CallMode.LIVE && (wsClosed.get() || goAwayReconnect.get()) && !switching && !hangupRequested.get()) {
             if (goAwayReconnect.get() || liveResumeHandle != null) {
                 callbacks.onTranscriptAdded("sys", "🔄 กำลังต่อสาย Gemini Live ใหม่อัตโนมัติ...")
                 delay(600L)
@@ -1124,7 +1153,11 @@ class WahidAudioEngine(
         isHotSwitch: Boolean,
         incomingSummary: String,
         switchBackRequested: AtomicBoolean,
-        goAwayReconnect: AtomicBoolean
+        goAwayReconnect: AtomicBoolean,
+        hangupRequested: AtomicBoolean,
+        hangupArmedAt: AtomicLong,
+        hangupTurnDoneAt: AtomicLong,
+        hangupReasonRef: AtomicReference<String>
     ) {
         val msg = runCatching { JSONObject(raw) }.getOrNull() ?: return
 
@@ -1197,6 +1230,12 @@ class WahidAudioEngine(
                     val respJson = runCatching { postJson("$baseUrl/api/voice/tool", toolPayload) }.getOrNull()
                     val resultObj = respJson?.optJSONObject("result")
                         ?: JSONObject().put("ok", false).put("error", "เรียกเครื่องมือไม่สำเร็จ")
+                    if (name == "hangup_call" && resultObj.optBoolean("ok", false) && resultObj.optBoolean("hangup", true)) {
+                        hangupReasonRef.set(resultObj.optString("reason", "นายท่านสั่งวางสาย").ifBlank { "นายท่านสั่งวางสาย" })
+                        hangupArmedAt.set(System.currentTimeMillis())
+                        hangupRequested.set(true)
+                        callbacks.onTranscriptAdded("sys", "📴 กำลังวางสายตามคำสั่ง…")
+                    }
 
                     responses.put(
                         JSONObject()
@@ -1268,6 +1307,9 @@ class WahidAudioEngine(
                 }
                 pendingTurnUsage.getAndSet(null)?.let { u ->
                     accumulateLiveUsage(u)
+                }
+                if (hangupRequested.get()) {
+                    hangupTurnDoneAt.compareAndSet(0L, System.currentTimeMillis())
                 }
             }
         }

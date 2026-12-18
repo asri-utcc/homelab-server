@@ -383,6 +383,12 @@ class WahidCallService : Service() {
                         )
                     }
 
+                    override fun onHangupRequested(reason: String) {
+                        scope.launch {
+                            teardownCall("วางสายแล้ว · $reason")
+                        }
+                    }
+
                     override fun onError(message: String) {
                         _state.value = _state.value.copy(statusText = "⚠️ $message")
                     }

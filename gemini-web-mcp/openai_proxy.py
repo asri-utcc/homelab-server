@@ -37,11 +37,17 @@ RUN_SESSION_TTL_SEC = 900.0
 
 KNOWN_MODELS: list[dict[str, str]] = [
     {"slug": "auto", "web_model": "auto", "label": "Auto"},
-    {"slug": "hydrogen", "web_model": "gemini-4-hydrogen", "label": "Gemini 4 Hydrogen"},
-    {"slug": "neon", "web_model": "gemini-neon", "label": "Gemini Neon"},
+    {"slug": "hydrogen", "web_model": "56fdd199312815e2", "label": "Gemini 4 Helium/Hydrogen"},
+    {"slug": "neon", "web_model": "e6fa609c3fa255c0", "label": "Gemini Neon"},
     {"slug": "carbon", "web_model": "gemini-carbon", "label": "Gemini Carbon"},
 ]
-SLUG_TO_WEB_MODEL = {m["slug"]: m["web_model"] for m in KNOWN_MODELS}
+SLUG_TO_WEB_MODEL = {
+    **{m["slug"]: m["web_model"] for m in KNOWN_MODELS},
+    "helium": "56fdd199312815e2",
+    "flash": "56fdd199312815e2",
+    "fast": "56fdd199312815e2",
+    "thinking": "e6fa609c3fa255c0",
+}
 
 _manager: GeminiWebManager | None = None
 _run_sessions: dict[str, dict[str, Any]] = {}

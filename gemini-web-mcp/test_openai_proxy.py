@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import json
 import unittest
 from pathlib import Path
 
-from client_manager import _is_auth_error
+from client_manager import _is_auth_error, _match_fallback_model
 from openai_proxy import (
     _CANNED_ERROR_RE,
     _PREMATURE_BAILOUT_RE,
@@ -14,6 +15,7 @@ from openai_proxy import (
     _build_delta_prompt_and_files,
     _build_prompt_and_files,
     _needs_recovery,
+    _resolve_model_and_account,
     _unlinkify_markdown_urls,
     parse_tool_calls,
 )
@@ -170,6 +172,35 @@ class OpenAIProxyTests(unittest.TestCase):
         self.assertTrue(_is_auth_error(RuntimeError("HTTP 401 expired __Secure-1PSID")))
         self.assertFalse(_is_auth_error(RuntimeError("The connection to Gemini was lost while generating")))
         self.assertFalse(_is_auth_error(TimeoutError("timed out after 45s")))
+
+    def test_model_fallback_handles_thai_helium_rename_and_missing_carbon(self) -> None:
+        @dataclass
+        class FakeModel:
+            model_id: str
+            model_name: str
+            display_name: str
+            description: str
+            aliases: list[str]
+
+        models = [
+            FakeModel("8c46e95b1a07cecc", "gemini-อัตโนมัติ", "อัตโนมัติ", "ปรับตามความต้องการของคุณ", ["อัตโนมัติ"]),
+            FakeModel("56fdd199312815e2", "gemini-ฮีเลียม", "ความช่วยเหลือในเรื่องทั่วๆ ไป", "ฮีเลียม", ["ฮีเลียม"]),
+            FakeModel("e6fa609c3fa255c0", "gemini-neon", "การวิเคราะห์ที่เจาะลึกยิ่งขึ้น", "Neon", ["neon"]),
+        ]
+        for alias in ("gemini-4-hydrogen", "hydrogen", "helium", "Helium4p0", "ฮีเลียม", "flash", "fast"):
+            matched = _match_fallback_model(models, alias)
+            self.assertIsNotNone(matched, alias)
+            self.assertEqual(matched.model_id, "56fdd199312815e2")
+
+        for alias in ("gemini-neon", "thinking", "e6fa609c3fa255c0", "gemini-carbon", "pro", "coding"):
+            matched = _match_fallback_model(models, alias)
+            self.assertIsNotNone(matched, alias)
+            self.assertEqual(matched.model_id, "e6fa609c3fa255c0")
+
+        self.assertIsNone(_match_fallback_model(models, "gemini-nonexistent"))
+        self.assertEqual(_resolve_model_and_account("gemini-web-hydrogen"), ("acc1", "56fdd199312815e2"))
+        self.assertEqual(_resolve_model_and_account("gemini-web-acc2-helium"), ("acc2", "56fdd199312815e2"))
+        self.assertEqual(_resolve_model_and_account("gemini-web-acc2-neon"), ("acc2", "e6fa609c3fa255c0"))
 
 
 if __name__ == "__main__":

@@ -53,6 +53,105 @@ _MODEL_NUMBER_OVERRIDES: dict[str, int] = {
     "gemini-neon": 1,
 }
 
+# Stable model IDs & multilingual fallback keywords so Google renames (e.g. 4 Hydrogen -> Helium4p0/ฮีเลียม)
+# or Thai/English UI localization changes never break model resolution with ValueError.
+_AUTO_MODEL_NAMES = frozenset({"", "auto", "default", "unspecified", "gemini-auto"})
+_MODEL_TIER_FALLBACKS: tuple[dict[str, Any], ...] = (
+    {
+        "triggers": frozenset(
+            {
+                "hydrogen",
+                "4-hydrogen",
+                "gemini-hydrogen",
+                "gemini-4-hydrogen",
+                "helium",
+                "4-helium",
+                "gemini-helium",
+                "gemini-4-helium",
+                "helium4p0",
+                "ฮีเลียม",
+                "gemini-ฮีเลียม",
+                "ความช่วยเหลือในเรื่องทั่วๆ ไป",
+                "flash",
+                "fast",
+                "general",
+                "56fdd199312815e2",
+            }
+        ),
+        "ids": ("56fdd199312815e2",),
+        "keywords": ("56fdd199312815e2", "helium", "ฮีเลียม", "hydrogen", "ความช่วยเหลือ", "fast", "flash"),
+    },
+    {
+        "triggers": frozenset(
+            {
+                "neon",
+                "gemini-neon",
+                "gemini-4-neon",
+                "thinking",
+                "reasoning",
+                "การวิเคราะห์ที่เจาะลึกยิ่งขึ้น",
+                "e6fa609c3fa255c0",
+            }
+        ),
+        "ids": ("e6fa609c3fa255c0",),
+        "keywords": ("e6fa609c3fa255c0", "neon", "การวิเคราะห์", "thinking", "deep"),
+    },
+    {
+        "triggers": frozenset(
+            {
+                "carbon",
+                "gemini-carbon",
+                "gemini-4-carbon",
+                "pro",
+                "coding",
+                "95a4c0abcba24364",
+            }
+        ),
+        # If Google removes Carbon from the picker, fall back to Neon (thinking) rather than crashing.
+        "ids": ("95a4c0abcba24364", "e6fa609c3fa255c0"),
+        "keywords": ("95a4c0abcba24364", "carbon", "coding", "pro", "e6fa609c3fa255c0", "neon"),
+    },
+)
+
+
+def _match_fallback_model(models: list[Any], raw_name: str) -> Any | None:
+    """Resolve a requested model name/slug/id against discovered AvailableModel entries."""
+    low = raw_name.strip().lower()
+    if not low or not models:
+        return None
+
+    by_id = {str(getattr(m, "model_id", "") or "").lower(): m for m in models}
+    haystacks = [
+        (
+            m,
+            " ".join(
+                [
+                    str(getattr(m, "model_id", "") or ""),
+                    str(getattr(m, "model_name", "") or ""),
+                    str(getattr(m, "display_name", "") or ""),
+                    str(getattr(m, "description", "") or ""),
+                    " ".join(str(a) for a in (getattr(m, "aliases", None) or [])),
+                ]
+            ).lower(),
+        )
+        for m in models
+    ]
+
+    for spec in _MODEL_TIER_FALLBACKS:
+        if low in spec["triggers"]:
+            for mid in spec["ids"]:
+                if mid in by_id:
+                    return by_id[mid]
+            for kw in spec["keywords"]:
+                for m, hay in haystacks:
+                    if kw in hay:
+                        return m
+
+    for m, hay in haystacks:
+        if low in hay:
+            return m
+    return None
+
 
 def _apply_single_model_override(model_obj: Any) -> None:
     """Apply known model_number overrides to an AvailableModel instance."""
@@ -379,29 +478,21 @@ class _AccountSlot:
 
     def _resolve_model(self, client: GeminiClient, model_name: str | None) -> Any:
         raw = (model_name or "").strip()
-        if not raw or raw.lower() in ("auto", "default", "unspecified"):
+        if raw.lower() in _AUTO_MODEL_NAMES:
             return None
         resolved: Any = None
         try:
             resolved = client.resolve_model(raw)
         except ValueError:
-            alias_map = {
-                "flash": "hydrogen",
-                "fast": "hydrogen",
-                "thinking": "neon",
-                "pro": "carbon",
-                "coding": "carbon",
-            }
-            low = alias_map.get(raw.lower(), raw.lower())
-            for m in client.list_models() or []:
-                haystack = f"{m.model_name} {m.display_name} {' '.join(m.aliases)}".lower()
-                if low in haystack:
-                    resolved = m
-                    break
+            models = client.list_models() or []
+            resolved = _match_fallback_model(models, raw)
             if resolved is None:
-                resolved = raw
-        if not isinstance(resolved, str):
-            _apply_single_model_override(resolved)
+                avail = [getattr(m, "model_name", str(m)) for m in models]
+                logger.warning(
+                    f"Gemini Web [{self.account_id}] model '{raw}' not found in {avail}; falling back to auto/default."
+                )
+                return None
+        _apply_single_model_override(resolved)
         return resolved
 
     def _format_models(self, client: GeminiClient) -> list[dict[str, Any]]:

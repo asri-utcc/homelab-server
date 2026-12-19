@@ -144,6 +144,21 @@ function emitNativeNotification({
     return { ok: true, id: ev.id, deliveredLive, activeClients: nativeClients.size };
 }
 
+function emitNativeCommand(eventName = 'phone_cmd', payload = {}) {
+    const safeEvent = String(eventName || 'phone_cmd').replace(/[^a-zA-Z0-9_-]/g, '');
+    const frame = `event: ${safeEvent}\ndata: ${JSON.stringify(payload || {})}\n\n`;
+    let deliveredLive = 0;
+    for (const res of Array.from(nativeClients.keys())) {
+        try {
+            res.write(frame);
+            deliveredLive += 1;
+        } catch (_) {
+            nativeClients.delete(res);
+        }
+    }
+    return { ok: deliveredLive > 0, deliveredLive, activeClients: nativeClients.size };
+}
+
 function listNativeNotifications({ since = 0, limit = 30 } = {}) {
     const list = loadNativeEventsSync();
     const sinceNum = Number(since) || 0;
@@ -723,6 +738,7 @@ module.exports = {
     notifyChatCompleted,
     sendTestNotification,
     emitNativeNotification,
+    emitNativeCommand,
     listNativeNotifications,
     getNativeStats,
     handleNativeNotificationStream,

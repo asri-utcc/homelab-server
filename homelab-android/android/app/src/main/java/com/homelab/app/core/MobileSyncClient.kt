@@ -24,9 +24,9 @@ object MobileSyncClient {
     private val client = OkHttpClient.Builder()
         .followRedirects(false)
         .followSslRedirects(false)
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
-        .writeTimeout(25, TimeUnit.SECONDS)
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(45, TimeUnit.SECONDS)
+        .writeTimeout(45, TimeUnit.SECONDS)
         .build()
 
     private data class HttpResult(
@@ -116,6 +116,79 @@ object MobileSyncClient {
             ok = ok,
             count = samples.length(),
             message = if (ok) "Synced ${samples.length()} health samples" else res
+        )
+    }
+
+    suspend fun replyBridgeCommand(
+        baseUrl: String,
+        cmdId: String,
+        result: PhoneCmdResult,
+        vault: SecureVault
+    ): Boolean {
+        val body = JSONObject().apply {
+            put("cmdId", cmdId)
+            put("ok", result.ok)
+            if (result.data != null) put("data", result.data)
+            if (!result.error.isNullOrBlank()) put("error", result.error)
+            if (result.permissionDenied) put("permissionDenied", true)
+            if (result.disabledByUser) put("disabledByUser", true)
+        }
+        val (ok, _) = postJsonAuthorized(baseUrl, "/api/mobile/bridge/reply", body.toString(), vault)
+        return ok
+    }
+
+    suspend fun syncPhotoIndex(
+        context: Context,
+        baseUrl: String,
+        vault: SecureVault,
+        includeThumbnails: Boolean = true,
+        pendingIds: List<String> = emptyList()
+    ): SyncOutcome {
+        if (!vault.phoneBridgeEnabled || !vault.allowPhotosAccess || !PhoneDataProvider.hasPhotosPermission(context)) {
+            return SyncOutcome(ok = true, count = 0, message = "Photos permission off")
+        }
+        val payload = PhoneDataProvider.collectPhotoIndexBatch(
+            context = context,
+            vault = vault,
+            pendingIds = pendingIds,
+            maxMeta = 120,
+            maxThumbs = if (includeThumbnails) 4 else 0
+        )
+        val photosCount = payload.optJSONArray("photos")?.length() ?: 0
+        if (photosCount == 0) {
+            return SyncOutcome(ok = true, count = 0, message = "No photos to index")
+        }
+        val (ok, res) = postJsonAuthorized(baseUrl, "/api/mobile/photos/sync", payload.toString(), vault)
+        if (ok) {
+            vault.lastPhotoIndexSyncAt = System.currentTimeMillis()
+            val parsed = runCatching { JSONObject(res) }.getOrNull()
+            val pendingArr = parsed?.optJSONArray("pendingMediaIds")
+            // If thumbnails were requested and server reports more pending photos, push 1 follow-up mini batch
+            if (includeThumbnails && pendingArr != null && pendingArr.length() > 0 && pendingIds.isEmpty()) {
+                val nextIds = buildList {
+                    for (i in 0 until pendingArr.length()) {
+                        val s = pendingArr.optString(i).trim()
+                        if (s.isNotBlank()) add(s)
+                    }
+                }
+                if (nextIds.isNotEmpty()) {
+                    val payload2 = PhoneDataProvider.collectPhotoIndexBatch(
+                        context = context,
+                        vault = vault,
+                        pendingIds = nextIds,
+                        maxMeta = 10,
+                        maxThumbs = 3
+                    )
+                    if ((payload2.optJSONArray("thumbnails")?.length() ?: 0) > 0) {
+                        postJsonAuthorized(baseUrl, "/api/mobile/photos/sync", payload2.toString(), vault)
+                    }
+                }
+            }
+        }
+        return SyncOutcome(
+            ok = ok,
+            count = photosCount,
+            message = if (ok) "Indexed $photosCount photos" else res
         )
     }
 }

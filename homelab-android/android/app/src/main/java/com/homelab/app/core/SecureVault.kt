@@ -155,6 +155,64 @@ class SecureVault(context: Context) {
         get() = prefs.getFloat(KEY_LIVE_COST_ALERT_THB, 15f)
         set(value) = prefs.edit().putFloat(KEY_LIVE_COST_ALERT_THB, value.coerceIn(1f, 500f)).apply()
 
+    // Personal Phone Knowledge Bridge & Photo Memory Privacy Controls (v1.3.0)
+    var phoneBridgeEnabled: Boolean
+        get() = prefs.getBoolean(KEY_PHONE_BRIDGE_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_PHONE_BRIDGE_ENABLED, value).apply()
+
+    var allowPhotosAccess: Boolean
+        get() = prefs.getBoolean(KEY_ALLOW_PHOTOS, true)
+        set(value) = prefs.edit().putBoolean(KEY_ALLOW_PHOTOS, value).apply()
+
+    var allowFilesAccess: Boolean
+        get() = prefs.getBoolean(KEY_ALLOW_FILES, true)
+        set(value) = prefs.edit().putBoolean(KEY_ALLOW_FILES, value).apply()
+
+    var allowSmsAccess: Boolean
+        get() = prefs.getBoolean(KEY_ALLOW_SMS, true)
+        set(value) = prefs.edit().putBoolean(KEY_ALLOW_SMS, value).apply()
+
+    var allowContactsAccess: Boolean
+        get() = prefs.getBoolean(KEY_ALLOW_CONTACTS, true)
+        set(value) = prefs.edit().putBoolean(KEY_ALLOW_CONTACTS, value).apply()
+
+    var allowCallLogAccess: Boolean
+        get() = prefs.getBoolean(KEY_ALLOW_CALL_LOG, true)
+        set(value) = prefs.edit().putBoolean(KEY_ALLOW_CALL_LOG, value).apply()
+
+    var allowCalendarAccess: Boolean
+        get() = prefs.getBoolean(KEY_ALLOW_CALENDAR, true)
+        set(value) = prefs.edit().putBoolean(KEY_ALLOW_CALENDAR, value).apply()
+
+    var photoAutoIndexEnabled: Boolean
+        get() = prefs.getBoolean(KEY_PHOTO_AUTO_INDEX, true)
+        set(value) = prefs.edit().putBoolean(KEY_PHOTO_AUTO_INDEX, value).apply()
+
+    var photoExcludedBuckets: Set<String>
+        get() {
+            val raw = prefs.getString(KEY_PHOTO_EXCLUDED_BUCKETS, "[]").orEmpty()
+            return try {
+                val arr = JSONArray(raw)
+                buildSet {
+                    for (i in 0 until arr.length()) {
+                        val s = arr.optString(i).trim()
+                        if (s.isNotBlank()) add(s)
+                    }
+                }
+            } catch (_: Throwable) {
+                emptySet()
+            }
+        }
+        set(value) {
+            val arr = JSONArray()
+            value.map { it.trim() }.filter { it.isNotBlank() }.distinct().sorted().forEach { arr.put(it) }
+            prefs.edit().putString(KEY_PHOTO_EXCLUDED_BUCKETS, arr.toString()).apply()
+        }
+
+    var lastPhotoIndexSyncAt: Long
+        get() = prefs.getLong(KEY_LAST_PHOTO_INDEX_AT, 0L)
+        set(value) = prefs.edit().putLong(KEY_LAST_PHOTO_INDEX_AT, value).apply()
+
     fun clearSecrets() {
         prefs.edit()
             .remove(KEY_DASH_PASSWORD)
@@ -186,6 +244,16 @@ class SecureVault(context: Context) {
         private const val KEY_WATCH_DIAL_LIVE = "watch_dial_number_live"
         private const val KEY_PREFER_BT_AUDIO = "prefer_bt_audio"
         private const val KEY_LIVE_COST_ALERT_THB = "live_cost_alert_thb"
+        private const val KEY_PHONE_BRIDGE_ENABLED = "phone_bridge_enabled"
+        private const val KEY_ALLOW_PHOTOS = "phone_allow_photos"
+        private const val KEY_ALLOW_FILES = "phone_allow_files"
+        private const val KEY_ALLOW_SMS = "phone_allow_sms"
+        private const val KEY_ALLOW_CONTACTS = "phone_allow_contacts"
+        private const val KEY_ALLOW_CALL_LOG = "phone_allow_call_log"
+        private const val KEY_ALLOW_CALENDAR = "phone_allow_calendar"
+        private const val KEY_PHOTO_AUTO_INDEX = "phone_photo_auto_index"
+        private const val KEY_PHOTO_EXCLUDED_BUCKETS = "phone_photo_excluded_buckets"
+        private const val KEY_LAST_PHOTO_INDEX_AT = "phone_last_photo_index_at"
 
         const val DEFAULT_TARGET_URL = "https://homelab.tail285279.ts.net"
         const val DEFAULT_WATCH_DIAL_LITE = "9990001"

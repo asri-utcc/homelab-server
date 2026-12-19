@@ -128,6 +128,72 @@ function ensureDb() {
             address_json TEXT DEFAULT '{}',
             updated_at INTEGER NOT NULL DEFAULT 0
         );
+
+        CREATE TABLE IF NOT EXISTS saved_places (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            category TEXT NOT NULL DEFAULT 'other',
+            icon TEXT NOT NULL DEFAULT '📍',
+            lat REAL NOT NULL,
+            lng REAL NOT NULL,
+            radius_m INTEGER NOT NULL DEFAULT 150,
+            notes TEXT DEFAULT '',
+            created_at INTEGER NOT NULL DEFAULT 0,
+            updated_at INTEGER NOT NULL DEFAULT 0
+        );
+
+        CREATE TABLE IF NOT EXISTS phone_photo_index (
+            media_id TEXT PRIMARY KEY,
+            device_id TEXT NOT NULL DEFAULT 'primary-phone',
+            display_name TEXT NOT NULL DEFAULT '',
+            bucket_name TEXT NOT NULL DEFAULT '',
+            mime_type TEXT DEFAULT 'image/jpeg',
+            taken_at INTEGER NOT NULL DEFAULT 0,
+            date_ymd TEXT NOT NULL DEFAULT '',
+            lat REAL DEFAULT NULL,
+            lng REAL DEFAULT NULL,
+            place_label TEXT DEFAULT '',
+            width INTEGER DEFAULT NULL,
+            height INTEGER DEFAULT NULL,
+            size_bytes INTEGER DEFAULT NULL,
+            ocr_text TEXT NOT NULL DEFAULT '',
+            summary_text TEXT NOT NULL DEFAULT '',
+            tags_json TEXT NOT NULL DEFAULT '[]',
+            phone_numbers_json TEXT NOT NULL DEFAULT '[]',
+            ocr_status TEXT NOT NULL DEFAULT 'pending',
+            ocr_model TEXT DEFAULT '',
+            indexed_at INTEGER NOT NULL DEFAULT 0,
+            updated_at INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE INDEX IF NOT EXISTS idx_photo_taken ON phone_photo_index(taken_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_photo_date ON phone_photo_index(date_ymd DESC);
+        CREATE INDEX IF NOT EXISTS idx_photo_bucket ON phone_photo_index(bucket_name, taken_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_photo_ocr_status ON phone_photo_index(ocr_status, taken_at DESC);
+
+        CREATE VIRTUAL TABLE IF NOT EXISTS phone_photo_fts USING fts5(
+            media_id UNINDEXED,
+            display_name,
+            bucket_name,
+            place_label,
+            ocr_text,
+            summary_text,
+            tags_text,
+            phone_numbers,
+            tokenize='unicode61'
+        );
+
+        CREATE TABLE IF NOT EXISTS phone_access_audit (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ts INTEGER NOT NULL,
+            source TEXT NOT NULL,
+            action TEXT NOT NULL,
+            query_json TEXT DEFAULT '{}',
+            result_count INTEGER NOT NULL DEFAULT 0,
+            caller TEXT NOT NULL DEFAULT 'ai',
+            status TEXT NOT NULL DEFAULT 'ok',
+            duration_ms INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE INDEX IF NOT EXISTS idx_phone_audit_ts ON phone_access_audit(ts DESC);
     `);
 
     // Seed singleton profile row
@@ -464,6 +530,7 @@ function getTravelLog({ date = '' } = {}) {
 
     const formattedStops = stops.map((s, idx) => {
         const topWifi = Object.entries(s.wifiCounts).sort((a, b) => b[1] - a[1])[0];
+        const saved = matchSavedPlace(s.lat, s.lng);
         const geo = getCachedGeocode(s.lat, s.lng);
         const durationMin = Math.max(0, Math.round((s.departedAt - s.arrivedAt) / 60000));
         return {
@@ -479,7 +546,9 @@ function getTravelLog({ date = '' } = {}) {
             batteryStart: s.batteryStart,
             batteryEnd: s.batteryEnd,
             accuracyMinM: s.accuracyMinM,
-            placeName: geo ? geo.label : '',
+            placeName: saved ? `${saved.icon} ${saved.name}` : (geo ? geo.label : ''),
+            geoLabel: geo ? geo.label : '',
+            savedPlace: saved || null,
             isCurrent: dateKey === todayKey && idx === stops.length - 1,
         };
     });
@@ -492,6 +561,7 @@ function getTravelLog({ date = '' } = {}) {
         date: dateKey,
         isToday: dateKey === todayKey,
         availableDates,
+        savedPlaces: listSavedPlaces(),
         points,
         stops: formattedStops,
         segments,
@@ -988,8 +1058,15 @@ function buildOverview() {
     const counts = {
         telemetryRows: db.prepare('SELECT COUNT(*) as c FROM phone_telemetry').get().c,
         healthRows: db.prepare('SELECT COUNT(*) as c FROM health_samples').get().c,
+        savedPlaces: db.prepare('SELECT COUNT(*) as c FROM saved_places').get().c,
+        indexedPhotos: db.prepare("SELECT COUNT(*) as c FROM phone_photo_index WHERE ocr_status = 'indexed'").get().c,
+        totalPhotos: db.prepare('SELECT COUNT(*) as c FROM phone_photo_index').get().c,
         lastHealthSyncAt: db.prepare('SELECT MAX(ingested_at) as m FROM health_samples').get().m || null,
     };
+
+    const currentSavedPlace = (latestTelemetry && latestTelemetry.latest_gps)
+        ? matchSavedPlace(latestTelemetry.latest_gps.lat, latestTelemetry.latest_gps.lng)
+        : null;
 
     return {
         ok: true,
@@ -999,6 +1076,8 @@ function buildOverview() {
         profile,
         devices,
         latestTelemetry,
+        currentSavedPlace,
+        savedPlaces: listSavedPlaces(),
         gpsTrail,
         today: {
             steps: Math.round(stepsToday.total),
@@ -1026,6 +1105,447 @@ function buildOverview() {
     };
 }
 
+// ── Saved Places (Geofencing / Named Places) ─────────────────────────────────
+const PLACE_CATEGORY_ICONS = {
+    home: '🏠',
+    work: '🏢',
+    mosque: '🕌',
+    airport: '✈️',
+    cafe: '☕',
+    shop: '🛍️',
+    family: '👨‍👩‍👧',
+    hospital: '🏥',
+    parking: '🅿️',
+    other: '📍',
+};
+
+function listSavedPlaces() {
+    const db = ensureDb();
+    return db.prepare('SELECT * FROM saved_places ORDER BY created_at ASC, name ASC').all();
+}
+
+function upsertSavedPlace(place = {}) {
+    const db = ensureDb();
+    const name = String(place.name || '').trim().slice(0, 80);
+    const lat = numOrNull(place.lat);
+    const lng = numOrNull(place.lng);
+    if (!name) throw new Error('กรุณาระบุชื่อสถานที่ครับ');
+    if (lat == null || lng == null || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+        throw new Error('พิกัด lat/lng ไม่ถูกต้องครับ');
+    }
+    const category = PLACE_CATEGORY_ICONS[place.category] ? place.category : 'other';
+    const icon = String(place.icon || PLACE_CATEGORY_ICONS[category] || '📍').trim().slice(0, 8) || '📍';
+    const radiusM = Math.max(30, Math.min(5000, intOrNull(place.radius_m ?? place.radiusM) || 150));
+    const notes = String(place.notes || '').trim().slice(0, 300);
+    const now = Date.now();
+    const id = String(place.id || '').trim() || `pl_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    const existing = db.prepare('SELECT created_at FROM saved_places WHERE id = ?').get(id);
+    db.prepare(`
+        INSERT INTO saved_places (id, name, category, icon, lat, lng, radius_m, notes, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+            name = excluded.name,
+            category = excluded.category,
+            icon = excluded.icon,
+            lat = excluded.lat,
+            lng = excluded.lng,
+            radius_m = excluded.radius_m,
+            notes = excluded.notes,
+            updated_at = excluded.updated_at
+    `).run(id, name, category, icon, lat, lng, radiusM, notes, existing ? existing.created_at : now, now);
+    return db.prepare('SELECT * FROM saved_places WHERE id = ?').get(id);
+}
+
+function deleteSavedPlace(id) {
+    const db = ensureDb();
+    const cleanId = String(id || '').trim();
+    if (!cleanId) return { ok: false, error: 'missing id' };
+    const info = db.prepare('DELETE FROM saved_places WHERE id = ?').run(cleanId);
+    return { ok: true, deleted: Number(info.changes || 0) };
+}
+
+function matchSavedPlace(lat, lng) {
+    if (lat == null || lng == null) return null;
+    const places = listSavedPlaces();
+    let best = null;
+    let bestDist = Infinity;
+    for (const p of places) {
+        const d = haversineMeters(lat, lng, p.lat, p.lng);
+        const rad = Number(p.radius_m) || 150;
+        if (d <= rad && d < bestDist) {
+            bestDist = d;
+            best = { ...p, distance_m: Math.round(d) };
+        }
+    }
+    return best;
+}
+
+// ── Phone Photo Memory Index (SQLite + FTS5) ─────────────────────────────────
+function syncPhotoFtsRow(db, row) {
+    if (!row || !row.media_id) return;
+    db.prepare('DELETE FROM phone_photo_fts WHERE media_id = ?').run(row.media_id);
+    const tagsArr = parseJsonSafe(row.tags_json, []);
+    const phonesArr = parseJsonSafe(row.phone_numbers_json, []);
+    const tagsText = Array.isArray(tagsArr) ? tagsArr.join(' ') : '';
+    const phonesText = Array.isArray(phonesArr) ? phonesArr.join(' ') : '';
+    db.prepare(`
+        INSERT INTO phone_photo_fts (media_id, display_name, bucket_name, place_label, ocr_text, summary_text, tags_text, phone_numbers)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+        String(row.media_id),
+        String(row.display_name || ''),
+        String(row.bucket_name || ''),
+        String(row.place_label || ''),
+        String(row.ocr_text || ''),
+        String(row.summary_text || ''),
+        tagsText,
+        phonesText
+    );
+}
+
+function formatPhotoRow(r) {
+    if (!r) return null;
+    return {
+        mediaId: r.media_id,
+        deviceId: r.device_id,
+        displayName: r.display_name,
+        bucketName: r.bucket_name,
+        mimeType: r.mime_type,
+        takenAt: r.taken_at,
+        dateYmd: r.date_ymd,
+        lat: r.lat,
+        lng: r.lng,
+        placeLabel: r.place_label || '',
+        width: r.width,
+        height: r.height,
+        sizeBytes: r.size_bytes,
+        ocrText: r.ocr_text || '',
+        summaryText: r.summary_text || '',
+        tags: parseJsonSafe(r.tags_json, []),
+        phoneNumbers: parseJsonSafe(r.phone_numbers_json, []),
+        ocrStatus: r.ocr_status,
+        ocrModel: r.ocr_model || '',
+        indexedAt: r.indexed_at,
+        updatedAt: r.updated_at,
+    };
+}
+
+function upsertPhonePhotosMetadata(items = [], deviceId = 'primary-phone') {
+    const db = ensureDb();
+    if (!Array.isArray(items) || !items.length) return { ok: true, upserted: 0, newlyAdded: 0 };
+    const now = Date.now();
+    let upserted = 0;
+    let newlyAdded = 0;
+
+    const selectExisting = db.prepare('SELECT media_id, ocr_status FROM phone_photo_index WHERE media_id = ?');
+    const upsertStmt = db.prepare(`
+        INSERT INTO phone_photo_index (
+            media_id, device_id, display_name, bucket_name, mime_type,
+            taken_at, date_ymd, lat, lng, place_label, width, height, size_bytes,
+            ocr_status, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
+        ON CONFLICT(media_id) DO UPDATE SET
+            display_name = excluded.display_name,
+            bucket_name = excluded.bucket_name,
+            mime_type = excluded.mime_type,
+            taken_at = CASE WHEN excluded.taken_at > 0 THEN excluded.taken_at ELSE phone_photo_index.taken_at END,
+            date_ymd = CASE WHEN excluded.date_ymd != '' THEN excluded.date_ymd ELSE phone_photo_index.date_ymd END,
+            lat = COALESCE(excluded.lat, phone_photo_index.lat),
+            lng = COALESCE(excluded.lng, phone_photo_index.lng),
+            place_label = CASE WHEN excluded.place_label != '' THEN excluded.place_label ELSE phone_photo_index.place_label END,
+            width = COALESCE(excluded.width, phone_photo_index.width),
+            height = COALESCE(excluded.height, phone_photo_index.height),
+            size_bytes = COALESCE(excluded.size_bytes, phone_photo_index.size_bytes),
+            updated_at = excluded.updated_at
+    `);
+    const fetchRow = db.prepare('SELECT * FROM phone_photo_index WHERE media_id = ?');
+
+    for (const raw of items.slice(0, 1000)) {
+        const mediaId = String(raw.mediaId ?? raw.media_id ?? raw.id ?? '').trim();
+        if (!mediaId) continue;
+        const takenAt = intOrNull(raw.takenAt ?? raw.taken_at ?? raw.dateTaken) || 0;
+        const dateYmd = takenAt > 0 ? dateKeyBangkok(takenAt) : String(raw.dateYmd || raw.date_ymd || '');
+        const lat = numOrNull(raw.lat);
+        const lng = numOrNull(raw.lng);
+        let placeLabel = String(raw.placeLabel || raw.place_label || '').trim();
+        if (!placeLabel && lat != null && lng != null) {
+            const saved = matchSavedPlace(lat, lng);
+            if (saved) placeLabel = `${saved.icon} ${saved.name}`;
+            else {
+                const geo = getCachedGeocode(lat, lng);
+                if (geo && geo.label) placeLabel = geo.label;
+            }
+        }
+        const existed = selectExisting.get(mediaId);
+        if (!existed) newlyAdded++;
+        upsertStmt.run(
+            mediaId,
+            String(raw.deviceId || deviceId || 'primary-phone').slice(0, 80),
+            String(raw.displayName || raw.display_name || '').slice(0, 200),
+            String(raw.bucketName || raw.bucket_name || '').slice(0, 120),
+            String(raw.mimeType || raw.mime_type || 'image/jpeg').slice(0, 60),
+            takenAt,
+            dateYmd,
+            lat,
+            lng,
+            placeLabel.slice(0, 200),
+            intOrNull(raw.width),
+            intOrNull(raw.height),
+            intOrNull(raw.sizeBytes ?? raw.size_bytes),
+            now
+        );
+        const row = fetchRow.get(mediaId);
+        syncPhotoFtsRow(db, row);
+        upserted++;
+    }
+    return { ok: true, upserted, newlyAdded };
+}
+
+function savePhotoOcrResult(mediaId, {
+    ocrText = '',
+    summaryText = '',
+    tags = [],
+    phoneNumbers = [],
+    placeLabel = '',
+    ocrStatus = 'indexed',
+    ocrModel = '',
+    metadata = null,
+} = {}) {
+    const db = ensureDb();
+    const id = String(mediaId || '').trim();
+    if (!id) throw new Error('missing mediaId');
+    const existing = db.prepare('SELECT * FROM phone_photo_index WHERE media_id = ?').get(id);
+    if (!existing && metadata) {
+        upsertPhonePhotosMetadata([{ ...metadata, mediaId: id }]);
+    } else if (!existing) {
+        upsertPhonePhotosMetadata([{ mediaId: id }]);
+    }
+    const now = Date.now();
+    const cleanTags = Array.isArray(tags) ? tags.map((t) => String(t || '').trim()).filter(Boolean).slice(0, 20) : [];
+    const cleanPhones = Array.isArray(phoneNumbers) ? phoneNumbers.map((p) => String(p || '').trim()).filter(Boolean).slice(0, 20) : [];
+    const status = ['indexed', 'pending', 'skipped', 'failed'].includes(ocrStatus) ? ocrStatus : 'indexed';
+
+    db.prepare(`
+        UPDATE phone_photo_index SET
+            ocr_text = ?,
+            summary_text = ?,
+            tags_json = ?,
+            phone_numbers_json = ?,
+            place_label = CASE WHEN ? != '' THEN ? ELSE place_label END,
+            ocr_status = ?,
+            ocr_model = ?,
+            indexed_at = ?,
+            updated_at = ?
+        WHERE media_id = ?
+    `).run(
+        String(ocrText || '').slice(0, 12000),
+        String(summaryText || '').slice(0, 1500),
+        JSON.stringify(cleanTags),
+        JSON.stringify(cleanPhones),
+        String(placeLabel || '').slice(0, 200),
+        String(placeLabel || '').slice(0, 200),
+        status,
+        String(ocrModel || '').slice(0, 80),
+        now,
+        now,
+        id
+    );
+    const updated = db.prepare('SELECT * FROM phone_photo_index WHERE media_id = ?').get(id);
+    syncPhotoFtsRow(db, updated);
+    return formatPhotoRow(updated);
+}
+
+function searchIndexedPhotos({
+    query = '',
+    dateFrom = '',
+    dateTo = '',
+    bucket = '',
+    hasPhone = false,
+    lat = null,
+    lng = null,
+    radiusKm = null,
+    limit = 25,
+} = {}) {
+    const db = ensureDb();
+    const safeLimit = Math.max(1, Math.min(100, Number(limit) || 25));
+    const q = String(query || '').trim();
+    const where = [];
+    const params = [];
+
+    if (dateFrom && /^\d{4}-\d{2}-\d{2}$/.test(dateFrom)) {
+        where.push('p.date_ymd >= ?');
+        params.push(dateFrom);
+    }
+    if (dateTo && /^\d{4}-\d{2}-\d{2}$/.test(dateTo)) {
+        where.push('p.date_ymd <= ?');
+        params.push(dateTo);
+    }
+    if (bucket) {
+        where.push('LOWER(p.bucket_name) LIKE ?');
+        params.push(`%${String(bucket).toLowerCase()}%`);
+    }
+    if (hasPhone) {
+        where.push("p.phone_numbers_json != '[]' AND p.phone_numbers_json != ''");
+    }
+
+    let rows = [];
+    if (q) {
+        // 1) Try FTS5 token search first
+        const tokens = q.split(/\s+/).map((t) => t.replace(/["'*^(){}[\]:]/g, '').trim()).filter(Boolean);
+        let ftsIds = [];
+        if (tokens.length > 0) {
+            try {
+                const ftsQuery = tokens.map((t) => `"${t}"*`).join(' OR ');
+                const ftsRows = db.prepare('SELECT media_id FROM phone_photo_fts WHERE phone_photo_fts MATCH ? LIMIT 200').all(ftsQuery);
+                ftsIds = ftsRows.map((r) => r.media_id);
+            } catch (_) {}
+        }
+        // 2) Hybrid LIKE search for unsegmented Thai phrases & phone digits
+        const likeClauses = [];
+        const likeParams = [];
+        const searchTerms = tokens.length > 0 ? tokens.slice(0, 6) : [q];
+        for (const term of searchTerms) {
+            const pat = `%${term}%`;
+            likeClauses.push('(p.ocr_text LIKE ? OR p.summary_text LIKE ? OR p.tags_json LIKE ? OR p.phone_numbers_json LIKE ? OR p.place_label LIKE ? OR p.display_name LIKE ? OR p.bucket_name LIKE ?)');
+            likeParams.push(pat, pat, pat, pat, pat, pat, pat);
+        }
+        const combinedCond = ftsIds.length > 0
+            ? `(p.media_id IN (${ftsIds.map(() => '?').join(',')}) OR (${likeClauses.join(' OR ')}))`
+            : `(${likeClauses.join(' OR ')})`;
+        const allWhere = [...where, combinedCond];
+        const allParams = [...params, ...ftsIds, ...likeParams];
+        rows = db.prepare(`
+            SELECT p.* FROM phone_photo_index p
+            WHERE ${allWhere.join(' AND ')}
+            ORDER BY p.taken_at DESC
+            LIMIT ?
+        `).all(...allParams, safeLimit * 3);
+
+        // Score relevance so multi-token & exact matches float to top
+        const qLower = q.toLowerCase();
+        const scored = rows.map((r) => {
+            const hay = `${r.summary_text} ${r.ocr_text} ${r.tags_json} ${r.phone_numbers_json} ${r.place_label} ${r.display_name}`.toLowerCase();
+            let score = 0;
+            if (hay.includes(qLower)) score += 10;
+            for (const t of searchTerms) {
+                if (hay.includes(t.toLowerCase())) score += 3;
+            }
+            if (r.ocr_status === 'indexed') score += 2;
+            if (r.phone_numbers_json && r.phone_numbers_json !== '[]') score += 1;
+            return { r, score };
+        });
+        scored.sort((a, b) => (b.score - a.score) || ((b.r.taken_at || 0) - (a.r.taken_at || 0)));
+        rows = scored.map((x) => x.r);
+    } else {
+        const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+        rows = db.prepare(`
+            SELECT p.* FROM phone_photo_index p
+            ${whereSql}
+            ORDER BY p.taken_at DESC
+            LIMIT ?
+        `).all(...params, safeLimit * 2);
+    }
+
+    const latN = numOrNull(lat);
+    const lngN = numOrNull(lng);
+    const radM = numOrNull(radiusKm) ? Number(radiusKm) * 1000 : null;
+    if (latN != null && lngN != null && radM != null) {
+        rows = rows.filter((r) => r.lat != null && r.lng != null && haversineMeters(latN, lngN, r.lat, r.lng) <= radM);
+    }
+
+    return rows.slice(0, safeLimit).map(formatPhotoRow);
+}
+
+function getPendingOcrPhotos({ limit = 15, buckets = [] } = {}) {
+    const db = ensureDb();
+    const safeLimit = Math.max(1, Math.min(100, Number(limit) || 15));
+    if (Array.isArray(buckets) && buckets.length > 0) {
+        const placeholders = buckets.map(() => '?').join(',');
+        return db.prepare(`
+            SELECT * FROM phone_photo_index
+            WHERE ocr_status = 'pending' AND bucket_name IN (${placeholders})
+            ORDER BY taken_at DESC LIMIT ?
+        `).all(...buckets, safeLimit).map(formatPhotoRow);
+    }
+    return db.prepare(`
+        SELECT * FROM phone_photo_index
+        WHERE ocr_status = 'pending'
+        ORDER BY taken_at DESC LIMIT ?
+    `).all(safeLimit).map(formatPhotoRow);
+}
+
+function getPhotoIndexStats() {
+    const db = ensureDb();
+    const total = db.prepare('SELECT COUNT(*) as c FROM phone_photo_index').get().c;
+    const indexed = db.prepare("SELECT COUNT(*) as c FROM phone_photo_index WHERE ocr_status = 'indexed'").get().c;
+    const pending = db.prepare("SELECT COUNT(*) as c FROM phone_photo_index WHERE ocr_status = 'pending'").get().c;
+    const failed = db.prepare("SELECT COUNT(*) as c FROM phone_photo_index WHERE ocr_status = 'failed'").get().c;
+    const withPhones = db.prepare("SELECT COUNT(*) as c FROM phone_photo_index WHERE phone_numbers_json != '[]' AND phone_numbers_json != ''").get().c;
+    const latestRow = db.prepare('SELECT MAX(taken_at) as latestTaken, MAX(indexed_at) as latestIndexed FROM phone_photo_index').get();
+    const buckets = db.prepare(`
+        SELECT bucket_name as bucket, COUNT(*) as total,
+               SUM(CASE WHEN ocr_status = 'indexed' THEN 1 ELSE 0 END) as indexed
+        FROM phone_photo_index
+        GROUP BY bucket_name
+        ORDER BY total DESC
+        LIMIT 25
+    `).all();
+    return {
+        total,
+        indexed,
+        pending,
+        failed,
+        withPhones,
+        latestTakenAt: latestRow ? latestRow.latestTaken : null,
+        latestIndexedAt: latestRow ? latestRow.latestIndexed : null,
+        buckets,
+    };
+}
+
+// ── Phone Access Audit Log ───────────────────────────────────────────────────
+function logPhoneAccess({
+    source = 'photos',
+    action = 'search',
+    query = {},
+    resultCount = 0,
+    caller = 'ai',
+    status = 'ok',
+    durationMs = 0,
+} = {}) {
+    try {
+        const db = ensureDb();
+        db.prepare(`
+            INSERT INTO phone_access_audit (ts, source, action, query_json, result_count, caller, status, duration_ms)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+            Date.now(),
+            String(source || 'photos').slice(0, 40),
+            String(action || 'search').slice(0, 60),
+            safeJson(query, '{}').slice(0, 1000),
+            intOrNull(resultCount) || 0,
+            String(caller || 'ai').slice(0, 40),
+            String(status || 'ok').slice(0, 40),
+            intOrNull(durationMs) || 0
+        );
+    } catch (_) {}
+}
+
+function listPhoneAccessAudit({ limit = 40 } = {}) {
+    const db = ensureDb();
+    const safeLimit = Math.max(1, Math.min(200, Number(limit) || 40));
+    return db.prepare('SELECT * FROM phone_access_audit ORDER BY ts DESC LIMIT ?').all(safeLimit).map((r) => ({
+        id: r.id,
+        ts: r.ts,
+        source: r.source,
+        action: r.action,
+        query: parseJsonSafe(r.query_json, {}),
+        resultCount: r.result_count,
+        caller: r.caller,
+        status: r.status,
+        durationMs: r.duration_ms,
+    }));
+}
+
 module.exports = {
     DB_PATH,
     ensureDb,
@@ -1041,4 +1561,15 @@ module.exports = {
     buildOverview,
     getTravelLog,
     reverseGeocode,
+    listSavedPlaces,
+    upsertSavedPlace,
+    deleteSavedPlace,
+    matchSavedPlace,
+    upsertPhonePhotosMetadata,
+    savePhotoOcrResult,
+    searchIndexedPhotos,
+    getPendingOcrPhotos,
+    getPhotoIndexStats,
+    logPhoneAccess,
+    listPhoneAccessAudit,
 };

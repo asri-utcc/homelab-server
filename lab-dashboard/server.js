@@ -48,7 +48,9 @@ const skillsManager = require('./skills-manager');
 const colabVideoManager = require('./colab-video-manager');
 const pushManager = require('./push-manager');
 const personalDb = require('./personal-db-manager');
-const voiceCall = createVoiceCallManager({ geminiManager, pushManager, personalDb, agentHubManager, autoModelId: aiRouter.AUTO_MODEL_ID });
+const { createPhoneBridgeManager } = require('./phone-bridge-manager');
+const phoneBridge = createPhoneBridgeManager({ pushManager, personalDb });
+const voiceCall = createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneBridge, agentHubManager, autoModelId: aiRouter.AUTO_MODEL_ID });
 const { createOverviewManager } = require('./overview-manager');
 const {
     createDashboardHubManager,
@@ -2342,6 +2344,14 @@ const server = http.createServer(async (req, res) => {
             const samples = Array.isArray(body) ? body : (body && Array.isArray(body.samples) ? body.samples : []);
             return sendJson(res, 200, personalDb.ingestHealthBatch(samples));
         }
+        if (req.method === 'POST' && p === '/api/mobile/bridge/reply') {
+            const body = await readJsonBody(req, 16 * 1024 * 1024);
+            return sendJson(res, 200, phoneBridge.handleBridgeReply(body || {}));
+        }
+        if (req.method === 'POST' && p === '/api/mobile/photos/sync') {
+            const body = await readJsonBody(req, 8 * 1024 * 1024);
+            return sendJson(res, 200, await phoneBridge.handlePhotoSyncBatch(body || {}));
+        }
         if (req.method === 'GET' && p === '/api/mobile/app-update') {
             const dlDir = path.join(PUBLIC_DIR, 'downloads');
             const items = [];
@@ -2394,6 +2404,7 @@ const server = http.createServer(async (req, res) => {
             return sendJson(res, 200, {
                 ...personalDb.buildOverview(),
                 nativePush: pushManager.getNativeStats(),
+                phoneBridge: phoneBridge.getStatus(),
             });
         }
         if (req.method === 'GET' && p === '/api/personal/profile') {
@@ -2431,6 +2442,68 @@ const server = http.createServer(async (req, res) => {
         if (req.method === 'POST' && p === '/api/personal/devices') {
             const body = await readJsonBody(req, 32 * 1024);
             return sendJson(res, 200, { ok: true, device: personalDb.upsertDevice(body || {}) });
+        }
+        // ── Saved Places (Geofencing / Named Places) ─────────────────────────
+        if (req.method === 'GET' && p === '/api/personal/places') {
+            return sendJson(res, 200, { ok: true, places: personalDb.listSavedPlaces() });
+        }
+        if (req.method === 'POST' && p === '/api/personal/places') {
+            try {
+                const body = await readJsonBody(req, 32 * 1024);
+                const place = personalDb.upsertSavedPlace(body || {});
+                return sendJson(res, 200, { ok: true, place, places: personalDb.listSavedPlaces() });
+            } catch (err) {
+                return sendJson(res, 400, { ok: false, error: err.message });
+            }
+        }
+        if (req.method === 'DELETE' && p === '/api/personal/places') {
+            const id = url.searchParams.get('id') || '';
+            let targetId = id;
+            if (!targetId) {
+                const body = await readJsonBody(req, 8 * 1024).catch(() => ({}));
+                targetId = (body && body.id) || '';
+            }
+            const out = personalDb.deleteSavedPlace(targetId);
+            return sendJson(res, out.ok ? 200 : 400, { ...out, places: personalDb.listSavedPlaces() });
+        }
+        // ── Phone Bridge, Photo Memory Index & Backup Status ─────────────────
+        if (req.method === 'GET' && p === '/api/personal/phone/status') {
+            res.setHeader('Cache-Control', 'no-store');
+            return sendJson(res, 200, phoneBridge.getStatus());
+        }
+        if (req.method === 'GET' && p === '/api/personal/phone/audit') {
+            const limit = Number(url.searchParams.get('limit') || 40);
+            return sendJson(res, 200, { ok: true, items: personalDb.listPhoneAccessAudit({ limit }) });
+        }
+        if (req.method === 'GET' && p === '/api/personal/phone/photos/index') {
+            const items = personalDb.searchIndexedPhotos({
+                query: url.searchParams.get('q') || '',
+                dateFrom: url.searchParams.get('dateFrom') || '',
+                dateTo: url.searchParams.get('dateTo') || '',
+                bucket: url.searchParams.get('bucket') || '',
+                hasPhone: url.searchParams.get('hasPhone') === '1',
+                limit: Number(url.searchParams.get('limit') || 30),
+            });
+            return sendJson(res, 200, { ok: true, stats: personalDb.getPhotoIndexStats(), items });
+        }
+        if (req.method === 'POST' && p === '/api/personal/phone/photos/search') {
+            const body = await readJsonBody(req, 64 * 1024).catch(() => ({}));
+            return sendJson(res, 200, await phoneBridge.smartSearchPhotos({ ...(body || {}), caller: (body && body.caller) || 'web' }));
+        }
+        if (req.method === 'POST' && p === '/api/personal/phone/photos/inspect') {
+            const body = await readJsonBody(req, 64 * 1024).catch(() => ({}));
+            const out = await phoneBridge.inspectPhoto((body && body.mediaId) || '', {
+                question: (body && body.question) || '',
+                caller: (body && body.caller) || 'web',
+            });
+            return sendJson(res, out.ok ? 200 : 400, out);
+        }
+        if (req.method === 'POST' && p === '/api/personal/phone/search') {
+            const body = await readJsonBody(req, 64 * 1024).catch(() => ({}));
+            return sendJson(res, 200, await phoneBridge.searchPhoneData({ ...(body || {}), caller: (body && body.caller) || 'web' }));
+        }
+        if (req.method === 'GET' && p === '/api/personal/backup/status') {
+            return sendJson(res, 200, phoneBridge.getBackupStatus());
         }
         if (p === '/api/summary') {
             return sendJson(res, 200, await buildSummary({ view: url.searchParams.get('view') || '' }));

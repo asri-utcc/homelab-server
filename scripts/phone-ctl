@@ -1,0 +1,161 @@
+#!/usr/bin/env node
+'use strict';
+
+/**
+ * phone-ctl — CLI for Wahid (AI Chat & Scripts) to search & inspect data on
+ * นายท่าน's Android phone via Homelab Phone Bridge & Photo Memory Index.
+ *
+ * Usage:
+ *   phone-ctl status
+ *   phone-ctl photos [--q "..."] [--date YYYY-MM-DD] [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--bucket "..."] [--no-inspect]
+ *   phone-ctl inspect <mediaId> [--q "ถามเฉพาะเจาะจง"]
+ *   phone-ctl index [--q "..."] [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--has-phone]
+ *   phone-ctl sms [--q "..."] [--address "..."] [--date YYYY-MM-DD] [--limit 20]
+ *   phone-ctl contacts [--q "..."] [--limit 20]
+ *   phone-ctl calls [--q "..."] [--type incoming|outgoing|missed] [--date YYYY-MM-DD] [--limit 20]
+ *   phone-ctl calendar [--q "..."] [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--limit 20]
+ *   phone-ctl files [--q "..."] [--ext pdf,txt] [--date YYYY-MM-DD] [--limit 20]
+ *   phone-ctl file-read <uriOrPath> [--q "..."]
+ *   phone-ctl buckets
+ *   phone-ctl places
+ */
+
+const BASE = process.env.LAB_DASHBOARD_URL || 'http://172.17.0.1:8090';
+
+function parseArgs(argv) {
+    const pos = [];
+    const flags = {};
+    for (let i = 0; i < argv.length; i++) {
+        const a = argv[i];
+        if (a.startsWith('--')) {
+            const key = a.slice(2);
+            const next = argv[i + 1];
+            if (!next || next.startsWith('--')) {
+                flags[key] = true;
+            } else {
+                flags[key] = next;
+                i++;
+            }
+        } else {
+            pos.push(a);
+        }
+    }
+    return { cmd: pos[0] || 'status', arg1: pos[1] || '', pos, flags };
+}
+
+async function reqJson(method, urlPath, body = null, timeoutMs = 45000) {
+    const opts = {
+        method,
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        signal: AbortSignal.timeout(timeoutMs),
+    };
+    if (body !== null) opts.body = JSON.stringify(body);
+    const res = await fetch(`${BASE}${urlPath}`, opts);
+    const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
+    return { status: res.status, data };
+}
+
+async function main() {
+    const { cmd, arg1, flags } = parseArgs(process.argv.slice(2));
+    const q = String(flags.q || flags.query || '');
+    const date = String(flags.date || '');
+    const dateFrom = String(flags.from || flags.dateFrom || '');
+    const dateTo = String(flags.to || flags.dateTo || '');
+    const limit = Number(flags.limit || 20);
+
+    let out;
+    switch (cmd) {
+        case 'status':
+            out = await reqJson('GET', '/api/personal/phone/status', null, 10000);
+            break;
+        case 'audit':
+            out = await reqJson('GET', `/api/personal/phone/audit?limit=${limit}`, null, 10000);
+            break;
+        case 'places':
+            out = await reqJson('GET', '/api/personal/places', null, 10000);
+            break;
+        case 'buckets':
+            out = await reqJson('POST', '/api/personal/phone/search', { source: 'buckets', caller: 'cli' }, 25000);
+            break;
+        case 'index': {
+            const sp = new URLSearchParams();
+            if (q) sp.set('q', q);
+            if (dateFrom || date) sp.set('dateFrom', dateFrom || date);
+            if (dateTo || date) sp.set('dateTo', dateTo || date);
+            if (flags.bucket) sp.set('bucket', String(flags.bucket));
+            if (flags['has-phone']) sp.set('hasPhone', '1');
+            sp.set('limit', String(limit));
+            out = await reqJson('GET', `/api/personal/phone/photos/index?${sp.toString()}`, null, 15000);
+            break;
+        }
+        case 'photos':
+            out = await reqJson('POST', '/api/personal/phone/photos/search', {
+                query: q,
+                date,
+                dateFrom,
+                dateTo,
+                bucket: flags.bucket ? String(flags.bucket) : '',
+                hasPhone: Boolean(flags['has-phone']),
+                autoInspect: !flags['no-inspect'],
+                maxInspect: Number(flags['max-inspect'] || 2),
+                limit,
+                caller: 'cli',
+            }, 60000);
+            break;
+        case 'inspect':
+            if (!arg1) {
+                console.error('Usage: phone-ctl inspect <mediaId> [--q "question"]');
+                process.exit(2);
+            }
+            out = await reqJson('POST', '/api/personal/phone/photos/inspect', {
+                mediaId: arg1,
+                question: q,
+                caller: 'cli',
+            }, 50000);
+            break;
+        case 'sms':
+        case 'contacts':
+        case 'calls':
+        case 'calendar':
+        case 'files':
+        case 'pdf': {
+            const extensions = flags.ext ? String(flags.ext).split(',').map((s) => s.trim()).filter(Boolean) : [];
+            out = await reqJson('POST', '/api/personal/phone/search', {
+                source: cmd,
+                query: q || arg1,
+                address: flags.address ? String(flags.address) : '',
+                type: flags.type ? String(flags.type) : '',
+                date,
+                dateFrom,
+                dateTo,
+                extensions,
+                limit,
+                caller: 'cli',
+            }, 35000);
+            break;
+        }
+        case 'file-read':
+            if (!arg1) {
+                console.error('Usage: phone-ctl file-read <uriOrPath> [--q "question"]');
+                process.exit(2);
+            }
+            out = await reqJson('POST', '/api/personal/phone/search', {
+                source: 'file_read',
+                uriOrPath: arg1,
+                query: q,
+                caller: 'cli',
+            }, 55000);
+            break;
+        default:
+            console.error('Unknown command:', cmd);
+            process.exit(2);
+    }
+
+    console.log(JSON.stringify(out.data, null, 2));
+    process.exit(out.data && out.data.ok === false ? 1 : 0);
+}
+
+main().catch((err) => {
+    console.error(JSON.stringify({ ok: false, error: err.message }));
+    process.exit(1);
+});

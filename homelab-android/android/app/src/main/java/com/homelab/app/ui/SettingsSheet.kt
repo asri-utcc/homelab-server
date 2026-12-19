@@ -41,6 +41,9 @@ fun SettingsScreen(
     onRequestNotificationPermission: () -> Unit,
     onRequestBluetoothPermission: () -> Unit,
     onRequestHealthConnect: () -> Unit,
+    onRequestPhoneDataPermissions: () -> Unit,
+    onOpenAllFilesAccess: () -> Unit,
+    onTriggerPhotoIndexSync: () -> Unit,
     onRequestCallRedirectionRole: () -> Unit,
     onInsertWatchContact: (String, String) -> Unit,
     onPinCallWidget: () -> Unit,
@@ -71,6 +74,15 @@ fun SettingsScreen(
     var watchDialLite by remember { mutableStateOf(vault.watchDialNumberLite) }
     var watchDialLive by remember { mutableStateOf(vault.watchDialNumberLive) }
     var preferBtAudio by remember { mutableStateOf(vault.preferBluetoothAudio) }
+    var phoneBridgeOn by remember { mutableStateOf(vault.phoneBridgeEnabled) }
+    var allowPhotos by remember { mutableStateOf(vault.allowPhotosAccess) }
+    var allowFiles by remember { mutableStateOf(vault.allowFilesAccess) }
+    var allowSms by remember { mutableStateOf(vault.allowSmsAccess) }
+    var allowContacts by remember { mutableStateOf(vault.allowContactsAccess) }
+    var allowCallLog by remember { mutableStateOf(vault.allowCallLogAccess) }
+    var allowCalendar by remember { mutableStateOf(vault.allowCalendarAccess) }
+    var photoAutoIndex by remember { mutableStateOf(vault.photoAutoIndexEnabled) }
+    var excludedBuckets by remember { mutableStateOf(vault.photoExcludedBuckets) }
     var showLogDialog by remember { mutableStateOf(false) }
     var debugText by remember { mutableStateOf("") }
     var btRefreshTick by remember { mutableIntStateOf(0) }
@@ -83,6 +95,27 @@ fun SettingsScreen(
     }
     val locPermGranted = remember(permissionsRevision) {
         TelemetryCollector.hasLocationPermission(context)
+    }
+    val photosPermGranted = remember(permissionsRevision) {
+        PhoneDataProvider.hasPhotosPermission(context)
+    }
+    val allFilesPermGranted = remember(permissionsRevision) {
+        PhoneDataProvider.hasAllFilesPermission(context)
+    }
+    val smsPermGranted = remember(permissionsRevision) {
+        PhoneDataProvider.hasSmsPermission(context)
+    }
+    val contactsPermGranted = remember(permissionsRevision) {
+        PhoneDataProvider.hasContactsPermission(context)
+    }
+    val callLogPermGranted = remember(permissionsRevision) {
+        PhoneDataProvider.hasCallLogPermission(context)
+    }
+    val calendarPermGranted = remember(permissionsRevision) {
+        PhoneDataProvider.hasCalendarPermission(context)
+    }
+    val photoBuckets = remember(photosPermGranted, permissionsRevision) {
+        if (photosPermGranted) PhoneDataProvider.listPhotoBuckets(context).take(12) else emptyList()
     }
     val btDevices = remember(btPermGranted, permissionsRevision, btRefreshTick) {
         if (btPermGranted) BluetoothTrustManager.listDevices(context) else emptyList()
@@ -737,6 +770,190 @@ fun SettingsScreen(
             }
         }
 
+        // 4.5. Phone Knowledge & Photo Memory Bridge (v1.3.0)
+        Surface(
+            color = LabColors.Surface,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, LabColors.Emerald.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "📸 ค้นหาข้อมูลบนมือถือ (รูปภาพ / PDF / SMS)",
+                            color = LabColors.Emerald,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp
+                        )
+                        Text(
+                            "ให้วาฮิดค้นหารูปถ่าย (บัตรจอดรถ, เบอร์โทร, สลิป), ไฟล์ PDF, SMS, รายชื่อ, ประวัติสาย และปฏิทินบนเครื่องนี้ได้",
+                            color = LabColors.TextSecondary,
+                            fontSize = 11.5.sp
+                        )
+                    }
+                    Switch(checked = phoneBridgeOn, onCheckedChange = { phoneBridgeOn = it })
+                }
+
+                val permSummary = listOf(
+                    "รูปภาพ" to photosPermGranted,
+                    "ไฟล์/PDF" to allFilesPermGranted,
+                    "SMS" to smsPermGranted,
+                    "รายชื่อ" to contactsPermGranted,
+                    "ประวัติสาย" to callLogPermGranted,
+                    "ปฏิทิน" to calendarPermGranted
+                ).joinToString(" · ") { (lbl, ok) -> if (ok) "✅ $lbl" else "⬜ $lbl" }
+
+                Text(
+                    text = permSummary,
+                    color = LabColors.TextSecondary,
+                    fontSize = 11.sp
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Button(
+                        onClick = onRequestPhoneDataPermissions,
+                        colors = ButtonDefaults.buttonColors(containerColor = LabColors.Emerald, contentColor = LabColors.Background),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                    ) {
+                        Text("ขอสิทธิ์รูป/SMS/รายชื่อ", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(
+                        onClick = onOpenAllFilesAccess,
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                    ) {
+                        Text(if (allFilesPermGranted) "ไฟล์/PDF พร้อม ✅" else "เปิดสิทธิ์ไฟล์/PDF", fontSize = 11.sp)
+                    }
+                }
+
+                if (phoneBridgeOn) {
+                    HorizontalDivider(color = LabColors.Border)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("อนุญาตค้นหารูปภาพ (Photos & EXIF GPS)", color = LabColors.TextPrimary, fontSize = 12.5.sp)
+                        Switch(checked = allowPhotos, onCheckedChange = { allowPhotos = it })
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("ซิงก์ดัชนี OCR รูปภาพอัตโนมัติ", color = LabColors.TextPrimary, fontSize = 12.5.sp)
+                            Text("ทำตอนชาร์จ + Wi-Fi เพื่อค้นย้อนหลังแบบไม่จำวัน", color = LabColors.TextSecondary, fontSize = 10.5.sp)
+                        }
+                        Switch(checked = photoAutoIndex, onCheckedChange = { photoAutoIndex = it })
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("อนุญาตค้นไฟล์เอกสาร & PDF", color = LabColors.TextPrimary, fontSize = 12.5.sp)
+                        Switch(checked = allowFiles, onCheckedChange = { allowFiles = it })
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("อนุญาตค้น SMS", color = LabColors.TextPrimary, fontSize = 12.5.sp)
+                        Switch(checked = allowSms, onCheckedChange = { allowSms = it })
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("อนุญาตค้นรายชื่อผู้ติดต่อ", color = LabColors.TextPrimary, fontSize = 12.5.sp)
+                        Switch(checked = allowContacts, onCheckedChange = { allowContacts = it })
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("อนุญาตค้นประวัติการโทร & ปฏิทิน", color = LabColors.TextPrimary, fontSize = 12.5.sp)
+                        Switch(
+                            checked = allowCallLog && allowCalendar,
+                            onCheckedChange = {
+                                allowCallLog = it
+                                allowCalendar = it
+                            }
+                        )
+                    }
+
+                    if (photoBuckets.isNotEmpty()) {
+                        HorizontalDivider(color = LabColors.Border)
+                        Text(
+                            "📁 โฟลเดอร์รูปภาพ (แตะเพื่อเปิด/ยกเว้นโฟลเดอร์ส่วนตัว):",
+                            color = LabColors.TextSecondary,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        photoBuckets.forEach { bucket ->
+                            val isExcluded = excludedBuckets.contains(bucket.name)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (isExcluded) LabColors.Rose.copy(alpha = 0.12f) else LabColors.SurfaceElevated)
+                                    .clickable {
+                                        excludedBuckets = if (isExcluded) {
+                                            excludedBuckets - bucket.name
+                                        } else {
+                                            excludedBuckets + bucket.name
+                                        }
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "${if (isExcluded) "🚫" else "✅"} ${bucket.name} (${bucket.count} รูป)",
+                                    color = if (isExcluded) LabColors.Rose else LabColors.TextPrimary,
+                                    fontSize = 12.sp
+                                )
+                                Text(
+                                    text = if (isExcluded) "ยกเว้นอยู่" else "อนุญาต",
+                                    color = if (isExcluded) LabColors.Rose else LabColors.Emerald,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            vault.phoneBridgeEnabled = phoneBridgeOn
+                            vault.allowPhotosAccess = allowPhotos
+                            vault.photoAutoIndexEnabled = photoAutoIndex
+                            vault.photoExcludedBuckets = excludedBuckets
+                            onTriggerPhotoIndexSync()
+                        },
+                        enabled = photosPermGranted && allowPhotos,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp), tint = LabColors.Cyan)
+                        Spacer(Modifier.width(8.dp))
+                        Text("ซิงก์ดัชนีรูปภาพ & OCR เดี๋ยวนี้", fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+
         // 5. Security & Connection fields
         Surface(
             color = LabColors.Surface,
@@ -868,6 +1085,15 @@ fun SettingsScreen(
                 vault.watchDialNumberLite = watchDialLite
                 vault.watchDialNumberLive = watchDialLive
                 vault.preferBluetoothAudio = preferBtAudio
+                vault.phoneBridgeEnabled = phoneBridgeOn
+                vault.allowPhotosAccess = allowPhotos
+                vault.allowFilesAccess = allowFiles
+                vault.allowSmsAccess = allowSms
+                vault.allowContactsAccess = allowContacts
+                vault.allowCallLogAccess = allowCallLog
+                vault.allowCalendarAccess = allowCalendar
+                vault.photoAutoIndexEnabled = photoAutoIndex
+                vault.photoExcludedBuckets = excludedBuckets
                 onSaveAndReconnect()
             },
             colors = ButtonDefaults.buttonColors(containerColor = LabColors.Cyan, contentColor = LabColors.Background),

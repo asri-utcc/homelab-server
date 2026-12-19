@@ -35,6 +35,7 @@ import com.homelab.app.core.HealthConnectManager
 import com.homelab.app.core.HomelabBackgroundService
 import com.homelab.app.core.InAppDownloadManager
 import com.homelab.app.core.NotificationHelper
+import com.homelab.app.core.PhoneDataProvider
 import com.homelab.app.core.TunnelStatus
 import com.homelab.app.ui.*
 import kotlinx.coroutines.launch
@@ -120,6 +121,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onResume() {
         super.onResume()
+        permissionsRevisionState.intValue++
         InAppDownloadManager.resumePendingApkInstallIfAllowed(this)
     }
 
@@ -167,6 +169,29 @@ class MainActivity : FragmentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             runtimePermissionLauncher.launch(arrayOf(Manifest.permission.BLUETOOTH_CONNECT))
         }
+    }
+
+    fun requestPhoneDataPermissions() {
+        val perms = PhoneDataProvider.runtimePermissionsToRequest()
+        runtimePermissionLauncher.launch(perms)
+    }
+
+    fun openAllFilesAccessSettings() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching {
+                val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+                    data = Uri.parse("package:$packageName")
+                }
+                startActivity(intent)
+                return
+            }.onFailure {
+                runCatching {
+                    startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                    return
+                }
+            }
+        }
+        requestPhoneDataPermissions()
     }
 
     fun requestHealthConnectAccess() {
@@ -504,6 +529,13 @@ class MainActivity : FragmentActivity() {
                             onRequestNotificationPermission = { requestNotificationPermissionOnly() },
                             onRequestBluetoothPermission = { requestBluetoothPermissionOnly() },
                             onRequestHealthConnect = { requestHealthConnectAccess() },
+                            onRequestPhoneDataPermissions = { requestPhoneDataPermissions() },
+                            onOpenAllFilesAccess = { openAllFilesAccessSettings() },
+                            onTriggerPhotoIndexSync = {
+                                HomelabBackgroundService.start(this@MainActivity)
+                                HomelabBackgroundService.triggerPhotoIndexSync(this@MainActivity)
+                                Toast.makeText(this@MainActivity, "📸 กำลังซิงก์ดัชนีรูปภาพ + OCR ขึ้น Homelab...", Toast.LENGTH_SHORT).show()
+                            },
                             onRequestCallRedirectionRole = { requestCallRedirectionRole() },
                             onInsertWatchContact = { num, name -> openInsertWatchContact(num, name) },
                             onPinCallWidget = { pinWahidCallWidget() },

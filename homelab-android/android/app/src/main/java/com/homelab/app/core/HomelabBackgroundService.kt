@@ -81,7 +81,10 @@ class HomelabBackgroundService : Service() {
             app.tailscale.start(app.vault)
         }
         if (action == ACTION_SYNC_NOW) {
-            scope.launch { performFullSync(forceHealth = true) }
+            scope.launch { performFullSync(forceHealth = true, forcePhotos = false) }
+        }
+        if (action == ACTION_SYNC_PHOTOS) {
+            scope.launch { performFullSync(forceHealth = false, forcePhotos = true) }
         }
         return START_STICKY
     }
@@ -266,7 +269,7 @@ class HomelabBackgroundService : Service() {
             while (isActive) {
                 val tsState = app.tailscale.state.value
                 if (tsState.status == TunnelStatus.CONNECTED && tsState.localProxyUrl.isNotBlank()) {
-                    performFullSync(forceHealth = (cycle % 2 == 0))
+                    performFullSync(forceHealth = (cycle % 2 == 0), forcePhotos = false)
                     cycle++
                     delay(15 * 60 * 1000L) // Every 15 minutes
                 } else {
@@ -283,6 +286,19 @@ class HomelabBackgroundService : Service() {
                 val latest = json.optLong("latestId", 0L)
                 if (app.vault.lastNotifEventId <= 0L && latest > 0L) {
                     app.vault.lastNotifEventId = latest
+                }
+            }
+            "phone_cmd" -> {
+                val cmdId = json.optString("cmdId", "").trim()
+                val action = json.optString("action", "").trim()
+                val params = json.optJSONObject("params") ?: JSONObject()
+                if (cmdId.isNotBlank() && action.isNotBlank()) {
+                    scope.launch {
+                        val baseUrl = app.tailscale.state.value.localProxyUrl.trimEnd('/')
+                        if (baseUrl.isBlank()) return@launch
+                        val res = PhoneDataProvider.handleCommand(this@HomelabBackgroundService, app.vault, action, params)
+                        MobileSyncClient.replyBridgeCommand(baseUrl, cmdId, res, app.vault)
+                    }
                 }
             }
             "notification" -> {
@@ -362,7 +378,7 @@ class HomelabBackgroundService : Service() {
         }
     }
 
-    private suspend fun performFullSync(forceHealth: Boolean) {
+    private suspend fun performFullSync(forceHealth: Boolean, forcePhotos: Boolean = false) {
         val app = application as HomelabApp
         val tsState = app.tailscale.state.value
         if (tsState.status != TunnelStatus.CONNECTED || tsState.localProxyUrl.isBlank()) return
@@ -376,6 +392,18 @@ class HomelabBackgroundService : Service() {
         if (forceHealth && app.vault.healthSyncEnabled) {
             val hRes = MobileSyncClient.syncHealth(this, baseUrl, app.vault, daysBack = 7)
             if (hRes.ok) bits.add("Health ${hRes.count} recs")
+        }
+        val shouldSyncPhotos = forcePhotos || (
+            app.vault.phoneBridgeEnabled &&
+                app.vault.allowPhotosAccess &&
+                app.vault.photoAutoIndexEnabled &&
+                PhoneDataProvider.hasPhotosPermission(this) &&
+                (System.currentTimeMillis() - app.vault.lastPhotoIndexSyncAt > 60 * 60 * 1000L)
+            )
+        if (shouldSyncPhotos) {
+            val includeThumbs = forcePhotos || PhoneDataProvider.isWifiAndCharging(this)
+            val pRes = MobileSyncClient.syncPhotoIndex(this, baseUrl, app.vault, includeThumbnails = includeThumbs)
+            if (pRes.ok && pRes.count > 0) bits.add("Photos ${pRes.count}")
         }
         if (bits.isNotEmpty()) {
             _status.value = _status.value.copy(lastSyncMessage = bits.joinToString(" · "))
@@ -393,6 +421,7 @@ class HomelabBackgroundService : Service() {
     companion object {
         const val ACTION_START = "com.homelab.app.action.START_BG"
         const val ACTION_SYNC_NOW = "com.homelab.app.action.SYNC_NOW"
+        const val ACTION_SYNC_PHOTOS = "com.homelab.app.action.SYNC_PHOTOS"
         const val ACTION_RESET_AUTH = "com.homelab.app.action.RESET_AUTH"
         const val ACTION_STOP = "com.homelab.app.action.STOP_BG"
 
@@ -406,6 +435,11 @@ class HomelabBackgroundService : Service() {
 
         fun triggerSyncNow(context: Context) {
             val intent = Intent(context, HomelabBackgroundService::class.java).setAction(ACTION_SYNC_NOW)
+            runCatching { ContextCompat.startForegroundService(context, intent) }
+        }
+
+        fun triggerPhotoIndexSync(context: Context) {
+            val intent = Intent(context, HomelabBackgroundService::class.java).setAction(ACTION_SYNC_PHOTOS)
             runCatching { ContextCompat.startForegroundService(context, intent) }
         }
 

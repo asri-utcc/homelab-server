@@ -102,8 +102,13 @@ const SYSTEM_PROMPT = [
     '   - ตรวจค่าไฟ PZEM → เรียก get_energy',
     '   - ตรวจสุขภาพ/แบตมือถือ/พิกัด GPS/นาฬิกา → เรียก get_health_summary',
     '   - ค้นความจำส่วนตัว (MEMORY.md) / โน้ต Google Keep → เรียก search_notes',
-    '2) ระบบตั้งเวลาโทรปลุก / โทรเตือนความจำ (ทำงานจริง 100% ทะลุ Quiet Hours):',
-    '   - เมื่อนายท่านสั่งให้โทรปลุก หรือโทรเตือนตามเวลา (เช่น "โทรปลุก 8 โมงพรุ่งนี้", "อีก 15 นาทีโทรเตือน") → เรียก schedule_call ทันที! ไม่ต้องถามยืนยันซ้ำ ดูวันเวลาปัจจุบันฝั่งกรุงเทพให้แม่นยำ (เช่น ถ้าตอนนี้ตี 2 ของวันเสาร์ แล้วนายท่านบอกว่า "8 โมงเช้าวันนี้" หรือ "8 โมงเช้าพรุ่งนี้" ให้กำหนดวันที่ให้ชัดเจนแล้วทวนวันและเวลาที่บันทึกจริงให้ฟังทุกครั้ง)',
+    '   - จดโน้ต / เพิ่มรายการซื้อของ / จัดการ Google Keep → เรียก manage_keep ทันที',
+    '   - สั่งเปิด-ปิดไฟ / แอร์ / ปลั๊ก IoT หรือเช็กสถานะอุปกรณ์บ้าน → เรียก control_iot ทันที',
+    '   - เช็กสภาพอากาศ (ตอบสั้นกระชับ 4 ข้อ: อุณหภูมิ, ฝนตกไหม, ประมาณกี่โมง, โอกาสกี่%) และเวลาละหมาด 5 เวลาตามพิกัด GPS ปัจจุบัน → เรียก get_weather_prayer ทันที',
+    '   - ค้นหาข้อมูลจากรูปถ่ายในมือถือ (บัตรจอดรถ, เบอร์โทร, นามบัตร, ใบเสร็จ, รหัส Wi-Fi, สลิป, ป้ายต่างๆ) → เรียก search_phone_photos ทันที (ทั้งแบบระบุวันที่และไม่ระบุวันที่)',
+    '   - ค้นหาข้อมูลอื่นในมือถือ (ไฟล์ PDF/เอกสาร, SMS, รายชื่อผู้ติดต่อ, ประวัติการโทร, ปฏิทิน) → เรียก search_phone_data ทันที',
+    '2) ระบบตั้งเวลาโทรปลุก / โทรเตือนความจำ (ทำงานจริง 100% ทะลุ Quiet Hours + รองรับ Smart Morning Briefing):',
+    '   - เมื่อนายท่านสั่งให้โทรปลุก หรือโทรเตือนตามเวลา (เช่น "โทรปลุก 8 โมงพรุ่งนี้", "อีก 15 นาทีโทรเตือน") → เรียก schedule_call ทันที! (ถ้าเป็นการปลุกตอนเช้า ตั้ง briefing=true เพื่อสรุปการนอน อากาศ ค่าไฟ และเมลสำคัญให้ฟังตอนรับสายด้วย) ไม่ต้องถามยืนยันซ้ำ ดูวันเวลาปัจจุบันฝั่งกรุงเทพให้แม่นยำแล้วทวนวันและเวลาที่บันทึกจริงให้ฟังทุกครั้ง',
     '   - ห้ามตั้งเวลาซ้ำซ้อน: ระบบไม่อนุญาตให้ตั้งรายการโทรปลุกในวันและเวลาเดียวกันซ้ำกับรายการที่เปิดอยู่ หาก schedule_call แจ้งว่าซ้ำ (duplicate: true) ให้แจ้งเตือนนายท่านทันทีว่ามีรายการใดตั้งไว้ในเวลานั้นอยู่แล้ว และถามว่าต้องการยกเลิกรายการเดิมหรือตั้งเวลาอื่นแทน (ห้ามบันทึกซ้ำ)',
     '   - ดูรายการที่ตั้งปลุกไว้ → list_scheduled_calls · ยกเลิก → cancel_scheduled_call',
     '3) งานลงมือทำจริง (แก้โค้ด, เพิ่มฟีเจอร์, แก้หน้าเว็บ/แดชบอร์ด, สร้างคลิป, ค้นเว็บลึก, รันคำสั่ง):',
@@ -182,8 +187,79 @@ const TOOL_DECLS = [
                 in_minutes: { type: 'INTEGER', description: 'อีกกี่นาทีข้างหน้า เช่น 15 หรือ 30 (สำหรับคำสั่ง "อีก X นาทีโทรปลุก")' },
                 repeat: { type: 'STRING', enum: ['once', 'daily', 'weekdays', 'weekends'], description: 'ความถี่: once (ครั้งเดียว), daily (ทุกวัน), weekdays (จ.-ศ.), weekends (ส.-อา.)' },
                 mode: { type: 'STRING', enum: ['lite', 'live'], description: 'โหมดสายตอนโทรออก (ค่าเริ่มต้น lite)' },
+                briefing: { type: 'BOOLEAN', description: 'true เพื่อให้วาฮิดรายงานสรุปตอนเช้า (การนอน อากาศ เวลาละหมาด ค่าไฟ อีเมล) ทันทีเมื่อรับสาย (แนะนำ true สำหรับปลุกเช้า)' },
             },
             required: ['title'],
+        },
+    },
+    {
+        name: 'control_iot',
+        description: 'ดูรายการและสั่งเปิด-ปิดอุปกรณ์สมาร์ทโฮม IoT (ไฟ, แอร์, ปลั๊ก Sonoff/Tuya) แบบรวดเร็ว (<1 วิ)',
+        parameters: {
+            type: 'OBJECT',
+            properties: {
+                action: { type: 'STRING', enum: ['list', 'on', 'off', 'toggle'], description: 'list ดูรายการ, on เปิด, off ปิด, toggle สลับสถานะ' },
+                device_name: { type: 'STRING', description: 'ชื่ออุปกรณ์หรือ entity_id ที่ต้องการควบคุม (ไม่ต้องใส่ถ้า action=list)' },
+            },
+            required: ['action'],
+        },
+    },
+    {
+        name: 'manage_keep',
+        description: 'จดโน้ตใหม่ เพิ่มรายการในเช็กลิสต์ หรือดูรายการโน้ต Google Keep ของนายท่านทันที (<2 วิ)',
+        parameters: {
+            type: 'OBJECT',
+            properties: {
+                action: { type: 'STRING', enum: ['list', 'create', 'add_item'], description: 'list ดูโน้ต, create สร้างโน้ตใหม่, add_item เพิ่มรายการเข้าเช็กลิสต์เดิม' },
+                title: { type: 'STRING', description: 'หัวข้อโน้ต (สำหรับ create หรือค้นหาชื่อลิสต์ใน add_item)' },
+                text: { type: 'STRING', description: 'เนื้อหาโน้ต หรือข้อความรายการที่จะเพิ่ม' },
+                is_list: { type: 'BOOLEAN', description: 'true ถ้าต้องการสร้างเป็นเช็กลิสต์ (แยกบรรทัดเป็นข้อๆ)' },
+            },
+            required: ['action'],
+        },
+    },
+    {
+        name: 'get_weather_prayer',
+        description: 'ตรวจสภาพอากาศ (อุณหภูมิ, ฝนตกไหม, ประมาณกี่โมง, โอกาสกี่%) และเวลาละหมาด 5 เวลาตามพิกัด GPS ล่าสุดของมือถือ (หรือ อ.รือเสาะ จ.นราธิวาส เป็นค่าเริ่มต้น)',
+        parameters: {
+            type: 'OBJECT',
+            properties: {
+                lat: { type: 'NUMBER', description: 'ละติจูด (เว้นว่างเพื่อใช้พิกัด GPS ล่าสุดของนายท่านอัตโนมัติ)' },
+                lng: { type: 'NUMBER', description: 'ลองจิจูด (เว้นว่างเพื่อใช้พิกัด GPS ล่าสุดของนายท่านอัตโนมัติ)' },
+            },
+        },
+    },
+    {
+        name: 'search_phone_photos',
+        description: 'ค้นหาและอ่านข้อมูลจากรูปถ่ายในมือถือของนายท่าน (เช่น บัตรจอดรถ, เบอร์โทร, นามบัตร, ใบเสร็จ, สลิปโอนเงิน, รหัส Wi-Fi, ป้ายต่างๆ) ใช้ได้ทั้งค้นจากดัชนี OCR ย้อนหลังแบบไม่รู้วัน และดึงรูปจากมือถือมาอ่านด้วย AI Vision สดๆ ตามช่วงวันที่',
+        parameters: {
+            type: 'OBJECT',
+            properties: {
+                query: { type: 'STRING', description: 'สิ่งที่ต้องการหา เช่น "เบอร์โทรลานจอดรถ", "บัตรจอดรถ", "รหัส Wi-Fi", "สลิปโอนเงิน"' },
+                date: { type: 'STRING', description: 'วันที่เจาะจง YYYY-MM-DD (เวลาไทย) เช่น "2026-12-15"' },
+                date_from: { type: 'STRING', description: 'ตั้งแต่วันที่ YYYY-MM-DD' },
+                date_to: { type: 'STRING', description: 'ถึงวันที่ YYYY-MM-DD' },
+                bucket: { type: 'STRING', description: 'ชื่อโฟลเดอร์รูป (เช่น Camera, Screenshots) ถ้าทราบ' },
+                has_phone: { type: 'BOOLEAN', description: 'true เพื่อเน้นรูปที่มีเบอร์โทรศัพท์' },
+                auto_inspect: { type: 'BOOLEAN', description: 'true (ค่าเริ่มต้น) เพื่อเปิดอ่านภาพความละเอียดสูงด้วย AI Vision อัตโนมัติ' },
+            },
+        },
+    },
+    {
+        name: 'search_phone_data',
+        description: 'ค้นหาข้อมูลจากแหล่งอื่นในมือถือของนายท่านแบบสดๆ: ไฟล์เอกสาร/PDF (files/pdf/file_read), ข้อความ SMS (sms), รายชื่อผู้ติดต่อ (contacts), ประวัติการโทร (calls), และปฏิทิน (calendar)',
+        parameters: {
+            type: 'OBJECT',
+            properties: {
+                source: { type: 'STRING', enum: ['sms', 'contacts', 'calls', 'calendar', 'files', 'pdf', 'file_read'], description: 'แหล่งข้อมูลที่ต้องการค้น' },
+                query: { type: 'STRING', description: 'คำค้นหา เช่น ชื่อคน เลขพัสดุ ชื่อไฟล์ หรือคำถามที่อยากรู้จากไฟล์ PDF' },
+                date: { type: 'STRING', description: 'วันที่ YYYY-MM-DD (ถ้ามี)' },
+                date_from: { type: 'STRING', description: 'ตั้งแต่วันที่ YYYY-MM-DD' },
+                date_to: { type: 'STRING', description: 'ถึงวันที่ YYYY-MM-DD' },
+                uri_or_path: { type: 'STRING', description: 'URI หรือ path ของไฟล์ (ใช้เมื่อ source="file_read")' },
+                limit: { type: 'INTEGER', description: 'จำนวนผลลัพธ์สูงสุด (ค่าเริ่มต้น 12)' },
+            },
+            required: ['source'],
         },
     },
     {
@@ -616,7 +692,64 @@ function saveDataUriImageSync(dataUri) {
     }
 }
 
-function createVoiceCallManager({ geminiManager, pushManager, personalDb, agentHubManager = null, autoModelId = 'auto' } = {}) {
+function computePrayerTimesBangkok(lat = 6.3530, lng = 101.5137, nowDate = new Date()) {
+    // Standard solar astronomical calculation (Thailand Chularatchamontri / MWL-18°/18°, Shafi'i Asr factor=1)
+    const p = bangkokParts(nowDate);
+    const d2r = (deg) => (deg * Math.PI) / 180;
+    const r2d = (rad) => (rad * 180) / Math.PI;
+    const y = p.year;
+    const m = p.month;
+    const day = p.day;
+    const yy = m <= 2 ? y - 1 : y;
+    const mm = m <= 2 ? m + 12 : m;
+    const A = Math.floor(yy / 100);
+    const B = 2 - A + Math.floor(A / 4);
+    const jd = Math.floor(365.25 * (yy + 4716)) + Math.floor(30.6001 * (mm + 1)) + day + B - 1524.5;
+    const D = jd - 2451545.0;
+    const g = (357.529 + 0.98560028 * D) % 360;
+    const q = (280.459 + 0.98564736 * D) % 360;
+    const L = (q + 1.915 * Math.sin(d2r(g)) + 0.020 * Math.sin(d2r(2 * g))) % 360;
+    const e = 23.439 - 0.00000036 * D;
+    const RA = (r2d(Math.atan2(Math.cos(d2r(e)) * Math.sin(d2r(L)), Math.cos(d2r(L)))) / 15 + 24) % 24;
+    const decl = r2d(Math.asin(Math.sin(d2r(e)) * Math.sin(d2r(L))));
+    const eqT = (q / 15) - RA;
+    const normEqT = eqT > 12 ? eqT - 24 : (eqT < -12 ? eqT + 24 : eqT);
+    const tz = 7;
+    const dhuhr = 12 + tz - (lng / 15) - normEqT + (2 / 60); // +2 min safety ihtiyat
+
+    const hourAngle = (altDeg) => {
+        const num = Math.sin(d2r(altDeg)) - Math.sin(d2r(lat)) * Math.sin(d2r(decl));
+        const den = Math.cos(d2r(lat)) * Math.cos(d2r(decl));
+        const c = Math.max(-1, Math.min(1, num / den));
+        return r2d(Math.acos(c)) / 15;
+    };
+
+    const fajr = dhuhr - hourAngle(-18.0) - (2 / 60);
+    const sunrise = dhuhr - hourAngle(-0.833) - (2 / 60);
+    const asrAlt = r2d(Math.atan(1 / (1 + Math.tan(Math.abs(d2r(lat - decl))))));
+    const asr = dhuhr + hourAngle(asrAlt);
+    const maghrib = dhuhr + hourAngle(-0.833) + (2 / 60);
+    const isha = dhuhr + hourAngle(-18.0) + (2 / 60);
+
+    const fmtH = (h) => {
+        const totalMin = Math.round(((h % 24) + 24) % 24 * 60);
+        const hh = Math.floor(totalMin / 60) % 24;
+        const mn = totalMin % 60;
+        return `${String(hh).padStart(2, '0')}:${String(mn).padStart(2, '0')}`;
+    };
+
+    return {
+        date: p.ymd,
+        fajr: fmtH(fajr),
+        sunrise: fmtH(sunrise),
+        dhuhr: fmtH(dhuhr),
+        asr: fmtH(asr),
+        maghrib: fmtH(maghrib),
+        isha: fmtH(isha),
+    };
+}
+
+function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneBridge = null, agentHubManager = null, autoModelId = 'auto' } = {}) {
     let tasks = [];
     try { tasks = JSON.parse(fs.readFileSync(TASKS_FILE, 'utf8')); } catch (_) {}
     if (!Array.isArray(tasks)) tasks = [];
@@ -971,6 +1104,8 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, agentH
         }
 
         const title = clip(String(args.title || 'โทรปลุก / แจ้งเตือน').trim(), 80);
+        const looksLikeMorningWake = /(ปลุก|เช้า|morning|briefing|สรุปเช้า)/i.test(`${title} ${args.message || ''}`);
+        const briefing = typeof args.briefing === 'boolean' ? args.briefing : looksLikeMorningWake;
         const defaultMsg = `ได้เวลา ${resolved.timeHHMM} น. แล้วครับ นายท่าน — ${title} ขอรับ`;
         const message = clip(String(args.message || defaultMsg).trim(), 300);
         const mode = args.mode === 'live' ? 'live' : 'lite';
@@ -983,6 +1118,7 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, agentH
             timeHHMM: resolved.timeHHMM,
             repeat: resolved.repeat,
             mode,
+            briefing,
             enabled: true,
             createdAt: Date.now(),
             lastTriggeredAt: null,
@@ -996,7 +1132,8 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, agentH
             ok: true,
             schedule: publicSchedule(entry),
             confirmedThaiTime: fmtThaiTime(entry.runAt),
-            message: `บันทึกเวลาโทรปลุก "${title}" ไว้ที่ ${fmtThaiTime(entry.runAt)} (${entry.repeat}) เรียบร้อยแล้วครับ เมื่อถึงเวลาบ่าวจะโทรเข้ามือถือและแจ้งเตือนสำรองให้ทันทีขอรับ`,
+            briefing,
+            message: `บันทึกเวลาโทรปลุก "${title}" ไว้ที่ ${fmtThaiTime(entry.runAt)} (${entry.repeat}${briefing ? ' · พร้อมรายงานสรุปเช้า' : ''}) เรียบร้อยแล้วครับ เมื่อถึงเวลาบ่าวจะโทรเข้ามือถือและแจ้งเตือนสำรองให้ทันทีขอรับ`,
         };
     }
 
@@ -1030,6 +1167,282 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, agentH
         return { ok: true, cancelled: publicSchedule(item), message: `ยกเลิก "${item.title}" เวลา ${fmtThaiTime(item.runAt)} เรียบร้อยแล้วครับ` };
     }
 
+    // ── Phase 1 Fast Tools: IoT, Google Keep, Weather & Prayer, Phone Search, Morning Briefing ──
+    async function controlIot({ action = 'list', device_name = '' } = {}) {
+        const res = await httpGetJson('http://127.0.0.1:8095/api/devices', 3500);
+        if (!res.ok || !res.data || !Array.isArray(res.data.devices)) {
+            return { ok: false, error: 'ไม่สามารถเชื่อมต่อ iot-dashboard (พอร์ต 8095) ได้ครับ' };
+        }
+        const devices = res.data.devices.map((d) => ({
+            id: d.id,
+            name: d.name || d.id,
+            state: d.state,
+            online: d.online !== false,
+            brand: d.brand || '',
+            type: d.type || '',
+        }));
+        const act = String(action || 'list').toLowerCase();
+        if (act === 'list' || !device_name) {
+            return { ok: true, total: devices.length, devices: devices.slice(0, 25) };
+        }
+        const q = String(device_name || '').trim().toLowerCase();
+        const target = devices.find((d) => d.id.toLowerCase() === q || d.name.toLowerCase() === q)
+            || devices.find((d) => d.name.toLowerCase().includes(q) || d.id.toLowerCase().includes(q));
+        if (!target) {
+            return { ok: false, error: `ไม่พบอุปกรณ์ชื่อ "${device_name}"`, availableDevices: devices.slice(0, 15).map((d) => `${d.name} (${d.state})`) };
+        }
+        if ((act === 'on' && target.state === 'on') || (act === 'off' && target.state === 'off')) {
+            return { ok: true, changed: false, device: target, message: `${target.name} อยู่ในสถานะ ${target.state === 'on' ? 'เปิด' : 'ปิด'} อยู่แล้วครับ` };
+        }
+        try {
+            const toggleRes = await fetch('http://127.0.0.1:8095/api/device/toggle', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ entity_id: target.id }),
+                signal: AbortSignal.timeout(5000),
+            });
+            const data = await toggleRes.json().catch(() => ({}));
+            if (!toggleRes.ok || data.ok === false) {
+                return { ok: false, error: data.error || `HTTP ${toggleRes.status}`, device: target };
+            }
+            const nextState = data.state || (target.state === 'on' ? 'off' : 'on');
+            return { ok: true, changed: true, device: { ...target, state: nextState }, message: `สั่ง${nextState === 'on' ? 'เปิด' : 'ปิด'} ${target.name} เรียบร้อยแล้วครับ` };
+        } catch (err) {
+            return { ok: false, error: err.message, device: target };
+        }
+    }
+
+    async function manageKeep({ action = 'list', title = '', text = '', is_list = false } = {}) {
+        const act = String(action || 'list').toLowerCase();
+        const gkeepBin = '/home/dev/.local/bin/gkeep';
+        if (act === 'list') {
+            const r = await runFile(gkeepBin, ['list'], 10000);
+            if (!r.ok) return { ok: false, error: r.error || r.stderr || 'เรียก gkeep ไม่สำเร็จ' };
+            try {
+                const parsed = JSON.parse(r.stdout);
+                const notes = (parsed.notes || parsed || []).filter((n) => !n.archived && !n.trashed).slice(0, 12).map((n) => ({
+                    id: n.id,
+                    title: n.title || '',
+                    type: n.type || 'note',
+                    text: clip(n.text || '', 220),
+                    items: Array.isArray(n.items) ? n.items.filter((i) => !i.checked).slice(0, 8).map((i) => i.text) : undefined,
+                }));
+                return { ok: true, count: notes.length, notes };
+            } catch (err) {
+                return { ok: false, error: 'แปลงผลลัพธ์ Google Keep ไม่ได้' };
+            }
+        }
+
+        const runApply = (actionsArr) => new Promise((resolve) => {
+            const child = execFile(gkeepBin, ['apply'], { timeout: 12000, maxBuffer: 2 * 1024 * 1024 }, (err, stdout, stderr) => {
+                if (err) return resolve({ ok: false, error: stderr || err.message });
+                try {
+                    const j = JSON.parse(String(stdout || '{}'));
+                    resolve({ ok: j.ok !== false, data: j });
+                } catch (_) {
+                    resolve({ ok: true, raw: String(stdout || '').trim() });
+                }
+            });
+            try {
+                child.stdin.write(JSON.stringify({ actions: actionsArr }));
+                child.stdin.end();
+            } catch (_) {}
+        });
+
+        if (act === 'create') {
+            const cleanTitle = clip(String(title || 'โน้ตจากวาฮิด').trim(), 120);
+            const cleanText = String(text || '').trim();
+            if (!cleanTitle && !cleanText) return { ok: false, error: 'กรุณาระบุหัวข้อหรือเนื้อหาโน้ตครับ' };
+            const op = is_list
+                ? {
+                    op: 'create',
+                    type: 'list',
+                    title: cleanTitle,
+                    items: cleanText.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean).map((s) => ({ text: s, checked: false })),
+                }
+                : { op: 'create', type: 'note', title: cleanTitle, text: cleanText };
+            const res = await runApply([op]);
+            return res.ok
+                ? { ok: true, message: `บันทึกโน้ต "${cleanTitle}" ลง Google Keep เรียบร้อยแล้วครับ`, result: res.data }
+                : { ok: false, error: res.error || 'บันทึกโน้ตไม่สำเร็จ' };
+        }
+
+        if (act === 'add_item') {
+            const listRes = await runFile(gkeepBin, ['list'], 10000);
+            if (!listRes.ok) return { ok: false, error: 'ไม่สามารถดึงรายการโน้ต Keep ได้' };
+            const parsed = JSON.parse(listRes.stdout || '{}');
+            const notes = (parsed.notes || parsed || []).filter((n) => !n.archived && !n.trashed);
+            const q = String(title || '').trim().toLowerCase();
+            const target = notes.find((n) => n.type === 'list' && q && String(n.title || '').toLowerCase().includes(q))
+                || notes.find((n) => n.type === 'list');
+            if (!target) {
+                return await manageKeep({ action: 'create', title: title || 'รายการซื้อของ', text, is_list: true });
+            }
+            const itemTexts = String(text || '').split(/[\n,]+/).map((s) => s.trim()).filter(Boolean);
+            if (!itemTexts.length) return { ok: false, error: 'กรุณาระบุรายการที่จะเพิ่มครับ' };
+            const actions = itemTexts.map((it) => ({ op: 'add_item', id: target.id, text: it, checked: false }));
+            const res = await runApply(actions);
+            return res.ok
+                ? { ok: true, listTitle: target.title, added: itemTexts, message: `เพิ่ม ${itemTexts.join(', ')} เข้าลิสต์ "${target.title}" แล้วครับ` }
+                : { ok: false, error: res.error || 'เพิ่มรายการไม่สำเร็จ' };
+        }
+        return { ok: false, error: `ไม่รู้จักคำสั่ง Keep: ${act}` };
+    }
+
+    async function getWeatherAndPrayer({ lat = null, lng = null } = {}) {
+        let useLat = Number.isFinite(Number(lat)) && lat !== null ? Number(lat) : null;
+        let useLng = Number.isFinite(Number(lng)) && lng !== null ? Number(lng) : null;
+        let locationLabel = 'อ.รือเสาะ จ.นราธิวาส';
+
+        if ((useLat == null || useLng == null) && personalDb && typeof personalDb.getLatestTelemetry === 'function') {
+            try {
+                const latest = personalDb.getLatestTelemetry();
+                if (latest && latest.latest_gps && latest.latest_gps.lat != null && latest.latest_gps.lng != null) {
+                    useLat = Number(latest.latest_gps.lat);
+                    useLng = Number(latest.latest_gps.lng);
+                    const saved = personalDb.matchSavedPlace ? personalDb.matchSavedPlace(useLat, useLng) : null;
+                    if (saved) locationLabel = `${saved.icon} ${saved.name}`;
+                    else {
+                        const geo = await personalDb.reverseGeocode(useLat, useLng).catch(() => null);
+                        if (geo && geo.ok && geo.label) locationLabel = geo.label;
+                        else locationLabel = `พิกัด ${useLat.toFixed(3)}, ${useLng.toFixed(3)}`;
+                    }
+                }
+            } catch (_) {}
+        }
+        if (useLat == null || useLng == null) {
+            useLat = 6.3530;
+            useLng = 101.5137;
+        }
+
+        const prayerTimes = computePrayerTimesBangkok(useLat, useLng, new Date());
+        let weather = null;
+        try {
+            const wUrl = `https://api.open-meteo.com/v1/forecast?latitude=${useLat.toFixed(4)}&longitude=${useLng.toFixed(4)}&current=temperature_2m,precipitation,weather_code&hourly=precipitation_probability,precipitation&timezone=Asia%2FBangkok&forecast_days=1`;
+            const r = await fetch(wUrl, { signal: AbortSignal.timeout(4500) });
+            if (r.ok) {
+                const j = await r.json();
+                const curTemp = j.current && j.current.temperature_2m != null ? Math.round(j.current.temperature_2m) : null;
+                const times = (j.hourly && j.hourly.time) || [];
+                const probs = (j.hourly && j.hourly.precipitation_probability) || [];
+                const nowBkkHour = bangkokParts(new Date()).hour;
+                let maxProb = 0;
+                let peakHour = null;
+                for (let i = 0; i < times.length; i++) {
+                    const hr = Number(String(times[i]).slice(11, 13));
+                    if (hr < nowBkkHour) continue;
+                    const pr = Number(probs[i] || 0);
+                    if (pr > maxProb) {
+                        maxProb = pr;
+                        peakHour = hr;
+                    }
+                }
+                const willRain = maxProb >= 40;
+                weather = {
+                    tempC: curTemp,
+                    willRain,
+                    rainHour: peakHour != null ? `${String(peakHour).padStart(2, '0')}:00 น.` : null,
+                    rainChancePct: maxProb,
+                    conciseThai: willRain
+                        ? `อุณหภูมิประมาณ ${curTemp ?? '-'} องศา มีโอกาสฝนตกประมาณ ${peakHour != null ? `${String(peakHour).padStart(2, '0')}:00 น.` : 'ช่วงวันนี้'} โอกาส ${maxProb}%`
+                        : `อุณหภูมิประมาณ ${curTemp ?? '-'} องศา ไม่มีฝน โอกาสฝนตกสูงสุด ${maxProb}%`,
+                };
+            }
+        } catch (_) {}
+
+        return {
+            ok: true,
+            location: locationLabel,
+            lat: Math.round(useLat * 1e4) / 1e4,
+            lng: Math.round(useLng * 1e4) / 1e4,
+            weather,
+            prayerTimes,
+        };
+    }
+
+    async function searchPhonePhotosTool(args = {}) {
+        if (!phoneBridge) return { ok: false, error: 'ระบบ Phone Bridge ยังไม่พร้อมใช้งานครับ' };
+        return await phoneBridge.smartSearchPhotos({
+            query: String(args.query || ''),
+            date: String(args.date || ''),
+            dateFrom: String(args.date_from || args.dateFrom || ''),
+            dateTo: String(args.date_to || args.dateTo || ''),
+            bucket: String(args.bucket || ''),
+            hasPhone: Boolean(args.has_phone || args.hasPhone),
+            autoInspect: args.auto_inspect !== false,
+            maxInspect: 2,
+            limit: 14,
+            caller: 'voice',
+        });
+    }
+
+    async function searchPhoneDataTool(args = {}) {
+        if (!phoneBridge) return { ok: false, error: 'ระบบ Phone Bridge ยังไม่พร้อมใช้งานครับ' };
+        return await phoneBridge.searchPhoneData({
+            source: String(args.source || 'sms'),
+            query: String(args.query || ''),
+            date: String(args.date || ''),
+            dateFrom: String(args.date_from || args.dateFrom || ''),
+            dateTo: String(args.date_to || args.dateTo || ''),
+            uriOrPath: String(args.uri_or_path || args.uriOrPath || ''),
+            limit: Number(args.limit || 12),
+            caller: 'voice',
+        });
+    }
+
+    async function buildMorningBriefing() {
+        const [healthRes, wpRes, energyRes, labRes, mailRes] = await Promise.all([
+            healthSummary().catch(() => null),
+            getWeatherAndPrayer({}).catch(() => null),
+            energy().catch(() => null),
+            labStatus().catch(() => null),
+            checkEmails({ days: 2, limit: 3 }).catch(() => null),
+        ]);
+
+        const parts = [];
+        // 1) Sleep & Health
+        if (healthRes && healthRes.ok && healthRes.today && healthRes.today.sleep && Number(healthRes.today.sleep.duration_min) > 0) {
+            const mins = healthRes.today.sleep.duration_min;
+            const h = Math.floor(mins / 60);
+            const m = mins % 60;
+            parts.push(`เมื่อคืนนอนไป ${h} ชั่วโมง ${m} นาที`);
+        }
+        // 2) Weather & Prayer
+        if (wpRes && wpRes.ok) {
+            if (wpRes.weather && wpRes.weather.conciseThai) {
+                parts.push(`อากาศที่${wpRes.location}: ${wpRes.weather.conciseThai}`);
+            }
+            if (wpRes.prayerTimes) {
+                parts.push(`ละหมาดซุฮ์ริ ${wpRes.prayerTimes.dhuhr} · อัศริ ${wpRes.prayerTimes.asr} · มัฆริบ ${wpRes.prayerTimes.maghrib}`);
+            }
+        }
+        // 3) Energy
+        if (energyRes && energyRes.ok && energyRes.summary) {
+            const todayMatch = String(energyRes.summary).match(/วันนี้[^\n]*/);
+            if (todayMatch) parts.push(`ค่าไฟ${todayMatch[0].replace(/[*`]/g, '').trim()}`);
+        }
+        // 4) Emails
+        if (mailRes && mailRes.ok && Array.isArray(mailRes.emails) && mailRes.emails.length > 0) {
+            const topSubjects = mailRes.emails.slice(0, 2).map((e) => clip(e.subject || '', 45)).join(' และ ');
+            parts.push(`อีเมลล่าสุด ${mailRes.emails.length} ฉบับ เช่น ${topSubjects}`);
+        }
+        // 5) Server health
+        if (labRes && labRes.ok && Array.isArray(labRes.offlineServices) && labRes.offlineServices.length > 0) {
+            parts.push(`แจ้งเตือนบริการออฟไลน์: ${labRes.offlineServices.join(', ')}`);
+        } else {
+            parts.push('ระบบ Homelab ทั้งหมดทำงานปกติครับ');
+        }
+
+        const spokenSummary = parts.join(' · ');
+        return {
+            ok: true,
+            generatedAt: Date.now(),
+            nowThai: bangkokNowContext(),
+            spokenSummary,
+            details: { health: healthRes, weatherPrayer: wpRes, energy: energyRes, lab: labRes, emails: mailRes },
+        };
+    }
+
     async function fireScheduledCall(s) {
         const now = Date.now();
         s.lastTriggeredAt = now;
@@ -1043,26 +1456,53 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, agentH
         }
         await saveSchedules();
 
-        console.log(`[VoiceCall] Firing scheduled call ${s.id}: "${s.title}" (${s.timeHHMM})`);
+        let briefingText = '';
+        if (s.briefing && s.source !== 'test' && process.env.VOICE_CALL_TEST !== '1') {
+            try {
+                const br = await buildMorningBriefing();
+                if (br && br.ok && br.spokenSummary) briefingText = br.spokenSummary;
+            } catch (_) {}
+        }
+
+        const callSummary = briefingText
+            ? `${s.message || `อรุณสวัสดิ์ครับ นายท่าน ได้เวลา ${s.timeHHMM} น. แล้วขอรับ`} — สรุปเช้านี้: ${briefingText}`
+            : (s.message || `ได้เวลา ${s.timeHHMM} น. แล้วครับ นายท่าน`);
+
+        console.log(`[VoiceCall] Firing scheduled call ${s.id}: "${s.title}" (${s.timeHHMM}, briefing=${Boolean(briefingText)})`);
         try {
             await triggerOutboundCall({
                 title: `⏰ ${s.title}`,
-                reason: 'scheduled_alarm',
-                summary: s.message || `ได้เวลา ${s.timeHHMM} น. แล้วครับ นายท่าน`,
+                reason: s.briefing ? 'morning_briefing_alarm' : 'scheduled_alarm',
+                summary: clip(callSummary, 380),
                 urgency: 'critical',
                 mode: s.mode || 'lite',
                 category: 'alarm',
                 bypassQuietHours: true,
-                extra: { scheduleId: s.id, isAlarm: true, repeat: s.repeat || 'once' },
+                extra: {
+                    scheduleId: s.id,
+                    isAlarm: true,
+                    isBriefing: Boolean(briefingText),
+                    briefingText: clip(briefingText, 700),
+                    repeat: s.repeat || 'once',
+                },
             });
         } catch (err) {
             console.error('[VoiceCall] triggerOutboundCall for schedule failed:', err.message);
         }
         // Telegram backup alert so user never misses an alarm even if phone is in deep Doze / offline
         if (s.source !== 'test' && process.env.VOICE_CALL_TEST !== '1') {
+            const tgLines = [
+                `⏰ <b>วาฮิดโทรปลุกตามนัดแล้วครับ นายท่าน</b>`,
+                `• <b>${s.title.replace(/[<>&]/g, '')}</b>`,
+                `• ${s.message.replace(/[<>&]/g, '')}`,
+                `• เวลา: ${fmtThaiTime(now)}`,
+            ];
+            if (briefingText) {
+                tgLines.push(`☀️ <b>สรุปเช้านี้:</b> ${briefingText.replace(/[<>&]/g, '')}`);
+            }
             runFile('python3', [
                 '/home/dev/projects/notify-telegram.py',
-                `⏰ <b>วาฮิดโทรปลุกตามนัดแล้วครับ นายท่าน</b>\n• <b>${s.title.replace(/[<>&]/g, '')}</b>\n• ${s.message.replace(/[<>&]/g, '')}\n• เวลา: ${fmtThaiTime(now)}`,
+                tgLines.join('\n'),
             ], 12000).catch(() => {});
         }
     }
@@ -1532,6 +1972,11 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, agentH
                 case 'schedule_call': return await scheduleCall(args || {});
                 case 'list_scheduled_calls': return listSchedules();
                 case 'cancel_scheduled_call': return await cancelSchedule(args || {});
+                case 'control_iot': return await controlIot(args || {});
+                case 'manage_keep': return await manageKeep(args || {});
+                case 'get_weather_prayer': return await getWeatherAndPrayer(args || {});
+                case 'search_phone_photos': return await searchPhonePhotosTool(args || {});
+                case 'search_phone_data': return await searchPhoneDataTool(args || {});
                 case 'switch_call_mode': return switchCallMode(args || {});
                 case 'hangup_call': return hangupCall(args || {});
                 case 'run_lab_task': return startTask(args || {}, meta);
@@ -1883,6 +2328,10 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, agentH
                 });
                 return true;
             }
+            if (req.method === 'GET' && p === '/api/voice/briefing') {
+                sendJson(res, 200, await buildMorningBriefing());
+                return true;
+            }
             if (req.method === 'GET' && p === '/api/voice/tasks') {
                 if (url.searchParams.get('inCall') === '1') lastCallBeat = Date.now();
                 const id = url.searchParams.get('id');
@@ -1938,6 +2387,8 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, agentH
         scheduleCall,
         listSchedules,
         cancelSchedule,
+        buildMorningBriefing,
+        getWeatherAndPrayer,
         startScheduler,
         stopScheduler,
         _tickScheduler: tickScheduler,

@@ -287,6 +287,78 @@
     background: #22d3ee; border: 3px solid #04131a;
     box-shadow: 0 0 16px rgba(34,211,238,0.85);
   }
+  .gps-pin-saved {
+    padding: 2px 7px; border-radius: 999px;
+    background: rgba(15,23,42,0.92); color: #f8fafc;
+    border: 1.5px solid rgba(167,139,250,0.85);
+    font-size: 11px; font-weight: 700; white-space: nowrap;
+    box-shadow: 0 3px 10px rgba(0,0,0,0.5);
+  }
+  .saved-places-bar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+    padding: 9px 14px; border-top: 1px solid var(--border);
+    background: rgba(9,14,24,0.85);
+  }
+  .place-chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 600;
+    background: rgba(167,139,250,0.12); color: #ddd6fe;
+    border: 1px solid rgba(167,139,250,0.35); cursor: pointer;
+  }
+  .place-chip:hover { border-color: rgba(167,139,250,0.8); }
+  .place-chip .del-x {
+    margin-left: 2px; color: #fca5a5; font-weight: 800; padding: 0 3px; border-radius: 4px;
+  }
+  .place-chip .del-x:hover { background: rgba(244,63,94,0.22); }
+  .stop-save-btn {
+    margin-top: 5px; display: inline-flex; align-items: center; gap: 4px;
+    padding: 3px 8px; border-radius: 7px; font-size: 10.5px; font-weight: 700;
+    background: rgba(167,139,250,0.14); color: #ddd6fe;
+    border: 1px solid rgba(167,139,250,0.35); cursor: pointer;
+  }
+  .stop-save-btn:hover { background: rgba(167,139,250,0.28); }
+  .modal-backdrop {
+    position: fixed; inset: 0; z-index: 9500;
+    background: rgba(2,6,14,0.75); backdrop-filter: blur(4px);
+    display: none; align-items: center; justify-content: center; padding: 16px;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal-card {
+    width: 100%; max-width: 440px; border-radius: 18px;
+    background: #0d1421; border: 1px solid rgba(34,211,238,0.35);
+    padding: 18px; box-shadow: 0 18px 50px rgba(0,0,0,0.65);
+  }
+  .modal-card h3 { margin: 0 0 10px; font-size: 16px; color: var(--ink); }
+  .modal-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .modal-field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+  .modal-field label { font-size: 11.5px; color: var(--muted); }
+  .modal-field input, .modal-field select {
+    padding: 8px 10px; border-radius: 9px; border: 1px solid var(--border);
+    background: rgba(6,9,14,0.9); color: var(--ink); font-size: 13px; font-family: inherit;
+  }
+  .phone-search-row {
+    display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px;
+  }
+  .phone-search-row input, .phone-search-row select {
+    padding: 8px 11px; border-radius: 10px; border: 1px solid var(--border);
+    background: rgba(6,9,14,0.9); color: var(--ink); font-size: 12.5px; font-family: inherit;
+  }
+  .phone-result-list {
+    display: flex; flex-direction: column; gap: 8px; max-height: 360px; overflow-y: auto;
+  }
+  .phone-item {
+    padding: 10px 12px; border-radius: 12px;
+    background: rgba(6,9,14,0.72); border: 1px solid var(--border);
+    font-size: 12px; line-height: 1.5;
+  }
+  .phone-item-head {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px;
+  }
+  .phone-badge-num {
+    display: inline-block; padding: 2px 7px; border-radius: 6px;
+    background: rgba(16,185,129,0.16); color: #6ee7b7; border: 1px solid rgba(16,185,129,0.4);
+    font-weight: 700; font-size: 11.5px; margin-right: 4px;
+  }
   @keyframes gpsPulse {
     0% { box-shadow: 0 0 0 0 rgba(16,185,129,0.75); }
     70% { box-shadow: 0 0 0 14px rgba(16,185,129,0); }
@@ -410,6 +482,11 @@
         </div>
       </div>
     </div>
+    <div class="saved-places-bar" id="saved-places-bar">
+      <span style="font-size:11.5px;color:var(--muted);font-weight:700;">⭐ สถานที่ประจำ:</span>
+      <div id="saved-places-chips" style="display:flex;flex-wrap:wrap;gap:6px;flex:1;"></div>
+      <button class="chip-btn" id="btn-add-place">＋ ปักหมุดสถานที่ประจำ</button>
+    </div>
   </div>
 
   <!-- Phone Telemetry + Devices -->
@@ -489,6 +566,103 @@
       <div style="margin-top:12px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
         <span style="font-size:12px;color:var(--muted);" id="bmi-line">BMI: —</span>
         <button type="submit" class="btn btn--primary">💾 บันทึกข้อมูลส่วนตัวลง SQLite</button>
+      </div>
+    </form>
+  </div>
+  <!-- Phone Knowledge, Photo Memory Index & Encrypted Backup -->
+  <div class="section-title" id="phone-vault-section">
+    <span>📸 คลังความจำรูปภาพ &amp; ค้นหาข้อมูลบนมือถือ (Phone Bridge + OCR Index)</span>
+    <span class="pill" id="phone-bridge-pill">Phone Bridge: กำลังตรวจ</span>
+  </div>
+  <div class="grid grid-2">
+    <div class="card">
+      <div class="metric-head">
+        <span>🔍 ค้นหารูปถ่าย / PDF / SMS / รายชื่อ / ประวัติสาย</span>
+        <span class="pill pill--cyan" id="photo-index-pill">Index: 0 รูป</span>
+      </div>
+      <div class="phone-search-row">
+        <select id="phone-src-select" aria-label="แหล่งข้อมูลบนมือถือ">
+          <option value="photos">📸 รูปภาพ (Index + มือถือสด + Vision)</option>
+          <option value="index">🗂️ ดัชนี OCR รูปภาพ (ค้นเร็วออฟไลน์)</option>
+          <option value="files">📄 ไฟล์ &amp; PDF ในเครื่อง</option>
+          <option value="sms">💬 ข้อความ SMS</option>
+          <option value="contacts">👤 รายชื่อผู้ติดต่อ</option>
+          <option value="calls">📞 ประวัติการโทร</option>
+          <option value="calendar">📅 ปฏิทินนัดหมาย</option>
+        </select>
+        <input type="search" id="phone-query-input" placeholder="เช่น บัตรจอดรถ, เบอร์โทร, สลิป, รหัส Wi-Fi…" autocomplete="off" data-lpignore="true" readonly onfocus="this.removeAttribute('readonly')" style="flex:1;min-width:170px;">
+        <input type="date" id="phone-date-input" aria-label="วันที่ค้นหา" title="ระบุวันที่ถ้าทราบ (ไม่บังคับ)">
+        <button class="btn btn--primary" id="btn-phone-search">ค้นหา</button>
+      </div>
+      <div class="phone-result-list" id="phone-search-results">
+        <div style="font-size:12px;color:var(--muted);padding:8px 0;">
+          พิมพ์คำค้นหาหรือเลือกวันที่เพื่อค้นหาจากดัชนี OCR หรือดึงข้อมูลสดจากแอป Homelab v1.3.0 บนมือถือ (สามารถสั่งวาฮิดทางแชทหรือโทรสั่งได้ด้วยเช่นกันครับ)
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="metric-head">
+        <span>🛡️ บันทึกการเข้าถึงข้อมูลมือถือ &amp; สำรองข้อมูลเข้ารหัส</span>
+        <span class="pill" id="backup-status-pill">Backup: —</span>
+      </div>
+      <div id="backup-detail-line" style="font-size:11.5px;color:var(--muted);margin-bottom:10px;">
+        กำลังตรวจสถานะ Encrypted Daily Backup ของ personal-vault.db…
+      </div>
+      <div class="phone-result-list" id="phone-audit-list" style="max-height:270px;">
+        <div style="font-size:12px;color:var(--muted);">ยังไม่มีประวัติการดึงข้อมูลจากมือถือ</div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- Saved Place Modal -->
+<div class="modal-backdrop" id="place-modal">
+  <div class="modal-card">
+    <h3>⭐ บันทึกสถานที่ประจำ (Geofence)</h3>
+    <form id="place-form" autocomplete="off">
+      <div class="modal-field">
+        <label>ชื่อสถานที่ (เช่น บ้าน, ที่ทำงาน, มัสยิด, สนามบิน)</label>
+        <input type="text" name="name" required placeholder="ระบุชื่อสถานที่" autocomplete="off" data-lpignore="true" readonly onfocus="this.removeAttribute('readonly')">
+      </div>
+      <div class="modal-grid">
+        <div class="modal-field">
+          <label>หมวดหมู่</label>
+          <select name="category">
+            <option value="home">🏠 บ้าน (home)</option>
+            <option value="work">🏢 ที่ทำงาน/ร้าน (work)</option>
+            <option value="mosque">🕌 มัสยิด (mosque)</option>
+            <option value="airport">✈️ สนามบิน (airport)</option>
+            <option value="cafe">☕ ร้านกาแฟ (cafe)</option>
+            <option value="shop">🛍️ ห้าง/ตลาด (shop)</option>
+            <option value="family">👨‍👩‍👧 ครอบครัว (family)</option>
+            <option value="parking">🅿️ ลานจอดรถ (parking)</option>
+            <option value="other">📍 อื่นๆ (other)</option>
+          </select>
+        </div>
+        <div class="modal-field">
+          <label>รัศมีตรวจจับ (เมตร)</label>
+          <input type="number" name="radius_m" min="30" max="5000" value="180" autocomplete="off">
+        </div>
+      </div>
+      <div class="modal-grid">
+        <div class="modal-field">
+          <label>ละติจูด (Lat)</label>
+          <input type="number" step="any" name="lat" required autocomplete="off">
+        </div>
+        <div class="modal-field">
+          <label>ลองจิจูด (Lng)</label>
+          <input type="number" step="any" name="lng" required autocomplete="off">
+        </div>
+      </div>
+      <div class="modal-field">
+        <label>หมายเหตุ (ไม่บังคับ)</label>
+        <input type="text" name="notes" placeholder="เช่น Wi-Fi บ้าน หรือจุดจอดประจำ" autocomplete="off" data-lpignore="true" readonly onfocus="this.removeAttribute('readonly')">
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
+        <button type="button" class="btn" id="btn-place-cancel">ยกเลิก</button>
+        <button type="submit" class="btn btn--primary">💾 บันทึกสถานที่</button>
       </div>
     </form>
   </div>
@@ -765,6 +939,7 @@
               <div class="stop-meta">
                 ${s.wifiSsid ? `📶 ${esc(s.wifiSsid)} · ` : (s.networkType ? `📡 ${esc(s.networkType)} · ` : '')}${batTxt ? batTxt + ' · ' : ''}${s.pointCount} จุด
               </div>
+              ${s.savedPlace ? '' : `<button type="button" class="stop-save-btn" data-save-stop="${s.index}">⭐ บันทึกเป็นสถานที่ประจำ</button>`}
             </div>
           </div>
         `);
@@ -778,6 +953,14 @@
         }
       });
       el.innerHTML = parts.join('');
+      el.querySelectorAll('[data-save-stop]').forEach(btn => {
+        btn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          const idx = Number(btn.dataset.saveStop);
+          const stop = stops.find(x => x.index === idx);
+          if (stop) openPlaceModal({ lat: stop.lat, lng: stop.lng, name: stop.placeName || stop.wifiSsid || '' });
+        });
+      });
       el.querySelectorAll('[data-focus-stop]').forEach(card => {
         card.addEventListener('click', () => {
           const idx = Number(card.dataset.focusStop);
@@ -908,6 +1091,29 @@
         const liveIcon = L.divIcon({ className: '', html: '<div class="gps-pin-live"></div>', iconSize: [18, 18], iconAnchor: [9, 9] });
         L.marker([lp.lat, lp.lng], { icon: liveIcon, zIndexOffset: 700 })
           .bindTooltip(`🟢 ล่าสุด ${fmtTimeHM(lp.ts)} น.`, { direction: 'top' })
+          .addTo(routeGroup);
+      }
+
+      // Saved places pins & geofence circles
+      const savedPlaces = d.savedPlaces || [];
+      renderSavedPlacesChips(savedPlaces);
+      for (const sp of savedPlaces) {
+        L.circle([sp.lat, sp.lng], {
+          radius: Number(sp.radius_m) || 150,
+          color: '#a78bfa',
+          weight: 1.2,
+          dashArray: '4 4',
+          fillColor: '#a78bfa',
+          fillOpacity: 0.08,
+        }).addTo(routeGroup);
+        const spIcon = L.divIcon({
+          className: '',
+          html: `<div class="gps-pin-saved">${esc(sp.icon || '📍')} ${esc(sp.name)}</div>`,
+          iconSize: [110, 22],
+          iconAnchor: [55, 11],
+        });
+        L.marker([sp.lat, sp.lng], { icon: spIcon, zIndexOffset: 420 })
+          .bindPopup(`<b>${esc(sp.icon || '📍')} ${esc(sp.name)}</b><br>รัศมี ${sp.radius_m || 150} ม.${sp.notes ? '<br>' + esc(sp.notes) : ''}`)
           .addTo(routeGroup);
       }
 
@@ -1185,7 +1391,225 @@
     document.getElementById('bmi-line').textContent = p.bmi
       ? `BMI ปัจจุบัน: ${p.bmi} (${p.bmi < 18.5 ? 'น้ำหนักน้อย' : p.bmi < 23 ? 'สมส่วน' : p.bmi < 25 ? 'ท้วม' : 'น้ำหนักเกิน'})`
       : 'กรอกส่วนสูงและน้ำหนักเพื่อคำนวณ BMI อัตโนมัติ';
+
+    // Phone Bridge, Photo Index & Encrypted Backup status
+    const pb = d.phoneBridge || {};
+    const pbPill = document.getElementById('phone-bridge-pill');
+    if (pbPill) {
+      pbPill.textContent = pb.phoneOnline ? `🟢 มือถือออนไลน์ (${pb.activeClients || 1})` : '⚪ มือถือออฟไลน์ (ใช้ดัชนี OCR ได้)';
+      pbPill.className = 'pill ' + (pb.phoneOnline ? 'pill--ok' : '');
+    }
+    const pi = pb.photoIndex || {};
+    const piPill = document.getElementById('photo-index-pill');
+    if (piPill) {
+      piPill.textContent = `Index: ${pi.indexed || 0}/${pi.total || 0} รูป${pi.withPhones ? ` · ☎️ ${pi.withPhones}` : ''}`;
+    }
+    const bk = pb.backup || {};
+    const bkPill = document.getElementById('backup-status-pill');
+    const bkDetail = document.getElementById('backup-detail-line');
+    if (bkPill && bkDetail) {
+      if (bk.exists && bk.ok !== false) {
+        bkPill.textContent = '🔒 เข้ารหัสแล้ว';
+        bkPill.className = 'pill pill--ok';
+        bkDetail.textContent = `สำรองล่าสุด: ${bk.timestamp || '—'} · ขนาด ${bk.sizeHuman || '—'}${bk.gdriveCopied ? ' · ☁️ ซิงก์ Google Drive แล้ว' : ' · เก็บในเครื่อง'}`;
+      } else {
+        bkPill.textContent = 'รอสำรองครั้งแรก';
+        bkPill.className = 'pill';
+        bkDetail.textContent = 'ระบบ Encrypted Backup (AES-256) ตั้งเวลาทำงานทุกวัน 03:30 น.';
+      }
+    }
+    if (Array.isArray(d.savedPlaces)) renderSavedPlacesChips(d.savedPlaces);
   }
+
+  // ── Saved Places Modal & CRUD ───────────────────────────────────────────
+  function renderSavedPlacesChips(places = []) {
+    const wrap = document.getElementById('saved-places-chips');
+    if (!wrap) return;
+    if (!places.length) {
+      wrap.innerHTML = '<span style="font-size:11.5px;color:var(--muted);">ยังไม่มีสถานที่ประจำ — กดปุ่ม ⭐ บนจุดแวะพักหรือปุ่มด้านขวาเพื่อปักหมุด</span>';
+      return;
+    }
+    wrap.innerHTML = places.map(sp => `
+      <span class="place-chip" data-pan-place="${esc(sp.id)}" data-lat="${sp.lat}" data-lng="${sp.lng}">
+        <span>${esc(sp.icon || '📍')} ${esc(sp.name)}</span>
+        <span class="del-x" data-del-place="${esc(sp.id)}" title="ลบสถานที่นี้">×</span>
+      </span>
+    `).join('');
+    wrap.querySelectorAll('[data-pan-place]').forEach(chip => {
+      chip.addEventListener('click', (ev) => {
+        if (ev.target && ev.target.dataset && ev.target.dataset.delPlace) return;
+        const lat = Number(chip.dataset.lat);
+        const lng = Number(chip.dataset.lng);
+        if (travelMap && Number.isFinite(lat) && Number.isFinite(lng)) {
+          travelMap.setView([lat, lng], 16, { animate: true });
+        }
+      });
+    });
+    wrap.querySelectorAll('[data-del-place]').forEach(del => {
+      del.addEventListener('click', async (ev) => {
+        ev.stopPropagation();
+        const id = del.dataset.delPlace;
+        try {
+          const res = await fetch(`/api/personal/places?id=${encodeURIComponent(id)}`, { method: 'DELETE', credentials: 'same-origin' });
+          const data = await res.json();
+          if (!data.ok) throw new Error(data.error || 'ลบไม่สำเร็จ');
+          toast('🗑️ ลบสถานที่ประจำแล้วครับ');
+          loadTravel(selectedDate, { forceFit: false });
+          loadOverview();
+        } catch (err) { toast('❌ ' + err.message); }
+      });
+    });
+  }
+
+  function openPlaceModal({ lat = '', lng = '', name = '' } = {}) {
+    const modal = document.getElementById('place-modal');
+    const f = document.getElementById('place-form');
+    if (!modal || !f) return;
+    f.reset();
+    f.elements.name.value = name || '';
+    f.elements.lat.value = lat !== '' ? Number(lat).toFixed(6) : '';
+    f.elements.lng.value = lng !== '' ? Number(lng).toFixed(6) : '';
+    f.elements.radius_m.value = 180;
+    modal.classList.add('open');
+  }
+
+  document.getElementById('btn-add-place')?.addEventListener('click', () => {
+    const lp = travelData && travelData.summary && travelData.summary.latestPoint;
+    openPlaceModal({ lat: lp ? lp.lat : 6.3530, lng: lp ? lp.lng : 101.5137, name: '' });
+  });
+  document.getElementById('btn-place-cancel')?.addEventListener('click', () => {
+    document.getElementById('place-modal')?.classList.remove('open');
+  });
+  document.getElementById('place-modal')?.addEventListener('click', (ev) => {
+    if (ev.target && ev.target.id === 'place-modal') ev.target.classList.remove('open');
+  });
+  document.getElementById('place-form')?.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const body = Object.fromEntries(new FormData(ev.target).entries());
+    try {
+      const res = await fetch('/api/personal/places', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin', body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.error || 'บันทึกไม่สำเร็จ');
+      document.getElementById('place-modal')?.classList.remove('open');
+      toast(`⭐ บันทึก "${data.place.icon} ${data.place.name}" เรียบร้อยแล้วครับ`);
+      loadTravel(selectedDate, { forceFit: false });
+      loadOverview();
+    } catch (err) { toast('❌ ' + err.message); }
+  });
+
+  // ── Phone Knowledge & Photo Memory Search ───────────────────────────────
+  async function loadPhoneAudit() {
+    try {
+      const res = await fetch('/api/personal/phone/audit?limit=15', { cache: 'no-store', credentials: 'same-origin' });
+      const data = await res.json();
+      const el = document.getElementById('phone-audit-list');
+      if (!el || !data.ok) return;
+      const items = data.items || [];
+      el.innerHTML = items.length ? items.map(a => `
+        <div class="phone-item">
+          <div class="phone-item-head">
+            <span><b>${esc(a.source)}</b> · ${esc(a.action)} <span style="color:var(--muted);">(${esc(a.caller)})</span></span>
+            <span class="pill ${a.status === 'ok' ? 'pill--ok' : ''}">${esc(a.status)} · ${a.resultCount} รายการ</span>
+          </div>
+          <div style="color:var(--muted);font-size:11px;">${relTime(a.ts)} · ${a.durationMs}ms</div>
+        </div>
+      `).join('') : '<div style="font-size:12px;color:var(--muted);">ยังไม่มีประวัติการดึงข้อมูลจากมือถือ</div>';
+    } catch (_) {}
+  }
+
+  async function runPhoneSearch() {
+    const src = document.getElementById('phone-src-select')?.value || 'photos';
+    const q = (document.getElementById('phone-query-input')?.value || '').trim();
+    const date = (document.getElementById('phone-date-input')?.value || '').trim();
+    const outEl = document.getElementById('phone-search-results');
+    if (!outEl) return;
+    outEl.innerHTML = '<div style="font-size:12px;color:var(--cyan);padding:8px 0;">⏳ กำลังค้นหาข้อมูล…</div>';
+
+    try {
+      let data;
+      if (src === 'index') {
+        const sp = new URLSearchParams({ q, limit: '20' });
+        if (date) { sp.set('dateFrom', date); sp.set('dateTo', date); }
+        const r = await fetch(`/api/personal/phone/photos/index?${sp.toString()}`, { credentials: 'same-origin' });
+        data = await r.json();
+        const items = data.items || [];
+        outEl.innerHTML = items.length ? items.map(renderIndexedPhotoCard).join('') : '<div style="font-size:12px;color:var(--muted);">ไม่พบข้อมูลในดัชนี OCR ที่ตรงกันครับ</div>';
+      } else if (src === 'photos') {
+        const r = await fetch('/api/personal/phone/photos/search', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+          body: JSON.stringify({ query: q, date, autoInspect: true, maxInspect: 2, caller: 'web' }),
+        });
+        data = await r.json();
+        const blocks = [];
+        for (const p of (data.inspectedPhotos || [])) {
+          blocks.push(`
+            <div class="phone-item" style="border-color:rgba(16,185,129,0.45);">
+              <div class="phone-item-head">
+                <b>🔎 ${esc(p.displayName || p.mediaId)}</b>
+                <span class="pill pill--ok">AI Vision อ่านแล้ว</span>
+              </div>
+              <div style="color:var(--ink);margin-bottom:4px;">${esc(p.answer || p.summary)}</div>
+              ${(p.phoneNumbers || []).map(n => `<span class="phone-badge-num">☎️ ${esc(n)}</span>`).join('')}
+              ${p.previewUrl ? `<div style="margin-top:6px;"><a href="${esc(p.previewUrl)}" target="_blank" style="color:var(--cyan);font-size:11.5px;">🖼️ เปิดดูรูปภาพเต็ม</a></div>` : ''}
+            </div>
+          `);
+        }
+        for (const p of (data.indexedMatches || [])) {
+          if ((data.inspectedPhotos || []).some(x => x.mediaId === p.mediaId)) continue;
+          blocks.push(renderIndexedPhotoCard(p));
+        }
+        if (data.liveError && !blocks.length) {
+          blocks.push(`<div class="phone-item">⚠️ ${esc(data.liveError)}</div>`);
+        }
+        outEl.innerHTML = blocks.length ? blocks.join('') : '<div style="font-size:12px;color:var(--muted);">ไม่พบรูปภาพที่ตรงกับคำค้นหาครับ</div>';
+      } else {
+        const r = await fetch('/api/personal/phone/search', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+          body: JSON.stringify({ source: src, query: q, date, limit: 20, caller: 'web' }),
+        });
+        data = await r.json();
+        if (!data.ok) {
+          outEl.innerHTML = `<div class="phone-item">⚠️ ${esc(data.error || 'ค้นหาไม่สำเร็จ')}</div>`;
+        } else {
+          const items = (data.data && data.data.items) || [];
+          outEl.innerHTML = items.length ? items.map(it => `
+            <div class="phone-item">
+              <div class="phone-item-head">
+                <b>${esc(it.title || it.displayName || it.name || it.address || it.number || 'รายการ')}</b>
+                <span style="color:var(--muted);font-size:11px;">${it.date ? relTime(it.date) : (it.startAt ? relTime(it.startAt) : '')}</span>
+              </div>
+              <div style="color:var(--muted);">${esc(it.body || it.phones?.join(', ') || it.type || it.path || it.location || '')}</div>
+            </div>
+          `).join('') : '<div style="font-size:12px;color:var(--muted);">ไม่พบรายการที่ตรงกันครับ</div>';
+        }
+      }
+      loadPhoneAudit();
+    } catch (err) {
+      outEl.innerHTML = `<div class="phone-item">❌ ${esc(err.message)}</div>`;
+    }
+  }
+
+  function renderIndexedPhotoCard(p) {
+    return `
+      <div class="phone-item">
+        <div class="phone-item-head">
+          <b>📸 ${esc(p.displayName || p.mediaId)}</b>
+          <span class="pill">${esc(p.dateYmd || '')} · ${esc(p.bucketName || '')}</span>
+        </div>
+        <div style="color:var(--ink);margin-bottom:4px;">${esc(p.summaryText || (p.ocrText || '').slice(0, 180) || 'รอทำ OCR Index')}</div>
+        ${(p.phoneNumbers || []).map(n => `<span class="phone-badge-num">☎️ ${esc(n)}</span>`).join('')}
+        ${p.placeLabel ? `<div style="color:var(--muted);font-size:11px;margin-top:3px;">📍 ${esc(p.placeLabel)}</div>` : ''}
+      </div>
+    `;
+  }
+
+  document.getElementById('btn-phone-search')?.addEventListener('click', runPhoneSearch);
+  document.getElementById('phone-query-input')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); runPhoneSearch(); }
+  });
 
   document.getElementById('profile-form').addEventListener('submit', async (ev) => {
     ev.preventDefault();
@@ -1238,8 +1662,10 @@
 
   loadOverview();
   loadTravel(selectedDate, { forceFit: true });
+  loadPhoneAudit();
   setInterval(() => {
     loadOverview();
+    loadPhoneAudit();
     if (!playTimer && selectedDate === bangkokDateStr(0)) {
       loadTravel(selectedDate, { forceFit: false });
     }

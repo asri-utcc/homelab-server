@@ -33,6 +33,7 @@ const tokenUsageHelper = require('./token-usage');
 const audit = require('./audit-logger');
 const autoResumeUtils = require('./auto-resume-utils');
 const pushManager = require('./push-manager');
+const jobReaper = require('./job-reaper');
 
 const HOME_DIR = os.homedir();
 const AGY_BIN = process.env.AGY_BIN || path.join(HOME_DIR, '.local/bin/agy');
@@ -529,6 +530,23 @@ function inspectProcessTreeSync(rootPid) {
         childCpuTicks,
         leafPids: leafPids.slice(0, 6)
     };
+}
+
+// ฆ่าทั้งกลุ่มโปรเซสของงาน (spawn แบบ detached) แล้วไล่ SIGKILL ซ้ำถ้ายังเหลือ — กัน abort แล้วโปรเซสลูกค้าง
+function killJobProcess(child) {
+    if (!child || !child.pid) return;
+    jobReaper.killTree(child.pid, 'SIGTERM');
+    setTimeout(() => { try { jobReaper.killTree(child.pid, 'SIGKILL'); } catch (_) {} }, 2000).unref();
+}
+
+// บันทึกว่า reaper เก็บกวาดอะไรไป (โผล่ใน timeline ของห้องแชท)
+function noteReap(job, info) {
+    const text = `🧹 เก็บกวาดโปรเซสค้าง (${info.reason}) PID ${(info.pids || []).join(',') || '-'}`;
+    console.log(`[JobReaper] ${info.label || ''} ${text}`);
+    if (!job) return;
+    if (!Array.isArray(job._probeEvents)) job._probeEvents = [];
+    job._probeEvents.push({ kind: 'probe', text, ts: Date.now() });
+    if (job._probeEvents.length > 24) job._probeEvents.shift();
 }
 
 function attachLivenessToThought(job, state, rootPid) {
@@ -2388,6 +2406,8 @@ function buildBrowserVisionHint(sessionId, browserVision) {
         `- งาน Blender/3D บนเครื่องลูกข่าย ให้รัน: /home/dev/.local/bin/agent-ctl blender --script <file.py> --live-session ${bvSession} --wait เพื่อสตรีมภาพสด + log ขึ้น Browser Vision (ในสคริปต์ bpy เรียก live_snapshot('ขั้นตอน') และ live_progress(pct,'ข้อความ') เป็นระยะ)`,
         '- ถ้าคำสั่งคืนค่า paused: true ให้หยุดคำสั่งเบราว์เซอร์ทั้งหมดทันที แจ้งผู้ใช้ และรอจนกว่าผู้ใช้จะกด Resume',
         '- ถ้าเจอ handoff หรือหน้า sensitive (Login / OTP / Payment / CAPTCHA) ให้ขอให้ผู้ใช้ดำเนินการเองในหน้าจอด้านขวาแล้วกด ✅ ห้ามพยายามแก้ CAPTCHA เอง และห้ามเดาหรือกรอกรหัสผ่านแทนผู้ใช้',
+        '- ระหว่างรอผู้ใช้ล็อกอิน: ให้ตอบสั้นๆ แล้วจบรอบทันที ห้ามเปิด background task/โปรเซสที่รอค้างไว้ (รหัส OAuth/PKCE ผูกกับโปรเซสเดียว ถ้าโปรเซสถูกปิดต้องเริ่มล็อกอินใหม่) — เมื่อผู้ใช้กด ✅ ระบบจะส่งข้อความปลุกให้ทำต่อเอง',
+        '- คำสั่ง CLI ที่อาจแตะ TTY (เช่น `claude auth status`) ให้รันแบบ `setsid timeout -s KILL 10 <cmd> </dev/null` เพื่อไม่ให้ติดสถานะ stopped',
     ].join('\n');
 }
 
@@ -2590,8 +2610,10 @@ function executePrompt({ sessionId = null, jobId = null, prompt, images = [], mo
         const child = spawn(CLAUDE_BIN, args, {
             cwd: safeCwd,
             env,
+            detached: true,
             stdio: ['ignore', 'pipe', 'pipe']
         });
+        const claudeWatch = jobReaper.watchJob(child, { label: `claude:${sid}`, onReap: (i) => noteReap(job, i) });
 
         activeRuns.set(sid, { child, job });
 
@@ -2849,6 +2871,7 @@ function executePrompt({ sessionId = null, jobId = null, prompt, images = [], mo
             }
 
             if (obj.type === 'result') {
+                claudeWatch.turnFinished();
                 if (obj.usage) claudeResultUsage = obj.usage;
                 if (typeof obj.total_cost_usd === 'number') claudeCostUsd = obj.total_cost_usd;
                 if (obj.num_turns) claudeTurns = Number(obj.num_turns || 0);
@@ -2953,13 +2976,7 @@ function executePrompt({ sessionId = null, jobId = null, prompt, images = [], mo
                 if (run && run.child === child) {
                     job.status = 'aborted';
                     job.finishedAt = Date.now();
-                    try {
-                        child.kill('SIGTERM');
-                        setTimeout(() => {
-                            const r = activeRuns.get(sid);
-                            if (r && r.child === child) child.kill('SIGKILL');
-                        }, 2000);
-                    } catch (_) {}
+                    try { killJobProcess(child); } catch (_) {}
                 }
             }
         };
@@ -3147,8 +3164,10 @@ function executePrompt({ sessionId = null, jobId = null, prompt, images = [], mo
         const child = spawn(AGY_BIN, args, {
             cwd: safeCwd,
             env,
+            detached: true,
             stdio: ['ignore', 'pipe', 'pipe']
         });
+        jobReaper.watchJob(child, { label: `agy:${sid}`, onReap: (i) => noteReap(job, i) });
 
         activeRuns.set(sid, { child, job });
 
@@ -3318,13 +3337,7 @@ function executePrompt({ sessionId = null, jobId = null, prompt, images = [], mo
                 if (run && run.child === child) {
                     job.status = 'aborted';
                     job.finishedAt = Date.now();
-                    try {
-                        child.kill('SIGTERM');
-                        setTimeout(() => {
-                            const r = activeRuns.get(sid);
-                            if (r && r.child === child) child.kill('SIGKILL');
-                        }, 2000);
-                    } catch (_) {}
+                    try { killJobProcess(child); } catch (_) {}
                 }
             }
         };
@@ -3434,6 +3447,18 @@ function executePrompt({ sessionId = null, jobId = null, prompt, images = [], mo
     };
 }
 
+// ผู้ใช้กด "ทำต่อ" ใน Browser Vision ขณะห้องยังรันอยู่: ถ้า AI เงียบเกิน minSilentSec (เช่น ค้างรอ background task / ลูกที่ถูกหยุด)
+// ให้ปิดงานเดิมเพื่อให้หน้าแชทส่งข้อความปลุกต่อได้ (บทสนทนาเดิมยังอยู่ — resume ด้วย conversation/session id)
+function abortIfStalled(sessionId, minSilentSec = 45) {
+    const run = sessionId ? activeRuns.get(sessionId) : null;
+    if (!run || !run.job || run.job.status !== 'running') return { ok: true, running: false, aborted: false };
+    const job = run.job;
+    const silentSec = Math.floor((Date.now() - (job._lastSignalAt || job.startedAt || Date.now())) / 1000);
+    if (silentSec < minSilentSec) return { ok: true, running: true, aborted: false, silentSec };
+    const res = abortActive(sessionId);
+    return { ok: !!res.ok, running: true, aborted: !!res.killed, silentSec };
+}
+
 // ── Abort Active Task ────────────────────────────────────────────────────────
 function abortActive(sessionId = null) {
     if (sessionId && activeRuns.has(sessionId)) {
@@ -3445,7 +3470,7 @@ function abortActive(sessionId = null) {
         }
         try {
             if (typeof run.abort === 'function') run.abort();
-            else if (run.child) run.child.kill('SIGTERM');
+            else if (run.child) killJobProcess(run.child);
             activeRuns.delete(sessionId);
             return { ok: true, killed: true, sessionId };
         } catch (e) {
@@ -3462,7 +3487,7 @@ function abortActive(sessionId = null) {
             }
             try {
                 if (typeof run.abort === 'function') run.abort();
-                else if (run.child) run.child.kill('SIGTERM');
+                else if (run.child) killJobProcess(run.child);
                 killed++;
             } catch (_) {}
             activeRuns.delete(sid);
@@ -5375,6 +5400,7 @@ aiRouter.setQuotaProvider(getQuotaSummary);
 aiRouter.setProviderQuotaProvider(getProviderQuotas);
 
 module.exports = {
+    abortIfStalled,
     _formatSessionHistoryBridge: formatSessionHistoryBridge,
     _buildHandoffTranscript: buildHandoffTranscript,
     _summarizeForHandoff: summarizeForHandoff,

@@ -12859,6 +12859,47 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
   }
 
   let lastContinueSentAt = 0;
+  let continueWaiter = null;
+
+  function sendContinueNow(cleanNote) {
+    lastContinueSentAt = Date.now();
+    const msg = 'ฉันดำเนินการในเบราว์เซอร์เรียบร้อยแล้ว ทำขั้นตอนถัดไปต่อได้เลย' + (cleanNote ? '\nหมายเหตุ: ' + cleanNote : '');
+    window.__geminiChatBridge.sendPrompt(msg);
+  }
+
+  // ห้องยังรันอยู่ตอนผู้ใช้กดทำต่อ (เช่น AI ค้างรอ background task/โปรเซสลูก): ห้ามกลืนสัญญาณเงียบๆ
+  // → รอให้งานจบแล้วส่งข้อความปลุกต่อทันที; ถ้า AI เงียบเกิน 45 วิให้ฝั่งเซิร์ฟเวอร์ปิดงานเดิมให้
+  function continueWhenIdle(cleanNote) {
+    if (continueWaiter) { continueWaiter.note = cleanNote || continueWaiter.note; return; }
+    const bridge = window.__geminiChatBridge;
+    const sid = bridge.getSessionId();
+    const w = continueWaiter = { note: cleanNote, startedAt: Date.now(), lastAbortAsk: 0 };
+    const setPill = (t) => { if (statusPill) { statusPill.textContent = t; } };
+    setPill('🔓 ปลดล็อกแล้ว · รอ AI จบรอบนี้เพื่อทำต่อ');
+    const tick = setInterval(async () => {
+      try {
+        if (bridge.getSessionId() !== sid || Date.now() - w.startedAt > 4 * 60 * 1000) {
+          clearInterval(tick); continueWaiter = null; updateStatusUI(); return;
+        }
+        if (!bridge.isRunning()) {
+          clearInterval(tick); continueWaiter = null;
+          updateStatusUI();
+          sendContinueNow(w.note);
+          return;
+        }
+        const now = Date.now();
+        if (now - w.startedAt >= 10000 && now - w.lastAbortAsk >= 15000) {
+          w.lastAbortAsk = now;
+          const r = await fetch('/api/gemini/abort-if-stalled', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ sessionId: sid, minSilentSec: 45 })
+          }).then((x) => x.json()).catch(() => null);
+          if (r && r.aborted) setPill('🔓 ปลดล็อกแล้ว · ปิดงานที่ค้างแล้ว กำลังสั่งทำต่อ...');
+        }
+      } catch (_) {}
+    }, 1500);
+  }
 
   function triggerContinueToChat(note) {
     if (!window.__geminiChatBridge) return;
@@ -12867,12 +12908,9 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
     const cleanNote = String(note || '').trim();
     const running = typeof window.__geminiChatBridge.isRunning === 'function' && window.__geminiChatBridge.isRunning();
     if (!running && typeof window.__geminiChatBridge.sendPrompt === 'function') {
-      lastContinueSentAt = now;
-      const msg = 'ฉันดำเนินการในเบราว์เซอร์เรียบร้อยแล้ว ทำขั้นตอนถัดไปต่อได้เลย' + (cleanNote ? '\nหมายเหตุ: ' + cleanNote : '');
-      window.__geminiChatBridge.sendPrompt(msg);
-    } else if (running && statusPill) {
-      statusPill.textContent = '🔓 ปลดล็อกแล้ว · AI กำลังทำงานต่อ';
-      setTimeout(() => updateStatusUI(), 3500);
+      sendContinueNow(cleanNote);
+    } else if (running) {
+      continueWhenIdle(cleanNote);
     }
   }
 

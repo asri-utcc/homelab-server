@@ -4203,6 +4203,11 @@ const server = http.createServer(async (req, res) => {
             const body = await readJsonBody(req).catch(() => ({}));
             return sendJson(res, 200, geminiManager.abortActive((body && body.sessionId) || null));
         }
+        if (req.method === 'POST' && p === '/api/gemini/abort-if-stalled') {
+            const body = await readJsonBody(req).catch(() => ({}));
+            const minSilent = Math.max(15, Number(body && body.minSilentSec) || 45);
+            return sendJson(res, 200, geminiManager.abortIfStalled((body && body.sessionId) || null, minSilent));
+        }
         if (p === '/api/gemini/job') {
             const sid = url.searchParams.get('sessionId') || null;
             return sendJson(res, 200, geminiManager.getActiveJob(sid));

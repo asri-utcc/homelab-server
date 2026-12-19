@@ -94,3 +94,41 @@ test('watchJob (e2e): แม่รอลูกที่ถูกหยุด →
     assert.ok(reaps.includes('stopped-child'));
     assert.ok(Date.now() - t0 < 20000, 'ต้องจบภายใน ~10-14 วินาที');
 });
+
+test('collectTree/killTree: ข้าม zombie (Z) และ dead (X) ไม่นับเป็นโปรเซสที่ถูกฆ่า', () => {
+    const table = new Map([
+        [100, { pid: 100, ppid: 1, pgid: 100, state: 'S' }],
+        [101, { pid: 101, ppid: 100, pgid: 100, state: 'Z' }],
+        [102, { pid: 102, ppid: 100, pgid: 100, state: 'S' }],
+        [103, { pid: 103, ppid: 1, pgid: 100, state: 'X' }],
+        [104, { pid: 104, ppid: 102, pgid: 100, state: 'T' }]
+    ]);
+    const pids = reaper.collectTree(table, 100).map((p) => p.pid).sort();
+    assert.deepEqual(pids, [102, 104]);
+    const sent = [];
+    const killed = reaper.killTree(100, 'SIGTERM', { table: () => table, kill: (pid, sig) => { sent.push([pid, sig]); } });
+    assert.deepEqual(killed.sort(), [100, 102, 104]);
+    assert.ok(!sent.some(([pid]) => pid === 101 || pid === 103), 'ห้ามส่งสัญญาณให้ zombie/dead');
+    // root เป็น zombie → ไม่ถูกนับ
+    table.get(100).state = 'Z';
+    assert.ok(!reaper.killTree(100, 'SIGTERM', { table: () => table, kill: () => {} }).includes(100));
+});
+
+test('watchJob: งานจบปกติไม่กวาดซ้ำ (timer หลัง exit ถูกยกเลิกตอน close)', { timeout: 15000 }, async () => {
+    const fs = require('node:fs');
+    const child = spawn('bash', ['-c', 'echo hi'], { detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    child.stdout.resume(); child.stderr.resume();
+    let scans = 0;
+    const origReaddir = fs.readdirSync;
+    fs.readdirSync = function (dir, ...rest) { if (dir === '/proc') scans++; return origReaddir.call(fs, dir, ...rest); };
+    try {
+        reaper.watchJob(child, { label: 'normal' });
+        await new Promise((resolve) => child.once('close', resolve));
+        await sleep(300);
+        const afterClose = scans;
+        await sleep(3500); // เลย POST_EXIT_PIPE_MS (3s) ไปแล้ว
+        assert.equal(scans, afterClose, 'ห้ามมีการกวาด/ฆ่าซ้ำหลัง close');
+    } finally {
+        fs.readdirSync = origReaddir;
+    }
+});

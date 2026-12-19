@@ -50,8 +50,14 @@ function collectTree(table, rootPid, { includeGroup = true } = {}) {
             if (p.pgid === rootPid && p.pid !== rootPid) out.set(p.pid, p);
         }
     }
+    // zombie/dead ฆ่าซ้ำไม่ได้ผล แต่ kill() ยัง "สำเร็จ" → ห้ามนับเป็นลูกหลานที่ยังมีชีวิต
+    for (const [pid, p] of out) if (isDead(p)) out.delete(pid);
     out.delete(rootPid);
     return [...out.values()];
+}
+
+function isDead(p) {
+    return p.state === 'Z' || p.state === 'X' || p.state === 'x';
 }
 
 function isStopped(p) {
@@ -70,8 +76,10 @@ function killTree(rootPid, sig = 'SIGTERM', { table = readProcTable, kill = proc
     const killed = [];
     for (const p of victims.reverse()) if (safeKill(kill, p.pid, sig)) killed.push(p.pid);
     const root = t.get(rootPid);
-    if (root && root.pgid === rootPid) safeKill(kill, -rootPid, sig);
-    if (safeKill(kill, rootPid, sig)) killed.push(rootPid);
+    if (root && !isDead(root)) {
+        if (root.pgid === rootPid) safeKill(kill, -rootPid, sig);
+        if (safeKill(kill, rootPid, sig)) killed.push(rootPid);
+    }
     // ตัวที่ถูกหยุดอยู่ไม่รับ SIGTERM จนกว่าจะ continue
     if (sig !== 'SIGKILL') for (const p of victims) if (isStopped(p)) safeKill(kill, p.pid, 'SIGCONT');
     return killed;
@@ -119,18 +127,28 @@ function watchJob(child, { label = 'job', onReap = () => {}, resultGraceMs = POS
     };
 
     // process จบแล้ว: ฆ่าลูกหลานที่เหลือ แล้วปิดท่อที่ลูกหลานถืออยู่เพื่อให้ 'close' ยิง
+    let postExitTimer = null;
     child.once('exit', () => {
         cleanup();
         const left = pid ? killTree(pid, 'SIGTERM') : [];
         if (left.length) onReap({ reason: 'orphans-after-exit', pids: left, label });
-        setTimeout(() => {
+        postExitTimer = setTimeout(() => {
+            postExitTimer = null;
             if (pid) killTree(pid, 'SIGKILL');
             for (const s of [child.stdout, child.stderr]) {
                 try { if (s && !s.destroyed) s.destroy(); } catch (_) {}
             }
-        }, POST_EXIT_PIPE_MS).unref();
+        }, POST_EXIT_PIPE_MS);
+        postExitTimer.unref();
     });
-    child.once('close', cleanup);
+    child.once('close', () => {
+        cleanup();
+        // ปิดปกติและไม่เหลือลูกหลาน → ไม่ต้องยิง SIGKILL ซ้ำ; ถ้ายังเหลือ (ไม่ถือท่อ) ให้ timer ทำงานต่อ
+        if (postExitTimer && (!pid || collectTree(readProcTable(), pid).length === 0)) {
+            clearTimeout(postExitTimer);
+            postExitTimer = null;
+        }
+    });
 
     return {
         // claude ส่ง event `result` แล้วแต่ยังไม่ exit → รอ grace แล้วปิดทั้งกลุ่ม

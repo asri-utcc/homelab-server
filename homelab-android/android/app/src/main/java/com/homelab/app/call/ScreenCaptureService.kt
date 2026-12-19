@@ -11,6 +11,7 @@ import android.graphics.Bitmap
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.media.Image
 import android.media.ImageReader
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
@@ -48,6 +49,10 @@ class ScreenCaptureService : Service() {
     private var captureHandler: Handler? = null
     private var lastGrabAtMs = 0L
     private var lastSignature: IntArray? = null
+    // Trailing-edge frame: newest image seen inside the throttle window, flushed when it ends so the
+    // settled screen after a tap/transition animation is always captured (VirtualDisplay goes quiet then).
+    private var pendingImage: Image? = null
+    private var pendingRunnable: Runnable? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -118,7 +123,7 @@ class ScreenCaptureService : Service() {
         val capW = (fullW * scale).roundToInt().coerceAtLeast(2) and 0x7FFFFFFE
         val capH = (fullH * scale).roundToInt().coerceAtLeast(2) and 0x7FFFFFFE
 
-        val reader = ImageReader.newInstance(capW, capH, PixelFormat.RGBA_8888, 2)
+        val reader = ImageReader.newInstance(capW, capH, PixelFormat.RGBA_8888, 3)
         imageReader = reader
         reader.setOnImageAvailableListener({ r -> onImageAvailable(r) }, handler)
 
@@ -144,11 +149,44 @@ class ScreenCaptureService : Service() {
         _sharing.value = true
     }
 
+    @Synchronized
     private fun onImageAvailable(reader: ImageReader) {
         val image = runCatching { reader.acquireLatestImage() }.getOrNull() ?: return
+        val now = System.currentTimeMillis()
+        val elapsed = now - lastGrabAtMs
+        if (elapsed < FRAME_INTERVAL_MS) {
+            pendingImage?.close()
+            pendingImage = image
+            val handler = captureHandler
+            if (pendingRunnable == null && handler != null) {
+                val r = Runnable { flushPending() }
+                pendingRunnable = r
+                handler.postDelayed(r, FRAME_INTERVAL_MS - elapsed)
+            }
+            return
+        }
+        clearPending()
+        processImage(image, now)
+    }
+
+    @Synchronized
+    private fun flushPending() {
+        pendingRunnable = null
+        val image = pendingImage ?: return
+        pendingImage = null
+        processImage(image, System.currentTimeMillis())
+    }
+
+    private fun clearPending() {
+        pendingRunnable?.let { captureHandler?.removeCallbacks(it) }
+        pendingRunnable = null
+        runCatching { pendingImage?.close() }
+        pendingImage = null
+    }
+
+    /** Signature check + JPEG encode + publish; always closes [image]. Caller holds the lock. */
+    private fun processImage(image: Image, now: Long) {
         try {
-            val now = System.currentTimeMillis()
-            if (now - lastGrabAtMs < FRAME_INTERVAL_MS) return
             lastGrabAtMs = now
 
             val plane = image.planes[0]
@@ -201,10 +239,12 @@ class ScreenCaptureService : Service() {
         stopSelf()
     }
 
+    @Synchronized
     private fun releaseProjection() {
         val wasSharing = _sharing.value
         _sharing.value = false
         latest.set(null)
+        clearPending()
         runCatching { virtualDisplay?.release() }
         virtualDisplay = null
         runCatching { imageReader?.close() }
@@ -280,10 +320,8 @@ class ScreenCaptureService : Service() {
         }
 
         fun stop(context: Context) {
-            if (!_sharing.value) return
-            runCatching {
-                context.startService(Intent(context, ScreenCaptureService::class.java).setAction(ACTION_STOP))
-            }
+            // stopService works from background too; onDestroy() releases the projection
+            runCatching { context.stopService(Intent(context, ScreenCaptureService::class.java)) }
         }
 
         private fun signatureOf(bmp: Bitmap): IntArray {

@@ -2098,12 +2098,14 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneB
             contents.push({ role: h.role === 'model' ? 'model' : 'user', parts: [{ text: t.slice(0, 1500) }] });
         }
         const userParts = [{ text }];
-        if (body.screenShare === true && typeof body.image === 'string' && body.image) {
-            userParts.push({ text: '[ระบบ] ภาพแนบคือหน้าจอมือถือของนายท่านขณะพูดประโยคนี้ (แชร์จออยู่) — นำทางทีละขั้นจากสิ่งที่เห็นในภาพ' });
-        }
         const imgRaw = typeof body.image === 'string' ? body.image : '';
         const img = imgRaw.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/);
-        if (img && img[2].length < 1.5e6) userParts.push({ inlineData: { mimeType: img[1], data: img[2] } });
+        if (img && img[2].length < 1.5e6) {
+            if (body.screenShare === true) {
+                userParts.push({ text: '[ระบบ] ภาพแนบคือหน้าจอมือถือของนายท่านขณะพูดประโยคนี้ (แชร์จออยู่) — นำทางทีละขั้นจากสิ่งที่เห็นในภาพ' });
+            }
+            userParts.push({ inlineData: { mimeType: img[1], data: img[2] } });
+        }
         contents.push({ role: 'user', parts: userParts });
 
         const SCHEDULE_INTENT_RE = /(โทรปลุก|ตั้งปลุก|ปลุก(?:ผม|ฉัน|ด้วย|หน่อย|ตอน|เวลา|อีก)|โทรเตือน|ตั้งเวลาโทร|นัดโทร)/i;

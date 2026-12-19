@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# phone-ctl — ควบคุม/ดูมือถือของ "นายท่านเอง" จาก Homelab ผ่าน ADB Wireless (โปร่งใส)
+#
+# หลักการ: ใช้ Android Debug Bridge (adb) มาตรฐานเท่านั้น ทำงานผ่าน Wireless
+# Debugging ที่ "ซ่อนไม่ได้" — มีไอคอนระบบค้างบนมือถือตลอดเวลาที่เชื่อมต่อ และ
+# ต้อง pair ด้วยรหัสจากหน้าจอมือถือเอง ไม่มีโหมดลับ ไม่ยุ่งกับข้อมูลของผู้อื่น
+#
+# การใช้งาน:
+#   phone-ctl pair <IP:PORT>        # จับคู่ครั้งแรก (ขอรหัส pairing จากหน้าจอ)
+#   phone-ctl connect <IP:PORT>     # เชื่อมต่อ (หลัง pair แล้ว)
+#   phone-ctl devices               # ดูอุปกรณ์ที่เชื่อมอยู่
+#   phone-ctl shot                  # แคปหน้าจอ -> ดูใน Browser Vision
+#   phone-ctl tap <x> <y>           # แตะพิกัด
+#   phone-ctl swipe <x1> <y1> <x2> <y2> [ms]
+#   phone-ctl text "<ข้อความ>"      # พิมพ์ข้อความ
+#   phone-ctl key <KEYCODE|back|home|enter|power>
+#   phone-ctl disconnect            # ตัดการเชื่อมต่อทั้งหมด
+set -euo pipefail
+
+OUT_DIR="/home/dev/.gemini/outputs/browser"
+mkdir -p "$OUT_DIR"
+
+cmd="${1:-help}"; shift || true
+
+case "$cmd" in
+  pair)       exec adb pair "$1" ;;
+  connect)    exec adb connect "$1" ;;
+  disconnect) exec adb disconnect ;;
+  devices)    exec adb devices -l ;;
+  shot)
+    ts="$(date +%Y%m%dT%H%M%S)"
+    f="$OUT_DIR/phone-$ts.png"
+    adb exec-out screencap -p > "$f"
+    echo "$f"
+    ;;
+  tap)        exec adb shell input tap "$1" "$2" ;;
+  swipe)      exec adb shell input swipe "$1" "$2" "$3" "$4" "${5:-300}" ;;
+  text)       exec adb shell input text "${1// /%s}" ;;
+  key)
+    case "${1:-}" in
+      back)  kc=4 ;; home) kc=3 ;; enter) kc=66 ;; power) kc=26 ;;
+      *)     kc="$1" ;;
+    esac
+    exec adb shell input keyevent "$kc" ;;
+  help|*)
+    sed -n '2,20p' "$0"
+    ;;
+esac

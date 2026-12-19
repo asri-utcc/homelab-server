@@ -456,3 +456,91 @@ test('GET /api/browser-vision/alerts requires auth, classifies sessions, and str
     assert.equal(bySession.bv_sess_normal, undefined);
     assert.equal(bySession.bv_sess_dead, undefined);
 });
+
+test('POST /api/browser-vision/resume suppresses re-alerting on the same sensitive URL until pause or URL change', async () => {
+    const chatId = 'sess_oauth_loop_test';
+    const sessionName = `bv_${chatId}`;
+    const callbackUrl = 'https://platform.claude.com/oauth/code/callback?code=abc#frag';
+    bridge.clearSessionResumed(sessionName);
+
+    let mockState = {
+        session: sessionName,
+        alive: true,
+        paused: true,
+        pauseReason: 'SENSITIVE_PASSWORD',
+        url: callbackUrl,
+        lastActivityAt: '2026-12-19T00:35:00.000Z',
+    };
+
+    const callBridge = async (method, pathname, body = null) => {
+        let statusCode = null;
+        let payload = null;
+        await bridge.handleApi(
+            { method, headers: {} },
+            {},
+            new URL(`http://localhost${pathname}`),
+            {
+                isAuthorized: async () => true,
+                sendJson: (_res, code, resBody) => { statusCode = code; payload = resBody; },
+                readJsonBody: async () => body || {},
+                sessionClient: {
+                    listSessions: async () => [mockState],
+                    sendSessionCommand: async (_sess, cmd) => {
+                        if (cmd === 'resume') {
+                            mockState = { ...mockState, paused: false, pauseReason: null };
+                            return { ok: true, action: 'resume', paused: false, url: callbackUrl };
+                        }
+                        if (cmd === 'pause') {
+                            mockState = { ...mockState, paused: true, pauseReason: 'user' };
+                            return { ok: true, action: 'pause', paused: true, url: callbackUrl };
+                        }
+                        return { ok: true };
+                    },
+                },
+            }
+        );
+        return { statusCode, payload };
+    };
+
+    // 1. Before resume -> paused alert appears
+    let alertsRes = await callBridge('GET', '/api/browser-vision/alerts');
+    assert.equal(alertsRes.statusCode, 200);
+    assert.equal(alertsRes.payload.count, 1);
+    assert.equal(alertsRes.payload.alerts[0].kind, 'login');
+
+    // 2. User clicks Resume -> unpauses and suppresses same OAuth callback URL
+    const resumeRes = await callBridge('POST', '/api/browser-vision/resume', { chat: chatId, note: 'done' });
+    assert.equal(resumeRes.statusCode, 200);
+    assert.equal(resumeRes.payload.paused, false);
+
+    alertsRes = await callBridge('GET', '/api/browser-vision/alerts');
+    assert.equal(alertsRes.statusCode, 200);
+    assert.equal(alertsRes.payload.count, 0);
+
+    // 3. Same suppression works via daemon lastResumedAt/lastResumedUrl even if memory cleared
+    bridge.clearSessionResumed(sessionName);
+    mockState = {
+        ...mockState,
+        lastResumedAt: Date.now(),
+        lastResumedUrl: callbackUrl,
+    };
+    alertsRes = await callBridge('GET', '/api/browser-vision/alerts');
+    assert.equal(alertsRes.payload.count, 0);
+
+    // 4. Navigating to a DIFFERENT sensitive URL re-alerts
+    mockState = {
+        ...mockState,
+        url: 'https://accounts.google.com/v3/signin',
+    };
+    alertsRes = await callBridge('GET', '/api/browser-vision/alerts');
+    assert.equal(alertsRes.payload.count, 1);
+    assert.equal(alertsRes.payload.alerts[0].domain, 'accounts.google.com');
+
+    // 5. Re-pausing clears suppression and alerts again even on the original URL
+    mockState = { ...mockState, url: callbackUrl };
+    await callBridge('POST', '/api/browser-vision/pause', { chat: chatId, reason: 'user' });
+    alertsRes = await callBridge('GET', '/api/browser-vision/alerts');
+    assert.equal(alertsRes.payload.count, 1);
+
+    bridge.clearSessionResumed(sessionName);
+});

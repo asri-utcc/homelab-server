@@ -499,6 +499,8 @@ function attachUpgrade(server, { isAuthorized, log = console.log } = {}) {
             }
         };
 
+        let lastKnownUrl = '';
+
         const parser = new WsFrameParser({
             onMessage: (opcode, payload) => {
                 if (closed) return;
@@ -511,6 +513,11 @@ function attachUpgrade(server, { isAuthorized, log = console.log } = {}) {
                 }
                 if (!msg || typeof msg !== 'object' || Array.isArray(msg)) return;
                 if (typeof msg.type !== 'string' || !ALLOWED_CLIENT_MSG_TYPES.has(msg.type)) return;
+                if (msg.type === 'resume') {
+                    markSessionResumed(sessionName, lastKnownUrl);
+                } else if (msg.type === 'pause') {
+                    clearSessionResumed(sessionName);
+                }
                 forwardToDaemon(JSON.stringify(msg) + '\n');
             },
             onPing: (payload) => {
@@ -571,9 +578,27 @@ function attachUpgrade(server, { isAuthorized, log = console.log } = {}) {
                 ndjsonBuf = ndjsonBuf.slice(nlIdx + 1);
                 if (!line) continue;
 
+                const isFrame = isFrameNdjsonLine(line);
                 // Backpressure: drop video frames (without JSON.parse) if WS send buffer > 1.5 MB
-                if (socket.writableLength > FRAME_DROP_HIGH_WATER_BYTES && isFrameNdjsonLine(line)) {
+                if (socket.writableLength > FRAME_DROP_HIGH_WATER_BYTES && isFrame) {
                     continue;
+                }
+                if (!isFrame) {
+                    try {
+                        const evt = JSON.parse(line);
+                        if (evt && typeof evt === 'object') {
+                            if (typeof evt.url === 'string' && evt.url) {
+                                lastKnownUrl = evt.url;
+                            }
+                            if (evt.type === 'pause-state') {
+                                if (evt.paused === true) {
+                                    clearSessionResumed(sessionName);
+                                } else if (evt.paused === false) {
+                                    markSessionResumed(sessionName, evt.url || lastKnownUrl);
+                                }
+                            }
+                        }
+                    } catch (_) {}
                 }
                 sendWsFrameSafe(encodeWsFrame(0x1, line));
             }
@@ -671,6 +696,44 @@ function stripUrlSecrets(rawUrl) {
     }
 }
 
+const RESUME_SUPPRESS_TTL_MS = 10 * 60 * 1000;
+const RESUME_UNKNOWN_URL_TTL_MS = 20 * 1000;
+const resumedSuppressions = new Map();
+
+function markSessionResumed(sessionName, rawUrl) {
+    const key = String(sessionName || '').trim();
+    if (!key) return;
+    const { safeUrl } = stripUrlSecrets(rawUrl || '');
+    resumedSuppressions.set(key, { safeUrl, resumedAt: Date.now() });
+}
+
+function clearSessionResumed(sessionName) {
+    const key = String(sessionName || '').trim();
+    if (!key) return;
+    resumedSuppressions.delete(key);
+}
+
+function isSessionResumeSuppressed(sessionName, safeUrl, sessionObj) {
+    const now = Date.now();
+    const mem = resumedSuppressions.get(sessionName);
+    if (mem) {
+        const ttl = mem.safeUrl ? RESUME_SUPPRESS_TTL_MS : RESUME_UNKNOWN_URL_TTL_MS;
+        if (now - mem.resumedAt > ttl) {
+            resumedSuppressions.delete(sessionName);
+        } else if (!mem.safeUrl || !safeUrl || mem.safeUrl === safeUrl) {
+            return true;
+        }
+    }
+    const daemonResumedAt = Number(sessionObj && sessionObj.lastResumedAt) || 0;
+    if (daemonResumedAt > 0 && now - daemonResumedAt <= RESUME_SUPPRESS_TTL_MS) {
+        const daemonSafeUrl = stripUrlSecrets((sessionObj && sessionObj.lastResumedUrl) || '').safeUrl;
+        if (!daemonSafeUrl || !safeUrl || daemonSafeUrl === safeUrl) {
+            return true;
+        }
+    }
+    return false;
+}
+
 function classifySessionAlert(s) {
     if (!s || typeof s !== 'object' || s.alive === false) return null;
     const sessionName = String(s.session || '').trim();
@@ -681,11 +744,21 @@ function classifySessionAlert(s) {
     const sensitiveUrl = isSensitiveAlertUrl(rawUrl);
     const isSocialSession = /^bv_labweb_soc_/i.test(sessionName);
 
-    if (!paused && !sensitiveUrl && !isSocialSession) return null;
+    if (!paused && !sensitiveUrl && !isSocialSession) {
+        clearSessionResumed(sessionName);
+        return null;
+    }
 
     const reasonRaw = String(s.pauseReason || s.reason || '').trim();
     const reason = reasonRaw.toLowerCase();
     const { safeUrl, domain } = stripUrlSecrets(rawUrl);
+
+    if (paused) {
+        clearSessionResumed(sessionName);
+    } else if (sensitiveUrl && !isSocialSession && isSessionResumeSuppressed(sessionName, safeUrl, s)) {
+        return null;
+    }
+
     const pathLower = safeUrl.toLowerCase();
 
     let kind = 'paused';
@@ -937,6 +1010,7 @@ async function handleApi(req, res, url, { sendJson, readJsonBody, isAuthorized, 
                 { authProfile: 'shared', reason },
                 false
             );
+            clearSessionResumed(session);
             sendJson(res, 200, { ok: true, session, ...result });
         } catch (err) {
             const code = isNotRunningError(err) ? 404 : 500;
@@ -967,6 +1041,7 @@ async function handleApi(req, res, url, { sendJson, readJsonBody, isAuthorized, 
                 { authProfile: 'shared', note },
                 false
             );
+            markSessionResumed(session, (result && result.url) || '');
             sendJson(res, 200, { ok: true, session, ...result });
         } catch (err) {
             const code = isNotRunningError(err) ? 404 : 500;
@@ -996,6 +1071,7 @@ async function handleApi(req, res, url, { sendJson, readJsonBody, isAuthorized, 
                 { authProfile: 'shared' },
                 false
             );
+            clearSessionResumed(session);
             sendJson(res, 200, { ok: true, session, closed: true, ...result });
         } catch (err) {
             if (isNotRunningError(err)) {
@@ -1035,6 +1111,8 @@ module.exports = {
     isSensitiveAlertUrl,
     stripUrlSecrets,
     classifySessionAlert,
+    markSessionResumed,
+    clearSessionResumed,
     attachUpgrade,
     handleApi,
     closeChatBrowser,

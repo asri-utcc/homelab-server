@@ -515,6 +515,8 @@ async function main() {
 
   let paused = false;
   let pauseReason = null;
+  let lastResumedAt = 0;
+  let lastResumedUrl = null;
   let aiBusy = false;
   let aiLastMutatingDoneAt = 0;
 
@@ -790,6 +792,8 @@ async function main() {
       authProfile: authProfile || null,
       paused,
       pauseReason,
+      lastResumedAt: lastResumedAt || null,
+      lastResumedUrl: lastResumedUrl || null,
       viewers: subscribers.size,
       aiBusy,
       tabCount: tabs.length,
@@ -819,11 +823,20 @@ async function main() {
   function setPaused(nextPaused, reason = null, extra = {}) {
     paused = Boolean(nextPaused);
     pauseReason = paused ? String(reason || 'USER_PAUSED') : null;
+    const curUrl = activePage && !activePage.isClosed() ? activePage.url() : '';
+    if (paused) {
+      lastResumedAt = 0;
+      lastResumedUrl = null;
+    } else {
+      lastResumedAt = Date.now();
+      lastResumedUrl = curUrl || null;
+    }
     broadcast({
       type: 'pause-state',
       paused,
       pauseReason,
       reason: pauseReason,
+      url: curUrl,
       ...extra,
     });
   }

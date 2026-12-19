@@ -5,11 +5,13 @@
   const BC_NAME = 'homelab_bv_alerts_v1';
   const STORE_KEY = 'homelab_bv_alerts_store_v1';
   const DISMISS_KEY = 'homelab_bv_alerts_dismissed_v1';
+  const RESUMED_KEY = 'homelab_bv_alerts_resumed_v1';
   const COLLAPSE_KEY = 'homelab_bv_alerts_collapsed_v1';
   const OPEN_ROOMS_KEY = 'bv_open_rooms';
 
   const ALERT_TTL_MS = 45 * 60 * 1000;      // 45 minutes
   const DISMISS_TTL_MS = 10 * 60 * 1000;    // 10 minutes
+  const RESUME_SUPPRESS_TTL_MS = 10 * 60 * 1000; // 10 minutes
   const POLL_INTERVAL_MS = 4000;            // 4 seconds
   const ALERTS_404_BACKOFF_MS = 60000;      // 60 seconds when /alerts returns 404 (pre-restart)
   const ALERTS_AUTH_BACKOFF_MS = 300000;    // 5 minutes when not signed in (401/403) — avoid console spam
@@ -177,6 +179,7 @@
       domain,
       url: urlInfo.url,
       browserVisionUrl,
+      paused: raw.paused === true,
       ts,
       _origin: raw._origin || (id.startsWith('srv:') ? 'server' : 'client'),
     };
@@ -239,6 +242,78 @@
     try {
       localStorage.setItem(DISMISS_KEY, JSON.stringify(map));
     } catch (_) {}
+  }
+
+  function readResumedMap() {
+    try {
+      const raw = localStorage.getItem(RESUMED_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      if (!parsed || typeof parsed !== 'object') return {};
+      const now = Date.now();
+      const cleaned = {};
+      for (const [k, v] of Object.entries(parsed)) {
+        if (v && typeof v === 'object' && Number(v.ts) > 0 && now - Number(v.ts) <= RESUME_SUPPRESS_TTL_MS) {
+          cleaned[k] = v;
+        }
+      }
+      return cleaned;
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function writeResumedMap(map) {
+    try {
+      localStorage.setItem(RESUMED_KEY, JSON.stringify(map));
+    } catch (_) {}
+  }
+
+  function markResumed(idOrChatOrSession, rawUrl) {
+    const key = String(idOrChatOrSession || '').trim();
+    if (!key) return;
+    const map = readResumedMap();
+    const url = sanitizeUrl(rawUrl || '').url;
+    const entry = { url, ts: Date.now() };
+    map[key] = entry;
+    if (key.startsWith('bv_') && !key.startsWith('bv_labweb_')) {
+      map[`chat:${key.slice(3)}`] = entry;
+      map[`sess:${key}`] = entry;
+    } else if (key.startsWith('sess_')) {
+      map[`chat:${key}`] = entry;
+      map[`sess:bv_${key}`] = entry;
+    } else {
+      map[`sess:${key}`] = entry;
+    }
+    writeResumedMap(map);
+  }
+
+  function clearResumed(alert) {
+    if (!alert || typeof alert !== 'object') return;
+    const map = readResumedMap();
+    const ck = getCanonicalKey(alert);
+    let mutated = false;
+    for (const k of [alert.id, ck, alert.chatId, alert.sessionName]) {
+      if (k && map[k]) {
+        delete map[k];
+        mutated = true;
+      }
+    }
+    if (mutated) writeResumedMap(map);
+  }
+
+  function isResumedSuppressed(alert) {
+    if (!alert || typeof alert !== 'object') return false;
+    if (alert.paused === true) {
+      clearResumed(alert);
+      return false;
+    }
+    const map = readResumedMap();
+    const ck = getCanonicalKey(alert);
+    const entry = (ck && map[ck]) || (alert.chatId && map[alert.chatId]) || (alert.sessionName && map[alert.sessionName]) || map[alert.id];
+    if (!entry) return false;
+    if (Date.now() - Number(entry.ts) > RESUME_SUPPRESS_TTL_MS) return false;
+    const alertUrl = sanitizeUrl(alert.url || '').url;
+    return !entry.url || !alertUrl || entry.url === alertUrl;
   }
 
   function getCanonicalKey(alert) {
@@ -470,6 +545,30 @@
     window.location.href = targetUrl;
   }
 
+  function notifyChatResumed(chatId, sessionName, note) {
+    const payload = {
+      type: 'homelab:bv-resumed',
+      chatId: chatId || null,
+      sessionName: sessionName || null,
+      note: note || '',
+    };
+    if (typeof window.__homelabOnBvResumed === 'function') {
+      try { window.__homelabOnBvResumed(chatId, note); } catch (_) {}
+    }
+    const frames = document.querySelectorAll('iframe[src*="gemini"]');
+    for (const f of frames) {
+      try {
+        if (f.contentWindow) f.contentWindow.postMessage(payload, location.origin);
+      } catch (_) {}
+    }
+    postBroadcast({
+      type: 'bv-resumed',
+      chatId: chatId || null,
+      sessionName: sessionName || null,
+      note: note || '',
+    });
+  }
+
   async function resumeTarget(alertOrId) {
     const alert = typeof alertOrId === 'string'
       ? getActiveAlerts().find((a) => a.id === alertOrId)
@@ -478,6 +577,7 @@
 
     const chatParam = alert.chatId
       || (alert.sessionName && alert.sessionName.startsWith('bv_') ? alert.sessionName.slice(3) : alert.sessionName);
+    const resumeNote = 'User completed login/verification via Global Sticky Alert';
 
     let resOk = true;
     if (chatParam) {
@@ -488,7 +588,7 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             chat: chatParam,
-            note: 'User completed login/verification via Global Sticky Alert',
+            note: resumeNote,
           }),
         });
         resOk = res.ok;
@@ -497,9 +597,11 @@
       }
     }
 
+    markResumed(alert.chatId || alert.sessionName || alert.id, alert.url);
     api.resolve(alert.id);
     if (alert.chatId) api.resolve(alert.chatId);
     if (alert.sessionName) api.resolve(alert.sessionName);
+    notifyChatResumed(alert.chatId, alert.sessionName, '');
     return { ok: resOk };
   }
 
@@ -615,6 +717,7 @@
     list: () => getActiveAlerts(),
     openTarget,
     resumeTarget,
+    markResumed,
     detectChatMessage,
     isSensitiveUrl,
   };
@@ -627,7 +730,13 @@
       emitUpdatedEvent(getActiveAlerts());
     };
     if (bc) {
-      bc.onmessage = () => emitUpdatedEvent(getActiveAlerts());
+      bc.onmessage = (e) => {
+        const msg = e && e.data;
+        if (msg && msg.type === 'bv-resumed' && typeof window.__homelabOnBvResumed === 'function') {
+          try { window.__homelabOnBvResumed(msg.chatId, msg.note || ''); } catch (_) {}
+        }
+        emitUpdatedEvent(getActiveAlerts());
+      };
     }
     window.addEventListener('storage', (e) => {
       if (e.key === STORE_KEY || e.key === DISMISS_KEY) {
@@ -1097,6 +1206,8 @@
         resolveAlert(msg.key, { fromSync: true, forceRender: true });
       } else if (msg.type === 'dismiss' && msg.id) {
         dismissAlert(msg.id, { fromSync: true });
+      } else if (msg.type === 'bv-resumed' && typeof window.__homelabOnBvResumed === 'function') {
+        try { window.__homelabOnBvResumed(msg.chatId, msg.note || ''); } catch (_) {}
       }
     };
   }
@@ -1125,6 +1236,7 @@
     for (const raw of serverAlerts) {
       const norm = normalizeAlert({ ...raw, _origin: 'server' });
       if (!norm) continue;
+      if (isResumedSuppressed(norm)) continue;
       incomingIds.add(norm.id);
       const prev = store[norm.id];
       if (!prev) {
@@ -1207,6 +1319,7 @@
           url: urlInfo.url,
           domain: urlInfo.domain,
           browserVisionUrl: `/gemini?session=${encodeURIComponent(chatId)}&bv=1`,
+          paused,
           ts: Date.now(),
           _origin: 'server',
         });

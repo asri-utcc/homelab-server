@@ -12858,9 +12858,28 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
     updateStatusUI();
   }
 
+  let lastContinueSentAt = 0;
+
+  function triggerContinueToChat(note) {
+    if (!window.__geminiChatBridge) return;
+    const now = Date.now();
+    if (now - lastContinueSentAt < 3000) return;
+    const cleanNote = String(note || '').trim();
+    const running = typeof window.__geminiChatBridge.isRunning === 'function' && window.__geminiChatBridge.isRunning();
+    if (!running && typeof window.__geminiChatBridge.sendPrompt === 'function') {
+      lastContinueSentAt = now;
+      const msg = 'ฉันดำเนินการในเบราว์เซอร์เรียบร้อยแล้ว ทำขั้นตอนถัดไปต่อได้เลย' + (cleanNote ? '\nหมายเหตุ: ' + cleanNote : '');
+      window.__geminiChatBridge.sendPrompt(msg);
+    } else if (running && statusPill) {
+      statusPill.textContent = '🔓 ปลดล็อกแล้ว · AI กำลังทำงานต่อ';
+      setTimeout(() => updateStatusUI(), 3500);
+    }
+  }
+
   async function requestResume(note, triggerChatContinue) {
     const id = getActiveChatId();
     const cleanNote = String(note || '').trim();
+    const curUrl = urlInput && urlInput.value ? urlInput.value.trim() : '';
     if (!send({ type: 'resume', note: cleanNote }) && id) {
       await fetch('/api/browser-vision/resume', {
         method: 'POST',
@@ -12871,20 +12890,26 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
     paused = false;
     pauseReason = '';
     if (id) {
+      window.HomelabBVAlerts?.markResumed?.(id, curUrl);
       window.HomelabBVAlerts?.resolve('bv-chat-' + id);
       window.HomelabBVAlerts?.resolve(id);
     }
     if (resumeNoteInput) resumeNoteInput.value = '';
     updateStatusUI();
 
-    if (triggerChatContinue && window.__geminiChatBridge) {
-      const running = typeof window.__geminiChatBridge.isRunning === 'function' && window.__geminiChatBridge.isRunning();
-      if (!running && typeof window.__geminiChatBridge.sendPrompt === 'function') {
-        const msg = 'ฉันดำเนินการในเบราว์เซอร์เรียบร้อยแล้ว ทำขั้นตอนถัดไปต่อได้เลย' + (cleanNote ? '\nหมายเหตุ: ' + cleanNote : '');
-        window.__geminiChatBridge.sendPrompt(msg);
-      }
+    if (triggerChatContinue) {
+      triggerContinueToChat(cleanNote);
     }
   }
+
+  window.__homelabOnBvResumed = (chatId, note) => {
+    const activeId = getActiveChatId();
+    if (chatId && activeId && chatId !== activeId) return;
+    paused = false;
+    pauseReason = '';
+    updateStatusUI();
+    triggerContinueToChat(note);
+  };
 
   // ── Navigation Helpers ─────────────────────────────────────────────────────
   function navigateToUrl(raw) {
@@ -14481,6 +14506,8 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
     if (ev.origin !== location.origin) return;
     if (ev.data && ev.data.type === 'homelab:open-bv-session') {
       window.__homelabOpenBvSession(ev.data.chatId, ev.data.openBrowserVision !== false);
+    } else if (ev.data && ev.data.type === 'homelab:bv-resumed' && typeof window.__homelabOnBvResumed === 'function') {
+      window.__homelabOnBvResumed(ev.data.chatId, ev.data.note || '');
     }
   });
   try {
@@ -14514,7 +14541,7 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
 </script>
 <script src="/audit-explorer.js"></script>
 <script src="/model-alerts.js" defer></script>
-  <script src="/global-bv-alerts.js?v=2" defer></script>
+  <script src="/global-bv-alerts.js?v=3" defer></script>
 <nav class="mobile-bottom-nav mob-bottom-nav" id="mob-bottom-nav" aria-label="เมนูหลัก">
   <a class="mobile-nav-btn" href="/#overview" data-view="overview" aria-label="หน้าหลัก">
     <span class="mob-ico3d" aria-hidden="true">

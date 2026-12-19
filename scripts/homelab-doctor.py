@@ -632,7 +632,10 @@ def check_and_heal_host(dry_run: bool, actions: list[dict], findings: list[dict]
             total = st.f_blocks * st.f_frsize
             avail = st.f_bavail * st.f_frsize
             used = total - (st.f_bfree * st.f_frsize)
-            pct = round((used / total) * 100.0, 1) if total > 0 else 0.0
+            # Same formula as `df` / server-health-check.py (used / (used + avail)),
+            # so reserved ext4 blocks don't make Doctor read ~5% lower than the alert.
+            denom = used + avail
+            pct = round((used / denom) * 100.0, 1) if denom > 0 else 0.0
             disks[mnt] = {"usedPct": pct, "availGb": round(avail / (1024**3), 1)}
             if pct >= 85.0:
                 symptom = f"พาร์ทิชัน {mnt} ใช้พื้นที่ไป {pct}% (เหลือว่าง {disks[mnt]['availGb']} GB)"
@@ -643,7 +646,9 @@ def check_and_heal_host(dry_run: bool, actions: list[dict], findings: list[dict]
                     run_cmd(["sudo", "journalctl", "--vacuum-size=200M"], timeout=20)
                     run_cmd(["sudo", "apt-get", "clean"], timeout=20)
                     st2 = os.statvfs(mnt)
-                    pct2 = round(((st2.f_blocks - st2.f_bfree) / st2.f_blocks) * 100.0, 1) if st2.f_blocks else pct
+                    used2 = (st2.f_blocks - st2.f_bfree) * st2.f_frsize
+                    denom2 = used2 + st2.f_bavail * st2.f_frsize
+                    pct2 = round((used2 / denom2) * 100.0, 1) if denom2 > 0 else pct
                     fixed = pct2 < 85.0
                     actions.append({
                         "target": f"disk:{mnt}",

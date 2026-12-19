@@ -4,45 +4,89 @@
 # หลักการ: ใช้ Android Debug Bridge (adb) มาตรฐานเท่านั้น ทำงานผ่าน Wireless
 # Debugging ที่ "ซ่อนไม่ได้" — มีไอคอนระบบค้างบนมือถือตลอดเวลาที่เชื่อมต่อ และ
 # ต้อง pair ด้วยรหัสจากหน้าจอมือถือเอง ไม่มีโหมดลับ ไม่ยุ่งกับข้อมูลของผู้อื่น
-#
-# การใช้งาน:
-#   phone-ctl pair <IP:PORT>        # จับคู่ครั้งแรก (ขอรหัส pairing จากหน้าจอ)
-#   phone-ctl connect <IP:PORT>     # เชื่อมต่อ (หลัง pair แล้ว)
-#   phone-ctl devices               # ดูอุปกรณ์ที่เชื่อมอยู่
-#   phone-ctl shot                  # แคปหน้าจอ -> ดูใน Browser Vision
-#   phone-ctl tap <x> <y>           # แตะพิกัด
-#   phone-ctl swipe <x1> <y1> <x2> <y2> [ms]
-#   phone-ctl text "<ข้อความ>"      # พิมพ์ข้อความ
-#   phone-ctl key <KEYCODE|back|home|enter|power>
-#   phone-ctl disconnect            # ตัดการเชื่อมต่อทั้งหมด
 set -euo pipefail
 
-OUT_DIR="/home/dev/.gemini/outputs/browser"
-mkdir -p "$OUT_DIR"
+OUT_DIR="${PHONE_OUT_DIR:-/home/dev/.gemini/outputs/browser}"
+
+usage() {
+  cat <<'EOF'
+phone-ctl — ดู/คุมมือถือของนายท่านเองจาก Homelab ผ่าน ADB Wireless (โปร่งใส)
+
+การใช้งาน:
+  phone-ctl pair <IP:PORT> [CODE]   จับคู่ครั้งแรก (ไม่ใส่ CODE = ถามรหัสแบบโต้ตอบ)
+  phone-ctl connect <IP:PORT>       เชื่อมต่อ (หลัง pair แล้ว)
+  phone-ctl devices                 ดูอุปกรณ์ที่เชื่อมอยู่
+  phone-ctl shot                    แคปหน้าจอ -> PNG ดูใน Browser Vision
+  phone-ctl tap <x> <y>             แตะพิกัด
+  phone-ctl swipe <x1> <y1> <x2> <y2> [ms]
+  phone-ctl text "<ascii text>"     พิมพ์ข้อความ (adb รองรับเฉพาะ ASCII)
+  phone-ctl key <KEYCODE|back|home|enter|power>
+  phone-ctl disconnect              ตัดการเชื่อมต่อทั้งหมด
+
+override โฟลเดอร์ภาพ: PHONE_OUT_DIR=/path phone-ctl shot
+EOF
+}
+
+# need <n-args> <got-args> <usage-line>
+need() {
+  local min="$1" got="$2" line="$3"
+  if [ "$got" -lt "$min" ]; then
+    echo "phone-ctl: ขาดอาร์กิวเมนต์ — $line" >&2
+    exit 2
+  fi
+}
 
 cmd="${1:-help}"; shift || true
 
 case "$cmd" in
-  pair)       exec adb pair "$1" ;;
-  connect)    exec adb connect "$1" ;;
+  pair)
+    need 1 "$#" "pair <IP:PORT> [CODE]"
+    exec adb pair "$@" ;;
+  connect)
+    need 1 "$#" "connect <IP:PORT>"
+    exec adb connect "$1" ;;
   disconnect) exec adb disconnect ;;
   devices)    exec adb devices -l ;;
   shot)
+    mkdir -p "$OUT_DIR" || { echo "phone-ctl: สร้าง $OUT_DIR ไม่ได้" >&2; exit 1; }
     ts="$(date +%Y%m%dT%H%M%S)"
     f="$OUT_DIR/phone-$ts.png"
-    adb exec-out screencap -p > "$f"
-    echo "$f"
+    if adb exec-out screencap -p > "$f" && [ -s "$f" ]; then
+      echo "$f"
+    else
+      rm -f "$f"
+      echo "phone-ctl: แคปหน้าจอไม่สำเร็จ (ยังไม่ได้เชื่อมต่อมือถือ?)" >&2
+      exit 1
+    fi
     ;;
-  tap)        exec adb shell input tap "$1" "$2" ;;
-  swipe)      exec adb shell input swipe "$1" "$2" "$3" "$4" "${5:-300}" ;;
-  text)       exec adb shell input text "${1// /%s}" ;;
+  tap)
+    need 2 "$#" "tap <x> <y>"
+    exec adb shell input tap "$1" "$2" ;;
+  swipe)
+    need 4 "$#" "swipe <x1> <y1> <x2> <y2> [ms]"
+    exec adb shell input swipe "$1" "$2" "$3" "$4" "${5:-300}" ;;
+  text)
+    need 1 "$#" 'text "<ascii text>"'
+    # adb shell input text รองรับเฉพาะ ASCII; escape อักขระพิเศษของ remote shell
+    esc="$1"
+    esc="${esc//\\/\\\\}"                 # backslash ก่อน
+    esc="${esc//%/\\%}"
+    for ch in '"' "'" '`' '$' '&' '(' ')' '<' '>' ';' '|' '*' '~' '!' '#'; do
+      esc="${esc//"$ch"/\\$ch}"
+    done
+    esc="${esc// /%s}"                     # space -> %s (ข้อกำหนดของ input text)
+    exec adb shell input text "$esc" ;;
   key)
-    case "${1:-}" in
+    need 1 "$#" "key <KEYCODE|back|home|enter|power>"
+    case "$1" in
       back)  kc=4 ;; home) kc=3 ;; enter) kc=66 ;; power) kc=26 ;;
       *)     kc="$1" ;;
     esac
     exec adb shell input keyevent "$kc" ;;
-  help|*)
-    sed -n '2,20p' "$0"
-    ;;
+  help|-h|--help)
+    usage ;;
+  *)
+    echo "phone-ctl: ไม่รู้จักคำสั่ง '$cmd'" >&2
+    usage >&2
+    exit 2 ;;
 esac

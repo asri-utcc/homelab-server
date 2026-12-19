@@ -14,7 +14,8 @@
 2. แตะ **Pair device with pairing code** จะได้ `IP:PORT` + รหัส 6 หลัก
 3. บน Homelab:
    ```bash
-   phone-ctl pair 192.168.x.x:xxxxx     # ใส่รหัส 6 หลักเมื่อถาม
+   phone-ctl pair 192.168.x.x:xxxxx          # ใส่รหัส 6 หลักเมื่อถาม
+   phone-ctl pair 192.168.x.x:xxxxx 123456   # หรือส่งรหัสมากับคำสั่งเลย
    phone-ctl connect 192.168.x.x:yyyyy  # พอร์ตเชื่อมต่อ (คนละพอร์ตกับ pair)
    phone-ctl devices                    # ยืนยันว่าเชื่อมแล้ว
    ```
@@ -23,7 +24,7 @@
    phone-ctl shot                       # แคปหน้าจอ -> PNG ดูใน Browser Vision
    phone-ctl tap 540 1200
    phone-ctl swipe 540 1600 540 400 250
-   phone-ctl text "สวัสดี"
+   phone-ctl text "hello world"          # adb input text รองรับเฉพาะ ASCII
    phone-ctl key back
    phone-ctl disconnect
    ```

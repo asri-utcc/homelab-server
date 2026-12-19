@@ -1,7 +1,10 @@
 package com.homelab.app.call
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
+import android.media.projection.MediaProjectionManager
+import android.widget.Toast
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -63,6 +66,20 @@ class CallActivity : ComponentActivity() {
         }
     }
 
+    private val screenCaptureLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val data = result.data
+        if (result.resultCode == RESULT_OK && data != null) {
+            ScreenCaptureService.start(this, result.resultCode, data)
+            Toast.makeText(this, "เริ่มแชร์จอแล้ว · เปิดแอปที่ต้องการให้วาฮิดดูได้เลยครับ", Toast.LENGTH_LONG).show()
+            // Step aside so the master can open Settings (or any app) while the call keeps running
+            finish()
+        } else {
+            Toast.makeText(this, "ยกเลิกการแชร์จอ", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -112,6 +129,9 @@ class CallActivity : ComponentActivity() {
                         WahidCallService.setAudioRoute(this, next)
                     },
                     onInterrupt = { WahidCallService.interrupt(this) },
+                    onToggleScreenShare = {
+                        if (state.screenSharing) ScreenCaptureService.stop(this) else requestScreenShare()
+                    },
                     onRetry = {
                         ensureMicPermission()
                         WahidCallService.startOutgoingCall(this, state.mode, fromWatch = state.initiatedFromWatch)
@@ -141,6 +161,10 @@ class CallActivity : ComponentActivity() {
     }
 
     private fun handleLaunchCallIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_REQUEST_SCREEN_SHARE, false) == true) {
+            intent.removeExtra(EXTRA_REQUEST_SCREEN_SHARE)
+            requestScreenShare()
+        }
         val launchMode = intent?.getStringExtra(EXTRA_LAUNCH_CALL_MODE)?.trim().orEmpty()
         if (launchMode.isNotBlank()) {
             val fromWatch = intent?.getBooleanExtra(WahidCallService.EXTRA_FROM_WATCH, false) ?: false
@@ -151,6 +175,18 @@ class CallActivity : ComponentActivity() {
                 fromWatch = fromWatch
             )
         }
+    }
+
+    private fun requestScreenShare() {
+        val st = WahidCallService.state.value
+        if (st.screenSharing) return
+        if (st.phase != CallPhase.ACTIVE) {
+            Toast.makeText(this, "แชร์จอได้ระหว่างสายเท่านั้นครับ", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        runCatching { screenCaptureLauncher.launch(mpm.createScreenCaptureIntent()) }
+            .onFailure { Toast.makeText(this, "เปิดหน้าขอแชร์จอไม่ได้: ${it.message}", Toast.LENGTH_LONG).show() }
     }
 
     private fun ensureMicPermission() {
@@ -170,6 +206,7 @@ class CallActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_LAUNCH_CALL_MODE = "extra_launch_call_mode"
+        const val EXTRA_REQUEST_SCREEN_SHARE = "extra_request_screen_share"
     }
 }
 
@@ -182,6 +219,7 @@ private fun WahidCallScreen(
     onToggleMute: () -> Unit,
     onCycleAudioRoute: () -> Unit,
     onInterrupt: () -> Unit,
+    onToggleScreenShare: () -> Unit,
     onRetry: () -> Unit,
     onHangup: () -> Unit,
     onMinimize: () -> Unit
@@ -590,11 +628,32 @@ private fun WahidCallScreen(
                 }
 
                 else -> {
+                    if (state.screenSharing) {
+                        Text(
+                            text = if (state.mode == CallMode.LITE) {
+                                "📱 วาฮิดเห็นจอทุกครั้งที่นายท่านพูดจบ · ต้องการให้ดูต่อเนื่อง สลับเป็น Live ได้"
+                            } else {
+                                "📱 วาฮิดกำลังดูจอแบบต่อเนื่อง (ส่งเฉพาะตอนจอเปลี่ยน)"
+                            },
+                            color = LabColors.Cyan,
+                            fontSize = 12.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
+                        )
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        CallRoundButton(
+                            icon = if (state.screenSharing) Icons.Rounded.StopScreenShare else Icons.Rounded.ScreenShare,
+                            label = if (state.screenSharing) "หยุดแชร์" else "แชร์จอ",
+                            bgColor = if (state.screenSharing) LabColors.Cyan.copy(alpha = 0.22f) else LabColors.SurfaceElevated,
+                            iconTint = if (state.screenSharing) LabColors.Cyan else LabColors.TextPrimary,
+                            sizeDp = 58,
+                            onClick = onToggleScreenShare
+                        )
                         CallRoundButton(
                             icon = if (state.muted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
                             label = if (state.muted) "เปิดไมค์" else "ปิดไมค์",

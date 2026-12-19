@@ -82,6 +82,7 @@ data class WahidCallUiState(
     val isUserSpeaking: Boolean = false,
     val isThinking: Boolean = false,
     val initiatedFromWatch: Boolean = false,
+    val screenSharing: Boolean = false,
     val transcript: List<CallTranscriptItem> = emptyList(),
     val activeTasks: List<CallTaskItem> = emptyList()
 )

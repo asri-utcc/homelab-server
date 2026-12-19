@@ -71,6 +71,7 @@ class WahidAudioEngine(
         fun onAudioRouteUpdated(route: AudioRouteMode, btAvailable: Boolean, btName: String)
         fun onHangupRequested(reason: String)
         fun onError(message: String)
+        fun onScreenShareRequested()
     }
 
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -172,6 +173,26 @@ class WahidAudioEngine(
             }
         } else {
             pendingAnnouncements.offer(clean)
+        }
+    }
+
+    /** Called when cross-app screen sharing starts/stops (ScreenCaptureService). Frames are pulled per mode. */
+    fun onScreenShareChanged(sharing: Boolean) {
+        if (!active) return
+        callbacks.onTranscriptAdded(
+            "sys",
+            if (sharing) "📱 กำลังแชร์จอให้วาฮิดดู (ภาพไม่ถูกบันทึก)" else "📱 หยุดแชร์จอแล้ว"
+        )
+        if (currentMode == CallMode.LIVE) {
+            val ws = liveWebSocket
+            if (ws != null && liveSetupReady.get()) {
+                val note = if (sharing) {
+                    "[ระบบ] นายท่านเริ่มแชร์หน้าจอมือถือแล้ว ภาพหน้าจอจะส่งมาต่อเนื่อง บอกสั้นๆ ว่าเห็นจอแล้ว และถามว่าต้องการให้ช่วยตั้งค่าอะไร"
+                } else {
+                    "[ระบบ] นายท่านหยุดแชร์หน้าจอแล้ว ห้ามอ้างอิงภาพหน้าจอเก่าว่าเป็นสถานะปัจจุบัน"
+                }
+                runCatching { ws.send(JSONObject().put("realtimeInput", JSONObject().put("text", note)).toString()) }
+            }
         }
     }
 
@@ -401,7 +422,7 @@ class WahidAudioEngine(
             JSONObject().apply {
                 put("model", liveModelUsed)
                 put("seconds", liveDurSec)
-                put("video", false)
+                put("video", liveVideoIn > 0L)
                 put("usage", usageSnap)
             }
         } else null
@@ -651,6 +672,10 @@ class WahidAudioEngine(
                     callbacks.onCostUpdated(accumulatedCostThb)
                 }
 
+                if (brainRequestedScreenShare(brainJson)) {
+                    callbacks.onScreenShareRequested()
+                }
+
                 if (reply.isNotBlank()) {
                     callbacks.onTranscriptAdded("model", reply)
                     appendHistory("model", reply)
@@ -746,6 +771,11 @@ class WahidAudioEngine(
             put("text", text)
             put("history", histArr)
             if (callSessionId.isNotBlank()) put("callSessionId", callSessionId)
+            // Latest shared screen at the moment the user finished speaking (memory only, never saved)
+            ScreenCaptureService.latestFrame()?.let { frame ->
+                put("image", "data:image/jpeg;base64," + Base64.encodeToString(frame.jpeg, Base64.NO_WRAP))
+                put("screenShare", true)
+            }
         }
         for (attempt in 0..1) {
             val res = runCatching { postJson("$baseUrl/api/voice/brain", payload) }.getOrNull()
@@ -753,6 +783,14 @@ class WahidAudioEngine(
             if (attempt == 0 && active) delay(350L)
         }
         return null
+    }
+
+    private fun brainRequestedScreenShare(brainJson: JSONObject): Boolean {
+        val tools = brainJson.optJSONArray("tools") ?: return false
+        for (i in 0 until tools.length()) {
+            if (tools.optJSONObject(i)?.optString("name") == "request_screen_share") return true
+        }
+        return false
     }
 
     private fun splitTtsSentences(text: String): List<String> {
@@ -1018,6 +1056,24 @@ class WahidAudioEngine(
 
         callbacks.onStatusChanged("⚡ Gemini Live · คุยโต้ตอบสดได้ทันที")
 
+        // Stream shared screen frames (only when the screen changed) while this Live socket is up
+        val screenJob = scope.launch(Dispatchers.IO) {
+            var lastSentSeq = 0L
+            while (isActive && active && currentMode == CallMode.LIVE && !wsClosed.get()) {
+                val frame = ScreenCaptureService.latestFrame()
+                if (frame != null && frame.seq != lastSentSeq && liveSetupReady.get()) {
+                    lastSentSeq = frame.seq
+                    val b64 = Base64.encodeToString(frame.jpeg, Base64.NO_WRAP)
+                    val msg = JSONObject().put(
+                        "realtimeInput",
+                        JSONObject().put("video", JSONObject().put("data", b64).put("mimeType", "image/jpeg"))
+                    )
+                    runCatching { ws.send(msg.toString()) }
+                }
+                delay(1000L)
+            }
+        }
+
         // Open 16kHz PCM16 AudioRecord to stream microphone to Gemini Live
         val inSampleRate = 16000
         val inMinBuf = AudioRecord.getMinBufferSize(
@@ -1037,6 +1093,7 @@ class WahidAudioEngine(
         }.getOrNull()
 
         if (recorder == null || recorder.state != AudioRecord.STATE_INITIALIZED) {
+            screenJob.cancel()
             pcmOutChannel.close()
             playbackJob.cancel()
             runCatching { ws.close(1000, "mic_init_failed") }
@@ -1111,6 +1168,7 @@ class WahidAudioEngine(
         } catch (_: CancellationException) {
             // Normal cancel
         } finally {
+            screenJob.cancel()
             pcmOutChannel.close()
             playbackJob.cancel()
             runCatching { aec?.release() }
@@ -1212,6 +1270,9 @@ class WahidAudioEngine(
                     val args = fc.optJSONObject("args") ?: JSONObject()
 
                     callbacks.onStatusChanged("🔧 วาฮิดกำลังรันเครื่องมือ: $name...")
+                    if (name == "request_screen_share") {
+                        callbacks.onScreenShareRequested()
+                    }
                     if (name == "switch_call_mode") {
                         val target = args.optString("target_mode", "lite")
                         if (target.equals("lite", ignoreCase = true)) {

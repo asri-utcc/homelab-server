@@ -38,6 +38,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import okhttp3.MediaType.Companion.toMediaType
@@ -73,6 +74,12 @@ class WahidCallService : Service() {
         super.onCreate()
         NotificationHelper.ensureChannels(this)
         WahidTelecomService.ensurePhoneAccountRegistered(this)
+        scope.launch {
+            ScreenCaptureService.sharing.drop(1).collect { sharing ->
+                _state.value = _state.value.copy(screenSharing = sharing)
+                engine?.onScreenShareChanged(sharing)
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -138,6 +145,7 @@ class WahidCallService : Service() {
 
     override fun onDestroy() {
         stopRinging()
+        ScreenCaptureService.stop(this)
         engine?.stop()
         engine = null
         WahidTelecomService.disconnectActive(DisconnectCause.LOCAL)
@@ -266,6 +274,7 @@ class WahidCallService : Service() {
         stopRinging()
         ringTimeoutJob?.cancel()
         timerJob?.cancel()
+        ScreenCaptureService.stop(this)
         engine?.stop()
         engine = null
         activeIncomingPayload = null
@@ -392,6 +401,19 @@ class WahidCallService : Service() {
                     override fun onError(message: String) {
                         _state.value = _state.value.copy(statusText = "⚠️ $message")
                     }
+
+                    override fun onScreenShareRequested() {
+                        if (ScreenCaptureService.sharing.value) return
+                        // Works when the call UI or app is in front; otherwise the "แชร์จอ" notification action is the path
+                        runCatching {
+                            startActivity(
+                                Intent(this@WahidCallService, CallActivity::class.java).apply {
+                                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                                    putExtra(CallActivity.EXTRA_REQUEST_SCREEN_SHARE, true)
+                                }
+                            )
+                        }
+                    }
                 }
             )
             engine = eng
@@ -489,6 +511,7 @@ class WahidCallService : Service() {
         ringTimeoutJob?.cancel()
         connectJob?.cancel()
         timerJob?.cancel()
+        ScreenCaptureService.stop(this)
         engine?.stop()
         engine = null
         activeIncomingPayload = null
@@ -661,6 +684,16 @@ class WahidCallService : Service() {
         )
         val hangupIntent = Intent(this, WahidCallService::class.java).setAction(ACTION_END_CALL)
         val hangupPi = buildServicePendingIntent(5011, hangupIntent)
+        val shareIntent = Intent(this, CallActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(CallActivity.EXTRA_REQUEST_SCREEN_SHARE, true)
+        }
+        val sharePi = PendingIntent.getActivity(
+            this,
+            5012,
+            shareIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         val caller = Person.Builder()
             .setName("วาฮิด (Homelab)")
             .setImportant(true)
@@ -676,6 +709,7 @@ class WahidCallService : Service() {
             .setOngoing(true)
             .setUsesChronometer(true)
             .setContentIntent(openPi)
+            .addAction(0, "แชร์จอให้วาฮิดดู", sharePi)
             .setStyle(NotificationCompat.CallStyle.forOngoingCall(caller, hangupPi))
             .build()
     }

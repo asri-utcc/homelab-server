@@ -37,6 +37,13 @@ Never compile Go NDK / Gradle builds directly on `homelab`. Offload to `servergi
   --out-dir /home/dev/.gemini/outputs/offload/homelab-apk --json
 ```
 
+## Screen Share in Wahid Calls (v1.4.0)
+- In-call **"แชร์จอ"** button, the **"แชร์จอให้วาฮิดดู"** notification action, or the voice tool `request_screen_share` ("ดูจอผมหน่อย") opens Android's MediaProjection consent.
+- `ScreenCaptureService` (FGS `mediaProjection`) grabs ≤1 fps, ≤768 px JPEG q55, **memory only**. It publishes a frame only when the screen changes.
+- **Free (Lite, default):** the latest screen frame is attached to `/api/voice/brain` each turn (`image` + `screenShare: true`).
+- **Live:** changed frames stream as `realtimeInput.video`. Video tokens count toward call cost.
+- The share stops automatically on hangup. `FLAG_SECURE` apps (banking) show black.
+
 ## Roadmap
 - **Phase 1 (Current):** Embedded Tailscale `tsnet` + Biometric Auto-Login + Full WebView Portal (Dashboard / Chrome Lab / AI / Terminal)
 - **Phase 2:** Background GPS & Device Telemetry sync (`FusedLocationProviderClient` + `WorkManager` → `/api/mobile/telemetry`)

@@ -40,6 +40,7 @@ HISTORY_MAX = 40
 NOTIFY_SCRIPT = "/home/dev/projects/notify-telegram.py"
 EVICT_SCRIPT = "/home/dev/projects/docker-evict-pagecache.py"
 CLEANUP_TMP_SCRIPT = "/home/dev/projects/cleanup-tmp.sh"
+DISK_JANITOR_SCRIPT = "/home/dev/projects/disk-janitor.py"
 SAFE_RESTART_DASH = "/home/dev/.local/bin/safe-restart-dashboard"
 DASHBOARD_HOLD_FILE = "/home/dev/.pm2/lab-dashboard.hold"
 GEMINI_ENV_FILE = "/home/dev/.gemini/.env"
@@ -643,6 +644,8 @@ def check_and_heal_host(dry_run: bool, actions: list[dict], findings: list[dict]
                     t0 = time.time()
                     if os.path.exists(CLEANUP_TMP_SCRIPT):
                         run_cmd([CLEANUP_TMP_SCRIPT], timeout=20)
+                    if mnt == "/home" and os.path.exists(DISK_JANITOR_SCRIPT):
+                        run_cmd(["/usr/bin/python3", "-I", DISK_JANITOR_SCRIPT, "--aggressive"], timeout=280)
                     run_cmd(["sudo", "journalctl", "--vacuum-size=200M"], timeout=20)
                     run_cmd(["sudo", "apt-get", "clean"], timeout=20)
                     st2 = os.statvfs(mnt)
@@ -652,7 +655,7 @@ def check_and_heal_host(dry_run: bool, actions: list[dict], findings: list[dict]
                     fixed = pct2 < 85.0
                     actions.append({
                         "target": f"disk:{mnt}",
-                        "action": "ล้างไฟล์ชั่วคราว (/tmp, systemd journal, apt cache)",
+                        "action": "ล้างไฟล์ชั่วคราว (/tmp, journal, apt cache, งาน offload/วิดีโอเก่า)",
                         "ok": fixed,
                         "durationMs": int((time.time() - t0) * 1000),
                         "detail": f"{pct}% → {pct2}%",

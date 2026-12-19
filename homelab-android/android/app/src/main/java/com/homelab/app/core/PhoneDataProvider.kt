@@ -138,6 +138,7 @@ object PhoneDataProvider {
                 "contacts.search" -> searchContacts(context, vault, params)
                 "calls.search" -> searchCallLog(context, vault, params)
                 "calendar.search" -> searchCalendar(context, vault, params)
+                "location.now" -> locationNow(context)
                 else -> PhoneCmdResult(ok = false, error = "ไม่รู้จักคำสั่ง $action")
             }
         } catch (t: SecurityException) {
@@ -779,6 +780,27 @@ object PhoneDataProvider {
     }
 
     // ── 6. Calendar ──────────────────────────────────────────────────────────
+    // Live GPS fix on demand (fresh fix with 4.5s timeout, falls back to last known).
+    private fun locationNow(context: Context): PhoneCmdResult {
+        val ctx = context.applicationContext
+        if (!TelemetryCollector.hasLocationPermission(ctx)) {
+            return PhoneCmdResult(ok = false, error = "กรุณาอนุญาตสิทธิ์ตำแหน่งในตั้งค่าแอปก่อนครับ", permissionDenied = true)
+        }
+        val loc = kotlinx.coroutines.runBlocking { TelemetryCollector.getBestLocation(ctx) }
+            ?: return PhoneCmdResult(ok = false, error = "ยังหาพิกัดไม่ได้ (GPS/ตำแหน่งในเครื่องอาจปิดอยู่)")
+        val data = JSONObject().apply {
+            put("lat", loc.latitude)
+            put("lng", loc.longitude)
+            put("accuracyM", loc.accuracy.toDouble())
+            put("provider", loc.provider.orEmpty())
+            put("fixTimeMs", loc.time)
+            put("ageSec", ((System.currentTimeMillis() - loc.time) / 1000L).coerceAtLeast(0L))
+            if (loc.hasAltitude()) put("altitudeM", loc.altitude)
+            if (loc.hasSpeed()) put("speedMps", loc.speed.toDouble())
+        }
+        return PhoneCmdResult(ok = true, data = data)
+    }
+
     private fun searchCalendar(context: Context, vault: SecureVault, params: JSONObject): PhoneCmdResult {
         if (!vault.allowCalendarAccess) return PhoneCmdResult(ok = false, error = "ปิดสิทธิ์อ่านปฏิทินไว้ในการตั้งค่าแอป", disabledByUser = true)
         if (!hasCalendarPermission(context)) return PhoneCmdResult(ok = false, error = "กรุณาอนุญาตสิทธิ์อ่านปฏิทินในตั้งค่าแอปก่อนครับ", permissionDenied = true)

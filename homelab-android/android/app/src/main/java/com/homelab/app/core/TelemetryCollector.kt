@@ -184,7 +184,7 @@ object TelemetryCollector {
     }
 
     @SuppressLint("MissingPermission")
-    private suspend fun getBestLocation(ctx: Context): Location? {
+    suspend fun getBestLocation(ctx: Context): Location? {
         val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
 
         // Try fresh location on API 30+ with a short timeout (4.5s)

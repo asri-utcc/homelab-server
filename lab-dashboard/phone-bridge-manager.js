@@ -649,6 +649,40 @@ function createPhoneBridgeManager({ pushManager, personalDb } = {}) {
         if (src === 'buckets' || src === 'photo_buckets') {
             return await callPhone('photos.buckets', {}, { timeoutMs: 20000, caller, source: 'photos' });
         }
+        if (src === 'location' || src === 'gps') {
+            const res = await callPhone('location.now', {}, { timeoutMs: 15000, caller, source: 'location' });
+            if (res && res.ok && res.data) {
+                const d = res.data;
+                const place = personalDb && typeof personalDb.matchSavedPlace === 'function'
+                    ? personalDb.matchSavedPlace(d.lat, d.lng) : null;
+                return {
+                    ok: true,
+                    live: true,
+                    lat: d.lat,
+                    lng: d.lng,
+                    accuracyM: d.accuracyM,
+                    ageSec: d.ageSec,
+                    savedPlace: place || null,
+                    mapUrl: `https://maps.google.com/?q=${d.lat},${d.lng}`,
+                };
+            }
+            // Phone offline/timeout: fall back to the last stored telemetry fix
+            const last = personalDb && typeof personalDb.getLatestTelemetry === 'function' ? personalDb.getLatestTelemetry() : null;
+            const gps = last && last.latest_gps;
+            if (gps && gps.lat != null) {
+                return {
+                    ok: true,
+                    live: false,
+                    note: 'พิกัดล่าสุดที่แอปซิงก์ไว้ (ไม่ใช่พิกัดสด): ' + ((res && res.error) || ''),
+                    lat: gps.lat,
+                    lng: gps.lng,
+                    accuracyM: gps.accuracy_m != null ? gps.accuracy_m : gps.accuracyM,
+                    ts: gps.ts,
+                    mapUrl: `https://maps.google.com/?q=${gps.lat},${gps.lng}`,
+                };
+            }
+            return res;
+        }
         if (src === 'sms') {
             return await callPhone('sms.search', {
                 query: String(query || '').trim(),
@@ -717,7 +751,7 @@ function createPhoneBridgeManager({ pushManager, personalDb } = {}) {
             }
             return { ok: true, data: { displayName: d.displayName, mimeType: d.mimeType, sizeBytes: d.sizeBytes } };
         }
-        return { ok: false, error: `ไม่รองรับแหล่งข้อมูล "${src}" (รองรับ: photos, files, pdf, file_read, sms, contacts, calls, calendar)` };
+        return { ok: false, error: `ไม่รองรับแหล่งข้อมูล "${src}" (รองรับ: location, photos, files, pdf, file_read, sms, contacts, calls, calendar)` };
     }
 
     // Phase 2: Background Photo Metadata & Thumbnail Batch OCR Indexing

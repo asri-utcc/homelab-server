@@ -252,11 +252,11 @@ const TOOL_DECLS = [
     },
     {
         name: 'search_phone_data',
-        description: 'ค้นหาข้อมูลจากแหล่งอื่นในมือถือของนายท่านแบบสดๆ: ไฟล์เอกสาร/PDF (files/pdf/file_read), ข้อความ SMS (sms), รายชื่อผู้ติดต่อ (contacts), ประวัติการโทร (calls), และปฏิทิน (calendar)',
+        description: 'ค้นหาข้อมูลจากแหล่งอื่นในมือถือของนายท่านแบบสดๆ: ไฟล์เอกสาร/PDF (files/pdf/file_read), ข้อความ SMS (sms), รายชื่อผู้ติดต่อ (contacts), ประวัติการโทร (calls), ปฏิทิน (calendar) และพิกัด GPS สดตอนนี้ (location)',
         parameters: {
             type: 'OBJECT',
             properties: {
-                source: { type: 'STRING', enum: ['sms', 'contacts', 'calls', 'calendar', 'files', 'pdf', 'file_read'], description: 'แหล่งข้อมูลที่ต้องการค้น' },
+                source: { type: 'STRING', enum: ['location', 'sms', 'contacts', 'calls', 'calendar', 'files', 'pdf', 'file_read'], description: 'แหล่งข้อมูลที่ต้องการค้น' },
                 query: { type: 'STRING', description: 'คำค้นหา เช่น ชื่อคน เลขพัสดุ ชื่อไฟล์ หรือคำถามที่อยากรู้จากไฟล์ PDF' },
                 date: { type: 'STRING', description: 'วันที่ YYYY-MM-DD (ถ้ามี)' },
                 date_from: { type: 'STRING', description: 'ตั้งแต่วันที่ YYYY-MM-DD' },

@@ -1,0 +1,1010 @@
+[
+  {
+    "name_th": "กรุงเทพมหานคร",
+    "name_en": "Bangkok",
+    "province_th": "กรุงเทพมหานคร",
+    "tier": 1,
+    "lat": 13.75398,
+    "lng": 100.50144
+  },
+  {
+    "name_th": "เมืองอำนาจเจริญ",
+    "name_en": "Amnat Charoen",
+    "province_th": "อำนาจเจริญ",
+    "tier": 1,
+    "lat": 15.85851,
+    "lng": 104.62883
+  },
+  {
+    "name_th": "เมืองอ่างทอง",
+    "name_en": "Ang Thong",
+    "province_th": "อ่างทอง",
+    "tier": 1,
+    "lat": 14.58839,
+    "lng": 100.45283
+  },
+  {
+    "name_th": "เมืองบึงกาฬ",
+    "name_en": "Bueng Kan",
+    "province_th": "บึงกาฬ",
+    "tier": 1,
+    "lat": 18.36303,
+    "lng": 103.65194
+  },
+  {
+    "name_th": "เมืองบุรีรัมย์",
+    "name_en": "Buri Ram",
+    "province_th": "บุรีรัมย์",
+    "tier": 1,
+    "lat": 14.99433,
+    "lng": 103.10392
+  },
+  {
+    "name_th": "เมืองฉะเชิงเทรา",
+    "name_en": "Chachoengsao",
+    "province_th": "ฉะเชิงเทรา",
+    "tier": 1,
+    "lat": 13.6882,
+    "lng": 101.07156
+  },
+  {
+    "name_th": "เมืองชัยนาท",
+    "name_en": "Chai Nat",
+    "province_th": "ชัยนาท",
+    "tier": 1,
+    "lat": 15.18636,
+    "lng": 100.12353
+  },
+  {
+    "name_th": "เมืองชัยภูมิ",
+    "name_en": "Chaiyaphum",
+    "province_th": "ชัยภูมิ",
+    "tier": 1,
+    "lat": 15.81047,
+    "lng": 102.02881
+  },
+  {
+    "name_th": "เมืองจันทบุรี",
+    "name_en": "Chanthaburi",
+    "province_th": "จันทบุรี",
+    "tier": 1,
+    "lat": 12.60961,
+    "lng": 102.10447
+  },
+  {
+    "name_th": "เมืองเชียงใหม่",
+    "name_en": "Chiang Mai",
+    "province_th": "เชียงใหม่",
+    "tier": 1,
+    "lat": 18.79038,
+    "lng": 98.98468
+  },
+  {
+    "name_th": "เมืองเชียงราย",
+    "name_en": "Chiang Rai",
+    "province_th": "เชียงราย",
+    "tier": 1,
+    "lat": 19.90858,
+    "lng": 99.8325
+  },
+  {
+    "name_th": "เมืองชลบุรี",
+    "name_en": "Chon Buri",
+    "province_th": "ชลบุรี",
+    "tier": 1,
+    "lat": 13.3622,
+    "lng": 100.98345
+  },
+  {
+    "name_th": "เมืองชุมพร",
+    "name_en": "Chumphon",
+    "province_th": "ชุมพร",
+    "tier": 1,
+    "lat": 10.4957,
+    "lng": 99.17971
+  },
+  {
+    "name_th": "เมืองกาฬสินธุ์",
+    "name_en": "Kalasin",
+    "province_th": "กาฬสินธุ์",
+    "tier": 1,
+    "lat": 16.43281,
+    "lng": 103.50658
+  },
+  {
+    "name_th": "เมืองกำแพงเพชร",
+    "name_en": "Kamphaeng Phet",
+    "province_th": "กำแพงเพชร",
+    "tier": 1,
+    "lat": 16.48344,
+    "lng": 99.52153
+  },
+  {
+    "name_th": "เมืองกาญจนบุรี",
+    "name_en": "Kanchanaburi",
+    "province_th": "กาญจนบุรี",
+    "tier": 1,
+    "lat": 14.00412,
+    "lng": 99.54832
+  },
+  {
+    "name_th": "เมืองขอนแก่น",
+    "name_en": "Khon Kaen",
+    "province_th": "ขอนแก่น",
+    "tier": 1,
+    "lat": 16.44671,
+    "lng": 102.833
+  },
+  {
+    "name_th": "เมืองกระบี่",
+    "name_en": "Krabi",
+    "province_th": "กระบี่",
+    "tier": 1,
+    "lat": 8.07257,
+    "lng": 98.91052
+  },
+  {
+    "name_th": "เมืองลำปาง",
+    "name_en": "Lampang",
+    "province_th": "ลำปาง",
+    "tier": 1,
+    "lat": 18.29232,
+    "lng": 99.49277
+  },
+  {
+    "name_th": "เมืองลำพูน",
+    "name_en": "Lamphun",
+    "province_th": "ลำพูน",
+    "tier": 1,
+    "lat": 18.58054,
+    "lng": 99.00745
+  },
+  {
+    "name_th": "เมืองเลย",
+    "name_en": "Loei",
+    "province_th": "เลย",
+    "tier": 1,
+    "lat": 17.49052,
+    "lng": 101.72749
+  },
+  {
+    "name_th": "เมืองลพบุรี",
+    "name_en": "Lop Buri",
+    "province_th": "ลพบุรี",
+    "tier": 1,
+    "lat": 14.79808,
+    "lng": 100.65397
+  },
+  {
+    "name_th": "เมืองแม่ฮ่องสอน",
+    "name_en": "Mae Hong Son",
+    "province_th": "แม่ฮ่องสอน",
+    "tier": 1,
+    "lat": 19.30029,
+    "lng": 97.96852
+  },
+  {
+    "name_th": "เมืองมหาสารคาม",
+    "name_en": "Maha Sarakham",
+    "province_th": "มหาสารคาม",
+    "tier": 1,
+    "lat": 16.18483,
+    "lng": 103.30067
+  },
+  {
+    "name_th": "เมืองมุกดาหาร",
+    "name_en": "Mukdahan",
+    "province_th": "มุกดาหาร",
+    "tier": 1,
+    "lat": 16.54531,
+    "lng": 104.72351
+  },
+  {
+    "name_th": "เมืองนครนายก",
+    "name_en": "Nakhon Nayok",
+    "province_th": "นครนายก",
+    "tier": 1,
+    "lat": 14.20463,
+    "lng": 101.21295
+  },
+  {
+    "name_th": "เมืองนครปฐม",
+    "name_en": "Nakhon Pathom",
+    "province_th": "นครปฐม",
+    "tier": 1,
+    "lat": 13.8196,
+    "lng": 100.04427
+  },
+  {
+    "name_th": "เมืองนครพนม",
+    "name_en": "Nakhon Phanom",
+    "province_th": "นครพนม",
+    "tier": 1,
+    "lat": 17.41081,
+    "lng": 104.77856
+  },
+  {
+    "name_th": "เมืองนครราชสีมา",
+    "name_en": "Nakhon Ratchasima",
+    "province_th": "นครราชสีมา",
+    "tier": 1,
+    "lat": 14.97066,
+    "lng": 102.10196
+  },
+  {
+    "name_th": "เมืองนครสวรรค์",
+    "name_en": "Nakhon Sawan",
+    "province_th": "นครสวรรค์",
+    "tier": 1,
+    "lat": 15.70472,
+    "lng": 100.13717
+  },
+  {
+    "name_th": "เมืองนครศรีธรรมราช",
+    "name_en": "Nakhon Si Thammarat",
+    "province_th": "นครศรีธรรมราช",
+    "tier": 1,
+    "lat": 8.43333,
+    "lng": 99.96667
+  },
+  {
+    "name_th": "เมืองน่าน",
+    "name_en": "Nan",
+    "province_th": "น่าน",
+    "tier": 1,
+    "lat": 18.78378,
+    "lng": 100.77899
+  },
+  {
+    "name_th": "เมืองนราธิวาส",
+    "name_en": "Narathiwat",
+    "province_th": "นราธิวาส",
+    "tier": 1,
+    "lat": 6.42639,
+    "lng": 101.82308
+  },
+  {
+    "name_th": "เมืองหนองคาย",
+    "name_en": "Nong Khai",
+    "province_th": "หนองคาย",
+    "tier": 1,
+    "lat": 17.87847,
+    "lng": 102.742
+  },
+  {
+    "name_th": "เมืองนนทบุรี",
+    "name_en": "Nonthaburi",
+    "province_th": "นนทบุรี",
+    "tier": 1,
+    "lat": 13.86075,
+    "lng": 100.51477
+  },
+  {
+    "name_th": "เมืองปทุมธานี",
+    "name_en": "Pathum Thani",
+    "province_th": "ปทุมธานี",
+    "tier": 1,
+    "lat": 14.01346,
+    "lng": 100.53049
+  },
+  {
+    "name_th": "เมืองปัตตานี",
+    "name_en": "Pattani",
+    "province_th": "ปัตตานี",
+    "tier": 1,
+    "lat": 6.86814,
+    "lng": 101.25009
+  },
+  {
+    "name_th": "เมืองพัทลุง",
+    "name_en": "Phatthalung",
+    "province_th": "พัทลุง",
+    "tier": 1,
+    "lat": 7.61786,
+    "lng": 100.07792
+  },
+  {
+    "name_th": "เมืองพะเยา",
+    "name_en": "Phayao",
+    "province_th": "พะเยา",
+    "tier": 1,
+    "lat": 19.19203,
+    "lng": 99.87883
+  },
+  {
+    "name_th": "เมืองเพชรบูรณ์",
+    "name_en": "Phetchabun",
+    "province_th": "เพชรบูรณ์",
+    "tier": 1,
+    "lat": 16.41904,
+    "lng": 101.16056
+  },
+  {
+    "name_th": "เมืองเพชรบุรี",
+    "name_en": "Phetchaburi",
+    "province_th": "เพชรบุรี",
+    "tier": 1,
+    "lat": 13.11189,
+    "lng": 99.94467
+  },
+  {
+    "name_th": "เมืองพิจิตร",
+    "name_en": "Phichit",
+    "province_th": "พิจิตร",
+    "tier": 1,
+    "lat": 16.44184,
+    "lng": 100.34879
+  },
+  {
+    "name_th": "เมืองพิษณุโลก",
+    "name_en": "Phitsanulok",
+    "province_th": "พิษณุโลก",
+    "tier": 1,
+    "lat": 16.82481,
+    "lng": 100.25858
+  },
+  {
+    "name_th": "พระนครศรีอยุธยา",
+    "name_en": "Ayutthaya",
+    "province_th": "พระนครศรีอยุธยา",
+    "tier": 1,
+    "lat": 14.35167,
+    "lng": 100.57739
+  },
+  {
+    "name_th": "เมืองแพร่",
+    "name_en": "Phrae",
+    "province_th": "แพร่",
+    "tier": 1,
+    "lat": 18.14589,
+    "lng": 100.14103
+  },
+  {
+    "name_th": "เมืองภูเก็ต",
+    "name_en": "Phuket",
+    "province_th": "ภูเก็ต",
+    "tier": 1,
+    "lat": 7.89059,
+    "lng": 98.3981
+  },
+  {
+    "name_th": "เมืองปราจีนบุรี",
+    "name_en": "Prachin Buri",
+    "province_th": "ปราจีนบุรี",
+    "tier": 1,
+    "lat": 14.04992,
+    "lng": 101.36864
+  },
+  {
+    "name_th": "เมืองประจวบคีรีขันธ์",
+    "name_en": "Prachuap Khiri Khan",
+    "province_th": "ประจวบคีรีขันธ์",
+    "tier": 1,
+    "lat": 11.82098,
+    "lng": 99.7841
+  },
+  {
+    "name_th": "เมืองระนอง",
+    "name_en": "Ranong",
+    "province_th": "ระนอง",
+    "tier": 1,
+    "lat": 9.96583,
+    "lng": 98.63476
+  },
+  {
+    "name_th": "เมืองราชบุรี",
+    "name_en": "Ratchaburi",
+    "province_th": "ราชบุรี",
+    "tier": 1,
+    "lat": 13.53671,
+    "lng": 99.81712
+  },
+  {
+    "name_th": "เมืองระยอง",
+    "name_en": "Rayong",
+    "province_th": "ระยอง",
+    "tier": 1,
+    "lat": 12.68095,
+    "lng": 101.25798
+  },
+  {
+    "name_th": "เมืองร้อยเอ็ด",
+    "name_en": "Roi Et",
+    "province_th": "ร้อยเอ็ด",
+    "tier": 1,
+    "lat": 16.0567,
+    "lng": 103.65309
+  },
+  {
+    "name_th": "เมืองสระแก้ว",
+    "name_en": "Sa Kaeo",
+    "province_th": "สระแก้ว",
+    "tier": 1,
+    "lat": 13.81411,
+    "lng": 102.07222
+  },
+  {
+    "name_th": "เมืองสกลนคร",
+    "name_en": "Sakon Nakhon",
+    "province_th": "สกลนคร",
+    "tier": 1,
+    "lat": 17.16116,
+    "lng": 104.14725
+  },
+  {
+    "name_th": "เมืองสมุทรปราการ",
+    "name_en": "Samut Prakan",
+    "province_th": "สมุทรปราการ",
+    "tier": 1,
+    "lat": 13.5976,
+    "lng": 100.5972
+  },
+  {
+    "name_th": "เมืองสมุทรสาคร",
+    "name_en": "Samut Sakhon",
+    "province_th": "สมุทรสาคร",
+    "tier": 1,
+    "lat": 13.54753,
+    "lng": 100.27362
+  },
+  {
+    "name_th": "เมืองสมุทรสงคราม",
+    "name_en": "Samut Songkhram",
+    "province_th": "สมุทรสงคราม",
+    "tier": 1,
+    "lat": 13.41456,
+    "lng": 100.00264
+  },
+  {
+    "name_th": "เมืองสระบุรี",
+    "name_en": "Saraburi",
+    "province_th": "สระบุรี",
+    "tier": 1,
+    "lat": 14.53333,
+    "lng": 100.91667
+  },
+  {
+    "name_th": "เมืองสตูล",
+    "name_en": "Satun",
+    "province_th": "สตูล",
+    "tier": 1,
+    "lat": 6.62314,
+    "lng": 100.06676
+  },
+  {
+    "name_th": "เมืองสิงห์บุรี",
+    "name_en": "Sing Buri",
+    "province_th": "สิงห์บุรี",
+    "tier": 1,
+    "lat": 14.88786,
+    "lng": 100.40464
+  },
+  {
+    "name_th": "เมืองศรีสะเกษ",
+    "name_en": "Si Sa Ket",
+    "province_th": "ศรีสะเกษ",
+    "tier": 1,
+    "lat": 15.11481,
+    "lng": 104.32938
+  },
+  {
+    "name_th": "เมืองสงขลา",
+    "name_en": "Songkhla",
+    "province_th": "สงขลา",
+    "tier": 1,
+    "lat": 7.19882,
+    "lng": 100.5951
+  },
+  {
+    "name_th": "เมืองสุโขทัย",
+    "name_en": "Sukhothai",
+    "province_th": "สุโขทัย",
+    "tier": 1,
+    "lat": 17.00778,
+    "lng": 99.823
+  },
+  {
+    "name_th": "เมืองสุพรรณบุรี",
+    "name_en": "Suphan Buri",
+    "province_th": "สุพรรณบุรี",
+    "tier": 1,
+    "lat": 14.47418,
+    "lng": 100.12218
+  },
+  {
+    "name_th": "เมืองสุราษฎร์ธานี",
+    "name_en": "Surat Thani",
+    "province_th": "สุราษฎร์ธานี",
+    "tier": 1,
+    "lat": 9.14011,
+    "lng": 99.33311
+  },
+  {
+    "name_th": "เมืองสุรินทร์",
+    "name_en": "Surin",
+    "province_th": "สุรินทร์",
+    "tier": 1,
+    "lat": 14.88181,
+    "lng": 103.49364
+  },
+  {
+    "name_th": "เมืองตาก",
+    "name_en": "Tak",
+    "province_th": "ตาก",
+    "tier": 1,
+    "lat": 16.86968,
+    "lng": 99.12898
+  },
+  {
+    "name_th": "เมืองตรัง",
+    "name_en": "Trang",
+    "province_th": "ตรัง",
+    "tier": 1,
+    "lat": 7.55633,
+    "lng": 99.61141
+  },
+  {
+    "name_th": "เมืองตราด",
+    "name_en": "Trat",
+    "province_th": "ตราด",
+    "tier": 1,
+    "lat": 12.24364,
+    "lng": 102.51514
+  },
+  {
+    "name_th": "เมืองอุบลราชธานี",
+    "name_en": "Ubon Ratchathani",
+    "province_th": "อุบลราชธานี",
+    "tier": 1,
+    "lat": 15.23844,
+    "lng": 104.84866
+  },
+  {
+    "name_th": "เมืองอุดรธานี",
+    "name_en": "Udon Thani",
+    "province_th": "อุดรธานี",
+    "tier": 1,
+    "lat": 17.41567,
+    "lng": 102.78589
+  },
+  {
+    "name_th": "เมืองอุทัยธานี",
+    "name_en": "Uthai Thani",
+    "province_th": "อุทัยธานี",
+    "tier": 1,
+    "lat": 15.37939,
+    "lng": 100.0245
+  },
+  {
+    "name_th": "เมืองอุตรดิตถ์",
+    "name_en": "Uttaradit",
+    "province_th": "อุตรดิตถ์",
+    "tier": 1,
+    "lat": 17.62557,
+    "lng": 100.09421
+  },
+  {
+    "name_th": "เมืองยะลา",
+    "name_en": "Yala",
+    "province_th": "ยะลา",
+    "tier": 1,
+    "lat": 6.53995,
+    "lng": 101.28128
+  },
+  {
+    "name_th": "เมืองยโสธร",
+    "name_en": "Yasothon",
+    "province_th": "ยโสธร",
+    "tier": 1,
+    "lat": 15.79408,
+    "lng": 104.1451
+  },
+  {
+    "name_th": "หาดใหญ่",
+    "name_en": "Hat Yai",
+    "province_th": "สงขลา",
+    "tier": 1,
+    "lat": 7.00836,
+    "lng": 100.47668
+  },
+  {
+    "name_th": "เบตง",
+    "name_en": "Betong",
+    "province_th": "ยะลา",
+    "tier": 2,
+    "lat": 5.77434,
+    "lng": 101.07231
+  },
+  {
+    "name_th": "สุไหงโก-ลก",
+    "name_en": "Su-ngai Kolok",
+    "province_th": "นราธิวาส",
+    "tier": 2,
+    "lat": 6.02977,
+    "lng": 101.96586
+  },
+  {
+    "name_th": "พัทยา",
+    "name_en": "Pattaya",
+    "province_th": "ชลบุรี",
+    "tier": 2,
+    "lat": 12.93333,
+    "lng": 100.88333
+  },
+  {
+    "name_th": "หัวหิน",
+    "name_en": "Hua Hin",
+    "province_th": "ประจวบคีรีขันธ์",
+    "tier": 2,
+    "lat": 12.57065,
+    "lng": 99.95876
+  },
+  {
+    "name_th": "เกาะสมุย",
+    "name_en": "Ko Samui",
+    "province_th": "สุราษฎร์ธานี",
+    "tier": 2,
+    "lat": 9.54675,
+    "lng": 100.0621
+  },
+  {
+    "name_th": "ทุ่งสง",
+    "name_en": "Thung Song",
+    "province_th": "นครศรีธรรมราช",
+    "tier": 2,
+    "lat": 8.16453,
+    "lng": 99.68039
+  },
+  {
+    "name_th": "สะเดา",
+    "name_en": "Sadao",
+    "province_th": "สงขลา",
+    "tier": 2,
+    "lat": 6.63883,
+    "lng": 100.42342
+  },
+  {
+    "name_th": "ปากช่อง",
+    "name_en": "Pak Chong",
+    "province_th": "นครราชสีมา",
+    "tier": 2,
+    "lat": 14.70802,
+    "lng": 101.41614
+  },
+  {
+    "name_th": "แม่สอด",
+    "name_en": "Mae Sot",
+    "province_th": "ตาก",
+    "tier": 2,
+    "lat": 16.71667,
+    "lng": 98.56667
+  },
+  {
+    "name_th": "รือเสาะ",
+    "name_en": "Rueso",
+    "province_th": "นราธิวาส",
+    "tier": 3,
+    "lat": 6.39364,
+    "lng": 101.51847
+  },
+  {
+    "name_th": "ระแงะ",
+    "name_en": "Ra-ngae",
+    "province_th": "นราธิวาส",
+    "tier": 3,
+    "lat": 6.29678,
+    "lng": 101.72844
+  },
+  {
+    "name_th": "ยี่งอ",
+    "name_en": "Yi-ngo",
+    "province_th": "นราธิวาส",
+    "tier": 3,
+    "lat": 6.40297,
+    "lng": 101.70625
+  },
+  {
+    "name_th": "บาเจาะ",
+    "name_en": "Bacho",
+    "province_th": "นราธิวาส",
+    "tier": 3,
+    "lat": 6.51678,
+    "lng": 101.651
+  },
+  {
+    "name_th": "ตากใบ",
+    "name_en": "Tak Bai",
+    "province_th": "นราธิวาส",
+    "tier": 3,
+    "lat": 6.25947,
+    "lng": 102.05461
+  },
+  {
+    "name_th": "แว้ง",
+    "name_en": "Waeng",
+    "province_th": "นราธิวาส",
+    "tier": 3,
+    "lat": 5.928,
+    "lng": 101.88382
+  },
+  {
+    "name_th": "สุคิริน",
+    "name_en": "Sukhirin",
+    "province_th": "นราธิวาส",
+    "tier": 3,
+    "lat": 5.93889,
+    "lng": 101.77077
+  },
+  {
+    "name_th": "ศรีสาคร",
+    "name_en": "Si Sakhon",
+    "province_th": "นราธิวาส",
+    "tier": 3,
+    "lat": 6.23137,
+    "lng": 101.50048
+  },
+  {
+    "name_th": "จะแนะ",
+    "name_en": "Chanae",
+    "province_th": "นราธิวาส",
+    "tier": 3,
+    "lat": 6.09914,
+    "lng": 101.69353
+  },
+  {
+    "name_th": "สุไหงปาดี",
+    "name_en": "Su-ngai Padi",
+    "province_th": "นราธิวาส",
+    "tier": 3,
+    "lat": 6.0857,
+    "lng": 101.87959
+  },
+  {
+    "name_th": "เจาะไอร้อง",
+    "name_en": "Cho-airong",
+    "province_th": "นราธิวาส",
+    "tier": 3,
+    "lat": 6.22553,
+    "lng": 101.81128
+  },
+  {
+    "name_th": "รามัน",
+    "name_en": "Raman",
+    "province_th": "ยะลา",
+    "tier": 3,
+    "lat": 6.47862,
+    "lng": 101.42414
+  },
+  {
+    "name_th": "ยะหา",
+    "name_en": "Yaha",
+    "province_th": "ยะลา",
+    "tier": 3,
+    "lat": 6.4797,
+    "lng": 101.132
+  },
+  {
+    "name_th": "ธารโต",
+    "name_en": "Than To",
+    "province_th": "ยะลา",
+    "tier": 3,
+    "lat": 6.16739,
+    "lng": 101.18008
+  },
+  {
+    "name_th": "หนองจิก",
+    "name_en": "Nong Chik",
+    "province_th": "ปัตตานี",
+    "tier": 3,
+    "lat": 6.84356,
+    "lng": 101.17803
+  },
+  {
+    "name_th": "โคกโพธิ์",
+    "name_en": "Khok Pho",
+    "province_th": "ปัตตานี",
+    "tier": 3,
+    "lat": 6.73064,
+    "lng": 101.09619
+  },
+  {
+    "name_th": "ยะรัง",
+    "name_en": "Yarang",
+    "province_th": "ปัตตานี",
+    "tier": 3,
+    "lat": 6.75986,
+    "lng": 101.29339
+  },
+  {
+    "name_th": "สายบุรี",
+    "name_en": "Sai Buri",
+    "province_th": "ปัตตานี",
+    "tier": 3,
+    "lat": 6.70131,
+    "lng": 101.61675
+  },
+  {
+    "name_th": "มายอ",
+    "name_en": "Mayo",
+    "province_th": "ปัตตานี",
+    "tier": 3,
+    "lat": 6.71864,
+    "lng": 101.40983
+  },
+  {
+    "name_th": "ปะนาเระ",
+    "name_en": "Panare",
+    "province_th": "ปัตตานี",
+    "tier": 3,
+    "lat": 6.86192,
+    "lng": 101.49103
+  },
+  {
+    "name_th": "ยะหริ่ง",
+    "name_en": "Yaring",
+    "province_th": "ปัตตานี",
+    "tier": 3,
+    "lat": 6.86617,
+    "lng": 101.36894
+  },
+  {
+    "name_th": "ทุ่งยางแดง",
+    "name_en": "Thung Yang Daeng",
+    "province_th": "ปัตตานี",
+    "tier": 3,
+    "lat": 6.61822,
+    "lng": 101.4265
+  },
+  {
+    "name_th": "ไม้แก่น",
+    "name_en": "Mai Kaen",
+    "province_th": "ปัตตานี",
+    "tier": 3,
+    "lat": 6.60975,
+    "lng": 101.66686
+  },
+  {
+    "name_th": "กะพ้อ",
+    "name_en": "Kapho",
+    "province_th": "ปัตตานี",
+    "tier": 3,
+    "lat": 6.55968,
+    "lng": 101.53426
+  },
+  {
+    "name_th": "แม่ลาน",
+    "name_en": "Mae Lan",
+    "province_th": "ปัตตานี",
+    "tier": 3,
+    "lat": 6.66114,
+    "lng": 101.23958
+  },
+  {
+    "name_th": "จะนะ",
+    "name_en": "Chana",
+    "province_th": "สงขลา",
+    "tier": 3,
+    "lat": 6.91542,
+    "lng": 100.74039
+  },
+  {
+    "name_th": "เทพา",
+    "name_en": "Thepha",
+    "province_th": "สงขลา",
+    "tier": 3,
+    "lat": 6.82936,
+    "lng": 100.96431
+  },
+  {
+    "name_th": "นาทวี",
+    "name_en": "Na Thawi",
+    "province_th": "สงขลา",
+    "tier": 3,
+    "lat": 6.74192,
+    "lng": 100.69139
+  },
+  {
+    "name_th": "สะบ้าย้อย",
+    "name_en": "Saba Yoi",
+    "province_th": "สงขลา",
+    "tier": 3,
+    "lat": 6.6175,
+    "lng": 100.95189
+  },
+  {
+    "name_th": "รัตภูมิ",
+    "name_en": "Rattaphum",
+    "province_th": "สงขลา",
+    "tier": 3,
+    "lat": 7.13478,
+    "lng": 100.25647
+  },
+  {
+    "name_th": "สิงหนคร",
+    "name_en": "Singhanakhon",
+    "province_th": "สงขลา",
+    "tier": 3,
+    "lat": 7.23903,
+    "lng": 100.55272
+  },
+  {
+    "name_th": "ระโนด",
+    "name_en": "Ranot",
+    "province_th": "สงขลา",
+    "tier": 3,
+    "lat": 7.77768,
+    "lng": 100.32134
+  },
+  {
+    "name_th": "นาหม่อม",
+    "name_en": "Na Mom",
+    "province_th": "สงขลา",
+    "tier": 3,
+    "lat": 6.95856,
+    "lng": 100.55683
+  },
+  {
+    "name_th": "บางกล่ำ",
+    "name_en": "Bang Klam",
+    "province_th": "สงขลา",
+    "tier": 3,
+    "lat": 7.08953,
+    "lng": 100.41075
+  },
+  {
+    "name_th": "คลองหอยโข่ง",
+    "name_en": "Khlong Hoi Khong",
+    "province_th": "สงขลา",
+    "tier": 3,
+    "lat": 6.89865,
+    "lng": 100.38885
+  },
+  {
+    "name_th": "เมืองหนองบัวลำภู",
+    "name_en": "Nong Bua Lam Phu",
+    "province_th": "หนองบัวลำภู",
+    "tier": 1,
+    "lat": 17.15053,
+    "lng": 102.37322
+  },
+  {
+    "name_th": "เมืองพังงา",
+    "name_en": "Phang Nga",
+    "province_th": "พังงา",
+    "tier": 1,
+    "lat": 8.494,
+    "lng": 98.47938
+  },
+  {
+    "name_th": "บันนังสตา",
+    "name_en": "Bannang Sata",
+    "province_th": "ยะลา",
+    "tier": 3,
+    "lat": 6.26087,
+    "lng": 101.253
+  },
+  {
+    "name_th": "กาบัง",
+    "name_en": "Kabang",
+    "province_th": "ยะลา",
+    "tier": 3,
+    "lat": 6.35974,
+    "lng": 101.00221
+  },
+  {
+    "name_th": "กรงปินัง",
+    "name_en": "Krong Pinang",
+    "province_th": "ยะลา",
+    "tier": 3,
+    "lat": 6.39346,
+    "lng": 101.26339
+  },
+  {
+    "name_th": "โกตาบารู",
+    "name_en": "Kota Baru",
+    "province_th": "ยะลา",
+    "tier": 3,
+    "lat": 6.45781,
+    "lng": 101.34141
+  }
+]

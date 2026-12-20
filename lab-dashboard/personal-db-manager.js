@@ -314,6 +314,156 @@ function bearingToCardinal(bearingDeg) {
     return { th, en };
 }
 
+let thaiPlacesCache = null;
+function loadThaiPlaces() {
+    if (thaiPlacesCache) return thaiPlacesCache;
+    const candidates = [
+        path.join(__dirname, 'thai_places.json'),
+        '/home/dev/projects/thai_places.json',
+    ];
+    for (const p of candidates) {
+        try {
+            if (fs.existsSync(p)) {
+                const parsed = JSON.parse(fs.readFileSync(p, 'utf8'));
+                if (Array.isArray(parsed)) {
+                    thaiPlacesCache = parsed;
+                    return thaiPlacesCache;
+                }
+            }
+        } catch (_) {}
+    }
+    thaiPlacesCache = [];
+    return thaiPlacesCache;
+}
+
+function formatRoadName(roadRaw) {
+    const raw = String(roadRaw || '').trim();
+    if (!raw) return { th: '', en: '', raw: '' };
+    if (/^[0-9]{1,4}[A-Za-z]?$/.test(raw)) {
+        return { th: `ทางหลวงหมายเลข ${raw}`, en: `Highway ${raw}`, raw };
+    }
+    return { th: raw, en: raw, raw };
+}
+
+function extractGeoDetails(address = {}) {
+    const a = (address && typeof address === 'object') ? address : {};
+    const roadRaw = String(a.road || a.highway || a.pedestrian || '').trim();
+    const roadFmt = formatRoadName(roadRaw);
+    const locality = String(a.town || a.city || a.suburb || a.quarter || a.village || a.municipality || a.hamlet || '').trim();
+    const district = String(a.county || a.city_district || a.district || '').trim();
+    const province = String(a.province || a.state || '').trim();
+    return {
+        road: roadFmt.th,
+        roadEn: roadFmt.en,
+        roadRaw: roadFmt.raw,
+        locality,
+        district,
+        province,
+    };
+}
+
+function findHeadingTargets(lat, lng, bearingDeg, {
+    speedKmh = null,
+    savedPlaces = null,
+    maxDistanceKm = 180,
+    maxAngleDeg = 35,
+} = {}) {
+    const la = Number(lat);
+    const ln = Number(lng);
+    const brg = Number(bearingDeg);
+    if (!Number.isFinite(la) || !Number.isFinite(ln) || bearingDeg == null || !Number.isFinite(brg)) {
+        return { ok: false, primary: null, majorCity: null, nearestTown: null, candidates: [] };
+    }
+
+    const pool = [...loadThaiPlaces()];
+    let saved = Array.isArray(savedPlaces) ? savedPlaces : null;
+    if (!saved && dbInstance) {
+        try { saved = listSavedPlaces(); } catch (_) { saved = []; }
+    }
+    if (Array.isArray(saved)) {
+        for (const sp of saved) {
+            if (sp && sp.lat != null && sp.lng != null) {
+                pool.push({
+                    name_th: sp.name,
+                    name_en: sp.name,
+                    province_th: 'สถานที่ที่บันทึกไว้',
+                    tier: 1,
+                    lat: Number(sp.lat),
+                    lng: Number(sp.lng),
+                    is_saved: true,
+                });
+            }
+        }
+    }
+
+    const scan = (distLimitKm, angleLimitDeg) => {
+        const matches = [];
+        for (const p of pool) {
+            if (p.lat == null || p.lng == null) continue;
+            const distKm = haversineMeters(la, ln, Number(p.lat), Number(p.lng)) / 1000;
+            if (!Number.isFinite(distKm) || distKm < 1.2 || distKm > distLimitKm) continue;
+            const targetBrg = calculateBearingDeg(la, ln, Number(p.lat), Number(p.lng));
+            if (targetBrg == null) continue;
+            const angleDiff = Math.abs((((targetBrg - brg) + 540) % 360) - 180);
+            if (angleDiff > angleLimitDeg) continue;
+
+            const tier = Number(p.tier || 3);
+            const tierWeight = tier === 1 ? 1.0 : (tier === 2 ? 1.45 : 2.2);
+            const anglePenalty = 1 + Math.pow(angleDiff / 20, 1.5);
+            const score = Math.max(distKm, 5) * tierWeight * anglePenalty;
+            const etaMin = (speedKmh != null && Number.isFinite(Number(speedKmh)) && Number(speedKmh) >= 5)
+                ? Math.max(1, Math.round((distKm / Number(speedKmh)) * 60))
+                : null;
+
+            matches.push({
+                nameTh: p.name_th || p.name_en,
+                nameEn: p.name_en || p.name_th,
+                provinceTh: p.province_th || '',
+                tier,
+                isSaved: Boolean(p.is_saved),
+                distanceKm: Math.round(distKm * 10) / 10,
+                bearingDeg: targetBrg,
+                angleDiffDeg: Math.round(angleDiff * 10) / 10,
+                etaMinutes: etaMin,
+                score: Math.round(score * 100) / 100,
+            });
+        }
+        matches.sort((a, b) => a.score - b.score);
+        return matches;
+    };
+
+    let matches = scan(maxDistanceKm, maxAngleDeg);
+    if (!matches.length) matches = scan(300, 48);
+    if (!matches.length) {
+        return { ok: false, primary: null, majorCity: null, nearestTown: null, candidates: [] };
+    }
+
+    const clean = (m) => (m ? {
+        nameTh: m.nameTh,
+        nameEn: m.nameEn,
+        provinceTh: m.provinceTh,
+        tier: m.tier,
+        isSaved: m.isSaved,
+        distanceKm: m.distanceKm,
+        bearingDeg: m.bearingDeg,
+        angleDiffDeg: m.angleDiffDeg,
+        etaMinutes: m.etaMinutes,
+    } : null);
+
+    const primary = matches[0];
+    const majorCity = matches.find((m) => m.tier === 1 && !m.isSaved) || matches.find((m) => m.tier <= 2 && !m.isSaved) || null;
+    const tightAligned = matches.filter((m) => m.angleDiffDeg <= 30).sort((a, b) => a.distanceKm - b.distanceKm);
+    const nearestTown = tightAligned[0] || matches.slice().sort((a, b) => a.distanceKm - b.distanceKm)[0] || null;
+
+    return {
+        ok: true,
+        primary: clean(primary),
+        majorCity: clean(majorCity),
+        nearestTown: clean(nearestTown),
+        candidates: matches.slice(0, 4).map(clean),
+    };
+}
+
 function classifyMotionState(speedKmh) {
     if (speedKmh < 1.0) return { state: 'stationary', labelTh: 'หยุดนิ่ง' };
     if (speedKmh < 7.0) return { state: 'walking', labelTh: 'เดิน' };
@@ -380,6 +530,9 @@ function calculateHaversineSpeed(p1, p2, {
     const cardinal = bearingToCardinal(bearingDeg);
     const motion = classifyMotionState(speedKmh);
     const ageSec = Math.max(0, nowSec - t2Sec);
+    const headingTowards = bearingDeg != null
+        ? findHeadingTargets(lat2, lng2, bearingDeg, { speedKmh })
+        : null;
 
     return {
         ok: !outlierFiltered,
@@ -394,6 +547,7 @@ function calculateHaversineSpeed(p1, p2, {
         bearingDeg,
         directionTh: cardinal.th,
         directionEn: cardinal.en,
+        headingTowards: headingTowards && headingTowards.ok ? headingTowards : null,
         motionState: motion.state,
         motionLabelTh: motion.labelTh,
         jitterFiltered,
@@ -489,12 +643,14 @@ function getCachedGeocode(lat, lng) {
     const key = geoGridKey(lat, lng);
     const row = db.prepare('SELECT grid_key, lat, lng, label, address_json, updated_at FROM geocode_cache WHERE grid_key = ?').get(key);
     if (!row || !row.label) return null;
+    const address = parseJsonSafe(row.address_json, {});
     return {
         ok: true,
         cached: true,
         gridKey: row.grid_key,
         label: row.label,
-        address: parseJsonSafe(row.address_json, {}),
+        address,
+        details: extractGeoDetails(address),
     };
 }
 
@@ -531,7 +687,7 @@ async function reverseGeocode(lat, lng) {
     lastGeocodeNetAt = Date.now();
 
     try {
-        const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(la.toFixed(6))}&lon=${encodeURIComponent(ln.toFixed(6))}&zoom=16&addressdetails=1&accept-language=th,en`;
+        const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(la.toFixed(6))}&lon=${encodeURIComponent(ln.toFixed(6))}&zoom=17&addressdetails=1&accept-language=th,en`;
         const resp = await fetch(url, {
             headers: { 'User-Agent': 'HomelabPersonalHealth/1.2 (+https://homelab.tail285279.ts.net)' },
             signal: AbortSignal.timeout(5500),
@@ -549,10 +705,85 @@ async function reverseGeocode(lat, lng) {
                 address_json = excluded.address_json,
                 updated_at = excluded.updated_at
         `).run(geoGridKey(la, ln), la, ln, label, JSON.stringify(addr), Date.now());
-        return { ok: true, cached: false, gridKey: geoGridKey(la, ln), label, address: addr };
+        return { ok: true, cached: false, gridKey: geoGridKey(la, ln), label, address: addr, details: extractGeoDetails(addr) };
     } catch (err) {
         return { ok: false, error: err.message, label: '' };
     }
+}
+
+async function enrichLocationContext({
+    lat,
+    lng,
+    bearingDeg = null,
+    speedKmh = null,
+    includeGeocode = true,
+} = {}) {
+    const la = Number(lat);
+    const ln = Number(lng);
+    if (!Number.isFinite(la) || !Number.isFinite(ln)) return {};
+
+    let savedPlace = null;
+    try { savedPlace = matchSavedPlace(la, ln); } catch (_) {}
+
+    let geo = null;
+    try {
+        geo = includeGeocode ? await reverseGeocode(la, ln) : getCachedGeocode(la, ln);
+    } catch (_) {
+        geo = null;
+    }
+
+    const details = (geo && geo.ok && geo.details) ? geo.details : extractGeoDetails((geo && geo.address) || {});
+    const locationLabel = (geo && geo.ok && geo.label)
+        ? geo.label
+        : (savedPlace ? savedPlace.name : '');
+
+    const brg = bearingDeg != null && Number.isFinite(Number(bearingDeg)) ? Number(bearingDeg) : null;
+    const cardinal = bearingToCardinal(brg);
+    const heading = brg != null ? findHeadingTargets(la, ln, brg, { speedKmh }) : null;
+    const headingTowards = heading && heading.ok ? heading : null;
+
+    const spdNum = speedKmh != null && Number.isFinite(Number(speedKmh)) ? Math.round(Number(speedKmh) * 10) / 10 : null;
+    const areaParts = [details.locality, details.district, details.province].filter(Boolean);
+    const areaText = areaParts.join(' ');
+    const target = headingTowards && headingTowards.primary ? headingTowards.primary : null;
+    const major = headingTowards && headingTowards.majorCity ? headingTowards.majorCity : null;
+
+    const thParts = [];
+    if (spdNum != null) thParts.push(`ความเร็ว ${spdNum} กม./ชม.`);
+    if (brg != null && cardinal.th !== 'อยู่กับที่') thParts.push(`ทิศ${cardinal.th} (${brg}°)`);
+    if (details.road) thParts.push(`บน${details.road}`);
+    if (areaText) thParts.push(`บริเวณ${areaText}`);
+    else if (locationLabel) thParts.push(`บริเวณ${locationLabel}`);
+    if (target) {
+        const etaTxt = target.etaMinutes ? ` ~${target.etaMinutes} นาที` : '';
+        let destTxt = `กำลังมุ่งหน้าไปทาง${target.nameTh} (${target.distanceKm} กม.${etaTxt})`;
+        if (major && major.nameTh !== target.nameTh) {
+            destTxt += ` / ทางไป${major.nameTh} (${major.distanceKm} กม.)`;
+        }
+        thParts.push(destTxt);
+    }
+
+    const enParts = [];
+    if (spdNum != null) enParts.push(`${spdNum} km/h`);
+    if (brg != null && cardinal.en !== '-') enParts.push(`heading ${cardinal.en} (${brg}°)`);
+    if (details.roadEn) enParts.push(`on ${details.roadEn}`);
+    if (target) enParts.push(`towards ${target.nameEn} (${target.distanceKm} km)`);
+
+    return {
+        road: details.road,
+        roadEn: details.roadEn,
+        roadRaw: details.roadRaw,
+        locality: details.locality,
+        district: details.district,
+        province: details.province,
+        locationLabel,
+        savedPlace: savedPlace || null,
+        directionTh: cardinal.th,
+        directionEn: cardinal.en,
+        headingTowards,
+        routeSummaryTh: thParts.join(' '),
+        routeSummaryEn: enParts.join(' '),
+    };
 }
 
 function getTravelLog({ date = '' } = {}) {
@@ -1792,6 +2023,10 @@ module.exports = {
     calculateBearingDeg,
     calculateHaversineSpeed,
     getRealtimeGpsSpeed,
+    findHeadingTargets,
+    enrichLocationContext,
+    extractGeoDetails,
+    formatRoadName,
     getProfile,
     updateProfile,
     listDevices,

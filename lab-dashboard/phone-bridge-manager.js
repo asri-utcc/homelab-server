@@ -688,6 +688,18 @@ function createPhoneBridgeManager({ pushManager, personalDb } = {}) {
                 const chipKmh = d.speedMps != null && Number(d.speedMps) >= 0 ? Math.round(Number(d.speedMps) * 3.6 * 100) / 100 : null;
                 const speedKmh = haversineSpeed && haversineSpeed.ok ? haversineSpeed.speedKmh : chipKmh;
                 const speedMps = haversineSpeed && haversineSpeed.ok ? haversineSpeed.speedMps : (d.speedMps != null ? Number(d.speedMps) : null);
+                const bearingDeg = (haversineSpeed && haversineSpeed.bearingDeg != null)
+                    ? haversineSpeed.bearingDeg
+                    : (d.bearing != null && Number.isFinite(Number(d.bearing)) && (speedKmh ?? 0) >= 1.0 ? Number(d.bearing) : null);
+                const geoCtx = personalDb && typeof personalDb.enrichLocationContext === 'function'
+                    ? await personalDb.enrichLocationContext({
+                        lat: d.lat,
+                        lng: d.lng,
+                        bearingDeg,
+                        speedKmh: speedKmh ?? 0,
+                        includeGeocode: process.env.VOICE_CALL_TEST !== '1',
+                    }).catch(() => ({}))
+                    : {};
                 return {
                     ok: true,
                     live: true,
@@ -699,11 +711,21 @@ function createPhoneBridgeManager({ pushManager, personalDb } = {}) {
                     speedMps: speedMps ?? 0,
                     motionState: haversineSpeed && haversineSpeed.motionState ? haversineSpeed.motionState : 'stationary',
                     motionLabelTh: haversineSpeed && haversineSpeed.motionLabelTh ? haversineSpeed.motionLabelTh : '',
-                    bearingDeg: haversineSpeed ? haversineSpeed.bearingDeg : null,
-                    directionTh: haversineSpeed ? haversineSpeed.directionTh : '',
+                    bearingDeg,
+                    directionTh: geoCtx.directionTh || (haversineSpeed ? haversineSpeed.directionTh : ''),
+                    directionEn: geoCtx.directionEn || (haversineSpeed ? haversineSpeed.directionEn : '-'),
                     distanceM: haversineSpeed ? haversineSpeed.distanceM : 0,
                     elapsedSec: haversineSpeed ? haversineSpeed.elapsedSec : 0,
-                    savedPlace: place || null,
+                    road: geoCtx.road || '',
+                    roadEn: geoCtx.roadEn || '',
+                    locality: geoCtx.locality || '',
+                    district: geoCtx.district || '',
+                    province: geoCtx.province || '',
+                    locationLabel: geoCtx.locationLabel || '',
+                    headingTowards: geoCtx.headingTowards || (haversineSpeed ? haversineSpeed.headingTowards : null),
+                    routeSummaryTh: geoCtx.routeSummaryTh || '',
+                    routeSummaryEn: geoCtx.routeSummaryEn || '',
+                    savedPlace: geoCtx.savedPlace || place || null,
                     mapUrl: `https://maps.google.com/?q=${d.lat},${d.lng}`,
                 };
             }
@@ -712,6 +734,19 @@ function createPhoneBridgeManager({ pushManager, personalDb } = {}) {
             const storedSpeed = personalDb && typeof personalDb.getRealtimeGpsSpeed === 'function'
                 ? personalDb.getRealtimeGpsSpeed() : null;
             if (gps && gps.lat != null) {
+                const offKmh = storedSpeed && storedSpeed.ok ? storedSpeed.speedKmh : (gps.speed_kmh ?? null);
+                const offBearing = storedSpeed && storedSpeed.bearingDeg != null
+                    ? storedSpeed.bearingDeg
+                    : (gps.bearing != null && (offKmh ?? 0) >= 1.0 ? Number(gps.bearing) : null);
+                const geoCtx = personalDb && typeof personalDb.enrichLocationContext === 'function'
+                    ? await personalDb.enrichLocationContext({
+                        lat: gps.lat,
+                        lng: gps.lng,
+                        bearingDeg: offBearing,
+                        speedKmh: offKmh,
+                        includeGeocode: process.env.VOICE_CALL_TEST !== '1',
+                    }).catch(() => ({}))
+                    : {};
                 return {
                     ok: true,
                     live: false,
@@ -720,16 +755,27 @@ function createPhoneBridgeManager({ pushManager, personalDb } = {}) {
                     lng: gps.lng,
                     accuracyM: gps.accuracy_m != null ? gps.accuracy_m : gps.accuracyM,
                     ts: gps.ts,
-                    speedKmh: storedSpeed && storedSpeed.ok ? storedSpeed.speedKmh : (gps.speed_kmh ?? null),
+                    speedKmh: offKmh,
                     speedMps: storedSpeed && storedSpeed.ok ? storedSpeed.speedMps : (gps.speed_mps ?? null),
                     motionState: storedSpeed && storedSpeed.motionState ? storedSpeed.motionState : null,
                     motionLabelTh: storedSpeed && storedSpeed.motionLabelTh ? storedSpeed.motionLabelTh : '',
-                    bearingDeg: storedSpeed ? storedSpeed.bearingDeg : null,
-                    directionTh: storedSpeed && storedSpeed.directionTh ? storedSpeed.directionTh : '',
+                    bearingDeg: offBearing,
+                    directionTh: geoCtx.directionTh || (storedSpeed ? storedSpeed.directionTh : ''),
+                    directionEn: geoCtx.directionEn || (storedSpeed ? storedSpeed.directionEn : '-'),
                     distanceM: storedSpeed ? storedSpeed.distanceM : 0,
                     elapsedSec: storedSpeed ? storedSpeed.elapsedSec : 0,
                     ageSec: storedSpeed ? storedSpeed.ageSec : null,
                     isRealtime: storedSpeed ? storedSpeed.isRealtime : false,
+                    road: geoCtx.road || '',
+                    roadEn: geoCtx.roadEn || '',
+                    locality: geoCtx.locality || '',
+                    district: geoCtx.district || '',
+                    province: geoCtx.province || '',
+                    locationLabel: geoCtx.locationLabel || '',
+                    headingTowards: geoCtx.headingTowards || (storedSpeed ? storedSpeed.headingTowards : null),
+                    routeSummaryTh: geoCtx.routeSummaryTh || '',
+                    routeSummaryEn: geoCtx.routeSummaryEn || '',
+                    savedPlace: geoCtx.savedPlace || null,
                     mapUrl: `https://maps.google.com/?q=${gps.lat},${gps.lng}`,
                 };
             }

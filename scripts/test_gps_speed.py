@@ -23,14 +23,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from gps_speed import (
     EARTH_RADIUS_KM,
     GPSSpeedTracker,
+    bearing_to_cardinal,
     compute_speed_from_db,
     create_http_server,
     default_db_path,
+    extract_geo_details,
     fetch_live_speed,
+    find_heading_targets,
+    format_road_name,
     haversine_km,
     main,
     parse_timestamp,
     process_stream,
+    reverse_geocode_coords,
 )
 
 
@@ -289,6 +294,74 @@ class GPSSpeedTrackerTests(unittest.TestCase):
                 t.join(timeout=2)
 
             self.assertTrue(isinstance(default_db_path(), Path))
+
+    def test_direction_road_and_heading_towards_yala(self) -> None:
+        # Heading WNW along highway 4066 (Kota Baru) towards Yala City
+        tracker = GPSSpeedTracker()
+        tracker.update(6.470755, 101.395156, 1000.0)
+        m = tracker.update(6.480000, 101.370000, 1118.0)  # ~2.97 km in 118s -> ~90.6 km/h
+        self.assertIsNotNone(m.bearing_deg)
+        self.assertEqual(m.direction_en, "W")
+        self.assertEqual(m.direction_th, "ตะวันตก")
+        self.assertIsNotNone(m.heading_towards)
+        self.assertEqual(m.heading_towards["primary"]["name_th"], "เมืองยะลา")
+        self.assertEqual(m.heading_towards["primary"]["name_en"], "Yala")
+        self.assertIsNotNone(m.heading_towards["primary"]["eta_minutes"])
+
+        # Road formatting & geocode_cache reading
+        self.assertEqual(format_road_name("418"), ("ทางหลวงหมายเลข 418", "Highway 418"))
+        self.assertEqual(format_road_name("ถนนยะลา - โกตาบารู"), ("ถนนยะลา - โกตาบารู", "ถนนยะลา - โกตาบารู"))
+        details = extract_geo_details({
+            "road": "418",
+            "town": "แม่ลาน",
+            "county": "อำเภอแม่ลาน",
+            "province": "จังหวัดปัตตานี",
+        })
+        self.assertEqual(details["road"], "ทางหลวงหมายเลข 418")
+        self.assertEqual(details["road_en"], "Highway 418")
+        self.assertEqual(details["district"], "อำเภอแม่ลาน")
+
+        # Verify reverse_geocode_coords reads local geocode_cache without network
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            db_path = Path(tmp_dir) / "personal-vault.db"
+            conn = sqlite3.connect(db_path)
+            conn.execute(
+                "CREATE TABLE phone_telemetry (id INTEGER PRIMARY KEY, ts INTEGER, lat REAL, lng REAL, accuracy_m REAL)"
+            )
+            conn.execute(
+                "CREATE TABLE geocode_cache (grid_key TEXT PRIMARY KEY, lat REAL, lng REAL, label TEXT, address_json TEXT, updated_at INTEGER)"
+            )
+            conn.execute(
+                "INSERT INTO phone_telemetry (ts, lat, lng, accuracy_m) VALUES (?, ?, ?, ?)",
+                (1700000000000, 6.470755, 101.395156, 10.0),
+            )
+            conn.execute(
+                "INSERT INTO phone_telemetry (ts, lat, lng, accuracy_m) VALUES (?, ?, ?, ?)",
+                (1700000118000, 6.480000, 101.370000, 10.0),
+            )
+            conn.execute(
+                "INSERT INTO geocode_cache (grid_key, lat, lng, label, address_json, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+                (
+                    "6.480,101.370",
+                    6.480000,
+                    101.370000,
+                    "4066, โกตาบารู, จังหวัดยะลา",
+                    json.dumps({"road": "4066", "town": "โกตาบารู", "county": "อำเภอรามัน", "province": "จังหวัดยะลา"}),
+                    1700000118000,
+                ),
+            )
+            conn.commit()
+            conn.close()
+
+            geo = reverse_geocode_coords(6.480000, 101.370000, db_path=db_path, allow_network=False)
+            self.assertTrue(geo["ok"])
+            self.assertEqual(geo["road"], "ทางหลวงหมายเลข 4066")
+            live = fetch_live_speed(dashboard_url="http://127.0.0.1:1", db_path=db_path, geocode=False)
+            # Even with geocode=False, heading_towards is populated from the gazetteer
+            self.assertEqual(live["direction_en"], "W")
+            self.assertEqual(live["heading_towards"]["primary"]["name_th"], "เมืองยะลา")
+            self.assertEqual(bearing_to_cardinal(45.0), ("NE", "ตะวันออกเฉียงเหนือ"))
+            self.assertIsNotNone(find_heading_targets(6.48, 101.37, 290.0, speed_kmh=90.0))
 
 
 if __name__ == "__main__":

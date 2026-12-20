@@ -2425,7 +2425,19 @@ const server = http.createServer(async (req, res) => {
             const maxAccuracyM = Number(url.searchParams.get('maxAccuracyM') || 150);
             const staleSec = Number(url.searchParams.get('staleSec') || 300);
             const filterJitter = url.searchParams.get('raw') !== '1';
-            return sendJson(res, 200, personalDb.getRealtimeGpsSpeed({ limit, maxAccuracyM, staleSec, filterJitter }));
+            const includeGeocode = url.searchParams.get('geocode') === '1';
+            const spd = personalDb.getRealtimeGpsSpeed({ limit, maxAccuracyM, staleSec, filterJitter });
+            if (spd && spd.ok && spd.toPoint && typeof personalDb.enrichLocationContext === 'function') {
+                const ctx = await personalDb.enrichLocationContext({
+                    lat: spd.toPoint.lat,
+                    lng: spd.toPoint.lng,
+                    bearingDeg: spd.bearingDeg,
+                    speedKmh: spd.speedKmh,
+                    includeGeocode,
+                }).catch(() => ({}));
+                Object.assign(spd, ctx);
+            }
+            return sendJson(res, 200, spd);
         }
         if (req.method === 'GET' && p === '/api/personal/travel') {
             res.setHeader('Cache-Control', 'no-store');

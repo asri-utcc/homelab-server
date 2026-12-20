@@ -127,6 +127,49 @@ async function run() {
         assert.ok(now > 0);
     });
 
+    await check('findHeadingTargets & enrichLocationContext resolve direction, road, and target city', async () => {
+        const heading = personalDb.findHeadingTargets(6.470755, 101.395156, 290, { speedKmh: 90 });
+        assert.equal(heading.ok, true);
+        assert.equal(heading.primary.nameTh, 'เมืองยะลา');
+        assert.equal(heading.primary.nameEn, 'Yala');
+        assert.ok(heading.primary.distanceKm > 10 && heading.primary.distanceKm < 25);
+        assert.ok(heading.primary.etaMinutes >= 5);
+
+        const spd = personalDb.calculateHaversineSpeed(
+            { lat: 6.470755, lng: 101.395156, ts: 1700000000000, accuracy_m: 10 },
+            { lat: 6.480000, lng: 101.370000, ts: 1700000118000, accuracy_m: 10 },
+            { nowMs: 1700000120000 }
+        );
+        assert.equal(spd.ok, true);
+        assert.equal(spd.directionTh, 'ตะวันตก');
+        assert.ok(spd.headingTowards && spd.headingTowards.primary.nameTh === 'เมืองยะลา');
+
+        // Seed geocode_cache to test enrichLocationContext offline
+        const db = personalDb.ensureDb();
+        db.prepare(`
+            INSERT OR REPLACE INTO geocode_cache (grid_key, lat, lng, label, address_json, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+        `).run(
+            '6.480,101.370',
+            6.48,
+            101.37,
+            '4066, โกตาบารู, จังหวัดยะลา',
+            JSON.stringify({ road: '4066', town: 'โกตาบารู', county: 'อำเภอรามัน', province: 'จังหวัดยะลา' }),
+            Date.now()
+        );
+        const ctx = await personalDb.enrichLocationContext({
+            lat: 6.48,
+            lng: 101.37,
+            bearingDeg: spd.bearingDeg,
+            speedKmh: spd.speedKmh,
+            includeGeocode: false,
+        });
+        assert.equal(ctx.road, 'ทางหลวงหมายเลข 4066');
+        assert.equal(ctx.district, 'อำเภอรามัน');
+        assert.ok(ctx.routeSummaryTh.includes('เมืองยะลา'));
+        assert.ok(ctx.routeSummaryTh.includes('ทางหลวงหมายเลข 4066'));
+    });
+
     console.log(`\n🎉 All ${passed} GPS Speed tests passed!`);
     fs.rmSync(tmpDir, { recursive: true, force: true });
     process.exit(0);

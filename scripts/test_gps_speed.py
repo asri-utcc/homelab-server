@@ -14,6 +14,8 @@ import unittest
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -23,6 +25,8 @@ from gps_speed import (
     GPSSpeedTracker,
     compute_speed_from_db,
     create_http_server,
+    default_db_path,
+    fetch_live_speed,
     haversine_km,
     main,
     parse_timestamp,
@@ -211,6 +215,80 @@ class GPSSpeedTrackerTests(unittest.TestCase):
             self.assertTrue(m.has_previous)
             self.assertAlmostEqual(m.speed_kmh, 60.045, places=1)
             self.assertEqual(main(["--db", str(db_path), "--json"]), 0)
+
+    def test_sqlite_db_jitter_filtering_and_live_fallback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            db_path = Path(tmp_dir) / "personal-vault.db"
+            conn = sqlite3.connect(db_path)
+            conn.execute(
+                "CREATE TABLE phone_telemetry (id INTEGER PRIMARY KEY, ts INTEGER, lat REAL, lng REAL, accuracy_m REAL)"
+            )
+            # Sub-meter jitter over 100s should be filtered to 0 km/h.
+            conn.execute(
+                "INSERT INTO phone_telemetry (ts, lat, lng, accuracy_m) VALUES (?, ?, ?, ?)",
+                (1700000000000, 6.386140, 101.516110, 12.0),
+            )
+            conn.execute(
+                "INSERT INTO phone_telemetry (ts, lat, lng, accuracy_m) VALUES (?, ?, ?, ?)",
+                (1700000100000, 6.386141, 101.516111, 12.0),
+            )
+            conn.commit()
+            conn.close()
+
+            m = compute_speed_from_db(db_path)
+            self.assertEqual(m.speed_kmh, 0.0)
+
+            # Unreachable dashboard falls back seamlessly to local SQLite DB.
+            res = fetch_live_speed(dashboard_url="http://127.0.0.1:1", db_path=db_path)
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["source"], "sqlite_db")
+            self.assertEqual(res["speed_kmh"], 0.0)
+            self.assertEqual(res["motion_state"], "stationary")
+
+            # Live dashboard HTTP mock takes priority over DB fallback.
+            class MockDashHandler(BaseHTTPRequestHandler):
+                def log_message(self, format: str, *args: object) -> None:
+                    return
+
+                def do_POST(self) -> None:
+                    body = json.dumps({
+                        "ok": True,
+                        "live": True,
+                        "lat": 6.39,
+                        "lng": 101.52,
+                        "accuracyM": 8.0,
+                        "ageSec": 1.2,
+                        "speedKmh": 54.32,
+                        "speedMps": 15.089,
+                        "motionState": "driving",
+                        "bearingDeg": 12.5,
+                        "distanceM": 150.9,
+                        "elapsedSec": 10.0,
+                        "mapUrl": "https://maps.google.com/?q=6.39,101.52",
+                    }).encode("utf-8")
+                    self.send_response(HTTPStatus.OK)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+
+            srv = ThreadingHTTPServer(("127.0.0.1", 0), MockDashHandler)
+            port = srv.server_address[1]
+            t = threading.Thread(target=srv.serve_forever, daemon=True)
+            t.start()
+            try:
+                live_res = fetch_live_speed(dashboard_url=f"http://127.0.0.1:{port}", db_path=db_path)
+                self.assertEqual(live_res["source"], "live_phone_bridge")
+                self.assertTrue(live_res["live"])
+                self.assertEqual(live_res["speed_kmh"], 54.32)
+                self.assertEqual(live_res["motion_state"], "driving")
+                self.assertEqual(main(["--live", "--dashboard-url", f"http://127.0.0.1:{port}", "--json"]), 0)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+                t.join(timeout=2)
+
+            self.assertTrue(isinstance(default_db_path(), Path))
 
 
 if __name__ == "__main__":

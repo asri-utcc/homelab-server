@@ -724,6 +724,11 @@ function createPhoneBridgeManager({ pushManager, personalDb } = {}) {
                     speedMps: storedSpeed && storedSpeed.ok ? storedSpeed.speedMps : (gps.speed_mps ?? null),
                     motionState: storedSpeed && storedSpeed.motionState ? storedSpeed.motionState : null,
                     motionLabelTh: storedSpeed && storedSpeed.motionLabelTh ? storedSpeed.motionLabelTh : '',
+                    bearingDeg: storedSpeed ? storedSpeed.bearingDeg : null,
+                    directionTh: storedSpeed && storedSpeed.directionTh ? storedSpeed.directionTh : '',
+                    distanceM: storedSpeed ? storedSpeed.distanceM : 0,
+                    elapsedSec: storedSpeed ? storedSpeed.elapsedSec : 0,
+                    ageSec: storedSpeed ? storedSpeed.ageSec : null,
                     isRealtime: storedSpeed ? storedSpeed.isRealtime : false,
                     mapUrl: `https://maps.google.com/?q=${gps.lat},${gps.lng}`,
                 };

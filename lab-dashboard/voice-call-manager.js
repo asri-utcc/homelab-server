@@ -100,7 +100,8 @@ const SYSTEM_PROMPT = [
     '   - ตรวจบริการ PM2, โมเดล STT/TTS, Docker, เครื่องลูกข่าย Agent Hub, ห้องแชท AI ล่าสุด → เรียก check_services ทันที',
     '   - ตรวจสถานะเครื่อง CPU/RAM/Disk → เรียก get_lab_status',
     '   - ตรวจค่าไฟ PZEM → เรียก get_energy',
-    '   - ตรวจสุขภาพ/แบตมือถือ/พิกัด GPS/ความเร็วปัจจุบัน/นาฬิกา → เรียก get_health_summary หรือ search_phone_data(source="location")',
+    '   - ตรวจความเร็วเดินทางปัจจุบัน (km/h) / พิกัด GPS สด → เรียก search_phone_data(source="location") ทันที (จะปิงพิกัดสดจากมือถือแล้วคำนวณ Haversine km/h พร้อม fallback อัตโนมัติ)',
+    '   - ตรวจสุขภาพ/แบตมือถือ/พิกัดล่าสุด/นาฬิกา → เรียก get_health_summary',
     '   - ค้นความจำส่วนตัว (MEMORY.md) / โน้ต Google Keep → เรียก search_notes',
     '   - จดโน้ต / เพิ่มรายการซื้อของ / จัดการ Google Keep → เรียก manage_keep ทันที',
     '   - สั่งเปิด-ปิดไฟ / แอร์ / ปลั๊ก IoT หรือเช็กสถานะอุปกรณ์บ้าน → เรียก control_iot ทันที',
@@ -252,7 +253,7 @@ const TOOL_DECLS = [
     },
     {
         name: 'search_phone_data',
-        description: 'ค้นหาข้อมูลจากแหล่งอื่นในมือถือของนายท่านแบบสดๆ: ไฟล์เอกสาร/PDF (files/pdf/file_read), ข้อความ SMS (sms), รายชื่อผู้ติดต่อ (contacts), ประวัติการโทร (calls), ปฏิทิน (calendar) และพิกัด GPS สดตอนนี้ (location)',
+        description: 'ค้นหาข้อมูลจากแหล่งอื่นในมือถือของนายท่านแบบสดๆ: ไฟล์เอกสาร/PDF (files/pdf/file_read), ข้อความ SMS (sms), รายชื่อผู้ติดต่อ (contacts), ประวัติการโทร (calls), ปฏิทิน (calendar), และพิกัด GPS สด + ความเร็วปัจจุบัน km/h (location)',
         parameters: {
             type: 'OBJECT',
             properties: {

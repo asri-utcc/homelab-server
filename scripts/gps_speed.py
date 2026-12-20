@@ -19,15 +19,30 @@ import sqlite3
 import sys
 import threading
 import time
+import urllib.error
+import urllib.request
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Dict, Optional, TextIO, Tuple, Union
+from typing import Any, Dict, List, Optional, TextIO, Tuple, Union
 
 # Mean Earth radius in kilometers (IUGG standard).
 EARTH_RADIUS_KM: float = 6371.0088
+DEFAULT_DASHBOARD_URL: str = "http://172.17.0.1:8090"
+
+
+def default_db_path() -> Path:
+    """Resolve the Homelab Personal Vault SQLite path across user and profile homes."""
+    env_path = os.environ.get("HOMELAB_PERSONAL_DB", "").strip()
+    if env_path:
+        return Path(env_path).expanduser()
+    home_candidate = Path.home() / ".gemini" / "personal-vault.db"
+    if home_candidate.exists():
+        return home_candidate
+    fallback = Path("/home/dev/.gemini/personal-vault.db")
+    return fallback if fallback.exists() else home_candidate
 
 
 def validate_coordinates(latitude: float, longitude: float) -> Tuple[float, float]:
@@ -458,9 +473,19 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--db",
         nargs="?",
-        const=os.path.join(os.path.expanduser("~"), ".gemini", "personal-vault.db"),
+        const="__AUTO__",
         default=None,
         help="Read the latest GPS fixes from Homelab personal-vault.db and compute current speed.",
+    )
+    parser.add_argument(
+        "--live",
+        action="store_true",
+        help="Query live phone GPS + Haversine speed via lab-dashboard, with DB fallback.",
+    )
+    parser.add_argument(
+        "--dashboard-url",
+        default=os.environ.get("LAB_DASHBOARD_URL", DEFAULT_DASHBOARD_URL),
+        help=f"Base URL for lab-dashboard (default: {DEFAULT_DASHBOARD_URL}).",
     )
     parser.add_argument("--host", default="127.0.0.1", help="HTTP bind host (default: 127.0.0.1).")
     parser.add_argument("--port", type=int, default=8765, help="HTTP bind port (default: 8765).")
@@ -468,16 +493,53 @@ def build_arg_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def compute_speed_from_db(db_path: Union[str, Path], limit: int = 25) -> SpeedMeasurement:
-    """Read recent GPS coordinates from Homelab SQLite phone_telemetry and compute current speed."""
-    path = Path(db_path).expanduser().resolve()
+def _classify_motion(speed_kmh: float) -> str:
+    if speed_kmh < 1.0:
+        return "stationary"
+    if speed_kmh < 7.0:
+        return "walking"
+    if speed_kmh < 25.0:
+        return "cycling"
+    if speed_kmh < 120.0:
+        return "driving"
+    return "fast_transit"
+
+
+def _bearing_deg(lat1: float, lon1: float, lat2: float, lon2: float) -> Optional[float]:
+    if abs(lat1 - lat2) < 1e-12 and abs(lon1 - lon2) < 1e-12:
+        return None
+    phi1 = math.radians(lat1)
+    phi2 = math.radians(lat2)
+    d_lambda = math.radians(lon2 - lon1)
+    y = math.sin(d_lambda) * math.cos(phi2)
+    x = math.cos(phi1) * math.sin(phi2) - math.sin(phi1) * math.cos(phi2) * math.cos(d_lambda)
+    return round((math.degrees(math.atan2(y, x)) + 360.0) % 360.0, 1)
+
+
+def compute_speed_from_db(
+    db_path: Optional[Union[str, Path]] = None,
+    limit: int = 25,
+    max_accuracy_m: float = 150.0,
+    min_dt_sec: float = 0.5,
+    max_speed_kmh: float = 350.0,
+    filter_jitter: bool = True,
+) -> SpeedMeasurement:
+    """Read recent GPS fixes from Homelab SQLite phone_telemetry and compute speed.
+
+    Applies the same accuracy, GPS-jitter, and outlier rules as
+    `lab-dashboard/personal-db-manager.js` so CLI and dashboard results align.
+    """
+    raw_path = default_db_path() if db_path in (None, "__AUTO__") else Path(db_path)
+    path = raw_path.expanduser().resolve()
     if not path.exists():
         raise FileNotFoundError(f"SQLite DB not found: {path}")
     conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5.0)
     try:
+        cols = {row[1] for row in conn.execute("PRAGMA table_info(phone_telemetry)").fetchall()}
+        select_cols = "ts, lat, lng, accuracy_m" if "accuracy_m" in cols else "ts, lat, lng, NULL AS accuracy_m"
         rows = conn.execute(
-            """
-            SELECT ts, lat, lng
+            f"""
+            SELECT {select_cols}
             FROM phone_telemetry
             WHERE lat IS NOT NULL AND lng IS NOT NULL
             ORDER BY ts DESC
@@ -491,19 +553,171 @@ def compute_speed_from_db(db_path: Union[str, Path], limit: int = 25) -> SpeedMe
     if not rows:
         raise ValueError("No GPS coordinates found in phone_telemetry.")
 
-    db_tracker = GPSSpeedTracker()
-    last_measurement: Optional[SpeedMeasurement] = None
-    last_ts = None
-    for ts_ms, lat, lng in reversed(rows):
-        ts_sec = float(ts_ms) / 1000.0 if abs(float(ts_ms)) > 1e12 else float(ts_ms)
-        if last_ts is not None and ts_sec <= last_ts:
-            continue
-        last_ts = ts_sec
-        last_measurement = db_tracker.update(float(lat), float(lng), ts_sec)
+    chronological: List[Tuple[float, float, float, Optional[float]]] = []
+    for ts_raw, lat, lng, acc in reversed(rows):
+        ts_sec = float(ts_raw) / 1000.0 if abs(float(ts_raw)) > 1e12 else float(ts_raw)
+        acc_val = float(acc) if acc is not None else None
+        chronological.append((ts_sec, float(lat), float(lng), acc_val))
 
-    if last_measurement is None:
-        raise ValueError("Insufficient valid GPS points to compute speed.")
-    return last_measurement
+    if len(chronological) == 1:
+        ts_sec, lat, lng, _ = chronological[0]
+        pt = GPSPoint(latitude=lat, longitude=lng, timestamp=ts_sec)
+        return SpeedMeasurement(
+            speed_kmh=0.0,
+            speed_mps=0.0,
+            distance_km=0.0,
+            distance_meters=0.0,
+            elapsed_seconds=0.0,
+            current=pt,
+            previous=None,
+            has_previous=False,
+        )
+
+    accurate = [r for r in chronological if r[3] is None or r[3] <= max_accuracy_m]
+    pool = accurate if len(accurate) >= 2 else chronological
+    curr_ts, curr_lat, curr_lng, curr_acc = pool[-1]
+    curr_pt = GPSPoint(latitude=curr_lat, longitude=curr_lng, timestamp=curr_ts)
+
+    for prev_ts, prev_lat, prev_lng, prev_acc in reversed(pool[:-1]):
+        dt_sec = curr_ts - prev_ts
+        if dt_sec < min_dt_sec:
+            continue
+        dist_km = haversine_km(prev_lat, prev_lng, curr_lat, curr_lng)
+        dist_m = dist_km * 1000.0
+        raw_mps = dist_m / dt_sec
+        raw_kmh = raw_mps * 3.6
+        if raw_kmh > max_speed_kmh and dist_m < 50000.0:
+            continue
+
+        effective_mps = raw_mps
+        if filter_jitter:
+            accs = [a for a in (prev_acc, curr_acc) if a is not None and a > 0]
+            min_acc = min(accs) if accs else 20.0
+            jitter_threshold_m = max(4.0, min(35.0, min_acc * 0.35))
+            if dist_m < 1.5 or (dist_m < jitter_threshold_m and raw_kmh < 3.5):
+                effective_mps = 0.0
+
+        prev_pt = GPSPoint(latitude=prev_lat, longitude=prev_lng, timestamp=prev_ts)
+        return SpeedMeasurement(
+            speed_kmh=effective_mps * 3.6,
+            speed_mps=effective_mps,
+            distance_km=dist_km,
+            distance_meters=dist_m,
+            elapsed_seconds=dt_sec,
+            current=curr_pt,
+            previous=prev_pt,
+            has_previous=True,
+        )
+
+    raise ValueError("Insufficient valid GPS points to compute speed.")
+
+
+def _http_json(url: str, payload: Optional[Dict[str, Any]] = None, timeout: float = 18.0) -> Dict[str, Any]:
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    headers = {"Content-Type": "application/json"} if payload is not None else {}
+    req = urllib.request.Request(url, data=data, headers=headers, method="POST" if payload is not None else "GET")
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def fetch_live_speed(
+    dashboard_url: str = DEFAULT_DASHBOARD_URL,
+    db_path: Optional[Union[str, Path]] = None,
+    stale_sec: float = 300.0,
+) -> Dict[str, Any]:
+    """Fetch live phone GPS speed from lab-dashboard, falling back to /api/personal/speed and SQLite."""
+    base = dashboard_url.rstrip("/")
+
+    # 1. Try live phone bridge (location.now) via lab-dashboard.
+    try:
+        res = _http_json(
+            f"{base}/api/personal/phone/search",
+            payload={"source": "location", "caller": "gps-speed-cli"},
+            timeout=18.0,
+        )
+        if res.get("ok") and res.get("lat") is not None and res.get("lng") is not None:
+            speed_kmh = float(res.get("speedKmh") or 0.0)
+            speed_mps = float(res.get("speedMps") if res.get("speedMps") is not None else speed_kmh / 3.6)
+            return {
+                "ok": True,
+                "source": "live_phone_bridge" if res.get("live") else "stored_phone_bridge",
+                "live": bool(res.get("live")),
+                "speed_kmh": round(speed_kmh, 2),
+                "speed_mps": round(speed_mps, 3),
+                "distance_meters": round(float(res.get("distanceM") or 0.0), 2),
+                "elapsed_seconds": round(float(res.get("elapsedSec") or 0.0), 2),
+                "motion_state": res.get("motionState") or _classify_motion(speed_kmh),
+                "bearing_deg": res.get("bearingDeg"),
+                "latitude": float(res["lat"]),
+                "longitude": float(res["lng"]),
+                "accuracy_m": res.get("accuracyM"),
+                "age_seconds": res.get("ageSec"),
+                "is_realtime": bool(res.get("live") or res.get("isRealtime")),
+                "saved_place": res.get("savedPlace"),
+                "map_url": res.get("mapUrl"),
+                "note": res.get("note", ""),
+            }
+    except Exception:  # noqa: BLE001
+        pass
+
+    # 2. Try dashboard cached Haversine speed endpoint.
+    try:
+        res = _http_json(f"{base}/api/personal/speed", payload=None, timeout=5.0)
+        if res.get("ok") and res.get("toPoint"):
+            tp = res["toPoint"]
+            speed_kmh = float(res.get("speedKmh") or 0.0)
+            return {
+                "ok": True,
+                "source": "dashboard_api",
+                "live": False,
+                "speed_kmh": round(speed_kmh, 2),
+                "speed_mps": round(float(res.get("speedMps") or 0.0), 3),
+                "distance_meters": round(float(res.get("distanceM") or 0.0), 2),
+                "elapsed_seconds": round(float(res.get("elapsedSec") or 0.0), 2),
+                "motion_state": res.get("motionState") or _classify_motion(speed_kmh),
+                "bearing_deg": res.get("bearingDeg"),
+                "latitude": float(tp["lat"]),
+                "longitude": float(tp["lng"]),
+                "accuracy_m": tp.get("accuracyM"),
+                "age_seconds": res.get("ageSec"),
+                "is_realtime": bool(res.get("isRealtime")),
+                "map_url": f"https://maps.google.com/?q={tp['lat']},{tp['lng']}",
+                "note": "Computed from dashboard telemetry history.",
+            }
+    except Exception:  # noqa: BLE001
+        pass
+
+    # 3. Direct local SQLite DB fallback.
+    measurement = compute_speed_from_db(db_path)
+    age_sec = max(0.0, time.time() - measurement.current.timestamp)
+    bearing = (
+        _bearing_deg(
+            measurement.previous.latitude,
+            measurement.previous.longitude,
+            measurement.current.latitude,
+            measurement.current.longitude,
+        )
+        if measurement.previous is not None and measurement.speed_mps > 0
+        else None
+    )
+    return {
+        "ok": True,
+        "source": "sqlite_db",
+        "live": False,
+        "speed_kmh": round(measurement.speed_kmh, 2),
+        "speed_mps": round(measurement.speed_mps, 3),
+        "distance_meters": round(measurement.distance_meters, 2),
+        "elapsed_seconds": round(measurement.elapsed_seconds, 2),
+        "motion_state": _classify_motion(measurement.speed_kmh),
+        "bearing_deg": bearing,
+        "latitude": measurement.current.latitude,
+        "longitude": measurement.current.longitude,
+        "accuracy_m": None,
+        "age_seconds": round(age_sec, 1),
+        "is_realtime": age_sec <= stale_sec,
+        "map_url": f"https://maps.google.com/?q={measurement.current.latitude},{measurement.current.longitude}",
+        "note": "Computed directly from local personal-vault.db telemetry.",
+    }
 
 
 def main(argv: Optional[list[str]] = None) -> int:
@@ -515,6 +729,23 @@ def main(argv: Optional[list[str]] = None) -> int:
     if args.reset:
         tracker.reset()
         print("GPS tracker state cleared.")
+        return 0
+
+    if args.live:
+        try:
+            result = fetch_live_speed(dashboard_url=args.dashboard_url, db_path=args.db)
+        except Exception as exc:  # noqa: BLE001
+            print(f"Error: {exc}", file=sys.stderr)
+            return 2
+        if args.json:
+            print(json.dumps(result))
+        else:
+            age_txt = f"{result['age_seconds']:.1f} s ago" if result.get("age_seconds") is not None else "unknown age"
+            print(
+                f"Speed: {result['speed_kmh']:.2f} km/h ({result['speed_mps']:.2f} m/s) | "
+                f"State: {result['motion_state']} | Source: {result['source']} ({age_txt}) | "
+                f"Coords: ({result['latitude']:.6f}, {result['longitude']:.6f})"
+            )
         return 0
 
     if args.db is not None:

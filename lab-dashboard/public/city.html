@@ -1,0 +1,1151 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Homelab City · เมืองจำลองของนายท่าน</title>
+<link rel="icon" href="/favicon.ico">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.162.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.162.0/examples/jsm/"
+  }
+}
+</script>
+<style>
+  :root {
+    --glass: rgba(255,255,255,0.55);
+    --glass-b: rgba(255,255,255,0.75);
+    --ink: #1f2a44;
+    --ink-soft: #5a6785;
+    --accent: #6c7cff;
+    --ok: #22c55e; --warn: #f59e0b; --bad: #ef4444;
+  }
+  body.night {
+    --glass: rgba(16,24,48,0.55);
+    --glass-b: rgba(120,150,255,0.25);
+    --ink: #e8eeff;
+    --ink-soft: #9fb0d8;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; font-family: 'Sarabun', 'Noto Sans Thai', system-ui, sans-serif; color: var(--ink); background: #0b1530; }
+  #scene { position: fixed; inset: 0; }
+  .glass {
+    background: var(--glass);
+    border: 1px solid var(--glass-b);
+    backdrop-filter: blur(14px) saturate(1.4);
+    -webkit-backdrop-filter: blur(14px) saturate(1.4);
+    border-radius: 18px;
+    box-shadow: 0 10px 30px rgba(20,30,70,0.18);
+    transition: background 2s, color 2s;
+  }
+  /* ── top KPI bar ── */
+  #top { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; align-items: stretch; z-index: 5; }
+  #brand { padding: 10px 16px; display: flex; flex-direction: column; justify-content: center; min-width: 190px; }
+  #brand b { font-size: 17px; letter-spacing: .3px; }
+  #brand span { font-size: 12px; color: var(--ink-soft); }
+  .kpi { padding: 9px 14px; min-width: 104px; display: flex; flex-direction: column; gap: 2px; }
+  .kpi .l { font-size: 11px; color: var(--ink-soft); white-space: nowrap; }
+  .kpi .v { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .kpi .bar { height: 4px; border-radius: 4px; background: rgba(120,130,160,.25); overflow: hidden; }
+  .kpi .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width 1s, background 1s; }
+  /* ── left tools ── */
+  #tools { position: fixed; left: 14px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 6px; padding: 8px; z-index: 5; }
+  #tools button { width: 44px; height: 44px; border: 0; border-radius: 12px; background: transparent; color: var(--ink); font-size: 20px; cursor: pointer; position: relative; }
+  #tools button:hover, #tools button.on { background: rgba(108,124,255,.22); }
+  #tools button[data-tip]:hover::after { content: attr(data-tip); position: absolute; left: 52px; top: 50%; transform: translateY(-50%); white-space: nowrap; background: rgba(20,28,50,.9); color: #fff; font-size: 12px; padding: 5px 9px; border-radius: 8px; }
+  #tools hr { border: 0; border-top: 1px solid var(--glass-b); margin: 2px 4px; }
+  /* ── right detail card ── */
+  #card { position: fixed; right: 14px; top: 92px; width: 330px; max-height: calc(100vh - 220px); overflow: auto; padding: 16px 18px; z-index: 5; transform: translateX(380px); opacity: 0; transition: transform .45s cubic-bezier(.2,.8,.2,1), opacity .45s, background 2s; }
+  #card.show { transform: none; opacity: 1; }
+  #card h3 { margin: 0 0 2px; font-size: 18px; }
+  #card .sub { font-size: 12px; color: var(--ink-soft); margin-bottom: 10px; }
+  #card .row { display: flex; justify-content: space-between; font-size: 13px; padding: 5px 0; border-bottom: 1px dashed rgba(120,130,160,.3); gap: 10px; }
+  #card .row span:last-child { font-weight: 600; text-align: right; }
+  #card .x { position: absolute; right: 12px; top: 10px; background: none; border: 0; font-size: 18px; color: var(--ink-soft); cursor: pointer; }
+  #card a.btn { display: inline-block; margin-top: 12px; padding: 8px 14px; border-radius: 10px; background: var(--accent); color: #fff; text-decoration: none; font-size: 13px; }
+  #card .list { font-size: 12px; margin-top: 8px; }
+  #card .list div { padding: 3px 0; display: flex; gap: 6px; align-items: center; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
+  /* ── bottom timeline ── */
+  #timeline { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); width: min(1100px, calc(100vw - 140px)); padding: 10px 16px 12px; z-index: 5; }
+  #timeline .head { display: flex; justify-content: space-between; font-size: 12px; color: var(--ink-soft); margin-bottom: 6px; gap: 10px; }
+  #timeline .head b { color: var(--ink); }
+  #track { position: relative; height: 34px; border-radius: 10px; overflow: hidden; }
+  #track .sky { position: absolute; inset: 0; }
+  #track .mk { position: absolute; top: 4px; transform: translateX(-50%); font-size: 15px; cursor: default; }
+  #track .mk:hover::after { content: attr(data-t); position: fixed; transform: translate(-40%, -34px); background: rgba(20,28,50,.92); color: #fff; font-size: 11px; padding: 4px 8px; border-radius: 6px; white-space: nowrap; }
+  #track .now { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; box-shadow: 0 0 8px #fff; }
+  #track .hr { position: absolute; bottom: 1px; font-size: 9px; color: rgba(255,255,255,.85); transform: translateX(-50%); text-shadow: 0 1px 2px rgba(0,0,0,.5); }
+  #feed { display: flex; gap: 8px; margin-top: 8px; overflow: hidden; font-size: 12px; white-space: nowrap; }
+  #feed span { padding: 3px 9px; border-radius: 20px; background: rgba(108,124,255,.15); }
+  /* ── labels over buildings ── */
+  #labels { position: fixed; inset: 0; pointer-events: none; z-index: 3; }
+  .lbl { position: absolute; transform: translate(-50%, -100%); padding: 3px 9px; border-radius: 12px; font-size: 11.5px; font-weight: 600; white-space: nowrap; background: var(--glass); border: 1px solid var(--glass-b); backdrop-filter: blur(6px); display: flex; gap: 5px; align-items: center; transition: opacity .3s; pointer-events: auto; cursor: pointer; }
+  .lbl.hero { font-size: 13.5px; padding: 5px 12px; background: linear-gradient(135deg, rgba(255,215,120,.85), rgba(255,170,90,.85)); color: #3b2200; border-color: #ffe7a8; }
+  .lbl.alert { animation: blink 0.8s infinite; background: rgba(239,68,68,.85); color: #fff; }
+  @keyframes blink { 50% { opacity: .55; } }
+  body.nolabels #labels { display: none; }
+  #bubble { position: fixed; z-index: 4; pointer-events: none; transform: translate(-50%, -100%); font-size: 12px; padding: 4px 9px; border-radius: 12px 12px 12px 2px; background: #fff; color: #222; box-shadow: 0 4px 12px rgba(0,0,0,.2); white-space: nowrap; opacity: 0; transition: opacity .4s; }
+  #flash { position: fixed; inset: 0; background: #dfe8ff; opacity: 0; pointer-events: none; z-index: 2; }
+  #timeslider { position: fixed; left: 72px; bottom: 120px; padding: 10px 14px; z-index: 5; display: none; font-size: 12px; width: 260px; }
+  #timeslider input { width: 100%; }
+  #loading { position: fixed; inset: 0; display: grid; place-items: center; color: #fff; font-size: 16px; z-index: 10; background: #0b1530; transition: opacity 1s; }
+  @media (max-width: 900px) { .kpi:nth-child(n+6) { display: none; } #card { width: 280px; } }
+</style>
+</head>
+<body>
+<div id="loading">🏙️ กำลังสร้างเมืองของนายท่าน…</div>
+<canvas id="scene"></canvas>
+<div id="flash"></div>
+<div id="labels"></div>
+<div id="bubble"></div>
+
+<div id="top">
+  <div id="brand" class="glass"><b>🏙️ Homelab City</b><span id="clock">—</span></div>
+  <div class="kpi glass"><span class="l">🧠 CPU</span><span class="v" id="k-cpu">—</span><span class="bar"><i id="b-cpu"></i></span></div>
+  <div class="kpi glass"><span class="l">💾 RAM · สภาพอากาศ</span><span class="v" id="k-ram">—</span><span class="bar"><i id="b-ram"></i></span></div>
+  <div class="kpi glass"><span class="l">⚡ ใช้ไฟตอนนี้</span><span class="v" id="k-w">—</span><span class="l" id="k-w2">—</span></div>
+  <div class="kpi glass"><span class="l">💰 ค่าไฟวันนี้</span><span class="v" id="k-thb">—</span><span class="l" id="k-thb2">—</span></div>
+  <div class="kpi glass"><span class="l">🏢 บริการ</span><span class="v" id="k-svc">—</span><span class="l" id="k-svc2">—</span></div>
+  <div class="kpi glass"><span class="l">🏭 ลูกข่าย</span><span class="v" id="k-ag">—</span><span class="l" id="k-ag2">—</span></div>
+</div>
+
+<div id="tools" class="glass">
+  <button id="t-tour" data-tip="ทัวร์อัตโนมัติ (บินรอบเมือง)">🎥</button>
+  <button id="t-home" data-tip="กลับมุมมองหลัก">🏠</button>
+  <button id="t-rot" data-tip="หมุนเมืองช้าๆ">🔄</button>
+  <hr>
+  <button id="t-time" data-tip="ทดลองเลื่อนเวลา (ดูแสงเช้า-ค่ำ)">🌗</button>
+  <button id="t-lbl" class="on" data-tip="แสดง/ซ่อนป้ายชื่อ">🏷️</button>
+  <button id="t-drill" data-tip="ซ้อมเหตุไฟไหม้ (จำลอง ไม่กระทบระบบจริง)">🚒</button>
+  <hr>
+  <button id="t-back" data-tip="กลับหน้า Overview" onclick="location.href='/'">↩️</button>
+</div>
+
+<div id="timeslider" class="glass">
+  <div style="display:flex;justify-content:space-between"><span>เวลาจำลอง: <b id="ts-v">—</b></span><a href="#" id="ts-live" style="color:var(--accent)">กลับเวลาจริง</a></div>
+  <input type="range" id="ts" min="0" max="1439" step="1">
+</div>
+
+<div id="card" class="glass"><button class="x" id="card-x">✕</button><div id="card-body"></div></div>
+
+<div id="timeline" class="glass">
+  <div class="head"><span>🕰️ <b>ไทม์ไลน์วันนี้</b> · ท้องฟ้าจริงตามดวงอาทิตย์ (นราธิวาส)</span><span id="sunline">—</span></div>
+  <div id="track"><div class="sky" id="trackSky"></div></div>
+  <div id="feed"></div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// ════════════════════════════════════════════════════════════════
+//  Homelab City — ฉากไอโซเมตริกที่ผูกกับข้อมูลจริงของ homelab
+//  render ฝั่งเบราว์เซอร์ทั้งหมด (ไม่กิน RAM เซิร์ฟเวอร์)
+// ════════════════════════════════════════════════════════════════
+const LAT = 6.43, LON = 101.82;           // นราธิวาส — ใช้คำนวณมุมดวงอาทิตย์จริง
+const $ = (id) => document.getElementById(id);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const lerp = (a, b, t) => a + (b - a) * t;
+const rand = (a, b) => a + Math.random() * (b - a);
+
+// ── renderer / scene / camera ────────────────────────────────────
+const canvas = $('scene');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0x9fd8ff, 120, 260);
+
+const VIEW = 62;
+const aspect = () => innerWidth / innerHeight;
+const camera = new THREE.OrthographicCamera(-VIEW * aspect() / 2, VIEW * aspect() / 2, VIEW / 2, -VIEW / 2, -500, 1000);
+const HOME_POS = new THREE.Vector3(70, 62, 70);
+camera.position.copy(HOME_POS);
+camera.zoom = 0.8;
+camera.updateProjectionMatrix();
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.maxPolarAngle = Math.PI * 0.44;
+controls.minZoom = 0.6; controls.maxZoom = 4;
+controls.target.set(0, 0, 0);
+controls.update();
+
+addEventListener('resize', () => {
+  renderer.setSize(innerWidth, innerHeight);
+  camera.left = -VIEW * aspect() / 2; camera.right = VIEW * aspect() / 2;
+  camera.updateProjectionMatrix();
+});
+
+// ── lighting (ปรับต่อเนื่องตามมุมดวงอาทิตย์จริง) ────────────────
+const hemi = new THREE.HemisphereLight(0xcfe8ff, 0x8a9a6a, 0.9);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 1, far: 300 });
+sun.shadow.bias = -0.0005;
+scene.add(sun, sun.target);
+const moon = new THREE.DirectionalLight(0x8fa8ff, 0.0);
+moon.position.set(-60, 80, -30);
+scene.add(moon);
+
+// ── materials helper ─────────────────────────────────────────────
+const M = {};
+const mat = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85, metalness: 0.0, flatShading: true, ...o });
+const box = (w, h, d, m, x = 0, y = 0, z = 0, parent = scene) => {
+  const g = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+  g.position.set(x, y + h / 2, z); g.castShadow = true; g.receiveShadow = true; parent.add(g); return g;
+};
+const cyl = (rt, rb, h, m, x = 0, y = 0, z = 0, parent = scene, seg = 12) => {
+  const g = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), m);
+  g.position.set(x, y + h / 2, z); g.castShadow = true; g.receiveShadow = true; parent.add(g); return g;
+};
+
+// หน้าต่างอาคาร: ผนัง (map) + หน้าต่างเรืองแสง (emissiveMap) — กลางคืนหน้าต่างค่อยๆ สว่าง
+const windowMats = [];
+function windowMaterial(wall, cols = 4, rows = 6, litRatio = 0.7) {
+  const W = 128, H = 192;
+  const c1 = document.createElement('canvas'); c1.width = W; c1.height = H;
+  const c2 = document.createElement('canvas'); c2.width = W; c2.height = H;
+  const a = c1.getContext('2d'), b = c2.getContext('2d');
+  a.fillStyle = wall; a.fillRect(0, 0, W, H);
+  b.fillStyle = '#000'; b.fillRect(0, 0, W, H);
+  const cw = W / cols, ch = H / rows;
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    const x = c * cw + cw * 0.22, y = r * ch + ch * 0.22, w = cw * 0.56, h = ch * 0.5;
+    a.fillStyle = 'rgba(40,60,100,0.55)'; a.fillRect(x, y, w, h);
+    a.fillStyle = 'rgba(255,255,255,0.35)'; a.fillRect(x, y, w, h * 0.18);
+    if (Math.random() < litRatio) { b.fillStyle = Math.random() < 0.8 ? '#ffd27a' : '#bfe3ff'; b.fillRect(x, y, w, h); }
+  }
+  const t1 = new THREE.CanvasTexture(c1), t2 = new THREE.CanvasTexture(c2);
+  t1.colorSpace = THREE.SRGBColorSpace; t2.colorSpace = THREE.SRGBColorSpace;
+  const m = new THREE.MeshStandardMaterial({ map: t1, emissiveMap: t2, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.8, flatShading: true });
+  m.userData.activity = 1;
+  windowMats.push(m);
+  return m;
+}
+function towerBlock(w, h, d, wall, roof, x, y, z, parent, cols, rows) {
+  const wm = windowMaterial(wall, cols, rows);
+  const rm = mat(roof);
+  const g = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), [wm, wm, rm, rm, wm, wm]);
+  g.position.set(x, y + h / 2, z); g.castShadow = g.receiveShadow = true; parent.add(g);
+  return { mesh: g, wm };
+}
+
+// ── ground / island / water ──────────────────────────────────────
+const water = new THREE.Mesh(new THREE.CircleGeometry(400, 48), new THREE.MeshStandardMaterial({ color: 0x6ec6e8, roughness: 0.25, metalness: 0.1 }));
+water.rotation.x = -Math.PI / 2; water.position.y = -1.2; water.receiveShadow = true; scene.add(water);
+M.grass = mat(0x9ed77a); M.grass2 = mat(0x8ccb6a); M.cliff = mat(0xd9c39a); M.road = mat(0x5b6273); M.line = mat(0xf4f1e6); M.walk = mat(0xe9e2d0);
+const island = new THREE.Mesh(new THREE.CylinderGeometry(58, 60, 2.4, 9), [M.cliff, M.grass, M.cliff]);
+island.position.y = -1.2; island.receiveShadow = true; scene.add(island);
+// ถนน: วงแหวน + 4 แฉก
+const ROAD_R = 17;
+const ring = new THREE.Mesh(new THREE.RingGeometry(ROAD_R - 2, ROAD_R + 2, 64), M.road);
+ring.rotation.x = -Math.PI / 2; ring.position.y = 0.02; ring.receiveShadow = true; scene.add(ring);
+const ringLine = new THREE.Mesh(new THREE.RingGeometry(ROAD_R - 0.08, ROAD_R + 0.08, 64), M.line);
+ringLine.rotation.x = -Math.PI / 2; ringLine.position.y = 0.04; scene.add(ringLine);
+const SPOKES = [0, Math.PI / 2, Math.PI, Math.PI * 1.5].map(a => a + Math.PI / 4);
+for (const a of SPOKES) {
+  const r = new THREE.Mesh(new THREE.BoxGeometry(4, 0.06, 30), M.road);
+  r.rotation.y = a; r.position.set(Math.sin(a) * 33, 0.0, Math.cos(a) * 33); r.receiveShadow = true; scene.add(r);
+  const dash = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.08, 28), M.line);
+  dash.rotation.y = a; dash.position.set(Math.sin(a) * 33, 0.01, Math.cos(a) * 33); scene.add(dash);
+}
+// ลานกลางเมือง
+const plaza = cyl(11, 11, 0.12, M.walk, 0, 0, 0, scene, 40); plaza.castShadow = false;
+const fountainBase = cyl(2.6, 2.8, 0.6, mat(0xd8d0c0), 9, 0, -6);
+const fountainWater = cyl(2.2, 2.2, 0.62, new THREE.MeshStandardMaterial({ color: 0x7fd4ff, roughness: 0.1, emissive: 0x1a4a70, emissiveIntensity: 0.2 }), 9, 0.02, -6);
+
+// ── trees / bushes ───────────────────────────────────────────────
+M.leaf = [mat(0x6cbf5b), mat(0x58ad52), mat(0x7fcf6a), mat(0xf6a6c1)];
+M.trunk = mat(0x9b6b43);
+const trees = [];
+function tree(x, z, s = 1) {
+  const g = new THREE.Group(); g.position.set(x, 0, z); g.scale.setScalar(s);
+  cyl(0.18, 0.25, 1.2, M.trunk, 0, 0, 0, g, 6);
+  const leaf = new THREE.Mesh(new THREE.IcosahedronGeometry(1.05, 0), M.leaf[Math.floor(Math.random() * M.leaf.length)]);
+  leaf.position.y = 1.9; leaf.castShadow = true; g.add(leaf);
+  scene.add(g); trees.push(g); return g;
+}
+const occupied = [];   // พื้นที่อาคาร (กันต้นไม้ทับ)
+function freeSpot(x, z, r) {
+  const d = Math.hypot(x, z);
+  if (d > 54 || Math.abs(d - ROAD_R) < 3.2 || d < 12) return false;
+  for (const a of SPOKES) { // ห่างจากถนนแฉก
+    const px = Math.sin(a), pz = Math.cos(a), along = x * px + z * pz;
+    if (along > 18 && Math.abs(x * pz - z * px) < 3.2) return false;
+  }
+  return !occupied.some(o => Math.hypot(o.x - x, o.z - z) < o.r + r);
+}
+
+// ── vehicles / paths ─────────────────────────────────────────────
+function makeCar(color, truck = false) {
+  const g = new THREE.Group();
+  const body = mat(color);
+  if (truck) {
+    box(1.2, 1.1, 1.4, body, 0, 0.3, 1.0, g);
+    box(1.4, 1.5, 2.6, mat(0xf5f5f0), 0, 0.3, -0.9, g);
+  } else {
+    box(1.2, 0.7, 2.2, body, 0, 0.25, 0, g);
+    box(1.0, 0.55, 1.1, mat(0xe8f4ff, { roughness: 0.2 }), 0, 0.95, -0.1, g);
+  }
+  for (const [x, z] of [[-0.6, 0.7], [0.6, 0.7], [-0.6, -0.8], [0.6, -0.8]]) {
+    const w = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.2, 10), mat(0x222222)); w.rotation.z = Math.PI / 2; w.position.set(x, 0.28, z); g.add(w);
+  }
+  const hl = new THREE.PointLight(0xfff2c0, 0, 7); hl.position.set(0, 0.6, truck ? 1.8 : 1.3); g.add(hl);
+  g.userData.headlight = hl;
+  scene.add(g); return g;
+}
+const vehicles = [];
+function ringPoint(a, lane) { const r = ROAD_R + lane; return new THREE.Vector3(Math.sin(a) * r, 0.05, Math.cos(a) * r); }
+function addRingCar(color, speed, lane) {
+  const car = makeCar(color);
+  vehicles.push({ obj: car, kind: 'ring', a: Math.random() * Math.PI * 2, speed, lane });
+}
+// รถงาน (job.run): วิ่งจากหอคอยวาฮิด → ถนนแฉก → โรงงานลูกข่าย แล้ววิ่งกลับ
+function spawnJobTruck(node, label, color = 0xff8a3d) {
+  const truck = makeCar(color, true);
+  const a = node.angle;
+  const pts = [new THREE.Vector3(0, 0.05, 0), ringPoint(a, 0), new THREE.Vector3(Math.sin(a) * (node.dist - 4), 0.05, Math.cos(a) * (node.dist - 4))];
+  vehicles.push({ obj: truck, kind: 'job', pts, t: 0, dir: 1, speed: 0.11, node, label, ttl: 3 });
+}
+function pathPos(pts, t) {
+  const segs = pts.length - 1, f = clamp(t, 0, 0.9999) * segs, i = Math.floor(f);
+  return pts[i].clone().lerp(pts[i + 1], f - i);
+}
+
+// ── particles (ควัน / ไฟ / ฝน / เหรียญ) ─────────────────────────
+const puffGeo = new THREE.IcosahedronGeometry(0.5, 0);
+const puffs = [];
+function puff(x, y, z, color, life = 3, rise = 1.2, size = 1) {
+  const m = new THREE.Mesh(puffGeo, new THREE.MeshStandardMaterial({ color, transparent: true, opacity: 0.8, flatShading: true, emissive: color, emissiveIntensity: 0 }));
+  m.position.set(x, y, z); m.scale.setScalar(size * 0.6); scene.add(m);
+  puffs.push({ m, life, age: 0, rise, size, drift: rand(-0.3, 0.3) });
+  return m;
+}
+function updatePuffs(dt) {
+  for (let i = puffs.length - 1; i >= 0; i--) {
+    const p = puffs[i]; p.age += dt;
+    const k = p.age / p.life;
+    p.m.position.y += p.rise * dt; p.m.position.x += p.drift * dt;
+    p.m.scale.setScalar(p.size * (0.6 + k * 1.4));
+    p.m.material.opacity = 0.8 * (1 - k);
+    if (k >= 1) { scene.remove(p.m); p.m.material.dispose(); puffs.splice(i, 1); }
+  }
+}
+
+// ════════════════════════════════════════════════════════════════
+//  อาคารในเมือง
+// ════════════════════════════════════════════════════════════════
+const buildings = {};     // id → { group, label, info(), status, anchor, ... }
+const pickables = [];
+function register(id, group, opts) {
+  const b = { id, group, status: 'ok', fire: 0, anchorY: opts.anchorY || 8, ...opts };
+  group.traverse(o => { if (o.isMesh) { o.userData.bid = id; pickables.push(o); } });
+  const el = document.createElement('div');
+  el.className = 'lbl' + (opts.hero ? ' hero' : '');
+  el.innerHTML = `<span class="dot" style="background:var(--ok)"></span>${opts.icon || ''} ${opts.title}`;
+  el.onclick = () => selectBuilding(id);
+  $('labels').appendChild(el);
+  b.label = el;
+  occupied.push({ x: group.position.x, z: group.position.z, r: opts.radius || 6 });
+  buildings[id] = b;
+  return b;
+}
+const polar = (angle, dist) => [Math.sin(angle) * dist, Math.cos(angle) * dist];
+
+// ★ อาคารเด่น: หอคอยวาฮิด (Wahid Tower) — ศูนย์บัญชาการ AI + lab-dashboard ใจกลางเมือง
+const hero = new THREE.Group(); scene.add(hero);
+{
+  cyl(5.2, 5.6, 1.0, mat(0xf3ead8), 0, 0, 0, hero, 8);
+  towerBlock(7, 7, 7, '#f7f2ea', 0xe9dcc4, 0, 1, 0, hero, 5, 5);
+  towerBlock(5.4, 6, 5.4, '#eef3fb', 0xd4dff0, 0, 8, 0, hero, 4, 5);
+  towerBlock(3.8, 5, 3.8, '#f7f2ea', 0xe9dcc4, 0, 14, 0, hero, 3, 4);
+  const crown = new THREE.Mesh(new THREE.ConeGeometry(2.8, 3.2, 4), mat(0x2e3a66)); crown.rotation.y = Math.PI / 4; crown.position.y = 20.6; crown.castShadow = true; hero.add(crown);
+  const gold = mat(0xffc94a, { metalness: 0.6, roughness: 0.3, emissive: 0xffa800, emissiveIntensity: 0.15 });
+  for (const y of [8, 14, 19]) { const band = box(y === 8 ? 7.3 : y === 14 ? 5.7 : 4.1, 0.25, y === 8 ? 7.3 : y === 14 ? 5.7 : 4.1, gold, 0, y - 0.1, 0, hero); band.castShadow = false; }
+  // ลูกแก้ว AI (เต้นเมื่อ AI กำลังคิด)
+  const orb = new THREE.Mesh(new THREE.IcosahedronGeometry(1.1, 1), new THREE.MeshStandardMaterial({ color: 0x9fb2ff, emissive: 0x6c7cff, emissiveIntensity: 1.2, roughness: 0.2, flatShading: true }));
+  orb.position.y = 23.6; hero.add(orb);
+  const orbLight = new THREE.PointLight(0x8f9cff, 2, 26); orbLight.position.y = 23.6; hero.add(orbLight);
+  // วงแหวนข้อมูลหมุนรอบลูกแก้ว
+  const halo = new THREE.Mesh(new THREE.TorusGeometry(2.1, 0.08, 6, 40), new THREE.MeshStandardMaterial({ color: 0xffe08a, emissive: 0xffc94a, emissiveIntensity: 1 }));
+  halo.position.y = 23.6; hero.add(halo);
+  // ป้าย W
+  const sign = document.createElement('canvas'); sign.width = 128; sign.height = 128;
+  const sc = sign.getContext('2d'); sc.fillStyle = '#2e3a66'; sc.beginPath(); sc.arc(64, 64, 60, 0, 7); sc.fill(); sc.fillStyle = '#ffc94a'; sc.font = 'bold 80px serif'; sc.textAlign = 'center'; sc.textBaseline = 'middle'; sc.fillText('W', 64, 70);
+  const st = new THREE.CanvasTexture(sign); st.colorSpace = THREE.SRGBColorSpace;
+  for (const r of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+    const p = new THREE.Mesh(new THREE.CircleGeometry(1.2, 24), new THREE.MeshStandardMaterial({ map: st, emissive: 0xffc94a, emissiveMap: st, emissiveIntensity: 0.3 }));
+    p.position.set(Math.sin(r) * 2.72, 12, Math.cos(r) * 2.72); p.rotation.y = r; hero.add(p);
+  }
+  hero.userData = { orb, orbLight, halo };
+}
+register('hero', hero, { title: 'หอคอยวาฮิด · ศูนย์บัญชาการ AI', icon: '🎩', hero: true, anchorY: 27, radius: 8, link: '/gemini', pm2: 'lab-dashboard' });
+
+// สตูดิโอภาพยนตร์ (Video Studio / Motion / Flow) — อาคารเด่นอันดับสอง เพราะนายท่านผลิตคลิปทุกวัน
+const studio = new THREE.Group();
+{
+  const [x, z] = polar(SPOKES[0] - 0.55, 30); studio.position.set(x, 0, z); studio.rotation.y = SPOKES[0] - 0.55 + Math.PI; scene.add(studio);
+  box(10, 5, 7, mat(0xf2b8c6), 0, 0, 0, studio);
+  const arch = new THREE.Mesh(new THREE.CylinderGeometry(3.5, 3.5, 10, 16, 1, false, 0, Math.PI), mat(0xe58fa6)); arch.rotation.z = Math.PI / 2; arch.position.y = 5; arch.castShadow = true; studio.add(arch);
+  // ป้ายไฟ marquee
+  const mq = document.createElement('canvas'); mq.width = 512; mq.height = 64;
+  const mt = new THREE.CanvasTexture(mq); mt.colorSpace = THREE.SRGBColorSpace;
+  const board = new THREE.Mesh(new THREE.PlaneGeometry(9, 1.2), new THREE.MeshStandardMaterial({ map: mt, emissive: 0xffffff, emissiveMap: mt, emissiveIntensity: 0.6 }));
+  board.position.set(0, 3.6, 3.52); studio.add(board);
+  box(9.4, 1.5, 0.3, mat(0x3a2440), 0, 2.85, 3.35, studio);
+  // ไฟส่องฟ้า (spotlight beams) — สว่างกลางคืน / ตอนเรนเดอร์
+  const beams = [];
+  for (const sx of [-3.5, 3.5]) {
+    const beam = new THREE.Mesh(new THREE.ConeGeometry(1.4, 22, 16, 1, true), new THREE.MeshBasicMaterial({ color: 0xfff1b0, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+    beam.position.set(sx, 15, 0); studio.add(beam); beams.push(beam);
+  }
+  box(1.4, 0.8, 0.8, mat(0x444444), -4, 0, 4.2, studio); // กล้อง
+  studio.userData = { mq, mt, beams, scroll: 0, text: 'HOMELAB STUDIOS' };
+}
+register('studio', studio, { title: 'สตูดิโอคลิป', icon: '🎬', anchorY: 11, radius: 8, link: '/video-studio' });
+
+// ธนาคารเทรด (OnePercentBotTrade)
+const bank = new THREE.Group();
+{
+  const [x, z] = polar(SPOKES[1] - 0.5, 29); bank.position.set(x, 0, z); scene.add(bank);
+  box(9, 0.8, 7, mat(0xeae4d6), 0, 0, 0, bank);
+  box(8, 4.5, 6, mat(0xfaf6ee), 0, 0.8, 0, bank);
+  for (let i = -3; i <= 3; i += 1.5) cyl(0.35, 0.35, 4.5, mat(0xffffff), i, 0.8, 3.3, bank, 10);
+  const pedi = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 5.6, 2, 3), mat(0xe9dcc4)); pedi.rotation.y = Math.PI / 6; pedi.scale.set(1, 1, 0.55); pedi.position.y = 6.3; pedi.rotation.x = 0; bank.add(pedi);
+  // แท่งเทียนลอย
+  const candles = [];
+  for (let i = 0; i < 7; i++) {
+    const c = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1, 0.5), new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x22c55e, emissiveIntensity: 0.5 }));
+    c.position.set(-3 + i, 10, 0); bank.add(c); candles.push({ m: c, v: 1 });
+  }
+  const coinM = mat(0xffcf3d, { metalness: 0.7, roughness: 0.3, emissive: 0xffa800, emissiveIntensity: 0.25 });
+  bank.userData = { candles, coinM, coins: [] };
+}
+register('bank', bank, { title: 'ธนาคาร OnePercentBot', icon: '💹', anchorY: 12.5, radius: 7, pm2: 'onepercentbot' });
+
+// โรงไฟฟ้า PZEM
+const power = new THREE.Group();
+{
+  const [x, z] = polar(SPOKES[2] + 0.5, 30); power.position.set(x, 0, z); scene.add(power);
+  box(7, 3.5, 5, mat(0xd7e3ea), -1.5, 0, 0, power);
+  const ct = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 2.4, 6, 16, 1, true), mat(0xe9eef2, { side: THREE.DoubleSide })); ct.position.set(4, 3, -1); ct.castShadow = true; power.add(ct);
+  cyl(0.4, 0.5, 7, mat(0xc9533b), -3.5, 3.5, -1.5, power, 8);
+  // มาตรวัด
+  const dial = new THREE.Mesh(new THREE.CircleGeometry(1.2, 32), new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.1 }));
+  dial.position.set(-1.5, 2.2, 2.52); power.add(dial);
+  const needle = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.0, 0.05), mat(0xef4444)); needle.geometry.translate(0, 0.45, 0); needle.position.set(-1.5, 2.2, 2.56); power.add(needle);
+  // เสาไฟฟ้า + สายไฟเรืองแสงตามวัตต์
+  const pylons = [];
+  const wireM = new THREE.MeshStandardMaterial({ color: 0x334155, emissive: 0x38bdf8, emissiveIntensity: 0 });
+  power.userData = { needle, dial, wireM, pylons };
+}
+register('power', power, { title: 'โรงไฟฟ้า PZEM', icon: '⚡', anchorY: 10, radius: 7, link: '/energy' });
+// สายไฟจากโรงไฟฟ้าเข้าเมือง
+{
+  const P = power.position, pts = [];
+  for (let i = 0; i <= 4; i++) {
+    const t = i / 4; const x = lerp(P.x * 0.82, 0, t * 0.62), z = lerp(P.z * 0.82, 0, t * 0.62);
+    const pyl = new THREE.Group(); pyl.position.set(x, 0, z); scene.add(pyl);
+    cyl(0.12, 0.2, 5, mat(0x64748b), 0, 0, 0, pyl, 5); box(2, 0.15, 0.15, mat(0x64748b), 0, 4.6, 0, pyl);
+    pts.push(new THREE.Vector3(x, 4.7, z));
+  }
+  for (let i = 0; i < pts.length - 1; i++) {
+    const curve = new THREE.QuadraticBezierCurve3(pts[i], pts[i].clone().lerp(pts[i + 1], 0.5).add(new THREE.Vector3(0, -0.8, 0)), pts[i + 1]);
+    const w = new THREE.Mesh(new THREE.TubeGeometry(curve, 12, 0.06, 4), power.userData.wireM); scene.add(w);
+  }
+  power.userData.wirePts = pts;
+}
+
+// ท่าเรือคอนเทนเนอร์ (Docker)
+const harbor = new THREE.Group();
+{
+  const [x, z] = polar(SPOKES[3] - 0.45, 40); harbor.position.set(x, 0, z); harbor.rotation.y = Math.atan2(x, z); scene.add(harbor);
+  box(14, 0.3, 10, mat(0xb8b2a6), 0, 0, 0, harbor);
+  // เครน
+  const craneM = mat(0xf59e0b);
+  box(0.5, 8, 0.5, craneM, -6, 0, -4, harbor); box(0.5, 8, 0.5, craneM, -6, 0, 4, harbor);
+  const beam = box(0.5, 0.5, 9, craneM, -6, 8, 0, harbor);
+  const hook = box(1.6, 0.3, 0.7, mat(0x333333), -6, 6, 0, harbor);
+  harbor.userData = { stacks: new THREE.Group(), hook, t: 0 };
+  harbor.add(harbor.userData.stacks);
+}
+register('docker', harbor, { title: 'ท่าเรือ Docker', icon: '🐳', anchorY: 9, radius: 9 });
+const CONTAINER_COLORS = [0xef4444, 0x3b82f6, 0x22c55e, 0xf59e0b, 0x8b5cf6, 0x14b8a6, 0xec4899];
+function rebuildContainers(items) {
+  const st = harbor.userData.stacks; while (st.children.length) st.remove(st.children[0]);
+  items.forEach((it, i) => {
+    const col = i % 4, row = Math.floor(i / 4) % 3, lvl = Math.floor(i / 12);
+    const running = it.state === 'running';
+    const m = mat(running ? CONTAINER_COLORS[i % CONTAINER_COLORS.length] : 0x9ca3af);
+    const c = box(2.6, 1.3, 1.2, m, -2 + col * 2.9, 0.3 + lvl * 1.35, -3 + row * 1.6, st);
+    if (!running) c.rotation.z = 0.12;
+    c.userData.bid = 'docker'; pickables.push(c);
+  });
+}
+
+// หอส่งสัญญาณ (WireGuard + EMQX MQTT)
+const radio = new THREE.Group();
+{
+  const [x, z] = polar(SPOKES[0] + 0.55, 31); radio.position.set(x, 0, z); scene.add(radio);
+  box(4, 2, 4, mat(0xdfe7f2), 0, 0, 0, radio);
+  const lat = mat(0xe24b4b);
+  for (let i = 0; i < 6; i++) { const s = 1.4 - i * 0.18; box(s, 2, s, i % 2 ? mat(0xffffff) : lat, 0, 2 + i * 2, 0, radio); }
+  const tip = new THREE.Mesh(new THREE.SphereGeometry(0.4, 12, 12), new THREE.MeshStandardMaterial({ color: 0xff3b3b, emissive: 0xff2020, emissiveIntensity: 2 })); tip.position.y = 14.4; radio.add(tip);
+  const dish = new THREE.Mesh(new THREE.SphereGeometry(1.2, 16, 8, 0, Math.PI * 2, 0, Math.PI / 3), mat(0xffffff, { side: THREE.DoubleSide })); dish.position.set(0, 9, 1); dish.rotation.x = Math.PI / 2.3; radio.add(dish);
+  const waves = [];
+  for (let i = 0; i < 3; i++) {
+    const w = new THREE.Mesh(new THREE.TorusGeometry(1, 0.06, 6, 40), new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0 }));
+    w.rotation.x = Math.PI / 2; w.position.y = 14.4; radio.add(w); waves.push({ m: w, t: i / 3 });
+  }
+  radio.userData = { tip, waves, dish };
+}
+register('radio', radio, { title: 'หอสัญญาณ VPN · MQTT', icon: '📡', anchorY: 16, radius: 5 });
+
+// บ้านอัจฉริยะ (Home Assistant + IoT dashboard)
+const smarthome = new THREE.Group();
+{
+  const [x, z] = polar(SPOKES[1] + 0.5, 29); smarthome.position.set(x, 0, z); smarthome.rotation.y = -0.4; scene.add(smarthome);
+  towerBlock(6, 3.5, 5, '#fff7e6', 0xfff7e6, 0, 0, 0, smarthome, 4, 2);
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(4.6, 2.6, 4), mat(0x4f8fd9)); roof.rotation.y = Math.PI / 4; roof.position.y = 4.8; roof.scale.set(1, 1, 0.82); roof.castShadow = true; smarthome.add(roof);
+  for (let i = 0; i < 3; i++) { const p = box(1.3, 0.08, 0.9, mat(0x1e3a8a, { metalness: 0.5, roughness: 0.3 }), -1.6 + i * 1.6, 4.6, 1.1, smarthome); p.rotation.x = -0.6; }
+  box(1, 1.8, 0.2, mat(0x8b5e3c), 0, 0, 2.55, smarthome);
+  for (const [fx, fz] of [[-4, 4], [4, 4], [-4, -3]]) cyl(0.08, 0.08, 1.6, mat(0x444), fx, 0, fz, smarthome, 5);
+  const lamps = [];
+  for (const [fx, fz] of [[-4, 4], [4, 4], [-4, -3]]) { const l = new THREE.Mesh(new THREE.SphereGeometry(0.25, 8, 8), new THREE.MeshStandardMaterial({ color: 0xfff3c4, emissive: 0xffd27a, emissiveIntensity: 0 })); l.position.set(fx, 1.7, fz); smarthome.add(l); lamps.push(l); }
+  smarthome.userData = { lamps };
+}
+register('home', smarthome, { title: 'บ้านอัจฉริยะ · IoT', icon: '🏡', anchorY: 8, radius: 6, link: '/energy', pm2: 'iot-dashboard' });
+
+// หอดูดาว AI Router / Gateway (Gemini, Claude, DeepSeek)
+const observ = new THREE.Group();
+{
+  const [x, z] = polar(SPOKES[2] - 0.5, 29); observ.position.set(x, 0, z); scene.add(observ);
+  cyl(3, 3.3, 4, mat(0xece7f8), 0, 0, 0, observ, 16);
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(3, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), mat(0xb8c4e8, { metalness: 0.4, roughness: 0.35 })); dome.position.y = 4; dome.castShadow = true; observ.add(dome);
+  const scope = new THREE.Group(); scope.position.y = 5.4; observ.add(scope);
+  const tube = cyl(0.35, 0.5, 3.6, mat(0x3a3f63), 0, 0, 0, scope, 10); tube.rotation.x = 0.9; tube.position.set(0, 0.6, 1);
+  const stars = [];
+  for (let i = 0; i < 5; i++) { const s = new THREE.Mesh(new THREE.OctahedronGeometry(0.3), new THREE.MeshStandardMaterial({ color: 0xfff3a0, emissive: 0xffe066, emissiveIntensity: 1.2 })); observ.add(s); stars.push(s); }
+  observ.userData = { scope, stars };
+}
+register('observ', observ, { title: 'หอดูดาว AI Router', icon: '🔭', anchorY: 10, radius: 5, link: '/quota', pm2: 'ai-gateway' });
+
+// โรงงานลูกข่าย (Agent Hub workers) — สร้างตามจำนวน node จริง
+const factories = {};
+function buildFactory(node, idx, total) {
+  const angle = SPOKES[idx % 4] + (Math.floor(idx / 4)) * 0.35;
+  const dist = 49;
+  const g = new THREE.Group(); const [x, z] = polar(angle, dist); g.position.set(x, 0, z); g.rotation.y = angle; scene.add(g);
+  const hasGpu = node.hasNvenc;
+  const wall = hasGpu ? '#dfe9ff' : '#efe8dc';
+  towerBlock(8, 3.6, 6, wall, 0x8aa0b8, 0, 0, 0, g, 6, 2);
+  for (let i = 0; i < 3; i++) { const r = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 6, 3, 1), mat(hasGpu ? 0x5b7bd5 : 0x9aa7b8)); r.rotation.z = Math.PI / 2; r.rotation.x = Math.PI; r.position.set(0, 4.1, -2 + i * 2); r.scale.set(1, 1.33, 0.95); r.rotation.y = Math.PI / 2; r.castShadow = true; g.add(r); }
+  const chim = cyl(0.45, 0.6, 5, mat(0xb45c3c), 3, 3.6, -2, g, 8);
+  const door = box(2.4, 2.4, 0.2, mat(0x475569), 0, 0, -3.05, g);
+  const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.3, 8, 8), new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x22c55e, emissiveIntensity: 1.5 }));
+  beacon.position.set(-3.4, 4.2, 2.5); g.add(beacon);
+  const id = 'node:' + node.nodeId;
+  factories[node.nodeId] = { g, angle, dist, chim, beacon, node };
+  register(id, g, { title: (node.displayName || node.nodeId), icon: hasGpu ? '🏭⚡' : '🏭', anchorY: 9.5, radius: 7, link: '/agent-hub', nodeId: node.nodeId });
+}
+
+// ── ตกแต่ง: ต้นไม้ / ไฟถนน / ม้านั่ง ────────────────────────────
+const streetLamps = [];
+const lampM = new THREE.MeshStandardMaterial({ color: 0xfff3c4, emissive: 0xffcf73, emissiveIntensity: 0 });
+for (let i = 0; i < 16; i++) {
+  const a = i / 16 * Math.PI * 2 + 0.1, r = ROAD_R + 2.8;
+  const x = Math.sin(a) * r, z = Math.cos(a) * r;
+  cyl(0.08, 0.1, 2.8, mat(0x4b5563), x, 0, z, scene, 5);
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), lampM); bulb.position.set(x, 2.9, z); scene.add(bulb);
+  if (i % 4 === 0) { const pl = new THREE.PointLight(0xffc977, 0, 14, 1.6); pl.position.set(x, 3.2, z); scene.add(pl); streetLamps.push(pl); }
+}
+
+// ── weather: clouds + rain ───────────────────────────────────────
+const clouds = [];
+const cloudM = new THREE.MeshStandardMaterial({ color: 0xffffff, flatShading: true, transparent: true, opacity: 0.95 });
+for (let i = 0; i < 14; i++) {
+  const g = new THREE.Group();
+  for (let j = 0; j < 4; j++) { const s = new THREE.Mesh(new THREE.IcosahedronGeometry(rand(1.6, 2.8), 0), cloudM); s.position.set(j * 1.9 - 3, rand(-0.4, 0.6), rand(-1, 1)); s.castShadow = true; g.add(s); }
+  g.position.set(rand(-70, 70), rand(26, 34), rand(-70, 70)); g.visible = false; scene.add(g); clouds.push(g);
+}
+const RAIN_N = 1500;
+const rainGeo = new THREE.BufferGeometry();
+const rainPos = new Float32Array(RAIN_N * 3);
+for (let i = 0; i < RAIN_N; i++) { rainPos[i * 3] = rand(-60, 60); rainPos[i * 3 + 1] = rand(0, 40); rainPos[i * 3 + 2] = rand(-60, 60); }
+rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3));
+const rain = new THREE.Points(rainGeo, new THREE.PointsMaterial({ color: 0xaec8ff, size: 0.25, transparent: true, opacity: 0.7 }));
+rain.visible = false; scene.add(rain);
+// ดาวบนฟ้า (กลางคืน)
+const starGeo = new THREE.BufferGeometry(); const sp = [];
+for (let i = 0; i < 500; i++) { const t = Math.random() * Math.PI * 2, p = Math.random() * 1.2; sp.push(Math.cos(t) * Math.cos(p) * 300, 40 + Math.sin(p) * 250, Math.sin(t) * Math.cos(p) * 300); }
+starGeo.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3));
+const starsSky = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, transparent: true, opacity: 0 }));
+scene.add(starsSky);
+
+// ── พ่อบ้านวาฮิดตัวน้อย ───────────────────────────────────────────
+const butler = new THREE.Group();
+{
+  const suit = mat(0x1f2937), skin = mat(0xf1c9a5), white = mat(0xffffff);
+  const legL = box(0.28, 0.8, 0.3, suit, -0.18, 0, 0, butler), legR = box(0.28, 0.8, 0.3, suit, 0.18, 0, 0, butler);
+  box(0.8, 1.0, 0.5, suit, 0, 0.8, 0, butler);
+  box(0.25, 0.6, 0.05, white, 0, 1.15, 0.26, butler);
+  const bow = box(0.3, 0.12, 0.06, mat(0xb91c1c), 0, 1.68, 0.28, butler);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.38, 12, 10), skin); head.position.y = 2.15; head.castShadow = true; butler.add(head);
+  box(0.82, 0.06, 0.82, suit, 0, 2.45, 0, butler); box(0.5, 0.5, 0.5, suit, 0, 2.48, 0, butler); // หมวก
+  const armL = box(0.2, 0.85, 0.25, suit, -0.52, 0.95, 0, butler), armR = box(0.2, 0.85, 0.25, suit, 0.52, 0.95, 0, butler);
+  const tray = cyl(0.45, 0.45, 0.05, mat(0xd4d4d8, { metalness: 0.8, roughness: 0.2 }), 0.62, 1.75, 0.3, butler, 16);
+  const exc = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.7, 6), new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 1 }));
+  exc.rotation.x = Math.PI; exc.position.y = 3.6; exc.visible = false; butler.add(exc);
+  butler.userData = { legL, legR, armL, armR, exc, tray };
+  butler.scale.setScalar(1.15);
+  butler.position.set(5, 0, 7);
+  scene.add(butler);
+}
+const butlerState = { target: new THREE.Vector3(5, 0, 7), mode: 'idle', say: '', sayUntil: 0, wanderAt: 0 };
+function butlerGoTo(b, say) {
+  const p = b.group.position; const d = Math.hypot(p.x, p.z) || 1;
+  // ยืนหน้าตึก (ฝั่งที่หันเข้าหาใจกลางเมือง)
+  const off = b.id === 'hero' ? 6 : (b.radius || 6) + 1;
+  butlerState.target.set(p.x - p.x / d * off, 0, p.z - p.z / d * off);
+  if (b.id === 'hero') butlerState.target.set(5, 0, 7);
+  butlerState.mode = 'walk';
+  if (say) { butlerState.say = say; butlerState.sayUntil = performance.now() + 7000; }
+}
+
+// ════════════════════════════════════════════════════════════════
+//  เวลา / ดวงอาทิตย์จริง
+// ════════════════════════════════════════════════════════════════
+let timeOverride = null;  // นาทีของวัน (โหมดทดลองเลื่อนเวลา)
+function bkkNow() { const d = new Date(); return new Date(d.getTime() + (d.getTimezoneOffset() + 420) * 60000); }
+function sunElevation(date, minutesOfDay) {
+  const start = new Date(date.getFullYear(), 0, 0);
+  const doy = Math.floor((date - start) / 86400000);
+  const decl = -23.44 * Math.cos((2 * Math.PI / 365) * (doy + 10)) * Math.PI / 180;
+  const B = 2 * Math.PI * (doy - 81) / 364;
+  const eot = 9.87 * Math.sin(2 * B) - 7.53 * Math.cos(B) - 1.5 * Math.sin(B);   // นาที
+  const solarMin = minutesOfDay + 4 * (LON - 105) + eot;
+  const H = (solarMin / 4 - 180) * Math.PI / 180;
+  const lat = LAT * Math.PI / 180;
+  const el = Math.asin(Math.sin(lat) * Math.sin(decl) + Math.cos(lat) * Math.cos(decl) * Math.cos(H));
+  const az = Math.atan2(Math.sin(H), Math.cos(H) * Math.sin(lat) - Math.tan(decl) * Math.cos(lat));
+  return { el: el * 180 / Math.PI, az, H };
+}
+function sunTimes(date) { // หาเวลาขึ้น/ตกแบบสแกน
+  let rise = null, set = null, prev = sunElevation(date, 0).el;
+  for (let m = 1; m < 1440; m++) { const e = sunElevation(date, m).el; if (prev < -0.83 && e >= -0.83) rise = m; if (prev >= -0.83 && e < -0.83) set = m; prev = e; }
+  return { rise, set };
+}
+const fmtMin = (m) => m == null ? '—' : `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(Math.floor(m % 60)).padStart(2, '0')}`;
+
+// สีท้องฟ้าแบบไล่ต่อเนื่อง (keyframes ตามมุมดวงอาทิตย์ ไม่ใช่สลับทันที)
+const SKY_KEYS = [
+  { el: -18, top: 0x070d22, bot: 0x16234a, fog: 0x111a38, sun: 0x000000, sunI: 0, hemi: 0.7, light: 0 },
+  { el: -8,  top: 0x15204a, bot: 0x3b3f78, fog: 0x2a2f60, sun: 0x000000, sunI: 0, hemi: 0.75, light: 0.1 },
+  { el: -2,  top: 0x3b4a8c, bot: 0xf08a6c, fog: 0xc98a8a, sun: 0xff8a50, sunI: 0.4, hemi: 0.62, light: 0.45 },
+  { el: 4,   top: 0x6aa6e8, bot: 0xffc28a, fog: 0xf2c4a0, sun: 0xffb070, sunI: 1.3, hemi: 0.78, light: 0.7 },
+  { el: 14,  top: 0x63b8ff, bot: 0xd6efff, fog: 0xbfe4ff, sun: 0xfff0d8, sunI: 2.2, hemi: 0.95, light: 0.92 },
+  { el: 45,  top: 0x4aa8ff, bot: 0xcfeeff, fog: 0xb5e0ff, sun: 0xffffff, sunI: 2.8, hemi: 1.05, light: 1 },
+];
+const cA = new THREE.Color(), cB = new THREE.Color();
+function mixKey(el, field) {
+  let i = 0; while (i < SKY_KEYS.length - 2 && el > SKY_KEYS[i + 1].el) i++;
+  const a = SKY_KEYS[i], b = SKY_KEYS[i + 1];
+  const t = smooth(a.el, b.el, el);
+  if (typeof a[field] === 'number' && field !== 'top' && field !== 'bot' && field !== 'fog' && field !== 'sun') return lerp(a[field], b[field], t);
+  return cA.setHex(a[field]).clone().lerp(cB.setHex(b[field]), t);
+}
+const skyTex = (() => { const c = document.createElement('canvas'); c.width = 4; c.height = 256; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.userData.c = c; return t; })();
+scene.background = skyTex;
+function paintSky(top, bot) {
+  const c = skyTex.userData.c, x = c.getContext('2d');
+  const g = x.createLinearGradient(0, 0, 0, 256); g.addColorStop(0, '#' + top.getHexString()); g.addColorStop(1, '#' + bot.getHexString());
+  x.fillStyle = g; x.fillRect(0, 0, 4, 256); skyTex.needsUpdate = true;
+}
+let light01 = 1, night01 = 0;
+function applySky(minutes) {
+  const now = bkkNow();
+  const { el, az } = sunElevation(now, minutes);
+  light01 = mixKey(el, 'light'); night01 = 1 - smooth(-6, 8, el);
+  const top = mixKey(el, 'top'), bot = mixKey(el, 'bot');
+  paintSky(top, bot);
+  scene.fog.color.copy(mixKey(el, 'fog'));
+  sun.color.copy(mixKey(el, 'sun')); sun.intensity = mixKey(el, 'sunI');
+  const r = 120, elr = Math.max(el, 3) * Math.PI / 180;
+  sun.position.set(-Math.sin(az) * Math.cos(elr) * r, Math.sin(elr) * r, -Math.cos(az) * Math.cos(elr) * r);
+  hemi.intensity = mixKey(el, 'hemi');
+  hemi.color.setHex(0xcfe8ff).lerp(new THREE.Color(0x8a9cf0), night01);
+  hemi.groundColor.setHex(0x8a9a6a).lerp(new THREE.Color(0x3a4470), night01);
+  moon.intensity = night01 * 1.3;
+  starsSky.material.opacity = smooth(-4, -14, el) * 0.9;
+  water.material.color.setHex(0x6ec6e8).lerp(new THREE.Color(0x1a2f5c), night01);
+  renderer.toneMappingExposure = lerp(1.15, 1.0, night01);
+  document.body.classList.toggle('night', night01 > 0.55);
+  // ไฟเมือง: ค่อยๆ เปิดตาม night01
+  for (const m of windowMats) m.emissiveIntensity = night01 * 1.4 * m.userData.activity + 0.04;
+  lampM.emissiveIntensity = night01 * 2.2;
+  for (const l of streetLamps) l.intensity = night01 * 26;
+  for (const l of smarthome.userData.lamps) l.material.emissiveIntensity = night01 * 2;
+  for (const v of vehicles) v.obj.userData.headlight.intensity = night01 * 6;
+  fountainWater.material.emissiveIntensity = 0.2 + night01 * 0.9;
+  return el;
+}
+
+// ════════════════════════════════════════════════════════════════
+//  ข้อมูลจริง
+// ════════════════════════════════════════════════════════════════
+const S = { ov: null, live: null, lastJobIds: new Set(), firstLoad: true, aiThinking: 0, cpu: 0, ram: 0, watts: 0, feed: [] };
+async function getJson(url) { const r = await fetch(url, { cache: 'no-store', credentials: 'same-origin' }); if (r.status === 401) { location.href = '/login?next=/city.html'; throw new Error('auth'); } return r.json(); }
+
+function pm2Status(name) { const it = (S.ov?.infra?.pm2?.items || []).find(p => p.name === name); return it ? it : null; }
+function setStatus(id, status, why) {
+  const b = buildings[id]; if (!b) return;
+  if (b.status !== status) {
+    if (status === 'down') pushFeed(`🔥 ${b.title} มีปัญหา: ${why || ''}`), butlerGoTo(b, `ไปดู ${b.title} ขอรับ!`);
+    if (b.status === 'down' && status === 'ok') pushFeed(`✅ ${b.title} กลับมาปกติ`);
+  }
+  b.status = status; b.why = why || '';
+  const dot = b.label.querySelector('.dot');
+  dot.style.background = status === 'down' ? 'var(--bad)' : status === 'warn' ? 'var(--warn)' : 'var(--ok)';
+  b.label.classList.toggle('alert', status === 'down');
+}
+function pushFeed(t) {
+  const ts = fmtMin(bkkNow().getHours() * 60 + bkkNow().getMinutes());
+  S.feed.unshift(`${ts} ${t}`); S.feed = S.feed.slice(0, 8);
+  $('feed').innerHTML = S.feed.map(x => `<span>${x}</span>`).join('');
+}
+
+async function refreshOverview() {
+  try {
+    const ov = await getJson('/api/overview');
+    if (!ov || !ov.ok) return;
+    S.ov = ov;
+    const h = ov.host || {};
+    S.cpu = h.cpu?.pct || 0; S.ram = h.mem?.pct || 0;
+    // KPI
+    $('k-cpu').textContent = S.cpu.toFixed(0) + '%';
+    $('b-cpu').style.width = S.cpu + '%'; $('b-cpu').style.background = S.cpu > 85 ? 'var(--bad)' : S.cpu > 60 ? 'var(--warn)' : 'var(--accent)';
+    $('k-ram').textContent = S.ram.toFixed(0) + '%';
+    $('b-ram').style.width = S.ram + '%'; $('b-ram').style.background = S.ram > 85 ? 'var(--bad)' : S.ram > 70 ? 'var(--warn)' : 'var(--accent)';
+    const svc = ov.infra?.services || {}, pm = ov.infra?.pm2 || {}, dk = ov.infra?.docker || {};
+    $('k-svc').textContent = `${(svc.up || 0) + (pm.online || 0)}/${(svc.total || 0) + (pm.total || 0)}`;
+    $('k-svc2').textContent = `PM2 ${pm.online || 0}/${pm.total || 0} · 🐳 ${dk.running || 0}`;
+    const ag = ov.agents || {};
+    $('k-ag').textContent = `${ag.onlineNodes || 0}/${ag.totalNodes || 0}`;
+    $('k-ag2').textContent = `งานวิ่งอยู่ ${ag.activeJobCount || 0}`;
+    const en = ov.infra?.energy || {};
+    if (en.today) { $('k-thb').textContent = '฿' + (en.today.cost_thb ?? 0).toFixed(0); $('k-thb2').textContent = `${(en.today.energy_kwh ?? 0).toFixed(1)} kWh · เดือน ฿${Math.round(en.this_month?.cost_thb || 0)}`; }
+
+    // โรงงานลูกข่าย
+    for (const [i, n] of (ag.nodes || []).entries()) {
+      if (!factories[n.nodeId]) buildFactory(n, i, ag.nodes.length);
+      const f = factories[n.nodeId]; f.node = n;
+      setStatus('node:' + n.nodeId, n.online ? (n.cpuPct > 90 ? 'warn' : 'ok') : 'down', n.online ? '' : 'ลูกข่ายออฟไลน์');
+      f.beacon.material.color.setHex(n.online ? (n.activeJobs ? 0xf59e0b : 0x22c55e) : 0xef4444);
+      f.beacon.material.emissive.copy(f.beacon.material.color);
+    }
+    // รถงาน: งานที่กำลังวิ่ง + งานที่เพิ่งจบ
+    const jobs = [...(ag.activeJobs || []), ...(ag.recentJobs || [])];
+    for (const j of jobs) {
+      if (S.lastJobIds.has(j.jobId)) continue;
+      S.lastJobIds.add(j.jobId);
+      if (S.firstLoad) continue;
+      const nid = (j.nodeId || String(j.nodeName || '').toLowerCase());
+      const f = factories[nid] || Object.values(factories).find(x => (x.node.displayName || '').toLowerCase() === nid);
+      if (f) { spawnJobTruck(f, j.name); pushFeed(`🚚 ส่งงาน "${j.name}" ไป ${f.node.displayName}`); }
+    }
+    for (const j of (ag.activeJobs || [])) { // งานยาว: ให้มีรถวิ่งวนตลอดที่ยังทำอยู่
+      const f = factories[j.nodeId]; if (f && !vehicles.some(v => v.kind === 'job' && v.node === f)) spawnJobTruck(f, j.name);
+    }
+    // บริการ PM2 → อาคาร
+    for (const b of Object.values(buildings)) {
+      if (!b.pm2) continue;
+      const p = pm2Status(b.pm2);
+      if (p) setStatus(b.id, p.status === 'online' ? 'ok' : 'down', p.status !== 'online' ? `PM2 ${p.status}` : '');
+    }
+    const probDown = (svc.items || []).filter(x => !x.up);
+    setStatus('radio', probDown.some(x => /wireguard|emqx|mqtt/i.test(x.id + x.name)) ? 'down' : 'ok', 'VPN/MQTT ไม่ตอบ');
+    setStatus('docker', (dk.stopped || 0) > 0 ? 'warn' : 'ok', `${dk.stopped} container หยุด`);
+    if ((dk.items || []).length !== harbor.userData.count || harbor.userData.sig !== (dk.items || []).map(i => i.state).join()) {
+      harbor.userData.count = (dk.items || []).length; harbor.userData.sig = (dk.items || []).map(i => i.state).join();
+      rebuildContainers(dk.items || []);
+    }
+    // AI
+    const ai = ov.ai || {};
+    if ((ai.runningCount || 0) > S.aiThinking && !S.firstLoad) pushFeed(`🧠 AI เริ่มคิด: ${(ai.running?.[0]?.title || '').slice(0, 40)}`);
+    S.aiThinking = ai.runningCount || 0;
+    // Studio marquee: คลิปล่าสุด
+    const v = ov.videos || {};
+    const latest = v.activeJobs?.[0]?.title || v.unseen?.[0]?.title;
+    studio.userData.text = v.activeCount ? `🎬 กำลังเรนเดอร์ ${v.activeCount} งาน · ${latest || ''}` : (latest ? `NOW SHOWING · ${latest}` : 'HOMELAB STUDIOS');
+    studio.userData.rendering = (v.activeCount || 0) + (ov.attention?.rendersActive || 0);
+    // หน้าต่างอาคาร: กิจกรรมสูง = ไฟเปิดมาก
+    hero.children.forEach(c => { const m = Array.isArray(c.material) ? c.material[0] : null; if (m && m.userData.activity != null) m.userData.activity = 0.6 + Math.min(1, S.aiThinking * 0.5) * 0.6; });
+    buildTimeline();
+    if (S.selected) selectBuilding(S.selected, true);
+    S.firstLoad = false;
+  } catch (e) { if (e.message !== 'auth') console.warn('overview', e); }
+}
+async function refreshLive() {
+  try {
+    const d = await getJson('/api/energy/live');
+    if (!d.ok) return;
+    S.live = d; S.watts = d.power?.load?.watts ?? d.power?.grid?.watts ?? 0;
+    $('k-w').textContent = Math.round(S.watts) + ' W';
+    $('k-w2').textContent = `${(d.meter?.voltage || 0).toFixed(0)} V · ${(d.meter?.current || 0).toFixed(2)} A`;
+  } catch (e) { if (e.message !== 'auth') console.warn('live', e); }
+}
+
+// ── timeline 24 ชม. ────────────────────────────────────────────
+const SCHEDULE = [
+  { m: 3 * 60 + 30, i: '💾', t: '03:30 สำรองข้อมูล (homelab-backup)' },
+  { m: 7 * 60 + 30, i: '📰', t: '07:30 คลิปข่าวเช้า' },
+  { m: 14 * 60 + 40, i: '🎙️', t: '14:40 รอบคลิป (โควตา TTS รีเซ็ต 15:00)' },
+];
+function buildTimeline() {
+  const now = bkkNow(); const st = sunTimes(now);
+  // ไล่สีท้องฟ้าทั้งวัน
+  const stops = [];
+  for (let m = 0; m <= 1440; m += 60) { const el = sunElevation(now, m).el; const top = mixKey(el, 'top'); stops.push(`#${top.getHexString()} ${(m / 1440 * 100).toFixed(1)}%`); }
+  $('trackSky').style.background = `linear-gradient(90deg, ${stops.join(',')})`;
+  $('sunline').textContent = `🌅 ขึ้น ${fmtMin(st.rise)} · 🌇 ตก ${fmtMin(st.set)}`;
+  const track = $('track'); track.querySelectorAll('.mk,.hr').forEach(e => e.remove());
+  for (let h = 0; h < 24; h += 3) { const e = document.createElement('div'); e.className = 'hr'; e.style.left = (h / 24 * 100) + '%'; e.textContent = h + ':00'; track.appendChild(e); }
+  const marks = [...SCHEDULE];
+  if (st.rise) marks.push({ m: st.rise, i: '🌅', t: 'พระอาทิตย์ขึ้น ' + fmtMin(st.rise) });
+  if (st.set) marks.push({ m: st.set, i: '🌇', t: 'พระอาทิตย์ตก ' + fmtMin(st.set) });
+  const today = now.toISOString().slice(0, 10);
+  for (const j of (S.ov?.agents?.recentJobs || []).slice(0, 12)) {
+    const d = new Date(j.updatedAt); const b = new Date(d.getTime() + (d.getTimezoneOffset() + 420) * 60000);
+    if (b.toISOString().slice(0, 10) !== today) continue;
+    marks.push({ m: b.getHours() * 60 + b.getMinutes(), i: j.status === 'completed' ? '🚚' : '⚠️', t: `${fmtMin(b.getHours() * 60 + b.getMinutes())} ${j.name} @ ${j.nodeName}` });
+  }
+  for (const m of marks) { const e = document.createElement('div'); e.className = 'mk'; e.style.left = (m.m / 1440 * 100) + '%'; e.textContent = m.i; e.dataset.t = m.t; track.appendChild(e); }
+  if (!track.querySelector('.now')) { const n = document.createElement('div'); n.className = 'now'; track.appendChild(n); }
+}
+
+// ════════════════════════════════════════════════════════════════
+//  การ์ดรายละเอียด (คลิกอาคาร)
+// ════════════════════════════════════════════════════════════════
+const fmtB = (b) => b > 1e9 ? (b / 1e9).toFixed(1) + ' GB' : (b / 1e6).toFixed(0) + ' MB';
+const fmtUp = (s) => s > 86400 ? (s / 86400).toFixed(1) + ' วัน' : s > 3600 ? (s / 3600).toFixed(1) + ' ชม.' : Math.round(s / 60) + ' นาที';
+const row = (a, b) => `<div class="row"><span>${a}</span><span>${b}</span></div>`;
+function pm2Rows(name) { const p = pm2Status(name); if (!p) return ''; return row('สถานะ PM2', p.status === 'online' ? '🟢 online' : '🔴 ' + p.status) + row('CPU / RAM', `${p.cpu}% · ${fmtB(p.mem)}`) + row('ทำงานมาแล้ว', fmtUp(p.uptimeSec)) + row('restart', p.restarts); }
+function cardHtml(id) {
+  const ov = S.ov || {}, b = buildings[id];
+  const h = ov.host || {}, ag = ov.agents || {}, inf = ov.infra || {};
+  let x = `<h3>${b.icon || ''} ${b.title}</h3>`;
+  if (b.status === 'down') x += `<div class="sub" style="color:var(--bad)">🔥 ${b.why}</div>`;
+  switch (id) {
+    case 'hero': {
+      const ai = ov.ai || {};
+      x += `<div class="sub">ใจกลางเมือง — lab-dashboard + ศูนย์สั่งงาน AI ของนายท่าน บ่าววาฮิดประจำการที่นี่</div>`;
+      x += row('CPU homelab', (h.cpu?.pct ?? 0).toFixed(0) + '%') + row('RAM', `${(h.mem?.pct ?? 0).toFixed(0)}% (${fmtB(h.mem?.used || 0)} / ${fmtB(h.mem?.total || 0)})`) + row('Load', (h.load || []).join(' · ')) + row('Uptime เครื่อง', fmtUp(h.uptimeSec || 0));
+      x += row('AI กำลังคิด', `${ai.runningCount || 0} ห้อง`) + row('ยังไม่ได้อ่าน', ai.unreadCount || 0) + row('ห้องแชททั้งหมด', ai.totalSessions || 0);
+      x += pm2Rows('lab-dashboard');
+      if (ai.running?.length) x += `<div class="list">${ai.running.slice(0, 4).map(r => `<div>🧠 ${r.title}</div>`).join('')}</div>`;
+      break;
+    }
+    case 'studio': {
+      const v = ov.videos || {};
+      x += `<div class="sub">โรงผลิตคลิป — Video Studio · Motion Studio · Flow</div>`;
+      x += row('กำลังเรนเดอร์', v.activeCount || 0) + row('คลิปที่ยังไม่ได้ดู', v.unseenCount || 0) + row('ผลิตเสร็จทั้งหมด', v.totalCompleted || 0);
+      x += `<div class="list">${(v.unseen || []).slice(0, 5).map(c => `<div>🎞️ <a href="${c.watchUrl}" target="_blank" style="color:inherit">${c.title}</a></div>`).join('')}</div>`;
+      break;
+    }
+    case 'bank': x += `<div class="sub">บอทเทรดคริปโตอัตโนมัติ (แท่งเทียนบนหลังคาเป็นการตกแต่ง ไม่ใช่ราคาจริง)</div>` + pm2Rows('onepercentbot'); break;
+    case 'power': {
+      const en = inf.energy || {}, L = S.live || {};
+      x += `<div class="sub">${en.device || 'PZEM-01'} · เข็มหน้าโรงไฟฟ้าชี้ตามวัตต์จริง</div>`;
+      x += row('ใช้ไฟตอนนี้', Math.round(S.watts) + ' W') + row('แรงดัน / กระแส', `${(L.meter?.voltage || 0).toFixed(1)} V · ${(L.meter?.current || 0).toFixed(2)} A`) + row('Power factor', L.meter?.power_factor ?? '—');
+      if (en.today) x += row('วันนี้', `${en.today.energy_kwh?.toFixed(2)} kWh · ฿${en.today.cost_thb?.toFixed(2)}`);
+      if (en.this_month) x += row('รอบบิลนี้', `${en.this_month.energy_kwh?.toFixed(1)} kWh · ฿${Math.round(en.this_month.cost_thb)}`) + row('คาดการณ์ทั้งเดือน', `฿${Math.round(en.this_month.projected_cost_thb || 0)}`);
+      break;
+    }
+    case 'docker': {
+      const dk = inf.docker || {};
+      x += `<div class="sub">ตู้คอนเทนเนอร์ 1 ตู้ = 1 container (สีเทาเอียง = หยุดอยู่)</div>` + row('ทำงาน', `${dk.running || 0}/${dk.total || 0}`);
+      x += `<div class="list">${(dk.items || []).map((c, i) => `<div><span class="dot" style="background:#${new THREE.Color(c.state === 'running' ? CONTAINER_COLORS[i % CONTAINER_COLORS.length] : 0x9ca3af).getHexString()}"></span>${c.name} <span style="opacity:.6">${c.mem || ''}</span></div>`).join('')}</div>`;
+      break;
+    }
+    case 'radio': {
+      const sv = (inf.services?.items || []).filter(s => /wireguard|emqx|mqtt|tailscale|caddy/i.test(s.id + s.name));
+      x += `<div class="sub">คลื่นวงแหวนบนยอดเสา = ทราฟฟิก MQTT</div>`;
+      x += sv.map(s => row(s.name, s.up ? `🟢 ${s.latencyMs ?? '-'} ms` : '🔴 ล่ม')).join('');
+      break;
+    }
+    case 'home': x += `<div class="sub">Home Assistant · Zigbee2MQTT · IoT Dashboard — ไฟสวนเปิดเองตอนค่ำ</div>` + pm2Rows('iot-dashboard'); break;
+    case 'observ': x += `<div class="sub">เราเตอร์เลือกโมเดล AI ที่คุ้มที่สุด (Gemini / Claude / DeepSeek) — ดาวหมุนเร็วขึ้นเมื่อ AI ทำงาน</div>` + pm2Rows('ai-gateway') + row('AI ทำงานอยู่', S.aiThinking + ' ห้อง'); break;
+    default: {
+      if (b.nodeId) {
+        const n = factories[b.nodeId]?.node || {};
+        x += `<div class="sub">โรงงานลูกข่าย Agent Hub · ${n.os || ''} ${n.hasNvenc ? '· มี NVENC' : ''}</div>`;
+        x += row('สถานะ', n.online ? '🟢 ออนไลน์' : '🔴 ออฟไลน์') + row('CPU', `${n.cpuPct ?? 0}% (${n.cpuThreads} threads)`) + row('RAM', `${n.memPct ?? 0}% / ${fmtB(n.memTotal || 0)}`) + row('GPU', `${n.gpuModel || '—'} ${n.gpuUtilPct != null ? '· ' + n.gpuUtilPct + '%' : ''}`) + row('งานตอนนี้', `${n.activeJobs || 0}/${n.maxJobs || 1}`);
+        if (n.lastJob) x += row('งานล่าสุด', `${n.lastJob.name} (${n.lastJob.status})`);
+      }
+    }
+  }
+  if (b.link) x += `<a class="btn" href="${b.link}">เปิดหน้า ${b.title} →</a>`;
+  return x;
+}
+function selectBuilding(id, refreshOnly = false) {
+  const b = buildings[id]; if (!b) return;
+  S.selected = id;
+  $('card-body').innerHTML = cardHtml(id);
+  $('card').classList.add('show');
+  if (refreshOnly) return;
+  flyTo(b.group.position, b.id === 'hero' ? 1.6 : 2.1);
+  if (b.status !== 'down') butlerGoTo(b, `ข้อมูล${b.title}ขอรับนายท่าน`);
+}
+$('card-x').onclick = () => { $('card').classList.remove('show'); S.selected = null; };
+
+// ── picking ──────────────────────────────────────────────────────
+const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
+let downAt = null;
+canvas.addEventListener('pointerdown', e => { downAt = [e.clientX, e.clientY]; });
+canvas.addEventListener('pointerup', e => {
+  if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) return;
+  mouse.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(mouse, camera);
+  const hit = ray.intersectObjects(pickables, false)[0];
+  if (hit) { stopTour(); selectBuilding(hit.object.userData.bid); }
+});
+canvas.addEventListener('pointermove', e => {
+  mouse.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(mouse, camera);
+  canvas.style.cursor = ray.intersectObjects(pickables, false).length ? 'pointer' : 'grab';
+});
+
+// ── camera fly / tour ────────────────────────────────────────────
+let fly = null;
+function flyTo(target, zoom) {
+  fly = { t: 0, fromT: controls.target.clone(), toT: new THREE.Vector3(target.x, 3, target.z), fromZ: camera.zoom, toZ: zoom, fromP: camera.position.clone(), toP: new THREE.Vector3(target.x, 3, target.z).add(camera.position.clone().sub(controls.target)) };
+}
+let tour = null;
+function startTour() {
+  const ids = ['hero', 'studio', 'radio', 'bank', 'home', 'power', 'observ', 'docker', ...Object.keys(buildings).filter(k => k.startsWith('node:'))];
+  tour = { ids, i: -1, next: 0 }; $('t-tour').classList.add('on'); controls.autoRotate = true; controls.autoRotateSpeed = 1.2;
+}
+function stopTour() { if (!tour) return; tour = null; $('t-tour').classList.remove('on'); controls.autoRotate = rotating; }
+let rotating = false;
+$('t-tour').onclick = () => tour ? stopTour() : startTour();
+$('t-home').onclick = () => { stopTour(); $('card').classList.remove('show'); S.selected = null; fly = { t: 0, fromT: controls.target.clone(), toT: new THREE.Vector3(), fromZ: camera.zoom, toZ: 0.8, fromP: camera.position.clone(), toP: HOME_POS.clone() }; };
+$('t-rot').onclick = () => { rotating = !rotating; controls.autoRotate = rotating; controls.autoRotateSpeed = 0.5; $('t-rot').classList.toggle('on', rotating); };
+$('t-lbl').onclick = () => { document.body.classList.toggle('nolabels'); $('t-lbl').classList.toggle('on'); };
+$('t-time').onclick = () => { const v = $('timeslider').style.display === 'block'; $('timeslider').style.display = v ? 'none' : 'block'; $('t-time').classList.toggle('on', !v); };
+$('ts').oninput = (e) => { timeOverride = +e.target.value; $('ts-v').textContent = fmtMin(timeOverride); };
+$('ts-live').onclick = (e) => { e.preventDefault(); timeOverride = null; $('ts-v').textContent = 'เวลาจริง'; };
+let drill = 0;
+$('t-drill').onclick = () => {
+  const ids = Object.keys(buildings).filter(k => k !== 'hero');
+  const id = ids[Math.floor(Math.random() * ids.length)];
+  drill = performance.now() + 25000; buildings[id].drill = drill;
+  pushFeed(`🚒 ซ้อมเหตุ: ${buildings[id].title} (จำลอง)`);
+  butlerGoTo(buildings[id], 'ซ้อมดับเพลิงขอรับ!');
+  spawnFireTruck(buildings[id]);
+};
+// รถดับเพลิง
+function spawnFireTruck(b) {
+  const t = makeCar(0xdc2626, true);
+  const p = b.group.position, d = Math.hypot(p.x, p.z), a = Math.atan2(p.x, p.z);
+  const stop = new THREE.Vector3(p.x - p.x / d * ((b.radius || 6) + 3), 0.05, p.z - p.z / d * ((b.radius || 6) + 3));
+  const siren = new THREE.PointLight(0xff2020, 0, 10); siren.position.y = 2.3; t.add(siren);
+  vehicles.push({ obj: t, kind: 'fire', pts: [new THREE.Vector3(0, 0.05, 0), ringPoint(a, -0.9), stop], t: 0, speed: 0.22, b, siren });
+}
+
+// ════════════════════════════════════════════════════════════════
+//  animation loop
+// ════════════════════════════════════════════════════════════════
+const clock = new THREE.Clock();
+let lastSky = -1, lastTick = 0, lightningAt = 0;
+const tmpV = new THREE.Vector3();
+function frame() {
+  requestAnimationFrame(frame);
+  const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime, now = performance.now();
+  const bkk = bkkNow(); const realMin = bkk.getHours() * 60 + bkk.getMinutes() + bkk.getSeconds() / 60;
+  const minutes = timeOverride ?? realMin;
+  if (Math.abs(minutes - lastSky) > 0.05) { applySky(minutes); lastSky = minutes; }
+  if (now - lastTick > 1000) {
+    lastTick = now;
+    $('clock').textContent = `${bkk.toLocaleDateString('th-TH', { weekday: 'short', day: 'numeric', month: 'short' })} · ${fmtMin(realMin)} น.${timeOverride != null ? ' (จำลอง ' + fmtMin(timeOverride) + ')' : ''}`;
+    const n = $('track').querySelector('.now'); if (n) n.style.left = (minutes / 1440 * 100) + '%';
+  }
+
+  // ── หอคอยวาฮิด: ลูกแก้ว AI ──
+  const H = hero.userData, think = S.aiThinking > 0;
+  H.orb.rotation.y += dt * (think ? 2.5 : 0.4);
+  H.orb.position.y = 23.6 + Math.sin(t * (think ? 4 : 1.2)) * 0.25;
+  H.orb.material.emissiveIntensity = think ? 1.4 + Math.sin(t * 6) * 0.6 : 0.8;
+  H.orbLight.intensity = (think ? 40 : 15) * (0.4 + night01);
+  H.halo.rotation.x = Math.sin(t * 0.7) * 0.6 + Math.PI / 2; H.halo.rotation.y += dt * (think ? 3 : 0.5);
+
+  // ── สตูดิโอ: marquee เลื่อน + ไฟส่องฟ้า ──
+  const SU = studio.userData;
+  SU.scroll -= dt * 90;
+  { const c = SU.mq.getContext('2d'); c.fillStyle = '#2a1631'; c.fillRect(0, 0, 512, 64); c.font = 'bold 30px Sarabun, sans-serif'; c.fillStyle = '#ffd36e'; const w = c.measureText(SU.text).width + 80; if (SU.scroll < -w) SU.scroll = 512; c.fillText(SU.text, SU.scroll, 43); for (let i = 0; i < 26; i++) { c.fillStyle = (Math.floor(t * 4) + i) % 2 ? '#fff6c8' : '#e0a040'; c.beginPath(); c.arc(10 + i * 19.4, 5, 3, 0, 7); c.arc(10 + i * 19.4, 59, 3, 0, 7); c.fill(); } SU.mt.needsUpdate = true; }
+  SU.beams.forEach((bm, i) => { bm.material.opacity = (night01 * 0.1 + (SU.rendering ? 0.12 : 0)); bm.rotation.z = Math.sin(t * 0.6 + i * 2) * 0.35; bm.rotation.x = Math.cos(t * 0.5 + i) * 0.2; });
+
+  // ── ธนาคาร: แท่งเทียน + เหรียญ ──
+  const BU = bank.userData, bankOk = buildings.bank.status !== 'down';
+  BU.candles.forEach((c, i) => { c.v = lerp(c.v, 0.6 + Math.abs(Math.sin(t * 0.8 + i * 1.7)) * 2, dt * 2); c.m.scale.y = c.v; c.m.position.y = 9 + Math.sin(t + i) * 0.3 + c.v / 2; const up = Math.sin(t * 0.8 + i * 1.7) > 0; c.m.material.color.setHex(up ? 0x22c55e : 0xef4444); c.m.material.emissive.setHex(up ? 0x22c55e : 0xef4444); c.m.visible = bankOk; });
+  if (bankOk && Math.random() < dt * 0.8) { const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.1, 14), BU.coinM); coin.position.set(rand(-3, 3), 12, rand(-1, 1)); coin.rotation.x = Math.PI / 2; bank.add(coin); BU.coins.push({ m: coin, v: 0 }); }
+  for (let i = BU.coins.length - 1; i >= 0; i--) { const c = BU.coins[i]; c.v += dt * 9; c.m.position.y -= c.v * dt; c.m.rotation.z += dt * 6; if (c.m.position.y < 5.6) { bank.remove(c.m); c.m.geometry.dispose(); BU.coins.splice(i, 1); } }
+
+  // ── โรงไฟฟ้า: เข็มวัตต์ + สายไฟเรืองแสง + ไอน้ำ ──
+  const PU = power.userData, wFrac = clamp(S.watts / 3000, 0, 1);
+  PU.needle.rotation.z = lerp(PU.needle.rotation.z, Math.PI / 2 - wFrac * Math.PI, dt * 2);
+  PU.wireM.emissiveIntensity = (0.3 + wFrac * 2) * (0.5 + 0.5 * Math.sin(t * (2 + wFrac * 8))) * (0.3 + night01);
+  if (Math.random() < dt * (1 + wFrac * 5)) puff(power.position.x + 4 * 1, 6.5, power.position.z - 1, 0xf8fafc, 4, 1.4, 1.6);
+
+  // ── ท่าเรือ: เครนขยับ ──
+  const HU = harbor.userData; HU.hook.position.z = Math.sin(t * 0.5) * 3.5; HU.hook.position.y = 5 + Math.abs(Math.sin(t * 0.9)) * 2;
+
+  // ── หอสัญญาณ: คลื่นวงแหวน (เร็วตาม MQTT topics) ──
+  const RU = radio.userData, mqtt = S.ov?.infra ? 1 : 0.4;
+  RU.tip.material.emissiveIntensity = Math.sin(t * 3) > 0 ? 2.5 : 0.3;
+  RU.waves.forEach(w => { w.t = (w.t + dt * 0.45 * (0.6 + mqtt)) % 1; w.m.scale.setScalar(1 + w.t * 9); w.m.material.opacity = (1 - w.t) * 0.6 * (buildings.radio.status === 'down' ? 0 : 1); });
+  RU.dish.rotation.z = Math.sin(t * 0.3) * 0.6;
+
+  // ── หอดูดาว: ดาวหมุน ──
+  const OU = observ.userData; OU.scope.rotation.y += dt * (think ? 0.9 : 0.15);
+  OU.stars.forEach((s, i) => { const a = t * (think ? 1.6 : 0.4) + i * 1.256; s.position.set(Math.cos(a) * 4.5, 8 + Math.sin(t * 2 + i) * 0.6, Math.sin(a) * 4.5); s.rotation.y += dt * 3; });
+
+  // ── โรงงาน: ควันตาม CPU ลูกข่าย ──
+  for (const f of Object.values(factories)) {
+    const n = f.node; if (!n.online) continue;
+    const rate = 0.3 + (n.cpuPct || 0) / 100 * 5 + (n.activeJobs ? 3 : 0);
+    if (Math.random() < dt * rate) { f.chim.getWorldPosition(tmpV); puff(tmpV.x, tmpV.y + 2.6, tmpV.z, n.activeJobs ? 0x9ca3af : 0xe5e7eb, 3.5, 1.5, 1.1); }
+  }
+  // ── homelab CPU → ควันจากปล่องหอคอย (ความร้อน) ──
+  if (S.cpu > 50 && Math.random() < dt * (S.cpu - 50) / 10) puff(rand(-1, 1), 24, rand(-1, 1), 0xcbd5e1, 3, 1.2, 0.9);
+
+  // ── ไฟไหม้ (บริการล่ม / ซ้อม) ──
+  for (const b of Object.values(buildings)) {
+    const burning = b.status === 'down' || (b.drill && b.drill > now);
+    if (!burning) { if (b.fireLight) b.fireLight.intensity = 0; continue; }
+    const p = b.group.position;
+    const fr = (b.radius || 6) * 0.6, fa = rand(0, Math.PI * 2);
+    if (Math.random() < dt * 22) puff(p.x + Math.sin(fa) * fr, rand(1, b.anchorY - 1.5), p.z + Math.cos(fa) * fr, Math.random() < 0.5 ? 0xff6a00 : 0xffb020, 1.2, 3, 1.1).material.emissiveIntensity = 1.5;
+    if (Math.random() < dt * 4) puff(p.x + rand(-1, 1), b.anchorY, p.z + rand(-1, 1), 0x374151, 5, 2, 2);
+    if (!b.fireLight) { b.fireLight = new THREE.PointLight(0xff6a00, 0, 22); b.fireLight.position.set(p.x, 5, p.z); scene.add(b.fireLight); }
+    b.fireLight.intensity = 30 + Math.sin(t * 20) * 10;
+  }
+  updatePuffs(dt);
+
+  // ── ยานพาหนะ ──
+  for (let i = vehicles.length - 1; i >= 0; i--) {
+    const v = vehicles[i];
+    if (v.kind === 'ring') {
+      v.a += dt * v.speed; const p = ringPoint(v.a, v.lane); const q = ringPoint(v.a + 0.02 * Math.sign(v.speed), v.lane);
+      v.obj.position.copy(p); v.obj.lookAt(q);
+    } else if (v.kind === 'job') {
+      v.t += dt * v.speed * v.dir;
+      if (v.t >= 1) { v.dir = -1; v.t = 1; }
+      if (v.t <= 0) { v.ttl--; v.dir = 1; v.t = 0; const stillActive = (S.ov?.agents?.activeJobs || []).some(j => j.nodeId === v.node.node.nodeId); if (v.ttl <= 0 && !stillActive) { scene.remove(v.obj); vehicles.splice(i, 1); continue; } }
+      const p = pathPos(v.pts, v.t), q = pathPos(v.pts, clamp(v.t + 0.01 * v.dir, 0, 1));
+      v.obj.position.copy(p); if (p.distanceToSquared(q) > 1e-6) v.obj.lookAt(q);
+    } else if (v.kind === 'fire') {
+      v.t = Math.min(1, v.t + dt * v.speed);
+      const p = pathPos(v.pts, v.t), q = pathPos(v.pts, clamp(v.t + 0.01, 0, 1));
+      v.obj.position.copy(p); if (v.t < 1) v.obj.lookAt(q);
+      v.siren.intensity = Math.sin(t * 14) > 0 ? 25 : 0;
+      const burning = v.b.status === 'down' || (v.b.drill && v.b.drill > now);
+      if (v.t >= 1 && burning && Math.random() < dt * 10) { const pp = v.obj.position; puff(pp.x, 2, pp.z, 0x7dd3fc, 1, 2.5, 0.5); }
+      if (v.t >= 1 && !burning) { scene.remove(v.obj); vehicles.splice(i, 1); if (butlerState.mode !== 'walk') butlerGoTo(buildings.hero, 'เรียบร้อยขอรับ'); }
+    }
+  }
+  // รถดับเพลิงสำหรับเหตุจริง
+  for (const b of Object.values(buildings)) if (b.status === 'down' && !vehicles.some(v => v.kind === 'fire' && v.b === b)) spawnFireTruck(b);
+
+  // ── ฝน / เมฆ / ฟ้าผ่า ตาม RAM ──
+  const cloudN = Math.round(clamp((S.ram - 35) / 50, 0, 1) * clouds.length);
+  clouds.forEach((c, i) => { c.visible = i < cloudN; c.position.x += dt * 1.2; if (c.position.x > 80) c.position.x = -80; });
+  cloudM.color.setHex(0xffffff).lerp(new THREE.Color(0x6b7280), clamp((S.ram - 70) / 20, 0, 1)).lerp(new THREE.Color(0x3b4466), night01 * 0.6);
+  rain.visible = S.ram > 85;
+  if (rain.visible) { const a = rain.geometry.attributes.position; for (let k = 0; k < RAIN_N; k++) { a.array[k * 3 + 1] -= dt * 40; if (a.array[k * 3 + 1] < 0) a.array[k * 3 + 1] = 40; } a.needsUpdate = true; }
+  if (S.ram > 92 && now > lightningAt) { lightningAt = now + rand(4000, 9000); $('flash').style.transition = 'none'; $('flash').style.opacity = 0.7; requestAnimationFrame(() => { $('flash').style.transition = 'opacity .6s'; $('flash').style.opacity = 0; }); }
+
+  // ── พ่อบ้าน ──
+  const BU2 = butler.userData, bp = butler.position;
+  if (butlerState.mode === 'idle' && now > butlerState.wanderAt) { butlerState.wanderAt = now + rand(6000, 12000); const a = rand(0, Math.PI * 2); butlerState.target.set(Math.sin(a) * rand(6, 9), 0, Math.cos(a) * rand(6, 9)); butlerState.mode = 'stroll'; }
+  const dx = butlerState.target.x - bp.x, dz = butlerState.target.z - bp.z, dist = Math.hypot(dx, dz);
+  const speed = butlerState.mode === 'walk' ? 7 : 1.6;
+  if (dist > 0.15) {
+    // เดินอ้อมหอคอยถ้าเส้นทางตัดผ่าน
+    let mx = dx / dist, mz = dz / dist;
+    const ahead = Math.hypot(bp.x + mx * 2, bp.z + mz * 2);
+    if (ahead < 5.8) { const tx = -mz, tz = mx; mx = tx; mz = tz; }
+    bp.x += mx * speed * dt; bp.z += mz * speed * dt;
+    butler.rotation.y = Math.atan2(mx, mz);
+    const sw = Math.sin(t * (butlerState.mode === 'walk' ? 14 : 7)) * 0.6;
+    BU2.legL.rotation.x = sw; BU2.legR.rotation.x = -sw; BU2.armL.rotation.x = -sw * 0.8;
+    bp.y = Math.abs(Math.sin(t * 14)) * (butlerState.mode === 'walk' ? 0.15 : 0.04);
+  } else {
+    BU2.legL.rotation.x = BU2.legR.rotation.x = BU2.armL.rotation.x = 0; bp.y = 0;
+    if (butlerState.mode !== 'idle' && butlerState.mode !== 'stand') { butlerState.mode = butlerState.mode === 'walk' ? 'stand' : 'idle'; butlerState.wanderAt = now + (butlerState.mode === 'stand' ? 15000 : 5000); }
+    if (butlerState.mode === 'stand' && now > butlerState.wanderAt) butlerState.mode = 'idle';
+    BU2.armR.rotation.x = Math.sin(t * 2) * 0.05;
+  }
+  const anyFire = Object.values(buildings).some(b => b.status === 'down' || (b.drill && b.drill > now));
+  BU2.exc.visible = anyFire; BU2.exc.position.y = 3.6 + Math.sin(t * 8) * 0.15;
+  BU2.tray.visible = !anyFire;
+
+  // ── fly / tour ──
+  if (fly) {
+    fly.t = Math.min(1, fly.t + dt * 1.1); const k = smooth(0, 1, fly.t);
+    controls.target.lerpVectors(fly.fromT, fly.toT, k);
+    camera.position.lerpVectors(fly.fromP, fly.toP, k);
+    camera.zoom = lerp(fly.fromZ, fly.toZ, k); camera.updateProjectionMatrix();
+    if (fly.t >= 1) fly = null;
+  }
+  if (tour && now > tour.next) { tour.i = (tour.i + 1) % tour.ids.length; tour.next = now + 6500; const id = tour.ids[tour.i]; if (buildings[id]) { flyTo(buildings[id].group.position, id === 'hero' ? 1.5 : 2.2); S.selected = id; $('card-body').innerHTML = cardHtml(id); $('card').classList.add('show'); } }
+  controls.update();
+  renderer.render(scene, camera);
+
+  // ── labels / bubble ──
+  for (const b of Object.values(buildings)) {
+    tmpV.copy(b.group.position); tmpV.y = b.anchorY; tmpV.project(camera);
+    const vis = tmpV.z < 1 && Math.abs(tmpV.x) < 1.1 && Math.abs(tmpV.y) < 1.1;
+    b.label.style.opacity = vis ? 1 : 0;
+    b.label.style.left = ((tmpV.x + 1) / 2 * innerWidth) + 'px'; b.label.style.top = ((1 - tmpV.y) / 2 * innerHeight) + 'px';
+  }
+  const bub = $('bubble');
+  if (now < butlerState.sayUntil) {
+    tmpV.copy(bp); tmpV.y = 4.2; tmpV.project(camera);
+    bub.textContent = '🎩 ' + butlerState.say; bub.style.opacity = 1;
+    bub.style.left = ((tmpV.x + 1) / 2 * innerWidth + 40) + 'px'; bub.style.top = ((1 - tmpV.y) / 2 * innerHeight) + 'px';
+  } else bub.style.opacity = 0;
+}
+
+// ── scatter trees, cars ─────────────────────────────────────────
+function scatter() {
+  let n = 0, tries = 0;
+  while (n < 85 && tries++ < 3000) { const a = rand(0, Math.PI * 2), r = rand(12, 55); const x = Math.sin(a) * r, z = Math.cos(a) * r; if (freeSpot(x, z, 1.4)) { tree(x, z, rand(0.8, 1.35)); occupied.push({ x, z, r: 1.3 }); n++; } }
+}
+addRingCar(0x60a5fa, 0.22, 1); addRingCar(0xf472b6, 0.17, 1); addRingCar(0xfacc15, -0.2, -1); addRingCar(0xa78bfa, -0.15, -1); addRingCar(0x34d399, 0.25, 1);
+
+(async () => {
+  $('ts-v').textContent = 'เวลาจริง';
+  await Promise.all([refreshOverview(), refreshLive()]);
+  scatter();
+  buildTimeline();
+  pushFeed('🎩 บ่าววาฮิดพร้อมรับใช้ขอรับนายท่าน');
+  setInterval(refreshOverview, 10000);
+  setInterval(refreshLive, 4000);
+  frame();
+  $('loading').style.opacity = 0; setTimeout(() => $('loading').remove(), 1000);
+})();
+</script>
+</body>
+</html>

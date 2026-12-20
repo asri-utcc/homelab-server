@@ -1,0 +1,198 @@
+#!/usr/bin/env python3
+"""Unit tests for gps_speed.py."""
+
+from __future__ import annotations
+
+import io
+import json
+import math
+import sys
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from gps_speed import (
+    EARTH_RADIUS_KM,
+    GPSSpeedTracker,
+    create_http_server,
+    haversine_km,
+    main,
+    parse_timestamp,
+    process_stream,
+)
+
+
+class HaversineTests(unittest.TestCase):
+    def test_zero_distance_for_identical_points(self) -> None:
+        self.assertEqual(haversine_km(13.7563, 100.5018, 13.7563, 100.5018), 0.0)
+
+    def test_one_degree_longitude_at_equator(self) -> None:
+        dist = haversine_km(0.0, 0.0, 0.0, 1.0)
+        expected = math.radians(1.0) * EARTH_RADIUS_KM
+        self.assertAlmostEqual(dist, expected, places=6)
+
+    def test_antipodal_points_do_not_overflow(self) -> None:
+        dist = haversine_km(0.0, 0.0, 0.0, 180.0)
+        self.assertAlmostEqual(dist, math.pi * EARTH_RADIUS_KM, places=5)
+
+    def test_invalid_coordinates_raise_value_error(self) -> None:
+        with self.assertRaises(ValueError):
+            haversine_km(91.0, 0.0, 0.0, 0.0)
+        with self.assertRaises(ValueError):
+            haversine_km(0.0, -181.0, 0.0, 0.0)
+        with self.assertRaises(ValueError):
+            haversine_km(float("nan"), 0.0, 0.0, 0.0)
+
+
+class TimestampParsingTests(unittest.TestCase):
+    def test_numeric_and_iso8601_timestamps(self) -> None:
+        self.assertEqual(parse_timestamp(1700000000), 1700000000.0)
+        self.assertEqual(parse_timestamp("1700000000.5"), 1700000000.5)
+        iso_z = parse_timestamp("2026-12-20T03:30:00Z")
+        iso_offset = parse_timestamp("2026-12-20T10:30:00+07:00")
+        dt = datetime(2026, 12, 20, 3, 30, 0, tzinfo=timezone.utc)
+        self.assertEqual(iso_z, dt.timestamp())
+        self.assertEqual(iso_offset, dt.timestamp())
+
+    def test_invalid_timestamps(self) -> None:
+        for bad in ("", "not-a-time", True, float("inf")):
+            with self.assertRaises(ValueError):
+                parse_timestamp(bad)  # type: ignore[arg-type]
+
+
+class GPSSpeedTrackerTests(unittest.TestCase):
+    def test_sequential_speed_calculation_in_kmh(self) -> None:
+        tracker = GPSSpeedTracker()
+
+        first = tracker.update(0.0, 0.0, 1000.0)
+        self.assertFalse(first.has_previous)
+        self.assertEqual(first.speed_kmh, 0.0)
+        self.assertIsNotNone(tracker.previous_point)
+
+        # Travel 1 degree along equator (~111.195 km) in exactly 3600 seconds -> ~111.195 km/h.
+        second = tracker.update(0.0, 1.0, 4600.0)
+        self.assertTrue(second.has_previous)
+        self.assertEqual(second.elapsed_seconds, 3600.0)
+        expected_km = math.radians(1.0) * EARTH_RADIUS_KM
+        self.assertAlmostEqual(second.distance_km, expected_km, places=6)
+        self.assertAlmostEqual(second.speed_kmh, expected_km, places=6)
+        self.assertAlmostEqual(second.speed_mps, (expected_km * 1000.0) / 3600.0, places=6)
+
+        # Stationary third update -> 0 km/h, elapsed 60s from second point.
+        third = tracker.update(0.0, 1.0, 4660.0)
+        self.assertTrue(third.has_previous)
+        self.assertEqual(third.elapsed_seconds, 60.0)
+        self.assertEqual(third.speed_kmh, 0.0)
+
+    def test_out_of_order_or_duplicate_timestamp_rejected(self) -> None:
+        tracker = GPSSpeedTracker()
+        tracker.update(13.7563, 100.5018, 1000.0)
+        with self.assertRaises(ValueError):
+            tracker.update(13.7570, 100.5020, 1000.0)
+        with self.assertRaises(ValueError):
+            tracker.update(13.7570, 100.5020, 999.0)
+
+    def test_persistent_state_file_and_reset(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            state_path = Path(tmp_dir) / "gps_state.json"
+
+            t1 = GPSSpeedTracker(state_file=state_path)
+            m1 = t1.update(13.7563, 100.5018, "2026-12-20T10:00:00+07:00")
+            self.assertFalse(m1.has_previous)
+            self.assertTrue(state_path.exists())
+
+            # New tracker instance loads previous coordinate and timestamp from disk.
+            t2 = GPSSpeedTracker(state_file=state_path)
+            m2 = t2.update(13.7653, 100.5018, "2026-12-20T10:01:00+07:00")
+            self.assertTrue(m2.has_previous)
+            self.assertEqual(m2.elapsed_seconds, 60.0)
+            # ~0.009 deg latitude is ~1.00075 km in 60s -> ~60.045 km/h.
+            self.assertAlmostEqual(m2.speed_kmh, 60.045, places=1)
+
+            t2.reset()
+            self.assertIsNone(t2.previous_point)
+            self.assertFalse(state_path.exists())
+
+    def test_stream_mode_csv_and_json_lines(self) -> None:
+        tracker = GPSSpeedTracker()
+        stream = io.StringIO(
+            "# comment line\n"
+            "0.0,0.0,1000\n"
+            '{"latitude": 0.0, "longitude": 0.5, "timestamp": 2800}\n'
+        )
+        out = io.StringIO()
+        err = io.StringIO()
+        exit_code = process_stream(tracker, stream=stream, out=out, err=err, as_json=True)
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(err.getvalue(), "")
+        lines = [json.loads(line) for line in out.getvalue().strip().splitlines()]
+        self.assertEqual(len(lines), 2)
+        self.assertFalse(lines[0]["has_previous"])
+        self.assertTrue(lines[1]["has_previous"])
+        expected_kmh = (math.radians(0.5) * EARTH_RADIUS_KM) / 0.5
+        self.assertAlmostEqual(lines[1]["speed_kmh"], expected_kmh, places=3)
+
+    def test_cli_single_point_with_state_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            state_path = Path(tmp_dir) / "cli_state.json"
+            rc1 = main(["--lat", "13.7563", "--lon", "100.5018", "--timestamp", "1000", "--state-file", str(state_path)])
+            rc2 = main(["--lat", "13.7653", "--lon", "100.5018", "--timestamp", "1060", "--state-file", str(state_path), "--json"])
+            rc3 = main(["--reset", "--state-file", str(state_path)])
+            self.assertEqual((rc1, rc2, rc3), (0, 0, 0))
+            self.assertFalse(state_path.exists())
+
+    def test_http_service_endpoints(self) -> None:
+        tracker = GPSSpeedTracker()
+        server = create_http_server(tracker, host="127.0.0.1", port=0)
+        port = server.server_address[1]
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=5) as resp:
+                health = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(health["status"], "ok")
+                self.assertFalse(health["has_previous"])
+
+            def post_json(path: str, data: dict) -> dict:
+                req = urllib.request.Request(
+                    f"http://127.0.0.1:{port}{path}",
+                    data=json.dumps(data).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=5) as resp:
+                    return json.loads(resp.read().decode("utf-8"))
+
+            first = post_json("/speed", {"latitude": 0.0, "longitude": 0.0, "timestamp": 1000})
+            self.assertFalse(first["has_previous"])
+
+            second = post_json("/speed", {"lat": 0.0, "lon": 1.0, "timestamp": 4600})
+            self.assertTrue(second["has_previous"])
+            self.assertGreater(second["speed_kmh"], 110.0)
+
+            reset_resp = post_json("/reset", {})
+            self.assertEqual(reset_resp["status"], "reset")
+
+            bad_req = urllib.request.Request(
+                f"http://127.0.0.1:{port}/speed",
+                data=json.dumps({"latitude": 999.0, "longitude": 0.0}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(bad_req, timeout=5)
+            self.assertEqual(ctx.exception.code, 400)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
+
+
+if __name__ == "__main__":
+    unittest.main()

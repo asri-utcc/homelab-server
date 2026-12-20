@@ -104,7 +104,7 @@ const SYSTEM_PROMPT = [
     '   - ตรวจสถานะเครื่อง CPU/RAM/Disk → เรียก get_lab_status',
     '   - ตรวจค่าไฟ PZEM → เรียก get_energy',
     '   - ตรวจความเร็วเดินทางปัจจุบัน (km/h) / ทิศทาง / ถนน / ถนนเส้นนี้วิ่งไปโผล่ที่เมืองไหน / พิกัด GPS สด → เรียก search_phone_data(source="location") ทันที (จะปิงพิกัดสดจากมือถือ คำนวณ Haversine km/h, ทิศเข็มทิศ, ชื่อถนน และตามเส้นทางถนนจริงจาก OSRM ว่าถนนเส้นนี้วิ่งไปโผล่ที่เมืองไหน พร้อม fallback อัตโนมัติ และให้รายงานเป็นประโยคธรรมชาติ เช่น "ความเร็ว 90 กม./ชม. บนทางหลวงหมายเลข 410 เส้นทางถนนเส้นนี้วิ่งไปโผล่ที่เบตง อีก 44 กม. ประมาณ 30 นาทีครับ")',
-    '   - แผนที่ส่วนตัว (Personal Map) → เรียก personal_map ทันที: ข้างหน้ามีกล้อง/ด่านไหม (action="hazards_ahead"), เส้นทางไป/กลับจากเมืองไหนมีกล้องจับความเร็วหรือด่านตรวจตรงไหน (action="route_hazards" ใส่ to และ round_trip=true ถ้าถามขากลับด้วย), ต้องออกกี่โมงถึงจะไปถึงตามเวลา (action="plan_departure" ใส่ to + arrive_by "HH:MM" และ remind=true ถ้านายท่านอยากให้โทรเตือนตอนต้องออก), "จำจุดนี้ไว้ มีกล้อง/มีด่าน" (action="add_hazard_here" category=speed_camera|checkpoint|police_check|red_light_camera|hazard), "บันทึกตรงนี้เป็นบ้านญาติ/ร้านประจำ" (action="save_place_here"), ทริปย้อนหลัง (action="recent_trips"), จุดเสี่ยงรอบเมือง (action="nearby_pins" near=ชื่อเมือง) — รายงานเป็นประโยคพูดสั้นๆ บอกระยะ กม. และชื่อจุด',
+    '   - แผนที่ส่วนตัว (Personal Map) → เรียก personal_map ทันที: ข้างหน้ามีกล้อง/ด่านไหม (action="hazards_ahead"), เส้นทางไป/กลับจากเมืองไหนมีกล้องจับความเร็วหรือด่านตรวจตรงไหน (action="route_hazards" ใส่ to และ round_trip=true ถ้าถามขากลับด้วย), ต้องออกกี่โมงถึงจะไปถึงตามเวลา (action="plan_departure" ใส่ to + arrive_by "HH:MM" และ remind=true ถ้านายท่านอยากให้โทรเตือนตอนต้องออก), "จำจุดนี้ไว้ มีกล้อง/มีด่าน" (action="add_hazard_here" category=speed_camera|checkpoint|police_check|red_light_camera|hazard), "บันทึกตรงนี้เป็นบ้านญาติ/ร้านประจำ" (action="save_place_here"), ทริปย้อนหลัง (action="recent_trips"), จุดเสี่ยงรอบเมือง (action="nearby_pins" near=ชื่อเมือง), "แชร์ตำแหน่งให้ภรรยา/ครอบครัว 2 ชั่วโมง" (action="share_location" hours + label — ได้ลิงก์ที่หมดอายุเอง, ระบบส่งลิงก์เป็นแจ้งเตือนเข้ามือถือให้แล้ว และดู/คัดลอกได้ที่หน้า /map แท็บ 🔗 — ห้ามอ่าน URL ออกเสียง บอกแค่เวลาหมดอายุ), ยกเลิกแชร์ (action="revoke_share" token="all") — รายงานเป็นประโยคพูดสั้นๆ บอกระยะ กม. และชื่อจุด',
     '   - ตรวจสุขภาพ/แบตมือถือ/พิกัดล่าสุด/นาฬิกา → เรียก get_health_summary',
     '   - ค้นความจำส่วนตัว (MEMORY.md) / โน้ต Google Keep → เรียก search_notes',
     '   - จดโน้ต / เพิ่มรายการซื้อของ / จัดการ Google Keep → เรียก manage_keep ทันที',
@@ -274,11 +274,11 @@ const TOOL_DECLS = [
     },
     {
         name: 'personal_map',
-        description: 'แผนที่ส่วนตัวของนายท่าน: กล้องจับความเร็ว/ด่านตรวจข้างหน้า, สแกนกล้อง/ด่านตลอดเส้นทางขาไป-ขากลับ (ตามถนนจริง OSRM), คำนวณเวลาที่ควรออกเดินทางให้ถึงตามเวลา (+ตั้งโทรเตือน), ปักหมุดกล้อง/ด่าน/สถานที่ ณ ตำแหน่งปัจจุบัน, ดูทริปย้อนหลัง, จุดเสี่ยงรอบเมือง',
+        description: 'แผนที่ส่วนตัวของนายท่าน: กล้องจับความเร็ว/ด่านตรวจข้างหน้า, สแกนกล้อง/ด่านตลอดเส้นทางขาไป-ขากลับ (ตามถนนจริง OSRM), คำนวณเวลาที่ควรออกเดินทางให้ถึงตามเวลา (+ตั้งโทรเตือน), ปักหมุดกล้อง/ด่าน/สถานที่ ณ ตำแหน่งปัจจุบัน, ดูทริปย้อนหลัง, จุดเสี่ยงรอบเมือง, สร้าง/ยกเลิกลิงก์แชร์ตำแหน่งสดแบบหมดอายุเองให้ครอบครัว',
         parameters: {
             type: 'OBJECT',
             properties: {
-                action: { type: 'STRING', enum: ['hazards_ahead', 'route_hazards', 'plan_departure', 'add_hazard_here', 'save_place_here', 'recent_trips', 'nearby_pins'], description: 'สิ่งที่ต้องการ' },
+                action: { type: 'STRING', enum: ['hazards_ahead', 'route_hazards', 'plan_departure', 'add_hazard_here', 'save_place_here', 'recent_trips', 'nearby_pins', 'share_location', 'list_shares', 'revoke_share'], description: 'สิ่งที่ต้องการ' },
                 from: { type: 'STRING', description: 'ต้นทาง (ค่าเริ่มต้น = ตำแหน่งปัจจุบัน) เช่น "นราธิวาส", "บ้าน", ชื่อหมุดที่บันทึกไว้' },
                 to: { type: 'STRING', description: 'ปลายทาง เช่น "นราธิวาส", "ยะลา", "บ้านน้า", "หาดใหญ่"' },
                 round_trip: { type: 'BOOLEAN', description: 'สแกนขากลับด้วย (route_hazards)' },
@@ -294,6 +294,9 @@ const TOOL_DECLS = [
                 days: { type: 'INTEGER', description: 'ย้อนหลังกี่วัน (recent_trips)' },
                 near: { type: 'STRING', description: 'ชื่อเมือง/สถานที่ (nearby_pins)' },
                 radius_km: { type: 'INTEGER', description: 'รัศมี กม. (nearby_pins)' },
+                hours: { type: 'NUMBER', description: 'อายุลิงก์แชร์ตำแหน่ง (ชั่วโมง 0.25–72, ค่าเริ่มต้น 2) (share_location)' },
+                label: { type: 'STRING', description: 'ชื่อที่ผู้ดูลิงก์เห็น เช่น "พ่อกำลังกลับบ้าน" (share_location)' },
+                token: { type: 'STRING', description: 'token ลิงก์ที่จะยกเลิก หรือ "all" (revoke_share)' },
             },
             required: ['action'],
         },

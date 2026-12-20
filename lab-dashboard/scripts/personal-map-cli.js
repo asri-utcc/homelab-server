@@ -27,6 +27,10 @@ const USAGE = `personal-map — แผนที่ส่วนตัวของ
   personal-map trips [--days N]                  ทริปย้อนหลัง
   personal-map alerts [--limit N]                ประวัติการเตือน
   personal-map osm-import [--scope th|south]     นำเข้ากล้อง/ด่านจาก OpenStreetMap
+  personal-map share [ชั่วโมง] [--label X] [--trail นาที] [--no-speed]
+                                                 สร้างลิงก์แชร์ตำแหน่งสดแบบหมดอายุเอง (ค่าเริ่มต้น 2 ชม.)
+  personal-map shares                            ลิงก์แชร์ที่ยังใช้งานอยู่
+  personal-map unshare [token|all]               ยกเลิกลิงก์แชร์
 
   เพิ่ม --json เพื่อดูผลดิบ  ·  หน้าเว็บ: https://homelab.tail285279.ts.net/map`;
 
@@ -120,6 +124,14 @@ function printOut(cmd, r) {
             for (const a of r.alerts) console.log(`${a.date} ${a.hhmm} [${a.kind}/${a.action}] ${a.message}`);
             if (!r.alerts.length) console.log('ยังไม่มีการเตือน');
             return;
+        case 'share':
+            console.log(r.ok ? `🔗 ${r.url}\n   หมดอายุ ${r.expires_th} น.${r.public_ready ? '' : '\n   ⚠️ เปิด Tailscale Funnel ไม่สำเร็จ — คนนอก tailnet ยังเปิดไม่ได้'}` : `❌ ${r.error}`);
+            return;
+        case 'shares':
+            if (!r.links || !r.links.length) { console.log('ไม่มีลิงก์แชร์ที่ใช้งานอยู่'); return; }
+            for (const l of r.links) console.log(`🔗 ${l.label || '(ไม่มีชื่อ)'} · ถึง ${l.expires_th} · เปิดดู ${l.views} ครั้ง\n   ${l.url}\n   token: ${l.token}`);
+            return;
+        case 'unshare': console.log(r.message || JSON.stringify(r)); return;
         case 'osm-import':
             console.log(`✅ OSM ${r.scopeLabel}: ${r.fetched} จุด (ใหม่ ${r.added}, อัปเดต ${r.updated}, ลบ ${r.removed}, คงค่าที่นายท่านแก้ ${r.keptUserEdits})`);
             return;
@@ -151,6 +163,11 @@ async function main() {
         case 'trips': r = await call('tool', { action: 'recent_trips', days: opt.days != null ? Number(opt.days) : 7 }); break;
         case 'alerts': r = await call('alerts', { limit: opt.limit || 20 }, { path: `/api/map/alerts?limit=${Number(opt.limit) || 20}` }); break;
         case 'osm-import': r = await call('osm-import', { scope: opt.scope || 'th' }, { path: '/api/map/osm-import', body: { scope: opt.scope || 'th' } }); break;
+        case 'share':
+            r = await call('tool', { action: 'share_location', hours: pos[1] != null ? Number(pos[1]) : 2, label: opt.label || '', trail_min: opt.trail != null ? Number(opt.trail) : 30, show_speed: !opt['no-speed'] });
+            break;
+        case 'shares': r = await call('tool', { action: 'list_shares' }); break;
+        case 'unshare': r = await call('tool', { action: 'revoke_share', token: pos[1] || 'all' }); break;
         default:
             console.error(`ไม่รู้จักคำสั่ง "${cmd}"\n\n${USAGE}`);
             process.exitCode = 2;

@@ -124,6 +124,7 @@
     <button class="tab" data-tab="pins">📍 หมุด</button>
     <button class="tab" data-tab="route">🧭 เส้นทาง</button>
     <button class="tab" data-tab="trips">🕓 ทริป</button>
+    <button class="tab" data-tab="share">🔗</button>
     <button class="tab" data-tab="settings">⚙️</button>
   </div>
   <div class="body">
@@ -266,6 +267,31 @@
         <div class="legend"><span><i class="sw" style="background:#22c55e"></i>&lt;40</span><span><i class="sw" style="background:#eab308"></i>40–80</span><span><i class="sw" style="background:#f97316"></i>80–100</span><span><i class="sw" style="background:#ef4444"></i>&gt;100 กม./ชม.</span></div>
       </div>
       <div class="list" id="tp-list"></div>
+    </section>
+
+    <!-- SHARE -->
+    <section class="sec" id="sec-share">
+      <div class="card">
+        <h3>🔗 แชร์ตำแหน่งสดให้ครอบครัว</h3>
+        <div class="muted">ได้ลิงก์ที่เปิดดูตำแหน่งสดได้จากมือถือทุกเครื่อง (ไม่ต้องล็อกอิน) และ<b>หมดอายุเอง</b> ผู้ดูเห็นแค่ตำแหน่ง ความเร็ว และเส้นทางช่วงสั้นๆ ไม่เห็นหมุด ทริป หรือข้อมูลอื่น</div>
+        <div class="grid2">
+          <div><label class="f">อายุลิงก์</label><select id="sh-hours">
+            <option value="0.5">30 นาที</option><option value="1">1 ชั่วโมง</option><option value="2" selected>2 ชั่วโมง</option>
+            <option value="4">4 ชั่วโมง</option><option value="8">8 ชั่วโมง</option><option value="24">1 วัน</option><option value="72">3 วัน</option></select></div>
+          <div><label class="f">แสดงเส้นทางย้อนหลัง</label><select id="sh-trail">
+            <option value="0">ไม่แสดง</option><option value="15">15 นาที</option><option value="30" selected>30 นาที</option><option value="60">1 ชั่วโมง</option><option value="180">3 ชั่วโมง</option></select></div>
+        </div>
+        <label class="f">ชื่อที่ผู้ดูเห็น</label>
+        <input id="sh-label" maxlength="60" placeholder="เช่น กำลังกลับบ้าน">
+        <label class="muted" style="display:block;margin-top:6px"><input type="checkbox" id="sh-speed" checked> แสดงความเร็วและทิศทาง</label>
+        <div class="row" style="margin-top:8px"><button class="btn pri" id="sh-create">➕ สร้างลิงก์</button></div>
+      </div>
+      <div class="card">
+        <h3>ลิงก์ที่ใช้งานอยู่</h3>
+        <div id="sh-list" class="muted">—</div>
+        <div class="row" style="margin-top:8px"><button class="btn sm" id="sh-revoke-all">⛔ ยกเลิกทั้งหมด</button></div>
+        <div class="muted" id="sh-funnel" style="margin-top:6px"></div>
+      </div>
     </section>
 
     <!-- SETTINGS -->
@@ -747,6 +773,66 @@
   $('t-voice').onclick = async () => { try { await api('/api/map/test-alert', { body: { action: 'voice' } }); toast('ส่งเสียงเตือนทดสอบไปที่มือถือแล้วครับ'); refreshAlerts(); } catch (e) { toast(e.message); } };
   $('t-call').onclick = async () => { try { const j = await api('/api/map/test-alert', { body: { action: 'call' } }); toast(j.result.action === 'incoming_call' ? 'กำลังโทรเข้ามือถือครับ' : 'ส่งแบบ ' + j.result.action); refreshAlerts(); } catch (e) { toast(e.message); } };
 
+  // ── Share links ────────────────────────────────────────────────────────
+  async function copyText(t) {
+    try { await navigator.clipboard.writeText(t); return true; } catch (_) {
+      const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select();
+      let ok = false; try { ok = document.execCommand('copy'); } catch (_) { /* ignore */ }
+      ta.remove(); return ok;
+    }
+  }
+  async function shareOut(l) {
+    const text = `📍 ${l.label || 'ตำแหน่งสดของผม'} (ดูได้ถึง ${l.expires_th} น.)`;
+    if (navigator.share) { try { await navigator.share({ title: 'ตำแหน่งสด', text, url: l.url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+    toast((await copyText(l.url)) ? 'คัดลอกลิงก์แล้วครับ' : l.url, 6000);
+  }
+  let shareLinks = [];
+  async function loadShares() {
+    try {
+      const j = await api('/api/map/share');
+      shareLinks = j.links;
+      $('sh-list').innerHTML = j.links.length ? j.links.map((l, i) => `
+        <div style="border:1px solid var(--border);border-radius:10px;padding:8px;margin-top:6px">
+          <div><b>${esc(l.label || 'ไม่มีชื่อ')}</b> · เหลือ ${l.minutes_left >= 60 ? Math.floor(l.minutes_left / 60) + ' ชม. ' : ''}${l.minutes_left % 60} นาที (ถึง ${esc(l.expires_th)})</div>
+          <div class="muted" style="word-break:break-all;font-size:11px">${esc(l.url)}</div>
+          <div class="muted" style="font-size:11px">👀 เปิดดู ${l.views} ครั้ง${l.last_view_at ? ' · ล่าสุด ' + hhmm(l.last_view_at) : ''}</div>
+          <div class="row" style="margin-top:6px;gap:6px">
+            <button class="btn sm" data-sh="send" data-i="${i}">📤 ส่ง</button>
+            <button class="btn sm" data-sh="copy" data-i="${i}">📋 คัดลอก</button>
+            <button class="btn sm" data-sh="extend" data-i="${i}">⏩ +1 ชม.</button>
+            <button class="btn sm" data-sh="revoke" data-i="${i}">⛔ ยกเลิก</button>
+          </div>
+        </div>`).join('') : 'ยังไม่มีลิงก์ที่ใช้งานอยู่ครับ';
+      const f = j.funnel;
+      $('sh-funnel').textContent = !f ? '' : f.public ? '🌐 ช่องทางสาธารณะเปิดอยู่ (ปิดเองเมื่อไม่มีลิงก์เหลือ)' : j.links.length ? '⚠️ ช่องทางสาธารณะยังไม่เปิด — คนนอก Tailscale อาจเปิดลิงก์ไม่ได้' : '🔒 ช่องทางสาธารณะปิดอยู่ (ไม่มีลิงก์)';
+    } catch (e) { $('sh-list').textContent = 'โหลดไม่ได้: ' + e.message; }
+  }
+  $('sh-list').onclick = async (ev) => {
+    const b = ev.target.closest('[data-sh]'); if (!b) return;
+    const l = shareLinks[+b.dataset.i]; if (!l) return;
+    try {
+      if (b.dataset.sh === 'send') return shareOut(l);
+      if (b.dataset.sh === 'copy') { toast((await copyText(l.url)) ? 'คัดลอกลิงก์แล้วครับ' : l.url); return; }
+      if (b.dataset.sh === 'extend') { await api('/api/map/share', { body: { extend: true, token: l.token, hours: 1 } }); toast('ต่ออายุอีก 1 ชั่วโมงแล้วครับ'); }
+      if (b.dataset.sh === 'revoke') { if (!confirm('ยกเลิกลิงก์นี้? ผู้ที่มีลิงก์จะดูไม่ได้ทันที')) return; await api('/api/map/share?token=' + encodeURIComponent(l.token), { method: 'DELETE' }); toast('ยกเลิกลิงก์แล้วครับ'); }
+      loadShares();
+    } catch (e) { toast(e.message); }
+  };
+  $('sh-create').onclick = async () => {
+    const b = $('sh-create'); b.disabled = true;
+    try {
+      const j = await api('/api/map/share', { body: { hours: +$('sh-hours').value, trailMin: +$('sh-trail').value, label: $('sh-label').value.trim(), showSpeed: $('sh-speed').checked } });
+      await loadShares();
+      if (!j.funnel.public) toast('สร้างลิงก์แล้ว แต่เปิดช่องทางสาธารณะไม่สำเร็จ: ' + (j.funnel.error || ''), 7000);
+      await shareOut(j.link);
+    } catch (e) { toast(e.message); }
+    b.disabled = false;
+  };
+  $('sh-revoke-all').onclick = async () => {
+    if (!confirm('ยกเลิกลิงก์แชร์ตำแหน่งทั้งหมด?')) return;
+    try { const j = await api('/api/map/share?token=all', { method: 'DELETE' }); toast(`ยกเลิกแล้ว ${j.revoked} ลิงก์`); loadShares(); } catch (e) { toast(e.message); }
+  };
+
   async function loadState() {
     const j = await api('/api/map/state');
     CATS = j.categories;
@@ -764,6 +850,7 @@
     document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === name));
     document.querySelectorAll('.sec').forEach((s) => s.classList.toggle('active', s.id === 'sec-' + name));
     if (name === 'trips') loadTrips();
+    if (name === 'share') loadShares();
     if (name === 'live') { refreshAlerts(); }
   }
   document.querySelectorAll('.tab').forEach((t) => t.onclick = () => switchTab(t.dataset.tab));
@@ -782,6 +869,7 @@
     setInterval(() => { if (!document.hidden) refreshAlerts(); }, 30000);
     const qs = new URLSearchParams(location.search);
     if (qs.get('to')) { $('rt-to').value = qs.get('to'); switchTab('route'); }
+    if (qs.get('tab') === 'share') switchTab('share');
   })();
 })();
 </script>

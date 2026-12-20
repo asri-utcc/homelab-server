@@ -1,6 +1,6 @@
 ---
 name: personal-map
-description: Personal Map OS for the owner — speed cameras / checkpoints (ด่านตรวจ) / hazards pinned on a private map (own pins + OpenStreetMap import), live driving alerts that CALL the owner when speeding toward a camera ~2 km ahead, trip history with replay, route risk scan for outbound AND return legs along real roads (OSRM), departure-time planning ("ต้องออกกี่โมง") with optional reminder call, and saved places (home, relatives, favourite shops) with arrival notes. Use when the user asks e.g. "ทางไปนราธิวาสมีด่าน/กล้องตรงไหนบ้าง", "ขากลับมีกล้องไหม", "ต้องออกกี่โมงถึงจะถึงบ้านน้า 5 โมงเย็น", "จำจุดนี้ไว้ มีกล้อง/มีด่าน", "บันทึกบ้านญาติ", "ทริปเมื่อวานไปไหนบ้าง", "เปิดแผนที่ส่วนตัว", "ตั้งค่าเตือนกล้องจับความเร็ว".
+description: Personal Map OS for the owner — speed cameras / checkpoints (ด่านตรวจ) / hazards pinned on a private map (own pins + OpenStreetMap import), live driving alerts that CALL the owner when speeding toward a camera ~2 km ahead, trip history with replay, route risk scan for outbound AND return legs along real roads (OSRM), departure-time planning ("ต้องออกกี่โมง") with optional reminder call, and saved places (home, relatives, favourite shops) with arrival notes. Use when the user asks e.g. "ทางไปนราธิวาสมีด่าน/กล้องตรงไหนบ้าง", "ขากลับมีกล้องไหม", "ต้องออกกี่โมงถึงจะถึงบ้านน้า 5 โมงเย็น", "จำจุดนี้ไว้ มีกล้อง/มีด่าน", "บันทึกบ้านญาติ", "ทริปเมื่อวานไปไหนบ้าง", "เปิดแผนที่ส่วนตัว", "ตั้งค่าเตือนกล้องจับความเร็ว", "แชร์ตำแหน่งให้ภรรยา/ครอบครัว 2 ชั่วโมง", "ส่งลิงก์ตำแหน่งชั่วคราว", "ยกเลิกแชร์ตำแหน่ง".
 ---
 
 # Personal Map OS (แผนที่ส่วนตัว)
@@ -11,12 +11,12 @@ departure planning and live in-car alerts.
 ## Components (single source of truth)
 - Backend module: `/home/dev/projects/lab-dashboard/personal-map-manager.js` (tables `map_hazards`, `map_trips`,
   `map_alert_log`, `map_kv` inside `/home/dev/.gemini/personal-vault.db`; places reuse `saved_places`).
-- Web UI: `https://homelab.tail285279.ts.net/map` (tabs: สด / หมุด / เส้นทาง / ทริป / ตั้งค่า). Deep link to a
+- Web UI: `https://homelab.tail285279.ts.net/map` (tabs: สด / หมุด / เส้นทาง / ทริป / 🔗 แชร์ / ตั้งค่า). Deep link to a
   route scan: `/map?to=<ปลายทาง>`.
 - API (local, no auth needed from homelab): `http://172.17.0.1:8090/api/map/*`
   (`state`, `pins`, `hazards`, `hazards/here`, `hazards/feedback`, `osm-import`, `trips`, `trips/<id>`,
   `trips/rebuild`, `live`, `route-scan`, `plan-departure`, `search`, `settings`, `alerts`, `simulate`,
-  `test-alert`, `tool`).
+  `test-alert`, `tool`, `share` GET list · POST create/extend · DELETE `?token=<t|all>`).
 - Phone ingest: `POST /api/mobile/telemetry` (every 15 min) and `POST /api/mobile/location` (Driving Mode batches
   every ~4 s from Homelab Android ≥ v1.6.0). Every fix runs the alert engine.
 - AI Call tool: `personal_map` (actions below) in `voice-call-manager.js`.
@@ -34,6 +34,8 @@ departure planning and live in-car alerts.
 | ทริปย้อนหลัง | `timeout 30 personal-map trips --days 7` |
 | ประวัติการเตือน | `timeout 30 personal-map alerts` |
 | อัปเดตข้อมูล OSM | `timeout 150 personal-map osm-import` |
+| แชร์ตำแหน่งสดให้ครอบครัว (ลิงก์หมดอายุเอง) | `timeout 60 personal-map share 2 --label "กำลังกลับบ้าน" [--trail 30] [--no-speed]` |
+| ลิงก์แชร์ที่ใช้งานอยู่ / ยกเลิก | `timeout 30 personal-map shares` · `timeout 60 personal-map unshare all` (or a token) |
 
 Add `--json` for raw data. Destinations accept saved-place names, Thai town/province names, `lat,lng`, or free
 text (Nominatim fallback). Always mention the km-mark (`กม. X`) and name/area of each camera/checkpoint, and say
@@ -60,3 +62,16 @@ when a route had none. Pin settings or bulk edits → point นายท่า�
 - Departure planner = OSRM duration × personal pace factor (median of real trips vs OSRM, default 1.15) × traffic
   factor (weekday peaks 1.15, Friday evening 1.2) + checkpoint delay (2 min, strict ×2) + stops + buffer.
 - Test without driving: `/map` → ⚙️ → ทดสอบเสียง/ทดสอบโทร, or right-click/long-press the map to simulate.
+
+## Temporary location share links (ลิงก์แชร์ตำแหน่งชั่วคราว)
+- Module `lab-dashboard/map-share-manager.js`, table `map_share_links`, viewer page `lab-dashboard/share-page.html`.
+- URL `https://homelab.tail285279.ts.net:10000/share/<token>` — opens on ANY phone without Tailscale/login.
+  Token = 144-bit random; 15 min – 72 h (default 2 h); extend/revoke from `/map` 🔗 or CLI. Expired/revoked → 410.
+- Isolation: a separate HTTP server on `127.0.0.1:8191` that only knows `/share/<token>`, `/share/<token>/data`
+  and `/share/_/leaflet.*` — never proxies into lab-dashboard (whose local API trusts 172.17.0.1/localhost).
+- Tailscale Funnel on port 10000 (separate from dashboard :443 and AI Gateway :8443) is turned ON only while an
+  active link exists and OFF automatically within ~1 min after the last link expires/is revoked.
+- Viewer sees: latest fix (5-dec), speed/direction (optional), area name (cached geocode / nearest town — never
+  saved-place names), and a trail limited to `trail_min` (≤ link creation − trail_min). No pins, trips or alerts.
+- Owner gets a push "👀 มีคนเปิดลิงก์แชร์ตำแหน่ง" on the first view; `share_location` also pushes the URL.
+- In AI Call never read the URL aloud — say it was sent to the phone + expiry time.

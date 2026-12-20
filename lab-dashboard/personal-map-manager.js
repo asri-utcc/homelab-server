@@ -20,6 +20,7 @@
  */
 
 const personalDb = require('./personal-db-manager');
+const { createMapShare } = require('./map-share-manager');
 
 const {
     ensureDb,
@@ -1075,6 +1076,17 @@ function createPersonalMapManager({ pushManager = null, getVoiceCall = () => nul
         pendingFix: null,
     };
     let timers = [];
+    const share = createMapShare({
+        logger,
+        onFirstView: (link) => dispatch({
+            action: 'notify',
+            title: '👀 มีคนเปิดลิงก์แชร์ตำแหน่ง',
+            text: `ลิงก์${link.label ? ` "${link.label}"` : ''} ถูกเปิดดูแล้ว (หมดอายุ ${link.expires_th})`,
+            category: 'mapShare',
+            tag: `map-share-${link.token.slice(0, 8)}`,
+            urgency: 'normal',
+        }),
+    });
 
     function recentAlert(refId, level, cooldownMin, nowMs) {
         const r = db().prepare('SELECT ts, level FROM map_alert_log WHERE ref_id = ? AND ts >= ? ORDER BY ts DESC LIMIT 5')
@@ -1457,8 +1469,32 @@ function createPersonalMapManager({ pushManager = null, getVoiceCall = () => nul
                     pins: pins.map((h) => ({ category: h.category_th, name: h.name, km: round(h.d / 1000, 1), maxspeed_kmh: h.maxspeed_kmh, strict: h.severity >= 3 })),
                 };
             }
+            case 'share_location': {
+                const r = await share.create({ hours: args.hours, minutes: args.minutes, label: args.label || args.name || '', showSpeed: args.show_speed !== false, trailMin: args.trail_min != null ? args.trail_min : 30 });
+                const l = r.link;
+                if (args.notify !== false) {
+                    await dispatch({ action: 'notify', title: '🔗 ลิงก์แชร์ตำแหน่ง (หมดอายุ ' + l.expires_th + ')', text: l.url, category: 'mapShare', tag: `map-share-new-${l.token.slice(0, 8)}`, urgency: 'normal' }).catch(() => null);
+                }
+                return {
+                    ok: true,
+                    url: l.url,
+                    expires_th: l.expires_th,
+                    minutes_left: l.minutes_left,
+                    public_ready: r.funnel.public,
+                    message: `สร้างลิงก์แชร์ตำแหน่งแล้วครับ หมดอายุ ${l.expires_th} น. ส่งลิงก์นี้ให้คนในครอบครัวได้เลย: ${l.url}`
+                        + (r.funnel.public ? '' : ' (⚠️ เปิดช่องทางสาธารณะไม่สำเร็จ คนนอก Tailscale อาจยังเปิดไม่ได้)'),
+                };
+            }
+            case 'list_shares': {
+                const links = share.list();
+                return { ok: true, count: links.length, links: links.map((l) => ({ token: l.token, label: l.label, url: l.url, expires_th: l.expires_th, minutes_left: l.minutes_left, views: l.views })) };
+            }
+            case 'revoke_share': {
+                const r = await share.revoke(args.token || 'all');
+                return { ok: true, revoked: r.revoked, message: r.revoked ? `ยกเลิกลิงก์แชร์ตำแหน่งแล้ว ${r.revoked} ลิงก์ครับ` : 'ไม่มีลิงก์ที่ต้องยกเลิกครับ' };
+            }
             default:
-                return { ok: false, error: 'action ต้องเป็น hazards_ahead | route_hazards | plan_departure | add_hazard_here | save_place_here | recent_trips | nearby_pins' };
+                return { ok: false, error: 'action ต้องเป็น hazards_ahead | route_hazards | plan_departure | add_hazard_here | save_place_here | recent_trips | nearby_pins | share_location | list_shares | revoke_share' };
         }
     }
 
@@ -1484,6 +1520,7 @@ function createPersonalMapManager({ pushManager = null, getVoiceCall = () => nul
                 const b = await readJsonBody(req, max).catch(() => ({}));
                 return b && typeof b === 'object' ? b : {};
             };
+            if (await share.handle(req, res, p, url, { sendJson, readJsonBody })) return true;
             if (req.method === 'GET' && p === '/api/map/state') {
                 sendJson(res, 200, {
                     ok: true,
@@ -1628,8 +1665,9 @@ function createPersonalMapManager({ pushManager = null, getVoiceCall = () => nul
         first.unref && first.unref();
         every.unref && every.unref();
         timers = [first, every];
+        share.start();
     }
-    function stop() { for (const t of timers) { clearTimeout(t); clearInterval(t); } timers = []; }
+    function stop() { for (const t of timers) { clearTimeout(t); clearInterval(t); } timers = []; share.stop(); }
 
     return {
         handle,
@@ -1643,6 +1681,7 @@ function createPersonalMapManager({ pushManager = null, getVoiceCall = () => nul
         scheduleDepartureReminder,
         start,
         stop,
+        share,
         _state: state,
     };
 }

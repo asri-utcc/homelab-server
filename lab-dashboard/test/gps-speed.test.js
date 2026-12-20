@@ -170,6 +170,70 @@ async function run() {
         assert.ok(ctx.routeSummaryTh.includes('ทางหลวงหมายเลข 4066'));
     });
 
+    await check('negative and out-of-range bearings normalize safely without crashing', async () => {
+        assert.deepEqual(personalDb.bearingToCardinal(-45), { th: 'ตะวันตกเฉียงเหนือ', en: 'NW' });
+        assert.deepEqual(personalDb.bearingToCardinal(-180), { th: 'ใต้', en: 'S' });
+        assert.deepEqual(personalDb.bearingToCardinal(-1), { th: 'เหนือ', en: 'N' });
+        assert.deepEqual(personalDb.bearingToCardinal(359.9), { th: 'เหนือ', en: 'N' });
+        assert.deepEqual(personalDb.bearingToCardinal(null), { th: 'อยู่กับที่', en: '-' });
+        assert.deepEqual(personalDb.bearingToCardinal(''), { th: 'อยู่กับที่', en: '-' });
+
+        assert.equal(personalDb.normalizeBearingDeg(-70), 290);
+        assert.equal(personalDb.normalizeBearingDeg(359.99), 0);
+
+        const negHeading = personalDb.findHeadingTargets(6.470755, 101.395156, -70, { speedKmh: 90 });
+        assert.equal(negHeading.ok, true);
+        assert.equal(negHeading.primary.nameTh, 'เมืองยะลา');
+
+        const negCtx = await personalDb.enrichLocationContext({
+            lat: 6.48,
+            lng: 101.37,
+            bearingDeg: -70,
+            speedKmh: 90,
+            includeGeocode: false,
+        });
+        assert.equal(negCtx.directionTh, 'ตะวันตก');
+        assert.equal(negCtx.directionEn, 'W');
+        assert.equal(negCtx.road, 'ทางหลวงหมายเลข 4066');
+        assert.ok(negCtx.routeSummaryTh.includes('290°'));
+        assert.ok(!negCtx.routeSummaryTh.includes('-70'));
+        assert.ok(negCtx.routeSummaryEn.includes('290°'));
+
+        // GPS chip sentinel bearing (-1) must be ignored rather than treated as 359° or crashing
+        const latest = personalDb.getLatestTelemetry();
+        const fixTs = latest.latest_gps.ts + 10000;
+        const mockPush = {
+            getNativeStats: () => ({ activeClients: 1, devices: [{ device: 'Pixel-Test' }] }),
+            emitNativeCommand: (_ev, payload) => {
+                setTimeout(() => {
+                    bridgeNegRef.handleBridgeReply({
+                        cmdId: payload.cmdId,
+                        ok: true,
+                        data: {
+                            lat: 6.48,
+                            lng: 101.37,
+                            accuracyM: 10,
+                            speedMps: 20,
+                            bearing: -1,
+                            provider: 'fused',
+                            fixTimeMs: fixTs,
+                            ageSec: 1,
+                        },
+                    });
+                }, 5);
+                return { ok: true, deliveredLive: 1 };
+            },
+        };
+        const bridgeNegRef = createPhoneBridgeManager({ pushManager: mockPush, personalDb });
+        // Ensure prior point equals current point so haversineSpeed.bearingDeg is null and chip bearing is checked
+        personalDb.recordTelemetry({ ts: fixTs - 5000, lat: 6.48, lng: 101.37, accuracyM: 10 });
+        const locRes = await bridgeNegRef.searchPhoneData({ source: 'location', caller: 'test' });
+        assert.equal(locRes.ok, true);
+        assert.equal(locRes.bearingDeg, null);
+        assert.equal(locRes.road, 'ทางหลวงหมายเลข 4066');
+        assert.equal(locRes.directionEn, '-');
+    });
+
     console.log(`\n🎉 All ${passed} GPS Speed tests passed!`);
     fs.rmSync(tmpDir, { recursive: true, force: true });
     process.exit(0);

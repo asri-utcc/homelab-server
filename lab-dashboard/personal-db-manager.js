@@ -307,9 +307,23 @@ const CARDINALS_TH = [
     ['ตะวันตกเฉียงเหนือ', 'NW'],
 ];
 
+function normalizeBearingDeg(bearingDeg) {
+    if (bearingDeg == null || bearingDeg === '' || typeof bearingDeg === 'boolean') return null;
+    const n = Number(bearingDeg);
+    if (!Number.isFinite(n)) return null;
+    const norm = ((n % 360) + 360) % 360;
+    const rounded = Math.round(norm * 10) / 10;
+    return rounded >= 360 ? 0 : rounded;
+}
+
 function bearingToCardinal(bearingDeg) {
-    if (bearingDeg == null || !Number.isFinite(bearingDeg)) return { th: 'อยู่กับที่', en: '-' };
-    const idx = Math.floor((bearingDeg + 22.5) / 45) % 8;
+    if (bearingDeg == null || bearingDeg === '' || typeof bearingDeg === 'boolean') {
+        return { th: 'อยู่กับที่', en: '-' };
+    }
+    const n = Number(bearingDeg);
+    if (!Number.isFinite(n)) return { th: 'อยู่กับที่', en: '-' };
+    const norm = ((n % 360) + 360) % 360;
+    const idx = Math.floor((norm + 22.5) / 45) % 8;
     const [th, en] = CARDINALS_TH[idx];
     return { th, en };
 }
@@ -370,8 +384,8 @@ function findHeadingTargets(lat, lng, bearingDeg, {
 } = {}) {
     const la = Number(lat);
     const ln = Number(lng);
-    const brg = Number(bearingDeg);
-    if (!Number.isFinite(la) || !Number.isFinite(ln) || bearingDeg == null || !Number.isFinite(brg)) {
+    const brg = normalizeBearingDeg(bearingDeg);
+    if (!Number.isFinite(la) || !Number.isFinite(ln) || brg == null) {
         return { ok: false, primary: null, majorCity: null, nearestTown: null, candidates: [] };
     }
 
@@ -737,7 +751,7 @@ async function enrichLocationContext({
         ? geo.label
         : (savedPlace ? savedPlace.name : '');
 
-    const brg = bearingDeg != null && Number.isFinite(Number(bearingDeg)) ? Number(bearingDeg) : null;
+    const brg = normalizeBearingDeg(bearingDeg);
     const cardinal = bearingToCardinal(brg);
     const heading = brg != null ? findHeadingTargets(la, ln, brg, { speedKmh }) : null;
     const headingTowards = heading && heading.ok ? heading : null;
@@ -2021,6 +2035,8 @@ module.exports = {
     ensureDb,
     haversineMeters,
     calculateBearingDeg,
+    normalizeBearingDeg,
+    bearingToCardinal,
     calculateHaversineSpeed,
     getRealtimeGpsSpeed,
     findHeadingTargets,

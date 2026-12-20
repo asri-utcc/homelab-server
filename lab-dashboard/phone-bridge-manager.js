@@ -650,6 +650,14 @@ function createPhoneBridgeManager({ pushManager, personalDb } = {}) {
             return await callPhone('photos.buckets', {}, { timeoutMs: 20000, caller, source: 'photos' });
         }
         if (src === 'location' || src === 'gps') {
+            const parseChipBearing = (raw) => {
+                if (raw == null || raw === '' || typeof raw === 'boolean') return null;
+                const n = Number(raw);
+                if (!Number.isFinite(n) || n < 0) return null;
+                const norm = n % 360;
+                const rounded = Math.round(norm * 10) / 10;
+                return rounded >= 360 ? 0 : rounded;
+            };
             const prevTele = personalDb && typeof personalDb.getLatestTelemetry === 'function'
                 ? personalDb.getLatestTelemetry() : null;
             const prevGps = prevTele && prevTele.latest_gps ? prevTele.latest_gps : null;
@@ -688,9 +696,10 @@ function createPhoneBridgeManager({ pushManager, personalDb } = {}) {
                 const chipKmh = d.speedMps != null && Number(d.speedMps) >= 0 ? Math.round(Number(d.speedMps) * 3.6 * 100) / 100 : null;
                 const speedKmh = haversineSpeed && haversineSpeed.ok ? haversineSpeed.speedKmh : chipKmh;
                 const speedMps = haversineSpeed && haversineSpeed.ok ? haversineSpeed.speedMps : (d.speedMps != null ? Number(d.speedMps) : null);
+                const chipBearing = parseChipBearing(d.bearing);
                 const bearingDeg = (haversineSpeed && haversineSpeed.bearingDeg != null)
                     ? haversineSpeed.bearingDeg
-                    : (d.bearing != null && Number.isFinite(Number(d.bearing)) && (speedKmh ?? 0) >= 1.0 ? Number(d.bearing) : null);
+                    : (chipBearing != null && (speedKmh ?? 0) >= 1.0 ? chipBearing : null);
                 const geoCtx = personalDb && typeof personalDb.enrichLocationContext === 'function'
                     ? await personalDb.enrichLocationContext({
                         lat: d.lat,
@@ -735,9 +744,10 @@ function createPhoneBridgeManager({ pushManager, personalDb } = {}) {
                 ? personalDb.getRealtimeGpsSpeed() : null;
             if (gps && gps.lat != null) {
                 const offKmh = storedSpeed && storedSpeed.ok ? storedSpeed.speedKmh : (gps.speed_kmh ?? null);
+                const offChipBearing = parseChipBearing(gps.bearing);
                 const offBearing = storedSpeed && storedSpeed.bearingDeg != null
                     ? storedSpeed.bearingDeg
-                    : (gps.bearing != null && (offKmh ?? 0) >= 1.0 ? Number(gps.bearing) : null);
+                    : (offChipBearing != null && (offKmh ?? 0) >= 1.0 ? offChipBearing : null);
                 const geoCtx = personalDb && typeof personalDb.enrichLocationContext === 'function'
                     ? await personalDb.enrichLocationContext({
                         lat: gps.lat,

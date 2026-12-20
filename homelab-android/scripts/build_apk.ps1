@@ -48,6 +48,20 @@ $libsDir = Join-Path $projDir "app\libs"
 New-Item -ItemType Directory -Force -Path $libsDir | Out-Null
 Copy-Item -Path (Join-Path $inDir "tsbridge.aar") -Destination (Join-Path $libsDir "tsbridge.aar") -Force
 
+$signingPropsSrc = Join-Path $inDir "signing.properties"
+if (Test-Path $signingPropsSrc) {
+    Copy-Item -Path $signingPropsSrc -Destination (Join-Path $projDir "signing.properties") -Force
+    Get-ChildItem -Path $inDir -Filter "*.jks" | ForEach-Object {
+        Copy-Item -Path $_.FullName -Destination (Join-Path $projDir $_.Name) -Force
+    }
+    Get-ChildItem -Path $inDir -Filter "*.keystore" | ForEach-Object {
+        Copy-Item -Path $_.FullName -Destination (Join-Path $projDir $_.Name) -Force
+    }
+    Write-Host "Signing mode: Shared Homelab keystore"
+} else {
+    Write-Host "Signing mode: Worker debug keystore (no signing.properties supplied)"
+}
+
 $localProps = "sdk.dir=$($sdkDir -replace '\\', '/')"
 Set-Content -Path (Join-Path $projDir "local.properties") -Value $localProps -Encoding ASCII
 

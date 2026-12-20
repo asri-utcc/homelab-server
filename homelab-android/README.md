@@ -14,25 +14,27 @@ Native Android portal for the Homelab ecosystem with **embedded Tailscale (`tsne
    - **Full-Screen Portal WebView:** Supports Dashboard, Chrome Lab (`/lab-browser`), AI Chat (`/gemini`), Terminal (`/terminal`), Voice Call mic/camera permissions, file upload chooser, and file downloads to `Downloads/`.
    - **Collapsible Floating Tactical Dock** for 1-tap switching between Dashboard, Chrome Lab, AI Chat, Terminal, Reload, and Settings.
 
-## Offloaded Build (on Agent Hub Worker `servergigi`)
+## Offloaded Build (on Agent Hub Windows Worker)
 
-Never compile Go NDK / Gradle builds directly on `homelab`. Offload to `servergigi`:
+Never compile Go NDK / Gradle builds directly on `homelab`. Offload to any online Windows worker (`--node auto`, e.g. `servergigi` or `asridaytrade`), passing the shared signing keystore from `/home/dev/.gemini/android-signing/` so APKs built on different workers stay upgrade-compatible:
 
 ```bash
 # 1. Build tsbridge.aar (caches Go, NDK r27c, gomobile under android-tsnet-v1)
 /home/dev/.local/bin/agent-ctl run \
-  --name "build-tsbridge-aar" --node servergigi --cache-key android-tsnet-v1 \
+  --name "build-tsbridge-aar" --node auto --os windows --cache-key android-tsnet-v1 \
   --input /home/dev/projects/homelab-server/homelab-android/tsbridge \
   --input /home/dev/projects/homelab-server/homelab-android/scripts/build_tsbridge.ps1 \
   --cmd-win 'powershell -NoProfile -ExecutionPolicy Bypass -File "%LAB_IN_DIR%\build_tsbridge.ps1"' \
   --out-dir /home/dev/.gemini/outputs/offload/tsbridge-aar --json
 
-# 2. Build Homelab-v1.0.0.apk
+# 2. Build Homelab APK (signed with shared Homelab keystore)
 /home/dev/.local/bin/agent-ctl run \
-  --name "build-homelab-apk" --node servergigi --cache-key android-gradle-v1 \
+  --name "build-homelab-apk" --node auto --os windows --cache-key android-gradle-v1 \
   --input /home/dev/projects/homelab-server/homelab-android/android \
   --input /home/dev/.gemini/outputs/offload/tsbridge-aar/tsbridge.aar \
   --input /home/dev/projects/homelab-server/homelab-android/scripts/build_apk.ps1 \
+  --input /home/dev/.gemini/android-signing/homelab-release.jks \
+  --input /home/dev/.gemini/android-signing/signing.properties \
   --cmd-win 'powershell -NoProfile -ExecutionPolicy Bypass -File "%LAB_IN_DIR%\build_apk.ps1"' \
   --out-dir /home/dev/.gemini/outputs/offload/homelab-apk --json
 ```

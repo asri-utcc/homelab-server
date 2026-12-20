@@ -422,7 +422,7 @@ def main() -> int:
         }
         if args.concurrency is not None:
             payload["concurrency"] = args.concurrency
-        res = hub_request("POST", "/api/agent-hub/remotion-jobs", payload, timeout=30)
+        res = hub_request("POST", "/api/agent-hub/remotion-jobs", payload, timeout=150)
         if not res.get("ok") or not (res.get("job") or {}).get("jobId"):
             reason = res.get("error") or res.get("code") or "hub unavailable"
             print(f"[render-node] none: {reason}", file=sys.stderr, flush=True)

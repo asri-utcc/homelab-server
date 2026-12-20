@@ -318,7 +318,8 @@ const InkStat: React.FC<StyleShotArgs> = ({ scene, sceneIndex, localFrame: f, du
   const k = drawProgress(f, 8, Math.round(fps * 1.2));
   const shown = Number.isFinite(num) && /^\s*[\d.,]+\s*$/.test(raw) ? (Number.isInteger(num) ? Math.round(num * k).toLocaleString('en-US') : (num * k).toFixed(1)) : raw;
   const text = `${st?.prefix || ''}${shown}${st?.suffix || st?.unit || ''}`;
-  const { fontSize } = fitThaiText({ text: text || ' ', maxWidth: 760, maxLines: 1, fontFamily: THAI_HAND_FAMILY, minSize: 90, maxSize: 190, fontWeight: 700, lineHeight: 1.1 });
+  const { fontSize } = fitThaiText({ text: text || ' ', maxWidth: 720, maxLines: 1, fontFamily: THAI_HAND_FAMILY, minSize: 44, maxSize: 190, fontWeight: 700, lineHeight: 1.1 });
+  const statLineH = Math.round(fontSize * 1.1);
   const label = st?.label || t.subtitle;
   return (
     <InkPage
@@ -326,13 +327,13 @@ const InkStat: React.FC<StyleShotArgs> = ({ scene, sceneIndex, localFrame: f, du
       frame={f}
       id={sceneId('e', sceneIndex)}
       overlay={
-        <div style={{ position: 'absolute', top: 560, left: 120, right: 120, textAlign: 'center', fontFamily: THAI_HAND_FAMILY, fontWeight: 700, fontSize, lineHeight: 1.1, color: LA.accent, opacity: Math.min(1, f / 8) }}>
+        <div style={{ position: 'absolute', top: 560, left: 120, right: 120, textAlign: 'center', fontFamily: THAI_HAND_FAMILY, fontWeight: 700, fontSize, lineHeight: 1.1, whiteSpace: 'nowrap', color: LA.accent, opacity: Math.min(1, f / 8) }}>
           {text}
         </div>
       }
     >
-      <DrawPath d={scribbleLoop(540, 560 + fontSize * 0.55, 400, fontSize * 0.75, `we-${sceneIndex}`)} p={drawProgress(f, Math.round(fps * 1.1), 16)} width={5} />
-      <InkLabel x={540} y={560 + fontSize * 1.55} text={label} frame={f} at={Math.round(fps * 0.9)} size={38} maxWidth={820} underline={false} color={LA.inkSoft} />
+      <DrawPath d={scribbleLoop(540, 560 + statLineH * 0.5, 435, Math.max(60, statLineH * 0.8), `we-${sceneIndex}`)} p={drawProgress(f, Math.round(fps * 1.1), 16)} width={5} />
+      <InkLabel x={540} y={560 + statLineH + 74} text={label} frame={f} at={Math.round(fps * 0.9)} size={38} maxWidth={820} underline={false} color={LA.inkSoft} />
       <DrawPath d={wobblyLine(CARD.x, CARD.x + CARD.w, GROUND, `we-g${sceneIndex}`, 5)} p={drawProgress(f, 0, 14)} width={4} />
       {hero || held ? <InkProp prop={(hero || held) as StudioStoryProp} x={720} y={GROUND} size={400} frame={f} fps={fps} tokens={tokens} at={Math.round(durationFrames * 0.25)} drawSec={1.6} /> : null}
       <InkFigure x={260} ground={GROUND} scale={3.7} dir={1} phase={0} go={0} t={f / fps} pose="point" gesture={drawProgress(f, 14, 14)} shirt={shirtOf(sceneIndex)} cap={isIslamicScene(scene)} />

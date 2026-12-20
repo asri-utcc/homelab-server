@@ -24,12 +24,14 @@ from gps_speed import (
     EARTH_RADIUS_KM,
     GPSSpeedTracker,
     bearing_to_cardinal,
+    build_route_summary,
     compute_speed_from_db,
     create_http_server,
     default_db_path,
     extract_geo_details,
     fetch_live_speed,
     find_heading_targets,
+    find_road_targets,
     format_road_name,
     haversine_km,
     main,
@@ -362,6 +364,140 @@ class GPSSpeedTrackerTests(unittest.TestCase):
             self.assertEqual(live["heading_towards"]["primary"]["name_th"], "เมืองยะลา")
             self.assertEqual(bearing_to_cardinal(45.0), ("NE", "ตะวันออกเฉียงเหนือ"))
             self.assertIsNotNone(find_heading_targets(6.48, 101.37, 290.0, speed_kmh=90.0))
+
+    def test_road_network_routing_and_uturn_rejection(self) -> None:
+        # Mock OSRM server:
+        # - Winding Hwy 410 (6.03456, 101.20707, brg=95):
+        #   * Betong (5.7745, 101.0723) goes forward on 410 without U-turn
+        #   * Than To (6.1667, 101.1833) & Si Sakhon (6.23, 101.50) require a U-turn (behind us!)
+        class MockOsrmHandler(BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args: object) -> None:
+                return
+
+            def do_GET(self) -> None:
+                # Extract destination lon,lat from /route/v1/driving/orig;dest?...
+                path_part = self.path.split("?", 1)[0]
+                coords_str = path_part.rsplit("/", 1)[-1]
+                _, dest_str = coords_str.split(";")
+                dlon, dlat = (float(x) for x in dest_str.split(","))
+                if abs(dlat - 5.7745) < 0.05 and abs(dlon - 101.0723) < 0.05:
+                    # Betong: continuous forward route on Highway 410
+                    payload = {
+                        "code": "Ok",
+                        "routes": [{
+                            "distance": 44400.0,
+                            "duration": 2490.0,
+                            "legs": [{"steps": [
+                                {
+                                    "distance": 538.0,
+                                    "duration": 30.0,
+                                    "ref": "410",
+                                    "name": "ถนนสุขยางค์",
+                                    "maneuver": {"type": "depart", "bearing_before": 0, "bearing_after": 110},
+                                },
+                                {
+                                    "distance": 43832.0,
+                                    "duration": 2450.0,
+                                    "ref": "410",
+                                    "name": "ถนนสุขยางค์",
+                                    "maneuver": {"type": "continue", "modifier": "right", "bearing_before": 95, "bearing_after": 150},
+                                },
+                                {
+                                    "distance": 30.0,
+                                    "duration": 10.0,
+                                    "name": "ถนนวีระพันธ์",
+                                    "maneuver": {"type": "turn", "modifier": "left", "bearing_before": 175, "bearing_after": 122},
+                                },
+                            ]}],
+                        }],
+                    }
+                else:
+                    # Any other candidate requires an immediate U-turn to go back
+                    payload = {
+                        "code": "Ok",
+                        "routes": [{
+                            "distance": 23400.0,
+                            "duration": 1390.0,
+                            "legs": [{"steps": [
+                                {
+                                    "distance": 280.0,
+                                    "duration": 20.0,
+                                    "ref": "410",
+                                    "name": "ถนนสุขยางค์",
+                                    "maneuver": {"type": "depart", "bearing_before": 0, "bearing_after": 100},
+                                },
+                                {
+                                    "distance": 23120.0,
+                                    "duration": 1370.0,
+                                    "ref": "410",
+                                    "name": "ถนนสุขยางค์",
+                                    "maneuver": {"type": "continue", "modifier": "uturn", "bearing_before": 100, "bearing_after": 280},
+                                },
+                            ]}],
+                        }],
+                    }
+                body = json.dumps(payload).encode("utf-8")
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), MockOsrmHandler)
+        port = srv.server_address[1]
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            # Line-of-sight bearing=95 points East to Si Sakhon, NOT South to Betong!
+            los = find_heading_targets(6.03456, 101.20707, 95.0, speed_kmh=80.0)
+            self.assertEqual(los["method"], "bearing_fallback")
+            self.assertNotEqual(los["primary"]["name_th"], "เบตง")
+
+            # Road routing follows Hwy 410 forward to Betong and rejects U-turn routes!
+            road_res = find_road_targets(
+                6.03456,
+                101.20707,
+                95.0,
+                speed_kmh=80.0,
+                allow_network=True,
+                osrm_base_url=f"http://127.0.0.1:{port}",
+            )
+            self.assertIsNotNone(road_res)
+            self.assertEqual(road_res["method"], "road_routing")
+            self.assertEqual(road_res["primary"]["name_th"], "เบตง")
+            self.assertEqual(road_res["primary"]["road_distance_km"], 44.4)
+            self.assertEqual(road_res["primary"]["same_road_pct"], 100)
+            self.assertEqual(len(road_res["candidates"]), 1)
+
+            en, th = build_route_summary(
+                80.0,
+                "driving",
+                95.0,
+                "E",
+                "ตะวันออก",
+                {"road": "ทางหลวงหมายเลข 410", "road_en": "Highway 410"},
+                road_res,
+            )
+            self.assertIn("วิ่งไปโผล่ที่เบตง", th)
+            self.assertIn("road leads to Betong", en)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+            t.join(timeout=2)
+
+        # Unreachable OSRM cleanly falls back to bearing_fallback
+        fb = find_road_targets(
+            6.470755,
+            101.395156,
+            290.0,
+            speed_kmh=90.0,
+            allow_network=True,
+            osrm_base_url="http://127.0.0.1:1",
+            timeout_sec=0.5,
+        )
+        self.assertIsNotNone(fb)
+        self.assertEqual(fb["method"], "bearing_fallback")
+        self.assertEqual(fb["primary"]["name_th"], "เมืองยะลา")
 
 
 if __name__ == "__main__":

@@ -23,6 +23,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from http import HTTPStatus
@@ -33,6 +34,9 @@ from typing import Any, Dict, List, Optional, TextIO, Tuple, Union
 # Mean Earth radius in kilometers (IUGG standard).
 EARTH_RADIUS_KM: float = 6371.0088
 DEFAULT_DASHBOARD_URL: str = "http://172.17.0.1:8090"
+DEFAULT_OSRM_BASE_URL: str = "https://router.project-osrm.org"
+_ROAD_ROUTE_CACHE: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+_ROAD_ROUTE_CACHE_LOCK = threading.Lock()
 
 
 def default_db_path() -> Path:
@@ -618,17 +622,44 @@ def extract_geo_details(address: Optional[Dict[str, Any]]) -> Dict[str, str]:
 def _normalize_heading_target(item: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     if not item or not isinstance(item, dict):
         return None
-    return {
+    dist_km = float(item.get("distance_km") if "distance_km" in item else item.get("distanceKm", 0.0))
+    road_dist_raw = item.get("road_distance_km") if "road_distance_km" in item else item.get("roadDistanceKm")
+    air_dist_raw = item.get("air_distance_km") if "air_distance_km" in item else item.get("airDistanceKm")
+    road_dur_raw = item.get("road_duration_minutes") if "road_duration_minutes" in item else item.get("roadDurationMinutes")
+    same_road_raw = item.get("same_road_km") if "same_road_km" in item else item.get("sameRoadKm")
+    same_pct_raw = item.get("same_road_pct") if "same_road_pct" in item else item.get("sameRoadPct")
+    corr_pct_raw = item.get("corridor_pct") if "corridor_pct" in item else item.get("corridorPct")
+    turns_raw = item.get("major_turns") if "major_turns" in item else item.get("majorTurns")
+    out: Dict[str, Any] = {
         "name_th": item.get("name_th") or item.get("nameTh") or "",
         "name_en": item.get("name_en") or item.get("nameEn") or "",
         "province_th": item.get("province_th") or item.get("provinceTh") or "",
         "tier": int(item.get("tier") or 3),
         "is_saved": bool(item.get("is_saved") if "is_saved" in item else item.get("isSaved", False)),
-        "distance_km": float(item.get("distance_km") if "distance_km" in item else item.get("distanceKm", 0.0)),
+        "distance_km": dist_km,
         "bearing_deg": float(item.get("bearing_deg") if "bearing_deg" in item else item.get("bearingDeg", 0.0)),
         "angle_diff_deg": float(item.get("angle_diff_deg") if "angle_diff_deg" in item else item.get("angleDiffDeg", 0.0)),
         "eta_minutes": item.get("eta_minutes") if "eta_minutes" in item else item.get("etaMinutes"),
+        "method": item.get("method") or "",
     }
+    if road_dist_raw is not None:
+        out["road_distance_km"] = float(road_dist_raw)
+    if air_dist_raw is not None:
+        out["air_distance_km"] = float(air_dist_raw)
+    if road_dur_raw is not None:
+        out["road_duration_minutes"] = float(road_dur_raw)
+    via_road = item.get("via_road") if "via_road" in item else item.get("viaRoad")
+    if via_road:
+        out["via_road"] = str(via_road)
+    if same_road_raw is not None:
+        out["same_road_km"] = float(same_road_raw)
+    if same_pct_raw is not None:
+        out["same_road_pct"] = int(same_pct_raw)
+    if corr_pct_raw is not None:
+        out["corridor_pct"] = int(corr_pct_raw)
+    if turns_raw is not None:
+        out["major_turns"] = int(turns_raw)
+    return out
 
 
 def _normalize_heading_towards(raw: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
@@ -640,12 +671,324 @@ def _normalize_heading_towards(raw: Optional[Dict[str, Any]]) -> Optional[Dict[s
     major_raw = raw.get("major_city") if "major_city" in raw else raw.get("majorCity")
     nearest_raw = raw.get("nearest_town") if "nearest_town" in raw else raw.get("nearestTown")
     cands_raw = raw.get("candidates") or []
-    return {
+    corridor_raw = raw.get("road_corridor") if "road_corridor" in raw else raw.get("roadCorridor")
+    out: Dict[str, Any] = {
+        "method": raw.get("method") or primary.get("method") or "bearing_fallback",
         "primary": primary,
         "major_city": _normalize_heading_target(major_raw),
         "nearest_town": _normalize_heading_target(nearest_raw),
         "candidates": [c for c in (_normalize_heading_target(x) for x in cands_raw) if c is not None],
     }
+    if isinstance(corridor_raw, list) and corridor_raw:
+        out["road_corridor"] = [str(x) for x in corridor_raw if x]
+    return out
+
+
+def _angle_diff_deg(a: float, b: float) -> float:
+    return abs(((float(a) - float(b) + 540.0) % 360.0) - 180.0)
+
+
+def _build_place_pool(saved_places: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
+    pool: List[Dict[str, Any]] = list(load_thai_places())
+    if saved_places:
+        for sp in saved_places:
+            if sp.get("lat") is not None and sp.get("lng") is not None:
+                pool.append({
+                    "name_th": sp.get("name", ""),
+                    "name_en": sp.get("name", ""),
+                    "province_th": "Saved Place",
+                    "tier": 1,
+                    "lat": float(sp["lat"]),
+                    "lng": float(sp["lng"]),
+                    "is_saved": True,
+                })
+    return pool
+
+
+def _format_step_road_label(step: Dict[str, Any]) -> str:
+    ref = str(step.get("ref") or "").strip()
+    name = str(step.get("name") or "").strip()
+    if ref and name:
+        return f"{ref} {name}"
+    return ref or name
+
+
+def _select_road_candidates(
+    lat: float,
+    lon: float,
+    bearing_deg: float,
+    pool: List[Dict[str, Any]],
+    max_candidates: int = 10,
+) -> List[Tuple[float, float, Dict[str, Any]]]:
+    scored: List[Tuple[float, float, Dict[str, Any]]] = []
+    for p in pool:
+        p_lat = p.get("lat")
+        p_lon = p.get("lng")
+        if p_lat is None or p_lon is None:
+            continue
+        dist_km = haversine_km(lat, lon, float(p_lat), float(p_lon))
+        if dist_km < 1.2 or dist_km > 160.0:
+            continue
+        target_brg = _bearing_deg(lat, lon, float(p_lat), float(p_lon))
+        if target_brg is None:
+            continue
+        ad = _angle_diff_deg(target_brg, bearing_deg)
+        scored.append((dist_km, ad, p))
+
+    by_dist = sorted(scored, key=lambda x: x[0])
+    picked: List[Tuple[float, float, Dict[str, Any]]] = []
+    seen = set()
+
+    def add_items(items: List[Tuple[float, float, Dict[str, Any]]], cap: int) -> None:
+        count = 0
+        for item in items:
+            p = item[2]
+            key = (p.get("name_en") or p.get("name_th"), round(float(p["lat"]), 4), round(float(p["lng"]), 4))
+            if key in seen:
+                continue
+            seen.add(key)
+            picked.append(item)
+            count += 1
+            if count >= cap or len(picked) >= max_candidates:
+                break
+
+    add_items([x for x in by_dist if x[0] <= 75.0 and x[1] <= 110.0], 4)
+    add_items([x for x in by_dist if x[0] <= 45.0], 3)
+    add_items([x for x in by_dist if int(x[2].get("tier") or 3) <= 2 and x[1] <= 125.0], 4)
+    add_items([x for x in by_dist if int(x[2].get("tier") or 3) == 1], 2)
+    return picked[:max_candidates]
+
+
+def _evaluate_osrm_route(
+    route: Dict[str, Any],
+    place: Dict[str, Any],
+    air_dist_km: float,
+    travel_bearing: float,
+    origin_lat: float,
+    origin_lon: float,
+    speed_kmh: Optional[float],
+) -> Optional[Dict[str, Any]]:
+    legs = route.get("legs") or []
+    if not legs:
+        return None
+    steps = legs[0].get("steps") or []
+    if not steps:
+        return None
+
+    s0 = steps[0]
+    dep_brg = (s0.get("maneuver") or {}).get("bearing_after")
+    if dep_brg is not None and _angle_diff_deg(float(dep_brg), travel_bearing) > 75.0:
+        return None
+
+    # Reject routes that immediately U-turn or sharply reverse direction to reach a place behind us.
+    cum_m = 0.0
+    for idx, st in enumerate(steps):
+        m = st.get("maneuver") or {}
+        typ = str(m.get("type") or "")
+        mod = str(m.get("modifier") or "")
+        if idx > 0 and cum_m < 4000.0 and typ != "arrive":
+            if mod == "uturn" or typ == "uturn":
+                return None
+            ba = m.get("bearing_after")
+            bb = m.get("bearing_before")
+            if typ in ("roundabout", "rotary", "exit roundabout", "exit rotary"):
+                if ba is not None and _angle_diff_deg(float(ba), travel_bearing) > 135.0 and cum_m < 2500.0:
+                    return None
+            elif cum_m < 1200.0 and bb is not None and ba is not None:
+                if _angle_diff_deg(float(bb), float(ba)) > 125.0 and _angle_diff_deg(float(ba), travel_bearing) > 120.0:
+                    return None
+        cum_m += float(st.get("distance") or 0.0)
+
+    first_ref = str(s0.get("ref") or "").strip()
+    first_name = str(s0.get("name") or "").strip()
+    same_ref_m = 0.0
+    still_same = True
+    corridor_m = 0.0
+    in_corridor = True
+    major_turns = 0
+    roads_seq: List[str] = []
+
+    for idx, st in enumerate(steps):
+        m = st.get("maneuver") or {}
+        typ = str(m.get("type") or "")
+        mod = str(m.get("modifier") or "")
+        ref = str(st.get("ref") or "").strip()
+        nm = str(st.get("name") or "").strip()
+        lbl = _format_step_road_label(st)
+        if lbl and (not roads_seq or roads_seq[-1] != lbl):
+            roads_seq.append(lbl)
+        st_dist = float(st.get("distance") or 0.0)
+        if still_same:
+            if idx == 0 or (first_ref and ref == first_ref) or (not first_ref and first_name and nm == first_name):
+                same_ref_m += st_dist
+            else:
+                still_same = False
+        is_major_turn = (
+            idx > 0
+            and typ in ("turn", "end of road", "off ramp")
+            and mod not in ("straight", "slight left", "slight right")
+        )
+        if is_major_turn:
+            major_turns += 1
+        if in_corridor:
+            if idx == 0 or not is_major_turn:
+                corridor_m += st_dist
+            else:
+                in_corridor = False
+
+    road_km = float(route.get("distance") or 0.0) / 1000.0
+    if road_km <= 0.1:
+        return None
+    road_dur_min = round(float(route.get("duration") or 0.0) / 60.0, 1)
+    corridor_km = corridor_m / 1000.0
+    same_ref_km = same_ref_m / 1000.0
+    corridor_ratio = min(1.0, corridor_km / max(road_km, 0.5))
+    same_ref_ratio = min(1.0, same_ref_km / max(road_km, 0.5))
+
+    tier = int(place.get("tier") or 3)
+    tier_weight = 1.0 if tier == 1 else (1.45 if tier == 2 else 2.4)
+    continuity = 1.0 - 0.35 * corridor_ratio - 0.15 * same_ref_ratio
+    turn_pen = 1.0 + 0.08 * max(0, major_turns - 1)
+    detour_pen = max(1.0, (road_km / max(air_dist_km, 0.5)) ** 0.7)
+    score = max(road_km, 3.0) * tier_weight * continuity * turn_pen * detour_pen
+
+    target_brg = _bearing_deg(origin_lat, origin_lon, float(place["lat"]), float(place["lng"])) or 0.0
+    ang_diff = _angle_diff_deg(target_brg, travel_bearing)
+    eta_min = (
+        max(1, round((road_km / float(speed_kmh)) * 60.0))
+        if speed_kmh is not None and math.isfinite(speed_kmh) and speed_kmh >= 5.0
+        else None
+    )
+    return {
+        "name_th": place.get("name_th") or place.get("name_en") or "",
+        "name_en": place.get("name_en") or place.get("name_th") or "",
+        "province_th": place.get("province_th") or "",
+        "tier": tier,
+        "is_saved": bool(place.get("is_saved", False)),
+        "distance_km": round(road_km, 1),
+        "road_distance_km": round(road_km, 1),
+        "air_distance_km": round(air_dist_km, 1),
+        "road_duration_minutes": road_dur_min,
+        "bearing_deg": target_brg,
+        "angle_diff_deg": round(ang_diff, 1),
+        "eta_minutes": eta_min,
+        "via_road": " -> ".join(roads_seq[:3]),
+        "same_road_km": round(same_ref_km, 1),
+        "same_road_pct": round(100 * same_ref_ratio),
+        "corridor_pct": round(100 * corridor_ratio),
+        "major_turns": major_turns,
+        "method": "road_routing",
+        "_roads_seq": roads_seq,
+        "_score": score,
+    }
+
+
+def find_road_targets(
+    lat: float,
+    lon: float,
+    bearing_deg: Optional[float],
+    speed_kmh: Optional[float] = None,
+    saved_places: Optional[List[Dict[str, Any]]] = None,
+    allow_network: bool = True,
+    osrm_base_url: Optional[str] = None,
+    timeout_sec: float = 4.5,
+) -> Optional[Dict[str, Any]]:
+    """Trace the actual road network ahead via OSRM to determine which town/city the road leads to."""
+    if bearing_deg is None or not math.isfinite(bearing_deg):
+        return None
+    lat, lon = validate_coordinates(lat, lon)
+    norm_brg = round((float(bearing_deg) % 360.0), 1)
+    if norm_brg >= 360.0:
+        norm_brg = 0.0
+
+    if not allow_network:
+        return find_heading_targets(lat, lon, norm_brg, speed_kmh=speed_kmh, saved_places=saved_places)
+
+    base_url = (osrm_base_url or os.environ.get("HOMELAB_OSRM_URL") or DEFAULT_OSRM_BASE_URL).rstrip("/")
+    brg_bucket = (round(norm_brg / 15.0) * 15) % 360
+    cache_key = f"{base_url}|{lat:.3f},{lon:.3f}|{brg_bucket}"
+    now_ts = time.time()
+    with _ROAD_ROUTE_CACHE_LOCK:
+        cached = _ROAD_ROUTE_CACHE.get(cache_key)
+        if cached and (now_ts - cached[0]) < 120.0:
+            res_copy = json.loads(json.dumps(cached[1]))
+            # Refresh ETA using current speed if available
+            for grp_key in ("primary", "major_city", "nearest_town"):
+                item = res_copy.get(grp_key)
+                if isinstance(item, dict) and item.get("road_distance_km"):
+                    item["eta_minutes"] = (
+                        max(1, round((float(item["road_distance_km"]) / float(speed_kmh)) * 60.0))
+                        if speed_kmh is not None and math.isfinite(speed_kmh) and speed_kmh >= 5.0
+                        else None
+                    )
+            for item in res_copy.get("candidates") or []:
+                if isinstance(item, dict) and item.get("road_distance_km"):
+                    item["eta_minutes"] = (
+                        max(1, round((float(item["road_distance_km"]) / float(speed_kmh)) * 60.0))
+                        if speed_kmh is not None and math.isfinite(speed_kmh) and speed_kmh >= 5.0
+                        else None
+                    )
+            return res_copy
+
+    pool = _build_place_pool(saved_places)
+    candidates = _select_road_candidates(lat, lon, norm_brg, pool, max_candidates=10)
+    if not candidates:
+        return find_heading_targets(lat, lon, norm_brg, speed_kmh=speed_kmh, saved_places=saved_places)
+
+    brg_int = int(round(norm_brg)) % 360
+
+    def query_one(item: Tuple[float, float, Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+        air_km, _, p = item
+        plon = float(p["lng"])
+        plat = float(p["lat"])
+        url = (
+            f"{base_url}/route/v1/driving/{lon:.6f},{lat:.6f};{plon:.6f},{plat:.6f}"
+            f"?bearings={brg_int},45;&overview=false&steps=true"
+        )
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "HomelabPersonalHealth/1.3"})
+            with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+        except Exception:  # noqa: BLE001
+            return None
+        if data.get("code") != "Ok" or not data.get("routes"):
+            return None
+        return _evaluate_osrm_route(data["routes"][0], p, air_km, norm_brg, lat, lon, speed_kmh)
+
+    with ThreadPoolExecutor(max_workers=min(8, len(candidates))) as ex:
+        valid = [r for r in ex.map(query_one, candidates) if r is not None]
+
+    if not valid:
+        return find_heading_targets(lat, lon, norm_brg, speed_kmh=speed_kmh, saved_places=saved_places)
+
+    valid.sort(key=lambda m: m["_score"])
+
+    def strip_internal(m: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+        if not m:
+            return None
+        return {k: v for k, v in m.items() if not k.startswith("_")}
+
+    primary = valid[0]
+    major_city = next((m for m in valid if m["tier"] == 1 and not m["is_saved"]), None)
+    if major_city is None:
+        major_city = next((m for m in valid if m["tier"] <= 2 and not m["is_saved"]), None)
+    nearest_town = min(valid, key=lambda m: m["road_distance_km"])
+    corridor_src = major_city if (primary["tier"] == 3 and major_city and major_city.get("corridor_pct", 0) >= 50) else primary
+    corridor = corridor_src.get("_roads_seq") or []
+
+    result = {
+        "method": "road_routing",
+        "road_corridor": corridor[:4],
+        "primary": strip_internal(primary),
+        "major_city": strip_internal(major_city),
+        "nearest_town": strip_internal(nearest_town),
+        "candidates": [strip_internal(m) for m in valid[:4] if m is not None],
+    }
+    with _ROAD_ROUTE_CACHE_LOCK:
+        if len(_ROAD_ROUTE_CACHE) > 256:
+            _ROAD_ROUTE_CACHE.clear()
+        _ROAD_ROUTE_CACHE[cache_key] = (now_ts, json.loads(json.dumps(result)))
+    return result
 
 
 def find_heading_targets(
@@ -657,7 +1000,7 @@ def find_heading_targets(
     max_distance_km: float = 180.0,
     max_angle_deg: float = 35.0,
 ) -> Optional[Dict[str, Any]]:
-    """Find towns/cities ahead along the current compass bearing."""
+    """Fallback: find towns/cities ahead along the current compass bearing."""
     if bearing_deg is None or not math.isfinite(bearing_deg):
         return None
     lat, lon = validate_coordinates(lat, lon)
@@ -712,6 +1055,7 @@ def find_heading_targets(
                 "bearing_deg": target_brg,
                 "angle_diff_deg": round(angle_diff, 1),
                 "eta_minutes": eta_min,
+                "method": "bearing_fallback",
                 "_score": score,
             })
         matches.sort(key=lambda m: m["_score"])
@@ -736,6 +1080,7 @@ def find_heading_targets(
     nearest_town = tight[0] if tight else min(matches, key=lambda m: m["distance_km"])
 
     return {
+        "method": "bearing_fallback",
         "primary": strip_score(primary),
         "major_city": strip_score(major_city),
         "nearest_town": strip_score(nearest_town),
@@ -841,6 +1186,8 @@ def build_route_summary(
     loc_label = geo.get("location_label") or ""
     primary = (heading_towards or {}).get("primary")
     major = (heading_towards or {}).get("major_city")
+    method = (heading_towards or {}).get("method") or (primary or {}).get("method") or ""
+    is_road_routed = method == "road_routing"
 
     en_parts = [f"{motion_state.replace('_', ' ').title()} at {spd_round} km/h"]
     if bearing_deg is not None and direction_en != "-":
@@ -848,7 +1195,16 @@ def build_route_summary(
     if road_en:
         en_parts.append(f"on {road_en}")
     if primary:
-        en_parts.append(f"towards {primary['name_en']} ({primary['distance_km']} km)")
+        if is_road_routed:
+            if major and major.get("name_en") and major["name_en"] != primary["name_en"]:
+                en_parts.append(
+                    f"road continues via {primary['name_en']} ({primary['distance_km']} km) "
+                    f"to {major['name_en']} ({major['distance_km']} km)"
+                )
+            else:
+                en_parts.append(f"road leads to {primary['name_en']} ({primary['distance_km']} km)")
+        else:
+            en_parts.append(f"towards {primary['name_en']} ({primary['distance_km']} km)")
 
     th_parts = [f"ความเร็ว {spd_round} กม./ชม."]
     if bearing_deg is not None and direction_th != "อยู่กับที่":
@@ -861,9 +1217,30 @@ def build_route_summary(
         th_parts.append(f"บริเวณ{loc_label}")
     if primary:
         eta_txt = f" ~{primary['eta_minutes']} นาที" if primary.get("eta_minutes") else ""
-        dest_txt = f"กำลังมุ่งหน้าไปทาง{primary['name_th']} ({primary['distance_km']} กม.{eta_txt})"
-        if major and major.get("name_th") and major["name_th"] != primary["name_th"]:
-            dest_txt += f" / ทางไป{major['name_th']} ({major['distance_km']} กม.)"
+        if is_road_routed:
+            if (
+                major
+                and major.get("name_th")
+                and major["name_th"] != primary["name_th"]
+                and (
+                    float(major.get("road_distance_km") or major.get("distance_km") or 999) <= 90.0
+                    or int(major.get("same_road_pct") or 0) >= 25
+                    or int(major.get("corridor_pct") or 0) >= 50
+                )
+            ):
+                m_eta = f" ~{major['eta_minutes']} นาที" if major.get("eta_minutes") else ""
+                dest_txt = (
+                    f"เส้นทางถนนเส้นนี้วิ่งผ่าน{primary['name_th']} ({primary['distance_km']} กม.) "
+                    f"ไปโผล่ที่{major['name_th']} ({major['distance_km']} กม.{m_eta})"
+                )
+            else:
+                dest_txt = f"เส้นทางถนนเส้นนี้วิ่งไปโผล่ที่{primary['name_th']} ({primary['distance_km']} กม.{eta_txt})"
+                if major and major.get("name_th") and major["name_th"] != primary["name_th"]:
+                    dest_txt += f" / เมืองหลักถัดไป {major['name_th']} ({major['distance_km']} กม.)"
+        else:
+            dest_txt = f"กำลังมุ่งหน้าไปทาง{primary['name_th']} ({primary['distance_km']} กม.{eta_txt})"
+            if major and major.get("name_th") and major["name_th"] != primary["name_th"]:
+                dest_txt += f" / ทางไป{major['name_th']} ({major['distance_km']} กม.)"
         th_parts.append(dest_txt)
 
     return (" ".join(en_parts), " ".join(th_parts))
@@ -1047,13 +1424,14 @@ def fetch_live_speed(
             dir_th = rem["directionTh"]
 
         heading = _normalize_heading_towards(rem.get("headingTowards"))
-        if heading is None and bearing_deg is not None:
-            heading = find_heading_targets(
+        if bearing_deg is not None and (heading is None or (geocode and heading.get("method") != "road_routing")):
+            heading = find_road_targets(
                 lat,
                 lng,
                 bearing_deg,
                 speed_kmh=speed_kmh,
                 saved_places=_read_saved_places_from_db(db_path),
+                allow_network=geocode,
             )
 
         geo = {
@@ -1232,7 +1610,8 @@ def main(argv: Optional[list[str]] = None) -> int:
             dest_txt = ""
             if primary:
                 eta = f", ~{primary['eta_minutes']} min" if primary.get("eta_minutes") else ""
-                dest_txt = f" | Towards: {primary['name_en']} ({primary['distance_km']} km{eta})"
+                verb = "Road leads to" if (result.get("heading_towards") or {}).get("method") == "road_routing" else "Towards"
+                dest_txt = f" | {verb}: {primary['name_en']} ({primary['distance_km']} km{eta})"
             print(
                 f"Speed: {result['speed_kmh']:.2f} km/h ({result['speed_mps']:.2f} m/s) | "
                 f"State: {result['motion_state']}{dir_txt}{road_txt}{area_txt}{dest_txt} | "
@@ -1254,14 +1633,42 @@ def main(argv: Optional[list[str]] = None) -> int:
                 db_path=args.db,
                 allow_network=True,
             )
+            road_heading = (
+                find_road_targets(
+                    measurement.current.latitude,
+                    measurement.current.longitude,
+                    measurement.bearing_deg,
+                    speed_kmh=measurement.speed_kmh,
+                    saved_places=_read_saved_places_from_db(args.db),
+                    allow_network=True,
+                )
+                if measurement.bearing_deg is not None
+                else None
+            )
             payload = measurement.to_dict()
+            if road_heading is not None:
+                payload["heading_towards"] = road_heading
             payload.update({k: geo.get(k, "") for k in ("road", "road_en", "locality", "district", "province", "location_label")})
+            route_en, route_th = build_route_summary(
+                speed_kmh=measurement.speed_kmh,
+                motion_state=_classify_motion(measurement.speed_kmh),
+                bearing_deg=measurement.bearing_deg,
+                direction_en=measurement.direction_en,
+                direction_th=measurement.direction_th,
+                geo=geo,
+                heading_towards=road_heading or measurement.heading_towards,
+            )
+            payload["route_summary"] = route_en
+            payload["route_summary_th"] = route_th
             if args.json:
                 print(json.dumps(payload, ensure_ascii=False))
             else:
                 extra = f" | Road: {geo['road_en']}" if geo.get("road_en") else ""
                 if geo.get("location_label"):
                     extra += f" | Area: {geo['location_label']}"
+                prim = (road_heading or {}).get("primary")
+                if prim:
+                    extra += f" | Road leads to: {prim['name_en']} ({prim['distance_km']} km)"
                 print(_format_human(measurement) + extra)
             return 0
         if args.json:

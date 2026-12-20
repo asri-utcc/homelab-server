@@ -100,7 +100,7 @@ const SYSTEM_PROMPT = [
     '   - ตรวจบริการ PM2, โมเดล STT/TTS, Docker, เครื่องลูกข่าย Agent Hub, ห้องแชท AI ล่าสุด → เรียก check_services ทันที',
     '   - ตรวจสถานะเครื่อง CPU/RAM/Disk → เรียก get_lab_status',
     '   - ตรวจค่าไฟ PZEM → เรียก get_energy',
-    '   - ตรวจความเร็วเดินทางปัจจุบัน (km/h) / ทิศทาง / ถนน / เมืองที่กำลังมุ่งหน้า / พิกัด GPS สด → เรียก search_phone_data(source="location") ทันที (จะปิงพิกัดสดจากมือถือ คำนวณ Haversine km/h, ทิศเข็มทิศ, ชื่อถนน, และเมืองที่กำลังมุ่งหน้าไป พร้อม fallback อัตโนมัติ และให้รายงานเป็นประโยคธรรมชาติ เช่น "ความเร็ว 90 กม./ชม. มุ่งหน้าทิศตะวันออกเฉียงเหนือ บนถนน... กำลังมุ่งไปทางเมือง...")',
+    '   - ตรวจความเร็วเดินทางปัจจุบัน (km/h) / ทิศทาง / ถนน / ถนนเส้นนี้วิ่งไปโผล่ที่เมืองไหน / พิกัด GPS สด → เรียก search_phone_data(source="location") ทันที (จะปิงพิกัดสดจากมือถือ คำนวณ Haversine km/h, ทิศเข็มทิศ, ชื่อถนน และตามเส้นทางถนนจริงจาก OSRM ว่าถนนเส้นนี้วิ่งไปโผล่ที่เมืองไหน พร้อม fallback อัตโนมัติ และให้รายงานเป็นประโยคธรรมชาติ เช่น "ความเร็ว 90 กม./ชม. บนทางหลวงหมายเลข 410 เส้นทางถนนเส้นนี้วิ่งไปโผล่ที่เบตง อีก 44 กม. ประมาณ 30 นาทีครับ")',
     '   - ตรวจสุขภาพ/แบตมือถือ/พิกัดล่าสุด/นาฬิกา → เรียก get_health_summary',
     '   - ค้นความจำส่วนตัว (MEMORY.md) / โน้ต Google Keep → เรียก search_notes',
     '   - จดโน้ต / เพิ่มรายการซื้อของ / จัดการ Google Keep → เรียก manage_keep ทันที',
@@ -253,7 +253,7 @@ const TOOL_DECLS = [
     },
     {
         name: 'search_phone_data',
-        description: 'ค้นหาข้อมูลจากแหล่งอื่นในมือถือของนายท่านแบบสดๆ: ไฟล์เอกสาร/PDF (files/pdf/file_read), ข้อความ SMS (sms), รายชื่อผู้ติดต่อ (contacts), ประวัติการโทร (calls), ปฏิทิน (calendar), และพิกัด GPS สด + ความเร็ว km/h + ทิศทาง + ชื่อถนน + เมืองที่กำลังมุ่งหน้า (location)',
+        description: 'ค้นหาข้อมูลจากแหล่งอื่นในมือถือของนายท่านแบบสดๆ: ไฟล์เอกสาร/PDF (files/pdf/file_read), ข้อความ SMS (sms), รายชื่อผู้ติดต่อ (contacts), ประวัติการโทร (calls), ปฏิทิน (calendar), และพิกัด GPS สด + ความเร็ว km/h + ทิศทาง + ชื่อถนน + เมืองปลายทางที่ถนนเส้นนี้วิ่งไปโผล่ตามโครงข่ายถนนจริง (location)',
         parameters: {
             type: 'OBJECT',
             properties: {
@@ -926,6 +926,23 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneB
         const gpsSrc = tel && (tel.latest_gps || (tel.lat != null && tel.lng != null ? tel : null));
         const curSpd = (tel && tel.current_speed)
             || (typeof personalDb.getRealtimeGpsSpeed === 'function' ? personalDb.getRealtimeGpsSpeed() : null);
+        const gpsBearing = curSpd && curSpd.bearingDeg != null ? curSpd.bearingDeg : (gpsSrc && gpsSrc.bearing != null ? gpsSrc.bearing : null);
+        const gpsSpeedKmh = curSpd && curSpd.ok ? curSpd.speedKmh : (gpsSrc ? (gpsSrc.speed_kmh ?? null) : null);
+        let roadCtx = null;
+        if (gpsSrc && gpsBearing != null && process.env.VOICE_CALL_TEST !== '1' && typeof personalDb.enrichLocationContext === 'function') {
+            try {
+                roadCtx = await personalDb.enrichLocationContext({
+                    lat: gpsSrc.lat,
+                    lng: gpsSrc.lng,
+                    bearingDeg: gpsBearing,
+                    speedKmh: gpsSpeedKmh,
+                    includeGeocode: true,
+                    includeRoadRouting: true,
+                });
+            } catch (_) {
+                roadCtx = null;
+            }
+        }
         const today = ov.today || {};
         const hr = today.heartRate || {};
         const sleep = today.sleep || null;
@@ -943,13 +960,15 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneB
                     lat: gpsSrc.lat,
                     lng: gpsSrc.lng,
                     accuracyM: gpsSrc.accuracy_m ?? null,
-                    speedKmh: curSpd && curSpd.ok ? curSpd.speedKmh : (gpsSrc.speed_kmh ?? null),
+                    speedKmh: gpsSpeedKmh,
                     speedMps: curSpd && curSpd.ok ? curSpd.speedMps : (gpsSrc.speed_mps ?? null),
                     motionState: curSpd && curSpd.motionState ? curSpd.motionState : null,
                     motionLabelTh: curSpd && curSpd.motionLabelTh ? curSpd.motionLabelTh : '',
-                    bearingDeg: curSpd && curSpd.bearingDeg != null ? curSpd.bearingDeg : (gpsSrc.bearing ?? null),
-                    directionTh: curSpd && curSpd.directionTh ? curSpd.directionTh : '',
-                    headingTowards: curSpd && curSpd.headingTowards ? curSpd.headingTowards : null,
+                    bearingDeg: gpsBearing,
+                    directionTh: (roadCtx && roadCtx.directionTh) || (curSpd && curSpd.directionTh ? curSpd.directionTh : ''),
+                    road: (roadCtx && roadCtx.road) || '',
+                    headingTowards: (roadCtx && roadCtx.headingTowards) || (curSpd && curSpd.headingTowards ? curSpd.headingTowards : null),
+                    routeSummaryTh: (roadCtx && roadCtx.routeSummaryTh) || '',
                     isRealtime: curSpd ? !!curSpd.isRealtime : false,
                     updatedAt: fmtThaiTime(gpsSrc.ts),
                 } : null,

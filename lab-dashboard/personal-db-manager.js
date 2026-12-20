@@ -462,6 +462,7 @@ function findHeadingTargets(lat, lng, bearingDeg, {
         bearingDeg: m.bearingDeg,
         angleDiffDeg: m.angleDiffDeg,
         etaMinutes: m.etaMinutes,
+        method: 'bearing_fallback',
     } : null);
 
     const primary = matches[0];
@@ -471,11 +472,284 @@ function findHeadingTargets(lat, lng, bearingDeg, {
 
     return {
         ok: true,
+        method: 'bearing_fallback',
         primary: clean(primary),
         majorCity: clean(majorCity),
         nearestTown: clean(nearestTown),
         candidates: matches.slice(0, 4).map(clean),
     };
+}
+
+const DEFAULT_OSRM_BASE_URL = process.env.HOMELAB_OSRM_URL || 'https://router.project-osrm.org';
+const roadRouteCache = new Map();
+
+function angleDiffDeg(a, b) {
+    return Math.abs((((Number(a) - Number(b)) + 540) % 360) - 180);
+}
+
+function formatStepRoadLabel(step) {
+    const ref = String((step && step.ref) || '').trim();
+    const nm = String((step && step.name) || '').trim();
+    if (ref && nm) return `${ref} ${nm}`;
+    return ref || nm;
+}
+
+function evaluateOsrmRoute(route, place, airDistKm, travelBearing, originLat, originLng, speedKmh) {
+    const legs = (route && Array.isArray(route.legs)) ? route.legs : [];
+    const steps = (legs[0] && Array.isArray(legs[0].steps)) ? legs[0].steps : [];
+    if (!steps.length) return null;
+
+    const s0 = steps[0];
+    const depBrg = s0 && s0.maneuver ? s0.maneuver.bearing_after : null;
+    if (depBrg != null && angleDiffDeg(depBrg, travelBearing) > 75) return null;
+
+    // Reject routes that U-turn or sharply reverse direction within the first few km
+    let cumM = 0;
+    for (let idx = 0; idx < steps.length; idx++) {
+        const st = steps[idx];
+        const m = st.maneuver || {};
+        const typ = String(m.type || '');
+        const mod = String(m.modifier || '');
+        if (idx > 0 && cumM < 4000 && typ !== 'arrive') {
+            if (mod === 'uturn' || typ === 'uturn') return null;
+            const ba = m.bearing_after;
+            const bb = m.bearing_before;
+            if (typ === 'roundabout' || typ === 'rotary' || typ === 'exit roundabout' || typ === 'exit rotary') {
+                if (ba != null && angleDiffDeg(ba, travelBearing) > 135 && cumM < 2500) return null;
+            } else if (cumM < 1200 && bb != null && ba != null) {
+                if (angleDiffDeg(bb, ba) > 125 && angleDiffDeg(ba, travelBearing) > 120) return null;
+            }
+        }
+        cumM += Number(st.distance || 0);
+    }
+
+    const firstRef = String(s0.ref || '').trim();
+    const firstName = String(s0.name || '').trim();
+    let sameRefM = 0;
+    let stillSame = true;
+    let corridorM = 0;
+    let inCorridor = true;
+    let majorTurns = 0;
+    const roadsSeq = [];
+
+    for (let idx = 0; idx < steps.length; idx++) {
+        const st = steps[idx];
+        const m = st.maneuver || {};
+        const typ = String(m.type || '');
+        const mod = String(m.modifier || '');
+        const ref = String(st.ref || '').trim();
+        const nm = String(st.name || '').trim();
+        const lbl = formatStepRoadLabel(st);
+        if (lbl && (!roadsSeq.length || roadsSeq[roadsSeq.length - 1] !== lbl)) {
+            roadsSeq.push(lbl);
+        }
+        const stDist = Number(st.distance || 0);
+        if (stillSame) {
+            if (idx === 0 || (firstRef && ref === firstRef) || (!firstRef && firstName && nm === firstName)) {
+                sameRefM += stDist;
+            } else {
+                stillSame = false;
+            }
+        }
+        const isMajorTurn = (
+            idx > 0
+            && (typ === 'turn' || typ === 'end of road' || typ === 'off ramp')
+            && mod !== 'straight' && mod !== 'slight left' && mod !== 'slight right'
+        );
+        if (isMajorTurn) majorTurns += 1;
+        if (inCorridor) {
+            if (idx === 0 || !isMajorTurn) corridorM += stDist;
+            else inCorridor = false;
+        }
+    }
+
+    const roadKm = Number(route.distance || 0) / 1000;
+    if (!Number.isFinite(roadKm) || roadKm <= 0.1) return null;
+    const roadDurMin = Math.round((Number(route.duration || 0) / 60) * 10) / 10;
+    const corridorKm = corridorM / 1000;
+    const sameRefKm = sameRefM / 1000;
+    const corridorRatio = Math.min(1, corridorKm / Math.max(roadKm, 0.5));
+    const sameRefRatio = Math.min(1, sameRefKm / Math.max(roadKm, 0.5));
+
+    const tier = Number(place.tier || 3);
+    const tierWeight = tier === 1 ? 1.0 : (tier === 2 ? 1.45 : 2.4);
+    const continuity = 1.0 - 0.35 * corridorRatio - 0.15 * sameRefRatio;
+    const turnPen = 1.0 + 0.08 * Math.max(0, majorTurns - 1);
+    const detourPen = Math.max(1.0, Math.pow(roadKm / Math.max(airDistKm, 0.5), 0.7));
+    const score = Math.max(roadKm, 3.0) * tierWeight * continuity * turnPen * detourPen;
+
+    const targetBrg = calculateBearingDeg(originLat, originLng, Number(place.lat), Number(place.lng)) || 0;
+    const angDiff = angleDiffDeg(targetBrg, travelBearing);
+    const etaMin = (speedKmh != null && Number.isFinite(Number(speedKmh)) && Number(speedKmh) >= 5)
+        ? Math.max(1, Math.round((roadKm / Number(speedKmh)) * 60))
+        : null;
+
+    return {
+        nameTh: place.name_th || place.name_en || '',
+        nameEn: place.name_en || place.name_th || '',
+        provinceTh: place.province_th || '',
+        tier,
+        isSaved: Boolean(place.is_saved),
+        distanceKm: Math.round(roadKm * 10) / 10,
+        roadDistanceKm: Math.round(roadKm * 10) / 10,
+        airDistanceKm: Math.round(airDistKm * 10) / 10,
+        roadDurationMinutes: roadDurMin,
+        bearingDeg: targetBrg,
+        angleDiffDeg: Math.round(angDiff * 10) / 10,
+        etaMinutes: etaMin,
+        viaRoad: roadsSeq.slice(0, 3).join(' -> '),
+        sameRoadKm: Math.round(sameRefKm * 10) / 10,
+        sameRoadPct: Math.round(100 * sameRefRatio),
+        corridorPct: Math.round(100 * corridorRatio),
+        majorTurns,
+        method: 'road_routing',
+        _roadsSeq: roadsSeq,
+        _score: score,
+    };
+}
+
+async function findRoadTargets(lat, lng, bearingDeg, {
+    speedKmh = null,
+    savedPlaces = null,
+    allowNetwork = true,
+    osrmBaseUrl = null,
+    timeoutMs = 4500,
+    fetchImpl = null,
+} = {}) {
+    const la = Number(lat);
+    const ln = Number(lng);
+    const brg = normalizeBearingDeg(bearingDeg);
+    if (!Number.isFinite(la) || !Number.isFinite(ln) || brg == null) {
+        return { ok: false, method: 'bearing_fallback', primary: null, majorCity: null, nearestTown: null, candidates: [] };
+    }
+    if (!allowNetwork) {
+        return findHeadingTargets(la, ln, brg, { speedKmh, savedPlaces });
+    }
+
+    const baseUrl = String(osrmBaseUrl || DEFAULT_OSRM_BASE_URL).replace(/\/+$/, '');
+    const brgBucket = (Math.round(brg / 15) * 15) % 360;
+    const cacheKey = `${baseUrl}|${la.toFixed(3)},${ln.toFixed(3)}|${brgBucket}`;
+    const nowMs = Date.now();
+    const cached = roadRouteCache.get(cacheKey);
+    if (cached && (nowMs - cached.ts) < 120000) {
+        const clone = JSON.parse(JSON.stringify(cached.val));
+        const refreshEta = (item) => {
+            if (!item || !item.roadDistanceKm) return;
+            item.etaMinutes = (speedKmh != null && Number.isFinite(Number(speedKmh)) && Number(speedKmh) >= 5)
+                ? Math.max(1, Math.round((Number(item.roadDistanceKm) / Number(speedKmh)) * 60))
+                : null;
+        };
+        refreshEta(clone.primary);
+        refreshEta(clone.majorCity);
+        refreshEta(clone.nearestTown);
+        if (Array.isArray(clone.candidates)) clone.candidates.forEach(refreshEta);
+        return clone;
+    }
+
+    const pool = [...loadThaiPlaces()];
+    let saved = Array.isArray(savedPlaces) ? savedPlaces : null;
+    if (!saved && dbInstance) {
+        try { saved = listSavedPlaces(); } catch (_) { saved = []; }
+    }
+    if (Array.isArray(saved)) {
+        for (const sp of saved) {
+            if (sp && sp.lat != null && sp.lng != null) {
+                pool.push({
+                    name_th: sp.name,
+                    name_en: sp.name,
+                    province_th: 'สถานที่ที่บันทึกไว้',
+                    tier: 1,
+                    lat: Number(sp.lat),
+                    lng: Number(sp.lng),
+                    is_saved: true,
+                });
+            }
+        }
+    }
+
+    const scored = [];
+    for (const p of pool) {
+        if (p.lat == null || p.lng == null) continue;
+        const distKm = haversineMeters(la, ln, Number(p.lat), Number(p.lng)) / 1000;
+        if (!Number.isFinite(distKm) || distKm < 1.2 || distKm > 160) continue;
+        const tBrg = calculateBearingDeg(la, ln, Number(p.lat), Number(p.lng));
+        if (tBrg == null) continue;
+        scored.push({ distKm, ad: angleDiffDeg(tBrg, brg), p });
+    }
+    scored.sort((a, b) => a.distKm - b.distKm);
+
+    const picked = [];
+    const seen = new Set();
+    const addItems = (items, cap) => {
+        let cnt = 0;
+        for (const item of items) {
+            const p = item.p;
+            const key = `${p.name_en || p.name_th}|${Number(p.lat).toFixed(4)}|${Number(p.lng).toFixed(4)}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            picked.push(item);
+            cnt += 1;
+            if (cnt >= cap || picked.length >= 10) break;
+        }
+    };
+    addItems(scored.filter((x) => x.distKm <= 75 && x.ad <= 110), 4);
+    addItems(scored.filter((x) => x.distKm <= 45), 3);
+    addItems(scored.filter((x) => Number(x.p.tier || 3) <= 2 && x.ad <= 125), 4);
+    addItems(scored.filter((x) => Number(x.p.tier || 3) === 1), 2);
+
+    if (!picked.length) {
+        return findHeadingTargets(la, ln, brg, { speedKmh, savedPlaces });
+    }
+
+    const doFetch = fetchImpl || fetch;
+    const brgInt = Math.round(brg) % 360;
+    const results = await Promise.all(picked.slice(0, 10).map(async ({ distKm, p }) => {
+        const url = `${baseUrl}/route/v1/driving/${ln.toFixed(6)},${la.toFixed(6)};${Number(p.lng).toFixed(6)},${Number(p.lat).toFixed(6)}?bearings=${brgInt},45;&overview=false&steps=true`;
+        try {
+            const resp = await doFetch(url, {
+                headers: { 'User-Agent': 'HomelabPersonalHealth/1.3' },
+                signal: AbortSignal.timeout(timeoutMs),
+            });
+            if (!resp || !resp.ok) return null;
+            const data = await resp.json();
+            if (!data || data.code !== 'Ok' || !Array.isArray(data.routes) || !data.routes.length) return null;
+            return evaluateOsrmRoute(data.routes[0], p, distKm, brg, la, ln, speedKmh);
+        } catch (_) {
+            return null;
+        }
+    }));
+
+    const valid = results.filter(Boolean).sort((a, b) => a._score - b._score);
+    if (!valid.length) {
+        return findHeadingTargets(la, ln, brg, { speedKmh, savedPlaces });
+    }
+
+    const strip = (m) => {
+        if (!m) return null;
+        const copy = { ...m };
+        delete copy._roadsSeq;
+        delete copy._score;
+        return copy;
+    };
+
+    const primary = valid[0];
+    const majorCity = valid.find((m) => m.tier === 1 && !m.isSaved) || valid.find((m) => m.tier <= 2 && !m.isSaved) || null;
+    const nearestTown = valid.slice().sort((a, b) => a.roadDistanceKm - b.roadDistanceKm)[0] || null;
+    const corridorSource = (primary.tier === 3 && majorCity && majorCity.corridorPct >= 50) ? majorCity : primary;
+    const roadCorridor = (corridorSource._roadsSeq || []).slice(0, 4);
+
+    const finalRes = {
+        ok: true,
+        method: 'road_routing',
+        roadCorridor,
+        primary: strip(primary),
+        majorCity: strip(majorCity),
+        nearestTown: strip(nearestTown),
+        candidates: valid.slice(0, 4).map(strip),
+    };
+    if (roadRouteCache.size > 256) roadRouteCache.clear();
+    roadRouteCache.set(cacheKey, { ts: nowMs, val: JSON.parse(JSON.stringify(finalRes)) });
+    return finalRes;
 }
 
 function classifyMotionState(speedKmh) {
@@ -731,6 +1005,7 @@ async function enrichLocationContext({
     bearingDeg = null,
     speedKmh = null,
     includeGeocode = true,
+    includeRoadRouting = includeGeocode,
 } = {}) {
     const la = Number(lat);
     const ln = Number(lng);
@@ -753,7 +1028,12 @@ async function enrichLocationContext({
 
     const brg = normalizeBearingDeg(bearingDeg);
     const cardinal = bearingToCardinal(brg);
-    const heading = brg != null ? findHeadingTargets(la, ln, brg, { speedKmh }) : null;
+    let heading = null;
+    if (brg != null) {
+        heading = includeRoadRouting
+            ? await findRoadTargets(la, ln, brg, { speedKmh, allowNetwork: true })
+            : findHeadingTargets(la, ln, brg, { speedKmh });
+    }
     const headingTowards = heading && heading.ok ? heading : null;
 
     const spdNum = speedKmh != null && Number.isFinite(Number(speedKmh)) ? Math.round(Number(speedKmh) * 10) / 10 : null;
@@ -761,6 +1041,7 @@ async function enrichLocationContext({
     const areaText = areaParts.join(' ');
     const target = headingTowards && headingTowards.primary ? headingTowards.primary : null;
     const major = headingTowards && headingTowards.majorCity ? headingTowards.majorCity : null;
+    const isRoadRouted = Boolean(headingTowards && headingTowards.method === 'road_routing');
 
     const thParts = [];
     if (spdNum != null) thParts.push(`ความเร็ว ${spdNum} กม./ชม.`);
@@ -770,18 +1051,46 @@ async function enrichLocationContext({
     else if (locationLabel) thParts.push(`บริเวณ${locationLabel}`);
     if (target) {
         const etaTxt = target.etaMinutes ? ` ~${target.etaMinutes} นาที` : '';
-        let destTxt = `กำลังมุ่งหน้าไปทาง${target.nameTh} (${target.distanceKm} กม.${etaTxt})`;
-        if (major && major.nameTh !== target.nameTh) {
-            destTxt += ` / ทางไป${major.nameTh} (${major.distanceKm} กม.)`;
+        if (isRoadRouted) {
+            if (
+                major && major.nameTh && major.nameTh !== target.nameTh
+                && (Number(major.roadDistanceKm || major.distanceKm || 999) <= 90
+                    || Number(major.sameRoadPct || 0) >= 25
+                    || Number(major.corridorPct || 0) >= 50)
+            ) {
+                const mEta = major.etaMinutes ? ` ~${major.etaMinutes} นาที` : '';
+                thParts.push(`เส้นทางถนนเส้นนี้วิ่งผ่าน${target.nameTh} (${target.distanceKm} กม.) ไปโผล่ที่${major.nameTh} (${major.distanceKm} กม.${mEta})`);
+            } else {
+                let destTxt = `เส้นทางถนนเส้นนี้วิ่งไปโผล่ที่${target.nameTh} (${target.distanceKm} กม.${etaTxt})`;
+                if (major && major.nameTh && major.nameTh !== target.nameTh) {
+                    destTxt += ` / เมืองหลักถัดไป ${major.nameTh} (${major.distanceKm} กม.)`;
+                }
+                thParts.push(destTxt);
+            }
+        } else {
+            let destTxt = `กำลังมุ่งหน้าไปทาง${target.nameTh} (${target.distanceKm} กม.${etaTxt})`;
+            if (major && major.nameTh !== target.nameTh) {
+                destTxt += ` / ทางไป${major.nameTh} (${major.distanceKm} กม.)`;
+            }
+            thParts.push(destTxt);
         }
-        thParts.push(destTxt);
     }
 
     const enParts = [];
     if (spdNum != null) enParts.push(`${spdNum} km/h`);
     if (brg != null && cardinal.en !== '-') enParts.push(`heading ${cardinal.en} (${brg}°)`);
     if (details.roadEn) enParts.push(`on ${details.roadEn}`);
-    if (target) enParts.push(`towards ${target.nameEn} (${target.distanceKm} km)`);
+    if (target) {
+        if (isRoadRouted) {
+            if (major && major.nameEn && major.nameEn !== target.nameEn) {
+                enParts.push(`road continues via ${target.nameEn} (${target.distanceKm} km) to ${major.nameEn} (${major.distanceKm} km)`);
+            } else {
+                enParts.push(`road leads to ${target.nameEn} (${target.distanceKm} km)`);
+            }
+        } else {
+            enParts.push(`towards ${target.nameEn} (${target.distanceKm} km)`);
+        }
+    }
 
     return {
         road: details.road,
@@ -2040,6 +2349,7 @@ module.exports = {
     calculateHaversineSpeed,
     getRealtimeGpsSpeed,
     findHeadingTargets,
+    findRoadTargets,
     enrichLocationContext,
     extractGeoDetails,
     formatRoadName,

@@ -234,6 +234,110 @@ async function run() {
         assert.equal(locRes.directionEn, '-');
     });
 
+    await check('findRoadTargets traces road network ahead and rejects U-turns', async () => {
+        const mockOsrmFetch = async (url) => {
+            const pathPart = String(url).split('?')[0];
+            const coordsStr = pathPart.split('/').pop();
+            const [, destStr] = coordsStr.split(';');
+            const [dlon, dlat] = destStr.split(',').map(Number);
+
+            let payload;
+            if (Math.abs(dlat - 5.7745) < 0.05 && Math.abs(dlon - 101.0723) < 0.05) {
+                // Betong forward along Highway 410
+                payload = {
+                    code: 'Ok',
+                    routes: [{
+                        distance: 44400,
+                        duration: 2490,
+                        legs: [{
+                            steps: [
+                                {
+                                    distance: 538,
+                                    duration: 30,
+                                    ref: '410',
+                                    name: 'ถนนสุขยางค์',
+                                    maneuver: { type: 'depart', bearing_before: 0, bearing_after: 110 },
+                                },
+                                {
+                                    distance: 43832,
+                                    duration: 2450,
+                                    ref: '410',
+                                    name: 'ถนนสุขยางค์',
+                                    maneuver: { type: 'continue', modifier: 'right', bearing_before: 95, bearing_after: 150 },
+                                },
+                                {
+                                    distance: 30,
+                                    duration: 10,
+                                    name: 'ถนนวีระพันธ์',
+                                    maneuver: { type: 'turn', modifier: 'left', bearing_before: 175, bearing_after: 122 },
+                                },
+                            ],
+                        }],
+                    }],
+                };
+            } else {
+                // Behind us: requires immediate U-turn
+                payload = {
+                    code: 'Ok',
+                    routes: [{
+                        distance: 23400,
+                        duration: 1390,
+                        legs: [{
+                            steps: [
+                                {
+                                    distance: 280,
+                                    duration: 20,
+                                    ref: '410',
+                                    name: 'ถนนสุขยางค์',
+                                    maneuver: { type: 'depart', bearing_before: 0, bearing_after: 100 },
+                                },
+                                {
+                                    distance: 23120,
+                                    duration: 1370,
+                                    ref: '410',
+                                    name: 'ถนนสุขยางค์',
+                                    maneuver: { type: 'continue', modifier: 'uturn', bearing_before: 100, bearing_after: 280 },
+                                },
+                            ],
+                        }],
+                    }],
+                };
+            }
+            return {
+                ok: true,
+                status: 200,
+                json: async () => payload,
+            };
+        };
+
+        // Line-of-sight at (6.03456, 101.20707) brg=95 misses Betong, but road routing finds Betong
+        const los = personalDb.findHeadingTargets(6.03456, 101.20707, 95, { speedKmh: 80 });
+        assert.equal(los.method, 'bearing_fallback');
+        assert.notEqual(los.primary.nameTh, 'เบตง');
+
+        const roadRes = await personalDb.findRoadTargets(6.03456, 101.20707, 95, {
+            speedKmh: 80,
+            osrmBaseUrl: 'http://mock-osrm.local',
+            fetchImpl: mockOsrmFetch,
+        });
+        assert.equal(roadRes.ok, true);
+        assert.equal(roadRes.method, 'road_routing');
+        assert.equal(roadRes.primary.nameTh, 'เบตง');
+        assert.equal(roadRes.primary.roadDistanceKm, 44.4);
+        assert.equal(roadRes.primary.sameRoadPct, 100);
+        assert.equal(roadRes.candidates.length, 1);
+
+        // Fallback when OSRM fails
+        const fb = await personalDb.findRoadTargets(6.470755, 101.395156, 290, {
+            speedKmh: 90,
+            osrmBaseUrl: 'http://mock-osrm-down.local',
+            fetchImpl: async () => { throw new Error('network down'); },
+        });
+        assert.equal(fb.ok, true);
+        assert.equal(fb.method, 'bearing_fallback');
+        assert.equal(fb.primary.nameTh, 'เมืองยะลา');
+    });
+
     console.log(`\n🎉 All ${passed} GPS Speed tests passed!`);
     fs.rmSync(tmpDir, { recursive: true, force: true });
     process.exit(0);

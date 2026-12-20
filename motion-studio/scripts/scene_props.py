@@ -236,8 +236,10 @@ def plan_prop_briefs(
         "- Never use generic metaphors (boxes, boats, rain, sprouts, random buildings, lanterns) unless the narration "
         "is literally about them.\n"
         + (
-            "- shot: pick the ink-* shot that best matches each scene's structure (ink-walk-in, ink-sketch-hero, "
-            "ink-compare, ink-steps, ink-stat, ink-quote) — every ink-* shot draws the topic's Story Props, so vary shots across scenes.\n"
+            "- shot: pick the ink-* shot that best matches each scene's structure (ink-sketch-hero, ink-cause-effect, "
+            "ink-zoom-lens, ink-comic-panels, ink-spotlight, ink-compare, ink-steps, ink-stat, ink-quote, ink-walk-in) — "
+            "every ink-* shot draws the topic's Story Props, so vary shots across scenes, NEVER repeat the same shot back-to-back, "
+            "and use ink-walk-in at most ONCE in the entire video.\n"
             if style_id == "look-51"
             else f"- shot: use {prop_shot} for scenes about the topic itself"
             + (

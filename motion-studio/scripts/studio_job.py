@@ -364,13 +364,17 @@ STYLE_DIRECTOR_SHOTS: dict[str, dict[str, str]] = {
         "cutout-two-hearts": "หัวใจทอง (ใจเรา) คู่กับหัวใจเทา (ใจคนอื่น) พร้อมแว่นขยายส่องใจเรา (✓) และเครื่องหมาย ✕ ห้ามล้วงใจคนอื่น หรือวงสนทนาระหว่างใจเรากับเงาในกระจก (ซีนปิด/หลักคิดสองฝั่ง)",
     },
     "look-51": {
-        "ink-walk-in": "ตัวละครลายเส้นเดินเข้ามาหยุดข้างวัตถุหลักที่วาดด้วยหมึกทีละเส้นแล้วลงสีน้ำอ่อน พร้อมของประกอบและป้ายลายมือ (ซีนเปิด/แนะนำเรื่อง)",
-        "ink-sketch-hero": "ภาพสเก็ตช์ใหญ่ของวัตถุหลักกลางการ์ดกระดาษขาว วาดเส้นหมึกทีละเส้นพร้อมของประกอบ ลูกศรสีส้มอิฐ และป้ายลายมือรอบตัว (ซีนอธิบายกลไก/โครงสร้าง)",
+        "ink-sketch-hero": "ภาพสเก็ตช์ใหญ่เต็มการ์ดของวัตถุหลัก วาดเส้นหมึกทีละเส้นพร้อมของประกอบ ลูกศรสีส้มอิฐ และป้ายลายมือรอบตัว (ไม่มีตัวละคร — ช็อตหลักสำหรับอธิบายโครงสร้าง/สิ่งของ)",
+        "ink-cause-effect": "แผนภาพเหตุ→ผล 2 ชั้น วาดวัตถุสาเหตุด้านบน มีลูกศรหมึกโค้งชี้ลงสู่ผลลัพธ์ด้านล่าง (เหมาะกับกลไกวิทยาศาสตร์/เหตุ-ผล)",
+        "ink-zoom-lens": "ฉากแว่นขยายเจาะลึก ซูมจากวัตถุหลักเข้าสู่วงแว่นขยายขนาดใหญ่เพื่อเผยกลไกหรือรายละเอียดที่มองไม่เห็น",
+        "ink-comic-panels": "ช่องการ์ตูนลายเส้น 2–3 ช่อง วาดกรอบทีละช่องตามจังหวะคำพูด เล่าลำดับเหตุการณ์หรือตัวอย่างชีวิตประจำวัน",
+        "ink-spotlight": "เวทีไฮไลต์วัตถุหลักกลางจอ พร้อมแถบสีน้ำ เส้นรัศมี Action Lines ลายหมึก และคีย์เวิร์ดลอย (ซีนพีค/ข้อเท็จจริงเด่น)",
         "ink-compare": "การ์ดกระดาษแบ่งครึ่งด้วยเส้นประหมึก วัตถุฝั่งซ้าย-ขวาวาดทีละฝั่ง พร้อม ✓/✕ ลายมือ (ใช้กับ compare)",
-        "ink-steps": "วงกลมเลขลายมือขีดวนขึ้นทีละข้อตามจังหวะคำพูด ตัวละครลายเส้นยืนชี้ข้างวัตถุหลัก (ใช้กับ steps/bullets)",
-        "ink-stat": "ตัวเลขลายมือนับขึ้นในวงหมึกขีดวน พร้อมวัตถุหลักและตัวละครลายเส้นยืนชี้ (ใช้กับ stat)",
-        "ink-quote": "กรอบหมึกวาดรอบคำคม/โองการ/หะดีษพร้อมแหล่งอ้างอิง ตัวละครลายเส้นเดินมาหยุดกลางภาพและโบกมือ (ใช้กับ quote/สรุป/หลักฐาน)",
-        "ink-plain": "หน้ากระดาษลายเส้นพื้นฐานพร้อมตัวละคร (สำรองเมื่อไม่มีวัตถุ)",
+        "ink-steps": "วงกลมเลขลายมือขีดวนขึ้นทีละข้อตามจังหวะคำพูด ข้างวัตถุหลักขนาดใหญ่ (ใช้กับ steps/bullets)",
+        "ink-stat": "ตัวเลขลายมือนับขึ้นในวงหมึกขีดวน พร้อมวัตถุประกอบเด่นกลางล่าง (ใช้กับ stat)",
+        "ink-quote": "กรอบหมึกวาดรอบคำคม/โองการ/หะดีษ/สรุป พร้อมแหล่งอ้างอิงและภาพประกอบด้านล่าง (ใช้กับ quote/สรุป/หลักฐาน)",
+        "ink-walk-in": "ตัวละครลายเส้นเดินเข้ามาหยุดข้างวัตถุหลัก (ใช้เป็นซีน cameo พิเศษสูงสุดแค่ 1–2 ซีนต่อคลิป ห้ามใช้ซ้ำติดกัน)",
+        "ink-plain": "หน้ากระดาษลายเส้นพื้นฐาน (สำรองเมื่อไม่มีวัตถุ)",
     },
 }
 
@@ -385,7 +389,7 @@ PROP_SHOTS: dict[str, str] = {
     "look-47": "diorama-prop-hero",
     "look-48": "sil-prop-scene",
     "look-49": "parable-prop-stage",
-    "look-51": "ink-walk-in",
+    "look-51": "ink-sketch-hero",
 }
 METAPHOR_SHOTS: dict[str, frozenset[str]] = {
     "look-48": frozenset({"sil-pause-act", "sil-encounter", "sil-maghrib-moral"}),
@@ -1728,10 +1732,14 @@ def build_direction_rules(scene_count: int, style_id: str | None = None) -> str:
             )
         elif sid == "look-51":
             extra_style_rules = (
-                "- สไตล์ลายเส้นหมึกบนกระดาษ (look-51 — Ink Line Art): ทุกช็อตวาดวัตถุเฉพาะเนื้อหาด้วยเส้นหมึกดำทีละเส้นแล้วระบายสีน้ำอ่อนบนการ์ดกระดาษขาว\n"
-                "- สลับช็อตให้หลากหลายตามโครงสร้างซีน: ซีนเปิดใช้ ink-walk-in, อธิบายกลไก/ชิ้นส่วนใช้ ink-sketch-hero, "
-                "เปรียบเทียบใช้ ink-compare, ขั้นตอน/รายการใช้ ink-steps, ตัวเลขสถิติใช้ ink-stat, สรุป/คำคม/โองการใช้ ink-quote\n"
-                "- ใส่ \"beats\": [\"คำสั้น1\", \"คำสั้น2\"] (2–3 ป้ายสั้นๆ) ใน direction สำหรับซีน ink-walk-in / ink-sketch-hero / ink-steps เพื่อให้ป้ายลายมือขึ้นตรงจังหวะ\n"
+                "- สไตล์ลายเส้นหมึกบนกระดาษ (look-51 — Ink Line Art v2): ทุกช็อตวาดวัตถุเฉพาะเนื้อหาด้วยเส้นหมึกดำทีละเส้นแล้วระบายสีน้ำอ่อนบนการ์ดกระดาษขาว\n"
+                "- **กฎความสร้างสรรค์และห้ามจำเจ (บังคับเด็ดขาด!):**\n"
+                "  - สลับช็อตให้หลากหลายตลอดทั้งคลิป ห้ามให้ 2 ซีนติดกันใช้ช็อตเดียวกัน!\n"
+                "  - เลือกใช้ช็อตให้เหมาะกับบทบาทซีน: ink-comic-panels (เล่าเหตุการณ์ 2–3 ช่อง), ink-cause-effect (เหตุ→ผล/กลไก), "
+                "ink-zoom-lens (แว่นขยายซูมเจาะลึก), ink-sketch-hero (สเก็ตช์ใหญ่+ลูกศรชี้จุด), ink-spotlight (ไฮไลต์กลางจอ+เส้นรัศมี), "
+                "ink-compare (เปรียบเทียบ), ink-steps (ขั้นตอน), ink-stat (ตัวเลขสถิติ), ink-quote (สรุป/คำคม/โองการ)\n"
+                "  - ช็อต `ink-walk-in` (ตัวละครเดินเข้าฉาก) **ใช้ได้สูงสุดไม่เกิน 1 ซีนต่อคลิป** (เฉพาะซีนที่จำเป็นต้องมีคนจริงๆ) ห้ามใช้ซ้ำหลายซีนเด็ดขาด!\n"
+                "- ใส่ \"beats\": [\"คำสั้น1\", \"คำสั้น2\", \"คำสั้น3\"] (2–3 ป้ายสั้นๆ) ใน direction สำหรับทุกซีนเพื่อให้ป้ายลายมือและช่องการ์ตูนขึ้นตรงจังหวะคำพูด\n"
                 "- ซับไตเติลแต่ละท่อนสั้นกระชับ 16–26 ตัวอักษรไทย วางใต้การ์ดกระดาษพร้อมขีดเส้นใต้คำสำคัญด้วยหมึกส้มอิฐ\n"
             )
         if sid in STORY_PROP_STYLES:
@@ -1750,9 +1758,13 @@ def build_direction_rules(scene_count: int, style_id: str | None = None) -> str:
             f"- shot ต้องเลือกจากรายการนี้เท่านั้น: {shot_ids}\n"
             f"{shot_desc}\n"
             + (
-                f"- ห้ามใช้ช็อตซ้ำกันเลยในคลิป ยกเว้น {PROP_SHOTS[sid]} ที่ใช้ซ้ำได้ทุกซีน\n"
-                if sid in PROP_SHOTS
-                else "- ห้ามใช้ช็อตซ้ำกันเลยในคลิป ถ้าจำนวนซีนไม่เกินจำนวนช็อต\n"
+                "- สำหรับ look-51 สามารถใช้ช็อตหมวดภาพวาดซ้ำได้ตลอดคลิป (ink-sketch-hero, ink-cause-effect, ink-zoom-lens, ink-comic-panels, ink-spotlight) แต่ห้ามใช้ช็อตเดิมซ้ำใน 2 ซีนติดกัน และห้ามใช้ ink-walk-in เกิน 1 ซีนต่อคลิป\n"
+                if sid == "look-51"
+                else (
+                    f"- ห้ามใช้ช็อตซ้ำกันเลยในคลิป ยกเว้น {PROP_SHOTS[sid]} ที่ใช้ซ้ำได้ทุกซีน\n"
+                    if sid in PROP_SHOTS
+                    else "- ห้ามใช้ช็อตซ้ำกันเลยในคลิป ถ้าจำนวนซีนไม่เกินจำนวนช็อต\n"
+                )
             )
             + (
                 "- ห้ามใช้ช็อต data-* ในสไตล์นี้ ให้ใช้เฉพาะช็อตประจำสไตล์ข้างต้นเท่านั้น\n"
@@ -2464,12 +2476,47 @@ def enforce_story_prop_shots(script: dict[str, Any], style_id: str, religious: b
     """
     sid = str(style_id or "").strip().lower()
     prop_shot = PROP_SHOTS.get(sid)
-    if not prop_shot or religious:
+    if not prop_shot or (religious and sid != "look-51"):
         return []
     metaphors = METAPHOR_SHOTS.get(sid, frozenset())
     scenes = [sc for sc in script.get("scenes") or [] if isinstance(sc, dict)]
     notes: list[str] = []
     metaphor_budget = 1
+    if sid == "look-51":
+        # Guarantee visual variety in look-51: max 1 ink-walk-in per clip, and never two identical shots back-to-back.
+        rotate_pool = ["ink-comic-panels", "ink-cause-effect", "ink-zoom-lens", "ink-sketch-hero", "ink-spotlight"]
+        walk_budget = 1
+        prev_shot = ""
+        rot_idx = 0
+        for i, sc in enumerate(scenes):
+            d = sc.get("direction") if isinstance(sc.get("direction"), dict) else {}
+            shot = str(d.get("shot") or "").strip().lower()
+            new_shot = shot
+            if not new_shot:
+                new_shot = rotate_pool[rot_idx % len(rotate_pool)]
+                rot_idx += 1
+            elif new_shot == "ink-walk-in":
+                if walk_budget > 0:
+                    walk_budget -= 1
+                else:
+                    new_shot = rotate_pool[rot_idx % len(rotate_pool)]
+                    rot_idx += 1
+            if new_shot == prev_shot:
+                for _ in range(len(rotate_pool)):
+                    cand = rotate_pool[rot_idx % len(rotate_pool)]
+                    rot_idx += 1
+                    if cand != prev_shot:
+                        new_shot = cand
+                        break
+            prev_shot = new_shot
+            if new_shot != shot:
+                d = {**d, "shot": new_shot}
+                if not d.get("propBrief"):
+                    d["propBrief"] = str(d.get("action") or sc.get("title") or "")[:220]
+                sc["direction"] = d
+                notes.append(f"{sc.get('id') or i + 1}: {shot or '-'} → {new_shot}")
+        return notes
+
     for i, sc in enumerate(scenes):
         if sc.get("arabic") or sc.get("source"):
             continue

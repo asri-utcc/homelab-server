@@ -94,6 +94,11 @@ import { Manners, DEFAULT_MANNERS_PROPS, type MannersProps } from './projects/si
 import { ParableEase, DEFAULT_PARABLE_EASE_PROPS, type ParableEaseProps } from './projects/parable-ease/ParableEase';
 import { ParablePackets, DEFAULT_PARABLE_PACKETS_PROPS, type ParablePacketsProps } from './projects/parable-packets/ParablePackets';
 import { ParableRest, DEFAULT_PARABLE_REST_PROPS, type ParableRestProps } from './projects/parable-rest/ParableRest';
+import {
+  NoInternetFuture,
+  DEFAULT_NO_INTERNET_PROPS,
+  type NoInternetFutureProps,
+} from './projects/no-internet-future/NoInternetFuture';
 import { SilhouetteGaitLab } from './projects/silhouette-thorn/GaitLab';
 import {
   DEFAULT_THORN_PROPS,
@@ -560,6 +565,21 @@ export const RemotionRoot: React.FC = () => {
         fps={30}
         width={1080}
         height={1920}
+      />
+      <Composition
+        id="NoInternetFuture"
+        component={NoInternetFuture as React.ComponentType<Partial<NoInternetFutureProps> & Record<string, unknown>>}
+        durationInFrames={DEFAULT_NO_INTERNET_PROPS.totalFrames}
+        fps={30}
+        width={1080}
+        height={1920}
+        defaultProps={DEFAULT_NO_INTERNET_PROPS as Partial<NoInternetFutureProps> & Record<string, unknown>}
+        calculateMetadata={({ props }: { props: Partial<NoInternetFutureProps> & Record<string, unknown> }) => ({
+          durationInFrames: Math.max(90, props.totalFrames || DEFAULT_NO_INTERNET_PROPS.totalFrames),
+          fps: props.fps || 30,
+          width: 1080,
+          height: 1920,
+        })}
       />
     </>
   );

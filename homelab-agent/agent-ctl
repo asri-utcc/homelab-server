@@ -474,10 +474,11 @@ def main() -> int:
                     warn_no_cancel()
                     return 4
 
-                if status == "failed":
-                    err = j.get("error") or message or "remote render failed"
+                if status in ("failed", "cancelled", "lost", "timeout", "timed_out"):
+                    err = j.get("error") or message or f"remote render {status}"
                     print(f"Error: {err}", file=sys.stderr, flush=True)
-                    warn_no_cancel()
+                    if status != "cancelled":
+                        warn_no_cancel()
                     return 4
 
             stall_threshold = 1500 if last_status in ("downloading", "installing") else 300
@@ -591,8 +592,8 @@ def main() -> int:
                 print(json.dumps(summary, ensure_ascii=False, indent=2), flush=True)
                 return 0
 
-            if status == "failed":
-                err = st.get("error") or st.get("message") or "Blender job failed"
+            if status in ("failed", "cancelled", "lost", "timeout", "timed_out"):
+                err = st.get("error") or st.get("message") or f"Blender job {status}"
                 print(f"Error: {err}", file=sys.stderr)
                 return 1
 

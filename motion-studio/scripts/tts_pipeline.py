@@ -278,6 +278,21 @@ def _parse_pcm_rate(mime_type: str) -> int:
     return int(m.group(1)) if m else 24000
 
 
+_GEMINI_MALE_VOICES = frozenset({"Charon", "Algenib", "Alnilam", "Puck", "Orus", "Enceladus", "Fenrir"})
+
+
+def _is_daily_quota_error(full_err_body: str) -> bool:
+    """Detect non-recoverable daily/billing Gemini quota 429s from the full error payload."""
+    low = (full_err_body or "").lower()
+    if any(tok in low for tok in ("per_day", "generaterequestsperday", "requests per day", "perday")):
+        return True
+    if "exceeded your current quota" in low:
+        m = re.search(r'"retryDelay"\s*:\s*"(\d+)s"', full_err_body or "", re.IGNORECASE)
+        if m and int(m.group(1)) >= 300:
+            return True
+    return False
+
+
 class GeminiDailyQuotaError(RuntimeError):
     """generate_requests_per_model_per_day exhausted (resets at midnight Pacific = 15:00 BKK)."""
 
@@ -371,16 +386,17 @@ def _synth_gemini_sync(
                 **usage_rec,
             }
         except urllib.error.HTTPError as e:
-            err_body = ""
+            full_err_body = ""
             try:
-                err_body = e.read().decode("utf-8", errors="replace")[:400]
+                full_err_body = e.read().decode("utf-8", errors="replace")[:4096]
             except Exception:
                 pass
+            err_body = full_err_body[:400]
             # Auth / bad key / invalid voice errors should fail immediately
             if e.code in (400, 401, 403, 404):
                 raise RuntimeError(f"Gemini TTS HTTP {e.code}: {err_body}") from e
             # Daily per-model quota (RPD) won't recover with backoff: bail out so the caller can switch model
-            if e.code == 429 and "per_day" in err_body:
+            if e.code == 429 and _is_daily_quota_error(full_err_body):
                 raise GeminiDailyQuotaError(f"Gemini TTS HTTP 429 daily quota ({model}): {err_body}") from e
             # 429 or 5xx: retry with backoff
             retry_after = e.headers.get("Retry-After") if e.headers else None
@@ -534,7 +550,42 @@ async def synth_scene(
                 last_quota_err = e
                 print(f"[tts_pipeline] {cand} daily quota exhausted; trying next Gemini TTS model", file=sys.stderr, flush=True)
         if usage_raw is None:
-            raise RuntimeError(f"Gemini TTS failed: all models hit daily quota: {last_quota_err}")
+            if not allow_fallback:
+                raise RuntimeError(f"Gemini TTS failed: all models hit daily quota: {last_quota_err}")
+            is_male = g_voice in _GEMINI_MALE_VOICES
+            edge_voice = "th-TH-NiwatNeural" if is_male else "th-TH-PremwadeeNeural"
+            vachana_voice = "vachana:th_m_1" if is_male else "vachana:th_f_1"
+            print(
+                f"[tts_pipeline] All Gemini TTS models hit daily quota; falling back to {edge_voice}",
+                file=sys.stderr,
+                flush=True,
+            )
+            try:
+                data, boundaries = await _synth_edge_once(spoken_text, edge_voice, rate, pitch)
+                with open(raw_audio_path, "wb") as f:
+                    f.write(data)
+                with open(sig_file, "w", encoding="utf-8") as f:
+                    f.write(sig)
+                with open(bnd_file, "w", encoding="utf-8") as f:
+                    json.dump(boundaries, f, ensure_ascii=False)
+                await asyncio.sleep(1.0)
+                return boundaries, f"edge-tts:{edge_voice}", {"cached": False, "costUsd": 0.0, "costThb": 0.0, "inputTokens": 0, "outputTokens": 0, "thoughtsTokens": 0}
+            except Exception as edge_err:
+                print(
+                    f"[tts_pipeline] Edge fallback failed ({edge_err}); trying {vachana_voice}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                try:
+                    await asyncio.to_thread(_synth_vachana_sync, spoken_text, vachana_voice, style, raw_audio_path)
+                    with open(sig_file, "w", encoding="utf-8") as f:
+                        f.write(sig)
+                    return [], f"vachana:{vachana_voice}", {"cached": False, "costUsd": 0.0, "costThb": 0.0, "inputTokens": 0, "outputTokens": 0, "thoughtsTokens": 0}
+                except Exception as vachana_err:
+                    raise RuntimeError(
+                        f"Gemini TTS failed (all models hit daily quota: {last_quota_err}); "
+                        f"Edge fallback failed ({edge_err}); Vachana fallback failed ({vachana_err})"
+                    )
         call_elapsed = time.monotonic() - t_call
         cost_info = credit_ledger.calc_usage_cost(
             used_model,
@@ -1273,8 +1324,23 @@ async def run_pipeline(args: argparse.Namespace) -> dict[str, Any]:
     api_calls = sum(1 for u, eng in zip(scene_usages, engines_used) if not u.get("cached") and eng.startswith("gemini:"))
     cached_scenes = sum(1 for u in scene_usages if u.get("cached"))
 
+    non_cached_engines = [eng for u, eng in zip(scene_usages, engines_used) if not u.get("cached") and eng != "cache"]
+    gemini_models_used = [eng.split(":", 1)[1] for eng in non_cached_engines if eng.startswith("gemini:")]
+    effective_tts_model = gemini_models_used[-1] if gemini_models_used else (model if voice.startswith("gemini:") else None)
+    if voice.startswith("gemini:"):
+        if gemini_models_used:
+            effective_engine = f"gemini:{effective_tts_model}"
+        elif non_cached_engines:
+            effective_engine = non_cached_engines[-1]
+        else:
+            effective_engine = f"gemini:{model}"
+    elif voice.startswith("vachana:"):
+        effective_engine = "vachana"
+    else:
+        effective_engine = "edge-tts"
+
     tts_cost = {
-        "engine": f"gemini:{model}" if voice.startswith("gemini:") else ("vachana" if voice.startswith("vachana:") else "edge-tts"),
+        "engine": effective_engine,
         "thisRunThb": round(run_thb, 2),
         "thisRunUsd": round(run_usd, 4),
         "clipTotalThb": round(clip_thb, 2),
@@ -1296,7 +1362,7 @@ async def run_pipeline(args: argparse.Namespace) -> dict[str, Any]:
         "width": int(spec.get("width", 1080)),
         "height": int(spec.get("height", 1920)),
         "voice": voice,
-        "ttsModel": model if voice.startswith("gemini:") else None,
+        "ttsModel": effective_tts_model,
         "ttsStyle": style,
         "masterPreset": master_preset,
         "rate": rate,

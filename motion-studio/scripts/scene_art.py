@@ -385,6 +385,23 @@ def cache_path(spec: dict) -> Path:
 
 def online_nodes() -> list[str]:
     try:
+        rc, out, _ = sj._run_subprocess([AGENT_CTL, "nodes", "--json"], timeout=30)
+        if rc == 0 and out.strip():
+            data = json.loads(out)
+            names = []
+            for n in data.get("nodes") or []:
+                if not n.get("online") or n.get("paused"):
+                    continue
+                specs = n.get("specs") if isinstance(n.get("specs"), dict) else {}
+                caps = {str(c).lower() for c in (specs.get("capabilities") or [])}
+                if "blender" in caps or "blender-3d" in caps or bool(str(specs.get("blenderPath") or "").strip()):
+                    nid = str(n.get("nodeId") or "").strip()
+                    if nid:
+                        names.append(nid)
+            return names
+    except Exception:
+        pass
+    try:
         rc, out, _ = sj._run_subprocess([AGENT_CTL, "nodes"], timeout=30)
     except Exception:
         return []

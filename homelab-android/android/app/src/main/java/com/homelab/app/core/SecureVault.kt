@@ -98,6 +98,19 @@ class SecureVault(context: Context) {
         get() = prefs.getBoolean(KEY_TELEMETRY_ENABLED, true)
         set(value) = prefs.edit().putBoolean(KEY_TELEMETRY_ENABLED, value).apply()
 
+    // Personal Map: Driving Mode (high-frequency GPS while driving) + spoken map alerts
+    var drivingModeEnabled: Boolean
+        get() = prefs.getBoolean(KEY_DRIVING_MODE_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_DRIVING_MODE_ENABLED, value).apply()
+
+    var voiceAlertsEnabled: Boolean
+        get() = prefs.getBoolean(KEY_VOICE_ALERTS_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_VOICE_ALERTS_ENABLED, value).apply()
+
+    var carBluetoothNames: List<String>
+        get() = prefs.getString(KEY_CAR_BT_NAMES, "").orEmpty().split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+        set(value) = prefs.edit().putString(KEY_CAR_BT_NAMES, value.joinToString("\n")).apply()
+
     var healthSyncEnabled: Boolean
         get() = prefs.getBoolean(KEY_HEALTH_ENABLED, true)
         set(value) = prefs.edit().putBoolean(KEY_HEALTH_ENABLED, value).apply()
@@ -232,6 +245,9 @@ class SecureVault(context: Context) {
         private const val KEY_BG_SERVICE_ENABLED = "bg_service_enabled"
         private const val KEY_TELEMETRY_ENABLED = "telemetry_sync_enabled"
         private const val KEY_HEALTH_ENABLED = "health_sync_enabled"
+        private const val KEY_DRIVING_MODE_ENABLED = "driving_mode_enabled"
+        private const val KEY_VOICE_ALERTS_ENABLED = "voice_alerts_enabled"
+        private const val KEY_CAR_BT_NAMES = "car_bluetooth_names"
         private const val KEY_LAST_NOTIF_ID = "last_notif_event_id"
         private const val KEY_LAST_TELEMETRY_AT = "last_telemetry_sync_at"
         private const val KEY_LAST_HEALTH_AT = "last_health_sync_at"

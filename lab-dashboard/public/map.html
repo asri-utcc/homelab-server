@@ -1,0 +1,789 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#06090e">
+<title>แผนที่ส่วนตัว — วาฮิด Homelab</title>
+<link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
+<script src="/vendor/leaflet/leaflet.js"></script>
+<script src="/lab-ux.js?v=20261216-1" defer></script>
+<style>
+  :root {
+    --bg: #06090e; --surface: #0d1421; --surface-2: #131e31; --border: rgba(148,163,184,0.16);
+    --ink: #e2e8f0; --muted: #94a3b8; --cyan: #22d3ee; --emerald: #10b981; --rose: #f43f5e;
+    --amber: #f59e0b; --violet: #a78bfa; --panel-w: 390px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans Thai", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+  #map { position: fixed; inset: 0 var(--panel-w) 0 0; background: #09101c; }
+  .map-dark .leaflet-tile-pane { filter: invert(100%) hue-rotate(180deg) brightness(90%) contrast(92%) saturate(80%); }
+  .panel { position: fixed; top: 0; right: 0; bottom: 0; width: var(--panel-w); display: flex; flex-direction: column;
+    background: linear-gradient(180deg, rgba(13,20,33,0.98), rgba(9,14,24,0.98)); border-left: 1px solid var(--border); z-index: 600; }
+  .head { padding: 12px 14px 8px; display: flex; align-items: center; gap: 10px; }
+  .head .ico { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; font-size: 20px;
+    background: linear-gradient(135deg, rgba(34,211,238,0.22), rgba(16,185,129,0.22)); border: 1px solid rgba(34,211,238,0.4); }
+  .head h1 { margin: 0; font-size: 16px; }
+  .head p { margin: 1px 0 0; font-size: 11.5px; color: var(--muted); }
+  .head a { margin-left: auto; color: var(--muted); text-decoration: none; font-size: 12px; }
+  .tabs { display: flex; gap: 4px; padding: 0 10px 8px; border-bottom: 1px solid var(--border); }
+  .tab { flex: 1; border: 1px solid var(--border); background: var(--surface-2); color: var(--muted); border-radius: 10px;
+    padding: 7px 2px; font-size: 12px; font-weight: 700; cursor: pointer; }
+  .tab.active { color: #04131a; background: var(--cyan); border-color: var(--cyan); }
+  .body { flex: 1; overflow-y: auto; padding: 12px 14px 90px; }
+  .sec { display: none; }
+  .sec.active { display: block; }
+  .card { background: var(--surface-2); border: 1px solid var(--border); border-radius: 14px; padding: 11px 12px; margin-bottom: 10px; }
+  .card h3 { margin: 0 0 8px; font-size: 13px; color: var(--cyan); }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: 11px; padding: 8px; text-align: center; }
+  .kpi .v { font-size: 20px; font-weight: 800; }
+  .kpi .k { font-size: 10.5px; color: var(--muted); }
+  .btn { border: 1px solid var(--border); background: var(--surface); color: var(--ink); padding: 7px 11px; border-radius: 10px;
+    font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  .btn:hover { border-color: rgba(34,211,238,0.5); }
+  .btn.pri { background: var(--cyan); color: #04131a; border-color: var(--cyan); }
+  .btn.warn { background: rgba(244,63,94,0.15); border-color: rgba(244,63,94,0.5); color: #fecdd3; }
+  .btn.sm { padding: 4px 8px; font-size: 11.5px; }
+  .btn:disabled { opacity: .5; cursor: wait; }
+  label.f { display: block; font-size: 11.5px; color: var(--muted); margin: 7px 0 3px; }
+  input, select, textarea { width: 100%; background: var(--surface); color: var(--ink); border: 1px solid var(--border);
+    border-radius: 9px; padding: 7px 9px; font-size: 13px; font-family: inherit; }
+  input[type=checkbox] { width: auto; }
+  textarea { min-height: 54px; resize: vertical; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .list { display: flex; flex-direction: column; gap: 6px; }
+  .item { display: flex; gap: 9px; align-items: flex-start; padding: 8px 9px; border-radius: 11px; background: var(--surface);
+    border: 1px solid var(--border); cursor: pointer; font-size: 12.5px; }
+  .item:hover { border-color: rgba(34,211,238,0.45); }
+  .item .em { font-size: 18px; line-height: 1; }
+  .item .t { font-weight: 700; }
+  .item .s { color: var(--muted); font-size: 11.5px; margin-top: 2px; }
+  .muted { color: var(--muted); font-size: 12px; }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; border: 1px solid var(--border); background: var(--surface); }
+  .pill.on { border-color: rgba(16,185,129,0.6); color: #6ee7b7; }
+  .pill.off { color: var(--muted); }
+  .pill.red { border-color: rgba(244,63,94,0.6); color: #fda4af; }
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; }
+  .chip { padding: 4px 9px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); font-size: 11.5px; cursor: pointer; user-select: none; }
+  .chip.on { border-color: var(--cyan); color: var(--cyan); }
+  .toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); background: #0f172a; border: 1px solid rgba(34,211,238,0.5);
+    padding: 9px 14px; border-radius: 12px; font-size: 13px; z-index: 2000; display: none; max-width: 90vw; }
+  .hz-ico { font-size: 19px; line-height: 1; filter: drop-shadow(0 2px 3px rgba(0,0,0,.7)); position: relative; }
+  .hz-ico .arr { position: absolute; left: 50%; top: 50%; width: 0; height: 0; margin: -17px 0 0 -4px;
+    border-left: 4px solid transparent; border-right: 4px solid transparent; border-bottom: 7px solid #fbbf24; transform-origin: 4px 17px; }
+  .hz-off { opacity: .35; }
+  .pl-ico { padding: 2px 7px; border-radius: 999px; background: rgba(15,23,42,0.92); color: #f8fafc; border: 1.5px solid rgba(167,139,250,0.85);
+    font-size: 11px; font-weight: 700; white-space: nowrap; box-shadow: 0 3px 10px rgba(0,0,0,0.5); }
+  .me { width: 20px; height: 20px; border-radius: 50%; background: #10b981; border: 3px solid #ecfdf5; box-shadow: 0 0 14px rgba(16,185,129,.9); position: relative; }
+  .me .dir { position: absolute; left: 50%; top: 50%; width: 0; height: 0; margin: -22px 0 0 -6px; border-left: 6px solid transparent;
+    border-right: 6px solid transparent; border-bottom: 12px solid #34d399; transform-origin: 6px 22px; }
+  .play { width: 16px; height: 16px; border-radius: 50%; background: #22d3ee; border: 3px solid #04131a; box-shadow: 0 0 14px rgba(34,211,238,.9); }
+  .leaflet-control-layers { background: #0d1421 !important; color: #e2e8f0; border: 1px solid var(--border) !important; }
+  .leaflet-control-layers-toggle { background-image: none !important; display: grid !important; place-items: center; width: 36px !important; height: 36px !important; }
+  .leaflet-control-layers-toggle::after { content: '🗺️'; font-size: 19px; }
+  .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: #0d1421 !important; color: #e2e8f0 !important; }
+  .leaflet-popup-content { font-size: 12.5px; line-height: 1.5; margin: 10px 12px !important; }
+  .addmode #map { cursor: crosshair; }
+  .banner { position: fixed; top: 10px; left: 50%; transform: translateX(calc(-50% - var(--panel-w) / 2)); z-index: 700; background: rgba(15,23,42,.95);
+    border: 1px solid var(--amber); padding: 7px 12px; border-radius: 10px; font-size: 12.5px; display: none; }
+  .addmode .banner { display: block; }
+  .legend { margin-top: 6px; display: flex; gap: 8px; font-size: 11px; color: var(--muted); flex-wrap: wrap; }
+  .sw { display: inline-block; width: 14px; height: 4px; border-radius: 2px; vertical-align: middle; margin-right: 3px; }
+  .grab { display: none; }
+  @media (max-width: 820px) {
+    :root { --panel-w: 100vw; }
+    #map { inset: 0 0 46vh 0; }
+    .panel { top: auto; height: 46vh; width: 100%; border-left: none; border-top: 1px solid var(--border); border-radius: 16px 16px 0 0; transition: height .2s; }
+    .panel.tall { height: 86vh; }
+    .grab { display: block; width: 44px; height: 5px; border-radius: 3px; background: #334155; margin: 7px auto 0; cursor: pointer; }
+    .head { padding-top: 6px; }
+    .banner { transform: translateX(-50%); }
+  }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div class="banner" id="add-banner">🎯 แตะบนแผนที่ตรงจุดที่ต้องการปักหมุด · <a href="#" id="add-cancel" style="color:#fbbf24">ยกเลิก</a></div>
+<div class="toast" id="toast"></div>
+
+<aside class="panel" id="panel">
+  <div class="grab" id="grab"></div>
+  <div class="head">
+    <div class="ico">🗺️</div>
+    <div>
+      <h1>แผนที่ส่วนตัว</h1>
+      <p id="head-sub">กำลังโหลด…</p>
+    </div>
+    <a href="/">← หน้าหลัก</a>
+  </div>
+  <div class="tabs">
+    <button class="tab active" data-tab="live">🛰️ สด</button>
+    <button class="tab" data-tab="pins">📍 หมุด</button>
+    <button class="tab" data-tab="route">🧭 เส้นทาง</button>
+    <button class="tab" data-tab="trips">🕓 ทริป</button>
+    <button class="tab" data-tab="settings">⚙️</button>
+  </div>
+  <div class="body">
+    <!-- LIVE -->
+    <section class="sec active" id="sec-live">
+      <div class="card">
+        <div class="kpis">
+          <div class="kpi"><div class="v" id="lv-speed">—</div><div class="k">กม./ชม.</div></div>
+          <div class="kpi"><div class="v" id="lv-dir" style="font-size:14px;padding-top:5px">—</div><div class="k">ทิศทาง</div></div>
+          <div class="kpi"><div class="v" id="lv-drive" style="font-size:14px;padding-top:5px">—</div><div class="k">โหมดขับรถ</div></div>
+        </div>
+        <div class="muted" id="lv-where" style="margin-top:8px">—</div>
+        <div class="row" style="margin-top:8px">
+          <label class="muted"><input type="checkbox" id="lv-follow" checked> ติดตามตำแหน่ง</label>
+          <button class="btn sm" id="lv-center">🎯 ไปที่ตำแหน่ง</button>
+        </div>
+      </div>
+      <div class="card">
+        <h3>⚠️ ข้างหน้าในระยะเตือน</h3>
+        <div class="list" id="lv-ahead"><div class="muted">—</div></div>
+      </div>
+      <div class="card">
+        <h3>📌 ปักหมุด ณ ตำแหน่งปัจจุบัน</h3>
+        <div class="row">
+          <button class="btn sm" data-here="speed_camera">📸 กล้อง</button>
+          <button class="btn sm" data-here="checkpoint">🛂 ด่านตรวจ</button>
+          <button class="btn sm" data-here="police_check">👮 ด่านตำรวจ</button>
+          <button class="btn sm" data-here="hazard">⚠️ อันตราย</button>
+          <button class="btn sm" id="here-place">🏠 สถานที่</button>
+        </div>
+        <div class="muted" style="margin-top:6px">กล้องที่ปักขณะขับจะเตือนเฉพาะทิศที่วิ่งผ่านอัตโนมัติ</div>
+      </div>
+      <div class="card">
+        <h3>🔔 การแจ้งเตือนล่าสุด</h3>
+        <div class="list" id="lv-alerts"><div class="muted">—</div></div>
+      </div>
+    </section>
+
+    <!-- PINS -->
+    <section class="sec" id="sec-pins">
+      <div class="card">
+        <div class="row">
+          <button class="btn pri" id="pin-add">➕ ปักหมุดบนแผนที่</button>
+          <label class="muted"><input type="checkbox" id="privacy"> 🙈 โหมดส่วนตัว</label>
+        </div>
+        <label class="f">แสดงชั้นข้อมูล</label>
+        <div class="chips" id="layer-chips"></div>
+        <input id="pin-q" placeholder="ค้นหาชื่อหมุด…" style="margin-top:8px">
+      </div>
+      <div class="card" id="pin-form-card" style="display:none">
+        <h3 id="pin-form-title">หมุดใหม่</h3>
+        <input type="hidden" id="pf-id"><input type="hidden" id="pf-kind">
+        <div class="grid2">
+          <div><label class="f">ประเภท</label><select id="pf-cat"></select></div>
+          <div><label class="f">ชื่อ</label><input id="pf-name" maxlength="100"></div>
+        </div>
+        <div class="grid2">
+          <div><label class="f">ละติจูด</label><input id="pf-lat" inputmode="decimal"></div>
+          <div><label class="f">ลองจิจูด</label><input id="pf-lng" inputmode="decimal"></div>
+        </div>
+        <div id="pf-hz">
+          <div class="grid2">
+            <div><label class="f">เตือนเมื่อวิ่งไปทิศ</label><select id="pf-head">
+              <option value="">ทุกทิศ (ทั้งสองฝั่ง)</option><option value="0">เหนือ ↑</option><option value="45">ตะวันออกเฉียงเหนือ ↗</option>
+              <option value="90">ตะวันออก →</option><option value="135">ตะวันออกเฉียงใต้ ↘</option><option value="180">ใต้ ↓</option>
+              <option value="225">ตะวันตกเฉียงใต้ ↙</option><option value="270">ตะวันตก ←</option><option value="315">ตะวันตกเฉียงเหนือ ↖</option>
+            </select></div>
+            <div><label class="f">ความเร็วจำกัด (กม./ชม.)</label><input id="pf-max" inputmode="numeric" placeholder="ว่าง = ค่าเริ่มต้น"></div>
+          </div>
+          <div class="grid2">
+            <div><label class="f">ความเข้มงวด</label><select id="pf-sev"><option value="1">เบา</option><option value="2" selected>ปกติ</option><option value="3">เข้มงวด</option></select></div>
+            <div><label class="f">ถนน / ทางหลวง</label><input id="pf-road" placeholder="เช่น 42 หรือ ถนนยะลา-ปัตตานี"></div>
+          </div>
+          <label class="muted" style="display:block;margin-top:7px"><input type="checkbox" id="pf-alert" checked> เปิดแจ้งเตือนจุดนี้</label>
+        </div>
+        <div id="pf-pl" style="display:none">
+          <label class="f">รัศมีถือว่า "ถึงแล้ว" (เมตร)</label><input id="pf-rad" inputmode="numeric" value="150">
+        </div>
+        <label class="f">โน้ต <span id="pf-note-hint"></span></label><textarea id="pf-notes" maxlength="500"></textarea>
+        <div class="row" style="margin-top:9px">
+          <button class="btn pri" id="pf-save">💾 บันทึก</button>
+          <button class="btn" id="pf-cancel">ยกเลิก</button>
+          <button class="btn warn" id="pf-del" style="margin-left:auto;display:none">🗑️ ลบ</button>
+        </div>
+        <div class="row" id="pf-vote" style="margin-top:8px;display:none">
+          <button class="btn sm" data-vote="confirm">👍 ยังมีอยู่</button>
+          <button class="btn sm" data-vote="dismiss">👎 ไม่มีแล้ว</button>
+          <span class="muted" id="pf-votes"></span>
+        </div>
+      </div>
+      <div class="list" id="pin-list"></div>
+    </section>
+
+    <!-- ROUTE -->
+    <section class="sec" id="sec-route">
+      <div class="card">
+        <h3>🧭 สแกนกล้อง/ด่านตลอดเส้นทาง (ถนนจริง)</h3>
+        <label class="f">จาก</label><input id="rt-from" list="dl-places" placeholder="ตำแหน่งปัจจุบัน">
+        <label class="f">ไป</label><input id="rt-to" list="dl-places" placeholder="เช่น นราธิวาส, ยะลา, บ้านน้า">
+        <datalist id="dl-places"></datalist>
+        <div class="row" style="margin-top:8px">
+          <label class="muted"><input type="checkbox" id="rt-round" checked> ขากลับด้วย</label>
+          <button class="btn pri" id="rt-scan" style="margin-left:auto">🔎 สแกนเส้นทาง</button>
+        </div>
+      </div>
+      <div class="card">
+        <h3>⏰ ต้องออกกี่โมง?</h3>
+        <div class="grid2">
+          <div><label class="f">ต้องการถึงเวลา</label><input id="dp-time" type="datetime-local"></div>
+          <div><label class="f">เผื่อเวลา (นาที)</label><input id="dp-buf" inputmode="numeric" placeholder="ค่าเริ่มต้น"></div>
+        </div>
+        <div class="grid2">
+          <div><label class="f">แวะระหว่างทาง (นาที)</label><input id="dp-stop" inputmode="numeric" value="0"></div>
+          <div style="display:flex;align-items:flex-end"><label class="muted"><input type="checkbox" id="dp-remind"> 📞 โทรเตือนก่อนออก</label></div>
+        </div>
+        <div class="row" style="margin-top:8px"><button class="btn pri" id="dp-plan" style="margin-left:auto">🕐 คำนวณเวลาออก</button></div>
+        <div id="dp-out" class="muted" style="margin-top:8px"></div>
+      </div>
+      <div id="rt-out"></div>
+    </section>
+
+    <!-- TRIPS -->
+    <section class="sec" id="sec-trips">
+      <div class="card">
+        <div class="row">
+          <select id="tp-days" style="width:auto"><option value="7">7 วัน</option><option value="30" selected>30 วัน</option><option value="90">90 วัน</option><option value="365">1 ปี</option><option value="3650">ทั้งหมด</option></select>
+          <button class="btn sm" id="tp-rebuild">↻ ประมวลผลทริปใหม่</button>
+        </div>
+        <div class="muted" id="tp-stat" style="margin-top:6px">—</div>
+      </div>
+      <div class="card" id="tp-player" style="display:none">
+        <h3 id="tp-title">—</h3>
+        <div class="muted" id="tp-meta"></div>
+        <div class="row" style="margin-top:8px">
+          <button class="btn sm pri" id="tp-play">▶️ เล่นย้อนหลัง</button>
+          <select id="tp-rate" style="width:auto"><option value="30">×30</option><option value="120" selected>×120</option><option value="600">×600</option></select>
+          <input type="range" id="tp-seek" min="0" max="1000" value="0" style="flex:1">
+        </div>
+        <div class="muted" id="tp-now" style="margin-top:5px"></div>
+        <div class="legend"><span><i class="sw" style="background:#22c55e"></i>&lt;40</span><span><i class="sw" style="background:#eab308"></i>40–80</span><span><i class="sw" style="background:#f97316"></i>80–100</span><span><i class="sw" style="background:#ef4444"></i>&gt;100 กม./ชม.</span></div>
+      </div>
+      <div class="list" id="tp-list"></div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section class="sec" id="sec-settings">
+      <div class="card">
+        <h3>🔔 ระบบเตือนขณะขับรถ</h3>
+        <label class="muted"><input type="checkbox" id="st-alertsEnabled"> เปิดระบบเตือนอัตโนมัติ</label>
+        <div class="grid2">
+          <div><label class="f">เตือนกล้องล่วงหน้า (ม.)</label><input id="st-cameraLookaheadM" inputmode="numeric"></div>
+          <div><label class="f">เตือนด่านล่วงหน้า (ม.)</label><input id="st-checkpointLookaheadM" inputmode="numeric"></div>
+          <div><label class="f">ความเร็วจำกัดเริ่มต้น</label><input id="st-defaultLimitKmh" inputmode="numeric"></div>
+          <div><label class="f">ยอมเกินได้ (กม./ชม.)</label><input id="st-speedToleranceKmh" inputmode="numeric"></div>
+          <div><label class="f">เตือนเมื่อเร็วกว่า (กม./ชม.)</label><input id="st-minAlertSpeedKmh" inputmode="numeric"></div>
+          <div><label class="f">ไม่เตือนซ้ำจุดเดิม (นาที)</label><input id="st-cooldownMin" inputmode="numeric"></div>
+        </div>
+        <div class="grid2">
+          <div><label class="f">📸 กล้อง + ขับเร็วเกิน</label><select id="st-cameraAction"></select></div>
+          <div><label class="f">📸 กล้อง (ไม่เกิน)</label><select id="st-cameraSafeAction"></select></div>
+          <div><label class="f">🛂 ด่านตรวจปกติ</label><select id="st-checkpointAction"></select></div>
+          <div><label class="f">🛂 ด่านเข้มงวด</label><select id="st-strictCheckpointAction"></select></div>
+        </div>
+        <label class="muted" style="display:block;margin-top:8px"><input type="checkbox" id="st-useRoadCheck"> ยืนยันว่ากล้องอยู่บนถนนที่วิ่งจริง (OSRM) — กันเตือนถนนคู่ขนาน</label>
+        <label class="muted" style="display:block;margin-top:4px"><input type="checkbox" id="st-cityBriefing"> เข้าเขตเมือง → สรุปด่าน/กล้องในเมือง</label>
+        <label class="muted" style="display:block;margin-top:4px"><input type="checkbox" id="st-arrivalReminders"> ถึงสถานที่ที่มีโน้ต → เตือนโน้ต (เช่น ของฝาก)</label>
+      </div>
+      <div class="card">
+        <h3>🚗 โหมดขับรถ (ส่งพิกัดถี่)</h3>
+        <div class="grid2">
+          <div><label class="f">เริ่มเมื่อเร็วกว่า (กม./ชม.)</label><input id="st-drivingSpeedKmh" inputmode="numeric"></div>
+          <div><label class="f">ส่งพิกัดทุก (วินาที)</label><input id="st-drivingIntervalSec" inputmode="numeric"></div>
+        </div>
+        <label class="f">ชื่อ Bluetooth รถยนต์ (คั่นด้วย ,) — เชื่อมแล้วเข้าโหมดขับรถทันที</label>
+        <input id="st-carBluetooth" placeholder="เช่น Toyota, CAR-AUDIO">
+        <div class="muted" style="margin-top:6px">ต้องใช้แอป Homelab Android v1.6.0 ขึ้นไป</div>
+      </div>
+      <div class="card">
+        <h3>🗺️ ข้อมูลกล้อง/ด่านจาก OpenStreetMap</h3>
+        <div class="muted" id="st-osm">—</div>
+        <div class="grid2">
+          <div><label class="f">ขอบเขต</label><select id="st-osmScope"><option value="th">ทั่วประเทศไทย</option><option value="south">ภาคใต้</option><option value="off">ปิด</option></select></div>
+          <div><label class="f">อัปเดตอัตโนมัติทุก (วัน)</label><input id="st-osmAutoRefreshDays" inputmode="numeric"></div>
+        </div>
+        <div class="row" style="margin-top:8px"><button class="btn sm" id="st-osm-run">⬇️ นำเข้าตอนนี้ (~1 นาที)</button></div>
+      </div>
+      <div class="card">
+        <h3>🧪 ทดสอบ</h3>
+        <div class="row">
+          <button class="btn sm" id="t-voice">🔊 ทดสอบเสียงเตือน</button>
+          <button class="btn sm" id="t-call">📞 ทดสอบโทรเตือน</button>
+        </div>
+        <div class="muted" style="margin-top:6px">จำลองตำแหน่ง: แตะขวา/กดค้างบนแผนที่เพื่อดูว่าระบบจะเตือนอะไร (ไม่ส่งจริง)</div>
+        <div class="grid2"><div><label class="f">ความเร็วจำลอง</label><input id="sim-speed" value="110"></div><div><label class="f">ทิศจำลอง (องศา)</label><input id="sim-bearing" value="0"></div></div>
+      </div>
+      <div class="row"><button class="btn pri" id="st-save">💾 บันทึกการตั้งค่า</button></div>
+    </section>
+  </div>
+</aside>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const PLACE_CATS = { home: '🏠 บ้าน', family: '👨‍👩‍👧 บ้านญาติ', shop: '🛍️ ร้านประจำ', work: '🏢 ที่ทำงาน', mosque: '🕌 มัสยิด', cafe: '☕ ร้านกาแฟ', hospital: '🏥 โรงพยาบาล', parking: '🅿️ ที่จอดรถ', airport: '✈️ สนามบิน', other: '📍 อื่นๆ' };
+  const ACTION_TH = { call: '📞 โทรหา', voice: '🔊 พูดเตือน', notify: '🔔 แจ้งเตือน', none: '🚫 ไม่เตือน' };
+  let CATS = {};
+  let settings = {};
+  let hazards = [];
+  let places = [];
+  let liveMarker = null;
+  let follow = true;
+  let addMode = false;
+  let tripLayer = null;
+  let playMarker = null;
+  let playTimer = null;
+  let currentTrip = null;
+  const layerOn = { camera: true, checkpoint: true, hazard: true, places: true };
+
+  function toast(msg, ms = 3200) {
+    const t = $('toast'); t.textContent = msg; t.style.display = 'block';
+    clearTimeout(t._h); t._h = setTimeout(() => { t.style.display = 'none'; }, ms);
+  }
+  async function api(path, opts = {}) {
+    const init = { credentials: 'same-origin', headers: {} };
+    if (opts.method) init.method = opts.method;
+    if (opts.body !== undefined) { init.method = init.method || 'POST'; init.headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(opts.body); }
+    const r = await fetch(path, init);
+    let j = null;
+    try { j = await r.json(); } catch (_) { throw new Error(`HTTP ${r.status}`); }
+    if (!r.ok || j.ok === false) throw new Error(j.error || `HTTP ${r.status}`);
+    return j;
+  }
+  const fmtKm = (m) => m < 1000 ? `${Math.round(m / 10) * 10} ม.` : `${(m / 1000).toFixed(1)} กม.`;
+  const hhmm = (ts) => new Date(ts).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok' });
+  const dateTh = (ts) => new Date(ts).toLocaleDateString('th-TH', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Asia/Bangkok' });
+
+  // ── Map ────────────────────────────────────────────────────────────────
+  const map = L.map('map', { center: [6.39, 101.52], zoom: 11, zoomControl: true, preferCanvas: true });
+  const tiles = {
+    'มืด': L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }),
+    'ถนน': L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }),
+    'ดาวเทียม': L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: '&copy; Esri' }),
+  };
+  tiles['มืด'].addTo(map);
+  $('map').classList.add('map-dark');
+  L.control.layers(tiles, null, { position: 'topleft' }).addTo(map);
+  map.on('baselayerchange', (e) => $('map').classList.toggle('map-dark', e.name === 'มืด'));
+  const hzLayer = L.layerGroup().addTo(map);
+  const plLayer = L.layerGroup().addTo(map);
+  const routeLayer = L.layerGroup().addTo(map);
+  map.on('dragstart', () => { follow = false; $('lv-follow').checked = false; });
+
+  function hzIcon(h) {
+    const arr = h.heading_deg != null ? `<i class="arr" style="transform:rotate(${h.heading_deg}deg)"></i>` : '';
+    return L.divIcon({ className: '', html: `<div class="hz-ico ${h.active && h.alert ? '' : 'hz-off'}">${arr}${h.icon}</div>`, iconSize: [22, 22], iconAnchor: [11, 11] });
+  }
+  function privacyHidden(p) { return $('privacy').checked && (settings.privacyCategories || []).includes(p.category); }
+
+  function renderPins() {
+    hzLayer.clearLayers(); plLayer.clearLayers();
+    for (const h of hazards) {
+      if (!layerOn[h.group]) continue;
+      const m = L.marker([h.lat, h.lng], { icon: hzIcon(h), title: h.name || h.category_th });
+      m.bindPopup(() => `<b>${h.icon} ${esc(h.name || h.category_th)}</b><br>${esc(h.category_th)}${h.maxspeed_kmh ? ` · จำกัด ${h.maxspeed_kmh}` : ''}${h.severity >= 3 ? ' · <b style="color:#fda4af">เข้มงวด</b>' : ''}<br>${h.heading_deg != null ? `เตือนเมื่อวิ่งไปทิศ ${Math.round(h.heading_deg)}°` : 'เตือนทั้งสองทิศ'} · ที่มา ${h.source === 'osm' ? 'OpenStreetMap' : 'ปักเอง'}${h.notes ? `<br>📝 ${esc(h.notes)}` : ''}<br><a href="#" data-edit-hz="${esc(h.id)}">✏️ แก้ไข</a>`);
+      m.addTo(hzLayer);
+    }
+    if (layerOn.places) {
+      for (const p of places) {
+        if (privacyHidden(p)) continue;
+        const m = L.marker([p.lat, p.lng], { icon: L.divIcon({ className: '', html: `<div class="pl-ico">${esc(p.icon)} ${esc(p.name)}</div>`, iconSize: null, iconAnchor: [12, 10] }) });
+        m.bindPopup(() => `<b>${esc(p.icon)} ${esc(p.name)}</b><br>${esc(PLACE_CATS[p.category] || p.category)} · รัศมี ${p.radius_m} ม.${p.notes ? `<br>📝 ${esc(p.notes)}` : ''}<br><a href="#" data-edit-pl="${esc(p.id)}">✏️ แก้ไข</a> · <a href="#" data-route-to="${esc(p.name)}">🧭 ไปที่นี่</a>`);
+        m.addTo(plLayer);
+        L.circle([p.lat, p.lng], { radius: p.radius_m, color: '#a78bfa', weight: 1, fillOpacity: 0.05 }).addTo(plLayer);
+      }
+    }
+    renderPinList();
+    $('dl-places').innerHTML = places.filter((p) => !privacyHidden(p)).map((p) => `<option value="${esc(p.name)}">`).join('');
+  }
+
+  function renderPinList() {
+    const q = $('pin-q').value.trim().toLowerCase();
+    const rows = [];
+    for (const p of places) {
+      if (privacyHidden(p) || !layerOn.places) continue;
+      if (q && !p.name.toLowerCase().includes(q)) continue;
+      rows.push(`<div class="item" data-fly="${p.lat},${p.lng}" data-edit-pl="${esc(p.id)}"><div class="em">${esc(p.icon)}</div><div><div class="t">${esc(p.name)}</div><div class="s">${esc(PLACE_CATS[p.category] || p.category)}${p.notes ? ' · 📝 ' + esc(p.notes.slice(0, 50)) : ''}</div></div></div>`);
+    }
+    const userHz = hazards.filter((h) => layerOn[h.group] && (!q || (h.name || h.category_th).toLowerCase().includes(q)));
+    userHz.sort((a, b) => (a.source === b.source ? b.updated_at - a.updated_at : a.source === 'user' ? -1 : 1));
+    for (const h of userHz.slice(0, 150)) {
+      rows.push(`<div class="item" data-fly="${h.lat},${h.lng}" data-edit-hz="${esc(h.id)}"><div class="em">${h.icon}</div><div><div class="t">${esc(h.name || h.category_th)}</div><div class="s">${esc(h.category_th)}${h.maxspeed_kmh ? ` · ${h.maxspeed_kmh} กม./ชม.` : ''}${h.severity >= 3 ? ' · เข้มงวด' : ''} · ${h.source === 'osm' ? 'OSM' : 'ปักเอง'}</div></div></div>`);
+    }
+    if (userHz.length > 150) rows.push(`<div class="muted">… และอีก ${userHz.length - 150} จุด (พิมพ์ค้นหาเพื่อกรอง)</div>`);
+    $('pin-list').innerHTML = rows.join('') || '<div class="muted">ยังไม่มีหมุด</div>';
+  }
+
+  function renderLayerChips() {
+    const chips = [['camera', '📸 กล้อง'], ['checkpoint', '🛂 ด่าน'], ['hazard', '⚠️ อันตราย'], ['places', '🏠 สถานที่']];
+    $('layer-chips').innerHTML = chips.map(([k, l]) => `<span class="chip ${layerOn[k] ? 'on' : ''}" data-layer="${k}">${l}</span>`).join('');
+  }
+
+  async function loadPins() {
+    const j = await api('/api/map/pins');
+    hazards = j.hazards; places = j.places;
+    renderPins();
+  }
+
+  // ── Pin form ───────────────────────────────────────────────────────────
+  function fillCatSelect(kind) {
+    const opts = kind === 'place'
+      ? Object.entries(PLACE_CATS).map(([k, v]) => `<option value="${k}">${v}</option>`)
+      : Object.entries(CATS).map(([k, v]) => `<option value="${k}">${v.icon} ${v.th}</option>`);
+    $('pf-cat').innerHTML = `<optgroup label="${kind === 'place' ? 'สถานที่' : 'จุดเตือน'}">${opts.join('')}</optgroup>` +
+      `<optgroup label="${kind === 'place' ? 'จุดเตือน' : 'สถานที่'}">${(kind === 'place'
+        ? Object.entries(CATS).map(([k, v]) => `<option value="${k}">${v.icon} ${v.th}</option>`)
+        : Object.entries(PLACE_CATS).map(([k, v]) => `<option value="${k}">${v}</option>`)).join('')}</optgroup>`;
+  }
+  function syncFormKind() {
+    const isPlace = !!PLACE_CATS[$('pf-cat').value];
+    $('pf-kind').value = isPlace ? 'place' : 'hazard';
+    $('pf-hz').style.display = isPlace ? 'none' : '';
+    $('pf-pl').style.display = isPlace ? '' : 'none';
+    $('pf-note-hint').textContent = isPlace ? '(จะเตือนเมื่อถึงที่นี่ เช่น "ซื้อของฝากให้น้า")' : '';
+  }
+  function openForm(obj, kind) {
+    switchTab('pins');
+    $('pin-form-card').style.display = '';
+    fillCatSelect(kind);
+    $('pf-id').value = obj.id || '';
+    $('pf-cat').value = obj.category || (kind === 'place' ? 'family' : 'speed_camera');
+    $('pf-name').value = obj.name || '';
+    $('pf-lat').value = obj.lat != null ? (+obj.lat).toFixed(6) : '';
+    $('pf-lng').value = obj.lng != null ? (+obj.lng).toFixed(6) : '';
+    $('pf-head').value = obj.heading_deg != null ? String(Math.round(obj.heading_deg / 45) * 45 % 360) : '';
+    $('pf-max').value = obj.maxspeed_kmh || '';
+    $('pf-sev').value = String(obj.severity || 2);
+    $('pf-road').value = obj.road_ref || '';
+    $('pf-alert').checked = obj.alert !== false;
+    $('pf-rad').value = obj.radius_m || 150;
+    $('pf-notes').value = obj.notes || '';
+    $('pin-form-title').textContent = obj.id ? 'แก้ไขหมุด' : 'หมุดใหม่';
+    $('pf-del').style.display = obj.id ? '' : 'none';
+    $('pf-vote').style.display = obj.id && kind === 'hazard' ? '' : 'none';
+    $('pf-votes').textContent = kind === 'hazard' && obj.id ? `ยืนยัน ${obj.confirm_count || 0} · แจ้งว่าไม่มี ${obj.dismiss_count || 0}` : '';
+    syncFormKind();
+    $('pin-form-card').scrollIntoView({ behavior: 'smooth' });
+  }
+  $('pf-cat').addEventListener('change', syncFormKind);
+  $('pf-cancel').onclick = () => { $('pin-form-card').style.display = 'none'; };
+  $('pf-save').onclick = async () => {
+    const kind = $('pf-kind').value;
+    const lat = parseFloat($('pf-lat').value);
+    const lng = parseFloat($('pf-lng').value);
+    try {
+      if (kind === 'place') {
+        const oldHz = hazards.find((h) => h.id === $('pf-id').value);
+        await api('/api/personal/places', { body: { id: oldHz ? '' : $('pf-id').value, name: $('pf-name').value, category: $('pf-cat').value, lat, lng, radius_m: +$('pf-rad').value || 150, notes: $('pf-notes').value } });
+        if (oldHz) await api(`/api/map/hazards?id=${encodeURIComponent(oldHz.id)}`, { method: 'DELETE' });
+      } else {
+        const oldPl = places.find((p) => p.id === $('pf-id').value);
+        await api('/api/map/hazards', { body: {
+          id: oldPl ? '' : $('pf-id').value, category: $('pf-cat').value, name: $('pf-name').value, lat, lng,
+          heading_deg: $('pf-head').value === '' ? null : +$('pf-head').value, maxspeed_kmh: $('pf-max').value === '' ? null : +$('pf-max').value,
+          severity: +$('pf-sev').value, road_ref: $('pf-road').value, alert: $('pf-alert').checked, active: true, notes: $('pf-notes').value,
+        } });
+        if (oldPl) await api(`/api/personal/places?id=${encodeURIComponent(oldPl.id)}`, { method: 'DELETE' });
+      }
+      $('pin-form-card').style.display = 'none';
+      toast('บันทึกหมุดแล้วครับ');
+      await loadPins();
+    } catch (e) { toast('บันทึกไม่สำเร็จ: ' + e.message); }
+  };
+  $('pf-del').onclick = async () => {
+    if (!confirm('ลบหมุดนี้?')) return;
+    const id = $('pf-id').value;
+    try {
+      if ($('pf-kind').value === 'place') await api(`/api/personal/places?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+      else await api(`/api/map/hazards?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+      $('pin-form-card').style.display = 'none';
+      toast('ลบแล้วครับ');
+      await loadPins();
+    } catch (e) { toast('ลบไม่สำเร็จ: ' + e.message); }
+  };
+  document.querySelectorAll('[data-vote]').forEach((b) => b.onclick = async () => {
+    try {
+      const j = await api('/api/map/hazards/feedback', { body: { id: $('pf-id').value, vote: b.dataset.vote } });
+      toast(j.hazard.active ? 'บันทึกแล้วครับ' : 'ปิดจุดนี้แล้ว (แจ้งว่าไม่มีแล้ว)');
+      await loadPins();
+      openForm(j.hazard, 'hazard');
+    } catch (e) { toast(e.message); }
+  });
+
+  $('pin-add').onclick = () => { addMode = true; document.body.classList.add('addmode'); };
+  $('add-cancel').onclick = (e) => { e.preventDefault(); addMode = false; document.body.classList.remove('addmode'); };
+  map.on('click', (e) => {
+    if (!addMode) return;
+    addMode = false; document.body.classList.remove('addmode');
+    openForm({ lat: e.latlng.lat, lng: e.latlng.lng }, 'hazard');
+  });
+  map.on('contextmenu', async (e) => {
+    try {
+      const j = await api('/api/map/simulate', { body: { lat: e.latlng.lat, lng: e.latlng.lng, speedKmh: +$('sim-speed').value || 100, bearing: +$('sim-bearing').value || 0, dryRun: true } });
+      const msgs = (j.actions || []).map((a) => `${ACTION_TH[a.action] || a.action}: ${esc(a.message)}`);
+      L.popup().setLatLng(e.latlng).setContent(`<b>🧪 จำลอง ${esc($('sim-speed').value)} กม./ชม. ทิศ ${esc($('sim-bearing').value)}°</b><br>${msgs.join('<br><br>') || 'ไม่มีการเตือนจากจุดนี้'}`).openOn(map);
+    } catch (err) { toast(err.message); }
+  });
+
+  document.addEventListener('click', (e) => {
+    const t = e.target.closest('[data-edit-hz],[data-edit-pl],[data-route-to],[data-layer],[data-fly],[data-trip]');
+    if (!t) return;
+    if (t.dataset.layer) { layerOn[t.dataset.layer] = !layerOn[t.dataset.layer]; renderLayerChips(); renderPins(); return; }
+    if (t.dataset.trip) { openTrip(+t.dataset.trip); return; }
+    if (t.dataset.fly && !t.dataset.editHz && !t.dataset.editPl) { const [a, b] = t.dataset.fly.split(','); map.setView([+a, +b], 16); return; }
+    e.preventDefault();
+    if (t.dataset.fly) { const [a, b] = t.dataset.fly.split(','); map.setView([+a, +b], 16); }
+    if (t.dataset.editHz) { const h = hazards.find((x) => x.id === t.dataset.editHz); if (h) openForm(h, 'hazard'); }
+    if (t.dataset.editPl) { const p = places.find((x) => x.id === t.dataset.editPl); if (p) openForm(p, 'place'); }
+    if (t.dataset.routeTo) { $('rt-to').value = t.dataset.routeTo; switchTab('route'); }
+  });
+  $('pin-q').addEventListener('input', renderPinList);
+  $('privacy').addEventListener('change', () => { localStorage.setItem('map.privacy', $('privacy').checked ? '1' : '0'); renderPins(); });
+
+  // ── Live ───────────────────────────────────────────────────────────────
+  async function refreshLive() {
+    try {
+      const j = await api('/api/map/live');
+      const fx = j.fix;
+      const d = j.driving || {};
+      $('lv-drive').innerHTML = d.active ? `<span class="pill on">🚗 ${d.reason === 'car_bluetooth' ? 'BT รถ' : 'ขับอยู่'}</span>` : '<span class="pill off">ปกติ</span>';
+      if (!fx) { $('lv-where').textContent = 'ยังไม่มีพิกัดจากมือถือ'; return; }
+      const age = fx.ageSec;
+      const sp = j.motion && j.motion.speedKmh != null ? Math.round(j.motion.speedKmh) : '—';
+      $('lv-speed').textContent = age > 600 ? '—' : sp;
+      $('lv-dir').textContent = (j.motion && j.motion.direction_th) || '—';
+      $('lv-where').textContent = `📍 ${fx.label} · อัปเดต ${age < 90 ? age + ' วิ' : Math.round(age / 60) + ' นาที'}ที่แล้ว · ±${Math.round(fx.accuracy_m || 0)} ม.`;
+      const brg = j.motion && j.motion.bearing;
+      const html = `<div class="me">${brg != null ? `<i class="dir" style="transform:rotate(${brg}deg)"></i>` : ''}</div>`;
+      if (!liveMarker) liveMarker = L.marker([fx.lat, fx.lng], { zIndexOffset: 1000, icon: L.divIcon({ className: '', html, iconSize: [20, 20], iconAnchor: [10, 10] }) }).addTo(map);
+      else { liveMarker.setLatLng([fx.lat, fx.lng]); liveMarker.setIcon(L.divIcon({ className: '', html, iconSize: [20, 20], iconAnchor: [10, 10] })); }
+      if (follow && $('sec-live').classList.contains('active')) map.panTo([fx.lat, fx.lng], { animate: true });
+      $('lv-ahead').innerHTML = (j.ahead || []).map((h) => `<div class="item" data-fly="${h.lat},${h.lng}"><div class="em">${h.icon}</div><div><div class="t">${esc(h.name || h.category_th)} · อีก ${fmtKm(h.distance_m)}</div><div class="s">${h.maxspeed_kmh ? `จำกัด ${h.maxspeed_kmh} กม./ชม.` : esc(h.category_th)}${h.severity >= 3 ? ' · เข้มงวด' : ''}</div></div></div>`).join('') || '<div class="muted">ไม่มีกล้อง/ด่านข้างหน้าในระยะเตือน</div>';
+      if (j.ongoingTrip && j.ongoingTrip.points && j.ongoingTrip.points.length > 1) {
+        if (!refreshLive._line) refreshLive._line = L.polyline([], { color: '#34d399', weight: 4, opacity: 0.75 }).addTo(map);
+        refreshLive._line.setLatLngs(j.ongoingTrip.points.map((p) => [p[0], p[1]]));
+      }
+    } catch (e) { $('lv-where').textContent = 'โหลดตำแหน่งไม่ได้: ' + e.message; }
+  }
+  async function refreshAlerts() {
+    try {
+      const j = await api('/api/map/alerts?limit=12');
+      $('lv-alerts').innerHTML = j.alerts.map((a) => `<div class="item"><div class="em">${a.action === 'call' ? '📞' : a.action === 'voice' ? '🔊' : '🔔'}</div><div><div class="t">${esc(a.date.slice(5))} ${esc(a.hhmm)} · ${esc(a.kind)}</div><div class="s">${esc(a.message)}</div></div></div>`).join('') || '<div class="muted">ยังไม่มีการเตือน</div>';
+    } catch (_) {}
+  }
+  $('lv-follow').onchange = () => { follow = $('lv-follow').checked; if (follow) refreshLive(); };
+  $('lv-center').onclick = () => { follow = true; $('lv-follow').checked = true; if (liveMarker) map.setView(liveMarker.getLatLng(), 15); };
+  document.querySelectorAll('[data-here]').forEach((b) => b.onclick = async () => {
+    const name = prompt(`ชื่อจุด (${b.textContent.trim()}) — เว้นว่างได้`, '') ;
+    if (name === null) return;
+    try {
+      const j = await api('/api/map/hazards/here', { body: { category: b.dataset.here, name } });
+      toast(j.message, 5000);
+      await loadPins();
+    } catch (e) { toast(e.message); }
+  });
+  $('here-place').onclick = () => {
+    if (!liveMarker) return toast('ยังไม่มีตำแหน่งปัจจุบัน');
+    const ll = liveMarker.getLatLng();
+    openForm({ lat: ll.lat, lng: ll.lng, category: 'family' }, 'place');
+  };
+
+  // ── Route scan & departure planner ─────────────────────────────────────
+  function drawRoute(leg, color) {
+    L.polyline(leg.geometry, { color, weight: 5, opacity: 0.8 }).addTo(routeLayer);
+    for (const h of leg.hazards) L.circleMarker([h.lat, h.lng], { radius: 11, color: '#f43f5e', weight: 2, fillOpacity: 0 }).addTo(routeLayer);
+  }
+  function legCard(leg) {
+    const items = leg.hazards.map((h) => `<div class="item" data-fly="${h.lat},${h.lng}"><div class="em">${h.icon}</div><div><div class="t">กม. ${(h.along_m / 1000).toFixed(1)} · ${esc(h.label || h.name || h.category_th)}</div><div class="s">ถึงใน ~${h.eta_min} นาที${h.maxspeed_kmh ? ` · จำกัด ${h.maxspeed_kmh}` : ''}${h.severity >= 3 ? ' · <b style="color:#fda4af">เข้มงวด</b>' : ''}</div></div></div>`).join('');
+    return `<div class="card"><h3>${esc(leg.name)}: ${esc(leg.from.label)} → ${esc(leg.to.label)}</h3><div class="muted">${leg.distance_km} กม. · ~${leg.duration_min} นาที · พบ ${leg.hazards.length} จุด</div><div class="list" style="margin-top:7px">${items || '<div class="muted">ไม่พบกล้อง/ด่านบนเส้นทางนี้</div>'}</div></div>`;
+  }
+  $('rt-scan').onclick = async () => {
+    const b = $('rt-scan'); b.disabled = true; $('rt-out').innerHTML = '<div class="muted">กำลังคำนวณเส้นทางถนนจริง…</div>';
+    try {
+      const j = await api('/api/map/route-scan', { body: { from: $('rt-from').value.trim() || 'current', to: $('rt-to').value.trim(), roundTrip: $('rt-round').checked } });
+      routeLayer.clearLayers();
+      j.legs.forEach((l, i) => drawRoute(l, i ? '#a78bfa' : '#22d3ee'));
+      $('rt-out').innerHTML = j.legs.map(legCard).join('');
+      follow = false; $('lv-follow').checked = false;
+      map.fitBounds(L.latLngBounds(j.legs[0].geometry), { padding: [30, 30] });
+    } catch (e) { $('rt-out').innerHTML = `<div class="card" style="color:#fda4af">${esc(e.message)}</div>`; }
+    b.disabled = false;
+  };
+  $('dp-plan').onclick = async () => {
+    const b = $('dp-plan'); b.disabled = true; $('dp-out').textContent = 'กำลังคำนวณ…';
+    try {
+      const v = $('dp-time').value;
+      if (!v) throw new Error('กรุณาเลือกเวลาที่ต้องการไปถึง');
+      const j = await api('/api/map/plan-departure', { body: {
+        from: $('rt-from').value.trim() || 'current', to: $('rt-to').value.trim(), arriveBy: v,
+        bufferMin: $('dp-buf').value === '' ? null : +$('dp-buf').value, stopMin: +$('dp-stop').value || 0, remind: $('dp-remind').checked,
+      } });
+      const bd = j.breakdown;
+      $('dp-out').innerHTML = `<div style="font-size:22px;font-weight:800;color:${j.alreadyLate ? '#fda4af' : '#6ee7b7'}">ออก ${esc(j.leaveHHMM)} น.</div>${esc(j.message_th)}<br><span class="muted">OSRM ${bd.osrmMin} นาที × จังหวะขับของนายท่าน ${bd.paceFactor} (${bd.paceSource === 'personal_trips' ? `จาก ${bd.paceSamples} ทริปจริง` : 'ค่าเริ่มต้น'}) × จราจร ${bd.trafficFactor}</span>${j.reminder ? `<br>${j.reminder.ok ? '📞 ตั้งโทรเตือนแล้ว: ' + esc(j.reminder.confirmedThaiTime || '') : '⚠️ ตั้งโทรเตือนไม่ได้: ' + esc(j.reminder.error || '')}` : ''}`;
+      routeLayer.clearLayers(); drawRoute(j.route, '#22d3ee');
+      $('rt-out').innerHTML = legCard(j.route);
+      follow = false; $('lv-follow').checked = false;
+      map.fitBounds(L.latLngBounds(j.route.geometry), { padding: [30, 30] });
+    } catch (e) { $('dp-out').innerHTML = `<span style="color:#fda4af">${esc(e.message)}</span>`; }
+    b.disabled = false;
+  };
+
+  // ── Trips ──────────────────────────────────────────────────────────────
+  const spdColor = (v) => v == null ? '#22d3ee' : v < 40 ? '#22c55e' : v < 80 ? '#eab308' : v < 100 ? '#f97316' : '#ef4444';
+  async function loadTrips() {
+    try {
+      const j = await api(`/api/map/trips?days=${$('tp-days').value}`);
+      const km = j.trips.reduce((s, t) => s + t.distance_km, 0);
+      $('tp-stat').textContent = `${j.trips.length} ทริป · รวม ${km.toFixed(1)} กม. · จังหวะขับเทียบ OSRM ×${j.pace.factor} (${j.pace.source === 'personal_trips' ? j.pace.samples + ' ทริป' : 'ยังไม่พอ ใช้ค่าเริ่มต้น'})`;
+      let lastDate = '';
+      $('tp-list').innerHTML = j.trips.map((t) => {
+        const head = t.date !== lastDate ? `<div class="muted" style="margin-top:6px">${dateTh(t.start_ts)}</div>` : '';
+        lastDate = t.date;
+        return `${head}<div class="item" data-trip="${t.id}"><div class="em">🚗</div><div><div class="t">${esc(t.start_hhmm)}–${esc(t.end_hhmm)} · ${esc(t.start_label)} → ${esc(t.end_label)}</div><div class="s">${t.distance_km} กม. · ${Math.round(t.duration_min)} นาที · สูงสุด ${Math.round(t.max_speed_kmh || 0)} กม./ชม.${t.alerts_count ? ` · เตือน ${t.alerts_count}` : ''}</div></div></div>`;
+      }).join('') || '<div class="muted">ยังไม่มีทริป — ทริปจะถูกตัดอัตโนมัติจากพิกัดมือถือทุก 10 นาที</div>';
+    } catch (e) { $('tp-stat').textContent = e.message; }
+  }
+  async function openTrip(id) {
+    stopPlay();
+    const j = await api(`/api/map/trips/${id}`);
+    currentTrip = j.trip;
+    if (tripLayer) map.removeLayer(tripLayer);
+    tripLayer = L.layerGroup().addTo(map);
+    const path = currentTrip.path;
+    for (let i = 1; i < path.length; i++) {
+      const dt = (path[i][2] - path[i - 1][2]) / 1000;
+      const d = map.distance([path[i - 1][0], path[i - 1][1]], [path[i][0], path[i][1]]);
+      const v = path[i][3] != null ? path[i][3] : (dt > 0 ? d / dt * 3.6 : null);
+      L.polyline([[path[i - 1][0], path[i - 1][1]], [path[i][0], path[i][1]]], { color: spdColor(v), weight: 5, opacity: 0.9 }).addTo(tripLayer);
+    }
+    L.marker([path[0][0], path[0][1]], { icon: L.divIcon({ className: '', html: '<div class="pl-ico">🟢 เริ่ม</div>', iconSize: null }) }).addTo(tripLayer);
+    L.marker([path[path.length - 1][0], path[path.length - 1][1]], { icon: L.divIcon({ className: '', html: '<div class="pl-ico">🏁 ถึง</div>', iconSize: null }) }).addTo(tripLayer);
+    follow = false; $('lv-follow').checked = false;
+    map.fitBounds(L.latLngBounds(path.map((p) => [p[0], p[1]])), { padding: [30, 30] });
+    $('tp-player').style.display = '';
+    $('tp-title').textContent = `${currentTrip.start_label} → ${currentTrip.end_label}`;
+    $('tp-meta').textContent = `${dateTh(currentTrip.start_ts)} ${currentTrip.start_hhmm}–${currentTrip.end_hhmm} · ${currentTrip.distance_km} กม. · ${Math.round(currentTrip.duration_min)} นาที (เคลื่อนที่ ${Math.round(currentTrip.moving_min)}) · เฉลี่ย ${currentTrip.avg_speed_kmh || '—'} · สูงสุด ${Math.round(currentTrip.max_speed_kmh || 0)} กม./ชม.`;
+    $('tp-seek').value = 0;
+    seekTo(0);
+  }
+  function posAt(t) {
+    const p = currentTrip.path;
+    if (t <= p[0][2]) return [p[0][0], p[0][1], p[0][3]];
+    for (let i = 1; i < p.length; i++) {
+      if (p[i][2] >= t) {
+        const f = (t - p[i - 1][2]) / Math.max(1, p[i][2] - p[i - 1][2]);
+        return [p[i - 1][0] + (p[i][0] - p[i - 1][0]) * f, p[i - 1][1] + (p[i][1] - p[i - 1][1]) * f, p[i][3]];
+      }
+    }
+    const l = p[p.length - 1]; return [l[0], l[1], l[3]];
+  }
+  function seekTo(frac) {
+    if (!currentTrip) return;
+    const t = currentTrip.start_ts + (currentTrip.end_ts - currentTrip.start_ts) * frac;
+    const [la, ln, v] = posAt(t);
+    if (!playMarker) playMarker = L.marker([la, ln], { zIndexOffset: 900, icon: L.divIcon({ className: '', html: '<div class="play"></div>', iconSize: [16, 16], iconAnchor: [8, 8] }) }).addTo(map);
+    else playMarker.setLatLng([la, ln]);
+    $('tp-now').textContent = `⏱️ ${hhmm(t)}${v != null ? ` · ${Math.round(v)} กม./ชม.` : ''}`;
+  }
+  function stopPlay() { clearInterval(playTimer); playTimer = null; $('tp-play').textContent = '▶️ เล่นย้อนหลัง'; }
+  $('tp-play').onclick = () => {
+    if (playTimer) return stopPlay();
+    if (!currentTrip) return;
+    $('tp-play').textContent = '⏸️ หยุด';
+    const span = currentTrip.end_ts - currentTrip.start_ts;
+    if (+$('tp-seek').value >= 1000) $('tp-seek').value = 0;
+    playTimer = setInterval(() => {
+      const step = (200 * (+$('tp-rate').value)) / span * 1000;
+      const v = Math.min(1000, +$('tp-seek').value + step);
+      $('tp-seek').value = v; seekTo(v / 1000);
+      if (playMarker) map.panTo(playMarker.getLatLng(), { animate: false });
+      if (v >= 1000) stopPlay();
+    }, 200);
+  };
+  $('tp-seek').oninput = () => seekTo(+$('tp-seek').value / 1000);
+  $('tp-days').onchange = loadTrips;
+  $('tp-rebuild').onclick = async () => {
+    $('tp-rebuild').disabled = true;
+    try { const j = await api('/api/map/trips/rebuild', { body: {} }); toast(`ประมวลผลแล้ว: พบ ${j.found} ทริป เพิ่มใหม่ ${j.inserted}`); await loadTrips(); }
+    catch (e) { toast(e.message); }
+    $('tp-rebuild').disabled = false;
+  };
+
+  // ── Settings ───────────────────────────────────────────────────────────
+  const NUM_KEYS = ['cameraLookaheadM', 'checkpointLookaheadM', 'defaultLimitKmh', 'speedToleranceKmh', 'minAlertSpeedKmh', 'cooldownMin', 'drivingSpeedKmh', 'drivingIntervalSec', 'osmAutoRefreshDays'];
+  const BOOL_KEYS = ['alertsEnabled', 'useRoadCheck', 'cityBriefing', 'arrivalReminders'];
+  const ACT_KEYS = ['cameraAction', 'cameraSafeAction', 'checkpointAction', 'strictCheckpointAction'];
+  function renderSettings(st) {
+    settings = st;
+    for (const k of NUM_KEYS) $('st-' + k).value = st[k];
+    for (const k of BOOL_KEYS) $('st-' + k).checked = !!st[k];
+    for (const k of ACT_KEYS) { $('st-' + k).innerHTML = Object.entries(ACTION_TH).map(([a, l]) => `<option value="${a}">${l}</option>`).join(''); $('st-' + k).value = st[k]; }
+    $('st-carBluetooth').value = (st.carBluetooth || []).join(', ');
+    $('st-osmScope').value = st.osmScope;
+  }
+  $('st-save').onclick = async () => {
+    const patch = {};
+    for (const k of NUM_KEYS) patch[k] = +$('st-' + k).value;
+    for (const k of BOOL_KEYS) patch[k] = $('st-' + k).checked;
+    for (const k of ACT_KEYS) patch[k] = $('st-' + k).value;
+    patch.carBluetooth = $('st-carBluetooth').value;
+    patch.osmScope = $('st-osmScope').value;
+    try { const j = await api('/api/map/settings', { body: patch }); renderSettings(j.settings); toast('บันทึกการตั้งค่าแล้วครับ'); }
+    catch (e) { toast(e.message); }
+  };
+  $('st-osm-run').onclick = async () => {
+    const b = $('st-osm-run'); b.disabled = true; $('st-osm').textContent = 'กำลังดึงข้อมูลจาก OpenStreetMap…';
+    try { const j = await api('/api/map/osm-import', { body: { scope: $('st-osmScope').value === 'off' ? 'th' : $('st-osmScope').value } }); toast(`นำเข้า ${j.fetched} จุด (ใหม่ ${j.added})`); await loadState(); await loadPins(); }
+    catch (e) { $('st-osm').textContent = 'ล้มเหลว: ' + e.message; }
+    b.disabled = false;
+  };
+  $('t-voice').onclick = async () => { try { await api('/api/map/test-alert', { body: { action: 'voice' } }); toast('ส่งเสียงเตือนทดสอบไปที่มือถือแล้วครับ'); refreshAlerts(); } catch (e) { toast(e.message); } };
+  $('t-call').onclick = async () => { try { const j = await api('/api/map/test-alert', { body: { action: 'call' } }); toast(j.result.action === 'incoming_call' ? 'กำลังโทรเข้ามือถือครับ' : 'ส่งแบบ ' + j.result.action); refreshAlerts(); } catch (e) { toast(e.message); } };
+
+  async function loadState() {
+    const j = await api('/api/map/state');
+    CATS = j.categories;
+    renderSettings(j.settings);
+    const counts = {};
+    for (const r of j.stats.hazards) counts[r.category] = (counts[r.category] || 0) + r.n;
+    const total = Object.values(counts).reduce((a, b) => a + b, 0);
+    $('head-sub').textContent = `กล้อง/ด่าน ${total} จุด · ทริป ${j.stats.trips.count} (${j.stats.trips.km} กม.)`;
+    const o = j.stats.osmImport;
+    $('st-osm').textContent = o ? `ล่าสุด ${dateTh(o.at)} ${hhmm(o.at)} · ${o.scopeLabel} ${o.fetched} จุด` : 'ยังไม่เคยนำเข้า (ระบบจะนำเข้าอัตโนมัติ)';
+  }
+
+  // ── Tabs / sheet ───────────────────────────────────────────────────────
+  function switchTab(name) {
+    document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === name));
+    document.querySelectorAll('.sec').forEach((s) => s.classList.toggle('active', s.id === 'sec-' + name));
+    if (name === 'trips') loadTrips();
+    if (name === 'live') { refreshAlerts(); }
+  }
+  document.querySelectorAll('.tab').forEach((t) => t.onclick = () => switchTab(t.dataset.tab));
+  $('grab').onclick = () => { $('panel').classList.toggle('tall'); setTimeout(() => map.invalidateSize(), 250); };
+
+  (async () => {
+    $('privacy').checked = localStorage.getItem('map.privacy') === '1';
+    const dt = new Date(Date.now() + 2 * 3600e3 + 7 * 3600e3);
+    $('dp-time').value = dt.toISOString().slice(0, 14) + '00';
+    renderLayerChips();
+    try { await loadState(); await loadPins(); } catch (e) { toast('โหลดข้อมูลไม่ได้: ' + e.message, 6000); }
+    await refreshLive();
+    if (liveMarker) map.setView(liveMarker.getLatLng(), 13);
+    refreshAlerts();
+    setInterval(() => { if (!document.hidden) refreshLive(); }, 5000);
+    setInterval(() => { if (!document.hidden) refreshAlerts(); }, 30000);
+    const qs = new URLSearchParams(location.search);
+    if (qs.get('to')) { $('rt-to').value = qs.get('to'); switchTab('route'); }
+  })();
+})();
+</script>
+</body>
+</html>

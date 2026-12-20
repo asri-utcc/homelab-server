@@ -94,9 +94,14 @@ object MobileSyncClient {
         val (ok, res) = postJsonAuthorized(baseUrl, "/api/mobile/telemetry", payload.toString(), vault)
         if (ok) {
             vault.lastTelemetrySyncAt = System.currentTimeMillis()
+            runCatching { DrivingModeManager.onServerHint(JSONObject(res).optJSONObject("driving")) }
         }
         return SyncOutcome(ok = ok, count = if (ok) 1 else 0, message = if (ok) "Telemetry synced" else res)
     }
+
+    /** Driving Mode fast path: batch of GPS fixes → server alert engine. Returns (ok, body|error). */
+    suspend fun postLocationBatch(baseUrl: String, bodyJson: String, vault: SecureVault): Pair<Boolean, String> =
+        postJsonAuthorized(baseUrl, "/api/mobile/location", bodyJson, vault)
 
     suspend fun syncHealth(context: Context, baseUrl: String, vault: SecureVault, daysBack: Long = 7): SyncOutcome {
         val avail = HealthConnectManager.getAvailability(context)

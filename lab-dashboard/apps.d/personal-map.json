@@ -1,0 +1,24 @@
+{
+  "id": "personal-map",
+  "label": "Personal Map (แผนที่ส่วนตัว)",
+  "emoji": "🗺️",
+  "icon": "auto",
+  "group": "Personal & Smart Home",
+  "url": "/map",
+  "description": "แผนที่ส่วนตัวของนายท่าน: กล้องจับความเร็ว/ด่านตรวจ (ปักเอง + OpenStreetMap), โทรเตือนเมื่อขับเร็วใกล้กล้อง, ทริปย้อนหลังพร้อม replay, สแกนกล้อง/ด่านตลอดเส้นทางขาไป-ขากลับ, คำนวณเวลาออกเดินทาง, บ้านญาติ/ร้านประจำพร้อมโน้ตเตือนเมื่อถึง",
+  "version": "1.0.0",
+  "embed": false,
+  "family": false,
+  "healthCheck": { "url": "/api/map/state" },
+  "entryPoints": [
+    { "label": "Personal Map", "url": "/map", "type": "ui" },
+    { "label": "Map State API", "url": "/api/map/state", "type": "api" }
+  ],
+  "functions": [
+    { "name": "Live Alerts", "description": "ตรวจกล้อง/ด่านข้างหน้าตามทิศวิ่งจริงทุกพิกัด → โทร/พูดเตือน", "endpoint": "/api/map/live", "method": "GET" },
+    { "name": "Route Hazard Scan", "description": "สแกนกล้อง/ด่านบนเส้นทางถนนจริง (OSRM) ขาไป/ขากลับ", "endpoint": "/api/map/route-scan", "method": "POST" },
+    { "name": "Departure Planner", "description": "คำนวณเวลาที่ต้องออกเดินทางจากระยะทางจริง × จังหวะขับส่วนตัว + ตั้งโทรเตือน", "endpoint": "/api/map/plan-departure", "method": "POST" },
+    { "name": "Trips", "description": "ทริปการเดินทางย้อนหลัง (ตัดอัตโนมัติจากพิกัดมือถือ)", "endpoint": "/api/map/trips", "method": "GET" },
+    { "name": "Driving Mode Location", "description": "รับพิกัดถี่จากแอปมือถือขณะขับรถ", "endpoint": "/api/mobile/location", "method": "POST" }
+  ]
+}

@@ -1592,7 +1592,90 @@ function recordTelemetry(payload = {}) {
         db.prepare('DELETE FROM phone_telemetry WHERE ts < ?').run(cutoff);
     }
 
-    return { ok: true, id: Number(info.lastInsertRowid), ts: now };
+    return {
+        ok: true,
+        id: Number(info.lastInsertRowid),
+        ts: now,
+        fix: (lat != null && lng != null) ? {
+            ts: now,
+            lat,
+            lng,
+            accuracyM,
+            speedMps,
+            bearing,
+            connectedBt: connectedBt.filter((b) => b && b.connected).map((b) => String(b.name || '').trim()).filter(Boolean),
+        } : null,
+    };
+}
+
+// Lightweight high-frequency GPS ingest used by the phone's Driving Mode
+// (every few seconds). Device stats are carried over from the latest full
+// telemetry row so battery/network views stay populated.
+function recordLocationFixes(payload = {}) {
+    const db = ensureDb();
+    const deviceId = String(payload.deviceId || payload.device_id || 'primary-phone').trim().slice(0, 64) || 'primary-phone';
+    const rawFixes = Array.isArray(payload.fixes) ? payload.fixes : [payload];
+    const now = Date.now();
+    const fixes = rawFixes
+        .map((f) => ({
+            ts: numOrNull(f && f.ts) || now,
+            lat: numOrNull(f && f.lat),
+            lng: numOrNull(f && f.lng),
+            accuracyM: numOrNull(f && (f.accuracyM ?? f.accuracy_m)),
+            altitudeM: numOrNull(f && (f.altitudeM ?? f.altitude_m)),
+            speedMps: numOrNull(f && (f.speedMps ?? f.speed_mps)),
+            bearing: numOrNull(f && f.bearing),
+            provider: String((f && (f.provider || f.locationProvider)) || 'gps').slice(0, 32),
+        }))
+        .filter((f) => f.lat != null && f.lng != null && Math.abs(f.lat) <= 90 && Math.abs(f.lng) <= 180
+            && f.ts > now - 6 * 3600 * 1000 && f.ts < now + 120 * 1000)
+        .sort((a, b) => a.ts - b.ts)
+        .slice(-60);
+    if (!fixes.length) return { ok: true, accepted: 0, fix: null };
+
+    const base = db.prepare(`
+        SELECT device_name, android_version, app_version, battery_pct, is_charging, charge_type,
+               network_type, wifi_ssid, connected_bt_json
+        FROM phone_telemetry WHERE device_id = ? AND (extra_json IS NULL OR extra_json NOT LIKE '%"lite":true%')
+        ORDER BY ts DESC LIMIT 1
+    `).get(deviceId) || {};
+    const lastTs = (db.prepare('SELECT MAX(ts) AS ts FROM phone_telemetry WHERE device_id = ?').get(deviceId) || {}).ts || 0;
+    const stmt = db.prepare(`
+        INSERT INTO phone_telemetry (
+            ts, device_id, device_name, android_version, app_version,
+            lat, lng, accuracy_m, altitude_m, speed_mps, bearing, location_provider,
+            battery_pct, is_charging, charge_type, network_type, wifi_ssid, connected_bt_json, extra_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    const batteryPct = intOrNull(payload.batteryPct);
+    let accepted = 0;
+    let lastFix = null;
+    for (const f of fixes) {
+        if (f.ts <= lastTs) continue; // idempotent re-sends of buffered fixes
+        stmt.run(
+            f.ts, deviceId, base.device_name || '', base.android_version || '', base.app_version || '',
+            f.lat, f.lng, f.accuracyM, f.altitudeM, f.speedMps, f.bearing, f.provider,
+            batteryPct != null ? batteryPct : (base.battery_pct ?? null), base.is_charging || 0, base.charge_type || '',
+            base.network_type || '', base.wifi_ssid || '', base.connected_bt_json || '[]',
+            JSON.stringify({ lite: true, drivingMode: true })
+        );
+        accepted += 1;
+        lastFix = f;
+    }
+    const carBt = Array.isArray(payload.connectedBluetooth) ? payload.connectedBluetooth.map((s) => String(s || '').trim()).filter(Boolean) : null;
+    return {
+        ok: true,
+        accepted,
+        fix: lastFix ? {
+            ts: lastFix.ts,
+            lat: lastFix.lat,
+            lng: lastFix.lng,
+            accuracyM: lastFix.accuracyM,
+            speedMps: lastFix.speedMps,
+            bearing: lastFix.bearing,
+            connectedBt: carBt || parseJsonSafe(base.connected_bt_json, []).filter((b) => b && b.connected).map((b) => String(b.name || '')),
+        } : null,
+    };
 }
 
 function getTelemetryHistory({ hours = 24, limit = 200 } = {}) {
@@ -2358,6 +2441,9 @@ module.exports = {
     listDevices,
     upsertDevice,
     recordTelemetry,
+    recordLocationFixes,
+    loadThaiPlaces,
+    getCachedGeocode,
     getTelemetryHistory,
     getLatestTelemetry,
     ingestHealthBatch,

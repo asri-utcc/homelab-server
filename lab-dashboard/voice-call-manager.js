@@ -37,6 +37,7 @@ const DEFAULT_CALL_POLICY = {
         cryptoAlert: true,
         morningBriefing: false,
         alarm: true,
+        speedCamera: true,
     },
 };
 const POLICY_TRIGGER_KEYS = Object.keys(DEFAULT_CALL_POLICY.triggers);
@@ -54,6 +55,8 @@ const TRIGGER_CATEGORY_MAP = {
     morning: 'morningBriefing',
     morningbriefing: 'morningBriefing',
     alarm: 'alarm',
+    speedcamera: 'speedCamera',
+    mapalert: 'speedCamera',
     schedule: 'alarm',
     wakeup: 'alarm',
     reminder: 'alarm',
@@ -101,6 +104,7 @@ const SYSTEM_PROMPT = [
     '   - ตรวจสถานะเครื่อง CPU/RAM/Disk → เรียก get_lab_status',
     '   - ตรวจค่าไฟ PZEM → เรียก get_energy',
     '   - ตรวจความเร็วเดินทางปัจจุบัน (km/h) / ทิศทาง / ถนน / ถนนเส้นนี้วิ่งไปโผล่ที่เมืองไหน / พิกัด GPS สด → เรียก search_phone_data(source="location") ทันที (จะปิงพิกัดสดจากมือถือ คำนวณ Haversine km/h, ทิศเข็มทิศ, ชื่อถนน และตามเส้นทางถนนจริงจาก OSRM ว่าถนนเส้นนี้วิ่งไปโผล่ที่เมืองไหน พร้อม fallback อัตโนมัติ และให้รายงานเป็นประโยคธรรมชาติ เช่น "ความเร็ว 90 กม./ชม. บนทางหลวงหมายเลข 410 เส้นทางถนนเส้นนี้วิ่งไปโผล่ที่เบตง อีก 44 กม. ประมาณ 30 นาทีครับ")',
+    '   - แผนที่ส่วนตัว (Personal Map) → เรียก personal_map ทันที: ข้างหน้ามีกล้อง/ด่านไหม (action="hazards_ahead"), เส้นทางไป/กลับจากเมืองไหนมีกล้องจับความเร็วหรือด่านตรวจตรงไหน (action="route_hazards" ใส่ to และ round_trip=true ถ้าถามขากลับด้วย), ต้องออกกี่โมงถึงจะไปถึงตามเวลา (action="plan_departure" ใส่ to + arrive_by "HH:MM" และ remind=true ถ้านายท่านอยากให้โทรเตือนตอนต้องออก), "จำจุดนี้ไว้ มีกล้อง/มีด่าน" (action="add_hazard_here" category=speed_camera|checkpoint|police_check|red_light_camera|hazard), "บันทึกตรงนี้เป็นบ้านญาติ/ร้านประจำ" (action="save_place_here"), ทริปย้อนหลัง (action="recent_trips"), จุดเสี่ยงรอบเมือง (action="nearby_pins" near=ชื่อเมือง) — รายงานเป็นประโยคพูดสั้นๆ บอกระยะ กม. และชื่อจุด',
     '   - ตรวจสุขภาพ/แบตมือถือ/พิกัดล่าสุด/นาฬิกา → เรียก get_health_summary',
     '   - ค้นความจำส่วนตัว (MEMORY.md) / โน้ต Google Keep → เรียก search_notes',
     '   - จดโน้ต / เพิ่มรายการซื้อของ / จัดการ Google Keep → เรียก manage_keep ทันที',
@@ -266,6 +270,32 @@ const TOOL_DECLS = [
                 limit: { type: 'INTEGER', description: 'จำนวนผลลัพธ์สูงสุด (ค่าเริ่มต้น 12)' },
             },
             required: ['source'],
+        },
+    },
+    {
+        name: 'personal_map',
+        description: 'แผนที่ส่วนตัวของนายท่าน: กล้องจับความเร็ว/ด่านตรวจข้างหน้า, สแกนกล้อง/ด่านตลอดเส้นทางขาไป-ขากลับ (ตามถนนจริง OSRM), คำนวณเวลาที่ควรออกเดินทางให้ถึงตามเวลา (+ตั้งโทรเตือน), ปักหมุดกล้อง/ด่าน/สถานที่ ณ ตำแหน่งปัจจุบัน, ดูทริปย้อนหลัง, จุดเสี่ยงรอบเมือง',
+        parameters: {
+            type: 'OBJECT',
+            properties: {
+                action: { type: 'STRING', enum: ['hazards_ahead', 'route_hazards', 'plan_departure', 'add_hazard_here', 'save_place_here', 'recent_trips', 'nearby_pins'], description: 'สิ่งที่ต้องการ' },
+                from: { type: 'STRING', description: 'ต้นทาง (ค่าเริ่มต้น = ตำแหน่งปัจจุบัน) เช่น "นราธิวาส", "บ้าน", ชื่อหมุดที่บันทึกไว้' },
+                to: { type: 'STRING', description: 'ปลายทาง เช่น "นราธิวาส", "ยะลา", "บ้านน้า", "หาดใหญ่"' },
+                round_trip: { type: 'BOOLEAN', description: 'สแกนขากลับด้วย (route_hazards)' },
+                arrive_by: { type: 'STRING', description: 'เวลาที่ต้องการไปถึง "HH:MM" หรือ "YYYY-MM-DDTHH:MM" (plan_departure)' },
+                buffer_min: { type: 'INTEGER', description: 'เวลาเผื่อ (นาที)' },
+                stop_min: { type: 'INTEGER', description: 'เวลาแวะระหว่างทาง (นาที)' },
+                remind: { type: 'BOOLEAN', description: 'ตั้งโทรเตือนก่อนถึงเวลาออกเดินทาง (plan_departure)' },
+                category: { type: 'STRING', description: 'ประเภทหมุด: speed_camera, red_light_camera, checkpoint, police_check, hazard (add_hazard_here) หรือ home, family, shop, work, mosque, cafe, other (save_place_here)' },
+                name: { type: 'STRING', description: 'ชื่อหมุด/สถานที่' },
+                notes: { type: 'STRING', description: 'หมายเหตุ เช่น "ด่านเข้มงวด ตรวจใบขับขี่" หรือ "ซื้อของฝากให้น้า"' },
+                maxspeed_kmh: { type: 'INTEGER', description: 'ความเร็วจำกัดของกล้อง (ถ้ามี)' },
+                severity: { type: 'INTEGER', description: '1=เบา 2=ปกติ 3=เข้มงวด' },
+                days: { type: 'INTEGER', description: 'ย้อนหลังกี่วัน (recent_trips)' },
+                near: { type: 'STRING', description: 'ชื่อเมือง/สถานที่ (nearby_pins)' },
+                radius_km: { type: 'INTEGER', description: 'รัศมี กม. (nearby_pins)' },
+            },
+            required: ['action'],
         },
     },
     {
@@ -765,7 +795,7 @@ function computePrayerTimesBangkok(lat = 6.3530, lng = 101.5137, nowDate = new D
     };
 }
 
-function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneBridge = null, agentHubManager = null, autoModelId = 'auto' } = {}) {
+function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneBridge = null, agentHubManager = null, personalMap = null, autoModelId = 'auto' } = {}) {
     let tasks = [];
     try { tasks = JSON.parse(fs.readFileSync(TASKS_FILE, 'utf8')); } catch (_) {}
     if (!Array.isArray(tasks)) tasks = [];
@@ -2022,6 +2052,9 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneB
                 case 'get_weather_prayer': return await getWeatherAndPrayer(args || {});
                 case 'search_phone_photos': return await searchPhonePhotosTool(args || {});
                 case 'search_phone_data': return await searchPhoneDataTool(args || {});
+                case 'personal_map':
+                    if (!personalMap || typeof personalMap.tool !== 'function') return { error: 'ระบบแผนที่ส่วนตัวยังไม่พร้อมครับ' };
+                    return await personalMap.tool(args || {});
                 case 'switch_call_mode': return switchCallMode(args || {});
                 case 'hangup_call': return hangupCall(args || {});
                 case 'request_screen_share': return {

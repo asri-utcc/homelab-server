@@ -99,6 +99,8 @@ class HomelabBackgroundService : Service() {
         _status.value = BgServiceUiState(running = false, sseConnected = false, statusLine = "ปิดบริการเบื้องหลังแล้ว")
         sseJob?.cancel()
         syncJob?.cancel()
+        runCatching { DrivingModeManager.stop() }
+        runCatching { VoiceAlertSpeaker.shutdown() }
         scope.cancel()
         super.onDestroy()
     }
@@ -106,11 +108,22 @@ class HomelabBackgroundService : Service() {
     private fun startForegroundSafely(text: String) {
         val notif = NotificationHelper.buildServiceNotification(this, text)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NotificationHelper.SERVICE_NOTIF_ID,
-                notif,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-            )
+            // Add the "location" FGS type when permitted so Driving Mode keeps GPS while the app is in background
+            val withLocation = TelemetryCollector.hasLocationPermission(this)
+            val started = withLocation && runCatching {
+                startForeground(
+                    NotificationHelper.SERVICE_NOTIF_ID,
+                    notif,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+                )
+            }.isSuccess
+            if (!started) {
+                startForeground(
+                    NotificationHelper.SERVICE_NOTIF_ID,
+                    notif,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                )
+            }
         } else {
             startForeground(NotificationHelper.SERVICE_NOTIF_ID, notif)
         }
@@ -129,6 +142,17 @@ class HomelabBackgroundService : Service() {
 
     private fun launchWorkers() {
         val app = application as HomelabApp
+
+        // Personal Map Driving Mode: high-frequency GPS while driving (speed camera / checkpoint alerts)
+        runCatching {
+            DrivingModeManager.start(
+                context = this,
+                scope = scope,
+                vault = app.vault,
+                baseUrlProvider = { app.tailscale.state.value.localProxyUrl },
+                onStatus = { line -> if (line != null) updateServiceNotification(line) else refreshStatusBanner(app) }
+            )
+        }
 
         // Worker 1: Persistent SSE Notification Listener
         sseJob = scope.launch {
@@ -312,6 +336,12 @@ class HomelabBackgroundService : Service() {
                 val url = json.optString("url", "/gemini")
                 val tag = json.optString("tag", "")
                 val extra = json.optJSONObject("extra")
+
+                // Personal Map alerts carry a short sentence to speak aloud (navigation audio stream)
+                val speakText = extra?.optString("speak").orEmpty()
+                if (speakText.isNotBlank() && app.vault.voiceAlertsEnabled) {
+                    runCatching { VoiceAlertSpeaker.speak(this, speakText) }
+                }
 
                 if (type == "incoming_call") {
                     val callId = extra?.optString("callId").orEmpty().ifBlank { "call_$id" }

@@ -50,7 +50,11 @@ const pushManager = require('./push-manager');
 const personalDb = require('./personal-db-manager');
 const { createPhoneBridgeManager } = require('./phone-bridge-manager');
 const phoneBridge = createPhoneBridgeManager({ pushManager, personalDb });
-const voiceCall = createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneBridge, agentHubManager, autoModelId: aiRouter.AUTO_MODEL_ID });
+const { createPersonalMapManager } = require('./personal-map-manager');
+// Personal Map OS: hazards/places/trips/route-scan + live speed-camera alerts (calls via voiceCall lazily)
+let voiceCall = null;
+const personalMap = createPersonalMapManager({ pushManager, getVoiceCall: () => voiceCall });
+voiceCall = createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneBridge, agentHubManager, personalMap, autoModelId: aiRouter.AUTO_MODEL_ID });
 const { createOverviewManager } = require('./overview-manager');
 const {
     createDashboardHubManager,
@@ -2284,6 +2288,9 @@ const server = http.createServer(async (req, res) => {
 
         // ── AI Call: โทร/วิดีโอคอลสั่งงาน AI ด้วยเสียง (voice-call-manager.js) ──
         if (p.startsWith('/api/voice/') && await voiceCall.handle(req, res, p, url, { sendJson, readJsonBody })) return;
+        // ── Personal Map OS: แผนที่ส่วนตัว (หมุด/กล้อง/ด่าน/ทริป/สแกนเส้นทาง/วางแผนออกเดินทาง) ──
+        if (p.startsWith('/api/map/') && await personalMap.handle(req, res, p, url, { sendJson, readJsonBody })) return;
+        if (p === '/map' || p === '/map/') return await serveStatic(req, res, '/map.html');
         if (p === '/call' || p === '/call/') return await serveStatic(req, res, '/call.html');
         if (req.method === 'GET' && p === '/api/stream/realtime') {
             return await handleRealtimeStream(req, res);
@@ -2337,7 +2344,16 @@ const server = http.createServer(async (req, res) => {
         }
         if (req.method === 'POST' && p === '/api/mobile/telemetry') {
             const body = await readJsonBody(req, 256 * 1024);
-            return sendJson(res, 200, personalDb.recordTelemetry(body || {}));
+            const out = personalDb.recordTelemetry(body || {});
+            if (out && out.fix) personalMap.onFix(out.fix);
+            return sendJson(res, 200, { ...out, driving: personalMap.drivingHint() });
+        }
+        if (req.method === 'POST' && p === '/api/mobile/location') {
+            // Driving Mode fast path: small batches of GPS fixes every few seconds
+            const body = await readJsonBody(req, 128 * 1024);
+            const out = personalDb.recordLocationFixes(body || {});
+            if (out && out.fix) personalMap.onFix(out.fix);
+            return sendJson(res, 200, { ...out, driving: personalMap.drivingHint() });
         }
         if (req.method === 'POST' && p === '/api/mobile/health/sync') {
             const body = await readJsonBody(req, 4 * 1024 * 1024);
@@ -4622,6 +4638,9 @@ server.listen(PORT, HOST, () => {
         }
         if (voiceCall && typeof voiceCall.startScheduler === 'function') {
             voiceCall.startScheduler();
+        }
+        if (personalMap && typeof personalMap.start === 'function') {
+            personalMap.start();
         }
     } catch (e) {
         log('Notice: Video Factory pump/scheduler startup skipped:', e.message);

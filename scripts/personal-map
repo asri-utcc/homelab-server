@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# personal-map — แผนที่ส่วนตัว (กล้อง/ด่าน/ทริป/สแกนเส้นทาง/วางแผนเวลาออก) ดู personal-map help
+exec node /home/dev/projects/lab-dashboard/scripts/personal-map-cli.js "$@"

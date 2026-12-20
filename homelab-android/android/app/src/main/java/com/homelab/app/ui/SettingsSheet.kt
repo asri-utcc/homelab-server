@@ -66,6 +66,8 @@ fun SettingsScreen(
     var trustedBt by remember { mutableStateOf(vault.trustedBtDevices) }
     var bgServiceOn by remember { mutableStateOf(vault.backgroundServiceEnabled) }
     var telemetryOn by remember { mutableStateOf(vault.telemetrySyncEnabled) }
+    var drivingModeOn by remember { mutableStateOf(vault.drivingModeEnabled) }
+    var voiceAlertsOn by remember { mutableStateOf(vault.voiceAlertsEnabled) }
     var healthOn by remember { mutableStateOf(vault.healthSyncEnabled) }
     var directMode by remember { mutableStateOf(vault.directMode) }
     var startPath by remember { mutableStateOf(vault.startPath) }
@@ -519,6 +521,53 @@ fun SettingsScreen(
                         )
                     }
                     Switch(checked = telemetryOn, onCheckedChange = { telemetryOn = it })
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("🚗 โหมดขับรถ (แผนที่ส่วนตัว)", color = LabColors.TextPrimary, fontSize = 13.5.sp)
+                        val ds = DrivingModeManager.uiState
+                        Text(
+                            if (ds.active) "กำลังขับ · ส่งพิกัดแล้ว ${ds.sent} จุด${if (ds.lastError.isNotBlank()) " · ⚠️ ${ds.lastError}" else ""}"
+                            else "ขับเร็วกว่า ~20 กม./ชม. หรือเชื่อม Bluetooth รถ → ส่ง GPS ถี่ เพื่อเตือนกล้อง/ด่าน 2 กม. ล่วงหน้า",
+                            color = LabColors.TextSecondary,
+                            fontSize = 11.sp
+                        )
+                    }
+                    Switch(checked = drivingModeOn, onCheckedChange = { drivingModeOn = it })
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("🔊 พูดเตือนกล้อง/ด่านตรวจ", color = LabColors.TextPrimary, fontSize = 13.5.sp)
+                        Text("อ่านออกเสียงผ่านลำโพงรถ (ลดเสียงเพลงชั่วคราว)", color = LabColors.TextSecondary, fontSize = 11.sp)
+                    }
+                    Switch(checked = voiceAlertsOn, onCheckedChange = { voiceAlertsOn = it })
+                }
+
+                if (drivingModeOn && locPermGranted) {
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                context.startActivity(
+                                    android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                                        .setData(android.net.Uri.parse("package:${context.packageName}"))
+                                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("📍 ตั้งตำแหน่งเป็น \"อนุญาตตลอดเวลา\" (ให้โหมดขับรถทำงานตอนจอดับ)", fontSize = 12.sp)
+                    }
                 }
 
                 Row(
@@ -1077,6 +1126,8 @@ fun SettingsScreen(
                 vault.trustedBtDevices = trustedBt
                 vault.backgroundServiceEnabled = bgServiceOn
                 vault.telemetrySyncEnabled = telemetryOn
+                vault.drivingModeEnabled = drivingModeOn
+                vault.voiceAlertsEnabled = voiceAlertsOn
                 vault.healthSyncEnabled = healthOn
                 vault.directMode = directMode
                 vault.startPath = startPath

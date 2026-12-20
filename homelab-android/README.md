@@ -46,6 +46,14 @@ Never compile Go NDK / Gradle builds directly on `homelab`. Offload to any onlin
 - **Live:** changed frames stream as `realtimeInput.video`. Video tokens count toward call cost.
 - The share stops automatically on hangup. `FLAG_SECURE` apps (banking) show black.
 
+## Driving Mode & Spoken Map Alerts (v1.6.0)
+
+- `core/DrivingModeManager.kt`: cheap detection (passive location, fused probe every ~2.5 min, car-Bluetooth ACL events, server `driving` hint) → GPS every 2 s, batched to `POST /api/mobile/location` every ~4 s; exits after 5 min idle. Failed batches are kept and re-sent.
+- `core/VoiceAlertSpeaker.kt`: native notifications with `extra.speak` (Personal Map checkpoint / camera warnings) are read aloud on the navigation-guidance stream (ducks music, plays over car BT).
+- Manifest adds `FOREGROUND_SERVICE_LOCATION` + `ACCESS_BACKGROUND_LOCATION`; the background service starts as `dataSync|location` when location permission is granted.
+- Settings → "🚗 โหมดขับรถ" / "🔊 พูดเตือนกล้อง/ด่านตรวจ" toggles; set location to "Allow all the time" for screen-off use.
+- Server side: `lab-dashboard/personal-map-manager.js` (`/map`).
+
 ## Roadmap
 - **Phase 1 (Current):** Embedded Tailscale `tsnet` + Biometric Auto-Login + Full WebView Portal (Dashboard / Chrome Lab / AI / Terminal)
 - **Phase 2:** Background GPS & Device Telemetry sync (`FusedLocationProviderClient` + `WorkManager` → `/api/mobile/telemetry`)

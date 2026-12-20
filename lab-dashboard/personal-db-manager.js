@@ -278,9 +278,204 @@ function haversineMeters(lat1, lng1, lat2, lng2) {
     const toRad = (deg) => (deg * Math.PI) / 180;
     const dLat = toRad(lat2 - lat1);
     const dLng = toRad(lng2 - lng1);
-    const a = Math.sin(dLat / 2) ** 2
-        + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+    const a = Math.min(1, Math.max(0,
+        Math.sin(dLat / 2) ** 2
+        + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2
+    ));
     return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function calculateBearingDeg(lat1, lng1, lat2, lng2) {
+    if (Math.abs(lat1 - lat2) < 1e-12 && Math.abs(lng1 - lng2) < 1e-12) return null;
+    const toRad = (deg) => (deg * Math.PI) / 180;
+    const phi1 = toRad(lat1);
+    const phi2 = toRad(lat2);
+    const dLambda = toRad(lng2 - lng1);
+    const y = Math.sin(dLambda) * Math.cos(phi2);
+    const x = Math.cos(phi1) * Math.sin(phi2) - Math.sin(phi1) * Math.cos(phi2) * Math.cos(dLambda);
+    return Math.round((((Math.atan2(y, x) * 180) / Math.PI) + 360) % 360 * 10) / 10;
+}
+
+const CARDINALS_TH = [
+    ['เหนือ', 'N'],
+    ['ตะวันออกเฉียงเหนือ', 'NE'],
+    ['ตะวันออก', 'E'],
+    ['ตะวันออกเฉียงใต้', 'SE'],
+    ['ใต้', 'S'],
+    ['ตะวันตกเฉียงใต้', 'SW'],
+    ['ตะวันตก', 'W'],
+    ['ตะวันตกเฉียงเหนือ', 'NW'],
+];
+
+function bearingToCardinal(bearingDeg) {
+    if (bearingDeg == null || !Number.isFinite(bearingDeg)) return { th: 'อยู่กับที่', en: '-' };
+    const idx = Math.floor((bearingDeg + 22.5) / 45) % 8;
+    const [th, en] = CARDINALS_TH[idx];
+    return { th, en };
+}
+
+function classifyMotionState(speedKmh) {
+    if (speedKmh < 1.0) return { state: 'stationary', labelTh: 'หยุดนิ่ง' };
+    if (speedKmh < 7.0) return { state: 'walking', labelTh: 'เดิน' };
+    if (speedKmh < 25.0) return { state: 'cycling', labelTh: 'วิ่ง / จักรยาน / เคลื่อนที่ช้า' };
+    if (speedKmh < 120.0) return { state: 'driving', labelTh: 'ขับรถ' };
+    return { state: 'fast_transit', labelTh: 'เดินทางความเร็วสูง' };
+}
+
+function calculateHaversineSpeed(p1, p2, {
+    nowMs = Date.now(),
+    staleSec = 300,
+    minDtSec = 0.2,
+    maxSpeedKmh = 350,
+    filterJitter = true,
+} = {}) {
+    if (!p1 || !p2) return { ok: false, error: 'ต้องมีพิกัด GPS อย่างน้อย 2 จุด' };
+    const lat1 = Number(p1.lat);
+    const lng1 = Number(p1.lng ?? p1.lon);
+    const lat2 = Number(p2.lat);
+    const lng2 = Number(p2.lng ?? p2.lon);
+    const t1 = Number(p1.ts ?? p1.tsMs ?? p1.fixTimeMs);
+    const t2 = Number(p2.ts ?? p2.tsMs ?? p2.fixTimeMs);
+    if (![lat1, lng1, lat2, lng2, t1, t2].every(Number.isFinite)) {
+        return { ok: false, error: 'ข้อมูลพิกัดหรือเวลาไม่ถูกต้อง' };
+    }
+    if (Math.abs(lat1) > 90 || Math.abs(lat2) > 90 || Math.abs(lng1) > 180 || Math.abs(lng2) > 180) {
+        return { ok: false, error: 'ค่าพิกัด lat/lng อยู่นอกช่วงที่ถูกต้อง' };
+    }
+    const t1Sec = Math.abs(t1) > 1e12 ? t1 / 1000 : t1;
+    const t2Sec = Math.abs(t2) > 1e12 ? t2 / 1000 : t2;
+    const nowSec = Math.abs(nowMs) > 1e12 ? nowMs / 1000 : nowMs;
+    const dtSec = t2Sec - t1Sec;
+    if (dtSec < minDtSec) {
+        return { ok: false, error: `ช่วงเวลาสั้นเกินไป (${dtSec.toFixed(2)}s)` };
+    }
+
+    const distanceM = haversineMeters(lat1, lng1, lat2, lng2);
+    const rawMps = distanceM / dtSec;
+    const rawKmh = rawMps * 3.6;
+
+    const acc1 = numOrNull(p1.accuracy_m ?? p1.accuracyM);
+    const acc2 = numOrNull(p2.accuracy_m ?? p2.accuracyM);
+    let effectiveMps = rawMps;
+    let jitterFiltered = false;
+    let outlierFiltered = false;
+
+    if (filterJitter) {
+        const accs = [acc1, acc2].filter((a) => a != null && a > 0);
+        const minAcc = accs.length ? Math.min(...accs) : 20;
+        const jitterThresholdM = Math.max(4, Math.min(35, minAcc * 0.35));
+        if (distanceM < 1.5 || (distanceM < jitterThresholdM && rawKmh < 3.5)) {
+            effectiveMps = 0;
+            jitterFiltered = true;
+        }
+    }
+
+    if (rawKmh > maxSpeedKmh && distanceM < 50000) {
+        outlierFiltered = true;
+        effectiveMps = 0;
+    }
+
+    const speedKmh = effectiveMps * 3.6;
+    const bearingDeg = effectiveMps > 0 ? calculateBearingDeg(lat1, lng1, lat2, lng2) : null;
+    const cardinal = bearingToCardinal(bearingDeg);
+    const motion = classifyMotionState(speedKmh);
+    const ageSec = Math.max(0, nowSec - t2Sec);
+
+    return {
+        ok: !outlierFiltered,
+        method: 'haversine',
+        distanceM: Math.round(distanceM * 100) / 100,
+        elapsedSec: Math.round(dtSec * 100) / 100,
+        speedMps: Math.round(effectiveMps * 1000) / 1000,
+        speedKmh: Math.round(speedKmh * 100) / 100,
+        speedMph: Math.round(speedKmh * 0.621371 * 100) / 100,
+        speedKnots: Math.round(effectiveMps * 1.943844 * 100) / 100,
+        rawSpeedKmh: Math.round(rawKmh * 100) / 100,
+        bearingDeg,
+        directionTh: cardinal.th,
+        directionEn: cardinal.en,
+        motionState: motion.state,
+        motionLabelTh: motion.labelTh,
+        jitterFiltered,
+        outlierFiltered,
+        isRealtime: ageSec <= staleSec,
+        ageSec: Math.round(ageSec * 10) / 10,
+        fromPoint: { lat: lat1, lng: lng1, ts: Math.round(t1Sec * 1000), accuracyM: acc1 },
+        toPoint: { lat: lat2, lng: lng2, ts: Math.round(t2Sec * 1000), accuracyM: acc2 },
+    };
+}
+
+function getRealtimeGpsSpeed({
+    limit = 25,
+    maxAccuracyM = 150,
+    staleSec = 300,
+    minDtSec = 0.5,
+    filterJitter = true,
+    nowMs = Date.now(),
+} = {}) {
+    const db = ensureDb();
+    const safeLimit = Math.max(2, Math.min(200, Number(limit) || 25));
+    const rows = db.prepare(`
+        SELECT ts, lat, lng, accuracy_m, altitude_m, speed_mps, bearing, location_provider
+        FROM phone_telemetry
+        WHERE lat IS NOT NULL AND lng IS NOT NULL
+        ORDER BY ts DESC
+        LIMIT ?
+    `).all(safeLimit);
+
+    if (!rows.length) {
+        return { ok: false, error: 'ยังไม่มีพิกัด GPS ในฐานข้อมูล', pointsCount: 0 };
+    }
+    const chronological = rows.slice().reverse();
+    if (chronological.length === 1) {
+        const p = chronological[0];
+        const ageSec = Math.max(0, (nowMs - p.ts) / 1000);
+        return {
+            ok: true,
+            method: 'haversine',
+            pointsCount: 1,
+            distanceM: 0,
+            elapsedSec: 0,
+            speedMps: 0,
+            speedKmh: 0,
+            rawSpeedKmh: 0,
+            bearingDeg: null,
+            directionTh: 'อยู่กับที่',
+            directionEn: '-',
+            motionState: 'stationary',
+            motionLabelTh: 'รอพิกัดจุดที่ 2',
+            jitterFiltered: false,
+            outlierFiltered: false,
+            isRealtime: ageSec <= staleSec,
+            ageSec: Math.round(ageSec * 10) / 10,
+            toPoint: { lat: p.lat, lng: p.lng, ts: p.ts, accuracyM: p.accuracy_m },
+        };
+    }
+
+    const accurate = chronological.filter((r) => r.accuracy_m == null || r.accuracy_m <= maxAccuracyM);
+    const pool = accurate.length >= 2 ? accurate : chronological;
+    const curr = pool[pool.length - 1];
+
+    for (let i = pool.length - 2; i >= 0; i--) {
+        const prev = pool[i];
+        const dtSec = (curr.ts - prev.ts) / 1000;
+        if (dtSec < minDtSec) continue;
+        const calc = calculateHaversineSpeed(prev, curr, {
+            nowMs,
+            staleSec,
+            minDtSec,
+            filterJitter,
+        });
+        if (!calc.outlierFiltered) {
+            return { ...calc, pointsCount: rows.length };
+        }
+    }
+
+    return {
+        ok: false,
+        error: 'ไม่สามารถคำนวณความเร็วได้ (พิกัดซ้ำเวลาหรือกระโดดผิดปกติ)',
+        pointsCount: rows.length,
+    };
 }
 
 function geoGridKey(lat, lng) {
@@ -418,14 +613,15 @@ function getTravelLog({ date = '' } = {}) {
     let lastValidPt = null;
 
     for (const pt of points) {
-        if (pt.speed_kmh != null && pt.speed_kmh > maxSpeedKmh && pt.speed_kmh < 350) {
-            maxSpeedKmh = pt.speed_kmh;
-        }
         const accurateEnough = pt.accuracy_m == null || pt.accuracy_m <= 1500;
         if (lastValidPt && accurateEnough) {
             const dist = haversineMeters(lastValidPt.lat, lastValidPt.lng, pt.lat, pt.lng);
-            const dtSec = Math.max(1, (pt.ts - lastValidPt.ts) / 1000);
+            const dtSec = Math.max(0.2, (pt.ts - lastValidPt.ts) / 1000);
             const impliedKmh = (dist / dtSec) * 3.6;
+            if (pt.speed_kmh == null && pt.ts > lastValidPt.ts) {
+                const segSpeed = calculateHaversineSpeed(lastValidPt, pt, { minDtSec: 0.5, filterJitter: true });
+                if (segSpeed.ok) pt.speed_kmh = Math.round(segSpeed.speedKmh * 10) / 10;
+            }
             // Filter GPS jitter (< 25m) and impossible teleports (> 350 km/h unless huge gap like flight)
             if (dist >= 25 && (impliedKmh <= 350 || dist > 50000)) {
                 totalDistanceM += dist;
@@ -433,6 +629,9 @@ function getTravelLog({ date = '' } = {}) {
                     maxSpeedKmh = Math.round(impliedKmh * 10) / 10;
                 }
             }
+        }
+        if (pt.speed_kmh != null && pt.speed_kmh > maxSpeedKmh && pt.speed_kmh < 350) {
+            maxSpeedKmh = pt.speed_kmh;
         }
         if (accurateEnough) lastValidPt = pt;
 
@@ -555,6 +754,7 @@ function getTravelLog({ date = '' } = {}) {
 
     const totalMovingMin = segments.reduce((acc, seg) => acc + (seg.durationMin || 0), 0);
     const latestOverall = getLatestTelemetry();
+    const currentSpeed = latestOverall && latestOverall.current_speed ? latestOverall.current_speed : getRealtimeGpsSpeed();
 
     return {
         ok: true,
@@ -571,6 +771,8 @@ function getTravelLog({ date = '' } = {}) {
             totalMovingMin,
             totalPoints: points.length,
             maxSpeedKmh: Math.round(maxSpeedKmh * 10) / 10,
+            currentSpeedKmh: currentSpeed && currentSpeed.ok ? currentSpeed.speedKmh : null,
+            currentSpeed,
             firstTs: points.length ? points[0].ts : null,
             lastTs: points.length ? points[points.length - 1].ts : null,
             latestPoint: points.length ? points[points.length - 1] : (latestOverall && latestOverall.latest_gps ? latestOverall.latest_gps : null),
@@ -687,6 +889,36 @@ function recordTelemetry(payload = {}) {
     const deviceId = String(payload.deviceId || payload.device_id || 'primary-phone').trim().slice(0, 64) || 'primary-phone';
     const deviceName = String(payload.deviceName || payload.device_name || '').trim().slice(0, 80);
     const connectedBt = Array.isArray(payload.connectedBluetooth) ? payload.connectedBluetooth : [];
+    const lat = numOrNull(payload.lat);
+    const lng = numOrNull(payload.lng);
+    const accuracyM = numOrNull(payload.accuracyM ?? payload.accuracy_m);
+    let speedMps = numOrNull(payload.speedMps ?? payload.speed_mps);
+    let bearing = numOrNull(payload.bearing);
+
+    // Derive speed & bearing via Haversine formula when GPS chip / fused provider omits speed_mps
+    if (lat != null && lng != null && speedMps == null) {
+        try {
+            const prevGps = db.prepare(`
+                SELECT ts, lat, lng, accuracy_m
+                FROM phone_telemetry
+                WHERE lat IS NOT NULL AND lng IS NOT NULL AND ts < ?
+                ORDER BY ts DESC
+                LIMIT 1
+            `).get(now);
+            if (prevGps) {
+                const spd = calculateHaversineSpeed(prevGps, {
+                    ts: now,
+                    lat,
+                    lng,
+                    accuracy_m: accuracyM,
+                }, { nowMs: now, minDtSec: 0.5, filterJitter: true });
+                if (spd.ok && !spd.outlierFiltered) {
+                    speedMps = spd.speedMps;
+                    if (bearing == null && spd.bearingDeg != null) bearing = spd.bearingDeg;
+                }
+            }
+        } catch (_) {}
+    }
 
     const stmt = db.prepare(`
         INSERT INTO phone_telemetry (
@@ -705,12 +937,12 @@ function recordTelemetry(payload = {}) {
         deviceName,
         String(payload.androidVersion || '').slice(0, 32),
         String(payload.appVersion || '').slice(0, 32),
-        numOrNull(payload.lat),
-        numOrNull(payload.lng),
-        numOrNull(payload.accuracyM ?? payload.accuracy_m),
+        lat,
+        lng,
+        accuracyM,
         numOrNull(payload.altitudeM ?? payload.altitude_m),
-        numOrNull(payload.speedMps ?? payload.speed_mps),
-        numOrNull(payload.bearing),
+        speedMps,
+        bearing,
         String(payload.locationProvider || payload.location_provider || '').slice(0, 32),
         intOrNull(payload.batteryPct ?? payload.battery_pct),
         payload.isCharging || payload.is_charging ? 1 : 0,
@@ -837,21 +1069,28 @@ function getLatestTelemetry() {
     // Also fetch latest non-null GPS fix if latest row didn't have GPS
     let latestGps = (r.lat !== null && r.lng !== null) ? r : null;
     if (!latestGps) {
-        latestGps = db.prepare('SELECT ts, lat, lng, accuracy_m, altitude_m, speed_mps, location_provider FROM phone_telemetry WHERE lat IS NOT NULL AND lng IS NOT NULL ORDER BY ts DESC LIMIT 1').get() || null;
+        latestGps = db.prepare('SELECT ts, lat, lng, accuracy_m, altitude_m, speed_mps, bearing, location_provider FROM phone_telemetry WHERE lat IS NOT NULL AND lng IS NOT NULL ORDER BY ts DESC LIMIT 1').get() || null;
     }
+    const currentSpeed = latestGps ? getRealtimeGpsSpeed() : null;
+    const chipSpeedKmh = (latestGps && latestGps.speed_mps != null && latestGps.speed_mps >= 0)
+        ? Math.round(latestGps.speed_mps * 3.6 * 100) / 100
+        : null;
     return {
         ...r,
         is_charging: Boolean(r.is_charging),
         screen_on: r.screen_on === null ? null : Boolean(r.screen_on),
         connected_bt: parseJsonSafe(r.connected_bt_json, []),
         extra: parseJsonSafe(r.extra_json, {}),
+        current_speed: currentSpeed,
         latest_gps: latestGps ? {
             ts: latestGps.ts,
             lat: latestGps.lat,
             lng: latestGps.lng,
             accuracy_m: latestGps.accuracy_m,
             altitude_m: latestGps.altitude_m,
-            speed_mps: latestGps.speed_mps,
+            speed_mps: latestGps.speed_mps != null ? latestGps.speed_mps : (currentSpeed && currentSpeed.ok ? currentSpeed.speedMps : null),
+            speed_kmh: chipSpeedKmh != null ? chipSpeedKmh : (currentSpeed && currentSpeed.ok ? currentSpeed.speedKmh : null),
+            bearing: latestGps.bearing != null ? latestGps.bearing : (currentSpeed && currentSpeed.ok ? currentSpeed.bearingDeg : null),
             provider: latestGps.location_provider,
         } : null,
     };
@@ -1549,6 +1788,10 @@ function listPhoneAccessAudit({ limit = 40 } = {}) {
 module.exports = {
     DB_PATH,
     ensureDb,
+    haversineMeters,
+    calculateBearingDeg,
+    calculateHaversineSpeed,
+    getRealtimeGpsSpeed,
     getProfile,
     updateProfile,
     listDevices,

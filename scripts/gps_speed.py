@@ -14,6 +14,8 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
+import sqlite3
 import sys
 import threading
 import time
@@ -453,10 +455,55 @@ def build_arg_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Run as a lightweight HTTP JSON microservice (POST /speed, GET /health, POST /reset).",
     )
+    parser.add_argument(
+        "--db",
+        nargs="?",
+        const=os.path.join(os.path.expanduser("~"), ".gemini", "personal-vault.db"),
+        default=None,
+        help="Read the latest GPS fixes from Homelab personal-vault.db and compute current speed.",
+    )
     parser.add_argument("--host", default="127.0.0.1", help="HTTP bind host (default: 127.0.0.1).")
     parser.add_argument("--port", type=int, default=8765, help="HTTP bind port (default: 8765).")
     parser.add_argument("--json", action="store_true", help="Output measurements as JSON.")
     return parser
+
+
+def compute_speed_from_db(db_path: Union[str, Path], limit: int = 25) -> SpeedMeasurement:
+    """Read recent GPS coordinates from Homelab SQLite phone_telemetry and compute current speed."""
+    path = Path(db_path).expanduser().resolve()
+    if not path.exists():
+        raise FileNotFoundError(f"SQLite DB not found: {path}")
+    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5.0)
+    try:
+        rows = conn.execute(
+            """
+            SELECT ts, lat, lng
+            FROM phone_telemetry
+            WHERE lat IS NOT NULL AND lng IS NOT NULL
+            ORDER BY ts DESC
+            LIMIT ?
+            """,
+            (max(2, int(limit)),),
+        ).fetchall()
+    finally:
+        conn.close()
+
+    if not rows:
+        raise ValueError("No GPS coordinates found in phone_telemetry.")
+
+    db_tracker = GPSSpeedTracker()
+    last_measurement: Optional[SpeedMeasurement] = None
+    last_ts = None
+    for ts_ms, lat, lng in reversed(rows):
+        ts_sec = float(ts_ms) / 1000.0 if abs(float(ts_ms)) > 1e12 else float(ts_ms)
+        if last_ts is not None and ts_sec <= last_ts:
+            continue
+        last_ts = ts_sec
+        last_measurement = db_tracker.update(float(lat), float(lng), ts_sec)
+
+    if last_measurement is None:
+        raise ValueError("Insufficient valid GPS points to compute speed.")
+    return last_measurement
 
 
 def main(argv: Optional[list[str]] = None) -> int:
@@ -468,6 +515,18 @@ def main(argv: Optional[list[str]] = None) -> int:
     if args.reset:
         tracker.reset()
         print("GPS tracker state cleared.")
+        return 0
+
+    if args.db is not None:
+        try:
+            measurement = compute_speed_from_db(args.db)
+        except Exception as exc:  # noqa: BLE001
+            print(f"Error: {exc}", file=sys.stderr)
+            return 2
+        if args.json:
+            print(json.dumps(measurement.to_dict()))
+        else:
+            print(_format_human(measurement))
         return 0
 
     if args.serve:

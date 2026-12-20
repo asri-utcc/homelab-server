@@ -1029,7 +1029,12 @@
 
     // Update 4 Travel KPIs
     document.getElementById('tk-dist').textContent = `${(sum.totalDistanceKm || 0).toFixed(2)} กม.`;
-    document.getElementById('tk-dist-sub').textContent = sum.maxSpeedKmh > 0 ? `ความเร็วสูงสุด ${sum.maxSpeedKmh} กม./ชม.` : 'อยู่กับที่ / ยังไม่มีการเคลื่อนที่';
+    const curSpd = sum.currentSpeed;
+    const curSpdTxt = curSpd && curSpd.ok
+      ? `ปัจจุบัน ${curSpd.speedKmh.toFixed(1)} กม./ชม. (${curSpd.motionLabelTh || '—'})`
+      : '';
+    const maxSpdTxt = sum.maxSpeedKmh > 0 ? `สูงสุด ${sum.maxSpeedKmh} กม./ชม.` : 'อยู่กับที่ / ยังไม่มีการเคลื่อนที่';
+    document.getElementById('tk-dist-sub').textContent = curSpdTxt ? `${curSpdTxt} · ${maxSpdTxt}` : maxSpdTxt;
     document.getElementById('tk-stops').textContent = `${sum.totalStops || 0} แห่ง`;
     document.getElementById('tk-points-sub').textContent = `บันทึกพิกัด ${sum.totalPoints || 0} จุด`;
     document.getElementById('tk-moving').textContent = sum.totalMovingMin > 0 ? fmtMin(sum.totalMovingMin) : 'อยู่กับที่';
@@ -1277,19 +1282,24 @@
       const stoTxt = (tele.storage_free_gb != null && tele.storage_total_gb != null)
         ? `ว่าง ${tele.storage_free_gb.toFixed(1)} / ${tele.storage_total_gb.toFixed(0)} GB`
         : '—';
+      const curSpd = tele.current_speed;
+      const spdTxt = curSpd && curSpd.ok
+        ? `${curSpd.speedKmh.toFixed(1)} กม./ชม. (${curSpd.motionLabelTh || '—'})`
+        : '—';
       pv.innerHTML = `
         <div class="kv"><div class="kv-k">🔋 แบตเตอรี่</div><div class="kv-v">${esc(batTxt)}</div></div>
-        <div class="kv"><div class="kv-k">🌡️ อุณหภูมิแบต</div><div class="kv-v">${tele.battery_temp_c != null ? tele.battery_temp_c.toFixed(1) + ' °C' : '—'}</div></div>
+        <div class="kv"><div class="kv-k">🚀 ความเร็วปัจจุบัน</div><div class="kv-v">${esc(spdTxt)}</div></div>
         <div class="kv"><div class="kv-k">📶 เครือข่าย</div><div class="kv-v">${esc(tele.network_type || '—')}${tele.wifi_ssid ? ' · ' + esc(tele.wifi_ssid) : ''}</div></div>
         <div class="kv"><div class="kv-k">🧠 RAM</div><div class="kv-v">${esc(ramTxt)}</div></div>
         <div class="kv"><div class="kv-k">💾 พื้นที่เก็บข้อมูล</div><div class="kv-v">${esc(stoTxt)}</div></div>
-        <div class="kv"><div class="kv-k">📱 รุ่นอุปกรณ์</div><div class="kv-v">${esc(tele.device_name || 'Android')}</div></div>
+        <div class="kv"><div class="kv-k">📱 รุ่นอุปกรณ์</div><div class="kv-v">${esc(tele.device_name || 'Android')}${tele.battery_temp_c != null ? ' · ' + tele.battery_temp_c.toFixed(1) + '°C' : ''}</div></div>
       `;
       const gps = tele.latest_gps;
       const mapsBtn = document.getElementById('btn-maps');
       if (gps && gps.lat != null && gps.lng != null) {
+        const gpsSpdSuffix = curSpd && curSpd.ok ? ` · 🚀 ${curSpd.speedKmh.toFixed(1)} กม./ชม.` : '';
         document.getElementById('gps-summary').textContent =
-          `📍 ${gps.lat.toFixed(5)}, ${gps.lng.toFixed(5)} (±${Math.round(gps.accuracy_m || 0)}m · ${relTime(gps.ts)})`;
+          `📍 ${gps.lat.toFixed(5)}, ${gps.lng.toFixed(5)} (±${Math.round(gps.accuracy_m || 0)}m${gpsSpdSuffix} · ${relTime(gps.ts)})`;
         mapsBtn.href = `https://maps.google.com/?q=${gps.lat},${gps.lng}`;
         mapsBtn.style.display = 'inline-flex';
       } else {

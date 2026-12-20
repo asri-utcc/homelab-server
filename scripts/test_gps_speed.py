@@ -6,6 +6,7 @@ from __future__ import annotations
 import io
 import json
 import math
+import sqlite3
 import sys
 import tempfile
 import threading
@@ -20,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from gps_speed import (
     EARTH_RADIUS_KM,
     GPSSpeedTracker,
+    compute_speed_from_db,
     create_http_server,
     haversine_km,
     main,
@@ -192,6 +194,23 @@ class GPSSpeedTrackerTests(unittest.TestCase):
             server.shutdown()
             server.server_close()
             thread.join(timeout=2)
+
+    def test_sqlite_personal_vault_db_mode(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            db_path = Path(tmp_dir) / "personal-vault.db"
+            conn = sqlite3.connect(db_path)
+            conn.execute(
+                "CREATE TABLE phone_telemetry (id INTEGER PRIMARY KEY, ts INTEGER, lat REAL, lng REAL)"
+            )
+            conn.execute("INSERT INTO phone_telemetry (ts, lat, lng) VALUES (?, ?, ?)", (1700000000000, 13.7563, 100.5018))
+            conn.execute("INSERT INTO phone_telemetry (ts, lat, lng) VALUES (?, ?, ?)", (1700000060000, 13.7653, 100.5018))
+            conn.commit()
+            conn.close()
+
+            m = compute_speed_from_db(db_path)
+            self.assertTrue(m.has_previous)
+            self.assertAlmostEqual(m.speed_kmh, 60.045, places=1)
+            self.assertEqual(main(["--db", str(db_path), "--json"]), 0)
 
 
 if __name__ == "__main__":

@@ -650,11 +650,44 @@ function createPhoneBridgeManager({ pushManager, personalDb } = {}) {
             return await callPhone('photos.buckets', {}, { timeoutMs: 20000, caller, source: 'photos' });
         }
         if (src === 'location' || src === 'gps') {
+            const prevTele = personalDb && typeof personalDb.getLatestTelemetry === 'function'
+                ? personalDb.getLatestTelemetry() : null;
+            const prevGps = prevTele && prevTele.latest_gps ? prevTele.latest_gps : null;
             const res = await callPhone('location.now', {}, { timeoutMs: 15000, caller, source: 'location' });
             if (res && res.ok && res.data) {
                 const d = res.data;
+                const fixTs = Number(d.fixTimeMs || Date.now());
                 const place = personalDb && typeof personalDb.matchSavedPlace === 'function'
                     ? personalDb.matchSavedPlace(d.lat, d.lng) : null;
+                let haversineSpeed = null;
+                if (prevGps && prevGps.lat != null && prevGps.lng != null && fixTs > Number(prevGps.ts || 0)
+                    && personalDb && typeof personalDb.calculateHaversineSpeed === 'function') {
+                    haversineSpeed = personalDb.calculateHaversineSpeed(prevGps, {
+                        ts: fixTs,
+                        lat: d.lat,
+                        lng: d.lng,
+                        accuracy_m: d.accuracyM,
+                    }, { nowMs: Date.now() });
+                }
+                if (personalDb && typeof personalDb.recordTelemetry === 'function' && (!prevGps || fixTs > Number(prevGps.ts || 0))) {
+                    try {
+                        personalDb.recordTelemetry({
+                            ts: fixTs,
+                            lat: d.lat,
+                            lng: d.lng,
+                            accuracyM: d.accuracyM,
+                            altitudeM: d.altitudeM,
+                            speedMps: d.speedMps != null ? d.speedMps : (haversineSpeed && haversineSpeed.ok ? haversineSpeed.speedMps : null),
+                            locationProvider: d.provider || 'live-bridge',
+                        });
+                    } catch (_) {}
+                }
+                if ((!haversineSpeed || !haversineSpeed.ok) && personalDb && typeof personalDb.getRealtimeGpsSpeed === 'function') {
+                    haversineSpeed = personalDb.getRealtimeGpsSpeed();
+                }
+                const chipKmh = d.speedMps != null && Number(d.speedMps) >= 0 ? Math.round(Number(d.speedMps) * 3.6 * 100) / 100 : null;
+                const speedKmh = haversineSpeed && haversineSpeed.ok ? haversineSpeed.speedKmh : chipKmh;
+                const speedMps = haversineSpeed && haversineSpeed.ok ? haversineSpeed.speedMps : (d.speedMps != null ? Number(d.speedMps) : null);
                 return {
                     ok: true,
                     live: true,
@@ -662,13 +695,22 @@ function createPhoneBridgeManager({ pushManager, personalDb } = {}) {
                     lng: d.lng,
                     accuracyM: d.accuracyM,
                     ageSec: d.ageSec,
+                    speedKmh: speedKmh ?? 0,
+                    speedMps: speedMps ?? 0,
+                    motionState: haversineSpeed && haversineSpeed.motionState ? haversineSpeed.motionState : 'stationary',
+                    motionLabelTh: haversineSpeed && haversineSpeed.motionLabelTh ? haversineSpeed.motionLabelTh : '',
+                    bearingDeg: haversineSpeed ? haversineSpeed.bearingDeg : null,
+                    directionTh: haversineSpeed ? haversineSpeed.directionTh : '',
+                    distanceM: haversineSpeed ? haversineSpeed.distanceM : 0,
+                    elapsedSec: haversineSpeed ? haversineSpeed.elapsedSec : 0,
                     savedPlace: place || null,
                     mapUrl: `https://maps.google.com/?q=${d.lat},${d.lng}`,
                 };
             }
             // Phone offline/timeout: fall back to the last stored telemetry fix
-            const last = personalDb && typeof personalDb.getLatestTelemetry === 'function' ? personalDb.getLatestTelemetry() : null;
-            const gps = last && last.latest_gps;
+            const gps = prevGps;
+            const storedSpeed = personalDb && typeof personalDb.getRealtimeGpsSpeed === 'function'
+                ? personalDb.getRealtimeGpsSpeed() : null;
             if (gps && gps.lat != null) {
                 return {
                     ok: true,
@@ -678,6 +720,11 @@ function createPhoneBridgeManager({ pushManager, personalDb } = {}) {
                     lng: gps.lng,
                     accuracyM: gps.accuracy_m != null ? gps.accuracy_m : gps.accuracyM,
                     ts: gps.ts,
+                    speedKmh: storedSpeed && storedSpeed.ok ? storedSpeed.speedKmh : (gps.speed_kmh ?? null),
+                    speedMps: storedSpeed && storedSpeed.ok ? storedSpeed.speedMps : (gps.speed_mps ?? null),
+                    motionState: storedSpeed && storedSpeed.motionState ? storedSpeed.motionState : null,
+                    motionLabelTh: storedSpeed && storedSpeed.motionLabelTh ? storedSpeed.motionLabelTh : '',
+                    isRealtime: storedSpeed ? storedSpeed.isRealtime : false,
                     mapUrl: `https://maps.google.com/?q=${gps.lat},${gps.lng}`,
                 };
             }

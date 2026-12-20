@@ -100,7 +100,7 @@ const SYSTEM_PROMPT = [
     '   - ตรวจบริการ PM2, โมเดล STT/TTS, Docker, เครื่องลูกข่าย Agent Hub, ห้องแชท AI ล่าสุด → เรียก check_services ทันที',
     '   - ตรวจสถานะเครื่อง CPU/RAM/Disk → เรียก get_lab_status',
     '   - ตรวจค่าไฟ PZEM → เรียก get_energy',
-    '   - ตรวจสุขภาพ/แบตมือถือ/พิกัด GPS/นาฬิกา → เรียก get_health_summary',
+    '   - ตรวจสุขภาพ/แบตมือถือ/พิกัด GPS/ความเร็วปัจจุบัน/นาฬิกา → เรียก get_health_summary หรือ search_phone_data(source="location")',
     '   - ค้นความจำส่วนตัว (MEMORY.md) / โน้ต Google Keep → เรียก search_notes',
     '   - จดโน้ต / เพิ่มรายการซื้อของ / จัดการ Google Keep → เรียก manage_keep ทันที',
     '   - สั่งเปิด-ปิดไฟ / แอร์ / ปลั๊ก IoT หรือเช็กสถานะอุปกรณ์บ้าน → เรียก control_iot ทันที',
@@ -139,7 +139,7 @@ const TOOL_DECLS = [
     },
     {
         name: 'get_health_summary',
-        description: 'ดูข้อมูลสรุปสุขภาพและมือถือล่าสุดของนายท่าน: แบตมือถือ, พิกัด GPS ล่าสุด, ก้าวเดิน, ชีพจร, Resting HR, SpO2, HRV, การนอน และอุปกรณ์สวมใส่ (เช่น REDMI Watch 6)',
+        description: 'ดูข้อมูลสรุปสุขภาพและมือถือล่าสุดของนายท่าน: แบตมือถือ, พิกัด GPS ล่าสุด, ความเร็วปัจจุบัน (Haversine km/h), ก้าวเดิน, ชีพจร, Resting HR, SpO2, HRV, การนอน และอุปกรณ์สวมใส่ (เช่น REDMI Watch 6)',
         parameters: { type: 'OBJECT', properties: {} },
     },
     {
@@ -923,6 +923,8 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneB
         if (!ov || typeof ov !== 'object') return { ok: false, error: 'ไม่พบข้อมูลสุขภาพ' };
         const tel = ov.latestTelemetry || null;
         const gpsSrc = tel && (tel.latest_gps || (tel.lat != null && tel.lng != null ? tel : null));
+        const curSpd = (tel && tel.current_speed)
+            || (typeof personalDb.getRealtimeGpsSpeed === 'function' ? personalDb.getRealtimeGpsSpeed() : null);
         const today = ov.today || {};
         const hr = today.heartRate || {};
         const sleep = today.sleep || null;
@@ -940,6 +942,12 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneB
                     lat: gpsSrc.lat,
                     lng: gpsSrc.lng,
                     accuracyM: gpsSrc.accuracy_m ?? null,
+                    speedKmh: curSpd && curSpd.ok ? curSpd.speedKmh : (gpsSrc.speed_kmh ?? null),
+                    speedMps: curSpd && curSpd.ok ? curSpd.speedMps : (gpsSrc.speed_mps ?? null),
+                    motionState: curSpd && curSpd.motionState ? curSpd.motionState : null,
+                    motionLabelTh: curSpd && curSpd.motionLabelTh ? curSpd.motionLabelTh : '',
+                    directionTh: curSpd && curSpd.directionTh ? curSpd.directionTh : '',
+                    isRealtime: curSpd ? !!curSpd.isRealtime : false,
                     updatedAt: fmtThaiTime(gpsSrc.ts),
                 } : null,
             } : null,

@@ -2419,6 +2419,14 @@ const server = http.createServer(async (req, res) => {
             const limit = Number(url.searchParams.get('limit') || 200);
             return sendJson(res, 200, { ok: true, rows: personalDb.getTelemetryHistory({ hours, limit }) });
         }
+        if (req.method === 'GET' && p === '/api/personal/speed') {
+            res.setHeader('Cache-Control', 'no-store');
+            const limit = Number(url.searchParams.get('limit') || 25);
+            const maxAccuracyM = Number(url.searchParams.get('maxAccuracyM') || 150);
+            const staleSec = Number(url.searchParams.get('staleSec') || 300);
+            const filterJitter = url.searchParams.get('raw') !== '1';
+            return sendJson(res, 200, personalDb.getRealtimeGpsSpeed({ limit, maxAccuracyM, staleSec, filterJitter }));
+        }
         if (req.method === 'GET' && p === '/api/personal/travel') {
             res.setHeader('Cache-Control', 'no-store');
             const date = url.searchParams.get('date') || '';

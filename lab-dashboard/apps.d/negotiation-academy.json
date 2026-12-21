@@ -1,0 +1,20 @@
+{
+  "id": "negotiation-academy",
+  "label": "The Black Swan Room (เกมต่อรอง Never Split the Difference)",
+  "emoji": "🦢",
+  "icon": "auto",
+  "group": "Education & Family",
+  "url": "/negotiation-academy.html",
+  "description": "เกมเรียนรู้จิตวิทยาการต่อรอง 12 บทเรียน (บทนำ + 10 บท + ข้อวิจารณ์) พร้อมฉากวิดีโอกราฟิก เสียงพากย์วาฮิด แบบทดสอบสุ่มสถานการณ์ไม่ซ้ำ วิเคราะห์เหตุผลและปรับกรอบความคิดทุกข้อ",
+  "version": "1.0.0",
+  "embed": true,
+  "family": true,
+  "entryPoints": [
+    { "label": "เข้าเล่น The Black Swan Room", "url": "/negotiation-academy.html", "type": "ui" }
+  ],
+  "functions": [
+    { "name": "Interactive Motion Briefing", "description": "ฉากแอนิเมชันเกริ่นนำแต่ละบทพร้อมเสียงพากย์ชาย", "endpoint": "/negotiation-academy.html", "method": "GET" },
+    { "name": "Randomized Pre-Test & Mindset Shift", "description": "สุ่มสถานการณ์จำลอง 36 กรณีศึกษา วิเคราะห์เหตุผลทั้งข้อถูกและข้อผิด", "endpoint": "/negotiation-academy.html", "method": "GET" },
+    { "name": "Ackerman Calculator & One-Sheet", "description": "เครื่องคำนวณแผนต่อรอง 65-85-95-100% และแผ่นเตรียมตัวก่อนเจรจา", "endpoint": "/negotiation-academy.html", "method": "GET" }
+  ]
+}

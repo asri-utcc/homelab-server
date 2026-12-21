@@ -759,6 +759,22 @@ function tokenOverlapRatio(a, b) {
     return common / Math.min(sa.size, sb.size);
 }
 
+// Thai has no word spaces, so word-token overlap misses re-phrased duplicates — compare character trigrams too.
+function charGramOverlap(a, b) {
+    const grams = (s) => {
+        const t = String(s || '').toLowerCase().replace(/[^\u0E00-\u0E7Fa-z0-9]/g, '');
+        const out = new Set();
+        for (let i = 0; i + 3 <= t.length; i++) out.add(t.slice(i, i + 3));
+        return out;
+    };
+    const ga = grams(a);
+    const gb = grams(b);
+    if (!ga.size || !gb.size) return 0;
+    let common = 0;
+    for (const g of ga) if (gb.has(g)) common++;
+    return common / Math.min(ga.size, gb.size);
+}
+
 function saveDataUriImageSync(dataUri) {
     const m = String(dataUri || '').match(/^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
     if (!m || m[2].length > 3e6) return null;
@@ -1850,9 +1866,12 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneB
 
         // Duplicate running-task guard (prevents spawning 2-3 identical agents when user asks again!)
         const now = Date.now();
-        const dup = tasks.find((t) => t.status === 'running' && (now - t.startedAt) < 90000 && (
+        // Window covers a whole running task (up to 20 min): a follow-up utterance during the call
+        // ("call me back when done") must not respawn the same job in a second chat room.
+        const dup = tasks.find((t) => t.status === 'running' && (now - t.startedAt) < 20 * 60000 && (
             tokenOverlapRatio(t.instruction, instruction) >= 0.55
             || tokenOverlapRatio(t.title, title || instruction) >= 0.65
+            || charGramOverlap(t.instruction, instruction) >= 0.45
         ));
         if (dup) {
             return {

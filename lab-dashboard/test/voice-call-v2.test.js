@@ -399,3 +399,37 @@ test('brain() forces hangup_call when model omits tool call on direct hangup com
         globalThis.fetch = origFetch;
     }
 });
+
+test('run_lab_task blocks a re-phrased Thai duplicate of a still-running task (no second chat room)', async () => {
+    const created = [];
+    const fakeGemini = {
+        createSession: ({ title }) => { const id = `sess_dup_${created.length + 1}`; created.push(id); return { session: { id, title } }; },
+        getSession: (id) => (created.includes(id) ? { id } : null),
+        getActiveJob: () => ({ status: 'running', output: '', runningSessionIds: created }),
+        executePrompt: () => {},
+        abortActive: () => {},
+    };
+    const mgr = createVoiceCallManager({ geminiManager: fakeGemini, pushManager: { emitNativeNotification: () => ({ ok: true }), broadcastWebPush: async () => ({ ok: true }) } });
+    const before = mgr._tasks().length;
+    const r1 = await mgr.runTool('run_lab_task', {
+        title: 'สร้างระบบบันทึกเสียงสนทนา (90 วัน)',
+        instruction: 'สร้างระบบบันทึกประวัติการสนทนาผ่านสายโทรศัพท์ (Voice Call) โดยแปลงเสียงเป็นข้อความ (Transcription) และจัดเก็บข้อมูลย้อนหลังเป็นเวลา 90 วัน โดยให้ระบบลบข้อมูลที่เก่ากว่า 90 วันออกโดยอัตโนมัติ',
+    }, { mode: 'lite', callSessionId: 'call_dup_x' });
+    assert.equal(r1.ok, true);
+    // Same job re-worded 2+ minutes later (after the old 90s window) with a "call me back" tail
+    mgr._tasks().find((t) => t.id === r1.task_id).startedAt -= 140000;
+    const r2 = await mgr.runTool('run_lab_task', {
+        title: 'ตั้งค่าระบบบันทึกเสียงสนทนา 90 วัน',
+        instruction: 'ตั้งค่าระบบบันทึกเสียงสนทนาโทรศัพท์เป็นข้อความ (Transcription) โดยเก็บข้อมูลย้อนหลัง 90 วัน เมื่อระบบดำเนินการเสร็จสิ้นแล้ว ให้ทำการโทรแจ้งนายท่านทันทีครับ',
+    }, { mode: 'lite', callSessionId: 'call_dup_x' });
+    assert.equal(r2.alreadyRunning, true);
+    assert.equal(r2.task_id, r1.task_id);
+    assert.equal(created.length, 1, 'must not create a second chat room');
+    // An unrelated task is still allowed
+    const r3 = await mgr.runTool('run_lab_task', { title: 'ปรับเสียง TTS', instruction: 'ปรับจูนเสียง TTS ให้เป็นเสียงผู้ชายที่มีความนุ่มลึก สุขุม และเป็นธรรมชาติ' }, { mode: 'lite', callSessionId: 'call_dup_y' });
+    assert.notEqual(r3.alreadyRunning, true);
+    // cleanup in-memory + persisted
+    mgr._tasks().splice(0, mgr._tasks().length - before);
+    const tasksPath = path.join(os.homedir(), '.gemini', 'voice-call', 'tasks.json');
+    fs.writeFileSync(tasksPath, JSON.stringify(mgr._tasks(), null, 1), { mode: 0o600 });
+});

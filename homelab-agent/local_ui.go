@@ -291,6 +291,128 @@ func buildLocalUIMux(onQuit func()) *http.ServeMux {
 		})
 	})
 
+	mux.HandleFunc("/api/open-app", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeLocalJSON(w, http.StatusMethodNotAllowed, map[string]interface{}{"ok": false, "error": "method not allowed"})
+			return
+		}
+		if !isLoopbackOriginAllowed(r) {
+			writeLocalJSON(w, http.StatusForbidden, map[string]interface{}{"ok": false, "error": "origin not allowed"})
+			return
+		}
+		var body struct {
+			Path string `json:"path"`
+		}
+		_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body)
+		relPath := strings.TrimSpace(body.Path)
+		if relPath == "" {
+			relPath = "/"
+		}
+		if !strings.HasPrefix(relPath, "/") || strings.Contains(relPath, "://") || strings.HasPrefix(relPath, "//") {
+			writeLocalJSON(w, http.StatusBadRequest, map[string]interface{}{"ok": false, "error": "invalid app path"})
+			return
+		}
+		target := dashboardWebURL(relPath)
+		go openWebApp(target)
+		writeLocalJSON(w, http.StatusOK, map[string]interface{}{"ok": true, "url": target})
+	})
+
+	mux.HandleFunc("/api/open-drop-folder", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeLocalJSON(w, http.StatusMethodNotAllowed, map[string]interface{}{"ok": false, "error": "method not allowed"})
+			return
+		}
+		if !isLoopbackOriginAllowed(r) {
+			writeLocalJSON(w, http.StatusForbidden, map[string]interface{}{"ok": false, "error": "origin not allowed"})
+			return
+		}
+		dir := resolveDropFolderPath(runtimeState.DesktopPrefs())
+		_, _ = ensureDropFolderExists(dir)
+		go openDirInFileManager(dir)
+		writeLocalJSON(w, http.StatusOK, map[string]interface{}{"ok": true, "dir": dir})
+	})
+
+	mux.HandleFunc("/api/clipboard/push", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeLocalJSON(w, http.StatusMethodNotAllowed, map[string]interface{}{"ok": false, "error": "method not allowed"})
+			return
+		}
+		if !isLoopbackOriginAllowed(r) {
+			writeLocalJSON(w, http.StatusForbidden, map[string]interface{}{"ok": false, "error": "origin not allowed"})
+			return
+		}
+		clip, err := pushClipboardToHub()
+		if err != nil {
+			writeLocalJSON(w, http.StatusBadRequest, map[string]interface{}{"ok": false, "error": err.Error()})
+			return
+		}
+		writeLocalJSON(w, http.StatusOK, map[string]interface{}{
+			"ok":        true,
+			"clipboard": clip,
+			"status":    runtimeState.BuildLocalStatusSnapshot(),
+		})
+	})
+
+	mux.HandleFunc("/api/clipboard/pull", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeLocalJSON(w, http.StatusMethodNotAllowed, map[string]interface{}{"ok": false, "error": "method not allowed"})
+			return
+		}
+		if !isLoopbackOriginAllowed(r) {
+			writeLocalJSON(w, http.StatusForbidden, map[string]interface{}{"ok": false, "error": "origin not allowed"})
+			return
+		}
+		clip, err := pullClipboardFromHub()
+		if err != nil {
+			writeLocalJSON(w, http.StatusBadRequest, map[string]interface{}{"ok": false, "error": err.Error()})
+			return
+		}
+		writeLocalJSON(w, http.StatusOK, map[string]interface{}{
+			"ok":        true,
+			"clipboard": clip,
+			"status":    runtimeState.BuildLocalStatusSnapshot(),
+		})
+	})
+
+	mux.HandleFunc("/api/desktop-prefs", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeLocalJSON(w, http.StatusMethodNotAllowed, map[string]interface{}{"ok": false, "error": "method not allowed"})
+			return
+		}
+		if !isLoopbackOriginAllowed(r) {
+			writeLocalJSON(w, http.StatusForbidden, map[string]interface{}{"ok": false, "error": "origin not allowed"})
+			return
+		}
+		var body struct {
+			OpenDashboardOnStartup *bool `json:"openDashboardOnStartup"`
+			NotificationsEnabled   *bool `json:"notificationsEnabled"`
+			DropFolderEnabled      *bool `json:"dropFolderEnabled"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {
+			writeLocalJSON(w, http.StatusBadRequest, map[string]interface{}{"ok": false, "error": "invalid json"})
+			return
+		}
+		updated := runtimeState.UpdateDesktopPrefs(func(p *DesktopPrefs) {
+			if body.OpenDashboardOnStartup != nil {
+				p.OpenDashboardOnStartup = *body.OpenDashboardOnStartup
+			}
+			if body.NotificationsEnabled != nil {
+				p.NotificationsEnabled = *body.NotificationsEnabled
+			}
+			if body.DropFolderEnabled != nil {
+				p.DropFolderEnabled = *body.DropFolderEnabled
+			}
+		})
+		if updated.DropFolderEnabled {
+			_, _ = ensureDropFolderExists(resolveDropFolderPath(updated))
+		}
+		writeLocalJSON(w, http.StatusOK, map[string]interface{}{
+			"ok":     true,
+			"prefs":  updated,
+			"status": runtimeState.BuildLocalStatusSnapshot(),
+		})
+	})
+
 	mux.HandleFunc("/api/open-hub", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeLocalJSON(w, http.StatusMethodNotAllowed, map[string]interface{}{"ok": false, "error": "method not allowed"})

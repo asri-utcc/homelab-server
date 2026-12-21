@@ -34,7 +34,7 @@ import (
 )
 
 var (
-	AgentVersion   = "1.3.0"
+	AgentVersion   = "1.4.0"
 	DefaultHubURLs = "https://homelab.tail285279.ts.net,http://100.93.214.79,http://100.93.214.79:8090,http://192.168.1.123,https://192.168.1.123"
 	DefaultToken   = "hlag_7f8e9a2b4c6d1e3f5a7b9c0d2e4f6a8b"
 )
@@ -863,6 +863,52 @@ func executeCommand(cmd AgentCommand) (map[string]interface{}, error) {
 			"workerState":     runtimeState.WorkerState(),
 			"workerStateThai": runtimeState.WorkerStateThai(),
 		}, nil
+
+	case "notify":
+		title := strings.TrimSpace(getString(cmd.Payload, "title", "Homelab"))
+		body := strings.TrimSpace(getString(cmd.Payload, "body", ""))
+		level := strings.TrimSpace(getString(cmd.Payload, "level", "info"))
+		if runtimeState.DesktopPrefs().NotificationsEnabled || getBool(cmd.Payload, "force", false) {
+			notifyDesktopBalloon(title, body, level)
+		}
+		runtimeState.RecordEvent("info", "🔔 แจ้งเตือนตรง: "+title)
+		return map[string]interface{}{"shown": true, "title": title}, nil
+
+	case "clipboard.get":
+		text, err := getSystemClipboardText()
+		if err != nil {
+			return nil, err
+		}
+		if len(text) > maxClipboardBytes {
+			text = text[:maxClipboardBytes]
+		}
+		return map[string]interface{}{"text": text, "size": len(text)}, nil
+
+	case "clipboard.set":
+		text := getString(cmd.Payload, "text", "")
+		if len(text) > maxClipboardBytes {
+			return nil, fmt.Errorf("clipboard text exceeds 256 KB")
+		}
+		if err := setSystemClipboardText(text); err != nil {
+			return nil, err
+		}
+		if getBool(cmd.Payload, "notify", true) && runtimeState.DesktopPrefs().NotificationsEnabled {
+			notifyDesktopBalloon("อัปเดต Clipboard จาก Homelab", truncateRunes(text, 120), "info")
+		}
+		runtimeState.RecordEvent("info", fmt.Sprintf("📋 รับ Clipboard จาก Homelab (%d bytes)", len(text)))
+		return map[string]interface{}{"ok": true, "size": len(text)}, nil
+
+	case "app.open":
+		relPath := strings.TrimSpace(getString(cmd.Payload, "path", "/"))
+		if relPath == "" {
+			relPath = "/"
+		}
+		if !strings.HasPrefix(relPath, "/") || strings.Contains(relPath, "://") || strings.HasPrefix(relPath, "//") {
+			return nil, fmt.Errorf("invalid app path: %s", relPath)
+		}
+		targetURL := dashboardWebURL(relPath)
+		go openWebApp(targetURL)
+		return map[string]interface{}{"opened": true, "url": targetURL}, nil
 
 	default:
 		return nil, fmt.Errorf("unknown action: %s", cmd.Action)
@@ -4146,6 +4192,12 @@ func main() {
 	if *flagOpenUI && uiSrv != nil {
 		go openLocalStatusApp(uiSrv.url)
 	}
+	if runtimeState.DesktopPrefs().OpenDashboardOnStartup {
+		go func() {
+			time.Sleep(2 * time.Second)
+			openWebApp(dashboardWebURL("/"))
+		}()
+	}
 
 	fmt.Printf("[%s] Homelab Agent v%s starting (node=%s, os=%s/%s, ui=%s)\n",
 		time.Now().Format(time.RFC3339), AgentVersion, agentCfg.NodeID, runtime.GOOS, runtime.GOARCH, runtimeState.LocalUIURL())
@@ -4158,6 +4210,8 @@ func main() {
 	}()
 
 	go pollLoop(stopCh)
+	startDropFolderWatcher(stopCh)
+	startNotificationListener(stopCh)
 
 	hbTicker := time.NewTicker(5 * time.Second)
 	specTicker := time.NewTicker(2 * time.Minute)

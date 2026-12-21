@@ -81,18 +81,26 @@ const (
 
 	idiApplication = 32512
 
-	menuIDOpenUI        = 1001
-	menuIDCheckHub      = 1002
-	menuIDPause         = 1003
-	menuIDOpenHub       = 1004
-	menuIDOpenLogs      = 1005
-	menuIDOpenHistory   = 1006
-	menuIDQuit          = 1009
-	menuIDOpenDashboard = 1010
-	menuIDOpenHealth    = 1011
-	menuIDOpenMap       = 1012
-
-	defaultDashboardBaseURL = "https://homelab.tail285279.ts.net"
+	menuIDOpenUI              = 1001
+	menuIDCheckHub            = 1002
+	menuIDPause               = 1003
+	menuIDOpenHub             = 1004
+	menuIDOpenLogs            = 1005
+	menuIDOpenHistory         = 1006
+	menuIDQuit                = 1009
+	menuIDOpenDashboard       = 1010
+	menuIDOpenHealth          = 1011
+	menuIDOpenMap             = 1012
+	menuIDOpenGemini          = 1013
+	menuIDOpenCall            = 1014
+	menuIDOpenPDF             = 1015
+	menuIDOpenKeep            = 1016
+	menuIDOpenBrowser         = 1017
+	menuIDOpenDropFolder      = 1020
+	menuIDClipboardPush       = 1021
+	menuIDClipboardPull       = 1022
+	menuIDToggleNotifications = 1023
+	menuIDToggleOpenOnStartup = 1024
 )
 
 type winPoint struct {
@@ -463,8 +471,29 @@ func (t *trayController) showContextMenu() {
 	}
 	appendMenuItem(hMenu, mfSeparator, 0, "")
 	appendMenuItem(hMenu, mfString, menuIDOpenDashboard, "🏠 เปิด Homelab Dashboard")
+	appendMenuItem(hMenu, mfString, menuIDOpenGemini, "💬 AI Chat (วาฮิด)")
+	appendMenuItem(hMenu, mfString, menuIDOpenCall, "📞 โทรหาวาฮิด (AI Call)")
 	appendMenuItem(hMenu, mfString, menuIDOpenHealth, "❤️ สุขภาพ")
 	appendMenuItem(hMenu, mfString, menuIDOpenMap, "🗺️ แผนที่")
+	appendMenuItem(hMenu, mfString, menuIDOpenPDF, "📄 PDF Studio")
+	appendMenuItem(hMenu, mfString, menuIDOpenKeep, "📝 Google Keep")
+	appendMenuItem(hMenu, mfString, menuIDOpenBrowser, "🌐 Lab Browser")
+	appendMenuItem(hMenu, mfSeparator, 0, "")
+	appendMenuItem(hMenu, mfString, menuIDOpenDropFolder, "📥 เปิดโฟลเดอร์ Homelab Drop")
+	appendMenuItem(hMenu, mfString, menuIDClipboardPush, "📋 ส่ง Clipboard ไปยัง Homelab")
+	appendMenuItem(hMenu, mfString, menuIDClipboardPull, "📲 ดึง Clipboard จาก Homelab")
+	appendMenuItem(hMenu, mfSeparator, 0, "")
+	prefs := runtimeState.DesktopPrefs()
+	notifLabel := "☐ แจ้งเตือนจาก Homelab"
+	if prefs.NotificationsEnabled {
+		notifLabel = "☑ แจ้งเตือนจาก Homelab"
+	}
+	startupLabel := "☐ เปิด Dashboard อัตโนมัติตอนเปิดเครื่อง"
+	if prefs.OpenDashboardOnStartup {
+		startupLabel = "☑ เปิด Dashboard อัตโนมัติตอนเปิดเครื่อง"
+	}
+	appendMenuItem(hMenu, mfString, menuIDToggleNotifications, notifLabel)
+	appendMenuItem(hMenu, mfString, menuIDToggleOpenOnStartup, startupLabel)
 	appendMenuItem(hMenu, mfSeparator, 0, "")
 	appendMenuItem(hMenu, mfString, menuIDOpenHub, "🌐 เปิดเว็บ Homelab Agent Hub")
 	appendMenuItem(hMenu, mfString, menuIDOpenLogs, "📁 เปิดโฟลเดอร์ติดตั้ง / Log")
@@ -532,10 +561,60 @@ func (t *trayController) handleMenuCommand(id uint16) {
 		}()
 	case menuIDOpenDashboard:
 		go openWebApp(dashboardWebURL("/"))
+	case menuIDOpenGemini:
+		go openWebApp(dashboardWebURL("/gemini"))
+	case menuIDOpenCall:
+		go openWebApp(dashboardWebURL("/call"))
 	case menuIDOpenHealth:
 		go openWebApp(dashboardWebURL("/health"))
 	case menuIDOpenMap:
 		go openWebApp(dashboardWebURL("/map"))
+	case menuIDOpenPDF:
+		go openWebApp(dashboardWebURL("/pdf"))
+	case menuIDOpenKeep:
+		go openWebApp(dashboardWebURL("/keep"))
+	case menuIDOpenBrowser:
+		go openWebApp(dashboardWebURL("/lab-browser"))
+	case menuIDOpenDropFolder:
+		go func() {
+			dir := resolveDropFolderPath(runtimeState.DesktopPrefs())
+			_, _ = ensureDropFolderExists(dir)
+			openDirInFileManager(dir)
+		}()
+	case menuIDClipboardPush:
+		go func() {
+			clip, err := pushClipboardToHub()
+			if err != nil {
+				t.showBalloon("ส่ง Clipboard ไม่สำเร็จ", err.Error(), niifError)
+				return
+			}
+			t.showBalloon("ส่ง Clipboard ไปยัง Homelab แล้ว", truncateRunes(clip.Text, 120), niifInfo)
+		}()
+	case menuIDClipboardPull:
+		go func() {
+			clip, err := pullClipboardFromHub()
+			if err != nil {
+				t.showBalloon("ดึง Clipboard ไม่สำเร็จ", err.Error(), niifWarning)
+				return
+			}
+			t.showBalloon("ดึง Clipboard จาก Homelab แล้ว", truncateRunes(clip.Text, 120), niifInfo)
+		}()
+	case menuIDToggleNotifications:
+		updated := runtimeState.UpdateDesktopPrefs(func(p *DesktopPrefs) {
+			p.NotificationsEnabled = !p.NotificationsEnabled
+		})
+		if updated.NotificationsEnabled {
+			t.showBalloon("เปิดการแจ้งเตือนจาก Homelab แล้ว", "แจ้งเตือนสำคัญจะเด้งที่มุมจอด้านล่างขวา", niifInfo)
+		}
+	case menuIDToggleOpenOnStartup:
+		updated := runtimeState.UpdateDesktopPrefs(func(p *DesktopPrefs) {
+			p.OpenDashboardOnStartup = !p.OpenDashboardOnStartup
+		})
+		if updated.OpenDashboardOnStartup {
+			t.showBalloon("ตั้งค่าตอนเปิดเครื่องแล้ว", "จะเปิดหน้าต่าง Homelab Dashboard อัตโนมัติหลังล็อกอิน", niifInfo)
+		} else {
+			t.showBalloon("ตั้งค่าตอนเปิดเครื่องแล้ว", "จะแสดงเฉพาะไอคอนมุมจอ ไม่เด้งหน้าต่างอัตโนมัติ", niifInfo)
+		}
 	case menuIDOpenHub:
 		go openURLInBrowser(runtimeState.HubDashboardURL())
 	case menuIDOpenLogs:
@@ -736,19 +815,15 @@ func findAppModeBrowserWindows() string {
 	return ""
 }
 
-func dashboardWebURL(relPath string) string {
-	base := strings.TrimSpace(os.Getenv("HOMELAB_DASHBOARD_URL"))
-	if base == "" {
-		base = defaultDashboardBaseURL
+func notifyDesktopBalloon(title, body, level string) {
+	var flags uint32 = niifInfo
+	switch strings.ToLower(strings.TrimSpace(level)) {
+	case "warning", "warn":
+		flags = niifWarning
+	case "error", "err":
+		flags = niifError
 	}
-	base = strings.TrimRight(base, "/")
-	if relPath == "" || relPath == "/" {
-		return base + "/"
-	}
-	if !strings.HasPrefix(relPath, "/") {
-		relPath = "/" + relPath
-	}
-	return base + relPath
+	winTray.showBalloon(title, body, flags)
 }
 
 func openWebAppWithArgs(url string, extraArgs ...string) {

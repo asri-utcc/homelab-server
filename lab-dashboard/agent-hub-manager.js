@@ -24,6 +24,7 @@ const os = require('os');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
 const audit = require('./audit-logger');
+const pushManager = require('./push-manager');
 
 const HUB_ROOT = process.env.AGENT_HUB_ROOT
     ? path.resolve(process.env.AGENT_HUB_ROOT)
@@ -34,10 +35,17 @@ const SKIP_SIDE_EFFECTS =
 const BIN_DIR = path.join(HUB_ROOT, 'bin');
 const JOBS_DIR = path.join(HUB_ROOT, 'jobs');
 const BUNDLES_DIR = path.join(HUB_ROOT, 'bundles');
+const INBOX_DIR = path.join(HUB_ROOT, 'inbox');
 const MOTION_STUDIO_DIR = '/home/dev/.local/share/motion-studio';
 const CONFIG_PATH = path.join(HUB_ROOT, 'config.json');
 const NODES_PATH = path.join(HUB_ROOT, 'nodes.json');
 const JOBS_PATH = path.join(HUB_ROOT, 'jobs.json');
+const INBOX_INDEX_PATH = path.join(HUB_ROOT, 'inbox.json');
+const CLIPBOARD_PATH = path.join(HUB_ROOT, 'clipboard.json');
+
+const MAX_INBOX_UPLOAD_BYTES = 250 * 1024 * 1024;
+const MAX_INBOX_ITEMS = 200;
+const MAX_CLIPBOARD_BYTES = 256 * 1024;
 
 const AGENT_SRC_DIR = '/home/dev/projects/homelab-agent';
 const GO_BIN = fs.existsSync('/home/dev/.local/bin/go')
@@ -77,7 +85,7 @@ let jobWatchdogTimer = null;
 let hubConfig = {
     token: DEFAULT_TOKEN,
     hubUrls: DEFAULT_HUB_URLS,
-    agentVersion: '1.3.0',
+    agentVersion: '1.4.0',
     createdAt: new Date().toISOString(),
 };
 
@@ -97,15 +105,33 @@ const commandHistory = new Map();
 const renderJobs = new Map();
 // jobId -> Array<string> (in-memory log tail, never persisted to jobs.json)
 const jobLogs = new Map();
+// Persistent Drop-Folder Inbox items (newest first, capped at MAX_INBOX_ITEMS)
+let inboxItems = [];
+// Persistent Shared Clipboard ({ seq, text, sourceNode, updatedAt, size } | null)
+let sharedClipboard = null;
 
 let initialized = false;
 let buildInProgress = null;
 
 function ensureDirsSync() {
-    for (const d of [HUB_ROOT, BIN_DIR, JOBS_DIR, BUNDLES_DIR]) {
+    for (const d of [HUB_ROOT, BIN_DIR, JOBS_DIR, BUNDLES_DIR, INBOX_DIR]) {
         if (!fs.existsSync(d)) {
             fs.mkdirSync(d, { recursive: true });
         }
+    }
+}
+
+function writeJsonAtomicSync(filePath, data, mode = 0o600) {
+    ensureDirsSync();
+    const tmpPath = `${filePath}.tmp-${process.pid}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
+    try {
+        fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), { encoding: 'utf8', mode });
+        fs.renameSync(tmpPath, filePath);
+    } catch (err) {
+        try {
+            if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+        } catch (_) {}
+        throw err;
     }
 }
 
@@ -141,6 +167,26 @@ function loadStateSync() {
                 for (const j of raw) {
                     if (j && j.jobId) renderJobs.set(j.jobId, j);
                 }
+            }
+        }
+    } catch (_) {}
+
+    try {
+        if (fs.existsSync(INBOX_INDEX_PATH)) {
+            const raw = JSON.parse(fs.readFileSync(INBOX_INDEX_PATH, 'utf8'));
+            if (Array.isArray(raw)) {
+                inboxItems = raw
+                    .filter((item) => item && typeof item.id === 'string' && /^inb_[a-z0-9_]+$/.test(item.id))
+                    .slice(0, MAX_INBOX_ITEMS);
+            }
+        }
+    } catch (_) {}
+
+    try {
+        if (fs.existsSync(CLIPBOARD_PATH)) {
+            const raw = JSON.parse(fs.readFileSync(CLIPBOARD_PATH, 'utf8'));
+            if (raw && typeof raw === 'object' && !Array.isArray(raw) && typeof raw.text === 'string') {
+                sharedClipboard = raw;
             }
         }
     } catch (_) {}
@@ -2512,6 +2558,301 @@ async function handleJobUpload(req, url) {
     };
 }
 
+// -----------------------------------------------------------------------------
+// Homelab for Windows v1.4.0: Drop-Folder Inbox & Shared Clipboard Helpers
+// -----------------------------------------------------------------------------
+
+function sanitizeNodeId(rawNode, fallback = 'unknown') {
+    const cleaned = String(rawNode || '')
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]/gi, '')
+        .slice(0, 64);
+    return cleaned || fallback;
+}
+
+function sanitizeInboxFilename(rawName) {
+    const cleaned = String(rawName || '')
+        .replace(/[\x00-\x1f\x7f]/g, '')
+        .replace(/\\/g, '/');
+    let base = path.posix.basename(cleaned).replace(/[\/\\"]/g, '').trim();
+    if (!base || base === '.' || base === '..') return 'file.bin';
+    if (base.length > 160) {
+        const ext = path.posix.extname(base);
+        if (ext && ext.length < 32 && ext.length < 160) {
+            base = base.slice(0, 160 - ext.length) + ext;
+        } else {
+            base = base.slice(0, 160);
+        }
+    }
+    if (!base || base === '.' || base === '..') return 'file.bin';
+    return base;
+}
+
+function buildAttachmentDisposition(filename) {
+    const clean = String(filename || 'file.bin').replace(/[\x00-\x1f\x7f"\\\/]/g, '_');
+    const ascii = clean.replace(/[^\x20-\x7e]/g, '_') || 'file.bin';
+    if (ascii !== clean) {
+        return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(clean)}`;
+    }
+    return `attachment; filename="${ascii}"`;
+}
+
+function formatInboxTimestamp(date = new Date()) {
+    return date.toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+}
+
+async function handleInboxUpload(req, url) {
+    ensureDirsSync();
+    const rawNodeId = url.searchParams.get('nodeId') || req.headers['x-agent-node'] || 'unknown';
+    const safeNodeId = sanitizeNodeId(rawNodeId, 'unknown');
+    const rawFilenameParam = url.searchParams.get('filename') || req.headers['x-filename'] || '';
+    const ct = String(req.headers['content-type'] || '');
+    const isMultipart = ct.toLowerCase().includes('multipart/form-data');
+
+    const contentLengthHeader = Number(req.headers['content-length']);
+    const maxRawRequestBytes = isMultipart
+        ? MAX_INBOX_UPLOAD_BYTES + 2 * 1024 * 1024
+        : MAX_INBOX_UPLOAD_BYTES;
+    if (Number.isFinite(contentLengthHeader) && contentLengthHeader > maxRawRequestBytes) {
+        const err = new Error('File exceeds 250MB limit');
+        err.statusCode = 413;
+        throw err;
+    }
+
+    const inboxRootResolved = path.resolve(INBOX_DIR);
+    const targetDir = path.resolve(inboxRootResolved, safeNodeId);
+    if (!targetDir.startsWith(inboxRootResolved + path.sep)) {
+        const err = new Error('Invalid nodeId path');
+        err.statusCode = 400;
+        throw err;
+    }
+    await fsp.mkdir(targetDir, { recursive: true });
+
+    const realInboxRoot = fs.realpathSync(inboxRootResolved);
+    const realTargetDir = fs.realpathSync(targetDir);
+    if (!realTargetDir.startsWith(realInboxRoot + path.sep)) {
+        const err = new Error('Invalid inbox directory path');
+        err.statusCode = 400;
+        throw err;
+    }
+
+    const now = new Date();
+    const ts = formatInboxTimestamp(now);
+    const rand4 = crypto.randomBytes(2).toString('hex');
+
+    let safeName = sanitizeInboxFilename(rawFilenameParam || 'file.bin');
+    let savedPath = '';
+    let size = 0;
+    let sha256 = '';
+
+    if (isMultipart) {
+        const chunks = [];
+        let total = 0;
+        await new Promise((resolve, reject) => {
+            let settled = false;
+            const fail = (err) => {
+                if (settled) return;
+                settled = true;
+                reject(err);
+            };
+            req.on('data', (chunk) => {
+                if (settled) return;
+                const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+                total += buf.length;
+                if (total > maxRawRequestBytes) {
+                    if (typeof req.pause === 'function') req.pause();
+                    const err = new Error('File exceeds 250MB limit');
+                    err.statusCode = 413;
+                    fail(err);
+                    return;
+                }
+                chunks.push(buf);
+            });
+            req.on('end', () => {
+                if (settled) return;
+                settled = true;
+                resolve();
+            });
+            req.on('aborted', () => fail(Object.assign(new Error('Upload aborted'), { statusCode: 400 })));
+            req.on('error', (err) => fail(Object.assign(err, { statusCode: 400 })));
+        });
+
+        const rawBuf = Buffer.concat(chunks);
+        let parsed;
+        try {
+            parsed = parseMultipartFile(rawBuf, ct);
+        } catch (err) {
+            err.statusCode = 400;
+            throw err;
+        }
+        const fileData = parsed && Buffer.isBuffer(parsed.data) ? parsed.data : Buffer.alloc(0);
+        if (fileData.length === 0) {
+            const err = new Error('Empty file body');
+            err.statusCode = 400;
+            throw err;
+        }
+        if (fileData.length > MAX_INBOX_UPLOAD_BYTES) {
+            const err = new Error('File exceeds 250MB limit');
+            err.statusCode = 413;
+            throw err;
+        }
+        safeName = sanitizeInboxFilename(rawFilenameParam || parsed.filename || 'file.bin');
+        savedPath = path.resolve(targetDir, `${ts}_${rand4}_${safeName}`);
+        if (!savedPath.startsWith(inboxRootResolved + path.sep)) {
+            const err = new Error('Invalid target path');
+            err.statusCode = 400;
+            throw err;
+        }
+        const tmpPath = `${savedPath}.part-${process.pid}-${crypto.randomBytes(3).toString('hex')}`;
+        try {
+            await fsp.writeFile(tmpPath, fileData, { mode: 0o600 });
+            await fsp.rename(tmpPath, savedPath);
+        } catch (err) {
+            await fsp.unlink(tmpPath).catch(() => {});
+            throw err;
+        }
+        size = fileData.length;
+        sha256 = crypto.createHash('sha256').update(fileData).digest('hex');
+    } else {
+        savedPath = path.resolve(targetDir, `${ts}_${rand4}_${safeName}`);
+        if (!savedPath.startsWith(inboxRootResolved + path.sep)) {
+            const err = new Error('Invalid target path');
+            err.statusCode = 400;
+            throw err;
+        }
+        const tmpPath = `${savedPath}.part-${process.pid}-${crypto.randomBytes(3).toString('hex')}`;
+        const hasher = crypto.createHash('sha256');
+        const ws = fs.createWriteStream(tmpPath, { mode: 0o600 });
+        try {
+            await new Promise((resolve, reject) => {
+                let settled = false;
+                let ended = false;
+                const fail = (err) => {
+                    if (settled) return;
+                    settled = true;
+                    try { ws.destroy(); } catch (_) {}
+                    reject(err);
+                };
+                ws.on('error', (err) => fail(err));
+                ws.on('finish', () => {
+                    if (settled) return;
+                    settled = true;
+                    resolve();
+                });
+                req.on('data', (chunk) => {
+                    if (settled) return;
+                    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+                    size += buf.length;
+                    if (size > MAX_INBOX_UPLOAD_BYTES) {
+                        if (typeof req.pause === 'function') req.pause();
+                        const err = new Error('File exceeds 250MB limit');
+                        err.statusCode = 413;
+                        fail(err);
+                        return;
+                    }
+                    hasher.update(buf);
+                    if (!ws.write(buf)) {
+                        if (typeof req.pause === 'function') req.pause();
+                        ws.once('drain', () => {
+                            if (!settled && !ended && typeof req.resume === 'function') req.resume();
+                        });
+                    }
+                });
+                req.on('end', () => {
+                    ended = true;
+                    if (settled) return;
+                    ws.end();
+                });
+                req.on('aborted', () => fail(Object.assign(new Error('Upload aborted'), { statusCode: 400 })));
+                req.on('error', (err) => fail(Object.assign(err, { statusCode: 400 })));
+            });
+
+            if (size === 0) {
+                const err = new Error('Empty file body');
+                err.statusCode = 400;
+                throw err;
+            }
+            await fsp.rename(tmpPath, savedPath);
+            sha256 = hasher.digest('hex');
+        } catch (err) {
+            await fsp.unlink(tmpPath).catch(() => {});
+            throw err;
+        }
+    }
+
+    const id = `inb_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
+    const item = {
+        id,
+        nodeId: safeNodeId,
+        filename: safeName,
+        savedPath,
+        size,
+        sha256,
+        createdAt: now.toISOString(),
+        downloadUrl: `/api/agent-hub/inbox/${id}/download`,
+    };
+    inboxItems.unshift(item);
+    if (inboxItems.length > MAX_INBOX_ITEMS) {
+        inboxItems.length = MAX_INBOX_ITEMS;
+    }
+    writeJsonAtomicSync(INBOX_INDEX_PATH, inboxItems);
+    return item;
+}
+
+function handleClipboardGet(res, sendJson) {
+    res.setHeader('Cache-Control', 'no-store');
+    sendJson(res, 200, { ok: true, clipboard: sharedClipboard });
+}
+
+async function handleClipboardPost(req, res, sendJson, readJsonBody, defaultSourceNode) {
+    const contentLengthHeader = Number(req.headers['content-length']);
+    const maxRawJsonBytes = MAX_CLIPBOARD_BYTES * 4;
+    if (Number.isFinite(contentLengthHeader) && contentLengthHeader > maxRawJsonBytes) {
+        res.setHeader('Connection', 'close');
+        sendJson(res, 413, { ok: false, error: 'Clipboard text exceeds 256KB limit' });
+        return;
+    }
+
+    let body;
+    try {
+        body = await readJsonBody(req, maxRawJsonBytes);
+    } catch (err) {
+        const msg = String((err && err.message) || 'Invalid JSON body');
+        if ((err && err.statusCode === 413) || /too large|exceed|limit/i.test(msg)) {
+            res.setHeader('Connection', 'close');
+            sendJson(res, 413, { ok: false, error: 'Clipboard text exceeds 256KB limit' });
+        } else {
+            sendJson(res, 400, { ok: false, error: msg });
+        }
+        return;
+    }
+
+    const text = body && body.text;
+    if (typeof text !== 'string') {
+        sendJson(res, 400, { ok: false, error: 'text must be a string' });
+        return;
+    }
+    const byteSize = Buffer.byteLength(text, 'utf8');
+    if (byteSize > MAX_CLIPBOARD_BYTES) {
+        sendJson(res, 413, { ok: false, error: 'Clipboard text exceeds 256KB limit' });
+        return;
+    }
+
+    const rawSource = (body && body.sourceNode) || req.headers['x-agent-node'] || defaultSourceNode;
+    const safeNode = sanitizeNodeId(rawSource, defaultSourceNode);
+    sharedClipboard = {
+        seq: (sharedClipboard && typeof sharedClipboard.seq === 'number' ? sharedClipboard.seq : 0) + 1,
+        text,
+        sourceNode: safeNode,
+        updatedAt: new Date().toISOString(),
+        size: byteSize,
+    };
+    writeJsonAtomicSync(CLIPBOARD_PATH, sharedClipboard);
+    res.setHeader('Cache-Control', 'no-store');
+    sendJson(res, 200, { ok: true, clipboard: sharedClipboard });
+}
+
 function buildPowerShellInstaller(originHint) {
     const urls = [...hubConfig.hubUrls];
     if (originHint && !urls.includes(originHint)) {
@@ -2833,6 +3174,165 @@ async function handleApi(req, res, url, { sendJson, readJsonBody, clientIp }) {
             }
             return true;
         }
+
+        if (req.method === 'POST' && p === '/api/agent-hub/agent/inbox') {
+            try {
+                const item = await handleInboxUpload(req, url);
+                sendJson(res, 200, { ok: true, item });
+            } catch (err) {
+                const status = (err && err.statusCode) || 400;
+                if (status === 413) {
+                    res.setHeader('Connection', 'close');
+                }
+                sendJson(res, status, { ok: false, error: (err && err.message) || 'Inbox upload failed' });
+            }
+            return true;
+        }
+
+        if (req.method === 'GET' && p === '/api/agent-hub/agent/clipboard') {
+            handleClipboardGet(res, sendJson);
+            return true;
+        }
+
+        if (req.method === 'POST' && p === '/api/agent-hub/agent/clipboard') {
+            await handleClipboardPost(req, res, sendJson, readJsonBody, 'unknown');
+            return true;
+        }
+
+        if (req.method === 'GET' && p === '/api/agent-hub/agent/notifications') {
+            const sinceRaw = Number(url.searchParams.get('since') || 0);
+            const since = Number.isFinite(sinceRaw) && sinceRaw > 0 ? sinceRaw : 0;
+            const limitRaw = parseInt(url.searchParams.get('limit') || '20', 10);
+            const limit = Number.isFinite(limitRaw) ? Math.min(50, Math.max(1, limitRaw)) : 20;
+            res.setHeader('Cache-Control', 'no-store');
+            sendJson(res, 200, pushManager.listNativeNotifications({ since, limit }));
+            return true;
+        }
+
+        if (req.method === 'GET' && p === '/api/agent-hub/agent/notifications/stream') {
+            const sinceRaw = Number(url.searchParams.get('since') || req.headers['last-event-id'] || 0);
+            const since = Number.isFinite(sinceRaw) && sinceRaw > 0 ? sinceRaw : 0;
+            const rawNodeId = url.searchParams.get('nodeId') || req.headers['x-agent-node'] || '';
+            const nodeId = rawNodeId ? sanitizeNodeId(rawNodeId, '') : '';
+            pushManager.handleNativeNotificationStream(req, res, { since, device: nodeId });
+            return true;
+        }
+    }
+
+    // 2b. Drop-Folder Inbox & Shared Clipboard (Dashboard / CLI / Agent-token / Localhost)
+    if (req.method === 'GET' && p === '/api/agent-hub/inbox') {
+        res.setHeader('Cache-Control', 'no-store');
+        sendJson(res, 200, { ok: true, total: inboxItems.length, items: inboxItems });
+        return true;
+    }
+
+    const inboxDownloadMatch = p.match(/^\/api\/agent-hub\/inbox\/([^/]+)\/download$/);
+    if (isGetOrHead && inboxDownloadMatch) {
+        let id = '';
+        try {
+            id = decodeURIComponent(inboxDownloadMatch[1]);
+        } catch (_) {
+            sendJson(res, 400, { ok: false, error: 'Invalid inbox id' });
+            return true;
+        }
+        if (!/^inb_[a-z0-9_]+$/.test(id)) {
+            sendJson(res, 400, { ok: false, error: 'Invalid inbox id' });
+            return true;
+        }
+        const item = inboxItems.find((x) => x && x.id === id);
+        if (!item || !item.savedPath) {
+            sendJson(res, 404, { ok: false, error: 'Inbox item not found' });
+            return true;
+        }
+        const inboxRootResolved = path.resolve(INBOX_DIR);
+        const resolvedPath = path.resolve(item.savedPath);
+        if (!resolvedPath.startsWith(inboxRootResolved + path.sep) || !fs.existsSync(resolvedPath)) {
+            sendJson(res, 404, { ok: false, error: 'Inbox file not found' });
+            return true;
+        }
+        let realRoot;
+        let realFile;
+        try {
+            realRoot = fs.realpathSync(inboxRootResolved);
+            realFile = fs.realpathSync(resolvedPath);
+        } catch (_) {
+            sendJson(res, 404, { ok: false, error: 'Inbox file not found' });
+            return true;
+        }
+        if (!realFile.startsWith(realRoot + path.sep)) {
+            sendJson(res, 403, { ok: false, error: 'Access denied' });
+            return true;
+        }
+        const st = await fsp.stat(realFile);
+        const dlName = sanitizeInboxFilename(item.filename);
+        res.writeHead(200, {
+            'Content-Type': 'application/octet-stream',
+            'Content-Length': String(st.size),
+            'Content-Disposition': buildAttachmentDisposition(dlName),
+            'Cache-Control': 'no-store',
+        });
+        if (req.method === 'HEAD') {
+            res.end();
+        } else {
+            fs.createReadStream(realFile).pipe(res);
+        }
+        return true;
+    }
+
+    const inboxDeleteMatch = p.match(/^\/api\/agent-hub\/inbox\/([^/]+)$/);
+    if (req.method === 'DELETE' && inboxDeleteMatch) {
+        let id = '';
+        try {
+            id = decodeURIComponent(inboxDeleteMatch[1]);
+        } catch (_) {
+            sendJson(res, 400, { ok: false, error: 'Invalid inbox id' });
+            return true;
+        }
+        if (!/^inb_[a-z0-9_]+$/.test(id)) {
+            sendJson(res, 400, { ok: false, error: 'Invalid inbox id' });
+            return true;
+        }
+        const idx = inboxItems.findIndex((x) => x && x.id === id);
+        if (idx === -1) {
+            sendJson(res, 404, { ok: false, error: 'Inbox item not found' });
+            return true;
+        }
+        const item = inboxItems[idx];
+        if (item && item.savedPath) {
+            const inboxRootResolved = path.resolve(INBOX_DIR);
+            const resolvedPath = path.resolve(item.savedPath);
+            if (resolvedPath.startsWith(inboxRootResolved + path.sep)) {
+                try {
+                    const realRoot = fs.realpathSync(inboxRootResolved);
+                    const lst = fs.lstatSync(resolvedPath);
+                    if (lst.isFile()) {
+                        const realDir = fs.realpathSync(path.dirname(resolvedPath));
+                        if (realDir.startsWith(realRoot + path.sep)) {
+                            fs.unlinkSync(resolvedPath);
+                        }
+                    }
+                } catch (err) {
+                    if (!err || err.code !== 'ENOENT') {
+                        sendJson(res, 500, { ok: false, error: 'Failed to delete inbox file' });
+                        return true;
+                    }
+                }
+            }
+        }
+        inboxItems.splice(idx, 1);
+        writeJsonAtomicSync(INBOX_INDEX_PATH, inboxItems);
+        sendJson(res, 200, { ok: true, deleted: true, id });
+        return true;
+    }
+
+    if (req.method === 'GET' && p === '/api/agent-hub/clipboard') {
+        handleClipboardGet(res, sendJson);
+        return true;
+    }
+
+    if (req.method === 'POST' && p === '/api/agent-hub/clipboard') {
+        await handleClipboardPost(req, res, sendJson, readJsonBody, 'dashboard');
+        return true;
     }
 
     // 3. Job Input / Output / Preview / Live file streaming, Bundle download & Live Monitor (accessible by Agent Token, Localhost, or Dashboard Session)

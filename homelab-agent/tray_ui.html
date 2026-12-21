@@ -573,6 +573,18 @@
     z-index: 99;
     max-width: 92vw;
   }
+  .app-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-bottom: 10px; }
+  .app-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 8px 6px; border-radius: 10px; border: 1px solid rgba(148,163,184,0.18); background: rgba(15,23,42,0.55); color: #e2e8f0; font-size: 0.72rem; font-weight: 600; cursor: pointer; transition: background 0.15s, border-color 0.15s, transform 0.1s; text-align: center; }
+  .app-btn:hover { background: rgba(56,189,248,0.14); border-color: rgba(56,189,248,0.45); transform: translateY(-1px); }
+  .app-btn__ico { font-size: 1.05rem; line-height: 1; }
+  .pc-tools-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .pc-tools-row .btn { flex: 1 1 110px; }
+  .pref-list { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid rgba(148,163,184,0.12); }
+  .pref-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 0.76rem; color: #cbd5e1; }
+  .pref-row input[type="checkbox"] { width: 15px; height: 15px; accent-color: #38bdf8; cursor: pointer; }
+  .drop-meta { font-size: 0.7rem; color: #94a3b8; font-family: var(--mono); word-break: break-all; margin-bottom: 6px; }
+  .drop-list { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; max-height: 110px; overflow-y: auto; }
+  .drop-item { display: flex; justify-content: space-between; gap: 8px; font-size: 0.72rem; background: rgba(15,23,42,0.45); border: 1px solid rgba(148,163,184,0.12); border-radius: 7px; padding: 5px 8px; }
 </style>
 </head>
 <body>
@@ -586,7 +598,7 @@
         <div class="title-sub" id="node-sub">กำลังโหลดสถานะ...</div>
       </div>
     </div>
-    <span class="ver-badge" id="ver-badge">v1.3.0</span>
+    <span class="ver-badge" id="ver-badge">v1.4.0</span>
   </header>
 
   <!-- Hero Worker Status -->
@@ -602,6 +614,36 @@
     <div class="actions-row">
       <button type="button" class="btn btn--primary" id="btn-check-hub">📡 เช็กสถานะเครื่องแม่</button>
       <button type="button" class="btn btn--amber" id="btn-toggle-pause">⏸️ พักรับงาน</button>
+    </div>
+  </section>
+
+  <!-- Homelab Apps & PC Tools -->
+  <section class="card" id="desktop-apps-card">
+    <div class="card__head">
+      <div class="card__title">🖥️ แอป Homelab &amp; เครื่องมือ PC</div>
+      <div class="card__sub" id="clip-sync-sub">พร้อมใช้งาน</div>
+    </div>
+    <div class="app-grid" id="app-shortcut-grid">
+      <button type="button" class="app-btn" data-app-path="/"><span class="app-btn__ico">🏠</span><span>Dashboard</span></button>
+      <button type="button" class="app-btn" data-app-path="/gemini"><span class="app-btn__ico">💬</span><span>AI Chat</span></button>
+      <button type="button" class="app-btn" data-app-path="/call"><span class="app-btn__ico">📞</span><span>โทรหาวาฮิด</span></button>
+      <button type="button" class="app-btn" data-app-path="/health"><span class="app-btn__ico">❤️</span><span>สุขภาพ</span></button>
+      <button type="button" class="app-btn" data-app-path="/map"><span class="app-btn__ico">🗺️</span><span>แผนที่</span></button>
+      <button type="button" class="app-btn" data-app-path="/pdf"><span class="app-btn__ico">📄</span><span>PDF Studio</span></button>
+      <button type="button" class="app-btn" data-app-path="/keep"><span class="app-btn__ico">📝</span><span>Keep</span></button>
+      <button type="button" class="app-btn" data-app-path="/lab-browser"><span class="app-btn__ico">🌐</span><span>Browser</span></button>
+    </div>
+    <div class="drop-meta" id="drop-folder-path">📥 Drop Folder: Desktop\Homelab Drop</div>
+    <div class="pc-tools-row">
+      <button type="button" class="btn btn--sm btn--primary" id="btn-open-drop">📥 เปิด Homelab Drop</button>
+      <button type="button" class="btn btn--sm" id="btn-clip-push">📋 ส่ง Clipboard</button>
+      <button type="button" class="btn btn--sm" id="btn-clip-pull">📲 ดึง Clipboard</button>
+    </div>
+    <div class="drop-list" id="dropped-files-list" style="display:none;"></div>
+    <div class="pref-list">
+      <label class="pref-row"><span>🔔 รับการแจ้งเตือนจาก Homelab บน Windows</span><input type="checkbox" id="pref-notif" checked></label>
+      <label class="pref-row"><span>📥 ส่งไฟล์อัตโนมัติเมื่อวางใน Homelab Drop</span><input type="checkbox" id="pref-drop" checked></label>
+      <label class="pref-row"><span>🚀 เปิด Dashboard อัตโนมัติเมื่อเปิดเครื่อง</span><input type="checkbox" id="pref-startup"></label>
     </div>
   </section>
 
@@ -825,6 +867,7 @@ function renderStatus(snap) {
 
   // Render Master Hub Self-Check
   renderVerify(snap.lastSelfCheck);
+  renderDesktopPanel(snap.desktop);
 
   // Active Jobs
   const active = Array.isArray(snap.activeJobs) ? snap.activeJobs : [];
@@ -878,6 +921,44 @@ function renderStatus(snap) {
   }
 
   renderTabContent(snap);
+}
+
+function renderDesktopPanel(desk) {
+  if (!desk) return;
+  const prefs = desk.prefs || {};
+  const pathEl = $('#drop-folder-path');
+  if (pathEl && desk.dropFolderPath) {
+    pathEl.textContent = `📥 Drop Folder: ${desk.dropFolderPath}`;
+  }
+  const nEl = $('#pref-notif');
+  if (nEl && document.activeElement !== nEl) nEl.checked = prefs.notificationsEnabled !== false;
+  const dEl = $('#pref-drop');
+  if (dEl && document.activeElement !== dEl) dEl.checked = prefs.dropFolderEnabled !== false;
+  const sEl = $('#pref-startup');
+  if (sEl && document.activeElement !== sEl) sEl.checked = !!prefs.openDashboardOnStartup;
+
+  const clipSub = $('#clip-sync-sub');
+  if (clipSub && desk.lastClipboard) {
+    const dirTxt = desk.lastClipboard.direction === 'push' ? 'ส่งล่าสุด' : 'ดึงล่าสุด';
+    clipSub.textContent = `📋 ${dirTxt} ${fmtTimeShort(desk.lastClipboard.updatedAt)}`;
+  }
+
+  const dropList = $('#dropped-files-list');
+  const files = Array.isArray(desk.droppedFiles) ? desk.droppedFiles : [];
+  if (dropList) {
+    if (files.length === 0) {
+      dropList.style.display = 'none';
+      dropList.innerHTML = '';
+    } else {
+      dropList.style.display = 'flex';
+      dropList.innerHTML = files.slice(0, 6).map((f) => `
+        <div class="drop-item">
+          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">📤 ${esc(f.filename)}</span>
+          <span style="color:#34d399;flex-shrink:0;">${esc(fmtBytes(f.size))} · ${esc(fmtTimeShort(f.uploadedAt))}</span>
+        </div>
+      `).join('');
+    }
+  }
 }
 
 function renderVerify(sc) {
@@ -1190,6 +1271,75 @@ if (window.location.hash === '#history') {
     if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }, 150);
 }
+
+$('#app-shortcut-grid').addEventListener('click', async (e) => {
+  const btn = e.target.closest('[data-app-path]');
+  if (!btn) return;
+  const path = btn.dataset.appPath || '/';
+  try {
+    await apiPost('/api/open-app', { path });
+    showToast(`🚀 กำลังเปิด ${btn.textContent.trim()}`);
+  } catch (err) {
+    showToast('❌ เปิดแอปไม่สำเร็จ: ' + err.message);
+  }
+});
+
+$('#btn-open-drop').addEventListener('click', async () => {
+  try {
+    const data = await apiPost('/api/open-drop-folder');
+    showToast(`📥 เปิดโฟลเดอร์ ${data.dir || 'Homelab Drop'}`);
+  } catch (err) {
+    showToast('❌ เปิดโฟลเดอร์ไม่สำเร็จ: ' + err.message);
+  }
+});
+
+$('#btn-clip-push').addEventListener('click', async () => {
+  const btn = $('#btn-clip-push');
+  btn.disabled = true;
+  try {
+    const data = await apiPost('/api/clipboard/push');
+    if (data.status) renderStatus(data.status);
+    showToast('📋 ส่ง Clipboard ไปยัง Homelab แล้ว');
+  } catch (err) {
+    showToast('❌ ส่ง Clipboard ไม่สำเร็จ: ' + err.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$('#btn-clip-pull').addEventListener('click', async () => {
+  const btn = $('#btn-clip-pull');
+  btn.disabled = true;
+  try {
+    const data = await apiPost('/api/clipboard/pull');
+    if (data.status) renderStatus(data.status);
+    showToast('📲 ดึง Clipboard จาก Homelab ลงเครื่องแล้ว');
+  } catch (err) {
+    showToast('❌ ดึง Clipboard ไม่สำเร็จ: ' + err.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+async function updateDesktopPref(patch, okMsg) {
+  try {
+    const data = await apiPost('/api/desktop-prefs', patch);
+    if (data.status) renderStatus(data.status);
+    showToast(okMsg);
+  } catch (err) {
+    showToast('❌ บันทึกการตั้งค่าไม่สำเร็จ: ' + err.message);
+  }
+}
+
+$('#pref-notif').addEventListener('change', (e) => {
+  updateDesktopPref({ notificationsEnabled: e.target.checked }, e.target.checked ? '🔔 เปิดแจ้งเตือนจาก Homelab แล้ว' : '🔕 ปิดแจ้งเตือนชั่วคราวแล้ว');
+});
+$('#pref-drop').addEventListener('change', (e) => {
+  updateDesktopPref({ dropFolderEnabled: e.target.checked }, e.target.checked ? '📥 เปิดเฝ้าดู Homelab Drop แล้ว' : '⏸️ พักการเฝ้าดู Homelab Drop แล้ว');
+});
+$('#pref-startup').addEventListener('change', (e) => {
+  updateDesktopPref({ openDashboardOnStartup: e.target.checked }, e.target.checked ? '🚀 จะเปิด Dashboard อัตโนมัติตอนเปิดเครื่อง' : '📌 ตอนเปิดเครื่องจะแสดงเฉพาะไอคอนมุมจอ');
+});
 
 $('#btn-open-hub').addEventListener('click', async () => {
   try { await apiPost('/api/open-hub'); } catch (_) {}

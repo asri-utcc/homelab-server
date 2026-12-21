@@ -14,6 +14,13 @@ func startSystemTray(stopCh <-chan struct{}, onQuit func()) {
 func stopSystemTray() {
 }
 
+func notifyDesktopBalloon(title, body, level string) {
+}
+
+func openWebApp(url string) {
+	openURLInBrowser(url)
+}
+
 func openLocalStatusApp(uiURL string) {
 	openURLInBrowser(uiURL)
 }

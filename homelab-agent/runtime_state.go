@@ -90,8 +90,17 @@ type HubSelfStatusResult struct {
 }
 
 type persistedAgentState struct {
-	Paused    bool   `json:"paused"`
-	UpdatedAt string `json:"updatedAt"`
+	Paused       bool          `json:"paused"`
+	DesktopPrefs *DesktopPrefs `json:"desktopPrefs,omitempty"`
+	UpdatedAt    string        `json:"updatedAt"`
+}
+
+type clipboardSyncStatus struct {
+	Direction  string `json:"direction"`
+	SourceNode string `json:"sourceNode"`
+	Preview    string `json:"preview"`
+	UpdatedAt  string `json:"updatedAt"`
+	Seq        int64  `json:"seq"`
 }
 
 type agentRuntimeState struct {
@@ -101,6 +110,9 @@ type agentRuntimeState struct {
 	installDir        string
 	localUIURL        string
 	paused            bool
+	desktopPrefs      DesktopPrefs
+	droppedFiles      []DroppedFileRecord
+	lastClipboard     *clipboardSyncStatus
 	lastHeartbeatOK   bool
 	lastHeartbeatAt   time.Time
 	lastHeartbeatRTT  int64
@@ -124,10 +136,12 @@ var runtimeState = newAgentRuntimeState()
 
 func newAgentRuntimeState() *agentRuntimeState {
 	return &agentRuntimeState{
-		startedAt:  time.Now(),
-		activeJobs: make(map[string]*TrackedJob),
-		recentJobs: make([]TrackedJob, 0, maxRecentJobs),
-		events:     make([]AgentLogEntry, 0, 80),
+		startedAt:    time.Now(),
+		desktopPrefs: defaultDesktopPrefs(),
+		droppedFiles: make([]DroppedFileRecord, 0, maxDroppedHistory),
+		activeJobs:   make(map[string]*TrackedJob),
+		recentJobs:   make([]TrackedJob, 0, maxRecentJobs),
+		events:       make([]AgentLogEntry, 0, 80),
 	}
 }
 
@@ -159,6 +173,13 @@ func (s *agentRuntimeState) SetInstallDir(dir string) {
 			if json.Unmarshal(raw, &st) == nil {
 				s.mu.Lock()
 				s.paused = st.Paused
+				if st.DesktopPrefs != nil {
+					p := *st.DesktopPrefs
+					if strings.TrimSpace(p.DropFolderPath) == "" {
+						p.DropFolderPath = getDefaultDropFolderPath()
+					}
+					s.desktopPrefs = p
+				}
 				s.mu.Unlock()
 			}
 		}
@@ -293,22 +314,34 @@ func (s *agentRuntimeState) SetLongPollConnected(v bool) {
 	}
 }
 
+func (s *agentRuntimeState) persistAgentStateFileLocked(installDir string, paused bool, prefs DesktopPrefs) {
+	if installDir == "" {
+		return
+	}
+	s.persistMu.Lock()
+	defer s.persistMu.Unlock()
+	_ = os.MkdirAll(installDir, 0755)
+	prefsCopy := prefs
+	st := persistedAgentState{
+		Paused:       paused,
+		DesktopPrefs: &prefsCopy,
+		UpdatedAt:    time.Now().UTC().Format(time.RFC3339),
+	}
+	if raw, err := json.MarshalIndent(st, "", "  "); err == nil {
+		_ = os.WriteFile(filepath.Join(installDir, "agent-state.json"), raw, 0600)
+	}
+}
+
 func (s *agentRuntimeState) SetPaused(paused bool, persist bool) {
 	s.mu.Lock()
 	changed := s.paused != paused
 	s.paused = paused
 	installDir := s.installDir
+	prefs := s.desktopPrefs
 	s.mu.Unlock()
 
 	if persist && installDir != "" {
-		_ = os.MkdirAll(installDir, 0755)
-		st := persistedAgentState{
-			Paused:    paused,
-			UpdatedAt: time.Now().UTC().Format(time.RFC3339),
-		}
-		if raw, err := json.MarshalIndent(st, "", "  "); err == nil {
-			_ = os.WriteFile(filepath.Join(installDir, "agent-state.json"), raw, 0600)
-		}
+		s.persistAgentStateFileLocked(installDir, paused, prefs)
 	}
 
 	if changed {
@@ -319,6 +352,82 @@ func (s *agentRuntimeState) SetPaused(paused bool, persist bool) {
 		}
 		s.notifyChange()
 	}
+}
+
+func (s *agentRuntimeState) DesktopPrefs() DesktopPrefs {
+	s.mu.RLock()
+	p := s.desktopPrefs
+	s.mu.RUnlock()
+	if strings.TrimSpace(p.DropFolderPath) == "" {
+		p.DropFolderPath = getDefaultDropFolderPath()
+	}
+	return p
+}
+
+func (s *agentRuntimeState) UpdateDesktopPrefs(mutator func(*DesktopPrefs)) DesktopPrefs {
+	s.mu.Lock()
+	p := s.desktopPrefs
+	if strings.TrimSpace(p.DropFolderPath) == "" {
+		p.DropFolderPath = getDefaultDropFolderPath()
+	}
+	if mutator != nil {
+		mutator(&p)
+	}
+	if strings.TrimSpace(p.DropFolderPath) == "" {
+		p.DropFolderPath = getDefaultDropFolderPath()
+	}
+	s.desktopPrefs = p
+	paused := s.paused
+	installDir := s.installDir
+	s.mu.Unlock()
+
+	if installDir != "" {
+		s.persistAgentStateFileLocked(installDir, paused, p)
+	}
+	s.notifyChange()
+	return p
+}
+
+func (s *agentRuntimeState) RecordDroppedFile(rec DroppedFileRecord) {
+	s.mu.Lock()
+	next := make([]DroppedFileRecord, 0, maxDroppedHistory)
+	next = append(next, rec)
+	for _, old := range s.droppedFiles {
+		if len(next) >= maxDroppedHistory {
+			break
+		}
+		next = append(next, old)
+	}
+	s.droppedFiles = next
+	s.mu.Unlock()
+	s.notifyChange()
+}
+
+func (s *agentRuntimeState) DroppedFiles() []DroppedFileRecord {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]DroppedFileRecord, len(s.droppedFiles))
+	copy(out, s.droppedFiles)
+	return out
+}
+
+func (s *agentRuntimeState) RecordClipboardSync(direction string, payload *SharedClipboardPayload) {
+	if payload == nil {
+		return
+	}
+	preview := strings.ReplaceAll(strings.TrimSpace(payload.Text), "\r\n", " ")
+	preview = strings.ReplaceAll(preview, "\n", " ")
+	preview = truncateRunes(preview, 80)
+	s.mu.Lock()
+	s.lastClipboard = &clipboardSyncStatus{
+		Direction:  direction,
+		SourceNode: payload.SourceNode,
+		Preview:    preview,
+		UpdatedAt:  payload.UpdatedAt,
+		Seq:        payload.Seq,
+	}
+	s.mu.Unlock()
+	s.notifyChange()
 }
 
 func (s *agentRuntimeState) IsPaused() bool {
@@ -1284,6 +1393,16 @@ func (s *agentRuntimeState) BuildLocalStatusSnapshot() map[string]interface{} {
 	ep := currentEndpoint
 	endpointMutex.RUnlock()
 
+	prefs := s.DesktopPrefs()
+	dropped := s.DroppedFiles()
+	s.mu.RLock()
+	var lastClipCopy *clipboardSyncStatus
+	if s.lastClipboard != nil {
+		cp := *s.lastClipboard
+		lastClipCopy = &cp
+	}
+	s.mu.RUnlock()
+
 	recent := s.RecentJobs()
 	return map[string]interface{}{
 		"ok":                true,
@@ -1312,5 +1431,12 @@ func (s *agentRuntimeState) BuildLocalStatusSnapshot() map[string]interface{} {
 		"historyStats":      computeHistoryStats(recent),
 		"lastSelfCheck":     s.LastSelfCheck(),
 		"events":            s.Events(),
+		"desktop": map[string]interface{}{
+			"prefs":          prefs,
+			"dropFolderPath": resolveDropFolderPath(prefs),
+			"droppedFiles":   dropped,
+			"lastClipboard":  lastClipCopy,
+			"shortcuts":      desktopAppShortcuts,
+		},
 	}
 }

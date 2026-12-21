@@ -36,3 +36,6 @@ motion-studio/public/news-media/
 
 # BrightSpeak runtime SQLite DB, TTS cache & moments
 brightspeak-academy/data/
+
+# Negotiation Studio pre-generated TTS audio cache (55 MB, served locally)
+lab-dashboard/public/games/negotiation/audio/*.mp3

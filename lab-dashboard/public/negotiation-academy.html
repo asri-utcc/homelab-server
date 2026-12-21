@@ -3,35 +3,30 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>The Black Swan Room — เกมฝึกจิตวิทยาการต่อรอง</title>
+  <title>Negotiation Studio — Never Split the Difference</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Noto+Sans+Thai:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/games/negotiation/negotiation.css?v=20261221-2">
+  <link rel="stylesheet" href="/games/negotiation/negotiation.css?v=20261221-3">
   <script src="/lab-ux.js?v=20261216-1" defer></script>
 </head>
 <body>
   <div class="na-shell">
     <header class="na-topbar">
       <div class="na-brand">
-        <div class="na-seal" aria-hidden="true">🦢</div>
+        <div class="na-seal" aria-hidden="true">🎬</div>
         <div>
-          <h1 class="na-brand-title">The Black Swan Room</h1>
-          <div class="na-brand-sub">เกมฝึกจิตวิทยาการต่อรอง · Never Split the Difference</div>
+          <h1 class="na-brand-title">Negotiation Studio</h1>
+          <div class="na-brand-sub">คอร์สวิดีโอโต้ตอบ · Never Split the Difference</div>
         </div>
       </div>
 
       <div class="na-top-controls">
-        <span id="na-rank-pill" class="na-rank-pill">Field Recruit · 0/12 บท · 0 XP</span>
-        <button type="button" id="btn-mission-map" class="na-btn">🗺️ บทเรียน</button>
+        <span id="na-rank-pill" class="na-rank-pill">Course Learner · 0/12 บท · 0 XP</span>
+        <button type="button" id="btn-mission-map" class="na-btn">🗺️ สารบัญ 12 บท</button>
         <button type="button" id="btn-phrasebook" class="na-btn">💬 คลังประโยค</button>
         <button type="button" id="btn-7day" class="na-btn">📅 แผน 7 วัน</button>
-        <select id="sel-voice" class="na-select" aria-label="เลือกเสียงพากย์">
-          <option value="vachana:th_m_1">🎙️ เสียงวาฮิด (Local ไว)</option>
-          <option value="th-TH-NiwatNeural">🎙️ เสียงนิวัฒน์ (Edge)</option>
-          <option value="off">🔇 ปิดเสียงพากย์</option>
-        </select>
-        <button type="button" id="btn-sfx-toggle" class="na-btn" aria-pressed="true">🔔 ซาวด์: เปิด</button>
+        <button type="button" id="btn-onesheet-top" class="na-btn">📋 One-Sheet</button>
         <button type="button" id="btn-reset-progress" class="na-btn na-btn--ghost" title="รีเซ็ตความคืบหน้า">↺</button>
         <a href="/" class="na-btn na-btn--ghost">แดชบอร์ด</a>
       </div>
@@ -50,10 +45,8 @@
     </div>
   </div>
 
-  <script src="/games/negotiation/chapters-part1.js?v=20261221-2"></script>
-  <script src="/games/negotiation/chapters-part2.js?v=20261221-2"></script>
-  <script src="/games/negotiation/audio-engine.js?v=20261221-2"></script>
-  <script src="/games/negotiation/scene-theater.js?v=20261221-2"></script>
-  <script src="/games/negotiation/game-app.js?v=20261221-2"></script>
+  <script src="/games/negotiation/course-part1.js?v=20261221-3"></script>
+  <script src="/games/negotiation/course-part2.js?v=20261221-3"></script>
+  <script src="/games/negotiation/player-engine.js?v=20261221-3"></script>
 </body>
 </html>

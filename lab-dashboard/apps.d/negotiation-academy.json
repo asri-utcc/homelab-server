@@ -1,20 +1,20 @@
 {
   "id": "negotiation-academy",
-  "label": "The Black Swan Room (เกมต่อรอง Never Split the Difference)",
-  "emoji": "🦢",
+  "label": "Negotiation Studio (คอร์สวิดีโอโต้ตอบ Never Split the Difference)",
+  "emoji": "🎬",
   "icon": "auto",
   "group": "Education & Family",
   "url": "/negotiation-academy.html",
-  "description": "เกมเรียนรู้จิตวิทยาการต่อรอง 12 บทเรียน (บทนำ + 10 บท + ข้อวิจารณ์) พร้อมฉากวิดีโอกราฟิก เสียงพากย์วาฮิด แบบทดสอบสุ่มสถานการณ์ไม่ซ้ำ วิเคราะห์เหตุผลและปรับกรอบความคิดทุกข้อ",
-  "version": "1.0.0",
+  "description": "คอร์สวิดีโอสอนจิตวิทยาการต่อรอง 12 บทเรียนพร้อมภาพประกอบเฉพาะบท เสียงพากย์ไทยสไตล์โค้ชเต็มทุกเนื้อหา และจุดทดสอบ Interactive ที่สุ่มสถานการณ์ไม่ซ้ำแล้วเล่นต่อเนื่องอัตโนมัติ",
+  "version": "2.0.0",
   "embed": true,
   "family": true,
   "entryPoints": [
-    { "label": "เข้าเล่น The Black Swan Room", "url": "/negotiation-academy.html", "type": "ui" }
+    { "label": "เปิด Negotiation Studio", "url": "/negotiation-academy.html", "type": "ui" }
   ],
   "functions": [
-    { "name": "Interactive Motion Briefing", "description": "ฉากแอนิเมชันเกริ่นนำแต่ละบทพร้อมเสียงพากย์ชาย", "endpoint": "/negotiation-academy.html", "method": "GET" },
-    { "name": "Randomized Pre-Test & Mindset Shift", "description": "สุ่มสถานการณ์จำลอง 36 กรณีศึกษา วิเคราะห์เหตุผลทั้งข้อถูกและข้อผิด", "endpoint": "/negotiation-academy.html", "method": "GET" },
+    { "name": "Continuous Interactive Video Player", "description": "เล่นวิดีโอสอนต่อเนื่องพร้อมภาพประกอบ ซับไตเติล ปรับความเร็ว และสครับข้ามช่วงเวลา", "endpoint": "/negotiation-academy.html", "method": "GET" },
+    { "name": "Embedded Scenario Checkpoints", "description": "หยุดถามสถานการณ์จำลองสุ่ม 36 ข้อ อธิบายเหตุผลทั้งถูก/ผิดด้วยเสียงแล้วเล่นบทเรียนต่อทันที", "endpoint": "/negotiation-academy.html", "method": "GET" },
     { "name": "Ackerman Calculator & One-Sheet", "description": "เครื่องคำนวณแผนต่อรอง 65-85-95-100% และแผ่นเตรียมตัวก่อนเจรจา", "endpoint": "/negotiation-academy.html", "method": "GET" }
   ]
 }

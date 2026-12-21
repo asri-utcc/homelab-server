@@ -1041,6 +1041,19 @@
     }
   }
 
+  // สมอง agy (helium/hydrogen) — เปิดโปรเซสล่วงหน้าตอนรับสายให้เทิร์นแรกเร็วขึ้น
+  function isAgyBrain() { return String(prefs.liteModel || '').startsWith('agy:'); }
+  function warmAgyBrain() {
+    if (!isAgyBrain() || !st.callSessionId) return;
+    api('/api/voice/brain/warm', { model: prefs.liteModel, callSessionId: st.callSessionId }).catch(() => {});
+  }
+  function brainLabel(j) {
+    const b = j.brain;
+    if (!b) return '';
+    if (b.engine === 'agy') return ` · ${b.model.replace(/^gemini-(4-)?/, '')}${b.cold ? ' (เปิดใหม่)' : ''}`;
+    return ` · flash${b.reason === 'tool' ? ' (เครื่องมือ)' : b.reason === 'image' ? ' (ภาพ)' : b.reason && b.reason.startsWith('agy-error') ? ' (agy ล้ม)' : ''}`;
+  }
+
   async function liteTurn(text, { system = false } = {}) {
     const gen = st.liteGen;
     stopListening(); stopVad();
@@ -1056,7 +1069,7 @@
       const j = await api('/api/voice/brain', body, { signal: ac.signal });
       if (gen !== st.liteGen) return;
       st.thinking = false;
-      $('latency').textContent = `⚡ ${((performance.now() - t0) / 1000).toFixed(1)}s`;
+      $('latency').textContent = `⚡ ${((performance.now() - t0) / 1000).toFixed(1)}s${brainLabel(j)}`;
       for (const t of j.tools || []) {
         addCap('sys', `🛠️ ${toolLabel(t.name)}${t.name === 'run_lab_task' && t.result && t.result.ok ? ': ' + t.result.title : ''}`);
         if (t.name === 'schedule_call' && t.result && t.result.duplicate) {
@@ -1285,6 +1298,7 @@
     if (!navigator.mediaDevices || !window.isSecureContext) return toast('ต้องเปิดผ่าน https เพื่อใช้ไมค์');
     st.inCall = true; st.startedAt = Date.now(); st.liveSegmentStartedAt = st.mode === 'live' ? st.startedAt : 0;
     st.callSessionId = `call_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    warmAgyBrain();
     st.costThb = 0; st.announced = new Set(); st.liteGen++; st.switchingMode = false; clearPendingHangup();
     st.liveUserTurnText = ''; st.liveAiTurnText = ''; st.history = [];
     st.usage = { textIn: 0, audioIn: 0, videoIn: 0, textOut: 0, audioOut: 0 };
@@ -1335,6 +1349,7 @@
 
   async function hangup() {
     if (!st.inCall) return;
+    if (isAgyBrain()) api('/api/voice/brain/end', { callSessionId: st.callSessionId }).catch(() => {});
     const seconds = (Date.now() - st.startedAt) / 1000;
     const mode = st.mode;
     st.inCall = false;
@@ -1440,7 +1455,10 @@
       cfg = await api('/api/voice/config');
       fillSelect($('optLiveModel'), cfg.live.models, prefs.liveModel, 'liveModel');
       fillSelect($('optLiveVoice'), cfg.live.voices, prefs.liveVoice, 'liveVoice');
-      fillSelect($('optLiteModel'), cfg.lite.models, prefs.liteModel, 'liteModel');
+      fillSelect($('optLiteModel'), cfg.lite.models, prefs.liteModel, 'liteModel', (x) => (x.startsWith('agy:')
+        ? `AGY ${x.includes('helium') ? 'Helium' : 'Hydrogen'} (Low) — โควตา AGY`
+        : x));
+      $('optLiteModel').addEventListener('change', () => { if (st.inCall) warmAgyBrain(); });
       fillSelect($('optLiteVoice'), cfg.lite.ttsVoices, prefs.liteVoice, 'liteVoice', (x) => (x === 'device' ? 'เสียงมือถือ (ทันที)' : x.replace('vachana:', 'Vachana ')));
       const u = cfg.usage, r = cfg.usdThb;
       $('costInfo').innerHTML = `

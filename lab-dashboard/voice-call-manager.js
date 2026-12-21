@@ -12,7 +12,7 @@ const fsp = fs.promises;
 const os = require('os');
 const path = require('path');
 const http = require('http');
-const { execFile } = require('child_process');
+const { execFile, spawn } = require('child_process');
 const { createVoiceCallLog } = require('./voice-call-log');
 
 const DATA_DIR = path.join(os.homedir(), '.gemini', 'voice-call');
@@ -77,6 +77,8 @@ const LIVE_WS = 'wss://generativelanguage.googleapis.com/ws/google.ai.generative
 
 const LIVE_MODELS = ['gemini-4-live', 'gemini-3.8-live', 'gemini-2.5-flash-native-audio-latest'];
 const LITE_MODELS = ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-2.5-flash-lite'];
+// สมองทางเลือกจาก agy (โควตา subscription) — คิด/คุยเอง ถ้าต้องใช้เครื่องมือจะส่งต่อให้ flash-lite
+const AGY_BRAIN_MODELS = ['agy:gemini-helium-low', 'agy:gemini-4-hydrogen-low'];
 const LIVE_VOICES = ['Charon', 'Orus', 'Puck', 'Fenrir', 'Aoede', 'Kore', 'Leda', 'Zephyr', 'Sulafat'];
 const LITE_TTS_VOICES = ['vachana:th_m_1', 'vachana:th_m_2', 'vachana:th_f_1', 'vachana:th_f_2', 'device'];
 
@@ -88,6 +90,91 @@ const PRICES = {
     'gemini-3.5-flash-lite': { textIn: 0.3, audioIn: 0.3, videoIn: 0.3, textOut: 2.5, audioOut: 0 },
     'gemini-2.5-flash-lite': { textIn: 0.1, audioIn: 0.3, videoIn: 0.1, textOut: 0.4, audioOut: 0 },
 };
+
+// ── agy brain: โปรเซส stream-json ค้างไว้ต่อสาย (เทิร์นแรก ~5s, ถัดไป ~2–4s) ──
+// ~350 MB RAM ต่อโปรเซส → เปิดได้ทีละสาย, ปิดเองเมื่อว่าง; ห้ามใช้เครื่องมือ agy ทุกตัว
+const AGY_BIN = process.env.AGY_BIN || path.join(os.homedir(), '.local/bin/agy');
+const AGY_WS_DIR = path.join(os.homedir(), '.gemini', 'voice-call', 'agy-ws');
+const AGY_IDLE_MS = 3 * 60 * 1000;
+const AGY_TURN_TIMEOUT_MS = 25000;
+const AGY_DENY = ['ask_custom_permission', 'ask_permission', 'ask_question', 'browser_click_element', 'browser_drag_pixel_to_pixel', 'browser_get_dom',
+    'browser_get_network_request', 'browser_input', 'browser_list_network_requests', 'browser_mouse_down', 'browser_mouse_up', 'browser_move_mouse',
+    'browser_press_key', 'browser_refresh_page', 'browser_resize_window', 'browser_scroll', 'browser_scroll_dom', 'browser_select_option',
+    'browser_subagent', 'call_mcp_tool', 'capture_browser_console_logs', 'capture_browser_screenshot', 'click_browser_pixel', 'command_status',
+    'define_subagent', 'delete_knowledge', 'execute_browser_javascript', 'find_by_name', 'generate_image', 'grep_search', 'invoke_subagent',
+    'list_browser_pages', 'list_dir', 'list_permissions', 'list_plugin_accounts', 'list_resources', 'manage_inbox', 'manage_subagents',
+    'manage_task', 'multi_replace_file_content', 'notebook_edit', 'notebook_execution', 'open_browser_url', 'read_browser_page', 'read_resource',
+    'read_url_content', 'replace_file_content', 'run_command', 'run_workflow', 'schedule', 'search_marketplace', 'search_web', 'sed_file',
+    'send_command_input', 'send_message', 'view_file', 'read_file', 'write_to_file', 'edit_file', 'create_file', 'delete_file']
+    .map((t) => `${t}(*)`).concat(['command(*)', 'read(*)', 'write(*)', 'edit(*)', 'url(*)', 'browser(*)', 'mcp(*)']);
+const agySessions = new Map(); // callSessionId -> { proc, model, buf, waiter, lastUsed, primed, missed: [] }
+
+function killAgySession(id) {
+    const s = agySessions.get(id);
+    if (!s) return;
+    agySessions.delete(id);
+    if (s.waiter) s.waiter.reject(new Error('agy session closed'));
+    try { s.proc.kill('SIGTERM'); } catch (_) {}
+}
+
+setInterval(() => {
+    for (const [id, s] of agySessions) if (Date.now() - s.lastUsed > AGY_IDLE_MS) killAgySession(id);
+}, 30000).unref();
+process.on('exit', () => { for (const id of [...agySessions.keys()]) killAgySession(id); });
+
+function getAgySession(id, model) {
+    const cur = agySessions.get(id);
+    if (cur && cur.model === model && cur.proc.exitCode == null) return cur;
+    if (cur) killAgySession(id);
+    for (const other of [...agySessions.keys()]) killAgySession(other); // ทีละสาย กัน RAM homelab
+    fs.mkdirSync(AGY_WS_DIR, { recursive: true });
+    const proc = spawn(AGY_BIN, ['--input-format', 'stream-json', '--output-format', 'stream-json', '--print=',
+        '--model', model, '--disable-slash-commands', '--settings', JSON.stringify({ permissions: { deny: AGY_DENY } })],
+    { cwd: AGY_WS_DIR, env: { ...process.env, FORCE_COLOR: '0' }, stdio: ['pipe', 'pipe', 'pipe'] });
+    const s = { proc, model, buf: '', waiter: null, lastUsed: Date.now(), primed: false, missed: [], stderr: '' };
+    proc.stdout.on('data', (d) => {
+        s.buf += d;
+        let i;
+        while ((i = s.buf.indexOf('\n')) >= 0) {
+            const line = s.buf.slice(0, i);
+            s.buf = s.buf.slice(i + 1);
+            let j;
+            try { j = JSON.parse(line); } catch (_) { continue; }
+            const w = s.waiter;
+            if (!w) continue;
+            const su = j.step_update;
+            if (su && su.step_type === 'agent_response' && su.text_delta && !w.firstMs) w.firstMs = Date.now() - w.t0;
+            if (j.event === 'result') {
+                s.waiter = null;
+                const r = j.result || {};
+                if (r.status === 'SUCCESS') w.resolve({ text: String(r.response || '').trim(), firstMs: w.firstMs, ms: Date.now() - w.t0, usage: r.usage || {} });
+                else w.reject(new Error(`agy ${r.status || 'error'}: ${r.error || ''}`.slice(0, 300)));
+            }
+        }
+    });
+    proc.stderr.on('data', (d) => { s.stderr = (s.stderr + d).slice(-2000); });
+    proc.on('exit', (code) => {
+        if (agySessions.get(id) === s) agySessions.delete(id);
+        if (s.waiter) { s.waiter.reject(new Error(`agy exited ${code}: ${s.stderr.trim().slice(-200)}`)); s.waiter = null; }
+    });
+    proc.on('error', (err) => { if (s.waiter) { s.waiter.reject(err); s.waiter = null; } });
+    agySessions.set(id, s);
+    return s;
+}
+
+function agyTurn(s, text, timeoutMs = AGY_TURN_TIMEOUT_MS) {
+    if (s.waiter) return Promise.reject(new Error('agy busy'));
+    s.lastUsed = Date.now();
+    return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => { if (s.waiter) { s.waiter = null; reject(new Error('agy timeout')); } }, timeoutMs);
+        s.waiter = {
+            t0: Date.now(), firstMs: 0,
+            resolve: (v) => { clearTimeout(timer); s.lastUsed = Date.now(); resolve(v); },
+            reject: (e) => { clearTimeout(timer); reject(e); },
+        };
+        s.proc.stdin.write(JSON.stringify({ event: 'user', message: { role: 'user', content: [{ type: 'text', text }] } }) + '\n');
+    });
+}
 
 const MAX_TASKS_KEPT = 40;
 const MAX_SCHEDULES_KEPT = 60;
@@ -2214,8 +2301,78 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneB
         throw lastErr || Object.assign(new Error('สร้าง ephemeral token ไม่สำเร็จ'), { statusCode: 502 });
     }
 
-    // โหมดฟรี: ข้อความ (+ภาพกล้อง) → flash-lite พร้อมเครื่องมือ (รันหลาย tool แบบขนานได้!)
+    // สมองโหมด lite: agy:* = คิด/คุยด้วยโมเดล agy, งานที่ต้องใช้เครื่องมือหรือภาพส่งต่อ flash-lite
+    const AGY_TOOL_SIGNAL = '@@TOOL';
+    function agyPrimer(history) {
+        const tools = TOOL_DECLS.map((t) => `- ${t.name}: ${String(t.description || '').replace(/\s+/g, ' ').slice(0, 90)}`).join('\n');
+        const past = history.slice(-12).map((h) => `${h.role === 'model' ? 'วาฮิด' : 'นายท่าน'}: ${String(h.text || '').slice(0, 400)}`).join('\n');
+        return [
+            'คุณคือ "วาฮิด" พ่อบ้านชายผู้ภักดี กำลังคุยโทรศัพท์ด้วยเสียงกับ "นายท่าน" เรียกผู้ใช้ว่านายท่าน แทนตัวเองว่าบ่าว ลงท้าย ครับ/ขอรับ ห้ามใช้ ค่ะ/คะ',
+            'คำตอบจะถูกอ่านออกเสียง: ตอบเป็นภาษาไทยพูดธรรมชาติ 1-3 ประโยค ห้าม markdown, bullet, emoji, โค้ด, URL',
+            'คุณไม่มีเครื่องมือและไม่มีข้อมูลเรียลไทม์ ห้ามเดาข้อมูลสด (อากาศ, ข่าว, ราคา, สถานะเครื่อง, อีเมล, ค่าไฟ, ตำแหน่ง, นัดหมาย)',
+            `ถ้าคำขอต้องใช้ข้อมูลจริงหรือการกระทำจากระบบด้านล่าง (ตั้งปลุก, เปิดปิดอุปกรณ์, วางสาย, สลับโหมด, เปิดหน้าแอป, สั่งงาน ฯลฯ) ให้ตอบเพียงคำเดียว: ${AGY_TOOL_SIGNAL}`,
+            'ระบบที่มี:', tools,
+            past ? `บทสนทนาก่อนหน้า:\n${past}` : '',
+            'รับทราบกติกาแล้วให้ตอบคำเดียวว่า พร้อม',
+        ].filter(Boolean).join('\n');
+    }
+
+    async function ensureAgyReady(callSessionId, model, history = []) {
+        const s = getAgySession(callSessionId, model);
+        if (!s.ready) {
+            s.ready = agyTurn(s, agyPrimer(history), 40000).then(() => { s.primed = true; });
+            s.ready.catch(() => killAgySession(callSessionId));
+        }
+        await s.ready;
+        return s;
+    }
+
     async function brain(body = {}) {
+        const model = String(body.model || '');
+        if (!AGY_BRAIN_MODELS.includes(model)) return flashBrain(body);
+        const text = String(body.text || '').trim().slice(0, 2000);
+        const callSessionId = String(body.callSessionId || '').trim() || 'adhoc';
+        const history = Array.isArray(body.history) ? body.history : [];
+        const flash = async (reason, s) => {
+            const out = await flashBrain({ ...body, model: LITE_MODELS[0] });
+            if (s) s.missed.push(`นายท่าน: ${text}`, `วาฮิด: ${out.reply}`);
+            return { ...out, brain: { engine: 'flash', requested: model, reason } };
+        };
+        // ภาพกล้อง/แชร์จอ และสั่งวางสาย → flash-lite ตรง (มี vision + function calling)
+        if (typeof body.image === 'string' && body.image.startsWith('data:image/')) return flash('image', agySessions.get(callSessionId));
+        if (shouldForceHangup(text)) return flash('hangup', agySessions.get(callSessionId));
+        const t0 = Date.now();
+        let s;
+        try {
+            const cold = !agySessions.has(callSessionId);
+            s = await ensureAgyReady(callSessionId, model.slice(4), history);
+            const missed = s.missed.splice(0);
+            const msg = missed.length ? `[บทสนทนาที่ระบบอื่นตอบไปแล้ว]\n${missed.join('\n')}\n\nนายท่าน: ${text}` : text;
+            const r = await agyTurn(s, msg);
+            const reply = r.text.replace(/\*\*|__|`/g, '').trim();
+            if (!reply || reply.includes(AGY_TOOL_SIGNAL)) {
+                const out = await flash('tool', s);
+                out.brain.agyMs = r.ms;
+                out.brain.totalMs = Date.now() - t0;
+                return out;
+            }
+            const usage = { textIn: 0, audioIn: 0, videoIn: 0, textOut: 0, audioOut: 0 };
+            logUsage({ mode: 'lite', model, seconds: 0, usage, usd: 0, turns: 1, agyTokens: r.usage.total_tokens || 0 }).catch(() => {});
+            logLiteTurn({ callSessionId, text, reply, toolEvents: [], source: body.source });
+            return {
+                ok: true, model, reply, tools: [],
+                switchMode: detectModeSwitch(text, []),
+                hangup: false, usage, costThb: 0,
+                brain: { engine: 'agy', model: s.model, cold, firstMs: r.firstMs, agyMs: r.ms, totalMs: Date.now() - t0, tokens: r.usage.total_tokens || 0 },
+            };
+        } catch (err) {
+            console.warn('[voice] agy brain fallback:', err.message);
+            return flash(`agy-error: ${err.message}`.slice(0, 160), agySessions.get(callSessionId));
+        }
+    }
+
+    // โหมดฟรี: ข้อความ (+ภาพกล้อง) → flash-lite พร้อมเครื่องมือ (รันหลาย tool แบบขนานได้!)
+    async function flashBrain(body = {}) {
         const text = String(body.text || '').trim().slice(0, 2000);
         if (!text) throw Object.assign(new Error('ไม่มีข้อความ'), { statusCode: 400 });
         const history = Array.isArray(body.history) ? body.history.slice(-16) : [];
@@ -2392,7 +2549,7 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneB
                 sendJson(res, 200, {
                     ok: true, hasKey: !!readApiKey(),
                     live: { models: LIVE_MODELS, voices: LIVE_VOICES },
-                    lite: { models: LITE_MODELS, ttsVoices: LITE_TTS_VOICES },
+                    lite: { models: [...LITE_MODELS, ...AGY_BRAIN_MODELS], ttsVoices: LITE_TTS_VOICES },
                     prices: PRICES, usdThb: USD_THB,
                     usage: await usageSummary(),
                     tasks: tasks.slice(0, 8).map(publicTask),
@@ -2471,6 +2628,26 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneB
             if (req.method === 'POST' && p === '/api/voice/brain') {
                 lastCallBeat = Date.now();
                 sendJson(res, 200, await brain(await readJsonBody(req, 2 * 1024 * 1024)));
+                return true;
+            }
+            if (req.method === 'POST' && p === '/api/voice/brain/warm') {
+                // เปิด agy ล่วงหน้าตอนรับสาย ให้เทิร์นแรกไม่ต้องรอ ~5s
+                const body = await readJsonBody(req, 64 * 1024) || {};
+                const model = String(body.model || '');
+                const id = String(body.callSessionId || '').trim();
+                if (!AGY_BRAIN_MODELS.includes(model) || !id) { sendJson(res, 400, { ok: false, error: 'bad model/session' }); return true; }
+                lastCallBeat = Date.now();
+                const t0 = Date.now();
+                ensureAgyReady(id, model.slice(4), []).then(
+                    () => console.log(`[voice] agy brain warm ${model} ${Date.now() - t0}ms`),
+                    (err) => console.warn('[voice] agy warm failed:', err.message));
+                sendJson(res, 200, { ok: true, warming: true });
+                return true;
+            }
+            if (req.method === 'POST' && p === '/api/voice/brain/end') {
+                const body = await readJsonBody(req, 8 * 1024) || {};
+                killAgySession(String(body.callSessionId || '').trim());
+                sendJson(res, 200, { ok: true });
                 return true;
             }
             if (req.method === 'POST' && p === '/api/voice/tool') {

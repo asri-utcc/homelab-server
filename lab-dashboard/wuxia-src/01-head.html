@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>江湖 · ยุทธภพโฮมแล็บ</title>
+<link rel="icon" href="/favicon.ico">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&family=Charmonman:wght@700&family=Noto+Serif+Thai:wght@400;600;700&display=swap" rel="stylesheet">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.162.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.162.0/examples/jsm/"
+  }
+}
+</script>
+<style>
+  :root {
+    --paper: rgba(246,238,219,0.86);
+    --paper2: rgba(236,224,196,0.9);
+    --edge: #8b6a3c;
+    --ink: #2a211a;
+    --ink-soft: #6d5a45;
+    --seal: #b3261e;
+    --gold: #b88a2e;
+    --ok: #3f8f5a; --warn: #c98a12; --bad: #c0281f;
+    --brush: 'Ma Shan Zheng', 'Noto Serif Thai', serif;
+    --thai-h: 'Charmonman', 'Noto Serif Thai', serif;
+  }
+  body.night {
+    --paper: rgba(22,18,28,0.80);
+    --paper2: rgba(30,24,36,0.86);
+    --edge: #c9a45c;
+    --ink: #f3e6c8;
+    --ink-soft: #bba680;
+    --gold: #e2bd6a;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0c0f1a; font-family: 'Noto Serif Thai', serif; color: var(--ink); }
+  canvas#gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  /* ม่านกระดาษ + ขอบหมึก (CSS ล้วน ไม่กิน CPU) */
+  #paperfx { position: fixed; inset: 0; pointer-events: none; z-index: 1;
+    background:
+      radial-gradient(ellipse at center, transparent 58%, rgba(40,26,10,.28) 100%),
+      repeating-radial-gradient(circle at 30% 20%, rgba(120,90,40,.025) 0 2px, transparent 2px 5px);
+    mix-blend-mode: multiply; }
+  body.night #paperfx { background: radial-gradient(ellipse at center, transparent 55%, rgba(0,0,10,.45) 100%); mix-blend-mode: normal; }
+
+  .scroll { background: linear-gradient(180deg, var(--paper), var(--paper2)); border: 1px solid var(--edge);
+    box-shadow: 0 6px 22px rgba(0,0,0,.22), inset 0 0 0 3px rgba(255,255,255,.05), inset 0 0 18px rgba(139,106,60,.18);
+    border-radius: 4px; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); transition: background 3s, color 3s, border-color 3s; }
+  .scroll::before, .scroll::after { content: ''; position: absolute; width: 10px; height: 10px; border: 2px solid var(--gold); pointer-events: none; }
+  .scroll::before { top: 3px; left: 3px; border-right: 0; border-bottom: 0; }
+  .scroll::after { bottom: 3px; right: 3px; border-left: 0; border-top: 0; }
+  .seal { display: inline-block; background: var(--seal); color: #fff4e0; font-family: var(--brush); padding: 1px 6px 0; border-radius: 3px; transform: rotate(-4deg); box-shadow: 0 0 0 1px rgba(255,255,255,.25) inset; line-height: 1.25; }
+  .ui { position: fixed; z-index: 5; }
+
+  /* ── หัวเรื่อง ── */
+  #title { top: 14px; left: 14px; padding: 10px 18px 14px 14px; display: flex; gap: 12px; align-items: center; }
+  #title .big { font-family: var(--brush); font-size: 44px; line-height: 1; color: var(--seal); text-shadow: 0 1px 0 rgba(255,255,255,.3); }
+  body.night #title .big { color: #e0574a; }
+  #title .t1 { font-family: var(--thai-h); font-size: 19px; }
+  #title .t2 { font-size: 12px; max-width: 330px; color: var(--ink-soft); margin-top: 2px; }
+  #title .t2 b { color: var(--ink); }
+
+  /* ── KPI แผ่นป้าย ── */
+  #kpis { top: 14px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; }
+  #kpis .k { position: relative; min-width: 112px; padding: 7px 12px 8px; text-align: left; }
+  #kpis .k .h { font-size: 11px; color: var(--ink-soft); display: flex; gap: 6px; align-items: baseline; white-space: nowrap; }
+  #kpis .k .h .zh { font-family: var(--brush); font-size: 16px; color: var(--seal); }
+  body.night #kpis .k .h .zh { color: #e0574a; }
+  #kpis .k .v { font-size: 20px; font-weight: 700; line-height: 1.2; }
+  #kpis .k .v.warn { color: var(--warn); } #kpis .k .v.bad { color: var(--bad); }
+  #kpis .k .s { font-size: 11px; color: var(--ink-soft); white-space: nowrap; }
+  #kpis .bar { height: 3px; background: rgba(139,106,60,.25); border-radius: 2px; margin-top: 3px; overflow: hidden; }
+  #kpis .bar i { display: block; height: 100%; width: 0; background: var(--gold); transition: width 1s, background 1s; }
+
+  /* ── แถบเครื่องมือ ── */
+  #tools { top: 50%; left: 14px; transform: translateY(-50%); display: flex; flex-direction: column; gap: 4px; padding: 8px 6px; }
+  #tools button { all: unset; cursor: pointer; width: 36px; height: 36px; display: grid; place-items: center; font-size: 18px; border-radius: 4px; position: relative; }
+  #tools button:hover { background: rgba(184,138,46,.18); }
+  #tools button.on { background: rgba(179,38,30,.16); box-shadow: inset 0 0 0 1px var(--seal); }
+  #tools button .q { font-family: var(--brush); font-size: 17px; color: var(--seal); }
+  #tools hr { width: 70%; border: 0; border-top: 1px dashed var(--edge); margin: 3px auto; }
+  #tools button[data-tip]:hover::after { content: attr(data-tip); position: absolute; left: 46px; white-space: nowrap; font-size: 12px; padding: 4px 8px; background: var(--paper2); border: 1px solid var(--edge); border-radius: 3px; color: var(--ink); }
+
+  /* ── ทำเนียบสำนัก ── */
+  #dir { top: 128px; left: 66px; width: 236px; max-height: calc(100% - 210px); overflow: auto; padding: 10px 10px 8px; }
+  #dir h3 { margin: 0 0 6px; font-family: var(--thai-h); font-size: 16px; display: flex; gap: 8px; align-items: center; }
+  #dir .it { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 3px; cursor: pointer; font-size: 12.5px; border-bottom: 1px dotted rgba(139,106,60,.35); }
+  #dir .it:hover, #dir .it.sel { background: rgba(184,138,46,.16); }
+  #dir .it .zh { font-family: var(--brush); font-size: 15px; min-width: 46px; white-space: nowrap; text-align: center; color: var(--ink-soft); }
+  #dir .it .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #dir .it .mt { font-size: 11px; color: var(--ink-soft); white-space: nowrap; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; box-shadow: 0 0 0 2px rgba(255,255,255,.25); }
+  .dot.warn { background: var(--warn); } .dot.down { background: var(--bad); animation: pulse 1s infinite; }
+  @keyframes pulse { 50% { transform: scale(1.5); opacity: .6; } }
+  #dir.hide { display: none; }
+
+  /* ── การ์ดม้วนคัมภีร์ ── */
+  #card { top: 112px; right: 14px; width: 340px; max-height: calc(100% - 210px); overflow: auto; padding: 14px 16px 12px; transform: translateX(380px); opacity: 0; transition: transform .5s cubic-bezier(.2,.8,.2,1), opacity .4s; }
+  #card.show { transform: none; opacity: 1; }
+  #card .hd { display: flex; align-items: flex-start; gap: 10px; border-bottom: 2px solid var(--seal); padding-bottom: 8px; margin-bottom: 8px; }
+  #card .hd .zh { font-family: var(--brush); font-size: 34px; color: var(--seal); line-height: 1; writing-mode: vertical-rl; }
+  body.night #card .hd .zh { color: #e0574a; }
+  #card .hd .tt { flex: 1; font-family: var(--thai-h); font-size: 18px; line-height: 1.3; }
+  #card .hd .st { font-size: 12px; margin-top: 4px; font-family: 'Noto Serif Thai', serif; }
+  #card .x { all: unset; cursor: pointer; font-size: 18px; padding: 0 4px; color: var(--ink-soft); }
+  #card .row { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; padding: 4px 0; border-bottom: 1px dotted rgba(139,106,60,.35); }
+  #card .row span:last-child { text-align: right; font-weight: 600; }
+  #card .sub { font-size: 12px; color: var(--ink-soft); margin: 8px 0 2px; }
+  #card .note { font-size: 11.5px; color: var(--ink-soft); margin-top: 8px; font-style: italic; }
+  #card .links { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  #card .links a, #card .links button { all: unset; cursor: pointer; font-size: 12.5px; padding: 5px 12px; border-radius: 3px; background: var(--seal); color: #fff4e0; }
+  #card .links a.alt { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1px var(--edge); }
+  .meter { flex: 1; height: 6px; background: rgba(139,106,60,.22); border-radius: 3px; overflow: hidden; }
+  .meter i { display: block; height: 100%; }
+
+  /* ── ป้ายชื่อลอยในฉาก ── */
+  #labels { position: fixed; inset: 0; pointer-events: none; z-index: 3; }
+  .lbl { position: absolute; left: 0; top: 0; transform: translate(-50%,-100%); pointer-events: auto; cursor: pointer; white-space: nowrap;
+    padding: 3px 9px 3px 6px; font-size: 12px; display: flex; gap: 6px; align-items: center; border-radius: 3px;
+    background: var(--paper); border: 1px solid var(--edge); box-shadow: 0 3px 10px rgba(0,0,0,.2); will-change: transform; transition: background 3s, color 3s; }
+  .lbl .zh { font-family: var(--brush); font-size: 15px; color: var(--seal); }
+  body.night .lbl .zh { color: #e0574a; }
+  .lbl .m { color: var(--ink-soft); font-size: 11px; }
+  .lbl.hero { font-size: 14px; padding: 4px 12px 4px 8px; border-color: var(--gold); }
+  .lbl.hero .zh { font-size: 20px; }
+  .lbl.alert { background: rgba(192,40,31,.9); color: #fff; border-color: #fff; }
+  .lbl.alert .zh, .lbl.alert .m { color: #ffe9c8; }
+  .lbl.hl { box-shadow: 0 0 0 2px var(--gold), 0 3px 10px rgba(0,0,0,.25); }
+  .lbl::after { content: ''; position: absolute; left: 50%; bottom: -6px; width: 1px; height: 6px; background: var(--edge); }
+  body.nolabels .lbl:not(.alert) { display: none; }
+  .bubble { position: absolute; left: 0; top: 0; transform: translate(-50%,-100%); font-family: var(--thai-h); font-size: 14px; padding: 4px 10px; border-radius: 12px; background: #fff7e6; color: #5a1a12; border: 2px solid var(--seal); white-space: nowrap; pointer-events: none; }
+
+  /* ── ไทม์ไลน์ 12 ยาม ── */
+  #timeline { bottom: 14px; left: 66px; right: 14px; padding: 8px 14px 8px; }
+  #timeline .top { display: flex; justify-content: space-between; font-size: 12px; color: var(--ink-soft); margin-bottom: 4px; gap: 10px; }
+  #timeline .top b { color: var(--ink); }
+  #track { position: relative; height: 40px; border-radius: 3px; overflow: visible; cursor: crosshair; }
+  #trackSky { position: absolute; inset: 0; border-radius: 3px; box-shadow: inset 0 0 0 1px rgba(0,0,0,.15); }
+  #trackPow { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #track .sh { position: absolute; top: 0; bottom: 0; border-left: 1px solid rgba(255,255,255,.35); font-family: var(--brush); font-size: 13px; color: rgba(255,255,255,.92); padding-left: 3px; text-shadow: 0 1px 2px rgba(0,0,0,.5); pointer-events: none; }
+  #track .mk { position: absolute; top: -9px; transform: translateX(-50%); font-size: 13px; cursor: default; }
+  #track .mk:hover::after { content: attr(data-t); position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); white-space: nowrap; background: var(--paper2); border: 1px solid var(--edge); padding: 3px 8px; font-size: 12px; border-radius: 3px; color: var(--ink); }
+  #track .now { position: absolute; top: -4px; bottom: -4px; width: 3px; margin-left: -1px; background: var(--seal); box-shadow: 0 0 6px var(--seal); border-radius: 2px; pointer-events: none; }
+  #feed { display: flex; gap: 16px; font-size: 12px; color: var(--ink-soft); margin-top: 5px; white-space: nowrap; overflow: hidden; height: 17px; }
+
+  #toasts { top: 112px; right: 370px; display: flex; flex-direction: column; gap: 8px; width: 300px; pointer-events: none; }
+  .toast { position: relative; padding: 9px 14px 9px 40px; font-size: 13px; }
+  .toast::before { content: '榜'; position: absolute; left: 10px; top: 8px; font-family: var(--brush); font-size: 18px; color: #fff4e0; background: var(--seal); width: 22px; height: 22px; line-height: 24px; text-align: center; border-radius: 3px; border: 0; }
+  .toast.ok::before { content: '安'; background: var(--ok); }
+  .toast::after { display: none; }
+
+  #perf { bottom: 96px; right: 16px; font-size: 11px; color: var(--ink-soft); padding: 3px 8px; }
+  #help { inset: 0; margin: auto; width: 420px; height: max-content; padding: 18px 22px; display: none; z-index: 9; }
+  #help.show { display: block; }
+  #help h3 { margin: 0 0 8px; font-family: var(--thai-h); }
+  #help table { width: 100%; font-size: 13px; border-collapse: collapse; }
+  #help td { padding: 4px 0; border-bottom: 1px dotted rgba(139,106,60,.35); }
+  #help td:first-child { width: 90px; font-weight: 700; }
+  #timeslider { bottom: 104px; left: 50%; transform: translateX(-50%); padding: 8px 14px; display: none; align-items: center; gap: 10px; font-size: 13px; }
+  #timeslider.show { display: flex; }
+  #timeslider input { width: 360px; accent-color: #b3261e; }
+  #loading { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: #efe6d0; transition: opacity 1.2s; font-family: var(--brush); color: #2a211a; }
+  #loading .c { text-align: center; }
+  #loading .c div:first-child { font-size: 84px; color: #b3261e; }
+  #loading .c div:last-child { font-family: 'Noto Serif Thai', serif; font-size: 15px; color: #6d5a45; }
+  body.kiosk #tools, body.kiosk #dir, body.kiosk #timeslider, body.kiosk #perf { display: none !important; }
+  @media (max-width: 1280px) { #kpis .k { min-width: 92px; padding: 6px 8px; } #kpis .k .v { font-size: 17px; } #kpis .k.opt { display: none; } }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="paperfx"></div>
+<div id="labels"></div>
+<div id="loading"><div class="c"><div>江湖</div><div>กำลังวาดหุบเขาด้วยหมึก…</div></div></div>
+
+<div id="title" class="ui scroll">
+  <div class="big">江湖</div>
+  <div>
+    <div class="t1">ยุทธภพโฮมแล็บ</div>
+    <div class="t2"><b id="clock">--:--</b> · <span id="shichen">—</span></div>
+    <div class="t2" id="weather">—</div>
+  </div>
+</div>
+
+<div id="kpis" class="ui">
+  <div class="k scroll"><div class="h"><span class="zh">江湖</span>สภาพยุทธภพ</div><div class="v" id="k-health">—</div><div class="s" id="k-health2">กำลังตรวจ…</div></div>
+  <div class="k scroll"><div class="h"><span class="zh">内力</span>CPU</div><div class="v" id="k-cpu">—</div><div class="bar"><i id="b-cpu"></i></div></div>
+  <div class="k scroll"><div class="h"><span class="zh">经脉</span>RAM</div><div class="v" id="k-ram">—</div><div class="bar"><i id="b-ram"></i></div></div>
+  <div class="k scroll"><div class="h"><span class="zh">雷火</span>ไฟฟ้าตอนนี้</div><div class="v" id="k-w">—</div><div class="s" id="k-w2">—</div></div>
+  <div class="k scroll"><div class="h"><span class="zh">银两</span>ค่าไฟวันนี้</div><div class="v" id="k-thb">—</div><div class="s" id="k-thb2">—</div></div>
+  <div class="k scroll"><div class="h"><span class="zh">弟子</span>ลูกข่าย</div><div class="v" id="k-ag">—</div><div class="s" id="k-ag2">—</div></div>
+  <div class="k scroll opt"><div class="h"><span class="zh">驿路</span>เครือข่าย</div><div class="v" id="k-net">—</div><div class="s" id="k-net2">—</div></div>
+</div>
+
+<div id="tools" class="ui scroll">
+  <button id="t-dir" class="on" data-tip="ทำเนียบสำนัก (D)">📜</button>
+  <button id="t-tour" data-tip="ท่องยุทธภพ ทัวร์อัตโนมัติ (T)">🪁</button>
+  <button id="t-home" data-tip="กลับมุมมองหลัก (H)">🏯</button>
+  <button id="t-rot" data-tip="หมุนรอบหุบเขาช้าๆ (R)">🌀</button>
+  <hr>
+  <button id="t-time" data-tip="เลื่อนเวลาดูแสงเช้า-ค่ำ">🌗</button>
+  <button id="t-lbl" class="on" data-tip="แสดง/ซ่อนป้ายชื่อ (L)">🏷️</button>
+  <button id="t-drill" data-tip="ซ้อมเหตุไฟไหม้ (จำลอง ไม่แตะระบบจริง)">🔥</button>
+  <button id="t-kiosk" data-tip="โหมดจอโชว์ เต็มจอ + ทัวร์เอง (F)">📺</button>
+  <button id="t-q" data-tip="คุณภาพภาพ (Q) 省=ประหยัด 中=สมดุล 精=สวยสุด"><span class="q" id="t-qv">中</span></button>
+  <button id="t-help" data-tip="คีย์ลัด (?)">⌨️</button>
+  <hr>
+  <button id="t-city" data-tip="ไปเมืองโมเดิร์น (Homelab City)">🏙️</button>
+</div>
+
+<div id="dir" class="ui scroll"><h3><span class="seal">名录</span>ทำเนียบสำนัก</h3><div id="dirList"></div></div>
+<div id="card" class="ui scroll"></div>
+<div id="toasts" class="ui"></div>
+<div id="perf" class="ui scroll">—</div>
+
+<div id="timeslider" class="ui scroll">🌗 <input type="range" id="tsr" min="0" max="1439" step="1"><b id="tsv">--:--</b><button id="tsx" style="all:unset;cursor:pointer">↺ เวลาจริง</button></div>
+
+<div id="timeline" class="ui scroll">
+  <div class="top"><span><span class="seal">十二时辰</span> &nbsp;<b id="sunline">—</b></span><span id="tlinfo">เส้นขาว = การใช้ไฟวันนี้ · 💾 สำรองข้อมูล · 📰 คลิปข่าว · 🏇 งานลูกข่าย</span></div>
+  <div id="track"><div id="trackSky"></div><svg id="trackPow" viewBox="0 0 1440 40" preserveAspectRatio="none"></svg></div>
+  <div id="feed"></div>
+</div>
+
+<div id="help" class="ui scroll">
+  <h3><span class="seal">秘籍</span> คีย์ลัด</h3>
+  <table>
+    <tr><td>1–9, 0</td><td>บินไปสำนักตามลำดับในทำเนียบ</td></tr>
+    <tr><td>T</td><td>ท่องยุทธภพ (ทัวร์อัตโนมัติ)</td></tr>
+    <tr><td>F</td><td>โหมดจอโชว์ เต็มจอและทัวร์เอง</td></tr>
+    <tr><td>H / R</td><td>กลับมุมหลัก / หมุนรอบหุบเขา</td></tr>
+    <tr><td>D / L</td><td>ทำเนียบสำนัก / ป้ายชื่อ</td></tr>
+    <tr><td>Q</td><td>คุณภาพภาพ 省 ประหยัด · 中 สมดุล · 精 สวยสุด</td></tr>
+    <tr><td>Esc</td><td>ปิดการ์ด</td></tr>
+  </table>
+  <div style="font-size:12px;color:var(--ink-soft);margin-top:10px">ลม (ต้นไม้ หญ้า ไผ่ ริ้วลม) แรงตาม CPU · หมอกและฝนตาม RAM · โคมลอยขึ้นจากหอเทียนจีเมื่อ AI กำลังคิด · จอมยุทธเหาะไปส่งงานตาม job.run จริง<br>ถ้าไม่มีการขยับเมาส์ 3 นาที ภาพจะลดเฟรมเหลือ 12 fps เพื่อประหยัดเครื่อง</div>
+</div>

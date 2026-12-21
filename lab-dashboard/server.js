@@ -1234,6 +1234,7 @@ const LINKS = [
     { id: 'terminal', label: 'Web Terminal (Cockpit)', icon: 'terminal', url: '/terminal' },
     { id: 'agent-hub', label: 'Homelab Agent Hub (ศูนย์ควบคุม PC)', icon: 'server', url: '/agent-hub' },
     { id: 'city', label: 'Homelab City (เมืองจำลอง 3D)', icon: 'box', url: '/city.html' },
+    { id: 'wuxia', label: 'ยุทธภพโฮมแล็บ (จอมยุทธ 3D)', icon: 'box', url: '/wuxia.html' },
     { id: 'bg-remove', label: 'BG Studio (ลบพื้นหลัง)', icon: 'auto', url: '/bg-remove' },
     { id: '3d-vault', label: '3D Vault (คลังโมเดล 3D)', icon: 'box', url: '/3d-vault' },
     { id: 'video-studio', label: 'Video Studio (สร้างวิดีโอ AI)', icon: 'auto', url: '/video-studio' },
@@ -2293,6 +2294,7 @@ const server = http.createServer(async (req, res) => {
         if (p.startsWith('/api/map/') && await personalMap.handle(req, res, p, url, { sendJson, readJsonBody })) return;
         if (p === '/map' || p === '/map/') return await serveStatic(req, res, '/map.html');
         if (p === '/city' || p === '/city/') return await serveStatic(req, res, '/city.html');
+        if (p === '/wuxia' || p === '/wuxia/') return await serveStatic(req, res, '/wuxia.html');
         if (p === '/call' || p === '/call/') return await serveStatic(req, res, '/call.html');
         if (req.method === 'GET' && p === '/api/stream/realtime') {
             return await handleRealtimeStream(req, res);

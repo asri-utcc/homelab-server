@@ -169,6 +169,7 @@
   <button id="t-kiosk" data-tip="โหมดจอโชว์ เต็มจอและทัวร์เอง (F)">📺</button>
   <button id="t-q" data-tip="คุณภาพภาพ (Q)"><span class="q" id="t-qv">HQ</span></button>
   <button id="t-help" data-tip="คีย์ลัด (?)">⌨️</button>
+  <button id="t-wuxia" data-tip="ไปยุทธภพโฮมแล็บ (สไตล์จอมยุทธ)">🏯</button>
   <hr>
   <button id="t-back" data-tip="กลับหน้า Overview" onclick="location.href='/'">↩️</button>
 </div>
@@ -1793,6 +1794,7 @@ $('t-dir').onclick = () => toggleDir();
 $('t-q').onclick = cycleQuality;
 $('t-kiosk').onclick = toggleKiosk;
 $('t-help').onclick = () => $('help').classList.toggle('show');
+$('t-wuxia').onclick = () => { location.href = '/wuxia.html'; };
 $('help').onclick = (e) => { if (e.target === $('help')) $('help').classList.remove('show'); };
 $('t-time').onclick = () => { const v = $('timeslider').style.display === 'block'; $('timeslider').style.display = v ? 'none' : 'block'; $('t-time').classList.toggle('on', !v); };
 $('ts').oninput = (e) => { timeOverride = +e.target.value; $('ts-v').textContent = fmtMin(timeOverride); };

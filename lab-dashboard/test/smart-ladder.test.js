@@ -87,25 +87,25 @@ test('1–39: Gemini Web มาก่อน (รวมงานโค้ด) แ
     }
 });
 
-test('1–39 fallback: Web ใช้ไม่ได้ → ค่ายที่ Weekly มากกว่า (Sonnet) · 5 ชม. ไม่พอ → สลับเป็น Hydrogen', { skip: !hasAccounts }, async () => {
+test('1–39 fallback: Web ใช้ไม่ได้ → ค่ายที่ Weekly มากกว่า (Sonnet) · 5 ชม. ไม่พอ → สลับเป็น Google Workhorse (Helium)', { skip: !hasAccounts }, async () => {
     setQuotas({ agy: { g5: 80, gwk: 85 }, claude: claudePro(90, 95), web: null });
     let r = await ladderRoute({ type: 'chat', tier: 'low', complexity: 30 });
     assert.equal(r.chosen.family, 'claude-code-sonnet');
     assert.equal(r.chosen.effort, 'medium');
     assert.equal(r.ladder.camp, 'claude');
-    assert.ok(r.candidates.some((c) => c.family === 'gemini-hydrogen'), 'Hydrogen ต้องอยู่ในคิวสำรอง');
+    assert.ok(r.candidates.some((c) => c.family === 'gemini-helium' || c.family === 'gemini-hydrogen'), 'Google Workhorse ต้องอยู่ในคิวสำรอง');
 
     setQuotas({ agy: { g5: 80, gwk: 85 }, claude: claudePro(10, 95), web: null });
     r = await ladderRoute({ type: 'chat', tier: 'low', complexity: 20 });
-    assert.equal(r.chosen.family, 'gemini-hydrogen', '5 ชม. ของ Claude < 15% → สลับค่าย');
+    assert.equal(r.chosen.family, router.resolveDynamicRoles().googleWorkhorse[0], '5 ชม. ของ Claude < 15% → สลับค่ายเป็น Google Workhorse ตัวหลัก (Helium)');
     assert.equal(r.chosen.effort, 'low');
 });
 
-test('40–64: Hydrogen|Sonnet ทำ + Neon (low/medium) ตรวจเฉพาะงานโค้ด', { skip: !hasAccounts }, async () => {
+test('40–64: Workhorse (Helium)|Sonnet ทำ + Neon (low/medium) ตรวจเฉพาะงานโค้ด', { skip: !hasAccounts }, async () => {
     setQuotas({ agy: { g5: 80, gwk: 90 }, claude: claudePro(90, 60), web: webQuota(95, 95) });
     let r = await ladderRoute({ type: 'code', tier: 'medium', complexity: 50 });
     assert.equal(r.ladder.band, 'mid');
-    assert.equal(r.chosen.family, 'gemini-hydrogen');
+    assert.equal(r.chosen.family, router.resolveDynamicRoles().googleWorkhorse[0]);
     assert.equal(r.chosen.effort, 'medium');
     assert.ok(!r.candidates.slice(0, 3).some((c) => c.engine === 'gemini-web'), 'ช่วง 40+ ไม่ดึง Web');
     assert.equal(r.review.enabled, true);

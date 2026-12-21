@@ -831,9 +831,8 @@ function isModelUsable(modelId) {
     }
 }
 
-// ราคาสด (2026-12-04): เดิม family.cost ฝังตายตัว (Carbon 1.5 = ราคาช่วงเปิดตัว $2/$10) ทั้งที่ researcher
-// วัดราคาตลาดได้แล้ว → ราคาปรับขึ้นเป็น $4/$20 แต่ router ยังคิดว่า Carbon ถูกกว่า Neon
-// ตอนนี้: ถ้า variant ของตระกูลมีราคาตลาดจากแหล่งภายนอก (ผ่านเกณฑ์จำนวนแหล่ง) และยังสด → ใช้ราคานั้นแทนค่าฝัง
+// ราคาสด & คะแนนสดจากผลวิจัย (2026-12-04 → อัปเกรด Dynamic 2026-12-21):
+// ถ้า variant ของตระกูลมีผลวิจัยภายนอก (ผ่านเกณฑ์จำนวนแหล่ง, ไม่ขัดแย้ง, และยังสด) → ใช้ราคา/คะแนนสดแทนค่าฝัง
 const LIVE_PRICE_MAX_AGE_MS = 14 * 24 * 3600 * 1000;
 function livePriceCost(reg, f, variants) {
     if (process.env.MODEL_LIVE_PRICE === 'off') return null;
@@ -843,15 +842,42 @@ function livePriceCost(reg, f, variants) {
         const r = e && e.research;
         const p = r && r.pricing;
         if (!p || p.costSource !== 'external' || !r.meetsMinSources) continue;
+        if (r.agreement === 'conflict') continue;
         const age = Date.now() - Date.parse(r.researchedAt || 0);
         if (!(age >= 0 && age < LIVE_PRICE_MAX_AGE_MS)) continue;
         const c = Number(p.baseCost);
-        if (Number.isFinite(c) && c > 0) costs.push({ c, p });
+        if (Number.isFinite(c) && c > 0) costs.push({ c, p, b: r.benchmarks || null });
     }
     if (!costs.length) return null;
     costs.sort((a, b) => a.c - b.c);
     const mid = costs[Math.floor(costs.length / 2)];
-    return { cost: Number(mid.c.toFixed(3)), basis: `ราคาตลาด $${mid.p.inputUsdPer1M}/$${mid.p.outputUsdPer1M}` };
+    const effNote = (mid.p.efficiencyFactor && mid.p.efficiencyFactor < 1 && mid.b && mid.b.outputTokenSavingsPct)
+        ? ` · ประหยัด output ${mid.b.outputTokenSavingsPct}%`
+        : '';
+    return {
+        cost: Number(mid.c.toFixed(3)),
+        basis: `ราคาตลาด $${mid.p.inputUsdPer1M}/$${mid.p.outputUsdPer1M}${effNote}`
+    };
+}
+
+function liveResearchQ(reg, f, variants) {
+    if (process.env.MODEL_LIVE_PRICE === 'off') return null;
+    const qs = [];
+    for (const v of variants) {
+        const e = reg.models[f.model || `${f.prefix || ''}${v}`];
+        if (!e || e.userOverrideQ) continue;
+        const r = e.research;
+        if (!r || !r.meetsMinSources || r.agreement === 'conflict') continue;
+        if (Number(r.confidence) < AUTO_ENABLE_CONFIDENCE) continue;
+        if (r.qSource !== 'evidence') continue;
+        const age = Date.now() - Date.parse(r.researchedAt || 0);
+        if (!(age >= 0 && age < LIVE_PRICE_MAX_AGE_MS)) continue;
+        const q = e.suggested && e.suggested.q;
+        if (q && Number.isFinite(Number(q.code))) qs.push(sanitizeQ(q));
+    }
+    if (!qs.length) return null;
+    const avg = (k) => Math.round(qs.reduce((s, x) => s + x[k], 0) / qs.length);
+    return { code: avg('code'), analysis: avg('analysis'), chat: avg('chat') };
 }
 
 function getEffectiveFamilies(baseFamilies) {
@@ -890,9 +916,11 @@ function getEffectiveFamilies(baseFamilies) {
             if (keptVariants.length > 0) {
                 seenFamilyIds.add(f.id);
                 const live = livePriceCost(reg, f, keptVariants);
+                const liveQ = liveResearchQ(reg, f, keptVariants);
                 result.push({
                     ...f,
                     ...(live ? { cost: live.cost, costBasis: live.basis, staticCost: f.cost } : {}),
+                    ...(liveQ ? { q: liveQ, staticQ: f.q } : {}),
                     variants: keptVariants
                 });
             }
@@ -1058,8 +1086,117 @@ function sendTelegramSummary(changes, reason) {
     });
 }
 
-// ── Main Scan (Discovery + Diff + Alerts + Telegram) ───────────────────────────
-async function runScanInternal({ reason = 'manual' } = {}) {
+// ── Dynamic Custom Family Sync & Auto-Promote Helpers ──────────────────────────
+function canAutoPromoteResearch(res) {
+    if (!res || typeof res !== 'object') return false;
+    if (Number(res.confidence) < AUTO_ENABLE_CONFIDENCE) return false;
+    if (!res.meetsMinSources) return false;
+    if (res.agreement === 'conflict') return false;
+    const hasExtPrice = Boolean(res.pricing && res.pricing.costSource === 'external');
+    const hasOfficial = Array.isArray(res.sources) && res.sources.some((s) => s && (s.quality === 'official' || s.domain === 'antigravity.google'));
+    return hasExtPrice || hasOfficial;
+}
+
+function ensureCustomFamilyForEntry(reg, entry, { q = null, cost = null, now = new Date().toISOString(), updateMetrics = false } = {}) {
+    if (!reg || !entry || entry.engine !== 'agy') return null;
+    const baseFamilyIds = new Set((deps.families || []).map((f) => f && f.id).filter(Boolean));
+    if (entry.family && baseFamilyIds.has(entry.family)) return null;
+    if (!Array.isArray(reg.customFamilies)) reg.customFamilies = [];
+
+    const id = String(entry.id || '').trim();
+    const finalQ = sanitizeQ(q || (entry.suggested && entry.suggested.q));
+    const finalCost = sanitizeCost(cost !== null && cost !== undefined ? cost : (entry.suggested && entry.suggested.cost), 1);
+
+    const match = id.match(VARIANT_SUFFIX_RE);
+    if (match) {
+        const variant = match[1];
+        const prefix = id.slice(0, id.length - variant.length);
+        const famId = entry.family || deriveFamilyId(prefix);
+        if (baseFamilyIds.has(famId)) {
+            entry.family = famId;
+            return null;
+        }
+        let cf = reg.customFamilies.find((f) => f && (f.prefix === prefix || f.id === famId));
+        if (cf) {
+            if (!Array.isArray(cf.variants)) cf.variants = [];
+            if (!cf.variants.includes(variant)) cf.variants.push(variant);
+            if (updateMetrics && !entry.userOverrideQ) cf.q = finalQ;
+            if (updateMetrics && !entry.userOverrideCost) cf.cost = finalCost;
+            if (updateMetrics) cf.updatedAt = now;
+        } else {
+            cf = {
+                id: famId,
+                engine: 'agy',
+                label: deriveFamilyLabel(entry.name, prefix),
+                variants: [variant],
+                prefix,
+                q: finalQ,
+                cost: finalCost,
+                approvedAt: now
+            };
+            reg.customFamilies.push(cf);
+        }
+        entry.family = cf.id;
+        return cf;
+    }
+
+    const famId = entry.family || deriveFamilyId(id);
+    if (baseFamilyIds.has(famId)) {
+        entry.family = famId;
+        return null;
+    }
+    let cf = reg.customFamilies.find((f) => f && (f.model === id || f.id === famId));
+    if (cf) {
+        if (updateMetrics && !entry.userOverrideQ) cf.q = finalQ;
+        if (updateMetrics && !entry.userOverrideCost) cf.cost = finalCost;
+        if (updateMetrics) cf.updatedAt = now;
+    } else {
+        cf = {
+            id: famId,
+            engine: 'agy',
+            label: entry.name || deriveFamilyLabel(null, id),
+            variants: [null],
+            model: id,
+            q: finalQ,
+            cost: finalCost,
+            approvedAt: now
+        };
+        reg.customFamilies.push(cf);
+    }
+    entry.family = cf.id;
+    return cf;
+}
+
+function syncCustomFamiliesFromRegistry(reg, now = new Date().toISOString()) {
+    if (!reg || !Array.isArray(reg.customFamilies) || !reg.models) return;
+    for (const cf of reg.customFamilies) {
+        if (!cf || !cf.id) continue;
+        const members = Object.values(reg.models).filter((m) => m && m.status === 'active'
+            && (m.family === cf.id || (cf.prefix && m.id && m.id.startsWith(cf.prefix)) || (cf.model && m.id === cf.model)));
+        if (!members.length) continue;
+        const researched = members.filter((m) => m.research && m.research.meetsMinSources && m.research.agreement !== 'conflict');
+        const pool = researched.length ? researched : members;
+        const costVals = pool
+            .filter((m) => !m.userOverrideCost)
+            .map((m) => Number((m.research && m.research.pricing && m.research.pricing.costSource === 'external' ? m.research.pricing.baseCost : m.suggested && m.suggested.cost)))
+            .filter((c) => Number.isFinite(c) && c > 0)
+            .sort((a, b) => a - b);
+        if (costVals.length) {
+            cf.cost = Number(costVals[Math.floor(costVals.length / 2)].toFixed(3));
+        }
+        const qVals = pool
+            .filter((m) => !m.userOverrideQ && m.suggested && m.suggested.q)
+            .map((m) => sanitizeQ(m.suggested.q));
+        if (qVals.length) {
+            const avg = (k) => Math.round(qVals.reduce((s, x) => s + x[k], 0) / qVals.length);
+            cf.q = { code: avg('code'), analysis: avg('analysis'), chat: avg('chat') };
+        }
+        cf.updatedAt = now;
+    }
+}
+
+// ── Main Scan (Discovery + Auto-Research + Auto-Promote + Diff + Alerts + Telegram)
+async function runScanInternal({ reason = 'manual', autoResearch } = {}) {
     const now = new Date().toISOString();
     const disc = await discoverAgyModels();
     // โหลดหลัง await เท่านั้น: ถ้าโหลดก่อน ผลราคาที่ researchAll เขียนระหว่างรอจะถูกทับด้วยของเก่า (lost update)
@@ -1098,6 +1235,7 @@ async function runScanInternal({ reason = 'manual' } = {}) {
     }
 
     const effectiveFamilies = getEffectiveFamilies(deps.families);
+    const newlyPending = [];
 
     // 1. ตรวจสอบโมเดลที่พบในรอบนี้
     for (const [id, info] of disc.union.entries()) {
@@ -1107,7 +1245,7 @@ async function runScanInternal({ reason = 'manual' } = {}) {
             const isAuto = cls.confidence >= AUTO_ENABLE_CONFIDENCE && cls.status === 'active';
             const status = isAuto ? 'active' : 'pending';
 
-            reg.models[id] = {
+            const entry = {
                 id,
                 name: info.name || id,
                 engine: 'agy',
@@ -1123,17 +1261,20 @@ async function runScanInternal({ reason = 'manual' } = {}) {
                 decidedAt: isAuto ? now : null,
                 missedScans: 0
             };
+            reg.models[id] = entry;
 
-            const alert = appendAlert({
-                kind: isAuto ? 'new_auto' : 'new_pending',
-                modelId: id,
-                title: isAuto
-                    ? `เปิดใช้โมเดลใหม่อัตโนมัติ: ${id}`
-                    : `พบโมเดลตระกูลใหม่รออนุมัติ: ${id}`,
-                detail: (cls.suggested && cls.suggested.basis) || info.name || id,
-                confidence: cls.confidence
-            });
-            changes.push(alert);
+            if (isAuto) {
+                const alert = appendAlert({
+                    kind: 'new_auto',
+                    modelId: id,
+                    title: `เปิดใช้โมเดลใหม่อัตโนมัติ: ${id}`,
+                    detail: (cls.suggested && cls.suggested.basis) || info.name || id,
+                    confidence: cls.confidence
+                });
+                changes.push(alert);
+            } else {
+                newlyPending.push(entry);
+            }
         } else {
             existing.lastSeen = now;
             existing.accounts = [...info.accounts];
@@ -1154,6 +1295,50 @@ async function runScanInternal({ reason = 'manual' } = {}) {
                 changes.push(alert);
             }
         }
+    }
+
+    // 1b. Dynamic Auto-Research & Auto-Promote สำหรับโมเดลตระกูลใหม่ที่เพิ่งพบ
+    // (ไม่หยุดแค่แจ้งเตือน pending — วิ่งสืบจากแหล่งอิสระทันที ถ้าหลักฐานแน่น ≥80 และไม่ขัดแย้ง → อนุมัติเข้าสมองกลางอัตโนมัติ)
+    const shouldAutoResearch = autoResearch === true
+        || (autoResearch !== false && !process.env.NODE_TEST_CONTEXT && process.env.MODEL_REGISTRY_NO_AUTO_RESEARCH !== '1');
+    if (newlyPending.length > 0 && shouldAutoResearch && researcher && typeof researcher.researchModels === 'function') {
+        try {
+            const evaluated = await researcher.researchModels(newlyPending, { skipCache: false });
+            const byId = new Map(evaluated.map((r) => [r.id, r]));
+            for (const entry of newlyPending) {
+                const r = byId.get(entry.id);
+                if (!r) continue;
+                applyResearchResultToEntry(entry, r);
+                if (canAutoPromoteResearch(r)) {
+                    entry.status = 'active';
+                    entry.decidedBy = 'auto-research';
+                    entry.decidedAt = now;
+                    ensureCustomFamilyForEntry(reg, entry, {
+                        q: entry.suggested && entry.suggested.q,
+                        cost: entry.suggested && entry.suggested.cost,
+                        now,
+                        updateMetrics: true
+                    });
+                }
+            }
+            syncCustomFamiliesFromRegistry(reg, now);
+        } catch (_) {
+            // ถ้า network/research ล่ม → ยังคงสถานะ pending ไว้ให้ผู้ใช้ตรวจสอบอย่างปลอดภัย
+        }
+    }
+
+    for (const entry of newlyPending) {
+        const promoted = entry.status === 'active';
+        const alert = appendAlert({
+            kind: promoted ? 'new_auto' : 'new_pending',
+            modelId: entry.id,
+            title: promoted
+                ? `วิจัยและเปิดใช้โมเดลตระกูลใหม่อัตโนมัติ: ${entry.id}`
+                : `พบโมเดลตระกูลใหม่รออนุมัติ: ${entry.id}`,
+            detail: (entry.suggested && entry.suggested.basis) || entry.name || entry.id,
+            confidence: entry.confidence
+        });
+        changes.push(alert);
     }
 
     // 2. ตรวจหาโมเดล active ของ agy ที่หายไป (เฉพาะเมื่อทุกบัญชี ready สแกนสำเร็จหมด)
@@ -1224,6 +1409,8 @@ function approve(modelId, opts = {}) {
     entry.decidedBy = 'user';
     entry.decidedAt = now;
     entry.missedScans = 0;
+    if (opts.q) entry.userOverrideQ = true;
+    if (opts.cost !== undefined && opts.cost !== null) entry.userOverrideCost = true;
     entry.suggested = {
         ...baseSuggested,
         q: finalQ,
@@ -1231,59 +1418,12 @@ function approve(modelId, opts = {}) {
     };
 
     // ถ้าเป็นโมเดล agy ตระกูลใหม่ (ยังไม่อยู่ใน base families) → สร้าง/ขยาย customFamilies
-    const baseFamilyIds = new Set((deps.families || []).map((f) => f && f.id).filter(Boolean));
-    if (entry.engine === 'agy' && (!entry.family || !baseFamilyIds.has(entry.family))) {
-        if (!Array.isArray(reg.customFamilies)) reg.customFamilies = [];
-
-        const match = id.match(VARIANT_SUFFIX_RE);
-        if (match) {
-            const variant = match[1];
-            const prefix = id.slice(0, id.length - variant.length);
-            const famId = entry.family || deriveFamilyId(prefix);
-
-            let cf = reg.customFamilies.find((f) => f && (f.prefix === prefix || f.id === famId));
-            if (cf) {
-                if (!Array.isArray(cf.variants)) cf.variants = [];
-                if (!cf.variants.includes(variant)) cf.variants.push(variant);
-                if (opts.q) cf.q = finalQ;
-                if (opts.cost !== undefined && opts.cost !== null) cf.cost = finalCost;
-            } else {
-                cf = {
-                    id: famId,
-                    engine: 'agy',
-                    label: deriveFamilyLabel(entry.name, prefix),
-                    variants: [variant],
-                    prefix,
-                    q: finalQ,
-                    cost: finalCost,
-                    approvedAt: now
-                };
-                reg.customFamilies.push(cf);
-            }
-            entry.family = cf.id;
-        } else {
-            // โมเดลที่ไม่มี effort suffix (เช่น orchestrator)
-            const famId = entry.family || deriveFamilyId(id);
-            let cf = reg.customFamilies.find((f) => f && (f.model === id || f.id === famId));
-            if (cf) {
-                if (opts.q) cf.q = finalQ;
-                if (opts.cost !== undefined && opts.cost !== null) cf.cost = finalCost;
-            } else {
-                cf = {
-                    id: famId,
-                    engine: 'agy',
-                    label: entry.name || deriveFamilyLabel(null, id),
-                    variants: [null],
-                    model: id,
-                    q: finalQ,
-                    cost: finalCost,
-                    approvedAt: now
-                };
-                reg.customFamilies.push(cf);
-            }
-            entry.family = cf.id;
-        }
-    }
+    ensureCustomFamilyForEntry(reg, entry, {
+        q: finalQ,
+        cost: finalCost,
+        now,
+        updateMetrics: Boolean(opts.q || (opts.cost !== undefined && opts.cost !== null))
+    });
 
     saveRegistry(reg);
 
@@ -1389,10 +1529,12 @@ function getSnapshot() {
 function applyResearchResultToEntry(entry, res) {
     if (!entry || !res) return entry;
     entry.confidence = res.confidence;
+    const prevQ = sanitizeQ(entry.suggested && entry.suggested.q);
+    const prevCost = sanitizeCost(entry.suggested && entry.suggested.cost, 1);
     entry.suggested = {
         ...(entry.suggested || {}),
-        q: sanitizeQ(res.suggested && res.suggested.q, sanitizeQ(entry.suggested && entry.suggested.q)),
-        cost: sanitizeCost(res.suggested && res.suggested.cost, sanitizeCost(entry.suggested && entry.suggested.cost, 1)),
+        q: entry.userOverrideQ ? prevQ : sanitizeQ(res.suggested && res.suggested.q, prevQ),
+        cost: entry.userOverrideCost ? prevCost : sanitizeCost(res.suggested && res.suggested.cost, prevCost),
         pool: (entry.suggested && entry.suggested.pool) || (res.suggested && res.suggested.pool) || defaultPoolOf(entry.id),
         basis: (res.suggested && res.suggested.basis) || (entry.suggested && entry.suggested.basis) || ''
     };
@@ -1400,10 +1542,13 @@ function applyResearchResultToEntry(entry, res) {
         confidence: res.confidence,
         meetsMinSources: Boolean(res.meetsMinSources),
         uniqueDomainCount: Number(res.uniqueDomainCount) || 0,
+        independentSourceCount: Number(res.independentSourceCount != null ? res.independentSourceCount : res.uniqueDomainCount) || 0,
         agreement: res.agreement || 'low',
         verdict: res.verdict || '',
         breakdown: res.breakdown || null,
         conflictReason: res.conflictReason || null,
+        qSource: res.qSource || 'baseline',
+        benchmarks: res.benchmarks || null,
         pricing: res.pricing || null,
         effectiveQ: (res.suggested && res.suggested.effectiveQ) || entry.suggested.q,
         scores: res.scores || null,
@@ -1425,15 +1570,28 @@ async function researchModel(modelId, opts = {}) {
     }
 
     const res = await researcher.researchModel(entry, opts);
+    const now = new Date().toISOString();
     const fresh = loadRegistry(); // กันทับผลสแกนที่เขียนระหว่างรอ
     const freshEntry = (fresh.models && fresh.models[id]) || entry;
     applyResearchResultToEntry(freshEntry, res);
-    fresh.lastResearchAt = new Date().toISOString();
+    if (freshEntry.status === 'pending' && opts.autoPromote !== false && canAutoPromoteResearch(res)) {
+        freshEntry.status = 'active';
+        freshEntry.decidedBy = 'auto-research';
+        freshEntry.decidedAt = now;
+        ensureCustomFamilyForEntry(fresh, freshEntry, {
+            q: freshEntry.suggested && freshEntry.suggested.q,
+            cost: freshEntry.suggested && freshEntry.suggested.cost,
+            now,
+            updateMetrics: true
+        });
+    }
+    syncCustomFamiliesFromRegistry(fresh, now);
+    fresh.lastResearchAt = now;
     saveRegistry(fresh);
 
     return {
         ok: true,
-        model: entry,
+        model: freshEntry,
         research: res
     };
 }
@@ -1451,11 +1609,35 @@ async function researchAll(opts = {}) {
     const evaluated = await researcher.researchModels(entries, opts);
     const byId = new Map(evaluated.map((r) => [r.id, r]));
     // โหลดใหม่หลังรอ (หลายนาที) แล้วค่อยเขียนผลลงไป — กันทับผลสแกนที่เกิดระหว่างนั้น
+    const now = new Date().toISOString();
     const fresh = loadRegistry();
+    const autoPromoted = [];
+    const allowPromote = opts.autoPromote !== false && !process.env.NODE_TEST_CONTEXT;
     for (const entry of Object.values(fresh.models || {})) {
         const r = byId.get(entry.id);
-        if (r) applyResearchResultToEntry(entry, r);
+        if (!r) continue;
+        applyResearchResultToEntry(entry, r);
+        if (allowPromote && entry.status === 'pending' && canAutoPromoteResearch(r)) {
+            entry.status = 'active';
+            entry.decidedBy = 'auto-research';
+            entry.decidedAt = now;
+            ensureCustomFamilyForEntry(fresh, entry, {
+                q: entry.suggested && entry.suggested.q,
+                cost: entry.suggested && entry.suggested.cost,
+                now,
+                updateMetrics: true
+            });
+            const alert = appendAlert({
+                kind: 'new_auto',
+                modelId: entry.id,
+                title: `วิจัยและเปิดใช้โมเดลอัตโนมัติ: ${entry.id}`,
+                detail: (entry.suggested && entry.suggested.basis) || entry.name || entry.id,
+                confidence: entry.confidence
+            });
+            autoPromoted.push(alert);
+        }
     }
+    syncCustomFamiliesFromRegistry(fresh, now);
 
     const ranked = researcher.rankModels(evaluated, { sortBy: opts.sortBy || 'composite' });
     let synthesis = null;
@@ -1464,7 +1646,6 @@ async function researchAll(opts = {}) {
     }
 
     const meetsMinSourcesCount = ranked.filter((m) => m.meetsMinSources).length;
-    const now = new Date().toISOString();
     fresh.lastResearchAt = now;
     fresh.lastResearchSummary = {
         totalModels: ranked.length,
@@ -1485,12 +1666,17 @@ async function researchAll(opts = {}) {
     };
     saveRegistry(fresh);
 
+    if (autoPromoted.length > 0) {
+        await sendTelegramSummary(autoPromoted, 'research-auto-promote');
+    }
+
     return {
         ok: true,
         researchedAt: now,
         researchedCount: ranked.length,
         meetsMinSourcesCount,
-        summary: reg.lastResearchSummary,
+        autoPromotedCount: autoPromoted.length,
+        summary: fresh.lastResearchSummary,
         ranked,
         synthesis
     };
@@ -1614,6 +1800,7 @@ module.exports = {
     saveRegistry,
     discoverAgyModels,
     classifyNewModel,
+    canAutoPromoteResearch,
     getEffectiveFamilies,
     isModelUsable,
     scan,

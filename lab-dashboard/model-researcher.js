@@ -36,6 +36,10 @@ const CATALOG_URLS = {
     litellm: 'https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json',
     modelsdev: 'https://models.dev/api.json'
 };
+const ANTIGRAVITY_DOCS_URLS = {
+    models: 'https://antigravity.google/docs/models.md',
+    releases: 'https://antigravity.google/api/releases.json'
+};
 
 // แคตตาล็อกรวบรวมที่มักคัดลอก/อ้างอิงราคาและสเปกจากต้นทางเดียวกัน นับรวมเป็น 1 แหล่งอิสระในการคิด confidence
 const AGGREGATOR_CATALOG_PROVIDERS = new Set(['openrouter', 'litellm', 'modelsdev']);
@@ -43,6 +47,8 @@ const AGGREGATOR_CATALOG_DOMAINS = new Set(['openrouter.ai', 'models.dev']);
 const CATALOG_ONLY_CONFIDENCE_CAP = 55;
 
 const OFFICIAL_OR_CATALOG_DOMAINS = new Set([
+    'antigravity.google',
+    'blog.google',
     'openrouter.ai',
     'github.com',
     'models.dev',
@@ -70,8 +76,9 @@ const MULTI_PART_TLDS = new Set([
     'co.uk', 'org.uk', 'ac.uk', 'co.jp', 'co.th', 'in.th', 'ac.th', 'com.au', 'com.br', 'com.cn'
 ]);
 
-// แคชในหน่วยความจำ (แคตตาล็อก + ผลค้นหารายตระกูล)
+// แคชในหน่วยความจำ (แคตตาล็อก + ผลค้นหารายตระกูล + เอกสาร Antigravity)
 let memoryCatalogCache = { fetchedAt: 0, data: null };
+let memoryAntigravityDocsCache = { fetchedAt: 0, data: null };
 const memoryFamilyCache = new Map(); // familyKey -> { fetchedAt, result }
 
 // ── Utility helpers ────────────────────────────────────────────────────────────
@@ -346,14 +353,33 @@ function parseModelDescriptor(modelId, modelName = '') {
     const sizeMatch = rawLower.match(/\b(\d+b)\b/);
     const sizeToken = sizeMatch ? sizeMatch[1] : null;
 
-    // โค้ดเนม / ระดับรุ่นเฉพาะตัว
-    const CODENAMES = ['neon', 'hydrogen', 'argon', 'carbon', 'opus', 'sonnet', 'haiku', 'flash', 'pro', 'oss', 'orchestrator'];
+    // โค้ดเนม / ระดับรุ่นเฉพาะตัว — รองรับทั้งรายการรู้จักเดิมและสกัดคำเฉพาะแบบ Dynamic จาก modelId
+    // (กันบั๊กเดิมที่พอมีรุ่นใหม่เช่น gemini-helium หรือ gemini-lithium แล้วไม่เจอใน list ทำให้ไปจับมั่วรุ่นอื่น)
+    const KNOWN_CODENAMES = ['neon', 'helium', 'hydrogen', 'argon', 'carbon', 'opus', 'sonnet', 'haiku', 'flash', 'pro', 'oss', 'orchestrator'];
+    const STOP_TOKENS = new Set([
+        'gemini', 'claude', 'deepseek', 'gpt', 'openai', 'anthropic', 'google',
+        'code', 'cli', 'api', 'preview', 'latest', 'exp', 'experimental', 'chat', 'model', 'models',
+        'low', 'medium', 'high', 'xhigh', 'max', 'thinking', 'reasoning', 'eap', 'beta', 'alpha'
+    ]);
     const codenames = [];
-    for (const c of CODENAMES) {
+    const seenCodes = new Set();
+    for (const c of KNOWN_CODENAMES) {
         const re = new RegExp(`(?:^|[^a-z0-9])${c}(?:$|[^a-z0-9])`, 'i');
-        if (re.test(rawLower) || (c === 'carbon' && re.test(nameLower)) || (c === 'neon' && re.test(nameLower))) {
+        if (re.test(rawLower) || (c === 'carbon' && re.test(nameLower)) || (c === 'neon' && re.test(nameLower)) || (c === 'helium' && re.test(nameLower))) {
             codenames.push(c);
+            seenCodes.add(c);
         }
+    }
+    // สกัด token เฉพาะตัวแบบ Dynamic จาก baseId (เช่น gemini-lithium → 'lithium', claude-nova → 'nova')
+    const rawTokens = rawLower.split(/[^a-z0-9]+/).filter(Boolean);
+    for (const tok of rawTokens) {
+        if (seenCodes.has(tok) || STOP_TOKENS.has(tok)) continue;
+        if (/^\d+(?:\.\d+)?$/.test(tok)) continue;              // เลขเวอร์ชัน
+        if (/^v\d+(?:\.\d+)?$/.test(tok)) continue;             // v4, v5
+        if (sizeToken && tok === sizeToken) continue;           // 120b
+        if (tok.length < 3 || !/[a-z]/.test(tok)) continue;
+        codenames.push(tok);
+        seenCodes.add(tok);
     }
 
     // สร้างคำค้นหาที่แม่นยำสำหรับเว็บเสิร์ช
@@ -434,7 +460,10 @@ function matchFromCatalogs(desc, catalogs) {
 
     // 1. OpenRouter
     if (Array.isArray(catalogs.openrouter)) {
-        const hits = catalogs.openrouter.filter((m) => candidateMatchesDescriptor(m.id, m.name, desc));
+        const allHits = catalogs.openrouter.filter((m) => candidateMatchesDescriptor(m.id, m.name, desc));
+        // กันรุ่นพิเศษราคาต่างจากมาตรฐาน เช่น :batch, :free, :extended, ~alias เมื่อมีรุ่นปกติ
+        const canonicalHits = allHits.filter((m) => !/[:~]/.test(String(m.id || '')));
+        const hits = canonicalHits.length > 0 ? canonicalHits : allHits;
         if (hits.length > 0) {
             // เลือกรุ่นที่ชื่อตรงที่สุดและมีราคาครบ
             hits.sort((a, b) => {
@@ -526,6 +555,147 @@ function matchFromCatalogs(desc, catalogs) {
     }
 
     return sources;
+}
+
+// ── Official Antigravity Live Docs (models.md + blog announcements) ────────────
+async function fetchAntigravityDocs({ fetchImpl = globalThis.fetch, skipCache = false } = {}) {
+    const now = Date.now();
+    if (!skipCache && memoryAntigravityDocsCache.data && (now - memoryAntigravityDocsCache.fetchedAt) < CACHE_TTL_MS) {
+        return memoryAntigravityDocsCache.data;
+    }
+    const data = { modelsMd: '', releases: null, blogs: {} };
+    try {
+        const [modelsRes, relRes] = await Promise.allSettled([
+            fetchWithTimeout(ANTIGRAVITY_DOCS_URLS.models, { timeoutMs: 10000, accept: 'text/markdown,text/plain,*/*' }, fetchImpl)
+                .then((r) => r.ok ? r.text() : ''),
+            fetchWithTimeout(ANTIGRAVITY_DOCS_URLS.releases, { timeoutMs: 10000 }, fetchImpl)
+                .then((r) => r.ok ? r.json() : null)
+        ]);
+        if (modelsRes.status === 'fulfilled' && typeof modelsRes.value === 'string') {
+            data.modelsMd = modelsRes.value;
+        }
+        if (relRes.status === 'fulfilled' && relRes.value && typeof relRes.value === 'object') {
+            data.releases = relRes.value;
+        }
+    } catch (_) {}
+    memoryAntigravityDocsCache = { fetchedAt: now, data };
+    return data;
+}
+
+async function searchAntigravityDocs(desc, { fetchImpl = globalThis.fetch, skipCache = false } = {}) {
+    if (!desc || (desc.provider !== 'google' && desc.provider !== 'anthropic')) return [];
+    try {
+        const docs = await fetchAntigravityDocs({ fetchImpl, skipCache });
+        if (!docs || !docs.modelsMd) return [];
+        const md = docs.modelsMd;
+        const lines = md.split(/\r?\n/);
+
+        // หาแถวในตารางหรือหัวข้อที่ตรงกับโมเดลนี้ รวมถึงลิงก์ blog ทางการ (เช่น /blog/gemini-helium-in-google-antigravity)
+        let matchedRow = '';
+        let blogSlug = null;
+        for (const line of lines) {
+            if (!textMatchesDescriptorStrictly(line, desc)) continue;
+            if (!matchedRow) matchedRow = line.trim();
+            const bm = line.match(/\]\((\/blog\/[a-z0-9-]+)\)/i);
+            if (bm && !blogSlug) blogSlug = bm[1];
+        }
+
+        // ดึงหัวข้อย่อย (### <Model Name>) จาก models.md ถ้ามี
+        let sectionSnippet = '';
+        const secRe = /^###\s+(.+)$/gm;
+        let sm;
+        while ((sm = secRe.exec(md)) !== null) {
+            if (textMatchesDescriptorStrictly(sm[1], desc)) {
+                const start = sm.index;
+                const nextIdx = md.indexOf('\n##', start + 4);
+                sectionSnippet = md.slice(start, nextIdx > 0 ? nextIdx : start + 1400).replace(/\s+/g, ' ').trim();
+                break;
+            }
+        }
+
+        if (!matchedRow && !sectionSnippet) return [];
+
+        // ดึง blog post ทางการ (ถ้ามี) เพื่อเอาตัวเลข benchmark & token efficiency จริง
+        let blogSnippet = '';
+        let blogUrl = null;
+        if (blogSlug) {
+            blogUrl = `https://antigravity.google${blogSlug}`;
+            if (docs.blogs[blogSlug] === undefined) {
+                try {
+                    const bRes = await fetchWithTimeout(`${blogUrl}.md`, { timeoutMs: 8000, accept: 'text/markdown,text/plain,*/*' }, fetchImpl);
+                    docs.blogs[blogSlug] = bRes.ok ? (await bRes.text()) : '';
+                } catch (_) {
+                    docs.blogs[blogSlug] = '';
+                }
+            }
+            if (docs.blogs[blogSlug]) {
+                blogSnippet = String(docs.blogs[blogSlug]).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 1200);
+            }
+        }
+
+        const combinedSnippet = [blogSnippet, sectionSnippet, matchedRow].filter(Boolean).join(' | ').slice(0, 900);
+        const pricing = extractPricingFromText(combinedSnippet);
+        const ctxMatch = combinedSnippet.match(/Context window[:\s*]+(?:Up to\s+)?(\d+)\s*K/i);
+        const contextLength = ctxMatch ? Number(ctxMatch[1]) * 1024 : null;
+
+        return [{
+            provider: 'antigravity-docs',
+            domain: 'antigravity.google',
+            quality: 'official',
+            title: `Google Antigravity Official Docs: ${desc.prettyName}`,
+            url: blogUrl || ANTIGRAVITY_DOCS_URLS.models,
+            snippet: combinedSnippet,
+            inputUsdPer1M: pricing.inputUsdPer1M,
+            outputUsdPer1M: pricing.outputUsdPer1M,
+            contextLength
+        }];
+    } catch (_) {
+        return [];
+    }
+}
+
+/**
+ * สกัดตัวเลข Benchmark & ประสิทธิภาพโทเคนจากแหล่งข้อมูลทางการ/สาธารณะ (ไม่กุค่า)
+ */
+function extractBenchmarksAndEfficiency(sources) {
+    const list = Array.isArray(sources) ? sources : [];
+    // ยึดแหล่ง official/catalog เป็นหลักเพื่อกัน noise จากคอมเมนต์ทั่วไป
+    const trustedText = list
+        .filter((s) => s && (s.quality === 'official' || s.quality === 'catalog' || isOfficialOrCatalogDomain(s.domain)))
+        .map((s) => `${s.title || ''} ${s.snippet || ''}`)
+        .join(' \n ');
+    const allText = list.map((s) => `${s.title || ''} ${s.snippet || ''}`).join(' \n ');
+    const primary = trustedText || allText;
+
+    let intelligenceIndex = null;
+    const aaMatch = primary.match(/Artificial Analysis Intelligence Index[^.\n]{0,80}?score\s+of\s+(\d+(?:\.\d+)?)/i)
+        || primary.match(/Intelligence Index(?:\s*\(v[\d.]+\))?[^.\n]{0,40}?(?:score\s*(?:of|:)?\s*|is\s+)(\d+(?:\.\d+)?)/i);
+    if (aaMatch) {
+        const v = Number(aaMatch[1]);
+        if (Number.isFinite(v) && v >= 15 && v <= 100) intelligenceIndex = v;
+    }
+
+    let outputTokenSavingsPct = null;
+    const tokMatch = primary.match(/(?:over\s+|up to\s+)?(\d+(?:\.\d+)?)%\s+(?:fewer|less)\s+output\s+tokens/i)
+        || primary.match(/reduces?\s+output\s+tokens\s+by\s+(?:over\s+)?(\d+(?:\.\d+)?)%/i);
+    if (tokMatch) {
+        const v = Number(tokMatch[1]);
+        if (Number.isFinite(v) && v >= 5 && v <= 75) outputTokenSavingsPct = v;
+    }
+
+    let sweSweepPct = null;
+    const sweMatch = primary.match(/SWE-sweep[^.\n]{0,80}?(\d+(?:\.\d+)?)%/i);
+    if (sweMatch) {
+        const v = Number(sweMatch[1]);
+        if (Number.isFinite(v) && v > 0 && v <= 100) sweSweepPct = v;
+    }
+
+    let successorOf = null;
+    const succMatch = allText.match(/successor\s+to\s+(?:Gemini\s+(?:\d+(?:\.\d+)?\s+)?)?([a-z0-9.-]+)/i)
+        || allText.match(/replace(?:s|ing)?\s+(?:one-month-old\s+)?(?:Gemini\s+(?:\d+(?:\.\d+)?\s+)?)?([a-z0-9.-]+)/i);
+    if (succMatch) successorOf = succMatch[1].toLowerCase();
+
+    return { intelligenceIndex, outputTokenSavingsPct, sweSweepPct, successorOf };
 }
 
 // ── Live Web Search Sources ────────────────────────────────────────────────────
@@ -1027,7 +1197,10 @@ function computeConfidenceScore({ uniqueSources = [], agreement = 'low', hasInte
 
 // ── Estimate Suggested q & cost from External Evidence + Baseline ──────────────
 function estimateMetricsFromEvidence(desc, uniqueSources, agreementInfo, baselineModel = null) {
-    const baseQ = (baselineModel && baselineModel.suggested && baselineModel.suggested.q)
+    const hasBaselineQ = Boolean(baselineModel && baselineModel.suggested && baselineModel.suggested.q);
+    const isUserOverrideQ = Boolean(baselineModel && baselineModel.userOverrideQ);
+    const isBuiltin = Boolean(baselineModel && baselineModel.source === 'builtin');
+    const baseQ = hasBaselineQ
         ? {
             code: clampQ(baselineModel.suggested.q.code, 80),
             analysis: clampQ(baselineModel.suggested.q.analysis, 80),
@@ -1035,44 +1208,73 @@ function estimateMetricsFromEvidence(desc, uniqueSources, agreementInfo, baselin
         }
         : inferFallbackQ(desc);
 
-    const baseCost = (baselineModel && baselineModel.suggested && Number.isFinite(Number(baselineModel.suggested.cost)))
+    const fallbackCost = (baselineModel && baselineModel.suggested && Number.isFinite(Number(baselineModel.suggested.cost)))
         ? roundCost(baselineModel.suggested.cost, 1.0)
         : 1.0;
 
     let outputUsdPer1M = agreementInfo.medianOutputUsd;
     let inputUsdPer1M = agreementInfo.medianInputUsd;
 
-    // คำนวณ cost เทียบ Hydrogen ($7.50 / 1M output = 1.0)
-    let estimatedCost = baseCost;
+    // สกัดหลักฐาน benchmark & ประสิทธิภาพโทเคนจากแหล่งอิสระ (เช่น AA Intelligence Index, % fewer output tokens)
+    const bench = extractBenchmarksAndEfficiency(uniqueSources);
+
+    // คำนวณ listCost เทียบ Hydrogen ($7.50 / 1M output = 1.0)
+    // แล้วปรับด้วย tokenEfficiencyFactor หากมีหลักฐานทางการว่าใช้ output tokens น้อยกว่า (เช่น Helium ใช้ output น้อยกว่า 40%+)
+    let listCost = fallbackCost;
+    let estimatedCost = fallbackCost;
+    let efficiencyFactor = 1.0;
     let costSource = 'baseline';
     if (outputUsdPer1M !== null && outputUsdPer1M > 0) {
-        estimatedCost = roundCost(outputUsdPer1M / HYDROGEN_REF_OUTPUT_USD_PER_1M, baseCost);
+        listCost = roundCost(outputUsdPer1M / HYDROGEN_REF_OUTPUT_USD_PER_1M, fallbackCost);
+        if (bench.outputTokenSavingsPct !== null) {
+            // output เป็นสัดส่วนหลักของต้นทุนโควตา (~65% ของต้นทุนรวม input+output) → ลด cost จริงอย่างระมัดระวัง
+            efficiencyFactor = Number(clamp(1 - (bench.outputTokenSavingsPct * 0.65) / 100, 0.55, 1.0).toFixed(3));
+        }
+        estimatedCost = roundCost(listCost * efficiencyFactor, listCost);
         costSource = 'external';
     }
 
-    // ปรับคะแนน q เล็กน้อยจากสัญญาณภายนอกเฉพาะกรณีที่ยังไม่มี baseline หรือเป็นรุ่นใหม่
+    // ปรับคะแนน q จากหลักฐานภายนอกจริง (Artificial Analysis Intelligence Index / successor / tier)
+    // อนุญาตให้ปรับ q เมื่อ: ยังไม่มี baseline, หรือเป็นรุ่น discovered ที่ผู้ใช้ไม่ได้ตั้งค่า override ด้วยมือ
     const q = { ...baseQ };
+    let qSource = 'baseline';
     const hasPricing = outputUsdPer1M !== null;
     const hasIntelligence = uniqueSources.some((s) => Boolean(s.snippet || s.contextLength || s.matchedId));
 
-    // สำหรับรุ่นที่ยังไม่มี baseline ให้ประเมินจากราคา/บริบท/ระดับรุ่น
-    if (!baselineModel && uniqueSources.length > 0) {
-        const allText = uniqueSources.map((s) => `${s.title || ''} ${s.snippet || ''}`).join(' ');
-        const tier = detectTierHint(allText);
-        if (tier === 'flagship') {
-            q.code = Math.max(q.code, 93);
-            q.analysis = Math.max(q.analysis, 93);
-            q.chat = Math.max(q.chat, 90);
-        } else if (tier === 'economy') {
-            q.code = Math.min(q.code, 76);
-            q.analysis = Math.min(q.analysis, 76);
-            q.chat = Math.min(q.chat, 82);
+    if (!isUserOverrideQ && (!isBuiltin || !hasBaselineQ)) {
+        if (bench.intelligenceIndex !== null) {
+            // แมป Artificial Analysis v5.1 Index → สเกล q ของสมองกลาง:
+            // Hydrogen (50) → 88, Helium (55) → 91, Neon (~62) → 96
+            const aaQ = clampQ(Math.round(56 + bench.intelligenceIndex * 0.64), 80);
+            const codeBonus = bench.sweSweepPct !== null && bench.sweSweepPct >= 18 ? 1 : 0;
+            q.code = clampQ(aaQ + codeBonus);
+            q.analysis = aaQ;
+            q.chat = clampQ(Math.min(aaQ, Math.max(84, aaQ - 1)));
+            qSource = 'evidence';
+        } else if (!hasBaselineQ && uniqueSources.length > 0) {
+            const allText = uniqueSources.map((s) => `${s.title || ''} ${s.snippet || ''}`).join(' ');
+            const tier = detectTierHint(allText);
+            if (tier === 'flagship') {
+                q.code = Math.max(q.code, 93);
+                q.analysis = Math.max(q.analysis, 93);
+                q.chat = Math.max(q.chat, 90);
+                qSource = 'evidence';
+            } else if (tier === 'economy') {
+                q.code = Math.min(q.code, 76);
+                q.analysis = Math.min(q.analysis, 76);
+                q.chat = Math.min(q.chat, 82);
+                qSource = 'evidence';
+            }
         }
     }
 
     return {
         baseQ: q,
+        qSource,
         baseCost: estimatedCost,
+        listCost,
+        efficiencyFactor,
+        benchmarks: bench,
         costSource,
         inputUsdPer1M,
         outputUsdPer1M,
@@ -1084,8 +1286,10 @@ function estimateMetricsFromEvidence(desc, uniqueSources, agreementInfo, baselin
 function inferFallbackQ(desc) {
     if (desc.codenames.includes('orchestrator')) return { code: 95, analysis: 96, chat: 90 };
     if (desc.codenames.includes('opus') || desc.codenames.includes('neon')) return { code: 95, analysis: 94, chat: 91 };
-    if (desc.codenames.includes('sonnet') || desc.codenames.includes('carbon')) return { code: 90, analysis: 89, chat: 89 };
-    if (desc.codenames.includes('hydrogen') || desc.codenames.includes('pro')) return { code: 86, analysis: 87, chat: 86 };
+    if (desc.codenames.includes('carbon')) return { code: 92, analysis: 92, chat: 90 };
+    if (desc.codenames.includes('helium')) return { code: 91, analysis: 91, chat: 90 };
+    if (desc.codenames.includes('sonnet')) return { code: 90, analysis: 87, chat: 89 };
+    if (desc.codenames.includes('hydrogen') || desc.codenames.includes('pro')) return { code: 87, analysis: 88, chat: 88 };
     if (desc.codenames.includes('argon')) return { code: 82, analysis: 84, chat: 84 };
     if (desc.codenames.includes('flash') || desc.codenames.includes('haiku') || desc.codenames.includes('oss')) {
         return { code: 74, analysis: 75, chat: 80 };
@@ -1142,6 +1346,7 @@ async function researchFamily(modelId, modelName, opts = {}) {
         rawSources.push(...matchFromCatalogs(desc, catalogs));
 
         const webTasks = [
+            searchAntigravityDocs(desc, { fetchImpl, skipCache: Boolean(opts.skipCache) }),
             searchDuckDuckGo(desc, { fetchImpl }),
             searchHackerNews(desc, { fetchImpl }),
             searchHuggingFace(desc, { fetchImpl })
@@ -1211,9 +1416,12 @@ async function researchModel(modelInput, opts = {}) {
     const basisParts = [
         `วิจัยภายนอก ${conf.independentSourceCount} แหล่งอิสระ (${conf.verdict})`,
         metrics.outputUsdPer1M != null
-            ? `ราคาตลาด ~$${metrics.inputUsdPer1M ?? '?'}/$${metrics.outputUsdPer1M} ต่อ 1M tok (cost≈${metrics.baseCost})`
+            ? `ราคาตลาด ~$${metrics.inputUsdPer1M ?? '?'}/$${metrics.outputUsdPer1M} ต่อ 1M tok${metrics.efficiencyFactor < 1 ? ` · ประหยัด output ${metrics.benchmarks.outputTokenSavingsPct}% (effective cost≈${metrics.baseCost})` : ` (cost≈${metrics.baseCost})`}`
             : `ไม่พบราคาสาธารณะ ใช้ฐานอ้างอิง cost=${metrics.baseCost}`
     ];
+    if (metrics.benchmarks && metrics.benchmarks.intelligenceIndex != null) {
+        basisParts.push(`AA Index ${metrics.benchmarks.intelligenceIndex}`);
+    }
     if (famRes.agreementInfo.conflictReason) {
         basisParts.push(`⚠️ ${famRes.agreementInfo.conflictReason}`);
     }
@@ -1233,10 +1441,14 @@ async function researchModel(modelInput, opts = {}) {
         verdict: conf.verdict,
         breakdown: conf.breakdown,
         conflictReason: famRes.agreementInfo.conflictReason || null,
+        qSource: metrics.qSource,
+        benchmarks: metrics.benchmarks,
         pricing: {
             inputUsdPer1M: metrics.inputUsdPer1M,
             outputUsdPer1M: metrics.outputUsdPer1M,
             costSource: metrics.costSource,
+            listCost: metrics.listCost,
+            efficiencyFactor: metrics.efficiencyFactor,
             baseCost: metrics.baseCost,
             effectiveCost
         },
@@ -1334,9 +1546,12 @@ async function researchModels(models, opts = {}) {
         const basisParts = [
             `วิจัยภายนอก ${conf.independentSourceCount} แหล่งอิสระ (${conf.verdict})`,
             metrics.outputUsdPer1M != null
-                ? `ราคาตลาด ~$${metrics.inputUsdPer1M ?? '?'}/$${metrics.outputUsdPer1M} ต่อ 1M tok (cost≈${metrics.baseCost})`
+                ? `ราคาตลาด ~$${metrics.inputUsdPer1M ?? '?'}/$${metrics.outputUsdPer1M} ต่อ 1M tok${metrics.efficiencyFactor < 1 ? ` · ประหยัด output ${metrics.benchmarks.outputTokenSavingsPct}% (effective cost≈${metrics.baseCost})` : ` (cost≈${metrics.baseCost})`}`
                 : `ไม่พบราคาสาธารณะ ใช้ฐานอ้างอิง cost=${metrics.baseCost}`
         ];
+        if (metrics.benchmarks && metrics.benchmarks.intelligenceIndex != null) {
+            basisParts.push(`AA Index ${metrics.benchmarks.intelligenceIndex}`);
+        }
         if (famRes.agreementInfo.conflictReason) {
             basisParts.push(`⚠️ ${famRes.agreementInfo.conflictReason}`);
         }
@@ -1356,10 +1571,14 @@ async function researchModels(models, opts = {}) {
             verdict: conf.verdict,
             breakdown: conf.breakdown,
             conflictReason: famRes.agreementInfo.conflictReason || null,
+            qSource: metrics.qSource,
+            benchmarks: metrics.benchmarks,
             pricing: {
                 inputUsdPer1M: metrics.inputUsdPer1M,
                 outputUsdPer1M: metrics.outputUsdPer1M,
                 costSource: metrics.costSource,
+                listCost: metrics.listCost,
+                efficiencyFactor: metrics.efficiencyFactor,
                 baseCost: metrics.baseCost,
                 effectiveCost
             },
@@ -1505,7 +1724,7 @@ async function synthesizeRankingWithGemini(rankedModels, opts = {}) {
     // 2. Fallback: ลองเรียก agy CLI ด้วยโมเดล Gemini 4 รุ่นใหม่ (ถ้ามีและไม่ได้ปิดไว้)
     const agyBin = opts.agyBin || process.env.AGY_BIN || path.join(HOME_DIR, '.local/bin/agy');
     if (opts.allowAgyCli && fs.existsSync(agyBin)) {
-        const model = opts.agyModel || 'gemini-4-hydrogen-low';
+        const model = opts.agyModel || 'gemini-helium-low';
         return new Promise((resolve) => {
             execFile(
                 agyBin,
@@ -1527,6 +1746,7 @@ async function synthesizeRankingWithGemini(rankedModels, opts = {}) {
 
 function clearCaches() {
     memoryCatalogCache = { fetchedAt: 0, data: null };
+    memoryAntigravityDocsCache = { fetchedAt: 0, data: null };
     memoryFamilyCache.clear();
 }
 
@@ -1542,6 +1762,9 @@ module.exports = {
     parseModelDescriptor,
     candidateMatchesDescriptor,
     fetchPublicCatalogs,
+    fetchAntigravityDocs,
+    searchAntigravityDocs,
+    extractBenchmarksAndEfficiency,
     matchFromCatalogs,
     deduplicateSourcesByDomain,
     isAggregatorCatalogSource,

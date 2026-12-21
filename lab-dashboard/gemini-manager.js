@@ -862,7 +862,7 @@ function ensureSessionsStoreSync() {
         const defSess = {
             id: 'sess_default',
             title: title || 'แชทเริ่มต้น',
-            model: 'gemini-4-hydrogen-high',
+            model: typeof aiRouter.getBestWorkhorseModel === 'function' ? aiRouter.getBestWorkhorseModel('high') : 'gemini-helium-high',
             cwd: PROJECTS_BASE,
             mode: 'exec',
             agyConversationId: null,
@@ -1009,7 +1009,8 @@ function scheduleAutoTitling(sessionId, userPrompt) {
         const acc = aiRouter.getAgyAccount('g1');
         if (!acc || !acc.ready || !fs.existsSync(AGY_BIN)) return;
         const promptText = `สรุปเนื้อหาข้อความต่อไปนี้ให้เป็นชื่อหัวข้อแชทภาษาไทยที่กระชับ ชัดเจน ตรงประเด็น (ความยาว 4-8 คำ) พร้อมใส่อีโมจิที่เข้ากับเนื้อหา 1 ตัวข้างหน้าสุด ห้ามใส่เครื่องหมายคำพูด ห้ามมีคำอธิบายอื่น ให้ตอบเฉพาะชื่อหัวข้อเท่านั้น:\n\n${cleanPrompt.slice(0, 400)}`;
-        const args = ['-p', promptText, '--model', 'gemini-4-hydrogen-low', '--disable-slash-commands', '--print-timeout', '15s'];
+        const titleModel = typeof aiRouter.getBestWorkhorseModel === 'function' ? aiRouter.getBestWorkhorseModel('low') : 'gemini-helium-low';
+        const args = ['-p', promptText, '--model', titleModel, '--disable-slash-commands', '--print-timeout', '15s'];
         execFile(AGY_BIN, args, { timeout: 20000, env: { ...process.env, HOME: acc.home, FORCE_COLOR: '0' } }, (err, stdout) => {
             if (err || !stdout) return;
             const lines = stdout.trim().replace(/["']/g, '').split('\n').map(l => l.trim()).filter(Boolean);
@@ -1354,7 +1355,11 @@ function createSession({ title = 'แชทใหม่', model = null, cwd = PR
 // ── Handoff: เริ่มแชทใหม่พร้อมสรุปละเอียดของแชทเดิม (2026-12-05) ─────────────────
 // ห้องยาว (context หลักล้าน tok) → สรุปด้วยโมเดลถูกสุดครั้งเดียว แล้วเปิดห้องใหม่ที่มีสรุปเป็นข้อความแรก
 // ห้องใหม่ส่งแค่สรุป (≤12K ตัวอักษร) แทน context เดิมทั้งก้อน และสรุปถูกปักหมุดใน history bridge เสมอ
-const HANDOFF_MODEL = process.env.CHAT_HANDOFF_MODEL || 'gemini-4-hydrogen-low';
+const HANDOFF_MODEL_OVERRIDE = process.env.CHAT_HANDOFF_MODEL || '';
+function getHandoffModel() {
+    if (HANDOFF_MODEL_OVERRIDE) return HANDOFF_MODEL_OVERRIDE;
+    return typeof aiRouter.getBestWorkhorseModel === 'function' ? aiRouter.getBestWorkhorseModel('low') : 'gemini-helium-low';
+}
 const HANDOFF_SUMMARY_MAX_CHARS = 12000;
 // argv หนึ่งตัวยาวได้ไม่เกิน 128KB (MAX_ARG_STRLEN) และอักษรไทยใช้ 3 bytes
 const HANDOFF_MAX_PROMPT_BYTES = 110 * 1024;
@@ -1437,7 +1442,8 @@ function fallbackHandoffSummary(messages) {
 
 function runAgySummary(acc, promptText) {
     return new Promise((resolve) => {
-        const args = ['-p', promptText, '--model', HANDOFF_MODEL, '--disable-slash-commands', '--print-timeout', `${Math.floor(HANDOFF_TIMEOUT_MS / 1000) - 10}s`];
+        const handoffModel = getHandoffModel();
+        const args = ['-p', promptText, '--model', handoffModel, '--disable-slash-commands', '--print-timeout', `${Math.floor(HANDOFF_TIMEOUT_MS / 1000) - 10}s`];
         execFile(AGY_BIN, args, {
             timeout: HANDOFF_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024, cwd: os.tmpdir(),
             env: { ...process.env, HOME: acc.home, FORCE_COLOR: '0' }
@@ -1455,7 +1461,7 @@ async function summarizeForHandoff(messages, title, { runner = runAgySummary, ac
     const accs = accounts || (fs.existsSync(AGY_BIN) ? aiRouter.listAgyAccounts().filter((a) => a.ready) : []);
     for (const acc of accs) {
         const out = await runner(acc, promptText);
-        if (out) return { text: out.slice(0, HANDOFF_SUMMARY_MAX_CHARS), engine: HANDOFF_MODEL, account: acc.id };
+        if (out) return { text: out.slice(0, HANDOFF_SUMMARY_MAX_CHARS), engine: handoffModel, account: acc.id };
     }
     return { text: fallbackHandoffSummary(messages).slice(0, HANDOFF_SUMMARY_MAX_CHARS), engine: 'fallback' };
 }
@@ -2417,7 +2423,7 @@ function buildBrowserVisionPrompt(rawPrompt, sessionId, browserVision) {
 }
 
 // ── Execute Prompt Stream ────────────────────────────────────────────────────
-function executePrompt({ sessionId = null, jobId = null, prompt, images = [], mode = 'exec', cwd = PROJECTS_BASE, model = 'gemini-4-hydrogen-high', resetSession = false, agyAccount = null, routeBanner = '', deferPersist = false, routerDirective = '', browserVision = false, fromRecovery = false, freshConversation = false, isAuto = false, attempts = null }, onChunk, onDone) {
+function executePrompt({ sessionId = null, jobId = null, prompt, images = [], mode = 'exec', cwd = PROJECTS_BASE, model = (typeof aiRouter.getBestWorkhorseModel === 'function' ? aiRouter.getBestWorkhorseModel('high') : 'gemini-helium-high'), resetSession = false, agyAccount = null, routeBanner = '', deferPersist = false, routerDirective = '', browserVision = false, fromRecovery = false, freshConversation = false, isAuto = false, attempts = null }, onChunk, onDone) {
     const sid0 = resolveSessionId(sessionId);
     if (!fromRecovery && !deferPersist) {
         clearRecoveryForSession(sid0);

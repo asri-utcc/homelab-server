@@ -4524,7 +4524,7 @@ function initCentralBrainSettingsUI(notify) {
         economy: {
             crossTeamEnabled: true, crossTeamMinComplexity: 90, crossTeamMaxWorkers: 2,
             crossTeamMinSubtasks: 3, teamEstCostPct: 25, soloReviewEnabled: true, soloReviewMinComplexity: 70, executorStepDown: true, qualityLearning: true,
-            crossTeamWorkerDefaultModel: 'hydrogen', crossTeamAllowNeonWorkers: false, crossTeamMaxReworkRounds: 1,
+            crossTeamWorkerDefaultModel: 'helium', crossTeamAllowNeonWorkers: false, crossTeamMaxReworkRounds: 1,
             crossTeamMinWorkerQuotaPct: 25, geminiUseWeeklyLimit: true, geminiWeeklySoftGate: true,
             fiveHourConservePct: 20, fiveHourCriticalPct: 10, economyMode: 'economy',
             continuationMaxComplexity: 65, burnAlertEnabled: true, burnAlertDropPct: 25, burnAlertWindowMin: 60
@@ -4532,7 +4532,7 @@ function initCentralBrainSettingsUI(notify) {
         balanced: {
             crossTeamEnabled: true, crossTeamMinComplexity: 85, crossTeamMaxWorkers: 3,
             crossTeamMinSubtasks: 3, teamEstCostPct: 25, soloReviewEnabled: true, soloReviewMinComplexity: 65, executorStepDown: true, qualityLearning: true,
-            crossTeamWorkerDefaultModel: 'hydrogen', crossTeamAllowNeonWorkers: false, crossTeamMaxReworkRounds: 1,
+            crossTeamWorkerDefaultModel: 'helium', crossTeamAllowNeonWorkers: false, crossTeamMaxReworkRounds: 1,
             crossTeamMinWorkerQuotaPct: 20, geminiUseWeeklyLimit: true, geminiWeeklySoftGate: true,
             fiveHourConservePct: 15, fiveHourCriticalPct: 8, economyMode: 'balanced',
             continuationMaxComplexity: 74, burnAlertEnabled: true, burnAlertDropPct: 30, burnAlertWindowMin: 60
@@ -4540,7 +4540,7 @@ function initCentralBrainSettingsUI(notify) {
         'smart-ladder': {
             crossTeamEnabled: true, crossTeamMinComplexity: 85, crossTeamMaxWorkers: 3,
             crossTeamMinSubtasks: 3, teamEstCostPct: 25, soloReviewEnabled: true, soloReviewMinComplexity: 40, executorStepDown: false, qualityLearning: true,
-            crossTeamWorkerDefaultModel: 'hydrogen', crossTeamAllowNeonWorkers: false, crossTeamMaxReworkRounds: 1,
+            crossTeamWorkerDefaultModel: 'helium', crossTeamAllowNeonWorkers: false, crossTeamMaxReworkRounds: 1,
             crossTeamMinWorkerQuotaPct: 20, geminiUseWeeklyLimit: true, geminiWeeklySoftGate: true,
             fiveHourConservePct: 15, fiveHourCriticalPct: 8, economyMode: 'smart-ladder',
             continuationMaxComplexity: 74, burnAlertEnabled: true, burnAlertDropPct: 30, burnAlertWindowMin: 60
@@ -4578,7 +4578,7 @@ function initCentralBrainSettingsUI(notify) {
             crossTeamEnabled: !!elCtEnabled.checked,
             crossTeamMinComplexity: clampNum(elCtMinNum.value, 40, 100, 85),
             crossTeamMaxWorkers: clampNum(elCtMaxWorkers?.value, 1, 6, 3),
-            crossTeamWorkerDefaultModel: elCtWorkerModel?.value || 'hydrogen',
+            crossTeamWorkerDefaultModel: elCtWorkerModel?.value || 'helium',
             crossTeamAllowNeonWorkers: !!elCtAllowNeon?.checked,
             crossTeamMaxReworkRounds: clampNum(elCtMaxRework?.value, 0, 2, 1),
             crossTeamMinWorkerQuotaPct: clampNum(elMinWorkerQuota?.value, 5, 60, 20),
@@ -4643,7 +4643,7 @@ function initCentralBrainSettingsUI(notify) {
         elCtMinRange.value = String(cfg.crossTeamMinComplexity ?? 85);
         elCtMinNum.value = String(cfg.crossTeamMinComplexity ?? 85);
         if (elCtMaxWorkers) elCtMaxWorkers.value = String(cfg.crossTeamMaxWorkers ?? 3);
-        if (elCtWorkerModel) elCtWorkerModel.value = cfg.crossTeamWorkerDefaultModel || 'hydrogen';
+        if (elCtWorkerModel) elCtWorkerModel.value = cfg.crossTeamWorkerDefaultModel || 'helium';
         if (elCtAllowNeon) elCtAllowNeon.checked = Boolean(cfg.crossTeamAllowNeonWorkers);
         if (elCtMaxRework) elCtMaxRework.value = String(cfg.crossTeamMaxReworkRounds ?? 1);
         if (elContMax) elContMax.value = String(cfg.continuationMaxComplexity ?? 74);

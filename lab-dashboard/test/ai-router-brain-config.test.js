@@ -35,7 +35,7 @@ test('config store: ค่าเริ่มต้นตรงตามแผน
     assert.equal(def.crossTeamEnabled, true);
     assert.equal(def.crossTeamMinComplexity, 85);
     assert.equal(def.crossTeamMaxWorkers, 3);
-    assert.equal(def.crossTeamWorkerDefaultModel, 'hydrogen');
+    assert.equal(def.crossTeamWorkerDefaultModel, 'helium');
     assert.equal(def.crossTeamAllowNeonWorkers, false);
     assert.equal(def.geminiUseWeeklyLimit, true);
     assert.equal(def.geminiWeeklySoftGate, true);
@@ -53,7 +53,7 @@ test('config store: ค่าเริ่มต้นตรงตามแผน
     });
     assert.equal(updated.crossTeamMinComplexity, 100);
     assert.equal(updated.crossTeamMaxWorkers, 1);
-    assert.equal(updated.crossTeamWorkerDefaultModel, 'hydrogen');
+    assert.equal(updated.crossTeamWorkerDefaultModel, 'helium');
     assert.equal(updated.fiveHourConservePct, 10);
     assert.equal(updated.fiveHourCriticalPct, 8);
     assert.equal(updated.economyMode, 'economy');
@@ -174,7 +174,7 @@ test('continuationMaxComplexity: จำกัดเพดานคำสั่�
     assert.equal(cls80.continuation.cappedFrom, undefined);
 });
 
-test('economyMode: balanced/economy เลือก Hydrogen/Flash เหนือ Neon สำหรับงานระดับ medium', async () => {
+test('economyMode: balanced/economy เลือก Workhorse (Helium/Hydrogen/Flash) เหนือ Neon สำหรับงานระดับ medium', async () => {
     const healthyQuota = {
         ok: true,
         account: 'g1',
@@ -192,10 +192,10 @@ test('economyMode: balanced/economy เลือก Hydrogen/Flash เหนื�
     const candsMed = await router.buildCandidates({ type: 'code', complexity: 50, tier: 'medium' });
     const topAgyMed = candsMed.find((c) => c.engine === 'agy' && agyIsGemini(c.model));
     assert.ok(topAgyMed, 'ต้องมีผู้สมัคร Gemini');
-    assert.match(topAgyMed.model, /hydrogen|flash/i, `คาดหวัง Hydrogen/Flash แต่งาน medium ได้ ${topAgyMed.model}`);
+    assert.match(topAgyMed.model, /helium|hydrogen|flash/i, `คาดหวัง Helium/Hydrogen/Flash แต่งาน medium ได้ ${topAgyMed.model}`);
 
     function agyIsGemini(m) {
-        return /hydrogen|flash|neon/i.test(m) && !/orchestrator/i.test(m);
+        return /helium|hydrogen|flash|neon/i.test(m) && !/orchestrator/i.test(m);
     }
 });
 

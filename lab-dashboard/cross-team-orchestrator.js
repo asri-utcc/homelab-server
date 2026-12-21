@@ -338,7 +338,7 @@ function sanitizeTasks(rawTasks, { cwd, mode, maxTasks, allowNeonWorkers, defaul
     if (!Array.isArray(rawTasks)) return [];
     const cfg = typeof aiRouter.getConfig === 'function' ? aiRouter.getConfig() : {};
     const limitTasks = Math.max(1, Math.min(MAX_SUBTASKS, maxTasks || cfg.crossTeamMaxWorkers || 3));
-    const fallbackModel = defaultWorkerModel || cfg.crossTeamWorkerDefaultModel || 'hydrogen';
+    const fallbackModel = defaultWorkerModel || cfg.crossTeamWorkerDefaultModel || (typeof aiRouter.getDynamicDefaultWorkerKey === 'function' ? aiRouter.getDynamicDefaultWorkerKey() : 'helium');
     const allowNeon = allowNeonWorkers !== undefined ? Boolean(allowNeonWorkers) : Boolean(cfg.crossTeamAllowNeonWorkers);
     const out = [];
     const seenIds = new Set();
@@ -369,7 +369,7 @@ function sanitizeTasks(rawTasks, { cwd, mode, maxTasks, allowNeonWorkers, defaul
 
         let model = aiRouter.normalizeWorkerFamily(raw.model || fallbackModel, fallbackModel);
         if (!allowNeon && model === 'neon') {
-            model = fallbackModel !== 'neon' ? fallbackModel : 'hydrogen';
+            model = fallbackModel !== 'neon' ? fallbackModel : (typeof aiRouter.getDynamicDefaultWorkerKey === 'function' ? aiRouter.getDynamicDefaultWorkerKey() : 'helium');
         }
 
         out.push({
@@ -524,7 +524,26 @@ function buildArchitectPrompt({ prompt, history, imagePaths, cwd, mode, workerAc
     const cfg = typeof aiRouter.getConfig === 'function' ? aiRouter.getConfig() : {};
     const workerLimit = Math.max(1, Math.min(MAX_SUBTASKS, maxWorkers || cfg.crossTeamMaxWorkers || 3));
     const allowNeon = allowNeonWorkers !== undefined ? Boolean(allowNeonWorkers) : Boolean(cfg.crossTeamAllowNeonWorkers);
-    const dfltModel = defaultWorkerModel || cfg.crossTeamWorkerDefaultModel || 'hydrogen';
+    const dfltModel = defaultWorkerModel || cfg.crossTeamWorkerDefaultModel || (typeof aiRouter.getDynamicDefaultWorkerKey === 'function' ? aiRouter.getDynamicDefaultWorkerKey() : 'helium');
+    const dynamicWorkers = (typeof aiRouter.getRouterUiMeta === 'function' && aiRouter.getRouterUiMeta().workerModels) || [];
+    const workerLines = dynamicWorkers.length
+        ? dynamicWorkers.map((w) => {
+            if (w.id === 'neon') {
+                return allowNeon
+                    ? `   - "neon": ${w.label} (ต้นทุน ${w.cost}×) — ใช้เฉพาะจุดที่ตรรกะซับซ้อนมากจริง ๆ`
+                    : `   - "neon": (ถูกจำกัดในโหมดประหยัด — หากระบุมาจะถูกปรับเป็น ${dfltModel} อัตโนมัติ)`;
+            }
+            const tag = w.id === dfltModel ? ' (ค่าเริ่มต้นแนะนำ — เร็วและคุ้มโควตาที่สุด)' : '';
+            return `   - "${w.id}": ${w.label} (ต้นทุน ${w.cost}×)${tag}`;
+        })
+        : [
+            '   - "helium": (ค่าเริ่มต้นแนะนำ) งานโค้ดทั่วไป/UI/API/รันเทสต์/สคริปต์มาตรฐาน (ฉลาดกว่าและประหยัดโทเคนกว่า Hydrogen)',
+            '   - "hydrogen": งานโค้ดทั่วไป/สำรอง',
+            allowNeon
+                ? '   - "neon": ใช้เฉพาะจุดที่ตรรกะซับซ้อนมากจริง ๆ (แพงกว่า)'
+                : `   - "neon": (ถูกจำกัดในโหมดประหยัด — หากระบุมาจะถูกปรับเป็น ${dfltModel} อัตโนมัติ)`
+        ];
+    const workerEnum = dynamicWorkers.length ? dynamicWorkers.map((w) => w.id).join('|') : 'helium|hydrogen|neon|carbon';
     const accInfo = workerAccounts && workerAccounts.length
         ? workerAccounts.map((a) => `${a.accountLabel} (${a.remainingPct ?? '?'}%)`).join(', ')
         : 'Gemini (single account)';
@@ -538,12 +557,7 @@ function buildArchitectPrompt({ prompt, history, imagePaths, cwd, mode, workerAc
         '1. **ห้ามแก้ไข สร้าง หรือลบไฟล์ใดๆ เด็ดขาด** (Strict Read-Only) — ให้ใช้เครื่องมืออ่าน/ค้นไฟล์/ตรวจโครงสร้างเพื่อวางพิมพ์เขียวเท่านั้น',
         '2. วางพิมพ์เขียวให้ละเอียด ระบุ path ไฟล์จริง ชื่อฟังก์ชัน จุดที่ต้องแก้ และคำสั่งตรวจสอบให้ชัดเจน เพื่อไม่ให้ Worker หลุดบริบท',
         `3. แตกงานให้ทีม Gemini Workers เป็น **1 ถึง ${workerLimit} ข้อย่อย** (เท่าที่จำเป็น อย่าซอยถี่เกินไป) และเน้นประหยัดโควตา (ค่าเริ่มต้นแนะนำ "${dfltModel}"):`,
-        '   - "hydrogen": (ค่าเริ่มต้นแนะนำ) งานโค้ดทั่วไป/UI/API/รันเทสต์/สคริปต์มาตรฐาน',
-        '   - "flash": งานอ่าน/ค้นข้อมูล/สรุปไฟล์/ตรวจเช็กสถานะแบบเร็ว (ประหยัดที่สุด)',
-        allowNeon
-            ? '   - "neon": ใช้เฉพาะจุดที่ตรรกะซับซ้อนมากจริง ๆ (แพงกว่า Hydrogen 2 เท่า)'
-            : '   - "neon": (ถูกจำกัดในโหมดประหยัด — หากระบุมาจะถูกปรับเป็น hydrogen อัตโนมัติ)',
-        '   - "argon": งานวิเคราะห์/เทอร์มินัลเพิ่มเติม',
+        ...workerLines,
         '4. **กติกากันไฟล์ชนกัน (สำคัญมาก):**',
         '   - ระบุ `access`: `"read"` (อ่าน/ตรวจอย่างเดียว) หรือ `"write"` (แก้ไข/สร้างไฟล์)',
         '   - ระบุ `files`: รายชื่อ path ไฟล์ทุกไฟล์ที่ข้อย่อยนั้นแตะ (ห้ามเว้นว่างถ้าอยากให้รันขนานกับข้ออื่น)',
@@ -570,7 +584,7 @@ function buildArchitectPrompt({ prompt, history, imagePaths, cwd, mode, workerAc
         '    {',
         '      "id": "t1",',
         '      "title": "ชื่อข้อย่อยสั้นๆ ภาษาไทย",',
-        '      "model": "neon|hydrogen|flash|argon",',
+        `      "model": "${workerEnum}",`,
         '      "access": "read|write",',
         '      "files": ["/abs/or/relative/path.js"],',
         '      "depends_on": [],',

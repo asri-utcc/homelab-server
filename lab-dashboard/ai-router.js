@@ -33,8 +33,9 @@ const TOKEN_REL = '.gemini/antigravity-cli/antigravity-oauth-token';
 const LOG_FILE = process.env.AI_ROUTER_LOG_FILE
     || (process.env.NODE_TEST_CONTEXT ? path.join(os.tmpdir(), `ai-router-log-test-${process.pid}.jsonl`) : path.join(HOME_DIR, '.gemini/ai-router-log.jsonl'));
 const CLASSIFY_CWD = path.join(HOME_DIR, '.gemini/router-tmp');
-// ตัวคัดงาน = โมเดลที่ถูกที่สุดที่ยังมีใน agy (Gemini 3.8 Flash ถูกถอดเมื่อ 2026-12-01)
-const CLASSIFIER_MODEL = process.env.AI_ROUTER_CLASSIFIER_MODEL || 'gemini-4-hydrogen-low';
+// ตัวคัดงานเริ่มต้น (แบบ Dynamic ผ่าน getClassifierModel() — เลือก Google workhorse ที่เร็วและคุ้มที่สุดอัตโนมัติ)
+const CLASSIFIER_MODEL_OVERRIDE = process.env.AI_ROUTER_CLASSIFIER_MODEL || '';
+const CLASSIFIER_MODEL = CLASSIFIER_MODEL_OVERRIDE || 'gemini-helium-low';
 const OUTCOMES_FILE = process.env.AI_ROUTER_OUTCOMES_FILE || path.join(HOME_DIR, '.gemini/ai-router-outcomes.jsonl');
 const CONFIG_FILE = process.env.AI_ROUTER_CONFIG_FILE || path.join(HOME_DIR, '.gemini/ai-router-config.json');
 
@@ -43,7 +44,7 @@ const DEFAULT_CONFIG = Object.freeze({
     crossTeamEnabled: true,
     crossTeamMinComplexity: 85,          // 40..100 (default 85)
     crossTeamMaxWorkers: 3,              // 1..6 (default 3)
-    crossTeamWorkerDefaultModel: 'hydrogen', // 'hydrogen' | 'flash' | 'neon' | 'argon'
+    crossTeamWorkerDefaultModel: 'helium', // dynamic workhorse: 'helium' | 'hydrogen' | 'neon' | 'carbon' | ...
     crossTeamAllowNeonWorkers: false,    // false = reserve Neon for Architect & xhigh/#สูงมาก
     crossTeamMaxReworkRounds: 1,         // 0..2
     crossTeamMinWorkerQuotaPct: 20,      // 5..60 (%)
@@ -74,7 +75,7 @@ const DEFAULT_CONFIG = Object.freeze({
     burnAlertWindowMin: 60               // 15..240 (minutes)
 });
 
-const VALID_WORKER_MODELS = new Set(['hydrogen', 'flash', 'neon', 'argon']);
+const VALID_WORKER_MODELS = new Set(['helium', 'hydrogen', 'flash', 'neon', 'carbon', 'argon']);
 function isValidWorkerModel(key) {
     if (!key) return false;
     if (VALID_WORKER_MODELS.has(key)) return true;
@@ -253,12 +254,17 @@ const MODEL_FAMILIES = [
     // GPT-OSS 120B: อยู่ pool "Claude & GPT" เดียวกับ Claude บน agy (pool เล็ก) · ราคาตลาด ~$0.15/$0.60 (ประมาณการ
     // ไม่ได้อยู่ในตารางของบังยี) → กินโควตา pool นี้น้อยมาก เหมาะกับงานเบาที่อยากใช้ pool Claude & GPT แบบประหยัด
     { id: 'gpt-oss', engine: 'agy', label: 'GPT-OSS 120B', variants: ['medium'], prefix: 'gpt-oss-120b-', q: { code: 76, analysis: 78, chat: 80 }, cost: 0.08 },
-    // ── Gemini (บทบาทตามตาราง Antigravity ที่บังยีให้มา 2026-11-21) ──
+    // ── Gemini (Antigravity 2026-12: Neon, Carbon, Helium, Hydrogen + Dynamic Registry Sync) ──
     // Neon: ตัวหลักที่ฉลาดและคุ้มค่าที่สุด · โค้ดซับซ้อนใกล้รุ่นท็อป · หลอนต่ำสุด · ปรับตามคำสั่งกลางทางได้ดี · pool Gemini
     { id: 'gemini-neon', engine: 'agy', label: 'Gemini 4 Neon', variants: ['low', 'medium', 'high', 'xhigh'], prefix: 'gemini-4-neon-', q: { code: 96, analysis: 96, chat: 92 }, cost: 2 },
+    // Carbon: รุ่น deep verification ($4/$20) · ต้นทุนสูงกว่า Neon → Pareto จัดเป็นสำรองเมื่อมี Neon
+    { id: 'gemini-carbon', engine: 'agy', label: 'Gemini 4 Carbon', variants: ['low', 'medium', 'high'], prefix: 'gemini-4-carbon-', q: { code: 92, analysis: 92, chat: 90 }, cost: 2.667 },
     // Orchestrator (Neon): Neon วางแผน + โมเดลเร็วลงมือ ในแชทเดียว · ใช้เฉพาะงานใหญ่ที่แบ่งได้ (requires: parallel)
     { id: 'gemini-orchestrator', engine: 'agy', label: 'Orchestrator (Neon)', variants: [null], model: 'gemini-pro-orchestrator-neon', q: { code: 98, analysis: 98, chat: 90 }, cost: 2.4, requires: 'parallel', nativeTeam: true },
-    // Hydrogen: ม้างานประจำวัน แทน Flash · เร็วกว่า Flash 2.5× · ประหยัดโทเคน · หลอนน้อยกว่า 5× · เก่งเทอร์มินัล/แก้โค้ดเร็ว
+    // Helium (2026-12-18): ม้างานประจำวันตัวใหม่แทน Hydrogen · AA Index 55 (vs Hydrogen 50) · ประหยัด output token >40% · เร็วขึ้น 2x
+    // ราคาตลาด $1.50/$7.50 (=1.0) × efficiency ~0.74 → effective cost ~0.74 (อัปเดตสดจาก registry ได้ตลอด)
+    { id: 'gemini-helium', engine: 'agy', label: 'Gemini Helium', variants: ['low', 'medium', 'high', 'xhigh'], prefix: 'gemini-helium-', q: { code: 91, analysis: 91, chat: 90 }, cost: 0.74 },
+    // Hydrogen: ม้างานรุ่นก่อนหน้า · ราคา $1.50/$7.50 (=1.0) · ถูก Helium กลบใน Pareto (เก็บเป็นสำรองอัตโนมัติ)
     { id: 'gemini-hydrogen', engine: 'agy', label: 'Gemini 4 Hydrogen', variants: ['low', 'medium', 'high', 'xhigh'], prefix: 'gemini-4-hydrogen-', q: { code: 87, analysis: 88, chat: 88 }, cost: 1 },
     // Argon: รุ่นก่อนหน้า (legacy) ราคาเท่า Neon แต่ด้อยกว่า · ประโยชน์เดียวคือ pool แยก (weekly อย่างเดียว) ไว้ระบายโควตาที่จะหมดอายุ
     { id: 'gemini-argon', engine: 'agy', label: 'Gemini 4 Argon', variants: ['low', 'medium', 'high'], prefix: 'gemini-4-argon-', q: { code: 82, analysis: 84, chat: 84 }, cost: 2 },
@@ -277,6 +283,7 @@ const DEEPSEEK_MODELS = [
 // ใช้เฉพาะงานเบา–กลาง (Smart Split) เพื่อประหยัดโควตา Native Engine และบาลานซ์ระหว่าง acc1/acc2
 const GEMINI_WEB_FAMILIES = [
     { id: 'gemini-web-auto', slug: 'auto', engine: 'gemini-web', label: 'Gemini Web · Auto', variants: [null], q: { code: 70, analysis: 76, chat: 80 }, cost: 0.4 },
+    { id: 'gemini-web-helium', slug: 'helium', engine: 'gemini-web', label: 'Gemini Web · Helium', variants: [null], q: { code: 80, analysis: 86, chat: 88 }, cost: 0.55 },
     { id: 'gemini-web-hydrogen', slug: 'hydrogen', engine: 'gemini-web', label: 'Gemini Web · 4 Hydrogen', variants: [null], q: { code: 76, analysis: 84, chat: 86 }, cost: 0.65 },
     { id: 'gemini-web-neon', slug: 'neon', engine: 'gemini-web', label: 'Gemini Web · Neon', variants: [null], q: { code: 80, analysis: 88, chat: 88 }, cost: 0.9 }
 ];
@@ -387,6 +394,95 @@ function standbyIds(qType) {
     } catch (_) {
         return new Set();
     }
+}
+
+/**
+ * จัดบทบาทโมเดลแบบ Dynamic จาก activeFamilies() + Pareto + ต้นทุนจริง + ความฉลาด (q)
+ * ไม่มีชื่อโมเดลตายตัว: เมื่อมีรุ่นใหม่ (เช่น Helium หรือรุ่นในอนาคต) ที่ฉลาดกว่า/คุ้มกว่า สมองกลางสลับให้อัตโนมัติทันที
+ */
+function avgFamilyQ(f) {
+    const q = (f && f.q) || {};
+    return ((Number(q.code) || 75) * 0.45 + (Number(q.analysis) || 75) * 0.35 + (Number(q.chat) || 75) * 0.20);
+}
+
+function isFamilyStandby(f, standbySet) {
+    if (!f || !standbySet || standbySet.size === 0) return false;
+    const variants = Array.isArray(f.variants) && f.variants.length ? f.variants : [null];
+    return variants.every((v) => standbySet.has(f.model || `${f.prefix || ''}${v}`));
+}
+
+function resolveDynamicRoles(fams = null) {
+    const families = Array.isArray(fams) ? fams : activeFamilies();
+    const standbyCode = standbyIds('code');
+
+    const googleSingles = families.filter((f) => f && f.engine === 'agy' && !f.requires
+        && agyPoolId(f.model || `${f.prefix || ''}${(f.variants || [])[0] || ''}`) === 'gemini');
+
+    const claudeSingles = families.filter((f) => f && !f.requires
+        && (f.engine === 'claude-code' || (f.engine === 'agy' && /^claude/i.test(f.id || f.prefix || ''))));
+
+    const maxGoogleQ = googleSingles.reduce((m, f) => Math.max(m, avgFamilyQ(f)), 0);
+    // Google Flagship: ความฉลาดสูงสุดก่อน → non-standby (Pareto frontier) → คุ้มกว่าก่อน
+    const googleFlagship = [...googleSingles]
+        .sort((a, b) =>
+            (Number(avgFamilyQ(b) >= maxGoogleQ - 1.5) - Number(avgFamilyQ(a) >= maxGoogleQ - 1.5))
+            || (Number(!isFamilyStandby(b, standbyCode)) - Number(!isFamilyStandby(a, standbyCode)))
+            || (avgFamilyQ(b) - avgFamilyQ(a))
+            || (familyCost(a) - familyCost(b)))
+        .map((f) => f.id);
+
+    // Google Workhorse: รุ่นคุ้มค่า/ประหยัด (ต้นทุน ≤ 1.4 หรือไม่ใช่ตัวแพงสุด) → non-standby ก่อน → value (q/cost) → q
+    const flagshipId = googleFlagship[0] || null;
+    const googleWorkhorsePool = googleSingles.filter((f) => f.id !== flagshipId && familyCost(f) <= 1.5);
+    const workhorseSrc = googleWorkhorsePool.length ? googleWorkhorsePool : googleSingles;
+    const googleWorkhorse = [...workhorseSrc]
+        .sort((a, b) =>
+            (Number(!isFamilyStandby(b, standbyCode)) - Number(!isFamilyStandby(a, standbyCode)))
+            || ((avgFamilyQ(b) / Math.max(0.25, familyCost(b))) - (avgFamilyQ(a) / Math.max(0.25, familyCost(a))))
+            || (avgFamilyQ(b) - avgFamilyQ(a))
+            || (familyCost(a) - familyCost(b)))
+        .map((f) => f.id);
+
+    // Claude Flagship (Opus-class) vs Workhorse (Sonnet-class)
+    const maxClaudeQ = claudeSingles.reduce((m, f) => Math.max(m, avgFamilyQ(f)), 0);
+    const claudeFlagship = claudeSingles
+        .filter((f) => avgFamilyQ(f) >= maxClaudeQ - 2)
+        .sort((a, b) => (Number(b.engine === 'claude-code') - Number(a.engine === 'claude-code')) || (avgFamilyQ(b) - avgFamilyQ(a)))
+        .map((f) => f.id);
+    const claudeWorkhorse = claudeSingles
+        .filter((f) => !claudeFlagship.includes(f.id) && avgFamilyQ(f) >= 80)
+        .sort((a, b) => (Number(b.engine === 'claude-code') - Number(a.engine === 'claude-code')) || (avgFamilyQ(b) - avgFamilyQ(a)))
+        .map((f) => f.id);
+
+    return {
+        googleWorkhorse: googleWorkhorse.length ? googleWorkhorse : ['gemini-helium', 'gemini-hydrogen'],
+        googleFlagship: googleFlagship.length ? googleFlagship : ['gemini-neon'],
+        claudeWorkhorse: claudeWorkhorse.length ? claudeWorkhorse : ['claude-code-sonnet', 'claude-sonnet'],
+        claudeFlagship: claudeFlagship.length ? claudeFlagship : ['claude-code-opus', 'claude-opus']
+    };
+}
+
+/** เลือกโมเดล Google Workhorse ที่ดีที่สุดในขณะนี้สำหรับ effort ที่ระบุ (เช่น 'low' สำหรับตัวคัดงาน/handoff) */
+function getBestWorkhorseModel(effort = 'low', fams = null) {
+    const families = Array.isArray(fams) ? fams : activeFamilies();
+    const roles = resolveDynamicRoles(families);
+    const order = [...roles.googleWorkhorse, ...roles.googleFlagship];
+    for (const fid of order) {
+        const fam = families.find((f) => f.id === fid);
+        if (!fam) continue;
+        if (fam.model && modelUsable(fam.model)) return fam.model;
+        if (fam.prefix && Array.isArray(fam.variants) && fam.variants.length) {
+            const eff = fam.variants.includes(effort) ? effort : fam.variants[0];
+            const id = `${fam.prefix}${eff}`;
+            if (modelUsable(id)) return id;
+        }
+    }
+    return `gemini-4-hydrogen-${effort}`;
+}
+
+function getClassifierModel() {
+    if (CLASSIFIER_MODEL_OVERRIDE) return CLASSIFIER_MODEL_OVERRIDE;
+    return getBestWorkhorseModel('low');
 }
 
 function getRoutes() {
@@ -1301,10 +1397,10 @@ function normalizeClassification(obj) {
     };
 }
 
-function runClassifierOnce(prompt, account, contextBlock = '') {
+function runClassifierOnce(prompt, account, contextBlock = '', classifierModel = getClassifierModel()) {
     return new Promise((resolve) => {
         try { fs.mkdirSync(CLASSIFY_CWD, { recursive: true }); } catch (_) {}
-        const args = ['-p', est.buildRubricPrompt(prompt, contextBlock), '--model', CLASSIFIER_MODEL, '--disable-slash-commands', '--print-timeout', '40s'];
+        const args = ['-p', est.buildRubricPrompt(prompt, contextBlock), '--model', classifierModel, '--disable-slash-commands', '--print-timeout', '40s'];
         execFile(AGY_BIN, args, {
             cwd: CLASSIFY_CWD,
             timeout: 50000,
@@ -1312,7 +1408,7 @@ function runClassifierOnce(prompt, account, contextBlock = '') {
         }, (err, stdout, stderr) => {
             if (err) {
                 const errText = String(stderr || err.message || '');
-                console.error(`[AiRouter] classifier failed on ${account.label}: ${errText.slice(0, 200)}`);
+                console.error(`[AiRouter] classifier (${classifierModel}) failed on ${account.label}: ${errText.slice(0, 200)}`);
                 return resolve({ result: null, crashed: isBinaryCrash(stderr), errorText: errText });
             }
             resolve({ result: est.parseRubric(stdout), crashed: false, errorText: '' });
@@ -1320,16 +1416,16 @@ function runClassifierOnce(prompt, account, contextBlock = '') {
     });
 }
 
-async function runClassifier(prompt, account, contextBlock = '') {
-    let attempt = await runClassifierOnce(prompt, account, contextBlock);
+async function runClassifier(prompt, account, contextBlock = '', classifierModel = getClassifierModel()) {
+    let attempt = await runClassifierOnce(prompt, account, contextBlock, classifierModel);
     if (attempt.crashed) {
         await healBinaryCache(AGY_BIN);
-        attempt = await runClassifierOnce(prompt, account, contextBlock);
+        attempt = await runClassifierOnce(prompt, account, contextBlock, classifierModel);
     }
     // ชื่อโมเดลตัวคัดงานใช้ไม่ได้ (ถูกถอด/เปลี่ยนชื่อ) = ปัญหาของโมเดลนั้น ไม่ใช่ของบัญชี → ห้ามพักทั้ง pool ของบัญชี
     // (2026-12-02: Flash ถูกถอด → ตัวคัดงานล้มแล้วพัก Gemini ทั้ง 2 บัญชี จนงานยาก 33 ไปตกที่ Claude Sonnet)
     if (!attempt.result && attempt.errorText && !INVALID_MODEL_RE.test(attempt.errorText)) {
-        recordFailure({ engine: 'agy', account: account.id, model: CLASSIFIER_MODEL }, {
+        recordFailure({ engine: 'agy', account: account.id, model: classifierModel }, {
             crashed: attempt.crashed,
             errorText: attempt.errorText
         });
@@ -1422,8 +1518,9 @@ async function classifyTask(prompt, opts = {}) {
     }
 
     // 2. ตัวคัดงาน: ข้อความสั้น (≤300 ตัวอักษร) ส่งบริบทแชทไปด้วย; ข้อความยาวอธิบายตัวเองครบแล้ว
+    const classifierModel = getClassifierModel();
     const contextBlock = (history.length > 0 && text.length <= 300) ? est.buildContextBlock(history, prior) : '';
-    const hash = crypto.createHash('sha1').update(`${est.RUBRIC_VERSION}|${CLASSIFIER_MODEL}|${text}|${contextBlock}`).digest('hex');
+    const hash = crypto.createHash('sha1').update(`${est.RUBRIC_VERSION}|${classifierModel}|${text}|${contextBlock}`).digest('hex');
     const hit = !noCache && classifyCache.get(hash);
     let rubric = null;
     let source = 'classifier';
@@ -1435,14 +1532,14 @@ async function classifyTask(prompt, opts = {}) {
         const accs = listAgyAccounts().filter((a) => a.ready);
         const ranked = [];
         for (const acc of accs) {
-            if (isInCooldown({ engine: 'agy', account: acc.id, model: CLASSIFIER_MODEL })) continue;
-            const pct = agyRemainingPct(await getAccountQuota(acc.id), CLASSIFIER_MODEL);
+            if (isInCooldown({ engine: 'agy', account: acc.id, model: classifierModel })) continue;
+            const pct = agyRemainingPct(await getAccountQuota(acc.id), classifierModel);
             if (pct === null || pct <= MIN_THRESHOLD) continue;
             ranked.push({ acc, pct });
         }
         ranked.sort((a, b) => b.pct - a.pct);
         for (const { acc } of ranked) {
-            rubric = await runClassifier(text, acc, contextBlock);
+            rubric = await runClassifier(text, acc, contextBlock, classifierModel);
             if (rubric) break;
         }
         if (rubric && !noCache) {
@@ -1512,23 +1609,55 @@ function buildSubagentDirective(plan) {
 // ── ⑤ แผนทีมข้ามค่าย (Architect: Claude Opus → Workers: Gemini G1/G2 → Reviewer: Claude Opus) ──
 // Fallback หลักเมื่อ Claude Opus ไม่พร้อม/โควตาวิกฤติ: เปลี่ยนเป็น Gemini 4 Neon (ไม่ใช่ Hydrogen)
 const WORKER_FAMILY_CHAINS = {
-    neon: ['gemini-neon', 'gemini-hydrogen', 'gemini-argon', 'gemini-flash', 'claude-sonnet', 'claude-code-sonnet'],
-    hydrogen: ['gemini-hydrogen', 'gemini-neon', 'gemini-flash', 'gemini-argon', 'claude-sonnet', 'claude-code-sonnet'],
-    flash: ['gemini-flash', 'gemini-hydrogen', 'gemini-neon', 'claude-code-haiku'],
-    argon: ['gemini-argon', 'gemini-neon', 'gemini-hydrogen', 'gemini-flash']
+    helium: ['gemini-helium', 'gemini-hydrogen', 'gemini-neon', 'gemini-carbon', 'claude-sonnet', 'claude-code-sonnet'],
+    neon: ['gemini-neon', 'gemini-helium', 'gemini-hydrogen', 'gemini-carbon', 'gemini-argon', 'claude-sonnet', 'claude-code-sonnet'],
+    carbon: ['gemini-carbon', 'gemini-neon', 'gemini-helium', 'gemini-hydrogen', 'claude-sonnet', 'claude-code-sonnet'],
+    hydrogen: ['gemini-hydrogen', 'gemini-helium', 'gemini-neon', 'gemini-flash', 'gemini-argon', 'claude-sonnet', 'claude-code-sonnet'],
+    flash: ['gemini-flash', 'gemini-helium', 'gemini-hydrogen', 'gemini-neon', 'claude-code-haiku'],
+    argon: ['gemini-argon', 'gemini-neon', 'gemini-helium', 'gemini-hydrogen', 'gemini-flash']
 };
-const WORKER_DEFAULT_TIER = { flash: 'low', hydrogen: 'medium', argon: 'medium', neon: 'high' };
+const WORKER_DEFAULT_TIER = { flash: 'low', helium: 'medium', hydrogen: 'medium', argon: 'medium', carbon: 'high', neon: 'high' };
+
+function getDynamicDefaultWorkerKey(fams = null) {
+    const roles = resolveDynamicRoles(fams);
+    const top = roles.googleWorkhorse[0] || roles.googleFlagship[0] || 'gemini-helium';
+    return top.replace(/^gemini-/, '');
+}
 
 function normalizeWorkerFamily(raw, fallback = null) {
     const cfg = getConfig();
-    const dflt = (fallback && VALID_WORKER_MODELS.has(fallback)) ? fallback : (cfg.crossTeamWorkerDefaultModel || 'hydrogen');
-    const s = String(raw || '').trim().toLowerCase();
+    const dflt = (fallback && isValidWorkerModel(fallback))
+        ? fallback
+        : (cfg.crossTeamWorkerDefaultModel && isValidWorkerModel(cfg.crossTeamWorkerDefaultModel)
+            ? cfg.crossTeamWorkerDefaultModel
+            : getDynamicDefaultWorkerKey());
+    const s = String(raw || '').trim().toLowerCase().replace(/^gemini-(?:4-)?/, '').replace(/-(?:low|medium|high|xhigh|max)$/, '');
     if (!s) return dflt;
+    if (/helium/.test(s)) return 'helium';
     if (/neon/.test(s)) return 'neon';
+    if (/carbon/.test(s)) return 'carbon';
     if (/hydrogen/.test(s)) return 'hydrogen';
     if (/flash/.test(s)) return 'flash';
     if (/argon/.test(s)) return 'argon';
+    if (isValidWorkerModel(s)) return s;
     return dflt;
+}
+
+function buildDynamicWorkerChain(reqKey, families) {
+    const roles = resolveDynamicRoles(families);
+    const primary = `gemini-${reqKey}`;
+    const base = WORKER_FAMILY_CHAINS[reqKey]
+        ? WORKER_FAMILY_CHAINS[reqKey]
+        : [primary, ...roles.googleWorkhorse, ...roles.googleFlagship, ...roles.claudeWorkhorse];
+    // เติมตระกูลใหม่ใดๆ ที่ active เข้าท้ายคิวกันตกหล่น + ลบซ้ำ
+    const seen = new Set();
+    const out = [];
+    for (const id of [...base, ...roles.googleWorkhorse, ...roles.googleFlagship, ...roles.claudeWorkhorse]) {
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        out.push(id);
+    }
+    return out;
 }
 
 function upgradeNeonRoleCandidate(cand, tier = 'high') {
@@ -1574,7 +1703,7 @@ function pickCrossRoleQueue(candidates, { tier = 'high' } = {}) {
         if (c.paid) return 7;
         if (isOpus(c) && !isCritical(c)) return 1;
         if (isNeon(c) && !isCritical(c)) return 2;
-        if ((c.family === 'claude-code-sonnet' || c.family === 'claude-sonnet' || c.family === 'gemini-hydrogen') && !isCritical(c)) return 3;
+        if ((c.family === 'claude-code-sonnet' || c.family === 'claude-sonnet' || c.family === 'gemini-helium' || c.family === 'gemini-hydrogen' || c.family === 'gemini-carbon') && !isCritical(c)) return 3;
         if (isOpus(c)) return 4;
         if (isNeon(c)) return 5;
         return 6;
@@ -1691,7 +1820,8 @@ async function buildWorkerCandidates(requestedFamily = null, { preferredAccount 
     const reqKey = normalizeWorkerFamily(requestedFamily, cfg.crossTeamWorkerDefaultModel);
     const defaultTier = reqKey === 'neon' && cfg.economyMode === 'economy' ? 'medium' : (WORKER_DEFAULT_TIER[reqKey] || 'medium');
     const effTier = tier || defaultTier;
-    const chain = WORKER_FAMILY_CHAINS[reqKey] || WORKER_FAMILY_CHAINS.hydrogen;
+    const families = activeFamilies();
+    const chain = buildDynamicWorkerChain(reqKey, families);
     const accounts = listAgyAccounts().filter((a) => a.ready);
     const quotas = {};
     const [, provQuotas] = await Promise.all([
@@ -1703,7 +1833,6 @@ async function buildWorkerCandidates(requestedFamily = null, { preferredAccount 
     const geminiWebInfo = (quotas.g1 && quotas.g1.geminiWeb) || (provQuotas && provQuotas.geminiWeb) || null;
 
     const subs = [];
-    const families = activeFamilies();
     for (let rank = 0; rank < chain.length; rank++) {
         const family = families.find((f) => f.id === chain[rank]);
         if (!family) continue;
@@ -1904,43 +2033,54 @@ async function runTaskJson(opts = {}) {
     return data ? { ok: true, data, model: r.model, account: r.account } : { ok: false, error: `${r.model}: ตอบไม่เป็น JSON`, raw: r.text.slice(0, 300) };
 }
 
-// ── 🎯 Smart Ladder (economyMode 'smart-ladder'): ไต่ระดับตามช่วงความยาก + สลับค่ายตามโควตา ─────────────
-//   0–39  : Gemini Web ก่อน (ทุกประเภทงาน) → Hydrogen | Sonnet                      · เดี่ยว
-//   40–64 : Hydrogen | Sonnet                         + Neon (low–medium) ตรวจ         · ตรวจเฉพาะงานโค้ด
-//   65–84 : Neon (low–high) | Opus (low–medium)       + ตรวจไขว้ค่าย (high)
+// ── 🎯 Smart Ladder (economyMode 'smart-ladder'): ไต่ระดับตามช่วงความยาก + สลับค่ายตามโควตา (Dynamic Roles) ─
+//   0–39  : Gemini Web ก่อน (ทุกประเภทงาน) → Google Workhorse (Helium/…) | Claude Workhorse (Sonnet) · เดี่ยว
+//   40–64 : Google Workhorse | Claude Workhorse       + Google Flagship (Neon low–medium) ตรวจ       · ตรวจเฉพาะงานโค้ด
+//   65–84 : Google Flagship (Neon) | Claude Flagship (Opus) + ตรวจไขว้ค่าย (high)
 //   85+   : แบ่งได้ ≥ crossTeamMinSubtasks ส่วน → ทีมข้ามค่าย (planTeamPipeline)
-//           แบ่งไม่ได้ → Neon (medium–xhigh) | Opus (medium–high) + ตรวจไขว้ค่าย (xhigh)
-// เลือกค่าย Google (Hydrogen/Neon) ↔ Claude (Sonnet/Opus): Weekly เหลือมากกว่าได้ก่อน แต่รอบ 5 ชม. ต้องเหลือ ≥ fiveHourMin
-// ไม่งั้นสลับไปอีกค่าย · effort ไต่ตามตำแหน่งในช่วง (steps: [ความยากต่ำกว่า, effort]) แล้วขยับ ±1 ตามโหมดงบในช่วงเดิม
+//           แบ่งไม่ได้ → Google Flagship | Claude Flagship + ตรวจไขว้ค่าย (xhigh)
+// ทุกช่วงใช้ resolveDynamicRoles() จาก activeFamilies() + Pareto + cost/q จริง (ไม่ล็อกชื่อโมเดลตายตัว)
 const LADDER_BANDS = [
     {
         id: 'light', min: 0, label: '1–39 เดี่ยว (Gemini Web ก่อน)', fiveHourMin: 15, web: true,
-        google: { families: ['gemini-hydrogen'], steps: [[25, 'low'], [Infinity, 'medium']] },
-        claude: { families: ['claude-code-sonnet', 'claude-sonnet'], steps: [[25, 'low'], [Infinity, 'medium']] },
+        google: { role: 'googleWorkhorse', steps: [[25, 'low'], [Infinity, 'medium']] },
+        claude: { role: 'claudeWorkhorse', steps: [[25, 'low'], [Infinity, 'medium']] },
         review: null
     },
     {
-        id: 'mid', min: 40, label: '40–64 เดี่ยว+Neon ตรวจ', fiveHourMin: 15,
-        google: { families: ['gemini-hydrogen'], steps: [[55, 'medium'], [Infinity, 'high']] },
-        claude: { families: ['claude-code-sonnet', 'claude-sonnet'], steps: [[55, 'medium'], [Infinity, 'high']] },
-        review: { camp: 'google', families: ['gemini-neon'], steps: [[55, 'low'], [Infinity, 'medium']] }
+        id: 'mid', min: 40, label: '40–64 เดี่ยว+Flagship ตรวจ', fiveHourMin: 15,
+        google: { role: 'googleWorkhorse', steps: [[55, 'medium'], [Infinity, 'high']] },
+        claude: { role: 'claudeWorkhorse', steps: [[55, 'medium'], [Infinity, 'high']] },
+        review: { camp: 'google', role: 'googleFlagship', steps: [[55, 'low'], [Infinity, 'medium']] }
     },
     {
-        id: 'high', min: 65, label: '65–84 Neon|Opus + ตรวจไขว้', fiveHourMin: 20,
-        google: { families: ['gemini-neon'], steps: [[72, 'low'], [79, 'medium'], [Infinity, 'high']] },
-        claude: { families: ['claude-code-opus', 'claude-opus'], steps: [[75, 'low'], [Infinity, 'medium']] },
+        id: 'high', min: 65, label: '65–84 Flagship + ตรวจไขว้', fiveHourMin: 20,
+        google: { role: 'googleFlagship', steps: [[72, 'low'], [79, 'medium'], [Infinity, 'high']] },
+        claude: { role: 'claudeFlagship', steps: [[75, 'low'], [Infinity, 'medium']] },
         review: { camp: 'cross', effort: 'high' }
     },
     {
         id: 'top', min: 85, label: '85+ ทีมข้ามค่าย | เดี่ยว+ตรวจไขว้ xhigh', fiveHourMin: 20,
-        google: { families: ['gemini-neon'], steps: [[90, 'medium'], [95, 'high'], [Infinity, 'xhigh']] },
-        claude: { families: ['claude-code-opus', 'claude-opus'], steps: [[93, 'medium'], [Infinity, 'high']] },
+        google: { role: 'googleFlagship', steps: [[90, 'medium'], [95, 'high'], [Infinity, 'xhigh']] },
+        claude: { role: 'claudeFlagship', steps: [[93, 'medium'], [Infinity, 'high']] },
         review: { camp: 'cross', effort: 'xhigh' }
     }
 ];
-const LADDER_TOP_FAMILIES = { google: ['gemini-neon'], claude: ['claude-code-opus', 'claude-opus'] };
-const LADDER_WEB_SLUG_ORDER = ['hydrogen', 'auto', 'neon'];
+const LADDER_WEB_SLUG_ORDER = ['helium', 'hydrogen', 'auto', 'neon'];
 const LADDER_MODE_SHIFT = { surge: 1, boost: 1, normal: 0, unknown: 0, conserve: -1, critical: -9 };
+
+function resolveLadderFamilies(spec, roles) {
+    if (!spec) return [];
+    if (Array.isArray(spec.families) && spec.families.length) return spec.families;
+    if (spec.role && roles && Array.isArray(roles[spec.role])) return roles[spec.role];
+    return [];
+}
+
+function shortFamilyName(famId, families) {
+    const f = (families || []).find((x) => x.id === famId);
+    const label = (f && f.label) || String(famId || '');
+    return label.replace(/^(?:Gemini(?:\s+\d+(?:\.\d+)?)?|Claude(?:\s+Code)?(?:\s*·)?)\s+/i, '').trim() || label;
+}
 
 function ladderBand(complexity) {
     const cx = Number(complexity) || 0;
@@ -2007,8 +2147,23 @@ function applySmartLadder(cls, cands) {
     const ok5 = (c) => ladderWindowPct(c, '5h') >= min5;
     const subs = cands.filter((c) => !c.paid);
     const paid = cands.filter((c) => c.paid);
-    const pick = (spec) => ladderSort(subs.filter((c) => !c.nativeTeam && spec.families.includes(c.family)), min5)
-        .map((c) => ladderWithEffort(c, ladderEffort(spec.steps, cx, c.budget && c.budget.mode)));
+    const families = activeFamilies();
+    const roles = resolveDynamicRoles(families);
+    // ภายในค่ายเดียวกัน: ให้น้ำหนักลำดับ role (เช่น Pareto frontier workhorse ตัวแรกมาก่อน standby) ก่อนแล้วค่อยเทียบโควตา
+    const pick = (spec) => {
+        const famList = resolveLadderFamilies(spec, roles);
+        const famRank = (fId) => {
+            const i = famList.indexOf(fId);
+            return i >= 0 ? i : 999;
+        };
+        const matched = subs.filter((c) => !c.nativeTeam && famList.includes(c.family));
+        return [...matched].sort((a, b) =>
+            (Number(ladderWindowPct(b, '5h') >= min5) - Number(ladderWindowPct(a, '5h') >= min5))
+            || (famRank(a.family) - famRank(b.family))
+            || (ladderWindowPct(b, 'weekly') - ladderWindowPct(a, 'weekly'))
+            || ((b.score || 0) - (a.score || 0)))
+            .map((c) => ladderWithEffort(c, ladderEffort(spec.steps, cx, c.budget && c.budget.mode)));
+    };
     const camps = { google: pick(band.google), claude: pick(band.claude) };
     const g = camps.google[0];
     const k = camps.claude[0];
@@ -2018,7 +2173,10 @@ function applySmartLadder(cls, cands) {
         else first = ladderWindowPct(k, 'weekly') > ladderWindowPct(g, 'weekly') ? 'claude' : 'google';
     }
     const second = first === 'google' ? 'claude' : 'google';
-    const slugRank = (c) => LADDER_WEB_SLUG_ORDER.indexOf(String(c.model).split('-').pop());
+    const slugRank = (c) => {
+        const i = LADDER_WEB_SLUG_ORDER.indexOf(String(c.model).split('-').pop());
+        return i >= 0 ? i : 999;
+    };
     const web = band.web
         ? subs.filter((c) => c.engine === 'gemini-web').sort((a, b) =>
             (Number(ok5(b)) - Number(ok5(a)))
@@ -2038,33 +2196,44 @@ function applySmartLadder(cls, cands) {
     const rest = subs.filter((c) => !seen.has(`${c.family}@${c.account}`));
     const top = camps[first][0];
     const lead = ordered[0];
-    const campTh = { google: 'Google (Hydrogen/Neon)', claude: 'Claude (Sonnet/Opus)' };
+    const gWorkName = shortFamilyName(roles.googleWorkhorse[0], families);
+    const gFlagName = shortFamilyName(roles.googleFlagship[0], families);
+    const campTh = { google: `Google (${gWorkName}/${gFlagName})`, claude: 'Claude (Sonnet/Opus)' };
     const quotaTxt = (c) => `wk ${ladderWindowPct(c, 'weekly')}% · 5h ${ladderWindowPct(c, '5h')}%${ok5(c) ? '' : ` (< ${min5}%)`}`;
     let why = 'ไม่มีผู้สมัครในค่ายของช่วงนี้';
     if (lead && lead.engine === 'gemini-web') why = `${lead.accountLabel} ${quotaTxt(lead)}${top ? ` · สำรอง ${campTh[first]}` : ''}`;
     else if (top) why = `${campTh[first]} ${quotaTxt(top)}`;
     return {
         candidates: [...ordered, ...rest, ...paid],
-        ladder: { band: band.id, label: band.label, camp: top ? first : null, fiveHourMin: min5, web: web.length > 0, reason: why }
+        ladder: { band: band.id, label: band.label, camp: top ? first : null, fiveHourMin: min5, web: web.length > 0, reason: why, roles }
     };
 }
 
-/** ผู้ตรวจของ Smart Ladder: ช่วงกลาง = Neon (low–medium) · ช่วงสูง/สูงสุด = ค่ายตรงข้ามผู้ลงมือ (Neon ↔ Opus) → สำรองตามคิวเดิม */
+/** ผู้ตรวจของ Smart Ladder: ช่วงกลาง = Google Flagship (low–medium) · ช่วงสูง/สูงสุด = ค่ายตรงข้ามผู้ลงมือ (Flagship ↔ Flagship) → สำรองตามคิวเดิม */
 function ladderReviewers(cls, fullCandidates, executor, claudeEffortOverride = null) {
     const band = ladderBand(cls && cls.complexity);
     if (!band.review) return [];
     const cx = Number(cls.complexity) || 0;
     const isCritical = (c) => (c.budget && c.budget.mode === 'critical') || (typeof c.remainingPct === 'number' && c.remainingPct < 10);
     const pool = (fullCandidates || []).filter((c) => !c.paid && !c.nativeTeam && !isCritical(c));
+    const roles = resolveDynamicRoles();
+    const topByCamp = { google: roles.googleFlagship, claude: roles.claudeFlagship };
     const execCamp = ladderCampOf(executor) || 'google';
     const camp = band.review.camp === 'cross' ? (execCamp === 'google' ? 'claude' : 'google') : band.review.camp;
-    const families = band.review.families || LADDER_TOP_FAMILIES[camp];
+    const families = resolveLadderFamilies(band.review, roles).length ? resolveLadderFamilies(band.review, roles) : topByCamp[camp];
     const effortOf = (c) => band.review.effort || ladderEffort(band.review.steps, cx, c.budget && c.budget.mode);
     const setEffort = (c) => (c.engine === 'claude-code' && claudeEffortOverride ? c : ladderWithEffort(c, effortOf(c)));
-    const preferred = ladderSort(pool.filter((c) => families.includes(c.family)), band.fiveHourMin).map(setEffort);
+    const famRank = (fId) => { const i = families.indexOf(fId); return i >= 0 ? i : 999; };
+    const preferred = [...pool.filter((c) => families.includes(c.family))]
+        .sort((a, b) =>
+            (Number(ladderWindowPct(b, '5h') >= band.fiveHourMin) - Number(ladderWindowPct(a, '5h') >= band.fiveHourMin))
+            || (famRank(a.family) - famRank(b.family))
+            || (ladderWindowPct(b, 'weekly') - ladderWindowPct(a, 'weekly'))
+            || ((b.score || 0) - (a.score || 0)))
+        .map(setEffort);
     // ค่ายตรงข้ามใช้ไม่ได้ (เช่น Claude หมด weekly) → ตัวเก่งของค่ายผู้ลงมือ แล้วค่อยคิวผู้ตรวจเดิม
     const sameCampTop = band.review.camp === 'cross'
-        ? ladderSort(pool.filter((c) => LADDER_TOP_FAMILIES[execCamp].includes(c.family)), band.fiveHourMin).map(setEffort)
+        ? ladderSort(pool.filter((c) => (topByCamp[execCamp] || []).includes(c.family)), band.fiveHourMin).map(setEffort)
         : [];
     const seen = new Set();
     const out = [];
@@ -2510,14 +2679,15 @@ function getRouterUiMeta() {
         'smart-ladder': '🎯 Smart Ladder (ไต่ระดับตามความยาก · สลับค่ายตาม Weekly → 5 ชม.)'
     };
     const economyModes = Object.keys(ECONOMY_PROFILES).map((id) => ({ id, label: econDescriptions[id] || id }));
-    const defaultWorker = workerModels.some((w) => w.id === DEFAULT_CONFIG.crossTeamWorkerDefaultModel)
-        ? DEFAULT_CONFIG.crossTeamWorkerDefaultModel
-        : (workerModels[0] ? workerModels[0].id : 'hydrogen');
+    const dynamicDefaultWorker = getDynamicDefaultWorkerKey(fams);
+    const defaultWorker = workerModels.some((w) => w.id === dynamicDefaultWorker)
+        ? dynamicDefaultWorker
+        : (workerModels[0] ? workerModels[0].id : 'helium');
     const perfWorker = workerModels.some((w) => w.id === 'neon') ? 'neon' : defaultWorker;
     const presets = {
         economy: { ...DEFAULT_CONFIG, crossTeamMinComplexity: 90, crossTeamMaxWorkers: 2, crossTeamWorkerDefaultModel: defaultWorker, crossTeamMinSubtasks: 3, soloReviewMinComplexity: 70, executorStepDown: true, crossTeamAllowNeonWorkers: false, crossTeamMinWorkerQuotaPct: 25, fiveHourConservePct: 20, fiveHourCriticalPct: 10, economyMode: 'economy', continuationMaxComplexity: 65, burnAlertDropPct: 25 },
         balanced: { ...DEFAULT_CONFIG, crossTeamWorkerDefaultModel: defaultWorker },
-        // Smart Ladder: 1–39 Web/Hydrogen|Sonnet · 40–64 +Neon ตรวจ · 65–84 Neon|Opus +ตรวจไขว้ · 85+ ทีม (≥3 ส่วน) หรือเดี่ยว+ตรวจไขว้ xhigh
+        // Smart Ladder (Dynamic Roles): 1–39 Web/Workhorse|Sonnet · 40–64 +Flagship ตรวจ · 65–84 Flagship +ตรวจไขว้ · 85+ ทีม (≥3 ส่วน) หรือเดี่ยว+ตรวจไขว้ xhigh
         'smart-ladder': { ...DEFAULT_CONFIG, crossTeamMinComplexity: 85, crossTeamMaxWorkers: 3, crossTeamWorkerDefaultModel: defaultWorker, crossTeamMinSubtasks: 3, soloReviewEnabled: true, soloReviewMinComplexity: 40, executorStepDown: false, crossTeamAllowNeonWorkers: false, crossTeamMinWorkerQuotaPct: 20, geminiUseWeeklyLimit: true, geminiWeeklySoftGate: true, fiveHourConservePct: 15, fiveHourCriticalPct: 8, economyMode: 'smart-ladder', continuationMaxComplexity: 74, geminiWebAutoEnabled: true },
         performance: { ...DEFAULT_CONFIG, crossTeamMinComplexity: 75, crossTeamMaxWorkers: 4, crossTeamWorkerDefaultModel: perfWorker, crossTeamMinSubtasks: 2, soloReviewMinComplexity: 60, executorStepDown: false, crossTeamAllowNeonWorkers: true, crossTeamMinWorkerQuotaPct: 10, geminiWeeklySoftGate: false, fiveHourConservePct: 12, fiveHourCriticalPct: 5, economyMode: 'performance', continuationMaxComplexity: 85, burnAlertDropPct: 40 }
     };
@@ -2527,7 +2697,9 @@ function getRouterUiMeta() {
         claudeEfforts,
         economyModes,
         presets,
-        activeFamilies: fams.map((f) => ({ id: f.id, engine: f.engine, label: f.label, cost: Number(familyCost(f).toFixed(2)), requires: f.requires || null }))
+        dynamicRoles: resolveDynamicRoles(fams),
+        classifierModel: getClassifierModel(),
+        activeFamilies: fams.map((f) => ({ id: f.id, engine: f.engine, label: f.label, cost: Number(familyCost(f).toFixed(2)), q: f.q || null, requires: f.requires || null }))
     };
 }
 
@@ -2536,6 +2708,10 @@ module.exports = {
     TASK_PROFILES,
     taskCandidates,
     premiumFamilies,
+    resolveDynamicRoles,
+    getBestWorkhorseModel,
+    getClassifierModel,
+    getDynamicDefaultWorkerKey,
     sortByRealCost,
     runTaskText,
     runTaskJson,

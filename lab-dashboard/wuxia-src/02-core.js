@@ -38,6 +38,10 @@ const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(0xdfe6df, 90, 420);
 const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.5, 1800);
 const HOME_CAM = new THREE.Vector3(124, 100, 138), HOME_TGT = new THREE.Vector3(-2, 0, -2);
+if (PARAMS.get('cam')) {
+  const c = PARAMS.get('cam').split(',').map(Number);
+  if (c.length === 6 && c.every(Number.isFinite)) { HOME_CAM.set(c[0], c[1], c[2]); HOME_TGT.set(c[3], c[4], c[5]); }
+}
 camera.position.copy(HOME_CAM);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.copy(HOME_TGT);
@@ -45,7 +49,7 @@ controls.enableDamping = true; controls.dampingFactor = 0.08;
 controls.maxPolarAngle = Math.PI * 0.46; controls.minDistance = 10; controls.maxDistance = 330;
 controls.autoRotateSpeed = 0.35;
 
-const TIME = { value: 0 }, WIND = { value: 0.5 }, NIGHT = { value: 0 }, LATE = { value: 0 };
+const TIME = { value: 0 }, WIND = { value: 0.5 }, NIGHT = { value: 0 }, LATE = { value: 0 }, FEST = { value: 0 };
 
 // ── สุ่มแบบคงที่ + noise ────────────────────────────────────────
 let _seed = 20261221;
@@ -254,8 +258,158 @@ const M = {
   pave: lam(0xffffff, { map: paveTex, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
   lane: lam(0xffffff, { map: laneTex, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
   clothR: lam(0xb0362a, { side: THREE.DoubleSide }), clothB: lam(0x3d5f7a, { side: THREE.DoubleSide }), clothY: lam(0xc9a24a, { side: THREE.DoubleSide }), clothW: lam(0xe8dcc0, { side: THREE.DoubleSide }),
+  clothG: lam(0x4b7a5e, { side: THREE.DoubleSide }), clothO: lam(0xc86b32, { side: THREE.DoubleSide }), clothP: lam(0x744c6c, { side: THREE.DoubleSide }),
+  roofSlate: lam(0x485461, { map: tileTex, side: THREE.DoubleSide }), roofClay: lam(0x82624c, { map: tileTex, side: THREE.DoubleSide }),
+  plasterWarm: lam(0xe6d6bc), armorBronze: lam(0x8d6c3a), armorSteel: lam(0x525a66),
   veg: lam(0x6f9a4a), well: lam(0x7d776c),
 };
+
+// ── แผนที่ใบหน้า 8 แบบ (4×2) + ชุดจีนโบราณ 8 แบบ (4×2) สำหรับ NPC ──
+const faceAtlasTex = canvasTex(512, 256, (g) => {
+  // แต่ละช่อง 128×128: u=0.5 คือด้านหน้า (+Z), ด้านข้างและหลังเป็นผม/ท้ายทอย
+  const styles = [
+    { hair: '#1c1816', brow: '#1a1614', beard: 0, lips: '#b8685c', blush: 0, mask: 0, skin: '#f6dec4' },       // 0 บัณฑิตหนุ่ม
+    { hair: '#a8a298', brow: '#8e887e', beard: 2, lips: '#a86b5e', blush: 0, mask: 0, skin: '#ecd2b6' },       // 1 ผู้เฒ่าหนวดขาว
+    { hair: '#1b1715', brow: '#161210', beard: 1, lips: '#9e5d52', blush: 0, mask: 0, skin: '#e8c4a0', stern: 1 }, // 2 ทหาร/องครักษ์
+    { hair: '#16161a', brow: '#121216', beard: 3, lips: '#a56054', blush: 0, mask: 0, skin: '#f0d4b8', stern: 1 }, // 3 จอมยุทธพเนจร
+    { hair: '#1a1416', brow: '#2a1d1f', beard: 0, lips: '#c93e3a', blush: 1, mask: 0, skin: '#fbe7d4' },       // 4 หญิงสาว/จอมยุทธหญิง
+    { hair: '#2a221d', brow: '#251e1a', beard: 1, lips: '#b8685a', blush: 1, mask: 0, skin: '#f2d3b2', smile: 1 }, // 5 พ่อค้าอารมณ์ดี
+    { hair: '#141418', brow: '#101014', beard: 0, lips: '#222228', blush: 0, mask: 1, skin: '#e8ccb0', stern: 1 }, // 6 มือสังหารปิดหน้า
+    { hair: '#2c241d', brow: '#221b15', beard: 3, lips: '#a06354', blush: 0, mask: 0, skin: '#dfb892', smile: 1 }, // 7 ชาวบ้าน/หาบเร่
+  ];
+  styles.forEach((st, idx) => {
+    const ox = (idx % 4) * 128, oy = Math.floor(idx / 4) * 128;
+    // พื้นสีผิว
+    g.fillStyle = st.skin; g.fillRect(ox, oy, 128, 128);
+    // ผมด้านบน + ท้ายทอย (u ริมซ้าย-ขวา คือด้านหลังศีรษะ)
+    g.fillStyle = st.hair;
+    g.fillRect(ox, oy, 128, 36);
+    g.fillRect(ox, oy, 30, 108);
+    g.fillRect(ox + 98, oy, 30, 108);
+    // แนวไรผมด้านหน้าโค้งมน
+    g.beginPath(); g.ellipse(ox + 64, oy + 26, 40, 18, 0, 0, Math.PI * 2); g.fill();
+    // จอนผมสองข้าง
+    g.fillRect(ox + 28, oy + 32, 8, 32); g.fillRect(ox + 92, oy + 32, 8, 32);
+    // แก้มระเรื่อ
+    if (st.blush) {
+      g.fillStyle = 'rgba(220,105,100,0.34)';
+      g.beginPath(); g.ellipse(ox + 48, oy + 72, 8, 5, 0, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.ellipse(ox + 80, oy + 72, 8, 5, 0, 0, Math.PI * 2); g.fill();
+    }
+    // คิ้ว
+    g.strokeStyle = st.brow; g.lineWidth = st.stern ? 4 : 3; g.lineCap = 'round';
+    g.beginPath();
+    g.moveTo(ox + 43, oy + (st.stern ? 52 : 54)); g.lineTo(ox + 57, oy + (st.stern ? 56 : 53));
+    g.moveTo(ox + 85, oy + (st.stern ? 52 : 54)); g.lineTo(ox + 71, oy + (st.stern ? 56 : 53));
+    g.stroke();
+    // ดวงตา (ตาขาว + ตาดำ)
+    g.fillStyle = '#fff9f2';
+    g.beginPath(); g.ellipse(ox + 51, oy + 63, 6.5, 4.2, 0, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.ellipse(ox + 77, oy + 63, 6.5, 4.2, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#181414';
+    g.beginPath(); g.arc(ox + 51, oy + 63, 3.2, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.arc(ox + 77, oy + 63, 3.2, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#ffffff';
+    g.fillRect(ox + 52, oy + 61, 1.5, 1.5); g.fillRect(ox + 78, oy + 61, 1.5, 1.5);
+    // สันจมูกเงาอ่อน
+    g.fillStyle = 'rgba(130,85,60,0.28)';
+    g.fillRect(ox + 62, oy + 65, 4, 12);
+    if (st.mask) {
+      // ผ้าปิดหน้าสีดำ (มือสังหาร/ผู้ไล่ล่า)
+      g.fillStyle = '#1d1c22'; g.fillRect(ox + 26, oy + 72, 76, 44);
+      g.fillStyle = '#383640'; g.fillRect(ox + 26, oy + 72, 76, 4);
+    } else {
+      // ปาก
+      g.strokeStyle = st.lips; g.lineWidth = st.blush ? 4.2 : 3.2;
+      g.beginPath();
+      if (st.smile) { g.arc(ox + 64, oy + 81, 8, 0.15 * Math.PI, 0.85 * Math.PI); }
+      else { g.moveTo(ox + 56, oy + 86); g.lineTo(ox + 72, oy + 86); }
+      g.stroke();
+      // หนวดเครา
+      if (st.beard === 1) {
+        g.strokeStyle = st.hair; g.lineWidth = 3;
+        g.beginPath(); g.moveTo(ox + 51, oy + 81); g.quadraticCurveTo(ox + 64, oy + 77, ox + 77, oy + 81); g.stroke();
+      } else if (st.beard === 2) {
+        g.fillStyle = st.hair;
+        g.beginPath(); g.moveTo(ox + 52, oy + 82); g.lineTo(ox + 76, oy + 82); g.lineTo(ox + 64, oy + 114); g.closePath(); g.fill();
+      } else if (st.beard === 3) {
+        g.fillStyle = 'rgba(40,32,26,0.24)'; g.fillRect(ox + 50, oy + 86, 28, 14);
+      }
+    }
+  });
+});
+
+const outfitAtlasTex = canvasTex(512, 256, (g) => {
+  // 8 ลวดลายเสื้อผ้า (สีฐานสว่างเพื่อให้คูณกับ instanceColor ได้หลากสี ยกเว้นเกราะ)
+  for (let idx = 0; idx < 8; idx++) {
+    const ox = (idx % 4) * 128, oy = Math.floor(idx / 4) * 128;
+    g.fillStyle = idx === 6 ? '#7e8690' : '#ece8df'; g.fillRect(ox, oy, 128, 128);
+    // เงารอยพับผ้าเล็กน้อย
+    g.fillStyle = 'rgba(0,0,0,0.08)';
+    for (let x = 8; x < 128; x += 22) g.fillRect(ox + x, oy + 14, 5, 114);
+    if (idx === 0 || idx === 1) {
+      // ชุดฮั่นฝูคอไขว้ (交领右衽) + ผ้าคาดเอว + หยกห้อย
+      g.strokeStyle = idx === 1 ? '#d8b45c' : '#3a2d24'; g.lineWidth = 7;
+      g.beginPath(); g.moveTo(ox + 44, oy + 6); g.lineTo(ox + 82, oy + 62); g.moveTo(ox + 84, oy + 6); g.lineTo(ox + 58, oy + 44); g.stroke();
+      g.fillStyle = idx === 1 ? '#5b2a22' : '#4a3a2a'; g.fillRect(ox, oy + 76, 128, 14);
+      g.fillStyle = '#d4a948'; g.fillRect(ox + 56, oy + 75, 16, 16);
+      g.fillStyle = '#5fa890'; g.beginPath(); g.arc(ox + 64, oy + 104, 6, 0, Math.PI * 2); g.fill();
+    } else if (idx === 2) {
+      // เสื้อชาวบ้าน + ผ้าคาดเอวผ้าดิบ
+      g.strokeStyle = '#5a4a38'; g.lineWidth = 5;
+      g.beginPath(); g.moveTo(ox + 48, oy + 8); g.lineTo(ox + 76, oy + 54); g.stroke();
+      g.fillStyle = '#6c5a44'; g.fillRect(ox, oy + 80, 128, 12);
+      g.fillStyle = '#9c8668'; g.fillRect(ox + 58, oy + 78, 12, 22);
+    } else if (idx === 3) {
+      // เสื้อกั๊กพ่อค้ามีลายขอบทอง + ถุงเงิน
+      g.fillStyle = 'rgba(30,20,10,0.22)'; g.fillRect(ox + 26, oy + 10, 76, 72);
+      g.strokeStyle = '#d4a644'; g.lineWidth = 4; g.strokeRect(ox + 28, oy + 12, 72, 68);
+      g.fillStyle = '#4e2c1e'; g.fillRect(ox, oy + 78, 128, 14);
+      g.fillStyle = '#d9b44a'; g.beginPath(); g.arc(ox + 78, oy + 96, 8, 0, Math.PI * 2); g.fill();
+    } else if (idx === 4) {
+      // ชุดจอมยุทธกระชับตัว (劲装) + สายคาดไขว้หน้าอก + ปลอกแขน
+      g.strokeStyle = '#2d221c'; g.lineWidth = 8;
+      g.beginPath(); g.moveTo(ox + 28, oy + 6); g.lineTo(ox + 96, oy + 82); g.moveTo(ox + 100, oy + 6); g.lineTo(ox + 32, oy + 82); g.stroke();
+      g.fillStyle = '#2a1d18'; g.fillRect(ox, oy + 74, 128, 18);
+      g.fillStyle = '#d8a845'; g.fillRect(ox + 54, oy + 74, 20, 18);
+    } else if (idx === 5) {
+      // ชุดสตรีราชวงศ์ซ่ง (襦裙) เอวสูง + ริบบิ้นผ้าไหม
+      g.fillStyle = '#f8f2e4'; g.fillRect(ox, oy, 128, 52);
+      g.strokeStyle = '#c85a52'; g.lineWidth = 5;
+      g.beginPath(); g.moveTo(ox + 46, oy + 6); g.lineTo(ox + 76, oy + 48); g.stroke();
+      g.fillStyle = '#c94c42'; g.fillRect(ox, oy + 48, 128, 12);
+      g.fillStyle = '#f0c86a'; g.fillRect(ox + 56, oy + 54, 6, 48); g.fillRect(ox + 68, oy + 54, 6, 44);
+    } else if (idx === 6) {
+      // เกราะเกล็ดทหารป้อมวาฮิด (宋代札甲) + ผ้าคาดแดง + ตราอกสีทอง
+      g.fillStyle = '#3a424d'; g.fillRect(ox, oy, 128, 128);
+      g.fillStyle = '#7c8794';
+      for (let y = 10; y < 118; y += 14) for (let x = (y % 28 ? 0 : 8); x < 128; x += 18) g.fillRect(ox + x + 1, oy + y, 15, 11);
+      g.fillStyle = '#b4281f'; g.fillRect(ox, oy + 74, 128, 18);
+      g.fillStyle = '#dfb24a'; g.beginPath(); g.arc(ox + 64, oy + 44, 16, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#8b1e16'; g.beginPath(); g.arc(ox + 64, oy + 44, 10, 0, Math.PI * 2); g.fill();
+    } else {
+      // ชุดนักฆ่า/ผู้ไล่ล่า คอสูง รัดรูป ผ้าคาดแดงเข้ม
+      g.fillStyle = '#3a3842'; g.fillRect(ox, oy, 128, 128);
+      g.strokeStyle = '#9c2420'; g.lineWidth = 6;
+      g.beginPath(); g.moveTo(ox + 42, oy + 8); g.lineTo(ox + 86, oy + 72); g.stroke();
+      g.fillStyle = '#9c2420'; g.fillRect(ox, oy + 76, 128, 14);
+    }
+  }
+});
+
+function atlasMat(tex, key) {
+  const mat = new THREE.MeshLambertMaterial({ color: 0xffffff, map: tex });
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = 'attribute vec2 aTile;\n' + sh.vertexShader.replace(
+      '#include <uv_vertex>',
+      '#include <uv_vertex>\n#ifdef USE_MAP\n  vMapUv = uv * vec2(0.25, 0.5) + aTile;\n#endif'
+    );
+  };
+  mat.customProgramCacheKey = () => 'atlas-' + key;
+  return mat;
+}
+M.npcHead = atlasMat(faceAtlasTex, 'face');
+M.npcOutfit = atlasMat(outfitAtlasTex, 'outfit');
 
 // ── ลม: ใส่ใน vertex shader (GPU ทำ CPU ไม่ต้องขยับอะไร) ──────
 function windify(mat, amp = 1, ref = 1, key = 'w') {

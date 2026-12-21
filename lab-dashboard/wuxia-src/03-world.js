@@ -418,48 +418,63 @@ for (const [y, rep] of (Q === 0 ? [[3.2, 2]] : [[2.4, 2], [7.0, 3]])) {
 }
 
 // ════════════════════════════════════════════════════════════════
-//  ย่านบ้านชาวบ้านเล็กๆ + ร้านค้าริมถนนหลวง + ตลาด + โรงเตี๊ยม + โรงน้ำชา + วัด + สวน
-//  รวม geometry ด้วย kit(true) — บ้าน 160+ หลัง ใช้แค่ ~10 draw calls!
+//  ย่านบ้านชาวบ้านเล็กๆ แน่นชิดเป็นระเบียบ + ร้านค้าริมถนน + รถเข็น + สิ่งแวดล้อม
+//  รวม geometry ด้วย kit(true) — บ้าน 300+ หลัง ใช้แค่ ~14 draw calls!
 // ════════════════════════════════════════════════════════════════
+const ROOFTOPS = [];       // พิกัดหลังคาจริงทุกหลังสำหรับจอมยุทธปีนป่ายและไล่ล่า { x, z, y, w, d, kind }
+const STREET_CARTS = [];   // รถเข็น/แผงขายของข้างทาง เปิด-ปิดตามช่วงเวลาและเทศกาล
+const FEST_GROUPS = [];    // กลุ่มของประดับพิเศษช่วงงานเทศกาล (สายโคมไฟ/ธงเฉลิมฉลอง)
 {
   const K = kit(true), y0 = CITY_Y;
-  const AWNINGS = ['clothR', 'clothB', 'clothY', 'clothW'];
-  const ROOFS = ['roofDark', 'roofBrown'];
+  const AWNINGS = ['clothR', 'clothB', 'clothY', 'clothW', 'clothG', 'clothO', 'clothP'];
+  const ROOFS = ['roofDark', 'roofBrown', 'roofSlate', 'roofClay'];
 
-  // บ้านชาวบ้าน/ร้านค้าขนาดเล็ก (หมุนตามผังถนน ไฟหน้าต่างทยอยติดตอนค่ำ)
-  function smallHouse(x, z, w, d, h, ry = 0, { twoStory = false, shop = false, awning = null, roof = null, ridge = true } = {}) {
-    K.lit = 0.06 + rnd() * 0.84;
+  // บ้านชาวบ้าน/ร้านค้าขนาดเล็ก (ชิดกันแน่นแบบเปี้ยนจิง มีปล่องไฟ ป้ายร้าน และบันทึกพิกัดหลังคา)
+  function smallHouse(x, z, w, d, h, ry = 0, { twoStory = false, shop = false, awning = null, roof = null, ridge = true, sign = false } = {}) {
+    K.lit = 0.05 + rnd() * 0.86;
     const mk = shop ? 'shopf' : 'hwall';
-    const rmk = roof || ROOFS[rnd() < 0.62 ? 0 : 1];
-    // ฐานหินเตี้ย
-    K.add('stoneD', new THREE.BoxGeometry(w + 0.25, 0.26, d + 0.25), x, y0 + 0.13, z, ry);
-    // ตัวบ้านชั้นล่าง
-    K.add(mk, new THREE.BoxGeometry(w, h, d), x, y0 + 0.26 + h / 2, z, ry);
-    // กันสาดผ้าหน้าร้าน (หันตาม +z local)
+    const rmk = roof || ROOFS[Math.floor(rnd() * ROOFS.length)];
+    K.add('stoneD', new THREE.BoxGeometry(w + 0.22, 0.24, d + 0.22), x, y0 + 0.12, z, ry);
+    K.add(mk, new THREE.BoxGeometry(w, h, d), x, y0 + 0.24 + h / 2, z, ry);
+    const sx = Math.sin(ry), cz = Math.cos(ry);
     if (awning) {
-      const aw = w * 0.86, ad = 1.05;
-      const sx = Math.sin(ry), cz = Math.cos(ry);
+      const aw = w * 0.88, ad = 1.05;
       const ax = x + sx * (d / 2 + ad * 0.42), az = z + cz * (d / 2 + ad * 0.42);
       K.add(awning, new THREE.BoxGeometry(aw, 0.08, ad), ax, y0 + h * 0.78, az, ry, 0.32, 0);
       for (const s of [-1, 1]) {
-        const px = x + sx * (d / 2 + ad * 0.8) + cz * (s * aw * 0.46);
-        const pz = z + cz * (d / 2 + ad * 0.8) - sx * (s * aw * 0.46);
-        K.cyl('woodD', 0.04, 0.04, h * 0.72, px, y0 + h * 0.36, pz, 4);
+        const px = x + sx * (d / 2 + ad * 0.78) + cz * (s * aw * 0.45);
+        const pz = z + cz * (d / 2 + ad * 0.78) - sx * (s * aw * 0.45);
+        K.cyl('woodD', 0.038, 0.038, h * 0.72, px, y0 + h * 0.36, pz, 4);
       }
     }
-    const rh1 = clamp(Math.min(w, d) * 0.34, 0.72, 1.35);
-    const rw = w + 0.8, rd = d + 0.8;
+    // ป้ายผ้าร้านค้ายื่นออกริมถนน (招牌)
+    if (sign && shop) {
+      const flx = x + sx * (d / 2 + 0.72) + cz * (w * 0.34);
+      const flz = z + cz * (d / 2 + 0.72) - sx * (w * 0.34);
+      K.add('woodD', new THREE.BoxGeometry(0.06, 0.06, 0.95), flx, y0 + h + 0.2, flz, ry);
+      K.add(AWNINGS[Math.floor(rnd() * AWNINGS.length)], new THREE.BoxGeometry(0.05, 1.05, 0.46), flx + sx * 0.26, y0 + h - 0.35, flz + cz * 0.26, ry);
+    }
+    const rh1 = clamp(Math.min(w, d) * 0.34, 0.70, 1.32);
+    const rw = w + 0.76, rd = d + 0.76;
+    let topY;
     if (twoStory) {
-      // ชายคาคั่นชั้น 1-2
-      K.add(rmk, roofGeo(rw, rd, 0.55, 0.18, Math.max(0, rw - rd) * 0.8, 6, 2), x, y0 + 0.26 + h, z, ry);
-      const w2 = w * 0.84, d2 = d * 0.82, h2 = h * 0.84, y2 = y0 + 0.26 + h + 0.38;
+      K.add(rmk, roofGeo(rw, rd, 0.52, 0.16, Math.max(0, rw - rd) * 0.8, 6, 2), x, y0 + 0.24 + h, z, ry);
+      const w2 = w * 0.86, d2 = d * 0.84, h2 = h * 0.82, y2 = y0 + 0.24 + h + 0.35;
       K.add('hwall', new THREE.BoxGeometry(w2, h2, d2), x, y2 + h2 / 2, z, ry);
-      const rw2 = w2 + 0.9, rd2 = d2 + 0.9, rh2 = clamp(Math.min(w2, d2) * 0.38, 0.8, 1.4);
-      K.add(rmk, roofGeo(rw2, rd2, rh2, 0.34, Math.max(0, rw2 - rd2) * 0.85, 6, 3), x, y2 + h2, z, ry);
-      if (ridge && rw2 > rd2 + 0.3) K.add('black', new THREE.BoxGeometry(rw2 - rd2 + 0.25, 0.18, 0.18), x, y2 + h2 + rh2 + 0.05, z, ry);
+      const rw2 = w2 + 0.85, rd2 = d2 + 0.85, rh2 = clamp(Math.min(w2, d2) * 0.38, 0.78, 1.35);
+      K.add(rmk, roofGeo(rw2, rd2, rh2, 0.32, Math.max(0, rw2 - rd2) * 0.85, 6, 3), x, y2 + h2, z, ry);
+      topY = y2 + h2 + rh2;
+      if (ridge && rw2 > rd2 + 0.25) K.add('black', new THREE.BoxGeometry(rw2 - rd2 + 0.25, 0.17, 0.17), x, topY + 0.05, z, ry);
     } else {
-      K.add(rmk, roofGeo(rw, rd, rh1, 0.28, Math.max(0, rw - rd) * 0.85, 6, 3), x, y0 + 0.26 + h, z, ry);
-      if (ridge && rw > rd + 0.3) K.add('black', new THREE.BoxGeometry(rw - rd + 0.25, 0.16, 0.16), x, y0 + 0.26 + h + rh1 + 0.04, z, ry);
+      K.add(rmk, roofGeo(rw, rd, rh1, 0.26, Math.max(0, rw - rd) * 0.85, 6, 3), x, y0 + 0.24 + h, z, ry);
+      topY = y0 + 0.24 + h + rh1;
+      if (ridge && rw > rd + 0.25) K.add('black', new THREE.BoxGeometry(rw - rd + 0.25, 0.15, 0.15), x, topY + 0.04, z, ry);
+    }
+    // ปล่องไฟบ้านชาวบ้านบางหลัง
+    if (rnd() < 0.26) K.box('stoneD', 0.36, 0.75, 0.36, x + cz * (w * 0.26), topY + 0.1, z - sx * (w * 0.26));
+    // บันทึกหลังคาให้จอมยุทธปีนป่ายและกระโดดข้ามได้ตรงเป๊ะ
+    if (Math.abs(x) < WALL - 2 && Math.abs(z) < WALL - 2) {
+      ROOFTOPS.push({ x, z, y: topY + 0.08, w, d, kind: twoStory ? 'high' : 'house' });
     }
   }
   // กำแพงรั้วบ้านชาวบ้าน
@@ -468,8 +483,45 @@ for (const [y, rep] of (Q === 0 ? [[3.2, 2]] : [[2.4, 2], [7.0, 3]])) {
     K.box('plaster', w, h, d, x, y0 + h / 2, z);
     K.box('roofDark', w + 0.18, 0.16, d + 0.18, x, y0 + h + 0.06, z);
   }
+  // สิงโตหินหน้าประตู (石狮子)
+  function stoneLion(x, z, ry = 0, sc = 1) {
+    K.add('stoneD', new THREE.BoxGeometry(0.85 * sc, 0.65 * sc, 1.05 * sc), x, y0 + 0.32 * sc, z, ry);
+    K.add('stone', new THREE.BoxGeometry(0.55 * sc, 0.68 * sc, 0.72 * sc), x, y0 + 0.92 * sc, z, ry);
+    K.add('stone', new THREE.SphereGeometry(0.28 * sc, 7, 6), x + Math.sin(ry) * 0.22 * sc, y0 + 1.32 * sc, z + Math.cos(ry) * 0.22 * sc);
+  }
+  // ป้ายประกาศราชการ / หมายจับจอมยุทธ (官府告示栏)
+  function noticeBoard(x, z, ry = 0) {
+    const sx = Math.sin(ry), cz = Math.cos(ry);
+    for (const s of [-1, 1]) K.cyl('woodD', 0.07, 0.08, 2.2, x + cz * s * 1.05, y0 + 1.1, z - sx * s * 1.05, 5);
+    K.add('wood', new THREE.BoxGeometry(2.1, 1.15, 0.12), x, y0 + 1.45, z, ry);
+    // ใบประกาศหมายจับกระดาษเหลือง
+    for (const o of [-0.62, 0, 0.62]) K.add('paper', new THREE.BoxGeometry(0.46, 0.66, 0.15), x + cz * o, y0 + 1.46, z - sx * o, ry);
+    K.add('roofDark', roofGeo(2.6, 0.9, 0.42, 0.22, 1.6, 6, 2), x, y0 + 2.15, z, ry);
+    lanternAt(WORLD, x + sx * 0.45, y0 + 2.05, z + cz * 0.45, 0.6);
+  }
+  // ป้อมยาม & ราวหอกองครักษ์ป้อมวาฮิด (瓦希德卫哨)
+  function guardPost(x, z, ry = 0) {
+    K.add('stone', new THREE.BoxGeometry(1.9, 0.22, 1.9), x, y0 + 0.11, z, ry);
+    for (const a of [-1, 1]) for (const b of [-1, 1]) K.cyl('red', 0.07, 0.08, 2.5, x + a * 0.72, y0 + 1.35, z + b * 0.72, 5);
+    K.add('roofDark', roofGeo(2.3, 2.3, 0.65, 0.35, 0, 6, 3), x, y0 + 2.55, z, ry);
+    K.add('bronze', new THREE.CylinderGeometry(0.28, 0.18, 0.45, 8), x + Math.sin(ry) * 1.25, y0 + 0.85, z + Math.cos(ry) * 1.25);
+    K.add('ember', new THREE.SphereGeometry(0.18, 6, 5), x + Math.sin(ry) * 1.25, y0 + 1.12, z + Math.cos(ry) * 1.25);
+    lanternAt(WORLD, x, y0 + 2.35, z, 0.72);
+  }
 
-  // ── 1. เติมบ้านชาวบ้าน + ร้านค้าลงทุกบล็อกที่ไม่ได้เป็นสำนักพิเศษ ──
+  // เพิ่มสันกำแพงเมือง + หอประตูเป็นพิกัดให้จอมยุทธวิ่ง/กระโดดเลียบกำแพงได้ด้วย
+  for (let p = -54; p <= 54; p += 10) {
+    if (Math.abs(p) > 8) {
+      ROOFTOPS.push({ x: p, z: WALL, y: y0 + WALL_H + 0.25, w: 8, d: 3, kind: 'wall' });
+      ROOFTOPS.push({ x: p, z: -WALL, y: y0 + WALL_H + 0.25, w: 8, d: 3, kind: 'wall' });
+    }
+    if (Math.abs(p) > 7 && Math.abs(p - CANAL_Z) > 6) {
+      ROOFTOPS.push({ x: WALL, z: p, y: y0 + WALL_H + 0.25, w: 3, d: 8, kind: 'wall' });
+      ROOFTOPS.push({ x: -WALL, z: p, y: y0 + WALL_H + 0.25, w: 3, d: 8, kind: 'wall' });
+    }
+  }
+
+  // ── 1. เติมบ้านชาวบ้าน + ร้านค้าแน่นชิดลงทุกบล็อกที่ไม่ได้เป็นสำนักพิเศษ ──
   for (const [key, C] of Object.entries(CELLS)) {
     if (SPECIAL[key]) continue;
     // บล็อกสำนักสาขา (Agent Hub): ทำรั้วลานไว้สวยงามเป็นระเบียบ
@@ -484,75 +536,192 @@ for (const [y, rep] of (Q === 0 ? [[3.2, 2]] : [[2.4, 2], [7.0, 3]])) {
       continue;
     }
 
-    // ตรวจว่าบล็อกนี้ติดถนนหลวงด้านไหน (ติดถนนหลวง = แถวร้านค้า 2 ชั้นพร้อมกันสาด!)
     const nearNS = Math.abs(C.x0) < 5 || Math.abs(C.x1) < 5;
     const nearEW = Math.abs(C.z0) < 5 || Math.abs(C.z1) < 5;
-    const pad = 0.65;
+    const pad = 0.32;
     let ix0 = C.x0 + pad, ix1 = C.x1 - pad, iz0 = C.z0 + pad, iz1 = C.z1 - pad;
 
-    // ร้านค้าเรียงริมถนนหลวง N-S (x = ±4)
+    // ร้านค้า 2 ชั้นเรียงชิดตลอดริมถนนหลวง N-S (x = ±4)
     if (nearNS) {
       const onPos = C.x0 > 0;
-      const sx = onPos ? C.x0 + 1.9 : C.x1 - 1.9;
+      const sx = onPos ? C.x0 + 1.65 : C.x1 - 1.65;
       const ry = onPos ? -Math.PI / 2 : Math.PI / 2;
-      const count = Math.max(2, Math.floor((iz1 - iz0) / 3.4));
+      const count = Math.max(3, Math.floor((iz1 - iz0) / 2.55));
       const step = (iz1 - iz0) / count;
       for (let i = 0; i < count; i++) {
         const sz = iz0 + step * (i + 0.5);
-        smallHouse(sx, sz, step - 0.35, 2.7, 2.25, ry, {
-          twoStory: rnd() < 0.75, shop: true, awning: AWNINGS[Math.floor(rnd() * AWNINGS.length)],
+        smallHouse(sx, sz, step - 0.14, 2.75, 2.25 + (rnd() - 0.5) * 0.3, ry, {
+          twoStory: rnd() < 0.78, shop: true, sign: i % 2 === 0,
+          awning: AWNINGS[Math.floor(rnd() * AWNINGS.length)],
         });
-        if (i % 2 === 0) lanternAt(WORLD, sx + (onPos ? -1.6 : 1.6), y0 + 2.45, sz, 0.72);
+        if (i % 2 === 0) lanternAt(WORLD, sx + (onPos ? -1.55 : 1.55), y0 + 2.45, sz, 0.72);
       }
-      if (onPos) ix0 += 3.8; else ix1 -= 3.8;
+      if (onPos) ix0 += 3.25; else ix1 -= 3.25;
     }
-    // ร้านค้าเรียงริมถนนหลวง E-W (z = ±4)
+    // ร้านค้า 2 ชั้นเรียงชิดตลอดริมถนนหลวง E-W (z = ±4)
     if (nearEW) {
       const onPos = C.z0 > 0;
-      const sz = onPos ? C.z0 + 1.9 : C.z1 - 1.9;
+      const sz = onPos ? C.z0 + 1.65 : C.z1 - 1.65;
       const ry = onPos ? Math.PI : 0;
-      const count = Math.max(2, Math.floor((ix1 - ix0) / 3.4));
+      const count = Math.max(3, Math.floor((ix1 - ix0) / 2.55));
       const step = (ix1 - ix0) / count;
       for (let i = 0; i < count; i++) {
         const sx = ix0 + step * (i + 0.5);
-        smallHouse(sx, sz, step - 0.35, 2.7, 2.25, ry, {
-          twoStory: rnd() < 0.72, shop: true, awning: AWNINGS[Math.floor(rnd() * AWNINGS.length)],
+        smallHouse(sx, sz, step - 0.14, 2.75, 2.25 + (rnd() - 0.5) * 0.3, ry, {
+          twoStory: rnd() < 0.76, shop: true, sign: i % 2 === 1,
+          awning: AWNINGS[Math.floor(rnd() * AWNINGS.length)],
         });
-        if (i % 2 === 0) lanternAt(WORLD, sx, y0 + 2.45, sz + (onPos ? -1.6 : 1.6), 0.72);
+        if (i % 2 === 0) lanternAt(WORLD, sx, y0 + 2.45, sz + (onPos ? -1.55 : 1.55), 0.72);
       }
-      if (onPos) iz0 += 3.8; else iz1 -= 3.8;
+      if (onPos) iz0 += 3.25; else iz1 -= 3.25;
     }
 
-    // บ้านชาวบ้านหลังเล็กๆ เรียงเป็นกลุ่มลานบ้านด้านในบล็อก
+    // บ้านชาวบ้านหลังเล็กๆ แน่นชิดเป็นแถวตรอกซอยแบบเมืองโบราณ (胡同 / 里坊)
     const rw = ix1 - ix0, rd = iz1 - iz0;
-    if (rw < 3.5 || rd < 3.5) continue;
-    const cols = Math.max(2, Math.round(rw / 4.2));
-    const rows = Math.max(2, Math.round(rd / 3.9));
+    if (rw < 2.8 || rd < 2.8) continue;
+    const cols = Math.max(2, Math.round(rw / 2.85));
+    const rows = Math.max(2, Math.round(rd / 2.70));
     const cw = rw / cols, cd = rd / rows;
-    // รั้วล้อมบล็อกด้านในบางๆ ให้ดูเป็นระเบียบแบบย่านฝาง (坊)
-    yardWall((ix0 + ix1) / 2, iz0 - 0.15, rw, true, 1.1);
-    yardWall((ix0 + ix1) / 2, iz1 + 0.15, rw, true, 1.1);
+    yardWall((ix0 + ix1) / 2, iz0 - 0.12, rw, true, 1.05);
+    yardWall((ix0 + ix1) / 2, iz1 + 0.12, rw, true, 1.05);
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
         const cx = ix0 + cw * (c + 0.5), cz = iz0 + cd * (r + 0.5);
-        // เว้นลานเล็ก/บ่อน้ำกลางกลุ่มบ้านบางจุด ให้ดูมีมิติและหายใจได้
-        if (cols >= 3 && rows >= 3 && r === 1 && c === 1 && rnd() < 0.65) {
-          K.cyl('well', 0.65, 0.72, 0.75, cx, y0 + 0.38, cz, 8);
-          K.cyl('water2', 0.48, 0.48, 0.1, cx, y0 + 0.68, cz, 8);
+        // เว้นบ่อน้ำกลางลานแค่บางบล็อกใหญ่
+        if (cols >= 4 && rows >= 4 && r === Math.floor(rows / 2) && c === Math.floor(cols / 2) && rnd() < 0.48) {
+          K.cyl('well', 0.58, 0.66, 0.72, cx, y0 + 0.36, cz, 8);
+          K.cyl('water2', 0.44, 0.44, 0.1, cx, y0 + 0.65, cz, 8);
           continue;
         }
-        const horiz = (r + c) % 2 === 0;
-        const hw = clamp((horiz ? cw : cd) * (0.68 + rnd() * 0.18), 2.4, 4.2);
-        const hd = clamp((horiz ? cd : cw) * (0.56 + rnd() * 0.16), 2.0, 3.1);
-        const hh = 1.75 + rnd() * 0.65;
-        const ry = horiz ? (rnd() < 0.5 ? 0 : Math.PI) : (rnd() < 0.5 ? Math.PI / 2 : -Math.PI / 2);
-        const isShop = (r === rows - 1 || c === 0 || c === cols - 1) && rnd() < 0.25;
-        smallHouse(cx + (rnd() - 0.5) * 0.35, cz + (rnd() - 0.5) * 0.35, hw, hd, hh, ry, {
-          twoStory: rnd() < 0.24, shop: isShop,
+        const horiz = (r % 2 === 0) || (cols > rows);
+        const hw = clamp((horiz ? cw : cd) * (0.85 + rnd() * 0.11), 2.15, 3.6);
+        const hd = clamp((horiz ? cd : cw) * (0.76 + rnd() * 0.14), 1.85, 2.75);
+        const hh = 1.65 + rnd() * 0.72;
+        const ry = horiz ? (r % 2 === 0 ? 0 : Math.PI) : (c % 2 === 0 ? Math.PI / 2 : -Math.PI / 2);
+        const edge = r === 0 || r === rows - 1 || c === 0 || c === cols - 1;
+        const isShop = edge && rnd() < 0.35;
+        smallHouse(cx + (rnd() - 0.5) * 0.18, cz + (rnd() - 0.5) * 0.18, hw, hd, hh, ry, {
+          twoStory: rnd() < (edge ? 0.38 : 0.22), shop: isShop, sign: isShop && rnd() < 0.4,
           awning: isShop ? AWNINGS[Math.floor(rnd() * AWNINGS.length)] : null,
         });
       }
     }
+  }
+
+  // ── 1b. สิ่งแวดล้อมเสริมให้เมืองสมบูรณ์แบบ (สิงโตหิน, ป้อมยามวาฮิด, หมายจับ, ลัง/ไหเหล้า, ท่าไม้ริมคลอง) ─
+  // สิงโตหินหน้าหอเทียนจี (ป้อมวาฮิด) + ประตูใต้ + โรงตั๋วเงิน
+  for (const s of [-1, 1]) {
+    stoneLion(s * 3.6, 16.5, 0, 1.15);
+    stoneLion(s * 3.8, WALL + 3.4, 0, 1.0);
+    guardPost(s * 11.8, 16.0, 0);              // ป้อมยามองครักษ์หน้าหอเทียนจี
+    guardPost(s * 6.5, WALL - 3.6, Math.PI);  // ป้อมยามประตูใต้ด้านใน
+    guardPost(s * 7.8, -WALL + 4.0, 0);       // ป้อมยามประตูเหนือ (Valoria)
+  }
+  guardPost(WALL - 3.6, 5.4, -Math.PI / 2);
+  guardPost(-WALL + 3.6, -5.4, Math.PI / 2);
+  // ป้ายประกาศหมายจับจอมยุทธ (หน้าประตูใต้, ขอบตลาด, ริมลานกลาง)
+  noticeBoard(5.8, 53.5, -Math.PI / 2);
+  noticeBoard(38.0, 41.2, 0);
+  noticeBoard(-5.6, 20.5, Math.PI / 2);
+  // ท่าไม้เล็กๆ เรียงริมคลอง + ลังไม้/ไหเหล้า/กระสอบข้าว
+  for (const x of [-22, -8, 16, 28, 46]) {
+    K.box('wood', 2.8, 0.18, 2.2, x, y0 - 0.4, -32.9);
+    for (const s of [-1, 1]) K.cyl('woodD', 0.08, 0.08, 1.8, x + s * 1.1, y0 - 1.1, -33.7, 5);
+    K.box('wood', 0.72, 0.62, 0.72, x - 0.6, y0 + 0.35, -31.1);
+    K.cyl('roofClay', 0.26, 0.32, 0.62, x + 0.55, y0 + 0.34, -31.0, 7);
+    K.cyl('roofClay', 0.24, 0.28, 0.55, x + 1.05, y0 + 0.30, -31.1, 7);
+  }
+  // ไหเหล้าหน้าโรงเตี๊ยม + ถังไม้หน้าโรงงิ้ว + กระสอบข้าวนอกยุ้งฉาง
+  const innC = CELLS['--01'], mktC = CELLS['++22'];
+  for (let i = 0; i < 4; i++) K.cyl('roofClay', 0.26, 0.34, 0.68, innC.x1 - 0.8, y0 + 0.35, innC.cz - 2.5 + i * 0.9, 7);
+  for (let i = 0; i < 5; i++) K.box('thatch', 0.9, 0.45, 0.6, mktC.x0 + 1.4 + i * 1.1, y0 + 0.25, mktC.z0 + 1.2, (i % 2) * 0.2);
+
+  // ── 1c. รถเข็นขายของและแผงลอยข้างทาง (เปิด-ปิดตามช่วงเวลาจริง & เทศกาล) ─
+  function buildCart({ x, z, ry = 0, slot = 'day', color = 'clothR', steam = false, lantern = false, kind = 'cart' }) {
+    const cg = new THREE.Group(), KC = kit();
+    if (kind === 'cart') {
+      // ตัวรถเข็นไม้ 2 ล้อ + ด้ามเข็น + ร่ม/หลังคาผ้า + สินค้า
+      KC.box('wood', 1.55, 0.58, 0.95, 0, 0.62, 0);
+      KC.box('woodD', 1.65, 0.10, 1.05, 0, 0.92, 0);
+      for (const s of [-1, 1]) {
+        KC.add('woodD', new THREE.CylinderGeometry(0.36, 0.36, 0.1, 10), s * 0.32, 0.36, 0.54, 0, Math.PI / 2);
+        KC.add('woodD', new THREE.CylinderGeometry(0.36, 0.36, 0.1, 10), s * 0.32, 0.36, -0.54, 0, Math.PI / 2);
+        KC.box('woodD', 0.72, 0.07, 0.07, -1.05, 0.68, s * 0.34);
+      }
+      KC.cyl('woodD', 0.045, 0.05, 2.05, 0.15, 1.45, 0, 5);
+      KC.add(color, new THREE.ConeGeometry(1.18, 0.42, 8), 0.15, 2.45, 0);
+      // หม้อนึ่ง/ลังผัก/ขวดโหลบนรถเข็น
+      if (steam) {
+        KC.cyl('thatch', 0.28, 0.28, 0.36, -0.25, 1.12, 0, 8);
+        KC.cyl('stoneD', 0.30, 0.26, 0.28, 0.32, 1.08, 0, 8);
+      } else {
+        for (let k = -1; k <= 1; k++) KC.add(k === 0 ? 'veg' : 'clothY', new THREE.SphereGeometry(0.22, 6, 5), k * 0.42, 1.08, 0);
+      }
+    } else {
+      // แผงลอยโต๊ะไม้ + กันสาดผ้า + โคม (ร้านก๋วยเตี๋ยว/โคมไฟกลางคืน)
+      KC.box('wood', 1.9, 0.74, 0.9, 0, 0.37, 0);
+      for (const a of [-1, 1]) for (const b of [-1, 1]) KC.cyl('woodD', 0.04, 0.04, 2.0, a * 0.88, 1.0, b * 0.4, 4);
+      KC.add(color, new THREE.BoxGeometry(2.15, 0.09, 1.35), 0, 2.02, 0, 0, 0.12, 0);
+      for (let k = -1; k <= 1; k++) KC.cyl(k === 0 ? 'plaster' : 'roofClay', 0.2, 0.16, 0.24, k * 0.52, 0.86, 0, 7);
+    }
+    KC.build(cg);
+    let sm = null, lMesh = null;
+    if (steam) {
+      sm = emitter({ n: 8, c1: 0xffffff, c2: 0xe6e2d8, size: 3.4, rise: 2.2, spread: 0.4, life: 2.1, alpha: 0.38, drift: 0.8 });
+      sm.position.set(-0.2, 1.35, 0); cg.add(sm);
+    }
+    if (lantern) {
+      lMesh = new THREE.Mesh(new THREE.SphereGeometry(0.18, 7, 5), M.lanternR);
+      lMesh.scale.set(1, 1.25, 1); lMesh.position.set(0.75, 1.82, 0.45); cg.add(lMesh);
+    }
+    cg.position.set(x, y0 + 0.06, z); cg.rotation.y = ry;
+    scene.add(cg);
+    const vx = x - Math.sin(ry) * 0.95, vz = z - Math.cos(ry) * 0.95;
+    const bx = x + Math.sin(ry) * 1.35, bz = z + Math.cos(ry) * 1.35;
+    STREET_CARTS.push({ g: cg, slot, x, z, vx, vz, bx, bz, ry, steam: sm, isOpen: true });
+  }
+  const CART_DEFS = [
+    // รถเข็นเช้า (ซาลาเปา โจ๊ก ผักสด)
+    { x: 3.1, z: 24.5, ry: -Math.PI / 2, slot: 'morning', color: 'clothW', steam: true, kind: 'cart' },
+    { x: -3.1, z: 31.0, ry: Math.PI / 2, slot: 'morning', color: 'clothG', steam: true, kind: 'cart' },
+    { x: 25.0, z: 3.1, ry: Math.PI, slot: 'morning', color: 'clothY', steam: true, kind: 'cart' },
+    { x: -24.0, z: -3.1, ry: 0, slot: 'morning', color: 'clothW', steam: false, kind: 'cart' },
+    { x: 34.2, z: 46.5, ry: -Math.PI / 2, slot: 'morning', color: 'clothG', steam: false, kind: 'cart' },
+    { x: -3.1, z: -22.5, ry: Math.PI / 2, slot: 'morning', color: 'clothO', steam: true, kind: 'cart' },
+    // รถเข็นกลางวัน (หาบเร่ ผ้าไหม ชา ของเล่น ตำรา)
+    { x: 3.1, z: 42.0, ry: -Math.PI / 2, slot: 'day', color: 'clothB', kind: 'cart' },
+    { x: -3.1, z: 48.0, ry: Math.PI / 2, slot: 'day', color: 'clothR', kind: 'cart' },
+    { x: 42.5, z: -3.1, ry: 0, slot: 'day', color: 'clothP', kind: 'cart' },
+    { x: -41.0, z: 3.1, ry: Math.PI, slot: 'day', color: 'clothY', kind: 'cart' },
+    { x: 14.5, z: 16.5, ry: 0, slot: 'day', color: 'clothB', kind: 'stall' },
+    { x: -14.5, z: 16.5, ry: 0, slot: 'day', color: 'clothO', kind: 'stall' },
+    { x: 24.0, z: 34.4, ry: 0, slot: 'day', color: 'clothG', kind: 'cart' },
+    // รถเข็น/แผงตลาดค่ำ & เทศกาล (บะหมี่ร้อน ปิ้งย่าง โคมกระดาษ ขนม)
+    { x: 3.1, z: 28.5, ry: -Math.PI / 2, slot: 'night', color: 'clothR', steam: true, lantern: true, kind: 'stall' },
+    { x: -3.1, z: 39.0, ry: Math.PI / 2, slot: 'night', color: 'clothO', steam: true, lantern: true, kind: 'stall' },
+    { x: 3.1, z: 50.5, ry: -Math.PI / 2, slot: 'night', color: 'clothY', steam: false, lantern: true, kind: 'cart' },
+    { x: 29.0, z: 3.1, ry: Math.PI, slot: 'night', color: 'clothR', steam: true, lantern: true, kind: 'stall' },
+    { x: -29.0, z: 3.1, ry: Math.PI, slot: 'night', color: 'clothP', steam: false, lantern: true, kind: 'cart' },
+    { x: 34.2, z: 30.0, ry: -Math.PI / 2, slot: 'night', color: 'clothR', steam: true, lantern: true, kind: 'stall' },
+    { x: 11.5, z: -16.5, ry: Math.PI, slot: 'night', color: 'clothO', steam: true, lantern: true, kind: 'cart' },
+  ];
+  for (const cd of CART_DEFS) buildCart(cd);
+
+  // ── 1d. สายโคมไฟเทศกาลข้ามถนนหลวง (เปิดโชว์ช่วงงานเทศกาล) ───────
+  {
+    const fg = new THREE.Group(), KF = kit();
+    const span = (x, z, horiz) => {
+      const len = 8.4;
+      KF.add('woodD', new THREE.BoxGeometry(horiz ? len : 0.05, 0.05, horiz ? 0.05 : len), x, y0 + 5.6, z);
+      for (let i = -3; i <= 3; i++) {
+        const o = i * 1.15, sag = (1 - (i / 3) * (i / 3)) * 0.42;
+        const lx = horiz ? x + o : x, lz = horiz ? z : z + o;
+        KF.add(i % 2 === 0 ? 'lanternR' : 'clothY', new THREE.SphereGeometry(0.28, 7, 5), lx, y0 + 5.25 - sag, lz);
+      }
+    };
+    for (const d of [22, 31, 40, 49]) { span(0, d, true); span(d, 0, false); span(-d, 0, false); }
+    for (const d of [-22, -46]) span(0, d, true);
+    KF.build(fg); fg.visible = false; scene.add(fg); FEST_GROUPS.push(fg);
   }
 
   // ── 2. ตลาดใหญ่ (市集) ที่บล็อก ++22 ────────────────────────────
@@ -601,6 +770,7 @@ for (const [y, rep] of (Q === 0 ? [[3.2, 2]] : [[2.4, 2], [7.0, 3]])) {
     const pl = plaque('悦来客栈', { w: 2.8, h: 0.82 }); pl.position.set(0, y2 + 1.8, 2.34); g.add(pl);
     const fl = banner('酒', { len: 1.9, hgt: 0.85, bg: '#9e261c' }); fl.rotation.z = -Math.PI / 2; fl.position.set(5.2, 5.2, 3.2); g.add(fl);
     g.position.set(C.cx, y0, C.cz); g.rotation.y = Math.PI / 2; scene.add(g); g.updateMatrixWorld(true);
+    ROOFTOPS.push({ x: C.cx, z: C.cz, y: y0 + y2 + 4.85, w: 6, d: 8, kind: 'landmark' });
   }
 
   // ── 4. โรงน้ำชา (茶楼) ที่บล็อก -+01 (หันหาถนนหลวงใต้) ─────────
@@ -616,6 +786,7 @@ for (const [y, rep] of (Q === 0 ? [[3.2, 2]] : [[2.4, 2], [7.0, 3]])) {
     const pl = plaque('听风茶楼', { w: 2.8, h: 0.8, bg: '#1c3b36' }); pl.position.set(0, y2 + 1.6, 2.15); g.add(pl);
     const fl = banner('茶', { len: 1.8, hgt: 0.8, bg: '#2c5a4b' }); fl.rotation.z = -Math.PI / 2; fl.position.set(-4.8, 4.8, 2.8); g.add(fl);
     g.position.set(C.cx, y0, C.cz); g.rotation.y = Math.PI / 2; scene.add(g); g.updateMatrixWorld(true);
+    ROOFTOPS.push({ x: C.cx, z: C.cz, y: y0 + y2 + 4.55, w: 6, d: 7, kind: 'landmark' });
   }
 
   // ── 5. ศาลเจ้าเมือง (城隍庙) ที่บล็อก -+22 ───────────────────────
@@ -692,18 +863,25 @@ for (const [y, rep] of (Q === 0 ? [[3.2, 2]] : [[2.4, 2], [7.0, 3]])) {
     for (let r = 0; r < 2; r++) for (const sx of [-3.4, 0, 3.4]) K.box('wood', 2.4, 0.45, 0.55, S2.cx + sx, y0 + 0.24, S2.z1 - 1.3 - r * 1.15);
   }
 
-  // ── 8. หมู่บ้านเล็กๆ หน้าประตูใต้นอกกำแพง (เชื่อมเมืองกับท้องนา) ──
+  // ── 8. หมู่บ้านชานเมืองหน้าประตูใต้ ตะวันออก และตะวันตก + กองฟางท้องนา ──
   const subSpots = [
-    [-9.5, 86], [-14.5, 89], [-10.5, 94], [-16.0, 96], [-8.8, 102],
-    [9.5, 86], [14.8, 89.5], [10.8, 95], [16.2, 97], [9.2, 103],
+    [-7.5, 83], [-12.0, 84], [-16.2, 86], [-8.5, 89], [-13.4, 90.5], [-17.8, 93], [-9.2, 95], [-14.2, 97], [-8.5, 102], [-13.5, 104],
+    [7.5, 83], [12.0, 84.5], [16.5, 86.5], [8.8, 89.5], [13.6, 91], [18.0, 93.5], [9.6, 95.5], [14.5, 97.5], [8.8, 102.5], [13.8, 105],
+    [82, -7.5], [86, -11.5], [83, 8.0], [87, 12.0], [92, 6.5],
+    [-82, -7.5], [-86, -12.0], [-83, 8.5], [-88, 12.5],
   ];
   for (const [sx, sz] of subSpots) {
     const sy = groundH(sx, sz) - y0;
-    K.lit = 0.1 + rnd() * 0.8;
-    const hw = 3.2 + rnd() * 1.2, hd = 2.4 + rnd() * 0.8, hh = 1.85 + rnd() * 0.45;
-    const ry = sx < 0 ? Math.PI / 2 : -Math.PI / 2;
+    K.lit = 0.08 + rnd() * 0.84;
+    const hw = 2.9 + rnd() * 1.1, hd = 2.2 + rnd() * 0.7, hh = 1.75 + rnd() * 0.45;
+    const ry = Math.abs(sx) > 74 ? (sz < 0 ? 0 : Math.PI) : (sx < 0 ? Math.PI / 2 : -Math.PI / 2);
     K.add('hwall', new THREE.BoxGeometry(hw, hh, hd), sx, y0 + sy + hh / 2, sz, ry);
-    K.add(rnd() < 0.45 ? 'thatch' : 'roofBrown', roofGeo(hw + 0.8, hd + 0.8, 1.0, 0.2, Math.max(0, hw - hd) * 0.8, 6, 3), sx, y0 + sy + hh, sz, ry);
+    K.add(rnd() < 0.42 ? 'thatch' : 'roofBrown', roofGeo(hw + 0.75, hd + 0.75, 0.95, 0.2, Math.max(0, hw - hd) * 0.8, 6, 3), sx, y0 + sy + hh, sz, ry);
+  }
+  // กองฟางในนาข้าวรอบเมือง
+  for (const [fx, fz] of [[-26, 92], [-31, 96], [28, 90], [34, 98], [86, 32], [92, -32], [-88, -28], [-25, -92]]) {
+    const fy = groundH(fx, fz);
+    K.add('thatch', new THREE.ConeGeometry(1.15, 1.5, 8), fx, fy + 0.75, fz);
   }
 
   K.build(scene);
@@ -821,7 +999,7 @@ const hero = new THREE.Group();
   GLOWS.push({ p: worldOf(g, 0, orbY, 0), c: 0x9fe9ff, s: 8.5, seed: 0.5, day: true });
   for (const a of [-1, 1]) for (const b of [-1, 1]) GLOWS.push({ p: worldOf(g, a * 11.4, 3.35, b * 11.4), c: 0xffc070, s: 2.8 });
 }
-register('hero', hero, { title: 'หอเทียนจี · ศูนย์บัญชาการ AI', zh: '天机阁', icon: '🎩', hero: true, anchorY: hero.userData.orbY + 3, pm2: 'lab-dashboard', link: '/gemini', linkLabel: 'เปิดห้องแชท AI' });
+register('hero', hero, { title: 'หอเทียนจี · ตึกแชท AI & ป้อมวาฮิด', zh: '天机阁', icon: '🎩', hero: true, anchorY: hero.userData.orbY + 3, pm2: 'lab-dashboard', link: '/gemini', linkLabel: 'เปิดห้องแชท AI' });
 
 // ── 2. โรงงิ้ว (戏台) สตูดิโอคลิป ───────────────────────────────
 const studio = new THREE.Group();
@@ -1106,63 +1284,39 @@ const kumaT = new THREE.Group();
 }
 register('lighthouse', kumaT, { title: 'หอไฟสัญญาณ · Uptime Kuma', zh: '烽火台', icon: '🔥', anchorY: 14, link: 'https://homelab.tail285279.ts.net:3001/', linkLabel: 'เปิด Uptime Kuma', ext: true });
 
-// ════════════════════════════════════════════════════════════════
-//  ชาวบ้านเดินตามถนนหลวงและตลาด (InstancedMesh 2 ตัว — CPU เบามาก)
-// ════════════════════════════════════════════════════════════════
-const CITIZENS = [];
-let citBodyMesh, citHeadMesh;
+// (ระบบ NPC สมจริงแบบมีชีวิตแยกอยู่ในไฟล์ 03b-npcs.js)
+
+// ── กลีบดอกไม้และใบไผ่ปลิวตามสายลม (GPU shader เบาเครื่องมาก) ────
 {
-  const N = Q === 0 ? 24 : 44;
-  citBodyMesh = new THREE.InstancedMesh(new THREE.ConeGeometry(0.32, 1.05, 6), lam(0xffffff), N);
-  citHeadMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.16, 6, 5), M.plaster, N);
-  const ROBES = [0x4c6278, 0x8f4338, 0x6b7c54, 0xb89658, 0x5c5368, 0xd8cdb4, 0x7c5c42];
-  const LANES = [
-    { axis: 'z', fix: -2.2, min: -55, max: 58 },
-    { axis: 'z', fix: 2.2, min: -55, max: 58 },
-    { axis: 'x', fix: -2.2, min: -56, max: 56 },
-    { axis: 'x', fix: 2.2, min: -56, max: 56 },
-    { axis: 'x', fix: -30.8, min: -52, max: 52 },
-    { axis: 'z', fix: 36.0, min: -52, max: 52 },
-    { axis: 'x', fix: 36.0, min: -52, max: 52 },
-  ];
-  const col = new THREE.Color();
-  for (let i = 0; i < N; i++) {
-    const ln = LANES[i % LANES.length];
-    const dir = rnd() < 0.5 ? 1 : -1;
-    let pos = lerp(ln.min, ln.max, rnd());
-    // ไม่ให้เดินทับกลางแท่นหอเทียนจี
-    if (Math.abs(ln.fix) < 4 && Math.abs(pos) < 17) pos = (pos < 0 ? -1 : 1) * (18 + rnd() * 32);
-    CITIZENS.push({ ln, pos, dir, sp: 1.25 + rnd() * 1.15, ph: rnd() * 20, off: (rnd() - 0.5) * 1.1 });
-    citBodyMesh.setColorAt(i, col.setHex(ROBES[i % ROBES.length]));
+  const n = QP.petals, pos = new Float32Array(n * 3), sd = new Float32Array(n), col = new Float32Array(n * 3);
+  const pal = [0xf7c2d0, 0xffe4ea, 0xd8754a, 0xe8b86a, 0x86ad5e].map((h) => new THREE.Color(h));
+  for (let i = 0; i < n; i++) {
+    pos.set([(rnd() - 0.5) * 140, 2 + rnd() * 24, (rnd() - 0.5) * 140], i * 3);
+    sd[i] = rnd();
+    const c = pal[i % pal.length]; col.set([c.r, c.g, c.b], i * 3);
   }
-  citBodyMesh.instanceColor.needsUpdate = true;
-  scene.add(citBodyMesh, citHeadMesh);
-}
-function updateCitizens(dt, t) {
-  const slow = 1 - LATE.value * 0.65;
-  for (let i = 0; i < CITIZENS.length; i++) {
-    const c = CITIZENS[i], ln = c.ln;
-    c.pos += c.dir * c.sp * slow * dt;
-    // หลบลานหอเทียนจีกลางเมือง (กลับตัวที่ขอบลาน)
-    if (Math.abs(ln.fix) < 4 && Math.abs(c.pos) < 16.6) c.dir *= -1;
-    if (c.pos > ln.max) { c.pos = ln.max; c.dir = -1; }
-    if (c.pos < ln.min) { c.pos = ln.min; c.dir = 1; }
-    const x = ln.axis === 'x' ? c.pos : ln.fix + c.off;
-    const z = ln.axis === 'z' ? c.pos : ln.fix + c.off;
-    // ข้ามสะพานคลองอย่างนุ่มนวล
-    let by = CITY_Y + 0.08;
-    if (Math.abs(z - CANAL_Z) < 5.3 && (Math.abs(x) < 4 || Math.abs(Math.abs(x) - 36) < 3)) {
-      by += Math.sin(((z - (CANAL_Z - 5.3)) / 10.6) * Math.PI) * 1.65;
-    }
-    const bob = Math.abs(Math.sin(t * 7 + c.ph)) * 0.09;
-    const hide = LATE.value > 0.55 && i % 2 === 0 ? 0.001 : 1;
-    _o.position.set(x, by + 0.52 + bob, z); _o.rotation.set(0, 0, 0); _o.scale.setScalar(hide); _o.updateMatrix();
-    citBodyMesh.setMatrixAt(i, _o.matrix);
-    _o.position.set(x, by + 1.18 + bob, z); _o.updateMatrix();
-    citHeadMesh.setMatrixAt(i, _o.matrix);
-  }
-  citBodyMesh.instanceMatrix.needsUpdate = true;
-  citHeadMesh.instanceMatrix.needsUpdate = true;
+  const pg = new THREE.BufferGeometry();
+  pg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  pg.setAttribute('aSeed', new THREE.BufferAttribute(sd, 1));
+  pg.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const pu = { uT: TIME, uWind: WIND, uNight: NIGHT, uPx: { value: renderer.getPixelRatio() } }; PIXEL_U.push(pu.uPx);
+  const petals = new THREE.Points(pg, new THREE.ShaderMaterial({
+    uniforms: pu, transparent: true, depthWrite: false, vertexColors: true,
+    vertexShader: `${PARTICLE_HEAD} uniform float uPx; varying vec3 vC;
+      void main(){
+        float t = fract(uT * (0.035 + h1(aSeed) * 0.03) * (0.6 + uWind * 0.6) + aSeed * 11.3);
+        vec3 p = position;
+        p.x = mod(p.x + t * 140.0 * (0.5 + uWind * 0.6) + 70.0, 140.0) - 70.0;
+        p.y = 26.0 * (1.0 - t) + 1.0 + sin(uT * 2.4 + aSeed * 30.0) * 1.1;
+        p.z += cos(uT * 1.5 + aSeed * 23.0) * 2.2;
+        vec4 mv = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv;
+        gl_PointSize = (2.6 + h1(aSeed * 3.0) * 2.2) * uPx * (140.0 / -mv.z);
+        vA = smoothstep(0.0, 0.1, t) * smoothstep(1.0, 0.85, t) * 0.8; vC = color;
+      }`,
+    fragmentShader: `uniform float uNight; varying float vA; varying vec3 vC;
+      void main(){ vec2 q = gl_PointCoord - 0.5; if (length(q * vec2(1.0, 1.8)) > 0.45) discard; gl_FragColor = vec4(vC * (1.0 - uNight * 0.45), vA); }`,
+  }));
+  petals.frustumCulled = false; scene.add(petals);
 }
 
 // ════════════════════════════════════════════════════════════════
@@ -1262,18 +1416,41 @@ const rainU = { uT: TIME, uWind: WIND, uRain: { value: 0 } };
 }
 
 // ════════════════════════════════════════════════════════════════
-//  จอมยุทธ: วาฮิด (ผู้คุมเมือง) + ศิษย์ส่งงาน (job.run) — วิชาตัวเบา
+//  จอมยุทธหลัก: วาฮิด (ผู้คุมเมือง) + ศิษย์ส่งงาน (job.run) — สัดส่วนคนสมจริง
 // ════════════════════════════════════════════════════════════════
-function makeFigure({ robe = 0xf3efe6, outer = 0x1f3a5f, hat = false, sword = true, scale = 1.25 } = {}) {
+function makeFigure({ robe = 0xf3efe6, outer = 0x1f3a5f, hat = false, sword = true, scale = 1.15 } = {}) {
   const g = new THREE.Group(), K = kit();
-  const rM = lam(robe), oM = lam(outer); M['r' + robe] = rM; M['o' + outer] = oM;
-  K.add('r' + robe, new THREE.ConeGeometry(0.62, 1.55, 10, 1, true), 0, 0.78, 0);
-  K.add('o' + outer, new THREE.CylinderGeometry(0.26, 0.4, 0.75, 8), 0, 1.55, 0);
-  K.add('o' + outer, new THREE.BoxGeometry(0.62, 0.12, 0.42), 0, 1.25, 0);
-  K.add('plaster', new THREE.SphereGeometry(0.22, 10, 8), 0, 2.08, 0);
-  if (hat) K.add('thatch', new THREE.ConeGeometry(0.62, 0.3, 12), 0, 2.32, 0);
-  else { K.add('black', new THREE.SphereGeometry(0.23, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), 0, 2.12, -0.02); K.add('black', new THREE.SphereGeometry(0.1, 6, 6), 0, 2.36, -0.05); }
-  if (sword) { K.add('gold', new THREE.BoxGeometry(0.06, 1.3, 0.08), 0.18, 1.55, -0.3, 0, 0, 0.6); K.add('black', new THREE.BoxGeometry(0.24, 0.06, 0.1), 0.48, 2.05, -0.3, 0, 0, 0.6); }
+  const rM = lam(robe), oM = lam(outer), skinM = lam(0xf2d6ba);
+  M['r' + robe] = rM; M['o' + outer] = oM; M.figSkin = skinM;
+  // ขา + รองเท้าบู๊ต + ชายเสื้อคลุมแยกส่วน
+  for (const s of [-1, 1]) {
+    K.add('black', new THREE.BoxGeometry(0.16, 0.22, 0.26), s * 0.13, 0.11, 0.03);
+    K.add('r' + robe, new THREE.CylinderGeometry(0.11, 0.12, 0.72, 7), s * 0.13, 0.54, 0);
+  }
+  K.add('r' + robe, new THREE.CylinderGeometry(0.24, 0.36, 0.78, 9), 0, 0.76, 0);
+  // ลำตัวเสื้อคลุมจอมยุทธ + คอปก + ผ้าคาดเอวทอง
+  K.add('o' + outer, new THREE.BoxGeometry(0.46, 0.68, 0.28), 0, 1.38, 0);
+  K.add('black', new THREE.BoxGeometry(0.48, 0.11, 0.30), 0, 1.07, 0);
+  K.add('gold', new THREE.BoxGeometry(0.14, 0.13, 0.32), 0, 1.07, 0);
+  // แขนเสื้อฮั่นฝู 2 ข้าง + มือ
+  for (const s of [-1, 1]) {
+    K.add('o' + outer, new THREE.CylinderGeometry(0.09, 0.15, 0.62, 7), s * 0.31, 1.34, 0.02, 0, 0, s * 0.14);
+    K.add('figSkin', new THREE.SphereGeometry(0.065, 6, 5), s * 0.35, 1.01, 0.04);
+  }
+  // ผ้าคลุมไหล่ (披风) ด้านหลัง
+  K.add('o' + outer, new THREE.BoxGeometry(0.44, 1.15, 0.05), 0, 1.12, -0.18, 0, 0.16, 0);
+  // คอ + ศีรษะ + ใบหน้า + ทรงผม/หมวกงอบ
+  K.add('figSkin', new THREE.CylinderGeometry(0.08, 0.09, 0.14, 6), 0, 1.78, 0);
+  K.add('figSkin', new THREE.SphereGeometry(0.19, 10, 8), 0, 1.98, 0, 0, 0, 0, 0.92, 1.08, 0.95);
+  K.add('black', new THREE.BoxGeometry(0.05, 0.03, 0.04), -0.065, 2.00, 0.165);
+  K.add('black', new THREE.BoxGeometry(0.05, 0.03, 0.04), 0.065, 2.00, 0.165);
+  if (hat) K.add('thatch', new THREE.ConeGeometry(0.62, 0.28, 12), 0, 2.22, 0);
+  else {
+    K.add('black', new THREE.SphereGeometry(0.20, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.56), 0, 2.02, -0.02);
+    K.add('black', new THREE.CylinderGeometry(0.07, 0.08, 0.16, 7), 0, 2.24, -0.04);
+    K.add('gold', new THREE.BoxGeometry(0.22, 0.03, 0.03), 0, 2.24, -0.04);
+  }
+  if (sword) { K.add('gold', new THREE.BoxGeometry(0.06, 1.32, 0.07), 0.18, 1.50, -0.25, 0, 0, 0.55); K.add('black', new THREE.BoxGeometry(0.26, 0.06, 0.1), 0.46, 1.98, -0.25, 0, 0, 0.55); }
   K.build(g); g.scale.setScalar(scale);
   return g;
 }

@@ -58,11 +58,11 @@
   .ui { position: fixed; z-index: 5; }
 
   /* ── หัวเรื่อง ── */
-  #title { top: 14px; left: 14px; padding: 10px 18px 14px 14px; display: flex; gap: 12px; align-items: center; }
-  #title .big { font-family: var(--brush); font-size: 44px; line-height: 1; color: var(--seal); text-shadow: 0 1px 0 rgba(255,255,255,.3); }
+  #title { top: 14px; left: 14px; padding: 9px 14px 10px 12px; display: flex; gap: 10px; align-items: center; max-width: 365px; }
+  #title .big { font-family: var(--brush); font-size: 40px; line-height: 1; color: var(--seal); text-shadow: 0 1px 0 rgba(255,255,255,.3); }
   body.night #title .big { color: #e0574a; }
-  #title .t1 { font-family: var(--thai-h); font-size: 19px; }
-  #title .t2 { font-size: 12px; max-width: 330px; color: var(--ink-soft); margin-top: 2px; }
+  #title .t1 { font-family: var(--thai-h); font-size: 18px; line-height: 1.2; }
+  #title .t2 { font-size: 11.5px; max-width: 285px; color: var(--ink-soft); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #title .t2 b { color: var(--ink); }
 
   /* ── KPI แผ่นป้าย ── */
@@ -87,7 +87,7 @@
   #tools button[data-tip]:hover::after { content: attr(data-tip); position: absolute; left: 46px; white-space: nowrap; font-size: 12px; padding: 4px 8px; background: var(--paper2); border: 1px solid var(--edge); border-radius: 3px; color: var(--ink); }
 
   /* ── ทำเนียบสำนัก ── */
-  #dir { top: 128px; left: 66px; width: 236px; max-height: calc(100% - 210px); overflow: auto; padding: 10px 10px 8px; }
+  #dir { top: 122px; left: 66px; width: 236px; max-height: calc(100% - 212px); overflow: auto; padding: 10px 10px 8px; }
   #dir h3 { margin: 0 0 6px; font-family: var(--thai-h); font-size: 16px; display: flex; gap: 8px; align-items: center; }
   #dir .it { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 3px; cursor: pointer; font-size: 12.5px; border-bottom: 1px dotted rgba(139,106,60,.35); }
   #dir .it:hover, #dir .it.sel { background: rgba(184,138,46,.16); }
@@ -185,6 +185,7 @@
     <div class="t1">ยุทธภพโฮมแล็บ</div>
     <div class="t2"><b id="clock">--:--</b> · <span id="shichen">—</span></div>
     <div class="t2" id="weather">—</div>
+    <div class="t2" id="crowdInfo" style="font-size:11px;opacity:.92">—</div>
   </div>
 </div>
 
@@ -205,6 +206,7 @@
   <button id="t-rot" data-tip="หมุนรอบหุบเขาช้าๆ (R)">🌀</button>
   <hr>
   <button id="t-time" data-tip="เลื่อนเวลาดูแสงเช้า-ค่ำ">🌗</button>
+  <button id="t-fest" data-tip="เทศกาลโคมไฟ (G) — เพิ่มฝูงชน โคม และรถเข็น">🏮</button>
   <button id="t-lbl" class="on" data-tip="โหมดป้ายชื่อ (L): ชี้/ซูม · ทั้งหมด · ซ่อน">🏷️</button>
   <button id="t-drill" data-tip="ซ้อมเหตุไฟไหม้ (จำลอง ไม่แตะระบบจริง)">🔥</button>
   <button id="t-kiosk" data-tip="โหมดจอโชว์ เต็มจอ + ทัวร์เอง (F)">📺</button>
@@ -235,10 +237,11 @@
     <tr><td>F</td><td>โหมดจอโชว์ เต็มจอและทัวร์เอง</td></tr>
     <tr><td>H / R</td><td>กลับมุมหลัก / หมุนรอบหุบเขา</td></tr>
     <tr><td>D / L</td><td>ทำเนียบสำนัก / ป้ายชื่อ</td></tr>
+    <tr><td>G</td><td>สลับงานเทศกาลโคมไฟ (ฝูงชน &amp; รถเข็นคึกคัก)</td></tr>
     <tr><td>Q</td><td>คุณภาพภาพ 省 ประหยัด · 中 สมดุล · 精 สวยสุด</td></tr>
     <tr><td>Esc</td><td>ปิดการ์ด</td></tr>
   </table>
-  <div style="font-size:12px;color:var(--ink-soft);margin-top:10px">ลม (ต้นไม้ หญ้า ไผ่ ริ้วลม) แรงตาม CPU · หมอกและฝนตาม RAM · โคมลอยขึ้นจากหอเทียนจีเมื่อ AI กำลังคิด · จอมยุทธเหาะไปส่งงานตาม job.run จริง<br>ถ้าไม่มีการขยับเมาส์ 3 นาที ภาพจะลดเฟรมเหลือ 12 fps เพื่อประหยัดเครื่อง</div>
+  <div style="font-size:12px;color:var(--ink-soft);margin-top:10px">หอเทียนจี (天机阁) คือตึกแชท AI — เมื่อมีห้องแชททำงานหลายห้อง จอมยุทธและชาวบ้านจะเดินเข้าออกคึกคัก · สำนักที่โหลดงานหนักจะมีคนพลุกพล่าน ส่วนที่ว่างงานจะเบาบาง · บนหลังคามีจอมยุทธพเนจรปีนป่าย กลุ่มไล่ล่า และมีทหารเวรยาม + องครักษ์ป้อมวาฮิดเดินตรวจตรา<br>ถ้าไม่มีการขยับเมาส์ 3 นาที ภาพจะลดเฟรมเหลือ 12 fps เพื่อประหยัดเครื่อง</div>
 </div>
 <script type="module">
 import * as THREE from 'three';
@@ -281,6 +284,10 @@ const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(0xdfe6df, 90, 420);
 const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.5, 1800);
 const HOME_CAM = new THREE.Vector3(124, 100, 138), HOME_TGT = new THREE.Vector3(-2, 0, -2);
+if (PARAMS.get('cam')) {
+  const c = PARAMS.get('cam').split(',').map(Number);
+  if (c.length === 6 && c.every(Number.isFinite)) { HOME_CAM.set(c[0], c[1], c[2]); HOME_TGT.set(c[3], c[4], c[5]); }
+}
 camera.position.copy(HOME_CAM);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.copy(HOME_TGT);
@@ -288,7 +295,7 @@ controls.enableDamping = true; controls.dampingFactor = 0.08;
 controls.maxPolarAngle = Math.PI * 0.46; controls.minDistance = 10; controls.maxDistance = 330;
 controls.autoRotateSpeed = 0.35;
 
-const TIME = { value: 0 }, WIND = { value: 0.5 }, NIGHT = { value: 0 }, LATE = { value: 0 };
+const TIME = { value: 0 }, WIND = { value: 0.5 }, NIGHT = { value: 0 }, LATE = { value: 0 }, FEST = { value: 0 };
 
 // ── สุ่มแบบคงที่ + noise ────────────────────────────────────────
 let _seed = 20261221;
@@ -497,8 +504,158 @@ const M = {
   pave: lam(0xffffff, { map: paveTex, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
   lane: lam(0xffffff, { map: laneTex, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
   clothR: lam(0xb0362a, { side: THREE.DoubleSide }), clothB: lam(0x3d5f7a, { side: THREE.DoubleSide }), clothY: lam(0xc9a24a, { side: THREE.DoubleSide }), clothW: lam(0xe8dcc0, { side: THREE.DoubleSide }),
+  clothG: lam(0x4b7a5e, { side: THREE.DoubleSide }), clothO: lam(0xc86b32, { side: THREE.DoubleSide }), clothP: lam(0x744c6c, { side: THREE.DoubleSide }),
+  roofSlate: lam(0x485461, { map: tileTex, side: THREE.DoubleSide }), roofClay: lam(0x82624c, { map: tileTex, side: THREE.DoubleSide }),
+  plasterWarm: lam(0xe6d6bc), armorBronze: lam(0x8d6c3a), armorSteel: lam(0x525a66),
   veg: lam(0x6f9a4a), well: lam(0x7d776c),
 };
+
+// ── แผนที่ใบหน้า 8 แบบ (4×2) + ชุดจีนโบราณ 8 แบบ (4×2) สำหรับ NPC ──
+const faceAtlasTex = canvasTex(512, 256, (g) => {
+  // แต่ละช่อง 128×128: u=0.5 คือด้านหน้า (+Z), ด้านข้างและหลังเป็นผม/ท้ายทอย
+  const styles = [
+    { hair: '#1c1816', brow: '#1a1614', beard: 0, lips: '#b8685c', blush: 0, mask: 0, skin: '#f6dec4' },       // 0 บัณฑิตหนุ่ม
+    { hair: '#a8a298', brow: '#8e887e', beard: 2, lips: '#a86b5e', blush: 0, mask: 0, skin: '#ecd2b6' },       // 1 ผู้เฒ่าหนวดขาว
+    { hair: '#1b1715', brow: '#161210', beard: 1, lips: '#9e5d52', blush: 0, mask: 0, skin: '#e8c4a0', stern: 1 }, // 2 ทหาร/องครักษ์
+    { hair: '#16161a', brow: '#121216', beard: 3, lips: '#a56054', blush: 0, mask: 0, skin: '#f0d4b8', stern: 1 }, // 3 จอมยุทธพเนจร
+    { hair: '#1a1416', brow: '#2a1d1f', beard: 0, lips: '#c93e3a', blush: 1, mask: 0, skin: '#fbe7d4' },       // 4 หญิงสาว/จอมยุทธหญิง
+    { hair: '#2a221d', brow: '#251e1a', beard: 1, lips: '#b8685a', blush: 1, mask: 0, skin: '#f2d3b2', smile: 1 }, // 5 พ่อค้าอารมณ์ดี
+    { hair: '#141418', brow: '#101014', beard: 0, lips: '#222228', blush: 0, mask: 1, skin: '#e8ccb0', stern: 1 }, // 6 มือสังหารปิดหน้า
+    { hair: '#2c241d', brow: '#221b15', beard: 3, lips: '#a06354', blush: 0, mask: 0, skin: '#dfb892', smile: 1 }, // 7 ชาวบ้าน/หาบเร่
+  ];
+  styles.forEach((st, idx) => {
+    const ox = (idx % 4) * 128, oy = Math.floor(idx / 4) * 128;
+    // พื้นสีผิว
+    g.fillStyle = st.skin; g.fillRect(ox, oy, 128, 128);
+    // ผมด้านบน + ท้ายทอย (u ริมซ้าย-ขวา คือด้านหลังศีรษะ)
+    g.fillStyle = st.hair;
+    g.fillRect(ox, oy, 128, 36);
+    g.fillRect(ox, oy, 30, 108);
+    g.fillRect(ox + 98, oy, 30, 108);
+    // แนวไรผมด้านหน้าโค้งมน
+    g.beginPath(); g.ellipse(ox + 64, oy + 26, 40, 18, 0, 0, Math.PI * 2); g.fill();
+    // จอนผมสองข้าง
+    g.fillRect(ox + 28, oy + 32, 8, 32); g.fillRect(ox + 92, oy + 32, 8, 32);
+    // แก้มระเรื่อ
+    if (st.blush) {
+      g.fillStyle = 'rgba(220,105,100,0.34)';
+      g.beginPath(); g.ellipse(ox + 48, oy + 72, 8, 5, 0, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.ellipse(ox + 80, oy + 72, 8, 5, 0, 0, Math.PI * 2); g.fill();
+    }
+    // คิ้ว
+    g.strokeStyle = st.brow; g.lineWidth = st.stern ? 4 : 3; g.lineCap = 'round';
+    g.beginPath();
+    g.moveTo(ox + 43, oy + (st.stern ? 52 : 54)); g.lineTo(ox + 57, oy + (st.stern ? 56 : 53));
+    g.moveTo(ox + 85, oy + (st.stern ? 52 : 54)); g.lineTo(ox + 71, oy + (st.stern ? 56 : 53));
+    g.stroke();
+    // ดวงตา (ตาขาว + ตาดำ)
+    g.fillStyle = '#fff9f2';
+    g.beginPath(); g.ellipse(ox + 51, oy + 63, 6.5, 4.2, 0, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.ellipse(ox + 77, oy + 63, 6.5, 4.2, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#181414';
+    g.beginPath(); g.arc(ox + 51, oy + 63, 3.2, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.arc(ox + 77, oy + 63, 3.2, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#ffffff';
+    g.fillRect(ox + 52, oy + 61, 1.5, 1.5); g.fillRect(ox + 78, oy + 61, 1.5, 1.5);
+    // สันจมูกเงาอ่อน
+    g.fillStyle = 'rgba(130,85,60,0.28)';
+    g.fillRect(ox + 62, oy + 65, 4, 12);
+    if (st.mask) {
+      // ผ้าปิดหน้าสีดำ (มือสังหาร/ผู้ไล่ล่า)
+      g.fillStyle = '#1d1c22'; g.fillRect(ox + 26, oy + 72, 76, 44);
+      g.fillStyle = '#383640'; g.fillRect(ox + 26, oy + 72, 76, 4);
+    } else {
+      // ปาก
+      g.strokeStyle = st.lips; g.lineWidth = st.blush ? 4.2 : 3.2;
+      g.beginPath();
+      if (st.smile) { g.arc(ox + 64, oy + 81, 8, 0.15 * Math.PI, 0.85 * Math.PI); }
+      else { g.moveTo(ox + 56, oy + 86); g.lineTo(ox + 72, oy + 86); }
+      g.stroke();
+      // หนวดเครา
+      if (st.beard === 1) {
+        g.strokeStyle = st.hair; g.lineWidth = 3;
+        g.beginPath(); g.moveTo(ox + 51, oy + 81); g.quadraticCurveTo(ox + 64, oy + 77, ox + 77, oy + 81); g.stroke();
+      } else if (st.beard === 2) {
+        g.fillStyle = st.hair;
+        g.beginPath(); g.moveTo(ox + 52, oy + 82); g.lineTo(ox + 76, oy + 82); g.lineTo(ox + 64, oy + 114); g.closePath(); g.fill();
+      } else if (st.beard === 3) {
+        g.fillStyle = 'rgba(40,32,26,0.24)'; g.fillRect(ox + 50, oy + 86, 28, 14);
+      }
+    }
+  });
+});
+
+const outfitAtlasTex = canvasTex(512, 256, (g) => {
+  // 8 ลวดลายเสื้อผ้า (สีฐานสว่างเพื่อให้คูณกับ instanceColor ได้หลากสี ยกเว้นเกราะ)
+  for (let idx = 0; idx < 8; idx++) {
+    const ox = (idx % 4) * 128, oy = Math.floor(idx / 4) * 128;
+    g.fillStyle = idx === 6 ? '#7e8690' : '#ece8df'; g.fillRect(ox, oy, 128, 128);
+    // เงารอยพับผ้าเล็กน้อย
+    g.fillStyle = 'rgba(0,0,0,0.08)';
+    for (let x = 8; x < 128; x += 22) g.fillRect(ox + x, oy + 14, 5, 114);
+    if (idx === 0 || idx === 1) {
+      // ชุดฮั่นฝูคอไขว้ (交领右衽) + ผ้าคาดเอว + หยกห้อย
+      g.strokeStyle = idx === 1 ? '#d8b45c' : '#3a2d24'; g.lineWidth = 7;
+      g.beginPath(); g.moveTo(ox + 44, oy + 6); g.lineTo(ox + 82, oy + 62); g.moveTo(ox + 84, oy + 6); g.lineTo(ox + 58, oy + 44); g.stroke();
+      g.fillStyle = idx === 1 ? '#5b2a22' : '#4a3a2a'; g.fillRect(ox, oy + 76, 128, 14);
+      g.fillStyle = '#d4a948'; g.fillRect(ox + 56, oy + 75, 16, 16);
+      g.fillStyle = '#5fa890'; g.beginPath(); g.arc(ox + 64, oy + 104, 6, 0, Math.PI * 2); g.fill();
+    } else if (idx === 2) {
+      // เสื้อชาวบ้าน + ผ้าคาดเอวผ้าดิบ
+      g.strokeStyle = '#5a4a38'; g.lineWidth = 5;
+      g.beginPath(); g.moveTo(ox + 48, oy + 8); g.lineTo(ox + 76, oy + 54); g.stroke();
+      g.fillStyle = '#6c5a44'; g.fillRect(ox, oy + 80, 128, 12);
+      g.fillStyle = '#9c8668'; g.fillRect(ox + 58, oy + 78, 12, 22);
+    } else if (idx === 3) {
+      // เสื้อกั๊กพ่อค้ามีลายขอบทอง + ถุงเงิน
+      g.fillStyle = 'rgba(30,20,10,0.22)'; g.fillRect(ox + 26, oy + 10, 76, 72);
+      g.strokeStyle = '#d4a644'; g.lineWidth = 4; g.strokeRect(ox + 28, oy + 12, 72, 68);
+      g.fillStyle = '#4e2c1e'; g.fillRect(ox, oy + 78, 128, 14);
+      g.fillStyle = '#d9b44a'; g.beginPath(); g.arc(ox + 78, oy + 96, 8, 0, Math.PI * 2); g.fill();
+    } else if (idx === 4) {
+      // ชุดจอมยุทธกระชับตัว (劲装) + สายคาดไขว้หน้าอก + ปลอกแขน
+      g.strokeStyle = '#2d221c'; g.lineWidth = 8;
+      g.beginPath(); g.moveTo(ox + 28, oy + 6); g.lineTo(ox + 96, oy + 82); g.moveTo(ox + 100, oy + 6); g.lineTo(ox + 32, oy + 82); g.stroke();
+      g.fillStyle = '#2a1d18'; g.fillRect(ox, oy + 74, 128, 18);
+      g.fillStyle = '#d8a845'; g.fillRect(ox + 54, oy + 74, 20, 18);
+    } else if (idx === 5) {
+      // ชุดสตรีราชวงศ์ซ่ง (襦裙) เอวสูง + ริบบิ้นผ้าไหม
+      g.fillStyle = '#f8f2e4'; g.fillRect(ox, oy, 128, 52);
+      g.strokeStyle = '#c85a52'; g.lineWidth = 5;
+      g.beginPath(); g.moveTo(ox + 46, oy + 6); g.lineTo(ox + 76, oy + 48); g.stroke();
+      g.fillStyle = '#c94c42'; g.fillRect(ox, oy + 48, 128, 12);
+      g.fillStyle = '#f0c86a'; g.fillRect(ox + 56, oy + 54, 6, 48); g.fillRect(ox + 68, oy + 54, 6, 44);
+    } else if (idx === 6) {
+      // เกราะเกล็ดทหารป้อมวาฮิด (宋代札甲) + ผ้าคาดแดง + ตราอกสีทอง
+      g.fillStyle = '#3a424d'; g.fillRect(ox, oy, 128, 128);
+      g.fillStyle = '#7c8794';
+      for (let y = 10; y < 118; y += 14) for (let x = (y % 28 ? 0 : 8); x < 128; x += 18) g.fillRect(ox + x + 1, oy + y, 15, 11);
+      g.fillStyle = '#b4281f'; g.fillRect(ox, oy + 74, 128, 18);
+      g.fillStyle = '#dfb24a'; g.beginPath(); g.arc(ox + 64, oy + 44, 16, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#8b1e16'; g.beginPath(); g.arc(ox + 64, oy + 44, 10, 0, Math.PI * 2); g.fill();
+    } else {
+      // ชุดนักฆ่า/ผู้ไล่ล่า คอสูง รัดรูป ผ้าคาดแดงเข้ม
+      g.fillStyle = '#3a3842'; g.fillRect(ox, oy, 128, 128);
+      g.strokeStyle = '#9c2420'; g.lineWidth = 6;
+      g.beginPath(); g.moveTo(ox + 42, oy + 8); g.lineTo(ox + 86, oy + 72); g.stroke();
+      g.fillStyle = '#9c2420'; g.fillRect(ox, oy + 76, 128, 14);
+    }
+  }
+});
+
+function atlasMat(tex, key) {
+  const mat = new THREE.MeshLambertMaterial({ color: 0xffffff, map: tex });
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = 'attribute vec2 aTile;\n' + sh.vertexShader.replace(
+      '#include <uv_vertex>',
+      '#include <uv_vertex>\n#ifdef USE_MAP\n  vMapUv = uv * vec2(0.25, 0.5) + aTile;\n#endif'
+    );
+  };
+  mat.customProgramCacheKey = () => 'atlas-' + key;
+  return mat;
+}
+M.npcHead = atlasMat(faceAtlasTex, 'face');
+M.npcOutfit = atlasMat(outfitAtlasTex, 'outfit');
 
 // ── ลม: ใส่ใน vertex shader (GPU ทำ CPU ไม่ต้องขยับอะไร) ──────
 function windify(mat, amp = 1, ref = 1, key = 'w') {
@@ -1140,48 +1297,63 @@ for (const [y, rep] of (Q === 0 ? [[3.2, 2]] : [[2.4, 2], [7.0, 3]])) {
 }
 
 // ════════════════════════════════════════════════════════════════
-//  ย่านบ้านชาวบ้านเล็กๆ + ร้านค้าริมถนนหลวง + ตลาด + โรงเตี๊ยม + โรงน้ำชา + วัด + สวน
-//  รวม geometry ด้วย kit(true) — บ้าน 160+ หลัง ใช้แค่ ~10 draw calls!
+//  ย่านบ้านชาวบ้านเล็กๆ แน่นชิดเป็นระเบียบ + ร้านค้าริมถนน + รถเข็น + สิ่งแวดล้อม
+//  รวม geometry ด้วย kit(true) — บ้าน 300+ หลัง ใช้แค่ ~14 draw calls!
 // ════════════════════════════════════════════════════════════════
+const ROOFTOPS = [];       // พิกัดหลังคาจริงทุกหลังสำหรับจอมยุทธปีนป่ายและไล่ล่า { x, z, y, w, d, kind }
+const STREET_CARTS = [];   // รถเข็น/แผงขายของข้างทาง เปิด-ปิดตามช่วงเวลาและเทศกาล
+const FEST_GROUPS = [];    // กลุ่มของประดับพิเศษช่วงงานเทศกาล (สายโคมไฟ/ธงเฉลิมฉลอง)
 {
   const K = kit(true), y0 = CITY_Y;
-  const AWNINGS = ['clothR', 'clothB', 'clothY', 'clothW'];
-  const ROOFS = ['roofDark', 'roofBrown'];
+  const AWNINGS = ['clothR', 'clothB', 'clothY', 'clothW', 'clothG', 'clothO', 'clothP'];
+  const ROOFS = ['roofDark', 'roofBrown', 'roofSlate', 'roofClay'];
 
-  // บ้านชาวบ้าน/ร้านค้าขนาดเล็ก (หมุนตามผังถนน ไฟหน้าต่างทยอยติดตอนค่ำ)
-  function smallHouse(x, z, w, d, h, ry = 0, { twoStory = false, shop = false, awning = null, roof = null, ridge = true } = {}) {
-    K.lit = 0.06 + rnd() * 0.84;
+  // บ้านชาวบ้าน/ร้านค้าขนาดเล็ก (ชิดกันแน่นแบบเปี้ยนจิง มีปล่องไฟ ป้ายร้าน และบันทึกพิกัดหลังคา)
+  function smallHouse(x, z, w, d, h, ry = 0, { twoStory = false, shop = false, awning = null, roof = null, ridge = true, sign = false } = {}) {
+    K.lit = 0.05 + rnd() * 0.86;
     const mk = shop ? 'shopf' : 'hwall';
-    const rmk = roof || ROOFS[rnd() < 0.62 ? 0 : 1];
-    // ฐานหินเตี้ย
-    K.add('stoneD', new THREE.BoxGeometry(w + 0.25, 0.26, d + 0.25), x, y0 + 0.13, z, ry);
-    // ตัวบ้านชั้นล่าง
-    K.add(mk, new THREE.BoxGeometry(w, h, d), x, y0 + 0.26 + h / 2, z, ry);
-    // กันสาดผ้าหน้าร้าน (หันตาม +z local)
+    const rmk = roof || ROOFS[Math.floor(rnd() * ROOFS.length)];
+    K.add('stoneD', new THREE.BoxGeometry(w + 0.22, 0.24, d + 0.22), x, y0 + 0.12, z, ry);
+    K.add(mk, new THREE.BoxGeometry(w, h, d), x, y0 + 0.24 + h / 2, z, ry);
+    const sx = Math.sin(ry), cz = Math.cos(ry);
     if (awning) {
-      const aw = w * 0.86, ad = 1.05;
-      const sx = Math.sin(ry), cz = Math.cos(ry);
+      const aw = w * 0.88, ad = 1.05;
       const ax = x + sx * (d / 2 + ad * 0.42), az = z + cz * (d / 2 + ad * 0.42);
       K.add(awning, new THREE.BoxGeometry(aw, 0.08, ad), ax, y0 + h * 0.78, az, ry, 0.32, 0);
       for (const s of [-1, 1]) {
-        const px = x + sx * (d / 2 + ad * 0.8) + cz * (s * aw * 0.46);
-        const pz = z + cz * (d / 2 + ad * 0.8) - sx * (s * aw * 0.46);
-        K.cyl('woodD', 0.04, 0.04, h * 0.72, px, y0 + h * 0.36, pz, 4);
+        const px = x + sx * (d / 2 + ad * 0.78) + cz * (s * aw * 0.45);
+        const pz = z + cz * (d / 2 + ad * 0.78) - sx * (s * aw * 0.45);
+        K.cyl('woodD', 0.038, 0.038, h * 0.72, px, y0 + h * 0.36, pz, 4);
       }
     }
-    const rh1 = clamp(Math.min(w, d) * 0.34, 0.72, 1.35);
-    const rw = w + 0.8, rd = d + 0.8;
+    // ป้ายผ้าร้านค้ายื่นออกริมถนน (招牌)
+    if (sign && shop) {
+      const flx = x + sx * (d / 2 + 0.72) + cz * (w * 0.34);
+      const flz = z + cz * (d / 2 + 0.72) - sx * (w * 0.34);
+      K.add('woodD', new THREE.BoxGeometry(0.06, 0.06, 0.95), flx, y0 + h + 0.2, flz, ry);
+      K.add(AWNINGS[Math.floor(rnd() * AWNINGS.length)], new THREE.BoxGeometry(0.05, 1.05, 0.46), flx + sx * 0.26, y0 + h - 0.35, flz + cz * 0.26, ry);
+    }
+    const rh1 = clamp(Math.min(w, d) * 0.34, 0.70, 1.32);
+    const rw = w + 0.76, rd = d + 0.76;
+    let topY;
     if (twoStory) {
-      // ชายคาคั่นชั้น 1-2
-      K.add(rmk, roofGeo(rw, rd, 0.55, 0.18, Math.max(0, rw - rd) * 0.8, 6, 2), x, y0 + 0.26 + h, z, ry);
-      const w2 = w * 0.84, d2 = d * 0.82, h2 = h * 0.84, y2 = y0 + 0.26 + h + 0.38;
+      K.add(rmk, roofGeo(rw, rd, 0.52, 0.16, Math.max(0, rw - rd) * 0.8, 6, 2), x, y0 + 0.24 + h, z, ry);
+      const w2 = w * 0.86, d2 = d * 0.84, h2 = h * 0.82, y2 = y0 + 0.24 + h + 0.35;
       K.add('hwall', new THREE.BoxGeometry(w2, h2, d2), x, y2 + h2 / 2, z, ry);
-      const rw2 = w2 + 0.9, rd2 = d2 + 0.9, rh2 = clamp(Math.min(w2, d2) * 0.38, 0.8, 1.4);
-      K.add(rmk, roofGeo(rw2, rd2, rh2, 0.34, Math.max(0, rw2 - rd2) * 0.85, 6, 3), x, y2 + h2, z, ry);
-      if (ridge && rw2 > rd2 + 0.3) K.add('black', new THREE.BoxGeometry(rw2 - rd2 + 0.25, 0.18, 0.18), x, y2 + h2 + rh2 + 0.05, z, ry);
+      const rw2 = w2 + 0.85, rd2 = d2 + 0.85, rh2 = clamp(Math.min(w2, d2) * 0.38, 0.78, 1.35);
+      K.add(rmk, roofGeo(rw2, rd2, rh2, 0.32, Math.max(0, rw2 - rd2) * 0.85, 6, 3), x, y2 + h2, z, ry);
+      topY = y2 + h2 + rh2;
+      if (ridge && rw2 > rd2 + 0.25) K.add('black', new THREE.BoxGeometry(rw2 - rd2 + 0.25, 0.17, 0.17), x, topY + 0.05, z, ry);
     } else {
-      K.add(rmk, roofGeo(rw, rd, rh1, 0.28, Math.max(0, rw - rd) * 0.85, 6, 3), x, y0 + 0.26 + h, z, ry);
-      if (ridge && rw > rd + 0.3) K.add('black', new THREE.BoxGeometry(rw - rd + 0.25, 0.16, 0.16), x, y0 + 0.26 + h + rh1 + 0.04, z, ry);
+      K.add(rmk, roofGeo(rw, rd, rh1, 0.26, Math.max(0, rw - rd) * 0.85, 6, 3), x, y0 + 0.24 + h, z, ry);
+      topY = y0 + 0.24 + h + rh1;
+      if (ridge && rw > rd + 0.25) K.add('black', new THREE.BoxGeometry(rw - rd + 0.25, 0.15, 0.15), x, topY + 0.04, z, ry);
+    }
+    // ปล่องไฟบ้านชาวบ้านบางหลัง
+    if (rnd() < 0.26) K.box('stoneD', 0.36, 0.75, 0.36, x + cz * (w * 0.26), topY + 0.1, z - sx * (w * 0.26));
+    // บันทึกหลังคาให้จอมยุทธปีนป่ายและกระโดดข้ามได้ตรงเป๊ะ
+    if (Math.abs(x) < WALL - 2 && Math.abs(z) < WALL - 2) {
+      ROOFTOPS.push({ x, z, y: topY + 0.08, w, d, kind: twoStory ? 'high' : 'house' });
     }
   }
   // กำแพงรั้วบ้านชาวบ้าน
@@ -1190,8 +1362,45 @@ for (const [y, rep] of (Q === 0 ? [[3.2, 2]] : [[2.4, 2], [7.0, 3]])) {
     K.box('plaster', w, h, d, x, y0 + h / 2, z);
     K.box('roofDark', w + 0.18, 0.16, d + 0.18, x, y0 + h + 0.06, z);
   }
+  // สิงโตหินหน้าประตู (石狮子)
+  function stoneLion(x, z, ry = 0, sc = 1) {
+    K.add('stoneD', new THREE.BoxGeometry(0.85 * sc, 0.65 * sc, 1.05 * sc), x, y0 + 0.32 * sc, z, ry);
+    K.add('stone', new THREE.BoxGeometry(0.55 * sc, 0.68 * sc, 0.72 * sc), x, y0 + 0.92 * sc, z, ry);
+    K.add('stone', new THREE.SphereGeometry(0.28 * sc, 7, 6), x + Math.sin(ry) * 0.22 * sc, y0 + 1.32 * sc, z + Math.cos(ry) * 0.22 * sc);
+  }
+  // ป้ายประกาศราชการ / หมายจับจอมยุทธ (官府告示栏)
+  function noticeBoard(x, z, ry = 0) {
+    const sx = Math.sin(ry), cz = Math.cos(ry);
+    for (const s of [-1, 1]) K.cyl('woodD', 0.07, 0.08, 2.2, x + cz * s * 1.05, y0 + 1.1, z - sx * s * 1.05, 5);
+    K.add('wood', new THREE.BoxGeometry(2.1, 1.15, 0.12), x, y0 + 1.45, z, ry);
+    // ใบประกาศหมายจับกระดาษเหลือง
+    for (const o of [-0.62, 0, 0.62]) K.add('paper', new THREE.BoxGeometry(0.46, 0.66, 0.15), x + cz * o, y0 + 1.46, z - sx * o, ry);
+    K.add('roofDark', roofGeo(2.6, 0.9, 0.42, 0.22, 1.6, 6, 2), x, y0 + 2.15, z, ry);
+    lanternAt(WORLD, x + sx * 0.45, y0 + 2.05, z + cz * 0.45, 0.6);
+  }
+  // ป้อมยาม & ราวหอกองครักษ์ป้อมวาฮิด (瓦希德卫哨)
+  function guardPost(x, z, ry = 0) {
+    K.add('stone', new THREE.BoxGeometry(1.9, 0.22, 1.9), x, y0 + 0.11, z, ry);
+    for (const a of [-1, 1]) for (const b of [-1, 1]) K.cyl('red', 0.07, 0.08, 2.5, x + a * 0.72, y0 + 1.35, z + b * 0.72, 5);
+    K.add('roofDark', roofGeo(2.3, 2.3, 0.65, 0.35, 0, 6, 3), x, y0 + 2.55, z, ry);
+    K.add('bronze', new THREE.CylinderGeometry(0.28, 0.18, 0.45, 8), x + Math.sin(ry) * 1.25, y0 + 0.85, z + Math.cos(ry) * 1.25);
+    K.add('ember', new THREE.SphereGeometry(0.18, 6, 5), x + Math.sin(ry) * 1.25, y0 + 1.12, z + Math.cos(ry) * 1.25);
+    lanternAt(WORLD, x, y0 + 2.35, z, 0.72);
+  }
 
-  // ── 1. เติมบ้านชาวบ้าน + ร้านค้าลงทุกบล็อกที่ไม่ได้เป็นสำนักพิเศษ ──
+  // เพิ่มสันกำแพงเมือง + หอประตูเป็นพิกัดให้จอมยุทธวิ่ง/กระโดดเลียบกำแพงได้ด้วย
+  for (let p = -54; p <= 54; p += 10) {
+    if (Math.abs(p) > 8) {
+      ROOFTOPS.push({ x: p, z: WALL, y: y0 + WALL_H + 0.25, w: 8, d: 3, kind: 'wall' });
+      ROOFTOPS.push({ x: p, z: -WALL, y: y0 + WALL_H + 0.25, w: 8, d: 3, kind: 'wall' });
+    }
+    if (Math.abs(p) > 7 && Math.abs(p - CANAL_Z) > 6) {
+      ROOFTOPS.push({ x: WALL, z: p, y: y0 + WALL_H + 0.25, w: 3, d: 8, kind: 'wall' });
+      ROOFTOPS.push({ x: -WALL, z: p, y: y0 + WALL_H + 0.25, w: 3, d: 8, kind: 'wall' });
+    }
+  }
+
+  // ── 1. เติมบ้านชาวบ้าน + ร้านค้าแน่นชิดลงทุกบล็อกที่ไม่ได้เป็นสำนักพิเศษ ──
   for (const [key, C] of Object.entries(CELLS)) {
     if (SPECIAL[key]) continue;
     // บล็อกสำนักสาขา (Agent Hub): ทำรั้วลานไว้สวยงามเป็นระเบียบ
@@ -1206,75 +1415,192 @@ for (const [y, rep] of (Q === 0 ? [[3.2, 2]] : [[2.4, 2], [7.0, 3]])) {
       continue;
     }
 
-    // ตรวจว่าบล็อกนี้ติดถนนหลวงด้านไหน (ติดถนนหลวง = แถวร้านค้า 2 ชั้นพร้อมกันสาด!)
     const nearNS = Math.abs(C.x0) < 5 || Math.abs(C.x1) < 5;
     const nearEW = Math.abs(C.z0) < 5 || Math.abs(C.z1) < 5;
-    const pad = 0.65;
+    const pad = 0.32;
     let ix0 = C.x0 + pad, ix1 = C.x1 - pad, iz0 = C.z0 + pad, iz1 = C.z1 - pad;
 
-    // ร้านค้าเรียงริมถนนหลวง N-S (x = ±4)
+    // ร้านค้า 2 ชั้นเรียงชิดตลอดริมถนนหลวง N-S (x = ±4)
     if (nearNS) {
       const onPos = C.x0 > 0;
-      const sx = onPos ? C.x0 + 1.9 : C.x1 - 1.9;
+      const sx = onPos ? C.x0 + 1.65 : C.x1 - 1.65;
       const ry = onPos ? -Math.PI / 2 : Math.PI / 2;
-      const count = Math.max(2, Math.floor((iz1 - iz0) / 3.4));
+      const count = Math.max(3, Math.floor((iz1 - iz0) / 2.55));
       const step = (iz1 - iz0) / count;
       for (let i = 0; i < count; i++) {
         const sz = iz0 + step * (i + 0.5);
-        smallHouse(sx, sz, step - 0.35, 2.7, 2.25, ry, {
-          twoStory: rnd() < 0.75, shop: true, awning: AWNINGS[Math.floor(rnd() * AWNINGS.length)],
+        smallHouse(sx, sz, step - 0.14, 2.75, 2.25 + (rnd() - 0.5) * 0.3, ry, {
+          twoStory: rnd() < 0.78, shop: true, sign: i % 2 === 0,
+          awning: AWNINGS[Math.floor(rnd() * AWNINGS.length)],
         });
-        if (i % 2 === 0) lanternAt(WORLD, sx + (onPos ? -1.6 : 1.6), y0 + 2.45, sz, 0.72);
+        if (i % 2 === 0) lanternAt(WORLD, sx + (onPos ? -1.55 : 1.55), y0 + 2.45, sz, 0.72);
       }
-      if (onPos) ix0 += 3.8; else ix1 -= 3.8;
+      if (onPos) ix0 += 3.25; else ix1 -= 3.25;
     }
-    // ร้านค้าเรียงริมถนนหลวง E-W (z = ±4)
+    // ร้านค้า 2 ชั้นเรียงชิดตลอดริมถนนหลวง E-W (z = ±4)
     if (nearEW) {
       const onPos = C.z0 > 0;
-      const sz = onPos ? C.z0 + 1.9 : C.z1 - 1.9;
+      const sz = onPos ? C.z0 + 1.65 : C.z1 - 1.65;
       const ry = onPos ? Math.PI : 0;
-      const count = Math.max(2, Math.floor((ix1 - ix0) / 3.4));
+      const count = Math.max(3, Math.floor((ix1 - ix0) / 2.55));
       const step = (ix1 - ix0) / count;
       for (let i = 0; i < count; i++) {
         const sx = ix0 + step * (i + 0.5);
-        smallHouse(sx, sz, step - 0.35, 2.7, 2.25, ry, {
-          twoStory: rnd() < 0.72, shop: true, awning: AWNINGS[Math.floor(rnd() * AWNINGS.length)],
+        smallHouse(sx, sz, step - 0.14, 2.75, 2.25 + (rnd() - 0.5) * 0.3, ry, {
+          twoStory: rnd() < 0.76, shop: true, sign: i % 2 === 1,
+          awning: AWNINGS[Math.floor(rnd() * AWNINGS.length)],
         });
-        if (i % 2 === 0) lanternAt(WORLD, sx, y0 + 2.45, sz + (onPos ? -1.6 : 1.6), 0.72);
+        if (i % 2 === 0) lanternAt(WORLD, sx, y0 + 2.45, sz + (onPos ? -1.55 : 1.55), 0.72);
       }
-      if (onPos) iz0 += 3.8; else iz1 -= 3.8;
+      if (onPos) iz0 += 3.25; else iz1 -= 3.25;
     }
 
-    // บ้านชาวบ้านหลังเล็กๆ เรียงเป็นกลุ่มลานบ้านด้านในบล็อก
+    // บ้านชาวบ้านหลังเล็กๆ แน่นชิดเป็นแถวตรอกซอยแบบเมืองโบราณ (胡同 / 里坊)
     const rw = ix1 - ix0, rd = iz1 - iz0;
-    if (rw < 3.5 || rd < 3.5) continue;
-    const cols = Math.max(2, Math.round(rw / 4.2));
-    const rows = Math.max(2, Math.round(rd / 3.9));
+    if (rw < 2.8 || rd < 2.8) continue;
+    const cols = Math.max(2, Math.round(rw / 2.85));
+    const rows = Math.max(2, Math.round(rd / 2.70));
     const cw = rw / cols, cd = rd / rows;
-    // รั้วล้อมบล็อกด้านในบางๆ ให้ดูเป็นระเบียบแบบย่านฝาง (坊)
-    yardWall((ix0 + ix1) / 2, iz0 - 0.15, rw, true, 1.1);
-    yardWall((ix0 + ix1) / 2, iz1 + 0.15, rw, true, 1.1);
+    yardWall((ix0 + ix1) / 2, iz0 - 0.12, rw, true, 1.05);
+    yardWall((ix0 + ix1) / 2, iz1 + 0.12, rw, true, 1.05);
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
         const cx = ix0 + cw * (c + 0.5), cz = iz0 + cd * (r + 0.5);
-        // เว้นลานเล็ก/บ่อน้ำกลางกลุ่มบ้านบางจุด ให้ดูมีมิติและหายใจได้
-        if (cols >= 3 && rows >= 3 && r === 1 && c === 1 && rnd() < 0.65) {
-          K.cyl('well', 0.65, 0.72, 0.75, cx, y0 + 0.38, cz, 8);
-          K.cyl('water2', 0.48, 0.48, 0.1, cx, y0 + 0.68, cz, 8);
+        // เว้นบ่อน้ำกลางลานแค่บางบล็อกใหญ่
+        if (cols >= 4 && rows >= 4 && r === Math.floor(rows / 2) && c === Math.floor(cols / 2) && rnd() < 0.48) {
+          K.cyl('well', 0.58, 0.66, 0.72, cx, y0 + 0.36, cz, 8);
+          K.cyl('water2', 0.44, 0.44, 0.1, cx, y0 + 0.65, cz, 8);
           continue;
         }
-        const horiz = (r + c) % 2 === 0;
-        const hw = clamp((horiz ? cw : cd) * (0.68 + rnd() * 0.18), 2.4, 4.2);
-        const hd = clamp((horiz ? cd : cw) * (0.56 + rnd() * 0.16), 2.0, 3.1);
-        const hh = 1.75 + rnd() * 0.65;
-        const ry = horiz ? (rnd() < 0.5 ? 0 : Math.PI) : (rnd() < 0.5 ? Math.PI / 2 : -Math.PI / 2);
-        const isShop = (r === rows - 1 || c === 0 || c === cols - 1) && rnd() < 0.25;
-        smallHouse(cx + (rnd() - 0.5) * 0.35, cz + (rnd() - 0.5) * 0.35, hw, hd, hh, ry, {
-          twoStory: rnd() < 0.24, shop: isShop,
+        const horiz = (r % 2 === 0) || (cols > rows);
+        const hw = clamp((horiz ? cw : cd) * (0.85 + rnd() * 0.11), 2.15, 3.6);
+        const hd = clamp((horiz ? cd : cw) * (0.76 + rnd() * 0.14), 1.85, 2.75);
+        const hh = 1.65 + rnd() * 0.72;
+        const ry = horiz ? (r % 2 === 0 ? 0 : Math.PI) : (c % 2 === 0 ? Math.PI / 2 : -Math.PI / 2);
+        const edge = r === 0 || r === rows - 1 || c === 0 || c === cols - 1;
+        const isShop = edge && rnd() < 0.35;
+        smallHouse(cx + (rnd() - 0.5) * 0.18, cz + (rnd() - 0.5) * 0.18, hw, hd, hh, ry, {
+          twoStory: rnd() < (edge ? 0.38 : 0.22), shop: isShop, sign: isShop && rnd() < 0.4,
           awning: isShop ? AWNINGS[Math.floor(rnd() * AWNINGS.length)] : null,
         });
       }
     }
+  }
+
+  // ── 1b. สิ่งแวดล้อมเสริมให้เมืองสมบูรณ์แบบ (สิงโตหิน, ป้อมยามวาฮิด, หมายจับ, ลัง/ไหเหล้า, ท่าไม้ริมคลอง) ─
+  // สิงโตหินหน้าหอเทียนจี (ป้อมวาฮิด) + ประตูใต้ + โรงตั๋วเงิน
+  for (const s of [-1, 1]) {
+    stoneLion(s * 3.6, 16.5, 0, 1.15);
+    stoneLion(s * 3.8, WALL + 3.4, 0, 1.0);
+    guardPost(s * 11.8, 16.0, 0);              // ป้อมยามองครักษ์หน้าหอเทียนจี
+    guardPost(s * 6.5, WALL - 3.6, Math.PI);  // ป้อมยามประตูใต้ด้านใน
+    guardPost(s * 7.8, -WALL + 4.0, 0);       // ป้อมยามประตูเหนือ (Valoria)
+  }
+  guardPost(WALL - 3.6, 5.4, -Math.PI / 2);
+  guardPost(-WALL + 3.6, -5.4, Math.PI / 2);
+  // ป้ายประกาศหมายจับจอมยุทธ (หน้าประตูใต้, ขอบตลาด, ริมลานกลาง)
+  noticeBoard(5.8, 53.5, -Math.PI / 2);
+  noticeBoard(38.0, 41.2, 0);
+  noticeBoard(-5.6, 20.5, Math.PI / 2);
+  // ท่าไม้เล็กๆ เรียงริมคลอง + ลังไม้/ไหเหล้า/กระสอบข้าว
+  for (const x of [-22, -8, 16, 28, 46]) {
+    K.box('wood', 2.8, 0.18, 2.2, x, y0 - 0.4, -32.9);
+    for (const s of [-1, 1]) K.cyl('woodD', 0.08, 0.08, 1.8, x + s * 1.1, y0 - 1.1, -33.7, 5);
+    K.box('wood', 0.72, 0.62, 0.72, x - 0.6, y0 + 0.35, -31.1);
+    K.cyl('roofClay', 0.26, 0.32, 0.62, x + 0.55, y0 + 0.34, -31.0, 7);
+    K.cyl('roofClay', 0.24, 0.28, 0.55, x + 1.05, y0 + 0.30, -31.1, 7);
+  }
+  // ไหเหล้าหน้าโรงเตี๊ยม + ถังไม้หน้าโรงงิ้ว + กระสอบข้าวนอกยุ้งฉาง
+  const innC = CELLS['--01'], mktC = CELLS['++22'];
+  for (let i = 0; i < 4; i++) K.cyl('roofClay', 0.26, 0.34, 0.68, innC.x1 - 0.8, y0 + 0.35, innC.cz - 2.5 + i * 0.9, 7);
+  for (let i = 0; i < 5; i++) K.box('thatch', 0.9, 0.45, 0.6, mktC.x0 + 1.4 + i * 1.1, y0 + 0.25, mktC.z0 + 1.2, (i % 2) * 0.2);
+
+  // ── 1c. รถเข็นขายของและแผงลอยข้างทาง (เปิด-ปิดตามช่วงเวลาจริง & เทศกาล) ─
+  function buildCart({ x, z, ry = 0, slot = 'day', color = 'clothR', steam = false, lantern = false, kind = 'cart' }) {
+    const cg = new THREE.Group(), KC = kit();
+    if (kind === 'cart') {
+      // ตัวรถเข็นไม้ 2 ล้อ + ด้ามเข็น + ร่ม/หลังคาผ้า + สินค้า
+      KC.box('wood', 1.55, 0.58, 0.95, 0, 0.62, 0);
+      KC.box('woodD', 1.65, 0.10, 1.05, 0, 0.92, 0);
+      for (const s of [-1, 1]) {
+        KC.add('woodD', new THREE.CylinderGeometry(0.36, 0.36, 0.1, 10), s * 0.32, 0.36, 0.54, 0, Math.PI / 2);
+        KC.add('woodD', new THREE.CylinderGeometry(0.36, 0.36, 0.1, 10), s * 0.32, 0.36, -0.54, 0, Math.PI / 2);
+        KC.box('woodD', 0.72, 0.07, 0.07, -1.05, 0.68, s * 0.34);
+      }
+      KC.cyl('woodD', 0.045, 0.05, 2.05, 0.15, 1.45, 0, 5);
+      KC.add(color, new THREE.ConeGeometry(1.18, 0.42, 8), 0.15, 2.45, 0);
+      // หม้อนึ่ง/ลังผัก/ขวดโหลบนรถเข็น
+      if (steam) {
+        KC.cyl('thatch', 0.28, 0.28, 0.36, -0.25, 1.12, 0, 8);
+        KC.cyl('stoneD', 0.30, 0.26, 0.28, 0.32, 1.08, 0, 8);
+      } else {
+        for (let k = -1; k <= 1; k++) KC.add(k === 0 ? 'veg' : 'clothY', new THREE.SphereGeometry(0.22, 6, 5), k * 0.42, 1.08, 0);
+      }
+    } else {
+      // แผงลอยโต๊ะไม้ + กันสาดผ้า + โคม (ร้านก๋วยเตี๋ยว/โคมไฟกลางคืน)
+      KC.box('wood', 1.9, 0.74, 0.9, 0, 0.37, 0);
+      for (const a of [-1, 1]) for (const b of [-1, 1]) KC.cyl('woodD', 0.04, 0.04, 2.0, a * 0.88, 1.0, b * 0.4, 4);
+      KC.add(color, new THREE.BoxGeometry(2.15, 0.09, 1.35), 0, 2.02, 0, 0, 0.12, 0);
+      for (let k = -1; k <= 1; k++) KC.cyl(k === 0 ? 'plaster' : 'roofClay', 0.2, 0.16, 0.24, k * 0.52, 0.86, 0, 7);
+    }
+    KC.build(cg);
+    let sm = null, lMesh = null;
+    if (steam) {
+      sm = emitter({ n: 8, c1: 0xffffff, c2: 0xe6e2d8, size: 3.4, rise: 2.2, spread: 0.4, life: 2.1, alpha: 0.38, drift: 0.8 });
+      sm.position.set(-0.2, 1.35, 0); cg.add(sm);
+    }
+    if (lantern) {
+      lMesh = new THREE.Mesh(new THREE.SphereGeometry(0.18, 7, 5), M.lanternR);
+      lMesh.scale.set(1, 1.25, 1); lMesh.position.set(0.75, 1.82, 0.45); cg.add(lMesh);
+    }
+    cg.position.set(x, y0 + 0.06, z); cg.rotation.y = ry;
+    scene.add(cg);
+    const vx = x - Math.sin(ry) * 0.95, vz = z - Math.cos(ry) * 0.95;
+    const bx = x + Math.sin(ry) * 1.35, bz = z + Math.cos(ry) * 1.35;
+    STREET_CARTS.push({ g: cg, slot, x, z, vx, vz, bx, bz, ry, steam: sm, isOpen: true });
+  }
+  const CART_DEFS = [
+    // รถเข็นเช้า (ซาลาเปา โจ๊ก ผักสด)
+    { x: 3.1, z: 24.5, ry: -Math.PI / 2, slot: 'morning', color: 'clothW', steam: true, kind: 'cart' },
+    { x: -3.1, z: 31.0, ry: Math.PI / 2, slot: 'morning', color: 'clothG', steam: true, kind: 'cart' },
+    { x: 25.0, z: 3.1, ry: Math.PI, slot: 'morning', color: 'clothY', steam: true, kind: 'cart' },
+    { x: -24.0, z: -3.1, ry: 0, slot: 'morning', color: 'clothW', steam: false, kind: 'cart' },
+    { x: 34.2, z: 46.5, ry: -Math.PI / 2, slot: 'morning', color: 'clothG', steam: false, kind: 'cart' },
+    { x: -3.1, z: -22.5, ry: Math.PI / 2, slot: 'morning', color: 'clothO', steam: true, kind: 'cart' },
+    // รถเข็นกลางวัน (หาบเร่ ผ้าไหม ชา ของเล่น ตำรา)
+    { x: 3.1, z: 42.0, ry: -Math.PI / 2, slot: 'day', color: 'clothB', kind: 'cart' },
+    { x: -3.1, z: 48.0, ry: Math.PI / 2, slot: 'day', color: 'clothR', kind: 'cart' },
+    { x: 42.5, z: -3.1, ry: 0, slot: 'day', color: 'clothP', kind: 'cart' },
+    { x: -41.0, z: 3.1, ry: Math.PI, slot: 'day', color: 'clothY', kind: 'cart' },
+    { x: 14.5, z: 16.5, ry: 0, slot: 'day', color: 'clothB', kind: 'stall' },
+    { x: -14.5, z: 16.5, ry: 0, slot: 'day', color: 'clothO', kind: 'stall' },
+    { x: 24.0, z: 34.4, ry: 0, slot: 'day', color: 'clothG', kind: 'cart' },
+    // รถเข็น/แผงตลาดค่ำ & เทศกาล (บะหมี่ร้อน ปิ้งย่าง โคมกระดาษ ขนม)
+    { x: 3.1, z: 28.5, ry: -Math.PI / 2, slot: 'night', color: 'clothR', steam: true, lantern: true, kind: 'stall' },
+    { x: -3.1, z: 39.0, ry: Math.PI / 2, slot: 'night', color: 'clothO', steam: true, lantern: true, kind: 'stall' },
+    { x: 3.1, z: 50.5, ry: -Math.PI / 2, slot: 'night', color: 'clothY', steam: false, lantern: true, kind: 'cart' },
+    { x: 29.0, z: 3.1, ry: Math.PI, slot: 'night', color: 'clothR', steam: true, lantern: true, kind: 'stall' },
+    { x: -29.0, z: 3.1, ry: Math.PI, slot: 'night', color: 'clothP', steam: false, lantern: true, kind: 'cart' },
+    { x: 34.2, z: 30.0, ry: -Math.PI / 2, slot: 'night', color: 'clothR', steam: true, lantern: true, kind: 'stall' },
+    { x: 11.5, z: -16.5, ry: Math.PI, slot: 'night', color: 'clothO', steam: true, lantern: true, kind: 'cart' },
+  ];
+  for (const cd of CART_DEFS) buildCart(cd);
+
+  // ── 1d. สายโคมไฟเทศกาลข้ามถนนหลวง (เปิดโชว์ช่วงงานเทศกาล) ───────
+  {
+    const fg = new THREE.Group(), KF = kit();
+    const span = (x, z, horiz) => {
+      const len = 8.4;
+      KF.add('woodD', new THREE.BoxGeometry(horiz ? len : 0.05, 0.05, horiz ? 0.05 : len), x, y0 + 5.6, z);
+      for (let i = -3; i <= 3; i++) {
+        const o = i * 1.15, sag = (1 - (i / 3) * (i / 3)) * 0.42;
+        const lx = horiz ? x + o : x, lz = horiz ? z : z + o;
+        KF.add(i % 2 === 0 ? 'lanternR' : 'clothY', new THREE.SphereGeometry(0.28, 7, 5), lx, y0 + 5.25 - sag, lz);
+      }
+    };
+    for (const d of [22, 31, 40, 49]) { span(0, d, true); span(d, 0, false); span(-d, 0, false); }
+    for (const d of [-22, -46]) span(0, d, true);
+    KF.build(fg); fg.visible = false; scene.add(fg); FEST_GROUPS.push(fg);
   }
 
   // ── 2. ตลาดใหญ่ (市集) ที่บล็อก ++22 ────────────────────────────
@@ -1323,6 +1649,7 @@ for (const [y, rep] of (Q === 0 ? [[3.2, 2]] : [[2.4, 2], [7.0, 3]])) {
     const pl = plaque('悦来客栈', { w: 2.8, h: 0.82 }); pl.position.set(0, y2 + 1.8, 2.34); g.add(pl);
     const fl = banner('酒', { len: 1.9, hgt: 0.85, bg: '#9e261c' }); fl.rotation.z = -Math.PI / 2; fl.position.set(5.2, 5.2, 3.2); g.add(fl);
     g.position.set(C.cx, y0, C.cz); g.rotation.y = Math.PI / 2; scene.add(g); g.updateMatrixWorld(true);
+    ROOFTOPS.push({ x: C.cx, z: C.cz, y: y0 + y2 + 4.85, w: 6, d: 8, kind: 'landmark' });
   }
 
   // ── 4. โรงน้ำชา (茶楼) ที่บล็อก -+01 (หันหาถนนหลวงใต้) ─────────
@@ -1338,6 +1665,7 @@ for (const [y, rep] of (Q === 0 ? [[3.2, 2]] : [[2.4, 2], [7.0, 3]])) {
     const pl = plaque('听风茶楼', { w: 2.8, h: 0.8, bg: '#1c3b36' }); pl.position.set(0, y2 + 1.6, 2.15); g.add(pl);
     const fl = banner('茶', { len: 1.8, hgt: 0.8, bg: '#2c5a4b' }); fl.rotation.z = -Math.PI / 2; fl.position.set(-4.8, 4.8, 2.8); g.add(fl);
     g.position.set(C.cx, y0, C.cz); g.rotation.y = Math.PI / 2; scene.add(g); g.updateMatrixWorld(true);
+    ROOFTOPS.push({ x: C.cx, z: C.cz, y: y0 + y2 + 4.55, w: 6, d: 7, kind: 'landmark' });
   }
 
   // ── 5. ศาลเจ้าเมือง (城隍庙) ที่บล็อก -+22 ───────────────────────
@@ -1414,18 +1742,25 @@ for (const [y, rep] of (Q === 0 ? [[3.2, 2]] : [[2.4, 2], [7.0, 3]])) {
     for (let r = 0; r < 2; r++) for (const sx of [-3.4, 0, 3.4]) K.box('wood', 2.4, 0.45, 0.55, S2.cx + sx, y0 + 0.24, S2.z1 - 1.3 - r * 1.15);
   }
 
-  // ── 8. หมู่บ้านเล็กๆ หน้าประตูใต้นอกกำแพง (เชื่อมเมืองกับท้องนา) ──
+  // ── 8. หมู่บ้านชานเมืองหน้าประตูใต้ ตะวันออก และตะวันตก + กองฟางท้องนา ──
   const subSpots = [
-    [-9.5, 86], [-14.5, 89], [-10.5, 94], [-16.0, 96], [-8.8, 102],
-    [9.5, 86], [14.8, 89.5], [10.8, 95], [16.2, 97], [9.2, 103],
+    [-7.5, 83], [-12.0, 84], [-16.2, 86], [-8.5, 89], [-13.4, 90.5], [-17.8, 93], [-9.2, 95], [-14.2, 97], [-8.5, 102], [-13.5, 104],
+    [7.5, 83], [12.0, 84.5], [16.5, 86.5], [8.8, 89.5], [13.6, 91], [18.0, 93.5], [9.6, 95.5], [14.5, 97.5], [8.8, 102.5], [13.8, 105],
+    [82, -7.5], [86, -11.5], [83, 8.0], [87, 12.0], [92, 6.5],
+    [-82, -7.5], [-86, -12.0], [-83, 8.5], [-88, 12.5],
   ];
   for (const [sx, sz] of subSpots) {
     const sy = groundH(sx, sz) - y0;
-    K.lit = 0.1 + rnd() * 0.8;
-    const hw = 3.2 + rnd() * 1.2, hd = 2.4 + rnd() * 0.8, hh = 1.85 + rnd() * 0.45;
-    const ry = sx < 0 ? Math.PI / 2 : -Math.PI / 2;
+    K.lit = 0.08 + rnd() * 0.84;
+    const hw = 2.9 + rnd() * 1.1, hd = 2.2 + rnd() * 0.7, hh = 1.75 + rnd() * 0.45;
+    const ry = Math.abs(sx) > 74 ? (sz < 0 ? 0 : Math.PI) : (sx < 0 ? Math.PI / 2 : -Math.PI / 2);
     K.add('hwall', new THREE.BoxGeometry(hw, hh, hd), sx, y0 + sy + hh / 2, sz, ry);
-    K.add(rnd() < 0.45 ? 'thatch' : 'roofBrown', roofGeo(hw + 0.8, hd + 0.8, 1.0, 0.2, Math.max(0, hw - hd) * 0.8, 6, 3), sx, y0 + sy + hh, sz, ry);
+    K.add(rnd() < 0.42 ? 'thatch' : 'roofBrown', roofGeo(hw + 0.75, hd + 0.75, 0.95, 0.2, Math.max(0, hw - hd) * 0.8, 6, 3), sx, y0 + sy + hh, sz, ry);
+  }
+  // กองฟางในนาข้าวรอบเมือง
+  for (const [fx, fz] of [[-26, 92], [-31, 96], [28, 90], [34, 98], [86, 32], [92, -32], [-88, -28], [-25, -92]]) {
+    const fy = groundH(fx, fz);
+    K.add('thatch', new THREE.ConeGeometry(1.15, 1.5, 8), fx, fy + 0.75, fz);
   }
 
   K.build(scene);
@@ -1543,7 +1878,7 @@ const hero = new THREE.Group();
   GLOWS.push({ p: worldOf(g, 0, orbY, 0), c: 0x9fe9ff, s: 8.5, seed: 0.5, day: true });
   for (const a of [-1, 1]) for (const b of [-1, 1]) GLOWS.push({ p: worldOf(g, a * 11.4, 3.35, b * 11.4), c: 0xffc070, s: 2.8 });
 }
-register('hero', hero, { title: 'หอเทียนจี · ศูนย์บัญชาการ AI', zh: '天机阁', icon: '🎩', hero: true, anchorY: hero.userData.orbY + 3, pm2: 'lab-dashboard', link: '/gemini', linkLabel: 'เปิดห้องแชท AI' });
+register('hero', hero, { title: 'หอเทียนจี · ตึกแชท AI & ป้อมวาฮิด', zh: '天机阁', icon: '🎩', hero: true, anchorY: hero.userData.orbY + 3, pm2: 'lab-dashboard', link: '/gemini', linkLabel: 'เปิดห้องแชท AI' });
 
 // ── 2. โรงงิ้ว (戏台) สตูดิโอคลิป ───────────────────────────────
 const studio = new THREE.Group();
@@ -1828,63 +2163,39 @@ const kumaT = new THREE.Group();
 }
 register('lighthouse', kumaT, { title: 'หอไฟสัญญาณ · Uptime Kuma', zh: '烽火台', icon: '🔥', anchorY: 14, link: 'https://homelab.tail285279.ts.net:3001/', linkLabel: 'เปิด Uptime Kuma', ext: true });
 
-// ════════════════════════════════════════════════════════════════
-//  ชาวบ้านเดินตามถนนหลวงและตลาด (InstancedMesh 2 ตัว — CPU เบามาก)
-// ════════════════════════════════════════════════════════════════
-const CITIZENS = [];
-let citBodyMesh, citHeadMesh;
+// (ระบบ NPC สมจริงแบบมีชีวิตแยกอยู่ในไฟล์ 03b-npcs.js)
+
+// ── กลีบดอกไม้และใบไผ่ปลิวตามสายลม (GPU shader เบาเครื่องมาก) ────
 {
-  const N = Q === 0 ? 24 : 44;
-  citBodyMesh = new THREE.InstancedMesh(new THREE.ConeGeometry(0.32, 1.05, 6), lam(0xffffff), N);
-  citHeadMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.16, 6, 5), M.plaster, N);
-  const ROBES = [0x4c6278, 0x8f4338, 0x6b7c54, 0xb89658, 0x5c5368, 0xd8cdb4, 0x7c5c42];
-  const LANES = [
-    { axis: 'z', fix: -2.2, min: -55, max: 58 },
-    { axis: 'z', fix: 2.2, min: -55, max: 58 },
-    { axis: 'x', fix: -2.2, min: -56, max: 56 },
-    { axis: 'x', fix: 2.2, min: -56, max: 56 },
-    { axis: 'x', fix: -30.8, min: -52, max: 52 },
-    { axis: 'z', fix: 36.0, min: -52, max: 52 },
-    { axis: 'x', fix: 36.0, min: -52, max: 52 },
-  ];
-  const col = new THREE.Color();
-  for (let i = 0; i < N; i++) {
-    const ln = LANES[i % LANES.length];
-    const dir = rnd() < 0.5 ? 1 : -1;
-    let pos = lerp(ln.min, ln.max, rnd());
-    // ไม่ให้เดินทับกลางแท่นหอเทียนจี
-    if (Math.abs(ln.fix) < 4 && Math.abs(pos) < 17) pos = (pos < 0 ? -1 : 1) * (18 + rnd() * 32);
-    CITIZENS.push({ ln, pos, dir, sp: 1.25 + rnd() * 1.15, ph: rnd() * 20, off: (rnd() - 0.5) * 1.1 });
-    citBodyMesh.setColorAt(i, col.setHex(ROBES[i % ROBES.length]));
+  const n = QP.petals, pos = new Float32Array(n * 3), sd = new Float32Array(n), col = new Float32Array(n * 3);
+  const pal = [0xf7c2d0, 0xffe4ea, 0xd8754a, 0xe8b86a, 0x86ad5e].map((h) => new THREE.Color(h));
+  for (let i = 0; i < n; i++) {
+    pos.set([(rnd() - 0.5) * 140, 2 + rnd() * 24, (rnd() - 0.5) * 140], i * 3);
+    sd[i] = rnd();
+    const c = pal[i % pal.length]; col.set([c.r, c.g, c.b], i * 3);
   }
-  citBodyMesh.instanceColor.needsUpdate = true;
-  scene.add(citBodyMesh, citHeadMesh);
-}
-function updateCitizens(dt, t) {
-  const slow = 1 - LATE.value * 0.65;
-  for (let i = 0; i < CITIZENS.length; i++) {
-    const c = CITIZENS[i], ln = c.ln;
-    c.pos += c.dir * c.sp * slow * dt;
-    // หลบลานหอเทียนจีกลางเมือง (กลับตัวที่ขอบลาน)
-    if (Math.abs(ln.fix) < 4 && Math.abs(c.pos) < 16.6) c.dir *= -1;
-    if (c.pos > ln.max) { c.pos = ln.max; c.dir = -1; }
-    if (c.pos < ln.min) { c.pos = ln.min; c.dir = 1; }
-    const x = ln.axis === 'x' ? c.pos : ln.fix + c.off;
-    const z = ln.axis === 'z' ? c.pos : ln.fix + c.off;
-    // ข้ามสะพานคลองอย่างนุ่มนวล
-    let by = CITY_Y + 0.08;
-    if (Math.abs(z - CANAL_Z) < 5.3 && (Math.abs(x) < 4 || Math.abs(Math.abs(x) - 36) < 3)) {
-      by += Math.sin(((z - (CANAL_Z - 5.3)) / 10.6) * Math.PI) * 1.65;
-    }
-    const bob = Math.abs(Math.sin(t * 7 + c.ph)) * 0.09;
-    const hide = LATE.value > 0.55 && i % 2 === 0 ? 0.001 : 1;
-    _o.position.set(x, by + 0.52 + bob, z); _o.rotation.set(0, 0, 0); _o.scale.setScalar(hide); _o.updateMatrix();
-    citBodyMesh.setMatrixAt(i, _o.matrix);
-    _o.position.set(x, by + 1.18 + bob, z); _o.updateMatrix();
-    citHeadMesh.setMatrixAt(i, _o.matrix);
-  }
-  citBodyMesh.instanceMatrix.needsUpdate = true;
-  citHeadMesh.instanceMatrix.needsUpdate = true;
+  const pg = new THREE.BufferGeometry();
+  pg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  pg.setAttribute('aSeed', new THREE.BufferAttribute(sd, 1));
+  pg.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const pu = { uT: TIME, uWind: WIND, uNight: NIGHT, uPx: { value: renderer.getPixelRatio() } }; PIXEL_U.push(pu.uPx);
+  const petals = new THREE.Points(pg, new THREE.ShaderMaterial({
+    uniforms: pu, transparent: true, depthWrite: false, vertexColors: true,
+    vertexShader: `${PARTICLE_HEAD} uniform float uPx; varying vec3 vC;
+      void main(){
+        float t = fract(uT * (0.035 + h1(aSeed) * 0.03) * (0.6 + uWind * 0.6) + aSeed * 11.3);
+        vec3 p = position;
+        p.x = mod(p.x + t * 140.0 * (0.5 + uWind * 0.6) + 70.0, 140.0) - 70.0;
+        p.y = 26.0 * (1.0 - t) + 1.0 + sin(uT * 2.4 + aSeed * 30.0) * 1.1;
+        p.z += cos(uT * 1.5 + aSeed * 23.0) * 2.2;
+        vec4 mv = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv;
+        gl_PointSize = (2.6 + h1(aSeed * 3.0) * 2.2) * uPx * (140.0 / -mv.z);
+        vA = smoothstep(0.0, 0.1, t) * smoothstep(1.0, 0.85, t) * 0.8; vC = color;
+      }`,
+    fragmentShader: `uniform float uNight; varying float vA; varying vec3 vC;
+      void main(){ vec2 q = gl_PointCoord - 0.5; if (length(q * vec2(1.0, 1.8)) > 0.45) discard; gl_FragColor = vec4(vC * (1.0 - uNight * 0.45), vA); }`,
+  }));
+  petals.frustumCulled = false; scene.add(petals);
 }
 
 // ════════════════════════════════════════════════════════════════
@@ -1984,18 +2295,41 @@ const rainU = { uT: TIME, uWind: WIND, uRain: { value: 0 } };
 }
 
 // ════════════════════════════════════════════════════════════════
-//  จอมยุทธ: วาฮิด (ผู้คุมเมือง) + ศิษย์ส่งงาน (job.run) — วิชาตัวเบา
+//  จอมยุทธหลัก: วาฮิด (ผู้คุมเมือง) + ศิษย์ส่งงาน (job.run) — สัดส่วนคนสมจริง
 // ════════════════════════════════════════════════════════════════
-function makeFigure({ robe = 0xf3efe6, outer = 0x1f3a5f, hat = false, sword = true, scale = 1.25 } = {}) {
+function makeFigure({ robe = 0xf3efe6, outer = 0x1f3a5f, hat = false, sword = true, scale = 1.15 } = {}) {
   const g = new THREE.Group(), K = kit();
-  const rM = lam(robe), oM = lam(outer); M['r' + robe] = rM; M['o' + outer] = oM;
-  K.add('r' + robe, new THREE.ConeGeometry(0.62, 1.55, 10, 1, true), 0, 0.78, 0);
-  K.add('o' + outer, new THREE.CylinderGeometry(0.26, 0.4, 0.75, 8), 0, 1.55, 0);
-  K.add('o' + outer, new THREE.BoxGeometry(0.62, 0.12, 0.42), 0, 1.25, 0);
-  K.add('plaster', new THREE.SphereGeometry(0.22, 10, 8), 0, 2.08, 0);
-  if (hat) K.add('thatch', new THREE.ConeGeometry(0.62, 0.3, 12), 0, 2.32, 0);
-  else { K.add('black', new THREE.SphereGeometry(0.23, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), 0, 2.12, -0.02); K.add('black', new THREE.SphereGeometry(0.1, 6, 6), 0, 2.36, -0.05); }
-  if (sword) { K.add('gold', new THREE.BoxGeometry(0.06, 1.3, 0.08), 0.18, 1.55, -0.3, 0, 0, 0.6); K.add('black', new THREE.BoxGeometry(0.24, 0.06, 0.1), 0.48, 2.05, -0.3, 0, 0, 0.6); }
+  const rM = lam(robe), oM = lam(outer), skinM = lam(0xf2d6ba);
+  M['r' + robe] = rM; M['o' + outer] = oM; M.figSkin = skinM;
+  // ขา + รองเท้าบู๊ต + ชายเสื้อคลุมแยกส่วน
+  for (const s of [-1, 1]) {
+    K.add('black', new THREE.BoxGeometry(0.16, 0.22, 0.26), s * 0.13, 0.11, 0.03);
+    K.add('r' + robe, new THREE.CylinderGeometry(0.11, 0.12, 0.72, 7), s * 0.13, 0.54, 0);
+  }
+  K.add('r' + robe, new THREE.CylinderGeometry(0.24, 0.36, 0.78, 9), 0, 0.76, 0);
+  // ลำตัวเสื้อคลุมจอมยุทธ + คอปก + ผ้าคาดเอวทอง
+  K.add('o' + outer, new THREE.BoxGeometry(0.46, 0.68, 0.28), 0, 1.38, 0);
+  K.add('black', new THREE.BoxGeometry(0.48, 0.11, 0.30), 0, 1.07, 0);
+  K.add('gold', new THREE.BoxGeometry(0.14, 0.13, 0.32), 0, 1.07, 0);
+  // แขนเสื้อฮั่นฝู 2 ข้าง + มือ
+  for (const s of [-1, 1]) {
+    K.add('o' + outer, new THREE.CylinderGeometry(0.09, 0.15, 0.62, 7), s * 0.31, 1.34, 0.02, 0, 0, s * 0.14);
+    K.add('figSkin', new THREE.SphereGeometry(0.065, 6, 5), s * 0.35, 1.01, 0.04);
+  }
+  // ผ้าคลุมไหล่ (披风) ด้านหลัง
+  K.add('o' + outer, new THREE.BoxGeometry(0.44, 1.15, 0.05), 0, 1.12, -0.18, 0, 0.16, 0);
+  // คอ + ศีรษะ + ใบหน้า + ทรงผม/หมวกงอบ
+  K.add('figSkin', new THREE.CylinderGeometry(0.08, 0.09, 0.14, 6), 0, 1.78, 0);
+  K.add('figSkin', new THREE.SphereGeometry(0.19, 10, 8), 0, 1.98, 0, 0, 0, 0, 0.92, 1.08, 0.95);
+  K.add('black', new THREE.BoxGeometry(0.05, 0.03, 0.04), -0.065, 2.00, 0.165);
+  K.add('black', new THREE.BoxGeometry(0.05, 0.03, 0.04), 0.065, 2.00, 0.165);
+  if (hat) K.add('thatch', new THREE.ConeGeometry(0.62, 0.28, 12), 0, 2.22, 0);
+  else {
+    K.add('black', new THREE.SphereGeometry(0.20, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.56), 0, 2.02, -0.02);
+    K.add('black', new THREE.CylinderGeometry(0.07, 0.08, 0.16, 7), 0, 2.24, -0.04);
+    K.add('gold', new THREE.BoxGeometry(0.22, 0.03, 0.03), 0, 2.24, -0.04);
+  }
+  if (sword) { K.add('gold', new THREE.BoxGeometry(0.06, 1.32, 0.07), 0.18, 1.50, -0.25, 0, 0, 0.55); K.add('black', new THREE.BoxGeometry(0.26, 0.06, 0.1), 0.46, 1.98, -0.25, 0, 0, 0.55); }
   K.build(g); g.scale.setScalar(scale);
   return g;
 }
@@ -2042,6 +2376,1021 @@ function updateFigure(f, dt) {
 function newFigure(opts, trailColor) { const g = new THREE.Group(), body = makeFigure(opts); g.add(body); scene.add(g); return { g, body, trail: makeTrail(trailColor), leap: null }; }
 const master = newFigure({ robe: 0xf4f1ea, outer: 0x1d3a5f, scale: 1.45 }, 0xc0281f);
 const MASTER_HOME = () => worldOf(hero, 0, 2.35, 10.6);
+// ════════════════════════════════════════════════════════════════
+//  ระบบผู้คนในยุทธภพแบบสมจริง (Articulated Instanced Humanoids + AI อิสระ)
+//  - สัดส่วนคนจริง (หัวพร้อมแผนที่ใบหน้า 8 แบบ, ลำตัวชุดจีน/เกราะ 8 แบบ, แขน-ขาขยับแยก, ทรงผม/หมวก/อาวุธ)
+//  - ชาวบ้าน NPC เดินจับจ่าย เที่ยวตลาด อ่านป้ายประกาศ เข้าออกตึกตามโหลดจริงของแต่ละ Service และตึกแชท AI
+//  - แม่ค้า/พ่อค้ารถเข็นเปิด-ปิดตามช่วงเวลาและเทศกาล
+//  - จอมยุทธพเนจรปีนป่ายหลังคา 8 คน (วิชาตัวเบา + ไต่กำแพง + แวะโรงเตี๊ยม/หอเทียนจี)
+//  - จอมยุทธถูกไล่ล่า 2 กลุ่ม (หนี-ไล่ข้ามหลังคาและตรอก + ปะทะดาบมีประกายไฟ)
+//  - ทหารเวรยามลาดตระเวน 2 หน่วย + องครักษ์ประจำป้อมวาฮิดและประตูเมือง
+// ════════════════════════════════════════════════════════════════
+
+// ── ความสูงพื้นถนน/สะพาน/บันไดหอเทียนจี ─────────────────────────
+function streetY(x, z) {
+  let y = CITY_Y + 0.06;
+  // สะพานคลอง 3 แห่ง (z = -36)
+  if (Math.abs(z - CANAL_Z) < 5.4 && (Math.abs(x) < 4.2 || Math.abs(Math.abs(x) - 36) < 3.0)) {
+    const t = clamp((z - (CANAL_Z - 5.4)) / 10.8, 0, 1);
+    y += Math.sin(t * Math.PI) * (Math.abs(x) < 4.2 ? 1.75 : 1.45);
+  }
+  // สะพานคูเมือง 4 ด้าน
+  if (Math.abs(z - MOAT) < 5.7 && Math.abs(x) < 3.6) y += Math.sin(clamp((z - (MOAT - 5.7)) / 11.4, 0, 1) * Math.PI) * 1.5;
+  if (Math.abs(z + MOAT) < 5.7 && Math.abs(x) < 3.6) y += Math.sin(clamp((z - (-MOAT - 5.7)) / 11.4, 0, 1) * Math.PI) * 1.4;
+  if (Math.abs(x - MOAT) < 5.7 && Math.abs(z) < 3.6) y += Math.sin(clamp((x - (MOAT - 5.7)) / 11.4, 0, 1) * Math.PI) * 1.4;
+  if (Math.abs(x + MOAT) < 5.7 && Math.abs(z) < 3.6) y += Math.sin(clamp((x - (-MOAT - 5.7)) / 11.4, 0, 1) * Math.PI) * 1.4;
+  // บันไดและลานยกพื้นของหอเทียนจี (ตึกแชท AI)
+  if (Math.abs(x) < 13 && Math.abs(z) < 16) {
+    if (Math.abs(x) < 3.2 && z >= 9.4 && z <= 16.0) {
+      y += lerp(2.35, 0.05, clamp((z - 9.4) / 6.6, 0, 1));
+    } else if (Math.abs(x) < 9.5 && Math.abs(z) < 9.5) {
+      y += 2.35;
+    } else if (Math.abs(x) < 12.8 && Math.abs(z) < 12.8) {
+      y += 1.18;
+    }
+  }
+  if (cityD(x, z) > MOAT + 4) y = Math.max(groundH(x, z), WATER_Y + 0.25);
+  return y;
+}
+
+// ── โครงข่ายถนนและจุดหมายปลายทางในเมือง ─────────────────────────
+const ROAD_GRAPH = [
+  // 0..3: สี่มุมลานหอเทียนจี (ให้เดินอ้อมลานกลางอย่างสวยงาม)
+  { x: 0, z: 16.5 }, { x: 0, z: -16.5 }, { x: 16.5, z: 0 }, { x: -16.5, z: 0 },
+  // 4..7: มุมเชื่อมต่อรอบลานหอเทียนจี
+  { x: 16.5, z: 16.5 }, { x: -16.5, z: 16.5 }, { x: 16.5, z: -16.5 }, { x: -16.5, z: -16.5 },
+  // 8..11: ถนนหลวงใต้ (z = +26, +36, +48, +57.5)
+  { x: 0, z: 26 }, { x: 0, z: 36 }, { x: 0, z: 48 }, { x: 0, z: 57.5 },
+  // 12..14: ถนนหลวงเหนือ (ข้ามคลอง z = -26, -44, -57.5)
+  { x: 0, z: -26 }, { x: 0, z: -44 }, { x: 0, z: -57.5 },
+  // 15..17: ถนนหลวงตะวันออก (x = +26, +36, +57.5)
+  { x: 26, z: 0 }, { x: 36, z: 0 }, { x: 57.5, z: 0 },
+  // 18..20: ถนนหลวงตะวันตก (x = -26, -36, -57.5)
+  { x: -26, z: 0 }, { x: -36, z: 0 }, { x: -57.5, z: 0 },
+  // 21..24: ทางแยกถนนรอง (x = ±36, z = ±36/เลียบคลอง)
+  { x: 36, z: 36 }, { x: -36, z: 36 }, { x: 36, z: -30.8 }, { x: -36, z: -30.8 },
+  // 25..28: ฝั่งเหนือคลอง + ถนนรองด้านบน
+  { x: 36, z: -41.2 }, { x: -36, z: -41.2 }, { x: 36, z: -57.5 }, { x: -36, z: -57.5 },
+  // 29..32: ถนนรองด้านล่าง + มุมวงแหวน
+  { x: 36, z: 57.5 }, { x: -36, z: 57.5 }, { x: 57.5, z: 36 }, { x: -57.5, z: 36 },
+  // 33..36: มุมกำแพงวงแหวนและนอกประตูใต้
+  { x: 57.5, z: -30.8 }, { x: -57.5, z: -30.8 }, { x: 0, z: 76 }, { x: 0, z: 90 },
+  // 37..40: ซอยในย่าน x = ±18
+  { x: 18, z: 36 }, { x: -18, z: 36 }, { x: 18, z: -30.8 }, { x: -18, z: -30.8 },
+];
+const ROAD_EDGES = [
+  [0, 4], [0, 5], [1, 6], [1, 7], [2, 4], [2, 6], [3, 5], [3, 7],
+  [0, 8], [8, 9], [9, 10], [10, 11], [11, 35], [35, 36],
+  [1, 12], [12, 13], [13, 14],
+  [2, 15], [15, 16], [16, 17],
+  [3, 18], [18, 19], [19, 20],
+  [16, 21], [21, 29], [16, 23], [23, 25], [25, 27],
+  [19, 22], [22, 30], [19, 24], [24, 26], [26, 28],
+  [9, 37], [37, 21], [21, 31], [9, 38], [38, 22], [22, 32],
+  [12, 39], [39, 23], [23, 33], [12, 40], [40, 24], [24, 34],
+  [4, 37], [5, 38], [6, 39], [7, 40],
+  [11, 29], [11, 30], [14, 27], [14, 28], [17, 31], [17, 33], [20, 32], [20, 34],
+];
+const ROAD_ADJ = ROAD_GRAPH.map(() => []);
+for (const [a, b] of ROAD_EDGES) { ROAD_ADJ[a].push(b); ROAD_ADJ[b].push(a); }
+
+function nearestRoadNode(x, z) {
+  let best = 0, bd = 1e9;
+  for (let i = 0; i < ROAD_GRAPH.length; i++) {
+    const n = ROAD_GRAPH[i], d = (n.x - x) ** 2 + (n.z - z) ** 2;
+    if (d < bd) { bd = d; best = i; }
+  }
+  return best;
+}
+function findRoadPath(startIdx, goalIdx) {
+  if (startIdx === goalIdx) return [startIdx];
+  const prev = new Int16Array(ROAD_GRAPH.length).fill(-1);
+  const q = [startIdx]; prev[startIdx] = startIdx;
+  let head = 0;
+  while (head < q.length) {
+    const u = q[head++];
+    if (u === goalIdx) break;
+    for (const v of ROAD_ADJ[u]) {
+      if (prev[v] === -1) { prev[v] = u; q.push(v); }
+    }
+  }
+  if (prev[goalIdx] === -1) return [goalIdx];
+  const path = [];
+  for (let cur = goalIdx; cur !== startIdx; cur = prev[cur]) path.push(cur);
+  path.reverse();
+  return path;
+}
+
+// ── จุดเข้าออกตึกบริการจริง (สำหรับส่งฝูงชนเข้าออกตามโหลดของแต่ละ Service) ──
+const SERVICE_BUSY = {};    // id -> 0..1 คำนวณสดจาก /api/overview ใน 04-app.js
+const SERVICE_DOORS = {};   // id -> { approach:{x,z}, door:{x,z}, nodeIdx }
+function registerDoor(id, doorX, doorZ, appX, appZ) {
+  SERVICE_DOORS[id] = { door: { x: doorX, z: doorZ }, approach: { x: appX, z: appZ }, nodeIdx: nearestRoadNode(appX, appZ) };
+}
+// ตึกแชท AI (หอเทียนจี): เข้าออกทางบันไดใหญ่ด้านใต้!
+registerDoor('hero', 0, 8.6, 0, 16.5);
+registerDoor('studio', SITES.studio.x, SITES.studio.z + 6.0, 36, SITES.studio.z + 4);
+registerDoor('bank', SITES.bank.x, SITES.bank.z + 4.8, SITES.bank.x, -1.5);
+registerDoor('power', SITES.power.x, SITES.power.z + 4.2, -36, -41.2);
+registerDoor('home', SITES.home.x, SITES.home.z + 7.2, -18, 36);
+registerDoor('observ', SITES.observ.x, SITES.observ.z + 6.4, -36, -1.5);
+registerDoor('radio', SITES.radio.x, SITES.radio.z + 4.8, 36, -1.5);
+registerDoor('storage', SITES.storage.x, SITES.storage.z + 5.2, 36, -41.2);
+registerDoor('docker', SITES.docker.x, SITES.docker.z - 5.2, -36, -41.2);
+registerDoor('school', SITES.school.x, SITES.school.z + 4.5, -18, -1.5);
+registerDoor('castle', 0, -WALL + 3.8, 0, -57.5);
+// สถานที่ชีวิตเมือง (ตลาด โรงเตี๊ยม โรงน้ำชา ศาลเจ้า สวน ลานฝึก ป้ายหมายจับ)
+const CITY_SPOTS = [
+  { id: 'market', x: CELLS['++22'].cx, z: CELLS['++22'].cz, ax: 36, az: 46, kind: 'market' },
+  { id: 'inn', x: CELLS['--01'].x1 - 1.5, z: CELLS['--01'].cz, ax: -2.2, az: CELLS['--01'].cz, kind: 'inn' },
+  { id: 'teahouse', x: CELLS['-+01'].x1 - 1.5, z: CELLS['-+01'].cz, ax: -2.2, az: CELLS['-+01'].cz, kind: 'tea' },
+  { id: 'temple', x: CELLS['-+22'].cx, z: CELLS['-+22'].z1 - 2.2, ax: -36, az: 52, kind: 'temple' },
+  { id: 'garden', x: CELLS['--21'].cx, z: CELLS['--21'].z1 - 1.8, ax: -36, az: -24, kind: 'garden' },
+  { id: 'martial', x: CELLS['+-02'].cx, z: CELLS['+-02'].z1 - 2.2, ax: 18, az: -41.2, kind: 'martial' },
+  { id: 'wanted1', x: 4.5, z: 53.5, ax: 2.2, az: 53.5, kind: 'board' },
+  { id: 'wanted2', x: -4.2, z: 20.5, ax: -2.2, az: 20.5, kind: 'board' },
+];
+CITY_SPOTS.forEach((s) => { s.nodeIdx = nearestRoadNode(s.ax, s.az); });
+
+// เรียกเมื่อสร้างสำนักสาขาใหม่ (Agent Hub worker)
+function registerBranchDoor(id, x, z) {
+  registerDoor(id, x, z + 5.2, x > 35 ? 36 : 18, z + 6.5);
+}
+
+// ════════════════════════════════════════════════════════════════
+//  Instanced Articulated Humanoid Rig (17 Draw Calls สำหรับคน 180+ คน!)
+// ════════════════════════════════════════════════════════════════
+const NUM_CITIZENS = Q === 0 ? 64 : Q === 1 ? 108 : 136;
+const NUM_ROOF_WUXIA = Q === 0 ? 6 : 8;
+const NUM_CHASE_NPCS = 8;    // 2 กลุ่มไล่ล่า (กลุ่มละ 1 จอมยุทธถูกไล่ + 3 ผู้ไล่ล่า)
+const NUM_PATROL = 8;        // ทหารเวรยาม 2 หน่วย × 4 นาย
+const NUM_GARRISON = 12;     // องครักษ์ป้อมวาฮิดและประตูเมือง
+const NUM_VENDORS = STREET_CARTS.length;
+const MAX_NPCS = NUM_CITIZENS + NUM_ROOF_WUXIA + NUM_CHASE_NPCS + NUM_PATROL + NUM_GARRISON + NUM_VENDORS;
+
+function makeHeadGeo() {
+  const g = new THREE.SphereGeometry(0.155, 10, 8);
+  g.rotateY(-Math.PI / 2); // ให้ u=0.5 (ใบหน้า) หันออกด้านหน้า +Z เป๊ะ
+  g.scale(0.92, 1.08, 0.96);
+  return g;
+}
+function makeTorsoGeo() {
+  const g = new THREE.CylinderGeometry(0.19, 0.225, 0.56, 8, 1);
+  g.rotateY(Math.PI); // ให้ u=0.5 (สาบเสื้อด้านหน้า) หันออกด้านหน้า +Z
+  g.scale(1.12, 1.0, 0.72);
+  return g;
+}
+function makeLimbGeo(rt, rb, len) {
+  const g = new THREE.CylinderGeometry(rt, rb, len, 6);
+  g.translate(0, -len / 2, 0); // จุดหมุนอยู่ที่ไหล่ / สะโพก!
+  return g;
+}
+function makeSkirtGeo() {
+  const g = new THREE.CylinderGeometry(0.195, 0.30, 0.48, 8);
+  g.scale(1.06, 1.0, 0.78);
+  return g;
+}
+function makeSpearGeo() {
+  const K = kit();
+  K.cyl('woodD', 0.025, 0.028, 2.25, 0, 0.75, 0, 5);
+  K.add('armorSteel', new THREE.ConeGeometry(0.055, 0.34, 5), 0, 1.98, 0);
+  K.add('red', new THREE.CylinderGeometry(0.06, 0.03, 0.16, 6), 0, 1.76, 0);
+  const g = new THREE.Group(); K.build(g);
+  return mergeGeometries(g.children.map((m) => m.geometry), false);
+}
+function makePoleGeo() {
+  const K = kit();
+  K.box('wood', 1.45, 0.05, 0.06, 0, 0.02, 0);
+  for (const s of [-1, 1]) {
+    K.cyl('woodD', 0.015, 0.015, 0.42, s * 0.65, -0.2, 0, 4);
+    K.cyl('thatch', 0.22, 0.16, 0.26, s * 0.65, -0.45, 0, 7);
+  }
+  const g = new THREE.Group(); K.build(g);
+  return mergeGeometries(g.children.map((m) => m.geometry), false);
+}
+function makeHelmetGeo() {
+  const K = kit();
+  K.add('armorSteel', new THREE.SphereGeometry(0.185, 9, 6, 0, Math.PI * 2, 0, Math.PI * 0.58), 0, 0.02, 0);
+  K.add('armorSteel', new THREE.CylinderGeometry(0.20, 0.22, 0.06, 10), 0, 0.0, 0);
+  K.add('red', new THREE.ConeGeometry(0.065, 0.22, 6), 0, 0.27, 0);
+  const g = new THREE.Group(); K.build(g);
+  return mergeGeometries(g.children.map((m) => m.geometry), false);
+}
+function makeMaidenHairGeo() {
+  const K = kit();
+  K.add('black', new THREE.SphereGeometry(0.175, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.54), 0, 0.03, -0.02);
+  for (const s of [-1, 1]) K.add('black', new THREE.SphereGeometry(0.08, 6, 5), s * 0.14, 0.16, -0.04);
+  const g = new THREE.Group(); K.build(g);
+  return mergeGeometries(g.children.map((m) => m.geometry), false);
+}
+function makeBunGeo() {
+  const K = kit();
+  K.add('black', new THREE.SphereGeometry(0.17, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.52), 0, 0.03, -0.02);
+  K.add('black', new THREE.CylinderGeometry(0.055, 0.065, 0.13, 6), 0, 0.20, -0.03);
+  const g = new THREE.Group(); K.build(g);
+  return mergeGeometries(g.children.map((m) => m.geometry), false);
+}
+
+const headGeo = makeHeadGeo();
+const torsoGeo = makeTorsoGeo();
+const faceTiles = new Float32Array(MAX_NPCS * 2);
+const outfitTiles = new Float32Array(MAX_NPCS * 2);
+headGeo.setAttribute('aTile', new THREE.InstancedBufferAttribute(faceTiles, 2));
+torsoGeo.setAttribute('aTile', new THREE.InstancedBufferAttribute(outfitTiles, 2));
+
+const IM = {
+  head: new THREE.InstancedMesh(headGeo, M.npcHead, MAX_NPCS),
+  torso: new THREE.InstancedMesh(torsoGeo, M.npcOutfit, MAX_NPCS),
+  skirt: new THREE.InstancedMesh(makeSkirtGeo(), lam(0xffffff), MAX_NPCS),
+  legL: new THREE.InstancedMesh(makeLimbGeo(0.075, 0.062, 0.56), lam(0xffffff), MAX_NPCS),
+  legR: new THREE.InstancedMesh(makeLimbGeo(0.075, 0.062, 0.56), lam(0xffffff), MAX_NPCS),
+  armL: new THREE.InstancedMesh(makeLimbGeo(0.068, 0.088, 0.50), lam(0xffffff), MAX_NPCS),
+  armR: new THREE.InstancedMesh(makeLimbGeo(0.068, 0.088, 0.50), lam(0xffffff), MAX_NPCS),
+  // ทรงผม & หมวก
+  hatDouli: new THREE.InstancedMesh(new THREE.ConeGeometry(0.46, 0.21, 10), M.thatch, MAX_NPCS),
+  hatHelmet: new THREE.InstancedMesh(makeHelmetGeo(), lam(0xffffff), MAX_NPCS),
+  hatBun: new THREE.InstancedMesh(makeBunGeo(), M.black, MAX_NPCS),
+  hatMaiden: new THREE.InstancedMesh(makeMaidenHairGeo(), M.black, MAX_NPCS),
+  hatCap: new THREE.InstancedMesh(new THREE.CylinderGeometry(0.15, 0.175, 0.14, 8), lam(0xffffff), MAX_NPCS),
+  // อาวุธ & ของใช้ประกอบฉาก
+  sword: new THREE.InstancedMesh(new THREE.BoxGeometry(0.045, 1.12, 0.055), lam(0xd9d4c4, { emissive: 0x262626 }), MAX_NPCS),
+  spear: new THREE.InstancedMesh(makeSpearGeo(), lam(0x7c5a38), MAX_NPCS),
+  cape: new THREE.InstancedMesh(new THREE.BoxGeometry(0.38, 0.88, 0.04), lam(0xffffff), MAX_NPCS),
+  pole: new THREE.InstancedMesh(makePoleGeo(), lam(0x9a784c), MAX_NPCS),
+  umbrella: new THREE.InstancedMesh(new THREE.ConeGeometry(0.68, 0.24, 9), lam(0xffffff, { side: THREE.DoubleSide }), MAX_NPCS),
+  lantern: new THREE.InstancedMesh(new THREE.SphereGeometry(0.13, 6, 5), M.lanternR, MAX_NPCS),
+};
+for (const m of Object.values(IM)) { m.frustumCulled = false; m.count = MAX_NPCS; scene.add(m); }
+
+// ── ประกายไฟปะทะดาบ (Sword Clash Sparks สำหรับกลุ่มจอมยุทธไล่ล่า) ──
+const CLASH_SPARKS = [];
+function spawnClashSpark(x, y, z) {
+  const m = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.32, 0),
+    new THREE.MeshBasicMaterial({ color: 0xfff3b0, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  m.position.set(x, y, z);
+  scene.add(m);
+  CLASH_SPARKS.push({ m, t: 0, vx: (rnd() - 0.5) * 3, vy: 1.5 + rnd() * 2.5, vz: (rnd() - 0.5) * 3 });
+}
+
+// ── ชุดสีดั้งเดิมราชวงศ์ซ่ง (แยกตามบทบาท ให้หลากหลายไม่ซ้ำซาก) ─────
+const PAL_CITIZEN = [0x4c6782, 0x8f4338, 0x627c54, 0xb89658, 0x5c5368, 0xd8cdb4, 0x7c5c42, 0x3e6e6c, 0x9e6358, 0x6f7b8a, 0xa88246, 0x8a5262];
+const PAL_MAIDEN = [0xd67c7a, 0x7aa89e, 0xe4c27a, 0xa87ca8, 0x8eb4d6, 0xe8d8c0, 0xc95a52];
+const PAL_WUXIA = [0x1c222e, 0xebe6da, 0x264b5c, 0x5c2224, 0x2d4234, 0x3b354d, 0x733228, 0x1d354d];
+const PAL_SKIN_TINT = [0xffffff, 0xf7e8dc, 0xf0dac4, 0xffeef0, 0xe8cfb8];
+const PAL_UMB = [0xb8382c, 0xc89a40, 0x4f7d6e, 0xd8b4a0, 0x526b8c];
+
+const NPCS = [];
+const _col = new THREE.Color();
+const _mZero = new THREE.Matrix4().makeScale(0, 0, 0);
+const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _e = new THREE.Euler();
+const _mat = new THREE.Matrix4();
+
+function setTile(arr, idx, tileIdx) {
+  arr[idx * 2] = (tileIdx % 4) * 0.25;
+  arr[idx * 2 + 1] = tileIdx < 4 ? 0.5 : 0.0; // flipY = true
+}
+
+function addNPC(cfg) {
+  const id = NPCS.length;
+  const npc = {
+    id, role: 'citizen', x: 0, y: CITY_Y + 0.06, z: 0, ry: 0,
+    scale: 0.92 + rnd() * 0.16,
+    face: 0, outfit: 0, color: 0x667788, legColor: 0x3a342e,
+    hat: 'bun', skirt: false, cape: false, capeColor: 0x222630,
+    sword: false, spear: false, pole: false, umbrella: false,
+    nightLantern: false,
+    speed: 1.65 + rnd() * 0.85, ph: rnd() * 30,
+    state: 'idle', timer: rnd() * 3, path: [], target: null,
+    vis: true, stride: 0, pitch: 0, armPose: 'walk',
+    drawnSword: false, activeHours: [5.5, 22.5],
+    ...cfg,
+  };
+  NPCS.push(npc);
+  setTile(faceTiles, id, npc.face);
+  setTile(outfitTiles, id, npc.outfit);
+  IM.head.setColorAt(id, _col.setHex(PAL_SKIN_TINT[id % PAL_SKIN_TINT.length]));
+  IM.torso.setColorAt(id, _col.setHex(npc.color));
+  IM.skirt.setColorAt(id, _col.setHex(npc.skirtColor || npc.color));
+  IM.armL.setColorAt(id, _col.setHex(npc.armColor || npc.color));
+  IM.armR.setColorAt(id, _col.setHex(npc.armColor || npc.color));
+  IM.legL.setColorAt(id, _col.setHex(npc.legColor));
+  IM.legR.setColorAt(id, _col.setHex(npc.legColor));
+  IM.hatCap.setColorAt(id, _col.setHex(npc.capColor || 0x423830));
+  IM.hatHelmet.setColorAt(id, _col.setHex(npc.helmetColor || 0x8e7242));
+  IM.cape.setColorAt(id, _col.setHex(npc.capeColor));
+  IM.umbrella.setColorAt(id, _col.setHex(PAL_UMB[id % PAL_UMB.length]));
+  return npc;
+}
+
+// ── 1. สร้างชาวบ้าน NPC หลากหลายอาชีพและบุคลิก ────────────────────
+const CIT_LIST = [];
+{
+  const ARCHS = [
+    { sub: 'villager', face: 7, outfit: 2, hat: 'cap', skirt: false, pole: false, umb: 0.1 },
+    { sub: 'maiden', face: 4, outfit: 5, hat: 'maiden', skirt: true, pole: false, umb: 0.35 },
+    { sub: 'scholar', face: 0, outfit: 1, hat: 'bun', skirt: true, pole: false, umb: 0.25 },
+    { sub: 'merchant', face: 5, outfit: 3, hat: 'cap', skirt: true, pole: false, umb: 0.15 },
+    { sub: 'elder', face: 1, outfit: 0, hat: 'cap', skirt: true, pole: false, umb: 0.2 },
+    { sub: 'porter', face: 7, outfit: 2, hat: 'douli', skirt: false, pole: true, umb: 0 },
+    { sub: 'wuxia_guest', face: 3, outfit: 4, hat: 'bun', skirt: false, sword: true, cape: true, umb: 0 },
+  ];
+  for (let i = 0; i < NUM_CITIZENS; i++) {
+    const a = ARCHS[i % ARCHS.length];
+    const rn = ROAD_GRAPH[i % ROAD_GRAPH.length];
+    const isMaiden = a.sub === 'maiden';
+    const isWuxia = a.sub === 'wuxia_guest';
+    const col = isMaiden ? PAL_MAIDEN[i % PAL_MAIDEN.length] : isWuxia ? PAL_WUXIA[i % PAL_WUXIA.length] : PAL_CITIZEN[i % PAL_CITIZEN.length];
+    const npc = addNPC({
+      role: 'citizen', sub: a.sub,
+      x: rn.x + (rnd() - 0.5) * 2.2, z: rn.z + (rnd() - 0.5) * 2.2,
+      face: a.face, outfit: a.outfit, color: col,
+      legColor: isWuxia ? 0x242228 : 0x3f362d,
+      hat: isWuxia && i % 2 === 0 ? 'douli' : a.hat,
+      skirt: a.skirt, pole: !!a.pole, sword: !!a.sword, cape: !!a.cape,
+      capeColor: isWuxia ? (i % 2 ? 0x7c221d : 0x1e2c3a) : col,
+      umbrella: rnd() < a.umb,
+      nightLantern: rnd() < 0.45,
+      scale: isMaiden ? 0.88 + rnd() * 0.08 : 0.94 + rnd() * 0.14,
+      speed: a.sub === 'elder' ? 1.15 : isWuxia ? 2.15 + rnd() * 0.5 : 1.55 + rnd() * 0.75,
+      // ช่วงเวลาตื่น/ออกมาเดินต่างกัน ทำให้แต่ละช่วงเวลาคนเยอะ-น้อยสมจริง
+      wakeTier: i / NUM_CITIZENS,
+      curNode: i % ROAD_GRAPH.length,
+    });
+    CIT_LIST.push(npc);
+  }
+}
+
+// ── 2. แม่ค้า/พ่อค้ารถเข็นข้างทาง (ผูกกับ STREET_CARTS ทุกคัน) ────
+const VENDOR_LIST = [];
+STREET_CARTS.forEach((cart, i) => {
+  const isLady = i % 3 === 0;
+  const v = addNPC({
+    role: 'vendor', cart,
+    x: cart.vx, z: cart.vz, ry: cart.ry,
+    face: isLady ? 4 : 5, outfit: isLady ? 5 : 3,
+    color: isLady ? PAL_MAIDEN[i % PAL_MAIDEN.length] : PAL_CITIZEN[(i + 3) % PAL_CITIZEN.length],
+    hat: isLady ? 'maiden' : (cart.slot === 'morning' ? 'douli' : 'cap'),
+    skirt: isLady, nightLantern: cart.slot === 'night',
+  });
+  VENDOR_LIST.push(v);
+});
+
+// ── 3. จอมยุทธพเนจรปีนป่ายหลังคา 8 คน (Wandering Rooftop Wuxia) ──
+const ROOF_WUXIA = [];
+function pickNextRoof(cur, minD = 7, maxD = 26) {
+  if (!ROOFTOPS.length) return { x: 0, z: 20, y: CITY_Y + 4 };
+  const cands = [];
+  for (let i = 0; i < ROOFTOPS.length; i++) {
+    const r = ROOFTOPS[i];
+    const d = Math.hypot(r.x - cur.x, r.z - cur.z);
+    if (d >= minD && d <= maxD) cands.push(r);
+  }
+  return cands.length ? cands[Math.floor(rnd() * cands.length)] : ROOFTOPS[Math.floor(rnd() * ROOFTOPS.length)];
+}
+for (let i = 0; i < NUM_ROOF_WUXIA; i++) {
+  const r0 = ROOFTOPS.length ? ROOFTOPS[Math.floor((i / NUM_ROOF_WUXIA) * ROOFTOPS.length)] : { x: 12, z: 12, y: 5 };
+  const isHeroine = i % 3 === 1;
+  const col = PAL_WUXIA[i % PAL_WUXIA.length];
+  const trailCols = [0xe8e4d8, 0x8cc9c4, 0xd85a4a, 0x98b4d4];
+  const w = addNPC({
+    role: 'roof_wuxia',
+    x: r0.x, y: r0.y, z: r0.z,
+    face: isHeroine ? 4 : 3, outfit: isHeroine ? 5 : 4,
+    color: col, legColor: 0x1b1a20,
+    hat: i % 2 === 0 ? 'douli' : (isHeroine ? 'maiden' : 'bun'),
+    skirt: isHeroine, sword: true, cape: true,
+    capeColor: i % 2 === 0 ? 0x1e2634 : 0x8e2420,
+    scale: isHeroine ? 0.96 : 1.04,
+    speed: 3.4 + rnd() * 1.0,
+    roof: r0, state: 'perch', timer: 1.5 + rnd() * 4,
+    leapData: null,
+    trail: makeTrail(trailCols[i % trailCols.length], 16),
+  });
+  ROOF_WUXIA.push(w);
+}
+
+// ── 4. กลุ่มจอมยุทธพเนจรที่ถูกไล่ล่า 2 กลุ่ม (Rooftop & Alley Chase) ──
+const CHASE_GROUPS = [];
+function buildChaseGroup(gIdx) {
+  const isRoofOnly = gIdx === 0;
+  const startRoof = ROOFTOPS.length ? ROOFTOPS[Math.floor((0.25 + gIdx * 0.45) * ROOFTOPS.length)] : { x: -16, z: 24, y: 5 };
+  const fugitive = addNPC({
+    role: 'chase_fugitive', groupIdx: gIdx,
+    x: startRoof.x, y: startRoof.y, z: startRoof.z,
+    face: gIdx === 0 ? 3 : 4, outfit: 4,
+    color: gIdx === 0 ? 0xeef2f5 : 0x3b8a82, legColor: 0x22262e,
+    hat: gIdx === 0 ? 'douli' : 'maiden',
+    sword: true, cape: true, capeColor: gIdx === 0 ? 0xc0392b : 0xd4a442,
+    scale: 1.06,
+    trail: makeTrail(gIdx === 0 ? 0x9fe6ff : 0xf4d078, 18),
+  });
+  const pursuers = [];
+  for (let k = 0; k < 3; k++) {
+    const p = addNPC({
+      role: 'chase_pursuer', groupIdx: gIdx, pursuerIdx: k,
+      x: startRoof.x - (k + 1) * 2.2, y: startRoof.y, z: startRoof.z - (k + 1) * 1.4,
+      face: 6, // ใบหน้าปิดผ้าดำ (มือสังหาร/นักล่าค่าหัว)
+      outfit: 7, color: gIdx === 0 ? 0x22202a : 0x3d2224,
+      legColor: 0x16151b, hat: k === 0 ? 'douli' : 'cap', capColor: 0x1c1a22,
+      sword: true, cape: true, capeColor: gIdx === 0 ? 0x8e1e1a : 0x2b2836,
+      scale: 1.03,
+      trail: makeTrail(0xb8241e, 14),
+    });
+    pursuers.push(p);
+  }
+  const grp = {
+    idx: gIdx, isRoofOnly, fugitive, pursuers,
+    curRoof: startRoof, nextRoof: null,
+    history: [new THREE.Vector3(startRoof.x, startRoof.y, startRoof.z)],
+    state: 'leap', t: 0, dur: 1.3, clashTimer: 0, leapsSinceClash: 0,
+    from: new THREE.Vector3(startRoof.x, startRoof.y, startRoof.z),
+    to: new THREE.Vector3(startRoof.x, startRoof.y, startRoof.z),
+    arcH: 4,
+  };
+  grp.nextRoof = pickNextRoof(startRoof, 9, 24);
+  grp.to.set(grp.nextRoof.x, grp.nextRoof.y, grp.nextRoof.z);
+  CHASE_GROUPS.push(grp);
+}
+buildChaseGroup(0);
+buildChaseGroup(1);
+
+// ── 5. ทหารเวรยามเดินตรวจตรา 2 หน่วย (หน่วยละ 4 นาย) ──────────────
+const PATROL_SQUADS = [];
+const PATROL_ROUTES = [
+  // หน่วยที่ 1: ลาดตระเวนถนนหลวง ประตูใต้ ตลาด ถนนรอง กำแพงเหนือ (ป้อม Valoria)
+  [11, 10, 9, 37, 21, 16, 23, 25, 27, 14, 13, 12, 1, 7, 3, 18, 19, 22, 38, 9, 10],
+  // หน่วยที่ 2: องครักษ์ชั้นในรอบหอเทียนจี (ป้อมวาฮิด) โรงตั๋วเงิน โรงเตี๊ยม โรงน้ำชา คลอง
+  [0, 4, 2, 15, 16, 23, 39, 12, 40, 24, 19, 18, 3, 5, 0, 8, 9, 38, 5],
+];
+for (let s = 0; s < 2; s++) {
+  const route = PATROL_ROUTES[s];
+  const r0 = ROAD_GRAPH[route[0]];
+  const members = [];
+  for (let m = 0; m < 4; m++) {
+    const isCap = m === 0;
+    const g = addNPC({
+      role: 'patrol_guard', squadIdx: s, memberIdx: m,
+      x: r0.x + (m % 2 ? 0.55 : -0.55), z: r0.z - Math.floor(m / 2) * 1.1,
+      face: 2, outfit: 6,
+      color: isCap ? 0xc29848 : 0x8e96a0,
+      armColor: isCap ? 0x9e2820 : 0x5c6470,
+      legColor: 0x2c2826,
+      hat: 'helmet', helmetColor: isCap ? 0xd4a442 : 0x6c7480,
+      spear: !isCap, sword: isCap, cape: isCap, capeColor: 0x9e241c,
+      nightLantern: m % 2 === 1,
+      scale: isCap ? 1.08 : 1.02,
+      speed: 2.05,
+    });
+    members.push(g);
+  }
+  PATROL_SQUADS.push({ idx: s, route, wp: 0, x: r0.x, z: r0.z, ry: 0, pause: 0, members, alertTarget: null });
+}
+
+// ── 6. องครักษ์ป้อมวาฮิด & ทหารยามประจำประตูเมือง 12 นาย ──────────
+const GARRISON_GUARDS = [];
+{
+  const POSTS = [
+    // 4 องครักษ์หน้าบันไดใหญ่หอเทียนจี (ป้อมวาฮิดกลางเมือง)
+    { x: -3.2, z: 15.6, ry: 0, cap: true }, { x: 3.2, z: 15.6, ry: 0, cap: true },
+    { x: -11.4, z: 15.5, ry: 0.25 }, { x: 11.4, z: 15.5, ry: -0.25 },
+    // 2 องครักษ์เดินตรวจบนลานหินชั้นบนของป้อมวาฮิด
+    { x: -8.6, z: 9.8, ry: Math.PI / 2, pace: { x0: -8.6, z0: 9.8, x1: -8.6, z1: -8.6 } },
+    { x: 8.6, z: -8.6, ry: -Math.PI / 2, pace: { x0: 8.6, z0: -8.6, x1: 8.6, z1: 9.8 } },
+    // 4 ทหารยามเฝ้าประตูเมือง 4 ทิศ (ใต้, เหนือ/Valoria, ตะวันออก, ตะวันตก)
+    { x: -4.2, z: WALL - 3.0, ry: 0 }, { x: 4.2, z: WALL - 3.0, ry: 0 },
+    { x: -4.5, z: -WALL + 3.4, ry: 0 }, { x: 4.5, z: -WALL + 3.4, ry: 0 },
+    // 2 ทหารยามเดินตรวจบนเชิงเทินกำแพงเมือง (ด้านเหนือ & ใต้)
+    { x: -24, z: -WALL, ry: Math.PI / 2, y: CITY_Y + WALL_H + 0.25, pace: { x0: -44, z0: -WALL, x1: -18, z1: -WALL } },
+    { x: 24, z: WALL, ry: -Math.PI / 2, y: CITY_Y + WALL_H + 0.25, pace: { x0: 14, z0: WALL, x1: 44, z1: WALL } },
+  ];
+  for (const p of POSTS) {
+    const g = addNPC({
+      role: 'wahid_guard',
+      x: p.x, y: p.y ?? streetY(p.x, p.z), z: p.z, ry: p.ry,
+      face: 2, outfit: 6,
+      color: p.cap ? 0xc99c46 : 0x86909c,
+      armColor: p.cap ? 0xa3261d : 0x565e6b,
+      legColor: 0x262220,
+      hat: 'helmet', helmetColor: p.cap ? 0xdca840 : 0x6c7582,
+      spear: true, cape: !!p.cap, capeColor: 0xa3261d,
+      nightLantern: !p.cap,
+      scale: p.cap ? 1.09 : 1.03,
+      pace: p.pace || null, paceDir: 1, paceT: rnd(),
+      fixedY: p.y != null ? p.y : null,
+    });
+    GARRISON_GUARDS.push(g);
+  }
+}
+
+// อัปเดต attribute ของ InstancedMesh หลังสร้างครบทุกคน
+headGeo.attributes.aTile.needsUpdate = true;
+torsoGeo.attributes.aTile.needsUpdate = true;
+for (const m of Object.values(IM)) if (m.instanceColor) m.instanceColor.needsUpdate = true;
+
+// ════════════════════════════════════════════════════════════════
+//  อัปเดตรถเข็นขายของตามช่วงเวลา & งานเทศกาล
+// ════════════════════════════════════════════════════════════════
+function updateStreetCarts(mins) {
+  const hr = (mins ?? 720) / 60;
+  const isFest = FEST.value > 0.5;
+  let openCount = 0;
+  for (const c of STREET_CARTS) {
+    let open = false;
+    if (c.slot === 'morning') open = hr >= 5.5 && hr <= 11.5;
+    else if (c.slot === 'day') open = (hr >= 8.5 && hr <= 17.5) || isFest;
+    else if (c.slot === 'night') open = (hr >= 17.2 || hr <= 0.2) || isFest;
+    c.isOpen = open;
+    c.g.visible = open;
+    if (c.steam) c.steam.visible = open;
+    if (open) openCount++;
+  }
+  for (const fg of FEST_GROUPS) fg.visible = isFest;
+  return openCount;
+}
+
+// ════════════════════════════════════════════════════════════════
+//  สมอง AI ของ NPC แต่ละประเภท (เดินจับจ่าย / เข้าออกตึกตามโหลด / จอมยุทธ / ไล่ล่า / ทหาร)
+// ════════════════════════════════════════════════════════════════
+function pickCitizenDestination(c, hr, isFest) {
+  // 1. เช็กโหลดจริงของทุก Service (รวมถึงตึกแชท AI หอเทียนจี!)
+  const weighted = [];
+  let totalW = 0;
+  for (const [id, door] of Object.entries(SERVICE_DOORS)) {
+    const busy = SERVICE_BUSY[id] ?? 0.05;
+    if (busy < 0.06) continue;
+    // หอเทียนจี (ตึกแชท AI): ยิ่งมีห้องแชททำงานหลายห้อง ยิ่งดึงดูดทั้งจอมยุทธและชาวบ้านหนักขึ้นมาก!
+    let w = busy * (id === 'hero' ? (c.sub === 'wuxia_guest' ? 7.5 : 4.2) : 1.8);
+    if (id === 'hero' && S.ai >= 2) w *= 1.6;
+    if (w > 0.05) { weighted.push({ type: 'service', id, door, w }); totalW += w; }
+  }
+  // 2. รถเข็นที่กำลังเปิดขายอยู่ในช่วงเวลานี้
+  const openCarts = STREET_CARTS.filter((x) => x.isOpen);
+  if (openCarts.length && c.sub !== 'wuxia_guest') {
+    const cw = (hr >= 6 && hr <= 10 ? 2.2 : hr >= 17.5 && hr <= 22.5 ? 2.6 : 1.4) * (isFest ? 1.8 : 1);
+    weighted.push({ type: 'cart', list: openCarts, w: cw }); totalW += cw;
+  }
+  // 3. สถานที่ชีวิตเมือง (ตลาด โรงเตี๊ยม โรงน้ำชา ศาลเจ้า สวน ป้ายหมายจับ)
+  for (const sp of CITY_SPOTS) {
+    let w = 0.55;
+    if (sp.kind === 'market') w = (hr >= 7 && hr <= 17.5 ? 2.4 : 0.4) * (isFest ? 1.7 : 1);
+    else if (sp.kind === 'inn') w = (hr >= 17 || hr <= 2 ? 2.2 : 1.1) * (c.sub === 'wuxia_guest' ? 2.2 : 1);
+    else if (sp.kind === 'tea') w = (hr >= 9 && hr <= 19 ? 1.8 : 0.5) * (c.sub === 'scholar' || c.sub === 'wuxia_guest' ? 1.8 : 1);
+    else if (sp.kind === 'martial') w = c.sub === 'wuxia_guest' ? 2.4 : 0.35;
+    else if (sp.kind === 'board') w = 0.55;
+    weighted.push({ type: 'spot', sp, w }); totalW += w;
+  }
+  // 4. เดินเล่นตามถนนทั่วไป
+  weighted.push({ type: 'stroll', w: 1.6 }); totalW += 1.6;
+
+  let r = rnd() * totalW, pick = weighted[weighted.length - 1];
+  for (const item of weighted) { r -= item.w; if (r <= 0) { pick = item; break; } }
+
+  if (pick.type === 'service') {
+    c.destType = 'service'; c.destId = pick.id; c.destDoor = pick.door;
+    c.path = findRoadPath(nearestRoadNode(c.x, c.z), pick.door.nodeIdx);
+    c.state = 'walk';
+  } else if (pick.type === 'cart') {
+    const cart = pick.list[Math.floor(rnd() * pick.list.length)];
+    c.destType = 'cart'; c.destPt = { x: cart.bx, z: cart.bz, lookX: cart.x, lookZ: cart.z };
+    c.path = findRoadPath(nearestRoadNode(c.x, c.z), nearestRoadNode(cart.bx, cart.bz));
+    c.state = 'walk';
+  } else if (pick.type === 'spot') {
+    c.destType = 'spot'; c.destPt = { x: pick.sp.x + (rnd() - 0.5) * 2.4, z: pick.sp.z + (rnd() - 0.5) * 2.4, lookX: pick.sp.x, lookZ: pick.sp.z };
+    c.path = findRoadPath(nearestRoadNode(c.x, c.z), pick.sp.nodeIdx);
+    c.state = 'walk';
+  } else {
+    const ni = Math.floor(rnd() * ROAD_GRAPH.length);
+    c.destType = 'stroll'; c.destPt = null;
+    c.path = findRoadPath(nearestRoadNode(c.x, c.z), ni);
+    c.state = 'walk';
+  }
+}
+
+function stepTowards(npc, tx, tz, speed, dt) {
+  const dx = tx - npc.x, dz = tz - npc.z, d = Math.hypot(dx, dz);
+  if (d < 0.25) return true;
+  const step = Math.min(d, speed * dt);
+  npc.x += (dx / d) * step; npc.z += (dz / d) * step;
+  npc.ry = Math.atan2(dx, dz);
+  return d - step < 0.25;
+}
+
+function updateCitizenAI(dt, hr, isFest) {
+  // สัดส่วนชาวบ้านที่ออกมาเดินตามช่วงเวลา + เทศกาล + โหลด AI Chat
+  let crowdRatio = 0.85;
+  if (hr < 5.2 || hr >= 23.0) crowdRatio = 0.20;
+  else if (hr < 7.5) crowdRatio = 0.58;
+  else if (hr >= 18.0 && hr < 22.5) crowdRatio = 0.86;
+  if (isFest) crowdRatio = 1.0;
+  if (S.ai >= 1) crowdRatio = Math.min(1.0, crowdRatio + S.ai * 0.14);
+
+  let activeCit = 0;
+  for (const c of CIT_LIST) {
+    // ถ้าอยู่นอกช่วงเวลาคึกคัก ให้ชาวบ้านบางส่วนกลับเข้าบ้านนอน (ยกเว้นจอมยุทธและช่วง AI ทำงานหนัก)
+    if (c.wakeTier > crowdRatio && c.sub !== 'wuxia_guest') {
+      c.vis = false; continue;
+    }
+    if (c.state === 'inside') {
+      c.vis = false; c.timer -= dt;
+      if (c.timer <= 0) {
+        c.vis = true; c.state = 'exit_door';
+      }
+      continue;
+    }
+    c.vis = true; activeCit++;
+    c.armPose = 'walk'; c.pitch = 0;
+
+    if (c.state === 'idle' || c.state === 'browse') {
+      c.stride = 0; c.timer -= dt;
+      if (c.timer <= 0) pickCitizenDestination(c, hr, isFest);
+    } else if (c.state === 'walk') {
+      c.stride = 1;
+      if (c.path.length > 0) {
+        const nd = ROAD_GRAPH[c.path[0]];
+        const ox = ((c.id % 5) - 2) * 0.42, oz = (((c.id * 3) % 5) - 2) * 0.42;
+        if (stepTowards(c, nd.x + ox, nd.z + oz, c.speed, dt)) c.path.shift();
+      } else if (c.destType === 'service' && c.destDoor) {
+        c.state = 'enter_door';
+      } else if (c.destPt) {
+        if (stepTowards(c, c.destPt.x, c.destPt.z, c.speed, dt)) {
+          if (c.destPt.lookX != null) c.ry = Math.atan2(c.destPt.lookX - c.x, c.destPt.lookZ - c.z);
+          c.state = 'browse'; c.timer = 2.5 + rnd() * 5.0; c.stride = 0;
+        }
+      } else {
+        c.state = 'idle'; c.timer = 0.8 + rnd() * 2.5; c.stride = 0;
+      }
+    } else if (c.state === 'enter_door') {
+      c.stride = 1;
+      if (stepTowards(c, c.destDoor.door.x, c.destDoor.door.z, c.speed * 1.1, dt)) {
+        c.state = 'inside'; c.timer = 2.0 + rnd() * 3.8; c.vis = false;
+      }
+    } else if (c.state === 'exit_door') {
+      c.stride = 1;
+      if (!c.destDoor || stepTowards(c, c.destDoor.approach.x, c.destDoor.approach.z, c.speed * 1.05, dt)) {
+        pickCitizenDestination(c, hr, isFest);
+      }
+    }
+    c.y = streetY(c.x, c.z);
+  }
+  return activeCit;
+}
+
+// ── จอมยุทธพเนจรปีนป่ายหลังคา 8 คน ──────────────────────────────
+function updateRoofWuxia(dt) {
+  for (const w of ROOF_WUXIA) {
+    w.vis = true; w.drawnSword = false;
+    if (w.state === 'perch') {
+      w.stride = 0; w.pitch = 0; w.armPose = 'hero'; w.timer -= dt;
+      if (w.trail.m.visible) w.trail.m.visible = false;
+      // หันมองวิวช้าๆ เหมือนกำลังเฝ้าดูยุทธภพ
+      w.ry += Math.sin(TIME.value * 0.5 + w.ph) * dt * 0.25;
+      if (w.timer <= 0) {
+        // ถ้าตึกแชท AI (หอเทียนจี) กำลังทำงานหลายห้อง มีโอกาสเหาะลงไปเข้าหอเทียนจีด้วย!
+        if (S.ai >= 1 && rnd() < clamp(0.12 + S.ai * 0.12, 0.15, 0.5)) {
+          const door = SERVICE_DOORS.hero;
+          w.state = 'leap_to_ai';
+          w.leapData = { from: new THREE.Vector3(w.x, w.y, w.z), to: new THREE.Vector3(door.approach.x + (rnd() - 0.5) * 4, streetY(door.approach.x, door.approach.z), door.approach.z), t: 0, dur: 1.45, h: 9.5 };
+          w.trail.init = false; w.trail.m.visible = true;
+        } else if (rnd() < 0.22) {
+          // ปีนลงถนนแล้วเดินปะปนก่อนจะปีนกำแพงขึ้นหลังคาใหม่
+          w.state = 'roof_walk';
+          w.walkTarget = { x: w.roof.x + (rnd() - 0.5) * Math.min(w.roof.w * 0.7, 3.2), z: w.roof.z + (rnd() - 0.5) * Math.min(w.roof.d * 0.7, 3.2) };
+          w.timer = 2.0;
+        } else {
+          const next = pickNextRoof(w.roof, 7, 26);
+          const dist = Math.hypot(next.x - w.x, next.z - w.z);
+          w.roof = next; w.state = 'leap';
+          w.leapData = { from: new THREE.Vector3(w.x, w.y, w.z), to: new THREE.Vector3(next.x, next.y, next.z), t: 0, dur: clamp(0.65 + dist / 18, 0.75, 1.85), h: clamp(dist * 0.28, 3.0, 10.5) };
+          w.trail.init = false; w.trail.m.visible = true;
+        }
+      }
+    } else if (w.state === 'roof_walk') {
+      w.stride = 1; w.armPose = 'walk'; w.timer -= dt;
+      if (stepTowards(w, w.walkTarget.x, w.walkTarget.z, 2.2, dt) || w.timer <= 0) {
+        w.state = 'perch'; w.timer = 1.2 + rnd() * 3.0;
+      }
+    } else if (w.state === 'leap' || w.state === 'leap_to_ai') {
+      const L = w.leapData; L.t += dt / L.dur;
+      const t = Math.min(1, L.t), e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+      w.x = lerp(L.from.x, L.to.x, e);
+      w.z = lerp(L.from.z, L.to.z, e);
+      w.y = lerp(L.from.y, L.to.y, e) + Math.sin(Math.PI * t) * L.h;
+      w.ry = Math.atan2(L.to.x - L.from.x, L.to.z - L.from.z);
+      w.pitch = Math.sin(Math.PI * t) * 0.38;
+      w.stride = 0.2; w.armPose = 'leap';
+      stepTrail(w.trail, _p.set(w.x, w.y + 1.15, w.z));
+      if (t >= 1) {
+        w.pitch = 0; w.trail.m.visible = false;
+        if (w.state === 'leap_to_ai') {
+          w.state = 'enter_ai';
+        } else {
+          w.state = 'perch'; w.timer = 1.6 + rnd() * 4.2;
+        }
+      }
+    } else if (w.state === 'enter_ai') {
+      w.stride = 1; w.armPose = 'walk';
+      const door = SERVICE_DOORS.hero.door;
+      if (stepTowards(w, door.x, door.z, 2.6, dt)) {
+        w.state = 'inside_ai'; w.timer = 2.5 + rnd() * 3.5; w.vis = false;
+      }
+      w.y = streetY(w.x, w.z);
+    } else if (w.state === 'inside_ai') {
+      w.vis = false; w.timer -= dt;
+      if (w.timer <= 0) {
+        w.vis = true;
+        const back = pickNextRoof({ x: 0, z: 14 }, 10, 26);
+        w.roof = back; w.state = 'leap';
+        w.leapData = { from: new THREE.Vector3(w.x, streetY(w.x, w.z), w.z), to: new THREE.Vector3(back.x, back.y, back.z), t: 0, dur: 1.4, h: 10.0 };
+        w.trail.init = false; w.trail.m.visible = true;
+      }
+    }
+  }
+}
+
+// ── กลุ่มจอมยุทธถูกไล่ล่า 2 กลุ่ม (หนี-ไล่ + ปะทะดาบกลางหลังคา) ───
+function updateChaseGroups(dt) {
+  for (const grp of CHASE_GROUPS) {
+    const f = grp.fugitive;
+    if (grp.state === 'clash') {
+      grp.clashTimer -= dt;
+      f.stride = 0; f.pitch = 0; f.armPose = 'clash'; f.drawnSword = true;
+      f.trail.m.visible = false;
+      // หันหน้าเข้าหากลุ่มผู้ไล่ล่าและปะทะดาบมีประกายไฟ!
+      grp.pursuers.forEach((p, idx) => {
+        const ang = (idx - 1) * 1.15 + TIME.value * 1.4;
+        const tx = f.x + Math.cos(ang) * 1.45, tz = f.z + Math.sin(ang) * 1.45;
+        p.x = lerp(p.x, tx, Math.min(1, dt * 6));
+        p.z = lerp(p.z, tz, Math.min(1, dt * 6));
+        p.y = lerp(p.y, f.y, Math.min(1, dt * 6));
+        p.ry = Math.atan2(f.x - p.x, f.z - p.z);
+        p.stride = 0.4; p.pitch = 0.12; p.armPose = 'clash'; p.drawnSword = true;
+        p.trail.m.visible = false;
+      });
+      f.ry = Math.atan2(grp.pursuers[0].x - f.x, grp.pursuers[0].z - f.z);
+      if (rnd() < dt * 7.5) spawnClashSpark(f.x + (rnd() - 0.5) * 1.0, f.y + 1.15, f.z + (rnd() - 0.5) * 1.0);
+      if (grp.clashTimer <= 0) {
+        // จอมยุทธกระโดดหนีต่อ!
+        const next = pickNextRoof(grp.curRoof, 11, 25);
+        grp.from.set(f.x, f.y, f.z);
+        grp.to.set(next.x, next.y, next.z);
+        grp.curRoof = next;
+        const d = grp.from.distanceTo(grp.to);
+        grp.dur = clamp(0.75 + d / 21, 0.8, 1.55);
+        grp.arcH = clamp(d * 0.28, 3.8, 10.5);
+        grp.t = 0; grp.state = 'leap'; grp.leapsSinceClash = 0;
+        f.trail.init = false; f.trail.m.visible = true;
+        grp.pursuers.forEach((p) => { p.trail.init = false; p.trail.m.visible = true; });
+      }
+      continue;
+    }
+
+    // โหมดกระโดดหนีข้ามหลังคา (กลุ่มที่ 2 แวะลงตรอกถนนบ้างแล้วไต่ขึ้นหลังคาต่อ!)
+    grp.t += dt / grp.dur;
+    const t = Math.min(1, grp.t);
+    f.x = lerp(grp.from.x, grp.to.x, t);
+    f.z = lerp(grp.from.z, grp.to.z, t);
+    f.y = lerp(grp.from.y, grp.to.y, t) + Math.sin(Math.PI * t) * grp.arcH;
+    f.ry = Math.atan2(grp.to.x - grp.from.x, grp.to.z - grp.from.z);
+    f.pitch = Math.sin(Math.PI * t) * 0.45; f.armPose = 'leap'; f.drawnSword = true;
+    f.trail.m.visible = true;
+    stepTrail(f.trail, _p.set(f.x, f.y + 1.15, f.z));
+
+    // ผู้ไล่ล่า 3 คนกระโดดตามติดเป็นขบวน (lag เล็กน้อยตามลำดับ)
+    grp.pursuers.forEach((p, idx) => {
+      const lag = (idx + 1) * 0.16;
+      const pt = clamp(t - lag, 0, 1);
+      const sx = (idx - 1) * 0.9;
+      const perpX = -Math.cos(f.ry) * sx, perpZ = Math.sin(f.ry) * sx;
+      p.x = lerp(grp.from.x, grp.to.x, pt) + perpX;
+      p.z = lerp(grp.from.z, grp.to.z, pt) + perpZ;
+      p.y = lerp(grp.from.y, grp.to.y, pt) + Math.sin(Math.PI * pt) * (grp.arcH * 0.92);
+      p.ry = f.ry; p.pitch = Math.sin(Math.PI * pt) * 0.42; p.armPose = 'leap'; p.drawnSword = true;
+      p.trail.m.visible = pt > 0.04 && pt < 0.98;
+      if (p.trail.m.visible) stepTrail(p.trail, _p.set(p.x, p.y + 1.1, p.z));
+    });
+
+    if (t >= 1) {
+      grp.leapsSinceClash++;
+      if (grp.leapsSinceClash >= 3 && rnd() < 0.55) {
+        grp.state = 'clash'; grp.clashTimer = 1.6 + rnd() * 1.0;
+      } else {
+        let next = pickNextRoof(grp.curRoof, 10, 25);
+        // กลุ่มที่ 2 สลับลงตรอกถนนบ้างให้ดูเหมือนไล่ล่าทะลุตรอกและหลังคา
+        if (!grp.isRoofOnly && grp.leapsSinceClash % 2 === 1 && rnd() < 0.45) {
+          const rn = ROAD_GRAPH[nearestRoadNode(f.x, f.z)];
+          next = { x: rn.x + (rnd() - 0.5) * 2, z: rn.z + (rnd() - 0.5) * 2, y: streetY(rn.x, rn.z) };
+        }
+        grp.from.set(f.x, f.y, f.z);
+        grp.to.set(next.x, next.y, next.z);
+        grp.curRoof = next;
+        const d = grp.from.distanceTo(grp.to);
+        grp.dur = clamp(0.7 + d / 21, 0.78, 1.55);
+        grp.arcH = clamp(d * 0.26, 3.2, 10.0);
+        grp.t = 0;
+      }
+    }
+  }
+}
+
+// ── ทหารเวรยามลาดตระเวน 2 หน่วย + องครักษ์ป้อมวาฮิด ──────────────
+function updateGuards(dt) {
+  // 1. หน่วยลาดตระเวน 2 หน่วย (เดินแถวเป็นระเบียบ + ถ้ามีตึกไฟไหม้จะรีบเดินไปตรวจ!)
+  const alertB = Object.values(buildings).find((b) => b.status === 'down' || b.drill);
+  for (const sq of PATROL_SQUADS) {
+    if (sq.pause > 0) {
+      sq.pause -= dt;
+      sq.members.forEach((m) => { m.stride = 0; m.armPose = 'guard'; });
+      continue;
+    }
+    let tx, tz;
+    if (sq.idx === 1 && alertB && SERVICE_DOORS[alertB.id]) {
+      tx = SERVICE_DOORS[alertB.id].approach.x; tz = SERVICE_DOORS[alertB.id].approach.z;
+    } else {
+      const nd = ROAD_GRAPH[sq.route[sq.wp]];
+      tx = nd.x; tz = nd.z;
+    }
+    const dx = tx - sq.x, dz = tz - sq.z, d = Math.hypot(dx, dz);
+    const spd = (sq.idx === 1 && alertB) ? 3.2 : 1.95;
+    if (d < 0.45) {
+      if (!(sq.idx === 1 && alertB)) {
+        sq.wp = (sq.wp + 1) % sq.route.length;
+        if (sq.wp % 4 === 0) sq.pause = 2.2; // หยุดตรวจการณ์ตามจุดสำคัญ
+      } else {
+        sq.members.forEach((m) => { m.stride = 0; m.armPose = 'guard'; });
+        continue;
+      }
+    } else {
+      sq.x += (dx / d) * Math.min(d, spd * dt);
+      sq.z += (dz / d) * Math.min(d, spd * dt);
+      sq.ry = Math.atan2(dx, dz);
+    }
+    const fwdX = Math.sin(sq.ry), fwdZ = Math.cos(sq.ry);
+    const sideX = Math.cos(sq.ry), sideZ = -Math.sin(sq.ry);
+    // จัดรูปขบวน: หัวหน้าหน่วยนำหน้า 1 คน ตามด้วยทหารหอก 3 นาย
+    const form = [[0, 0.7], [-0.55, -0.35], [0.55, -0.35], [0, -1.25]];
+    sq.members.forEach((m, i) => {
+      const [fx, fz] = form[i];
+      m.x = sq.x + sideX * fx + fwdX * fz;
+      m.z = sq.z + sideZ * fx + fwdZ * fz;
+      m.y = streetY(m.x, m.z);
+      m.ry = sq.ry; m.stride = 1; m.armPose = 'guard';
+    });
+  }
+
+  // 2. องครักษ์ป้อมวาฮิดและทหารยามประตูเมือง
+  for (const g of GARRISON_GUARDS) {
+    g.armPose = 'guard';
+    if (g.pace) {
+      g.paceT += g.paceDir * dt * 0.08;
+      if (g.paceT >= 1) { g.paceT = 1; g.paceDir = -1; }
+      if (g.paceT <= 0) { g.paceT = 0; g.paceDir = 1; }
+      const nx = lerp(g.pace.x0, g.pace.x1, g.paceT), nz = lerp(g.pace.z0, g.pace.z1, g.paceT);
+      g.ry = Math.atan2((g.pace.x1 - g.pace.x0) * g.paceDir, (g.pace.z1 - g.pace.z0) * g.paceDir);
+      g.x = nx; g.z = nz;
+      g.y = g.fixedY != null ? g.fixedY : streetY(g.x, g.z);
+      g.stride = 0.75;
+    } else {
+      g.stride = 0;
+    }
+  }
+}
+
+// ════════════════════════════════════════════════════════════════
+//  เรนเดอร์เมทริกซ์ชิ้นส่วนร่างกายทั้งหมดของ NPC ลง InstancedMesh
+// ════════════════════════════════════════════════════════════════
+function composePart(mesh, idx, x, y, z, rx, ry, rz, sx, sy, sz) {
+  _p.set(x, y, z);
+  _e.set(rx, ry, rz, 'YXZ');
+  _q.setFromEuler(_e);
+  _s.set(sx, sy, sz);
+  _mat.compose(_p, _q, _s);
+  mesh.setMatrixAt(idx, _mat);
+}
+
+let _npcCrowdSummary = '';
+function updateLivingCity(dt, t) {
+  const mins = S.mins ?? 720, hr = mins / 60;
+  const isFest = FEST.value > 0.5;
+  const isNight = NIGHT.value > 0.35;
+  const isRainOrNoon = (rainU.uRain.value > 0.15) || (hr >= 11 && hr <= 14.5);
+
+  const openCarts = updateStreetCarts(mins);
+  const activeCit = updateCitizenAI(dt, hr, isFest);
+  // แม่ค้า/พ่อค้ารถเข็น แสดงเฉพาะตอนรถเข็นเปิด
+  for (const v of VENDOR_LIST) {
+    v.vis = v.cart.isOpen;
+    v.stride = 0; v.armPose = 'vendor';
+    v.y = streetY(v.x, v.z);
+  }
+  updateRoofWuxia(dt);
+  updateChaseGroups(dt);
+  updateGuards(dt);
+
+  // อัปเดตประกายไฟปะทะดาบ
+  for (let i = CLASH_SPARKS.length - 1; i >= 0; i--) {
+    const sp = CLASH_SPARKS[i]; sp.t += dt;
+    sp.m.position.x += sp.vx * dt; sp.m.position.y += sp.vy * dt; sp.m.position.z += sp.vz * dt;
+    sp.vy -= 9 * dt;
+    sp.m.scale.setScalar(Math.max(0.01, 1 - sp.t * 2.4));
+    sp.m.material.opacity = Math.max(0, 1 - sp.t * 2.6);
+    if (sp.t > 0.4) { scene.remove(sp.m); sp.m.geometry.dispose(); sp.m.material.dispose(); CLASH_SPARKS.splice(i, 1); }
+  }
+
+  // เขียน transform ของชิ้นส่วนร่างกายทุกคนลง InstancedMesh
+  for (let i = 0; i < NPCS.length; i++) {
+    const n = NPCS[i];
+    if (!n.vis) {
+      IM.head.setMatrixAt(i, _mZero); IM.torso.setMatrixAt(i, _mZero); IM.skirt.setMatrixAt(i, _mZero);
+      IM.legL.setMatrixAt(i, _mZero); IM.legR.setMatrixAt(i, _mZero);
+      IM.armL.setMatrixAt(i, _mZero); IM.armR.setMatrixAt(i, _mZero);
+      IM.hatDouli.setMatrixAt(i, _mZero); IM.hatHelmet.setMatrixAt(i, _mZero); IM.hatBun.setMatrixAt(i, _mZero);
+      IM.hatMaiden.setMatrixAt(i, _mZero); IM.hatCap.setMatrixAt(i, _mZero);
+      IM.sword.setMatrixAt(i, _mZero); IM.spear.setMatrixAt(i, _mZero); IM.cape.setMatrixAt(i, _mZero);
+      IM.pole.setMatrixAt(i, _mZero); IM.umbrella.setMatrixAt(i, _mZero); IM.lantern.setMatrixAt(i, _mZero);
+      continue;
+    }
+    const sc = n.scale;
+    const cyc = t * (n.speed * 4.4) + n.ph;
+    const sw = n.stride > 0.05 ? Math.sin(cyc) * 0.58 * n.stride : 0;
+    const bob = n.stride > 0.05 ? Math.abs(Math.sin(cyc)) * 0.055 * sc : Math.sin(t * 2.2 + n.ph) * 0.012 * sc;
+    const sn = Math.sin(n.ry), cs = Math.cos(n.ry);
+    const rx = cs, rz = -sn; // เวกเตอร์ด้านขวาของตัวละคร
+
+    const bx = n.x, by = n.y + bob, bz = n.z;
+    // ลำตัว & ศีรษะ
+    composePart(IM.torso, i, bx, by + 0.84 * sc, bz, n.pitch, n.ry, 0, sc, sc, sc);
+    composePart(IM.head, i, bx + sn * n.pitch * 0.25 * sc, by + 1.30 * sc, bz + cs * n.pitch * 0.25 * sc, n.pitch * 0.4, n.ry, 0, sc, sc, sc);
+    // กระโปรง/ชายเสื้อยาว (เฉพาะคนใส่ชุดยาว)
+    if (n.skirt) composePart(IM.skirt, i, bx, by + 0.42 * sc, bz, n.pitch * 0.5, n.ry, 0, sc, sc, sc);
+    else IM.skirt.setMatrixAt(i, _mZero);
+
+    // ขาซ้าย-ขวา (แกว่งสลับจังหวะก้าว หรือหดขากลางอากาศตอนกระโดดวิชาตัวเบา)
+    const lLegRx = n.armPose === 'leap' ? -0.55 : sw;
+    const rLegRx = n.armPose === 'leap' ? 0.48 : -sw;
+    const hipY = by + 0.58 * sc, hipW = 0.105 * sc;
+    composePart(IM.legL, i, bx - rx * hipW, hipY, bz - rz * hipW, lLegRx, n.ry, 0, sc, sc, sc);
+    composePart(IM.legR, i, bx + rx * hipW, hipY, bz + rz * hipW, rLegRx, n.ry, 0, sc, sc, sc);
+
+    // แขนซ้าย-ขวา (ปรับท่าตามอาชีพ: เดิน / ทหารถือหอก / จอมยุทธกระโดด / ปะทะดาบ / หาบของ / แม่ค้ากวักมือ)
+    const shY = by + 1.08 * sc, shW = 0.23 * sc;
+    let lArmRx = -sw * 0.85, rArmRx = sw * 0.85, lArmRz = 0.12, rArmRz = -0.12;
+    if (n.armPose === 'leap') { lArmRx = -0.4; rArmRx = -0.4; lArmRz = 0.85; rArmRz = -0.85; }
+    else if (n.armPose === 'clash') { rArmRx = -1.2 + Math.sin(t * 20 + n.ph) * 0.75; lArmRx = -0.5; rArmRz = -0.35; }
+    else if (n.armPose === 'guard') { rArmRx = -0.55; lArmRx = -sw * 0.4; }
+    else if (n.armPose === 'vendor') { rArmRx = -0.65 + Math.sin(t * 4.5 + n.ph) * 0.25; lArmRx = -0.25; }
+    else if (n.pole) { lArmRx = -0.7; rArmRx = -0.7; lArmRz = 0.35; rArmRz = -0.35; }
+    else if (n.armPose === 'hero') { lArmRx = -0.2; rArmRx = -0.35; }
+    composePart(IM.armL, i, bx - rx * shW, shY, bz - rz * shW, lArmRx, n.ry, lArmRz, sc, sc, sc);
+    composePart(IM.armR, i, bx + rx * shW, shY, bz + rz * shW, rArmRx, n.ry, rArmRz, sc, sc, sc);
+
+    // ทรงผม / หมวก (เลือกแสดงเฉพาะ 1 แบบของคนคนนั้น)
+    const hx = bx + sn * n.pitch * 0.25 * sc, hy = by + 1.32 * sc, hz = bz + cs * n.pitch * 0.25 * sc;
+    IM.hatDouli.setMatrixAt(i, _mZero); IM.hatHelmet.setMatrixAt(i, _mZero); IM.hatBun.setMatrixAt(i, _mZero);
+    IM.hatMaiden.setMatrixAt(i, _mZero); IM.hatCap.setMatrixAt(i, _mZero);
+    if (n.hat === 'douli') composePart(IM.hatDouli, i, hx, hy + 0.16 * sc, hz, n.pitch * 0.3, n.ry, 0, sc, sc, sc);
+    else if (n.hat === 'helmet') composePart(IM.hatHelmet, i, hx, hy + 0.04 * sc, hz, n.pitch * 0.3, n.ry, 0, sc, sc, sc);
+    else if (n.hat === 'bun') composePart(IM.hatBun, i, hx, hy + 0.02 * sc, hz, n.pitch * 0.3, n.ry, 0, sc, sc, sc);
+    else if (n.hat === 'maiden') composePart(IM.hatMaiden, i, hx, hy + 0.02 * sc, hz, n.pitch * 0.3, n.ry, 0, sc, sc, sc);
+    else composePart(IM.hatCap, i, hx, hy + 0.11 * sc, hz, n.pitch * 0.3, n.ry, 0, sc, sc, sc);
+
+    // อาวุธและอุปกรณ์
+    if (n.sword) {
+      if (n.drawnSword) {
+        const swing = n.armPose === 'clash' ? Math.sin(t * 20 + n.ph) * 0.8 : 0.25;
+        composePart(IM.sword, i, bx + rx * 0.32 * sc + sn * 0.42 * sc, by + 0.98 * sc, bz + rz * 0.32 * sc + cs * 0.42 * sc, 1.15 + swing, n.ry, -0.25, sc, sc, sc);
+      } else {
+        composePart(IM.sword, i, bx - sn * 0.20 * sc, by + 0.96 * sc, bz - cs * 0.20 * sc, n.pitch, n.ry, 0.55, sc, sc, sc);
+      }
+    } else IM.sword.setMatrixAt(i, _mZero);
+
+    if (n.spear) {
+      composePart(IM.spear, i, bx + rx * 0.27 * sc + sn * 0.16 * sc, by + 0.45 * sc, bz + rz * 0.27 * sc + cs * 0.16 * sc, 0.08, n.ry, 0, sc, sc, sc);
+    } else IM.spear.setMatrixAt(i, _mZero);
+
+    if (n.cape) {
+      const flutter = 0.24 + (n.armPose === 'leap' ? 0.55 : WIND.value * 0.18) + Math.sin(t * 7 + n.ph) * 0.08;
+      composePart(IM.cape, i, bx - sn * 0.21 * sc, by + 0.72 * sc, bz - cs * 0.21 * sc, flutter + n.pitch * 0.5, n.ry, 0, sc, sc, sc);
+    } else IM.cape.setMatrixAt(i, _mZero);
+
+    if (n.pole) {
+      composePart(IM.pole, i, bx, by + 1.14 * sc, bz, 0, n.ry + Math.PI / 2, 0, sc, sc, sc);
+    } else IM.pole.setMatrixAt(i, _mZero);
+
+    if (n.umbrella && isRainOrNoon && !isNight) {
+      composePart(IM.umbrella, i, bx + rx * 0.16 * sc, by + 1.72 * sc, bz + rz * 0.16 * sc, 0.08, n.ry, -0.06, sc, sc, sc);
+    } else IM.umbrella.setMatrixAt(i, _mZero);
+
+    if ((n.nightLantern || isFest) && isNight && !n.pole && n.armPose !== 'leap' && n.armPose !== 'clash') {
+      composePart(IM.lantern, i, bx - rx * 0.30 * sc + sn * 0.24 * sc, by + 0.78 * sc, bz - rz * 0.30 * sc + cs * 0.24 * sc, 0, n.ry, 0, sc, sc, sc);
+    } else IM.lantern.setMatrixAt(i, _mZero);
+  }
+
+  for (const m of Object.values(IM)) m.instanceMatrix.needsUpdate = true;
+  const mood = isFest ? '🏮 เทศกาล' : (hr < 5.2 || hr >= 23) ? '🌙 ยามดึก' : (hr >= 17.5) ? '🏮 ตลาดค่ำ' : (hr < 11) ? '🌅 ตลาดเช้า' : '☀️ คึกคัก';
+  _npcCrowdSummary = `${mood} · 👥 ${activeCit + openCarts} · ⚔️ ${NUM_ROOF_WUXIA} · 💨 2 กลุ่ม · 🛡️ 20`;
+}
 
 finalizeLanterns();
 master.g.position.copy(MASTER_HOME());
@@ -2066,6 +3415,7 @@ function buildBranch(node, i) {
   const id = 'node:' + node.nodeId;
   register(id, g, { title: node.displayName || node.nodeId, zh: '分舵', icon: gpu ? '🏯⚡' : '🏯', anchorY: 10, link: '/agent-hub', linkLabel: 'เปิด Agent Hub', nodeId: node.nodeId });
   buildings[id].wp = worldOf(g, 0, 10, 0);
+  registerBranchDoor(id, x, z);
   branches[node.nodeId] = { g, node, b: buildings[id] };
   updateDir(true);
   return branches[node.nodeId];
@@ -2157,6 +3507,36 @@ function uiClock() {
   const w = S.cpu < 30 ? '🍃 ลมสงบ' : S.cpu < 60 ? '🍃 ลมพัดเอื่อย' : S.cpu < 85 ? '🌬️ ลมแรง' : '🌪️ พายุลม';
   const r = S.ram < 60 ? (S.el > 0 ? '☀️ ฟ้าใส' : '🌙 ฟ้าโปร่ง') : S.ram < 85 ? '🌫️ หมอกลง' : S.ram < 92 ? '🌧️ ฝนโปรย' : '⛈️ ฝนฟ้าคะนอง';
   $('weather').textContent = `${w} · ${r}`; $('weather').title = `ลมตาม CPU ${num(S.cpu)}% · ฟ้าตาม RAM ${num(S.ram)}%`;
+  if (_npcCrowdSummary && $('crowdInfo')) $('crowdInfo').textContent = _npcCrowdSummary;
+}
+
+// ── คำนวณความคึกคักของแต่ละสำนักจากโหลดจริง (คุมจำนวนชาวบ้าน & จอมยุทธที่เข้าออก) ──
+function computeServiceBusy() {
+  const ov = S.ov || {}, inf = ov.infra || {}, dk = inf.docker || {};
+  const pm2Cpu = (name) => { const p = pm2Of(name); return p && p.status === 'online' ? (p.cpu || 0) : -1; };
+  // หอเทียนจี = ตึกแชท AI: ยิ่งเปิดแชททำงานหลาย session จอมยุทธและชาวบ้านยิ่งเข้าออกหนาแน่น!
+  const aiSessions = S.ai || 0;
+  SERVICE_BUSY.hero = aiSessions > 0 ? clamp(0.48 + aiSessions * 0.22, 0.55, 1.0) : clamp(0.14 + (S.cpu / 100) * 0.35 + ((ov.ai?.unreadCount || 0) > 0 ? 0.12 : 0), 0.12, 0.55);
+  SERVICE_BUSY.studio = (ov.videos?.activeCount || 0) > 0 ? 1.0 : (ov.videos?.unseenCount || 0) > 0 ? 0.24 : 0.04;
+  const bCpu = pm2Cpu('onepercentbot'); SERVICE_BUSY.bank = bCpu < 0 ? 0 : clamp(0.12 + bCpu / 25, 0.12, 0.85);
+  SERVICE_BUSY.power = clamp((S.watts - 250) / 2200, 0.08, 1.0);
+  const gCpu = pm2Cpu('ai-gateway'); SERVICE_BUSY.observ = gCpu < 0 ? 0 : clamp(0.08 + gCpu / 30 + aiSessions * 0.22, 0.08, 0.95);
+  const nRate = S.netRate ? S.netRate.rx + S.netRate.tx : 0;
+  SERVICE_BUSY.radio = nRate > 0 ? clamp(0.08 + Math.log10(1 + nRate / 1000) / 3.6, 0.08, 0.88) : 0.12;
+  SERVICE_BUSY.docker = (dk.running || 0) > 0 ? clamp(0.10 + (dk.running / 20) * 0.65, 0.10, 0.78) : 0.02;
+  SERVICE_BUSY.home = pm2Cpu('iot-dashboard') < 0 ? 0.02 : 0.24;
+  const hr = (S.mins ?? 720) / 60;
+  const scCpu = pm2Cpu('brightspeak-academy');
+  SERVICE_BUSY.school = scCpu < 0 ? 0 : clamp((hr >= 7.5 && hr <= 16.5 ? 0.32 : 0.07) + scCpu / 30, 0.05, 0.72);
+  const csCpu = pm2Cpu('valoria-rpg');
+  SERVICE_BUSY.castle = csCpu < 0 ? 0 : clamp(0.15 + csCpu / 25, 0.12, 0.75);
+  const disks = ov.host?.disks || [];
+  const maxD = disks.length ? Math.max(...disks.map((d) => d.usedPct || 0)) : 20;
+  SERVICE_BUSY.storage = clamp(maxD / 150, 0.06, 0.55);
+  for (const [nid, br] of Object.entries(branches)) {
+    const n = br.node || {};
+    SERVICE_BUSY['node:' + nid] = !n.online ? 0 : n.currentJob ? 1.0 : clamp((n.cpuPct || 0) / 85, 0.05, 0.8);
+  }
 }
 
 // ════════════════════════════════════════════════════════════════
@@ -2252,7 +3632,8 @@ async function refreshOverview() {
     const ai = ov.ai || {};
     if ((ai.runningCount || 0) > S.ai && !S.firstLoad) pushFeed(`🏮 AI เริ่มคิด: ${(ai.running?.[0]?.title || '').slice(0, 40)} (ปล่อยโคมลอย)`);
     S.ai = ai.runningCount || 0;
-    skyLanternU.uCount.value = S.ai ? clamp(0.3 + S.ai * 0.25, 0, 1) : 0.08;
+    skyLanternU.uCount.value = FEST.value > 0.5 ? 0.95 : (S.ai ? clamp(0.3 + S.ai * 0.25, 0, 1) : 0.08);
+    computeServiceBusy();
     const v = ov.videos || {}, act = v.activeJobs?.[0];
     studio.userData.rendering = (v.activeCount || 0) + (ov.attention?.rendersActive || 0);
     if (act) { studio.userData.text = `● กำลังเรนเดอร์ · ${act.topic || act.title || act.id || ''}`; studio.userData.sub = `RENDERING ${v.activeCount} งาน`; }
@@ -2274,6 +3655,7 @@ async function refreshLive() {
     S.live = d; S.watts = d.power?.load?.watts ?? d.power?.grid?.watts ?? S.watts;
     $('k-w').textContent = Math.round(S.watts).toLocaleString() + ' W';
     $('k-w2').textContent = `${num(d.meter?.voltage)} V · ${num(d.meter?.current, 2)} A`;
+    computeServiceBusy();
   } catch (e) { if (e.message !== 'auth') console.warn('live', e); }
 }
 async function refreshHistory() { try { const d = await getJson('/api/energy/history?range=24h'); if (d && d.ok) { S.hist = d; buildTimeline(); } } catch (e) { if (e.message !== 'auth') console.warn('hist', e); } }
@@ -2417,7 +3799,7 @@ function cardBody(id) {
       for (const r of (ov.ai?.running || []).slice(0, 3)) h += `<div class="sub">▶ ${esc(r.title || r.id)}</div>`;
       h += `<div class="sub">CPU (แดง) · RAM (ทอง) ล่าสุด</div>` + spark(S.series.map((s) => s.cpu), { max: 100 }) + spark(S.series.map((s) => s.ram), { max: 100, color: '#b88a2e' });
       h += pm2Rows(pm2Of('lab-dashboard'));
-      h += `<div class="note">ไข่มุกบนยอดหมุนเร็วขึ้นและมีโคมลอยขึ้นฟ้าเมื่อ AI กำลังคิด · จอมยุทธชุดขาวคือวาฮิด จะเหาะไปสำนักที่มีปัญหาเอง</div>`;
+      h += `<div class="note">หอเทียนจีคือตึกแชท AI และป้อมบัญชาการวาฮิด · เมื่อมีหลายห้องแชททำงานพร้อมกัน ทั้งจอมยุทธและชาวบ้านจะเดินเข้าออกคึกคัก มีองครักษ์ป้อมวาฮิดเฝ้าหน้าบันไดและลานหิน</div>`;
       break;
     }
     case 'studio': {
@@ -2468,6 +3850,11 @@ function cardBody(id) {
       if (n.currentJob) h += row('🏇 งานที่ทำอยู่', `${esc(n.currentJob.name)} ${n.currentJob.progress != null ? num(n.currentJob.progress) + '%' : ''}`) + (n.currentJob.message ? `<div class="sub">${esc(n.currentJob.message)}</div>` : '');
       h += `<div class="note">ควันจากปล่องมากน้อยตาม CPU · ศิษย์สวมงอบจะเหาะไปกลับระหว่างหอเทียนจีกับสาขาตลอดที่มีงาน job.run</div>`;
     }
+  }
+  const busy = SERVICE_BUSY[id];
+  if (busy != null) {
+    const bl = busy >= 0.65 ? '🔥 พลุกพล่าน (โหลดงานสูง)' : busy >= 0.25 ? '👥 ปานกลาง (มีคนเข้าออก)' : '🍃 เบาบาง (เงียบสงบ)';
+    h = row('ความคึกคักหน้าสำนัก', bl) + h;
   }
   if (b.status !== 'ok' && b.why) h = `<div class="row" style="color:var(--bad)"><span>⚠️ ปัญหา</span><span>${esc(b.why)}</span></div>` + h;
   return h;
@@ -2585,6 +3972,15 @@ tg('t-rot', () => { const on = !$('t-rot').classList.contains('on'); $('t-rot').
 tg('t-time', () => { const on = !$('timeslider').classList.contains('show'); $('timeslider').classList.toggle('show', on); $('t-time').classList.toggle('on', on); if (on) { const n = bkkNow(); $('tsr').value = timeOverride ?? n.getHours() * 60 + n.getMinutes(); } });
 $('tsr').addEventListener('input', () => { timeOverride = Number($('tsr').value); $('tsv').textContent = fmtMin(timeOverride); });
 tg('tsx', () => { timeOverride = null; $('tsv').textContent = 'เวลาจริง'; });
+let festManual = PARAMS.get('fest') === '1';
+function setFest(on) {
+  festManual = !!on; FEST.value = festManual ? 1 : 0;
+  $('t-fest').classList.toggle('on', festManual);
+  skyLanternU.uCount.value = festManual ? 0.95 : (S.ai ? clamp(0.3 + S.ai * 0.25, 0, 1) : 0.08);
+  if (festManual) toast('🏮 <b>เปิดงานเทศกาลโคมไฟ!</b> สายโคมข้ามถนน รถเข็นทุกสาย และฝูงชนออกมาคึกคักทั้งเมือง', 'ok');
+}
+tg('t-fest', () => setFest(!festManual));
+if (festManual) setFest(true);
 let lblMode = 0; // 0 = อัจฉริยะ (ชี้/ซูม/แจ้งเตือน), 1 = แสดงทั้งหมด, 2 = ซ่อน
 tg('t-lbl', () => {
   lblMode = (lblMode + 1) % 3;
@@ -2611,6 +4007,7 @@ addEventListener('keydown', (e) => {
   if (k === 'escape') { closeCard(); $('help').classList.remove('show'); if (document.body.classList.contains('kiosk')) setKiosk(false); }
   else if (k === 't') setTour(!tour); else if (k === 'f') setKiosk(!document.body.classList.contains('kiosk'));
   else if (k === 'h') $('t-home').click(); else if (k === 'r') $('t-rot').click(); else if (k === 'd') $('t-dir').click(); else if (k === 'l') $('t-lbl').click();
+  else if (k === 'g') $('t-fest').click();
   else if (k === 'q') $('t-q').click(); else if (k === '?' || k === '/') $('t-help').click();
   else if (/^[0-9]$/.test(k)) { const ids = orderIds(), i = k === '0' ? 9 : Number(k) - 1; if (ids[i]) { stopAuto(); selectBuilding(ids[i], false, true); } }
 });
@@ -2651,7 +4048,7 @@ function frame(now) {
   harbor.userData.boom.rotation.y = Math.sin(TIME.value * 0.25) * 0.9;
   for (const b of boats) { b.ph += dt * b.sp; const x = LAKE.x + Math.cos(b.ph) * b.r, z = LAKE.z + Math.sin(b.ph) * b.r; b.g.position.set(x, WATER_Y + 0.1 + Math.sin(TIME.value * 1.3 + b.r) * 0.08, z); b.g.rotation.y = -b.ph; b.g.rotation.z = Math.sin(TIME.value + b.r) * 0.04; }
   for (const b of canalBoats) { b.x += b.dir * b.sp * dt; if (b.x > 54) { b.x = 54; b.dir = -1; } if (b.x < -54) { b.x = -54; b.dir = 1; } b.g.position.set(b.x, WATER_Y + 0.08 + Math.sin(TIME.value * 1.6 + b.x * 0.2) * 0.04, b.z); b.g.rotation.y = b.dir > 0 ? 0 : Math.PI; }
-  updateCitizens(dt, TIME.value);
+  updateLivingCity(dt, TIME.value);
   const mm = shiIdx(S.mins || 0); school.userData.bell.rotation.z = (bkkNow().getMinutes() < 1 ? Math.sin(TIME.value * 4) * 0.3 : 0);
   for (const s of storage.userData.silos) { s.cur = lerp(s.cur, s.target, 0.05); s.bar.scale.y = Math.max(0.01, s.cur / 100 * 4.2); s.bar.material.color.setHex(s.cur > 95 ? 0xc0281f : s.cur > 85 ? 0xc98a12 : 0xd8a845); s.bar.material.emissive.copy(s.bar.material.color); }
   // จอมยุทธ
@@ -2681,6 +4078,7 @@ function frame(now) {
 }
 
 // ── เริ่ม ────────────────────────────────────────────────────────
+computeServiceBusy();
 drawStudioScreen(); drawBankTicker(); updateDir(true); applyTime(); buildTimeline(); uiClock();
 if (QP.shadows) renderer.shadowMap.needsUpdate = true;
 requestAnimationFrame(frame);

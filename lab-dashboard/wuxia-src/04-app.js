@@ -22,6 +22,7 @@ function buildBranch(node, i) {
   const id = 'node:' + node.nodeId;
   register(id, g, { title: node.displayName || node.nodeId, zh: '分舵', icon: gpu ? '🏯⚡' : '🏯', anchorY: 10, link: '/agent-hub', linkLabel: 'เปิด Agent Hub', nodeId: node.nodeId });
   buildings[id].wp = worldOf(g, 0, 10, 0);
+  registerBranchDoor(id, x, z);
   branches[node.nodeId] = { g, node, b: buildings[id] };
   updateDir(true);
   return branches[node.nodeId];
@@ -113,6 +114,36 @@ function uiClock() {
   const w = S.cpu < 30 ? '🍃 ลมสงบ' : S.cpu < 60 ? '🍃 ลมพัดเอื่อย' : S.cpu < 85 ? '🌬️ ลมแรง' : '🌪️ พายุลม';
   const r = S.ram < 60 ? (S.el > 0 ? '☀️ ฟ้าใส' : '🌙 ฟ้าโปร่ง') : S.ram < 85 ? '🌫️ หมอกลง' : S.ram < 92 ? '🌧️ ฝนโปรย' : '⛈️ ฝนฟ้าคะนอง';
   $('weather').textContent = `${w} · ${r}`; $('weather').title = `ลมตาม CPU ${num(S.cpu)}% · ฟ้าตาม RAM ${num(S.ram)}%`;
+  if (_npcCrowdSummary && $('crowdInfo')) $('crowdInfo').textContent = _npcCrowdSummary;
+}
+
+// ── คำนวณความคึกคักของแต่ละสำนักจากโหลดจริง (คุมจำนวนชาวบ้าน & จอมยุทธที่เข้าออก) ──
+function computeServiceBusy() {
+  const ov = S.ov || {}, inf = ov.infra || {}, dk = inf.docker || {};
+  const pm2Cpu = (name) => { const p = pm2Of(name); return p && p.status === 'online' ? (p.cpu || 0) : -1; };
+  // หอเทียนจี = ตึกแชท AI: ยิ่งเปิดแชททำงานหลาย session จอมยุทธและชาวบ้านยิ่งเข้าออกหนาแน่น!
+  const aiSessions = S.ai || 0;
+  SERVICE_BUSY.hero = aiSessions > 0 ? clamp(0.48 + aiSessions * 0.22, 0.55, 1.0) : clamp(0.14 + (S.cpu / 100) * 0.35 + ((ov.ai?.unreadCount || 0) > 0 ? 0.12 : 0), 0.12, 0.55);
+  SERVICE_BUSY.studio = (ov.videos?.activeCount || 0) > 0 ? 1.0 : (ov.videos?.unseenCount || 0) > 0 ? 0.24 : 0.04;
+  const bCpu = pm2Cpu('onepercentbot'); SERVICE_BUSY.bank = bCpu < 0 ? 0 : clamp(0.12 + bCpu / 25, 0.12, 0.85);
+  SERVICE_BUSY.power = clamp((S.watts - 250) / 2200, 0.08, 1.0);
+  const gCpu = pm2Cpu('ai-gateway'); SERVICE_BUSY.observ = gCpu < 0 ? 0 : clamp(0.08 + gCpu / 30 + aiSessions * 0.22, 0.08, 0.95);
+  const nRate = S.netRate ? S.netRate.rx + S.netRate.tx : 0;
+  SERVICE_BUSY.radio = nRate > 0 ? clamp(0.08 + Math.log10(1 + nRate / 1000) / 3.6, 0.08, 0.88) : 0.12;
+  SERVICE_BUSY.docker = (dk.running || 0) > 0 ? clamp(0.10 + (dk.running / 20) * 0.65, 0.10, 0.78) : 0.02;
+  SERVICE_BUSY.home = pm2Cpu('iot-dashboard') < 0 ? 0.02 : 0.24;
+  const hr = (S.mins ?? 720) / 60;
+  const scCpu = pm2Cpu('brightspeak-academy');
+  SERVICE_BUSY.school = scCpu < 0 ? 0 : clamp((hr >= 7.5 && hr <= 16.5 ? 0.32 : 0.07) + scCpu / 30, 0.05, 0.72);
+  const csCpu = pm2Cpu('valoria-rpg');
+  SERVICE_BUSY.castle = csCpu < 0 ? 0 : clamp(0.15 + csCpu / 25, 0.12, 0.75);
+  const disks = ov.host?.disks || [];
+  const maxD = disks.length ? Math.max(...disks.map((d) => d.usedPct || 0)) : 20;
+  SERVICE_BUSY.storage = clamp(maxD / 150, 0.06, 0.55);
+  for (const [nid, br] of Object.entries(branches)) {
+    const n = br.node || {};
+    SERVICE_BUSY['node:' + nid] = !n.online ? 0 : n.currentJob ? 1.0 : clamp((n.cpuPct || 0) / 85, 0.05, 0.8);
+  }
 }
 
 // ════════════════════════════════════════════════════════════════
@@ -208,7 +239,8 @@ async function refreshOverview() {
     const ai = ov.ai || {};
     if ((ai.runningCount || 0) > S.ai && !S.firstLoad) pushFeed(`🏮 AI เริ่มคิด: ${(ai.running?.[0]?.title || '').slice(0, 40)} (ปล่อยโคมลอย)`);
     S.ai = ai.runningCount || 0;
-    skyLanternU.uCount.value = S.ai ? clamp(0.3 + S.ai * 0.25, 0, 1) : 0.08;
+    skyLanternU.uCount.value = FEST.value > 0.5 ? 0.95 : (S.ai ? clamp(0.3 + S.ai * 0.25, 0, 1) : 0.08);
+    computeServiceBusy();
     const v = ov.videos || {}, act = v.activeJobs?.[0];
     studio.userData.rendering = (v.activeCount || 0) + (ov.attention?.rendersActive || 0);
     if (act) { studio.userData.text = `● กำลังเรนเดอร์ · ${act.topic || act.title || act.id || ''}`; studio.userData.sub = `RENDERING ${v.activeCount} งาน`; }
@@ -230,6 +262,7 @@ async function refreshLive() {
     S.live = d; S.watts = d.power?.load?.watts ?? d.power?.grid?.watts ?? S.watts;
     $('k-w').textContent = Math.round(S.watts).toLocaleString() + ' W';
     $('k-w2').textContent = `${num(d.meter?.voltage)} V · ${num(d.meter?.current, 2)} A`;
+    computeServiceBusy();
   } catch (e) { if (e.message !== 'auth') console.warn('live', e); }
 }
 async function refreshHistory() { try { const d = await getJson('/api/energy/history?range=24h'); if (d && d.ok) { S.hist = d; buildTimeline(); } } catch (e) { if (e.message !== 'auth') console.warn('hist', e); } }
@@ -373,7 +406,7 @@ function cardBody(id) {
       for (const r of (ov.ai?.running || []).slice(0, 3)) h += `<div class="sub">▶ ${esc(r.title || r.id)}</div>`;
       h += `<div class="sub">CPU (แดง) · RAM (ทอง) ล่าสุด</div>` + spark(S.series.map((s) => s.cpu), { max: 100 }) + spark(S.series.map((s) => s.ram), { max: 100, color: '#b88a2e' });
       h += pm2Rows(pm2Of('lab-dashboard'));
-      h += `<div class="note">ไข่มุกบนยอดหมุนเร็วขึ้นและมีโคมลอยขึ้นฟ้าเมื่อ AI กำลังคิด · จอมยุทธชุดขาวคือวาฮิด จะเหาะไปสำนักที่มีปัญหาเอง</div>`;
+      h += `<div class="note">หอเทียนจีคือตึกแชท AI และป้อมบัญชาการวาฮิด · เมื่อมีหลายห้องแชททำงานพร้อมกัน ทั้งจอมยุทธและชาวบ้านจะเดินเข้าออกคึกคัก มีองครักษ์ป้อมวาฮิดเฝ้าหน้าบันไดและลานหิน</div>`;
       break;
     }
     case 'studio': {
@@ -424,6 +457,11 @@ function cardBody(id) {
       if (n.currentJob) h += row('🏇 งานที่ทำอยู่', `${esc(n.currentJob.name)} ${n.currentJob.progress != null ? num(n.currentJob.progress) + '%' : ''}`) + (n.currentJob.message ? `<div class="sub">${esc(n.currentJob.message)}</div>` : '');
       h += `<div class="note">ควันจากปล่องมากน้อยตาม CPU · ศิษย์สวมงอบจะเหาะไปกลับระหว่างหอเทียนจีกับสาขาตลอดที่มีงาน job.run</div>`;
     }
+  }
+  const busy = SERVICE_BUSY[id];
+  if (busy != null) {
+    const bl = busy >= 0.65 ? '🔥 พลุกพล่าน (โหลดงานสูง)' : busy >= 0.25 ? '👥 ปานกลาง (มีคนเข้าออก)' : '🍃 เบาบาง (เงียบสงบ)';
+    h = row('ความคึกคักหน้าสำนัก', bl) + h;
   }
   if (b.status !== 'ok' && b.why) h = `<div class="row" style="color:var(--bad)"><span>⚠️ ปัญหา</span><span>${esc(b.why)}</span></div>` + h;
   return h;
@@ -541,6 +579,15 @@ tg('t-rot', () => { const on = !$('t-rot').classList.contains('on'); $('t-rot').
 tg('t-time', () => { const on = !$('timeslider').classList.contains('show'); $('timeslider').classList.toggle('show', on); $('t-time').classList.toggle('on', on); if (on) { const n = bkkNow(); $('tsr').value = timeOverride ?? n.getHours() * 60 + n.getMinutes(); } });
 $('tsr').addEventListener('input', () => { timeOverride = Number($('tsr').value); $('tsv').textContent = fmtMin(timeOverride); });
 tg('tsx', () => { timeOverride = null; $('tsv').textContent = 'เวลาจริง'; });
+let festManual = PARAMS.get('fest') === '1';
+function setFest(on) {
+  festManual = !!on; FEST.value = festManual ? 1 : 0;
+  $('t-fest').classList.toggle('on', festManual);
+  skyLanternU.uCount.value = festManual ? 0.95 : (S.ai ? clamp(0.3 + S.ai * 0.25, 0, 1) : 0.08);
+  if (festManual) toast('🏮 <b>เปิดงานเทศกาลโคมไฟ!</b> สายโคมข้ามถนน รถเข็นทุกสาย และฝูงชนออกมาคึกคักทั้งเมือง', 'ok');
+}
+tg('t-fest', () => setFest(!festManual));
+if (festManual) setFest(true);
 let lblMode = 0; // 0 = อัจฉริยะ (ชี้/ซูม/แจ้งเตือน), 1 = แสดงทั้งหมด, 2 = ซ่อน
 tg('t-lbl', () => {
   lblMode = (lblMode + 1) % 3;
@@ -567,6 +614,7 @@ addEventListener('keydown', (e) => {
   if (k === 'escape') { closeCard(); $('help').classList.remove('show'); if (document.body.classList.contains('kiosk')) setKiosk(false); }
   else if (k === 't') setTour(!tour); else if (k === 'f') setKiosk(!document.body.classList.contains('kiosk'));
   else if (k === 'h') $('t-home').click(); else if (k === 'r') $('t-rot').click(); else if (k === 'd') $('t-dir').click(); else if (k === 'l') $('t-lbl').click();
+  else if (k === 'g') $('t-fest').click();
   else if (k === 'q') $('t-q').click(); else if (k === '?' || k === '/') $('t-help').click();
   else if (/^[0-9]$/.test(k)) { const ids = orderIds(), i = k === '0' ? 9 : Number(k) - 1; if (ids[i]) { stopAuto(); selectBuilding(ids[i], false, true); } }
 });
@@ -607,7 +655,7 @@ function frame(now) {
   harbor.userData.boom.rotation.y = Math.sin(TIME.value * 0.25) * 0.9;
   for (const b of boats) { b.ph += dt * b.sp; const x = LAKE.x + Math.cos(b.ph) * b.r, z = LAKE.z + Math.sin(b.ph) * b.r; b.g.position.set(x, WATER_Y + 0.1 + Math.sin(TIME.value * 1.3 + b.r) * 0.08, z); b.g.rotation.y = -b.ph; b.g.rotation.z = Math.sin(TIME.value + b.r) * 0.04; }
   for (const b of canalBoats) { b.x += b.dir * b.sp * dt; if (b.x > 54) { b.x = 54; b.dir = -1; } if (b.x < -54) { b.x = -54; b.dir = 1; } b.g.position.set(b.x, WATER_Y + 0.08 + Math.sin(TIME.value * 1.6 + b.x * 0.2) * 0.04, b.z); b.g.rotation.y = b.dir > 0 ? 0 : Math.PI; }
-  updateCitizens(dt, TIME.value);
+  updateLivingCity(dt, TIME.value);
   const mm = shiIdx(S.mins || 0); school.userData.bell.rotation.z = (bkkNow().getMinutes() < 1 ? Math.sin(TIME.value * 4) * 0.3 : 0);
   for (const s of storage.userData.silos) { s.cur = lerp(s.cur, s.target, 0.05); s.bar.scale.y = Math.max(0.01, s.cur / 100 * 4.2); s.bar.material.color.setHex(s.cur > 95 ? 0xc0281f : s.cur > 85 ? 0xc98a12 : 0xd8a845); s.bar.material.emissive.copy(s.bar.material.color); }
   // จอมยุทธ
@@ -637,6 +685,7 @@ function frame(now) {
 }
 
 // ── เริ่ม ────────────────────────────────────────────────────────
+computeServiceBusy();
 drawStudioScreen(); drawBankTicker(); updateDir(true); applyTime(); buildTimeline(); uiClock();
 if (QP.shadows) renderer.shadowMap.needsUpdate = true;
 requestAnimationFrame(frame);

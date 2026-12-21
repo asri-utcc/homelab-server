@@ -58,11 +58,11 @@
   .ui { position: fixed; z-index: 5; }
 
   /* ── หัวเรื่อง ── */
-  #title { top: 14px; left: 14px; padding: 10px 18px 14px 14px; display: flex; gap: 12px; align-items: center; }
-  #title .big { font-family: var(--brush); font-size: 44px; line-height: 1; color: var(--seal); text-shadow: 0 1px 0 rgba(255,255,255,.3); }
+  #title { top: 14px; left: 14px; padding: 9px 14px 10px 12px; display: flex; gap: 10px; align-items: center; max-width: 365px; }
+  #title .big { font-family: var(--brush); font-size: 40px; line-height: 1; color: var(--seal); text-shadow: 0 1px 0 rgba(255,255,255,.3); }
   body.night #title .big { color: #e0574a; }
-  #title .t1 { font-family: var(--thai-h); font-size: 19px; }
-  #title .t2 { font-size: 12px; max-width: 330px; color: var(--ink-soft); margin-top: 2px; }
+  #title .t1 { font-family: var(--thai-h); font-size: 18px; line-height: 1.2; }
+  #title .t2 { font-size: 11.5px; max-width: 285px; color: var(--ink-soft); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #title .t2 b { color: var(--ink); }
 
   /* ── KPI แผ่นป้าย ── */
@@ -87,7 +87,7 @@
   #tools button[data-tip]:hover::after { content: attr(data-tip); position: absolute; left: 46px; white-space: nowrap; font-size: 12px; padding: 4px 8px; background: var(--paper2); border: 1px solid var(--edge); border-radius: 3px; color: var(--ink); }
 
   /* ── ทำเนียบสำนัก ── */
-  #dir { top: 128px; left: 66px; width: 236px; max-height: calc(100% - 210px); overflow: auto; padding: 10px 10px 8px; }
+  #dir { top: 122px; left: 66px; width: 236px; max-height: calc(100% - 212px); overflow: auto; padding: 10px 10px 8px; }
   #dir h3 { margin: 0 0 6px; font-family: var(--thai-h); font-size: 16px; display: flex; gap: 8px; align-items: center; }
   #dir .it { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 3px; cursor: pointer; font-size: 12.5px; border-bottom: 1px dotted rgba(139,106,60,.35); }
   #dir .it:hover, #dir .it.sel { background: rgba(184,138,46,.16); }
@@ -185,6 +185,7 @@
     <div class="t1">ยุทธภพโฮมแล็บ</div>
     <div class="t2"><b id="clock">--:--</b> · <span id="shichen">—</span></div>
     <div class="t2" id="weather">—</div>
+    <div class="t2" id="crowdInfo" style="font-size:11px;opacity:.92">—</div>
   </div>
 </div>
 
@@ -205,6 +206,7 @@
   <button id="t-rot" data-tip="หมุนรอบหุบเขาช้าๆ (R)">🌀</button>
   <hr>
   <button id="t-time" data-tip="เลื่อนเวลาดูแสงเช้า-ค่ำ">🌗</button>
+  <button id="t-fest" data-tip="เทศกาลโคมไฟ (G) — เพิ่มฝูงชน โคม และรถเข็น">🏮</button>
   <button id="t-lbl" class="on" data-tip="โหมดป้ายชื่อ (L): ชี้/ซูม · ทั้งหมด · ซ่อน">🏷️</button>
   <button id="t-drill" data-tip="ซ้อมเหตุไฟไหม้ (จำลอง ไม่แตะระบบจริง)">🔥</button>
   <button id="t-kiosk" data-tip="โหมดจอโชว์ เต็มจอ + ทัวร์เอง (F)">📺</button>
@@ -235,8 +237,9 @@
     <tr><td>F</td><td>โหมดจอโชว์ เต็มจอและทัวร์เอง</td></tr>
     <tr><td>H / R</td><td>กลับมุมหลัก / หมุนรอบหุบเขา</td></tr>
     <tr><td>D / L</td><td>ทำเนียบสำนัก / ป้ายชื่อ</td></tr>
+    <tr><td>G</td><td>สลับงานเทศกาลโคมไฟ (ฝูงชน &amp; รถเข็นคึกคัก)</td></tr>
     <tr><td>Q</td><td>คุณภาพภาพ 省 ประหยัด · 中 สมดุล · 精 สวยสุด</td></tr>
     <tr><td>Esc</td><td>ปิดการ์ด</td></tr>
   </table>
-  <div style="font-size:12px;color:var(--ink-soft);margin-top:10px">ลม (ต้นไม้ หญ้า ไผ่ ริ้วลม) แรงตาม CPU · หมอกและฝนตาม RAM · โคมลอยขึ้นจากหอเทียนจีเมื่อ AI กำลังคิด · จอมยุทธเหาะไปส่งงานตาม job.run จริง<br>ถ้าไม่มีการขยับเมาส์ 3 นาที ภาพจะลดเฟรมเหลือ 12 fps เพื่อประหยัดเครื่อง</div>
+  <div style="font-size:12px;color:var(--ink-soft);margin-top:10px">หอเทียนจี (天机阁) คือตึกแชท AI — เมื่อมีห้องแชททำงานหลายห้อง จอมยุทธและชาวบ้านจะเดินเข้าออกคึกคัก · สำนักที่โหลดงานหนักจะมีคนพลุกพล่าน ส่วนที่ว่างงานจะเบาบาง · บนหลังคามีจอมยุทธพเนจรปีนป่าย กลุ่มไล่ล่า และมีทหารเวรยาม + องครักษ์ป้อมวาฮิดเดินตรวจตรา<br>ถ้าไม่มีการขยับเมาส์ 3 นาที ภาพจะลดเฟรมเหลือ 12 fps เพื่อประหยัดเครื่อง</div>
 </div>

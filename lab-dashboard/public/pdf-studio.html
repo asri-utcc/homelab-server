@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PDF Studio — จัดการ แก้ไข และแปลงไฟล์ PDF</title>
+  <link rel="stylesheet" href="/pdf-studio/pdf-studio.css?v=20261221" />
+</head>
+<body>
+  <div id="app" class="ps-shell">
+    <!-- Mobile backdrop -->
+    <div id="sidebar-backdrop" class="ps-backdrop" aria-hidden="true"></div>
+
+    <!-- Left Sidebar -->
+    <aside id="sidebar" class="ps-sidebar" aria-label="เมนูหลัก PDF Studio">
+      <div class="ps-sidebar-top">
+        <a href="#home" class="ps-brand" id="brand-link">
+          <span class="ps-brand-icon" aria-hidden="true">📄</span>
+          <span class="ps-brand-text">PDF Studio</span>
+        </a>
+        <button type="button" id="btn-collapse-sidebar" class="ps-icon-btn" title="ย่อ/ขยายแถบข้าง" aria-label="ย่อ/ขยายแถบข้าง">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3L5 8l5 5"/><path d="M3 3v10"/></svg>
+        </button>
+      </div>
+
+      <nav class="ps-nav">
+        <button type="button" id="nav-home" class="ps-nav-item active" data-nav="home">
+          <span class="ps-nav-ico" aria-hidden="true">🏠</span>
+          <span class="ps-nav-label">หน้าหลัก</span>
+        </button>
+
+        <div class="ps-nav-section">เครื่องมือ</div>
+        <button type="button" class="ps-nav-item" data-group="edit">
+          <span class="ps-nav-ico" aria-hidden="true">✏️</span>
+          <span class="ps-nav-label">แก้ไข</span>
+          <span class="ps-nav-chev" aria-hidden="true">›</span>
+        </button>
+        <button type="button" class="ps-nav-item" data-group="organize">
+          <span class="ps-nav-ico" aria-hidden="true">🗂️</span>
+          <span class="ps-nav-label">จัดระเบียบ</span>
+          <span class="ps-nav-chev" aria-hidden="true">›</span>
+        </button>
+        <button type="button" class="ps-nav-item" data-group="compress">
+          <span class="ps-nav-ico" aria-hidden="true">🗜️</span>
+          <span class="ps-nav-label">บีบอัด</span>
+          <span class="ps-nav-chev" aria-hidden="true">›</span>
+        </button>
+        <button type="button" class="ps-nav-item" data-group="ocr">
+          <span class="ps-nav-ico" aria-hidden="true">🔍</span>
+          <span class="ps-nav-label">OCR และสแกน</span>
+          <span class="ps-nav-chev" aria-hidden="true">›</span>
+        </button>
+        <button type="button" class="ps-nav-item" data-group="security">
+          <span class="ps-nav-ico" aria-hidden="true">🛡️</span>
+          <span class="ps-nav-label">การลงนามและความปลอดภัย</span>
+          <span class="ps-nav-chev" aria-hidden="true">›</span>
+        </button>
+
+        <div class="ps-nav-section">บริการ</div>
+        <button type="button" class="ps-nav-item" data-group="forms">
+          <span class="ps-nav-ico" aria-hidden="true">📋</span>
+          <span class="ps-nav-label">แบบฟอร์ม</span>
+          <span class="ps-nav-chev" aria-hidden="true">›</span>
+        </button>
+        <button type="button" class="ps-nav-item" data-group="convert">
+          <span class="ps-nav-ico" aria-hidden="true">🔄</span>
+          <span class="ps-nav-label">แปลง</span>
+          <span class="ps-nav-chev" aria-hidden="true">›</span>
+        </button>
+      </nav>
+
+      <div class="ps-sidebar-foot">
+        <div class="ps-privacy-badge" title="เครื่องมือส่วนใหญ่ประมวลผลบนเบราว์เซอร์ของคุณโดยตรง">
+          <span class="ps-dot-green"></span>
+          <span class="ps-foot-text">ทำงานบนเครื่องคุณ 100%</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Flyout Panel -->
+    <aside id="flyout" class="ps-flyout" aria-label="รายการเครื่องมือในกลุ่ม" hidden>
+      <div class="ps-flyout-head">
+        <div class="ps-flyout-title-row">
+          <span id="flyout-icon" class="ps-flyout-ico"></span>
+          <h2 id="flyout-title" class="ps-flyout-title"></h2>
+          <button type="button" id="btn-close-flyout" class="ps-icon-btn" title="ปิดหน้าต่าง" aria-label="ปิดหน้าต่าง">✕</button>
+        </div>
+        <p id="flyout-desc" class="ps-flyout-desc"></p>
+      </div>
+      <div id="flyout-list" class="ps-flyout-list"></div>
+    </aside>
+
+    <!-- Main Content -->
+    <div class="ps-main-wrap">
+      <header class="ps-topbar">
+        <div class="ps-topbar-left">
+          <button type="button" id="btn-mobile-menu" class="ps-icon-btn ps-mobile-only" aria-label="เปิดเมนู">
+            <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 5h14M3 10h14M3 15h14"/></svg>
+          </button>
+          <h1 id="page-title" class="ps-page-title">หน้าหลัก</h1>
+        </div>
+
+        <div class="ps-topbar-right">
+          <div class="ps-search-wrap">
+            <span class="ps-search-ico" aria-hidden="true">🔎</span>
+            <input type="search" id="tool-search" class="ps-search-input" placeholder="ค้นหาเครื่องมือ..." autocomplete="off" />
+            <div id="search-results" class="ps-search-dropdown" hidden></div>
+          </div>
+          <div id="worker-status-pill" class="ps-worker-pill" title="สถานะเครื่องลูกข่ายสำหรับแปลงไฟล์ข้ามฟอร์แมต">
+            <span class="ps-status-dot"></span>
+            <span class="ps-status-text">กำลังตรวจลูกข่าย...</span>
+          </div>
+        </div>
+      </header>
+
+      <main class="ps-workspace">
+        <!-- HOME VIEW -->
+        <section id="view-home" class="ps-view">
+          <!-- Quick Popular Pills -->
+          <div class="ps-popular-strip" id="popular-tools"></div>
+
+          <!-- Global Drop Zone -->
+          <div id="home-dropzone" class="ps-dropzone" tabindex="0" role="button" aria-label="คลิกหรือลากไฟล์มาวางเพื่อเริ่มจัดการ">
+            <input type="file" id="home-file-input" multiple hidden />
+            <div class="ps-dropzone-inner">
+              <div class="ps-dropzone-icon">📂</div>
+              <div class="ps-dropzone-title">คลิกหรือลากไฟล์มาวางที่บริเวณนี้</div>
+              <div class="ps-dropzone-sub">รองรับ PDF, รูปภาพ (JPG, PNG, WebP), เอกสาร Office (Word, Excel, PowerPoint), ข้อความ และ CAD — งานส่วนใหญ่ทำบนเครื่องคุณทันที</div>
+            </div>
+          </div>
+
+          <!-- Quick Pick Modal/Bar when files dropped on Home -->
+          <div id="home-file-actions" class="ps-card ps-quick-actions" hidden>
+            <div class="ps-quick-head">
+              <div>
+                <strong id="home-picked-summary">เลือกแล้ว 0 ไฟล์</strong>
+                <span class="ps-muted">เลือกเครื่องมือที่ต้องการใช้งานกับไฟล์นี้:</span>
+              </div>
+              <button type="button" id="btn-clear-home-files" class="ps-btn ps-btn-ghost ps-btn-sm">ล้างไฟล์</button>
+            </div>
+            <div id="home-suggested-tools" class="ps-suggested-grid"></div>
+          </div>
+
+          <!-- Recent Files (IndexedDB) -->
+          <section class="ps-card ps-recent-card">
+            <div class="ps-card-head">
+              <div>
+                <h2 class="ps-card-title">ไฟล์ล่าสุด</h2>
+                <p class="ps-card-sub">เก็บไว้ในเบราว์เซอร์ของคุณ (สูงสุด 30 ไฟล์ / 200 MB)</p>
+              </div>
+              <button type="button" id="btn-clear-recent" class="ps-btn ps-btn-ghost ps-btn-sm" hidden>ล้างประวัติทั้งหมด</button>
+            </div>
+            <div id="recent-empty" class="ps-empty-state">
+              ยังไม่มีไฟล์ล่าสุด — ลองเลือกเครื่องมือทางซ้ายหรือวางไฟล์ด้านบนได้เลย
+            </div>
+            <div id="recent-table-wrap" class="ps-table-wrap" hidden>
+              <table class="ps-table">
+                <thead>
+                  <tr>
+                    <th>ชื่อไฟล์</th>
+                    <th>เครื่องมือ</th>
+                    <th>ขนาด</th>
+                    <th>วันที่</th>
+                    <th class="ps-th-actions">จัดการ</th>
+                  </tr>
+                </thead>
+                <tbody id="recent-tbody"></tbody>
+              </table>
+            </div>
+          </section>
+        </section>
+
+        <!-- TOOL VIEW -->
+        <section id="view-tool" class="ps-view" hidden>
+          <div class="ps-tool-header">
+            <div class="ps-tool-header-left">
+              <button type="button" id="btn-back-home" class="ps-btn ps-btn-ghost ps-btn-sm">← หน้าหลัก</button>
+              <div class="ps-tool-identity">
+                <span id="tool-icon" class="ps-tool-ico"></span>
+                <div>
+                  <div class="ps-tool-title-row">
+                    <h2 id="tool-title" class="ps-tool-title"></h2>
+                    <span id="tool-engine-badge" class="ps-badge"></span>
+                  </div>
+                  <p id="tool-desc" class="ps-tool-desc"></p>
+                </div>
+              </div>
+            </div>
+            <div id="tool-worker-notice" class="ps-worker-notice" hidden></div>
+          </div>
+
+          <!-- Standard Form-Based Tool Workspace -->
+          <div id="standard-workspace" class="ps-tool-grid">
+            <div class="ps-tool-left">
+              <!-- Drop / Add Files -->
+              <div id="tool-dropzone" class="ps-dropzone ps-dropzone-compact" tabindex="0" role="button">
+                <input type="file" id="tool-file-input" hidden />
+                <div class="ps-dropzone-inner">
+                  <div class="ps-dropzone-icon">📎</div>
+                  <div id="tool-drop-title" class="ps-dropzone-title">คลิกเพื่อเลือกไฟล์ หรือลากมาวาง</div>
+                  <div id="tool-drop-sub" class="ps-dropzone-sub"></div>
+                </div>
+              </div>
+
+              <!-- Selected Files List -->
+              <div id="tool-files-card" class="ps-card" hidden>
+                <div class="ps-card-head">
+                  <h3 class="ps-card-title">ไฟล์ที่เลือก (<span id="tool-files-count">0</span>)</h3>
+                  <button type="button" id="btn-clear-tool-files" class="ps-btn ps-btn-ghost ps-btn-sm">ล้างทั้งหมด</button>
+                </div>
+                <ul id="tool-files-list" class="ps-file-list"></ul>
+              </div>
+
+              <!-- Thumbnail Preview -->
+              <div id="tool-preview-card" class="ps-card" hidden>
+                <div class="ps-card-head">
+                  <h3 class="ps-card-title">ตัวอย่างหน้าแรก</h3>
+                  <span id="tool-preview-meta" class="ps-muted"></span>
+                </div>
+                <div id="tool-preview-box" class="ps-preview-box"></div>
+              </div>
+            </div>
+
+            <div class="ps-tool-right">
+              <!-- Options Panel -->
+              <div id="tool-options-card" class="ps-card">
+                <h3 class="ps-card-title">ตัวเลือกการทำงาน</h3>
+                <div id="tool-options-form" class="ps-options-form"></div>
+
+                <div class="ps-action-bar">
+                  <button type="button" id="btn-run-tool" class="ps-btn ps-btn-primary ps-btn-lg" disabled>
+                    เริ่มทำงาน
+                  </button>
+                  <button type="button" id="btn-cancel-tool" class="ps-btn ps-btn-ghost" hidden>
+                    ยกเลิก
+                  </button>
+                </div>
+
+                <!-- Progress -->
+                <div id="tool-progress-wrap" class="ps-progress-wrap" hidden>
+                  <div class="ps-progress-bar">
+                    <div id="tool-progress-fill" class="ps-progress-fill" style="width: 0%"></div>
+                  </div>
+                  <div id="tool-progress-text" class="ps-progress-text">กำลังเตรียมการ...</div>
+                </div>
+
+                <!-- Error Box -->
+                <div id="tool-error-box" class="ps-alert ps-alert-error" hidden></div>
+              </div>
+
+              <!-- Results Panel -->
+              <div id="tool-results-card" class="ps-card" hidden>
+                <div class="ps-card-head">
+                  <div>
+                    <h3 class="ps-card-title">ผลลัพธ์พร้อมดาวน์โหลด</h3>
+                    <p id="tool-results-summary" class="ps-card-sub"></p>
+                  </div>
+                  <button type="button" id="btn-download-all-zip" class="ps-btn ps-btn-secondary ps-btn-sm" hidden>
+                    📦 ดาวน์โหลดทั้งหมด (ZIP)
+                  </button>
+                </div>
+                <ul id="tool-results-list" class="ps-result-list"></ul>
+              </div>
+            </div>
+          </div>
+
+          <!-- Interactive Tool Workspace -->
+          <div id="interactive-workspace" class="ps-interactive-wrap" hidden>
+            <div id="interactive-empty" class="ps-dropzone" tabindex="0" role="button">
+              <input type="file" id="interactive-file-input" hidden />
+              <div class="ps-dropzone-inner">
+                <div class="ps-dropzone-icon">🛠️</div>
+                <div class="ps-dropzone-title">เลือกไฟล์เพื่อเปิดเครื่องมือแบบโต้ตอบ</div>
+                <div id="interactive-drop-sub" class="ps-dropzone-sub"></div>
+              </div>
+            </div>
+
+            <div id="interactive-active" hidden>
+              <div class="ps-interactive-bar">
+                <div class="ps-interactive-file-info">
+                  <span id="interactive-filename" class="ps-mono-name"></span>
+                  <button type="button" id="btn-interactive-change-file" class="ps-btn ps-btn-ghost ps-btn-sm">เปลี่ยนไฟล์</button>
+                </div>
+                <div class="ps-interactive-actions">
+                  <span id="interactive-status" class="ps-muted"></span>
+                  <button type="button" id="btn-interactive-save" class="ps-btn ps-btn-primary">
+                    บันทึกและดาวน์โหลด
+                  </button>
+                </div>
+              </div>
+              <div id="interactive-error" class="ps-alert ps-alert-error" hidden></div>
+              <div id="editor" class="ps-editor-stage"></div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Password Modal -->
+  <div id="password-modal" class="ps-modal-backdrop" hidden>
+    <div class="ps-modal" role="dialog" aria-modal="true" aria-labelledby="pw-modal-title">
+      <h3 id="pw-modal-title" class="ps-modal-title">ไฟล์นี้มีการป้องกันด้วยรหัสผ่าน</h3>
+      <p id="pw-modal-desc" class="ps-modal-desc">กรุณากรอกรหัสผ่านเพื่อเปิดไฟล์ PDF</p>
+      <input type="password" id="pw-modal-input" class="ps-input" placeholder="รหัสผ่าน..." autocomplete="off" />
+      <div class="ps-modal-actions">
+        <button type="button" id="pw-modal-cancel" class="ps-btn ps-btn-ghost">ยกเลิก</button>
+        <button type="button" id="pw-modal-ok" class="ps-btn ps-btn-primary">ตกลง</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Vendor & App Scripts (exact required order) -->
+  <script src="/lab-ux.js?v=20261216-1" defer></script>
+  <script src="/vendor/pdf-studio/pdf-lib.min.js?v=20261221"></script>
+  <script src="/vendor/pdf-studio/fontkit.umd.min.js?v=20261221"></script>
+  <script src="/vendor/pdf-studio/jszip.min.js?v=20261221"></script>
+  <script src="/pdf-studio/core.js?v=20261221"></script>
+  <script src="/pdf-studio/tools-organize.js?v=20261221"></script>
+  <script src="/pdf-studio/tools-convert.js?v=20261221"></script>
+  <script src="/pdf-studio/tools-edit.js?v=20261221" defer></script>
+</body>
+</html>

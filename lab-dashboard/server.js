@@ -51,6 +51,7 @@ const personalDb = require('./personal-db-manager');
 const { createPhoneBridgeManager } = require('./phone-bridge-manager');
 const phoneBridge = createPhoneBridgeManager({ pushManager, personalDb });
 const { createPersonalMapManager } = require('./personal-map-manager');
+const pdfStudio = require('./pdf-studio-manager');
 // Personal Map OS: hazards/places/trips/route-scan + live speed-camera alerts (calls via voiceCall lazily)
 let voiceCall = null;
 const personalMap = createPersonalMapManager({ pushManager, getVoiceCall: () => voiceCall });
@@ -1840,6 +1841,15 @@ const MIME = {
     '.woff2': 'font/woff2',
     '.txt': 'text/plain; charset=utf-8',
     '.glb': 'model/gltf-binary',
+    '.mjs': 'text/javascript; charset=utf-8',
+    '.wasm': 'application/wasm',
+    '.gz': 'application/gzip',
+    '.ttf': 'font/ttf',
+    '.otf': 'font/otf',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.bcmap': 'application/octet-stream',
+    '.pfb': 'application/octet-stream',
 };
 
 function sendJson(res, code, obj) {
@@ -2292,7 +2302,9 @@ const server = http.createServer(async (req, res) => {
         if (p.startsWith('/api/voice/') && await voiceCall.handle(req, res, p, url, { sendJson, readJsonBody })) return;
         // ── Personal Map OS: แผนที่ส่วนตัว (หมุด/กล้อง/ด่าน/ทริป/สแกนเส้นทาง/วางแผนออกเดินทาง) ──
         if (p.startsWith('/api/map/') && await personalMap.handle(req, res, p, url, { sendJson, readJsonBody })) return;
+        if (p.startsWith('/api/pdf-studio/') && await pdfStudio.handle(req, res, p, url, { sendJson, readJsonBody, agentHub: agentHubManager })) return;
         if (p === '/map' || p === '/map/') return await serveStatic(req, res, '/map.html');
+        if (p === '/pdf' || p === '/pdf/' || p === '/pdf-studio' || p === '/pdf-studio/') return await serveStatic(req, res, '/pdf-studio.html');
         if (p === '/city' || p === '/city/') return await serveStatic(req, res, '/city.html');
         if (p === '/wuxia' || p === '/wuxia/') return await serveStatic(req, res, '/wuxia.html');
         if (p === '/call' || p === '/call/') return await serveStatic(req, res, '/call.html');

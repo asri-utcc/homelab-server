@@ -1,0 +1,28 @@
+{
+  "id": "pdf-studio",
+  "label": "PDF Studio (จัดการ PDF ครบวงจร)",
+  "emoji": "📄",
+  "icon": "auto",
+  "group": "AI & Media",
+  "url": "/pdf",
+  "description": "สตูดิโอจัดการเอกสาร PDF ครบวงจรบนเบราว์เซอร์ (แก้ไข จัดระเบียบ บีบอัด OCR ไทย/อังกฤษ ลงนาม ความปลอดภัย แบบฟอร์ม) พร้อมโยนงานแปลงไฟล์ข้ามฟอร์แมตให้เครื่องลูกข่าย",
+  "version": "1.0.0",
+  "embed": false,
+  "family": false,
+  "healthCheck": {
+    "url": "/api/pdf-studio/capabilities"
+  },
+  "entryPoints": [
+    { "label": "PDF Studio UI", "url": "/pdf", "type": "ui" },
+    { "label": "Worker Capabilities & Ops API", "url": "/api/pdf-studio/capabilities", "type": "api" }
+  ],
+  "functions": [
+    { "name": "แก้ไข (Edit)", "description": "แก้ไขข้อความ ใส่คำอธิบาย/ไฮไลต์ วาดรูป ครอปหน้า ใส่ลายน้ำ ตราประทับ ลิงก์ และแก้ไข Metadata บนเบราว์เซอร์", "endpoint": "/pdf", "method": "GET" },
+    { "name": "จัดระเบียบ (Organize)", "description": "รวมไฟล์ PDF แยกหน้า หมุนหน้า จัดเรียง/ลบ/ดึงหน้า และใส่เลขหน้าอัตโนมัติ", "endpoint": "/pdf", "method": "GET" },
+    { "name": "บีบอัด (Compress)", "description": "ลดขนาดไฟล์ PDF บนเบราว์เซอร์ และบีบอัดขั้นสูงผ่าน Ghostscript บนเครื่องลูกข่าย", "endpoint": "/api/pdf-studio/convert", "method": "POST" },
+    { "name": "OCR และสแกน (OCR & Scan)", "description": "แปลงภาพ/สแกนเป็นข้อความค้นหาได้ด้วย Tesseract.js รองรับภาษาไทยและอังกฤษแบบออฟไลน์", "endpoint": "/pdf", "method": "GET" },
+    { "name": "การลงนามและความปลอดภัย (Sign & Security)", "description": "ลงนามดิจิทัล ปกปิดข้อมูลถาวร (Redact) ตั้งรหัสผ่าน AES-256 และปลดล็อก PDF", "endpoint": "/api/pdf-studio/convert", "method": "POST" },
+    { "name": "แบบฟอร์ม (Forms)", "description": "กรอกแบบฟอร์ม PDF สร้างช่องกรอก/ช่องทำเครื่องหมาย และคลังแบบฟอร์มสำเร็จรูป", "endpoint": "/pdf", "method": "GET" },
+    { "name": "แปลงไฟล์ (Convert)", "description": "แปลง PDF ↔ รูปภาพบนเบราว์เซอร์ และแปลง Office/CAD/EPUB/Word/Excel/PPT/SVG/PDF/A บนเครื่องลูกข่าย", "endpoint": "/api/pdf-studio/convert", "method": "POST" }
+  ]
+}

@@ -1,5 +1,6 @@
 package com.homelab.app.call
 
+import android.util.Log
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
@@ -25,6 +26,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.Person
 import androidx.core.content.ContextCompat
 import com.homelab.app.HomelabApp
+import com.homelab.app.MainActivity
 import com.homelab.app.R
 import com.homelab.app.core.AutoAuthClient
 import com.homelab.app.core.NotificationHelper
@@ -400,6 +402,18 @@ class WahidCallService : Service() {
 
                     override fun onError(message: String) {
                         _state.value = _state.value.copy(statusText = "⚠️ $message")
+                    }
+
+                    override fun onOpenPageRequested(path: String) {
+                        // Bring the app's WebPortal to the front on the requested page; the call keeps running in this service
+                        runCatching {
+                            startActivity(
+                                Intent(this@WahidCallService, MainActivity::class.java).apply {
+                                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                                    putExtra(NotificationHelper.EXTRA_OPEN_PATH, path)
+                                }
+                            )
+                        }.onFailure { Log.w("WahidCall", "open page failed: ${it.message}") }
                     }
 
                     override fun onScreenShareRequested() {

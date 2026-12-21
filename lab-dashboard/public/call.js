@@ -611,6 +611,7 @@
     cancel_scheduled_call: 'ยกเลิกโทรปลุก',
     switch_call_mode: 'สลับโหมดสาย',
     hangup_call: 'วางสายโทรศัพท์',
+    open_app_page: 'เปิดหน้าในแอป',
     run_lab_task: 'ส่งคำสั่งตรงเข้าห้องแชท AI',
     check_tasks: 'เช็คความคืบหน้างาน',
     cancel_task: 'ยกเลิกงาน',

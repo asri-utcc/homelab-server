@@ -72,6 +72,7 @@ class WahidAudioEngine(
         fun onHangupRequested(reason: String)
         fun onError(message: String)
         fun onScreenShareRequested()
+        fun onOpenPageRequested(path: String)
     }
 
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -675,6 +676,7 @@ class WahidAudioEngine(
                 if (brainRequestedScreenShare(brainJson)) {
                     callbacks.onScreenShareRequested()
                 }
+                brainOpenPagePath(brainJson)?.let { callbacks.onOpenPageRequested(it) }
 
                 if (reply.isNotBlank()) {
                     callbacks.onTranscriptAdded("model", reply)
@@ -791,6 +793,17 @@ class WahidAudioEngine(
             if (tools.optJSONObject(i)?.optString("name") == "request_screen_share") return true
         }
         return false
+    }
+
+    private fun brainOpenPagePath(brainJson: JSONObject): String? {
+        val tools = brainJson.optJSONArray("tools") ?: return null
+        for (i in 0 until tools.length()) {
+            val t = tools.optJSONObject(i) ?: continue
+            if (t.optString("name") != "open_app_page") continue
+            val r = t.optJSONObject("result") ?: continue
+            if (r.optBoolean("ok", false)) return r.optString("path").ifBlank { null }
+        }
+        return null
     }
 
     private fun splitTtsSentences(text: String): List<String> {
@@ -1291,6 +1304,9 @@ class WahidAudioEngine(
                     val respJson = runCatching { postJson("$baseUrl/api/voice/tool", toolPayload) }.getOrNull()
                     val resultObj = respJson?.optJSONObject("result")
                         ?: JSONObject().put("ok", false).put("error", "เรียกเครื่องมือไม่สำเร็จ")
+                    if (name == "open_app_page" && resultObj.optBoolean("ok", false)) {
+                        resultObj.optString("path").takeIf { it.isNotBlank() }?.let { callbacks.onOpenPageRequested(it) }
+                    }
                     if (name == "hangup_call" && resultObj.optBoolean("ok", false) && resultObj.optBoolean("hangup", true)) {
                         hangupReasonRef.set(resultObj.optString("reason", "นายท่านสั่งวางสาย").ifBlank { "นายท่านสั่งวางสาย" })
                         hangupArmedAt.set(System.currentTimeMillis())

@@ -118,25 +118,26 @@
   .meter { flex: 1; height: 6px; background: rgba(139,106,60,.22); border-radius: 3px; overflow: hidden; }
   .meter i { display: block; height: 100%; }
 
-  /* ── ป้ายชื่อลอยในฉาก ── */
+  /* ── ป้ายชื่อลอยในฉาก (โหมดอัจฉริยะ: แสดงเฉพาะเมื่อชี้/เลือก/แจ้งเตือน ไม่รกเมือง) ── */
   #labels { position: fixed; inset: 0; pointer-events: none; z-index: 3; }
   .lbl { position: absolute; left: 0; top: 0; transform: translate(-50%,-100%); pointer-events: auto; cursor: pointer; white-space: nowrap;
     padding: 3px 9px 3px 6px; font-size: 12px; display: flex; gap: 6px; align-items: center; border-radius: 3px;
-    background: var(--paper); border: 1px solid var(--edge); box-shadow: 0 3px 10px rgba(0,0,0,.2); will-change: transform; transition: background 3s, color 3s; }
+    background: var(--paper); border: 1px solid var(--edge); box-shadow: 0 3px 10px rgba(0,0,0,.2); will-change: transform; transition: background 3s, color 3s, opacity .2s; }
   .lbl .zh { font-family: var(--brush); font-size: 15px; color: var(--seal); }
   body.night .lbl .zh { color: #e0574a; }
   .lbl .m { color: var(--ink-soft); font-size: 11px; }
-  .lbl.hero { font-size: 14px; padding: 4px 12px 4px 8px; border-color: var(--gold); }
-  .lbl.hero .zh { font-size: 20px; }
+  .lbl.hero { font-size: 13.5px; padding: 4px 11px 4px 8px; border-color: var(--gold); }
+  .lbl.hero .zh { font-size: 19px; }
   .lbl.alert { background: rgba(192,40,31,.9); color: #fff; border-color: #fff; }
   .lbl.alert .zh, .lbl.alert .m { color: #ffe9c8; }
   .lbl.hl { box-shadow: 0 0 0 2px var(--gold), 0 3px 10px rgba(0,0,0,.25); }
   .lbl::after { content: ''; position: absolute; left: 50%; bottom: -6px; width: 1px; height: 6px; background: var(--edge); }
-  body.nolabels .lbl:not(.alert) { display: none; }
+  body.nolabels .lbl:not(.alert):not(.hl) { display: none !important; }
+  body.smartlabels .lbl:not(.alert):not(.hl):not(.hov):not(.near) { display: none !important; }
   .bubble { position: absolute; left: 0; top: 0; transform: translate(-50%,-100%); font-family: var(--thai-h); font-size: 14px; padding: 4px 10px; border-radius: 12px; background: #fff7e6; color: #5a1a12; border: 2px solid var(--seal); white-space: nowrap; pointer-events: none; }
 
-  /* ── ไทม์ไลน์ 12 ยาม ── */
-  #timeline { bottom: 14px; left: 66px; right: 14px; padding: 8px 14px 8px; }
+  /* ── ไทม์ไลน์ 12 ยาม (เว้นด้านขวาหลบปุ่ม Smart Search) ── */
+  #timeline { bottom: 14px; left: 66px; right: 176px; padding: 8px 14px 8px; }
   #timeline .top { display: flex; justify-content: space-between; font-size: 12px; color: var(--ink-soft); margin-bottom: 4px; gap: 10px; }
   #timeline .top b { color: var(--ink); }
   #track { position: relative; height: 40px; border-radius: 3px; overflow: visible; cursor: crosshair; }
@@ -154,7 +155,7 @@
   .toast.ok::before { content: '安'; background: var(--ok); }
   .toast::after { display: none; }
 
-  #perf { bottom: 96px; right: 16px; font-size: 11px; color: var(--ink-soft); padding: 3px 8px; }
+  #perf { top: 14px; right: 14px; font-size: 11px; color: var(--ink-soft); padding: 4px 10px; }
   #help { inset: 0; margin: auto; width: 420px; height: max-content; padding: 18px 22px; display: none; z-index: 9; }
   #help.show { display: block; }
   #help h3 { margin: 0 0 8px; font-family: var(--thai-h); }
@@ -172,11 +173,11 @@
   @media (max-width: 1280px) { #kpis .k { min-width: 92px; padding: 6px 8px; } #kpis .k .v { font-size: 17px; } #kpis .k.opt { display: none; } }
 </style>
 </head>
-<body>
+<body class="smartlabels">
 <canvas id="gl"></canvas>
 <div id="paperfx"></div>
 <div id="labels"></div>
-<div id="loading"><div class="c"><div>江湖</div><div>กำลังวาดหุบเขาด้วยหมึก…</div></div></div>
+<div id="loading"><div class="c"><div>江湖</div><div>กำลังวาดผังเมืองหลวงด้วยหมึก…</div></div></div>
 
 <div id="title" class="ui scroll">
   <div class="big">江湖</div>
@@ -204,7 +205,7 @@
   <button id="t-rot" data-tip="หมุนรอบหุบเขาช้าๆ (R)">🌀</button>
   <hr>
   <button id="t-time" data-tip="เลื่อนเวลาดูแสงเช้า-ค่ำ">🌗</button>
-  <button id="t-lbl" class="on" data-tip="แสดง/ซ่อนป้ายชื่อ (L)">🏷️</button>
+  <button id="t-lbl" class="on" data-tip="โหมดป้ายชื่อ (L): ชี้/ซูม · ทั้งหมด · ซ่อน">🏷️</button>
   <button id="t-drill" data-tip="ซ้อมเหตุไฟไหม้ (จำลอง ไม่แตะระบบจริง)">🔥</button>
   <button id="t-kiosk" data-tip="โหมดจอโชว์ เต็มจอ + ทัวร์เอง (F)">📺</button>
   <button id="t-q" data-tip="คุณภาพภาพ (Q) 省=ประหยัด 中=สมดุล 精=สวยสุด"><span class="q" id="t-qv">中</span></button>

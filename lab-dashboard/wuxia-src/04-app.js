@@ -1,23 +1,23 @@
 
 finalizeLanterns();
 master.g.position.copy(MASTER_HOME());
-master.g.rotation.y = FACE(0, 0);
+master.g.rotation.y = 0;
 
-// ── สำนักสาขา (分舵) = เครื่องลูกข่าย Agent Hub ─────────────────
+// ── สำนักสาขา (分舵) = เครื่องลูกข่าย Agent Hub (วางตรงแนวบล็อกในเมือง) ─
 const branches = {};
 function buildBranch(node, i) {
-  const [x, z] = NODE_SITES[i % NODE_SITES.length];
+  const [x, z, ry] = NODE_SITES[i % NODE_SITES.length];
   const g = new THREE.Group(), K = kit(), gpu = !!node.hasNvenc;
-  hall(K, g, { w: 8, d: 5, h: 3, roof: gpu ? 'roofGold' : 'roofBlue', curl: 1.1 });
-  for (const s of [-1, 1]) K.cyl('red', 0.24, 0.26, 4.6, s * 2.4, 2.3, 7.2, 8);
-  K.box('red', 5.6, 0.4, 0.5, 0, 4.4, 7.2); K.add(gpu ? 'roofGold' : 'roofBlue', roofGeo(6.6, 1.6, 0.7, 0.6), 0, 4.65, 7.2);
-  K.box('stoneD', 1.1, 6.5, 1.1, -3.2, 3.25, -1.6);
-  const bn = flagPole(K, g, (node.displayName || node.nodeId).slice(0, 12), 5.4, 5.2, 0, { h: 8, len: 3.6, bg: gpu ? '#8a5a12' : '#1d3a5f' });
+  hall(K, g, { w: 7.0, d: 4.4, h: 2.8, z: -0.8, roof: gpu ? 'roofGold' : 'roofBlue', curl: 1.0, ov: 1.2 });
+  for (const s of [-1, 1]) K.cyl('red', 0.2, 0.22, 3.8, s * 2.1, 1.9, 4.4, 8);
+  K.box('red', 4.8, 0.36, 0.44, 0, 3.65, 4.4); K.add(gpu ? 'roofGold' : 'roofBlue', roofGeo(5.8, 1.4, 0.65, 0.55), 0, 3.9, 4.4);
+  K.box('stoneD', 1.0, 6.2, 1.0, -3.0, 3.1, -2.2);
+  const bn = flagPole(K, g, (node.displayName || node.nodeId).slice(0, 12), 4.5, 3.5, 0, { h: 7.4, len: 3.1, bg: gpu ? '#8a5a12' : '#1d3a5f' });
   K.build(g);
-  const pl = plaque('分舵', { w: 2.0, h: 0.7 }); pl.position.set(0, 3.7, 7.5); g.add(pl);
+  const pl = plaque('分舵', { w: 1.9, h: 0.65 }); pl.position.set(0, 3.05, 4.65); g.add(pl);
   const sm = emitter({ n: 22, c1: 0xb8b2a8, c2: 0x6a665e, size: 9, rise: 11, spread: 1.4, life: 5, alpha: 0.4, drift: 7 });
-  sm.position.set(-3.2, 6.6, -1.6); g.add(sm);
-  g.userData = { site: { x, z }, smoke: sm, banner: bn };
+  sm.position.set(-3.0, 6.3, -2.2); g.add(sm);
+  g.userData = { site: { x, z, ry: ry || 0 }, smoke: sm, banner: bn };
   place(null, g);
   const id = 'node:' + node.nodeId;
   register(id, g, { title: node.displayName || node.nodeId, zh: '分舵', icon: gpu ? '🏯⚡' : '🏯', anchorY: 10, link: '/agent-hub', linkLabel: 'เปิด Agent Hub', nodeId: node.nodeId });
@@ -76,13 +76,16 @@ function applyTime() {
   sunV.set(-Math.sin(az) * Math.cos(er), Math.sin(er), Math.cos(az) * Math.cos(er)).normalize();
   moonV.set(-sunV.x, Math.max(0.35, -sunV.y), -sunV.z).normalize();
   const night = smooth(4, -8, el); NIGHT.value = night;
+  // ดึก (22:30–04:30): บ้านชาวบ้านบางหลังทยอยดับไฟนอน
+  const lateK = mins >= 1350 ? smooth(1350, 1440, mins) : mins < 280 ? 1 - smooth(210, 280, mins) : 0;
+  LATE.value = clamp(lateK * night, 0, 1);
   mixKey(el, 'top', skyU.uTop.value); mixKey(el, 'bot', skyU.uBot.value); mixKey(el, 'sun', skyU.uSunCol.value);
   skyU.uSunDir.value.copy(sunV); skyU.uMoonDir.value.copy(moonV);
-  // หมอก: ยามเช้า/เย็น + RAM สูง
-  const dawn = smooth(-8, 0, el) * smooth(16, 4, el) * 0.55;
-  const mist = clamp(Math.max(dawn, smooth(60, 92, S.ram) * 0.85), 0, 1); S.mist = lerp(S.mist, mist, 0.05);
+  // หมอก: ยามเช้า/เย็น + RAM สูง (>74% จึงเริ่มมีหมอกหนา เพื่อให้กลางวันปกติภาพคมชัด)
+  const dawn = smooth(-8, 0, el) * smooth(14, 3, el) * 0.45;
+  const mist = clamp(Math.max(dawn, smooth(74, 94, S.ram) * 0.82), 0, 1); S.mist = lerp(S.mist, mist, 0.05);
   mixKey(el, 'fog', fogC); scene.fog.color.copy(fogC);
-  scene.fog.near = lerp(80, 22, S.mist); scene.fog.far = lerp(470, 210, S.mist);
+  scene.fog.near = lerp(110, 28, S.mist); scene.fog.far = lerp(520, 230, S.mist);
   renderer.setClearColor(fogC);
   for (const [i, u] of MOUNTAIN_LAYERS.entries()) { u.uMist.value.copy(fogC); mixKey(el, 'ink', u.uInk.value).lerp(fogC, i * 0.12 + S.mist * 0.3); }
   for (const m of CLOUD_MATS) { m.color.copy(fogC).lerp(tmpC.setHex(0xffffff), 0.5 - night * 0.35); m.opacity = 0.5 + S.mist * 0.4; }
@@ -241,8 +244,8 @@ function updateHealth() {
 function rebuildCrates(items) {
   const n = Math.min(items.length, 30); crates.count = n; const c = new THREE.Color();
   items.slice(0, n).forEach((it, i) => {
-    const row = Math.floor(i / 10), col = i % 10, run = it.state === 'running';
-    _o.position.set(row % 2 ? 0.7 : -0.7, 1.25 + Math.floor(row / 2) * 1.0, 3 + col * 1.35); _o.rotation.set(0, run ? 0 : 0.4, run ? 0 : 0.35); _o.scale.setScalar(1); _o.updateMatrix();
+    const row = Math.floor(i / 8), col = i % 8, run = it.state === 'running';
+    _o.position.set((row % 2 ? 0.72 : -0.72), 1.05 + Math.floor(row / 2) * 0.92, 1.8 + col * 1.2); _o.rotation.set(0, run ? 0 : 0.4, run ? 0 : 0.35); _o.scale.setScalar(1); _o.updateMatrix();
     crates.setMatrixAt(i, _o.matrix);
     let hsh = 0; for (const ch of it.name) hsh = (hsh * 31 + ch.charCodeAt(0)) >>> 0;
     crates.setColorAt(i, run ? c.setHSL((hsh % 360) / 360, 0.45, 0.5) : c.setHex(0x8a8a8a));
@@ -334,7 +337,13 @@ function updateLabels() {
     pv.copy(b.wp).project(camera);
     const vis = pv.z < 1 && pv.x > -1.2 && pv.x < 1.2 && pv.y > -1.2 && pv.y < 1.2;
     b.label.style.display = vis ? '' : 'none';
-    if (vis) { const d = camera.position.distanceTo(b.wp); b.label.style.transform = `translate(${((pv.x + 1) / 2 * W).toFixed(0)}px,${((1 - pv.y) / 2 * H).toFixed(0)}px) translate(-50%,-100%) scale(${clamp(150 / d, 0.62, 1.12).toFixed(2)})`; b.label.style.zIndex = String(1000 - Math.round(d)); }
+    if (vis) {
+      const d = camera.position.distanceTo(b.wp);
+      b.label.classList.toggle('hov', S.hovered === b.id);
+      b.label.classList.toggle('near', d < 72);
+      b.label.style.transform = `translate(${((pv.x + 1) / 2 * W).toFixed(0)}px,${((1 - pv.y) / 2 * H).toFixed(0)}px) translate(-50%,-100%) scale(${clamp(140 / d, 0.65, 1.1).toFixed(2)})`;
+      b.label.style.zIndex = String(1000 - Math.round(d));
+    }
   }
   if (bubble.style.display !== 'none') {
     if (performance.now() > bubbleUntil) bubble.style.display = 'none';
@@ -516,9 +525,11 @@ renderer.domElement.addEventListener('pointerup', (e) => {
 });
 let hoverT = 0;
 renderer.domElement.addEventListener('pointermove', (e) => {
-  const now = performance.now(); if (now - hoverT < 120) return; hoverT = now;
+  const now = performance.now(); if (now - hoverT < 100) return; hoverT = now;
   mouse.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); ray.setFromCamera(mouse, camera);
-  renderer.domElement.style.cursor = ray.intersectObjects(hitMeshes, false).length ? 'pointer' : '';
+  const hit = ray.intersectObjects(hitMeshes, false)[0];
+  S.hovered = hit ? hit.object.userData.bid : null;
+  renderer.domElement.style.cursor = S.hovered ? 'pointer' : '';
 });
 
 // ── แถบเครื่องมือ / คีย์ลัด ─────────────────────────────────────
@@ -530,7 +541,13 @@ tg('t-rot', () => { const on = !$('t-rot').classList.contains('on'); $('t-rot').
 tg('t-time', () => { const on = !$('timeslider').classList.contains('show'); $('timeslider').classList.toggle('show', on); $('t-time').classList.toggle('on', on); if (on) { const n = bkkNow(); $('tsr').value = timeOverride ?? n.getHours() * 60 + n.getMinutes(); } });
 $('tsr').addEventListener('input', () => { timeOverride = Number($('tsr').value); $('tsv').textContent = fmtMin(timeOverride); });
 tg('tsx', () => { timeOverride = null; $('tsv').textContent = 'เวลาจริง'; });
-tg('t-lbl', () => { document.body.classList.toggle('nolabels'); $('t-lbl').classList.toggle('on', !document.body.classList.contains('nolabels')); });
+let lblMode = 0; // 0 = อัจฉริยะ (ชี้/ซูม/แจ้งเตือน), 1 = แสดงทั้งหมด, 2 = ซ่อน
+tg('t-lbl', () => {
+  lblMode = (lblMode + 1) % 3;
+  document.body.classList.toggle('smartlabels', lblMode === 0);
+  document.body.classList.toggle('nolabels', lblMode === 2);
+  $('t-lbl').classList.toggle('on', lblMode !== 2);
+});
 tg('t-drill', () => {
   const ids = orderIds().filter((i) => i !== 'hero'), b = buildings[ids[Math.floor(Math.random() * ids.length)]];
   b.drill = true; setStatus(b.id, b.status, b.why); masterGo(b, `ซ้อมดับไฟที่${b.zh}ขอรับ!`); toast(`🔥 ซ้อมเหตุไฟไหม้ที่ <b>${esc(b.title)}</b> (จำลอง ไม่แตะระบบจริง)`, 'bad'); updateDir(); updateHealth();
@@ -589,13 +606,15 @@ function frame(now) {
   bank.userData.tex.offset.x = (bank.userData.tex.offset.x + dt * 0.05) % 1; bank.userData.coin.rotation.y += dt * 0.8;
   harbor.userData.boom.rotation.y = Math.sin(TIME.value * 0.25) * 0.9;
   for (const b of boats) { b.ph += dt * b.sp; const x = LAKE.x + Math.cos(b.ph) * b.r, z = LAKE.z + Math.sin(b.ph) * b.r; b.g.position.set(x, WATER_Y + 0.1 + Math.sin(TIME.value * 1.3 + b.r) * 0.08, z); b.g.rotation.y = -b.ph; b.g.rotation.z = Math.sin(TIME.value + b.r) * 0.04; }
+  for (const b of canalBoats) { b.x += b.dir * b.sp * dt; if (b.x > 54) { b.x = 54; b.dir = -1; } if (b.x < -54) { b.x = -54; b.dir = 1; } b.g.position.set(b.x, WATER_Y + 0.08 + Math.sin(TIME.value * 1.6 + b.x * 0.2) * 0.04, b.z); b.g.rotation.y = b.dir > 0 ? 0 : Math.PI; }
+  updateCitizens(dt, TIME.value);
   const mm = shiIdx(S.mins || 0); school.userData.bell.rotation.z = (bkkNow().getMinutes() < 1 ? Math.sin(TIME.value * 4) * 0.3 : 0);
   for (const s of storage.userData.silos) { s.cur = lerp(s.cur, s.target, 0.05); s.bar.scale.y = Math.max(0.01, s.cur / 100 * 4.2); s.bar.material.color.setHex(s.cur > 95 ? 0xc0281f : s.cur > 85 ? 0xc98a12 : 0xd8a845); s.bar.material.emissive.copy(s.bar.material.color); }
   // จอมยุทธ
   updateFigure(master, dt);
   for (const br of Object.values(branches)) if (br.courier) updateFigure(br.courier.f, dt);
   if (!master.leap) master.body.position.y = Math.sin(TIME.value * 1.6) * 0.04;
-  if (masterBackAt && now > masterBackAt && !Object.values(buildings).some((b) => b.status === 'down' || b.drill)) { masterBackAt = 0; leap(master, MASTER_HOME(), { h: 18, onLand: () => master.g.rotation.y = FACE(0, 0) }); }
+  if (masterBackAt && now > masterBackAt && !Object.values(buildings).some((b) => b.status === 'down' || b.drill)) { masterBackAt = 0; leap(master, MASTER_HOME(), { h: 18, onLand: () => master.g.rotation.y = 0 }); }
   tickCouriers(now);
   for (let i = RINGS.length - 1; i >= 0; i--) { const r = RINGS[i]; r.t += dt; r.m.scale.setScalar(1 + r.t * 9); r.m.material.opacity = Math.max(0, 0.9 - r.t * 1.6); if (r.t > 0.6) { scene.remove(r.m); r.m.geometry.dispose(); r.m.material.dispose(); RINGS.splice(i, 1); } }
   // กล้อง
@@ -611,8 +630,8 @@ function frame(now) {
   frames++;
   if (now - fpsT > 4000) {
     fps = frames * 1000 / (now - fpsT); frames = 0; fpsT = now;
-    if (!idle && fps < QP.fps * 0.7 && dprNow > 0.75) { if (++lowWin >= 2) { lowWin = 0; dprNow = Math.max(0.75, dprNow - 0.25); renderer.setPixelRatio(dprNow); for (const u of PIXEL_U) u.value = dprNow; toast(`ลดความละเอียดภาพอัตโนมัติ (${dprNow.toFixed(2)}x) เพื่อให้ลื่นขึ้น`, 'ok'); } } else lowWin = 0;
-    $('perf').textContent = `${idle ? '💤 พักภาพ · ' : ''}${fps.toFixed(0)} fps · ${QN[Q]} · ${dprNow.toFixed(2)}x`;
+    if (!idle && fps < QP.fps * 0.7 && dprNow > 0.75) { if (++lowWin >= 2) { lowWin = 0; dprNow = Math.max(0.75, dprNow - 0.25); renderer.setPixelRatio(dprNow); for (const u of PIXEL_U) u.value = dprNow; } } else lowWin = 0;
+    $('perf').innerHTML = `${idle ? '💤 พักภาพ · ' : ''}${fps.toFixed(0)} fps · <span style="font-family:var(--brush);font-size:14px;color:var(--seal)">${QN[Q]}</span> · ${dprNow.toFixed(2)}x`;
   }
   const n = bkkNow(); const tm = timeOverride ?? n.getHours() * 60 + n.getMinutes(); const nowEl = document.querySelector('#track .now'); if (nowEl) nowEl.style.left = (tm / 1440 * 100) + '%';
 }

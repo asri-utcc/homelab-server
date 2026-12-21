@@ -37,15 +37,15 @@ if (QP.shadows) { renderer.shadowMap.enabled = true; renderer.shadowMap.type = T
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(0xdfe6df, 90, 420);
 const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.5, 1800);
-const HOME_CAM = new THREE.Vector3(118, 78, 132), HOME_TGT = new THREE.Vector3(-4, 4, 2);
+const HOME_CAM = new THREE.Vector3(124, 100, 138), HOME_TGT = new THREE.Vector3(-2, 0, -2);
 camera.position.copy(HOME_CAM);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.copy(HOME_TGT);
 controls.enableDamping = true; controls.dampingFactor = 0.08;
-controls.maxPolarAngle = Math.PI * 0.46; controls.minDistance = 18; controls.maxDistance = 260;
+controls.maxPolarAngle = Math.PI * 0.46; controls.minDistance = 10; controls.maxDistance = 330;
 controls.autoRotateSpeed = 0.35;
 
-const TIME = { value: 0 }, WIND = { value: 0.5 }, NIGHT = { value: 0 };
+const TIME = { value: 0 }, WIND = { value: 0.5 }, NIGHT = { value: 0 }, LATE = { value: 0 };
 
 // ── สุ่มแบบคงที่ + noise ────────────────────────────────────────
 let _seed = 20261221;
@@ -61,28 +61,38 @@ const fbm = (x, z) => vnoise(x, z) * 0.5 + vnoise(x * 2.03 + 7, z * 2.03) * 0.25
 // ════════════════════════════════════════════════════════════════
 //  ภูมิประเทศ: หุบเขา แม่น้ำ ทะเลสาบ ลานสำนัก
 // ════════════════════════════════════════════════════════════════
-const CAM_AZ = Math.atan2(132, 118);
-const RIVER = [[-7, -104], [-9, -88], [-22, -56], [-34, -20], [-42, 18], [-44, 48]];
-const LAKE = { x: -46, z: 64, r: 21 };
+const CAM_AZ = Math.atan2(HOME_CAM.z, HOME_CAM.x);
+// ผังเมือง: เมืองกำแพงล้อมสี่เหลี่ยม ถนนเป็นตาราง มีคูเมืองรอบ และคลองขุดตัดฝั่งเหนือ
+const CITY_Y = 0.6, WALL = 62, WALL_T = 3.4, WALL_H = 6.5, MOAT = 70.5, CANAL_Z = -36;
+const RIVERS = [
+  [[-33, -136], [-35, -114], [-30, -92], [-28, -72]],   // น้ำตก → คูเมืองเหนือ
+  [[-72, 66], [-86, 72], [-94, 76]],                     // คูเมือง → ทะเลสาบ
+];
+const LAKE = { x: -106, z: 80, r: 20 };
 const WATER_Y = -0.9;
 const LOTS = [];      // { x, z, r, h }
-const PATHS = [];     // [[x,z],[x,z]]
+const PATHS = [];     // ถนนดินนอกเมือง [[x,z],[x,z]]
 function segDist(px, pz, a, b) {
   const dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz;
   const t = l2 ? clamp(((px - a[0]) * dx + (pz - a[1]) * dz) / l2, 0, 1) : 0;
   return Math.hypot(px - a[0] - t * dx, pz - a[1] - t * dz);
 }
-const riverDist = (x, z) => { let m = 1e9; for (let i = 0; i < RIVER.length - 1; i++) m = Math.min(m, segDist(x, z, RIVER[i], RIVER[i + 1])); return m; };
+const riverDist = (x, z) => { let m = 1e9; for (const R of RIVERS) for (let i = 0; i < R.length - 1; i++) m = Math.min(m, segDist(x, z, R[i], R[i + 1])); return m; };
 const pathDist = (x, z) => { let m = 1e9; for (const p of PATHS) m = Math.min(m, segDist(x, z, p[0], p[1])); return m; };
+const cityD = (x, z) => Math.max(Math.abs(x), Math.abs(z));
 function rawH(x, z) {
   const r = Math.hypot(x, z);
   let h = fbm(x * 0.045, z * 0.045) * 3.2 - 0.4;
-  // ช่องเขาเปิดด้านหน้ากล้อง (ไม่ให้ภูเขาบังหุบ)
+  // ช่องเขาเปิดด้านหน้ากล้อง (ไม่ให้ภูเขาบังเมือง)
   let da = Math.abs(Math.atan2(z, x) - CAM_AZ); if (da > Math.PI) da = 2 * Math.PI - da;
-  const m = smooth(72, 125, r) * (1 - 0.88 * (1 - smooth(0.55, 1.15, da)));
+  const m = smooth(98, 150, r) * (1 - 0.88 * (1 - smooth(0.55, 1.15, da)));
   h += m * (16 + fbm(x * 0.028 + 5, z * 0.028) * 46);
-  const rk = 1 - smooth(3.5, 10, riverDist(x, z));
-  h = lerp(h, -2.4, rk * (1 - smooth(93, 99, r)));
+  const cd = cityD(x, z);
+  h = lerp(h, CITY_Y, 1 - smooth(MOAT + 4, MOAT + 16, cd));                 // พื้นเมืองราบ
+  h = lerp(h, -2.4, 1 - smooth(2.6, 4.2, Math.abs(cd - MOAT)));             // คูเมือง
+  if (Math.abs(x) < MOAT) h = lerp(h, -2.4, 1 - smooth(3.6, 4.6, Math.abs(z - CANAL_Z)));   // คลองในเมือง
+  const rk = 1 - smooth(3.5, 9, riverDist(x, z));
+  h = lerp(h, -2.4, rk * (1 - smooth(132, 140, r)));
   const ld = Math.hypot(x - LAKE.x, z - LAKE.z);
   h = lerp(h, -2.8, 1 - smooth(LAKE.r - 7, LAKE.r + 5, ld));
   return h;
@@ -126,7 +136,7 @@ const sun = new THREE.DirectionalLight(0xffffff, 2);
 sun.position.set(80, 120, 40);
 if (QP.shadows) {
   sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
-  Object.assign(sun.shadow.camera, { left: -110, right: 110, top: 110, bottom: -110, near: 10, far: 420 });
+  Object.assign(sun.shadow.camera, { left: -100, right: 100, top: 100, bottom: -100, near: 10, far: 420 });
   sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.4;
 }
 scene.add(sun, sun.target);
@@ -166,6 +176,62 @@ const tileTex = canvasTex(64, 64, (g, w, h) => {
   g.fillStyle = 'rgba(0,0,0,.18)'; for (let y = 0; y < h; y += 16) g.fillRect(0, y, w, 2);
 }, { repeat: true });
 
+// ผนังบ้านชาวบ้าน: ปูนขาว โครงไม้ หน้าต่างบานเล็ก
+function houseDraw(glow) {
+  return (g, w, h) => {
+    g.fillStyle = glow ? '#000' : '#eee6d4'; g.fillRect(0, 0, w, h);
+    if (!glow) { g.fillStyle = 'rgba(120,100,70,.10)'; for (let i = 0; i < 40; i++) g.fillRect(Math.random() * w, Math.random() * h, 6, 3); }
+    g.fillStyle = glow ? '#000' : '#4a3424'; g.fillRect(0, 0, 7, h); g.fillRect(w - 7, 0, 7, h); g.fillRect(0, 0, w, 9);
+    if (!glow) { g.fillStyle = '#8d877a'; g.fillRect(0, h - 16, w, 16); }
+    const x0 = 38, x1 = w - 38, y0 = 34, y1 = 82;
+    g.fillStyle = glow ? '#ffcf86' : '#d9c79a'; g.fillRect(x0, y0, x1 - x0, y1 - y0);
+    g.strokeStyle = glow ? '#000' : '#4a3424'; g.lineWidth = 2;
+    for (let x = x0; x <= x1; x += (x1 - x0) / 4) { g.beginPath(); g.moveTo(x, y0); g.lineTo(x, y1); g.stroke(); }
+    for (let y = y0; y <= y1; y += (y1 - y0) / 4) { g.beginPath(); g.moveTo(x0, y); g.lineTo(x1, y); g.stroke(); }
+    g.lineWidth = 4; g.strokeRect(x0, y0, x1 - x0, y1 - y0);
+  };
+}
+// หน้าร้าน: บานไม้เปิด เห็นชั้นสินค้าข้างใน
+function shopDraw(glow) {
+  return (g, w, h) => {
+    g.fillStyle = glow ? '#000' : '#5b3a22'; g.fillRect(0, 0, w, h);
+    const y0 = 18, y1 = h - 20;
+    g.fillStyle = glow ? '#ffb45e' : '#2e1c12'; g.fillRect(12, y0, w - 24, y1 - y0);
+    if (!glow) {
+      const cols = ['#b8452e', '#d9b25a', '#6d8a4e', '#e8dcc0', '#4f6f8a', '#a8743a'];
+      for (let r = 0; r < 3; r++) { g.fillStyle = '#6a4a2e'; g.fillRect(12, y0 + 18 + r * 30, w - 24, 4); for (let i = 0; i < 6; i++) { g.fillStyle = cols[(r * 5 + i * 7) % cols.length]; g.fillRect(16 + i * 17, y0 + 4 + r * 30, 12, 14); } }
+      g.fillStyle = '#7a5434'; for (let x = 12; x < w - 12; x += 26) g.fillRect(x, y0, 3, y1 - y0);
+    } else { g.fillStyle = '#000'; for (let r = 0; r < 3; r++) g.fillRect(12, y0 + 18 + r * 30, w - 24, 4); }
+    g.fillStyle = glow ? '#000' : '#3a2416'; g.fillRect(0, 0, 10, h); g.fillRect(w - 10, 0, 10, h); g.fillRect(0, 0, w, 14);
+  };
+}
+const houseTex = canvasTex(128, 128, houseDraw(false), { repeat: true });
+const houseGlow = canvasTex(128, 128, houseDraw(true), { repeat: true });
+const shopTex = canvasTex(128, 128, shopDraw(false), { repeat: true });
+const shopGlow = canvasTex(128, 128, shopDraw(true), { repeat: true });
+const brickTex = canvasTex(128, 128, (g, w, h) => {
+  g.fillStyle = '#8e877b'; g.fillRect(0, 0, w, h);
+  for (let y = 0; y < h; y += 16) for (let x = (y / 16) % 2 ? -16 : 0; x < w; x += 32) { const v = 120 + Math.floor(Math.random() * 30); g.fillStyle = `rgb(${v + 22},${v + 16},${v + 4})`; g.fillRect(x + 1, y + 1, 30, 14); }
+}, { repeat: true });
+const paveTex = canvasTex(128, 128, (g, w, h) => {
+  g.fillStyle = '#9d968a'; g.fillRect(0, 0, w, h);
+  for (let y = 0; y < h; y += 32) for (let x = (y / 32) % 2 ? -24 : 0; x < w; x += 48) { const v = 178 + Math.floor(Math.random() * 26); g.fillStyle = `rgb(${v},${v - 6},${v - 18})`; g.fillRect(x + 2, y + 2, 44, 28); }
+}, { repeat: true });
+const laneTex = canvasTex(64, 64, (g, w, h) => {
+  g.fillStyle = '#c7b48e'; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 160; i++) { const v = Math.random(); g.fillStyle = v < 0.5 ? 'rgba(120,96,60,.18)' : 'rgba(255,245,220,.22)'; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
+}, { repeat: true });
+// ไฟหน้าต่างทยอยติดตามความมืด (ต่อหลัง) และทยอยดับตอนดึก — คำนวณบน GPU
+function staggerLit(mat, key) {
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uNight = NIGHT; sh.uniforms.uLate = LATE;
+    sh.vertexShader = 'attribute float aLit; varying float vLit;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vLit = aLit;');
+    sh.fragmentShader = 'uniform float uNight; uniform float uLate; varying float vLit;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      totalEmissiveRadiance *= smoothstep(vLit, vLit + 0.06, uNight * 1.08) * (1.0 - step(fract(vLit * 13.7), uLate * 0.8));`);
+  };
+  mat.customProgramCacheKey = () => 'lit-' + key;
+  return mat;
+}
 const lam = (c, o = {}) => new THREE.MeshLambertMaterial({ color: c, ...o });
 const M = {
   stone: lam(0xc4bcab), stoneD: lam(0x8f887a), red: lam(0xa02a20), redD: lam(0x6e1d18), wood: lam(0x6a4a2e), woodD: lam(0x45301e),
@@ -181,6 +247,14 @@ const M = {
   ember: lam(0x331000, { emissive: 0xff6a1a, emissiveIntensity: 1 }),
   lanternR: lam(0xc0281f, { emissive: 0xff4a24, emissiveIntensity: 0.3 }),
   water2: lam(0x3f7f86),
+  hwall: staggerLit(lam(0xffffff, { map: houseTex, emissiveMap: houseGlow, emissive: 0xffb860, emissiveIntensity: 1.1 }), 'house'),
+  shopf: staggerLit(lam(0xffffff, { map: shopTex, emissiveMap: shopGlow, emissive: 0xffa850, emissiveIntensity: 1.2 }), 'shop'),
+  roofBrown: lam(0x6e625a, { map: tileTex, side: THREE.DoubleSide }),
+  cityWall: lam(0xffffff, { map: brickTex }),
+  pave: lam(0xffffff, { map: paveTex, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+  lane: lam(0xffffff, { map: laneTex, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
+  clothR: lam(0xb0362a, { side: THREE.DoubleSide }), clothB: lam(0x3d5f7a, { side: THREE.DoubleSide }), clothY: lam(0xc9a24a, { side: THREE.DoubleSide }), clothW: lam(0xe8dcc0, { side: THREE.DoubleSide }),
+  veg: lam(0x6f9a4a), well: lam(0x7d776c),
 };
 
 // ── ลม: ใส่ใน vertex shader (GPU ทำ CPU ไม่ต้องขยับอะไร) ──────
@@ -215,14 +289,16 @@ const bambooLeaf = windify(lam(0x5f9a4c, { side: THREE.DoubleSide }), 1.0, 9, 'b
 //  ชุดประกอบ: รวม geometry ต่อวัสดุ → draw call น้อย = CPU เบา
 // ════════════════════════════════════════════════════════════════
 const _o = new THREE.Object3D();
-function kit() {
+function kit(withLit = false) {
   const parts = {};
   const api = {
+    lit: 0,
     add(mk, geo, x = 0, y = 0, z = 0, ry = 0, rx = 0, rz = 0, sx = 1, sy = 1, sz = 1) {
       _o.position.set(x, y, z); _o.rotation.set(rx, ry, rz, 'YXZ'); _o.scale.set(sx, sy, sz); _o.updateMatrix();
       const g = (geo.index ? geo.toNonIndexed() : geo.clone()); g.applyMatrix4(_o.matrix);
       if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
       for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
+      if (withLit) g.setAttribute('aLit', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count).fill(api.lit), 1));
       (parts[mk] ||= []).push(g);
       return api;
     },
@@ -245,10 +321,16 @@ function wallGeo(w, h, d) {
   for (let f = 0; f < 6; f++) for (let i = 0; i < 4; i++) { const k = f * 4 + i; uv.setX(k, uv.getX(k) * Math.max(1, Math.round(sc[f] / 2.4))); }
   return g;
 }
+// กล่องที่ uv ซ้ำตามขนาดจริง (อิฐ/หินไม่ยืด)
+function boxTiled(w, h, d, ts = 2) {
+  const g = new THREE.BoxGeometry(w, h, d), uv = g.attributes.uv, sz = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
+  for (let f = 0; f < 6; f++) for (let i = 0; i < 4; i++) { const k = f * 4 + i; uv.setXY(k, uv.getX(k) * sz[f][0] / ts, uv.getY(k) * sz[f][1] / ts); }
+  return g;
+}
 // หลังคาโค้งแอ่น ชายคางอนขึ้นที่มุม (สไตล์ซ่ง)
-function roofGeo(W, D, H, curl = 0.9, R = null) {
+function roofGeo(W, D, H, curl = 0.9, R = null, N = 12, Mm = 7) {
   R = R ?? Math.max(0, W - D);
-  const N = 12, Mm = 7, pos = [], uv = [], idx = [];
+  const pos = [], uv = [], idx = [];
   const w = W / 2, d = D / 2, r = R / 2;
   const slope = (eA, eB, rA, rB) => {
     const base = pos.length / 3, len = Math.hypot(eB[0] - eA[0], eB[1] - eA[1]);

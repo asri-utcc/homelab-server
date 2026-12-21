@@ -5085,18 +5085,21 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
         accent: '#c084fc'
       };
     }
-    if (id.includes('argon')) {
+    const dynVis = (typeof getModelVisual === 'function') ? getModelVisual(id, optText) : null;
+    const dynLabel = (dynVis && dynVis.familyLabel && dynVis.family !== 'other') ? dynVis.familyLabel : '';
+    if (dynLabel) {
+      const upper = dynLabel.toUpperCase();
       return {
-        name: 'ANTIGRAVITY ARGON CORE',
-        short: 'GEMINI ARGON',
-        detail: baseName || 'Gemini Argon',
+        name: `ANTIGRAVITY ${upper} CORE`,
+        short: baseName || `GEMINI ${upper}`,
+        detail: baseName || `Gemini ${dynLabel}`,
         engine: 'Google DeepMind Agentic Engine',
-        accent: '#a855f7'
+        accent: (dynVis && dynVis.accent) || '#00e5ff'
       };
     }
     return {
       name: 'ANTIGRAVITY CORE',
-      short: baseName || 'GEMINI HYDROGEN',
+      short: baseName || 'GEMINI AI',
       detail: baseName || 'Gemini',
       engine: 'Google DeepMind Agentic Engine',
       accent: '#00e5ff'
@@ -6298,38 +6301,115 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
     const modelSearchInput = document.getElementById('model-search-input');
     const modelFilterTabs = document.getElementById('model-filter-tabs');
     let activeModelFamily = 'all';
-    const MODEL_FAMILY_META = {
-      auto: { label: 'Auto', order: 0 },
-      hydrogen: { label: 'Hydrogen', order: 1 },
-      argon: { label: 'Argon', order: 2 },
-      flash: { label: 'Flash', order: 3 },
-      carbon: { label: 'Carbon', order: 3 },
-      neon: { label: 'Neon', order: 3 },
-      claude: { label: 'Claude', order: 4 },
-      'claude-sub': { label: 'Claude Sub', order: 5 },
-      gpt: { label: 'GPT', order: 6 },
-      'gemini-web': { label: 'Gemini Web', order: 6.5 },
-      deepseek: { label: 'DeepSeek', order: 7 },
-      other: { label: 'อื่นๆ', order: 99 }
+    const MODEL_FAMILY_GROUP_ORDER = {
+      auto: 0,
+      // ทุกตระกูล Gemini ที่ตรวจพบจริง (Neon / Carbon / Helium / Hydrogen / รุ่นอนาคต) อยู่กลุ่ม 10 เรียงตามลำดับจริงจาก backend
+      orchestrator: 20,
+      claude: 30,
+      'claude-sub': 40,
+      gpt: 50,
+      'gemini-web': 60,
+      deepseek: 70,
+      other: 999
     };
+    const MODEL_FAMILY_LABELS = {
+      auto: 'Auto',
+      orchestrator: 'Orchestrator',
+      claude: 'Claude',
+      'claude-sub': 'Claude Sub',
+      gpt: 'GPT',
+      'gemini-web': 'Gemini Web',
+      deepseek: 'DeepSeek',
+      other: 'อื่นๆ'
+    };
+    const DYNAMIC_FAMILY_NOISE = new Set([
+      'gemini', 'google', 'agy', 'antigravity', 'pro', 'ultra', 'lite', 'mini', 'nano',
+      'low', 'medium', 'high', 'xhigh', 'max', 'minimal', 'thinking', 'preview',
+      'latest', 'exp', 'experimental', 'base', 'chat', 'tab', 'model', 'models',
+      'batch', 'fast', 'v1', 'v2', 'v3', 'v4', 'v5'
+    ]);
+    const DYNAMIC_ACCENT_PALETTE = [
+      { accent: '#2dd4bf', bg: 'rgba(45, 212, 191, 0.16)' },
+      { accent: '#60a5fa', bg: 'rgba(96, 165, 250, 0.16)' },
+      { accent: '#f472b6', bg: 'rgba(244, 114, 182, 0.16)' },
+      { accent: '#a78bfa', bg: 'rgba(167, 139, 250, 0.16)' },
+      { accent: '#fbbf24', bg: 'rgba(251, 191, 36, 0.16)' },
+      { accent: '#34d399', bg: 'rgba(52, 211, 153, 0.16)' },
+      { accent: '#fb7185', bg: 'rgba(251, 113, 133, 0.16)' },
+      { accent: '#38bdf8', bg: 'rgba(56, 189, 248, 0.16)' }
+    ];
     let lastFamilyTabsSig = '';
+
+    function dynamicColorForFamily(slug) {
+      let h = 0;
+      const str = String(slug || 'model');
+      for (let i = 0; i < str.length; i++) h = ((h * 31) + str.charCodeAt(i)) >>> 0;
+      return DYNAMIC_ACCENT_PALETTE[h % DYNAMIC_ACCENT_PALETTE.length];
+    }
+
+    function extractDynamicModelFamily(id, displayName) {
+      const s = String(id || '').toLowerCase().trim();
+      const rawName = String(displayName || '').trim();
+      if (s === 'auto') return { family: 'auto', label: 'Auto', isGemini: false };
+      if (s.startsWith('gemini-web-')) return { family: 'gemini-web', label: 'Gemini Web', isGemini: false };
+      if (s.startsWith('claude-code-')) return { family: 'claude-sub', label: 'Claude Sub', isGemini: false };
+      if (s.startsWith('deepseek-')) return { family: 'deepseek', label: 'DeepSeek', isGemini: false };
+      if (s.includes('orchestrator')) return { family: 'orchestrator', label: 'Orchestrator', isGemini: false };
+      if (s.includes('claude')) return { family: 'claude', label: 'Claude', isGemini: false };
+      if (s.startsWith('gpt-') || s.includes('gpt-oss')) return { family: 'gpt', label: 'GPT', isGemini: false };
+
+      // Dynamic codename extraction สำหรับโมเดล Gemini ทั้งหมด (รวม Helium และรุ่นใหม่ในอนาคต)
+      if (s.startsWith('gemini-') || /\bgemini\b/i.test(rawName)) {
+        const pickFrom = (str) => {
+          const toks = String(str || '').toLowerCase().replace(/\([^)]*\)/g, ' ').replace(/[^a-z0-9.]+/g, ' ').trim().split(/\s+/);
+          return toks.find(t => t && !/^\d+(?:\.\d+)*$/.test(t) && !DYNAMIC_FAMILY_NOISE.has(t)) || '';
+        };
+        const slug = pickFrom(s) || pickFrom(rawName);
+        if (slug) {
+          return {
+            family: slug,
+            label: MODEL_FAMILY_LABELS[slug] || (slug.charAt(0).toUpperCase() + slug.slice(1)),
+            isGemini: true
+          };
+        }
+        return { family: 'gemini-pro', label: 'Gemini Pro', isGemini: true };
+      }
+
+      // ค่าย/โมเดลอื่นๆ ที่เพิ่มเข้ามาในอนาคต: ใช้คำแรกของ id เป็นชื่อแท็บอัตโนมัติแทนการโยนเข้า "อื่นๆ"
+      const lead = (s.match(/^([a-z][a-z0-9]{1,18})/) || [])[1];
+      if (lead && !DYNAMIC_FAMILY_NOISE.has(lead)) {
+        return { family: lead, label: lead.charAt(0).toUpperCase() + lead.slice(1), isGemini: false };
+      }
+      return { family: 'other', label: 'อื่นๆ', isGemini: false };
+    }
 
     function renderModelFilterTabs(list) {
       if (!modelFilterTabs) return;
       const counts = {};
-      (list || []).forEach(m => {
-        const fam = getModelVisual(m.id).family || 'other';
+      const labels = {};
+      const firstSeen = {};
+      const isGeminiMap = {};
+      (list || []).forEach((m, idx) => {
+        const vis = getModelVisual(m.id, m.baseName || m.name);
+        const fam = vis.family || 'other';
         counts[fam] = (counts[fam] || 0) + 1;
+        if (!labels[fam]) labels[fam] = vis.familyLabel || MODEL_FAMILY_LABELS[fam] || (fam.charAt(0).toUpperCase() + fam.slice(1));
+        if (firstSeen[fam] === undefined) firstSeen[fam] = idx;
+        if (vis.isGeminiFamily) isGeminiMap[fam] = true;
       });
+      const groupOf = (fam) => {
+        if (MODEL_FAMILY_GROUP_ORDER[fam] !== undefined) return MODEL_FAMILY_GROUP_ORDER[fam];
+        return isGeminiMap[fam] ? 10 : 80;
+      };
       const entries = Object.entries(counts).sort((a, b) => {
-        const oa = MODEL_FAMILY_META[a[0]]?.order ?? 50;
-        const ob = MODEL_FAMILY_META[b[0]]?.order ?? 50;
-        return oa - ob || a[0].localeCompare(b[0]);
+        const ga = groupOf(a[0]);
+        const gb = groupOf(b[0]);
+        return (ga - gb) || ((firstSeen[a[0]] ?? 999) - (firstSeen[b[0]] ?? 999)) || a[0].localeCompare(b[0]);
       });
       if (activeModelFamily !== 'all' && !counts[activeModelFamily]) {
         activeModelFamily = 'all';
       }
-      const sig = activeModelFamily + '|' + entries.map(([f, c]) => `${f}:${c}`).join(',');
+      const sig = activeModelFamily + '|' + entries.map(([f, c]) => `${f}:${c}:${labels[f]}`).join(',');
       if (sig === lastFamilyTabsSig) return;
       lastFamilyTabsSig = sig;
       if (entries.length <= 1) {
@@ -6343,15 +6423,16 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
       const total = (list || []).length;
       const allBtn = `<button type="button" class="model-filter-tab${activeModelFamily === 'all' ? ' is-active' : ''}" data-family="all">ทั้งหมด <span style="opacity:.6">${total}</span></button>`;
       const famBtns = entries.map(([fam, cnt]) => {
-        const label = MODEL_FAMILY_META[fam]?.label || (fam.charAt(0).toUpperCase() + fam.slice(1));
+        const label = labels[fam] || (fam.charAt(0).toUpperCase() + fam.slice(1));
         const activeCls = activeModelFamily === fam ? ' is-active' : '';
         return `<button type="button" class="model-filter-tab${activeCls}" data-family="${esc(fam)}">${esc(label)} <span style="opacity:.6">${cnt}</span></button>`;
       }).join('');
       modelFilterTabs.innerHTML = allBtn + famBtns;
     }
 
-    function getModelVisual(id) {
+    function getModelVisual(id, displayName) {
       const s = (id || '').toLowerCase();
+      const dyn = extractDynamicModelFamily(id, displayName);
       let tier = 'Balanced';
       let tierColor = '#38bdf8';
       if (s.includes('xhigh')) { tier = 'XHigh · Deepest'; tierColor = '#c084fc'; }
@@ -6362,6 +6443,7 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
       if (s === 'auto') {
         return {
           family: 'auto',
+          familyLabel: 'Auto',
           accent: '#e879f9',
           bg: 'rgba(232, 121, 249, 0.16)',
           tier: 'Auto · Router',
@@ -6377,16 +6459,20 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
         const webAccLabel = gwAccId === 'acc2' ? 'Web #2' : 'Web #1';
         const accent = gwAccId === 'acc2' ? '#06b6d4' : '#10b981';
         const bg = gwAccId === 'acc2' ? 'rgba(6, 182, 212, 0.16)' : 'rgba(16, 185, 129, 0.16)';
-        const tierLbl = sub === 'carbon' ? `${webAccLabel} · Coding/Pro` : (sub === 'neon' ? `${webAccLabel} · Thinking` : (sub === 'hydrogen' ? `${webAccLabel} · General` : `${webAccLabel} · Auto`));
+        const subCap = sub ? (sub.charAt(0).toUpperCase() + sub.slice(1)) : 'Auto';
+        const tierLbl = sub === 'carbon' ? `${webAccLabel} · Coding/Pro` : (sub === 'neon' ? `${webAccLabel} · Thinking` : (sub === 'helium' ? `${webAccLabel} · Helium` : (sub === 'hydrogen' ? `${webAccLabel} · General` : `${webAccLabel} · ${subCap}`)));
         const descTxt = sub === 'carbon'
           ? `Gemini ${webAccLabel} Pro · โค้ดและงานซับซ้อนผ่านเว็บ (Tool Calling + Vision)`
           : (sub === 'neon'
             ? `Gemini ${webAccLabel} Pro · วิเคราะห์เจาะลึกผ่านเว็บ (Tool Calling + Vision)`
-            : (sub === 'hydrogen'
-              ? `Gemini ${webAccLabel} Pro · 4 Hydrogen งานทั่วไปผ่านเว็บ (Tool Calling + Vision)`
-              : `Gemini ${webAccLabel} Pro · โมเดลอัตโนมัติผ่านเว็บ (Tool Calling + Vision)`));
+            : (sub === 'helium'
+              ? `Gemini ${webAccLabel} Pro · Helium รุ่นใหม่ผ่านเว็บ (Tool Calling + Vision)`
+              : (sub === 'hydrogen'
+                ? `Gemini ${webAccLabel} Pro · Hydrogen งานทั่วไปผ่านเว็บ (Tool Calling + Vision)`
+                : `Gemini ${webAccLabel} Pro · โมเดล${sub === 'auto' ? 'อัตโนมัติ' : (' ' + subCap)}ผ่านเว็บ (Tool Calling + Vision)`)));
         return {
           family: 'gemini-web',
+          familyLabel: 'Gemini Web',
           accent,
           bg,
           tier: tierLbl,
@@ -6404,6 +6490,7 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
         const cEffortLabel = cEffort ? ({ low: 'Low', medium: 'Medium', high: 'High', xhigh: 'XHigh', max: 'Max' }[cEffort]) : null;
         return {
           family: 'claude-sub',
+          familyLabel: 'Claude Sub',
           accent: '#fb923c',
           bg: 'rgba(251, 146, 60, 0.16)',
           tier: cEffortLabel ? ('Claude.ai Sub · Effort ' + cEffortLabel) : 'Claude.ai Sub',
@@ -6419,6 +6506,7 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
         const isVision = s.includes('flash');
         return {
           family: 'deepseek',
+          familyLabel: 'DeepSeek',
           accent: '#22d3ee',
           bg: 'rgba(34, 211, 238, 0.15)',
           tier: isVision ? 'Vision · Multimodal' : 'Pro · Reasoning',
@@ -6429,71 +6517,86 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
       }
       if (s.includes('orchestrator')) {
         return {
-          family: 'argon', accent: '#c084fc', bg: 'rgba(192, 132, 252, 0.14)',
+          family: 'orchestrator', familyLabel: 'Orchestrator', accent: '#c084fc', bg: 'rgba(192, 132, 252, 0.14)',
           tier, tierColor, desc: 'ควบคุมประสานงานหลาย Agent อัตโนมัติ',
           svg: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#c084fc" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 20 7 20 17 12 22 4 17 4 7"/><circle cx="12" cy="12" r="3"/><line x1="12" y1="2" x2="12" y2="9"/><line x1="20" y1="17" x2="14.6" y2="13.5"/><line x1="4" y1="17" x2="9.4" y2="13.5"/></svg>`
         };
       }
-      if (s.includes('argon')) {
+      if (dyn.family === 'helium') {
         return {
-          family: 'argon', accent: '#a855f7', bg: 'rgba(168, 85, 247, 0.16)',
-          tier, tierColor, desc: 'โมเดลวิเคราะห์เชิงลึกและสถาปัตยกรรม',
+          family: 'helium', familyLabel: 'Helium', isGeminiFamily: true, accent: '#2dd4bf', bg: 'rgba(45, 212, 191, 0.16)',
+          tier, tierColor, desc: 'โมเดล Helium รุ่นใหม่ · ฉลาด เร็ว และประหยัดโทเคน',
+          svg: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2dd4bf" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2.6" fill="#2dd4bf"/><circle cx="12" cy="12" r="7.5" stroke-dasharray="4 3"/><circle cx="19.5" cy="12" r="1.5" fill="#2dd4bf"/><circle cx="4.5" cy="12" r="1.5" fill="#2dd4bf"/></svg>`
+        };
+      }
+      if (dyn.family === 'argon') {
+        return {
+          family: 'argon', familyLabel: 'Argon', isGeminiFamily: true, accent: '#a855f7', bg: 'rgba(168, 85, 247, 0.16)',
+          tier, tierColor, desc: 'โมเดล Argon วิเคราะห์เชิงลึกและสถาปัตยกรรม',
           svg: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#a855f7" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L15.2 8.8L22 12L15.2 15.2L12 22L8.8 15.2L2 12L8.8 8.8Z"/><circle cx="12" cy="12" r="2.2" fill="#a855f7"/></svg>`
         };
       }
-      if (s.includes('carbon')) {
+      if (dyn.family === 'carbon') {
         return {
-          family: 'carbon', accent: '#a3a3a3', bg: 'rgba(163, 163, 163, 0.16)',
-          tier, tierColor, desc: 'โมเดล Carbon สมดุลงานทั่วไป',
+          family: 'carbon', familyLabel: 'Carbon', isGeminiFamily: true, accent: '#a3a3a3', bg: 'rgba(163, 163, 163, 0.16)',
+          tier, tierColor, desc: 'โมเดล Carbon สมดุลงานทั่วไปและโค้ด',
           svg: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#a3a3a3" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 21 8 21 16 12 22 3 16 3 8"/><circle cx="12" cy="12" r="2.6" fill="#a3a3a3"/></svg>`
         };
       }
-      if (s.includes('neon')) {
+      if (dyn.family === 'neon') {
         return {
-          family: 'neon', accent: '#4ade80', bg: 'rgba(74, 222, 128, 0.16)',
-          tier, tierColor, desc: 'โมเดล Neon',
+          family: 'neon', familyLabel: 'Neon', isGeminiFamily: true, accent: '#4ade80', bg: 'rgba(74, 222, 128, 0.16)',
+          tier, tierColor, desc: 'โมเดลเรือธง Neon · คิดวิเคราะห์และแก้โจทย์ยากขั้นสูง',
           svg: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#4ade80" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 21 8 21 16 12 22 3 16 3 8"/><circle cx="12" cy="12" r="2.6" fill="#4ade80"/></svg>`
         };
       }
-      if (s.includes('hydrogen')) {
+      if (dyn.family === 'hydrogen') {
         return {
-          family: 'hydrogen', accent: '#38bdf8', bg: 'rgba(56, 189, 248, 0.16)',
-          tier, tierColor, desc: 'โมเดลเรือธงรุ่นใหม่ งานโค้ดและคำสั่งทั่วไป',
+          family: 'hydrogen', familyLabel: 'Hydrogen', isGeminiFamily: true, accent: '#38bdf8', bg: 'rgba(56, 189, 248, 0.16)',
+          tier, tierColor, desc: 'โมเดล Hydrogen · งานโค้ดและคำสั่งทั่วไป',
           svg: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2.6" fill="#38bdf8"/><ellipse cx="12" cy="12" rx="9.5" ry="4.2" transform="rotate(30 12 12)"/><ellipse cx="12" cy="12" rx="9.5" ry="4.2" transform="rotate(-30 12 12)"/></svg>`
         };
       }
-      if (s.includes('flash')) {
+      if (dyn.family === 'flash') {
         return {
-          family: 'flash', accent: '#22d3ee', bg: 'rgba(34, 211, 238, 0.15)',
+          family: 'flash', familyLabel: 'Flash', isGeminiFamily: true, accent: '#22d3ee', bg: 'rgba(34, 211, 238, 0.15)',
           tier, tierColor, desc: 'ตอบสนองความเร็วสูง ประหยัดโควตา',
           svg: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fbbf24" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 4 14 11 14 10 22 20 10 13 10 13 2" fill="rgba(251,191,36,0.22)"/></svg>`
         };
       }
       if (s.includes('claude-opus')) {
         return {
-          family: 'claude', accent: '#fb923c', bg: 'rgba(251, 146, 60, 0.16)',
+          family: 'claude', familyLabel: 'Claude', accent: '#fb923c', bg: 'rgba(251, 146, 60, 0.16)',
           tier, tierColor, desc: 'Anthropic Opus · วิเคราะห์และเขียนโค้ดขั้นสูง',
           svg: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fb923c" stroke-width="1.8" stroke-linecap="round"><path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5L4.2 16.5"/><circle cx="12" cy="12" r="2.5" fill="#fb923c"/></svg>`
         };
       }
       if (s.includes('claude')) {
         return {
-          family: 'claude', accent: '#f59e0b', bg: 'rgba(245, 158, 11, 0.15)',
+          family: 'claude', familyLabel: 'Claude', accent: '#f59e0b', bg: 'rgba(245, 158, 11, 0.15)',
           tier, tierColor, desc: 'Anthropic Sonnet · สมดุลเร็วและแม่นยำ',
           svg: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 16H5L12 3z"/><path d="M8.5 14h7"/></svg>`
         };
       }
-      if (s.includes('gpt')) {
+      if (dyn.family === 'gpt') {
         return {
-          family: 'gpt', accent: '#34d399', bg: 'rgba(52, 211, 153, 0.15)',
-          tier, tierColor, desc: 'Open-Weight 120B · โมเดลอเนกประสงค์',
+          family: 'gpt', familyLabel: 'GPT', accent: '#34d399', bg: 'rgba(52, 211, 153, 0.15)',
+          tier, tierColor, desc: 'Open-Weight · โมเดลอเนกประสงค์',
           svg: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M8 12a4 4 0 0 1 8 0c0 2.2-1.8 4-4 4"/><circle cx="12" cy="12" r="1.4" fill="#34d399"/></svg>`
         };
       }
+      // Dynamic visual สำหรับโมเดลตระกูลใหม่ทุกตัวในอนาคต (เช่น Lithium / Xenon / Orion) — ไม่โยนเข้า "อื่นๆ"
+      const pal = dyn.family !== 'other' ? dynamicColorForFamily(dyn.family) : { accent: '#94a3b8', bg: 'rgba(148, 163, 184, 0.14)' };
       return {
-        family: 'other', accent: '#94a3b8', bg: 'rgba(148, 163, 184, 0.14)',
-        tier, tierColor, desc: 'AI Model',
-        svg: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="1.8"><rect x="5" y="5" width="14" height="14" rx="3"/><circle cx="12" cy="12" r="2.5"/></svg>`
+        family: dyn.family,
+        familyLabel: dyn.label,
+        isGeminiFamily: !!dyn.isGemini,
+        accent: pal.accent,
+        bg: pal.bg,
+        tier,
+        tierColor,
+        desc: dyn.family !== 'other' ? `โมเดล ${dyn.isGemini ? 'Gemini ' : ''}${dyn.label}` : 'AI Model',
+        svg: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="${pal.accent}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 21 8 21 16 12 22 3 16 3 8"/><circle cx="12" cy="12" r="2.6" fill="${pal.accent}"/></svg>`
       };
     }
 
@@ -6623,7 +6726,7 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
           curName += ' · ' + cur.label;
         }
       }
-      const vis = getModelVisual(curId);
+      const vis = getModelVisual(curId, curName);
       const q = getModelQuotaInfo(curId);
       const pctText = q.isAuto ? 'AUTO' : q.isDeepSeek
         ? (q.dsOk ? `$${q.dsTotal}` : '$--')
@@ -6732,7 +6835,7 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
 
       renderModelFilterTabs(expanded);
       const filtered = expanded.filter(m => {
-        const vis = getModelVisual(m.id);
+        const vis = getModelVisual(m.id, m.baseName || m.name);
         if (activeModelFamily !== 'all' && vis.family !== activeModelFamily) return false;
         if (qText && !m.name.toLowerCase().includes(qText) && !m.id.toLowerCase().includes(qText)) return false;
         return true;
@@ -6745,7 +6848,7 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
 
       modelPickerGrid.innerHTML = '';
       filtered.forEach(m => {
-        const vis = getModelVisual(m.id);
+        const vis = getModelVisual(m.id, m.baseName || m.name);
         const q = getModelQuotaInfo(m.id, m.acc || undefined);
         const isSelected = m.id === curId && (!m.acc || m.acc === effChosen);
         const pct = q.remainingPct !== null ? q.remainingPct : 100;

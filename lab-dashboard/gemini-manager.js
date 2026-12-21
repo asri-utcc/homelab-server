@@ -4023,11 +4023,29 @@ async function _getQuotaSummaryFresh({ accountId = 'g1', force = false } = {}) {
             };
         };
 
-        // ── Pool definitions: ทุก pool ที่ระบบรู้จัก (data-driven, ไม่ hardcode ยอด) ──
+        // ── Pool definitions: ทุก pool ที่ระบบรู้จัก (data-driven, ชื่อ pool คำนวณสดจากโมเดลจริงในระบบ) ──
+        const dynamicGeminiPoolName = () => {
+            try {
+                const fams = (typeof aiRouter.activeFamilies === 'function' ? aiRouter.activeFamilies() : [])
+                    .filter(f => f && f.engine === 'agy' && !f.requires && /^gemini/i.test(f.id || f.prefix || '') && !/argon/i.test(f.id || ''));
+                const names = [];
+                for (const f of fams) {
+                    const lbl = String(f.label || f.id || '').replace(/^Gemini(?:\s+\d+(?:\.\d+)?)?\s+/i, '').trim();
+                    if (lbl && !names.includes(lbl)) names.push(lbl);
+                }
+                if (names.length) return `Gemini Models (${names.slice(0, 4).join(' / ')})`;
+            } catch (_) {}
+            return 'Gemini Models';
+        };
+        const dynamicClaudePoolName = (list) => {
+            const hasGpt = (list || []).some(m => /gpt/i.test(m.id || '') || /OPENAI/i.test(m.provider || ''));
+            return hasGpt ? 'Claude & GPT Models' : 'Claude Models';
+        };
         const POOL_DEFS = [
             {
                 id: 'gemini',
-                name: 'Gemini Models (Hydrogen / Flash / Pro)',
+                name: 'Gemini Models',
+                dynamicName: dynamicGeminiPoolName,
                 color: '#38bdf8',
                 match: m => !/argon/i.test(m.id) && (
                     /GOOGLE/i.test(m.provider || '') || m.id.startsWith('gemini-') || m.id.startsWith('chat_') || m.id.startsWith('tab_')
@@ -4035,7 +4053,8 @@ async function _getQuotaSummaryFresh({ accountId = 'g1', force = false } = {}) {
             },
             {
                 id: 'claude',
-                name: 'Claude & GPT Models',
+                name: 'Claude Models',
+                dynamicName: dynamicClaudePoolName,
                 color: '#fb923c',
                 match: m => !/argon/i.test(m.id) && (
                     /claude|gpt/i.test(m.id) || /ANTHROPIC|OPENAI/i.test(m.provider || '')
@@ -4065,7 +4084,8 @@ async function _getQuotaSummaryFresh({ accountId = 'g1', force = false } = {}) {
                 continue;
             }
             matched.forEach(m => claimed.add(m.id));
-            const pool = pickPool(def.id, def.name, m => matched.includes(m), def.color);
+            const poolLabel = typeof def.dynamicName === 'function' ? def.dynamicName(matched) : def.name;
+            const pool = pickPool(def.id, poolLabel, m => matched.includes(m), def.color);
             if (pool) pools.push(pool);
         }
 

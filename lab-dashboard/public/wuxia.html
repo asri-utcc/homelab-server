@@ -59,25 +59,102 @@
   .seal { display: inline-block; background: var(--seal); color: #fff4e0; font-family: var(--brush); padding: 1px 6px 0; border-radius: 3px; transform: rotate(-4deg); box-shadow: 0 0 0 1px rgba(255,255,255,.25) inset; line-height: 1.25; }
   .ui { position: fixed; z-index: 5; }
 
-  /* ── หัวเรื่อง ── */
-  #title { top: 14px; left: 14px; padding: 9px 14px 10px 12px; display: flex; gap: 10px; align-items: center; max-width: 365px; }
-  #title .big { font-family: var(--brush); font-size: 40px; line-height: 1; color: var(--seal); text-shadow: 0 1px 0 rgba(255,255,255,.3); }
+  /* ── หัวเรื่อง (ม้วนเวลา-ฟ้าดิน) ── */
+  #title { top: 14px; left: 14px; padding: 8px 13px 9px 11px; display: flex; gap: 10px; align-items: center; max-width: 348px; }
+  #title .big { font-family: var(--brush); font-size: 38px; line-height: 1; color: var(--seal); text-shadow: 0 1px 0 rgba(255,255,255,.3); flex: none; }
   body.night #title .big { color: #e0574a; }
-  #title .t1 { font-family: var(--thai-h); font-size: 18px; line-height: 1.2; }
-  #title .t2 { font-size: 11.5px; max-width: 285px; color: var(--ink-soft); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #title .t1 { font-family: var(--thai-h); font-size: 17px; line-height: 1.18; display: flex; align-items: baseline; gap: 7px; }
+  #title .t1 .clk { font-family: 'Noto Serif Thai', serif; font-size: 13.5px; font-weight: 700; color: var(--ink); }
+  #title .t2 { font-size: 11.5px; max-width: 274px; color: var(--ink-soft); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #title .t2 b { color: var(--ink); }
+  #celestialRow { display: flex; align-items: center; gap: 6px; margin-top: 3px; font-size: 11.5px; color: var(--ink); cursor: pointer; padding: 2px 5px; margin-left: -5px; border-radius: 3px; transition: background .15s; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 280px; }
+  #celestialRow:hover, #celestialRow.on { background: rgba(184,138,46,.18); }
+  #celestialRow .pray-live { color: var(--gold); font-weight: 700; }
+  #celestialRow .sep-dot { opacity: .45; }
 
-  /* ── KPI แผ่นป้าย ── */
-  #kpis { top: 14px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; }
-  #kpis .k { position: relative; min-width: 112px; padding: 7px 12px 8px; text-align: left; }
-  #kpis .k .h { font-size: 11px; color: var(--ink-soft); display: flex; gap: 6px; align-items: baseline; white-space: nowrap; }
-  #kpis .k .h .zh { font-family: var(--brush); font-size: 16px; color: var(--seal); }
-  body.night #kpis .k .h .zh { color: #e0574a; }
-  #kpis .k .v { font-size: 20px; font-weight: 700; line-height: 1.2; }
-  #kpis .k .v.warn { color: var(--warn); } #kpis .k .v.bad { color: var(--bad); }
-  #kpis .k .s { font-size: 11px; color: var(--ink-soft); white-space: nowrap; }
-  #kpis .bar { height: 3px; background: rgba(139,106,60,.25); border-radius: 2px; margin-top: 3px; overflow: hidden; }
-  #kpis .bar i { display: block; height: 100%; width: 0; background: var(--gold); transition: width 1s, background 1s; }
+  /* ── ม้วนชีพจรยุทธภพ (แถบเดียวเงียบๆ มองผ่านตาเห็นครบ แทน 7 กล่องเดิม) ── */
+  #pulse { top: 14px; left: 50%; transform: translateX(-50%); display: flex; align-items: stretch; padding: 5px 6px; gap: 2px; max-width: calc(100vw - 610px); }
+  #pulse .pseg { all: unset; cursor: pointer; display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 3px 10px; border-radius: 3px; position: relative; transition: background .15s; min-width: 0; }
+  #pulse .pseg:hover, #pulse .pseg.on { background: rgba(184,138,46,.18); }
+  #pulse .pseg + .pseg::before { content: ''; position: absolute; left: -1px; top: 16%; bottom: 16%; width: 1px; background: rgba(139,106,60,.36); }
+  #pulse .ph { font-size: 10.5px; color: var(--ink-soft); display: flex; align-items: baseline; gap: 5px; white-space: nowrap; line-height: 1.1; }
+  #pulse .ph .zh { font-family: var(--brush); font-size: 14.5px; color: var(--seal); }
+  body.night #pulse .ph .zh { color: #e0574a; }
+  #pulse .pv { font-size: 14px; font-weight: 700; line-height: 1.25; white-space: nowrap; display: flex; align-items: center; gap: 8px; }
+  #pulse .ps { font-size: 10.5px; color: var(--ink-soft); white-space: nowrap; line-height: 1.15; }
+  #pulse .pv.warn { color: var(--warn); } #pulse .pv.bad { color: var(--bad); }
+  /* แถบปราณจิ๋ว (CPU/RAM/Disk & โควตา AI) */
+  .mbars { display: flex; align-items: center; gap: 8px; }
+  .mbar { display: flex; flex-direction: column; gap: 2px; min-width: 44px; }
+  .mbar .ml { display: flex; justify-content: space-between; gap: 4px; font-size: 10.5px; line-height: 1.1; color: var(--ink-soft); }
+  .mbar .ml b { color: var(--ink); font-weight: 700; }
+  .mbar .ml b.warn { color: var(--warn); } .mbar .ml b.bad { color: var(--bad); } .mbar .ml b.ok { color: var(--ok); }
+  .mbar .mt { height: 4px; background: rgba(139,106,60,.24); border-radius: 2px; overflow: hidden; }
+  .mbar .mt i { display: block; height: 100%; width: 0; background: var(--ok); border-radius: 2px; transition: width .8s ease, background .6s ease; }
+  .mbar .mt i.warn { background: var(--warn); } .mbar .mt i.bad { background: var(--bad); } .mbar .mt i.gold { background: var(--gold); }
+  #p-svc.has-bad { background: rgba(192,40,31,.15); box-shadow: inset 0 0 0 1px rgba(192,40,31,.55); }
+  #p-svc.has-bad .pv { color: var(--bad); }
+
+  /* ── กระดานเทียบศูนย์งาน (Quiet-by-Default: ว่าง = ยุบเงียบ · มีงาน = ผุดตราหยก) ── */
+  #workStrip { top: 124px; left: 66px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: min(560px, calc(100vw - 440px)); pointer-events: none; }
+  #workStrip .ws-seal { pointer-events: auto; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; font-size: 12px; border-radius: 4px; background: linear-gradient(180deg, var(--paper), var(--paper2)); border: 1px solid var(--edge); color: var(--ink); box-shadow: 0 3px 12px rgba(0,0,0,.16); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); transition: transform .15s, background .2s, border-color .2s, opacity .8s; white-space: nowrap; }
+  #workStrip .ws-seal:hover { transform: translateY(-1px); border-color: var(--gold); }
+  #workStrip .ws-seal.ws-calm { font-size: 11.5px; color: var(--ink-soft); padding: 3px 9px; opacity: .82; }
+  #workStrip .ws-seal.ws-gold { border-color: var(--gold); box-shadow: 0 3px 14px rgba(184,138,46,.26); }
+  #workStrip .ws-seal.ws-jade { border-color: var(--ok); }
+  #workStrip .ws-seal.ws-bad { border-color: var(--bad); background: linear-gradient(180deg, rgba(192,40,31,.88), rgba(145,25,18,.92)); color: #fff6e6; box-shadow: 0 4px 16px rgba(192,40,31,.38); }
+  #workStrip .ws-seal.on { box-shadow: 0 0 0 2px var(--gold), 0 4px 14px rgba(0,0,0,.22); }
+  #workStrip .ws-seal .cnt { font-weight: 700; padding: 0 5px; border-radius: 9px; background: rgba(139,106,60,.18); font-size: 11px; }
+  #workStrip .ws-seal.ws-bad .cnt { background: rgba(255,255,255,.22); color: #fff; }
+  #workStrip .ws-pulse { width: 7px; height: 7px; border-radius: 50%; background: var(--gold); animation: wsPulse 1.5s infinite; flex: none; }
+  #workStrip .ws-seal.ws-bad .ws-pulse { background: #ffe0a8; }
+  #workStrip .ws-seal.ws-jade .ws-pulse { background: var(--ok); }
+  @keyframes wsPulse { 0%,100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.45); opacity: .5; } }
+
+  /* ── ม้วนคลี่รายละเอียด 1 ชั้น (Shallow Ink-Scroll Drawer: ศูนย์งาน / โควตา / ละหมาด / สำนัก) ── */
+  #drawer { top: 160px; left: 66px; width: 400px; max-width: calc(100vw - 120px); max-height: calc(100% - 278px); overflow: auto; padding: 13px 15px 12px; display: none; z-index: 7; transition: max-height .28s ease; }
+  body.tl-collapsed #drawer { max-height: calc(100% - 210px); }
+  #drawer.show { display: block; animation: drIn .22s cubic-bezier(.2,.8,.2,1); }
+  @keyframes drIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+  #drawer .dr-hd { display: flex; align-items: center; gap: 8px; border-bottom: 1.5px solid var(--seal); padding-bottom: 7px; margin-bottom: 8px; }
+  #drawer .dr-hd h3 { margin: 0; font-family: var(--thai-h); font-size: 17px; flex: 1; display: flex; align-items: center; gap: 7px; }
+  #drawer .dr-hd button { all: unset; cursor: pointer; font-size: 13px; padding: 2px 7px; border-radius: 3px; border: 1px solid var(--edge); color: var(--ink-soft); }
+  #drawer .dr-hd button:hover { background: rgba(184,138,46,.18); color: var(--ink); }
+  #drawer .dr-hd .dr-x { border: 0; font-size: 17px; padding: 0 4px; }
+  #drawer .dr-sec { font-size: 11.5px; font-weight: 700; color: var(--ink-soft); margin: 9px 0 4px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px dotted rgba(139,106,60,.35); padding-bottom: 2px; }
+  #drawer .dr-sec:first-of-type { margin-top: 2px; }
+  #drawer .dr-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 7px; border-radius: 3px; font-size: 12.5px; border-bottom: 1px dotted rgba(139,106,60,.25); text-decoration: none; color: var(--ink); }
+  #drawer a.dr-item:hover, #drawer .dr-item.click:hover { background: rgba(184,138,46,.16); cursor: pointer; }
+  #drawer .dr-item .lt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+  #drawer .dr-item .rt { font-size: 11.5px; color: var(--ink-soft); white-space: nowrap; flex: none; font-weight: 600; }
+  #drawer .dr-empty { font-size: 12px; color: var(--ink-soft); padding: 6px 4px; font-style: italic; }
+  #drawer .dr-qrow { padding: 6px 0; border-bottom: 1px dotted rgba(139,106,60,.3); }
+  #drawer .dr-qtop { display: flex; justify-content: space-between; align-items: baseline; font-size: 12.5px; gap: 8px; }
+  #drawer .dr-qtop b { font-weight: 700; }
+  #drawer .dr-qtop .rst { font-size: 11px; color: var(--ink-soft); }
+  #drawer .dr-qbar { height: 6px; background: rgba(139,106,60,.22); border-radius: 3px; overflow: hidden; margin-top: 4px; }
+  #drawer .dr-qbar i { display: block; height: 100%; border-radius: 3px; transition: width .6s ease; }
+  #drawer .dr-pgrid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; margin: 6px 0; }
+  #drawer .dr-pcell { text-align: center; padding: 6px 3px; border-radius: 4px; border: 1px solid rgba(139,106,60,.32); background: rgba(184,138,46,.07); font-size: 11px; }
+  #drawer .dr-pcell.next { border-color: var(--gold); background: rgba(184,138,46,.22); box-shadow: 0 0 0 1px var(--gold) inset; }
+  #drawer .dr-pcell.past { opacity: .55; }
+  #drawer .dr-pcell .pn { color: var(--ink-soft); font-size: 10.5px; }
+  #drawer .dr-pcell .pt { font-size: 13px; font-weight: 700; margin-top: 2px; color: var(--ink); }
+  #drawer .dr-links { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 10px; }
+  #drawer .dr-links a, #drawer .dr-links button { all: unset; cursor: pointer; font-size: 12px; padding: 4px 11px; border-radius: 3px; background: var(--seal); color: #fff4e0; }
+  #drawer .dr-links a.alt, #drawer .dr-links button.alt { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1px var(--edge); }
+
+  /* ── พักสายตาอัตโนมัติ (Ambient Dimming หลังไม่ขยับเมาส์ 45 วิ) + โหมดฌานสงบ (Z) ── */
+  #title, #pulse, #tools, #camPad, #perf, #timeline, #workStrip .ws-calm { transition: opacity 1.1s ease, background 3s, color 3s, border-color 3s; }
+  body.ambient-dim #title, body.ambient-dim #pulse, body.ambient-dim #tools, body.ambient-dim #camPad, body.ambient-dim #perf, body.ambient-dim #timeline, body.ambient-dim #workStrip .ws-calm { opacity: 0.60; }
+  body.ambient-dim #title:hover, body.ambient-dim #pulse:hover, body.ambient-dim #tools:hover, body.ambient-dim #camPad:hover, body.ambient-dim #perf:hover, body.ambient-dim #timeline:hover, body.ambient-dim #workStrip:hover .ws-calm { opacity: 1 !important; transition: opacity .2s ease; }
+  body.ambient-dim #pulse:has(.has-bad) { opacity: 0.94; }
+  body.ambient-dim #workStrip .ws-seal:not(.ws-calm) { opacity: 0.94; }
+  body.zen #title, body.zen #pulse, body.zen #tools, body.zen #dir, body.zen #drawer, body.zen #camPad, body.zen #perf, body.zen #timeline, body.zen #timeslider, body.zen #workStrip .ws-calm { opacity: 0 !important; pointer-events: none !important; }
+  body.zen #workStrip .ws-seal:not(.ws-bad) { opacity: 0 !important; pointer-events: none !important; }
+  #zenExit { display: none; bottom: 14px; right: 14px; padding: 5px 12px; font-size: 12px; cursor: pointer; z-index: 8; opacity: .72; }
+  #zenExit:hover { opacity: 1; }
+  body.zen #zenExit { display: inline-flex; align-items: center; gap: 6px; }
 
   /* ── แถบเครื่องมือ ── */
   #tools { top: 50%; left: 14px; transform: translateY(-50%); display: flex; flex-direction: column; gap: 4px; padding: 8px 6px; }
@@ -86,11 +163,11 @@
   #tools button.on { background: rgba(179,38,30,.16); box-shadow: inset 0 0 0 1px var(--seal); }
   #tools button .q { font-family: var(--brush); font-size: 17px; color: var(--seal); }
   #tools hr { width: 70%; border: 0; border-top: 1px dashed var(--edge); margin: 3px auto; }
-  #tools button[data-tip]:hover::after { content: attr(data-tip); position: absolute; left: 46px; white-space: nowrap; font-size: 12px; padding: 4px 8px; background: var(--paper2); border: 1px solid var(--edge); border-radius: 3px; color: var(--ink); }
+  #tools button[data-tip]:hover::after { content: attr(data-tip); position: absolute; left: 46px; white-space: nowrap; font-size: 12px; padding: 4px 8px; background: var(--paper2); border: 1px solid var(--edge); border-radius: 3px; color: var(--ink); z-index: 20; }
 
-  /* ── ทำเนียบสำนัก ── */
-  #dir { top: 122px; left: 66px; width: 236px; max-height: calc(100% - 212px); overflow: auto; padding: 10px 10px 8px; transition: max-height .28s ease; }
-  body.tl-collapsed #dir { max-height: calc(100% - 142px); }
+  /* ── ทำเนียบสำนัก (ปิดเป็นค่าเริ่มต้นเพื่อให้วิวซ้ายโล่ง · กด D เพื่อเปิด) ── */
+  #dir { top: 160px; left: 66px; width: 242px; max-height: calc(100% - 256px); overflow: auto; padding: 10px 10px 8px; transition: max-height .28s ease; }
+  body.tl-collapsed #dir { max-height: calc(100% - 190px); }
   #dir h3 { margin: 0 0 6px; font-family: var(--thai-h); font-size: 16px; display: flex; gap: 8px; align-items: center; }
   #dir .it { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 3px; cursor: pointer; font-size: 12.5px; border-bottom: 1px dotted rgba(139,106,60,.35); }
   #dir .it:hover, #dir .it.sel { background: rgba(184,138,46,.16); }
@@ -181,7 +258,9 @@
   #trackPow { position: absolute; inset: 0; width: 100%; height: 100%; }
   #track .sh { position: absolute; top: 0; bottom: 0; border-left: 1px solid rgba(255,255,255,.35); font-family: var(--brush); font-size: 13px; color: rgba(255,255,255,.92); padding-left: 3px; text-shadow: 0 1px 2px rgba(0,0,0,.5); pointer-events: none; }
   #track .mk { position: absolute; top: -9px; transform: translateX(-50%); font-size: 13px; cursor: default; }
-  #track .mk:hover::after { content: attr(data-t); position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); white-space: nowrap; background: var(--paper2); border: 1px solid var(--edge); padding: 3px 8px; font-size: 12px; border-radius: 3px; color: var(--ink); }
+  #track .mk.pray { top: auto; bottom: -2px; font-size: 11px; color: #ffe69c; text-shadow: 0 1px 3px rgba(0,0,0,.85); opacity: .92; }
+  #track .mk.pray.next { font-size: 13px; color: #ffcf54; filter: drop-shadow(0 0 4px rgba(255,200,80,.9)); }
+  #track .mk:hover::after { content: attr(data-t); position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); white-space: nowrap; background: var(--paper2); border: 1px solid var(--edge); padding: 3px 8px; font-size: 12px; border-radius: 3px; color: var(--ink); z-index: 12; }
   #track .now { position: absolute; top: -4px; bottom: -4px; width: 3px; margin-left: -1px; background: var(--seal); box-shadow: 0 0 6px var(--seal); border-radius: 2px; pointer-events: none; }
   #feed { display: flex; gap: 16px; font-size: 12px; color: var(--ink-soft); margin-top: 5px; white-space: nowrap; overflow: hidden; height: 17px; }
 
@@ -206,8 +285,9 @@
   #loading .c { text-align: center; }
   #loading .c div:first-child { font-size: 84px; color: #b3261e; }
   #loading .c div:last-child { font-family: 'Noto Serif Thai', serif; font-size: 15px; color: #6d5a45; }
-  body.kiosk #tools, body.kiosk #dir, body.kiosk #timeslider, body.kiosk #perf, body.kiosk #camPad { display: none !important; }
-  @media (max-width: 1280px) { #kpis .k { min-width: 92px; padding: 6px 8px; } #kpis .k .v { font-size: 17px; } #kpis .k.opt { display: none; } }
+  body.kiosk #tools, body.kiosk #dir, body.kiosk #drawer, body.kiosk #timeslider, body.kiosk #perf, body.kiosk #camPad { display: none !important; }
+  @media (max-width: 1380px) { #pulse .pseg { padding: 3px 7px; } .mbar { min-width: 38px; } #pulse .pv { font-size: 13px; } }
+  @media (max-width: 1180px) { #pulse { left: 342px; transform: none; max-width: calc(100vw - 540px); } #crowdInfo { display: none; } }
 </style>
 </head>
 <body class="smartlabels">
@@ -218,26 +298,56 @@
 
 <div id="title" class="ui scroll">
   <div class="big">江湖</div>
-  <div>
-    <div class="t1">ยุทธภพโฮมแล็บ</div>
-    <div class="t2"><b id="clock">--:--</b> · <span id="shichen">—</span></div>
-    <div class="t2" id="weather">—</div>
-    <div class="t2" id="crowdInfo" style="font-size:11px;opacity:.92">—</div>
+  <div style="min-width:0">
+    <div class="t1"><span>ยุทธภพโฮมแล็บ</span><span class="clk" id="clock">--:--</span></div>
+    <div class="t2"><span id="shichen">—</span></div>
+    <div id="celestialRow" data-pop="prayer" title="คลิกเพื่อดูเวลาละหมาดครบ 5 เวลา &amp; พยากรณ์อากาศนราธิวาส (P)">
+      <span id="prayerNext">🕌 กำลังคำนวณ…</span>
+      <span class="sep-dot">·</span>
+      <span id="weather">—</span>
+    </div>
+    <div class="t2" id="crowdInfo" style="font-size:10.5px;opacity:.88">—</div>
   </div>
 </div>
 
-<div id="kpis" class="ui">
-  <div class="k scroll"><div class="h"><span class="zh">江湖</span>สภาพยุทธภพ</div><div class="v" id="k-health">—</div><div class="s" id="k-health2">กำลังตรวจ…</div></div>
-  <div class="k scroll"><div class="h"><span class="zh">内力</span>CPU</div><div class="v" id="k-cpu">—</div><div class="bar"><i id="b-cpu"></i></div></div>
-  <div class="k scroll"><div class="h"><span class="zh">经脉</span>RAM</div><div class="v" id="k-ram">—</div><div class="bar"><i id="b-ram"></i></div></div>
-  <div class="k scroll"><div class="h"><span class="zh">雷火</span>ไฟฟ้าตอนนี้</div><div class="v" id="k-w">—</div><div class="s" id="k-w2">—</div></div>
-  <div class="k scroll"><div class="h"><span class="zh">银两</span>ค่าไฟวันนี้</div><div class="v" id="k-thb">—</div><div class="s" id="k-thb2">—</div></div>
-  <div class="k scroll"><div class="h"><span class="zh">弟子</span>ลูกข่าย</div><div class="v" id="k-ag">—</div><div class="s" id="k-ag2">—</div></div>
-  <div class="k scroll opt"><div class="h"><span class="zh">驿路</span>เครือข่าย</div><div class="v" id="k-net">—</div><div class="s" id="k-net2">—</div></div>
+<div id="pulse" class="ui scroll">
+  <button class="pseg" id="p-sys" data-pop="services" title="ปราณระบบ · คลิกดูรายละเอียดบริการและเครื่องลูกข่าย (S)">
+    <div class="ph"><span class="zh">内力</span>ปราณระบบ</div>
+    <div class="mbars">
+      <div class="mbar"><div class="ml"><span>CPU</span><b id="k-cpu">—</b></div><div class="mt"><i id="b-cpu"></i></div></div>
+      <div class="mbar"><div class="ml"><span>RAM</span><b id="k-ram">—</b></div><div class="mt"><i id="b-ram"></i></div></div>
+      <div class="mbar"><div class="ml"><span>Disk</span><b id="k-disk">—</b></div><div class="mt"><i id="b-disk"></i></div></div>
+    </div>
+  </button>
+  <button class="pseg" id="p-energy" title="ค่าไฟ PZEM-01 · คลิกเพื่อบินไปโรงหลอมกังหันน้ำ">
+    <div class="ph"><span class="zh">雷火</span>ไฟฟ้าบ้าน</div>
+    <div class="pv"><span id="k-w">—</span></div>
+    <div class="ps" id="k-thb2">กำลังวัด…</div>
+  </button>
+  <button class="pseg" id="p-quota" data-pop="quota" title="โควตา AI ทุกช่องทาง · คลิกเพื่อคลี่ดูรายบัญชีและเวลารีเซ็ต (O)">
+    <div class="ph"><span class="zh">灵石</span>โควตา AI <span id="k-qsub" style="opacity:.85"></span></div>
+    <div class="mbars" id="k-qbars">
+      <div class="mbar"><div class="ml"><span>Gem</span><b id="q-gem">—</b></div><div class="mt"><i id="bq-gem"></i></div></div>
+      <div class="mbar"><div class="ml"><span>Cld</span><b id="q-cld">—</b></div><div class="mt"><i id="bq-cld"></i></div></div>
+      <div class="mbar"><div class="ml"><span>Web</span><b id="q-web">—</b></div><div class="mt"><i id="bq-web"></i></div></div>
+    </div>
+  </button>
+  <button class="pseg" id="p-svc" data-pop="services" title="สถานะสำนัก PM2/Docker และลูกข่าย · คลิกดูรายละเอียด (S)">
+    <div class="ph"><span class="zh">江湖</span>สำนัก &amp; ลูกข่าย</div>
+    <div class="pv" id="k-health">—</div>
+    <div class="ps" id="k-ag2">กำลังตรวจ…</div>
+  </button>
 </div>
 
+<div id="workStrip" class="ui" title="กระดานเทียบศูนย์งาน (I) — คลิกเพื่อคลี่รายการงานสด">
+  <div class="ws-seal ws-calm" data-pop="work">☯ กำลังตรวจเทียบงาน…</div>
+</div>
+
+<div id="drawer" class="ui scroll"></div>
+
 <div id="tools" class="ui scroll">
-  <button id="t-dir" class="on" data-tip="ทำเนียบสำนัก (D)">📜</button>
+  <button id="t-work" data-pop="work" data-tip="ศูนย์งาน (I)">📥</button>
+  <button id="t-dir" data-tip="ทำเนียบสำนัก (D)">📜</button>
   <button id="t-tour" data-tip="ท่องยุทธภพ ทัวร์อัตโนมัติ (T)">🪁</button>
   <button id="t-home" data-tip="กลับมุมมองหลัก (H)">🏯</button>
   <button id="t-rot" data-tip="หมุนรอบหุบเขาช้าๆ (R)">🌀</button>
@@ -245,6 +355,7 @@
   <button id="t-time" data-tip="เลื่อนเวลาดูแสงเช้า-ค่ำ">🌗</button>
   <button id="t-fest" data-tip="เทศกาลโคมไฟ (G) — เพิ่มฝูงชน โคม และรถเข็น">🏮</button>
   <button id="t-lbl" class="on" data-tip="โหมดป้ายชื่อ (L): ชี้/ซูม · ทั้งหมด · ซ่อน">🏷️</button>
+  <button id="t-zen" data-tip="โหมดฌานสงบ ซ่อนแผงทั้งหมด (Z)">🧘</button>
   <button id="t-drill" data-tip="ซ้อมเหตุไฟไหม้ (จำลอง ไม่แตะระบบจริง)">🔥</button>
   <button id="t-kiosk" data-tip="โหมดจอโชว์ เต็มจอ + ทัวร์เอง (F)">📺</button>
   <button id="t-q" data-tip="คุณภาพภาพ (Q) 省=ประหยัด 中=สมดุล 精=สวยสุด"><span class="q" id="t-qv">中</span></button>
@@ -253,10 +364,11 @@
   <button id="t-city" data-tip="ไปเมืองโมเดิร์น (Homelab City)">🏙️</button>
 </div>
 
-<div id="dir" class="ui scroll"><h3><span class="seal">名录</span>ทำเนียบสำนัก</h3><div id="dirList"></div></div>
+<div id="dir" class="ui scroll hide"><h3><span class="seal">名录</span>ทำเนียบสำนัก</h3><div id="dirList"></div></div>
 <div id="card" class="ui scroll"></div>
 <div id="toasts" class="ui"></div>
 <div id="perf" class="ui scroll">—</div>
+<button id="zenExit" class="ui scroll" title="ออกจากโหมดฌานสงบ (Z / Esc)">🧘 ออกจากโหมดสงบ (Z)</button>
 
 <div id="camPad" class="ui scroll" title="ควบคุมมุมกล้อง: ลาก / ซูม / เข็มทิศ / มุมมองลัด">
   <button id="c-mode" title="สลับโหมดคลิกซ้ายลาก (M): หมุนมุม ↔ เลื่อนแผนที่ · กด Space ค้างเพื่อเลื่อนได้ตลอด">🔄 หมุน</button>
@@ -277,13 +389,14 @@
     <span class="seal">十二时辰</span>
     <b id="tlMiniClock">--:--</b>
     <span id="tlMiniShi">—</span>
+    <span id="tlMiniPray"></span>
     <span id="tlMiniSun">—</span>
     <span class="exp">▴ กางไทม์ไลน์ (B)</span>
   </div>
   <div class="top">
     <span><span class="seal">十二时辰</span> &nbsp;<b id="sunline">—</b></span>
     <div class="top-r">
-      <span id="tlinfo">เส้นขาว = การใช้ไฟวันนี้ · 💾 สำรองข้อมูล · 📰 คลิปข่าว · 🏇 งานลูกข่าย</span>
+      <span id="tlinfo">เส้นขาว = การใช้ไฟวันนี้ · ☪ เวลาละหมาด 5 เวลา · 💾 สำรองข้อมูล · 📰 คลิปข่าว · 🏇 งานลูกข่าย</span>
       <button id="tl-reset" title="กลับไปเวลาปัจจุบัน">↺ เวลาจริง</button>
       <button id="tl-toggle" title="พับเก็บแถบเวลาเพื่อเปิดจอใหญ่ (B)">▾ พับเก็บ</button>
     </div>
@@ -299,14 +412,15 @@
     <tr><td>ลูกกลิ้ง / + −</td><td>ซูมเข้าหาจุดที่เมาส์ชี้ (ซูมใกล้สุดระดับถนนได้)</td></tr>
     <tr><td>ดับเบิลคลิก</td><td>บินโฟกัสและซูมเข้าไปดูอาคารหรือจุดที่คลิก</td></tr>
     <tr><td>↑ ↓ ← →</td><td>เลื่อนกล้องนุ่มนวล (<b>Shift+←→</b> หมุนมุมกล้อง)</td></tr>
-    <tr><td>B</td><td>พับเก็บ / กางแถบเวลา 12 ยามด้านล่าง</td></tr>
+    <tr><td>I / O / P / S</td><td>คลี่ม้วน ศูนย์งาน / โควตา AI / เวลาละหมาด-อากาศ / สำนัก-บริการ</td></tr>
+    <tr><td>Z / B</td><td>โหมดฌานสงบ (ซ่อนแผงทั้งหมด) / พับเก็บแถบเวลา 12 ยาม</td></tr>
     <tr><td>1–9, 0</td><td>บินไปสำนักตามลำดับในทำเนียบ</td></tr>
     <tr><td>T / F</td><td>ทัวร์อัตโนมัติ / โหมดจอโชว์เต็มจอ</td></tr>
     <tr><td>H / R</td><td>กลับมุมหลัก / หมุนรอบหุบเขา</td></tr>
     <tr><td>D / L / G</td><td>ทำเนียบสำนัก / ป้ายชื่อ / งานเทศกาลโคมไฟ</td></tr>
-    <tr><td>Q / Esc</td><td>คุณภาพภาพ (省·中·精) / ปิดการ์ด</td></tr>
+    <tr><td>Q / Esc</td><td>คุณภาพภาพ (省·中·精) / ปิดม้วนหรือการ์ด</td></tr>
   </table>
-  <div style="font-size:12px;color:var(--ink-soft);margin-top:10px">หอเทียนจี (天机阁) คือตึกแชท AI — เมื่อมีห้องแชททำงานหลายห้อง จอมยุทธและชาวบ้านจะเดินเข้าออกคึกคัก · สำนักที่โหลดงานหนักจะมีคนพลุกพล่าน ส่วนที่ว่างงานจะเบาบาง · บนหลังคามีจอมยุทธพเนจรปีนป่าย กลุ่มไล่ล่า และมีทหารเวรยาม + องครักษ์ป้อมวาฮิดเดินตรวจตรา<br>ระหว่างลากหรือซูมระบบจะเร่งเฟรมขึ้นให้ลื่นเต็มที่ และลดกลับเพื่อประหยัดเครื่องเมื่อหยุดควบคุม</div>
+  <div style="font-size:12px;color:var(--ink-soft);margin-top:10px">แถบบนและกระดานศูนย์งานจะหรี่แสงพักสายตาอัตโนมัติหลังไม่ขยับเมาส์ 45 วินาที (ยกเว้นงานที่กำลังวิ่งและสัญญาณเตือน) · หอดูดาว (观星台) มีเสาปราณหยก 3 ต้นสะท้อนโควตา Gemini · Claude · Web แบบสด · หอเทียนจี (天机阁) มีโคมลอยเมื่อ AI คิด และวงโคมเทียบเมื่อมีแชทไม่อ่าน</div>
 </div>
 <script type="module">
 import * as THREE from 'three';
@@ -1946,7 +2060,17 @@ const hero = new THREE.Group();
   const orb = new THREE.Mesh(new THREE.SphereGeometry(1.0, 24, 16), new THREE.MeshBasicMaterial({ color: 0xbff6ff }));
   orb.position.y = orbY; g.add(orb);
   const rings = [0, 1, 2].map((i) => { const r = new THREE.Mesh(new THREE.TorusGeometry(1.7 + i * 0.35, 0.05, 6, 48), new THREE.MeshBasicMaterial({ color: 0xffd36e, transparent: true, opacity: 0.85 })); r.position.y = orbY; r.rotation.set(i * 0.9, i * 0.6, 0); g.add(r); return r; });
-  g.userData = { orb, rings, orbY, top: y };
+  // วงโคมเทียบแจ้งเตือนแชท AI ยังไม่อ่าน (ซ่อนไว้เมื่อสงบ · โคจรเรืองแสงเมื่อมีข้อความรออ่าน)
+  const unreadHalo = new THREE.Group(); unreadHalo.position.y = y - 1.6; unreadHalo.visible = false;
+  const uhMat = new THREE.MeshBasicMaterial({ color: 0xffb84d, transparent: true, opacity: 0.92 });
+  const uhGeo = new THREE.CylinderGeometry(0.2, 0.24, 0.56, 6);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const lt = new THREE.Mesh(uhGeo, uhMat); lt.position.set(Math.cos(a) * 6.4, Math.sin(i * 1.4) * 0.4, Math.sin(a) * 6.4);
+    unreadHalo.add(lt);
+  }
+  g.add(unreadHalo);
+  g.userData = { orb, rings, orbY, top: y, unreadHalo, uhMat };
   place('hero', g);
   GLOWS.push({ p: worldOf(g, 0, orbY, 0), c: 0x9fe9ff, s: 8.5, seed: 0.5, day: true });
   for (const a of [-1, 1]) for (const b of [-1, 1]) GLOWS.push({ p: worldOf(g, a * 11.4, 3.35, b * 11.4), c: 0xffc070, s: 2.8 });
@@ -1974,7 +2098,13 @@ const studio = new THREE.Group();
   scr.position.set(0, 4.75, -3.78); g.add(scr);
   const pl = plaque('戏台', { w: 3.2, h: 1.1 }); pl.position.set(0, 6.5, 4.6); g.add(pl);
   const drums = [-1, 1].map((s) => { const d = new THREE.Group(); const K2 = kit(); K2.add('red', new THREE.CylinderGeometry(0.85, 0.85, 1.0, 16), 0, 0, 0, 0, Math.PI / 2); K2.add('white', new THREE.CylinderGeometry(0.8, 0.8, 1.04, 16), 0, 0, 0, 0, Math.PI / 2); K2.cyl('woodD', 0.06, 0.06, 1.4, 0, -0.9, 0, 5); K2.build(d); d.position.set(s * 4.3, 3.9, 2.6); g.add(d); return d; });
-  g.userData = { cv, tex, drums, text: '', sub: '', rendering: 0 };
+  // เสาธงแสดงความคืบหน้าการผลิตคลิป + โคมทองเมื่อมีคลิปใหม่รอชม
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 7.6, 6), M.woodD); mast.position.set(6.5, 5.9, 4.0); g.add(mast);
+  const pennant = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.15), new THREE.MeshBasicMaterial({ color: 0xe64833, side: THREE.DoubleSide }));
+  pennant.position.set(7.25, 3.8, 4.0); pennant.visible = false; g.add(pennant);
+  const unseenLantern = new THREE.Mesh(new THREE.SphereGeometry(0.45, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffd966 }));
+  unseenLantern.position.set(0, 5.45, 4.55); unseenLantern.visible = false; g.add(unseenLantern);
+  g.userData = { cv, tex, drums, text: '', sub: '', rendering: 0, progress: 0, pennant, unseenLantern };
   place('studio', g);
 }
 register('studio', studio, { title: 'โรงงิ้ว · สตูดิโอคลิป', zh: '戏台', icon: '🎬', anchorY: 13, link: '/video-studio', linkLabel: 'เปิด Video Studio' });
@@ -2087,7 +2217,23 @@ const observ = new THREE.Group();
   const arm = new THREE.Group(); arm.position.y = 6.4; g.add(arm);
   const rings = [2.3, 1.95, 1.6].map((r, i) => { const m = new THREE.Mesh(new THREE.TorusGeometry(r, 0.07, 6, 48), M.gold); m.rotation.set(i === 0 ? Math.PI / 2 : 0, i * 0.8, i === 2 ? 0.5 : 0); arm.add(m); return m; });
   const globe = new THREE.Mesh(new THREE.SphereGeometry(0.55, 16, 12), lam(0x3c6188, { emissive: 0x2244aa, emissiveIntensity: 0.4 })); arm.add(globe);
-  g.userData = { arm, rings };
+  // เสาปราณหยก 3 ต้น (灵石柱) สะท้อนโควตา AI สด: [Gemini, Claude, Web/DeepSeek]
+  const pAngles = [-Math.PI / 2, -Math.PI / 2 + 2.094, -Math.PI / 2 - 2.094];
+  const pGeo = new THREE.CylinderGeometry(0.24, 0.34, 3.6, 6); pGeo.translate(0, 1.8, 0);
+  const capGeo = new THREE.OctahedronGeometry(0.28, 0);
+  const baseGeo = new THREE.CylinderGeometry(0.52, 0.62, 0.35, 6);
+  const pillars = pAngles.map((ang, idx) => {
+    const px = Math.cos(ang) * 3.7, pz = Math.sin(ang) * 3.7;
+    const base = new THREE.Mesh(baseGeo, M.bronze); base.position.set(px, 2.8, pz); g.add(base);
+    const mat = new THREE.MeshLambertMaterial({ color: 0x3cc896, emissive: 0x27a879, emissiveIntensity: 0.72, transparent: true, opacity: 0.92 });
+    const bar = new THREE.Mesh(pGeo, mat); bar.position.set(px, 2.95, pz); g.add(bar);
+    const cap = new THREE.Mesh(capGeo, mat); cap.position.set(px, 6.9, pz); g.add(cap);
+    return { bar, cap, mat, target: 0.85, cur: 0.85, px, pz, idx };
+  });
+  const quotaRingMat = new THREE.MeshBasicMaterial({ color: 0x56d8a6, transparent: true, opacity: 0.42 });
+  const quotaRing = new THREE.Mesh(new THREE.TorusGeometry(4.15, 0.045, 6, 48), quotaRingMat);
+  quotaRing.rotation.x = Math.PI / 2; quotaRing.position.y = 3.05; g.add(quotaRing);
+  g.userData = { arm, rings, pillars, quotaRing, quotaRingMat };
   place('observ', g);
 }
 register('observ', observ, { title: 'หอดูดาว · AI Router', zh: '观星台', icon: '🔭', anchorY: 10.5, pm2: 'ai-gateway', link: '/quota', linkLabel: 'เปิดหน้าโควตา AI' });
@@ -3534,7 +3680,7 @@ const SHI = ['子', '丑', '寅', '卯', '辰', '巳', '午', '未', '申', '酉
 const SHI_TH = ['จื่อ · หนู', 'โฉ่ว · วัว', 'อิ๋น · เสือ', 'เหม่า · กระต่าย', 'เฉิน · มังกร', 'ซื่อ · งู', 'อู่ · ม้า', 'เว่ย · แพะ', 'เซิน · ลิง', 'โหย่ว · ไก่', 'ซวี · สุนัข', 'ไฮ่ · หมู'];
 const shiIdx = (min) => Math.floor(((min / 60 + 1) % 24) / 2);
 
-const S = { ov: null, live: null, hist: null, seenJobs: new Set(), firstLoad: true, ai: 0, cpu: 0, ram: 0, watts: 0, feed: [], series: [], net: null, netRate: null, activeNodes: new Map(), mist: 0 };
+const S = { ov: null, live: null, hist: null, quota: null, quotaSum: null, weather: null, factory: null, prayer: null, prayerToastKey: '', activeDrawer: null, zen: false, seenJobs: new Set(), firstLoad: true, ai: 0, cpu: 0, ram: 0, diskMax: 0, watts: 0, feed: [], series: [], net: null, netRate: null, activeNodes: new Map(), mist: 0, realRain: 0, prayerGlow: 0 };
 const fogC = new THREE.Color(), tmpC = new THREE.Color(), sunV = new THREE.Vector3(), moonV = new THREE.Vector3();
 function applyTime() {
   const now = bkkNow(), mins = timeOverride ?? (now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60);
@@ -3548,9 +3694,10 @@ function applyTime() {
   LATE.value = clamp(lateK * night, 0, 1);
   mixKey(el, 'top', skyU.uTop.value); mixKey(el, 'bot', skyU.uBot.value); mixKey(el, 'sun', skyU.uSunCol.value);
   skyU.uSunDir.value.copy(sunV); skyU.uMoonDir.value.copy(moonV);
-  // หมอก: ยามเช้า/เย็น + RAM สูง (>74% จึงเริ่มมีหมอกหนา เพื่อให้กลางวันปกติภาพคมชัด)
+  // หมอก: ยามเช้า/เย็น + อากาศจริงนราธิวาส + RAM สูง (>78%)
   const dawn = smooth(-8, 0, el) * smooth(14, 3, el) * 0.45;
-  const mist = clamp(Math.max(dawn, smooth(74, 94, S.ram) * 0.82), 0, 1); S.mist = lerp(S.mist, mist, 0.05);
+  const wxMist = S.weather?.mist || 0;
+  const mist = clamp(Math.max(dawn, wxMist, smooth(78, 95, S.ram) * 0.72), 0, 1); S.mist = lerp(S.mist, mist, 0.05);
   mixKey(el, 'fog', fogC); scene.fog.color.copy(fogC);
   scene.fog.near = lerp(110, 28, S.mist); scene.fog.far = lerp(520, 230, S.mist);
   renderer.setClearColor(fogC);
@@ -3560,13 +3707,14 @@ function applyTime() {
   const sI = mixNum(el, 'sunI'), mI = 0.65 * night;
   sun.position.copy(sunV).multiplyScalar(sI).add(tmpV.copy(moonV).multiplyScalar(mI)).normalize().multiplyScalar(160);
   sun.color.copy(mixKey(el, 'sun', tmpC)).lerp(cB.setHex(0x9fb4ff), clamp(mI / (sI + mI + 1e-3), 0, 1));
+  if (S.prayerGlow > 0.01) sun.color.lerp(cB.setHex(0xffd28a), S.prayerGlow * 0.28);
   sun.intensity = sI + mI;
   hemi.intensity = mixNum(el, 'hemi') * (1 - S.mist * 0.15); hemi.color.setHex(0xffffff).lerp(tmpC.setHex(0x8ea0d8), night * 0.8); hemi.groundColor.setHex(0x6b7a5a).lerp(tmpC.setHex(0x2a3050), night);
   if (S.flash > 0) { hemi.intensity += S.flash * 3; S.flash -= 0.08; }
   waterU.uSky.value.copy(skyU.uBot.value).lerp(skyU.uTop.value, 0.4); waterU.uDeep.value.setHex(0x2f6670).lerp(tmpC.setHex(0x0d1a2c), night);
   waterU.uLight.value.copy(el > -2 ? sunV : moonV); mixKey(el, 'glint', waterU.uGlint.value);
-  // หน้าต่างกระดาษ/โคม ค่อยๆ สว่าง ไม่ใช่สลับทีเดียว
-  M.wall.emissiveIntensity = night * 0.95; M.paper.emissiveIntensity = 0.1 + night * 1.3; M.lanternR.emissiveIntensity = 0.3 + night * 1.6;
+  // หน้าต่างกระดาษ/โคม ค่อยๆ สว่าง ไม่ใช่สลับทีเดียว (เพิ่มความอบอุ่นยามเข้าเวลาละหมาด)
+  M.wall.emissiveIntensity = night * 0.95 + S.prayerGlow * 0.18; M.paper.emissiveIntensity = 0.1 + night * 1.3 + S.prayerGlow * 0.28; M.lanternR.emissiveIntensity = 0.3 + night * 1.6 + S.prayerGlow * 0.35;
   document.body.classList.toggle('night', night > 0.5);
   renderer.toneMappingExposure = 1.05 + night * 0.25;
   S.el = el; S.mins = mins;
@@ -3574,6 +3722,103 @@ function applyTime() {
 }
 const tmpV = new THREE.Vector3();
 function fmtHms(d) { const b = bkkOf(d); return `${String(b.getHours()).padStart(2, '0')}:${String(b.getMinutes()).padStart(2, '0')}:${String(b.getSeconds()).padStart(2, '0')}`; }
+
+// ── เครื่องยนต์เวลาละหมาดแบบออฟไลน์ 100% (ซิงก์ค่าเมือง/วิธีคำนวณจากแดชบอร์ดหลัก · ค่าเริ่มต้นนราธิวาส) ──
+const PRAYER_CITIES = [
+  { name: 'Narathiwat', th: 'นราธิวาส', lat: 6.4255, lon: 101.8253 },
+  { name: 'Pattani', th: 'ปัตตานี', lat: 6.8695, lon: 101.2505 },
+  { name: 'Yala', th: 'ยะลา', lat: 6.5411, lon: 101.2804 },
+  { name: 'Hat Yai', th: 'หาดใหญ่', lat: 7.0086, lon: 100.4747 },
+  { name: 'Bangkok', th: 'กรุงเทพฯ', lat: 13.7563, lon: 100.5018 },
+  { name: 'Phuket', th: 'ภูเก็ต', lat: 7.8804, lon: 98.3923 },
+  { name: 'Chiang Mai', th: 'เชียงใหม่', lat: 18.7883, lon: 98.9853 },
+];
+const PRAYER_ANGLES = { 0: [16, 14], 1: [18, 18], 2: [15, 15], 3: [18, 17], 4: [18.5, 17], 5: [19.5, 17.5], 11: [20, 18], 13: [18, 17], 15: [18, 18], 17: [20, 18], 20: [20, 18] };
+const PRAYER_LIST = [
+  { key: 'Fajr', th: 'ซุบฮิ' },
+  { key: 'Dhuhr', th: 'ซุฮ์ริ' },
+  { key: 'Asr', th: 'อัศริ' },
+  { key: 'Maghrib', th: 'มัฆริบ' },
+  { key: 'Isha', th: 'อิชาอ์' },
+];
+function getPrayerConfig() {
+  const def = { city: localStorage.getItem('ov_prayer_city') || 'Narathiwat', lat: 6.4255, lon: 101.8253, tz: 7, method: 3, fajrAngle: 18, ishaAngle: 17, school: 0, tune: { Fajr: 0, Dhuhr: 0, Asr: 0, Maghrib: 0, Isha: 0 } };
+  try {
+    const raw = localStorage.getItem('ov_prayer_settings_v1');
+    if (raw) {
+      const p = JSON.parse(raw);
+      return { ...def, ...p, tune: { ...def.tune, ...(p.tune || {}) } };
+    }
+  } catch (_) {}
+  const c = PRAYER_CITIES.find((x) => x.name === def.city) || PRAYER_CITIES[0];
+  def.lat = c.lat; def.lon = c.lon; return def;
+}
+function computePrayerState(date = bkkNow()) {
+  const cfg = getPrayerConfig();
+  const lat = Number(cfg.lat) || 6.4255, lon = Number(cfg.lon) || 101.8253, tz = Number(cfg.tz) || 7;
+  const rad = Math.PI / 180;
+  const start = new Date(date.getFullYear(), 0, 0);
+  const doy = Math.floor((date - start) / 86400000);
+  const gamma = (2 * Math.PI / 365) * (doy - 1);
+  const eqTime = 229.18 * (0.000075 + 0.001868 * Math.cos(gamma) - 0.032077 * Math.sin(gamma) - 0.014615 * Math.cos(2 * gamma) - 0.040849 * Math.sin(2 * gamma));
+  const decl = 0.006918 - 0.399912 * Math.cos(gamma) + 0.070257 * Math.sin(gamma) - 0.006758 * Math.cos(2 * gamma) + 0.000907 * Math.sin(2 * gamma);
+  const noon = 720 - 4 * lon - eqTime + tz * 60;
+  const hAng = (deg) => {
+    const c = (Math.sin(deg * rad) - Math.sin(lat * rad) * Math.sin(decl)) / (Math.cos(lat * rad) * Math.cos(decl));
+    return Math.acos(clamp(c, -1, 1)) / rad * 4;
+  };
+  const sf = Number(cfg.school) === 1 ? 2 : 1;
+  const asrDeg = Math.atan(1 / (sf + Math.tan(Math.abs(lat * rad - decl)))) / rad;
+  const [dF, dI] = PRAYER_ANGLES[cfg.method] || [18, 17];
+  const fAng = Number(cfg.method) === 99 ? (Number(cfg.fajrAngle) || 18) : dF;
+  const iAng = Number(cfg.method) === 99 ? (Number(cfg.ishaAngle) || 17) : dI;
+  const tune = cfg.tune || {};
+  const norm = (m) => ((Math.round(m) % 1440) + 1440) % 1440;
+  const mag = noon + hAng(-0.833);
+  const isha = Number(cfg.method) === 4 ? (mag + 90) : (noon + hAng(-iAng));
+  const minsMap = {
+    Sunrise: norm(noon - hAng(-0.833)),
+    Fajr: norm(noon - hAng(-fAng) + (Number(tune.Fajr) || 0)),
+    Dhuhr: norm(noon + 1 + (Number(tune.Dhuhr) || 0)),
+    Asr: norm(noon + hAng(asrDeg) + (Number(tune.Asr) || 0)),
+    Maghrib: norm(mag + (Number(tune.Maghrib) || 0)),
+    Isha: norm(isha + (Number(tune.Isha) || 0)),
+  };
+  const nowMin = date.getHours() * 60 + date.getMinutes() + date.getSeconds() / 60;
+  let next = null, inWindow = null;
+  const items = PRAYER_LIST.map((p) => {
+    const m = minsMap[p.key];
+    const diff = m - nowMin;
+    if (diff <= 1 && diff >= -10) inWindow = { ...p, m, hhmm: fmtMin(m) };
+    if (!next && diff > 0) next = { ...p, m, hhmm: fmtMin(m), remMin: Math.ceil(diff) };
+    return { ...p, m, hhmm: fmtMin(m), past: m <= nowMin };
+  });
+  if (!next) {
+    const f = items[0];
+    next = { ...f, remMin: Math.ceil(1440 - nowMin + f.m), tomorrow: true };
+  }
+  const cityMeta = PRAYER_CITIES.find((c) => c.name === cfg.city);
+  return { city: cityMeta ? cityMeta.th : cfg.city, sunrise: fmtMin(minsMap.Sunrise), items, next, inWindow, day: dayKey(date) };
+}
+function fmtRem(min) {
+  if (min <= 0) return 'ตอนนี้';
+  if (min < 60) return `อีก ${min} น.`;
+  const h = Math.floor(min / 60), m = min % 60;
+  return m ? `อีก ${h} ชม. ${m} น.` : `อีก ${h} ชม.`;
+}
+function mapWmoTh(code, isDay) {
+  const c = Number(code);
+  if (c === 0) return { label: isDay ? 'ฟ้าแจ่มใส' : 'ฟ้าโปร่ง', emoji: isDay ? '☀️' : '🌙', rain: 0, mist: 0, storm: false };
+  if (c === 1) return { label: 'เมฆบาง', emoji: isDay ? '🌤️' : '🌙', rain: 0, mist: 0.05, storm: false };
+  if (c === 2) return { label: 'เมฆบางส่วน', emoji: isDay ? '⛅' : '☁️', rain: 0, mist: 0.14, storm: false };
+  if (c === 3) return { label: 'เมฆมาก', emoji: '☁️', rain: 0, mist: 0.25, storm: false };
+  if (c === 45 || c === 48) return { label: 'มีหมอก', emoji: '🌫️', rain: 0, mist: 0.62, storm: false };
+  if (c >= 51 && c <= 67) return { label: 'ฝนตก', emoji: '🌧️', rain: 0.62, mist: 0.45, storm: false };
+  if (c >= 80 && c <= 82) return { label: 'ฝนซู่', emoji: '🌦️', rain: 0.78, mist: 0.48, storm: false };
+  if (c >= 95) return { label: 'พายุฝน', emoji: '⛈️', rain: 1.0, mist: 0.6, storm: true };
+  return { label: 'อากาศทั่วไป', emoji: isDay ? '🌤️' : '🌙', rain: 0, mist: 0.08, storm: false };
+}
+
 function uiClock() {
   const now = bkkNow(), mins = timeOverride ?? (now.getHours() * 60 + now.getMinutes());
   const clk = fmtMin(mins) + (timeOverride != null ? ' (ทดลอง)' : '');
@@ -3582,10 +3827,35 @@ function uiClock() {
   if ($('tlMiniClock')) $('tlMiniClock').textContent = clk;
   if ($('tlMiniShi')) $('tlMiniShi').innerHTML = `<span class="zh">${SHI[i]}时</span> · ยาม${SHI_TH[i].split(' · ')[0]}`;
   if ($('tl-reset')) $('tl-reset').classList.toggle('show', timeOverride != null);
-  const w = S.cpu < 30 ? '🍃 ลมสงบ' : S.cpu < 60 ? '🍃 ลมพัดเอื่อย' : S.cpu < 85 ? '🌬️ ลมแรง' : '🌪️ พายุลม';
-  const r = S.ram < 60 ? (S.el > 0 ? '☀️ ฟ้าใส' : '🌙 ฟ้าโปร่ง') : S.ram < 85 ? '🌫️ หมอกลง' : S.ram < 92 ? '🌧️ ฝนโปรย' : '⛈️ ฝนฟ้าคะนอง';
-  $('weather').textContent = `${w} · ${r}`; $('weather').title = `ลมตาม CPU ${num(S.cpu)}% · ฟ้าตาม RAM ${num(S.ram)}%`;
+  // อัปเดตเวลาละหมาดสด
+  const prevDay = S.prayer?.day;
+  S.prayer = computePrayerState(now);
+  const pr = S.prayer;
+  if ($('prayerNext')) {
+    if (pr.inWindow) {
+      $('prayerNext').innerHTML = `<span class="pray-live">🕌 เวลา${esc(pr.inWindow.th)} (${pr.inWindow.hhmm})</span>`;
+      const tk = `${pr.day}:${pr.inWindow.key}`;
+      if (S.prayerToastKey !== tk && !S.firstLoad) {
+        S.prayerToastKey = tk;
+        toast(`🕌 เข้าสู่เวลาละหมาด<b>${esc(pr.inWindow.th)}</b> (${pr.inWindow.hhmm}) แล้วขอรับ`, 'ok');
+        pushFeed(`🕌 เวลาละหมาด${pr.inWindow.th} ${pr.inWindow.hhmm}`);
+      }
+    } else {
+      $('prayerNext').textContent = `🕌 ${pr.next.th} ${pr.next.hhmm} (${fmtRem(pr.next.remMin)})`;
+    }
+  }
+  if ($('tlMiniPray')) $('tlMiniPray').textContent = `· 🕌 ${pr.next.th} ${pr.next.hhmm}`;
+  if (prevDay && prevDay !== pr.day) buildTimeline();
+  // อากาศจริงนราธิวาส (ถ้ายังโหลดไม่สำเร็จแสดงบรรยากาศจากระบบแทน)
+  if (S.weather && S.weather.ok) {
+    $('weather').textContent = `${S.weather.emoji} ${S.weather.temp}°C`;
+    $('weather').title = `${S.weather.loc}: ${S.weather.label} · ${S.weather.temp}°C · ชื้น ${S.weather.hum}% · ลม ${S.weather.wind} km/h`;
+  } else {
+    const w = S.cpu < 30 ? '🍃 ลมสงบ' : S.cpu < 60 ? '🍃 ลมเอื่อย' : S.cpu < 85 ? '🌬️ ลมแรง' : '🌪️ พายุลม';
+    $('weather').textContent = w;
+  }
   if (_npcCrowdSummary && $('crowdInfo')) $('crowdInfo').textContent = _npcCrowdSummary;
+  if (S.activeDrawer === 'prayer') renderDrawer();
 }
 
 // ── คำนวณความคึกคักของแต่ละสำนักจากโหลดจริง (คุมจำนวนชาวบ้าน & จอมยุทธที่เข้าออก) ──
@@ -3656,24 +3926,40 @@ function toast(html, kind = 'ok') {
   while ($('toasts').children.length > 4) $('toasts').lastChild.remove();
 }
 
+function setMBar(valId, barId, pct, opts = {}) {
+  const vEl = $(valId), bEl = $(barId);
+  if (pct == null || isNaN(pct)) {
+    if (vEl) { vEl.textContent = '—'; vEl.className = ''; }
+    if (bEl) { bEl.style.width = '0%'; bEl.className = ''; }
+    return;
+  }
+  const p = clamp(Math.round(pct), 0, 100);
+  const inv = !!opts.invert; // true = higher is better (quota); false = lower is better (cpu/ram/disk)
+  const cls = inv ? (p < 15 ? 'bad' : p < 40 ? 'warn' : 'ok') : (p > 85 ? 'bad' : p > 70 ? 'warn' : '');
+  if (vEl) { vEl.textContent = opts.text ?? (p + '%'); vEl.className = cls; }
+  if (bEl) { bEl.style.width = p + '%'; bEl.className = cls || (inv ? '' : 'gold'); }
+}
+
 async function refreshOverview(forceCard = false) {
   try {
     const ov = await getJson('/api/overview'); if (!ov || !ov.ok) return;
     S.ov = ov; S.lastFetchText = fmtHms(new Date()); const h = ov.host || {};
     S.cpu = h.cpu?.pct || 0; S.ram = h.mem?.pct || 0;
+    const disks = (h.disks || []).filter((d) => d.mount).slice(0, 4);
+    const maxD = disks.length ? Math.max(0, ...disks.map((d) => d.usedPct || 0)) : 0;
+    S.diskMax = maxD;
     S.series.push({ t: Date.now(), cpu: S.cpu, ram: S.ram }); if (S.series.length > 360) S.series.shift();
     if (h.net && S.net) { const dt = (Date.now() - S.net.t) / 1000; if (dt > 1) S.netRate = { rx: Math.max(0, (h.net.rx - S.net.rx) / dt), tx: Math.max(0, (h.net.tx - S.net.tx) / dt) }; }
     if (h.net) S.net = { t: Date.now(), rx: h.net.rx, tx: h.net.tx };
-    const kv = (id, v, cls = '') => { const e = $(id); e.textContent = v; if (cls !== null) e.className = 'v ' + cls; };
-    kv('k-cpu', num(S.cpu) + '%', S.cpu > 85 ? 'bad' : S.cpu > 60 ? 'warn' : ''); $('b-cpu').style.width = S.cpu + '%'; $('b-cpu').style.background = S.cpu > 85 ? 'var(--bad)' : S.cpu > 60 ? 'var(--warn)' : 'var(--gold)';
-    kv('k-ram', num(S.ram) + '%', S.ram > 85 ? 'bad' : S.ram > 70 ? 'warn' : ''); $('b-ram').style.width = S.ram + '%'; $('b-ram').style.background = S.ram > 85 ? 'var(--bad)' : S.ram > 70 ? 'var(--warn)' : 'var(--gold)';
+    setMBar('k-cpu', 'b-cpu', S.cpu);
+    setMBar('k-ram', 'b-ram', S.ram);
+    setMBar('k-disk', 'b-disk', maxD);
     const ag = ov.agents || {}, inf = ov.infra || {}, dk = inf.docker || {}, en = inf.energy || {};
-    $('k-ag').textContent = `${ag.onlineNodes || 0}/${ag.totalNodes || 0}`; $('k-ag2').textContent = `กำลังทำงาน ${ag.activeJobCount || 0}`;
-    if (S.netRate) { $('k-net').textContent = '↓' + fmtRate(S.netRate.rx).replace('/s', ''); $('k-net2').textContent = '↑ ' + fmtRate(S.netRate.tx); } else { $('k-net2').textContent = 'กำลังวัด…'; }
-    if (en.today) { $('k-thb').textContent = '฿' + num(en.today.cost_thb, 2); $('k-thb2').textContent = `${num(en.today.energy_kwh, 1)} kWh · เดือนนี้ ฿${num(en.this_month?.cost_thb)}`; }
-    if (!S.live && en.realtime) S.watts = en.realtime.power_watts || 0;
+    if ($('k-ag2')) $('k-ag2').textContent = `ลูกข่าย ${ag.onlineNodes || 0}/${ag.totalNodes || 0}` + (ag.activeJobCount ? ` · ทำงาน ${ag.activeJobCount}` : '');
+    if (en.today && $('k-thb2')) $('k-thb2').textContent = `วันนี้ ฿${num(en.today.cost_thb, 1)} · เดือน ฿${num(en.this_month?.cost_thb, 0)}`;
+    if (!S.live && en.realtime) { S.watts = en.realtime.power_watts || 0; if ($('k-w')) $('k-w').textContent = Math.round(S.watts).toLocaleString() + ' W'; }
     // สำนักสาขา
-    (ag.nodes || []).forEach((n, i) => {
+    (ag.nodes || []).forEach((n) => {
       const br = branches[n.nodeId] || buildBranch(n, Object.keys(branches).length);
       br.node = n;
       setStatus('node:' + n.nodeId, n.online ? (n.cpuPct > 92 ? 'warn' : 'ok') : 'down', n.online ? (n.cpuPct > 92 ? 'CPU สูง' : '') : 'ลูกข่ายออฟไลน์');
@@ -3702,18 +3988,19 @@ async function refreshOverview(forceCard = false) {
     if (harbor.userData.sig !== sig) { harbor.userData.sig = sig; rebuildCrates(dk.items || []); }
     const kuma = inf.kuma || {}; setStatus('lighthouse', (kuma.down || 0) > 0 ? 'warn' : 'ok', `${kuma.down} monitor ล่ม`);
     kumaT.userData.alarmSmoke.visible = (kuma.down || 0) > 0 || buildings.lighthouse.status === 'down';
-    const disks = (h.disks || []).filter((d) => d.mount).slice(0, 4);
     storage.userData.silos.forEach((s, i) => { const d = disks[i]; s.g.visible = !!d || i === 0; s.target = d ? d.usedPct || 0 : 0; s.mount = d?.mount || ''; s.g.position.x = (i - (Math.max(1, disks.length) - 1) / 2) * 5.4; });
-    const maxD = Math.max(0, ...disks.map((d) => d.usedPct || 0));
     setStatus('storage', maxD > 95 ? 'down' : maxD > 85 ? 'warn' : 'ok', `ดิสก์ใช้ไป ${num(maxD)}%`);
     setStatus('power', en.today || S.live ? 'ok' : 'warn', 'ยังไม่ได้ข้อมูล PZEM');
     const ai = ov.ai || {};
     if ((ai.runningCount || 0) > S.ai && !S.firstLoad) pushFeed(`🏮 AI เริ่มคิด: ${(ai.running?.[0]?.title || '').slice(0, 40)} (ปล่อยโคมลอย)`);
     S.ai = ai.runningCount || 0;
     skyLanternU.uCount.value = FEST.value > 0.5 ? 0.95 : (S.ai ? clamp(0.3 + S.ai * 0.25, 0, 1) : 0.08);
+    if (hero.userData.unreadHalo) hero.userData.unreadHalo.visible = (ai.unreadCount || 0) > 0;
     computeServiceBusy();
     const v = ov.videos || {}, act = v.activeJobs?.[0];
     studio.userData.rendering = (v.activeCount || 0) + (ov.attention?.rendersActive || 0);
+    if (studio.userData.unseenLantern) studio.userData.unseenLantern.visible = (v.unseenCount || 0) > 0;
+    syncTheaterProgress();
     if (act) { studio.userData.text = `● กำลังเรนเดอร์ · ${act.topic || act.title || act.id || ''}`; studio.userData.sub = `RENDERING ${v.activeCount} งาน`; }
     else { const l = v.unseen?.[0] || v.recent?.[0]; studio.userData.text = l ? `แสดงอยู่ · ${l.title}` : 'HOMELAB STUDIOS'; studio.userData.sub = `${v.unseenCount || 0} คลิปใหม่รอนายท่านดู`; }
     drawStudioScreen();
@@ -3721,7 +4008,8 @@ async function refreshOverview(forceCard = false) {
     bank.userData.text = bot ? `ONEPERCENT ● ${bot.status.toUpperCase()} ● ออนไลน์ ${fmtUp(bot.uptimeSec || 0)} ● RAM ${fmtB(bot.mem || 0)} ● รีสตาร์ท ${bot.restarts ?? 0} ครั้ง ●` : 'ONEPERCENT TRADING BOT';
     drawBankTicker();
     radio.userData.birds.uRate.value = S.netRate ? clamp(0.15 + Math.log10(1 + (S.netRate.rx + S.netRate.tx) / 1000) / 4, 0.15, 1) : 0.3;
-    updateHealth(); updateDir(); buildTimeline();
+    updateHealth(); renderWorkStrip(); updateDir(); buildTimeline();
+    if (S.activeDrawer && S.activeDrawer !== 'prayer') renderDrawer();
     if (S.selected && (forceCard || !S.cardHover)) selectBuilding(S.selected, true);
     if (S.firstLoad) setTimeout(() => $('loading').style.opacity = 0, 300), setTimeout(() => $('loading').remove(), 1600);
     S.firstLoad = false;
@@ -3731,20 +4019,443 @@ async function refreshLive(forceCard = false) {
   try {
     const d = await getJson('/api/energy/live'); if (!d.ok) return;
     S.live = d; S.lastFetchText = fmtHms(new Date()); S.watts = d.power?.load?.watts ?? d.power?.grid?.watts ?? S.watts;
-    $('k-w').textContent = Math.round(S.watts).toLocaleString() + ' W';
-    $('k-w2').textContent = `${num(d.meter?.voltage)} V · ${num(d.meter?.current, 2)} A`;
+    if ($('k-w')) $('k-w').textContent = Math.round(S.watts).toLocaleString() + ' W';
+    if ($('p-energy')) $('p-energy').title = `PZEM-01 · ${num(d.meter?.voltage)} V · ${num(d.meter?.current, 2)} A · คลิกเพื่อบินไปโรงหลอมกังหันน้ำ`;
     computeServiceBusy();
     if (forceCard && S.selected) selectBuilding(S.selected, true);
   } catch (e) { if (e.message !== 'auth') console.warn('live', e); }
 }
 async function refreshHistory() { try { const d = await getJson('/api/energy/history?range=24h'); if (d && d.ok) { S.hist = d; buildTimeline(); } } catch (e) { if (e.message !== 'auth') console.warn('hist', e); } }
 function updateHealth() {
-  const bs = Object.values(buildings), bad = bs.filter((b) => b.status === 'down'), warn = bs.filter((b) => b.status === 'warn');
-  const el = $('k-health'); el.className = 'v' + (bad.length ? ' bad' : warn.length ? ' warn' : '');
-  el.textContent = bad.length ? `🔥 ${bad.length} จุด` : warn.length ? `⚠️ ${warn.length} จุด` : 'สงบสุข';
-  $('k-health2').textContent = bad.length ? bad.map((b) => b.zh).join(' ') : warn.length ? warn.map((b) => b.zh).join(' ') + ' ควรดู' : `${bs.length} สำนักทำงานครบ`;
+  const bs = Object.values(buildings), bad = bs.filter((b) => b.status === 'down' || b.drill), warn = bs.filter((b) => b.status === 'warn');
+  const el = $('k-health');
+  if (el) {
+    el.className = 'pv' + (bad.length ? ' bad' : warn.length ? ' warn' : '');
+    el.innerHTML = bad.length ? `🔴 ${bad.length} มีเหตุ` : warn.length ? `⚠️ ${warn.length} ควรดู` : `<span style="color:var(--ok)">●</span> ${bs.length}/${bs.length} ปกติ`;
+  }
+  if ($('p-svc')) $('p-svc').classList.toggle('has-bad', bad.length > 0);
   document.title = (bad.length ? `🔥(${bad.length}) ` : '') + '江湖 · ยุทธภพโฮมแล็บ';
 }
+
+// ── โควตา AI สด (/api/gemini/quota + /api/ai-router/accounts) + เสาปราณหยก 3D ──
+function fmtResetShort(iso) {
+  if (!iso) return '';
+  const ms = Date.parse(iso) - Date.now();
+  if (!Number.isFinite(ms) || ms <= 0) return 'พร้อมรีเซ็ต';
+  const m = Math.ceil(ms / 60000);
+  if (m < 60) return `รีเซ็ต ${m}น.`;
+  const h = Math.floor(m / 60), rm = m % 60;
+  if (h < 24) return `รีเซ็ต ${h}ชม.${rm ? rm + 'น.' : ''}`;
+  return `รีเซ็ต ${Math.floor(h / 24)}ว.${h % 24}ชม.`;
+}
+function summarizeQuota(q) {
+  if (!q) return null;
+  const accounts = q.accounts || [];
+  let bestGem = null, bestCldPool = null, ready = 0;
+  for (const a of accounts) {
+    const pools = (a?.data?.ok && Array.isArray(a.data.pools)) ? a.data.pools : [];
+    if (pools.some((p) => Number(p.remainingPct) > 5)) ready++;
+    for (const p of pools) {
+      const val = Number((p.id === 'gemini' && p.fiveHour ? p.fiveHour.remainingPct : p.remainingPct));
+      if (!Number.isFinite(val)) continue;
+      if (p.id === 'gemini') { if (bestGem == null || val > bestGem) bestGem = val; }
+      else { if (bestCldPool == null || val > bestCldPool) bestCldPool = val; }
+    }
+  }
+  const cw = q.claudeWeb;
+  const cwPct = (cw && cw.ok) ? Math.min(cw.fiveHour?.remainingPct ?? 100, cw.weekly?.remainingPct ?? 100) : null;
+  if (cwPct != null && cwPct > 5) ready++;
+  const cldPct = cwPct != null ? cwPct : bestCldPool;
+  const gw = q.geminiWeb;
+  const gwAccs = (gw && Array.isArray(gw.accounts) && gw.accounts.length) ? gw.accounts : (gw && gw.ok ? [gw] : []);
+  let bestWeb = null;
+  for (const gwa of gwAccs) {
+    if (gwa && gwa.ok && gwa.available !== false) {
+      const left = Math.min(gwa.fiveHour?.remainingPct ?? 100, gwa.weekly?.remainingPct ?? 100);
+      if (left > 5) ready++;
+      if (bestWeb == null || left > bestWeb) bestWeb = left;
+    }
+  }
+  const ds = q.deepseek;
+  const dsOk = !!(ds && ds.ok && ds.isAvailable && parseFloat(ds.totalBalance || '0') > 0.1);
+  if (dsOk) ready++;
+  const gc = q.geminiCredit;
+  const gcOk = !!(gc && gc.ok && !gc.isEmpty && Number(gc.remainingThb) > 0.5);
+  if (gcOk) ready++;
+  const total = accounts.length + Math.max(1, gwAccs.length) + 3;
+  const webFallback = bestWeb != null ? bestWeb : (dsOk ? 100 : null);
+  return { gemPct: bestGem, cldPct, webPct: webFallback, ready, total, dsBal: dsOk ? ds.totalBalance : null, gcThb: gcOk ? Number(gc.remainingThb) : null };
+}
+function applyObservatoryPillars(qs) {
+  const ok = observ.userData;
+  if (!ok || !ok.pillars || !qs) return;
+  const vals = [qs.gemPct, qs.cldPct, qs.webPct];
+  let sum = 0, cnt = 0;
+  ok.pillars.forEach((p, idx) => {
+    const v = vals[idx];
+    const pct = v == null ? 55 : clamp(v, 0, 100);
+    p.target = clamp(0.18 + (pct / 100) * 0.82, 0.18, 1.0);
+    const col = v == null ? 0x5c8fa6 : pct < 15 ? 0xd94236 : pct < 40 ? 0xe8a02e : 0x36c78f;
+    p.mat.color.setHex(col); p.mat.emissive.setHex(col);
+    p.mat.emissiveIntensity = pct < 15 ? 0.45 : 0.78;
+    if (v != null) { sum += pct; cnt++; }
+  });
+  const avg = cnt ? sum / cnt : 65;
+  ok.quotaRingMat.color.setHex(avg < 20 ? 0xd94236 : avg < 45 ? 0xe8a02e : 0x56d8a6);
+}
+async function refreshQuota(force = false) {
+  try {
+    const qUrl = force ? '/api/gemini/quota?force=1' : '/api/gemini/quota';
+    const [primary, acctsRes] = await Promise.all([
+      getJson(qUrl).catch(() => null),
+      getJson('/api/ai-router/accounts').catch(() => null),
+    ]);
+    if (!primary) return;
+    const rawAccts = Array.isArray(acctsRes?.accounts) ? acctsRes.accounts : [];
+    const extras = rawAccts.filter((a) => a && a.id && a.id !== 'g1' && a.ready);
+    const extraRes = await Promise.all(extras.map(async (a) => ({
+      id: a.id, label: a.label || a.id, email: a.email || '',
+      data: await getJson(`/api/gemini/quota?account=${encodeURIComponent(a.id)}${force ? '&force=1' : ''}`).catch(() => null),
+    })));
+    S.quota = {
+      accounts: [{ id: 'g1', label: primary.accountLabel || 'Google#1', email: primary.email || '', data: primary }, ...extraRes],
+      claudeWeb: primary.claudeWeb || null,
+      geminiWeb: primary.geminiWeb || null,
+      deepseek: primary.deepseek || null,
+      geminiCredit: primary.geminiCredit || null,
+    };
+    const qs = summarizeQuota(S.quota);
+    S.quotaSum = qs;
+    setMBar('q-gem', 'bq-gem', qs.gemPct, { invert: true });
+    setMBar('q-cld', 'bq-cld', qs.cldPct, { invert: true });
+    setMBar('q-web', 'bq-web', qs.webPct, { invert: true });
+    if ($('k-qsub')) $('k-qsub').textContent = `${qs.ready}/${qs.total}`;
+    applyObservatoryPillars(qs);
+    if (S.activeDrawer === 'quota') renderDrawer();
+    if (S.selected === 'observ') selectBuilding('observ', true);
+  } catch (e) { if (e.message !== 'auth') console.warn('quota', e); }
+}
+
+// ── สภาพอากาศจริงนราธิวาส (/api/weather) ─────────────────────────
+async function refreshWeather(force = false) {
+  try {
+    const d = await getJson(force ? '/api/weather?force=1' : '/api/weather');
+    const cur = d?.current || d?.data?.current;
+    if (!cur) return;
+    const isDay = cur.isDay != null ? !!cur.isDay : (cur.is_day != null ? Number(cur.is_day) === 1 : (S.el > -2));
+    const code = cur.weatherCode ?? cur.weather_code ?? 0;
+    const wmo = mapWmoTh(code, isDay);
+    const rainMm = Number(cur.rainMm ?? cur.rain ?? 0);
+    const tempVal = cur.tempC ?? cur.temperature_2m;
+    const feelsVal = cur.feelsLikeC ?? cur.apparent_temperature;
+    const humVal = cur.humidityPct ?? cur.relative_humidity_2m;
+    const windVal = cur.windKmh ?? cur.wind_speed_10m;
+    const locName = (d.location && typeof d.location === 'object') ? (d.location.name || 'รือเสาะ · นราธิวาส') : (d.location || 'รือเสาะ · นราธิวาส');
+    S.weather = {
+      ok: true,
+      loc: locName,
+      temp: tempVal != null ? Math.round(Number(tempVal)) : 30,
+      feels: feelsVal != null ? Math.round(Number(feelsVal)) : null,
+      hum: humVal != null ? Math.round(Number(humVal)) : '—',
+      wind: windVal != null ? Math.round(Number(windVal)) : '—',
+      rainMm,
+      emoji: cur.emoji || wmo.emoji,
+      label: cur.conditionTh || wmo.label,
+      rain: Math.max(wmo.rain, rainMm > 0.1 ? clamp(0.35 + rainMm * 0.18, 0.35, 1) : 0),
+      mist: wmo.mist,
+      storm: wmo.storm,
+      daily: d.daily || d?.data?.daily || null,
+    };
+    S.realRain = S.weather.rain;
+    uiClock();
+    if (S.activeDrawer === 'prayer') renderDrawer();
+  } catch (e) { if (e.message !== 'auth') console.warn('weather', e); }
+}
+
+// ── โรงงานวิดีโอ (/api/video-studio/factory/state?compact=1) ─────
+const ACTIVE_VID_ST = new Set(['queued', 'researching', 'scripting', 'tts', 'rendering', 'mixing', 'previewing', 'editing', 'running', 'building', 'downloading', 'extracting', 'analyzing']);
+function syncTheaterProgress() {
+  const su = studio.userData;
+  if (!su || !su.pennant) return;
+  const ovJobs = S.ov?.videos?.activeJobs || [];
+  const facJobs = (S.factory?.jobs || []).filter((j) => j && (j.factoryCol === 'running' || j.alive || ACTIVE_VID_ST.has(String(j.status || '').toLowerCase())));
+  const all = [...ovJobs, ...facJobs];
+  const running = all.length > 0 || (su.rendering || 0) > 0;
+  let pct = 0;
+  for (const j of all) {
+    const p = Number(j.progress ?? j.pct ?? j.percent);
+    if (Number.isFinite(p) && p > pct) pct = p;
+  }
+  su.progress = running ? (pct > 0 ? clamp(pct, 5, 100) : 35) : 0;
+  su.pennant.visible = running;
+  if (running) su.pennant.position.y = 3.4 + (su.progress / 100) * 4.8;
+}
+async function refreshFactory() {
+  try {
+    const d = await getJson('/api/video-studio/factory/state?compact=1');
+    if (d && d.ok) {
+      S.factory = d;
+      syncTheaterProgress();
+      renderWorkStrip();
+      if (S.activeDrawer === 'work') renderDrawer();
+    }
+  } catch (e) { if (e.message !== 'auth') console.warn('factory', e); }
+}
+
+// ── กระดานเทียบศูนย์งาน (Quiet-by-Default Work Center Seals) ──────
+function getWorkSummary() {
+  const ov = S.ov || {}, ai = ov.ai || {}, vid = ov.videos || {}, ag = ov.agents || {}, inf = ov.infra || {};
+  const runningAi = ai.running || [];
+  const unreadAi = ai.unread || [];
+  const facRunning = (S.factory?.jobs || []).filter((j) => j && (j.factoryCol === 'running' || j.alive || ACTIVE_VID_ST.has(String(j.status || '').toLowerCase())));
+  const vidActive = vid.activeJobs || [];
+  const renderCount = Math.max(vid.activeCount || 0, ov.attention?.rendersActive || 0, facRunning.length);
+  let renderPct = null;
+  for (const j of [...vidActive, ...facRunning]) {
+    const p = Number(j.progress ?? j.pct ?? j.percent);
+    if (Number.isFinite(p)) renderPct = Math.max(renderPct ?? 0, Math.round(p));
+  }
+  const unseenCount = vid.unseenCount || 0;
+  const activeAgentJobs = ag.activeJobs || [];
+  const activeAgentsCount = Math.max(ag.activeJobCount || 0, activeAgentJobs.length);
+  const problems = inf.problems || [];
+  const downBlds = Object.values(buildings).filter((b) => b.status === 'down' || b.drill);
+  const probCount = Math.max(problems.length, downBlds.length);
+  return {
+    aiRunningCount: Math.max(ai.runningCount || 0, runningAi.length),
+    aiUnreadCount: Math.max(ai.unreadCount || 0, unreadAi.length),
+    runningAi, unreadAi, renderCount, renderPct, vidActive, facRunning,
+    unseenCount, unseenVideos: vid.unseen || [], recentVideos: vid.recent || [],
+    activeAgentsCount, activeAgentJobs, probCount, problems, downBlds,
+  };
+}
+function renderWorkStrip() {
+  const ws = $('workStrip'); if (!ws) return;
+  const w = getWorkSummary();
+  const seals = [];
+  if (w.probCount > 0) seals.push(`<div class="ws-seal ws-bad${S.activeDrawer === 'services' ? ' on' : ''}" data-pop="services"><span class="ws-pulse"></span>🔴 มีเหตุ <span class="cnt">${w.probCount}</span></div>`);
+  if (w.aiRunningCount > 0) seals.push(`<div class="ws-seal ws-gold${S.activeDrawer === 'work' ? ' on' : ''}" data-pop="work"><span class="ws-pulse"></span>🤖 AI คิดอยู่ <span class="cnt">${w.aiRunningCount}</span></div>`);
+  if (w.aiUnreadCount > 0) seals.push(`<div class="ws-seal ws-jade${S.activeDrawer === 'work' ? ' on' : ''}" data-pop="work"><span class="ws-pulse"></span>✉️ ไม่อ่าน <span class="cnt">${w.aiUnreadCount}</span></div>`);
+  if (w.renderCount > 0) seals.push(`<div class="ws-seal ws-gold${S.activeDrawer === 'work' ? ' on' : ''}" data-pop="work"><span class="ws-pulse"></span>🎬 เรนเดอร์ ${w.renderPct != null ? w.renderPct + '%' : ''} <span class="cnt">${w.renderCount}</span></div>`);
+  if (w.unseenCount > 0) seals.push(`<div class="ws-seal ws-jade${S.activeDrawer === 'work' ? ' on' : ''}" data-pop="work">🆕 คลิปใหม่ <span class="cnt">${w.unseenCount}</span></div>`);
+  if (w.activeAgentsCount > 0) seals.push(`<div class="ws-seal ws-gold${S.activeDrawer === 'work' ? ' on' : ''}" data-pop="work"><span class="ws-pulse"></span>🏇 ลูกข่าย <span class="cnt">${w.activeAgentsCount}</span></div>`);
+  if (!seals.length) {
+    ws.innerHTML = `<div class="ws-seal ws-calm${S.activeDrawer === 'work' ? ' on' : ''}" data-pop="work">☯ ยุทธภพสงบ · ศูนย์งาน</div>`;
+  } else {
+    ws.innerHTML = seals.join('');
+  }
+}
+
+// ── ม้วนคลี่รายละเอียด 1 ชั้น (#drawer: work / quota / prayer / services) ──
+function openDrawer(tab) {
+  if (S.activeDrawer === tab) { closeDrawer(); return; }
+  S.activeDrawer = tab;
+  $('dir').classList.add('hide'); $('t-dir').classList.remove('on');
+  $('drawer').classList.add('show');
+  syncPopActive();
+  renderDrawer();
+  boostInput(1200);
+}
+function closeDrawer() {
+  if (!S.activeDrawer) return;
+  S.activeDrawer = null;
+  $('drawer').classList.remove('show');
+  syncPopActive();
+}
+function syncPopActive() {
+  const t = S.activeDrawer;
+  for (const el of document.querySelectorAll('[data-pop]')) {
+    el.classList.toggle('on', !!t && el.dataset.pop === t);
+  }
+  renderWorkStrip();
+}
+function qBarHtml(label, pct, sub = '') {
+  const p = pct == null || isNaN(pct) ? 0 : clamp(Math.round(pct), 0, 100);
+  const col = pct == null ? 'var(--ink-soft)' : p < 15 ? 'var(--bad)' : p < 40 ? 'var(--warn)' : 'var(--ok)';
+  return `<div class="dr-qrow"><div class="dr-qtop"><span>${label}</span><span><b style="color:${col}">${pct == null ? '—' : p + '%'}</b> ${sub ? `<span class="rst">${esc(sub)}</span>` : ''}</span></div><div class="dr-qbar"><i style="width:${p}%;background:${col}"></i></div></div>`;
+}
+function renderDrawer() {
+  const el = $('drawer'), tab = S.activeDrawer;
+  if (!el || !tab) return;
+  let title = '', zh = '', body = '';
+  if (tab === 'work') {
+    zh = '公文'; title = '📥 ศูนย์งานยุทธภพ';
+    const w = getWorkSummary();
+    body += `<div class="dr-sec"><span>🤖 ห้องแชท AI (${w.aiRunningCount} กำลังคิด · ${w.aiUnreadCount} ไม่อ่าน)</span><a href="/gemini" target="_blank" style="color:var(--seal);text-decoration:none">เปิดแชท ↗</a></div>`;
+    const aiItems = [
+      ...w.runningAi.map((s) => ({ ...s, _tag: '⚡ คิดอยู่' })),
+      ...w.unreadAi.filter((u) => !w.runningAi.some((r) => r.id === u.id)).map((s) => ({ ...s, _tag: '✉️ ไม่อ่าน' })),
+    ];
+    if (aiItems.length) {
+      for (const s of aiItems.slice(0, 6)) {
+        const href = s.id ? `/gemini?session=${encodeURIComponent(s.id)}` : '/gemini';
+        body += `<a class="dr-item" href="${esc(href)}" target="_blank"><span class="lt">${esc(s.title || s.id || 'ห้องแชท')}</span><span class="rt">${s._tag}</span></a>`;
+      }
+    } else body += `<div class="dr-empty">ไม่มีห้องแชทที่กำลังคิดหรือรออ่าน</div>`;
+
+    body += `<div class="dr-sec"><span>🎬 โรงงิ้ว &amp; โรงงานวิดีโอ (${w.renderCount} กำลังทำ · ${w.unseenCount} คลิปใหม่)</span><a href="/video-studio" target="_blank" style="color:var(--seal);text-decoration:none">เปิดสตูดิโอ ↗</a></div>`;
+    const vJobs = [...w.vidActive, ...w.facRunning.filter((f) => !w.vidActive.some((v) => v.id === f.id))];
+    if (vJobs.length) {
+      for (const j of vJobs.slice(0, 4)) {
+        const pct = Number.isFinite(Number(j.progress)) ? `${Math.round(j.progress)}%` : (j.status || 'กำลังทำ');
+        body += `<a class="dr-item" href="/video-studio" target="_blank"><span class="lt">● ${esc(j.topic || j.title || j.id)}</span><span class="rt">${esc(pct)}</span></a>`;
+      }
+    }
+    if (w.unseenVideos.length) {
+      for (const v of w.unseenVideos.slice(0, 4)) {
+        body += `<a class="dr-item" href="/video-studio" target="_blank"><span class="lt">🆕 ${esc(v.title)}</span><span class="rt">ยังไม่ดู</span></a>`;
+      }
+    }
+    if (!vJobs.length && !w.unseenVideos.length) body += `<div class="dr-empty">ไม่มีคิวเรนเดอร์หรือคลิปใหม่ค้างชม</div>`;
+
+    body += `<div class="dr-sec"><span>🏇 งานลูกข่าย Agent Hub (${w.activeAgentsCount} งาน)</span><a href="/agent-hub" target="_blank" style="color:var(--seal);text-decoration:none">Agent Hub ↗</a></div>`;
+    if (w.activeAgentJobs.length) {
+      for (const j of w.activeAgentJobs.slice(0, 4)) {
+        body += `<a class="dr-item" href="/agent-hub" target="_blank"><span class="lt">${esc(j.name)} @ ${esc(j.nodeName || '')}</span><span class="rt">${j.progress != null ? num(j.progress) + '%' : 'ทำงานอยู่'}</span></a>`;
+      }
+    } else body += `<div class="dr-empty">ลูกข่ายทุกเครื่องว่างพร้อมรับงาน</div>`;
+
+    if (w.probCount > 0) {
+      body += `<div class="dr-sec" style="color:var(--bad)"><span>🔴 จุดที่ต้องตรวจ (${w.probCount})</span></div>`;
+      for (const b of w.downBlds) body += `<div class="dr-item click" data-fly="${esc(b.id)}"><span class="lt">🔥 ${esc(b.title)}</span><span class="rt">${esc(b.why || 'มีเหตุ')}</span></div>`;
+    }
+    body += `<div class="dr-links"><a href="/gemini" target="_blank">💬 เปิดแชท AI</a><a class="alt" href="/video-studio" target="_blank">🎬 วิดีโอ</a><a class="alt" href="/" target="_blank">📊 แดชบอร์ดเต็ม</a></div>`;
+  } else if (tab === 'quota') {
+    zh = '灵石'; title = '🧠 โควตา AI ทั้งหมด';
+    const q = S.quota, qs = S.quotaSum;
+    if (!q) {
+      body = `<div class="dr-empty">กำลังดึงข้อมูลโควตา AI จากเซิร์ฟเวอร์…</div>`;
+    } else {
+      body += `<div class="dr-sec"><span>ช่องทางที่พร้อมใช้งาน</span><span>${qs ? `${qs.ready}/${qs.total} ช่องทาง` : '—'}</span></div>`;
+      for (const a of (q.accounts || [])) {
+        const d = a?.data;
+        body += `<div class="dr-sec"><span>${esc(a.label || a.id)}${d?.email ? ` · ${esc(d.email)}` : ''}</span><span>${d?.ok ? '🟢' : '⚠️'}</span></div>`;
+        if (d?.ok && Array.isArray(d.pools) && d.pools.length) {
+          for (const p of d.pools) {
+            const head = (p.id === 'gemini' && p.fiveHour) ? p.fiveHour : p;
+            const wk = p.weekly?.remainingPct != null ? ` · Wk ${Math.round(p.weekly.remainingPct)}%` : '';
+            body += qBarHtml(esc(p.label || p.id), head.remainingPct, `${fmtResetShort(head.resetTime)}${wk}`);
+          }
+        } else {
+          body += `<div class="dr-empty">${esc(d?.error || 'ไม่มีข้อมูลโควตา')}</div>`;
+        }
+      }
+      if (q.claudeWeb) {
+        const cw = q.claudeWeb;
+        body += `<div class="dr-sec"><span>Claude Pro (Web)</span><span>${cw.ok ? '🟢' : '—'}</span></div>`;
+        if (cw.ok) {
+          body += qBarHtml('รอบ 5 ชม.', cw.fiveHour?.remainingPct, fmtResetShort(cw.fiveHour?.resetTime));
+          body += qBarHtml('รายสัปดาห์', cw.weekly?.remainingPct, fmtResetShort(cw.weekly?.resetTime));
+        } else body += `<div class="dr-empty">${esc(cw.error || 'ยังไม่ได้เชื่อม')}</div>`;
+      }
+      if (q.geminiWeb) {
+        const gw = q.geminiWeb;
+        const accs = (Array.isArray(gw.accounts) && gw.accounts.length) ? gw.accounts : [gw];
+        body += `<div class="dr-sec"><span>Gemini Web</span><span>${gw.ok ? '🟢' : '—'}</span></div>`;
+        for (const ga of accs.slice(0, 3)) {
+          if (ga?.ok) body += qBarHtml(esc(ga.label || ga.email || 'Gemini Web'), ga.fiveHour?.remainingPct ?? ga.weekly?.remainingPct, fmtResetShort(ga.fiveHour?.resetTime));
+        }
+      }
+      if (q.deepseek || q.geminiCredit) {
+        body += `<div class="dr-sec"><span>เครดิตเติมเงิน</span><span></span></div>`;
+        if (q.deepseek?.ok) body += `<div class="dr-item"><span class="lt">DeepSeek Balance</span><span class="rt">${esc(q.deepseek.totalBalance)} ${esc(q.deepseek.currency || 'USD')}</span></div>`;
+        if (q.geminiCredit?.ok) body += `<div class="dr-item"><span class="lt">Gemini / TTS Credit</span><span class="rt">฿${num(q.geminiCredit.remainingThb, 2)}</span></div>`;
+      }
+    }
+    body += `<div class="dr-links"><a href="/quota" target="_blank">📊 หน้าโควตาเต็ม</a><button class="alt" data-fly="observ">🔭 บินไปหอดูดาว</button></div>`;
+  } else if (tab === 'prayer') {
+    zh = '天时'; title = '🕌 เวลาละหมาด &amp; อากาศ';
+    const pr = S.prayer || computePrayerState();
+    body += `<div class="dr-sec"><span>พื้นที่: ${esc(pr.city)}</span><span>🌅 ตะวันขึ้น ${pr.sunrise}</span></div>`;
+    body += `<div class="dr-pgrid">`;
+    for (const p of pr.items) {
+      const isNext = !pr.next.tomorrow && pr.next.key === p.key;
+      body += `<div class="dr-pcell${isNext ? ' next' : p.past ? ' past' : ''}"><div class="pn">${esc(p.th)}</div><div class="pt">${p.hhmm}</div></div>`;
+    }
+    body += `</div>`;
+    body += `<div class="dr-item"><span class="lt">เวลารอบถัดไป</span><span class="rt">🕌 ${esc(pr.next.th)} ${pr.next.hhmm} (${fmtRem(pr.next.remMin)})</span></div>`;
+    const wx = S.weather;
+    body += `<div class="dr-sec"><span>🌤️ สภาพอากาศจริง (${esc(wx?.loc || 'รือเสาะ · นราธิวาส')})</span><span></span></div>`;
+    if (wx?.ok) {
+      body += `<div class="dr-item"><span class="lt">${wx.emoji} ${esc(wx.label)}</span><span class="rt">${wx.temp}°C${wx.feels != null ? ` (รู้สึก ${wx.feels}°)` : ''}</span></div>`;
+      body += `<div class="dr-item"><span class="lt">ความชื้น · ความเร็วลม · ฝน</span><span class="rt">${wx.hum}% · ${wx.wind} km/h · ${wx.rainMm} mm</span></div>`;
+      const dl = wx.daily;
+      if (Array.isArray(dl) && dl.length) {
+        for (let i = 0; i < Math.min(3, dl.length); i++) {
+          const it = dl[i];
+          const lbl = i === 0 ? 'วันนี้' : i === 1 ? 'พรุ่งนี้' : String(it.date || '').slice(5);
+          const rainP = it.precipProbPct;
+          body += `<div class="dr-item"><span class="lt">${esc(it.emoji || '🌤️')} ${esc(lbl)} · ${esc(it.conditionTh || '')}</span><span class="rt">${Math.round(it.tempMinC ?? 0)}°–${Math.round(it.tempMaxC ?? 0)}°${rainP != null ? ` · ☔${rainP}%` : ''}</span></div>`;
+        }
+      } else if (dl && Array.isArray(dl.time)) {
+        for (let i = 0; i < Math.min(3, dl.time.length); i++) {
+          const w = mapWmoTh(dl.weather_code?.[i], true);
+          const lbl = i === 0 ? 'วันนี้' : i === 1 ? 'พรุ่งนี้' : dl.time[i].slice(5);
+          const rainP = dl.precipitation_probability_max?.[i];
+          body += `<div class="dr-item"><span class="lt">${w.emoji} ${esc(lbl)} · ${esc(w.label)}</span><span class="rt">${Math.round(dl.temperature_2m_min?.[i] ?? 0)}°–${Math.round(dl.temperature_2m_max?.[i] ?? 0)}°${rainP != null ? ` · ☔${rainP}%` : ''}</span></div>`;
+        }
+      }
+    } else {
+      body += `<div class="dr-empty">กำลังดึงข้อมูลอากาศจาก /api/weather…</div>`;
+    }
+    body += `<div class="dr-links"><button class="alt" data-act="toggle-tl">🕒 กาง/พับไทม์ไลน์ 12 ยาม</button><a class="alt" href="/" target="_blank">หน้าหลักแดชบอร์ด</a></div>`;
+  } else if (tab === 'services') {
+    zh = '名录'; title = '⚙️ สำนัก · บริการ &amp; ลูกข่าย';
+    const ov = S.ov || {}, inf = ov.infra || {}, pm2 = inf.pm2?.items || [], dk = inf.docker?.items || [], nodes = ov.agents?.nodes || [];
+    const badBlds = Object.values(buildings).filter((b) => b.status === 'down' || b.drill);
+    if (badBlds.length) {
+      body += `<div class="dr-sec" style="color:var(--bad)"><span>🔥 จุดที่มีปัญหา (${badBlds.length})</span></div>`;
+      for (const b of badBlds) body += `<div class="dr-item click" data-fly="${esc(b.id)}"><span class="lt">${esc(b.title)}</span><span class="rt" style="color:var(--bad)">${esc(b.why || 'มีปัญหา')}</span></div>`;
+    }
+    body += `<div class="dr-sec"><span>ทรัพยากร Homelab</span><span>${S.netRate ? `↓${fmtRate(S.netRate.rx)} ↑${fmtRate(S.netRate.tx)}` : ''}</span></div>`;
+    body += `<div class="dr-item"><span class="lt">CPU · RAM · Disk สูงสุด</span><span class="rt">${num(S.cpu)}% · ${num(S.ram)}% · ${num(S.diskMax)}%</span></div>`;
+    body += `<div class="dr-sec"><span>เครื่องลูกข่าย Agent Hub (${nodes.filter((n) => n.online).length}/${nodes.length})</span><a href="/agent-hub" target="_blank" style="color:var(--seal);text-decoration:none">เปิด ↗</a></div>`;
+    for (const n of nodes) {
+      const st = !n.online ? '🔴 ออฟไลน์' : n.currentJob ? `🏇 ${esc(n.currentJob.name)}` : `🟢 CPU ${num(n.cpuPct)}%${n.gpuModel ? ` · GPU ${n.gpuUtilPct ?? 0}%` : ''}`;
+      body += `<div class="dr-item click" data-fly="node:${esc(n.nodeId)}"><span class="lt">${esc(n.displayName || n.nodeId)}</span><span class="rt">${st}</span></div>`;
+    }
+    body += `<div class="dr-sec"><span>PM2 (${pm2.filter((p) => p.status === 'online').length}/${pm2.length})</span></div>`;
+    for (const p of pm2) {
+      body += `<div class="dr-item"><span class="lt">${p.status === 'online' ? '🟢' : '🔴'} ${esc(p.name)}</span><span class="rt">${num(p.cpu)}% · ${fmtB(p.mem || 0)}</span></div>`;
+    }
+    body += `<div class="dr-sec"><span>Docker (${inf.docker?.running ?? 0}/${inf.docker?.total ?? 0}) · Kuma ${inf.kuma?.up ?? 0}/${inf.kuma?.total ?? 0}</span></div>`;
+    for (const c of dk) {
+      const rb = /^lab-/.test(c.name) ? ` <button data-restart="${esc(c.name)}" style="all:unset;cursor:pointer;margin-left:4px" title="รีสตาร์ท">↻</button>` : '';
+      body += `<div class="dr-item"><span class="lt">${c.state === 'running' ? '📦' : '⬛'} ${esc(c.name)}</span><span class="rt">${esc(c.state)}${rb}</span></div>`;
+    }
+    body += `<div class="dr-links"><a href="/" target="_blank">📊 แดชบอร์ดหลัก</a><a class="alt" href="/agent-hub" target="_blank">🖥️ Agent Hub</a><button class="alt" data-act="open-dir">📜 ทำเนียบ 15 สำนัก</button></div>`;
+  }
+  el.innerHTML = `<div class="dr-hd"><h3><span class="seal">${zh}</span>${title}</h3><button data-act="refresh" title="ดึงข้อมูลสดทันที">↻</button><button class="dr-x" data-act="close" title="ปิด (Esc)">✕</button></div>${body}`;
+}
+$('drawer').addEventListener('click', async (e) => {
+  const act = e.target.closest('[data-act]');
+  if (act) {
+    const k = act.dataset.act;
+    if (k === 'close') closeDrawer();
+    else if (k === 'toggle-tl') setTimelineCollapsed(!tlCollapsed);
+    else if (k === 'open-dir') { closeDrawer(); $('dir').classList.remove('hide'); $('t-dir').classList.add('on'); }
+    else if (k === 'refresh') {
+      act.textContent = '⏳';
+      await Promise.all([refreshOverview(true), refreshLive(true), refreshQuota(true), refreshWeather(true), refreshFactory()]);
+      renderDrawer();
+    }
+    return;
+  }
+  const flyBtn = e.target.closest('[data-fly]');
+  if (flyBtn) { const id = flyBtn.dataset.fly; closeDrawer(); selectBuilding(id, false, 'smart'); return; }
+  const rb = e.target.closest('[data-restart]');
+  if (rb) {
+    const name = rb.dataset.restart;
+    if (!confirm(`รีสตาร์ท container "${name}" ใช่ไหม?`)) return;
+    try { const r = await fetch(`/api/containers/${encodeURIComponent(name)}/restart`, { method: 'POST', credentials: 'same-origin' }); const j = await r.json().catch(() => ({})); toast(j.ok ? `✅ รีสตาร์ท <b>${esc(name)}</b> แล้ว` : `❌ รีสตาร์ท ${esc(name)} ไม่สำเร็จ`, j.ok ? 'ok' : 'bad'); refreshOverview(); }
+    catch (err) { toast(`❌ ${esc(err.message)}`, 'bad'); }
+  }
+});
+document.addEventListener('click', (e) => {
+  const trg = e.target.closest('[data-pop]');
+  if (trg) { e.stopPropagation(); openDrawer(trg.dataset.pop); }
+});
+$('p-energy')?.addEventListener('click', (e) => { e.stopPropagation(); closeDrawer(); selectBuilding('power', false, 'smart'); });
 // ตู้สินค้า = container จริง (หยุด = สีเทา เอียง)
 function rebuildCrates(items) {
   const n = Math.min(items.length, 30); crates.count = n; const c = new THREE.Color();
@@ -3900,7 +4611,18 @@ function cardBody(id) {
       break;
     }
     case 'bank': h += pm2Rows(pm2Of('onepercentbot')) + `<div class="note">ป้ายไฟวิ่งเป็นสถานะจริงจาก PM2 · เหรียญทองแดงบนหลังคาเป็นของตกแต่ง ไม่ใช่ราคาจริง</div>`; break;
-    case 'observ': h += pm2Rows(pm2Of('ai-gateway')) + `<div class="note">ทรงกลมดาราหมุนเร็วตาม CPU ของ AI Gateway</div>`; break;
+    case 'observ': {
+      const qs = S.quotaSum;
+      if (qs) {
+        h += row('🧠 ช่องทางพร้อมใช้', `${qs.ready}/${qs.total} ช่องทาง`);
+        if (qs.gemPct != null) h += meterRow('Gemini', qs.gemPct);
+        if (qs.cldPct != null) h += meterRow('Claude', qs.cldPct);
+        if (qs.webPct != null) h += meterRow('Web AI', qs.webPct);
+        if (qs.gcThb != null) h += row('เครดิต Gemini/TTS', `฿${num(qs.gcThb, 2)}`);
+      }
+      h += pm2Rows(pm2Of('ai-gateway')) + `<div class="note">เสาปราณหยก 3 ต้นรอบลานสะท้อนโควตา Gemini · Claude · Web แบบสด (เขียว=เต็ม · ทอง=ลดลง · แดง=ใกล้หมด) · กด O เพื่อเปิดม้วนโควตาเต็ม</div>`;
+      break;
+    }
     case 'school': case 'castle': h += pm2Rows(pm2Of(b.pm2)); break;
     case 'radio': {
       for (const s of svc(/wireguard|emqx|mqtt/i)) h += row(esc(s.name), s.up ? '🟢 ตอบ' : '🔴 ไม่ตอบ');
@@ -4030,6 +4752,16 @@ function buildTimeline() {
     const m = b.getHours() * 60 + b.getMinutes(); marks.push({ m, i: j.status === 'completed' ? '🏇' : j.status === 'failed' ? '⚠️' : '⏳', t: `${fmtMin(m)} ${j.name} @ ${j.nodeName}` });
   }
   for (const m of marks) { const e = document.createElement('div'); e.className = 'mk'; e.style.left = (m.m / 1440 * 100) + '%'; e.textContent = m.i; e.dataset.t = m.t; tr.appendChild(e); }
+  const pr = S.prayer || computePrayerState(now);
+  for (const p of pr.items) {
+    const isNext = !pr.next.tomorrow && pr.next.key === p.key;
+    const e = document.createElement('div');
+    e.className = 'mk pray' + (isNext ? ' next' : '');
+    e.style.left = (p.m / 1440 * 100) + '%';
+    e.textContent = '☪';
+    e.dataset.t = `🕌 ${p.th} ${p.hhmm}${isNext ? ' (รอบถัดไป)' : ''}`;
+    tr.appendChild(e);
+  }
   if (!tr.querySelector('.now')) { const n = document.createElement('div'); n.className = 'now'; tr.appendChild(n); }
 }
 {
@@ -4185,7 +4917,7 @@ renderer.domElement.addEventListener('pointerup', (e) => {
   if (!okClick) return;
   mouse.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); ray.setFromCamera(mouse, camera);
   const hit = ray.intersectObjects(hitMeshes, false)[0];
-  if (hit) selectBuilding(hit.object.userData.bid, false, 'smart'); else closeCard();
+  if (hit) { closeDrawer(); selectBuilding(hit.object.userData.bid, false, 'smart'); } else { closeCard(); closeDrawer(); }
 });
 // ดับเบิลคลิกที่อาคารหรือพื้นถนน/หลังคา → บินโฟกัสและซูมเข้าไปดูใกล้ๆ ทันที
 renderer.domElement.addEventListener('dblclick', (e) => {
@@ -4303,7 +5035,15 @@ function applyKeyCam(dt) {
 }
 
 // ── แถบเครื่องมือ / คีย์ลัด ─────────────────────────────────────
-tg('t-dir', () => { $('dir').classList.toggle('hide'); $('t-dir').classList.toggle('on', !$('dir').classList.contains('hide')); });
+tg('t-dir', () => { closeDrawer(); $('dir').classList.toggle('hide'); $('t-dir').classList.toggle('on', !$('dir').classList.contains('hide')); });
+function setZen(on) {
+  S.zen = !!on;
+  document.body.classList.toggle('zen', S.zen);
+  if ($('t-zen')) $('t-zen').classList.toggle('on', S.zen);
+  if (S.zen) { closeDrawer(); closeCard(); $('dir').classList.add('hide'); $('t-dir').classList.remove('on'); }
+}
+tg('t-zen', () => setZen(!S.zen));
+tg('zenExit', () => setZen(false));
 tg('t-tour', () => setTour(!tour));
 tg('t-home', () => { stopAuto(); flyHome(); closeCard(); });
 tg('t-rot', () => { const on = !$('t-rot').classList.contains('on'); $('t-rot').classList.toggle('on', on); controls.autoRotate = on; if (S.selected) selectBuilding(S.selected, true); });
@@ -4328,8 +5068,8 @@ tg('t-lbl', () => {
 });
 tg('t-drill', () => {
   const ids = orderIds().filter((i) => i !== 'hero'), b = buildings[ids[Math.floor(Math.random() * ids.length)]];
-  b.drill = true; setStatus(b.id, b.status, b.why); masterGo(b, `ซ้อมดับไฟที่${b.zh}ขอรับ!`); toast(`🔥 ซ้อมเหตุไฟไหม้ที่ <b>${esc(b.title)}</b> (จำลอง ไม่แตะระบบจริง)`, 'bad'); updateDir(); updateHealth();
-  setTimeout(() => { b.drill = false; setStatus(b.id, b.status, b.why); updateDir(); toast(`✅ ซ้อมเสร็จ ${esc(b.title)} ดับไฟแล้ว`, 'ok'); }, 20000);
+  b.drill = true; setStatus(b.id, b.status, b.why); masterGo(b, `ซ้อมดับไฟที่${b.zh}ขอรับ!`); toast(`🔥 ซ้อมเหตุไฟไหม้ที่ <b>${esc(b.title)}</b> (จำลอง ไม่แตะระบบจริง)`, 'bad'); updateDir(); updateHealth(); renderWorkStrip();
+  setTimeout(() => { b.drill = false; setStatus(b.id, b.status, b.why); updateDir(); updateHealth(); renderWorkStrip(); toast(`✅ ซ้อมเสร็จ ${esc(b.title)} ดับไฟแล้ว`, 'ok'); }, 20000);
 });
 function setKiosk(on) {
   document.body.classList.toggle('kiosk', on); $('t-kiosk').classList.toggle('on', on);
@@ -4347,7 +5087,12 @@ addEventListener('keydown', (e) => {
     navKeys.add(e.key); boostInput(1000); return;
   }
   const k = e.key.toLowerCase();
-  if (k === 'escape') { closeCard(); $('help').classList.remove('show'); if (document.body.classList.contains('kiosk')) setKiosk(false); }
+  if (k === 'escape') { closeCard(); closeDrawer(); $('help').classList.remove('show'); if (S.zen) setZen(false); if (document.body.classList.contains('kiosk')) setKiosk(false); }
+  else if (k === 'i') openDrawer('work');
+  else if (k === 'o') openDrawer('quota');
+  else if (k === 'p') openDrawer('prayer');
+  else if (k === 's') openDrawer('services');
+  else if (k === 'z') setZen(!S.zen);
   else if (k === 'b') setTimelineCollapsed(!tlCollapsed);
   else if (k === 'm') $('c-mode').click();
   else if (k === 't') setTour(!tour); else if (k === 'f') setKiosk(!document.body.classList.contains('kiosk'));
@@ -4372,29 +5117,49 @@ const clock = new THREE.Clock();
 function frame(now) {
   requestAnimationFrame(frame);
   const idle = !tour && !document.body.classList.contains('kiosk') && now - idleSince > 180000;
+  // พักสายตาอัตโนมัติ (Ambient Dimming หลังไม่ขยับเมาส์ 45 วิ · ไม่หรี่ถ้ากำลังเปิดม้วน/การ์ดอยู่)
+  const shouldDim = !S.zen && !S.activeDrawer && !S.selected && !$('help').classList.contains('show') && (now - idleSince > 45000);
+  if (document.body.classList.contains('ambient-dim') !== shouldDim) document.body.classList.toggle('ambient-dim', shouldDim);
   const interacting = !!fly || now < activeInputUntil || navKeyActive() || holdZoom !== 0;
   const target = interacting ? 60 : (idle ? 12 : QP.fps);
   if (now - last < 1000 / target - 2) return;
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
   TIME.value = clock.getElapsedTime();
   WIND.value = lerp(WIND.value, 0.35 + clamp(S.cpu / 100, 0, 1) * 1.6, 0.02);
-  rainU.uRain.value = lerp(rainU.uRain.value, smooth(84, 95, S.ram), 0.02);
-  if (S.ram > 92 && Math.random() < 0.004) S.flash = 1;
+  const targetRain = Math.max(S.realRain || 0, smooth(88, 97, S.ram) * 0.7);
+  rainU.uRain.value = lerp(rainU.uRain.value, targetRain, 0.02);
+  if ((S.weather?.storm || S.ram > 93) && Math.random() < 0.004) S.flash = 1;
+  S.prayerGlow = lerp(S.prayerGlow, (S.prayer?.inWindow && timeOverride == null) ? 1 : 0, 0.02);
   if (now - slowT > 1000 / 6) { slowT = now; applyTime(); }
-  // หอเทียนจี: ไข่มุก AI
+  // หอเทียนจี: ไข่มุก AI + วงโคมเทียบแชทไม่อ่าน
   const hu = hero.userData, sp = 0.4 + S.ai * 0.9;
   hu.rings.forEach((r, i) => { r.rotation.y += dt * sp * (1 + i * 0.4); r.rotation.x += dt * sp * 0.3 * (i - 1); });
   hu.orb.scale.setScalar(1 + Math.sin(TIME.value * (1.5 + S.ai)) * 0.06 * (1 + S.ai));
+  if (hu.unreadHalo && hu.unreadHalo.visible) {
+    hu.unreadHalo.rotation.y += dt * 0.45;
+    hu.uhMat.opacity = 0.72 + Math.sin(TIME.value * 3.2) * 0.22;
+  }
   // กังหันน้ำตามวัตต์จริง + เตาหลอม
   const wk = clamp(S.watts / 1500, 0.08, 2.2);
   wheel.userData.spin.rotation.z -= dt * 0.6 * wk;
   forgeM.emissiveIntensity = 0.6 + wk * 0.9 + Math.sin(TIME.value * 9) * 0.1;
   power.userData.sparks.userData.u.uRate.value = clamp(wk * 0.5, 0.1, 1); power.userData.smoke.userData.u.uRate.value = clamp(0.3 + wk * 0.35, 0.2, 1);
-  // หอดูดาว: หมุนตาม CPU ของ ai-gateway
+  // หอดูดาว: หมุนตาม CPU ของ ai-gateway + เสาปราณหยกโควตา AI 3 ต้น
   const gw = pm2Of('ai-gateway'); const ok = observ.userData; ok.rings.forEach((r, i) => { r.rotation.z += dt * (0.25 + (gw?.cpu || 0) / 40) * (i % 2 ? -1 : 1); }); ok.arm.rotation.y += dt * 0.15;
-  // โรงงิ้ว: ม่านเลื่อน กลองเต้นตอนเรนเดอร์
+  if (ok.pillars) {
+    for (const p of ok.pillars) {
+      p.cur = lerp(p.cur, p.target, 0.04);
+      p.bar.scale.y = p.cur;
+      p.cap.position.y = 2.95 + p.cur * 3.6 + 0.42 + Math.sin(TIME.value * 2.1 + p.idx * 2.1) * 0.12;
+      p.cap.rotation.y += dt * 1.1;
+    }
+    if (ok.quotaRing) ok.quotaRing.rotation.z += dt * 0.18;
+  }
+  // โรงงิ้ว: ม่านเลื่อน กลองเต้นตอนเรนเดอร์ + ธงความคืบหน้า + โคมคลิปใหม่
   const su = studio.userData; su.tex.offset.x = (su.tex.offset.x + dt * 0.035) % 1;
   su.drums.forEach((d, i) => d.scale.setScalar(su.rendering ? 1 + Math.max(0, Math.sin(TIME.value * 6 + i * 3)) * 0.12 : 1));
+  if (su.pennant && su.pennant.visible) su.pennant.rotation.y = Math.sin(TIME.value * 3.4) * 0.25;
+  if (su.unseenLantern && su.unseenLantern.visible) su.unseenLantern.scale.setScalar(0.92 + Math.sin(TIME.value * 3.0) * 0.1);
   bank.userData.tex.offset.x = (bank.userData.tex.offset.x + dt * 0.05) % 1; bank.userData.coin.rotation.y += dt * 0.8;
   harbor.userData.boom.rotation.y = Math.sin(TIME.value * 0.25) * 0.9;
   for (const b of boats) { b.ph += dt * b.sp; const x = LAKE.x + Math.cos(b.ph) * b.r, z = LAKE.z + Math.sin(b.ph) * b.r; b.g.position.set(x, WATER_Y + 0.1 + Math.sin(TIME.value * 1.3 + b.r) * 0.08, z); b.g.rotation.y = -b.ph; b.g.rotation.z = Math.sin(TIME.value + b.r) * 0.04; }
@@ -4445,13 +5210,25 @@ function frame(now) {
 
 // ── เริ่ม ────────────────────────────────────────────────────────
 computeServiceBusy();
-drawStudioScreen(); drawBankTicker(); updateDir(true); applyTime(); buildTimeline(); uiClock();
+drawStudioScreen(); drawBankTicker(); updateDir(true); uiClock(); applyTime(); buildTimeline(); renderWorkStrip();
 if (QP.shadows) renderer.shadowMap.needsUpdate = true;
 requestAnimationFrame(frame);
-refreshOverview(); refreshLive(); refreshHistory();
-setInterval(refreshOverview, 10000); setInterval(refreshLive, 5000); setInterval(refreshHistory, 300000); setInterval(uiClock, 5000);
+refreshOverview(); refreshLive(); refreshHistory(); refreshQuota(); refreshWeather(); refreshFactory();
+const visPoll = (fn, ms) => setInterval(() => { if (!document.hidden) fn(); }, ms);
+visPoll(refreshOverview, 15000);
+visPoll(refreshLive, 8000);
+visPoll(refreshQuota, 60000);
+visPoll(refreshFactory, 25000);
+visPoll(refreshWeather, 900000);
+visPoll(refreshHistory, 300000);
+setInterval(uiClock, 5000);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) { uiClock(); refreshOverview(); refreshLive(); refreshQuota(); }
+});
 setTimeout(() => { if ($('loading')) { $('loading').style.opacity = 0; setTimeout(() => $('loading')?.remove(), 1600); } }, 6000);
 if (PARAMS.get('kiosk') === '1') setKiosk(true);
+if (PARAMS.get('zen') === '1') setZen(true);
+if (PARAMS.get('pop')) openDrawer(PARAMS.get('pop'));
 </script>
 </body>
 </html>

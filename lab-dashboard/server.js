@@ -52,6 +52,7 @@ const { createPhoneBridgeManager } = require('./phone-bridge-manager');
 const phoneBridge = createPhoneBridgeManager({ pushManager, personalDb });
 const { createPersonalMapManager } = require('./personal-map-manager');
 const pdfStudio = require('./pdf-studio-manager');
+const tailscaleCleanup = require('./tailscale-cleanup');
 // Personal Map OS: hazards/places/trips/route-scan + live speed-camera alerts (calls via voiceCall lazily)
 let voiceCall = null;
 const personalMap = createPersonalMapManager({ pushManager, getVoiceCall: () => voiceCall });
@@ -745,6 +746,95 @@ async function tailscaleAction(body = {}) {
     }
 
     throw new Error(`Unsupported tailscale action: ${action}`);
+}
+
+async function readTailscaleCreds() {
+    const merged = { ...(await readEnv()) };
+    try {
+        const localEnv = parseEnvText(await fsp.readFile(path.join(__dirname, '.env'), 'utf8')) || {};
+        for (const [k, v] of Object.entries(localEnv)) if (!merged[k]) merged[k] = v;
+    } catch (_) { /* ไม่มีไฟล์ .env ฝั่ง lab-dashboard */ }
+    const pick = (k) => String(merged[k] || process.env[k] || '').trim();
+    return {
+        apiKey: pick('TAILSCALE_API_KEY'),
+        clientId: pick('TAILSCALE_OAUTH_CLIENT_ID'),
+        clientSecret: pick('TAILSCALE_OAUTH_CLIENT_SECRET'),
+        autoCleanup: pick('TAILSCALE_AUTO_CLEANUP') || 'on',
+    };
+}
+
+async function hasTailscaleCreds() {
+    const c = await readTailscaleCreds();
+    return Boolean(c.apiKey || (c.clientId && c.clientSecret));
+}
+
+// Bearer token for the Tailscale API: OAuth client (never expires) preferred,
+// else a plain TAILSCALE_API_KEY. Empty string when nothing is configured.
+async function getTailscaleApiKey() {
+    return tailscaleCleanup.getBearerToken(await readTailscaleCreds());
+}
+
+const tailscaleAutoState = { lastRunAt: null, lastResult: null, lastError: null };
+
+async function runTailscaleAutoCleanup({ reason = 'timer' } = {}) {
+    const creds = await readTailscaleCreds();
+    if (!/^(on|1|true|yes)$/i.test(creds.autoCleanup)) return { skipped: 'disabled' };
+    if (!creds.apiKey && !(creds.clientId && creds.clientSecret)) return { skipped: 'no-credentials' };
+    tailscaleAutoState.lastRunAt = new Date().toISOString();
+    try {
+        const token = await tailscaleCleanup.getBearerToken(creds);
+        const groups = await fetchTailscaleDuplicateGroups();
+        const plan = tailscaleCleanup.planAutoCleanup(groups);
+        const deleted = plan.delete.length
+            ? await tailscaleCleanup.deleteDevices(plan.delete.map((d) => d.id), { apiKey: token })
+            : [];
+        const okDeleted = new Set(deleted.filter((r) => r.ok).map((r) => r.id));
+        const renamed = [];
+        for (const r of plan.rename) {
+            // Only reclaim the original name once every stale copy in that group is gone.
+            const blockers = plan.delete.filter((d) => d.name.toLowerCase() === r.to && !okDeleted.has(d.id));
+            if (blockers.length) continue;
+            try {
+                renamed.push({ ...r, ...(await tailscaleCleanup.renameDevice(r.id, r.to, { apiKey: token })) });
+            } catch (err) {
+                renamed.push({ ...r, ok: false, error: err.message });
+            }
+        }
+        if (deleted.length || renamed.length) cache.delete('tailscale');
+        const result = { reason, deleted, renamed, plan };
+        tailscaleAutoState.lastResult = result;
+        tailscaleAutoState.lastError = null;
+        const nDel = okDeleted.size;
+        const nRen = renamed.filter((r) => r.ok).length;
+        if (nDel || nRen) {
+            const names = plan.delete.filter((d) => okDeleted.has(d.id)).map((d) => d.name);
+            const ren = renamed.filter((r) => r.ok).map((r) => `${r.from} → ${r.to}`);
+            log(`[tailscale-auto] deleted ${nDel} (${names.join(', ')}), renamed ${nRen} (${ren.join(', ')})`);
+            const msg = `🧹 <b>Tailscale เก็บกวาดอัตโนมัติ</b>\n`
+                + (nDel ? `ลบเครื่องซ้ำที่ออฟไลน์: ${names.join(', ')}\n` : '')
+                + (nRen ? `คืนชื่อเดิม: ${ren.join(', ')}` : '');
+            execFile('/usr/bin/python3', ['/home/dev/projects/notify-telegram.py', msg], { timeout: 15000 }, () => {});
+        }
+        const failed = deleted.filter((r) => !r.ok).concat(renamed.filter((r) => !r.ok));
+        if (failed.length) log(`[tailscale-auto] failures: ${failed.map((f) => `${f.id}: ${f.error || f.status}`).join('; ')}`);
+        return result;
+    } catch (err) {
+        tailscaleAutoState.lastError = err.message;
+        log(`[tailscale-auto] error: ${err.message}`);
+        return { error: err.message };
+    }
+}
+
+setTimeout(() => { runTailscaleAutoCleanup({ reason: 'startup' }).catch(() => {}); }, 2 * 60 * 1000).unref();
+setInterval(() => { runTailscaleAutoCleanup().catch(() => {}); }, 10 * 60 * 1000).unref();
+
+async function fetchTailscaleDuplicateGroups() {
+    const stRes = await execAsync('tailscale', ['status', '--json'], { timeout: 8000 });
+    if (stRes.code !== 0) {
+        throw new Error(stRes.stderr.trim() || stRes.stdout.trim() || 'tailscale status failed');
+    }
+    const statusJson = JSON.parse(stRes.stdout || '{}');
+    return tailscaleCleanup.findDuplicateDevices(statusJson);
 }
 
 // ── WireGuard & EMQX telemetry ──────────────────────────────────────────────
@@ -2641,6 +2731,97 @@ const server = http.createServer(async (req, res) => {
         if (req.method === 'POST' && p === '/api/tailscale/action') {
             const body = await readJsonBody(req);
             return sendJson(res, 200, await tailscaleAction(body));
+        }
+        if (req.method === 'GET' && p === '/api/tailscale/duplicates') {
+            const [groups, hasKey, creds] = await Promise.all([
+                fetchTailscaleDuplicateGroups(),
+                hasTailscaleCreds(),
+                readTailscaleCreds(),
+            ]);
+            return sendJson(res, 200, {
+                ok: true,
+                groups,
+                hasApiKey: hasKey,
+                autoCleanup: {
+                    enabled: /^(on|1|true|yes)$/i.test(creds.autoCleanup),
+                    plan: tailscaleCleanup.planAutoCleanup(groups),
+                    ...tailscaleAutoState,
+                },
+            });
+        }
+        if (req.method === 'POST' && p === '/api/tailscale/auto-cleanup') {
+            return sendJson(res, 200, { ok: true, ...(await runTailscaleAutoCleanup({ reason: 'manual' })) });
+        }
+        if (req.method === 'POST' && p === '/api/tailscale/cleanup') {
+            let body;
+            try {
+                body = (await readJsonBody(req)) || {};
+            } catch (err) {
+                return sendJson(res, 400, { ok: false, error: err.message || 'Invalid JSON payload' });
+            }
+            if (body.ids !== undefined && !Array.isArray(body.ids)) {
+                return sendJson(res, 400, { ok: false, error: 'ids ต้องเป็น array' });
+            }
+            const inputIds = Array.isArray(body.ids) ? body.ids : [];
+            const dryRun = body.dryRun !== false;
+
+            const groups = await fetchTailscaleDuplicateGroups();
+            const candidateSet = new Set();
+            for (const g of groups) {
+                for (const c of (g.candidates || [])) {
+                    candidateSet.add(c.id);
+                }
+            }
+
+            const validIds = [];
+            const seenIds = new Set();
+            const invalidIds = [];
+            for (const rawId of inputIds) {
+                if (typeof rawId !== 'string' || !rawId.trim()) {
+                    invalidIds.push(String(rawId));
+                    continue;
+                }
+                const id = rawId.trim();
+                if (!candidateSet.has(id)) {
+                    invalidIds.push(id);
+                    continue;
+                }
+                if (!seenIds.has(id)) {
+                    seenIds.add(id);
+                    validIds.push(id);
+                }
+            }
+
+            if (invalidIds.length > 0) {
+                return sendJson(res, 400, {
+                    ok: false,
+                    error: `พบอุปกรณ์ที่ไม่อยู่ในรายการ candidate ที่ลบได้: ${invalidIds.join(', ')}`,
+                    invalidIds,
+                });
+            }
+
+            const wouldDelete = validIds.filter((id) => candidateSet.has(id));
+            if (dryRun) {
+                return sendJson(res, 200, { ok: true, dryRun: true, wouldDelete });
+            }
+
+            const apiKey = await getTailscaleApiKey();
+            if (!apiKey) {
+                return sendJson(res, 400, { ok: false, error: 'ยังไม่ได้ตั้ง TAILSCALE_OAUTH_CLIENT_ID/SECRET หรือ TAILSCALE_API_KEY ใน .env' });
+            }
+
+            const results = await tailscaleCleanup.deleteDevices(wouldDelete, { apiKey });
+            cache.delete('tailscale');
+            const deletedCount = results.filter((r) => r.ok).length;
+            log(`[tailscale-cleanup] deleted ${deletedCount}/${results.length} duplicate device(s)`);
+            const failed = results.filter((r) => !r.ok);
+            return sendJson(res, 200, {
+                ok: failed.length === 0,
+                dryRun: false,
+                deletedCount,
+                results,
+                ...(failed.length > 0 ? { error: failed.map((r) => `${r.id}: ${r.error || r.status}`).join('; ') } : {}),
+            });
         }
         if (req.method === 'POST' && p === '/api/tailscale/test-target') {
             const body = await readJsonBody(req);

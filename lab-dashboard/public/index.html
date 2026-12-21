@@ -239,6 +239,24 @@ if (/HomelabAndroid/i.test(navigator.userAgent || '')) document.documentElement.
           <span class="sidebar__item-label">โทร / วิดีโอคอล AI</span>
           <span class="tab-badge" style="background:rgba(167,139,250,0.18); color:#c4b5fd; border-color:#a78bfa;">LIVE</span>
         </a>
+        <a class="sidebar__item" href="/health" data-magnetic="true" style="text-decoration:none" title="สุขภาพ · ข้อมูลจาก Health Connect บนมือถือ">
+          <span class="sb-ico3d" aria-hidden="true">
+            <svg viewBox="0 0 24 24" class="ico3d-svg">
+              <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z" fill="none" stroke="#f43f5e" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </span>
+          <span class="sidebar__item-label">สุขภาพ</span>
+        </a>
+        <a class="sidebar__item" href="/map" data-magnetic="true" style="text-decoration:none" title="แผนที่ส่วนตัว · กล้อง/ด่านตรวจ/ทริป">
+          <span class="sb-ico3d" aria-hidden="true">
+            <svg viewBox="0 0 24 24" class="ico3d-svg">
+              <polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6" fill="none" stroke="#38bdf8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+              <line x1="8" y1="2" x2="8" y2="18" stroke="#38bdf8" stroke-width="1.8" stroke-linecap="round"/>
+              <line x1="16" y1="6" x2="16" y2="22" stroke="#38bdf8" stroke-width="1.8" stroke-linecap="round"/>
+            </svg>
+          </span>
+          <span class="sidebar__item-label">แผนที่</span>
+        </a>
         <button type="button" class="sidebar__item" data-view="settings" data-magnetic="true">
           <span class="sb-ico3d sb-ico3d--settings" aria-hidden="true">
             <svg viewBox="0 0 24 24" class="ico3d-svg">
@@ -1047,6 +1065,7 @@ if (/HomelabAndroid/i.test(navigator.userAgent || '')) document.documentElement.
         </table>
       </div>
     </div>
+
   </section>
 
   <!-- PM2 Processes Section -->
@@ -1075,6 +1094,7 @@ if (/HomelabAndroid/i.test(navigator.userAgent || '')) document.documentElement.
         </table>
       </div>
     </div>
+
   </section>
 
   <!-- Uptime Kuma Section -->
@@ -1101,6 +1121,7 @@ if (/HomelabAndroid/i.test(navigator.userAgent || '')) document.documentElement.
         </table>
       </div>
     </div>
+
   </section>
 
   <!-- ════════ PORTS, FIREWALL, TAILSCALE & VPN (integrated inside Services) ════════ -->
@@ -1235,6 +1256,7 @@ if (/HomelabAndroid/i.test(navigator.userAgent || '')) document.documentElement.
         </table>
       </div>
     </div>
+
   </section>
 
 <section class="section" id="sec-tailscale" aria-labelledby="h-tailscale">
@@ -1322,6 +1344,22 @@ if (/HomelabAndroid/i.test(navigator.userAgent || '')) document.documentElement.
           <tbody></tbody>
         </table>
       </div>
+    </div>
+
+    <!-- Duplicate Devices Cleanup Card -->
+    <div class="card ts-panel" data-hud="panel" style="margin-top:12px" id="ts-dupes-card">
+      <div class="ts-bar" style="align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px">
+        <div>
+          <h3 style="margin:0;font-size:15px">🧹 เครื่องซ้ำใน Tailnet</h3>
+          <p class="dim" style="margin:4px 0 0;font-size:12px">เกิดจากลบ/ติดตั้งแอปใหม่ — Tailscale ตั้งชื่อเพิ่ม -1, -2</p>
+        </div>
+        <div class="rowbtns" style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" id="ts-dupes-refresh" class="btn btn--sm">ตรวจใหม่</button>
+          <button type="button" id="ts-dupes-clean" class="btn btn--sm btn--primary" disabled>ลบเครื่องเก่าที่ออฟไลน์</button>
+        </div>
+      </div>
+      <div id="ts-dupes-note" class="dim" style="font-size:12px;margin-bottom:8px" aria-live="polite"></div>
+      <div id="ts-dupes-body"><div class="dim">กำลังตรวจสอบเครื่องซ้ำ…</div></div>
     </div>
   </section>
 
@@ -2535,9 +2573,9 @@ if (/HomelabAndroid/i.test(navigator.userAgent || '')) document.documentElement.
 <script src="/ai-think-sounds.js?v=20261212-perf1" defer></script>
 <script src="/warp-fx.js?v=20261212-perf1" defer></script>
 <script src="/push-client.js?v=20261212-perf1" defer></script>
-<script src="/app.js?v=20261213-paneidle" defer></script>
+<script src="/app.js?v=20261222-tsauto" defer></script>
 <script src="/overview-v2.js?v=20261212-perf1" defer></script>
-<script src="/launcher-bar.js?v=20261213-callrpg" defer></script>
+<script src="/launcher-bar.js?v=20261222-menu1" defer></script>
 <script src="/hub-workspace.js?v=20261212-perf1" defer></script>
 <script src="/global-bv-alerts.js?v=20261219-resume1" defer></script>
 <script src="/model-alerts.js?v=20261212-perf1" defer></script>

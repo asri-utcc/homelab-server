@@ -1418,6 +1418,112 @@ function renderTailscale(ts) {
             </td>
         </tr>`;
     }).join('');
+    loadTsDuplicates(false);
+}
+
+function fmtTsThaiTime(iso) {
+    if (!iso) return 'ไม่ทราบเวลา';
+    const s = String(iso).trim();
+    if (!s || s.startsWith('0001-01-01')) return 'ไม่ทราบเวลา';
+    const d = new Date(s);
+    if (Number.isNaN(d.getTime())) return s;
+    return d.toLocaleString('th-TH', {
+        timeZone: 'Asia/Bangkok',
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+    });
+}
+
+async function loadTsDuplicates(force = false) {
+    const bodyEl = $('#ts-dupes-body');
+    const noteEl = $('#ts-dupes-note');
+    const cleanBtn = $('#ts-dupes-clean');
+    if (!bodyEl) return;
+
+    const now = Date.now();
+    if (state.tsDupesLoading) return;
+    if (!force && state.tsDupesLoadedAt && (now - state.tsDupesLoadedAt < 30000)) return;
+
+    state.tsDupesLoading = true;
+    if (force) bodyEl.innerHTML = '<div class="dim">กำลังตรวจสอบเครื่องซ้ำ…</div>';
+
+    try {
+        const r = await fetch('/api/tailscale/duplicates', {
+            method: 'GET',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+        });
+        const j = await r.json();
+        if (!r.ok || j.ok === false || j.error) {
+            throw new Error(j.error || `HTTP ${r.status}`);
+        }
+        state.tsDupesLoadedAt = Date.now();
+
+        const groups = Array.isArray(j.groups) ? j.groups : [];
+        const hasApiKey = Boolean(j.hasApiKey);
+        state.tsDupesHasApiKey = hasApiKey;
+        state.tsDupesGroups = groups;
+
+        const totalCandidates = groups.reduce((sum, g) => sum + ((g.candidates || []).length), 0);
+
+        if (noteEl) {
+            if (!hasApiKey) {
+                noteEl.innerHTML = `${pill('warning', 'ยังไม่พร้อมลบจริง')} <span>ต้องตั้ง TAILSCALE_OAUTH_CLIENT_ID/SECRET (แนะนำ ไม่หมดอายุ) หรือ TAILSCALE_API_KEY ใน .env ก่อน</span>`;
+            } else {
+                const auto = j.autoCleanup || {};
+                const autoText = auto.enabled
+                    ? `${pill('ok', 'อัตโนมัติทุก 10 นาที')} ${auto.lastRunAt ? `<span class="dim">รอบล่าสุด ${esc(new Date(auto.lastRunAt).toLocaleString('th-TH'))}${auto.lastError ? ` · ผิดพลาด: ${esc(auto.lastError)}` : ''}</span>` : ''}`
+                    : `${pill('warning', 'ปิดการเก็บกวาดอัตโนมัติ')}`;
+                noteEl.innerHTML = `${autoText} <span>${groups.length > 0
+                    ? `พบ ${groups.length} กลุ่ม · เครื่องเก่าที่ออฟไลน์ลบได้ ${totalCandidates} เครื่อง`
+                    : ''}</span>`;
+            }
+        }
+
+        if (cleanBtn) {
+            cleanBtn.disabled = !hasApiKey || totalCandidates === 0;
+        }
+
+        if (!groups.length) {
+            bodyEl.innerHTML = '<div class="dim">ไม่พบเครื่องซ้ำ ✅</div>';
+            return;
+        }
+
+        bodyEl.innerHTML = groups.map((g) => {
+            const keep = g.keep || {};
+            const keepStatus = keep.online
+                ? 'online'
+                : fmtTsThaiTime(keep.lastSeen);
+            const candidates = Array.isArray(g.candidates) ? g.candidates : [];
+            const candHtml = candidates.length
+                ? candidates.map((c) => {
+                    const lastSeenStr = fmtTsThaiTime(c.lastSeen);
+                    const label = `${c.name || c.id} (${c.os || 'unknown'}) · ${lastSeenStr}`;
+                    return `<label style="display:flex;align-items:center;gap:8px;padding:4px 0;cursor:pointer;font-size:12.5px">
+                        <input type="checkbox" data-id="${esc(c.id)}" data-name="${esc(c.name || c.id)}" checked ${hasApiKey ? '' : 'disabled'} />
+                        <span><code>${esc(c.name || c.id)}</code></span>
+                        <span class="dim">${esc(c.os || 'unknown')} · เห็นล่าสุด ${esc(lastSeenStr)}</span>
+                    </label>`;
+                }).join('')
+                : '<div class="dim" style="font-size:12px">ไม่มีเครื่องออฟไลน์ให้ลบ (ทุกเครื่องยังออนไลน์)</div>';
+
+            return `<div style="border:1px solid var(--border, rgba(255,255,255,.1));border-radius:8px;padding:10px 12px;margin-bottom:8px">
+                <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-bottom:6px">
+                    <strong>${esc(g.base || '—')}</strong>
+                    <span class="dim" style="font-size:12px">✅ ${esc(keep.name || keep.id || '—')} · ${esc(keepStatus)}</span>
+                </div>
+                <div style="padding-left:6px">${candHtml}</div>
+            </div>`;
+        }).join('');
+    } catch (e) {
+        if (cleanBtn) cleanBtn.disabled = true;
+        bodyEl.innerHTML = `<div class="dim">โหลดรายการเครื่องซ้ำไม่สำเร็จ: ${esc(e.message)}</div>`;
+    } finally {
+        state.tsDupesLoading = false;
+    }
 }
 
 // ── WireGuard VPN & EMQX MQTT Hub ────────────────────────────────────────────
@@ -2649,6 +2755,72 @@ function bindEvents() {
         });
     }
 
+    const tsDupesRefreshBtn = $('#ts-dupes-refresh');
+    if (tsDupesRefreshBtn) {
+        tsDupesRefreshBtn.addEventListener('click', () => {
+            loadTsDuplicates(true);
+        });
+    }
+
+    const tsDupesCleanBtn = $('#ts-dupes-clean');
+    if (tsDupesCleanBtn) {
+        tsDupesCleanBtn.addEventListener('click', async () => {
+            const bodyEl = $('#ts-dupes-body');
+            const noteEl = $('#ts-dupes-note');
+            if (!bodyEl) return;
+            const checked = Array.from(bodyEl.querySelectorAll('input[type="checkbox"][data-id]:checked'));
+            const ids = checked.map((el) => el.dataset.id).filter(Boolean);
+            if (!ids.length) {
+                toast('err', 'กรุณาเลือกเครื่องที่ต้องการลบอย่างน้อย 1 เครื่อง');
+                return;
+            }
+            const nameById = new Map(checked.map((el) => [el.dataset.id, el.dataset.name || el.dataset.id]));
+            try {
+                tsDupesCleanBtn.disabled = true;
+                const dryRes = await fetch('/api/tailscale/cleanup', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    credentials: 'same-origin',
+                    body: JSON.stringify({ ids, dryRun: true }),
+                });
+                const dryJson = await dryRes.json();
+                if (!dryRes.ok || dryJson.ok === false || dryJson.error) {
+                    throw new Error(dryJson.error || `HTTP ${dryRes.status}`);
+                }
+                const targetIds = Array.isArray(dryJson.wouldDelete) ? dryJson.wouldDelete : ids;
+                if (!targetIds.length) {
+                    toast('ok', 'ไม่มีเครื่องที่เข้าเงื่อนไขลบ');
+                    return;
+                }
+                const namesList = targetIds.map((id) => `- ${nameById.get(id) || id} (${id})`).join('\n');
+                const okConfirm = window.confirm(`ยืนยันลบเครื่องซ้ำที่ออฟไลน์ ${targetIds.length} เครื่อง?\n\n${namesList}`);
+                if (!okConfirm) return;
+
+                const delRes = await fetch('/api/tailscale/cleanup', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    credentials: 'same-origin',
+                    body: JSON.stringify({ ids: targetIds, dryRun: false }),
+                });
+                const delJson = await delRes.json();
+                if (!delRes.ok || delJson.ok === false || delJson.error) {
+                    const partial = delJson.deletedCount != null ? ` (ลบสำเร็จ ${delJson.deletedCount} เครื่อง)` : '';
+                    throw new Error(`${delJson.error || `HTTP ${delRes.status}`}${partial}`);
+                }
+                const msg = `ลบเครื่องซ้ำเรียบร้อยแล้ว ${delJson.deletedCount ?? targetIds.length} เครื่อง`;
+                toast('ok', msg);
+                if (noteEl) noteEl.textContent = msg;
+                await loadTsDuplicates(true);
+            } catch (e) {
+                const errMsg = `ลบเครื่องซ้ำไม่สำเร็จ: ${e.message}`;
+                toast('err', errMsg);
+                if (noteEl) noteEl.textContent = errMsg;
+            } finally {
+                if (state.tsDupesHasApiKey) tsDupesCleanBtn.disabled = false;
+            }
+        });
+    }
+
     // ── Port & Firewall Manager events ──────────────────────────────────────
     const pmLockBtn = $('#btn-pm-lock');
     if (pmLockBtn) {
@@ -3382,6 +3554,9 @@ function switchServicesSubtab(tab = 'all') {
         if (!el) return;
         el.style.display = (targetTab === 'all' || targetTab === key) ? 'block' : 'none';
     });
+    if (targetTab === 'tailscale' || targetTab === 'all') {
+        loadTsDuplicates(false);
+    }
 }
 window.switchServicesSubtab = switchServicesSubtab;
 window.switchView = switchView;

@@ -24,6 +24,11 @@
         { id: 'quota', label: 'AI Quota', icon: 'activity', emoji: '📊', url: '/quota', group: 'AI & Media', embed: true, family: false },
         { id: 'ai-gateway', label: 'AI Gateway (API Keys · เกตเวย์)', icon: 'shield', emoji: '🔑', url: '/gateway/', group: 'AI & Media', embed: true, family: false },
         { id: 'ai-skills', label: 'AI Skills (คลังสกิล AI)', icon: 'auto', emoji: '🧠', url: '/skills', group: 'AI & Media', embed: true, family: false },
+        { id: 'personal-health', label: 'สุขภาพ (Personal Vault & Health)', icon: 'auto', emoji: '❤️', url: '/health', group: 'Personal & Smart Home', embed: true, family: false },
+        { id: 'personal-map', label: 'แผนที่ส่วนตัว (Personal Map)', icon: 'auto', emoji: '🗺️', url: '/map', group: 'Personal & Smart Home', embed: false, family: false },
+        { id: 'pdf-studio', label: 'PDF Studio (จัดการ PDF)', icon: 'auto', emoji: '📄', url: '/pdf', group: 'AI & Media', embed: true, family: false },
+        { id: 'google-keep', label: 'Google Keep (โน้ต)', icon: 'book', emoji: '📝', url: '/keep', group: 'Personal & Smart Home', embed: true, family: false },
+        { id: 'lab-browser', label: 'Lab Browser (เบราว์เซอร์เต็มรูปแบบ)', icon: 'globe', emoji: '🧭', url: '/lab-browser', group: 'System', embed: false, family: false },
     ];
 
     const FALLBACK_CORE_APPS = [
@@ -70,6 +75,16 @@
         'quota': '📊',
         'ai-gateway': '🔑',
         'ai-skills': '🧠',
+        'personal-health': '❤️',
+        'personal-map': '🗺️',
+        'pdf-studio': '📄',
+        'google-keep': '📝',
+        'colab-video': '🎞️',
+        'flow-factory': '🏭',
+        'brightspeak-academy': '🎓',
+        'negotiation-academy': '🤝',
+        'city': '🏙️',
+        'wuxia': '🏯',
         'wireguard': '🔐',
         'emqx': '📡',
         'cockpit': '🖥️',

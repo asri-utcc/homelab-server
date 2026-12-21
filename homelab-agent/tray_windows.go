@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -17,44 +18,44 @@ import (
 )
 
 var (
-	user32                      = syscall.NewLazyDLL("user32.dll")
-	shell32                     = syscall.NewLazyDLL("shell32.dll")
-	procGetModuleHandleW        = kernel32.NewProc("GetModuleHandleW")
-	procRegisterClassExW        = user32.NewProc("RegisterClassExW")
-	procCreateWindowExW         = user32.NewProc("CreateWindowExW")
-	procDefWindowProcW          = user32.NewProc("DefWindowProcW")
-	procGetMessageW             = user32.NewProc("GetMessageW")
-	procTranslateMessage        = user32.NewProc("TranslateMessage")
-	procDispatchMessageW        = user32.NewProc("DispatchMessageW")
-	procPostMessageW            = user32.NewProc("PostMessageW")
-	procPostQuitMessage         = user32.NewProc("PostQuitMessage")
-	procDestroyWindow           = user32.NewProc("DestroyWindow")
-	procRegisterWindowMessageW  = user32.NewProc("RegisterWindowMessageW")
-	procCreateIconFromResEx     = user32.NewProc("CreateIconFromResourceEx")
-	procLoadIconW               = user32.NewProc("LoadIconW")
-	procDestroyIcon             = user32.NewProc("DestroyIcon")
-	procCreatePopupMenu         = user32.NewProc("CreatePopupMenu")
-	procAppendMenuW             = user32.NewProc("AppendMenuW")
-	procDestroyMenu             = user32.NewProc("DestroyMenu")
-	procSetMenuDefaultItem      = user32.NewProc("SetMenuDefaultItem")
-	procGetCursorPos            = user32.NewProc("GetCursorPos")
-	procSetForegroundWindow     = user32.NewProc("SetForegroundWindow")
-	procTrackPopupMenu          = user32.NewProc("TrackPopupMenu")
-	procShellNotifyIconW        = shell32.NewProc("Shell_NotifyIconW")
+	user32                     = syscall.NewLazyDLL("user32.dll")
+	shell32                    = syscall.NewLazyDLL("shell32.dll")
+	procGetModuleHandleW       = kernel32.NewProc("GetModuleHandleW")
+	procRegisterClassExW       = user32.NewProc("RegisterClassExW")
+	procCreateWindowExW        = user32.NewProc("CreateWindowExW")
+	procDefWindowProcW         = user32.NewProc("DefWindowProcW")
+	procGetMessageW            = user32.NewProc("GetMessageW")
+	procTranslateMessage       = user32.NewProc("TranslateMessage")
+	procDispatchMessageW       = user32.NewProc("DispatchMessageW")
+	procPostMessageW           = user32.NewProc("PostMessageW")
+	procPostQuitMessage        = user32.NewProc("PostQuitMessage")
+	procDestroyWindow          = user32.NewProc("DestroyWindow")
+	procRegisterWindowMessageW = user32.NewProc("RegisterWindowMessageW")
+	procCreateIconFromResEx    = user32.NewProc("CreateIconFromResourceEx")
+	procLoadIconW              = user32.NewProc("LoadIconW")
+	procDestroyIcon            = user32.NewProc("DestroyIcon")
+	procCreatePopupMenu        = user32.NewProc("CreatePopupMenu")
+	procAppendMenuW            = user32.NewProc("AppendMenuW")
+	procDestroyMenu            = user32.NewProc("DestroyMenu")
+	procSetMenuDefaultItem     = user32.NewProc("SetMenuDefaultItem")
+	procGetCursorPos           = user32.NewProc("GetCursorPos")
+	procSetForegroundWindow    = user32.NewProc("SetForegroundWindow")
+	procTrackPopupMenu         = user32.NewProc("TrackPopupMenu")
+	procShellNotifyIconW       = shell32.NewProc("Shell_NotifyIconW")
 )
 
 const (
-	wmNull           = 0x0000
-	wmDestroy        = 0x0002
-	wmCommand        = 0x0111
-	wmLButtonUp      = 0x0202
-	wmLButtonDblClk  = 0x0203
-	wmRButtonUp      = 0x0205
-	wmContextMenu    = 0x007B
-	wmApp            = 0x8000
-	wmTrayCallback   = wmApp + 1
-	wmTrayRefresh    = wmApp + 2
-	wmTrayQuit       = wmApp + 3
+	wmNull          = 0x0000
+	wmDestroy       = 0x0002
+	wmCommand       = 0x0111
+	wmLButtonUp     = 0x0202
+	wmLButtonDblClk = 0x0203
+	wmRButtonUp     = 0x0205
+	wmContextMenu   = 0x007B
+	wmApp           = 0x8000
+	wmTrayCallback  = wmApp + 1
+	wmTrayRefresh   = wmApp + 2
+	wmTrayQuit      = wmApp + 3
 
 	nimAdd    = 0x00000000
 	nimModify = 0x00000001
@@ -80,13 +81,18 @@ const (
 
 	idiApplication = 32512
 
-	menuIDOpenUI      = 1001
-	menuIDCheckHub    = 1002
-	menuIDPause       = 1003
-	menuIDOpenHub     = 1004
-	menuIDOpenLogs    = 1005
-	menuIDOpenHistory = 1006
-	menuIDQuit        = 1009
+	menuIDOpenUI        = 1001
+	menuIDCheckHub      = 1002
+	menuIDPause         = 1003
+	menuIDOpenHub       = 1004
+	menuIDOpenLogs      = 1005
+	menuIDOpenHistory   = 1006
+	menuIDQuit          = 1009
+	menuIDOpenDashboard = 1010
+	menuIDOpenHealth    = 1011
+	menuIDOpenMap       = 1012
+
+	defaultDashboardBaseURL = "https://homelab.tail285279.ts.net"
 )
 
 type winPoint struct {
@@ -456,6 +462,10 @@ func (t *trayController) showContextMenu() {
 		appendMenuItem(hMenu, mfString, menuIDPause, "⏸️ พักรับงานชั่วคราว (Pause)")
 	}
 	appendMenuItem(hMenu, mfSeparator, 0, "")
+	appendMenuItem(hMenu, mfString, menuIDOpenDashboard, "🏠 เปิด Homelab Dashboard")
+	appendMenuItem(hMenu, mfString, menuIDOpenHealth, "❤️ สุขภาพ")
+	appendMenuItem(hMenu, mfString, menuIDOpenMap, "🗺️ แผนที่")
+	appendMenuItem(hMenu, mfSeparator, 0, "")
 	appendMenuItem(hMenu, mfString, menuIDOpenHub, "🌐 เปิดเว็บ Homelab Agent Hub")
 	appendMenuItem(hMenu, mfString, menuIDOpenLogs, "📁 เปิดโฟลเดอร์ติดตั้ง / Log")
 	appendMenuItem(hMenu, mfSeparator, 0, "")
@@ -520,6 +530,12 @@ func (t *trayController) handleMenuCommand(id uint16) {
 				t.showBalloon("Homelab Agent — พร้อมรับงานแล้ว", "เครื่องนี้กลับมาออนไลน์พร้อมรับงานจาก Homelab แล้ว", niifInfo)
 			}
 		}()
+	case menuIDOpenDashboard:
+		go openWebApp(dashboardWebURL("/"))
+	case menuIDOpenHealth:
+		go openWebApp(dashboardWebURL("/health"))
+	case menuIDOpenMap:
+		go openWebApp(dashboardWebURL("/map"))
 	case menuIDOpenHub:
 		go openURLInBrowser(runtimeState.HubDashboardURL())
 	case menuIDOpenLogs:
@@ -720,18 +736,44 @@ func findAppModeBrowserWindows() string {
 	return ""
 }
 
-func openLocalStatusApp(uiURL string) {
-	if uiURL == "" {
+func dashboardWebURL(relPath string) string {
+	base := strings.TrimSpace(os.Getenv("HOMELAB_DASHBOARD_URL"))
+	if base == "" {
+		base = defaultDashboardBaseURL
+	}
+	base = strings.TrimRight(base, "/")
+	if relPath == "" || relPath == "/" {
+		return base + "/"
+	}
+	if !strings.HasPrefix(relPath, "/") {
+		relPath = "/" + relPath
+	}
+	return base + relPath
+}
+
+func openWebAppWithArgs(url string, extraArgs ...string) {
+	if url == "" {
 		return
 	}
 	if browser := findAppModeBrowserWindows(); browser != "" {
-		cmd := exec.Command(browser, "--app="+uiURL, "--window-size=500,790")
+		args := make([]string, 0, 1+len(extraArgs))
+		args = append(args, "--app="+url)
+		args = append(args, extraArgs...)
+		cmd := exec.Command(browser, args...)
 		cmd.SysProcAttr = hideWindowAttr()
 		if err := cmd.Start(); err == nil {
 			return
 		}
 	}
-	openURLInBrowser(uiURL)
+	openURLInBrowser(url)
+}
+
+func openWebApp(url string) {
+	openWebAppWithArgs(url)
+}
+
+func openLocalStatusApp(uiURL string) {
+	openWebAppWithArgs(uiURL, "--window-size=500,790")
 }
 
 func openURLInBrowser(rawURL string) {

@@ -2327,7 +2327,7 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneB
         throw lastErr || new Error('สมองโหมดฟรีไม่ตอบ');
     }
 
-    // บันทึกบทสนทนา (ไว้ตรวจสอบย้อนหลัง 7 วัน) — ห้ามให้ล้มสายถ้าเขียนไฟล์ไม่ได้
+    // บันทึกบทสนทนา (ไว้ตรวจสอบย้อนหลัง 90 วัน) — ห้ามให้ล้มสายถ้าเขียนไฟล์ไม่ได้
     function logLiteTurn({ callSessionId, text, reply, toolEvents = [], source }) {
         const base = { session: callSessionId, mode: 'lite', source };
         callLog.append({ ...base, role: 'user', text }).catch(() => {});

@@ -75,7 +75,7 @@
     const a = String(st.liveAiTurnText || '').trim();
     if (u) st.history.push({ role: 'user', text: u.slice(0, 1500) });
     if (a) st.history.push({ role: 'model', text: a.slice(0, 1500) });
-    // บันทึกบทสนทนา Live ไว้ตรวจสอบย้อนหลัง (เก็บ 7 วัน) — ล้มเหลวได้ ไม่กระทบสาย
+    // บันทึกบทสนทนา Live ไว้ตรวจสอบย้อนหลัง (เก็บ 90 วัน) — ล้มเหลวได้ ไม่กระทบสาย
     const turns = [];
     if (u) turns.push({ role: 'user', text: u });
     if (a) turns.push({ role: 'model', text: a });

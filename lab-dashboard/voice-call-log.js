@@ -1,5 +1,5 @@
 'use strict';
-// Voice call transcript log — เก็บบทสนทนาทุกสายไว้ตรวจสอบย้อนหลัง 7 วัน แล้วลบทิ้งอัตโนมัติ
+// Voice call transcript log — เก็บบทสนทนาทุกสายไว้ตรวจสอบย้อนหลัง 90 วัน แล้วลบทิ้งอัตโนมัติ
 // ไฟล์: ~/.gemini/voice-call/transcripts/YYYY-MM-DD.jsonl (วันตามเวลา Asia/Bangkok), 1 บรรทัด = 1 เหตุการณ์
 // ไม่เก็บภาพ/เสียง — เฉพาะข้อความ (ถอดเสียงนายท่าน, คำตอบวาฮิด, เครื่องมือที่เรียก)
 
@@ -9,7 +9,7 @@ const os = require('os');
 const path = require('path');
 
 const DEFAULT_DIR = process.env.VOICE_CALL_LOG_DIR || path.join(os.homedir(), '.gemini', 'voice-call', 'transcripts');
-const RETENTION_DAYS = 7;
+const RETENTION_DAYS = 90;
 const MAX_TEXT = 4000;
 const FILE_RE = /^(\d{4}-\d{2}-\d{2})\.jsonl$/;
 const ROLES = new Set(['user', 'model', 'tool', 'sys']);

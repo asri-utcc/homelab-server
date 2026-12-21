@@ -35,16 +35,17 @@ test('empty text is ignored and data URIs are stripped', async () => {
   assert.doesNotMatch(r.result, /AAAA/);
 });
 
-test('purge removes files older than 7 days and keeps the rest', async () => {
+test('purge removes files older than 90 days and keeps the rest', async () => {
   const dir = mkdir();
   const now = Date.parse('2026-12-21T05:00:00Z');
   const log = createVoiceCallLog({ dir, now: () => now });
-  for (const d of ['2026-12-10', '2026-12-13', '2026-12-14', '2026-12-21']) fs.writeFileSync(path.join(dir, `${d}.jsonl`), '{}\n');
+  assert.equal(log.retentionDays, 90);
+  for (const d of ['2026-09-01', '2026-09-21', '2026-09-22', '2026-12-21']) fs.writeFileSync(path.join(dir, `${d}.jsonl`), '{}\n');
   fs.writeFileSync(path.join(dir, 'notes.txt'), 'keep');
   const out = await log.purge();
-  assert.equal(out.cutoff, '2026-12-14');
+  assert.equal(out.cutoff, '2026-09-22');
   assert.equal(out.removed, 2);
-  assert.deepEqual(fs.readdirSync(dir).sort(), ['2026-12-14.jsonl', '2026-12-21.jsonl', 'notes.txt']);
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['2026-09-22.jsonl', '2026-12-21.jsonl', 'notes.txt']);
 });
 
 test('append on a new day triggers an automatic purge', async () => {

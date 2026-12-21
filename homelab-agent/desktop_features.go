@@ -133,6 +133,25 @@ type dropFileProbe struct {
 	failCount  int
 }
 
+// nextDropRetryDelay returns capped exponential backoff and never gives up permanently,
+// so files dropped during a server restart upload automatically once the Hub is back.
+func nextDropRetryDelay(failCount int) time.Duration {
+	switch {
+	case failCount <= 1:
+		return 15 * time.Second
+	case failCount == 2:
+		return 30 * time.Second
+	case failCount == 3:
+		return 1 * time.Minute
+	case failCount == 4:
+		return 2 * time.Minute
+	case failCount == 5:
+		return 5 * time.Minute
+	default:
+		return 10 * time.Minute
+	}
+}
+
 func uploadFileToHubInbox(filePath string) (*DroppedFileRecord, error) {
 	st, err := os.Stat(filePath)
 	if err != nil {
@@ -354,9 +373,6 @@ func startDropFolderWatcher(stopCh <-chan struct{}) {
 					if !p.retryAfter.IsZero() && now.Before(p.retryAfter) {
 						continue
 					}
-					if p.failCount >= 5 {
-						continue
-					}
 					p.stableHits++
 					if p.stableHits < 2 {
 						continue
@@ -366,10 +382,10 @@ func startDropFolderWatcher(stopCh <-chan struct{}) {
 					rec, upErr := uploadFileToHubInbox(fullPath)
 					if upErr != nil {
 						p.failCount++
-						backoff := time.Duration(p.failCount*30) * time.Second
+						backoff := nextDropRetryDelay(p.failCount)
 						p.retryAfter = now.Add(backoff)
-						if p.failCount == 1 {
-							runtimeState.RecordEvent("warn", fmt.Sprintf("ส่งไฟล์ %s ไม่สำเร็จ (จะลองใหม่): %v", name, upErr))
+						if p.failCount == 1 || p.failCount == 5 {
+							runtimeState.RecordEvent("warn", fmt.Sprintf("ส่งไฟล์ %s ไม่สำเร็จครั้งที่ %d (จะลองใหม่อัตโนมัติใน %v): %v", name, p.failCount, backoff, upErr))
 						}
 						continue
 					}

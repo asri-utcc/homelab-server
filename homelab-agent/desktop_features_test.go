@@ -8,7 +8,28 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
+
+func TestNextDropRetryDelay(t *testing.T) {
+	cases := []struct {
+		fail int
+		want time.Duration
+	}{
+		{1, 15 * time.Second},
+		{2, 30 * time.Second},
+		{3, 1 * time.Minute},
+		{4, 2 * time.Minute},
+		{5, 5 * time.Minute},
+		{6, 10 * time.Minute},
+		{50, 10 * time.Minute},
+	}
+	for _, tc := range cases {
+		if got := nextDropRetryDelay(tc.fail); got != tc.want {
+			t.Fatalf("nextDropRetryDelay(%d) = %v, want %v", tc.fail, got, tc.want)
+		}
+	}
+}
 
 func TestShouldIgnoreDropFile(t *testing.T) {
 	ignored := []string{"", ".hidden", "~$report.docx", "desktop.ini", "Thumbs.db", "Uploaded", "video.crdownload", "foo.part", "bar.tmp"}

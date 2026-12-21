@@ -10,7 +10,7 @@
     },
     organize: {
       id: 'organize',
-      label: 'จัดระเบียบ',
+      label: 'จัดหน้า รวม แยก',
       icon: '🗂️',
       desc: 'จัดระเบียบและปรับโครงสร้างหน้าของคุณ',
     },
@@ -22,13 +22,13 @@
     },
     ocr: {
       id: 'ocr',
-      label: 'OCR และสแกน',
+      label: 'สแกน / อ่านข้อความ',
       icon: '🔍',
       desc: 'แยกข้อความจากรูปภาพและเอกสารสแกน (ไทย + อังกฤษ)',
     },
     security: {
       id: 'security',
-      label: 'การลงนามและความปลอดภัย',
+      label: 'ลายเซ็น / รหัสผ่าน',
       icon: '🛡️',
       desc: 'เพิ่มลายเซ็น ลายน้ำ และปกป้องไฟล์ของคุณ',
     },
@@ -40,13 +40,55 @@
     },
     convert: {
       id: 'convert',
-      label: 'แปลง',
+      label: 'แปลงไฟล์',
       icon: '🔄',
       desc: 'แปลงไฟล์ PDF รูปภาพ และเอกสารข้ามฟอร์แมต',
     },
   };
 
-  const POPULAR_IDS = ['edit-text', 'compress', 'merge', 'sign', 'image-to-text', 'pdf-to-word'];
+  const POPULAR_IDS = ['merge', 'compress', 'page-manager', 'edit-text', 'sign', 'pdf-to-word', 'images-to-pdf', 'word-to-pdf'];
+  const GROUP_ORDER = ['organize', 'edit', 'convert', 'compress', 'security', 'ocr', 'forms'];
+
+  /** Everyday words people type when they don't know the tool name. */
+  const KEYWORDS = {
+    merge: 'รวม ต่อไฟล์ รวมไฟล์ combine join',
+    split: 'แยก ตัด แบ่ง แบ่งไฟล์',
+    rotate: 'หมุน กลับหัว ตะแคง แนวนอน',
+    'page-manager': 'ลบหน้า สลับหน้า เรียงหน้า จัดหน้า ย้ายหน้า เพิ่มหน้าว่าง',
+    'delete-pages': 'ลบหน้า ตัดหน้า เอาหน้าออก',
+    'extract-pages': 'เลือกบางหน้า เอาบางหน้า คัดหน้า',
+    'page-numbers': 'เลขหน้า ใส่เลข',
+    compress: 'ลดขนาด ไฟล์ใหญ่ ไฟล์เล็ก บีบ ย่อ ส่งเมล size',
+    grayscale: 'ขาวดำ สีเทา ประหยัดหมึก',
+    'ocr-searchable': 'สแกน ค้นหาคำ อ่านไม่ได้ copy ไม่ได้',
+    'image-to-text': 'อ่านข้อความ ดึงข้อความ รูปเป็นข้อความ คัดลอกข้อความ',
+    'pdf-to-text': 'ดึงข้อความ คัดลอก txt',
+    'scan-enhance': 'สแกน ภาพชัด คมชัด มือถือถ่ายเอกสาร',
+    'images-to-pdf': 'รูป ภาพ รูปถ่าย jpg png รูปเป็น pdf',
+    'pdf-to-jpg': 'รูป ภาพ jpg แปลงเป็นรูป',
+    'pdf-to-png': 'รูป ภาพ png แปลงเป็นรูป',
+    'word-to-pdf': 'word เวิร์ด docx doc',
+    'pdf-to-word': 'word เวิร์ด docx แก้ใน word',
+    'excel-to-pdf': 'excel เอ็กเซล ตาราง xlsx',
+    'pdf-to-excel': 'excel เอ็กเซล ตาราง xlsx',
+    'ppt-to-pdf': 'powerpoint พาวเวอร์พอยต์ สไลด์ pptx',
+    'pdf-to-ppt': 'powerpoint พาวเวอร์พอยต์ สไลด์ pptx',
+    'edit-text': 'แก้คำ แก้ไข พิมพ์ทับ แก้ข้อความ พิมพ์ผิด',
+    'edit-file': 'เพิ่มข้อความ ใส่รูป วาด แก้ไข',
+    annotate: 'ไฮไลต์ ขีดเส้น คอมเมนต์ โน้ต',
+    sign: 'ลายเซ็น เซ็น เซ็นชื่อ signature',
+    'request-sign': 'ให้คนอื่นเซ็น ช่องเซ็น',
+    redact: 'ปิดบัง ซ่อนข้อมูล ถมดำ เลขบัตร',
+    watermark: 'ลายน้ำ โลโก้ สำเนา',
+    protect: 'รหัสผ่าน ล็อก ใส่รหัส กันคนเปิด',
+    unlock: 'ปลดรหัส ลืมรหัส ถอดรหัส ปลดล็อก',
+    'fill-form': 'กรอก ฟอร์ม แบบฟอร์ม',
+    'form-library': 'แบบฟอร์ม ใบลา ใบเสร็จ',
+    crop: 'ตัดขอบ ครอบ',
+    stamp: 'ตรายาง ตราประทับ อนุมัติ',
+    'repair-pdf': 'ไฟล์เสีย เปิดไม่ได้ ซ่อม',
+    'resize-pages': 'a4 ขนาดกระดาษ',
+  };
 
   const tools = new Map();
   const toolOrder = [];
@@ -136,6 +178,8 @@
   const MAX_RECENT_BYTES = 400 * 1024 * 1024;
   let libFilter = 'all';
   let libQuery = '';
+  let libExpanded = false;
+  const LIB_PREVIEW = 5;
 
   function openDb() {
     return new Promise((resolve, reject) => {
@@ -278,10 +322,12 @@
       const bytes = all.reduce((sum, it) => sum + (it.size || 0), 0);
       countEl.textContent = `${all.length} ไฟล์ · ${formatBytes(bytes)}`;
     }
+    const badge = $('lib-badge');
+    if (badge) { badge.hidden = !all.length; badge.textContent = String(all.length); }
 
     if (!items.length) {
       emptyEl.hidden = false;
-      emptyEl.textContent = all.length ? 'ไม่พบไฟล์ที่ตรงกับตัวกรอง' : 'ยังไม่มีไฟล์ — อัปโหลดไฟล์หรือใช้เครื่องมือ แล้วไฟล์ทั้งต้นฉบับและผลลัพธ์จะถูกเก็บไว้ที่นี่';
+      emptyEl.textContent = all.length ? 'ไม่พบไฟล์ที่ค้นหา' : 'ยังไม่มีไฟล์ — เมื่อเลือกไฟล์หรือทำงานเสร็จ ไฟล์จะมาอยู่ที่นี่ให้อัตโนมัติ';
       wrapEl.hidden = true;
       clearBtn.hidden = !all.length;
       tbody.innerHTML = '';
@@ -293,43 +339,65 @@
     clearBtn.hidden = false;
     tbody.innerHTML = '';
 
-    for (const item of items) {
+    const shown = (libExpanded || q) ? items : items.slice(0, LIB_PREVIEW);
+    for (const item of shown) {
       const isOrig = (item.kind || 'result') === 'original';
       const ext = extOf(item.name || '');
-      const viewable = item.blob && (ext === 'pdf' || ['jpg', 'jpeg', 'png', 'webp', 'gif', 'txt'].includes(ext));
-      const from = (item.sources && item.sources.length) ? `<div class="ps-muted">จาก: ${escapeHtml(item.sources.slice(0, 3).join(', '))}${item.sources.length > 3 ? ' …' : ''}</div>` : '';
-      const tr = document.createElement('tr');
-      tr.innerHTML = `
-        <td>
-          <button type="button" class="ps-lib-name" ${viewable ? '' : 'disabled'} title="${viewable ? 'คลิกเพื่อเปิดอ่าน' : ''}">${ext === 'pdf' ? '📄' : '🗂️'} <strong>${escapeHtml(item.name)}</strong></button>
-          ${from}
-        </td>
-        <td><span class="ps-lib-kind ${isOrig ? 'is-orig' : 'is-result'}">${isOrig ? 'ต้นฉบับ' : 'แก้ไขแล้ว'}</span>
-          ${isOrig ? '' : `<div class="ps-muted">${escapeHtml(item.toolLabel)}</div>`}</td>
-        <td>${formatBytes(item.size)}</td>
-        <td><span class="ps-muted">${formatDate(item.createdAt)}</span></td>
-        <td class="ps-td-actions">
-          ${viewable ? `<button type="button" class="ps-btn ps-btn-primary ps-btn-sm" data-view>👁️ เปิดดู</button>` : ''}
-          <button type="button" class="ps-btn ps-btn-secondary ps-btn-sm" data-dl title="ดาวน์โหลด">⬇️</button>
-          <button type="button" class="ps-btn ps-btn-ghost ps-btn-sm" data-del title="ลบ">🗑️</button>
-        </td>
+      const viewable = isViewable(item.name) && item.blob;
+      const from = (item.sources && item.sources.length) ? ` · จาก ${escapeHtml(item.sources.slice(0, 2).join(', '))}${item.sources.length > 2 ? ' …' : ''}` : '';
+      const li = document.createElement('li');
+      li.className = 'ps-lib-item';
+      li.innerHTML = `
+        <button type="button" class="ps-lib-open" ${viewable ? '' : 'disabled'} title="${viewable ? 'เปิดอ่าน' : ''}">
+          <span class="ps-lib-ico">${fileIcon(ext)}</span>
+          <span class="ps-lib-text">
+            <span class="ps-lib-title">${escapeHtml(item.name)}</span>
+            <span class="ps-lib-meta"><span class="ps-lib-kind ${isOrig ? 'is-orig' : 'is-result'}">${isOrig ? 'ต้นฉบับ' : '✓ ' + escapeHtml(item.toolLabel || 'ทำเสร็จแล้ว')}</span>
+              ${formatBytes(item.size)} · ${formatDate(item.createdAt)}${from}</span>
+          </span>
+        </button>
+        <div class="ps-lib-actions">
+          ${viewable ? '<button type="button" class="ps-btn ps-btn-primary ps-btn-sm" data-view>👁️ เปิดดู</button>' : ''}
+          <button type="button" class="ps-btn ps-btn-secondary ps-btn-sm" data-dl title="ดาวน์โหลด">⬇️ ดาวน์โหลด</button>
+          <button type="button" class="ps-btn ps-btn-ghost ps-btn-sm" data-del title="ลบออกจากรายการ" aria-label="ลบ">🗑️</button>
+        </div>
       `;
       if (viewable) {
-        tr.querySelector('.ps-lib-name').addEventListener('click', () => openViewer(item));
-        tr.querySelector('[data-view]').addEventListener('click', () => openViewer(item));
+        li.querySelector('.ps-lib-open').addEventListener('click', () => openViewer(item));
+        li.querySelector('[data-view]').addEventListener('click', () => openViewer(item));
       }
-      tr.querySelector('[data-dl]').addEventListener('click', () => {
+      li.querySelector('[data-dl]').addEventListener('click', () => {
         if (item.blob) triggerDownload(item.blob, item.name);
       });
       if (item.blob && nextToolIdsFor(item.name).length) {
-        const act = tr.querySelector('.ps-td-actions');
-        act.insertBefore(makeNextButton(item, '✏️ แก้ไข ▾'), tr.querySelector('[data-dl]'));
+        li.querySelector('.ps-lib-actions').insertBefore(makeNextButton(item, '✏️ ทำต่อ ▾'), li.querySelector('[data-dl]'));
       }
-      tr.querySelector('[data-del]').addEventListener('click', () => {
-        if (confirm(`ลบ "${item.name}" ออกจากคลังไฟล์?`)) deleteRecentFile(item.id);
+      li.querySelector('[data-del]').addEventListener('click', () => {
+        if (confirm(`ลบ "${item.name}" ออกจากไฟล์ของฉัน?`)) deleteRecentFile(item.id);
       });
-      tbody.appendChild(tr);
+      tbody.appendChild(li);
     }
+    if (shown.length < items.length) {
+      const more = document.createElement('li');
+      more.className = 'ps-lib-more';
+      more.innerHTML = `<button type="button" class="ps-btn ps-btn-secondary">ดูไฟล์ทั้งหมด (${items.length}) ▾</button>`;
+      more.querySelector('button').addEventListener('click', () => { libExpanded = true; renderRecentFiles(); });
+      tbody.appendChild(more);
+    }
+  }
+
+  function isViewable(name) {
+    return ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'gif', 'txt'].includes(extOf(name || ''));
+  }
+
+  function fileIcon(ext) {
+    if (ext === 'pdf') return '📕';
+    if (['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'svg'].includes(ext)) return '🖼️';
+    if (['doc', 'docx', 'odt', 'rtf'].includes(ext)) return '📘';
+    if (['xls', 'xlsx', 'ods', 'csv'].includes(ext)) return '📗';
+    if (['ppt', 'pptx', 'odp'].includes(ext)) return '📙';
+    if (ext === 'zip') return '📦';
+    return '📄';
   }
 
   /* ==================== File Viewer (เปิดอ่านในระบบ) ==================== */
@@ -554,7 +622,7 @@
   }
 
   /** Render quick "continue editing" actions for output files into a container. */
-  function renderNextActions(container, outputs) {
+  function renderNextActions(container, outputs, withView) {
     container.innerHTML = '';
     const pdfs = (outputs || []).filter((o) => o && o.blob && extOf(o.name) === 'pdf');
     if (!pdfs.length) { container.hidden = true; return; }
@@ -564,6 +632,14 @@
     lab.className = 'ps-next-label';
     lab.textContent = pdfs.length > 1 ? `ทำต่อกับ ${target.name}:` : 'ทำต่อกับไฟล์นี้:';
     container.appendChild(lab);
+    if (withView && isViewable(target.name)) {
+      const v = document.createElement('button');
+      v.type = 'button';
+      v.className = 'ps-btn ps-btn-secondary ps-btn-sm';
+      v.textContent = '👁️ เปิดดู';
+      v.addEventListener('click', () => openViewer(resultItem(target)));
+      container.appendChild(v);
+    }
     for (const [id, text] of [['page-manager', '📑 ลบ / จัดเรียงหน้า'], ['compress', '🗜️ บีบอัด'], ['edit-text', '✏️ แก้ไขข้อความ'], ['sign', '✍️ ลงนาม']]) {
       if (!tools.has(id)) continue;
       const b = document.createElement('button');
@@ -574,6 +650,10 @@
       container.appendChild(b);
     }
     container.appendChild(makeNextButton(target, 'เครื่องมืออื่น ▾'));
+  }
+
+  function resultItem(out, toolLabel) {
+    return { name: out.name, blob: out.blob, kind: 'result', toolLabel: toolLabel || '', size: out.blob ? out.blob.size : 0, createdAt: Date.now() };
   }
 
   /* ==================== Password Prompt ==================== */
@@ -842,13 +922,41 @@
     if (!def || !def.id) return;
     if (!tools.has(def.id)) toolOrder.push(def.id);
     tools.set(def.id, def);
-    if (document.readyState !== 'loading') {
-      renderPopularStrip();
-    }
+    if (document.readyState !== 'loading') queueHomeRender();
   }
 
   function getToolsByGroup(groupId) {
     return toolOrder.map((id) => tools.get(id)).filter((t) => t && t.group === groupId);
+  }
+
+  let homeGroup = 'all';
+  let homeRenderQueued = false;
+
+  /** Tool cards are re-rendered as tool scripts register (tools-edit.js is deferred). */
+  function queueHomeRender() {
+    if (homeRenderQueued) return;
+    homeRenderQueued = true;
+    requestAnimationFrame(() => {
+      homeRenderQueued = false;
+      renderPopularStrip();
+      renderAllTools();
+    });
+  }
+
+  function toolCard(t, opts) {
+    opts = opts || {};
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'ps-tcard' + (opts.big ? ' is-big' : '');
+    btn.innerHTML = `
+      <span class="ps-tcard-ico" aria-hidden="true">${t.icon || '📄'}</span>
+      <span class="ps-tcard-body">
+        <span class="ps-tcard-name">${escapeHtml(t.label)}</span>
+        <span class="ps-tcard-desc">${escapeHtml(t.desc || '')}</span>
+        ${t.engine === 'worker' ? '<span class="ps-tcard-tag">ต้องใช้เครื่องลูกข่าย</span>' : ''}
+      </span>`;
+    btn.addEventListener('click', () => openTool(t.id, opts.files));
+    return btn;
   }
 
   function renderPopularStrip() {
@@ -857,78 +965,59 @@
     strip.innerHTML = '';
     for (const id of POPULAR_IDS) {
       const t = tools.get(id);
-      if (!t) continue;
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'ps-popular-pill';
-      btn.innerHTML = `<span>${t.icon || '📄'}</span><span>${escapeHtml(t.label)}</span>`;
-      btn.addEventListener('click', () => openTool(t.id));
-      strip.appendChild(btn);
+      if (t) strip.appendChild(toolCard(t, { big: true }));
     }
   }
 
-  function openFlyout(groupId) {
-    const group = GROUPS[groupId];
-    if (!group) return;
-    if (state.activeGroup === groupId && !$('flyout').hidden) {
-      closeFlyout();
-      return;
+  function renderAllTools() {
+    const chips = $('group-chips');
+    const grid = $('all-tools');
+    if (!chips || !grid) return;
+    chips.innerHTML = '';
+    for (const gid of ['all'].concat(GROUP_ORDER)) {
+      const g = GROUPS[gid];
+      const n = gid === 'all' ? toolOrder.length : getToolsByGroup(gid).length;
+      if (!n) continue;
+      const c = document.createElement('button');
+      c.type = 'button';
+      c.className = 'ps-chip' + (homeGroup === gid ? ' is-active' : '');
+      c.textContent = gid === 'all' ? `ทั้งหมด (${n})` : `${g.icon} ${g.label} (${n})`;
+      c.addEventListener('click', () => { homeGroup = gid; renderAllTools(); });
+      chips.appendChild(c);
     }
-    state.activeGroup = groupId;
-
-    document.querySelectorAll('.ps-nav-item[data-group]').forEach((el) => {
-      el.classList.toggle('active', el.dataset.group === groupId);
-    });
-    $('nav-home').classList.remove('active');
-
-    $('flyout-icon').textContent = group.icon;
-    $('flyout-title').textContent = group.label;
-    $('flyout-desc').textContent = group.desc;
-
-    const list = $('flyout-list');
-    list.innerHTML = '';
-    const groupTools = getToolsByGroup(groupId);
-
-    if (!groupTools.length) {
-      list.innerHTML = '<div class="ps-empty-state">ยังไม่มีเครื่องมือในหมวดนี้</div>';
-    } else {
-      for (const t of groupTools) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'ps-flyout-item' + (state.currentToolId === t.id ? ' active' : '');
-        const badgeClass = t.engine === 'worker' ? 'ps-badge-worker' : 'ps-badge-browser';
-        const badgeLabel = t.engine === 'worker' ? '🖥️ เครื่องลูกข่าย' : '⚡ บนเครื่องคุณ';
-        btn.innerHTML = `
-          <span class="ps-flyout-item-ico">${t.icon || '📄'}</span>
-          <div class="ps-flyout-item-body">
-            <div class="ps-flyout-item-top">
-              <span class="ps-flyout-item-name">${escapeHtml(t.label)}</span>
-              <span class="ps-badge ${badgeClass}">${badgeLabel}</span>
-            </div>
-            <div class="ps-flyout-item-desc">${escapeHtml(t.desc || '')}</div>
-          </div>
-        `;
-        btn.addEventListener('click', () => {
-          closeFlyout();
-          closeMobileSidebar();
-          openTool(t.id);
-        });
-        list.appendChild(btn);
+    $('all-tools-count').textContent = `${toolOrder.length} อย่าง`;
+    grid.innerHTML = '';
+    const groups = homeGroup === 'all' ? GROUP_ORDER : [homeGroup];
+    for (const gid of groups) {
+      const list = getToolsByGroup(gid);
+      if (!list.length) continue;
+      if (homeGroup === 'all') {
+        const h = document.createElement('div');
+        h.className = 'ps-tgroup-head';
+        h.textContent = `${GROUPS[gid].icon} ${GROUPS[gid].label}`;
+        grid.appendChild(h);
       }
+      for (const t of list) grid.appendChild(toolCard(t));
     }
-
-    $('flyout').hidden = false;
   }
 
-  function closeFlyout() {
-    state.activeGroup = null;
-    $('flyout').hidden = true;
-    document.querySelectorAll('.ps-nav-item[data-group]').forEach((el) => el.classList.remove('active'));
-  }
-
-  function closeMobileSidebar() {
-    $('sidebar').classList.remove('mobile-open');
-    $('sidebar-backdrop').classList.remove('show');
+  function searchTools(query) {
+    const q = (query || '').trim().toLowerCase();
+    if (!q) return [];
+    const words = q.split(/\s+/);
+    const scored = [];
+    for (const id of toolOrder) {
+      const t = tools.get(id);
+      if (!t) continue;
+      const name = t.label.toLowerCase();
+      const hay = [name, (t.desc || '').toLowerCase(), t.id, (KEYWORDS[t.id] || '').toLowerCase(), (GROUPS[t.group] ? GROUPS[t.group].label : '')].join(' ');
+      if (!words.every((w) => hay.includes(w))) continue;
+      const score = (name.includes(q) ? 3 : 0) + ((KEYWORDS[t.id] || '').toLowerCase().includes(q) ? 2 : 0) + (POPULAR_IDS.includes(id) ? 1 : 0);
+      scored.push({ t, score });
+    }
+    // Description-only hits are noisy ("เซ็น" ⊂ "เปอร์เซ็นต์"), so drop them when better matches exist.
+    const best = scored.some((x) => x.score >= 2);
+    return scored.filter((x) => !best || x.score >= 2).sort((a, b) => b.score - a.score).map((x) => x.t);
   }
 
   function showHome(skipHash) {
@@ -936,9 +1025,7 @@
     state.currentToolId = null;
     $('view-home').hidden = false;
     $('view-tool').hidden = true;
-    $('page-title').textContent = 'หน้าหลัก';
-    $('nav-home').classList.add('active');
-    document.querySelectorAll('.ps-nav-item[data-group]').forEach((el) => el.classList.remove('active'));
+    document.title = 'PDF Studio — จัดการไฟล์ PDF ง่ายๆ';
     if (!skipHash && location.hash !== '#home' && location.hash !== '') {
       history.pushState(null, '', '#home');
     }
@@ -985,7 +1072,8 @@
 
     $('view-home').hidden = true;
     $('view-tool').hidden = false;
-    $('page-title').textContent = def.label;
+    document.title = `${def.label} — PDF Studio`;
+    window.scrollTo(0, 0);
     $('tool-icon').textContent = def.icon || '📄';
     $('tool-title').textContent = def.label;
     $('tool-desc').textContent = def.desc || '';
@@ -993,20 +1081,20 @@
     const badge = $('tool-engine-badge');
     if (def.engine === 'worker') {
       badge.className = 'ps-badge ps-badge-worker';
-      badge.textContent = '🖥️ ประมวลผลบนเครื่องลูกข่าย';
+      badge.textContent = '🖥️ ใช้เครื่องลูกข่าย';
       const caps = await fetchCapabilities();
       const online = (caps.nodes || []).filter((n) => n.online);
       const notice = $('tool-worker-notice');
       if (online.length === 0) {
         notice.hidden = false;
-        notice.textContent = '⚠️ ขณะนี้ไม่มีเครื่องลูกข่ายออนไลน์ งานแปลงไฟล์นี้จะตอบกลับ 503 จนกว่าจะมีลูกข่ายเชื่อมต่อ';
+        notice.textContent = '⚠️ ตอนนี้เครื่องลูกข่ายปิดอยู่ งานนี้จะยังทำไม่ได้ — เปิดเครื่องลูกข่ายก่อนแล้วลองใหม่';
       } else {
         notice.hidden = false;
-        notice.textContent = `✅ เครื่องลูกข่ายพร้อมใช้งาน: ${online.map((n) => n.name).join(', ')}`;
+        notice.textContent = '✅ เครื่องลูกข่ายพร้อมทำงาน';
       }
     } else {
       badge.className = 'ps-badge ps-badge-browser';
-      badge.textContent = '⚡ ประมวลผลบนเครื่องคุณ';
+      badge.textContent = '🔒 ทำในเครื่องคุณ';
       $('tool-worker-notice').hidden = true;
     }
 
@@ -1019,6 +1107,55 @@
       $('interactive-workspace').hidden = true;
       setupStandardTool(def);
     }
+  }
+
+  /* ==================== Steps (1 เลือกไฟล์ → 2 ตั้งค่า → 3 ผลลัพธ์) ==================== */
+  function setStep(n, labels) {
+    const ol = $('tool-steps');
+    if (!ol) return;
+    ol.querySelectorAll('li').forEach((li) => {
+      const k = Number(li.dataset.step);
+      li.classList.toggle('is-done', k < n);
+      li.classList.toggle('is-active', k === n);
+      if (labels && labels[k - 1]) li.querySelector('span').textContent = labels[k - 1];
+    });
+  }
+
+  /** "Pick from my files" shortcut under a dropzone, so people don't have to re-upload. */
+  async function renderRecentPicker(afterEl, pickerId, def, onPick) {
+    let box = $(pickerId);
+    if (!box) {
+      box = document.createElement('div');
+      box.id = pickerId;
+      box.className = 'ps-recent-pick';
+      afterEl.parentNode.insertBefore(box, afterEl.nextSibling);
+    }
+    box.innerHTML = '';
+    box.hidden = true;
+    if (!toolNeedsFile(def)) return;
+    const accept = (def.accept || []).map((a) => a.toLowerCase().replace(/^\./, ''));
+    const seen = new Set();
+    const items = (await listRecentFiles()).filter((it) => {
+      const k = `${it.name}|${it.size}`;
+      if (!it.blob || !accept.includes(extOf(it.name)) || seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    }).slice(0, 6);
+    if (!items.length || state.currentToolId !== def.id || state.files.length) return;
+    const lab = document.createElement('div');
+    lab.className = 'ps-muted';
+    lab.textContent = 'หรือเลือกจากไฟล์ของฉัน:';
+    box.appendChild(lab);
+    for (const it of items) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'ps-pick-chip';
+      b.title = it.name;
+      b.innerHTML = `${fileIcon(extOf(it.name))} <span>${escapeHtml(it.name)}</span>`;
+      b.addEventListener('click', () => onPick(toFile(it)));
+      box.appendChild(b);
+    }
+    box.hidden = false;
   }
 
   /* ==================== Standard Tool UI ==================== */
@@ -1049,8 +1186,14 @@
     $('tool-error-box').hidden = true;
     $('tool-progress-wrap').hidden = true;
 
+    $('btn-run-tool').textContent = `▶ ${def.runLabel || def.label}`;
+    $('btn-add-more-files').hidden = !def.multiple;
     renderToolOptions(def);
     renderToolFilesList(def);
+    renderRecentPicker($('tool-dropzone'), 'tool-recent-pick', def, (f) => {
+      state.files = def.multiple ? state.files.concat([f]) : [f];
+      renderToolFilesList(def);
+    });
   }
 
   function renderToolOptions(def) {
@@ -1058,7 +1201,7 @@
     form.innerHTML = '';
     const opts = def.options || [];
     if (!opts.length) {
-      form.innerHTML = '<div class="ps-muted">เครื่องมือนี้ไม่ต้องการการตั้งค่าเพิ่มเติม กดเริ่มทำงานได้ทันที</div>';
+      form.innerHTML = '<div class="ps-muted">ไม่ต้องตั้งค่าอะไร กดปุ่มด้านล่างได้เลย</div>';
       return;
     }
 
@@ -1141,8 +1284,15 @@
 
     const needsFile = toolNeedsFile(def);
     countEl.textContent = state.files.length;
-    card.hidden = !needsFile || state.files.length === 0;
-    runBtn.disabled = needsFile && state.files.length === 0;
+    const hasFiles = state.files.length > 0;
+    card.hidden = !needsFile || !hasFiles;
+    runBtn.disabled = needsFile && !hasFiles;
+    // Progressive disclosure: settings only appear once there is something to work on.
+    $('tool-options-card').hidden = needsFile && !hasFiles;
+    $('tool-dropzone').hidden = !needsFile || hasFiles;
+    const pick = $('tool-recent-pick');
+    if (pick && hasFiles) pick.hidden = true;
+    if ($('tool-results-card').hidden) setStep(needsFile && !hasFiles ? 1 : 2);
     list.innerHTML = '';
 
     let dragIdx = -1;
@@ -1222,7 +1372,7 @@
     if (!el) return;
     const def = tools.get(state.currentToolId);
     const pdfs = state.files.filter((f) => extOf(f.name) === 'pdf');
-    if (!def || !def.multiple || pdfs.length < 2) { el.hidden = true; return; }
+    if (!def || !def.multiple || pdfs.length < 2) { el.hidden = !(def && def.multiple && state.files.length === 1); el.textContent = 'ต้องการไฟล์อย่างน้อย 2 ไฟล์ — กด "+ เพิ่มไฟล์"'; return; }
     const counts = await Promise.all(state.files.map(getPageCount));
     if (counts.some((c) => !c)) { el.hidden = true; return; }
     const total = counts.reduce((a, b) => a + b, 0);
@@ -1314,6 +1464,9 @@
       progFill.style.width = '100%';
       progText.textContent = 'เสร็จสมบูรณ์';
       renderResults(state.results, inputTotalBytes, def.label);
+      setStep(3);
+      progWrap.hidden = true;
+      $('tool-results-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
       await saveRecentFiles(state.results, def.label, { sources: ctx.files || state.files });
       notify(`${def.label} เสร็จสมบูรณ์`, 'success');
     } catch (err) {
@@ -1341,8 +1494,8 @@
     list.innerHTML = '';
 
     const outTotalBytes = outputs.reduce((s, o) => s + (o.blob ? o.blob.size : 0), 0);
-    let summaryText = `ได้ไฟล์ผลลัพธ์ ${outputs.length} ไฟล์ (${formatBytes(outTotalBytes)})`;
-    if (inputTotalBytes > 0 && outputs.length === 1 && outTotalBytes < inputTotalBytes) {
+    let summaryText = `ได้ ${outputs.length} ไฟล์ (${formatBytes(outTotalBytes)}) · เก็บไว้ใน "ไฟล์ของฉัน" แล้ว`;
+    if (inputTotalBytes > 0 && outputs.length === 1 && state.files.length === 1 && outTotalBytes < inputTotalBytes) {
       const savedPct = Math.round(((inputTotalBytes - outTotalBytes) / inputTotalBytes) * 100);
       if (savedPct > 0) summaryText += ` — ลดขนาดลง ${savedPct}%`;
     }
@@ -1358,10 +1511,13 @@
           <div class="ps-file-sub">${formatBytes(out.blob ? out.blob.size : 0)} · ${escapeHtml(toolLabel)}</div>
         </div>
         <div class="ps-file-actions">
-          <button type="button" class="ps-btn ps-btn-primary ps-btn-sm" data-dl>ดาวน์โหลด</button>
+          ${isViewable(out.name) ? '<button type="button" class="ps-btn ps-btn-secondary" data-view>👁️ เปิดดู</button>' : ''}
+          <button type="button" class="ps-btn ps-btn-primary" data-dl>⬇️ ดาวน์โหลด</button>
         </div>
       `;
       li.querySelector('[data-dl]').addEventListener('click', () => triggerDownload(out.blob, out.name));
+      const vb = li.querySelector('[data-view]');
+      if (vb) vb.addEventListener('click', () => openViewer(resultItem(out, toolLabel)));
       list.appendChild(li);
     }
 
@@ -1386,6 +1542,11 @@
       : 'PDF';
     $('interactive-drop-sub').textContent = `รองรับ: ${acceptLabel}`;
     $('interactive-error').hidden = true;
+    setStep(1, ['เลือกไฟล์', 'แก้ไขบนหน้ากระดาษ', 'กด "💾 บันทึกเสร็จสิ้น"']);
+    renderRecentPicker($('interactive-empty'), 'interactive-recent-pick', def, (f) => {
+      state.files = [f];
+      mountInteractiveFile(def, f);
+    });
 
     if (state.files.length > 0) {
       mountInteractiveFile(def, state.files[0]);
@@ -1398,7 +1559,9 @@
   async function mountInteractiveFile(def, file) {
     cleanupMountedEditor();
     $('interactive-empty').hidden = true;
+    const ip = $('interactive-recent-pick'); if (ip) ip.hidden = true;
     $('interactive-active').hidden = false;
+    setStep(2, ['เลือกไฟล์', 'แก้ไขบนหน้ากระดาษ', 'กด "💾 บันทึกเสร็จสิ้น"']);
     $('interactive-filename').textContent = file.name;
     $('interactive-status').textContent = 'กำลังโหลดตัวแก้ไข...';
     $('interactive-error').hidden = true;
@@ -1414,7 +1577,7 @@
 
     try {
       state.mountedEditor = await def.mount($('editor'), ctx);
-      $('interactive-status').textContent = 'พร้อมแก้ไข';
+      $('interactive-status').textContent = 'แก้ไขได้เลย เสร็จแล้วกดปุ่มแดง →';
     } catch (err) {
       $('interactive-error').hidden = false;
       $('interactive-error').textContent = (err && err.message) ? err.message : 'ไม่สามารถเปิดไฟล์ในเครื่องมือนี้ได้';
@@ -1457,19 +1620,11 @@
       return;
     }
 
-    const matches = toolOrder
-      .map((id) => tools.get(id))
-      .filter((t) => t && (
-        t.label.toLowerCase().includes(q) ||
-        (t.desc || '').toLowerCase().includes(q) ||
-        t.id.toLowerCase().includes(q) ||
-        (GROUPS[t.group] && GROUPS[t.group].label.toLowerCase().includes(q))
-      ))
-      .slice(0, 12);
+    const matches = searchTools(q).slice(0, 10);
 
     dd.innerHTML = '';
     if (!matches.length) {
-      dd.innerHTML = '<div class="ps-empty-state">ไม่พบเครื่องมือที่ค้นหา</div>';
+      dd.innerHTML = '<div class="ps-empty-state">ไม่พบ — ลองคำอื่น เช่น "รวม", "ลดขนาด", "เซ็น", "word"</div>';
     } else {
       for (const t of matches) {
         const btn = document.createElement('button');
@@ -1485,7 +1640,7 @@
         btn.addEventListener('click', () => {
           dd.hidden = true;
           $('tool-search').value = '';
-          openTool(t.id);
+          openTool(t.id, state.homeFiles.length && !$('view-home').hidden ? state.homeFiles : undefined);
         });
         dd.appendChild(btn);
       }
@@ -1499,30 +1654,41 @@
     state.homeFiles = arr;
     saveOriginalFiles(arr);
 
-    const exts = new Set(arr.map((f) => extOf(f.name)));
-    $('home-picked-summary').textContent = `เลือกแล้ว ${arr.length} ไฟล์ (${arr.map((f) => f.name).slice(0, 2).join(', ')}${arr.length > 2 ? ' ...' : ''})`;
+    const exts = arr.map((f) => extOf(f.name));
+    const pdfCount = exts.filter((e) => e === 'pdf').length;
+    const names = arr.map((f) => f.name);
+    $('home-picked-summary').textContent = `ได้รับ ${arr.length} ไฟล์: ${names.slice(0, 3).join(', ')}${arr.length > 3 ? ' …' : ''}`;
 
-    const suggested = toolOrder
-      .map((id) => tools.get(id))
-      .filter((t) => {
-        if (!t) return false;
-        if (!t.accept || !t.accept.length) return true;
-        return t.accept.some((a) => exts.has(a.toLowerCase().replace(/^\./, '')));
-      })
-      .slice(0, 12);
+    const IMG = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp'];
+    let ranked;
+    if (exts.every((e) => IMG.includes(e))) ranked = ['images-to-pdf', 'image-to-text', 'scan-enhance', 'merge'];
+    else if (pdfCount >= 2) ranked = ['merge'];
+    else if (pdfCount === 1) ranked = ['page-manager', 'compress', 'edit-text', 'sign', 'pdf-to-word', 'split', 'rotate', 'protect'];
+    else ranked = [];
+    const usable = (t) => t && (!t.accept || !t.accept.length ? false : exts.every((e) => t.accept.map((a) => a.toLowerCase().replace(/^\./, '')).includes(e)));
+    // With several files, lead with tools that actually take several files (merge, images → PDF).
+    const fits = (t) => usable(t) && (arr.length === 1 || t.multiple);
+    const top = ranked.map((id) => tools.get(id)).filter(fits);
+    for (const id of toolOrder) {
+      const t = tools.get(id);
+      if (top.length >= 8) break;
+      if (fits(t) && !top.includes(t)) top.push(t);
+    }
+    const rest = toolOrder.map((id) => tools.get(id)).filter((t) => usable(t) && !top.includes(t));
 
     const grid = $('home-suggested-tools');
     grid.innerHTML = '';
-    for (const t of suggested) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'ps-btn ps-btn-secondary';
-      btn.style.justifyContent = 'flex-start';
-      btn.innerHTML = `<span>${t.icon || '📄'}</span><span>${escapeHtml(t.label)}</span>`;
-      btn.addEventListener('click', () => openTool(t.id, state.homeFiles));
-      grid.appendChild(btn);
-    }
+    for (const t of top) grid.appendChild(toolCard(t, { files: state.homeFiles }));
+    if (!top.length) grid.innerHTML = '<div class="ps-empty-state">ยังไม่มีเครื่องมือที่รองรับไฟล์ชนิดนี้</div>';
+    const more = $('btn-home-more-tools');
+    more.hidden = !rest.length;
+    more.textContent = `ดูเครื่องมืออื่นที่ใช้กับไฟล์นี้ได้ (${rest.length}) ▾`;
+    more.onclick = () => {
+      for (const t of rest) grid.appendChild(toolCard(t, { files: state.homeFiles }));
+      more.hidden = true;
+    };
     $('home-file-actions').hidden = false;
+    $('home-file-actions').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   /* ==================== Wire DOM Events ==================== */
@@ -1555,50 +1721,30 @@
   }
 
   function init() {
-    if (localStorage.getItem('ps-sidebar-collapsed') === '1') {
-      $('sidebar').classList.add('collapsed');
-    }
-
-    $('btn-collapse-sidebar').addEventListener('click', () => {
-      $('sidebar').classList.toggle('collapsed');
-      localStorage.setItem('ps-sidebar-collapsed', $('sidebar').classList.contains('collapsed') ? '1' : '0');
-    });
-
-    $('btn-mobile-menu').addEventListener('click', () => {
-      $('sidebar').classList.add('mobile-open');
-      $('sidebar-backdrop').classList.add('show');
-    });
-    $('sidebar-backdrop').addEventListener('click', () => {
-      closeMobileSidebar();
-      closeFlyout();
-    });
-
-    $('nav-home').addEventListener('click', () => {
-      closeFlyout();
-      closeMobileSidebar();
-      showHome();
-    });
     $('brand-link').addEventListener('click', (e) => {
       e.preventDefault();
-      closeFlyout();
       showHome();
     });
     $('btn-back-home').addEventListener('click', () => showHome());
-
-    document.querySelectorAll('.ps-nav-item[data-group]').forEach((btn) => {
-      btn.addEventListener('click', () => openFlyout(btn.dataset.group));
+    $('btn-go-library').addEventListener('click', () => {
+      if ($('view-home').hidden) showHome();
+      libExpanded = true;
+      renderRecentFiles();
+      requestAnimationFrame(() => $('library').scrollIntoView({ behavior: 'smooth', block: 'start' }));
     });
-    $('btn-close-flyout').addEventListener('click', closeFlyout);
 
     document.addEventListener('click', (e) => {
-      const flyout = $('flyout');
-      if (!flyout.hidden && !flyout.contains(e.target) && !$('sidebar').contains(e.target)) {
-        closeFlyout();
-      }
       const sr = $('search-results');
       if (!sr.hidden && !sr.contains(e.target) && e.target !== $('tool-search')) {
         sr.hidden = true;
       }
+    });
+    $('tool-search').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        const first = $('search-results').querySelector('button');
+        if (first) first.click();
+      }
+      if (e.key === 'Escape') { $('search-results').hidden = true; e.target.blur(); }
     });
 
     $('tool-search').addEventListener('input', (e) => renderSearchDropdown(e.target.value));
@@ -1610,6 +1756,13 @@
     $('btn-clear-home-files').addEventListener('click', () => {
       state.homeFiles = [];
       $('home-file-actions').hidden = true;
+    });
+    $('btn-add-more-files').addEventListener('click', () => $('tool-file-input').click());
+    $('btn-run-again').addEventListener('click', () => {
+      const def = tools.get(state.currentToolId);
+      if (!def) return;
+      state.files = [];
+      setupStandardTool(def);
     });
 
     wireDropzone($('tool-dropzone'), $('tool-file-input'), (fl) => {
@@ -1664,9 +1817,10 @@
           await saveRecentFiles(outputs, def.label, { sources: state.files });
           notify(`บันทึก ${def.label} เรียบร้อย`, 'success');
           const nextBar = $('interactive-next');
-          if (nextBar) renderNextActions(nextBar, outputs);
+          if (nextBar) renderNextActions(nextBar, outputs, true);
+          setStep(3, ['เลือกไฟล์', 'แก้ไขบนหน้ากระดาษ', 'บันทึกแล้ว ✓']);
         }
-        $('interactive-status').textContent = 'บันทึกแล้ว';
+        $('interactive-status').textContent = 'บันทึกแล้ว · ดาวน์โหลดให้แล้วและเก็บไว้ใน "ไฟล์ของฉัน"';
       } catch (err) {
         errBox.hidden = false;
         errBox.textContent = (err && err.message) ? err.message : 'บันทึกไม่สำเร็จ';
@@ -1694,6 +1848,7 @@
 
     window.addEventListener('hashchange', handleHashRoute);
     renderPopularStrip();
+    renderAllTools();
     renderRecentFiles();
     fetchCapabilities();
     handleHashRoute();

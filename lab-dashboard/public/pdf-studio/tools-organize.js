@@ -209,7 +209,7 @@
   S.registerTool({
     id: 'page-manager',
     group: 'organize',
-    label: 'จัดเรียงหน้าใหม่',
+    label: 'ลบ / จัดเรียงหน้า',
     desc: 'ลากเรียงลำดับ หมุน ลบ ทำซ้ำ แทรกหน้าว่าง หรือแทรกจาก PDF อื่น',
     icon: '📑',
     accept: ['pdf'],
@@ -256,7 +256,7 @@
             <button type="button" class="ps-btn ps-btn-secondary ps-btn-sm" data-act="reverse">⇅ กลับลำดับ</button>
             <input type="file" accept=".pdf" hidden data-act="file-input" />
           </div>
-          <div class="ps-pm-msg ps-muted" data-act="msg">คลิกที่ภาพหน้าเพื่อเลือก แล้วกด "ลบที่เลือก" — หรือพิมพ์เลขหน้าที่ต้องการลบ แล้วกด "บันทึกและดาวน์โหลด" ด้านบน</div>
+          <div class="ps-pm-msg ps-muted" data-act="msg">คลิกที่ภาพหน้าเพื่อเลือก แล้วกด "ลบที่เลือก" — หรือพิมพ์เลขหน้าที่ต้องการลบ แล้วกด "💾 บันทึกเสร็จสิ้น" ด้านบน</div>
         </div>
         <div class="ps-pm-grid" data-act="grid"></div>
       `;

@@ -1083,3 +1083,101 @@ button, input, select, textarea {
 .ps-viewer-loading { color: #e2e8f0; padding: 40px; text-align: center; }
 .ps-viewer-zoom { display: inline-flex; align-items: center; gap: 4px; margin-right: 4px; }
 .ps-viewer-zoom[hidden] { display: none; }
+
+/* ==================== Simple layout (2026-12-22 UX rework) ==================== */
+.ps-shell-simple { display: block; }
+.ps-shell-simple .ps-main-wrap { max-width: 1200px; margin: 0 auto; }
+.ps-shell-simple .ps-topbar { gap: 12px; flex-wrap: wrap; height: auto; min-height: 58px; padding-top: 8px; padding-bottom: 8px; }
+.ps-shell-simple .ps-brand { text-decoration: none; color: var(--ps-ink); font-weight: 700; font-size: 18px; display: inline-flex; align-items: center; gap: 8px; }
+.ps-shell-simple .ps-topbar-right { flex-wrap: wrap; flex: 1; justify-content: flex-end; }
+.ps-shell-simple .ps-search-wrap { flex: 1 1 260px; max-width: 420px; width: auto; }
+.ps-shell-simple .ps-search-input { width: 100%; font-size: 15px; padding-top: 10px; padding-bottom: 10px; }
+.ps-count-badge { background: var(--ps-accent); color: #fff; border-radius: 999px; font-size: 11px; padding: 0 7px; margin-left: 2px; }
+
+.ps-btn-xl { font-size: 18px; padding: 14px 30px; border-radius: 12px; pointer-events: none; box-shadow: 0 6px 18px rgba(229, 72, 77, 0.28); }
+
+.ps-hero { text-align: center; padding: 18px 0 6px; }
+.ps-hero-title { font-size: clamp(22px, 3.4vw, 32px); margin: 0 0 10px; letter-spacing: -0.01em; }
+.ps-hero-steps { list-style: none; display: flex; justify-content: center; flex-wrap: wrap; gap: 6px 22px; padding: 0; margin: 0 0 16px; color: var(--ps-ink-muted); font-size: 15px; }
+.ps-hero-steps b, .ps-steps b { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--ps-accent-soft); color: var(--ps-accent-hover); font-size: 13px; margin-right: 6px; }
+.ps-hero-drop { padding: 34px 20px; border-width: 2px; background: var(--ps-surface); }
+.ps-hero-drop .ps-dropzone-inner, .ps-dropzone .ps-dropzone-inner { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.ps-hero-drop .ps-dropzone-title { font-size: 15px; color: var(--ps-ink-muted); font-weight: 500; }
+
+.ps-home-section { margin-top: 26px; }
+.ps-section-title { font-size: 19px; margin: 0 0 12px; }
+
+.ps-tool-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+.ps-tool-cards-big { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
+.ps-tcard { all: unset; box-sizing: border-box; cursor: pointer; display: flex; gap: 12px; align-items: flex-start; padding: 14px; background: var(--ps-surface); border: 1px solid var(--ps-border); border-radius: var(--ps-radius); transition: border-color .15s, box-shadow .15s, transform .15s; min-height: 76px; }
+.ps-tcard:hover, .ps-tcard:focus-visible { border-color: var(--ps-accent-border); box-shadow: var(--ps-shadow-md); transform: translateY(-1px); }
+.ps-tcard:focus-visible { outline: 2px solid var(--ps-accent); outline-offset: 2px; }
+.ps-tcard-ico { font-size: 22px; width: 42px; height: 42px; flex-shrink: 0; display: grid; place-items: center; border-radius: 10px; background: var(--ps-accent-soft); }
+.ps-tcard.is-big .ps-tcard-ico { font-size: 26px; width: 50px; height: 50px; }
+.ps-tcard-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ps-tcard-name { font-weight: 700; font-size: 15px; color: var(--ps-ink); }
+.ps-tcard-desc { font-size: 12.5px; color: var(--ps-ink-muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ps-tcard-tag { align-self: flex-start; margin-top: 4px; font-size: 11px; padding: 1px 8px; border-radius: 999px; background: var(--ps-amber-soft); color: var(--ps-amber); }
+.ps-tgroup-head { grid-column: 1 / -1; font-weight: 700; font-size: 15px; color: var(--ps-ink-muted); margin: 10px 0 0; padding-bottom: 4px; border-bottom: 1px solid var(--ps-border); }
+
+.ps-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.ps-chip { border: 1px solid var(--ps-border); background: var(--ps-surface); color: var(--ps-ink); border-radius: 999px; padding: 7px 14px; cursor: pointer; font-size: 14px; }
+.ps-chip:hover { border-color: var(--ps-accent-border); }
+.ps-chip.is-active { background: var(--ps-ink); color: #fff; border-color: var(--ps-ink); }
+
+.ps-quick-actions { margin-top: 16px; border: 2px solid var(--ps-accent-border); }
+.ps-quick-step { color: var(--ps-accent-hover); font-weight: 700; font-size: 13px; }
+.ps-quick-title { font-size: 16px; display: block; margin: 2px 0 4px; word-break: break-word; }
+.ps-quick-actions #btn-home-more-tools { margin-top: 10px; }
+
+/* Library list */
+.ps-recent-card { margin-top: 28px; scroll-margin-top: 80px; }
+.ps-lib-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.ps-lib-item { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border: 1px solid var(--ps-border); border-radius: var(--ps-radius-sm); background: var(--ps-surface); }
+.ps-lib-item:hover { border-color: var(--ps-border-strong); }
+.ps-lib-open { all: unset; cursor: pointer; display: flex; align-items: center; gap: 10px; flex: 1 1 280px; min-width: 0; }
+.ps-lib-open:disabled { cursor: default; }
+.ps-lib-open:focus-visible { outline: 2px solid var(--ps-accent); border-radius: 6px; }
+.ps-lib-ico { font-size: 26px; }
+.ps-lib-text { display: flex; flex-direction: column; min-width: 0; }
+.ps-lib-title { font-weight: 600; font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ps-lib-open:not(:disabled):hover .ps-lib-title { color: var(--ps-accent-hover); text-decoration: underline; }
+.ps-lib-meta { font-size: 12px; color: var(--ps-ink-muted); }
+.ps-lib-meta .ps-lib-kind { margin-right: 6px; }
+.ps-lib-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+
+/* Tool page */
+.ps-steps { list-style: none; display: flex; gap: 8px; padding: 0; margin: 0 0 16px; flex-wrap: wrap; }
+.ps-steps li { display: flex; align-items: center; padding: 6px 14px 6px 8px; border-radius: 999px; background: var(--ps-surface); border: 1px solid var(--ps-border); color: var(--ps-ink-subtle); font-size: 14px; }
+.ps-steps li.is-active { border-color: var(--ps-accent); color: var(--ps-ink); font-weight: 700; }
+.ps-steps li.is-active b { background: var(--ps-accent); color: #fff; }
+.ps-steps li.is-done { color: var(--ps-green); }
+.ps-steps li.is-done b { background: var(--ps-green-soft); color: var(--ps-green); }
+.ps-steps li.is-done b { font-size: 0; }
+.ps-steps li.is-done b::after { content: '✓'; font-size: 13px; }
+#tool-dropzone { padding: 34px 16px; }
+.ps-recent-pick { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; }
+.ps-pick-chip { border: 1px solid var(--ps-border); background: var(--ps-surface); border-radius: 8px; padding: 5px 10px; cursor: pointer; font-size: 13px; max-width: 260px; display: inline-flex; gap: 4px; color: inherit; }
+.ps-pick-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ps-pick-chip:hover { border-color: var(--ps-accent-border); background: var(--ps-accent-soft); }
+#btn-run-tool { width: 100%; font-size: 17px; padding: 14px; }
+#tool-results-card { border: 2px solid var(--ps-green); background: #f6fef9; scroll-margin-top: 80px; }
+.ps-done-title { color: var(--ps-green); font-size: 20px; }
+#tool-results-card .ps-result-item .ps-file-actions { gap: 8px; }
+#btn-run-again { margin-top: 10px; }
+#interactive-empty { padding: 40px 16px; }
+
+@media (max-width: 640px) {
+  .ps-shell-simple .ps-topbar { padding: 10px 12px; }
+  .ps-shell-simple .ps-topbar-right { display: contents; }
+  .ps-shell-simple .ps-topbar-left { flex: 1; }
+  .ps-shell-simple .ps-search-wrap { order: 3; flex-basis: 100%; max-width: none; }
+  .ps-worker-pill { display: none; }
+  .ps-tool-cards, .ps-tool-cards-big { grid-template-columns: 1fr 1fr; }
+  .ps-tcard { flex-direction: column; gap: 8px; padding: 12px; }
+  .ps-tcard-desc { display: none; }
+  .ps-lib-actions { width: 100%; }
+  .ps-btn-xl { font-size: 16px; padding: 12px 22px; }
+}
+.ps-lib-more { list-style: none; text-align: center; padding-top: 4px; }
+#library { margin-top: 26px; }

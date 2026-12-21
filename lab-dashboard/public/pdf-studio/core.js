@@ -899,8 +899,16 @@
         throw new Error(job.error || 'เครื่องลูกข่ายประมวลผลไม่สำเร็จ');
       }
       if (typeof onProgress === 'function') {
-        const pct = Math.max(25, Math.min(90, job.progress || 50));
-        onProgress(pct, job.status === 'queued' ? 'กำลังรอคิวบนเครื่องลูกข่าย...' : 'กำลังแปลงไฟล์บนเครื่องลูกข่าย...');
+        const pct = Math.max(15, Math.min(92, job.progress || 50));
+        let msg = job.status === 'queued' ? 'กำลังรอคิวบนเครื่องลูกข่าย...' : 'กำลังแปลงไฟล์บนเครื่องลูกข่าย...';
+        if (job.message && typeof job.message === 'string') {
+          if (/setup|install/i.test(job.message)) {
+            msg = 'กำลังติดตั้งชุดเครื่องมือบนเครื่องลูกข่าย (ครั้งแรกอาจใช้เวลา ~1-2 นาที)...';
+          } else {
+            msg = job.message.slice(0, 120);
+          }
+        }
+        onProgress(pct, msg);
       }
       if (job.status === 'done') {
         const outputs = [];

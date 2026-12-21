@@ -181,31 +181,31 @@ function buildJobSpec(arg, extraJobDir, extraInputName, extraHasOpts) {
         hasOpts = Boolean(cfg.hasOpts);
     }
 
+    const ext = path.extname(inputName) || '.bin';
+    const safeDiskInput = `input${ext.toLowerCase()}`;
     const inDir = path.join(jobDir, 'in');
     const inputs = [
-        path.join(inDir, inputName),
+        path.join(inDir, safeDiskInput),
         path.join(inDir, 'pdf_studio_worker.py'),
+        path.join(inDir, 'opts.json'),
     ];
-    if (hasOpts) {
-        inputs.push(path.join(inDir, 'opts.json'));
-    }
 
-    const pipPkgs = 'pymupdf pikepdf pdf2docx pdfplumber openpyxl python-pptx ezdxf matplotlib ebooklib';
+    const pipPkgs = 'pymupdf pikepdf pdf2docx python-docx pdfplumber openpyxl python-pptx ezdxf matplotlib ebooklib';
     const setup = {
-        windows: `python -m venv venv && venv\\Scripts\\pip install -U pip ${pipPkgs}`,
-        posix: `python3 -m venv venv && venv/bin/pip install -U pip ${pipPkgs}`,
+        windows: `python -m venv venv && venv\\Scripts\\python.exe -m pip install --no-cache-dir ${pipPkgs}`,
+        posix: `python3 -m venv venv && venv/bin/python -m pip install --no-cache-dir ${pipPkgs}`,
     };
 
-    const optsWin = hasOpts ? ' --opts "%LAB_IN_DIR%\\opts.json"' : '';
-    const optsPosix = hasOpts ? ' --opts "$LAB_IN_DIR/opts.json"' : '';
+    const optsWin = ' --opts "%LAB_IN_DIR%\\opts.json"';
+    const optsPosix = ' --opts "$LAB_IN_DIR/opts.json"';
 
-    const cmdWin = `"%LAB_CACHE_DIR%\\venv\\Scripts\\python.exe" "%LAB_IN_DIR%\\pdf_studio_worker.py" --op ${op} --input "%LAB_IN_DIR%\\${inputName}" --outdir "%LAB_OUT_DIR%"${optsWin}`;
-    const cmdPosix = `"$LAB_CACHE_DIR/venv/bin/python" "$LAB_IN_DIR/pdf_studio_worker.py" --op ${op} --input "$LAB_IN_DIR/${inputName}" --outdir "$LAB_OUT_DIR"${optsPosix}`;
+    const cmdWin = `set PYTHONUTF8=1&& "%LAB_CACHE_DIR%\\venv\\Scripts\\python.exe" "%LAB_IN_DIR%\\pdf_studio_worker.py" --op ${op} --input "%LAB_IN_DIR%\\${safeDiskInput}" --outdir "%LAB_OUT_DIR%"${optsWin}`;
+    const cmdPosix = `PYTHONUTF8=1 "$LAB_CACHE_DIR/venv/bin/python" "$LAB_IN_DIR/pdf_studio_worker.py" --op ${op} --input "$LAB_IN_DIR/${safeDiskInput}" --outdir "$LAB_OUT_DIR"${optsPosix}`;
 
     return {
         name: `pdf-studio-${op}`,
         requires: ['python'],
-        cacheKey: 'pdf-studio-py-v1',
+        cacheKey: 'pdf-studio-py-v2',
         setup,
         inputs,
         command: {
@@ -221,7 +221,18 @@ function buildJobSpec(arg, extraJobDir, extraInputName, extraHasOpts) {
 function mapHubStatus(rawStatus) {
     const s = String(rawStatus || '').toLowerCase();
     if (s === 'pending' || s === 'queued') return 'queued';
-    if (s === 'running' || s === 'dispatched') return 'running';
+    if (
+        s === 'running' ||
+        s === 'dispatched' ||
+        s === 'installing' ||
+        s === 'downloading' ||
+        s === 'uploading' ||
+        s === 'starting' ||
+        s === 'preparing' ||
+        s === 'processing'
+    ) {
+        return 'running';
+    }
     if (s === 'completed' || s === 'done') return 'done';
     return 'failed';
 }
@@ -416,18 +427,20 @@ async function handle(req, res, p, url, ctx = {}) {
             await fsp.mkdir(inDir, { recursive: true });
             await fsp.mkdir(outDir, { recursive: true });
 
-            const inputFilePath = path.join(inDir, safeName);
+            const ext = path.extname(safeName) || '.bin';
+            const safeDiskInput = `input${ext.toLowerCase()}`;
+            const inputFilePath = path.join(inDir, safeDiskInput);
             await streamRequestToFile(req, inputFilePath, MAX_UPLOAD_BYTES);
 
             await fsp.copyFile(WORKER_SCRIPT_SRC, path.join(inDir, 'pdf_studio_worker.py'));
 
-            let optsPath = null;
-            if (hasOpts) {
-                optsPath = path.join(inDir, 'opts.json');
-                await fsp.writeFile(optsPath, JSON.stringify(parsedOpts), { encoding: 'utf8', mode: 0o600 });
-            }
+            const optsPayload = (parsedOpts && typeof parsedOpts === 'object' && !Array.isArray(parsedOpts))
+                ? { ...parsedOpts, _origName: safeName }
+                : { _origName: safeName };
+            const optsPath = path.join(inDir, 'opts.json');
+            await fsp.writeFile(optsPath, JSON.stringify(optsPayload), { encoding: 'utf8', mode: 0o600 });
 
-            const spec = buildJobSpec({ op, jobDir, inputName: safeName, hasOpts });
+            const spec = buildJobSpec({ op, jobDir, inputName: safeName, hasOpts: true });
             const hubJob = await agentHub.createGenericJob(spec);
 
             jobs.set(localId, {
@@ -506,6 +519,7 @@ async function handle(req, res, p, url, ctx = {}) {
             ok: true,
             status,
             progress,
+            message: hubJob ? (hubJob.message || null) : null,
             error: hubJob ? (hubJob.error || null) : null,
             outputs,
         });

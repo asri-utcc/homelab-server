@@ -667,7 +667,7 @@
   registerWorkerTool({
     id: 'dwg-to-pdf',
     label: 'DWG เป็น PDF',
-    desc: 'แปลงไฟล์ AutoCAD (.dwg) เป็น PDF ผ่านเครื่องลูกข่าย',
+    desc: 'แปลงไฟล์ AutoCAD (.dwg) เป็น PDF (ต้องมี ODA File Converter บนเครื่องลูกข่าย — หากไม่มีแนะนำแปลงเป็น DXF ก่อน)',
     icon: '🏗️',
     accept: ['dwg'],
     op: 'dwg2pdf',

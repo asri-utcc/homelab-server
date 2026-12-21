@@ -439,7 +439,13 @@
       await new Promise(r => setTimeout(r, 1200));
       const stResp = await fetch('/api/pdf-studio/jobs/' + encodeURIComponent(jobId));
       const st = await stResp.json();
-      if (st.progress != null) setProgress(ctx, Math.round(st.progress), 'เครื่องลูกข่ายกำลังประมวลผล...');
+      if (st.progress != null) {
+        let msg = 'เครื่องลูกข่ายกำลังประมวลผล...';
+        if (st.message && /setup|install/i.test(st.message)) {
+          msg = 'กำลังติดตั้งชุดเครื่องมือบนเครื่องลูกข่าย (ครั้งแรก ~1-2 นาที)...';
+        }
+        setProgress(ctx, Math.round(st.progress), msg);
+      }
       if (st.status === 'failed') throw new Error(st.error || 'งานบนเครื่องลูกข่ายล้มเหลว');
       if (st.status === 'done') {
         const filesOut = [];

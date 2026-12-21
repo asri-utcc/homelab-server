@@ -19,7 +19,7 @@
         <div class="ps-topbar-right">
           <div class="ps-search-wrap">
             <span class="ps-search-ico" aria-hidden="true">🔎</span>
-            <input type="search" id="tool-search" class="ps-search-input" placeholder="อยากทำอะไร? เช่น ลดขนาด, รวมไฟล์, ลายเซ็น" autocomplete="off" />
+            <input type="search" id="tool-search" name="ps_tool_query" class="ps-search-input" placeholder="อยากทำอะไร? เช่น ลดขนาด, รวมไฟล์, ลายเซ็น" autocomplete="off" data-lpignore="true" readonly onfocus="this.removeAttribute('readonly')" />
             <div id="search-results" class="ps-search-dropdown" hidden></div>
           </div>
           <button type="button" id="btn-go-library" class="ps-btn ps-btn-secondary ps-btn-sm">📁 ไฟล์ของฉัน <span id="lib-badge" class="ps-count-badge" hidden></span></button>
@@ -276,9 +276,9 @@
   <script src="/vendor/pdf-studio/pdf-lib.min.js?v=20261222ux7"></script>
   <script src="/vendor/pdf-studio/fontkit.umd.min.js?v=20261222ux7"></script>
   <script src="/vendor/pdf-studio/jszip.min.js?v=20261222ux7"></script>
-  <script src="/pdf-studio/core.js?v=20261222ux7"></script>
-  <script src="/pdf-studio/tools-organize.js?v=20261222ux7"></script>
-  <script src="/pdf-studio/tools-convert.js?v=20261222ux7"></script>
-  <script src="/pdf-studio/tools-edit.js?v=20261222ux7" defer></script>
+  <script src="/pdf-studio/core.js?v=20261222ux8"></script>
+  <script src="/pdf-studio/tools-organize.js?v=20261222ux8"></script>
+  <script src="/pdf-studio/tools-convert.js?v=20261222ux8"></script>
+  <script src="/pdf-studio/tools-edit.js?v=20261222ux8" defer></script>
 </body>
 </html>

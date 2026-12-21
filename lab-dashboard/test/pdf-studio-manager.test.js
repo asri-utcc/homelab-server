@@ -77,8 +77,10 @@ test('buildJobSpec("protect") includes --op protect and --opts in cmdPosix and c
     const spec = buildJobSpec('protect');
     assert.equal(spec.name, 'pdf-studio-protect');
     assert.deepEqual(spec.requires, ['python']);
-    assert.equal(spec.cacheKey, 'pdf-studio-py-v1');
+    assert.equal(spec.cacheKey, 'pdf-studio-py-v2');
     assert.equal(spec.timeoutSec, 900);
+    assert.ok(spec.setup.windows.includes('python.exe -m pip'));
+    assert.ok(!spec.setup.windows.includes('pip install -U pip'));
     assert.ok(spec.cmdPosix.includes('--op protect'));
     assert.ok(spec.cmdPosix.includes('--opts'));
     assert.ok(spec.cmdWin.includes('--op protect'));

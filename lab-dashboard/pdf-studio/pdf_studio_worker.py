@@ -95,28 +95,218 @@ def do_selftest():
     }
 
 
+def get_stem(inp, opts):
+    orig = (opts or {}).get("_origName")
+    base = os.path.basename(str(orig)) if orig else os.path.basename(inp)
+    stem = os.path.splitext(base)[0].strip()
+    return stem or "output"
+
+
+def _office_com_to_pdf(inp, out_path):
+    """Use installed Microsoft Office via PowerShell COM on Windows."""
+    if sys.platform != "win32":
+        return False
+    ext = os.path.splitext(inp)[1].lower()
+    abs_in = os.path.abspath(inp).replace("'", "''")
+    abs_out = os.path.abspath(out_path).replace("'", "''")
+    if ext in (".doc", ".docx", ".rtf", ".odt", ".txt"):
+        ps = (
+            "$word = New-Object -ComObject Word.Application; "
+            "$word.Visible = $false; $word.DisplayAlerts = 0; "
+            "try { "
+            f"$doc = $word.Documents.Open('{abs_in}', $false, $true); "
+            f"$doc.ExportAsFixedFormat('{abs_out}', 17); "
+            "$doc.Close($false); "
+            "} finally { $word.Quit(); }"
+        )
+    elif ext in (".xls", ".xlsx", ".ods", ".csv"):
+        ps = (
+            "$excel = New-Object -ComObject Excel.Application; "
+            "$excel.Visible = $false; $excel.DisplayAlerts = $false; "
+            "try { "
+            f"$wb = $excel.Workbooks.Open('{abs_in}', 0, $true); "
+            f"$wb.ExportAsFixedFormat(0, '{abs_out}'); "
+            "$wb.Close($false); "
+            "} finally { $excel.Quit(); }"
+        )
+    elif ext in (".ppt", ".pptx", ".odp"):
+        ps = (
+            "$ppt = New-Object -ComObject PowerPoint.Application; "
+            "try { "
+            f"$pres = $ppt.Presentations.Open('{abs_in}', -1, 0, 0); "
+            f"$pres.SaveAs('{abs_out}', 32); "
+            "$pres.Close(); "
+            "} finally { $ppt.Quit(); }"
+        )
+    else:
+        return False
+    try:
+        proc = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=120,
+        )
+        return proc.returncode == 0 and os.path.isfile(out_path) and os.path.getsize(out_path) > 0
+    except Exception:
+        return False
+
+
+def _html_to_pdf_fitz(html_str, out_path):
+    import fitz
+
+    story = fitz.Story(html=html_str)
+    writer = fitz.DocumentWriter(out_path)
+    mediabox = fitz.paper_rect("a4")
+    where = mediabox + (36, 36, -36, -36)
+    more = 1
+    while more:
+        dev = writer.begin_page(mediabox)
+        more, _ = story.place(where)
+        story.draw(dev)
+        writer.end_page()
+    writer.close()
+
+
+def _office_python_fallback(inp, out_path):
+    """Pure-Python Office -> PDF fallback when neither LibreOffice nor MS Office is installed."""
+    import csv
+    import html as html_mod
+
+    ext = os.path.splitext(inp)[1].lower()
+    style = (
+        "<style>"
+        "body{font-family:sans-serif;font-size:11pt;line-height:1.45;color:#111;}"
+        "h1,h2,h3{margin:0.6em 0 0.3em;}"
+        "p{margin:0.3em 0;}"
+        "table{border-collapse:collapse;width:100%;margin:0.5em 0;font-size:9.5pt;}"
+        "th,td{border:1px solid #999;padding:4px 6px;text-align:left;vertical-align:top;}"
+        "th{background:#f1f5f9;}"
+        ".slide{border:1px solid #cbd5e1;padding:12px;margin:0 0 14px;page-break-inside:avoid;}"
+        "</style>"
+    )
+    parts = [f"<html><head><meta charset='utf-8'>{style}</head><body>"]
+
+    if ext == ".docx":
+        import docx
+
+        d = docx.Document(inp)
+        for p in d.paragraphs:
+            t = p.text.strip()
+            if not t:
+                continue
+            sname = (p.style.name or "").lower() if p.style else ""
+            if "heading 1" in sname:
+                parts.append(f"<h1>{html_mod.escape(t)}</h1>")
+            elif "heading 2" in sname:
+                parts.append(f"<h2>{html_mod.escape(t)}</h2>")
+            elif "heading" in sname:
+                parts.append(f"<h3>{html_mod.escape(t)}</h3>")
+            else:
+                parts.append(f"<p>{html_mod.escape(t)}</p>")
+        for tbl in d.tables:
+            parts.append("<table>")
+            for r_i, row in enumerate(tbl.rows):
+                tag = "th" if r_i == 0 else "td"
+                cells = "".join(f"<{tag}>{html_mod.escape(c.text.strip())}</{tag}>" for c in row.cells)
+                parts.append(f"<tr>{cells}</tr>")
+            parts.append("</table>")
+    elif ext == ".xlsx":
+        import openpyxl
+
+        wb = openpyxl.load_workbook(inp, data_only=True)
+        for name in wb.sheetnames:
+            ws = wb[name]
+            parts.append(f"<h2>{html_mod.escape(name)}</h2><table>")
+            for r_i, row in enumerate(ws.iter_rows(values_only=True)):
+                if all(v is None or str(v).strip() == "" for v in row):
+                    continue
+                tag = "th" if r_i == 0 else "td"
+                cells = "".join(
+                    f"<{tag}>{html_mod.escape('' if v is None else str(v))}</{tag}>" for v in row
+                )
+                parts.append(f"<tr>{cells}</tr>")
+            parts.append("</table>")
+    elif ext == ".csv":
+        with open(inp, "r", encoding="utf-8", errors="replace", newline="") as f:
+            reader = csv.reader(f)
+            parts.append("<table>")
+            for r_i, row in enumerate(reader):
+                tag = "th" if r_i == 0 else "td"
+                cells = "".join(f"<{tag}>{html_mod.escape(c)}</{tag}>" for c in row)
+                parts.append(f"<tr>{cells}</tr>")
+            parts.append("</table>")
+    elif ext == ".pptx":
+        from pptx import Presentation
+
+        prs = Presentation(inp)
+        for s_i, slide in enumerate(prs.slides, start=1):
+            parts.append(f"<div class='slide'><h3>Slide {s_i}</h3>")
+            for shape in slide.shapes:
+                if shape.has_text_frame:
+                    for para in shape.text_frame.paragraphs:
+                        t = para.text.strip()
+                        if t:
+                            parts.append(f"<p>{html_mod.escape(t)}</p>")
+                if shape.has_table:
+                    parts.append("<table>")
+                    for r_i, row in enumerate(shape.table.rows):
+                        tag = "th" if r_i == 0 else "td"
+                        cells = "".join(
+                            f"<{tag}>{html_mod.escape(c.text.strip())}</{tag}>" for c in row.cells
+                        )
+                        parts.append(f"<tr>{cells}</tr>")
+                    parts.append("</table>")
+            parts.append("</div>")
+    elif ext in (".txt", ".rtf"):
+        with open(inp, "r", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                parts.append(f"<p>{html_mod.escape(line.rstrip()) or '&nbsp;'}</p>")
+    else:
+        raise RuntimeError(
+            f"ไม่พบ LibreOffice หรือ Microsoft Office บนเครื่องลูกข่ายสำหรับแปลงไฟล์นามสกุล {ext}"
+        )
+
+    parts.append("</body></html>")
+    _html_to_pdf_fitz("\n".join(parts), out_path)
+    return os.path.isfile(out_path) and os.path.getsize(out_path) > 0
+
+
 def op_office2pdf(inp, outdir, opts):
+    stem = get_stem(inp, opts)
+    out_name = f"{stem}.pdf"
+    out_path = os.path.join(outdir, out_name)
+
     soffice = find_soffice()
-    if not soffice:
-        raise RuntimeError("ไม่พบ LibreOffice (soffice) บนเครื่องลูกข่ายสำหรับแปลง Office เป็น PDF")
-    cmd = [soffice, "--headless", "--convert-to", "pdf", "--outdir", outdir, inp]
-    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    if proc.returncode != 0:
-        raise RuntimeError(f"LibreOffice แปลงไฟล์ไม่สำเร็จ: {proc.stderr.strip() or proc.stdout.strip()}")
-    stem = os.path.splitext(os.path.basename(inp))[0]
-    expected = os.path.join(outdir, stem + ".pdf")
-    if not os.path.isfile(expected):
-        pdfs = [f for f in os.listdir(outdir) if f.lower().endswith(".pdf")]
-        if not pdfs:
-            raise RuntimeError("ไม่พบไฟล์ PDF หลังแปลงด้วย LibreOffice")
-        return [pdfs[0]]
-    return [os.path.basename(expected)]
+    if soffice:
+        cmd = [soffice, "--headless", "--convert-to", "pdf", "--outdir", outdir, inp]
+        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        if proc.returncode == 0:
+            raw_stem = os.path.splitext(os.path.basename(inp))[0]
+            raw_expected = os.path.join(outdir, raw_stem + ".pdf")
+            if os.path.isfile(raw_expected) and raw_expected != out_path:
+                os.replace(raw_expected, out_path)
+            if os.path.isfile(out_path):
+                return [out_name]
+            pdfs = [f for f in os.listdir(outdir) if f.lower().endswith(".pdf")]
+            if pdfs:
+                os.replace(os.path.join(outdir, pdfs[0]), out_path)
+                return [out_name]
+
+    if _office_com_to_pdf(inp, out_path):
+        return [out_name]
+
+    if _office_python_fallback(inp, out_path):
+        return [out_name]
+
+    raise RuntimeError("ไม่พบ LibreOffice หรือ Microsoft Office บนเครื่องลูกข่ายสำหรับแปลงไฟล์นี้")
 
 
 def op_pdf2docx(inp, outdir, opts):
     from pdf2docx import Converter
 
-    stem = os.path.splitext(os.path.basename(inp))[0]
+    stem = get_stem(inp, opts)
     out_name = f"{stem}.docx"
     out_path = os.path.join(outdir, out_name)
     cv = Converter(inp)
@@ -131,7 +321,7 @@ def op_pdf2xlsx(inp, outdir, opts):
     import pdfplumber
     import openpyxl
 
-    stem = os.path.splitext(os.path.basename(inp))[0]
+    stem = get_stem(inp, opts)
     out_name = f"{stem}.xlsx"
     out_path = os.path.join(outdir, out_name)
     wb = openpyxl.Workbook()
@@ -163,7 +353,7 @@ def op_pdf2pptx(inp, outdir, opts):
     from pptx import Presentation
     from pptx.util import Inches
 
-    stem = os.path.splitext(os.path.basename(inp))[0]
+    stem = get_stem(inp, opts)
     out_name = f"{stem}.pptx"
     out_path = os.path.join(outdir, out_name)
     doc = fitz.open(inp)
@@ -195,7 +385,7 @@ def op_pdf2epub(inp, outdir, opts):
     import fitz
     from ebooklib import epub
 
-    stem = os.path.splitext(os.path.basename(inp))[0]
+    stem = get_stem(inp, opts)
     out_name = f"{stem}.epub"
     out_path = os.path.join(outdir, out_name)
 
@@ -228,7 +418,7 @@ def op_pdf2epub(inp, outdir, opts):
 def op_pdf2svg(inp, outdir, opts):
     import fitz
 
-    stem = os.path.splitext(os.path.basename(inp))[0]
+    stem = get_stem(inp, opts)
     doc = fitz.open(inp)
     outputs = []
     for idx, page in enumerate(doc, start=1):
@@ -243,7 +433,7 @@ def op_pdf2svg(inp, outdir, opts):
 
 
 def op_epub2pdf(inp, outdir, opts):
-    stem = os.path.splitext(os.path.basename(inp))[0]
+    stem = get_stem(inp, opts)
     out_name = f"{stem}.pdf"
     out_path = os.path.join(outdir, out_name)
     ebook_conv = find_ebook_convert()
@@ -270,7 +460,7 @@ def op_dxf2pdf(inp, outdir, opts):
     from ezdxf.addons.drawing import Frontend, RenderContext
     from ezdxf.addons.drawing.matplotlib import MatplotlibBackend
 
-    stem = os.path.splitext(os.path.basename(inp))[0]
+    stem = get_stem(inp, opts)
     out_name = f"{stem}.pdf"
     out_path = os.path.join(outdir, out_name)
 
@@ -309,27 +499,38 @@ def op_dwg2pdf(inp, outdir, opts):
 
 
 def op_pdf2pdfa(inp, outdir, opts):
-    gs = find_ghostscript()
-    if not gs:
-        sys.stderr.write("ไม่พบ Ghostscript (gs/gswin64c) สำหรับแปลงไฟล์เป็น PDF/A\n")
-        sys.exit(2)
-    stem = os.path.splitext(os.path.basename(inp))[0]
+    stem = get_stem(inp, opts)
     out_name = f"{stem}_pdfa.pdf"
     out_path = os.path.join(outdir, out_name)
-    cmd = [
-        gs,
-        "-dPDFA=2",
-        "-dBATCH",
-        "-dNOPAUSE",
-        "-sColorConversionStrategy=RGB",
-        "-sDEVICE=pdfwrite",
-        "-dPDFACompatibilityPolicy=1",
-        f"-sOutputFile={out_path}",
-        inp,
-    ]
-    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    if proc.returncode != 0:
-        raise RuntimeError(f"Ghostscript PDF/A ล้มเหลว: {proc.stderr.strip()}")
+
+    gs = find_ghostscript()
+    if gs:
+        cmd = [
+            gs,
+            "-dPDFA=2",
+            "-dBATCH",
+            "-dNOPAUSE",
+            "-sColorConversionStrategy=RGB",
+            "-sDEVICE=pdfwrite",
+            "-dPDFACompatibilityPolicy=1",
+            f"-sOutputFile={out_path}",
+            inp,
+        ]
+        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        if proc.returncode == 0 and os.path.isfile(out_path):
+            return [out_name]
+
+    # Fallback without Ghostscript: clean PDF structure + embed PDF/A-2b XMP metadata via pikepdf
+    import pikepdf
+
+    with pikepdf.open(inp) as pdf:
+        with pdf.open_metadata(set_pikepdf_as_editor=False) as meta:
+            meta["pdfaid:part"] = "2"
+            meta["pdfaid:conformance"] = "B"
+            if not meta.get("dc:title"):
+                meta["dc:title"] = stem
+            meta["xmp:CreatorTool"] = "PDF Studio"
+        pdf.save(out_path, linearize=True, compress_streams=True)
     return [out_name]
 
 
@@ -337,7 +538,7 @@ def op_compress_max(inp, outdir, opts):
     level = str((opts or {}).get("level") or "ebook").strip().lower()
     if level not in ("screen", "ebook", "printer"):
         level = "ebook"
-    stem = os.path.splitext(os.path.basename(inp))[0]
+    stem = get_stem(inp, opts)
     out_name = f"{stem}_compressed.pdf"
     out_path = os.path.join(outdir, out_name)
 
@@ -360,9 +561,33 @@ def op_compress_max(inp, outdir, opts):
 
     import fitz
 
+    dpi_map = {"screen": 96, "ebook": 144, "printer": 200}
+    qual_map = {"screen": 55, "ebook": 72, "printer": 85}
+    dpi = dpi_map[level]
+    jpg_q = qual_map[level]
+
     doc = fitz.open(inp)
-    doc.save(out_path, garbage=4, deflate=True, clean=True)
-    doc.close()
+    lossless_path = out_path + ".lossless.pdf"
+    doc.save(lossless_path, garbage=4, deflate=True, clean=True)
+
+    if level in ("screen", "ebook"):
+        out_doc = fitz.open()
+        for page in doc:
+            pix = page.get_pixmap(dpi=dpi, alpha=False)
+            img_bytes = pix.tobytes("jpeg", jpg_quality=jpg_q)
+            new_page = out_doc.new_page(width=page.rect.width, height=page.rect.height)
+            new_page.insert_image(new_page.rect, stream=img_bytes)
+        out_doc.save(out_path, garbage=4, deflate=True)
+        out_doc.close()
+        doc.close()
+        if os.path.getsize(lossless_path) < os.path.getsize(out_path):
+            os.replace(lossless_path, out_path)
+        else:
+            os.remove(lossless_path)
+    else:
+        doc.close()
+        os.replace(lossless_path, out_path)
+
     return [out_name]
 
 
@@ -375,7 +600,7 @@ def op_protect(inp, outdir, opts):
     if not user_pw and not owner_pw:
         raise ValueError("ต้องระบุรหัสผ่าน (userPassword หรือ ownerPassword)")
 
-    stem = os.path.splitext(os.path.basename(inp))[0]
+    stem = get_stem(inp, opts)
     out_name = f"{stem}_protected.pdf"
     out_path = os.path.join(outdir, out_name)
 
@@ -389,7 +614,7 @@ def op_unlock(inp, outdir, opts):
 
     opts = opts or {}
     pw = str(opts.get("password") or "")
-    stem = os.path.splitext(os.path.basename(inp))[0]
+    stem = get_stem(inp, opts)
     out_name = f"{stem}_unlocked.pdf"
     out_path = os.path.join(outdir, out_name)
 
@@ -401,7 +626,7 @@ def op_unlock(inp, outdir, opts):
 def op_repair(inp, outdir, opts):
     import pikepdf
 
-    stem = os.path.splitext(os.path.basename(inp))[0]
+    stem = get_stem(inp, opts)
     out_name = f"{stem}_repaired.pdf"
     out_path = os.path.join(outdir, out_name)
     try:

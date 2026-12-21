@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>PDF Studio — จัดการ แก้ไข และแปลงไฟล์ PDF</title>
-  <link rel="stylesheet" href="/pdf-studio/pdf-studio.css?v=20261221" />
+  <link rel="stylesheet" href="/pdf-studio/pdf-studio.css?v=20261222b" />
 </head>
 <body>
   <div id="app" class="ps-shell">
@@ -209,6 +209,7 @@
                   <button type="button" id="btn-clear-tool-files" class="ps-btn ps-btn-ghost ps-btn-sm">ล้างทั้งหมด</button>
                 </div>
                 <ul id="tool-files-list" class="ps-file-list"></ul>
+                <div id="tool-files-total" class="ps-muted ps-files-total" hidden></div>
               </div>
 
               <!-- Thumbnail Preview -->
@@ -289,6 +290,7 @@
                 </div>
               </div>
               <div id="interactive-error" class="ps-alert ps-alert-error" hidden></div>
+              <div id="interactive-next" class="ps-next-bar" hidden></div>
               <div id="editor" class="ps-editor-stage"></div>
             </div>
           </div>
@@ -312,12 +314,12 @@
 
   <!-- Vendor & App Scripts (exact required order) -->
   <script src="/lab-ux.js?v=20261216-1" defer></script>
-  <script src="/vendor/pdf-studio/pdf-lib.min.js?v=20261221"></script>
-  <script src="/vendor/pdf-studio/fontkit.umd.min.js?v=20261221"></script>
-  <script src="/vendor/pdf-studio/jszip.min.js?v=20261221"></script>
-  <script src="/pdf-studio/core.js?v=20261221"></script>
-  <script src="/pdf-studio/tools-organize.js?v=20261221"></script>
-  <script src="/pdf-studio/tools-convert.js?v=20261221"></script>
-  <script src="/pdf-studio/tools-edit.js?v=20261221" defer></script>
+  <script src="/vendor/pdf-studio/pdf-lib.min.js?v=20261222b"></script>
+  <script src="/vendor/pdf-studio/fontkit.umd.min.js?v=20261222b"></script>
+  <script src="/vendor/pdf-studio/jszip.min.js?v=20261222b"></script>
+  <script src="/pdf-studio/core.js?v=20261222b"></script>
+  <script src="/pdf-studio/tools-organize.js?v=20261222b"></script>
+  <script src="/pdf-studio/tools-convert.js?v=20261222b"></script>
+  <script src="/pdf-studio/tools-edit.js?v=20261222b" defer></script>
 </body>
 </html>

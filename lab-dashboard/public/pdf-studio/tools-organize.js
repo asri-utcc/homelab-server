@@ -224,6 +224,7 @@
       // Each item: { srcIdx, pageIdx, rot, blank, thumbUrl }
       const items = [];
       for (let p = 1; p <= pdfjsMain.numPages; p++) {
+        ctx.progress(Math.round((p / pdfjsMain.numPages) * 100), `กำลังสร้างภาพตัวอย่างหน้า ${p}/${pdfjsMain.numPages}...`);
         const { canvas } = await ctx.renderPage(pdfjsMain, p, 0.45);
         items.push({
           srcIdx: 0,
@@ -236,25 +237,70 @@
 
       el.innerHTML = `
         <div class="ps-pm-toolbar">
-          <button type="button" class="ps-btn ps-btn-secondary ps-btn-sm" data-act="add-blank">➕ แทรกหน้าว่าง</button>
-          <button type="button" class="ps-btn ps-btn-secondary ps-btn-sm" data-act="add-pdf">📄 แทรกจาก PDF อื่น</button>
-          <button type="button" class="ps-btn ps-btn-secondary ps-btn-sm" data-act="reverse">⇅ กลับลำดับทั้งหมด</button>
-          <input type="file" accept=".pdf" hidden data-act="file-input" />
+          <div class="ps-pm-row">
+            <strong class="ps-pm-summary" data-act="summary"></strong>
+            <button type="button" class="ps-btn ps-btn-ghost ps-btn-sm" data-act="sel-all">☑ เลือกทั้งหมด</button>
+            <button type="button" class="ps-btn ps-btn-ghost ps-btn-sm" data-act="sel-none">☐ ล้างการเลือก</button>
+            <button type="button" class="ps-btn ps-btn-danger ps-btn-sm" data-act="del-sel" disabled>🗑️ ลบที่เลือก</button>
+            <button type="button" class="ps-btn ps-btn-ghost ps-btn-sm" data-act="undo" disabled>↶ เลิกทำ</button>
+          </div>
+          <div class="ps-pm-row">
+            <label class="ps-pm-range">
+              <span>ลบตามเลขหน้า</span>
+              <input type="text" class="ps-input" data-act="range" placeholder="เช่น 3,4,9-10" autocomplete="off" />
+            </label>
+            <button type="button" class="ps-btn ps-btn-secondary ps-btn-sm" data-act="del-range">ลบหน้าเหล่านี้</button>
+            <span class="ps-pm-sep"></span>
+            <button type="button" class="ps-btn ps-btn-secondary ps-btn-sm" data-act="add-blank">➕ แทรกหน้าว่าง</button>
+            <button type="button" class="ps-btn ps-btn-secondary ps-btn-sm" data-act="add-pdf">📄 แทรกจาก PDF อื่น</button>
+            <button type="button" class="ps-btn ps-btn-secondary ps-btn-sm" data-act="reverse">⇅ กลับลำดับ</button>
+            <input type="file" accept=".pdf" hidden data-act="file-input" />
+          </div>
+          <div class="ps-pm-msg ps-muted" data-act="msg">คลิกที่ภาพหน้าเพื่อเลือก แล้วกด "ลบที่เลือก" — หรือพิมพ์เลขหน้าที่ต้องการลบ แล้วกด "บันทึกและดาวน์โหลด" ด้านบน</div>
         </div>
         <div class="ps-pm-grid" data-act="grid"></div>
       `;
 
-      const grid = el.querySelector('[data-act="grid"]');
-      const extraInput = el.querySelector('[data-act="file-input"]');
+      const $a = (k) => el.querySelector(`[data-act="${k}"]`);
+      const grid = $a('grid');
+      const extraInput = $a('file-input');
+      const msgEl = $a('msg');
       let dragIdx = -1;
+      const undoStack = [];
+
+      function say(text, bad) {
+        msgEl.textContent = text;
+        msgEl.classList.toggle('ps-pm-msg-bad', !!bad);
+      }
+      function snapshot() {
+        undoStack.push(items.map((it) => ({ ...it })));
+        if (undoStack.length > 50) undoStack.shift();
+      }
+      function selCount() { return items.filter((it) => it.sel).length; }
+      function deleteWhere(pred, doneText) {
+        const keep = items.filter((it, i) => !pred(it, i));
+        if (keep.length === items.length) { say('ไม่มีหน้าที่ตรงกับที่ระบุ', true); return; }
+        if (!keep.length) { say('ลบทุกหน้าไม่ได้ ต้องเหลืออย่างน้อย 1 หน้า', true); return; }
+        const removed = items.length - keep.length;
+        snapshot();
+        items.splice(0, items.length, ...keep);
+        say(`${doneText(removed)} · เหลือ ${items.length} หน้า`);
+        renderGrid();
+      }
 
       function renderGrid() {
         grid.innerHTML = '';
+        $a('summary').textContent = `${items.length} หน้า` + (selCount() ? ` · เลือก ${selCount()}` : '');
+        const delBtn = $a('del-sel');
+        delBtn.disabled = selCount() === 0;
+        delBtn.textContent = selCount() ? `🗑️ ลบที่เลือก (${selCount()})` : '🗑️ ลบที่เลือก';
+        $a('undo').disabled = undoStack.length === 0;
         items.forEach((item, idx) => {
           const card = document.createElement('div');
-          card.className = 'ps-pm-card';
+          card.className = 'ps-pm-card' + (item.sel ? ' selected' : '');
           card.draggable = true;
           card.innerHTML = `
+            <label class="ps-pm-check" title="เลือกหน้านี้"><input type="checkbox" ${item.sel ? 'checked' : ''} /></label>
             <div class="ps-pm-thumb">
               ${item.blank
                 ? '<span class="ps-muted">หน้าว่าง</span>'
@@ -265,7 +311,7 @@
               <div class="ps-pm-btns">
                 <button type="button" class="ps-icon-btn" data-op="rot" title="หมุน 90°">↻</button>
                 <button type="button" class="ps-icon-btn" data-op="dup" title="ทำซ้ำ">⧉</button>
-                <button type="button" class="ps-icon-btn" data-op="del" title="ลบ">✕</button>
+                <button type="button" class="ps-icon-btn" data-op="del" title="ลบหน้านี้">✕</button>
               </div>
             </div>
           `;
@@ -276,41 +322,71 @@
           card.addEventListener('drop', (e) => {
             e.preventDefault();
             if (dragIdx < 0 || dragIdx === idx) return;
+            snapshot();
             const [moved] = items.splice(dragIdx, 1);
             items.splice(idx, 0, moved);
             renderGrid();
           });
 
+          const toggle = () => { item.sel = !item.sel; renderGrid(); };
+          card.querySelector('.ps-pm-thumb').addEventListener('click', toggle);
+          card.querySelector('.ps-pm-check input').addEventListener('change', toggle);
           card.querySelector('[data-op="rot"]').addEventListener('click', () => {
+            snapshot();
             item.rot = (item.rot + 90) % 360;
             renderGrid();
           });
           card.querySelector('[data-op="dup"]').addEventListener('click', () => {
-            items.splice(idx + 1, 0, { ...item });
+            snapshot();
+            items.splice(idx + 1, 0, { ...item, sel: false });
             renderGrid();
           });
           card.querySelector('[data-op="del"]').addEventListener('click', () => {
-            if (items.length <= 1) return;
-            items.splice(idx, 1);
-            renderGrid();
+            deleteWhere((it) => it === item, () => `ลบหน้า ${idx + 1} แล้ว`);
           });
 
           grid.appendChild(card);
         });
       }
 
-      el.querySelector('[data-act="add-blank"]').addEventListener('click', () => {
+      $a('sel-all').addEventListener('click', () => { items.forEach((it) => { it.sel = true; }); renderGrid(); });
+      $a('sel-none').addEventListener('click', () => { items.forEach((it) => { it.sel = false; }); renderGrid(); });
+      $a('del-sel').addEventListener('click', () => {
+        deleteWhere((it) => it.sel, (n) => `ลบ ${n} หน้าแล้ว`);
+      });
+      function runRangeDelete() {
+        const input = $a('range');
+        const spec = input.value.trim();
+        if (!spec) { say('พิมพ์เลขหน้าที่ต้องการลบก่อน เช่น 3,4 หรือ 9-10', true); return; }
+        const set = new Set(parsePageRanges(spec, items.length));
+        if (!set.size) { say(`ไม่พบเลขหน้าที่ถูกต้อง (มีหน้า 1-${items.length})`, true); return; }
+        deleteWhere((it, i) => set.has(i), (n) => `ลบ ${n} หน้าแล้ว`);
+        input.value = '';
+      }
+      $a('del-range').addEventListener('click', runRangeDelete);
+      $a('range').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); runRangeDelete(); } });
+      $a('undo').addEventListener('click', () => {
+        const prev = undoStack.pop();
+        if (!prev) return;
+        items.splice(0, items.length, ...prev);
+        say(`เลิกทำแล้ว · ตอนนี้มี ${items.length} หน้า`);
+        renderGrid();
+      });
+      $a('add-blank').addEventListener('click', () => {
+        snapshot();
         items.push({ srcIdx: -1, pageIdx: -1, rot: 0, blank: true, thumbUrl: '' });
         renderGrid();
       });
-      el.querySelector('[data-act="reverse"]').addEventListener('click', () => {
+      $a('reverse').addEventListener('click', () => {
+        snapshot();
         items.reverse();
         renderGrid();
       });
-      el.querySelector('[data-act="add-pdf"]').addEventListener('click', () => extraInput.click());
+      $a('add-pdf').addEventListener('click', () => extraInput.click());
       extraInput.addEventListener('change', async () => {
         const f = extraInput.files && extraInput.files[0];
         if (!f) return;
+        snapshot();
         const srcIdx = sources.length;
         const doc = await ctx.loadPdf(f);
         sources.push({ file: f, doc });

@@ -994,3 +994,61 @@ button, input, select, textarea {
     padding: 14px 12px 32px;
   }
 }
+
+/* ---- Page manager: selection, bulk delete ---- */
+.ps-pm-toolbar { flex-direction: column; align-items: stretch; gap: 10px; }
+.ps-pm-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ps-pm-summary { font-size: 14px; margin-right: 6px; min-width: 90px; }
+.ps-pm-range { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ps-ink-muted); }
+.ps-pm-range .ps-input { width: 150px; padding: 6px 10px; }
+.ps-pm-sep { flex: 1 1 12px; }
+.ps-pm-msg { font-size: 13px; }
+.ps-pm-msg-bad { color: var(--ps-accent-hover); }
+.ps-btn-danger {
+  background: var(--ps-accent-soft);
+  color: var(--ps-accent-hover);
+  border: 1px solid var(--ps-accent-border);
+}
+.ps-btn-danger:hover:not(:disabled) { background: var(--ps-accent); color: #fff; }
+.ps-btn-danger:disabled { opacity: 0.45; cursor: not-allowed; }
+.ps-pm-card { position: relative; }
+.ps-pm-card.selected {
+  border-color: var(--ps-accent);
+  box-shadow: 0 0 0 2px var(--ps-accent-border);
+  background: var(--ps-accent-soft);
+}
+.ps-pm-card.selected .ps-pm-thumb { opacity: 0.6; }
+.ps-pm-thumb { cursor: pointer; }
+.ps-pm-check {
+  position: absolute; top: 12px; left: 12px; z-index: 2;
+  background: #fff; border-radius: 6px; padding: 2px 4px;
+  box-shadow: var(--ps-shadow-sm); display: flex; cursor: pointer;
+}
+.ps-pm-check input { width: 16px; height: 16px; margin: 0; cursor: pointer; accent-color: var(--ps-accent); }
+
+/* ---- Next-step actions & menu ---- */
+.ps-next-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  margin: 12px 0 0; padding: 10px 12px;
+  background: var(--ps-blue-soft); border-radius: var(--ps-radius-sm);
+}
+.ps-next-bar[hidden] { display: none; }
+.ps-next-label { font-size: 13px; color: var(--ps-ink-muted); margin-right: 4px; }
+.ps-files-total { margin-top: 10px; font-size: 13px; }
+.ps-next-menu {
+  position: fixed; z-index: 1000; min-width: 230px; max-height: 70vh; overflow: auto;
+  background: var(--ps-surface); border: 1px solid var(--ps-border-strong);
+  border-radius: var(--ps-radius-sm); box-shadow: var(--ps-shadow-md); padding: 6px;
+}
+.ps-next-menu-head { padding: 6px 10px; font-size: 12px; color: var(--ps-ink-subtle); }
+.ps-next-menu-item {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  padding: 8px 10px; border: 0; background: transparent; border-radius: 6px;
+  font: inherit; font-size: 14px; color: var(--ps-ink); text-align: left; cursor: pointer;
+}
+.ps-next-menu-item:hover { background: var(--ps-surface-2); }
+.ps-td-actions { white-space: nowrap; }
+.ps-td-actions .ps-btn { margin-left: 4px; }
+
+/* hidden attribute must always win over component display rules */
+[hidden] { display: none !important; }

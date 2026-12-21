@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>PDF Studio — จัดการ แก้ไข และแปลงไฟล์ PDF</title>
-  <link rel="stylesheet" href="/pdf-studio/pdf-studio.css?v=20261222b" />
+  <link rel="stylesheet" href="/pdf-studio/pdf-studio.css?v=20261222c" />
 </head>
 <body>
   <div id="app" class="ps-shell">
@@ -145,10 +145,18 @@
           <section class="ps-card ps-recent-card">
             <div class="ps-card-head">
               <div>
-                <h2 class="ps-card-title">ไฟล์ล่าสุด</h2>
-                <p class="ps-card-sub">เก็บไว้ในเบราว์เซอร์ของคุณ (สูงสุด 30 ไฟล์ / 200 MB)</p>
+                <h2 class="ps-card-title">📁 คลังไฟล์ของฉัน</h2>
+                <p class="ps-card-sub">เก็บทั้งไฟล์ต้นฉบับที่อัปโหลดและไฟล์ที่แก้ไขแล้ว · คลิกชื่อไฟล์เพื่อเปิดอ่าน · <span id="recent-count"></span></p>
               </div>
               <button type="button" id="btn-clear-recent" class="ps-btn ps-btn-ghost ps-btn-sm" hidden>ล้างประวัติทั้งหมด</button>
+            </div>
+            <div id="recent-toolbar" class="ps-lib-toolbar" hidden>
+              <div class="ps-lib-tabs">
+                <button type="button" class="ps-lib-tab is-active" data-lib-filter="all">ทั้งหมด</button>
+                <button type="button" class="ps-lib-tab" data-lib-filter="original">ต้นฉบับ</button>
+                <button type="button" class="ps-lib-tab" data-lib-filter="result">แก้ไขแล้ว</button>
+              </div>
+              <input type="search" id="recent-search" class="ps-lib-search" placeholder="ค้นหาชื่อไฟล์..." />
             </div>
             <div id="recent-empty" class="ps-empty-state">
               ยังไม่มีไฟล์ล่าสุด — ลองเลือกเครื่องมือทางซ้ายหรือวางไฟล์ด้านบนได้เลย
@@ -158,7 +166,7 @@
                 <thead>
                   <tr>
                     <th>ชื่อไฟล์</th>
-                    <th>เครื่องมือ</th>
+                    <th>ประเภท</th>
                     <th>ขนาด</th>
                     <th>วันที่</th>
                     <th class="ps-th-actions">จัดการ</th>
@@ -300,6 +308,30 @@
   </div>
 
   <!-- Password Modal -->
+ <div id="viewer-modal" class="ps-modal-backdrop ps-viewer-backdrop" hidden>
+    <div class="ps-viewer" role="dialog" aria-modal="true" aria-labelledby="viewer-title">
+      <div class="ps-viewer-head">
+        <div class="ps-viewer-info">
+          <h3 id="viewer-title" class="ps-modal-title"></h3>
+          <div id="viewer-meta" class="ps-muted"></div>
+        </div>
+        <div class="ps-viewer-actions">
+          <span id="viewer-zoom" class="ps-viewer-zoom" hidden>
+            <span id="viewer-pages" class="ps-muted"></span>
+            <button type="button" id="viewer-zoom-out" class="ps-btn ps-btn-ghost ps-btn-sm" title="ย่อ">➖</button>
+            <span id="viewer-zoom-label" class="ps-muted">100%</span>
+            <button type="button" id="viewer-zoom-in" class="ps-btn ps-btn-ghost ps-btn-sm" title="ขยาย">➕</button>
+          </span>
+          <span id="viewer-edit-slot"></span>
+          <button type="button" id="viewer-download" class="ps-btn ps-btn-secondary ps-btn-sm">⬇️ ดาวน์โหลด</button>
+          <button type="button" id="viewer-newtab" class="ps-btn ps-btn-ghost ps-btn-sm" title="เปิดในแท็บใหม่">↗️</button>
+          <button type="button" id="viewer-close" class="ps-btn ps-btn-ghost ps-btn-sm" title="ปิด (Esc)">✕</button>
+        </div>
+      </div>
+      <div id="viewer-body" class="ps-viewer-body"></div>
+    </div>
+  </div>
+
   <div id="password-modal" class="ps-modal-backdrop" hidden>
     <div class="ps-modal" role="dialog" aria-modal="true" aria-labelledby="pw-modal-title">
       <h3 id="pw-modal-title" class="ps-modal-title">ไฟล์นี้มีการป้องกันด้วยรหัสผ่าน</h3>
@@ -314,12 +346,12 @@
 
   <!-- Vendor & App Scripts (exact required order) -->
   <script src="/lab-ux.js?v=20261216-1" defer></script>
-  <script src="/vendor/pdf-studio/pdf-lib.min.js?v=20261222b"></script>
-  <script src="/vendor/pdf-studio/fontkit.umd.min.js?v=20261222b"></script>
-  <script src="/vendor/pdf-studio/jszip.min.js?v=20261222b"></script>
-  <script src="/pdf-studio/core.js?v=20261222b"></script>
-  <script src="/pdf-studio/tools-organize.js?v=20261222b"></script>
-  <script src="/pdf-studio/tools-convert.js?v=20261222b"></script>
-  <script src="/pdf-studio/tools-edit.js?v=20261222b" defer></script>
+  <script src="/vendor/pdf-studio/pdf-lib.min.js?v=20261222c"></script>
+  <script src="/vendor/pdf-studio/fontkit.umd.min.js?v=20261222c"></script>
+  <script src="/vendor/pdf-studio/jszip.min.js?v=20261222c"></script>
+  <script src="/pdf-studio/core.js?v=20261222c"></script>
+  <script src="/pdf-studio/tools-organize.js?v=20261222c"></script>
+  <script src="/pdf-studio/tools-convert.js?v=20261222c"></script>
+  <script src="/pdf-studio/tools-edit.js?v=20261222c" defer></script>
 </body>
 </html>

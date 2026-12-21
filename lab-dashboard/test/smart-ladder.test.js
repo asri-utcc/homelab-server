@@ -71,25 +71,25 @@ test('preset: smart-ladder ถูกบันทึก/validate และมี�
     assert.equal(cfg.crossTeamMinSubtasks, 3);
     assert.equal(cfg.executorStepDown, false);
     assert.ok(router.getRouterUiMeta().economyModes.some((m) => m.id === 'smart-ladder'));
-    assert.deepEqual([0, 39, 40, 64, 65, 84, 85, 100].map((c) => router.ladderBand(c).id),
+    assert.deepEqual([0, 29, 30, 64, 65, 84, 85, 100].map((c) => router.ladderBand(c).id),
         ['light', 'light', 'mid', 'mid', 'high', 'high', 'top', 'top']);
 });
 
-test('1–39: Gemini Web มาก่อน (รวมงานโค้ด) และเลือกบัญชี Web ที่ Weekly เหลือมากกว่า', { skip: !hasAccounts }, async () => {
+test('1–29: Gemini Web มาก่อน (รวมงานโค้ด) และเลือกบัญชี Web ที่ Weekly เหลือมากกว่า', { skip: !hasAccounts }, async () => {
     setQuotas({ agy: { g5: 80, gwk: 85 }, claude: claudePro(90, 95), web: webQuota(70, 92) });
     for (const type of ['chat', 'code']) {
-        const { chosen, review, ladder } = await ladderRoute({ type, tier: 'medium', complexity: 30 });
+        const { chosen, review, ladder } = await ladderRoute({ type, tier: 'medium', complexity: 25 });
         assert.equal(ladder.band, 'light');
-        assert.equal(chosen.engine, 'gemini-web', `${type} ช่วงเบาต้องไป Gemini Web ก่อน`);
+        assert.equal(chosen.engine, 'gemini-web', `${type} ช่วง 1–29 ต้องไป Gemini Web ก่อน`);
         assert.equal(chosen.account, 'acc2');
         assert.match(chosen.model, /hydrogen$/);
-        assert.equal(review.enabled, false, 'ช่วง 1–39 รันเดี่ยว');
+        assert.equal(review.enabled, false, 'ช่วง 1–29 รันเดี่ยว');
     }
 });
 
-test('1–39 fallback: Web ใช้ไม่ได้ → ค่ายที่ Weekly มากกว่า (Sonnet) · 5 ชม. ไม่พอ → สลับเป็น Google Workhorse (Helium)', { skip: !hasAccounts }, async () => {
+test('1–29 fallback: Web ใช้ไม่ได้ → ค่ายที่ Weekly มากกว่า (Sonnet) · 5 ชม. ไม่พอ → สลับเป็น Google Workhorse (Helium)', { skip: !hasAccounts }, async () => {
     setQuotas({ agy: { g5: 80, gwk: 85 }, claude: claudePro(90, 95), web: null });
-    let r = await ladderRoute({ type: 'chat', tier: 'low', complexity: 30 });
+    let r = await ladderRoute({ type: 'chat', tier: 'low', complexity: 26 });
     assert.equal(r.chosen.family, 'claude-code-sonnet');
     assert.equal(r.chosen.effort, 'medium');
     assert.equal(r.ladder.camp, 'claude');
@@ -101,13 +101,21 @@ test('1–39 fallback: Web ใช้ไม่ได้ → ค่ายที่
     assert.equal(r.chosen.effort, 'low');
 });
 
-test('40–64: Workhorse (Helium)|Sonnet ทำ + Neon (low/medium) ตรวจเฉพาะงานโค้ด', { skip: !hasAccounts }, async () => {
+test('30–64: ม้างาน (Helium)|Sonnet ทำตรงไม่ดึง Web + Neon (low/medium) ตรวจเฉพาะงานโค้ด', { skip: !hasAccounts }, async () => {
     setQuotas({ agy: { g5: 80, gwk: 90 }, claude: claudePro(90, 60), web: webQuota(95, 95) });
-    let r = await ladderRoute({ type: 'code', tier: 'medium', complexity: 50 });
+    let r = await ladderRoute({ type: 'code', tier: 'low', complexity: 30 });
+    assert.equal(r.ladder.band, 'mid');
+    assert.equal(r.chosen.family, router.resolveDynamicRoles().googleWorkhorse[0]);
+    assert.equal(r.chosen.effort, 'low');
+    assert.ok(!r.candidates.slice(0, 3).some((c) => c.engine === 'gemini-web'), 'ช่วง 30+ ไม่ดึง Web');
+    assert.equal(r.review.enabled, true);
+    assert.equal(r.review.reviewers[0].family, 'gemini-neon');
+    assert.equal(r.review.reviewers[0].effort, 'low');
+
+    r = await ladderRoute({ type: 'code', tier: 'medium', complexity: 50 });
     assert.equal(r.ladder.band, 'mid');
     assert.equal(r.chosen.family, router.resolveDynamicRoles().googleWorkhorse[0]);
     assert.equal(r.chosen.effort, 'medium');
-    assert.ok(!r.candidates.slice(0, 3).some((c) => c.engine === 'gemini-web'), 'ช่วง 40+ ไม่ดึง Web');
     assert.equal(r.review.enabled, true);
     assert.equal(r.review.reviewers[0].family, 'gemini-neon');
     assert.equal(r.review.reviewers[0].effort, 'low');
@@ -118,7 +126,7 @@ test('40–64: Workhorse (Helium)|Sonnet ทำ + Neon (low/medium) ตรวจ
 
     // บันทึกจากหน้า Dashboard หลักไม่ส่ง soloReviewMinComplexity → ช่วง Ladder ต้องไม่ขึ้นกับค่านี้
     router.updateConfig({ soloReviewMinComplexity: 65 });
-    r = await ladderRoute({ type: 'code', tier: 'medium', complexity: 45 });
+    r = await ladderRoute({ type: 'code', tier: 'medium', complexity: 35 });
     assert.equal(r.review.enabled, true);
 
     r = await ladderRoute({ type: 'analysis', tier: 'medium', complexity: 50 });

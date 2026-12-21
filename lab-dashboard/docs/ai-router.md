@@ -354,8 +354,8 @@ effort ปรับคุณภาพ (low −6, high +4, xhigh +7) และต
 
 | ความยาก | ผู้ลงมือ (ค่าย Google \| Claude) | ผู้ตรวจ (เฉพาะงาน `code`) |
 |---|---|---|
-| 0–39 | Gemini Web ก่อนทุกประเภทงาน (รวมแก้ไฟล์ · tool ≤ `GEMINI_WEB_MAX_STEPS`=20) → Hydrogen \| Sonnet (low <25, medium) | ไม่มี |
-| 40–64 | Hydrogen \| Sonnet (medium <55, high) | Neon low (<55) / medium |
+| 0–29 | Gemini Web ก่อนทุกประเภทงาน (รวมแก้ไฟล์ · tool ≤ `GEMINI_WEB_MAX_STEPS`=20) → ม้างาน Google (Helium/…) \| Sonnet (low <25, medium) | ไม่มี |
+| 30–64 | ม้างาน Google (Helium/…) \| Sonnet (low <40, medium <55, high) | Flagship Google (Neon) low (<55) / medium |
 | 65–84 | Neon low <72 / medium <79 / high \| Opus low <75 / medium | ค่ายตรงข้าม (Neon ↔ Opus) effort high |
 | 85+ | แบ่งได้ ≥ `crossTeamMinSubtasks` ส่วน → ทีมข้ามค่าย · ไม่ได้ → Neon medium <90 / high <95 / xhigh \| Opus medium <93 / high | ค่ายตรงข้าม effort xhigh |
 

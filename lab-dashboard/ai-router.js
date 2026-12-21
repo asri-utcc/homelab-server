@@ -1034,7 +1034,7 @@ function geminiWebAccountBudget(acc, cfg = getConfig()) {
 function isGeminiWebEligibleTask(cls, cfg = getConfig(), bigParallel = false) {
     if (!cfg || !cfg.geminiWebAutoEnabled) return false;
     if (bigParallel) return false;
-    // Smart Ladder: ช่วงเบา (ต่ำกว่าช่วง 40) ให้ Gemini Web รับก่อนทุกประเภทงาน รวมงานแก้ไฟล์ (มี tool calling ≤ GEMINI_WEB_MAX_STEPS ขั้น)
+    // Smart Ladder: ช่วงเบา (1–29, ต่ำกว่า LADDER_BANDS[1].min=30) ให้ Gemini Web รับก่อนทุกประเภทงาน รวมงานแก้ไฟล์ (มี tool calling ≤ GEMINI_WEB_MAX_STEPS ขั้น)
     if (cfg.economyMode === 'smart-ladder') return Number((cls && cls.complexity) ?? 50) < LADDER_BANDS[1].min;
     const tier = (cls && cls.tier) || 'medium';
     if (tier !== 'low' && tier !== 'medium') return false;
@@ -2034,23 +2034,23 @@ async function runTaskJson(opts = {}) {
 }
 
 // ── 🎯 Smart Ladder (economyMode 'smart-ladder'): ไต่ระดับตามช่วงความยาก + สลับค่ายตามโควตา (Dynamic Roles) ─
-//   0–39  : Gemini Web ก่อน (ทุกประเภทงาน) → Google Workhorse (Helium/…) | Claude Workhorse (Sonnet) · เดี่ยว
-//   40–64 : Google Workhorse | Claude Workhorse       + Google Flagship (Neon low–medium) ตรวจ       · ตรวจเฉพาะงานโค้ด
+//   0–29  : Gemini Web ก่อน (ทุกประเภทงาน) → Google Workhorse (Helium/…) | Claude Workhorse (Sonnet) · เดี่ยว
+//   30–64 : Google Workhorse | Claude Workhorse       + Google Flagship (Neon low–medium) ตรวจ       · ตรวจเฉพาะงานโค้ด
 //   65–84 : Google Flagship (Neon) | Claude Flagship (Opus) + ตรวจไขว้ค่าย (high)
 //   85+   : แบ่งได้ ≥ crossTeamMinSubtasks ส่วน → ทีมข้ามค่าย (planTeamPipeline)
 //           แบ่งไม่ได้ → Google Flagship | Claude Flagship + ตรวจไขว้ค่าย (xhigh)
 // ทุกช่วงใช้ resolveDynamicRoles() จาก activeFamilies() + Pareto + cost/q จริง (ไม่ล็อกชื่อโมเดลตายตัว)
 const LADDER_BANDS = [
     {
-        id: 'light', min: 0, label: '1–39 เดี่ยว (Gemini Web ก่อน)', fiveHourMin: 15, web: true,
+        id: 'light', min: 0, label: '1–29 เดี่ยว (Gemini Web ก่อน)', fiveHourMin: 15, web: true,
         google: { role: 'googleWorkhorse', steps: [[25, 'low'], [Infinity, 'medium']] },
         claude: { role: 'claudeWorkhorse', steps: [[25, 'low'], [Infinity, 'medium']] },
         review: null
     },
     {
-        id: 'mid', min: 40, label: '40–64 เดี่ยว+Flagship ตรวจ', fiveHourMin: 15,
-        google: { role: 'googleWorkhorse', steps: [[55, 'medium'], [Infinity, 'high']] },
-        claude: { role: 'claudeWorkhorse', steps: [[55, 'medium'], [Infinity, 'high']] },
+        id: 'mid', min: 30, label: '30–64 ม้างาน+Flagship ตรวจ', fiveHourMin: 15,
+        google: { role: 'googleWorkhorse', steps: [[40, 'low'], [55, 'medium'], [Infinity, 'high']] },
+        claude: { role: 'claudeWorkhorse', steps: [[40, 'low'], [55, 'medium'], [Infinity, 'high']] },
         review: { camp: 'google', role: 'googleFlagship', steps: [[55, 'low'], [Infinity, 'medium']] }
     },
     {
@@ -2687,7 +2687,7 @@ function getRouterUiMeta() {
     const presets = {
         economy: { ...DEFAULT_CONFIG, crossTeamMinComplexity: 90, crossTeamMaxWorkers: 2, crossTeamWorkerDefaultModel: defaultWorker, crossTeamMinSubtasks: 3, soloReviewMinComplexity: 70, executorStepDown: true, crossTeamAllowNeonWorkers: false, crossTeamMinWorkerQuotaPct: 25, fiveHourConservePct: 20, fiveHourCriticalPct: 10, economyMode: 'economy', continuationMaxComplexity: 65, burnAlertDropPct: 25 },
         balanced: { ...DEFAULT_CONFIG, crossTeamWorkerDefaultModel: defaultWorker },
-        // Smart Ladder (Dynamic Roles): 1–39 Web/Workhorse|Sonnet · 40–64 +Flagship ตรวจ · 65–84 Flagship +ตรวจไขว้ · 85+ ทีม (≥3 ส่วน) หรือเดี่ยว+ตรวจไขว้ xhigh
+        // Smart Ladder (Dynamic Roles): 1–29 Web/Workhorse|Sonnet · 30–64 ม้างาน+Flagship ตรวจ · 65–84 Flagship +ตรวจไขว้ · 85+ ทีม (≥3 ส่วน) หรือเดี่ยว+ตรวจไขว้ xhigh
         'smart-ladder': { ...DEFAULT_CONFIG, crossTeamMinComplexity: 85, crossTeamMaxWorkers: 3, crossTeamWorkerDefaultModel: defaultWorker, crossTeamMinSubtasks: 3, soloReviewEnabled: true, soloReviewMinComplexity: 40, executorStepDown: false, crossTeamAllowNeonWorkers: false, crossTeamMinWorkerQuotaPct: 20, geminiUseWeeklyLimit: true, geminiWeeklySoftGate: true, fiveHourConservePct: 15, fiveHourCriticalPct: 8, economyMode: 'smart-ladder', continuationMaxComplexity: 74, geminiWebAutoEnabled: true },
         performance: { ...DEFAULT_CONFIG, crossTeamMinComplexity: 75, crossTeamMaxWorkers: 4, crossTeamWorkerDefaultModel: perfWorker, crossTeamMinSubtasks: 2, soloReviewMinComplexity: 60, executorStepDown: false, crossTeamAllowNeonWorkers: true, crossTeamMinWorkerQuotaPct: 10, geminiWeeklySoftGate: false, fiveHourConservePct: 12, fiveHourCriticalPct: 5, economyMode: 'performance', continuationMaxComplexity: 85, burnAlertDropPct: 40 }
     };

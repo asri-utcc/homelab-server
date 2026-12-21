@@ -107,10 +107,15 @@ function applyTime() {
   return { el, mins };
 }
 const tmpV = new THREE.Vector3();
+function fmtHms(d) { const b = bkkOf(d); return `${String(b.getHours()).padStart(2, '0')}:${String(b.getMinutes()).padStart(2, '0')}:${String(b.getSeconds()).padStart(2, '0')}`; }
 function uiClock() {
   const now = bkkNow(), mins = timeOverride ?? (now.getHours() * 60 + now.getMinutes());
-  $('clock').textContent = fmtMin(mins) + (timeOverride != null ? ' (ทดลอง)' : '');
+  const clk = fmtMin(mins) + (timeOverride != null ? ' (ทดลอง)' : '');
+  $('clock').textContent = clk;
   const i = shiIdx(mins); $('shichen').innerHTML = `<span class="seal">${SHI[i]}时</span> ยาม${SHI_TH[i]}`;
+  if ($('tlMiniClock')) $('tlMiniClock').textContent = clk;
+  if ($('tlMiniShi')) $('tlMiniShi').innerHTML = `<span class="zh">${SHI[i]}时</span> · ยาม${SHI_TH[i].split(' · ')[0]}`;
+  if ($('tl-reset')) $('tl-reset').classList.toggle('show', timeOverride != null);
   const w = S.cpu < 30 ? '🍃 ลมสงบ' : S.cpu < 60 ? '🍃 ลมพัดเอื่อย' : S.cpu < 85 ? '🌬️ ลมแรง' : '🌪️ พายุลม';
   const r = S.ram < 60 ? (S.el > 0 ? '☀️ ฟ้าใส' : '🌙 ฟ้าโปร่ง') : S.ram < 85 ? '🌫️ หมอกลง' : S.ram < 92 ? '🌧️ ฝนโปรย' : '⛈️ ฝนฟ้าคะนอง';
   $('weather').textContent = `${w} · ${r}`; $('weather').title = `ลมตาม CPU ${num(S.cpu)}% · ฟ้าตาม RAM ${num(S.ram)}%`;
@@ -185,10 +190,10 @@ function toast(html, kind = 'ok') {
   while ($('toasts').children.length > 4) $('toasts').lastChild.remove();
 }
 
-async function refreshOverview() {
+async function refreshOverview(forceCard = false) {
   try {
     const ov = await getJson('/api/overview'); if (!ov || !ov.ok) return;
-    S.ov = ov; const h = ov.host || {};
+    S.ov = ov; S.lastFetchText = fmtHms(new Date()); const h = ov.host || {};
     S.cpu = h.cpu?.pct || 0; S.ram = h.mem?.pct || 0;
     S.series.push({ t: Date.now(), cpu: S.cpu, ram: S.ram }); if (S.series.length > 360) S.series.shift();
     if (h.net && S.net) { const dt = (Date.now() - S.net.t) / 1000; if (dt > 1) S.netRate = { rx: Math.max(0, (h.net.rx - S.net.rx) / dt), tx: Math.max(0, (h.net.tx - S.net.tx) / dt) }; }
@@ -251,18 +256,19 @@ async function refreshOverview() {
     drawBankTicker();
     radio.userData.birds.uRate.value = S.netRate ? clamp(0.15 + Math.log10(1 + (S.netRate.rx + S.netRate.tx) / 1000) / 4, 0.15, 1) : 0.3;
     updateHealth(); updateDir(); buildTimeline();
-    if (S.selected && !S.cardHover) selectBuilding(S.selected, true);
+    if (S.selected && (forceCard || !S.cardHover)) selectBuilding(S.selected, true);
     if (S.firstLoad) setTimeout(() => $('loading').style.opacity = 0, 300), setTimeout(() => $('loading').remove(), 1600);
     S.firstLoad = false;
   } catch (e) { if (e.message !== 'auth') console.warn('overview', e); }
 }
-async function refreshLive() {
+async function refreshLive(forceCard = false) {
   try {
     const d = await getJson('/api/energy/live'); if (!d.ok) return;
-    S.live = d; S.watts = d.power?.load?.watts ?? d.power?.grid?.watts ?? S.watts;
+    S.live = d; S.lastFetchText = fmtHms(new Date()); S.watts = d.power?.load?.watts ?? d.power?.grid?.watts ?? S.watts;
     $('k-w').textContent = Math.round(S.watts).toLocaleString() + ' W';
     $('k-w2').textContent = `${num(d.meter?.voltage)} V · ${num(d.meter?.current, 2)} A`;
     computeServiceBusy();
+    if (forceCard && S.selected) selectBuilding(S.selected, true);
   } catch (e) { if (e.message !== 'auth') console.warn('live', e); }
 }
 async function refreshHistory() { try { const d = await getJson('/api/energy/history?range=24h'); if (d && d.ok) { S.hist = d; buildTimeline(); } } catch (e) { if (e.message !== 'auth') console.warn('hist', e); } }
@@ -466,19 +472,46 @@ function cardBody(id) {
   if (b.status !== 'ok' && b.why) h = `<div class="row" style="color:var(--bad)"><span>⚠️ ปัญหา</span><span>${esc(b.why)}</span></div>` + h;
   return h;
 }
-function selectBuilding(id, refresh = false, fly = false) {
+function selectBuilding(id, refresh = false, flyMode = false) {
   const b = buildings[id]; if (!b) return;
+  const alreadySelected = !refresh && S.selected === id;
+  const keepScroll = refresh && S.selected === id ? $('card').scrollTop : 0;
   S.selected = id;
   for (const x of Object.values(buildings)) x.label.classList.toggle('hl', x.id === id);
   const st = b.drill ? '🔥 ซ้อมดับไฟ' : b.status === 'down' ? '🔴 มีปัญหา' : b.status === 'warn' ? '🟡 ควรดู' : '🟢 สงบดี';
   const link = (u, l, ext, alt) => u ? `<a class="${alt ? 'alt' : ''}" href="${esc(u)}" ${ext ? 'target="_blank" rel="noopener"' : ''}>${esc(l)}</a>` : '';
-  $('card').innerHTML = `<div class="hd"><div class="zh">${esc(b.zh)}</div><div class="tt">${b.icon || ''} ${esc(b.title)}<div class="st">${st}</div></div><button class="x" title="ปิด (Esc)">✕</button></div>${cardBody(id)}<div class="links">${link(b.link, b.linkLabel, b.ext)}${link(b.link2, b.link2Label, b.ext2, true)}</div>`;
+  const acts = `<div class="card-acts">` +
+    `<button data-act="zoom" title="ซูมเข้าไปดูใกล้อาคารนี้">🔍 ซูมใกล้</button>` +
+    `<button data-act="orbit" class="${controls.autoRotate ? 'on' : ''}" title="หมุนกล้องชมรอบอาคาร">🔄 รอบอาคาร</button>` +
+    `<button data-act="refresh" title="ดึงข้อมูลสดจากเซิร์ฟเวอร์ทันที">↻ ดึงข้อมูล</button>` +
+    `<span class="ts" id="cardTs">${S.lastFetchText ? 'อัปเดต ' + esc(S.lastFetchText) : ''}</span>` +
+    `</div>`;
+  $('card').innerHTML = `<div class="hd"><div class="zh">${esc(b.zh)}</div><div class="tt">${b.icon || ''} ${esc(b.title)}<div class="st">${st}</div></div><button class="x" title="ปิด (Esc)">✕</button></div>${acts}${cardBody(id)}<div class="links">${link(b.link, b.linkLabel, b.ext)}${link(b.link2, b.link2Label, b.ext2, true)}</div>`;
   $('card').classList.add('show');
-  if (fly) flyTo(id);
+  if (keepScroll) $('card').scrollTop = keepScroll;
+  if (flyMode) flyTo(id, { mode: (flyMode === 'close' || alreadySelected) ? 'close' : 'smart' });
   if (!refresh) updateDir();
 }
 $('card').addEventListener('click', async (e) => {
   if (e.target.closest('.x')) { closeCard(); return; }
+  const act = e.target.closest('[data-act]');
+  if (act && S.selected) {
+    const k = act.dataset.act;
+    if (k === 'zoom') {
+      stopAuto(); flyTo(S.selected, { mode: 'close', dur: 0.72 });
+    } else if (k === 'orbit') {
+      const on = !controls.autoRotate;
+      controls.autoRotate = on; $('t-rot').classList.toggle('on', on);
+      act.classList.toggle('on', on);
+      if (on && S.selected) flyTo(S.selected, { mode: 'smart', dur: 0.75 });
+      boostInput(1200);
+    } else if (k === 'refresh') {
+      act.classList.add('busy'); act.textContent = '⏳ กำลังดึง…';
+      await Promise.all([refreshOverview(true), refreshLive(true)]);
+      const ts = $('cardTs'); if (ts) ts.textContent = `✓ อัปเดต ${S.lastFetchText || ''}`;
+    }
+    return;
+  }
   const rb = e.target.closest('[data-restart]'); if (!rb) return;
   const name = rb.dataset.restart;
   if (!confirm(`รีสตาร์ท container "${name}" ใช่ไหม?`)) return;
@@ -489,18 +522,32 @@ $('card').addEventListener('mouseenter', () => S.cardHover = true); $('card').ad
 function closeCard() { $('card').classList.remove('show'); S.selected = null; for (const x of Object.values(buildings)) x.label.classList.remove('hl'); updateDir(); }
 
 // ════════════════════════════════════════════════════════════════
-//  ไทม์ไลน์ 12 ยาม
+//  ไทม์ไลน์ 12 ยาม (พับเก็บได้ + คลิก/ลากเลื่อนเวลาได้ทันที)
 // ════════════════════════════════════════════════════════════════
 const SCHEDULE = [
   { m: 3 * 60 + 30, i: '💾', t: '03:30 สำรองข้อมูล (homelab-backup)' },
   { m: 7 * 60 + 30, i: '📰', t: '07:30 คลิปข่าวเช้า' },
   { m: 14 * 60 + 40, i: '🎙️', t: '14:40 รอบคลิป (โควตา TTS รีเซ็ต 15:00)' },
 ];
+let tlCollapsed = PARAMS.get('tl') === '0' ? true : PARAMS.get('tl') === '1' ? false : localStorage.getItem('wuxia.tlCollapsed') === '1';
+function setTimelineCollapsed(on, save = true) {
+  tlCollapsed = !!on;
+  $('timeline').classList.toggle('collapsed', tlCollapsed);
+  document.body.classList.toggle('tl-collapsed', tlCollapsed);
+  if (save) localStorage.setItem('wuxia.tlCollapsed', tlCollapsed ? '1' : '0');
+}
+$('tl-toggle').addEventListener('click', (e) => { e.stopPropagation(); setTimelineCollapsed(true); });
+$('tl-mini').addEventListener('click', () => setTimelineCollapsed(false));
+$('tl-reset').addEventListener('click', (e) => { e.stopPropagation(); timeOverride = null; $('tsv').textContent = 'เวลาจริง'; uiClock(); applyTime(); boostInput(600); });
+setTimelineCollapsed(tlCollapsed, false);
+
 function buildTimeline() {
   const now = bkkNow(), st = sunTimes(now), today = dayKey(now);
   const stops = []; for (let m = 0; m <= 1440; m += 60) stops.push(`#${mixKey(sunElevation(now, m).el, 'top').getHexString()} ${(m / 1440 * 100).toFixed(1)}%`);
   $('trackSky').style.background = `linear-gradient(90deg, ${stops.join(',')})`;
-  $('sunline').textContent = `🌅 ขึ้น ${fmtMin(st.rise)} · 🌇 ตก ${fmtMin(st.set)}`;
+  const sunTxt = `🌅 ขึ้น ${fmtMin(st.rise)} · 🌇 ตก ${fmtMin(st.set)}`;
+  $('sunline').textContent = sunTxt;
+  if ($('tlMiniSun')) $('tlMiniSun').textContent = sunTxt;
   const pts = (S.hist?.points || []).map((p) => { const b = bkkOf(new Date(p.t * 1000)); return dayKey(b) === today && p.load != null ? [b.getHours() * 60 + b.getMinutes(), p.load] : null; }).filter(Boolean);
   if (pts.length > 1) {
     const mx = Math.max(...pts.map((p) => p[1])) * 1.1 || 1, y = (w) => (36 - w / mx * 30).toFixed(1), line = pts.map(([m, w]) => `${m},${y(w)}`).join(' ');
@@ -519,24 +566,87 @@ function buildTimeline() {
   for (const m of marks) { const e = document.createElement('div'); e.className = 'mk'; e.style.left = (m.m / 1440 * 100) + '%'; e.textContent = m.i; e.dataset.t = m.t; tr.appendChild(e); }
   if (!tr.querySelector('.now')) { const n = document.createElement('div'); n.className = 'now'; tr.appendChild(n); }
 }
-$('track').addEventListener('click', (e) => {
-  if (!$('timeslider').classList.contains('show')) return;
-  const r = $('track').getBoundingClientRect(); timeOverride = Math.round(clamp((e.clientX - r.left) / r.width, 0, 1) * 1439); $('tsr').value = timeOverride; $('tsv').textContent = fmtMin(timeOverride);
-});
+{
+  let scrubbing = false;
+  const scrubAt = (clientX) => {
+    const r = $('track').getBoundingClientRect();
+    timeOverride = Math.round(clamp((clientX - r.left) / r.width, 0, 1) * 1439);
+    $('tsr').value = timeOverride; $('tsv').textContent = fmtMin(timeOverride);
+    uiClock(); applyTime(); boostInput(800);
+  };
+  $('track').addEventListener('pointerdown', (e) => { if (e.button !== 0) return; scrubbing = true; $('track').setPointerCapture?.(e.pointerId); scrubAt(e.clientX); });
+  $('track').addEventListener('pointermove', (e) => { if (scrubbing) scrubAt(e.clientX); });
+  $('track').addEventListener('pointerup', () => { scrubbing = false; });
+  $('track').addEventListener('pointercancel', () => { scrubbing = false; });
+}
 
 // ════════════════════════════════════════════════════════════════
-//  กล้อง: บินไปสำนัก / ทัวร์ / จอโชว์
+//  กล้อง: มั่นคง ยืดหยุ่น ควบคุมได้ 100% (กันจมดิน/หลุดแมป + ซูมจุดเมาส์ + โหมดลาก)
 // ════════════════════════════════════════════════════════════════
-let fly = null, tour = null;
-function flyTo(id, dur = 1.8) {
-  const b = buildings[id]; if (!b) return;
-  const tgt = b.wp.clone(); tgt.y -= 3;
-  const dist = id === 'hero' ? 62 : 40;
-  const dir = camera.position.clone().sub(controls.target).setY(0).normalize();
-  const want = tgt.clone().add(dir.multiplyScalar(dist)).setY(tgt.y + dist * 0.55);
-  fly = { p0: camera.position.clone(), t0: controls.target.clone(), p1: want, t1: tgt, k: 0, dur };
+let fly = null, tour = null, activeInputUntil = 0, holdZoom = 0, idleSince = performance.now();
+function boostInput(ms = 1200) { activeInputUntil = Math.max(activeInputUntil, performance.now() + ms); idleSince = performance.now(); }
+function flushControls() {
+  const prev = controls.enableDamping;
+  controls.enableDamping = false;
+  controls.update();
+  controls.enableDamping = prev;
 }
-function flyHome() { fly = { p0: camera.position.clone(), t0: controls.target.clone(), p1: HOME_CAM.clone(), t1: HOME_TGT.clone(), k: 0, dur: 1.8 }; }
+function clampCamera() {
+  const t = controls.target, c = camera.position;
+  t.x = clamp(t.x, -165, 165);
+  t.z = clamp(t.z, -165, 165);
+  const minTY = Math.max(groundH(t.x, t.z), WATER_Y) + 0.3;
+  t.y = clamp(t.y, minTY, 38);
+  const minCY = Math.max(groundH(c.x, c.z), WATER_Y) + 1.4;
+  if (c.y < minCY) c.y = minCY;
+  const off = tmpV.copy(c).sub(t), dist = off.length();
+  if (dist < controls.minDistance) {
+    if (dist < 1e-3) off.set(0.6, 0.5, 0.6).normalize(); else off.multiplyScalar(1 / dist);
+    c.copy(t).addScaledVector(off, controls.minDistance);
+    if (c.y < minCY) c.y = minCY;
+  } else if (dist > controls.maxDistance) {
+    c.copy(t).addScaledVector(off, controls.maxDistance / dist);
+  }
+}
+function startFly(p1, t1, dur = 0.85) {
+  flushControls();
+  const safeT = t1.clone();
+  safeT.x = clamp(safeT.x, -165, 165); safeT.z = clamp(safeT.z, -165, 165);
+  safeT.y = clamp(safeT.y, Math.max(groundH(safeT.x, safeT.z), WATER_Y) + 0.3, 38);
+  const safeP = p1.clone();
+  const minPY = Math.max(groundH(safeP.x, safeP.z), WATER_Y) + 2.2;
+  if (safeP.y < minPY) safeP.y = minPY;
+  fly = { p0: camera.position.clone(), t0: controls.target.clone(), p1: safeP, t1: safeT, k: 0, dur };
+  boostInput(Math.round(dur * 1000) + 500);
+}
+function flatDir() {
+  const d = camera.position.clone().sub(controls.target).setY(0);
+  if (d.lengthSq() < 1e-4) d.set(HOME_CAM.x - HOME_TGT.x, 0, HOME_CAM.z - HOME_TGT.z);
+  return d.normalize();
+}
+function flyTo(id, opts = {}) {
+  const b = buildings[id]; if (!b) return;
+  const dur = typeof opts === 'number' ? opts : (opts.dur ?? 0.85);
+  const mode = typeof opts === 'object' ? (opts.mode || 'smart') : 'smart';
+  const tgt = new THREE.Vector3(b.g.position.x, b.g.position.y + Math.min((b.anchor?.y || 10) * 0.42, 6.2), b.g.position.z);
+  const ideal = id === 'hero' ? 48 : 30;
+  const close = id === 'hero' ? 27 : 16;
+  const curD = camera.position.distanceTo(controls.target);
+  const dist = mode === 'close' ? close : (curD < ideal ? clamp(curD, close, ideal) : ideal);
+  const elev = mode === 'close' ? 0.42 : 0.54;
+  const dir = flatDir();
+  const want = tgt.clone().addScaledVector(dir, dist).setY(tgt.y + dist * elev);
+  startFly(want, tgt, dur);
+}
+function flyHome() { startFly(HOME_CAM.clone(), HOME_TGT.clone(), 0.9); }
+function zoomBy(factor) {
+  stopAuto();
+  const off = camera.position.clone().sub(controls.target);
+  const nd = clamp(off.length() * factor, controls.minDistance, controls.maxDistance);
+  off.setLength(nd);
+  const want = controls.target.clone().add(off);
+  startFly(want, controls.target.clone(), 0.28);
+}
 function setTour(on) {
   tour = on ? { i: -1, next: 0 } : null; $('t-tour').classList.toggle('on', !!on);
   if (!on && !document.body.classList.contains('kiosk')) closeCard();
@@ -544,41 +654,196 @@ function setTour(on) {
 function tickTour(now) {
   if (!tour || now < tour.next) return;
   const ids = orderIds(); tour.i = (tour.i + 1) % ids.length;
-  selectBuilding(ids[tour.i], false, false); flyTo(ids[tour.i], 2.6);
-  // ระหว่างทัวร์ หมุนกล้องรอบสำนักเล็กน้อยให้ดูมีชีวิต
+  selectBuilding(ids[tour.i], false, false); flyTo(ids[tour.i], { mode: 'smart', dur: 1.8 });
   controls.autoRotate = true; tour.next = now + 8000;
 }
-const stopAuto = () => { if (tour && !document.body.classList.contains('kiosk')) { setTour(false); controls.autoRotate = $('t-rot').classList.contains('on'); } fly = null; };
-renderer.domElement.addEventListener('pointerdown', stopAuto);
-renderer.domElement.addEventListener('wheel', stopAuto, { passive: true });
+const stopAuto = () => {
+  if (tour && !document.body.classList.contains('kiosk')) { setTour(false); controls.autoRotate = $('t-rot').classList.contains('on'); }
+  if (fly) { fly = null; flushControls(); }
+};
+renderer.domElement.addEventListener('pointerdown', () => { stopAuto(); boostInput(1500); });
+renderer.domElement.addEventListener('wheel', () => { stopAuto(); boostInput(1200); }, { passive: true });
+controls.addEventListener('change', () => { if (!fly) boostInput(400); });
 
-// คลิกเลือกสำนักในฉาก (raycast เฉพาะตอนคลิก ไม่ทำทุกเฟรม)
-const ray = new THREE.Raycaster(), mouse = new THREE.Vector2(); let downAt = null;
-renderer.domElement.addEventListener('pointerdown', (e) => downAt = [e.clientX, e.clientY]);
+// ── โหมดลาก (หมุนมุม ↔ เลื่อนแผนที่) + กด Space ค้างเพื่อเลื่อน ────
+let panMode = localStorage.getItem('wuxia.panMode') === '1', spaceHeld = false;
+function syncMouseButtons() {
+  const panLeft = panMode || spaceHeld;
+  controls.mouseButtons = panLeft
+    ? { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE }
+    : { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+  document.body.classList.toggle('pan-mode', panLeft);
+  if ($('c-mode')) {
+    $('c-mode').textContent = panMode ? '✋ เลื่อน' : '🔄 หมุน';
+    $('c-mode').classList.toggle('on', panMode);
+  }
+}
+syncMouseButtons();
+
+// ── วงแหวนไฮไลต์อาคารบนพื้น (ชี้เมาส์ + กำลังเลือก) ────────────
+const hoverRing = new THREE.Mesh(
+  new THREE.RingGeometry(0.92, 1.0, 40),
+  new THREE.MeshBasicMaterial({ color: 0xe2bd6a, transparent: true, opacity: 0.78, side: THREE.DoubleSide, depthWrite: false })
+);
+hoverRing.rotation.x = -Math.PI / 2; hoverRing.visible = false; hoverRing.renderOrder = 4; scene.add(hoverRing);
+const selectRing = new THREE.Mesh(
+  new THREE.RingGeometry(0.9, 1.04, 48),
+  new THREE.MeshBasicMaterial({ color: 0xd93829, transparent: true, opacity: 0.88, side: THREE.DoubleSide, depthWrite: false })
+);
+selectRing.rotation.x = -Math.PI / 2; selectRing.visible = false; selectRing.renderOrder = 5; scene.add(selectRing);
+function ringRadiusOf(id) { return id === 'hero' ? 15.5 : (id === 'docker' || id === 'power' || id === 'home' || id === 'studio') ? 9.5 : 7.5; }
+function updateRings(t) {
+  if (S.selected && buildings[S.selected]) {
+    const b = buildings[S.selected], r = ringRadiusOf(b.id) * (1 + Math.sin(t * 3.2) * 0.03);
+    selectRing.visible = true; selectRing.scale.setScalar(r);
+    selectRing.position.set(b.g.position.x, b.g.position.y + 0.28, b.g.position.z);
+  } else selectRing.visible = false;
+  if (S.hovered && S.hovered !== S.selected && buildings[S.hovered]) {
+    const b = buildings[S.hovered];
+    hoverRing.visible = true; hoverRing.scale.setScalar(ringRadiusOf(b.id));
+    hoverRing.position.set(b.g.position.x, b.g.position.y + 0.25, b.g.position.z);
+  } else hoverRing.visible = false;
+}
+
+// คลิกเลือกสำนักในฉาก (เฉพาะคลิกซ้ายที่ไม่ใช่การลาก — คลิกขวาไม่ปิดการ์ด!)
+const ray = new THREE.Raycaster(), mouse = new THREE.Vector2(), groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -CITY_Y);
+let downAt = null, downBtn = -1;
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  downAt = [e.clientX, e.clientY]; downBtn = e.button;
+  if (e.button === 2 || (e.button === 0 && (panMode || spaceHeld))) document.body.classList.add('panning');
+});
+addEventListener('pointerup', () => document.body.classList.remove('panning'));
 renderer.domElement.addEventListener('pointerup', (e) => {
-  if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) return;
+  const okClick = downAt && downBtn === 0 && e.button === 0 && !spaceHeld && Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) <= 6;
+  downAt = null; downBtn = -1;
+  if (!okClick) return;
   mouse.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); ray.setFromCamera(mouse, camera);
   const hit = ray.intersectObjects(hitMeshes, false)[0];
-  if (hit) selectBuilding(hit.object.userData.bid, false, true); else closeCard();
+  if (hit) selectBuilding(hit.object.userData.bid, false, 'smart'); else closeCard();
+});
+// ดับเบิลคลิกที่อาคารหรือพื้นถนน/หลังคา → บินโฟกัสและซูมเข้าไปดูใกล้ๆ ทันที
+renderer.domElement.addEventListener('dblclick', (e) => {
+  if (e.button !== 0) return;
+  stopAuto();
+  mouse.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); ray.setFromCamera(mouse, camera);
+  const hit = ray.intersectObjects(hitMeshes, false)[0];
+  if (hit) { selectBuilding(hit.object.userData.bid, false, 'close'); return; }
+  const pt = new THREE.Vector3();
+  if (ray.ray.intersectPlane(groundPlane, pt)) {
+    pt.x = clamp(pt.x, -155, 155); pt.z = clamp(pt.z, -155, 155);
+    pt.y = Math.max(groundH(pt.x, pt.z), WATER_Y) + 0.6;
+    const curD = camera.position.distanceTo(controls.target);
+    const nextD = clamp(curD * 0.52, 12, 42);
+    const dir = flatDir();
+    const want = pt.clone().addScaledVector(dir, nextD).setY(pt.y + nextD * 0.48);
+    startFly(want, pt, 0.72);
+  }
 });
 let hoverT = 0;
 renderer.domElement.addEventListener('pointermove', (e) => {
-  const now = performance.now(); if (now - hoverT < 100) return; hoverT = now;
+  if (e.buttons) { boostInput(900); return; }
+  const now = performance.now(); if (now - hoverT < 90) return; hoverT = now;
   mouse.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); ray.setFromCamera(mouse, camera);
   const hit = ray.intersectObjects(hitMeshes, false)[0];
   S.hovered = hit ? hit.object.userData.bid : null;
   renderer.domElement.style.cursor = S.hovered ? 'pointer' : '';
 });
 
-// ── แถบเครื่องมือ / คีย์ลัด ─────────────────────────────────────
+// ── แผงควบคุมกล้อง (#camPad) + คีย์บอร์ดลูกศรนุ่มนวล ────────────
 const tg = (id, fn) => $(id).addEventListener('click', fn);
+tg('c-mode', () => { panMode = !panMode; localStorage.setItem('wuxia.panMode', panMode ? '1' : '0'); syncMouseButtons(); toast(panMode ? '✋ <b>โหมดลากเลื่อนแผนที่</b> — คลิกซ้ายลากเพื่อเลื่อน · คลิกขวาเพื่อหมุนมุม' : '🔄 <b>โหมดลากหมุนมุม</b> — คลิกซ้ายลากเพื่อหมุน · คลิกขวาหรือ Space เพื่อเลื่อน', 'ok'); });
+{
+  const bindHoldZoom = (id, dir, stepFactor) => {
+    const el = $(id); let tmr = null, held = false;
+    el.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      held = false; stopAuto(); boostInput(1200);
+      tmr = setTimeout(() => { held = true; holdZoom = dir; }, 170);
+    });
+    const end = () => {
+      if (tmr) { clearTimeout(tmr); tmr = null; }
+      if (!held && holdZoom === 0) zoomBy(stepFactor);
+      holdZoom = 0; held = false;
+    };
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointerleave', () => { if (tmr) { clearTimeout(tmr); tmr = null; } holdZoom = 0; held = false; });
+    el.addEventListener('pointercancel', () => { if (tmr) { clearTimeout(tmr); tmr = null; } holdZoom = 0; held = false; });
+  };
+  bindHoldZoom('c-zin', -1, 0.76);
+  bindHoldZoom('c-zout', 1, 1.32);
+}
+tg('c-compass', () => {
+  stopAuto();
+  const off = camera.position.clone().sub(controls.target);
+  const horiz = Math.max(4, Math.hypot(off.x, off.z));
+  const want = new THREE.Vector3(controls.target.x, camera.position.y, controls.target.z + horiz);
+  startFly(want, controls.target.clone(), 0.65);
+});
+tg('c-top', () => {
+  stopAuto();
+  const d = clamp(camera.position.distanceTo(controls.target), 85, 165);
+  const t = controls.target.clone();
+  startFly(new THREE.Vector3(t.x, t.y + d, t.z + d * 0.14), t, 0.75);
+});
+tg('c-street', () => {
+  stopAuto();
+  const t = controls.target.clone();
+  t.y = Math.max(groundH(t.x, t.z), WATER_Y) + 1.5;
+  const dir = flatDir();
+  const want = t.clone().addScaledVector(dir, 17).setY(t.y + 6.8);
+  startFly(want, t, 0.75);
+});
+tg('c-home', () => { stopAuto(); flyHome(); closeCard(); });
+
+const navKeys = new Set();
+const navKeyActive = () => navKeys.size > 0;
+function applyKeyCam(dt) {
+  if (!navKeys.size && holdZoom === 0) return;
+  stopAuto(); boostInput(800);
+  const off = camera.position.clone().sub(controls.target);
+  const dist = off.length();
+  // เลื่อนกล้องด้วยปุ่มลูกศร (ความเร็วแปรผันตามระยะซูม เพื่อความแม่นยำทุกระดับ)
+  if (!navKeys.has('Shift')) {
+    const fwd = tmpV.set(-off.x, 0, -off.z); if (fwd.lengthSq() < 1e-4) fwd.set(0, 0, -1); fwd.normalize();
+    const right = new THREE.Vector3(-fwd.z, 0, fwd.x);
+    const spd = clamp(dist * 0.85, 12, 130) * dt;
+    let mx = 0, mz = 0;
+    if (navKeys.has('ArrowUp')) { mx += fwd.x; mz += fwd.z; }
+    if (navKeys.has('ArrowDown')) { mx -= fwd.x; mz -= fwd.z; }
+    if (navKeys.has('ArrowRight')) { mx += right.x; mz += right.z; }
+    if (navKeys.has('ArrowLeft')) { mx -= right.x; mz -= right.z; }
+    const ml = Math.hypot(mx, mz);
+    if (ml > 0) {
+      mx = mx / ml * spd; mz = mz / ml * spd;
+      camera.position.x += mx; camera.position.z += mz;
+      controls.target.x += mx; controls.target.z += mz;
+    }
+  } else {
+    // Shift + ลูกศรซ้าย/ขวา = หมุนรอบจุดโฟกัสอย่างนุ่มนวล
+    const rot = (navKeys.has('ArrowRight') ? 1 : 0) - (navKeys.has('ArrowLeft') ? 1 : 0);
+    if (rot) {
+      const ang = rot * 1.4 * dt, ca = Math.cos(ang), sa = Math.sin(ang);
+      const nx = off.x * ca - off.z * sa, nz = off.x * sa + off.z * ca;
+      camera.position.x = controls.target.x + nx; camera.position.z = controls.target.z + nz;
+    }
+  }
+  const zDir = holdZoom || ((navKeys.has('-') || navKeys.has('_')) ? 1 : (navKeys.has('+') || navKeys.has('=')) ? -1 : 0);
+  if (zDir) {
+    const cur = camera.position.clone().sub(controls.target);
+    const nd = clamp(cur.length() * Math.pow(1.9, zDir * dt), controls.minDistance, controls.maxDistance);
+    cur.setLength(nd); camera.position.copy(controls.target).add(cur);
+  }
+  clampCamera();
+}
+
+// ── แถบเครื่องมือ / คีย์ลัด ─────────────────────────────────────
 tg('t-dir', () => { $('dir').classList.toggle('hide'); $('t-dir').classList.toggle('on', !$('dir').classList.contains('hide')); });
 tg('t-tour', () => setTour(!tour));
 tg('t-home', () => { stopAuto(); flyHome(); closeCard(); });
-tg('t-rot', () => { const on = !$('t-rot').classList.contains('on'); $('t-rot').classList.toggle('on', on); controls.autoRotate = on; });
-tg('t-time', () => { const on = !$('timeslider').classList.contains('show'); $('timeslider').classList.toggle('show', on); $('t-time').classList.toggle('on', on); if (on) { const n = bkkNow(); $('tsr').value = timeOverride ?? n.getHours() * 60 + n.getMinutes(); } });
-$('tsr').addEventListener('input', () => { timeOverride = Number($('tsr').value); $('tsv').textContent = fmtMin(timeOverride); });
-tg('tsx', () => { timeOverride = null; $('tsv').textContent = 'เวลาจริง'; });
+tg('t-rot', () => { const on = !$('t-rot').classList.contains('on'); $('t-rot').classList.toggle('on', on); controls.autoRotate = on; if (S.selected) selectBuilding(S.selected, true); });
+tg('t-time', () => { const on = !$('timeslider').classList.contains('show'); $('timeslider').classList.toggle('show', on); $('t-time').classList.toggle('on', on); if (on) { const n = bkkNow(); $('tsr').value = timeOverride ?? n.getHours() * 60 + n.getMinutes(); $('tsv').textContent = timeOverride != null ? fmtMin(timeOverride) : 'เวลาจริง'; } });
+$('tsr').addEventListener('input', () => { timeOverride = Number($('tsr').value); $('tsv').textContent = fmtMin(timeOverride); uiClock(); applyTime(); boostInput(600); });
+tg('tsx', () => { timeOverride = null; $('tsv').textContent = 'เวลาจริง'; uiClock(); applyTime(); boostInput(600); });
 let festManual = PARAMS.get('fest') === '1';
 function setFest(on) {
   festManual = !!on; FEST.value = festManual ? 1 : 0;
@@ -610,26 +875,39 @@ tg('t-help', () => $('help').classList.toggle('show'));
 tg('t-city', () => location.href = '/city.html');
 addEventListener('keydown', (e) => {
   if (e.target.closest?.('input,textarea')) return;
+  if (e.code === 'Space') { e.preventDefault(); if (!spaceHeld) { spaceHeld = true; syncMouseButtons(); } return; }
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', '+', '=', '-', '_', 'Shift'].includes(e.key)) {
+    if (e.key.startsWith('Arrow')) e.preventDefault();
+    navKeys.add(e.key); boostInput(1000); return;
+  }
   const k = e.key.toLowerCase();
   if (k === 'escape') { closeCard(); $('help').classList.remove('show'); if (document.body.classList.contains('kiosk')) setKiosk(false); }
+  else if (k === 'b') setTimelineCollapsed(!tlCollapsed);
+  else if (k === 'm') $('c-mode').click();
   else if (k === 't') setTour(!tour); else if (k === 'f') setKiosk(!document.body.classList.contains('kiosk'));
   else if (k === 'h') $('t-home').click(); else if (k === 'r') $('t-rot').click(); else if (k === 'd') $('t-dir').click(); else if (k === 'l') $('t-lbl').click();
   else if (k === 'g') $('t-fest').click();
   else if (k === 'q') $('t-q').click(); else if (k === '?' || k === '/') $('t-help').click();
-  else if (/^[0-9]$/.test(k)) { const ids = orderIds(), i = k === '0' ? 9 : Number(k) - 1; if (ids[i]) { stopAuto(); selectBuilding(ids[i], false, true); } }
+  else if (/^[0-9]$/.test(k)) { const ids = orderIds(), i = k === '0' ? 9 : Number(k) - 1; if (ids[i]) { stopAuto(); selectBuilding(ids[i], false, 'smart'); } }
 });
+addEventListener('keyup', (e) => {
+  if (e.code === 'Space') { spaceHeld = false; syncMouseButtons(); }
+  navKeys.delete(e.key);
+});
+addEventListener('blur', () => { spaceHeld = false; navKeys.clear(); holdZoom = 0; syncMouseButtons(); document.body.classList.remove('panning'); });
 addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
 
 // ════════════════════════════════════════════════════════════════
-//  ลูปหลัก: จำกัดเฟรม + พักภาพเมื่อไม่มีคนดู + ลดความละเอียดอัตโนมัติ
+//  ลูปหลัก: ลื่นเต็ม 60 fps ขณะลาก/ซูม + ประหยัด CPU ตอนนิ่ง + พักภาพอัตโนมัติ
 // ════════════════════════════════════════════════════════════════
-let last = 0, frames = 0, fpsT = performance.now(), fps = 0, lowWin = 0, idleSince = performance.now(), labelT = 0, slowT = 0, shadowT = 0;
+let last = 0, frames = 0, fpsT = performance.now(), fps = 0, lowWin = 0, labelT = 0, slowT = 0, shadowT = 0;
 for (const ev of ['pointermove', 'pointerdown', 'keydown', 'wheel']) addEventListener(ev, () => { idleSince = performance.now(); }, { passive: true });
 const clock = new THREE.Clock();
 function frame(now) {
   requestAnimationFrame(frame);
   const idle = !tour && !document.body.classList.contains('kiosk') && now - idleSince > 180000;
-  const target = idle ? 12 : QP.fps;
+  const interacting = !!fly || now < activeInputUntil || navKeyActive() || holdZoom !== 0;
+  const target = interacting ? 60 : (idle ? 12 : QP.fps);
   if (now - last < 1000 / target - 2) return;
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
   TIME.value = clock.getElapsedTime();
@@ -665,15 +943,30 @@ function frame(now) {
   if (masterBackAt && now > masterBackAt && !Object.values(buildings).some((b) => b.status === 'down' || b.drill)) { masterBackAt = 0; leap(master, MASTER_HOME(), { h: 18, onLand: () => master.g.rotation.y = 0 }); }
   tickCouriers(now);
   for (let i = RINGS.length - 1; i >= 0; i--) { const r = RINGS[i]; r.t += dt; r.m.scale.setScalar(1 + r.t * 9); r.m.material.opacity = Math.max(0, 0.9 - r.t * 1.6); if (r.t > 0.6) { scene.remove(r.m); r.m.geometry.dispose(); r.m.material.dispose(); RINGS.splice(i, 1); } }
-  // กล้อง
-  if (fly) { fly.k = Math.min(1, fly.k + dt / fly.dur); const e = 1 - Math.pow(1 - fly.k, 3); camera.position.lerpVectors(fly.p0, fly.p1, e); controls.target.lerpVectors(fly.t0, fly.t1, e); if (fly.k >= 1) fly = null; }
+  // กล้อง: แยกการบินออกจากการคำนวณแรงเฉื่อยของ OrbitControls เพื่อความนิ่งสนิท
+  if (fly) {
+    fly.k = Math.min(1, fly.k + dt / fly.dur);
+    const e = 1 - Math.pow(1 - fly.k, 3);
+    camera.position.lerpVectors(fly.p0, fly.p1, e);
+    controls.target.lerpVectors(fly.t0, fly.t1, e);
+    camera.lookAt(controls.target);
+    if (fly.k >= 1) { fly = null; flushControls(); }
+  } else {
+    applyKeyCam(dt);
+    controls.update(dt);
+    clampCamera();
+  }
   tickTour(now);
-  controls.update(dt);
+  updateRings(TIME.value);
+  if ($('c-needle')) {
+    const az = Math.atan2(camera.position.x - controls.target.x, camera.position.z - controls.target.z);
+    $('c-needle').style.transform = `rotate(${(az * 180 / Math.PI).toFixed(0)}deg)`;
+  }
   clouds.rotation.y += dt * 0.004;
   for (const [i, m] of MISTS.entries()) { m.material.map.offset.x = (TIME.value * 0.004 * (i + 1)) % 1; m.material.map.offset.y = (TIME.value * 0.0025) % 1; }
   if (QP.shadows && now - shadowT > 3000) { shadowT = now; renderer.shadowMap.needsUpdate = true; }
   renderer.render(scene, camera);
-  if (now - labelT > 90) { labelT = now; updateLabels(); }
+  if (now - labelT > (interacting ? 45 : 90)) { labelT = now; updateLabels(); }
   // วัด FPS และลดความละเอียดเองถ้าเครื่องไม่ไหว
   frames++;
   if (now - fpsT > 4000) {

@@ -45,9 +45,17 @@ if (PARAMS.get('cam')) {
 camera.position.copy(HOME_CAM);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.copy(HOME_TGT);
-controls.enableDamping = true; controls.dampingFactor = 0.08;
-controls.maxPolarAngle = Math.PI * 0.46; controls.minDistance = 10; controls.maxDistance = 330;
-controls.autoRotateSpeed = 0.35;
+controls.enableDamping = true; controls.dampingFactor = 0.14;
+controls.screenSpacePanning = false;          // ลากเลื่อนขนานพื้นเมืองเสมอ ไม่จมดินไม่ลอยฟ้า
+controls.zoomToCursor = true;                 // ซูมเข้าหาตำแหน่งที่ปลายเมาส์ชี้อยู่จริง
+controls.minPolarAngle = 0.08;                // มองมุมแผนที่ด้านบนได้เกือบ 90° โดยไม่ติด gimbal
+controls.maxPolarAngle = Math.PI * 0.485;     // ก้มลงระดับถนนและสันหลังคาได้
+controls.minDistance = 4.5;                   // ซูมเข้าไปดูตัวละคร/ร้านค้า/หลังคาใกล้ๆ ได้
+controls.maxDistance = 320;
+controls.rotateSpeed = 0.72;
+controls.panSpeed = 1.1;
+controls.zoomSpeed = 1.15;
+controls.autoRotateSpeed = 0.38;
 
 const TIME = { value: 0 }, WIND = { value: 0.5 }, NIGHT = { value: 0 }, LATE = { value: 0 }, FEST = { value: 0 };
 

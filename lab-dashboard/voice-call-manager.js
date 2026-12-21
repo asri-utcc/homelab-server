@@ -13,6 +13,7 @@ const os = require('os');
 const path = require('path');
 const http = require('http');
 const { execFile } = require('child_process');
+const { createVoiceCallLog } = require('./voice-call-log');
 
 const DATA_DIR = path.join(os.homedir(), '.gemini', 'voice-call');
 const UPLOADS_DIR = path.join(DATA_DIR, 'uploads');
@@ -830,6 +831,7 @@ function computePrayerTimesBangkok(lat = 6.3530, lng = 101.5137, nowDate = new D
 }
 
 function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneBridge = null, agentHubManager = null, personalMap = null, autoModelId = 'auto' } = {}) {
+    const callLog = createVoiceCallLog();
     let tasks = [];
     try { tasks = JSON.parse(fs.readFileSync(TASKS_FILE, 'utf8')); } catch (_) {}
     if (!Array.isArray(tasks)) tasks = [];
@@ -1643,6 +1645,7 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneB
     }
 
     function startScheduler() {
+        callLog.start();
         if (schedulerTimer) return;
         tickScheduler().catch(() => {});
         schedulerTimer = setInterval(() => { tickScheduler().catch(() => {}); }, 15000);
@@ -1650,6 +1653,7 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneB
     }
 
     function stopScheduler() {
+        callLog.stop();
         if (schedulerTimer) { clearInterval(schedulerTimer); schedulerTimer = null; }
     }
 
@@ -2284,6 +2288,7 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneB
                         const hangupInfo = detectHangupIntent(text, toolEvents);
                         const usd = costUsd(model, usage);
                         logUsage({ mode: 'lite', model, seconds: 0, usage, usd, turns: 1 }).catch(() => {});
+                        logLiteTurn({ callSessionId, text, reply, toolEvents, source: body.source });
                         return {
                             ok: true,
                             model,
@@ -2320,6 +2325,14 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneB
             }
         }
         throw lastErr || new Error('สมองโหมดฟรีไม่ตอบ');
+    }
+
+    // บันทึกบทสนทนา (ไว้ตรวจสอบย้อนหลัง 7 วัน) — ห้ามให้ล้มสายถ้าเขียนไฟล์ไม่ได้
+    function logLiteTurn({ callSessionId, text, reply, toolEvents = [], source }) {
+        const base = { session: callSessionId, mode: 'lite', source };
+        callLog.append({ ...base, role: 'user', text }).catch(() => {});
+        for (const t of toolEvents) callLog.append({ ...base, role: 'tool', tool: t.name, args: t.args, result: t.result, text: `เรียกเครื่องมือ ${t.name}` }).catch(() => {});
+        callLog.append({ ...base, role: 'model', text: reply }).catch(() => {});
     }
 
     async function logUsage(rec) {
@@ -2447,15 +2460,14 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneB
                 const name = String(body.name || '');
                 if (!TOOL_DECLS.some((t) => t.name === name)) { sendJson(res, 400, { ok: false, error: 'unknown tool' }); return true; }
                 const images = typeof body.image === 'string' && body.image.startsWith('data:image/') && body.image.length < 2e6 ? [body.image] : [];
-                sendJson(res, 200, {
-                    ok: true,
-                    result: await runTool(name, body.args || {}, {
-                        mode: body.mode || 'live',
-                        callSessionId: String(body.callSessionId || '').trim(),
-                        rawUserText: String(body.rawUserText || '').trim(),
-                        images,
-                    }),
+                const toolResult = await runTool(name, body.args || {}, {
+                    mode: body.mode || 'live',
+                    callSessionId: String(body.callSessionId || '').trim(),
+                    rawUserText: String(body.rawUserText || '').trim(),
+                    images,
                 });
+                callLog.append({ session: body.callSessionId, mode: body.mode || 'live', role: 'tool', tool: name, args: body.args || {}, result: toolResult, text: `เรียกเครื่องมือ ${name}` }).catch(() => {});
+                sendJson(res, 200, { ok: true, result: toolResult });
                 return true;
             }
             if (req.method === 'GET' && p === '/api/voice/briefing') {
@@ -2484,6 +2496,31 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneB
                 const t = tasks.find((x) => x.id === body.id);
                 if (t) { t.announced = true; saveTasks(); }
                 sendJson(res, 200, { ok: true });
+                return true;
+            }
+            if (req.method === 'GET' && p === '/api/voice/transcripts') {
+                const session = String(url.searchParams.get('session') || '').trim();
+                if (session) {
+                    sendJson(res, 200, { ok: true, session, entries: await callLog.getSession(session) });
+                } else {
+                    sendJson(res, 200, {
+                        ok: true,
+                        retentionDays: callLog.retentionDays,
+                        sessions: await callLog.listSessions({ days: url.searchParams.get('days'), q: url.searchParams.get('q') }),
+                    });
+                }
+                return true;
+            }
+            if (req.method === 'POST' && p === '/api/voice/transcript') {
+                // โหมด Live: ถอดเสียงเกิดฝั่งไคลเอนต์ จึงส่งมาบันทึกเป็นชุด (turns: [{role,text}])
+                const body = await readJsonBody(req, 64 * 1024) || {};
+                const turns = Array.isArray(body.turns) ? body.turns.slice(0, 40) : [];
+                let saved = 0;
+                for (const t of turns) {
+                    if (!t || (t.role !== 'user' && t.role !== 'model')) continue;
+                    if (await callLog.append({ session: body.callSessionId, mode: body.mode, source: body.source, role: t.role, text: t.text }).catch(() => false)) saved += 1;
+                }
+                sendJson(res, 200, { ok: true, saved });
                 return true;
             }
             if (req.method === 'POST' && p === '/api/voice/usage') {
@@ -2521,6 +2558,7 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneB
         getWeatherAndPrayer,
         startScheduler,
         stopScheduler,
+        callLog,
         _tickScheduler: tickScheduler,
         _liveSetup: liveSetup,
         _tasks: () => tasks,

@@ -1,4 +1,5 @@
 'use strict';
+process.env.VOICE_CALL_LOG_DIR = require('node:path').join(require('node:os').tmpdir(), 'vclog-test-' + process.pid);
 // Unit & behavioral tests for AI Call Lite (Local / Free) mode in public/call.js
 const test = require('node:test');
 const assert = require('node:assert/strict');

@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>PDF Studio — จัดการ แก้ไข และแปลงไฟล์ PDF</title>
-  <link rel="stylesheet" href="/pdf-studio/pdf-studio.css?v=20261222ux7" />
+  <link rel="stylesheet" href="/pdf-studio/pdf-studio.css?v=20261222doc1" />
 </head>
 <body>
   <div id="app" class="ps-shell ps-shell-simple">
@@ -231,6 +231,45 @@
             </div>
           </div>
         </section>
+
+        <!-- FULL-PAGE DOCUMENT WORKSPACE (PDF Viewer + All-in-One Editor) -->
+        <section id="view-document" class="ps-view ps-doc-view" hidden>
+          <header class="ps-doc-topbar" id="doc-topbar">
+            <div class="ps-doc-topbar-left">
+              <button type="button" id="doc-btn-back" class="ps-doc-back" title="กลับหน้าแรก PDF Studio">
+                <span class="ps-brand-icon" aria-hidden="true">📄</span>
+                <span class="ps-doc-brand">PDF Studio</span>
+              </button>
+              <span class="ps-doc-sep">/</span>
+              <div class="ps-doc-title-wrap">
+                <h1 id="doc-title" class="ps-doc-title"></h1>
+                <span id="doc-meta" class="ps-doc-meta"></span>
+                <span id="doc-dirty-badge" class="ps-doc-dirty" hidden>● มีการแก้ไข</span>
+              </div>
+            </div>
+            <div class="ps-doc-topbar-right">
+              <span id="doc-more-slot"></span>
+              <button type="button" id="doc-btn-download" class="ps-btn ps-btn-secondary ps-btn-sm">⬇️ ดาวน์โหลด</button>
+              <button type="button" id="doc-btn-done" class="ps-doc-done-btn">✓ เสร็จสิ้น</button>
+            </div>
+          </header>
+
+          <div class="ps-doc-ribbon" id="doc-ribbon" role="toolbar" aria-label="เครื่องมือแก้ไข PDF">
+            <div class="ps-doc-ribbon-left" id="doc-ribbon-tools"></div>
+            <div class="ps-doc-ribbon-right" id="doc-ribbon-utils"></div>
+          </div>
+
+          <div class="ps-doc-searchbar" id="doc-searchbar" hidden>
+            <span>🔎 ค้นหาในเอกสาร:</span>
+            <input type="search" id="doc-search-input" class="ps-input" placeholder="พิมพ์คำที่ต้องการค้นหา..." autocomplete="off" />
+            <button type="button" id="doc-search-prev" class="ps-btn ps-btn-ghost ps-btn-sm" title="ผลลัพธ์ก่อนหน้า">▲</button>
+            <span id="doc-search-status" class="ps-muted"></span>
+            <button type="button" id="doc-search-next" class="ps-btn ps-btn-ghost ps-btn-sm" title="ผลลัพธ์ถัดไป">▼</button>
+            <button type="button" id="doc-search-close" class="ps-btn ps-btn-ghost ps-btn-sm" title="ปิด">✕</button>
+          </div>
+
+          <div id="doc-stage" class="ps-doc-stage"></div>
+        </section>
       </main>
     </div>
   </div>
@@ -276,9 +315,10 @@
   <script src="/vendor/pdf-studio/pdf-lib.min.js?v=20261222ux7"></script>
   <script src="/vendor/pdf-studio/fontkit.umd.min.js?v=20261222ux7"></script>
   <script src="/vendor/pdf-studio/jszip.min.js?v=20261222ux7"></script>
-  <script src="/pdf-studio/core.js?v=20261222ux8"></script>
-  <script src="/pdf-studio/tools-organize.js?v=20261222ux8"></script>
-  <script src="/pdf-studio/tools-convert.js?v=20261222ux8"></script>
-  <script src="/pdf-studio/tools-edit.js?v=20261222ux8" defer></script>
+  <script src="/pdf-studio/core.js?v=20261222doc1"></script>
+  <script src="/pdf-studio/tools-organize.js?v=20261222doc1"></script>
+  <script src="/pdf-studio/tools-convert.js?v=20261222doc1"></script>
+  <script src="/pdf-studio/tools-edit.js?v=20261222doc1" defer></script>
+  <script src="/pdf-studio/doc-workspace.js?v=20261222doc1" defer></script>
 </body>
 </html>

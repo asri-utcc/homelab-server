@@ -931,6 +931,11 @@
     }
 
     renderToolbar() {
+      if (this.cfg.customToolbar) {
+        this.toolbarEl.style.display = 'none';
+        if (typeof this.cfg.onStateChange === 'function') this.cfg.onStateChange(this);
+        return;
+      }
       const tb = this.toolbarEl;
       tb.innerHTML = '';
 
@@ -4152,11 +4157,32 @@
     });
   }
 
+  // Expose edit kit for full-page Document Workspace
+  function exposeKit(PdfStudio) {
+    PdfStudio._editKit = {
+      PageEditor,
+      openSignatureModal,
+      STAMP_PRESETS,
+      extractTextLines,
+      loadPdfSafe,
+      openPdfjsSafe,
+      appendPageAnnotation,
+      toPdfRgb,
+      hexToRgb01,
+      outName,
+      todayThaiDate,
+      uid,
+      notify,
+    };
+  }
+
   // Bootstrap registration whether core.js loaded before or after this script
   if (window.PdfStudio) {
+    exposeKit(window.PdfStudio);
     registerAll(window.PdfStudio);
   } else {
     window.addEventListener('pdfstudio:ready', function () {
+      exposeKit(window.PdfStudio);
       registerAll(window.PdfStudio);
     }, { once: true });
   }

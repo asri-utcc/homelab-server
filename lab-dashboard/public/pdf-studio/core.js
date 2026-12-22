@@ -406,9 +406,14 @@
 
   function openViewer(item) {
     if (!item || !item.blob) return;
+    const ext = extOf(item.name || '');
+    if (ext === 'pdf' && window.PdfStudio && typeof window.PdfStudio.openDocument === 'function') {
+      closeViewer();
+      window.PdfStudio.openDocument(item);
+      return;
+    }
     closeViewer();
     viewerItem = item;
-    const ext = extOf(item.name || '');
     const type = ext === 'pdf' ? 'application/pdf' : (item.blob.type || '');
     const blob = item.blob.type === type || !type ? item.blob : new Blob([item.blob], { type });
     viewerUrl = URL.createObjectURL(blob);
@@ -1029,6 +1034,9 @@
   }
 
   function showHome(skipHash) {
+    if (window.PdfStudio && typeof window.PdfStudio.closeDocument === 'function') {
+      window.PdfStudio.closeDocument(true);
+    }
     cleanupMountedEditor();
     state.currentToolId = null;
     $('view-home').hidden = false;
@@ -1062,6 +1070,9 @@
       return;
     }
 
+    if (window.PdfStudio && typeof window.PdfStudio.closeDocument === 'function') {
+      window.PdfStudio.closeDocument(true);
+    }
     cleanupMountedEditor();
     closeNextMenu();
     state.currentToolId = toolId;
@@ -1686,6 +1697,23 @@
 
     const grid = $('home-suggested-tools');
     grid.innerHTML = '';
+    if (arr.length === 1 && pdfCount === 1 && window.PdfStudio && typeof window.PdfStudio.openDocument === 'function') {
+      const openCard = document.createElement('button');
+      openCard.type = 'button';
+      openCard.className = 'ps-tcard is-big';
+      openCard.innerHTML = `
+        <span class="ps-tcard-ico" aria-hidden="true">📄</span>
+        <span class="ps-tcard-body">
+          <span class="ps-tcard-name">เปิดดูและแก้ไขเอกสาร (เต็มหน้าจอ)</span>
+          <span class="ps-tcard-desc">เปิดอ่าน แก้ไขข้อความ ลงนาม ไฮไลต์ แสตมป์ วาด และจัดการหน้าในหน้าเดียว</span>
+        </span>
+      `;
+      openCard.addEventListener('click', () => {
+        const f = state.homeFiles[0];
+        window.PdfStudio.openDocument({ name: f.name, blob: f, size: f.size, kind: 'original', createdAt: Date.now() });
+      });
+      grid.appendChild(openCard);
+    }
     for (const t of top) grid.appendChild(toolCard(t, { files: state.homeFiles }));
     if (!top.length) grid.innerHTML = '<div class="ps-empty-state">ยังไม่มีเครื่องมือที่รองรับไฟล์ชนิดนี้</div>';
     const more = $('btn-home-more-tools');
@@ -1877,6 +1905,12 @@
     registerTool,
     openTool,
     showHome,
+    buildCtx,
+    makeNextButton,
+    notify,
+    async saveToLibrary(blob, name, toolLabel) {
+      await saveRecentFiles([{ blob, name }], toolLabel || 'แก้ไขเอกสาร', { kind: 'result' });
+    },
     getTools: () => toolOrder.map((id) => tools.get(id)),
     getTool: (id) => tools.get(id),
     utils: { formatBytes, extOf, baseName, escapeHtml, triggerDownload },

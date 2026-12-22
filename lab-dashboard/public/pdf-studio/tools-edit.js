@@ -7,6 +7,122 @@
 
   const STORAGE_SIG_KEY = 'pdfstudio.signatures';
   const FONT_CACHE = new WeakMap();
+  const FONT_VARIANT_CACHE = new WeakMap(); // pdfDoc -> Map(key -> embeddedFont)
+  const FONT_BYTES_CACHE = new Map(); // url -> Promise<ArrayBuffer>
+
+  const FONT_PROFILES = {
+    sarabun: {
+      id: 'sarabun',
+      label: 'สารบรรณ (Laksaman)',
+      cssFamily: '"PdfStudioSarabun", "TH Sarabun New", "Sarabun", sans-serif',
+      regular: '/vendor/pdf-studio/fonts/sarabun.ttf',
+      bold: '/vendor/pdf-studio/fonts/sarabun-bold.ttf',
+      italic: '/vendor/pdf-studio/fonts/sarabun-italic.ttf',
+    },
+    sans: {
+      id: 'sans',
+      label: 'ไร้หัว (Garuda)',
+      cssFamily: '"PdfStudioSans", "Noto Sans Thai", sans-serif',
+      regular: '/vendor/pdf-studio/fonts/sans.ttf',
+      bold: '/vendor/pdf-studio/fonts/sans-bold.ttf',
+      italic: '/vendor/pdf-studio/fonts/sans-italic.ttf',
+    },
+    serif: {
+      id: 'serif',
+      label: 'มีหัว (Norasi)',
+      cssFamily: '"PdfStudioSerif", "Noto Serif Thai", serif',
+      regular: '/vendor/pdf-studio/fonts/serif.ttf',
+      bold: '/vendor/pdf-studio/fonts/serif-bold.ttf',
+      italic: '/vendor/pdf-studio/fonts/serif-italic.ttf',
+    },
+  };
+
+  let _measureCtx = null;
+  function getMeasureCtx() {
+    if (!_measureCtx) {
+      const c = document.createElement('canvas');
+      _measureCtx = c.getContext('2d');
+    }
+    return _measureCtx;
+  }
+
+  function getFontProfile(id) {
+    return FONT_PROFILES[id] || FONT_PROFILES.sarabun;
+  }
+
+  function detectLineFontStyle(ln) {
+    const hint = `${ln.fontName || ''} ${ln.fontFamilyHint || ''}`;
+    const bold = /bold|heavy|black|demi|semibold/i.test(hint);
+    const italic = /italic|oblique/i.test(hint);
+    let fontFamily = 'sarabun';
+    if (/serif|times|norasi|kinnari|georgia/i.test(hint) && !/sans/i.test(hint)) {
+      fontFamily = 'serif';
+    } else if (/garuda|arial|helvetica|tahoma|prompt|kanit|sukhumvit|noto\s*sans/i.test(hint)) {
+      fontFamily = 'sans';
+    } else {
+      fontFamily = 'sarabun';
+    }
+    return { fontFamily, bold, italic };
+  }
+
+  function measureTextWidthPt(text, fontSizePt, fontFamily, bold, italic) {
+    const ctx2d = getMeasureCtx();
+    const prof = getFontProfile(fontFamily);
+    ctx2d.font = `${italic ? 'italic ' : ''}${bold ? '700 ' : '400 '}${fontSizePt}px ${prof.cssFamily}`;
+    return ctx2d.measureText(String(text || '')).width;
+  }
+
+  function fitFontSizeToWidth(text, targetWidthPt, rawFontSizePt, fontFamily, bold, italic) {
+    const baseSize = Math.max(6, Math.min(96, Number(rawFontSizePt) || 14));
+    const str = String(text || '').trim();
+    if (!str || !targetWidthPt || targetWidthPt <= 0) return Math.round(baseSize * 2) / 2;
+    const measured = measureTextWidthPt(str, baseSize, fontFamily, bold, italic);
+    if (!measured || measured <= 0) return Math.round(baseSize * 2) / 2;
+    const ratio = targetWidthPt / measured;
+    let fitted = baseSize;
+    if (ratio < 0.96 || ratio > 1.15) {
+      fitted = baseSize * Math.max(0.52, Math.min(1.12, ratio));
+    }
+    return Math.max(6, Math.min(96, Math.round(fitted * 2) / 2));
+  }
+
+  function createTextReplaceFromLine(pInfo, ln, ed) {
+    const style = detectLineFontStyle(ln);
+    const fittedSize = fitFontSizeToWidth(ln.str, ln.w, ln.fontSize, style.fontFamily, style.bold, style.italic);
+    let bgColor = '#ffffff';
+    if (pInfo && pInfo.canvas && pInfo.viewport) {
+      try {
+        const v1 = pInfo.viewport.convertToViewportPoint(ln.x, ln.y);
+        const v2 = pInfo.viewport.convertToViewportPoint(ln.x + ln.w, ln.y + ln.h);
+        const dprX = pInfo.canvas.width / (pInfo.viewport.width || 1);
+        const dprY = pInfo.canvas.height / (pInfo.viewport.height || 1);
+        const sx = Math.min(v1[0], v2[0]) * dprX;
+        const sy = Math.min(v1[1], v2[1]) * dprY;
+        const sw = Math.abs(v2[0] - v1[0]) * dprX;
+        const sh = Math.abs(v2[1] - v1[1]) * dprY;
+        bgColor = sampleEdgeColor(pInfo.canvas, sx, sy, sw, sh);
+      } catch (_) {}
+    }
+    const measuredW = measureTextWidthPt(ln.str, fittedSize, style.fontFamily, style.bold, style.italic);
+    const boxW = Math.max(ln.w + 10, measuredW + 14, 44);
+    const boxH = Math.max(ln.h + 2, fittedSize * 1.38 + 4, 18);
+    return {
+      type: 'text-replace',
+      pageIndex: pInfo.pageIndex,
+      x: ln.x,
+      y: ln.y,
+      w: boxW,
+      h: boxH,
+      origRect: { x: ln.x, y: ln.y, w: ln.w, h: ln.h },
+      text: ln.str,
+      fontSize: fittedSize,
+      fontFamily: style.fontFamily,
+      bold: style.bold,
+      italic: style.italic,
+      color: (ed && ed.toolState && ed.toolState.color) || '#111827',
+      bgColor,
+    };
+  }
 
   const STAMP_PRESETS = [
     { id: 'approved', label: 'อนุมัติ', color: '#15803d' },
@@ -80,7 +196,8 @@
       .pe-bottombar { position:absolute; bottom:12px; left:50%; transform:translateX(-50%); display:flex; align-items:center; gap:8px; padding:6px 14px; background:rgba(15,23,42,.88); color:#fff; border-radius:999px; font-size:12.5px; z-index:25; box-shadow:0 4px 14px rgba(0,0,0,.25); }
       .pe-bottombar button { background:transparent; border:none; color:#fff; cursor:pointer; font-size:14px; padding:2px 6px; border-radius:4px; }
       .pe-bottombar button:hover { background:rgba(255,255,255,.15); }
-      .pe-inline-ta { width:100%; height:100%; border:none; outline:none; resize:none; padding:2px 4px; margin:0; font-family:inherit; background:transparent; box-sizing:border-box; overflow:hidden; line-height:1.25; }
+      .pe-inline-ta { width:100%; height:100%; border:none; outline:none; resize:none; padding:1px 3px; margin:0; font-family:inherit; background:transparent; box-sizing:border-box; overflow:hidden; line-height:1.2; cursor:text; }
+      .pe-obj.is-text .pe-obj-inner { overflow:visible; }
       /* Modal */
       .pe-modal-bg { position:fixed; inset:0; background:rgba(15,23,42,.55); display:flex; align-items:center; justify-content:center; z-index:9999; padding:16px; }
       .pe-modal { background:#fff; border-radius:14px; width:100%; max-width:540px; max-height:90vh; overflow:auto; box-shadow:0 20px 50px rgba(0,0,0,.3); color:#0f172a; }
@@ -220,10 +337,57 @@
     return await pdfjs.getDocument(Object.assign({ data: new Uint8Array(buf) }, opts || {})).promise;
   }
 
+  async function getPdfFont(ctx, pdfDoc, fontFamily, bold, italic) {
+    const prof = getFontProfile(fontFamily || 'sarabun');
+    const variant = bold ? 'bold' : (italic ? 'italic' : 'regular');
+    const key = prof.id + ':' + variant;
+    let docMap = FONT_VARIANT_CACHE.get(pdfDoc);
+    if (!docMap) {
+      docMap = new Map();
+      FONT_VARIANT_CACHE.set(pdfDoc, docMap);
+    }
+    if (docMap.has(key)) return docMap.get(key);
+
+    const url = prof[variant] || prof.regular;
+    try {
+      if (window.fontkit && typeof pdfDoc.registerFontkit === 'function') {
+        pdfDoc.registerFontkit(window.fontkit);
+      }
+      if (!FONT_BYTES_CACHE.has(url)) {
+        FONT_BYTES_CACHE.set(url, fetch(url).then(r => {
+          if (!r.ok) throw new Error('Font fetch failed: ' + url);
+          return r.arrayBuffer();
+        }));
+      }
+      const bytes = await FONT_BYTES_CACHE.get(url);
+      const embedded = await pdfDoc.embedFont(bytes, { subset: false });
+      // Prime sara aa (U+0E32) in pdf-lib ToUnicode map before any sara am (U+0E33) decomposition
+      try { embedded.encodeText('อา'); } catch (_) {}
+      docMap.set(key, embedded);
+      return embedded;
+    } catch (err) {
+      console.warn('getPdfFont fallback for', key, err);
+      return await getThaiFont(ctx, pdfDoc);
+    }
+  }
+
   async function getThaiFont(ctx, pdfDoc) {
     if (FONT_CACHE.has(pdfDoc)) return FONT_CACHE.get(pdfDoc);
     let font = null;
-    if (ctx && typeof ctx.embedThaiFont === 'function') {
+    try {
+      if (window.fontkit && typeof pdfDoc.registerFontkit === 'function') {
+        pdfDoc.registerFontkit(window.fontkit);
+        const url = FONT_PROFILES.sarabun.regular;
+        if (!FONT_BYTES_CACHE.has(url)) {
+          FONT_BYTES_CACHE.set(url, fetch(url).then(r => {
+            if (!r.ok) throw new Error('Font fetch failed');
+            return r.arrayBuffer();
+          }));
+        }
+        font = await pdfDoc.embedFont(await FONT_BYTES_CACHE.get(url), { subset: false });
+      }
+    } catch (_) {}
+    if (!font && ctx && typeof ctx.embedThaiFont === 'function') {
       try {
         font = await ctx.embedThaiFont(pdfDoc);
       } catch (e) {
@@ -232,18 +396,7 @@
     }
     if (!font) {
       const PDFLib = (ctx && ctx.PDFLib) || window.PDFLib;
-      try {
-        if (window.fontkit && typeof pdfDoc.registerFontkit === 'function') {
-          pdfDoc.registerFontkit(window.fontkit);
-          const resp = await fetch('/vendor/pdf-studio/fonts/thai.ttf');
-          if (resp.ok) {
-            font = await pdfDoc.embedFont(await resp.arrayBuffer(), { subset: true });
-          }
-        }
-      } catch (_) {}
-      if (!font) {
-        font = await pdfDoc.embedFont(PDFLib.StandardFonts.Helvetica);
-      }
+      font = await pdfDoc.embedFont(PDFLib.StandardFonts.Helvetica);
     }
     FONT_CACHE.set(pdfDoc, font);
     return font;
@@ -488,6 +641,7 @@
   }
 
   function extractTextLines(textContent) {
+    const styles = textContent.styles || {};
     const rawItems = [];
     for (const item of (textContent.items || [])) {
       if (!item || !item.str || !item.str.trim()) continue;
@@ -496,15 +650,18 @@
       const tx = tr[4];
       const ty = tr[5];
       const w = item.width > 0 ? item.width : Math.max(fontSize * 0.5 * item.str.length, 6);
+      const st = styles[item.fontName] || {};
       rawItems.push({
         str: item.str,
         tx,
         ty,
         x: tx,
-        y: ty - fontSize * 0.24,
+        y: ty - fontSize * 0.30,
         w,
-        h: fontSize * 1.28,
+        h: fontSize * 1.36,
         fontSize,
+        fontName: item.fontName || '',
+        fontFamilyHint: st.fontFamily || '',
       });
     }
     rawItems.sort((a, b) => {
@@ -521,7 +678,7 @@
         const refSize = Math.max(g.fontSize, it.fontSize);
         const sameLine = Math.abs(g.ty - it.ty) <= refSize * 0.45;
         const gap = it.x - (g.x + g.w);
-        if (sameLine && gap >= -refSize * 0.4 && gap <= refSize * 1.8) {
+        if (sameLine && gap >= -refSize * 0.5 && gap <= refSize * 1.8) {
           const sep = (gap > refSize * 0.22 && !g.str.endsWith(' ') && !it.str.startsWith(' ')) ? ' ' : '';
           g.str += sep + it.str;
           const right = Math.max(g.x + g.w, it.x + it.w);
@@ -531,6 +688,11 @@
           g.y = bottom;
           g.w = right - g.x;
           g.h = top - bottom;
+          if (it.str.length > g._domLen) {
+            g._domLen = it.str.length;
+            g.fontName = it.fontName;
+            g.fontFamilyHint = it.fontFamilyHint;
+          }
           g.fontSize = Math.max(g.fontSize, it.fontSize);
           g.items.push(it);
           merged = true;
@@ -547,9 +709,15 @@
           w: it.w,
           h: it.h,
           fontSize: it.fontSize,
+          fontName: it.fontName,
+          fontFamilyHint: it.fontFamilyHint,
+          _domLen: it.str.length,
           items: [it],
         });
       }
+    }
+    for (const g of groups) {
+      g.str = g.str.replace(/\u0E33\u0E32/g, '\u0E33');
     }
     return groups;
   }
@@ -1054,6 +1222,24 @@
       const obj = this.objects.find(o => o.id === id);
       if (!obj) return;
       Object.assign(obj, patch);
+      if ((obj.type === 'text' || obj.type === 'text-replace') && (patch.fontSize != null || patch.fontFamily != null || patch.bold != null || patch.italic != null)) {
+        const lines = String(obj.text || '').replace(/\r\n/g, '\n').split('\n');
+        const fSize = Math.max(6, Number(obj.fontSize) || 14);
+        let maxW = 0;
+        for (const l of lines) {
+          const lw = measureTextWidthPt(l, fSize, obj.fontFamily || 'sarabun', !!obj.bold, !!obj.italic);
+          if (lw > maxW) maxW = lw;
+        }
+        const minOrigW = obj.origRect ? obj.origRect.w : 0;
+        const minOrigH = obj.origRect ? obj.origRect.h : 0;
+        const neededW = Math.max(minOrigW + 4, maxW + 14, 36);
+        const neededH = Math.max(minOrigH + 2, lines.length * fSize * 1.28 + 6, 18);
+        if (neededW > obj.w) obj.w = neededW;
+        if (neededH > obj.h) {
+          obj.y = Math.max(0, obj.y - (neededH - obj.h));
+          obj.h = neededH;
+        }
+      }
       if (commitHistory) this.pushHistory();
       this.renderPageObjects(obj.pageIndex);
       if (this.selectedId === id) this.renderPropsBar();
@@ -1073,6 +1259,24 @@
       }
       this.renderToolbar();
       this.renderPropsBar();
+    }
+
+    focusTextObject(id, selectAll) {
+      const obj = this.objects.find(o => o.id === id);
+      if (!obj) return;
+      const pInfo = this.pages[obj.pageIndex];
+      if (!pInfo || !pInfo.overlayEl) return;
+      const ta = pInfo.overlayEl.querySelector(`.pe-obj[data-obj-id="${id}"] textarea.pe-inline-ta`);
+      if (!ta) return;
+      ta.focus();
+      try {
+        if (selectAll) {
+          ta.select();
+        } else {
+          const len = ta.value.length;
+          ta.setSelectionRange(len, len);
+        }
+      } catch (_) {}
     }
 
     deleteObject(id) {
@@ -1456,7 +1660,8 @@
 
         const pct = this.pdfRectToCssPct(pInfo, obj);
         const div = document.createElement('div');
-        div.className = 'pe-obj' + (obj.id === this.selectedId ? ' selected' : '');
+        const isTextObj = obj.type === 'text' || obj.type === 'text-replace';
+        div.className = 'pe-obj' + (isTextObj ? ' is-text' : '') + (obj.id === this.selectedId ? ' selected' : '');
         div.dataset.objId = obj.id;
         div.style.left = pct.left + '%';
         div.style.top = pct.top + '%';
@@ -1465,7 +1670,7 @@
 
         const inner = document.createElement('div');
         inner.className = 'pe-obj-inner';
-        this._renderObjVisual(inner, obj, pInfo);
+        this._renderObjVisual(inner, obj, pInfo, div);
         div.appendChild(inner);
 
         // Delete button
@@ -1491,18 +1696,64 @@
       }
     }
 
-    _renderObjVisual(inner, obj, pInfo) {
+    _renderObjVisual(inner, obj, pInfo, wrapperEl) {
       if (typeof this.cfg.renderObject === 'function') {
         if (this.cfg.renderObject(inner, obj, pInfo, this) === true) return;
       }
       const scale = this.scale;
       if (obj.type === 'text' || obj.type === 'text-replace') {
+        const prof = getFontProfile(obj.fontFamily || 'sarabun');
         inner.style.background = obj.bgColor || 'transparent';
         const ta = document.createElement('textarea');
         ta.className = 'pe-inline-ta';
+        ta.spellcheck = false;
         ta.value = obj.text || '';
         ta.style.color = obj.color || '#111827';
-        ta.style.fontSize = Math.max(9, (obj.fontSize || 14) * scale) + 'px';
+        ta.style.fontFamily = prof.cssFamily;
+        ta.style.fontWeight = obj.bold ? '700' : '400';
+        ta.style.fontStyle = obj.italic ? 'italic' : 'normal';
+        const fSizePt = Math.max(6, Number(obj.fontSize) || 14);
+        ta.style.fontSize = Math.max(8, fSizePt * scale) + 'px';
+        ta.style.lineHeight = '1.2';
+        const isSingleLineReplace = obj.type === 'text-replace' && !String(obj.text || '').includes('\n');
+        ta.style.whiteSpace = isSingleLineReplace ? 'pre' : 'pre-wrap';
+
+        const syncBoxSize = () => {
+          if (!wrapperEl || !pInfo || !pInfo.viewport) return;
+          const val = ta.value || '';
+          const lines = val.replace(/\r\n/g, '\n').split('\n');
+          const multi = lines.length > 1;
+          ta.style.whiteSpace = (!multi && obj.type === 'text-replace') ? 'pre' : 'pre-wrap';
+          let maxLineW = 0;
+          for (const l of lines) {
+            const lw = measureTextWidthPt(l, fSizePt, obj.fontFamily || 'sarabun', !!obj.bold, !!obj.italic);
+            if (lw > maxLineW) maxLineW = lw;
+          }
+          const minOrigW = obj.origRect ? obj.origRect.w : 0;
+          const minOrigH = obj.origRect ? obj.origRect.h : 0;
+          const neededW = Math.max(minOrigW + 4, maxLineW + 14, 36);
+          const neededH = Math.max(minOrigH + 2, lines.length * fSizePt * 1.28 + 6, 18);
+          let changed = false;
+          if (neededW > obj.w) {
+            obj.w = neededW;
+            changed = true;
+          }
+          if (neededH > obj.h) {
+            // Keep top edge anchored when growing downward (PDF Y goes up)
+            const dh = neededH - obj.h;
+            obj.y = Math.max(0, obj.y - dh);
+            obj.h = neededH;
+            changed = true;
+          }
+          if (changed) {
+            const pct = this.pdfRectToCssPct(pInfo, obj);
+            wrapperEl.style.left = pct.left + '%';
+            wrapperEl.style.top = pct.top + '%';
+            wrapperEl.style.width = Math.max(pct.width, 1.2) + '%';
+            wrapperEl.style.height = Math.max(pct.height, 1.2) + '%';
+          }
+        };
+
         ta.addEventListener('focus', () => {
           if (this.selectedId !== obj.id) {
             this.selectedId = obj.id;
@@ -1513,8 +1764,13 @@
             this.renderPropsBar();
           }
         });
-        ta.addEventListener('input', () => { obj.text = ta.value; });
-        ta.addEventListener('blur', () => { this.pushHistory(); });
+        ta.addEventListener('input', () => {
+          obj.text = ta.value;
+          syncBoxSize();
+        });
+        ta.addEventListener('blur', () => {
+          if (obj.text !== undefined) this.pushHistory();
+        });
         inner.appendChild(ta);
       } else if (obj.type === 'whiteout') {
         inner.style.background = obj.bgColor || '#ffffff';
@@ -1636,15 +1892,28 @@
           });
         } else if (obj.type === 'text-replace') {
           const r = obj.origRect || obj;
+          const bgRgb = toPdfRgb(PDFLib, obj.bgColor || '#ffffff');
           page.drawRectangle({
-            x: r.x - 1, y: r.y - 1, width: r.w + 2, height: r.h + 2,
-            color: toPdfRgb(PDFLib, obj.bgColor || '#ffffff'),
+            x: r.x - 1.5, y: r.y - 1.5, width: r.w + 3, height: r.h + 3,
+            color: bgRgb,
           });
+          if (obj.bgColor && obj.bgColor !== 'transparent' && (obj.w > r.w + 2 || obj.h > r.h + 2)) {
+            page.drawRectangle({
+              x: obj.x, y: obj.y, width: obj.w, height: obj.h,
+              color: bgRgb,
+            });
+          }
           if (obj.text && obj.text.trim()) {
+            const fnt = await getPdfFont(this.ctx, pdfDoc, obj.fontFamily || 'sarabun', !!obj.bold, !!obj.italic);
+            const hasNewline = String(obj.text).includes('\n');
             drawBoxText(page, obj.text, obj, {
-              font: thaiFont,
+              font: fnt,
               size: obj.fontSize || 13,
               color: toPdfRgb(PDFLib, obj.color || '#111827'),
+              lineHeightFactor: 1.2,
+              padX: 2,
+              padY: 1,
+              wrap: hasNewline,
             });
           }
         } else if (obj.type === 'text') {
@@ -1655,10 +1924,14 @@
             });
           }
           if (obj.text) {
+            const fnt = await getPdfFont(this.ctx, pdfDoc, obj.fontFamily || 'sarabun', !!obj.bold, !!obj.italic);
             drawBoxText(page, obj.text, obj, {
-              font: thaiFont,
+              font: fnt,
               size: obj.fontSize || 15,
               color: toPdfRgb(PDFLib, obj.color || '#111827'),
+              lineHeightFactor: 1.2,
+              padX: 2,
+              padY: 1,
             });
           }
         } else if (obj.type === 'rect') {
@@ -2151,19 +2424,20 @@
                 hit.title = 'คลิกเพื่อแก้ไข: ' + ln.str;
                 hit.addEventListener('click', (e) => {
                   e.stopPropagation();
-                  ed.addObject({
-                    type: 'text-replace',
-                    pageIndex: pInfo.pageIndex,
-                    x: ln.x,
-                    y: ln.y,
-                    w: Math.max(ln.w + 8, 40),
-                    h: Math.max(ln.h + 2, 18),
-                    origRect: { x: ln.x, y: ln.y, w: ln.w, h: ln.h },
-                    text: ln.str,
-                    fontSize: Math.max(8, Math.round(ln.fontSize)),
-                    color: ed.toolState.color || '#111827',
-                    bgColor: ed.toolState.fillColor || '#ffffff',
-                  });
+                  const existing = ed.objects.find((o) =>
+                    o.type === 'text-replace' &&
+                    o.pageIndex === pInfo.pageIndex &&
+                    o.origRect &&
+                    Math.abs(o.origRect.x - ln.x) < 2 &&
+                    Math.abs(o.origRect.y - ln.y) < 2
+                  );
+                  if (existing) {
+                    ed.selectObject(existing.id);
+                    ed.focusTextObject(existing.id);
+                    return;
+                  }
+                  const created = ed.addObject(createTextReplaceFromLine(pInfo, ln, ed));
+                  ed.focusTextObject(created.id);
                 });
                 pInfo.overlayEl.appendChild(hit);
               }
@@ -2185,18 +2459,43 @@
             ed.setAction('select');
           },
           renderProps(bar, sel, ed) {
+            const fFam = sel ? (sel.fontFamily || 'sarabun') : (ed.toolState.fontFamily || 'sarabun');
             const fSize = sel ? (sel.fontSize || 13) : (ed.toolState.fontSize || 13);
+            const isBold = sel ? !!sel.bold : !!ed.toolState.bold;
+            const isItalic = sel ? !!sel.italic : !!ed.toolState.italic;
             const col = sel ? (sel.color || '#111827') : (ed.toolState.color || '#111827');
             const bg = sel ? (sel.bgColor || '#ffffff') : (ed.toolState.fillColor || '#ffffff');
+            const fontOpts = Object.values(FONT_PROFILES).map(p =>
+              `<option value="${p.id}" ${fFam === p.id ? 'selected' : ''}>${p.label}</option>`
+            ).join('');
             bar.innerHTML = `
-              <label class="pe-label">ขนาดฟอนต์: <input type="number" class="pe-input pe-input-sm" min="6" max="96" value="${fSize}" data-p="size"></label>
+              <label class="pe-label">ฟอนต์: <select class="pe-select" data-p="ff">${fontOpts}</select></label>
+              <label class="pe-label">ขนาด: <input type="number" step="0.5" class="pe-input pe-input-sm" min="6" max="96" value="${fSize}" data-p="size"></label>
+              <button type="button" class="pe-btn ${isBold ? 'active' : ''}" data-p="bold" title="ตัวหนา"><b>B</b></button>
+              <button type="button" class="pe-btn ${isItalic ? 'active' : ''}" data-p="italic" title="ตัวเอียง"><i>I</i></button>
               <label class="pe-label">สีข้อความ: <input type="color" class="pe-color" value="${col}" data-p="color"></label>
-              <label class="pe-label">สีพื้นทับข้อความเดิม: <input type="color" class="pe-color" value="${bg}" data-p="bg"></label>
+              <label class="pe-label">สีพื้นทับ: <input type="color" class="pe-color" value="${bg}" data-p="bg"></label>
             `;
+            bar.querySelector('[data-p="ff"]').addEventListener('change', (e) => {
+              ed.toolState.fontFamily = e.target.value;
+              if (sel) ed.updateObject(sel.id, { fontFamily: e.target.value }, true);
+            });
             bar.querySelector('[data-p="size"]').addEventListener('change', (e) => {
-              const v = Number(e.target.value) || 13;
+              const v = Math.max(6, Math.min(96, Number(e.target.value) || 13));
               ed.toolState.fontSize = v;
               if (sel) ed.updateObject(sel.id, { fontSize: v }, true);
+            });
+            bar.querySelector('[data-p="bold"]').addEventListener('click', () => {
+              const next = !isBold;
+              ed.toolState.bold = next;
+              if (sel) ed.updateObject(sel.id, { bold: next }, true);
+              else ed.renderPropsBar();
+            });
+            bar.querySelector('[data-p="italic"]').addEventListener('click', () => {
+              const next = !isItalic;
+              ed.toolState.italic = next;
+              if (sel) ed.updateObject(sel.id, { italic: next }, true);
+              else ed.renderPropsBar();
             });
             bar.querySelector('[data-p="color"]').addEventListener('input', (e) => {
               ed.toolState.color = e.target.value;
@@ -4163,7 +4462,12 @@
       PageEditor,
       openSignatureModal,
       STAMP_PRESETS,
+      FONT_PROFILES,
       extractTextLines,
+      createTextReplaceFromLine,
+      detectLineFontStyle,
+      fitFontSizeToWidth,
+      sampleEdgeColor,
       loadPdfSafe,
       openPdfjsSafe,
       appendPageAnnotation,

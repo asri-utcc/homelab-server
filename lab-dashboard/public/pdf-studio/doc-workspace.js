@@ -230,19 +230,36 @@
             hit.title = 'คลิกเพื่อแก้ไข: ' + ln.str;
             hit.addEventListener('click', (e) => {
               e.stopPropagation();
-              ed.addObject({
-                type: 'text-replace',
-                pageIndex: pInfo.pageIndex,
-                x: ln.x,
-                y: ln.y,
-                w: Math.max(ln.w + 10, 44),
-                h: Math.max(ln.h + 2, 18),
-                origRect: { x: ln.x, y: ln.y, w: ln.w, h: ln.h },
-                text: ln.str,
-                fontSize: Math.max(8, Math.round(ln.fontSize)),
-                color: ed.toolState.color || '#111827',
-                bgColor: ed.toolState.fillColor || '#ffffff',
-              });
+              const existing = ed.objects.find((o) =>
+                o.type === 'text-replace' &&
+                o.pageIndex === pInfo.pageIndex &&
+                o.origRect &&
+                Math.abs(o.origRect.x - ln.x) < 2 &&
+                Math.abs(o.origRect.y - ln.y) < 2
+              );
+              if (existing) {
+                ed.selectObject(existing.id);
+                ed.focusTextObject(existing.id);
+                return;
+              }
+              const objData = kit.createTextReplaceFromLine
+                ? kit.createTextReplaceFromLine(pInfo, ln, ed)
+                : {
+                    type: 'text-replace',
+                    pageIndex: pInfo.pageIndex,
+                    x: ln.x,
+                    y: ln.y,
+                    w: Math.max(ln.w + 10, 44),
+                    h: Math.max(ln.h + 2, 18),
+                    origRect: { x: ln.x, y: ln.y, w: ln.w, h: ln.h },
+                    text: ln.str,
+                    fontSize: Math.max(8, Math.round(ln.fontSize)),
+                    fontFamily: 'sarabun',
+                    color: ed.toolState.color || '#111827',
+                    bgColor: ed.toolState.fillColor || '#ffffff',
+                  };
+              const created = ed.addObject(objData);
+              ed.focusTextObject(created.id);
             });
             pInfo.overlayEl.appendChild(hit);
           }
@@ -672,6 +689,9 @@
             fillColor: '#ffffff',
             useFill: false,
             fontSize: 14,
+            fontFamily: 'sarabun',
+            bold: false,
+            italic: false,
             strokeWidth: 2,
             opacity: 1,
           },
@@ -688,7 +708,7 @@
           },
           onDrawComplete({ action, pInfo, pdfRect, p1, p2, points }, ed) {
             if (action === 'text') {
-              ed.addObject({
+              const created = ed.addObject({
                 type: 'text',
                 pageIndex: pInfo.pageIndex,
                 x: pdfRect.x,
@@ -697,10 +717,14 @@
                 h: Math.max(pdfRect.h, 30),
                 text: 'พิมพ์ข้อความที่นี่',
                 fontSize: Number(ed.toolState.fontSize) || 14,
+                fontFamily: ed.toolState.fontFamily || 'sarabun',
+                bold: !!ed.toolState.bold,
+                italic: !!ed.toolState.italic,
                 color: ed.toolState.color || '#111827',
                 bgColor: 'transparent',
               });
               setMode('select');
+              ed.focusTextObject(created.id, true);
             } else if (action === 'rect' || action === 'ellipse') {
               ed.addObject({
                 type: action,
@@ -830,20 +854,60 @@
             const activeType = sel ? sel.type : state.mode;
 
             if (activeType === 'text' || activeType === 'text-replace' || state.mode === 'edit-text') {
+              const profiles = kit.FONT_PROFILES || {
+                sarabun: { id: 'sarabun', label: 'สารบรรณ (Laksaman)' },
+                sans: { id: 'sans', label: 'ไร้หัว (Garuda)' },
+                serif: { id: 'serif', label: 'มีหัว (Norasi)' },
+              };
+              const fFam = sel ? (sel.fontFamily || 'sarabun') : (ed.toolState.fontFamily || 'sarabun');
               const fSize = sel ? (sel.fontSize || 14) : (ed.toolState.fontSize || 14);
+              const isBold = sel ? !!sel.bold : !!ed.toolState.bold;
+              const isItalic = sel ? !!sel.italic : !!ed.toolState.italic;
               const col = sel ? (sel.color || '#111827') : (ed.toolState.color || '#111827');
               const bg = sel ? (sel.bgColor && sel.bgColor !== 'transparent' ? sel.bgColor : '#ffffff') : (ed.toolState.fillColor || '#ffffff');
+              const fontOpts = Object.values(profiles).map((p) =>
+                `<option value="${p.id}" ${fFam === p.id ? 'selected' : ''}>${p.label}</option>`
+              ).join('');
               const hint = state.mode === 'edit-text' && !sel ? '<span class="ps-muted">คลิกที่กรอบเส้นประสีฟ้าบนหน้ากระดาษเพื่อแก้ข้อความเดิม</span>' : '';
               left.innerHTML = `
-                <label class="pe-label">ขนาด: <input type="number" class="pe-input pe-input-sm" min="6" max="96" value="${fSize}" data-p="fs"></label>
+                <label class="pe-label">ฟอนต์: <select class="pe-select" data-p="ff">${fontOpts}</select></label>
+                <span class="pe-label">ขนาด:
+                  <button type="button" class="pe-btn" data-p="fs-dec" title="ลดขนาดตัวอักษร" style="padding:2px 7px;">−</button>
+                  <input type="number" step="0.5" class="pe-input pe-input-sm" min="6" max="96" value="${fSize}" data-p="fs">
+                  <button type="button" class="pe-btn" data-p="fs-inc" title="เพิ่มขนาดตัวอักษร" style="padding:2px 7px;">+</button>
+                </span>
+                <button type="button" class="pe-btn ${isBold ? 'active' : ''}" data-p="bold" title="ตัวหนา"><b>B</b></button>
+                <button type="button" class="pe-btn ${isItalic ? 'active' : ''}" data-p="italic" title="ตัวเอียง"><i>I</i></button>
                 <label class="pe-label">สีข้อความ: <input type="color" class="pe-color" value="${col}" data-p="col"></label>
                 <label class="pe-label">สีพื้นหลัง: <input type="color" class="pe-color" value="${bg}" data-p="bg"></label>
                 ${hint}
               `;
+              const applyFontSize = (v) => {
+                const clamped = Math.max(6, Math.min(96, Math.round(v * 2) / 2));
+                ed.toolState.fontSize = clamped;
+                if (sel) ed.updateObject(sel.id, { fontSize: clamped }, true);
+                else ed.renderPropsBar();
+              };
+              left.querySelector('[data-p="ff"]').addEventListener('change', (e) => {
+                ed.toolState.fontFamily = e.target.value;
+                if (sel) ed.updateObject(sel.id, { fontFamily: e.target.value }, true);
+              });
               left.querySelector('[data-p="fs"]').addEventListener('change', (e) => {
-                const v = Number(e.target.value) || 14;
-                ed.toolState.fontSize = v;
-                if (sel) ed.updateObject(sel.id, { fontSize: v }, true);
+                applyFontSize(Number(e.target.value) || 14);
+              });
+              left.querySelector('[data-p="fs-dec"]').addEventListener('click', () => applyFontSize((Number(fSize) || 14) - 0.5));
+              left.querySelector('[data-p="fs-inc"]').addEventListener('click', () => applyFontSize((Number(fSize) || 14) + 0.5));
+              left.querySelector('[data-p="bold"]').addEventListener('click', () => {
+                const next = !isBold;
+                ed.toolState.bold = next;
+                if (sel) ed.updateObject(sel.id, { bold: next }, true);
+                else ed.renderPropsBar();
+              });
+              left.querySelector('[data-p="italic"]').addEventListener('click', () => {
+                const next = !isItalic;
+                ed.toolState.italic = next;
+                if (sel) ed.updateObject(sel.id, { italic: next }, true);
+                else ed.renderPropsBar();
               });
               left.querySelector('[data-p="col"]').addEventListener('input', (e) => {
                 ed.toolState.color = e.target.value;

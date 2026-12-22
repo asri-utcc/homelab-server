@@ -138,9 +138,9 @@ test('Homelab for Windows v1.4.0 desktop backend endpoints', async (t) => {
         await fsp.rm(tmpRoot, { recursive: true, force: true });
     });
 
-    // 1. agentVersion === '1.4.0'
+    // 1. agentVersion === '1.4.3'
     const status = await mgr.getHubStatus();
-    assert.equal(status.agentVersion, '1.4.0');
+    assert.equal(status.agentVersion, '1.4.3');
     const authHeaders = { 'X-Agent-Token': status.token };
     assert.equal(fs.existsSync(path.join(tmpRoot, 'inbox')), true);
 

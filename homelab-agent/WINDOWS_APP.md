@@ -98,6 +98,12 @@
   - เมื่อได้รับคำสั่ง `self.update` จากเครื่องแม่ ตัว Agent จะดาวน์โหลดไบนารีใหม่จาก `/api/agent-hub/download/homelab-agent.exe` ตรวจสอบขนาดไฟล์และคำนวณค่า `SHA-256`
   - บันทึกไฟล์ใหม่เป็น `homelab-agent.exe.new` เปลี่ยนชื่อไบนารีที่กำลังทำงานอยู่เป็น `homelab-agent.exe.old` แล้วสลับไฟล์ `.new` ขึ้นเป็น `homelab-agent.exe` ตัวจริง จากนั้นปิดไอคอน Tray เดิม (`stopSystemTray`) เรียก `spawnBackgroundDaemon` เปิดโปรเซสเวอร์ชันใหม่ขึ้นมาทำงานต่อทันที แล้วจึงปิดโปรเซสเก่าอย่างปลอดภัย
 
+- **การหมุนโทเคน (v1.4.3)**:
+  - ไม่มีโทเคนฝังในซอร์สอีกต่อไป (`DefaultToken` ว่าง) โทเคนของ Hub เก็บใน `config.json` ของ Hub เท่านั้น และ Agent เก็บใน `agent-config.json` (0600)
+  - เริ่มหมุนด้วย `node lab-dashboard/tools/rotate-hub-token.js` แล้ว restart Dashboard — Hub รับทั้งโทเคนเก่า/ใหม่ชั่วคราว (สูงสุด 14 วัน) ส่งโทเคนใหม่ให้ Agent v1.4.3+ ผ่านคำสั่ง `agent.set-token` และเพิกถอนโทเคนเก่าอัตโนมัติเมื่อทุกเครื่องที่เห็นใน 14 วันเปลี่ยนแล้ว
+  - ธง `tokenRotated` ใน `agent-config.json` ทำให้ `--token` เก่าจากคำสั่งติดตั้งไม่ทับโทเคนใหม่
+  - ตอน build ไม่ต้องส่ง `BUILD_AGENT_TOKEN` (ไม่ฝังโทเคนในไบนารี/ล็อกงาน)
+
 ---
 
 ## 7. สถานะการพัฒนา (v1.4.0 — ครบทุก Phase 1–3)

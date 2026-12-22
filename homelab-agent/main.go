@@ -34,9 +34,9 @@ import (
 )
 
 var (
-	AgentVersion   = "1.4.2"
+	AgentVersion   = "1.4.3"
 	DefaultHubURLs = "https://homelab.tail285279.ts.net,http://100.93.214.79,http://100.93.214.79:8090,http://192.168.1.123,https://192.168.1.123"
-	DefaultToken   = "hlag_7f8e9a2b4c6d1e3f5a7b9c0d2e4f6a8b"
+	DefaultToken   = ""
 )
 
 type DiskInfo struct {
@@ -132,6 +132,57 @@ type AgentConfig struct {
 	NodeID  string   `json:"nodeId"`
 	HubURLs []string `json:"hubUrls"`
 	Token   string   `json:"token"`
+	// TokenRotated marks a token received from the hub via agent.set-token; once set, stale
+	// --token flags / HOMELAB_AGENT_TOKEN from an old install command no longer override it.
+	TokenRotated bool `json:"tokenRotated,omitempty"`
+}
+
+var tokenMu sync.RWMutex
+
+// currentToken returns the hub auth token currently in use (safe for concurrent use;
+// the token can be rotated at runtime by the hub via the agent.set-token command).
+func currentToken() string {
+	tokenMu.RLock()
+	defer tokenMu.RUnlock()
+	return agentCfg.Token
+}
+
+var validTokenRe = regexp.MustCompile(`^[A-Za-z0-9_-]{32,128}$`)
+
+// setAgentToken swaps the in-memory token and persists it to agent-config.json (0600).
+func setAgentToken(newTok string) error {
+	newTok = strings.TrimSpace(newTok)
+	if !validTokenRe.MatchString(newTok) {
+		return fmt.Errorf("invalid token format")
+	}
+	tokenMu.Lock()
+	defer tokenMu.Unlock()
+	if agentCfg.Token == newTok {
+		return nil
+	}
+	next := agentCfg
+	next.Token = newTok
+	next.TokenRotated = true
+	installDir := runtimeState.InstallDir()
+	if installDir == "" {
+		return fmt.Errorf("install dir unknown")
+	}
+	out, err := json.MarshalIndent(next, "", "  ")
+	if err != nil {
+		return err
+	}
+	cfgPath := filepath.Join(installDir, "agent-config.json")
+	tmp := cfgPath + ".tmp"
+	if err := os.WriteFile(tmp, out, 0600); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, cfgPath); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	agentCfg.Token = newTok
+	agentCfg.TokenRotated = true
+	return nil
 }
 
 var (
@@ -190,11 +241,13 @@ func loadOrInitConfig(installDir string, flagHub string, flagToken string, flagN
 		cfg.HubURLs = splitURLs(DefaultHubURLs)
 	}
 
-	if envTok := strings.TrimSpace(os.Getenv("HOMELAB_AGENT_TOKEN")); envTok != "" {
-		cfg.Token = envTok
-	}
-	if flagToken != "" {
-		cfg.Token = flagToken
+	if !(cfg.TokenRotated && cfg.Token != "") {
+		if envTok := strings.TrimSpace(os.Getenv("HOMELAB_AGENT_TOKEN")); envTok != "" {
+			cfg.Token = envTok
+		}
+		if flagToken != "" {
+			cfg.Token = flagToken
+		}
 	}
 	if cfg.Token == "" {
 		cfg.Token = DefaultToken
@@ -458,7 +511,7 @@ func doHubRequest(client *http.Client, method string, relPath string, bodyBytes 
 			lastErr = err
 			continue
 		}
-		req.Header.Set("X-Agent-Token", agentCfg.Token)
+		req.Header.Set("X-Agent-Token", currentToken())
 		req.Header.Set("X-Agent-Node", agentCfg.NodeID)
 		req.Header.Set("X-Agent-Version", AgentVersion)
 		if contentType != "" {
@@ -848,6 +901,15 @@ func executeCommand(cmd AgentCommand) (map[string]interface{}, error) {
 
 	case "agent.status":
 		return runtimeState.BuildLocalStatusSnapshot(), nil
+
+	case "agent.set-token":
+		if err := setAgentToken(getString(cmd.Payload, "token", "")); err != nil {
+			return nil, err
+		}
+		go func() {
+			_ = sendHeartbeat()
+		}()
+		return map[string]interface{}{"rotated": true}, nil
 
 	case "agent.set-pause":
 		nextPaused := !runtimeState.IsPaused()
@@ -1337,7 +1399,7 @@ func handleRenderFFmpeg(p map[string]interface{}) (map[string]interface{}, error
 		var err error
 		if strings.HasPrefix(inputURL, "http://") || strings.HasPrefix(inputURL, "https://") {
 			req, _ := http.NewRequest("GET", inputURL, nil)
-			req.Header.Set("X-Agent-Token", agentCfg.Token)
+			req.Header.Set("X-Agent-Token", currentToken())
 			resp, err = transferClient.Do(req)
 		} else {
 			resp, _, err = doHubRequest(transferClient, "GET", inputURL, nil, "")
@@ -2312,7 +2374,7 @@ func downloadHubToFile(rawURL string, destPath string) error {
 		if reqErr != nil {
 			return reqErr
 		}
-		req.Header.Set("X-Agent-Token", agentCfg.Token)
+		req.Header.Set("X-Agent-Token", currentToken())
 		req.Header.Set("X-Agent-Node", agentCfg.NodeID)
 		req.Header.Set("X-Agent-Version", AgentVersion)
 		resp, err = transferClient.Do(req)
@@ -3660,7 +3722,7 @@ func uploadJobResult(jobID string, tarPath string, exitCode int, durationMs int6
 			lastErr = reqErr
 			continue
 		}
-		req.Header.Set("X-Agent-Token", agentCfg.Token)
+		req.Header.Set("X-Agent-Token", currentToken())
 		req.Header.Set("X-Agent-Node", agentCfg.NodeID)
 		req.Header.Set("X-Agent-Version", AgentVersion)
 		req.Header.Set("Content-Type", ct)

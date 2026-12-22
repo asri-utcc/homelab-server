@@ -248,7 +248,7 @@ func uploadFileToHubInbox(filePath string) (*DroppedFileRecord, error) {
 			continue
 		}
 		req.ContentLength = st.Size()
-		req.Header.Set("X-Agent-Token", agentCfg.Token)
+		req.Header.Set("X-Agent-Token", currentToken())
 		req.Header.Set("X-Agent-Node", agentCfg.NodeID)
 		req.Header.Set("X-Agent-Version", AgentVersion)
 		req.Header.Set("Content-Type", "application/octet-stream")

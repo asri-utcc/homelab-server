@@ -80,7 +80,7 @@ test('Agent Hub v1.2.0: workerState, self-status (non-mutating), mini, and pause
 
     try {
         const status0 = await mgr.getHubStatus();
-        assert.equal(status0.agentVersion, '1.4.0');
+        assert.equal(status0.agentVersion, '1.4.3');
         const token = status0.token;
         const authHeaders = { 'X-Agent-Token': token };
 
@@ -123,7 +123,7 @@ test('Agent Hub v1.2.0: workerState, self-status (non-mutating), mini, and pause
         assert.equal(hbA.body.ok, true);
         assert.equal(hbA.body.workerState, 'idle');
         assert.equal(hbA.body.paused, false);
-        assert.equal(hbA.body.agentVersion, '1.4.0');
+        assert.equal(hbA.body.agentVersion, '1.4.3');
         assert.equal(hbA.body.totalNodes, 1);
         assert.equal(hbA.body.onlineNodes, 1);
 
@@ -142,7 +142,7 @@ test('Agent Hub v1.2.0: workerState, self-status (non-mutating), mini, and pause
         assert.equal(selfRes.body.workerState, 'idle');
         assert.equal(selfRes.body.alias, 'เครื่องเทรด');
         assert.equal(selfRes.body.displayName, 'เครื่องเทรด');
-        assert.equal(selfRes.body.hub.agentVersion, '1.4.0');
+        assert.equal(selfRes.body.hub.agentVersion, '1.4.3');
         assert.equal(selfRes.body.hub.onlineNodes, 1);
 
         const statusAfter = (await mgr.getHubStatus()).nodes.find((n) => n.nodeId === 'win-a');
@@ -334,7 +334,7 @@ test('Agent Hub v1.3.0: GET /api/agent-hub/agent/history merges jobs & commands,
 
     try {
         const status0 = await mgr.getHubStatus();
-        assert.equal(status0.agentVersion, '1.4.0');
+        assert.equal(status0.agentVersion, '1.4.3');
         const authHeaders = { 'X-Agent-Token': status0.token };
 
         // 1. 401 when missing X-Agent-Token

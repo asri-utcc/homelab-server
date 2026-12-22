@@ -52,7 +52,11 @@ const GO_BIN = fs.existsSync('/home/dev/.local/bin/go')
     ? '/home/dev/.local/bin/go'
     : '/home/dev/.local/go/bin/go';
 
-const DEFAULT_TOKEN = 'hlag_7f8e9a2b4c6d1e3f5a7b9c0d2e4f6a8b';
+// Hub auth token lives ONLY in HUB_ROOT/config.json (0600). It is generated on first start and can be
+// rotated with tools/rotate-hub-token.js; never hard-code it in source (this repo is public).
+const TOKEN_ROTATION_GRACE_MS = 14 * 24 * 60 * 60 * 1000;
+const MIN_ROTATION_AGENT_VERSION = '1.4.3';
+const ROTATE_CMD_RETRY_MS = 90 * 1000;
 const DEFAULT_HUB_URLS = [
     'https://homelab.tail285279.ts.net',
     'http://100.93.214.79',
@@ -83,9 +87,10 @@ const ACTIVE_DISPATCHED_STATUSES = new Set([
 let jobWatchdogTimer = null;
 
 let hubConfig = {
-    token: DEFAULT_TOKEN,
+    token: '',
+    previousTokens: [],
     hubUrls: DEFAULT_HUB_URLS,
-    agentVersion: '1.4.2',
+    agentVersion: '1.4.3',
     createdAt: new Date().toISOString(),
 };
 
@@ -144,10 +149,15 @@ function loadStateSync() {
             if (raw && typeof raw.token === 'string' && raw.token.length >= 16) {
                 hubConfig = { ...hubConfig, ...raw, agentVersion: codeAgentVersion };
             }
-        } else {
-            fs.writeFileSync(CONFIG_PATH, JSON.stringify(hubConfig, null, 2), { mode: 0o600 });
         }
     } catch (_) {}
+    if (!hubConfig.token) {
+        hubConfig.token = generateAgentToken();
+        try {
+            writeJsonAtomicSync(CONFIG_PATH, hubConfig);
+        } catch (_) {}
+    }
+    hubConfig.previousTokens = normalizePreviousTokens(hubConfig.previousTokens);
 
     try {
         if (fs.existsSync(NODES_PATH)) {
@@ -335,12 +345,105 @@ function init() {
 
 init();
 
-function verifyAgentToken(candidate) {
-    if (typeof candidate !== 'string' || !candidate) return false;
-    const expected = hubConfig.token || DEFAULT_TOKEN;
-    const a = crypto.createHash('sha256').update(candidate.trim(), 'utf8').digest();
-    const b = crypto.createHash('sha256').update(expected, 'utf8').digest();
+function generateAgentToken() {
+    return crypto.randomBytes(36).toString('base64url');
+}
+
+function normalizePreviousTokens(list) {
+    if (!Array.isArray(list)) return [];
+    const now = Date.now();
+    return list.filter(
+        (e) => e && typeof e.token === 'string' && e.token.length >= 16 && Date.parse(e.expiresAt) > now,
+    );
+}
+
+function tokenEquals(candidate, expected) {
+    const a = crypto.createHash('sha256').update(String(candidate).trim(), 'utf8').digest();
+    const b = crypto.createHash('sha256').update(String(expected), 'utf8').digest();
     return crypto.timingSafeEqual(a, b);
+}
+
+// Returns 'current', 'previous' (valid only during a rotation grace window) or null.
+function matchAgentToken(candidate) {
+    if (typeof candidate !== 'string' || !candidate.trim() || !hubConfig.token) return null;
+    if (tokenEquals(candidate, hubConfig.token)) return 'current';
+    const prev = hubConfig.previousTokens || [];
+    const now = Date.now();
+    for (const e of prev) {
+        if (Date.parse(e.expiresAt) > now && tokenEquals(candidate, e.token)) return 'previous';
+    }
+    return null;
+}
+
+function verifyAgentToken(candidate) {
+    return matchAgentToken(candidate) !== null;
+}
+
+function versionAtLeast(have, need) {
+    const pa = String(have || '').split('.').map((x) => parseInt(x, 10) || 0);
+    const pb = String(need).split('.').map((x) => parseInt(x, 10) || 0);
+    for (let i = 0; i < 3; i++) {
+        if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0);
+    }
+    return true;
+}
+
+const rotateCmdSentAt = new Map();
+
+// Called for every authenticated agent request. During a token rotation, nodes still presenting the
+// previous token are handed the new one over that (already authenticated) channel via agent.set-token.
+function noteAgentAuth(nodeId, kind, agentVersion) {
+    const id = String(nodeId || '').trim().toLowerCase();
+    if (!id || !kind) return;
+    const node = nodes.get(id);
+    if (node && node.tokenGen !== kind) {
+        node.tokenGen = kind;
+        scheduleSaveNodes();
+    }
+    if (kind === 'current') {
+        maybeFinalizeRotation();
+        return;
+    }
+    if (!versionAtLeast(agentVersion, MIN_ROTATION_AGENT_VERSION)) return;
+    const last = rotateCmdSentAt.get(id) || 0;
+    if (Date.now() - last < ROTATE_CMD_RETRY_MS) return;
+    rotateCmdSentAt.set(id, Date.now());
+    try {
+        const { histEntry } = enqueueCommand(id, 'agent.set-token', { token: hubConfig.token });
+        // commandHistory is readable through the API; never keep the new token there.
+        histEntry.payload = { token: '[REDACTED]' };
+    } catch (_) {}
+}
+
+// Drops the previous token once every node seen in the grace window has switched to the new one.
+function maybeFinalizeRotation() {
+    if (!hubConfig.previousTokens || hubConfig.previousTokens.length === 0) return false;
+    const cutoff = Date.now() - TOKEN_ROTATION_GRACE_MS;
+    const pending = [...nodes.values()].filter(
+        (n) => Date.parse(n.lastSeenAt || 0) > cutoff && n.tokenGen !== 'current',
+    );
+    if (pending.length > 0) return false;
+    hubConfig.previousTokens = [];
+    try {
+        writeJsonAtomicSync(CONFIG_PATH, hubConfig);
+    } catch (_) {}
+    console.log('[AgentHub] Token rotation complete — previous token revoked');
+    return true;
+}
+
+// Starts a rotation: new token becomes current, old one stays valid for the grace window.
+function rotateToken() {
+    const newToken = generateAgentToken();
+    const prev = normalizePreviousTokens(hubConfig.previousTokens);
+    if (hubConfig.token) {
+        prev.push({ token: hubConfig.token, expiresAt: new Date(Date.now() + TOKEN_ROTATION_GRACE_MS).toISOString() });
+    }
+    hubConfig.token = newToken;
+    hubConfig.previousTokens = prev;
+    for (const n of nodes.values()) delete n.tokenGen;
+    writeJsonAtomicSync(CONFIG_PATH, hubConfig);
+    scheduleSaveNodes();
+    return { token: newToken, previousCount: prev.length };
 }
 
 function extractTokenFromReq(req, url) {
@@ -3060,10 +3163,16 @@ async function handleApi(req, res, url, { sendJson, readJsonBody, clientIp }) {
     // 2. Agent-to-Hub endpoints (authenticated with X-Agent-Token)
     if (p.startsWith('/api/agent-hub/agent/')) {
         const tok = extractTokenFromReq(req, url);
-        if (!verifyAgentToken(tok)) {
+        const tokKind = matchAgentToken(tok);
+        if (!tokKind) {
             sendJson(res, 401, { ok: false, error: 'Invalid X-Agent-Token' });
             return true;
         }
+        noteAgentAuth(
+            url.searchParams.get('nodeId') || req.headers['x-agent-node'],
+            tokKind,
+            req.headers['x-agent-version'],
+        );
 
         if (req.method === 'GET' && p === '/api/agent-hub/agent/self-status') {
             const nodeId = String(url.searchParams.get('nodeId') || req.headers['x-agent-node'] || '').trim().toLowerCase();
@@ -3694,6 +3803,11 @@ module.exports = {
     getHubStatus,
     compileBinaries,
     verifyAgentToken,
+    matchAgentToken,
+    noteAgentAuth,
+    maybeFinalizeRotation,
+    rotateToken,
+    drainPendingCommands,
     isPublicOrAgentAuthorized,
     handleApi,
     dispatchAndWait,

@@ -1906,6 +1906,68 @@
     $('viewer-modal').addEventListener('mousedown', (e) => { if (e.target === e.currentTarget) closeViewer(); });
     $('viewer-download').addEventListener('click', () => { if (viewerItem) triggerDownload(viewerItem.blob, viewerItem.name); });
     $('viewer-newtab').addEventListener('click', () => { if (viewerUrl) window.open(viewerUrl, '_blank', 'noopener'); });
+
+    // Video Guide Modal
+    const guideModal = $('guide-modal');
+    const guideVideo = $('guide-video');
+    const guideChapters = $('guide-chapters');
+    const updateActiveChapter = (sec) => {
+      if (!guideChapters) return;
+      const btns = Array.from(guideChapters.querySelectorAll('.ps-guide-chap'));
+      let activeBtn = btns[0] || null;
+      for (const b of btns) {
+        const s = Number(b.dataset.seek || 0);
+        if (sec + 0.3 >= s) activeBtn = b;
+      }
+      btns.forEach((b) => b.classList.toggle('is-active', b === activeBtn));
+    };
+    const openGuideModal = (startSec) => {
+      if (!guideModal || !guideVideo) return;
+      guideModal.hidden = false;
+      if (Number.isFinite(startSec) && startSec >= 0) {
+        const applySeek = () => {
+          try { guideVideo.currentTime = startSec; } catch (_) {}
+          updateActiveChapter(startSec);
+          guideVideo.play().catch(() => {});
+        };
+        if (guideVideo.readyState >= 1) applySeek();
+        else guideVideo.addEventListener('loadedmetadata', applySeek, { once: true });
+      } else {
+        updateActiveChapter(guideVideo.currentTime || 0);
+        guideVideo.play().catch(() => {});
+      }
+    };
+    const closeGuideModal = () => {
+      if (!guideModal || guideModal.hidden) return;
+      if (guideVideo) {
+        try { guideVideo.pause(); } catch (_) {}
+      }
+      guideModal.hidden = true;
+    };
+    if ($('btn-open-guide')) $('btn-open-guide').addEventListener('click', () => openGuideModal());
+    if ($('home-guide-btn')) $('home-guide-btn').addEventListener('click', () => openGuideModal(0));
+    if ($('doc-btn-guide')) $('doc-btn-guide').addEventListener('click', () => openGuideModal(52));
+    if ($('guide-close')) $('guide-close').addEventListener('click', closeGuideModal);
+    if (guideModal) {
+      guideModal.addEventListener('mousedown', (e) => { if (e.target === e.currentTarget) closeGuideModal(); });
+    }
+    if (guideVideo) {
+      guideVideo.addEventListener('timeupdate', () => updateActiveChapter(guideVideo.currentTime || 0));
+    }
+    if (guideChapters) {
+      guideChapters.addEventListener('click', (e) => {
+        const btn = e.target.closest('.ps-guide-chap');
+        if (!btn || !guideVideo) return;
+        const sec = Number(btn.dataset.seek || 0);
+        openGuideModal(sec);
+      });
+    }
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && guideModal && !guideModal.hidden) {
+        e.preventDefault();
+        closeGuideModal();
+      }
+    });
     document.querySelectorAll('[data-lib-filter]').forEach((b) => b.addEventListener('click', () => {
       libFilter = b.dataset.libFilter;
       document.querySelectorAll('[data-lib-filter]').forEach((x) => x.classList.toggle('is-active', x === b));

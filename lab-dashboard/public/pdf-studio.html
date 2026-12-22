@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>PDF Studio — จัดการ แก้ไข และแปลงไฟล์ PDF</title>
-  <link rel="stylesheet" href="/pdf-studio/pdf-studio.css?v=20261222doc4" />
+  <link rel="stylesheet" href="/pdf-studio/pdf-studio.css?v=20261222doc5" />
 </head>
 <body>
   <div id="app" class="ps-shell ps-shell-simple">
@@ -22,6 +22,7 @@
             <input type="search" id="tool-search" name="ps_tool_query" class="ps-search-input" placeholder="อยากทำอะไร? เช่น ลดขนาด, รวมไฟล์, ลายเซ็น" autocomplete="off" data-lpignore="true" readonly onfocus="this.removeAttribute('readonly')" />
             <div id="search-results" class="ps-search-dropdown" hidden></div>
           </div>
+          <button type="button" id="btn-open-guide" class="ps-btn ps-btn-guide ps-btn-sm" title="ดูวิดีโอแนะนำการใช้งาน PDF Studio (2 นาที)">🎬 วิธีใช้งาน</button>
           <button type="button" id="btn-go-library" class="ps-btn ps-btn-secondary ps-btn-sm">📁 ไฟล์ของฉัน <span id="lib-badge" class="ps-count-badge" hidden></span></button>
           <div id="worker-status-pill" class="ps-worker-pill" title="งานแปลงเอกสาร Word / Excel / PowerPoint ต้องใช้เครื่องลูกข่าย">
             <span class="ps-status-dot"></span>
@@ -47,6 +48,16 @@
                 <div class="ps-dropzone-title">หรือลากไฟล์มาวางตรงนี้</div>
                 <div class="ps-dropzone-sub">PDF · รูปภาพ · Word · Excel · PowerPoint — ส่วนใหญ่ทำงานในเครื่องคุณ ไฟล์ไม่ถูกส่งออกไปไหน</div>
               </div>
+            </div>
+            <div class="ps-guide-banner" id="home-guide-banner">
+              <div class="ps-guide-banner-info">
+                <span class="ps-guide-banner-ico" aria-hidden="true">🎬</span>
+                <div>
+                  <div class="ps-guide-banner-title">เพิ่งเข้ามาใช้งานใช่ไหม? ดูวิดีโอวิธีใช้งาน 2 นาที</div>
+                  <div class="ps-guide-banner-sub">สอนครบตั้งแต่เลือกไฟล์ รวมไฟล์ เปิดดูและแก้ไขข้อความ ลงนาม ไปจนถึงคลังไฟล์ของฉัน</div>
+                </div>
+              </div>
+              <button type="button" id="home-guide-btn" class="ps-btn ps-btn-guide ps-btn-sm">▶ เปิดดูวิดีโอวิธีใช้งาน</button>
             </div>
           </div>
 
@@ -248,6 +259,7 @@
               </div>
             </div>
             <div class="ps-doc-topbar-right">
+              <button type="button" id="doc-btn-guide" class="ps-btn ps-btn-ghost ps-btn-sm" title="ดูวิดีโอวิธีใช้งานและแก้ไขเอกสาร">🎬 วิธีใช้</button>
               <span id="doc-more-slot"></span>
               <button type="button" id="doc-btn-download" class="ps-btn ps-btn-secondary ps-btn-sm">⬇️ ดาวน์โหลด</button>
               <button type="button" id="doc-btn-done" class="ps-doc-done-btn">✓ เสร็จสิ้น</button>
@@ -310,15 +322,47 @@
     </div>
   </div>
 
+  <div id="guide-modal" class="ps-modal-backdrop ps-guide-backdrop" hidden>
+    <div class="ps-guide-dialog" role="dialog" aria-modal="true" aria-labelledby="guide-modal-title">
+      <div class="ps-guide-head">
+        <div class="ps-guide-head-info">
+          <h3 id="guide-modal-title" class="ps-modal-title">🎬 วิธีใช้งาน PDF Studio</h3>
+          <div class="ps-muted">วิดีโอแนะนำครบทุกขั้นตอน (2 นาที · Full HD มีเสียงบรรยายภาษาไทย)</div>
+        </div>
+        <div class="ps-guide-head-actions">
+          <a href="/pdf-studio/media/pdf-studio-guide.mp4" download="pdf-studio-guide.mp4" class="ps-btn ps-btn-secondary ps-btn-sm">⬇️ ดาวน์โหลดวิดีโอ</a>
+          <button type="button" id="guide-close" class="ps-btn ps-btn-ghost ps-btn-sm" title="ปิด (Esc)">✕</button>
+        </div>
+      </div>
+      <div class="ps-guide-body">
+        <div class="ps-guide-video-wrap">
+          <video id="guide-video" class="ps-guide-video" controls playsinline preload="metadata" poster="/pdf-studio/media/pdf-studio-guide-poster.jpg">
+            <source src="/pdf-studio/media/pdf-studio-guide.mp4" type="video/mp4" />
+            เบราว์เซอร์ของคุณไม่รองรับการเล่นวิดีโอ HTML5
+          </video>
+        </div>
+        <div class="ps-guide-chapters" id="guide-chapters" aria-label="ข้ามไปยังหัวข้อในวิดีโอ">
+          <span class="ps-guide-chapters-lbl">ข้ามไปดูหัวข้อ:</span>
+          <button type="button" class="ps-guide-chap is-active" data-seek="0"><span>0:00</span> เริ่มต้นใช้งาน</button>
+          <button type="button" class="ps-guide-chap" data-seek="14"><span>0:14</span> เลือกไฟล์และค้นหา</button>
+          <button type="button" class="ps-guide-chap" data-seek="39"><span>0:39</span> รวมไฟล์ / ทำงานด่วน</button>
+          <button type="button" class="ps-guide-chap" data-seek="52"><span>0:52</span> เปิดเอกสารและแก้ไข</button>
+          <button type="button" class="ps-guide-chap" data-seek="79"><span>1:19</span> คลังไฟล์ของฉัน</button>
+          <button type="button" class="ps-guide-chap" data-seek="91"><span>1:31</span> มือถือและแปลงไฟล์</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Vendor & App Scripts (exact required order) -->
   <script src="/lab-ux.js?v=20261216-1" defer></script>
   <script src="/vendor/pdf-studio/pdf-lib.min.js?v=20261222ux7"></script>
   <script src="/vendor/pdf-studio/fontkit.umd.min.js?v=20261222ux7"></script>
   <script src="/vendor/pdf-studio/jszip.min.js?v=20261222ux7"></script>
-  <script src="/pdf-studio/core.js?v=20261222doc4"></script>
-  <script src="/pdf-studio/tools-organize.js?v=20261222doc4"></script>
-  <script src="/pdf-studio/tools-convert.js?v=20261222doc4"></script>
-  <script src="/pdf-studio/tools-edit.js?v=20261222doc4" defer></script>
-  <script src="/pdf-studio/doc-workspace.js?v=20261222doc4" defer></script>
+  <script src="/pdf-studio/core.js?v=20261222doc5"></script>
+  <script src="/pdf-studio/tools-organize.js?v=20261222doc5"></script>
+  <script src="/pdf-studio/tools-convert.js?v=20261222doc5"></script>
+  <script src="/pdf-studio/tools-edit.js?v=20261222doc5" defer></script>
+  <script src="/pdf-studio/doc-workspace.js?v=20261222doc5" defer></script>
 </body>
 </html>

@@ -2359,7 +2359,8 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneB
         const s = getAgySession(callSessionId, model);
         if (!s.ready) {
             s.ready = agyTurn(s, agyPrimer(history), 40000).then(() => { s.primed = true; });
-            s.ready.catch((err) => { noteAgyFail(err); killAgySession(callSessionId); });
+            // ฆ่าเฉพาะโปรเซสของตัวเอง — ถ้าสลับรุ่นกลางสาย โปรเซสใหม่ที่สร้างทับต้องไม่โดนลูกหลง
+            s.ready.catch((err) => { noteAgyFail(err); if (agySessions.get(callSessionId) === s) killAgySession(callSessionId); });
         }
         return s.ready.then(() => s);
     }
@@ -2388,15 +2389,23 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneB
         const raw = JSON.parse(fs.readFileSync(PREFS_FILE, 'utf8'));
         if (BRAIN_CHOICES.includes(raw.liteBrain)) voicePrefs.liteBrain = raw.liteBrain;
     } catch (_) {}
-    async function setVoicePrefs(patch = {}) {
+    let prefsWriteChain = Promise.resolve();
+    function setVoicePrefs(patch = {}) {
         if (patch.liteBrain !== undefined) {
-            if (!BRAIN_CHOICES.includes(patch.liteBrain)) throw Object.assign(new Error('ไม่รู้จักสมองนี้'), { statusCode: 400 });
+            if (!BRAIN_CHOICES.includes(patch.liteBrain)) return Promise.reject(Object.assign(new Error('ไม่รู้จักสมองนี้'), { statusCode: 400 }));
             voicePrefs.liteBrain = patch.liteBrain;
         }
-        await fsp.mkdir(path.dirname(PREFS_FILE), { recursive: true });
-        await fsp.writeFile(PREFS_FILE + '.tmp', JSON.stringify(voicePrefs, null, 2), { mode: 0o600 });
-        await fsp.rename(PREFS_FILE + '.tmp', PREFS_FILE);
-        return { ...voicePrefs };
+        // เขียนทีละครั้ง + tmp ไม่ซ้ำชื่อ กัน POST ซ้อนกันแล้ว rename ชนกัน (ENOENT)
+        const write = async () => {
+            const tmp = `${PREFS_FILE}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`;
+            await fsp.mkdir(path.dirname(PREFS_FILE), { recursive: true });
+            await fsp.writeFile(tmp, JSON.stringify(voicePrefs, null, 2), { mode: 0o600 });
+            await fsp.rename(tmp, PREFS_FILE);
+            return { ...voicePrefs };
+        };
+        const run = prefsWriteChain.then(write, write);
+        prefsWriteChain = run.catch(() => {});
+        return run;
     }
 
     function toolDigest(toolEvents = []) {
@@ -2411,6 +2420,7 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneB
         const model = String(body.model || voicePrefs.liteBrain || '');
         if (!AGY_BRAIN_MODELS.includes(model)) return flashBrain({ ...body, model });
         const text = String(body.text || '').trim().slice(0, 2000);
+        if (!text) throw Object.assign(new Error('ไม่มีข้อความ'), { statusCode: 400 });
         const callSessionId = String(body.callSessionId || '').trim() || 'adhoc';
         const history = Array.isArray(body.history) ? body.history : [];
         const flash = async (reason, s) => {
@@ -2421,9 +2431,13 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneB
         // ภาพกล้อง/แชร์จอ, วางสาย/สลับโหมด, ต้องใช้ข้อมูลจริง → flash-lite ตรง (ไม่เสียเวลาถาม agy ก่อน)
         const existing = agySessions.get(callSessionId);
         if (typeof body.image === 'string' && body.image.startsWith('data:image/')) return flash('image', existing);
+        // วางสาย → ไม่เปิด agy (~350MB) ทิ้งไว้ตอนจบสาย (แอป Android ไม่เรียก /brain/end)
+        if (shouldForceHangup(text)) return flash('hangup', existing);
         if (needsTools(text)) {
-            if (!existing && agyAvailable()) ensureAgyReady(callSessionId, model.slice(4), history).catch(() => {});
-            return flash('tool', existing);
+            // อุ่น agy ไว้รับเทิร์นคุยถัดไป — ยกเว้นกำลังสลับไป Live (ไม่ใช้ agy แล้ว)
+            if (!existing && agyAvailable() && !SWITCH_LIVE_RE.test(text)) ensureAgyReady(callSessionId, model.slice(4), history).catch(() => {});
+            // ใช้ session ล่าสุด (อาจเพิ่งสร้างข้างบน) ให้ผลเครื่องมือเทิร์นแรกเข้า missed ของ Helium ด้วย
+            return flash('tool', agySessions.get(callSessionId));
         }
         if (!agyAvailable()) return flash('agy-cooldown', existing);
         const t0 = Date.now();
@@ -2867,6 +2881,7 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneB
         _tickScheduler: tickScheduler,
         _liveSetup: liveSetup,
         _tasks: () => tasks,
+        _agySessions: () => [...agySessions.entries()].map(([id, s]) => ({ id, model: s.model, missed: s.missed.length })),
         _schedules: () => schedules,
     };
 }

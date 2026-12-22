@@ -1458,6 +1458,14 @@
   document.body.classList.toggle('no-captions', !prefs.captions);
   $('optCaptions').onchange = () => { prefs.captions = $('optCaptions').checked; savePrefs(); document.body.classList.toggle('no-captions', !prefs.captions); };
 
+  // ผูกครั้งเดียว — loadConfig() ถูกเรียกซ้ำทุกครั้งที่วางสาย (fillSelect ตั้ง onchange ของมันเองแยกต่างหาก)
+  $('optLiteModel').addEventListener('change', () => {
+    api('/api/voice/prefs', { liteBrain: prefs.liteModel })
+      .then(() => toast(`ตั้งสมองเป็น ${brainName(prefs.liteModel)} แล้ว (ใช้กับแอป Android ด้วย)`))
+      .catch((e) => toast('บันทึกสมองไม่สำเร็จ: ' + e.message));
+    if (st.inCall) warmAgyBrain();
+  });
+
   async function loadConfig() {
     try {
       cfg = await api('/api/voice/config');
@@ -1468,12 +1476,6 @@
       fillSelect($('optLiteModel'), cfg.lite.models, prefs.liteModel, 'liteModel', (x) => (x.startsWith('agy:')
         ? `🧠 ${brainName(x)} (โควตา AGY ฟรี) + flash-lite ทำเครื่องมือ`
         : `${x} อย่างเดียว (จ่ายตาม token)`));
-      $('optLiteModel').addEventListener('change', () => {
-        api('/api/voice/prefs', { liteBrain: prefs.liteModel })
-          .then(() => toast(`ตั้งสมองเป็น ${brainName(prefs.liteModel)} แล้ว (ใช้กับแอป Android ด้วย)`))
-          .catch((e) => toast('บันทึกสมองไม่สำเร็จ: ' + e.message));
-        if (st.inCall) warmAgyBrain();
-      });
       if (cfg.agy && !cfg.agy.available && isAgyBrain()) toast(`${brainName(prefs.liteModel)} พักชั่วคราว — ใช้ flash-lite แทนจนกว่าจะกลับมา`, 5000);
       fillSelect($('optLiteVoice'), cfg.lite.ttsVoices, prefs.liteVoice, 'liteVoice', (x) => (x === 'device' ? 'เสียงมือถือ (ทันที)' : x.replace('vachana:', 'Vachana ')));
       const u = cfg.usage, r = cfg.usdThb;

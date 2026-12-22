@@ -365,3 +365,20 @@ test('hangup_call / brain hangup=true speaks farewell first, then ends call with
   assert.match(h.elements.get('status').textContent, /วางสายแล้ว/);
   assert.equal(h.stats.srInstances.length, srCountBefore, 'Must NOT reopen SpeechRecognition after hangup');
 });
+
+test('brain picker change listener is bound once even after repeated hangups re-run loadConfig()', async () => {
+  const h = createHarness({ withSR: true, prefs: { liteStt: 'auto' } });
+  for (let i = 0; i < 2; i++) {
+    h.startCall();
+    await sleep(120);
+    h.hangup();
+    await sleep(120);
+  }
+  const configLoads = h.stats.fetchCalls.filter((c) => c.url === '/api/voice/config').length;
+  assert.ok(configLoads >= 3, `loadConfig should have re-run after each hangup (got ${configLoads})`);
+  h.elements.get('optLiteModel').value = 'gemini-3.1-flash-lite';
+  h.elements.get('optLiteModel').dispatch('change');
+  await sleep(20);
+  const prefPosts = h.stats.fetchCalls.filter((c) => c.url === '/api/voice/prefs').length;
+  assert.equal(prefPosts, 1, 'one brain change must POST /api/voice/prefs exactly once');
+});

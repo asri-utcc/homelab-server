@@ -92,3 +92,81 @@ test('agy @@TOOL reply hands the turn to flash-lite and the reply never contains
         await endCall(mgr, sid);
     }
 });
+
+const warm = (mgr, model, callSessionId) => mgr.handle({ method: 'POST' }, {}, '/api/voice/brain/warm', null, { sendJson() {}, readJsonBody: async () => ({ model, callSessionId }) });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test('first turn is a tool (Android, no /warm): tool data still reaches Helium for the "แน่ใจหรอ" follow-up', async () => {
+    const g = mockGemini([
+        [{ functionCall: { name: 'list_scheduled_calls', args: {} } }],
+        [{ text: 'ตอนนี้ยังไม่มีรายการโทรปลุกขอรับ' }],
+    ]);
+    const mgr = createVoiceCallManager({ geminiManager: {} });
+    const sid = 'test_first_tool_' + process.pid;
+    try {
+        const tool = await mgr.brain({ text: 'ดูรายการโทรปลุกหน่อย', model: 'agy:gemini-helium-low', callSessionId: sid });
+        assert.equal(tool.brain.reason, 'tool');
+        const sess = mgr._agySessions().find((x) => x.id === sid);
+        assert.ok(sess && sess.missed >= 3, 'tool digest + both turns must be queued for Helium');
+        const follow = await mgr.brain({ text: 'แน่ใจหรอ', model: 'agy:gemini-helium-low', callSessionId: sid });
+        assert.equal(follow.brain.engine, 'agy');
+        assert.equal(follow.reply, 'ยืนยันตามข้อมูลจากระบบขอรับ');
+        assert.equal(g.bodies.length, 2, 'follow-up must not re-run the tool');
+    } finally {
+        g.restore();
+        await endCall(mgr, sid);
+    }
+});
+
+test('concurrent setVoicePrefs writes never collide (no ENOENT) and the last value wins', async () => {
+    const mgr = createVoiceCallManager({ geminiManager: {} });
+    const seq = ['agy:gemini-helium-low', 'gemini-2.5-flash-lite', 'agy:gemini-4-hydrogen-low', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
+    await Promise.all(seq.map((liteBrain) => mgr.setVoicePrefs({ liteBrain })));
+    const saved = JSON.parse(fs.readFileSync(process.env.VOICE_CALL_PREFS_FILE, 'utf8'));
+    assert.equal(saved.liteBrain, 'gemini-3.1-flash-lite');
+    const dir = path.dirname(process.env.VOICE_CALL_PREFS_FILE);
+    const base = path.basename(process.env.VOICE_CALL_PREFS_FILE);
+    assert.deepEqual(fs.readdirSync(dir).filter((f) => f.startsWith(base) && f.endsWith('.tmp')), []);
+});
+
+test('hangup / switch-to-live / empty text never spawn an agy process; hangup keeps reason=hangup; empty → 400', async () => {
+    const g = mockGemini([
+        [{ functionCall: { name: 'hangup_call', args: { reason: 'นายท่านสั่งวางสาย' } } }],
+        [{ text: 'ขอวางสายนะขอรับ' }],
+        [{ functionCall: { name: 'switch_call_mode', args: { target_mode: 'live' } } }],
+        [{ text: 'สลับเป็นโหมดไลฟ์ขอรับ' }],
+    ]);
+    const mgr = createVoiceCallManager({ geminiManager: {} });
+    const sid = 'test_hangup_' + process.pid;
+    try {
+        const bye = await mgr.brain({ text: 'วางสายเลย', model: 'agy:gemini-helium-low', callSessionId: sid });
+        assert.equal(bye.brain.reason, 'hangup');
+        assert.equal(bye.hangup, true);
+        const live = await mgr.brain({ text: 'สลับเป็นโหมดไลฟ์', model: 'agy:gemini-helium-low', callSessionId: sid });
+        assert.equal(live.brain.reason, 'tool');
+        assert.equal(live.switchMode, 'live');
+        await assert.rejects(mgr.brain({ text: '   ', model: 'agy:gemini-helium-low', callSessionId: sid }), (err) => err.statusCode === 400);
+        assert.deepEqual(mgr._agySessions().filter((x) => x.id === sid), []);
+    } finally {
+        g.restore();
+        await endCall(mgr, sid);
+    }
+});
+
+test('switching agy model while warming does not let the old process kill the new one', async () => {
+    const mgr = createVoiceCallManager({ geminiManager: {} });
+    const sid = 'test_switch_' + process.pid;
+    try {
+        await warm(mgr, 'agy:gemini-helium-low', sid);
+        await warm(mgr, 'agy:gemini-4-hydrogen-low', sid);
+        await sleep(150);
+        const sess = mgr._agySessions().find((x) => x.id === sid);
+        assert.ok(sess, 'new session must survive the old one being closed');
+        assert.equal(sess.model, 'gemini-4-hydrogen-low');
+        const out = await mgr.brain({ text: 'สวัสดีครับ', model: 'agy:gemini-4-hydrogen-low', callSessionId: sid });
+        assert.equal(out.brain.engine, 'agy');
+        assert.equal(out.brain.model, 'gemini-4-hydrogen-low');
+    } finally {
+        await endCall(mgr, sid);
+    }
+});

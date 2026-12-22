@@ -583,7 +583,8 @@
     const reopen = nextMenuEl && nextMenuEl.dataset.anchorId === anchor.dataset.nextAnchor;
     closeNextMenu();
     if (reopen) return;
-    const ids = nextToolIdsFor(item.name).filter((id) => tools.has(id));
+    const itemName = typeof item === 'function' ? (item.itemName || 'document.pdf') : item.name;
+    const ids = nextToolIdsFor(itemName).filter((id) => tools.has(id));
     if (!ids.length) return;
     const menu = document.createElement('div');
     menu.className = 'ps-next-menu';
@@ -595,10 +596,11 @@
       b.type = 'button';
       b.className = 'ps-next-menu-item';
       b.innerHTML = `<span>${t.icon || '📄'}</span><span>${escapeHtml(t.label)}</span>`;
-      b.addEventListener('click', () => {
+      b.addEventListener('click', async () => {
         closeNextMenu();
         if (viewerItem) closeViewer();
-        openTool(id, [toFile(item)]);
+        const resolved = typeof item === 'function' ? await item() : item;
+        if (resolved) openTool(id, [toFile(resolved)]);
       });
       menu.appendChild(b);
     }

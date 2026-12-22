@@ -153,6 +153,10 @@
           if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
             e.preventDefault();
             toggleSearchBar(true);
+          } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+            e.preventDefault();
+            const btn = $('doc-btn-done');
+            if (btn && !btn.disabled) btn.click();
           } else if (e.key === 'Escape') {
             const sb = $('doc-searchbar');
             if (sb && !sb.hidden) toggleSearchBar(false);
@@ -176,7 +180,13 @@
         const moreSlot = $('doc-more-slot');
         moreSlot.innerHTML = '';
         if (PdfStudio.makeNextButton) {
-          const btn = PdfStudio.makeNextButton(currentItem, '🧰 เครื่องมืออื่น ▾');
+          const getLatestItem = async () => {
+            if (!session.isDirty()) return currentItem;
+            const res = await exportEditedBlob();
+            return { ...currentItem, blob: res.blob, name: res.name, size: res.blob.size };
+          };
+          getLatestItem.itemName = currentItem.name;
+          const btn = PdfStudio.makeNextButton(getLatestItem, '🧰 เครื่องมืออื่น ▾');
           moreSlot.appendChild(btn);
         }
       }
@@ -946,16 +956,38 @@
                 if (sel && sel.type === 'stamp') ed.updateObject(sel.id, { includeDate: e.target.checked }, true);
               });
             } else if (state.mode === 'hyperlink' || activeType === 'hyperlink') {
+              const modeVal = sel ? (sel.linkMode || state.linkMode) : state.linkMode;
               const urlVal = sel ? (sel.url || state.linkUrl) : state.linkUrl;
+              const pageVal = sel ? (sel.targetPage || state.linkTargetPage) : state.linkTargetPage;
               const ulVal = sel ? !!sel.showUnderline : state.linkUnderline;
               left.innerHTML = `
-                <label class="pe-label">ลิงก์ปลายทาง (URL): <input type="url" class="pe-input" style="width:240px" value="${ed._esc(urlVal)}" data-p="url"></label>
+                <label class="pe-label">ประเภท:
+                  <select class="pe-select" data-p="lm">
+                    <option value="url" ${modeVal === 'url' ? 'selected' : ''}>เปิดเว็บ (URL)</option>
+                    <option value="page" ${modeVal === 'page' ? 'selected' : ''}>ข้ามไปหน้า</option>
+                  </select>
+                </label>
+                ${modeVal === 'page'
+                  ? `<label class="pe-label">หน้าปลายทาง: <input type="number" class="pe-input pe-input-sm" min="1" max="${ed.numPages || 999}" value="${pageVal}" data-p="pg"></label>`
+                  : `<label class="pe-label">URL: <input type="url" class="pe-input" style="width:220px" value="${ed._esc(urlVal)}" data-p="url"></label>`}
                 <label class="pe-label"><input type="checkbox" ${ulVal ? 'checked' : ''} data-p="ul"> ขีดเส้นใต้สีน้ำเงิน</label>
-                <span class="ps-muted">ลากครอบข้อความหรือพื้นที่ที่ต้องการใส่ลิงก์</span>
+                <span class="ps-muted">ลากครอบพื้นที่ที่ต้องการใส่ลิงก์</span>
               `;
-              left.querySelector('[data-p="url"]').addEventListener('input', (e) => {
+              left.querySelector('[data-p="lm"]').addEventListener('change', (e) => {
+                state.linkMode = e.target.value;
+                if (sel && sel.type === 'hyperlink') ed.updateObject(sel.id, { linkMode: e.target.value }, true);
+                ed.renderPropsBar && ed.renderPropsBar();
+              });
+              const uInp = left.querySelector('[data-p="url"]');
+              if (uInp) uInp.addEventListener('input', (e) => {
                 state.linkUrl = e.target.value;
                 if (sel && sel.type === 'hyperlink') ed.updateObject(sel.id, { url: e.target.value }, true);
+              });
+              const pInp = left.querySelector('[data-p="pg"]');
+              if (pInp) pInp.addEventListener('change', (e) => {
+                const v = Math.max(1, Number(e.target.value) || 1);
+                state.linkTargetPage = v;
+                if (sel && sel.type === 'hyperlink') ed.updateObject(sel.id, { targetPage: v }, true);
               });
               left.querySelector('[data-p="ul"]').addEventListener('change', (e) => {
                 state.linkUnderline = e.target.checked;

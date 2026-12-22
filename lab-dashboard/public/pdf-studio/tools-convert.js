@@ -7,33 +7,39 @@
   async function rasterizePdfToPdf(ctx, { dpi = 150, quality = 0.7, grayscale = false }) {
     const f = ctx.files[0];
     const pdfjsDoc = await ctx.openPdfjs(f);
-    const outDoc = await ctx.PDFLib.PDFDocument.create();
-    const scale = dpi / 72;
+    try {
+      const outDoc = await ctx.PDFLib.PDFDocument.create();
+      const scale = dpi / 72;
 
-    for (let p = 1; p <= pdfjsDoc.numPages; p++) {
-      if (ctx.signal.aborted) throw new DOMException('Aborted', 'AbortError');
-      ctx.progress(Math.round((p / pdfjsDoc.numPages) * 90), `กำลังประมวลผลหน้า ${p}/${pdfjsDoc.numPages}...`);
-      const { canvas, viewport } = await ctx.renderPage(pdfjsDoc, p, scale);
+      for (let p = 1; p <= pdfjsDoc.numPages; p++) {
+        if (ctx.signal.aborted) throw new DOMException('Aborted', 'AbortError');
+        ctx.progress(Math.round((p / pdfjsDoc.numPages) * 90), `กำลังประมวลผลหน้า ${p}/${pdfjsDoc.numPages}...`);
+        const { canvas, viewport } = await ctx.renderPage(pdfjsDoc, p, scale);
 
-      if (grayscale) {
-        const c2d = canvas.getContext('2d');
-        const imgData = c2d.getImageData(0, 0, canvas.width, canvas.height);
-        const d = imgData.data;
-        for (let i = 0; i < d.length; i += 4) {
-          const g = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-          d[i] = d[i + 1] = d[i + 2] = g;
+        if (grayscale) {
+          const c2d = canvas.getContext('2d');
+          const imgData = c2d.getImageData(0, 0, canvas.width, canvas.height);
+          const d = imgData.data;
+          for (let i = 0; i < d.length; i += 4) {
+            const g = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+            d[i] = d[i + 1] = d[i + 2] = g;
+          }
+          c2d.putImageData(imgData, 0, 0);
         }
-        c2d.putImageData(imgData, 0, 0);
-      }
 
-      const jpgBlob = await ctx.canvasToBlob(canvas, 'image/jpeg', quality);
-      const jpgImg = await outDoc.embedJpg(new Uint8Array(await jpgBlob.arrayBuffer()));
-      const ptW = viewport.width / scale;
-      const ptH = viewport.height / scale;
-      const page = outDoc.addPage([ptW, ptH]);
-      page.drawImage(jpgImg, { x: 0, y: 0, width: ptW, height: ptH });
+        const jpgBlob = await ctx.canvasToBlob(canvas, 'image/jpeg', quality);
+        const jpgImg = await outDoc.embedJpg(new Uint8Array(await jpgBlob.arrayBuffer()));
+        const ptW = viewport.width / scale;
+        const ptH = viewport.height / scale;
+        const page = outDoc.addPage([ptW, ptH]);
+        page.drawImage(jpgImg, { x: 0, y: 0, width: ptW, height: ptH });
+      }
+      return outDoc.save({ useObjectStreams: true });
+    } finally {
+      if (pdfjsDoc && typeof pdfjsDoc.destroy === 'function') {
+        try { pdfjsDoc.destroy(); } catch (_) {}
+      }
     }
-    return outDoc.save({ useObjectStreams: true });
   }
 
   async function loadImageElement(file) {
@@ -157,47 +163,53 @@
     async run(ctx) {
       const f = ctx.files[0];
       const pdfjsDoc = await ctx.openPdfjs(f);
-      const outDoc = await ctx.PDFLib.PDFDocument.create();
-      const font = await ctx.embedThaiFont(outDoc);
-      const scale = 2.0;
+      try {
+        const outDoc = await ctx.PDFLib.PDFDocument.create();
+        const font = await ctx.embedThaiFont(outDoc);
+        const scale = 2.0;
 
-      for (let p = 1; p <= pdfjsDoc.numPages; p++) {
-        if (ctx.signal.aborted) throw new DOMException('Aborted', 'AbortError');
-        const basePct = Math.round(((p - 1) / pdfjsDoc.numPages) * 90);
-        ctx.progress(basePct, `กำลังทำ OCR หน้า ${p}/${pdfjsDoc.numPages}...`);
+        for (let p = 1; p <= pdfjsDoc.numPages; p++) {
+          if (ctx.signal.aborted) throw new DOMException('Aborted', 'AbortError');
+          const basePct = Math.round(((p - 1) / pdfjsDoc.numPages) * 90);
+          ctx.progress(basePct, `กำลังทำ OCR หน้า ${p}/${pdfjsDoc.numPages}...`);
 
-        const { canvas, viewport } = await ctx.renderPage(pdfjsDoc, p, scale);
-        const jpgBlob = await ctx.canvasToBlob(canvas, 'image/jpeg', 0.85);
-        const jpgImg = await outDoc.embedJpg(new Uint8Array(await jpgBlob.arrayBuffer()));
+          const { canvas, viewport } = await ctx.renderPage(pdfjsDoc, p, scale);
+          const jpgBlob = await ctx.canvasToBlob(canvas, 'image/jpeg', 0.85);
+          const jpgImg = await outDoc.embedJpg(new Uint8Array(await jpgBlob.arrayBuffer()));
 
-        const ptW = viewport.width / scale;
-        const ptH = viewport.height / scale;
-        const page = outDoc.addPage([ptW, ptH]);
-        page.drawImage(jpgImg, { x: 0, y: 0, width: ptW, height: ptH });
+          const ptW = viewport.width / scale;
+          const ptH = viewport.height / scale;
+          const page = outDoc.addPage([ptW, ptH]);
+          page.drawImage(jpgImg, { x: 0, y: 0, width: ptW, height: ptH });
 
-        const data = await ctx.ocr(canvas, ctx.opts.lang || 'tha+eng', (pct) => {
-          ctx.progress(basePct + Math.round((pct / 100) * (90 / pdfjsDoc.numPages)), `OCR หน้า ${p}/${pdfjsDoc.numPages} (${pct}%)`);
-        });
+          const data = await ctx.ocr(canvas, ctx.opts.lang || 'tha+eng', (pct) => {
+            ctx.progress(basePct + Math.round((pct / 100) * (90 / pdfjsDoc.numPages)), `OCR หน้า ${p}/${pdfjsDoc.numPages} (${pct}%)`);
+          });
 
-        for (const word of (data.words || [])) {
-          const text = (word.text || '').trim();
-          if (!text || !word.bbox) continue;
-          const x = word.bbox.x0 / scale;
-          const h = Math.max(6, (word.bbox.y1 - word.bbox.y0) / scale);
-          const y = ptH - (word.bbox.y1 / scale);
-          try {
-            page.drawText(text, { x, y, size: h * 0.85, font, opacity: 0 });
-          } catch {
-            // Skip unencodable glyphs gracefully
+          for (const word of (data.words || [])) {
+            const text = (word.text || '').trim();
+            if (!text || !word.bbox) continue;
+            const x = word.bbox.x0 / scale;
+            const h = Math.max(6, (word.bbox.y1 - word.bbox.y0) / scale);
+            const y = ptH - (word.bbox.y1 / scale);
+            try {
+              page.drawText(text, { x, y, size: h * 0.85, font, opacity: 0 });
+            } catch {
+              // Skip unencodable glyphs gracefully
+            }
           }
         }
-      }
 
-      const bytes = await outDoc.save();
-      return [{
-        name: `${ctx.utils.baseName(f.name)}_ocr.pdf`,
-        blob: new Blob([bytes], { type: 'application/pdf' }),
-      }];
+        const bytes = await outDoc.save();
+        return [{
+          name: `${ctx.utils.baseName(f.name)}_ocr.pdf`,
+          blob: new Blob([bytes], { type: 'application/pdf' }),
+        }];
+      } finally {
+        if (pdfjsDoc && typeof pdfjsDoc.destroy === 'function') {
+          try { pdfjsDoc.destroy(); } catch (_) {}
+        }
+      }
     },
   });
 
@@ -230,12 +242,18 @@
 
       if (ext === 'pdf') {
         const pdfjsDoc = await ctx.openPdfjs(f);
-        for (let p = 1; p <= pdfjsDoc.numPages; p++) {
-          if (ctx.signal.aborted) throw new DOMException('Aborted', 'AbortError');
-          ctx.progress(Math.round((p / pdfjsDoc.numPages) * 90), `กำลังอ่านหน้า ${p}/${pdfjsDoc.numPages}...`);
-          const { canvas } = await ctx.renderPage(pdfjsDoc, p, 2.0);
-          const data = await ctx.ocr(canvas, ctx.opts.lang || 'tha+eng');
-          chunks.push(`--- หน้า ${p} ---\n${(data.text || '').trim()}`);
+        try {
+          for (let p = 1; p <= pdfjsDoc.numPages; p++) {
+            if (ctx.signal.aborted) throw new DOMException('Aborted', 'AbortError');
+            ctx.progress(Math.round((p / pdfjsDoc.numPages) * 90), `กำลังอ่านหน้า ${p}/${pdfjsDoc.numPages}...`);
+            const { canvas } = await ctx.renderPage(pdfjsDoc, p, 2.0);
+            const data = await ctx.ocr(canvas, ctx.opts.lang || 'tha+eng');
+            chunks.push(`--- หน้า ${p} ---\n${(data.text || '').trim()}`);
+          }
+        } finally {
+          if (pdfjsDoc && typeof pdfjsDoc.destroy === 'function') {
+            try { pdfjsDoc.destroy(); } catch (_) {}
+          }
         }
       } else {
         ctx.progress(20, 'กำลังวิเคราะห์รูปภาพ...');
@@ -265,18 +283,24 @@
     async run(ctx) {
       const f = ctx.files[0];
       const pdfjsDoc = await ctx.openPdfjs(f);
-      const out = [];
-      for (let p = 1; p <= pdfjsDoc.numPages; p++) {
-        ctx.progress(Math.round((p / pdfjsDoc.numPages) * 95), `กำลังดึงข้อความหน้า ${p}/${pdfjsDoc.numPages}...`);
-        const page = await pdfjsDoc.getPage(p);
-        const tc = await page.getTextContent();
-        const line = tc.items.map((it) => it.str).join(' ');
-        out.push(`--- หน้า ${p} ---\n${line}`);
+      try {
+        const out = [];
+        for (let p = 1; p <= pdfjsDoc.numPages; p++) {
+          ctx.progress(Math.round((p / pdfjsDoc.numPages) * 95), `กำลังดึงข้อความหน้า ${p}/${pdfjsDoc.numPages}...`);
+          const page = await pdfjsDoc.getPage(p);
+          const tc = await page.getTextContent();
+          const line = tc.items.map((it) => it.str).join(' ');
+          out.push(`--- หน้า ${p} ---\n${line}`);
+        }
+        return [{
+          name: `${ctx.utils.baseName(f.name)}.txt`,
+          blob: new Blob([out.join('\n\n')], { type: 'text/plain;charset=utf-8' }),
+        }];
+      } finally {
+        if (pdfjsDoc && typeof pdfjsDoc.destroy === 'function') {
+          try { pdfjsDoc.destroy(); } catch (_) {}
+        }
       }
-      return [{
-        name: `${ctx.utils.baseName(f.name)}.txt`,
-        blob: new Blob([out.join('\n\n')], { type: 'text/plain;charset=utf-8' }),
-      }];
     },
   });
 
@@ -317,20 +341,33 @@
         const ext = ctx.utils.extOf(f.name);
         if (ext === 'pdf') {
           const pdfjsDoc = await ctx.openPdfjs(f);
-          for (let p = 1; p <= pdfjsDoc.numPages; p++) {
-            const { canvas } = await ctx.renderPage(pdfjsDoc, p, 2.0);
-            enhanceCanvas(canvas);
-            const blob = await ctx.canvasToBlob(canvas, 'image/jpeg', 0.85);
-            const img = await outDoc.embedJpg(new Uint8Array(await blob.arrayBuffer()));
-            const page = outDoc.addPage([img.width, img.height]);
-            page.drawImage(img, { x: 0, y: 0, width: img.width, height: img.height });
+          try {
+            const scale = 2.0;
+            for (let p = 1; p <= pdfjsDoc.numPages; p++) {
+              if (ctx.signal.aborted) throw new DOMException('Aborted', 'AbortError');
+              const { canvas, viewport } = await ctx.renderPage(pdfjsDoc, p, scale);
+              enhanceCanvas(canvas);
+              const blob = await ctx.canvasToBlob(canvas, 'image/jpeg', 0.85);
+              const img = await outDoc.embedJpg(new Uint8Array(await blob.arrayBuffer()));
+              const ptW = viewport.width / scale;
+              const ptH = viewport.height / scale;
+              const page = outDoc.addPage([ptW, ptH]);
+              page.drawImage(img, { x: 0, y: 0, width: ptW, height: ptH });
+            }
+          } finally {
+            if (pdfjsDoc && typeof pdfjsDoc.destroy === 'function') {
+              try { pdfjsDoc.destroy(); } catch (_) {}
+            }
           }
         } else {
           const imgEl = await loadImageElement(f);
           const c = document.createElement('canvas');
           c.width = imgEl.naturalWidth || imgEl.width;
           c.height = imgEl.naturalHeight || imgEl.height;
-          c.getContext('2d').drawImage(imgEl, 0, 0);
+          const c2d = c.getContext('2d');
+          c2d.fillStyle = '#ffffff';
+          c2d.fillRect(0, 0, c.width, c.height);
+          c2d.drawImage(imgEl, 0, 0);
           enhanceCanvas(c);
           const blob = await ctx.canvasToBlob(c, 'image/jpeg', 0.85);
           const img = await outDoc.embedJpg(new Uint8Array(await blob.arrayBuffer()));
@@ -374,17 +411,23 @@
       async run(ctx) {
         const f = ctx.files[0];
         const pdfjsDoc = await ctx.openPdfjs(f);
-        const scale = (parseInt(ctx.opts.dpi, 10) || 150) / 72;
-        const base = ctx.utils.baseName(f.name);
-        const outputs = [];
-        for (let p = 1; p <= pdfjsDoc.numPages; p++) {
-          if (ctx.signal.aborted) throw new DOMException('Aborted', 'AbortError');
-          ctx.progress(Math.round((p / pdfjsDoc.numPages) * 95), `กำลังแปลงหน้า ${p}/${pdfjsDoc.numPages}...`);
-          const { canvas } = await ctx.renderPage(pdfjsDoc, p, scale);
-          const blob = await ctx.canvasToBlob(canvas, mime, 0.9);
-          outputs.push({ name: `${base}_page${p}.${ext}`, blob });
+        try {
+          const scale = (parseInt(ctx.opts.dpi, 10) || 150) / 72;
+          const base = ctx.utils.baseName(f.name);
+          const outputs = [];
+          for (let p = 1; p <= pdfjsDoc.numPages; p++) {
+            if (ctx.signal.aborted) throw new DOMException('Aborted', 'AbortError');
+            ctx.progress(Math.round((p / pdfjsDoc.numPages) * 95), `กำลังแปลงหน้า ${p}/${pdfjsDoc.numPages}...`);
+            const { canvas } = await ctx.renderPage(pdfjsDoc, p, scale);
+            const blob = await ctx.canvasToBlob(canvas, mime, 0.9);
+            outputs.push({ name: `${base}_page${p}.${ext}`, blob });
+          }
+          return outputs;
+        } finally {
+          if (pdfjsDoc && typeof pdfjsDoc.destroy === 'function') {
+            try { pdfjsDoc.destroy(); } catch (_) {}
+          }
         }
-        return outputs;
       },
     });
   }
@@ -427,7 +470,10 @@
         const c = document.createElement('canvas');
         c.width = imgEl.naturalWidth || imgEl.width;
         c.height = imgEl.naturalHeight || imgEl.height;
-        c.getContext('2d').drawImage(imgEl, 0, 0);
+        const c2d = c.getContext('2d');
+        c2d.fillStyle = '#ffffff';
+        c2d.fillRect(0, 0, c.width, c.height);
+        c2d.drawImage(imgEl, 0, 0);
         const blob = await ctx.canvasToBlob(c, 'image/jpeg', 0.9);
         const embedded = await outDoc.embedJpg(new Uint8Array(await blob.arrayBuffer()));
 
@@ -478,10 +524,24 @@
       const lineHeight = size * 1.45;
 
       const lines = [];
+      const sanitizeLine = (s) => {
+        const normalized = s.replace(/\t/g, '    ').replace(/[\u200B-\u200D\uFEFF\x00-\x08\x0B\x0C\x0E-\x1F]/g, '');
+        let safe = '';
+        for (const ch of Array.from(normalized)) {
+          try {
+            font.widthOfTextAtSize(ch, size);
+            safe += ch;
+          } catch {
+            safe += ' ';
+          }
+        }
+        return safe;
+      };
       for (const rawLine of text.replace(/\r\n/g, '\n').split('\n')) {
-        if (!rawLine) { lines.push(''); continue; }
+        const cleanLine = sanitizeLine(rawLine);
+        if (!cleanLine) { lines.push(''); continue; }
         let cur = '';
-        for (const ch of rawLine) {
+        for (const ch of Array.from(cleanLine)) {
           const test = cur + ch;
           if (font.widthOfTextAtSize(test, size) > maxWidth && cur) {
             lines.push(cur);
@@ -527,32 +587,38 @@
     async run(ctx) {
       const f = ctx.files[0];
       const pdfjsDoc = await ctx.openPdfjs(f);
-      const parts = [
-        '<!doctype html><html lang="th"><head><meta charset="utf-8">',
-        `<title>${ctx.utils.escapeHtml(f.name)}</title>`,
-        '<style>body{font-family:sans-serif;max-width:900px;margin:24px auto;padding:0 16px;background:#f5f5f5}.page{background:#fff;padding:20px;margin-bottom:20px;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.1)}img{max-width:100%;height:auto;display:block;margin-bottom:12px}pre{white-space:pre-wrap;font-family:inherit;line-height:1.6}</style>',
-        '</head><body>',
-      ];
+      try {
+        const parts = [
+          '<!doctype html><html lang="th"><head><meta charset="utf-8">',
+          `<title>${ctx.utils.escapeHtml(f.name)}</title>`,
+          '<style>body{font-family:sans-serif;max-width:900px;margin:24px auto;padding:0 16px;background:#f5f5f5}.page{background:#fff;padding:20px;margin-bottom:20px;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.1)}img{max-width:100%;height:auto;display:block;margin-bottom:12px}pre{white-space:pre-wrap;font-family:inherit;line-height:1.6}</style>',
+          '</head><body>',
+        ];
 
-      for (let p = 1; p <= pdfjsDoc.numPages; p++) {
-        if (ctx.signal.aborted) throw new DOMException('Aborted', 'AbortError');
-        ctx.progress(Math.round((p / pdfjsDoc.numPages) * 95), `กำลังแปลงหน้า ${p}/${pdfjsDoc.numPages}...`);
-        const page = await pdfjsDoc.getPage(p);
-        const tc = await page.getTextContent();
-        const text = tc.items.map((it) => it.str).join(' ');
-        let imgTag = '';
-        if (ctx.opts.includeImages) {
-          const { canvas } = await ctx.renderPage(pdfjsDoc, p, 1.3);
-          imgTag = `<img src="${canvas.toDataURL('image/jpeg', 0.82)}" alt="Page ${p}" />`;
+        for (let p = 1; p <= pdfjsDoc.numPages; p++) {
+          if (ctx.signal.aborted) throw new DOMException('Aborted', 'AbortError');
+          ctx.progress(Math.round((p / pdfjsDoc.numPages) * 95), `กำลังแปลงหน้า ${p}/${pdfjsDoc.numPages}...`);
+          const page = await pdfjsDoc.getPage(p);
+          const tc = await page.getTextContent();
+          const text = tc.items.map((it) => it.str).join(' ');
+          let imgTag = '';
+          if (ctx.opts.includeImages) {
+            const { canvas } = await ctx.renderPage(pdfjsDoc, p, 1.3);
+            imgTag = `<img src="${canvas.toDataURL('image/jpeg', 0.82)}" alt="Page ${p}" />`;
+          }
+          parts.push(`<section class="page"><h3>หน้า ${p}</h3>${imgTag}<pre>${ctx.utils.escapeHtml(text)}</pre></section>`);
         }
-        parts.push(`<section class="page"><h3>หน้า ${p}</h3>${imgTag}<pre>${ctx.utils.escapeHtml(text)}</pre></section>`);
-      }
-      parts.push('</body></html>');
+        parts.push('</body></html>');
 
-      return [{
-        name: `${ctx.utils.baseName(f.name)}.html`,
-        blob: new Blob([parts.join('\n')], { type: 'text/html;charset=utf-8' }),
-      }];
+        return [{
+          name: `${ctx.utils.baseName(f.name)}.html`,
+          blob: new Blob([parts.join('\n')], { type: 'text/html;charset=utf-8' }),
+        }];
+      } finally {
+        if (pdfjsDoc && typeof pdfjsDoc.destroy === 'function') {
+          try { pdfjsDoc.destroy(); } catch (_) {}
+        }
+      }
     },
   });
 

@@ -185,6 +185,9 @@
       .pe-obj-inner { width:100%; height:100%; overflow:hidden; position:relative; box-sizing:border-box; }
       .pe-obj-del { position:absolute; top:-11px; right:-11px; width:22px; height:22px; border-radius:50%; background:#dc2626; color:#fff; border:2px solid #fff; font-size:12px; line-height:1; display:none; align-items:center; justify-content:center; cursor:pointer; z-index:20; box-shadow:0 1px 4px rgba(0,0,0,.25); padding:0; }
       .pe-obj.selected .pe-obj-del { display:flex; }
+      .pe-obj-drag { position:absolute; top:-11px; left:-11px; width:22px; height:22px; border-radius:50%; background:#2563eb; color:#fff; border:2px solid #fff; font-size:11px; line-height:1; display:none; align-items:center; justify-content:center; cursor:grab; z-index:20; box-shadow:0 1px 4px rgba(0,0,0,.25); padding:0; user-select:none; }
+      .pe-obj-drag:active { cursor:grabbing; }
+      .pe-obj.is-text.selected .pe-obj-drag { display:flex; }
       .pe-handle { position:absolute; width:10px; height:10px; background:#fff; border:2px solid #2563eb; border-radius:2px; display:none; z-index:15; }
       .pe-obj.selected .pe-handle { display:block; }
       .pe-handle.nw { left:-6px; top:-6px; cursor:nwse-resize; }
@@ -454,7 +457,8 @@
     const padX = opts.padX != null ? opts.padX : 2;
     const padY = opts.padY != null ? opts.padY : 2;
     const maxW = Math.max(10, rect.w - padX * 2);
-    const lines = wrapLines(text, font, fSize, opts.wrap !== false ? maxW : 0);
+    const normalized = String(text || '').replace(/\t/g, '    ').replace(/[\u200B-\u200D\uFEFF\x00-\x08\x0B\x0C\x0E-\x1F]/g, '');
+    const lines = wrapLines(normalized, font, fSize, opts.wrap !== false ? maxW : 0);
     let y = rect.y + rect.h - padY - fSize * 0.88;
     for (const line of lines) {
       if (line.length > 0) {
@@ -468,16 +472,26 @@
             opacity: opacity != null ? opacity : 1,
           });
         } catch (err) {
-          // Strip unsupported glyphs only if fallback Helvetica is active
-          const safe = line.replace(/[^\x20-\x7E]/g, '?');
-          page.drawText(safe, {
-            x: rect.x + padX,
-            y,
-            size: fSize,
-            font,
-            color,
-            opacity: opacity != null ? opacity : 1,
-          });
+          // Keep all glyphs supported by the embedded font (Thai + ASCII) and drop only unencodable ones
+          let safe = '';
+          for (const ch of Array.from(line)) {
+            try {
+              font.encodeText(ch);
+              safe += ch;
+            } catch (_) {
+              safe += ' ';
+            }
+          }
+          if (safe.trim()) {
+            page.drawText(safe, {
+              x: rect.x + padX,
+              y,
+              size: fSize,
+              font,
+              color,
+              opacity: opacity != null ? opacity : 1,
+            });
+          }
         }
       }
       y -= lh;
@@ -904,6 +918,7 @@
       window.addEventListener('keydown', this._boundKeyDown);
       window.addEventListener('pointermove', this._boundPointerMove);
       window.addEventListener('pointerup', this._boundPointerUp);
+      window.addEventListener('pointercancel', this._boundPointerUp);
 
       if (typeof this.cfg.onReady === 'function') {
         await this.cfg.onReady(this);
@@ -1497,6 +1512,12 @@
         ds.obj.y = pdfRect.y;
         ds.obj.w = Math.max(6, pdfRect.w);
         ds.obj.h = Math.max(6, pdfRect.h);
+        if (ds.obj.type === 'line' || ds.obj.type === 'arrow') {
+          ds.obj.x1 = ds.obj.x + ((ds.obj.x1 - oldX) / oldW) * ds.obj.w;
+          ds.obj.y1 = ds.obj.y + ((ds.obj.y1 - oldY) / oldH) * ds.obj.h;
+          ds.obj.x2 = ds.obj.x + ((ds.obj.x2 - oldX) / oldW) * ds.obj.w;
+          ds.obj.y2 = ds.obj.y + ((ds.obj.y2 - oldY) / oldH) * ds.obj.h;
+        }
         if (ds.obj.type === 'freehand' && ds.obj.points) {
           ds.obj.points = ds.obj.points.map(pt => ({
             x: ds.obj.x + ((pt.x - oldX) / oldW) * ds.obj.w,
@@ -1672,6 +1693,15 @@
         inner.className = 'pe-obj-inner';
         this._renderObjVisual(inner, obj, pInfo, div);
         div.appendChild(inner);
+
+        // Drag handle for text boxes (since textarea fills inner area)
+        if (isTextObj) {
+          const drag = document.createElement('div');
+          drag.className = 'pe-obj-drag';
+          drag.textContent = '⠿';
+          drag.title = 'ลากเพื่อย้ายตำแหน่งข้อความ';
+          div.appendChild(drag);
+        }
 
         // Delete button
         const del = document.createElement('button');
@@ -2135,6 +2165,7 @@
       window.removeEventListener('keydown', this._boundKeyDown);
       window.removeEventListener('pointermove', this._boundPointerMove);
       window.removeEventListener('pointerup', this._boundPointerUp);
+      window.removeEventListener('pointercancel', this._boundPointerUp);
       if (this.pdfjsDoc && typeof this.pdfjsDoc.destroy === 'function') {
         try { this.pdfjsDoc.destroy(); } catch (_) {}
       }
@@ -2236,7 +2267,13 @@
     document.body.appendChild(bg);
 
     let mode = 'draw';
-    const close = () => bg.remove();
+    const onModalKey = (e) => { if (e.key === 'Escape') close(); };
+    const close = () => {
+      document.removeEventListener('keydown', onModalKey);
+      bg.remove();
+    };
+    document.addEventListener('keydown', onModalKey);
+    bg.addEventListener('mousedown', (e) => { if (e.target === bg) close(); });
     bg.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', close));
 
     // Tabs
@@ -2283,6 +2320,7 @@
       dctx.stroke();
     });
     drawCanvas.addEventListener('pointerup', () => { drawing = false; });
+    drawCanvas.addEventListener('pointercancel', () => { drawing = false; });
     bg.querySelector('[data-sig="clear"]').addEventListener('click', () => {
       dctx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
       hasDraw = false;
@@ -2446,17 +2484,21 @@
             }
           },
           onDrawComplete({ pdfRect, pInfo }, ed) {
-            ed.addObject({
+            const created = ed.addObject({
               type: 'text',
               pageIndex: pInfo.pageIndex,
               x: pdfRect.x, y: pdfRect.y,
               w: Math.max(pdfRect.w, 120), h: Math.max(pdfRect.h, 28),
               text: 'พิมพ์ข้อความที่นี่',
               fontSize: Number(ed.toolState.fontSize) || 14,
+              fontFamily: ed.toolState.fontFamily || 'sarabun',
+              bold: !!ed.toolState.bold,
+              italic: !!ed.toolState.italic,
               color: ed.toolState.color || '#111827',
               bgColor: ed.toolState.fillColor || '#ffffff',
             });
             ed.setAction('select');
+            ed.focusTextObject(created.id, true);
           },
           renderProps(bar, sel, ed) {
             const fFam = sel ? (sel.fontFamily || 'sarabun') : (ed.toolState.fontFamily || 'sarabun');
@@ -2552,12 +2594,14 @@
           initialState: { color: '#dc2626', fillColor: '#ffffff', useFill: false, fontSize: 16, strokeWidth: 2 },
           onDrawComplete({ action, pInfo, pdfRect, p1, p2 }, ed) {
             if (action === 'text') {
-              ed.addObject({
+              const created = ed.addObject({
                 type: 'text', pageIndex: pInfo.pageIndex,
                 x: pdfRect.x, y: pdfRect.y, w: Math.max(pdfRect.w, 130), h: Math.max(pdfRect.h, 30),
-                text: 'ข้อความใหม่', fontSize: ed.toolState.fontSize, color: ed.toolState.color, bgColor: 'transparent',
+                text: 'ข้อความใหม่', fontSize: ed.toolState.fontSize, fontFamily: ed.toolState.fontFamily || 'sarabun',
+                color: ed.toolState.color, bgColor: 'transparent',
               });
               ed.setAction('select');
+              ed.focusTextObject(created.id, true);
             } else if (action === 'rect' || action === 'ellipse') {
               ed.addObject({
                 type: action, pageIndex: pInfo.pageIndex,
@@ -4033,8 +4077,14 @@
         const PDFLib = ctx.PDFLib || window.PDFLib;
         const file = ctx.files[0];
         const pdfDoc = await loadPdfSafe(ctx, file);
-        const form = pdfDoc.getForm();
-        const fields = form.getFields();
+        let fields = [];
+        try {
+          const form = pdfDoc.getForm();
+          fields = form.getFields();
+        } catch (err) {
+          console.warn('No readable AcroForm:', err);
+          fields = [];
+        }
 
         el.innerHTML = '';
         const wrap = document.createElement('div');

@@ -94,7 +94,7 @@
       if (vd) vd.hidden = false;
       document.body.classList.add('ps-in-doc');
       if (location.hash !== '#doc') {
-        history.replaceState(null, '', '#doc');
+        history.pushState(null, '', '#doc');
       }
 
       const stage = $('doc-stage');
@@ -127,6 +127,8 @@
         pageModified: false,
         searchMatches: [],
         searchIdx: -1,
+        searchSeq: 0,
+        textHitSeq: 0,
       };
 
       const imgPicker = document.createElement('input');
@@ -166,7 +168,7 @@
       activeSession = session;
       document.addEventListener('keydown', session.onKey);
 
-      function updateHeader() {
+      function updateHeader(rebuildMore) {
         $('doc-title').textContent = currentItem.name;
         const pages = session.editor ? session.editor.numPages : 0;
         const pageTxt = pages ? `${pages} หน้า · ` : '';
@@ -178,8 +180,8 @@
           doneBtn.textContent = dirty ? '✓ บันทึกและเสร็จสิ้น' : '✓ เสร็จสิ้น';
         }
         const moreSlot = $('doc-more-slot');
-        moreSlot.innerHTML = '';
-        if (PdfStudio.makeNextButton) {
+        if (moreSlot && (rebuildMore || !moreSlot.childNodes.length) && PdfStudio.makeNextButton) {
+          moreSlot.innerHTML = '';
           const getLatestItem = async () => {
             if (!session.isDirty()) return currentItem;
             const res = await exportEditedBlob();
@@ -209,16 +211,21 @@
         updateHeader();
       }
 
-      async function populateTextHits(pInfo, ed) {
+      async function populateTextHits(pInfo, ed, seq) {
         if (!pInfo || !pInfo.viewport) return;
         pInfo.overlayEl.querySelectorAll('.pe-text-hit').forEach((n) => n.remove());
         if (state.mode !== 'edit-text') return;
+        const mySeq = seq != null ? seq : state.textHitSeq;
         try {
           if (!pInfo._cachedTextLines) {
             const pdfPage = await ed.pdfjsDoc.getPage(pInfo.pageNum);
             const tc = await pdfPage.getTextContent();
             pInfo._cachedTextLines = kit.extractTextLines(tc);
           }
+          if (state.mode !== 'edit-text' || mySeq !== state.textHitSeq || activeSession !== session || ed.destroyed) {
+            return;
+          }
+          pInfo.overlayEl.querySelectorAll('.pe-text-hit').forEach((n) => n.remove());
           for (const ln of pInfo._cachedTextLines) {
             const pct = ed.pdfRectToCssPct(pInfo, ln);
             const hit = document.createElement('div');
@@ -271,9 +278,33 @@
       async function refreshAllTextHits() {
         const ed = session.editor;
         if (!ed) return;
+        const seq = ++state.textHitSeq;
         for (const p of ed.pages) {
-          if (p.viewport) await populateTextHits(p, ed);
+          if (p.viewport) await populateTextHits(p, ed, seq);
         }
+      }
+
+      function getPageCenteredBox(ed, boxW, boxH) {
+        const pInfo = ed.pages[ed.currentPageIdx] || ed.pages[0];
+        if (pInfo && pInfo.viewport) {
+          const vp = pInfo.viewport;
+          const pCenter = vp.convertToPdfPoint(vp.width / 2, vp.height / 2);
+          const pTL = vp.convertToPdfPoint(0, 0);
+          const pBR = vp.convertToPdfPoint(vp.width, vp.height);
+          const minX = Math.min(pTL[0], pBR[0]);
+          const maxX = Math.max(pTL[0], pBR[0]);
+          const minY = Math.min(pTL[1], pBR[1]);
+          const maxY = Math.max(pTL[1], pBR[1]);
+          const w = Math.min(boxW, Math.max(40, (maxX - minX) * 0.7));
+          const h = Math.min(boxH, Math.max(24, (maxY - minY) * 0.5));
+          return {
+            x: Math.max(minX + 8, Math.min(maxX - w - 8, pCenter[0] - w / 2)),
+            y: Math.max(minY + 8, Math.min(maxY - h - 8, pCenter[1] - h / 2)),
+            w,
+            h,
+          };
+        }
+        return { x: 100, y: 160, w: boxW, h: boxH };
       }
 
       function setMode(mode) {
@@ -314,13 +345,14 @@
               const ed = session.editor;
               if (!ed) return;
               const imgId = ed.storeImage(sig.dataUrl, 'image/png');
+              const box = getPageCenteredBox(ed, 170, 64);
               ed.addObject({
                 type: 'signature',
                 pageIndex: ed.currentPageIdx,
-                x: 100,
-                y: 160,
-                w: 170,
-                h: 64,
+                x: box.x,
+                y: box.y,
+                w: box.w,
+                h: box.h,
                 imgId,
                 showDate: false,
                 dateText: kit.todayThaiDate(),
@@ -501,19 +533,24 @@
       async function runSearch(query) {
         const ed = session.editor;
         const status = $('doc-search-status');
+        const mySeq = ++state.searchSeq;
         state.searchMatches = [];
         state.searchIdx = -1;
         clearSearchHighlights();
         const q = String(query || '').trim().toLowerCase();
-        if (!q || !ed) {
+        if (!q || !ed || ed.destroyed) {
           if (status) status.textContent = '';
           return;
         }
         if (status) status.textContent = 'กำลังค้นหา...';
+        const matches = [];
         for (let i = 0; i < ed.numPages; i++) {
+          if (mySeq !== state.searchSeq || activeSession !== session || ed.destroyed) return;
           const pInfo = ed.pages[i];
+          if (!pInfo) continue;
           if (!pInfo._cachedTextLines) {
             const pdfPage = await ed.pdfjsDoc.getPage(i + 1);
+            if (mySeq !== state.searchSeq || activeSession !== session || ed.destroyed) return;
             const tc = await pdfPage.getTextContent();
             pInfo._cachedTextLines = kit.extractTextLines(tc);
           }
@@ -523,7 +560,7 @@
             while ((pos = hay.indexOf(q, pos)) !== -1) {
               const rStart = pos / Math.max(1, ln.str.length);
               const rLen = q.length / Math.max(1, ln.str.length);
-              state.searchMatches.push({
+              matches.push({
                 pageIndex: i,
                 rect: {
                   x: ln.x + ln.w * rStart,
@@ -536,6 +573,8 @@
             }
           }
         }
+        if (mySeq !== state.searchSeq || activeSession !== session || ed.destroyed) return;
+        state.searchMatches = matches;
         if (!state.searchMatches.length) {
           if (status) status.textContent = 'ไม่พบคำนี้';
           return;
@@ -677,6 +716,13 @@
           try { session.editor.destroy(); } catch (_) {}
           session.editor = null;
         }
+        state.mode = 'select';
+        state.searchSeq++;
+        state.textHitSeq++;
+        state.searchMatches = [];
+        state.searchIdx = -1;
+        const stEl = $('doc-search-status');
+        if (stEl) stEl.textContent = '';
         const fileObj = new File([currentItem.blob], currentItem.name, { type: 'application/pdf' });
         const ctx = PdfStudio.buildCtx({ files: [fileObj] });
 
@@ -864,6 +910,7 @@
               const isBold = sel ? !!sel.bold : !!ed.toolState.bold;
               const isItalic = sel ? !!sel.italic : !!ed.toolState.italic;
               const col = sel ? (sel.color || '#111827') : (ed.toolState.color || '#111827');
+              const hasBg = sel ? (sel.bgColor && sel.bgColor !== 'transparent') : (state.mode === 'edit-text');
               const bg = sel ? (sel.bgColor && sel.bgColor !== 'transparent' ? sel.bgColor : '#ffffff') : (ed.toolState.fillColor || '#ffffff');
               const fontOpts = Object.values(profiles).map((p) =>
                 `<option value="${p.id}" ${fFam === p.id ? 'selected' : ''}>${p.label}</option>`
@@ -879,7 +926,7 @@
                 <button type="button" class="pe-btn ${isBold ? 'active' : ''}" data-p="bold" title="ตัวหนา"><b>B</b></button>
                 <button type="button" class="pe-btn ${isItalic ? 'active' : ''}" data-p="italic" title="ตัวเอียง"><i>I</i></button>
                 <label class="pe-label">สีข้อความ: <input type="color" class="pe-color" value="${col}" data-p="col"></label>
-                <label class="pe-label">สีพื้นหลัง: <input type="color" class="pe-color" value="${bg}" data-p="bg"></label>
+                <label class="pe-label"><input type="checkbox" ${hasBg ? 'checked' : ''} data-p="bg-on"> พื้นหลัง: <input type="color" class="pe-color" value="${bg}" data-p="bg"></label>
                 ${hint}
               `;
               const applyFontSize = (v) => {
@@ -913,8 +960,14 @@
                 ed.toolState.color = e.target.value;
                 if (sel) ed.updateObject(sel.id, { color: e.target.value }, true);
               });
+              left.querySelector('[data-p="bg-on"]').addEventListener('change', (e) => {
+                const colVal = left.querySelector('[data-p="bg"]').value || '#ffffff';
+                if (sel) ed.updateObject(sel.id, { bgColor: e.target.checked ? colVal : 'transparent' }, true);
+              });
               left.querySelector('[data-p="bg"]').addEventListener('input', (e) => {
                 ed.toolState.fillColor = e.target.value;
+                const chk = left.querySelector('[data-p="bg-on"]');
+                if (chk) chk.checked = true;
                 if (sel) ed.updateObject(sel.id, { bgColor: e.target.value }, true);
               });
             } else if (state.mode === 'shape' || ['rect', 'ellipse', 'line', 'arrow', 'whiteout'].includes(activeType)) {
@@ -997,11 +1050,17 @@
                 if (sel) ed.updateObject(sel.id, { color: e.target.value }, true);
               });
             } else if (state.mode === 'stamp' || activeType === 'stamp') {
-              const opts = kit.STAMP_PRESETS.map((p) => `<option value="${p.id}" ${state.stampPreset.id === p.id ? 'selected' : ''}>${p.label}</option>`).join('');
+              const selStamp = sel && sel.type === 'stamp' ? sel : null;
+              const matchedPreset = selStamp
+                ? (kit.STAMP_PRESETS.find((p) => p.label === selStamp.text) || state.stampPreset)
+                : state.stampPreset;
+              const txtVal = selStamp ? (selStamp.text || '') : state.stampCustomText;
+              const dtVal = selStamp ? !!selStamp.includeDate : state.stampIncludeDate;
+              const opts = kit.STAMP_PRESETS.map((p) => `<option value="${p.id}" ${matchedPreset.id === p.id ? 'selected' : ''}>${p.label}</option>`).join('');
               left.innerHTML = `
                 <label class="pe-label">แบบตราประทับ: <select class="pe-select" data-p="preset">${opts}</select></label>
-                <label class="pe-label">ข้อความเอง: <input type="text" class="pe-input" style="width:120px" placeholder="ไม่ระบุใช้ค่าบน" value="${ed._esc(state.stampCustomText)}" data-p="txt"></label>
-                <label class="pe-label"><input type="checkbox" ${state.stampIncludeDate ? 'checked' : ''} data-p="dt"> ใส่วันที่</label>
+                <label class="pe-label">ข้อความเอง: <input type="text" class="pe-input" style="width:120px" placeholder="ไม่ระบุใช้ค่าบน" value="${ed._esc(txtVal)}" data-p="txt"></label>
+                <label class="pe-label"><input type="checkbox" ${dtVal ? 'checked' : ''} data-p="dt"> ใส่วันที่</label>
                 <span class="ps-muted">ลากกรอบบนหน้ากระดาษเพื่อวางแสตมป์</span>
               `;
               left.querySelector('[data-p="preset"]').addEventListener('change', (e) => {
@@ -1127,7 +1186,7 @@
         session.editor = editor;
         enhanceSidebar(editor);
         updateRibbonState();
-        updateHeader();
+        updateHeader(true);
       }
 
       // Image upload handler
@@ -1143,13 +1202,14 @@
             const aspect = im.width / (im.height || 1);
             const w = 160;
             const h = Math.max(30, Math.round(w / aspect));
+            const box = getPageCenteredBox(ed, w, h);
             ed.addObject({
               type: 'image',
               pageIndex: ed.currentPageIdx,
-              x: 90,
-              y: 200,
-              w,
-              h,
+              x: box.x,
+              y: box.y,
+              w: box.w,
+              h: box.h,
               imgId,
             });
             setMode('select');
@@ -1168,7 +1228,12 @@
         if (!f) return;
         await mutatePagesAndReload(async (doc) => {
           const buf = await f.arrayBuffer();
-          const other = await window.PDFLib.PDFDocument.load(buf, { ignoreEncryption: true });
+          let other;
+          try {
+            other = await window.PDFLib.PDFDocument.load(buf, { ignoreEncryption: true });
+          } catch (_) {
+            throw new Error(`ไม่สามารถเปิดไฟล์ "${f.name}" ได้ (ไฟล์อาจเสียหายหรือติดรหัสผ่าน)`);
+          }
           const copied = await doc.copyPages(other, other.getPageIndices());
           copied.forEach((p) => doc.addPage(p));
         }, `แทรกหน้าจาก "${f.name}" ต่อท้ายเอกสารแล้วครับ`);

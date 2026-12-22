@@ -785,7 +785,7 @@
 
   async function embedThaiFont(pdfDoc) {
     if (!thaiFontBytesPromise) {
-      thaiFontBytesPromise = fetch('/vendor/pdf-studio/fonts/thai.ttf').then((r) => {
+      thaiFontBytesPromise = fetch('/vendor/pdf-studio/fonts/sarabun.ttf').then((r) => {
         if (!r.ok) throw new Error('ไม่สามารถโหลดฟอนต์ภาษาไทยได้');
         return r.arrayBuffer();
       });
@@ -794,7 +794,9 @@
     if (window.fontkit && typeof pdfDoc.registerFontkit === 'function') {
       pdfDoc.registerFontkit(window.fontkit);
     }
-    return pdfDoc.embedFont(fontBytes);
+    const font = await pdfDoc.embedFont(fontBytes, { subset: false });
+    try { font.encodeText('อา'); } catch (_) {}
+    return font;
   }
 
   function loadTesseractScript() {
@@ -1041,6 +1043,7 @@
     }
     cleanupMountedEditor();
     state.currentToolId = null;
+    state.files = [];
     $('view-home').hidden = false;
     $('view-tool').hidden = true;
     document.title = 'PDF Studio — จัดการไฟล์ PDF ง่ายๆ';
@@ -1083,7 +1086,7 @@
     const nb2 = $('tool-results-next'); if (nb2) { nb2.hidden = true; nb2.innerHTML = ''; }
     if (Array.isArray(preloadFiles)) {
       state.files = preloadFiles.slice();
-    } else if (!state.files.length) {
+    } else {
       state.files = [];
     }
 
@@ -1401,7 +1404,9 @@
     el.textContent = `รวมทั้งหมด ${total} หน้า — รวมไฟล์เสร็จแล้วกด "ลบ / จัดเรียงหน้า" เพื่อเอาหน้าที่ไม่ต้องการออกได้ทันที`;
   }
 
+  let previewSeq = 0;
   async function renderFirstFilePreview() {
+    const seq = ++previewSeq;
     const card = $('tool-preview-card');
     const box = $('tool-preview-box');
     const meta = $('tool-preview-meta');
@@ -1417,14 +1422,21 @@
       card.hidden = false;
       box.innerHTML = '<span class="ps-muted">กำลังสร้างตัวอย่าง...</span>';
       meta.textContent = '';
+      let doc = null;
       try {
-        const doc = await openPdfjs(first);
+        doc = await openPdfjs(first);
+        if (seq !== previewSeq) return;
         meta.textContent = `${doc.numPages} หน้า`;
         const { canvas } = await renderPage(doc, 1, 0.7);
+        if (seq !== previewSeq) return;
         box.innerHTML = '';
         box.appendChild(canvas);
       } catch {
-        card.hidden = true;
+        if (seq === previewSeq) card.hidden = true;
+      } finally {
+        if (doc && typeof doc.destroy === 'function') {
+          try { doc.destroy(); } catch (_) {}
+        }
       }
     } else if (['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp'].includes(ext)) {
       card.hidden = false;
@@ -1434,6 +1446,7 @@
       const img = document.createElement('img');
       img.src = url;
       img.onload = () => URL.revokeObjectURL(url);
+      img.onerror = () => URL.revokeObjectURL(url);
       box.appendChild(img);
     } else {
       card.hidden = true;
@@ -1731,7 +1744,10 @@
 
   /* ==================== Wire DOM Events ==================== */
   function wireDropzone(el, inputEl, onFiles) {
-    el.addEventListener('click', () => inputEl.click());
+    el.addEventListener('click', (e) => {
+      if (e.target === inputEl) return;
+      inputEl.click();
+    });
     el.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
@@ -1826,7 +1842,20 @@
     $('btn-download-all-zip').addEventListener('click', async () => {
       if (!state.results.length || !window.JSZip) return;
       const zip = new window.JSZip();
-      for (const r of state.results) zip.file(r.name, r.blob);
+      const used = new Set();
+      for (const r of state.results) {
+        let name = r.name || 'file';
+        if (used.has(name)) {
+          const dot = name.lastIndexOf('.');
+          const stem = dot > 0 ? name.slice(0, dot) : name;
+          const ext = dot > 0 ? name.slice(dot) : '';
+          let k = 2;
+          while (used.has(`${stem}_${k}${ext}`)) k++;
+          name = `${stem}_${k}${ext}`;
+        }
+        used.add(name);
+        zip.file(name, r.blob);
+      }
       const blob = await zip.generateAsync({ type: 'blob' });
       triggerDownload(blob, `${state.currentToolId || 'pdf-studio'}-results.zip`);
     });

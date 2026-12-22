@@ -220,6 +220,7 @@
       const mainFile = ctx.files[0];
       const sources = [{ file: mainFile, doc: await ctx.loadPdf(mainFile) }];
       const pdfjsMain = await ctx.openPdfjs(mainFile);
+      const openedPdfjs = [pdfjsMain];
 
       // Each item: { srcIdx, pageIdx, rot, blank, thumbUrl }
       const items = [];
@@ -385,24 +386,30 @@
       $a('add-pdf').addEventListener('click', () => extraInput.click());
       extraInput.addEventListener('change', async () => {
         const f = extraInput.files && extraInput.files[0];
-        if (!f) return;
-        snapshot();
-        const srcIdx = sources.length;
-        const doc = await ctx.loadPdf(f);
-        sources.push({ file: f, doc });
-        const pdfjsDoc = await ctx.openPdfjs(f);
-        for (let p = 1; p <= pdfjsDoc.numPages; p++) {
-          const { canvas } = await ctx.renderPage(pdfjsDoc, p, 0.45);
-          items.push({
-            srcIdx,
-            pageIdx: p - 1,
-            rot: 0,
-            blank: false,
-            thumbUrl: canvas.toDataURL('image/jpeg', 0.75),
-          });
-        }
         extraInput.value = '';
-        renderGrid();
+        if (!f) return;
+        try {
+          const doc = await ctx.loadPdf(f);
+          const pdfjsDoc = await ctx.openPdfjs(f);
+          openedPdfjs.push(pdfjsDoc);
+          snapshot();
+          const srcIdx = sources.length;
+          sources.push({ file: f, doc });
+          for (let p = 1; p <= pdfjsDoc.numPages; p++) {
+            const { canvas } = await ctx.renderPage(pdfjsDoc, p, 0.45);
+            items.push({
+              srcIdx,
+              pageIdx: p - 1,
+              rot: 0,
+              blank: false,
+              thumbUrl: canvas.toDataURL('image/jpeg', 0.75),
+            });
+          }
+          say(`แทรก ${pdfjsDoc.numPages} หน้าจาก "${f.name}" แล้ว`);
+          renderGrid();
+        } catch (err) {
+          say('ไม่สามารถแทรกไฟล์ PDF นี้ได้: ' + ((err && err.message) || 'ไฟล์เสียหายหรือติดรหัสผ่าน'), true);
+        }
       });
 
       renderGrid();
@@ -430,6 +437,12 @@
           }];
         },
         destroy() {
+          for (const d of openedPdfjs) {
+            if (d && typeof d.destroy === 'function') {
+              try { d.destroy(); } catch (_) {}
+            }
+          }
+          openedPdfjs.length = 0;
           el.innerHTML = '';
         },
       };

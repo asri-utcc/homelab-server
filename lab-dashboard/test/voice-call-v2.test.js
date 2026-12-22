@@ -1,5 +1,6 @@
 'use strict';
 process.env.VOICE_CALL_LOG_DIR = require('node:path').join(require('node:os').tmpdir(), 'vclog-test-' + process.pid);
+process.env.VOICE_CALL_PREFS_FILE = require('node:path').join(require('node:os').tmpdir(), 'vcprefs-test-' + process.pid + '.json');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');

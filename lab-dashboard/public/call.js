@@ -1047,11 +1047,19 @@
     if (!isAgyBrain() || !st.callSessionId) return;
     api('/api/voice/brain/warm', { model: prefs.liteModel, callSessionId: st.callSessionId }).catch(() => {});
   }
+  // บอกตามจริงว่าใครตอบ: Helium คุยเอง หรือส่งให้ flash-lite ดึงข้อมูลจริงด้วยเครื่องมือ (Helium ไม่มีเครื่องมือในตัว)
+  const brainName = (m) => { const x = String(m || '').replace(/^agy:/, ''); return /helium/.test(x) ? 'Helium' : /hydrogen/.test(x) ? 'Hydrogen' : x.replace(/^gemini-/, ''); };
   function brainLabel(j) {
     const b = j.brain;
-    if (!b) return '';
-    if (b.engine === 'agy') return ` · ${b.model.replace(/^gemini-(4-)?/, '')}${b.cold ? ' (เปิดใหม่)' : ''}`;
-    return ` · flash${b.reason === 'tool' ? ' (เครื่องมือ)' : b.reason === 'image' ? ' (ภาพ)' : b.reason && b.reason.startsWith('agy-error') ? ' (agy ล้ม)' : ''}`;
+    if (!b) return j.model ? ` · ${brainName(j.model)}` : '';
+    if (b.engine === 'agy') return ` · 🧠 ${brainName(b.model)}${b.cold ? ' (เพิ่งเปิด)' : ''}`;
+    const tools = (j.tools || []).map((t) => toolLabel(t.name)).filter(Boolean);
+    const why = {
+      tool: tools.length ? `🛠️ ${tools.slice(0, 2).join(', ')}` : '🛠️ เครื่องมือ',
+      image: '👁️ ดูภาพ', hangup: '📴 วางสาย', warming: `${brainName(b.requested)} กำลังอุ่นเครื่อง`,
+      busy: `${brainName(b.requested)} ยังคิดเทิร์นก่อน`, 'agy-cooldown': `${brainName(b.requested)} พักชั่วคราว`,
+    }[b.reason] || (String(b.reason || '').startsWith('agy-error') ? `${brainName(b.requested)} ขัดข้อง` : '');
+    return ` · ${why ? why + ' → ' : ''}${brainName(b.model || 'flash-lite')}`;
   }
 
   async function liteTurn(text, { system = false } = {}) {
@@ -1064,7 +1072,7 @@
     const ac = new AbortController();
     st.liteAbort = ac;
     try {
-      const body = { text, history: st.history, model: prefs.liteModel, callSessionId: st.callSessionId };
+      const body = { text, history: st.history, model: prefs.liteModel, callSessionId: st.callSessionId, source: 'web' };
       if (st.video) body.image = grabFrame(768, 0.6);
       const j = await api('/api/voice/brain', body, { signal: ac.signal });
       if (gen !== st.liteGen) return;
@@ -1455,10 +1463,18 @@
       cfg = await api('/api/voice/config');
       fillSelect($('optLiveModel'), cfg.live.models, prefs.liveModel, 'liveModel');
       fillSelect($('optLiveVoice'), cfg.live.voices, prefs.liveVoice, 'liveVoice');
+      // สมองโหมดฟรีเก็บไว้ที่เซิร์ฟเวอร์ ใช้ร่วมกับแอป Android — ตั้งที่ไหนก็ตรงกันทุกเครื่อง
+      if (cfg.prefs && cfg.prefs.liteBrain) { prefs.liteModel = cfg.prefs.liteBrain; savePrefs(); }
       fillSelect($('optLiteModel'), cfg.lite.models, prefs.liteModel, 'liteModel', (x) => (x.startsWith('agy:')
-        ? `AGY ${x.includes('helium') ? 'Helium' : 'Hydrogen'} (Low) — โควตา AGY`
-        : x));
-      $('optLiteModel').addEventListener('change', () => { if (st.inCall) warmAgyBrain(); });
+        ? `🧠 ${brainName(x)} (โควตา AGY ฟรี) + flash-lite ทำเครื่องมือ`
+        : `${x} อย่างเดียว (จ่ายตาม token)`));
+      $('optLiteModel').addEventListener('change', () => {
+        api('/api/voice/prefs', { liteBrain: prefs.liteModel })
+          .then(() => toast(`ตั้งสมองเป็น ${brainName(prefs.liteModel)} แล้ว (ใช้กับแอป Android ด้วย)`))
+          .catch((e) => toast('บันทึกสมองไม่สำเร็จ: ' + e.message));
+        if (st.inCall) warmAgyBrain();
+      });
+      if (cfg.agy && !cfg.agy.available && isAgyBrain()) toast(`${brainName(prefs.liteModel)} พักชั่วคราว — ใช้ flash-lite แทนจนกว่าจะกลับมา`, 5000);
       fillSelect($('optLiteVoice'), cfg.lite.ttsVoices, prefs.liteVoice, 'liteVoice', (x) => (x === 'device' ? 'เสียงมือถือ (ทันที)' : x.replace('vachana:', 'Vachana ')));
       const u = cfg.usage, r = cfg.usdThb;
       $('costInfo').innerHTML = `

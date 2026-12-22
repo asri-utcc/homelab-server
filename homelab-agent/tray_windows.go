@@ -616,7 +616,7 @@ func (t *trayController) handleMenuCommand(id uint16) {
 			t.showBalloon("ตั้งค่าตอนเปิดเครื่องแล้ว", "จะแสดงเฉพาะไอคอนมุมจอ ไม่เด้งหน้าต่างอัตโนมัติ", niifInfo)
 		}
 	case menuIDOpenHub:
-		go openURLInBrowser(runtimeState.HubDashboardURL())
+		go openWebApp(runtimeState.HubDashboardURL())
 	case menuIDOpenLogs:
 		go func() {
 			dir := runtimeState.InstallDir()
@@ -831,10 +831,11 @@ func openWebAppWithArgs(url string, extraArgs ...string) {
 		return
 	}
 	if browser := findAppModeBrowserWindows(); browser != "" {
-		args := make([]string, 0, 1+len(extraArgs))
-		args = append(args, "--app="+url)
-		args = append(args, extraArgs...)
-		cmd := exec.Command(browser, args...)
+		profileDir := ""
+		if localAppData := os.Getenv("LOCALAPPDATA"); localAppData != "" {
+			profileDir = filepath.Join(localAppData, "HomelabAgent", "app-profile")
+		}
+		cmd := exec.Command(browser, buildAppLaunchArgs(url, profileDir, extraArgs...)...)
 		cmd.SysProcAttr = hideWindowAttr()
 		if err := cmd.Start(); err == nil {
 			return

@@ -422,7 +422,7 @@ func buildLocalUIMux(onQuit func()) *http.ServeMux {
 			writeLocalJSON(w, http.StatusForbidden, map[string]interface{}{"ok": false, "error": "origin not allowed"})
 			return
 		}
-		openURLInBrowser(runtimeState.HubDashboardURL())
+		go openWebApp(runtimeState.HubDashboardURL())
 		writeLocalJSON(w, http.StatusOK, map[string]interface{}{"ok": true})
 	})
 

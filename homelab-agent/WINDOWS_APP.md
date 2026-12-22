@@ -113,3 +113,13 @@
   - **Drop-Folder (`Desktop\Homelab Drop`)**: สร้างและเฝ้าดูโฟลเดอร์อัตโนมัติ เมื่อลากไฟล์วางและไฟล์นิ่งครบ 2 รอบ ระบบจะอัปโหลดเข้า Homelab Inbox (`/api/agent-hub/agent/inbox`) ย้ายไฟล์ต้นฉบับเข้า `Uploaded\<YYYY-MM-DD>\` และแจ้งเตือนบน Windows
   - **Clipboard Bridge**: ส่ง/ดึงข้อความ Clipboard ระหว่าง PC กับ Homelab (`/api/agent-hub/agent/clipboard`) ด้วย Win32 API เนทีฟ (`clipboard_windows.go`) ทั้งจากเมนู Tray, Status App และคำสั่ง `clipboard.get`/`clipboard.set`
   - **นโยบายรับงาน**: ทุกโหนด (รวมถึง `asridaytrade`) ทำงานตามปกติไม่หยุดอัตโนมัติช่วงเวลาเทรด แต่มีปุ่ม Pause/Resume แบบกดเองใน Tray และ Status App ตลอดเวลา
+
+## Troubleshooting: app window shows `ERR_FAILED` (fixed in v1.4.1/1.4.2)
+
+- **Cause:** Edge/Chrome with Secure DNS (DoH) resolve `homelab.tail285279.ts.net` via public DNS, which returns the Tailscale
+  Funnel ingress IPs (`103.84.155.x`). Funnel only serves `:8443`, so `:443` fails with `ERR_FAILED`. It is intermittent and
+  per-profile (DoH state), while `curl`/Tailscale keep working. The agent itself stays online because it falls back to the tailnet IP.
+- **Fix:** app windows now launch with a dedicated profile (`%LOCALAPPDATA%\HomelabAgent\app-profile`) and
+  `--host-resolver-rules="MAP homelab.tail285279.ts.net 100.93.214.79"` (see `buildAppLaunchArgs`). The rule only works in a separate
+  browser process, which is why the dedicated profile is required. Sign in once per PC (cookie lasts 30 days).
+- **Overrides:** `HOMELAB_TAILNET_IP=<ip>` changes the pinned IP, `HOMELAB_TAILNET_IP=off` disables the rule.

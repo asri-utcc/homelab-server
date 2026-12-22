@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -114,6 +115,46 @@ func TestDashboardWebURL(t *testing.T) {
 	}
 	if got := dashboardWebURL("map"); got != "https://example.ts.net/map" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+func TestBuildAppLaunchArgs(t *testing.T) {
+	t.Setenv("HOMELAB_TAILNET_IP", "")
+	got := buildAppLaunchArgs("https://homelab.tail285279.ts.net/health", `C:\p`, "--window-size=500,790")
+	want := []string{
+		`--user-data-dir=C:\p`, "--no-first-run", "--no-default-browser-check",
+		"--test-type", "--disable-sync", "--disable-signin-promo",
+		"--disable-features=msImplicitSignin,msEdgeImplicitSignin,EdgeImplicitSignin",
+		"--host-resolver-rules=MAP homelab.tail285279.ts.net 100.93.214.79",
+		"--app=https://homelab.tail285279.ts.net/health", "--window-size=500,790",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("got %q want %q", got, want)
+	}
+
+	// Local status UI and foreign hosts never get a resolver rule.
+	for _, u := range []string{"http://127.0.0.1:8787/", "https://example.com/"} {
+		for _, a := range buildAppLaunchArgs(u, `C:\p`) {
+			if strings.HasPrefix(a, "--host-resolver-rules=") {
+				t.Fatalf("unexpected resolver rule for %s: %q", u, a)
+			}
+		}
+	}
+
+	// Without a profile dir we fall back to a plain app window.
+	if got := buildAppLaunchArgs("https://homelab.tail285279.ts.net/", ""); len(got) != 1 || got[0] != "--app=https://homelab.tail285279.ts.net/" {
+		t.Fatalf("got %q", got)
+	}
+
+	t.Setenv("HOMELAB_TAILNET_IP", "100.1.2.3")
+	if r := appHostResolverRule("https://homelab.tail285279.ts.net/"); r != "--host-resolver-rules=MAP homelab.tail285279.ts.net 100.1.2.3" {
+		t.Fatalf("override: %q", r)
+	}
+	for _, bad := range []string{"off", "not-an-ip"} {
+		t.Setenv("HOMELAB_TAILNET_IP", bad)
+		if r := appHostResolverRule("https://homelab.tail285279.ts.net/"); r != "" {
+			t.Fatalf("%q should disable the rule, got %q", bad, r)
+		}
 	}
 }
 

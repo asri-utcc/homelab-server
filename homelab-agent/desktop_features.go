@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -19,6 +20,53 @@ const (
 	maxClipboardBytes       = 256 * 1024
 	maxDroppedHistory       = 25
 )
+
+const (
+	defaultDashboardHost = "homelab.tail285279.ts.net"
+	defaultTailnetIP     = "100.93.214.79"
+)
+
+// appHostResolverRule pins the tailnet hostname to homelab's Tailscale IP.
+// Edge/Chrome with Secure DNS (DoH) resolve *.ts.net through public DNS, which answers with
+// Funnel ingress IPs where :443 is closed, so the app window dies with ERR_FAILED while
+// curl/Tailscale are fine. HOMELAB_TAILNET_IP overrides the IP; "off" disables the rule.
+func appHostResolverRule(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil || !strings.EqualFold(u.Hostname(), defaultDashboardHost) {
+		return ""
+	}
+	ip := strings.TrimSpace(os.Getenv("HOMELAB_TAILNET_IP"))
+	if strings.EqualFold(ip, "off") {
+		return ""
+	}
+	if ip == "" {
+		ip = defaultTailnetIP
+	}
+	if net.ParseIP(ip) == nil {
+		return ""
+	}
+	return "--host-resolver-rules=MAP " + defaultDashboardHost + " " + ip
+}
+
+// buildAppLaunchArgs builds the msedge/chrome command line for an app-mode window.
+// A dedicated profileDir keeps the window out of the user's browsing profile (cached DNS/DoH state,
+// extensions, stale service workers) and makes it its own browser process, which is required for
+// --host-resolver-rules to take effect (switches are ignored when handed off to a running browser).
+func buildAppLaunchArgs(rawURL, profileDir string, extra ...string) []string {
+	args := make([]string, 0, 10+len(extra))
+	if profileDir != "" {
+		args = append(args,
+			"--user-data-dir="+profileDir, "--no-first-run", "--no-default-browser-check",
+			// Keep the dedicated window clean: no "unsupported flag" infobar, no Edge sync/sign-in popup.
+			"--test-type", "--disable-sync", "--disable-signin-promo",
+			"--disable-features=msImplicitSignin,msEdgeImplicitSignin,EdgeImplicitSignin")
+		if rule := appHostResolverRule(rawURL); rule != "" {
+			args = append(args, rule)
+		}
+	}
+	args = append(args, "--app="+rawURL)
+	return append(args, extra...)
+}
 
 func dashboardWebURL(relPath string) string {
 	base := strings.TrimSpace(os.Getenv("HOMELAB_DASHBOARD_URL"))

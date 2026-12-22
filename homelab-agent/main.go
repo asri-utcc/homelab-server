@@ -34,7 +34,7 @@ import (
 )
 
 var (
-	AgentVersion   = "1.4.0"
+	AgentVersion   = "1.4.2"
 	DefaultHubURLs = "https://homelab.tail285279.ts.net,http://100.93.214.79,http://100.93.214.79:8090,http://192.168.1.123,https://192.168.1.123"
 	DefaultToken   = "hlag_7f8e9a2b4c6d1e3f5a7b9c0d2e4f6a8b"
 )

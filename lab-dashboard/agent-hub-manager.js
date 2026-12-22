@@ -85,7 +85,7 @@ let jobWatchdogTimer = null;
 let hubConfig = {
     token: DEFAULT_TOKEN,
     hubUrls: DEFAULT_HUB_URLS,
-    agentVersion: '1.4.0',
+    agentVersion: '1.4.2',
     createdAt: new Date().toISOString(),
 };
 

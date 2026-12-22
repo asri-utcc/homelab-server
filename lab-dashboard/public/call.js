@@ -16,7 +16,7 @@
   const st = {
     inCall: false, mode: prefs.mode, muted: false, startedAt: 0, liveSegmentStartedAt: 0, costThb: 0,
     usage: { textIn: 0, audioIn: 0, videoIn: 0, textOut: 0, audioOut: 0 }, turnUsage: null,
-    video: false, facing: 'user', camStream: null, screenStream: null, frameTimer: null,
+    video: false, videoKind: '', facing: 'user', camStream: null, screenStream: null, frameTimer: null, shareAskTimer: null,
     micStream: null, wakeLock: null, taskTimer: null, tickTimer: null, announced: new Set(),
     switchingMode: false, activeCallSummary: '', callSessionId: '', pendingHangup: null, hangupTimer: null,
     // live
@@ -200,7 +200,19 @@
     c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
     return c.toDataURL('image/jpeg', q);
   }
+  // จอคอมกว้าง ~1920px ย่อเหลือ 768 แล้วอ่านตัวหนังสือไม่ออก → แชร์จอใช้ภาพใหญ่ขึ้น
+  function grabShot() { return st.videoKind === 'screen' ? grabFrame(1280, 0.7) : grabFrame(768, 0.6); }
+  function canShareScreen() { return !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia); }
+  // เบราว์เซอร์เปิด getDisplayMedia ได้เฉพาะตอนผู้ใช้แตะ → AI ขอดูจอแล้วโชว์ปุ่มใหญ่ให้แตะ
+  function askScreenShare() {
+    if (!canShareScreen() || !st.inCall || st.videoKind === 'screen') return;
+    document.body.classList.add('share-asking');
+    clearTimeout(st.shareAskTimer);
+    st.shareAskTimer = setTimeout(hideShareAsk, 30000);
+  }
+  function hideShareAsk() { clearTimeout(st.shareAskTimer); document.body.classList.remove('share-asking'); }
   async function startVideo(kind = 'cam') {
+    hideShareAsk();
     stopVideo();
     try {
       const s = kind === 'screen'
@@ -209,22 +221,26 @@
       if (kind === 'screen') st.screenStream = s; else st.camStream = s;
       s.getVideoTracks()[0].addEventListener('ended', () => { if ((kind === 'screen' ? st.screenStream : st.camStream) === s) stopVideo(); });
       $('cam').srcObject = s;
-      st.video = true;
+      st.video = true; st.videoKind = kind;
       document.body.classList.add('video');
       document.body.classList.toggle('cam-front', kind === 'cam' && st.facing === 'user');
-      $('btnCam').classList.add('on');
+      $(kind === 'screen' ? 'btnScreen' : 'btnCam').classList.add('on');
       // Live: ส่งภาพ 1 เฟรม/วินาที (เพดานของ Live API)
       if (st.mode === 'live') st.frameTimer = setInterval(sendLiveFrame, 1000);
-      addCap('sys', kind === 'screen' ? '🖥️ แชร์หน้าจอแล้ว' : '📷 เปิดกล้องแล้ว — AI มองเห็นภาพ');
+      if (kind === 'screen' && st.mode === 'live' && st.ws && st.ws.readyState === 1 && st.liveReady) {
+        st.ws.send(JSON.stringify({ realtimeInput: { text: '[ระบบ] นายท่านเริ่มแชร์หน้าจอคอมพิวเตอร์แล้ว ภาพต่อจากนี้คือหน้าจอ ไม่ใช่กล้อง ตอบรับสั้นๆ ว่าเห็นจอแล้ว แล้วนำทางทีละขั้นจากสิ่งที่เห็น' } }));
+      }
+      addCap('sys', kind === 'screen' ? '🖥️ แชร์หน้าจอแล้ว — วาฮิดเห็นจอและนำทางให้ได้ (กดแทนไม่ได้)' : '📷 เปิดกล้องแล้ว — AI มองเห็นภาพ');
     } catch (err) {
-      toast('เปิดกล้องไม่ได้: ' + err.message);
+      if (kind === 'screen' && err && err.name === 'NotAllowedError') toast('ยกเลิกการแชร์หน้าจอแล้ว');
+      else toast((kind === 'screen' ? 'แชร์หน้าจอไม่ได้: ' : 'เปิดกล้องไม่ได้: ') + err.message);
     }
   }
   function stopVideo() {
     clearInterval(st.frameTimer); st.frameTimer = null;
     for (const s of [st.camStream, st.screenStream]) if (s) s.getTracks().forEach((t) => t.stop());
-    st.camStream = st.screenStream = null; st.video = false;
-    $('cam').srcObject = null; document.body.classList.remove('video'); $('btnCam').classList.remove('on');
+    st.camStream = st.screenStream = null; st.video = false; st.videoKind = '';
+    $('cam').srcObject = null; document.body.classList.remove('video'); $('btnCam').classList.remove('on'); $('btnScreen').classList.remove('on');
   }
 
   // ── tasks & scheduled alarms ──────────────────────────────────────────
@@ -574,6 +590,7 @@
           rawUserText: st.liveUserTurnText || '',
         };
         if (c.name === 'run_lab_task' && st.video) body.image = grabFrame(1280, 0.75);
+        if (c.name === 'request_screen_share') askScreenShare();
         result = (await api('/api/voice/tool', body)).result;
       } catch (err) { result = { error: err.message }; }
       if (c.name === 'run_lab_task' && result && result.ok) { addCap('sys', `📋 ส่งงานเข้าแชทแล้ว: ${result.title}`); pollTasks(); }
@@ -1073,7 +1090,7 @@
     st.liteAbort = ac;
     try {
       const body = { text, history: st.history, model: prefs.liteModel, callSessionId: st.callSessionId, source: 'web' };
-      if (st.video) body.image = grabFrame(768, 0.6);
+      if (st.video) { body.image = grabShot(); if (st.videoKind === 'screen') body.screenShare = true; }
       const j = await api('/api/voice/brain', body, { signal: ac.signal });
       if (gen !== st.liteGen) return;
       st.thinking = false;
@@ -1085,6 +1102,7 @@
           toast(t.result.error || 'มีรายการโทรปลุกในเวลานี้อยู่แล้วครับ', 4500);
         }
         if (t.name === 'run_lab_task' || t.name === 'schedule_call' || t.name === 'cancel_scheduled_call') pollTasks();
+        if (t.name === 'request_screen_share') askScreenShare();
       }
       st.costThb += j.costThb || 0; refreshMeter();
       st.history.push({ role: 'user', text: system ? `(ระบบ) ${text}` : text }, { role: 'model', text: j.reply });
@@ -1362,6 +1380,7 @@
     const mode = st.mode;
     st.inCall = false;
     st.muted = false;
+    hideShareAsk();
     st.switchingMode = false;
     clearPendingHangup();
     $('btnMute').classList.remove('off'); $('btnMute').textContent = '🎙️';
@@ -1408,11 +1427,14 @@
   });
   $('btnCam').addEventListener('click', () => (st.video ? stopVideo() : startVideo('cam')));
   $('btnFlip').addEventListener('click', () => { st.facing = st.facing === 'user' ? 'environment' : 'user'; if (st.camStream) startVideo('cam'); });
-  $('btnScreen').addEventListener('click', () => {
-    if (!navigator.mediaDevices.getDisplayMedia) return toast('อุปกรณ์นี้แชร์หน้าจอผ่านเบราว์เซอร์ไม่ได้');
+  if (!canShareScreen()) document.body.classList.add('no-screen');
+  function toggleScreen() {
+    if (!canShareScreen()) return toast('เบราว์เซอร์มือถือแชร์จอไม่ได้ — ใช้แอป Android แทนครับ');
     if (!st.inCall) return toast('เริ่มสายก่อนแล้วค่อยแชร์จอ');
-    closeSheet(); startVideo('screen');
-  });
+    if (st.videoKind === 'screen') { stopVideo(); addCap('sys', '🖥️ หยุดแชร์หน้าจอแล้ว'); } else startVideo('screen');
+  }
+  $('btnScreen').addEventListener('click', toggleScreen);
+  $('shareAsk').addEventListener('click', toggleScreen);
   $('btnMore').addEventListener('click', () => { document.body.classList.toggle('typing'); if (document.body.classList.contains('typing')) $('typeInput').focus(); });
   $('typebar').addEventListener('submit', (e) => {
     e.preventDefault();

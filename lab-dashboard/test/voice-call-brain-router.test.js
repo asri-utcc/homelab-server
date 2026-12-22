@@ -170,3 +170,20 @@ test('switching agy model while warming does not let the old process kill the ne
         await endCall(mgr, sid);
     }
 });
+
+test('shared screen image is labelled computer for web and phone for the Android app', async () => {
+    const mgr = createVoiceCallManager({ geminiManager: {} });
+    const img = 'data:image/jpeg;base64,' + Buffer.from('fake-jpeg').toString('base64');
+    const m = mockGemini([[{ text: 'เห็นจอแล้วครับ' }]]);
+    try {
+        const web = await mgr.brain({ text: 'ช่วยดูจอหน่อย', model: 'agy:gemini-helium-low', image: img, screenShare: true, source: 'web', callSessionId: 'scr_web' });
+        await mgr.brain({ text: 'ช่วยดูจอหน่อย', image: img, screenShare: true, callSessionId: 'scr_app' });
+        assert.equal(web.brain.reason, 'image');
+        const hint = (b) => b.contents.at(-1).parts.map((p) => p.text || '').join(' ');
+        assert.match(hint(m.bodies[0]), /หน้าจอคอมพิวเตอร์/);
+        assert.match(hint(m.bodies[1]), /หน้าจอมือถือ/);
+        assert.ok(m.bodies[0].contents.at(-1).parts.some((p) => p.inlineData), 'image must be sent');
+    } finally {
+        m.restore();
+    }
+});

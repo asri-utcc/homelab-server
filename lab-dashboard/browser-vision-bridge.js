@@ -696,6 +696,17 @@ function stripUrlSecrets(rawUrl) {
     }
 }
 
+const SENSITIVE_ALERT_MAX_IDLE_MS = 3 * 60 * 1000;
+
+function isOwnDashboardUrl(rawUrl) {
+    try {
+        const h = new URL(String(rawUrl || '')).hostname.toLowerCase();
+        return h === 'homelab.tail285279.ts.net' || h === 'localhost' || h === '127.0.0.1' || h === '172.17.0.1';
+    } catch (_) {
+        return false;
+    }
+}
+
 const RESUME_SUPPRESS_TTL_MS = 10 * 60 * 1000;
 const RESUME_UNKNOWN_URL_TTL_MS = 20 * 1000;
 const resumedSuppressions = new Map();
@@ -747,6 +758,15 @@ function classifySessionAlert(s) {
     if (!paused && !sensitiveUrl && !isSocialSession) {
         clearSessionResumed(sessionName);
         return null;
+    }
+
+    // A login-looking URL on a session nobody has touched for a while (or the
+    // dashboard's own /login) is a leftover tab, not an AI waiting for the user.
+    // Only an explicit pause (real handoff) alerts in that case.
+    if (!paused && sensitiveUrl && !isSocialSession) {
+        const lastTs = Date.parse(s.lastActivityAt || s.startedAt || '');
+        const stale = !Number.isFinite(lastTs) || Date.now() - lastTs > SENSITIVE_ALERT_MAX_IDLE_MS;
+        if (stale || isOwnDashboardUrl(rawUrl)) return null;
     }
 
     const reasonRaw = String(s.pauseReason || s.reason || '').trim();

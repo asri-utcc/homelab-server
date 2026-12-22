@@ -385,7 +385,23 @@ test('GET /api/browser-vision/alerts requires auth, classifies sessions, and str
             alive: true,
             paused: false,
             url: 'https://accounts.google.com/v3/signin?client_secret=HIDE_THIS',
-            lastActivityAt: '2026-11-27T15:01:00.000Z',
+            lastActivityAt: new Date().toISOString(),
+        },
+        {
+            // leftover tab: login-looking URL but untouched for hours -> no alert
+            session: 'default',
+            alive: true,
+            paused: false,
+            url: 'https://accounts.google.com/v3/signin',
+            lastActivityAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+        },
+        {
+            // the dashboard's own login page is never an AI handoff -> no alert
+            session: 'bv_sess_own_login',
+            alive: true,
+            paused: false,
+            url: 'https://homelab.tail285279.ts.net/login?rd=%2Fwuxia.html',
+            lastActivityAt: new Date().toISOString(),
         },
         {
             session: 'bv_sess_chat_otp',
@@ -531,6 +547,7 @@ test('POST /api/browser-vision/resume suppresses re-alerting on the same sensiti
     mockState = {
         ...mockState,
         url: 'https://accounts.google.com/v3/signin',
+        lastActivityAt: new Date().toISOString(),
     };
     alertsRes = await callBridge('GET', '/api/browser-vision/alerts');
     assert.equal(alertsRes.payload.count, 1);

@@ -1961,8 +1961,10 @@ async function main() {
 
   // ── Command Socket Handler ─────────────────────────────────────────────────
   async function handleCommand(req) {
-    resetIdleTimer();
     const cmd = String(req.cmd || '').toLowerCase();
+    // ping/status are passive polls (dashboard alerts poll every few seconds);
+    // counting them as activity kept abandoned sessions alive forever.
+    if (cmd !== 'ping' && cmd !== 'status') resetIdleTimer();
     const args = Array.isArray(req.args) ? req.args : [];
     const opts = { ...(req.opts || {}), sessionMode: true };
 

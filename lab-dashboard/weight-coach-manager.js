@@ -332,7 +332,9 @@ function deleteWeight(id) {
 /** สถานะเครื่องชั่ง: ค่าล่าสุดที่มาทาง Health Connect + เวลา sync สุขภาพครั้งล่าสุดจากมือถือ */
 function scaleStatus() {
     try {
-        const last = db().prepare("SELECT ts, value, source_app, source_device FROM health_samples WHERE metric IN ('body_weight_kg','weight','weight_kg') AND value > 20 ORDER BY ts DESC LIMIT 1").get();
+        const ignored = new Set(kvGet('hc_ignored') || []);
+        const last = db().prepare("SELECT ts, value, source_app, source_device FROM health_samples WHERE metric IN ('body_weight_kg','weight','weight_kg') AND value > 20 ORDER BY ts DESC LIMIT 50")
+            .all().find((r) => !ignored.has(r.ts));
         const sync = db().prepare('SELECT MAX(ingested_at) AS t FROM health_samples').get();
         const lastSyncTs = sync && sync.t ? (typeof sync.t === 'number' ? sync.t : Date.parse(sync.t)) : null;
         return {
@@ -838,6 +840,7 @@ function buildToday(date = bkkDate()) {
         water,
         weighedToday,
         scale: scaleStatus(),
+        weightLogs: db().prepare('SELECT id, ts, date, kg, waist_cm, source FROM wl_weights ORDER BY ts DESC LIMIT 30').all(),
         steps: w.steps || 0,
         activeKcal: w.activeKcal || 0,
         stepGoal: progress.stepGoal,

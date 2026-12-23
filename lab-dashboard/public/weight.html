@@ -414,10 +414,12 @@ function renderWeight() {
   $('goalNote').textContent = `${p.startKg} → ${p.goalKg} กก. · สำเร็จแล้ว ${p.pct}%${p.ratePerWeek == null ? ' · ชั่งต่อเนื่อง 1–2 สัปดาห์เพื่อดูอัตราลดจริง' : ''}`;
   $('milestones').innerHTML = p.milestones.map((m) => `<div class="${m.reached ? 'on' : ''}">${m.icon} ${esc(m.label)}</div>`).join('');
   $('chart').innerHTML = chartSvg(D.weights, p.goalKg);
-  const hist = [...D.weights].reverse().slice(0, 14);
-  $('wHist').innerHTML = hist.length ? hist.map((w) => `<div class="row" style="justify-content:space-between;padding:5px 0;border-top:1px solid var(--border)">
-      <span>${new Date(w.date).toLocaleDateString('th-TH', { weekday: 'short', day: 'numeric', month: 'short' })}</span>
-      <span><b>${w.kg}</b> กก. <span class="muted">(แนวโน้ม ${w.trend})${w.waist ? ` · เอว ${w.waist}` : ''}</span></span></div>`).join('')
+  const trendBy = Object.fromEntries(D.weights.map((w) => [w.date, w.trend]));
+  const hist = (D.weightLogs || [...D.weights].reverse().map((w) => ({ ts: new Date(w.date).getTime(), date: w.date, kg: w.kg, waist_cm: w.waist }))).slice(0, 20);
+  $('wHist').innerHTML = hist.length ? hist.map((w) => `<div class="row" style="justify-content:space-between;align-items:center;padding:5px 0;border-top:1px solid var(--border)">
+      <span>${new Date(w.ts).toLocaleString('th-TH', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}<br><span class="muted">${w.source === 'health_connect' ? '⚖️ เครื่องชั่ง' : w.source ? '✍️ พิมพ์เอง' : ''}</span></span>
+      <span style="text-align:right"><b>${w.kg}</b> กก.${w.waist_cm ? ` · เอว ${w.waist_cm}` : ''}<br><span class="muted">${trendBy[w.date] != null ? `แนวโน้ม ${trendBy[w.date]}` : ''}</span></span>
+      ${w.id ? `<button class="btn ghost" style="padding:4px 10px" onclick="delWeight(${w.id}, ${w.kg})">ลบ</button>` : ''}</div>`).join('')
     : '<div class="muted">ยังไม่มีบันทึก</div>';
 }
 
@@ -506,6 +508,10 @@ async function testNotify() { try { await api('/api/weight/test-notify', { metho
 
 // ── Actions ──
 async function water(ml) { try { await api('/api/weight/water', { method: 'POST', body: { ml } }); load(); } catch (e) { toast(e.message); } }
+async function delWeight(id, kg) {
+  if (!confirm(`ลบน้ำหนัก ${kg} กก. นี้ใช่ไหมครับ?\n(ถ้ามาจากเครื่องชั่ง จะไม่ถูกดึงกลับมาอีก)`)) return;
+  try { await api(`/api/weight/weights/${id}`, { method: 'DELETE' }); toast('ลบแล้วครับ'); load(); } catch (e) { toast(e.message); }
+}
 async function saveWeight() {
   const kg = $('wKg').value;
   if (!kg) return toast('กรอกน้ำหนักก่อนครับ');

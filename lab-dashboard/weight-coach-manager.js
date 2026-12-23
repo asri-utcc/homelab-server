@@ -300,9 +300,10 @@ function syncHealthConnectWeights() {
             .all(Date.now() - 60 * 86400000);
         const ins = db().prepare("INSERT INTO wl_weights (ts, date, kg, source) VALUES (?, ?, ?, 'health_connect')");
         const exists = db().prepare("SELECT 1 FROM wl_weights WHERE source = 'health_connect' AND ts = ?");
+        const ignored = new Set(kvGet('hc_ignored') || []);
         let added = 0;
         for (const r of rows) {
-            if (exists.get(r.ts)) continue;
+            if (ignored.has(r.ts) || exists.get(r.ts)) continue;
             ins.run(r.ts, bkkDate(r.ts), round(r.value, 2));
             added += 1;
         }
@@ -320,7 +321,29 @@ function addWeight({ kg, waistCm = null, date = '', note = '', ts = Date.now() }
 }
 
 function deleteWeight(id) {
+    const row = db().prepare('SELECT ts, source FROM wl_weights WHERE id = ?').get(Number(id));
+    if (row && row.source === 'health_connect') {
+        // จำไว้ไม่ให้ sync รอบหน้าดึงค่าที่ลบทิ้ง (เช่น คนอื่นขึ้นชั่ง) กลับมาอีก
+        kvSet('hc_ignored', [...(kvGet('hc_ignored') || []), row.ts].slice(-200));
+    }
     return db().prepare('DELETE FROM wl_weights WHERE id = ?').run(Number(id)).changes > 0;
+}
+
+/** สถานะเครื่องชั่ง: ค่าล่าสุดที่มาทาง Health Connect + เวลา sync สุขภาพครั้งล่าสุดจากมือถือ */
+function scaleStatus() {
+    try {
+        const last = db().prepare("SELECT ts, value, source_app, source_device FROM health_samples WHERE metric IN ('body_weight_kg','weight','weight_kg') AND value > 20 ORDER BY ts DESC LIMIT 1").get();
+        const sync = db().prepare('SELECT MAX(ingested_at) AS t FROM health_samples').get();
+        const lastSyncTs = sync && sync.t ? (typeof sync.t === 'number' ? sync.t : Date.parse(sync.t)) : null;
+        return {
+            connected: !!last,
+            lastTs: last ? last.ts : null,
+            lastKg: last ? round(last.value, 2) : null,
+            sourceApp: last ? last.source_app || '' : '',
+            sourceDevice: last ? last.source_device || '' : '',
+            lastHealthSyncTs: Number.isFinite(lastSyncTs) ? lastSyncTs : null,
+        };
+    } catch (_) { return { connected: false }; }
 }
 
 /** น้ำหนักรายวัน (ค่าต่ำสุดของวัน ≈ ตอนเช้า) + เส้นแนวโน้ม EWMA (Hacker's Diet, α = 0.1/วัน) */
@@ -814,6 +837,7 @@ function buildToday(date = bkkDate()) {
         meals,
         water,
         weighedToday,
+        scale: scaleStatus(),
         steps: w.steps || 0,
         activeKcal: w.activeKcal || 0,
         stepGoal: progress.stepGoal,
@@ -1158,6 +1182,8 @@ module.exports = {
     bmrMifflin,
     weightSeries,
     addWeight,
+    deleteWeight,
+    scaleStatus,
     addMeal,
     updateMeal,
     deleteMeal,

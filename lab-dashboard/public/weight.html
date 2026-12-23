@@ -93,6 +93,14 @@
   .ex input { width: 22px; height: 22px; flex: none; margin-top: 2px; accent-color: var(--emerald); }
   .ex b { font-size: 13.5px; }
   .ex .muted { display: block; margin-top: 2px; }
+  .cam { position: fixed; inset: 0; z-index: 60; background: #000; display: none; flex-direction: column; }
+  .cam.show { display: flex; }
+  .cam video { flex: 1; width: 100%; min-height: 0; object-fit: cover; background: #000; }
+  .cam .bar2 { display: flex; align-items: center; justify-content: space-around; padding: 18px 12px calc(18px + env(safe-area-inset-bottom)); background: #000; }
+  .cam .shutter { width: 74px; height: 74px; border-radius: 50%; border: 5px solid #fff; background: rgba(255,255,255,0.25); }
+  .cam .shutter:active { background: #fff; }
+  .cam .side { color: #fff; background: rgba(255,255,255,0.12); border: 0; border-radius: 12px; padding: 10px 14px; font: inherit; }
+  .cam .hint2 { position: absolute; top: calc(12px + env(safe-area-inset-top)); left: 0; right: 0; text-align: center; color: #fff; font-size: 13px; text-shadow: 0 1px 3px #000; }
   .sheet-bg { position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 50; display: none; }
   .sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 51; max-height: 92vh; overflow-y: auto; background: var(--surface);
     border-top: 1px solid var(--border); border-radius: 20px 20px 0 0; padding: 14px 14px calc(20px + env(safe-area-inset-bottom)); display: none; max-width: 600px; margin: 0 auto; }
@@ -174,6 +182,7 @@
 
   <!-- ── น้ำหนัก ── -->
   <section class="sec" id="sec-weight">
+    <div class="card" id="scaleCard"></div>
     <div class="card">
       <h3>⚖️ บันทึกน้ำหนัก <small>ชั่งตอนเช้า หลังเข้าห้องน้ำ</small></h3>
       <div class="grid2">
@@ -286,6 +295,8 @@
   <button class="tab" data-sec="plan"><b>🎯</b>แผน</button>
 </nav>
 
+<div class="cam" id="cam"><div class="hint2">ถ่ายให้เห็นทั้งจาน (มีช้อน/มือในภาพช่วยกะขนาดได้)</div><video id="camVideo" autoplay playsinline muted></video>
+  <div class="bar2"><button class="side" onclick="closeCam()">✕ ปิด</button><button class="shutter" id="shutter" onclick="snapCam()" aria-label="ถ่ายรูป"></button><button class="side" onclick="closeCam(); pickPhoto(false)">🖼️ คลัง</button></div></div>
 <div class="sheet-bg" id="sheetBg" onclick="closeSheet()"></div>
 <div class="sheet" id="sheet"></div>
 <div class="toast" id="toast"></div>
@@ -362,7 +373,36 @@ function render() {
   renderWeight(); renderMove(); renderPlan();
 }
 
+function ago(ts) { const m = Math.round((Date.now() - ts) / 60000); return m < 60 ? `${Math.max(1, m)} นาทีที่แล้ว` : m < 1440 ? `${Math.round(m / 60)} ชม.ที่แล้ว` : `${Math.round(m / 1440)} วันที่แล้ว`; }
+function renderScale() {
+  const sc = D.scale || {};
+  const sync = sc.lastHealthSyncTs ? `มือถือส่งข้อมูลสุขภาพล่าสุด ${ago(sc.lastHealthSyncTs)}` : 'ยังไม่เคยได้ข้อมูลสุขภาพจากมือถือ';
+  if (sc.connected) {
+    const fresh = Date.now() - sc.lastTs < 36 * 3600000;
+    $('scaleCard').innerHTML = `<h3>🔗 เครื่องชั่งอัตโนมัติ <small style="color:${fresh ? 'var(--emerald)' : 'var(--amber)'}">${fresh ? '● เชื่อมต่อแล้ว' : '● ยังไม่มีค่าใหม่'}</small></h3>
+      <div>ค่าล่าสุด <b>${sc.lastKg} กก.</b> · ${new Date(sc.lastTs).toLocaleString('th-TH', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div>
+      <div class="muted">ขึ้นชั่งแล้วไม่ต้องพิมพ์ — ค่าจะเข้ามาเองภายในไม่กี่นาที (${esc(sc.sourceApp || 'Health Connect')}) · ${sync}</div>
+      <div class="row" style="margin-top:8px" id="scaleBtns"></div>`;
+  } else {
+    $('scaleCard').innerHTML = `<h3>🔗 เชื่อมเครื่องชั่งอัตโนมัติ <small style="color:var(--amber)">● ยังไม่มีค่าจากเครื่องชั่ง</small></h3>
+      <div class="muted" style="margin-bottom:6px">${sync} — แต่ยังไม่มีน้ำหนักจากเครื่องชั่งเลย ตั้งค่าครั้งเดียว 3 ขั้นครับ:</div>
+      <ol style="margin:0;padding-left:20px;line-height:1.7">
+        <li>เปิดแอปของเครื่องชั่ง (Mi Fitness / Zepp Life / ฯลฯ) → ชั่ง 1 ครั้งให้ค่าขึ้นในแอปนั้นก่อน</li>
+        <li>ในแอปเครื่องชั่ง หาเมนู <b>Health Connect</b> (มักอยู่ใน โปรไฟล์ → ตั้งค่า / บัญชีที่เชื่อม) → เปิดสิทธิ์ <b>เขียน “น้ำหนัก”</b></li>
+        <li>ในแอป Homelab: ⚙️ → สุขภาพ (Health Connect) → อนุญาต <b>อ่าน “น้ำหนัก”</b> แล้วกดซิงก์</li>
+      </ol>
+      <div class="muted" style="margin-top:6px">ระหว่างนี้พิมพ์น้ำหนักด้านล่างได้ตามปกติ — พอเชื่อมแล้วค่าจะไหลเข้าเองทุกครั้งที่ขึ้นชั่ง</div>
+      <div class="row" style="margin-top:8px" id="scaleBtns"></div>`;
+  }
+  const A = window.HomelabAndroid;
+  const b = [];
+  if (A && typeof A.requestHealthConnectPermissions === 'function') b.push('<button class="btn" onclick="window.HomelabAndroid.requestHealthConnectPermissions()">🩺 อนุญาต Health Connect</button>');
+  if (A && typeof A.triggerSyncNow === 'function') b.push('<button class="btn ghost" onclick="scaleSync()">🔄 ซิงก์ทันที</button>');
+  if ($('scaleBtns')) $('scaleBtns').innerHTML = b.join('');
+}
+function scaleSync() { try { window.HomelabAndroid.triggerSyncNow(); } catch (_) {} toast('กำลังซิงก์… รอ ~20 วินาที'); setTimeout(load, 20000); }
 function renderWeight() {
+  renderScale();
   const p = D.progress;
   $('k-cur').textContent = `${p.currentKg}`;
   $('k-lost').textContent = `${p.lostKg > 0 ? '−' + p.lostKg : p.lostKg}`;
@@ -486,7 +526,29 @@ async function relog(i) {
 }
 
 // ── Photo → AI ──
-function pickPhoto(camera) { const el = $(camera ? 'fileCam' : 'fileGal'); el.value = ''; el.click(); }
+// กล้องในหน้าเว็บ (getUserMedia) — ใช้ได้ทั้งแอปทุกเวอร์ชันและเบราว์เซอร์ ไม่ต้องพึ่ง <input capture> ที่ WebView เก่าเปิดเป็นแกลเลอรี
+let camStream = null;
+async function pickPhoto(camera) {
+  if (camera && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+    try {
+      camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 } }, audio: false });
+      const v = $('camVideo'); v.srcObject = camStream; $('cam').classList.add('show');
+      await v.play().catch(() => {});
+      return;
+    } catch (e) { stopCam(); if (e && e.name === 'NotAllowedError') toast('ยังไม่ได้อนุญาตกล้อง — ใช้กล้องของเครื่องแทนครับ'); }
+  }
+  const el = $(camera ? 'fileCam' : 'fileGal'); el.value = ''; el.click();
+}
+function stopCam() { if (camStream) camStream.getTracks().forEach((t) => t.stop()); camStream = null; const v = $('camVideo'); if (v) v.srcObject = null; }
+function closeCam() { stopCam(); $('cam').classList.remove('show'); }
+function snapCam() {
+  const v = $('camVideo');
+  if (!v.videoWidth) return toast('กล้องยังไม่พร้อม รอสักครู่ครับ');
+  const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight;
+  c.getContext('2d').drawImage(v, 0, 0);
+  c.toBlob((b) => { closeCam(); if (b) analyzePhoto(b); else toast('ถ่ายไม่สำเร็จครับ'); }, 'image/jpeg', 0.92);
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden && camStream) closeCam(); });
 ['fileCam', 'fileGal'].forEach((id) => $(id).addEventListener('change', (ev) => { const f = ev.target.files && ev.target.files[0]; if (f) analyzePhoto(f); }));
 
 async function shrink(file, max = 1280) {

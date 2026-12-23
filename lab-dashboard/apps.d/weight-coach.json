@@ -1,0 +1,24 @@
+{
+  "id": "weight-coach",
+  "label": "Weight Coach (โค้ชลดน้ำหนัก)",
+  "emoji": "🥗",
+  "icon": "auto",
+  "group": "Personal & Smart Home",
+  "url": "/weight",
+  "description": "โปรแกรมลดน้ำหนักของนายท่าน: ถ่ายรูปอาหารให้ AI คำนวณแคลอรี่/โปรตีน, เป้าแคลอรี่ที่ปรับตามน้ำหนักจริง (Adaptive TDEE), กราฟน้ำหนัก+แนวโน้ม+วันถึงเป้า, โปรแกรมเวทที่บ้าน 12 สัปดาห์, เป้าก้าวเดินจากนาฬิกา, แต้ม/สตรีค/เหรียญ และแจ้งเตือนเข้ามือถือ",
+  "version": "1.0.0",
+  "embed": false,
+  "family": false,
+  "healthCheck": { "url": "/api/weight/settings" },
+  "entryPoints": [
+    { "label": "Weight Coach", "url": "/weight", "type": "ui" },
+    { "label": "Today API", "url": "/api/weight/today", "type": "api" }
+  ],
+  "functions": [
+    { "name": "AI Food Estimate", "description": "รูปหรือข้อความอาหาร → รายการ/กรัม/kcal/โปรตีน (Gemini Vision, รู้จักอาหารไทย)", "endpoint": "/api/weight/estimate", "method": "POST" },
+    { "name": "Meal Log", "description": "บันทึก/แก้ไข/ลบมื้ออาหาร", "endpoint": "/api/weight/meals", "method": "POST" },
+    { "name": "Weight Log", "description": "บันทึกน้ำหนัก/รอบเอว (รับจาก Health Connect อัตโนมัติด้วย)", "endpoint": "/api/weight/weights", "method": "POST" },
+    { "name": "Workout Log", "description": "บันทึกการออกกำลังกาย", "endpoint": "/api/weight/workouts", "method": "POST" },
+    { "name": "Weekly Report", "description": "สรุปสัปดาห์: วันบันทึก, อยู่ในเป้า, ออกกำลัง, แนวโน้มน้ำหนัก", "endpoint": "/api/weight/weekly", "method": "GET" }
+  ]
+}

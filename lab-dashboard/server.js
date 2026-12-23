@@ -56,7 +56,9 @@ const tailscaleCleanup = require('./tailscale-cleanup');
 // Personal Map OS: hazards/places/trips/route-scan + live speed-camera alerts (calls via voiceCall lazily)
 let voiceCall = null;
 const personalMap = createPersonalMapManager({ pushManager, getVoiceCall: () => voiceCall });
-voiceCall = createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneBridge, agentHubManager, personalMap, autoModelId: aiRouter.AUTO_MODEL_ID });
+const { createWeightCoachManager } = require('./weight-coach-manager');
+const weightCoach = createWeightCoachManager({ pushManager });
+voiceCall = createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneBridge, agentHubManager, personalMap, weightCoach, autoModelId: aiRouter.AUTO_MODEL_ID });
 const { createOverviewManager } = require('./overview-manager');
 const {
     createDashboardHubManager,
@@ -2393,6 +2395,9 @@ const server = http.createServer(async (req, res) => {
         // ── Personal Map OS: แผนที่ส่วนตัว (หมุด/กล้อง/ด่าน/ทริป/สแกนเส้นทาง/วางแผนออกเดินทาง) ──
         if (p.startsWith('/api/map/') && await personalMap.handle(req, res, p, url, { sendJson, readJsonBody })) return;
         if (p.startsWith('/api/pdf-studio/') && await pdfStudio.handle(req, res, p, url, { sendJson, readJsonBody, agentHub: agentHubManager })) return;
+        // ── Weight Coach: โปรแกรมลดน้ำหนัก (ถ่ายรูปอาหาร → AI คำนวณแคล, น้ำหนัก, ออกกำลังกาย, แจ้งเตือน) ──
+        if (p.startsWith('/api/weight/') && await weightCoach.handle(req, res, p, url, { sendJson, readJsonBody })) return;
+        if (p === '/weight' || p === '/weight/') return await serveStatic(req, res, '/weight.html');
         if (p === '/map' || p === '/map/') return await serveStatic(req, res, '/map.html');
         if (p === '/pdf' || p === '/pdf/' || p === '/pdf-studio' || p === '/pdf-studio/') return await serveStatic(req, res, '/pdf-studio.html');
         if (p === '/city' || p === '/city/') return await serveStatic(req, res, '/city.html');
@@ -4838,6 +4843,9 @@ server.listen(PORT, HOST, () => {
         }
         if (personalMap && typeof personalMap.start === 'function') {
             personalMap.start();
+        }
+        if (weightCoach && typeof weightCoach.start === 'function') {
+            weightCoach.start();
         }
     } catch (e) {
         log('Notice: Video Factory pump/scheduler startup skipped:', e.message);

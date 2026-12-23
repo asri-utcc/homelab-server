@@ -201,6 +201,7 @@ const SYSTEM_PROMPT = [
     '   - ตรวจสถานะเครื่อง CPU/RAM/Disk → เรียก get_lab_status',
     '   - ตรวจค่าไฟ PZEM → เรียก get_energy',
     '   - ตรวจความเร็วเดินทางปัจจุบัน (km/h) / ทิศทาง / ถนน / ถนนเส้นนี้วิ่งไปโผล่ที่เมืองไหน / พิกัด GPS สด → เรียก search_phone_data(source="location") ทันที (จะปิงพิกัดสดจากมือถือ คำนวณ Haversine km/h, ทิศเข็มทิศ, ชื่อถนน และตามเส้นทางถนนจริงจาก OSRM ว่าถนนเส้นนี้วิ่งไปโผล่ที่เมืองไหน พร้อม fallback อัตโนมัติ และให้รายงานเป็นประโยคธรรมชาติ เช่น "ความเร็ว 90 กม./ชม. บนทางหลวงหมายเลข 410 เส้นทางถนนเส้นนี้วิ่งไปโผล่ที่เบตง อีก 44 กม. ประมาณ 30 นาทีครับ")',
+    '   - ลดน้ำหนัก/อาหาร/แคลอรี่ → เรียก weight_coach: "วันนี้กินไปกี่แคล/เหลือกินได้เท่าไหร่" (action="status"), "เมื่อกี้กินข้าวมันไก่" (action="log_meal" text=สิ่งที่กิน), "ชั่งได้ 102.5" (action="log_weight" kg), "ดื่มน้ำไปแก้วนึง" (action="log_water"), "เล่นเวทเสร็จแล้ว/เดินมา 30 นาที" (action="log_workout"), "วันนี้เล่นท่าอะไร" (action="workout_plan") — ตอบสั้น ให้กำลังใจ ไม่ตำหนิเมื่อกินเกิน',
     '   - แผนที่ส่วนตัว (Personal Map) → เรียก personal_map ทันที: ข้างหน้ามีกล้อง/ด่านไหม (action="hazards_ahead"), เส้นทางไป/กลับจากเมืองไหนมีกล้องจับความเร็วหรือด่านตรวจตรงไหน (action="route_hazards" ใส่ to และ round_trip=true ถ้าถามขากลับด้วย), ต้องออกกี่โมงถึงจะไปถึงตามเวลา (action="plan_departure" ใส่ to + arrive_by "HH:MM" และ remind=true ถ้านายท่านอยากให้โทรเตือนตอนต้องออก), "จำจุดนี้ไว้ มีกล้อง/มีด่าน" (action="add_hazard_here" category=speed_camera|checkpoint|police_check|red_light_camera|hazard), "บันทึกตรงนี้เป็นบ้านญาติ/ร้านประจำ" (action="save_place_here"), ทริปย้อนหลัง (action="recent_trips"), จุดเสี่ยงรอบเมือง (action="nearby_pins" near=ชื่อเมือง), "แชร์ตำแหน่งให้ภรรยา/ครอบครัว 2 ชั่วโมง" (action="share_location" hours + label — ได้ลิงก์ที่หมดอายุเอง, ระบบส่งลิงก์เป็นแจ้งเตือนเข้ามือถือให้แล้ว และดู/คัดลอกได้ที่หน้า /map แท็บ 🔗 — ห้ามอ่าน URL ออกเสียง บอกแค่เวลาหมดอายุ), ยกเลิกแชร์ (action="revoke_share" token="all") — รายงานเป็นประโยคพูดสั้นๆ บอกระยะ กม. และชื่อจุด',
     '   - ตรวจสุขภาพ/แบตมือถือ/พิกัดล่าสุด/นาฬิกา → เรียก get_health_summary',
     '   - ค้นความจำส่วนตัว (MEMORY.md) / โน้ต Google Keep → เรียก search_notes',
@@ -235,6 +236,7 @@ const APP_PAGES = {
     home: { label: 'หน้าหลัก', path: '/#overview' },
     chat: { label: 'แชท AI', path: '/gemini' },
     health: { label: 'สุขภาพ', path: '/health' },
+    weight: { label: 'โค้ชลดน้ำหนัก', path: '/weight' },
     services: { label: 'บริการ', path: '/#services' },
     energy: { label: 'พลังงาน/ค่าไฟ', path: '/#energy' },
     settings: { label: 'ตั้งค่า', path: '/#settings' },
@@ -388,6 +390,23 @@ const TOOL_DECLS = [
                 limit: { type: 'INTEGER', description: 'จำนวนผลลัพธ์สูงสุด (ค่าเริ่มต้น 12)' },
             },
             required: ['source'],
+        },
+    },
+    {
+        name: 'weight_coach',
+        description: 'โค้ชลดน้ำหนักของนายท่าน: สรุปวันนี้ (แคลที่กิน/เหลือ, โปรตีน, ก้าวเดิน, น้ำ, น้ำหนักแนวโน้ม, วันที่คาดว่าถึงเป้า), บันทึกอาหารจากคำพูด (AI คำนวณแคล), บันทึกน้ำหนัก/น้ำ/การออกกำลังกาย, ดูท่าเวทวันนี้',
+        parameters: {
+            type: 'OBJECT',
+            properties: {
+                action: { type: 'STRING', enum: ['status', 'log_meal', 'log_weight', 'log_water', 'log_workout', 'workout_plan'], description: 'สิ่งที่ต้องการ' },
+                text: { type: 'STRING', description: 'สิ่งที่กิน (log_meal) เช่น "ข้าวมันไก่ 1 จาน กับชาเย็น"' },
+                meal_type: { type: 'STRING', enum: ['breakfast', 'lunch', 'dinner', 'snack', 'drink'], description: 'มื้อ (ไม่ใส่ = เดาจากเวลา)' },
+                kg: { type: 'NUMBER', description: 'น้ำหนัก กก. (log_weight)' },
+                ml: { type: 'INTEGER', description: 'ปริมาณน้ำ มล. (log_water) ค่าเริ่มต้น 250' },
+                kind: { type: 'STRING', enum: ['strength', 'walk', 'cardio', 'sport', 'other'], description: 'ประเภทการออกกำลัง (log_workout)' },
+                minutes: { type: 'INTEGER', description: 'นาที (log_workout)' },
+            },
+            required: ['action'],
         },
     },
     {
@@ -968,7 +987,7 @@ function computePrayerTimesBangkok(lat = 6.3530, lng = 101.5137, nowDate = new D
     };
 }
 
-function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneBridge = null, agentHubManager = null, personalMap = null, autoModelId = 'auto' } = {}) {
+function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneBridge = null, agentHubManager = null, personalMap = null, weightCoach = null, autoModelId = 'auto' } = {}) {
     const callLog = createVoiceCallLog();
     let tasks = [];
     try { tasks = JSON.parse(fs.readFileSync(TASKS_FILE, 'utf8')); } catch (_) {}
@@ -2238,6 +2257,9 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneB
                 case 'get_weather_prayer': return await getWeatherAndPrayer(args || {});
                 case 'search_phone_photos': return await searchPhonePhotosTool(args || {});
                 case 'search_phone_data': return await searchPhoneDataTool(args || {});
+                case 'weight_coach':
+                    if (!weightCoach || typeof weightCoach.tool !== 'function') return { error: 'ระบบโค้ชลดน้ำหนักยังไม่พร้อมครับ' };
+                    return await weightCoach.tool(args || {});
                 case 'personal_map':
                     if (!personalMap || typeof personalMap.tool !== 'function') return { error: 'ระบบแผนที่ส่วนตัวยังไม่พร้อมครับ' };
                     return await personalMap.tool(args || {});

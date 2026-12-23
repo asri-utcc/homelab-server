@@ -46,6 +46,11 @@ Never compile Go NDK / Gradle builds directly on `homelab`. Offload to any onlin
 - **Live:** changed frames stream as `realtimeInput.video`. Video tokens count toward call cost.
 - The share stops automatically on hangup. `FLAG_SECURE` apps (banking) show black.
 
+## Camera Capture for Web Pages (v1.7.0)
+
+- `<input type="file" accept="image/*" capture>` in the WebView now opens the camera directly (`ActivityResultContracts.TakePicture` → FileProvider `cache/camera/`, cleaned after 1 day); without CAMERA permission it asks once, then falls back to the normal picker.
+- Used by the Weight Coach page (`/weight`): 📸 photo of a meal → Gemini Vision estimates kcal/protein.
+
 ## Driving Mode & Spoken Map Alerts (v1.6.0)
 
 - `core/DrivingModeManager.kt`: cheap detection (passive location, fused probe every ~2.5 min, car-Bluetooth ACL events, server `driving` hint) → GPS every 2 s, batched to `POST /api/mobile/location` every ~4 s; exits after 5 min idle. Failed batches are kept and re-sent.

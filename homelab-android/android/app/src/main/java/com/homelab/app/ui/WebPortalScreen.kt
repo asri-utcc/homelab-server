@@ -129,7 +129,7 @@ fun WebPortalScreen(
     tunnelState: TunnelUiState,
     bgServiceState: BgServiceUiState,
     onOpenExternalUrl: (String) -> Unit,
-    onFileChooser: (Intent, ValueCallback<Array<Uri>>) -> Unit,
+    onFileChooser: (Intent, ValueCallback<Array<Uri>>, Boolean) -> Unit,
     onWebPermissionRequest: (PermissionRequest) -> Unit,
     onOpenSettings: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
@@ -303,7 +303,9 @@ fun WebPortalScreen(
                                         type = "*/*"
                                     }
                                 }
-                                onFileChooser(intent, filePathCallback)
+                                val captureImage = fileChooserParams?.isCaptureEnabled == true &&
+                                    fileChooserParams.acceptTypes.orEmpty().any { it.startsWith("image") }
+                                onFileChooser(intent, filePathCallback, captureImage)
                                 return true
                             }
                         }

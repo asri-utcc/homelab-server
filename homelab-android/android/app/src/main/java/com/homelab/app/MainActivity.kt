@@ -14,12 +14,14 @@ import android.provider.Settings
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.widget.Toast
+import java.io.File
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.runtime.*
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.fragment.app.FragmentActivity
 import androidx.health.connect.client.PermissionController
 import androidx.lifecycle.lifecycleScope
@@ -68,6 +70,65 @@ class MainActivity : FragmentActivity() {
             null
         }
         cb.onReceiveValue(uris)
+    }
+
+    // <input type="file" accept="image/*" capture> → เปิดกล้องถ่ายตรง (เช่น ถ่ายรูปอาหารในหน้า /weight)
+    private var pendingCaptureUri: Uri? = null
+    private var pendingCaptureFallback: Intent? = null
+
+    private val takePictureLauncher = registerForActivityResult(
+        ActivityResultContracts.TakePicture()
+    ) { ok ->
+        val cb = pendingFileCallback
+        val uri = pendingCaptureUri
+        pendingFileCallback = null
+        pendingCaptureUri = null
+        cb?.onReceiveValue(if (ok && uri != null) arrayOf(uri) else null)
+    }
+
+    private val cameraPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val fallback = pendingCaptureFallback
+        pendingCaptureFallback = null
+        when {
+            granted && fallback != null -> launchCameraCapture(fallback)
+            fallback != null -> fileChooserLauncher.launch(fallback)
+            else -> {
+                pendingFileCallback?.onReceiveValue(null)
+                pendingFileCallback = null
+            }
+        }
+    }
+
+    private fun launchCameraCapture(fallback: Intent) {
+        val ok = runCatching {
+            val dir = File(cacheDir, "camera").apply { mkdirs() }
+            dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 86_400_000L }?.forEach { it.delete() }
+            val file = File(dir, "capture_${System.currentTimeMillis()}.jpg")
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            pendingCaptureUri = uri
+            takePictureLauncher.launch(uri)
+        }.isSuccess
+        if (!ok) {
+            pendingCaptureUri = null
+            fileChooserLauncher.launch(fallback)
+        }
+    }
+
+    private fun openWebFileChooser(intent: Intent, cb: ValueCallback<Array<Uri>>, captureImage: Boolean) {
+        pendingFileCallback?.onReceiveValue(null)
+        pendingFileCallback = cb
+        if (!captureImage) {
+            fileChooserLauncher.launch(intent)
+            return
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            launchCameraCapture(intent)
+        } else {
+            pendingCaptureFallback = intent
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+        }
     }
 
     private val mediaPermissionLauncher = registerForActivityResult(
@@ -580,11 +641,7 @@ class MainActivity : FragmentActivity() {
                             tunnelState = tunnelState,
                             bgServiceState = bgServiceState,
                             onOpenExternalUrl = { url -> openCustomTab(url) },
-                            onFileChooser = { intent, cb ->
-                                pendingFileCallback?.onReceiveValue(null)
-                                pendingFileCallback = cb
-                                fileChooserLauncher.launch(intent)
-                            },
+                            onFileChooser = { intent, cb, captureImage -> openWebFileChooser(intent, cb, captureImage) },
                             onWebPermissionRequest = { req -> handleWebPermission(req) },
                             onOpenSettings = { showSettings = true },
                             onRequestNotificationPermission = { requestNotificationPermissionOnly() },

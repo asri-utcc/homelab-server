@@ -1,0 +1,108 @@
+{
+  "title": "วิธีใช้งาน PDF Studio ใน 1 นาที",
+  "fps": 30,
+  "width": 1080,
+  "height": 1920,
+  "voice": "gemini:Charon",
+  "ttsModel": "gemini-2.5-flash-preview-tts",
+  "ttsStyle": "explainer",
+  "ttsPrompt": "Narrate as a friendly, clear, calm Thai male tech guide. Speak naturally and briskly at a crisp tutorial pace (~14 syllables per second) with clear enunciation of Thai words and polite male ending 'ครับ'. No whispering, no slow dramatic pauses.",
+  "speed": 1.08,
+  "leadInSec": 0.25,
+  "holdEndSec": 1.3,
+  "scenes": [
+    {
+      "id": "s1_intro",
+      "title": "PDF Studio ครบจบในที่เดียว",
+      "narration": "จัดการไฟล์พีดีเอฟครบจบในที่เดียว กับ พีดีเอฟ สตูดิโอ บนโฮมแล็บของเราครับ มีครบกว่าห้าสิบเครื่องมือ ใช้งานง่ายในสามขั้นตอน",
+      "padAfterSec": 0.25,
+      "subtitles": [
+        { "text": "จัดการไฟล์ PDF ครบจบในที่เดียว", "highlight": "ครบจบในที่เดียว" },
+        { "text": "กับ PDF Studio บน Homelab ของเรา", "highlight": "PDF Studio" },
+        { "text": "มีครบกว่า 50 เครื่องมือ ใช้งานง่ายใน 3 ขั้นตอน", "highlight": "3 ขั้นตอน" }
+      ],
+      "sfx": [
+        { "name": "shimmer", "offsetSec": 0.1, "volume": 0.18 },
+        { "name": "pop", "offsetSec": 3.4, "volume": 0.15 }
+      ]
+    },
+    {
+      "id": "s2_pick",
+      "title": "ขั้นที่ 1 · เลือกไฟล์หรือค้นหา",
+      "narration": "ขั้นแรก กดปุ่มสีแดงเลือกไฟล์จากเครื่อง หรือพิมพ์คำธรรมดาในช่องค้นหา เช่น ลดขนาด เซ็น หรือ ลบหน้า ระบบจะเลือกงานที่ตรงให้ทันทีครับ",
+      "padAfterSec": 0.25,
+      "subtitles": [
+        { "text": "ขั้นแรก กดปุ่มแดงเลือกไฟล์จากเครื่อง", "highlight": "เลือกไฟล์จากเครื่อง" },
+        { "text": "หรือพิมพ์คำธรรมดาในช่องค้นหา", "highlight": "ช่องค้นหา" },
+        { "text": "เช่น ลดขนาด เซ็น หรือ ลบหน้า", "highlight": "ลดขนาด" },
+        { "text": "ระบบจะแนะนำงานที่ตรงให้ทันทีครับ", "highlight": "แนะนำงาน" }
+      ],
+      "sfx": [
+        { "name": "whoosh", "offsetSec": 0.0, "volume": 0.14 },
+        { "name": "click", "offsetSec": 1.6, "volume": 0.2 },
+        { "name": "pop", "offsetSec": 5.2, "volume": 0.15 }
+      ]
+    },
+    {
+      "id": "s3_work",
+      "title": "ขั้นที่ 2 · กดเริ่มทำงานทันที",
+      "narration": "อย่างเช่นถ้าเลือกไฟล์พีดีเอฟสองไฟล์ ระบบจะแนะนำปุ่มรวมไฟล์ให้เลย กดเริ่มทำงานครั้งเดียว เสร็จไวบนเบราว์เซอร์ ไม่กินแรงเซิร์ฟเวอร์ครับ",
+      "padAfterSec": 0.25,
+      "subtitles": [
+        { "text": "เลือก PDF 2 ไฟล์ ระบบแนะนำ รวมไฟล์ ให้เลย", "highlight": "รวมไฟล์" },
+        { "text": "กดปุ่มเริ่มทำงานเพียงครั้งเดียว", "highlight": "เริ่มทำงาน" },
+        { "text": "เสร็จไวบนเบราว์เซอร์ ไม่กินแรงเซิร์ฟเวอร์", "highlight": "บนเบราว์เซอร์" }
+      ],
+      "sfx": [
+        { "name": "whoosh", "offsetSec": 0.0, "volume": 0.14 },
+        { "name": "click", "offsetSec": 3.8, "volume": 0.22 },
+        { "name": "spark", "offsetSec": 5.8, "volume": 0.18 }
+      ]
+    },
+    {
+      "id": "s4_result",
+      "title": "ขั้นที่ 3 · เปิดดู หรือทำต่อได้เลย",
+      "narration": "พอเสร็จจะขึ้นกล่องสีเขียว กดเปิดดูอ่านบนหน้าเว็บได้เลยไม่ต้องโหลดก่อน หรือกดปุ่มทำต่อ เช่น ลบหน้าหรือบีบอัดเพิ่ม ได้ทันทีครับ",
+      "padAfterSec": 0.25,
+      "subtitles": [
+        { "text": "เสร็จแล้วขึ้นกล่องสีเขียวชัดเจน", "highlight": "เสร็จแล้ว" },
+        { "text": "กดเปิดดูอ่านบนเว็บได้เลย ไม่ต้องโหลดก่อน", "highlight": "เปิดดูอ่านบนเว็บ" },
+        { "text": "หรือกดทำต่อ เช่น ลบหน้า บีบอัด ได้ทันที", "highlight": "กดทำต่อ" }
+      ],
+      "sfx": [
+        { "name": "chime", "offsetSec": 0.1, "volume": 0.2 },
+        { "name": "click", "offsetSec": 2.4, "volume": 0.18 },
+        { "name": "pop", "offsetSec": 6.0, "volume": 0.15 }
+      ]
+    },
+    {
+      "id": "s5_vault_offload",
+      "title": "คลังไฟล์ของฉัน & แปลงไฟล์ผ่านลูกข่าย",
+      "narration": "ทุกไฟล์ทั้งต้นฉบับและไฟล์ที่แก้แล้ว จะอยู่ในคลังไฟล์ของฉัน ย้อนกลับมาดูหรือโหลดใหม่ได้ตลอด ส่วนงานแปลงเป็นเวิร์ดหรือเอ็กเซล ระบบส่งให้เครื่องลูกข่ายช่วยทำให้ครับ",
+      "padAfterSec": 0.25,
+      "subtitles": [
+        { "text": "ต้นฉบับและไฟล์แก้แล้ว อยู่ใน คลังไฟล์ของฉัน", "highlight": "คลังไฟล์ของฉัน" },
+        { "text": "ย้อนกลับมาเปิดดูหรือโหลดใหม่ได้ตลอด", "highlight": "เปิดดูหรือโหลดใหม่" },
+        { "text": "ส่วนแปลงเป็น Word / Excel ส่งให้เครื่องลูกข่ายทำ", "highlight": "เครื่องลูกข่าย" }
+      ],
+      "sfx": [
+        { "name": "whoosh", "offsetSec": 0.0, "volume": 0.14 },
+        { "name": "pop", "offsetSec": 2.8, "volume": 0.14 },
+        { "name": "spark", "offsetSec": 6.5, "volume": 0.16 }
+      ]
+    },
+    {
+      "id": "s6_outro",
+      "title": "พร้อมใช้งานแล้ววันนี้",
+      "narration": "ครบ จบ ใช้งานง่าย ไม่ต้องจำเมนูเยอะ เปิดใช้งานได้เลยที่ พีดีเอฟ สตูดิโอ บนแดชบอร์ดของเราครับ",
+      "padAfterSec": 0.2,
+      "subtitles": [
+        { "text": "ครบ จบ ใช้งานง่าย ไม่ต้องจำเมนูเยอะ", "highlight": "ครบ จบ ใช้งานง่าย" },
+        { "text": "เปิดใช้ได้เลยที่ PDF Studio บนแดชบอร์ด", "highlight": "PDF Studio" }
+      ],
+      "sfx": [
+        { "name": "chime", "offsetSec": 0.15, "volume": 0.22 }
+      ]
+    }
+  ]
+}

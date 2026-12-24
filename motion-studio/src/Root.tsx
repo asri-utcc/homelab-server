@@ -1,6 +1,11 @@
 import React from 'react';
 import { Composition } from 'remotion';
 import {
+  PdfStudioGuide,
+  PdfStudioGuideProps,
+} from './projects/pdf-studio-guide/PdfStudioGuide';
+import { PdfStudioGuide2, PdfStudioGuide2Props } from './projects/pdf-studio-guide2/PdfStudioGuide2';
+import {
   ObsidianGuide,
   ObsidianGuideProps,
 } from './projects/obsidian-guide/ObsidianGuide';
@@ -83,6 +88,11 @@ import {
   QuakeTower,
   QuakeTowerProps,
 } from './projects/diorama-quake/QuakeTower';
+import {
+  DEFAULT_SALT_PROPS,
+  SaltFactory,
+  SaltFactoryProps,
+} from './projects/salt-factory/SaltFactory';
 import {
   DEFAULT_DUO_TALK_PROPS,
   DuoTalkProps,
@@ -293,6 +303,21 @@ export const RemotionRoot: React.FC = () => {
         })}
       />
       <Composition
+        id="DioramaSaltFactory"
+        component={SaltFactory as React.ComponentType<Partial<SaltFactoryProps> & Record<string, unknown>>}
+        durationInFrames={DEFAULT_SALT_PROPS.totalFrames}
+        fps={30}
+        width={1080}
+        height={1920}
+        defaultProps={DEFAULT_SALT_PROPS as Partial<SaltFactoryProps> & Record<string, unknown>}
+        calculateMetadata={({ props }: { props: Partial<SaltFactoryProps> & Record<string, unknown> }) => ({
+          durationInFrames: Math.max(90, props.totalFrames || DEFAULT_SALT_PROPS.totalFrames),
+          fps: props.fps || 30,
+          width: 1080,
+          height: 1920,
+        })}
+      />
+      <Composition
         id="DioramaQuakeTower"
         component={QuakeTower as React.ComponentType<Partial<QuakeTowerProps> & Record<string, unknown>>}
         durationInFrames={DEFAULT_QUAKE_PROPS.totalFrames}
@@ -358,6 +383,36 @@ export const RemotionRoot: React.FC = () => {
           fps: props.fps || 30,
           width: 1080,
           height: 1920,
+        })}
+      />
+      <Composition
+        id="PdfStudioGuide"
+        component={PdfStudioGuide as React.ComponentType<PdfStudioGuideProps & Record<string, unknown>>}
+        durationInFrames={1515}
+        fps={30}
+        width={1080}
+        height={1920}
+        defaultProps={{ totalFrames: 1515, fps: 30, scenes: [], cues: [] } as PdfStudioGuideProps & Record<string, unknown>}
+        calculateMetadata={({ props }: { props: PdfStudioGuideProps & Record<string, unknown> }) => ({
+          durationInFrames: Math.max(90, props.totalFrames || 1515),
+          fps: props.fps || 30,
+          width: 1080,
+          height: 1920,
+        })}
+      />
+      <Composition
+        id="PdfStudioGuide2"
+        component={PdfStudioGuide2 as React.ComponentType<PdfStudioGuide2Props & Record<string, unknown>>}
+        durationInFrames={3414}
+        fps={30}
+        width={1920}
+        height={1080}
+        defaultProps={{ totalFrames: 3414, fps: 30, scenes: [], cues: [] } as PdfStudioGuide2Props & Record<string, unknown>}
+        calculateMetadata={({ props }: { props: PdfStudioGuide2Props & Record<string, unknown> }) => ({
+          durationInFrames: Math.max(90, props.totalFrames || 3414),
+          fps: props.fps || 30,
+          width: 1920,
+          height: 1080,
         })}
       />
       <Composition

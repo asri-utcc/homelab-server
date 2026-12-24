@@ -377,6 +377,16 @@ function ago(ts) { const m = Math.round((Date.now() - ts) / 60000); return m < 6
 function renderScale() {
   const sc = D.scale || {};
   const sync = sc.lastHealthSyncTs ? `มือถือส่งข้อมูลสุขภาพล่าสุด ${ago(sc.lastHealthSyncTs)}` : 'ยังไม่เคยได้ข้อมูลสุขภาพจากมือถือ';
+  const ble = sc.ble || {};
+  if (ble.bridgeSeenTs) {
+    const lw = ble.lastWeight;
+    const weak = ble.rssi != null && ble.rssi < -90;
+    $('scaleCard').innerHTML = `<h3>🔗 เครื่องชั่ง Xiaomi S400 (บลูทูธ) <small style="color:${ble.bridgeOnline ? 'var(--emerald)' : 'var(--amber)'}">${ble.bridgeOnline ? '● ตัวรับออนไลน์' : '● ตัวรับออฟไลน์'}</small></h3>
+      <div>${lw ? `ค่าล่าสุด <b>${lw.kg} กก.</b> · ${new Date(lw.ts).toLocaleString('th-TH', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : 'ยังไม่เคยรับน้ำหนักจากเครื่องชั่ง — ขึ้นชั่งได้เลย ค่าจะเข้ามาเองใน 1–2 นาที'}</div>
+      <div class="muted">ตัวรับ ${esc(ble.bridgeHost || 'asridaytrade')} · ติดต่อล่าสุด ${ago(ble.bridgeSeenTs)}${ble.scaleSeenTs ? ` · เห็นเครื่องชั่ง ${ago(ble.scaleSeenTs)} (สัญญาณ ${ble.rssi} dBm${weak ? ' — อ่อน ควรวางใกล้กันกว่านี้' : ''})` : ''}</div>
+      ${ble.lastError ? `<div class="muted" style="color:var(--amber)">⚠️ ${esc(ble.lastError)}</div>` : ''}`;
+    return;
+  }
   if (sc.connected) {
     const fresh = Date.now() - sc.lastTs < 36 * 3600000;
     $('scaleCard').innerHTML = `<h3>🔗 เครื่องชั่งอัตโนมัติ <small style="color:${fresh ? 'var(--emerald)' : 'var(--amber)'}">${fresh ? '● เชื่อมต่อแล้ว' : '● ยังไม่มีค่าใหม่'}</small></h3>
@@ -417,7 +427,7 @@ function renderWeight() {
   const trendBy = Object.fromEntries(D.weights.map((w) => [w.date, w.trend]));
   const hist = (D.weightLogs || [...D.weights].reverse().map((w) => ({ ts: new Date(w.date).getTime(), date: w.date, kg: w.kg, waist_cm: w.waist }))).slice(0, 20);
   $('wHist').innerHTML = hist.length ? hist.map((w) => `<div class="row" style="justify-content:space-between;align-items:center;padding:5px 0;border-top:1px solid var(--border)">
-      <span>${new Date(w.ts).toLocaleString('th-TH', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}<br><span class="muted">${w.source === 'health_connect' ? '⚖️ เครื่องชั่ง' : w.source ? '✍️ พิมพ์เอง' : ''}</span></span>
+      <span>${new Date(w.ts).toLocaleString('th-TH', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}<br><span class="muted">${w.source === 'scale_ble' ? '⚖️ เครื่องชั่ง (บลูทูธ)' : w.source === 'health_connect' ? '⚖️ เครื่องชั่ง' : w.source ? '✍️ พิมพ์เอง' : ''}</span></span>
       <span style="text-align:right"><b>${w.kg}</b> กก.${w.waist_cm ? ` · เอว ${w.waist_cm}` : ''}<br><span class="muted">${trendBy[w.date] != null ? `แนวโน้ม ${trendBy[w.date]}` : ''}</span></span>
       ${w.id ? `<button class="btn ghost" style="padding:4px 10px" onclick="delWeight(${w.id}, ${w.kg})">ลบ</button>` : ''}</div>`).join('')
     : '<div class="muted">ยังไม่มีบันทึก</div>';

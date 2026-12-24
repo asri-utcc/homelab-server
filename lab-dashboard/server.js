@@ -1841,6 +1841,12 @@ function handleLogout(req, res) {
 async function handleAuthCheck(req, res) {
     const uri = safeRedirect(req.headers['x-forwarded-uri'] || '/');
     // Allow PWA assets and favicon publicly so Android/Chrome PWA install scanner can fetch them
+    // ตัวรับบลูทูธเครื่องชั่ง (asridaytrade) — handler ตรวจ X-Scale-Token เอง
+    if (uri === '/api/weight/scale-ble' && req.headers['x-scale-token']) {
+        res.writeHead(200, { 'X-Auth-User': 'scale-bridge', 'Cache-Control': 'no-store', 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('ok');
+        return;
+    }
     if (uri === '/manifest.json' || uri === '/sw.js' || uri.startsWith('/icons/') || uri === '/favicon.ico') {
         res.writeHead(200, {
             'X-Auth-User': 'public',

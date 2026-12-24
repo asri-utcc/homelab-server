@@ -349,6 +349,171 @@ function scaleStatus() {
 }
 
 /** น้ำหนักรายวัน (ค่าต่ำสุดของวัน ≈ ตอนเช้า) + เส้นแนวโน้ม EWMA (Hacker's Diet, α = 0.1/วัน) */
+// ── เครื่องชั่ง Xiaomi S400 ผ่านบลูทูธ (ตัวรับบน asridaytrade → POST /api/weight/scale-ble) ──
+// ตัวรับส่งแค่ service data ดิบ (MiBeacon v5) มาที่นี่; bindkey อยู่บน homelab เท่านั้น
+const SCALE_SECRET_DIR = path.join(GEMINI_DIR, 'secrets');
+const SCALE_MAC = 'E8:4A:54:48:4D:FD';
+const SCALE_DEVICE_IDS = new Set([0x3bd5, 0x48cf, 0x4fc2]); // MJTZC01YM (S400)
+const MIBEACON_UUID = 'fe95';
+const scaleSession = { pending: null, lastCounter: null };
+
+function readSecret(name) {
+    try { return fs.readFileSync(path.join(SCALE_SECRET_DIR, name), 'utf8').trim(); } catch (_) { return ''; }
+}
+
+function scaleTokenOk(req) {
+    const want = readSecret('s400_bridge_token.txt');
+    const got = String(req.headers['x-scale-token'] || '').trim();
+    if (!want || !got || want.length !== got.length) return false;
+    return crypto.timingSafeEqual(Buffer.from(want), Buffer.from(got));
+}
+
+/** ถอด MiBeacon v4/v5 → { deviceId, counter, objects:[{id, data}] } (ไม่มี object = แพ็กเก็ตว่าง) */
+function decodeMiBeacon(hex, mac, keyHex) {
+    const data = Buffer.from(String(hex || ''), 'hex');
+    if (data.length < 5) throw new Error('advert too short');
+    const frctrl = data.readUInt16LE(0);
+    const deviceId = data.readUInt16LE(2);
+    const counter = data[4];
+    const version = frctrl >> 12;
+    let i = 5;
+    if (frctrl & 0x10) i += 6;
+    if (frctrl & 0x20) { i += 1; if (data[i - 1] & 0x20) i += 1; }
+    const out = { deviceId, counter, version, objects: [] };
+    if (!(frctrl & 0x40)) return out;
+    let payload;
+    if (frctrl & 0x08) {
+        if (version < 4) throw new Error('legacy MiBeacon not supported');
+        const key = Buffer.from(String(keyHex || ''), 'hex');
+        if (key.length !== 16) throw new Error('bindkey missing');
+        if (data.length < i + 11) throw new Error('encrypted advert too short');
+        const macRev = Buffer.from(String(mac).split(':').reverse().join(''), 'hex');
+        const nonce = Buffer.concat([macRev, data.subarray(2, 5), data.subarray(data.length - 7, data.length - 4)]);
+        const decipher = crypto.createDecipheriv('aes-128-ccm', key, nonce, { authTagLength: 4 });
+        decipher.setAuthTag(data.subarray(data.length - 4));
+        const enc = data.subarray(i, data.length - 7);
+        decipher.setAAD(Buffer.from([0x11]), { plaintextLength: enc.length });
+        payload = decipher.update(enc);
+        decipher.final(); // โยน error ถ้า MIC ไม่ตรง (bindkey ผิด)
+    } else {
+        payload = data.subarray(i);
+    }
+    for (let p = 0; payload.length >= p + 3;) {
+        const id = payload.readUInt16LE(p);
+        const len = payload[p + 2];
+        if (payload.length < p + 3 + len) break;
+        out.objects.push({ id, data: payload.subarray(p + 3, p + 3 + len) });
+        p += 3 + len;
+    }
+    return out;
+}
+
+/** object 0x6E16 ของ S400 → { profileId, kg, heartRate, impedance, stabilized } */
+function parseS400Object(buf) {
+    if (!buf || buf.length < 9) return null;
+    const profileId = buf[0];
+    const v = buf.readUInt32LE(1);
+    let mass = v & 0x7ff;
+    if (mass === 0x7ff) mass = 0;
+    const hr = (v >>> 11) & 0x7f;
+    const imp = v >>> 18;
+    return {
+        profileId,
+        kg: mass ? mass / 10 : null,
+        heartRate: hr > 0 && hr < 127 ? hr + 50 : null,
+        impedance: imp ? imp / 10 : null,
+        stabilized: mass === 0 && hr === 0 && imp !== 0,
+        stepOff: mass === 0 && hr === 0 && imp === 0,
+    };
+}
+
+function commitScaleWeight(reason) {
+    const p = scaleSession.pending;
+    scaleSession.pending = null;
+    if (!p || !p.kg || p.kg < 30 || p.kg > 300) return null;
+    // กันบันทึกซ้ำ: ขึ้นชั่งรอบเดียวกันส่งหลายแพ็กเก็ต
+    const dup = db().prepare("SELECT id FROM wl_weights WHERE source = 'scale_ble' AND ts > ? AND ABS(kg - ?) < 0.25").get(p.ts - 5 * 60000, p.kg);
+    if (dup) return null;
+    const note = [p.heartRate ? `ชีพจร ${p.heartRate}` : '', p.impedance ? `impedance ${p.impedance}Ω` : '', `profile ${p.profileId}`, reason]
+        .filter(Boolean).join(' · ');
+    const info = db().prepare("INSERT INTO wl_weights (ts, date, kg, source, note) VALUES (?, ?, ?, 'scale_ble', ?)")
+        .run(p.ts, bkkDate(p.ts), round(p.kg, 2), note.slice(0, 200));
+    const row = { id: Number(info.lastInsertRowid), ts: p.ts, kg: round(p.kg, 2), note };
+    kvSet('scale_ble_last_weight', row);
+    return row;
+}
+
+/** รับ advert ดิบจากตัวรับบลูทูธ คืนน้ำหนักที่บันทึกใหม่ (ถ้ามี) */
+function ingestScaleAdverts(body = {}) {
+    const st = kvGet('scale_ble_status') || {};
+    const now = Date.now();
+    st.bridgeSeenTs = now;
+    if (body.host) st.bridgeHost = String(body.host).slice(0, 60);
+    if (body.version) st.bridgeVersion = String(body.version).slice(0, 20);
+    const key = readSecret('s400_bindkey.txt');
+    const saved = [];
+    const adverts = Array.isArray(body.adverts) ? body.adverts.slice(0, 200) : [];
+    for (const a of adverts) {
+        if (String(a.addr || '').toUpperCase() !== SCALE_MAC) continue;
+        const sd = a.service_data || {};
+        const hex = Object.entries(sd).find(([u]) => String(u).toLowerCase().includes(MIBEACON_UUID));
+        if (!hex) continue;
+        const ts = Number.isFinite(Number(a.t)) ? Math.min(now, Math.round(Number(a.t) * 1000)) : now;
+        st.scaleSeenTs = ts;
+        st.rssi = num(a.rssi);
+        let dec;
+        try { dec = decodeMiBeacon(hex[1], SCALE_MAC, key); } catch (err) { st.lastError = err.message; continue; }
+        if (!SCALE_DEVICE_IDS.has(dec.deviceId)) continue;
+        // แพ็กเก็ตซ้ำ (counter เดิม) ข้าม — Windows รายงาน advert เดิมหลายครั้ง
+        if (dec.counter === scaleSession.lastCounter && dec.objects.length) continue;
+        if (dec.objects.length) scaleSession.lastCounter = dec.counter;
+        for (const o of dec.objects) {
+            if (o.id !== 0x6e16) continue;
+            const r = parseS400Object(o.data);
+            if (!r) continue;
+            st.packets = (st.packets || 0) + 1;
+            st.lastPacketTs = ts;
+            if (r.kg) {
+                scaleSession.pending = { ...(scaleSession.pending || {}), ts, kg: r.kg, profileId: r.profileId,
+                    heartRate: r.heartRate || (scaleSession.pending && scaleSession.pending.heartRate) || null,
+                    impedance: r.impedance || (scaleSession.pending && scaleSession.pending.impedance) || null };
+                st.lastLiveKg = r.kg;
+            } else if (r.heartRate && scaleSession.pending) {
+                scaleSession.pending.heartRate = r.heartRate;
+            }
+            if (r.stabilized || r.stepOff) {
+                const row = commitScaleWeight(r.stabilized ? 'stable' : 'step-off');
+                if (row) saved.push(row);
+            }
+        }
+    }
+    if (st.lastError && saved.length) delete st.lastError;
+    kvSet('scale_ble_status', st);
+    return saved;
+}
+
+/** ถ้าไม่ได้รับแพ็กเก็ต "นิ่งแล้ว" (สัญญาณหลุด) ให้บันทึกค่าล่าสุดหลังเงียบไป 90 วินาที */
+function flushScalePending(now = Date.now()) {
+    const p = scaleSession.pending;
+    if (p && now - p.ts > 90000) return commitScaleWeight('timeout');
+    return null;
+}
+
+function scaleBleStatus() {
+    const st = kvGet('scale_ble_status') || {};
+    const now = Date.now();
+    return {
+        bridgeOnline: !!st.bridgeSeenTs && now - st.bridgeSeenTs < 3 * 60000,
+        bridgeSeenTs: st.bridgeSeenTs || null,
+        bridgeHost: st.bridgeHost || '',
+        scaleSeenTs: st.scaleSeenTs || null,
+        rssi: st.rssi ?? null,
+        lastPacketTs: st.lastPacketTs || null,
+        lastWeight: kvGet('scale_ble_last_weight') || null,
+        lastError: st.lastError || '',
+    };
+}
+
 function weightSeries({ days = 365 } = {}) {
     const since = addDays(bkkDate(), -days);
     const rows = db().prepare('SELECT date, MIN(kg) AS kg, MAX(waist_cm) AS waist FROM wl_weights WHERE date >= ? GROUP BY date ORDER BY date').all(since);
@@ -839,7 +1004,7 @@ function buildToday(date = bkkDate()) {
         meals,
         water,
         weighedToday,
-        scale: scaleStatus(),
+        scale: { ...scaleStatus(), ble: scaleBleStatus() },
         weightLogs: db().prepare('SELECT id, ts, date, kg, waist_cm, source FROM wl_weights ORDER BY ts DESC LIMIT 30').all(),
         steps: w.steps || 0,
         activeKcal: w.activeKcal || 0,
@@ -1077,6 +1242,16 @@ function createWeightCoachManager({ pushManager = null, logger = console } = {})
                 res.end(buf);
                 return true;
             }
+            if (req.method === 'POST' && p === '/api/weight/scale-ble') {
+                if (!scaleTokenOk(req)) { sendJson(res, 401, { ok: false, error: 'bad scale token' }); return true; }
+                const body = await readJsonBody(req, 256 * 1024);
+                const saved = ingestScaleAdverts(body || {});
+                for (const w of saved) {
+                    notify({ title: `⚖️ เครื่องชั่งบันทึกแล้ว ${w.kg} กก.`, text: `รับน้ำหนักจากเครื่องชั่งอัตโนมัติแล้วครับนายท่าน (${w.kg} กก.)`, tag: 'wl-scale' });
+                }
+                sendJson(res, 200, { ok: true, saved: saved.length });
+                return true;
+            }
             if (req.method === 'POST' && p === '/api/weight/weights') {
                 const body = await readJsonBody(req, 8 * 1024);
                 sendJson(res, 200, { ok: true, weight: addWeight(body || {}) });
@@ -1161,12 +1336,14 @@ function createWeightCoachManager({ pushManager = null, logger = console } = {})
         const run = () => { try { tick(); } catch (err) { logger.error('[WeightCoach] tick failed:', err.message); } };
         const first = setTimeout(() => { run(); cleanupOrphanPhotos(); }, 60000);
         timer = setInterval(run, 5 * 60000);
+        timer._flush = setInterval(() => { try { const w = flushScalePending(); if (w) notify({ title: `⚖️ เครื่องชั่งบันทึกแล้ว ${w.kg} กก.`, text: `รับน้ำหนักจากเครื่องชั่งอัตโนมัติแล้วครับนายท่าน (${w.kg} กก.)`, tag: 'wl-scale' }); } catch (_) {} }, 30000);
+        timer._flush.unref && timer._flush.unref();
         first.unref && first.unref();
         timer.unref && timer.unref();
         timer._first = first;
     }
     function stop() {
-        if (timer) { clearTimeout(timer._first); clearInterval(timer); }
+        if (timer) { clearTimeout(timer._first); clearInterval(timer._flush); clearInterval(timer); }
         timer = null;
     }
 
@@ -1187,6 +1364,11 @@ module.exports = {
     addWeight,
     deleteWeight,
     scaleStatus,
+    scaleBleStatus,
+    decodeMiBeacon,
+    parseS400Object,
+    ingestScaleAdverts,
+    flushScalePending,
     addMeal,
     updateMeal,
     deleteMeal,

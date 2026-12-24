@@ -185,6 +185,7 @@
   <!-- ── น้ำหนัก ── -->
   <section class="sec" id="sec-weight">
     <div class="card" id="scaleCard"></div>
+    <div class="card" id="bodyCard" style="display:none"></div>
     <div class="card">
       <h3>⚖️ บันทึกน้ำหนัก <small>ชั่งตอนเช้า หลังเข้าห้องน้ำ</small></h3>
       <div class="grid2">
@@ -413,8 +414,45 @@ function renderScale() {
   if ($('scaleBtns')) $('scaleBtns').innerHTML = b.join('');
 }
 function scaleSync() { try { window.HomelabAndroid.triggerSyncNow(); } catch (_) {} toast('กำลังซิงก์… รอ ~20 วินาที'); setTimeout(load, 20000); }
+function renderBody() {
+  const logs = D.weightLogs || [];
+  const i = logs.findIndex((w) => w.body);
+  const el = $('bodyCard');
+  if (i < 0) { el.style.display = 'none'; return; }
+  const w = logs[i], b = w.body;
+  const prev = logs.slice(i + 1).find((x) => x.body && x.body.fatPct != null);
+  const delta = (k, good) => {
+    if (!prev || prev.body[k] == null || b[k] == null) return '';
+    const d = Math.round((b[k] - prev.body[k]) * 10) / 10;
+    if (!d) return '';
+    const ok = good === 'down' ? d < 0 : d > 0;
+    return ` <small style="color:${ok ? 'var(--emerald)' : 'var(--amber)'}">${d > 0 ? '▲' : '▼'}${Math.abs(d)}</small>`;
+  };
+  const tile = (v, unit, label, k, good, warn) => v == null ? '' : `<div style="background:var(--surface-2);border-radius:10px;padding:8px 10px">
+      <div style="font-size:1.25em"><b>${v}</b>${unit ? ` <small>${unit}</small>` : ''}${k ? delta(k, good) : ''}</div>
+      <div class="muted" style="font-size:.85em">${label}${warn ? ` · <span style="color:var(--amber)">${warn}</span>` : ''}</div></div>`;
+  const vfWarn = b.visceralFat == null ? '' : b.visceralFat >= 15 ? 'อันตราย' : b.visceralFat >= 10 ? 'สูง' : '';
+  el.style.display = '';
+  el.innerHTML = `<h3>🧬 องค์ประกอบร่างกาย <small class="muted">${new Date(w.ts).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</small></h3>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+      ${tile(b.fatPct, '%', 'ไขมันในร่างกาย', 'fatPct', 'down', b.fatPct >= 25 ? 'สูง' : '')}
+      ${tile(b.fatKg, 'กก.', 'มวลไขมัน', 'fatKg', 'down')}
+      ${tile(b.muscleKg, 'กก.', 'มวลกล้ามเนื้อ', 'muscleKg', 'up')}
+      ${tile(b.skeletalMuscleKg, 'กก.', 'กล้ามเนื้อลาย', 'skeletalMuscleKg', 'up')}
+      ${tile(b.visceralFat, '', 'ไขมันในช่องท้อง', 'visceralFat', 'down', vfWarn)}
+      ${tile(b.waterPct, '%', 'น้ำในร่างกาย', 'waterPct', 'up')}
+      ${tile(b.proteinPct, '%', 'โปรตีน', 'proteinPct', 'up')}
+      ${tile(b.boneKg, 'กก.', 'มวลกระดูก', '', '')}
+      ${tile(b.leanKg, 'กก.', 'น้ำหนักไม่รวมไขมัน', 'leanKg', 'up')}
+      ${tile(b.bmr, 'kcal', 'การเผาผลาญพื้นฐาน (BMR)', '', '')}
+      ${tile(b.bodyAge, 'ปี', 'อายุร่างกาย', 'bodyAge', 'down')}
+      ${tile(b.heartRate, 'bpm', 'ชีพจร', '', '')}
+    </div>
+    <div class="muted" style="margin-top:6px;font-size:.85em">คำนวณจากค่าความต้านทานไฟฟ้า (impedance) ที่เครื่องชั่งส่งมา ด้วยสูตรเดียวกับแอป Xiaomi Home${b.z250 ? '' : ' · รอบนี้สัญญาณหลุดก่อนได้ค่าชุดที่สอง จึงมีแค่ไขมัน/BMR — ยืนนิ่งจนเครื่องแสดงผลครบ'}${b.ageAssumed ? ' · <span style="color:var(--amber)">ยังไม่ได้ใส่อายุจริง (ใช้ 35 ปี) — ใส่ที่แท็บแผนเพื่อให้ค่าตรง</span>' : ''}</div>`;
+}
 function renderWeight() {
   renderScale();
+  renderBody();
   const p = D.progress;
   $('k-cur').textContent = `${p.currentKg}`;
   $('k-lost').textContent = `${p.lostKg > 0 ? '−' + p.lostKg : p.lostKg}`;
@@ -430,7 +468,7 @@ function renderWeight() {
   const hist = (D.weightLogs || [...D.weights].reverse().map((w) => ({ ts: new Date(w.date).getTime(), date: w.date, kg: w.kg, waist_cm: w.waist }))).slice(0, 20);
   $('wHist').innerHTML = hist.length ? hist.map((w) => `<div class="row" style="justify-content:space-between;align-items:center;padding:5px 0;border-top:1px solid var(--border)">
       <span>${new Date(w.ts).toLocaleString('th-TH', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}<br><span class="muted">${w.source === 'scale_ble' ? '⚖️ เครื่องชั่ง (บลูทูธ)' : w.source === 'health_connect' ? '⚖️ เครื่องชั่ง' : w.source ? '✍️ พิมพ์เอง' : ''}</span></span>
-      <span style="text-align:right"><b>${w.kg}</b> กก.${w.waist_cm ? ` · เอว ${w.waist_cm}` : ''}<br><span class="muted">${trendBy[w.date] != null ? `แนวโน้ม ${trendBy[w.date]}` : ''}</span></span>
+      <span style="text-align:right"><b>${w.kg}</b> กก.${w.waist_cm ? ` · เอว ${w.waist_cm}` : ''}<br><span class="muted">${w.body ? `ไขมัน ${w.body.fatPct}%${w.body.muscleKg ? ` · กล้าม ${w.body.muscleKg}` : ''} · ` : ''}${trendBy[w.date] != null ? `แนวโน้ม ${trendBy[w.date]}` : ''}</span></span>
       ${w.id ? `<button class="btn ghost" style="padding:4px 10px" onclick="delWeight(${w.id}, ${w.kg})">ลบ</button>` : ''}</div>`).join('')
     : '<div class="muted">ยังไม่มีบันทึก</div>';
 }

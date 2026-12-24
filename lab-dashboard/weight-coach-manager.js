@@ -215,6 +215,7 @@ function db() {
                 updated_at INTEGER NOT NULL
             );
         `);
+        try { d.exec('ALTER TABLE wl_weights ADD COLUMN body_json TEXT DEFAULT NULL'); } catch (_) {}
         schemaReady = true;
     }
     return d;
@@ -427,6 +428,64 @@ function parseS400Object(buf) {
     };
 }
 
+// ── องค์ประกอบร่างกายตามสูตรในเฟิร์มแวร์ S400 (bodymiscale "xiaomi_home", Apache-2.0) ──
+// z50 = impedance 50 kHz (มากับแพ็กเก็ตน้ำหนัก), z250 = 250 kHz (แพ็กเก็ต "นิ่งแล้ว")
+const BC_FAT = { female: [-0.3332, 0.7509, 0.0196, 0.0072, 22.7193], male: [-0.3315, 0.6216, 0.0183, 0.0085, 22.554] };
+const BC_WATER = [2935892, 149065, -468183, 589094, -63286091, -778045, 23941529, -29784715, 424044966];
+const BC_BONE = [118543, 26106, -45544, 48749, -2271994, -155662, 2151182, -2248649, 12272558];
+const BC_SOLIDS = [160696, 28769, -60093, 65412, -3163648, -169504, 2860478, -3043837, 18045896];
+const BC_SMM = [2475795, 118673, -457174, 556218, -53616294, -574893, 23989719, -28648257, 352065003];
+const BC_VFAT = [-1849883, 424124, 366784, -455322, 39648934, -359012, -20035428, 24213934, -265509571];
+const BC_BMI_MID_ADULT = { male: 22.0, female: 21.0 };
+const r01 = (x) => (x >= 0 ? Math.floor(x * 10 + 0.5) : Math.ceil(x * 10 - 0.5)) / 10;
+const bcClamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const bcReg = (k, h, w, a, b) => (k[0] * h + k[1] * w + k[2] * a + k[3] * b + k[4] * Math.sqrt(h) + k[5] * Math.sqrt(w)
+    + k[6] * Math.sqrt(a) + k[7] * Math.sqrt(b) + k[8]) / 1e6;
+
+/** ค่าแบบเดียวกับแอป Xiaomi Home; ไม่มี z250 → ได้แค่ไขมัน/LBM/BMR */
+function bodyComposition({ sex = 'male', heightCm: h, kg: w, age, z50, z250 }) {
+    if (!h || !w || !z50 || !age) return null;
+    const g = sex === 'female' ? 'female' : 'male';
+    const c = BC_FAT[g];
+    const fatPct = bcClamp(100 * (c[0] * h + c[1] * w + c[2] * age + c[3] * z50 + c[4]) / w, 3, 55);
+    const fatKg = r01(r01(fatPct) / 100 * w);
+    const lbm = r01(w - fatKg);
+    const bmr = Math.trunc(bcClamp(21.6 * lbm + 370, 400, 3500) + 0.5);
+    const out = { fatPct: r01(fatPct), fatKg, leanKg: lbm, bmr, bmi: r01(w / (h / 100) ** 2), z50, z250: z250 || null };
+    if (!z250) return out;
+    const boneRaw = bcReg(BC_BONE, h, w, z50, z250);
+    const bone = r01(boneRaw) < 0.3 ? 0 : r01(bcClamp(boneRaw, 0, 5));
+    const solids = r01(bcReg(BC_SOLIDS, h, w, z50, z250));
+    let water = r01(r01(bcReg(BC_WATER, h, w, z50, z250)) + 3 * w / 100);
+    water = r01(bcClamp(r01(water / w * 100), 20, 85) * w / 100);
+    const proteinPct = bcClamp((lbm - solids - water) / w * 100, 5, 32);
+    const protein = r01(bcClamp(r01(proteinPct), 5, 32) * w / 100);
+    const waterKg = r01(lbm - solids - protein);
+    const muscle = r01(bcClamp(lbm - bone, 7, 141.5));
+    const smm = r01(bcClamp(bcReg(BC_SMM, h, w, z50, z250), 0.45 * muscle, 0.7 * muscle));
+    const visceral = bcClamp(Math.trunc(bcReg(BC_VFAT, h, w, z50, z250) + 0.5), 1, 59);
+    // อายุร่างกาย (ผู้ใหญ่)
+    const bfpMid = g === 'male' ? 15 : 23;
+    const stdW = r01(BC_BMI_MID_ADULT[g] * h * h / 10000);
+    const refBmr = Math.trunc(21.6 * r01((100 - bfpMid) * stdW / 100) + 370.5);
+    const refMusclePct = r01((100 - bfpMid) * 0.944);
+    const score = ((w - stdW) * -1.48615435 + (bmr - refBmr) * 0.129089458 + (r01(fatPct) - bfpMid) * 0.591458258
+        + (r01(muscle / w * 100) - refMusclePct) * -0.000405611446) / 2.5;
+    const shift = score < -10 ? -10 : score >= 2 ? 2 : score >= 0 ? Math.trunc(score) + 1 : Math.trunc(score);
+    const bodyAge = bcClamp(Math.trunc(Math.trunc(age) - shift - 4), 18, 100);
+    return { ...out, muscleKg: muscle, musclePct: r01(muscle / w * 100), skeletalMuscleKg: smm, boneKg: bone,
+        waterKg, waterPct: r01(waterKg / w * 100), proteinKg: protein, proteinPct: r01(proteinPct),
+        visceralFat: visceral, bodyAge, idealKg: stdW };
+}
+
+function bodyForRow(row, s = getSettings()) {
+    let raw = null;
+    try { raw = row && row.body_json ? JSON.parse(row.body_json) : null; } catch (_) {}
+    if (!raw || !raw.z50) return null;
+    const bc = bodyComposition({ sex: s.sex, heightCm: s.heightCm, kg: row.kg, age: s.age || 35, z50: raw.z50, z250: raw.z250 });
+    return bc && { ...bc, heartRate: raw.hr || null, ageAssumed: !s.age };
+}
+
 function commitScaleWeight(reason) {
     const p = scaleSession.pending;
     scaleSession.pending = null;
@@ -434,10 +493,11 @@ function commitScaleWeight(reason) {
     // กันบันทึกซ้ำ: ขึ้นชั่งรอบเดียวกันส่งหลายแพ็กเก็ต
     const dup = db().prepare("SELECT id FROM wl_weights WHERE source = 'scale_ble' AND ts > ? AND ABS(kg - ?) < 0.25").get(p.ts - 5 * 60000, p.kg);
     if (dup) return null;
-    const note = [p.heartRate ? `ชีพจร ${p.heartRate}` : '', p.impedance ? `impedance ${p.impedance}Ω` : '', `profile ${p.profileId}`, reason]
+    const note = [p.heartRate ? `ชีพจร ${p.heartRate}` : '', p.impedance ? `impedance ${p.impedance}Ω` : '', p.z250 ? `z250 ${p.z250}Ω` : '', `profile ${p.profileId}`, reason]
         .filter(Boolean).join(' · ');
-    const info = db().prepare("INSERT INTO wl_weights (ts, date, kg, source, note) VALUES (?, ?, ?, 'scale_ble', ?)")
-        .run(p.ts, bkkDate(p.ts), round(p.kg, 2), note.slice(0, 200));
+    const body = p.impedance ? JSON.stringify({ z50: p.impedance, z250: p.z250 || null, hr: p.heartRate || null }) : null;
+    const info = db().prepare("INSERT INTO wl_weights (ts, date, kg, source, note, body_json) VALUES (?, ?, ?, 'scale_ble', ?, ?)")
+        .run(p.ts, bkkDate(p.ts), round(p.kg, 2), note.slice(0, 200), body);
     const row = { id: Number(info.lastInsertRowid), ts: p.ts, kg: round(p.kg, 2), note };
     kvSet('scale_ble_last_weight', row);
     return row;
@@ -481,6 +541,8 @@ function ingestScaleAdverts(body = {}) {
             } else if (r.heartRate && scaleSession.pending) {
                 scaleSession.pending.heartRate = r.heartRate;
             }
+            // แพ็กเก็ต "นิ่งแล้ว" (ไม่มีน้ำหนัก/ชีพจร) พา impedance 250 kHz มา
+            if (r.stabilized && scaleSession.pending) scaleSession.pending.z250 = r.impedance;
             if (r.stabilized || r.stepOff) {
                 const row = commitScaleWeight(r.stabilized ? 'stable' : 'step-off');
                 if (row) saved.push(row);
@@ -1005,7 +1067,8 @@ function buildToday(date = bkkDate()) {
         water,
         weighedToday,
         scale: { ...scaleStatus(), ble: scaleBleStatus() },
-        weightLogs: db().prepare('SELECT id, ts, date, kg, waist_cm, source FROM wl_weights ORDER BY ts DESC LIMIT 30').all(),
+        weightLogs: db().prepare('SELECT id, ts, date, kg, waist_cm, source, body_json FROM wl_weights ORDER BY ts DESC LIMIT 30').all()
+            .map(({ body_json, ...w }) => ({ ...w, body: bodyForRow({ ...w, body_json }, s) })),
         steps: w.steps || 0,
         activeKcal: w.activeKcal || 0,
         stepGoal: progress.stepGoal,
@@ -1367,6 +1430,7 @@ module.exports = {
     scaleBleStatus,
     decodeMiBeacon,
     parseS400Object,
+    bodyComposition,
     ingestScaleAdverts,
     flushScalePending,
     addMeal,

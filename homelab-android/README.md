@@ -46,6 +46,10 @@ Never compile Go NDK / Gradle builds directly on `homelab`. Offload to any onlin
 - **Live:** changed frames stream as `realtimeInput.video`. Video tokens count toward call cost.
 - The share stops automatically on hangup. `FLAG_SECURE` apps (banking) show black.
 
+## Widget Food-Camera Button (v1.7.1)
+
+- The home-screen widget's second button (was ⚡ Live) is now **📷 ถ่ายอาหาร**: it opens `/weight?snap=1`, which starts the in-page camera so a meal photo goes straight to AI calorie analysis.
+
 ## Camera Capture for Web Pages (v1.7.0)
 
 - `<input type="file" accept="image/*" capture>` in the WebView now opens the camera directly (`ActivityResultContracts.TakePicture` → FileProvider `cache/camera/`, cleaned after 1 day); without CAMERA permission it asks once, then falls back to the normal picker.

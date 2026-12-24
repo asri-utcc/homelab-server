@@ -8,11 +8,13 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.widget.RemoteViews
+import com.homelab.app.MainActivity
 import com.homelab.app.R
+import com.homelab.app.core.NotificationHelper
 
 /**
  * Home Screen Widget — 1-Tap Quick Call to Wahid (~2-3s pickup without waiting for WebView).
- * Includes both primary Lite (Free) button and secondary Gemini Live button.
+ * Primary Lite (Free) call button + camera button that opens /weight food-photo capture.
  */
 class WahidCallWidgetProvider : AppWidgetProvider() {
 
@@ -55,20 +57,20 @@ class WahidCallWidgetProvider : AppWidgetProvider() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
-            val liveIntent = Intent(context, CallActivity::class.java).apply {
-                action = ACTION_WIDGET_CALL_LIVE
+            // ปุ่มกล้อง: เปิดหน้า /weight แล้วเปิดกล้องถ่ายอาหารให้ AI นับแคลอรี่ทันที
+            val snapIntent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                putExtra(CallActivity.EXTRA_LAUNCH_CALL_MODE, CallMode.LIVE.apiValue)
+                putExtra(NotificationHelper.EXTRA_OPEN_PATH, "/weight?snap=1")
             }
-            val livePi = PendingIntent.getActivity(
+            val snapPi = PendingIntent.getActivity(
                 context,
                 7002,
-                liveIntent,
+                snapIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
             views.setOnClickPendingIntent(R.id.widget_btn_call_lite, litePi)
-            views.setOnClickPendingIntent(R.id.widget_btn_call_live, livePi)
+            views.setOnClickPendingIntent(R.id.widget_btn_snap_food, snapPi)
 
             manager.updateAppWidget(widgetId, views)
         }

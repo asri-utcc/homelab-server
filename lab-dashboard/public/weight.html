@@ -708,6 +708,11 @@ async function deleteMeal(id) { if (!confirm('ลบมื้อนี้?')) re
 
 load();
 document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+// ปุ่มกล้องบน Widget หน้าจอโฮม → /weight?snap=1 เปิดกล้องถ่ายอาหารทันที
+if (new URLSearchParams(location.search).get('snap') === '1') {
+  history.replaceState(null, '', location.pathname);
+  pickPhoto(true);
+}
 </script>
 </body>
 </html>

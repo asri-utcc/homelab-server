@@ -41,7 +41,7 @@
     </LinearLayout>
 
     <LinearLayout
-        android:id="@+id/widget_btn_call_live"
+        android:id="@+id/widget_btn_snap_food"
         android:layout_width="0dp"
         android:layout_height="48dp"
         android:layout_marginStart="8dp"
@@ -56,7 +56,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:maxLines="1"
-            android:text="⚡ Live"
+            android:text="📷 ถ่ายอาหาร"
             android:textColor="#FFF59E0B"
             android:textSize="13sp"
             android:textStyle="bold" />
@@ -65,7 +65,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:maxLines="1"
-            android:text="ตอบไวสุด"
+            android:text="AI นับแคล"
             android:textColor="#CCFCD34D"
             android:textSize="9.5sp" />
     </LinearLayout>

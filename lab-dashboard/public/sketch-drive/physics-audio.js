@@ -177,6 +177,53 @@ export class SoundFX {
   }
 
   /**
+   * Bright two-note arcade chime (star pickup); pitch climbs with the combo.
+   */
+  playCoin(combo = 1) {
+    if (!this._ready()) return;
+    const ctx = this._ctx;
+    const t = ctx.currentTime;
+    const base = 988 * Math.pow(1.06, Math.min(combo - 1, 8));
+    [base, base * 1.335].forEach((f, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(f, t + i * 0.07);
+      g.gain.setValueAtTime(0.001, t + i * 0.07);
+      g.gain.linearRampToValueAtTime(0.09, t + i * 0.07 + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.001, t + i * 0.07 + 0.16);
+      osc.connect(g);
+      g.connect(this._masterGain);
+      osc.start(t + i * 0.07);
+      osc.stop(t + i * 0.07 + 0.18);
+    });
+  }
+
+  /**
+   * Ascending fanfare arpeggio for lap complete / new record.
+   */
+  playFanfare(record = false) {
+    if (!this._ready()) return;
+    const ctx = this._ctx;
+    const t = ctx.currentTime;
+    const notes = record ? [523, 659, 784, 1047, 1319] : [523, 659, 784];
+    notes.forEach((f, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      const st = t + i * 0.085;
+      osc.frequency.setValueAtTime(f, st);
+      g.gain.setValueAtTime(0.001, st);
+      g.gain.linearRampToValueAtTime(0.2, st + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.001, st + 0.26);
+      osc.connect(g);
+      g.connect(this._masterGain);
+      osc.start(st);
+      osc.stop(st + 0.28);
+    });
+  }
+
+  /**
    * Bouncy cartoon spring jump sweep.
    */
   playJump() {
@@ -388,6 +435,18 @@ export class VehicleController {
     this._cruiseTime = 0;
     this._cruiseJumpTimer = 5.5;
 
+    // Drawn-road autopilot (pure pursuit along a finger-drawn path on the table).
+    this.path = null;
+    this.pathLoop = false;
+    this._pathIdx = 0;
+    this._pathSegLen = [];
+
+    // Airtime + gameplay events drained by the app every frame (score, haptics, popups).
+    this.events = [];
+    this._airborne = false;
+    this._airStart = 0;
+    this._airPeak = 0;
+
     // Timers / cooldowns.
     this._elapsed = 0;
     this._bumpSoundCooldown = 0;
@@ -545,7 +604,142 @@ export class VehicleController {
     this.autoCruise = Boolean(enabled);
     if (this.autoCruise) {
       this._cruiseJumpTimer = 4.5;
+      this.path = null;
     }
+  }
+
+  /**
+   * Follow a drawn road: points in world-local XZ, loop=true for closed race tracks.
+   */
+  setPath(points, loop = false) {
+    if (!Array.isArray(points) || points.length < 2) {
+      this.path = null;
+      return;
+    }
+    this.path = points.map((p) => ({ x: p.x, z: p.z }));
+    this.pathLoop = Boolean(loop);
+    this.autoCruise = false;
+    const n = this.path.length;
+    this._pathSegLen = new Array(n).fill(0);
+    for (let i = 0; i < n; i++) {
+      const a = this.path[i];
+      const b = this.path[(i + 1) % n];
+      this._pathSegLen[i] = Math.hypot(b.x - a.x, b.z - a.z);
+    }
+    // Start from the nearest point so the car joins the road smoothly.
+    let best = 0;
+    let bestD = Infinity;
+    for (let i = 0; i < n; i++) {
+      const d = (this.path[i].x - this.x) ** 2 + (this.path[i].z - this.z) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        best = i;
+      }
+    }
+    this._pathIdx = this.pathLoop ? best : Math.min(best, n - 2);
+  }
+
+  clearPath() {
+    this.path = null;
+  }
+
+  drainEvents() {
+    if (!this.events.length) return this.events;
+    const out = this.events;
+    this.events = [];
+    return out;
+  }
+
+  isFollowingPath() {
+    return Boolean(this.path);
+  }
+
+  _computePathInput() {
+    const P = this.path;
+    const n = P.length;
+
+    // Advance the nearest-point index inside a forward window (never jumps backwards).
+    let best = this._pathIdx;
+    let bestD = Infinity;
+    for (let k = 0; k < 16; k++) {
+      let i = this._pathIdx + k;
+      if (i >= n) {
+        if (!this.pathLoop) break;
+        i -= n;
+      }
+      const d = (P[i].x - this.x) ** 2 + (P[i].z - this.z) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        best = i;
+      }
+    }
+    if (this.pathLoop && best < this._pathIdx && this._pathIdx - best > n * 0.5) {
+      this.events.push({ type: 'lap' });
+    }
+    this._pathIdx = best;
+
+    // Pure-pursuit look-ahead grows with speed.
+    const lookAhead = clamp(0.75 + Math.abs(this.speed) * 0.16, 0.75, 1.9);
+    let acc = 0;
+    let i = best;
+    let target = P[best];
+    for (let guard = 0; guard < n && acc < lookAhead; guard++) {
+      let j = i + 1;
+      if (j >= n) {
+        if (!this.pathLoop) {
+          target = P[n - 1];
+          break;
+        }
+        j = 0;
+      }
+      acc += this._pathSegLen[i];
+      i = j;
+      target = P[j];
+    }
+
+    // Peek further ahead to slow down before hairpins.
+    let far = target;
+    let k = i;
+    for (let guard = 0, a2 = 0; guard < n && a2 < 1.4; guard++) {
+      let j = k + 1;
+      if (j >= n) {
+        if (!this.pathLoop) break;
+        j = 0;
+      }
+      a2 += this._pathSegLen[k];
+      k = j;
+      far = P[j];
+    }
+
+    const desiredYaw = Math.atan2(-(target.z - this.z), target.x - this.x);
+    const err = wrapAngle(desiredYaw - this.yaw);
+    const farYaw = Math.atan2(-(far.z - target.z), far.x - target.x);
+    const bend = Math.abs(wrapAngle(farYaw - desiredYaw));
+
+    const steer = clamp(err * 2.3, -1, 1);
+    let throttle = 1;
+    if (Math.abs(err) > 1.1) throttle = 0.42;
+    else if (Math.abs(err) > 0.55 || bend > 1.0) throttle = 0.62;
+    else if (bend > 0.55) throttle = 0.8;
+    const boost = Math.abs(err) < 0.12 && bend < 0.25 && this.speed > 3.5;
+    let brake = false;
+
+    if (!this.pathLoop) {
+      const end = P[n - 1];
+      const dEnd = Math.hypot(end.x - this.x, end.z - this.z);
+      if (best >= n - 3 && dEnd < 0.45) {
+        this.path = null;
+        this.events.push({ type: 'pathDone' });
+        return { throttle: 0, steer: 0, brake: true, boost: false };
+      }
+      if (best >= n - 6 && dEnd < 1.6) {
+        throttle = Math.min(throttle, 0.35);
+        if (this.speed > 2.6) brake = true;
+      }
+    }
+    if (bend > 1.6 && this.speed > 4.2) brake = true;
+
+    return { throttle: brake ? -0.2 : throttle, steer, brake, boost };
   }
 
   triggerJump() {
@@ -579,6 +773,7 @@ export class VehicleController {
     this.bounceVel = 0;
     this.squash = 0;
     this.squashVel = 0;
+    this._airborne = false;
     this._syncRigTransforms(0);
   }
 
@@ -853,6 +1048,13 @@ export class VehicleController {
       steer = ai.steer;
       brake = ai.brake;
       boost = ai.boost;
+    } else if (this.path) {
+      const ai = this._computePathInput();
+      throttle = ai.throttle;
+      steer = ai.steer;
+      brake = ai.brake;
+      // Nitro button still works on the drawn road as a manual boost.
+      boost = ai.boost || this.input.boost;
     }
 
     const prevSpeed = this.speed;
@@ -968,6 +1170,7 @@ export class VehicleController {
     }
 
     if (bouncedWall) {
+      this.events.push({ type: 'wall', speed: Math.abs(prevSpeed) });
       this.bounceVel -= 1.8;
       this.pitchVel -= 1.4;
       this._playBumpSafe();
@@ -992,6 +1195,21 @@ export class VehicleController {
       }
     } else {
       this.airY = this.groundY;
+    }
+
+    // Airtime tracking for stunt scoring.
+    const airGap = this.airY - this.groundY;
+    if (!this._airborne && airGap > 0.06) {
+      this._airborne = true;
+      this._airStart = this._elapsed;
+      this._airPeak = airGap;
+    } else if (this._airborne) {
+      this._airPeak = Math.max(this._airPeak, airGap);
+      if (airGap <= 0.005 && this.grounded) {
+        this._airborne = false;
+        const airtime = this._elapsed - this._airStart;
+        this.events.push({ type: 'land', airtime, height: this._airPeak, x: this.x, z: this.z });
+      }
     }
 
     // 8) Damped harmonic spring suspension (pitch, roll, bounce, squash).
@@ -1079,9 +1297,17 @@ export class VehicleController {
     const engineActive = this.autoCruise || Math.abs(this.speed) > 0.08 || Math.abs(throttle) > 0.05 || this.isBoosting;
     this.sound?.updateEngine(this.speedRatio, this.isBoosting, isBrakingNow, engineActive);
 
+    // Lateral slip (for ink skid marks): hard steer at speed, or nitro launch.
+    const slip = this.grounded
+      ? clamp(Math.abs(this.steerAngle) * Math.abs(this.speed) * 0.42 - 0.35, 0, 1) + (brake && Math.abs(this.speed) > 2.5 ? 0.6 : 0)
+      : 0;
+
     return {
       speed: this.speed,
       speedRatio: this.speedRatio,
+      slip,
+      steerAngle: this.steerAngle,
+      following: Boolean(this.path),
       x: this.x,
       y: this.airY,
       z: this.z,

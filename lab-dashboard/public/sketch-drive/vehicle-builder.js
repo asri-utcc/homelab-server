@@ -438,19 +438,17 @@ function buildValidContourFromStrokes(rawStrokes) {
   // Gently guard against absurd aspect ratios so the car remains cute and driveable.
   const b = getBounds(candidate);
   const ratio = b.height / b.width;
+  const squash = { cy: (b.minY + b.maxY) * 0.5, k: 1 };
   if (ratio < 0.2) {
-    const targetH = b.width * 0.34;
-    const cy = (b.minY + b.maxY) * 0.5;
-    const k = targetH / b.height;
-    candidate = candidate.map((p) => ({ x: p.x, y: cy + (p.y - cy) * k }));
+    squash.k = (b.width * 0.34) / b.height;
   } else if (ratio > 1.05) {
-    const targetH = b.width * 0.92;
-    const cy = (b.minY + b.maxY) * 0.5;
-    const k = targetH / b.height;
-    candidate = candidate.map((p) => ({ x: p.x, y: cy + (p.y - cy) * k }));
+    squash.k = (b.width * 0.92) / b.height;
+  }
+  if (squash.k !== 1) {
+    candidate = candidate.map((p) => ({ x: p.x, y: squash.cy + (p.y - squash.cy) * squash.k }));
   }
 
-  return { points: candidate, usedFallback: false };
+  return { points: candidate, usedFallback: false, squash };
 }
 
 /**
@@ -734,7 +732,106 @@ function drawDecal(ctx, decalKey, pal, cx, cy, scale) {
 /**
  * Paint the 512x512 cel-shaded comic side-art texture mapped to the chassis XY bounds.
  */
-function paintSideArtCanvas(ctx, size, pal, decalKey, normContour) {
+/**
+ * Map the user's raw sketch strokes into side-art UV space, and pick out
+ * small closed loops (drawn windows / portholes) that should be glazed.
+ */
+function buildHandInk(bodyStrokes, squash, toWorld, bb) {
+  if (!Array.isArray(bodyStrokes) || !bodyStrokes.length) return null;
+  const spanX = Math.max(1e-4, bb.max.x - bb.min.x);
+  const spanY = Math.max(1e-4, bb.max.y - bb.min.y);
+  const strokes = [];
+  const loops = [];
+  for (const raw of bodyStrokes) {
+    if (!Array.isArray(raw) || raw.length < 2) continue;
+    const uv = [];
+    for (const p of raw) {
+      if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
+      const fy = -p.y;
+      const sy = squash ? squash.cy + (fy - squash.cy) * squash.k : fy;
+      const w = toWorld(p.x, sy);
+      uv.push({ u: (w.x - bb.min.x) / spanX, v: (w.y - bb.min.y) / spanY });
+    }
+    if (uv.length < 2) continue;
+    strokes.push(uv);
+    if (uv.length >= 6) {
+      const sb = getBounds(uv.map((q) => ({ x: q.u, y: q.v })));
+      const diag = Math.hypot(sb.width, sb.height);
+      const gap = Math.hypot(uv[0].u - uv[uv.length - 1].u, uv[0].v - uv[uv.length - 1].v);
+      const boxArea = sb.width * sb.height;
+      if (diag > 0.06 && gap < diag * 0.22 && boxArea < 0.4 && sb.minY > 0.15) {
+        loops.push(uv);
+      }
+    }
+  }
+  return strokes.length ? { strokes, loops } : null;
+}
+
+function paintHandInk(ctx, size, pal, handInk) {
+  const toPx = (q) => [q.u * size, (1 - q.v) * size];
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  // Glaze user-drawn windows with comic glass + gloss slashes.
+  for (const loop of handInk.loops) {
+    ctx.beginPath();
+    loop.forEach((q, i) => {
+      const [x, y] = toPx(q);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.closePath();
+    let minY = Infinity;
+    let maxY = -Infinity;
+    let minX = Infinity;
+    for (const q of loop) {
+      const [x, y] = toPx(q);
+      minY = Math.min(minY, y);
+      maxY = Math.max(maxY, y);
+      minX = Math.min(minX, x);
+    }
+    const g = ctx.createLinearGradient(0, minY, 0, maxY);
+    g.addColorStop(0, '#FFFFFF');
+    g.addColorStop(0.22, pal.window);
+    g.addColorStop(1, '#38BDF8');
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = 'rgba(255,255,255,0.65)';
+    const h = maxY - minY;
+    for (const off of [10, 40]) {
+      ctx.beginPath();
+      ctx.moveTo(minX + off + 14, minY - 4);
+      ctx.lineTo(minX + off + 30, minY - 4);
+      ctx.lineTo(minX + off + 30 - h * 0.6, maxY + 4);
+      ctx.lineTo(minX + off + 14 - h * 0.6, maxY + 4);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // Marker-ink pass: a soft paper halo then the bold black stroke on top.
+  for (const pass of [{ w: 15, c: 'rgba(255,253,245,0.55)' }, { w: 9, c: INK_HEX }]) {
+    ctx.strokeStyle = pass.c;
+    ctx.lineWidth = pass.w;
+    for (const st of handInk.strokes) {
+      ctx.beginPath();
+      st.forEach((q, i) => {
+        const [x, y] = toPx(q);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+function paintSideArtCanvas(ctx, size, pal, decalKey, normContour, handInk = null) {
+  const userWindows = Boolean(handInk && handInk.loops.length);
   ctx.save();
   ctx.clearRect(0, 0, size, size);
 
@@ -789,6 +886,8 @@ function paintSideArtCanvas(ctx, size, pal, decalKey, normContour) {
   ctx.stroke();
 
   // Compute cabin window band inside the actual upper region of the contour.
+  // (Skipped when the user drew their own windows — their ink becomes the glass.)
+  if (!userWindows) {
   let minV = 1;
   let maxV = 0;
   for (const p of normContour) {
@@ -882,6 +981,7 @@ function paintSideArtCanvas(ctx, size, pal, decalKey, normContour) {
   ctx.fillStyle = INK_HEX;
   drawRoundedRectPath(ctx, midX + 14, winTopY + winH + 24, 34, 14, 7);
   ctx.fill();
+  }
 
   // Front fender vent louvers
   ctx.strokeStyle = INK_HEX;
@@ -896,6 +996,9 @@ function paintSideArtCanvas(ctx, size, pal, decalKey, normContour) {
 
   // Main side decal centered neatly along mid-lower body.
   drawDecal(ctx, decalKey, pal, size * 0.49, size * 0.62, 1.05);
+
+  // The user's own hand-drawn lines, inked straight onto the car body.
+  if (handInk) paintHandInk(ctx, size, pal, handInk);
 
   // Inner comic frame stroke tracing the user's silhouette.
   traceContourCanvas(ctx, normContour, size);
@@ -1132,7 +1235,7 @@ export function buildVehicleFromSketch(sketchData, options = {}) {
   );
 
   // 1) Process 2D body contour from sketchData.
-  const { points: rawContour, usedFallback } = buildValidContourFromStrokes(safeSketch.bodyStrokes);
+  const { points: rawContour, usedFallback, squash } = buildValidContourFromStrokes(safeSketch.bodyStrokes);
   const rawBounds = getBounds(rawContour);
 
   // Target length strictly within ~1.65 - 1.88 units for consistent gameplay physics.
@@ -1295,12 +1398,22 @@ export function buildVehicleFromSketch(sketchData, options = {}) {
     v: clamp((p.y - finalBB.min.y) / spanY, 0, 1),
   }));
 
+  // Hand-drawn ink overlay (only when the contour really came from the user's strokes).
+  const handInk = usedFallback || activeContour !== contour || options.handInk === false
+    ? null
+    : buildHandInk(
+        safeSketch.bodyStrokes,
+        squash,
+        (x, y) => ({ x: (x - rawCenterX) * scaleFactor, y: (y - rawMinY) * scaleFactor }),
+        finalBB
+      );
+
   // 4) Comic Side-Art CanvasTexture (512x512).
   const artCanvas = document.createElement('canvas');
   artCanvas.width = 512;
   artCanvas.height = 512;
   const artCtx = artCanvas.getContext('2d');
-  paintSideArtCanvas(artCtx, 512, pal, activeDecalKey, normContour);
+  paintSideArtCanvas(artCtx, 512, pal, activeDecalKey, normContour, handInk);
 
   const sideArtTex = new THREE.CanvasTexture(artCanvas);
   sideArtTex.colorSpace = THREE.SRGBColorSpace;
@@ -1690,7 +1803,7 @@ export function buildVehicleFromSketch(sketchData, options = {}) {
     bodyToonMat.color.set(nextPal.body);
     accentToonMat.color.set(nextPal.accent);
     rimToonMat.color.set(nextPal.rim);
-    paintSideArtCanvas(artCtx, 512, nextPal, activeDecalKey, normContour);
+    paintSideArtCanvas(artCtx, 512, nextPal, activeDecalKey, normContour, handInk);
     sideArtTex.needsUpdate = true;
   }
 
@@ -1709,6 +1822,8 @@ export function buildVehicleFromSketch(sketchData, options = {}) {
   return {
     root,
     chassisGroup,
+    sideArtCanvas: artCanvas,
+    handDrawn: Boolean(handInk),
     wheels,
     brakeLights,
     headLights,

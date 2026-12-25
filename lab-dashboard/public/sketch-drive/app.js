@@ -1,8 +1,9 @@
 import * as THREE from 'three';
-import { PALETTES, buildVehicleFromSketch } from './vehicle-builder.js?v=20261225-2';
-import { VehicleController, SoundFX } from './physics-audio.js?v=20261225-2';
-import { SketchPad } from './sketch-pad.js?v=20261225-2';
+import { PALETTES, buildVehicleFromSketch } from './vehicle-builder.js?v=20261226-1';
+import { VehicleController, SoundFX } from './physics-audio.js?v=20261226-1';
+import { SketchPad } from './sketch-pad.js?v=20261226-1';
 import { AirHandTracker } from './hand-tracker.js?v=20261225-2';
+import { DrawnRoad, StarField, SkidMarks, ComicPopups } from './road-game.js?v=20261226-1';
 
 // ==================== DOM REFS ====================
 const stageEl = document.getElementById('stage');
@@ -29,8 +30,15 @@ const btnSound = document.getElementById('btnSound');
 
 const statusBanner = document.getElementById('statusBanner');
 const statusText = document.getElementById('statusText');
-const speedBadge = document.getElementById('speedBadge');
+const hudStack = document.getElementById('hudStack');
 const speedVal = document.getElementById('speedVal');
+const scoreBadge = document.getElementById('scoreBadge');
+const scoreVal = document.getElementById('scoreVal');
+const starCount = document.getElementById('starCount');
+const starVal = document.getElementById('starVal');
+const lapBadge = document.getElementById('lapBadge');
+const lapText = document.getElementById('lapText');
+const popLayer = document.getElementById('popLayer');
 const sketchGuide = document.getElementById('sketchGuide');
 const arFloorHint = document.getElementById('arFloorHint');
 
@@ -50,6 +58,15 @@ const btnGyro = document.getElementById('btnGyro');
 const btnCyclePaint = document.getElementById('btnCyclePaint');
 const btnHorn = document.getElementById('btnHorn');
 const btnResetPos = document.getElementById('btnResetPos');
+const btnRoad = document.getElementById('btnRoad');
+const btnStars = document.getElementById('btnStars');
+const btnTilt = document.getElementById('btnTilt');
+const btnSaveCar = document.getElementById('btnSaveCar');
+const btnOpenGarage = document.getElementById('btnOpenGarage');
+const garageModal = document.getElementById('garageModal');
+const garageGrid = document.getElementById('garageGrid');
+const garageEmpty = document.getElementById('garageEmpty');
+const btnCloseGarage = document.getElementById('btnCloseGarage');
 
 const padLeft = document.getElementById('padLeft');
 const padRight = document.getElementById('padRight');
@@ -98,6 +115,19 @@ const state = {
     brake: false,
     boost: false,
   },
+  // v2 game layer
+  roadDrawing: false,
+  roadPrevView: null,
+  starGame: false,
+  score: 0,
+  starsGot: 0,
+  combo: 0,
+  lastStarAt: 0,
+  lap: { started: false, count: 0, start: 0, best: 0, last: 0 },
+  tiltSteer: false,
+  tiltBase: null,
+  tiltValue: 0,
+  arLock: null, // { baseInv, camPos, camQuat } when gyro world-lock is active in Camera AR
   // WebXR
   xrSession: null,
   xrHitTestSource: null,
@@ -404,6 +434,120 @@ function updateSpawnBurst(dt) {
   }
 }
 
+// ==================== v2 GAME LAYER: ROAD, STARS, SKIDS, POPUPS ====================
+const BOUNDS = { x: 4.9, z: 3.6 };
+const road = new DrawnRoad(worldGroup, BOUNDS);
+const starField = new StarField(worldGroup, BOUNDS);
+const skids = new SkidMarks(worldGroup);
+const popups = new ComicPopups(popLayer, camera, threeCanvas);
+const tmpWorld = new THREE.Vector3();
+
+function buzz(pattern) {
+  if (navigator.vibrate) {
+    try {
+      navigator.vibrate(pattern);
+    } catch (_) {}
+  }
+}
+
+function carWorldPos(lift = 0.9) {
+  if (!vehicleRig) return null;
+  vehicleRig.root.getWorldPosition(tmpWorld);
+  tmpWorld.y += lift * worldGroup.scale.y;
+  return tmpWorld;
+}
+
+function addScore(pts) {
+  state.score += pts;
+  scoreVal.textContent = state.score.toLocaleString('en-US');
+  scoreBadge.classList.remove('bump');
+  void scoreBadge.offsetWidth;
+  scoreBadge.classList.add('bump');
+}
+
+function resetLap() {
+  state.lap = { started: false, count: 0, start: 0, best: state.lap.best, last: 0 };
+}
+
+function fmtSec(ms) {
+  return (ms / 1000).toFixed(2) + 's';
+}
+
+function renderLapHud() {
+  if (lapBadge.hidden) return;
+  const L = state.lap;
+  if (!L.started) {
+    lapText.textContent = 'รอข้ามเส้นสตาร์ต';
+    return;
+  }
+  const cur = performance.now() - L.start;
+  let html = `LAP ${L.count + 1} • ${fmtSec(cur)}`;
+  if (L.best) html += ` • <span class="best">BEST ${fmtSec(L.best)}</span>`;
+  lapText.innerHTML = html;
+}
+
+function handleVehicleEvents(events) {
+  for (const ev of events) {
+    if (ev.type === 'land') {
+      if (ev.airtime >= 0.35) {
+        const pts = Math.round(ev.airtime * 150 + ev.height * 40);
+        const mega = ev.airtime >= 0.95;
+        addScore(pts);
+        popups.pop(`${mega ? 'MEGA AIR' : 'AIR'} ${ev.airtime.toFixed(1)}s +${pts}`, carWorldPos(), mega ? 'mega' : 'sky');
+        buzz(mega ? [30, 40, 60] : 35);
+      } else {
+        buzz(12);
+      }
+    } else if (ev.type === 'wall') {
+      if (ev.speed > 2.6) {
+        popups.pop('BONK!', carWorldPos(), 'red');
+        buzz(70);
+      }
+    } else if (ev.type === 'lap') {
+      const L = state.lap;
+      const now = performance.now();
+      if (!L.started) {
+        L.started = true;
+        L.start = now;
+        popups.pop('GO! 🏁', carWorldPos(), 'gold');
+        sound.playWheelSnap();
+      } else {
+        const t = now - L.start;
+        L.count += 1;
+        L.last = t;
+        L.start = now;
+        const record = !L.best || t < L.best;
+        if (record) L.best = t;
+        const pts = 200 + (record ? 300 : 0);
+        addScore(pts);
+        popups.pop(record ? `NEW BEST ${fmtSec(t)}!` : `LAP ${L.count} • ${fmtSec(t)}`, carWorldPos(1.3), record ? 'mega' : 'gold');
+        sound.playFanfare(record);
+        buzz(record ? [40, 50, 40, 50, 80] : [30, 40, 30]);
+      }
+    } else if (ev.type === 'pathDone') {
+      popups.pop('ถึงแล้ว! 🏁', carWorldPos(), 'gold');
+      sound.playFanfare(false);
+      buzz([20, 30, 20]);
+    }
+  }
+}
+
+const rearWheelTmp = new THREE.Vector3();
+function emitSkids(telemetry) {
+  if (!vehicleRig || telemetry.slip < 0.12) {
+    skids.breakTrail();
+    return;
+  }
+  const wheels = vehicleRig.wheels || [];
+  for (let i = 0; i < wheels.length; i++) {
+    const w = wheels[i];
+    if (!w || w.isFront || !w.pivot) continue;
+    w.pivot.getWorldPosition(rearWheelTmp);
+    worldGroup.worldToLocal(rearWheelTmp);
+    skids.emit(i, rearWheelTmp.x, rearWheelTmp.z, telemetry.yaw, 0.6 + telemetry.slip * 0.6);
+  }
+}
+
 // ==================== SKETCH PAD & AIR HAND TRACKER ====================
 const sketchPad = new SketchPad(sketchCanvas, {
   autoWheelSnap: state.autoWheelSnap,
@@ -502,6 +646,7 @@ async function startCamera(facing = state.facingMode) {
     airTracker.setMirror(isFront);
 
     state.world = 'camera';
+    state.arLock = null;
     studioGroup.visible = false;
     arShadowPlane.visible = true;
     stageEl.classList.remove('studio-draw');
@@ -535,6 +680,7 @@ function switchToStudio() {
   }
   stopCameraStreamOnly();
   state.world = 'studio';
+  state.arLock = null;
   studioGroup.visible = true;
   arShadowPlane.visible = false;
   worldGroup.position.set(0, 0, 0);
@@ -690,11 +836,16 @@ function spawnVehicleFromCurrentSketch(silentAuto = false) {
   worldGroup.add(vehicleRig.root);
 
   vehicleCtrl = new VehicleController(vehicleRig, worldGroup, {
-    bounds: { x: 4.9, z: 3.6 },
+    bounds: BOUNDS,
     sound,
   });
   vehicleCtrl.resetPosition(0, 0, 0);
   vehicleCtrl.setAutoCruise(state.autoCruise);
+  skids.clear();
+  resetLap();
+  if (vehicleRig.handDrawn) {
+    setTimeout(() => popups.pop('ลายมือของคุณ ✍️', carWorldPos(1.1), 'sky'), 650);
+  }
 
   // Reset studio cones (skip static ramps)
   studioObstacles.forEach((o) => {
@@ -733,7 +884,7 @@ function enterDriveMode() {
   dockDraw.classList.add('hidden');
   dockDrive.classList.remove('hidden');
   driveSideTools.classList.remove('hidden');
-  speedBadge.classList.remove('hidden');
+  hudStack.classList.remove('hidden');
 
   btnHelp.hidden = true;
   btnBackDraw.hidden = false;
@@ -764,7 +915,8 @@ function enterDrawMode() {
   dockDraw.classList.remove('hidden');
   dockDrive.classList.add('hidden');
   driveSideTools.classList.add('hidden');
-  speedBadge.classList.add('hidden');
+  hudStack.classList.add('hidden');
+  stopRoadDrawing(true);
   arFloorHint.classList.remove('visible');
 
   btnHelp.hidden = false;
@@ -775,43 +927,88 @@ function enterDrawMode() {
   sound.updateEngine(0, false, false, false);
 }
 
-// ==================== GYROSCOPE AR PARALLAX ====================
+// ==================== GYROSCOPE: WORLD-LOCKED AR + TILT STEERING ====================
+const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const devEuler = new THREE.Euler();
+const devQ = new THREE.Quaternion();
+const devQScreen = new THREE.Quaternion();
+const devQCam = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5)); // device looks out the back
+const devZee = new THREE.Vector3(0, 0, 1);
+const lockDelta = new THREE.Quaternion();
+const DEG = Math.PI / 180;
+
+function screenAngle() {
+  const a = (screen.orientation && typeof screen.orientation.angle === 'number')
+    ? screen.orientation.angle
+    : (typeof window.orientation === 'number' ? window.orientation : 0);
+  return a || 0;
+}
+
+// Same math as three.js DeviceOrientationControls: device attitude -> camera quaternion.
+function deviceQuaternion(out, e) {
+  devEuler.set(e.beta * DEG, e.alpha * DEG, -e.gamma * DEG, 'YXZ');
+  out.setFromEuler(devEuler);
+  out.multiply(devQCam);
+  out.multiply(devQScreen.setFromAxisAngle(devZee, -screenAngle() * DEG));
+  return out;
+}
+
+async function requestSensorPermission(Klass) {
+  if (typeof Klass === 'undefined') return false;
+  if (typeof Klass.requestPermission === 'function') {
+    try {
+      return (await Klass.requestPermission()) === 'granted';
+    } catch (_) {
+      return false;
+    }
+  }
+  return true;
+}
+
 async function toggleGyro() {
   if (state.gyroEnabled) {
     state.gyroEnabled = false;
     state.gyroOffsetYaw = 0;
     state.gyroOffsetPitch = 0;
+    state.arLock = null;
     btnGyro.classList.remove('active-sky');
     window.removeEventListener('deviceorientation', handleDeviceOrientation);
-    notify('ปิดการเอียงตามมือถือแล้ว');
+    notify('ปิด AR ไจโรแล้ว');
     return;
   }
-  if (typeof DeviceOrientationEvent === 'undefined') {
-    notify('อุปกรณ์นี้ไม่รองรับเซนเซอร์ไจโรสโคป', 'error');
+  if (!(await requestSensorPermission(window.DeviceOrientationEvent))) {
+    notify('อุปกรณ์นี้ไม่รองรับหรือไม่ได้รับสิทธิ์ไจโรสโคป', 'error');
     return;
-  }
-  if (typeof DeviceOrientationEvent.requestPermission === 'function') {
-    try {
-      const perm = await DeviceOrientationEvent.requestPermission();
-      if (perm !== 'granted') {
-        notify('ไม่ได้รับสิทธิ์เข้าถึงไจโรสโคป', 'error');
-        return;
-      }
-    } catch (_) {
-      notify('ขอสิทธิ์ไจโรสโคปไม่สำเร็จ', 'error');
-      return;
-    }
   }
   state.gyroBaseAlpha = null;
   state.gyroBaseBeta = null;
+  state.arLock = null;
   state.gyroEnabled = true;
   btnGyro.classList.add('active-sky');
   window.addEventListener('deviceorientation', handleDeviceOrientation);
-  notify('เปิด AR Gyroscope แล้ว — ลองแพนมือถือดูมุมรถได้เลย!', 'success');
+  notify(state.world === 'camera'
+    ? 'AR ล็อกโลกแล้ว — แพนมือถือไปรอบๆ รถจะอยู่ที่เดิมบนโต๊ะ!'
+    : 'เปิด Gyro Parallax แล้ว — เอียงมือถือดูมุมรถได้เลย (เปิดกล้อง AR เพื่อล็อกโลก)', 'success');
 }
 
 function handleDeviceOrientation(e) {
   if (!state.gyroEnabled || e.alpha == null || e.beta == null) return;
+  if (state.world === 'camera') {
+    deviceQuaternion(devQ, e);
+    if (!state.arLock) {
+      // Freeze the current virtual camera pose as the anchor; from now on the
+      // phone's real rotation drives the virtual camera (3DoF world lock).
+      state.arLock = {
+        baseInv: devQ.clone().invert(),
+        camPos: camera.position.clone(),
+        camQuat: camera.quaternion.clone(),
+        q: devQ.clone(),
+      };
+    } else {
+      state.arLock.q.copy(devQ);
+    }
+    return;
+  }
   if (state.gyroBaseAlpha === null) {
     state.gyroBaseAlpha = e.alpha;
     state.gyroBaseBeta = e.beta;
@@ -822,6 +1019,40 @@ function handleDeviceOrientation(e) {
   const dBeta = e.beta - state.gyroBaseBeta;
   state.gyroOffsetYaw = THREE.MathUtils.clamp((dAlpha * Math.PI) / 180, -0.75, 0.75);
   state.gyroOffsetPitch = THREE.MathUtils.clamp((dBeta * Math.PI) / 180 * 0.6, -0.35, 0.35);
+}
+
+async function toggleTilt() {
+  sound.unlock();
+  if (state.tiltSteer) {
+    state.tiltSteer = false;
+    state.tiltValue = 0;
+    btnTilt.classList.remove('active-sky');
+    window.removeEventListener('devicemotion', handleDeviceMotion);
+    notify('ปิดเอียงเลี้ยวแล้ว — ใช้ปุ่มซ้าย/ขวาตามเดิม');
+    return;
+  }
+  if (!('DeviceMotionEvent' in window) || !(await requestSensorPermission(window.DeviceMotionEvent))) {
+    notify('อุปกรณ์นี้ไม่รองรับเซนเซอร์เอียง (ใช้บนมือถือนะครับ)', 'error');
+    return;
+  }
+  state.tiltSteer = true;
+  state.tiltBase = null;
+  btnTilt.classList.add('active-sky');
+  window.addEventListener('devicemotion', handleDeviceMotion);
+  notify('เอียงเลี้ยวเปิดแล้ว — ถือมือถือท่าที่ถนัด แล้วเอียงซ้าย/ขวาเพื่อเลี้ยว', 'success');
+}
+
+function handleDeviceMotion(e) {
+  const g = e.accelerationIncludingGravity;
+  if (!state.tiltSteer || !g || g.x == null || g.y == null) return;
+  const a = screenAngle() * DEG;
+  // Gravity along the screen's horizontal axis (iOS reports the opposite sign).
+  let sx = g.x * Math.cos(a) - g.y * Math.sin(a);
+  if (IS_IOS) sx = -sx;
+  if (state.tiltBase === null) state.tiltBase = sx;
+  let v = (sx - state.tiltBase) / 4.2;
+  if (Math.abs(v) < 0.07) v = 0;
+  state.tiltValue = THREE.MathUtils.clamp(v, -1, 1);
 }
 
 // ==================== COMPOSITE PHOTO & VIDEO RECORDER ====================
@@ -859,19 +1090,46 @@ function drawCompositeFrame(ctx, w, h) {
   ctx.restore();
 }
 
+const IS_TOUCH = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 8000);
+}
+
+// On phones open the native share sheet (LINE / Facebook / save to Photos); else download.
+async function shareOrDownload(blob, filename, title) {
+  if (IS_TOUCH && navigator.canShare) {
+    try {
+      const file = new File([blob], filename, { type: blob.type });
+      if (navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title });
+        return 'shared';
+      }
+    } catch (err) {
+      if (err && err.name === 'AbortError') return 'aborted';
+    }
+  }
+  downloadBlob(blob, filename);
+  return 'downloaded';
+}
+
 function takeSnapshot() {
   const c = document.createElement('canvas');
   c.width = threeCanvas.width;
   c.height = threeCanvas.height;
   const ctx = c.getContext('2d');
   drawCompositeFrame(ctx, c.width, c.height);
-  const url = c.toDataURL('image/png');
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `sketchdrive-${Date.now()}.png`;
-  a.click();
   sound.playWheelSnap();
-  notify('บันทึกรูปรถ 3D เรียบร้อยแล้ว!', 'success');
+  c.toBlob(async (blob) => {
+    if (!blob) return;
+    const res = await shareOrDownload(blob, `sketchdrive-${Date.now()}.png`, 'SketchDrive AR');
+    if (res !== 'aborted') notify(res === 'shared' ? 'แชร์รูปรถ 3D แล้ว!' : 'บันทึกรูปรถ 3D เรียบร้อยแล้ว!', 'success');
+  }, 'image/png');
 }
 
 function toggleRecording() {
@@ -891,23 +1149,20 @@ function toggleRecording() {
   state.recordedChunks = [];
 
   const stream = c.captureStream(30);
-  const mimeCandidates = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4'];
+  const mimeCandidates = IS_TOUCH
+    ? ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']
+    : ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4'];
   const mimeType = mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m)) || '';
   try {
     const rec = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
     rec.ondataavailable = (ev) => {
       if (ev.data && ev.data.size > 0) state.recordedChunks.push(ev.data);
     };
-    rec.onstop = () => {
+    rec.onstop = async () => {
       const ext = mimeType.includes('mp4') ? 'mp4' : 'webm';
-      const blob = new Blob(state.recordedChunks, { type: mimeType || 'video/webm' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `sketchdrive-ar-${Date.now()}.${ext}`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 5000);
-      notify('บันทึกคลิปวิดีโอ AR สำเร็จแล้ว!', 'success');
+      const blob = new Blob(state.recordedChunks, { type: (mimeType || 'video/webm').split(';')[0] });
+      const res = await shareOrDownload(blob, `sketchdrive-ar-${Date.now()}.${ext}`, 'SketchDrive AR');
+      if (res !== 'aborted') notify(res === 'shared' ? 'แชร์คลิป AR แล้ว!' : 'บันทึกคลิปวิดีโอ AR สำเร็จแล้ว!', 'success');
     };
     rec.start(250);
     state.mediaRecorder = rec;
@@ -933,8 +1188,106 @@ const activePointers = new Map();
 let lastPinchDist = null;
 let lastDragPos = null;
 
+// ---- Draw-a-Road: raycast the finger onto the table plane ----
+const raycaster = new THREE.Raycaster();
+const ndc = new THREE.Vector2();
+const tablePlane = new THREE.Plane();
+const planeHit = new THREE.Vector3();
+const upVec = new THREE.Vector3(0, 1, 0);
+let roadPointerId = null;
+
+function screenToTable(clientX, clientY) {
+  const rect = threeCanvas.getBoundingClientRect();
+  ndc.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+  camera.updateMatrixWorld();
+  raycaster.setFromCamera(ndc, camera);
+  worldGroup.updateMatrixWorld();
+  tablePlane.setFromNormalAndCoplanarPoint(upVec, worldGroup.position);
+  if (!raycaster.ray.intersectPlane(tablePlane, planeHit)) return null;
+  worldGroup.worldToLocal(planeHit);
+  return { x: planeHit.x, z: planeHit.z };
+}
+
+function startRoadDrawing() {
+  if (!vehicleCtrl || state.world === 'webxr') return;
+  state.roadDrawing = true;
+  document.body.classList.add('road-drawing');
+  btnRoad.classList.add('active-sky');
+  clearAllDriveInputs();
+  if (state.autoCruise) {
+    state.autoCruise = false;
+    btnCruise.classList.remove('active');
+    vehicleCtrl.setAutoCruise(false);
+  }
+  vehicleCtrl.clearPath();
+  if (state.world === 'studio') {
+    // Swing up to a near top-down view so drawing on the table is easy.
+    state.roadPrevView = { yaw: state.orbitYaw, pitch: state.orbitPitch, dist: state.orbitDist };
+    // Fit ~8 table units across the screen (portrait phones need a much taller camera).
+    const hHalf = Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect);
+    state.orbitPitch = 1.12;
+    state.orbitDist = THREE.MathUtils.clamp(8 / (2 * Math.tan(hHalf)), 8.4, 24);
+  }
+  arFloorHint.classList.remove('visible');
+  showBanner('ลากนิ้วบนโต๊ะเพื่อวาดถนน • วนกลับจุดเริ่ม = สนามแข่ง!', 'loading');
+}
+
+function stopRoadDrawing(silent = false) {
+  if (!state.roadDrawing) return;
+  state.roadDrawing = false;
+  roadPointerId = null;
+  document.body.classList.remove('road-drawing');
+  btnRoad.classList.remove('active-sky');
+  if (state.roadPrevView) {
+    state.orbitPitch = state.roadPrevView.pitch;
+    state.orbitDist = state.roadPrevView.dist;
+    state.roadPrevView = null;
+  }
+  if (road.drawing) road.clear();
+  statusBanner.classList.remove('visible', 'loading');
+  if (!silent) hideBanner();
+}
+
+function finishRoad() {
+  const res = road.finish();
+  stopRoadDrawing();
+  if (!res) {
+    lapBadge.hidden = true;
+    notify('ลบถนนแล้ว (ลากยาวขึ้นอีกนิดเพื่อวาดถนนใหม่)');
+    return;
+  }
+  sound.playPop();
+  buzz(25);
+  vehicleCtrl.setPath(res.points, res.loop);
+  resetLap();
+  lapBadge.hidden = !res.loop;
+  renderLapHud();
+  const mid = res.points[Math.floor(res.points.length / 2)];
+  const at = worldGroup.localToWorld(new THREE.Vector3(mid.x, 0.4, mid.z));
+  popups.pop(res.loop ? 'สนามแข่ง! 🏁' : 'ถนนพร้อม! GO!', at, 'gold');
+  if (state.starGame) starField.start(8, res.points, vehicleCtrl.x, vehicleCtrl.z);
+}
+
+function cancelPathFollow() {
+  if (vehicleCtrl && vehicleCtrl.isFollowingPath()) {
+    vehicleCtrl.clearPath();
+    notify('คุมเองแล้ว — กด 🤖 ให้รถกลับไปวิ่งตามถนน');
+  }
+}
+
 threeCanvas.addEventListener('pointerdown', (e) => {
   if (state.mode !== 'drive') return;
+  if (state.roadDrawing) {
+    if (roadPointerId !== null) return;
+    const p = screenToTable(e.clientX, e.clientY);
+    if (!p) return;
+    try {
+      threeCanvas.setPointerCapture(e.pointerId);
+    } catch (_) {}
+    roadPointerId = e.pointerId;
+    road.begin(p);
+    return;
+  }
   threeCanvas.setPointerCapture(e.pointerId);
   activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (activePointers.size === 1) {
@@ -948,6 +1301,15 @@ threeCanvas.addEventListener('pointerdown', (e) => {
 });
 
 threeCanvas.addEventListener('pointermove', (e) => {
+  if (state.roadDrawing) {
+    if (e.pointerId !== roadPointerId) return;
+    const evs = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [];
+    for (const ce of evs.length ? evs : [e]) {
+      const p = screenToTable(ce.clientX, ce.clientY);
+      if (p) road.add(p);
+    }
+    return;
+  }
   if (state.mode !== 'drive' || !activePointers.has(e.pointerId)) return;
   activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
@@ -978,6 +1340,11 @@ threeCanvas.addEventListener('pointermove', (e) => {
 });
 
 function clearPointer(e) {
+  if (state.roadDrawing && e.pointerId === roadPointerId) {
+    roadPointerId = null;
+    finishRoad();
+    return;
+  }
   activePointers.delete(e.pointerId);
   if (activePointers.size < 2) lastPinchDist = null;
   if (activePointers.size === 1) {
@@ -1005,10 +1372,13 @@ function bindHoldPad(el, keyName) {
   const setDown = (e) => {
     e.preventDefault();
     sound.unlock();
-    if (state.autoCruise && (keyName === 'gas' || keyName === 'brake' || keyName === 'left' || keyName === 'right')) {
-      state.autoCruise = false;
-      btnCruise.classList.remove('active');
-      if (vehicleCtrl) vehicleCtrl.setAutoCruise(false);
+    if (keyName === 'gas' || keyName === 'brake' || keyName === 'left' || keyName === 'right') {
+      if (state.autoCruise) {
+        state.autoCruise = false;
+        btnCruise.classList.remove('active');
+        if (vehicleCtrl) vehicleCtrl.setAutoCruise(false);
+      }
+      cancelPathFollow();
     }
     state.input[keyName] = true;
     el.classList.add('active');
@@ -1045,7 +1415,7 @@ function clearAllDriveInputs() {
   state.input.gas = false;
   state.input.brake = false;
   state.input.boost = false;
-  [padLeft, padRight, padGas, padBrake, padNitro, padJump].forEach((b) => b.classList.remove('active'));
+  [padLeft, padRight, padGas, padBrake, padNitro, padJump, btnHorn].forEach((b) => b.classList.remove('active'));
 }
 
 // Desktop keyboard support
@@ -1075,6 +1445,11 @@ window.addEventListener('keydown', (e) => {
     sound.playHorn();
     return;
   }
+  if (e.code === 'KeyR') {
+    if (state.roadDrawing) stopRoadDrawing();
+    else startRoadDrawing();
+    return;
+  }
   const mapped = keyMap[e.code];
   if (mapped) {
     sound.unlock();
@@ -1083,6 +1458,7 @@ window.addEventListener('keydown', (e) => {
       btnCruise.classList.remove('active');
       if (vehicleCtrl) vehicleCtrl.setAutoCruise(false);
     }
+    if (mapped !== 'boost') cancelPathFollow();
     state.input[mapped] = true;
   }
 });
@@ -1144,7 +1520,7 @@ btnTemplates.addEventListener('click', (e) => {
   templatePopover.classList.toggle('open');
 });
 
-templatePopover.querySelectorAll('.tpl-btn').forEach((btn) => {
+templatePopover.querySelectorAll('.tpl-btn[data-template]').forEach((btn) => {
   btn.addEventListener('click', () => {
     sound.unlock();
     const tpl = btn.dataset.template;
@@ -1162,6 +1538,18 @@ document.addEventListener('pointerdown', (e) => {
 
 btnCruise.addEventListener('click', () => {
   sound.unlock();
+  if (road.hasRoad() && vehicleCtrl) {
+    if (vehicleCtrl.isFollowingPath()) {
+      vehicleCtrl.clearPath();
+      notify('หยุดวิ่งตามถนน — คุมเองได้เลย');
+    } else {
+      state.autoCruise = false;
+      btnCruise.classList.remove('active');
+      vehicleCtrl.setPath(road.points, road.loop);
+      notify(road.loop ? 'กลับเข้าสนามแข่ง! 🏁' : 'วิ่งตามถนนที่วาดไว้!');
+    }
+    return;
+  }
   state.autoCruise = !state.autoCruise;
   btnCruise.classList.toggle('active', state.autoCruise);
   if (vehicleCtrl) vehicleCtrl.setAutoCruise(state.autoCruise);
@@ -1193,6 +1581,179 @@ btnResetPos.addEventListener('click', () => {
 
 btnSnapshot.addEventListener('click', takeSnapshot);
 btnRecord.addEventListener('click', toggleRecording);
+
+btnRoad.addEventListener('click', () => {
+  sound.unlock();
+  if (state.roadDrawing) {
+    stopRoadDrawing();
+    return;
+  }
+  if (state.world === 'webxr') {
+    notify('โหมด WebXR ยังวาดถนนไม่ได้ ลองใช้กล้อง AR หรือโต๊ะสตูดิโอครับ', 'error');
+    return;
+  }
+  startRoadDrawing();
+});
+
+btnStars.addEventListener('click', () => {
+  sound.unlock();
+  state.starGame = !state.starGame;
+  btnStars.classList.toggle('active', state.starGame);
+  starCount.hidden = !state.starGame;
+  if (state.starGame) {
+    state.starsGot = 0;
+    state.combo = 0;
+    starVal.textContent = '0';
+    starField.start(8, road.points, vehicleCtrl ? vehicleCtrl.x : 0, vehicleCtrl ? vehicleCtrl.z : 0);
+    notify('เกมเก็บดาวเริ่ม! เก็บต่อเนื่องได้คอมโบ ⭐', 'success');
+  } else {
+    starField.stop();
+  }
+});
+
+btnTilt.addEventListener('click', toggleTilt);
+
+// ---- Garage (localStorage) ----
+const GARAGE_KEY = 'sketchdrive.garage.v1';
+const GARAGE_MAX = 24;
+
+function loadGarage() {
+  try {
+    const arr = JSON.parse(localStorage.getItem(GARAGE_KEY) || '[]');
+    return Array.isArray(arr) ? arr : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+function storeGarage(list) {
+  try {
+    localStorage.setItem(GARAGE_KEY, JSON.stringify(list.slice(0, GARAGE_MAX)));
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+// Crop a box around the car from the composited frame (camera feed + 3D).
+function makeCarThumbnail() {
+  try {
+    const w = 360;
+    const h = Math.round(w * (threeCanvas.height / Math.max(1, threeCanvas.width)));
+    const full = document.createElement('canvas');
+    full.width = w;
+    full.height = h;
+    drawCompositeFrame(full.getContext('2d'), w, h);
+    const p = carWorldPos(0.4);
+    const v = p ? p.clone().project(camera) : new THREE.Vector3();
+    const cx = (v.x * 0.5 + 0.5) * w;
+    const cy = (-v.y * 0.5 + 0.5) * h;
+    // Measure ~3 car-units across the screen at the car's depth for a roomy crop.
+    let size = w * 0.8;
+    if (p) {
+      camera.updateMatrixWorld();
+      const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0).multiplyScalar(1.5 * worldGroup.scale.x);
+      const a = p.clone().add(right).project(camera);
+      const b = p.clone().sub(right).project(camera);
+      size = THREE.MathUtils.clamp(Math.abs(a.x - b.x) * 0.5 * w, 90, w);
+    }
+    const out = document.createElement('canvas');
+    out.width = 224;
+    out.height = 140;
+    const octx = out.getContext('2d');
+    const sw = size;
+    const sh = size * (140 / 224);
+    octx.drawImage(full, cx - sw / 2, cy - sh / 2, sw, sh, 0, 0, 224, 140);
+    return out.toDataURL('image/jpeg', 0.78);
+  } catch (_) {
+    return sketchPad.makeThumbnail(224);
+  }
+}
+
+btnSaveCar.addEventListener('click', () => {
+  sound.unlock();
+  if (!sketchPad.hasSketch()) return;
+  const list = loadGarage();
+  const entry = {
+    id: Date.now().toString(36),
+    name: `รถคันที่ ${list.length + 1}`,
+    ts: Date.now(),
+    palette: state.paletteKey,
+    sketch: sketchPad.exportStrokes(),
+    thumb: makeCarThumbnail(),
+  };
+  list.unshift(entry);
+  if (!storeGarage(list)) {
+    entry.thumb = sketchPad.makeThumbnail(160);
+    if (!storeGarage(list)) {
+      notify('พื้นที่เก็บเต็ม ลบรถเก่าในโรงรถก่อนครับ', 'error');
+      return;
+    }
+  }
+  sound.playCoin(3);
+  popups.pop('เก็บเข้าโรงรถแล้ว! 🏠', carWorldPos(), 'gold');
+});
+
+function renderGarage() {
+  const list = loadGarage();
+  garageGrid.innerHTML = '';
+  garageEmpty.hidden = list.length > 0;
+  for (const car of list) {
+    const card = document.createElement('div');
+    card.className = 'garage-card';
+    card.setAttribute('role', 'button');
+    card.tabIndex = 0;
+    const img = document.createElement('img');
+    img.src = car.thumb || '';
+    img.alt = car.name;
+    const name = document.createElement('div');
+    name.className = 'garage-name';
+    name.textContent = car.name;
+    const meta = document.createElement('div');
+    meta.className = 'garage-meta';
+    const dot = document.createElement('span');
+    dot.className = 'garage-dot';
+    dot.style.background = (PALETTES[car.palette] || PALETTES.yellow).body;
+    const date = document.createElement('span');
+    date.textContent = new Date(car.ts).toLocaleDateString('th-TH', { day: 'numeric', month: 'short' });
+    meta.append(dot, date);
+    const del = document.createElement('button');
+    del.className = 'garage-del';
+    del.type = 'button';
+    del.textContent = '✕';
+    del.setAttribute('aria-label', 'ลบ ' + car.name);
+    del.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      storeGarage(loadGarage().filter((c) => c.id !== car.id));
+      renderGarage();
+    });
+    card.append(img, name, meta, del);
+    card.addEventListener('click', () => {
+      sound.unlock();
+      if (state.mode !== 'draw') enterDrawMode();
+      if (sketchPad.importStrokes(car.sketch)) {
+        const pal = PALETTES[car.palette] ? car.palette : state.paletteKey;
+        state.paletteKey = pal;
+        swatchRail.querySelectorAll('.swatch-btn').forEach((b, i) => b.classList.toggle('selected', PALETTE_KEYS[i] === pal));
+        sound.playWheelSnap();
+        notify(`เรียก ${car.name} ออกจากโรงรถแล้ว — กดเสกได้เลย!`, 'success');
+      }
+      garageModal.classList.remove('open');
+    });
+    garageGrid.appendChild(card);
+  }
+}
+
+btnOpenGarage.addEventListener('click', (e) => {
+  e.stopPropagation();
+  templatePopover.classList.remove('open');
+  renderGarage();
+  garageModal.classList.add('open');
+});
+btnCloseGarage.addEventListener('click', () => garageModal.classList.remove('open'));
+garageModal.addEventListener('click', (e) => {
+  if (e.target === garageModal) garageModal.classList.remove('open');
+});
 
 // ==================== RESIZE ====================
 function handleResize() {
@@ -1245,7 +1806,8 @@ renderer.setAnimationLoop((timestamp, xrFrame) => {
   // 3) Vehicle Physics & Studio Obstacles
   if (vehicleCtrl && state.mode === 'drive') {
     const throttle = (state.input.gas ? 1 : 0) - (state.input.brake ? 1 : 0);
-    const steer = (state.input.left ? 1 : 0) - (state.input.right ? 1 : 0);
+    let steer = (state.input.left ? 1 : 0) - (state.input.right ? 1 : 0);
+    if (steer === 0 && state.tiltSteer) steer = state.tiltValue;
     vehicleCtrl.setInput({
       throttle,
       steer,
@@ -1256,7 +1818,31 @@ renderer.setAnimationLoop((timestamp, xrFrame) => {
     const activeObs = state.world === 'studio' ? studioObstacles : [];
     const telemetry = vehicleCtrl.update(dt, activeObs);
     speedVal.textContent = String(Math.round(Math.abs(telemetry.speed) * 14));
+
+    handleVehicleEvents(vehicleCtrl.drainEvents());
+    emitSkids(telemetry);
+    btnCruise.classList.toggle('active', state.autoCruise || telemetry.following);
+
+    if (state.starGame) {
+      const got = starField.update(dt, telemetry.x, telemetry.y, telemetry.z, road.points);
+      for (const g of got) {
+        const now = performance.now();
+        state.combo = now - state.lastStarAt < 2600 ? state.combo + 1 : 1;
+        state.lastStarAt = now;
+        state.starsGot += 1;
+        starVal.textContent = String(state.starsGot);
+        const pts = 50 * state.combo;
+        addScore(pts);
+        const at = worldGroup.localToWorld(new THREE.Vector3(g.x, 0.6, g.z));
+        popups.pop(state.combo > 1 ? `+${pts} COMBO x${state.combo}` : `+${pts} ⭐`, at, state.combo >= 4 ? 'mega' : 'gold');
+        sound.playCoin(state.combo);
+        buzz(18);
+      }
+    }
+    renderLapHud();
   }
+  road.update();
+  skids.update(dt);
 
   // Update knocked cones physics smoothly
   if (state.world === 'studio') {
@@ -1277,9 +1863,10 @@ renderer.setAnimationLoop((timestamp, xrFrame) => {
 
   // 4) Camera framing (Studio follow-orbit vs Camera AR tabletop perspective)
   if (state.world !== 'webxr') {
-    const yaw = state.orbitYaw + (state.gyroEnabled ? state.gyroOffsetYaw : 0);
+    const parallax = state.gyroEnabled && state.world === 'studio';
+    const yaw = state.orbitYaw + (parallax ? state.gyroOffsetYaw : 0);
     const pitch = THREE.MathUtils.clamp(
-      (state.world === 'camera' ? state.arTilt : state.orbitPitch) + (state.gyroEnabled ? state.gyroOffsetPitch : 0),
+      (state.world === 'camera' ? state.arTilt : state.orbitPitch) + (parallax ? state.gyroOffsetPitch : 0),
       0.1,
       1.2
     );
@@ -1287,15 +1874,22 @@ renderer.setAnimationLoop((timestamp, xrFrame) => {
     if (state.world === 'studio') {
       worldGroup.position.set(0, 0, 0);
       worldGroup.scale.setScalar(1);
-      if (vehicleRig && state.mode === 'drive') {
+      if (state.roadDrawing) {
+        camTarget.lerp(new THREE.Vector3(0, 0, 0), Math.min(1, dt * 4));
+      } else if (vehicleRig && state.mode === 'drive') {
+        // Track the car tighter on a drawn road so the whole track stays readable.
+        const follow = road.hasRoad() ? 0.8 : 0.48;
         camTarget.lerp(
-          new THREE.Vector3(vehicleRig.root.position.x * 0.48, 0.45 + vehicleRig.root.position.y * 0.25, vehicleRig.root.position.z * 0.48),
+          new THREE.Vector3(vehicleRig.root.position.x * follow, 0.45 + vehicleRig.root.position.y * 0.25, vehicleRig.root.position.z * follow),
           Math.min(1, dt * 5)
         );
       } else {
         camTarget.lerp(new THREE.Vector3(0, 0.35, 0), Math.min(1, dt * 4));
       }
-      const dist = state.orbitDist;
+      const racing = road.hasRoad() && state.mode === 'drive' && !state.roadDrawing;
+      const dist = racing
+        ? (state.orbitDist + 2.2) * Math.sqrt(Math.max(1, 0.8 / camera.aspect))
+        : state.orbitDist;
       desiredCamPos.set(
         camTarget.x + Math.sin(yaw) * Math.cos(pitch) * dist,
         camTarget.y + Math.sin(pitch) * dist,
@@ -1303,6 +1897,17 @@ renderer.setAnimationLoop((timestamp, xrFrame) => {
       );
       camera.position.lerp(desiredCamPos, Math.min(1, dt * 8));
       camera.lookAt(camTarget);
+    } else if (state.world === 'camera' && state.gyroEnabled && state.arLock) {
+      // 3DoF world-locked AR: real phone rotation drives the virtual camera.
+      worldGroup.position.set(0, state.arFloorY, 0);
+      worldGroup.scale.setScalar(state.arScale);
+      lockDelta.copy(state.arLock.baseInv).multiply(state.arLock.q);
+      camera.position.copy(state.arLock.camPos);
+      camera.quaternion.copy(state.arLock.camQuat).multiply(lockDelta);
+    } else if (state.world === 'camera' && state.roadDrawing) {
+      // Hold the camera still while the finger paints the road.
+      worldGroup.position.set(0, state.arFloorY, 0);
+      worldGroup.scale.setScalar(state.arScale);
     } else if (state.world === 'camera') {
       worldGroup.position.set(0, state.arFloorY, 0);
       worldGroup.scale.setScalar(state.arScale);
@@ -1344,5 +1949,17 @@ window.__sketchDrive = {
     btnCruise.classList.toggle('active', state.autoCruise);
     if (vehicleCtrl) vehicleCtrl.setAutoCruise(state.autoCruise);
   },
-  getVehicleInfo: () => vehicleRig ? { dimensions: vehicleRig.dimensions, pos: vehicleRig.root.position.toArray() } : null,
+  getVehicleInfo: () => vehicleRig ? { dimensions: vehicleRig.dimensions, pos: vehicleRig.root.position.toArray(), handDrawn: vehicleRig.handDrawn } : null,
+  road,
+  starField,
+  // Test helper mimicking a finger stroke: pts = [[x,z],...] in table units.
+  drawRoad: (pts) => {
+    startRoadDrawing();
+    road.begin({ x: pts[0][0], z: pts[0][1] });
+    pts.slice(1).forEach(([x, z]) => road.add({ x, z }));
+    finishRoad();
+    return { loop: road.loop, n: road.points ? road.points.length : 0 };
+  },
+  screenToTable,
+  toggleStars: () => btnStars.click(),
 };

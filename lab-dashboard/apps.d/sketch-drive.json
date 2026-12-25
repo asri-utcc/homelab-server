@@ -5,16 +5,53 @@
   "icon": "auto",
   "group": "Creative & Games",
   "url": "/sketch-drive.html",
-  "description": "วาดรูปรถด้วยปลายนิ้วบนจอหรือกลางอากาศ (Air Hand-Tracking) ระบบแปลงวงกลมเป็นล้ออัตโนมัติ แล้วเสกภาพวาดเป็นรถ 3D สไตล์การ์ตูนขอบดำที่ขับข้ามโต๊ะจริงผ่านกล้อง AR / WebXR พร้อมอัดคลิปได้ทันที",
-  "version": "1.0.0",
+  "description": "วาดรูปรถด้วยปลายนิ้วบนจอหรือกลางอากาศ แล้วเสกเป็นรถ 3D การ์ตูนขอบดำที่มีลายเส้นมือของเราติดตัวรถจริง • วาดถนน/สนามแข่งให้รถวิ่งตามพร้อมจับเวลาต่อรอบ • เกมเก็บดาว+สตันต์ลอยฟ้า • รอยล้อดริฟต์ • AR ล็อกโลกด้วยไจโร + เอียงเลี้ยว • โรงรถเก็บรถ • อัดคลิป/แชร์เข้ามือถือ",
+  "version": "2.0.0",
   "embed": true,
   "family": true,
   "entryPoints": [
-    { "label": "เปิด SketchDrive AR", "url": "/sketch-drive.html", "type": "ui" }
+    {
+      "label": "เปิด SketchDrive AR",
+      "url": "/sketch-drive.html",
+      "type": "ui"
+    }
   ],
   "functions": [
-    { "name": "Finger & Air Hand-Tracking Sketch", "description": "วาดรูปรถบนจอหรือกลางอากาศพร้อมตรวจจับวงล้ออัตโนมัติ", "endpoint": "/sketch-drive.html", "method": "GET" },
-    { "name": "Sketch-to-3D Comic Vehicle", "description": "แปลงเส้นวาดเป็นรถ 3D Cel-shaded มีโช้ก ล้อหมุน ไฟท้ายเบรก และเสียงเครื่องยนต์", "endpoint": "/sketch-drive.html", "method": "GET" },
-    { "name": "Camera AR & WebXR Tabletop", "description": "ขับรถข้ามเคาน์เตอร์จริงผ่านกล้องมือถือ/WebXR พร้อมอัดคลิปและถ่ายรูป", "endpoint": "/sketch-drive.html", "method": "GET" }
+    {
+      "name": "Finger & Air Hand-Tracking Sketch",
+      "description": "วาดรูปรถบนจอหรือกลางอากาศพร้อมตรวจจับวงล้ออัตโนมัติ",
+      "endpoint": "/sketch-drive.html",
+      "method": "GET"
+    },
+    {
+      "name": "Sketch-to-3D Comic Vehicle",
+      "description": "แปลงเส้นวาดเป็นรถ 3D Cel-shaded มีโช้ก ล้อหมุน ไฟท้ายเบรก และเสียงเครื่องยนต์",
+      "endpoint": "/sketch-drive.html",
+      "method": "GET"
+    },
+    {
+      "name": "Camera AR & WebXR Tabletop",
+      "description": "ขับรถข้ามเคาน์เตอร์จริงผ่านกล้องมือถือ/WebXR พร้อมอัดคลิปและถ่ายรูป",
+      "endpoint": "/sketch-drive.html",
+      "method": "GET"
+    },
+    {
+      "name": "Draw-a-Road Race Track",
+      "description": "ลากนิ้วบนโต๊ะเป็นถนนให้รถวิ่งตามเอง วนกลับจุดเริ่มเป็นสนามแข่งจับเวลาต่อรอบ + สถิติ BEST",
+      "endpoint": "/sketch-drive.html",
+      "method": "GET"
+    },
+    {
+      "name": "Stars, Stunts & Garage",
+      "description": "เกมเก็บดาวคอมโบ, คะแนนลอยฟ้า, เก็บรถเข้าโรงรถ (localStorage) และแชร์รูป/คลิปผ่าน Share Sheet",
+      "endpoint": "/sketch-drive.html",
+      "method": "GET"
+    },
+    {
+      "name": "Gyro World-Lock AR & Tilt Steering",
+      "description": "แพนมือถือแล้วรถอยู่กับที่บนโต๊ะจริง (3DoF) และเอียงมือถือเพื่อเลี้ยว",
+      "endpoint": "/sketch-drive.html",
+      "method": "GET"
+    }
   ]
 }

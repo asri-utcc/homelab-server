@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@500;600;700&family=Prompt:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/sketch-drive/styles.css?v=20261225-3" />
+  <link rel="stylesheet" href="/sketch-drive/styles.css?v=20261226-1" />
   <script type="importmap">
   {
     "imports": {
@@ -67,11 +67,25 @@
     <span id="statusText">พร้อมใช้งาน</span>
   </div>
 
-  <!-- Speedometer Badge (Drive Mode) -->
-  <div class="speed-badge hidden" id="speedBadge">
-    <span class="speed-val" id="speedVal">0</span>
-    <span class="speed-unit">km/h</span>
+  <!-- Speedometer + Score + Lap HUD (Drive Mode) -->
+  <div class="hud-stack hidden" id="hudStack">
+    <div class="speed-badge" id="speedBadge">
+      <span class="speed-val" id="speedVal">0</span>
+      <span class="speed-unit">km/h</span>
+    </div>
+    <div class="score-badge" id="scoreBadge">
+      <span>🏆</span>
+      <span class="score-val" id="scoreVal">0</span>
+      <span class="star-count" id="starCount" hidden>⭐ <b id="starVal">0</b></span>
+    </div>
+    <div class="lap-badge" id="lapBadge" hidden>
+      <span class="lap-flag">🏁</span>
+      <span id="lapText">รอข้ามเส้นสตาร์ต</span>
+    </div>
   </div>
+
+  <!-- Floating comic popups (AIR! / +50 / LAP!) -->
+  <div class="pop-layer" id="popLayer" aria-hidden="true"></div>
 
   <!-- Subtle Empty-Canvas Drawing Guide -->
   <section class="sketch-guide" id="sketchGuide" aria-hidden="true">
@@ -104,6 +118,10 @@
       <span class="tpl-emoji">🚐</span>
       <span>รถตู้แคมป์</span>
     </button>
+    <button class="tpl-btn garage-entry" id="btnOpenGarage" type="button">
+      <span class="tpl-emoji">🏠</span>
+      <span>โรงรถของฉัน</span>
+    </button>
   </div>
 
   <!-- Bottom Draw Mode Dock -->
@@ -130,10 +148,13 @@
 
   <!-- Right-Side Quick Tools in Drive Mode -->
   <aside class="drive-side-tools hidden" id="driveSideTools">
-    <button class="pill icon-only" id="btnCruise" type="button" title="ขับอัตโนมัติข้ามโต๊ะ">🤖</button>
-    <button class="pill icon-only" id="btnGyro" type="button" title="จับการเอียงมือถือ (AR Parallax)">📐</button>
+    <button class="pill icon-only tool-hero" id="btnRoad" type="button" title="วาดถนนให้รถวิ่งตาม">🛣️</button>
+    <button class="pill icon-only" id="btnCruise" type="button" title="ขับอัตโนมัติ / วิ่งตามถนนที่วาด">🤖</button>
+    <button class="pill icon-only" id="btnStars" type="button" title="เกมเก็บดาว">⭐</button>
+    <button class="pill icon-only" id="btnTilt" type="button" title="เอียงมือถือเพื่อเลี้ยว">🎮</button>
+    <button class="pill icon-only" id="btnGyro" type="button" title="AR ล็อกโลกด้วยไจโร (แพนมือถือแล้วรถอยู่ที่เดิม)">📐</button>
     <button class="pill icon-only" id="btnCyclePaint" type="button" title="เปลี่ยนสีรถทันที">🎨</button>
-    <button class="pill icon-only" id="btnHorn" type="button" title="บีบแตร">📯</button>
+    <button class="pill icon-only" id="btnSaveCar" type="button" title="เก็บรถคันนี้เข้าโรงรถ">💾</button>
     <button class="pill icon-only" id="btnResetPos" type="button" title="ตั้งรถกลับตรงกลาง">🎯</button>
   </aside>
 
@@ -156,6 +177,7 @@
     <div class="center-cluster">
       <button class="pad-btn mini-action" id="padJump" type="button" aria-label="กระโดด">⬆️</button>
       <button class="pad-btn mini-action nitro" id="padNitro" type="button" aria-label="ไนโตรบูสต์">🔥</button>
+      <button class="pad-btn mini-action" id="btnHorn" type="button" aria-label="บีบแตร">📯</button>
     </div>
 
     <div class="pedal-cluster">
@@ -191,6 +213,22 @@
           <div><strong>ขับบนโต๊ะจริง (Camera AR):</strong> กด <em>กล้อง AR</em> ส่องไปที่โต๊ะหรือเคาน์เตอร์ครัว ถ่าง 2 นิ้วเพื่อย่อ/ขยายรถ แล้วกด <strong>🤖</strong> ให้รถวิ่งข้ามโต๊ะพร้อมกด <strong>📹</strong> อัดคลิปได้เลย</div>
         </li>
         <li class="tip-item">
+          <span class="tip-icon">🛣️</span>
+          <div><strong>วาดถนน (ใหม่!):</strong> ตอนขับกด <em>🛣️</em> แล้วลากนิ้วบนโต๊ะ — รถจะวิ่งตามเส้นเอง ถ้าลากวนกลับมาจุดเริ่มจะกลายเป็น <strong>สนามแข่งจับเวลาต่อรอบ</strong></div>
+        </li>
+        <li class="tip-item">
+          <span class="tip-icon">⭐</span>
+          <div><strong>เกมเก็บดาว + สตันต์:</strong> กด <em>⭐</em> เก็บดาวต่อเนื่องได้คอมโบ กระโดดลอยฟ้านานๆ ได้คะแนน AIR ดริฟต์แรงๆ มีรอยล้อหมึกบนโต๊ะ</div>
+        </li>
+        <li class="tip-item">
+          <span class="tip-icon">📐</span>
+          <div><strong>AR ล็อกโลก + เอียงเลี้ยว:</strong> ในโหมดกล้อง กด <em>📐</em> แล้วแพนมือถือ รถจะอยู่กับที่บนโต๊ะจริง • กด <em>🎮</em> เพื่อเอียงมือถือเลี้ยวแทนปุ่ม</div>
+        </li>
+        <li class="tip-item">
+          <span class="tip-icon">✍️</span>
+          <div><strong>ลายเส้นของเราติดบนรถ:</strong> เส้นที่วาดในตัวรถ (หน้าต่าง ประตู ลวดลาย) จะกลายเป็นลายหมึกบนรถ 3D จริง วงปิดเล็กๆ จะกลายเป็นกระจก • กด <em>💾</em> เก็บรถเข้าโรงรถ แล้วเรียกกลับได้จากเมนู <em>ตัวอย่าง → โรงรถของฉัน</em></div>
+        </li>
+        <li class="tip-item">
           <span class="tip-icon">⌨️</span>
           <div><strong>บนคอมพิวเตอร์:</strong> ใช้ปุ่มลูกศรหรือ W A S D บังคับ, Space กระโดด, Shift ไนโตร, H บีบแตร</div>
         </li>
@@ -199,6 +237,18 @@
     </div>
   </div>
 
-  <script type="module" src="/sketch-drive/app.js?v=20261225-2"></script>
+  <!-- Garage Sheet -->
+  <div class="modal-backdrop" id="garageModal" role="dialog" aria-modal="true" aria-labelledby="garageTitle">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2 class="modal-title" id="garageTitle">🏠 โรงรถของฉัน</h2>
+        <button class="pill icon-only" id="btnCloseGarage" type="button" aria-label="ปิด">✕</button>
+      </div>
+      <div class="garage-grid" id="garageGrid"></div>
+      <p class="garage-empty" id="garageEmpty">ยังไม่มีรถในโรงรถ — เสกรถแล้วกด 💾 ตอนขับเพื่อเก็บไว้ครับ</p>
+    </div>
+  </div>
+
+  <script type="module" src="/sketch-drive/app.js?v=20261226-4"></script>
 </body>
 </html>

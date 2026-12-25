@@ -462,6 +462,107 @@ export class SketchPad {
     };
   }
 
+  /**
+   * Serialize strokes for the Garage (canvas-size independent).
+   */
+  exportStrokes() {
+    const round = (v) => Math.round(v * 10) / 10;
+    return {
+      w: this.width,
+      h: this.height,
+      strokes: this.strokes.map((s) => ({
+        type: s.type,
+        points: (s.points || []).map((p) => [round(p.x), round(p.y)]),
+        circle: s.circle ? { cx: round(s.circle.cx), cy: round(s.circle.cy), r: round(s.circle.r) } : undefined,
+      })),
+    };
+  }
+
+  /**
+   * Restore strokes saved by exportStrokes(), fitted & centered into the current canvas.
+   */
+  importStrokes(data) {
+    if (!data || !Array.isArray(data.strokes) || !data.w || !data.h) return false;
+    const k = Math.min(this.width / data.w, this.height / data.h);
+    const ox = (this.width - data.w * k) / 2;
+    const oy = (this.height - data.h * k) / 2;
+    const map = (x, y) => ({ x: ox + x * k, y: oy + y * k });
+    const now = performance.now();
+    const lw = this._getBaseLineWidth();
+    this.clear();
+    data.strokes.forEach((s, idx) => {
+      const points = (s.points || []).map(([x, y]) => map(x, y));
+      if (s.type === 'wheel' && s.circle) {
+        const c = map(s.circle.cx, s.circle.cy);
+        this.strokes.push({
+          type: 'wheel',
+          source: 'garage',
+          color: this.inkColor,
+          lineWidth: lw,
+          circle: { cx: c.x, cy: c.y, r: s.circle.r * k },
+          points,
+          snapAnim: 0,
+          snapStartTime: now + idx * 40,
+          snapDuration: 460,
+          spokeAngle: -Math.PI / 2 + idx * 0.28,
+        });
+      } else if (points.length) {
+        this.strokes.push({
+          type: 'body',
+          source: 'garage',
+          color: this.inkColor,
+          lineWidth: lw,
+          points,
+          revealStart: now + idx * 45,
+          revealDuration: 200,
+        });
+      }
+    });
+    this._emitChange();
+    return true;
+  }
+
+  /**
+   * Small PNG thumbnail of the current sketch (ink on transparent).
+   */
+  makeThumbnail(size = 160) {
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = Math.round(size * 0.62);
+    const ctx = c.getContext('2d');
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const s of this.strokes) {
+      for (const p of s.points || []) {
+        minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
+        minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y);
+      }
+    }
+    if (!Number.isFinite(minX)) return c.toDataURL('image/png');
+    const pad = 10;
+    const k = Math.min((c.width - pad * 2) / Math.max(1, maxX - minX), (c.height - pad * 2) / Math.max(1, maxY - minY));
+    const ox = (c.width - (maxX - minX) * k) / 2 - minX * k;
+    const oy = (c.height - (maxY - minY) * k) / 2 - minY * k;
+    ctx.strokeStyle = '#141414';
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 3;
+    for (const s of this.strokes) {
+      ctx.beginPath();
+      if (s.type === 'wheel' && s.circle) {
+        ctx.arc(ox + s.circle.cx * k, oy + s.circle.cy * k, s.circle.r * k, 0, Math.PI * 2);
+        ctx.fillStyle = '#24262e';
+        ctx.fill();
+      } else {
+        (s.points || []).forEach((p, i) => {
+          if (i === 0) ctx.moveTo(ox + p.x * k, oy + p.y * k);
+          else ctx.lineTo(ox + p.x * k, oy + p.y * k);
+        });
+      }
+      ctx.stroke();
+    }
+    return c.toDataURL('image/png');
+  }
+
   undo() {
     if (this.activeStroke) {
       this.activeStroke = null;

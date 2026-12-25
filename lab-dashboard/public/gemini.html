@@ -11185,6 +11185,52 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
   let isTranscribing = false;
   let autoSendAfterVoice = false;
   let baseText = '';
+  let voiceWakeLock = null;
+  let voiceKeepScreenOn = false;
+
+  function syncNativeKeepScreenOn(keepOn) {
+    try {
+      if (window.HomelabAndroid && typeof window.HomelabAndroid.setKeepScreenOn === 'function') {
+        window.HomelabAndroid.setKeepScreenOn(!!keepOn);
+      }
+    } catch (_) {}
+  }
+
+  async function acquireVoiceWakeLock() {
+    voiceKeepScreenOn = true;
+    syncNativeKeepScreenOn(true);
+    try {
+      if ('wakeLock' in navigator && document.visibilityState === 'visible' && !voiceWakeLock) {
+        const sentinel = await navigator.wakeLock.request('screen');
+        if (!voiceKeepScreenOn) {
+          try { await sentinel.release(); } catch (_) {}
+          return;
+        }
+        voiceWakeLock = sentinel;
+        sentinel.addEventListener('release', () => {
+          if (voiceWakeLock === sentinel) voiceWakeLock = null;
+        });
+      }
+    } catch (_) {}
+  }
+
+  function releaseVoiceWakeLock() {
+    voiceKeepScreenOn = false;
+    syncNativeKeepScreenOn(false);
+    const sentinel = voiceWakeLock;
+    voiceWakeLock = null;
+    if (sentinel) {
+      try { sentinel.release().catch(() => {}); } catch (_) {}
+    }
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && (isVoiceListening || isTranscribing || voiceKeepScreenOn)) {
+      acquireVoiceWakeLock();
+    }
+  });
+  window.addEventListener('pagehide', releaseVoiceWakeLock);
+  window.addEventListener('beforeunload', releaseVoiceWakeLock);
 
   function syncSttModeUi() {
     const useWhisper = sttEngine === 'whisper' && whisperAvailable && !!window.MediaRecorder;
@@ -11230,6 +11276,7 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
 
       recognition.onstart = () => {
         isVoiceListening = true;
+        acquireVoiceWakeLock();
         btnMic.classList.add('is-listening');
         btnMic.innerHTML = '🔴';
         btnMic.title = 'กำลังฟังเสียง... (คลิกเพื่อหยุด)';
@@ -11299,6 +11346,7 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
         audioChunks = [];
         if (blob.size < 400) {
           autoSendAfterVoice = false;
+          releaseVoiceWakeLock();
           if (voiceActiveIndicator) voiceActiveIndicator.style.display = 'none';
           btnMic.innerHTML = '🎙️';
           return;
@@ -11336,6 +11384,7 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
           autoSendAfterVoice = false;
           isTranscribing = false;
           baseText = '';
+          releaseVoiceWakeLock();
           btnMic.innerHTML = '🎙️';
           if (voiceActiveIndicator) voiceActiveIndicator.style.display = 'none';
           syncSttModeUi();
@@ -11347,6 +11396,7 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
 
       mediaRecorder.start(250);
       isVoiceListening = true;
+      acquireVoiceWakeLock();
       btnMic.classList.add('is-listening');
       btnMic.innerHTML = '🔴';
       btnMic.title = 'กำลังอัดเสียง (คลิกเพื่อหยุดและถอดความ)';
@@ -11355,6 +11405,7 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
       syncSttModeUi();
     } catch (err) {
       console.warn('Whisper mic error:', err);
+      releaseVoiceWakeLock();
       showVoiceHelpModal();
     }
   }
@@ -11384,10 +11435,12 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
     }
     try {
       baseText = promptInput.value ? promptInput.value.trim() : '';
+      acquireVoiceWakeLock();
       recognition.start();
     } catch (e) {
       console.warn('SpeechRecognition start failed:', e);
       if (e.name === 'InvalidStateError') return;
+      releaseVoiceWakeLock();
       showVoiceHelpModal();
     }
   }
@@ -11402,10 +11455,11 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
         audioChunks = [];
         try { mediaRecorder.onstop = null; mediaRecorder.stop(); } catch (_) {}
         if (mediaStream) { mediaStream.getTracks().forEach(t => t.stop()); mediaStream = null; }
+        releaseVoiceWakeLock();
         btnMic.innerHTML = '🎙️';
         if (voiceActiveIndicator) voiceActiveIndicator.style.display = 'none';
       } else {
-        try { mediaRecorder.stop(); } catch (_) {}
+        try { mediaRecorder.stop(); } catch (_) { releaseVoiceWakeLock(); }
       }
       return;
     }
@@ -11413,6 +11467,7 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
     const shouldSendWebSpeech = !abort && autoSendAfterVoice;
     autoSendAfterVoice = false;
     baseText = '';
+    releaseVoiceWakeLock();
     btnMic.innerHTML = '🎙️';
     syncSttModeUi();
     if (voiceActiveIndicator) voiceActiveIndicator.style.display = 'none';

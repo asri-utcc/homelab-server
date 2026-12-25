@@ -1,12 +1,15 @@
 package com.homelab.app.ui
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.net.http.SslError
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.webkit.*
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -58,6 +61,15 @@ private const val ANDROID_BRIDGE_JS = """
 })();
 """
 
+private fun Context.findActivity(): Activity? {
+    var cur: Context? = this
+    while (cur is ContextWrapper) {
+        if (cur is Activity) return cur
+        cur = cur.baseContext
+    }
+    return null
+}
+
 private class HomelabJsBridge(
     private val context: Context,
     private val onRequestNotificationPermission: () -> Unit,
@@ -66,7 +78,8 @@ private class HomelabJsBridge(
     private val onOpenSettings: () -> Unit,
     private val onStartNativeCall: (String) -> Unit,
     private val onDownloadFile: (String, String) -> Unit,
-    private val onCheckAppUpdate: () -> Unit
+    private val onCheckAppUpdate: () -> Unit,
+    private val onSetKeepScreenOn: (Boolean) -> Unit
 ) {
     private fun runOnMain(block: () -> Unit) {
         ContextCompat.getMainExecutor(context).execute(block)
@@ -115,6 +128,11 @@ private class HomelabJsBridge(
 
     @JavascriptInterface
     fun getAppVersion(): String = BuildConfig.VERSION_NAME
+
+    @JavascriptInterface
+    fun setKeepScreenOn(keepOn: Boolean) {
+        runOnMain { onSetKeepScreenOn(keepOn) }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -144,6 +162,22 @@ fun WebPortalScreen(
     var currentFragment by remember { mutableStateOf("") }
     var showMenuSheet by remember { mutableStateOf(false) }
     var bottomBarHidden by remember { mutableStateOf(false) }
+    var keepScreenOn by remember { mutableStateOf(false) }
+
+    DisposableEffect(keepScreenOn, webViewRef) {
+        val wv = webViewRef
+        val activity = context.findActivity()
+        wv?.keepScreenOn = keepScreenOn
+        if (keepScreenOn) {
+            activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose {
+            wv?.keepScreenOn = false
+            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
 
     val downloadState by InAppDownloadManager.downloadState.collectAsState()
     val updateState by InAppDownloadManager.updateState.collectAsState()
@@ -266,6 +300,9 @@ fun WebPortalScreen(
                                 },
                                 onCheckAppUpdate = {
                                     InAppDownloadManager.checkForAppUpdate(cleanBase, vault)
+                                },
+                                onSetKeepScreenOn = { keepOn ->
+                                    keepScreenOn = keepOn
                                 }
                             ),
                             "HomelabAndroid"
@@ -350,6 +387,11 @@ fun WebPortalScreen(
                                     return true
                                 }
                                 return false
+                            }
+
+                            override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                                super.onPageStarted(view, url, favicon)
+                                keepScreenOn = false
                             }
 
                             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {

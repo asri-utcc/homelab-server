@@ -1141,7 +1141,7 @@ function createPersonalMapManager({ pushManager = null, getVoiceCall = () => nul
         if (!nativeOnline && pushManager && typeof pushManager.broadcastWebPush === 'function') {
             web = await pushManager.broadcastWebPush({
                 title, body: text, url: '/map', tag: tag || 'map-alert', renotify: true,
-                icon: '/icons/icon-192.png', badge: '/icons/icon-192.png',
+                icon: '/icons/icon-192.png', badge: '/icons/badge-96.png',
             }, { skipNative: true }).catch((e) => ({ ok: false, error: e.message }));
         }
         return { ok: true, action, native: native ? { id: native.id } : null, web: web ? { ok: web.ok !== false } : null };

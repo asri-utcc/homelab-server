@@ -272,7 +272,8 @@ class ScreenCaptureService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, NotificationHelper.CHANNEL_ONGOING_CALL)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(0xFF22D3EE.toInt())
             .setContentTitle("วาฮิดกำลังดูหน้าจอของนายท่าน")
             .setContentText("ภาพไม่ถูกบันทึก · หยุดแชร์ก่อนเปิดหน้ารหัสผ่าน / OTP / ธนาคาร")
             .setPriority(NotificationCompat.PRIORITY_HIGH)

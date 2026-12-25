@@ -672,7 +672,8 @@ class WahidCallService : Service() {
             .build()
 
         return NotificationCompat.Builder(this, NotificationHelper.CHANNEL_INCOMING_CALL)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(0xFF22D3EE.toInt())
             .setContentTitle(payload.title)
             .setContentText(payload.summary.ifBlank { "สายเรียกเข้าจากพ่อบ้านวาฮิด" })
             .setPriority(NotificationCompat.PRIORITY_MAX)
@@ -714,7 +715,8 @@ class WahidCallService : Service() {
             .build()
 
         return NotificationCompat.Builder(this, NotificationHelper.CHANNEL_ONGOING_CALL)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(0xFF22D3EE.toInt())
             .setContentTitle("วาฮิด (Homelab)")
             .setContentText(statusText)
             .setPriority(NotificationCompat.PRIORITY_HIGH)

@@ -1913,7 +1913,7 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneB
                     tag: infoTag,
                     renotify: false,
                     icon: '/icons/icon-192.png',
-                    badge: '/icons/icon-192.png',
+                    badge: '/icons/badge-96.png',
                 }, { skipNative: true }).catch((e) => ({ ok: false, error: e.message }));
             }
             return {
@@ -1971,7 +1971,7 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneB
                 requireInteraction: true,
                 vibrate: [400, 200, 400, 200, 400, 200, 400],
                 icon: '/icons/icon-192.png',
-                badge: '/icons/icon-192.png',
+                badge: '/icons/badge-96.png',
                 actions: [{ action: 'open', title: '📞 รับสาย' }],
             }, { skipNative: true }).catch((e) => ({ ok: false, error: e.message }));
         }

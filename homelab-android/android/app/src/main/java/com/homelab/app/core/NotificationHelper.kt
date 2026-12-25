@@ -121,7 +121,8 @@ object NotificationHelper {
         )
 
         return NotificationCompat.Builder(context, CHANNEL_BG_SERVICE)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(0xFF22D3EE.toInt())
             .setContentTitle("Homelab · วาฮิด")
             .setContentText(statusText)
             .setOngoing(true)
@@ -159,7 +160,8 @@ object NotificationHelper {
         }.getOrNull()
 
         val notif = NotificationCompat.Builder(context, CHANNEL_AI_ALERTS)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(0xFF22D3EE.toInt())
             .setContentTitle(title.ifBlank { "วาฮิด Homelab" })
             .setContentText(body.ifBlank { "แตะเพื่อเปิดดูรายละเอียด" })
             .setStyle(NotificationCompat.BigTextStyle().bigText(body.ifBlank { "แตะเพื่อเปิดดูรายละเอียด" }))
@@ -199,7 +201,8 @@ object NotificationHelper {
         )
 
         val notif = NotificationCompat.Builder(context, CHANNEL_DOWNLOADS)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(0xFF22D3EE.toInt())
             .setContentTitle("กำลังดาวน์โหลด $fileName")
             .setContentText(detail)
             .setOnlyAlertOnce(true)
@@ -235,7 +238,8 @@ object NotificationHelper {
         )
 
         val notif = NotificationCompat.Builder(context, CHANNEL_AI_ALERTS)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(0xFF22D3EE.toInt())
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))

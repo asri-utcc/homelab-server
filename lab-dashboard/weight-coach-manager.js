@@ -1129,7 +1129,7 @@ function createWeightCoachManager({ pushManager = null, logger = console } = {})
         const nativeOnline = pushManager && typeof pushManager.getNativeStats === 'function'
             ? (pushManager.getNativeStats().activeClients || 0) > 0 : false;
         if (!nativeOnline && pushManager && typeof pushManager.broadcastWebPush === 'function') {
-            pushManager.broadcastWebPush({ title, body: text, url: '/weight', tag, icon: '/icons/icon-192.png', badge: '/icons/icon-192.png' }, { skipNative: true })
+            pushManager.broadcastWebPush({ title, body: text, url: '/weight', tag, icon: '/icons/icon-192.png', badge: '/icons/badge-96.png' }, { skipNative: true })
                 .catch(() => {});
         }
         return native;

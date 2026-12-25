@@ -14,7 +14,8 @@ const PRECACHE_ASSETS = [
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/icon-maskable-192.png',
-  '/icons/icon-maskable-512.png'
+  '/icons/icon-maskable-512.png',
+  '/icons/badge-96.png'
 ];
 
 // Install Event — precache core shell
@@ -99,7 +100,7 @@ self.addEventListener('push', (event) => {
   const options = {
     body: data.body || 'System alert or notification.',
     icon: data.icon || '/icons/icon-192.png',
-    badge: data.badge || '/icons/icon-192.png',
+    badge: data.badge || '/icons/badge-96.png',
     vibrate: [100, 50, 100],
     data: {
       url: data.url || '/'

@@ -1,5 +1,5 @@
 /**
- * Homelab Portal — Service Worker (PWA) v79
+ * Homelab Portal — Service Worker (PWA) v80
  * High-speed Android PWA caching + Native Web Push Notifications
  * - Lean precache (fast SW install & update)
  * - Never intercepts API routes (root or sub-app /api/), /downloads/, binary files, or proxied sub-apps
@@ -9,13 +9,14 @@
  * - Rich Push Notification handler with smart deep-link routing to /gemini?session=...
  */
 
-const CACHE_NAME = 'homelab-pwa-v79';
+const CACHE_NAME = 'homelab-pwa-v80';
 const PRECACHE_ASSETS = [
   '/manifest.json',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/icon-maskable-192.png',
   '/icons/icon-maskable-512.png',
+  '/icons/badge-96.png',
 ];
 
 const BYPASS_PREFIXES = [
@@ -178,7 +179,7 @@ self.addEventListener('push', (event) => {
   const options = {
     body: data.body || 'แตะเพื่อเปิดดูรายละเอียด',
     icon: data.icon || '/icons/icon-192.png',
-    badge: data.badge || '/icons/icon-192.png',
+    badge: data.badge || '/icons/badge-96.png',
     tag: data.tag || 'homelab-general',
     renotify: data.renotify !== false,
     vibrate: data.vibrate || [120, 60, 120],

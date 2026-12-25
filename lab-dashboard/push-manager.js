@@ -659,7 +659,7 @@ async function notifyChatCompleted({
                 tag: `ai-chat-${sessionId || 'default'}`,
                 renotify: true,
                 icon: '/icons/icon-192.png',
-                badge: '/icons/icon-192.png',
+                badge: '/icons/badge-96.png',
                 actions: [{ action: 'open', title: 'เปิดแชท AI' }],
             }, { skipNative: true }).then((r) => { pushRes = r; }).catch((e) => { pushRes = { ok: false, error: e.message }; })
         );
@@ -713,7 +713,7 @@ async function sendTestNotification({ channel = 'all' } = {}) {
             tag: 'homelab-push-test',
             renotify: true,
             icon: '/icons/icon-192.png',
-            badge: '/icons/icon-192.png',
+            badge: '/icons/badge-96.png',
         }, { skipNative: true });
     }
     if (channel === 'all' || channel === 'telegram') {

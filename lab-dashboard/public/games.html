@@ -2,12 +2,12 @@
 <html lang="th">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Homelab Game Zone — Snooker &amp; Valoria RPG</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/games/games.css?v=4">
+  <link rel="stylesheet" href="/games/games.css?v=5">
 </head>
 <body>
   <div class="gz-ambient" aria-hidden="true"></div>
@@ -99,12 +99,19 @@
       <div id="snooker-canvas-wrap" class="snooker-canvas-wrap">
         <canvas id="snooker-canvas"></canvas>
         <div id="snooker-toast" class="snooker-toast hidden" role="status" aria-live="polite"></div>
+        <div id="fit-topbar" class="fit-topbar" aria-label="คะแนน">
+          <span id="fit-score-p1" class="fit-score">P1: 0</span>
+          <span id="fit-target" class="fit-target">แดง (1)</span>
+          <span id="fit-score-p2" class="fit-score">AI: 0</span>
+        </div>
         <button type="button" id="btn-fit-float" class="fit-float-btn" aria-label="ขยายโต๊ะพอดีจอ">⤢</button>
         <div id="fit-hud" class="fit-hud">
+          <button type="button" id="btn-fit-fine-left" class="gz-btn gz-btn--xs gz-btn--ghost fit-fine-btn" aria-label="หมุนซ้ายละเอียด">◀</button>
+          <button type="button" id="btn-fit-fine-right" class="gz-btn gz-btn--xs gz-btn--ghost fit-fine-btn" aria-label="หมุนขวาละเอียด">▶</button>
           <input type="range" id="fit-power-slider" min="5" max="100" value="45" aria-label="แรงแทง">
           <strong id="fit-power-value">45%</strong>
-          <button type="button" id="btn-fit-shoot" class="gz-btn gz-btn--gold">แทง!</button>
-          <button type="button" id="btn-fit-exit" class="gz-btn gz-btn--ghost">✕ ออก</button>
+          <button type="button" id="btn-fit-shoot" class="gz-btn gz-btn--gold fit-shoot-btn">แทง!</button>
+          <button type="button" id="btn-fit-exit" class="gz-btn gz-btn--ghost fit-exit-btn">✕ ออก</button>
         </div>
       </div>
       <div class="snooker-hint-line">
@@ -171,7 +178,7 @@
           </div>
           <div class="power-row">
             <input type="range" id="power-slider" min="5" max="100" value="45" aria-label="ปรับแรงแทง">
-            <button type="button" id="btn-shoot" class="gz-btn gz-btn--gold">แทง! (Space)</button>
+            <button type="button" id="btn-shoot" class="gz-btn gz-btn--gold">แทง!<span class="desktop-kbd"> (Space)</span></button>
           </div>
         </div>
 
@@ -244,8 +251,8 @@
     </div>
   </div>
 
-  <script src="/games/snooker-engine.js?v=4"></script>
-  <script src="/games/snooker-ui.js?v=4"></script>
+  <script src="/games/snooker-engine.js?v=5"></script>
+  <script src="/games/snooker-ui.js?v=5"></script>
 <script src="/lab-ux.js?v=20261216-1" defer></script>
 </body>
 </html>

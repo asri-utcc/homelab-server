@@ -306,6 +306,12 @@
     btnFitTable: document.getElementById('btn-fit-table'),
     btnFitFloat: document.getElementById('btn-fit-float'),
     fitHud: document.getElementById('fit-hud'),
+    fitTopbar: document.getElementById('fit-topbar'),
+    fitScoreP1: document.getElementById('fit-score-p1'),
+    fitScoreP2: document.getElementById('fit-score-p2'),
+    fitTarget: document.getElementById('fit-target'),
+    btnFitFineLeft: document.getElementById('btn-fit-fine-left'),
+    btnFitFineRight: document.getElementById('btn-fit-fine-right'),
     fitPowerSlider: document.getElementById('fit-power-slider'),
     fitPowerValue: document.getElementById('fit-power-value'),
     btnFitShoot: document.getElementById('btn-fit-shoot'),
@@ -498,12 +504,19 @@
     updateHud();
     if (!fitHintShown && typeof window.innerWidth === 'number' && window.innerWidth <= 900) {
       fitHintShown = true;
-      showToast('กดปุ่ม ⤢ บนโต๊ะเพื่อขยายโต๊ะพอดีจอ', 'info');
+      showToast('แตะ ⤢ เพื่อขยายโต๊ะพอดีจอ', 'info');
     }
+    try {
+      window.HomelabAndroid?.setKeepScreenOn?.(true);
+    } catch (_) {}
   }
 
   function backToHub() {
     clearAiTimer();
+    if (tableFit) setTableFit(false);
+    try {
+      window.HomelabAndroid?.setKeepScreenOn?.(false);
+    } catch (_) {}
     setVisible(dom.stageView, false);
     setVisible(dom.btnBackHub, false);
     setVisible(dom.hubView, true);
@@ -578,9 +591,9 @@
     if (tableFit && typeof window.innerWidth === 'number' && typeof window.innerHeight === 'number') {
       const vw = window.visualViewport?.width || window.innerWidth;
       const vh = window.visualViewport?.height || window.innerHeight;
-      const availW = Math.max(240, vw - 6);
-      const availH = Math.max(240, vh - 6);
-      tableRotated = availH > availW * 1.15;
+      const availW = Math.max(220, vw - 10);
+      const availH = Math.max(220, vh - 102);
+      tableRotated = vh > vw * 1.15;
       if (tableRotated) {
         cssW = Math.floor(Math.min(availH, availW / aspect));
       } else {
@@ -590,7 +603,8 @@
     } else {
       tableRotated = false;
       const rect = dom.canvasWrap.getBoundingClientRect();
-      const maxW = Math.max(240, rect.width - 8);
+      const innerW = dom.canvasWrap.clientWidth || rect.width;
+      const maxW = Math.max(240, Math.floor(innerW));
       cssW = maxW;
       cssH = Math.round(cssW * aspect);
     }
@@ -672,7 +686,11 @@
     if (dom.sbBreakVal) dom.sbBreakVal.textContent = String(game.currentBreak);
     if (dom.sbHighBreakVal) dom.sbHighBreakVal.textContent = String(stats.highBreak);
     if (dom.sbRemainingVal) dom.sbRemainingVal.textContent = String(SE.getRemainingPoints(game));
-    if (dom.sbTargetPill) dom.sbTargetPill.textContent = formatTargetLabel(game);
+    const targetLabel = formatTargetLabel(game);
+    if (dom.sbTargetPill) dom.sbTargetPill.textContent = targetLabel;
+    if (dom.fitScoreP1) dom.fitScoreP1.textContent = `${game.activePlayer === 0 ? '● ' : ''}${p1.name}: ${p1.score}`;
+    if (dom.fitScoreP2) dom.fitScoreP2.textContent = `${p2.name}: ${p2.score}${game.activePlayer === 1 ? ' ●' : ''}`;
+    if (dom.fitTarget) dom.fitTarget.textContent = targetLabel;
 
     if (dom.sbStatusBanner) {
       if (game.frameOver) {
@@ -1242,6 +1260,10 @@
     window.addEventListener('orientationchange', resizeCanvas);
     window.visualViewport?.addEventListener?.('resize', resizeCanvas);
     document.addEventListener?.('fullscreenchange', resizeCanvas);
+    if (typeof ResizeObserver === 'function' && dom.canvasWrap) {
+      const ro = new ResizeObserver(() => resizeCanvas());
+      ro.observe(dom.canvasWrap);
+    }
 
     if (dom.btnBackHub) dom.btnBackHub.addEventListener('click', backToHub);
     if (dom.btnModalBackHub) {
@@ -1454,6 +1476,8 @@
     };
     bindHoldFineButton(dom.btnFineLeft, -1);
     bindHoldFineButton(dom.btnFineRight, 1);
+    bindHoldFineButton(dom.btnFitFineLeft, -1);
+    bindHoldFineButton(dom.btnFitFineRight, 1);
 
     // Spin Pad
     if (dom.spinPad) {

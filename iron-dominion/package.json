@@ -1,0 +1,12 @@
+{
+  "name": "iron-dominion",
+  "version": "1.0.0",
+  "description": "Iron Dominion: Three Fronts — Full-Featured Mobile & Desktop RTS Base-Building War Game (Red Alert x Three Kingdoms)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

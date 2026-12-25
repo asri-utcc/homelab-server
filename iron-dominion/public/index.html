@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#12161b">
+  <title>IRON DOMINION: THREE FRONTS — มหาสงครามสร้างฐานพิชิตปฐพี</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23131619'/%3E%3Cpath d='M32 8 L54 19 L54 39 C54 49 44 56 32 59 C20 56 10 49 10 39 L10 19 Z' fill='%231e242b' stroke='%23d4a24c' stroke-width='3'/%3E%3Cpolygon points='32,16 36,27 48,27 38,34 42,45 32,38 22,45 26,34 16,27 28,27' fill='%23d4a24c'/%3E%3C/svg%3E">
+  <link rel="manifest" href="manifest.json">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Noto+Sans+Thai:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <!-- Fullscreen Battlefield Canvas -->
+  <canvas id="gameCanvas"></canvas>
+
+  <!-- ══ 1. MAIN TITLE COMMAND SCREEN ══════════════════════════════════════ -->
+  <section id="titleScreen" class="screen">
+    <div class="title-shell">
+      <header class="title-hero">
+        <div class="hero-crest">⚔ RED ALERT × THREE KINGDOMS TACTICAL RTS</div>
+        <h1>IRON DOMINION: THREE FRONTS</h1>
+        <p class="title-sub">มหาสงครามสร้างฐานที่มั่นและวางกลยุทธ์เรียลไทม์ — ออกแบบแนวกำแพง-ป้อมปราการ คุมโครงข่ายไฟฟ้าและรถขุดแร่ จัดกระบวนทัพสามก๊ก จุดอัคคีผาแดงตามทิศลม และบัญชาการอาวุธมหาประลัย รองรับมือถือเต็มรูปแบบ</p>
+        <div id="careerSummary" class="career-strip"></div>
+      </header>
+
+      <div class="mode-grid">
+        <button id="btnOpenCampaign" class="mode-card primary">
+          <div class="mode-icon">📜</div>
+          <h2>ยุทธการเนื้อเรื่อง (5 ด่าน)</h2>
+          <p>บัญชาการ 3 มหาอำนาจใน 5 สมรภูมิสำคัญ ตั้งแต่คุมสะพานเหล็ก เพลิงผาแดง จนถึงศึกชี้ชะตาอาวุธมหาประลัย</p>
+        </button>
+
+        <button id="btnOpenSkirmish" class="mode-card">
+          <div class="mode-icon">⚔</div>
+          <h2>ศึกปะทะอิสระ (Skirmish)</h2>
+          <p>เลือกฝ่ายเรา ฝ่ายศัตรู 4 แผนที่ยุทธศาสตร์ และ AI 4 ระดับ (ถึงระดับจอมทัพ) สู้กันเต็มรูปแบบ!</p>
+        </button>
+
+        <button id="btnOpenFortress" class="mode-card">
+          <div class="mode-icon">🏰</div>
+          <h2>โหมดออกแบบป้อมปราการ</h2>
+          <p>มีช่วงเวลาเตรียมฐานพร้อมงบมหาศาล ลากกำแพง วางประตูกล หอเทสลา/ปริซึม/เพลิง รับศึก 8–15 ระลอก!</p>
+        </button>
+
+        <button id="btnOpenSaves" class="mode-card">
+          <div class="mode-icon">💾</div>
+          <h2>คลังบันทึกบนคลาวด์</h2>
+          <p>โหลดสมรภูมิที่บันทึกไว้บนเซิร์ฟเวอร์ Homelab เล่นต่อได้ทั้งบนมือถือและคอมพิวเตอร์ทันที</p>
+        </button>
+      </div>
+
+      <div class="title-footer">
+        <button id="btnOpenGuideTitle" class="btn-steel btn-sm">📖 คู่มือพิชัยสงคราม & วิธีควบคุมมือถือ</button>
+        <span style="font-size:12px;color:#8994a0">Iron Dominion v1.0 • 60 FPS Canvas + Procedural Audio</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══ 2. CAMPAIGN MISSION SELECT ════════════════════════════════════════ -->
+  <section id="campaignScreen" class="screen hidden">
+    <div class="sub-shell">
+      <div class="sub-header">
+        <h2>📜 เลือกยุทธการเนื้อเรื่อง</h2>
+        <button class="btn-steel btn-sm" data-back-title>← กลับหน้าหลัก</button>
+      </div>
+      <div id="campaignList" class="mission-grid"></div>
+    </div>
+  </section>
+
+  <!-- ══ 3. SKIRMISH SETUP ═════════════════════════════════════════════════ -->
+  <section id="skirmishScreen" class="screen hidden">
+    <div class="sub-shell">
+      <div class="sub-header">
+        <h2>⚔ ตั้งค่าศึกปะทะอิสระ (Skirmish)</h2>
+        <button class="btn-steel btn-sm" data-back-title>← กลับหน้าหลัก</button>
+      </div>
+
+      <div class="setup-section">
+        <h3>1. เลือกมหาอำนาจฝ่ายนายท่าน</h3>
+        <div id="skirmishPlayerFactions" class="faction-grid"></div>
+      </div>
+
+      <div class="setup-section">
+        <h3>2. เลือกมหาอำนาจฝ่ายข้าศึก (AI)</h3>
+        <div id="skirmishEnemyFactions" class="faction-grid"></div>
+      </div>
+
+      <div class="setup-section">
+        <h3>3. เลือกสมรภูมิรบ</h3>
+        <div id="skirmishMapPicker" class="map-grid"></div>
+      </div>
+
+      <div class="setup-section">
+        <h3>4. ระดับสติปัญญา AI & กติกาสงคราม</h3>
+        <div class="pill-row" style="margin-bottom:10px">
+          <button class="pill-btn" data-diff="easy">ง่าย</button>
+          <button class="pill-btn active" data-diff="normal">ปกติ</button>
+          <button class="pill-btn" data-diff="hard">ยาก</button>
+          <button class="pill-btn" data-diff="commander">จอมทัพ (โหดสุด)</button>
+        </div>
+        <div class="pill-row" style="margin-bottom:10px">
+          <span style="font-size:13px;color:#98a2ad">เงินเริ่มต้น:</span>
+          <button class="pill-btn" data-credits="1800">$1,800</button>
+          <button class="pill-btn active" data-credits="2400">$2,400</button>
+          <button class="pill-btn" data-credits="4000">$4,000</button>
+          <button class="pill-btn" data-credits="8000">$8,000 (ศึกยักษ์)</button>
+        </div>
+        <div class="pill-row">
+          <label class="chk-label"><input type="checkbox" id="chkFog" checked> เปิดหมอกสงคราม (Fog of War)</label>
+          <label class="chk-label"><input type="checkbox" id="chkSuper" checked> เปิดอาวุธมหาประลัย (Superweapons)</label>
+        </div>
+      </div>
+
+      <button id="btnLaunchSkirmish" class="btn-brass btn-lg">⚔ ยกทัพเข้าสู่สมรภูมิ!</button>
+    </div>
+  </section>
+
+  <!-- ══ 4. FORTRESS DEFENSE SETUP ═════════════════════════════════════════ -->
+  <section id="fortressScreen" class="screen hidden">
+    <div class="sub-shell">
+      <div class="sub-header">
+        <h2>🏰 โหมดออกแบบฐานและป้องกันป้อมปราการ</h2>
+        <button class="btn-steel btn-sm" data-back-title>← กลับหน้าหลัก</button>
+      </div>
+
+      <div class="setup-section">
+        <h3>1. เลือกมหาอำนาจ (กำหนดป้อมพิเศษประจำฝ่าย)</h3>
+        <div id="fortressPlayerFactions" class="faction-grid"></div>
+      </div>
+
+      <div class="setup-section">
+        <h3>2. เลือกสมรภูมิตั้งมั่น</h3>
+        <div id="fortressMapPicker" class="map-grid"></div>
+      </div>
+
+      <div class="setup-section">
+        <h3>3. จำนวนระลอกศึก</h3>
+        <div class="pill-row">
+          <button class="pill-btn active" data-waves="8">8 ระลอก (มาตรฐาน)</button>
+          <button class="pill-btn" data-waves="12">12 ระลอก (ศึกยืดเยื้อ)</button>
+          <button class="pill-btn" data-waves="15">15 ระลอก (ไร้พ่าย)</button>
+        </div>
+      </div>
+
+      <button id="btnLaunchFortress" class="btn-brass btn-lg">🏰 เข้าสู่ช่วงเตรียมฐานที่มั่น!</button>
+    </div>
+  </section>
+
+  <!-- ══ 5. IN-GAME TACTICAL HUD OVERLAY ═══════════════════════════════════ -->
+  <div id="hudOverlay" class="hidden">
+    <!-- Top Resource & Status Bar -->
+    <div class="top-bar interactive">
+      <div class="res-group">
+        <div id="hudCredits" class="res-pill gold hud-num">$2,400</div>
+        <div id="hudPower" class="res-pill pwr hud-num">⚡ +50</div>
+        <div id="hudArmy" class="res-pill hud-num">⚔ 3</div>
+        <div id="hudTier" class="res-pill hud-num">T1</div>
+        <div class="res-pill wind-pill" title="ทิศลมสำหรับกลยุทธ์ไฟเผาทัพ">💨 <span id="windArrow">➤</span></div>
+        <div id="hudClock" class="res-pill hud-num">00:00</div>
+      </div>
+      <div class="top-actions">
+        <button id="btnTechTree" class="icon-btn" title="ศูนย์วิจัยเทคโนโลยี">🔬</button>
+        <button id="btnSpeed" class="icon-btn" title="ความเร็วเกม">1×</button>
+        <button id="btnMute" class="icon-btn" title="เปิด/ปิดเสียง">🔊</button>
+        <button id="btnPauseMenu" class="icon-btn" title="เมนู / บันทึก">☰</button>
+      </div>
+    </div>
+
+    <!-- Defense Wave Countdown Banner -->
+    <div id="defenseWaveBar" class="wave-banner hidden interactive">
+      <span id="waveText"></span>
+      <button id="btnSkipPrep" class="btn-brass btn-xs">▶ เริ่มบุกเลย!</button>
+    </div>
+
+    <!-- Tactical Minimap -->
+    <div class="minimap-wrap">
+      <canvas id="minimapCanvas" width="168" height="120"></canvas>
+    </div>
+    <button id="btnFireSuperweapon" class="sw-launch-btn hidden">☢ อาวุธมหาประลัย</button>
+
+    <!-- Left Quick Command Thumb Dock -->
+    <div class="left-dock">
+      <button id="btnToggleBox" class="dock-btn" title="ลากกรอบเลือกกองทัพ">▢<span>เลือกทัพ</span></button>
+      <button id="btnSelectArmy" class="dock-btn" title="เลือกกองทัพรบทั้งหมด">⚔<span>ทั้งทัพ</span></button>
+      <button id="btnJumpHero" class="dock-btn" title="ไปหาแม่ทัพฮีโร่">👑<span>แม่ทัพ</span></button>
+      <button id="btnJumpHQ" class="dock-btn" title="กลับฐานบัญชาการหลัก">🏛<span>ฐานหลัก</span></button>
+      <button id="btnQuickFortify" class="dock-btn" title="วางค่ายกลกำแพงรอบฐานอัตโนมัติ">🏰<span>วางแนว</span></button>
+      <button id="btnToolRepair" class="dock-btn" title="โหมดซ่อมแซมฐาน">🔧<span>ซ่อม</span></button>
+      <button id="btnToolSell" class="dock-btn" title="โหมดรื้อถอนคืนเงิน 60%">💰<span>ขาย</span></button>
+    </div>
+
+    <!-- Tactical Alert Feed -->
+    <div id="alertFeed" class="alert-feed"></div>
+
+    <!-- Mobile Placement Confirm Bar -->
+    <div id="placeConfirmBar" class="place-confirm hidden">
+      <span id="placeLabel">วางตำแหน่งสิ่งก่อสร้าง</span>
+      <button id="btnConfirmPlace" class="btn-brass btn-xs">✓ สร้างตรงนี้</button>
+      <button id="btnCancelPlace" class="btn-danger btn-xs">✕ ยกเลิก</button>
+    </div>
+
+    <!-- Context Command Strip (Formations / Hero Skills / Building Upgrade) -->
+    <div id="contextBar" class="context-bar hidden"></div>
+
+    <!-- Bottom Collapsible Command & Construction Drawer -->
+    <div id="buildDrawer" class="build-drawer">
+      <div class="drawer-header">
+        <div class="drawer-tabs">
+          <button class="drawer-tab active" data-tab="base">🏗 ฐานทัพ</button>
+          <button class="drawer-tab" data-tab="defense">🏰 ป้อม-กำแพง</button>
+          <button class="drawer-tab" data-tab="units">⚔ กองทัพ</button>
+          <button class="drawer-tab" data-tab="powers">⚡ ยุทธวิธี</button>
+        </div>
+        <button id="btnToggleDrawer" class="drawer-toggle">▼ ซ่อนแผง</button>
+      </div>
+      <div class="drawer-body">
+        <div id="drawerGrid" class="drawer-grid"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══ MODALS ════════════════════════════════════════════════════════════ -->
+  <!-- Tech Research Modal -->
+  <div id="techModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>🔬 ศูนย์วิจัยยุทโธปกรณ์ & พิชัยสงคราม</h3>
+        <button class="btn-steel btn-xs" data-close-modal>✕ ปิด</button>
+      </div>
+      <div id="techUpgradeList"></div>
+    </div>
+  </div>
+
+  <!-- Pause Modal -->
+  <div id="pauseModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>⏸ หยุดพักการบัญชาการ</h3>
+        <button class="btn-steel btn-xs" data-close-modal>✕</button>
+      </div>
+      <div class="pause-btns">
+        <button id="btnResumeGame" class="btn-brass">▶ กลับสู่สมรภูมิ</button>
+        <button id="btnSaveGameModal" class="btn-steel">💾 บันทึก / โหลดเกมบนคลาวด์</button>
+        <button id="btnGuideInGame" class="btn-steel">📖 คู่มือยุทธวิธี & การควบคุม</button>
+        <button id="btnQuitToTitle" class="btn-danger">🚪 ออกจากศึกกลับหน้าหลัก</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Cloud Saves Modal -->
+  <div id="savesModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>💾 คลังบันทึกสมรภูมิ (Cloud Saves)</h3>
+        <button class="btn-steel btn-xs" data-close-modal>✕ ปิด</button>
+      </div>
+      <div id="savesList"></div>
+    </div>
+  </div>
+
+  <!-- Tactical Field Guide Modal -->
+  <div id="guideModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>📖 คู่มือจอมทัพ & การควบคุมบนมือถือ</h3>
+        <button class="btn-steel btn-xs" data-close-modal>✕ เข้าใจแล้ว</button>
+      </div>
+      <ul class="guide-list">
+        <li><b>เลื่อนกล้อง & ซูมมือถือ:</b> ลาก 1 นิ้วเพื่อเลื่อนแผนที่ / จีบ 2 นิ้วเพื่อซูมเข้า-ออก (ซูมออกไกลสุดจะเป็นโหมดไอคอนยุทธศาสตร์!) หรือแตะบนแผนที่ย่อมุมขวาบนเพื่อวาร์ปทันที</li>
+        <li><b>เลือกและสั่งกองทัพ:</b> แตะหน่วยเพื่อเลือก (แตะ 2 ครั้งเลือกชนิดเดียวกันทั้งหมด) หรือกดปุ่ม <b>▢ เลือกทัพ</b> ด้านซ้ายแล้วลากกรอบครอบ จากนั้นแตะพื้นเพื่อเดิน หรือแตะศัตรูเพื่อโจมตี! (คอมพิวเตอร์: ลากซ้ายครอบ, คลิกขวาสั่งเดิน/ตี)</li>
+        <li><b>ออกแบบฐานที่มั่น (Red Alert):</b> เลือกสิ่งก่อสร้างจากแถบล่าง ลากจัดตำแหน่งดูวงรัศมีป้อมแล้วกด <b>✓ สร้างตรงนี้</b> — สำหรับ <b>🧱 กำแพง</b> สามารถ<b>ลากนิ้วยาวเป็นแนว</b>ได้ทันที! และใช้ <b>🚪 ประตูกล</b> ให้ทัพเราเดินผ่านออกได้แต่ขวางศัตรู</li>
+        <li><b>โครงข่ายไฟฟ้า & เศรษฐกิจ:</b> อย่าปล่อยให้ไฟฟ้าติดลบ ไม่งั้นป้อมไฟฟ้าจะดับและโรงงานช้าลง 50% ส่ง <b>🔧 วิศวกร</b> หรือทัพไปยึด <b>🛢 บ่อน้ำมัน</b> กลางแผนที่เพื่อรายได้ +18/วิ</li>
+        <li><b>พิชัยสงครามสามก๊ก:</b> เลือกกระบวนทัพ 4 แบบ (<b>ลิ่มทะลวง / กำแพงเหล็ก / กระจายแนวต้านปืนใหญ่</b>) ใช้<b>ที่สูง (+20% ระยะยิง)</b>, <b>ป่าซุ่ม (-25% ดาเมจ)</b> และ<b>กลยุทธ์ไฟเผาป่าตามทิศลม (💨)</b> คู่กับแม่ทัพฮีโร่!</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- Victory / Defeat Summary Modal -->
+  <div id="gameOverModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h2 id="goTitle" class="go-win">🏆 ชัยชนะ!</h2>
+      <p id="goSubtitle" class="go-sub"></p>
+      <div id="goStats" class="go-stats"></div>
+      <div class="go-actions">
+        <button id="btnVictoryNext" class="btn-brass">▶ ยุทธการถัดไป</button>
+        <button id="btnVictoryRematch" class="btn-steel">🔄 เล่นซ้ำ</button>
+        <button id="btnVictoryTitle" class="btn-steel">🏠 หน้าหลัก</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="js/ui/hud.js"></script>
+</body>
+</html>

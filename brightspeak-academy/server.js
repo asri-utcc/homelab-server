@@ -18,6 +18,7 @@ const subjectsMod = require('./lib/subjects');
 const mathPrompt = require('./lib/subjects/math/prompt');
 const enrollmentMod = require('./lib/enrollment');
 const rewardsMod = require('./lib/rewards');
+const storyworldMod = require('./lib/storyworld');
 const homelabSso = require('./lib/homelab-sso');
 const webauthnMod = require('./lib/webauthn');
 const gameCatalogMod = require('./lib/game-catalog');
@@ -389,8 +390,42 @@ function createServer(conn = dbMod.openDb(), opts = {}) {
           },
           subjects: subjectsMod.listSubjects().map((sj) => ({ ...sj, sprite: enrollmentMod.SUBJECT_SPRITES[sj.id] || '' })),
           shopItems: rewardsMod.SHOP_ITEMS,
-          videoLessons: videoLessonsMod.listVideoLessons(conn)
+          videoLessons: videoLessonsMod.listVideoLessons(conn),
+          storyWorldSummary: {
+            storiesCount: storyworldMod.getStoryWorldCatalog().stories.length,
+            phonicsUnitsCount: storyworldMod.getStoryWorldCatalog().phonicsUnits.length,
+            stickersCount: storyworldMod.getStoryWorldCatalog().stickers.length
+          }
         });
+      }
+
+      // ── StoryWorld Public Catalog & Free Edge-TTS Story/Phonics Speech ──
+      if (p === '/api/storyworld/catalog' && method === 'GET') {
+        return sendJson(res, 200, { ok: true, ...storyworldMod.getStoryWorldCatalog() });
+      }
+
+      if (p === '/api/tts/speak' && method === 'POST') {
+        const sess = auth.getSession(req);
+        if (!sess) return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
+        const body = await readJson(req);
+        const text = String(body.text || '').trim();
+        if (!text) return sendJson(res, 400, { ok: false, error: 'Missing text' });
+        try {
+          const out = await aiEngine.synthesizeStoryTts({
+            text,
+            teacherId: body.teacherId || 'maya',
+            pace: ['slow', 'bedtime', 'normal'].includes(body.pace) ? body.pace : 'normal'
+          });
+          const buf = fs.readFileSync(out.filePath);
+          res.writeHead(200, {
+            'content-type': out.mimeType || 'audio/mpeg',
+            'content-length': buf.length,
+            'cache-control': 'public, max-age=86400'
+          });
+          return res.end(buf);
+        } catch (err) {
+          return sendJson(res, 503, { ok: false, fallback: 'browser', error: err.message });
+        }
       }
 
       // ── Auth Routes ─────────────────────────────────────
@@ -1142,6 +1177,56 @@ function createServer(conn = dbMod.openDb(), opts = {}) {
         const state = rewardsMod.equipShopItem(stu.id, body, conn);
         const freshStu = conn.prepare('SELECT * FROM students WHERE id = ?').get(stu.id);
         return sendJson(res, 200, { ok: true, state, student: sanitizeStudent(freshStu, conn) });
+      }
+
+      // ── BrightSpeak StoryWorld (Monkey Stories-Inspired Interactive Books, Phonics Lab, Stickers, Pet & Daily Quests) ──
+      const stuStoryWorldMatch = /^\/api\/students\/([^/]+)\/storyworld$/.exec(p);
+      if (stuStoryWorldMatch && method === 'GET') {
+        const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(stuStoryWorldMatch[1]);
+        assertStudentAccess(sess, stu);
+        return sendJson(res, 200, { ok: true, storyWorld: storyworldMod.getStudentStoryWorldState(stu.id, conn) });
+      }
+      const stuStoryProgMatch = /^\/api\/students\/([^/]+)\/stories\/([^/]+)\/progress$/.exec(p);
+      if (stuStoryProgMatch && method === 'POST') {
+        const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(stuStoryProgMatch[1]);
+        assertStudentAccess(sess, stu);
+        const body = await readJson(req);
+        const result = storyworldMod.recordStoryProgress(stu.id, stuStoryProgMatch[2], body, conn);
+        const freshStu = conn.prepare('SELECT * FROM students WHERE id = ?').get(stu.id);
+        return sendJson(res, 200, { ok: true, ...result, student: sanitizeStudent(freshStu, conn) });
+      }
+      const stuPhonicsMatch = /^\/api\/students\/([^/]+)\/phonics\/([^/]+)\/complete$/.exec(p);
+      if (stuPhonicsMatch && method === 'POST') {
+        const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(stuPhonicsMatch[1]);
+        assertStudentAccess(sess, stu);
+        const body = await readJson(req);
+        const result = storyworldMod.recordPhonicsProgress(stu.id, stuPhonicsMatch[2], body, conn);
+        const freshStu = conn.prepare('SELECT * FROM students WHERE id = ?').get(stu.id);
+        return sendJson(res, 200, { ok: true, ...result, student: sanitizeStudent(freshStu, conn) });
+      }
+      const stuStickerSceneMatch = /^\/api\/students\/([^/]+)\/stickers\/scene$/.exec(p);
+      if (stuStickerSceneMatch && method === 'POST') {
+        const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(stuStickerSceneMatch[1]);
+        assertStudentAccess(sess, stu);
+        const body = await readJson(req);
+        const result = storyworldMod.saveStickerScene(stu.id, String(body.sceneId || ''), body.placements || [], conn);
+        return sendJson(res, 200, { ok: true, ...result });
+      }
+      const stuPetMatch = /^\/api\/students\/([^/]+)\/pet\/interact$/.exec(p);
+      if (stuPetMatch && method === 'POST') {
+        const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(stuPetMatch[1]);
+        assertStudentAccess(sess, stu);
+        const body = await readJson(req);
+        const result = storyworldMod.interactWithPet(stu.id, body.action === 'feed' ? 'feed' : 'pet', conn);
+        return sendJson(res, 200, { ok: true, ...result });
+      }
+      const stuQuestClaimMatch = /^\/api\/students\/([^/]+)\/quests\/claim$/.exec(p);
+      if (stuQuestClaimMatch && method === 'POST') {
+        const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(stuQuestClaimMatch[1]);
+        assertStudentAccess(sess, stu);
+        const result = storyworldMod.claimDailyQuestBonus(stu.id, conn);
+        const freshStu = conn.prepare('SELECT * FROM students WHERE id = ?').get(stu.id);
+        return sendJson(res, 200, { ok: true, ...result, student: sanitizeStudent(freshStu, conn) });
       }
 
       // ── Free 0-THB Interactive Flashcard Review Deck (English Vocab + Math Skills) ──

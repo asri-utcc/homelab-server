@@ -18,8 +18,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=27" />
+  <link rel="stylesheet" href="styles.css?v=28" />
   <link rel="stylesheet" href="game-studio.css?v=27" />
+  <link rel="stylesheet" href="storyworld.css?v=2" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -169,6 +170,9 @@
         <section class="kid-hero-card frame-classic" id="stu-hero-card">
           <div id="next-class-content"></div>
         </section>
+
+        <!-- Focal Point 1.5: Monkey-Stories-Inspired StoryWorld (Companion, Daily Quest, Interactive Books, Phonics Lab, Bedtime Audio, Sticker Album) -->
+        <div id="stu-storyworld-root"></div>
 
         <!-- Focal Point 2: ONLY Enrolled Subjects (Parent turns subjects on/off) -->
         <section id="stu-subjects-section" class="kid-section hidden">
@@ -495,8 +499,8 @@
           <div class="card gcat-jump-banner mb-md">
             <div class="row between center gap-sm" style="flex-wrap:wrap">
               <div>
-                <h3 style="margin:0">🎮 คลังเกมการเรียนรู้ &amp; คู่มือตรวจงาน (42 รูปแบบ)</h3>
-                <p class="muted text-sm mt-xs">ดูภาพแคปหน้าจอจริงของทุกเกม (ภาษาอังกฤษ 28 แบบ · คณิตศาสตร์ 14 แบบ) อ่านวิธีเล่น จุดตรวจแอดมิน และทดลองเล่นจริงได้ทันที</p>
+                <h3 style="margin:0">🎮 คลังเกมการเรียนรู้ &amp; คู่มือตรวจงาน (39 รูปแบบ)</h3>
+                <p class="muted text-sm mt-xs">ดูภาพแคปหน้าจอจริงของทุกเกม (ภาษาอังกฤษ 25 แบบ · คณิตศาสตร์ 14 แบบ · พร้อม Interactive Storybook &amp; Phonics Train) อ่านวิธีเล่น จุดตรวจแอดมิน และทดลองเล่นจริงได้ทันที</p>
               </div>
               <button type="button" id="btn-adm-open-games-catalog" class="btn btn-gold">🔍 เปิดคลังเกมทั้งหมด →</button>
             </div>
@@ -1096,6 +1100,20 @@
     </div>
   </div>
 
+  <!-- BrightSpeak StoryWorld Modal (Interactive Storybooks, Phonics Lab, Bedtime Audio, Sticker Album) -->
+  <div id="modal-storyworld" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="sw-modal-title">
+    <div id="sw-modal-dialog" class="modal-dialog modal-xl sw-modal-dialog">
+      <div class="modal-head">
+        <div>
+          <h3 id="sw-modal-title">📖 คลังนิทานมีชีวิต</h3>
+          <div class="muted text-xs" id="sw-modal-sub">แตะสิ่งของในฉากเพื่อค้นหาคำศัพท์และฟังเสียงอ่าน</div>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" data-close-modal="modal-storyworld">✕ ปิด</button>
+      </div>
+      <div class="modal-body" id="sw-modal-body"></div>
+    </div>
+  </div>
+
   <!-- Toast & Confetti Layer -->
   <div id="toast-root" class="toast-root"></div>
   <div id="confetti-root" class="confetti-root"></div>
@@ -1106,9 +1124,10 @@
   <script src="math-speech.js?v=25"></script>
   <script src="math-visuals.js?v=27"></script>
   <script src="pronunciation.js?v=20"></script>
-  <script src="games-ui.js?v=25"></script>
+  <script src="storyworld.js?v=1"></script>
+  <script src="games-ui.js?v=26"></script>
   <script src="classroom.js?v=22"></script>
   <script src="admin-game-catalog.js?v=25"></script>
-  <script src="app.js?v=26"></script>
+  <script src="app.js?v=27"></script>
 </body>
 </html>

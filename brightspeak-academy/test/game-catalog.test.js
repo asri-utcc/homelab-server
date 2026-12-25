@@ -10,14 +10,14 @@ const { createServer } = require('../server');
 const dbMod = require('../lib/db');
 const authMod = require('../lib/auth');
 
-test('game catalog covers all 37 curated games with complete Thai guides and real PNG screenshots', () => {
+test('game catalog covers all 39 curated games with complete Thai guides and real PNG screenshots', () => {
   const cat = gameCatalogMod.buildGameCatalog();
-  assert.equal(cat.totalGames, 37);
+  assert.equal(cat.totalGames, 39);
   assert.equal(cat.subjects.length, 2);
 
   const en = cat.subjects.find((s) => s.id === 'english');
   const ma = cat.subjects.find((s) => s.id === 'math');
-  assert.equal(en.totalGames, 23);
+  assert.equal(en.totalGames, 25);
   assert.equal(ma.totalGames, 14);
   assert.ok(ma.totalSkills >= 70);
 
@@ -83,7 +83,7 @@ test('admin game-catalog HTTP API enforces superadmin auth and serves catalog + 
     assert.equal(rCat.status, 200);
     const catJson = await rCat.json();
     assert.equal(catJson.ok, true);
-    assert.equal(catJson.totalGames, 37);
+    assert.equal(catJson.totalGames, 39);
 
     const rPrev = await fetch(`${base}/api/admin/game-catalog/preview`, {
       method: 'POST',

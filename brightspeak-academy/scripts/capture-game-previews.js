@@ -54,7 +54,9 @@ const ENGLISH_CAPTURE_LEVEL = {
   'spelling-bees': 3,
   'boss-quiz': 2,
   'sing-along': 2,
-  'video-theater': 2
+  'video-theater': 2,
+  'story-theater': 2,
+  'phonics-blender': 1
 };
 
 async function main() {

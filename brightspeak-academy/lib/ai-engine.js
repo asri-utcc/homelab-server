@@ -351,6 +351,37 @@ async function synthesizeEdgeTts(text, teacherId) {
   return { audioBase64: buf.toString('base64'), mimeType: 'audio/mpeg', costThb: 0, cached: false };
 }
 
+/**
+ * Generates FREE cached Edge-TTS audio for Interactive Storybooks, Phonics Lab, and Bedtime Audiobooks.
+ * Supports pace: 'normal' | 'slow' | 'bedtime' and returns a file path / Buffer for direct HTTP audio streaming!
+ */
+async function synthesizeStoryTts({ text, teacherId = 'maya', pace = 'normal' } = {}) {
+  const clean = String(text || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 420);
+  if (!clean) throw Object.assign(new Error('Text is required'), { status: 400 });
+  const teacher = getTeacher(teacherId || 'maya');
+  const baseVoice = (teacher && teacher.voices && teacher.voices.edge) || { voice: 'en-US-AvaNeural', rate: '-10%', pitch: '+2Hz' };
+  const rate = pace === 'bedtime' ? '-24%' : (pace === 'slow' ? '-20%' : (baseVoice.rate || '-10%'));
+  const pitch = pace === 'bedtime' ? '-4Hz' : (baseVoice.pitch || '+0Hz');
+  const hash = crypto.createHash('sha1').update(`story|${baseVoice.voice}|${rate}|${pitch}|${clean}`).digest('hex');
+  const outPath = path.join(TTS_CACHE_DIR, `story_${hash}.mp3`);
+  if (fs.existsSync(outPath)) {
+    return { filePath: outPath, mimeType: 'audio/mpeg', cached: true, costThb: 0 };
+  }
+  await new Promise((resolve, reject) => {
+    execFile(env.EDGE_TTS_BIN, [
+      '--voice', baseVoice.voice,
+      `--rate=${rate}`,
+      `--pitch=${pitch}`,
+      '--text', clean,
+      '--write-media', outPath
+    ], { timeout: 15000 }, (err, _so, se) => {
+      if (err) reject(new Error(`edge-tts story failed: ${se || err.message}`));
+      else resolve();
+    });
+  });
+  return { filePath: outPath, mimeType: 'audio/mpeg', cached: false, costThb: 0 };
+}
+
 async function synthesizeGeminiTts(text, teacherId, conn = getDb()) {
   const apiKey = getGeminiApiKey(conn);
   if (!apiKey) throw new Error('GEMINI_API_KEY not configured for Gemini TTS');
@@ -817,6 +848,7 @@ module.exports = {
   callGatewayBrain,
   callGeminiDirectBrain,
   synthesizeTeacherSpeech,
+  synthesizeStoryTts,
   createSimliSession,
   recordTelemetry,
   getBenchmarkSummary,

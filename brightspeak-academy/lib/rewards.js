@@ -159,6 +159,88 @@ const SHOP_ITEMS = [
     cost: 80,
     rarity: 'legendary',
     tagline: 'เกียรติยศสูงสุดของนักเรียน VIP แชมเปี้ยน!'
+  },
+
+  // Collectible StoryWorld Stickers (can be placed in Sticker World Album!)
+  {
+    id: 'stk_shop_rainbow',
+    category: 'sticker',
+    name: 'สติกเกอร์สายรุ้งวิเศษ',
+    enName: 'Magic Rainbow',
+    emoji: '🌈',
+    cost: 0,
+    rarity: 'starter',
+    tagline: 'สติกเกอร์เริ่มต้นสำหรับแต่งสมุดนิทาน'
+  },
+  {
+    id: 'stk_shop_star',
+    category: 'sticker',
+    name: 'สติกเกอร์ดาวตกทองคำ',
+    enName: 'Shooting Star',
+    emoji: '🌠',
+    cost: 0,
+    rarity: 'starter',
+    tagline: 'ติดบนท้องฟ้าในสมุดสติกเกอร์ได้เลย'
+  },
+  {
+    id: 'stk_shop_unicorn',
+    category: 'sticker',
+    name: 'ยูนิคอร์นเมฆนุ่ม',
+    enName: 'Cloud Unicorn',
+    emoji: '🦄',
+    cost: 8,
+    rarity: 'common',
+    tagline: 'สติกเกอร์ยูนิคอร์นสุดฮิตสำหรับแต่งฉาก'
+  },
+  {
+    id: 'stk_shop_boba',
+    category: 'sticker',
+    name: 'ชานมไข่มุกซูเปอร์',
+    enName: 'Super Boba Cup',
+    emoji: '🧋',
+    cost: 8,
+    rarity: 'common',
+    tagline: 'ของโปรดเด็กไทย แปะที่ไหนก็น่ารัก'
+  },
+  {
+    id: 'stk_shop_dino',
+    category: 'sticker',
+    name: 'ไดโนเสาร์ปาร์ตี้',
+    enName: 'Party Dino',
+    emoji: '🦖',
+    cost: 12,
+    rarity: 'rare',
+    tagline: 'พี่ไดโนใจดีพร้อมเดินเล่นในฉากของหนู'
+  },
+  {
+    id: 'stk_shop_mermaid',
+    category: 'sticker',
+    name: 'นางเงือกไข่มุก',
+    enName: 'Pearl Mermaid',
+    emoji: '🧜‍♀️',
+    cost: 15,
+    rarity: 'rare',
+    tagline: 'เหมาะสุดๆ สำหรับฉากใต้ท้องทะเล!'
+  },
+  {
+    id: 'stk_shop_ufo',
+    category: 'sticker',
+    name: 'จานบินเพื่อนรัก',
+    enName: 'Friendly UFO',
+    emoji: '🛸',
+    cost: 18,
+    rarity: 'epic',
+    tagline: 'ยานอวกาศสีสวยสำหรับฉากกาแล็กซี'
+  },
+  {
+    id: 'stk_shop_trophy',
+    category: 'sticker',
+    name: 'ถ้วยแชมป์นักอ่าน',
+    enName: 'Reading Champion',
+    emoji: '🏆',
+    cost: 25,
+    rarity: 'legendary',
+    tagline: 'เกียรติยศของนักอ่านนิทานตัวจริง!'
   }
 ];
 
@@ -214,8 +296,22 @@ function computeBadges(student, conn = getDb()) {
     mathMastered = Number(mm && mm.n) || 0;
   } catch (_) {}
 
+  let storiesCompleted = 0;
+  try {
+    const sr = conn.prepare('SELECT COUNT(*) AS n FROM student_story_progress WHERE student_id = ? AND completed_count >= 1').get(student.id);
+    storiesCompleted = Number(sr && sr.n) || 0;
+  } catch (_) {}
+
+  let phonicsCompleted = 0;
+  try {
+    const pr = conn.prepare('SELECT COUNT(*) AS n FROM student_phonics_progress WHERE student_id = ? AND blends_completed >= 1').get(student.id);
+    phonicsCompleted = Number(pr && pr.n) || 0;
+  } catch (_) {}
+
   const badges = [
     { id: 'first_class', emoji: '🎓', title: 'ก้าวแรกนักเรียนรู้', desc: 'เรียนจบคาบแรกสำเร็จ', earned: totalDone >= 1, progress: `${Math.min(totalDone, 1)}/1 คาบ` },
+    { id: 'story_lover', emoji: '📖', title: 'นักอ่านนิทานตัวยง', desc: 'อ่านนิทานโต้ตอบจบ 3 เรื่อง', earned: storiesCompleted >= 3, progress: `${Math.min(storiesCompleted, 3)}/3 เรื่อง` },
+    { id: 'phonics_star', emoji: '🚂', title: 'เซียนผสมเสียงโฟนิกส์', desc: 'ผ่านด่าน Phonics 2 ยูนิต', earned: phonicsCompleted >= 2, progress: `${Math.min(phonicsCompleted, 2)}/2 ด่าน` },
     { id: 'streak_3', emoji: '🔥', title: 'ไฟลุก 3 วันติด', desc: 'เรียนต่อเนื่อง 3 วัน', earned: streak >= 3, progress: `${Math.min(streak, 3)}/3 วัน` },
     { id: 'streak_7', emoji: '⚡', title: 'ซูเปอร์วินัย 7 วัน', desc: 'เรียนต่อเนื่อง 7 วัน', earned: streak >= 7, progress: `${Math.min(streak, 7)}/7 วัน` },
     { id: 'stars_25', emoji: '⭐', title: 'นักล่าดาว 25 ดวง', desc: 'สะสมครบ 25 ดาว', earned: totalStars >= 25, progress: `${Math.min(totalStars, 25)}/25 ⭐` },
@@ -266,7 +362,7 @@ function getStudentRewardsState(studentId, conn = getDb()) {
 
 function buyShopItem(studentId, itemId, conn = getDb()) {
   const item = SHOP_ITEM_MAP.get(String(itemId || ''));
-  if (!item) throw Object.assign(new Error('ไม่พบไอเทมนี้ในร้านรางวัลค่ะ'), { status: 404 });
+  if (!item) throw Object.assign(new Error('ไม่พบไอเทมนี้ในร้านรางวัลครับ'), { status: 404 });
 
   const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(studentId);
   if (!stu) throw Object.assign(new Error('Student not found'), { status: 404 });

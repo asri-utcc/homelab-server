@@ -2,6 +2,8 @@
 const { pickFreshObjects, OBJECT_BANK, CATEGORIES, withArticle } = require('./object-bank');
 const { SONGS, pickGoodbyeSong, pickTopicSong } = require('./songs');
 const { getAllSettings } = require('./db');
+const { STORIES } = require('./stories');
+const { pickClassroomPhonicsRound } = require('./phonics');
 
 function shuffled(arr) {
   const out = arr.slice();
@@ -239,6 +241,24 @@ const GAME_MODES = [
     skill: 'Real-World Listening & Documentary Q&A',
     category: 'Video',
     description: 'Watch short animated lessons from Homelab Video Factory — Teacher pauses at key moments to explain & ask fun questions!'
+  },
+  {
+    id: 'story-theater',
+    name: 'Interactive Storybook Theater',
+    emoji: '📚',
+    minLevel: 1, maxLevel: 6,
+    skill: 'Interactive Reading, Tap Vocab & Comprehension',
+    category: 'Storytelling',
+    description: 'Monkey-Stories-style illustrated picture book: tap hidden objects in the scene, read word-by-word with karaoke highlight, and beat the post-story quiz!'
+  },
+  {
+    id: 'phonics-blender',
+    name: 'Phonics Blending Train',
+    emoji: '🚂',
+    minLevel: 1, maxLevel: 5,
+    skill: 'Synthetic Phonics Blending & Decoding',
+    category: 'Phonics',
+    description: 'Tap each phoneme car (c · a · t) and blend them together like a train to unlock the picture word!'
   }
 ];
 
@@ -749,6 +769,28 @@ function hydrateGamePayload(gameId, student, conn = null, extra = {}) {
 
     case 'video-theater': {
       return { videoLesson: extra.videoLesson || null };
+    }
+
+    case 'story-theater': {
+      const pool = STORIES.filter((s) => level >= s.minLevel && level <= s.maxLevel + 1);
+      const list = pool.length ? pool : STORIES;
+      const picked = extra.story || list[Math.floor(Math.random() * list.length)];
+      return {
+        story: {
+          id: picked.id,
+          title: picked.title,
+          titleTh: picked.titleTh,
+          coverEmoji: picked.coverEmoji,
+          themeColor: picked.themeColor,
+          sceneStyle: picked.sceneStyle,
+          pages: picked.pages.slice(0, 3),
+          comprehension: picked.comprehension.slice(0, 2)
+        }
+      };
+    }
+
+    case 'phonics-blender': {
+      return pickClassroomPhonicsRound(level);
     }
 
     default:

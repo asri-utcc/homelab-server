@@ -11,7 +11,7 @@ window.BrightSpeakGames = (function () {
   const TWO_PHASE_GAMES = new Set(['safari-ispy', 'feed-bobo', 'balloon-pop', 'magic-room', 'claw-machine']);
   // Progress comes from the board's own mechanic (pairs, boxes, ordering, clip) —
   // a spoken answer earns a star but can NEVER end these games early.
-  const SELF_PACED_GAMES = new Set(['memory-flip', 'baamboozle-boxes', 'big-bigger-biggest', 'video-theater']);
+  const SELF_PACED_GAMES = new Set(['memory-flip', 'baamboozle-boxes', 'big-bigger-biggest', 'video-theater', 'story-theater', 'phonics-blender']);
   // A tap reveals something to talk about (mission, story outcome, roleplay) — the round
   // waits for the teacher (board_mark_spoken_correct / board_next_round) or the child's "next" button.
   const TALK_ROUND_GAMES = new Set(['magic-wheel', 'choose-story', 'mini-roleplay']);
@@ -41,7 +41,9 @@ window.BrightSpeakGames = (function () {
     'big-bigger-biggest': 'Child taps the cards from smallest to biggest. Say "big, bigger, biggest" together.',
     'spelling-bees': 'Say the word slowly; child taps the letters in order.',
     'sing-along': 'The music does NOT start on its own. First explain the song in ONE short sentence and teach the first line. When the child is ready, call board_start_song(). Then sing line by line: chant the highlighted line slowly with rhythm, the child sings it back, then call board_mark_spoken_correct() for the next line. Ends after the last line.',
-    'video-theater': 'Call board_video_control("play"). The clip pauses at teaching points: explain simply, teach 1 word, then resume. The activity ends when the clip finishes.'
+    'video-theater': 'Call board_video_control("play"). The clip pauses at teaching points: explain simply, teach 1 word, then resume. The activity ends when the clip finishes.',
+    'story-theater': 'Monkey-Stories style illustrated storybook! Read the current page sentence slowly with warm expression, invite the child to tap hidden hotspots in the picture ("Can you tap the banana?"), then guide them to flip pages and beat the mini comprehension quiz at the end.',
+    'phonics-blender': 'Synthetic Phonics Blending Train! Say each phoneme tile slowly (e.g. "kuh... aah... tuh..."), invite the child to tap each train car and press Blend, then celebrate and repeat the full word together!'
   };
 
   // One rule set for every math board (the skins differ only in pictures and topic)
@@ -3705,6 +3707,222 @@ window.BrightSpeakGames = (function () {
       wrap.append(screenWrap, ctrlBar, cueBar);
       stageOuter.appendChild(wrap);
       container.appendChild(stageOuter);
+      return;
+    }
+
+    // ── 29. INTERACTIVE STORYBOOK THEATER (Monkey-Stories Style!) ──────────
+    if (gameDef.id === 'story-theater') {
+      const st = payload.story;
+      if (!st || !Array.isArray(st.pages) || !st.pages.length) {
+        container.innerHTML = '<div class="card center" style="padding:24px;text-align:center">📖 กำลังเตรียมนิทาน...</div>';
+        return;
+      }
+      const ex = session.extraState;
+      if (ex.pageIdx === undefined) ex.pageIdx = 0;
+      if (!ex.foundHotspots) ex.foundHotspots = new Set();
+      if (ex.mode === undefined) ex.mode = 'pages'; // 'pages' | 'quiz'
+      if (ex.quizIdx === undefined) ex.quizIdx = 0;
+
+      const stageOuter = createStage('gs-world-safari', '', true);
+      const sw = window.BrightSpeakStoryWorld;
+
+      if (ex.mode === 'pages') {
+        const pg = st.pages[ex.pageIdx] || st.pages[0];
+        const hotspots = pg.hotspots || [];
+        state.currentSnapshot.visibleItems = hotspots.map((h) => ({ word: h.word, emoji: h.emoji, clue: h.say }));
+        state.currentSnapshot.currentTarget = { word: hotspots[0] ? hotspots[0].word : st.title, clue: pg.text };
+        setPrompt(`📚 ${st.title} (${ex.pageIdx + 1}/${st.pages.length}) — แตะวัตถุในฉากแล้วอ่านตามคุณครู!`);
+
+        const wrap = document.createElement('div');
+        wrap.className = 'stack gap-sm';
+        wrap.style.width = '100%';
+        const sceneSvg = sw && sw.buildSceneSvg ? sw.buildSceneSvg(pg.scene || st.sceneStyle, pg.skyMood || 'sunny') : '';
+        wrap.innerHTML = `
+          <div class="sw-scene-canvas" style="min-height:210px;max-height:255px">
+            ${sceneSvg}
+            <div class="sw-scene-hud">
+              <span class="sw-discover-pill">📖 หน้า ${ex.pageIdx + 1}/${st.pages.length}</span>
+              <span class="sw-discover-pill">🔍 พบแล้ว ${hotspots.filter((h) => ex.foundHotspots.has(h.id)).length}/${hotspots.length}</span>
+            </div>
+            ${hotspots.map((h) => `
+              <button type="button" class="sw-hotspot ${ex.foundHotspots.has(h.id) ? 'discovered' : ''}" style="left:${h.x}%;top:${h.y}%" data-cls-hs="${escHtml(h.id)}">
+                <span class="em">${escHtml(h.emoji)}</span>
+              </button>
+            `).join('')}
+            <div id="cls-story-callout"></div>
+          </div>
+          <div class="sw-text-paper" style="padding:12px 14px">
+            <div style="font-size:1.18rem;font-weight:800;color:#1c2541">${escHtml(pg.text)}</div>
+            <div class="muted text-xs mt-xs">🇹🇭 ${escHtml(pg.th || '')}</div>
+          </div>
+          <div class="row between center gap-xs">
+            <button type="button" class="btn btn-gold btn-sm" id="cls-st-speak">🔊 ฟังเสียงอ่าน</button>
+            <button type="button" class="btn btn-primary btn-sm" id="cls-st-next">
+              ${ex.pageIdx === st.pages.length - 1 ? '🎮 ทำควิซท้ายเรื่อง →' : 'หน้าถัดไป ▶'}
+            </button>
+          </div>
+        `;
+        wrap.querySelectorAll('[data-cls-hs]').forEach((btn) => {
+          btn.onclick = () => {
+            const h = hotspots.find((x) => x.id === btn.dataset.clsHs);
+            if (!h) return;
+            ex.foundHotspots.add(h.id);
+            btn.classList.add('discovered');
+            playSfx('pop');
+            const c = wrap.querySelector('#cls-story-callout');
+            if (c) {
+              c.innerHTML = `<div class="sw-hotspot-callout"><span class="sw-callout-em">${escHtml(h.emoji)}</span><div><span class="sw-callout-word">${escHtml(h.word)}</span><span class="sw-callout-th">${escHtml(h.th)}</span><div class="sw-callout-say">${escHtml(h.say)}</div></div></div>`;
+            }
+            if (sw && sw.speakText) sw.speakText(`${h.word}! ${h.say}`, { pace: 'slow' });
+            emit({ gameId: gameDef.id, action: 'hotspot_tap', chosen: h.word, expected: h.word, correct: true, stayRound: true });
+          };
+        });
+        wrap.querySelector('#cls-st-speak').onclick = () => {
+          if (sw && sw.speakText) sw.speakText(pg.text, { pace: 'slow' });
+        };
+        wrap.querySelector('#cls-st-next').onclick = () => {
+          playSfx('chime');
+          if (ex.pageIdx < st.pages.length - 1) {
+            ex.pageIdx += 1;
+            drawCurrentState();
+          } else {
+            ex.mode = 'quiz';
+            ex.quizIdx = 0;
+            drawCurrentState();
+          }
+        };
+        stageOuter.appendChild(wrap);
+        container.appendChild(stageOuter);
+        return;
+      }
+
+      // Comprehension quiz phase inside classroom
+      const qs = st.comprehension || [];
+      const q = qs[ex.quizIdx];
+      if (!q) {
+        enterCompletedPhase(true);
+        return;
+      }
+      setPrompt(`🎮 ควิซท้ายนิทาน (${ex.quizIdx + 1}/${qs.length}) — เลือกคำตอบที่ถูกต้อง!`);
+      const qWrap = document.createElement('div');
+      qWrap.className = 'sw-quiz-box';
+      qWrap.style.width = '100%';
+      qWrap.innerHTML = `
+        <h3>${escHtml(q.promptEn || `${q.sentenceBefore || ''} _____ ${q.sentenceAfter || ''}`)}</h3>
+        <div class="muted text-sm">${escHtml(q.promptTh || q.thHint || '')}</div>
+        <div class="sw-quiz-options">
+          ${(q.options || []).map((o, i) => `
+            <button type="button" class="sw-quiz-opt" data-cls-qopt="${i}">
+              <span class="em">${escHtml(o.emoji || '✨')}</span>
+              <span>${escHtml(o.word || o.label || '')}</span>
+            </button>
+          `).join('')}
+        </div>
+      `;
+      qWrap.querySelectorAll('[data-cls-qopt]').forEach((btn) => {
+        btn.onclick = () => {
+          const o = q.options[Number(btn.dataset.clsQopt)];
+          if (o && o.correct) {
+            btn.classList.add('correct');
+            burstConfetti(18);
+            playSfx('chime');
+            emit({ gameId: gameDef.id, action: 'story_quiz_correct', chosen: o.word || o.label, expected: o.word || o.label, correct: true, stayRound: true });
+            later(() => {
+              ex.quizIdx += 1;
+              if (ex.quizIdx >= qs.length) enterCompletedPhase(true);
+              else drawCurrentState();
+            }, 800);
+          } else {
+            btn.classList.add('wrong');
+            playSfx('wrong');
+            later(() => btn.classList.remove('wrong'), 450);
+          }
+        };
+      });
+      stageOuter.appendChild(qWrap);
+      container.appendChild(stageOuter);
+      return;
+    }
+
+    // ── 30. PHONICS BLENDING TRAIN (Synthetic Phonics!) ────────────────────
+    if (gameDef.id === 'phonics-blender') {
+      const words = Array.isArray(payload.words) ? payload.words : [];
+      if (!words.length) {
+        container.innerHTML = '<div class="card center" style="padding:24px;text-align:center">🚂 กำลังเตรียมรถไฟโฟนิกส์...</div>';
+        return;
+      }
+      const ex = session.extraState;
+      if (ex.wordIdx === undefined) ex.wordIdx = 0;
+      if (!ex.tapped) ex.tapped = new Set();
+      if (ex.blended === undefined) ex.blended = false;
+      const w = words[ex.wordIdx];
+      if (!w) {
+        enterCompletedPhase(true);
+        return;
+      }
+      state.currentSnapshot.visibleItems = words.map((x) => ({ word: x.word, emoji: x.emoji, clue: x.phonemes.map((p) => p.sound).join(' + ') }));
+      state.currentSnapshot.currentTarget = { word: w.word, emoji: w.emoji, clue: `Blend ${w.phonemes.map((p) => p.tile).join('-')} to make ${w.word}` };
+      setPrompt(`🚂 Phonics Blending Train (${ex.wordIdx + 1}/${words.length}) — แตะโบกี้ทีละเสียงแล้วกด Blend!`);
+
+      const stageOuter = createStage('gs-world-phonics', '', true);
+      const sw = window.BrightSpeakStoryWorld;
+      const box = document.createElement('div');
+      box.className = 'sw-train-stage';
+      box.style.width = '100%';
+      box.innerHTML = `
+        <div class="sw-train-cars ${ex.blended ? 'blended' : ''}">
+          ${w.phonemes.map((ph, i) => `
+            <button type="button" class="sw-phoneme-car ${ex.tapped.has(i) ? 'tapped' : ''}" data-cls-ph="${i}">
+              <span>${escHtml(ph.tile)}</span>
+              <small>${escHtml(ph.sound)}</small>
+            </button>
+          `).join('')}
+        </div>
+        <div class="row center gap-sm">
+          <button type="button" class="btn btn-gold btn-lg" id="cls-ph-blend">🚂 ${ex.blended ? `ฟังคำเต็ม: ${escHtml(w.word)}` : 'ผสมเสียงรวมคำ! (Blend!)'}</button>
+          ${ex.blended ? `<button type="button" class="btn btn-primary btn-lg" id="cls-ph-next">${ex.wordIdx === words.length - 1 ? '🏆 จบด่าน!' : 'คำถัดไป ▶'}</button>` : ''}
+        </div>
+        ${ex.blended ? `
+          <div class="sw-blend-reveal">
+            <span class="em">${escHtml(w.emoji)}</span>
+            <div style="text-align:left">
+              <div style="font-size:1.5rem;font-weight:900">${escHtml(w.word)} <span style="color:#7c3aed;font-size:0.95rem">${escHtml(w.ipa || '')}</span></div>
+              <div style="color:#059669;font-weight:700">🇹🇭 ${escHtml(w.th)}</div>
+            </div>
+          </div>
+        ` : ''}
+      `;
+      box.querySelectorAll('[data-cls-ph]').forEach((btn) => {
+        btn.onclick = () => {
+          const i = Number(btn.dataset.clsPh);
+          ex.tapped.add(i);
+          btn.classList.add('tapped');
+          playSfx('pop');
+          if (sw && sw.speakText) sw.speakText(w.phonemes[i].speak || w.phonemes[i].tile, { pace: 'slow' });
+        };
+      });
+      box.querySelector('#cls-ph-blend').onclick = () => {
+        w.phonemes.forEach((_, i) => ex.tapped.add(i));
+        ex.blended = true;
+        playSfx('chime');
+        burstConfetti(18);
+        if (sw && sw.speakText) sw.speakText(`${w.phonemes.map((p) => p.speak).join(', ')}. ${w.word}!`, { pace: 'slow' });
+        emit({ gameId: gameDef.id, action: 'phonics_blended', chosen: w.word, expected: w.word, correct: true, stayRound: true });
+        drawCurrentState();
+      };
+      const nextBtn = box.querySelector('#cls-ph-next');
+      if (nextBtn) {
+        nextBtn.onclick = () => {
+          ex.wordIdx += 1;
+          ex.tapped = new Set();
+          ex.blended = false;
+          if (ex.wordIdx >= words.length) enterCompletedPhase(true);
+          else drawCurrentState();
+        };
+      }
+      stageOuter.appendChild(box);
+      container.appendChild(stageOuter);
+      return;
     }
   }
 

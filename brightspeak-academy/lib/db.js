@@ -364,9 +364,56 @@ function openDb(customPath = null) {
     );
 
     CREATE INDEX IF NOT EXISTS idx_webauthn_user ON webauthn_credentials(user_id);
+
+    CREATE TABLE IF NOT EXISTS student_story_progress (
+      student_id TEXT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+      story_id TEXT NOT NULL,
+      pages_read INTEGER NOT NULL DEFAULT 0,
+      hotspots_found INTEGER NOT NULL DEFAULT 0,
+      completed_count INTEGER NOT NULL DEFAULT 0,
+      best_quiz_score INTEGER NOT NULL DEFAULT 0,
+      stars_earned INTEGER NOT NULL DEFAULT 0,
+      sticker_unlocked INTEGER NOT NULL DEFAULT 0,
+      last_read_at TEXT NOT NULL,
+      PRIMARY KEY (student_id, story_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS student_phonics_progress (
+      student_id TEXT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+      unit_id TEXT NOT NULL,
+      blends_completed INTEGER NOT NULL DEFAULT 0,
+      best_score INTEGER NOT NULL DEFAULT 0,
+      stars_earned INTEGER NOT NULL DEFAULT 0,
+      sticker_unlocked INTEGER NOT NULL DEFAULT 0,
+      last_played_at TEXT NOT NULL,
+      PRIMARY KEY (student_id, unit_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS student_sticker_scenes (
+      student_id TEXT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+      scene_id TEXT NOT NULL,
+      placements_json TEXT NOT NULL DEFAULT '[]',
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (student_id, scene_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS student_daily_quests (
+      student_id TEXT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+      date_key TEXT NOT NULL,
+      stories_read INTEGER NOT NULL DEFAULT 0,
+      phonics_played INTEGER NOT NULL DEFAULT 0,
+      hotspots_tapped INTEGER NOT NULL DEFAULT 0,
+      pet_fed INTEGER NOT NULL DEFAULT 0,
+      bonus_claimed INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (student_id, date_key)
+    );
   `);
 
   // Safe schema migrations for existing databases
+  try { conn.exec("ALTER TABLE students ADD COLUMN pet_happiness INTEGER NOT NULL DEFAULT 80"); } catch (_) {}
+  try { conn.exec("ALTER TABLE students ADD COLUMN pet_xp INTEGER NOT NULL DEFAULT 0"); } catch (_) {}
+  try { conn.exec("ALTER TABLE students ADD COLUMN pet_last_fed_at TEXT NOT NULL DEFAULT ''"); } catch (_) {}
   try { conn.exec("ALTER TABLE bookings ADD COLUMN subject TEXT NOT NULL DEFAULT 'english'"); } catch (_) {}
   try { conn.exec("ALTER TABLE students ADD COLUMN appearance_notes TEXT NOT NULL DEFAULT ''"); } catch (_) {}
   try { conn.exec("ALTER TABLE students ADD COLUMN pronunciation_strictness TEXT NOT NULL DEFAULT ''"); } catch (_) {} // '' = global default

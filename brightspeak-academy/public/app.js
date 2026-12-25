@@ -1533,6 +1533,7 @@ window.BrightSpeakApp = (function () {
       }
       const companions = (rw.items || []).filter((x) => x.category === 'companion');
       const frames = (rw.items || []).filter((x) => x.category === 'frame');
+      const stickers = (rw.items || []).filter((x) => x.category === 'sticker');
       const badges = rw.badges || [];
 
       const renderItemBtn = (it, equippedId) => {
@@ -1571,6 +1572,23 @@ window.BrightSpeakApp = (function () {
               <div class="shop-item-name">${esc(it.name)}</div>
               <div class="shop-item-tag">${esc(it.tagline)}</div>
               <div class="mt-xs">${renderItemBtn(it, rw.equippedFrame)}</div>
+            </div>
+          `).join('')}
+        </div>
+
+        <h4 class="shop-sec-title mt-md">✨ สติกเกอร์แต่งสมุดนิทาน</h4>
+        <div class="shop-grid">
+          ${stickers.map((it) => `
+            <div class="shop-card rarity-${esc(it.rarity)} ${it.owned ? 'equipped' : ''}">
+              <span class="rarity-pill ${esc(it.rarity)}">${esc(it.rarity.toUpperCase())}</span>
+              <div class="shop-sprite-wrap" style="font-size:3rem">${esc(it.emoji)}</div>
+              <div class="shop-item-name">${esc(it.name)}</div>
+              <div class="shop-item-tag">${esc(it.tagline)}</div>
+              <div class="mt-xs">
+                ${it.owned
+                  ? '<button type="button" class="btn btn-secondary btn-xs" disabled>✓ สะสมแล้ว</button>'
+                  : `<button type="button" class="btn btn-gold btn-xs" data-shop-buy="${it.id}" ${it.canAfford ? '' : 'disabled'}>${it.canAfford ? `🎁 แลก ${it.cost} ⭐` : `🔒 ขาด ${it.cost - rw.availableStars} ⭐`}</button>`}
+              </div>
             </div>
           `).join('')}
         </div>
@@ -1920,6 +1938,22 @@ window.BrightSpeakApp = (function () {
           } catch (err) { toast(`❌ ${err.message}`); }
         };
       }
+    }
+
+    // 1.5. STORYWORLD INTERACTIVE WIDGETS (Companion Pet, Daily Quest, Interactive Storybooks, Phonics, Bedtime Audio, Sticker Album)
+    if (window.BrightSpeakStoryWorld && typeof window.BrightSpeakStoryWorld.mountLobbyWidgets === 'function') {
+      window.BrightSpeakStoryWorld.mountLobbyWidgets(stu, {
+        onStarsChanged: (updatedStu) => {
+          if (!updatedStu) return;
+          if (session && session.student && session.student.id === updatedStu.id) {
+            session.student = updatedStu;
+          }
+          document.getElementById('stu-stars').textContent = String(updatedStu.totalStars);
+          const av = updatedStu.availableStars !== undefined ? updatedStu.availableStars : updatedStu.totalStars;
+          const avEl = document.getElementById('stu-avail-stars-lbl');
+          if (avEl) avEl.textContent = `${av} ⭐`;
+        }
+      });
     }
 
     // 2. MY ENROLLED SUBJECTS ONLY (Parent controls what subjects appear here!)

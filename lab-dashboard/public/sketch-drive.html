@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#FFC81E" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>SketchDrive AR — เสกรถ 3D จากปลายนิ้ว</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@500;600;700&family=Prompt:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/sketch-drive/styles.css?v=20261225-3" />
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.162.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.162.0/examples/jsm/"
+    }
+  }
+  </script>
+  <script src="/lab-ux.js?v=20261216-1" defer></script>
+</head>
+<body>
+  <main class="stage studio-draw" id="stage">
+    <video id="cameraFeed" playsinline muted autoplay></video>
+    <canvas id="threeCanvas" aria-label="ฉากรถ 3D แบบอินเทอร์แอกทีฟ"></canvas>
+    <canvas id="sketchCanvas" aria-label="กระดานวาดรูปรถด้วยนิ้ว"></canvas>
+  </main>
+
+  <!-- Top Floating Comic HUD -->
+  <header class="hud-top">
+    <div class="hud-group left">
+      <button class="pill brand-pill" id="btnHelp" type="button" title="วิธีเล่น">
+        <span>✏️</span>
+        <span>SketchDrive</span>
+      </button>
+      <button class="pill" id="btnBackDraw" type="button" hidden>
+        <span>✏️</span>
+        <span>วาดใหม่</span>
+      </button>
+      <button class="pill" id="btnCameraToggle" type="button" title="สลับกล้อง AR กับโต๊ะสตูดิโอ">
+        <span id="cameraIcon">📷</span>
+        <span id="cameraLabel">กล้อง AR</span>
+      </button>
+      <button class="pill icon-only" id="btnFlipCam" type="button" title="สลับกล้องหน้า/หลัง" hidden>🔄</button>
+      <button class="pill active-sky" id="btnWebXR" type="button" title="วางรถลงบนพื้นจริงด้วย WebXR" hidden>
+        <span>🌐</span>
+        <span>วางบนโต๊ะจริง</span>
+      </button>
+    </div>
+
+    <div class="hud-group right">
+      <button class="pill" id="btnAirDraw" type="button" title="ใช้นิ้ววาดกลางอากาศผ่านกล้อง">
+        <span>🖐️</span>
+        <span id="airDrawLabel">วาดกลางอากาศ</span>
+      </button>
+      <button class="pill icon-only" id="btnRecord" type="button" title="อัดคลิปวิดีโอ AR" hidden>📹</button>
+      <button class="pill icon-only" id="btnSnapshot" type="button" title="ถ่ายรูปเก็บไว้" hidden>📸</button>
+      <button class="pill icon-only" id="btnSound" type="button" title="เปิด/ปิดเสียง">🔊</button>
+    </div>
+  </header>
+
+  <!-- Live Status Pill (Air Tracking / Recording / WebXR) -->
+  <div class="status-banner" id="statusBanner" role="status" aria-live="polite">
+    <span class="status-dot"></span>
+    <span id="statusText">พร้อมใช้งาน</span>
+  </div>
+
+  <!-- Speedometer Badge (Drive Mode) -->
+  <div class="speed-badge hidden" id="speedBadge">
+    <span class="speed-val" id="speedVal">0</span>
+    <span class="speed-unit">km/h</span>
+  </div>
+
+  <!-- Subtle Empty-Canvas Drawing Guide -->
+  <section class="sketch-guide" id="sketchGuide" aria-hidden="true">
+    <div class="guide-card">
+      <svg class="guide-svg" viewBox="0 0 220 115" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="62" cy="82" r="24" stroke="#141414" stroke-width="5" stroke-dasharray="8 6"/>
+        <circle cx="62" cy="82" r="8" stroke="#141414" stroke-width="3.5"/>
+        <circle cx="156" cy="82" r="24" stroke="#141414" stroke-width="5" stroke-dasharray="8 6"/>
+        <circle cx="156" cy="82" r="8" stroke="#141414" stroke-width="3.5"/>
+        <path d="M26 70 L32 52 L74 50 L88 22 L144 22 L162 48 L194 52 L196 72 L180 74" stroke="#141414" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M98 30 L136 30 L147 46 L94 46 Z" fill="#67E8F9" stroke="#141414" stroke-width="3"/>
+        <path d="M114 54 L106 64 L115 64 L110 73 L125 60 L116 60 Z" fill="#FFC81E" stroke="#141414" stroke-width="2"/>
+      </svg>
+      <div class="guide-title">วาดล้อ 2 วง แล้วลากตัวรถข้างบน</div>
+      <div class="guide-sub">วาดวงกลมจะกลายเป็นล้ออัตโนมัติ หรือกดปุ่ม <strong>ตัวอย่าง</strong> ด้านล่างเพื่อลองเสกทันที</div>
+    </div>
+  </section>
+
+  <!-- Template Popover -->
+  <div class="template-popover" id="templatePopover" role="menu">
+    <button class="tpl-btn" data-template="monster" type="button">
+      <span class="tpl-emoji">🛻</span>
+      <span>มอนสเตอร์</span>
+    </button>
+    <button class="tpl-btn" data-template="buggy" type="button">
+      <span class="tpl-emoji">🏎️</span>
+      <span>บักกี้ซิ่ง</span>
+    </button>
+    <button class="tpl-btn" data-template="van" type="button">
+      <span class="tpl-emoji">🚐</span>
+      <span>รถตู้แคมป์</span>
+    </button>
+  </div>
+
+  <!-- Bottom Draw Mode Dock -->
+  <footer class="dock-draw" id="dockDraw">
+    <div class="swatch-rail" id="swatchRail" aria-label="เลือกสีรถการ์ตูน">
+      <!-- Swatches injected by app.js from PALETTES -->
+      <div class="rail-divider"></div>
+      <button class="mini-toggle on" id="btnAutoWheel" type="button">⭕ ล้อออโต้: เปิด</button>
+    </div>
+
+    <div class="draw-actions">
+      <button class="pill icon-only" id="btnUndo" type="button" title="ย้อนกลับ 1 เส้น">↩️</button>
+      <button class="pill icon-only" id="btnClear" type="button" title="ล้างกระดาน">🗑️</button>
+      <button class="cta-spawn" id="btnSpawn" type="button">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="#141414" aria-hidden="true"><path d="M13 2L4 14h6l-1 8 11-12h-6l-1-8z"/></svg>
+        <span>เสกเป็นรถ 3D!</span>
+      </button>
+      <button class="pill" id="btnTemplates" type="button" title="โหลดแบบร่างด่วน">
+        <span>🚗</span>
+        <span>ตัวอย่าง</span>
+      </button>
+    </div>
+  </footer>
+
+  <!-- Right-Side Quick Tools in Drive Mode -->
+  <aside class="drive-side-tools hidden" id="driveSideTools">
+    <button class="pill icon-only" id="btnCruise" type="button" title="ขับอัตโนมัติข้ามโต๊ะ">🤖</button>
+    <button class="pill icon-only" id="btnGyro" type="button" title="จับการเอียงมือถือ (AR Parallax)">📐</button>
+    <button class="pill icon-only" id="btnCyclePaint" type="button" title="เปลี่ยนสีรถทันที">🎨</button>
+    <button class="pill icon-only" id="btnHorn" type="button" title="บีบแตร">📯</button>
+    <button class="pill icon-only" id="btnResetPos" type="button" title="ตั้งรถกลับตรงกลาง">🎯</button>
+  </aside>
+
+  <!-- AR Floor Pinch/Drag Hint -->
+  <div class="ar-floor-hint" id="arFloorHint">ลากหน้าจอเพื่อปรับมุมโต๊ะ • ถ่าง 2 นิ้วเพื่อย่อ/ขยายรถ</div>
+
+  <!-- Bottom Drive Mode Controls -->
+  <footer class="dock-drive hidden" id="dockDrive">
+    <div class="steer-cluster">
+      <button class="pad-btn" id="padLeft" type="button" aria-label="เลี้ยวซ้าย">
+        <span>◀</span>
+        <span class="pad-label">ซ้าย</span>
+      </button>
+      <button class="pad-btn" id="padRight" type="button" aria-label="เลี้ยวขวา">
+        <span>▶</span>
+        <span class="pad-label">ขวา</span>
+      </button>
+    </div>
+
+    <div class="center-cluster">
+      <button class="pad-btn mini-action" id="padJump" type="button" aria-label="กระโดด">⬆️</button>
+      <button class="pad-btn mini-action nitro" id="padNitro" type="button" aria-label="ไนโตรบูสต์">🔥</button>
+    </div>
+
+    <div class="pedal-cluster">
+      <button class="pad-btn brake" id="padBrake" type="button" aria-label="เบรกหรือถอยหลัง">
+        <span>🛑</span>
+        <span class="pad-label">เบรก/ถอย</span>
+      </button>
+      <button class="pad-btn gas" id="padGas" type="button" aria-label="เหยียบคันเร่ง">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="#141414" aria-hidden="true"><path d="M13 2L4 14h6l-1 8 11-12h-6l-1-8z"/></svg>
+        <span class="pad-label">เร่ง</span>
+      </button>
+    </div>
+  </footer>
+
+  <!-- Help Modal -->
+  <div class="modal-backdrop" id="helpModal" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2 class="modal-title" id="helpTitle">วิธีเล่น SketchDrive AR</h2>
+        <button class="pill icon-only" id="btnCloseHelp" type="button" aria-label="ปิด">✕</button>
+      </div>
+      <ul class="tip-list">
+        <li class="tip-item">
+          <span class="tip-icon">⭕</span>
+          <div><strong>วาดวงกลม = ล้ออัตโนมัติ:</strong> ลากนิ้วเป็นวงกลม 2 วง ระบบจะแปลงเป็นล้อการ์ตูนมีดอกยางให้ทันที จากนั้นวาดตัวถังรถข้างบนแบบไหนก็ได้</div>
+        </li>
+        <li class="tip-item">
+          <span class="tip-icon">🖐️</span>
+          <div><strong>วาดกลางอากาศ (Air-Draw):</strong> กดปุ่ม <em>วาดกลางอากาศ</em> เพื่อเปิดกล้องจับปลายนิ้ว — ชูนิ้วชี้เดี่ยวเพื่อวาด แบมือเพื่อยกปากกา</div>
+        </li>
+        <li class="tip-item">
+          <span class="tip-icon">📷</span>
+          <div><strong>ขับบนโต๊ะจริง (Camera AR):</strong> กด <em>กล้อง AR</em> ส่องไปที่โต๊ะหรือเคาน์เตอร์ครัว ถ่าง 2 นิ้วเพื่อย่อ/ขยายรถ แล้วกด <strong>🤖</strong> ให้รถวิ่งข้ามโต๊ะพร้อมกด <strong>📹</strong> อัดคลิปได้เลย</div>
+        </li>
+        <li class="tip-item">
+          <span class="tip-icon">⌨️</span>
+          <div><strong>บนคอมพิวเตอร์:</strong> ใช้ปุ่มลูกศรหรือ W A S D บังคับ, Space กระโดด, Shift ไนโตร, H บีบแตร</div>
+        </li>
+      </ul>
+      <button class="cta-spawn" id="btnStartNow" type="button" style="width:100%;">เริ่มวาดเลย!</button>
+    </div>
+  </div>
+
+  <script type="module" src="/sketch-drive/app.js?v=20261225-2"></script>
+</body>
+</html>

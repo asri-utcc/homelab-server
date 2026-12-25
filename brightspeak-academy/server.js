@@ -116,11 +116,59 @@ function noteAuthFailure(key) {
   if (!rec || Date.now() - rec.firstAt > AUTH_WINDOW_MS) authFailures.set(key, { count: 1, firstAt: Date.now() });
   else rec.count += 1;
   if (authFailures.size > 5000) {
-    for (const [k, r] of authFailures) if (Date.now() - r.firstAt > AUTH_WINDOW_MS) authFailures.delete(k);
+    const now = Date.now();
+    for (const [k, r] of authFailures) if (now - r.firstAt > AUTH_WINDOW_MS) authFailures.delete(k);
+    while (authFailures.size > 5000) {
+      const oldestKey = authFailures.keys().next().value;
+      if (oldestKey === undefined) break;
+      authFailures.delete(oldestKey);
+    }
   }
 }
 function tooManyAttempts(res) {
-  return sendJson(res, 429, { ok: false, error: 'ลองผิดหลายครั้งเกินไป กรุณารอ 15 นาทีแล้วลองใหม่ค่ะ' });
+  return sendJson(res, 429, { ok: false, error: 'ลองผิดหลายครั้งเกินไป กรุณารอ 15 นาทีแล้วลองใหม่ครับ' });
+}
+
+// Per-user/IP rate limiter for /api/tts/speak (generous for kids reading stories, blocks scraping/spam)
+const ttsRateLimits = new Map(); // key -> { minStart, minCount, hrStart, hrCount }
+const TTS_RATE_MIN_LIMIT = 45;
+const TTS_RATE_HOUR_LIMIT = 250;
+function checkTtsRateLimit(key) {
+  const now = Date.now();
+  let rec = ttsRateLimits.get(key);
+  if (!rec) {
+    rec = { minStart: now, minCount: 0, hrStart: now, hrCount: 0 };
+    ttsRateLimits.set(key, rec);
+  }
+  if (now - rec.minStart >= 60 * 1000) { rec.minStart = now; rec.minCount = 0; }
+  if (now - rec.hrStart >= 60 * 60 * 1000) { rec.hrStart = now; rec.hrCount = 0; }
+  if (rec.minCount >= TTS_RATE_MIN_LIMIT || rec.hrCount >= TTS_RATE_HOUR_LIMIT) {
+    return { allowed: false, scope: rec.minCount >= TTS_RATE_MIN_LIMIT ? 'minute' : 'hour' };
+  }
+  rec.minCount += 1;
+  rec.hrCount += 1;
+  if (ttsRateLimits.size > 5000) {
+    for (const [k, r] of ttsRateLimits) if (now - r.hrStart >= 60 * 60 * 1000) ttsRateLimits.delete(k);
+    while (ttsRateLimits.size > 5000) {
+      const oldestKey = ttsRateLimits.keys().next().value;
+      if (oldestKey === undefined) break;
+      ttsRateLimits.delete(oldestKey);
+    }
+  }
+  return { allowed: true };
+}
+
+function pipeFileSafely(stream, res) {
+  stream.on('error', () => {
+    if (!res.headersSent) {
+      res.writeHead(404, { 'content-type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ ok: false, error: 'File unavailable' }));
+    } else {
+      try { res.destroy(); } catch (_) {}
+    }
+  });
+  stream.pipe(res);
+  return stream;
 }
 
 function sendFileRange(req, res, fullPath, mimeType) {
@@ -143,10 +191,10 @@ function sendFileRange(req, res, fullPath, mimeType) {
       'content-length': end - start + 1,
       'content-type': mimeType
     });
-    return fs.createReadStream(fullPath, { start, end }).pipe(res);
+    return pipeFileSafely(fs.createReadStream(fullPath, { start, end }), res);
   }
   res.writeHead(200, { 'content-length': stat.size, 'accept-ranges': 'bytes', 'content-type': mimeType });
-  return fs.createReadStream(fullPath).pipe(res);
+  return pipeFileSafely(fs.createReadStream(fullPath), res);
 }
 
 function sanitizeStudent(s, conn = dbMod.getDb()) {
@@ -336,18 +384,19 @@ function serveStatic(req, res, urlPath) {
     'x-content-type-options': 'nosniff'
   };
   res.writeHead(200, headers);
-  fs.createReadStream(fullPath).pipe(res);
+  pipeFileSafely(fs.createReadStream(fullPath), res);
 }
 
 function createServer(conn = dbMod.openDb(), opts = {}) {
   const verifySsoFn = typeof opts.verifyHomelabSso === 'function'
     ? opts.verifyHomelabSso
     : (req) => homelabSso.verifyHomelabAdminSession(req);
-  // Periodic background housekeeping (reconcile missed bookings + clean expired 30-day clips)
+  // Periodic background housekeeping (reconcile missed bookings, clean expired 30-day clips & prune TTS cache)
   const sweepTimer = setInterval(() => {
     try {
       bookingMod.reconcileBookings(null, conn);
       momentsMod.cleanupExpiredMoments(conn);
+      aiEngine.pruneTtsCache();
     } catch (_) { /* ignore */ }
   }, 5 * 60 * 1000);
   sweepTimer.unref();
@@ -410,13 +459,29 @@ function createServer(conn = dbMod.openDb(), opts = {}) {
         const body = await readJson(req);
         const text = String(body.text || '').trim();
         if (!text) return sendJson(res, 400, { ok: false, error: 'Missing text' });
+        if (text.length > 600) {
+          return sendJson(res, 400, { ok: false, error: 'Text too long (max 600 characters)' });
+        }
+        const rateKey = sess.studentId
+          ? `stu:${sess.studentId}`
+          : (sess.userId ? `usr:${sess.userId}` : `ip:${clientIp(req)}`);
+        const rl = checkTtsRateLimit(rateKey);
+        if (!rl.allowed) {
+          return sendJson(res, 429, {
+            ok: false,
+            fallback: 'browser',
+            error: rl.scope === 'minute'
+              ? 'เรียกเสียงอ่านถี่เกินไป กรุณารอสักครู่ครับ'
+              : 'ถึงโควตาเสียงอ่านรายชั่วโมงแล้ว กรุณาลองใหม่ภายหลังครับ'
+          });
+        }
         try {
           const out = await aiEngine.synthesizeStoryTts({
             text,
             teacherId: body.teacherId || 'maya',
             pace: ['slow', 'bedtime', 'normal'].includes(body.pace) ? body.pace : 'normal'
           });
-          const buf = fs.readFileSync(out.filePath);
+          const buf = await fs.promises.readFile(out.filePath);
           res.writeHead(200, {
             'content-type': out.mimeType || 'audio/mpeg',
             'content-length': buf.length,
@@ -424,7 +489,7 @@ function createServer(conn = dbMod.openDb(), opts = {}) {
           });
           return res.end(buf);
         } catch (err) {
-          return sendJson(res, 503, { ok: false, fallback: 'browser', error: err.message });
+          return sendJson(res, err.status || 503, { ok: false, fallback: 'browser', error: err.message });
         }
       }
 
@@ -2387,12 +2452,29 @@ function createServer(conn = dbMod.openDb(), opts = {}) {
     }
   });
 
+  server.on('close', () => { clearInterval(sweepTimer); });
   return server;
 }
 
 if (require.main === module) {
   const conn = dbMod.openDb();
   const srv = createServer(conn);
+  srv.on('error', (err) => {
+    console.error('[BrightSpeak VIP Academy] server error:', err && err.message ? err.message : err);
+  });
+  process.on('unhandledRejection', (reason) => {
+    console.error('[BrightSpeak VIP Academy] unhandledRejection:', reason);
+  });
+  const shutdown = (sig) => {
+    console.log(`[BrightSpeak VIP Academy] shutting down on ${sig}`);
+    srv.close(() => {
+      try { conn.close(); } catch (_) {}
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(0), 5000).unref();
+  };
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
   srv.listen(env.PORT, env.HOST, () => {
     console.log(`[BrightSpeak VIP Academy] running on http://${env.HOST}:${env.PORT}`);
   });

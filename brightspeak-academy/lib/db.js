@@ -374,6 +374,7 @@ function openDb(customPath = null) {
       best_quiz_score INTEGER NOT NULL DEFAULT 0,
       stars_earned INTEGER NOT NULL DEFAULT 0,
       sticker_unlocked INTEGER NOT NULL DEFAULT 0,
+      last_reward_date TEXT NOT NULL DEFAULT '',
       last_read_at TEXT NOT NULL,
       PRIMARY KEY (student_id, story_id)
     );
@@ -385,6 +386,7 @@ function openDb(customPath = null) {
       best_score INTEGER NOT NULL DEFAULT 0,
       stars_earned INTEGER NOT NULL DEFAULT 0,
       sticker_unlocked INTEGER NOT NULL DEFAULT 0,
+      last_reward_date TEXT NOT NULL DEFAULT '',
       last_played_at TEXT NOT NULL,
       PRIMARY KEY (student_id, unit_id)
     );
@@ -404,6 +406,7 @@ function openDb(customPath = null) {
       phonics_played INTEGER NOT NULL DEFAULT 0,
       hotspots_tapped INTEGER NOT NULL DEFAULT 0,
       pet_fed INTEGER NOT NULL DEFAULT 0,
+      pet_interactions INTEGER NOT NULL DEFAULT 0,
       bonus_claimed INTEGER NOT NULL DEFAULT 0,
       updated_at TEXT NOT NULL,
       PRIMARY KEY (student_id, date_key)
@@ -411,6 +414,9 @@ function openDb(customPath = null) {
   `);
 
   // Safe schema migrations for existing databases
+  try { conn.exec("ALTER TABLE student_story_progress ADD COLUMN last_reward_date TEXT NOT NULL DEFAULT ''"); } catch (_) {}
+  try { conn.exec("ALTER TABLE student_phonics_progress ADD COLUMN last_reward_date TEXT NOT NULL DEFAULT ''"); } catch (_) {}
+  try { conn.exec("ALTER TABLE student_daily_quests ADD COLUMN pet_interactions INTEGER NOT NULL DEFAULT 0"); } catch (_) {}
   try { conn.exec("ALTER TABLE students ADD COLUMN pet_happiness INTEGER NOT NULL DEFAULT 80"); } catch (_) {}
   try { conn.exec("ALTER TABLE students ADD COLUMN pet_xp INTEGER NOT NULL DEFAULT 0"); } catch (_) {}
   try { conn.exec("ALTER TABLE students ADD COLUMN pet_last_fed_at TEXT NOT NULL DEFAULT ''"); } catch (_) {}

@@ -171,4 +171,121 @@ describe('BrightSpeak StoryWorld (Monkey Stories Upgrade)', () => {
     assert.ok(ids.has('story-theater'));
     assert.ok(ids.has('phonics-blender'));
   });
+
+  it('prevents same-day star/XP farming on stories, phonics, and pet interactions', async () => {
+    // 1. Replay STORIES[0] (already completed in earlier test today) -> 0 stars, alreadyRewardedToday
+    const beforeStu = conn.prepare('SELECT total_stars, pet_xp FROM students WHERE id = ?').get(studentId);
+    const replay = await reqJson(`/api/students/${studentId}/stories/${STORIES[0].id}/progress`, {
+      method: 'POST',
+      cookie: studentCookie,
+      body: JSON.stringify({ pagesRead: 5, hotspotsFound: 5, newHotspots: 0, completed: true, quizScore: 3 })
+    });
+    assert.equal(replay.status, 200);
+    assert.equal(replay.data.starsAwarded, 0);
+    assert.equal(replay.data.alreadyRewardedToday, true);
+    const afterReplay = conn.prepare('SELECT total_stars, pet_xp FROM students WHERE id = ?').get(studentId);
+    assert.equal(afterReplay.total_stars, beforeStu.total_stars);
+    assert.equal(afterReplay.pet_xp, beforeStu.pet_xp);
+
+    // 2. Phonics fail (score 0) -> 0 stars, no sticker; subsequent pass same day -> 4 stars + sticker; replay -> 0 stars
+    const unit2 = PHONICS_UNITS[1].id;
+    const failRes = await reqJson(`/api/students/${studentId}/phonics/${unit2}/complete`, {
+      method: 'POST',
+      cookie: studentCookie,
+      body: JSON.stringify({ score: 0, total: 4 })
+    });
+    assert.equal(failRes.status, 200);
+    assert.equal(failRes.data.passed, false);
+    assert.equal(failRes.data.starsAwarded, 0);
+    assert.equal(failRes.data.newlyUnlockedSticker, null);
+
+    const passRes = await reqJson(`/api/students/${studentId}/phonics/${unit2}/complete`, {
+      method: 'POST',
+      cookie: studentCookie,
+      body: JSON.stringify({ score: 4, total: 4 })
+    });
+    assert.equal(passRes.status, 200);
+    assert.equal(passRes.data.passed, true);
+    assert.equal(passRes.data.starsAwarded, 4);
+    assert.ok(passRes.data.newlyUnlockedSticker);
+
+    const replayPh = await reqJson(`/api/students/${studentId}/phonics/${unit2}/complete`, {
+      method: 'POST',
+      cookie: studentCookie,
+      body: JSON.stringify({ score: 4, total: 4 })
+    });
+    assert.equal(replayPh.status, 200);
+    assert.equal(replayPh.data.starsAwarded, 0);
+    assert.equal(replayPh.data.alreadyRewardedToday, true);
+
+    // 3. Pet interaction caps XP after 10/day while staying fun
+    let lastPet = null;
+    for (let i = 0; i < 12; i += 1) {
+      lastPet = await reqJson(`/api/students/${studentId}/pet/interact`, {
+        method: 'POST',
+        cookie: studentCookie,
+        body: JSON.stringify({ action: 'pet' })
+      });
+      assert.equal(lastPet.status, 200);
+      assert.ok(lastPet.data.speech && lastPet.data.speech.en);
+    }
+    assert.equal(lastPet.data.xpAwarded, 0);
+    assert.equal(lastPet.data.xpCapReached, true);
+  });
+
+  it('enforces /api/tts/speak length limit, per-user rate limit, and cache pruning', async () => {
+    const aiEngine = require('../lib/ai-engine');
+    // Reject overly long text immediately
+    const tooLong = await reqJson('/api/tts/speak', {
+      method: 'POST',
+      cookie: studentCookie,
+      body: JSON.stringify({ text: 'a'.repeat(601) })
+    });
+    assert.equal(tooLong.status, 400);
+
+    // Hit rate limit (45/min) — use empty/cached-safe check: send normal text via mock or observe 429 after 45 calls
+    // Use invalid/short? No, use a dummy stub on synthesizeStoryTts so we don't spawn edge-tts in unit tests
+    const origSynth = aiEngine.synthesizeStoryTts;
+    const dummyFile = path.join(tmpDir, 'dummy.mp3');
+    fs.writeFileSync(dummyFile, Buffer.from('ID3-test'));
+    aiEngine.synthesizeStoryTts = async () => ({ filePath: dummyFile, mimeType: 'audio/mpeg', cached: true, costThb: 0 });
+    try {
+      let saw429 = false;
+      for (let i = 0; i < 50; i += 1) {
+        const res = await fetch(`${baseUrl}/api/tts/speak`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', cookie: studentCookie },
+          body: JSON.stringify({ text: 'hello friend' })
+        });
+        if (res.status === 429) {
+          const j = await res.json();
+          assert.equal(j.fallback, 'browser');
+          saw429 = true;
+          break;
+        }
+        assert.equal(res.status, 200);
+      }
+      assert.equal(saw429, true);
+    } finally {
+      aiEngine.synthesizeStoryTts = origSynth;
+    }
+
+    // Verify cache pruner cleans stale .tmp and enforces maxFiles
+    const ttsDir = path.join(tmpDir, 'tts');
+    fs.mkdirSync(ttsDir, { recursive: true });
+    const oldMs = Date.now() - 120 * 1000;
+    const staleTmp = path.join(ttsDir, 'stale.mp3.tmp');
+    fs.writeFileSync(staleTmp, 'x');
+    fs.utimesSync(staleTmp, new Date(oldMs), new Date(oldMs));
+    for (let i = 0; i < 5; i += 1) {
+      const f = path.join(ttsDir, `clip_${i}.mp3`);
+      fs.writeFileSync(f, `audio-${i}`);
+      const t = new Date(Date.now() - (10 - i) * 1000);
+      fs.utimesSync(f, t, t);
+    }
+    const pruned = aiEngine.pruneTtsCache({ maxFiles: 3, maxBytes: 1024 * 1024 });
+    assert.equal(fs.existsSync(staleTmp), false);
+    assert.equal(pruned.remaining, 3);
+    assert.equal(pruned.removed, 2);
+  });
 });

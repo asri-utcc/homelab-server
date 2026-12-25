@@ -325,30 +325,105 @@ function buildWavHeader(pcmLength, sampleRate = 24000, channels = 1, bitsPerSamp
   return buf;
 }
 
+// TTS concurrency, in-flight dedup & disk cache bounds
+const inFlightTts = new Map();
+let activeTtsJobs = 0;
+const MAX_CONCURRENT_TTS = 3;
+const TTS_CACHE_MAX_FILES = 400;
+const TTS_CACHE_MAX_BYTES = 40 * 1024 * 1024; // 40 MB
+
+function pruneTtsCache({ maxFiles = TTS_CACHE_MAX_FILES, maxBytes = TTS_CACHE_MAX_BYTES } = {}) {
+  try {
+    if (!fs.existsSync(TTS_CACHE_DIR)) return { removed: 0, remaining: 0, bytes: 0 };
+    const now = Date.now();
+    const files = [];
+    for (const name of fs.readdirSync(TTS_CACHE_DIR)) {
+      const fullPath = path.join(TTS_CACHE_DIR, name);
+      try {
+        const st = fs.statSync(fullPath);
+        if (!st.isFile()) continue;
+        // Clean stale temp files left by aborted runs
+        if (name.endsWith('.tmp') && (now - st.mtimeMs) > 60 * 1000) {
+          fs.unlinkSync(fullPath);
+          continue;
+        }
+        if (!name.endsWith('.mp3')) continue;
+        files.push({ fullPath, size: st.size, mtimeMs: st.mtimeMs });
+      } catch (_) {}
+    }
+    let totalBytes = files.reduce((acc, f) => acc + f.size, 0);
+    let removed = 0;
+    if (files.length > maxFiles || totalBytes > maxBytes) {
+      files.sort((a, b) => a.mtimeMs - b.mtimeMs);
+      while (files.length > maxFiles || totalBytes > maxBytes) {
+        const oldest = files.shift();
+        if (!oldest) break;
+        try {
+          fs.unlinkSync(oldest.fullPath);
+          totalBytes -= oldest.size;
+          removed += 1;
+        } catch (_) {}
+      }
+    }
+    return { removed, remaining: files.length, bytes: totalBytes };
+  } catch (_) {
+    return { removed: 0, remaining: 0, bytes: 0 };
+  }
+}
+
+async function runEdgeTtsAtomic(args, outPath) {
+  if (fs.existsSync(outPath)) return { cached: true };
+  if (inFlightTts.has(outPath)) {
+    await inFlightTts.get(outPath);
+    return { cached: true };
+  }
+  if (activeTtsJobs >= MAX_CONCURRENT_TTS) {
+    throw Object.assign(new Error('TTS busy, please retry'), { status: 503 });
+  }
+  fs.mkdirSync(TTS_CACHE_DIR, { recursive: true });
+  const tmpPath = `${outPath}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+  const job = (async () => {
+    activeTtsJobs += 1;
+    try {
+      await new Promise((resolve, reject) => {
+        execFile(env.EDGE_TTS_BIN, [...args, '--write-media', tmpPath], { timeout: 15000 }, (err, _so, se) => {
+          if (err) reject(new Error(`edge-tts failed: ${se || err.message}`));
+          else resolve();
+        });
+      });
+      const st = fs.statSync(tmpPath);
+      if (!st.size) throw new Error('edge-tts produced empty file');
+      fs.renameSync(tmpPath, outPath);
+      // Opportunistic lightweight prune every ~20 new files
+      if (Math.random() < 0.05) pruneTtsCache();
+    } catch (err) {
+      try { if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath); } catch (_) {}
+      throw err;
+    } finally {
+      activeTtsJobs = Math.max(0, activeTtsJobs - 1);
+      inFlightTts.delete(outPath);
+    }
+  })();
+  inFlightTts.set(outPath, job);
+  await job;
+  return { cached: false };
+}
+
 async function synthesizeEdgeTts(text, teacherId) {
+  const clean = String(text || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 1200);
+  if (!clean) throw Object.assign(new Error('Text is required'), { status: 400 });
   const teacher = getTeacher(teacherId);
   const v = teacher.voices.edge;
-  const hash = crypto.createHash('sha1').update(`edge|${v.voice}|${v.rate}|${v.pitch}|${text}`).digest('hex');
+  const hash = crypto.createHash('sha1').update(`edge|${v.voice}|${v.rate}|${v.pitch}|${clean}`).digest('hex');
   const outPath = path.join(TTS_CACHE_DIR, `${hash}.mp3`);
-  if (fs.existsSync(outPath)) {
-    return { audioBase64: fs.readFileSync(outPath).toString('base64'), mimeType: 'audio/mpeg', costThb: 0, cached: true };
-  }
-
-  await new Promise((resolve, reject) => {
-    execFile(env.EDGE_TTS_BIN, [
-      '--voice', v.voice,
-      `--rate=${v.rate}`,
-      `--pitch=${v.pitch}`,
-      '--text', text,
-      '--write-media', outPath
-    ], { timeout: 15000 }, (err, _so, se) => {
-      if (err) reject(new Error(`edge-tts failed: ${se || err.message}`));
-      else resolve();
-    });
-  });
-
-  const buf = fs.readFileSync(outPath);
-  return { audioBase64: buf.toString('base64'), mimeType: 'audio/mpeg', costThb: 0, cached: false };
+  const { cached } = await runEdgeTtsAtomic([
+    '--voice', v.voice,
+    `--rate=${v.rate}`,
+    `--pitch=${v.pitch}`,
+    '--text', clean
+  ], outPath);
+  const buf = await fs.promises.readFile(outPath);
+  return { audioBase64: buf.toString('base64'), mimeType: 'audio/mpeg', costThb: 0, cached };
 }
 
 /**
@@ -364,22 +439,13 @@ async function synthesizeStoryTts({ text, teacherId = 'maya', pace = 'normal' } 
   const pitch = pace === 'bedtime' ? '-4Hz' : (baseVoice.pitch || '+0Hz');
   const hash = crypto.createHash('sha1').update(`story|${baseVoice.voice}|${rate}|${pitch}|${clean}`).digest('hex');
   const outPath = path.join(TTS_CACHE_DIR, `story_${hash}.mp3`);
-  if (fs.existsSync(outPath)) {
-    return { filePath: outPath, mimeType: 'audio/mpeg', cached: true, costThb: 0 };
-  }
-  await new Promise((resolve, reject) => {
-    execFile(env.EDGE_TTS_BIN, [
-      '--voice', baseVoice.voice,
-      `--rate=${rate}`,
-      `--pitch=${pitch}`,
-      '--text', clean,
-      '--write-media', outPath
-    ], { timeout: 15000 }, (err, _so, se) => {
-      if (err) reject(new Error(`edge-tts story failed: ${se || err.message}`));
-      else resolve();
-    });
-  });
-  return { filePath: outPath, mimeType: 'audio/mpeg', cached: false, costThb: 0 };
+  const { cached } = await runEdgeTtsAtomic([
+    '--voice', baseVoice.voice,
+    `--rate=${rate}`,
+    `--pitch=${pitch}`,
+    '--text', clean
+  ], outPath);
+  return { filePath: outPath, mimeType: 'audio/mpeg', cached, costThb: 0 };
 }
 
 async function synthesizeGeminiTts(text, teacherId, conn = getDb()) {
@@ -849,6 +915,7 @@ module.exports = {
   callGeminiDirectBrain,
   synthesizeTeacherSpeech,
   synthesizeStoryTts,
+  pruneTtsCache,
   createSimliSession,
   recordTelemetry,
   getBenchmarkSummary,

@@ -278,23 +278,45 @@ function recordStoryProgress(studentId, storyId, payload = {}, conn = getDb()) {
   const existing = conn.prepare('SELECT * FROM student_story_progress WHERE student_id = ? AND story_id = ?').get(studentId, storyId);
   const prevCompleted = existing ? Number(existing.completed_count) || 0 : 0;
   const prevSticker = existing ? Boolean(existing.sticker_unlocked) : false;
+  const prevLastRewardDate = existing && existing.last_reward_date ? String(existing.last_reward_date) : '';
 
-  // Star reward logic: generous first completion (3-5 stars), gentle replay bonus (1 star)
+  // Ensure daily quest row exists before checking daily reward caps
+  getOrCreateDailyQuest(studentId, conn);
+  const questRow = conn.prepare('SELECT * FROM student_daily_quests WHERE student_id = ? AND date_key = ?').get(studentId, dateKey) || {};
+  const prevStoriesReadToday = Number(questRow.stories_read) || 0;
+  const prevHotspotsToday = Number(questRow.hotspots_tapped) || 0;
+
+  // Anti-farming star reward logic:
+  // - First completion ever: 3-5 stars (based on post-story quiz score) + exclusive sticker
+  // - Replay: +1 star max ONCE per story per Bangkok day, capped at 3 rewarded stories/day
   let starsAwarded = 0;
+  let alreadyRewardedToday = false;
+  let rewardCapReached = false;
   let newlyUnlockedSticker = null;
   if (completed) {
-    starsAwarded = prevCompleted === 0 ? (3 + Math.min(2, quizScore)) : 1;
+    if (prevLastRewardDate === dateKey) {
+      alreadyRewardedToday = true;
+      starsAwarded = 0;
+    } else if (prevCompleted === 0) {
+      starsAwarded = 3 + Math.min(2, quizScore);
+    } else if (prevStoriesReadToday < 3) {
+      starsAwarded = 1;
+    } else {
+      rewardCapReached = true;
+      starsAwarded = 0;
+    }
     if (!prevSticker && story.rewardSticker) newlyUnlockedSticker = story.rewardSticker;
   }
 
   const nextCompleted = prevCompleted + (completed ? 1 : 0);
   const nextStickerUnlocked = prevSticker || completed ? 1 : 0;
+  const nextLastRewardDate = starsAwarded > 0 ? dateKey : prevLastRewardDate;
 
   conn.prepare(`
     INSERT INTO student_story_progress (
       student_id, story_id, pages_read, hotspots_found, completed_count,
-      best_quiz_score, stars_earned, sticker_unlocked, last_read_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      best_quiz_score, stars_earned, sticker_unlocked, last_reward_date, last_read_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(student_id, story_id) DO UPDATE SET
       pages_read = MAX(pages_read, excluded.pages_read),
       hotspots_found = MAX(hotspots_found, excluded.hotspots_found),
@@ -302,17 +324,18 @@ function recordStoryProgress(studentId, storyId, payload = {}, conn = getDb()) {
       best_quiz_score = MAX(best_quiz_score, excluded.best_quiz_score),
       stars_earned = stars_earned + excluded.stars_earned,
       sticker_unlocked = MAX(sticker_unlocked, excluded.sticker_unlocked),
+      last_reward_date = excluded.last_reward_date,
       last_read_at = excluded.last_read_at
   `).run(
     studentId, storyId, pagesRead, hotspotsFound, nextCompleted,
-    quizScore, starsAwarded, nextStickerUnlocked, nowIso
+    quizScore, starsAwarded, nextStickerUnlocked, nextLastRewardDate, nowIso
   );
 
-  // Award stars & pet XP
+  // Award stars & pet XP (only when not capped/already rewarded)
   if (starsAwarded > 0) {
     conn.prepare('UPDATE students SET total_stars = total_stars + ?, pet_xp = pet_xp + ?, pet_happiness = MIN(100, pet_happiness + 8) WHERE id = ?')
       .run(starsAwarded, completed ? 15 : 5, studentId);
-  } else if (newHotspots > 0) {
+  } else if (!completed && newHotspots > 0 && prevHotspotsToday < 10) {
     conn.prepare('UPDATE students SET pet_xp = pet_xp + ? WHERE id = ?')
       .run(Math.min(6, newHotspots * 2), studentId);
   }
@@ -329,7 +352,6 @@ function recordStoryProgress(studentId, storyId, payload = {}, conn = getDb()) {
   }
 
   // Update Daily Quest
-  getOrCreateDailyQuest(studentId, conn);
   if (completed || newHotspots > 0) {
     conn.prepare(`
       UPDATE student_daily_quests
@@ -342,6 +364,8 @@ function recordStoryProgress(studentId, storyId, payload = {}, conn = getDb()) {
 
   return {
     starsAwarded,
+    alreadyRewardedToday,
+    rewardCapReached,
     newlyUnlockedSticker,
     state: getStudentStoryWorldState(studentId, conn)
   };
@@ -361,27 +385,54 @@ function recordPhonicsProgress(studentId, unitId, payload = {}, conn = getDb()) 
   const existing = conn.prepare('SELECT * FROM student_phonics_progress WHERE student_id = ? AND unit_id = ?').get(studentId, unitId);
   const prevCount = existing ? Number(existing.blends_completed) || 0 : 0;
   const prevSticker = existing ? Boolean(existing.sticker_unlocked) : false;
+  const prevLastRewardDate = existing && existing.last_reward_date ? String(existing.last_reward_date) : '';
 
+  getOrCreateDailyQuest(studentId, conn);
+  const questRow = conn.prepare('SELECT * FROM student_daily_quests WHERE student_id = ? AND date_key = ?').get(studentId, dateKey) || {};
+  const prevPhonicsPlayedToday = Number(questRow.phonics_played) || 0;
+
+  // Anti-farming logic:
+  // - Must pass quiz (>= 50%) to earn stars or unlock sticker
+  // - First pass ever: 4 stars + sticker
+  // - Replay pass: +2 stars max ONCE per unit per Bangkok day, capped at 3 rewarded plays/day
   const passed = score >= Math.ceil(total * 0.5);
-  const starsAwarded = prevCount === 0 ? (passed ? 4 : 2) : (passed ? 2 : 1);
+  let starsAwarded = 0;
+  let alreadyRewardedToday = false;
+  let rewardCapReached = false;
+  if (passed) {
+    if (prevLastRewardDate === dateKey) {
+      alreadyRewardedToday = true;
+      starsAwarded = 0;
+    } else if (!prevSticker) {
+      starsAwarded = 4;
+    } else if (prevPhonicsPlayedToday < 3) {
+      starsAwarded = 2;
+    } else {
+      rewardCapReached = true;
+      starsAwarded = 0;
+    }
+  }
   const newlyUnlockedSticker = (!prevSticker && passed && unit.rewardSticker) ? unit.rewardSticker : null;
+  const nextLastRewardDate = starsAwarded > 0 ? dateKey : prevLastRewardDate;
 
   conn.prepare(`
     INSERT INTO student_phonics_progress (
-      student_id, unit_id, blends_completed, best_score, stars_earned, sticker_unlocked, last_played_at
-    ) VALUES (?, ?, 1, ?, ?, ?, ?)
+      student_id, unit_id, blends_completed, best_score, stars_earned, sticker_unlocked, last_reward_date, last_played_at
+    ) VALUES (?, ?, 1, ?, ?, ?, ?, ?)
     ON CONFLICT(student_id, unit_id) DO UPDATE SET
       blends_completed = blends_completed + 1,
       best_score = MAX(best_score, excluded.best_score),
       stars_earned = stars_earned + excluded.stars_earned,
       sticker_unlocked = MAX(sticker_unlocked, excluded.sticker_unlocked),
+      last_reward_date = excluded.last_reward_date,
       last_played_at = excluded.last_played_at
-  `).run(studentId, unitId, score, starsAwarded, (prevSticker || passed) ? 1 : 0, nowIso);
+  `).run(studentId, unitId, score, starsAwarded, (prevSticker || passed) ? 1 : 0, nextLastRewardDate, nowIso);
 
-  conn.prepare('UPDATE students SET total_stars = total_stars + ?, pet_xp = pet_xp + 12, pet_happiness = MIN(100, pet_happiness + 6) WHERE id = ?')
-    .run(starsAwarded, studentId);
+  if (starsAwarded > 0) {
+    conn.prepare('UPDATE students SET total_stars = total_stars + ?, pet_xp = pet_xp + 12, pet_happiness = MIN(100, pet_happiness + 6) WHERE id = ?')
+      .run(starsAwarded, studentId);
+  }
 
-  getOrCreateDailyQuest(studentId, conn);
   conn.prepare(`
     UPDATE student_daily_quests
     SET phonics_played = phonics_played + 1, updated_at = ?
@@ -389,7 +440,10 @@ function recordPhonicsProgress(studentId, unitId, payload = {}, conn = getDb()) 
   `).run(nowIso, studentId, dateKey);
 
   return {
+    passed,
     starsAwarded,
+    alreadyRewardedToday,
+    rewardCapReached,
     newlyUnlockedSticker,
     state: getStudentStoryWorldState(studentId, conn)
   };
@@ -437,7 +491,13 @@ function interactWithPet(studentId, action = 'pet', conn = getDb()) {
   const dateKey = bkkDateKey();
   const isFeed = action === 'feed';
   const happyBoost = isFeed ? 15 : 8;
-  const xpBoost = isFeed ? 8 : 4;
+
+  // Cap daily pet XP gains at 10 interactions/day while keeping speech & happiness fun
+  getOrCreateDailyQuest(studentId, conn);
+  const questRow = conn.prepare('SELECT pet_interactions FROM student_daily_quests WHERE student_id = ? AND date_key = ?').get(studentId, dateKey) || {};
+  const prevInteractions = Number(questRow.pet_interactions) || 0;
+  const xpCapReached = prevInteractions >= 10;
+  const xpBoost = xpCapReached ? 0 : (isFeed ? 8 : 4);
 
   conn.prepare(`
     UPDATE students
@@ -447,16 +507,20 @@ function interactWithPet(studentId, action = 'pet', conn = getDb()) {
     WHERE id = ?
   `).run(happyBoost, xpBoost, isFeed ? 1 : 0, nowIso, studentId);
 
-  if (isFeed) {
-    getOrCreateDailyQuest(studentId, conn);
-    conn.prepare('UPDATE student_daily_quests SET pet_fed = pet_fed + 1, updated_at = ? WHERE student_id = ? AND date_key = ?')
-      .run(nowIso, studentId, dateKey);
-  }
+  conn.prepare(`
+    UPDATE student_daily_quests
+    SET pet_fed = pet_fed + ?,
+        pet_interactions = pet_interactions + 1,
+        updated_at = ?
+    WHERE student_id = ? AND date_key = ?
+  `).run(isFeed ? 1 : 0, nowIso, studentId, dateKey);
 
   const fresh = conn.prepare('SELECT * FROM students WHERE id = ?').get(studentId);
   const speech = PET_SPEECHES[Math.floor(Math.random() * PET_SPEECHES.length)];
   return {
     action: isFeed ? 'feed' : 'pet',
+    xpAwarded: xpBoost,
+    xpCapReached,
     speech,
     pet: computePetState(fresh),
     dailyQuest: getOrCreateDailyQuest(studentId, conn)

@@ -916,12 +916,17 @@
     }
 
     const stk = res.newlyUnlockedSticker || story.rewardSticker;
+    const starChipText = res.starsAwarded > 0
+      ? `⭐ รับเพิ่ม +${res.starsAwarded} ดาว`
+      : (res.alreadyRewardedToday
+        ? '✨ วันนี้รับดาวจากเรื่องนี้แล้ว · กลับมาเล่นรับใหม่พรุ่งนี้นะ!'
+        : (res.rewardCapReached ? '✨ ครบโควตาดาวนิทานวันนี้แล้ว · ฝึกอ่านต่อได้ตลอดเลย!' : '⭐ อ่านจบสำเร็จ!'));
     body.innerHTML = `
       <div class="sw-victory-card">
         <div style="font-size:4.2rem">🏆</div>
         <h2>ยอดเยี่ยมมาก! อ่านจบ "${esc(story.titleTh)}" แล้ว!</h2>
-        <div class="row center gap-sm" style="justify-content:center">
-          <span class="shop-wallet-pill gold">⭐ รับเพิ่ม +${res.starsAwarded || 0} ดาว</span>
+        <div class="row center gap-sm" style="justify-content:center;flex-wrap:wrap">
+          <span class="shop-wallet-pill gold">${starChipText}</span>
           <span class="shop-wallet-pill">🎮 มินิเกม ${score}/${total}</span>
           <span class="shop-wallet-pill">🔍 ค้นพบ ${hotspotsFound} จุด</span>
         </div>
@@ -1204,12 +1209,20 @@
         } catch (_) {}
       }
       const stk = res.newlyUnlockedSticker || u.rewardSticker;
+      const passedQuiz = res.passed !== false && score >= Math.ceil(total * 0.5);
+      const phStarText = res.starsAwarded > 0
+        ? `⭐ รับเพิ่ม +${res.starsAwarded} ดาว`
+        : (!passedQuiz
+          ? '💪 อีกนิดเดียว! ตอบถูกอย่างน้อยครึ่งหนึ่งเพื่อรับดาวนะ'
+          : (res.alreadyRewardedToday
+            ? '✨ วันนี้รับดาวจากด่านนี้แล้ว · ฝึกออกเสียงซ้ำได้ตลอด!'
+            : (res.rewardCapReached ? '✨ ครบโควตาดาวโฟนิกส์วันนี้แล้ว · กลับมาเก็บใหม่พรุ่งนี้นะ!' : '⭐ ฝึกจบแล้ว!')));
       body.innerHTML = `
         <div class="sw-victory-card">
-          <div style="font-size:4rem">🚂🌟</div>
-          <h2>ผ่านด่าน "${esc(u.titleTh)}" แล้ว!</h2>
-          <div class="row center gap-sm" style="justify-content:center">
-            <span class="shop-wallet-pill gold">⭐ รับเพิ่ม +${res.starsAwarded || 0} ดาว</span>
+          <div style="font-size:4rem">${passedQuiz ? '🚂🌟' : '🚂💪'}</div>
+          <h2>${passedQuiz ? `ผ่านด่าน "${esc(u.titleTh)}" แล้ว!` : `เก่งมากที่ลองเล่น "${esc(u.titleTh)}"!`}</h2>
+          <div class="row center gap-sm" style="justify-content:center;flex-wrap:wrap">
+            <span class="shop-wallet-pill gold">${phStarText}</span>
             <span class="shop-wallet-pill">🎯 คะแนนควิซ ${score}/${total}</span>
           </div>
           ${stk ? `

@@ -157,11 +157,15 @@ export class InputController {
       if (shouldBoxSelect && this.dragStart.button === 0) {
         this.uiState.boxSelect = { x1: this.dragStart.sx, y1: this.dragStart.sy, x2: sx, y2: sy };
       } else {
-        // Camera Pan (1-finger touch drag or middle/right mouse drag)
-        const dx = (sx - this.dragStart.sx) / this.game.camera.zoom;
-        const dy = (sy - this.dragStart.sy) / this.game.camera.zoom;
-        this.game.camera.x = this.dragStart.camX - dx;
-        this.game.camera.y = this.dragStart.camY - dy;
+        // Camera Pan aligned with 3D yaw angle (1-finger touch drag or middle/right mouse drag)
+        const sdx = (sx - this.dragStart.sx) / this.game.camera.zoom;
+        const sdy = (sy - this.dragStart.sy) / this.game.camera.zoom;
+        const yaw = this.renderer.yawAngle || 0;
+        const cYaw = Math.cos(yaw), sYaw = Math.sin(yaw);
+        const wdx = sdx * cYaw + sdy * sYaw;
+        const wdy = -sdx * sYaw + sdy * cYaw;
+        this.game.camera.x = this.dragStart.camX - wdx;
+        this.game.camera.y = this.dragStart.camY - wdy;
         this.game.clampCamera(this.renderer.width, this.renderer.height);
       }
     });
@@ -461,7 +465,9 @@ export class InputController {
       } else if (e.code === 'Space') {
         const hq = this.game.buildings.find(b => b.owner === 1 && b.type === 'hq');
         if (hq) this.game.centerCameraOn(hq.x, hq.y, this.renderer.width, this.renderer.height);
-      } else if (e.code === 'Digit1') this.game.setFormation('standard');
+      } else if (e.code === 'KeyQ' && this.renderer.rotateCamera) this.renderer.rotateCamera(-Math.PI / 4);
+      else if (e.code === 'KeyE' && this.renderer.rotateCamera) this.renderer.rotateCamera(Math.PI / 4);
+      else if (e.code === 'Digit1') this.game.setFormation('standard');
       else if (e.code === 'Digit2') this.game.setFormation('wedge');
       else if (e.code === 'Digit3') this.game.setFormation('phalanx');
       else if (e.code === 'Digit4') this.game.setFormation('dispersed');
@@ -472,11 +478,17 @@ export class InputController {
   updateKeyboardPan(dt) {
     if (!this.game.running || this.keys.size === 0) return;
     const spd = (560 / this.game.camera.zoom) * dt;
-    let moved = false;
-    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) { this.game.camera.y -= spd; moved = true; }
-    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) { this.game.camera.y += spd; moved = true; }
-    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) { this.game.camera.x -= spd; moved = true; }
-    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) { this.game.camera.x += spd; moved = true; }
-    if (moved) this.game.clampCamera(this.renderer.width, this.renderer.height);
+    let sx = 0, sy = 0;
+    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) sy -= spd;
+    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) sy += spd;
+    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) sx -= spd;
+    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) sx += spd;
+    if (sx !== 0 || sy !== 0) {
+      const yaw = this.renderer.yawAngle || 0;
+      const cYaw = Math.cos(yaw), sYaw = Math.sin(yaw);
+      this.game.camera.x += sx * cYaw + sy * sYaw;
+      this.game.camera.y += -sx * sYaw + sy * cYaw;
+      this.game.clampCamera(this.renderer.width, this.renderer.height);
+    }
   }
 }

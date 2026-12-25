@@ -123,16 +123,20 @@ export class RTSGame {
       2: this._makePlayer(2, this.options.enemyFaction, this.options.enemyStartCredits || this.options.startCredits)
     };
 
-    // Spawn Player Base
+    // Spawn Player Base & Imperial Vanguard with Warlord Hero!
     const ps = this.mapData.def.playerStart;
     const pHQ = this._createBuilding(1, 'hq', ps.tx - 1, ps.ty - 1, true);
     this._createBuilding(1, 'power', ps.tx - 4, ps.ty - 1, true);
     this._createBuilding(1, 'refinery', ps.tx - 1, ps.ty + 3, true);
+    this._createBuilding(1, 'barracks', ps.tx + 3, ps.ty - 2, true);
     this._spawnUnit(1, 'harvester', (ps.tx + 0.5) * TILE_SIZE, (ps.ty + 5.6) * TILE_SIZE);
-    // Starting escort squad
-    this._spawnUnit(1, 'scout', (ps.tx + 3.5) * TILE_SIZE, (ps.ty + 0.5) * TILE_SIZE);
-    this._spawnUnit(1, 'rifle', (ps.tx + 3.5) * TILE_SIZE, (ps.ty - 0.8) * TILE_SIZE);
-    this._spawnUnit(1, 'rifle', (ps.tx + 3.5) * TILE_SIZE, (ps.ty + 1.8) * TILE_SIZE);
+    // Legendary Warlord Hero + Starting Escort Regiments (instant Three Kingdoms action!)
+    const pHero = this._spawnUnit(1, 'hero', (ps.tx + 4.4) * TILE_SIZE, (ps.ty + 1.2) * TILE_SIZE);
+    this._spawnUnit(1, 'tank', (ps.tx + 5.4) * TILE_SIZE, (ps.ty + 0.2) * TILE_SIZE);
+    this._spawnUnit(1, 'scout', (ps.tx + 5.2) * TILE_SIZE, (ps.ty + 2.4) * TILE_SIZE);
+    this._spawnUnit(1, 'rifle', (ps.tx + 3.6) * TILE_SIZE, (ps.ty + 2.6) * TILE_SIZE);
+    this._spawnUnit(1, 'rifle', (ps.tx + 3.6) * TILE_SIZE, (ps.ty + 3.6) * TILE_SIZE);
+    if (pHero) this.selectedUnitIds.add(pHero.id);
 
     // Spawn Neutral Oil Derricks
     for (const d of this.mapData.oilDerricks) {

@@ -4,8 +4,14 @@ import { FACTIONS, TECH_UPGRADES, TACTICAL_POWERS, FORMATIONS } from '../config/
 import { MAPS, CAMPAIGN_MISSIONS } from '../config/maps.js';
 import { SoundEngine } from '../engine/audio.js';
 import { RTSGame } from '../engine/game.js';
-import { BattlefieldRenderer } from '../engine/renderer.js';
+import { BattlefieldRenderer } from '../engine/renderer3d.js';
 import { InputController } from './input.js';
+
+const PORTRAITS = {
+  jade: 'assets/portrait-jade.jpg',
+  crimson: 'assets/portrait-crimson.jpg',
+  solar: 'assets/portrait-solar.jpg'
+};
 
 const $ = (id) => document.getElementById(id);
 
@@ -36,11 +42,11 @@ class GameApp {
     };
 
     this.skirmishCfg = {
-      playerFaction: 'solar',
+      playerFaction: 'jade',
       enemyFaction: 'crimson',
       mapId: 'twin_bridges',
       difficulty: 'normal',
-      startCredits: 2400,
+      startCredits: 2800,
       fogOfWar: true,
       superweapons: true
     };
@@ -102,6 +108,34 @@ class GameApp {
 
   _bindStaticUI() {
     // Menu Navigation
+    if ($('btnQuickPlay')) {
+      $('btnQuickPlay').onclick = () => {
+        this.sound.unlock();
+        this.sound.play('skill');
+        this.startBattle({
+          mode: 'skirmish',
+          playerFaction: 'jade',
+          enemyFaction: 'crimson',
+          mapId: 'twin_bridges',
+          difficulty: 'normal',
+          startCredits: 2800,
+          fogOfWar: true,
+          superweapons: true
+        });
+      };
+    }
+    document.querySelectorAll('.warlord-chip').forEach(chip => {
+      chip.onclick = () => {
+        this.sound.unlock();
+        this.sound.play('ui_click');
+        this.skirmishCfg.playerFaction = chip.dataset.quickFaction || 'jade';
+        if (this.skirmishCfg.enemyFaction === this.skirmishCfg.playerFaction) {
+          this.skirmishCfg.enemyFaction = this.skirmishCfg.playerFaction === 'crimson' ? 'jade' : 'crimson';
+        }
+        this._renderMenus();
+        this.showScreen('skirmishScreen');
+      };
+    });
     $('btnOpenCampaign').onclick = () => { this.sound.unlock(); this.sound.play('ui_click'); this.showScreen('campaignScreen'); };
     $('btnOpenSkirmish').onclick = () => { this.sound.unlock(); this.sound.play('ui_click'); this.showScreen('skirmishScreen'); };
     $('btnOpenFortress').onclick = () => { this.sound.unlock(); this.sound.play('ui_click'); this.showScreen('fortressScreen'); };
@@ -130,7 +164,23 @@ class GameApp {
       });
     };
 
-    // Top HUD Controls
+    // Top HUD Controls & 3D Camera Controls
+    if ($('btnCamPitch')) {
+      $('btnCamPitch').onclick = () => {
+        const label = this.renderer.cyclePitch();
+        this.sound.play('ui_click');
+        this.pushAlert(`🎥 มุมกล้อง 3D: ${label}`, 'info');
+      };
+    }
+    if ($('btnCamRotate')) {
+      $('btnCamRotate').onclick = () => {
+        this.renderer.rotateCamera(Math.PI / 4);
+        this.sound.play('ui_click');
+      };
+    }
+    if ($('btnCommanderAvatar')) {
+      $('btnCommanderAvatar').onclick = () => $('btnJumpHero')?.click();
+    }
     $('btnMute').onclick = () => {
       this.sound.unlock();
       this.sound.muted = !this.sound.muted;
@@ -391,7 +441,13 @@ class GameApp {
       btn.className = `faction-pick ${f.id === activeId ? 'active' : ''}`;
       btn.style.setProperty('--fc', f.color);
       btn.innerHTML = `
-        <div class="fp-top"><span class="fp-emblem">${f.emblem}</span><b>${f.name}</b></div>
+        <div class="fp-header">
+          <img class="fp-portrait" src="${PORTRAITS[f.id] || PORTRAITS.jade}" alt="${f.hero.name}">
+          <div>
+            <div class="fp-top"><span class="fp-emblem">${f.emblem}</span><b>${f.name}</b></div>
+            <div class="fp-hero-name">👑 ${f.hero.name} • ${f.hero.title}</div>
+          </div>
+        </div>
         <div class="fp-motto">${f.motto}</div>
         <ul class="fp-traits">${f.traits.map(t => `<li>${t}</li>`).join('')}</ul>
       `;
@@ -434,9 +490,14 @@ class GameApp {
     this.closeAllModals();
     this.cancelActiveMode();
     this.showScreen('hudOverlay');
+    this.renderer.resetCameraAngle();
     this.game.startMatch(opts);
-    // Start slightly zoomed out on narrow phones so player sees whole base immediately!
-    this.game.camera.zoom = window.innerWidth < 768 ? 0.72 : 0.95;
+    // Sync Commander Warlord portraits on top-left badge & right roster!
+    const portraitSrc = PORTRAITS[opts.playerFaction] || PORTRAITS.jade;
+    if ($('hudCommanderImg')) $('hudCommanderImg').src = portraitSrc;
+    if ($('rosterHeroImg')) $('rosterHeroImg').src = portraitSrc;
+    // Start slightly zoomed out on narrow phones so player sees whole 3D fortress immediately!
+    this.game.camera.zoom = window.innerWidth < 768 ? 0.72 : 0.96;
     const hq = this.game.buildings.find(b => b.owner === 1 && b.type === 'hq');
     if (hq) this.game.centerCameraOn(hq.x, hq.y, this.renderer.width, this.renderer.height);
     this.renderDrawerItems();
@@ -886,6 +947,8 @@ class GameApp {
       this.input.updateKeyboardPan(dt);
       this.game.update(dt);
       this.renderer.render(this.game, this.uiState);
+    } else if (this.renderer.renderShowcase) {
+      this.renderer.renderShowcase(dt);
     }
     requestAnimationFrame(() => this._loop());
   }

@@ -326,7 +326,9 @@ fun WebPortalScreen(
                                     return true
                                 }
                                 val host = uri.host.orEmpty()
-                                if (host == "127.0.0.1" || host == "localhost" || host.endsWith(".ts.net")) {
+                                val port = uri.port
+                                val isDefaultPort = (port == -1 || port == 443 || port == 80)
+                                if (host == "127.0.0.1" || host == "localhost" || (host.endsWith(".ts.net") && isDefaultPort)) {
                                     if (host.endsWith(".ts.net") && cleanBase.startsWith("http://127.0.0.1")) {
                                         val rewritten = buildString {
                                             append(cleanBase)

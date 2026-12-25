@@ -749,7 +749,7 @@ const bank = placeRing(new THREE.Group(), 2.75, 30.5);
   for (const s of [-4.6, 4.6]) { cyl(0.06, 0.06, 1.8, M.dark, s, 0.36, 4.2, bank, 6); const l = sph(0.2, new THREE.MeshStandardMaterial({ color: 0xfff3c4, emissive: 0xffd27a, emissiveIntensity: 0 }), s, 2.3, 4.2, bank); M.lampsExtra = (M.lampsExtra || []).concat(l.material); }
   bank.userData = { ticker, coin, coinM: M.gold, coins: [], scroll: 768, text: 'ONEPERCENT TRADING BOT' };
 }
-register('bank', bank, { title: 'ธนาคาร OnePercentBot', icon: '💹', anchorY: 14.5, radius: 7, lot: [12.5, 12], pm2: 'onepercentbot', link: 'https://homelab.tail285279.ts.net:6015/', linkLabel: 'เปิดหน้าบอท', ext: true });
+register('bank', bank, { title: 'ธนาคาร OnePercentBot', icon: '💹', anchorY: 14.5, radius: 7, lot: [12.5, 12], pm2: 'onepercentbot', link: '/tradebot/', linkLabel: 'เปิดหน้าบอท', ext: false });
 
 // บ้านอัจฉริยะ (Home Assistant + IoT dashboard) — บ้านโมเดิร์น 2 ชั้น สระว่ายน้ำ แผงโซลาร์
 const smarthome = placeRing(new THREE.Group(), 3.53, 29.5);

@@ -463,7 +463,7 @@ const SERVICE_TARGETS = [
     { id: 'samba', name: 'Samba SMB (Storage)', url: `\\\\192.168.1.123\\Homelab-Storage`, probe: { tcp: 445, ok: [0] } },
     { id: 'homeassistant', name: 'Home Assistant', url: `https://${TAIL_HOST}:8124/`, probe: { host: '127.0.0.1', port: 8123, path: '/', ok: [200, 301, 302, 405] } },
     { id: 'zigbee2mqtt', name: 'Zigbee2MQTT (Zigbee Hub)', url: `https://${TAIL_HOST}:8099/`, probe: { host: '127.0.0.1', port: 8099, path: '/', ok: [200, 301, 302] } },
-    { id: 'onepercentbot', name: 'OnePercent Trading Bot', url: `https://${TAIL_HOST}:6015/`, probe: { host: '127.0.0.1', port: 6015, path: '/', ok: [200, 301, 302] } },
+    { id: 'onepercentbot', name: 'OnePercent Trading Bot', url: `https://${TAIL_HOST}/tradebot/`, probe: { host: '127.0.0.1', port: 6015, path: '/health', ok: [200, 301, 302] } },
 ];
 
 function probe(target) {
@@ -1352,7 +1352,7 @@ const LINKS = [
     { id: 'samba', label: 'Samba Storage (SMB)', icon: 'hard-drive', url: `\\\\192.168.1.123\\Homelab-Storage` },
     { id: 'homeassistant', label: 'Home Assistant', icon: 'home', url: `https://${TAIL_HOST}:8124/` },
     { id: 'zigbee2mqtt', label: 'Zigbee2MQTT', icon: 'box', url: `https://${TAIL_HOST}:8099/` },
-    { id: 'onepercentbot', label: 'OnePercent Bot (Spot)', icon: 'trending-up', url: `https://${TAIL_HOST}:6015/` },
+    { id: 'onepercentbot', label: 'OnePercent Bot (Spot)', icon: 'trending-up', url: `https://${TAIL_HOST}/tradebot/` },
 ];
 
 const LAUNCHER_FILE = path.join(__dirname, 'launcher-config.json');

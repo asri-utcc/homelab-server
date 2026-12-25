@@ -1941,8 +1941,7 @@ body::before {
 
 /* ── Bottom Control Dock & Input Area ────────────────────────────────────── */
 .core-dock {
-  background: linear-gradient(180deg, rgba(6, 22, 35, 0.58) 0%, rgba(3, 12, 22, 0.84) 100%);
-  backdrop-filter: blur(14px);
+  background: linear-gradient(180deg, rgba(6, 22, 35, 0.90) 0%, rgba(3, 12, 22, 0.95) 100%);
   border: 1px solid rgba(0, 229, 255, 0.18);
   border-radius: 14px;
   margin: 0 14px 12px 14px;
@@ -2136,13 +2135,13 @@ body::before {
 
 .prompt-input-wrap {
   flex: 1;
-  background: rgba(2, 11, 17, 0.95);
+  background: rgba(2, 11, 17, 0.96);
   border: 1px solid rgba(0, 229, 255, 0.35);
+  border-radius: 10px 10px 2px 10px;
   padding: 6px 14px;
   display: flex;
   align-items: center;
-  transition: all 0.2s ease;
-  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 .prompt-input-wrap:focus-within {
   border-color: var(--cyan);
@@ -2150,17 +2149,21 @@ body::before {
 }
 .prompt-input {
   width: 100%;
-  background: none;
+  background: transparent;
   border: 0;
   color: var(--ink-1);
+  caret-color: var(--cyan);
   font-size: 14px;
-  font-family: inherit;
+  font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans Thai", "Leelawadee UI", Tahoma, sans-serif;
   resize: none;
+  min-height: 36px;
   height: 36px;
   max-height: 150px;
+  overflow-y: auto;
   outline: none;
-  line-height: 1.5;
-  padding-top: 6px;
+  line-height: 1.55;
+  padding: 6px 0;
+  -webkit-font-smoothing: antialiased;
 }
 .prompt-input::placeholder { color: var(--ink-muted); }
 
@@ -2853,12 +2856,13 @@ body::before {
     min-height: 38px;
   }
   .prompt-input {
-    height: 24px;
-    min-height: 24px;
+    height: 28px;
+    min-height: 28px;
     max-height: 120px;
     font-size: 16px;
-    line-height: 1.4;
-    padding: 0;
+    line-height: 1.5;
+    padding: 2px 0;
+    overflow-y: auto;
   }
   .field-input, .model-search-input, #qedit-prompt, #memory-editor {
     font-size: 16px !important;
@@ -4534,7 +4538,7 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
           <button type="button" id="btn-mic" class="btn-mic" title="สั่งการด้วยเสียง (คลิก หรือกด Alt+M เพื่อพูด/ส่ง)" aria-label="สั่งการด้วยเสียง">🎙️</button>
           <button type="button" id="btn-attach" class="btn-attach" title="แนบรูปภาพ (เลือกไฟล์, ลากวาง, หรือ Ctrl+V)" aria-label="แนบรูปภาพ">🖼️</button>
           <div class="prompt-input-wrap">
-            <textarea id="prompt-input" class="prompt-input" placeholder="พิมพ์คำสั่ง หรือวางรูปภาพ (Ctrl+V)..."></textarea>
+            <textarea id="prompt-input" class="prompt-input" rows="1" enterkeyhint="send" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="พิมพ์คำสั่ง หรือวางรูปภาพ (Ctrl+V)..."></textarea>
           </div>
           <div class="action-btns">
             <button type="button" id="btn-abort" class="btn btn-abort">⏹ หยุด</button>
@@ -5496,10 +5500,19 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
     try { return Boolean(window.frameElement && window.frameElement.getClientRects().length === 0); } catch (_) { return false; }
   })();
   const parkedFx = new Set();
+  let lastTypingAt = 0;
+  let isPromptComposing = false;
   function paneIsHidden() { return hostHidden || document.hidden; }
+  function isUserActivelyTyping() { return isPromptComposing || (Date.now() - lastTypingAt) < 900; }
   function scheduleFx(fn) {
     if (paneIsHidden()) parkedFx.add(fn);
-    else requestAnimationFrame(fn);
+    else if (isUserActivelyTyping()) {
+      // Yield main thread while typing/composing Thai so IME keystrokes never stall
+      setTimeout(() => {
+        if (paneIsHidden()) parkedFx.add(fn);
+        else requestAnimationFrame(fn);
+      }, 90);
+    } else requestAnimationFrame(fn);
   }
   function syncPaneVisibility() {
     if (paneIsHidden()) {
@@ -5636,7 +5649,7 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
     // ── Multi-layer drifting 3D starfield (far / mid / near bands) ─────────
     const REDUCED_MOTION = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     const IS_SMALL_VIEW = window.innerWidth < 760;
-    const STAR_TOTAL = REDUCED_MOTION ? 280 : (IS_SMALL_VIEW ? 640 : 1120);
+    const STAR_TOTAL = REDUCED_MOTION ? 180 : (IS_SMALL_VIEW ? 320 : 520);
     const HUE_POOL = [190, 195, 210, 270, 45, 158, 28, 320];
 
     function createStar(idx) {
@@ -5666,7 +5679,7 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
     for (let i = 0; i < stars.length; i += 11) stars[i].constellation = true;
 
     // ── Slow floating nebula dust motes (soft glowing bokeh drifting around) ─
-    const dust = Array.from({ length: REDUCED_MOTION ? 24 : 78 }, () => ({
+    const dust = Array.from({ length: REDUCED_MOTION ? 14 : (IS_SMALL_VIEW ? 24 : 38) }, () => ({
       x: Math.random() * (window.innerWidth || 1200),
       y: Math.random() * (window.innerHeight || 800),
       r: 16 + Math.random() * 52,
@@ -5802,9 +5815,9 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
     stage.addEventListener('pointercancel', releaseDrag);
 
     function resize() {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.max(1, window.innerWidth * dpr);
-      canvas.height = Math.max(1, window.innerHeight * dpr);
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      canvas.width = Math.max(1, Math.round(window.innerWidth * dpr));
+      canvas.height = Math.max(1, Math.round(window.innerHeight * dpr));
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
     resize();
@@ -5815,6 +5828,10 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
     let clock = 0;
 
     function frame(ts) {
+      if (canvas.style.display === 'none' || canvas.offsetParent === null && getComputedStyle(canvas).position !== 'fixed') {
+        scheduleFx(frame);
+        return;
+      }
       const w = window.innerWidth || 1200;
       const h = window.innerHeight || 800;
       // Normalized delta-time (1 = 60fps) so drift stays smooth on any refresh rate
@@ -10414,7 +10431,7 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
     if (isRunning) {
       // ── Enqueue task if AI is currently busy ──
       promptInput.value = '';
-    if (typeof autoResizePromptInput === 'function') autoResizePromptInput();
+    if (typeof autoResizePromptInput === 'function') autoResizePromptInput(true);
       try {
         const res = await fetch('/api/gemini/queue', {
           method: 'POST',
@@ -10442,7 +10459,7 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
     }
 
     promptInput.value = '';
-    if (typeof autoResizePromptInput === 'function') autoResizePromptInput();
+    if (typeof autoResizePromptInput === 'function') autoResizePromptInput(true);
     if (currentSessionMeta && (!currentSessionMeta.title || currentSessionMeta.title === 'แชทใหม่' || currentSessionMeta.title === 'New Chat')) {
       currentSessionMeta.title = prompt.replace(/\s+/g, ' ').trim().slice(0, 80);
       updateChatHeaderUI(currentSessionMeta, (currentSessionMeta.messageCount || 0) + 1);
@@ -10490,6 +10507,32 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '';
+      let streamRenderTimer = null;
+      let streamDirty = false;
+      const flushStreamRender = () => {
+        if (streamRenderTimer) {
+          clearTimeout(streamRenderTimer);
+          streamRenderTimer = null;
+        }
+        if (!streamDirty) return;
+        streamDirty = false;
+        setBodyContent(responseBody, fullOutput, false);
+        if (!isPromptComposing) scrollToBottom();
+      };
+      const scheduleStreamRender = () => {
+        streamDirty = true;
+        if (streamRenderTimer) return;
+        // Coalesce burst SSE chunks so typing/IME stays responsive during long AI replies
+        const delayMs = isUserActivelyTyping() ? 140 : 65;
+        streamRenderTimer = setTimeout(() => {
+          streamRenderTimer = null;
+          if (streamDirty) {
+            streamDirty = false;
+            setBodyContent(responseBody, fullOutput, false);
+            if (!isPromptComposing) scrollToBottom();
+          }
+        }, delayMs);
+      };
 
       while (true) {
         const { value, done } = await reader.read();
@@ -10517,11 +10560,11 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
               } else if (payload.type === 'stdout' || payload.type === 'stderr') {
                 fullOutput += payload.text;
                 window.BrowserVision?.noteStreamText?.(payload.text, currentSessionId);
-                setBodyContent(responseBody, fullOutput, false);
-                scrollToBottom();
+                scheduleStreamRender();
               } else if (payload.exitCode !== undefined) {
                 if (payload.error) fullOutput += '\n\n[Process exited: ' + payload.error + ']';
-                setBodyContent(responseBody, fullOutput, false);
+                streamDirty = true;
+                flushStreamRender();
                 if (responseBody && responseBody.parentElement && (payload.modelInfo || payload.tokenUsage)) {
                   applyAssistantMetaBadges(responseBody.parentElement, payload.modelInfo, payload.tokenUsage);
                 }
@@ -10530,6 +10573,7 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
           }
         }
       }
+      flushStreamRender();
 
       if (sendSid !== currentSessionId) return; // สลับห้องไปแล้ว → อย่าบันทึก/เช็คคิวด้วย id ห้องใหม่
       markAssistantMessageDone(responseBody, Date.now());
@@ -11185,6 +11229,7 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
   let isTranscribing = false;
   let autoSendAfterVoice = false;
   let baseText = '';
+  let userTypedDuringVoice = false;
   let voiceWakeLock = null;
   let voiceKeepScreenOn = false;
 
@@ -11286,7 +11331,7 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
       };
 
       recognition.onresult = (event) => {
-        if (!isVoiceListening || isRunning) return;
+        if (!isVoiceListening || isRunning || userTypedDuringVoice) return;
         let finalTranscript = '';
         let interimTranscript = '';
         for (let i = 0; i < event.results.length; ++i) {
@@ -11298,7 +11343,7 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
           }
         }
         const speech = (finalTranscript + interimTranscript).trim();
-        if (speech && isVoiceListening && !isRunning) {
+        if (speech && isVoiceListening && !isRunning && !userTypedDuringVoice && !isPromptComposing) {
           promptInput.value = baseText ? (baseText + ' ' + speech) : speech;
           promptInput.scrollTop = promptInput.scrollHeight;
         }
@@ -11325,6 +11370,7 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
   }
 
   async function startWhisperRecording() {
+    userTypedDuringVoice = false;
     baseText = promptInput.value ? promptInput.value.trim() : '';
     try {
       mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -11368,8 +11414,11 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
           if (data && data.ok) {
             const text = (data.text || '').trim();
             if (text) {
-              promptInput.value = baseText ? (baseText + ' ' + text) : text;
+              // Never clobber text the user manually typed while Whisper was transcribing
+              const curVal = userTypedDuringVoice ? (promptInput.value || '').trim() : baseText;
+              promptInput.value = curVal ? (curVal + ' ' + text) : text;
               promptInput.scrollTop = promptInput.scrollHeight;
+              if (typeof autoResizePromptInput === 'function') autoResizePromptInput();
               if (!autoSendAfterVoice) promptInput.focus();
             }
           } else {
@@ -11434,6 +11483,7 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
       return;
     }
     try {
+      userTypedDuringVoice = false;
       baseText = promptInput.value ? promptInput.value.trim() : '';
       acquireVoiceWakeLock();
       recognition.start();
@@ -11503,7 +11553,7 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
 
   // Global '+' hotkey: when no input is focused, 1st press starts voice, 2nd press stops & sends
   document.addEventListener('keydown', (e) => {
-    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+    if (e.isComposing || e.keyCode === 229 || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
     const isPlusKey = e.key === '+' || e.code === 'NumpadAdd';
     if (!isPlusKey) return;
 
@@ -11530,6 +11580,8 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
   });
   // Alt+M hotkey: works even while typing in the prompt box (uses e.code so it works on the Thai layout too)
   document.addEventListener('keydown', (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.getModifierState && e.getModifierState('AltGraph')) return;
     if (e.code !== 'KeyM' || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.repeat) return;
     if (document.querySelector('.modal-overlay.is-open')) return;
     e.preventDefault();
@@ -11545,7 +11597,7 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
   }, true);
   // Enter when focus is on the mic button / body (not a text field): send instead of re-toggling the mic
   document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.isComposing) return;
+    if (e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.isComposing || e.keyCode === 229) return;
     const ae = document.activeElement;
     const onMic = !!(btnMic && ae === btnMic);
     const onBody = !ae || ae === document.body;
@@ -11573,42 +11625,175 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
   });
   syncSttModeUi();
 
-  function autoResizePromptInput() {
+  let promptResizeRaf = 0;
+  let lastPromptHeightPx = '';
+  let promptCompositionTimer = 0;
+
+  function applyPromptHeight(forceCollapse = false) {
     if (!promptInput) return;
-    promptInput.style.height = 'auto';
     const maxH = window.innerWidth <= 768 ? 120 : 150;
-    const minH = window.innerWidth <= 768 ? 24 : 36;
+    const minH = window.innerWidth <= 768 ? 28 : 36;
+    const curVal = promptInput.value || '';
+    if (!curVal) {
+      const emptyH = minH + 'px';
+      if (lastPromptHeightPx !== emptyH || promptInput.style.height !== emptyH) {
+        promptInput.style.height = emptyH;
+        lastPromptHeightPx = emptyH;
+      }
+      return;
+    }
+    const prevScrollTop = promptInput.scrollTop;
+    const atBottom = (promptInput.scrollHeight - promptInput.clientHeight - prevScrollTop) <= 8;
+    // Never collapse style.height='auto' mid-composition (breaks Thai IME / caret on Chromium & Android WebView)
+    if (forceCollapse || !isPromptComposing) {
+      promptInput.style.height = 'auto';
+    }
     const nextH = Math.max(minH, Math.min(maxH, promptInput.scrollHeight));
-    promptInput.style.height = nextH + 'px';
+    const nextHPx = nextH + 'px';
+    if (lastPromptHeightPx !== nextHPx || promptInput.style.height !== nextHPx) {
+      promptInput.style.height = nextHPx;
+      lastPromptHeightPx = nextHPx;
+    }
+    if (atBottom && nextH >= maxH) {
+      promptInput.scrollTop = promptInput.scrollHeight;
+    } else if (!atBottom && prevScrollTop > 0) {
+      promptInput.scrollTop = prevScrollTop;
+    }
   }
+
+  function autoResizePromptInput(forceImmediate = false) {
+    if (!promptInput) return;
+    if (forceImmediate) {
+      if (promptResizeRaf) {
+        cancelAnimationFrame(promptResizeRaf);
+        promptResizeRaf = 0;
+      }
+      applyPromptHeight(true);
+      return;
+    }
+    if (promptResizeRaf) return;
+    promptResizeRaf = requestAnimationFrame(() => {
+      promptResizeRaf = 0;
+      applyPromptHeight(false);
+    });
+  }
+
   if (promptInput) {
-    promptInput.addEventListener('input', autoResizePromptInput);
+    const markUserTyping = () => {
+      lastTypingAt = Date.now();
+    };
+    const handleManualEditDuringVoice = (ev) => {
+      if (!ev || !ev.isTrusted) return;
+      if (isVoiceListening && !mediaRecorder) {
+        // User started typing while Web Speech is listening: stop Web Speech so it won't overwrite typed Thai text
+        stopListening(true);
+      } else if (isTranscribing) {
+        userTypedDuringVoice = true;
+      }
+    };
+
+    promptInput.addEventListener('compositionstart', () => {
+      isPromptComposing = true;
+      markUserTyping();
+      clearTimeout(promptCompositionTimer);
+      // Safety net in case an Android/Windows IME fails to fire compositionend
+      promptCompositionTimer = setTimeout(() => { isPromptComposing = false; }, 12000);
+    });
+    promptInput.addEventListener('compositionupdate', () => {
+      isPromptComposing = true;
+      markUserTyping();
+      clearTimeout(promptCompositionTimer);
+      promptCompositionTimer = setTimeout(() => { isPromptComposing = false; }, 12000);
+    });
+    promptInput.addEventListener('compositionend', () => {
+      isPromptComposing = false;
+      clearTimeout(promptCompositionTimer);
+      markUserTyping();
+      autoResizePromptInput(false);
+    });
+    promptInput.addEventListener('blur', () => {
+      isPromptComposing = false;
+      clearTimeout(promptCompositionTimer);
+    });
+    promptInput.addEventListener('beforeinput', (e) => {
+      markUserTyping();
+      if (e && e.isTrusted && (e.inputType === 'insertText' || e.inputType === 'insertCompositionText' || e.inputType === 'deleteContentBackward' || e.inputType === 'insertFromPaste')) {
+        handleManualEditDuringVoice(e);
+      }
+    });
+    promptInput.addEventListener('input', (e) => {
+      markUserTyping();
+      if (e && e.isTrusted) handleManualEditDuringVoice(e);
+      if (e && e.isComposing) {
+        // Only grow smoothly during active Thai composition; never collapse height to 'auto'
+        const maxH = window.innerWidth <= 768 ? 120 : 150;
+        if (promptInput.scrollHeight > promptInput.clientHeight && promptInput.clientHeight < maxH) {
+          const grown = Math.min(maxH, promptInput.scrollHeight) + 'px';
+          if (grown !== lastPromptHeightPx) {
+            promptInput.style.height = grown;
+            lastPromptHeightPx = grown;
+          }
+        }
+        return;
+      }
+      autoResizePromptInput(false);
+    });
   }
+
   if (window.visualViewport) {
-    const syncViewportHeight = () => {
+    let vpSyncRaf = 0;
+    let lastBodyHeightPx = '';
+    let lastKbOffsetPx = '';
+    const applyViewportHeight = () => {
       if (window.innerWidth <= 768) {
         if (window.self === window.top) {
           const vvH = Math.round(Math.min(window.visualViewport.height, window.innerHeight || Infinity));
-          if (vvH > 200) document.body.style.height = vvH + 'px';
-          document.documentElement.style.setProperty('--kb-offset', '0px');
+          const nextH = vvH > 200 ? (vvH + 'px') : '';
+          if (nextH && nextH !== lastBodyHeightPx) {
+            document.body.style.height = nextH;
+            lastBodyHeightPx = nextH;
+          }
+          if (lastKbOffsetPx !== '0px') {
+            document.documentElement.style.setProperty('--kb-offset', '0px');
+            lastKbOffsetPx = '0px';
+          }
         } else {
-          document.body.style.height = '';
-          const kbOffset = Math.max(0, Math.round(window.innerHeight - window.visualViewport.height));
-          document.documentElement.style.setProperty('--kb-offset', kbOffset + 'px');
+          if (lastBodyHeightPx !== '') {
+            document.body.style.height = '';
+            lastBodyHeightPx = '';
+          }
+          const kbOffset = Math.max(0, Math.round(window.innerHeight - window.visualViewport.height)) + 'px';
+          if (kbOffset !== lastKbOffsetPx) {
+            document.documentElement.style.setProperty('--kb-offset', kbOffset);
+            lastKbOffsetPx = kbOffset;
+          }
         }
-        if (msgList && autoFollowBottom) {
+        if (msgList && autoFollowBottom && !isPromptComposing) {
           requestAnimationFrame(() => scrollToBottom(false, false));
         }
       } else {
-        document.body.style.height = '';
-        document.documentElement.style.setProperty('--kb-offset', '0px');
+        if (lastBodyHeightPx !== '') {
+          document.body.style.height = '';
+          lastBodyHeightPx = '';
+        }
+        if (lastKbOffsetPx !== '0px') {
+          document.documentElement.style.setProperty('--kb-offset', '0px');
+          lastKbOffsetPx = '0px';
+        }
       }
+    };
+    const syncViewportHeight = () => {
+      if (vpSyncRaf) return;
+      vpSyncRaf = requestAnimationFrame(() => {
+        vpSyncRaf = 0;
+        applyViewportHeight();
+      });
     };
     window.visualViewport.addEventListener('resize', syncViewportHeight);
     window.addEventListener('resize', syncViewportHeight);
     window.addEventListener('orientationchange', () => setTimeout(syncViewportHeight, 250));
     window.addEventListener('pageshow', syncViewportHeight);
-    syncViewportHeight();
+    applyViewportHeight();
     setTimeout(syncViewportHeight, 400);
     setTimeout(syncViewportHeight, 1500);
   }
@@ -11616,7 +11801,10 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
   btnSend.addEventListener('click', () => sendPrompt());
 
   promptInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    lastTypingAt = Date.now();
+    // Never swallow Enter or send mid-IME composition (Thai / CJK predictive keyboards)
+    if (isPromptComposing || e.isComposing || e.keyCode === 229) return;
+    if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
       sendPrompt();
     }

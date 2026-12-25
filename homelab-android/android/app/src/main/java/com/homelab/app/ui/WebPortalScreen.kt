@@ -8,9 +8,12 @@ import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.net.http.SslError
+import android.view.MotionEvent
+import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.*
+import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.core.content.ContextCompat
@@ -246,8 +249,7 @@ fun WebPortalScreen(
             .fillMaxSize()
             .background(LabColors.Background)
             .statusBarsPadding()
-            .navigationBarsPadding()
-            .imePadding()
+            .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
     ) {
         Box(
             modifier = Modifier
@@ -257,11 +259,31 @@ fun WebPortalScreen(
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { ctx ->
-                    WebView(ctx).apply {
+                    // Wrap WebView in a native FrameLayout to stabilize focus & IME InputConnection inside Compose
+                    val container = FrameLayout(ctx).apply {
                         layoutParams = ViewGroup.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT
                         )
+                    }
+                    val webView = WebView(ctx).apply {
+                        layoutParams = FrameLayout.LayoutParams(
+                            FrameLayout.LayoutParams.MATCH_PARENT,
+                            FrameLayout.LayoutParams.MATCH_PARENT
+                        )
+                        isFocusable = true
+                        isFocusableInTouchMode = true
+                        overScrollMode = View.OVER_SCROLL_NEVER
+                        setOnTouchListener { v, event ->
+                            when (event.actionMasked) {
+                                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP -> {
+                                    if (!v.hasFocus()) {
+                                        v.requestFocus()
+                                    }
+                                }
+                            }
+                            false
+                        }
                         setBackgroundColor(AndroidColor.parseColor("#06090E"))
                         settings.apply {
                             javaScriptEnabled = true
@@ -451,6 +473,8 @@ fun WebPortalScreen(
                         loadUrl(startUrl)
                         webViewRef = this
                     }
+                    container.addView(webView)
+                    container
                 }
             )
 

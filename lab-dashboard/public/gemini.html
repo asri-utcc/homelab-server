@@ -2863,6 +2863,7 @@ body::before {
     line-height: 1.5;
     padding: 2px 0;
     overflow-y: auto;
+    touch-action: manipulation;
   }
   .field-input, .model-search-input, #qedit-prompt, #memory-editor {
     font-size: 16px !important;
@@ -5508,10 +5509,11 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
     if (paneIsHidden()) parkedFx.add(fn);
     else if (isUserActivelyTyping()) {
       // Yield main thread while typing/composing Thai so IME keystrokes never stall
+      const yieldMs = window.innerWidth <= 768 ? 140 : 90;
       setTimeout(() => {
         if (paneIsHidden()) parkedFx.add(fn);
         else requestAnimationFrame(fn);
-      }, 90);
+      }, yieldMs);
     } else requestAnimationFrame(fn);
   }
   function syncPaneVisibility() {
@@ -11627,6 +11629,8 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
 
   let promptResizeRaf = 0;
   let lastPromptHeightPx = '';
+  let lastPromptHeightNum = 0;
+  let lastPromptValueLen = 0;
   let promptCompositionTimer = 0;
 
   function applyPromptHeight(forceCollapse = false) {
@@ -11634,25 +11638,40 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
     const maxH = window.innerWidth <= 768 ? 120 : 150;
     const minH = window.innerWidth <= 768 ? 28 : 36;
     const curVal = promptInput.value || '';
+    const curLen = curVal.length;
     if (!curVal) {
       const emptyH = minH + 'px';
       if (lastPromptHeightPx !== emptyH || promptInput.style.height !== emptyH) {
         promptInput.style.height = emptyH;
         lastPromptHeightPx = emptyH;
       }
+      lastPromptHeightNum = minH;
+      lastPromptValueLen = 0;
       return;
     }
+    const shrinking = curLen < lastPromptValueLen;
+    lastPromptValueLen = curLen;
+
+    // On Android WebView + Gboard Thai, toggling style.height='auto' while already at maxH
+    // forces unnecessary layout/scroll churn that can stall or desync the active InputConnection.
+    if (!forceCollapse && !shrinking && lastPromptHeightNum >= maxH) {
+      return;
+    }
+
     const prevScrollTop = promptInput.scrollTop;
     const atBottom = (promptInput.scrollHeight - promptInput.clientHeight - prevScrollTop) <= 8;
-    // Never collapse style.height='auto' mid-composition (breaks Thai IME / caret on Chromium & Android WebView)
-    if (forceCollapse || !isPromptComposing) {
+    // Never collapse style.height='auto' mid-composition or while adding text (breaks Thai IME / caret on Android WebView)
+    if (forceCollapse || (shrinking && !isPromptComposing)) {
       promptInput.style.height = 'auto';
+    } else if (promptInput.scrollHeight <= promptInput.clientHeight) {
+      return;
     }
     const nextH = Math.max(minH, Math.min(maxH, promptInput.scrollHeight));
     const nextHPx = nextH + 'px';
     if (lastPromptHeightPx !== nextHPx || promptInput.style.height !== nextHPx) {
       promptInput.style.height = nextHPx;
       lastPromptHeightPx = nextHPx;
+      lastPromptHeightNum = nextH;
     }
     if (atBottom && nextH >= maxH) {
       promptInput.scrollTop = promptInput.scrollHeight;
@@ -11692,28 +11711,32 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
       }
     };
 
+    const resetPromptComposition = () => {
+      isPromptComposing = false;
+      clearTimeout(promptCompositionTimer);
+    };
+
     promptInput.addEventListener('compositionstart', () => {
       isPromptComposing = true;
       markUserTyping();
       clearTimeout(promptCompositionTimer);
       // Safety net in case an Android/Windows IME fails to fire compositionend
-      promptCompositionTimer = setTimeout(() => { isPromptComposing = false; }, 12000);
+      promptCompositionTimer = setTimeout(resetPromptComposition, 4500);
     });
     promptInput.addEventListener('compositionupdate', () => {
       isPromptComposing = true;
       markUserTyping();
       clearTimeout(promptCompositionTimer);
-      promptCompositionTimer = setTimeout(() => { isPromptComposing = false; }, 12000);
+      promptCompositionTimer = setTimeout(resetPromptComposition, 4500);
     });
     promptInput.addEventListener('compositionend', () => {
-      isPromptComposing = false;
-      clearTimeout(promptCompositionTimer);
+      resetPromptComposition();
       markUserTyping();
       autoResizePromptInput(false);
     });
-    promptInput.addEventListener('blur', () => {
-      isPromptComposing = false;
-      clearTimeout(promptCompositionTimer);
+    promptInput.addEventListener('blur', resetPromptComposition);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) resetPromptComposition();
     });
     promptInput.addEventListener('beforeinput', (e) => {
       markUserTyping();
@@ -11727,14 +11750,20 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
       if (e && e.isComposing) {
         // Only grow smoothly during active Thai composition; never collapse height to 'auto'
         const maxH = window.innerWidth <= 768 ? 120 : 150;
-        if (promptInput.scrollHeight > promptInput.clientHeight && promptInput.clientHeight < maxH) {
-          const grown = Math.min(maxH, promptInput.scrollHeight) + 'px';
+        if (lastPromptHeightNum < maxH && promptInput.scrollHeight > promptInput.clientHeight && promptInput.clientHeight < maxH) {
+          const grownNum = Math.min(maxH, promptInput.scrollHeight);
+          const grown = grownNum + 'px';
           if (grown !== lastPromptHeightPx) {
             promptInput.style.height = grown;
             lastPromptHeightPx = grown;
+            lastPromptHeightNum = grownNum;
           }
         }
+        lastPromptValueLen = (promptInput.value || '').length;
         return;
+      }
+      if (isPromptComposing && e && e.inputType !== 'insertCompositionText') {
+        resetPromptComposition();
       }
       autoResizePromptInput(false);
     });
@@ -11745,6 +11774,23 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
     let lastBodyHeightPx = '';
     let lastKbOffsetPx = '';
     const applyViewportHeight = () => {
+      const inHomelabAndroid = document.documentElement.classList.contains('in-homelab-android') || /HomelabAndroid/i.test(navigator.userAgent || '');
+      if (inHomelabAndroid) {
+        // Compose shell handles IME & navigation-bar resizing natively via WindowInsets;
+        // mutating document.body.style.height here causes double-resize & Gboard InputConnection desync.
+        if (lastBodyHeightPx !== '') {
+          document.body.style.height = '';
+          lastBodyHeightPx = '';
+        }
+        if (lastKbOffsetPx !== '0px') {
+          document.documentElement.style.setProperty('--kb-offset', '0px');
+          lastKbOffsetPx = '0px';
+        }
+        if (msgList && autoFollowBottom && !isPromptComposing && !isUserActivelyTyping()) {
+          requestAnimationFrame(() => scrollToBottom(false, false));
+        }
+        return;
+      }
       if (window.innerWidth <= 768) {
         if (window.self === window.top) {
           const vvH = Math.round(Math.min(window.visualViewport.height, window.innerHeight || Infinity));
@@ -11768,7 +11814,7 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
             lastKbOffsetPx = kbOffset;
           }
         }
-        if (msgList && autoFollowBottom && !isPromptComposing) {
+        if (msgList && autoFollowBottom && !isPromptComposing && !isUserActivelyTyping()) {
           requestAnimationFrame(() => scrollToBottom(false, false));
         }
       } else {

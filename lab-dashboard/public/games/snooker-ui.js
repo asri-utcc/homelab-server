@@ -17,7 +17,81 @@
   // ---------------------------------------------------------------------------
   // 1. Game Zone Registry & Hub Lobby
   // ---------------------------------------------------------------------------
+  function readJsonStat(key) {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   const GAME_CATALOG = [
+    {
+      id: 'sudoku',
+      title: 'ซูโดกุผ่อนคลาย (Zen Sudoku)',
+      subtitle: 'ปริศนาตัวเลข 9×9 คำตอบเดียวแน่นอน • โหมดจดโน้ต • คำใบ้ไม่จำกัด • โหมด Zen ไม่เร่งรีบ',
+      icon: '🔢',
+      badge: 'ใหม่ · ผ่อนคลาย',
+      status: 'playable',
+      launchUrl: '/games/sudoku.html',
+      getStatText: () => {
+        const s = readJsonStat('homelab_sudoku_stats_v1');
+        return s && s.solved > 0 ? `ไขปริศนาสำเร็จแล้ว ${s.solved} กระดาน` : '4 ระดับความยาก • เซฟอัตโนมัติ';
+      },
+      tags: ['ปริศนาตัวเลข', 'จดโน้ตได้', 'โหมด Zen', 'รองรับมือถือ'],
+    },
+    {
+      id: 'block-puzzle',
+      title: 'ต่อบล็อกไม้ 8×8 (Zen Block)',
+      subtitle: 'วางบล็อกเติมแถวแนวนอน-แนวตั้งให้เคลียร์ • ไม่จับเวลา เล่นเพลิน คลายเครียดได้ดีมาก',
+      icon: '🧱',
+      badge: 'ใหม่ · คลายเครียด',
+      status: 'playable',
+      launchUrl: '/games/block-puzzle.html',
+      getStatText: () => {
+        const s = readJsonStat('homelab_block_stats_v1');
+        return s && s.bestScore > 0 ? `สถิติสูงสุด ${s.bestScore} แต้ม • เคลียร์ ${s.totalLines || 0} แถว` : 'ลากวางหรือแตะวาง • ไม่จับเวลา';
+      },
+      tags: ['ต่อบล็อก 8×8', 'ไม่จับเวลา', 'คอมโบแถว', 'รองรับมือถือ'],
+    },
+    {
+      id: 'zen-2048',
+      title: 'รวมเลข 2048 (Zen 2048)',
+      subtitle: 'เลื่อนรวมแผ่นตัวเลขให้ถึง 2048 พร้อมปุ่มย้อนกลับ 5 ตา และเสียงโน้ต Pentatonic นุ่มนวล',
+      icon: '✨',
+      badge: 'ใหม่ · เล่นง่าย',
+      status: 'playable',
+      launchUrl: '/games/2048.html',
+      getStatText: () => {
+        const s = readJsonStat('homelab_2048_stats_v1');
+        return s && s.bestScore > 0 ? `สถิติสูงสุด ${s.bestScore} แต้ม • สูงสุด ${s.maxTile || 0}` : 'ย้อนกลับได้ 5 ตา • โหมดเล่นต่อไม่รู้จบ';
+      },
+      tags: ['รวมตัวเลข', 'Undo 5 ตา', 'ปัดนิ้วได้', 'เสียงผ่อนคลาย'],
+    },
+    {
+      id: 'memory-match',
+      title: 'จับคู่การ์ดสมาธิ (Zen Memory)',
+      subtitle: 'พลิกการ์ดจับคู่ 3 ธีมผ่อนคลาย (สวนเซน / คาเฟ่ / อวกาศ) เลือกขนาดได้ 3 ระดับ',
+      icon: '🃏',
+      badge: 'ใหม่ · สบายตา',
+      status: 'playable',
+      launchUrl: '/games/memory-match.html',
+      getStatText: () => {
+        const s = readJsonStat('homelab_memory_stats_v1');
+        return s && s.gamesWon > 0 ? `ผ่านด่านแล้ว ${s.gamesWon} รอบ` : '3 ธีม • 3 ขนาดกระดาน (4×3 ถึง 6×4)';
+      },
+      tags: ['ฝึกความจำ', '3 ธีมผ่อนคลาย', 'พลิกการ์ด 3D', 'รองรับมือถือ'],
+    },
+    {
+      id: 'snooker',
+      title: 'Championship Snooker',
+      subtitle: 'สนุกเกอร์มาตรฐาน WPBSA • ฟิสิกส์จริง + เส้นช่วยเล็ง + AI 3 ระดับ',
+      icon: '🎱',
+      badge: 'พร้อมเล่น',
+      status: 'playable',
+      tags: ['ฟิสิกส์ 2D', 'Spin & English', 'AI 3 ระดับ', 'เล่น 2 คน'],
+    },
     {
       id: 'valoria-rpg',
       title: 'Valoria Online — 2.5D Action RPG',
@@ -28,15 +102,6 @@
       launchUrl: '/rpg/',
       statText: 'เซิร์ฟเวอร์ออนไลน์ • เซฟบนคลาวด์ 4 ช่อง',
       tags: ['2.5D Action RPG', '6 อาชีพ', 'Auto-Bot', 'รองรับมือถือ'],
-    },
-    {
-      id: 'snooker',
-      title: 'Championship Snooker',
-      subtitle: 'สนุกเกอร์มาตรฐาน WPBSA • ฟิสิกส์จริง + เส้นช่วยเล็ง + AI 3 ระดับ',
-      icon: '🎱',
-      badge: 'พร้อมเล่น',
-      status: 'playable',
-      tags: ['ฟิสิกส์ 2D', 'Spin & English', 'AI 3 ระดับ', 'เล่น 2 คน'],
     },
     {
       id: '8ball',
@@ -55,15 +120,6 @@
       badge: 'เร็วๆ นี้',
       status: 'coming_soon',
       tags: ['เกมกระดาน', 'กำลังพัฒนา'],
-    },
-    {
-      id: 'sudoku',
-      title: 'ซูโดกุผ่อนคลาย (Zen Sudoku)',
-      subtitle: 'ปริศนาตัวเลข 9x9 พร้อมโหมดจดโน้ตและจับเวลา',
-      icon: '🔢',
-      badge: 'เร็วๆ นี้',
-      status: 'coming_soon',
-      tags: ['ปริศนา', 'กำลังพัฒนา'],
     },
   ];
 
@@ -464,7 +520,8 @@
 
         const statLine = document.createElement('span');
         statLine.className = 'game-card-stat';
-        statLine.textContent = item.statText || `สถิติสูงสุด: ${stats.highBreak} แต้ม • ชนะ ${stats.framesWon} เฟรม`;
+        statLine.textContent = (typeof item.getStatText === 'function' ? item.getStatText() : item.statText)
+          || `สถิติสูงสุด: ${stats.highBreak} แต้ม • ชนะ ${stats.framesWon} เฟรม`;
 
         const launch = () => {
           if (item.launchUrl) {

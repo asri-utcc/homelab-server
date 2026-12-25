@@ -1,0 +1,1790 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>Zen 2048 — Homelab Game Zone</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --gz-bg: #070a10;
+      --gz-surface: rgba(14, 20, 30, 0.88);
+      --gz-surface-2: rgba(20, 29, 43, 0.94);
+      --gz-border: rgba(245, 196, 81, 0.18);
+      --gz-border-soft: rgba(148, 163, 184, 0.16);
+      --gz-gold: #f5c451;
+      --gz-gold-soft: rgba(245, 196, 81, 0.14);
+      --gz-emerald: #0d4a2b;
+      --gz-emerald-bright: #34d399;
+      --gz-text: #f1f5f9;
+      --gz-muted: #94a3b8;
+      --gz-danger: #f87171;
+      --gz-radius: 14px;
+      --gz-shadow: 0 18px 45px rgba(0, 0, 0, 0.52);
+      --board-gap: clamp(8px, 2.2vw, 12px);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      max-width: 100%;
+      overflow-x: hidden;
+      background: var(--gz-bg);
+      color: var(--gz-text);
+      font-family: 'Noto Sans Thai', system-ui, -apple-system, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      touch-action: manipulation;
+    }
+
+    /* Hide global dashboard sticky search FAB on game pages */
+    #lab-sticky-search,
+    .lab-sticky-search {
+      display: none !important;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    .gz-ambient {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      background:
+        radial-gradient(ellipse 65% 45% at 50% 0%, rgba(13, 74, 43, 0.36), transparent 70%),
+        radial-gradient(circle at 12% 18%, rgba(245, 196, 81, 0.09), transparent 45%),
+        radial-gradient(circle at 88% 82%, rgba(16, 185, 129, 0.09), transparent 45%);
+    }
+
+    /* Topbar */
+    .gz-topbar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 18px;
+      background: rgba(7, 10, 16, 0.88);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--gz-border);
+    }
+
+    .gz-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .gz-brand__icon {
+      width: 38px;
+      height: 38px;
+      flex-shrink: 0;
+      display: grid;
+      place-items: center;
+      border-radius: 10px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--gz-gold);
+      background: linear-gradient(135deg, rgba(245, 196, 81, 0.22), rgba(13, 74, 43, 0.55));
+      border: 1px solid rgba(245, 196, 81, 0.35);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+    }
+
+    .gz-brand__title {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0.2px;
+      color: var(--gz-text);
+      line-height: 1.2;
+    }
+
+    .gz-brand__sub {
+      display: block;
+      font-size: 11px;
+      color: var(--gz-gold);
+      opacity: 0.9;
+    }
+
+    .gz-topbar__actions {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+
+    .gz-btn {
+      appearance: none;
+      border: 1px solid var(--gz-border-soft);
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--gz-text);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 8px 13px;
+      border-radius: 10px;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      white-space: nowrap;
+      transition: transform 0.14s ease, background 0.16s ease, border-color 0.16s ease, opacity 0.16s ease;
+    }
+
+    .gz-btn:hover:not(:disabled) {
+      background: rgba(255, 255, 255, 0.11);
+      border-color: rgba(245, 196, 81, 0.42);
+      transform: translateY(-1px);
+    }
+
+    .gz-btn:active:not(:disabled) {
+      transform: translateY(0);
+    }
+
+    .gz-btn:disabled {
+      opacity: 0.42;
+      cursor: not-allowed;
+    }
+
+    .gz-btn--gold {
+      background: linear-gradient(135deg, #f5c451, #d49724);
+      color: #111827;
+      border-color: rgba(254, 240, 138, 0.5);
+      box-shadow: 0 4px 16px rgba(245, 196, 81, 0.25);
+    }
+
+    .gz-btn--gold:hover:not(:disabled) {
+      background: linear-gradient(135deg, #fcd36a, #e2a42f);
+      border-color: rgba(254, 240, 138, 0.72);
+    }
+
+    .gz-btn--emerald {
+      background: rgba(16, 185, 129, 0.16);
+      border-color: rgba(52, 211, 153, 0.44);
+      color: #6ee7b7;
+    }
+
+    .gz-btn--emerald:hover:not(:disabled) {
+      background: rgba(16, 185, 129, 0.25);
+      border-color: rgba(52, 211, 153, 0.65);
+    }
+
+    .undo-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 18px;
+      height: 18px;
+      padding: 0 5px;
+      border-radius: 999px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      font-weight: 700;
+      background: rgba(245, 196, 81, 0.18);
+      color: var(--gz-gold);
+      border: 1px solid rgba(245, 196, 81, 0.3);
+    }
+
+    /* Main Layout */
+    .zen-main {
+      position: relative;
+      z-index: 1;
+      max-width: 520px;
+      margin: 0 auto;
+      padding: 18px 16px 34px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    /* Intro & Score Header */
+    .zen-header {
+      display: flex;
+      align-items: stretch;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .zen-title-card {
+      flex: 1 1 190px;
+      padding: 14px 16px;
+      border-radius: var(--gz-radius);
+      background: linear-gradient(155deg, rgba(13, 74, 43, 0.32), rgba(14, 20, 30, 0.9));
+      border: 1px solid var(--gz-border);
+      box-shadow: var(--gz-shadow);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+
+    .zen-title-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      width: fit-content;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--gz-gold);
+      background: var(--gz-gold-soft);
+      border: 1px solid rgba(245, 196, 81, 0.28);
+      margin-bottom: 6px;
+    }
+
+    .zen-title-heading {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 800;
+      letter-spacing: 0.3px;
+      color: var(--gz-text);
+    }
+
+    .zen-title-sub {
+      margin: 4px 0 0;
+      font-size: 12px;
+      color: var(--gz-muted);
+      line-height: 1.45;
+    }
+
+    .zen-scores {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(96px, 1fr));
+      gap: 10px;
+      flex: 0 0 auto;
+    }
+
+    .score-box {
+      position: relative;
+      padding: 10px 14px;
+      border-radius: var(--gz-radius);
+      background: var(--gz-surface);
+      border: 1px solid var(--gz-border);
+      box-shadow: var(--gz-shadow);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      min-width: 104px;
+    }
+
+    .score-box__label {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--gz-muted);
+      margin-bottom: 4px;
+    }
+
+    .score-box__value {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 22px;
+      font-weight: 800;
+      color: var(--gz-text);
+      line-height: 1.1;
+    }
+
+    .score-box--best .score-box__value {
+      color: var(--gz-gold);
+    }
+
+    .score-delta {
+      position: absolute;
+      top: 6px;
+      right: 10px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--gz-emerald-bright);
+      pointer-events: none;
+      animation: scoreFloat 0.65s ease-out forwards;
+    }
+
+    @keyframes scoreFloat {
+      0% {
+        opacity: 0;
+        transform: translateY(4px) scale(0.9);
+      }
+      20% {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+      100% {
+        opacity: 0;
+        transform: translateY(-18px) scale(0.95);
+      }
+    }
+
+    /* Mini Stats Bar */
+    .zen-stats-strip {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+
+    .stat-pill {
+      padding: 8px 10px;
+      border-radius: 12px;
+      background: rgba(14, 20, 30, 0.78);
+      border: 1px solid var(--gz-border-soft);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 12px;
+    }
+
+    .stat-pill span {
+      color: var(--gz-muted);
+    }
+
+    .stat-pill strong {
+      font-family: 'JetBrains Mono', monospace;
+      color: var(--gz-text);
+      font-weight: 700;
+    }
+
+    .stat-pill strong.is-endless {
+      color: var(--gz-emerald-bright);
+    }
+
+    /* Game Board */
+    .board-shell {
+      position: relative;
+      padding: 10px;
+      border-radius: 20px;
+      background: linear-gradient(160deg, rgba(13, 74, 43, 0.25), rgba(10, 15, 24, 0.96));
+      border: 1px solid rgba(245, 196, 81, 0.24);
+      box-shadow: var(--gz-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    }
+
+    .board {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      border-radius: 14px;
+      background: #0a1119;
+      border: 1px solid rgba(52, 211, 153, 0.14);
+      padding: var(--board-gap);
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      overflow: hidden;
+    }
+
+    .board-bg {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      grid-template-rows: repeat(4, 1fr);
+      gap: var(--board-gap);
+      width: 100%;
+      height: 100%;
+    }
+
+    .board-cell {
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.035);
+      border: 1px solid rgba(148, 163, 184, 0.08);
+      box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.32);
+    }
+
+    .board-tiles {
+      position: absolute;
+      inset: var(--board-gap);
+      pointer-events: none;
+      --cell-size: calc((100% - 3 * var(--board-gap)) / 4);
+    }
+
+    .tile {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: var(--cell-size);
+      height: var(--cell-size);
+      transform: translate3d(
+        calc(var(--col, 0) * (100% + var(--board-gap))),
+        calc(var(--row, 0) * (100% + var(--board-gap))),
+        0
+      );
+      transition: transform 130ms cubic-bezier(0.22, 1, 0.36, 1);
+      will-change: transform;
+      z-index: 2;
+    }
+
+    .tile--merged-source {
+      z-index: 1;
+    }
+
+    .tile-inner {
+      width: 100%;
+      height: 100%;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: 'JetBrains Mono', monospace;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 6px 14px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+      font-size: clamp(22px, 6.8vw, 34px);
+    }
+
+    .tile--len-3 .tile-inner {
+      font-size: clamp(19px, 5.8vw, 29px);
+    }
+
+    .tile--len-4 .tile-inner {
+      font-size: clamp(15px, 4.7vw, 23px);
+    }
+
+    .tile--len-5 .tile-inner {
+      font-size: clamp(12px, 3.8vw, 19px);
+    }
+
+    .tile--new .tile-inner {
+      animation: tileAppear 170ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .tile--merged .tile-inner {
+      animation: tilePop 210ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @keyframes tileAppear {
+      0% {
+        opacity: 0;
+        transform: scale(0.45);
+      }
+      100% {
+        opacity: 1;
+        transform: scale(1);
+      }
+    }
+
+    @keyframes tilePop {
+      0% {
+        transform: scale(0.86);
+      }
+      55% {
+        transform: scale(1.1);
+      }
+      100% {
+        transform: scale(1);
+      }
+    }
+
+    /* Luxury Emerald & Gold Tile Palette */
+    .tile--v2 .tile-inner {
+      background: linear-gradient(145deg, #162332, #0f1924);
+      color: #cbd5e1;
+      border-color: rgba(148, 163, 184, 0.22);
+    }
+
+    .tile--v4 .tile-inner {
+      background: linear-gradient(145deg, #123128, #0c221b);
+      color: #a7f3d0;
+      border-color: rgba(52, 211, 153, 0.26);
+    }
+
+    .tile--v8 .tile-inner {
+      background: linear-gradient(145deg, #155e42, #0d402c);
+      color: #ecfdf5;
+      border-color: rgba(52, 211, 153, 0.45);
+    }
+
+    .tile--v16 .tile-inner {
+      background: linear-gradient(145deg, #1a7a52, #105538);
+      color: #ffffff;
+      border-color: rgba(110, 231, 183, 0.5);
+    }
+
+    .tile--v32 .tile-inner {
+      background: linear-gradient(145deg, #8b5a1e, #633d12);
+      color: #fef3c7;
+      border-color: rgba(245, 196, 81, 0.42);
+    }
+
+    .tile--v64 .tile-inner {
+      background: linear-gradient(145deg, #9b3922, #6f2414);
+      color: #fff7ed;
+      border-color: rgba(251, 146, 60, 0.48);
+    }
+
+    .tile--v128 .tile-inner {
+      background: linear-gradient(145deg, #c69128, #8e6215);
+      color: #fffbeb;
+      border-color: rgba(253, 224, 71, 0.55);
+      box-shadow: 0 6px 18px rgba(212, 151, 36, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+    }
+
+    .tile--v256 .tile-inner {
+      background: linear-gradient(145deg, #dda832, #a87616);
+      color: #111827;
+      border-color: rgba(254, 240, 138, 0.65);
+      box-shadow: 0 6px 20px rgba(245, 196, 81, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+    }
+
+    .tile--v512 .tile-inner {
+      background: linear-gradient(145deg, #edc148, #be881b);
+      color: #111827;
+      border-color: rgba(254, 249, 195, 0.72);
+      box-shadow: 0 8px 22px rgba(245, 196, 81, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+    }
+
+    .tile--v1024 .tile-inner {
+      background: linear-gradient(145deg, #f5c451, #10b981);
+      color: #071014;
+      border-color: rgba(254, 249, 195, 0.8);
+      box-shadow: 0 8px 24px rgba(52, 211, 153, 0.35), 0 0 18px rgba(245, 196, 81, 0.35);
+    }
+
+    .tile--v2048 .tile-inner {
+      background: linear-gradient(135deg, #fef08a 0%, #f5c451 45%, #d97706 100%);
+      color: #0b1118;
+      border-color: #fef9c3;
+      box-shadow: 0 0 28px rgba(245, 196, 81, 0.62), inset 0 1px 2px rgba(255, 255, 255, 0.6);
+    }
+
+    .tile--vsuper .tile-inner {
+      background: linear-gradient(135deg, #6ee7b7 0%, #10b981 42%, #f5c451 100%);
+      color: #061014;
+      border-color: #d1fae5;
+      box-shadow: 0 0 28px rgba(52, 211, 153, 0.55), 0 0 16px rgba(245, 196, 81, 0.45);
+    }
+
+    /* One-hand D-pad & Controls Help */
+    .controls-panel {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      align-items: center;
+      gap: 14px;
+      padding: 12px 16px;
+      border-radius: var(--gz-radius);
+      background: var(--gz-surface);
+      border: 1px solid var(--gz-border-soft);
+      box-shadow: var(--gz-shadow);
+    }
+
+    .controls-guide {
+      font-size: 12px;
+      color: var(--gz-muted);
+      line-height: 1.6;
+    }
+
+    .controls-guide strong {
+      color: var(--gz-text);
+      display: block;
+      margin-bottom: 2px;
+      font-size: 13px;
+    }
+
+    .kbd {
+      display: inline-block;
+      padding: 1px 6px;
+      border-radius: 6px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      color: var(--gz-gold);
+      background: rgba(245, 196, 81, 0.1);
+      border: 1px solid rgba(245, 196, 81, 0.25);
+    }
+
+    .dpad {
+      display: grid;
+      grid-template-columns: repeat(3, 44px);
+      grid-template-rows: repeat(2, 42px);
+      gap: 6px;
+      justify-items: center;
+      align-items: center;
+    }
+
+    .dpad-btn {
+      width: 44px;
+      height: 42px;
+      border-radius: 10px;
+      border: 1px solid rgba(245, 196, 81, 0.26);
+      background: linear-gradient(155deg, rgba(16, 185, 129, 0.14), rgba(14, 20, 30, 0.92));
+      color: var(--gz-gold);
+      font-size: 16px;
+      font-weight: 700;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+      transition: transform 0.1s ease, background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .dpad-btn:hover {
+      background: linear-gradient(155deg, rgba(16, 185, 129, 0.26), rgba(20, 29, 43, 0.96));
+      border-color: rgba(245, 196, 81, 0.55);
+    }
+
+    .dpad-btn:active {
+      transform: scale(0.93);
+      background: rgba(245, 196, 81, 0.22);
+    }
+
+    .dpad-btn--up {
+      grid-column: 2;
+      grid-row: 1;
+    }
+
+    .dpad-btn--left {
+      grid-column: 1;
+      grid-row: 2;
+    }
+
+    .dpad-btn--down {
+      grid-column: 2;
+      grid-row: 2;
+    }
+
+    .dpad-btn--right {
+      grid-column: 3;
+      grid-row: 2;
+    }
+
+    /* Overlay Modal inside Board or Viewport */
+    .zen-modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      background: rgba(4, 7, 12, 0.78);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+    }
+
+    .zen-modal {
+      width: 100%;
+      max-width: 400px;
+      padding: 24px 22px;
+      border-radius: 18px;
+      background: linear-gradient(160deg, rgba(14, 34, 27, 0.96), rgba(11, 16, 26, 0.98));
+      border: 1px solid rgba(245, 196, 81, 0.38);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+      text-align: center;
+      animation: modalIn 190ms ease-out;
+    }
+
+    @keyframes modalIn {
+      0% {
+        opacity: 0;
+        transform: scale(0.92) translateY(8px);
+      }
+      100% {
+        opacity: 1;
+        transform: scale(1) translateY(0);
+      }
+    }
+
+    .zen-modal__icon {
+      width: 56px;
+      height: 56px;
+      margin: 0 auto 12px;
+      border-radius: 16px;
+      display: grid;
+      place-items: center;
+      font-size: 28px;
+      background: linear-gradient(135deg, rgba(245, 196, 81, 0.25), rgba(16, 185, 129, 0.25));
+      border: 1px solid rgba(245, 196, 81, 0.4);
+    }
+
+    .zen-modal__title {
+      margin: 0 0 8px;
+      font-size: 21px;
+      font-weight: 800;
+      color: var(--gz-gold);
+    }
+
+    .zen-modal__desc {
+      margin: 0 0 16px;
+      font-size: 14px;
+      line-height: 1.6;
+      color: var(--gz-text);
+      opacity: 0.9;
+    }
+
+    .zen-modal__summary {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+
+    .zen-modal__stat {
+      padding: 10px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--gz-border-soft);
+    }
+
+    .zen-modal__stat span {
+      display: block;
+      font-size: 11px;
+      color: var(--gz-muted);
+      margin-bottom: 2px;
+    }
+
+    .zen-modal__stat strong {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 18px;
+      color: var(--gz-gold);
+    }
+
+    .zen-modal__actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      justify-content: center;
+    }
+
+    .zen-modal__actions .gz-btn {
+      flex: 1 1 140px;
+      padding: 10px 14px;
+    }
+
+    /* Responsive adjustments */
+    @media (max-width: 560px) {
+      .gz-topbar {
+        padding: 8px 12px;
+        flex-wrap: wrap;
+      }
+
+      .gz-brand__sub {
+        display: none;
+      }
+
+      .gz-topbar__actions {
+        width: 100%;
+        justify-content: space-between;
+      }
+
+      .gz-btn {
+        font-size: 12px;
+        padding: 7px 10px;
+      }
+
+      .zen-main {
+        padding: 12px 12px 26px;
+        gap: 10px;
+      }
+
+      .zen-header {
+        flex-direction: column;
+      }
+
+      .zen-scores {
+        width: 100%;
+      }
+
+      .zen-stats-strip {
+        grid-template-columns: repeat(3, 1fr);
+        gap: 6px;
+      }
+
+      .stat-pill {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 2px;
+        padding: 7px 9px;
+      }
+
+      .controls-panel {
+        grid-template-columns: 1fr;
+        justify-items: center;
+        text-align: center;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="gz-ambient" aria-hidden="true"></div>
+
+  <header class="gz-topbar">
+    <div class="gz-brand">
+      <span class="gz-brand__icon" aria-hidden="true">2048</span>
+      <div>
+        <h1 class="gz-brand__title">Zen 2048</h1>
+        <span class="gz-brand__sub">Homelab Game Zone · ผ่อนคลายสไตล์ลักซ์ชัวรี</span>
+      </div>
+    </div>
+    <nav class="gz-topbar__actions" aria-label="การควบคุมเกม">
+      <a href="/games" class="gz-btn">← คลังเกม</a>
+      <button type="button" id="btn-sound" class="gz-btn" aria-pressed="true">🔊 เสียง: เปิด</button>
+      <button type="button" id="btn-undo" class="gz-btn" disabled>
+        <span>↩️ ย้อนกลับ</span>
+        <span id="undo-count" class="undo-badge">0</span>
+      </button>
+      <button type="button" id="btn-restart" class="gz-btn gz-btn--gold">🔄 เริ่มใหม่</button>
+    </nav>
+  </header>
+
+  <main class="zen-main">
+    <section class="zen-header" aria-label="ข้อมูลเกมและคะแนน">
+      <div class="zen-title-card">
+        <span class="zen-title-badge">🌿 โหมดสมาธิ · ย้อนได้ 5 ตา</span>
+        <h2 class="zen-title-heading">รวมเลขสู่ 2048</h2>
+        <p class="zen-title-sub">ปัดหรือเลื่อนแผ่นตัวเลขที่เหมือนกันเข้าด้วยกัน ฟังโน้ตดนตรีผ่อนคลายตามจังหวะ</p>
+      </div>
+      <div class="zen-scores">
+        <div class="score-box" id="score-box">
+          <span class="score-box__label">คะแนน</span>
+          <strong class="score-box__value" id="score-value">0</strong>
+        </div>
+        <div class="score-box score-box--best">
+          <span class="score-box__label">สูงสุด</span>
+          <strong class="score-box__value" id="best-value">0</strong>
+        </div>
+      </div>
+    </section>
+
+    <section class="zen-stats-strip" aria-label="สถิติการเล่น">
+      <div class="stat-pill">
+        <span>แผ่นสูงสุด</span>
+        <strong id="stat-max-tile">2</strong>
+      </div>
+      <div class="stat-pill">
+        <span>เล่นแล้ว</span>
+        <strong id="stat-games-played">1 เกม</strong>
+      </div>
+      <div class="stat-pill">
+        <span>โหมด</span>
+        <strong id="stat-mode">ปกติ</strong>
+      </div>
+    </section>
+
+    <section class="board-shell" aria-label="กระดานเกม 2048">
+      <div id="game-board" class="board" tabindex="0" role="application" aria-label="กระดานเกม Zen 2048 ขนาด 4 คูณ 4">
+        <div class="board-bg" aria-hidden="true">
+          <div class="board-cell"></div><div class="board-cell"></div><div class="board-cell"></div><div class="board-cell"></div>
+          <div class="board-cell"></div><div class="board-cell"></div><div class="board-cell"></div><div class="board-cell"></div>
+          <div class="board-cell"></div><div class="board-cell"></div><div class="board-cell"></div><div class="board-cell"></div>
+          <div class="board-cell"></div><div class="board-cell"></div><div class="board-cell"></div><div class="board-cell"></div>
+        </div>
+        <div id="board-tiles" class="board-tiles" aria-live="polite"></div>
+      </div>
+    </section>
+
+    <section class="controls-panel" aria-label="ปุ่มควบคุมเสริม">
+      <div class="controls-guide">
+        <strong>วิธีควบคุม</strong>
+        <div>คีย์บอร์ด: <span class="kbd">↑</span> <span class="kbd">↓</span> <span class="kbd">←</span> <span class="kbd">→</span> หรือ <span class="kbd">W</span> <span class="kbd">A</span> <span class="kbd">S</span> <span class="kbd">D</span></div>
+        <div>มือถือ: ปัดนิ้วบนกระดาน หรือกดปุ่มลูกศรด้านข้างเพื่อเล่นมือเดียว</div>
+      </div>
+      <div class="dpad" aria-label="ปุ่มลูกศรมือเดียว">
+        <button type="button" class="dpad-btn dpad-btn--up" data-dir="up" aria-label="เลื่อนขึ้น">▲</button>
+        <button type="button" class="dpad-btn dpad-btn--left" data-dir="left" aria-label="เลื่อนซ้าย">◀</button>
+        <button type="button" class="dpad-btn dpad-btn--down" data-dir="down" aria-label="เลื่อนลง">▼</button>
+        <button type="button" class="dpad-btn dpad-btn--right" data-dir="right" aria-label="เลื่อนขวา">▶</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- Modal Overlay (2048 Victory / Game Over) -->
+  <div id="game-modal" class="zen-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="zen-modal">
+      <div class="zen-modal__icon" id="modal-icon" aria-hidden="true">✨</div>
+      <h3 class="zen-modal__title" id="modal-title">ยินดีด้วย!</h3>
+      <p class="zen-modal__desc" id="modal-desc"></p>
+      <div class="zen-modal__summary">
+        <div class="zen-modal__stat">
+          <span>คะแนนรอบนี้</span>
+          <strong id="modal-score">0</strong>
+        </div>
+        <div class="zen-modal__stat">
+          <span>แผ่นสูงสุด</span>
+          <strong id="modal-max-tile">2</strong>
+        </div>
+      </div>
+      <div class="zen-modal__actions" id="modal-actions"></div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      var STATS_KEY = 'homelab_2048_stats_v1';
+      var STATE_KEY = 'homelab_2048_state_v1';
+      var GRID_SIZE = 4;
+      var MAX_UNDO = 5;
+
+      // Pentatonic C-major scale frequencies (soft Zen chimes across octaves)
+      var PENTATONIC_HZ = [
+        261.63, // C4 (2 / 4)
+        293.66, // D4 (8)
+        329.63, // E4 (16)
+        392.00, // G4 (32)
+        440.00, // A4 (64)
+        523.25, // C5 (128)
+        587.33, // D5 (256)
+        659.25, // E5 (512)
+        783.99, // G5 (1024)
+        880.00, // A5 (2048)
+        1046.50, // C6 (4096)
+        1174.66, // D6 (8192)
+        1318.51  // E6 (16384+)
+      ];
+
+      var audioCtx = null;
+      var nextTileId = 1;
+      var tileEls = new Map();
+      var isModalOpen = false;
+      var touchStartX = 0;
+      var touchStartY = 0;
+      var touchTracking = false;
+
+      var state = {
+        grid: createEmptyGrid(),
+        score: 0,
+        won2048: false,
+        endlessMode: false,
+        gameOver: false,
+        soundEnabled: true,
+        undoStack: [],
+        hasMovedInCurrentGame: false
+      };
+
+      var stats = {
+        bestScore: 0,
+        maxTile: 2,
+        gamesPlayed: 0
+      };
+
+      // DOM elements
+      var els = {
+        btnSound: document.getElementById('btn-sound'),
+        btnUndo: document.getElementById('btn-undo'),
+        undoCount: document.getElementById('undo-count'),
+        btnRestart: document.getElementById('btn-restart'),
+        scoreBox: document.getElementById('score-box'),
+        scoreValue: document.getElementById('score-value'),
+        bestValue: document.getElementById('best-value'),
+        statMaxTile: document.getElementById('stat-max-tile'),
+        statGamesPlayed: document.getElementById('stat-games-played'),
+        statMode: document.getElementById('stat-mode'),
+        board: document.getElementById('game-board'),
+        boardTiles: document.getElementById('board-tiles'),
+        modal: document.getElementById('game-modal'),
+        modalIcon: document.getElementById('modal-icon'),
+        modalTitle: document.getElementById('modal-title'),
+        modalDesc: document.getElementById('modal-desc'),
+        modalScore: document.getElementById('modal-score'),
+        modalMaxTile: document.getElementById('modal-max-tile'),
+        modalActions: document.getElementById('modal-actions')
+      };
+
+      function createEmptyGrid() {
+        var g = [];
+        for (var r = 0; r < GRID_SIZE; r += 1) {
+          g.push([null, null, null, null]);
+        }
+        return g;
+      }
+
+      function cloneValuesGrid(grid) {
+        var out = [];
+        for (var r = 0; r < GRID_SIZE; r += 1) {
+          var row = [];
+          for (var c = 0; c < GRID_SIZE; c += 1) {
+            row.push(grid[r][c] ? grid[r][c].value : 0);
+          }
+          out.push(row);
+        }
+        return out;
+      }
+
+      function gridFromValues(values) {
+        var g = createEmptyGrid();
+        for (var r = 0; r < GRID_SIZE; r += 1) {
+          for (var c = 0; c < GRID_SIZE; c += 1) {
+            var v = values[r] && Number(values[r][c]);
+            if (Number.isFinite(v) && v >= 2) {
+              g[r][c] = {
+                id: nextTileId++,
+                value: Math.floor(v),
+                isNew: false,
+                isMerged: false
+              };
+            }
+          }
+        }
+        return g;
+      }
+
+      function getHighestTileOnGrid(grid) {
+        var max = 0;
+        for (var r = 0; r < GRID_SIZE; r += 1) {
+          for (var c = 0; c < GRID_SIZE; c += 1) {
+            if (grid[r][c] && grid[r][c].value > max) {
+              max = grid[r][c].value;
+            }
+          }
+        }
+        return max || 2;
+      }
+
+      function toSafeNonNegInt(val, fallback) {
+        var num = Number(val);
+        if (!Number.isFinite(num) || num < 0) return fallback;
+        return Math.floor(num);
+      }
+
+      function loadStats() {
+        try {
+          var raw = localStorage.getItem(STATS_KEY);
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === 'object') {
+              stats.bestScore = toSafeNonNegInt(parsed.bestScore, 0);
+              stats.maxTile = Math.max(2, toSafeNonNegInt(parsed.maxTile, 2));
+              stats.gamesPlayed = toSafeNonNegInt(parsed.gamesPlayed, 0);
+            }
+          }
+        } catch (err) {
+          // Ignore malformed storage
+        }
+      }
+
+      function saveStats() {
+        try {
+          localStorage.setItem(STATS_KEY, JSON.stringify({
+            bestScore: stats.bestScore,
+            maxTile: stats.maxTile,
+            gamesPlayed: stats.gamesPlayed
+          }));
+        } catch (err) {
+          // Ignore storage quota errors
+        }
+      }
+
+      function isValidValueMatrix(matrix) {
+        if (!Array.isArray(matrix) || matrix.length !== GRID_SIZE) return false;
+        var hasAtLeastOneTile = false;
+        for (var r = 0; r < GRID_SIZE; r += 1) {
+          if (!Array.isArray(matrix[r]) || matrix[r].length !== GRID_SIZE) return false;
+          for (var c = 0; c < GRID_SIZE; c += 1) {
+            var v = matrix[r][c];
+            if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) return false;
+            if (v > 0) hasAtLeastOneTile = true;
+          }
+        }
+        return hasAtLeastOneTile;
+      }
+
+      function saveState() {
+        try {
+          var serializedUndo = [];
+          for (var i = 0; i < state.undoStack.length; i += 1) {
+            var snap = state.undoStack[i];
+            serializedUndo.push({
+              values: snap.values,
+              score: snap.score,
+              won2048: Boolean(snap.won2048),
+              endlessMode: Boolean(snap.endlessMode)
+            });
+          }
+          localStorage.setItem(STATE_KEY, JSON.stringify({
+            values: cloneValuesGrid(state.grid),
+            score: state.score,
+            won2048: state.won2048,
+            endlessMode: state.endlessMode,
+            gameOver: state.gameOver,
+            soundEnabled: state.soundEnabled,
+            hasMovedInCurrentGame: state.hasMovedInCurrentGame,
+            undoStack: serializedUndo
+          }));
+        } catch (err) {
+          // Ignore storage quota errors
+        }
+      }
+
+      function loadState() {
+        try {
+          var raw = localStorage.getItem(STATE_KEY);
+          if (!raw) return false;
+          var parsed = JSON.parse(raw);
+          if (!parsed || typeof parsed !== 'object') return false;
+          if (!isValidValueMatrix(parsed.values)) return false;
+
+          state.grid = gridFromValues(parsed.values);
+          state.score = toSafeNonNegInt(parsed.score, 0);
+          state.won2048 = Boolean(parsed.won2048);
+          state.endlessMode = Boolean(parsed.endlessMode);
+          state.gameOver = Boolean(parsed.gameOver);
+          state.soundEnabled = parsed.soundEnabled !== false;
+          state.hasMovedInCurrentGame = Boolean(parsed.hasMovedInCurrentGame);
+
+          state.undoStack = [];
+          if (Array.isArray(parsed.undoStack)) {
+            var startIdx = Math.max(0, parsed.undoStack.length - MAX_UNDO);
+            for (var i = startIdx; i < parsed.undoStack.length; i += 1) {
+              var snap = parsed.undoStack[i];
+              if (snap && isValidValueMatrix(snap.values)) {
+                state.undoStack.push({
+                  values: snap.values,
+                  score: toSafeNonNegInt(snap.score, 0),
+                  won2048: Boolean(snap.won2048),
+                  endlessMode: Boolean(snap.endlessMode)
+                });
+              }
+            }
+          }
+          return true;
+        } catch (err) {
+          return false;
+        }
+      }
+
+      // Gentle Web Audio API Zen Synth
+      function ensureAudioCtx() {
+        if (!state.soundEnabled) return null;
+        var Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return null;
+        if (!audioCtx) {
+          audioCtx = new Ctx();
+        }
+        if (audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(function () {});
+        }
+        return audioCtx;
+      }
+
+      function playTone(freq, duration, volume, type, delaySec) {
+        var ctx = ensureAudioCtx();
+        if (!ctx) return;
+
+        var start = ctx.currentTime + (delaySec || 0);
+        var osc = ctx.createOscillator();
+        var gain = ctx.createGain();
+        var filter = ctx.createBiquadFilter();
+
+        osc.type = type || 'sine';
+        osc.frequency.setValueAtTime(freq, start);
+
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(Math.min(freq * 3.2, 3600), start);
+
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.linearRampToValueAtTime(volume, start + 0.014);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+
+        osc.connect(filter);
+        filter.connect(gain);
+        gain.connect(ctx.destination);
+
+        osc.start(start);
+        osc.stop(start + duration + 0.02);
+      }
+
+      function playMoveSound() {
+        playTone(196.0, 0.085, 0.032, 'sine', 0);
+      }
+
+      function playMergeSound(maxMergedValue) {
+        var exp = Math.max(2, Math.round(Math.log2(maxMergedValue)));
+        var idx = Math.min(PENTATONIC_HZ.length - 1, Math.max(0, exp - 2));
+        var freq = PENTATONIC_HZ[idx];
+        playTone(freq, 0.28, 0.075, 'sine', 0);
+        playTone(freq * 1.5, 0.24, 0.024, 'triangle', 0.015);
+      }
+
+      function playUndoSound() {
+        playTone(392.0, 0.14, 0.045, 'sine', 0);
+        playTone(293.66, 0.18, 0.04, 'sine', 0.06);
+      }
+
+      function playVictorySound() {
+        var notes = [523.25, 659.25, 783.99, 1046.5];
+        for (var i = 0; i < notes.length; i += 1) {
+          playTone(notes[i], 0.36, 0.075, 'sine', i * 0.09);
+        }
+      }
+
+      function playGameOverSound() {
+        var notes = [329.63, 293.66, 220.0];
+        for (var i = 0; i < notes.length; i += 1) {
+          playTone(notes[i], 0.3, 0.055, 'triangle', i * 0.11);
+        }
+      }
+
+      function spawnRandomTile(grid) {
+        var empty = [];
+        for (var r = 0; r < GRID_SIZE; r += 1) {
+          for (var c = 0; c < GRID_SIZE; c += 1) {
+            if (!grid[r][c]) empty.push({ r: r, c: c });
+          }
+        }
+        if (empty.length === 0) return null;
+        var spot = empty[Math.floor(Math.random() * empty.length)];
+        var value = Math.random() < 0.9 ? 2 : 4;
+        var tile = {
+          id: nextTileId++,
+          value: value,
+          isNew: true,
+          isMerged: false
+        };
+        grid[spot.r][spot.c] = tile;
+        return tile;
+      }
+
+      function canMoveAny(grid) {
+        for (var r = 0; r < GRID_SIZE; r += 1) {
+          for (var c = 0; c < GRID_SIZE; c += 1) {
+            var cur = grid[r][c];
+            if (!cur) return true;
+            if (r + 1 < GRID_SIZE && grid[r + 1][c] && grid[r + 1][c].value === cur.value) return true;
+            if (c + 1 < GRID_SIZE && grid[r][c + 1] && grid[r][c + 1].value === cur.value) return true;
+          }
+        }
+        return false;
+      }
+
+      function clearTileAnimationFlags(grid) {
+        for (var r = 0; r < GRID_SIZE; r += 1) {
+          for (var c = 0; c < GRID_SIZE; c += 1) {
+            if (grid[r][c]) {
+              grid[r][c].isNew = false;
+              grid[r][c].isMerged = false;
+            }
+          }
+        }
+      }
+
+      function slideLine(tiles) {
+        var compact = [];
+        for (var i = 0; i < tiles.length; i += 1) {
+          if (tiles[i]) compact.push(tiles[i]);
+        }
+
+        var result = [];
+        var gained = 0;
+        var maxMerged = 0;
+        var idx = 0;
+
+        while (idx < compact.length) {
+          var first = compact[idx];
+          var second = idx + 1 < compact.length ? compact[idx + 1] : null;
+          if (second && first.value === second.value) {
+            var newVal = first.value * 2;
+            gained += newVal;
+            if (newVal > maxMerged) maxMerged = newVal;
+            result.push({
+              id: nextTileId++,
+              value: newVal,
+              isNew: false,
+              isMerged: true
+            });
+            idx += 2;
+          } else {
+            result.push({
+              id: first.id,
+              value: first.value,
+              isNew: false,
+              isMerged: false
+            });
+            idx += 1;
+          }
+        }
+
+        while (result.length < GRID_SIZE) {
+          result.push(null);
+        }
+
+        var changed = false;
+        for (var k = 0; k < GRID_SIZE; k += 1) {
+          var prevId = tiles[k] ? tiles[k].id : 0;
+          var nextId = result[k] ? result[k].id : 0;
+          if (prevId !== nextId) {
+            changed = true;
+            break;
+          }
+        }
+
+        return {
+          line: result,
+          changed: changed,
+          gained: gained,
+          maxMerged: maxMerged
+        };
+      }
+
+      function move(direction) {
+        if (isModalOpen || state.gameOver) return;
+
+        var prevSnapshot = {
+          values: cloneValuesGrid(state.grid),
+          score: state.score,
+          won2048: state.won2048,
+          endlessMode: state.endlessMode
+        };
+
+        clearTileAnimationFlags(state.grid);
+
+        var nextGrid = createEmptyGrid();
+        var moved = false;
+        var totalGained = 0;
+        var maxMergedValue = 0;
+
+        if (direction === 'left' || direction === 'right') {
+          for (var r = 0; r < GRID_SIZE; r += 1) {
+            var rowTiles = [];
+            for (var c = 0; c < GRID_SIZE; c += 1) {
+              var colIdx = direction === 'left' ? c : GRID_SIZE - 1 - c;
+              rowTiles.push(state.grid[r][colIdx]);
+            }
+            var resRow = slideLine(rowTiles);
+            if (resRow.changed) moved = true;
+            totalGained += resRow.gained;
+            if (resRow.maxMerged > maxMergedValue) maxMergedValue = resRow.maxMerged;
+
+            for (var c2 = 0; c2 < GRID_SIZE; c2 += 1) {
+              var targetCol = direction === 'left' ? c2 : GRID_SIZE - 1 - c2;
+              nextGrid[r][targetCol] = resRow.line[c2];
+            }
+          }
+        } else if (direction === 'up' || direction === 'down') {
+          for (var c3 = 0; c3 < GRID_SIZE; c3 += 1) {
+            var colTiles = [];
+            for (var r2 = 0; r2 < GRID_SIZE; r2 += 1) {
+              var rowIdx = direction === 'up' ? r2 : GRID_SIZE - 1 - r2;
+              colTiles.push(state.grid[rowIdx][c3]);
+            }
+            var resCol = slideLine(colTiles);
+            if (resCol.changed) moved = true;
+            totalGained += resCol.gained;
+            if (resCol.maxMerged > maxMergedValue) maxMergedValue = resCol.maxMerged;
+
+            for (var r3 = 0; r3 < GRID_SIZE; r3 += 1) {
+              var targetRow = direction === 'up' ? r3 : GRID_SIZE - 1 - r3;
+              nextGrid[targetRow][c3] = resCol.line[r3];
+            }
+          }
+        } else {
+          return;
+        }
+
+        if (!moved) return;
+
+        // Push previous snapshot onto undo stack (max 5)
+        state.undoStack.push(prevSnapshot);
+        if (state.undoStack.length > MAX_UNDO) {
+          state.undoStack.shift();
+        }
+
+        state.grid = nextGrid;
+        state.score += totalGained;
+        state.hasMovedInCurrentGame = true;
+        spawnRandomTile(state.grid);
+
+        if (totalGained > 0) {
+          showScoreDelta(totalGained);
+        }
+
+        // Update stats
+        var highest = getHighestTileOnGrid(state.grid);
+        if (state.score > stats.bestScore) stats.bestScore = state.score;
+        if (highest > stats.maxTile) stats.maxTile = highest;
+        saveStats();
+
+        var reached2048Now = !state.won2048 && highest >= 2048;
+        if (reached2048Now) {
+          state.won2048 = true;
+        }
+
+        var hasMovesLeft = canMoveAny(state.grid);
+        if (!hasMovesLeft) {
+          state.gameOver = true;
+        }
+
+        renderAll();
+        saveState();
+
+        if (reached2048Now) {
+          playVictorySound();
+          openVictoryModal();
+        } else if (state.gameOver) {
+          playGameOverSound();
+          openGameOverModal();
+        } else if (maxMergedValue > 0) {
+          playMergeSound(maxMergedValue);
+        } else {
+          playMoveSound();
+        }
+      }
+
+      function undoLastMove() {
+        if (state.undoStack.length === 0) return;
+        closeModal();
+
+        var snap = state.undoStack.pop();
+        state.grid = gridFromValues(snap.values);
+        state.score = snap.score;
+        state.won2048 = Boolean(snap.won2048);
+        state.endlessMode = Boolean(snap.endlessMode);
+        state.gameOver = false;
+
+        playUndoSound();
+        renderAll();
+        saveState();
+      }
+
+      function startNewGame(countAsNewGame) {
+        closeModal();
+        if (countAsNewGame) {
+          stats.gamesPlayed += 1;
+          saveStats();
+        }
+
+        state.grid = createEmptyGrid();
+        state.score = 0;
+        state.won2048 = false;
+        state.endlessMode = false;
+        state.gameOver = false;
+        state.undoStack = [];
+        state.hasMovedInCurrentGame = false;
+
+        spawnRandomTile(state.grid);
+        spawnRandomTile(state.grid);
+
+        var highest = getHighestTileOnGrid(state.grid);
+        if (highest > stats.maxTile) {
+          stats.maxTile = highest;
+          saveStats();
+        }
+
+        playTone(440.0, 0.16, 0.04, 'sine', 0);
+        renderAll();
+        saveState();
+      }
+
+      function showScoreDelta(amount) {
+        var deltaEl = document.createElement('span');
+        deltaEl.className = 'score-delta';
+        deltaEl.textContent = '+' + String(amount);
+        els.scoreBox.appendChild(deltaEl);
+        window.setTimeout(function () {
+          if (deltaEl.parentNode) deltaEl.parentNode.removeChild(deltaEl);
+        }, 680);
+      }
+
+      function getTileClassNames(tile) {
+        var digits = String(tile.value).length;
+        var classes = ['tile'];
+        if (tile.value <= 2048) {
+          classes.push('tile--v' + String(tile.value));
+        } else {
+          classes.push('tile--vsuper');
+        }
+        if (digits >= 5) {
+          classes.push('tile--len-5');
+        } else if (digits === 4) {
+          classes.push('tile--len-4');
+        } else if (digits === 3) {
+          classes.push('tile--len-3');
+        }
+        if (tile.isNew) classes.push('tile--new');
+        if (tile.isMerged) classes.push('tile--merged');
+        return classes.join(' ');
+      }
+
+      function renderBoard() {
+        var activeIds = new Set();
+
+        for (var r = 0; r < GRID_SIZE; r += 1) {
+          for (var c = 0; c < GRID_SIZE; c += 1) {
+            var tile = state.grid[r][c];
+            if (!tile) continue;
+
+            activeIds.add(tile.id);
+            var el = tileEls.get(tile.id);
+            if (!el) {
+              el = document.createElement('div');
+              var inner = document.createElement('div');
+              inner.className = 'tile-inner';
+              inner.textContent = String(tile.value);
+              el.appendChild(inner);
+              els.boardTiles.appendChild(el);
+              tileEls.set(tile.id, el);
+            } else {
+              el.firstChild.textContent = String(tile.value);
+            }
+
+            el.className = getTileClassNames(tile);
+            el.style.setProperty('--row', String(r));
+            el.style.setProperty('--col', String(c));
+          }
+        }
+
+        tileEls.forEach(function (el, id) {
+          if (!activeIds.has(id)) {
+            if (el.parentNode) el.parentNode.removeChild(el);
+            tileEls.delete(id);
+          }
+        });
+      }
+
+      function renderHud() {
+        els.scoreValue.textContent = state.score.toLocaleString('th-TH');
+        els.bestValue.textContent = stats.bestScore.toLocaleString('th-TH');
+        els.statMaxTile.textContent = String(stats.maxTile);
+        els.statGamesPlayed.textContent = stats.gamesPlayed.toLocaleString('th-TH') + ' เกม';
+
+        if (state.endlessMode) {
+          els.statMode.textContent = 'Endless ∞';
+          els.statMode.classList.add('is-endless');
+        } else if (state.won2048) {
+          els.statMode.textContent = 'พิชิต 2048';
+          els.statMode.classList.add('is-endless');
+        } else {
+          els.statMode.textContent = 'ปกติ';
+          els.statMode.classList.remove('is-endless');
+        }
+
+        var undoAvail = state.undoStack.length;
+        els.undoCount.textContent = String(undoAvail);
+        els.btnUndo.disabled = undoAvail === 0;
+
+        els.btnSound.textContent = state.soundEnabled ? '🔊 เสียง: เปิด' : '🔇 เสียง: ปิด';
+        els.btnSound.setAttribute('aria-pressed', state.soundEnabled ? 'true' : 'false');
+      }
+
+      function renderAll() {
+        renderBoard();
+        renderHud();
+      }
+
+      function closeModal() {
+        isModalOpen = false;
+        els.modal.classList.add('hidden');
+        els.modalActions.replaceChildren();
+      }
+
+      function createModalBtn(label, extraClass, onClick) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'gz-btn' + (extraClass ? ' ' + extraClass : '');
+        btn.textContent = label;
+        btn.addEventListener('click', onClick);
+        return btn;
+      }
+
+      function openVictoryModal() {
+        isModalOpen = true;
+        els.modalIcon.textContent = '👑';
+        els.modalTitle.textContent = 'ยินดีด้วย! ถึง 2048 แล้ว';
+        els.modalDesc.textContent = 'สุดยอดสมาธิและความแม่นยำครับ สามารถเล่นต่อในโหมด Endless เพื่อทำลายสถิติใหม่ หรือเริ่มกระดานใหม่ได้ทันที';
+        els.modalScore.textContent = state.score.toLocaleString('th-TH');
+        els.modalMaxTile.textContent = String(getHighestTileOnGrid(state.grid));
+
+        var continueBtn = createModalBtn('✨ เล่นต่อ (Endless)', 'gz-btn--emerald', function () {
+          state.endlessMode = true;
+          closeModal();
+          renderHud();
+          saveState();
+          if (state.gameOver) {
+            openGameOverModal();
+          }
+        });
+
+        var restartBtn = createModalBtn('🔄 เริ่มเกมใหม่', 'gz-btn--gold', function () {
+          startNewGame(true);
+        });
+
+        els.modalActions.replaceChildren(continueBtn, restartBtn);
+        els.modal.classList.remove('hidden');
+      }
+
+      function openGameOverModal() {
+        isModalOpen = true;
+        els.modalIcon.textContent = '🌿';
+        els.modalTitle.textContent = 'จบกระดานแล้ว';
+        els.modalDesc.textContent = 'ไม่มีช่องให้ขยับต่อได้แล้ว ลองย้อนกลับเพื่อแก้หมาก หรือเริ่มรอบใหม่เพื่อทำคะแนนให้ดียิ่งขึ้นครับ';
+        els.modalScore.textContent = state.score.toLocaleString('th-TH');
+        els.modalMaxTile.textContent = String(getHighestTileOnGrid(state.grid));
+
+        var buttons = [];
+        if (state.undoStack.length > 0) {
+          buttons.push(createModalBtn('↩️ ย้อนกลับ (' + state.undoStack.length + ')', 'gz-btn--emerald', function () {
+            undoLastMove();
+          }));
+        }
+        buttons.push(createModalBtn('🔄 เล่นอีกครั้ง', 'gz-btn--gold', function () {
+          startNewGame(true);
+        }));
+
+        els.modalActions.replaceChildren.apply(els.modalActions, buttons);
+        els.modal.classList.remove('hidden');
+      }
+
+      function bindEvents() {
+        els.btnSound.addEventListener('click', function () {
+          state.soundEnabled = !state.soundEnabled;
+          if (state.soundEnabled) {
+            ensureAudioCtx();
+            playTone(523.25, 0.14, 0.045, 'sine', 0);
+          }
+          renderHud();
+          saveState();
+        });
+
+        els.btnUndo.addEventListener('click', function () {
+          undoLastMove();
+        });
+
+        els.btnRestart.addEventListener('click', function () {
+          var shouldIncrement = state.hasMovedInCurrentGame || state.gameOver || state.score > 0;
+          startNewGame(shouldIncrement);
+        });
+
+        // One-hand D-pad buttons
+        var dpadButtons = document.querySelectorAll('.dpad-btn[data-dir]');
+        for (var i = 0; i < dpadButtons.length; i += 1) {
+          dpadButtons[i].addEventListener('click', function (ev) {
+            var dir = ev.currentTarget.getAttribute('data-dir');
+            if (dir) move(dir);
+          });
+        }
+
+        // Keyboard controls (Arrow keys + WASD via e.code so Thai IME layout still works)
+        document.addEventListener('keydown', function (ev) {
+          if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+          var targetTag = ev.target && ev.target.tagName ? ev.target.tagName.toLowerCase() : '';
+          if (targetTag === 'input' || targetTag === 'textarea' || targetTag === 'select') return;
+
+          var dir = null;
+          switch (ev.key) {
+            case 'ArrowUp':
+              dir = 'up';
+              break;
+            case 'ArrowDown':
+              dir = 'down';
+              break;
+            case 'ArrowLeft':
+              dir = 'left';
+              break;
+            case 'ArrowRight':
+              dir = 'right';
+              break;
+            default:
+              break;
+          }
+
+          if (!dir) {
+            switch (ev.code) {
+              case 'KeyW':
+                dir = 'up';
+                break;
+              case 'KeyS':
+                dir = 'down';
+                break;
+              case 'KeyA':
+                dir = 'left';
+                break;
+              case 'KeyD':
+                dir = 'right';
+                break;
+              default:
+                break;
+            }
+          }
+
+          if (dir) {
+            ev.preventDefault();
+            move(dir);
+          } else if (ev.code === 'KeyZ' || ev.code === 'KeyU') {
+            ev.preventDefault();
+            undoLastMove();
+          }
+        });
+
+        // Touch swipe controls on board
+        els.board.addEventListener('touchstart', function (ev) {
+          if (ev.touches.length !== 1) return;
+          touchStartX = ev.touches[0].clientX;
+          touchStartY = ev.touches[0].clientY;
+          touchTracking = true;
+        }, { passive: true });
+
+        els.board.addEventListener('touchmove', function (ev) {
+          if (touchTracking) {
+            ev.preventDefault();
+          }
+        }, { passive: false });
+
+        els.board.addEventListener('touchend', function (ev) {
+          if (!touchTracking || !ev.changedTouches || ev.changedTouches.length === 0) return;
+          touchTracking = false;
+
+          var dx = ev.changedTouches[0].clientX - touchStartX;
+          var dy = ev.changedTouches[0].clientY - touchStartY;
+          var absX = Math.abs(dx);
+          var absY = Math.abs(dy);
+
+          if (Math.max(absX, absY) < 24) return;
+          if (absX > absY) {
+            move(dx > 0 ? 'right' : 'left');
+          } else {
+            move(dy > 0 ? 'down' : 'up');
+          }
+        }, { passive: true });
+
+        els.board.addEventListener('touchcancel', function () {
+          touchTracking = false;
+        }, { passive: true });
+      }
+
+      function init() {
+        loadStats();
+        var restored = loadState();
+        if (!restored) {
+          stats.gamesPlayed = Math.max(1, stats.gamesPlayed + 1);
+          saveStats();
+          startNewGame(false);
+        } else {
+          if (stats.gamesPlayed === 0) {
+            stats.gamesPlayed = 1;
+            saveStats();
+          }
+          var highest = getHighestTileOnGrid(state.grid);
+          if (highest > stats.maxTile) {
+            stats.maxTile = highest;
+            saveStats();
+          }
+          renderAll();
+          if (state.gameOver) {
+            openGameOverModal();
+          }
+        }
+        bindEvents();
+      }
+
+      init();
+    })();
+  </script>
+  <script src="/lab-ux.js?v=20261216-1" defer></script>
+</body>
+</html>

@@ -3,497 +3,554 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#070B10">
-<title>Wahid Bio-OS — ศูนย์บัญชาการสุขภาพ &amp; AI ลดน้ำหนัก</title>
+<meta name="theme-color" content="#06090F">
+<title>Wahid Bio-OS v3.0 — ศูนย์บัญชาการสุขภาพ &amp; AI ลดน้ำหนัก</title>
+<link rel="stylesheet" href="/fonts/bio-fonts.css">
 <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
 <script src="/vendor/leaflet/leaflet.js"></script>
 <script src="/lab-ux.js?v=20261216-1" defer></script>
-<script src="/health-animations.js?v=20261226-2"></script>
-<script src="/health-bio-os.js?v=20261226-2" defer></script>
+<script src="/health-animations.js?v=20261226-3"></script>
+<script src="/health-bio-os.js?v=20261226-3" defer></script>
 <script src="/health-settings-studio.js?v=20261226-2" defer></script>
 <style>
   :root {
-    --bg: #070B10;
-    --surface: #0E1520;
-    --surface-2: #151F2E;
-    --border: rgba(148, 163, 184, 0.16);
-    --ink: #F1EFEA;
-    --muted: #8E9BAE;
-    --jade: #14D498;
-    --cyan: #22D3EE;
-    --amber: #F5A623;
-    --coral: #F2546B;
-    --indigo: #7C83FD;
+    --bg: #06090F;
+    --surface: #0C121D;
+    --surface-2: #121B2B;
+    --surface-3: #182438;
+    --border: rgba(148, 163, 184, 0.14);
+    --border-strong: rgba(148, 163, 184, 0.24);
+    --ink: #F4F2EC;
+    --ink-soft: #CBD5E1;
+    --muted: #92A0B5;
+    --jade: #10D998;
+    --cyan: #38BDF8;
+    --amber: #F5B041;
+    --coral: #F44F6D;
+    --indigo: #8B85FF;
+    --font-ui: "IBM Plex Sans Thai", "Noto Sans Thai", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-display: "Plus Jakarta Sans", "IBM Plex Sans Thai", -apple-system, sans-serif;
   }
+
   * { box-sizing: border-box; }
   html, body {
     margin: 0; padding: 0;
     background:
-      radial-gradient(1100px 560px at 8% -10%, rgba(20, 212, 152, 0.11), transparent 62%),
-      radial-gradient(880px 500px at 94% 0%, rgba(124, 131, 253, 0.09), transparent 58%),
+      radial-gradient(960px 520px at 10% -8%, rgba(16, 217, 152, 0.085), transparent 62%),
+      radial-gradient(840px 480px at 92% -4%, rgba(56, 189, 248, 0.07), transparent 58%),
       var(--bg);
     color: var(--ink);
-    font-family: "IBM Plex Sans Thai", "Noto Sans Thai", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-family: var(--font-ui);
+    font-size: 14px;
+    line-height: 1.58;
     min-height: 100vh;
     -webkit-font-smoothing: antialiased;
     font-variant-numeric: tabular-nums;
   }
-  .wrap { max-width: 1180px; margin: 0 auto; padding: 14px 14px calc(48px + env(safe-area-inset-bottom)); }
-  .muted { color: var(--muted); }
 
-  /* Top Command Header */
+  .wrap {
+    max-width: 1220px;
+    margin: 0 auto;
+    padding: 16px 18px calc(88px + env(safe-area-inset-bottom));
+  }
+  @media (max-width: 640px) { .wrap { padding: 12px 12px calc(108px + env(safe-area-inset-bottom)); } }
+
+  .muted { color: var(--muted); }
+  .num { font-family: var(--font-display); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+
+  /* ── Clean Top Command Header ── */
   .topbar {
     display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-    gap: 12px; padding: 14px 18px; border-radius: 20px; margin-bottom: 12px;
-    background: linear-gradient(135deg, rgba(14,21,32,0.96), rgba(21,31,46,0.92));
-    border: 1px solid rgba(20,212,152,0.24);
-    box-shadow: 0 14px 36px rgba(0,0,0,0.42);
+    gap: 14px; padding: 14px 20px; border-radius: 22px; margin-bottom: 14px;
+    background: linear-gradient(145deg, rgba(12, 18, 29, 0.94), rgba(18, 27, 43, 0.88));
+    border: 1px solid rgba(16, 217, 152, 0.20);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.42);
   }
-  .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
-  .brand h1 { margin: 0; font-size: 18px; font-weight: 800; letter-spacing: -0.2px; }
-  .brand p { margin: 3px 0 0; font-size: 12.5px; color: var(--muted); }
-  .actions { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
+  .brand { display: flex; align-items: center; gap: 14px; min-width: 0; flex: 1 1 280px; }
+  .brand-text { min-width: 0; }
+  .brand h1 {
+    margin: 0; font-family: var(--font-display); font-size: 19px; font-weight: 800;
+    letter-spacing: -0.02em; line-height: 1.25; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  }
+  .ver-badge {
+    font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+    background: rgba(16, 217, 152, 0.14); color: #6EE7B7; border: 1px solid rgba(16, 217, 152, 0.35);
+    letter-spacing: 0.02em;
+  }
+  .brand p { margin: 3px 0 0; font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  @media (max-width: 640px) {
+    .topbar { padding: 12px 14px; gap: 10px; }
+    #live-readiness-pill { display: none; }
+    .actions { width: 100%; }
+    .actions #btn-open-meal, .actions #btn-open-sos { flex: 1 1 44%; }
+  }
 
-  /* Workspace Navigation Bar */
+  /* ── Ergonomic Sticky Segmented Navigation ── */
   .bio-nav {
-    position: sticky; top: 8px; z-index: 40;
-    display: flex; gap: 6px; overflow-x: auto; padding: 6px; margin-bottom: 14px;
-    border-radius: 16px; background: rgba(14,21,32,0.92); backdrop-filter: blur(12px);
-    border: 1px solid var(--border); box-shadow: 0 8px 24px rgba(0,0,0,0.35);
+    position: sticky; top: 10px; z-index: 40;
+    display: flex; gap: 5px; overflow-x: auto; scrollbar-width: none;
+    padding: 6px; margin-bottom: 16px; border-radius: 16px;
+    background: rgba(10, 15, 25, 0.88); backdrop-filter: blur(16px);
+    border: 1px solid var(--border); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.38);
   }
+  .bio-nav::-webkit-scrollbar { display: none; }
   .bio-nav button {
-    flex: 1 0 auto; border: 1px solid transparent; background: transparent; color: var(--muted);
-    padding: 9px 14px; border-radius: 11px; font-size: 13px; font-weight: 700; cursor: pointer;
-    font-family: inherit; white-space: nowrap; transition: background .15s, color .15s, border-color .15s;
+    flex: 1 0 auto; min-height: 42px; border: 1px solid transparent; background: transparent;
+    color: var(--muted); padding: 9px 15px; border-radius: 11px;
+    font-size: 13.5px; font-weight: 600; cursor: pointer; font-family: inherit;
+    white-space: nowrap; transition: background .16s ease, color .16s ease, border-color .16s ease;
   }
-  .bio-nav button:hover { color: var(--ink); background: rgba(148,163,184,0.08); }
+  .bio-nav button:hover { color: var(--ink); background: rgba(148, 163, 184, 0.08); }
   .bio-nav button.active {
-    background: rgba(20,212,152,0.16); color: #6EE7B7; border-color: rgba(20,212,152,0.42);
+    background: rgba(16, 217, 152, 0.15); color: #6EE7B7;
+    border-color: rgba(16, 217, 152, 0.42); font-weight: 700;
   }
   .bio-pane { display: none; }
   .bio-pane.active { display: block; }
 
-  /* Buttons & Pills */
+  /* ── 3-Tier Ergonomic Button System (≥40px hit targets, tactile feedback) ── */
   .btn {
-    border: 1px solid var(--border); background: var(--surface-2); color: var(--ink);
-    padding: 8px 13px; border-radius: 11px; font-size: 12.5px; font-weight: 700;
-    cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
-    text-decoration: none; font-family: inherit; transition: border-color .15s, background .15s;
+    min-height: 40px; border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--ink);
+    padding: 8px 15px; border-radius: 12px; font-size: 13px; font-weight: 600; white-space: nowrap; flex-shrink: 0;
+    cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    text-decoration: none; font-family: inherit; line-height: 1.2;
+    transition: border-color .15s, background .15s, transform .1s, box-shadow .15s;
   }
-  .btn:hover { border-color: rgba(20,212,152,0.45); }
-  .btn:disabled { opacity: 0.55; cursor: not-allowed; }
-  .btn--sm { padding: 5px 10px; font-size: 11.5px; border-radius: 9px; }
-  .btn--primary { background: linear-gradient(135deg, #14D498, #0EA5A4); border-color: rgba(20,212,152,0.6); color: #041510; }
-  .btn--coral { background: rgba(242,84,107,0.16); border-color: rgba(242,84,107,0.48); color: #FDA4AF; }
-  .btn--amber { background: rgba(245,166,35,0.15); border-color: rgba(245,166,35,0.45); color: #FCD34D; }
-  .btn--indigo { background: rgba(124,131,253,0.16); border-color: rgba(124,131,253,0.45); color: #C7D2FE; }
+  .btn:hover { border-color: rgba(16, 217, 152, 0.48); background: var(--surface-3); }
+  .btn:active { transform: scale(0.98); }
+  .btn:focus-visible { outline: 2px solid var(--jade); outline-offset: 2px; }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+  .btn--sm { min-height: 32px; padding: 5px 11px; font-size: 12px; border-radius: 9px; }
+  .btn--icon { min-width: 40px; padding: 8px 10px; }
+  .btn--primary {
+    background: linear-gradient(135deg, #10D998 0%, #0EA5A4 100%);
+    border-color: rgba(16, 217, 152, 0.72); color: #031A12; font-weight: 700;
+    box-shadow: 0 6px 20px rgba(16, 217, 152, 0.22);
+  }
+  .btn--primary:hover { background: linear-gradient(135deg, #22E6A6 0%, #14B8A6 100%); box-shadow: 0 8px 24px rgba(16, 217, 152, 0.32); }
+  .btn--coral { background: rgba(244, 79, 109, 0.14); border-color: rgba(244, 79, 109, 0.45); color: #FDA4AF; }
+  .btn--coral:hover { background: rgba(244, 79, 109, 0.24); border-color: rgba(244, 79, 109, 0.7); }
+  .btn--amber { background: rgba(245, 176, 65, 0.13); border-color: rgba(245, 176, 65, 0.42); color: #FDE68A; }
+  .btn--amber:hover { background: rgba(245, 176, 65, 0.22); }
+  .btn--indigo { background: rgba(139, 133, 255, 0.14); border-color: rgba(139, 133, 255, 0.42); color: #C7D2FE; }
+  .btn--indigo:hover { background: rgba(139, 133, 255, 0.24); }
+  .btn--ghost { background: transparent; border-color: var(--border); color: var(--muted); }
+  .btn--ghost:hover { color: var(--ink); background: rgba(148, 163, 184, 0.08); }
+
   .pill {
     display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px;
-    font-size: 11px; font-weight: 700; border: 1px solid var(--border); background: var(--surface-2); color: var(--muted);
+    font-size: 11.5px; font-weight: 600; border: 1px solid var(--border); background: var(--surface-2); color: var(--muted);
   }
-  .pill--ok { border-color: rgba(20,212,152,0.45); background: rgba(20,212,152,0.14); color: #6EE7B7; }
-  .pill--warn { border-color: rgba(245,166,35,0.48); background: rgba(245,166,35,0.14); color: #FCD34D; }
-  .pill--coral { border-color: rgba(242,84,107,0.5); background: rgba(242,84,107,0.15); color: #FDA4AF; }
-  .pill--cyan { border-color: rgba(34,211,238,0.42); background: rgba(34,211,238,0.12); color: #67E8F9; }
+  .pill--ok { border-color: rgba(16, 217, 152, 0.42); background: rgba(16, 217, 152, 0.13); color: #6EE7B7; }
+  .pill--warn { border-color: rgba(245, 176, 65, 0.45); background: rgba(245, 176, 65, 0.13); color: #FDE68A; }
+  .pill--coral { border-color: rgba(244, 79, 109, 0.48); background: rgba(244, 79, 109, 0.14); color: #FDA4AF; }
+  .pill--cyan { border-color: rgba(56, 189, 248, 0.4); background: rgba(56, 189, 248, 0.12); color: #7DD3FC; }
+  .pill--indigo { border-color: rgba(139, 133, 255, 0.42); background: rgba(139, 133, 255, 0.13); color: #C7D2FE; }
+
   .native-only { display: none; }
   .is-native .native-only { display: inline-flex; }
 
-  /* Instrument Panels & Layouts */
+  /* ── Asymmetric Hero Biometric Stage (Editorial Signature Focus) ── */
   .hero-stage {
-    display: grid; grid-template-columns: minmax(290px, 360px) minmax(0, 1fr); gap: 14px;
-    padding: 16px; border-radius: 22px; margin-bottom: 14px;
-    background: linear-gradient(145deg, rgba(14,21,32,0.96), rgba(11,18,28,0.94));
-    border: 1px solid rgba(20,212,152,0.22);
-    box-shadow: 0 14px 40px rgba(0,0,0,0.4);
+    display: grid; grid-template-columns: minmax(320px, 390px) minmax(0, 1fr); gap: 20px;
+    padding: 20px; border-radius: 24px; margin-bottom: 14px;
+    background: linear-gradient(155deg, rgba(12, 18, 29, 0.96) 0%, rgba(9, 14, 24, 0.94) 100%);
+    border: 1px solid rgba(16, 217, 152, 0.18);
+    box-shadow: 0 20px 54px rgba(0, 0, 0, 0.45);
   }
-  @media (max-width: 860px) { .hero-stage { grid-template-columns: 1fr; } }
+  @media (max-width: 900px) { .hero-stage { grid-template-columns: 1fr; padding: 14px; gap: 16px; } }
+
+  /* ── Borderless Swiss-Instrument Science Telemetry Rail ── */
+  .science-rail {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+    border-radius: 18px; margin-bottom: 16px; overflow: hidden;
+    background: rgba(12, 18, 29, 0.92); border: 1px solid var(--border);
+  }
+  @media (max-width: 920px) { .science-rail { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 520px) { .science-rail { grid-template-columns: 1fr; } }
+  .sci-cell {
+    padding: 15px 18px; display: flex; flex-direction: column; gap: 4px;
+    border-right: 1px solid var(--border); border-bottom: 1px solid var(--border);
+  }
+  .sci-cell:last-child { border-right: 0; }
+  .sci-k { font-size: 11.5px; font-weight: 600; color: var(--muted); display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .sci-k .pill { white-space: nowrap; flex-shrink: 0; font-size: 10.5px; padding: 2px 8px; }
+  .sci-v { font-family: var(--font-display); font-size: 23px; font-weight: 800; line-height: 1.2; color: var(--ink); }
+  .sci-sub { font-size: 12px; color: var(--ink-soft); line-height: 1.45; }
+
+  /* ── Content Decks & Asymmetric Grids ── */
   .deck {
     background: var(--surface); border: 1px solid var(--border);
-    border-radius: 18px; padding: 15px 16px; margin-bottom: 12px;
+    border-radius: 20px; padding: 18px 20px; margin-bottom: 14px;
   }
+  @media (max-width: 640px) { .deck { padding: 15px; border-radius: 16px; } }
   .deck-head {
-    display: flex; align-items: center; justify-content: space-between; gap: 8px;
-    margin-bottom: 11px; flex-wrap: wrap;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    margin-bottom: 14px; flex-wrap: wrap;
   }
-  .deck-head h2 { margin: 0; font-size: 15px; font-weight: 800; color: var(--ink); display: flex; align-items: center; gap: 7px; }
-  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }
-  .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; }
+  .deck-head h2 {
+    margin: 0; font-size: 16px; font-weight: 700; color: var(--ink);
+    display: flex; align-items: center; gap: 8px; letter-spacing: -0.01em;
+  }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; }
   .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 10px; }
+  @media (max-width: 520px) { .grid-2 { grid-template-columns: 1fr; } }
 
-  /* Hero Right: Readiness + Mission + Quick Action Strip */
-  .ai-top-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
-  .ai-headline { font-size: 16px; font-weight: 800; line-height: 1.4; color: var(--ink); }
-  .readiness-split { display: grid; grid-template-columns: 110px 1fr; gap: 14px; align-items: center; padding: 12px; border-radius: 14px; background: rgba(7,11,16,0.58); border: 1px solid var(--border); margin-bottom: 12px; }
-  .readiness-big { text-align: center; }
-  .readiness-big b { display: block; font-size: 40px; font-weight: 900; line-height: 1; color: var(--jade); }
-  .readiness-big span { font-size: 12px; color: var(--muted); }
-  .subbar-row { margin-bottom: 7px; }
+  /* ── Hero Right Composition ── */
+  .ai-top-bar { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+  .ai-headline { font-size: 18px; font-weight: 700; line-height: 1.45; color: var(--ink); max-width: 58ch; }
+
+  .readiness-split {
+    display: grid; grid-template-columns: 126px 1fr; gap: 18px; align-items: center;
+    padding: 15px 16px; border-radius: 16px;
+    background: rgba(6, 9, 15, 0.56); border: 1px solid var(--border); margin-bottom: 14px;
+  }
+  @media (max-width: 480px) { .readiness-split { grid-template-columns: 1fr; gap: 12px; } }
+  .readiness-big { text-align: center; padding-right: 12px; border-right: 1px solid var(--border); }
+  @media (max-width: 480px) { .readiness-big { border-right: 0; border-bottom: 1px solid var(--border); padding: 0 0 10px; } }
+  .readiness-big b { display: block; font-family: var(--font-display); font-size: 46px; font-weight: 800; line-height: 1; color: var(--jade); }
+  .readiness-big span { display: inline-block; margin-top: 4px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+
+  .subbar-row { margin-bottom: 8px; }
   .subbar-row:last-child { margin-bottom: 0; }
-  .subbar-head { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted); margin-bottom: 3px; }
-  .subbar-head b { color: var(--ink); }
-  .bar-track { height: 7px; border-radius: 999px; background: rgba(148,163,184,0.16); overflow: hidden; }
-  .bar-fill { height: 100%; border-radius: 999px; transition: width .45s ease; }
+  .subbar-head { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  .subbar-head b { color: var(--ink); font-family: var(--font-display); }
+  .bar-track { height: 7px; border-radius: 999px; background: rgba(148, 163, 184, 0.14); overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 999px; transition: width .5s cubic-bezier(.22, 1, .36, 1); }
 
   .mission-box {
-    padding: 12px 14px; border-radius: 14px; margin-bottom: 10px;
-    background: linear-gradient(135deg, rgba(20,212,152,0.14), rgba(34,211,238,0.08));
-    border: 1px solid rgba(20,212,152,0.38);
+    padding: 14px 16px; border-radius: 14px; margin-bottom: 12px;
+    background: linear-gradient(135deg, rgba(16, 217, 152, 0.11), rgba(56, 189, 248, 0.05));
+    border: 1px solid rgba(16, 217, 152, 0.26); border-left: 4px solid var(--jade);
   }
-  .mission-eyebrow { font-size: 11.5px; font-weight: 700; color: #6EE7B7; }
-  .mission-title { font-size: 16px; font-weight: 800; margin: 3px 0; color: var(--ink); }
-  .mission-desc { font-size: 12.5px; color: #CBD5E1; line-height: 1.5; }
+  .mission-eyebrow { font-size: 12px; font-weight: 700; color: #6EE7B7; }
+  .mission-title { font-size: 16.5px; font-weight: 700; margin: 3px 0 4px; color: var(--ink); }
+  .mission-desc { font-size: 13px; color: var(--ink-soft); line-height: 1.55; }
 
   .warn-box {
-    padding: 11px 13px; border-radius: 13px; margin-bottom: 12px;
-    background: rgba(245,166,35,0.08); border: 1px solid rgba(245,166,35,0.32);
+    padding: 12px 15px; border-radius: 14px; margin-bottom: 14px;
+    background: rgba(245, 176, 65, 0.07); border: 1px solid rgba(245, 176, 65, 0.26);
+    border-left: 3px solid var(--amber);
   }
-  .warn-head { font-size: 12px; font-weight: 800; color: #FCD34D; margin-bottom: 4px; }
-  .warn-body { font-size: 12.5px; line-height: 1.55; color: #E2E8F0; }
+  .warn-head { font-size: 12.5px; font-weight: 700; color: #FDE68A; margin-bottom: 4px; }
+  .warn-body { font-size: 13px; line-height: 1.6; color: #E2E8F0; }
 
-  .quick-strip { display: flex; flex-wrap: wrap; gap: 8px; }
+  .quick-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  @media (max-width: 720px) { .quick-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
-  /* Risk Radar Cards */
+  /* ── Full-AI 5-Mode Clinical Protocol Studio ── */
+  .proto-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 9px; margin-bottom: 12px; }
+  .proto-btn {
+    text-align: left; padding: 12px 14px; border-radius: 14px; cursor: pointer; font-family: inherit;
+    background: var(--surface-2); border: 1px solid var(--border); color: var(--ink);
+    display: flex; flex-direction: column; gap: 3px; transition: all .16s ease;
+  }
+  .proto-btn:hover { border-color: rgba(16, 217, 152, 0.48); background: rgba(16, 217, 152, 0.07); }
+  .proto-btn.active { border-color: var(--jade); background: rgba(16, 217, 152, 0.13); }
+  .proto-btn b { font-size: 13.5px; }
+  .proto-btn small { font-size: 11.5px; color: var(--muted); line-height: 1.4; }
+  .proto-output {
+    padding: 15px 17px; border-radius: 15px; background: rgba(6, 9, 15, 0.65);
+    border: 1px solid rgba(56, 189, 248, 0.28); display: none;
+  }
+  .proto-output.show { display: block; }
+  .proto-step { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; font-size: 13px; color: #E2E8F0; }
+  .proto-step-num {
+    width: 22px; height: 22px; border-radius: 50%; flex: none; display: grid; place-items: center;
+    background: rgba(16, 217, 152, 0.18); color: #6EE7B7; font-size: 11.5px; font-weight: 800; font-family: var(--font-display);
+  }
+
+  /* ── Risk Radar & Pre-Meal Protocol & If-Then Armor ── */
   .risk-card {
-    padding: 12px 13px; border-radius: 14px; background: var(--surface-2);
-    border: 1px solid var(--border); display: flex; flex-direction: column; gap: 6px;
+    padding: 14px 15px; border-radius: 15px; background: var(--surface-2);
+    border: 1px solid var(--border); display: flex; flex-direction: column; gap: 7px;
   }
-  .risk-card.risk-crit { border-color: rgba(242,84,107,0.52); background: rgba(242,84,107,0.08); }
-  .risk-card.risk-warn { border-color: rgba(245,166,35,0.42); background: rgba(245,166,35,0.06); }
-  .risk-card.risk-ok { border-color: rgba(20,212,152,0.45); background: rgba(20,212,152,0.08); }
-  .risk-top { display: flex; align-items: center; gap: 7px; font-size: 13px; }
-  .risk-metric { font-size: 12px; font-weight: 700; color: #E2E8F0; }
-  .risk-why { font-size: 11.5px; color: var(--muted); line-height: 1.45; flex: 1; }
+  .risk-card.risk-crit { border-color: rgba(244, 79, 109, 0.48); background: rgba(244, 79, 109, 0.07); }
+  .risk-card.risk-warn { border-color: rgba(245, 176, 65, 0.38); background: rgba(245, 176, 65, 0.05); }
+  .risk-card.risk-ok { border-color: rgba(16, 217, 152, 0.42); background: rgba(16, 217, 152, 0.07); }
+  .risk-top { display: flex; align-items: center; gap: 8px; font-size: 13.5px; }
+  .risk-metric { font-size: 12.5px; font-weight: 700; color: var(--ink); }
+  .risk-why { font-size: 12px; color: var(--muted); line-height: 1.5; flex: 1; }
 
-  /* Nutrition + Water + Habits */
-  .nutri-split { display: grid; grid-template-columns: 134px 1fr; gap: 14px; align-items: center; }
+  .glp-step-row {
+    display: flex; align-items: flex-start; gap: 10px; padding: 9px 11px; border-radius: 12px;
+    background: var(--surface-2); border: 1px solid var(--border); margin-bottom: 7px;
+  }
+  .glp-step-row.done { border-color: rgba(16, 217, 152, 0.42); background: rgba(16, 217, 152, 0.08); }
+  .glp-badge {
+    width: 24px; height: 24px; border-radius: 8px; flex: none; display: grid; place-items: center;
+    background: rgba(56, 189, 248, 0.16); color: #7DD3FC; font-weight: 800; font-size: 12px; font-family: var(--font-display);
+  }
+  .glp-step-row.done .glp-badge { background: var(--jade); color: #031A12; }
+
+  .ifthen-row {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+    padding: 12px 14px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--border);
+    margin-bottom: 8px;
+  }
+  .ifthen-if { font-size: 13px; font-weight: 700; color: #FDE68A; }
+  .ifthen-then { font-size: 12.5px; color: #E2E8F0; margin-top: 3px; line-height: 1.5; }
+  .ifthen-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; flex: none; }
+
+  /* ── Nutrition + Water + Habits ── */
+  .nutri-split { display: grid; grid-template-columns: 136px 1fr; gap: 16px; align-items: center; }
   @media (max-width: 520px) { .nutri-split { grid-template-columns: 1fr; justify-items: center; } }
-  .water-split { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .water-split { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
   .mini-meal {
-    display: flex; justify-content: space-between; align-items: center; gap: 8px;
-    padding: 7px 0; border-top: 1px solid var(--border); font-size: 12.5px;
+    display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    padding: 9px 0; border-top: 1px solid var(--border); font-size: 13px;
   }
   .mini-meal:first-child { border-top: 0; }
 
   .habit-row {
-    display: flex; align-items: flex-start; gap: 10px; padding: 9px 11px;
-    border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border);
-    margin-bottom: 7px; transition: border-color .15s, background .15s;
+    display: flex; align-items: flex-start; gap: 11px; padding: 10px 12px;
+    border-radius: 13px; background: var(--surface-2); border: 1px solid var(--border);
+    margin-bottom: 8px; transition: border-color .15s, background .15s;
   }
-  .habit-row.done { border-color: rgba(20,212,152,0.45); background: rgba(20,212,152,0.09); }
+  .habit-row.done { border-color: rgba(16, 217, 152, 0.45); background: rgba(16, 217, 152, 0.08); }
   .habit-check {
-    width: 24px; height: 24px; border-radius: 8px; flex: none; margin-top: 1px;
-    border: 2px solid rgba(148,163,184,0.45); background: transparent; color: #041510;
+    width: 26px; height: 26px; border-radius: 8px; flex: none; margin-top: 1px;
+    border: 2px solid rgba(148, 163, 184, 0.45); background: transparent; color: #031A12;
     font-weight: 900; font-size: 14px; cursor: pointer; display: grid; place-items: center;
   }
   .habit-row.done .habit-check { background: var(--jade); border-color: var(--jade); }
   .habit-body { flex: 1; min-width: 0; }
-  .habit-title { font-size: 13px; font-weight: 700; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-  .habit-sub { font-size: 11.5px; color: var(--muted); margin-top: 3px; line-height: 1.45; }
+  .habit-title { font-size: 13.5px; font-weight: 600; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .habit-sub { font-size: 12px; color: var(--muted); margin-top: 3px; line-height: 1.48; }
 
-  /* AI Root Causes, Meal Recs & Chat */
-  .cause-row { padding: 10px 12px; border-radius: 12px; background: var(--surface-2); border-left: 3px solid var(--amber); margin-bottom: 8px; }
-  .cause-title { font-size: 13px; font-weight: 800; color: var(--ink); }
-  .cause-ev { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
-  .cause-fix { font-size: 12px; color: #6EE7B7; margin-top: 5px; font-weight: 600; }
+  /* ── AI Root Causes, Meal Recs & Chat ── */
+  .cause-row { padding: 11px 13px; border-radius: 13px; background: var(--surface-2); border-left: 3px solid var(--amber); margin-bottom: 9px; }
+  .cause-title { font-size: 13.5px; font-weight: 700; color: var(--ink); }
+  .cause-ev { font-size: 12px; color: var(--muted); margin-top: 3px; }
+  .cause-fix { font-size: 12.5px; color: #6EE7B7; margin-top: 5px; font-weight: 600; }
 
-  .meal-rec-card { padding: 10px 12px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); margin-bottom: 8px; }
+  .meal-rec-card { padding: 11px 13px; border-radius: 13px; background: var(--surface-2); border: 1px solid var(--border); margin-bottom: 9px; }
   .meal-rec-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; }
-  .meal-rec-name { font-size: 13.5px; font-weight: 700; margin: 4px 0 2px; color: var(--ink); }
+  .meal-rec-name { font-size: 14px; font-weight: 700; margin: 4px 0 3px; color: var(--ink); }
 
-  .chat-box { max-height: 280px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 13px; background: rgba(7,11,16,0.7); border: 1px solid var(--border); margin-bottom: 9px; }
-  .chat-msg { padding: 9px 11px; border-radius: 12px; font-size: 12.5px; line-height: 1.55; max-width: 92%; }
-  .chat-msg.assistant { background: var(--surface-2); border: 1px solid rgba(20,212,152,0.22); align-self: flex-start; }
-  .chat-msg.user { background: rgba(34,211,238,0.14); border: 1px solid rgba(34,211,238,0.34); align-self: flex-end; }
+  .chat-box { max-height: 300px; overflow-y: auto; display: flex; flex-direction: column; gap: 9px; padding: 12px; border-radius: 14px; background: rgba(6, 9, 15, 0.72); border: 1px solid var(--border); margin-bottom: 10px; }
+  .chat-msg { padding: 10px 13px; border-radius: 13px; font-size: 13px; line-height: 1.6; max-width: 92%; }
+  .chat-msg.assistant { background: var(--surface-2); border: 1px solid rgba(16, 217, 152, 0.22); align-self: flex-start; }
+  .chat-msg.user { background: rgba(56, 189, 248, 0.14); border: 1px solid rgba(56, 189, 248, 0.34); align-self: flex-end; }
   .chat-input-row { display: flex; gap: 8px; }
 
-  /* Exercise Animation Studio */
-  .studio-hero { display: grid; grid-template-columns: minmax(280px, 1.15fr) minmax(0, 1fr); gap: 16px; align-items: start; }
-  @media (max-width: 820px) { .studio-hero { grid-template-columns: 1fr; } }
-  .studio-cues { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; line-height: 1.55; color: #CBD5E1; margin-top: 8px; }
+  /* ── Science Pillars Accordion / Strip ── */
+  .pillar-card { padding: 12px 14px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--border); }
+  .pillar-badge { font-size: 10.5px; font-weight: 700; color: #7DD3FC; margin-bottom: 4px; font-family: var(--font-display); }
+  .pillar-title { font-size: 13.5px; font-weight: 700; color: var(--ink); margin-bottom: 4px; }
+  .pillar-body { font-size: 12px; color: var(--muted); line-height: 1.55; }
+
+  /* ── Exercise Studio ── */
+  .studio-hero { display: grid; grid-template-columns: minmax(300px, 1.2fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+  @media (max-width: 840px) { .studio-hero { grid-template-columns: 1fr; } }
+  .studio-cues { display: flex; flex-direction: column; gap: 7px; font-size: 13px; line-height: 1.58; color: var(--ink-soft); margin-top: 10px; }
   .player-bar {
     display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
-    padding: 12px 14px; border-radius: 14px; margin-top: 12px;
-    background: rgba(7,11,16,0.72); border: 1px solid rgba(20,212,152,0.3);
+    padding: 13px 15px; border-radius: 15px; margin-top: 14px;
+    background: rgba(6, 9, 15, 0.72); border: 1px solid rgba(16, 217, 152, 0.28);
   }
-  .player-timer { font-size: 26px; font-weight: 900; color: var(--jade); }
-  .ex-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+  .player-timer { font-family: var(--font-display); font-size: 28px; font-weight: 800; color: var(--jade); }
+  .ex-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 11px; }
   .ex-tile {
-    padding: 10px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--border);
+    padding: 11px; border-radius: 15px; background: var(--surface-2); border: 1px solid var(--border);
     cursor: pointer; transition: border-color .15s, background .15s;
   }
-  .ex-tile.active { border-color: var(--jade); background: rgba(20,212,152,0.09); }
-  .ex-tile-title { font-size: 13px; font-weight: 700; margin-top: 8px; }
+  .ex-tile:hover { border-color: rgba(16, 217, 152, 0.4); }
+  .ex-tile.active { border-color: var(--jade); background: rgba(16, 217, 152, 0.09); }
+  .ex-tile-title { font-size: 13.5px; font-weight: 700; margin-top: 8px; }
 
-  /* S400 Body Composition Matrix */
-  .comp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 8px; }
-  .comp-tile { padding: 10px 12px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); }
-  .comp-tile.tone-ok { border-color: rgba(20,212,152,0.4); }
-  .comp-tile.tone-warn { border-color: rgba(245,166,35,0.45); }
-  .comp-tile.tone-crit { border-color: rgba(242,84,107,0.55); background: rgba(242,84,107,0.08); }
-  .comp-k { font-size: 11px; color: var(--muted); }
-  .comp-v { font-size: 19px; font-weight: 800; margin-top: 3px; }
-  .comp-v small { font-size: 11.5px; color: var(--muted); font-weight: 600; }
+  /* ── S400 & Hall Model Matrix ── */
+  .comp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 9px; }
+  .comp-tile { padding: 11px 13px; border-radius: 13px; background: var(--surface-2); border: 1px solid var(--border); }
+  .comp-tile.tone-ok { border-color: rgba(16, 217, 152, 0.4); }
+  .comp-tile.tone-warn { border-color: rgba(245, 176, 65, 0.45); }
+  .comp-tile.tone-crit { border-color: rgba(244, 79, 109, 0.55); background: rgba(244, 79, 109, 0.08); }
+  .comp-k { font-size: 11.5px; color: var(--muted); }
+  .comp-v { font-family: var(--font-display); font-size: 20px; font-weight: 800; margin-top: 3px; }
+  .comp-v small { font-size: 11.5px; color: var(--muted); font-weight: 600; font-family: var(--font-ui); }
 
-  /* Proactive Calls Matrix */
+  /* ── Calls Matrix ── */
   .trigger-row {
     display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
-    padding: 10px 12px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border);
-    margin-bottom: 8px; font-size: 12.5px;
+    padding: 11px 13px; border-radius: 13px; background: var(--surface-2); border: 1px solid var(--border);
+    margin-bottom: 8px; font-size: 13px;
   }
-  .int-row { padding: 10px 12px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); margin-bottom: 8px; }
+  .int-row { padding: 11px 13px; border-radius: 13px; background: var(--surface-2); border: 1px solid var(--border); margin-bottom: 8px; }
 
-  /* Forms & Inputs */
+  /* ── Forms & Inputs ── */
   input, select, textarea {
-    background: rgba(7,11,16,0.85); color: var(--ink); border: 1px solid var(--border);
-    border-radius: 10px; padding: 8px 11px; font-size: 13px; font-family: inherit; width: 100%;
-    color-scheme: dark;
+    background: rgba(6, 9, 15, 0.85); color: var(--ink); border: 1px solid var(--border-strong);
+    border-radius: 11px; padding: 9px 12px; font-size: 13.5px; font-family: inherit; width: 100%;
+    color-scheme: dark; transition: border-color .15s, box-shadow .15s;
   }
-  .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
-  .field label { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 4px; }
-  .kv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 8px; }
-  .kv { padding: 10px 11px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); }
-  .kv-k { font-size: 11px; color: var(--muted); }
-  .kv-v { font-size: 16px; font-weight: 800; margin-top: 3px; }
+  input:focus, select:focus, textarea:focus {
+    outline: none; border-color: var(--jade); box-shadow: 0 0 0 3px rgba(16, 217, 152, 0.14);
+  }
+  .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px; }
+  .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; font-weight: 600; }
+  .kv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 9px; }
+  .kv { padding: 11px 13px; border-radius: 13px; background: var(--surface-2); border: 1px solid var(--border); }
+  .kv-k { font-size: 11.5px; color: var(--muted); }
+  .kv-v { font-family: var(--font-display); font-size: 17px; font-weight: 800; margin-top: 3px; }
 
-  /* Charts */
-  .chart-bars { display: flex; align-items: flex-end; gap: 8px; height: 118px; padding-top: 12px; }
+  /* ── Charts ── */
+  .chart-bars { display: flex; align-items: flex-end; gap: 8px; height: 126px; padding-top: 14px; }
   .chart-col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 5px; height: 100%; justify-content: flex-end; }
-  .chart-bar { width: 100%; max-width: 34px; border-radius: 8px 8px 3px 3px; min-height: 4px; }
-  .chart-num { font-size: 10.5px; font-weight: 700; }
-  .chart-day { font-size: 10.5px; color: var(--muted); }
+  .chart-bar { width: 100%; max-width: 36px; border-radius: 8px 8px 3px 3px; min-height: 4px; }
+  .chart-num { font-family: var(--font-display); font-size: 11px; font-weight: 700; }
+  .chart-day { font-size: 11px; color: var(--muted); }
 
-  /* GPS Map & Vault Tab */
+  /* ── GPS Map & Vault Tab ── */
   .chip-btn {
-    border: 1px solid var(--border); background: var(--surface-2); color: var(--muted);
-    padding: 6px 10px; border-radius: 9px; font-size: 12px; font-weight: 600; cursor: pointer; font-family: inherit;
+    min-height: 34px; border: 1px solid var(--border); background: var(--surface-2); color: var(--muted);
+    padding: 6px 11px; border-radius: 10px; font-size: 12px; font-weight: 600; cursor: pointer; font-family: inherit;
+    transition: all .14s;
   }
-  .chip-btn.active { background: rgba(20,212,152,0.16); color: #6EE7B7; border-color: rgba(20,212,152,0.48); }
+  .chip-btn:hover { color: var(--ink); border-color: rgba(16, 217, 152, 0.35); }
+  .chip-btn.active { background: rgba(16, 217, 152, 0.16); color: #6EE7B7; border-color: rgba(16, 217, 152, 0.48); }
   .travel-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
   .travel-split { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(280px, 1fr); gap: 12px; }
   @media (max-width: 860px) { .travel-split { grid-template-columns: 1fr; } }
   .map-stage { position: relative; border-radius: 14px; overflow: hidden; border: 1px solid var(--border); min-height: 390px; }
   #travel-map { width: 100%; height: 100%; min-height: 390px; background: #09101c; }
   .map-dark-tiles .leaflet-tile-pane { filter: invert(100%) hue-rotate(180deg) brightness(90%) contrast(92%) saturate(80%); }
-  .map-hud { position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 600; display: none; align-items: center; justify-content: space-between; padding: 8px 12px; border-radius: 11px; background: rgba(7,11,16,0.92); border: 1px solid rgba(20,212,152,0.4); font-size: 12px; }
+  .map-hud { position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 600; display: none; align-items: center; justify-content: space-between; padding: 8px 12px; border-radius: 11px; background: rgba(6,9,15,0.92); border: 1px solid rgba(16,217,152,0.4); font-size: 12px; }
   .map-hud.show { display: flex; }
   .timeline-panel { display: flex; flex-direction: column; background: var(--surface-2); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; max-height: 390px; }
   .timeline-tabs { display: flex; padding: 6px; gap: 6px; border-bottom: 1px solid var(--border); }
   .timeline-tabs button { flex: 1; }
   .timeline-scroll { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
-  .stop-card { display: flex; gap: 10px; padding: 9px 10px; border-radius: 11px; background: rgba(7,11,16,0.7); border: 1px solid var(--border); cursor: pointer; }
-  .stop-num { width: 24px; height: 24px; border-radius: 50%; flex: none; display: grid; place-items: center; font-size: 11px; font-weight: 800; background: rgba(245,166,35,0.2); color: #FCD34D; }
-  .stop-num.live { background: rgba(20,212,152,0.22); color: #6EE7B7; }
+  .stop-card { display: flex; gap: 10px; padding: 9px 10px; border-radius: 11px; background: rgba(6,9,15,0.7); border: 1px solid var(--border); cursor: pointer; }
+  .stop-num { width: 24px; height: 24px; border-radius: 50%; flex: none; display: grid; place-items: center; font-size: 11px; font-weight: 800; background: rgba(245,176,65,0.2); color: #FDE68A; }
+  .stop-num.live { background: rgba(16,217,152,0.22); color: #6EE7B7; }
   .stop-place { font-size: 12.5px; font-weight: 700; }
   .stop-time { font-size: 11px; color: var(--cyan); margin-top: 2px; }
-  .stop-save-btn { margin-top: 4px; border: 1px solid rgba(124,131,253,0.4); background: rgba(124,131,253,0.14); color: #C7D2FE; border-radius: 7px; padding: 2px 8px; font-size: 10.5px; cursor: pointer; }
-  .seg-bridge { margin-left: 12px; padding: 4px 10px; border-left: 2px dashed rgba(34,211,238,0.4); font-size: 11px; color: #93C5FD; }
-  .raw-pt-row { display: flex; justify-content: space-between; align-items: center; padding: 7px 9px; border-radius: 9px; background: rgba(7,11,16,0.65); font-size: 11.5px; }
+  .stop-save-btn { margin-top: 4px; border: 1px solid rgba(139,133,255,0.4); background: rgba(139,133,255,0.14); color: #C7D2FE; border-radius: 7px; padding: 2px 8px; font-size: 10.5px; cursor: pointer; }
+  .seg-bridge { margin-left: 12px; padding: 4px 10px; border-left: 2px dashed rgba(56,189,248,0.4); font-size: 11px; color: #93C5FD; }
+  .raw-pt-row { display: flex; justify-content: space-between; align-items: center; padding: 7px 9px; border-radius: 9px; background: rgba(6,9,15,0.65); font-size: 11.5px; }
   .travel-empty { padding: 24px; text-align: center; color: var(--muted); font-size: 12.5px; }
   .saved-places-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 10px; margin-top: 10px; border-top: 1px solid var(--border); }
-  .place-chip { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; font-size: 11.5px; background: rgba(124,131,253,0.14); color: #DDD6FE; border: 1px solid rgba(124,131,253,0.35); }
+  .place-chip { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; font-size: 11.5px; background: rgba(139,133,255,0.14); color: #DDD6FE; border: 1px solid rgba(139,133,255,0.35); }
   .place-chip .del-x { color: #FDA4AF; cursor: pointer; font-weight: 800; }
-  .gps-pin-stop { width: 26px; height: 26px; border-radius: 50%; background: #0E1520; color: #FCD34D; border: 2px solid #F5A623; display: grid; place-items: center; font-weight: 800; font-size: 11px; }
-  .gps-pin-live { width: 16px; height: 16px; border-radius: 50%; background: #14D498; border: 3px solid #ECFDF5; }
-  .gps-pin-play { width: 20px; height: 20px; border-radius: 50%; background: #22D3EE; border: 3px solid #041510; }
-  .gps-pin-saved { padding: 2px 7px; border-radius: 999px; background: rgba(14,21,32,0.92); color: #F1EFEA; border: 1.5px solid #7C83FD; font-size: 11px; font-weight: 700; white-space: nowrap; }
+  .gps-pin-stop { width: 26px; height: 26px; border-radius: 50%; background: #0C121D; color: #FDE68A; border: 2px solid #F5B041; display: grid; place-items: center; font-weight: 800; font-size: 11px; }
+  .gps-pin-live { width: 16px; height: 16px; border-radius: 50%; background: #10D998; border: 3px solid #ECFDF5; }
+  .gps-pin-play { width: 20px; height: 20px; border-radius: 50%; background: #38BDF8; border: 3px solid #031A12; }
+  .gps-pin-saved { padding: 2px 7px; border-radius: 999px; background: rgba(12,18,29,0.92); color: #F4F2EC; border: 1.5px solid #8B85FF; font-size: 11px; font-weight: 700; white-space: nowrap; }
   .dev-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); margin-bottom: 8px; }
   .dev-left { display: flex; align-items: center; gap: 10px; }
-  .dev-ico { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: rgba(20,212,152,0.12); font-size: 18px; }
-  .dev-name { font-size: 13px; font-weight: 700; }
-  .dev-meta { font-size: 11px; color: var(--muted); }
-  .phone-item { padding: 9px 11px; border-radius: 11px; background: var(--surface-2); border: 1px solid var(--border); font-size: 12px; margin-bottom: 6px; }
+  .dev-ico { width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; background: rgba(16,217,152,0.12); font-size: 18px; }
+  .dev-name { font-size: 13.5px; font-weight: 700; }
+  .dev-meta { font-size: 11.5px; color: var(--muted); }
+  .phone-item { padding: 9px 11px; border-radius: 11px; background: var(--surface-2); border: 1px solid var(--border); font-size: 12.5px; margin-bottom: 6px; }
 
-  /* Modals & Toast */
-  .modal-backdrop { position: fixed; inset: 0; z-index: 9500; background: rgba(2,6,14,0.8); backdrop-filter: blur(6px); display: none; align-items: center; justify-content: center; padding: 14px; }
+  /* ── Modals & Toast ── */
+  .modal-backdrop { position: fixed; inset: 0; z-index: 9500; background: rgba(2, 6, 14, 0.82); backdrop-filter: blur(8px); display: none; align-items: center; justify-content: center; padding: 14px; }
   .modal-backdrop.open { display: flex; }
-  .modal-card { width: 100%; max-width: 480px; max-height: 92vh; overflow-y: auto; border-radius: 20px; background: #0E1520; border: 1px solid rgba(20,212,152,0.38); padding: 18px; box-shadow: 0 20px 60px rgba(0,0,0,0.7); }
-  .modal-card h3 { margin: 0 0 10px; font-size: 16.5px; display: flex; align-items: center; justify-content: space-between; }
-  .toast { display: none; position: fixed; top: 14px; right: 14px; z-index: 9999; background: #0E1520; border: 1px solid rgba(20,212,152,0.5); color: var(--ink); padding: 10px 14px; border-radius: 12px; font-size: 12.5px; box-shadow: 0 12px 30px rgba(0,0,0,0.5); max-width: min(380px, 92vw); }
+  .modal-card { width: 100%; max-width: 500px; max-height: 92vh; overflow-y: auto; border-radius: 22px; background: #0C121D; border: 1px solid rgba(16, 217, 152, 0.34); padding: 20px; box-shadow: 0 24px 68px rgba(0, 0, 0, 0.72); }
+  .modal-card h3 { margin: 0 0 12px; font-size: 17px; display: flex; align-items: center; justify-content: space-between; }
+  .toast { display: none; position: fixed; top: 16px; right: 16px; z-index: 9999; background: #0C121D; border: 1px solid rgba(16, 217, 152, 0.55); color: var(--ink); padding: 11px 16px; border-radius: 13px; font-size: 13px; font-weight: 600; box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55); max-width: min(390px, 92vw); }
   .toast.show { display: block; }
 
-  /* ═══ Unified Flexible Settings Studio ═══ */
+  /* ═══ Unified Flexible Settings Studio (Preserved & Polished) ═══ */
   .st-top-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
   .st-search-wrap { position: relative; flex: 1; min-width: 240px; }
   .st-search-ico { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); font-size: 13px; pointer-events: none; }
   .st-search-wrap input { padding: 10px 34px 10px 34px; border-radius: 12px; background: var(--surface); border: 1px solid rgba(148,163,184,0.22); }
-  .st-search-wrap input:focus { outline: none; border-color: var(--jade); box-shadow: 0 0 0 3px rgba(20,212,152,0.14); }
   .st-search-clear { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: 13px; padding: 4px 6px; }
   .st-pause-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
-
-  .st-presets-box { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 13px 15px; margin-bottom: 12px; }
-  .st-presets-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px; margin-bottom: 10px; font-size: 13px; }
-  .st-presets-head .muted { font-size: 11.5px; }
-  .st-presets-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); gap: 8px; }
-  .st-preset-card {
-    text-align: left; padding: 10px 12px; border-radius: 13px; cursor: pointer; font-family: inherit;
-    background: var(--surface-2); border: 1px solid var(--border); color: var(--ink);
-    transition: border-color .15s, background .15s;
-  }
-  .st-preset-card:hover { border-color: rgba(20,212,152,0.52); background: rgba(20,212,152,0.08); }
-  .st-preset-top { display: flex; align-items: center; gap: 6px; font-size: 12.5px; margin-bottom: 4px; }
-  .st-preset-desc { font-size: 11px; color: var(--muted); line-height: 1.45; }
-
-  .st-live-ribbon {
-    display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px;
-    padding: 12px 14px; border-radius: 16px; margin-bottom: 12px;
-    background: linear-gradient(135deg, rgba(14,21,32,0.96), rgba(16,30,42,0.94));
-    border: 1px solid rgba(34,211,238,0.34);
-  }
+  .st-presets-box { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 14px 16px; margin-bottom: 12px; }
+  .st-presets-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px; margin-bottom: 10px; font-size: 13.5px; }
+  .st-presets-head .muted { font-size: 12px; }
+  .st-presets-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); gap: 9px; }
+  .st-preset-card { text-align: left; padding: 11px 13px; border-radius: 13px; cursor: pointer; font-family: inherit; background: var(--surface-2); border: 1px solid var(--border); color: var(--ink); transition: border-color .15s, background .15s; }
+  .st-preset-card:hover { border-color: rgba(16,217,152,0.52); background: rgba(16,217,152,0.08); }
+  .st-preset-top { display: flex; align-items: center; gap: 6px; font-size: 13px; margin-bottom: 4px; }
+  .st-preset-desc { font-size: 11.5px; color: var(--muted); line-height: 1.48; }
+  .st-live-ribbon { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; padding: 13px 15px; border-radius: 16px; margin-bottom: 12px; background: linear-gradient(135deg, rgba(12,18,29,0.96), rgba(16,30,42,0.94)); border: 1px solid rgba(56,189,248,0.34); }
   .st-ribbon-item { display: flex; flex-direction: column; gap: 2px; padding: 4px 8px; border-left: 2px solid rgba(148,163,184,0.2); }
   .st-ribbon-item:first-child { border-left: 0; }
-  .st-ribbon-item span { font-size: 11px; color: var(--muted); }
-  .st-ribbon-item b { font-size: 17px; font-weight: 800; }
-  .st-ribbon-item small { font-size: 11px; color: #94A3B8; }
-
-  .st-workspace { display: grid; grid-template-columns: 232px minmax(0, 1fr); gap: 12px; align-items: start; padding-bottom: 64px; }
-  @media (max-width: 860px) {
-    .st-workspace { grid-template-columns: 1fr; }
-    .st-rail { display: flex; overflow-x: auto; gap: 6px; padding: 6px; position: static !important; }
-    .st-rail-btn { flex: 0 0 auto; white-space: nowrap; }
-  }
-  .st-rail {
-    position: sticky; top: 64px; background: var(--surface); border: 1px solid var(--border);
-    border-radius: 16px; padding: 8px; display: flex; flex-direction: column; gap: 4px;
-  }
-  .st-rail-btn {
-    display: flex; align-items: center; gap: 8px; padding: 9px 11px; border-radius: 11px;
-    border: 1px solid transparent; background: transparent; color: var(--muted);
-    font-size: 12.5px; font-weight: 700; cursor: pointer; text-align: left; font-family: inherit;
-    transition: background .14s, color .14s, border-color .14s;
-  }
+  .st-ribbon-item span { font-size: 11.5px; color: var(--muted); }
+  .st-ribbon-item b { font-family: var(--font-display); font-size: 18px; font-weight: 800; }
+  .st-ribbon-item small { font-size: 11.5px; color: #94A3B8; }
+  .st-workspace { display: grid; grid-template-columns: 236px minmax(0, 1fr); gap: 14px; align-items: start; padding-bottom: 64px; }
+  @media (max-width: 860px) { .st-workspace { grid-template-columns: 1fr; } .st-rail { display: flex; overflow-x: auto; gap: 6px; padding: 6px; position: static !important; } .st-rail-btn { flex: 0 0 auto; white-space: nowrap; } }
+  .st-rail { position: sticky; top: 68px; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 8px; display: flex; flex-direction: column; gap: 4px; }
+  .st-rail-btn { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 11px; border: 1px solid transparent; background: transparent; color: var(--muted); font-size: 13px; font-weight: 600; cursor: pointer; text-align: left; font-family: inherit; transition: background .14s, color .14s, border-color .14s; }
   .st-rail-btn:hover { background: rgba(148,163,184,0.08); color: var(--ink); }
-  .st-rail-btn.active { background: rgba(20,212,152,0.14); color: #6EE7B7; border-color: rgba(20,212,152,0.42); }
+  .st-rail-btn.active { background: rgba(16,217,152,0.14); color: #6EE7B7; border-color: rgba(16,217,152,0.42); font-weight: 700; }
   .st-content { min-width: 0; display: flex; flex-direction: column; gap: 12px; }
-
-  .st-card { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 15px 16px; }
+  .st-card { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 16px 18px; }
   .st-card-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 13px; }
-  .st-card-head h3 { margin: 0; font-size: 15px; font-weight: 800; color: var(--ink); }
-  .st-card-head p { margin: 3px 0 0; font-size: 12px; color: var(--muted); line-height: 1.45; }
+  .st-card-head h3 { margin: 0; font-size: 15.5px; font-weight: 700; color: var(--ink); }
+  .st-card-head p { margin: 3px 0 0; font-size: 12.5px; color: var(--muted); line-height: 1.5; }
   .st-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
   .st-divider { height: 1px; background: var(--border); margin: 14px 0; }
   .st-chip-group { display: flex; flex-wrap: wrap; gap: 6px; }
-
-  /* Real Toggle Switch */
-  .st-switch-row {
-    display: flex; align-items: center; justify-content: space-between; gap: 12px;
-    padding: 10px 12px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border);
-    cursor: pointer;
-  }
+  .st-switch-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 13px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); cursor: pointer; }
   .st-switch-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-  .st-switch-text b { font-size: 12.5px; color: var(--ink); }
-  .st-switch-text small { font-size: 11px; color: var(--muted); line-height: 1.35; }
+  .st-switch-text b { font-size: 13px; color: var(--ink); }
+  .st-switch-text small { font-size: 11.5px; color: var(--muted); line-height: 1.4; }
   .st-switch { position: relative; display: inline-block; width: 42px; height: 24px; flex: none; }
   .st-switch--sm { width: 36px; height: 20px; }
   .st-switch input { opacity: 0; width: 0; height: 0; position: absolute; }
-  .st-switch-track {
-    position: absolute; inset: 0; border-radius: 999px; background: rgba(148,163,184,0.28);
-    transition: background .18s;
-  }
-  .st-switch-track::after {
-    content: ""; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px;
-    border-radius: 50%; background: #F1EFEA; transition: transform .18s;
-  }
+  .st-switch-track { position: absolute; inset: 0; border-radius: 999px; background: rgba(148,163,184,0.28); transition: background .18s; }
+  .st-switch-track::after { content: ""; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: #F4F2EC; transition: transform .18s; }
   .st-switch--sm .st-switch-track::after { width: 14px; height: 14px; }
   .st-switch input:checked + .st-switch-track { background: var(--jade); }
-  .st-switch input:checked + .st-switch-track::after { transform: translateX(18px); background: #041510; }
+  .st-switch input:checked + .st-switch-track::after { transform: translateX(18px); background: #031A12; }
   .st-switch--sm input:checked + .st-switch-track::after { transform: translateX(16px); }
-
-  /* Slider + Stepper Control */
-  .st-slider-field { padding: 10px 12px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); }
+  .st-slider-field { padding: 11px 13px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); }
   .st-slider-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
-  .st-slider-head label { font-size: 12px; font-weight: 700; color: var(--ink); }
+  .st-slider-head label { font-size: 12.5px; font-weight: 700; color: var(--ink); }
   .st-stepper { display: inline-flex; align-items: center; gap: 6px; }
-  .st-stepper strong { font-size: 13px; color: #6EE7B7; min-width: 68px; text-align: center; }
-  .st-step-btn {
-    width: 26px; height: 26px; border-radius: 8px; border: 1px solid var(--border);
-    background: rgba(7,11,16,0.8); color: var(--ink); font-weight: 800; font-size: 14px;
-    cursor: pointer; display: grid; place-items: center;
-  }
+  .st-stepper strong { font-family: var(--font-display); font-size: 13.5px; color: #6EE7B7; min-width: 68px; text-align: center; }
+  .st-step-btn { width: 28px; height: 28px; border-radius: 8px; border: 1px solid var(--border); background: rgba(6,9,15,0.8); color: var(--ink); font-weight: 800; font-size: 14px; cursor: pointer; display: grid; place-items: center; }
   .st-step-btn:hover { border-color: var(--jade); color: #6EE7B7; }
   .st-range { width: 100%; accent-color: var(--jade); cursor: pointer; padding: 0; background: transparent; border: 0; }
-  .st-hint { font-size: 11px; color: var(--muted); margin-top: 4px; line-height: 1.4; }
-
-  /* Day-of-Week Pills */
+  .st-hint { font-size: 11.5px; color: var(--muted); margin-top: 4px; line-height: 1.45; }
   .st-day-pills { display: flex; flex-wrap: wrap; gap: 6px; }
-  .st-day-pill {
-    min-width: 44px; padding: 7px 10px; border-radius: 10px; border: 1px solid var(--border);
-    background: var(--surface-2); color: var(--muted); font-size: 12.5px; font-weight: 700;
-    cursor: pointer; font-family: inherit;
-  }
-  .st-day-pill.on { background: rgba(20,212,152,0.18); border-color: var(--jade); color: #6EE7B7; }
-
-  /* Tone Cards */
-  .st-tone-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
-  .st-tone-card {
-    text-align: left; padding: 11px 12px; border-radius: 13px; cursor: pointer; font-family: inherit;
-    background: var(--surface-2); border: 1px solid var(--border); color: var(--ink);
-  }
-  .st-tone-card.active { border-color: var(--jade); background: rgba(20,212,152,0.11); }
-  .st-tone-title { font-size: 13px; font-weight: 800; margin-bottom: 5px; }
-  .st-tone-sample { font-size: 11.5px; color: var(--muted); line-height: 1.45; }
-
-  /* Rich Trigger Cards */
-  .st-triggers-list { display: flex; flex-direction: column; gap: 8px; }
-  .st-trigger-card { padding: 11px 13px; border-radius: 13px; background: var(--surface-2); border: 1px solid var(--border); }
+  .st-day-pill { min-width: 44px; padding: 7px 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); color: var(--muted); font-size: 12.5px; font-weight: 700; cursor: pointer; font-family: inherit; }
+  .st-day-pill.on { background: rgba(16,217,152,0.18); border-color: var(--jade); color: #6EE7B7; }
+  .st-tone-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 9px; }
+  .st-tone-card { text-align: left; padding: 12px 13px; border-radius: 13px; cursor: pointer; font-family: inherit; background: var(--surface-2); border: 1px solid var(--border); color: var(--ink); }
+  .st-tone-card.active { border-color: var(--jade); background: rgba(16,217,152,0.11); }
+  .st-tone-title { font-size: 13.5px; font-weight: 700; margin-bottom: 5px; }
+  .st-tone-sample { font-size: 12px; color: var(--muted); line-height: 1.48; }
+  .st-triggers-list { display: flex; flex-direction: column; gap: 9px; }
+  .st-trigger-card { padding: 12px 14px; border-radius: 13px; background: var(--surface-2); border: 1px solid var(--border); }
   .st-trigger-card.is-off { opacity: 0.62; }
   .st-trigger-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
   .st-trigger-title { display: flex; align-items: flex-start; gap: 10px; flex: 1; min-width: 220px; cursor: pointer; }
-  .st-trigger-title b { display: block; font-size: 13px; color: var(--ink); }
-  .st-trigger-title small { display: block; font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+  .st-trigger-title b { display: block; font-size: 13.5px; color: var(--ink); }
+  .st-trigger-title small { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
   .st-trigger-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-  .st-chan-select { width: auto; min-width: 140px; padding: 6px 9px; font-size: 12px; }
+  .st-chan-select { width: auto; min-width: 140px; padding: 6px 9px; font-size: 12.5px; }
   .st-trigger-params { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 9px; padding-top: 9px; border-top: 1px dashed rgba(148,163,184,0.16); }
   .st-inline-field { display: inline-flex; align-items: center; gap: 6px; }
-  .st-inline-field small { font-size: 11.5px; color: var(--muted); }
+  .st-inline-field small { font-size: 12px; color: var(--muted); }
   .st-mini-input { width: auto; min-width: 90px; padding: 5px 8px; font-size: 12.5px; }
-  .st-mini-check { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #CBD5E1; cursor: pointer; }
+  .st-mini-check { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: #CBD5E1; cursor: pointer; }
   .st-mini-check input { width: auto; accent-color: var(--jade); }
-
-  /* Dynamic Time Chips */
   .st-time-chips-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; }
   .st-time-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-  .st-time-chip {
-    display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px;
-    background: rgba(34,211,238,0.14); border: 1px solid rgba(34,211,238,0.38); color: #67E8F9;
-    font-size: 12px; font-weight: 700;
-  }
+  .st-time-chip { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; background: rgba(56,189,248,0.14); border: 1px solid rgba(56,189,248,0.38); color: #7DD3FC; font-size: 12px; font-weight: 700; }
   .st-time-chip button { border: 0; background: transparent; color: #FDA4AF; cursor: pointer; font-weight: 800; padding: 0 2px; }
   .st-add-time-row { display: inline-flex; align-items: center; gap: 6px; }
-
-  /* Readiness Weights Bar */
   .st-weight-stack { display: flex; height: 12px; border-radius: 999px; overflow: hidden; background: rgba(148,163,184,0.14); }
-  .st-weight-legend { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 7px; font-size: 11.5px; color: var(--muted); }
+  .st-weight-legend { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 7px; font-size: 12px; color: var(--muted); }
   .st-weight-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 4px; vertical-align: middle; }
   .st-weight-legend b { color: var(--ink); }
-
-  /* Habits Editor */
   .st-habits-editor-list { display: flex; flex-direction: column; gap: 8px; }
-  .st-habit-item {
-    display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
-    padding: 10px 12px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border);
-  }
-  .st-habit-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
+  .st-habit-item { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 11px 13px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); }
+  .st-habit-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13.5px; }
   .st-habit-ico { font-size: 16px; }
-  .st-habit-edit-box { padding: 12px; border-radius: 13px; background: rgba(20,212,152,0.06); border: 1px solid rgba(20,212,152,0.42); }
+  .st-habit-edit-box { padding: 12px; border-radius: 13px; background: rgba(16,217,152,0.06); border: 1px solid rgba(16,217,152,0.42); }
   .st-icon-picker { display: flex; flex-wrap: wrap; gap: 5px; }
-  .st-ico-btn {
-    width: 32px; height: 32px; border-radius: 9px; border: 1px solid var(--border);
-    background: var(--surface); cursor: pointer; font-size: 16px; display: grid; place-items: center;
-  }
-  .st-ico-btn.on { border-color: var(--jade); background: rgba(20,212,152,0.2); }
-
-  /* Sticky Unsaved Changes Bar */
-  .st-sticky-save {
-    position: fixed; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom)); z-index: 80;
-    transform: translate(-50%, 140%); opacity: 0; pointer-events: none;
-    transition: transform .22s ease, opacity .22s ease;
-    width: min(740px, calc(100vw - 24px));
-    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
-    padding: 11px 15px; border-radius: 16px;
-    background: rgba(14,21,32,0.97); backdrop-filter: blur(12px);
-    border: 1px solid rgba(20,212,152,0.58);
-    box-shadow: 0 18px 44px rgba(0,0,0,0.65);
-  }
+  .st-ico-btn { width: 32px; height: 32px; border-radius: 9px; border: 1px solid var(--border); background: var(--surface); cursor: pointer; font-size: 16px; display: grid; place-items: center; }
+  .st-ico-btn.on { border-color: var(--jade); background: rgba(16,217,152,0.2); }
+  .st-sticky-save { position: fixed; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 80; transform: translate(-50%, 140%); opacity: 0; pointer-events: none; transition: transform .22s ease, opacity .22s ease; width: min(740px, calc(100vw - 24px)); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 16px; border-radius: 16px; background: rgba(12,18,29,0.97); backdrop-filter: blur(12px); border: 1px solid rgba(16,217,152,0.58); box-shadow: 0 18px 44px rgba(0,0,0,0.65); }
   .st-sticky-save.show { transform: translate(-50%, 0); opacity: 1; pointer-events: auto; }
   .st-sticky-info { display: flex; align-items: center; gap: 9px; font-size: 13px; }
   .st-dirty-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 10px var(--amber); }
@@ -502,50 +559,51 @@
 <body>
 <div class="toast" id="toast"></div>
 <div class="wrap">
-  <!-- Topbar -->
+  <!-- Clean Ergonomic Topbar -->
   <header class="topbar">
     <div class="brand">
       <div id="wahid-orb"></div>
-      <div>
-        <h1 id="page-title">Wahid Bio-OS · ศูนย์บัญชาการสุขภาพ</h1>
-        <p id="page-sub">กำลังเชื่อมฐานข้อมูล REDMI Watch 6 + Xiaomi S400 + โค้ช AI ลดน้ำหนัก…</p>
+      <div class="brand-text">
+        <h1><span id="page-title">Wahid Bio-OS</span> <span class="ver-badge">v3.0 Science AI</span></h1>
+        <p id="page-sub">กำลังเชื่อมฐานข้อมูล REDMI Watch 6 + Xiaomi S400 + เครื่องยนต์ลดน้ำหนัก AI…</p>
       </div>
     </div>
     <div class="actions">
-      <span class="pill pill--ok" id="live-readiness-pill">🧬 Readiness —</span>
-      <span class="pill" id="last-health-sync">ซิงก์ล่าสุด —</span>
+      <span class="pill" id="last-health-sync" style="display:none;"></span>
+      <span class="pill pill--ok" id="live-readiness-pill">Readiness —</span>
+      <button type="button" class="btn btn--primary" id="btn-open-meal">📸 บันทึกอาหาร</button>
       <button type="button" class="btn btn--coral" id="btn-open-sos">🆘 หิวดึก SOS</button>
-      <button type="button" class="btn" id="btn-open-settings-top" title="เปิดศูนย์ตั้งค่าทั้งหมด">⚙️ ตั้งค่า</button>
-      <a class="btn btn--primary" href="/weight">📸 โค้ชมือถือ</a>
-      <button type="button" class="btn native-only" id="btn-sync-now">🔄 ซิงก์ทันที</button>
+      <a class="btn" href="/weight">📱 โหมดมือถือ</a>
+      <button type="button" class="btn native-only" id="btn-sync-now">🔄 ซิงก์</button>
       <button type="button" class="btn native-only" id="btn-hc-perm">🩺 Health Connect</button>
-      <button type="button" class="btn" id="btn-refresh">↻</button>
-      <a class="btn" href="/">← หน้าหลัก</a>
+      <button type="button" class="btn btn--icon btn--ghost" id="btn-open-settings-top" title="ตั้งค่าทั้งหมด">⚙️</button>
+      <button type="button" class="btn btn--icon btn--ghost" id="btn-refresh" title="อัปเดตข้อมูลล่าสุด">↻</button>
+      <a class="btn btn--ghost" href="/">← หลัก</a>
     </div>
   </header>
 
-  <!-- Sticky Workspace Tabs -->
+  <!-- Sticky Segmented Workspace Navigation -->
   <nav class="bio-nav" aria-label="หมวดระบบสุขภาพ">
-    <button type="button" class="active" data-bio-tab="command">🧬 ศูนย์บัญชาการ AI</button>
-    <button type="button" data-bio-tab="studio">🏋️ สตูดิโอแอนิเมชัน</button>
-    <button type="button" data-bio-tab="body">⚖️ เครื่องชั่ง S400 &amp; ร่างกาย</button>
-    <button type="button" data-bio-tab="calls">📞 โทรเตือน &amp; แก้พฤติกรรม</button>
+    <button type="button" class="active" data-bio-tab="command">🧬 ศูนย์ AI &amp; วิทยาศาสตร์</button>
+    <button type="button" data-bio-tab="studio">🏋️ สตูดิโอท่าเวท</button>
+    <button type="button" data-bio-tab="body">⚖️ S400 &amp; พยากรณ์ Hall</button>
+    <button type="button" data-bio-tab="calls">📞 โทรเตือน &amp; If-Then</button>
     <button type="button" data-bio-tab="settings">⚙️ ตั้งค่าทั้งหมด</button>
     <button type="button" data-bio-tab="vault">🗺️ แผนที่ GPS &amp; อุปกรณ์</button>
   </nav>
 
   <!-- ══════════════════════════════════════════════════════════════════════ -->
-  <!-- PANE 1: COMMAND & AI BEHAVIORAL COACH                                 -->
+  <!-- PANE 1: COMMAND & GLOBAL EVIDENCE-BASED AI COACH                      -->
   <!-- ══════════════════════════════════════════════════════════════════════ -->
   <section class="bio-pane active" data-bio-pane="command">
-    <!-- Hero Bio-Telemetry Stage -->
+    <!-- Asymmetric Hero Stage: Photorealistic Bio-Twin + Editorial AI Cockpit -->
     <div class="hero-stage">
       <div id="bio-twin-stage"></div>
       <div>
         <div class="ai-top-bar">
-          <div style="flex:1;">
+          <div style="flex:1;min-width:220px;">
             <div class="ai-headline" id="ai-headline">กำลังวิเคราะห์ข้อมูลสุขภาพทั้งระบบ…</div>
-            <div class="muted" style="font-size:11.5px;margin-top:3px;" id="ai-meta-line">—</div>
+            <div class="muted" style="font-size:12px;margin-top:4px;" id="ai-meta-line">—</div>
           </div>
           <button type="button" class="btn btn--primary" id="btn-run-ai-analyze">🤖 วิเคราะห์ลึกด้วย AI</button>
         </div>
@@ -562,63 +620,116 @@
         <div class="warn-box" id="ai-tough-love"></div>
 
         <div class="quick-strip">
-          <button type="button" class="btn btn--primary" id="btn-open-meal">📸 บันทึกอาหาร (รูป/พิมพ์)</button>
-          <button type="button" class="btn btn--coral" data-call-now="coaching">📞 ให้วาฮิดโทรโค้ชเดี๋ยวนี้</button>
-          <button type="button" class="btn btn--amber" data-water-ml="250">💧 ดื่มน้ำ +250 มล.</button>
-          <button type="button" class="btn btn--indigo" onclick="document.querySelector('[data-bio-tab=studio]').click()">🏋️ เริ่มเวทแอนิเมชัน</button>
+          <button type="button" class="btn btn--coral" data-call-now="coaching">📞 วาฮิดโทรโค้ช</button>
+          <button type="button" class="btn btn--amber" data-water-ml="300">💧 ดื่มน้ำ +300 มล.</button>
+          <button type="button" class="btn btn--indigo" onclick="document.querySelector('[data-bio-tab=studio]').click()">🏋️ เริ่มเวทตอนนี้</button>
+          <button type="button" class="btn" data-run-proto="lapse_recovery">🛡️ กู้หลังหลุดกิน</button>
         </div>
       </div>
+    </div>
+
+    <!-- Borderless Swiss-Instrument Global Science Telemetry Rail -->
+    <div class="science-rail" id="science-telemetry-rail">
+      <div class="sci-cell">
+        <div class="sci-k"><span>🧬 ฮอร์โมนอิ่ม GLP-1 ธรรมชาติ</span><span class="pill pill--ok" id="sci-glp1-grade">—</span></div>
+        <div class="sci-v" id="sci-glp1-score">—</div>
+        <div class="sci-sub" id="sci-glp1-sub">กำลังคำนวณ Protein Leverage + Food Order…</div>
+      </div>
+      <div class="sci-cell">
+        <div class="sci-k"><span>🕰️ ช่วงชีวภาพตอนนี้ (eTRE)</span><span class="pill pill--cyan" id="sci-circ-close">ปิดครัว —</span></div>
+        <div class="sci-v" style="font-size:16px;padding-top:4px;" id="sci-circ-phase">—</div>
+        <div class="sci-sub" id="sci-circ-sub">นาฬิกาชีวภาพและความไวอินซูลิน</div>
+      </div>
+      <div class="sci-cell">
+        <div class="sci-k"><span>🔮 พยากรณ์เสี่ยง 12 ชม. หน้า</span><span class="pill pill--coral" id="sci-risk-win">—</span></div>
+        <div class="sci-v" id="sci-risk-pct">—</div>
+        <div class="sci-sub" id="sci-risk-title">ประเมินความเสี่ยงหิวดึกและนอนดึก…</div>
+      </div>
+      <div class="sci-cell">
+        <div class="sci-k"><span>🦵 แรงกดข้อเข่าที่ลดได้ (4×)</span><span class="pill pill--indigo" id="sci-z2-bpm">Zone 2 —</span></div>
+        <div class="sci-v" id="sci-knee-relief">—</div>
+        <div class="sci-sub" id="sci-knee-sub">ทุก 1 กก. ที่ลด ช่วยลดแรงกดเข่า 4 กก./ก้าว</div>
+      </div>
+    </div>
+
+    <!-- Full-AI 5-Mode Clinical Protocol Studio -->
+    <div class="deck">
+      <div class="deck-head">
+        <h2>🧠 ศูนย์ปฏิบัติการ AI เฉพาะทาง (งานวิจัยลดน้ำหนักระดับโลก)</h2>
+        <span class="pill pill--cyan">แตะ 1 ครั้งเพื่อสั่ง Gemini AI ออกแผนเฉพาะตัว</span>
+      </div>
+      <div class="proto-grid" id="ai-protocol-buttons">
+        <button type="button" class="proto-btn" data-run-proto="meal_architect">
+          <b>🥗 สถาปนิกมื้อ GLP-1 ฮาลาล</b>
+          <small>จัดมื้อถัดไปตามงบแคล+โปรตีน + ลำดับการกินลดน้ำตาลพุ่ง −25%</small>
+        </button>
+        <button type="button" class="proto-btn" data-run-proto="lapse_recovery">
+          <b>🛡️ กู้คืน 72 ชม. หลังหลุดกิน (CBT-OB)</b>
+          <small>ปรับสมดุลนุ่มนวลไม่อดลงโทษ ป้องกันตบะแตกยาว</small>
+        </button>
+        <button type="button" class="proto-btn" data-run-proto="plateau_breaker">
+          <b>🔬 ทะลุจุดตัน &amp; พักไดเอต MATADOR</b>
+          <small>ตรวจ Metabolic Adaptation, กู้ NEAT และวางแผน Refeed 7 วัน</small>
+        </button>
+        <button type="button" class="proto-btn" data-run-proto="sleep_reset">
+          <b>🌙 รีเซ็ตเวลานอน 7 วัน (Phase-Advance)</b>
+          <small>ดึงเวลานอนตี 2–3 กลับก่อน 23:30 ลดฮอร์โมนหิว Ghrelin</small>
+        </button>
+      </div>
+      <div class="proto-output" id="ai-protocol-output"></div>
     </div>
 
     <!-- Live Behavioral Risk Radars -->
     <div class="deck">
       <div class="deck-head">
         <h2>🚨 เรดาร์ตรวจจับจุดรั่วพฤติกรรมแบบเรียลไทม์</h2>
-        <span class="pill pill--cyan">วิเคราะห์จากข้อมูลจริง 14 วัน</span>
+        <span class="pill pill--warn">วิเคราะห์จากข้อมูลจริง 14 วัน</span>
       </div>
       <div class="grid-3" id="risk-radar-grid"></div>
     </div>
 
-    <!-- Nutrition + Liquid Hydration + Circadian Dial -->
+    <!-- Nutrition + Natural GLP-1 Pre-Meal Protocol & Circadian Hormone Curves -->
     <div class="grid-2">
       <div class="deck">
         <div class="deck-head">
-          <h2>🍽️ พลังงาน มาโคร &amp; มื้อวันนี้</h2>
+          <h2>🍽️ พลังงาน มาโคร &amp; สูตรปลุก GLP-1 ก่อนกิน</h2>
           <button type="button" class="btn btn--sm btn--primary" id="btn-open-meal-2">+ บันทึกมื้อ</button>
         </div>
         <div class="nutri-split">
           <div id="cmd-kcal-ring"></div>
           <div id="cmd-macros" style="width:100%;"></div>
         </div>
-        <div id="cmd-meals-list" style="margin-top:12px;"></div>
+        <div id="cmd-meals-list" style="margin-top:14px;"></div>
+        <h3 style="margin:14px 0 8px;font-size:13.5px;color:#7DD3FC;">✨ สูตร 4 ขั้นก่อนกิน (Davy 500ml + Food Order + GLUT4)</h3>
+        <div id="glp1-protocol-list"></div>
       </div>
 
       <div class="deck">
         <div class="deck-head">
-          <h2>🕰️ วงจรการนอนกับฮอร์โมนหิว (Circadian Clock)</h2>
-          <span class="pill pill--warn">REDMI Watch 6</span>
+          <h2>🕰️ นาฬิกาชีวภาพ &amp; กราฟฮอร์โมน 24 ชม.</h2>
+          <span class="pill pill--indigo">REDMI Watch 6 + eTRE</span>
         </div>
         <div id="circadian-dial-box"></div>
       </div>
     </div>
 
+    <!-- Fluid Physics Hydration + Daily Habit Contracts -->
     <div class="grid-2">
-      <!-- Animated Liquid Hydration + Habit Contracts -->
       <div class="deck">
         <div class="deck-head">
-          <h2>💧 น้ำดื่มวันนี้ (แอนิเมชันระดับน้ำ)</h2>
-          <span class="pill pill--cyan" id="cmd-water-label">0 / 3,000 มล.</span>
+          <h2>💧 น้ำดื่มวันนี้ (จำลองฟิสิกส์คลื่นน้ำ)</h2>
+          <span class="pill pill--cyan" id="cmd-water-label">0 / 3,500 มล.</span>
         </div>
         <div class="water-split">
           <div id="cmd-water-vessel"></div>
-          <div style="flex:1;min-width:180px;">
-            <p class="muted" style="font-size:12.5px;margin:0 0 10px;line-height:1.55;">
-              ดื่มน้ำเปล่า 1 แก้วก่อนมื้ออาหารช่วยลดแคลอรีได้จริง และตัดอาการ "หิวหลอก" ระหว่างวันครับนายท่าน
+          <div style="flex:1;min-width:190px;">
+            <p class="muted" style="font-size:13px;margin:0 0 12px;line-height:1.6;">
+              งานวิจัย <b>Davy RCT</b> พบว่าการดื่มน้ำเปล่า <b>500 มล. ก่อนอาหาร 30 นาที</b> ช่วยลดแคลอรีมื้อนั้นอัตโนมัติและลดน้ำหนักเพิ่ม ~2 กก. ใน 12 สัปดาห์ครับนายท่าน (แตะที่แก้วเพื่อเล่นคลื่นน้ำได้)
             </p>
-            <div style="display:flex;gap:7px;flex-wrap:wrap;">
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <button type="button" class="btn btn--primary" data-water-ml="250">+1 แก้ว (250)</button>
               <button type="button" class="btn" data-water-ml="500">+1 ขวด (500)</button>
-              <button type="button" class="btn btn--sm" data-water-ml="-250">−250</button>
+              <button type="button" class="btn btn--sm btn--ghost" data-water-ml="-250">−250</button>
             </div>
           </div>
         </div>
@@ -630,50 +741,59 @@
           <span class="pill pill--ok" id="habits-summary-pill">0 / 6</span>
         </div>
         <div id="habits-list"></div>
-        <div style="display:flex;gap:8px;margin-top:8px;">
+        <div style="display:flex;gap:8px;margin-top:10px;">
           <input type="search" id="new-habit-input" placeholder="เพิ่มนิสัยใหม่ เช่น งดชาเย็นหวานตลอดสัปดาห์…" autocomplete="off" data-lpignore="true" readonly onfocus="this.removeAttribute('readonly')">
           <button type="button" class="btn" id="btn-add-habit">+ เพิ่ม</button>
         </div>
       </div>
     </div>
 
-    <!-- AI Root Cause Forensics + Halal Meal Plan + Coach Chat -->
+    <!-- AI Root Cause Forensics + Halal Meal Plan + Interactive Wahid AI Chat -->
     <div class="grid-2">
       <div class="deck">
         <div class="deck-head">
           <h2>🔬 รากปัญหาพฤติกรรม &amp; เมนูฮาลาลแนะนำวันนี้</h2>
         </div>
         <div id="ai-root-causes"></div>
-        <h3 style="margin:14px 0 8px;font-size:13.5px;color:#6EE7B7;">🍛 แผนอาหารฮาลาลไทย-ใต้ให้ตรงงบวันนี้</h3>
+        <h3 style="margin:14px 0 8px;font-size:14px;color:#6EE7B7;">🍛 แผนอาหารฮาลาลไทย-ใต้ให้ตรงงบวันนี้</h3>
         <div id="ai-halal-plan"></div>
       </div>
 
       <div class="deck">
         <div class="deck-head">
-          <h2>💬 คุยกับพ่อบ้านวาฮิด (AI โค้ชสุขภาพ)</h2>
-          <span class="pill pill--ok">รู้จักข้อมูลสดครบทุกเซ็นเซอร์</span>
+          <h2>💬 คุยกับพ่อบ้านวาฮิด (AI โค้ชสุขภาพ v3.0)</h2>
+          <span class="pill pill--ok">เชื่อมเซ็นเซอร์ + ฐานงานวิจัยครบ</span>
         </div>
         <div class="chat-box" id="coach-chat-log"></div>
-        <div id="coach-quick-replies" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
-          <button type="button" class="chip-btn" data-quick-ask="มื้อเย็นนี้กินอะไรดีให้ไม่เกินงบและโปรตีนครบ?">🍛 มื้อเย็นกินอะไรดี</button>
-          <button type="button" class="chip-btn" data-quick-ask="ทำไมช่วงนี้ผมนอนดึกแล้วหิวหนัก จัดแผนแก้ให้หน่อย">🌙 แก้นอนดึกหิวหนัก</button>
-          <button type="button" class="chip-btn" data-quick-ask="วิเคราะห์ให้หน่อยว่าอีกกี่เดือนจะลงถึง 80 กก. ถ้าทำตามแผน">📉 อีกกี่เดือนถึง 80 กก.</button>
+        <div id="coach-quick-replies" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:9px;">
+          <button type="button" class="chip-btn" data-quick-ask="มื้อเย็นนี้กินอะไรดีให้ไม่เกินงบและกระตุ้น GLP-1 ธรรมชาติ?">🍛 มื้อเย็น GLP-1 ฮาลาล</button>
+          <button type="button" class="chip-btn" data-quick-ask="ทำไมช่วงนี้ผมนอนดึกแล้วหิวหนัก จัดแผน Phase-Advance แก้ให้หน่อย">🌙 รีเซ็ตเวลานอนดึก</button>
+          <button type="button" class="chip-btn" data-quick-ask="ถ้าเผลอกินข้าวหมกไก่หรือของหวานเกินเป้า ควรปรับสมดุล 3 วันยังไงไม่ให้พัง?">🛡️ กู้คืนหลังหลุดกิน</button>
         </div>
         <div class="chat-input-row">
-          <input type="search" id="coach-chat-input" placeholder="ถามวาฮิดได้เลย เช่น ข้าวหมกไก่กินยังไงให้ไม่อ้วน?…" autocomplete="off" data-lpignore="true" readonly onfocus="this.removeAttribute('readonly')">
+          <input type="search" id="coach-chat-input" placeholder="ถามวาฮิดได้เลย เช่น ข้าวหมกไก่กินลำดับยังไงให้ลดน้ำตาลพุ่ง?…" autocomplete="off" data-lpignore="true" readonly onfocus="this.removeAttribute('readonly')">
           <button type="button" class="btn btn--primary" id="btn-coach-send">ส่ง</button>
         </div>
       </div>
     </div>
+
+    <!-- Transparent Global Research Pillars -->
+    <div class="deck">
+      <div class="deck-head">
+        <h2>📚 5 เสาหลักงานวิจัยลดน้ำหนักระดับโลกที่ขับเคลื่อน Bio-OS v3.0</h2>
+        <span class="pill">Evidence-Based 2019–2026</span>
+      </div>
+      <div class="grid-3" id="science-pillars-grid"></div>
+    </div>
   </section>
 
   <!-- ══════════════════════════════════════════════════════════════════════ -->
-  <!-- PANE 2: ANIMATED EXERCISE & ACTIVITY STUDIO                           -->
+  <!-- PANE 2: BIOMECHANICAL EXERCISE STUDIO & ZONE 2 / NEAT                 -->
   <!-- ══════════════════════════════════════════════════════════════════════ -->
   <section class="bio-pane" data-bio-pane="studio">
     <div class="deck">
       <div class="deck-head">
-        <h2>🏋️ สตูดิโอฝึกเวทแอนิเมชันที่บ้าน (ถนอมข้อเข่า 12 สัปดาห์)</h2>
+        <h2>🏋️ สตูดิโอท่าเวทแอนิเมชันชีวกลศาสตร์ (ถนอมข้อเข่า 18 ท่า)</h2>
         <div id="studio-phase-pills" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
       </div>
       <div class="studio-hero">
@@ -682,18 +802,18 @@
           <div id="studio-hero-info"></div>
           <div class="player-bar">
             <div>
-              <div class="muted" style="font-size:11px;">ตัวช่วยจับเวลาฝึกสด</div>
-              <div style="font-size:13px;font-weight:700;" id="player-status-text">พร้อมเริ่มฝึก</div>
+              <div class="muted" style="font-size:11.5px;">ตัวช่วยจับเวลาฝึกสด</div>
+              <div style="font-size:13.5px;font-weight:700;" id="player-status-text">พร้อมเริ่มฝึก</div>
             </div>
             <div class="player-timer" id="player-timer-num">60s</div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <div style="display:flex;gap:7px;flex-wrap:wrap;">
               <button type="button" class="btn btn--primary btn--sm" id="btn-player-start">▶ เริ่มเซ็ต</button>
               <button type="button" class="btn btn--amber btn--sm" id="btn-player-rest">⏱ นับถอยหลังพัก</button>
               <button type="button" class="btn btn--sm" id="btn-player-next">ท่าถัดไป ⏭</button>
             </div>
           </div>
-          <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">
-            <button type="button" class="btn btn--primary" id="btn-log-strength-done" style="flex:1;justify-content:center;">✅ ทำเวทครบแล้ว บันทึก (+20 แต้ม)</button>
+          <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;">
+            <button type="button" class="btn btn--primary" id="btn-log-strength-done" style="flex:1;">✅ ทำเวทครบแล้ว บันทึก (+20 แต้ม)</button>
             <button type="button" class="btn btn--coral" data-call-now="workout">📞 ให้วาฮิดโทรปลุกไฟ</button>
           </div>
         </div>
@@ -702,23 +822,25 @@
 
     <div class="deck">
       <div class="deck-head">
-        <h2>🎬 ท่าฝึกทั้งหมดใน Phase นี้ (แตะเพื่อดูแอนิเมชันขยายใหญ่)</h2>
+        <h2>🎬 ท่าฝึกทั้งหมดใน Phase นี้ (แตะเพื่อดูแอนิเมชันข้อต่อขยายใหญ่ · ปรับสปีด 0.5× ได้)</h2>
       </div>
       <div class="ex-grid" id="studio-ex-grid"></div>
     </div>
 
+    <!-- Zone 2 Consensus + NEAT Deficit + Steps Chart -->
     <div class="grid-2">
       <div class="deck">
         <div class="deck-head">
-          <h2>🚶 ก้าวเดินวันนี้ &amp; บันทึกเดินเร็ว</h2>
+          <h2>🚶 ก้าวเดิน NEAT &amp; เผาผลาญ Zone 2 (VT1 Consensus)</h2>
           <span class="pill pill--ok" id="studio-steps-val">—</span>
         </div>
-        <div class="bar-track" style="height:10px;margin-bottom:8px;"><div class="bar-fill" id="studio-steps-bar" style="width:0%;background:linear-gradient(90deg,#14D498,#22D3EE);"></div></div>
-        <div class="muted" style="font-size:12px;margin-bottom:12px;" id="studio-steps-sub">—</div>
+        <div class="bar-track" style="height:10px;margin-bottom:8px;"><div class="bar-fill" id="studio-steps-bar" style="width:0%;background:linear-gradient(90deg,#10D998,#38BDF8);"></div></div>
+        <div class="muted" style="font-size:12.5px;margin-bottom:10px;" id="studio-steps-sub">—</div>
+        <div id="studio-zone2-card" style="padding:11px 13px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);margin-bottom:12px;font-size:12.5px;line-height:1.55;"></div>
         <div style="display:flex;gap:8px;align-items:center;">
           <input type="number" id="walk-mins-input" value="20" min="5" max="180" style="width:90px;">
-          <span class="muted" style="font-size:12px;">นาที</span>
-          <button type="button" class="btn btn--primary" id="btn-log-walk-done" style="flex:1;justify-content:center;">🚶 บันทึกเดินเร็ว/คาร์ดิโอ</button>
+          <span class="muted" style="font-size:12.5px;">นาที</span>
+          <button type="button" class="btn btn--primary" id="btn-log-walk-done" style="flex:1;">🚶 บันทึกเดินเร็ว / Zone 2</button>
         </div>
       </div>
 
@@ -730,14 +852,16 @@
   </section>
 
   <!-- ══════════════════════════════════════════════════════════════════════ -->
-  <!-- PANE 3: BODY COMPOSITION & XIAOMI S400 SCALE LAB                      -->
+  <!-- PANE 3: BODY COMPOSITION, XIAOMI S400 & NIDDK HALL / MATADOR MODEL    -->
   <!-- ══════════════════════════════════════════════════════════════════════ -->
   <section class="bio-pane" data-bio-pane="body">
     <div class="deck">
       <div class="deck-head">
-        <h2>🏁 เส้นทางลดน้ำหนักสู่เป้าหมาย</h2>
+        <h2>🏁 เส้นทางลดน้ำหนักสู่เป้าหมาย &amp; แรงกดข้อเข่าที่ปลดล็อก</h2>
+        <span class="pill pill--ok" id="body-knee-pill">ลดแรงกดเข่า 4×</span>
       </div>
       <div id="journey-track-stage"></div>
+      <div id="body-knee-note" class="muted" style="font-size:12.5px;margin-top:6px;"></div>
     </div>
 
     <div class="deck" id="s400-status-box"></div>
@@ -752,9 +876,13 @@
 
     <div class="grid-2">
       <div class="deck">
-        <div class="deck-head"><h2>📈 กราฟแนวโน้มน้ำหนักจริง (EWMA)</h2></div>
+        <div class="deck-head">
+          <h2>📈 กราฟแนวโน้ม 7 วัน (EWMA) + พยากรณ์ NIDDK Hall &amp; MATADOR</h2>
+          <span class="pill pill--indigo" id="hall-plateau-pill">—</span>
+        </div>
         <div id="body-weight-chart"></div>
-        <h3 style="margin:12px 0 8px;font-size:13px;color:var(--jade);">🔮 จำลองน้ำหนักล่วงหน้า (ถ้าเดินตามเป้าขาดดุล)</h3>
+        <div id="hall-matador-box" style="margin-top:12px;padding:12px 14px;border-radius:13px;background:var(--surface-2);border:1px solid var(--border);font-size:12.5px;line-height:1.55;"></div>
+        <h3 style="margin:14px 0 8px;font-size:13.5px;color:var(--jade);">🔮 จำลองน้ำหนักล่วงหน้า</h3>
         <div class="kv-grid" id="trajectory-grid"></div>
       </div>
 
@@ -764,26 +892,43 @@
           <div class="field"><label>น้ำหนัก (กก.)</label><input id="body-w-kg" type="number" step="0.1" placeholder="เช่น 102.8" autocomplete="off"></div>
           <div class="field"><label>รอบเอว (ซม. — ไม่บังคับ)</label><input id="body-w-waist" type="number" step="0.5" placeholder="เช่น 106" autocomplete="off"></div>
         </div>
-        <button type="button" class="btn btn--primary" id="btn-body-save-weight" style="width:100%;justify-content:center;margin-bottom:14px;">💾 บันทึกน้ำหนัก (+10 แต้ม)</button>
-        <h3 style="margin:0 0 8px;font-size:13px;color:var(--muted);">🗂️ ประวัติการชั่งล่าสุด</h3>
+        <button type="button" class="btn btn--primary" id="btn-body-save-weight" style="width:100%;margin-bottom:16px;">💾 บันทึกน้ำหนัก (+10 แต้ม)</button>
+        <h3 style="margin:0 0 8px;font-size:13.5px;color:var(--muted);">🗂️ ประวัติการชั่งล่าสุด</h3>
         <div id="body-weight-hist"></div>
       </div>
     </div>
   </section>
 
   <!-- ══════════════════════════════════════════════════════════════════════ -->
-  <!-- PANE 4: PROACTIVE CALLS & BEHAVIORAL ESCALATION                       -->
+  <!-- PANE 4: PROACTIVE CALLS & CBT-OB IF-THEN BEHAVIORAL ARMOR             -->
   <!-- ══════════════════════════════════════════════════════════════════════ -->
   <section class="bio-pane" data-bio-pane="calls">
+    <!-- CBT-OB Implementation Intentions (If-Then Armor) -->
+    <div class="deck">
+      <div class="deck-head">
+        <h2>🛡️ แผนเกราะพฤติกรรม “ถ้า…แล้ว…” (CBT-OB Implementation Intentions)</h2>
+        <span class="pill pill--ok" id="ifthen-wins-pill">ชนะสิ่งเร้า 0 ครั้ง</span>
+      </div>
+      <p class="muted" style="font-size:13px;margin:0 0 12px;line-height:1.6;">
+        งานวิจัยจิตวิทยาพฤติกรรมชี้ว่าการตั้งกฎล่วงหน้าแบบ <b>“ถ้าเจอสถานการณ์เสี่ยง X → ฉันจะทำ Y ทันที”</b> ช่วยปิดช่องว่างระหว่างความตั้งใจกับการลงมือทำ โดยไม่ต้องเปลืองพลังใจตัดสินใจสดครับนายท่าน
+      </p>
+      <div id="ifthen-list"></div>
+      <div class="form-grid" style="margin-top:10px;">
+        <input type="search" id="ifthen-if-input" placeholder="ถ้า… เช่น ถ้าผ่านร้านชาเย็นตอนบ่าย" autocomplete="off" data-lpignore="true" readonly onfocus="this.removeAttribute('readonly')">
+        <input type="search" id="ifthen-then-input" placeholder="แล้วจะ… เช่น ฉันจะสั่งอเมริกาโน่ไม่หวานแทน" autocomplete="off" data-lpignore="true" readonly onfocus="this.removeAttribute('readonly')">
+      </div>
+      <button type="button" class="btn btn--primary" id="btn-add-ifthen" style="margin-top:8px;">+ เพิ่มแผนเกราะ If-Then</button>
+    </div>
+
     <div class="deck">
       <div class="deck-head">
         <h2>📞 ศูนย์สั่งการโทรเตือน &amp; ติดตามแก้พฤติกรรมอัตโนมัติ (วาฮิด)</h2>
         <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
           <span class="pill pill--ok">โทรโหมด Lite ฿0/สาย</span>
-          <button type="button" class="btn btn--sm btn--indigo" id="btn-open-adv-calls-settings">⚙️ ปรับแต่งละเอียด (ช่วงงดรบกวน / วันทำงาน / ทดสอบรายกฎ)</button>
+          <button type="button" class="btn btn--sm btn--indigo" id="btn-open-adv-calls-settings">⚙️ ปรับแต่งละเอียด</button>
         </div>
       </div>
-      <p class="muted" style="font-size:12.5px;margin:0 0 12px;line-height:1.6;">
+      <p class="muted" style="font-size:13px;margin:0 0 12px;line-height:1.6;">
         วาฮิดจะเฝ้าระวังพฤติกรรมเสี่ยงทุก 5 นาที (นอนดึกเกินเวลา, ลืมบันทึกมื้ออาหาร, ก้าวเดินต่ำกว่าเป้า, กินดึก/เกินแคล, ไม่ยอมเล่นเวท) และเลือกยกระดับจาก <b>แจ้งเตือนแอป → Telegram → โทรเข้ามือถือนายท่านโดยตรง</b> พร้อมป้องกันไม่ให้โทรกวนขณะขับรถครับ
       </p>
       <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;">
@@ -794,16 +939,16 @@
       </div>
 
       <div class="form-grid" style="margin-bottom:12px;">
-        <label style="display:flex;align-items:center;gap:8px;padding:10px;border-radius:11px;background:var(--surface-2);border:1px solid var(--border);cursor:pointer;">
+        <label style="display:flex;align-items:center;gap:8px;padding:11px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);cursor:pointer;">
           <input type="checkbox" id="cs-enabled" style="width:auto;accent-color:var(--jade);"> <b>เปิดระบบ AI ติดตามอัตโนมัติ</b>
         </label>
-        <label style="display:flex;align-items:center;gap:8px;padding:10px;border-radius:11px;background:var(--surface-2);border:1px solid var(--border);cursor:pointer;">
+        <label style="display:flex;align-items:center;gap:8px;padding:11px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);cursor:pointer;">
           <input type="checkbox" id="cs-callsEnabled" style="width:auto;accent-color:var(--coral);"> <b>อนุญาตให้วาฮิดโทรเข้ามือถือ</b>
         </label>
-        <label style="display:flex;align-items:center;gap:8px;padding:10px;border-radius:11px;background:var(--surface-2);border:1px solid var(--border);cursor:pointer;">
+        <label style="display:flex;align-items:center;gap:8px;padding:11px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);cursor:pointer;">
           <input type="checkbox" id="cs-telegramEnabled" style="width:auto;accent-color:var(--cyan);"> <b>ส่งคำเตือน/สรุปเข้า Telegram</b>
         </label>
-        <label style="display:flex;align-items:center;gap:8px;padding:10px;border-radius:11px;background:var(--surface-2);border:1px solid var(--border);cursor:pointer;">
+        <label style="display:flex;align-items:center;gap:8px;padding:11px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);cursor:pointer;">
           <input type="checkbox" id="cs-drivingGuard" style="width:auto;accent-color:var(--amber);"> <b>งดโทรกวนอัตโนมัติขณะขับรถ</b>
         </label>
       </div>
@@ -827,9 +972,9 @@
         </div>
       </div>
 
-      <h3 style="margin:0 0 8px;font-size:13.5px;color:var(--cyan);">⚙️ ตารางเงื่อนไขการตักเตือนและโทรติดตาม</h3>
+      <h3 style="margin:0 0 8px;font-size:14px;color:var(--cyan);">⚙️ ตารางเงื่อนไขการตักเตือนและโทรติดตาม</h3>
       <div id="triggers-matrix"></div>
-      <button type="button" class="btn btn--primary" id="btn-save-coach-settings" style="width:100%;justify-content:center;margin-top:8px;">💾 บันทึกการตั้งค่าระบบโทรเตือนและแก้พฤติกรรม</button>
+      <button type="button" class="btn btn--primary" id="btn-save-coach-settings" style="width:100%;margin-top:8px;">💾 บันทึกการตั้งค่าระบบโทรเตือนและแก้พฤติกรรม</button>
     </div>
 
     <div class="deck">
@@ -884,7 +1029,7 @@
         <div class="kv"><div class="kv-k">🛣️ ระยะทาง</div><div class="kv-v" id="tk-dist">—</div></div>
         <div class="kv"><div class="kv-k">📌 จุดแวะพัก</div><div class="kv-v" id="tk-stops">—</div></div>
         <div class="kv"><div class="kv-k">⏱️ เวลาเดินทาง</div><div class="kv-v" id="tk-moving">—</div></div>
-        <div class="kv"><div class="kv-k">📍 ตำแหน่งล่าสุด</div><div class="kv-v" style="font-size:13px;" id="tk-latest-place">—</div></div>
+        <div class="kv"><div class="kv-k">📍 ตำแหน่งล่าสุด</div><div class="kv-v" style="font-size:13.5px;" id="tk-latest-place">—</div></div>
       </div>
       <div class="travel-split">
         <div class="map-stage">
@@ -903,7 +1048,7 @@
         </div>
       </div>
       <div class="saved-places-bar">
-        <span class="muted" style="font-size:11.5px;font-weight:700;">⭐ สถานที่ประจำ:</span>
+        <span class="muted" style="font-size:12px;font-weight:700;">⭐ สถานที่ประจำ:</span>
         <div id="saved-places-chips" style="display:flex;flex-wrap:wrap;gap:6px;flex:1;"></div>
         <button type="button" class="chip-btn" id="btn-add-place">+ ปักหมุดสถานที่</button>
       </div>
@@ -942,7 +1087,7 @@
           </div>
           <div class="field" style="margin-top:8px;"><label>บันทึกสุขภาพส่วนตัว</label><textarea name="health_notes" rows="2"></textarea></div>
           <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;">
-            <span class="muted" style="font-size:12px;" id="bmi-line"></span>
+            <span class="muted" style="font-size:12.5px;" id="bmi-line"></span>
             <button type="submit" class="btn btn--primary">💾 บันทึกโปรไฟล์</button>
           </div>
         </form>
@@ -970,14 +1115,14 @@
   </section>
 </div>
 
-<!-- ═══ Craving SOS Animated Breathing Modal ═══ -->
+<!-- ═══ Craving SOS Animated Breathing & Urge-Surfing Modal ═══ -->
 <div class="modal-backdrop" id="sos-modal">
   <div class="modal-card">
-    <h3><span>🆘 โหมดหยุดหิวดึก / อยากของหวาน</span><button type="button" class="btn btn--sm" id="btn-close-sos">✕</button></h3>
+    <h3><span>🆘 โหมดหยุดหิวดึก &amp; Urge Surfing</span><button type="button" class="btn btn--sm btn--ghost" id="btn-close-sos">✕</button></h3>
     <div id="sos-breath-stage"></div>
-    <div class="warn-box" style="margin-top:8px;">
+    <div class="warn-box" style="margin-top:10px;">
       <div class="warn-head">🎩 วาฮิดช่วยเบรก</div>
-      <div class="warn-body" id="sos-peptalk">หายใจตามวงแหวน 4-7-8 สัก 3 รอบแล้วดื่มน้ำ 1 แก้วครับนายท่าน</div>
+      <div class="warn-body" id="sos-peptalk">หายใจตามวงแหวนหรือโต้คลื่นความอยากสัก 90 วินาทีแล้วดื่มน้ำเปล่า 1 แก้วครับนายท่าน</div>
     </div>
     <div style="display:flex;gap:6px;margin:10px 0;">
       <input type="search" id="sos-craving-input" placeholder="กำลังอยากกินอะไร? เช่น ชาเย็น, ทุเรียน, โรตี…" autocomplete="off" data-lpignore="true" readonly onfocus="this.removeAttribute('readonly')">
@@ -985,8 +1130,8 @@
     </div>
     <div id="sos-swaps-box"></div>
     <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;">
-      <button type="button" class="btn btn--primary" id="btn-sos-water" style="flex:1;justify-content:center;">💧 ดื่มน้ำ +300 มล. แล้ว</button>
-      <button type="button" class="btn btn--coral" id="btn-sos-call" style="flex:1;justify-content:center;">📞 ให้วาฮิดโทรช่วยเบรกเลย!</button>
+      <button type="button" class="btn btn--primary" id="btn-sos-water" style="flex:1;">💧 ดื่มน้ำ +300 มล. แล้ว</button>
+      <button type="button" class="btn btn--coral" id="btn-sos-call" style="flex:1;">📞 ให้วาฮิดโทรช่วยเบรกเลย!</button>
     </div>
   </div>
 </div>
@@ -994,9 +1139,9 @@
 <!-- ═══ Quick Food Photo/Text AI Logger Modal ═══ -->
 <div class="modal-backdrop" id="meal-modal">
   <div class="modal-card">
-    <h3><span>📸 บันทึกอาหารด้วย AI (รูปหรือข้อความ)</span><button type="button" class="btn btn--sm" id="btn-close-meal">✕</button></h3>
+    <h3><span>📸 บันทึกอาหารด้วย AI (รูปหรือข้อความ)</span><button type="button" class="btn btn--sm btn--ghost" id="btn-close-meal">✕</button></h3>
     <div style="display:flex;gap:8px;margin-bottom:10px;">
-      <label class="btn btn--primary" style="flex:1;justify-content:center;cursor:pointer;">
+      <label class="btn btn--primary" style="flex:1;cursor:pointer;">
         📸 ถ่ายรูป / เลือกรูปอาหาร
         <input type="file" id="meal-photo-file" accept="image/*" capture="environment" hidden>
       </label>
@@ -1013,7 +1158,7 @@
 <!-- ═══ Saved Place Modal ═══ -->
 <div class="modal-backdrop" id="place-modal">
   <div class="modal-card">
-    <h3><span>⭐ ปักหมุดสถานที่ประจำ</span><button type="button" class="btn btn--sm" id="btn-place-cancel">✕</button></h3>
+    <h3><span>⭐ ปักหมุดสถานที่ประจำ</span><button type="button" class="btn btn--sm btn--ghost" id="btn-place-cancel">✕</button></h3>
     <form id="place-form" autocomplete="off">
       <div class="field" style="margin-bottom:8px;"><label>ชื่อสถานที่</label><input name="name" required autocomplete="off" data-lpignore="true" readonly onfocus="this.removeAttribute('readonly')"></div>
       <div class="form-grid" style="margin-bottom:8px;">
@@ -1023,7 +1168,7 @@
         <div class="field"><label>Lng</label><input name="lng" type="number" step="any" required></div>
       </div>
       <div class="field" style="margin-bottom:10px;"><label>หมายเหตุ</label><input name="notes" autocomplete="off"></div>
-      <button type="submit" class="btn btn--primary" style="width:100%;justify-content:center;">💾 บันทึกสถานที่</button>
+      <button type="submit" class="btn btn--primary" style="width:100%;">💾 บันทึกสถานที่</button>
     </form>
   </div>
 </div>

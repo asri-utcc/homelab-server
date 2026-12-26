@@ -5,67 +5,74 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#06090e">
 <title>โค้ชลดน้ำหนัก — วาฮิด Homelab</title>
+<link rel="stylesheet" href="/fonts/bio-fonts.css">
 <script src="/lab-ux.js?v=20261216-1" defer></script>
-<script src="/health-animations.js?v=20261226-2"></script>
+<script src="/health-animations.js?v=20261226-3"></script>
 <style>
   :root {
-    --bg: #06090e; --surface: #0d1421; --surface-2: #131e31; --border: rgba(148,163,184,0.16);
-    --ink: #e2e8f0; --muted: #94a3b8; --cyan: #22d3ee; --emerald: #10b981; --rose: #f43f5e;
-    --amber: #f59e0b; --violet: #a78bfa;
+    --bg: #06090F; --surface: #0C121D; --surface-2: #121B2B; --border: rgba(148,163,184,0.15);
+    --ink: #F4F2EC; --muted: #92A0B5; --cyan: #38BDF8; --emerald: #10D998; --rose: #F44F6D;
+    --amber: #F5B041; --violet: #8B85FF;
+    --font-ui: "IBM Plex Sans Thai", "Noto Sans Thai", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-display: "Plus Jakarta Sans", "IBM Plex Sans Thai", sans-serif;
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; background: var(--bg); color: var(--ink);
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans Thai", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
-  .wrap { max-width: 560px; margin: 0 auto; padding: 0 12px calc(200px + env(safe-area-inset-bottom)); }
+    font-family: var(--font-ui); font-size: 14px; line-height: 1.55;
+    -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums; }
+  .wrap { max-width: 560px; margin: 0 auto; padding: 0 14px calc(200px + env(safe-area-inset-bottom)); }
   /* Android app injects `.wrap { padding-bottom: 16px !important }`; keep room for the fixed .tabs bar */
-  html.in-homelab-android .wrap { padding-bottom: calc(120px + env(safe-area-inset-bottom)) !important; }
-  .head { position: sticky; top: 0; z-index: 20; background: rgba(6,9,14,0.94); backdrop-filter: blur(8px);
-    padding: 12px 2px 8px; display: flex; align-items: center; gap: 10px; }
-  .head .ico { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; font-size: 20px;
-    background: linear-gradient(135deg, rgba(16,185,129,0.25), rgba(34,211,238,0.22)); border: 1px solid rgba(16,185,129,0.45); }
-  .head h1 { margin: 0; font-size: 16px; }
-  .head p { margin: 1px 0 0; font-size: 11.5px; color: var(--muted); }
-  .head a { margin-left: auto; color: var(--muted); text-decoration: none; font-size: 12px; }
-  .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; gap: 4px; padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
-    background: rgba(9,14,24,0.97); border-top: 1px solid var(--border); justify-content: center; }
-  .tab { flex: 1; max-width: 140px; border: 0; background: transparent; color: var(--muted); border-radius: 10px;
-    padding: 6px 2px; font-size: 11.5px; font-weight: 700; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  html.in-homelab-android .wrap { padding-bottom: calc(136px + env(safe-area-inset-bottom)) !important; }
+  .head { position: sticky; top: 0; z-index: 20; background: rgba(6,9,15,0.92); backdrop-filter: blur(14px);
+    padding: 12px 2px 10px; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid rgba(148,163,184,0.08); margin-bottom: 10px; }
+  .head .ico { width: 40px; height: 40px; border-radius: 13px; display: grid; place-items: center; font-size: 20px;
+    background: linear-gradient(135deg, rgba(16,217,152,0.22), rgba(56,189,248,0.18)); border: 1px solid rgba(16,217,152,0.42); }
+  .head h1 { margin: 0; font-family: var(--font-display); font-size: 17px; font-weight: 800; letter-spacing: -0.02em; }
+  .head p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+  .head a { margin-left: auto; color: #6EE7B7; text-decoration: none; font-size: 12px; font-weight: 700; white-space: nowrap; flex: none;
+    padding: 6px 12px; border-radius: 999px; background: rgba(16,217,152,0.12); border: 1px solid rgba(16,217,152,0.35); }
+  .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; gap: 4px; padding: 8px 10px calc(10px + env(safe-area-inset-bottom));
+    background: rgba(8,12,21,0.96); backdrop-filter: blur(14px); border-top: 1px solid var(--border); justify-content: center; }
+  .tab { flex: 1; max-width: 140px; min-height: 50px; border: 0; background: transparent; color: var(--muted); border-radius: 12px;
+    padding: 6px 2px; font-size: 11.5px; font-weight: 700; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-family: inherit; }
   .tab b { font-size: 19px; }
-  .tab.active { color: var(--emerald); background: rgba(16,185,129,0.12); }
+  .tab.active { color: var(--emerald); background: rgba(16,217,152,0.13); }
   .sec { display: none; }
   .sec.active { display: block; }
-  .card { background: var(--surface-2); border: 1px solid var(--border); border-radius: 16px; padding: 12px; margin-bottom: 10px; }
-  .card h3 { margin: 0 0 8px; font-size: 13.5px; color: var(--cyan); display: flex; align-items: center; gap: 6px; }
-  .card h3 small { margin-left: auto; color: var(--muted); font-weight: 500; font-size: 11.5px; }
+  .card { background: var(--surface-2); border: 1px solid var(--border); border-radius: 18px; padding: 14px 15px; margin-bottom: 12px; }
+  .card h3 { margin: 0 0 10px; font-size: 14.5px; font-weight: 700; color: var(--ink); display: flex; align-items: center; gap: 7px; }
+  .card h3 small { margin-left: auto; color: var(--muted); font-weight: 500; font-size: 12px; }
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-  .muted { color: var(--muted); font-size: 12px; }
-  .btn { border: 1px solid var(--border); background: var(--surface); color: var(--ink); border-radius: 12px; padding: 9px 12px;
-    font-size: 13px; font-weight: 700; cursor: pointer; }
-  .btn.pri { background: var(--emerald); color: #03140d; border-color: var(--emerald); }
-  .btn.cy { background: var(--cyan); color: #04131a; border-color: var(--cyan); }
+  .muted { color: var(--muted); font-size: 12.5px; }
+  .btn { min-height: 42px; border: 1px solid var(--border); background: var(--surface); color: var(--ink); border-radius: 12px; padding: 9px 13px;
+    font-size: 13.5px; font-weight: 700; cursor: pointer; font-family: inherit; transition: transform .1s, background .15s; }
+  .btn:active { transform: scale(0.98); }
+  .btn.pri { background: linear-gradient(135deg, #10D998, #0EA5A4); color: #031A12; border-color: rgba(16,217,152,0.7); }
+  .btn.cy { background: rgba(56,189,248,0.16); color: #7DD3FC; border-color: rgba(56,189,248,0.45); }
   .btn.ghost { background: transparent; }
-  .btn.sm { padding: 5px 9px; font-size: 12px; border-radius: 9px; }
+  .btn.sm { min-height: 36px; padding: 6px 11px; font-size: 12.5px; border-radius: 10px; }
   .btn:disabled { opacity: 0.5; }
-  input, select, textarea { background: var(--surface); color: var(--ink); border: 1px solid var(--border); border-radius: 10px;
-    padding: 8px 10px; font-size: 14px; font-family: inherit; width: 100%; }
-  label.f { display: block; font-size: 11.5px; color: var(--muted); margin: 6px 0 3px; }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  input, select, textarea { background: var(--surface); color: var(--ink); border: 1px solid var(--border); border-radius: 11px;
+    padding: 9px 11px; font-size: 14px; font-family: inherit; width: 100%; }
+  label.f { display: block; font-size: 12px; color: var(--muted); margin: 7px 0 4px; font-weight: 600; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
   .grid2 > *, .grid3 > * { min-width: 0; }
-  .hero { display: grid; grid-template-columns: 136px 1fr; gap: 12px; align-items: center; }
+  .hero { display: grid; grid-template-columns: 136px 1fr; gap: 14px; align-items: center; }
   .ring { position: relative; width: 136px; height: 136px; }
   .ring svg { transform: rotate(-90deg); }
   .ring .lbl { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; }
-  .ring .lbl b { font-size: 27px; display: block; line-height: 1; }
-  .ring .lbl span { font-size: 11px; color: var(--muted); }
-  .bar { height: 8px; background: rgba(148,163,184,0.15); border-radius: 6px; overflow: hidden; }
-  .bar i { display: block; height: 100%; border-radius: 6px; }
-  .macro { margin-bottom: 7px; }
-  .macro .t { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 3px; }
-  .bigbtns { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 8px; margin: 4px 0 10px; }
-  .bigbtn { border: 1px solid rgba(16,185,129,0.45); background: linear-gradient(135deg, rgba(16,185,129,0.22), rgba(34,211,238,0.12));
-    color: var(--ink); border-radius: 16px; padding: 14px 6px; font-size: 13px; font-weight: 800; cursor: pointer; text-align: center; }
-  .bigbtn b { display: block; font-size: 26px; margin-bottom: 3px; }
+  .ring .lbl b { font-family: var(--font-display); font-size: 28px; font-weight: 800; display: block; line-height: 1; }
+  .ring .lbl span { font-size: 11.5px; color: var(--muted); }
+  .bar { height: 8px; background: rgba(148,163,184,0.15); border-radius: 999px; overflow: hidden; }
+  .bar i { display: block; height: 100%; border-radius: 999px; transition: width .4s ease; }
+  .macro { margin-bottom: 8px; }
+  .macro .t { display: flex; justify-content: space-between; font-size: 12.5px; margin-bottom: 4px; }
+  .bigbtns { display: grid; grid-template-columns: 1.45fr 1fr 1fr; gap: 9px; margin: 6px 0 12px; }
+  .bigbtn { border: 1px solid rgba(16,217,152,0.5); background: linear-gradient(145deg, rgba(16,217,152,0.22), rgba(56,189,248,0.10));
+    color: var(--ink); border-radius: 17px; padding: 15px 8px; font-size: 13.5px; font-weight: 700; cursor: pointer; text-align: center; font-family: inherit; transition: transform .1s; }
+  .bigbtn:active { transform: scale(0.97); }
+  .bigbtn b { display: block; font-size: 26px; margin-bottom: 4px; }
   .bigbtn.alt { border-color: var(--border); background: var(--surface-2); }
   .meal { display: flex; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border); align-items: center; }
   .meal:first-of-type { border-top: 0; }
@@ -166,24 +173,30 @@
       <div id="meals"></div>
     </div>
 
-    <div class="grid2">
-      <div class="card">
-        <h3>💧 น้ำ</h3>
-        <div class="row" style="align-items:center;gap:10px;margin-bottom:8px">
-          <div id="waterGlass"></div>
-          <div style="flex:1;min-width:90px">
-            <div style="font-size:16px;font-weight:800" id="water"></div>
-            <div class="bar" style="margin:6px 0 8px"><i id="b-water" style="background:var(--cyan)"></i></div>
-            <div class="row"><button class="btn sm cy" onclick="water(250)">+250</button><button class="btn sm" onclick="water(500)">+500</button><button class="btn sm ghost" onclick="water(-250)">−</button></div>
+    <div class="card">
+      <h3>💧 น้ำดื่มวันนี้ <small id="water"></small></h3>
+      <div class="row" style="align-items:center;gap:14px;flex-wrap:nowrap;">
+        <div id="waterGlass" style="flex:none;"></div>
+        <div style="flex:1;min-width:0;">
+          <div class="muted" style="margin-bottom:7px;line-height:1.45;">ดื่มน้ำ 500 มล. ก่อนอาหาร 30 น. ช่วยอิ่มไวและลดแคลอรีอัตโนมัติ (Davy RCT)</div>
+          <div class="bar" style="margin-bottom:10px;"><i id="b-water" style="background:var(--cyan)"></i></div>
+          <div class="row" style="gap:6px;">
+            <button class="btn sm pri" style="flex:1;" onclick="water(250)">+250 มล.</button>
+            <button class="btn sm cy" style="flex:1;" onclick="water(500)">+500 มล.</button>
+            <button class="btn sm ghost" onclick="water(-250)">−250</button>
           </div>
         </div>
       </div>
-      <div class="card">
-        <h3>🚶 ก้าวเดิน</h3>
-        <div style="font-size:20px;font-weight:800" id="steps"></div>
-        <div class="bar" style="margin:6px 0 8px"><i id="b-steps" style="background:var(--emerald)"></i></div>
-        <div class="muted" id="stepsNote"></div>
+    </div>
+
+    <div class="card">
+      <h3>🚶 ก้าวเดิน NEAT &amp; เดินย่อย GLUT4 <small id="stepsZoneBadge"></small></h3>
+      <div class="row" style="justify-content:space-between;align-items:baseline;margin-bottom:6px;">
+        <div style="font-family:var(--font-display);font-size:22px;font-weight:800;" id="steps"></div>
+        <button class="btn sm cy" onclick="logWorkout('walk', 15)">+ เดินย่อย 15 น.</button>
       </div>
+      <div class="bar" style="margin:6px 0 8px"><i id="b-steps" style="background:var(--emerald)"></i></div>
+      <div class="muted" id="stepsNote"></div>
     </div>
 
     <div class="card"><h3>💡 เคล็ดลับวันนี้</h3><div class="tip" id="tip"></div></div>
@@ -457,20 +470,45 @@ function renderAiCoachStrip() {
   const box = $('aiCoachStrip');
   if (!box || !AI_DASH) return;
   const r = AI_DASH.readiness || { score: 0, grade: '—' };
+  const sc = AI_DASH.science || null;
   const topRisk = (AI_DASH.risks || [])[0];
   const mission = AI_DASH.aiAnalysis && AI_DASH.aiAnalysis.nextActionNow;
+  if ($('stepsZoneBadge') && sc && sc.zone2Neat) {
+    $('stepsZoneBadge').textContent = `Zone 2 · ${sc.zone2Neat.zone2BpmRange}`;
+  }
   box.style.display = '';
-  box.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:6px">
-      <b style="font-size:13.5px;color:#6ee7b7">🧬 วาฮิด AI Coach · Readiness ${r.score}/100 (เกรด ${esc(r.grade)})</b>
-      <a href="/health" style="font-size:11.5px;color:var(--cyan);text-decoration:none;font-weight:700">ศูนย์เต็ม ↗</a>
+  box.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:8px">
+      <b style="font-size:14px;color:#6EE7B7">🧬 วาฮิด Bio-OS v3.0 · Readiness ${r.score}/100 (${esc(r.grade)})</b>
+      <a href="/health" style="font-size:12px;color:var(--cyan);text-decoration:none;font-weight:700">ศูนย์เต็ม ↗</a>
     </div>
-    ${topRisk ? `<div style="font-size:12px;margin-bottom:6px;line-height:1.45">${topRisk.icon} <b>${esc(topRisk.title)}</b> — <span class="muted">${esc(topRisk.metric)}</span></div>` : ''}
-    ${mission ? `<div class="muted" style="font-size:12px;margin-bottom:8px">🎯 ถัดไป: <b style="color:var(--ink)">${esc(mission.title)}</b></div>` : ''}
-    <div class="row">
-      <button class="btn sm" style="background:rgba(244,63,94,0.18);border-color:rgba(244,63,94,0.45);color:#fda4af" onclick="openWeightSos()">🆘 หิวดึก SOS</button>
-      <button class="btn sm cy" onclick="wahidCallCoach()">📞 วาฮิดโทรโค้ช</button>
-      <a class="btn sm" href="/health#calls" style="text-decoration:none">⚙️ กฎโทรเตือน</a>
+    ${sc ? `<div class="grid3" style="margin-bottom:8px;">
+      <div class="kpi"><b style="color:#6EE7B7;font-size:15px;">${sc.glp1.score}/100</b><span>GLP-1 อิ่ม</span></div>
+      <div class="kpi"><b style="color:#7DD3FC;font-size:15px;">${esc(sc.circadian.windows.kitchenCloseHm)}</b><span>ปิดครัว</span></div>
+      <div class="kpi"><b style="color:#FDE68A;font-size:15px;">−${sc.hallModel.kneeRelief.totalAtGoalPerStepKg}กก.</b><span>เข่าเบา/ก้าว</span></div>
+    </div>` : ''}
+    ${topRisk ? `<div style="font-size:12.5px;margin-bottom:6px;line-height:1.5">${topRisk.icon} <b>${esc(topRisk.title)}</b> — <span class="muted">${esc(topRisk.metric)}</span></div>` : ''}
+    ${mission ? `<div class="muted" style="font-size:12.5px;margin-bottom:10px">🎯 ถัดไป: <b style="color:var(--ink)">${esc(mission.title)}</b></div>` : ''}
+    <div class="row" style="gap:6px;">
+      <button class="btn sm" style="flex:1;background:rgba(244,79,109,0.16);border-color:rgba(244,79,109,0.45);color:#fda4af" onclick="openWeightSos()">🆘 หิวดึก SOS</button>
+      <button class="btn sm cy" style="flex:1;" onclick="wahidCallCoach()">📞 โทรโค้ช</button>
+      <button class="btn sm pri" style="flex:1;" onclick="openMobileAiMeal()">🥗 จัดมื้อ AI</button>
     </div>`;
+}
+
+async function openMobileAiMeal() {
+  openSheet(`<h2>🥗 สถาปนิกมื้อ GLP-1 ฮาลาล (AI)</h2><div class="muted"><span class="spinner"></span> วาฮิดกำลังออกแบบมื้อถัดไปตามงบและโปรตีนที่เหลือ…</div>`);
+  try {
+    const r = await api('/api/health-ai/ai-protocol', { method: 'POST', body: { mode: 'meal_architect' } });
+    const p = r.protocol || {};
+    openSheet(`<h2>${esc(p.title || '🥗 แผนมื้อฮาลาลจากวาฮิด')}</h2>
+      <div style="font-size:13.5px;line-height:1.55;margin-bottom:10px;">${esc(p.verdict || '')}</div>
+      ${p.scienceNote ? `<div class="card" style="border-color:rgba(56,189,248,0.35);font-size:12.5px;color:#CBD5E1;">🔬 ${esc(p.scienceNote)}</div>` : ''}
+      ${(p.steps || []).map((st, idx) => `<div style="padding:6px 0;font-size:13px;border-top:1px solid var(--border);"><b style="color:var(--emerald)">${idx + 1}.</b> ${esc(st)}</div>`).join('')}
+      ${p.halalRescueMenu ? `<div class="card" style="margin-top:10px;border-color:rgba(16,217,152,0.4);background:rgba(16,217,152,0.08);font-size:13px;">🍛 <b>เมนูแนะนำ:</b> ${esc(p.halalRescueMenu)}</div>` : ''}
+      <button class="btn pri" style="width:100%;margin-top:8px;" onclick="closeSheet()">รับทราบครับ</button>`);
+  } catch (e) {
+    openSheet(`<h2>ไม่สามารถคำนวณได้</h2><div class="muted">${esc(e.message)}</div><button class="btn" style="margin-top:10px;width:100%;" onclick="closeSheet()">ปิด</button>`);
+  }
 }
 
 async function wahidCallCoach() {
@@ -631,8 +669,10 @@ function renderMove() {
   if (activeMoveEx >= s.exercises.length) activeMoveEx = 0;
   const gCur = guides[activeMoveEx];
   if ($('exAnimHero') && window.WahidBioAnim && gCur) {
-    $('exAnimHero').innerHTML = WahidBioAnim.renderExerciseSvg(gCur.animKey, { badge: `ท่า ${activeMoveEx + 1}/${s.exercises.length} · ${s.sets}×${gCur.reps}`, tempo: gCur.tempo })
-      + `<div class="muted" style="margin-top:6px;line-height:1.5">🦵 <b>${esc(gCur.name)}</b> — ${esc(gCur.kneeSafe)}</div>`;
+    $('exAnimHero').innerHTML = `<div id="mobileExCanvasStage"></div><div class="muted" style="margin-top:8px;line-height:1.55">🦵 <b>${esc(gCur.name)}</b> — ${esc(gCur.kneeSafe)}</div>`;
+    if (WahidBioAnim.mountExerciseStage) {
+      WahidBioAnim.mountExerciseStage($('mobileExCanvasStage'), gCur.animKey, { badge: `ท่า ${activeMoveEx + 1}/${s.exercises.length} · ${s.sets}×${gCur.reps}`, tempo: gCur.tempo, interactive: true, showBreathHud: true });
+    }
   }
   $('exList').innerHTML = s.exercises.map((x, i) => `<div class="ex" style="${i === activeMoveEx ? 'background:rgba(16,185,129,0.08);border-radius:10px;padding:9px 8px;' : ''}">
     <input type="checkbox" ${done.includes(i) || doneStr ? 'checked' : ''} onchange="tickEx(${i}, this.checked)">
@@ -902,6 +942,7 @@ function showReview(r, preview, existing = null) {
     <div id="dItems"></div>
     <button class="btn sm ghost" onclick="addItem()">+ เพิ่มรายการ</button>
     <div class="card" style="margin-top:8px" id="dTotal"></div>
+    ${r.foodOrderTip ? `<div class="tip" style="margin-bottom:6px;color:#7DD3FC">🥗 <b>ลำดับการกิน (GLP-1):</b> ${esc(r.foodOrderTip)}</div>` : ''}
     ${r.tip ? `<div class="tip" style="margin-bottom:10px">💡 ${esc(r.tip)}</div>` : ''}
     <div class="row"><button class="btn pri" style="flex:1" onclick="saveDraft()">💾 บันทึกมื้อนี้</button>
       ${existing ? `<button class="btn" style="color:var(--rose)" onclick="deleteMeal(${existing.id})">ลบ</button>` : ''}<button class="btn ghost" onclick="closeSheet()">ยกเลิก</button></div>`);

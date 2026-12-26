@@ -19,6 +19,7 @@ const path = require('path');
 const { execFile } = require('child_process');
 const personalDb = require('./personal-db-manager');
 const weightCoachMod = require('./weight-coach-manager');
+const healthScience = require('./health-science-engine');
 
 const GEMINI_DIR = process.env.HOMELAB_DATA_DIR
     || (fs.existsSync('/home/dev/.gemini') ? '/home/dev/.gemini' : path.join(require('os').homedir(), '.gemini'));
@@ -214,6 +215,7 @@ const DIETARY_STYLES = {
 
 const SOS_BREATHING_PROTOCOLS = {
     '4-7-8': { key: '4-7-8', label: '4-7-8 ลดหิวดึก & หลับง่าย', inhaleSec: 4, holdSec: 7, exhaleSec: 8, hold2Sec: 0, rounds: 3 },
+    'physiological-sigh': { key: 'physiological-sigh', label: 'Physiological Sigh (Stanford · ตัดความเครียดเร็วสุด)', inhaleSec: 3, holdSec: 1, exhaleSec: 6, hold2Sec: 0, doubleInhale: true, rounds: 5 },
     '4-4-4-4': { key: '4-4-4-4', label: '4-4-4-4 Box Breathing คุมสติ', inhaleSec: 4, holdSec: 4, exhaleSec: 4, hold2Sec: 4, rounds: 4 },
     '4-2-6': { key: '4-2-6', label: '4-2-6 ผ่อนคลายเร็ว (หายใจสบาย)', inhaleSec: 4, holdSec: 2, exhaleSec: 6, hold2Sec: 0, rounds: 4 },
 };
@@ -440,6 +442,18 @@ function db() {
                 value TEXT NOT NULL,
                 updated_at INTEGER NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS hc_if_then_plans (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                key TEXT UNIQUE,
+                category TEXT NOT NULL DEFAULT 'general',
+                icon TEXT NOT NULL DEFAULT '🛡️',
+                if_trigger TEXT NOT NULL,
+                then_action TEXT NOT NULL,
+                wins_count INTEGER NOT NULL DEFAULT 0,
+                last_win_date TEXT DEFAULT '',
+                active INTEGER NOT NULL DEFAULT 1,
+                created_at INTEGER NOT NULL
+            );
         `);
         const cnt = d.prepare('SELECT COUNT(*) AS c FROM hc_habits').get().c;
         if (cnt === 0) {
@@ -451,9 +465,59 @@ function db() {
                 ins.run(h.key, h.title, h.icon, h.category, h.trigger_cue, h.replacement, h.target_time, h.points, h.sort_order, now);
             }
         }
+        const ifCnt = d.prepare('SELECT COUNT(*) AS c FROM hc_if_then_plans').get().c;
+        if (ifCnt === 0) {
+            const insIf = d.prepare(`INSERT OR IGNORE INTO hc_if_then_plans
+                (key, category, icon, if_trigger, then_action, wins_count, last_win_date, active, created_at)
+                VALUES (?, ?, ?, ?, ?, 0, '', 1, ?)`);
+            const now = Date.now();
+            for (const p of healthScience.DEFAULT_IF_THEN_PLANS) {
+                insIf.run(p.key, p.category, p.icon, p.if_trigger, p.then_action, now);
+            }
+        }
         schemaReady = true;
     }
     return d;
+}
+
+function listIfThenPlans() {
+    const today = bkkDate();
+    return db().prepare('SELECT * FROM hc_if_then_plans WHERE active = 1 ORDER BY id ASC').all().map((r) => ({
+        id: r.id,
+        key: r.key,
+        category: r.category,
+        icon: r.icon,
+        ifTrigger: r.if_trigger,
+        thenAction: r.then_action,
+        winsCount: r.wins_count || 0,
+        wonToday: r.last_win_date === today,
+        lastWinDate: r.last_win_date || '',
+    }));
+}
+
+function addIfThenPlan({ ifTrigger, thenAction, category = 'general', icon = '🛡️' } = {}) {
+    const trig = String(ifTrigger || '').trim().slice(0, 200);
+    const act = String(thenAction || '').trim().slice(0, 260);
+    if (!trig || !act) throw new Error('กรุณากรอกทั้งเงื่อนไข "ถ้า..." และแผนรับมือ "แล้วจะ..." ครับ');
+    const key = `custom_ifthen_${Date.now().toString(36)}`;
+    const info = db().prepare(`INSERT INTO hc_if_then_plans
+        (key, category, icon, if_trigger, then_action, wins_count, last_win_date, active, created_at)
+        VALUES (?, ?, ?, ?, ?, 0, '', 1, ?)`)
+        .run(key, String(category || 'general').slice(0, 24), String(icon || '🛡️').slice(0, 8), trig, act, Date.now());
+    return { ok: true, id: Number(info.lastInsertRowid), plans: listIfThenPlans() };
+}
+
+function winIfThenPlan(id) {
+    const row = db().prepare('SELECT * FROM hc_if_then_plans WHERE id = ? AND active = 1').get(Number(id));
+    if (!row) throw new Error('ไม่พบแผน If-Then นี้ครับ');
+    const today = bkkDate();
+    db().prepare('UPDATE hc_if_then_plans SET wins_count = wins_count + 1, last_win_date = ? WHERE id = ?').run(today, row.id);
+    return { ok: true, id: row.id, winsCount: (row.wins_count || 0) + 1, plans: listIfThenPlans() };
+}
+
+function deleteIfThenPlan(id) {
+    const info = db().prepare('UPDATE hc_if_then_plans SET active = 0 WHERE id = ?').run(Number(id));
+    return info.changes > 0;
 }
 
 function kvGet(key, def = null) {
@@ -1373,16 +1437,32 @@ function buildAiDiagnosisPrompt(state, { focus = '' } = {}) {
         },
         readiness: readiness,
         habitsToday: habits.map((h) => ({ title: h.title, done: h.doneToday, streak: h.streak })),
+        scienceEngines: state.science ? {
+            glp1Score: state.science.glp1?.score,
+            upfCountToday: state.science.glp1?.upfCountToday,
+            circadianPhase: state.science.circadian?.phaseTitle,
+            kitchenCloseHm: state.science.circadian?.windows?.kitchenCloseHm,
+            socialJetlagHours: state.science.circadian?.socialJetlagHours,
+            hallAdaptiveKcal: state.science.hallModel?.adaptiveThermogenesisKcal,
+            plateauStatus: state.science.hallModel?.plateauStatus,
+            dietBreakRecommended: state.science.hallModel?.dietBreak?.recommendedNow,
+            kneeReliefPerStepKg: state.science.hallModel?.kneeRelief?.totalAtGoalPerStepKg,
+            zone2Bpm: state.science.zone2Neat?.zone2BpmRange,
+            hiddenNeatLossKcalDay: state.science.zone2Neat?.hiddenNeatLossKcalDay,
+            highestRisk12h: state.science.riskForecast?.highestRisk,
+        } : null,
+        ifThenPlans: (state.ifThenPlans || []).map((p) => ({ if: p.ifTrigger, then: p.thenAction, wins: p.winsCount })),
     };
 
     return [
-        'คุณคือ "วาฮิด (Wahid)" พ่อบ้านชายและโค้ชวิทยาศาสตร์การกีฬา/โภชนาการ/พฤติกรรมศาสตร์ส่วนตัวของนายท่าน',
+        'คุณคือ "วาฮิด (Wahid)" พ่อบ้านชายและโค้ชวิทยาศาสตร์การกีฬา/โภชนาการคลินิก/พฤติกรรมศาสตร์ส่วนตัวของนายท่าน (Bio-OS v3.0)',
         'กฎเหล็กตัวตน: เรียกผู้ใช้ว่า "นายท่าน" แทนตัวเองว่า "บ่าว" ใช้คำลงท้ายชายสุภาพ "ครับ / ขอรับ" เท่านั้น ห้ามใช้ "ค่ะ/คะ/นะคะ" เด็ดขาด',
         `สไตล์การสื่อสาร: ${toneGuide}`,
         `กฎอาหาร: ${dietInfo.promptNote}${aiPref.avoidFoods ? ` · ห้าม/เลี่ยง: ${aiPref.avoidFoods}` : ''}${aiPref.favoriteFoods ? ` · เมนูที่ชอบ: ${aiPref.favoriteFoods}` : ''}`,
         aiPref.healthConditions ? `ข้อจำกัดสุขภาพ: ${aiPref.healthConditions}` : '',
         aiPref.customInstruction ? `คำสั่งพิเศษจากนายท่าน: ${aiPref.customInstruction}` : '',
-        'ภารกิจ: วิเคราะห์ข้อมูลจริงด้านล่างอย่างเฉียบคม อ้างอิงตัวเลขจริงของนายท่าน (เวลานอน เมนูที่กินจริง ก้าวเดิน น้ำดื่ม ฯลฯ) เพื่อชี้รากปัญหาพฤติกรรม ตักเตือนอย่างตรงจุด และให้แผนปฏิบัติการลดน้ำหนักที่ทำได้จริงทันที',
+        'หลักฐานวิทยาศาสตร์ระดับโลกที่ต้องนำมาประยุกต์จริง: (1) Hall/NIDDK Dynamic Energy Balance & MATADOR Diet Break, (2) Chrononutrition & eTRE ลด Ghrelin, (3) Natural GLP-1 + Food Order (น้ำ 500มล. -> ผัก -> โปรตีน -> ข้าวทีหลัง + เดิน 10-15 น. เปิด GLUT4) + เลี่ยง UPF (Hall NIH RCT), (4) CBT-OB (If-Then, Urge Surfing, แยก Lapse จาก Relapse ไม่อดลงโทษ), (5) BMJ 2025 Resistance Training + Zone 2 Talk Test + ถนอมเข่า',
+        'ภารกิจ: วิเคราะห์ข้อมูลจริงด้านล่างอย่างเฉียบคม อ้างอิงตัวเลขจริงของนายท่าน (เวลานอน เมนูที่กินจริง ก้าวเดิน น้ำดื่ม คะแนน GLP-1 ความเสี่ยง 12 ชม. ข้างหน้า) เพื่อชี้รากปัญหาพฤติกรรม ตักเตือนอย่างตรงจุด และให้แผนปฏิบัติการลดน้ำหนักที่ทำได้จริงทันที',
         focus ? `ประเด็นที่นายท่านอยากให้โฟกัสเป็นพิเศษ: ${String(focus).slice(0, 300)}` : '',
         `ข้อมูลสุขภาพจริง:\n${JSON.stringify(compactData)}`,
         'ตอบเป็น JSON ตามโครงสร้างนี้เท่านั้น:',
@@ -1505,11 +1585,21 @@ function createHealthAiCoach({
         const overview = personalDb.buildOverview();
         const weight = weightCoachMod.buildToday(date);
         const habits = listHabits(date);
+        const ifThenPlans = listIfThenPlans();
         const forensics = analyzeForensics(date, overview, weight);
         const { readiness, risks, trajectory } = computeReadinessAndRisks(date, overview, weight, forensics, habits);
         const coachSettings = getCoachSettings();
+        const science = healthScience.buildScienceBundle({
+            date,
+            nowTs: Date.now(),
+            weight,
+            forensics,
+            readiness,
+            habits,
+            coachSettings,
+        });
         const cachedAi = latestAnalysis(date) || latestAnalysis();
-        const fallbackAi = buildFallbackAnalysis({ date, profile: overview.profile || {}, weight, forensics, readiness, risks, habits, coachSettings });
+        const fallbackAi = buildFallbackAnalysis({ date, profile: overview.profile || {}, weight, forensics, readiness, risks, habits, coachSettings, science, ifThenPlans });
 
         // Enrich current phase exercises with animation guide metadata
         const phaseNum = weight.strength.phaseNumber || (weight.strength.cycleWeek <= 4 ? 1 : weight.strength.cycleWeek <= 8 ? 2 : 3);
@@ -1519,6 +1609,7 @@ function createHealthAiCoach({
 
         return {
             ok: true,
+            version: '3.0',
             date,
             generatedAt: Date.now(),
             profile: overview.profile,
@@ -1528,7 +1619,9 @@ function createHealthAiCoach({
             readiness,
             risks,
             trajectory,
+            science,
             habits,
+            ifThenPlans,
             aiAnalysis: cachedAi || fallbackAi,
             aiAnalysisIsFreshToday: !!(cachedAi && cachedAi.date === date && !cachedAi.isFallback),
             exerciseGuides: {
@@ -1546,6 +1639,117 @@ function createHealthAiCoach({
             drivingNow: isUserDrivingNow(),
             voiceCallReady: !!(getVoiceCall && getVoiceCall()),
         };
+    }
+
+    async function runAiProtocol({ mode = 'meal_architect', note = '', date = bkkDate() } = {}) {
+        const validModes = ['lapse_recovery', 'plateau_breaker', 'meal_architect', 'sleep_reset', 'full_clinical'];
+        const chosen = validModes.includes(mode) ? mode : 'meal_architect';
+        const state = buildDashboard(date);
+        const sc = state.science;
+        const w = state.weight;
+        const sl = state.forensics.sleep;
+        const aiPref = (state.coachSettings && state.coachSettings.aiPreferences) || DEFAULT_COACH_SETTINGS.aiPreferences;
+        const dietInfo = DIETARY_STYLES[aiPref.dietaryStyle] || DIETARY_STYLES.halal_southern;
+
+        if (chosen === 'full_clinical') {
+            const out = await runAiAnalysis({ date, focus: note, force: true });
+            return { ok: true, mode: chosen, ...out };
+        }
+
+        const modeSpecs = {
+            lapse_recovery: {
+                title: '🛡️ กู้สถานการณ์หลังหลุดกินเกิน (CBT-OB 72 ชม.)',
+                goal: 'ป้องกัน Abstinence Violation Effect (ไม่โทษตัวเอง ไม่อดอาหารลงโทษ) จัดแผนปรับสมดุลนุ่มนวล 3 วัน (ลดคาร์บเบาๆ + ดันโปรตีนสูง + เดิน GLUT4 15 นาทีหลังมื้อ)',
+                fallback: {
+                    title: '🛡️ แผนกู้คืนสมดุล 72 ชม. แบบไร้อาการตบะแตก (CBT-OB)',
+                    verdict: 'มื้อเดียวที่เกินงบเป็นเพียง "Lapse ชั่วคราว" ไม่ใช่ความล้มเหลวครับนายท่าน ห้ามอดข้าวพรุ่งนี้เด็ดขาดเพราะจะยิ่งกระตุ้นความหิวซ้ำ',
+                    scienceNote: 'งานวิจัย CBT-OB ชี้ว่าการลงโทษตัวเองด้วยการอดอาหารเพิ่มโอกาสหลุดกินซ้ำ 2.4 เท่า การเกลี่ยพลังงานเบาๆ 3 วัน + เดินเปิดประตู GLUT4 ได้ผลดีกว่ามากครับ',
+                    steps: [
+                        'ทันทีตอนนี้: ดื่มน้ำเปล่า 500 มล. + ลุกเดินสบายๆ 15 นาทีเพื่อดึงกลูโคสเข้ากล้ามเนื้อ',
+                        'วันพรุ่งนี้: กลับมากินตามงบปกติ (ลดข้าวลงเพียง ~150 kcal จากปกติ แต่คงโปรตีนสูงเท่าเดิม ~' + w.targets.protein + ' ก.)',
+                        '48 ชม. ถัดไป: งดขึ้นชั่งหากกลัวน้ำหนักน้ำบวม (เกลือ/ไกลโคเจนจะสลายออกเองใน 2–3 วัน) และเข้านอนก่อน ' + (sc.circadian?.windows?.targetBedHm || '23:30') + ' น.',
+                    ],
+                    halalRescueMenu: 'อกไก่ย่างขมิ้นหรือปลากะพงนึ่งมะนาว + ผักสดเยอะๆ + ข้าวครึ่งทัพพี + น้ำเปล่า 500 มล. ก่อนกิน',
+                },
+            },
+            plateau_breaker: {
+                title: '🔬 แผนทะลุจุดตัน & พักไดเอต (NIDDK / MATADOR)',
+                goal: 'วินิจฉัยภาวะน้ำหนักนิ่ง (แยกน้ำบวมออกจาก Metabolic Adaptation) ประเมิน NEAT ที่ตก และให้สูตร MATADOR Diet-Break 7 วันหรือปรับ Deficit',
+                fallback: {
+                    title: '🔬 แผนประเมินจุดตันและระบบเผาผลาญ (Hall/MATADOR)',
+                    verdict: sc.hallModel.plateauMessage,
+                    scienceNote: `แบบจำลอง Hall ประเมินการปรับตัวของระบบเผาผลาญราว −${sc.hallModel.adaptiveThermogenesisKcal} kcal/วัน และก้าวเดินที่ลดลงทำให้เสีย NEAT ~${sc.zone2Neat.hiddenNeatLossKcalDay} kcal/วัน`,
+                    steps: [
+                        `กู้ NEAT ที่หายไป: ดันก้าวเดินกลับขึ้นสู่ ${w.stepGoal.toLocaleString()} ก้าว/วัน (ได้พลังงานเผาผลาญเพิ่ม ~${sc.zone2Neat.goalStepKcal} kcal/วัน)`,
+                        `เช็กแคลอรีล่องหน 3 วัน: น้ำมันผัด/ทอด กะทิ และเครื่องดื่มหวาน (มักแฝง +250–450 kcal/วัน)`,
+                        `วางแผน MATADOR Diet Break: ทุก 6–8 สัปดาห์ให้กินเท่าค่าบำรุง ~${sc.hallModel.dietBreak.maintenanceKcal} kcal/วัน เป็นเวลา 7 วัน (โปรตีนสูงเท่าเดิม) เพื่อฟื้นฮอร์โมน Leptin และ BMR`,
+                    ],
+                    halalRescueMenu: 'ช่วงฟื้นระบบเผาผลาญ: เพิ่มคาร์บเชิงซ้อน (ข้าวไรซ์เบอร์รี/มันหวาน) + โปรตีนลีนฮาลาลให้ถึง ' + sc.hallModel.dietBreak.maintenanceKcal + ' kcal/วัน',
+                },
+            },
+            meal_architect: {
+                title: '🥗 สถาปนิกมื้ออาหารฮาลาล GLP-1 ธรรมชาติ',
+                goal: 'ออกแบบมื้อถัดไปตามงบแคลอรีและโปรตีนที่เหลือจริงวันนี้ ใช้ลำดับการกิน (น้ำ 500มล. -> ผัก -> โปรตีน -> ข้าว) และอาหารไม่แปรรูป (Anti-UPF) ฮาลาลไทย-ใต้ 100%',
+                fallback: {
+                    title: `🥗 แผนมื้อฮาลาลกระตุ้น GLP-1 ธรรมชาติ (งบเหลือ ${Math.max(0, w.remainingKcal)} kcal)`,
+                    verdict: `วันนี้ขาดโปรตีนอีก ${Math.max(0, Math.round(w.targets.protein - w.eaten.protein))} ก. · คะแนน GLP-1 ธรรมชาติตอนนี้ ${sc.glp1.score}/100 · ปิดครัว ${sc.circadian.windows.kitchenCloseHm} น.`,
+                    scienceNote: 'สูตร Food Sequencing (น้ำ 500 มล. → ผัก → โปรตีน ≥35 ก. → ข้าวทีหลัง) ช่วยลดน้ำตาลพุ่งหลังมื้อได้ 20–35% และทำให้อิ่มยาวกว่าเดิมโดยไม่ใช้ยาครับ',
+                    steps: [
+                        'ก่อนกิน 20 นาที: ดื่มน้ำเปล่า 300–500 มล. (Davy RCT)',
+                        'จานหลักฮาลาล: ปลากะพงนึ่งมะนาว / อกไก่ย่างขมิ้น / ต้มยำปลาน้ำใส + ไข่ต้ม 2 ฟอง + ผักลวก/แตงกวา (โปรตีน ~40 ก.)',
+                        'คาร์บปิดท้าย: ข้าวสวยครึ่งทัพพี (กินหลังโปรตีนและผัก) แล้วเดินย่อย 15 นาทีหลังมื้อทันที',
+                    ],
+                    halalRescueMenu: 'มื้อเย็นก่อน ' + sc.circadian.windows.kitchenCloseHm + ' น.: เกาเหลาไก่ตุ๋นไม่เจียวกาก + ไข่ต้ม 2 ฟอง + ฝรั่งครึ่งลูก (~380 kcal · โปรตีน 38 ก.)',
+                },
+            },
+            sleep_reset: {
+                title: '🌙 โปรแกรมรีเซ็ตนาฬิกาชีวภาพ 7 วัน (Phase-Advance)',
+                goal: 'วางแผนขยับเวลานอนดึกกลับมาเข้าโซนเผาผลาญไขมัน (22:30–23:30) ทีละ 30 นาที พร้อมจุดตัดคาเฟอีน แสงแดดเช้า และเวลาปิดครัว',
+                fallback: {
+                    title: `🌙 แผนรีเซ็ตเวลานอน 7 วัน (จาก ${sl.avgBedtimeHm || 'ดึก'} น. → ${sc.circadian.windows.targetBedHm} น.)`,
+                    verdict: `หนี้การนอนสะสม ${sl.sleepDebtHours7d || 0} ชม. กำลังดันฮอร์โมนหิว Ghrelin พุ่ง +${sl.ghrelinRiskPct || 0}% — การดึงเวลานอนกลับคือคันโยกลดน้ำหนักที่แรงที่สุดของนายท่านครับ`,
+                    scienceNote: 'นาฬิกาชีวภาพ (SCN) ขยับเร็วขึ้นได้อย่างเสถียรทีละ ~30 นาทีทุก 2 คืนเมื่อใช้แสงแดดเช้า + จุดตัดคาเฟอีน 9 ชม.ก่อนนอน + ปิดครัวก่อนนอน 3 ชม.',
+                    steps: [
+                        `รับแสงแดดธรรมชาติภายใน 30 นาทีหลังตื่นนอนอย่างน้อย 10 นาที (ตั้งเวลาหลั่งเมลาโทนินคืนนี้)`,
+                        `หยุดคาเฟอีนหลัง ${sc.circadian.windows.caffeineCutoffHm} น. และปิดครัวอาหารหลัง ${sc.circadian.windows.kitchenCloseHm} น.`,
+                        `คืนที่ 1–2 ขยับนอนเร็วขึ้น 30 น., คืนที่ 3–4 เร็วขึ้นอีก 30 น. พร้อมเปิดสายโทรเตือนเข้านอนจากวาฮิดเวลา ${sc.circadian.windows.targetBedHm} น.`,
+                    ],
+                    halalRescueMenu: 'ก่อนนอนถ้าหิวมาก: น้ำอุ่นหรือชาคาโมมายล์ไม่หวาน + หายใจ Physiological Sigh 5 รอบครับ',
+                },
+            },
+        };
+
+        const spec = modeSpecs[chosen];
+        let result = spec.fallback;
+        let model = 'science-fallback';
+
+        if (process.env.HEALTH_AI_OFFLINE !== '1') {
+            const prompt = [
+                'คุณคือ "วาฮิด (Wahid)" พ่อบ้านชายและผู้เชี่ยวชาญเวชศาสตร์การลดน้ำหนัก (Bio-OS v3.0)',
+                'กฎเหล็ก: เรียก "นายท่าน" แทนตัว "บ่าว" ลงท้าย "ครับ / ขอรับ" เท่านั้น ห้ามใช้ "ค่ะ/คะ/นะคะ" เด็ดขาด',
+                `กฎอาหาร: ${dietInfo.promptNote}${aiPref.avoidFoods ? ` · ห้าม/เลี่ยง: ${aiPref.avoidFoods}` : ''}`,
+                `โหมดปฏิบัติการ: ${spec.title} — ${spec.goal}`,
+                note ? `ข้อมูลเพิ่มเติมจากนายท่าน: "${String(note).slice(0, 300)}"` : '',
+                `ตัวเลขสดของนายท่านวันนี้: น้ำหนัก ${w.progress.currentKg}→${w.progress.goalKg} กก., กินแล้ว ${w.eaten.kcal}/${w.targets.kcal} kcal (เหลือ ${w.remainingKcal}), โปรตีน ${w.eaten.protein}/${w.targets.protein} ก., น้ำ ${w.water}/${w.targets.waterMl} มล., ก้าว ${w.steps}/${w.stepGoal}, เวท 7 วัน ${state.forensics.movement.workouts7d} ครั้ง, เฉลี่ยนอน ${sl.avgBedtimeHm || '—'} น. (หนี้นอน ${sl.sleepDebtHours7d} ชม., Ghrelin +${sl.ghrelinRiskPct}%), GLP-1 score ${sc.glp1.score}/100, ปิดครัว ${sc.circadian.windows.kitchenCloseHm} น., TDEE บำรุง ${sc.hallModel.effectiveTdeeNow} kcal`,
+                'ตอบเป็น JSON เท่านั้น:',
+                '{"title":"หัวข้อแผนสั้นคม","verdict":"สรุปสถานการณ์จากตัวเลขจริง 1-2 ประโยค","scienceNote":"อ้างอิงกลไกวิทยาศาสตร์สั้นๆ 1-2 ประโยค","steps":["ขั้นตอนที่ 1 ทำได้ทันที","ขั้นตอนที่ 2","ขั้นตอนที่ 3"],"halalRescueMenu":"เมนูฮาลาลไทย/ใต้แนะนำ 1 ประโยคพร้อมแคล/โปรตีน"}',
+            ].filter(Boolean).join('\n');
+
+            const ai = await callGeminiJson(prompt, { timeoutMs: 28000, temperature: 0.3 });
+            if (ai.ok && ai.parsed && ai.parsed.title) {
+                const p = ai.parsed;
+                result = {
+                    title: String(p.title).slice(0, 140),
+                    verdict: String(p.verdict || '').slice(0, 340),
+                    scienceNote: String(p.scienceNote || '').slice(0, 340),
+                    steps: Array.isArray(p.steps) && p.steps.length ? p.steps.slice(0, 4).map((x) => String(x).slice(0, 260)) : spec.fallback.steps,
+                    halalRescueMenu: String(p.halalRescueMenu || spec.fallback.halalRescueMenu).slice(0, 260),
+                };
+                model = ai.model;
+            }
+        }
+
+        return { ok: true, mode: chosen, model, ts: Date.now(), protocol: result };
     }
 
     async function runAiAnalysis({ date = bkkDate(), focus = '', force = false } = {}) {
@@ -1625,6 +1829,7 @@ function createHealthAiCoach({
             `- น้ำดื่ม: ${state.weight.water}/${state.weight.targets.waterMl} มล., ก้าวเดิน: ${state.weight.steps}/${state.weight.stepGoal} ก้าว`,
             `- การนอน: ล่าสุด ${state.forensics.sleep.latestNight ? (state.forensics.sleep.latestNight.mainMin / 60).toFixed(1) + ' ชม. (เข้านอน ' + state.forensics.sleep.latestNight.bedtimeHm + ')' : 'ไม่มีข้อมูล'}, เฉลี่ยเข้านอน ${state.forensics.sleep.avgBedtimeHm || '—'} น.`,
             `- คะแนนความพร้อม: ${state.readiness.score}/100, ความเสี่ยงเด่น: ${state.risks.slice(0, 3).map((r) => r.title).join(', ')}`,
+            state.science ? `- วิทยาศาสตร์ Bio-OS v3.0: คะแนน GLP-1 ธรรมชาติ ${state.science.glp1.score}/100, ช่วงชีวภาพตอนนี้ "${state.science.circadian.phaseTitle}" (ปิดครัว ${state.science.circadian.windows.kitchenCloseHm} น.), Zone 2 ${state.science.zone2Neat.zone2BpmRange}, NEAT ที่หายไป ${state.science.zone2Neat.hiddenNeatLossKcalDay} kcal/วัน, แรงกดเข่าที่จะเบาลงเมื่อถึงเป้า ${state.science.hallModel.kneeRelief.totalAtGoalPerStepKg} กก./ก้าว, ความเสี่ยง 12 ชม. สูงสุด: ${state.science.riskForecast.highestRisk.title} (${state.science.riskForecast.highestRisk.probabilityPct}%)` : '',
             `บทสนทนาล่าสุด:\n${history}`,
             'ตอบคำถามนายท่านแบบกระชับ ชัดเจน นำไปทำตามได้ทันที พร้อมระบุแนะนำ action ถ้าเหมาะสม ตอบเป็น JSON เท่านั้น:',
             '{"reply":"คำตอบภาษาไทยสุภาพแบบพ่อบ้านวาฮิด (กระชับ 2-5 ประโยค)","suggestedAction":"none|add_water|open_sos|open_studio|call_now|log_meal","quickReplies":["คำถามต่อ 1","คำถามต่อ 2"]}',
@@ -2288,6 +2493,42 @@ function createHealthAiCoach({
                 sendJson(res, 200, out);
                 return true;
             }
+            if (req.method === 'POST' && p === '/api/health-ai/ai-protocol') {
+                const body = await readJsonBody(req, 32 * 1024).catch(() => ({}));
+                const out = await runAiProtocol({
+                    mode: (body && body.mode) || 'meal_architect',
+                    note: (body && body.note) || '',
+                    date: /^\d{4}-\d{2}-\d{2}$/.test((body && body.date) || '') ? body.date : bkkDate(),
+                });
+                sendJson(res, 200, out);
+                return true;
+            }
+            if (req.method === 'GET' && p === '/api/health-ai/science') {
+                res.setHeader('Cache-Control', 'no-store');
+                const date = /^\d{4}-\d{2}-\d{2}$/.test(url.searchParams.get('date') || '') ? url.searchParams.get('date') : bkkDate();
+                const d = buildDashboard(date);
+                sendJson(res, 200, { ok: true, date, science: d.science, ifThenPlans: d.ifThenPlans });
+                return true;
+            }
+            if (req.method === 'GET' && p === '/api/health-ai/if-then') {
+                sendJson(res, 200, { ok: true, plans: listIfThenPlans() });
+                return true;
+            }
+            if (req.method === 'POST' && p === '/api/health-ai/if-then') {
+                const body = await readJsonBody(req, 16 * 1024);
+                sendJson(res, 200, addIfThenPlan(body || {}));
+                return true;
+            }
+            if (req.method === 'POST' && p === '/api/health-ai/if-then/win') {
+                const body = await readJsonBody(req, 16 * 1024);
+                sendJson(res, 200, winIfThenPlan(body && body.id));
+                return true;
+            }
+            let mIf = p.match(/^\/api\/health-ai\/if-then\/(\d+)$/);
+            if (mIf && req.method === 'DELETE') {
+                sendJson(res, 200, { ok: deleteIfThenPlan(mIf[1]), plans: listIfThenPlans() });
+                return true;
+            }
             if (req.method === 'POST' && p === '/api/health-ai/chat') {
                 const body = await readJsonBody(req, 32 * 1024);
                 const out = await chatWithCoach({ message: body && body.message });
@@ -2385,6 +2626,7 @@ function createHealthAiCoach({
         stop,
         buildDashboard,
         runAiAnalysis,
+        runAiProtocol,
         chatWithCoach,
         cravingSos,
         listHabits,
@@ -2393,6 +2635,10 @@ function createHealthAiCoach({
         updateHabit,
         deleteHabit,
         resetDefaultHabits,
+        listIfThenPlans,
+        addIfThenPlan,
+        winIfThenPlan,
+        deleteIfThenPlan,
         getCoachSettings,
         updateCoachSettings,
         resetCoachSettings,

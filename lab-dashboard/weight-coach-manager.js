@@ -768,9 +768,10 @@ const FOOD_PROMPT = [
     'ประเมินอาหารให้แม่นที่สุด: แยกทุกรายการ (ข้าว กับข้าว น้ำจิ้ม/น้ำแกง น้ำมัน เครื่องดื่ม) ประเมินน้ำหนักเป็นกรัมจากขนาดภาชนะ',
     '(จานข้าวไทยมาตรฐาน ~ 23 ซม., ข้าวสวย 1 ทัพพี ≈ 55 กรัม ≈ 70 kcal, ข้าวราด 1 จาน ≈ 180–250 กรัม)',
     'อย่าลืมน้ำมันที่ใช้ผัด/ทอด และน้ำตาลในเครื่องดื่ม ถ้ามองไม่ชัดให้ประเมินแบบร้านอาหารทั่วไปในไทย',
+    'ประเมินระดับความแปรรูป (UPF: whole_food|moderate|ultra_processed), คะแนนความอิ่มนาน satietyScore (1-100 ตามโปรตีน+ใยอาหาร) และลำดับการกิน (foodOrderTip: กินผัก/โปรตีนก่อนข้าวเพื่อลดน้ำตาลพุ่งและกระตุ้น GLP-1 ธรรมชาติ)',
     'ตอบเป็น JSON เท่านั้น:',
     '{"title":"ชื่อมื้อสั้นๆ","items":[{"name":"ชื่ออาหาร","portion":"เช่น 1 จาน / 2 ทัพพี","grams":0,"kcal":0,"protein":0,"carb":0,"fat":0,"fiber":0}],',
-    '"confidence":0.0,"isFood":true,"tip":"คำแนะนำสั้น 1 ประโยค ภาษาสุภาพผู้ชาย (ครับ) ว่าจะปรับมื้อนี้ให้ลดแคลอรี่/เพิ่มโปรตีนได้อย่างไร"}',
+    '"confidence":0.0,"isFood":true,"upfLevel":"whole_food|moderate|ultra_processed","satietyScore":70,"foodOrderTip":"ลำดับการกินสั้น 1 ประโยค (ครับ)","tip":"คำแนะนำสั้น 1 ประโยค ภาษาสุภาพผู้ชาย (ครับ) ว่าจะปรับมื้อนี้ให้ลดแคลอรี่/เพิ่มโปรตีนได้อย่างไร"}',
 ].join('\n');
 
 async function callGemini(parts, { timeoutMs = 40000 } = {}) {
@@ -811,6 +812,9 @@ function shapeEstimate(ai, extra = {}) {
         items,
         totals: { kcal: round(tot.kcal), protein: round(tot.protein, 1), carb: round(tot.carb, 1), fat: round(tot.fat, 1), fiber: round(tot.fiber, 1) },
         confidence: num(p.confidence),
+        upfLevel: ['whole_food', 'moderate', 'ultra_processed'].includes(p.upfLevel) ? p.upfLevel : 'moderate',
+        satietyScore: num(p.satietyScore, null),
+        foodOrderTip: String(p.foodOrderTip || '').slice(0, 260),
         tip: String(p.tip || '').slice(0, 300),
         model: ai.model,
         ...extra,

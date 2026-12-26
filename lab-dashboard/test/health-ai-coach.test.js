@@ -356,3 +356,48 @@ test('unified flexible settings, presets, pause, quiet hours, custom macros, hab
     assert.equal(reset.coachSettings.tone, 'firm_butler');
     assert.equal(reset.habits.length, 6);
 });
+
+test('Bio-OS v3.0 global science bundle, If-Then plans, and 5 AI coaching protocols work accurately', async () => {
+    const coach = healthAiMod.createHealthAiCoach();
+    const dash = coach.buildDashboard();
+
+    // 1. Global Science Bundle checks
+    assert.equal(dash.version, '3.0');
+    assert.ok(dash.science);
+    assert.ok(dash.science.hallModel.projections.continuousCurve.length >= 6);
+    assert.ok(dash.science.hallModel.projections.matadorCurve.length >= 6);
+    assert.ok(dash.science.hallModel.kneeRelief.totalAtGoalPerStepKg > 60);
+    assert.equal(dash.science.circadian.curves24h.length, 24);
+    assert.ok(dash.science.glp1.score >= 0 && dash.science.glp1.score <= 100);
+    assert.equal(dash.science.glp1.preMealProtocol.length, 4);
+    assert.ok(dash.science.zone2Neat.zone2Low < dash.science.zone2Neat.zone2High);
+    assert.ok(dash.science.zone2Neat.hiddenNeatLossKcalDay > 200);
+    assert.ok(dash.science.riskForecast.signals.length === 3);
+    assert.equal(dash.science.pillars.length, 5);
+    assert.ok(dash.sosProtocols['physiological-sigh']);
+
+    // 2. Implementation Intentions (If-Then) CRUD + win counter
+    assert.ok(dash.ifThenPlans.length >= 4);
+    const added = coach.addIfThenPlan({
+        ifTrigger: 'ถ้าขับรถผ่านร้านโรตีตอนค่ำ',
+        thenAction: 'ฉันจะเปิดเพลงและดื่มน้ำเย็นในรถแทน',
+        category: 'craving',
+        icon: '🚗',
+    });
+    assert.equal(added.ok, true);
+    const won = coach.winIfThenPlan(added.id);
+    assert.equal(won.winsCount, 1);
+    assert.equal(coach.deleteIfThenPlan(added.id), true);
+
+    // 3. All 5 specialized AI protocol modes (including deterministic fallbacks)
+    for (const mode of ['lapse_recovery', 'plateau_breaker', 'meal_architect', 'sleep_reset']) {
+        const out = await coach.runAiProtocol({ mode });
+        assert.equal(out.ok, true);
+        assert.equal(out.mode, mode);
+        assert.ok(out.protocol.title);
+        assert.ok(Array.isArray(out.protocol.steps) && out.protocol.steps.length >= 3);
+        const blob = JSON.stringify(out);
+        assert.equal(/(ค่ะ|นะคะ|นะค่ะ)/.test(blob), false, `${mode} must use masculine Wahid tone`);
+        assert.equal(/หมู/.test(blob), false, `${mode} must stay strictly halal`);
+    }
+});

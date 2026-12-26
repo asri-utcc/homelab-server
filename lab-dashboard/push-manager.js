@@ -696,9 +696,14 @@ async function notifyChatCompleted({
 async function sendTestNotification({ channel = 'all' } = {}) {
     const results = {};
     if (channel === 'all' || channel === 'push' || channel === 'native') {
+        let pn = null;
+        try { pn = require('./persona-manager').getActivePersona(); } catch (_) {}
+        const isButler = !pn || pn.id === 'wahid';
         results.native = emitNativeNotification({
-            title: '🔔 วาฮิด — ทดสอบแจ้งเตือนแอป Android',
-            body: 'พร้อมแจ้งเตือนเข้ามือถือทันทีเมื่อบ่าวทำงานเสร็จ แม้อยู่หน้าจอล็อกขอรับ',
+            title: `🔔 ${pn ? pn.name : 'วาฮิด'} — ทดสอบแจ้งเตือนแอป Android`,
+            body: isButler
+                ? 'พร้อมแจ้งเตือนเข้ามือถือทันทีเมื่อบ่าวทำงานเสร็จ แม้อยู่หน้าจอล็อกขอรับ'
+                : `พร้อมแจ้งเตือนเข้ามือถือทันทีเมื่อ${pn.selfPronoun}ทำงานเสร็จ แม้อยู่หน้าจอล็อก`,
             url: '/gemini',
             tag: 'homelab-push-test',
             type: 'test',

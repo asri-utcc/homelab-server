@@ -351,7 +351,7 @@
       if (kind === 'screen' && st.mode === 'live' && st.ws && st.ws.readyState === 1 && st.liveReady) {
         st.ws.send(JSON.stringify({ realtimeInput: { text: '[ระบบ] นายท่านเริ่มแชร์หน้าจอคอมพิวเตอร์แล้ว ภาพต่อจากนี้คือหน้าจอ ไม่ใช่กล้อง ตอบรับสั้นๆ ว่าเห็นจอแล้ว แล้วนำทางทีละขั้นจากสิ่งที่เห็น' } }));
       }
-      addCap('sys', kind === 'screen' ? '🖥️ แชร์หน้าจอแล้ว — วาฮิดเห็นจอและนำทางให้ได้ (กดแทนไม่ได้)' : '📷 เปิดกล้องแล้ว — AI มองเห็นภาพ');
+      addCap('sys', kind === 'screen' ? `🖥️ แชร์หน้าจอแล้ว — ${activePersona().name}เห็นจอและนำทางให้ได้ (กดแทนไม่ได้)` : '📷 เปิดกล้องแล้ว — AI มองเห็นภาพ');
     } catch (err) {
       if (kind === 'screen' && err && err.name === 'NotAllowedError') toast('ยกเลิกการแชร์หน้าจอแล้ว');
       else toast((kind === 'screen' ? 'แชร์หน้าจอไม่ได้: ' : 'เปิดกล้องไม่ได้: ') + err.message);
@@ -1718,7 +1718,7 @@
   const initSummary = (params.get('callSummary') || '').trim();
   if (initSummary) st.activeCallSummary = initSummary;
   if (params.get('callback')) {
-    setStatus(initSummary ? `📞 ${initSummary}` : '📞 วาฮิดโทรกลับรายงานงานที่สั่งไว้ — แตะปุ่มเขียวเพื่อรับสาย');
+    setStatus(initSummary ? `📞 ${initSummary}` : `📞 ${activePersona().name}โทรกลับรายงานงานที่สั่งไว้ — แตะปุ่มเขียวเพื่อรับสาย`);
     $('btnCall').focus();
   } else if (initSummary) {
     setStatus(`📞 ${initSummary}`);
@@ -1727,7 +1727,7 @@
   if (params.get('autoAnswer') === '1') {
     setTimeout(() => {
       if (!st.inCall) startCall().catch(() => {
-        setStatus('📞 แตะปุ่มเขียวเพื่อรับสายจากวาฮิดครับ');
+        setStatus(`📞 แตะปุ่มเขียวเพื่อรับสายจาก${activePersona().name}`);
       });
     }, 150);
   }

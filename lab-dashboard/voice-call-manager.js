@@ -1574,7 +1574,7 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneB
         });
 
         if (act === 'create') {
-            const cleanTitle = clip(String(title || 'โน้ตจากวาฮิด').trim(), 120);
+            const cleanTitle = clip(String(title || `โน้ตจาก${personaManager.getActivePersona().name}`).trim(), 120);
             const cleanText = String(text || '').trim();
             if (!cleanTitle && !cleanText) return { ok: false, error: 'กรุณาระบุหัวข้อหรือเนื้อหาโน้ตครับ' };
             const op = is_list
@@ -2281,9 +2281,9 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneB
             if (status !== 'aborted' && Date.now() - lastCallBeat > 20000) {
                 setTimeout(() => {
                     triggerOutboundCall({
-                        title: status === 'completed' ? `📞 วาฮิดโทรกลับ · ${task.title}` : `📞 งานมีปัญหา · ${task.title}`,
+                        title: status === 'completed' ? `📞 ${personaManager.getActivePersona().name}โทรกลับ · ${task.title}` : `📞 งานมีปัญหา · ${task.title}`,
                         reason: status === 'completed' ? 'task_completed' : 'task_failed',
-                        summary: task.summary || 'แตะเพื่อรับสายฟังผลงานครับ นายท่าน',
+                        summary: task.summary || (personaManager.getActivePersona().id === 'wahid' ? 'แตะเพื่อรับสายฟังผลงานครับ นายท่าน' : `แตะรับสายฟังผลงานก่อน ${personaManager.getActivePersona().userTitle}`),
                         urgency: 'important',
                         category: 'taskCallback',
                         taskId: task.id,

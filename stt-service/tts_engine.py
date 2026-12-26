@@ -7,6 +7,7 @@
 
 import asyncio
 import base64
+import contextvars
 import hashlib
 import json
 import os
@@ -147,6 +148,79 @@ EDGE_VOICES = [
     },
 ]
 
+PERSONAS_PATH = os.environ.get("HOMELAB_PERSONAS_FILE", "/home/dev/.gemini/personas.json")
+
+# Active assistant persona for the current synth request (set in synthesize_expressive_mp3).
+# asyncio.to_thread copies this context, so worker threads see the same persona.
+_PERSONA_CTX: contextvars.ContextVar = contextvars.ContextVar("tts_persona", default=None)
+_PERSONA_FILE_CACHE: dict = {"mtime": None, "persona": None}
+
+
+def _classify_register(p: dict) -> str:
+    """butler = formal servant (นายท่าน/บ่าว) · casual = close-friend slang (กู/มึง) · neutral = anything else."""
+    pid = str(p.get("id") or "").lower()
+    me = str(p.get("selfPronoun") or "").strip()
+    you = str(p.get("userTitle") or "").strip()
+    if pid == "wahid" or me == "บ่าว" or you == "นายท่าน":
+        return "butler"
+    if me in ("กู", "ข้า") or you in ("มึง", "เอ็ง") or pid == "aiteng":
+        return "casual"
+    return "neutral"
+
+
+def normalize_persona(raw) -> dict | None:
+    """Reduce a persona record (from the dashboard or personas.json) to the fields TTS needs."""
+    if not isinstance(raw, dict) or not raw.get("id"):
+        return None
+    p = {
+        "id": str(raw.get("id")),
+        "name": str(raw.get("name") or raw.get("id")).strip(),
+        "englishName": str(raw.get("englishName") or "").strip(),
+        "shortTitle": str(raw.get("shortTitle") or "").strip(),
+        "tagline": str(raw.get("tagline") or "").strip(),
+        "selfPronoun": str(raw.get("selfPronoun") or "").strip(),
+        "userTitle": str(raw.get("userTitle") or "").strip(),
+        "gender": str(raw.get("gender") or "male").strip().lower(),
+        "personality": str(raw.get("chatPrompt") or raw.get("personality") or "").strip()[:900],
+    }
+    p["register"] = _classify_register(p)
+    return p
+
+
+def load_active_persona() -> dict | None:
+    """Read the active persona straight from ~/.gemini/personas.json (cached by mtime)."""
+    try:
+        mtime = os.path.getmtime(PERSONAS_PATH)
+    except OSError:
+        return None
+    if _PERSONA_FILE_CACHE["mtime"] == mtime:
+        return _PERSONA_FILE_CACHE["persona"]
+    persona = None
+    try:
+        with open(PERSONAS_PATH, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        active_id = data.get("activeId")
+        for item in data.get("personas") or []:
+            if isinstance(item, dict) and item.get("id") == active_id:
+                persona = normalize_persona(item)
+                break
+    except Exception:
+        persona = None
+    _PERSONA_FILE_CACHE["mtime"] = mtime
+    _PERSONA_FILE_CACHE["persona"] = persona
+    return persona
+
+
+def current_persona() -> dict | None:
+    return _PERSONA_CTX.get()
+
+
+def _register() -> str:
+    """No persona known at all -> legacy butler behaviour (what this engine was originally tuned for)."""
+    p = _PERSONA_CTX.get()
+    return p["register"] if p else "butler"
+
+
 STYLE_PRESETS = {
     "natural": {
         "rate": 22, "pitch": -1, "volume": 0,
@@ -208,7 +282,7 @@ _ENG_LETTER_THAI = {
 
 # Markdown/URL pre-stripping applied BEFORE Thai abbreviation & number expansion
 _MARKDOWN_PRE_STRIP = [
-    (r"```[\s\S]*?```", " ดูโค้ดบนหน้าจอได้เลยขอรับ "),
+    (r"```[\s\S]*?```", "{CODE_PHRASE}"),
     (r"\[([^\]]+)\]\((?:https?|file)://[^)]+\)", r"\1"),
     (r"\(\s*(?:https?|file)://[^\s)]+\s*\)", " "),
     (r"<\s*(?:https?|file)://[^\s>]+\s*>", " "),
@@ -298,7 +372,8 @@ _SPOKEN_REPLACEMENTS = [
     (r"\s*(?:->|→|=>)\s*", " เป็น "),
 ]
 
-# Conversational Thai phrasing softener: makes stiff reports sound warm and human without duplicating polite particles
+# Conversational Thai phrasing softener — BUTLER register only (polite particles ขอรับ/ครับ + "บ่าว").
+# Other personas must never get these injected into their speech.
 _CONVERSATIONAL_SOFTENERS = [
     (r"ดำเนินการเสร็จสิ้น(?!\s*(?:ครับ|ขอรับ|ค่ะ|คะ|นะ))", "ดำเนินการเรียบร้อยแล้วขอรับ"),
     (r"ดำเนินการเสร็จสิ้น(?=\s*(?:ครับ|ขอรับ))", "ดำเนินการเรียบร้อยแล้ว"),
@@ -316,6 +391,31 @@ _CONVERSATIONAL_SOFTENERS = [
     (r"หมายเหตุ\s*:", "หมายเหตุเพิ่มเติมครับ,"),
     (r"สรุป\s*:", "โดยสรุปขอรับ,"),
 ]
+
+# Label rewrites for non-butler personas: no polite particles, pronouns follow the persona.
+_CASUAL_LABELS = [
+    (r"คำแนะนำ\s*:", "{SELF}แนะนำนะ,"),
+    (r"ข้อควรระวัง\s*:", "ระวังไว้ด้วย,"),
+    (r"หมายเหตุ\s*:", "หมายเหตุ,"),
+    (r"สรุป\s*:", "สรุปนะ,"),
+]
+_NEUTRAL_LABELS = [
+    (r"คำแนะนำ\s*:", "คำแนะนำ,"),
+    (r"ข้อควรระวัง\s*:", "ข้อควรระวัง,"),
+    (r"หมายเหตุ\s*:", "หมายเหตุ,"),
+    (r"สรุป\s*:", "โดยสรุป,"),
+]
+
+_CODE_PHRASE = {
+    "butler": " ดูโค้ดบนหน้าจอได้เลยขอรับ ",
+    "casual": " โค้ดดูบนจอเอาเองนะ ",
+    "neutral": " ดูโค้ดบนหน้าจอได้เลย ",
+}
+_BULLET_INTRO = {
+    "butler": ("ประการแรกครับ, ", "ประการถัดมาครับ, "),
+    "casual": ("อย่างแรกเลย, ", "อย่างต่อมา, "),
+    "neutral": ("ประการแรก, ", "ประการถัดมา, "),
+}
 
 # Additional English terms translated to Thai phonetics ONLY for VachanaTTS (pure Thai VITS)
 _VACHANA_ENG_TERMS = [
@@ -369,6 +469,7 @@ _VACHANA_ENG_TERMS = [
     (r"\bSteps\b", "สเต็ป"),
     (r"\bCharon\b", "แครอน"),
     (r"\bWahid\b", "วาฮิต"),
+    (r"\bAi-?Teng\b", "ไอ้เท่ง"),
 ]
 
 # Empirically verified Thai G2P phonetic fixes applied ONLY for VachanaTTS
@@ -444,6 +545,49 @@ _BRIEF_PROFILES: dict[str, dict] = {
 }
 
 
+def _summary_persona_prompt(persona: dict | None) -> tuple[str, str]:
+    """(header line, bullet rules) telling the summarizer WHO is speaking, from the active persona."""
+    if not persona:
+        persona = {
+            "name": "วาฮิด", "englishName": "Wahid", "shortTitle": "พ่อบ้านผู้ซื่อสัตย์",
+            "selfPronoun": "บ่าว", "userTitle": "นายท่าน", "gender": "male",
+            "personality": "สุขุม เยือกเย็น ซื่อสัตย์ภักดี", "register": "butler",
+        }
+    name = persona["name"] + (f" ({persona['englishName']})" if persona.get("englishName") else "")
+    me = persona.get("selfPronoun") or "ฉัน"
+    you = persona.get("userTitle") or "คุณ"
+    reg = persona["register"]
+    traits = persona.get("personality") or ""
+    header = (
+        f"คุณคือ '{name}' {persona.get('shortTitle') or ''} กำลังรายงานสรุปคำตอบให้ผู้ใช้ฟังทางเสียงอย่างเป็นธรรมชาติ "
+        f"โดยต้องพูดด้วยบุคลิก น้ำเสียง และสรรพนามของตัวตนนี้เท่านั้น (ห้ามหลุดเป็นตัวตนอื่น)"
+    )
+    if traits:
+        header += f"\nรายละเอียดบุคลิกของตัวตนนี้:\n{traits}"
+    rules = [f"- แทนตัวเองว่า '{me}' เรียกผู้ใช้ว่า '{you}' ทุกครั้งที่ต้องอ้างถึง"]
+    if reg == "butler":
+        rules.append(
+            "- พูดเป็นภาษาไทยสุภาพแบบพ่อบ้านชาย สุขุม ชัดเจน ลงท้าย 'ครับ' หรือ 'ขอรับ' และห้ามใช้คำว่า 'ค่ะ/คะ/นะคะ' โดยเด็ดขาด"
+        )
+    elif reg == "casual":
+        rules.append(
+            "- พูดภาษาไทยแบบเพื่อนสนิทตามบุคลิกข้างต้น ใช้ กู-มึง ปากร้าย กวนๆ จิกกัดได้ตามธรรมชาติ (คำหยาบแบบเพื่อนคุยกันได้) "
+            "แต่เนื้อหาข้อมูลต้องเป๊ะและครบ"
+        )
+        rules.append(
+            "- ห้ามใช้ภาษาสุภาพแบบพ่อบ้านหรือทางการเด็ดขาด: ห้ามลงท้าย ครับ/ขอรับ/ค่ะ/คะ ห้ามเรียก นายท่าน/บ่าว/คุณ/ผม"
+        )
+    else:
+        g = persona.get("gender")
+        if g == "female":
+            rules.append("- พูดภาษาไทยเป็นธรรมชาติแบบผู้หญิง ลงท้าย 'ค่ะ/คะ' เมื่อเหมาะสม และห้ามใช้ 'ครับ/ขอรับ'")
+        elif g == "male":
+            rules.append("- พูดภาษาไทยเป็นธรรมชาติแบบผู้ชาย ลงท้าย 'ครับ' เมื่อเหมาะสม และห้ามใช้ 'ค่ะ/คะ'")
+        else:
+            rules.append("- พูดภาษาไทยเป็นธรรมชาติตามบุคลิกของตัวตนนี้ และห้ามพูดแบบพ่อบ้าน (นายท่าน/บ่าว/ขอรับ) เว้นแต่บุคลิกระบุไว้")
+    return header, "\n".join(rules)
+
+
 async def summarize_for_speech(context_text: str, fallback_text: str = "", mode: str = "medium") -> str:
     """Distill a long AI response into engaging spoken Thai at the requested detail level."""
     tier = "medium" if mode == "smart" else str(mode or "medium").strip().lower()
@@ -460,19 +604,23 @@ async def summarize_for_speech(context_text: str, fallback_text: str = "", mode:
     if not api_key:
         return fb
 
-    cache_key = hashlib.sha256(f"{tier}:{src}".encode("utf-8", errors="replace")).hexdigest()[:16]
+    persona = _PERSONA_CTX.get()
+    persona_key = persona["id"] if persona else "default"
+    cache_key = hashlib.sha256(f"{persona_key}:{tier}:{src}".encode("utf-8", errors="replace")).hexdigest()[:16]
     if cache_key in _BRIEF_CACHE:
         _BRIEF_CACHE.move_to_end(cache_key)
         return _BRIEF_CACHE[cache_key]
 
+    persona_header, persona_rules = _summary_persona_prompt(persona)
     prompt = (
-        "คุณคือ 'วาฮิด (Wahid)' พ่อบ้านชายผู้สุขุม เยือกเย็น ซื่อสัตย์ภักดี ที่รายงานสรุปคำตอบให้นายท่านฟังทางเสียงอย่างเป็นระเบียบและเป็นธรรมชาติ\n"
+        f"{persona_header}\n"
         f"{profile['guide']}\n\n"
         "กติกาสำคัญ:\n"
-        "- พูดเป็นภาษาไทยสุภาพแบบพ่อบ้านชาย สุขุม ชัดเจน เรียกผู้ใช้ว่า 'นายท่าน' แทนตัวเองว่า 'บ่าว' ลงท้าย 'ครับ' หรือ 'ขอรับ' และห้ามใช้คำว่า 'ค่ะ/คะ/นะคะ' โดยเด็ดขาด\n"
+        f"{persona_rules}\n"
         "- ห้ามอ่านชื่อไฟล์ พาธไฟล์ URL ชื่อฟังก์ชัน โค้ด ตาราง หมายเลขบรรทัด หรือป้ายสถานะระบบ (เช่น Auto, Acc2, ตรวจแล้วผ่าน)\n"
         "- แปลงศัพท์เทคนิคหรือตัวเลขผลลัพธ์ให้เป็นภาษาพูดที่ฟังแล้วเข้าใจทันที โดยไม่ต้องใส่เครื่องหมายคำพูดครอบศัพท์\n"
         "- ห้ามใส่หัวข้อย่อย ดอกจัน เครื่องหมาย Markdown อัญประกาศ หรืออีโมจิ\n"
+        "- ข้อเท็จจริง ตัวเลข และผลลัพธ์ต้องตรงกับต้นฉบับทุกจุด ห้ามแต่งเพิ่มหรือตัดสาระสำคัญทิ้ง\n"
         "- ควบคุมความยาวให้พอดีตามระดับที่กำหนด และต้องเขียนให้จบประโยคบริบูรณ์ ห้ามตัดจบกลางคัน\n\n"
         f"ข้อความต้นฉบับ:\n{src[:7500]}"
     )
@@ -485,6 +633,11 @@ async def summarize_for_speech(context_text: str, fallback_text: str = "", mode:
             "maxOutputTokens": profile["max_output_tokens"],
         },
     }
+    if persona and persona["register"] == "casual":
+        payload["safetySettings"] = [
+            {"category": c, "threshold": "BLOCK_ONLY_HIGH"}
+            for c in ("HARM_CATEGORY_HARASSMENT", "HARM_CATEGORY_HATE_SPEECH")
+        ]
 
     try:
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=profile["timeout"])) as session:
@@ -682,8 +835,11 @@ def _spell_acronym_thai(m: re.Match) -> str:
 def prepare_spoken_text(raw_text: str, thai_only_phonetic: bool = False) -> str:
     """Normalize markdown/tech terms & soften phrasing into clear, accurate spoken Thai."""
     t = str(raw_text or "")
+    reg = _register()
+    persona = _PERSONA_CTX.get() or {}
+    self_word = persona.get("selfPronoun") or "ฉัน"
     for pattern, repl in _MARKDOWN_PRE_STRIP:
-        t = re.sub(pattern, repl, t)
+        t = re.sub(pattern, repl.replace("{CODE_PHRASE}", _CODE_PHRASE[reg]), t)
 
     lines = t.splitlines()
     out_lines: list[str] = []
@@ -693,9 +849,9 @@ def prepare_spoken_text(raw_text: str, thai_only_phonetic: bool = False) -> str:
         if re.match(r"^(?:[-*•]|\d+\.)\s+", s):
             cleaned_item = re.sub(r"^(?:[-*•]|\d+\.)\s+", "", s)
             if bullet_idx == 0:
-                out_lines.append(f"ประการแรกครับ, {cleaned_item}")
+                out_lines.append(f"{_BULLET_INTRO[reg][0]}{cleaned_item}")
             elif bullet_idx == 1:
-                out_lines.append(f"ประการถัดมาครับ, {cleaned_item}")
+                out_lines.append(f"{_BULLET_INTRO[reg][1]}{cleaned_item}")
             else:
                 out_lines.append(f"และ {cleaned_item}")
             bullet_idx += 1
@@ -709,8 +865,13 @@ def prepare_spoken_text(raw_text: str, thai_only_phonetic: bool = False) -> str:
         flags = re.IGNORECASE if pattern.startswith(r"\b") or "°" in pattern or "%" in pattern else 0
         t = re.sub(pattern, repl, t, flags=flags)
 
-    for pattern, repl in _CONVERSATIONAL_SOFTENERS:
-        t = re.sub(pattern, repl, t)
+    if reg == "butler":
+        for pattern, repl in _CONVERSATIONAL_SOFTENERS:
+            t = re.sub(pattern, repl, t)
+    else:
+        labels = _CASUAL_LABELS if reg == "casual" else _NEUTRAL_LABELS
+        for pattern, repl in labels:
+            t = re.sub(pattern, repl.replace("{SELF}", self_word), t)
 
     t = re.sub(r"(ครับ|ขอรับ)(?:\s+\1)+", r"\1", t)
     t = re.sub(r"([ก-๙])\s+ๆ", r"\1ๆ", t)
@@ -979,6 +1140,23 @@ def _master_and_concat_mp3(
                 pass
 
 
+def _gemini_style_prompt(base: str) -> str:
+    """Swap the hardcoded 'butler' voice direction for one matching the active persona."""
+    persona = _PERSONA_CTX.get()
+    if not persona or persona["register"] == "butler":
+        return base
+    gender_word = {"female": "female", "neutral": "natural"}.get(persona.get("gender"), "male")
+    if persona["register"] == "casual":
+        desc = (f"casual, blunt, teasing close-friend {gender_word} Thai voice "
+                "(informal slangy banter, gruff and a little sassy, never formal or servile)")
+    else:
+        who = persona.get("shortTitle") or persona.get("name") or "assistant"
+        desc = f"natural, friendly {gender_word} Thai voice fitting the character '{who}'"
+    out = re.sub(r"(?:respectful\s+)?male Thai butler voice", desc, base)
+    out = re.sub(r"\brespectful,\s*", "", out)
+    return out
+
+
 async def _synth_gemini_tts(text: str, voice_name: str, style: str, speed: float = 1.0) -> bytes:
     api_key = get_gemini_api_key()
     if not api_key:
@@ -988,7 +1166,7 @@ async def _synth_gemini_tts(text: str, voice_name: str, style: str, speed: float
     preset = STYLE_PRESETS.get(style, STYLE_PRESETS["natural"])
     spd = max(0.75, min(1.60, float(speed or 1.0)))
     tempo = preset.get("atempo", 1.15) * spd
-    prompt = f"{preset['gemini_prompt']} Do not read symbols or formatting characters aloud.\n\nRead this aloud naturally and briskly:\n{spoken}"
+    prompt = f"{_gemini_style_prompt(preset['gemini_prompt'])} Do not read symbols or formatting characters aloud.\n\nRead this aloud naturally and briskly:\n{spoken}"
 
     url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key={api_key}"
     payload = {
@@ -1144,8 +1322,14 @@ async def synthesize_expressive_mp3(
     mode: str = "full",
     context_text: str = "",
     speed: float = 1.0,
+    persona: dict | None = None,
 ) -> bytes:
-    """Synthesize expressive, brisk, clear spoken MP3 audio using the selected tier."""
+    """Synthesize expressive, brisk, clear spoken MP3 audio using the selected tier.
+
+    `persona` = active assistant persona (dashboard-supplied). When omitted we read the
+    active persona from personas.json so every caller speaks as whoever is currently selected.
+    """
+    _PERSONA_CTX.set(normalize_persona(persona) or load_active_persona())
     chosen = (voice or "").strip() or get_default_voice()
     spoken_input = (text or "").strip()
     spd = max(0.75, min(1.60, float(speed or 1.0)))

@@ -3932,7 +3932,19 @@ const server = http.createServer(async (req, res) => {
         }
         if (req.method === 'POST' && p === '/api/tts') {
             const body = await readJsonBody(req);
-            const payload = JSON.stringify(body || {});
+            // อ่านออกเสียงต้องเป็นตัวตนที่ active อยู่ตอนนี้ (สรุปเสียง/สไตล์/คำลงท้าย) ไม่ใช่ฮาร์ดโค้ด
+            const ttsBody = Object.assign({}, body || {});
+            try {
+                const ap = personaManager.getActivePersona();
+                if (ap) {
+                    ttsBody.persona = {
+                        id: ap.id, name: ap.name, englishName: ap.englishName, shortTitle: ap.shortTitle,
+                        tagline: ap.tagline, selfPronoun: ap.selfPronoun, userTitle: ap.userTitle,
+                        gender: ap.gender, chatPrompt: String(ap.chatPrompt || '').slice(0, 900)
+                    };
+                }
+            } catch (_) {}
+            const payload = JSON.stringify(ttsBody);
             return new Promise((resolve) => {
                 const proxyReq = http.request(
                     'http://127.0.0.1:8096/tts',

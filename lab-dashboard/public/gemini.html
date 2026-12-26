@@ -11159,7 +11159,7 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
     }
 
     const rawLen = (bodyEl && bodyEl.dataset.raw ? bodyEl.dataset.raw.length : payload.text.length);
-    const cacheKey = `${mode}|${chosen}|${chosenStyle}|${rawLen}`;
+    const cacheKey = `${window.__activePersonaId || 'default'}|${mode}|${chosen}|${chosenStyle}|${rawLen}`;
     let blob = (msgEl._ttsBlobCache && msgEl._ttsBlobCache[cacheKey]) || null;
 
     if (!blob) {
@@ -15376,6 +15376,7 @@ window.addEventListener('DOMContentLoaded', async function () {
     if (!p || !p.id) return;
     state.activeId = p.id;
     state.active = p;
+    window.__activePersonaId = p.id; // ใช้เป็นส่วนหนึ่งของ cache key เสียงอ่าน (เปลี่ยนตัวตน → สรุปเสียงใหม่)
     const mEm = document.getElementById('modal-trigger-persona-emoji');
     const mNm = document.getElementById('modal-trigger-persona-name');
     if (mEm) mEm.textContent = p.emoji || '🎭';

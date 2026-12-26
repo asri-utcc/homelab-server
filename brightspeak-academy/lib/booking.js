@@ -103,7 +103,7 @@ function createBooking({
   teacherId = null, actorRole = 'student', isAutoScheduled = false, subject = 'english'
 }, conn = getDb(), nowMs = Date.now()) {
   if (subject !== undefined && subject !== null && !subjectsMod.SUBJECTS[subject]) {
-    throw Object.assign(new Error(`ไม่พบวิชา "${subject}" ในระบบค่ะ`), { status: 400 });
+    throw Object.assign(new Error(`ไม่พบวิชา "${subject}" ในระบบครับ`), { status: 400 });
   }
   const subjectId = subjectsMod.normalizeSubject(subject);
   const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(studentId);
@@ -113,7 +113,7 @@ function createBooking({
   if (!enrollmentMod.isEnrolled(studentId, subjectId, conn)) {
     const sjLbl = subjectsMod.SUBJECTS[subjectId].label.th;
     throw Object.assign(
-      new Error(`น้อง${stu.nickname}ยังไม่ได้ลงทะเบียนเรียนวิชา${sjLbl}ค่ะ กรุณาลงทะเบียนวิชานี้ก่อนจัดตารางเรียนนะคะ`),
+      new Error(`น้อง${stu.nickname}ยังไม่ได้ลงทะเบียนเรียนวิชา${sjLbl}ครับ กรุณาลงทะเบียนวิชานี้ก่อนจัดตารางเรียนนะครับ`),
       { status: 403, code: 'not_enrolled', subject: subjectId }
     );
   }
@@ -128,7 +128,7 @@ function createBooking({
   const isParentOrAdmin = actorRole === 'parent' || actorRole === 'superadmin';
   const scheduleMode = resolveScheduleMode(stu.family_id, conn);
   if (!isParentOrAdmin && scheduleMode === 'parent_only') {
-    throw Object.assign(new Error('บ้านนี้ตั้งค่าให้ผู้ปกครองเป็นผู้จัดตารางเรียนให้น้องค่ะ'), { status: 403, code: 'student_booking_disabled' });
+    throw Object.assign(new Error('บ้านนี้ตั้งค่าให้ผู้ปกครองเป็นผู้จัดตารางเรียนให้น้องครับ'), { status: 403, code: 'student_booking_disabled' });
   }
 
   // Students cannot book in the past; parents can book immediate makeup classes
@@ -141,7 +141,7 @@ function createBooking({
   let lockedBy = 'auto';
   if (finalTeacherId) {
     if (!TEACHERS.some((t) => t.id === finalTeacherId)) {
-      throw Object.assign(new Error(`ไม่พบคุณครู "${finalTeacherId}" ในระบบค่ะ`), { status: 400 });
+      throw Object.assign(new Error(`ไม่พบคุณครู "${finalTeacherId}" ในระบบครับ`), { status: 400 });
     }
     if (!isParentOrAdmin && minsLeft < lockMin) {
       throw Object.assign(new Error(`Students must choose a specific teacher at least ${settings.teacherLockHours} hour(s) before class so the teacher can prepare!`), { status: 400 });
@@ -170,7 +170,7 @@ function createBooking({
     return startMs < oEnd && oStart < startMs + durMin * 60000;
   });
   if (overlapping) {
-    throw Object.assign(new Error('มีคิวเรียนที่จองไว้ในช่วงเวลานี้แล้วค่ะ (เวลาซ้อนกัน)'), { status: 409, code: 'overlap' });
+    throw Object.assign(new Error('มีคิวเรียนที่จองไว้ในช่วงเวลานี้แล้วครับ (เวลาซ้อนกัน)'), { status: 409, code: 'overlap' });
   }
 
   const id = genId('bk_');
@@ -234,7 +234,7 @@ function parentUnlockBooking(bookingId, conn = getDb(), nowMs = Date.now()) {
   const b = conn.prepare('SELECT * FROM bookings WHERE id = ?').get(bookingId);
   if (!b) throw Object.assign(new Error('Booking not found'), { status: 404 });
   // Re-opening a finished class would let it be completed (and its stars counted) a second time
-  if (b.status === 'completed') throw Object.assign(new Error('คาบนี้เรียนจบแล้ว เปิดซ้ำไม่ได้ค่ะ'), { status: 409 });
+  if (b.status === 'completed') throw Object.assign(new Error('คาบนี้เรียนจบแล้ว เปิดซ้ำไม่ได้ครับ'), { status: 409 });
   const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(b.student_id);
   const teacherId = b.teacher_id || pickRandomTeacher(stu && stu.last_teacher_id).id;
   const outfitId = b.outfit_id || pickRandomOutfit(teacherId, stu && stu.last_outfit_id).id;
@@ -259,30 +259,30 @@ function parentUnlockBooking(bookingId, conn = getDb(), nowMs = Date.now()) {
  */
 function rescheduleBooking({ bookingId, newStartIso, note = '', actorRole = 'student' }, conn = getDb(), nowMs = Date.now()) {
   const b = conn.prepare('SELECT * FROM bookings WHERE id = ?').get(bookingId);
-  if (!b) throw Object.assign(new Error('ไม่พบคิวเรียนนี้ค่ะ'), { status: 404 });
+  if (!b) throw Object.assign(new Error('ไม่พบคิวเรียนนี้ครับ'), { status: 404 });
 
   const isParentOrAdmin = actorRole === 'parent' || actorRole === 'superadmin';
   const allowedStatuses = isParentOrAdmin ? ['booked', 'missed'] : ['booked'];
   if (!allowedStatuses.includes(b.status)) {
-    throw Object.assign(new Error('เลื่อนเวลาได้เฉพาะคิวที่ยังไม่เริ่มเรียนค่ะ'), { status: 409 });
+    throw Object.assign(new Error('เลื่อนเวลาได้เฉพาะคิวที่ยังไม่เริ่มเรียนครับ'), { status: 409 });
   }
 
   const scheduleMode = resolveScheduleMode(b.family_id, conn);
   if (!isParentOrAdmin && scheduleMode === 'parent_only') {
-    throw Object.assign(new Error('บ้านนี้ตั้งค่าให้ผู้ปกครองเป็นผู้จัดเวลาเรียนให้เท่านั้นค่ะ'), { status: 403, code: 'student_booking_disabled' });
+    throw Object.assign(new Error('บ้านนี้ตั้งค่าให้ผู้ปกครองเป็นผู้จัดเวลาเรียนให้เท่านั้นครับ'), { status: 403, code: 'student_booking_disabled' });
   }
 
   const origStartMs = Date.parse(b.scheduled_start_iso);
   if (!isParentOrAdmin && Number.isFinite(origStartMs) && origStartMs <= nowMs) {
-    throw Object.assign(new Error('ถึงเวลาเรียนแล้ว ไม่สามารถขอเลื่อนเวลาได้ค่ะ'), { status: 400, code: 'already_started' });
+    throw Object.assign(new Error('ถึงเวลาเรียนแล้ว ไม่สามารถขอเลื่อนเวลาได้ครับ'), { status: 400, code: 'already_started' });
   }
 
   const newStartMs = Date.parse(newStartIso);
   if (!Number.isFinite(newStartMs)) {
-    throw Object.assign(new Error('เวลาใหม่ไม่ถูกต้องค่ะ'), { status: 400 });
+    throw Object.assign(new Error('เวลาใหม่ไม่ถูกต้องครับ'), { status: 400 });
   }
   if (!isParentOrAdmin && newStartMs < nowMs - 2 * 60 * 1000) {
-    throw Object.assign(new Error('ไม่สามารถเลื่อนไปเวลาย้อนหลังได้ค่ะ กรุณาเลือกตอนนี้หรือเวลาข้างหน้า'), { status: 400 });
+    throw Object.assign(new Error('ไม่สามารถเลื่อนไปเวลาย้อนหลังได้ครับ กรุณาเลือกตอนนี้หรือเวลาข้างหน้า'), { status: 400 });
   }
 
   const durMin = Math.max(10, Math.min(25, Number(b.duration_min) || 15));
@@ -295,7 +295,7 @@ function rescheduleBooking({ bookingId, newStartIso, note = '', actorRole = 'stu
     return newStartMs < oEnd && oStart < newStartMs + durMin * 60000;
   });
   if (overlapping) {
-    throw Object.assign(new Error('มีคิวเรียนอื่นในช่วงเวลานี้แล้วค่ะ ลองเลือกเวลาอื่นนะ'), { status: 409, code: 'overlap' });
+    throw Object.assign(new Error('มีคิวเรียนอื่นในช่วงเวลานี้แล้วครับ ลองเลือกเวลาอื่นนะ'), { status: 409, code: 'overlap' });
   }
 
   const cleanIso = new Date(newStartMs).toISOString();
@@ -356,7 +356,7 @@ function decideReschedule({ bookingId, approve = true }, conn = getDb(), nowMs =
   const b = conn.prepare('SELECT * FROM bookings WHERE id = ?').get(bookingId);
   if (!b) throw Object.assign(new Error('Booking not found'), { status: 404 });
   if (b.reschedule_status !== 'pending' || !b.reschedule_requested_iso) {
-    throw Object.assign(new Error('ไม่มีคำขอเลื่อนเวลาที่รออนุมัติค่ะ'), { status: 409 });
+    throw Object.assign(new Error('ไม่มีคำขอเลื่อนเวลาที่รออนุมัติครับ'), { status: 409 });
   }
   if (!approve) {
     conn.prepare(`
@@ -369,7 +369,7 @@ function decideReschedule({ bookingId, approve = true }, conn = getDb(), nowMs =
 
   const rawStartMs = Date.parse(b.reschedule_requested_iso);
   if (!Number.isFinite(rawStartMs)) {
-    throw Object.assign(new Error('เวลาที่ขอเลื่อนไม่ถูกต้องค่ะ'), { status: 400 });
+    throw Object.assign(new Error('เวลาที่ขอเลื่อนไม่ถูกต้องครับ'), { status: 400 });
   }
   // If time passed while waiting for parent approval (e.g. child asked "learn now"),
   // clamp to now and unlock so approving never immediately expires into 'missed'.
@@ -386,7 +386,7 @@ function decideReschedule({ bookingId, approve = true }, conn = getDb(), nowMs =
     return newStartMs < oEnd && oStart < newStartMs + durMin * 60000;
   });
   if (overlapping) {
-    throw Object.assign(new Error('เวลาที่น้องขอเลื่อนไปซ้อนกับคิวอื่นแล้วค่ะ กรุณาปฏิเสธหรือเลือกเวลาอื่น'), { status: 409, code: 'overlap' });
+    throw Object.assign(new Error('เวลาที่น้องขอเลื่อนไปซ้อนกับคิวอื่นแล้วครับ กรุณาปฏิเสธหรือเลือกเวลาอื่น'), { status: 409, code: 'overlap' });
   }
 
   const settings = getAllSettings(conn);
@@ -455,7 +455,7 @@ function autoScheduleMonth(studentId, { days = [1, 3, 5, 6], hour = 17, minute =
 
   const cleanDays = [...new Set((Array.isArray(days) ? days : [1, 3, 5, 6]).map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))];
   if (!cleanDays.length) {
-    throw Object.assign(new Error('กรุณาเลือกวันเรียนอย่างน้อย 1 วันค่ะ'), { status: 400 });
+    throw Object.assign(new Error('กรุณาเลือกวันเรียนอย่างน้อย 1 วันครับ'), { status: 400 });
   }
   const hasNum = (v) => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
   const cleanHour = Math.max(6, Math.min(22, hasNum(hour) ? Math.round(Number(hour)) : 17));
@@ -467,15 +467,15 @@ function autoScheduleMonth(studentId, { days = [1, 3, 5, 6], hour = 17, minute =
   if (subject === 'both' || subject === 'all') {
     targetSubjects = enrollmentMod.getEnrolledSubjectIds(studentId, conn);
     if (!targetSubjects.length) {
-      throw Object.assign(new Error(`น้อง${stu.nickname}ยังไม่ได้ลงทะเบียนวิชาเรียนใดเลยค่ะ กรุณาลงทะเบียนวิชาก่อนจัดตารางเรียนนะคะ`), { status: 403, code: 'not_enrolled' });
+      throw Object.assign(new Error(`น้อง${stu.nickname}ยังไม่ได้ลงทะเบียนวิชาเรียนใดเลยครับ กรุณาลงทะเบียนวิชาก่อนจัดตารางเรียนนะครับ`), { status: 403, code: 'not_enrolled' });
     }
   } else {
     if (!subjectsMod.SUBJECTS[subject]) {
-      throw Object.assign(new Error(`ไม่พบวิชา "${subject}" ในระบบค่ะ`), { status: 400 });
+      throw Object.assign(new Error(`ไม่พบวิชา "${subject}" ในระบบครับ`), { status: 400 });
     }
     if (!enrollmentMod.isEnrolled(studentId, subject, conn)) {
       const sjLbl = subjectsMod.SUBJECTS[subject].label.th;
-      throw Object.assign(new Error(`น้อง${stu.nickname}ยังไม่ได้ลงทะเบียนวิชา${sjLbl}ค่ะ กรุณาลงทะเบียนวิชาก่อนจัดตารางเรียนนะคะ`), { status: 403, code: 'not_enrolled', subject });
+      throw Object.assign(new Error(`น้อง${stu.nickname}ยังไม่ได้ลงทะเบียนวิชา${sjLbl}ครับ กรุณาลงทะเบียนวิชาก่อนจัดตารางเรียนนะครับ`), { status: 403, code: 'not_enrolled', subject });
     }
     targetSubjects = [subject];
   }
@@ -566,7 +566,7 @@ function canJoinBooking(booking, conn = getDb(), nowMs = Date.now()) {
   if (booking.status === 'completed') return { ok: false, reason: 'already_completed', graceMin, entryDeadlineIso, message: 'This class is already finished!' };
   if (booking.status === 'cancelled') return { ok: false, reason: 'cancelled', graceMin, entryDeadlineIso, message: 'This class was cancelled.' };
   if (booking.status === 'missed' && !booking.parent_override_unlocked) {
-    return { ok: false, reason: 'missed', graceMin, entryDeadlineIso, message: `⏰ หมดเวลาเข้าเรียนแล้ว (เกิน ${graceMin} นาทีหลังเวลาจอง — คุณครูออกจากห้องแล้วค่ะ)` };
+    return { ok: false, reason: 'missed', graceMin, entryDeadlineIso, message: `⏰ หมดเวลาเข้าเรียนแล้ว (เกิน ${graceMin} นาทีหลังเวลาจอง — คุณครูออกจากห้องแล้วครับ)` };
   }
   if (booking.status === 'in_progress') {
     // Rejoin after a reload / dropped iPad is fine while the class is still running
@@ -584,7 +584,7 @@ function canJoinBooking(booking, conn = getDb(), nowMs = Date.now()) {
     return { ok: false, reason: 'too_early', minsLeft: Math.ceil(minsLeft), graceMin, entryDeadlineIso, message: `ห้องเรียนเปิดก่อนเวลา ${earlyMin} นาที (เหลืออีก ${Math.ceil(minsLeft)} นาที)` };
   }
   if (minsLeft < -graceMin) {
-    return { ok: false, reason: 'missed', graceMin, entryDeadlineIso, message: `⏰ หมดเวลาเข้าเรียนแล้ว (เกิน ${graceMin} นาทีหลังเวลาจอง — คุณครูไม่รอแล้วค่ะ)` };
+    return { ok: false, reason: 'missed', graceMin, entryDeadlineIso, message: `⏰ หมดเวลาเข้าเรียนแล้ว (เกิน ${graceMin} นาทีหลังเวลาจอง — คุณครูไม่รอแล้วครับ)` };
   }
   return { ok: true, minsLeft, graceMin, entryDeadlineIso, waitRemainingMin };
 }
@@ -600,7 +600,7 @@ function startClassSession(bookingId, conn = getDb(), nowMs = Date.now()) {
   const subjectId = subjectsMod.normalizeSubject(fresh.subject);
   if (!enrollmentMod.isEnrolled(fresh.student_id, subjectId, conn)) {
     const sjLbl = subjectsMod.SUBJECTS[subjectId].label.th;
-    throw Object.assign(new Error(`ยังไม่ได้ลงทะเบียนวิชา${sjLbl}ค่ะ กรุณาลงทะเบียนวิชาก่อนเข้าห้องเรียนนะคะ`), { status: 403, code: 'not_enrolled' });
+    throw Object.assign(new Error(`ยังไม่ได้ลงทะเบียนวิชา${sjLbl}ครับ กรุณาลงทะเบียนวิชาก่อนเข้าห้องเรียนนะครับ`), { status: 403, code: 'not_enrolled' });
   }
   const check = canJoinBooking(fresh, conn, nowMs);
   if (!check.ok) throw Object.assign(new Error(check.message), { status: 403, code: check.reason });
@@ -709,9 +709,9 @@ function getMonthlyQuotaReport(familyId = null, conn = getDb(), nowMs = Date.now
       progressPct: Math.min(100, Math.round((completed / target) * 100)),
       status,
       alertText: status === 'not_enrolled'
-        ? `📝 น้อง${stu.nickname} ยังไม่ได้ลงทะเบียนวิชาเรียน — ลงทะเบียนภาษาอังกฤษหรือคณิตศาสตร์แล้วจัดตารางเรียนได้เลยค่ะ`
+        ? `📝 น้อง${stu.nickname} ยังไม่ได้ลงทะเบียนวิชาเรียน — ลงทะเบียนภาษาอังกฤษหรือคณิตศาสตร์แล้วจัดตารางเรียนได้เลยครับ`
         : status === 'behind'
-          ? `⚠️ น้อง${stu.nickname} เรียนไปแล้ว ${completed}/${target} คาบในเดือนนี้ (จองไว้อีก ${upcoming} คาบ · เหลือเวลาอีก ${daysLeft} วัน) — รีบจองเวลาเพิ่มเพื่อให้ครบเป้าค่ะ!`
+          ? `⚠️ น้อง${stu.nickname} เรียนไปแล้ว ${completed}/${target} คาบในเดือนนี้ (จองไว้อีก ${upcoming} คาบ · เหลือเวลาอีก ${daysLeft} วัน) — รีบจองเวลาเพิ่มเพื่อให้ครบเป้าครับ!`
           : status === 'achieved'
             ? `🏆 ยอดเยี่ยม! น้อง${stu.nickname} เรียนครบเป้า ${completed}/${target} คาบเดือนนี้แล้ว!`
             : `✅ น้อง${stu.nickname} กำลังทำได้ดี (${completed}/${target} คาบ · จองเพิ่มแล้ว ${upcoming} คาบ)`
@@ -734,7 +734,7 @@ function getMonthlyQuotaReport(familyId = null, conn = getDb(), nowMs = Date.now
 
   if (sendTelegramIfBehind && settings.telegramAlertsEnabled && behindAlerts.length > 0) {
     const lines = behindAlerts.map((a) => `• <b>${a.nickname}</b>: ${a.completed}/${a.target} คาบ (จองอีก ${a.upcoming}, พลาด ${a.missed})`);
-    notifyTelegram(`📚 <b>BrightSpeak VIP Academy — แจ้งเตือนเป้าเรียนประจำเดือน</b>\n${lines.join('\n')}\nกรุณากระตุ้นน้องหรือใช้ Auto-Schedule จองเวลาเพิ่มค่ะ`);
+    notifyTelegram(`📚 <b>BrightSpeak VIP Academy — แจ้งเตือนเป้าเรียนประจำเดือน</b>\n${lines.join('\n')}\nกรุณากระตุ้นน้องหรือใช้ Auto-Schedule จองเวลาเพิ่มครับ`);
   }
 
   return report;

@@ -63,15 +63,17 @@
     } catch (_) {}
   }
 
-  // ==================== SMART NARRATOR (FREE EDGE-TTS + KARAOKE SYNC) ====================
-  const ttsBlobCache = new Map();
+  // ==================== SMART NARRATOR (TRUE WORDBOUNDARY KARAOKE SYNC) ====================
+  const ttsSyncCache = new Map(); // key -> { url, timings }
   let activeAudio = null;
   let karaokeTimer = null;
+  let karaokeRaf = null;
   let speechSeq = 0;
 
   function stopNarration() {
     speechSeq += 1;
     if (karaokeTimer) { clearTimeout(karaokeTimer); karaokeTimer = null; }
+    if (karaokeRaf) { cancelAnimationFrame(karaokeRaf); karaokeRaf = null; }
     if (activeAudio) {
       try { activeAudio.pause(); activeAudio.src = ''; } catch (_) {}
       activeAudio = null;
@@ -79,9 +81,27 @@
     try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (_) {}
   }
 
-  async function fetchTtsUrl(text, teacherId = 'maya', pace = 'normal') {
+  async function fetchTtsSync(text, teacherId = 'maya', pace = 'normal') {
     const key = `${teacherId}|${pace}|${text}`;
-    if (ttsBlobCache.has(key)) return ttsBlobCache.get(key);
+    if (ttsSyncCache.has(key)) return ttsSyncCache.get(key);
+    try {
+      const res = await fetch(`${BASE_PATH}/api/tts/speak-sync`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ text, teacherId, pace })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.audioUrl) {
+          const entry = { url: `${BASE_PATH}${data.audioUrl}`, timings: Array.isArray(data.timings) ? data.timings : [] };
+          ttsSyncCache.set(key, entry);
+          if (ttsSyncCache.size > 100) ttsSyncCache.delete(ttsSyncCache.keys().next().value);
+          return entry;
+        }
+      }
+    } catch (_) {}
+    // Fallback to raw MP3 endpoint
     const res = await fetch(`${BASE_PATH}/api/tts/speak`, {
       method: 'POST',
       credentials: 'same-origin',
@@ -91,13 +111,67 @@
     if (!res.ok) throw new Error('tts_unavailable');
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
-    ttsBlobCache.set(key, url);
-    if (ttsBlobCache.size > 80) {
-      const firstKey = ttsBlobCache.keys().next().value;
-      URL.revokeObjectURL(ttsBlobCache.get(firstKey));
-      ttsBlobCache.delete(firstKey);
+    const entry = { url, timings: [] };
+    ttsSyncCache.set(key, entry);
+    if (ttsSyncCache.size > 100) {
+      const firstKey = ttsSyncCache.keys().next().value;
+      const old = ttsSyncCache.get(firstKey);
+      if (old && old.url && old.url.startsWith('blob:')) URL.revokeObjectURL(old.url);
+      ttsSyncCache.delete(firstKey);
     }
-    return url;
+    return entry;
+  }
+
+  function normTok(w) {
+    return String(w || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  }
+
+  function mapTimingsToWords(words, timings) {
+    if (!words.length || !timings.length) return [];
+    const mapped = [];
+    let tCursor = 0;
+    for (let i = 0; i < words.length; i += 1) {
+      const nw = normTok(words[i]);
+      let matchIdx = -1;
+      for (let j = tCursor; j < Math.min(timings.length, tCursor + 4); j += 1) {
+        const nt = normTok(timings[j].w);
+        if (nt && nw && (nt === nw || nw.startsWith(nt) || nt.startsWith(nw))) {
+          matchIdx = j;
+          break;
+        }
+      }
+      if (matchIdx >= 0) {
+        mapped.push({ idx: i, s: timings[matchIdx].s, e: timings[matchIdx].e });
+        tCursor = matchIdx + 1;
+      } else if (tCursor < timings.length) {
+        mapped.push({ idx: i, s: timings[tCursor].s, e: timings[tCursor].e });
+      }
+    }
+    return mapped;
+  }
+
+  function runExactAudioKaraoke(audio, words, timings, seq, onWordIndex) {
+    const mapped = mapTimingsToWords(words, timings);
+    if (!mapped.length) return false;
+    let lastShown = -2;
+    const tick = () => {
+      if (seq !== speechSeq) return;
+      const nowMs = (audio.currentTime || 0) * 1000;
+      let active = -1;
+      for (let i = 0; i < mapped.length; i += 1) {
+        if (nowMs >= mapped[i].s - 30) active = mapped[i].idx;
+        else break;
+      }
+      if (active !== lastShown) {
+        lastShown = active;
+        onWordIndex(active);
+      }
+      if (!audio.ended && !audio.paused) {
+        karaokeRaf = requestAnimationFrame(tick);
+      }
+    };
+    karaokeRaf = requestAnimationFrame(tick);
+    return true;
   }
 
   function runWordHighlight(words, totalDurationMs, seq, onWordIndex) {
@@ -124,19 +198,23 @@
     if (!clean) { if (onEnd) onEnd(); return; }
 
     try {
-      const url = await fetchTtsUrl(clean, teacherId, pace);
+      const { url, timings } = await fetchTtsSync(clean, teacherId, pace);
       if (mySeq !== speechSeq) return;
       const audio = new Audio(url);
       activeAudio = audio;
-      audio.onloadedmetadata = () => {
-        if (mySeq !== speechSeq) return;
-        const durMs = Number.isFinite(audio.duration) && audio.duration > 0
-          ? audio.duration * 1000
-          : Math.max(1400, clean.split(/\s+/).length * (pace === 'normal' ? 420 : 540));
-        if (words) runWordHighlight(words, durMs, mySeq, onWordIndex);
+      audio.onplay = () => {
+        if (mySeq !== speechSeq || !words || !onWordIndex) return;
+        const okExact = timings && timings.length ? runExactAudioKaraoke(audio, words, timings, mySeq, onWordIndex) : false;
+        if (!okExact) {
+          const durMs = Number.isFinite(audio.duration) && audio.duration > 0
+            ? audio.duration * 1000
+            : Math.max(1400, clean.split(/\s+/).length * (pace === 'normal' ? 420 : 540));
+          runWordHighlight(words, durMs, mySeq, onWordIndex);
+        }
       };
       audio.onended = () => {
         if (mySeq !== speechSeq) return;
+        if (karaokeRaf) { cancelAnimationFrame(karaokeRaf); karaokeRaf = null; }
         if (onWordIndex) onWordIndex(-1);
         if (onEnd) onEnd();
       };
@@ -174,8 +252,58 @@
     }
   }
 
-  // ==================== ILLUSTRATED STORYBOOK SVG SCENES ====================
+  // ==================== ILLUSTRATED STORYBOOK SCENES + 2.5D PARALLAX ====================
+  const SCENE_ART_MAP = {
+    meadow: 'assets/scenes/safari-camp.png',
+    farm: 'assets/scenes/meadow-farm.png',
+    ocean: 'assets/game-worlds/world-river-lagoon.png',
+    kitchen: 'assets/scenes/sweet-bakery.png',
+    castle: 'assets/game-worlds/world-storybook.png',
+    space: 'assets/scenes/space-station.png',
+    town: 'assets/game-worlds/world-thai-shop.png',
+    workshop: 'assets/scenes/magic-library.png'
+  };
+
+  function ambientParticlesHtml(scene, skyMood) {
+    const glyph = scene === 'ocean' ? '🫧' : (skyMood === 'night' || scene === 'space' ? '✨' : (skyMood === 'magic' ? '💫' : '🌼'));
+    const pts = [[12, 22, 0], [34, 14, 0.7], [62, 18, 1.3], [84, 28, 0.4], [24, 78, 1.1], [72, 74, 1.8]];
+    return `<div class="sw-ambient-layer" aria-hidden="true">${pts.map(([x, y, d]) =>
+      `<span class="sw-ambient-dot" style="left:${x}%;top:${y}%;animation-delay:${d}s">${glyph}</span>`
+    ).join('')}</div>`;
+  }
+
+  function attachParallax(el) {
+    if (!el) return;
+    const onMove = (ev) => {
+      const rect = el.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const cx = (ev.clientX !== undefined ? ev.clientX : rect.left + rect.width / 2);
+      const cy = (ev.clientY !== undefined ? ev.clientY : rect.top + rect.height / 2);
+      const dx = ((cx - rect.left) / rect.width - 0.5) * 18;
+      const dy = ((cy - rect.top) / rect.height - 0.5) * 12;
+      el.style.setProperty('--px', `${(-dx).toFixed(1)}px`);
+      el.style.setProperty('--py', `${(-dy).toFixed(1)}px`);
+    };
+    const onLeave = () => {
+      el.style.setProperty('--px', '0px');
+      el.style.setProperty('--py', '0px');
+    };
+    el.addEventListener('pointermove', onMove);
+    el.addEventListener('pointerleave', onLeave);
+  }
+
   function buildSceneSvg(scene = 'meadow', skyMood = 'sunny') {
+    const artRel = SCENE_ART_MAP[scene] || SCENE_ART_MAP.meadow;
+    const artUrl = `${BASE_PATH}/${artRel}`;
+    const moodClass = `mood-${skyMood || 'sunny'}`;
+    return `
+      <img class="sw-scene-bg-img" src="${esc(artUrl)}" alt="" onerror="this.style.display='none'" />
+      <div class="sw-scene-mood-tint ${esc(moodClass)}" aria-hidden="true"></div>
+      ${ambientParticlesHtml(scene, skyMood)}
+    `;
+  }
+
+  function _unusedLegacySvg(scene = 'meadow', skyMood = 'sunny') {
     const skies = {
       morning: ['#7dd3fc', '#fde68a'],
       sunny: ['#38bdf8', '#bae6fd'],
@@ -430,7 +558,14 @@
           <h3>🌈 อาณาจักรนิทาน &amp; โฟนิกส์ <span class="sw-free-badge">เล่นฟรีทุกวัน 0 ฿</span></h3>
           <span class="muted text-xs">อ่านนิทานโต้ตอบ · ผสมเสียงโฟนิกส์ · ฟังนิทานก่อนนอน · สะสมสติกเกอร์</span>
         </div>
-        <div class="sw-portals-grid">
+        <div class="sw-portals-grid five">
+          <button type="button" class="sw-portal map-portal" id="sw-open-map">
+            <span class="sw-portal-ico">🗺️</span>
+            <span class="sw-portal-title">แผนที่ผจญภัย</span>
+            <span class="sw-portal-sub">ตะลุยเกาะนิทาน + โฟนิกส์เรียงด่าน</span>
+            <span class="sw-portal-pill">ครบ ${swState.storiesCompletedCount + swState.phonicsCompletedCount}/${swState.totalStories + swState.totalPhonicsUnits} ด่าน</span>
+          </button>
+
           <button type="button" class="sw-portal stories" id="sw-open-stories">
             <span class="sw-portal-ico">📖</span>
             <span class="sw-portal-title">คลังนิทานมีชีวิต</span>
@@ -515,61 +650,265 @@
       };
     }
 
+    document.getElementById('sw-open-map').onclick = () => openAdventureMap();
     document.getElementById('sw-open-stories').onclick = () => openStoryLibrary();
     document.getElementById('sw-open-phonics').onclick = () => openPhonicsLab();
     document.getElementById('sw-open-bedtime').onclick = () => openBedtimePlayer();
     document.getElementById('sw-open-stickers').onclick = () => openStickerAlbum();
   }
 
-  // ==================== 2. INTERACTIVE STORYBOOK LIBRARY & READER ====================
-  async function openStoryLibrary(filterBand = 'all') {
+  // ==================== 1.5 ADVENTURE MAP (WINDING PATH) ====================
+  async function openAdventureMap() {
     await ensureCatalog();
-    openSwModal('📖 คลังนิทานมีชีวิต (Interactive Storybooks)', 'แตะสิ่งของในภาพเพื่อค้นหาคำศัพท์ · ไฮไลต์อ่านทีละคำ · มินิเกมหลังจบเรื่อง');
+    if (activeStudent) await loadStudentState(activeStudent);
+    openSwModal('🗺️ แผนที่ผจญภัย BrightSpeak Island', 'พิชิตด่านนิทานและรถไฟโฟนิกส์ตามเส้นทางทีละด่านเพื่อเก็บสติกเกอร์ครบทั้งเกาะ!');
     const body = document.getElementById('sw-modal-body');
-    const stories = swCatalog.stories || [];
-    const filtered = filterBand === 'all' ? stories : stories.filter((s) => s.levelBand === filterBand);
-    const progMap = (swState && swState.storyProgress) || {};
+    const nodes = (swCatalog.adventureMap || []);
+    const storyProg = (swState && swState.storyProgress) || {};
+    const phProg = (swState && swState.phonicsProgress) || {};
 
-    const bandLabels = { all: '🌟 ทั้งหมด', starter: '🌱 Starter (Lv.0–1)', explorer: '🧭 Explorer (Lv.2–3)', hero: '🦸 Hero (Lv.4–6)' };
+    let firstUndoneIdx = -1;
+    const enriched = nodes.map((n, idx) => {
+      const done = n.kind === 'story'
+        ? Boolean(storyProg[n.refId] && storyProg[n.refId].completedCount > 0)
+        : Boolean(phProg[n.refId] && phProg[n.refId].blendsCompleted > 0);
+      if (!done && firstUndoneIdx < 0) firstUndoneIdx = idx;
+      return { ...n, done };
+    });
+    const doneCount = enriched.filter((x) => x.done).length;
+    const pct = enriched.length ? Math.round((doneCount / enriched.length) * 100) : 0;
+    const shifts = ['shift-left', 'shift-mid', 'shift-right', 'shift-mid'];
 
     body.innerHTML = `
-      <div class="sw-filter-row">
-        ${Object.entries(bandLabels).map(([k, lbl]) => `
-          <button type="button" class="sw-filter-chip ${filterBand === k ? 'active' : ''}" data-sw-band="${k}">${lbl}</button>
-        `).join('')}
-      </div>
-      <div class="sw-book-shelf">
-        ${filtered.map((s) => {
-          const pr = progMap[s.id];
-          const done = pr && pr.completedCount > 0;
-          return `
-            <button type="button" class="sw-book-card" data-sw-story="${esc(s.id)}">
-              <div class="sw-book-cover" style="background:linear-gradient(135deg, ${esc(s.themeColor)}22, ${esc(s.themeColor)}66)">
-                <span class="sw-book-band">${esc(s.levelBand.toUpperCase())}</span>
-                ${done ? '<span class="sw-book-done-badge">✓ อ่านจบแล้ว</span>' : ''}
-                <span>${esc(s.coverEmoji)}</span>
+      <div class="sw-map-shell">
+        <div class="sw-map-progress">
+          <div class="row center gap-sm">
+            <b style="color:#0c4a6e">🏆 พิชิตแล้ว ${doneCount}/${enriched.length} ด่าน (${pct}%)</b>
+            <div class="sw-meter-track" style="width:140px"><div class="sw-meter-fill" style="width:${pct}%"></div></div>
+          </div>
+          <div class="row gap-xs">
+            <button type="button" class="btn btn-gold btn-sm" id="sw-map-create">✨ แต่งนิทานของหนู</button>
+            <button type="button" class="btn btn-primary btn-sm" id="sw-map-shelf">📖 มุมมองชั้นหนังสือ</button>
+          </div>
+        </div>
+        <div class="sw-map-path">
+          ${enriched.map((n, idx) => {
+            const isCur = idx === firstUndoneIdx;
+            const shiftCls = shifts[idx % shifts.length];
+            const kindLbl = n.kind === 'story' ? '📖 นิทาน' : '🚂 โฟนิกส์';
+            return `
+              <div class="sw-map-row ${shiftCls}">
+                <button type="button" class="sw-map-node ${n.done ? 'done' : (isCur ? 'current' : '')}" data-map-kind="${esc(n.kind)}" data-map-ref="${esc(n.refId)}">
+                  <div class="sw-map-orb" style="background:${esc(n.color || '#4f46e5')}">${n.done ? '✅' : esc(n.emoji)}</div>
+                  <div class="sw-map-meta">
+                    <div class="sw-map-sub">ด่านที่ ${n.order} · ${kindLbl} · ${esc(n.band)}</div>
+                    <div class="sw-map-title">${esc(n.title)}</div>
+                  </div>
+                </button>
               </div>
-              <div class="sw-book-body">
-                <div class="sw-book-title">${esc(s.title)}</div>
-                <div class="sw-book-title-th">${esc(s.titleTh)}</div>
-                <div class="sw-book-desc">${esc(s.summaryTh)}</div>
-                <div class="sw-book-foot">
-                  <span>📄 ${s.pageCount} หน้า · 🔍 ${s.hotspotCount} จุดลับ</span>
-                  <span>${s.rewardSticker ? esc(s.rewardSticker.emoji) : '⭐'}</span>
-                </div>
-              </div>
-            </button>
-          `;
-        }).join('')}
+            `;
+          }).join('')}
+        </div>
       </div>
     `;
 
+    document.getElementById('sw-map-create').onclick = () => openStoryCreator();
+    document.getElementById('sw-map-shelf').onclick = () => openStoryLibrary();
+    body.querySelectorAll('[data-map-ref]').forEach((btn) => {
+      btn.onclick = () => {
+        const kind = btn.dataset.mapKind;
+        const refId = btn.dataset.mapRef;
+        if (kind === 'story') {
+          const st = (swCatalog.stories || []).find((x) => x.id === refId);
+          if (st) openStoryReader(st);
+        } else {
+          const u = (swCatalog.phonicsUnits || []).find((x) => x.id === refId);
+          if (u) openPhonicsUnitPlayer(u);
+        }
+      };
+    });
+  }
+
+  // ==================== 1.6 AI STORY CREATOR ====================
+  async function openStoryCreator() {
+    await ensureCatalog();
+    if (activeStudent) await loadStudentState(activeStudent);
+    const ch = swCatalog.customStoryChoices || { heroes: [], places: [], magicItems: [], dailyLimit: 3 };
+    let heroId = (ch.heroes[0] && ch.heroes[0].id) || 'lion';
+    let placeId = (ch.places[0] && ch.places[0].id) || 'space';
+    let itemId = (ch.magicItems[0] && ch.magicItems[0].id) || 'boba';
+    let generating = false;
+
+    const remaining = swState && Number.isFinite(swState.customStoryRemainingToday) ? swState.customStoryRemainingToday : ch.dailyLimit;
+    const weakList = (activeStudent && Array.isArray(activeStudent.weakWords) ? activeStudent.weakWords.slice(0, 3) : []);
+
+    openSwModal('✨ แต่งนิทานส่วนตัวของหนู (AI Story Creator)', 'เลือกตัวเอก สถานที่ และของวิเศษ แล้วให้ระบบแต่งนิทาน 5 หน้าพร้อมเสียงอ่านให้ทันที!');
+    const body = document.getElementById('sw-modal-body');
+
+    const draw = () => {
+      body.innerHTML = `
+        <div class="sw-creator-box">
+          <div class="row between center" style="flex-wrap:wrap;gap:8px">
+            <button type="button" class="btn btn-ghost btn-sm" id="cr-back">← กลับคลังนิทาน</button>
+            <span class="shop-wallet-pill gold">✨ สร้างได้อีก <b>${remaining}/${ch.dailyLimit}</b> เรื่องวันนี้ (ฟรี 0 ฿)</span>
+          </div>
+          ${weakList.length ? `<div class="muted text-xs" style="background:#eef2ff;padding:8px 12px;border-radius:12px">🎯 นิทานจะแอบสอดแทรกคำศัพท์ที่หนูกำลังฝึก: <b>${weakList.map(esc).join(', ')}</b></div>` : ''}
+
+          <div class="sw-creator-step">
+            <h4>1. เลือกเพื่อนคู่หูตัวเอก</h4>
+            <div class="sw-choice-grid">
+              ${ch.heroes.map((h) => `<button type="button" class="sw-choice-pill ${heroId === h.id ? 'active' : ''}" data-cr-hero="${esc(h.id)}"><span class="em">${esc(h.emoji)}</span><span class="nm">${esc(h.nameTh)}</span></button>`).join('')}
+            </div>
+          </div>
+
+          <div class="sw-creator-step">
+            <h4>2. เลือกสถานที่ผจญภัย</h4>
+            <div class="sw-choice-grid">
+              ${ch.places.map((pl) => `<button type="button" class="sw-choice-pill ${placeId === pl.id ? 'active' : ''}" data-cr-place="${esc(pl.id)}"><span class="em">${esc(pl.emoji)}</span><span class="nm">${esc(pl.nameTh)}</span></button>`).join('')}
+            </div>
+          </div>
+
+          <div class="sw-creator-step">
+            <h4>3. เลือกของวิเศษประจำเรื่อง</h4>
+            <div class="sw-choice-grid">
+              ${ch.magicItems.map((it) => `<button type="button" class="sw-choice-pill ${itemId === it.id ? 'active' : ''}" data-cr-item="${esc(it.id)}"><span class="em">${esc(it.emoji)}</span><span class="nm">${esc(it.nameTh)}</span></button>`).join('')}
+            </div>
+          </div>
+
+          <button type="button" class="btn btn-gold btn-lg" id="cr-submit" ${(generating || remaining <= 0) ? 'disabled' : ''}>
+            ${generating ? '🪄 กำลังร่ายมนตร์แต่งนิทานให้หนู...' : (remaining <= 0 ? 'วันนี้แต่งครบแล้วครับ กลับมาแต่งพรุ่งนี้นะ!' : '🪄 แต่งนิทานของหนูเลย!')}
+          </button>
+        </div>
+      `;
+
+      document.getElementById('cr-back').onclick = () => openStoryLibrary('custom');
+      body.querySelectorAll('[data-cr-hero]').forEach((b) => { b.onclick = () => { heroId = b.dataset.crHero; playSfx('pop'); draw(); }; });
+      body.querySelectorAll('[data-cr-place]').forEach((b) => { b.onclick = () => { placeId = b.dataset.crPlace; playSfx('pop'); draw(); }; });
+      body.querySelectorAll('[data-cr-item]').forEach((b) => { b.onclick = () => { itemId = b.dataset.crItem; playSfx('pop'); draw(); }; });
+      const subBtn = document.getElementById('cr-submit');
+      if (subBtn) {
+        subBtn.onclick = async () => {
+          if (generating || !activeStudent) return;
+          generating = true;
+          playSfx('sparkle');
+          draw();
+          try {
+            const r = await api(`/api/students/${activeStudent.id}/stories/create`, {
+              method: 'POST',
+              body: JSON.stringify({ heroId, placeId, itemId })
+            });
+            swState = r.state;
+            playSfx('fanfare');
+            burstStars(28);
+            showToast(`✨ สร้างนิทาน "${r.story.titleTh}" เสร็จแล้วครับ!`);
+            renderLobbyWidgets(document.getElementById('stu-storyworld-root'));
+            openStoryReader(r.story);
+          } catch (err) {
+            generating = false;
+            showToast(`❌ ${err.message}`);
+            draw();
+          }
+        };
+      }
+    };
+    draw();
+  }
+
+  // ==================== 2. INTERACTIVE STORYBOOK LIBRARY & READER ====================
+  async function openStoryLibrary(filterBand = 'all') {
+    await ensureCatalog();
+    openSwModal('📖 คลังนิทานมีชีวิต (Interactive Storybooks)', 'แตะสิ่งของในภาพเพื่อค้นหาคำศัพท์ · ไฮไลต์อ่านทีละคำตรงเสียงเป๊ะ · มินิเกมหลังจบเรื่อง');
+    const body = document.getElementById('sw-modal-body');
+    const baseStories = swCatalog.stories || [];
+    const customStories = (swState && Array.isArray(swState.customStories)) ? swState.customStories : [];
+    const filtered = filterBand === 'custom'
+      ? customStories
+      : (filterBand === 'all' ? baseStories : baseStories.filter((s) => s.levelBand === filterBand));
+    const progMap = (swState && swState.storyProgress) || {};
+
+    const bandLabels = {
+      all: '🌟 ทั้งหมด',
+      starter: '🌱 Starter (Lv.0–1)',
+      explorer: '🧭 Explorer (Lv.2–3)',
+      hero: '🦸 Hero (Lv.4–6)',
+      custom: `✨ นิทานของฉัน (${customStories.length})`
+    };
+
+    body.innerHTML = `
+      <div class="row between center mb-sm" style="gap:8px;flex-wrap:wrap">
+        <div class="sw-filter-row" style="margin-bottom:0">
+          ${Object.entries(bandLabels).map(([k, lbl]) => `
+            <button type="button" class="sw-filter-chip ${filterBand === k ? 'active' : ''}" data-sw-band="${k}">${lbl}</button>
+          `).join('')}
+        </div>
+        <div class="row gap-xs">
+          <button type="button" class="btn btn-secondary btn-sm" id="sw-lib-map">🗺️ แผนที่</button>
+          <button type="button" class="btn btn-gold btn-sm" id="sw-lib-create">✨ แต่งนิทานของหนู</button>
+        </div>
+      </div>
+      ${filtered.length ? `
+        <div class="sw-book-shelf">
+          ${filtered.map((s) => {
+            const pr = progMap[s.id];
+            const done = pr && pr.completedCount > 0;
+            const artUrl = `${BASE_PATH}/${SCENE_ART_MAP[s.sceneStyle] || SCENE_ART_MAP.meadow}`;
+            return `
+              <div style="position:relative">
+                <button type="button" class="sw-book-card" style="width:100%" data-sw-story="${esc(s.id)}" data-sw-custom="${s.isCustom ? '1' : '0'}">
+                  <div class="sw-book-cover" style="background:linear-gradient(135deg, ${esc(s.themeColor || '#6366f1')}33, ${esc(s.themeColor || '#6366f1')}88)">
+                    <img src="${esc(artUrl)}" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0.42;pointer-events:none" onerror="this.style.display='none'" />
+                    <span class="sw-book-band">${s.isCustom ? 'AI STORY' : esc(String(s.levelBand || '').toUpperCase())}</span>
+                    ${done ? '<span class="sw-book-done-badge">✓ อ่านจบแล้ว</span>' : ''}
+                    <span style="position:relative;z-index:2;filter:drop-shadow(0 6px 10px rgba(0,0,0,0.22))">${esc(s.coverEmoji)}</span>
+                  </div>
+                  <div class="sw-book-body">
+                    <div class="sw-book-title">${esc(s.title)}</div>
+                    <div class="sw-book-title-th">${esc(s.titleTh)}</div>
+                    <div class="sw-book-desc">${esc(s.summaryTh)}</div>
+                    <div class="sw-book-foot">
+                      <span>📄 ${s.pageCount || (s.pages || []).length} หน้า · 🔍 ${s.hotspotCount || 0} จุดลับ</span>
+                      <span>${s.rewardSticker ? esc(s.rewardSticker.emoji) : '⭐'}</span>
+                    </div>
+                  </div>
+                </button>
+                ${s.isCustom ? `<button type="button" class="sw-book-del-btn" data-del-cstory="${esc(s.id)}" title="ลบนิทานนี้">🗑️</button>` : ''}
+              </div>
+            `;
+          }).join('')}
+        </div>
+      ` : `
+        <div class="sw-victory-card" style="padding:30px">
+          <div style="font-size:3rem">🪄📖</div>
+          <h3>ยังไม่มีนิทานส่วนตัวของหนูเลย</h3>
+          <p class="muted text-sm">ลองกดปุ่มด้านล่างเลือกตัวเอก สถานที่ และของวิเศษ ให้ระบบแต่งนิทาน 5 หน้าให้ได้เลยครับ!</p>
+          <button type="button" class="btn btn-gold btn-lg mt-sm" id="sw-empty-create">✨ แต่งนิทานเรื่องแรกเลย!</button>
+        </div>
+      `}
+    `;
+
+    document.getElementById('sw-lib-map').onclick = () => openAdventureMap();
+    document.getElementById('sw-lib-create').onclick = () => openStoryCreator();
+    const emptyCr = document.getElementById('sw-empty-create');
+    if (emptyCr) emptyCr.onclick = () => openStoryCreator();
     body.querySelectorAll('[data-sw-band]').forEach((b) => {
       b.onclick = () => openStoryLibrary(b.dataset.swBand);
     });
+    body.querySelectorAll('[data-del-cstory]').forEach((b) => {
+      b.onclick = async (ev) => {
+        ev.stopPropagation();
+        if (!activeStudent) return;
+        try {
+          const r = await api(`/api/students/${activeStudent.id}/stories/custom/${b.dataset.delCstory}`, { method: 'DELETE' });
+          swState = r.state;
+          showToast('ลบนิทานเรียบร้อยแล้วครับ');
+          openStoryLibrary('custom');
+        } catch (err) { showToast(`❌ ${err.message}`); }
+      };
+    });
     body.querySelectorAll('[data-sw-story]').forEach((b) => {
       b.onclick = () => {
-        const story = stories.find((x) => x.id === b.dataset.swStory);
+        const list = b.dataset.swCustom === '1' ? customStories : baseStories;
+        const story = list.find((x) => x.id === b.dataset.swStory);
         if (story) openStoryReader(story);
       };
     });
@@ -584,6 +923,20 @@
     const foundHotspots = new Set();
     let unsyncedHotspots = 0;
     let activeCallout = null;
+    // Per-page Read-Aloud Shadowing state (local 0-THB MediaRecorder + Pronunciation Judge!)
+    const shadowByPage = {};
+    let activeRec = null;
+    let activeMediaRec = null;
+    let activeMediaStream = null;
+    let recSafetyTimer = null;
+
+    const cleanupRecording = () => {
+      if (recSafetyTimer) { clearTimeout(recSafetyTimer); recSafetyTimer = null; }
+      if (activeRec) { try { activeRec.abort(); } catch (_) {} activeRec = null; }
+      if (activeMediaRec && activeMediaRec.state !== 'inactive') { try { activeMediaRec.stop(); } catch (_) {} }
+      activeMediaRec = null;
+      if (activeMediaStream) { try { activeMediaStream.getTracks().forEach((t) => t.stop()); } catch (_) {} activeMediaStream = null; }
+    };
 
     openSwModal(`${story.coverEmoji} ${story.title}`, `${story.titleTh} · แตะวัตถุในฉากเพื่อค้นหาคำศัพท์ลับ!`);
     const body = document.getElementById('sw-modal-body');
@@ -636,6 +989,7 @@
                 data-hs-id="${esc(h.id)}"
                 title="${esc(h.word)}">
                 <span class="em">${esc(h.emoji)}</span>
+                ${foundHotspots.has(h.id) ? `<span class="sw-hotspot-name-chip">${esc(h.word)}</span>` : ''}
               </button>
             `).join('')}
             ${activeCallout ? `
@@ -651,9 +1005,25 @@
 
           <div class="sw-text-paper">
             <div class="sw-karaoke-words" id="sw-karaoke-words">
-              ${words.map((w, i) => `<button type="button" class="sw-word-tok" data-w-idx="${i}" data-w-raw="${esc(w)}">${esc(w)}</button>`).join('')}
+              ${words.map((w, i) => {
+                const st = shadowByPage[pageIdx] && shadowByPage[pageIdx].wordStates && shadowByPage[pageIdx].wordStates[i];
+                const cls = st === 'ok' ? 'shadow-ok' : (st === 'try' ? 'shadow-try' : '');
+                return `<button type="button" class="sw-word-tok ${cls}" data-w-idx="${i}" data-w-raw="${esc(w)}">${esc(w)}</button>`;
+              }).join('')}
             </div>
             ${showTh ? `<div class="sw-th-hint">🇹🇭 ${esc(page.th || '')}</div>` : ''}
+            <div class="sw-shadow-bar">
+              <div class="row center gap-xs" style="flex-wrap:wrap">
+                <button type="button" class="btn btn-secondary btn-sm sw-rec-btn" id="sw-shadow-btn">🎙️ อ่านตามครู (Shadowing)</button>
+                ${shadowByPage[pageIdx] && shadowByPage[pageIdx].audioUrl
+                  ? `<button type="button" class="btn btn-ghost btn-sm" id="sw-play-mine">▶️ ฟังเสียงหนู</button>
+                     <button type="button" class="btn btn-ghost btn-sm" id="sw-compare-teacher">🔊 เทียบเสียงครู</button>`
+                  : ''}
+              </div>
+              <span class="sw-shadow-score" id="sw-shadow-score">
+                ${shadowByPage[pageIdx] && shadowByPage[pageIdx].summary ? esc(shadowByPage[pageIdx].summary) : 'กดไมค์แล้วลองอ่านประโยคนี้ได้เลย! (อัดในเครื่องฟรี 0 ฿)'}
+              </span>
+            </div>
           </div>
 
           <div class="sw-reader-controls">
@@ -708,6 +1078,12 @@
           foundHotspots.add(hs.id);
           if (isNew) unsyncedHotspots += 1;
           btn.classList.add('discovered');
+          if (!btn.querySelector('.sw-hotspot-name-chip')) {
+            const chip = document.createElement('span');
+            chip.className = 'sw-hotspot-name-chip';
+            chip.textContent = hs.word;
+            btn.appendChild(chip);
+          }
           btn.classList.remove('anim-bounce', 'anim-spin', 'anim-wiggle', 'anim-float', 'anim-pulse');
           void btn.offsetWidth;
           btn.classList.add(`anim-${hs.anim || 'bounce'}`);
@@ -753,7 +1129,143 @@
         };
       });
 
+      const sceneEl = document.getElementById('sw-scene-canvas');
+      if (sceneEl) attachParallax(sceneEl);
+
+      // Read-Aloud Shadowing (local MediaRecorder + BrightSpeakPronunciation per-word feedback!)
+      const playMineBtn = document.getElementById('sw-play-mine');
+      if (playMineBtn && shadowByPage[pageIdx] && shadowByPage[pageIdx].audioUrl) {
+        playMineBtn.onclick = () => {
+          stopNarration();
+          const a = new Audio(shadowByPage[pageIdx].audioUrl);
+          activeAudio = a;
+          a.play().catch(() => {});
+        };
+      }
+      const cmpTeacherBtn = document.getElementById('sw-compare-teacher');
+      if (cmpTeacherBtn) cmpTeacherBtn.onclick = () => readCurrentPage();
+
+      const shadowBtn = document.getElementById('sw-shadow-btn');
+      if (shadowBtn) {
+        shadowBtn.onclick = async () => {
+          if (activeRec || activeMediaRec) {
+            // Manual stop
+            if (activeRec) try { activeRec.stop(); } catch (_) {}
+            if (activeMediaRec && activeMediaRec.state === 'recording') try { activeMediaRec.stop(); } catch (_) {}
+            return;
+          }
+          stopNarration();
+          const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+          const hasMR = typeof MediaRecorder !== 'undefined' && navigator.mediaDevices && navigator.mediaDevices.getUserMedia;
+          if (!SR && !hasMR) {
+            showToast('อุปกรณ์นี้ไม่รองรับไมค์อัดเสียง ลองออกเสียงตามดังๆ ได้เลยครับ!');
+            return;
+          }
+          shadowBtn.classList.add('recording');
+          shadowBtn.textContent = '⏹️ กำลังฟัง... แตะเพื่อหยุด';
+          const scoreEl = document.getElementById('sw-shadow-score');
+          if (scoreEl) scoreEl.textContent = '🎤 อ่านดังๆ ชัดๆ ได้เลยครับ!';
+
+          let recordedChunks = [];
+          let transcript = '';
+          const pIdxNow = pageIdx;
+          const pageWordsNow = words.slice();
+          let finalized = false;
+
+          const finalizeShadow = () => {
+            if (finalized) return;
+            finalized = true;
+            if (recSafetyTimer) { clearTimeout(recSafetyTimer); recSafetyTimer = null; }
+            const prev = shadowByPage[pIdxNow] || {};
+            if (recordedChunks.length) {
+              try {
+                if (prev.audioUrl && prev.audioUrl.startsWith('blob:')) URL.revokeObjectURL(prev.audioUrl);
+                prev.audioUrl = URL.createObjectURL(new Blob(recordedChunks, { type: recordedChunks[0].type || 'audio/webm' }));
+              } catch (_) {}
+            }
+            if (transcript) {
+              const pron = window.BrightSpeakPronunciation;
+              const wordStates = {};
+              let okCount = 0;
+              let graded = 0;
+              const cleanHeard = transcript.toLowerCase();
+              pageWordsNow.forEach((rawW, idx) => {
+                const tok = normTok(rawW);
+                if (tok.length < 2) return;
+                graded += 1;
+                let ok = cleanHeard.includes(tok);
+                if (!ok && pron && typeof pron.judge === 'function') {
+                  const j = pron.judge(tok, { transcript: cleanHeard, level: 'gentle', attempt: 1 });
+                  ok = Boolean(j && j.accept);
+                }
+                wordStates[idx] = ok ? 'ok' : 'try';
+                if (ok) okCount += 1;
+              });
+              prev.wordStates = wordStates;
+              const pct = graded ? Math.round((okCount / graded) * 100) : 0;
+              prev.summary = pct >= 75
+                ? `🌟 เยี่ยมมาก! อ่านชัด ${okCount}/${graded} คำ (${pct}%)`
+                : `👏 เก่งมากที่กล้าอ่าน! ชัด ${okCount}/${graded} คำ (ลองแตะคำสีเหลืองฝึกอีกรอบนะ)`;
+              if (pct >= 75) { playSfx('fanfare'); burstStars(18); } else { playSfx('chime'); }
+            } else if (prev.audioUrl) {
+              prev.summary = '🎧 อัดเสียงสำเร็จแล้ว! กด "▶️ ฟังเสียงหนู" เทียบกับเสียงครูได้เลย!';
+              playSfx('chime');
+            } else {
+              prev.summary = '🎤 ยังไม่ได้ยินเสียงชัด ลองขยับใกล้ไมค์แล้วกดใหม่อีกครั้งนะครับ';
+            }
+            shadowByPage[pIdxNow] = prev;
+            cleanupRecording();
+            if (pageIdx === pIdxNow) drawPage(false);
+          };
+
+          if (hasMR) {
+            try {
+              activeMediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+              activeMediaRec = new MediaRecorder(activeMediaStream);
+              activeMediaRec.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) recordedChunks.push(ev.data); };
+              activeMediaRec.onstop = () => { if (!SR) finalizeShadow(); else setTimeout(finalizeShadow, 250); };
+              activeMediaRec.start();
+            } catch (_) {
+              activeMediaRec = null;
+            }
+          }
+
+          if (SR) {
+            try {
+              const rec = new SR();
+              activeRec = rec;
+              rec.lang = 'en-US';
+              rec.interimResults = false;
+              rec.maxAlternatives = 1;
+              rec.onresult = (ev) => {
+                transcript = String(ev.results?.[0]?.[0]?.transcript || '');
+              };
+              rec.onerror = () => {};
+              rec.onend = () => {
+                activeRec = null;
+                if (activeMediaRec && activeMediaRec.state === 'recording') {
+                  try { activeMediaRec.stop(); } catch (_) { finalizeShadow(); }
+                } else {
+                  finalizeShadow();
+                }
+              };
+              rec.start();
+            } catch (_) {
+              activeRec = null;
+            }
+          }
+
+          // Safety auto-stop after 12s so mic never stays stuck!
+          recSafetyTimer = setTimeout(() => {
+            if (activeRec) try { activeRec.stop(); } catch (_) {}
+            if (activeMediaRec && activeMediaRec.state === 'recording') try { activeMediaRec.stop(); } catch (_) {}
+            setTimeout(finalizeShadow, 400);
+          }, 12000);
+        };
+      }
+
       document.getElementById('sw-back-lib').onclick = () => {
+        cleanupRecording();
         stopNarration();
         syncHotspotsNow();
         openStoryLibrary();
@@ -996,40 +1508,88 @@
     stopNarration();
     let wordIdx = 0;
     let phase = 'train'; // 'train' -> 'quiz' -> 'done'
+    let trainMode = 'drag'; // 'drag' (Drag-to-Spell!) | 'tap' (Learn step-by-step)
     let tappedSet = new Set();
     let blended = false;
     let speechMsg = '';
     let quizIdx = 0;
     let quizScore = 0;
+    // Shuffle ALL words in the unit so the 4-question quiz changes every playthrough!
+    const shuffledQuizWords = unit.words.slice().sort(() => Math.random() - 0.5).slice(0, 4);
+    let dragState = { wordIdx: -1, bank: [], slots: [] };
 
-    openSwModal(`${unit.badgeEmoji} ${unit.title}`, `${unit.titleTh} · แตะโบกี้ทีละเสียงแล้วกดรวมคำ!`);
+    const initDragForWord = (wi) => {
+      const w = unit.words[wi];
+      if (!w) return;
+      const items = w.phonemes.map((ph, origIdx) => ({ ...ph, origIdx, uid: `p_${wi}_${origIdx}` }));
+      // Ensure scrambled order if length >= 2
+      let bank = items.slice().sort(() => Math.random() - 0.5);
+      if (bank.length >= 2 && bank.every((x, i) => x.origIdx === i)) {
+        bank = [bank[bank.length - 1], ...bank.slice(0, bank.length - 1)];
+      }
+      dragState = { wordIdx: wi, bank, slots: w.phonemes.map(() => null) };
+    };
+
+    openSwModal(`${unit.badgeEmoji} ${unit.title}`, `${unit.titleTh} · ลากหรือแตะโบกี้เรียงคำ แล้วกดรวมเสียง!`);
     const body = document.getElementById('sw-modal-body');
 
     const drawTrain = () => {
       const w = unit.words[wordIdx];
+      if (dragState.wordIdx !== wordIdx) initDragForWord(wordIdx);
       const allTapped = tappedSet.size >= w.phonemes.length;
+      const allSlotsCorrect = dragState.slots.every((s, idx) => s && s.tile === w.phonemes[idx].tile);
+      if (trainMode === 'drag' && allSlotsCorrect && !blended) {
+        w.phonemes.forEach((_, i) => tappedSet.add(i));
+      }
 
       body.innerHTML = `
         <div class="stack gap-sm">
-          <div class="row between center">
+          <div class="row between center" style="flex-wrap:wrap;gap:6px">
             <button type="button" class="btn btn-ghost btn-sm" id="ph-back">← เลือกด่านอื่น</button>
-            <span class="status-chip">คำที่ ${wordIdx + 1} / ${unit.words.length}</span>
+            <div class="row gap-xs center">
+              <button type="button" class="sw-filter-chip ${trainMode === 'drag' ? 'active' : ''}" id="ph-mode-drag">🧲 ลากต่อโบกี้</button>
+              <button type="button" class="sw-filter-chip ${trainMode === 'tap' ? 'active' : ''}" id="ph-mode-tap">👆 ฟังทีละเสียง</button>
+            </div>
             <button type="button" class="btn btn-secondary btn-sm" id="ph-skip-quiz">🎯 ไปทายคำเลย</button>
           </div>
 
           <div class="sw-train-stage">
-            <div class="muted text-sm" style="font-weight:700">
-              ${blended ? '🎉 ผสมเสียงสำเร็จแล้ว!' : '👇 แตะโบกี้ทีละตู้เพื่อฟังเสียงโฟนิกส์ แล้วกดปุ่มผสมเสียง!'}
+            <div class="row center between" style="width:100%;max-width:560px">
+              <span class="status-chip">คำที่ ${wordIdx + 1} / ${unit.words.length}</span>
+              ${trainMode === 'drag' && !blended ? `<span class="shop-wallet-pill">${esc(w.emoji)} <b>${esc(w.th)}</b></span>` : ''}
+              ${trainMode === 'drag' && !blended ? `<button type="button" class="btn btn-ghost btn-xs" id="ph-hint-btn">💡 ใบ้</button>` : ''}
             </div>
 
-            <div class="sw-train-cars ${blended ? 'blended' : ''}" id="ph-cars">
-              ${w.phonemes.map((ph, idx) => `
-                <button type="button" class="sw-phoneme-car ${tappedSet.has(idx) ? 'tapped' : ''}" data-ph-idx="${idx}">
-                  <span>${esc(ph.tile)}</span>
-                  <small>${esc(ph.sound)}</small>
-                </button>
-              `).join('')}
-            </div>
+            ${trainMode === 'drag' && !blended ? `
+              <div class="muted text-sm" style="font-weight:700">👇 ลาก (หรือแตะ) โบกี้ตัวอักษรมาวางเรียงให้เป็นคำว่า "${esc(w.th)}"</div>
+              <div class="sw-spell-track" id="ph-spell-track">
+                ${dragState.slots.map((sl, si) => `
+                  <div class="sw-track-slot ${sl ? 'filled' : ''}" data-slot-idx="${si}">
+                    ${sl ? `<span>${esc(sl.tile)}</span><small>${esc(sl.sound)}</small>` : `<small>${si + 1}</small>`}
+                  </div>
+                `).join('')}
+              </div>
+              <div class="sw-drag-bank" id="ph-drag-bank">
+                ${dragState.bank.map((item) => {
+                  const used = dragState.slots.some((s) => s && s.uid === item.uid);
+                  return `<button type="button" class="sw-phoneme-car draggable ${used ? 'used' : ''}" data-bank-uid="${esc(item.uid)}">
+                    <span>${esc(item.tile)}</span><small>${esc(item.sound)}</small>
+                  </button>`;
+                }).join('')}
+              </div>
+            ` : `
+              <div class="muted text-sm" style="font-weight:700">
+                ${blended ? '🎉 ผสมเสียงสำเร็จแล้ว!' : '👇 แตะโบกี้ทีละตู้เพื่อฟังเสียงโฟนิกส์ แล้วกดปุ่มผสมเสียง!'}
+              </div>
+              <div class="sw-train-cars ${blended ? 'blended' : ''}" id="ph-cars">
+                ${w.phonemes.map((ph, idx) => `
+                  <button type="button" class="sw-phoneme-car ${tappedSet.has(idx) ? 'tapped' : ''}" data-ph-idx="${idx}">
+                    <span>${esc(ph.tile)}</span>
+                    <small>${esc(ph.sound)}</small>
+                  </button>
+                `).join('')}
+              </div>
+            `}
 
             <div class="row center gap-sm" style="justify-content:center;flex-wrap:wrap">
               <button type="button" class="btn btn-gold btn-lg" id="ph-blend-btn">
@@ -1061,7 +1621,111 @@
         </div>
       `;
 
-      body.querySelectorAll('.sw-phoneme-car').forEach((btn) => {
+      document.getElementById('ph-mode-drag').onclick = () => { trainMode = 'drag'; blended = false; drawTrain(); };
+      document.getElementById('ph-mode-tap').onclick = () => { trainMode = 'tap'; drawTrain(); };
+
+      const placeItemInSlot = (item, slotIdx) => {
+        const expected = w.phonemes[slotIdx];
+        if (!expected) return;
+        if (item.tile === expected.tile) {
+          dragState.slots[slotIdx] = item;
+          playSfx('chime');
+          speakText(expected.speak || expected.tile, { teacherId: 'maya', pace: 'slow' });
+          if (dragState.slots.every((s, i) => s && s.tile === w.phonemes[i].tile)) {
+            blended = true;
+            w.phonemes.forEach((_, i) => tappedSet.add(i));
+            burstStars(20);
+            playSfx('fanfare');
+            setTimeout(() => speakText(`${w.phonemes.map((p) => p.speak).join(', ')}. ${w.word}!`, { teacherId: 'maya', pace: 'slow' }), 350);
+          }
+          drawTrain();
+        } else {
+          playSfx('wrong');
+          const el = body.querySelector(`[data-slot-idx="${slotIdx}"]`);
+          if (el) { el.classList.add('wrong'); setTimeout(() => el.classList.remove('wrong'), 400); }
+        }
+      };
+
+      const hintBtn = document.getElementById('ph-hint-btn');
+      if (hintBtn) {
+        hintBtn.onclick = () => {
+          const nextEmpty = dragState.slots.findIndex((s) => !s);
+          if (nextEmpty < 0) return;
+          const match = dragState.bank.find((it) => it.tile === w.phonemes[nextEmpty].tile && !dragState.slots.some((s) => s && s.uid === it.uid));
+          if (match) placeItemInSlot(match, nextEmpty);
+        };
+      }
+
+      // Click empty/filled slots to remove placed tile
+      body.querySelectorAll('.sw-track-slot.filled').forEach((slEl) => {
+        slEl.onclick = () => {
+          dragState.slots[Number(slEl.dataset.slotIdx)] = null;
+          playSfx('pop');
+          drawTrain();
+        };
+      });
+
+      // Drag-and-Drop (Pointer Events for iPad touch + mouse) AND quick Tap-to-Place fallback!
+      body.querySelectorAll('[data-bank-uid]').forEach((btn) => {
+        const item = dragState.bank.find((x) => x.uid === btn.dataset.bankUid);
+        if (!item) return;
+        let ghost = null;
+        let moved = false;
+        let startX = 0;
+        let startY = 0;
+        const onMove = (ev) => {
+          const dx = ev.clientX - startX;
+          const dy = ev.clientY - startY;
+          if (!moved && Math.hypot(dx, dy) > 8) {
+            moved = true;
+            ghost = btn.cloneNode(true);
+            ghost.classList.add('dragging');
+            ghost.style.width = `${btn.offsetWidth}px`;
+            ghost.style.height = `${btn.offsetHeight}px`;
+            document.body.appendChild(ghost);
+          }
+          if (ghost) {
+            ghost.style.left = `${ev.clientX - ghost.offsetWidth / 2}px`;
+            ghost.style.top = `${ev.clientY - ghost.offsetHeight / 2}px`;
+            body.querySelectorAll('.sw-track-slot').forEach((sl) => {
+              const r = sl.getBoundingClientRect();
+              const inside = ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top && ev.clientY <= r.bottom;
+              sl.classList.toggle('over', inside);
+            });
+          }
+        };
+        const onUp = (ev) => {
+          btn.removeEventListener('pointermove', onMove);
+          btn.removeEventListener('pointerup', onUp);
+          btn.removeEventListener('pointercancel', onUp);
+          if (ghost) { ghost.remove(); ghost = null; }
+          body.querySelectorAll('.sw-track-slot').forEach((sl) => sl.classList.remove('over'));
+          if (moved) {
+            const slots = [...body.querySelectorAll('.sw-track-slot')];
+            const hit = slots.find((sl) => {
+              const r = sl.getBoundingClientRect();
+              return ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top && ev.clientY <= r.bottom;
+            });
+            if (hit) placeItemInSlot(item, Number(hit.dataset.slotIdx));
+          } else {
+            // Simple tap places it into the first empty slot!
+            const nextEmpty = dragState.slots.findIndex((s) => !s);
+            if (nextEmpty >= 0) placeItemInSlot(item, nextEmpty);
+          }
+        };
+        btn.addEventListener('pointerdown', (ev) => {
+          ev.preventDefault();
+          startX = ev.clientX;
+          startY = ev.clientY;
+          moved = false;
+          btn.setPointerCapture(ev.pointerId);
+          btn.addEventListener('pointermove', onMove);
+          btn.addEventListener('pointerup', onUp);
+          btn.addEventListener('pointercancel', onUp);
+        });
+      });
+
+      body.querySelectorAll('.sw-phoneme-car[data-ph-idx]').forEach((btn) => {
         btn.onclick = () => {
           const i = Number(btn.dataset.phIdx);
           const ph = w.phonemes[i];
@@ -1074,6 +1738,7 @@
 
       document.getElementById('ph-blend-btn').onclick = () => {
         w.phonemes.forEach((_, i) => tappedSet.add(i));
+        dragState.slots = w.phonemes.map((ph, i) => ({ ...ph, origIdx: i, uid: `auto_${i}` }));
         blended = true;
         playSfx('chime');
         burstStars(12);
@@ -1093,24 +1758,42 @@
           const rec = new SR();
           rec.lang = 'en-US';
           rec.interimResults = false;
+          let gotResult = false;
+          const safety = setTimeout(() => { try { rec.stop(); } catch (_) {} }, 10000);
           micBtn.disabled = true;
           micBtn.textContent = '🎤 กำลังฟัง... พูดเลย!';
           rec.onresult = (ev) => {
-            const heard = String(ev.results?.[0]?.[0]?.transcript || '').toLowerCase();
-            const matched = heard.includes(w.word.toLowerCase());
+            gotResult = true;
+            const heard = String(ev.results?.[0]?.[0]?.transcript || '');
+            const pron = window.BrightSpeakPronunciation;
+            let matched = heard.toLowerCase().includes(w.word.toLowerCase());
+            let tip = '';
+            if (pron && typeof pron.judge === 'function') {
+              const j = pron.judge(w.word, { transcript: heard, level: 'standard', attempt: 1 });
+              matched = Boolean(j && j.accept);
+              if (!matched && j && j.diagnosis && j.diagnosis.th) tip = ` · ${j.diagnosis.th}`;
+            }
             if (matched) {
               playSfx('fanfare');
               burstStars(16);
               speechMsg = `🌟 เยี่ยมมาก! ระบบได้ยิน "${heard}" ชัดแจ๋ว!`;
             } else {
               playSfx('pop');
-              speechMsg = `👏 เก่งมากที่กล้าพูด! (ได้ยิน "${heard}" — ลองพูด "${w.word}" อีกรอบได้นะ)`;
+              speechMsg = `👏 เก่งมากที่กล้าพูด! (ได้ยิน "${heard}"${tip} — ลองพูด "${w.word}" อีกรอบนะ)`;
             }
             drawTrain();
           };
           rec.onerror = () => {
+            clearTimeout(safety);
             micBtn.disabled = false;
             micBtn.textContent = '🎙️ ลองออกเสียง';
+          };
+          rec.onend = () => {
+            clearTimeout(safety);
+            if (!gotResult) {
+              micBtn.disabled = false;
+              micBtn.textContent = '🎙️ ลองออกเสียง';
+            }
           };
           rec.start();
         };
@@ -1132,14 +1815,14 @@
         }
       };
 
-      if (allTapped && !blended) {
+      if ((allTapped || allSlotsCorrect) && !blended) {
         const b = document.getElementById('ph-blend-btn');
         if (b) b.classList.add('sw-claim-btn');
       }
     };
 
     const drawQuiz = () => {
-      const quizWords = unit.words.slice(0, 4);
+      const quizWords = shuffledQuizWords;
       if (quizIdx >= quizWords.length) {
         finishPhonics(unit, quizScore, quizWords.length);
         return;
@@ -1633,11 +2316,14 @@
 
   window.BrightSpeakStoryWorld = {
     mountLobbyWidgets,
+    openAdventureMap,
     openStoryLibrary,
+    openStoryCreator,
     openPhonicsLab,
     openBedtimePlayer,
     openStickerAlbum,
     buildSceneSvg,
+    attachParallax,
     playSfx,
     speakText,
     stopNarration

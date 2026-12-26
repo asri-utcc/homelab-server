@@ -3523,6 +3523,8 @@ window.BrightSpeakGames = (function () {
         wrap.append(header, lyricsBox, intro, controls);
         stageOuter.appendChild(wrap);
         container.appendChild(stageOuter);
+        const clsScene = wrap.querySelector('.sw-scene-canvas');
+        if (clsScene && sw && sw.attachParallax) sw.attachParallax(clsScene);
         return;
       }
 
@@ -3793,6 +3795,8 @@ window.BrightSpeakGames = (function () {
         };
         stageOuter.appendChild(wrap);
         container.appendChild(stageOuter);
+        const clsScene = wrap.querySelector('.sw-scene-canvas');
+        if (clsScene && sw && sw.attachParallax) sw.attachParallax(clsScene);
         return;
       }
 

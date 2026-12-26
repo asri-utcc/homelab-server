@@ -321,7 +321,7 @@ function beginRegistration({ user, rpId, rpName, origin, existingCredentialIds =
 
 function verifyRegistration({ challengeId, response, expectedOrigin, expectedRpId }) {
   const ch = consumeChallenge(challengeId, 'register');
-  if (!ch) throw Object.assign(new Error('คำขอลงทะเบียนหมดอายุแล้ว กรุณาลองใหม่อีกครั้งค่ะ'), { status: 400 });
+  if (!ch) throw Object.assign(new Error('คำขอลงทะเบียนหมดอายุแล้ว กรุณาลองใหม่อีกครั้งครับ'), { status: 400 });
 
   const clientDataBuf = fromBase64Url(response && response.clientDataJSON);
   const attestationBuf = fromBase64Url(response && response.attestationObject);
@@ -338,7 +338,7 @@ function verifyRegistration({ challengeId, response, expectedOrigin, expectedRpI
     throw Object.assign(new Error('ประเภท Passkey ไม่ตรงกับการลงทะเบียน'), { status: 400 });
   }
   if (clientData.challenge !== ch.challenge) {
-    throw Object.assign(new Error('Challenge ไม่ตรงกัน กรุณาลองใหม่ค่ะ'), { status: 400 });
+    throw Object.assign(new Error('Challenge ไม่ตรงกัน กรุณาลองใหม่ครับ'), { status: 400 });
   }
   const wantOrigin = expectedOrigin || ch.origin;
   if (wantOrigin && clientData.origin !== wantOrigin) {
@@ -405,7 +405,7 @@ function beginAuthentication({ rpId, origin, familyId = null, allowCredentials =
 
 function verifyAuthentication({ challengeId, response, credential, expectedOrigin, expectedRpId }) {
   const ch = consumeChallenge(challengeId, 'authenticate');
-  if (!ch) throw Object.assign(new Error('คำขอสแกนหมดอายุแล้ว กรุณาลองใหม่อีกครั้งค่ะ'), { status: 400 });
+  if (!ch) throw Object.assign(new Error('คำขอสแกนหมดอายุแล้ว กรุณาลองใหม่อีกครั้งครับ'), { status: 400 });
   if (!credential || !credential.public_key_spki) {
     throw Object.assign(new Error('ไม่พบ Passkey นี้ในระบบ'), { status: 401 });
   }
@@ -426,7 +426,7 @@ function verifyAuthentication({ challengeId, response, credential, expectedOrigi
     throw Object.assign(new Error('ประเภท Passkey ไม่ตรงกับการเข้าสู่ระบบ'), { status: 400 });
   }
   if (clientData.challenge !== ch.challenge) {
-    throw Object.assign(new Error('Challenge ไม่ตรงกัน กรุณาลองใหม่ค่ะ'), { status: 400 });
+    throw Object.assign(new Error('Challenge ไม่ตรงกัน กรุณาลองใหม่ครับ'), { status: 400 });
   }
   const wantOrigin = expectedOrigin || ch.origin;
   if (wantOrigin && clientData.origin !== wantOrigin) {

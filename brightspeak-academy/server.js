@@ -19,6 +19,7 @@ const mathPrompt = require('./lib/subjects/math/prompt');
 const enrollmentMod = require('./lib/enrollment');
 const rewardsMod = require('./lib/rewards');
 const storyworldMod = require('./lib/storyworld');
+const customStoryMod = require('./lib/custom-story');
 const homelabSso = require('./lib/homelab-sso');
 const webauthnMod = require('./lib/webauthn');
 const gameCatalogMod = require('./lib/game-catalog');
@@ -451,6 +452,62 @@ function createServer(conn = dbMod.openDb(), opts = {}) {
       // ── StoryWorld Public Catalog & Free Edge-TTS Story/Phonics Speech ──
       if (p === '/api/storyworld/catalog' && method === 'GET') {
         return sendJson(res, 200, { ok: true, ...storyworldMod.getStoryWorldCatalog() });
+      }
+
+      if (p === '/api/tts/speak-sync' && method === 'POST') {
+        const sess = auth.getSession(req);
+        if (!sess) return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
+        const body = await readJson(req);
+        const text = String(body.text || '').trim();
+        if (!text) return sendJson(res, 400, { ok: false, error: 'Missing text' });
+        if (text.length > 600) {
+          return sendJson(res, 400, { ok: false, error: 'Text too long (max 600 characters)' });
+        }
+        const rateKey = sess.studentId
+          ? `stu:${sess.studentId}`
+          : (sess.userId ? `usr:${sess.userId}` : `ip:${clientIp(req)}`);
+        const rl = checkTtsRateLimit(rateKey);
+        if (!rl.allowed) {
+          return sendJson(res, 429, {
+            ok: false,
+            fallback: 'browser',
+            error: rl.scope === 'minute'
+              ? 'เรียกเสียงอ่านถี่เกินไป กรุณารอสักครู่ครับ'
+              : 'ถึงโควตาเสียงอ่านรายชั่วโมงแล้ว กรุณาลองใหม่ภายหลังครับ'
+          });
+        }
+        try {
+          const out = await aiEngine.synthesizeStoryTtsWithTimings({
+            text,
+            teacherId: body.teacherId || 'maya',
+            pace: ['slow', 'bedtime', 'normal'].includes(body.pace) ? body.pace : 'normal'
+          });
+          return sendJson(res, 200, {
+            ok: true,
+            hash: out.hash,
+            audioUrl: `/api/tts/audio/${out.hash}.mp3`,
+            timings: out.timings || [],
+            cached: out.cached
+          });
+        } catch (err) {
+          return sendJson(res, err.status || 503, { ok: false, fallback: 'browser', error: err.message });
+        }
+      }
+
+      const ttsAudioMatch = /^\/api\/tts\/audio\/([a-f0-9]{40})\.mp3$/.exec(p);
+      if (ttsAudioMatch && method === 'GET') {
+        const sess = auth.getSession(req);
+        if (!sess) return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
+        const full = aiEngine.getCachedStoryTtsPath(ttsAudioMatch[1]);
+        if (!full) return sendJson(res, 404, { ok: false, error: 'Audio not found' });
+        const buf = await fs.promises.readFile(full);
+        res.writeHead(200, {
+          'content-type': 'audio/mpeg',
+          'content-length': buf.length,
+          'accept-ranges': 'bytes',
+          'cache-control': 'public, max-age=86400'
+        });
+        return res.end(buf);
       }
 
       if (p === '/api/tts/speak' && method === 'POST') {
@@ -1250,6 +1307,34 @@ function createServer(conn = dbMod.openDb(), opts = {}) {
         const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(stuStoryWorldMatch[1]);
         assertStudentAccess(sess, stu);
         return sendJson(res, 200, { ok: true, storyWorld: storyworldMod.getStudentStoryWorldState(stu.id, conn) });
+      }
+      const stuStoryCreateMatch = /^\/api\/students\/([^/]+)\/stories\/create$/.exec(p);
+      if (stuStoryCreateMatch && method === 'POST') {
+        const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(stuStoryCreateMatch[1]);
+        assertStudentAccess(sess, stu);
+        const body = await readJson(req);
+        const created = await customStoryMod.createCustomStory(stu, {
+          heroId: body.heroId,
+          placeId: body.placeId,
+          itemId: body.itemId,
+          useAi: body.useAi !== false
+        }, conn);
+        return sendJson(res, 201, {
+          ok: true,
+          ...created,
+          state: storyworldMod.getStudentStoryWorldState(stu.id, conn)
+        });
+      }
+      const stuCustomDelMatch = /^\/api\/students\/([^/]+)\/stories\/custom\/([^/]+)$/.exec(p);
+      if (stuCustomDelMatch && method === 'DELETE') {
+        const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(stuCustomDelMatch[1]);
+        assertStudentAccess(sess, stu);
+        const r = customStoryMod.deleteCustomStory(stu.id, stuCustomDelMatch[2], conn);
+        return sendJson(res, 200, {
+          ok: true,
+          ...r,
+          state: storyworldMod.getStudentStoryWorldState(stu.id, conn)
+        });
       }
       const stuStoryProgMatch = /^\/api\/students\/([^/]+)\/stories\/([^/]+)\/progress$/.exec(p);
       if (stuStoryProgMatch && method === 'POST') {

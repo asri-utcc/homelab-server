@@ -3,6 +3,7 @@ const { getDb, bkkDateKey } = require('./db');
 const { STORIES, STORY_MAP, STORY_STICKERS, getStory } = require('./stories');
 const { PHONICS_UNITS, PHONICS_UNIT_MAP, PHONICS_STICKERS, getPhonicsUnit } = require('./phonics');
 const { SHOP_ITEMS, getOwnedItemIds } = require('./rewards');
+const customStoryMod = require('./custom-story');
 
 const STICKER_SCENES = [
   {
@@ -81,6 +82,35 @@ function getAllStickersCatalog() {
   return [...shopStickers, ...storyStickers, ...phonicsStickers];
 }
 
+function buildAdventureMapNodes() {
+  // Interleave stories & phonics into a winding Monkey-Stories-style progression path!
+  const nodes = [];
+  let step = 1;
+  const pushStory = (id) => {
+    const s = STORY_MAP.get(id);
+    if (s) nodes.push({ order: step++, kind: 'story', refId: s.id, emoji: s.coverEmoji, title: s.titleTh, sub: s.title, color: s.themeColor, band: s.levelBand });
+  };
+  const pushPhonics = (id) => {
+    const u = PHONICS_UNIT_MAP.get(id);
+    if (u) nodes.push({ order: step++, kind: 'phonics', refId: u.id, emoji: u.badgeEmoji, title: u.titleTh, sub: u.title, color: u.color, band: `Lv.${u.minLevel}-${u.maxLevel}` });
+  };
+  pushStory('bobo-banana-picnic');
+  pushPhonics('cvc-short');
+  pushStory('sunny-farm-morning');
+  pushStory('splash-ocean-friends');
+  pushPhonics('magic-digraphs');
+  pushStory('luna-rainbow-kitchen');
+  pushPhonics('super-blends');
+  pushStory('shy-little-dragon');
+  pushPhonics('r-controlled');
+  pushStory('captain-milo-space');
+  pushPhonics('long-magic-e');
+  pushStory('detective-fox-bell');
+  pushPhonics('vowel-teams');
+  pushStory('magic-clock-shop');
+  return nodes;
+}
+
 function getStoryWorldCatalog() {
   return {
     stories: STORIES.map((s) => ({
@@ -103,6 +133,13 @@ function getStoryWorldCatalog() {
       comprehension: s.comprehension
     })),
     phonicsUnits: PHONICS_UNITS,
+    adventureMap: buildAdventureMapNodes(),
+    customStoryChoices: {
+      heroes: customStoryMod.HERO_CHOICES,
+      places: customStoryMod.PLACE_CHOICES,
+      magicItems: customStoryMod.MAGIC_ITEM_CHOICES,
+      dailyLimit: customStoryMod.DAILY_CUSTOM_STORY_LIMIT
+    },
     stickerScenes: STICKER_SCENES,
     stickers: getAllStickersCatalog()
   };
@@ -253,6 +290,8 @@ function getStudentStoryWorldState(studentId, conn = getDb()) {
     totalPhonicsUnits: PHONICS_UNITS.length,
     storyProgress,
     phonicsProgress,
+    customStories: customStoryMod.listCustomStories(studentId, conn),
+    customStoryRemainingToday: customStoryMod.getRemainingCustomStoryQuota(studentId, conn),
     unlockedStickerIds: [...unlockedStickerIds],
     stickers: allStickers,
     stickerScenes: stickerScenesState,
@@ -262,7 +301,7 @@ function getStudentStoryWorldState(studentId, conn = getDb()) {
 }
 
 function recordStoryProgress(studentId, storyId, payload = {}, conn = getDb()) {
-  const story = getStory(storyId);
+  const story = getStory(storyId) || customStoryMod.getCustomStoryById(studentId, storyId, conn);
   if (!story) throw Object.assign(new Error('Story not found'), { status: 404 });
   const stu = conn.prepare('SELECT * FROM students WHERE id = ?').get(studentId);
   if (!stu) throw Object.assign(new Error('Student not found'), { status: 404 });

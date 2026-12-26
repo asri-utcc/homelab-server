@@ -572,6 +572,284 @@ const PHONICS_UNITS = [
         rhymesWith: ['rain', 'brain', 'chain']
       }
     ]
+  },
+  {
+    id: 'r-controlled',
+    title: 'Bossy-R Adventure',
+    titleTh: 'พลังตัว R เปลี่ยนเสียงสระ (ar, or, ir, ur)',
+    badgeEmoji: '🚗',
+    color: '#0ea5e9',
+    minLevel: 2,
+    maxLevel: 5,
+    descriptionTh: 'เรียนรู้เมื่อตัว R ต่อท้ายสระ เสียงสระจะเปลี่ยนใหม่ เช่น c-ar → car, b-ir-d → bird',
+    rewardSticker: {
+      id: 'stk_phonics_car',
+      emoji: '🏎️',
+      name: 'รถแข่ง Bossy-R',
+      enName: 'Bossy-R Racer',
+      rarity: 'epic',
+      unitId: 'r-controlled'
+    },
+    words: [
+      {
+        id: 'car',
+        word: 'car',
+        th: 'รถยนต์',
+        emoji: '🚗',
+        ipa: '/kɑːr/',
+        rhymeFamily: '-ar',
+        phonemes: [
+          { tile: 'c', sound: '/k/', speak: 'kuh' },
+          { tile: 'ar', sound: '/ɑːr/', speak: 'are' }
+        ],
+        exampleEn: 'The fast red car drives very far.',
+        exampleTh: 'รถสีแดงคันเร็วขับไปได้ไกลมาก',
+        distractors: [
+          { word: 'star', emoji: '⭐', th: 'ดวงดาว' },
+          { word: 'jar', emoji: '🫙', th: 'โหลแก้ว' }
+        ],
+        rhymesWith: ['star', 'far', 'jar']
+      },
+      {
+        id: 'park',
+        word: 'park',
+        th: 'สวนสาธารณะ',
+        emoji: '🏞️',
+        ipa: '/pɑːrk/',
+        rhymeFamily: '-ark',
+        phonemes: [
+          { tile: 'p', sound: '/p/', speak: 'puh' },
+          { tile: 'ar', sound: '/ɑːr/', speak: 'are' },
+          { tile: 'k', sound: '/k/', speak: 'kuh' }
+        ],
+        exampleEn: 'We love to play in the sunny park.',
+        exampleTh: 'พวกเราชอบไปเล่นในสวนสาธารณะแดดอุ่น',
+        distractors: [
+          { word: 'bark', emoji: '🐕', th: 'เห่า' },
+          { word: 'dark', emoji: '🌑', th: 'มืด' }
+        ],
+        rhymesWith: ['bark', 'dark', 'mark']
+      },
+      {
+        id: 'corn',
+        word: 'corn',
+        th: 'ข้าวโพด',
+        emoji: '🌽',
+        ipa: '/kɔːrn/',
+        rhymeFamily: '-orn',
+        phonemes: [
+          { tile: 'c', sound: '/k/', speak: 'kuh' },
+          { tile: 'or', sound: '/ɔːr/', speak: 'or' },
+          { tile: 'n', sound: '/n/', speak: 'nnn' }
+        ],
+        exampleEn: 'Sweet yellow corn is yummy to eat.',
+        exampleTh: 'ข้าวโพดสีเหลืองหวานอร่อยมาก',
+        distractors: [
+          { word: 'horn', emoji: '📯', th: 'แตร' },
+          { word: 'born', emoji: '👶', th: 'เกิด' }
+        ],
+        rhymesWith: ['horn', 'born', 'thorn']
+      },
+      {
+        id: 'fork',
+        word: 'fork',
+        th: 'ส้อม',
+        emoji: '🍴',
+        ipa: '/fɔːrk/',
+        rhymeFamily: '-ork',
+        phonemes: [
+          { tile: 'f', sound: '/f/', speak: 'fff' },
+          { tile: 'or', sound: '/ɔːr/', speak: 'or' },
+          { tile: 'k', sound: '/k/', speak: 'kuh' }
+        ],
+        exampleEn: 'I eat noodles with a shiny fork.',
+        exampleTh: 'หนูกินก๋วยเตี๋ยวด้วยส้อมเงางาม',
+        distractors: [
+          { word: 'cork', emoji: '🍾', th: 'จุกไม้ก๊อก' },
+          { word: 'pork', emoji: '🥩', th: 'เนื้อหมู' }
+        ],
+        rhymesWith: ['cork', 'pork', 'stork']
+      },
+      {
+        id: 'bird',
+        word: 'bird',
+        th: 'นก',
+        emoji: '🐦',
+        ipa: '/bɜːrd/',
+        rhymeFamily: '-ird',
+        phonemes: [
+          { tile: 'b', sound: '/b/', speak: 'buh' },
+          { tile: 'ir', sound: '/ɜːr/', speak: 'err' },
+          { tile: 'd', sound: '/d/', speak: 'duh' }
+        ],
+        exampleEn: 'A tiny blue bird sings in the tree.',
+        exampleTh: 'นกสีฟ้าตัวน้อยร้องเพลงบนต้นไม้',
+        distractors: [
+          { word: 'girl', emoji: '👧', th: 'เด็กผู้หญิง' },
+          { word: 'fish', emoji: '🐟', th: 'ปลา' }
+        ],
+        rhymesWith: ['third', 'word', 'heard']
+      },
+      {
+        id: 'surf',
+        word: 'surf',
+        th: 'เล่นเซิร์ฟ',
+        emoji: '🏄',
+        ipa: '/sɜːrf/',
+        rhymeFamily: '-urf',
+        phonemes: [
+          { tile: 's', sound: '/s/', speak: 'sss' },
+          { tile: 'ur', sound: '/ɜːr/', speak: 'err' },
+          { tile: 'f', sound: '/f/', speak: 'fff' }
+        ],
+        exampleEn: 'Watch the puppy surf on the waves!',
+        exampleTh: 'ดูลูกหมาน้อยเล่นเซิร์ฟบนเกลียวคลื่นสิ!',
+        distractors: [
+          { word: 'turn', emoji: '🔄', th: 'หมุน' },
+          { word: 'curl', emoji: '➰', th: 'ม้วน' }
+        ],
+        rhymesWith: ['turf']
+      }
+    ]
+  },
+  {
+    id: 'vowel-teams',
+    title: 'Dream Vowel Teams',
+    titleTh: 'คู่สระพลังเสียงยาว (ee, ea, oa, ai, oo)',
+    badgeEmoji: '⛵',
+    color: '#14b8a6',
+    minLevel: 3,
+    maxLevel: 6,
+    descriptionTh: 'สระ 2 ตัวเดินจับมือกันออกเสียงยาวชัดเจน เช่น b-oa-t → boat, m-oo-n → moon',
+    rewardSticker: {
+      id: 'stk_phonics_boat',
+      emoji: '⛵',
+      name: 'เรือใบคู่สระ',
+      enName: 'Vowel Team Sailboat',
+      rarity: 'legendary',
+      unitId: 'vowel-teams'
+    },
+    words: [
+      {
+        id: 'bee',
+        word: 'bee',
+        th: 'ผึ้ง',
+        emoji: '🐝',
+        ipa: '/biː/',
+        rhymeFamily: '-ee',
+        phonemes: [
+          { tile: 'b', sound: '/b/', speak: 'buh' },
+          { tile: 'ee', sound: '/iː/', speak: 'ee' }
+        ],
+        exampleEn: 'The busy bee visits a yellow flower.',
+        exampleTh: 'ผึ้งน้อยขยันบินไปหาน้ำหวานจากดอกไม้สีเหลือง',
+        distractors: [
+          { word: 'tree', emoji: '🌳', th: 'ต้นไม้' },
+          { word: 'sea', emoji: '🌊', th: 'ทะเล' }
+        ],
+        rhymesWith: ['tree', 'see', 'sea']
+      },
+      {
+        id: 'leaf',
+        word: 'leaf',
+        th: 'ใบไม้',
+        emoji: '🍃',
+        ipa: '/liːf/',
+        rhymeFamily: '-eaf',
+        phonemes: [
+          { tile: 'l', sound: '/l/', speak: 'lll' },
+          { tile: 'ea', sound: '/iː/', speak: 'ee' },
+          { tile: 'f', sound: '/f/', speak: 'fff' }
+        ],
+        exampleEn: 'A green leaf floats down the stream.',
+        exampleTh: 'ใบไม้สีเขียวลอยไปตามสายน้ำ',
+        distractors: [
+          { word: 'read', emoji: '📖', th: 'อ่าน' },
+          { word: 'bean', emoji: '🫘', th: 'ถั่ว' }
+        ],
+        rhymesWith: ['beef', 'chief', 'reef']
+      },
+      {
+        id: 'boat',
+        word: 'boat',
+        th: 'เรือ',
+        emoji: '⛵',
+        ipa: '/boʊt/',
+        rhymeFamily: '-oat',
+        phonemes: [
+          { tile: 'b', sound: '/b/', speak: 'buh' },
+          { tile: 'oa', sound: '/oʊ/', speak: 'oh' },
+          { tile: 't', sound: '/t/', speak: 'tuh' }
+        ],
+        exampleEn: 'We sail a little boat across the lake.',
+        exampleTh: 'พวกเราแล่นเรือลำน้อยข้ามทะเลสาบ',
+        distractors: [
+          { word: 'goat', emoji: '🐐', th: 'แพะ' },
+          { word: 'coat', emoji: '🧥', th: 'เสื้อโค้ต' }
+        ],
+        rhymesWith: ['goat', 'coat', 'float']
+      },
+      {
+        id: 'rain',
+        word: 'rain',
+        th: 'ฝน',
+        emoji: '🌧️',
+        ipa: '/reɪn/',
+        rhymeFamily: '-ain',
+        phonemes: [
+          { tile: 'r', sound: '/r/', speak: 'rrr' },
+          { tile: 'ai', sound: '/eɪ/', speak: 'ay' },
+          { tile: 'n', sound: '/n/', speak: 'nnn' }
+        ],
+        exampleEn: 'The soft rain brings a bright rainbow.',
+        exampleTh: 'ฝนตกเบาๆ พาสายรุ้งสดใสมาด้วย',
+        distractors: [
+          { word: 'train', emoji: '🚆', th: 'รถไฟ' },
+          { word: 'tail', emoji: '🐒', th: 'หาง' }
+        ],
+        rhymesWith: ['train', 'chain', 'pain']
+      },
+      {
+        id: 'moon',
+        word: 'moon',
+        th: 'ดวงจันทร์',
+        emoji: '🌙',
+        ipa: '/muːn/',
+        rhymeFamily: '-oon',
+        phonemes: [
+          { tile: 'm', sound: '/m/', speak: 'mmm' },
+          { tile: 'oo', sound: '/uː/', speak: 'ooo' },
+          { tile: 'n', sound: '/n/', speak: 'nnn' }
+        ],
+        exampleEn: 'The glowing moon shines at bedtime.',
+        exampleTh: 'ดวงจันทร์ส่องแสงอ่อนๆ เวลาก่อนนอน',
+        distractors: [
+          { word: 'spoon', emoji: '🥄', th: 'ช้อน' },
+          { word: 'star', emoji: '⭐', th: 'ดาว' }
+        ],
+        rhymesWith: ['spoon', 'soon', 'noon']
+      },
+      {
+        id: 'book',
+        word: 'book',
+        th: 'หนังสือ',
+        emoji: '📘',
+        ipa: '/bʊk/',
+        rhymeFamily: '-ook',
+        phonemes: [
+          { tile: 'b', sound: '/b/', speak: 'buh' },
+          { tile: 'oo', sound: '/ʊ/', speak: 'uh' },
+          { tile: 'k', sound: '/k/', speak: 'kuh' }
+        ],
+        exampleEn: 'Open your magic book and read with me!',
+        exampleTh: 'เปิดหนังสือวิเศษแล้วอ่านไปด้วยกันนะ!',
+        distractors: [
+          { word: 'look', emoji: '👀', th: 'มอง' },
+          { word: 'cook', emoji: '👨‍🍳', th: 'ทำอาหาร' }
+        ],
+        rhymesWith: ['look', 'cook', 'hook']
+      }
+    ]
   }
 ];
 

@@ -411,6 +411,22 @@ function openDb(customPath = null) {
       updated_at TEXT NOT NULL,
       PRIMARY KEY (student_id, date_key)
     );
+
+    CREATE TABLE IF NOT EXISTS student_custom_stories (
+      id TEXT PRIMARY KEY,
+      student_id TEXT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      title_th TEXT NOT NULL DEFAULT '',
+      hero_id TEXT NOT NULL DEFAULT '',
+      place_id TEXT NOT NULL DEFAULT '',
+      magic_item_id TEXT NOT NULL DEFAULT '',
+      weak_words_json TEXT NOT NULL DEFAULT '[]',
+      story_json TEXT NOT NULL,
+      date_key TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_custom_stories_student ON student_custom_stories(student_id, created_at DESC);
   `);
 
   // Safe schema migrations for existing databases

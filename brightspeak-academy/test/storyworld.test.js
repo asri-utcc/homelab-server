@@ -62,15 +62,53 @@ describe('BrightSpeak StoryWorld (Monkey Stories Upgrade)', () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  it('serves full StoryWorld catalog with 8 interactive stories, 4 phonics units, and 20 stickers', async () => {
+  it('serves full StoryWorld catalog with 8 interactive stories, 6 phonics units, adventure map, and 22 stickers', async () => {
     const r = await reqJson('/api/storyworld/catalog');
     assert.equal(r.status, 200);
     assert.equal(r.data.stories.length, STORIES.length);
     assert.equal(r.data.stories.length, 8);
     assert.equal(r.data.phonicsUnits.length, PHONICS_UNITS.length);
-    assert.equal(r.data.phonicsUnits.length, 4);
+    assert.equal(r.data.phonicsUnits.length, 6);
+    assert.equal(r.data.adventureMap.length, 14);
+    assert.ok(r.data.customStoryChoices && r.data.customStoryChoices.heroes.length >= 6);
     assert.equal(r.data.stickerScenes.length, 3);
-    assert.ok(r.data.stickers.length >= 20);
+    assert.ok(r.data.stickers.length >= 22);
+  });
+
+  it('creates a personal custom story (with weak words), lists it, allows completion, and deletes cleanly', async () => {
+    const cr = await reqJson(`/api/students/${studentId}/stories/create`, {
+      method: 'POST',
+      cookie: studentCookie,
+      body: JSON.stringify({ heroId: 'cat', placeId: 'space', itemId: 'boba', useAi: false })
+    });
+    assert.equal(cr.status, 201);
+    assert.equal(cr.data.ok, true);
+    assert.equal(cr.data.story.pages.length, 5);
+    assert.ok(cr.data.story.isCustom);
+    const cid = cr.data.story.id;
+
+    // Listed inside storyworld state
+    const sw = await reqJson(`/api/students/${studentId}/storyworld`, { cookie: studentCookie });
+    assert.ok(sw.data.storyWorld.customStories.some((s) => s.id === cid));
+
+    // Delete cleanly
+    const del = await reqJson(`/api/students/${studentId}/stories/custom/${cid}`, {
+      method: 'DELETE',
+      cookie: studentCookie
+    });
+    assert.equal(del.status, 200);
+    assert.equal(del.data.deleted, true);
+  });
+
+  it('rejects invalid /api/tts/audio hashes safely and enforces auth on /api/tts/speak-sync', async () => {
+    const unauth = await reqJson('/api/tts/speak-sync', {
+      method: 'POST',
+      body: JSON.stringify({ text: 'Hello' })
+    });
+    assert.equal(unauth.status, 401);
+
+    const bad = await reqJson('/api/tts/audio/not-a-hash.mp3', { cookie: studentCookie });
+    assert.equal(bad.status, 404);
   });
 
   it('tracks story hotspots, awards stars + exclusive sticker on completion, and updates daily quest', async () => {

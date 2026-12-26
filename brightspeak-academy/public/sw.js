@@ -8,7 +8,7 @@
  */
 
 const CACHE_PREFIX = 'brightspeak-pwa-';
-const CACHE_NAME = `${CACHE_PREFIX}v3`;
+const CACHE_NAME = `${CACHE_PREFIX}v4`;
 
 const PRECACHE_REL = [
   'manifest.webmanifest',
@@ -62,7 +62,7 @@ const OFFLINE_HTML = `<!DOCTYPE html>
   <div class="box">
     <div class="icon">🦁</div>
     <h1>เชื่อมต่อห้องเรียนไม่ได้ชั่วคราว</h1>
-    <p>น้องๆ หรือผู้ปกครองลองเช็กอินเทอร์เน็ตสักครู่นะคะ แล้วกดปุ่มด้านล่างเพื่อเข้าห้องเรียนใหม่ได้เลย</p>
+    <p>น้องๆ หรือผู้ปกครองลองเช็กอินเทอร์เน็ตสักครู่นะครับ แล้วกดปุ่มด้านล่างเพื่อเข้าห้องเรียนใหม่ได้เลย</p>
     <div class="tip">
       💡 <strong>เช็ก 2 อย่างบน iPad:</strong><br/>
       1. เชื่อมต่อ Wi-Fi หรืออินเทอร์เน็ตอยู่<br/>

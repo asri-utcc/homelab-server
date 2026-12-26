@@ -382,7 +382,7 @@ function buyShopItem(studentId, itemId, conn = getDb()) {
   if (!upd.changes) {
     const avail = Math.max(0, (Number(stu.total_stars) || 0) - (Number(stu.stars_spent) || 0));
     throw Object.assign(
-      new Error(`ดาวไม่พอค่ะ! ต้องใช้ ${item.cost} ⭐ (ตอนนี้มี ${avail} ⭐ — เข้าเรียนเพิ่มเพื่อสะสมดาวนะ!)`),
+      new Error(`ดาวไม่พอครับ! ต้องใช้ ${item.cost} ⭐ (ตอนนี้มี ${avail} ⭐ — เข้าเรียนเพิ่มเพื่อสะสมดาวนะ!)`),
       { status: 400, code: 'insufficient_stars' }
     );
   }
@@ -416,7 +416,7 @@ function equipShopItem(studentId, { itemId = null, avatarSprite = null, companio
     throw Object.assign(new Error('ไม่พบไอเทมที่ต้องการสวมใส่'), { status: 400 });
   }
   if (!owned.has(targetId)) {
-    throw Object.assign(new Error('ยังไม่ได้ปลดล็อกไอเทมนี้ค่ะ กรุณาแลกด้วยดาวก่อนนะ!'), { status: 403 });
+    throw Object.assign(new Error('ยังไม่ได้ปลดล็อกไอเทมนี้ครับ กรุณาแลกด้วยดาวก่อนนะ!'), { status: 403 });
   }
 
   const item = SHOP_ITEM_MAP.get(targetId);

@@ -347,6 +347,13 @@ function pruneTtsCache({ maxFiles = TTS_CACHE_MAX_FILES, maxBytes = TTS_CACHE_MA
           fs.unlinkSync(fullPath);
           continue;
         }
+        if (name.endsWith('.timings.json')) {
+          const mp3Pair = fullPath.replace(/\.timings\.json$/, '.mp3');
+          if (!fs.existsSync(mp3Pair)) {
+            try { fs.unlinkSync(fullPath); } catch (_) {}
+          }
+          continue;
+        }
         if (!name.endsWith('.mp3')) continue;
         files.push({ fullPath, size: st.size, mtimeMs: st.mtimeMs });
       } catch (_) {}
@@ -360,6 +367,8 @@ function pruneTtsCache({ maxFiles = TTS_CACHE_MAX_FILES, maxBytes = TTS_CACHE_MA
         if (!oldest) break;
         try {
           fs.unlinkSync(oldest.fullPath);
+          const timingPair = oldest.fullPath.replace(/\.mp3$/, '.timings.json');
+          if (fs.existsSync(timingPair)) fs.unlinkSync(timingPair);
           totalBytes -= oldest.size;
           removed += 1;
         } catch (_) {}
@@ -445,7 +454,95 @@ async function synthesizeStoryTts({ text, teacherId = 'maya', pace = 'normal' } 
     `--pitch=${pitch}`,
     '--text', clean
   ], outPath);
-  return { filePath: outPath, mimeType: 'audio/mpeg', cached, costThb: 0 };
+  return { filePath: outPath, hash, mimeType: 'audio/mpeg', cached, costThb: 0 };
+}
+
+const EDGE_TTS_PYTHON = path.join(path.dirname(env.EDGE_TTS_BIN), 'python');
+const EDGE_TTS_SYNC_SCRIPT = path.join(__dirname, 'edge-tts-sync.py');
+
+/**
+ * Generates cached Edge-TTS MP3 + exact WordBoundary timestamps JSON in ONE call!
+ * Enables true millisecond-accurate karaoke highlighting in StoryWorld.
+ */
+async function synthesizeStoryTtsWithTimings({ text, teacherId = 'maya', pace = 'normal' } = {}) {
+  const clean = String(text || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 420);
+  if (!clean) throw Object.assign(new Error('Text is required'), { status: 400 });
+  const teacher = getTeacher(teacherId || 'maya');
+  const baseVoice = (teacher && teacher.voices && teacher.voices.edge) || { voice: 'en-US-AvaNeural', rate: '-10%', pitch: '+2Hz' };
+  const rate = pace === 'bedtime' ? '-24%' : (pace === 'slow' ? '-20%' : (baseVoice.rate || '-10%'));
+  const pitch = pace === 'bedtime' ? '-4Hz' : (baseVoice.pitch || '+0Hz');
+  const hash = crypto.createHash('sha1').update(`storysync|${baseVoice.voice}|${rate}|${pitch}|${clean}`).digest('hex');
+  const outMp3 = path.join(TTS_CACHE_DIR, `story_${hash}.mp3`);
+  const outTimings = path.join(TTS_CACHE_DIR, `story_${hash}.timings.json`);
+
+  const readTimings = async () => {
+    try {
+      const raw = await fs.promises.readFile(outTimings, 'utf8');
+      const arr = JSON.parse(raw);
+      return Array.isArray(arr) ? arr : [];
+    } catch (_) {
+      return [];
+    }
+  };
+
+  if (fs.existsSync(outMp3) && fs.existsSync(outTimings)) {
+    return { hash, filePath: outMp3, timings: await readTimings(), mimeType: 'audio/mpeg', cached: true, costThb: 0 };
+  }
+  if (inFlightTts.has(outMp3)) {
+    await inFlightTts.get(outMp3);
+    return { hash, filePath: outMp3, timings: await readTimings(), mimeType: 'audio/mpeg', cached: true, costThb: 0 };
+  }
+  if (activeTtsJobs >= MAX_CONCURRENT_TTS) {
+    throw Object.assign(new Error('TTS busy, please retry'), { status: 503 });
+  }
+
+  fs.mkdirSync(TTS_CACHE_DIR, { recursive: true });
+  const tag = `${process.pid}.${crypto.randomBytes(4).toString('hex')}`;
+  const tmpMp3 = `${outMp3}.${tag}.tmp`;
+  const tmpTimings = `${outTimings}.${tag}.tmp`;
+
+  const job = (async () => {
+    activeTtsJobs += 1;
+    try {
+      await new Promise((resolve, reject) => {
+        const child = execFile(EDGE_TTS_PYTHON, [EDGE_TTS_SYNC_SCRIPT], { timeout: 18000 }, (err, _so, se) => {
+          if (err) reject(new Error(`edge-tts-sync failed: ${se || err.message}`));
+          else resolve();
+        });
+        child.stdin.end(JSON.stringify({
+          text: clean,
+          voice: baseVoice.voice,
+          rate,
+          pitch,
+          outMp3: tmpMp3,
+          outTimings: tmpTimings
+        }));
+      });
+      const st = fs.statSync(tmpMp3);
+      if (!st.size) throw new Error('edge-tts-sync produced empty mp3');
+      fs.renameSync(tmpMp3, outMp3);
+      if (fs.existsSync(tmpTimings)) fs.renameSync(tmpTimings, outTimings);
+      if (Math.random() < 0.05) pruneTtsCache();
+    } catch (err) {
+      try { if (fs.existsSync(tmpMp3)) fs.unlinkSync(tmpMp3); } catch (_) {}
+      try { if (fs.existsSync(tmpTimings)) fs.unlinkSync(tmpTimings); } catch (_) {}
+      throw err;
+    } finally {
+      activeTtsJobs = Math.max(0, activeTtsJobs - 1);
+      inFlightTts.delete(outMp3);
+    }
+  })();
+
+  inFlightTts.set(outMp3, job);
+  await job;
+  return { hash, filePath: outMp3, timings: await readTimings(), mimeType: 'audio/mpeg', cached: false, costThb: 0 };
+}
+
+function getCachedStoryTtsPath(hash) {
+  const clean = String(hash || '');
+  if (!/^[a-f0-9]{40}$/.test(clean)) return null;
+  const full = path.join(TTS_CACHE_DIR, `story_${clean}.mp3`);
+  return fs.existsSync(full) ? full : null;
 }
 
 async function synthesizeGeminiTts(text, teacherId, conn = getDb()) {
@@ -915,6 +1012,8 @@ module.exports = {
   callGeminiDirectBrain,
   synthesizeTeacherSpeech,
   synthesizeStoryTts,
+  synthesizeStoryTtsWithTimings,
+  getCachedStoryTtsPath,
   pruneTtsCache,
   createSimliSession,
   recordTelemetry,

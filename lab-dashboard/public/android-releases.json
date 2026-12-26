@@ -1,17 +1,17 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-26T23:21:13.995417+00:00",
+  "generatedAt": "2026-12-26T23:49:16.328980+00:00",
   "currentCertPrefix": "db9ace4bfa2a9aea",
-  "latestHomelabVersion": "1.11.0",
+  "latestHomelabVersion": "1.11.1",
   "recommendedFallbackVersion": "1.10.1",
-  "totalCount": 24,
-  "totalBytes": 1367188534,
+  "totalCount": 25,
+  "totalBytes": 1392824071,
   "apps": [
     {
       "id": "homelab",
       "name": "Homelab Portal",
       "packageName": "com.homelab.app",
-      "count": 23
+      "count": 24
     },
     {
       "id": "wattmeter",
@@ -21,6 +21,49 @@
     }
   ],
   "releases": [
+    {
+      "appId": "homelab",
+      "appName": "Homelab Portal",
+      "packageName": "com.homelab.app",
+      "version": "1.11.1",
+      "versionCode": 24,
+      "minSdk": 26,
+      "targetSdk": 35,
+      "fileName": "Homelab-v1.11.1.apk",
+      "downloadPath": "/downloads/Homelab-v1.11.1.apk",
+      "sizeBytes": 25635537,
+      "updatedAt": "2026-12-26T23:49:11.482096+00:00",
+      "sha256": "a82af4f541165adfa5fd54994cd2c818109ba7382d57c2c0f931b8201b125d45",
+      "certSha256": "db9ace4bfa2a9aea5f873154a5b57a8744f0fde33065b28f2decc76b5e8d980b",
+      "sameSigningKey": true,
+      "signingKeyGroup": "unified",
+      "isR8Slim": true,
+      "abis": [
+        "arm64-v8a"
+      ],
+      "anatomy": {
+        "arm64Bytes": 22381320,
+        "otherAbiBytes": 0,
+        "abiBytes": {
+          "arm64-v8a": 22381320
+        },
+        "libBytes": 22381320,
+        "dexCount": 1,
+        "dexBytes": 2385118,
+        "dexRawBytes": 5814620,
+        "resBytes": 734813,
+        "otherBytes": 134286
+      },
+      "channel": "latest",
+      "title": "แก้ด่วนหน้าจอดำ & กดแท็บไม่ติดใน v1.11.0 (ย้าย WebView cleanup ไป AndroidView.onRelease) + ปิดเสียงบี๊บซ้ำตอนเตือนด่าน",
+      "highlights": [
+        "แก้บัคจอดำ/กดแท็บล่างไม่ติดจาก Compose DisposableEffect(webViewRef) ทำลาย WebView หลังสร้าง 1 มิลลิวินาที — ย้ายการทำลาย WebView ไปไว้ใน AndroidView.onRelease เท่านั้น",
+        "ซ่อน WebView container (View.INVISIBLE) ระหว่างเปิดหน้าตั้งค่า Overlay กันทัช/คีย์บอร์ดทะลุ แต่คงหน้าแชทและสถานะเดิม 100% (ปิดตั้งค่ากลับทันที 0ms)",
+        "อัปเดตแถบแท็บด้านล่างตั้งแต่ onPageStarted ให้สลับแท็บหน้าหลัก/แชท AI/สุขภาพ/บริการ ตอบสนองทันที",
+        "ปุ่มล้างแคช WebView ล้างเฉพาะแคชไฟล์ ไม่ล้าง localStorage/การตั้งค่าหน้าเว็บ",
+        "ปิดเสียงบี๊บแจ้งเตือนซ้ำเมื่อเสียงพูดเตือนกล้อง/ด่านตรวจกำลังอ่านออกเสียง (Personal Map) + รักษาฟีเจอร์ประหยัดแบต/R8/arm64 ครบถ้วนจาก v1.11.0"
+      ]
+    },
     {
       "appId": "homelab",
       "appName": "Homelab Portal",
@@ -54,16 +97,11 @@
         "resBytes": 734819,
         "otherBytes": 134755
       },
-      "channel": "latest",
-      "title": "ยกเครื่องทั้งระบบ: แก้บัคหนัก ประหยัดแบต เร่งความเร็ว + หดขนาด APK ด้วย R8",
+      "channel": "stable",
+      "title": "⚠️ มีบัคหน้าจอดำ/กดแท็บไม่ติด (กรุณาอัปเดตเป็น v1.11.1 แทน) — ยกเครื่องระบบ & หดขนาด APK ด้วย R8",
       "highlights": [
-        "แก้แชร์รูป/ข้อความเข้า Homelab พังบนท่อ Tailscale ในตัว พร้อมย่อรูปอัตโนมัติตาม EXIF (<=2048px)",
-        "แก้ WebView รั่วแรม 80-150 MB เมื่อเปิด-ปิดหน้าตั้งค่า (เปิดแบบ Overlay ไม่รีโหลดหน้าแชท)",
-        "ลดการปลุก CPU เบื้องหลัง: Driving HUD และ Notification Listener เปลี่ยนเป็น event-driven (0 idle wakeup)",
-        "ปรับ Foreground Service รองรับ Android 15/16 (specialUse) กันโดนระบบฆ่าหลังครบ 6 ชม.",
-        "ปลดคอขวด tsbridge (MaxIdleConnsPerHost: 2 -> 32) และรองรับสลับ Wi-Fi/5G ทันที",
-        "ตัดไลบรารี x86_64 ของ Emulator ทิ้ง (เหลือ arm64-v8a) + เปิด R8 Shrinking ลดขนาดจาก 58.86 MB เหลือ 24.45 MB (DEX 4 ไฟล์ -> 1 ไฟล์)",
-        "สายโทร AI ปรับตามตัวตนที่ใช้งานจริงบนเซิร์ฟเวอร์ (ไอ้เท่ง/วาฮิด) อัตโนมัติ + พรีวอร์มสมองไวขึ้น ~5 วิ"
+        "⚠️ พบปัญหา Compose DisposableEffect(webViewRef) สั่งทำลาย WebView ทันทีหลังสร้าง 1ms — แก้ขาดแล้วใน v1.11.1",
+        "แก้แชร์รูป/ข้อความเข้า Homelab บนท่อ Tailscale, ลดการปลุก CPU เบื้องหลัง (HUD/Notification), FGS specialUse Android 16, ปลดคอขวด tsbridge (MaxIdleConnsPerHost: 2 -> 32) และเปิด R8 Shrinking"
       ]
     },
     {

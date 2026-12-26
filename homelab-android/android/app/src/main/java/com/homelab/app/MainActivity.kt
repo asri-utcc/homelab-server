@@ -15,7 +15,6 @@ import android.provider.ContactsContract
 import android.provider.Settings
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
-import android.webkit.WebStorage
 import android.webkit.WebView
 import android.widget.Toast
 import java.io.File
@@ -384,7 +383,6 @@ class MainActivity : FragmentActivity() {
                 clearCache(true)
                 destroy()
             }
-            WebStorage.getInstance().deleteAllData()
             Toast.makeText(this, "🧹 ล้างแคช WebView เรียบร้อยแล้ว", Toast.LENGTH_SHORT).show()
         }.onFailure {
             Toast.makeText(this, "ล้างแคชไม่สำเร็จ: ${it.message}", Toast.LENGTH_SHORT).show()

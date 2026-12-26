@@ -138,7 +138,8 @@ object NotificationHelper {
         title: String,
         body: String,
         url: String,
-        tag: String = ""
+        tag: String = "",
+        silent: Boolean = false
     ) {
         ensureChannels(context)
         if (!hasPostPermission(context)) return
@@ -169,8 +170,14 @@ object NotificationHelper {
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
-            .setDefaults(NotificationCompat.DEFAULT_ALL)
-            .apply { if (defaultSound != null) setSound(defaultSound) }
+            .apply {
+                if (silent) {
+                    setSilent(true)
+                } else {
+                    setDefaults(NotificationCompat.DEFAULT_ALL)
+                    if (defaultSound != null) setSound(defaultSound)
+                }
+            }
             .setContentIntent(pi)
             .build()
 

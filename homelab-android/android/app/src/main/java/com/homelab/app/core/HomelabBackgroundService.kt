@@ -152,7 +152,7 @@ class HomelabBackgroundService : Service() {
         runCatching { DrivingModeManager.stop() }
         runCatching { ScaleBleScanner.stop() }
         runCatching { DrivingHudOverlay.detach() }
-        runCatching { GeofenceManager.clear(applicationContext) }
+        runCatching { GeofenceManager.detach(applicationContext) }
         runCatching { VoiceAlertSpeaker.shutdown() }
         scope.cancel()
         super.onDestroy()
@@ -548,7 +548,8 @@ class HomelabBackgroundService : Service() {
 
                 // Personal Map alerts carry a short sentence to speak aloud (navigation audio stream)
                 val speakText = extra?.optString("speak").orEmpty()
-                if (speakText.isNotBlank() && app.vault.voiceAlertsEnabled) {
+                val willSpeak = speakText.isNotBlank() && app.vault.voiceAlertsEnabled
+                if (willSpeak) {
                     runCatching { VoiceAlertSpeaker.speak(this, speakText) }
                 }
 
@@ -584,7 +585,8 @@ class HomelabBackgroundService : Service() {
                     title = title,
                     body = body,
                     url = url,
-                    tag = tag
+                    tag = tag,
+                    silent = willSpeak
                 )
             }
         }

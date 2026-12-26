@@ -29,17 +29,23 @@ CURRENT_CERT_PREFIX = "db9ace4bfa2a9aea"
 
 # Curated accurate Thai release notes mapped by (appId, versionName)
 RELEASE_NOTES = {
-    ("homelab", "1.11.0"): {
-        "title": "ยกเครื่องทั้งระบบ: แก้บัคหนัก ประหยัดแบต เร่งความเร็ว + หดขนาด APK ด้วย R8",
+    ("homelab", "1.11.1"): {
+        "title": "แก้ด่วนหน้าจอดำ & กดแท็บไม่ติดใน v1.11.0 (ย้าย WebView cleanup ไป AndroidView.onRelease) + ปิดเสียงบี๊บซ้ำตอนเตือนด่าน",
         "channel": "latest",
         "highlights": [
-            "แก้แชร์รูป/ข้อความเข้า Homelab พังบนท่อ Tailscale ในตัว พร้อมย่อรูปอัตโนมัติตาม EXIF (<=2048px)",
-            "แก้ WebView รั่วแรม 80-150 MB เมื่อเปิด-ปิดหน้าตั้งค่า (เปิดแบบ Overlay ไม่รีโหลดหน้าแชท)",
-            "ลดการปลุก CPU เบื้องหลัง: Driving HUD และ Notification Listener เปลี่ยนเป็น event-driven (0 idle wakeup)",
-            "ปรับ Foreground Service รองรับ Android 15/16 (specialUse) กันโดนระบบฆ่าหลังครบ 6 ชม.",
-            "ปลดคอขวด tsbridge (MaxIdleConnsPerHost: 2 -> 32) และรองรับสลับ Wi-Fi/5G ทันที",
-            "ตัดไลบรารี x86_64 ของ Emulator ทิ้ง (เหลือ arm64-v8a) + เปิด R8 Shrinking ลดขนาดจาก 58.86 MB เหลือ 24.45 MB (DEX 4 ไฟล์ -> 1 ไฟล์)",
-            "สายโทร AI ปรับตามตัวตนที่ใช้งานจริงบนเซิร์ฟเวอร์ (ไอ้เท่ง/วาฮิด) อัตโนมัติ + พรีวอร์มสมองไวขึ้น ~5 วิ",
+            "แก้บัคจอดำ/กดแท็บล่างไม่ติดจาก Compose DisposableEffect(webViewRef) ทำลาย WebView หลังสร้าง 1 มิลลิวินาที — ย้ายการทำลาย WebView ไปไว้ใน AndroidView.onRelease เท่านั้น",
+            "ซ่อน WebView container (View.INVISIBLE) ระหว่างเปิดหน้าตั้งค่า Overlay กันทัช/คีย์บอร์ดทะลุ แต่คงหน้าแชทและสถานะเดิม 100% (ปิดตั้งค่ากลับทันที 0ms)",
+            "อัปเดตแถบแท็บด้านล่างตั้งแต่ onPageStarted ให้สลับแท็บหน้าหลัก/แชท AI/สุขภาพ/บริการ ตอบสนองทันที",
+            "ปุ่มล้างแคช WebView ล้างเฉพาะแคชไฟล์ ไม่ล้าง localStorage/การตั้งค่าหน้าเว็บ",
+            "ปิดเสียงบี๊บแจ้งเตือนซ้ำเมื่อเสียงพูดเตือนกล้อง/ด่านตรวจกำลังอ่านออกเสียง (Personal Map) + รักษาฟีเจอร์ประหยัดแบต/R8/arm64 ครบถ้วนจาก v1.11.0",
+        ],
+    },
+    ("homelab", "1.11.0"): {
+        "title": "⚠️ มีบัคหน้าจอดำ/กดแท็บไม่ติด (กรุณาอัปเดตเป็น v1.11.1 แทน) — ยกเครื่องระบบ & หดขนาด APK ด้วย R8",
+        "channel": "stable",
+        "highlights": [
+            "⚠️ พบปัญหา Compose DisposableEffect(webViewRef) สั่งทำลาย WebView ทันทีหลังสร้าง 1ms — แก้ขาดแล้วใน v1.11.1",
+            "แก้แชร์รูป/ข้อความเข้า Homelab บนท่อ Tailscale, ลดการปลุก CPU เบื้องหลัง (HUD/Notification), FGS specialUse Android 16, ปลดคอขวด tsbridge (MaxIdleConnsPerHost: 2 -> 32) และเปิด R8 Shrinking",
         ],
     },
     ("homelab", "1.10.1"): {

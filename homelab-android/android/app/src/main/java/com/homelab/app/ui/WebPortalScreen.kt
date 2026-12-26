@@ -212,36 +212,29 @@ fun WebPortalScreen(
     var keepScreenOn by remember { mutableStateOf(false) }
     var webViewCrashKey by remember { mutableIntStateOf(0) }
 
-    DisposableEffect(keepScreenOn, webViewRef) {
-        val wv = webViewRef
+    val currentWebView = webViewRef
+    DisposableEffect(keepScreenOn, currentWebView) {
         val activity = context.findActivity()
-        wv?.keepScreenOn = keepScreenOn
+        currentWebView?.keepScreenOn = keepScreenOn
         if (keepScreenOn) {
             activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } else {
             activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
         onDispose {
-            wv?.keepScreenOn = false
+            currentWebView?.keepScreenOn = false
             activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
     }
 
-    // Pause page JS shortly after the app leaves the screen (battery) and properly destroy WebView on dispose
-    DisposableEffect(webViewRef) {
-        val wv = webViewRef
-        if (wv != null) WebViewPowerGate.attach(wv)
+    // Pause page JS shortly after the app leaves the screen (battery).
+    // IMPORTANT: Capture the key value outside DisposableEffect and NEVER destroy WebView here!
+    // Actual WebView teardown happens strictly in AndroidView's onRelease callback so the initial
+    // webViewRef (null -> wv) transition can never dispose & kill the freshly created WebView.
+    DisposableEffect(currentWebView) {
+        if (currentWebView != null) WebViewPowerGate.attach(currentWebView)
         onDispose {
-            if (wv != null) {
-                WebViewPowerGate.detach(wv)
-                runCatching {
-                    wv.stopLoading()
-                    wv.setDownloadListener(null)
-                    wv.removeJavascriptInterface("HomelabAndroid")
-                    (wv.parent as? ViewGroup)?.removeView(wv)
-                    wv.destroy()
-                }
-            }
+            if (currentWebView != null) WebViewPowerGate.detach(currentWebView)
         }
     }
 
@@ -500,6 +493,7 @@ fun WebPortalScreen(
                             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                                 super.onPageStarted(view, url, favicon)
                                 keepScreenOn = false
+                                updateRouteFromUrl(url)
                             }
 
                             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
@@ -578,6 +572,28 @@ fun WebPortalScreen(
                     }
                     container.addView(webView)
                     container
+                },
+                update = { container ->
+                    val desired = if (settingsOverlayVisible) View.INVISIBLE else View.VISIBLE
+                    if (container.visibility != desired) {
+                        container.visibility = desired
+                    }
+                },
+                onRelease = { container ->
+                    val wv = (0 until container.childCount)
+                        .mapNotNull { container.getChildAt(it) as? WebView }
+                        .firstOrNull()
+                    if (wv != null) {
+                        WebViewPowerGate.detach(wv)
+                        if (webViewRef === wv) webViewRef = null
+                        runCatching {
+                            wv.stopLoading()
+                            wv.setDownloadListener(null)
+                            wv.removeJavascriptInterface("HomelabAndroid")
+                            container.removeView(wv)
+                            wv.destroy()
+                        }
+                    }
                 }
             )
             }

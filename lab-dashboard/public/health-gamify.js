@@ -103,26 +103,35 @@
         animation: wgFloatUp 1.25s cubic-bezier(.16,.84,.44,1) forwards;
       }
       .wg-shell {
-        display: flex; flex-direction: column; gap: 12px;
+        display: flex; flex-direction: column; gap: 9px;
       }
+      .wg-top-grid {
+        display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 9px; align-items: stretch;
+      }
+      @media (max-width: 980px) {
+        .wg-top-grid { grid-template-columns: 1fr; }
+      }
+      .wg-shell.compact .wg-top-grid { grid-template-columns: 1fr; }
       .wg-rpg-bar {
-        display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center;
-        padding: 12px 14px; border-radius: 18px;
+        display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center;
+        padding: 10px 12px; border-radius: 16px;
         background: linear-gradient(135deg, rgba(14, 24, 40, 0.96), rgba(10, 32, 34, 0.90));
         border: 1px solid rgba(16, 217, 152, 0.28);
-        box-shadow: 0 12px 30px rgba(0, 0, 0, 0.34);
+        box-shadow: 0 10px 26px rgba(0, 0, 0, 0.30);
       }
+      .wg-shell.compact .wg-rpg-bar { grid-template-columns: auto 1fr; gap: 8px; }
+      .wg-shell.compact .wg-wahid-mood { grid-column: 1 / -1; max-width: none; }
       @media (max-width: 680px) {
         .wg-rpg-bar { grid-template-columns: auto 1fr; }
-        .wg-wahid-mood { grid-column: 1 / -1; }
+        .wg-wahid-mood { grid-column: 1 / -1; max-width: none; }
       }
       .wg-flame-box {
-        display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 14px;
+        display: flex; align-items: center; gap: 7px; padding: 5px 9px; border-radius: 13px;
         background: rgba(6, 11, 20, 0.65); border: 1px solid rgba(245, 176, 65, 0.32);
       }
       .wg-xp-track {
-        height: 9px; border-radius: 999px; background: rgba(148, 163, 184, 0.14);
-        overflow: hidden; margin-top: 5px;
+        height: 8px; border-radius: 999px; background: rgba(148, 163, 184, 0.14);
+        overflow: hidden; margin-top: 4px;
       }
       .wg-xp-fill {
         height: 100%; border-radius: 999px;
@@ -130,19 +139,19 @@
         transition: width .55s cubic-bezier(.22,1,.36,1);
       }
       .wg-wahid-mood {
-        display: flex; align-items: center; gap: 9px; padding: 8px 12px; border-radius: 13px;
+        display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 12px;
         background: rgba(16, 217, 152, 0.08); border: 1px solid rgba(16, 217, 152, 0.24);
-        max-width: 380px; font-size: 12.5px; line-height: 1.45; color: #E2E8F0;
+        max-width: 280px; font-size: 12px; line-height: 1.4; color: #E2E8F0;
       }
       .wg-boss-card {
-        padding: 13px 15px; border-radius: 16px;
+        padding: 10px 13px; border-radius: 16px; display: flex; flex-direction: column; justify-content: center;
         background: linear-gradient(135deg, rgba(30, 14, 24, 0.88), rgba(14, 21, 35, 0.94));
         border: 1px solid rgba(244, 79, 109, 0.32);
       }
       .wg-boss-card.hit { animation: wgBossHit .35s ease; }
       .wg-boss-hp-track {
-        height: 14px; border-radius: 999px; background: rgba(15, 23, 42, 0.9);
-        border: 1px solid rgba(244, 79, 109, 0.35); overflow: hidden; margin: 7px 0;
+        height: 12px; border-radius: 999px; background: rgba(15, 23, 42, 0.9);
+        border: 1px solid rgba(244, 79, 109, 0.35); overflow: hidden; margin: 6px 0;
         position: relative;
       }
       .wg-boss-hp-fill {
@@ -150,15 +159,29 @@
         background: linear-gradient(90deg, #F44F6D, #FB923C, #F5B041);
         transition: width .6s cubic-bezier(.22,1,.36,1);
       }
+      .wg-quests-head {
+        display: flex; align-items: center; justify-content: space-between; gap: 6px;
+        flex-wrap: wrap; margin-bottom: 6px;
+      }
       .wg-quests-grid {
-        display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px;
+        display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px;
       }
       @media (max-width: 960px) { .wg-quests-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-      @media (max-width: 460px) { .wg-quests-grid { grid-template-columns: 1fr; } }
+      @media (max-width: 520px) { .wg-quests-grid { grid-template-columns: 1fr; } }
+      .wg-shell.compact .wg-quests-grid { grid-template-columns: 1fr; }
       .wg-quest {
-        padding: 11px 12px; border-radius: 14px; display: flex; flex-direction: column; gap: 6px;
+        padding: 9px 11px; border-radius: 13px; display: flex; flex-direction: column; gap: 4px;
         background: rgba(14, 22, 36, 0.9); border: 1px solid rgba(148, 163, 184, 0.16);
         transition: border-color .2s ease, transform .15s ease;
+      }
+      .wg-quest-top {
+        display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      }
+      .wg-quest-title {
+        font-size: 12px; color: #F4F2EC; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      }
+      .wg-quest-xp {
+        font-size: 11px; font-weight: 800; color: #6EE7B7; white-space: nowrap; flex: none;
       }
       .wg-quest.ready {
         border-color: rgba(245, 176, 65, 0.65);
@@ -352,76 +375,78 @@
     const compact = Boolean(opts.compact);
 
     containerEl.innerHTML = `
-      <div class="wg-shell">
-        <div class="wg-rpg-bar">
-          <div class="wg-flame-box" title="สตรีคความสม่ำเสมอ">
-            <canvas id="${uid}_flame" width="32" height="36" style="width:28px;height:32px;display:block;"></canvas>
-            <div>
-              <div style="font-size:17px;font-weight:800;line-height:1;color:#FDE68A;">${gamify.streakDays || 0} วัน</div>
-              <div style="font-size:10.5px;color:#94A3B8;font-weight:600;">สตรีคต่อเนื่อง</div>
-            </div>
-          </div>
-
-          <div style="min-width:0;">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                <span style="font-size:12px;font-weight:800;padding:2px 8px;border-radius:999px;background:rgba(16,217,152,0.18);border:1px solid rgba(16,217,152,0.45);color:#6EE7B7;">Lv.${gamify.level || 1}</span>
-                <b style="font-size:13.5px;color:#F4F2EC;">${esc(rank.icon)} ${esc(rank.title)}</b>
+      <div class="wg-shell${compact ? ' compact' : ''}">
+        <div class="wg-top-grid">
+          <div class="wg-rpg-bar">
+            <div class="wg-flame-box" title="สตรีคความสม่ำเสมอ">
+              <canvas id="${uid}_flame" width="32" height="36" style="width:28px;height:32px;display:block;"></canvas>
+              <div>
+                <div style="font-size:16px;font-weight:800;line-height:1;color:#FDE68A;white-space:nowrap;">${gamify.streakDays || 0} วัน</div>
+                <div style="font-size:10px;color:#94A3B8;font-weight:600;white-space:nowrap;">สตรีคต่อเนื่อง</div>
               </div>
-              <span style="font-size:11.5px;color:#94A3B8;font-weight:700;">${fmt(gamify.xpIntoLevel)} / ${fmt(gamify.xpNeededForNext)} XP · วันนี้ +${fmt(gamify.todayXp)}</span>
             </div>
-            <div class="wg-xp-track"><div class="wg-xp-fill" style="width:${gamify.levelPct || 0}%;"></div></div>
+
+            <div style="min-width:0;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
+                <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0;">
+                  <span style="font-size:11.5px;font-weight:800;padding:2px 8px;border-radius:999px;background:rgba(16,217,152,0.18);border:1px solid rgba(16,217,152,0.45);color:#6EE7B7;white-space:nowrap;">Lv.${gamify.level || 1}</span>
+                  <b style="font-size:13px;color:#F4F2EC;white-space:nowrap;">${esc(rank.icon)} ${esc(rank.title)}</b>
+                </div>
+                <span style="font-size:11px;color:#94A3B8;font-weight:700;white-space:nowrap;">${fmt(gamify.xpIntoLevel)}/${fmt(gamify.xpNeededForNext)} XP · +${fmt(gamify.todayXp)}</span>
+              </div>
+              <div class="wg-xp-track"><div class="wg-xp-fill" style="width:${gamify.levelPct || 0}%;"></div></div>
+            </div>
+
+            <div class="wg-wahid-mood">
+              <span style="font-size:18px;line-height:1;flex:none;">🎩</span>
+              <div style="flex:1;min-width:0;">${esc(comp.line || 'พร้อมลุยวันนี้ครับนายท่าน!')}</div>
+              <button type="button" id="${uid}_sfx" title="เปิด/ปิดเสียงเอฟเฟกต์" style="border:1px solid rgba(148,163,184,0.28);background:rgba(8,14,26,0.7);color:#CBD5E1;border-radius:9px;padding:4px 7px;font-size:12px;cursor:pointer;flex:none;">${sfxEnabled ? '🔊' : '🔇'}</button>
+            </div>
           </div>
 
-          <div class="wg-wahid-mood">
-            <span style="font-size:20px;line-height:1;">🎩</span>
-            <div style="flex:1;min-width:0;">${esc(comp.line || 'พร้อมลุยวันนี้ครับนายท่าน!')}</div>
-            <button type="button" id="${uid}_sfx" title="เปิด/ปิดเสียงเอฟเฟกต์" style="border:1px solid rgba(148,163,184,0.28);background:rgba(8,14,26,0.7);color:#CBD5E1;border-radius:9px;padding:4px 7px;font-size:12px;cursor:pointer;">${sfxEnabled ? '🔊' : '🔇'}</button>
-          </div>
-        </div>
-
-        <div class="wg-boss-card" id="${uid}_boss">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-            <div>
-              <span style="font-size:11px;font-weight:800;color:#FDA4AF;letter-spacing:.03em;">⚔️ สนามรบไขมันช่องท้อง (VISCERAL BOSS)</span>
-              <div style="font-size:14.5px;font-weight:800;color:#FFF1F2;margin-top:2px;">🔥 ${esc(boss.stageTitle || 'พิชิตเป้าหมาย')}</div>
+          <div class="wg-boss-card" id="${uid}_boss">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+              <div style="min-width:0;">
+                <span style="font-size:10.5px;font-weight:800;color:#FDA4AF;letter-spacing:.02em;">⚔️ VISCERAL BOSS</span>
+                <div style="font-size:13.5px;font-weight:800;color:#FFF1F2;margin-top:1px;">🔥 ${esc(boss.stageTitle || 'พิชิตเป้าหมาย')}</div>
+              </div>
+              <div style="text-align:right;white-space:nowrap;">
+                <div style="font-size:12px;font-weight:800;color:#FDE68A;">⚔️ −${fmt(boss.todayDmg)} DMG</div>
+                <div style="font-size:10.5px;color:#CBD5E1;">อีก <b>${boss.stageHpRemainKg ?? '—'} กก.</b> ถึง ${boss.nextGateKg ?? 100} กก.</div>
+              </div>
             </div>
-            <div style="text-align:right;">
-              <div style="font-size:13px;font-weight:800;color:#FDE68A;">⚔️ ดาเมจวันนี้ −${fmt(boss.todayDmg)} DMG</div>
-              <div style="font-size:11.5px;color:#CBD5E1;">เหลืออีก <b>${boss.stageHpRemainKg ?? '—'} กก.</b> ทะลุด่าน ${boss.nextGateKg ?? 100} กก.</div>
+            <div class="wg-boss-hp-track">
+              <div class="wg-boss-hp-fill" style="width:${boss.stageHpPct ?? 65}%;"></div>
             </div>
-          </div>
-          <div class="wg-boss-hp-track">
-            <div class="wg-boss-hp-fill" style="width:${boss.stageHpPct ?? 65}%;"></div>
-          </div>
-          <div style="display:flex;justify-content:space-between;font-size:11.5px;color:#94A3B8;flex-wrap:wrap;gap:6px;">
-            <span>ปัจจุบัน <b style="color:#F4F2EC;">${boss.currentKg ?? '—'} กก.</b></span>
-            <span>เป้าหมายรวม <b style="color:#6EE7B7;">${boss.goalKg ?? 80} กก.</b> (คืบหน้า ${boss.overallPct ?? 0}%)</span>
+            <div style="display:flex;justify-content:space-between;font-size:11px;color:#94A3B8;flex-wrap:wrap;gap:6px;">
+              <span>ปัจจุบัน <b style="color:#F4F2EC;">${boss.currentKg ?? '—'} กก.</b></span>
+              <span>เป้า <b style="color:#6EE7B7;">${boss.goalKg ?? 80} กก.</b> (${boss.overallPct ?? 0}%)</span>
+            </div>
           </div>
         </div>
 
         <div>
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:7px;">
-            <b style="font-size:13px;color:#E2E8F0;">🎁 ภารกิจรายวัน (ทำครบแตะรับรางวัล XP + ตีบอส!)</b>
-            ${gamify.unclaimedQuests > 0 ? `<span style="font-size:11.5px;font-weight:800;color:#FDE68A;">✨ มี ${gamify.unclaimedQuests} รางวัลรอรับ!</span>` : `<span style="font-size:11.5px;color:#94A3B8;">อัปเดตสดจากนาฬิกา &amp; บันทึกจริง</span>`}
+          <div class="wg-quests-head">
+            <b style="font-size:12.5px;color:#E2E8F0;">🎁 ภารกิจรายวัน (แตะรับ XP + ตีบอส!)</b>
+            ${gamify.unclaimedQuests > 0 ? `<span style="font-size:11px;font-weight:800;color:#FDE68A;white-space:nowrap;">✨ มี ${gamify.unclaimedQuests} รางวัลรอรับ!</span>` : `<span style="font-size:10.5px;color:#94A3B8;white-space:nowrap;">อัปเดตสดจากข้อมูลจริง</span>`}
           </div>
-          <div class="wg-quests-grid" style="${compact ? 'grid-template-columns:repeat(2,minmax(0,1fr));' : ''}">
+          <div class="wg-quests-grid">
             ${quests.map((q) => `
               <div class="wg-quest ${q.completed && !q.claimed ? 'ready' : q.claimed ? 'claimed' : ''}">
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
-                  <b style="font-size:12.5px;color:#F4F2EC;">${esc(q.icon)} ${esc(q.title)}</b>
-                  <span style="font-size:11px;font-weight:800;color:#6EE7B7;">+${q.xp} XP</span>
+                <div class="wg-quest-top">
+                  <b class="wg-quest-title">${esc(q.icon)} ${esc(q.title)}</b>
+                  <span class="wg-quest-xp">+${q.xp} XP</span>
                 </div>
-                <div style="font-size:11.5px;color:#94A3B8;">${esc(q.desc)}</div>
+                <div style="font-size:11px;color:#94A3B8;line-height:1.3;">${esc(q.desc)}</div>
                 <div class="wg-q-bar"><i style="width:${q.pct}%;"></i></div>
-                <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;color:#CBD5E1;">
+                <div style="display:flex;align-items:center;justify-content:space-between;font-size:10.5px;color:#CBD5E1;">
                   <span>${fmt(q.progress)} / ${fmt(q.target)} ${esc(q.unit)}</span>
                   <span>${q.pct}%</span>
                 </div>
                 ${q.completed && !q.claimed
                   ? `<button type="button" class="wg-claim-btn" data-claim-quest="${esc(q.key)}">🎁 รับรางวัล +${q.xp} XP!</button>`
                   : q.claimed
-                    ? `<div style="font-size:11.5px;font-weight:700;color:#6EE7B7;text-align:center;">✅ รับรางวัลแล้ว</div>`
+                    ? `<div style="font-size:11px;font-weight:700;color:#6EE7B7;text-align:center;">✅ รับรางวัลแล้ว</div>`
                     : ''}
               </div>`).join('')}
           </div>

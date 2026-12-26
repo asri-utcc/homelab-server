@@ -92,7 +92,7 @@
       onUpdated: (newProf) => {
         if (DASH) DASH.avatar = newProf;
         if (bio3dStage) {
-          bio3dStage.loadModel(newProf.glbUrl, newProf.isCustomGlb ? `🎭 ${newProf.customGlbLabel}` : '🧬 3D Bio-Twin ส่วนตัว');
+          bio3dStage.loadModel(newProf.glbUrl, newProf.isCustomGlb ? '🎭 3D ส่วนตัว' : '🧬 3D Bio-Twin');
           bio3dStage.applyDna(newProf.dna);
         }
         if (studio3dStage) {
@@ -163,7 +163,7 @@
         startKg,
         height: 360,
         animKey: 'idle',
-        badge: av?.isCustomGlb ? `🎭 ${av.customGlbLabel || '3D Avatar ส่วนตัว'}` : '🧬 3D Bio-Twin (หมุน 360°)',
+        badge: av?.isCustomGlb ? '🎭 3D ส่วนตัว (MPFB2)' : '🧬 3D Bio-Twin',
       });
 
       const slider = $('bt3d-weight-slider');

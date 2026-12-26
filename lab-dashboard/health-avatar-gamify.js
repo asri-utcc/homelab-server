@@ -617,13 +617,13 @@ function createHealthAvatarGamify({ logger = console } = {}) {
         const sleep = dashSummary.forensics?.sleep || {};
 
         // Base telemetry XP earned naturally from real database activity (retroactive + live!)
-        const waterMl = Number(w.waterMl || 0);
-        const waterGoal = Number(w.waterGoalMl || 2600);
+        const waterMl = Number(w.water ?? w.waterMl ?? 0);
+        const waterGoal = Number(w.targets?.waterMl ?? w.waterGoalMl ?? 2600);
         const mealsCount = Array.isArray(w.meals) ? w.meals.length : 0;
         const steps = Number(w.steps || 0);
         const stepGoal = Number(w.stepGoal || 8000);
         const workoutsToday = Array.isArray(w.workouts) ? w.workouts.length : 0;
-        const habitsDone = habits.filter((h) => h.done).length;
+        const habitsDone = habits.filter((h) => h.doneToday || h.done).length;
         const habitsTotal = Math.max(1, habits.length || 6);
 
         // Claimed quests for today
@@ -697,7 +697,7 @@ function createHealthAvatarGamify({ logger = console } = {}) {
         const rank = rankForLevel(lvInfo.level);
 
         // Streak calculation (combine weightCoach streak + active gamify/habit days)
-        const streakDays = Math.max(Number(w.streak || 0), (habitsDone > 0 || mealsCount > 0 || workoutsToday > 0 || waterMl > 0) ? 1 : 0);
+        const streakDays = Math.max(Number(p.streak ?? w.streak ?? 0), (habitsDone > 0 || mealsCount > 0 || workoutsToday > 0 || waterMl > 0) ? 1 : 0);
         const flameTier = streakDays >= 21 ? 'emerald_legend' : streakDays >= 7 ? 'crimson' : streakDays >= 3 ? 'amber' : 'spark';
 
         // Multi-stage Visceral Fat Boss Battle Arena!

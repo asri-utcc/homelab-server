@@ -929,9 +929,9 @@ function mountAvatarStage(containerEl, opts = {}) {
         <div style="font-size:12.5px;color:#CBD5E1;font-weight:600;">กำลังปลุกอวาตาร์ 3D Bio-Twin…</div>
       </div>
       <div id="${uid}_hud_top" style="position:absolute;top:10px;left:10px;right:10px;display:flex;justify-content:space-between;align-items:flex-start;gap:8px;pointer-events:none;z-index:4;">
-        <div style="display:flex;flex-wrap:wrap;gap:5px;pointer-events:auto;">
-          <span id="${uid}_badge" style="font-size:11px;font-weight:700;padding:4px 9px;border-radius:999px;background:rgba(8,14,26,0.78);border:1px solid rgba(16,217,152,0.42);color:#6EE7B7;backdrop-filter:blur(8px);">🧬 3D Bio-Twin</span>
-          <span id="${uid}_phase_pill" style="display:none;font-size:11px;font-weight:600;padding:4px 9px;border-radius:999px;background:rgba(8,14,26,0.78);border:1px solid rgba(56,189,248,0.38);color:#BAE6FD;backdrop-filter:blur(8px);"></span>
+        <div style="display:flex;flex-wrap:wrap;gap:5px;pointer-events:auto;min-width:0;max-width:${compact ? '56%' : '62%'};">
+          <span id="${uid}_badge" style="font-size:11px;font-weight:700;padding:4px 9px;border-radius:999px;background:rgba(8,14,26,0.82);border:1px solid rgba(16,217,152,0.42);color:#6EE7B7;backdrop-filter:blur(8px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;">🧬 3D Bio-Twin</span>
+          <span id="${uid}_phase_pill" style="display:none;font-size:11px;font-weight:600;padding:4px 9px;border-radius:999px;background:rgba(8,14,26,0.78);border:1px solid rgba(56,189,248,0.38);color:#BAE6FD;backdrop-filter:blur(8px);white-space:nowrap;"></span>
         </div>
         ${showControls ? `
         <div style="display:flex;gap:4px;pointer-events:auto;">
@@ -941,8 +941,8 @@ function mountAvatarStage(containerEl, opts = {}) {
           <button type="button" data-av-auto="1" title="หมุน 360° อัตโนมัติ" style="border:1px solid rgba(148,163,184,0.28);background:rgba(8,14,26,0.76);color:#E2E8F0;border-radius:9px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;backdrop-filter:blur(8px);">360°</button>
         </div>` : ''}
       </div>
-      <div id="${uid}_hud_bot" style="position:absolute;bottom:10px;left:10px;right:10px;display:flex;justify-content:space-between;align-items:center;gap:8px;pointer-events:none;z-index:4;">
-        <div id="${uid}_breath" style="font-size:11.5px;font-weight:700;padding:4px 10px;border-radius:10px;background:rgba(8,14,26,0.78);border:1px solid rgba(148,163,184,0.22);color:#E2E8F0;backdrop-filter:blur(8px);">ลากเพื่อหมุน 360° · ซูมได้</div>
+      <div id="${uid}_hud_bot" style="position:absolute;bottom:8px;left:10px;right:10px;display:flex;justify-content:space-between;align-items:center;gap:8px;pointer-events:none;z-index:4;">
+        <div id="${uid}_breath" style="font-size:10.5px;font-weight:700;padding:3px 9px;border-radius:999px;background:rgba(8,14,26,0.68);border:1px solid rgba(148,163,184,0.2);color:#CBD5E1;backdrop-filter:blur(6px);white-space:nowrap;">หมุน 360° · ซูมได้</div>
         ${showControls && !compact ? `
         <div style="display:flex;gap:4px;pointer-events:auto;">
           <button type="button" data-av-spd="0.5" style="border:1px solid rgba(148,163,184,0.26);background:rgba(8,14,26,0.76);color:#CBD5E1;border-radius:8px;padding:3px 7px;font-size:11px;font-weight:700;cursor:pointer;">0.5×</button>
@@ -1230,7 +1230,7 @@ function mountAvatarStage(containerEl, opts = {}) {
       const spec = EXERCISE_SPECS[state.animKey] || EXERCISE_SPECS.idle;
       setCameraPreset(opts.camera || spec.camera || 'front34', true);
       if (badgeEl) {
-        badgeEl.textContent = label || (opts.badge || '🧬 3D Bio-Twin (หมุน 360°)');
+        badgeEl.textContent = label || (opts.badge || '🧬 3D Bio-Twin');
       }
       loadingEl.style.opacity = '0';
       setTimeout(() => { if (loadingEl) loadingEl.style.display = 'none'; }, 260);
@@ -1385,7 +1385,7 @@ function mountAvatarStage(containerEl, opts = {}) {
         }
         if (breathEl) {
           breathEl.textContent = state.animKey === 'idle'
-            ? 'หมุน 360° ได้ · ซูมดูสัดส่วนได้'
+            ? 'หมุน 360° · ซูมได้'
             : `🌬️ ${st.breathTxt} · ${st.phaseTxt}`;
         }
       }

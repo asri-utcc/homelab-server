@@ -17,8 +17,8 @@
 </script>
 <script src="/lab-ux.js?v=20261216-1" defer></script>
 <script src="/health-animations.js?v=20261226-3"></script>
-<script src="/health-gamify.js?v=20261226-5"></script>
-<script type="module" src="/health-avatar-3d.js?v=20261226-5"></script>
+<script src="/health-gamify.js?v=20261226-6"></script>
+<script type="module" src="/health-avatar-3d.js?v=20261226-6"></script>
 <style>
   :root {
     --bg: #06090F; --surface: #0C121D; --surface-2: #121B2B; --border: rgba(148,163,184,0.15);
@@ -72,8 +72,20 @@
   html[data-bar-mode="float"] .toast { bottom: calc(64px + env(safe-area-inset-bottom)); }
   .native-bar { display: none; gap: 8px; margin-bottom: 10px; }
   html.is-native .native-bar, html.in-homelab-android .native-bar { display: flex; }
-  .mode-badge { display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; font-weight: 700; padding: 2px 7px; border-radius: 999px;
-    background: rgba(16,217,152,0.14); color: #6EE7B7; border: 1px solid rgba(16,217,152,0.32); vertical-align: middle; }
+  .mode-badge { display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+    background: rgba(16,217,152,0.14); color: #6EE7B7; border: 1px solid rgba(16,217,152,0.32); vertical-align: middle; white-space: nowrap; flex: none; }
+  .ifthen-m { display: flex; flex-direction: column; gap: 6px; padding: 10px 11px; border-radius: 12px; background: rgba(14,22,36,0.88); border: 1px solid rgba(139,133,255,0.28); margin-bottom: 8px; }
+  .ifthen-m .if-txt { font-size: 12.5px; font-weight: 700; color: var(--ink); line-height: 1.45; }
+  .ifthen-m .then-txt { font-size: 12px; color: #CBD5E1; line-height: 1.45; }
+  .glp-m { display: flex; gap: 9px; align-items: flex-start; padding: 8px 0; border-top: 1px solid var(--border); }
+  .glp-m:first-child { border-top: 0; padding-top: 2px; }
+  .glp-m .n { width: 22px; height: 22px; border-radius: 999px; flex: none; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 800; background: rgba(16,217,152,0.18); color: #6EE7B7; border: 1px solid rgba(16,217,152,0.42); }
+  .glp-m.done .n { background: var(--emerald); color: #052e16; }
+  .cause-m { padding: 8px 10px; border-radius: 11px; background: rgba(245,176,65,0.08); border: 1px solid rgba(245,176,65,0.26); margin-bottom: 7px; font-size: 12px; line-height: 1.5; }
+  .phase-pills-m { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; margin-bottom: 8px; }
+  .phase-pills-m button { flex: none; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--muted); font-size: 11.5px; font-weight: 700; cursor: pointer; font-family: inherit; white-space: nowrap; }
+  .phase-pills-m button.on { background: rgba(16,217,152,0.18); border-color: var(--emerald); color: #6EE7B7; }
+  .native-bar.hidden-on-tab { display: none !important; }
   .mode-seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
   .mode-seg button { min-height: 44px; padding: 7px 6px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface);
     color: var(--muted); font-size: 12px; font-weight: 700; cursor: pointer; font-family: inherit; line-height: 1.25; }
@@ -293,7 +305,7 @@
     </div>
 
     <div class="card" id="bioReadinessCard">
-      <h3>📊 ความพร้อมระบบเผาผลาญ (Metabolic Readiness) <small id="bioAiGrade"></small></h3>
+      <h3>📊 ความพร้อมระบบเผาผลาญ (Metabolic Readiness) <small id="bioAiGrade" style="white-space:nowrap;flex:none;"></small></h3>
       <div id="bioHeadline" style="font-size:13.5px;font-weight:700;line-height:1.5;margin-bottom:8px;">กำลังเชื่อมต่อเครื่องยนต์ Bio-OS AI…</div>
       <div id="bioSubbars" style="margin-bottom:10px;"></div>
       <div id="bioMission" style="display:none;padding:10px 12px;border-radius:12px;background:rgba(16,217,152,0.10);border:1px solid rgba(16,217,152,0.32);margin-bottom:8px;font-size:12.5px;line-height:1.5;"></div>
@@ -327,6 +339,18 @@
       </div>
     </div>
 
+    <div class="card" id="bioSciCard" style="display:none;">
+      <h3>🔬 สัญญาณวิทยาศาสตร์ &amp; ลำดับการกิน GLP-1</h3>
+      <div class="grid3" id="bioSciTiles" style="margin-bottom:8px;"></div>
+      <div id="bioGlpSteps"></div>
+    </div>
+
+    <div class="card" id="bioAiDetailCard" style="display:none;">
+      <h3>🔍 ต้นเหตุสำคัญ &amp; เมนูฮาลาลวันนี้ (AI)</h3>
+      <div id="bioRootCauses"></div>
+      <div id="bioHalalPlan" style="margin-top:8px;"></div>
+    </div>
+
     <div class="card" id="bioRisksCard" style="display:none;">
       <h3>🚨 เรดาร์จุดรั่วพฤติกรรม 14 วัน</h3>
       <div id="bioRisksList"></div>
@@ -340,6 +364,22 @@
     <div class="card" id="bioHabitsCard">
       <h3>✅ พันธสัญญานิสัยรายวัน <small id="bioHabitsPill">0/0</small></h3>
       <div id="mobileHabitsList"></div>
+      <div class="row" style="margin-top:8px;flex-wrap:nowrap;">
+        <input id="mobHabitNew" placeholder="เพิ่มนิสัยใหม่ เช่น งดชาเย็นหลัง 14:00 น." onkeydown="if(event.key==='Enter')addMobileHabit()">
+        <button type="button" class="btn sm pri" style="flex:none;" onclick="addMobileHabit()">+ เพิ่ม</button>
+      </div>
+    </div>
+
+    <div class="card" id="bioIfThenCard">
+      <h3>🛡️ เกราะพฤติกรรม If-Then <small id="bioIfThenWins">ชนะ 0 ครั้ง</small></h3>
+      <div id="mobileIfThenList"></div>
+      <div style="display:grid;gap:6px;margin-top:8px;">
+        <input id="mobIfTrigger" placeholder="ถ้า… (เช่น หลัง 20:30 น. อยากกินของหวาน)">
+        <div class="row" style="flex-wrap:nowrap;">
+          <input id="mobThenAction" placeholder="แล้วจะ… (เช่น ดื่มน้ำเย็น 1 แก้วก่อน)">
+          <button type="button" class="btn sm pri" style="flex:none;" onclick="addMobileIfThen()">+ เพิ่ม</button>
+        </div>
+      </div>
     </div>
 
     <div class="card">
@@ -389,10 +429,11 @@
       <div class="kpi"><b id="k-eta" style="font-size:14px"></b><span>คาดว่าถึงเป้า</span></div>
     </div>
     <div class="card">
-      <h3>📈 กราฟน้ำหนัก <small>จุด = ตาชั่ง · เส้น = แนวโน้มจริง</small></h3>
+      <h3>📈 กราฟน้ำหนัก &amp; พยากรณ์ Hall/MATADOR <small>จุด = ตาชั่ง · เส้น = แนวโน้มจริง</small></h3>
       <div id="chart"></div>
       <div class="bar" style="margin-top:8px;height:12px"><i id="b-goal" style="background:linear-gradient(90deg,var(--emerald),var(--cyan))"></i></div>
       <div class="muted" style="margin-top:4px" id="goalNote"></div>
+      <div id="mobHallBox" style="display:none;margin-top:10px;padding:10px 11px;border-radius:12px;background:rgba(14,22,36,0.9);border:1px solid rgba(56,189,248,0.28);font-size:12px;line-height:1.55;"></div>
     </div>
     <div class="card"><h3>🏅 เหรียญรางวัล</h3><div class="ms" id="milestones"></div></div>
     <div class="card"><h3>🗂️ ประวัติ</h3><div id="wHist"></div></div>
@@ -402,6 +443,7 @@
   <section class="sec" id="sec-move">
     <div class="card">
       <h3 id="strTitle">🏋️ เวทที่บ้านวันนี้</h3>
+      <div class="phase-pills-m" id="mobPhasePills"></div>
       <div class="muted" id="strNote" style="margin-bottom:8px"></div>
       <div id="exAnimHero" style="margin-bottom:10px"></div>
       <div id="exList"></div>
@@ -550,6 +592,10 @@
         <button class="btn pri" style="flex:1" onclick="saveSettings()">💾 บันทึกการตั้งค่าทั้งหมด</button>
         <button class="btn" onclick="testNotify()">🧪 ทดสอบ</button>
       </div>
+      <div class="row" style="margin-top:8px;gap:6px;">
+        <button type="button" class="btn sm cy" style="flex:1" onclick="sendMobileTelegramDigest()">✈️ ส่งสรุปเข้า Telegram</button>
+        <button type="button" class="btn sm ghost" id="btnMobSfxToggle" onclick="toggleMobileSfx()">🔊 เสียงเกม: เปิด</button>
+      </div>
       <div style="margin-top:8px">
         <a class="btn ghost" href="/health?view=desktop#settings" style="display:block;text-align:center;text-decoration:none">⚙️ เปิดศูนย์ตั้งค่าขั้นสูง (กฎ 9 ข้อ · ช่วงงดรบกวน · แก้ไขนิสัย · Export JSON)</a>
       </div>
@@ -584,7 +630,10 @@ let D = null;
 let AI_DASH = null;
 let draft = null;
 let activeMoveEx = 0;
+let activeMovePhase = null;
+let lastPhotoDataUrl = '';
 let stopSosBreath = null;
+let _mobChatHydrated = false;
 
 async function api(path, opts = {}) {
   const res = await fetch(path, { credentials: 'same-origin', headers: { 'content-type': 'application/json' }, ...opts,
@@ -600,6 +649,8 @@ function showTab(name) {
   if (!b) return;
   document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x === b));
   document.querySelectorAll('.sec').forEach((s) => s.classList.toggle('active', s.id === `sec-${name}`));
+  const nq = $('nativeQuickBar');
+  if (nq) nq.classList.toggle('hidden-on-tab', name !== 'today' && name !== 'plan');
   window.scrollTo(0, 0);
   if (D) {
     if (name === 'bio') setTimeout(renderBioCanvases, 30);
@@ -826,14 +877,7 @@ function renderBioCanvases() {
     }
   }
   if ($('mobileCircadian') && f && f.sleep) {
-    WahidBioAnim.renderCircadianDial($('mobileCircadian'), {
-      avgBedMin: f.sleep.avgBedMin,
-      avgWakeMin: f.sleep.avgWakeMin,
-      bedtimeTarget: AI_DASH?.coachSettings?.bedtimeTarget || '23:30',
-      lastNightMin: f.sleep.lastNightMin,
-      nights: f.sleep.nights || [],
-      science: AI_DASH ? AI_DASH.science : null,
-    });
+    WahidBioAnim.renderCircadianDial($('mobileCircadian'), f.sleep, AI_DASH?.science?.circadian || null);
   } else if ($('mobileCircadian') && !AI_DASH) {
     $('mobileCircadian').innerHTML = '<div class="muted" style="padding:8px 0;">กำลังรอข้อมูลนาฬิกา REDMI Watch 6 จากเครื่องยนต์ Bio-OS AI…</div>';
   }
@@ -852,10 +896,12 @@ function renderBioTab() {
     return;
   }
 
-  const r = AI_DASH.readiness || { score: 0, grade: '—', breakdown: {} };
+  const r = AI_DASH.readiness || { score: 0, grade: '—', subScores: {} };
+  const subs = r.subScores || r.breakdown || {};
   const ai = AI_DASH.aiAnalysis || {};
   const risks = AI_DASH.risks || [];
   const habits = AI_DASH.habits || [];
+  const sc = AI_DASH.science || null;
 
   if ($('bioReadinessBadge')) $('bioReadinessBadge').textContent = `Readiness ${r.score}/100`;
   if ($('bioAiGrade')) $('bioAiGrade').textContent = `เกรด ${r.grade}`;
@@ -865,12 +911,12 @@ function renderBioTab() {
     ['sleep', '🌙 การนอนหลับ', '#8B85FF'],
     ['circadian', '🕰️ เวลานอน Circadian', '#38BDF8'],
     ['nutrition', '🍽️ โภชนาการ & โปรตีน', '#10D998'],
-    ['activity', '🚶 ก้าวเดิน & เวท', '#F5B041'],
-    ['hydration', '💧 น้ำดื่ม', '#38BDF8'],
+    ['movement', '🚶 ก้าวเดิน & เวท', '#F5B041'],
+    ['hydration', '💧 น้ำดื่ม & นิสัย', '#38BDF8'],
   ];
   if ($('bioSubbars')) {
     $('bioSubbars').innerHTML = subLabels.map(([k, lbl, col]) => {
-      const val = Math.round((r.breakdown && r.breakdown[k]) || 0);
+      const val = Math.round(Number(subs[k] ?? (k === 'movement' ? subs.activity : 0) ?? 0));
       return `<div class="subbar-m"><div class="t"><span>${lbl}</span><b>${val}%</b></div><div class="bar"><i style="width:${val}%;background:${col}"></i></div></div>`;
     }).join('');
   }
@@ -879,20 +925,68 @@ function renderBioTab() {
   if (mBox) {
     if (ai.nextActionNow && ai.nextActionNow.title) {
       mBox.style.display = '';
-      mBox.innerHTML = `<div style="font-size:11.5px;color:#6EE7B7;font-weight:700;">🎯 ภารกิจสำคัญอันดับ 1 ตอนนี้</div><b>${esc(ai.nextActionNow.title)}</b>${ai.nextActionNow.why ? `<div class="muted" style="margin-top:2px;">${esc(ai.nextActionNow.why)}</div>` : ''}`;
+      const whyTxt = ai.nextActionNow.detail || ai.nextActionNow.why || '';
+      mBox.innerHTML = `<div style="font-size:11.5px;color:#6EE7B7;font-weight:700;">🎯 ภารกิจสำคัญอันดับ 1 ตอนนี้</div><b>${esc(ai.nextActionNow.title)}</b>${whyTxt ? `<div class="muted" style="margin-top:2px;">${esc(whyTxt)}</div>` : ''}`;
     } else mBox.style.display = 'none';
   }
   const wBox = $('bioWarn');
+  const warnTxt = ai.toughLoveWarning || ai.toughLoveMessage || '';
   if (wBox) {
-    if (ai.toughLoveMessage) {
+    if (warnTxt) {
       wBox.style.display = '';
-      wBox.innerHTML = `<div style="font-size:11.5px;color:#FDE68A;font-weight:700;">🎩 คำตักเตือนจากวาฮิด</div><div>${esc(ai.toughLoveMessage)}</div>`;
+      wBox.innerHTML = `<div style="font-size:11.5px;color:#FDE68A;font-weight:700;">🎩 คำตักเตือนจากวาฮิด</div><div>${esc(warnTxt)}</div>`;
     } else wBox.style.display = 'none';
+  }
+
+  // Sci Telemetry + GLP-1 Natural Pre-Meal 4-Step Protocol
+  if ($('bioSciCard') && sc) {
+    $('bioSciCard').style.display = '';
+    const topR = sc.riskForecast?.highestRisk;
+    if ($('bioSciTiles')) {
+      $('bioSciTiles').innerHTML = `
+        <div class="kpi"><b style="color:${sc.glp1.score >= 70 ? '#6EE7B7' : sc.glp1.score >= 45 ? '#FDE68A' : '#FDA4AF'};font-size:15px;">${sc.glp1.score}/100</b><span>GLP-1 อิ่ม (${esc(sc.glp1.grade)})</span></div>
+        <div class="kpi"><b style="color:#7DD3FC;font-size:15px;">${esc(sc.circadian.windows.kitchenCloseHm)}</b><span>ปิดครัววันนี้</span></div>
+        <div class="kpi"><b style="color:${topR && topR.probabilityPct >= 65 ? '#FDA4AF' : '#FDE68A'};font-size:15px;">${topR ? topR.probabilityPct + '%' : '—'}</b><span>${topR ? esc(topR.icon + ' เสี่ยงหลุด') : 'ความเสี่ยง'}</span></div>`;
+    }
+    if ($('bioGlpSteps')) {
+      const steps = sc.glp1?.preMealProtocol || [];
+      $('bioGlpSteps').innerHTML = steps.map((s) => `
+        <div class="glp-m ${s.done ? 'done' : ''}">
+          <div class="n">${s.done ? '✓' : s.step}</div>
+          <div style="min-width:0;">
+            <div style="font-size:12.5px;font-weight:700;">${esc(s.title)}</div>
+            <div class="muted" style="font-size:11px;margin-top:1px;">${esc(s.science)}</div>
+          </div>
+        </div>`).join('');
+    }
+  }
+
+  // AI Root Causes + Halal Meal Plan
+  const rcList = ai.rootCauses || [];
+  const mpList = ai.mealPlanToday || [];
+  if ($('bioAiDetailCard')) {
+    $('bioAiDetailCard').style.display = (rcList.length || mpList.length) ? '' : 'none';
+    if ($('bioRootCauses')) {
+      $('bioRootCauses').innerHTML = rcList.map((rc) => `
+        <div class="cause-m">
+          <div style="font-weight:700;color:#FDE68A;">🔍 ${esc(rc.title)}</div>
+          <div class="muted" style="font-size:11.5px;">${esc(rc.evidence)}</div>
+          <div style="color:#6EE7B7;margin-top:2px;">👉 ${esc(rc.fix)}</div>
+        </div>`).join('');
+    }
+    if ($('bioHalalPlan')) {
+      $('bioHalalPlan').innerHTML = mpList.map((mp) => `
+        <div style="padding:8px 10px;border-radius:11px;background:rgba(16,217,152,0.08);border:1px solid rgba(16,217,152,0.26);margin-bottom:6px;font-size:12px;">
+          <div class="row" style="justify-content:space-between;"><b>${esc(mp.slot)}</b><span class="mode-badge">${fmt(mp.kcal)} kcal · P${fmt(mp.protein)}</span></div>
+          <div style="font-weight:700;margin-top:2px;">${esc(mp.menu)}</div>
+          <div class="muted" style="font-size:11px;">${esc(mp.why)}</div>
+        </div>`).join('');
+    }
   }
 
   if ($('bioRisksCard') && $('bioRisksList')) {
     $('bioRisksCard').style.display = risks.length ? '' : 'none';
-    $('bioRisksList').innerHTML = risks.slice(0, 4).map((rk) => `
+    $('bioRisksList').innerHTML = risks.slice(0, 5).map((rk) => `
       <div class="risk-m ${rk.severity === 'critical' ? 'crit' : rk.severity === 'ok' ? 'ok' : ''}">
         <div><b>${rk.icon || '⚠️'} ${esc(rk.title)}</b> · <span style="color:var(--cyan)">${esc(rk.metric || '')}</span></div>
         <div class="muted" style="margin-top:2px;">${esc(rk.why || '')}</div>
@@ -900,31 +994,123 @@ function renderBioTab() {
   }
 
   if ($('mobileHabitsList')) {
-    const doneCnt = habits.filter((h) => h.done).length;
+    const doneCnt = habits.filter((h) => h.doneToday || h.done).length;
     if ($('bioHabitsPill')) $('bioHabitsPill').textContent = `${doneCnt} / ${habits.length}`;
-    $('mobileHabitsList').innerHTML = habits.length ? habits.map((h) => `
-      <div class="habit-m ${h.done ? 'done' : ''}">
-        <button type="button" class="chk" onclick="toggleMobileHabit('${esc(h.id)}', ${h.done ? 'false' : 'true'})" aria-label="สลับนิสัย">${h.done ? '✓' : ''}</button>
+    $('mobileHabitsList').innerHTML = habits.length ? habits.map((h) => {
+      const isDone = Boolean(h.doneToday || h.done);
+      return `
+      <div class="habit-m ${isDone ? 'done' : ''}">
+        <button type="button" class="chk" onclick="toggleMobileHabit(${Number(h.id) || `'${esc(h.id)}'`}, ${isDone ? 'false' : 'true'})" aria-label="สลับนิสัย">${isDone ? '✓' : ''}</button>
         <div style="flex:1;min-width:0;">
           <div style="font-size:13px;font-weight:700;">${esc(h.icon || '✅')} ${esc(h.title)} ${h.streak ? `<span class="mode-badge" style="margin-left:4px;">🔥 ${h.streak}</span>` : ''}</div>
           ${h.replacement ? `<div class="muted" style="font-size:11.5px;margin-top:2px;">${esc(h.replacement)}</div>` : ''}
         </div>
-      </div>`).join('') : '<div class="muted">ยังไม่มีพันธสัญญานิสัย</div>';
+      </div>`;
+    }).join('') : '<div class="muted">ยังไม่มีพันธสัญญานิสัย</div>';
+  }
+
+  // If-Then Behavioral Armor
+  const plans = AI_DASH.ifThenPlans || [];
+  if ($('mobileIfThenList')) {
+    const wins = plans.reduce((a, p) => a + (p.winsCount || 0), 0);
+    if ($('bioIfThenWins')) $('bioIfThenWins').textContent = `ชนะสะสม ${wins} ครั้ง`;
+    $('mobileIfThenList').innerHTML = plans.length ? plans.map((p) => `
+      <div class="ifthen-m">
+        <div class="if-txt">${esc(p.icon || '🛡️')} ${esc(p.ifTrigger)}</div>
+        <div class="then-txt">👉 <b>แล้วจะ:</b> ${esc(p.thenAction)}</div>
+        <div class="row" style="gap:6px;margin-top:2px;">
+          <button type="button" class="btn sm pri" style="flex:1;min-height:32px;" onclick="winMobileIfThen(${Number(p.id)}, this)">🏆 ชนะแล้ว (${p.winsCount || 0})</button>
+          <button type="button" class="btn sm ghost" style="min-height:32px;" onclick="delMobileIfThen(${Number(p.id)})">ลบ</button>
+        </div>
+      </div>`).join('') : '<div class="muted">ยังไม่มีแผน If-Then — เพิ่มด้านล่างได้เลยครับ</div>';
+  }
+
+  // Hydrate persisted AI chat history once
+  if (!_mobChatHydrated && Array.isArray(AI_DASH.chatHistory) && AI_DASH.chatHistory.length && $('mobChatLog')) {
+    _mobChatHydrated = true;
+    $('mobChatLog').innerHTML = AI_DASH.chatHistory.slice(-16).map((m) =>
+      `<div class="chat-m-msg ${m.role === 'user' ? 'user' : 'assistant'}">${m.role === 'user' ? '' : '🎩 '}${esc(m.content || m.text || '')}</div>`
+    ).join('');
+    $('mobChatLog').scrollTop = $('mobChatLog').scrollHeight;
   }
 }
 
 async function toggleMobileHabit(habitId, done) {
   try {
-    await api('/api/health-ai/habits/toggle', { method: 'POST', body: { habitId, done } });
-    if (done && window.WahidGamify) {
+    const r = await api('/api/health-ai/habits/toggle', { method: 'POST', body: { habitId: Number(habitId) || habitId, done } });
+    if (r.done && window.WahidGamify) {
       window.WahidGamify.playSfx('combo');
       window.WahidGamify.haptic(20);
       window.WahidGamify.floatPopup($('mobileHabitsList'), '+20 XP · ⚔️ −50 DMG!', '#10D998');
       window._mobBio3d?.triggerCelebration();
     }
-    toast(done ? '✅ ยอดเยี่ยมครับนายท่าน บันทึกนิสัยแล้ว!' : 'ยกเลิกการติ๊กนิสัยแล้วครับ');
+    toast(r.done ? '✅ ยอดเยี่ยมครับนายท่าน บันทึกนิสัยแล้ว!' : 'ยกเลิกการติ๊กนิสัยแล้วครับ');
     load();
   } catch (e) { toast('อัปเดตนิสัยไม่สำเร็จ: ' + e.message); }
+}
+
+async function addMobileHabit() {
+  const inp = $('mobHabitNew');
+  const title = (inp?.value || '').trim();
+  if (!title) return toast('กรอกชื่อนิสัยที่ต้องการก่อนครับ');
+  try {
+    await api('/api/health-ai/habits', { method: 'POST', body: { title, icon: '✅', category: 'custom', points: 15 } });
+    if (inp) inp.value = '';
+    toast('✅ เพิ่มพันธสัญญานิสัยแล้วครับนายท่าน!');
+    load();
+  } catch (e) { toast('เพิ่มนิสัยไม่สำเร็จ: ' + e.message); }
+}
+
+async function winMobileIfThen(id, anchor) {
+  try {
+    await api('/api/health-ai/if-then/win', { method: 'POST', body: { id } });
+    if (window.WahidGamify) {
+      window.WahidGamify.playSfx('combo');
+      window.WahidGamify.haptic(22);
+      window.WahidGamify.floatPopup(anchor || $('mobileIfThenList'), '🏆 ชนะสิ่งเร้า! +20 XP', '#F5B041');
+      window._mobBio3d?.triggerCelebration();
+    }
+    toast('🏆 สุดยอดครับนายท่าน! ชนะสิ่งเร้าได้อีก 1 ครั้ง!');
+    load();
+  } catch (e) { toast('บันทึกไม่สำเร็จ: ' + e.message); }
+}
+
+async function addMobileIfThen() {
+  const ifT = ($('mobIfTrigger')?.value || '').trim();
+  const thenA = ($('mobThenAction')?.value || '').trim();
+  if (!ifT || !thenA) return toast('กรอกทั้ง "ถ้า…" และ "แล้วจะ…" ก่อนครับ');
+  try {
+    await api('/api/health-ai/if-then', { method: 'POST', body: { ifTrigger: ifT, thenAction: thenA, icon: '🛡️' } });
+    if ($('mobIfTrigger')) $('mobIfTrigger').value = '';
+    if ($('mobThenAction')) $('mobThenAction').value = '';
+    toast('🛡️ เพิ่มเกราะพฤติกรรม If-Then แล้วครับ!');
+    load();
+  } catch (e) { toast('เพิ่มไม่สำเร็จ: ' + e.message); }
+}
+
+async function delMobileIfThen(id) {
+  if (!confirm('ลบแผน If-Then นี้?')) return;
+  try {
+    await api(`/api/health-ai/if-then/${id}`, { method: 'DELETE' });
+    toast('🗑️ ลบแผนแล้วครับ');
+    load();
+  } catch (e) { toast(e.message); }
+}
+
+async function sendMobileTelegramDigest() {
+  try {
+    toast('✈️ กำลังส่งรายงานสรุปเข้า Telegram…');
+    await api('/api/health-ai/telegram-digest', { method: 'POST', body: {} });
+    toast('✅ ส่งสรุปสุขภาพเข้า Telegram แล้วครับนายท่าน!');
+  } catch (e) { toast('ส่งไม่สำเร็จ: ' + e.message); }
+}
+
+function toggleMobileSfx() {
+  if (!window.WahidGamify) return;
+  const next = !window.WahidGamify.isSfxEnabled();
+  window.WahidGamify.setSfxEnabled(next);
+  if ($('btnMobSfxToggle')) $('btnMobSfxToggle').textContent = next ? '🔊 เสียงเกม: เปิด' : '🔇 เสียงเกม: ปิด';
+  if (next) window.WahidGamify.playSfx('tap');
 }
 
 function openMobileAvatarStudio() {
@@ -1007,6 +1193,9 @@ function renderAiCoachStrip() {
       compact: true,
       onClaimed: () => load(),
     });
+    if ($('banner')) $('banner').style.display = 'none';
+  } else if ($('banner')) {
+    $('banner').style.display = '';
   }
   const box = $('aiCoachStrip');
   if (!box || !AI_DASH) return;
@@ -1181,6 +1370,19 @@ function renderWeightChart() {
   } else {
     $('chart').innerHTML = chartSvg(D.weights, p.goalKg);
   }
+  const hb = $('mobHallBox');
+  if (hb && hall) {
+    hb.style.display = '';
+    const statusLbl = hall.plateauStatus === 'plateau_detected' ? '⚠️ ตรวจพบจุดตัน' : hall.plateauStatus === 'fast_loss' ? '⚡ ลดเร็ว ระวังเสียกล้าม' : '✓ ลดเสถียรตามกรอบ';
+    hb.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:4px;"><b>🔬 Hall/NIDDK &amp; MATADOR</b><span class="mode-badge">${statusLbl}</span></div>
+      <div class="muted" style="margin-bottom:5px;">${esc(hall.plateauMessage || '')}</div>
+      <div style="font-size:11.5px;display:flex;gap:10px;flex-wrap:wrap;margin-bottom:4px;">
+        <span>Adaptive: <b style="color:#FDE68A;">−${hall.adaptiveThermogenesisKcal} kcal</b></span>
+        <span>TDEE จริง: <b style="color:#6EE7B7;">${fmt(hall.effectiveTdeeNow)} kcal</b></span>
+        <span>ถึงเป้า: <b style="color:#7DD3FC;">${fmt(hall.goalMaintenanceKcal)} kcal</b></span>
+      </div>
+      ${hall.kneeRelief ? `<div style="font-size:11.5px;color:#A7F3D0;">🦵 ${esc(hall.kneeRelief.summary)}</div>` : ''}`;
+  } else if (hb) hb.style.display = 'none';
 }
 
 function chartSvg(pts, goal) {
@@ -1206,12 +1408,25 @@ function chartSvg(pts, goal) {
 const doneKey = () => `wl-ex-${D.date}`;
 function renderMove() {
   const s = D.strength;
-  $('strTitle').innerHTML = `🏋️ ${esc(s.name)} <small>สัปดาห์ที่ ${s.week}</small>`;
+  const eg = AI_DASH && AI_DASH.exerciseGuides;
+  const curPhaseNum = eg?.currentPhase || s.phaseNumber || 1;
+  if (activeMovePhase == null) activeMovePhase = curPhaseNum;
+  if ($('mobPhasePills') && eg && Array.isArray(eg.all)) {
+    const phMeta = [[1, 'Phase 1 · ฐาน'], [2, 'Phase 2 · ปริมาณ'], [3, 'Phase 3 · แกร่ง']];
+    $('mobPhasePills').innerHTML = phMeta.map(([id, lbl]) =>
+      `<button type="button" class="${activeMovePhase === id ? 'on' : ''}" onclick="activeMovePhase=${id};activeMoveEx=0;renderMove()">${lbl}${curPhaseNum === id ? ' ★' : ''}</button>`
+    ).join('');
+  }
+  const guides = (eg && Array.isArray(eg.all) && eg.all.some((x) => x.phase === activeMovePhase))
+    ? eg.all.filter((x) => x.phase === activeMovePhase)
+    : ((eg && eg.current) || []);
+  const isCurrentPhase = activeMovePhase === curPhaseNum;
+  $('strTitle').innerHTML = `🏋️ ${isCurrentPhase ? esc(s.name) : `Phase ${activeMovePhase} · ดูท่า 3D`} <small>สัปดาห์ที่ ${s.week}</small>`;
   const doneStr = D.workouts.some((w) => w.kind === 'strength');
   $('strNote').innerHTML = `${s.isToday ? '<b style="color:var(--emerald)">วันนี้เป็นวันเล่นเวท</b>' : 'วันนี้เป็นวันพัก — เดินให้ถึงเป้าก้าวก็พอ (หรือเล่นเพิ่มได้)'} · ${s.sets} เซ็ต พัก ${esc(s.rest)} · ${esc(s.note)}`;
   const done = JSON.parse(localStorage.getItem(doneKey()) || '[]');
-  const guides = (AI_DASH && AI_DASH.exerciseGuides && AI_DASH.exerciseGuides.current) || [];
-  if (activeMoveEx >= s.exercises.length) activeMoveEx = 0;
+  const displayExList = (isCurrentPhase || !guides.length) ? s.exercises : guides.map((g) => ({ name: g.name, reps: g.reps, tip: g.kneeSafe }));
+  if (activeMoveEx >= displayExList.length) activeMoveEx = 0;
   const gCur = guides[activeMoveEx];
   if ($('exAnimHero') && gCur) {
     const av = (AI_DASH && AI_DASH.avatar) || {};
@@ -1232,10 +1447,10 @@ function renderMove() {
           <div class="muted" id="mob-ex-caption" style="margin-top:8px;line-height:1.55"></div>`;
         window._mobEx3d = window.WahidAvatar3D.mountAvatarStage($('mob-ex-3d-stage'), {
           glbUrl: av.glbUrl, dna: av.dna, currentKg: prog.currentKg || 103.2, goalKg: prog.goalKg || 80.0, startKg: prog.startKg || 104.0,
-          height: 295, compact: true, animKey: gCur.animKey, badge: `ท่า ${activeMoveEx + 1}/${s.exercises.length} · ${s.sets}×${gCur.reps}`,
+          height: 295, compact: true, animKey: gCur.animKey, badge: `ท่า ${activeMoveEx + 1}/${displayExList.length} · ${gCur.sets || s.sets}×${gCur.reps}`,
         });
       } else {
-        window._mobEx3d?.setExercise(gCur.animKey, `ท่า ${activeMoveEx + 1}/${s.exercises.length} · ${s.sets}×${gCur.reps}`);
+        window._mobEx3d?.setExercise(gCur.animKey, `ท่า ${activeMoveEx + 1}/${displayExList.length} · ${gCur.sets || s.sets}×${gCur.reps}`);
       }
       if ($('mob-ex-caption')) $('mob-ex-caption').innerHTML = `🦵 <b>${esc(gCur.name)}</b> — ${esc(gCur.kneeSafe)}`;
       if (window.WahidGamify && $('mob-ex-game-bar')) {
@@ -1254,15 +1469,15 @@ function renderMove() {
         </div>
         <div id="mobileExCanvasStage"></div><div id="mob-ex-game-bar"></div><div class="muted" style="margin-top:8px;line-height:1.55">🦵 <b>${esc(gCur.name)}</b> — ${esc(gCur.kneeSafe)}</div>`;
       if (WahidBioAnim.mountExerciseStage) {
-        WahidBioAnim.mountExerciseStage($('mobileExCanvasStage'), gCur.animKey, { badge: `ท่า ${activeMoveEx + 1}/${s.exercises.length} · ${s.sets}×${gCur.reps}`, tempo: gCur.tempo, interactive: true, showBreathHud: true });
+        WahidBioAnim.mountExerciseStage($('mobileExCanvasStage'), gCur.animKey, { badge: `ท่า ${activeMoveEx + 1}/${displayExList.length} · ${gCur.sets || s.sets}×${gCur.reps}`, tempo: gCur.tempo, interactive: true, showBreathHud: true });
       }
       if (window.WahidGamify && $('mob-ex-game-bar')) {
         window._mobExGame = window.WahidGamify.mountWorkoutGameBar($('mob-ex-game-bar'), { exercise: gCur, onSetCompleted: () => load(), onWaterSip: () => load() });
       }
     }
   }
-  $('exList').innerHTML = s.exercises.map((x, i) => `<div class="ex" style="${i === activeMoveEx ? 'background:rgba(16,185,129,0.08);border-radius:10px;padding:9px 8px;' : ''}">
-    <input type="checkbox" ${done.includes(i) || doneStr ? 'checked' : ''} onchange="tickEx(${i}, this.checked)">
+  $('exList').innerHTML = displayExList.map((x, i) => `<div class="ex" style="${i === activeMoveEx ? 'background:rgba(16,185,129,0.08);border-radius:10px;padding:9px 8px;' : ''}">
+    <input type="checkbox" ${isCurrentPhase && (done.includes(i) || doneStr) ? 'checked' : ''} ${isCurrentPhase ? '' : 'disabled'} onchange="tickEx(${i}, this.checked)">
     <div style="flex:1;cursor:pointer" onclick="activeMoveEx=${i};renderMove()"><b>${esc(x.name)}</b> — ${s.sets} × ${esc(x.reps)} <span style="color:var(--cyan);font-size:11px">🎬 ดูท่า</span><span class="muted">${esc(x.tip)}</span></div></div>`).join('');
   $('strDone').disabled = doneStr; $('strDone').textContent = doneStr ? '✅ บันทึกแล้ววันนี้' : '✅ ทำครบแล้ว บันทึกเลย';
   const KIND = { strength: '🏋️ เวท', walk: '🚶 เดิน', cardio: '🚴 คาร์ดิโอ', sport: '⚽ กีฬา', other: '✨ อื่นๆ' };
@@ -1377,6 +1592,9 @@ function renderPlan() {
     $('c-dietaryStyle').value = (cs.aiPreferences && cs.aiPreferences.dietaryStyle) || 'halal_southern';
   }
   if ($('c-animationMode')) $('c-animationMode').value = (cs.uiPreferences && cs.uiPreferences.animationMode) || 'full';
+  if ($('btnMobSfxToggle') && window.WahidGamify) {
+    $('btnMobSfxToggle').textContent = window.WahidGamify.isSfxEnabled() ? '🔊 เสียงเกม: เปิด' : '🔇 เสียงเกม: ปิด';
+  }
 
   $('s-remindersEnabled').checked = s.remindersEnabled; $('s-voiceReminders').checked = s.voiceReminders;
   for (const k of ['weighIn', 'mealNudge', 'stepsNudge', 'dinnerNudge', 'eveningSummary', 'weeklyReport']) $(`r-${k}`).value = s.reminders[k] || '';
@@ -1440,11 +1658,26 @@ async function saveWeight() {
   if (!kg) return toast('กรอกน้ำหนักก่อนครับ');
   try {
     await api('/api/weight/weights', { method: 'POST', body: { kg, waistCm: $('wWaist').value || null } });
-    $('wKg').value = ''; $('wWaist').value = ''; toast('บันทึกน้ำหนักแล้ว +10 แต้ม'); load();
+    $('wKg').value = ''; $('wWaist').value = '';
+    if (window.WahidGamify) {
+      window.WahidGamify.playSfx('combo');
+      window.WahidGamify.haptic(20);
+      window.WahidGamify.floatPopup($('scaleCard'), '⚖️ +10 XP บันทึกแล้ว!', '#10D998');
+    }
+    toast('บันทึกน้ำหนักแล้ว +10 แต้ม'); load();
   } catch (e) { toast(e.message); }
 }
 async function logWorkout(kind, minutes) {
-  try { await api('/api/weight/workouts', { method: 'POST', body: { kind, minutes } }); toast('เยี่ยมมากครับ! +20 แต้ม 💪'); load(); } catch (e) { toast(e.message); }
+  try {
+    await api('/api/weight/workouts', { method: 'POST', body: { kind, minutes } });
+    if (window.WahidGamify) {
+      window.WahidGamify.playSfx('levelup');
+      window.WahidGamify.haptic([20, 30, 35]);
+      window.WahidGamify.burstConfetti($('strDone'), { count: 28 });
+      window.WahidGamify.floatPopup($('strDone'), '🔥 +120 XP · ตีบอสแรง!', '#F5B041');
+    }
+    toast('เยี่ยมมากครับ! +20 แต้ม 💪'); load();
+  } catch (e) { toast(e.message); }
 }
 async function delWorkout(id) { if (!confirm('ลบรายการนี้?')) return; await api(`/api/weight/workouts/${id}`, { method: 'DELETE' }).catch(() => {}); load(); }
 async function relog(i) {
@@ -1497,13 +1730,25 @@ function closeSheet() { if (stopSosBreath) { stopSosBreath(); stopSosBreath = nu
 async function analyzePhoto(file) {
   let dataUrl;
   try { dataUrl = await shrink(file); } catch (_) { return toast('อ่านรูปไม่ได้ครับ'); }
-  openSheet(`<h2>📸 กำลังวิเคราะห์อาหาร…</h2><img class="preview" src="${dataUrl}"><div class="muted"><span class="spinner"></span> AI กำลังแยกรายการและประเมินแคลอรี่ (5–15 วินาที)</div>
-    <label class="f">บอกเพิ่มได้ เช่น "ข้าวครึ่งจาน" / "ไม่ใส่น้ำตาล" (ไม่บังคับ)</label><input id="hint" placeholder="ไม่บังคับ">`);
+  lastPhotoDataUrl = dataUrl;
+  openSheet(`<h2>📸 กำลังวิเคราะห์อาหาร…</h2><img class="preview" src="${dataUrl}"><div class="muted"><span class="spinner"></span> AI กำลังแยกรายการและประเมินแคลอรี่ (5–15 วินาที)</div>`);
   try {
     const r = await api('/api/weight/estimate', { method: 'POST', body: { image: dataUrl, mimeType: 'image/jpeg' } });
     showReview(r, dataUrl);
   } catch (e) {
     openSheet(`<h2>วิเคราะห์ไม่สำเร็จ</h2><div class="muted">${esc(e.message)}</div><div class="row" style="margin-top:12px"><button class="btn" onclick="openText()">พิมพ์เมนูแทน</button><button class="btn ghost" onclick="closeSheet()">ปิด</button></div>`);
+  }
+}
+
+async function reAnalyzeWithHint() {
+  const hint = ($('reHintInput')?.value || '').trim();
+  if (!hint || !lastPhotoDataUrl) return toast('กรอกรายละเอียดเพิ่มเติมก่อนครับ');
+  openSheet(`<h2>🔄 กำลังวิเคราะห์ใหม่พร้อมคำใบ้…</h2><img class="preview" src="${lastPhotoDataUrl}"><div class="muted"><span class="spinner"></span> AI กำลังคำนวณใหม่จากคำใบ้ "${esc(hint)}"…</div>`);
+  try {
+    const r = await api('/api/weight/estimate', { method: 'POST', body: { image: lastPhotoDataUrl, mimeType: 'image/jpeg', hint } });
+    showReview(r, lastPhotoDataUrl);
+  } catch (e) {
+    toast('วิเคราะห์ซ้ำไม่สำเร็จ: ' + e.message);
   }
 }
 
@@ -1529,6 +1774,7 @@ function showReview(r, preview, existing = null) {
   const types = Object.entries(D.mealTypes).map(([k, v]) => `<option value="${k}" ${k === draft.mealType ? 'selected' : ''}>${v.icon} ${v.th}</option>`).join('');
   openSheet(`<h2>${existing ? '✏️ แก้ไขมื้อ' : '🍽️ ตรวจสอบก่อนบันทึก'}</h2>
     ${preview ? `<img class="preview" src="${preview}">` : ''}
+    ${preview && !existing && lastPhotoDataUrl ? `<div class="row" style="margin-bottom:8px;flex-wrap:nowrap;"><input id="reHintInput" placeholder='บอกเพิ่ม เช่น "ข้าวครึ่งจาน / ไม่ใส่น้ำตาล"'><button type="button" class="btn sm cy" style="flex:none;" onclick="reAnalyzeWithHint()">🔄 คำนวณใหม่</button></div>` : ''}
     ${r.isFood === false ? '<div class="card warn">AI คิดว่ารูปนี้อาจไม่ใช่อาหาร — ตรวจสอบรายการด้านล่างครับ</div>' : ''}
     <input id="dTitle" value="${esc(draft.title)}" placeholder="ชื่อมื้อ">
     <div class="row" style="margin:8px 0"><select id="dType" style="flex:1">${types}</select>
@@ -1567,8 +1813,15 @@ async function saveDraft() {
   if (!items.length) return toast('ยังไม่มีรายการอาหาร');
   const body = { title: $('dTitle').value, mealType: $('dType').value, items, photo: draft.photo, source: draft.source, aiModel: draft.model, confidence: draft.confidence };
   try {
-    await api(draft.id ? `/api/weight/meals/${draft.id}` : '/api/weight/meals', { method: 'POST', body });
-    closeSheet(); toast(draft && draft.id ? 'แก้ไขแล้ว' : 'บันทึกแล้ว +5 แต้ม 📸'); load();
+    const isEdit = Boolean(draft && draft.id);
+    await api(isEdit ? `/api/weight/meals/${draft.id}` : '/api/weight/meals', { method: 'POST', body });
+    closeSheet();
+    if (!isEdit && window.WahidGamify) {
+      window.WahidGamify.playSfx('combo');
+      window.WahidGamify.haptic(18);
+      window.WahidGamify.floatPopup($('meals'), '🍽️ +25 XP บันทึกมื้อแล้ว!', '#10D998');
+    }
+    toast(isEdit ? 'แก้ไขแล้ว' : 'บันทึกแล้ว +5 แต้ม 📸'); load();
   } catch (e) { toast(e.message); }
 }
 function editMeal(id) {

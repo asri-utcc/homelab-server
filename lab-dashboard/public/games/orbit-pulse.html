@@ -1610,13 +1610,29 @@
       ctx.restore();
     }
 
+    let orbitSleeping = false;
+    let orbitRafId = 0;
     function frame(ts) {
+      if (orbitSleeping) { orbitRafId = 0; return; }
       if (!state.lastTime) state.lastTime = ts;
       const dt = Math.min(0.05, Math.max(0.001, (ts - state.lastTime) / 1000));
       state.lastTime = ts;
       update(dt);
       draw();
-      requestAnimationFrame(frame);
+      orbitRafId = requestAnimationFrame(frame);
+    }
+    if (window.GameShell && typeof window.GameShell.registerSleepHandler === 'function') {
+      window.GameShell.registerSleepHandler({
+        onSleep: () => {
+          orbitSleeping = true;
+          if (orbitRafId) { cancelAnimationFrame(orbitRafId); orbitRafId = 0; }
+        },
+        onWake: () => {
+          orbitSleeping = false;
+          state.lastTime = 0;
+          if (!orbitRafId) orbitRafId = requestAnimationFrame(frame);
+        },
+      });
     }
 
     // Input Event Bindings (One-Tap Android Ready + Space / Enter)
@@ -1688,7 +1704,7 @@
     // Initialize
     resizeCanvas();
     startNewRun('arcade');
-    requestAnimationFrame(frame);
+    orbitRafId = requestAnimationFrame(frame);
   })();
   </script>
 </body>

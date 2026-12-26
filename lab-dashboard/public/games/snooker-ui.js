@@ -1417,7 +1417,31 @@
       ctx.restore();
     }
 
-    requestAnimationFrame(renderLoop);
+    if (!snookerSleeping) {
+      snookerRafId = requestAnimationFrame(renderLoop);
+    } else {
+      snookerRafId = 0;
+    }
+  }
+
+  let snookerSleeping = false;
+  let snookerRafId = 0;
+  if (window.GameShell && typeof window.GameShell.registerSleepHandler === 'function') {
+    window.GameShell.registerSleepHandler({
+      onSleep: () => {
+        snookerSleeping = true;
+        if (snookerRafId) {
+          cancelAnimationFrame(snookerRafId);
+          snookerRafId = 0;
+        }
+      },
+      onWake: () => {
+        snookerSleeping = false;
+        if (!snookerRafId) {
+          snookerRafId = requestAnimationFrame(renderLoop);
+        }
+      },
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -1981,5 +2005,5 @@
     isRotated: () => tableRotated,
   };
 
-  requestAnimationFrame(renderLoop);
+  snookerRafId = requestAnimationFrame(renderLoop);
 })();

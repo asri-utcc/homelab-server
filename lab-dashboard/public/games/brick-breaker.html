@@ -2217,14 +2217,30 @@
 
     // Main RAF loop
     let lastTime = 0;
+    let brickSleeping = false;
+    let brickRafId = 0;
     function frame(now) {
+      if (brickSleeping) { brickRafId = 0; return; }
       if (!lastTime) lastTime = now;
       const dt = Math.min(0.033, (now - lastTime) / 1000);
       lastTime = now;
 
       update(dt);
       render(now);
-      requestAnimationFrame(frame);
+      brickRafId = requestAnimationFrame(frame);
+    }
+    if (window.GameShell && typeof window.GameShell.registerSleepHandler === 'function') {
+      window.GameShell.registerSleepHandler({
+        onSleep: () => {
+          brickSleeping = true;
+          if (brickRafId) { cancelAnimationFrame(brickRafId); brickRafId = 0; }
+        },
+        onWake: () => {
+          brickSleeping = false;
+          lastTime = 0;
+          if (!brickRafId) brickRafId = requestAnimationFrame(frame);
+        },
+      });
     }
 
     // Input Handling (Mouse + Touch Relative/Direct + Keyboard)
@@ -2394,7 +2410,7 @@
     resetPaddleAndBall();
     updateHUD();
     showModal('menu');
-    requestAnimationFrame(frame);
+    brickRafId = requestAnimationFrame(frame);
   })();
   </script>
   <script src="/lab-ux.js?v=20261216-1" defer></script>

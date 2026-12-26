@@ -299,6 +299,111 @@
     burst(r.left + r.width / 2, r.top + r.height / 2, opts);
   }
 
+  // Shared Auto-Sleep / Idle Power-Saver for all Game Zone games
+  const IDLE_SLEEP_MS = 3 * 60 * 1000;
+  const sleepHandlers = [];
+  let shellSleeping = false;
+  let lastShellActivity = Date.now();
+  let sleepOverlayEl = null;
+
+  function ensureShellSleepOverlay() {
+    if (sleepOverlayEl && sleepOverlayEl.isConnected) return sleepOverlayEl;
+    if (!document.body) return null;
+    sleepOverlayEl = document.createElement('div');
+    sleepOverlayEl.id = 'gz-sleep-overlay';
+    sleepOverlayEl.style.cssText = [
+      'position:fixed', 'inset:0', 'z-index:99999', 'display:none',
+      'align-items:center', 'justify-content:center', 'flex-direction:column',
+      'gap:12px', 'background:rgba(8,12,24,0.84)', 'backdrop-filter:blur(8px)',
+      'color:#f1f5f9', 'font-family:system-ui,-apple-system,sans-serif',
+      'text-align:center', 'padding:24px', 'cursor:pointer'
+    ].join(';');
+    sleepOverlayEl.innerHTML = `
+      <div style="font-size:44px;line-height:1;">💤</div>
+      <div style="font-size:19px;font-weight:700;color:#38bdf8;">โหมดพักประหยัดพลังงาน (Sleep Mode)</div>
+      <div style="font-size:13px;color:#cbd5e1;max-width:340px;line-height:1.5;">
+        หยุดการทำงานชั่วคราวเพื่อประหยัด RAM และแบตเตอรี่
+      </div>
+      <button type="button" style="margin-top:4px;padding:9px 20px;border-radius:999px;border:1px solid rgba(56,189,248,0.5);background:rgba(56,189,248,0.18);color:#bae6fd;font-size:14px;font-weight:700;cursor:pointer;">
+        ▶ แตะหรือกดปุ่มใดก็ได้เพื่อเล่นต่อ
+      </button>
+    `;
+    sleepOverlayEl.addEventListener('click', () => wakeShell());
+    document.body.appendChild(sleepOverlayEl);
+    return sleepOverlayEl;
+  }
+
+  function anyAutoBotActive() {
+    return sleepHandlers.some((h) => {
+      try { return Boolean(h.isAutoBot && h.isAutoBot()); } catch (_) { return false; }
+    });
+  }
+
+  function enterShellSleep() {
+    if (shellSleeping || anyAutoBotActive()) return;
+    shellSleeping = true;
+    setKeepAwake(false);
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+    sleepHandlers.forEach((h) => { try { h.onSleep && h.onSleep(); } catch (_) {} });
+    if (sleepHandlers.length > 0) {
+      const ov = ensureShellSleepOverlay();
+      if (ov) ov.style.display = 'flex';
+    }
+  }
+
+  function wakeShell() {
+    lastShellActivity = Date.now();
+    if (!shellSleeping) return;
+    shellSleeping = false;
+    if (isGamePage && document.visibilityState === 'visible') setKeepAwake(true);
+    if (sleepOverlayEl) sleepOverlayEl.style.display = 'none';
+    sleepHandlers.forEach((h) => { try { h.onWake && h.onWake(); } catch (_) {} });
+    if (!rafId && (particles.length || rings.length)) {
+      rafId = requestAnimationFrame(tickFx);
+    }
+  }
+
+  function registerSleepHandler(handler) {
+    if (handler && typeof handler === 'object') {
+      sleepHandlers.push(handler);
+    }
+  }
+
+  const markShellActivity = () => {
+    lastShellActivity = Date.now();
+    if (shellSleeping && !document.hidden) wakeShell();
+  };
+  let lastShellMove = 0;
+  window.addEventListener('pointerdown', markShellActivity, { passive: true });
+  window.addEventListener('touchstart', markShellActivity, { passive: true });
+  window.addEventListener('keydown', markShellActivity, { passive: true });
+  window.addEventListener('mousemove', () => {
+    const n = Date.now();
+    if (n - lastShellMove > 2000) {
+      lastShellMove = n;
+      lastShellActivity = n;
+    }
+  }, { passive: true });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      enterShellSleep();
+    } else if (shellSleeping) {
+      wakeShell();
+    } else {
+      lastShellActivity = Date.now();
+    }
+  });
+
+  setInterval(() => {
+    if (!shellSleeping && !document.hidden && (Date.now() - lastShellActivity >= IDLE_SLEEP_MS)) {
+      enterShellSleep();
+    }
+  }, 15000);
+
   window.GameShell = {
     isAndroidApp,
     isTouch,
@@ -309,5 +414,7 @@
     burst,
     burstElement,
     celebrate,
+    registerSleepHandler,
+    isSleeping: () => shellSleeping,
   };
 })();

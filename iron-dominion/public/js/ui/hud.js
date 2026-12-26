@@ -113,7 +113,14 @@ class GameApp {
     });
 
     this._lastFrame = performance.now();
+    this._rafId = null;
+    this._sleeping = false;
+    this._sleepPausedGame = false;
+    this._lastUserActivity = performance.now();
+    this._heartbeatTimer = 0;
+    this.IDLE_SLEEP_MS = 3 * 60 * 1000;
     this._bindStaticUI();
+    this._initAutoSleep();
     this._syncGraphicsUi();
     this._loadProfile();
     this._renderMenus();
@@ -1627,8 +1634,134 @@ class GameApp {
     });
   }
 
+  _sendServerHeartbeat(sleeping = false) {
+    try {
+      fetch('api/heartbeat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ autoBot: false, sleeping: Boolean(sleeping) }),
+        keepalive: true,
+      }).catch(() => {});
+    } catch (_) {}
+  }
+
+  _initAutoSleep() {
+    const onActivity = () => {
+      this._lastUserActivity = performance.now();
+      if (this._sleeping && !document.hidden) this._wakeFromSleep();
+    };
+    let lastMove = 0;
+    window.addEventListener('pointerdown', onActivity, { passive: true });
+    window.addEventListener('touchstart', onActivity, { passive: true });
+    window.addEventListener('keydown', onActivity, { passive: true });
+    window.addEventListener('wheel', onActivity, { passive: true });
+    window.addEventListener('mousemove', () => {
+      const n = performance.now();
+      if (n - lastMove > 1500) {
+        lastMove = n;
+        this._lastUserActivity = n;
+      }
+    }, { passive: true });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        this._enterSleep('hidden');
+      } else if (this._sleeping) {
+        this._wakeFromSleep();
+      } else {
+        this._lastUserActivity = performance.now();
+        this._lastFrame = performance.now();
+      }
+    });
+
+    window.addEventListener('pagehide', () => {
+      this._sendServerHeartbeat(true);
+    });
+  }
+
+  _ensureSleepOverlay() {
+    let el = document.getElementById('ironSleepOverlay');
+    if (el) return el;
+    el = document.createElement('div');
+    el.id = 'ironSleepOverlay';
+    el.style.cssText = [
+      'position:fixed', 'inset:0', 'z-index:99999', 'display:none',
+      'align-items:center', 'justify-content:center', 'flex-direction:column',
+      'gap:14px', 'background:rgba(10,12,20,0.86)', 'backdrop-filter:blur(8px)',
+      'color:#f1f5f9', 'font-family:system-ui,-apple-system,sans-serif',
+      'text-align:center', 'padding:24px', 'cursor:pointer'
+    ].join(';');
+    el.innerHTML = `
+      <div style="font-size:48px;line-height:1;">💤</div>
+      <div style="font-size:20px;font-weight:700;color:#f59e0b;">โหมดพักประหยัดพลังงาน (Sleep Mode)</div>
+      <div style="font-size:14px;color:#cbd5e1;max-width:360px;line-height:1.5;">
+        หยุดการเรนเดอร์ 3D และพักสมรภูมิชั่วคราวเพื่อประหยัด RAM และแบตเตอรี่
+      </div>
+      <button type="button" style="margin-top:6px;padding:10px 22px;border-radius:999px;border:1px solid rgba(245,158,11,0.5);background:rgba(245,158,11,0.18);color:#fde68a;font-size:14px;font-weight:700;cursor:pointer;">
+        ▶ แตะหรือกดปุ่มใดก็ได้เพื่อเล่นต่อ
+      </button>
+    `;
+    el.addEventListener('click', () => this._wakeFromSleep());
+    document.body.appendChild(el);
+    return el;
+  }
+
+  _enterSleep(reason = 'idle') {
+    if (this._sleeping) return;
+    this._sleeping = true;
+    if (this._rafId) {
+      cancelAnimationFrame(this._rafId);
+      this._rafId = null;
+    }
+    this._sleepPausedGame = false;
+    if (this.game && this.game.running && !this.game.paused && !this.game.winner) {
+      this.toggleTacticalPause(true);
+      this._sleepPausedGame = true;
+    }
+    try {
+      if (this.sound && this.sound.ctx && this.sound.ctx.state === 'running') {
+        this.sound.ctx.suspend().catch(() => {});
+      }
+    } catch (_) {}
+    this._sendServerHeartbeat(true);
+    const el = this._ensureSleepOverlay();
+    el.style.display = 'flex';
+  }
+
+  _wakeFromSleep() {
+    if (!this._sleeping) return;
+    this._sleeping = false;
+    this._lastUserActivity = performance.now();
+    this._lastFrame = performance.now();
+    const el = document.getElementById('ironSleepOverlay');
+    if (el) el.style.display = 'none';
+    if (this._sleepPausedGame) {
+      this._sleepPausedGame = false;
+      if (this.game && this.game.running && this.game.paused) {
+        this.toggleTacticalPause(false);
+      }
+    }
+    try {
+      if (this.sound && this.sound.ctx && this.sound.ctx.state === 'suspended') {
+        this.sound.ctx.resume().catch(() => {});
+      }
+    } catch (_) {}
+    this._sendServerHeartbeat(false);
+    if (!this._rafId) {
+      this._rafId = requestAnimationFrame(() => this._loop());
+    }
+  }
+
   _loop() {
+    if (this._sleeping) {
+      this._rafId = null;
+      return;
+    }
     const now = performance.now();
+    if (now - this._lastUserActivity >= this.IDLE_SLEEP_MS) {
+      this._enterSleep('idle');
+      return;
+    }
     const dt = (now - this._lastFrame) / 1000;
     this._lastFrame = now;
 
@@ -1639,7 +1772,13 @@ class GameApp {
     } else if (this.renderer.renderShowcase) {
       this.renderer.renderShowcase(dt);
     }
-    requestAnimationFrame(() => this._loop());
+
+    this._heartbeatTimer += Math.min(0.1, Math.max(0, dt));
+    if (this._heartbeatTimer >= 60) {
+      this._heartbeatTimer = 0;
+      this._sendServerHeartbeat(false);
+    }
+    this._rafId = requestAnimationFrame(() => this._loop());
   }
 }
 

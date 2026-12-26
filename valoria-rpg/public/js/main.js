@@ -31,6 +31,12 @@ class ValoriaApp {
     this.lastFrame = performance.now();
     this.autoSaveTimer = 0;
     this.hudTickTimer = 0;
+    this.heartbeatTimer = 0;
+    this.sleeping = false;
+    this.rafId = null;
+    this.bgBotTimer = null;
+    this.lastUserActivity = performance.now();
+    this.IDLE_SLEEP_MS = 3 * 60 * 1000;
     this.showLog = true;
     this.showFarm = true;
     this.zoomIdx = 0;
@@ -66,8 +72,155 @@ class ValoriaApp {
 
     this.hydratePixelIcons();
     this.bindEvents();
+    this.initAutoSleep();
     this.showTitleScreen();
-    requestAnimationFrame((t) => this.loop(t));
+    this.rafId = requestAnimationFrame((t) => this.loop(t));
+  }
+
+  isAutoBotRunning() {
+    return Boolean(this.state && this.state.bot && this.state.bot.enabled);
+  }
+
+  sendServerHeartbeat(sleeping = false) {
+    try {
+      const payload = JSON.stringify({ autoBot: this.isAutoBotRunning(), sleeping: Boolean(sleeping) });
+      fetch('api/heartbeat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: payload,
+        keepalive: true,
+      }).catch(() => {});
+    } catch (_) {}
+  }
+
+  initAutoSleep() {
+    const onActivity = () => {
+      this.lastUserActivity = performance.now();
+      if (this.sleeping && !document.hidden) this.wakeFromSleep();
+    };
+    let lastMove = 0;
+    window.addEventListener('pointerdown', onActivity, { passive: true });
+    window.addEventListener('touchstart', onActivity, { passive: true });
+    window.addEventListener('keydown', onActivity, { passive: true });
+    window.addEventListener('wheel', onActivity, { passive: true });
+    window.addEventListener('mousemove', () => {
+      const n = performance.now();
+      if (n - lastMove > 1500) {
+        lastMove = n;
+        this.lastUserActivity = n;
+      }
+    }, { passive: true });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        if (this.isAutoBotRunning()) {
+          this.startBackgroundBotLoop();
+        } else {
+          this.enterSleep('hidden');
+        }
+      } else {
+        this.stopBackgroundBotLoop();
+        if (this.sleeping) {
+          this.wakeFromSleep();
+        } else {
+          this.lastUserActivity = performance.now();
+          this.lastFrame = performance.now();
+        }
+      }
+    });
+
+    window.addEventListener('pagehide', () => {
+      this.stopBackgroundBotLoop();
+      if (!this.isAutoBotRunning()) this.sendServerHeartbeat(true);
+    });
+  }
+
+  startBackgroundBotLoop() {
+    if (this.bgBotTimer) return;
+    this.sendServerHeartbeat(false);
+    this.bgBotTimer = setInterval(() => {
+      if (!this.state || !this.isAutoBotRunning()) {
+        this.stopBackgroundBotLoop();
+        if (document.hidden) this.enterSleep('bot-stopped');
+        return;
+      }
+      // Step Auto-Bot simulation in background (5 ticks x 0.05s = 0.25s)
+      for (let i = 0; i < 5; i++) {
+        this.world.update(0.05, this.viewW, this.viewH, false);
+      }
+      this.autoSaveTimer += 0.25;
+      if (this.autoSaveTimer >= 45) {
+        this.autoSaveTimer = 0;
+        this.quickSave(true);
+      }
+      this.heartbeatTimer += 0.25;
+      if (this.heartbeatTimer >= 55) {
+        this.heartbeatTimer = 0;
+        this.sendServerHeartbeat(false);
+      }
+    }, 250);
+  }
+
+  stopBackgroundBotLoop() {
+    if (this.bgBotTimer) {
+      clearInterval(this.bgBotTimer);
+      this.bgBotTimer = null;
+    }
+  }
+
+  ensureSleepOverlay() {
+    let el = document.getElementById('valoriaSleepOverlay');
+    if (el) return el;
+    el = document.createElement('div');
+    el.id = 'valoriaSleepOverlay';
+    el.style.cssText = [
+      'position:fixed', 'inset:0', 'z-index:99999', 'display:none',
+      'align-items:center', 'justify-content:center', 'flex-direction:column',
+      'gap:14px', 'background:rgba(8,12,24,0.84)', 'backdrop-filter:blur(8px)',
+      'color:#f1f5f9', 'font-family:system-ui,-apple-system,sans-serif',
+      'text-align:center', 'padding:24px', 'cursor:pointer'
+    ].join(';');
+    el.innerHTML = `
+      <div style="font-size:48px;line-height:1;">💤</div>
+      <div style="font-size:20px;font-weight:700;color:#fbbf24;">โหมดพักประหยัดพลังงาน (Sleep Mode)</div>
+      <div style="font-size:14px;color:#cbd5e1;max-width:360px;line-height:1.5;">
+        หยุดการประมวลผลชั่วคราวเพื่อประหยัด RAM และแบตเตอรี่<br>
+        (หากเปิด Auto-Bot ระบบจะไม่เข้าโหมดพัก)
+      </div>
+      <button type="button" style="margin-top:6px;padding:10px 22px;border-radius:999px;border:1px solid rgba(251,191,36,0.5);background:rgba(251,191,36,0.18);color:#fde68a;font-size:14px;font-weight:700;cursor:pointer;">
+        ▶ แตะหรือกดปุ่มใดก็ได้เพื่อเล่นต่อ
+      </button>
+    `;
+    el.addEventListener('click', () => this.wakeFromSleep());
+    document.body.appendChild(el);
+    return el;
+  }
+
+  enterSleep(reason = 'idle') {
+    if (this.sleeping || this.isAutoBotRunning()) return;
+    this.sleeping = true;
+    if (this.rafId) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    this.atkHoldActive = false;
+    if (this.state) this.quickSave(true);
+    this.sendServerHeartbeat(true);
+    const el = this.ensureSleepOverlay();
+    el.style.display = 'flex';
+  }
+
+  wakeFromSleep() {
+    if (!this.sleeping) return;
+    this.sleeping = false;
+    this.lastUserActivity = performance.now();
+    this.lastFrame = performance.now();
+    const el = document.getElementById('valoriaSleepOverlay');
+    if (el) el.style.display = 'none';
+    this.sendServerHeartbeat(false);
+    if (!this.rafId) {
+      this.rafId = requestAnimationFrame((t) => this.loop(t));
+    }
   }
 
   // Hydrate all static HD pixel-art icons from art-icons.js once on startup
@@ -858,6 +1011,17 @@ class ValoriaApp {
   }
 
   loop(now) {
+    if (this.sleeping) {
+      this.rafId = null;
+      return;
+    }
+
+    // Auto-sleep if idle >3 min and Auto-Bot is OFF
+    if (!this.isAutoBotRunning() && (now - this.lastUserActivity) >= this.IDLE_SLEEP_MS) {
+      this.enterSleep('idle');
+      return;
+    }
+
     const dt = Math.min(0.05, Math.max(0.001, (now - this.lastFrame) / 1000));
     this.lastFrame = now;
 
@@ -883,8 +1047,15 @@ class ValoriaApp {
         this.autoSaveTimer = 0;
         this.quickSave(true);
       }
+
+      // Keep server awake while actively playing or running Auto-Bot
+      this.heartbeatTimer += dt;
+      if (this.heartbeatTimer >= 60) {
+        this.heartbeatTimer = 0;
+        this.sendServerHeartbeat(false);
+      }
     }
-    requestAnimationFrame((t) => this.loop(t));
+    this.rafId = requestAnimationFrame((t) => this.loop(t));
   }
 }
 

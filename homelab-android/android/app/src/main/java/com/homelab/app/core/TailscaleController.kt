@@ -2,17 +2,16 @@ package com.homelab.app.core
 
 import android.content.Context
 import android.net.ConnectivityManager
-import android.net.LinkProperties
-import android.net.Network
-import android.net.NetworkCapabilities
-import android.net.NetworkRequest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import tsbridge.StatusListener
@@ -39,11 +38,12 @@ data class TunnelUiState(
 class TailscaleController(private val appContext: Context) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val lifecycleMutex = Mutex()
     private val _state = MutableStateFlow(TunnelUiState())
     val state: StateFlow<TunnelUiState> = _state.asStateFlow()
 
     @Volatile
-    private var networkCallbackRegistered = false
+    private var networkHookRegistered = false
 
     private val stateDir: String
         get() = File(appContext.filesDir, "homelab_tsbridge").apply { mkdirs() }.absolutePath
@@ -75,16 +75,22 @@ class TailscaleController(private val appContext: Context) {
     }
 
     fun start(vault: SecureVault) {
-        if (vault.directMode) {
-            scope.launch {
-                runCatching { Tsbridge.stop() }
-                _state.value = TunnelUiState(
-                    status = TunnelStatus.CONNECTED,
-                    detail = "โหมดเชื่อมต่อตรง (Direct URL)",
-                    tailscaleIp = "Direct",
-                    localProxyUrl = vault.targetUrl
-                )
+        scope.launch {
+            lifecycleMutex.withLock {
+                startLocked(vault)
             }
+        }
+    }
+
+    private fun startLocked(vault: SecureVault) {
+        if (vault.directMode) {
+            runCatching { Tsbridge.stop() }
+            _state.value = TunnelUiState(
+                status = TunnelStatus.CONNECTED,
+                detail = "โหมดเชื่อมต่อตรง (Direct URL)",
+                tailscaleIp = "Direct",
+                localProxyUrl = vault.targetUrl
+            )
             return
         }
 
@@ -102,54 +108,87 @@ class TailscaleController(private val appContext: Context) {
             detail = "กำลังเปิดระบบ Tailscale ภายในแอป..."
         )
 
-        ensureNetworkCallback()
+        ensureNetworkHook()
 
-        scope.launch {
-            try {
-                syncSystemNetwork()
-                Tsbridge.start(
-                    stateDir,
-                    vault.deviceHostname,
-                    vault.tailscaleAuthKey,
-                    vault.targetUrl,
-                    listener
-                )
-            } catch (t: Throwable) {
-                _state.value = TunnelUiState(
-                    status = TunnelStatus.ERROR,
-                    detail = "เปิด Tailscale ไม่สำเร็จ: ${t.message ?: t.javaClass.simpleName}"
-                )
-            }
+        try {
+            syncSystemNetwork(forceFlush = false)
+            Tsbridge.start(
+                stateDir,
+                vault.deviceHostname,
+                vault.tailscaleAuthKey,
+                vault.targetUrl,
+                listener
+            )
+        } catch (t: Throwable) {
+            _state.value = TunnelUiState(
+                status = TunnelStatus.ERROR,
+                detail = "เปิด Tailscale ไม่สำเร็จ: ${t.message ?: t.javaClass.simpleName}"
+            )
         }
     }
 
     fun reconnect(vault: SecureVault) {
         scope.launch {
-            runCatching { Tsbridge.stop() }
-            _state.value = TunnelUiState(status = TunnelStatus.STOPPED, detail = "กำลังเชื่อมต่อใหม่...")
-            start(vault)
+            lifecycleMutex.withLock {
+                AutoAuthClient.invalidateAuthCache()
+                runCatching { Tsbridge.stop() }
+                _state.value = TunnelUiState(status = TunnelStatus.STOPPED, detail = "กำลังเชื่อมต่อใหม่...")
+                startLocked(vault)
+            }
         }
     }
 
     fun resetLogin(vault: SecureVault) {
         scope.launch {
-            runCatching { Tsbridge.resetState(stateDir) }
-            _state.value = TunnelUiState(status = TunnelStatus.STOPPED, detail = "ล้างบัญชี Tailscale แล้ว")
-            start(vault)
+            lifecycleMutex.withLock {
+                AutoAuthClient.invalidateAuthCache()
+                runCatching { Tsbridge.resetState(stateDir) }
+                _state.value = TunnelUiState(status = TunnelStatus.STOPPED, detail = "ล้างบัญชี Tailscale แล้ว")
+                startLocked(vault)
+            }
         }
     }
 
     fun stop() {
         scope.launch {
-            runCatching { Tsbridge.stop() }
+            lifecycleMutex.withLock {
+                runCatching { Tsbridge.stop() }
+            }
         }
+    }
+
+    /** Starts tunnel if needed and suspends until CONNECTED (or timeout). Returns baseUrl or null. */
+    suspend fun awaitConnected(vault: SecureVault, timeoutMs: Long = 14_000L): String? {
+        if (vault.directMode) {
+            start(vault)
+            return vault.targetUrl.trimEnd('/').ifBlank { null }
+        }
+        val cur = _state.value
+        if (cur.status == TunnelStatus.CONNECTED && cur.localProxyUrl.isNotBlank()) {
+            return cur.localProxyUrl.trimEnd('/')
+        }
+        start(vault)
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            val st = _state.value
+            if (st.status == TunnelStatus.CONNECTED && st.localProxyUrl.isNotBlank()) {
+                return st.localProxyUrl.trimEnd('/')
+            }
+            if (st.status == TunnelStatus.ERROR || st.status == TunnelStatus.NEEDS_LOGIN) {
+                return null
+            }
+            delay(150L)
+        }
+        return null
     }
 
     fun getDebugLogs(): String {
         val header = buildString {
             val st = _state.value
+            val net = NetworkMonitor.state.value
             appendLine("=== Homelab App Status ===")
             appendLine("status=${st.status} ip=${st.tailscaleIp} proxy=${st.localProxyUrl}")
+            appendLine("network=${net.transport} online=${net.online} epoch=${net.epoch}")
             appendLine("detail=${st.detail}")
             appendLine("=== Embedded tsnet / tsbridge Logs ===")
         }
@@ -157,28 +196,17 @@ class TailscaleController(private val appContext: Context) {
         return header + tsLogs.ifBlank { "(no logs yet)" }
     }
 
-    private fun ensureNetworkCallback() {
-        if (networkCallbackRegistered) return
-        try {
-            val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
-            val req = NetworkRequest.Builder()
-                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                .build()
-            cm.registerNetworkCallback(req, object : ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(network: Network) {
-                    scope.launch { syncSystemNetwork() }
-                }
-
-                override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
-                    scope.launch { syncSystemNetwork() }
-                }
-            })
-            networkCallbackRegistered = true
-        } catch (_: Throwable) {
+    private fun ensureNetworkHook() {
+        if (networkHookRegistered) return
+        networkHookRegistered = true
+        NetworkMonitor.addListener { snap ->
+            scope.launch {
+                syncSystemNetwork(forceFlush = snap.online)
+            }
         }
     }
 
-    private fun syncSystemNetwork() {
+    private fun syncSystemNetwork(forceFlush: Boolean) {
         try {
             val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             val network = cm?.activeNetwork
@@ -210,6 +238,9 @@ class TailscaleController(private val appContext: Context) {
                 }
             }
             Tsbridge.setAndroidInterfaces(ifArray.toString())
+            if (forceFlush) {
+                runCatching { Tsbridge.notifyNetworkChanged() }
+            }
         } catch (_: Throwable) {
             runCatching { Tsbridge.setAndroidInterfaces("") }
         }

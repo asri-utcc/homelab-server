@@ -3,10 +3,12 @@ package com.homelab.app.tiles
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import com.homelab.app.HomelabApp
+import com.homelab.app.core.DrivingModeManager
 import com.homelab.app.core.HomelabBackgroundService
 
 /**
- * Quick Settings Tile ("โหมดขับรถ") — toggles vault.drivingModeEnabled and restarts background service.
+ * Quick Settings Tile ("โหมดขับรถ") — cleanly toggles Driving Mode without killing & restarting
+ * the whole HomelabBackgroundService (keeps SSE notifications, BLE scale & geofences uninterrupted).
  */
 class DrivingModeTileService : TileService() {
 
@@ -14,8 +16,9 @@ class DrivingModeTileService : TileService() {
         super.onStartListening()
         val vault = (application as? HomelabApp)?.vault ?: return
         val tile = qsTile ?: return
+        val drivingNow = DrivingModeManager.uiState.active
         tile.state = if (vault.drivingModeEnabled) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-        tile.label = "โหมดขับรถ"
+        tile.label = if (drivingNow) "กำลังขับรถ" else "โหมดขับรถ"
         tile.updateTile()
     }
 
@@ -29,7 +32,10 @@ class DrivingModeTileService : TileService() {
             tile.label = "โหมดขับรถ"
             tile.updateTile()
         }
-        HomelabBackgroundService.stop(applicationContext)
-        HomelabBackgroundService.start(applicationContext)
+        if (vault.backgroundServiceEnabled) {
+            HomelabBackgroundService.refreshDrivingMode(applicationContext)
+        } else if (!next) {
+            DrivingModeManager.stop()
+        }
     }
 }

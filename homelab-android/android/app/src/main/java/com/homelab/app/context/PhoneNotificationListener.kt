@@ -8,19 +8,25 @@ import com.homelab.app.core.MobileSyncClient
 import com.homelab.app.core.SecureVault
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 
+/**
+ * Opt-in Notification Mirror Listener.
+ * Battery optimization (v1.11.0): No 24/7 idle polling loop! Schedules a single debounced flush
+ * ONLY when a whitelisted notification is buffered (zero wakeups when disabled or idle).
+ */
 class PhoneNotificationListener : NotificationListenerService() {
 
     private var listenerScope: CoroutineScope? = null
+    private var scheduledFlushJob: Job? = null
     private val bufferLock = Any()
     private val buffer = mutableListOf<JSONObject>()
     private val flushMutex = Mutex()
@@ -29,23 +35,20 @@ class PhoneNotificationListener : NotificationListenerService() {
     override fun onListenerConnected() {
         super.onListenerConnected()
         listenerScope?.cancel()
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        listenerScope = scope
-        scope.launch {
-            while (isActive) {
-                delay(FLUSH_INTERVAL_MS)
-                flushBuffer()
-            }
-        }
+        listenerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
 
     override fun onListenerDisconnected() {
+        scheduledFlushJob?.cancel()
+        scheduledFlushJob = null
         listenerScope?.cancel()
         listenerScope = null
         super.onListenerDisconnected()
     }
 
     override fun onDestroy() {
+        scheduledFlushJob?.cancel()
+        scheduledFlushJob = null
         listenerScope?.cancel()
         listenerScope = null
         super.onDestroy()
@@ -54,7 +57,7 @@ class PhoneNotificationListener : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         val posted = sbn ?: return
         val appCtx = applicationContext
-        val vault = (appCtx as? HomelabApp)?.vault ?: SecureVault(appCtx)
+        val vault = (appCtx as? HomelabApp)?.vault ?: return
 
         if (!vault.notificationMirrorEnabled) return
 
@@ -98,8 +101,14 @@ class PhoneNotificationListener : NotificationListenerService() {
             buffer.size >= FLUSH_BATCH_SIZE
         }
 
+        val scope = listenerScope ?: CoroutineScope(SupervisorJob() + Dispatchers.IO).also { listenerScope = it }
         if (shouldFlushNow) {
-            listenerScope?.launch {
+            scheduledFlushJob?.cancel()
+            scheduledFlushJob = null
+            scope.launch { flushBuffer() }
+        } else if (scheduledFlushJob?.isActive != true) {
+            scheduledFlushJob = scope.launch {
+                delay(FLUSH_DEBOUNCE_MS)
                 flushBuffer()
             }
         }
@@ -121,11 +130,7 @@ class PhoneNotificationListener : NotificationListenerService() {
 
             val appCtx = applicationContext
             val vault = (appCtx as? HomelabApp)?.vault ?: SecureVault(appCtx)
-            val baseUrl = (appCtx as? HomelabApp)
-                ?.tailscale?.state?.value?.localProxyUrl
-                ?.trim()
-                ?.takeIf { it.isNotEmpty() }
-                ?: vault.targetUrl
+            val baseUrl = MobileSyncClient.resolveReachableBaseUrl(appCtx, vault)
 
             runCatching {
                 MobileSyncClient.postPhoneNotifications(appCtx, baseUrl, vault, items)
@@ -135,6 +140,6 @@ class PhoneNotificationListener : NotificationListenerService() {
 
     companion object {
         private const val FLUSH_BATCH_SIZE = 20
-        private const val FLUSH_INTERVAL_MS = 15_000L
+        private const val FLUSH_DEBOUNCE_MS = 15_000L
     }
 }

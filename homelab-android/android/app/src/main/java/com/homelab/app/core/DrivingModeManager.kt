@@ -18,6 +18,9 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -61,8 +64,10 @@ object DrivingModeManager {
     private const val STILL_RADIUS_M = 150f
     private const val MAX_BUFFER = 400
 
-    @Volatile var uiState = DrivingUiState()
-        private set
+    private val _uiState = MutableStateFlow(DrivingUiState())
+    val uiStateFlow: StateFlow<DrivingUiState> = _uiState.asStateFlow()
+    val uiState: DrivingUiState
+        get() = _uiState.value
 
     private var appCtx: Context? = null
     private var vault: SecureVault? = null
@@ -83,6 +88,7 @@ object DrivingModeManager {
     @Volatile private var exitMin = 5
     @Volatile private var lastMoveAt = 0L
     private var lastProbe: Location? = null
+    private var lastActiveFix: Location? = null
     @Volatile private var stillProbes = 0
 
     private val gpsListener = object : LocationListener {
@@ -185,11 +191,12 @@ object DrivingModeManager {
             runCatching { lmActive?.removeUpdates(gpsListener) }
             senderJob?.cancel()
             senderJob = null
-            uiState = uiState.copy(active = false, reason = "")
+            _uiState.value = _uiState.value.copy(active = false, reason = "")
             onStatus(null)
         }
         probeJob?.cancel()
         probeJob = null
+        lastActiveFix = null
         val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
         runCatching { lm?.removeUpdates(passiveListener) }
         runCatching { ctx.unregisterReceiver(btReceiver) }
@@ -230,7 +237,8 @@ object DrivingModeManager {
 
     private suspend fun probe() {
         val ctx = appCtx ?: return
-        val loc = TelemetryCollector.getBestLocation(ctx) ?: return
+        val maxCacheAge = if (NetworkMonitor.state.value.isWifi) 60_000L else 15_000L
+        val loc = TelemetryCollector.getBestLocation(ctx, allowCachedMaxAgeMs = maxCacheAge) ?: return
         val prev = lastProbe
         lastProbe = loc
         stillProbes = if (prev != null && prev.distanceTo(loc) < STILL_RADIUS_M) stillProbes + 1 else 0
@@ -250,7 +258,16 @@ object DrivingModeManager {
     }
 
     private fun onLocation(loc: Location, fromGps: Boolean) {
-        val kmh = if (loc.hasSpeed()) loc.speed * 3.6f else null
+        var kmh = if (loc.hasSpeed()) loc.speed * 3.6f else null
+        if (kmh == null && active) {
+            val prevFix = lastActiveFix
+            if (prevFix != null) {
+                val dt = (loc.time - prevFix.time) / 1000f
+                if (dt in 1f..30f && loc.accuracy < 40 && prevFix.accuracy < 40) {
+                    kmh = prevFix.distanceTo(loc) / dt * 3.6f
+                }
+            }
+        }
         if (kmh != null && kmh >= speedThresholdKmh && loc.accuracy < 60) {
             lastMoveAt = System.currentTimeMillis()
             if (!active) enter("speed")
@@ -258,6 +275,7 @@ object DrivingModeManager {
         if (!active) return
         if (!fromGps && loc.provider == LocationManager.GPS_PROVIDER) return // already delivered by our own listener
         if (loc.hasAccuracy() && loc.accuracy > 50f) return // cell/Wi-Fi fixes would fake speed & heading
+        lastActiveFix = loc
         var dropped: List<Fix> = emptyList()
         synchronized(buffer) {
             buffer.addLast(
@@ -285,7 +303,7 @@ object DrivingModeManager {
                 OfflineQueue.enqueue(ctx, "/api/mobile/location", buildBatchBody(dropped))
             }
         }
-        uiState = uiState.copy(lastSpeedKmh = kmh?.toInt())
+        _uiState.value = _uiState.value.copy(lastSpeedKmh = kmh?.toInt())
     }
 
     @SuppressLint("MissingPermission")
@@ -302,8 +320,9 @@ object DrivingModeManager {
         }.isSuccess
         if (!ok) return
         active = true
+        lastActiveFix = null
         if (lastMoveAt == 0L) lastMoveAt = System.currentTimeMillis()
-        uiState = uiState.copy(active = true, reason = reason, lastError = "")
+        _uiState.value = _uiState.value.copy(active = true, reason = reason, lastError = "")
         onStatus("🚗 โหมดขับรถ: ส่งพิกัดทุก ${intervalSec} วิ · เตือนกล้อง/ด่านล่วงหน้า")
         senderJob?.cancel()
         senderJob = scope?.launch {
@@ -320,12 +339,13 @@ object DrivingModeManager {
         val ctx = appCtx ?: return
         if (!active) return
         active = false
+        lastActiveFix = null
         val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
         runCatching { lm?.removeUpdates(gpsListener) }
         senderJob?.cancel()
         senderJob = null
         scope?.launch { flush() }
-        uiState = uiState.copy(active = false, reason = "")
+        _uiState.value = _uiState.value.copy(active = false, reason = "")
         onStatus(null)
     }
 
@@ -380,14 +400,14 @@ object DrivingModeManager {
             val bodyJson = buildBatchBody(batch)
             val (ok, res) = MobileSyncClient.postLocationBatch(base, bodyJson, v)
             if (ok) {
-                uiState = uiState.copy(sent = uiState.sent + batch.size, lastError = "")
+                _uiState.value = _uiState.value.copy(sent = _uiState.value.sent + batch.size, lastError = "")
                 runCatching { onServerHint(JSONObject(res).optJSONObject("driving")) }
                 OfflineQueue.flush(ctx, base, v)
             } else {
                 if (v.offlineQueueEnabled) {
                     OfflineQueue.enqueue(ctx, "/api/mobile/location", bodyJson)
                 }
-                uiState = uiState.copy(lastError = res.take(80))
+                _uiState.value = _uiState.value.copy(lastError = res.take(80))
             }
         }
     }

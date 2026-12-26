@@ -39,6 +39,29 @@ Never compile Go NDK / Gradle builds directly on `homelab`. Offload to any onlin
   --out-dir /home/dev/.gemini/outputs/offload/homelab-apk --json
 ```
 
+## Full Audit, Performance, Battery & Feature Overhaul (v1.11.0)
+
+- **Stability & Bug Fixes:**
+  - `ShareReceiverActivity`: now routes uploads through the embedded Tailscale loopback proxy (awaiting tunnel startup if needed) with EXIF-aware downscaling (<=2048px) so sharing photos from any app works reliably without external VPN.
+  - `MainActivity` + `WebPortalScreen`: Settings now overlays the mounted WebView (0ms open/close, preserves page/scroll/chat drafts, fixes 80-150 MB WebView leak), adds `onRenderProcessGone` crash recovery, handles `tel:`/`mailto:`/`line:`/`intent:` schemes, and implements `HomelabAndroid.setBottomBarHidden()`, `hapticFeedback()`, and `getNetworkTransport()`.
+  - `HomelabBackgroundService`: uses `FOREGROUND_SERVICE_TYPE_SPECIAL_USE` (+ `location`) on Android 14/15/16 to eliminate the Android 15+ 6-hour `dataSync` FGS kill, upgrades FGS type cleanly when location permission is granted later, cancels blocking SSE `Call` immediately on shutdown/network switch, resets stale notification watermarks after server restart, and adds `ACTION_REFRESH_DRIVING_MODE` (fixes `DrivingModeTileService` destructive restart).
+  - `AutoAuthClient`: singleflight `Mutex` + 3 s cache prevents concurrent `/api/login` 429 races.
+  - `PhoneDataProvider`: enforces external-storage canonical path containment on `files.read`, fixes EXIF portrait rotation on OCR/Vision thumbnails, and replaces `runBlocking` with suspending handlers.
+  - `VoiceAlertSpeaker`: fixes API 21+ `onError` + utterance ref-counting so audio focus is never leaked or dropped mid-queue.
+- **Battery & RAM Savings:**
+  - `DrivingHudOverlay`: switched from 1-second polling (`86,400 wakeups/day`) to reactive `StateFlow` (`0 idle wakeups/day`), plus speed color-coding, 1-tap dismiss, and persisted drag position.
+  - `PhoneNotificationListener`: switched from 15-second 24/7 loop (`5,760 wakeups/day`) to event-driven debounced flush (`0 idle wakeups`).
+  - `TelemetryCollector`: passes real `CancellationSignal` to `LocationManager.getCurrentLocation()` so GPS powers off immediately on timeout, and reuses fresh cached fixes (<90 s).
+  - `SessionCookieStore` + `SharedHttpClient`: eliminates cold-boot Chromium WebView loading (~80-120 MB RAM saved in background) and consolidates 7 separate OkHttpClient pools into 1 shared pool.
+  - `NetworkMonitor`: pauses SSE & sync when offline, reconnects immediately on Wi-Fi/5G return, and auto-flushes `OfflineQueue` (now O(1) append-only without per-write Keystore re-instantiation).
+  - Adaptive 30-min screen-off/battery-saver telemetry cadence + `hb=120` SSE heartbeat + lifecycle-aware `ChargeDiagCard` + Battery Optimization Exemption button in Settings.
+- **Speed & APK Size (~61.7 MB -> ~25 MB):**
+  - `tsbridge.go`: fixes `MaxIdleConnsPerHost: 32` (was Go's default 2!), adds 64 KB buffers, 15 s dial timeout, and `NotifyNetworkChanged()` to flush dead idle connections on Wi-Fi <-> 5G roaming.
+  - R8 code & resource shrinking (`isMinifyEnabled = true`, `isShrinkResources = true`) + `arm64-v8a` ABI filter cuts APK size by >55% and accelerates cold startup & Compose rendering.
+- **New Capabilities:**
+  - Active-Persona-Aware Native Voice Calls: automatically follows server persona (Ai-Teng / Wahid) for voice, speed, greeting, and caller name, pre-warms Lite brain (`/api/voice/brain/warm` -> ~5 s faster first reply), closes session on hangup (`/api/voice/brain/end`), enforces Live budget guard (`liveCostAlertThb`), and respects phone silent/vibrate ringer mode.
+  - Control Center shortcuts for `/map`, `/weight`, `/khaidee`, `/keep`, Back/Forward buttons, non-blocking Offline/Reconnecting banner, live Ping RTT & Queue Flush diagnostics, and BT-toggle auto-resume for `ScaleBleScanner`.
+
 ## Health Connect Step Sync Fix (v1.10.1)
 
 - **Pagination + newest-first:** `HealthConnectManager` now paginates all `ReadRecordsRequest` calls (`pageToken` loop, `ascendingOrder = false`) so 7-day syncs never truncate today's steps/calories/distance/HR at Android Health Connect's 1,000-record page limit.

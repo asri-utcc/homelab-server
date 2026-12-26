@@ -9,13 +9,15 @@ import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.ParcelUuid
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
-import com.homelab.app.HomelabApp
 import com.homelab.app.core.MobileSyncClient
 import com.homelab.app.core.SecureVault
 import com.homelab.app.core.VoiceAlertSpeaker
@@ -44,6 +46,26 @@ object ScaleBleScanner {
     @Volatile
     private var activeCallback: ScanCallback? = null
 
+    private var savedCtx: Context? = null
+    private var savedScope: CoroutineScope? = null
+    private var savedVault: SecureVault? = null
+    private var btStateReceiverRegistered = false
+
+    private val btStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent?) {
+            if (intent?.action != BluetoothAdapter.ACTION_STATE_CHANGED) return
+            val st = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
+            if (st == BluetoothAdapter.STATE_ON) {
+                val c = savedCtx; val sc = savedScope; val v = savedVault
+                if (c != null && sc != null && v != null && v.scaleBleEnabled) {
+                    startScanInternal(c, sc, v)
+                }
+            } else if (st == BluetoothAdapter.STATE_OFF || st == BluetoothAdapter.STATE_TURNING_OFF) {
+                stopScanOnly()
+            }
+        }
+    }
+
     @SuppressLint("MissingPermission")
     @Synchronized
     fun start(ctx: Context, scope: CoroutineScope, vault: SecureVault) {
@@ -51,6 +73,30 @@ object ScaleBleScanner {
         if (!vault.scaleBleEnabled) return
 
         val appCtx = ctx.applicationContext
+        savedCtx = appCtx
+        savedScope = scope
+        savedVault = vault
+
+        if (!btStateReceiverRegistered) {
+            runCatching {
+                ContextCompat.registerReceiver(
+                    appCtx,
+                    btStateReceiver,
+                    IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED),
+                    ContextCompat.RECEIVER_NOT_EXPORTED
+                )
+                btStateReceiverRegistered = true
+            }
+        }
+
+        startScanInternal(appCtx, scope, vault)
+    }
+
+    @SuppressLint("MissingPermission")
+    @Synchronized
+    private fun startScanInternal(appCtx: Context, scope: CoroutineScope, vault: SecureVault) {
+        stopScanOnly()
+        if (!vault.scaleBleEnabled) return
         if (!hasBleScanPermission(appCtx)) return
 
         val mac = vault.scaleBleMac.trim().uppercase(Locale.US)
@@ -110,7 +156,7 @@ object ScaleBleScanner {
                 }?.takeIf { it.isNotBlank() } ?: mac
 
                 scope.launch {
-                    val baseUrl = resolveBaseUrl(appCtx, vault)
+                    val baseUrl = MobileSyncClient.resolveReachableBaseUrl(appCtx, vault)
                     val response = MobileSyncClient.postScaleBle(appCtx, baseUrl, vault, deviceMac, hex, rssi)
                     val savedCount = response?.optInt("saved", 0) ?: 0
                     val weight = if (savedCount > 0) extractWeight(response) else null
@@ -149,7 +195,7 @@ object ScaleBleScanner {
 
     @SuppressLint("MissingPermission")
     @Synchronized
-    fun stop() {
+    private fun stopScanOnly() {
         val scanner = activeScanner
         val callback = activeCallback
         activeScanner = null
@@ -168,6 +214,19 @@ object ScaleBleScanner {
         }
     }
 
+    @SuppressLint("MissingPermission")
+    @Synchronized
+    fun stop() {
+        stopScanOnly()
+        if (btStateReceiverRegistered) {
+            savedCtx?.let { runCatching { it.unregisterReceiver(btStateReceiver) } }
+            btStateReceiverRegistered = false
+        }
+        savedCtx = null
+        savedScope = null
+        savedVault = null
+    }
+
     private fun hasBleScanPermission(ctx: Context): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.BLUETOOTH_SCAN) ==
@@ -176,13 +235,6 @@ object ScaleBleScanner {
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) ==
                 PackageManager.PERMISSION_GRANTED
         }
-    }
-
-    private fun resolveBaseUrl(ctx: Context, vault: SecureVault): String {
-        val proxy = (ctx.applicationContext as? HomelabApp)
-            ?.tailscale?.state?.value?.localProxyUrl
-            ?.trim()
-        return if (!proxy.isNullOrEmpty()) proxy else vault.targetUrl
     }
 
     private fun shouldSpeakWeight(weight: Double): Boolean {

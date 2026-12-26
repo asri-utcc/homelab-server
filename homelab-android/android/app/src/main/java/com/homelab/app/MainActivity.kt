@@ -1,6 +1,7 @@
 package com.homelab.app
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.NotificationManager
 import android.app.role.RoleManager
@@ -9,17 +10,23 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.ContactsContract
 import android.provider.Settings
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
+import android.webkit.WebStorage
+import android.webkit.WebView
 import android.widget.Toast
 import java.io.File
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.fragment.app.FragmentActivity
@@ -36,6 +43,7 @@ import com.homelab.app.core.HealthConnectAvailability
 import com.homelab.app.core.HealthConnectManager
 import com.homelab.app.core.HomelabBackgroundService
 import com.homelab.app.core.InAppDownloadManager
+import com.homelab.app.core.NetworkMonitor
 import com.homelab.app.core.NotificationHelper
 import com.homelab.app.core.WebViewPowerGate
 import com.homelab.app.core.PhoneDataProvider
@@ -94,11 +102,20 @@ class MainActivity : FragmentActivity() {
         pendingCaptureFallback = null
         when {
             granted && fallback != null -> launchCameraCapture(fallback)
-            fallback != null -> fileChooserLauncher.launch(fallback)
+            fallback != null -> launchFileChooserSafely(fallback)
             else -> {
                 pendingFileCallback?.onReceiveValue(null)
                 pendingFileCallback = null
             }
+        }
+    }
+
+    private fun launchFileChooserSafely(intent: Intent) {
+        val launched = runCatching { fileChooserLauncher.launch(intent) }.isSuccess
+        if (!launched) {
+            pendingFileCallback?.onReceiveValue(null)
+            pendingFileCallback = null
+            Toast.makeText(this, "ไม่พบแอปสำหรับเลือกไฟล์ในเครื่อง", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -113,7 +130,7 @@ class MainActivity : FragmentActivity() {
         }.isSuccess
         if (!ok) {
             pendingCaptureUri = null
-            fileChooserLauncher.launch(fallback)
+            launchFileChooserSafely(fallback)
         }
     }
 
@@ -121,7 +138,7 @@ class MainActivity : FragmentActivity() {
         pendingFileCallback?.onReceiveValue(null)
         pendingFileCallback = cb
         if (!captureImage) {
-            fileChooserLauncher.launch(intent)
+            launchFileChooserSafely(intent)
             return
         }
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
@@ -217,10 +234,13 @@ class MainActivity : FragmentActivity() {
         ) {
             needed.add(Manifest.permission.POST_NOTIFICATIONS)
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
-        ) {
-            needed.add(Manifest.permission.BLUETOOTH_CONNECT)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.BLUETOOTH_CONNECT)
+            }
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_SCAN) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.BLUETOOTH_SCAN)
+            }
         }
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             needed.add(Manifest.permission.ACCESS_FINE_LOCATION)
@@ -338,6 +358,39 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    fun isIgnoringBatteryOptimizationsCompat(): Boolean {
+        val pm = getSystemService(PowerManager::class.java) ?: return true
+        return runCatching { pm.isIgnoringBatteryOptimizations(packageName) }.getOrDefault(false)
+    }
+
+    @SuppressLint("BatteryLife")
+    fun requestIgnoreBatteryOptimizations() {
+        val opened = runCatching {
+            val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                data = Uri.parse("package:$packageName")
+            }
+            startActivity(intent)
+        }.isSuccess
+        if (!opened) {
+            runCatching {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            }
+        }
+    }
+
+    fun clearWebViewCacheAndData() {
+        runCatching {
+            WebView(this).apply {
+                clearCache(true)
+                destroy()
+            }
+            WebStorage.getInstance().deleteAllData()
+            Toast.makeText(this, "🧹 ล้างแคช WebView เรียบร้อยแล้ว", Toast.LENGTH_SHORT).show()
+        }.onFailure {
+            Toast.makeText(this, "ล้างแคชไม่สำเร็จ: ${it.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     fun canUseFullScreenIntentCompat(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return true
         return runCatching {
@@ -426,6 +479,7 @@ class MainActivity : FragmentActivity() {
                 var askedInitialPerms by remember { mutableStateOf(false) }
 
                 val tunnelState by tailscale.state.collectAsState()
+                val networkState by NetworkMonitor.state.collectAsState()
                 val bgServiceState by HomelabBackgroundService.status.collectAsState()
                 val appUpdateState by InAppDownloadManager.updateState.collectAsState()
                 val downloadState by InAppDownloadManager.downloadState.collectAsState()
@@ -509,51 +563,122 @@ class MainActivity : FragmentActivity() {
                     }
                 }
 
-                when {
-                    !setupDone -> {
-                        SetupScreen(
-                            vault = vault,
-                            biometricAvailable = biometricAvailable,
-                            onFinishSetup = {
-                                setupDone = true
-                                unlocked = true
-                            }
-                        )
-                    }
+                val portalReady = tunnelState.status == TunnelStatus.CONNECTED &&
+                    tunnelState.localProxyUrl.isNotBlank() &&
+                    sessionReadyForProxy == tunnelState.localProxyUrl
 
-                    !unlocked -> {
-                        val configuredWatchNames = vault.trustedBtDevices.joinToString(", ") { it.name }
-                        LockScreen(
-                            errorMessage = lockError,
-                            trustedWatchHint = if (vault.bluetoothTrustEnabled && configuredWatchNames.isNotBlank()) {
-                                "ไม่พบ $configuredWatchNames เชื่อมต่ออยู่ — ยืนยันตัวตนด้วยลายนิ้วมือ"
-                            } else null,
-                            onUnlockClick = {
-                                val watchNow = BluetoothTrustManager.findActiveTrustedDevice(this@MainActivity, vault)
-                                if (watchNow != null) {
-                                    Toast.makeText(
-                                        this@MainActivity,
-                                        "⌚ ปลดล็อกอัตโนมัติผ่าน ${watchNow.name}",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                    lockError = null
+                Box(modifier = Modifier.fillMaxSize()) {
+                    when {
+                        !setupDone -> {
+                            SetupScreen(
+                                vault = vault,
+                                biometricAvailable = biometricAvailable,
+                                onFinishSetup = {
+                                    setupDone = true
                                     unlocked = true
-                                } else {
-                                    lockError = null
-                                    BiometricHelper.authenticate(
-                                        activity = this@MainActivity,
-                                        onSuccess = { unlocked = true },
-                                        onError = { err -> lockError = err }
-                                    )
                                 }
-                            }
-                        )
+                            )
+                        }
+
+                        !unlocked -> {
+                            val configuredWatchNames = vault.trustedBtDevices.joinToString(", ") { it.name }
+                            LockScreen(
+                                errorMessage = lockError,
+                                trustedWatchHint = if (vault.bluetoothTrustEnabled && configuredWatchNames.isNotBlank()) {
+                                    "ไม่พบ $configuredWatchNames เชื่อมต่ออยู่ — ยืนยันตัวตนด้วยลายนิ้วมือ"
+                                } else null,
+                                onUnlockClick = {
+                                    val watchNow = BluetoothTrustManager.findActiveTrustedDevice(this@MainActivity, vault)
+                                    if (watchNow != null) {
+                                        Toast.makeText(
+                                            this@MainActivity,
+                                            "⌚ ปลดล็อกอัตโนมัติผ่าน ${watchNow.name}",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                        lockError = null
+                                        unlocked = true
+                                    } else {
+                                        lockError = null
+                                        BiometricHelper.authenticate(
+                                            activity = this@MainActivity,
+                                            onSuccess = { unlocked = true },
+                                            onError = { err -> lockError = err }
+                                        )
+                                    }
+                                }
+                            )
+                        }
+
+                        portalReady -> {
+                            // Keep WebPortalScreen mounted even while Settings overlay is open -> 0ms close, zero WebView leak!
+                            WebPortalScreen(
+                                vault = vault,
+                                baseUrl = tunnelState.localProxyUrl,
+                                initialPath = pendingOpenPath ?: vault.startPath,
+                                pendingNavigationPath = pendingOpenPath,
+                                onConsumedNavigationPath = { pendingOpenPathState.value = null },
+                                tunnelState = tunnelState,
+                                networkState = networkState,
+                                bgServiceState = bgServiceState,
+                                settingsOverlayVisible = showSettings,
+                                onReconnectTunnel = { tailscale.reconnect(vault) },
+                                onOpenExternalUrl = { url -> openCustomTab(url) },
+                                onFileChooser = { intent, cb, captureImage -> openWebFileChooser(intent, cb, captureImage) },
+                                onWebPermissionRequest = { req -> handleWebPermission(req) },
+                                onOpenSettings = { showSettings = true },
+                                onRequestNotificationPermission = { requestNotificationPermissionOnly() },
+                                onRequestHealthConnect = { requestHealthConnectAccess() },
+                                onTriggerSyncNow = {
+                                    HomelabBackgroundService.start(this@MainActivity)
+                                    HomelabBackgroundService.triggerSyncNow(this@MainActivity)
+                                },
+                                onStartNativeCall = { mode -> startNativeWahidCall(mode) }
+                            )
+                        }
+
+                        else -> {
+                            ConnectingScreen(
+                                tunnelState = tunnelState,
+                                authStatusText = authStatusText,
+                                authErrorText = authErrorText,
+                                authServerReachable = authServerReachable,
+                                isDirectMode = vault.directMode,
+                                onGetDebugLogs = { tailscale.getDebugLogs() },
+                                onOpenAuthUrl = { url -> openCustomTab(url) },
+                                onSwitchToEmbeddedTailscale = {
+                                    vault.directMode = false
+                                    if (vault.targetUrl.contains("192.168.1.123")) {
+                                        vault.targetUrl = com.homelab.app.core.SecureVault.DEFAULT_TARGET_URL
+                                    }
+                                    sessionReadyForProxy = null
+                                    authErrorText = null
+                                    tailscale.reconnect(vault)
+                                },
+                                onOpenWebAnyway = {
+                                    if (tunnelState.localProxyUrl.isNotBlank()) {
+                                        authErrorText = null
+                                        sessionReadyForProxy = tunnelState.localProxyUrl
+                                    }
+                                },
+                                onRetry = {
+                                    if (tunnelState.status == TunnelStatus.CONNECTED && tunnelState.localProxyUrl.isNotBlank()) {
+                                        authErrorText = null
+                                        authRetryCount++
+                                    } else {
+                                        authErrorText = null
+                                        tailscale.reconnect(vault)
+                                    }
+                                },
+                                onOpenSettings = { showSettings = true }
+                            )
+                        }
                     }
 
-                    showSettings -> {
+                    if (setupDone && unlocked && showSettings) {
                         SettingsScreen(
                             vault = vault,
                             tunnelState = tunnelState,
+                            networkState = networkState,
                             bgServiceState = bgServiceState,
                             appUpdateState = appUpdateState,
                             downloadState = downloadState,
@@ -561,6 +686,13 @@ class MainActivity : FragmentActivity() {
                             permissionsRevision = permRev,
                             isCallRedirectionGranted = isCallRedirectionRoleHeld(),
                             canUseFullScreenIntent = canUseFullScreenIntentCompat(),
+                            isBatteryOptimizationIgnored = isIgnoringBatteryOptimizationsCompat(),
+                            onRequestIgnoreBatteryOptimizations = { requestIgnoreBatteryOptimizations() },
+                            onFlushOfflineQueue = {
+                                HomelabBackgroundService.flushOfflineQueue(this@MainActivity)
+                                Toast.makeText(this@MainActivity, "📤 กำลังส่งคิวออฟไลน์ขึ้น Homelab...", Toast.LENGTH_SHORT).show()
+                            },
+                            onClearWebViewCache = { clearWebViewCacheAndData() },
                             onGetDebugLogs = { tailscale.getDebugLogs() },
                             onCheckAppUpdate = {
                                 val base = tunnelState.localProxyUrl
@@ -639,68 +771,6 @@ class MainActivity : FragmentActivity() {
                             onClose = { showSettings = false }
                         )
                     }
-
-                    tunnelState.status == TunnelStatus.CONNECTED &&
-                        tunnelState.localProxyUrl.isNotBlank() &&
-                        sessionReadyForProxy == tunnelState.localProxyUrl -> {
-                        WebPortalScreen(
-                            vault = vault,
-                            baseUrl = tunnelState.localProxyUrl,
-                            initialPath = pendingOpenPath ?: vault.startPath,
-                            pendingNavigationPath = pendingOpenPath,
-                            onConsumedNavigationPath = { pendingOpenPathState.value = null },
-                            tunnelState = tunnelState,
-                            bgServiceState = bgServiceState,
-                            onOpenExternalUrl = { url -> openCustomTab(url) },
-                            onFileChooser = { intent, cb, captureImage -> openWebFileChooser(intent, cb, captureImage) },
-                            onWebPermissionRequest = { req -> handleWebPermission(req) },
-                            onOpenSettings = { showSettings = true },
-                            onRequestNotificationPermission = { requestNotificationPermissionOnly() },
-                            onRequestHealthConnect = { requestHealthConnectAccess() },
-                            onTriggerSyncNow = {
-                                HomelabBackgroundService.start(this@MainActivity)
-                                HomelabBackgroundService.triggerSyncNow(this@MainActivity)
-                            },
-                            onStartNativeCall = { mode -> startNativeWahidCall(mode) }
-                        )
-                    }
-
-                    else -> {
-                        ConnectingScreen(
-                            tunnelState = tunnelState,
-                            authStatusText = authStatusText,
-                            authErrorText = authErrorText,
-                            authServerReachable = authServerReachable,
-                            isDirectMode = vault.directMode,
-                            onGetDebugLogs = { tailscale.getDebugLogs() },
-                            onOpenAuthUrl = { url -> openCustomTab(url) },
-                            onSwitchToEmbeddedTailscale = {
-                                vault.directMode = false
-                                if (vault.targetUrl.contains("192.168.1.123")) {
-                                    vault.targetUrl = com.homelab.app.core.SecureVault.DEFAULT_TARGET_URL
-                                }
-                                sessionReadyForProxy = null
-                                authErrorText = null
-                                tailscale.reconnect(vault)
-                            },
-                            onOpenWebAnyway = {
-                                if (tunnelState.localProxyUrl.isNotBlank()) {
-                                    authErrorText = null
-                                    sessionReadyForProxy = tunnelState.localProxyUrl
-                                }
-                            },
-                            onRetry = {
-                                if (tunnelState.status == TunnelStatus.CONNECTED && tunnelState.localProxyUrl.isNotBlank()) {
-                                    authErrorText = null
-                                    authRetryCount++
-                                } else {
-                                    authErrorText = null
-                                    tailscale.reconnect(vault)
-                                }
-                            },
-                            onOpenSettings = { showSettings = true }
-                        )
-                    }
                 }
             }
         }
@@ -732,6 +802,7 @@ class MainActivity : FragmentActivity() {
         if (needed.isEmpty()) {
             runOnUiThread { request.grant(request.resources) }
         } else {
+            pendingWebPermission?.let { old -> runCatching { old.deny() } }
             pendingWebPermission = request
             mediaPermissionLauncher.launch(needed.toTypedArray())
         }

@@ -8,6 +8,7 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
@@ -122,7 +123,7 @@ object PhoneDataProvider {
 
     fun isWifiAndCharging(context: Context): Boolean = isOnWifi(context) && isCharging(context)
 
-    fun handleCommand(context: Context, vault: SecureVault, action: String, params: JSONObject): PhoneCmdResult {
+    suspend fun handleCommand(context: Context, vault: SecureVault, action: String, params: JSONObject): PhoneCmdResult {
         // Hardware-only battery/charger readout (no personal data) — allowed even with Phone Bridge off
         if (action == "battery.diag") return batteryDiag(context, params)
         if (!vault.phoneBridgeEnabled) {
@@ -609,7 +610,10 @@ object PhoneDataProvider {
             if (!hasAllFilesPermission(context)) {
                 return PhoneCmdResult(ok = false, error = "กรุณาเปิดสิทธิ์เข้าถึงไฟล์ทั้งหมด (All Files Access) ในตั้งค่าแอปก่อนครับ", permissionDenied = true)
             }
-            val file = File(target)
+            val file = File(target).canonicalFile
+            val extRoot = Environment.getExternalStorageDirectory().canonicalFile
+            val allowed = file.path == extRoot.path || file.path.startsWith(extRoot.path + File.separator)
+            if (!allowed) return PhoneCmdResult(ok = false, error = "ไม่อนุญาตให้อ่านไฟล์นอกพื้นที่จัดเก็บภายนอก")
             if (!file.exists() || !file.isFile) return PhoneCmdResult(ok = false, error = "ไม่พบไฟล์ $target")
             if (file.length() > maxBytes) return PhoneCmdResult(ok = false, error = "ไฟล์ใหญ่เกิน ${maxBytes / (1024 * 1024)} MB")
             displayName = file.name
@@ -786,13 +790,15 @@ object PhoneDataProvider {
     }
 
     // ── 6. Calendar ──────────────────────────────────────────────────────────
-    // Live GPS fix on demand (fresh fix with 4.5s timeout, falls back to last known).
-    private fun batteryDiag(context: Context, params: JSONObject): PhoneCmdResult {
+    // Live battery/charging diagnostics on demand
+    private suspend fun batteryDiag(context: Context, params: JSONObject): PhoneCmdResult {
         val seconds = params.optInt("seconds", 20).coerceIn(2, 90)
         val intervalMs = 2000L
-        val summary = kotlinx.coroutines.runBlocking {
-            ChargeDiagnostics.sample(context, (seconds * 1000L / intervalMs).toInt().coerceAtLeast(1), intervalMs)
-        }
+        val summary = ChargeDiagnostics.sample(
+            context,
+            (seconds * 1000L / intervalMs).toInt().coerceAtLeast(1),
+            intervalMs
+        )
         val data = JSONObject().apply {
             put("live", summary)
             put("now", ChargeDiagnostics.snapshot(context).json)
@@ -804,12 +810,12 @@ object PhoneDataProvider {
         return PhoneCmdResult(ok = true, data = data)
     }
 
-    private fun locationNow(context: Context): PhoneCmdResult {
+    private suspend fun locationNow(context: Context): PhoneCmdResult {
         val ctx = context.applicationContext
         if (!TelemetryCollector.hasLocationPermission(ctx)) {
             return PhoneCmdResult(ok = false, error = "กรุณาอนุญาตสิทธิ์ตำแหน่งในตั้งค่าแอปก่อนครับ", permissionDenied = true)
         }
-        val loc = kotlinx.coroutines.runBlocking { TelemetryCollector.getBestLocation(ctx) }
+        val loc = TelemetryCollector.getBestLocation(ctx, allowCachedMaxAgeMs = 0L)
             ?: return PhoneCmdResult(ok = false, error = "ยังหาพิกัดไม่ได้ (GPS/ตำแหน่งในเครื่องอาจปิดอยู่)")
         val data = JSONObject().apply {
             put("lat", loc.latitude)
@@ -916,7 +922,7 @@ object PhoneDataProvider {
                 ?: return null
 
             val maxSide = max(decoded.width, decoded.height)
-            val finalBmp = if (maxSide > maxDim) {
+            val scaledBmp = if (maxSide > maxDim) {
                 val scale = maxDim.toFloat() / maxSide.toFloat()
                 val nw = max(1, (decoded.width * scale).toInt())
                 val nh = max(1, (decoded.height * scale).toInt())
@@ -925,6 +931,31 @@ object PhoneDataProvider {
                 }
             } else {
                 decoded
+            }
+
+            // Apply EXIF rotation so portrait camera photos are upright for AI Vision & OCR
+            val orientation = runCatching {
+                context.contentResolver.openInputStream(uri)?.use {
+                    ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+                }
+            }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+
+            val matrix = Matrix()
+            when (orientation) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+                ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+                ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+                ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+                ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+                ExifInterface.ORIENTATION_TRANSPOSE -> { matrix.postRotate(90f); matrix.postScale(-1f, 1f) }
+                ExifInterface.ORIENTATION_TRANSVERSE -> { matrix.postRotate(270f); matrix.postScale(-1f, 1f) }
+            }
+            val finalBmp = if (!matrix.isIdentity) {
+                Bitmap.createBitmap(scaledBmp, 0, 0, scaledBmp.width, scaledBmp.height, matrix, true).also {
+                    if (it !== scaledBmp) scaledBmp.recycle()
+                }
+            } else {
+                scaledBmp
             }
 
             val baos = ByteArrayOutputStream()

@@ -9,7 +9,6 @@ import android.os.Environment
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.provider.Settings
-import android.webkit.CookieManager
 import android.webkit.URLUtil
 import android.widget.Toast
 import androidx.core.content.FileProvider
@@ -25,14 +24,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.Call
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
-import java.util.concurrent.TimeUnit
 
 enum class DownloadStatus {
     IDLE,
@@ -67,21 +64,6 @@ data class AppUpdateState(
 object InAppDownloadManager {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
-    private val downloadClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(25, TimeUnit.SECONDS)
-        .readTimeout(120, TimeUnit.SECONDS)
-        .writeTimeout(60, TimeUnit.SECONDS)
-        .callTimeout(10, TimeUnit.MINUTES)
-        .followRedirects(false)
-        .followSslRedirects(false)
-        .build()
-
-    private val apiClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
-        .followRedirects(false)
-        .build()
 
     private val _downloadState = MutableStateFlow(DownloadUiState())
     val downloadState: StateFlow<DownloadUiState> = _downloadState.asStateFlow()
@@ -386,17 +368,14 @@ object InAppDownloadManager {
     ): Response {
         var attempt = 0
         while (true) {
-            val cm = CookieManager.getInstance()
-            val cookie = cm.getCookie(targetUrl).orEmpty().ifBlank {
-                if (cleanBase.isNotBlank()) cm.getCookie(cleanBase).orEmpty() else ""
-            }
+            val cookie = SessionCookieStore.getCookieHeader(cleanBase.ifBlank { targetUrl })
             val reqBuilder = Request.Builder()
                 .url(targetUrl)
                 .header("User-Agent", "HomelabAndroid/${BuildConfig.VERSION_NAME}")
             if (cookie.isNotBlank()) {
                 reqBuilder.header("Cookie", cookie)
             }
-            val call = downloadClient.newCall(reqBuilder.build())
+            val call = SharedHttpClient.download.newCall(reqBuilder.build())
             activeCall = call
             val resp = call.execute()
 
@@ -409,7 +388,7 @@ object InAppDownloadManager {
             if (needsAuth && attempt == 0 && cleanBase.isNotBlank()) {
                 resp.close()
                 attempt++
-                val authRes = AutoAuthClient.ensureSession(cleanBase, vault.dashboardPassword)
+                val authRes = AutoAuthClient.ensureSession(cleanBase, vault.dashboardPassword, forceRefresh = true)
                 if (!authRes.authenticated) {
                     throw IllegalStateException("เซสชันหมดอายุ (${authRes.message})")
                 }
@@ -432,17 +411,16 @@ object InAppDownloadManager {
     ): String {
         var attempt = 0
         while (true) {
-            val cm = CookieManager.getInstance()
-            val cookie = cm.getCookie(url).orEmpty().ifBlank { cm.getCookie(cleanBase).orEmpty() }
+            val cookie = SessionCookieStore.getCookieHeader(cleanBase)
             val reqBuilder = Request.Builder()
                 .url(url)
                 .header("Accept", "application/json")
             if (cookie.isNotBlank()) reqBuilder.header("Cookie", cookie)
 
-            apiClient.newCall(reqBuilder.build()).execute().use { resp ->
+            SharedHttpClient.auth.newCall(reqBuilder.build()).execute().use { resp ->
                 if ((resp.code in 300..399 || resp.code == 401 || resp.code == 403) && attempt == 0) {
                     attempt++
-                    val authRes = AutoAuthClient.ensureSession(cleanBase, vault.dashboardPassword)
+                    val authRes = AutoAuthClient.ensureSession(cleanBase, vault.dashboardPassword, forceRefresh = true)
                     if (!authRes.authenticated) {
                         throw IllegalStateException("เซสชันหมดอายุ")
                     }

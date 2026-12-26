@@ -95,9 +95,9 @@ try {
     & $goExe get golang.org/x/mobile/bind@latest
     if ($LASTEXITCODE -ne 0) { throw "go get mobile/bind failed" }
 
-    Write-Host "LAB_PROGRESS 80 Compiling tsbridge.aar (arm64 + amd64, API 26)..."
+    Write-Host "LAB_PROGRESS 80 Compiling tsbridge.aar (arm64, API 26)..."
     $aarOut = Join-Path $outDir "tsbridge.aar"
-    & $gomobileExe bind -v "-target=android/arm64,android/amd64" "-androidapi=26" "-ldflags=-s -w" -o $aarOut .
+    & $gomobileExe bind -v "-target=android/arm64" "-androidapi=26" "-ldflags=-s -w" -o $aarOut .
     if ($LASTEXITCODE -ne 0) { throw "gomobile bind failed" }
 
     # Copy resolved go.mod / go.sum back to outDir so repo stays reproducible

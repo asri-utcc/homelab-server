@@ -39,21 +39,23 @@ type androidIfaceInput struct {
 }
 
 var (
-	mu           sync.Mutex
-	srv          *tsnet.Server
-	httpSrv      *http.Server
-	cancelFn     context.CancelFunc
-	startDoneCh  chan struct{}
-	listenerCb   StatusListener
-	activeGen    atomic.Uint64
-	currentState = "stopped"
-	currentIP    = ""
-	currentProxy = ""
-	currentAuth  = ""
-	targetRaw    = "https://homelab.tail285279.ts.net"
+	mu            sync.Mutex
+	srv           *tsnet.Server
+	httpSrv       *http.Server
+	httpTransport *http.Transport
+	cancelFn      context.CancelFunc
+	startDoneCh   chan struct{}
+	listenerCb    StatusListener
+	activeGen     atomic.Uint64
+	currentState  = "stopped"
+	currentIP     = ""
+	currentProxy  = ""
+	currentAuth   = ""
+	targetRaw     = "https://homelab.tail285279.ts.net"
 
 	ifaceMu       sync.RWMutex
 	androidIfaces []netmon.Interface
+	lastIfaceSig  string
 
 	logMu    sync.Mutex
 	logLines []string
@@ -182,8 +184,25 @@ func SetAndroidInterfaces(jsonStr string) {
 
 	ifaceMu.Lock()
 	androidIfaces = built
+	changed := lastIfaceSig != jsonStr
+	lastIfaceSig = jsonStr
 	ifaceMu.Unlock()
-	appendLog("[tsbridge] synced %d Android network interface(s)", len(built))
+	if changed {
+		appendLog("[tsbridge] synced %d Android network interface(s)", len(built))
+		NotifyNetworkChanged()
+	}
+}
+
+// NotifyNetworkChanged flushes stale pooled HTTP connections when Android roams
+// between Wi-Fi and cellular so requests recover immediately instead of hanging on dead sockets.
+func NotifyNetworkChanged() {
+	mu.Lock()
+	tr := httpTransport
+	mu.Unlock()
+	if tr != nil {
+		tr.CloseIdleConnections()
+		appendLog("[tsbridge] flushed idle proxy connections after network change")
+	}
 }
 
 // SetDNSServers logs the active Android DNS servers for diagnostics.
@@ -239,7 +258,7 @@ func GetTailscaleIP() string {
 // Start launches the embedded userspace Tailscale node (tsnet) and a local HTTP/WebSocket
 // reverse proxy pointing to targetURL (e.g. https://homelab.tail285279.ts.net).
 func Start(stateDir string, hostname string, authKey string, targetURL string, listener StatusListener) error {
-	Stop()
+	stopInternal(false)
 
 	if stateDir == "" {
 		return fmt.Errorf("stateDir is required")
@@ -304,16 +323,24 @@ func Start(stateDir string, hostname string, authKey string, targetURL string, l
 
 	isRawIP := net.ParseIP(parsedTarget.Hostname()) != nil
 	transport := &http.Transport{
-		DialContext: s.Dial,
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			dCtx, dCancel := context.WithTimeout(ctx, 15*time.Second)
+			defer dCancel()
+			return s.Dial(dCtx, network, addr)
+		},
 		TLSClientConfig: &tls.Config{
 			ServerName:         parsedTarget.Hostname(),
 			InsecureSkipVerify: isRawIP,
 		},
 		ForceAttemptHTTP2:     false, // Keep HTTP/1.1 so WebSocket Upgrade works natively
 		MaxIdleConns:          64,
+		MaxIdleConnsPerHost:   32, // Crucial: Go defaults to 2, causing repeated TLS handshakes per page load!
+		MaxConnsPerHost:       64,
 		IdleConnTimeout:       90 * time.Second,
 		TLSHandshakeTimeout:   15 * time.Second,
 		ExpectContinueTimeout: 2 * time.Second,
+		WriteBufferSize:       64 * 1024,
+		ReadBufferSize:        64 * 1024,
 	}
 
 	originStr := parsedTarget.Scheme + "://" + parsedTarget.Host
@@ -399,6 +426,7 @@ func Start(stateDir string, hostname string, authKey string, targetURL string, l
 	mu.Lock()
 	srv = s
 	httpSrv = hSrv
+	httpTransport = transport
 	cancelFn = cancel
 	startDoneCh = sDone
 	listenerCb = listener
@@ -540,6 +568,9 @@ func runTailscaleLifecycle(ctx context.Context, gen uint64, s *tsnet.Server, sDo
 					if lastAuthURL == "" && lastState != "starting" {
 						lastState = "starting"
 						emitForGen(gen, "starting", "กำลังขอลิงก์ยืนยันบัญชี Tailscale...", "", "", proxyURL)
+					} else if lastAuthURL != "" && lastState != "needs_login" {
+						lastState = "needs_login"
+						emitForGen(gen, "needs_login", "กดปุ่มด้านล่างเพื่อยืนยันบัญชี Tailscale (ทำครั้งเดียว)", lastAuthURL, "", proxyURL)
 					}
 				case ipn.NeedsMachineAuth:
 					if lastState != "connecting" {
@@ -547,9 +578,14 @@ func runTailscaleLifecycle(ctx context.Context, gen uint64, s *tsnet.Server, sDo
 						emitForGen(gen, "connecting", "รอการอนุมัติอุปกรณ์นี้ใน Tailscale Admin Console...", "", "", proxyURL)
 					}
 				case ipn.Starting:
-					if lastState != "connecting" && lastState != "connected" {
+					if lastState != "connecting" {
 						lastState = "connecting"
 						emitForGen(gen, "connecting", "กำลังเชื่อมท่อ Tailscale Mesh...", "", "", proxyURL)
+					}
+				case ipn.Stopped, ipn.NoState:
+					if lastState == "connected" {
+						lastState = "connecting"
+						emitForGen(gen, "connecting", "กำลังเชื่อมท่อ Tailscale ใหม่...", "", "", proxyURL)
 					}
 				}
 			}
@@ -627,15 +663,21 @@ func ResetState(stateDir string) error {
 
 // Stop shuts down the local reverse proxy and embedded Tailscale server safely.
 func Stop() {
+	stopInternal(true)
+}
+
+func stopInternal(notify bool) {
 	activeGen.Add(1)
 
 	mu.Lock()
 	cancel := cancelFn
 	h := httpSrv
+	tr := httpTransport
 	s := srv
 	sDone := startDoneCh
 	cancelFn = nil
 	httpSrv = nil
+	httpTransport = nil
 	srv = nil
 	startDoneCh = nil
 	currentState = "stopped"
@@ -643,10 +685,16 @@ func Stop() {
 	currentAuth = ""
 	currentProxy = ""
 	cb := listenerCb
+	if notify {
+		listenerCb = nil
+	}
 	mu.Unlock()
 
 	if cancel != nil {
 		cancel()
+	}
+	if tr != nil {
+		tr.CloseIdleConnections()
 	}
 	if h != nil {
 		ctx, c := context.WithTimeout(context.Background(), 2*time.Second)
@@ -663,7 +711,7 @@ func Stop() {
 	if s != nil {
 		_ = s.Close()
 	}
-	if cb != nil {
+	if notify && cb != nil {
 		cb.OnStateChanged("stopped", "Disconnected", "", "", "")
 	}
 }

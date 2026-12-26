@@ -14,6 +14,7 @@ import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.os.Build
+import android.os.CancellationSignal
 import android.os.Environment
 import android.os.PowerManager
 import android.os.StatFs
@@ -143,9 +144,9 @@ object TelemetryCollector {
             obj.put("uptimeSec", SystemClock.elapsedRealtime() / 1000L)
         }
 
-        // GPS Location (best last known or fresh fix)
+        // GPS Location (reuse fresh fix < 90s to avoid waking GPS radio needlessly during routine telemetry)
         if (hasLocationPermission(ctx)) {
-            val loc = getBestLocation(ctx)
+            val loc = getBestLocation(ctx, allowCachedMaxAgeMs = 90_000L)
             if (loc != null) {
                 obj.put("lat", loc.latitude)
                 obj.put("lng", loc.longitude)
@@ -196,10 +197,26 @@ object TelemetryCollector {
     }
 
     @SuppressLint("MissingPermission")
-    suspend fun getBestLocation(ctx: Context): Location? {
+    suspend fun getBestLocation(ctx: Context, allowCachedMaxAgeMs: Long = 0L): Location? {
         val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
 
-        // Try fresh location on API 30+ with a short timeout (4.5s)
+        // Collect best lastKnownLocation first; reuse immediately if fresh enough (saves GPS wakeups!)
+        val providers = runCatching { lm.getProviders(true) }.getOrNull().orEmpty()
+        var bestCached: Location? = null
+        for (p in providers) {
+            val loc = runCatching { lm.getLastKnownLocation(p) }.getOrNull() ?: continue
+            if (bestCached == null || loc.time > bestCached.time) {
+                bestCached = loc
+            }
+        }
+        if (allowCachedMaxAgeMs > 0L && bestCached != null) {
+            val ageMs = System.currentTimeMillis() - bestCached.time
+            if (ageMs in 0..allowCachedMaxAgeMs && (!bestCached.hasAccuracy() || bestCached.accuracy <= 100f)) {
+                return bestCached
+            }
+        }
+
+        // Try fresh location on API 30+ with a real CancellationSignal so timeout powers GPS off immediately
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val provider = when {
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
@@ -211,8 +228,10 @@ object TelemetryCollector {
             if (provider != null) {
                 val fresh = withTimeoutOrNull(4500L) {
                     suspendCancellableCoroutine<Location?> { cont ->
+                        val cancelSig = CancellationSignal()
+                        cont.invokeOnCancellation { runCatching { cancelSig.cancel() } }
                         runCatching {
-                            lm.getCurrentLocation(provider, null, ctx.mainExecutor) { loc ->
+                            lm.getCurrentLocation(provider, cancelSig, ctx.mainExecutor) { loc ->
                                 if (cont.isActive) cont.resume(loc)
                             }
                         }.onFailure {
@@ -224,15 +243,6 @@ object TelemetryCollector {
             }
         }
 
-        // Fallback: best lastKnownLocation across all enabled providers
-        val providers = runCatching { lm.getProviders(true) }.getOrNull().orEmpty()
-        var best: Location? = null
-        for (p in providers) {
-            val loc = runCatching { lm.getLastKnownLocation(p) }.getOrNull() ?: continue
-            if (best == null || loc.time > best.time) {
-                best = loc
-            }
-        }
-        return best
+        return bestCached
     }
 }

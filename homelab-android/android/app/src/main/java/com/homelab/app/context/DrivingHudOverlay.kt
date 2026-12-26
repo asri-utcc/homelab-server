@@ -25,11 +25,17 @@ import com.homelab.app.core.SecureVault
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
+/**
+ * Floating Driving Mode HUD overlay.
+ *
+ * Battery optimization (v1.11.0): Reactively collects [DrivingModeManager.uiStateFlow] instead of
+ * polling every 1 second (eliminates 86,400 main-thread wakeups/day when parked!).
+ * Enhanced UX: Speed color coding (emerald/amber/rose), 1-tap dismiss for current drive, and
+ * remembered dragged screen position.
+ */
 object DrivingHudOverlay {
 
     private var collectJob: Job? = null
@@ -39,25 +45,25 @@ object DrivingHudOverlay {
     private var alertTextView: TextView? = null
     private var layoutParams: WindowManager.LayoutParams? = null
     private var isAdded: Boolean = false
+    @Volatile private var dismissedForCurrentDrive: Boolean = false
 
     fun attach(ctx: Context, scope: CoroutineScope, vault: SecureVault) {
         val appCtx = ctx.applicationContext
         collectJob?.cancel()
         collectJob = scope.launch(Dispatchers.Main) {
-            flow {
-                while (true) {
-                    emit(DrivingModeManager.uiState)
-                    delay(1000L)
+            DrivingModeManager.uiStateFlow.collect { state ->
+                if (!state.active) {
+                    dismissedForCurrentDrive = false
+                    if (isAdded) hide()
+                    return@collect
                 }
-            }.collect { state ->
-                val canOverlay = Settings.canDrawOverlays(appCtx)
-                val shouldShow = state.active &&
+                val shouldShow = !dismissedForCurrentDrive &&
                     vault.drivingHudEnabled &&
                     vault.drivingHudAutoShow &&
-                    canOverlay
+                    Settings.canDrawOverlays(appCtx)
                 if (shouldShow) {
                     show(appCtx, vault, state)
-                } else {
+                } else if (isAdded) {
                     hide()
                 }
             }
@@ -67,6 +73,7 @@ object DrivingHudOverlay {
     fun detach() {
         collectJob?.cancel()
         collectJob = null
+        dismissedForCurrentDrive = false
         if (Looper.myLooper() == Looper.getMainLooper()) {
             hide()
         } else {
@@ -96,33 +103,56 @@ object DrivingHudOverlay {
             val bg = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(appCtx, 16f)
-                setColor(Color.argb(220, 15, 23, 42))
-                setStroke(dp(appCtx, 1f).toInt().coerceAtLeast(1), Color.argb(90, 255, 255, 255))
+                setColor(Color.argb(228, 13, 20, 33))
+                setStroke(dp(appCtx, 1f).toInt().coerceAtLeast(1), Color.argb(110, 34, 211, 238))
+            }
+
+            val topRow = LinearLayout(appCtx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
             }
 
             val speedTv = TextView(appCtx).apply {
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
                 setTypeface(Typeface.DEFAULT_BOLD)
                 setTextColor(Color.WHITE)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
 
+            val closeBtn = TextView(appCtx).apply {
+                text = "✕"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setTextColor(Color.rgb(148, 163, 184))
+                val p = dp(appCtx, 6f).toInt()
+                setPadding(dp(appCtx, 12f).toInt(), p, p, p)
+                setOnClickListener {
+                    dismissedForCurrentDrive = true
+                    hide()
+                }
+            }
+
+            topRow.addView(speedTv)
+            topRow.addView(closeBtn)
+
             val alertTv = TextView(appCtx).apply {
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 setTextColor(Color.rgb(203, 213, 225))
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
             }
 
-            val padH = dp(appCtx, 16f).toInt()
-            val padV = dp(appCtx, 10f).toInt()
+            val padH = dp(appCtx, 14f).toInt()
+            val padV = dp(appCtx, 9f).toInt()
             container = LinearLayout(appCtx).apply {
                 orientation = LinearLayout.VERTICAL
                 background = bg
                 setPadding(padH, padV, padH, padV)
-                addView(speedTv)
+                addView(topRow)
                 addView(alertTv)
             }
 
+            val savedX = vault.drivingHudX
+            val savedY = vault.drivingHudY
             params = WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.WRAP_CONTENT,
@@ -132,8 +162,8 @@ object DrivingHudOverlay {
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.TOP or Gravity.START
-                x = dp(appCtx, 16f).toInt()
-                y = dp(appCtx, 96f).toInt()
+                x = if (savedX != Int.MIN_VALUE) savedX else dp(appCtx, 16f).toInt()
+                y = if (savedY != Int.MIN_VALUE) savedY else dp(appCtx, 96f).toInt()
             }
 
             val touchSlop = ViewConfiguration.get(appCtx).scaledTouchSlop
@@ -168,7 +198,10 @@ object DrivingHudOverlay {
                         true
                     }
                     MotionEvent.ACTION_UP -> {
-                        if (!moved) {
+                        if (moved) {
+                            vault.drivingHudX = lp.x
+                            vault.drivingHudY = lp.y
+                        } else {
                             v.performClick()
                             val openMap = Intent(appCtx, MainActivity::class.java).apply {
                                 putExtra(NotificationHelper.EXTRA_OPEN_PATH, "/map")
@@ -192,11 +225,20 @@ object DrivingHudOverlay {
             layoutParams = params
         }
 
-        val opacity = vault.drivingHudOpacity.coerceIn(0.2f, 1.0f)
+        val opacity = vault.drivingHudOpacity.coerceIn(0.25f, 1.0f)
         container.alpha = opacity
 
         val speedKmh = state.lastSpeedKmh ?: 0
-        speedTextView?.text = "$speedKmh กม./ชม."
+        speedTextView?.apply {
+            text = "$speedKmh กม./ชม."
+            setTextColor(
+                when {
+                    speedKmh > 90 -> Color.rgb(244, 63, 94)   // Rose (speeding)
+                    speedKmh >= 80 -> Color.rgb(245, 158, 11) // Amber (approaching limit)
+                    else -> Color.rgb(16, 185, 129)           // Emerald (safe)
+                }
+            )
+        }
         alertTextView?.text = when {
             state.lastError.isNotBlank() -> "แจ้งเตือน: ${state.lastError}"
             state.reason.isNotBlank() -> "เฝ้าระวังกล้อง/ด่าน (${state.reason}) · ส่ง ${state.sent} จุด"

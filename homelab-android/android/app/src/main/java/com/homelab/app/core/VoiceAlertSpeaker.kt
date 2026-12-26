@@ -8,15 +8,18 @@ import android.os.Build
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Speaks short Personal Map alerts ("ข้างหน้า 2 กิโลเมตรมีด่านตรวจ...") through the
- * navigation-guidance audio stream so it ducks music and plays over car Bluetooth.
+ * Speaks short Personal Map / Geofence / Scale alerts through the navigation-guidance audio
+ * stream so it ducks music and plays over car Bluetooth. Tracks active utterance count so
+ * audio focus is abandoned cleanly only after the last queued sentence finishes or errors.
  */
 object VoiceAlertSpeaker {
     private var tts: TextToSpeech? = null
     @Volatile private var ready = false
     private val pending = ArrayDeque<String>()
+    private val inFlight = AtomicInteger(0)
     private var focusRequest: AudioFocusRequest? = null
 
     private val attrs: AudioAttributes = AudioAttributes.Builder()
@@ -43,9 +46,10 @@ object VoiceAlertSpeaker {
                             t.setSpeechRate(1.05f)
                             t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                                 override fun onStart(utteranceId: String?) {}
-                                override fun onDone(utteranceId: String?) { abandonFocus(app) }
+                                override fun onDone(utteranceId: String?) { onUtteranceFinished(app) }
+                                override fun onError(utteranceId: String?, errorCode: Int) { onUtteranceFinished(app) }
                                 @Deprecated("Deprecated in Java")
-                                override fun onError(utteranceId: String?) { abandonFocus(app) }
+                                override fun onError(utteranceId: String?) { onUtteranceFinished(app) }
                             })
                         }
                         while (pending.isNotEmpty()) say(app, pending.removeFirst())
@@ -60,9 +64,21 @@ object VoiceAlertSpeaker {
         say(context.applicationContext, clean)
     }
 
+    private fun onUtteranceFinished(context: Context) {
+        if (inFlight.decrementAndGet() <= 0) {
+            inFlight.set(0)
+            abandonFocus(context)
+        }
+    }
+
     private fun say(context: Context, text: String) {
-        requestFocus(context)
-        tts?.speak(text, TextToSpeech.QUEUE_ADD, null, "map-${System.currentTimeMillis()}")
+        if (inFlight.incrementAndGet() == 1) {
+            requestFocus(context)
+        }
+        val rc = tts?.speak(text, TextToSpeech.QUEUE_ADD, null, "map-${System.nanoTime()}")
+        if (rc != TextToSpeech.SUCCESS) {
+            onUtteranceFinished(context)
+        }
     }
 
     private fun requestFocus(context: Context) {
@@ -80,6 +96,7 @@ object VoiceAlertSpeaker {
         val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             focusRequest?.let { runCatching { am.abandonAudioFocusRequest(it) } }
+            focusRequest = null
         }
     }
 
@@ -88,6 +105,7 @@ object VoiceAlertSpeaker {
         runCatching { tts?.stop(); tts?.shutdown() }
         tts = null
         ready = false
+        inFlight.set(0)
         pending.clear()
     }
 }

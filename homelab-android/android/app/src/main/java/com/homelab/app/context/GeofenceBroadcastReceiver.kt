@@ -43,7 +43,7 @@ class GeofenceBroadcastReceiver : BroadcastReceiver() {
                 val statePrefs = appCtx.getSharedPreferences(GeofenceManager.STATE_PREFS_NAME, Context.MODE_PRIVATE)
                 val loc = event.triggeringLocation
                 val ts = System.currentTimeMillis()
-                val baseUrl = resolveBaseUrl(appCtx, vault)
+                val baseUrl = MobileSyncClient.resolveReachableBaseUrl(appCtx, vault)
 
                 for (geofence in triggering) {
                     val placeId = geofence.requestId ?: continue
@@ -93,12 +93,5 @@ class GeofenceBroadcastReceiver : BroadcastReceiver() {
                 pendingResult.finish()
             }
         }
-    }
-
-    private fun resolveBaseUrl(ctx: Context, vault: SecureVault): String {
-        val proxy = (ctx.applicationContext as? HomelabApp)
-            ?.tailscale?.state?.value?.localProxyUrl
-            ?.trim()
-        return if (!proxy.isNullOrEmpty()) proxy else vault.targetUrl
     }
 }

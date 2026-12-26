@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.Ringtone
 import android.media.RingtoneManager
 import android.os.Build
@@ -30,6 +31,8 @@ import com.homelab.app.MainActivity
 import com.homelab.app.R
 import com.homelab.app.core.AutoAuthClient
 import com.homelab.app.core.NotificationHelper
+import com.homelab.app.core.SessionCookieStore
+import com.homelab.app.core.SharedHttpClient
 import com.homelab.app.core.TunnelStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -44,11 +47,9 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
-import java.util.concurrent.TimeUnit
 
 /**
  * Foreground Service managing Native Wahid Voice Calls (outgoing via Widget/Watch 6 & incoming via SSE).
@@ -64,11 +65,6 @@ class WahidCallService : Service() {
     private var ringtone: Ringtone? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var activeIncomingPayload: IncomingCallPayload? = null
-
-    private val heartbeatClient = OkHttpClient.Builder()
-        .connectTimeout(6, TimeUnit.SECONDS)
-        .readTimeout(6, TimeUnit.SECONDS)
-        .build()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -166,24 +162,26 @@ class WahidCallService : Service() {
         stopRinging()
         activeIncomingPayload = null
 
+        val app = application as HomelabApp
+        val callerLabel = app.vault.cachedPersonaName.ifBlank { "วาฮิด (Homelab)" }
         val callId = "out_${System.currentTimeMillis()}"
         _state.value = WahidCallUiState(
             phase = CallPhase.CONNECTING,
             callId = callId,
             direction = CallDirection.OUTGOING,
             mode = mode,
-            callerName = "วาฮิด (Homelab)",
-            subtitle = if (fromWatch) "⌚ โทรจาก REDMI Watch 6" else "กำลังต่อสายหาวาฮิด...",
+            callerName = callerLabel,
+            subtitle = if (fromWatch) "⌚ โทรจาก REDMI Watch 6" else "กำลังต่อสาย...",
             statusText = "กำลังเปิดสายและเชื่อมต่อ Homelab...",
             initiatedFromWatch = fromWatch
         )
 
-        startCallForeground(buildOngoingCallNotification("กำลังต่อสายหาวาฮิด (${mode.labelTh})..."), includeMic = true)
+        startCallForeground(buildOngoingCallNotification("กำลังต่อสาย (${mode.labelTh})..."), includeMic = true)
         acquireWakeLock()
-        WahidTelecomService.notifyOutgoingCall(this, callId, "วาฮิด (Homelab)")
+        WahidTelecomService.notifyOutgoingCall(this, callId, callerLabel)
         bringCallUiToFront(this)
 
-        beginVoiceSession(mode = mode, preferBluetooth = fromWatch || (application as HomelabApp).vault.preferBluetoothAudio, incomingSummary = "")
+        beginVoiceSession(mode = mode, preferBluetooth = fromWatch || app.vault.preferBluetoothAudio, incomingSummary = "")
     }
 
     // ── Incoming Call (Wahid calling the user like LINE/Messenger) ────────────
@@ -220,7 +218,7 @@ class WahidCallService : Service() {
         startCallForeground(buildIncomingCallNotification(payload), includeMic = false)
         acquireWakeLock()
         WahidTelecomService.notifyIncomingCall(this, payload.callId, payload.callerName)
-        startRinging()
+        startRinging(bypassSilent = payload.urgency == "critical")
         bringCallUiToFront(this)
 
         // Auto-timeout missed incoming call after 40 seconds
@@ -314,22 +312,17 @@ class WahidCallService : Service() {
             // Ensure embedded Tailscale (or Direct mode) is running
             if (app.tailscale.state.value.status != TunnelStatus.CONNECTED) {
                 _state.value = _state.value.copy(statusText = "กำลังปลุกท่อ Tailscale เข้าบ้าน...")
-                app.tailscale.start(app.vault)
-                val deadline = System.currentTimeMillis() + 18_000L
-                while (isActive && System.currentTimeMillis() < deadline) {
-                    val st = app.tailscale.state.value
-                    if (st.status == TunnelStatus.CONNECTED && st.localProxyUrl.isNotBlank()) break
-                    if (st.status == TunnelStatus.ERROR || st.status == TunnelStatus.NEEDS_LOGIN) {
-                        failSession("เชื่อมต่อ Tailscale ไม่สำเร็จ: ${st.detail}")
-                        return@launch
-                    }
-                    delay(150L)
-                }
             }
-
-            val baseUrl = app.tailscale.state.value.localProxyUrl.trimEnd('/')
+            val baseUrl = app.tailscale.awaitConnected(app.vault, timeoutMs = 18_000L).orEmpty()
             if (baseUrl.isBlank()) {
-                failSession("ท่อเชื่อมต่อ Homelab ยังไม่พร้อม (หมดเวลา) กรุณาลองใหม่อีกครั้งขอรับ")
+                val st = app.tailscale.state.value
+                failSession(
+                    if (st.status == TunnelStatus.ERROR || st.status == TunnelStatus.NEEDS_LOGIN) {
+                        "เชื่อมต่อ Tailscale ไม่สำเร็จ: ${st.detail}"
+                    } else {
+                        "ท่อเชื่อมต่อ Homelab ยังไม่พร้อม (หมดเวลา) กรุณาลองใหม่อีกครั้งขอรับ"
+                    }
+                )
                 return@launch
             }
 
@@ -416,6 +409,13 @@ class WahidCallService : Service() {
                         }.onFailure { Log.w("WahidCall", "open page failed: ${it.message}") }
                     }
 
+                    override fun onPersonaLoaded(callerName: String, personaId: String) {
+                        if (callerName.isNotBlank()) {
+                            _state.value = _state.value.copy(callerName = callerName)
+                            updateOngoingNotification("กำลังคุยกับ $callerName · ${_state.value.mode.labelTh}")
+                        }
+                    }
+
                     override fun onScreenShareRequested() {
                         if (ScreenCaptureService.sharing.value) return
                         // Works when the call UI or app is in front; otherwise the "แชร์จอ" notification action is the path
@@ -452,13 +452,13 @@ class WahidCallService : Service() {
                 beatTick++
                 if (beatTick % 4 == 1) {
                     runCatching {
-                        val cookie = android.webkit.CookieManager.getInstance().getCookie(baseUrl).orEmpty()
+                        val cookie = SessionCookieStore.getCookieHeader(baseUrl)
                         val req = Request.Builder()
                             .url("$baseUrl/api/voice/tasks?inCall=1")
                             .apply { if (cookie.isNotBlank()) header("Cookie", cookie) }
                             .get()
                             .build()
-                        heartbeatClient.newCall(req).execute().use { resp ->
+                        SharedHttpClient.heartbeat.newCall(req).execute().use { resp ->
                             if (!resp.isSuccessful) return@use
                             val raw = resp.body?.string().orEmpty()
                             val json = JSONObject(raw)
@@ -507,7 +507,7 @@ class WahidCallService : Service() {
                                             .apply { if (cookie.isNotBlank()) header("Cookie", cookie) }
                                             .post(ackBody)
                                             .build()
-                                        heartbeatClient.newCall(ackReq).execute().close()
+                                        SharedHttpClient.heartbeat.newCall(ackReq).execute().close()
                                     }
                                 }
                             }
@@ -557,35 +557,44 @@ class WahidCallService : Service() {
 
     // ── Ringtone & Vibration for Incoming Calls ───────────────────────────────
 
-    private fun startRinging() {
+    private fun startRinging(bypassSilent: Boolean = false) {
         stopRinging()
-        runCatching {
-            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-            ringtone = RingtoneManager.getRingtone(this, uri)?.apply {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    isLooping = true
+        val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val ringerMode = am?.ringerMode ?: AudioManager.RINGER_MODE_NORMAL
+        val playSound = bypassSilent || ringerMode == AudioManager.RINGER_MODE_NORMAL
+        val doVibrate = bypassSilent || ringerMode != AudioManager.RINGER_MODE_SILENT
+
+        if (playSound) {
+            runCatching {
+                val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                ringtone = RingtoneManager.getRingtone(this, uri)?.apply {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        isLooping = true
+                    }
+                    audioAttributes = AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                    play()
                 }
-                audioAttributes = AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build()
-                play()
             }
         }
-        runCatching {
-            val pattern = longArrayOf(0, 600, 400, 600, 800)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val vm = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager
-                vm.defaultVibrator.vibrate(VibrationEffect.createWaveform(pattern, 0))
-            } else {
-                @Suppress("DEPRECATION")
-                val v = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    v.vibrate(VibrationEffect.createWaveform(pattern, 0))
+        if (doVibrate) {
+            runCatching {
+                val pattern = longArrayOf(0, 600, 400, 600, 800)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    val vm = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager
+                    vm.defaultVibrator.vibrate(VibrationEffect.createWaveform(pattern, 0))
                 } else {
                     @Suppress("DEPRECATION")
-                    v.vibrate(pattern, 0)
+                    val v = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        v.vibrate(VibrationEffect.createWaveform(pattern, 0))
+                    } else {
+                        @Suppress("DEPRECATION")
+                        v.vibrate(pattern, 0)
+                    }
                 }
             }
         }
@@ -709,15 +718,16 @@ class WahidCallService : Service() {
             shareIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        val displayName = _state.value.callerName.ifBlank { "วาฮิด (Homelab)" }
         val caller = Person.Builder()
-            .setName("วาฮิด (Homelab)")
+            .setName(displayName)
             .setImportant(true)
             .build()
 
         return NotificationCompat.Builder(this, NotificationHelper.CHANNEL_ONGOING_CALL)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(0xFF22D3EE.toInt())
-            .setContentTitle("วาฮิด (Homelab)")
+            .setContentTitle(displayName)
             .setContentText(statusText)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_CALL)

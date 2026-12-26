@@ -16,9 +16,10 @@ import android.media.audiofx.NoiseSuppressor
 import android.os.Build
 import android.util.Base64
 import android.util.Log
-import android.webkit.CookieManager
 import com.homelab.app.HomelabApp
 import com.homelab.app.core.AutoAuthClient
+import com.homelab.app.core.SessionCookieStore
+import com.homelab.app.core.SharedHttpClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,12 +27,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
@@ -44,8 +45,8 @@ import java.io.File
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.Locale
 import java.util.concurrent.ConcurrentLinkedQueue
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
@@ -73,25 +74,23 @@ class WahidAudioEngine(
         fun onError(message: String)
         fun onScreenShareRequested()
         fun onOpenPageRequested(path: String)
+        fun onPersonaLoaded(callerName: String, personaId: String) {}
     }
+
+    private data class ActivePersonaVoice(
+        val id: String = "wahid",
+        val name: String = "วาฮิด",
+        val callerName: String = "วาฮิด (Homelab)",
+        val liteVoice: String = "",
+        val liveVoice: String = "",
+        val speed: Double = 1.0,
+        val greetingCall: String = ""
+    )
 
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private var focusRequest: AudioFocusRequest? = null
-    // Independent scope for posting /api/voice/usage on hangup so WahidCallService.onDestroy() never cancels it
-    private val usagePostScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
-    private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(45, TimeUnit.SECONDS)
-        .writeTimeout(30, TimeUnit.SECONDS)
-        .followRedirects(false)
-        .build()
-
-    private val wsClient = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(0, TimeUnit.SECONDS)
-        .pingInterval(20, TimeUnit.SECONDS)
-        .build()
+    // Independent scope for posting /api/voice/usage & /api/voice/brain/end on hangup
+    private val cleanupPostScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     @Volatile private var baseUrl: String = ""
     @Volatile private var currentMode: CallMode = CallMode.LITE
@@ -100,6 +99,9 @@ class WahidAudioEngine(
     @Volatile private var switching: Boolean = false
     @Volatile private var aiSpeaking: Boolean = false
     @Volatile private var currentRoute: AudioRouteMode = AudioRouteMode.SPEAKER
+    @Volatile private var personaVoice: ActivePersonaVoice = ActivePersonaVoice()
+    @Volatile private var lastCostAlertBucket: Int = 0
+    private val transcriptBufLock = Any()
 
     private var modeJob: Job? = null
     private var liveWebSocket: WebSocket? = null
@@ -138,13 +140,69 @@ class WahidAudioEngine(
         active = true
         muted = false
         accumulatedCostThb = 0.0
+        lastCostAlertBucket = 0
         callSessionId = "acall_${System.currentTimeMillis().toString(36)}"
         liveResumeHandle = null
         pendingAnnouncements.clear()
         synchronized(historyLock) { history.clear() }
+        sweepStaleTtsCache()
 
         configureCommunicationAudio(preferBluetooth)
-        launchMode(initialMode, incomingSummary = incomingSummary, isHotSwitch = false)
+        scope.launch(Dispatchers.IO) {
+            // Load active persona (e.g. Ai-Teng vs Wahid) quickly before starting audio so voice & greeting match
+            fetchActivePersonaConfig()
+            if (active) {
+                launchMode(initialMode, incomingSummary = incomingSummary, isHotSwitch = false)
+            }
+        }
+    }
+
+    private fun sweepStaleTtsCache() {
+        runCatching {
+            val cutoff = System.currentTimeMillis() - 10 * 60 * 1000L
+            context.cacheDir.listFiles()?.forEach { f ->
+                if (f.name.startsWith("wahid_tts_") && f.name.endsWith(".audio") && f.lastModified() < cutoff) {
+                    f.delete()
+                }
+            }
+        }
+    }
+
+    private suspend fun fetchActivePersonaConfig() {
+        runCatching {
+            val cookie = SessionCookieStore.getCookieHeader(baseUrl)
+            val req = Request.Builder()
+                .url("$baseUrl/api/voice/config")
+                .header("Accept", "application/json")
+                .apply { if (cookie.isNotBlank()) header("Cookie", cookie) }
+                .get()
+                .build()
+            SharedHttpClient.heartbeat.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return
+                val obj = JSONObject(resp.body?.string().orEmpty())
+                val p = obj.optJSONObject("persona") ?: return
+                val v = p.optJSONObject("voice")
+                val id = p.optString("id", "wahid").trim().ifBlank { "wahid" }
+                val name = p.optString("name", "วาฮิด").trim().ifBlank { "วาฮิด" }
+                val caller = p.optString("callerName", name).trim().ifBlank { name }
+                val liteV = v?.optString("liteVoice", "")?.trim().orEmpty()
+                    .ifBlank { v?.optString("ttsVoice", "")?.trim().orEmpty() }
+                val liveV = v?.optString("liveVoice", "")?.trim().orEmpty()
+                val speed = v?.optDouble("speed", 1.0)?.takeIf { !it.isNaN() && it in 0.75..1.5 } ?: 1.0
+                val greet = p.optString("greetingCall", "").trim()
+                personaVoice = ActivePersonaVoice(
+                    id = id,
+                    name = name,
+                    callerName = caller,
+                    liteVoice = liteV,
+                    liveVoice = liveV,
+                    speed = speed,
+                    greetingCall = greet
+                )
+                (context.applicationContext as? HomelabApp)?.vault?.cachedPersonaName = caller
+                callbacks.onPersonaLoaded(caller, id)
+            }
+        }
     }
 
     fun setMuted(isMuted: Boolean) {
@@ -247,12 +305,18 @@ class WahidAudioEngine(
         active = false
         switching = false
         val wasLive = (currentMode == CallMode.LIVE)
+        val sid = callSessionId
+        val urlBase = baseUrl
         val pendingUsagePayload = releaseModeResourcesSync(logLiveUsage = wasLive)
         releaseCommunicationAudio()
-        if (pendingUsagePayload != null && baseUrl.isNotBlank()) {
-            val targetUrl = "$baseUrl/api/voice/usage"
-            usagePostScope.launch {
-                runCatching { postJson(targetUrl, pendingUsagePayload) }
+        if (urlBase.isNotBlank()) {
+            cleanupPostScope.launch {
+                if (pendingUsagePayload != null) {
+                    runCatching { postJson("$urlBase/api/voice/usage", pendingUsagePayload) }
+                }
+                if (sid.isNotBlank()) {
+                    runCatching { postJson("$urlBase/api/voice/brain/end", JSONObject().put("callSessionId", sid)) }
+                }
             }
         }
     }
@@ -485,16 +549,28 @@ class WahidAudioEngine(
     private suspend fun runLiteLoop(incomingSummary: String, isHotSwitch: Boolean) {
         callbacks.onStatusChanged("💚 โหมดฟรี · กำลังเปิดสาย...")
 
-        // 1. Fast greeting (~0.1s from local cache after first call, or speaks incoming summary)
+        // Pre-warm server Lite AI brain in parallel while greeting plays (~5s faster first reply!)
+        if (callSessionId.isNotBlank() && baseUrl.isNotBlank()) {
+            scope.launch(Dispatchers.IO) {
+                runCatching {
+                    postJson("$baseUrl/api/voice/brain/warm", JSONObject().put("callSessionId", callSessionId))
+                }
+            }
+        }
+
+        // 1. Fast greeting (~0.1s from per-persona local cache after first call, or speaks incoming summary)
+        val pv = personaVoice
         val greetingText = when {
-            isHotSwitch -> "สลับกลับเป็นโหมดประหยัดเรียบร้อยครับ นายท่าน สั่งงานต่อได้เลยขอรับ"
-            incomingSummary.isNotBlank() -> "ขอรับ นายท่าน บ่าววาฮิดโทรแจ้งครับ $incomingSummary"
+            isHotSwitch -> if (pv.id == "aiteng") "เออ กลับมาโหมดฟรีแล้วโว้ย ประหยัดตังค์ไว้หน่อย มีไรก็ว่ามา!" else "สลับกลับเป็นโหมดประหยัดเรียบร้อยครับ สั่งงานต่อได้เลยครับ"
+            incomingSummary.isNotBlank() -> incomingSummary
+            pv.greetingCall.isNotBlank() -> pv.greetingCall
             else -> "ขอรับ นายท่าน วาฮิดรับสายแล้วครับ มีเรื่องใดให้บ่าวรับใช้ขอรับ"
         }
         val useCache = !isHotSwitch && incomingSummary.isBlank()
+        val greetCacheKey = if (useCache) "greet_lite_${pv.id}_v2" else null
         callbacks.onTranscriptAdded("model", greetingText)
         appendHistory("model", greetingText)
-        speakLiteTts(greetingText, cacheKey = if (useCache) "wahid_greet_lite_v1" else null)
+        speakLiteTts(greetingText, cacheKey = greetCacheKey)
 
         if (!active || currentMode != CallMode.LITE) return
 
@@ -539,7 +615,7 @@ class WahidAudioEngine(
             var floorSamples = 0
             var badReadCount = 0
 
-            while (scope.isActive && active && currentMode == CallMode.LITE) {
+            while (currentCoroutineContext().isActive && active && currentMode == CallMode.LITE) {
                 // Speak any queued background task completion announcements when idle
                 val queuedAnn = pendingAnnouncements.poll()
                 if (!queuedAnn.isNullOrBlank()) {
@@ -547,7 +623,7 @@ class WahidAudioEngine(
                     appendHistory("model", queuedAnn)
                     speakLiteWithMicPause(recorder, pcmBuf, queuedAnn, cacheKey = null)
                     if (active && currentMode == CallMode.LITE) {
-                        callbacks.onStatusChanged("🎧 โหมดฟรี · กำลังฟังนายท่าน...")
+                        callbacks.onStatusChanged("🎧 โหมดฟรี · กำลังฟัง...")
                     }
                     continue
                 }
@@ -567,7 +643,7 @@ class WahidAudioEngine(
                 val maxSpeechMs = 22_000
                 val endSilenceMs = 900
 
-                while (scope.isActive && active && currentMode == CallMode.LITE && !muted && !aiSpeaking) {
+                while (currentCoroutineContext().isActive && active && currentMode == CallMode.LITE && !muted && !aiSpeaking) {
                     if (!inSpeech && pendingAnnouncements.isNotEmpty()) break
                     val read = recorder.read(pcmBuf, 0, frameSamples)
                     if (read <= 0) {
@@ -741,17 +817,17 @@ class WahidAudioEngine(
     private suspend fun transcribeWav(wavBytes: ByteArray, retriedAuth: Boolean = false): String {
         return runCatching {
             val url = "$baseUrl/api/stt/transcribe?lang=th"
-            val cookie = CookieManager.getInstance().getCookie(baseUrl).orEmpty()
+            val cookie = SessionCookieStore.getCookieHeader(baseUrl)
             val req = Request.Builder()
                 .url(url)
                 .apply { if (cookie.isNotBlank()) header("Cookie", cookie) }
                 .post(wavBytes.toRequestBody("audio/wav".toMediaType()))
                 .build()
-            httpClient.newCall(req).execute().use { resp ->
+            SharedHttpClient.voiceHttp.newCall(req).execute().use { resp ->
                 if (!retriedAuth && (resp.code == 401 || resp.code == 403 || resp.code in 300..399)) {
                     val app = context.applicationContext as? HomelabApp
                     val pw = app?.vault?.dashboardPassword.orEmpty()
-                    if (pw.isNotBlank() && AutoAuthClient.ensureSession(baseUrl, pw).authenticated) {
+                    if (pw.isNotBlank() && AutoAuthClient.ensureSession(baseUrl, pw, forceRefresh = true).authenticated) {
                         return@runCatching transcribeWav(wavBytes, retriedAuth = true)
                     }
                 }
@@ -839,25 +915,32 @@ class WahidAudioEngine(
                 // Split into sentences and prefetch next sentence in parallel while playing current!
                 val sentences = splitTtsSentences(clean)
                 if (sentences.isEmpty()) return
-                var currentJob = scope.async(Dispatchers.IO) {
-                    fetchTtsToFile(sentences[0], File(context.cacheDir, "wahid_tts_${System.nanoTime()}.audio"))
-                }
-                for (i in sentences.indices) {
-                    if (!active || !aiSpeaking) {
-                        currentJob.cancel()
-                        break
+                val tempFiles = mutableListOf<File>()
+                fun newTempFile(): File = File(context.cacheDir, "wahid_tts_${System.nanoTime()}.audio").also { tempFiles.add(it) }
+                try {
+                    var currentJob = scope.async(Dispatchers.IO) {
+                        fetchTtsToFile(sentences[0], newTempFile())
                     }
-                    val nextJob = if (i + 1 < sentences.size) {
-                        scope.async(Dispatchers.IO) {
-                            fetchTtsToFile(sentences[i + 1], File(context.cacheDir, "wahid_tts_${System.nanoTime()}.audio"))
+                    for (i in sentences.indices) {
+                        if (!active || !aiSpeaking) {
+                            currentJob.cancel()
+                            break
                         }
-                    } else null
-                    val audioFile = runCatching { currentJob.await() }.getOrNull()
-                    if (audioFile != null && audioFile.exists() && audioFile.length() > 100L && active && aiSpeaking) {
-                        playAudioFileBlocking(audioFile)
-                        runCatching { audioFile.delete() }
+                        val nextJob = if (i + 1 < sentences.size) {
+                            scope.async(Dispatchers.IO) {
+                                fetchTtsToFile(sentences[i + 1], newTempFile())
+                            }
+                        } else null
+                        val audioFile = runCatching { currentJob.await() }.getOrNull()
+                        if (audioFile != null && audioFile.exists() && audioFile.length() > 100L && active && aiSpeaking) {
+                            playAudioFileBlocking(audioFile)
+                        }
+                        if (audioFile != null) runCatching { audioFile.delete() }
+                        if (nextJob != null) currentJob = nextJob
                     }
-                    if (nextJob != null) currentJob = nextJob
+                } finally {
+                    // Always delete any leftover prefetched/interrupted TTS temp files
+                    tempFiles.forEach { f -> runCatching { if (f.exists()) f.delete() } }
                 }
             }
         } finally {
@@ -869,10 +952,12 @@ class WahidAudioEngine(
     private suspend fun fetchTtsToFile(text: String, dest: File, retriedAuth: Boolean = false): File? {
         return runCatching {
             val url = "$baseUrl/api/tts"
-            val cookie = CookieManager.getInstance().getCookie(baseUrl).orEmpty()
+            val cookie = SessionCookieStore.getCookieHeader(baseUrl)
+            val pv = personaVoice
             val payload = JSONObject().apply {
                 put("text", text)
-                put("voice", "vachana:th_m_1")
+                if (pv.liteVoice.isNotBlank()) put("voice", pv.liteVoice)
+                if (pv.speed in 0.75..1.5 && pv.speed != 1.0) put("speed", pv.speed)
             }
             val req = Request.Builder()
                 .url(url)
@@ -880,11 +965,11 @@ class WahidAudioEngine(
                 .apply { if (cookie.isNotBlank()) header("Cookie", cookie) }
                 .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
                 .build()
-            httpClient.newCall(req).execute().use { resp ->
+            SharedHttpClient.voiceHttp.newCall(req).execute().use { resp ->
                 if (!retriedAuth && (resp.code == 401 || resp.code == 403 || resp.code in 300..399)) {
                     val app = context.applicationContext as? HomelabApp
                     val pw = app?.vault?.dashboardPassword.orEmpty()
-                    if (pw.isNotBlank() && AutoAuthClient.ensureSession(baseUrl, pw).authenticated) {
+                    if (pw.isNotBlank() && AutoAuthClient.ensureSession(baseUrl, pw, forceRefresh = true).authenticated) {
                         return@runCatching fetchTtsToFile(text, dest, retriedAuth = true)
                     }
                 }
@@ -943,7 +1028,8 @@ class WahidAudioEngine(
 
         val handoffText = buildHandoffContext()
         val tokenBody = JSONObject().apply {
-            put("voice", "Charon")
+            // Let server pick the active persona's Live voice (e.g. Fenrir for Ai-Teng, Charon for Wahid)
+            personaVoice.liveVoice.takeIf { it.isNotBlank() }?.let { put("voice", it) }
             liveResumeHandle?.takeIf { it.isNotBlank() }?.let { put("resumeHandle", it) }
             if (handoffText.isNotBlank()) put("handoffContext", handoffText)
             if (incomingSummary.isNotBlank()) put("callbackSummary", incomingSummary)
@@ -1043,7 +1129,7 @@ class WahidAudioEngine(
             }
         }
 
-        val ws = wsClient.newWebSocket(Request.Builder().url(wsUrl).build(), listener)
+        val ws = SharedHttpClient.voiceWs.newWebSocket(Request.Builder().url(wsUrl).build(), listener)
         liveWebSocket = ws
         liveStartedAtMs = System.currentTimeMillis()
 
@@ -1130,7 +1216,7 @@ class WahidAudioEngine(
 
         try {
             recorder.startRecording()
-            while (scope.isActive && active && currentMode == CallMode.LIVE && !wsClosed.get() && !goAwayReconnect.get()) {
+            while (currentCoroutineContext().isActive && active && currentMode == CallMode.LIVE && !wsClosed.get() && !goAwayReconnect.get()) {
                 if (hangupRequested.get()) {
                     val turnDone = hangupTurnDoneAt.get()
                     val armedAt = hangupArmedAt.get()
@@ -1164,6 +1250,9 @@ class WahidAudioEngine(
                 val rms = computeRms(pcmBuf, read)
                 val speakingNow = rms > 700.0
                 callbacks.onSpeakingState(aiSpeaking = aiSpeaking, userSpeaking = speakingNow, thinking = false)
+
+                // Backpressure guard: drop audio frame if WS outbound buffer > 512 KB on slow network
+                if (ws.queueSize() > 512 * 1024) continue
 
                 val bytes = shortsToLittleEndianBytes(pcmBuf, read)
                 val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
@@ -1298,7 +1387,7 @@ class WahidAudioEngine(
                         put("args", args)
                         put("mode", "live")
                         if (callSessionId.isNotBlank()) put("callSessionId", callSessionId)
-                        val spoken = inputBuf.toString().trim()
+                        val spoken = synchronized(transcriptBufLock) { inputBuf.toString().trim() }
                         if (spoken.isNotBlank()) put("rawUserText", spoken)
                     }
                     val respJson = runCatching { postJson("$baseUrl/api/voice/tool", toolPayload) }.getOrNull()
@@ -1342,14 +1431,17 @@ class WahidAudioEngine(
             }
 
             sc.optJSONObject("inputTranscription")?.optString("text")?.takeIf { it.isNotBlank() }?.let { chunk ->
-                inputBuf.append(chunk)
-                if (detectSwitchIntent(inputBuf.toString()) == CallMode.LITE) {
+                val cur = synchronized(transcriptBufLock) {
+                    inputBuf.append(chunk)
+                    inputBuf.toString()
+                }
+                if (detectSwitchIntent(cur) == CallMode.LITE) {
                     switchBackRequested.set(true)
                 }
             }
 
             sc.optJSONObject("outputTranscription")?.optString("text")?.takeIf { it.isNotBlank() }?.let { chunk ->
-                outputBuf.append(chunk)
+                synchronized(transcriptBufLock) { outputBuf.append(chunk) }
             }
 
             sc.optJSONObject("modelTurn")?.optJSONArray("parts")?.let { parts ->
@@ -1370,10 +1462,13 @@ class WahidAudioEngine(
             if (sc.optBoolean("turnComplete", false)) {
                 aiSpeaking = false
                 callbacks.onSpeakingState(aiSpeaking = false, userSpeaking = false, thinking = false)
-                val userFull = inputBuf.toString().trim()
-                val aiFull = outputBuf.toString().trim()
-                inputBuf.setLength(0)
-                outputBuf.setLength(0)
+                val (userFull, aiFull) = synchronized(transcriptBufLock) {
+                    val u = inputBuf.toString().trim()
+                    val a = outputBuf.toString().trim()
+                    inputBuf.setLength(0)
+                    outputBuf.setLength(0)
+                    u to a
+                }
                 if (userFull.isNotBlank()) {
                     callbacks.onTranscriptAdded("user", userFull)
                     appendHistory("user", userFull)
@@ -1422,13 +1517,25 @@ class WahidAudioEngine(
         // Matches voice-call-manager.js PRICES.live & USD_THB = 34
         val usd = (liveTextIn * 0.75 + liveAudioIn * 3.0 + liveVideoIn * 1.0 + liveTextOut * 4.5 + liveAudioOut * 12.0) / 1_000_000.0
         val liveThb = usd * 34.0
-        callbacks.onCostUpdated(accumulatedCostThb + liveThb)
+        val totalThb = accumulatedCostThb + liveThb
+        callbacks.onCostUpdated(totalThb)
+
+        // Enforce liveCostAlertThb budget guardrail
+        val alertLimit = ((context.applicationContext as? HomelabApp)?.vault?.liveCostAlertThb ?: 15f).toDouble().coerceAtLeast(1.0)
+        val bucket = (totalThb / alertLimit).toInt()
+        if (bucket > lastCostAlertBucket && bucket >= 1) {
+            lastCostAlertBucket = bucket
+            callbacks.onTranscriptAdded(
+                "sys",
+                String.format(Locale.US, "💰 ค่าโทร Gemini Live แตะ ฿%.2f (เกณฑ์เตือน ฿%.0f) — พูด \"กลับไปแบบฟรี\" เพื่อหยุดคิดเงินได้", totalThb, alertLimit)
+            )
+        }
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
     private suspend fun postJson(url: String, body: JSONObject, retriedAuth: Boolean = false): JSONObject {
-        val cookie = CookieManager.getInstance().getCookie(baseUrl).orEmpty()
+        val cookie = SessionCookieStore.getCookieHeader(baseUrl)
         val req = Request.Builder()
             .url(url)
             .header("Content-Type", "application/json")
@@ -1436,11 +1543,11 @@ class WahidAudioEngine(
             .apply { if (cookie.isNotBlank()) header("Cookie", cookie) }
             .post(body.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
             .build()
-        httpClient.newCall(req).execute().use { resp ->
+        SharedHttpClient.voiceHttp.newCall(req).execute().use { resp ->
             if (!retriedAuth && (resp.code == 401 || resp.code == 403 || resp.code in 300..399)) {
                 val app = context.applicationContext as? HomelabApp
                 val pw = app?.vault?.dashboardPassword.orEmpty()
-                if (pw.isNotBlank() && AutoAuthClient.ensureSession(baseUrl, pw).authenticated) {
+                if (pw.isNotBlank() && AutoAuthClient.ensureSession(baseUrl, pw, forceRefresh = true).authenticated) {
                     return postJson(url, body, retriedAuth = true)
                 }
             }

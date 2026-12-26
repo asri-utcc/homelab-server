@@ -1,16 +1,14 @@
 package com.homelab.app.core
 
 import android.content.Context
-import android.webkit.CookieManager
+import com.homelab.app.HomelabApp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.concurrent.TimeUnit
 
 data class SyncOutcome(
     val ok: Boolean,
@@ -22,13 +20,22 @@ object MobileSyncClient {
 
     private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
 
-    private val client = OkHttpClient.Builder()
-        .followRedirects(false)
-        .followSslRedirects(false)
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(45, TimeUnit.SECONDS)
-        .writeTimeout(45, TimeUnit.SECONDS)
-        .build()
+    /**
+     * Returns a reachable HTTP base URL for native clients, or null if the embedded Tailscale
+     * tunnel is not yet connected (so callers queue offline immediately instead of burning a
+     * 15-second DNS/TCP timeout against an unreachable .ts.net host).
+     */
+    fun resolveReachableBaseUrl(context: Context, vault: SecureVault): String? {
+        if (!NetworkMonitor.state.value.online) return null
+        if (vault.directMode) {
+            return vault.targetUrl.trim().trimEnd('/').ifBlank { null }
+        }
+        val tsState = (context.applicationContext as? HomelabApp)?.tailscale?.state?.value
+        if (tsState?.status == TunnelStatus.CONNECTED && tsState.localProxyUrl.isNotBlank()) {
+            return tsState.localProxyUrl.trimEnd('/')
+        }
+        return null
+    }
 
     private data class HttpResult(
         val code: Int,
@@ -52,18 +59,18 @@ object MobileSyncClient {
         vault: SecureVault
     ): Pair<Boolean, String> = withContext(Dispatchers.IO) {
         val cleanBase = baseUrl.trimEnd('/')
+        if (cleanBase.isBlank()) return@withContext false to "offline"
         val fullUrl = "$cleanBase$path"
-        val cm = CookieManager.getInstance()
 
         fun executeOnce(): HttpResult {
-            val cookie = cm.getCookie(cleanBase).orEmpty()
+            val cookie = SessionCookieStore.getCookieHeader(cleanBase)
             val req = Request.Builder()
                 .url(fullUrl)
                 .post(bodyJson.toRequestBody(JSON_MEDIA))
                 .header("Accept", "application/json")
                 .apply { if (cookie.isNotBlank()) header("Cookie", cookie) }
                 .build()
-            client.newCall(req).execute().use { resp ->
+            SharedHttpClient.sync.newCall(req).execute().use { resp ->
                 return HttpResult(
                     code = resp.code,
                     contentType = resp.header("Content-Type").orEmpty(),
@@ -75,7 +82,7 @@ object MobileSyncClient {
         try {
             var res = executeOnce()
             if (res.needsReauth()) {
-                val auth = AutoAuthClient.ensureSession(cleanBase, vault.dashboardPassword)
+                val auth = AutoAuthClient.ensureSession(cleanBase, vault.dashboardPassword, forceRefresh = true)
                 if (auth.authenticated) {
                     res = executeOnce()
                 }
@@ -99,12 +106,19 @@ object MobileSyncClient {
 
     suspend fun postOrQueue(
         context: Context,
-        baseUrl: String,
+        baseUrl: String?,
         path: String,
         bodyJson: String,
         vault: SecureVault
     ): Pair<Boolean, String> {
-        val res = postJsonAuthorized(baseUrl, path, bodyJson, vault)
+        val cleanBase = baseUrl?.trim()?.trimEnd('/').orEmpty()
+        if (cleanBase.isBlank() || !NetworkMonitor.state.value.online) {
+            if (vault.offlineQueueEnabled) {
+                OfflineQueue.enqueue(context, path, bodyJson)
+            }
+            return false to "offline (queued)"
+        }
+        val res = postJsonAuthorized(cleanBase, path, bodyJson, vault)
         if (!res.first && vault.offlineQueueEnabled) {
             OfflineQueue.enqueue(context, path, bodyJson)
         }
@@ -122,7 +136,7 @@ object MobileSyncClient {
 
     suspend fun postGeofenceEvent(
         context: Context,
-        baseUrl: String,
+        baseUrl: String?,
         vault: SecureVault,
         body: JSONObject
     ): JSONObject? {
@@ -133,7 +147,7 @@ object MobileSyncClient {
 
     suspend fun postPhoneNotifications(
         context: Context,
-        baseUrl: String,
+        baseUrl: String?,
         vault: SecureVault,
         items: JSONArray
     ): Boolean {
@@ -144,7 +158,7 @@ object MobileSyncClient {
 
     suspend fun postScaleBle(
         context: Context,
-        baseUrl: String,
+        baseUrl: String?,
         vault: SecureVault,
         mac: String,
         serviceDataHex: String,

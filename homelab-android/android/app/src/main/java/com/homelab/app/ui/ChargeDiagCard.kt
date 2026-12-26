@@ -10,27 +10,33 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.homelab.app.core.ChargeDiagnostics
 import com.homelab.app.core.HomelabBackgroundService
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** Live charger readout: real watts into the battery vs what the charger negotiated. */
+/** Live charger readout: real watts into the battery vs what the charger negotiated (lifecycle-aware). */
 @Composable
 fun ChargeDiagCard() {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     var snap by remember { mutableStateOf(ChargeDiagnostics.snapshot(context)) }
     var peakW by remember { mutableStateOf(0.0) }
     var running by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf(ChargeDiagnostics.lastSessionJson()?.optString("verdict").orEmpty()) }
 
-    LaunchedEffect(Unit) {
-        while (true) {
-            val s = ChargeDiagnostics.snapshot(context)
-            snap = s
-            if (s.plugged == "none") peakW = 0.0 else s.watts?.let { if (it > peakW) peakW = it }
-            delay(1000L)
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                val s = ChargeDiagnostics.snapshot(context)
+                snap = s
+                if (s.plugged == "none") peakW = 0.0 else s.watts?.let { if (it > peakW) peakW = it }
+                delay(1500L)
+            }
         }
     }
 

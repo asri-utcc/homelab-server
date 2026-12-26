@@ -226,14 +226,49 @@ class SecureVault(context: Context) {
         get() = prefs.getLong(KEY_LAST_PHOTO_INDEX_AT, 0L)
         set(value) = prefs.edit().putLong(KEY_LAST_PHOTO_INDEX_AT, value).apply()
 
+    // In-memory cache for hot flags read by high-frequency callbacks / overlays so we don't hit
+    // EncryptedSharedPreferences AES-GCM decryption repeatedly.
+    @Volatile private var cacheOfflineQueueEnabled: Boolean? = null
+    @Volatile private var cacheOfflineQueueMaxItems: Int? = null
+    @Volatile private var cacheDrivingHudEnabled: Boolean? = null
+    @Volatile private var cacheDrivingHudAutoShow: Boolean? = null
+    @Volatile private var cacheDrivingHudOpacity: Float? = null
+    @Volatile private var cacheNotifMirrorEnabled: Boolean? = null
+
+    var cachedSessionCookie: String
+        get() = prefs.getString(KEY_CACHED_SESSION_COOKIE, "").orEmpty()
+        set(value) = prefs.edit().putString(KEY_CACHED_SESSION_COOKIE, value).apply()
+
+    var cachedPersonaName: String
+        get() = prefs.getString(KEY_CACHED_PERSONA_NAME, "").orEmpty()
+        set(value) = prefs.edit().putString(KEY_CACHED_PERSONA_NAME, value.trim()).apply()
+
+    var drivingHudX: Int
+        get() = prefs.getInt(KEY_DRIVING_HUD_X, Int.MIN_VALUE)
+        set(value) = prefs.edit().putInt(KEY_DRIVING_HUD_X, value).apply()
+
+    var drivingHudY: Int
+        get() = prefs.getInt(KEY_DRIVING_HUD_Y, Int.MIN_VALUE)
+        set(value) = prefs.edit().putInt(KEY_DRIVING_HUD_Y, value).apply()
+
+    var batterySaverMode: Boolean
+        get() = prefs.getBoolean(KEY_BATTERY_SAVER_MODE, false)
+        set(value) = prefs.edit().putBoolean(KEY_BATTERY_SAVER_MODE, value).apply()
+
     // v1.9.0 Context, Offline Queue, Share/Tile, HUD, Geofence, Scale BLE & Notification Mirror
     var offlineQueueEnabled: Boolean
-        get() = prefs.getBoolean(KEY_OFFLINE_QUEUE_ENABLED, true)
-        set(value) = prefs.edit().putBoolean(KEY_OFFLINE_QUEUE_ENABLED, value).apply()
+        get() = cacheOfflineQueueEnabled ?: prefs.getBoolean(KEY_OFFLINE_QUEUE_ENABLED, true).also { cacheOfflineQueueEnabled = it }
+        set(value) {
+            cacheOfflineQueueEnabled = value
+            prefs.edit().putBoolean(KEY_OFFLINE_QUEUE_ENABLED, value).apply()
+        }
 
     var offlineQueueMaxItems: Int
-        get() = prefs.getInt(KEY_OFFLINE_QUEUE_MAX_ITEMS, 5000)
-        set(value) = prefs.edit().putInt(KEY_OFFLINE_QUEUE_MAX_ITEMS, value).apply()
+        get() = cacheOfflineQueueMaxItems ?: prefs.getInt(KEY_OFFLINE_QUEUE_MAX_ITEMS, 5000).also { cacheOfflineQueueMaxItems = it }
+        set(value) {
+            cacheOfflineQueueMaxItems = value
+            prefs.edit().putInt(KEY_OFFLINE_QUEUE_MAX_ITEMS, value).apply()
+        }
 
     var shareTargetPath: String
         get() = prefs.getString(KEY_SHARE_TARGET_PATH, "/gemini")?.trim().orEmpty().ifBlank { "/gemini" }
@@ -250,16 +285,25 @@ class SecureVault(context: Context) {
         }
 
     var drivingHudEnabled: Boolean
-        get() = prefs.getBoolean(KEY_DRIVING_HUD_ENABLED, true)
-        set(value) = prefs.edit().putBoolean(KEY_DRIVING_HUD_ENABLED, value).apply()
+        get() = cacheDrivingHudEnabled ?: prefs.getBoolean(KEY_DRIVING_HUD_ENABLED, true).also { cacheDrivingHudEnabled = it }
+        set(value) {
+            cacheDrivingHudEnabled = value
+            prefs.edit().putBoolean(KEY_DRIVING_HUD_ENABLED, value).apply()
+        }
 
     var drivingHudAutoShow: Boolean
-        get() = prefs.getBoolean(KEY_DRIVING_HUD_AUTO_SHOW, true)
-        set(value) = prefs.edit().putBoolean(KEY_DRIVING_HUD_AUTO_SHOW, value).apply()
+        get() = cacheDrivingHudAutoShow ?: prefs.getBoolean(KEY_DRIVING_HUD_AUTO_SHOW, true).also { cacheDrivingHudAutoShow = it }
+        set(value) {
+            cacheDrivingHudAutoShow = value
+            prefs.edit().putBoolean(KEY_DRIVING_HUD_AUTO_SHOW, value).apply()
+        }
 
     var drivingHudOpacity: Float
-        get() = prefs.getFloat(KEY_DRIVING_HUD_OPACITY, 0.85f)
-        set(value) = prefs.edit().putFloat(KEY_DRIVING_HUD_OPACITY, value).apply()
+        get() = cacheDrivingHudOpacity ?: prefs.getFloat(KEY_DRIVING_HUD_OPACITY, 0.85f).also { cacheDrivingHudOpacity = it }
+        set(value) {
+            cacheDrivingHudOpacity = value
+            prefs.edit().putFloat(KEY_DRIVING_HUD_OPACITY, value).apply()
+        }
 
     var geofenceEnabled: Boolean
         get() = prefs.getBoolean(KEY_GEOFENCE_ENABLED, true)
@@ -290,8 +334,11 @@ class SecureVault(context: Context) {
         ).apply()
 
     var notificationMirrorEnabled: Boolean
-        get() = prefs.getBoolean(KEY_NOTIFICATION_MIRROR_ENABLED, false)
-        set(value) = prefs.edit().putBoolean(KEY_NOTIFICATION_MIRROR_ENABLED, value).apply()
+        get() = cacheNotifMirrorEnabled ?: prefs.getBoolean(KEY_NOTIFICATION_MIRROR_ENABLED, false).also { cacheNotifMirrorEnabled = it }
+        set(value) {
+            cacheNotifMirrorEnabled = value
+            prefs.edit().putBoolean(KEY_NOTIFICATION_MIRROR_ENABLED, value).apply()
+        }
 
     var notificationMirrorPackages: List<String>
         get() = prefs.getString(KEY_NOTIFICATION_MIRROR_PACKAGES, DEFAULT_NOTIFICATION_MIRROR_PACKAGES)
@@ -368,6 +415,11 @@ class SecureVault(context: Context) {
         private const val KEY_NOTIFICATION_MIRROR_ENABLED = "notification_mirror_enabled"
         private const val KEY_NOTIFICATION_MIRROR_PACKAGES = "notification_mirror_packages"
         private const val KEY_NOTIFICATION_MIRROR_REDACT_OTP = "notification_mirror_redact_otp"
+        private const val KEY_CACHED_SESSION_COOKIE = "cached_session_cookie"
+        private const val KEY_CACHED_PERSONA_NAME = "cached_persona_name"
+        private const val KEY_DRIVING_HUD_X = "driving_hud_x"
+        private const val KEY_DRIVING_HUD_Y = "driving_hud_y"
+        private const val KEY_BATTERY_SAVER_MODE = "battery_saver_mode"
 
         const val DEFAULT_TARGET_URL = "https://homelab.tail285279.ts.net"
         const val DEFAULT_WATCH_DIAL_LITE = "9990001"

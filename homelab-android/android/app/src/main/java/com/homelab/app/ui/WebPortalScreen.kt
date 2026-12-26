@@ -8,6 +8,10 @@ import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.net.http.SslError
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -21,10 +25,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -44,8 +51,11 @@ import com.homelab.app.core.BgServiceUiState
 import com.homelab.app.core.DownloadStatus
 import com.homelab.app.core.DownloadUiState
 import com.homelab.app.core.InAppDownloadManager
+import com.homelab.app.core.NetworkMonitor
+import com.homelab.app.core.NetworkSnapshot
 import com.homelab.app.core.NotificationHelper
 import com.homelab.app.core.SecureVault
+import com.homelab.app.core.SessionCookieStore
 import com.homelab.app.core.TunnelStatus
 import com.homelab.app.core.TunnelUiState
 import com.homelab.app.core.WebViewPowerGate
@@ -83,7 +93,8 @@ private class HomelabJsBridge(
     private val onStartNativeCall: (String) -> Unit,
     private val onDownloadFile: (String, String) -> Unit,
     private val onCheckAppUpdate: () -> Unit,
-    private val onSetKeepScreenOn: (Boolean) -> Unit
+    private val onSetKeepScreenOn: (Boolean) -> Unit,
+    private val onSetBottomBarHidden: (Boolean) -> Unit
 ) {
     private fun runOnMain(block: () -> Unit) {
         ContextCompat.getMainExecutor(context).execute(block)
@@ -137,6 +148,35 @@ private class HomelabJsBridge(
     fun setKeepScreenOn(keepOn: Boolean) {
         runOnMain { onSetKeepScreenOn(keepOn) }
     }
+
+    @JavascriptInterface
+    fun setBottomBarHidden(hidden: Boolean) {
+        runOnMain { onSetBottomBarHidden(hidden) }
+    }
+
+    @JavascriptInterface
+    fun getNetworkTransport(): String = NetworkMonitor.state.value.transport
+
+    @JavascriptInterface
+    fun hapticFeedback(style: String?) {
+        runCatching {
+            val ms = when (style?.lowercase()) {
+                "heavy" -> 35L
+                "medium" -> 20L
+                else -> 10L
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val vm = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+                vm?.defaultVibrator?.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE))
+            } else {
+                @Suppress("DEPRECATION")
+                val v = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    v?.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE))
+                }
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -149,7 +189,10 @@ fun WebPortalScreen(
     pendingNavigationPath: String?,
     onConsumedNavigationPath: () -> Unit,
     tunnelState: TunnelUiState,
+    networkState: NetworkSnapshot,
     bgServiceState: BgServiceUiState,
+    settingsOverlayVisible: Boolean = false,
+    onReconnectTunnel: () -> Unit,
     onOpenExternalUrl: (String) -> Unit,
     onFileChooser: (Intent, ValueCallback<Array<Uri>>, Boolean) -> Unit,
     onWebPermissionRequest: (PermissionRequest) -> Unit,
@@ -167,6 +210,7 @@ fun WebPortalScreen(
     var showMenuSheet by remember { mutableStateOf(false) }
     var bottomBarHidden by remember { mutableStateOf(false) }
     var keepScreenOn by remember { mutableStateOf(false) }
+    var webViewCrashKey by remember { mutableIntStateOf(0) }
 
     DisposableEffect(keepScreenOn, webViewRef) {
         val wv = webViewRef
@@ -183,11 +227,22 @@ fun WebPortalScreen(
         }
     }
 
-    // Pause page JS shortly after the app leaves the screen (battery); see WebViewPowerGate
+    // Pause page JS shortly after the app leaves the screen (battery) and properly destroy WebView on dispose
     DisposableEffect(webViewRef) {
         val wv = webViewRef
         if (wv != null) WebViewPowerGate.attach(wv)
-        onDispose { if (wv != null) WebViewPowerGate.detach(wv) }
+        onDispose {
+            if (wv != null) {
+                WebViewPowerGate.detach(wv)
+                runCatching {
+                    wv.stopLoading()
+                    wv.setDownloadListener(null)
+                    wv.removeJavascriptInterface("HomelabAndroid")
+                    (wv.parent as? ViewGroup)?.removeView(wv)
+                    wv.destroy()
+                }
+            }
+        }
     }
 
     val downloadState by InAppDownloadManager.downloadState.collectAsState()
@@ -244,7 +299,7 @@ fun WebPortalScreen(
         }
     }
 
-    BackHandler(enabled = showMenuSheet || webViewRef?.canGoBack() == true) {
+    BackHandler(enabled = !settingsOverlayVisible && (showMenuSheet || webViewRef?.canGoBack() == true)) {
         if (showMenuSheet) {
             showMenuSheet = false
         } else {
@@ -264,6 +319,7 @@ fun WebPortalScreen(
                 .weight(1f)
                 .fillMaxWidth()
         ) {
+            key(webViewCrashKey) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { ctx ->
@@ -297,6 +353,7 @@ fun WebPortalScreen(
                             javaScriptEnabled = true
                             domStorageEnabled = true
                             databaseEnabled = true
+                            cacheMode = WebSettings.LOAD_DEFAULT
                             allowFileAccess = true
                             allowContentAccess = true
                             mediaPlaybackRequiresUserGesture = false
@@ -308,6 +365,10 @@ fun WebPortalScreen(
                             builtInZoomControls = true
                             displayZoomControls = false
                             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                // Skip SafeBrowsing IPC on trusted private Homelab loopback portal for faster loads
+                                safeBrowsingEnabled = false
+                            }
                             userAgentString = "$userAgentString HomelabAndroid/${BuildConfig.VERSION_NAME}"
                         }
 
@@ -333,6 +394,9 @@ fun WebPortalScreen(
                                 },
                                 onSetKeepScreenOn = { keepOn ->
                                     keepScreenOn = keepOn
+                                },
+                                onSetBottomBarHidden = { hidden ->
+                                    bottomBarHidden = hidden
                                 }
                             ),
                             "HomelabAndroid"
@@ -341,6 +405,7 @@ fun WebPortalScreen(
                         val cm = CookieManager.getInstance()
                         cm.setAcceptCookie(true)
                         cm.setAcceptThirdPartyCookies(this, true)
+                        SessionCookieStore.syncToWebView(cleanBase)
 
                         webChromeClient = object : WebChromeClient() {
                             override fun onProgressChanged(view: WebView?, newProgress: Int) {
@@ -416,6 +481,19 @@ fun WebPortalScreen(
                                     onOpenExternalUrl(uri.toString())
                                     return true
                                 }
+                                // Handle tel:, mailto:, geo:, line:, intent:, etc. instead of ERR_UNKNOWN_URL_SCHEME
+                                val scheme = uri.scheme.orEmpty().lowercase()
+                                if (scheme.isNotBlank() && scheme != "about" && scheme != "javascript" && scheme != "data" && scheme != "blob") {
+                                    runCatching {
+                                        val extIntent = if (scheme == "intent") {
+                                            Intent.parseUri(uri.toString(), Intent.URI_INTENT_SCHEME)
+                                        } else {
+                                            Intent(Intent.ACTION_VIEW, uri)
+                                        }.apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                                        ctx.startActivity(extIntent)
+                                    }
+                                    return true
+                                }
                                 return false
                             }
 
@@ -431,9 +509,20 @@ fun WebPortalScreen(
 
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 super.onPageFinished(view, url)
-                                CookieManager.getInstance().flush()
+                                SessionCookieStore.captureFromWebView(cleanBase)
                                 updateRouteFromUrl(url)
                                 view?.evaluateJavascript(ANDROID_BRIDGE_JS, null)
+                            }
+
+                            override fun onRenderProcessGone(
+                                view: WebView?,
+                                detail: RenderProcessGoneDetail?
+                            ): Boolean {
+                                // Recover gracefully if HyperOS / Android kills the WebView renderer under memory pressure
+                                Toast.makeText(ctx, "กำลังกู้หน้าเว็บใหม่หลังระบบคืนแรม...", Toast.LENGTH_SHORT).show()
+                                webViewRef = null
+                                webViewCrashKey++
+                                return true
                             }
 
                             @SuppressLint("WebViewClientOnReceivedSslError")
@@ -478,13 +567,65 @@ fun WebPortalScreen(
                             )
                         }
 
-                        loadUrl(startUrl)
+                        val resumePath = currentPath.ifBlank { initialPath }
+                        val normResume = if (resumePath.startsWith("/")) resumePath else "/$resumePath"
+                        val resumeUrl = buildString {
+                            append(cleanBase).append(normResume)
+                            if (currentFragment.isNotBlank()) append("#").append(currentFragment)
+                        }
+                        loadUrl(resumeUrl)
                         webViewRef = this
                     }
                     container.addView(webView)
                     container
                 }
             )
+            }
+
+            // Non-blocking Offline / Tunnel Reconnecting pill banner
+            if (!networkState.online || tunnelState.status != TunnelStatus.CONNECTED) {
+                Surface(
+                    color = if (!networkState.online) LabColors.Rose.copy(alpha = 0.94f) else LabColors.Amber.copy(alpha = 0.94f),
+                    shape = RoundedCornerShape(14.dp),
+                    shadowElevation = 8.dp,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (!networkState.online) Icons.Rounded.WifiOff else Icons.Rounded.SyncProblem,
+                            contentDescription = null,
+                            tint = Color(0xFF06090E),
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = if (!networkState.online) "ไม่มีสัญญาณอินเทอร์เน็ต · รอออนไลน์อัตโนมัติ" else "ท่อ Tailscale กำลังเชื่อมใหม่...",
+                            color = Color(0xFF06090E),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (networkState.online) {
+                            Text(
+                                text = "เชื่อมใหม่",
+                                color = Color(0xFF06090E),
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color.White.copy(alpha = 0.35f))
+                                    .clickable { onReconnectTunnel() }
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                }
+            }
 
             // Subtle loading indicator bar at top
             if (loadingProgress in 1..99) {
@@ -642,6 +783,7 @@ fun WebPortalScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp)
                     .padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -651,7 +793,7 @@ fun WebPortalScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Homelab Control Center",
                             color = LabColors.TextPrimary,
@@ -659,34 +801,41 @@ fun WebPortalScreen(
                             fontWeight = FontWeight.Bold
                         )
                         val notifyTag = if (bgServiceState.sseConnected) "แจ้งเตือนสด ON" else "กำลังเชื่อมแจ้งเตือน"
+                        val netTag = networkState.transport
                         Text(
                             text = if (tunnelState.status == TunnelStatus.CONNECTED) {
-                                "Tailscale ${tunnelState.tailscaleIp.ifBlank { "Online" }} · $notifyTag"
+                                "$netTag · ${tunnelState.tailscaleIp.ifBlank { "Online" }} · $notifyTag"
                             } else {
-                                tunnelState.detail
+                                "$netTag · ${tunnelState.detail}"
                             },
                             color = if (tunnelState.status == TunnelStatus.CONNECTED) {
                                 LabColors.Emerald
                             } else {
                                 LabColors.Amber
                             },
-                            fontSize = 12.sp
+                            fontSize = 11.5.sp
                         )
                     }
-                    if (webViewRef?.canGoBack() == true) {
-                        FilledTonalButton(
-                            onClick = {
-                                showMenuSheet = false
-                                webViewRef?.goBack()
-                            },
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = LabColors.SurfaceElevated,
-                                contentColor = LabColors.TextPrimary
-                            )
-                        ) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("ย้อนกลับ", fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (webViewRef?.canGoBack() == true) {
+                            IconButton(
+                                onClick = {
+                                    showMenuSheet = false
+                                    webViewRef?.goBack()
+                                }
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "ย้อนกลับ", tint = LabColors.TextPrimary)
+                            }
+                        }
+                        if (webViewRef?.canGoForward() == true) {
+                            IconButton(
+                                onClick = {
+                                    showMenuSheet = false
+                                    webViewRef?.goForward()
+                                }
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "ไปข้างหน้า", tint = LabColors.TextPrimary)
+                            }
                         }
                     }
                 }
@@ -743,6 +892,56 @@ fun WebPortalScreen(
                             )
                         }
                     }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    MenuTile(
+                        modifier = Modifier.weight(1f),
+                        icon = Icons.Rounded.Map,
+                        title = "แผนที่ส่วนตัว",
+                        subtitle = "ด่าน/กล้อง · สแกนเส้นทาง",
+                        accent = LabColors.Cyan,
+                        onClick = {
+                            showMenuSheet = false
+                            webViewRef?.loadUrl("$cleanBase/map")
+                        }
+                    )
+                    MenuTile(
+                        modifier = Modifier.weight(1f),
+                        icon = Icons.Rounded.MonitorWeight,
+                        title = "โค้ชลดน้ำหนัก",
+                        subtitle = "แคลอรี่ · ถ่ายอาหาร · S400",
+                        accent = LabColors.Emerald,
+                        onClick = {
+                            showMenuSheet = false
+                            webViewRef?.loadUrl("$cleanBase/weight")
+                        }
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    MenuTile(
+                        modifier = Modifier.weight(1f),
+                        icon = Icons.Rounded.Storefront,
+                        title = "ฝากขายหน่อยนะ",
+                        subtitle = "สต็อกร้าน · เยี่ยมร้าน · บัญชี",
+                        accent = LabColors.Amber,
+                        onClick = {
+                            showMenuSheet = false
+                            webViewRef?.loadUrl("$cleanBase/khaidee")
+                        }
+                    )
+                    MenuTile(
+                        modifier = Modifier.weight(1f),
+                        icon = Icons.Rounded.StickyNote2,
+                        title = "Google Keep",
+                        subtitle = "โน้ต · เช็กลิสต์",
+                        accent = Color(0xFFFBBF24),
+                        onClick = {
+                            showMenuSheet = false
+                            webViewRef?.loadUrl("$cleanBase/keep")
+                        }
+                    )
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {

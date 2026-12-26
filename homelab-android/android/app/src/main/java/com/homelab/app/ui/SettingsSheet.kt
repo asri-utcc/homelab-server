@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -32,11 +33,13 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.homelab.app.BuildConfig
 import com.homelab.app.core.*
+import kotlinx.coroutines.launch
 
 @Composable
 fun SettingsScreen(
     vault: SecureVault,
     tunnelState: TunnelUiState,
+    networkState: NetworkSnapshot,
     bgServiceState: BgServiceUiState,
     appUpdateState: AppUpdateState,
     downloadState: DownloadUiState,
@@ -44,6 +47,10 @@ fun SettingsScreen(
     permissionsRevision: Int,
     isCallRedirectionGranted: Boolean,
     canUseFullScreenIntent: Boolean,
+    isBatteryOptimizationIgnored: Boolean,
+    onRequestIgnoreBatteryOptimizations: () -> Unit,
+    onFlushOfflineQueue: () -> Unit,
+    onClearWebViewCache: () -> Unit,
     onGetDebugLogs: () -> String,
     onCheckAppUpdate: () -> Unit,
     onDownloadAppUpdate: (String, String?) -> Unit,
@@ -67,6 +74,9 @@ fun SettingsScreen(
     onClose: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    BackHandler(onBack = onClose)
 
     var targetUrl by remember { mutableStateOf(vault.targetUrl) }
     var hostname by remember { mutableStateOf(vault.deviceHostname) }
@@ -80,9 +90,11 @@ fun SettingsScreen(
     var drivingModeOn by remember { mutableStateOf(vault.drivingModeEnabled) }
     var voiceAlertsOn by remember { mutableStateOf(vault.voiceAlertsEnabled) }
     var healthOn by remember { mutableStateOf(vault.healthSyncEnabled) }
+    var batterySaverMode by remember { mutableStateOf(vault.batterySaverMode) }
     var directMode by remember { mutableStateOf(vault.directMode) }
     var startPath by remember { mutableStateOf(vault.startPath) }
     var defaultCallMode by remember { mutableStateOf(vault.defaultCallMode) }
+    var liveCostAlertText by remember { mutableStateOf(vault.liveCostAlertThb.toInt().toString()) }
     var watchDialOn by remember { mutableStateOf(vault.watchDialEnabled) }
     var watchDialLite by remember { mutableStateOf(vault.watchDialNumberLite) }
     var watchDialLive by remember { mutableStateOf(vault.watchDialNumberLive) }
@@ -114,8 +126,21 @@ fun SettingsScreen(
         mutableStateOf(vault.notificationMirrorPackages.joinToString(","))
     }
     var notificationMirrorRedactOtp by remember { mutableStateOf(vault.notificationMirrorRedactOtp) }
-    var offlineQueueCount by remember(permissionsRevision) { mutableIntStateOf(OfflineQueue.size(context)) }
+    val offlineQueueCount by OfflineQueue.pendingCount.collectAsState()
+    val drivingUiState by DrivingModeManager.uiStateFlow.collectAsState()
+    var latencyMs by remember { mutableStateOf<Long?>(null) }
+    var measuringLatency by remember { mutableStateOf(false) }
     var v19PermTick by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(tunnelState.localProxyUrl) {
+        OfflineQueue.size(context)
+        val base = tunnelState.localProxyUrl
+        if (base.isNotBlank() && tunnelState.status == TunnelStatus.CONNECTED) {
+            measuringLatency = true
+            latencyMs = AutoAuthClient.measureLatencyMs(base)
+            measuringLatency = false
+        }
+    }
 
     val bgLocationPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -191,8 +216,11 @@ fun SettingsScreen(
 
     val startOptions = listOf(
         "/" to "Dashboard หน้าหลัก",
-        "/gemini" to "AI Chat (วาฮิด)",
+        "/gemini" to "AI Chat",
         "/health" to "สุขภาพ & ข้อมูลส่วนตัว",
+        "/map" to "แผนที่ส่วนตัว & กล้อง/ด่าน",
+        "/weight" to "โค้ชลดน้ำหนัก",
+        "/khaidee" to "ฝากขายหน่อยนะ",
         "/terminal" to "Terminal ควบคุมเครื่อง",
         "/energy" to "ค่าไฟ & IoT"
     )
@@ -259,10 +287,94 @@ fun SettingsScreen(
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium
                 )
+                Text(
+                    text = "เครือข่าย: ${networkState.transport}" +
+                        when {
+                            measuringLatency -> " · กำลังวัด Ping..."
+                            latencyMs != null -> " · Ping ${latencyMs} ms"
+                            else -> ""
+                        },
+                    color = if (networkState.online) LabColors.Cyan else LabColors.Rose,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
                 if (bgServiceState.lastSyncMessage.isNotBlank()) {
                     Text(
                         text = "ซิงก์ล่าสุด: ${bgServiceState.lastSyncMessage}",
                         color = LabColors.TextSecondary,
+                        fontSize = 11.sp
+                    )
+                }
+
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("🔋 โหมดประหยัดแบตพิเศษ", color = LabColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Text(
+                            "ขยายรอบซิงก์ Telemetry เป็น 30 นาทีเมื่อไม่ได้ชาร์จ (แจ้งเตือนสดและโหมดขับรถยังทำงานปกติ)",
+                            color = LabColors.TextSecondary,
+                            fontSize = 11.sp
+                        )
+                    }
+                    Switch(
+                        checked = batterySaverMode,
+                        onCheckedChange = {
+                            batterySaverMode = it
+                            vault.batterySaverMode = it
+                        }
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = {
+                            val base = tunnelState.localProxyUrl
+                            if (base.isNotBlank()) {
+                                scope.launch {
+                                    measuringLatency = true
+                                    latencyMs = AutoAuthClient.measureLatencyMs(base)
+                                    measuringLatency = false
+                                }
+                            }
+                        },
+                        enabled = !measuringLatency && tunnelState.localProxyUrl.isNotBlank(),
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                    ) {
+                        Icon(Icons.Rounded.Speed, contentDescription = null, modifier = Modifier.size(15.dp), tint = LabColors.Cyan)
+                        Spacer(Modifier.width(5.dp))
+                        Text("วัด Ping", fontSize = 11.5.sp)
+                    }
+                    OutlinedButton(
+                        onClick = onClearWebViewCache,
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                    ) {
+                        Icon(Icons.Rounded.CleaningServices, contentDescription = null, modifier = Modifier.size(15.dp), tint = LabColors.Amber)
+                        Spacer(Modifier.width(5.dp))
+                        Text("ล้างแคชเว็บ", fontSize = 11.5.sp)
+                    }
+                }
+
+                if (!isBatteryOptimizationIgnored) {
+                    Button(
+                        onClick = onRequestIgnoreBatteryOptimizations,
+                        colors = ButtonDefaults.buttonColors(containerColor = LabColors.Amber, contentColor = LabColors.Background),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.BatterySaver, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("ยกเว้นประหยัดแบต (กัน HyperOS/Android ฆ่าแจ้งเตือน)", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                    }
+                } else {
+                    Text(
+                        text = "✅ ยกเว้นการจำกัดแบตเตอรี่แล้ว (แจ้งเตือน & สายเข้าเบื้องหลังเสถียร)",
+                        color = LabColors.Emerald,
                         fontSize = 11.sp
                     )
                 }
@@ -592,9 +704,9 @@ fun SettingsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("🚗 โหมดขับรถ (แผนที่ส่วนตัว)", color = LabColors.TextPrimary, fontSize = 13.5.sp)
-                        val ds = DrivingModeManager.uiState
+                        val ds = drivingUiState
                         Text(
-                            if (ds.active) "กำลังขับ · ส่งพิกัดแล้ว ${ds.sent} จุด${if (ds.lastError.isNotBlank()) " · ⚠️ ${ds.lastError}" else ""}"
+                            if (ds.active) "กำลังขับ (${ds.lastSpeedKmh ?: 0} กม./ชม.) · ส่งพิกัดแล้ว ${ds.sent} จุด${if (ds.lastError.isNotBlank()) " · ⚠️ ${ds.lastError}" else ""}"
                             else "ขับเร็วกว่า ~20 กม./ชม. หรือเชื่อม Bluetooth รถ → ส่ง GPS ถี่ เพื่อเตือนกล้อง/ด่าน 2 กม. ล่วงหน้า",
                             color = LabColors.TextSecondary,
                             fontSize = 11.sp
@@ -784,6 +896,15 @@ fun SettingsScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
+
+                OutlinedTextField(
+                    value = liveCostAlertText,
+                    onValueChange = { liveCostAlertText = it.filter(Char::isDigit) },
+                    label = { Text("เตือนงบ Gemini Live ทุกๆ (บาท)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
 
                 if (!isCallRedirectionGranted) {
                     Button(
@@ -1229,13 +1350,21 @@ fun SettingsScreen(
                         color = LabColors.TextPrimary,
                         fontSize = 13.sp
                     )
-                    OutlinedButton(
-                        onClick = {
-                            OfflineQueue.clear(context)
-                            offlineQueueCount = OfflineQueue.size(context)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (offlineQueueCount > 0) {
+                            OutlinedButton(
+                                onClick = onFlushOfflineQueue,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Text("ส่งตอนนี้", fontSize = 11.5.sp, color = LabColors.Emerald)
+                            }
                         }
-                    ) {
-                        Text("ล้างคิว", fontSize = 12.sp)
+                        OutlinedButton(
+                            onClick = { OfflineQueue.clear(context) },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text("ล้างคิว", fontSize = 11.5.sp)
+                        }
                     }
                 }
 
@@ -1586,9 +1715,11 @@ fun SettingsScreen(
                 vault.drivingModeEnabled = drivingModeOn
                 vault.voiceAlertsEnabled = voiceAlertsOn
                 vault.healthSyncEnabled = healthOn
+                vault.batterySaverMode = batterySaverMode
                 vault.directMode = directMode
                 vault.startPath = startPath
                 vault.defaultCallMode = defaultCallMode
+                vault.liveCostAlertThb = (liveCostAlertText.toFloatOrNull() ?: 15f).coerceIn(1f, 500f)
                 vault.watchDialEnabled = watchDialOn
                 vault.watchDialNumberLite = watchDialLite
                 vault.watchDialNumberLive = watchDialLive

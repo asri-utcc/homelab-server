@@ -183,13 +183,26 @@ body {
 
 /* Hub View */
 .gz-hero {
+  position: relative;
+  overflow: hidden;
   text-align: center;
-  padding: 26px 18px 22px;
-  border-radius: 18px;
-  background: linear-gradient(160deg, rgba(13, 74, 43, 0.28), rgba(14, 20, 30, 0.85));
-  border: 1px solid var(--gz-border);
-  box-shadow: var(--gz-shadow);
-  margin-bottom: 22px;
+  padding: 28px 20px 24px;
+  border-radius: 22px;
+  background:
+    radial-gradient(ellipse 70% 80% at 50% -20%, rgba(245, 196, 81, 0.16), transparent 65%),
+    linear-gradient(160deg, rgba(13, 74, 43, 0.34), rgba(11, 17, 27, 0.92));
+  border: 1px solid rgba(245, 196, 81, 0.26);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  margin-bottom: 18px;
+}
+
+.gz-hero__top-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
 }
 
 .gz-hero__badge {
@@ -201,7 +214,47 @@ body {
   color: var(--gz-gold);
   background: var(--gz-gold-soft);
   border: 1px solid rgba(245, 196, 81, 0.28);
-  margin-bottom: 10px;
+}
+
+.gz-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 2px 2px 14px;
+  margin-bottom: 6px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.gz-filter-bar::-webkit-scrollbar {
+  display: none;
+}
+.gz-filter-pill {
+  flex: 0 0 auto;
+  appearance: none;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: rgba(15, 23, 36, 0.78);
+  color: #cbd5e1;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 8px 15px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.12s ease;
+}
+.gz-filter-pill:hover {
+  border-color: rgba(245, 196, 81, 0.42);
+  color: #f8fafc;
+}
+.gz-filter-pill.is-active {
+  background: linear-gradient(135deg, #f5c451, #d49724);
+  color: #111827;
+  border-color: rgba(254, 240, 138, 0.65);
+  box-shadow: 0 6px 18px rgba(245, 196, 81, 0.28);
+}
+.gz-filter-pill:active {
+  transform: scale(0.96);
 }
 
 .gz-hero__title {
@@ -920,25 +973,45 @@ body {
 
 /* Hub Game Cards (rendered by snooker-ui.js) */
 .game-card {
-  background: linear-gradient(155deg, rgba(22, 34, 28, 0.94), rgba(11, 18, 15, 0.96));
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 18px;
+  position: relative;
+  overflow: hidden;
+  --card-accent: #f5c451;
+  background:
+    radial-gradient(circle at 12% 0%, color-mix(in srgb, var(--card-accent) 16%, transparent), transparent 58%),
+    linear-gradient(160deg, rgba(17, 25, 36, 0.94), rgba(9, 14, 22, 0.97));
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  border-radius: 20px;
   padding: 20px;
   display: flex;
   flex-direction: column;
   gap: 12px;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+.game-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 18px;
+  right: 18px;
+  height: 2px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, var(--card-accent), transparent);
+  opacity: 0.72;
 }
 .game-card.is-playable {
   cursor: pointer;
 }
 .game-card.is-playable:hover {
-  transform: translateY(-2px);
-  border-color: rgba(245, 196, 81, 0.45);
-  box-shadow: 0 18px 38px rgba(0, 0, 0, 0.45);
+  transform: translateY(-3px);
+  border-color: color-mix(in srgb, var(--card-accent) 55%, rgba(255, 255, 255, 0.2));
+  box-shadow: 0 22px 44px rgba(0, 0, 0, 0.54), 0 0 24px color-mix(in srgb, var(--card-accent) 16%, transparent);
+}
+.game-card.is-playable:active {
+  transform: scale(0.985);
 }
 .game-card.is-coming-soon {
-  opacity: 0.72;
+  opacity: 0.65;
 }
 .game-card-top {
   display: flex;
@@ -947,25 +1020,27 @@ body {
   gap: 10px;
 }
 .game-card-icon {
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
+  width: 50px;
+  height: 50px;
+  border-radius: 14px;
   display: grid;
   place-items: center;
-  font-size: 22px;
-  background: rgba(245, 196, 81, 0.14);
-  border: 1px solid rgba(245, 196, 81, 0.32);
+  font-size: 25px;
+  background: color-mix(in srgb, var(--card-accent) 16%, rgba(15, 23, 36, 0.8));
+  border: 1px solid color-mix(in srgb, var(--card-accent) 42%, transparent);
+  box-shadow: 0 8px 20px color-mix(in srgb, var(--card-accent) 18%, transparent);
 }
 .game-card-badge {
   font-size: 11px;
-  font-weight: 600;
-  padding: 3px 10px;
+  font-weight: 700;
+  padding: 4px 10px;
   border-radius: 999px;
+  letter-spacing: 0.1px;
 }
 .badge-live {
-  background: rgba(16, 185, 129, 0.18);
-  color: #6ee7b7;
-  border: 1px solid rgba(16, 185, 129, 0.35);
+  background: color-mix(in srgb, var(--card-accent) 16%, rgba(16, 185, 129, 0.14));
+  color: #f8fafc;
+  border: 1px solid color-mix(in srgb, var(--card-accent) 45%, transparent);
 }
 .badge-soon {
   background: rgba(148, 163, 184, 0.14);
@@ -975,14 +1050,15 @@ body {
 .game-card-title {
   margin: 0;
   font-size: 18px;
-  font-weight: 700;
+  font-weight: 800;
   color: #f8fafc;
+  letter-spacing: -0.1px;
 }
 .game-card-sub {
   margin: 0;
   font-size: 13px;
-  line-height: 1.5;
-  color: #b8c6be;
+  line-height: 1.52;
+  color: #b4c2cf;
 }
 .game-card-tags {
   display: flex;
@@ -991,14 +1067,16 @@ body {
 }
 .game-tag {
   font-size: 11px;
-  padding: 3px 8px;
-  border-radius: 6px;
+  font-weight: 500;
+  padding: 3px 9px;
+  border-radius: 999px;
   background: rgba(255, 255, 255, 0.06);
-  color: #d6e2db;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  color: #d6e2eb;
 }
 .game-card-footer {
   margin-top: auto;
-  padding-top: 10px;
+  padding-top: 12px;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
   display: flex;
   align-items: center;
@@ -1007,21 +1085,46 @@ body {
 }
 .game-card-stat {
   font-size: 12px;
-  color: #a9b8af;
+  color: #9fb0c0;
 }
 .btn-play-game {
-  border: 1px solid rgba(245, 196, 81, 0.55);
+  flex-shrink: 0;
+  border: 1px solid rgba(254, 240, 138, 0.55);
   background: linear-gradient(135deg, #f5c451, #d49b27);
   color: #14110a;
-  font-weight: 700;
+  font-weight: 800;
   font-size: 13px;
-  padding: 7px 14px;
-  border-radius: 10px;
+  padding: 8px 16px;
+  border-radius: 11px;
   cursor: pointer;
-  transition: filter 0.15s ease;
+  box-shadow: 0 6px 16px rgba(245, 196, 81, 0.24);
+  transition: filter 0.15s ease, transform 0.12s ease;
 }
 .btn-play-game:hover {
   filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+@media (max-width: 640px) {
+  .gz-topbar {
+    padding: 8px 12px;
+  }
+  .gz-brand__sub {
+    display: none;
+  }
+  .gz-topbar__actions {
+    gap: 6px;
+  }
+  .gz-topbar__actions .gz-btn {
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+  .gz-hero {
+    padding: 20px 14px 18px;
+  }
+  .gz-catalog-grid {
+    grid-template-columns: 1fr;
+    gap: 13px;
+  }
 }
 
 /* Potted tray balls & active player alias */

@@ -7,7 +7,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/games/games.css?v=5">
+  <link rel="stylesheet" href="/games/games.css?v=6">
+  <script src="/games/android-game-shell.js?v=1"></script>
 </head>
 <body>
   <div class="gz-ambient" aria-hidden="true"></div>
@@ -36,15 +37,20 @@
     <!-- Lobby / Game Hub View -->
     <section id="game-hub-view" class="gz-hub">
       <div class="gz-hero">
-        <div class="gz-hero__badge">✨ พื้นที่พักผ่อนประจำบ้าน Homelab</div>
-        <h2 class="gz-hero__title">คลังเกมผ่อนคลายระดับคลับ</h2>
-        <p class="gz-hero__desc">เลือกเกมที่ต้องการเพื่อพักสายตาและผ่อนคลายความเครียด ระบบรองรับการเพิ่มเกมใหม่ในอนาคต</p>
+        <div class="gz-hero__top-badges">
+          <span class="gz-hero__badge">✨ Homelab Luxury Arcade &amp; Relax Lounge</span>
+          <span class="gz-android-badge">📱 รองรับ Android App &amp; สั่น Haptics</span>
+        </div>
+        <h2 class="gz-hero__title">คลังเกมผ่อนคลายและอาร์เคดระดับคลับ</h2>
+        <p class="gz-hero__desc">ครบทุกแนวทั้งแอ็กชัน จังหวะ ปริศนา เกมกระดาน สนุ๊กเกอร์ และ RPG — ลื่นไหล 60fps บนคอม มือถือ และแอป Homelab Android</p>
         <div id="hub-stats-summary" class="gz-stats-bar">
           <div class="gz-stat-pill"><span>🏆 High Break</span><strong>0</strong></div>
           <div class="gz-stat-pill"><span>🎯 เฟรมที่ชนะ</span><strong>0</strong></div>
-          <div class="gz-stat-pill"><span>🎮 เกมที่พร้อมเล่น</span><strong>6 เกม</strong></div>
+          <div class="gz-stat-pill"><span>🎮 เกมที่พร้อมเล่น</span><strong>9 เกม</strong></div>
         </div>
       </div>
+
+      <div id="hub-filter-bar" class="gz-filter-bar" role="tablist" aria-label="หมวดหมู่เกม"></div>
 
       <div id="game-catalog-grid" class="gz-catalog-grid">
         <div class="gz-card gz-card--loading">
@@ -252,7 +258,7 @@
   </div>
 
   <script src="/games/snooker-engine.js?v=6"></script>
-  <script src="/games/snooker-ui.js?v=6"></script>
+  <script src="/games/snooker-ui.js?v=7"></script>
 <script src="/lab-ux.js?v=20261216-1" defer></script>
 </body>
 </html>

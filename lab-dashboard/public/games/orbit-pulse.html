@@ -1,0 +1,1695 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>Orbit Pulse — จังหวะวงโคจร | Homelab Game Zone</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
+  <script src="/games/android-game-shell.js?v=1"></script>
+  <script src="/lab-ux.js?v=20261216-1" defer></script>
+  <style>
+    :root {
+      --bg: #050811;
+      --surface: rgba(11, 17, 32, 0.78);
+      --surface-strong: rgba(13, 21, 40, 0.94);
+      --teal: #2dd4bf;
+      --gold: #f5c451;
+      --violet: #a78bfa;
+      --rose: #fb7185;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --border: rgba(45, 212, 191, 0.22);
+      --border-soft: rgba(148, 163, 184, 0.16);
+      --shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      min-height: 100dvh;
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Noto Sans Thai', system-ui, -apple-system, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      overflow: hidden;
+      overscroll-behavior: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    #lab-sticky-search, .lab-sticky-search {
+      display: none !important;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    .app {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      height: 100dvh;
+      max-width: 760px;
+      margin: 0 auto;
+      background:
+        radial-gradient(circle at 50% 42%, rgba(45, 212, 191, 0.08), transparent 62%),
+        radial-gradient(circle at 20% 15%, rgba(167, 139, 250, 0.08), transparent 45%),
+        radial-gradient(circle at 82% 84%, rgba(245, 196, 81, 0.06), transparent 45%),
+        var(--bg);
+    }
+
+    /* Topbar */
+    .topbar {
+      position: relative;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px 14px;
+      background: rgba(5, 8, 17, 0.84);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border-soft);
+      flex-shrink: 0;
+    }
+
+    .topbar__left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .btn {
+      appearance: none;
+      border: 1px solid var(--border-soft);
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 7px 11px;
+      border-radius: 10px;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      white-space: nowrap;
+      transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+      touch-action: manipulation;
+    }
+
+    .btn:hover {
+      background: rgba(255, 255, 255, 0.1);
+      border-color: rgba(45, 212, 191, 0.45);
+    }
+
+    .btn:active {
+      transform: scale(0.96);
+    }
+
+    .btn--icon {
+      padding: 7px 10px;
+      min-width: 38px;
+    }
+
+    .btn--primary {
+      background: linear-gradient(135deg, var(--teal), #0d9488);
+      color: #031512;
+      border-color: rgba(45, 212, 191, 0.65);
+      font-weight: 700;
+      box-shadow: 0 6px 20px rgba(45, 212, 191, 0.25);
+    }
+
+    .btn--primary:hover {
+      background: linear-gradient(135deg, #5eead4, var(--teal));
+    }
+
+    .btn--gold {
+      background: linear-gradient(135deg, var(--gold), #d97706);
+      color: #1c1202;
+      border-color: rgba(245, 196, 81, 0.65);
+      font-weight: 700;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .brand__orb {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 35%, #fff, var(--teal));
+      box-shadow: 0 0 12px var(--teal), 0 0 22px rgba(45, 212, 191, 0.45);
+      flex-shrink: 0;
+      animation: orbPulse 2.4s ease-in-out infinite;
+    }
+
+    @keyframes orbPulse {
+      0%, 100% { transform: scale(1); opacity: 0.9; }
+      50% { transform: scale(1.22); opacity: 1; }
+    }
+
+    .brand__title {
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: 0.2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .brand__sub {
+      font-size: 11px;
+      color: var(--teal);
+      font-weight: 500;
+      display: none;
+    }
+
+    @media (min-width: 520px) {
+      .brand__sub { display: inline; margin-left: 6px; opacity: 0.85; }
+    }
+
+    .topbar__right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    /* Controls & HUD */
+    .hud-wrap {
+      position: relative;
+      z-index: 15;
+      padding: 10px 14px 4px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .mode-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .mode-switch {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 12px;
+      background: rgba(15, 23, 42, 0.88);
+      border: 1px solid var(--border-soft);
+      gap: 3px;
+    }
+
+    .mode-btn {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 6px 12px;
+      border-radius: 9px;
+      cursor: pointer;
+      transition: all 0.16s ease;
+      touch-action: manipulation;
+    }
+
+    .mode-btn.is-active[data-mode="arcade"] {
+      background: linear-gradient(135deg, rgba(45, 212, 191, 0.22), rgba(167, 139, 250, 0.22));
+      color: var(--text);
+      box-shadow: inset 0 0 0 1px rgba(45, 212, 191, 0.42);
+    }
+
+    .mode-btn.is-active[data-mode="zen"] {
+      background: linear-gradient(135deg, rgba(167, 139, 250, 0.25), rgba(45, 212, 191, 0.18));
+      color: #e9d5ff;
+      box-shadow: inset 0 0 0 1px rgba(167, 139, 250, 0.45);
+    }
+
+    .lives-box {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 11px;
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid var(--border-soft);
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .lives-pips {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .life-pip {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 35%, #fff, var(--teal));
+      box-shadow: 0 0 10px rgba(45, 212, 191, 0.8);
+      transition: transform 0.25s ease, opacity 0.25s ease, background 0.25s ease;
+    }
+
+    .life-pip.is-lost {
+      background: rgba(148, 163, 184, 0.2);
+      box-shadow: none;
+      transform: scale(0.75);
+      opacity: 0.45;
+    }
+
+    .zen-badge {
+      padding: 5px 10px;
+      border-radius: 11px;
+      background: rgba(167, 139, 250, 0.14);
+      border: 1px solid rgba(167, 139, 250, 0.35);
+      color: #ddd6fe;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+
+    .stat-card {
+      position: relative;
+      padding: 7px 10px;
+      border-radius: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border-soft);
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      overflow: hidden;
+    }
+
+    .stat-card--fever {
+      border-color: rgba(245, 196, 81, 0.45);
+      box-shadow: 0 0 18px rgba(245, 196, 81, 0.14);
+    }
+
+    .stat-card__label {
+      font-size: 11px;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+    }
+
+    .stat-card__value {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 19px;
+      font-weight: 800;
+      line-height: 1.15;
+      color: var(--text);
+    }
+
+    .stat-card__value--teal { color: var(--teal); }
+    .stat-card__value--gold { color: var(--gold); }
+    .stat-card__value--violet { color: var(--violet); }
+
+    .fever-bar {
+      width: 100%;
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.16);
+      overflow: hidden;
+      margin-top: 2px;
+    }
+
+    .fever-bar__fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--teal), var(--violet), var(--gold));
+      transition: width 0.2s ease;
+    }
+
+    .fever-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 800;
+      background: linear-gradient(90deg, var(--gold), #fb7185, var(--violet));
+      color: #090d16;
+      letter-spacing: 0.3px;
+      animation: feverBlink 0.9s ease-in-out infinite alternate;
+    }
+
+    @keyframes feverBlink {
+      from { filter: brightness(1); transform: scale(1); }
+      to { filter: brightness(1.18); transform: scale(1.04); }
+    }
+
+    /* Game Canvas Stage */
+    .stage {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      touch-action: none;
+      cursor: pointer;
+      overflow: hidden;
+    }
+
+    #orbitCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+
+    .stage__hint {
+      position: absolute;
+      bottom: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: rgba(5, 8, 17, 0.72);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      font-size: 11px;
+      color: var(--muted);
+      pointer-events: none;
+      white-space: nowrap;
+      backdrop-filter: blur(8px);
+      transition: opacity 0.3s ease;
+    }
+
+    /* Footer */
+    .footer-bar {
+      position: relative;
+      z-index: 15;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 14px max(10px, env(safe-area-inset-bottom, 10px));
+      background: rgba(5, 8, 17, 0.85);
+      border-top: 1px solid var(--border-soft);
+      font-size: 11.5px;
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+
+    .footer-stats {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .footer-stats strong {
+      font-family: 'JetBrains Mono', monospace;
+      color: var(--text);
+      font-weight: 700;
+    }
+
+    /* Modal Overlay */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      background: rgba(3, 5, 12, 0.78);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      animation: fadeIn 0.2s ease;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+
+    .modal-card {
+      width: min(390px, 100%);
+      padding: 22px 20px;
+      border-radius: 20px;
+      background: var(--surface-strong);
+      border: 1px solid rgba(45, 212, 191, 0.35);
+      box-shadow: var(--shadow), 0 0 40px rgba(45, 212, 191, 0.12);
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .modal-card__badge {
+      align-self: center;
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      background: rgba(245, 196, 81, 0.16);
+      color: var(--gold);
+      border: 1px solid rgba(245, 196, 81, 0.42);
+    }
+
+    .modal-card h2 {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 800;
+      background: linear-gradient(135deg, #fff, var(--teal));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .modal-card__sub {
+      margin: -6px 0 0;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .modal-metrics {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+
+    .metric-tile {
+      padding: 10px 8px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border-soft);
+    }
+
+    .metric-tile span {
+      display: block;
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 2px;
+    }
+
+    .metric-tile strong {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 19px;
+      color: var(--text);
+    }
+
+    .metric-tile strong.is-gold { color: var(--gold); }
+    .metric-tile strong.is-teal { color: var(--teal); }
+
+    .modal-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 2px;
+    }
+
+    .modal-actions .btn {
+      padding: 11px 14px;
+      font-size: 14px;
+      border-radius: 12px;
+    }
+
+    @media (max-width: 400px) {
+      .topbar { padding: 8px 10px; }
+      .hud-wrap { padding: 8px 10px 2px; gap: 6px; }
+      .stat-card { padding: 6px 8px; }
+      .stat-card__value { font-size: 17px; }
+      .mode-btn { padding: 5px 10px; font-size: 11.5px; }
+      .btn { padding: 6px 9px; font-size: 12px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="topbar__left">
+        <a href="/games" class="btn" aria-label="กลับคลังเกม">← คลังเกม</a>
+        <div class="brand">
+          <span class="brand__orb" aria-hidden="true"></span>
+          <span class="brand__title">Orbit Pulse <span class="brand__sub">จังหวะวงโคจร</span></span>
+        </div>
+      </div>
+      <div class="topbar__right">
+        <button id="btnSound" class="btn btn--icon" type="button" title="เปิด/ปิดเสียง" aria-label="เปิดหรือปิดเสียง">🔊 เสียง</button>
+        <button id="btnReset" class="btn btn--icon" type="button" title="เริ่มรอบใหม่" aria-label="เริ่มรอบใหม่">↻</button>
+      </div>
+    </header>
+
+    <section class="hud-wrap" aria-label="ข้อมูลเกม">
+      <div class="mode-row">
+        <div class="mode-switch" role="tablist" aria-label="เลือกโหมดการเล่น">
+          <button id="btnModeArcade" class="mode-btn is-active" data-mode="arcade" type="button" role="tab" aria-selected="true">⚡ Arcade ท้าทาย</button>
+          <button id="btnModeZen" class="mode-btn" data-mode="zen" type="button" role="tab" aria-selected="false">🌿 Zen ผ่อนคลาย</button>
+        </div>
+
+        <div id="livesBox" class="lives-box" aria-label="พลังชีวิต">
+          <span>พลังชีวิต</span>
+          <div class="lives-pips" id="livesPips">
+            <span class="life-pip"></span>
+            <span class="life-pip"></span>
+            <span class="life-pip"></span>
+          </div>
+        </div>
+
+        <div id="zenBadge" class="zen-badge hidden">โหมดไร้ขีดจำกัด • ผ่อนคลาย</div>
+      </div>
+
+      <div class="stats-grid">
+        <div class="stat-card" id="scoreCard">
+          <span class="stat-card__label">
+            <span>คะแนน</span>
+            <span id="feverPill" class="fever-pill hidden">FEVER ×3</span>
+          </span>
+          <strong id="hudScore" class="stat-card__value stat-card__value--teal">0</strong>
+        </div>
+
+        <div class="stat-card" id="comboCard">
+          <span class="stat-card__label">
+            <span>คอมโบ</span>
+            <span id="hudFeverStep" style="font-family:'JetBrains Mono',monospace;">0/8</span>
+          </span>
+          <strong id="hudCombo" class="stat-card__value stat-card__value--violet">0</strong>
+          <div class="fever-bar" aria-hidden="true">
+            <div id="feverFill" class="fever-bar__fill"></div>
+          </div>
+        </div>
+
+        <div class="stat-card">
+          <span class="stat-card__label">
+            <span>สูงสุด</span>
+            <span id="hudLevel" style="color:var(--teal);font-weight:700;">Lv.1</span>
+          </span>
+          <strong id="hudBest" class="stat-card__value stat-card__value--gold">0</strong>
+        </div>
+      </div>
+    </section>
+
+    <main id="stage" class="stage" aria-label="พื้นที่เล่นเกม แตะเพื่อจับจังหวะ">
+      <canvas id="orbitCanvas"></canvas>
+      <div id="stageHint" class="stage__hint">แตะตรงไหนก็ได้บนวงโคจร • หรือกด Space / Enter</div>
+    </main>
+
+    <footer class="footer-bar">
+      <div class="footer-stats">
+        <span>คอมโบสูงสุด: <strong id="footMaxCombo">0</strong></span>
+        <span>เล่นแล้ว: <strong id="footGames">0</strong> รอบ</span>
+      </div>
+      <span id="footAccuracy">แม่นยำ: —</span>
+    </footer>
+  </div>
+
+  <!-- Game Over Modal (Arcade Mode) -->
+  <div id="gameOverModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="overTitle">
+    <div class="modal-card">
+      <div id="overRecordBadge" class="modal-card__badge hidden">🏆 ทำลายสถิติใหม่!</div>
+      <h2 id="overTitle">จบการโคจร</h2>
+      <p id="overSub" class="modal-card__sub">จังหวะดีมาก! ลองอีกครั้งเพื่อทำลายสถิติ</p>
+
+      <div class="modal-metrics">
+        <div class="metric-tile">
+          <span>คะแนนรอบนี้</span>
+          <strong id="overScore" class="is-teal">0</strong>
+        </div>
+        <div class="metric-tile">
+          <span>สถิติสูงสุด</span>
+          <strong id="overBest" class="is-gold">0</strong>
+        </div>
+        <div class="metric-tile">
+          <span>คอมโบสูงสุดรอบนี้</span>
+          <strong id="overCombo">0</strong>
+        </div>
+        <div class="metric-tile">
+          <span>ความแม่นยำ</span>
+          <strong id="overAccuracy">0%</strong>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button id="btnPlayAgain" class="btn btn--primary" type="button">เล่นอีกครั้ง (Space / Enter)</button>
+        <button id="btnSwitchZen" class="btn" type="button">🌿 ลองโหมด Zen ผ่อนคลาย</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+  (() => {
+    'use strict';
+
+    const STATS_KEY = 'homelab_orbit_stats_v1';
+    const SOUND_KEY = 'homelab_orbit_sound_v1';
+    const TWO_PI = Math.PI * 2;
+
+    // Color Palette
+    const COLORS = {
+      bg: '#050811',
+      teal: '#2dd4bf',
+      gold: '#f5c451',
+      violet: '#a78bfa',
+      rose: '#fb7185',
+      text: '#f1f5f9',
+      muted: '#94a3b8'
+    };
+
+    // DOM Elements
+    const el = {
+      stage: document.getElementById('stage'),
+      canvas: document.getElementById('orbitCanvas'),
+      stageHint: document.getElementById('stageHint'),
+      btnSound: document.getElementById('btnSound'),
+      btnReset: document.getElementById('btnReset'),
+      btnModeArcade: document.getElementById('btnModeArcade'),
+      btnModeZen: document.getElementById('btnModeZen'),
+      livesBox: document.getElementById('livesBox'),
+      livesPips: document.getElementById('livesPips'),
+      zenBadge: document.getElementById('zenBadge'),
+      scoreCard: document.getElementById('scoreCard'),
+      comboCard: document.getElementById('comboCard'),
+      feverPill: document.getElementById('feverPill'),
+      hudScore: document.getElementById('hudScore'),
+      hudCombo: document.getElementById('hudCombo'),
+      hudFeverStep: document.getElementById('hudFeverStep'),
+      feverFill: document.getElementById('feverFill'),
+      hudLevel: document.getElementById('hudLevel'),
+      hudBest: document.getElementById('hudBest'),
+      footMaxCombo: document.getElementById('footMaxCombo'),
+      footGames: document.getElementById('footGames'),
+      footAccuracy: document.getElementById('footAccuracy'),
+      overModal: document.getElementById('gameOverModal'),
+      overRecordBadge: document.getElementById('overRecordBadge'),
+      overTitle: document.getElementById('overTitle'),
+      overSub: document.getElementById('overSub'),
+      overScore: document.getElementById('overScore'),
+      overBest: document.getElementById('overBest'),
+      overCombo: document.getElementById('overCombo'),
+      overAccuracy: document.getElementById('overAccuracy'),
+      btnPlayAgain: document.getElementById('btnPlayAgain'),
+      btnSwitchZen: document.getElementById('btnSwitchZen')
+    };
+
+    const ctx = el.canvas.getContext('2d');
+
+    // Persistent Stats
+    function loadStats() {
+      try {
+        const raw = localStorage.getItem(STATS_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          return {
+            bestScore: Math.max(0, Number(parsed.bestScore) || 0),
+            maxCombo: Math.max(0, Number(parsed.maxCombo) || 0),
+            gamesPlayed: Math.max(0, Number(parsed.gamesPlayed) || 0)
+          };
+        }
+      } catch (_) {}
+      return { bestScore: 0, maxCombo: 0, gamesPlayed: 0 };
+    }
+
+    function saveStats() {
+      try {
+        localStorage.setItem(STATS_KEY, JSON.stringify(stats));
+      } catch (_) {}
+    }
+
+    const stats = loadStats();
+
+    // Web Audio Pentatonic Synth
+    class PentatonicSynth {
+      constructor() {
+        this.ctx = null;
+        this.enabled = true;
+        try {
+          const saved = localStorage.getItem(SOUND_KEY);
+          if (saved !== null) this.enabled = saved === '1';
+        } catch (_) {}
+        // C Major / A Minor Pentatonic frequencies spanning 2.5 octaves (Hz)
+        this.scale = [
+          261.63, 293.66, 329.63, 392.00, 440.00,
+          523.25, 587.33, 659.25, 783.99, 880.00,
+          1046.50, 1174.66, 1318.51
+        ];
+      }
+
+      unlock() {
+        if (!this.enabled) return;
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        if (!this.ctx) {
+          this.ctx = new AudioCtx();
+        }
+        if (this.ctx.state === 'suspended') {
+          this.ctx.resume().catch(() => {});
+        }
+      }
+
+      toggle() {
+        this.enabled = !this.enabled;
+        try {
+          localStorage.setItem(SOUND_KEY, this.enabled ? '1' : '0');
+        } catch (_) {}
+        if (this.enabled) {
+          this.unlock();
+          this.playNote(523.25, 0.14, 'sine', 0.11);
+        }
+        return this.enabled;
+      }
+
+      playNote(freq, duration = 0.28, type = 'triangle', gainPeak = 0.14, delay = 0) {
+        if (!this.enabled) return;
+        this.unlock();
+        if (!this.ctx) return;
+
+        const now = this.ctx.currentTime + delay;
+        const osc = this.ctx.createOscillator();
+        const sub = this.ctx.createOscillator();
+        const filter = this.ctx.createBiquadFilter();
+        const gain = this.ctx.createGain();
+
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+
+        sub.type = 'sine';
+        sub.frequency.setValueAtTime(freq * 0.5, now);
+
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(Math.min(4200, freq * 4.5), now);
+        filter.frequency.exponentialRampToValueAtTime(Math.max(400, freq * 1.4), now + duration);
+
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.linearRampToValueAtTime(gainPeak, now + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+        osc.connect(filter);
+        sub.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.ctx.destination);
+
+        osc.start(now);
+        sub.start(now);
+        osc.stop(now + duration + 0.03);
+        sub.stop(now + duration + 0.03);
+      }
+
+      playHit(combo, isPerfect, isFever) {
+        if (!this.enabled) return;
+        const idx = Math.min(this.scale.length - 1, Math.max(0, (combo - 1) % this.scale.length));
+        const root = this.scale[idx];
+        const fifth = this.scale[Math.min(this.scale.length - 1, idx + 2)];
+        const octave = this.scale[Math.min(this.scale.length - 1, idx + 5)];
+
+        if (isPerfect) {
+          this.playNote(root, 0.36, 'triangle', 0.14, 0);
+          this.playNote(fifth, 0.38, 'sine', 0.11, 0.025);
+          if (isFever) {
+            this.playNote(octave, 0.45, 'sine', 0.09, 0.055);
+          }
+        } else {
+          this.playNote(root, 0.26, 'sine', 0.12, 0);
+        }
+      }
+
+      playFeverEnter() {
+        if (!this.enabled) return;
+        const chord = [523.25, 659.25, 783.99, 1046.50];
+        chord.forEach((freq, i) => {
+          this.playNote(freq, 0.55, 'triangle', 0.11, i * 0.055);
+        });
+      }
+
+      playMiss() {
+        if (!this.enabled) return;
+        this.unlock();
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(165, now);
+        osc.frequency.exponentialRampToValueAtTime(78, now + 0.24);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.15, now + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.26);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.28);
+      }
+
+      playGameOver() {
+        if (!this.enabled) return;
+        const notes = [392.00, 329.63, 261.63];
+        notes.forEach((freq, i) => {
+          this.playNote(freq, 0.38, 'sine', 0.11, i * 0.11);
+        });
+      }
+    }
+
+    const synth = new PentatonicSynth();
+
+    // Geometry Helpers
+    function normalizeAngle(a) {
+      let r = a % TWO_PI;
+      if (r < 0) r += TWO_PI;
+      return r;
+    }
+
+    function angleDiff(a, b) {
+      return ((a - b + Math.PI * 3) % TWO_PI) - Math.PI;
+    }
+
+    // Canvas & Visual FX State
+    const view = {
+      width: 390,
+      height: 520,
+      dpr: 1,
+      cx: 195,
+      cy: 260,
+      radius: 120
+    };
+
+    const stars = Array.from({ length: 76 }, () => ({
+      x: Math.random(),
+      y: Math.random(),
+      r: 0.6 + Math.random() * 1.6,
+      speed: 0.004 + Math.random() * 0.014,
+      phase: Math.random() * TWO_PI,
+      tint: Math.random() < 0.25 ? COLORS.teal : (Math.random() < 0.2 ? COLORS.violet : '#e2e8f0')
+    }));
+
+    const pulseRings = [];
+    const sparks = [];
+    const floatTexts = [];
+    const trail = [];
+
+    // Game State
+    const state = {
+      mode: 'arcade', // 'arcade' | 'zen'
+      isGameOver: false,
+      startedRun: false,
+      score: 0,
+      combo: 0,
+      runMaxCombo: 0,
+      feverCharge: 0, // 0..8
+      feverActive: false,
+      lives: 3,
+      maxLives: 3,
+      level: 1,
+      hits: 0,
+      perfects: 0,
+      goods: 0,
+      misses: 0,
+      prevBestAtStart: stats.bestScore,
+      celebratedNewBest: false,
+
+      orbAngle: -Math.PI / 2,
+      orbDir: 1, // 1 = CW, -1 = CCW
+      orbSpeed: 1.85,
+      targetAngle: Math.PI / 2,
+      targetArc: 0.78,
+      enteredTarget: false,
+
+      corePulse: 0,
+      hitFlash: 0,
+      shakeTime: 0,
+      shakeMag: 0,
+      rainbowHue: 0,
+      lastTime: 0
+    };
+
+    function resizeCanvas() {
+      const rect = el.stage.getBoundingClientRect();
+      const w = Math.max(240, rect.width);
+      const h = Math.max(240, rect.height);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+      view.width = w;
+      view.height = h;
+      view.dpr = dpr;
+      view.cx = w / 2;
+      view.cy = h / 2;
+      view.radius = Math.max(82, Math.min(w, h) * 0.34);
+
+      el.canvas.width = Math.round(w * dpr);
+      el.canvas.height = Math.round(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    function computeDifficulty() {
+      if (state.mode === 'zen') {
+        state.level = 1 + Math.floor(state.hits / 10);
+        state.orbSpeed = 1.65 + Math.min(0.35, state.combo * 0.015);
+        state.targetArc = 0.76;
+      } else {
+        state.level = 1 + Math.floor(state.hits / 5);
+        state.orbSpeed = 1.85 + Math.min(2.35, (state.level - 1) * 0.22);
+        state.targetArc = Math.max(0.36, 0.78 - (state.level - 1) * 0.035);
+      }
+    }
+
+    function pickNextTarget(reverseDirection) {
+      if (reverseDirection) {
+        state.orbDir *= -1;
+      }
+      // Spawn target 122 deg to 278 deg ahead in the current direction of motion
+      const lead = (0.34 + Math.random() * 0.43) * TWO_PI;
+      state.targetAngle = normalizeAngle(state.orbAngle + state.orbDir * lead);
+      state.enteredTarget = false;
+    }
+
+    function startNewRun(mode = state.mode) {
+      state.mode = mode;
+      state.isGameOver = false;
+      state.startedRun = false;
+      state.score = 0;
+      state.combo = 0;
+      state.runMaxCombo = 0;
+      state.feverCharge = 0;
+      state.feverActive = false;
+      state.lives = state.maxLives;
+      state.hits = 0;
+      state.perfects = 0;
+      state.goods = 0;
+      state.misses = 0;
+      state.prevBestAtStart = stats.bestScore;
+      state.celebratedNewBest = false;
+
+      state.orbAngle = -Math.PI / 2;
+      state.orbDir = 1;
+      state.corePulse = 0;
+      state.hitFlash = 0;
+      state.shakeTime = 0;
+      trail.length = 0;
+      pulseRings.length = 0;
+      sparks.length = 0;
+      floatTexts.length = 0;
+
+      computeDifficulty();
+      state.targetAngle = normalizeAngle(state.orbAngle + Math.PI);
+      state.enteredTarget = false;
+
+      el.overModal.classList.add('hidden');
+      el.stageHint.style.opacity = '1';
+      updateHUD();
+    }
+
+    function updateHUD() {
+      el.hudScore.textContent = state.score.toLocaleString('th-TH');
+      el.hudCombo.textContent = state.combo.toLocaleString('th-TH');
+      el.hudBest.textContent = stats.bestScore.toLocaleString('th-TH');
+      el.hudLevel.textContent = `Lv.${state.level}`;
+
+      const chargeShown = state.feverActive ? 8 : Math.min(8, state.feverCharge);
+      el.hudFeverStep.textContent = state.feverActive ? 'MAX!' : `${chargeShown}/8`;
+      el.feverFill.style.width = `${(chargeShown / 8) * 100}%`;
+
+      el.feverPill.classList.toggle('hidden', !state.feverActive);
+      el.scoreCard.classList.toggle('stat-card--fever', state.feverActive);
+      el.comboCard.classList.toggle('stat-card--fever', state.feverActive);
+
+      const isArcade = state.mode === 'arcade';
+      el.btnModeArcade.classList.toggle('is-active', isArcade);
+      el.btnModeArcade.setAttribute('aria-selected', String(isArcade));
+      el.btnModeZen.classList.toggle('is-active', !isArcade);
+      el.btnModeZen.setAttribute('aria-selected', String(!isArcade));
+
+      el.livesBox.classList.toggle('hidden', !isArcade);
+      el.zenBadge.classList.toggle('hidden', isArcade);
+
+      const pips = el.livesPips.children;
+      for (let i = 0; i < pips.length; i++) {
+        pips[i].classList.toggle('is-lost', i >= state.lives);
+      }
+
+      el.footMaxCombo.textContent = stats.maxCombo.toLocaleString('th-TH');
+      el.footGames.textContent = stats.gamesPlayed.toLocaleString('th-TH');
+
+      const totalAttempts = state.hits + state.misses;
+      if (totalAttempts > 0) {
+        const acc = Math.round((state.hits / totalAttempts) * 100);
+        el.footAccuracy.textContent = `แม่นยำ: ${acc}% (Perfect ${state.perfects})`;
+      } else {
+        el.footAccuracy.textContent = 'แม่นยำ: —';
+      }
+
+      el.btnSound.textContent = synth.enabled ? '🔊 เสียง' : '🔇 ปิดเสียง';
+    }
+
+    function spawnBurst(x, y, color, count, isBig = false) {
+      pulseRings.push({
+        x, y,
+        r: 10,
+        maxR: isBig ? 95 : 64,
+        alpha: 0.9,
+        lineWidth: isBig ? 3.5 : 2.2,
+        color
+      });
+
+      for (let i = 0; i < count; i++) {
+        const ang = (TWO_PI * i) / count + (Math.random() - 0.5) * 0.45;
+        const spd = (isBig ? 140 : 95) + Math.random() * 110;
+        sparks.push({
+          x, y,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd,
+          r: (isBig ? 3.2 : 2.4) + Math.random() * 2,
+          life: 1,
+          decay: 1.5 + Math.random() * 0.9,
+          color
+        });
+      }
+    }
+
+    function spawnFloatText(x, y, label, sub, color) {
+      floatTexts.push({
+        x,
+        y,
+        vy: -44,
+        label,
+        sub,
+        color,
+        life: 1,
+        decay: 1.15
+      });
+    }
+
+    function commitStatsOnAction() {
+      if (!state.startedRun) {
+        state.startedRun = true;
+        stats.gamesPlayed += 1;
+        el.stageHint.style.opacity = '0.35';
+      }
+
+      if (state.combo > stats.maxCombo) {
+        stats.maxCombo = state.combo;
+      }
+
+      if (state.score > stats.bestScore) {
+        stats.bestScore = state.score;
+        if (!state.celebratedNewBest && state.prevBestAtStart > 0) {
+          state.celebratedNewBest = true;
+          window.GameShell?.celebrate?.();
+          spawnFloatText(view.cx, view.cy - view.radius - 26, '🏆 สถิติใหม่!', '', COLORS.gold);
+        }
+      }
+      saveStats();
+    }
+
+    function triggerGameOver() {
+      state.isGameOver = true;
+      synth.playGameOver();
+
+      const totalAttempts = state.hits + state.misses;
+      const acc = totalAttempts > 0 ? Math.round((state.hits / totalAttempts) * 100) : 0;
+      const isNewBest = state.score > 0 && state.score >= stats.bestScore && state.score > state.prevBestAtStart;
+
+      if (isNewBest && !state.celebratedNewBest) {
+        state.celebratedNewBest = true;
+        window.GameShell?.celebrate?.();
+      } else {
+        window.GameShell?.haptic?.('error');
+      }
+
+      el.overRecordBadge.classList.toggle('hidden', !isNewBest);
+      el.overTitle.textContent = isNewBest ? 'สุดยอด! สถิติใหม่' : 'จบการโคจร';
+      el.overSub.textContent = state.runMaxCombo >= 8
+        ? `ทำคอมโบสูงสุด ${state.runMaxCombo} ครั้ง เข้าสู่ Aurora Fever ได้สำเร็จ!`
+        : 'แตะตรงโซนเรืองแสงให้แม่นเพื่อสะสม Fever ×3';
+
+      el.overScore.textContent = state.score.toLocaleString('th-TH');
+      el.overBest.textContent = stats.bestScore.toLocaleString('th-TH');
+      el.overCombo.textContent = state.runMaxCombo.toLocaleString('th-TH');
+      el.overAccuracy.textContent = `${acc}%`;
+
+      saveStats();
+      updateHUD();
+      el.overModal.classList.remove('hidden');
+    }
+
+    function handlePulseTap() {
+      if (state.isGameOver) return;
+      synth.unlock();
+
+      const orbX = view.cx + Math.cos(state.orbAngle) * view.radius;
+      const orbY = view.cy + Math.sin(state.orbAngle) * view.radius;
+
+      const dist = Math.abs(angleDiff(state.orbAngle, state.targetAngle));
+      const halfArc = state.targetArc * 0.5;
+      const perfectHalf = halfArc * 0.36;
+      const hitLimit = halfArc + 0.035; // Slight forgiveness at arc edges
+
+      if (dist <= hitLimit) {
+        const isPerfect = dist <= perfectHalf;
+        state.hits += 1;
+        state.combo += 1;
+        if (state.combo > state.runMaxCombo) {
+          state.runMaxCombo = state.combo;
+        }
+
+        if (isPerfect) {
+          state.perfects += 1;
+          state.feverCharge = Math.min(8, state.feverCharge + 2);
+        } else {
+          state.goods += 1;
+          state.feverCharge = Math.min(8, state.feverCharge + 1);
+        }
+
+        const wasFever = state.feverActive;
+        if (!state.feverActive && (state.combo >= 8 || state.feverCharge >= 8)) {
+          state.feverActive = true;
+          synth.playFeverEnter();
+          window.GameShell?.haptic?.('combo');
+          spawnFloatText(view.cx, view.cy - view.radius - 18, '✨ AURORA FEVER ×3!', 'คะแนนคูณสามต่อเนื่อง', COLORS.gold);
+          pulseRings.push({
+            x: view.cx,
+            y: view.cy,
+            r: view.radius * 0.65,
+            maxR: view.radius * 1.48,
+            alpha: 0.95,
+            lineWidth: 4.5,
+            color: COLORS.gold
+          });
+        }
+
+        // Score calculation
+        const basePts = 10 + (state.level - 1) * 2;
+        const perfectMult = isPerfect ? 2 : 1;
+        const feverMult = state.feverActive ? 3 : 1;
+        const gained = basePts * perfectMult * feverMult;
+        state.score += gained;
+
+        // Audio & Haptics
+        if (!(!wasFever && state.feverActive)) {
+          synth.playHit(state.combo, isPerfect, state.feverActive);
+          window.GameShell?.haptic?.(isPerfect ? 'combo' : 'tap');
+        }
+
+        // Visual FX
+        const fxColor = state.feverActive
+          ? COLORS.gold
+          : (isPerfect ? COLORS.gold : COLORS.teal);
+        state.corePulse = isPerfect ? 1 : 0.65;
+        state.hitFlash = 1;
+
+        // Orbit shockwave ring
+        pulseRings.push({
+          x: view.cx,
+          y: view.cy,
+          r: view.radius,
+          maxR: view.radius + (isPerfect ? 58 : 38),
+          alpha: isPerfect ? 0.85 : 0.55,
+          lineWidth: isPerfect ? 3.2 : 2,
+          color: fxColor
+        });
+
+        spawnBurst(orbX, orbY, fxColor, isPerfect ? 18 : 11, isPerfect);
+
+        const label = isPerfect ? 'PERFECT!' : 'GOOD';
+        const sub = state.feverActive
+          ? `+${gained} (FEVER ×3${isPerfect ? ' • ×2' : ''})`
+          : `+${gained}${isPerfect ? ' (×2)' : ''}`;
+        spawnFloatText(orbX, orbY - 14, label, sub, fxColor);
+
+        computeDifficulty();
+        pickNextTarget(true);
+        commitStatsOnAction();
+        updateHUD();
+      } else {
+        // MISS
+        state.misses += 1;
+        state.combo = 0;
+        state.feverCharge = 0;
+        state.feverActive = false;
+        state.shakeTime = 0.24;
+        state.shakeMag = 6;
+
+        synth.playMiss();
+        spawnBurst(orbX, orbY, COLORS.rose, 12, false);
+        spawnFloatText(orbX, orbY - 14, 'MISS!', 'จังหวะหลุดเป้า', COLORS.rose);
+
+        commitStatsOnAction();
+
+        if (state.mode === 'arcade') {
+          state.lives = Math.max(0, state.lives - 1);
+          if (state.lives <= 0) {
+            triggerGameOver();
+            return;
+          }
+        }
+
+        window.GameShell?.haptic?.('error');
+        updateHUD();
+      }
+    }
+
+    // Update & Render Loop (60fps)
+    function update(dt) {
+      state.rainbowHue = (state.rainbowHue + dt * 110) % 360;
+      state.corePulse = Math.max(0, state.corePulse - dt * 2.8);
+      state.hitFlash = Math.max(0, state.hitFlash - dt * 3.5);
+      state.shakeTime = Math.max(0, state.shakeTime - dt);
+
+      if (!state.isGameOver) {
+        const speedMult = state.feverActive ? 1.04 : 1;
+        state.orbAngle = normalizeAngle(state.orbAngle + state.orbDir * state.orbSpeed * speedMult * dt);
+
+        // Check gentle skip-loop detection so passing completely past target resets combo without extra life penalty
+        const dist = Math.abs(angleDiff(state.orbAngle, state.targetAngle));
+        const halfArc = state.targetArc * 0.5;
+        if (dist <= halfArc) {
+          state.enteredTarget = true;
+        } else if (state.enteredTarget && dist > halfArc + 0.48) {
+          state.enteredTarget = false;
+          if (state.mode === 'arcade' && state.startedRun && state.combo > 0) {
+            state.combo = 0;
+            state.feverCharge = 0;
+            state.feverActive = false;
+            spawnFloatText(view.cx, view.cy - view.radius - 16, 'ข้ามรอบ', 'คอมโบรีเซ็ต', COLORS.muted);
+            updateHUD();
+          }
+        }
+      }
+
+      // Record orbital trail
+      const orbX = view.cx + Math.cos(state.orbAngle) * view.radius;
+      const orbY = view.cy + Math.sin(state.orbAngle) * view.radius;
+      trail.push({ x: orbX, y: orbY });
+      if (trail.length > 26) trail.shift();
+
+      // Drift background stars
+      for (let i = 0; i < stars.length; i++) {
+        const s = stars[i];
+        s.y -= s.speed * dt;
+        s.phase += dt * 1.8;
+        if (s.y < -0.02) {
+          s.y = 1.02;
+          s.x = Math.random();
+        }
+      }
+
+      // Update pulse rings
+      for (let i = pulseRings.length - 1; i >= 0; i--) {
+        const p = pulseRings[i];
+        p.r += (p.maxR - p.r) * Math.min(1, dt * 8.5);
+        p.alpha -= dt * 1.85;
+        if (p.alpha <= 0.01) pulseRings.splice(i, 1);
+      }
+
+      // Update sparks
+      for (let i = sparks.length - 1; i >= 0; i--) {
+        const sp = sparks[i];
+        sp.x += sp.vx * dt;
+        sp.y += sp.vy * dt;
+        sp.vx *= 0.94;
+        sp.vy *= 0.94;
+        sp.life -= sp.decay * dt;
+        if (sp.life <= 0) sparks.splice(i, 1);
+      }
+
+      // Update floating texts
+      for (let i = floatTexts.length - 1; i >= 0; i--) {
+        const ft = floatTexts[i];
+        ft.y += ft.vy * dt;
+        ft.vy *= 0.95;
+        ft.life -= ft.decay * dt;
+        if (ft.life <= 0) floatTexts.splice(i, 1);
+      }
+    }
+
+    function draw() {
+      const { width, height, cx, cy, radius } = view;
+      ctx.clearRect(0, 0, width, height);
+
+      // Deep space background fill
+      ctx.fillStyle = COLORS.bg;
+      ctx.fillRect(0, 0, width, height);
+
+      // Ambient radial nebula behind orbit
+      const auraGrad = ctx.createRadialGradient(cx, cy, radius * 0.15, cx, cy, radius * 1.75);
+      if (state.feverActive) {
+        auraGrad.addColorStop(0, 'rgba(245, 196, 81, 0.20)');
+        auraGrad.addColorStop(0.5, 'rgba(167, 139, 250, 0.12)');
+        auraGrad.addColorStop(1, 'rgba(5, 8, 17, 0)');
+      } else if (state.mode === 'zen') {
+        auraGrad.addColorStop(0, 'rgba(167, 139, 250, 0.13)');
+        auraGrad.addColorStop(0.55, 'rgba(45, 212, 191, 0.08)');
+        auraGrad.addColorStop(1, 'rgba(5, 8, 17, 0)');
+      } else {
+        auraGrad.addColorStop(0, 'rgba(45, 212, 191, 0.13)');
+        auraGrad.addColorStop(0.55, 'rgba(167, 139, 250, 0.07)');
+        auraGrad.addColorStop(1, 'rgba(5, 8, 17, 0)');
+      }
+      ctx.fillStyle = auraGrad;
+      ctx.fillRect(0, 0, width, height);
+
+      // Drifting twinkling stars
+      for (let i = 0; i < stars.length; i++) {
+        const s = stars[i];
+        const alpha = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(s.phase));
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = s.tint;
+        ctx.beginPath();
+        ctx.arc(s.x * width, s.y * height, s.r, 0, TWO_PI);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+
+      ctx.save();
+      if (state.shakeTime > 0) {
+        const mag = state.shakeMag * (state.shakeTime / 0.24);
+        ctx.translate((Math.random() - 0.5) * mag * 2, (Math.random() - 0.5) * mag * 2);
+      }
+
+      // Outer decorative radar rings & ticks
+      ctx.save();
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.09)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius + 24, 0, TWO_PI);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius - 22, 0, TWO_PI);
+      ctx.stroke();
+
+      for (let i = 0; i < 24; i++) {
+        const a = (TWO_PI * i) / 24;
+        const inner = radius + 20;
+        const outer = radius + (i % 6 === 0 ? 29 : 24);
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(a) * inner, cy + Math.sin(a) * inner);
+        ctx.lineTo(cx + Math.cos(a) * outer, cy + Math.sin(a) * outer);
+        ctx.strokeStyle = i % 6 === 0 ? 'rgba(45, 212, 191, 0.28)' : 'rgba(148, 163, 184, 0.12)';
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Main Glowing Orbit Track
+      ctx.save();
+      if (state.feverActive) {
+        const feverGrad = ctx.createConicGradient(state.rainbowHue * (Math.PI / 180), cx, cy);
+        feverGrad.addColorStop(0, COLORS.gold);
+        feverGrad.addColorStop(0.33, COLORS.teal);
+        feverGrad.addColorStop(0.66, COLORS.violet);
+        feverGrad.addColorStop(1, COLORS.gold);
+        ctx.strokeStyle = feverGrad;
+        ctx.shadowColor = COLORS.gold;
+        ctx.shadowBlur = 22;
+        ctx.lineWidth = 5.5 + state.corePulse * 2;
+      } else {
+        ctx.strokeStyle = state.mode === 'zen' ? 'rgba(167, 139, 250, 0.34)' : 'rgba(45, 212, 191, 0.32)';
+        ctx.shadowColor = state.mode === 'zen' ? COLORS.violet : COLORS.teal;
+        ctx.shadowBlur = 14;
+        ctx.lineWidth = 4;
+      }
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, 0, TWO_PI);
+      ctx.stroke();
+      ctx.restore();
+
+      // Target Arc Zone (GOOD outer zone + PERFECT center core)
+      const halfArc = state.targetArc * 0.5;
+      const arcStart = state.targetAngle - halfArc;
+      const arcEnd = state.targetAngle + halfArc;
+      const perfHalf = halfArc * 0.36;
+      const perfStart = state.targetAngle - perfHalf;
+      const perfEnd = state.targetAngle + perfHalf;
+
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, arcStart, arcEnd);
+      ctx.strokeStyle = state.feverActive ? 'rgba(245, 196, 81, 0.72)' : 'rgba(45, 212, 191, 0.78)';
+      ctx.shadowColor = state.feverActive ? COLORS.gold : COLORS.teal;
+      ctx.shadowBlur = 20;
+      ctx.lineWidth = 14;
+      ctx.stroke();
+
+      // PERFECT Sweet-spot core
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, perfStart, perfEnd);
+      ctx.strokeStyle = COLORS.gold;
+      ctx.shadowColor = COLORS.gold;
+      ctx.shadowBlur = 22;
+      ctx.lineWidth = 15;
+      ctx.stroke();
+
+      // Center diamond/marker on target
+      const tx = cx + Math.cos(state.targetAngle) * radius;
+      const ty = cy + Math.sin(state.targetAngle) * radius;
+      ctx.fillStyle = '#fffbeb';
+      ctx.beginPath();
+      ctx.arc(tx, ty, 3.2, 0, TWO_PI);
+      ctx.fill();
+      ctx.restore();
+
+      // Pulse Ring Shockwaves
+      for (let i = 0; i < pulseRings.length; i++) {
+        const p = pulseRings[i];
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, p.alpha);
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = p.lineWidth;
+        ctx.shadowColor = p.color;
+        ctx.shadowBlur = 12;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r, 0, TWO_PI);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Orbital Trail
+      if (trail.length > 1) {
+        const trailColor = state.feverActive
+          ? `hsl(${Math.round(state.rainbowHue)}, 92%, 66%)`
+          : (state.mode === 'zen' ? COLORS.violet : COLORS.teal);
+        ctx.save();
+        ctx.lineCap = 'round';
+        for (let i = 1; i < trail.length; i++) {
+          const t = i / trail.length;
+          ctx.beginPath();
+          ctx.moveTo(trail[i - 1].x, trail[i - 1].y);
+          ctx.lineTo(trail[i].x, trail[i].y);
+          ctx.strokeStyle = trailColor;
+          ctx.globalAlpha = t * t * 0.72;
+          ctx.lineWidth = 2 + t * 9;
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // Orbiting Satellite Orb
+      const orbX = cx + Math.cos(state.orbAngle) * radius;
+      const orbY = cy + Math.sin(state.orbAngle) * radius;
+      const orbColor = state.feverActive ? COLORS.gold : COLORS.teal;
+
+      ctx.save();
+      ctx.shadowColor = orbColor;
+      ctx.shadowBlur = 24;
+      ctx.fillStyle = orbColor;
+      ctx.beginPath();
+      ctx.arc(orbX, orbY, 10 + state.hitFlash * 3, 0, TWO_PI);
+      ctx.fill();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(orbX, orbY, 5.2, 0, TWO_PI);
+      ctx.fill();
+      ctx.restore();
+
+      // Sparks
+      for (let i = 0; i < sparks.length; i++) {
+        const sp = sparks[i];
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, sp.life);
+        ctx.fillStyle = sp.color;
+        ctx.shadowColor = sp.color;
+        ctx.shadowBlur = 8;
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, sp.r, 0, TWO_PI);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Center Core Reactor & Live Center Readout
+      const coreR = radius * 0.44 + state.corePulse * 7;
+      ctx.save();
+      const coreGrad = ctx.createRadialGradient(cx, cy, 4, cx, cy, coreR);
+      if (state.feverActive) {
+        coreGrad.addColorStop(0, 'rgba(245, 196, 81, 0.28)');
+        coreGrad.addColorStop(0.7, 'rgba(167, 139, 250, 0.14)');
+        coreGrad.addColorStop(1, 'rgba(5, 8, 17, 0.05)');
+      } else {
+        coreGrad.addColorStop(0, 'rgba(45, 212, 191, 0.18)');
+        coreGrad.addColorStop(0.75, 'rgba(167, 139, 250, 0.08)');
+        coreGrad.addColorStop(1, 'rgba(5, 8, 17, 0.02)');
+      }
+      ctx.fillStyle = coreGrad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, coreR, 0, TWO_PI);
+      ctx.fill();
+
+      ctx.strokeStyle = state.feverActive ? 'rgba(245, 196, 81, 0.45)' : 'rgba(45, 212, 191, 0.25)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      // Center text inside ring
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      if (!state.startedRun && !state.isGameOver) {
+        ctx.fillStyle = COLORS.teal;
+        ctx.font = '700 13px "Noto Sans Thai", sans-serif';
+        ctx.fillText('แตะเพื่อจับจังหวะ', cx, cy - 10);
+        ctx.fillStyle = COLORS.muted;
+        ctx.font = '500 11px "Noto Sans Thai", sans-serif';
+        ctx.fillText(state.mode === 'zen' ? 'โหมด Zen ผ่อนคลาย' : 'ตรงกลางทอง = x2', cx, cy + 12);
+      } else {
+        ctx.fillStyle = state.feverActive ? COLORS.gold : COLORS.text;
+        ctx.font = '800 28px "JetBrains Mono", monospace';
+        ctx.fillText(String(state.score), cx, cy - 6);
+
+        ctx.fillStyle = state.feverActive ? COLORS.gold : COLORS.muted;
+        ctx.font = '700 11px "Noto Sans Thai", sans-serif';
+        const subText = state.feverActive
+          ? 'AURORA FEVER ×3'
+          : (state.orbDir > 0 ? '↻ หมุนตามเข็ม' : '↺ หมุนทวนเข็ม');
+        ctx.fillText(subText, cx, cy + 18);
+      }
+      ctx.restore();
+
+      // Floating Feedback Texts
+      for (let i = 0; i < floatTexts.length; i++) {
+        const ft = floatTexts[i];
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, Math.min(1, ft.life * 1.25));
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = ft.color;
+        ctx.shadowColor = ft.color;
+        ctx.shadowBlur = 12;
+        ctx.font = '800 16px "Noto Sans Thai", sans-serif';
+        ctx.fillText(ft.label, ft.x, ft.y);
+        if (ft.sub) {
+          ctx.shadowBlur = 0;
+          ctx.fillStyle = '#e2e8f0';
+          ctx.font = '600 11px "Noto Sans Thai", sans-serif';
+          ctx.fillText(ft.sub, ft.x, ft.y + 18);
+        }
+        ctx.restore();
+      }
+
+      ctx.restore();
+    }
+
+    function frame(ts) {
+      if (!state.lastTime) state.lastTime = ts;
+      const dt = Math.min(0.05, Math.max(0.001, (ts - state.lastTime) / 1000));
+      state.lastTime = ts;
+      update(dt);
+      draw();
+      requestAnimationFrame(frame);
+    }
+
+    // Input Event Bindings (One-Tap Android Ready + Space / Enter)
+    el.stage.addEventListener('pointerdown', (e) => {
+      if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
+      e.preventDefault();
+      handlePulseTap();
+    }, { passive: false });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.repeat) return;
+      if (e.code === 'Space' || e.code === 'Enter') {
+        const activeTag = document.activeElement?.tagName;
+        if (activeTag === 'A' || activeTag === 'BUTTON') {
+          if (e.code === 'Space') {
+            e.preventDefault();
+            document.activeElement.blur();
+          } else {
+            return;
+          }
+        }
+        e.preventDefault();
+        if (state.isGameOver) {
+          startNewRun(state.mode);
+        } else {
+          handlePulseTap();
+        }
+      }
+    });
+
+    el.btnSound.addEventListener('click', () => {
+      synth.toggle();
+      window.GameShell?.haptic?.('tap');
+      updateHUD();
+    });
+
+    el.btnReset.addEventListener('click', () => {
+      window.GameShell?.haptic?.('tap');
+      startNewRun(state.mode);
+    });
+
+    el.btnModeArcade.addEventListener('click', () => {
+      window.GameShell?.haptic?.('tap');
+      startNewRun('arcade');
+    });
+
+    el.btnModeZen.addEventListener('click', () => {
+      window.GameShell?.haptic?.('tap');
+      startNewRun('zen');
+    });
+
+    el.btnPlayAgain.addEventListener('click', () => {
+      window.GameShell?.haptic?.('tap');
+      startNewRun('arcade');
+    });
+
+    el.btnSwitchZen.addEventListener('click', () => {
+      window.GameShell?.haptic?.('tap');
+      startNewRun('zen');
+    });
+
+    // Responsive DPR ResizeObserver
+    if ('ResizeObserver' in window) {
+      const ro = new ResizeObserver(() => resizeCanvas());
+      ro.observe(el.stage);
+    }
+    window.addEventListener('resize', resizeCanvas, { passive: true });
+
+    // Initialize
+    resizeCanvas();
+    startNewRun('arcade');
+    requestAnimationFrame(frame);
+  })();
+  </script>
+</body>
+</html>

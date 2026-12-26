@@ -26,41 +26,103 @@
     }
   }
 
+  const GAME_CATEGORIES = [
+    { id: 'all', label: '✨ ทั้งหมด' },
+    { id: 'arcade', label: '⚡ แอ็กชัน & จังหวะ' },
+    { id: 'puzzle', label: '🧩 ปริศนา & คลายเครียด' },
+    { id: 'club', label: '🏛️ กระดาน & คลับ' },
+  ];
+  let activeCategory = 'all';
+
   const GAME_CATALOG = [
     {
+      id: 'brick-breaker',
+      category: 'arcade',
+      accent: '#38bdf8',
+      title: 'ตีบล็อกนีออน (Neon Brick Breaker)',
+      subtitle: 'อาร์เคดฟิสิกส์ 60fps • 6 ด่านคริสตัล • ไอเทม Multi-ball / เลเซอร์ / ขยายไม้พาย • ลากนิ้วลื่นไม่บังจอ',
+      icon: '🌌',
+      badge: 'ใหม่ · อาร์เคด',
+      status: 'playable',
+      launchUrl: '/games/brick-breaker.html',
+      getStatText: () => {
+        const s = readJsonStat('homelab_brick_stats_v1');
+        return s && s.bestScore > 0 ? `สถิติสูงสุด ${s.bestScore} แต้ม • ด่าน ${s.maxLevel || 1}` : '6 ด่าน • Power-ups 5 แบบ • Haptics';
+      },
+      tags: ['แอ็กชัน 60fps', 'Multi-ball', 'เลเซอร์', 'Android Touch'],
+    },
+    {
+      id: 'orbit-pulse',
+      category: 'arcade',
+      accent: '#2dd4bf',
+      title: 'จังหวะวงโคจร (Orbit Pulse)',
+      subtitle: 'เกมจับจังหวะไซไฟเล่นมือเดียว • แตะตรงโซนเรืองแสงสร้างคอมโบ Aurora Fever • มีทั้งโหมด Arcade & Zen',
+      icon: '🪐',
+      badge: 'ใหม่ · มือเดียว',
+      status: 'playable',
+      launchUrl: '/games/orbit-pulse.html',
+      getStatText: () => {
+        const s = readJsonStat('homelab_orbit_stats_v1');
+        return s && s.bestScore > 0 ? `สถิติสูงสุด ${s.bestScore} • คอมโบสูงสุด ${s.maxCombo || 0}x` : 'One-Tap มือเดียว • โหมด Zen & Arcade';
+      },
+      tags: ['เล่นมือเดียว', 'จับจังหวะ', 'Aurora Fever', 'ซินธ์ Pentatonic'],
+    },
+    {
+      id: 'reversi',
+      category: 'club',
+      accent: '#34d399',
+      title: 'โอเทลโล่คลับหรู (Neon Reversi)',
+      subtitle: 'เกมกระดานวางหมากพลิกสี 3D • AI 3 ระดับถึง Minimax • ตัวช่วยบอกจำนวนพลิก • เล่น 2 คนได้',
+      icon: '⚫',
+      badge: 'ใหม่ · กลยุทธ์',
+      status: 'playable',
+      launchUrl: '/games/reversi.html',
+      getStatText: () => {
+        const s = readJsonStat('homelab_reversi_stats_v1');
+        return s && s.wins > 0 ? `ชนะแล้ว ${s.wins} กระดาน` : 'AI 3 ระดับ • เล่น 2 คน • พลิกหมาก 3D';
+      },
+      tags: ['กระดาน 8×8', 'AI ปรมาจารย์', 'พลิกหมาก 3D', 'Android Ready'],
+    },
+    {
       id: 'sudoku',
+      category: 'puzzle',
+      accent: '#f5c451',
       title: 'ซูโดกุผ่อนคลาย (Zen Sudoku)',
       subtitle: 'ปริศนาตัวเลข 9×9 คำตอบเดียวแน่นอน • โหมดจดโน้ต • คำใบ้ไม่จำกัด • โหมด Zen ไม่เร่งรีบ',
       icon: '🔢',
-      badge: 'ใหม่ · ผ่อนคลาย',
+      badge: 'ผ่อนคลาย',
       status: 'playable',
       launchUrl: '/games/sudoku.html',
       getStatText: () => {
         const s = readJsonStat('homelab_sudoku_stats_v1');
         return s && s.solved > 0 ? `ไขปริศนาสำเร็จแล้ว ${s.solved} กระดาน` : '4 ระดับความยาก • เซฟอัตโนมัติ';
       },
-      tags: ['ปริศนาตัวเลข', 'จดโน้ตได้', 'โหมด Zen', 'รองรับมือถือ'],
+      tags: ['ปริศนาตัวเลข', 'จดโน้ตได้', 'โหมด Zen', 'รองรับ Android'],
     },
     {
       id: 'block-puzzle',
+      category: 'puzzle',
+      accent: '#fb923c',
       title: 'ต่อบล็อกไม้ 8×8 (Zen Block)',
       subtitle: 'วางบล็อกเติมแถวแนวนอน-แนวตั้งให้เคลียร์ • ไม่จับเวลา เล่นเพลิน คลายเครียดได้ดีมาก',
       icon: '🧱',
-      badge: 'ใหม่ · คลายเครียด',
+      badge: 'คลายเครียด',
       status: 'playable',
       launchUrl: '/games/block-puzzle.html',
       getStatText: () => {
         const s = readJsonStat('homelab_block_stats_v1');
         return s && s.bestScore > 0 ? `สถิติสูงสุด ${s.bestScore} แต้ม • เคลียร์ ${s.totalLines || 0} แถว` : 'ลากวางหรือแตะวาง • ไม่จับเวลา';
       },
-      tags: ['ต่อบล็อก 8×8', 'ไม่จับเวลา', 'คอมโบแถว', 'รองรับมือถือ'],
+      tags: ['ต่อบล็อก 8×8', 'ไม่จับเวลา', 'คอมโบแถว', 'Haptics'],
     },
     {
       id: 'zen-2048',
+      category: 'puzzle',
+      accent: '#fbbf24',
       title: 'รวมเลข 2048 (Zen 2048)',
       subtitle: 'เลื่อนรวมแผ่นตัวเลขให้ถึง 2048 พร้อมปุ่มย้อนกลับ 5 ตา และเสียงโน้ต Pentatonic นุ่มนวล',
       icon: '✨',
-      badge: 'ใหม่ · เล่นง่าย',
+      badge: 'เล่นง่าย',
       status: 'playable',
       launchUrl: '/games/2048.html',
       getStatText: () => {
@@ -71,22 +133,26 @@
     },
     {
       id: 'memory-match',
+      category: 'puzzle',
+      accent: '#a78bfa',
       title: 'จับคู่การ์ดสมาธิ (Zen Memory)',
       subtitle: 'พลิกการ์ดจับคู่ 3 ธีมผ่อนคลาย (สวนเซน / คาเฟ่ / อวกาศ) เลือกขนาดได้ 3 ระดับ',
       icon: '🃏',
-      badge: 'ใหม่ · สบายตา',
+      badge: 'สบายตา',
       status: 'playable',
       launchUrl: '/games/memory-match.html',
       getStatText: () => {
         const s = readJsonStat('homelab_memory_stats_v1');
         return s && s.gamesWon > 0 ? `ผ่านด่านแล้ว ${s.gamesWon} รอบ` : '3 ธีม • 3 ขนาดกระดาน (4×3 ถึง 6×4)';
       },
-      tags: ['ฝึกความจำ', '3 ธีมผ่อนคลาย', 'พลิกการ์ด 3D', 'รองรับมือถือ'],
+      tags: ['ฝึกความจำ', '3 ธีมผ่อนคลาย', 'พลิกการ์ด 3D', 'รองรับ Android'],
     },
     {
       id: 'snooker',
+      category: 'club',
+      accent: '#10b981',
       title: 'Championship Snooker',
-      subtitle: 'สนุกเกอร์มาตรฐาน WPBSA • ฟิสิกส์จริง + เส้นช่วยเล็ง + AI 3 ระดับ',
+      subtitle: 'สนุกเกอร์มาตรฐาน WPBSA • ฟิสิกส์จริง + เส้นช่วยเล็ง + AI 3 ระดับ + ขยายโต๊ะพอดีจอ',
       icon: '🎱',
       badge: 'พร้อมเล่น',
       status: 'playable',
@@ -94,6 +160,8 @@
     },
     {
       id: 'valoria-rpg',
+      category: 'club',
+      accent: '#f43f5e',
       title: 'Valoria Online — 2.5D Action RPG',
       subtitle: 'ผจญภัย 8 อาณาจักร • 6 สายอาชีพ (เปลี่ยนคลาส Tier 2/3) • 108 มอนสเตอร์ • Auto-Bot & ทหารรับจ้าง',
       icon: '⚔️',
@@ -101,25 +169,18 @@
       status: 'playable',
       launchUrl: '/rpg/',
       statText: 'เซิร์ฟเวอร์ออนไลน์ • เซฟบนคลาวด์ 4 ช่อง',
-      tags: ['2.5D Action RPG', '6 อาชีพ', 'Auto-Bot', 'รองรับมือถือ'],
+      tags: ['2.5D Action RPG', '6 อาชีพ', 'Auto-Bot', 'รองรับ Android'],
     },
     {
       id: '8ball',
+      category: 'club',
+      accent: '#94a3b8',
       title: '8-Ball Pool',
       subtitle: 'พูล 8 ลูกคลาสสิก • แข่งขันสนุก เล่นเร็ว ผ่อนคลาย',
       icon: '🟡',
       badge: 'เร็วๆ นี้',
       status: 'coming_soon',
       tags: ['พูล 8 ลูก', 'กำลังพัฒนา'],
-    },
-    {
-      id: 'reversi',
-      title: 'โอเทลโล่ (Reversi)',
-      subtitle: 'เกมกระดานวางหมากพลิกสี ฝึกสมาธิและกลยุทธ์',
-      icon: '⚫',
-      badge: 'เร็วๆ นี้',
-      status: 'coming_soon',
-      tags: ['เกมกระดาน', 'กำลังพัฒนา'],
     },
   ];
 
@@ -351,6 +412,7 @@
     stageView: document.getElementById('game-stage-view'),
     catalogGrid: document.getElementById('game-catalog-grid'),
     hubStatsSummary: document.getElementById('hub-stats-summary'),
+    hubFilterBar: document.getElementById('hub-filter-bar'),
     canvasWrap: document.getElementById('snooker-canvas-wrap'),
     canvas: document.getElementById('snooker-canvas'),
     btnBackHub: document.getElementById('btn-back-hub'),
@@ -453,13 +515,42 @@
     if (!dom.catalogGrid) return;
     dom.catalogGrid.textContent = '';
 
+    if (dom.hubFilterBar) {
+      dom.hubFilterBar.textContent = '';
+      GAME_CATEGORIES.forEach((cat) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `gz-filter-pill${activeCategory === cat.id ? ' is-active' : ''}`;
+        btn.setAttribute('role', 'tab');
+        btn.setAttribute('aria-selected', activeCategory === cat.id ? 'true' : 'false');
+        btn.textContent = cat.label;
+        btn.addEventListener('click', () => {
+          activeCategory = cat.id;
+          window.GameShell?.haptic?.('tap');
+          renderHub();
+        });
+        dom.hubFilterBar.appendChild(btn);
+      });
+    }
+
     if (dom.hubStatsSummary) {
       const playableCount = GAME_CATALOG.filter((g) => g.status === 'playable').length;
+      const totalWins =
+        (stats.framesWon || 0) +
+        (readJsonStat('homelab_sudoku_stats_v1')?.solved || 0) +
+        (readJsonStat('homelab_memory_stats_v1')?.gamesWon || 0) +
+        (readJsonStat('homelab_reversi_stats_v1')?.wins || 0);
+      const topArcade = Math.max(
+        readJsonStat('homelab_brick_stats_v1')?.bestScore || 0,
+        readJsonStat('homelab_orbit_stats_v1')?.bestScore || 0,
+        readJsonStat('homelab_block_stats_v1')?.bestScore || 0,
+        readJsonStat('homelab_2048_stats_v1')?.bestScore || 0
+      );
       dom.hubStatsSummary.textContent = '';
       const pills = [
-        ['High Break', String(stats.highBreak)],
-        ['เฟรมที่ชนะ', String(stats.framesWon)],
-        ['เกมที่พร้อมเล่น', String(playableCount)],
+        ['🎮 เกมพร้อมเล่น', `${playableCount} เกม`],
+        ['🏆 ชัยชนะรวม', `${totalWins} ครั้ง`],
+        ['⚡ คะแนนอาร์เคดสูงสุด', topArcade > 0 ? String(topArcade) : String(stats.highBreak)],
       ];
       pills.forEach(([label, val]) => {
         const pill = document.createElement('div');
@@ -474,9 +565,16 @@
       });
     }
 
-    GAME_CATALOG.forEach((item) => {
+    const filtered = activeCategory === 'all'
+      ? GAME_CATALOG
+      : GAME_CATALOG.filter((g) => g.category === activeCategory);
+
+    filtered.forEach((item) => {
       const card = document.createElement('article');
       card.className = `game-card ${item.status === 'playable' ? 'is-playable' : 'is-coming-soon'}`;
+      if (item.accent) {
+        card.style.setProperty('--card-accent', item.accent);
+      }
 
       const top = document.createElement('div');
       top.className = 'game-card-top';

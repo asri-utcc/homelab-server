@@ -1,0 +1,1854 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>Neon Reversi — โอเทลโล่คลับหรู | Homelab Game Zone</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
+  <script src="/games/android-game-shell.js?v=1"></script>
+  <script src="/lab-ux.js?v=20261216-1" defer></script>
+  <style>
+    :root {
+      --bg: #070a10;
+      --surface: rgba(13, 19, 29, 0.9);
+      --surface-2: rgba(19, 28, 42, 0.94);
+      --felt: #0c3b27;
+      --felt-light: #135438;
+      --felt-dark: #072619;
+      --gold: #f5c451;
+      --gold-dim: rgba(245, 196, 81, 0.28);
+      --gold-soft: rgba(245, 196, 81, 0.14);
+      --emerald: #34d399;
+      --emerald-soft: rgba(52, 211, 153, 0.16);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --danger: #f87171;
+      --board-size: min(calc(100vw - 24px), 420px, 50dvh);
+      --shadow-deep: 0 22px 50px rgba(0, 0, 0, 0.65);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Noto Sans Thai', system-ui, -apple-system, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    #lab-sticky-search, .lab-sticky-search { display: none !important; }
+    .hidden { display: none !important; }
+
+    .ambient {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      background:
+        radial-gradient(ellipse 75% 48% at 50% -5%, rgba(12, 59, 39, 0.55), transparent 72%),
+        radial-gradient(circle at 14% 25%, rgba(245, 196, 81, 0.08), transparent 44%),
+        radial-gradient(circle at 86% 82%, rgba(52, 211, 153, 0.08), transparent 46%);
+    }
+
+    /* Topbar */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px 14px;
+      background: rgba(7, 10, 16, 0.88);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid rgba(245, 196, 81, 0.22);
+    }
+
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .back-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 6px 11px;
+      border-radius: 999px;
+      border: 1px solid rgba(245, 196, 81, 0.28);
+      background: rgba(245, 196, 81, 0.08);
+      color: var(--gold);
+      text-decoration: none;
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+      transition: background 0.18s, transform 0.15s;
+    }
+
+    .back-link:active { transform: scale(0.96); }
+
+    .brand {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .brand-title {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: 0.2px;
+      color: #fff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .brand-title span {
+      color: var(--gold);
+    }
+
+    .brand-sub {
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .icon-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      background: rgba(20, 29, 43, 0.78);
+      color: var(--text);
+      display: grid;
+      place-items: center;
+      font-size: 16px;
+      cursor: pointer;
+      transition: border-color 0.18s, background 0.18s, transform 0.14s;
+    }
+
+    .icon-btn.is-active {
+      border-color: rgba(245, 196, 81, 0.5);
+      background: rgba(245, 196, 81, 0.14);
+      color: var(--gold);
+    }
+
+    .icon-btn:active { transform: scale(0.93); }
+
+    /* Main Shell */
+    .shell {
+      position: relative;
+      z-index: 1;
+      max-width: 500px;
+      margin: 0 auto;
+      padding: 10px 12px 18px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 9px;
+    }
+
+    /* Mode Selector */
+    .mode-bar {
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 5px;
+      padding: 4px;
+      border-radius: 14px;
+      background: rgba(13, 19, 29, 0.88);
+      border: 1px solid rgba(245, 196, 81, 0.18);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    }
+
+    .mode-btn {
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      border-radius: 10px;
+      padding: 7px 4px;
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      white-space: nowrap;
+      transition: all 0.18s ease;
+    }
+
+    .mode-btn.is-active {
+      background: linear-gradient(135deg, rgba(245, 196, 81, 0.22), rgba(12, 59, 39, 0.55));
+      border-color: rgba(245, 196, 81, 0.52);
+      color: #fef3c7;
+      box-shadow: 0 2px 10px rgba(245, 196, 81, 0.14);
+    }
+
+    .mode-btn:active { transform: scale(0.96); }
+
+    /* Scoreboard Card */
+    .scoreboard-wrap {
+      width: 100%;
+      border-radius: 16px;
+      padding: 9px 11px 10px;
+      background: linear-gradient(180deg, rgba(16, 24, 36, 0.92), rgba(10, 16, 26, 0.95));
+      border: 1px solid rgba(245, 196, 81, 0.24);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+    }
+
+    .scoreboard {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .player-card {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 8px;
+      border-radius: 12px;
+      border: 1px solid rgba(148, 163, 184, 0.14);
+      background: rgba(7, 10, 16, 0.5);
+      transition: border-color 0.25s, box-shadow 0.25s, background 0.25s;
+      min-width: 0;
+    }
+
+    .player-card--right {
+      flex-direction: row-reverse;
+      text-align: right;
+    }
+
+    .player-card.is-turn {
+      border-color: rgba(245, 196, 81, 0.65);
+      background: rgba(245, 196, 81, 0.09);
+      box-shadow: 0 0 18px rgba(245, 196, 81, 0.16);
+    }
+
+    .mini-disc {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      position: relative;
+    }
+
+    .mini-disc--ivory {
+      background: radial-gradient(circle at 32% 28%, #ffffff 0%, #f8f1dc 48%, #d7bc7e 100%);
+      border: 1.5px solid #f5c451;
+      box-shadow: 0 2px 8px rgba(245, 196, 81, 0.35), inset 0 -2px 4px rgba(160, 125, 50, 0.35);
+    }
+
+    .mini-disc--onyx {
+      background: radial-gradient(circle at 32% 28%, #4b5563 0%, #171d29 48%, #05070c 100%);
+      border: 1.5px solid rgba(148, 163, 184, 0.45);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.65), inset 0 -2px 4px rgba(0, 0, 0, 0.8);
+    }
+
+    .player-meta {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .player-name {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .player-card.is-turn .player-name {
+      color: #fde68a;
+    }
+
+    .player-score {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 20px;
+      font-weight: 700;
+      line-height: 1.1;
+      color: #fff;
+    }
+
+    .turn-center {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-width: 78px;
+      gap: 2px;
+    }
+
+    .turn-pill {
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgba(52, 211, 153, 0.14);
+      border: 1px solid rgba(52, 211, 153, 0.34);
+      color: #6ee7b7;
+      white-space: nowrap;
+    }
+
+    .turn-pill.is-thinking {
+      background: rgba(245, 196, 81, 0.16);
+      border-color: rgba(245, 196, 81, 0.45);
+      color: #fde68a;
+      animation: pulseSoft 1s ease-in-out infinite;
+    }
+
+    .remain-text {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      color: var(--muted);
+    }
+
+    /* Dominance Bar */
+    .dominance {
+      margin-top: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .dominance-track {
+      position: relative;
+      height: 7px;
+      border-radius: 999px;
+      overflow: hidden;
+      background: linear-gradient(90deg, #1a2232, #090d14);
+      border: 1px solid rgba(245, 196, 81, 0.25);
+      display: flex;
+    }
+
+    .dominance-ivory {
+      height: 100%;
+      width: 50%;
+      background: linear-gradient(90deg, #f5c451, #fff6da);
+      box-shadow: 0 0 10px rgba(245, 196, 81, 0.45);
+      transition: width 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .dominance-onyx {
+      height: 100%;
+      flex: 1;
+      background: linear-gradient(90deg, #1e293b, #090c12);
+    }
+
+    .dominance-mid {
+      position: absolute;
+      left: 50%;
+      top: 0;
+      bottom: 0;
+      width: 1.5px;
+      background: rgba(255, 255, 255, 0.3);
+      transform: translateX(-50%);
+      pointer-events: none;
+    }
+
+    /* Emerald-Glass Club Board */
+    .board-frame {
+      position: relative;
+      width: var(--board-size);
+      height: var(--board-size);
+      padding: 10px;
+      border-radius: 20px;
+      background:
+        linear-gradient(145deg, rgba(245, 196, 81, 0.32) 0%, rgba(16, 26, 24, 0.96) 22%, rgba(9, 14, 18, 0.98) 78%, rgba(245, 196, 81, 0.28) 100%);
+      border: 1.5px solid rgba(245, 196, 81, 0.58);
+      box-shadow:
+        var(--shadow-deep),
+        0 0 36px rgba(12, 59, 39, 0.55),
+        inset 0 1px 1px rgba(255, 243, 199, 0.35);
+      touch-action: manipulation;
+    }
+
+    /* Corner brass rivets */
+    .rivet {
+      position: absolute;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 35%, #fef08a, #b4821c);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+      pointer-events: none;
+      z-index: 3;
+    }
+    .rivet--tl { top: 5px; left: 5px; }
+    .rivet--tr { top: 5px; right: 5px; }
+    .rivet--bl { bottom: 5px; left: 5px; }
+    .rivet--br { bottom: 5px; right: 5px; }
+
+    .board-felt {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      border-radius: 12px;
+      padding: 4px;
+      background:
+        radial-gradient(circle at 50% 42%, var(--felt-light) 0%, var(--felt) 56%, var(--felt-dark) 100%);
+      border: 1px solid rgba(245, 196, 81, 0.36);
+      box-shadow: inset 0 4px 16px rgba(0, 0, 0, 0.65);
+    }
+
+    .board-grid {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: grid;
+      grid-template-columns: repeat(8, 1fr);
+      grid-template-rows: repeat(8, 1fr);
+      gap: 2px;
+      background: rgba(245, 196, 81, 0.16);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    /* Subtle Othello star dots at (2,2), (2,6), (6,2), (6,6) */
+    .star-dot {
+      position: absolute;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: rgba(245, 196, 81, 0.45);
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      z-index: 2;
+      box-shadow: 0 0 6px rgba(245, 196, 81, 0.35);
+    }
+
+    .cell {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      padding: 0;
+      margin: 0;
+      background: rgba(10, 48, 32, 0.88);
+      display: grid;
+      place-items: center;
+      cursor: default;
+      perspective: 520px;
+      outline: none;
+      transition: background 0.16s ease;
+    }
+
+    .cell:nth-child(odd) {
+      background: rgba(11, 52, 35, 0.9);
+    }
+
+    .cell.is-valid {
+      cursor: pointer;
+      background: rgba(18, 76, 51, 0.94);
+    }
+
+    .cell.is-valid:hover,
+    .cell.is-valid:active {
+      background: rgba(245, 196, 81, 0.18);
+    }
+
+    .cell.is-last-move::after {
+      content: '';
+      position: absolute;
+      inset: 3px;
+      border-radius: 6px;
+      border: 1.5px solid rgba(245, 196, 81, 0.62);
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    .cell.is-invalid-shake {
+      animation: cellShake 0.28s ease;
+      background: rgba(248, 113, 113, 0.22) !important;
+    }
+
+    /* Hint Marker */
+    .hint-marker {
+      position: relative;
+      width: 52%;
+      height: 52%;
+      border-radius: 50%;
+      border: 1.5px dashed rgba(245, 196, 81, 0.68);
+      background: radial-gradient(circle, rgba(245, 196, 81, 0.22), rgba(52, 211, 153, 0.08));
+      display: grid;
+      place-items: center;
+      pointer-events: none;
+      transition: transform 0.16s ease, opacity 0.16s ease;
+    }
+
+    .cell.is-valid:hover .hint-marker {
+      transform: scale(1.12);
+      border-style: solid;
+    }
+
+    .hint-count {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      font-weight: 700;
+      color: #fde68a;
+      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+      line-height: 1;
+    }
+
+    .cell.is-valid.hint-hidden .hint-marker {
+      opacity: 0;
+    }
+
+    /* 3D Glossy Disc */
+    .disc-3d {
+      position: relative;
+      width: 82%;
+      height: 82%;
+      transform-style: preserve-3d;
+      transition: transform 0.54s cubic-bezier(0.32, 1.28, 0.58, 1);
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    .disc-3d[data-owner="1"] {
+      transform: rotateY(0deg);
+    }
+
+    .disc-3d[data-owner="2"] {
+      transform: rotateY(180deg);
+    }
+
+    .disc-3d.is-new {
+      animation: discPlace 0.28s cubic-bezier(0.22, 1.32, 0.36, 1);
+    }
+
+    .disc-face {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      backface-visibility: hidden;
+      -webkit-backface-visibility: hidden;
+    }
+
+    /* Player 1: Pearl-Gold / Ivory */
+    .disc-face--ivory {
+      transform: rotateY(0deg);
+      background:
+        radial-gradient(circle at 30% 25%, rgba(255, 255, 255, 0.98) 0%, #faf3df 34%, #ebd6a3 72%, #c9a65b 100%);
+      border: 1.5px solid #f5c451;
+      box-shadow:
+        0 4px 10px rgba(0, 0, 0, 0.55),
+        inset 0 2px 4px rgba(255, 255, 255, 0.9),
+        inset 0 -4px 7px rgba(146, 108, 34, 0.45);
+    }
+
+    .disc-face--ivory::after {
+      content: '';
+      position: absolute;
+      top: 14%;
+      left: 18%;
+      width: 34%;
+      height: 18%;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.72);
+      transform: rotate(-28deg);
+      filter: blur(0.6px);
+    }
+
+    /* Player 2 / AI: Glossy Onyx Black */
+    .disc-face--onyx {
+      transform: rotateY(180deg);
+      background:
+        radial-gradient(circle at 32% 26%, #526075 0%, #1c2433 36%, #0b0f18 74%, #030509 100%);
+      border: 1.5px solid rgba(148, 163, 184, 0.36);
+      box-shadow:
+        0 4px 10px rgba(0, 0, 0, 0.72),
+        inset 0 2px 3px rgba(255, 255, 255, 0.22),
+        inset 0 -4px 8px rgba(0, 0, 0, 0.85);
+    }
+
+    .disc-face--onyx::after {
+      content: '';
+      position: absolute;
+      top: 14%;
+      left: 18%;
+      width: 32%;
+      height: 16%;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.28);
+      transform: rotate(-28deg);
+      filter: blur(0.6px);
+    }
+
+    /* Action Controls */
+    .controls {
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 7px;
+    }
+
+    .ctrl-btn {
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      background: rgba(16, 24, 36, 0.9);
+      color: var(--text);
+      border-radius: 12px;
+      padding: 9px 6px;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      transition: all 0.16s ease;
+      white-space: nowrap;
+    }
+
+    .ctrl-btn--gold {
+      border-color: rgba(245, 196, 81, 0.42);
+      background: linear-gradient(135deg, rgba(245, 196, 81, 0.2), rgba(12, 59, 39, 0.42));
+      color: #fef3c7;
+    }
+
+    .ctrl-btn.is-on {
+      border-color: rgba(52, 211, 153, 0.48);
+      background: rgba(16, 185, 129, 0.14);
+      color: #a7f3d0;
+    }
+
+    .ctrl-btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    .ctrl-btn:not(:disabled):active {
+      transform: scale(0.95);
+    }
+
+    /* Stats Strip */
+    .stats-strip {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-around;
+      gap: 8px;
+      padding: 7px 12px;
+      border-radius: 12px;
+      background: rgba(13, 19, 29, 0.78);
+      border: 1px solid rgba(148, 163, 184, 0.14);
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+
+    .stat-item {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .stat-val {
+      font-family: 'JetBrains Mono', monospace;
+      font-weight: 700;
+      color: var(--gold);
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: max(18px, env(safe-area-inset-bottom, 18px));
+      transform: translateX(-50%) translateY(20px);
+      z-index: 60;
+      padding: 9px 16px;
+      border-radius: 999px;
+      background: rgba(10, 16, 26, 0.95);
+      border: 1px solid rgba(245, 196, 81, 0.52);
+      color: #fef3c7;
+      font-size: 12.5px;
+      font-weight: 600;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.65);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.22s ease, transform 0.22s ease;
+      max-width: 90vw;
+      text-align: center;
+    }
+
+    .toast.is-visible {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* Game Over Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 70;
+      display: grid;
+      place-items: center;
+      padding: 18px;
+      background: rgba(4, 7, 12, 0.78);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+    }
+
+    .modal-card {
+      width: 100%;
+      max-width: 360px;
+      border-radius: 22px;
+      padding: 22px 20px 18px;
+      background: linear-gradient(165deg, rgba(16, 28, 34, 0.97), rgba(9, 13, 21, 0.98));
+      border: 1.5px solid rgba(245, 196, 81, 0.55);
+      box-shadow: 0 26px 60px rgba(0, 0, 0, 0.78);
+      text-align: center;
+      animation: modalPop 0.26s cubic-bezier(0.22, 1.25, 0.36, 1);
+    }
+
+    .modal-icon {
+      font-size: 42px;
+      line-height: 1;
+      margin-bottom: 8px;
+    }
+
+    .modal-title {
+      margin: 0 0 6px;
+      font-size: 20px;
+      font-weight: 800;
+      color: #fef3c7;
+    }
+
+    .modal-sub {
+      margin: 0 0 14px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .modal-score-box {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      gap: 10px;
+      padding: 12px;
+      border-radius: 14px;
+      background: rgba(7, 10, 16, 0.65);
+      border: 1px solid rgba(245, 196, 81, 0.22);
+      margin-bottom: 14px;
+    }
+
+    .modal-side {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .modal-side-label {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .modal-side-num {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 26px;
+      font-weight: 800;
+      color: #fff;
+    }
+
+    .modal-vs {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--gold);
+    }
+
+    .modal-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .modal-btn {
+      border-radius: 12px;
+      padding: 11px 12px;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      background: rgba(20, 29, 43, 0.9);
+      color: var(--text);
+    }
+
+    .modal-btn--primary {
+      border-color: rgba(245, 196, 81, 0.7);
+      background: linear-gradient(135deg, #f5c451, #d99b26);
+      color: #090d14;
+    }
+
+    .modal-btn:active { transform: scale(0.97); }
+
+    @keyframes discPlace {
+      0% { transform: scale(0.35); opacity: 0.4; }
+      70% { transform: scale(1.08); opacity: 1; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+
+    @keyframes pulseSoft {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.6; }
+    }
+
+    @keyframes cellShake {
+      0%, 100% { transform: translateX(0); }
+      25% { transform: translateX(-3px); }
+      75% { transform: translateX(3px); }
+    }
+
+    @keyframes modalPop {
+      0% { opacity: 0; transform: scale(0.9); }
+      100% { opacity: 1; transform: scale(1); }
+    }
+
+    @media (max-height: 700px) {
+      .shell { gap: 6px; padding-top: 6px; }
+      .scoreboard-wrap { padding: 7px 10px 8px; }
+      .ctrl-btn { padding: 7px 4px; font-size: 11.5px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .disc-3d, .dominance-ivory, .hint-marker {
+        transition: none !important;
+        animation: none !important;
+      }
+    }
+  </style>
+</head>
+<body data-lux-noptr="1">
+  <div class="ambient" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="topbar-left">
+      <a class="back-link" href="/games">← คลังเกม</a>
+      <div class="brand">
+        <h1 class="brand-title"><span>Neon</span> Reversi</h1>
+        <div class="brand-sub">โอเทลโล่คลับหรู · กลยุทธ์ 8×8</div>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <button type="button" id="topHintBtn" class="icon-btn is-active" title="เปิด/ปิดตัวช่วยตำแหน่งวาง" aria-label="เปิด/ปิดตัวช่วยตำแหน่งวาง">💡</button>
+      <button type="button" id="topSoundBtn" class="icon-btn is-active" title="เปิด/ปิดเสียง" aria-label="เปิด/ปิดเสียง">🔊</button>
+    </div>
+  </header>
+
+  <main class="shell">
+    <section class="mode-bar" role="tablist" aria-label="โหมดการเล่น">
+      <button type="button" class="mode-btn" data-mode="easy">🌱 ผ่อนคลาย</button>
+      <button type="button" class="mode-btn is-active" data-mode="medium">⚖️ ปานกลาง</button>
+      <button type="button" class="mode-btn" data-mode="master">👑 ปรมาจารย์</button>
+      <button type="button" class="mode-btn" data-mode="pvp">👥 2 ผู้เล่น</button>
+    </section>
+
+    <section class="scoreboard-wrap" aria-label="กระดานคะแนน">
+      <div class="scoreboard">
+        <div class="player-card is-turn" id="cardP1">
+          <div class="mini-disc mini-disc--ivory" aria-hidden="true"></div>
+          <div class="player-meta">
+            <div class="player-name" id="labelP1">คุณ (มุกทอง)</div>
+            <div class="player-score" id="scoreP1">2</div>
+          </div>
+        </div>
+
+        <div class="turn-center">
+          <div class="turn-pill" id="turnBadge">ตาของคุณ</div>
+          <div class="remain-text" id="remainText">เหลือ 60 ช่อง</div>
+        </div>
+
+        <div class="player-card player-card--right" id="cardP2">
+          <div class="mini-disc mini-disc--onyx" aria-hidden="true"></div>
+          <div class="player-meta">
+            <div class="player-name" id="labelP2">AI ปานกลาง</div>
+            <div class="player-score" id="scoreP2">2</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="dominance" aria-label="สัดส่วนพลังบนกระดาน">
+        <div class="dominance-track">
+          <div class="dominance-ivory" id="domBar"></div>
+          <div class="dominance-onyx"></div>
+          <div class="dominance-mid"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="board-frame" aria-label="กระดานโอเทลโล่ 8 คูณ 8">
+      <span class="rivet rivet--tl" aria-hidden="true"></span>
+      <span class="rivet rivet--tr" aria-hidden="true"></span>
+      <span class="rivet rivet--bl" aria-hidden="true"></span>
+      <span class="rivet rivet--br" aria-hidden="true"></span>
+      <div class="board-felt">
+        <div class="board-grid" id="boardGrid">
+          <span class="star-dot" style="left: 25%; top: 25%;" aria-hidden="true"></span>
+          <span class="star-dot" style="left: 75%; top: 25%;" aria-hidden="true"></span>
+          <span class="star-dot" style="left: 25%; top: 75%;" aria-hidden="true"></span>
+          <span class="star-dot" style="left: 75%; top: 75%;" aria-hidden="true"></span>
+        </div>
+      </div>
+    </section>
+
+    <section class="controls" aria-label="ปุ่มควบคุมเกม">
+      <button type="button" id="undoBtn" class="ctrl-btn" disabled>↩️ ย้อนกลับ</button>
+      <button type="button" id="newGameBtn" class="ctrl-btn ctrl-btn--gold">✨ เกมใหม่</button>
+      <button type="button" id="hintBtn" class="ctrl-btn is-on">💡 ตัวช่วย</button>
+      <button type="button" id="soundBtn" class="ctrl-btn is-on">🔊 เสียง</button>
+    </section>
+
+    <section class="stats-strip" aria-label="สถิติการเล่น">
+      <div class="stat-item">🏆 ชนะ <span class="stat-val" id="statWins">0</span></div>
+      <div class="stat-item">🎮 เล่นแล้ว <span class="stat-val" id="statPlayed">0</span></div>
+      <div class="stat-item">📈 ผลต่างสูงสุด <span class="stat-val" id="statBest">0</span></div>
+    </section>
+  </main>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <div class="modal-backdrop hidden" id="endModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-card">
+      <div class="modal-icon" id="modalIcon">🏆</div>
+      <h2 class="modal-title" id="modalTitle">จบเกม!</h2>
+      <p class="modal-sub" id="modalSub">สรุปผลการประลองโอเทลโล่</p>
+      <div class="modal-score-box">
+        <div class="modal-side">
+          <div class="mini-disc mini-disc--ivory" aria-hidden="true"></div>
+          <div class="modal-side-label" id="modalP1Label">คุณ (มุกทอง)</div>
+          <div class="modal-side-num" id="modalP1Score">32</div>
+        </div>
+        <div class="modal-vs" id="modalDiffBadge">ผลต่าง 0</div>
+        <div class="modal-side">
+          <div class="mini-disc mini-disc--onyx" aria-hidden="true"></div>
+          <div class="modal-side-label" id="modalP2Label">AI</div>
+          <div class="modal-side-num" id="modalP2Score">32</div>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="modal-btn" id="modalUndoBtn">↩️ ย้อนดูตาก่อน</button>
+        <button type="button" class="modal-btn modal-btn--primary" id="modalRestartBtn">✨ เล่นอีกครั้ง</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      const STATS_KEY = 'homelab_reversi_stats_v1';
+      const PREFS_KEY = 'homelab_reversi_prefs_v1';
+      const EMPTY = 0;
+      const P1 = 1; // มุกทอง / ขาวงาช้าง
+      const P2 = 2; // นิลดำเงา (AI หรือ ผู้เล่น 2)
+
+      const DIRS = [
+        [-1, -1], [-1, 0], [-1, 1],
+        [0, -1],           [0, 1],
+        [1, -1],  [1, 0],  [1, 1]
+      ];
+
+      // ตารางน้ำหนักตำแหน่งมาตรฐาน Othello (มุมสูง, ช่องข้างมุมระวัง)
+      const POS_WEIGHTS = new Int16Array([
+        120, -20,  20,   5,   5,  20, -20, 120,
+        -20, -40,  -5,  -5,  -5,  -5, -40, -20,
+         20,  -5,  15,   3,   3,  15,  -5,  20,
+          5,  -5,   3,   3,   3,   3,  -5,   5,
+          5,  -5,   3,   3,   3,   3,  -5,   5,
+         20,  -5,  15,   3,   3,  15,  -5,  20,
+        -20, -40,  -5,  -5,  -5,  -5, -40, -20,
+        120, -20,  20,   5,   5,  20, -20, 120
+      ]);
+
+      const CORNERS = [
+        { idx: 0, adj: [1, 8], x: 9 },
+        { idx: 7, adj: [6, 15], x: 14 },
+        { idx: 56, adj: [48, 57], x: 49 },
+        { idx: 63, adj: [55, 62], x: 54 }
+      ];
+
+      const MODE_LABELS = {
+        easy: 'AI ผ่อนคลาย',
+        medium: 'AI ปานกลาง',
+        master: 'AI ปรมาจารย์',
+        pvp: 'ผู้เล่น 2 (นิลดำ)'
+      };
+
+      const state = {
+        board: new Int8Array(64),
+        turn: P1,
+        mode: 'medium',
+        showHints: true,
+        soundOn: true,
+        aiThinking: false,
+        gameOver: false,
+        statsRecordedThisMatch: false,
+        lastMove: -1,
+        history: [],
+        validMoves: new Map(), // idx -> Array<flipIdx>
+        stats: { wins: 0, gamesPlayed: 0, bestDiff: 0 }
+      };
+
+      // DOM refs
+      const boardGrid = document.getElementById('boardGrid');
+      const cardP1 = document.getElementById('cardP1');
+      const cardP2 = document.getElementById('cardP2');
+      const labelP1 = document.getElementById('labelP1');
+      const labelP2 = document.getElementById('labelP2');
+      const scoreP1 = document.getElementById('scoreP1');
+      const scoreP2 = document.getElementById('scoreP2');
+      const turnBadge = document.getElementById('turnBadge');
+      const remainText = document.getElementById('remainText');
+      const domBar = document.getElementById('domBar');
+      const undoBtn = document.getElementById('undoBtn');
+      const newGameBtn = document.getElementById('newGameBtn');
+      const hintBtn = document.getElementById('hintBtn');
+      const soundBtn = document.getElementById('soundBtn');
+      const topHintBtn = document.getElementById('topHintBtn');
+      const topSoundBtn = document.getElementById('topSoundBtn');
+      const statWins = document.getElementById('statWins');
+      const statPlayed = document.getElementById('statPlayed');
+      const statBest = document.getElementById('statBest');
+      const toastEl = document.getElementById('toast');
+      const endModal = document.getElementById('endModal');
+      const modalIcon = document.getElementById('modalIcon');
+      const modalTitle = document.getElementById('modalTitle');
+      const modalSub = document.getElementById('modalSub');
+      const modalP1Label = document.getElementById('modalP1Label');
+      const modalP2Label = document.getElementById('modalP2Label');
+      const modalP1Score = document.getElementById('modalP1Score');
+      const modalP2Score = document.getElementById('modalP2Score');
+      const modalDiffBadge = document.getElementById('modalDiffBadge');
+      const modalUndoBtn = document.getElementById('modalUndoBtn');
+      const modalRestartBtn = document.getElementById('modalRestartBtn');
+      const modeButtons = Array.from(document.querySelectorAll('.mode-btn'));
+
+      const cells = [];
+      let toastTimer = null;
+      let aiTimer = null;
+      let passTimer = null;
+
+      // Web Audio synthesizer (no external assets needed)
+      let audioCtx = null;
+      function ensureAudio() {
+        if (!state.soundOn) return null;
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return null;
+        if (!audioCtx) audioCtx = new Ctx();
+        if (audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(() => {});
+        }
+        return audioCtx;
+      }
+
+      function playSound(kind, flipCount = 0) {
+        const ctx = ensureAudio();
+        if (!ctx) return;
+        const now = ctx.currentTime;
+
+        if (kind === 'place') {
+          // Warm wooden clack + soft resonance
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(240, now);
+          osc.frequency.exponentialRampToValueAtTime(88, now + 0.085);
+          gain.gain.setValueAtTime(0.22, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.1);
+
+          // Staggered gentle flip ticks
+          const ticks = Math.min(flipCount, 6);
+          for (let i = 0; i < ticks; i++) {
+            const t = now + 0.07 + i * 0.055;
+            const o2 = ctx.createOscillator();
+            const g2 = ctx.createGain();
+            o2.type = 'sine';
+            o2.frequency.setValueAtTime(420 + i * 48, t);
+            o2.frequency.exponentialRampToValueAtTime(280 + i * 25, t + 0.045);
+            g2.gain.setValueAtTime(0.075, t);
+            g2.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+            o2.connect(g2);
+            g2.connect(ctx.destination);
+            o2.start(t);
+            o2.stop(t + 0.055);
+          }
+        } else if (kind === 'pass') {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(520, now);
+          osc.frequency.exponentialRampToValueAtTime(340, now + 0.18);
+          gain.gain.setValueAtTime(0.11, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.21);
+        } else if (kind === 'win') {
+          const notes = [523.25, 659.25, 783.99, 1046.5];
+          notes.forEach((freq, i) => {
+            const t = now + i * 0.085;
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(freq, t);
+            gain.gain.setValueAtTime(0.13, t);
+            gain.gain.exponentialRampToValueAtTime(0.001, t + 0.36);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(t);
+            osc.stop(t + 0.38);
+          });
+        } else if (kind === 'error') {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(165, now);
+          osc.frequency.linearRampToValueAtTime(125, now + 0.09);
+          gain.gain.setValueAtTime(0.09, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.11);
+        }
+      }
+
+      // Storage helpers
+      function loadStats() {
+        try {
+          const raw = localStorage.getItem(STATS_KEY);
+          if (!raw) return;
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object') {
+            state.stats.wins = Math.max(0, Number(parsed.wins) || 0);
+            state.stats.gamesPlayed = Math.max(0, Number(parsed.gamesPlayed) || 0);
+            state.stats.bestDiff = Math.max(0, Number(parsed.bestDiff) || 0);
+          }
+        } catch (_) {}
+      }
+
+      function saveStats() {
+        try {
+          localStorage.setItem(STATS_KEY, JSON.stringify({
+            wins: state.stats.wins,
+            gamesPlayed: state.stats.gamesPlayed,
+            bestDiff: state.stats.bestDiff
+          }));
+        } catch (_) {}
+      }
+
+      function loadPrefs() {
+        try {
+          const raw = localStorage.getItem(PREFS_KEY);
+          if (!raw) return;
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object') {
+            if (parsed.mode && MODE_LABELS[parsed.mode]) state.mode = parsed.mode;
+            if (typeof parsed.showHints === 'boolean') state.showHints = parsed.showHints;
+            if (typeof parsed.soundOn === 'boolean') state.soundOn = parsed.soundOn;
+          }
+        } catch (_) {}
+      }
+
+      function savePrefs() {
+        try {
+          localStorage.setItem(PREFS_KEY, JSON.stringify({
+            mode: state.mode,
+            showHints: state.showHints,
+            soundOn: state.soundOn
+          }));
+        } catch (_) {}
+      }
+
+      function showToast(msg, duration = 2300) {
+        toastEl.textContent = msg;
+        toastEl.classList.add('is-visible');
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          toastEl.classList.remove('is-visible');
+        }, duration);
+      }
+
+      // Core Reversi Rules
+      function getFlipsForMove(board, idx, player) {
+        if (board[idx] !== EMPTY) return null;
+        const opp = player === P1 ? P2 : P1;
+        const r0 = (idx / 8) | 0;
+        const c0 = idx & 7;
+        const flips = [];
+
+        for (let d = 0; d < 8; d++) {
+          const dr = DIRS[d][0];
+          const dc = DIRS[d][1];
+          let r = r0 + dr;
+          let c = c0 + dc;
+          let count = 0;
+
+          while (r >= 0 && r < 8 && c >= 0 && c < 8 && board[(r << 3) | c] === opp) {
+            count++;
+            r += dr;
+            c += dc;
+          }
+
+          if (count > 0 && r >= 0 && r < 8 && c >= 0 && c < 8 && board[(r << 3) | c] === player) {
+            let fr = r0 + dr;
+            let fc = c0 + dc;
+            for (let k = 0; k < count; k++) {
+              flips.push((fr << 3) | fc);
+              fr += dr;
+              fc += dc;
+            }
+          }
+        }
+        return flips.length > 0 ? flips : null;
+      }
+
+      function computeValidMovesMap(board, player) {
+        const map = new Map();
+        for (let i = 0; i < 64; i++) {
+          if (board[i] !== EMPTY) continue;
+          const flips = getFlipsForMove(board, i, player);
+          if (flips) map.set(i, flips);
+        }
+        return map;
+      }
+
+      function countDiscs(board) {
+        let p1 = 0;
+        let p2 = 0;
+        for (let i = 0; i < 64; i++) {
+          if (board[i] === P1) p1++;
+          else if (board[i] === P2) p2++;
+        }
+        return { p1, p2, empty: 64 - p1 - p2 };
+      }
+
+      function applyMoveInPlace(board, idx, player, flips) {
+        board[idx] = player;
+        for (let i = 0; i < flips.length; i++) {
+          board[flips[i]] = player;
+        }
+      }
+
+      // AI Engines
+      function evaluateBoard(board, aiPlayer) {
+        const opp = aiPlayer === P1 ? P2 : P1;
+        let aiCount = 0;
+        let oppCount = 0;
+        let posScore = 0;
+        let aiFrontier = 0;
+        let oppFrontier = 0;
+
+        for (let i = 0; i < 64; i++) {
+          const cell = board[i];
+          if (cell === EMPTY) continue;
+          const r = (i / 8) | 0;
+          const c = i & 7;
+
+          // Frontier check (adj to empty)
+          let isFrontier = false;
+          for (let d = 0; d < 8; d++) {
+            const nr = r + DIRS[d][0];
+            const nc = c + DIRS[d][1];
+            if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8 && board[(nr << 3) | nc] === EMPTY) {
+              isFrontier = true;
+              break;
+            }
+          }
+
+          if (cell === aiPlayer) {
+            aiCount++;
+            posScore += POS_WEIGHTS[i];
+            if (isFrontier) aiFrontier++;
+          } else {
+            oppCount++;
+            posScore -= POS_WEIGHTS[i];
+            if (isFrontier) oppFrontier++;
+          }
+        }
+
+        const total = aiCount + oppCount;
+        const empty = 64 - total;
+
+        // Dynamic corner-adjacent correction when corner is already captured
+        let cornerAdjust = 0;
+        for (let k = 0; k < 4; k++) {
+          const cInfo = CORNERS[k];
+          const owner = board[cInfo.idx];
+          if (owner !== EMPTY) {
+            // Undo penalty for owning adjacent squares when corner is held
+            const sign = owner === aiPlayer ? 1 : -1;
+            if (board[cInfo.x] === owner) cornerAdjust += sign * 58;
+            if (board[cInfo.adj[0]] === owner) cornerAdjust += sign * 32;
+            if (board[cInfo.adj[1]] === owner) cornerAdjust += sign * 32;
+          }
+        }
+
+        const aiMoves = computeValidMovesMap(board, aiPlayer).size;
+        const oppMoves = computeValidMovesMap(board, opp).size;
+
+        if (aiMoves === 0 && oppMoves === 0) {
+          const diff = aiCount - oppCount;
+          if (diff > 0) return 100000 + diff * 100;
+          if (diff < 0) return -100000 + diff * 100;
+          return 0;
+        }
+
+        const mobilityScore = (aiMoves - oppMoves) * (empty > 18 ? 11 : 6);
+        const frontierScore = (oppFrontier - aiFrontier) * 5;
+        const discDiff = aiCount - oppCount;
+        const parityWeight = empty <= 12 ? 14 : (empty <= 24 ? 3 : -1);
+
+        return posScore + cornerAdjust + mobilityScore + frontierScore + discDiff * parityWeight;
+      }
+
+      function orderMoves(movesMap) {
+        const list = [];
+        movesMap.forEach((flips, idx) => {
+          list.push({ idx, flips, orderScore: POS_WEIGHTS[idx] + flips.length });
+        });
+        list.sort((a, b) => b.orderScore - a.orderScore);
+        return list;
+      }
+
+      function alphaBeta(board, depth, alpha, beta, maximizing, aiPlayer, deadline) {
+        const opp = aiPlayer === P1 ? P2 : P1;
+        const currentPlayer = maximizing ? aiPlayer : opp;
+
+        if (depth === 0 || performance.now() > deadline) {
+          return { score: evaluateBoard(board, aiPlayer), move: -1 };
+        }
+
+        const movesMap = computeValidMovesMap(board, currentPlayer);
+        if (movesMap.size === 0) {
+          const otherMap = computeValidMovesMap(board, maximizing ? opp : aiPlayer);
+          if (otherMap.size === 0) {
+            return { score: evaluateBoard(board, aiPlayer), move: -1 };
+          }
+          // Pass turn
+          return alphaBeta(board, depth - 1, alpha, beta, !maximizing, aiPlayer, deadline);
+        }
+
+        const ordered = orderMoves(movesMap);
+        let bestMove = ordered[0].idx;
+
+        if (maximizing) {
+          let maxEval = -Infinity;
+          for (let i = 0; i < ordered.length; i++) {
+            const m = ordered[i];
+            const nextBoard = new Int8Array(board);
+            applyMoveInPlace(nextBoard, m.idx, currentPlayer, m.flips);
+            const res = alphaBeta(nextBoard, depth - 1, alpha, beta, false, aiPlayer, deadline);
+            if (res.score > maxEval) {
+              maxEval = res.score;
+              bestMove = m.idx;
+            }
+            if (maxEval > alpha) alpha = maxEval;
+            if (beta <= alpha) break;
+          }
+          return { score: maxEval, move: bestMove };
+        } else {
+          let minEval = Infinity;
+          for (let i = 0; i < ordered.length; i++) {
+            const m = ordered[i];
+            const nextBoard = new Int8Array(board);
+            applyMoveInPlace(nextBoard, m.idx, currentPlayer, m.flips);
+            const res = alphaBeta(nextBoard, depth - 1, alpha, beta, true, aiPlayer, deadline);
+            if (res.score < minEval) {
+              minEval = res.score;
+              bestMove = m.idx;
+            }
+            if (minEval < beta) beta = minEval;
+            if (beta <= alpha) break;
+          }
+          return { score: minEval, move: bestMove };
+        }
+      }
+
+      function pickAIMove() {
+        const moves = Array.from(state.validMoves.entries());
+        if (moves.length === 0) return -1;
+        if (moves.length === 1) return moves[0][0];
+
+        if (state.mode === 'easy') {
+          // ผ่อนคลาย: สุ่มโดยให้น้ำหนักกับหมากที่กินเยอะเล็กน้อย
+          const sorted = moves.slice().sort((a, b) => b[1].length - a[1].length);
+          if (Math.random() < 0.45) {
+            return sorted[0][0];
+          }
+          return sorted[(Math.random() * sorted.length) | 0][0];
+        }
+
+        if (state.mode === 'medium') {
+          // ปานกลาง: ชั่งน้ำหนักมุม/ขอบ + จำนวนหมากที่พลิก
+          let bestIdx = moves[0][0];
+          let bestVal = -Infinity;
+          for (let i = 0; i < moves.length; i++) {
+            const [idx, flips] = moves[i];
+            const jitter = (Math.random() - 0.5) * 6;
+            const score = POS_WEIGHTS[idx] + flips.length * 2.5 + jitter;
+            if (score > bestVal) {
+              bestVal = score;
+              bestIdx = idx;
+            }
+          }
+          return bestIdx;
+        }
+
+        // ปรมาจารย์: Alpha-Beta Minimax ลึก 4 ชั้น (และเจาะลึกถึงจบเกมเมื่อเหลือน้อยช่อง)
+        const { empty } = countDiscs(state.board);
+        const searchDepth = empty <= 8 ? empty : 4;
+        const deadline = performance.now() + 90;
+        const result = alphaBeta(state.board, searchDepth, -Infinity, Infinity, true, P2, deadline);
+        return result.move !== -1 ? result.move : moves[0][0];
+      }
+
+      // Build 64 persistent cells
+      function buildBoardDOM() {
+        for (let i = 0; i < 64; i++) {
+          const cell = document.createElement('button');
+          cell.type = 'button';
+          cell.className = 'cell';
+          cell.dataset.idx = String(i);
+          const r = ((i / 8) | 0) + 1;
+          const c = (i & 7) + 1;
+          cell.setAttribute('aria-label', `แถว ${r} คอลัมน์ ${c}`);
+
+          const hintMarker = document.createElement('div');
+          hintMarker.className = 'hint-marker hidden';
+          const hintCount = document.createElement('span');
+          hintCount.className = 'hint-count';
+          hintMarker.appendChild(hintCount);
+          cell.appendChild(hintMarker);
+
+          const disc = document.createElement('div');
+          disc.className = 'disc-3d hidden';
+          const ivory = document.createElement('div');
+          ivory.className = 'disc-face disc-face--ivory';
+          const onyx = document.createElement('div');
+          onyx.className = 'disc-face disc-face--onyx';
+          disc.appendChild(ivory);
+          disc.appendChild(onyx);
+          cell.appendChild(disc);
+
+          cell.addEventListener('click', () => handleCellClick(i));
+          boardGrid.appendChild(cell);
+          cells.push({ cell, hintMarker, hintCount, disc });
+        }
+      }
+
+      function renderBoard(placedIdx = -1, flippedList = []) {
+        const flipSet = new Map();
+        for (let i = 0; i < flippedList.length; i++) {
+          flipSet.set(flippedList[i], i);
+        }
+
+        const canHumanInteract = !state.gameOver && !state.aiThinking && (state.mode === 'pvp' || state.turn === P1);
+
+        for (let i = 0; i < 64; i++) {
+          const { cell, hintMarker, hintCount, disc } = cells[i];
+          const val = state.board[i];
+
+          cell.classList.toggle('is-last-move', i === state.lastMove);
+
+          if (val !== EMPTY) {
+            cell.classList.remove('is-valid', 'hint-hidden');
+            hintMarker.classList.add('hidden');
+            disc.classList.remove('hidden');
+
+            if (flipSet.has(i)) {
+              const order = flipSet.get(i);
+              disc.style.transitionDelay = `${Math.min(order * 55, 320)}ms`;
+            } else {
+              disc.style.transitionDelay = '0ms';
+            }
+
+            disc.dataset.owner = String(val);
+
+            if (i === placedIdx) {
+              disc.classList.remove('is-new');
+              void disc.offsetWidth;
+              disc.classList.add('is-new');
+            } else {
+              disc.classList.remove('is-new');
+            }
+          } else {
+            disc.classList.add('hidden');
+            disc.removeAttribute('data-owner');
+            disc.style.transitionDelay = '0ms';
+            disc.classList.remove('is-new');
+
+            const flips = canHumanInteract ? state.validMoves.get(i) : null;
+            if (flips && flips.length > 0) {
+              cell.classList.add('is-valid');
+              cell.classList.toggle('hint-hidden', !state.showHints);
+              hintMarker.classList.remove('hidden');
+              hintCount.textContent = String(flips.length);
+            } else {
+              cell.classList.remove('is-valid', 'hint-hidden');
+              hintMarker.classList.add('hidden');
+            }
+          }
+        }
+      }
+
+      function updateHUD() {
+        const { p1, p2, empty } = countDiscs(state.board);
+        scoreP1.textContent = String(p1);
+        scoreP2.textContent = String(p2);
+        remainText.textContent = `เหลือ ${empty} ช่อง`;
+
+        const total = p1 + p2;
+        const pct = total > 0 ? Math.round((p1 / total) * 100) : 50;
+        domBar.style.width = `${pct}%`;
+
+        labelP1.textContent = state.mode === 'pvp' ? 'ผู้เล่น 1 (มุกทอง)' : 'คุณ (มุกทอง)';
+        labelP2.textContent = MODE_LABELS[state.mode];
+
+        cardP1.classList.toggle('is-turn', !state.gameOver && state.turn === P1);
+        cardP2.classList.toggle('is-turn', !state.gameOver && state.turn === P2);
+
+        if (state.gameOver) {
+          turnBadge.textContent = 'จบเกมแล้ว';
+          turnBadge.classList.remove('is-thinking');
+        } else if (state.aiThinking) {
+          turnBadge.textContent = 'AI กำลังคิด...';
+          turnBadge.classList.add('is-thinking');
+        } else if (state.mode === 'pvp') {
+          turnBadge.textContent = state.turn === P1 ? 'ตาผู้เล่น 1' : 'ตาผู้เล่น 2';
+          turnBadge.classList.remove('is-thinking');
+        } else {
+          turnBadge.textContent = state.turn === P1 ? 'ตาของคุณ' : 'ตา AI';
+          turnBadge.classList.remove('is-thinking');
+        }
+
+        undoBtn.disabled = state.aiThinking || state.history.length === 0;
+
+        modeButtons.forEach((btn) => {
+          btn.classList.toggle('is-active', btn.dataset.mode === state.mode);
+        });
+
+        hintBtn.classList.toggle('is-on', state.showHints);
+        topHintBtn.classList.toggle('is-active', state.showHints);
+        hintBtn.textContent = state.showHints ? '💡 ตัวช่วย: เปิด' : '💡 ตัวช่วย: ปิด';
+
+        soundBtn.classList.toggle('is-on', state.soundOn);
+        topSoundBtn.classList.toggle('is-active', state.soundOn);
+        topSoundBtn.textContent = state.soundOn ? '🔊' : '🔇';
+        soundBtn.textContent = state.soundOn ? '🔊 เสียง: เปิด' : '🔇 เสียง: ปิด';
+
+        statWins.textContent = String(state.stats.wins);
+        statPlayed.textContent = String(state.stats.gamesPlayed);
+        statBest.textContent = state.stats.bestDiff > 0 ? `+${state.stats.bestDiff}` : '0';
+      }
+
+      function pushSnapshot() {
+        state.history.push({
+          board: Array.from(state.board),
+          turn: state.turn,
+          lastMove: state.lastMove
+        });
+      }
+
+      function executeMove(idx, player) {
+        const flips = state.validMoves.get(idx);
+        if (!flips) return false;
+
+        // Snapshot before human turn so Undo always returns cleanly to a human turn
+        if (state.mode === 'pvp' || player === P1) {
+          pushSnapshot();
+        }
+
+        applyMoveInPlace(state.board, idx, player, flips);
+        state.lastMove = idx;
+
+        // Audio & Haptics
+        playSound('place', flips.length);
+        const isCorner = idx === 0 || idx === 7 || idx === 56 || idx === 63;
+        if (flips.length >= 4 || isCorner) {
+          window.GameShell?.haptic('combo');
+          window.GameShell?.burstElement(cells[idx].cell, {
+            count: isCorner ? 22 : 14,
+            speed: 4.5,
+            ringRadius: 52
+          });
+        } else {
+          window.GameShell?.haptic('place');
+        }
+
+        // Advance turn & check pass / game over
+        const nextPlayer = player === P1 ? P2 : P1;
+        state.turn = nextPlayer;
+        state.validMoves = computeValidMovesMap(state.board, state.turn);
+
+        renderBoard(idx, flips);
+        updateHUD();
+
+        if (state.validMoves.size === 0) {
+          const otherMoves = computeValidMovesMap(state.board, player);
+          if (otherMoves.size === 0) {
+            finishGame();
+            return true;
+          }
+
+          // Pass turn automatically
+          const passedName = state.mode === 'pvp'
+            ? (state.turn === P1 ? 'ผู้เล่น 1 (มุกทอง)' : 'ผู้เล่น 2 (นิลดำ)')
+            : (state.turn === P1 ? 'คุณ' : MODE_LABELS[state.mode]);
+          const nextName = state.mode === 'pvp'
+            ? (player === P1 ? 'ผู้เล่น 1 (มุกทอง)' : 'ผู้เล่น 2 (นิลดำ)')
+            : (player === P1 ? 'คุณ' : MODE_LABELS[state.mode]);
+
+          playSound('pass');
+          showToast(`${passedName} ไม่มีตาเดิน — ข้ามตาให้ ${nextName}`, 2400);
+
+          state.turn = player;
+          state.validMoves = otherMoves;
+          state.aiThinking = state.mode !== 'pvp' && state.turn === P2;
+          renderBoard(-1, []);
+          updateHUD();
+
+          if (state.mode !== 'pvp' && state.turn === P2) {
+            scheduleAIMove(680);
+          }
+          return true;
+        }
+
+        if (state.mode !== 'pvp' && state.turn === P2) {
+          scheduleAIMove(380);
+        }
+
+        return true;
+      }
+
+      function scheduleAIMove(delay = 380) {
+        if (aiTimer) clearTimeout(aiTimer);
+        state.aiThinking = true;
+        updateHUD();
+
+        aiTimer = setTimeout(() => {
+          aiTimer = null;
+          if (state.gameOver || state.mode === 'pvp' || state.turn !== P2) {
+            state.aiThinking = false;
+            updateHUD();
+            return;
+          }
+          const aiIdx = pickAIMove();
+          state.aiThinking = false;
+          if (aiIdx !== -1) {
+            executeMove(aiIdx, P2);
+          } else {
+            updateHUD();
+          }
+        }, delay);
+      }
+
+      function finishGame() {
+        state.gameOver = true;
+        state.aiThinking = false;
+        const { p1, p2 } = countDiscs(state.board);
+        const diff = p1 - p2;
+
+        // Record stats once per match
+        if (!state.statsRecordedThisMatch) {
+          state.statsRecordedThisMatch = true;
+          state.stats.gamesPlayed += 1;
+          if (diff > 0) {
+            state.stats.wins += 1;
+            if (diff > state.stats.bestDiff) {
+              state.stats.bestDiff = diff;
+            }
+          }
+          saveStats();
+        }
+        updateHUD();
+
+        modalP1Label.textContent = state.mode === 'pvp' ? 'ผู้เล่น 1 (มุกทอง)' : 'คุณ (มุกทอง)';
+        modalP2Label.textContent = MODE_LABELS[state.mode];
+        modalP1Score.textContent = String(p1);
+        modalP2Score.textContent = String(p2);
+
+        if (diff > 0) {
+          modalIcon.textContent = '🏆';
+          modalTitle.textContent = state.mode === 'pvp' ? 'ผู้เล่น 1 คว้าชัย!' : 'คุณชนะอย่างงดงาม!';
+          modalSub.textContent = state.mode === 'pvp'
+            ? 'ฝ่ายมุกทองครองกระดานคลับหรูได้สำเร็จ'
+            : `คุณเอาชนะ ${MODE_LABELS[state.mode]} ได้สำเร็จ`;
+          modalDiffBadge.textContent = `ชนะ +${diff} หมาก`;
+          playSound('win');
+          window.GameShell?.celebrate();
+        } else if (diff < 0) {
+          modalIcon.textContent = state.mode === 'pvp' ? '👑' : '🌑';
+          modalTitle.textContent = state.mode === 'pvp' ? 'ผู้เล่น 2 คว้าชัย!' : 'ฝ่ายนิลดำคว้าชัย';
+          modalSub.textContent = state.mode === 'pvp'
+            ? 'ฝ่ายนิลดำพลิกเกมครองกระดานได้สำเร็จ'
+            : 'ลองปรับกลยุทธ์ยึดมุมกระดานแล้วแก้มือใหม่ครับ';
+          modalDiffBadge.textContent = `แพ้ ${diff} หมาก`;
+        } else {
+          modalIcon.textContent = '🤝';
+          modalTitle.textContent = 'เสมอกันอย่างสมศักดิ์ศรี!';
+          modalSub.textContent = 'หมากทั้งสองฝ่ายเท่ากันพอดี 32 ต่อ 32';
+          modalDiffBadge.textContent = 'เสมอ 0';
+          playSound('pass');
+        }
+
+        endModal.classList.remove('hidden');
+      }
+
+      function handleCellClick(idx) {
+        if (state.gameOver || state.aiThinking) return;
+        if (state.mode !== 'pvp' && state.turn !== P1) return;
+
+        ensureAudio();
+
+        if (!state.validMoves.has(idx)) {
+          if (state.board[idx] === EMPTY) {
+            const c = cells[idx].cell;
+            c.classList.remove('is-invalid-shake');
+            void c.offsetWidth;
+            c.classList.add('is-invalid-shake');
+            playSound('error');
+            window.GameShell?.haptic('error');
+          }
+          return;
+        }
+
+        executeMove(idx, state.turn);
+      }
+
+      function undoLastTurn() {
+        if (state.aiThinking || state.history.length === 0) return;
+        if (aiTimer) { clearTimeout(aiTimer); aiTimer = null; }
+        if (passTimer) { clearTimeout(passTimer); passTimer = null; }
+
+        const snap = state.history.pop();
+        state.board = new Int8Array(snap.board);
+        state.turn = snap.turn;
+        state.lastMove = snap.lastMove;
+        state.gameOver = false;
+        state.aiThinking = false;
+        state.validMoves = computeValidMovesMap(state.board, state.turn);
+
+        endModal.classList.add('hidden');
+        window.GameShell?.haptic('tap');
+        renderBoard(-1, []);
+        updateHUD();
+        showToast('ย้อนกลับ 1 ตาแล้ว', 1400);
+      }
+
+      function startNewGame(customToast) {
+        if (aiTimer) { clearTimeout(aiTimer); aiTimer = null; }
+        if (passTimer) { clearTimeout(passTimer); passTimer = null; }
+
+        state.board.fill(EMPTY);
+        // ตำแหน่งเริ่มต้นมาตรฐาน 4 หมากกลางกระดาน
+        state.board[27] = P2; // (3,3) นิลดำ
+        state.board[28] = P1; // (3,4) มุกทอง
+        state.board[35] = P1; // (4,3) มุกทอง
+        state.board[36] = P2; // (4,4) นิลดำ
+
+        state.turn = P1;
+        state.gameOver = false;
+        state.statsRecordedThisMatch = false;
+        state.aiThinking = false;
+        state.lastMove = -1;
+        state.history = [];
+        state.validMoves = computeValidMovesMap(state.board, P1);
+
+        endModal.classList.add('hidden');
+        renderBoard(-1, []);
+        updateHUD();
+
+        if (customToast) {
+          showToast(customToast, 1800);
+        }
+      }
+
+      function toggleHints() {
+        state.showHints = !state.showHints;
+        savePrefs();
+        window.GameShell?.haptic('tap');
+        renderBoard(-1, []);
+        updateHUD();
+      }
+
+      function toggleSound() {
+        state.soundOn = !state.soundOn;
+        savePrefs();
+        window.GameShell?.haptic('tap');
+        if (state.soundOn) ensureAudio();
+        updateHUD();
+      }
+
+      // Bind events
+      modeButtons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const nextMode = btn.dataset.mode;
+          if (!nextMode || nextMode === state.mode) return;
+          state.mode = nextMode;
+          savePrefs();
+          window.GameShell?.haptic('tap');
+          startNewGame(`เปลี่ยนเป็นโหมด ${MODE_LABELS[nextMode]}`);
+        });
+      });
+
+      undoBtn.addEventListener('click', undoLastTurn);
+      modalUndoBtn.addEventListener('click', undoLastTurn);
+      newGameBtn.addEventListener('click', () => {
+        window.GameShell?.haptic('tap');
+        startNewGame('เริ่มเกมใหม่แล้ว — ตาของคุณ');
+      });
+      modalRestartBtn.addEventListener('click', () => {
+        window.GameShell?.haptic('tap');
+        startNewGame('เริ่มเกมใหม่แล้ว');
+      });
+      hintBtn.addEventListener('click', toggleHints);
+      topHintBtn.addEventListener('click', toggleHints);
+      soundBtn.addEventListener('click', toggleSound);
+      topSoundBtn.addEventListener('click', toggleSound);
+
+      // Init
+      loadStats();
+      loadPrefs();
+      buildBoardDOM();
+      startNewGame();
+    })();
+  </script>
+</body>
+</html>

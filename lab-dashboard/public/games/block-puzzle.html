@@ -591,7 +591,10 @@
       comboTimer = setTimeout(() => dom.comboBanner.classList.add('hidden'), 1100);
     }
 
+    let isClearing = false;
+
     function placePiece(slotIdx, r0, c0) {
+      if (isClearing) return false;
       const piece = tray[slotIdx];
       if (!piece || !canPlace(piece, r0, c0)) return false;
 
@@ -610,6 +613,7 @@
       previewPos = null;
       score += blocks;
       sound.place();
+      window.GameShell?.haptic('place');
 
       // Detect full rows & columns
       const fullRows = [];
@@ -640,8 +644,11 @@
         linesCleared += clearedCount;
         stats.totalLines += clearedCount;
         sound.clear(clearedCount);
+        window.GameShell?.haptic(clearedCount >= 2 ? 'combo' : 'success');
+        window.GameShell?.burstElement?.(dom.board, { count: 16 + clearedCount * 8, speed: 6.2 });
         showCombo(clearedCount >= 2 ? `✨ คอมโบ ${clearedCount} แถว! +${bonus}` : `✨ เคลียร์แถว +${bonus}`);
 
+        isClearing = true;
         setTimeout(() => {
           toClear.forEach((idx) => {
             const r = Math.floor(idx / 8);
@@ -649,6 +656,7 @@
             grid[r][c] = null;
             cellEls[idx].classList.remove('is-clearing');
           });
+          isClearing = false;
           finishTurn();
         }, 260);
       } else {
@@ -902,6 +910,7 @@
     startNewGame();
   })();
   </script>
+  <script src="/games/android-game-shell.js?v=1"></script>
   <script src="/lab-ux.js?v=20261216-1" defer></script>
 </body>
 </html>

@@ -976,7 +976,7 @@
         const raw = localStorage.getItem(STATE_KEY);
         if (!raw) return false;
         const d = JSON.parse(raw);
-        if (!Array.isArray(d.puzzle) || d.puzzle.length !== 81 || !Array.isArray(d.board) || d.board.length !== 81) {
+        if (!Array.isArray(d.puzzle) || d.puzzle.length !== 81 || !Array.isArray(d.board) || d.board.length !== 81 || !Array.isArray(d.solution) || d.solution.length !== 81) {
           return false;
         }
         state.diff = DIFF_CONFIG[d.diff] ? d.diff : 'easy';
@@ -1256,6 +1256,7 @@
       saveStats();
       saveState();
       sound.win();
+      window.GameShell?.celebrate?.();
 
       dom.winDiff.textContent = DIFF_CONFIG[state.diff].label;
       dom.winTime.textContent = formatTime(state.seconds);
@@ -1445,6 +1446,7 @@
     }
   })();
   </script>
+  <script src="/games/android-game-shell.js?v=1"></script>
   <script src="/lab-ux.js?v=20261216-1" defer></script>
 </body>
 </html>

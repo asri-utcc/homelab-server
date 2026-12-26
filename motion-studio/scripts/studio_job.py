@@ -23,6 +23,7 @@ import fcntl
 import hashlib
 import json
 import os
+import random
 import re
 import shlex
 import shutil
@@ -385,6 +386,7 @@ PURE_WORLD_STYLES = frozenset({"look-47", "look-48", "look-49", "look-50", "look
 # fixed; the objects must come from the topic. PROP_SHOTS may repeat; METAPHOR_SHOTS are the old fixed metaphors,
 # rationed for non-religious topics so a Bluetooth clip never becomes a rainy city + boat + sprout again.
 STORY_PROP_STYLES = frozenset({"look-47", "look-48", "look-49", "look-51"})
+GENERIC_PROP_STYLES = frozenset(f"look-{i}" for i in range(1, 47)) - {"look-32"}
 PROP_SHOTS: dict[str, str] = {
     "look-47": "diorama-prop-hero",
     "look-48": "sil-prop-scene",
@@ -476,7 +478,7 @@ def sanitize_direction(raw: Any, style_id: str | None = None) -> dict[str, Any] 
     action = str(raw.get("action") or "").strip()
     if action:
         out["action"] = action[:160]
-    if sid in STORY_PROP_STYLES:
+    if sid in STORY_PROP_STYLES or sid in GENERIC_PROP_STYLES:
         brief = re.sub(r"[<>]", "", str(raw.get("propBrief") or "")).strip()
         if brief:
             out["propBrief"] = brief[:220]
@@ -1461,6 +1463,62 @@ def build_research_prompt(topic: str, duration_sec: int, notes: str = "", *, sac
     )
 
 
+NARRATIVE_FRAMEWORKS: list[dict[str, Any]] = [
+    {
+        "id": "mystery",
+        "name_th": "สืบสวนไขปริศนา",
+        "beats": ["ปริศนาชวนสงสัย", "เบาะแสที่ซ่อนอยู่", "จุดพลิกความคาดหมาย", "เฉลยความจริง", "ข้อคิดใกล้ตัว"],
+    },
+    {
+        "id": "myth-buster",
+        "name_th": "ทลายความเชื่อผิด",
+        "beats": ["ความเชื่อผิดที่คุ้นเคย", "ทำไมคนถึงเชื่อแบบนั้น", "หลักฐานจริงหักล้าง", "ความจริงที่ถูกต้อง", "ทำอย่างไรในชีวิตจริง"],
+    },
+    {
+        "id": "countdown",
+        "name_th": "จัดอันดับนับถอยหลัง",
+        "beats": ["ตั้งเกณฑ์จัดอันดับ", "อันดับ 5 ถึง 3 พร้อมตัวเลขบนจอ", "อันดับ 2 ที่เฉือนกันนิดเดียว", "อันดับ 1 พร้อมสถิติเด่นบนจอ", "สรุปเทียบภาพรวม"],
+    },
+    {
+        "id": "before-after",
+        "name_th": "เทียบโลกก่อนและหลัง",
+        "beats": ["โลกยุคก่อนและข้อจำกัดเดิม", "จุดเปลี่ยนสำคัญที่พลิกเกม", "โลกยุคหลังที่เปลี่ยนไป", "ผลกระทบจริงต่อชีวิตเรา"],
+    },
+    {
+        "id": "human-story",
+        "name_th": "เรื่องจริงผ่านตัวละคร",
+        "beats": ["ตัวละครจริงในเหตุการณ์จริง", "อุปสรรคสำคัญที่ต้องเผชิญ", "จุดค้นพบหรือทางออก", "บทเรียนที่ใช้ได้จริง"],
+    },
+    {
+        "id": "zoom-in",
+        "name_th": "ซูมเจาะลึกชั้นต่อชั้น",
+        "beats": ["ภาพใหญ่ใกล้ตัวที่เห็นทุกวัน", "เจาะลึกชั้นต่อชั้นเข้าไปข้างใน", "กลไกจริงระดับลึกเบื้องหลัง", "สรุปเชื่อมกลับสู่ภาพรวม"],
+    },
+    {
+        "id": "what-if",
+        "name_th": "จำลองสถานการณ์สมมุติ",
+        "beats": ["สมมุติโจทย์ท้าทายชวนคิด", "ผลลัพธ์ลูกโซ่ที่เกิดขึ้นตามมา", "เทียบกับข้อมูลจริง", "ข้อคิดและคำตอบสุดท้าย"],
+    },
+]
+
+
+def _select_narrative_framework(
+    topic: str,
+    override_id: str | None = None,
+    date_str: str | None = None,
+) -> dict[str, Any]:
+    """Deterministically select a narrative framework from hash(topic + date), with optional id override."""
+    if override_id:
+        wanted = str(override_id).strip().lower()
+        for fw in NARRATIVE_FRAMEWORKS:
+            if fw["id"] == wanted:
+                return fw
+    day = (date_str or datetime.now().strftime("%Y-%m-%d")).strip()
+    digest = hashlib.sha256(f"{topic.strip()}|{day}".encode("utf-8")).digest()
+    seed = int.from_bytes(digest[:8], "big")
+    return random.Random(seed).choice(NARRATIVE_FRAMEWORKS)
+
+
 def build_script_prompt(
     topic: str,
     research_md: str,
@@ -1562,11 +1620,30 @@ def build_script_prompt(
             f"sfx.name ต้องเลือกจากรายการนี้เท่านั้น: {', '.join(VALID_SFX)}"
         )
 
+    fw_override = (
+        str(preset.get("_narrativeFramework") or preset.get("narrativeFramework") or "").strip().lower() or None
+    )
+    if not fw_override and notes:
+        fw_match = re.search(r"narrativeFramework\s*[:=]\s*([a-z0-9_-]+)", notes, re.IGNORECASE)
+        if fw_match:
+            fw_override = fw_match.group(1).lower()
+    selected_fw = _select_narrative_framework(topic, override_id=fw_override)
+    fw_beats_str = (
+        " → ".join(selected_fw["beats"])
+        if isinstance(selected_fw["beats"], (list, tuple))
+        else str(selected_fw["beats"])
+    )
+
     clarity_rules = (
-        "\n=== กติกาความชัดเจนของเนื้อหา ===\n"
-        "- โครงเรื่องต้องเรียงลำดับชัดเจน: Hook (เปิดด้วยคำถามหรือข้อเท็จจริงด้วยน้ำเสียงปกติชัดเจน ห้ามกระซิบ) → Context (บริบท) → Evidence (หลักฐาน/ข้อเท็จจริง) → Takeaway (ข้อคิดนำไปใช้จริง) → Closing (สรุปปิดท้าย)\n"
+        f"\n=== กรอบการเล่าเรื่องและกติกาความชัดเจนของเนื้อหา ({selected_fw['id']}: {selected_fw['name_th']}) ===\n"
+        f"- กรอบเล่าเรื่องบังคับของคลิปนี้คือ \"{selected_fw['name_th']}\" ({selected_fw['id']}): "
+        f"Hook (3 วินาทีแรก) → {fw_beats_str} → Closing (สรุปปิดท้ายให้จำแม่น)\n"
+        "- (ก) ทุกซีนต้องมีข้อมูลขึ้นจอ (onScreen payload) อย่างน้อย 1 อย่างเสมอ: ตัวเลขหรือสถิติ (stat), ชื่อวัตถุหรือสิ่งของที่จับต้องได้ (bullets / propBrief), การเปรียบเทียบ A vs B (compare), หรือลำดับขั้นตอน (steps)\n"
+        "- (ข) ห้ามมีซีนที่มีแต่คำบรรยายลอยๆ หรือคำพูดนามธรรมโดยไม่มีตัวเลข วัตถุ หรือข้อมูลรูปธรรมแสดงบนจอเด็ดขาด\n"
+        "- (ค) ใช้ตัวอย่าง สถานการณ์ หรือฉากเปรียบเทียบที่เป็นรูปธรรมในชีวิตคนไทย เพื่อให้คนดูเห็นภาพทันที\n"
+        "- (ง) Hook ใน 3 วินาทีแรกของซีนเปิดต้องเป็นคำถามชวนสงสัยหรือข้อเท็จจริงที่ทำให้คนดูสะดุดหยุดดูทันที (ด้วยน้ำเสียงปกติชัดเจน ห้ามกระซิบ) ห้ามเปิดด้วยคำจำเจอย่าง 'วันนี้เราจะมาพูดถึง' หรือ 'สวัสดีครับ วันนี้...' เด็ดขาด\n"
         "- หนึ่งซีนต่อหนึ่งประเด็นเท่านั้น (One idea per scene) ห้ามอัดหลายประเด็นในซีนเดียว\n"
-        "- ทุกซีนต้องเชื่อมโยงต่อเนื่องจากซีนก่อนหน้าอย่างมีเหตุผล ไม่กระโดดข้ามประเด็น\n"
+        "- ทุกซีนต้องเชื่อมโยงต่อเนื่องจากซีนก่อนหน้าตามจังหวะของกรอบเล่าเรื่องอย่างมีเหตุผล ไม่กระโดดข้ามประเด็น\n"
         "- ซับไตเติล (subtitles) แต่ละท่อนต้องไม่เกิน 18 ตัวอักษรภาษาไทย และต้องตัดแบ่งที่ขอบคำหรือวลีที่อ่านเข้าใจง่าย (ห้ามตัดกลางคำ)\n"
         "- ข้อความหัวข้อบนจอ (title) ต้องตรงกับสิ่งที่กำลังพูดในซีนนั้น\n"
         "- ห้ามใส่ตัวเลขหรือสถิติใดๆ ที่ไม่มีอยู่ในข้อมูลจากการค้นคว้า (research.md)\n"
@@ -1670,6 +1747,7 @@ def build_script_prompt(
             if (
                 str(preset.get("id") or "").strip().lower() in ILLUSTRATED_STYLES
                 or str(preset.get("id") or "").strip().lower() in STYLE_DIRECTOR_SHOTS
+                or str(preset.get("id") or "").strip().lower() in GENERIC_PROP_STYLES
             )
             else ""
         )
@@ -1742,6 +1820,7 @@ def build_direction_rules(scene_count: int, style_id: str | None = None) -> str:
                 "- ใส่ \"beats\": [\"คำสั้น1\", \"คำสั้น2\", \"คำสั้น3\"] (2–3 ป้ายสั้นๆ) ใน direction สำหรับทุกซีนเพื่อให้ป้ายลายมือและช่องการ์ตูนขึ้นตรงจังหวะคำพูด\n"
                 "- ซับไตเติลแต่ละท่อนสั้นกระชับ 16–26 ตัวอักษรไทย วางใต้การ์ดกระดาษพร้อมขีดเส้นใต้คำสำคัญด้วยหมึกส้มอิฐ\n"
             )
+        wants_prop_brief = sid.startswith("look-") and sid != "look-50" and not sid.startswith("sacred-")
         if sid in STORY_PROP_STYLES:
             extra_style_rules += (
                 "- **วาดวัตถุใหม่ตามเนื้อหา (บังคับทุกซีน):** สไตล์นี้กำหนดแค่โลก/โทนสี/วิธีวาด แต่วัตถุในภาพต้องมาจากเรื่องที่เล่าจริง "
@@ -1751,21 +1830,34 @@ def build_direction_rules(scene_count: int, style_id: str | None = None) -> str:
                 '  "propBrief": "หลัก: กษัตริย์ไวกิ้งไร้หน้าสวมหมวกเหล็ก ยิ้มโชว์ฟันสีน้ำเงินคล้ำ; ประกอบ: หินแกะอักษรรูน ᚼ และ ᛒ"\n'
                 "- ห้ามใช้ภาพอุปมาทั่วไปที่ไม่เกี่ยวกับเนื้อหา (คนยืนกลางตึก/ฝน/กล่องหล่น/เรือ/ต้นกล้า) กับหัวข้อเทคโนโลยี/วิทยาศาสตร์/ประวัติศาสตร์\n"
             )
+        elif wants_prop_brief:
+            extra_style_rules += (
+                '- **วาดวัตถุหลักประจำซีน (บังคับทุกซีน):** ทุกซีนต้องใส่ "propBrief" ใน direction เป็นภาษาอังกฤษสั้นๆ (ไม่เกิน 220 ตัวอักษร) '
+                "ระบุวัตถุหลักที่เป็นรูปธรรมซึ่งควรวาดใหม่ขึ้นจอให้ตรงกับเนื้อหาที่พูดในซีนนั้น เช่น:\n"
+                '  "propBrief": "hero: glowing silicon microchip wafer with circuit traces; extra: heat arrows, stopwatch"\n'
+                "- ห้ามเว้นว่างและห้ามเขียนคำนามธรรมลอยๆ ที่วาดเป็นวัตถุไม่ได้\n"
+            )
+        direction_example = (
+            '"direction": {"shot": "...", "beats": ["คำสั้น 1", "คำสั้น 2"], "propBrief": "hero: concrete main object in English", "action": "อธิบายสั้นๆ ว่าซีนนี้เน้นภาพอะไร"}\n'
+            if (wants_prop_brief and sid not in STORY_PROP_STYLES)
+            else '"direction": {"shot": "...", "beats": ["คำสั้น 1", "คำสั้น 2"], "action": "อธิบายสั้นๆ ว่าซีนนี้เน้นภาพอะไร"}\n'
+        )
         return (
             f"\n=== การกำกับช็อตประจำสไตล์ ({sid}) ===\n"
             "ทุกซีนต้องมี field \"direction\" เพื่อเลือกมุมภาพ/ช็อตที่เหมาะกับเนื้อหาซีนนั้น:\n"
-            '"direction": {"shot": "...", "action": "อธิบายสั้นๆ ว่าซีนนี้เน้นภาพอะไร"}\n'
-            f"- shot ต้องเลือกจากรายการนี้เท่านั้น: {shot_ids}\n"
+            + direction_example
+            + f"- shot ต้องเลือกจากรายการนี้เท่านั้น: {shot_ids}\n"
             f"{shot_desc}\n"
             + (
                 "- สำหรับ look-51 สามารถใช้ช็อตหมวดภาพวาดซ้ำได้ตลอดคลิป (ink-sketch-hero, ink-cause-effect, ink-zoom-lens, ink-comic-panels, ink-spotlight) แต่ห้ามใช้ช็อตเดิมซ้ำใน 2 ซีนติดกัน และห้ามใช้ ink-walk-in เกิน 1 ซีนต่อคลิป\n"
                 if sid == "look-51"
                 else (
-                    f"- ห้ามใช้ช็อตซ้ำกันเลยในคลิป ยกเว้น {PROP_SHOTS[sid]} ที่ใช้ซ้ำได้ทุกซีน\n"
+                    f"- ห้ามใช้ช็อตซ้ำกันเลยในคลิป ยกเว้น {PROP_SHOTS[sid]} ที่ใช้ซ้ำได้ทุกซีน (แต่ควรสลับใช้ช็อตประจำสไตล์ให้หลากหลายที่สุด และหลีกเลี่ยงการใช้ช็อตเดิมติดกันเมื่อเลือกช็อตอื่นได้)\n"
                     if sid in PROP_SHOTS
-                    else "- ห้ามใช้ช็อตซ้ำกันเลยในคลิป ถ้าจำนวนซีนไม่เกินจำนวนช็อต\n"
+                    else "- ห้ามใช้ช็อตเดียวกันติดกันเด็ดขาด และต้องสลับใช้ช็อตประจำสไตล์ให้หลากหลายที่สุด (ห้ามใช้ช็อตซ้ำกันเลยในคลิปถ้าจำนวนซีนไม่เกินจำนวนช็อต)\n"
                 )
             )
+            + "- กฎทั่วไปบังคับทุกสไตล์: ห้ามใช้ช็อตเดียวกันติดกันโดยไม่จำเป็น, เลือกใช้ช็อตประจำสไตล์ให้หลากหลายที่สุด, และทุกซีนต้องมี \"beats\": [\"คำสั้น 1\", \"คำสั้น 2\", ...] (2–6 คำสั้นๆ คำละไม่เกิน 22 ตัวอักษร) ที่สรุปข้อมูล/ตัวเลขสำคัญให้ขึ้นจอตามจังหวะเล่า\n"
             + (
                 "- ห้ามใช้ช็อต data-* ในสไตล์นี้ ให้ใช้เฉพาะช็อตประจำสไตล์ข้างต้นเท่านั้น\n"
                 if is_pure
@@ -1776,10 +1868,17 @@ def build_direction_rules(scene_count: int, style_id: str | None = None) -> str:
             + extra_style_rules
         )
 
+    wants_prop_brief = sid.startswith("look-") and sid != "look-50" and not sid.startswith("sacred-")
+    fallback_prop_rule = (
+        '- ทุกซีนต้องใส่ "propBrief" ใน direction เป็นภาษาอังกฤษสั้นๆ (ไม่เกิน 220 ตัวอักษร) ระบุวัตถุหลักที่เป็นรูปธรรมที่ควรวาดขึ้นจอให้ตรงกับเนื้อหาซีนนั้น '
+        '(เช่น "propBrief": "hero: open mechanical watch gears; extra: lightning bolt, magnifying glass")\n'
+        if wants_prop_brief
+        else ""
+    )
     return (
         "\n=== การกำกับภาพ (สไตล์นี้วาดเป็นฉากการ์ตูนลายเส้นแยกทุกซีน) ===\n"
         "ทุกซีนต้องมี field \"direction\" เพื่อบอกว่าซีนนี้ต้องวาดอะไร ตัวละครทำอะไร มีของอะไรในฉาก:\n"
-        '"direction": {"shot": "...", "mood": "...", "pose": "...", "cast": ["hero", ...], "props": ["...", "..."], "env": "indoor|outdoor", "action": "อธิบายสั้นๆ ว่าตัวละครกำลังทำอะไร"}\n'
+        '"direction": {"shot": "...", "mood": "...", "pose": "...", "cast": ["hero", ...], "props": ["...", "..."], "env": "indoor|outdoor", "beats": ["คำสั้น 1", "คำสั้น 2"], "action": "อธิบายสั้นๆ ว่าตัวละครกำลังทำอะไร"}\n'
         f"- shot (มุมกล้อง/ฉาก) เลือกจาก: {', '.join(DIRECTION_SHOTS)}\n"
         "  pov-desk=ตัวเอกนั่งโต๊ะหันหน้าเข้ากล้อง+โน้ตบนผนัง | interview=คนสองคนคุยกันข้ามโต๊ะ มีบอลลูนคำพูด | whiteboard=ตัวเอกยืนชี้กระดาน |"
         " closeup=หน้าตัวเอกเต็มจอ+ลูกโป่งความคิด | crowd=ฝูงคน 100 หัว ไฮไลต์บางคน (ใช้กับสถิติ X ใน 100 หรือ %) |"
@@ -1787,9 +1886,11 @@ def build_direction_rules(scene_count: int, style_id: str | None = None) -> str:
         " held-paper=มุมมองบุคคลที่หนึ่ง มือเราถือกระดาษที่มีรายการ | door=เปิดประตูเข้าห้อง (ฉากเปิด) | phone=มือเราถือมือถือ อ่านแชท\n"
         f"- mood เลือกจาก: {', '.join(DIRECTION_MOODS)} | pose เลือกจาก: {', '.join(DIRECTION_POSES)}\n"
         f"- cast เลือกจาก: {', '.join(DIRECTION_CAST)} | props (ของในฉาก 1-4 ชิ้นที่เล่าเรื่องได้) เลือกจาก: {', '.join(DIRECTION_PROPS)}\n"
-        f"- ห้ามใช้ shot ซ้ำในซีนติดกัน และใน {scene_count} ซีนต้องใช้ shot ต่างกันอย่างน้อย {min(scene_count, 5)} แบบ\n"
+        f"- ห้ามใช้ช็อตเดียวกันติดกันเด็ดขาด และต้องใช้ช็อตประจำสไตล์ให้หลากหลายที่สุด (ใน {scene_count} ซีนต้องใช้ shot ต่างกันอย่างน้อย {min(scene_count, 5)} แบบ)\n"
         "- เลือก shot ให้เข้ากับข้อมูลของซีน: compare→split หรือ interview, steps→stairs, stat→crowd หรือ closeup, bullets→held-paper/whiteboard/pov-desk\n"
         "- อารมณ์ตัวละครต้องเปลี่ยนตามเรื่อง (เช่น ตกใจตอนเปิด กังวลตอนเจอปัญหา ดีใจตอนจบ)\n"
+        '- ทุกซีนต้องมี "beats": ["คำสั้น 1", "คำสั้น 2", ...] (2–6 คำสั้นๆ คำละไม่เกิน 22 ตัวอักษร) ใน direction ที่สรุปข้อมูลให้ขึ้นจอ\n'
+        + fallback_prop_rule
     )
 
 
@@ -1849,6 +1950,11 @@ def stage_draft(job_dir: Path) -> dict[str, Any]:
     append_log(job_dir, f"Research saved to research.md ({len(research_md)} chars, model={research_model})")
 
     # (b) Scripting
+    if not news and not sacred:
+        req_fw = str(request.get("narrativeFramework") or "").strip().lower() or None
+        chosen_fw = _select_narrative_framework(topic, override_id=req_fw)
+        preset = {**preset, "_narrativeFramework": chosen_fw["id"]}
+        append_log(job_dir, f"Selected narrative framework: {chosen_fw['id']} ({chosen_fw['name_th']})")
     write_status(job_dir, status="scripting", stage="scripting", progress=15, researchModel=research_model)
     script_prompt = build_script_prompt(
         topic,
@@ -2546,35 +2652,45 @@ def enforce_story_prop_shots(script: dict[str, Any], style_id: str, religious: b
 
 def run_scene_props_step(job_dir: Path, script: dict[str, Any], request: dict[str, Any]) -> None:
     style_id = str(request.get("styleId") or "").strip().lower()
-    if style_id not in STORY_PROP_STYLES:
+    is_story_prop = style_id in STORY_PROP_STYLES
+    is_generic_prop = style_id in GENERIC_PROP_STYLES
+    if not (is_story_prop or is_generic_prop):
         return
     try:
         import scene_props  # local module in scripts/
 
         religious = is_religious_job(script, request)
+        prop_shot = PROP_SHOTS.get(style_id, "")
         planned = scene_props.plan_prop_briefs(
-            job_dir, script, style_id, STYLE_DIRECTOR_SHOTS.get(style_id, {}), PROP_SHOTS[style_id], religious
+            job_dir, script, style_id, STYLE_DIRECTOR_SHOTS.get(style_id, {}), prop_shot, religious
         )
         if planned:
             append_log(job_dir, f"[scene-props] planned briefs: {'; '.join(planned)}")
-        notes = enforce_story_prop_shots(script, style_id, religious)
+        notes: list[str] = []
+        if is_story_prop:
+            notes = enforce_story_prop_shots(script, style_id, religious)
         if planned or notes:
             atomic_write_json(job_dir / "script.json", script)
         if notes:
             append_log(job_dir, f"[scene-props] shot routing: {'; '.join(notes)}")
 
-        scene_props.run_scene_props_stage(job_dir, script, {**request, "id": request.get("id") or job_dir.name})
+        stage_req = {**request, "id": request.get("id") or job_dir.name}
+        if is_generic_prop and not is_story_prop:
+            scene_props.run_scene_props_stage(job_dir, script, stage_req, max_props=1, roles=("hero",))
+        else:
+            scene_props.run_scene_props_stage(job_dir, script, stage_req)
         # A prop shot without props would be an empty stage — let the planner pick a style shot instead
-        drawn = (read_json(job_dir / "scene_props.json", {}) or {}).get("scenes") or {}
-        dropped = []
-        for sc in script.get("scenes") or []:
-            d = sc.get("direction") if isinstance(sc, dict) else None
-            if isinstance(d, dict) and d.get("shot") == PROP_SHOTS[style_id] and not drawn.get(str(sc.get("id"))):
-                d.pop("shot", None)
-                dropped.append(str(sc.get("id")))
-        if dropped:
-            append_log(job_dir, f"[scene-props] no props drawn for {', '.join(dropped)} → planner picks the shot")
-            atomic_write_json(job_dir / "script.json", script)
+        if prop_shot:
+            drawn = (read_json(job_dir / "scene_props.json", {}) or {}).get("scenes") or {}
+            dropped = []
+            for sc in script.get("scenes") or []:
+                d = sc.get("direction") if isinstance(sc, dict) else None
+                if isinstance(d, dict) and d.get("shot") == prop_shot and not drawn.get(str(sc.get("id"))):
+                    d.pop("shot", None)
+                    dropped.append(str(sc.get("id")))
+            if dropped:
+                append_log(job_dir, f"[scene-props] no props drawn for {', '.join(dropped)} → planner picks the shot")
+                atomic_write_json(job_dir / "script.json", script)
     except Exception as exc:  # noqa: BLE001
         append_log(job_dir, f"[scene-props] skipped: {exc}")
 
@@ -2696,9 +2812,18 @@ def build_props(
             if style_id.lower() in PURE_WORLD_STYLES:
                 merged.pop("flowImage", None)
         merged.pop("storyProps", None)
-        if style_id.lower() in STORY_PROP_STYLES:
+        sid_lower = style_id.lower()
+        if sid_lower in STORY_PROP_STYLES:
             merged["worldTheme"] = "religious" if religious_job else "secular"
             sprops = scene_props_for(job_dir, str(merged.get("id") or ""))
+            if sprops:
+                merged["storyProps"] = sprops
+        elif not sacred and sid_lower in GENERIC_PROP_STYLES:
+            sprops = scene_props_for(
+                job_dir,
+                str(merged.get("id") or ""),
+                palette=tokens.get("palette") if isinstance(tokens, dict) else None,
+            )
             if sprops:
                 merged["storyProps"] = sprops
         merged_scenes.append(merged)
@@ -3305,7 +3430,10 @@ def stage_build(
             }
             run_scene_art_step(job_dir, art_script, request)
             run_scene_vector_step(job_dir, art_script, request)
-        if style_id.lower() in STORY_PROP_STYLES and not as_new_version:
+        if (
+            style_id.lower() in STORY_PROP_STYLES
+            or (not sacred and style_id.lower() in GENERIC_PROP_STYLES)
+        ) and not as_new_version:
             run_scene_props_step(job_dir, script, request)
         props_path = build_props(job_dir, script, timeline, request)
 

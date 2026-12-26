@@ -29,9 +29,13 @@ import studio_job as sj  # noqa: E402
 CACHE_DIR = Path("/home/dev/.gemini/outputs/video-studio/scene-props-cache")
 SPEC_VERSION = 1
 PROP_STYLES = frozenset({"look-47", "look-48", "look-49", "look-51"})
+GENERIC_PROP_STYLES = frozenset(f"look-{i}" for i in range(1, 47)) - {"look-32"}
+ALL_PROP_STYLES = PROP_STYLES | GENERIC_PROP_STYLES
 ROLES = ("hero", "held", "extra")
 MAX_PROPS = 3
 BOX = 400
+_HEX_RE = re.compile(r"^#[0-9A-Fa-f]{3}(?:[0-9A-Fa-f]{3})?$")
+_PRESETS_PATH = SCRIPTS_DIR.parent / "assets" / "studio_style_presets.json"
 
 # Drawing grammar per style: keep the look, invent the objects.
 STYLE_ART: dict[str, str] = {
@@ -73,6 +77,81 @@ ROLE_RULES = (
 )
 
 
+def _load_style_presets() -> dict[str, Any]:
+    try:
+        import studio_styles  # local module in scripts/
+
+        loaded = studio_styles.load_all_styles()
+        if isinstance(loaded, dict) and loaded:
+            return loaded
+    except Exception:
+        pass
+    try:
+        if _PRESETS_PATH.exists():
+            data = json.loads(_PRESETS_PATH.read_text(encoding="utf-8"))
+            presets = data.get("presets") if isinstance(data, dict) else None
+            if isinstance(presets, dict):
+                return presets
+    except Exception:
+        pass
+    return {}
+
+
+def generic_grammar(style_id: str) -> str:
+    """Build a palette-locked vector drawing grammar for any style without a bespoke STYLE_ART entry."""
+    sid = str(style_id or "").strip().lower()
+    presets = _load_style_presets()
+    preset = presets.get(sid) or presets.get(style_id) or {}
+    if not isinstance(preset, dict):
+        preset = {}
+    name = str(
+        preset.get("enName")
+        or preset.get("name")
+        or preset.get("thName")
+        or sid
+        or "default"
+    ).strip()
+    tokens = preset.get("tokens") if isinstance(preset.get("tokens"), dict) else {}
+    pal = tokens.get("palette") if isinstance(tokens.get("palette"), dict) else {}
+
+    def _pick_hex(key: str) -> str | None:
+        val = pal.get(key)
+        if not isinstance(val, str):
+            val = tokens.get(key)
+        if isinstance(val, str) and _HEX_RE.fullmatch(val.strip()):
+            return val.strip()
+        return None
+
+    bg = _pick_hex("bg") or "#0B0E1E"
+    colours: list[str] = []
+    for key in ("accent", "primary", "accent2", "secondary", "fg", "muted"):
+        hx = _pick_hex(key)
+        if hx and hx.lower() != bg.lower() and hx.lower() not in {c.lower() for c in colours}:
+            colours.append(hx)
+    if not colours:
+        colours = ["#38BDF8", "#818CF8", "#F4F7FF"]
+    return (
+        f"Flat vector props matching style {name}: use ONLY these palette colours {', '.join(colours)}, "
+        f"background is {bg} so keep strong contrast against it, clean silhouettes, 2-3 detail strokes, "
+        "no gradients, no text."
+    )
+
+
+def grammar_for(style_id: str) -> str:
+    sid = str(style_id or "").strip().lower()
+    return STYLE_ART.get(sid) or generic_grammar(sid)
+
+
+def _role_rules_for(roles: tuple[str, ...]) -> str:
+    allowed = {r.strip().lower() for r in roles if r}
+    lines = [
+        ln
+        for ln in ROLE_RULES.splitlines(keepends=True)
+        if any(f'role "{r}"' in ln for r in allowed)
+    ]
+    return "".join(lines) if lines else ROLE_RULES
+
+
 def _log(job_dir: Path | None, msg: str) -> None:
     if job_dir is not None:
         try:
@@ -86,15 +165,22 @@ def _clean_text(v: Any, n: int) -> str:
     return re.sub(r"[<>]", "", str(v or "")).strip()[:n]
 
 
-def validate_props(raw: Any, palette: dict[str, str] | None = None) -> list[dict[str, Any]]:
+def validate_props(
+    raw: Any,
+    palette: dict[str, str] | None = None,
+    max_props: int = MAX_PROPS,
+    allowed_roles: tuple[str, ...] = ROLES,
+) -> list[dict[str, Any]]:
     """Sanitize an AI props doc into a list of prop specs (may be empty)."""
     items = raw.get("props") if isinstance(raw, dict) else raw
     if not isinstance(items, list):
         return []
     pal = palette or {}
+    limit = max(1, int(max_props or MAX_PROPS))
+    allowed = tuple(r.strip().lower() for r in allowed_roles if str(r).strip().lower() in ROLES) or ROLES
     out: list[dict[str, Any]] = []
     seen_roles: dict[str, int] = {}
-    for i, item in enumerate(items[: MAX_PROPS + 2]):
+    for i, item in enumerate(items[: max(limit, MAX_PROPS) + 2]):
         if not isinstance(item, dict):
             continue
         role = str(item.get("role") or "extra").strip().lower()
@@ -103,6 +189,11 @@ def validate_props(raw: Any, palette: dict[str, str] | None = None) -> list[dict
         # one hero, one held; anything else becomes an extra
         if role in ("hero", "held") and seen_roles.get(role):
             role = "extra"
+        if role not in allowed:
+            if "hero" in allowed and not seen_roles.get("hero"):
+                role = "hero"
+            else:
+                continue
         counter = [0]
         els: list[dict[str, Any]] = []
         for el in item.get("elements") or []:
@@ -122,10 +213,10 @@ def validate_props(raw: Any, palette: dict[str, str] | None = None) -> list[dict
                 "elements": els,
             }
         )
-        if len(out) >= MAX_PROPS:
+        if len(out) >= limit:
             break
     # Promote the first prop to hero if the AI forgot one
-    if out and not any(p["role"] == "hero" for p in out):
+    if out and "hero" in allowed and not any(p["role"] == "hero" for p in out):
         out[0]["role"] = "hero"
     return out
 
@@ -143,8 +234,19 @@ def _scene_brief(sc: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _cache_key(sc: dict[str, Any], style_id: str, title: str) -> str:
-    payload = {"v": SPEC_VERSION, "style": style_id, "title": title, **_scene_brief(sc)}
+def _cache_key(
+    sc: dict[str, Any],
+    style_id: str,
+    title: str,
+    max_props: int = MAX_PROPS,
+    roles: tuple[str, ...] = ROLES,
+) -> str:
+    payload: dict[str, Any] = {"v": SPEC_VERSION, "style": style_id, "title": title, **_scene_brief(sc)}
+    norm_roles = tuple(r.strip().lower() for r in roles if str(r).strip().lower() in ROLES) or ROLES
+    limit = max(1, int(max_props or MAX_PROPS))
+    if limit != MAX_PROPS or norm_roles != ROLES:
+        payload["maxProps"] = limit
+        payload["roles"] = list(norm_roles)
     return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:24]
 
 
@@ -155,23 +257,33 @@ def _ai_props(
     palette: dict[str, str],
     title: str,
     outline: list[str],
+    max_props: int = MAX_PROPS,
+    roles: tuple[str, ...] = ROLES,
 ) -> list[dict[str, Any]]:
+    limit = max(1, int(max_props or MAX_PROPS))
+    allowed = tuple(r.strip().lower() for r in roles if str(r).strip().lower() in ROLES) or ROLES
+    role_union = "|".join(f'"{r}"' for r in allowed)
+    count_rule = (
+        '- Draw EXACTLY 1 prop with role "hero".\n'
+        if limit == 1 and allowed == ("hero",)
+        else f"- 1 to {limit} props; exactly one hero.\n"
+    )
     prompt = (
         "You are an illustrator drawing NEW props for one scene of a Thai vertical explainer video. The video has a "
         "fixed visual style (world, character, colour grade); your job is to invent the OBJECTS that show what this "
         "scene is literally about — never generic metaphors (no boxes, boats, sprouts, rain, random buildings) "
         "unless the narration is literally about them.\n\n"
-        f"STYLE GRAMMAR — follow exactly:\n{STYLE_ART[style_id]}\n\n"
+        f"STYLE GRAMMAR — follow exactly:\n{grammar_for(style_id)}\n\n"
         "Return ONLY one JSON object (no markdown):\n"
-        '{"props": [ {"role": "hero"|"held"|"extra", "name": "short Thai name", "elements": [ ... ]} ]}\n'
+        f'{{"props": [ {{"role": {role_union}, "name": "short Thai name", "elements": [ ... ]}} ]}}\n'
         "Each prop is drawn in its own 0..400 x 0..400 box. Element schema (same as SVG):\n"
         '  {"kind": "rect"|"circle"|"ellipse"|"path"|"polygon"|"line"|"group", "x","y","w","h","r","rx","ry",\n'
         '   "d": "M ... Z", "points": [[x,y],...], "fill": "#rrggbb"|"rgba(r,g,b,a)"|"none", "stroke", "strokeWidth",\n'
         '   "opacity", "children": [...], "anim": {"enter": "fade"|"pop"|"slide-up"|"draw"|"none", "delay": 0-3,\n'
         '   "dur": 0.2-2, "loop": "none"|"float"|"pulse"|"spin"|"sway"|"orbit", "loopAmp": 0-60, "loopSpeed": 0.2-3}}\n'
         "RULES:\n"
-        f"- 1 to {MAX_PROPS} props; exactly one hero.\n"
-        + ROLE_RULES
+        + count_rule
+        + _role_rules_for(allowed)
         + "- 10 to 32 elements per prop, layered back-to-front. Draw recognisable, specific objects (e.g. a phone "
         "with an OLED screen whose pixels switch off, a Viking king with a blue tooth, a rune stone carved with "
         "ᚼ ᛒ drawn as strokes, an LCD backlight panel behind liquid-crystal layers).\n"
@@ -185,7 +297,7 @@ def _ai_props(
     )
     text, model = sj.run_agy_with_fallback(job_dir, prompt, timeout=150, task="video.vector-spec")
     raw = sj.extract_json_object(text)
-    props = validate_props(raw, palette)
+    props = validate_props(raw, palette, max_props=limit, allowed_roles=allowed)
     for p in props:
         p["model"] = _clean_text(model, 80)
     return props
@@ -220,12 +332,35 @@ def plan_prop_briefs(
         for sc in scenes
     ]
     shot_lines = "\n".join(f"  - {k}: {v}" for k, v in shots.items())
+    if style_id == "look-51":
+        shot_rule = (
+            "- shot: pick the ink-* shot that best matches each scene's structure (ink-sketch-hero, ink-cause-effect, "
+            "ink-zoom-lens, ink-comic-panels, ink-spotlight, ink-compare, ink-steps, ink-stat, ink-quote, ink-walk-in) — "
+            "every ink-* shot draws the topic's Story Props, so vary shots across scenes, NEVER repeat the same shot back-to-back, "
+            "and use ink-walk-in at most ONCE in the entire video.\n"
+        )
+    elif prop_shot:
+        shot_rule = (
+            f"- shot: use {prop_shot} for scenes about the topic itself"
+            + (
+                "; keep the scene's current shot only when it already fits a reflective/moral beat."
+                if religious
+                else "; this is NOT a religious clip, so use at most ONE of the other shots in the whole clip, never on the first scene, and never a mosque/maghrib shot."
+            )
+            + "\n"
+        )
+    else:
+        shot_rule = (
+            "- shot: keep the scene's currentShot or pick the best matching shot from Available shots; "
+            "vary shots across scenes and never repeat the same shot back-to-back.\n"
+        )
     prompt = (
         "You are the art director of a Thai vertical explainer video. The visual style fixes the world, colours and "
         "drawing technique, but every scene must SHOW what its narration is literally about with concrete objects "
         "that an illustrator will draw from scratch.\n"
         f"Video title: {script.get('title') or ''}\n"
-        f"Style: {style_id}. Available shots:\n{shot_lines}\n"
+        f"Style: {style_id}. Visual grammar: {grammar_for(style_id)}\n"
+        f"Available shots:\n{shot_lines}\n"
         f"Scenes: {json.dumps(brief, ensure_ascii=False)}\n\n"
         "Return ONLY JSON: {\"scenes\": [{\"id\": \"...\", \"shot\": \"...\", \"propBrief\": \"...\"}]} for these ids: "
         f"{json.dumps([sc.get('id') for sc in todo], ensure_ascii=False)}\n"
@@ -235,20 +370,7 @@ def plan_prop_briefs(
         "Example: 'หลัก: สมาร์ตโฟนจอ OLED ครึ่งจอดำ พิกเซลดับทีละจุด; ในมือ: แบตเตอรี่ขีดเขียว; ประกอบ: พิกเซล RGB'.\n"
         "- Never use generic metaphors (boxes, boats, rain, sprouts, random buildings, lanterns) unless the narration "
         "is literally about them.\n"
-        + (
-            "- shot: pick the ink-* shot that best matches each scene's structure (ink-sketch-hero, ink-cause-effect, "
-            "ink-zoom-lens, ink-comic-panels, ink-spotlight, ink-compare, ink-steps, ink-stat, ink-quote, ink-walk-in) — "
-            "every ink-* shot draws the topic's Story Props, so vary shots across scenes, NEVER repeat the same shot back-to-back, "
-            "and use ink-walk-in at most ONCE in the entire video.\n"
-            if style_id == "look-51"
-            else f"- shot: use {prop_shot} for scenes about the topic itself"
-            + (
-                "; keep the scene's current shot only when it already fits a reflective/moral beat."
-                if religious
-                else "; this is NOT a religious clip, so use at most ONE of the other shots in the whole clip, never on the first scene, and never a mosque/maghrib shot."
-            )
-            + "\n"
-        )
+        + shot_rule
     )
     text, _model = sj.run_agy_with_fallback(job_dir, prompt, timeout=150, task="video.vector-spec")
     raw = sj.extract_json_object(text)
@@ -283,12 +405,16 @@ def run_scene_props_stage(
     only: list[str] | None = None,
     use_ai: bool = True,
     force: bool = False,
+    max_props: int = MAX_PROPS,
+    roles: tuple[str, ...] = ROLES,
 ) -> dict[str, Any]:
     job_dir = Path(job_dir)
     style_id = str(request.get("styleId") or "").strip().lower()
-    if style_id not in PROP_STYLES:
+    if style_id not in ALL_PROP_STYLES:
         return {}
     try:
+        limit = max(1, int(max_props or MAX_PROPS))
+        allowed_roles = tuple(r.strip().lower() for r in roles if str(r).strip().lower() in ROLES) or ROLES
         palette = sv._style_palette(style_id)
         title = str(script.get("title") or request.get("topic") or "")
         scenes = [sc for sc in script.get("scenes") or [] if isinstance(sc, dict)]
@@ -309,17 +435,31 @@ def run_scene_props_stage(
 
         def work(sid: str) -> tuple[str, list[dict[str, Any]], str]:
             sc = by_id[sid]
-            key = _cache_key(sc, style_id, title)
+            key = _cache_key(sc, style_id, title, max_props=limit, roles=allowed_roles)
             cpath = CACHE_DIR / f"{key}.json"
             if cpath.exists() and not force:
-                props = validate_props(sj.read_json(cpath, None), palette)
+                props = validate_props(
+                    sj.read_json(cpath, None),
+                    palette,
+                    max_props=limit,
+                    allowed_roles=allowed_roles,
+                )
                 if props:
                     return sid, props, "cached"
             if not use_ai:
                 return sid, [], "failed"
             for attempt in range(2):
                 try:
-                    props = _ai_props(job_dir, sc, style_id, palette, title, outline)
+                    props = _ai_props(
+                        job_dir,
+                        sc,
+                        style_id,
+                        palette,
+                        title,
+                        outline,
+                        max_props=limit,
+                        roles=allowed_roles,
+                    )
                 except Exception as exc:  # noqa: BLE001
                     _log(job_dir, f"{sid}: AI error ({exc}) attempt {attempt + 1}")
                     props = []
@@ -364,7 +504,13 @@ def main() -> int:
     script = sj.read_json(job_dir / "script.json", {}) or {}
     request = sj.read_json(job_dir / "request.json", {}) or {}
     only = [x.strip() for x in a.only.split(",") if x.strip()] if a.only else None
-    res = run_scene_props_stage(job_dir, script, request, only=only, use_ai=not a.no_ai, force=a.force)
+    sid = str(request.get("styleId") or "").strip().lower()
+    if sid in GENERIC_PROP_STYLES and sid not in PROP_STYLES:
+        res = run_scene_props_stage(
+            job_dir, script, request, only=only, use_ai=not a.no_ai, force=a.force, max_props=1, roles=("hero",)
+        )
+    else:
+        res = run_scene_props_stage(job_dir, script, request, only=only, use_ai=not a.no_ai, force=a.force)
     print(json.dumps(res, ensure_ascii=False, indent=2))
     return 0
 

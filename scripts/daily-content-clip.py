@@ -253,7 +253,7 @@ STYLE_POOLS: dict[str, list[str]] = {
     ],
     "history": [
         "look-1", "look-3", "look-4", "look-6", "look-14", "look-16", "look-17",
-        "look-19", "look-23", "look-26", "look-28", "look-30", "look-31", "look-32",
+        "look-19", "look-23", "look-26", "look-28", "look-30", "look-31",
         "look-36", "look-43", "look-44", "look-46", "look-47", "look-48", "look-49",
         "look-51",
     ],
@@ -276,8 +276,20 @@ SIGNATURE_STYLES_BY_SLOT: dict[str, list[str]] = {
     "tazkiyah": ["look-50"],
 }
 SACRED_CLASSIC_STYLES = ("sacred-night", "sacred-dawn", "sacred-sunset")
-GENERAL_EXCLUDED_STYLES = frozenset({"look-50"})
+# look-50 สงวนให้ tazkiyah; look-32 เป็นธีมข่าวเช้า (พื้นดำ ต้องมีคลิปข่าวจริงประกอบ) ใช้เฉพาะ line-news-v2 / daily-news-clip.py
+GENERAL_EXCLUDED_STYLES = frozenset({"look-50", "look-32"})
 FAVOURITE_STYLE_WEIGHTS: dict[str, float] = {"look-47": 3.0, "look-48": 3.0, "look-49": 3.0, "look-51": 3.0}
+LOW_VISUAL_STYLES: frozenset[str] = frozenset({
+    "look-15",  # Text thread (แชตข้อความบนพื้นมืด #131722)
+    "look-25",  # Social post receipt (โพสต์โซเชียลบนพื้นมืด #0F172A)
+    "look-30",  # Ink Wash (ชื่อเรื่องพาดหัวพร้อมหมึกกระจาย)
+    "look-31",  # Paper Desk (เอกสารและโน้ตบนโต๊ะ)
+    "look-37",  # Glow Orb (ลูกแก้วกับข้อความสั้นบนพื้นมืด #0B0E1E)
+    "look-42",  # Magazine Layout and Note (หน้านิตยสารกับโน้ตบนพื้นมืด #0F172A)
+    "look-43",  # Blue Editorial (kinetic-type ตัวอักษรล้วนบนพื้นดำ #121212)
+    "look-45",  # Swiss Grid (kinetic-type ประโยคเด่นตัวอักษรบนพื้นดำ #121212)
+})
+LOW_VISUAL_PENALTY = 0.35
 STYLE_RECENT_DAYS = 10  # ห้ามซ้ำสไตล์ที่ใช้ไปแล้วภายใน N วันล่าสุด (ทุกสล็อตรวม)
 
 SLOT_DEFAULTS: dict[str, dict[str, Any]] = {
@@ -1369,7 +1381,7 @@ CONTENT_STYLE_AFFINITY_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     (r"(จิตวิทยา|นิสัย|ความเชื่อ|ความลับ|เบื้องหลัง|ลึกๆ|น้ำแข็ง|เรื่องเล่า|ชีวิต|ข้อคิด|อุปมา|นิทาน|สังคม)", ("look-14", "look-49", "look-48", "look-51", "look-8", "look-5", "look-42", "look-44", "look-31")),
     (r"(โลก|ประเทศ|ข้ามทวีป|สายเคเบิล|อินเทอร์เน็ต|การบิน|ขนส่ง|ภูมิศาสตร์|ทะเล|มหาสมุทร)", ("look-19", "look-28", "look-4", "look-47", "look-51")),
     (r"(วัน|ชั่วโมง|นาที|ปี|อายุ|ระยะเวลา|กี่วัน|ต่อเนื่อง|สะสม|สถิติโลก|รางวัล)", ("look-26", "look-17", "look-36", "look-6")),
-    (r"(ข่าว|พาดหัว|วิจัย|งานวิจัย|รายงาน|เอกสาร|โพสต์|ไวรัล)", ("look-32", "look-31", "look-42", "look-43", "look-25")),
+    (r"(ข่าว|พาดหัว|วิจัย|งานวิจัย|รายงาน|เอกสาร|โพสต์|ไวรัล)", ("look-33", "look-24", "look-42", "look-43", "look-51", "look-25")),
 )
 
 
@@ -1399,12 +1411,14 @@ def _load_style_catalog() -> dict[str, dict[str, str]]:
     return catalog
 
 
-def _eligible_styles_for_slot(slot: str, catalog: dict[str, dict[str, str]]) -> list[str]:
+def _eligible_styles_for_slot(slot: str, catalog: dict[str, dict[str, str]] | None = None) -> list[str]:
     if slot == "tazkiyah":
         return ["look-50"]
     if slot == "islamic":
         return list(STYLE_POOLS["islamic"])
-    # สำหรับ tech / health / history: เปิดครบทุกสไตล์ในคลัง (~50 สไตล์ รวมถึง look-51) ยกเว้น look-50 (สงวนให้ tazkiyah) และ sacred-*
+    if catalog is None:
+        catalog = _load_style_catalog()
+    # สำหรับ tech / health / history: เปิดครบทุกสไตล์ในคลัง ยกเว้น GENERAL_EXCLUDED_STYLES (look-50, look-32) และ sacred-*
     all_looks = [
         sid for sid in catalog.keys()
         if sid.startswith("look-") and sid not in GENERAL_EXCLUDED_STYLES
@@ -1445,6 +1459,50 @@ def _build_fresh_style_pool(
     return pool + tail
 
 
+def _score_styles_heuristic(
+    *,
+    slot: str,
+    pool: list[str],
+    topic: str,
+    summary: str,
+    angle: str = "",
+    recent: set[str] | None = None,
+    catalog: dict[str, dict[str, str]] | None = None,
+) -> tuple[dict[str, float], dict[str, str]]:
+    text = f"{topic} {summary} {angle}".strip()
+    slot_pool_set = set(STYLE_POOLS.get(slot, []))
+    recent_set = set(recent or ())
+    cat = catalog if catalog is not None else _load_style_catalog()
+    score: dict[str, float] = {sid: 1.0 for sid in pool}
+    reasons: dict[str, str] = {}
+
+    # (ก) ทุกกฎ affinity ที่ regex ตรงกับหัวข้อหรือสรุป (re.IGNORECASE) บวกลดหลั่น 3.0, 2.6, 2.2, ... สะสมครบทุกกฎ
+    for pat, styles in CONTENT_STYLE_AFFINITY_RULES:
+        if re.search(pat, text, flags=re.IGNORECASE):
+            for rank_i, sid in enumerate(styles):
+                if sid in score:
+                    bonus = max(0.2, round(3.0 - rank_i * 0.4, 6))
+                    score[sid] += bonus
+                    reasons.setdefault(sid, "ตรงกับรูปแบบเนื้อหาในหัวข้อ")
+
+    for sid in pool:
+        # (ข) ถ้าอยู่ใน STYLE_POOLS[slot] บวก 1.0
+        if sid in slot_pool_set:
+            score[sid] += 1.0
+        # (ค) คูณด้วย FAVOURITE_STYLE_WEIGHTS.get(sid, 1.0) ** 0.5 เพื่อลดการผูกขาดของ 47-51
+        score[sid] *= FAVOURITE_STYLE_WEIGHTS.get(sid, 1.0) ** 0.5
+        # (ง) ถ้าอยู่ใน LOW_VISUAL_STYLES ให้คูณ LOW_VISUAL_PENALTY
+        if sid in LOW_VISUAL_STYLES:
+            score[sid] *= LOW_VISUAL_PENALTY
+        # (จ) ถ้าเพิ่งใช้ภายใน STYLE_RECENT_DAYS ให้คูณ 0.05
+        if sid in recent_set:
+            score[sid] *= 0.05
+        meta = cat.get(sid) or {}
+        reasons.setdefault(sid, meta.get("thName") or meta.get("enName") or sid)
+
+    return score, reasons
+
+
 def _rank_top5_styles_heuristic(
     *,
     slot: str,
@@ -1457,47 +1515,45 @@ def _rank_top5_styles_heuristic(
     last_slot: dict[str, str],
     catalog: dict[str, dict[str, str]],
     count: int = TOP_STYLE_COUNT,
+    recent: set[str] | None = None,
 ) -> tuple[list[str], dict[str, str]]:
-    text = f"{topic} {summary} {angle}".lower()
-    slot_pool_set = set(STYLE_POOLS.get(slot, []))
+    candidates = [
+        sid for sid in pool
+        if slot == "tazkiyah" or sid not in GENERAL_EXCLUDED_STYLES
+    ]
+    if recent is not None:
+        recent_set = set(recent)
+    elif last_used is None:
+        recent_set, last_used = _recent_style_usage(default_today_bkk(), slot)
+    else:
+        cutoff = (default_today_bkk() - timedelta(days=STYLE_RECENT_DAYS)).isoformat()
+        recent_set = {sid for sid, d in last_used.items() if isinstance(d, str) and d >= cutoff}
+
+    score, all_reasons = _score_styles_heuristic(
+        slot=slot,
+        pool=candidates,
+        topic=topic,
+        summary=summary,
+        angle=angle,
+        recent=recent_set,
+        catalog=catalog,
+    )
     pref_set = set(preferred_styles or [])
-    scores: dict[str, float] = {st: 0.0 for st in pool}
-    reasons: dict[str, str] = {}
+    used_map = last_used or {}
+    slot_map = last_slot or {}
 
-    for pat, styles in CONTENT_STYLE_AFFINITY_RULES:
-        if re.search(pat, text, flags=re.IGNORECASE):
-            for rank_i, st in enumerate(styles):
-                if st in scores:
-                    bonus = max(1.2, 3.6 - rank_i * 0.45)
-                    scores[st] += bonus
-                    reasons.setdefault(st, "ตรงกับรูปแบบเนื้อหาในหัวข้อ")
-
-    # จับคู่คำใน summary/category ของแต่ละสไตล์กับเนื้อหา
-    tokens = {tok for tok in re.findall(r"[a-z]{3,}|[ก-๙]{3,}", text) if tok not in THAI_STOPWORDS}
-    for st in pool:
-        meta = catalog.get(st) or {}
-        blob = f"{meta.get('thName', '')} {meta.get('enName', '')} {meta.get('category', '')} {meta.get('summary', '')}".lower()
-        overlap = sum(1 for tok in tokens if tok in blob)
-        if overlap:
-            scores[st] += min(3.0, overlap * 0.75)
-        if st in slot_pool_set:
-            scores[st] += 1.4
-        if st in pref_set:
-            scores[st] += 0.8
-        # ให้โบนัสความสดใหม่ (ไม่เคยใช้เลย / ใช้มานานแล้ว)
-        if not last_used.get(st):
-            scores[st] += 0.9
-        elif not last_slot.get(st):
-            scores[st] += 0.45
-        # สัญญาณ tie-break เล็กน้อยตาม topic+style เพื่อไม่ให้คะแนนเท่ากันแล้วออก look-1 ตลอด
-        h = int(hashlib.sha256(f"{topic}:{st}".encode("utf-8")).hexdigest()[:8], 16)
-        scores[st] += (h % 1000) / 2500.0
-
-    ranked = sorted(pool, key=lambda st: (-scores[st], last_used.get(st, ""), st))
+    ranked = sorted(
+        candidates,
+        key=lambda sid: (
+            -round(score[sid], 8),
+            0 if sid in pref_set else 1,
+            slot_map.get(sid, ""),
+            used_map.get(sid, ""),
+            hashlib.sha256(f"{topic}:{sid}".encode("utf-8")).hexdigest()[:8],
+        ),
+    )
     top = ranked[: min(count, len(ranked))]
-    for st in top:
-        meta = catalog.get(st) or {}
-        reasons.setdefault(st, meta.get("thName") or meta.get("enName") or st)
+    reasons = {sid: all_reasons.get(sid, sid) for sid in top}
     return top, reasons
 
 
@@ -1601,13 +1657,13 @@ def select_style_top5_random(
     angle: str = "",
     use_ai: bool = True,
 ) -> dict[str, Any]:
-    """คัดสไตล์แบบ Top-5 เหมาะกับเนื้อหา แล้วสุ่ม 1 ใน 5 (2026-12-15):
+    """คัดสไตล์แบบ Top-5 เหมาะกับเนื้อหา แล้วสุ่มแบบถ่วงน้ำหนักตามคะแนน (random.choices):
     - รอบ tazkiyah (15:00 น.): คงสไตล์เรือธง look-50 (กระดาษตัดส่องใจ) ตามโครงสร้างเฉพาะ 6 ซีน
     - รอบ tech / health / history / islamic:
-      1) เปิดพูลสไตล์ทั้งหมดที่เข้าเกณฑ์ (50 สไตล์สำหรับ tech/health/history รวมถึง look-51; 7 สไตล์สำหรับ islamic)
+      1) เปิดพูลสไตล์ที่เข้าเกณฑ์ (กัน GENERAL_EXCLUDED_STYLES เช่น look-50, look-32 ออกทุกทาง)
          และกรองสไตล์ที่เพิ่งใช้ภายใน STYLE_RECENT_DAYS วัน / วันนี้ออกก่อนเพื่อไม่ให้ซ้ำ
-      2) ให้ AI คัด Top 5 สไตล์ที่เหมาะกับเนื้อหา (topic + summary + angle) ที่สุด (มีตัวจัดอันดับสำรองเมื่อ AI ไม่ตอบ)
-      3) สุ่มเลือก 1 สไตล์จาก Top 5 ด้วยความสุ่มจริง (secrets.choice)
+      2) คัด Top 5 สไตล์ที่เหมาะกับเนื้อหา (AI + heuristic ให้คะแนนหลายปัจจัยและลดน้ำหนักสไตล์ภาพน้อย)
+      3) สุ่มเลือกด้วย random.choices ถ่วงน้ำหนักตามคะแนน และบังคับสลับไม่ให้ซ้ำสไตล์ล่าสุดของ slot เดียวกัน
     """
     if slot == "tazkiyah":
         return {
@@ -1618,18 +1674,34 @@ def select_style_top5_random(
         }
 
     catalog = _load_style_catalog()
-    eligible = _eligible_styles_for_slot(slot, catalog)
+    eligible = [
+        st for st in _eligible_styles_for_slot(slot, catalog)
+        if st not in GENERAL_EXCLUDED_STYLES
+    ]
     recent, last_used = _recent_style_usage(target_date, slot)
     last_slot = _last_used_for_slot(target_date, slot)
     used_today = _today_style_usage(target_date, slot)
+    latest_for_slot = max(last_slot.items(), key=lambda kv: kv[1])[0] if last_slot else ""
 
     # สำหรับ islamic พูลมี 7 สไตล์ กรองแค่วันนี้ + สไตล์ล่าสุดของสล็อตนี้เพื่อคงตัวเลือก >= 5
     if slot == "islamic":
-        latest_islamic = max(last_slot.items(), key=lambda kv: kv[1])[0] if last_slot else ""
-        islamic_recent = {latest_islamic} if latest_islamic else set()
-        pool = _build_fresh_style_pool(eligible, islamic_recent, used_today, last_used, last_slot, min_candidates=TOP_STYLE_COUNT)
+        active_recent = ({latest_for_slot} if latest_for_slot else set())
+        pool = _build_fresh_style_pool(eligible, active_recent, used_today, last_used, last_slot, min_candidates=TOP_STYLE_COUNT)
     else:
-        pool = _build_fresh_style_pool(eligible, recent, used_today, last_used, last_slot, min_candidates=TOP_STYLE_COUNT)
+        active_recent = set(recent)
+        pool = _build_fresh_style_pool(eligible, active_recent, used_today, last_used, last_slot, min_candidates=TOP_STYLE_COUNT)
+    pool = [st for st in pool if st not in GENERAL_EXCLUDED_STYLES]
+
+    recent_or_today = active_recent | used_today
+    style_scores, heur_all_reasons = _score_styles_heuristic(
+        slot=slot,
+        pool=eligible,
+        topic=topic,
+        summary=summary,
+        angle=angle,
+        recent=recent_or_today,
+        catalog=catalog,
+    )
 
     top5: list[str] = []
     reasons: dict[str, str] = {}
@@ -1646,9 +1718,13 @@ def select_style_top5_random(
             catalog=catalog,
             count=TOP_STYLE_COUNT,
         )
+        # Guard ชั้นสุดท้าย: กรองผลจาก AI ranking ด้วย GENERAL_EXCLUDED_STYLES เสมอ
+        ai_top = [sid for sid in ai_top if sid not in GENERAL_EXCLUDED_STYLES]
         if ai_top:
             top5 = list(ai_top)
-            reasons.update(ai_reasons)
+            for sid in top5:
+                if sid in ai_reasons:
+                    reasons[sid] = ai_reasons[sid]
             method = "ai-top5"
 
     if len(top5) < min(TOP_STYLE_COUNT, len(pool)):
@@ -1663,15 +1739,56 @@ def select_style_top5_random(
             last_slot=last_slot,
             catalog=catalog,
             count=TOP_STYLE_COUNT,
+            recent=recent_or_today,
         )
         for st in heur_top:
-            if st not in top5:
+            if st not in GENERAL_EXCLUDED_STYLES and st not in top5:
                 top5.append(st)
                 reasons.setdefault(st, heur_reasons.get(st, ""))
             if len(top5) >= TOP_STYLE_COUNT:
                 break
 
-    chosen = secrets.choice(top5)
+    # Guard สุดท้ายป้องกันสไตล์ต้องห้ามหลุดเข้า top5
+    top5 = [st for st in top5 if st not in GENERAL_EXCLUDED_STYLES]
+    if not top5:
+        top5 = pool[:TOP_STYLE_COUNT] or eligible[:TOP_STYLE_COUNT]
+
+    # ไม่เลือกสไตล์ซ้ำภายใน STYLE_RECENT_DAYS (และวันนี้) ถ้ายังมีตัวเลือกอื่น
+    draw_candidates = list(top5)
+    if slot != "islamic":
+        non_recent_top = [st for st in draw_candidates if st not in recent_or_today]
+        if non_recent_top:
+            draw_candidates = non_recent_top
+        else:
+            non_recent_elig = [st for st in eligible if st not in recent_or_today]
+            if non_recent_elig:
+                non_recent_elig.sort(key=lambda st: -style_scores.get(st, 1.0))
+                draw_candidates = non_recent_elig[:TOP_STYLE_COUNT]
+
+    weights = [max(0.01, float(style_scores.get(st, 1.0))) for st in draw_candidates]
+    chosen = random.choices(draw_candidates, weights=weights, k=1)[0]
+
+    # ถ้าซ้ำกับสไตล์ที่ใช้ล่าสุดของ slot เดียวกัน และยังมีตัวเลือกอื่น ให้ตัดตัวนั้นทิ้งแล้วสุ่มใหม่
+    if latest_for_slot and chosen == latest_for_slot:
+        alt_candidates = [st for st in draw_candidates if st != latest_for_slot]
+        if not alt_candidates:
+            alt_pool = [st for st in pool if st != latest_for_slot and st not in GENERAL_EXCLUDED_STYLES]
+            if slot != "islamic":
+                fresh_alt = [st for st in alt_pool if st not in recent_or_today]
+                if fresh_alt:
+                    alt_pool = fresh_alt
+            if not alt_pool:
+                alt_pool = [st for st in eligible if st != latest_for_slot and st not in GENERAL_EXCLUDED_STYLES]
+            alt_candidates = alt_pool[:TOP_STYLE_COUNT]
+        if alt_candidates:
+            alt_weights = [max(0.01, float(style_scores.get(st, 1.0))) for st in alt_candidates]
+            chosen = random.choices(alt_candidates, weights=alt_weights, k=1)[0]
+
+    if chosen not in top5:
+        top5 = [chosen] + [st for st in top5 if st != chosen][: max(0, TOP_STYLE_COUNT - 1)]
+    for st in top5:
+        reasons.setdefault(st, heur_all_reasons.get(st, st))
+
     return {
         "styleId": chosen,
         "top5": top5,

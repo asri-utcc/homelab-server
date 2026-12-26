@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
-import { Easing, interpolate, spring, useVideoConfig } from 'remotion';
+import { AbsoluteFill, Easing, interpolate, spring, useVideoConfig } from 'remotion';
+import { PropShadow, StoryProp } from '../../components/storyprops';
 import type { FamilySceneRendererProps } from '../families';
 import { hexToRgba, type StudioScene } from '../types';
 import { STAGE_H, STAGE_W } from './kit';
@@ -140,11 +141,85 @@ export const StyleDirectedLayout: React.FC<StyleDirectedLayoutProps> = ({
     </div>
   );
 
+  const heroProp =
+    !isPureWorld && Array.isArray(scene.storyProps)
+      ? scene.storyProps.find(
+          (p) => p && p.role === 'hero' && Array.isArray(p.elements) && p.elements.length > 0,
+        )
+      : undefined;
+
+  const storyPropOverlay = heroProp
+    ? (() => {
+        const propSize = Math.round(STAGE_W * 0.42);
+        const enterSpring = spring({
+          frame: localFrame,
+          fps,
+          config: { damping: 14, stiffness: 150, mass: 0.8 },
+        });
+        const propScale = interpolate(enterSpring, [0, 1], [0.6, 1]);
+        const propOpacity = interpolate(localFrame, [0, 12], [0, 1], {
+          extrapolateLeft: 'clamp',
+          extrapolateRight: 'clamp',
+        });
+        const floatY = Math.sin((localFrame / Math.max(1, fps)) * 2.2) * 8;
+        const shadowColor = tokens.isLight ? 'rgba(15, 23, 42, 0.14)' : 'rgba(0, 0, 0, 0.32)';
+        return (
+          <AbsoluteFill
+            style={{
+              zIndex: 10,
+              pointerEvents: 'none',
+              justifyContent: 'flex-end',
+              alignItems: 'center',
+              paddingBottom: Math.round(STAGE_H * 0.245),
+            }}
+          >
+            <div
+              style={{
+                width: propSize,
+                height: propSize,
+                opacity: propOpacity,
+                transform: `translate3d(0, ${floatY.toFixed(2)}px, 0) scale(${propScale.toFixed(4)})`,
+                transformOrigin: '50% 85%',
+                willChange: 'transform, opacity',
+              }}
+            >
+              <svg
+                width={propSize}
+                height={propSize}
+                viewBox={`0 0 ${propSize} ${propSize}`}
+                style={{ overflow: 'visible' }}
+              >
+                <PropShadow
+                  x={propSize / 2}
+                  y={propSize * 0.95}
+                  w={propSize * 0.72}
+                  color={shadowColor}
+                  opacity={0.7}
+                />
+                <StoryProp
+                  prop={heroProp}
+                  x={propSize / 2}
+                  y={propSize * 0.95}
+                  size={propSize}
+                  anchor="ground"
+                  frame={localFrame}
+                  fps={fps}
+                  tokens={tokens}
+                  enter="none"
+                />
+              </svg>
+            </div>
+          </AbsoluteFill>
+        );
+      })()
+    : null;
+
   if (!isFramed || !artLayout) {
     return (
       <div style={{ position: 'absolute', inset: 0, width: STAGE_W, height: STAGE_H, overflow: 'hidden' }}>
         {stageContent}
         {artNode}
+        {storyPropOverlay}
       </div>
     );
   }
@@ -202,6 +277,7 @@ export const StyleDirectedLayout: React.FC<StyleDirectedLayoutProps> = ({
       </div>
 
       {artNode}
+      {storyPropOverlay}
     </div>
   );
 };

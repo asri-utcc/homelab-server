@@ -1610,6 +1610,9 @@ function createHealthAiCoach({
         const currentExercises = allGuides.filter((g) => g.phase === phaseNum);
         const gamify = avatarGamify.buildGamifyState({ weight, habits, forensics }, date);
         const avatar = avatarGamify.getAvatarProfile();
+        const weeklyReport = typeof weightCoachMod.weeklyReport === 'function' ? weightCoachMod.weeklyReport(date) : null;
+        const fasting = getFastingState(Date.now(), weight);
+        const bodyMetrics = computeBodyMetrics(overview.profile || {}, weight);
 
         return {
             ok: true,
@@ -1628,6 +1631,9 @@ function createHealthAiCoach({
             ifThenPlans,
             avatar,
             gamify,
+            weeklyReport,
+            fasting,
+            bodyMetrics,
             aiAnalysis: cachedAi || fallbackAi,
             aiAnalysisIsFreshToday: !!(cachedAi && cachedAi.date === date && !cachedAi.isFallback),
             exerciseGuides: {
@@ -2449,6 +2455,287 @@ function createHealthAiCoach({
         });
     }
 
+    // ── Live Intermittent Fasting Tracker (hc_kv) ───────────────────────────
+    const FASTING_PRESETS = [
+        { hours: 12, label: 'IF 12:12 · เริ่มต้น' },
+        { hours: 14, label: 'IF 14:10 · สมดุล' },
+        { hours: 16, label: 'IF 16:8 · มาตรฐาน' },
+        { hours: 18, label: 'IF 18:6 · เข้มข้น' },
+        { hours: 13.5, label: '🌙 ถือศีลอดซุนนะฮ์' },
+    ];
+
+    function fastingPhaseFor(elapsedHours) {
+        if (elapsedHours < 4) return { key: 'fed', icon: '🍽️', title: 'ย่อยอาหาร & ดูดซึม', desc: 'อินซูลินกำลังจัดการน้ำตาลจากมื้อล่าสุด จิบน้ำเปล่าได้เรื่อยๆ ครับ', color: '#38BDF8' };
+        if (elapsedHours < 8) return { key: 'post', icon: '📉', title: 'น้ำตาลเลือดเริ่มลดลง', desc: 'อินซูลินเริ่มกลับสู่ระดับปกติ อาการหิวปลอมอาจแวะมา — ดื่มน้ำแก้หิวครับ', color: '#818CF8' };
+        if (elapsedHours < 12) return { key: 'glycogen', icon: '🔋', title: 'ดึงพลังงานสำรอง (ไกลโคเจน)', desc: 'ร่างกายเริ่มเปลี่ยนมาดึงไกลโคเจนในตับ เหมาะกับการเดินเบาๆ Zone 2 ครับ', color: '#F5A623' };
+        if (elapsedHours < 16) return { key: 'fatburn', icon: '🔥', title: 'โหมดเผาผลาญไขมัน (Lipolysis)', desc: 'สวิตช์เผาผลาญไขมันเริ่มทำงานชัดเจนแล้วครับนายท่าน!', color: '#10D998' };
+        if (elapsedHours < 20) return { key: 'deepburn', icon: '✨', title: 'เผาไขมันลึก & รีไซเคิลเซลล์', desc: 'กระตุ้น Autophagy และลดการอักเสบ อย่าลืมเกลือแร่และเตรียมโปรตีนมื้อแรกครับ', color: '#A78BFA' };
+        return { key: 'extended', icon: '🌙', title: 'อดอาหารยาว (>20 ชม.)', desc: 'ควรจบมื้ออย่างนุ่มนวลด้วยน้ำเปล่า ซุป และโปรตีนย่อยง่าย ห้ามทานของหวานกระชากน้ำตาลครับ', color: '#FB7185' };
+    }
+
+    function getFastingState(nowTs = Date.now(), weightObj = null) {
+        const raw = kvGet('if_fasting_state', {}) || {};
+        const active = !!(raw.active && raw.startedAt && Number(raw.startedAt) > 0);
+        const targetHours = Math.max(8, Math.min(36, Number(raw.targetHours) || 16));
+        const startedAt = active ? Number(raw.startedAt) : null;
+        const elapsedSec = active ? Math.max(0, Math.floor((nowTs - startedAt) / 1000)) : 0;
+        const targetSec = Math.round(targetHours * 3600);
+        const remainingSec = active ? Math.max(0, targetSec - elapsedSec) : targetSec;
+        const pct = active ? Math.min(100, Math.round((elapsedSec / Math.max(1, targetSec)) * 100)) : 0;
+        const elapsedHours = elapsedSec / 3600;
+        const history = Array.isArray(raw.history) ? raw.history.slice(0, 12) : [];
+        const completedCount = history.filter((h) => h.completed).length;
+        const lastCompleted = history[0] || null;
+        const kitchenCloseHm = (weightObj && weightObj.settings && weightObj.settings.iftarTime) ? String(weightObj.settings.iftarTime) : null;
+        return {
+            active,
+            startedAt,
+            endsAt: active ? startedAt + targetSec * 1000 : null,
+            targetHours,
+            label: String(raw.label || `IF ${targetHours}:${Math.max(0, 24 - Math.round(targetHours))}`),
+            elapsedSec,
+            elapsedHours: Math.round(elapsedHours * 100) / 100,
+            remainingSec,
+            targetReached: active && elapsedSec >= targetSec,
+            pct,
+            phase: active ? fastingPhaseFor(elapsedHours) : { key: 'eating', icon: '🥗', title: 'ช่วงเวลารับประทาน', desc: 'กดเริ่มจับเวลาเมื่อรับประทานมื้อสุดท้ายเสร็จ ระบบจะซิงก์ระหว่างคอมพิวเตอร์กับมือถืออัตโนมัติครับ', color: '#94A3B8' },
+            history,
+            completedCount,
+            lastCompleted,
+            presets: FASTING_PRESETS,
+            kitchenCloseHm,
+        };
+    }
+
+    function updateFastingState(body = {}) {
+        const now = Date.now();
+        const cur = kvGet('if_fasting_state', {}) || {};
+        const action = String(body.action || 'start').toLowerCase();
+        const history = Array.isArray(cur.history) ? [...cur.history] : [];
+
+        if (action === 'start') {
+            const targetHours = Math.max(8, Math.min(36, Number(body.targetHours) || Number(cur.targetHours) || 16));
+            const preset = FASTING_PRESETS.find((p) => p.hours === targetHours);
+            const startedAt = Number(body.startedAt) > 0 && Number(body.startedAt) <= now
+                ? Number(body.startedAt)
+                : now;
+            const label = String(body.label || (preset ? preset.label : `IF ${targetHours}:${Math.max(0, 24 - Math.round(targetHours))}`)).slice(0, 60);
+            kvSet('if_fasting_state', { active: true, startedAt, targetHours, label, history: history.slice(0, 12) });
+            return { ok: true, action: 'start', fasting: getFastingState(now) };
+        }
+        if (action === 'stop' || action === 'finish') {
+            if (cur.active && cur.startedAt) {
+                const durSec = Math.max(0, Math.floor((now - Number(cur.startedAt)) / 1000));
+                const durHours = Math.round((durSec / 3600) * 100) / 100;
+                const tgt = Number(cur.targetHours) || 16;
+                const completed = durHours >= tgt * 0.9;
+                if (durSec >= 600) {
+                    history.unshift({
+                        startedAt: Number(cur.startedAt),
+                        endedAt: now,
+                        date: bkkDate(),
+                        targetHours: tgt,
+                        actualHours: durHours,
+                        label: cur.label || `IF ${tgt}:${Math.max(0, 24 - Math.round(tgt))}`,
+                        completed,
+                    });
+                    if (completed) {
+                        try {
+                            avatarGamify.recordGamifyEvent('fast_complete', `จบ IF ${durHours.toFixed(1)} ชม.`, 45, 110, { actualHours: durHours, targetHours: tgt });
+                        } catch (_) {}
+                    }
+                }
+            }
+            kvSet('if_fasting_state', { active: false, startedAt: null, targetHours: Number(cur.targetHours) || 16, label: cur.label || 'IF 16:8 · มาตรฐาน', history: history.slice(0, 12) });
+            return { ok: true, action: 'stop', fasting: getFastingState(now) };
+        }
+        if (action === 'cancel') {
+            kvSet('if_fasting_state', { active: false, startedAt: null, targetHours: Number(cur.targetHours) || 16, label: cur.label || 'IF 16:8 · มาตรฐาน', history: history.slice(0, 12) });
+            return { ok: true, action: 'cancel', fasting: getFastingState(now) };
+        }
+        if (action === 'target') {
+            const targetHours = Math.max(8, Math.min(36, Number(body.targetHours) || 16));
+            const preset = FASTING_PRESETS.find((p) => p.hours === targetHours);
+            const label = String(body.label || (preset ? preset.label : `IF ${targetHours}:${Math.max(0, 24 - Math.round(targetHours))}`)).slice(0, 60);
+            kvSet('if_fasting_state', { ...cur, targetHours, label, history: history.slice(0, 12) });
+            return { ok: true, action: 'target', fasting: getFastingState(now) };
+        }
+        throw new Error('unknown fasting action');
+    }
+
+    // ── Waist-to-Height Ratio (WHtR) Clinical Body Metrics ──────────────────
+    function computeBodyMetrics(profile = {}, weight = null) {
+        const heightCm = Number(profile.height_cm || weight?.settings?.heightCm || 172);
+        const targetWaistCm = Math.round(heightCm * 0.49 * 10) / 10;
+        const logs = Array.isArray(weight?.weightLogs) ? weight.weightLogs : [];
+        const withWaist = logs.filter((r) => Number(r.waist_cm) > 30);
+        const latest = withWaist[0] || null;
+        const earliest = withWaist.length > 1 ? withWaist[withWaist.length - 1] : null;
+        if (!latest) {
+            return {
+                hasWaist: false,
+                heightCm,
+                targetWaistCm,
+                latestWaistCm: null,
+                latestWaistDate: null,
+                startWaistCm: null,
+                lostWaistCm: null,
+                whtr: null,
+                toTargetWaistCm: null,
+                riskKey: 'unknown',
+                riskLabel: 'ยังไม่มีข้อมูลรอบเอว',
+                riskColor: '#94A3B8',
+                advice: `แนะนำวัดรอบเอวระดับสะดือแล้วบันทึกควบคู่กับน้ำหนักครับ — เป้าหมายเพื่อสุขภาพคือต่ำกว่า ${targetWaistCm} ซม. (WHtR < 0.50)`,
+            };
+        }
+        const waist = Number(latest.waist_cm);
+        const whtr = Math.round((waist / Math.max(100, heightCm)) * 1000) / 1000;
+        const lostWaistCm = earliest ? Math.round((Number(earliest.waist_cm) - waist) * 10) / 10 : 0;
+        const toTargetWaistCm = Math.round((waist - targetWaistCm) * 10) / 10;
+        let riskKey = 'healthy', riskLabel = 'ดีมาก (ความเสี่ยงไขมันช่องท้องต่ำ)', riskColor = '#10D998';
+        let advice = 'รักษารอบเอวให้ต่ำกว่าครึ่งหนึ่งของส่วนสูงไว้นะครับนายท่าน ยอดเยี่ยมมากครับ!';
+        if (whtr >= 0.6) {
+            riskKey = 'high';
+            riskLabel = 'เสี่ยงสูง (ไขมันช่องท้องสะสมมาก)';
+            riskColor = '#F2546B';
+            advice = `รอบเอว ${waist} ซม. สูงกว่าเกณฑ์ปลอดภัย (เป้า < ${targetWaistCm} ซม.) — ลดไขมันช่องท้องด้วยการคุมหวาน นอนก่อนเที่ยงคืน และเดินหลังอาหาร 15 น. จะลดรอบเอวได้ไวกว่าดูแต่น้ำหนักครับ`;
+        } else if (whtr >= 0.5) {
+            riskKey = 'caution';
+            riskLabel = 'เฝ้าระวัง (เริ่มเกินเกณฑ์กลาง)';
+            riskColor = '#F5A623';
+            advice = `อีก ${Math.max(0, toTargetWaistCm).toFixed(1)} ซม. จะเข้าสู่โซนสุขภาพดี (WHtR < 0.50) สู้ต่อครับนายท่าน!`;
+        }
+        return {
+            hasWaist: true,
+            heightCm,
+            targetWaistCm,
+            latestWaistCm: waist,
+            latestWaistDate: latest.date || null,
+            startWaistCm: earliest ? Number(earliest.waist_cm) : waist,
+            lostWaistCm,
+            whtr,
+            toTargetWaistCm,
+            riskKey,
+            riskLabel,
+            riskColor,
+            advice,
+        };
+    }
+
+    // ── CSV Export & Clinical Summary Report ────────────────────────────────
+    function csvCell(v) {
+        const s = v == null ? '' : String(v);
+        return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    }
+
+    function buildHealthCsv(kind = 'weights') {
+        const d = db();
+        const dateTag = bkkDate();
+        if (kind === 'meals') {
+            const rows = d.prepare('SELECT id, date, ts, meal_type, title, kcal, protein_g, carb_g, fat_g, fiber_g, source, note FROM wl_meals ORDER BY ts DESC LIMIT 5000').all();
+            const header = ['ID', 'วันที่', 'เวลา', 'มื้อ', 'เมนู', 'kcal', 'โปรตีน(g)', 'คาร์บ(g)', 'ไขมัน(g)', 'ไฟเบอร์(g)', 'แหล่งบันทึก', 'หมายเหตุ'];
+            const lines = [header.map(csvCell).join(',')];
+            for (const r of rows) {
+                const tm = new Date(r.ts).toLocaleTimeString('th-TH', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit' });
+                lines.push([r.id, r.date, tm, r.meal_type, r.title, r.kcal, r.protein_g, r.carb_g, r.fat_g, r.fiber_g, r.source, r.note].map(csvCell).join(','));
+            }
+            return { filename: `meals-${dateTag}.csv`, csv: lines.join('\r\n') };
+        }
+        if (kind === 'workouts') {
+            const rows = d.prepare('SELECT id, date, ts, kind, minutes, kcal, source, note FROM wl_workouts ORDER BY ts DESC LIMIT 2000').all();
+            const header = ['ID', 'วันที่', 'เวลา', 'ประเภท', 'นาที', 'kcal', 'แหล่งบันทึก', 'หมายเหตุ'];
+            const lines = [header.map(csvCell).join(',')];
+            for (const r of rows) {
+                const tm = new Date(r.ts).toLocaleTimeString('th-TH', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit' });
+                lines.push([r.id, r.date, tm, r.kind, r.minutes, r.kcal, r.source, r.note].map(csvCell).join(','));
+            }
+            return { filename: `workouts-${dateTag}.csv`, csv: lines.join('\r\n') };
+        }
+        if (kind === 'habits') {
+            const rows = d.prepare(`
+                SELECT l.date, h.title, h.category, l.done, l.note
+                FROM hc_habit_logs l LEFT JOIN hc_habits h ON h.id = l.habit_id
+                ORDER BY l.date DESC, h.sort_order ASC LIMIT 5000
+            `).all();
+            const header = ['วันที่', 'นิสัย', 'หมวดหมู่', 'ทำสำเร็จ', 'หมายเหตุ'];
+            const lines = [header.map(csvCell).join(',')];
+            for (const r of rows) {
+                lines.push([r.date, r.title || '—', r.category || '—', r.done ? 'สำเร็จ' : 'ยังไม่ทำ', r.note].map(csvCell).join(','));
+            }
+            return { filename: `habits-${dateTag}.csv`, csv: lines.join('\r\n') };
+        }
+        // Default: weights
+        const rows = d.prepare('SELECT id, date, ts, kg, waist_cm, source, note, body_json FROM wl_weights ORDER BY ts DESC LIMIT 2000').all();
+        const header = ['ID', 'วันที่', 'เวลา', 'น้ำหนัก(kg)', 'รอบเอว(cm)', 'ไขมัน(%)', 'กล้ามเนื้อ(kg)', 'ไขมันช่องท้อง', 'แหล่งบันทึก', 'หมายเหตุ'];
+        const lines = [header.map(csvCell).join(',')];
+        for (const r of rows) {
+            const tm = new Date(r.ts).toLocaleTimeString('th-TH', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit' });
+            let b = {};
+            try { b = r.body_json ? JSON.parse(r.body_json) : {}; } catch (_) {}
+            lines.push([r.id, r.date, tm, r.kg, r.waist_cm ?? '', b.fatPct ?? '', b.muscleKg ?? '', b.visceralFat ?? '', r.source, r.note].map(csvCell).join(','));
+        }
+        return { filename: `weights-${dateTag}.csv`, csv: lines.join('\r\n') };
+    }
+
+    function buildClinicalSummaryReport() {
+        const dash = buildDashboard(bkkDate());
+        const w = dash.weight || {};
+        const p = w.progress || {};
+        const sl = dash.forensics?.sleep || {};
+        const mv = dash.forensics?.movement || {};
+        const hm = dash.science?.hallModel || {};
+        return {
+            ok: true,
+            generatedAt: new Date().toISOString(),
+            date: dash.date,
+            patient: {
+                name: dash.profile?.display_name || '—',
+                birthDate: dash.profile?.birth_date || '—',
+                bloodType: dash.profile?.blood_type || '—',
+                heightCm: dash.profile?.height_cm || 172,
+            },
+            anthropometrics: {
+                currentKg: p.currentKg,
+                startKg: p.startKg,
+                goalKg: p.goalKg,
+                lostKg: p.lostKg,
+                bmi: p.bmi,
+                bmiClass: p.bmiClass,
+                ratePerWeekKg: p.ratePerWeek,
+                etaDate: p.eta,
+                bodyMetrics: dash.bodyMetrics,
+            },
+            metabolicModel: {
+                effectiveTdeeNow: hm.effectiveTdeeNow,
+                goalMaintenanceKcal: hm.goalMaintenanceKcal,
+                adaptiveDropKcal: hm.adaptiveThermogenesisKcal,
+                plateauStatus: hm.plateauStatus,
+                targetKcal: w.targets?.kcal,
+                targetProteinG: w.targets?.protein,
+                targetWaterMl: w.targets?.waterMl,
+            },
+            weeklyReport: dash.weeklyReport,
+            readiness: dash.readiness,
+            sleep7d: {
+                avgBedtimeHm: sl.avgBedtimeHm,
+                avgMainSleepMin: sl.avgMainSleepMin,
+                lateNights7d: sl.lateNights7d,
+                shortNights7d: sl.shortNights7d,
+                sleepDebtHours7d: sl.sleepDebtHours7d,
+                ghrelinRiskPct: sl.ghrelinRiskPct,
+            },
+            movement7d: {
+                workouts7d: mv.workouts7d,
+                avgSteps7d: mv.avgSteps7d,
+                todaySteps: w.steps,
+                stepGoal: w.stepGoal,
+            },
+            fasting: dash.fasting,
+            topRisks: (dash.risks || []).slice(0, 6).map((r) => ({ title: r.title, severity: r.severity, metric: r.metric, why: r.why })),
+            activeHabits: (dash.habits || []).map((h) => ({ title: h.title, doneToday: !!h.doneToday, streak: h.streak || 0 })),
+        };
+    }
+
     // ── HTTP Routes (/api/health-ai/*) ───────────────────────────────────────
     async function handle(req, res, p, url, { sendJson, readJsonBody }) {
         try {
@@ -2617,6 +2904,32 @@ function createHealthAiCoach({
             }
             if (req.method === 'GET' && p === '/api/health-ai/exercise-guides') {
                 sendJson(res, 200, { ok: true, exercises: EXERCISE_GUIDES });
+                return true;
+            }
+            if (req.method === 'GET' && p === '/api/health-ai/fasting') {
+                res.setHeader('Cache-Control', 'no-store');
+                sendJson(res, 200, { ok: true, fasting: getFastingState() });
+                return true;
+            }
+            if (req.method === 'POST' && p === '/api/health-ai/fasting') {
+                const body = await readJsonBody(req, 16 * 1024).catch(() => ({}));
+                sendJson(res, 200, updateFastingState(body || {}));
+                return true;
+            }
+            if (req.method === 'GET' && p === '/api/health-ai/export/csv') {
+                const kind = String(url.searchParams.get('kind') || 'weights').toLowerCase();
+                const out = buildHealthCsv(kind);
+                res.writeHead(200, {
+                    'Content-Type': 'text/csv; charset=utf-8',
+                    'Content-Disposition': `attachment; filename="wahid-${out.filename}"`,
+                    'Cache-Control': 'no-store',
+                });
+                res.end('\uFEFF' + out.csv);
+                return true;
+            }
+            if (req.method === 'GET' && p === '/api/health-ai/export/summary') {
+                res.setHeader('Cache-Control', 'no-store');
+                sendJson(res, 200, buildClinicalSummaryReport());
                 return true;
             }
             sendJson(res, 404, { ok: false, error: 'not found' });

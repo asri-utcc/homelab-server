@@ -871,11 +871,27 @@
           </div>
         </div>
         <div style="display:flex;gap:10px;flex-wrap:wrap;">
-          <button type="button" class="btn btn--primary" id="st-btn-export">📤 ดาวน์โหลดไฟล์สำรอง (.json)</button>
+          <button type="button" class="btn btn--primary" id="st-btn-export">📤 ดาวน์โหลดการตั้งค่า (.json)</button>
           <label class="btn" style="cursor:pointer;">
             📥 นำเข้าจากไฟล์ .json
             <input type="file" id="st-file-import" accept="application/json,.json" hidden>
           </label>
+          <button type="button" class="btn" id="st-btn-print-summary">🖨️ รายงานสุขภาพสำหรับแพทย์ (PDF)</button>
+        </div>
+      </div>
+
+      <div class="st-card" data-search="csv excel รายงาน ส่งออก ประวัติ น้ำหนัก อาหาร ออกกำลัง นิสัย">
+        <div class="st-card-head">
+          <div>
+            <h3>📊 ส่งออกประวัติสุขภาพเป็นไฟล์ CSV (เปิดใน Excel ได้ทันที)</h3>
+            <p>รองรับภาษาไทย (UTF-8 BOM) สำหรับวิเคราะห์ต่อหรือนำติดตัวไปพบแพทย์</p>
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <a class="btn btn--sm" href="/api/health-ai/export/csv?kind=weights" download>⚖️ ประวัติน้ำหนัก &amp; S400 (.csv)</a>
+          <a class="btn btn--sm" href="/api/health-ai/export/csv?kind=meals" download>🍽️ ประวัติมื้ออาหาร (.csv)</a>
+          <a class="btn btn--sm" href="/api/health-ai/export/csv?kind=workouts" download>🏋️ ประวัติออกกำลังกาย (.csv)</a>
+          <a class="btn btn--sm" href="/api/health-ai/export/csv?kind=habits" download>✅ ประวัตินิสัย (.csv)</a>
         </div>
       </div>
 
@@ -1434,6 +1450,11 @@
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       toast('📤 ดาวน์โหลดไฟล์สำรองการตั้งค่าแล้วครับ');
+    });
+
+    document.getElementById('st-btn-print-summary')?.addEventListener('click', () => {
+      if (typeof window.WahidBioPrintReport === 'function') window.WahidBioPrintReport();
+      else toast('⚠️ กรุณาเปิดจากหน้าหลัก /health เพื่อพิมพ์รายงานครับ');
     });
 
     document.getElementById('st-file-import')?.addEventListener('change', async (ev) => {

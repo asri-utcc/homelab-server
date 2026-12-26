@@ -9,7 +9,7 @@
  * - Rich Push Notification handler with smart deep-link routing to /gemini?session=...
  */
 
-const CACHE_NAME = 'homelab-pwa-v89';
+const CACHE_NAME = 'homelab-pwa-v90';
 const PRECACHE_ASSETS = [
   '/manifest.json',
   '/icons/icon-192.png',

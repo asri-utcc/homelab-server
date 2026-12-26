@@ -288,6 +288,11 @@
       <div class="muted" id="stepsNote"></div>
     </div>
 
+    <div class="card" id="mobFastCard">
+      <h3>⏳ จับเวลาอดอาหาร (IF / ศีลอด) <small id="mobFastPill">—</small></h3>
+      <div id="mobFastBody"></div>
+    </div>
+
     <div class="card"><h3>💡 เคล็ดลับวันนี้</h3><div class="tip" id="tip"></div></div>
   </section>
 
@@ -434,6 +439,14 @@
       <div class="bar" style="margin-top:8px;height:12px"><i id="b-goal" style="background:linear-gradient(90deg,var(--emerald),var(--cyan))"></i></div>
       <div class="muted" style="margin-top:4px" id="goalNote"></div>
       <div id="mobHallBox" style="display:none;margin-top:10px;padding:10px 11px;border-radius:12px;background:rgba(14,22,36,0.9);border:1px solid rgba(56,189,248,0.28);font-size:12px;line-height:1.55;"></div>
+    </div>
+    <div class="card" id="mobWhtrCard">
+      <h3>📏 รอบเอวต่อส่วนสูง (WHtR) <small id="mobWhtrPill">—</small></h3>
+      <div id="mobWhtrBox"></div>
+    </div>
+    <div class="card" id="mobWeeklyCard">
+      <h3>📅 รายงานสรุป 7 วันล่าสุด <small id="mobWeeklyRange">—</small></h3>
+      <div id="mobWeeklyBox"></div>
     </div>
     <div class="card"><h3>🏅 เหรียญรางวัล</h3><div class="ms" id="milestones"></div></div>
     <div class="card"><h3>🗂️ ประวัติ</h3><div id="wHist"></div></div>
@@ -595,6 +608,11 @@
       <div class="row" style="margin-top:8px;gap:6px;">
         <button type="button" class="btn sm cy" style="flex:1" onclick="sendMobileTelegramDigest()">✈️ ส่งสรุปเข้า Telegram</button>
         <button type="button" class="btn sm ghost" id="btnMobSfxToggle" onclick="toggleMobileSfx()">🔊 เสียงเกม: เปิด</button>
+      </div>
+      <div class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap;">
+        <a class="btn sm ghost" style="flex:1;text-decoration:none;text-align:center;" href="/api/health-ai/export/csv?kind=weights" download>📥 CSV น้ำหนัก</a>
+        <a class="btn sm ghost" style="flex:1;text-decoration:none;text-align:center;" href="/api/health-ai/export/csv?kind=meals" download>📥 CSV อาหาร</a>
+        <button type="button" class="btn sm ghost" style="flex:1;" onclick="openMobilePrintReport()">🖨️ รายงานแพทย์</button>
       </div>
       <div style="margin-top:8px">
         <a class="btn ghost" href="/health?view=desktop#settings" style="display:block;text-align:center;text-decoration:none">⚙️ เปิดศูนย์ตั้งค่าขั้นสูง (กฎ 9 ข้อ · ช่วงงดรบกวน · แก้ไขนิสัย · Export JSON)</a>
@@ -810,7 +828,92 @@ function render() {
   $('stepsNote').textContent = need > 0 ? `ขาด ${fmt(need)} ก้าว ≈ เดินเร็ว ${Math.ceil(need / 110)} นาที` : 'ถึงเป้าแล้ว 🎉';
   $('tip').textContent = D.tip;
 
+  renderMobFasting();
   renderBioTab(); renderWeight(); renderMove(); renderPlan();
+}
+
+let _mobFastTimer = null;
+function fmtHmsMob(sec) {
+  const s = Math.max(0, Math.floor(sec));
+  return `${String(Math.floor(s / 3600)).padStart(2, '0')}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+}
+function renderMobFasting() {
+  const box = $('mobFastBody'), pill = $('mobFastPill');
+  if (!box) return;
+  const f = AI_DASH && AI_DASH.fasting;
+  if (!f) { box.innerHTML = '<div class="muted">กำลังโหลดสถานะการอดอาหาร…</div>'; return; }
+  const active = !!f.active;
+  const tgt = Number(f.targetHours) || 16;
+  const tgtSec = Math.round(tgt * 3600);
+  const ph = f.phase || { icon: '🥗', title: 'ช่วงกิน', desc: '', color: '#94A3B8' };
+  if (pill) pill.textContent = active ? (f.targetReached ? '🎉 ครบเป้า!' : `${f.pct || 0}%`) : `เป้า ${tgt} ชม.`;
+  const presets = f.presets || [{ hours: 12, label: '12:12' }, { hours: 14, label: '14:10' }, { hours: 16, label: '16:8' }, { hours: 18, label: '18:6' }, { hours: 13.5, label: '🌙 ซุนนะฮ์' }];
+  const rad = 40, circ = 2 * Math.PI * rad, pct = Math.min(100, f.pct || 0);
+  box.innerHTML = `
+    <div class="row" style="align-items:center;gap:12px;flex-wrap:nowrap;">
+      <svg width="96" height="96" viewBox="0 0 96 96" style="flex:none;">
+        <circle cx="48" cy="48" r="${rad}" fill="none" stroke="rgba(148,163,184,0.18)" stroke-width="9"/>
+        <circle id="mobFastArc" cx="48" cy="48" r="${rad}" fill="none" stroke="${esc(ph.color || '#10D998')}" stroke-width="9" stroke-linecap="round"
+          transform="rotate(-90 48 48)" stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${(circ * (1 - pct / 100)).toFixed(1)}"/>
+        <text id="mobFastClk" x="48" y="46" text-anchor="middle" font-size="13.5" font-weight="800" fill="#F1EFEA">${active ? fmtHmsMob(f.elapsedSec) : `${tgt}:00:00`}</text>
+        <text id="mobFastSub" x="48" y="61" text-anchor="middle" font-size="9.5" fill="#94A3B8">${active ? (f.targetReached ? 'เกินเป้า 🎉' : `เหลือ ${fmtHmsMob(f.remainingSec)}`) : 'พร้อมเริ่ม'}</text>
+      </svg>
+      <div style="flex:1;min-width:0;">
+        <div style="font-size:12.5px;font-weight:700;color:${esc(ph.color || '#6EE7B7')};">${ph.icon} ${esc(ph.title)}</div>
+        <div class="muted" style="margin:3px 0 7px;line-height:1.4;">${esc(ph.desc || '')}</div>
+        <div class="chips" style="margin-bottom:7px;flex-wrap:wrap;gap:4px;">
+          ${presets.map((pr) => { const shortLbl = Number(pr.hours) === 13.5 ? '🌙 ศีลอด' : esc(pr.label.replace(/^IF\s+/, '').split(' ·')[0]); return `<button type="button" class="chip ${Number(pr.hours) === tgt ? 'on' : ''}" style="padding:3px 7px;font-size:10.5px;" onclick="mobFastAction('target', ${pr.hours})">${shortLbl}</button>`; }).join('')}
+        </div>
+        <div class="row" style="gap:6px;">
+          ${active
+            ? `<button type="button" class="btn sm pri" style="flex:1;" onclick="mobFastAction('stop')">✅ จบรอบ</button><button type="button" class="btn sm ghost" onclick="mobFastAction('cancel')">✕</button>`
+            : `<button type="button" class="btn sm pri" style="flex:1;" onclick="mobFastAction('start', ${tgt})">▶️ เริ่มอด ${tgt} ชม.</button>`}
+        </div>
+      </div>
+    </div>`;
+  if (_mobFastTimer) clearInterval(_mobFastTimer);
+  if (active && f.startedAt) {
+    _mobFastTimer = setInterval(() => {
+      const cf = AI_DASH && AI_DASH.fasting;
+      if (!cf || !cf.active) { clearInterval(_mobFastTimer); return; }
+      const el = Math.max(0, Math.floor((Date.now() - cf.startedAt) / 1000));
+      const rem = Math.max(0, tgtSec - el);
+      const p2 = Math.min(100, (el / Math.max(1, tgtSec)) * 100);
+      if ($('mobFastClk')) $('mobFastClk').textContent = fmtHmsMob(el);
+      if ($('mobFastSub')) $('mobFastSub').textContent = el >= tgtSec ? 'เกินเป้า 🎉' : `เหลือ ${fmtHmsMob(rem)}`;
+      if ($('mobFastArc')) $('mobFastArc').setAttribute('stroke-dashoffset', (circ * (1 - p2 / 100)).toFixed(1));
+    }, 1000);
+  }
+}
+async function mobFastAction(action, targetHours) {
+  if (action === 'cancel' && !confirm('ยกเลิกการจับเวลารอบนี้โดยไม่บันทึกใช่ไหมครับ?')) return;
+  try {
+    const out = await api('/api/health-ai/fasting', { method: 'POST', body: { action, targetHours } });
+    if (AI_DASH) AI_DASH.fasting = out.fasting;
+    renderMobFasting();
+    if (action === 'start') toast('⏳ เริ่มจับเวลา IF ซิงก์กับคอมฯ แล้วครับ!');
+    else if (action === 'stop') { toast('✅ บันทึกการจบรอบ IF แล้วครับ!'); load(); }
+  } catch (e) { toast('❌ ' + e.message); }
+}
+async function openMobilePrintReport() {
+  try {
+    const r = await api('/api/health-ai/export/summary');
+    const a = r.anthropometrics || {}, bm = a.bodyMetrics || {}, mm = r.metabolicModel || {}, wr = r.weeklyReport || {};
+    openSheet(`<h3>🖨️ สรุปสุขภาพสำหรับพบแพทย์ (${esc(r.date)})</h3>
+      <div style="font-size:12.5px;line-height:1.65;">
+        <b>ผู้ป่วย:</b> ${esc(r.patient.name)} · เลือด ${esc(r.patient.bloodType)} · สูง ${r.patient.heightCm} ซม.<br>
+        <b>น้ำหนัก:</b> ${a.currentKg ?? '–'} → ${a.goalKg ?? '–'} กก. (BMI ${a.bmi ?? '–'} · ${esc(a.bmiClass || '')})<br>
+        <b>รอบเอว / WHtR:</b> ${bm.hasWaist ? `${bm.latestWaistCm} ซม. (${bm.whtr})` : 'ยังไม่มีข้อมูล'} (เป้า &lt; ${bm.targetWaistCm ?? '–'} ซม.)<br>
+        <b>TDEE บำรุง / เป้ากิน:</b> ${mm.effectiveTdeeNow ?? '–'} / ${mm.targetKcal ?? '–'} kcal<br>
+        <b>เฉลี่ย 7 วัน:</b> ${wr.avgKcal ?? '–'} kcal (${wr.loggedDays ?? 0}/7 วัน) · โปรตีนถึง ${wr.proteinDays ?? 0}/7 · เวท ${wr.workouts ?? 0} ครั้ง<br>
+        <b>ความพร้อม:</b> ${r.readiness?.score ?? '–'}/100 (${r.readiness?.grade ?? '–'}) · หนี้นอน ${r.sleep7d?.sleepDebtHours7d ?? 0} ชม.
+      </div>
+      <div class="row" style="margin-top:12px;gap:6px;">
+        <a class="btn sm pri" style="flex:1;text-align:center;text-decoration:none;" href="/api/health-ai/export/csv?kind=weights" download>📥 CSV น้ำหนัก</a>
+        <a class="btn sm cy" style="flex:1;text-align:center;text-decoration:none;" href="/api/health-ai/export/csv?kind=meals" download>📥 CSV อาหาร</a>
+        <button class="btn sm ghost" onclick="closeSheet()">ปิด</button>
+      </div>`);
+  } catch (e) { toast('❌ ' + e.message); }
 }
 
 function renderBioCanvases() {
@@ -1345,6 +1448,32 @@ function renderWeight() {
   $('k-eta').textContent = p.eta ? new Date(p.eta).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit' }) : '–';
   $('b-goal').style.width = `${p.pct}%`;
   $('goalNote').textContent = `${p.startKg} → ${p.goalKg} กก. · สำเร็จแล้ว ${p.pct}%${p.ratePerWeek == null ? ' · ชั่งต่อเนื่อง 1–2 สัปดาห์เพื่อดูอัตราลดจริง' : ''}`;
+  // WHtR Clinical Card
+  const bm = AI_DASH && AI_DASH.bodyMetrics;
+  if ($('mobWhtrBox') && bm) {
+    if ($('mobWhtrPill')) $('mobWhtrPill').textContent = bm.hasWaist ? `WHtR ${bm.whtr}` : 'รอบันทึกเอว';
+    const pos = bm.hasWaist ? Math.max(0, Math.min(100, ((bm.whtr - 0.35) / 0.35) * 100)) : 0;
+    $('mobWhtrBox').innerHTML = `
+      <div style="font-size:12.5px;font-weight:700;color:${esc(bm.riskColor)};margin-bottom:5px;">${bm.hasWaist ? `เอว ${bm.latestWaistCm} ซม. / สูง ${bm.heightCm} = ${bm.whtr} · ${esc(bm.riskLabel)}` : `เป้าเอว < ${bm.targetWaistCm} ซม. (WHtR < 0.50)`}</div>
+      <div style="position:relative;height:11px;border-radius:999px;background:linear-gradient(90deg,#10D998 0%,#10D998 42.8%,#F5A623 42.8%,#F5A623 71.4%,#F2546B 71.4%,#F2546B 100%);margin-bottom:5px;">
+        ${bm.hasWaist ? `<div style="position:absolute;top:-3px;left:calc(${pos.toFixed(1)}% - 3px);width:6px;height:17px;border-radius:3px;background:#fff;box-shadow:0 0 6px #000;"></div>` : ''}
+      </div>
+      <div class="muted" style="line-height:1.45;">💡 ${esc(bm.advice)}</div>`;
+  }
+  // 7-Day Weekly Report Card
+  const wr = AI_DASH && AI_DASH.weeklyReport;
+  if ($('mobWeeklyBox') && wr) {
+    if ($('mobWeeklyRange')) $('mobWeeklyRange').textContent = `${wr.from.slice(5)} → ${wr.to.slice(5)}`;
+    const dStr = wr.trendDeltaKg == null ? 'รอชั่งเพิ่ม' : `${wr.trendDeltaKg > 0 ? '+' : ''}${wr.trendDeltaKg} กก.`;
+    $('mobWeeklyBox').innerHTML = `<div class="kpis" style="grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;">
+      <div class="kpi"><b style="font-size:16px;">${wr.loggedDays}/7</b><span>วันบันทึก</span></div>
+      <div class="kpi"><b style="font-size:16px;">${wr.avgKcal ? fmt(wr.avgKcal) : '–'}</b><span>เฉลี่ย kcal</span></div>
+      <div class="kpi"><b style="font-size:16px;color:${wr.trendDeltaKg != null && wr.trendDeltaKg <= 0 ? 'var(--emerald)' : 'inherit'}">${dStr}</b><span>เปลี่ยน 7 วัน</span></div>
+      <div class="kpi"><b style="font-size:16px;">${wr.onTargetDays}/7</b><span>คุมเป้าได้</span></div>
+      <div class="kpi"><b style="font-size:16px;">${wr.proteinDays}/7</b><span>โปรตีนถึง</span></div>
+      <div class="kpi"><b style="font-size:16px;">${fmt(wr.avgSteps)}</b><span>ก้าว/วัน · เวท ${wr.workouts}</span></div>
+    </div>`;
+  }
   $('milestones').innerHTML = p.milestones.map((m) => `<div class="${m.reached ? 'on' : ''}">${m.icon} ${esc(m.label)}</div>`).join('');
   renderWeightChart();
   const trendBy = Object.fromEntries(D.weights.map((w) => [w.date, w.trend]));

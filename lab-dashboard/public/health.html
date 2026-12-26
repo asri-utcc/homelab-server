@@ -772,7 +772,8 @@
           <div id="cmd-kcal-ring"></div>
           <div id="cmd-macros" style="width:100%;"></div>
         </div>
-        <div id="cmd-meals-list" style="margin-top:14px;"></div>
+        <div id="cmd-frequent-meals" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:12px;"></div>
+        <div id="cmd-meals-list" style="margin-top:10px;"></div>
         <h3 style="margin:14px 0 8px;font-size:13.5px;color:#7DD3FC;">✨ สูตร 4 ขั้นก่อนกิน (Davy 500ml + Food Order + GLUT4)</h3>
         <div id="glp1-protocol-list"></div>
       </div>
@@ -783,6 +784,25 @@
           <span class="pill pill--indigo">REDMI Watch 6 + eTRE</span>
         </div>
         <div id="circadian-dial-box"></div>
+      </div>
+    </div>
+
+    <!-- Live IF Fasting Timer + 7-Day Weekly Report -->
+    <div class="grid-2">
+      <div class="deck" id="cmd-fasting-card">
+        <div class="deck-head">
+          <h2>⏳ ตัวจับเวลาอดอาหาร / IF &amp; ถือศีลอด</h2>
+          <span class="pill pill--indigo" id="fast-status-pill">ช่วงกิน</span>
+        </div>
+        <div id="cmd-fasting-body"></div>
+      </div>
+
+      <div class="deck" id="cmd-weekly-card">
+        <div class="deck-head">
+          <h2>📅 รายงานสรุป 7 วันล่าสุด</h2>
+          <span class="pill pill--ok" id="weekly-range-pill">—</span>
+        </div>
+        <div id="cmd-weekly-body"></div>
       </div>
     </div>
 
@@ -916,6 +936,8 @@
           <span class="muted" style="font-size:12.5px;">นาที</span>
           <button type="button" class="btn btn--primary" id="btn-log-walk-done" style="flex:1;">🚶 บันทึกเดินเร็ว / Zone 2</button>
         </div>
+        <h3 style="margin:14px 0 6px;font-size:13px;color:var(--muted);">📝 บันทึกการออกกำลังกายวันนี้</h3>
+        <div id="studio-workouts-today"></div>
       </div>
 
       <div class="deck">
@@ -939,6 +961,14 @@
     </div>
 
     <div class="deck" id="s400-status-box"></div>
+
+    <div class="deck" id="body-whtr-card">
+      <div class="deck-head">
+        <h2>📏 สัดส่วนรอบเอวต่อส่วนสูง (WHtR — ตัวชี้วัดไขมันช่องท้อง)</h2>
+        <span class="pill pill--indigo" id="body-whtr-pill">—</span>
+      </div>
+      <div id="body-whtr-body"></div>
+    </div>
 
     <div class="deck">
       <div class="deck-head">

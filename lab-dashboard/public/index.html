@@ -1915,8 +1915,8 @@ if (/HomelabAndroid/i.test(navigator.userAgent || '')) document.documentElement.
                 <div>
                   <label for="set-stt" class="brain-label">ระบบแปลงเสียงเป็นข้อความ (Speech-to-Text)</label>
                   <select id="set-stt" class="input" style="width:100%;">
+                    <option value="webspeech">🌐 Web Speech API (เบราว์เซอร์เรียลไทม์ — แนะนำ)</option>
                     <option value="whisper">🧠 Whisper (Local Self-Hosted — แม่นยำ)</option>
-                    <option value="webspeech">🌐 Web Speech API (เบราว์เซอร์เรียลไทม์)</option>
                   </select>
                 </div>
                 <div class="brain-grid">
@@ -2570,10 +2570,11 @@ if (/HomelabAndroid/i.test(navigator.userAgent || '')) document.documentElement.
   </a>
 </nav>
 
+<script src="/prefs-sync.js?v=20261226-prefs1" defer></script>
 <script src="/ai-think-sounds.js?v=20261212-perf1" defer></script>
 <script src="/warp-fx.js?v=20261212-perf1" defer></script>
 <script src="/push-client.js?v=20261212-perf1" defer></script>
-<script src="/app.js?v=20261222-tsauto" defer></script>
+<script src="/app.js?v=20261226-prefs1" defer></script>
 <script src="/overview-v2.js?v=20261212-perf1" defer></script>
 <script src="/launcher-bar.js?v=20261222-menu1" defer></script>
 <script src="/hub-workspace.js?v=20261212-perf1" defer></script>

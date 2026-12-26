@@ -11,6 +11,14 @@
     liteVoice: 'vachana:th_m_1', liteStt: 'auto', liteSpeed: 1.0, gate: false, captions: true,
   }, JSON.parse(localStorage.getItem(LS) || '{}'));
   const savePrefs = () => localStorage.setItem(LS, JSON.stringify(prefs));
+  const persistServerPrefs = (patch) => {
+    try {
+      if (!patch || !Object.keys(patch).length) return Promise.resolve(null);
+      return api('/api/voice/prefs', patch).catch(() => null);
+    } catch (_) {
+      return Promise.resolve(null);
+    }
+  };
 
   let cfg = null;
   const st = {
@@ -1239,10 +1247,12 @@
   }
 
   function applyModeClasses(mode) {
+    const prevMode = prefs.mode;
     st.mode = prefs.mode = mode; savePrefs();
     document.body.classList.toggle('mode-lite', mode === 'lite');
     document.body.classList.toggle('mode-live', mode === 'live');
     $('modeSeg').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
+    return prevMode;
   }
 
   async function hotSwitchMode(targetMode, reason = '') {
@@ -1460,13 +1470,19 @@
   $('scrim').addEventListener('click', closeSheet);
   function fillSelect(el, list, cur, key, label = (x) => x) {
     el.innerHTML = list.map((x) => `<option value="${x}"${x === cur ? ' selected' : ''}>${label(x)}</option>`).join('');
-    el.onchange = () => { prefs[key] = el.value; savePrefs(); refreshMeter(); };
+    el.onchange = () => {
+      prefs[key] = el.value; savePrefs(); refreshMeter();
+      if (key === 'liveModel' || key === 'liveVoice' || key === 'liteVoice') {
+        const patch = {}; patch[key] = el.value;
+        persistServerPrefs(patch);
+      }
+    };
   }
   $('optGate').checked = prefs.gate;
-  $('optGate').onchange = () => { prefs.gate = $('optGate').checked; savePrefs(); };
+  $('optGate').onchange = () => { prefs.gate = $('optGate').checked; savePrefs(); persistServerPrefs({ gate: prefs.gate }); };
   $('optLiteStt').value = prefs.liteStt || 'auto';
   $('optLiteStt').onchange = () => {
-    prefs.liteStt = $('optLiteStt').value; savePrefs();
+    prefs.liteStt = $('optLiteStt').value; savePrefs(); persistServerPrefs({ liteStt: prefs.liteStt });
     st.forceWhisper = false; st.srFails = 0;
     if (st.inCall && st.mode === 'lite' && !st.speaking && !st.thinking && !st.muted) {
       stopListening(); stopVad(); listen();
@@ -1474,11 +1490,11 @@
   };
   if ($('optLiteSpeed')) {
     $('optLiteSpeed').value = String(prefs.liteSpeed || 1.0);
-    $('optLiteSpeed').onchange = () => { prefs.liteSpeed = Number($('optLiteSpeed').value) || 1.0; savePrefs(); };
+    $('optLiteSpeed').onchange = () => { prefs.liteSpeed = Number($('optLiteSpeed').value) || 1.0; savePrefs(); persistServerPrefs({ liteSpeed: prefs.liteSpeed }); };
   }
   $('optCaptions').checked = prefs.captions;
   document.body.classList.toggle('no-captions', !prefs.captions);
-  $('optCaptions').onchange = () => { prefs.captions = $('optCaptions').checked; savePrefs(); document.body.classList.toggle('no-captions', !prefs.captions); };
+  $('optCaptions').onchange = () => { prefs.captions = $('optCaptions').checked; savePrefs(); persistServerPrefs({ captions: prefs.captions }); document.body.classList.toggle('no-captions', !prefs.captions); };
 
   // ผูกครั้งเดียว — loadConfig() ถูกเรียกซ้ำทุกครั้งที่วางสาย (fillSelect ตั้ง onchange ของมันเองแยกต่างหาก)
   $('optLiteModel').addEventListener('change', () => {
@@ -1491,10 +1507,30 @@
   async function loadConfig() {
     try {
       cfg = await api('/api/voice/config');
+      // คืนค่าตั้งค่าการโทรทั้งหมดจากเซิร์ฟเวอร์ (กันหายตอนเปิดปิด/อัปเดตแอป Android)
+      if (cfg.prefs && typeof cfg.prefs === 'object') {
+        const sp = cfg.prefs;
+        if (sp.liteBrain) prefs.liteModel = sp.liteBrain;
+        if (sp.liveModel && cfg.live.models.includes(sp.liveModel)) prefs.liveModel = sp.liveModel;
+        if (sp.liveVoice && cfg.live.voices.includes(sp.liveVoice)) prefs.liveVoice = sp.liveVoice;
+        if (sp.liteVoice && cfg.lite.ttsVoices.includes(sp.liteVoice)) prefs.liteVoice = sp.liteVoice;
+        if (sp.liteStt === 'auto' || sp.liteStt === 'webspeech' || sp.liteStt === 'whisper') prefs.liteStt = sp.liteStt;
+        if (typeof sp.liteSpeed === 'number' && Number.isFinite(sp.liteSpeed)) prefs.liteSpeed = sp.liteSpeed;
+        if (typeof sp.gate === 'boolean') prefs.gate = sp.gate;
+        if (typeof sp.captions === 'boolean') prefs.captions = sp.captions;
+        if (!urlMode && !st.inCall && (sp.mode === 'lite' || sp.mode === 'live') && sp.mode !== prefs.mode) {
+          prefs.mode = sp.mode;
+          applyModeClasses(prefs.mode);
+        }
+        savePrefs();
+        $('optGate').checked = !!prefs.gate;
+        $('optLiteStt').value = prefs.liteStt || 'auto';
+        if ($('optLiteSpeed')) $('optLiteSpeed').value = String(prefs.liteSpeed || 1.0);
+        $('optCaptions').checked = !!prefs.captions;
+        document.body.classList.toggle('no-captions', !prefs.captions);
+      }
       fillSelect($('optLiveModel'), cfg.live.models, prefs.liveModel, 'liveModel');
       fillSelect($('optLiveVoice'), cfg.live.voices, prefs.liveVoice, 'liveVoice');
-      // สมองโหมดฟรีเก็บไว้ที่เซิร์ฟเวอร์ ใช้ร่วมกับแอป Android — ตั้งที่ไหนก็ตรงกันทุกเครื่อง
-      if (cfg.prefs && cfg.prefs.liteBrain) { prefs.liteModel = cfg.prefs.liteBrain; savePrefs(); }
       fillSelect($('optLiteModel'), cfg.lite.models, prefs.liteModel, 'liteModel', (x) => (x.startsWith('agy:')
         ? `🧠 ${brainName(x)} (โควตา AGY ฟรี) + flash-lite ทำเครื่องมือ`
         : `${x} อย่างเดียว (จ่ายตาม token)`));
@@ -1519,6 +1555,14 @@
 
   const urlMode = params.get('mode');
   if (urlMode === 'live' || urlMode === 'lite') { prefs.mode = urlMode; savePrefs(); }
+  // Wrap modeSeg clicks to persist user's chosen call mode to server
+  $('modeSeg')?.querySelectorAll('button').forEach((b) => {
+    b.addEventListener('click', () => {
+      if (b.dataset.mode === 'lite' || b.dataset.mode === 'live') {
+        persistServerPrefs({ mode: b.dataset.mode });
+      }
+    });
+  });
   setMode(prefs.mode);
   loadConfig();
   const initSummary = (params.get('callSummary') || '').trim();

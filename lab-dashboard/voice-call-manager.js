@@ -2429,20 +2429,66 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneB
     }
     function noteAgyOk() { agyHealth.fails = []; }
 
-    // ค่าสมองที่ใช้ร่วมกันทุกอุปกรณ์ (เว็บ /call + แอป Android ที่ไม่ส่ง model มา)
+    // ค่าการตั้งค่าเสียงสนทนาที่ใช้ร่วมกันทุกอุปกรณ์ (เว็บ /call + แอป Android)
     const PREFS_FILE = process.env.VOICE_CALL_PREFS_FILE || path.join(DATA_DIR, 'prefs.json');
     const BRAIN_CHOICES = [...AGY_BRAIN_MODELS, ...LITE_MODELS];
+    const CALL_MODES = ['lite', 'live'];
+    const LITE_STT_CHOICES = ['auto', 'webspeech', 'whisper'];
     let voicePrefs = { liteBrain: LITE_MODELS[0] };
     try {
         const raw = JSON.parse(fs.readFileSync(PREFS_FILE, 'utf8'));
-        if (BRAIN_CHOICES.includes(raw.liteBrain)) voicePrefs.liteBrain = raw.liteBrain;
+        if (raw && typeof raw === 'object') {
+            if (BRAIN_CHOICES.includes(raw.liteBrain)) voicePrefs.liteBrain = raw.liteBrain;
+            if (CALL_MODES.includes(raw.mode)) voicePrefs.mode = raw.mode;
+            if (LIVE_MODELS.includes(raw.liveModel)) voicePrefs.liveModel = raw.liveModel;
+            if (LIVE_VOICES.includes(raw.liveVoice)) voicePrefs.liveVoice = raw.liveVoice;
+            if (LITE_TTS_VOICES.includes(raw.liteVoice)) voicePrefs.liteVoice = raw.liteVoice;
+            if (LITE_STT_CHOICES.includes(raw.liteStt)) voicePrefs.liteStt = raw.liteStt;
+            if (typeof raw.liteSpeed === 'number' && Number.isFinite(raw.liteSpeed)) {
+                voicePrefs.liteSpeed = Math.round(Math.max(0.75, Math.min(1.6, raw.liteSpeed)) * 100) / 100;
+            }
+            if (typeof raw.gate === 'boolean') voicePrefs.gate = raw.gate;
+            if (typeof raw.captions === 'boolean') voicePrefs.captions = raw.captions;
+        }
     } catch (_) {}
     let prefsWriteChain = Promise.resolve();
     function setVoicePrefs(patch = {}) {
+        if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+            return Promise.reject(Object.assign(new Error('ข้อมูลตั้งค่าไม่ถูกต้อง'), { statusCode: 400 }));
+        }
+        const next = { ...voicePrefs };
         if (patch.liteBrain !== undefined) {
             if (!BRAIN_CHOICES.includes(patch.liteBrain)) return Promise.reject(Object.assign(new Error('ไม่รู้จักสมองนี้'), { statusCode: 400 }));
-            voicePrefs.liteBrain = patch.liteBrain;
+            next.liteBrain = patch.liteBrain;
         }
+        if (patch.mode !== undefined) {
+            if (!CALL_MODES.includes(patch.mode)) return Promise.reject(Object.assign(new Error('ไม่รู้จักโหมดโทรนี้'), { statusCode: 400 }));
+            next.mode = patch.mode;
+        }
+        if (patch.liveModel !== undefined) {
+            if (!LIVE_MODELS.includes(patch.liveModel)) return Promise.reject(Object.assign(new Error('ไม่รู้จักโมเดล Live นี้'), { statusCode: 400 }));
+            next.liveModel = patch.liveModel;
+        }
+        if (patch.liveVoice !== undefined) {
+            if (!LIVE_VOICES.includes(patch.liveVoice)) return Promise.reject(Object.assign(new Error('ไม่รู้จักเสียง Live นี้'), { statusCode: 400 }));
+            next.liveVoice = patch.liveVoice;
+        }
+        if (patch.liteVoice !== undefined) {
+            if (!LITE_TTS_VOICES.includes(patch.liteVoice)) return Promise.reject(Object.assign(new Error('ไม่รู้จักเสียงโหมดฟรีนี้'), { statusCode: 400 }));
+            next.liteVoice = patch.liteVoice;
+        }
+        if (patch.liteStt !== undefined) {
+            if (!LITE_STT_CHOICES.includes(patch.liteStt)) return Promise.reject(Object.assign(new Error('ไม่รู้จักระบบฟังเสียงนี้'), { statusCode: 400 }));
+            next.liteStt = patch.liteStt;
+        }
+        if (patch.liteSpeed !== undefined) {
+            const spd = Number(patch.liteSpeed);
+            if (!Number.isFinite(spd)) return Promise.reject(Object.assign(new Error('ความเร็วเสียงไม่ถูกต้อง'), { statusCode: 400 }));
+            next.liteSpeed = Math.round(Math.max(0.75, Math.min(1.6, spd)) * 100) / 100;
+        }
+        if (patch.gate !== undefined) next.gate = Boolean(patch.gate);
+        if (patch.captions !== undefined) next.captions = Boolean(patch.captions);
+        voicePrefs = next;
         // เขียนทีละครั้ง + tmp ไม่ซ้ำชื่อ กัน POST ซ้อนกันแล้ว rename ชนกัน (ENOENT)
         const write = async () => {
             const tmp = `${PREFS_FILE}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`;

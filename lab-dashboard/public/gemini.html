@@ -4215,6 +4215,7 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
 }
 .btn-msg-rate.is-rated { opacity: 1; filter: drop-shadow(0 0 4px rgba(251,191,36,.7)); border-color: rgba(251,191,36,.6) !important; }
 </style>
+<script src="/prefs-sync.js?v=20261226-prefs1"></script>
 <script src="/ai-think-sounds.js?v=20261121-think"></script>
 <script>window.agyState = window.agyState || { accounts: [], chosen: (function(){ try { return localStorage.getItem('agy_account') || ''; } catch (_) { return ''; } })(), quotas: {} };</script>
 </head>
@@ -4532,7 +4533,7 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
         <div id="voice-active-indicator" style="display:none; align-items:center; gap:8px; font-family:var(--mono); font-size:11.5px; color:#ff5f56; background:rgba(255,59,48,0.12); border:1px solid rgba(255,59,48,0.3); padding:5px 12px;">
           <span style="display:inline-block; width:8px; height:8px; border-radius:50%; background:#ff3b30; box-shadow:0 0 8px #ff3b30;"></span>
           <span id="voice-status-text">กำลังฟังเสียง... พูดคำสั่งได้เลย (คลิกปุ่ม 🔴 อีกครั้งเมื่อพูดเสร็จ)</span>
-          <button type="button" id="btn-stt-mode" style="margin-left:auto; font-family:var(--mono); font-size:10.5px; padding:2px 8px; border-radius:4px; border:1px solid rgba(0,229,255,0.35); background:rgba(0,229,255,0.12); color:#00e5ff; cursor:pointer;" title="สลับโหมดแปลงเสียง (Whisper Local / Web Speech)">🧠 Whisper</button>
+          <button type="button" id="btn-stt-mode" style="margin-left:auto; font-family:var(--mono); font-size:10.5px; padding:2px 8px; border-radius:4px; border:1px solid rgba(0,229,255,0.35); background:rgba(0,229,255,0.12); color:#00e5ff; cursor:pointer;" title="สลับโหมดแปลงเสียง (Web Speech / Whisper Local)">🌐 Web Speech</button>
         </div>
 
         <div class="input-box">
@@ -4812,6 +4813,15 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
       <div class="settings-label">📁 โฟลเดอร์ทำงานบน Server (Directory)</div>
       <select id="modal-sel-cwd" class="field-input" style="cursor:pointer; margin-bottom:0;">
         <option value="/home/dev/projects">📁 /home/dev/projects (Root)</option>
+      </select>
+    </div>
+
+    <!-- Section: Speech-to-Text (Mic Input) -->
+    <div class="settings-section">
+      <div class="settings-label">🎙️ ระบบแปลงเสียงไมค์ (Speech-to-Text)</div>
+      <select id="modal-sel-stt-engine" class="field-input" style="cursor:pointer; margin-bottom:0;">
+        <option value="webspeech">🌐 Web Speech API (เบราว์เซอร์เรียลไทม์ — แนะนำ)</option>
+        <option value="whisper">🧠 Whisper (Local Self-Hosted — แม่นยำ)</option>
       </select>
     </div>
 
@@ -5347,7 +5357,8 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
   }
 
   function isSoundEnabled() {
-    return localStorage.getItem('homelab_sound_fx') !== '0';
+    const v = window.LabPrefs ? window.LabPrefs.get('homelab_sound_fx', '1') : localStorage.getItem('homelab_sound_fx');
+    return v !== '0';
   }
 
   function updateSoundBtn() {
@@ -5367,7 +5378,11 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
 
   function toggleSound() {
     const next = !isSoundEnabled();
-    localStorage.setItem('homelab_sound_fx', next ? '1' : '0');
+    if (window.LabPrefs) {
+      window.LabPrefs.set('homelab_sound_fx', next ? '1' : '0');
+    } else {
+      localStorage.setItem('homelab_sound_fx', next ? '1' : '0');
+    }
     updateSoundBtn();
     if (next) playAiDoneSound();
     try {
@@ -10658,43 +10673,73 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
     applyCoreBranding();
   })();
 
-  window.addEventListener('storage', (ev) => {
-    if (ev.key === 'core_tts_voice' && ev.newValue) {
-      selectedTtsVoice = ev.newValue;
-      if (selTtsVoice && [...selTtsVoice.options].some(o => o.value === ev.newValue)) selTtsVoice.value = ev.newValue;
-    } else if (ev.key === 'core_tts_style' && ev.newValue) {
-      selectedTtsStyle = ev.newValue;
-    } else if (ev.key === 'core_auto_tts') {
-      autoTtsEnabled = ev.newValue === '1';
+  function normalizeSttEngine(raw) {
+    const v = String(raw || '').trim().toLowerCase();
+    return (v === 'whisper' || v === 'webspeech') ? v : 'webspeech';
+  }
+  const readPref = (k, fb) => (window.LabPrefs ? window.LabPrefs.get(k, fb) : (localStorage.getItem(k) ?? fb));
+  const writePref = (k, v) => {
+    if (window.LabPrefs) window.LabPrefs.set(k, v);
+    else localStorage.setItem(k, String(v));
+  };
+
+  function applyVoicePrefsToUi(changed) {
+    if (!changed || typeof changed !== 'object') return;
+    if ('core_tts_voice' in changed && changed.core_tts_voice) {
+      selectedTtsVoice = changed.core_tts_voice;
+      if (selTtsVoice && [...selTtsVoice.options].some(o => o.value === selectedTtsVoice)) selTtsVoice.value = selectedTtsVoice;
+    }
+    if ('core_tts_style' in changed && changed.core_tts_style) {
+      selectedTtsStyle = changed.core_tts_style;
+    }
+    if ('core_auto_tts' in changed) {
+      autoTtsEnabled = changed.core_auto_tts === '1';
       syncAutoTtsBtn();
       if (!autoTtsEnabled) stopSpeaking();
-    } else if (ev.key === 'core_tts_mode') {
-      ttsReadMode = normalizeTtsMode(ev.newValue);
+    }
+    if ('core_tts_mode' in changed) {
+      ttsReadMode = normalizeTtsMode(changed.core_tts_mode);
       syncAutoTtsBtn();
-    } else if (ev.key === 'stt_engine' && ev.newValue) {
-      sttEngine = ev.newValue;
+    }
+    if ('stt_engine' in changed && changed.stt_engine) {
+      sttEngine = normalizeSttEngine(changed.stt_engine);
       if (typeof syncSttModeUi === 'function') syncSttModeUi();
-    } else if (ev.key === 'core_default_model' && ev.newValue && selModel) {
-      if ([...selModel.options].some(o => o.value === ev.newValue)) {
-        selModel.value = ev.newValue;
-        if (modalSelModel) modalSelModel.value = ev.newValue;
+    }
+    if ('homelab_sound_fx' in changed) {
+      if (typeof updateSoundBtn === 'function') updateSoundBtn();
+    }
+    if ('core_default_model' in changed && changed.core_default_model && selModel) {
+      if ([...selModel.options].some(o => o.value === changed.core_default_model)) {
+        selModel.value = changed.core_default_model;
+        if (modalSelModel) modalSelModel.value = changed.core_default_model;
         if (typeof syncModelTriggerUI === 'function') syncModelTriggerUI();
         applyCoreBranding();
       }
-    } else if (ev.key === 'core_default_cwd' && ev.newValue && selCwd) {
-      if ([...selCwd.options].some(o => o.value === ev.newValue)) selCwd.value = ev.newValue;
     }
+    if ('core_default_cwd' in changed && changed.core_default_cwd && selCwd) {
+      if ([...selCwd.options].some(o => o.value === changed.core_default_cwd)) selCwd.value = changed.core_default_cwd;
+    }
+  }
+  if (window.LabPrefs) {
+    window.LabPrefs.onChange(applyVoicePrefsToUi);
+  }
+  window.addEventListener('storage', (ev) => {
+    if (!ev || !ev.key || ev.newValue === null) return;
+    if (window.LabPrefs) return; // LabPrefs already emits storage events
+    const map = {};
+    map[ev.key] = ev.newValue;
+    applyVoicePrefsToUi(map);
   });
 
   function toggleAutoTtsSetting() {
     autoTtsEnabled = !autoTtsEnabled;
-    localStorage.setItem('core_auto_tts', autoTtsEnabled ? '1' : '0');
+    writePref('core_auto_tts', autoTtsEnabled ? '1' : '0');
     syncAutoTtsBtn();
     if (!autoTtsEnabled) stopSpeaking();
   }
   function setTtsReadMode(nextMode) {
     ttsReadMode = normalizeTtsMode(nextMode);
-    localStorage.setItem('core_tts_mode', ttsReadMode);
+    writePref('core_tts_mode', ttsReadMode);
     syncAutoTtsBtn();
   }
   if (btnTtsAuto) {
@@ -10729,26 +10774,29 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
     }
   }
 
-  fetch('/api/tts/voices')
-    .then(r => r.ok ? r.json() : null)
-    .then(d => {
-      neuralTtsAvailable = !!(d && d.ok && Array.isArray(d.voices));
-      if (d && d.defaultVoice && localStorage.getItem('core_tts_v3_wahid') !== '1') {
-        selectedTtsVoice = d.defaultVoice;
-        localStorage.setItem('core_tts_voice', d.defaultVoice);
-        localStorage.setItem('core_tts_v3_wahid', '1');
-      }
-      populateVoiceSelect(d && d.voices);
-    })
-    .catch(() => {
-      neuralTtsAvailable = false;
-      populateVoiceSelect([]);
-    });
+  const _prefsReady = window.LabPrefs ? window.LabPrefs.sync() : Promise.resolve();
+  Promise.all([
+    fetch('/api/tts/voices').then(r => r.ok ? r.json() : null).catch(() => null),
+    _prefsReady
+  ]).then(([d]) => {
+    neuralTtsAvailable = !!(d && d.ok && Array.isArray(d.voices));
+    const hasServerVoice = window.LabPrefs && window.LabPrefs.hasServerValue('core_tts_voice');
+    const hasLocalVoice = !!localStorage.getItem('core_tts_voice');
+    if (d && d.defaultVoice && !hasServerVoice && !hasLocalVoice && localStorage.getItem('core_tts_v3_wahid') !== '1') {
+      selectedTtsVoice = d.defaultVoice;
+      localStorage.setItem('core_tts_voice', d.defaultVoice);
+      localStorage.setItem('core_tts_v3_wahid', '1');
+    } else {
+      selectedTtsVoice = readPref('core_tts_voice', selectedTtsVoice);
+    }
+    populateVoiceSelect(d && d.voices);
+    if (!neuralTtsAvailable && !(d && d.voices)) return;
+  });
 
   if (selTtsVoice) {
     selTtsVoice.addEventListener('change', () => {
       selectedTtsVoice = selTtsVoice.value;
-      localStorage.setItem('core_tts_voice', selectedTtsVoice);
+      writePref('core_tts_voice', selectedTtsVoice);
     });
   }
 
@@ -11220,11 +11268,12 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
 
   const voiceStatusText = document.getElementById('voice-status-text');
   const btnSttMode = document.getElementById('btn-stt-mode');
+  const modalSelSttEngine = document.getElementById('modal-sel-stt-engine');
   const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
 
   let recognition = null;
   let whisperAvailable = false;
-  let sttEngine = localStorage.getItem('stt_engine') || 'whisper';
+  let sttEngine = normalizeSttEngine(readPref('stt_engine', 'webspeech'));
   let mediaRecorder = null;
   let mediaStream = null;
   let audioChunks = [];
@@ -11280,10 +11329,14 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
   window.addEventListener('beforeunload', releaseVoiceWakeLock);
 
   function syncSttModeUi() {
+    sttEngine = normalizeSttEngine(sttEngine);
     const useWhisper = sttEngine === 'whisper' && whisperAvailable && !!window.MediaRecorder;
     if (btnSttMode) {
       btnSttMode.textContent = useWhisper ? '🧠 Whisper (Local)' : '🌐 Web Speech';
       btnSttMode.style.display = (whisperAvailable && SpeechRec) ? 'inline-block' : 'none';
+    }
+    if (modalSelSttEngine) {
+      modalSelSttEngine.value = sttEngine;
     }
     if (btnMic) {
       btnMic.title = useWhisper
@@ -11291,6 +11344,7 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
         : 'สั่งการด้วยเสียง (Web Speech — คลิกเพื่อพูด)';
     }
   }
+  syncSttModeUi();
 
   fetch('/api/stt/health')
     .then(r => r.ok ? r.json() : null)
@@ -11309,7 +11363,15 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
       e.stopPropagation();
       if (isVoiceListening) stopVoiceListening(true);
       sttEngine = (sttEngine === 'whisper') ? 'webspeech' : 'whisper';
-      localStorage.setItem('stt_engine', sttEngine);
+      writePref('stt_engine', sttEngine);
+      syncSttModeUi();
+    });
+  }
+  if (modalSelSttEngine) {
+    modalSelSttEngine.addEventListener('change', () => {
+      if (isVoiceListening) stopVoiceListening(true);
+      sttEngine = normalizeSttEngine(modalSelSttEngine.value);
+      writePref('stt_engine', sttEngine);
       syncSttModeUi();
     });
   }

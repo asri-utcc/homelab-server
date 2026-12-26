@@ -450,8 +450,8 @@
       <div class="field">
         <label for="set-stt">ระบบแปลงเสียงเป็นข้อความ (Speech-to-Text)</label>
         <select id="set-stt">
+          <option value="webspeech">🌐 Web Speech API (เบราว์เซอร์เรียลไทม์ — แนะนำ)</option>
           <option value="whisper">🧠 Whisper (Local Self-Hosted — แม่นยำ)</option>
-          <option value="webspeech">🌐 Web Speech API (เบราว์เซอร์เรียลไทม์)</option>
         </select>
       </div>
       <div class="field">
@@ -529,6 +529,7 @@
 
 <div id="toast" class="toast"></div>
 
+<script src="/prefs-sync.js?v=20261226-prefs1"></script>
 <script src="/ai-think-sounds.js?v=20261121-think"></script>
 <script>
 (function () {
@@ -887,11 +888,20 @@
       timer = setTimeout(reset, 5300);
     };
     sel.addEventListener('change', () => {
-      localStorage.setItem(S.KEY, sel.value);
+      if (window.LabPrefs) window.LabPrefs.set(S.KEY, sel.value);
+      else localStorage.setItem(S.KEY, sel.value);
       showDesc();
       showToast(`🧠 เสียงตอน AI คิด: ${S.themes[sel.value].label}`);
       if (S.isPlaying()) play();
     });
+    if (window.LabPrefs) {
+      window.LabPrefs.onChange((changed) => {
+        if (S.KEY in changed && S.themes[changed[S.KEY]]) {
+          sel.value = changed[S.KEY];
+          showDesc();
+        }
+      });
+    }
     btn.addEventListener('click', () => {
       if (S.isPlaying()) { S.stop(); reset(); } else { play(); }
     });
@@ -925,25 +935,57 @@
       .then(r => r.json()).then(r => (r && r.ok ? ok : fail)()).catch(fail);
   }
 
-  selModel.value = localStorage.getItem('core_default_model') || 'auto';
-  selStt.value = localStorage.getItem('stt_engine') || 'whisper';
-  if (selVoiceStyle) selVoiceStyle.value = localStorage.getItem('core_tts_style') || 'natural';
+  const readPref = (k, fb) => (window.LabPrefs ? window.LabPrefs.get(k, fb) : (localStorage.getItem(k) ?? fb));
+  const writePref = (k, v) => {
+    if (window.LabPrefs) window.LabPrefs.set(k, v);
+    else localStorage.setItem(k, String(v));
+  };
+  const normStt = (v) => (String(v || '').toLowerCase() === 'whisper' ? 'whisper' : 'webspeech');
   const normalizeTtsModeVal = (v) => (['long', 'medium', 'short', 'full'].includes(v) ? v : 'medium');
-  if (selTtsMode) selTtsMode.value = normalizeTtsModeVal(localStorage.getItem('core_tts_mode'));
-  chkAutoTts.checked = localStorage.getItem('core_auto_tts') === '1';
-  chkSoundFx.checked = localStorage.getItem('gemini_sound_enabled') !== '0';
-  chkHud.checked = localStorage.getItem('core_hud_hidden') !== '1';
+
+  selModel.value = readPref('core_default_model', 'auto');
+  selStt.value = normStt(readPref('stt_engine', 'webspeech'));
+  if (selVoiceStyle) selVoiceStyle.value = readPref('core_tts_style', 'natural');
+  if (selTtsMode) selTtsMode.value = normalizeTtsModeVal(readPref('core_tts_mode', 'medium'));
+  chkAutoTts.checked = readPref('core_auto_tts', '0') === '1';
+  chkSoundFx.checked = readPref('homelab_sound_fx', '1') !== '0';
+  chkHud.checked = readPref('core_hud_hidden', '0') !== '1';
+
+  if (window.LabPrefs) {
+    window.LabPrefs.onChange((changed) => {
+      if ('stt_engine' in changed) selStt.value = normStt(changed.stt_engine);
+      if ('core_tts_style' in changed && selVoiceStyle) selVoiceStyle.value = changed.core_tts_style;
+      if ('core_tts_mode' in changed && selTtsMode) selTtsMode.value = normalizeTtsModeVal(changed.core_tts_mode);
+      if ('core_auto_tts' in changed) chkAutoTts.checked = changed.core_auto_tts === '1';
+      if ('homelab_sound_fx' in changed) chkSoundFx.checked = changed.homelab_sound_fx !== '0';
+      if ('core_hud_hidden' in changed) chkHud.checked = changed.core_hud_hidden !== '1';
+      if ('core_tts_voice' in changed && [...selVoice.options].some(o => o.value === changed.core_tts_voice)) {
+        selVoice.value = changed.core_tts_voice;
+      }
+      if ('core_default_cwd' in changed && [...selCwd.options].some(o => o.value === changed.core_default_cwd)) {
+        selCwd.value = changed.core_default_cwd;
+      }
+      if ('core_default_model' in changed && [...selModel.options].some(o => o.value === changed.core_default_model)) {
+        selModel.value = changed.core_default_model;
+      }
+    });
+  }
 
   selModel.addEventListener('change', () => {
     saveDefaultModel(selModel.value,
       () => showToast('✅ บันทึกโมเดลเริ่มต้นแล้ว (ใช้กับแชทใหม่ทุกห้อง)'),
       () => showToast('⚠️ บันทึกลงเครื่องแล้ว แต่ซิงก์ขึ้น server ไม่สำเร็จ'));
   });
-  selCwd.addEventListener('change', () => { localStorage.setItem('core_default_cwd', selCwd.value); showToast('✅ บันทึกโฟลเดอร์ทำงานแล้ว'); });
-  selStt.addEventListener('change', () => { localStorage.setItem('stt_engine', selStt.value); showToast('✅ บันทึกโหมดแปลงเสียงแล้ว'); });
-  chkAutoTts.addEventListener('change', () => { localStorage.setItem('core_auto_tts', chkAutoTts.checked ? '1' : '0'); showToast(chkAutoTts.checked ? '🗣️ เปิดอ่านออกเสียงอัตโนมัติ' : '🔇 ปิดอ่านออกเสียงอัตโนมัติ'); });
-  chkSoundFx.addEventListener('change', () => { localStorage.setItem('gemini_sound_enabled', chkSoundFx.checked ? '1' : '0'); showToast(chkSoundFx.checked ? '🔊 เปิดเสียงเอฟเฟกต์แล้ว' : '🔇 ปิดเสียงเอฟเฟกต์แล้ว'); });
-  chkHud.addEventListener('change', () => { localStorage.setItem('core_hud_hidden', chkHud.checked ? '0' : '1'); showToast(chkHud.checked ? '👁️ แสดงลูกแก้ว 3D HUD' : '🙈 ซ่อนลูกแก้ว 3D HUD'); });
+  selCwd.addEventListener('change', () => { writePref('core_default_cwd', selCwd.value); showToast('✅ บันทึกโฟลเดอร์ทำงานแล้ว'); });
+  selStt.addEventListener('change', () => { writePref('stt_engine', normStt(selStt.value)); showToast('✅ บันทึกโหมดแปลงเสียงแล้ว (ซิงก์ทุกอุปกรณ์)'); });
+  chkAutoTts.addEventListener('change', () => { writePref('core_auto_tts', chkAutoTts.checked ? '1' : '0'); showToast(chkAutoTts.checked ? '🗣️ เปิดอ่านออกเสียงอัตโนมัติ' : '🔇 ปิดอ่านออกเสียงอัตโนมัติ'); });
+  chkSoundFx.addEventListener('change', () => {
+    const val = chkSoundFx.checked ? '1' : '0';
+    writePref('homelab_sound_fx', val);
+    try { window.parent?.postMessage({ type: 'homelab_sound_fx', enabled: chkSoundFx.checked }, '*'); } catch (_) {}
+    showToast(chkSoundFx.checked ? '🔊 เปิดเสียงเอฟเฟกต์แล้ว' : '🔇 ปิดเสียงเอฟเฟกต์แล้ว');
+  });
+  chkHud.addEventListener('change', () => { writePref('core_hud_hidden', chkHud.checked ? '0' : '1'); showToast(chkHud.checked ? '👁️ แสดงลูกแก้ว 3D HUD' : '🙈 ซ่อนลูกแก้ว 3D HUD'); });
 
   fetch('/api/gemini/status').then(r => r.json()).then(d => {
     populateDefaultModels(d);
@@ -968,23 +1010,31 @@
     showToast(d.ok ? '🔑 บันทึก API Key เรียบร้อย' : '❌ บันทึกไม่สำเร็จ');
   });
 
-  let savedVoice = localStorage.getItem('core_tts_voice') || 'vachana:th_m_1';
-  fetch('/api/tts/voices').then(r => r.json()).then(d => {
+  const _prefsReady = window.LabPrefs ? window.LabPrefs.sync() : Promise.resolve();
+  let savedVoice = readPref('core_tts_voice', 'vachana:th_m_1');
+  Promise.all([
+    fetch('/api/tts/voices').then(r => r.json()).catch(() => null),
+    _prefsReady
+  ]).then(([d]) => {
     if (d && d.ok && Array.isArray(d.voices)) {
-      if (d.defaultVoice && localStorage.getItem('core_tts_v3_wahid') !== '1') {
+      const hasServerVoice = window.LabPrefs && window.LabPrefs.hasServerValue('core_tts_voice');
+      const hasLocalVoice = !!localStorage.getItem('core_tts_voice');
+      if (d.defaultVoice && !hasServerVoice && !hasLocalVoice && localStorage.getItem('core_tts_v3_wahid') !== '1') {
         savedVoice = d.defaultVoice;
         localStorage.setItem('core_tts_voice', savedVoice);
         localStorage.setItem('core_tts_v3_wahid', '1');
+      } else {
+        savedVoice = readPref('core_tts_voice', savedVoice);
       }
       selVoice.innerHTML = d.voices.map(v => `<option value="${v.id}">${v.name}</option>`).join('');
       if ([...selVoice.options].some(o => o.value === savedVoice)) selVoice.value = savedVoice;
     }
-  }).catch(() => {});
-  selVoice.addEventListener('change', () => { localStorage.setItem('core_tts_voice', selVoice.value); showToast('✅ บันทึกเสียงพูด AI แล้ว'); });
-  selVoiceStyle?.addEventListener('change', () => { localStorage.setItem('core_tts_style', selVoiceStyle.value); showToast('✅ บันทึกสไตล์น้ำเสียงแล้ว'); });
+  });
+  selVoice.addEventListener('change', () => { writePref('core_tts_voice', selVoice.value); showToast('✅ บันทึกเสียงพูด AI แล้ว (ซิงก์ทุกอุปกรณ์)'); });
+  selVoiceStyle?.addEventListener('change', () => { writePref('core_tts_style', selVoiceStyle.value); showToast('✅ บันทึกสไตล์น้ำเสียงแล้ว'); });
   selTtsMode?.addEventListener('change', () => {
     const m = normalizeTtsModeVal(selTtsMode.value);
-    localStorage.setItem('core_tts_mode', m);
+    writePref('core_tts_mode', m);
     const labels = {
       long: '🎙️ เปลี่ยนเป็นสรุปยาว (เล่าละเอียด สนุก เข้าใจครบ)',
       medium: '🎯 เปลี่ยนเป็นสรุปปานกลาง (ครบจุดสำคัญ)',

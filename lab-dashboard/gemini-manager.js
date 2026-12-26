@@ -1310,10 +1310,127 @@ async function searchSessions(query, { limit = 12 } = {}) {
     return { ok: true, query: q, total: hits.length, results: trimmed };
 }
 
-// ── Default model for every NEW chat (server-side, shared across devices) ──
-// Default = 'auto' (🧠 สมองกลางเลือกโมเดลให้) unless user picked another in Settings.
+// ── Shared client prefs (server-side, survives app restarts/updates/origin changes) ──
+const CLIENT_PREF_STT = new Set(['webspeech', 'whisper']);
+const CLIENT_PREF_TTS_MODES = new Set(['short', 'medium', 'long', 'full']);
+let prefsWriteChain = Promise.resolve();
+
 function readPrefs() {
-    try { return JSON.parse(fs.readFileSync(PREFS_FILE, 'utf8')) || {}; } catch (_) { return {}; }
+    try {
+        const raw = JSON.parse(fs.readFileSync(PREFS_FILE, 'utf8'));
+        return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+    } catch (_) {
+        return {};
+    }
+}
+function sanitizeClientPrefs(raw) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    const out = {};
+    if (typeof src.defaultModel === 'string' && /^[A-Za-z0-9._:\/-]{1,80}$/.test(src.defaultModel.trim())) {
+        out.defaultModel = src.defaultModel.trim();
+    }
+    if (typeof src.sttEngine === 'string' && CLIENT_PREF_STT.has(src.sttEngine.trim().toLowerCase())) {
+        out.sttEngine = src.sttEngine.trim().toLowerCase();
+    }
+    if (typeof src.autoTts === 'boolean') out.autoTts = src.autoTts;
+    if (typeof src.ttsMode === 'string' && CLIENT_PREF_TTS_MODES.has(src.ttsMode.trim().toLowerCase())) {
+        out.ttsMode = src.ttsMode.trim().toLowerCase();
+    }
+    if (typeof src.ttsVoice === 'string' && /^[A-Za-z0-9._:%+\- ()]{1,160}$/.test(src.ttsVoice.trim())) {
+        out.ttsVoice = src.ttsVoice.trim();
+    }
+    if (typeof src.ttsStyle === 'string' && /^[A-Za-z0-9._-]{1,40}$/.test(src.ttsStyle.trim())) {
+        out.ttsStyle = src.ttsStyle.trim();
+    }
+    if (typeof src.thinkSound === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(src.thinkSound.trim())) {
+        out.thinkSound = src.thinkSound.trim();
+    }
+    if (typeof src.soundFx === 'boolean') out.soundFx = src.soundFx;
+    if (typeof src.hudHidden === 'boolean') out.hudHidden = src.hudHidden;
+    if (typeof src.warpFx === 'boolean') out.warpFx = src.warpFx;
+    if (typeof src.defaultCwd === 'string') {
+        const cwd = src.defaultCwd.trim();
+        if (cwd.startsWith('/') && cwd.length <= 260 && !/[\x00-\x1f\x7f]/.test(cwd)) {
+            out.defaultCwd = cwd;
+        }
+    }
+    if (typeof src.updatedAt === 'number' && Number.isFinite(src.updatedAt)) {
+        out.updatedAt = src.updatedAt;
+    }
+    return out;
+}
+function writePrefsAtomic(nextPrefs) {
+    const write = async () => {
+        await fsp.mkdir(path.dirname(PREFS_FILE), { recursive: true });
+        const tmp = `${PREFS_FILE}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`;
+        await fsp.writeFile(tmp, JSON.stringify(nextPrefs, null, 2), { mode: 0o600 });
+        await fsp.rename(tmp, PREFS_FILE);
+        return sanitizeClientPrefs(nextPrefs);
+    };
+    const run = prefsWriteChain.then(write, write);
+    prefsWriteChain = run.catch(() => {});
+    return run;
+}
+function getClientPrefs() {
+    return sanitizeClientPrefs(readPrefs());
+}
+async function updateClientPrefs(patch = {}) {
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+        return { ok: false, error: 'invalid prefs payload' };
+    }
+    const cleanPatch = {};
+    if (patch.defaultModel !== undefined) {
+        const id = String(patch.defaultModel || '').trim();
+        if (!/^[A-Za-z0-9._:\/-]{1,80}$/.test(id)) return { ok: false, error: 'invalid model id' };
+        cleanPatch.defaultModel = id;
+    }
+    if (patch.sttEngine !== undefined) {
+        const v = String(patch.sttEngine || '').trim().toLowerCase();
+        if (!CLIENT_PREF_STT.has(v)) return { ok: false, error: 'invalid sttEngine' };
+        cleanPatch.sttEngine = v;
+    }
+    if (patch.autoTts !== undefined) {
+        cleanPatch.autoTts = Boolean(patch.autoTts);
+    }
+    if (patch.ttsMode !== undefined) {
+        const v = String(patch.ttsMode || '').trim().toLowerCase();
+        if (!CLIENT_PREF_TTS_MODES.has(v)) return { ok: false, error: 'invalid ttsMode' };
+        cleanPatch.ttsMode = v;
+    }
+    if (patch.ttsVoice !== undefined) {
+        const v = String(patch.ttsVoice || '').trim();
+        if (!/^[A-Za-z0-9._:%+\- ()]{1,160}$/.test(v)) return { ok: false, error: 'invalid ttsVoice' };
+        cleanPatch.ttsVoice = v;
+    }
+    if (patch.ttsStyle !== undefined) {
+        const v = String(patch.ttsStyle || '').trim();
+        if (!/^[A-Za-z0-9._-]{1,40}$/.test(v)) return { ok: false, error: 'invalid ttsStyle' };
+        cleanPatch.ttsStyle = v;
+    }
+    if (patch.thinkSound !== undefined) {
+        const v = String(patch.thinkSound || '').trim();
+        if (!/^[A-Za-z0-9_-]{1,40}$/.test(v)) return { ok: false, error: 'invalid thinkSound' };
+        cleanPatch.thinkSound = v;
+    }
+    if (patch.soundFx !== undefined) {
+        cleanPatch.soundFx = Boolean(patch.soundFx);
+    }
+    if (patch.hudHidden !== undefined) {
+        cleanPatch.hudHidden = Boolean(patch.hudHidden);
+    }
+    if (patch.warpFx !== undefined) {
+        cleanPatch.warpFx = Boolean(patch.warpFx);
+    }
+    if (patch.defaultCwd !== undefined) {
+        const v = String(patch.defaultCwd || '').trim();
+        if (!v.startsWith('/') || v.length > 260 || /[\x00-\x1f\x7f]/.test(v)) {
+            return { ok: false, error: 'invalid defaultCwd' };
+        }
+        cleanPatch.defaultCwd = v;
+    }
+    const merged = { ...sanitizeClientPrefs(readPrefs()), ...cleanPatch, updatedAt: Date.now() };
+    const saved = await writePrefsAtomic(merged);
+    return { ok: true, prefs: saved };
 }
 function getDefaultModel() {
     const m = String(readPrefs().defaultModel || '').trim();
@@ -1322,10 +1439,10 @@ function getDefaultModel() {
 function setDefaultModel(modelId) {
     const id = String(modelId || '').trim();
     if (!/^[A-Za-z0-9._:\/-]{1,80}$/.test(id)) return { ok: false, error: 'invalid model id' };
-    const prefs = readPrefs();
-    prefs.defaultModel = id;
-    prefs.updatedAt = Date.now();
-    fs.writeFileSync(PREFS_FILE, JSON.stringify(prefs, null, 2), { mode: 0o600 });
+    const prefs = { ...sanitizeClientPrefs(readPrefs()), defaultModel: id, updatedAt: Date.now() };
+    const tmp = `${PREFS_FILE}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(prefs, null, 2), { mode: 0o600 });
+    fs.renameSync(tmp, PREFS_FILE);
     return { ok: true, defaultModel: id };
 }
 
@@ -5437,6 +5554,8 @@ module.exports = {
     executePrompt: executePromptAudited,
     getDefaultModel,
     setDefaultModel,
+    getClientPrefs,
+    updateClientPrefs,
     getStatus,
     setApiKey,
     abortActive,

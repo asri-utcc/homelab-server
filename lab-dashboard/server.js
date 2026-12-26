@@ -4069,6 +4069,14 @@ const server = http.createServer(async (req, res) => {
             }
             return sendJson(res, 200, { ok: true, defaultModel: geminiManager.getDefaultModel() });
         }
+        if (p === '/api/gemini/prefs') {
+            if (req.method === 'POST') {
+                const body = await readJsonBody(req);
+                const r = await geminiManager.updateClientPrefs(body);
+                return sendJson(res, r.ok ? 200 : 400, r);
+            }
+            return sendJson(res, 200, { ok: true, prefs: geminiManager.getClientPrefs() });
+        }
         if (p.startsWith('/api/audit/')) {
             if (p === '/api/audit/live' && req.method === 'GET') return sendJson(res, 200, { runs: audit.liveRuns() });
             if (p === '/api/audit/stats' && req.method === 'GET') return sendJson(res, 200, audit.stats());

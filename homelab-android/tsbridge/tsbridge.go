@@ -282,8 +282,15 @@ func Start(stateDir string, hostname string, authKey string, targetURL string, l
 		},
 	}
 
-	// Start local reverse proxy on loopback immediately on an available port
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	// Prefer a stable loopback port so WebView origin (cookies, localStorage, IndexedDB,
+	// service worker caches) survives app restarts and updates; fall back to an ephemeral port
+	// only if the preferred port is temporarily occupied.
+	const preferredLoopbackAddr = "127.0.0.1:47891"
+	ln, err := net.Listen("tcp", preferredLoopbackAddr)
+	if err != nil {
+		appendLog("[tsbridge] preferred port %s busy (%v), falling back to ephemeral port", preferredLoopbackAddr, err)
+		ln, err = net.Listen("tcp", "127.0.0.1:0")
+	}
 	if err != nil {
 		cancel()
 		close(sDone)

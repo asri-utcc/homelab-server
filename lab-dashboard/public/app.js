@@ -114,7 +114,8 @@ function updateSoundUI() {
 
 function toggleSound(force) {
     state.sound = (typeof force === 'boolean') ? force : !state.sound;
-    localStorage.setItem('homelab_sound_fx', state.sound ? '1' : '0');
+    if (window.LabPrefs) window.LabPrefs.set('homelab_sound_fx', state.sound ? '1' : '0');
+    else localStorage.setItem('homelab_sound_fx', state.sound ? '1' : '0');
     updateSoundUI();
     if (state.sound) playNavSound();
     
@@ -460,6 +461,15 @@ window.addEventListener('storage', (ev) => {
         updateSoundUI();
     }
 });
+
+if (window.LabPrefs) {
+    window.LabPrefs.onChange((changed) => {
+        if ('homelab_sound_fx' in changed) {
+            state.sound = changed.homelab_sound_fx !== '0';
+            updateSoundUI();
+        }
+    });
+}
 
 // ── theme ────────────────────────────────────────────────────────────────────
 const THEME_ICON = { tactical: 'tactical', futuristic: 'future', dark: 'moon', light: 'sun', auto: 'auto' };
@@ -3601,16 +3611,47 @@ function loadSettingsView() {
         if (typeof toast === 'function') toast(msg);
     };
 
+    const readPref = (k, fb) => (window.LabPrefs ? window.LabPrefs.get(k, fb) : (localStorage.getItem(k) ?? fb));
+    const writePref = (k, v) => {
+        if (window.LabPrefs) window.LabPrefs.set(k, v);
+        else localStorage.setItem(k, String(v));
+    };
+    const normStt = (v) => (String(v || '').toLowerCase() === 'whisper' ? 'whisper' : 'webspeech');
+    const normalizeTtsModeVal = (v) => (['long', 'medium', 'short', 'full'].includes(v) ? v : 'medium');
+
     if (!settingsInitialized) {
         settingsInitialized = true;
-        selModel.value = localStorage.getItem('core_default_model') || 'auto';
-        selStt.value = localStorage.getItem('stt_engine') || 'whisper';
-        if (selVoiceStyle) selVoiceStyle.value = localStorage.getItem('core_tts_style') || 'natural';
-        const normalizeTtsModeVal = (v) => (['long', 'medium', 'short', 'full'].includes(v) ? v : 'medium');
-        if (selTtsMode) selTtsMode.value = normalizeTtsModeVal(localStorage.getItem('core_tts_mode'));
-        chkAutoTts.checked = localStorage.getItem('core_auto_tts') === '1';
-        chkSoundFx.checked = localStorage.getItem('gemini_sound_enabled') !== '0';
-        chkHud.checked = localStorage.getItem('core_hud_hidden') !== '1';
+        selModel.value = readPref('core_default_model', 'auto');
+        selStt.value = normStt(readPref('stt_engine', 'webspeech'));
+        if (selVoiceStyle) selVoiceStyle.value = readPref('core_tts_style', 'natural');
+        if (selTtsMode) selTtsMode.value = normalizeTtsModeVal(readPref('core_tts_mode', 'medium'));
+        chkAutoTts.checked = readPref('core_auto_tts', '0') === '1';
+        chkSoundFx.checked = readPref('homelab_sound_fx', '1') !== '0';
+        chkHud.checked = readPref('core_hud_hidden', '0') !== '1';
+
+        if (window.LabPrefs) {
+            window.LabPrefs.onChange((changed) => {
+                if ('stt_engine' in changed) selStt.value = normStt(changed.stt_engine);
+                if ('core_tts_style' in changed && selVoiceStyle) selVoiceStyle.value = changed.core_tts_style;
+                if ('core_tts_mode' in changed && selTtsMode) selTtsMode.value = normalizeTtsModeVal(changed.core_tts_mode);
+                if ('core_auto_tts' in changed) chkAutoTts.checked = changed.core_auto_tts === '1';
+                if ('homelab_sound_fx' in changed) {
+                    chkSoundFx.checked = changed.homelab_sound_fx !== '0';
+                    state.sound = chkSoundFx.checked;
+                    updateSoundUI();
+                }
+                if ('core_hud_hidden' in changed) chkHud.checked = changed.core_hud_hidden !== '1';
+                if ('core_tts_voice' in changed && [...selVoice.options].some(o => o.value === changed.core_tts_voice)) {
+                    selVoice.value = changed.core_tts_voice;
+                }
+                if ('core_default_cwd' in changed && [...selCwd.options].some(o => o.value === changed.core_default_cwd)) {
+                    selCwd.value = changed.core_default_cwd;
+                }
+                if ('core_default_model' in changed && [...selModel.options].some(o => o.value === changed.core_default_model)) {
+                    selModel.value = changed.core_default_model;
+                }
+            });
+        }
 
         selModel.addEventListener('change', () => {
             const v = selModel.value;
@@ -3621,24 +3662,24 @@ function loadSettingsView() {
                 .catch(() => notify('⚠️ บันทึกลงเครื่องแล้ว แต่ซิงก์ขึ้น server ไม่สำเร็จ'));
         });
         selCwd.addEventListener('change', () => {
-            localStorage.setItem('core_default_cwd', selCwd.value);
+            writePref('core_default_cwd', selCwd.value);
             notify('✅ บันทึกโฟลเดอร์ทำงานแล้ว');
         });
         selStt.addEventListener('change', () => {
-            localStorage.setItem('stt_engine', selStt.value);
-            notify('✅ บันทึกโหมดแปลงเสียงแล้ว');
+            writePref('stt_engine', normStt(selStt.value));
+            notify('✅ บันทึกโหมดแปลงเสียงแล้ว (ซิงก์ทุกอุปกรณ์)');
         });
         selVoice.addEventListener('change', () => {
-            localStorage.setItem('core_tts_voice', selVoice.value);
-            notify('✅ บันทึกเสียงพูด AI แล้ว');
+            writePref('core_tts_voice', selVoice.value);
+            notify('✅ บันทึกเสียงพูด AI แล้ว (ซิงก์ทุกอุปกรณ์)');
         });
         selVoiceStyle?.addEventListener('change', () => {
-            localStorage.setItem('core_tts_style', selVoiceStyle.value);
+            writePref('core_tts_style', selVoiceStyle.value);
             notify('✅ บันทึกสไตล์น้ำเสียงแล้ว');
         });
         selTtsMode?.addEventListener('change', () => {
-            const m = ['long', 'medium', 'short', 'full'].includes(selTtsMode.value) ? selTtsMode.value : 'medium';
-            localStorage.setItem('core_tts_mode', m);
+            const m = normalizeTtsModeVal(selTtsMode.value);
+            writePref('core_tts_mode', m);
             const labels = {
                 long: '🎙️ เปลี่ยนเป็นสรุปยาว (เล่าละเอียด สนุก เข้าใจครบ)',
                 medium: '🎯 เปลี่ยนเป็นสรุปปานกลาง (ครบจุดสำคัญ)',
@@ -3648,15 +3689,20 @@ function loadSettingsView() {
             notify(labels[m] || labels.medium);
         });
         chkAutoTts.addEventListener('change', () => {
-            localStorage.setItem('core_auto_tts', chkAutoTts.checked ? '1' : '0');
+            writePref('core_auto_tts', chkAutoTts.checked ? '1' : '0');
             notify(chkAutoTts.checked ? '🗣️ เปิดอ่านออกเสียงอัตโนมัติ' : '🔇 ปิดอ่านออกเสียงอัตโนมัติ');
         });
         chkSoundFx.addEventListener('change', () => {
-            localStorage.setItem('gemini_sound_enabled', chkSoundFx.checked ? '1' : '0');
+            state.sound = chkSoundFx.checked;
+            writePref('homelab_sound_fx', chkSoundFx.checked ? '1' : '0');
+            updateSoundUI();
+            document.querySelectorAll('iframe').forEach((ifr) => {
+                try { ifr.contentWindow?.postMessage({ type: 'homelab_sound_fx', enabled: state.sound }, '*'); } catch (_) {}
+            });
             notify(chkSoundFx.checked ? '🔊 เปิดเสียงเอฟเฟกต์แล้ว' : '🔇 ปิดเสียงเอฟเฟกต์แล้ว');
         });
         chkHud.addEventListener('change', () => {
-            localStorage.setItem('core_hud_hidden', chkHud.checked ? '0' : '1');
+            writePref('core_hud_hidden', chkHud.checked ? '0' : '1');
             notify(chkHud.checked ? '👁️ แสดงลูกแก้ว 3D HUD' : '🙈 ซ่อนลูกแก้ว 3D HUD');
         });
         initWarpStudio(notify);
@@ -3754,18 +3800,26 @@ function loadSettingsView() {
         }
     }).catch(() => {});
 
-    let savedVoice = localStorage.getItem('core_tts_voice') || 'vachana:th_m_1';
-    fetch('/api/tts/voices').then(r => r.json()).then(d => {
+    const _prefsReady = window.LabPrefs ? window.LabPrefs.sync() : Promise.resolve();
+    let savedVoice = readPref('core_tts_voice', 'vachana:th_m_1');
+    Promise.all([
+        fetch('/api/tts/voices').then(r => r.json()).catch(() => null),
+        _prefsReady
+    ]).then(([d]) => {
         if (d && d.ok && Array.isArray(d.voices)) {
-            if (d.defaultVoice && localStorage.getItem('core_tts_v3_wahid') !== '1') {
+            const hasServerVoice = window.LabPrefs && window.LabPrefs.hasServerValue('core_tts_voice');
+            const hasLocalVoice = !!localStorage.getItem('core_tts_voice');
+            if (d.defaultVoice && !hasServerVoice && !hasLocalVoice && localStorage.getItem('core_tts_v3_wahid') !== '1') {
                 savedVoice = d.defaultVoice;
                 localStorage.setItem('core_tts_voice', savedVoice);
                 localStorage.setItem('core_tts_v3_wahid', '1');
+            } else {
+                savedVoice = readPref('core_tts_voice', savedVoice);
             }
             selVoice.innerHTML = d.voices.map(v => `<option value="${esc(v.id)}">${esc(v.name)}</option>`).join('');
             if ([...selVoice.options].some(o => o.value === savedVoice)) selVoice.value = savedVoice;
         }
-    }).catch(() => {});
+    });
 
     fetch('/api/gemini/memory').then(r => r.json()).then(d => {
         if (txtMemory) txtMemory.value = d.memory || '';
@@ -4240,11 +4294,20 @@ function initThinkSoundPicker(notify) {
     };
 
     sel.addEventListener('change', () => {
-        localStorage.setItem(S.KEY, sel.value);
+        if (window.LabPrefs) window.LabPrefs.set(S.KEY, sel.value);
+        else localStorage.setItem(S.KEY, sel.value);
         showDesc();
         notify(`🧠 เสียงตอน AI คิด: ${S.themes[sel.value].label}`);
         if (S.isPlaying()) play();
     });
+    if (window.LabPrefs) {
+        window.LabPrefs.onChange((changed) => {
+            if (S.KEY in changed && S.themes[changed[S.KEY]]) {
+                sel.value = changed[S.KEY];
+                showDesc();
+            }
+        });
+    }
     btn.addEventListener('click', () => {
         if (S.isPlaying()) {
             S.stop();

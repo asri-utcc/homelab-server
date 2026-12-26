@@ -68,6 +68,9 @@ sqlite_snap() {  # consistent copy of a live sqlite DB
   [[ -f "$1" ]] && command -v sqlite3 >/dev/null && sqlite3 "$1" ".backup '$STAGE/$(basename "$1")'" || true
 }
 sqlite_snap /home/dev/.gemini/antigravity-cli/conversation_summaries.db
+# Mizan POS (khaidee) Postgres — logical dump (restore: pg_restore -d khaidee --clean).
+docker exec khaidee-db pg_dump -U postgres -Fc khaidee > "$STAGE/khaidee.pgdump" 2>/dev/null \
+  || { rm -f "$STAGE/khaidee.pgdump"; log "WARN khaidee pg_dump failed"; }
 
 H=/home/dev
 PATHS=(
@@ -79,6 +82,7 @@ PATHS=(
   "$H/projects/stt-service"
   "$H/projects/homelab-agent"
   "$H/projects/homelab-server/gemini-web-mcp"
+  "$H/projects/khaidee"
   "$H/.gemini"
   "$H/storage/obsidian/Homelab-Vault"
   "$H/.pm2/dump.pm2"

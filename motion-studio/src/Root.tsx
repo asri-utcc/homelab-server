@@ -115,6 +115,11 @@ import {
   ThornPath,
   ThornPathProps,
 } from './projects/silhouette-thorn/ThornPath';
+import {
+  DEFAULT_WAHID_ANDROID_PROPS,
+  WahidAndroidGuide,
+  type WahidAndroidGuideProps,
+} from './projects/wahid-android-guide/WahidAndroidGuide';
 
 type SolarCompProps = SolarTimelineProps & Record<string, unknown>;
 type StoryCompProps = StorytellingProps & Record<string, unknown>;
@@ -631,6 +636,21 @@ export const RemotionRoot: React.FC = () => {
         defaultProps={DEFAULT_NO_INTERNET_PROPS as Partial<NoInternetFutureProps> & Record<string, unknown>}
         calculateMetadata={({ props }: { props: Partial<NoInternetFutureProps> & Record<string, unknown> }) => ({
           durationInFrames: Math.max(90, props.totalFrames || DEFAULT_NO_INTERNET_PROPS.totalFrames),
+          fps: props.fps || 30,
+          width: 1080,
+          height: 1920,
+        })}
+      />
+      <Composition
+        id="WahidAndroidGuide"
+        component={WahidAndroidGuide as React.ComponentType<Partial<WahidAndroidGuideProps> & Record<string, unknown>>}
+        durationInFrames={DEFAULT_WAHID_ANDROID_PROPS.totalFrames}
+        fps={30}
+        width={1080}
+        height={1920}
+        defaultProps={DEFAULT_WAHID_ANDROID_PROPS as Partial<WahidAndroidGuideProps> & Record<string, unknown>}
+        calculateMetadata={({ props }: { props: Partial<WahidAndroidGuideProps> & Record<string, unknown> }) => ({
+          durationInFrames: Math.max(90, props.totalFrames || DEFAULT_WAHID_ANDROID_PROPS.totalFrames),
           fps: props.fps || 30,
           width: 1080,
           height: 1920,

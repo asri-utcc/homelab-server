@@ -934,15 +934,19 @@ function addWater(ml = 250, date = bkkDate()) {
 }
 
 function watchDaily(days = 30) {
-    const since = dayStartTs(addDays(bkkDate(), -days));
-    const rows = db().prepare(`SELECT date((ts + ${TZ_OFFSET_MS}) / 1000, 'unixepoch') AS d, metric, SUM(value) AS v
-        FROM health_samples WHERE metric IN ('steps','active_calories') AND ts >= ? GROUP BY d, metric`).all(since);
+    const activity = personalDb.computeDailyActivityMap({ days: days + 1 });
     const map = {};
-    for (const r of rows) {
-        map[r.d] = map[r.d] || { steps: 0, activeKcal: 0 };
-        if (r.metric === 'steps') map[r.d].steps = Math.round(r.v);
-        else map[r.d].activeKcal = Math.round(r.v);
+    for (const [d, v] of Object.entries(activity.byDate || {})) {
+        map[d] = {
+            steps: Math.round(v.steps || 0),
+            activeKcal: Math.round(v.active_calories || 0),
+            distanceM: Math.round(v.distance_m || 0),
+            sources: v.sources || [],
+            hasOfficialAggregate: !!v.hasOfficialAggregate,
+            lastStepTs: v.lastStepTs || null,
+        };
     }
+    const since = dayStartTs(addDays(bkkDate(), -days));
     let exercise = [];
     try {
         exercise = db().prepare(`SELECT ts, end_ts, value_text, value FROM health_samples WHERE metric = 'exercise_session' AND ts >= ? ORDER BY ts`).all(since);
@@ -952,6 +956,7 @@ function watchDaily(days = 30) {
         map[d] = map[d] || { steps: 0, activeKcal: 0 };
         map[d].watchWorkouts = (map[d].watchWorkouts || 0) + 1;
     }
+    map._syncMeta = activity.syncMeta;
     return map;
 }
 
@@ -1191,6 +1196,7 @@ function buildToday(date = bkkDate()) {
             .map(({ body_json, ...w }) => ({ ...w, body: bodyForRow({ ...w, body_json }, s) })),
         steps: w.steps || 0,
         activeKcal: w.activeKcal || 0,
+        stepsSync: watch._syncMeta || null,
         stepGoal: progress.stepGoal,
         workouts,
         strength: strengthPlanFor(s, date),
@@ -1234,7 +1240,7 @@ function weeklyReport(endDate = bkkDate()) {
 }
 
 // ── Manager (routes + reminders) ─────────────────────────────────────────────
-function createWeightCoachManager({ pushManager = null, getHealthCoach = () => null, logger = console } = {}) {
+function createWeightCoachManager({ pushManager = null, phoneBridge = null, getHealthCoach = () => null, logger = console } = {}) {
     let timer = null;
     const fireMealHook = (meal) => {
         try { const hc = getHealthCoach && getHealthCoach(); if (hc && typeof hc.onMealLogged === 'function') hc.onMealLogged(meal); } catch (_) {}
@@ -1325,12 +1331,50 @@ function createWeightCoachManager({ pushManager = null, getHealthCoach = () => n
             });
         }
         if (due(r.stepsNudge, now)) {
-            once('steps', date, () => {
-                const d = today();
-                if (d.steps >= d.stepGoal * 0.6) return;
-                const need = d.stepGoal - d.steps;
-                notify({ title: '🚶 ออกไปเดินกันครับ', text: `วันนี้ ${d.steps.toLocaleString()} ก้าว ขาดอีก ${need.toLocaleString()} ก้าว ≈ เดินเร็ว ${Math.ceil(need / 110)} นาที — เดินหลังมื้อเย็นช่วยคุมน้ำตาลด้วยครับ`, tag: 'wl-steps' });
-            });
+            const key = `sent:steps:${date}`;
+            if (!kvGet(key, null)) {
+                (async () => {
+                    try {
+                        let d = buildToday(date);
+                        const sync = d.stepsSync || {};
+                        const needFresh = (d.steps === 0 || !sync.fresh || (sync.lastHealthSyncAt && Date.now() - sync.lastHealthSyncAt > 20 * 60000));
+                        if (needFresh && phoneBridge && typeof phoneBridge.callPhone === 'function') {
+                            try {
+                                await phoneBridge.callPhone('health.sync', { daysBack: 2 }, {
+                                    timeoutMs: 15000,
+                                    caller: 'weight_coach',
+                                    source: 'health',
+                                });
+                                d = buildToday(date);
+                            } catch (_) {}
+                        }
+                        if (kvGet(key, null)) return;
+                        const s2 = d.stepsSync || {};
+                        if (d.steps === 0 && !s2.fresh) {
+                            kvSet(key, Date.now());
+                            const lastAgo = s2.lastStepSampleTs
+                                ? `ข้อมูลก้าวล่าสุดเมื่อ ${bkkDate(s2.lastStepSampleTs)} ${bkkHm(s2.lastStepSampleTs)} น.`
+                                : 'ยังไม่เคยได้รับข้อมูลก้าวเดิน';
+                            notify({
+                                title: '🔄 ก้าวเดินวันนี้ยังไม่อัปเดต',
+                                text: `ระบบยังไม่ได้รับข้อมูลก้าวเดินของวันนี้จากมือถือ/Health Connect (${lastAgo}) — เปิดแอป Homelab หรือ Mi Fitness เพื่อซิงก์ก่อนนะครับ`,
+                                tag: 'wl-steps-stale',
+                            });
+                            return;
+                        }
+                        kvSet(key, Date.now());
+                        if (d.steps >= d.stepGoal * 0.6) return;
+                        const need = d.stepGoal - d.steps;
+                        notify({
+                            title: '🚶 ออกไปเดินกันครับ',
+                            text: `วันนี้ ${d.steps.toLocaleString()} ก้าว ขาดอีก ${need.toLocaleString()} ก้าว ≈ เดินเร็ว ${Math.ceil(need / 110)} นาที — เดินหลังมื้อเย็นช่วยคุมน้ำตาลด้วยครับ`,
+                            tag: 'wl-steps',
+                        });
+                    } catch (err) {
+                        logger.error('[WeightCoach] stepsNudge failed:', err.message);
+                    }
+                })();
+            }
         }
         const waterSlots = Array.isArray(r.waterTimes) && r.waterTimes.length ? r.waterTimes : ['11:00', '15:00'];
         if (r.water) {

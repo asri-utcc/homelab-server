@@ -205,24 +205,45 @@ object MobileSyncClient {
     suspend fun postLocationBatch(baseUrl: String, bodyJson: String, vault: SecureVault): Pair<Boolean, String> =
         postJsonAuthorized(baseUrl, "/api/mobile/location", bodyJson, vault)
 
-    suspend fun syncHealth(context: Context, baseUrl: String, vault: SecureVault, daysBack: Long = 7): SyncOutcome {
+    suspend fun syncHealth(context: Context, baseUrl: String, vault: SecureVault, daysBack: Long = 2): SyncOutcome {
         val avail = HealthConnectManager.getAvailability(context)
         if (avail != HealthConnectAvailability.AVAILABLE) {
             return SyncOutcome(ok = false, count = 0, message = "Health Connect unavailable")
         }
         val samples = HealthConnectManager.collectRecentSamples(context, daysBack)
-        if (samples.length() == 0) {
+        val total = samples.length()
+        if (total == 0) {
             return SyncOutcome(ok = true, count = 0, message = "No Health Connect records yet")
         }
-        val body = JSONObject().put("samples", samples).toString()
-        val (ok, res) = postJsonAuthorized(baseUrl, "/api/mobile/health/sync", body, vault)
-        if (ok) {
+        // Upload in bounded chunks (1,500 per POST). Daily aggregates & newest samples are at index 0
+        // so today's totals land on the server on the very first chunk.
+        val chunkSize = 1500
+        var sentCount = 0
+        var lastError = ""
+        var offset = 0
+        while (offset < total) {
+            val end = minOf(offset + chunkSize, total)
+            val chunk = JSONArray()
+            for (i in offset until end) {
+                chunk.put(samples.get(i))
+            }
+            val body = JSONObject().put("samples", chunk).toString()
+            val (ok, res) = postJsonAuthorized(baseUrl, "/api/mobile/health/sync", body, vault)
+            if (!ok) {
+                lastError = res
+                break
+            }
+            sentCount += (end - offset)
+            offset = end
+        }
+        val allOk = sentCount == total
+        if (sentCount > 0) {
             vault.lastHealthSyncAt = System.currentTimeMillis()
         }
         return SyncOutcome(
-            ok = ok,
-            count = samples.length(),
-            message = if (ok) "Synced ${samples.length()} health samples" else res
+            ok = allOk,
+            count = sentCount,
+            message = if (allOk) "Synced $sentCount health samples" else "Synced $sentCount/$total ($lastError)"
         )
     }
 

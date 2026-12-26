@@ -104,7 +104,7 @@ class HomelabBackgroundService : Service() {
             app.tailscale.start(app.vault)
         }
         if (action == ACTION_SYNC_NOW) {
-            scope.launch { performFullSync(forceHealth = true, forcePhotos = false) }
+            scope.launch { performFullSync(forceHealth = true, forcePhotos = false, healthDaysBack = 7L) }
         }
         if (action == ACTION_SYNC_PHOTOS) {
             scope.launch { performFullSync(forceHealth = false, forcePhotos = true) }
@@ -344,7 +344,8 @@ class HomelabBackgroundService : Service() {
             }
         }
 
-        // Worker 2: Periodic Phone Telemetry (15m) + Health Connect Sync (1h, 2 days back; 7 days every 6h)
+        // Worker 2: Periodic Phone Telemetry (15m) + Health Connect Sync (30m, 2 days back; 7 days every 6h)
+        // Cycle 0 always uses 2 days back so startup immediately delivers today's fresh steps + aggregates.
         syncJob = scope.launch {
             delay(5000L)
             var cycle = 0
@@ -353,9 +354,9 @@ class HomelabBackgroundService : Service() {
                 if (tsState.status == TunnelStatus.CONNECTED && tsState.localProxyUrl.isNotBlank()) {
                     val baseUrl = tsState.localProxyUrl
                     performFullSync(
-                        forceHealth = (cycle % 4 == 0),
+                        forceHealth = (cycle % 2 == 0),
                         forcePhotos = false,
-                        healthDaysBack = if (cycle % 24 == 0) 7L else 2L
+                        healthDaysBack = if (cycle > 0 && cycle % 24 == 0) 7L else 2L
                     )
                     runCatching { OfflineQueue.flush(this@HomelabBackgroundService, baseUrl, vault) }
                     cycle++
@@ -384,7 +385,39 @@ class HomelabBackgroundService : Service() {
                     scope.launch {
                         val baseUrl = app.tailscale.state.value.localProxyUrl.trimEnd('/')
                         if (baseUrl.isBlank()) return@launch
-                        val res = PhoneDataProvider.handleCommand(this@HomelabBackgroundService, app.vault, action, params)
+                        val res = if (action == "health.sync") {
+                            if (!app.vault.healthSyncEnabled) {
+                                PhoneCmdResult(
+                                    ok = false,
+                                    error = "ผู้ใช้ปิดสวิตช์ซิงก์ข้อมูลสุขภาพไว้ในหน้าตั้งค่าแอป",
+                                    disabledByUser = true
+                                )
+                            } else {
+                                val daysBack = params.optInt("daysBack", 2).coerceIn(1, 14).toLong()
+                                val hRes = MobileSyncClient.syncHealth(
+                                    this@HomelabBackgroundService,
+                                    baseUrl,
+                                    app.vault,
+                                    daysBack = daysBack
+                                )
+                                val granted = HealthConnectManager.getGrantedPermissions(this@HomelabBackgroundService)
+                                val bgGranted = HealthConnectManager.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND in granted
+                                PhoneCmdResult(
+                                    ok = hRes.ok,
+                                    data = JSONObject().apply {
+                                        put("count", hRes.count)
+                                        put("daysBack", daysBack)
+                                        put("message", hRes.message)
+                                        put("grantedPermissions", granted.size)
+                                        put("backgroundReadGranted", bgGranted)
+                                        put("appVersion", com.homelab.app.BuildConfig.VERSION_NAME)
+                                    },
+                                    error = if (hRes.ok) null else hRes.message
+                                )
+                            }
+                        } else {
+                            PhoneDataProvider.handleCommand(this@HomelabBackgroundService, app.vault, action, params)
+                        }
                         MobileSyncClient.replyBridgeCommand(baseUrl, cmdId, res, app.vault)
                     }
                 }

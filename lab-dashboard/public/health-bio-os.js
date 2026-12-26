@@ -774,9 +774,13 @@
     $('studio-steps-val').textContent = `${fmt(w.steps)} / ${fmt(w.stepGoal)} ก้าว (${stepPct}%)`;
     $('studio-steps-bar').style.width = `${stepPct}%`;
     const need = Math.max(0, w.stepGoal - w.steps);
+    const sSync = w.stepsSync || DASH.overview?.today?.stepsSync || null;
+    const syncHint = sSync && sSync.lastStepSampleTs
+      ? ` · ก้าวล่าสุด ${relTime(sSync.lastStepSampleTs)}${sSync.truncatedSyncSuspected ? ' ⚠️ แอปมือถือรุ่นเก่ายังไม่ซิงก์วันนี้' : ''}`
+      : '';
     $('studio-steps-sub').textContent = need > 0
-      ? `ขาดอีก ${fmt(need)} ก้าว ≈ เดินเร็ว ${Math.ceil(need / 110)} นาที · เฉลี่ย 7 วัน ${fmt(DASH.forensics.movement.recent7dAvgSteps)} ก้าว`
-      : '🎉 ถึงเป้าก้าวเดินวันนี้แล้วครับนายท่าน!';
+      ? `ขาดอีก ${fmt(need)} ก้าว ≈ เดินเร็ว ${Math.ceil(need / 110)} นาที · เฉลี่ย 7 วัน ${fmt(DASH.forensics.movement.recent7dAvgSteps)} ก้าว${syncHint}`
+      : `🎉 ถึงเป้าก้าวเดินวันนี้แล้วครับ!${syncHint}`;
 
     // Zone 2 Consensus & NEAT Deficit Card
     const z2 = DASH.science?.zone2Neat;
@@ -2052,13 +2056,43 @@
   $('btn-switch-mobile')?.addEventListener('click', goMobileClick);
   $('btn-mobile-banner-back')?.addEventListener('click', goMobileClick);
   $('btn-refresh')?.addEventListener('click', () => { toast('↻ กำลังอัปเดตข้อมูลล่าสุด…'); loadDashboard(); loadTravel(selectedDate); });
-  $('btn-sync-now')?.addEventListener('click', () => {
-    if (window.HomelabAndroid && typeof window.HomelabAndroid.triggerSyncNow === 'function') {
-      window.HomelabAndroid.triggerSyncNow();
-      toast('🔄 สั่งซิงก์มือถือ + Health Connect ทันทีแล้วขอรับ');
-      setTimeout(loadDashboard, 3500);
+  async function triggerLiveHealthSync(btnEl) {
+    const prevText = btnEl ? btnEl.textContent : '';
+    if (btnEl) { btnEl.disabled = true; btnEl.textContent = '⏳ ซิงก์...'; }
+    try {
+      if (window.HomelabAndroid && typeof window.HomelabAndroid.triggerSyncNow === 'function') {
+        window.HomelabAndroid.triggerSyncNow();
+      }
+      const res = await fetch('/api/personal/health/sync-now', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ daysBack: 2, caller: 'web' }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.ok) {
+        const steps = data.today && typeof data.today.steps === 'number' ? fmt(data.today.steps) : '—';
+        toast(`✅ ซิงก์ก้าวเดินล่าสุดแล้ว (${steps} ก้าว)`);
+        await loadDashboard();
+      } else if (data.needsAppUpdate) {
+        toast('⚠️ แอปมือถือรุ่นเก่ายังไม่รองรับซิงก์สด — กดอัปเดต Homelab v1.10.1+ ก่อนนะ');
+        if (window.HomelabAndroid && typeof window.HomelabAndroid.triggerSyncNow === 'function') {
+          setTimeout(loadDashboard, 3500);
+        }
+      } else {
+        toast(data.error ? `⚠️ ${data.error}` : '⚠️ ซิงก์จากมือถือไม่สำเร็จ (ลองเปิดแอป Homelab)');
+        if (window.HomelabAndroid && typeof window.HomelabAndroid.triggerSyncNow === 'function') {
+          setTimeout(loadDashboard, 3500);
+        }
+      }
+    } catch (err) {
+      toast(`⚠️ ${err.message || 'ซิงก์ไม่สำเร็จ'}`);
+    } finally {
+      if (btnEl) { btnEl.disabled = false; btnEl.textContent = prevText; }
     }
-  });
+  }
+  $('btn-sync-now')?.addEventListener('click', (e) => triggerLiveHealthSync(e.currentTarget));
+  $('btn-sync-steps-studio')?.addEventListener('click', (e) => triggerLiveHealthSync(e.currentTarget));
   $('btn-hc-perm')?.addEventListener('click', () => {
     if (window.HomelabAndroid && typeof window.HomelabAndroid.requestHealthConnectPermissions === 'function') {
       window.HomelabAndroid.requestHealthConnectPermissions();

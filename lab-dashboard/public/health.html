@@ -22,7 +22,7 @@
 <script src="/health-animations.js?v=20261227-1"></script>
 <script src="/health-gamify.js?v=20261227-1"></script>
 <script type="module" src="/health-avatar-3d.js?v=20261226-6"></script>
-<script src="/health-bio-os.js?v=20261227-1" defer></script>
+<script src="/health-bio-os.js?v=20261227-2" defer></script>
 <script src="/health-settings-studio.js?v=20261226-3" defer></script>
 <script src="/health-guide-modal.js?v=20261227-3" defer></script>
 <style>
@@ -929,7 +929,10 @@
       <div class="deck">
         <div class="deck-head">
           <h2>🚶 ก้าวเดิน NEAT &amp; เผาผลาญ Zone 2 (VT1 Consensus)</h2>
-          <span class="pill pill--ok" id="studio-steps-val">—</span>
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <span class="pill pill--ok" id="studio-steps-val">—</span>
+            <button type="button" class="btn btn--sm btn--ghost" id="btn-sync-steps-studio" title="ดึงยอดก้าวเดินล่าสุดจากมือถือ / Health Connect">🔄 ซิงก์ก้าว</button>
+          </div>
         </div>
         <div class="bar-track" style="height:10px;margin-bottom:8px;"><div class="bar-fill" id="studio-steps-bar" style="width:0%;background:linear-gradient(90deg,#10D998,#38BDF8);"></div></div>
         <div class="muted" style="font-size:12.5px;margin-bottom:10px;" id="studio-steps-sub">—</div>

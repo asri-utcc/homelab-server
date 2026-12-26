@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.health.connect.client.HealthConnectClient
+import androidx.health.connect.client.aggregate.AggregateMetric
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
 import androidx.health.connect.client.records.DistanceRecord
@@ -11,19 +12,26 @@ import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.records.HeartRateVariabilityRmssdRecord
 import androidx.health.connect.client.records.OxygenSaturationRecord
+import androidx.health.connect.client.records.Record
 import androidx.health.connect.client.records.RespiratoryRateRecord
 import androidx.health.connect.client.records.RestingHeartRateRecord
 import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
 import androidx.health.connect.client.records.WeightRecord
+import androidx.health.connect.client.request.AggregateGroupByPeriodRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDateTime
+import java.time.Period
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import kotlin.reflect.KClass
 
 enum class HealthConnectAvailability {
     AVAILABLE,
@@ -73,6 +81,42 @@ object HealthConnectManager {
     suspend fun hasAnyReadPermission(context: Context): Boolean {
         val granted = getGrantedPermissions(context)
         return REQUIRED_PERMISSIONS.any { it in granted }
+    }
+
+    suspend fun hasBackgroundReadPermission(context: Context): Boolean {
+        val granted = getGrantedPermissions(context)
+        return PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND in granted
+    }
+
+    /**
+     * Paginate through all Health Connect records in descending order (newest first!)
+     * so today's / latest data is ALWAYS fetched even when a 7-day window exceeds 1,000 records.
+     */
+    private suspend fun <T : Record> readAllRecords(
+        client: HealthConnectClient,
+        recordType: KClass<T>,
+        range: TimeRangeFilter,
+        maxRecords: Int = 5000,
+        maxPages: Int = 10
+    ): List<T> {
+        val all = mutableListOf<T>()
+        var pageToken: String? = null
+        var page = 0
+        do {
+            val resp = client.readRecords(
+                ReadRecordsRequest(
+                    recordType = recordType,
+                    timeRangeFilter = range,
+                    ascendingOrder = false,
+                    pageSize = 1000,
+                    pageToken = pageToken
+                )
+            )
+            all.addAll(resp.records)
+            pageToken = resp.pageToken
+            page++
+        } while (pageToken != null && all.size < maxRecords && page < maxPages)
+        return all
     }
 
     fun openInstallOrSettings(context: Context) {
@@ -126,11 +170,128 @@ object HealthConnectManager {
             })
         }
 
-        // 1. Steps
-        if (HealthPermission.getReadPermission(StepsRecord::class) in granted) {
+        // 0. Official Health Connect Daily Aggregates (cross-source deduplicated by Android OS!)
+        // Placed FIRST so chunked uploads deliver today's authoritative totals immediately.
+        val aggMetrics = mutableSetOf<AggregateMetric<*>>()
+        val canReadSteps = HealthPermission.getReadPermission(StepsRecord::class) in granted
+        val canReadDist = HealthPermission.getReadPermission(DistanceRecord::class) in granted
+        val canReadAcal = HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class) in granted
+        val canReadTcal = HealthPermission.getReadPermission(TotalCaloriesBurnedRecord::class) in granted
+        if (canReadSteps) aggMetrics.add(StepsRecord.COUNT_TOTAL)
+        if (canReadDist) aggMetrics.add(DistanceRecord.DISTANCE_TOTAL)
+        if (canReadAcal) aggMetrics.add(ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL)
+        if (canReadTcal) aggMetrics.add(TotalCaloriesBurnedRecord.ENERGY_TOTAL)
+
+        if (aggMetrics.isNotEmpty()) {
             runCatching {
-                val resp = client.readRecords(ReadRecordsRequest(StepsRecord::class, timeRangeFilter = range))
-                for (r in resp.records) {
+                val zone = ZoneId.systemDefault()
+                val nowLocal = LocalDateTime.now(zone)
+                val todayDate = nowLocal.toLocalDate()
+                val todayKey = todayDate.format(DateTimeFormatter.ISO_LOCAL_DATE)
+                val startLocal = todayDate.minusDays((daysBack.coerceIn(1, 30) - 1)).atStartOfDay()
+                val endLocal = if (nowLocal.isAfter(startLocal)) nowLocal else startLocal.plusSeconds(1)
+                val buckets = client.aggregateGroupByPeriod(
+                    AggregateGroupByPeriodRequest(
+                        metrics = aggMetrics,
+                        timeRangeFilter = TimeRangeFilter.between(startLocal, endLocal),
+                        timeRangeSlicer = Period.ofDays(1)
+                    )
+                )
+                var sawTodaySteps = false
+                for (b in buckets.reversed()) {
+                    val dayKey = b.startTime.toLocalDate().format(DateTimeFormatter.ISO_LOCAL_DATE)
+                    val bStartMs = b.startTime.atZone(zone).toInstant().toEpochMilli()
+                    val bEndMs = b.endTime.atZone(zone).toInstant().toEpochMilli()
+                    val origins = b.result.dataOrigins.map { it.packageName }.sorted()
+                    val meta = JSONObject().apply {
+                        put("date", dayKey)
+                        put("dataOrigins", JSONArray(origins))
+                        put("aggregated", true)
+                    }
+                    if (canReadSteps) {
+                        val sCount = b.result[StepsRecord.COUNT_TOTAL]
+                        if (sCount != null) {
+                            if (dayKey == todayKey) sawTodaySteps = true
+                            addSample(
+                                uid = "steps_daily:$dayKey",
+                                ts = bStartMs,
+                                endTs = bEndMs,
+                                metric = "steps_daily_agg",
+                                value = sCount.toDouble(),
+                                unit = "steps",
+                                sourceApp = "health_connect_aggregate",
+                                metadata = meta
+                            )
+                        }
+                    }
+                    if (canReadDist) {
+                        val dMeters = b.result[DistanceRecord.DISTANCE_TOTAL]?.inMeters
+                        if (dMeters != null) {
+                            addSample(
+                                uid = "dist_daily:$dayKey",
+                                ts = bStartMs,
+                                endTs = bEndMs,
+                                metric = "distance_daily_agg",
+                                value = dMeters,
+                                unit = "m",
+                                sourceApp = "health_connect_aggregate",
+                                metadata = meta
+                            )
+                        }
+                    }
+                    if (canReadAcal) {
+                        val aKcal = b.result[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]?.inKilocalories
+                        if (aKcal != null) {
+                            addSample(
+                                uid = "acal_daily:$dayKey",
+                                ts = bStartMs,
+                                endTs = bEndMs,
+                                metric = "active_calories_daily_agg",
+                                value = aKcal,
+                                unit = "kcal",
+                                sourceApp = "health_connect_aggregate",
+                                metadata = meta
+                            )
+                        }
+                    }
+                    if (canReadTcal) {
+                        val tKcal = b.result[TotalCaloriesBurnedRecord.ENERGY_TOTAL]?.inKilocalories
+                        if (tKcal != null) {
+                            addSample(
+                                uid = "tcal_daily:$dayKey",
+                                ts = bStartMs,
+                                endTs = bEndMs,
+                                metric = "total_calories_daily_agg",
+                                value = tKcal,
+                                unit = "kcal",
+                                sourceApp = "health_connect_aggregate",
+                                metadata = meta
+                            )
+                        }
+                    }
+                }
+                // Explicitly confirm today's sync succeeded even if user truly has 0 steps so far today
+                if (canReadSteps && !sawTodaySteps) {
+                    val todayStartMs = todayDate.atStartOfDay(zone).toInstant().toEpochMilli()
+                    addSample(
+                        uid = "steps_daily:$todayKey",
+                        ts = todayStartMs,
+                        endTs = now.toEpochMilli(),
+                        metric = "steps_daily_agg",
+                        value = 0.0,
+                        unit = "steps",
+                        sourceApp = "health_connect_aggregate",
+                        metadata = JSONObject().put("date", todayKey).put("aggregated", true).put("emptyToday", true)
+                    )
+                }
+            }
+        }
+
+        // 1. Steps (paginated, newest first)
+        if (canReadSteps) {
+            runCatching {
+                val records = readAllRecords(client, StepsRecord::class, range, maxRecords = 5000)
+                for (r in records) {
                     val srcApp = r.metadata.dataOrigin.packageName
                     val srcDev = r.metadata.device?.model.orEmpty()
                     addSample(
@@ -147,16 +308,16 @@ object HealthConnectManager {
             }
         }
 
-        // 2. Heart Rate (cap to reasonable density per sync)
+        // 2. Heart Rate (paginated, newest first so recent HR is never dropped)
         if (HealthPermission.getReadPermission(HeartRateRecord::class) in granted) {
             runCatching {
-                val resp = client.readRecords(ReadRecordsRequest(HeartRateRecord::class, timeRangeFilter = range))
+                val records = readAllRecords(client, HeartRateRecord::class, range, maxRecords = 2000)
                 var count = 0
-                for (r in resp.records) {
+                for (r in records) {
                     val srcApp = r.metadata.dataOrigin.packageName
                     val srcDev = r.metadata.device?.model.orEmpty()
                     val step = if (r.samples.size > 60) (r.samples.size / 60).coerceAtLeast(1) else 1
-                    r.samples.forEachIndexed { idx, s ->
+                    r.samples.asReversed().forEachIndexed { idx, s ->
                         if (idx % step == 0 && count < 1200) {
                             count++
                             addSample(
@@ -170,6 +331,7 @@ object HealthConnectManager {
                             )
                         }
                     }
+                    if (count >= 1200) break
                 }
             }
         }
@@ -177,8 +339,8 @@ object HealthConnectManager {
         // 3. Resting Heart Rate
         if (HealthPermission.getReadPermission(RestingHeartRateRecord::class) in granted) {
             runCatching {
-                val resp = client.readRecords(ReadRecordsRequest(RestingHeartRateRecord::class, timeRangeFilter = range))
-                for (r in resp.records) {
+                val records = readAllRecords(client, RestingHeartRateRecord::class, range, maxRecords = 1000)
+                for (r in records) {
                     addSample(
                         uid = "rhr:${r.metadata.id}",
                         ts = r.time.toEpochMilli(),
@@ -195,8 +357,8 @@ object HealthConnectManager {
         // 4. HRV RMSSD (Ring & Watch ready)
         if (HealthPermission.getReadPermission(HeartRateVariabilityRmssdRecord::class) in granted) {
             runCatching {
-                val resp = client.readRecords(ReadRecordsRequest(HeartRateVariabilityRmssdRecord::class, timeRangeFilter = range))
-                for (r in resp.records) {
+                val records = readAllRecords(client, HeartRateVariabilityRmssdRecord::class, range, maxRecords = 1000)
+                for (r in records) {
                     addSample(
                         uid = "hrv:${r.metadata.id}",
                         ts = r.time.toEpochMilli(),
@@ -213,8 +375,8 @@ object HealthConnectManager {
         // 5. SpO2
         if (HealthPermission.getReadPermission(OxygenSaturationRecord::class) in granted) {
             runCatching {
-                val resp = client.readRecords(ReadRecordsRequest(OxygenSaturationRecord::class, timeRangeFilter = range))
-                for (r in resp.records) {
+                val records = readAllRecords(client, OxygenSaturationRecord::class, range, maxRecords = 1000)
+                for (r in records) {
                     addSample(
                         uid = "spo2:${r.metadata.id}",
                         ts = r.time.toEpochMilli(),
@@ -231,8 +393,8 @@ object HealthConnectManager {
         // 6. Sleep Sessions with Stages (Deep / REM / Light / Awake)
         if (HealthPermission.getReadPermission(SleepSessionRecord::class) in granted) {
             runCatching {
-                val resp = client.readRecords(ReadRecordsRequest(SleepSessionRecord::class, timeRangeFilter = range))
-                for (r in resp.records) {
+                val records = readAllRecords(client, SleepSessionRecord::class, range, maxRecords = 500)
+                for (r in records) {
                     val totalMin = Duration.between(r.startTime, r.endTime).toMinutes().coerceAtLeast(0)
                     var deepMin = 0L
                     var remMin = 0L
@@ -273,11 +435,11 @@ object HealthConnectManager {
             }
         }
 
-        // 7. Distance
-        if (HealthPermission.getReadPermission(DistanceRecord::class) in granted) {
+        // 7. Distance (paginated, newest first)
+        if (canReadDist) {
             runCatching {
-                val resp = client.readRecords(ReadRecordsRequest(DistanceRecord::class, timeRangeFilter = range))
-                for (r in resp.records) {
+                val records = readAllRecords(client, DistanceRecord::class, range, maxRecords = 5000)
+                for (r in records) {
                     addSample(
                         uid = "dist:${r.metadata.id}",
                         ts = r.startTime.toEpochMilli(),
@@ -292,11 +454,11 @@ object HealthConnectManager {
             }
         }
 
-        // 8. Active & Total Calories
-        if (HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class) in granted) {
+        // 8. Active & Total Calories (paginated, newest first)
+        if (canReadAcal) {
             runCatching {
-                val resp = client.readRecords(ReadRecordsRequest(ActiveCaloriesBurnedRecord::class, timeRangeFilter = range))
-                for (r in resp.records) {
+                val records = readAllRecords(client, ActiveCaloriesBurnedRecord::class, range, maxRecords = 5000)
+                for (r in records) {
                     addSample(
                         uid = "acal:${r.metadata.id}",
                         ts = r.startTime.toEpochMilli(),
@@ -310,10 +472,10 @@ object HealthConnectManager {
                 }
             }
         }
-        if (HealthPermission.getReadPermission(TotalCaloriesBurnedRecord::class) in granted) {
+        if (canReadTcal) {
             runCatching {
-                val resp = client.readRecords(ReadRecordsRequest(TotalCaloriesBurnedRecord::class, timeRangeFilter = range))
-                for (r in resp.records) {
+                val records = readAllRecords(client, TotalCaloriesBurnedRecord::class, range, maxRecords = 2000)
+                for (r in records) {
                     addSample(
                         uid = "tcal:${r.metadata.id}",
                         ts = r.startTime.toEpochMilli(),
@@ -331,8 +493,8 @@ object HealthConnectManager {
         // 9. Workouts / Exercise Sessions
         if (HealthPermission.getReadPermission(ExerciseSessionRecord::class) in granted) {
             runCatching {
-                val resp = client.readRecords(ReadRecordsRequest(ExerciseSessionRecord::class, timeRangeFilter = range))
-                for (r in resp.records) {
+                val records = readAllRecords(client, ExerciseSessionRecord::class, range, maxRecords = 500)
+                for (r in records) {
                     val mins = Duration.between(r.startTime, r.endTime).toMinutes().coerceAtLeast(1)
                     addSample(
                         uid = "ex:${r.metadata.id}",
@@ -353,8 +515,8 @@ object HealthConnectManager {
         // 10. Body Weight & Respiratory Rate
         if (HealthPermission.getReadPermission(WeightRecord::class) in granted) {
             runCatching {
-                val resp = client.readRecords(ReadRecordsRequest(WeightRecord::class, timeRangeFilter = range))
-                for (r in resp.records) {
+                val records = readAllRecords(client, WeightRecord::class, range, maxRecords = 500)
+                for (r in records) {
                     addSample(
                         uid = "weight:${r.metadata.id}",
                         ts = r.time.toEpochMilli(),
@@ -369,8 +531,8 @@ object HealthConnectManager {
         }
         if (HealthPermission.getReadPermission(RespiratoryRateRecord::class) in granted) {
             runCatching {
-                val resp = client.readRecords(ReadRecordsRequest(RespiratoryRateRecord::class, timeRangeFilter = range))
-                for (r in resp.records) {
+                val records = readAllRecords(client, RespiratoryRateRecord::class, range, maxRecords = 500)
+                for (r in records) {
                     addSample(
                         uid = "resp:${r.metadata.id}",
                         ts = r.time.toEpochMilli(),

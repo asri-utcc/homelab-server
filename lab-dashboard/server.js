@@ -64,8 +64,8 @@ let healthAiCoach = null;
 const personalMap = createPersonalMapManager({ pushManager, getVoiceCall: () => voiceCall });
 const { createWeightCoachManager } = require('./weight-coach-manager');
 const { createHealthAiCoach } = require('./health-ai-coach');
-const weightCoach = createWeightCoachManager({ pushManager, getHealthCoach: () => healthAiCoach });
-healthAiCoach = createHealthAiCoach({ pushManager, weightCoach, getVoiceCall: () => voiceCall, personalMap });
+const weightCoach = createWeightCoachManager({ pushManager, phoneBridge, getHealthCoach: () => healthAiCoach });
+healthAiCoach = createHealthAiCoach({ pushManager, phoneBridge, weightCoach, getVoiceCall: () => voiceCall, personalMap });
 voiceCall = createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneBridge, agentHubManager, personalMap, weightCoach, healthAiCoach, autoModelId: aiRouter.AUTO_MODEL_ID });
 const { createOverviewManager } = require('./overview-manager');
 const {
@@ -2569,7 +2569,7 @@ const server = http.createServer(async (req, res) => {
             return sendJson(res, 200, { ...out, driving: personalMap.drivingHint() });
         }
         if (req.method === 'POST' && p === '/api/mobile/health/sync') {
-            const body = await readJsonBody(req, 4 * 1024 * 1024);
+            const body = await readJsonBody(req, 12 * 1024 * 1024);
             const samples = Array.isArray(body) ? body : (body && Array.isArray(body.samples) ? body.samples : []);
             return sendJson(res, 200, personalDb.ingestHealthBatch(samples));
         }
@@ -2786,6 +2786,28 @@ const server = http.createServer(async (req, res) => {
                 source: 'battery',
             });
             return sendJson(res, out && out.ok ? 200 : 502, out);
+        }
+        if (req.method === 'POST' && p === '/api/personal/health/sync-now') {
+            // Trigger live Health Connect sync on the connected Homelab Android app (v1.10.1+)
+            const body = await readJsonBody(req, 16 * 1024).catch(() => ({}));
+            const rawDays = Number(body && body.daysBack);
+            const daysBack = Number.isFinite(rawDays) && rawDays >= 1 ? Math.min(Math.round(rawDays), 14) : 2;
+            const out = await phoneBridge.callPhone('health.sync', { daysBack }, {
+                timeoutMs: 28000,
+                caller: (body && body.caller) || 'web',
+                source: 'health',
+            });
+            const overview = personalDb.buildOverview();
+            const needsAppUpdate = !!(out && !out.ok && /ไม่รู้จักคำสั่ง\s+health\.sync/i.test(String(out.error || '')));
+            return sendJson(res, out && out.ok ? 200 : (needsAppUpdate ? 426 : 502), {
+                ok: !!(out && out.ok),
+                needsAppUpdate,
+                phone: out,
+                today: overview.today,
+                error: needsAppUpdate
+                    ? 'แอป Homelab บนมือถือยังเป็นรุ่นเก่า — กรุณาอัปเดตเป็น v1.10.1 ขึ้นไปเพื่อรองรับการซิงก์ก้าวเดินสดและแก้บั๊ก 1,000 แถว'
+                    : (out && !out.ok ? out.error : undefined),
+            });
         }
         if (req.method === 'GET' && p === '/api/personal/phone/audit') {
             const limit = Number(url.searchParams.get('limit') || 40);

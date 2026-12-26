@@ -928,14 +928,9 @@ function analyzeForensics(date = bkkDate(), overview = null, weightData = null) 
     const yestMeals = mealByDay.get(yesterday) || { count: 0, kcal: 0 };
     const waterDays7d = d.prepare('SELECT COUNT(*) AS c, COALESCE(AVG(water_ml), 0) AS avg_ml FROM wl_daily WHERE date >= ? AND water_ml > 0').get(addDays(date, -6));
 
-    // 3. Movement & Step Forensics (14 days)
-    const stepRows = d.prepare(`
-        SELECT date((ts + ${TZ_OFFSET_MS}) / 1000, 'unixepoch') AS d, ROUND(SUM(value)) AS steps
-        FROM health_samples
-        WHERE metric = 'steps' AND ts >= ?
-        GROUP BY d ORDER BY d DESC
-    `).all(since14Ts);
-    const stepMap = new Map(stepRows.map((r) => [r.d, Number(r.steps || 0)]));
+    // 3. Movement & Step Forensics (14 days, deduplicated across phone + watch sources)
+    const activity15 = personalDb.computeDailyActivityMap({ days: 15, nowMs: now });
+    const stepMap = new Map(Object.entries(activity15.byDate || {}).map(([dKey, v]) => [dKey, Math.round(v.steps || 0)]));
     const recentVals = [];
     const priorVals = [];
     for (let i = 1; i <= 7; i++) {
@@ -953,9 +948,10 @@ function analyzeForensics(date = bkkDate(), overview = null, weightData = null) 
 
     // 4. Sensor Sync Health Forensics
     const hrLast = d.prepare("SELECT MAX(ts) AS t, AVG(value) AS avg_v FROM health_samples WHERE metric = 'heart_rate'").get();
-    const stepsLast = d.prepare("SELECT MAX(ts) AS t FROM health_samples WHERE metric = 'steps'").get();
+    const stepsLast = d.prepare("SELECT MAX(COALESCE(end_ts, ts)) AS t FROM health_samples WHERE metric IN ('steps', 'steps_daily_agg')").get();
     const hrStaleHours = hrLast && hrLast.t ? Math.round((now - hrLast.t) / 3600000) : null;
     const stepsStaleHours = stepsLast && stepsLast.t ? Math.round((now - stepsLast.t) / 3600000) : null;
+    const stepsSync = activity15.syncMeta || null;
     const scaleBle = (wd.scale && wd.scale.ble) || {};
     const latestWeightRow = (wd.weightLogs || [])[0] || null;
     const scaleMissingZ250 = !!(latestWeightRow && latestWeightRow.body && !latestWeightRow.body.z250);
@@ -1004,6 +1000,7 @@ function analyzeForensics(date = bkkDate(), overview = null, weightData = null) 
             hrHistoricalAvg: hrLast && hrLast.avg_v ? Math.round(hrLast.avg_v) : null,
             stepsLastTs: stepsLast ? stepsLast.t : null,
             stepsStaleHours,
+            stepsSync,
             scaleBridgeOnline: !!scaleBle.bridgeOnline,
             scaleRssi: scaleBle.rssi ?? null,
             scaleWeakSignal: scaleBle.rssi != null && scaleBle.rssi < -90,
@@ -1498,6 +1495,7 @@ function buildAiDiagnosisPrompt(state, { focus = '' } = {}) {
 // ── Manager Factory ──────────────────────────────────────────────────────────
 function createHealthAiCoach({
     pushManager = null,
+    phoneBridge = null,
     weightCoach = null,
     getVoiceCall = () => null,
     personalMap = null,
@@ -2326,20 +2324,65 @@ function createHealthAiCoach({
             }
         }
 
-        // 4. Sedentary / Evening Step Rescue Call
+        // 4. Sedentary / Evening Step Rescue Call (with on-demand live sync + stale-data guard)
         if (tr.stepRescue && tr.stepRescue.enabled && isHmInWindow(nowHm, tr.stepRescue.time, 45)) {
-            const st = getState();
-            const minStepRatio = Math.max(0.15, Math.min(0.95, (Number(tr.stepRescue.minStepPct) || 50) / 100));
-            if (st.weight.steps < st.weight.stepGoal * minStepRatio) {
-                const need = st.weight.stepGoal - st.weight.steps;
-                await runOnce('stepRescue', async () => dispatchIntervention({
-                    triggerKey: 'stepRescue',
-                    tier: 'call',
-                    channel: tr.stepRescue.channel || 'call',
-                    title: '🚶 ก้าวเดินวันนี้ยังน้อยกว่าครึ่งเป้าครับ',
-                    message: `ตอนนี้เดินไป ${st.weight.steps.toLocaleString()} ก้าว ขาดอีก ${need.toLocaleString()} ก้าว ออกไปเดินเร็ว 20 นาทีช่วงเย็นนี้ช่วยเผาผลาญและทำให้นอนหลับลึกขึ้นคืนนี้ด้วยครับ`,
-                    urgency: 'important',
-                }));
+            const sentKey = `hc_sent:stepRescue:${date}`;
+            if (!kvGet(sentKey, null)) {
+                let st = getState();
+                const minStepRatio = Math.max(0.15, Math.min(0.95, (Number(tr.stepRescue.minStepPct) || 50) / 100));
+                const syncInfo = (st.weight && st.weight.stepsSync) || (st.forensics && st.forensics.sensors && st.forensics.sensors.stepsSync) || {};
+                const syncAgeMs = syncInfo.lastHealthSyncAt ? (nowMs - syncInfo.lastHealthSyncAt) : Infinity;
+
+                // Try pulling fresh steps from the phone before judging or calling!
+                if (
+                    (st.weight.steps < st.weight.stepGoal * minStepRatio)
+                    && (st.weight.steps === 0 || !syncInfo.fresh || syncAgeMs > 20 * 60000)
+                    && phoneBridge
+                    && typeof phoneBridge.callPhone === 'function'
+                ) {
+                    try {
+                        await phoneBridge.callPhone('health.sync', { daysBack: 2 }, {
+                            timeoutMs: 18000,
+                            caller: 'health_coach',
+                            source: 'health',
+                        });
+                        cachedState = null;
+                        st = getState();
+                    } catch (_) {}
+                }
+
+                const freshSync = (st.weight && st.weight.stepsSync) || (st.forensics && st.forensics.sensors && st.forensics.sensors.stepsSync) || {};
+                if (st.weight.steps < st.weight.stepGoal * minStepRatio) {
+                    if (st.weight.steps === 0 && !freshSync.fresh) {
+                        // NEVER call & claim "0 steps" when today's Health Connect data hasn't synced yet!
+                        const staleKey = `hc_sent:stepSyncStale:${date}`;
+                        if (!kvGet(staleKey, null)) {
+                            kvSet(staleKey, nowMs);
+                            const lastLabel = freshSync.lastStepSampleTs
+                                ? `${bkkDate(freshSync.lastStepSampleTs)} ${bkkHm(freshSync.lastStepSampleTs)} น.`
+                                : 'ยังไม่มีข้อมูล';
+                            const r = await dispatchIntervention({
+                                triggerKey: 'stepSyncStale',
+                                tier: 'nudge',
+                                channel: 'push',
+                                title: '🔄 ข้อมูลก้าวเดินวันนี้ยังไม่ซิงก์',
+                                message: `ระบบยังไม่ได้รับข้อมูลก้าวเดินของวันนี้จาก Health Connect (ข้อมูลก้าวล่าสุดเมื่อ ${lastLabel}) จึงยังไม่โทรเตือนก้าวเดิน — ลองเปิดแอป Homelab / Mi Fitness เพื่อซิงก์ครับ`,
+                                urgency: 'info',
+                            });
+                            fired.push({ key: 'stepSyncStale', res: r });
+                        }
+                    } else {
+                        const need = st.weight.stepGoal - st.weight.steps;
+                        await runOnce('stepRescue', async () => dispatchIntervention({
+                            triggerKey: 'stepRescue',
+                            tier: 'call',
+                            channel: tr.stepRescue.channel || 'call',
+                            title: '🚶 ก้าวเดินวันนี้ยังน้อยกว่าครึ่งเป้าครับ',
+                            message: `ตอนนี้เดินไป ${st.weight.steps.toLocaleString()} ก้าว ขาดอีก ${need.toLocaleString()} ก้าว ออกไปเดินเร็ว 20 นาทีช่วงเย็นนี้ช่วยเผาผลาญและทำให้นอนหลับลึกขึ้นคืนนี้ด้วยครับ`,
+                            urgency: 'important',
+                        }));
+                    }
+                }
             }
         }
 

@@ -1761,7 +1761,7 @@ function ingestHealthBatch(samples = []) {
     let latestWeight = null;
     db.exec('BEGIN IMMEDIATE');
     try {
-        for (const s of samples.slice(0, 5000)) {
+        for (const s of samples.slice(0, 25000)) {
             if (!s || typeof s !== 'object') continue;
             const metric = String(s.metric || '').trim().toLowerCase().slice(0, 48);
             const ts = numOrNull(s.ts);
@@ -1812,6 +1812,236 @@ function queryHealthSamples({ metric = '', days = 7, limit = 500 } = {}) {
     }));
 }
 
+function normalizeActivitySource(sourceApp = '') {
+    const raw = String(sourceApp || '').trim().toLowerCase();
+    if (!raw) return 'unknown';
+    if (raw.startsWith('com.android.healthconnect.phone')) return 'android_phone';
+    if (raw.startsWith('com.google.android.apps.fitness')) return 'google_fit';
+    if (raw.startsWith('com.xiaomi.wearable') || raw.startsWith('com.mi.health')) return 'xiaomi_wearable';
+    return raw;
+}
+
+const AGG_METRIC_MAP = {
+    steps_daily_agg: 'steps',
+    active_calories_daily_agg: 'active_calories',
+    distance_daily_agg: 'distance_m',
+    total_calories_daily_agg: 'total_calories',
+};
+
+/**
+ * Deduplicated daily totals for cumulative activity metrics (steps, active_calories, distance_m, total_calories).
+ *
+ * Why:
+ * 1) Android 16 phone sensor (`com.android.healthconnect.phone.*`) and Mi Fitness (`com.xiaomi.wearable`)
+ *    both write overlapping records for the exact same walking intervals into Health Connect.
+ *    Naive SUM(value) double-counts every day (~2x).
+ * 2) When the Android app (v1.10.1+) sends Health Connect's official deduplicated daily aggregate
+ *    (`steps_daily_agg`, etc. from `aggregateGroupByPeriod`), we prefer it whenever fresh; otherwise
+ *    we deduplicate raw records across sources in 30-minute time buckets (max per bucket across sources)
+ *    so carrying phone+watch never double-counts while wearing only one still counts!
+ */
+function computeDailyActivityMap({ days = 30, nowMs = Date.now() } = {}) {
+    const db = ensureDb();
+    const safeDays = Math.max(1, Math.min(365, Number(days) || 30));
+    const startOfToday = dayStartMs(nowMs);
+    const todayKey = dateKeyBangkok(nowMs);
+    const sinceMs = startOfToday - (safeDays - 1) * 86400 * 1000;
+
+    const rows = db.prepare(`
+        SELECT ts, end_ts, metric, value, source_app, ingested_at
+        FROM health_samples
+        WHERE metric IN (
+            'steps', 'active_calories', 'distance_m', 'total_calories',
+            'steps_daily_agg', 'active_calories_daily_agg', 'distance_daily_agg', 'total_calories_daily_agg'
+        )
+        AND ts >= ?
+        ORDER BY ts ASC
+    `).all(sinceMs);
+
+    // Structure per day -> per metric
+    // { buckets: Map<bucketKey, Map<sourceGroup, sum>>, longBySource: Map<sourceGroup, sum>, sources: Set, maxRawTs, maxRawIng, aggVal, aggEndTs, aggIng }
+    const acc = new Map();
+    const getSlot = (dKey, baseMetric) => {
+        let dayObj = acc.get(dKey);
+        if (!dayObj) {
+            dayObj = {};
+            acc.set(dKey, dayObj);
+        }
+        if (!dayObj[baseMetric]) {
+            dayObj[baseMetric] = {
+                buckets: new Map(),
+                longBySource: new Map(),
+                sources: new Set(),
+                maxRawTs: 0,
+                maxRawIng: 0,
+                aggVal: null,
+                aggEndTs: 0,
+                aggIng: 0,
+            };
+        }
+        return dayObj[baseMetric];
+    };
+
+    for (const r of rows) {
+        const val = Number(r.value || 0);
+        if (!Number.isFinite(val) || val < 0) continue;
+        const dKey = dateKeyBangkok(r.ts);
+        const mappedAgg = AGG_METRIC_MAP[r.metric];
+        if (mappedAgg) {
+            const slot = getSlot(dKey, mappedAgg);
+            const ing = Number(r.ingested_at || 0);
+            const endTs = Number(r.end_ts || r.ts || 0);
+            if (slot.aggVal === null || ing >= slot.aggIng) {
+                slot.aggVal = val;
+                slot.aggEndTs = endTs;
+                slot.aggIng = ing;
+            }
+            slot.sources.add('health_connect_aggregate');
+            continue;
+        }
+
+        if (val <= 0) continue;
+        const slot = getSlot(dKey, r.metric);
+        const src = normalizeActivitySource(r.source_app);
+        slot.sources.add(src);
+        const endTs = Number(r.end_ts || r.ts);
+        if (endTs > slot.maxRawTs) slot.maxRawTs = endTs;
+        const ing = Number(r.ingested_at || 0);
+        if (ing > slot.maxRawIng) slot.maxRawIng = ing;
+
+        const durMs = r.end_ts && r.end_ts > r.ts ? (r.end_ts - r.ts) : 0;
+        if (durMs > 40 * 60 * 1000) {
+            // Coarse / multi-hour summary record: track per source separately from 30-min buckets
+            slot.longBySource.set(src, (slot.longBySource.get(src) || 0) + val);
+        } else {
+            const bIdx = Math.floor((Number(r.ts) + 420 * 60 * 1000) / (30 * 60 * 1000));
+            let bySrc = slot.buckets.get(bIdx);
+            if (!bySrc) {
+                bySrc = new Map();
+                slot.buckets.set(bIdx, bySrc);
+            }
+            bySrc.set(src, (bySrc.get(src) || 0) + val);
+        }
+    }
+
+    const byDate = {};
+    for (const [dKey, metricsObj] of acc.entries()) {
+        const out = {
+            steps: 0,
+            active_calories: 0,
+            distance_m: 0,
+            total_calories: 0,
+            sources: [],
+            hasOfficialAggregate: false,
+            lastStepTs: null,
+        };
+        const sourceUnion = new Set();
+        for (const baseMetric of ['steps', 'active_calories', 'distance_m', 'total_calories']) {
+            const slot = metricsObj[baseMetric];
+            if (!slot) continue;
+            for (const s of slot.sources) sourceUnion.add(s);
+
+            let bucketSum = 0;
+            for (const bySrc of slot.buckets.values()) {
+                let bMax = 0;
+                for (const v of bySrc.values()) if (v > bMax) bMax = v;
+                bucketSum += bMax;
+            }
+            let longMax = 0;
+            for (const v of slot.longBySource.values()) if (v > longMax) longMax = v;
+            const rawDedup = Math.max(bucketSum, longMax);
+
+            let finalVal = rawDedup;
+            if (slot.aggVal !== null) {
+                if (baseMetric === 'steps') out.hasOfficialAggregate = true;
+                // Prefer Google Health Connect's official cross-source aggregate;
+                // if today already has newer raw intervals after aggEndTs, don't under-report.
+                if (dKey === todayKey && slot.maxRawTs > slot.aggEndTs + 5 * 60 * 1000) {
+                    finalVal = Math.max(slot.aggVal, rawDedup);
+                } else {
+                    finalVal = slot.aggVal;
+                }
+            }
+
+            out[baseMetric] = Math.round(finalVal * 10) / 10;
+            if (baseMetric === 'steps') {
+                const latestTs = Math.max(slot.maxRawTs || 0, slot.aggEndTs || 0);
+                out.lastStepTs = latestTs > 0 ? latestTs : null;
+            }
+        }
+        out.steps = Math.round(out.steps);
+        out.active_calories = Math.round(out.active_calories);
+        out.total_calories = Math.round(out.total_calories);
+        out.distance_m = Math.round(out.distance_m);
+        out.sources = [...sourceUnion];
+        byDate[dKey] = out;
+    }
+
+    const lastHealthSyncRow = db.prepare('SELECT MAX(ingested_at) AS m FROM health_samples').get();
+    const lastStepRow = db.prepare(`
+        SELECT MAX(COALESCE(end_ts, ts)) AS max_ts, MAX(ingested_at) AS max_ing
+        FROM health_samples
+        WHERE metric IN ('steps', 'steps_daily_agg')
+    `).get();
+    const lastStepTodayRow = db.prepare(`
+        SELECT MAX(ingested_at) AS max_ing, MAX(COALESCE(end_ts, ts)) AS max_ts
+        FROM health_samples
+        WHERE metric = 'steps' AND ts >= ?
+    `).get(startOfToday);
+    const lastStepAggToday = db.prepare(`
+        SELECT MAX(ingested_at) AS max_ing, MAX(COALESCE(end_ts, ts)) AS max_ts
+        FROM health_samples
+        WHERE metric = 'steps_daily_agg' AND ts >= ?
+    `).get(startOfToday);
+
+    const lastHealthSyncAt = (lastHealthSyncRow && lastHealthSyncRow.m) || null;
+    const lastStepSampleTs = (lastStepRow && lastStepRow.max_ts) || null;
+    const lastStepIngestedAt = (lastStepRow && lastStepRow.max_ing) || null;
+    const lastStepTodayIngestedAt = Math.max(
+        Number((lastStepTodayRow && lastStepTodayRow.max_ing) || 0),
+        Number((lastStepAggToday && lastStepAggToday.max_ing) || 0)
+    ) || null;
+    const todayData = byDate[todayKey] || {
+        steps: 0,
+        active_calories: 0,
+        distance_m: 0,
+        total_calories: 0,
+        sources: [],
+        hasOfficialAggregate: false,
+        lastStepTs: null,
+    };
+
+    const hasAggToday = Boolean(lastStepAggToday && lastStepAggToday.max_ing);
+    const hasStepToday = Boolean(todayData.lastStepTs && todayData.lastStepTs >= startOfToday);
+    // Fresh ONLY when today's own aggregate or today's own step rows were actually ingested recently
+    const aggFresh = hasAggToday && (nowMs - lastStepAggToday.max_ing) <= 3 * 3600 * 1000;
+    const rawFresh = hasStepToday && lastStepTodayIngestedAt && (nowMs - lastStepTodayIngestedAt) <= 3 * 3600 * 1000;
+    // Detect old-app 1000-record truncation signature: sync ran recently, yet today's steps weren't updated
+    const truncatedSyncSuspected = Boolean(
+        !hasAggToday
+        && lastHealthSyncAt
+        && lastHealthSyncAt >= startOfToday
+        && (!lastStepTodayIngestedAt || (lastHealthSyncAt - lastStepTodayIngestedAt) > 60 * 1000)
+        && (!lastStepSampleTs || (lastHealthSyncAt - lastStepSampleTs) > 4 * 3600 * 1000)
+    );
+
+    const syncMeta = {
+        todayKey,
+        lastHealthSyncAt,
+        lastStepSampleTs,
+        lastStepIngestedAt,
+        lastStepTodayIngestedAt,
+        hasOfficialAggregateToday: hasAggToday,
+        syncedToday: Boolean(lastHealthSyncAt && lastHealthSyncAt >= startOfToday),
+        hasStepDataToday: hasStepToday || hasAggToday,
+        fresh: Boolean(aggFresh || rawFresh),
+        truncatedSyncSuspected,
+        sourcesToday: todayData.sources,
+    };
+
+    return { byDate, today: todayData, syncMeta };
+}
+
 function buildOverview() {
     const db = ensureDb();
     const now = Date.now();
@@ -1823,16 +2053,9 @@ function buildOverview() {
     const devices = listDevices();
     const latestTelemetry = getLatestTelemetry();
 
-    // Today's totals (use COALESCE(end_ts, ts) so intervals spanning midnight count properly)
-    const sumMetricToday = (metric) => {
-        const row = db.prepare('SELECT SUM(value) as total, COUNT(*) as cnt FROM health_samples WHERE metric = ? AND COALESCE(end_ts, ts) >= ?').get(metric, startOfToday);
-        return { total: row && row.total ? Math.round(row.total * 10) / 10 : 0, count: row ? row.cnt : 0 };
-    };
-
-    const stepsToday = sumMetricToday('steps');
-    const activeCalToday = sumMetricToday('active_calories');
-    const totalCalToday = sumMetricToday('total_calories');
-    const distanceToday = sumMetricToday('distance_m');
+    // Deduplicated today's & 7-day activity totals (prevents phone+watch double counting)
+    const activity = computeDailyActivityMap({ days: 7, nowMs: now });
+    const todayAct = activity.today;
 
     // Today's HR stats + latest HR
     const hrStats = db.prepare(`
@@ -1896,11 +2119,19 @@ function buildOverview() {
     const daysMap = {};
     for (let i = 6; i >= 0; i--) {
         const key = dateKeyBangkok(startOfToday - i * 86400 * 1000);
-        daysMap[key] = { date: key, steps: 0, sleep_min: 0, hr_sum: 0, hr_cnt: 0, calories: 0 };
+        const dayAct = activity.byDate[key] || { steps: 0, active_calories: 0 };
+        daysMap[key] = {
+            date: key,
+            steps: Math.round(dayAct.steps || 0),
+            sleep_min: 0,
+            hr_sum: 0,
+            hr_cnt: 0,
+            calories: Math.round(dayAct.active_calories || 0),
+        };
     }
     const trendRows = db.prepare(`
         SELECT metric, ts, end_ts, value FROM health_samples
-        WHERE ts >= ? AND metric IN ('steps', 'sleep_session', 'heart_rate', 'active_calories')
+        WHERE ts >= ? AND metric IN ('sleep_session', 'heart_rate')
     `).all(startOf7Days - 12 * 3600 * 1000);
 
     for (const r of trendRows) {
@@ -1908,10 +2139,8 @@ function buildOverview() {
         const k = dateKeyBangkok(refTs);
         const bucket = daysMap[k];
         if (!bucket) continue;
-        if (r.metric === 'steps') bucket.steps += Number(r.value || 0);
-        else if (r.metric === 'sleep_session') bucket.sleep_min += Number(r.value || 0);
+        if (r.metric === 'sleep_session') bucket.sleep_min += Number(r.value || 0);
         else if (r.metric === 'heart_rate') { bucket.hr_sum += Number(r.value || 0); bucket.hr_cnt += 1; }
-        else if (r.metric === 'active_calories') bucket.calories += Number(r.value || 0);
     }
 
     const trends7d = Object.values(daysMap).map((b) => ({
@@ -1937,7 +2166,7 @@ function buildOverview() {
         savedPlaces: db.prepare('SELECT COUNT(*) as c FROM saved_places').get().c,
         indexedPhotos: db.prepare("SELECT COUNT(*) as c FROM phone_photo_index WHERE ocr_status = 'indexed'").get().c,
         totalPhotos: db.prepare('SELECT COUNT(*) as c FROM phone_photo_index').get().c,
-        lastHealthSyncAt: db.prepare('SELECT MAX(ingested_at) as m FROM health_samples').get().m || null,
+        lastHealthSyncAt: activity.syncMeta.lastHealthSyncAt,
     };
 
     const currentSavedPlace = (latestTelemetry && latestTelemetry.latest_gps)
@@ -1956,11 +2185,12 @@ function buildOverview() {
         savedPlaces: listSavedPlaces(),
         gpsTrail,
         today: {
-            steps: Math.round(stepsToday.total),
+            steps: Math.round(todayAct.steps || 0),
             stepGoal: profile ? profile.daily_step_goal : 8000,
-            activeCalories: Math.round(activeCalToday.total),
-            totalCalories: Math.round(totalCalToday.total),
-            distanceMeters: Math.round(distanceToday.total),
+            activeCalories: Math.round(todayAct.active_calories || 0),
+            totalCalories: Math.round(todayAct.total_calories || 0),
+            distanceMeters: Math.round(todayAct.distance_m || 0),
+            stepsSync: activity.syncMeta,
             heartRate: {
                 latest: latestHr ? Math.round(latestHr.value) : null,
                 latestTs: latestHr ? latestHr.ts : null,
@@ -2448,6 +2678,7 @@ module.exports = {
     getLatestTelemetry,
     ingestHealthBatch,
     queryHealthSamples,
+    computeDailyActivityMap,
     buildOverview,
     getTravelLog,
     reverseGeocode,

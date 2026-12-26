@@ -290,9 +290,12 @@
 
     <div class="card">
       <h3>🚶 ก้าวเดิน NEAT &amp; เดินย่อย GLUT4 <small id="stepsZoneBadge"></small></h3>
-      <div class="row" style="justify-content:space-between;align-items:baseline;margin-bottom:6px;">
+      <div class="row" style="justify-content:space-between;align-items:baseline;gap:6px;margin-bottom:6px;">
         <div style="font-family:var(--font-display);font-size:22px;font-weight:800;" id="steps"></div>
-        <button class="btn sm cy" onclick="logWorkout('walk', 15)">+ เดินย่อย 15 น.</button>
+        <div class="row" style="gap:6px;">
+          <button class="btn sm ghost" id="btnSyncStepsMob" onclick="syncStepsNow(this)" title="ซิงก์ยอดก้าวล่าสุดจาก Health Connect">🔄 ซิงก์</button>
+          <button class="btn sm cy" onclick="logWorkout('walk', 15)">+ เดินย่อย 15 น.</button>
+        </div>
       </div>
       <div class="bar" style="margin:6px 0 8px"><i id="b-steps" style="background:var(--emerald)"></i></div>
       <div class="muted" id="stepsNote"></div>
@@ -848,7 +851,11 @@ function render() {
   renderAiCoachStrip();
   $('steps').textContent = `${fmt(D.steps)} / ${fmt(D.stepGoal)}`; setBar('b-steps', D.steps, D.stepGoal);
   const need = D.stepGoal - D.steps;
-  $('stepsNote').textContent = need > 0 ? `ขาด ${fmt(need)} ก้าว ≈ เดินเร็ว ${Math.ceil(need / 110)} นาที` : 'ถึงเป้าแล้ว 🎉';
+  const sSync = D.stepsSync || {};
+  const syncSub = sSync.lastStepSampleTs
+    ? ` · ก้าวล่าสุด ${ago(sSync.lastStepSampleTs)}${sSync.truncatedSyncSuspected ? ' ⚠️ อัปเดตแอป v1.10.1' : ''}`
+    : (sSync.lastHealthSyncAt ? ` · ซิงก์ล่าสุด ${ago(sSync.lastHealthSyncAt)}` : '');
+  $('stepsNote').textContent = (need > 0 ? `ขาด ${fmt(need)} ก้าว ≈ เดินเร็ว ${Math.ceil(need / 110)} นาที` : 'ถึงเป้าแล้ว 🎉') + syncSub;
   $('tip').textContent = D.tip;
 
   renderMobFasting();
@@ -1796,6 +1803,41 @@ async function saveSettings() {
 async function testNotify() { try { await api('/api/weight/test-notify', { method: 'POST', body: {} }); toast('ส่งแจ้งเตือนทดสอบแล้ว'); } catch (e) { toast(e.message); } }
 
 // ── Actions ──
+async function syncStepsNow(btn) {
+  const prev = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = '⏳'; }
+  try {
+    if (window.HomelabAndroid && typeof window.HomelabAndroid.triggerSyncNow === 'function') {
+      window.HomelabAndroid.triggerSyncNow();
+    }
+    const r = await fetch('/api/personal/health/sync-now', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ daysBack: 2, caller: 'mobile_web' }),
+    });
+    const out = await r.json().catch(() => ({}));
+    if (r.ok && out.ok) {
+      toast(`✅ ซิงก์ก้าวเดินแล้ว (${fmt(out.today?.steps || 0)} ก้าว)`);
+      await load();
+    } else if (out.needsAppUpdate) {
+      toast('⚠️ กรุณาอัปเดตแอป Homelab v1.10.1+ เพื่อซิงก์ก้าวสด');
+      if (window.HomelabAndroid && typeof window.HomelabAndroid.triggerSyncNow === 'function') {
+        setTimeout(() => load().catch(() => {}), 3500);
+      }
+    } else {
+      toast(out.error ? `⚠️ ${out.error}` : '⚠️ ซิงก์ไม่สำเร็จ');
+      if (window.HomelabAndroid && typeof window.HomelabAndroid.triggerSyncNow === 'function') {
+        setTimeout(() => load().catch(() => {}), 3500);
+      }
+    }
+  } catch (e) {
+    toast('⚠️ ' + (e.message || 'ซิงก์ไม่สำเร็จ'));
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = prev; }
+  }
+}
+
 async function water(ml) {
   try {
     await api('/api/weight/water', { method: 'POST', body: { ml } });

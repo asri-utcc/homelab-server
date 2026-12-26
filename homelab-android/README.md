@@ -39,6 +39,12 @@ Never compile Go NDK / Gradle builds directly on `homelab`. Offload to any onlin
   --out-dir /home/dev/.gemini/outputs/offload/homelab-apk --json
 ```
 
+## Health Connect Step Sync Fix (v1.10.1)
+
+- **Pagination + newest-first:** `HealthConnectManager` now paginates all `ReadRecordsRequest` calls (`pageToken` loop, `ascendingOrder = false`) so 7-day syncs never truncate today's steps/calories/distance/HR at Android Health Connect's 1,000-record page limit.
+- **Official cross-source daily aggregates:** Calls `aggregateGroupByPeriod` (`StepsRecord.COUNT_TOTAL`, `DistanceRecord.DISTANCE_TOTAL`, `ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL`, `TotalCaloriesBurnedRecord.ENERGY_TOTAL`) and sends `steps_daily_agg` / `active_calories_daily_agg` / `distance_daily_agg` first so phone + REDMI Watch 6 never double-count.
+- **Chunked upload + 30-min sync + on-demand `health.sync`:** `MobileSyncClient.syncHealth` uploads in 1,500-sample chunks; background service syncs every 30 min (2 days back, 7 days every 6 h starting after cycle 0); server can trigger live `phone_cmd` `health.sync` before step-rescue calls or from the `/health` & `/weight` buttons.
+
 ## Battery Saver + Charging Diagnostics (v1.10.0)
 
 - **Battery:** tsbridge polls `lc.Status` every 60 s once connected (was 1.2 s forever) and no longer uploads tsnet logs; native SSE asks for `?hb=90` pings (server default stays 20 s for old builds) with a 300 s read timeout; the portal WebView is paused 60 s after the app leaves the screen (`WebViewPowerGate`, skipped during calls/audio); driving probe backs off to 5 min when parked and 10 min on Wi-Fi; scale BLE scan uses `SCAN_MODE_LOW_POWER`; Health Connect sync is hourly (2 days back, 7 days every 6 h); photo auto-index is hourly only while charging (6 h otherwise).

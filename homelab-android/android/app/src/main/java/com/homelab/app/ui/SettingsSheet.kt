@@ -180,10 +180,13 @@ fun SettingsScreen(
         if (btPermGranted) BluetoothTrustManager.listDevices(context) else emptyList()
     }
     var healthGrantedCount by remember { mutableIntStateOf(0) }
+    var healthBgGranted by remember { mutableStateOf(false) }
     val healthAvail = remember { HealthConnectManager.getAvailability(context) }
 
     LaunchedEffect(permissionsRevision) {
-        healthGrantedCount = HealthConnectManager.getGrantedPermissions(context).size
+        val granted = HealthConnectManager.getGrantedPermissions(context)
+        healthGrantedCount = granted.size
+        healthBgGranted = HealthConnectManager.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND in granted
     }
 
     val startOptions = listOf(
@@ -639,10 +642,14 @@ fun SettingsScreen(
                         Text(
                             when {
                                 healthAvail != HealthConnectAvailability.AVAILABLE -> "ยังไม่ได้ติดตั้งแอป Health Connect"
-                                healthGrantedCount > 0 -> "🟢 เชื่อมต่อแล้ว ($healthGrantedCount สิทธิ์อ่านข้อมูลสุขภาพ)"
+                                healthGrantedCount > 0 && healthBgGranted -> "🟢 เชื่อมต่อแล้ว ($healthGrantedCount สิทธิ์ · อ่านเบื้องหลังได้)"
+                                healthGrantedCount > 0 -> "🟡 เชื่อมแล้ว ($healthGrantedCount สิทธิ์) — กดเชื่อมอีกครั้งเพื่อเปิดอ่านเบื้องหลัง"
                                 else -> "⚪ กดปุ่มเชื่อม Health Connect ด้านล่างเพื่ออนุญาต"
                             },
-                            color = if (healthGrantedCount > 0) LabColors.Emerald else LabColors.Amber,
+                            color = when {
+                                healthGrantedCount > 0 && healthBgGranted -> LabColors.Emerald
+                                else -> LabColors.Amber
+                            },
                             fontSize = 11.sp
                         )
                     }

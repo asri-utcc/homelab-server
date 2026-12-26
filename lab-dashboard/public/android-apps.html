@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1015" />
+  <title>คลังไฟล์ติดตั้ง Android APK — Homelab Release Vault</title>
+  <link rel="icon" href="/icons/icon-192.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/android-apps.css?v=20261227-2" />
+  <link rel="stylesheet" href="/launcher-bar.css?v=20261205-ss1" />
+  <script>
+    if (/HomelabAndroid/i.test(navigator.userAgent || '')) {
+      document.documentElement.classList.add('in-homelab-android');
+    }
+  </script>
+  <script src="/launcher-bar.js?v=20261227-apk1" defer></script>
+  <script src="/lab-ux.js?v=20261216-1" defer></script>
+  <script src="/android-apps.js?v=20261227-1" defer></script>
+</head>
+<body>
+  <main class="vault-shell">
+    <!-- Top Header & Live Device Context -->
+    <header class="vault-header">
+      <div class="vault-header__main">
+        <div class="vault-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="5" y="2" width="14" height="20" rx="2.5"></rect>
+            <path d="M9 17.5h6"></path>
+            <path d="M12 6.5v6"></path>
+            <path d="m9.5 10 2.5 2.5 2.5-2.5"></path>
+          </svg>
+        </div>
+        <div>
+          <h1 class="vault-title">คลังไฟล์ติดตั้ง Android APK</h1>
+          <p class="vault-subtitle" id="vaultSubtitle">
+            รวมทุกเวอร์ชันของแอป Homelab ตั้งแต่รุ่นแรกจนถึงปัจจุบัน สำหรับดาวน์โหลดสำรองและย้อนกลับได้ตลอดเวลา
+          </p>
+        </div>
+      </div>
+
+      <div class="vault-header__actions">
+        <div class="device-pill" id="devicePill" aria-live="polite">
+          <span class="device-pill__dot" aria-hidden="true"></span>
+          <span id="devicePillText">กำลังตรวจอุปกรณ์...</span>
+        </div>
+        <button type="button" class="btn btn--ghost" id="refreshBtn" title="สแกนไฟล์ APK ล่าสุดจากเซิร์ฟเวอร์">
+          ↻ รีเฟรชรายการ
+        </button>
+        <a href="/applications" class="btn btn--ghost">ศูนย์รวมแอป</a>
+        <a href="/" class="btn btn--ghost">หน้าหลัก</a>
+      </div>
+    </header>
+
+    <!-- Dual Safety Dock: Safe Fallback vs Latest -->
+    <section class="safety-dock" aria-label="ทางเลือกดาวน์โหลดหลัก" id="safetyDock">
+      <article class="dock-panel dock-panel--safe" id="fallbackDockCard">
+        <div class="dock-panel__head">
+          <span class="tag tag--safe">จุดย้อนกลับแนะนำ · Full 4-ABI</span>
+          <span class="mono-meta" id="fallbackMeta">กำลังโหลด...</span>
+        </div>
+        <div class="dock-panel__title-row">
+          <h2 class="dock-panel__ver" id="fallbackVer">Homelab v1.10.1</h2>
+          <span class="dock-panel__size" id="fallbackSize">–</span>
+        </div>
+        <p class="dock-panel__desc" id="fallbackDesc">
+          รุ่นเต็มชุดสุดท้ายก่อนเปิด R8 Shrinking และตัดไลบรารี Emulator — เก็บไฟล์นี้สำรองไว้ในเครื่องได้ตลอด ถ้าลองรุ่นใหม่แล้วไม่ถูกใจสามารถลบแล้วลงกลับได้ทันที
+        </p>
+        <div class="dock-panel__actions">
+          <a href="#" class="btn btn--safe" id="fallbackDownloadBtn">ดาวน์โหลด v1.10.1 สำรองไว้</a>
+          <button type="button" class="btn btn--subtle" id="fallbackInspectBtn">ดู SHA-256 & รายละเอียด</button>
+        </div>
+      </article>
+
+      <article class="dock-panel dock-panel--latest" id="latestDockCard">
+        <div class="dock-panel__head">
+          <span class="tag tag--sky">รุ่นล่าสุด · arm64 + R8</span>
+          <span class="mono-meta" id="latestMeta">กำลังโหลด...</span>
+        </div>
+        <div class="dock-panel__title-row">
+          <h2 class="dock-panel__ver" id="latestVer">Homelab v1.11.0</h2>
+          <span class="dock-panel__size" id="latestSize">–</span>
+        </div>
+        <p class="dock-panel__desc" id="latestDesc">
+          ขนาดเล็กลงเพราะตัดเฉพาะไฟล์ x86_64 ของ PC Emulator (22.9 MB) และลดโค้ดไลบรารีส่วนเกินด้วย R8 — ตัวเครื่องยนต์ Tailscale arm64 และลายเซ็นตรงรุ่นเดิม 100%
+        </p>
+        <div class="dock-panel__actions">
+          <a href="#" class="btn btn--primary" id="latestDownloadBtn">ดาวน์โหลดรุ่นล่าสุด</a>
+          <button type="button" class="btn btn--subtle" id="jumpCompareBtn">เทียบไส้ในกับ v1.10.1</button>
+        </div>
+      </article>
+    </section>
+
+    <!-- Transparent APK Anatomy Comparator -->
+    <section class="panel comparator" id="comparatorSection" aria-labelledby="comparatorHeading">
+      <div class="panel__head">
+        <div>
+          <h2 class="panel__title" id="comparatorHeading">เทียบไส้ใน APK แบบโปร่งใส — ทำไม v1.11.0 เล็กลงกว่าครึ่ง?</h2>
+          <p class="panel__sub">อ่านจากโครงสร้างไฟล์ ZIP และลายเซ็นจริงในเซิร์ฟเวอร์โดยตรง ไม่ได้เดา เลือกเทียบได้ทุกเวอร์ชัน</p>
+        </div>
+        <div class="comparator__controls">
+          <label class="select-wrap">
+            <span>รุ่น A</span>
+            <select id="compareSelectA" aria-label="เลือกเวอร์ชัน A เพื่อเปรียบเทียบ"></select>
+          </label>
+          <button type="button" class="btn btn--icon" id="compareSwapBtn" title="สลับฝั่งเทียบ" aria-label="สลับฝั่งเทียบ">⇄</button>
+          <label class="select-wrap">
+            <span>รุ่น B</span>
+            <select id="compareSelectB" aria-label="เลือกเวอร์ชัน B เพื่อเปรียบเทียบ"></select>
+          </label>
+        </div>
+      </div>
+
+      <div class="anatomy-legend" aria-label="คำอธิบายสีส่วนประกอบ APK">
+        <span class="legend-item"><i class="swatch swatch--arm64"></i>Tailscale & Native (arm64-v8a)</span>
+        <span class="legend-item"><i class="swatch swatch--emu"></i>PC Emulator / ABI อื่น (x86_64)</span>
+        <span class="legend-item"><i class="swatch swatch--dex"></i>โค้ดแอป & ไลบรารี (DEX)</span>
+        <span class="legend-item"><i class="swatch swatch--res"></i>Resources & Assets</span>
+      </div>
+
+      <div class="anatomy-bars" id="anatomyBars"></div>
+
+      <div class="anatomy-verdicts" id="anatomyVerdicts"></div>
+    </section>
+
+    <!-- Honest Android Rollback & Data Safety Guide -->
+    <details class="panel guide-panel" id="rollbackGuide" open>
+      <summary class="guide-panel__summary">
+        <span class="guide-panel__title">คู่มือการย้อนกลับเวอร์ชันเก่า & ความปลอดภัยของข้อมูลแชท</span>
+        <span class="guide-panel__hint">อ่าน 30 วินาทีก่อนอัปเดตหรือย้อนรุ่น</span>
+      </summary>
+      <div class="guide-grid">
+        <div class="guide-step">
+          <h3>ข้อมูลแชทและประวัติไม่หาย 100%</h3>
+          <p>
+            ประวัติแชท AI, ข้อมูลสุขภาพ, แผนที่ส่วนตัว, บันทึกน้ำหนัก และการตั้งค่าทั้งหมดเก็บอยู่บนเซิร์ฟเวอร์ <code>homelab</code> ไม่ได้เก็บในตัว APK ถึงถอนการติดตั้งแอปแล้วลงรุ่นเก่า ข้อมูลทุกอย่างก็อยู่ครบ
+          </p>
+        </div>
+        <div class="guide-step">
+          <h3>อัปเดตขึ้น (เช่น v1.10.1 → v1.11.0)</h3>
+          <p>
+            รุ่นตั้งแต่ <code>v1.5.0</code> ถึง <code>v1.11.0</code> ใช้ลายเซ็นดิจิทัลชุดเดียวกัน (<code>db9ace4b...</code>) สามารถกดติดตั้งทับแอปเดิมได้เลยโดยไม่ต้องลบ บัญชี Tailscale และรหัสผ่านในเครื่องอยู่ครบ
+          </p>
+        </div>
+        <div class="guide-step">
+          <h3>ย้อนกลับลงรุ่นเก่ากว่า (Downgrade)</h3>
+          <p>
+            ระบบ Android ไม่อนุญาตให้ติดตั้งเลข <code>versionCode</code> ต่ำกว่าทับตัวสูงกว่าตรงๆ ให้ <strong>ถอนการติดตั้งแอปปัจจุบันก่อน</strong> แล้วเปิดไฟล์ APK รุ่นเก่าที่โหลดไว้เพื่อติดตั้งใหม่ (ล็อกอินใหม่ 1 ครั้ง) หรือใช้ ADB บนคอมโดยไม่ต้องลบข้อมูล:
+          </p>
+          <div class="code-inline">
+            <code id="adbSampleCmd">adb install -r -d Homelab-v1.10.1.apk</code>
+            <button type="button" class="btn btn--tiny" id="copyAdbSampleBtn" data-copy-target="adbSampleCmd">คัดลอก</button>
+          </div>
+        </div>
+      </div>
+    </details>
+
+    <!-- Complete Release Ledger -->
+    <section class="panel ledger-panel" aria-labelledby="ledgerHeading">
+      <div class="ledger-head">
+        <div>
+          <h2 class="panel__title" id="ledgerHeading">รายการไฟล์ APK ทั้งหมดในคลัง</h2>
+          <p class="panel__sub" id="ledgerCountText">กำลังโหลดรายการไฟล์...</p>
+        </div>
+
+        <div class="app-tabs" id="appTabs" role="tablist" aria-label="เลือกแอป">
+          <button type="button" class="tab-pill is-active" data-app="homelab" role="tab" aria-selected="true">Homelab Portal</button>
+          <button type="button" class="tab-pill" data-app="wattmeter" role="tab" aria-selected="false">WattMeter</button>
+          <button type="button" class="tab-pill" data-app="all" role="tab" aria-selected="false">ทั้งหมด</button>
+        </div>
+      </div>
+
+      <div class="ledger-toolbar">
+        <div class="search-field">
+          <svg class="search-field__icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="11" cy="11" r="7"></circle>
+            <path d="m20 20-3.5-3.5"></path>
+          </svg>
+          <input
+            type="search"
+            id="releaseSearch"
+            placeholder="ค้นหาเลขเวอร์ชัน, วันที่ หรือฟีเจอร์ เช่น 1.10, Health, Driving, S400, Call..."
+            autocomplete="off"
+          />
+          <kbd class="search-field__kbd">/</kbd>
+        </div>
+
+        <div class="filter-chips" id="filterChips" role="group" aria-label="กรองรายการเวอร์ชัน">
+          <button type="button" class="chip is-active" data-filter="all">ทุกเวอร์ชัน</button>
+          <button type="button" class="chip" data-filter="unified">ลายเซ็นชุดปัจจุบัน (v1.5+)</button>
+          <button type="button" class="chip" data-filter="full4abi">ชุด 4-ABI เต็ม (~59 MB)</button>
+          <button type="button" class="chip" data-filter="r8slim">ชุดเบา R8</button>
+          <button type="button" class="chip" data-filter="legacy">ลายเซ็นเก่า (v1.0-v1.4)</button>
+        </div>
+      </div>
+
+      <div class="ledger-list" id="ledgerList" aria-live="polite">
+        <div class="ledger-empty">กำลังสแกนไฟล์ APK บนเซิร์ฟเวอร์...</div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

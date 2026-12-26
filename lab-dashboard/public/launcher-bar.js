@@ -30,6 +30,7 @@
         { id: 'pdf-studio', label: 'PDF Studio (จัดการ PDF)', icon: 'auto', emoji: '📄', url: '/pdf', group: 'AI & Media', embed: true, family: false },
         { id: 'google-keep', label: 'Google Keep (โน้ต)', icon: 'book', emoji: '📝', url: '/keep', group: 'Personal & Smart Home', embed: true, family: false },
         { id: 'lab-browser', label: 'Lab Browser (เบราว์เซอร์เต็มรูปแบบ)', icon: 'globe', emoji: '🧭', url: '/lab-browser', group: 'System', embed: false, family: false },
+        { id: 'android-apps', label: 'Android APK Releases (คลังแอป Android)', icon: 'auto', emoji: '📱', url: '/android-apps.html', group: 'Homelab', embed: true, family: false },
     ];
 
     const FALLBACK_CORE_APPS = [
@@ -71,6 +72,7 @@
         '3d-vault': '🧊',
         'game-zone': '🎱',
         'lab-browser': '🌐',
+        'android-apps': '📱',
         'homeassistant': '🏠',
         'ports': '🛡️',
         'cron': '⏰',

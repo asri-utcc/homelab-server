@@ -1,0 +1,1125 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-26T23:21:13.995417+00:00",
+  "currentCertPrefix": "db9ace4bfa2a9aea",
+  "latestHomelabVersion": "1.11.0",
+  "recommendedFallbackVersion": "1.10.1",
+  "totalCount": 24,
+  "totalBytes": 1367188534,
+  "apps": [
+    {
+      "id": "homelab",
+      "name": "Homelab Portal",
+      "packageName": "com.homelab.app",
+      "count": 23
+    },
+    {
+      "id": "wattmeter",
+      "name": "WattMeter",
+      "packageName": "com.homelab.wattmeter",
+      "count": 1
+    }
+  ],
+  "releases": [
+    {
+      "appId": "homelab",
+      "appName": "Homelab Portal",
+      "packageName": "com.homelab.app",
+      "version": "1.11.0",
+      "versionCode": 23,
+      "minSdk": 26,
+      "targetSdk": 35,
+      "fileName": "Homelab-v1.11.0.apk",
+      "downloadPath": "/downloads/Homelab-v1.11.0.apk",
+      "sizeBytes": 25635537,
+      "updatedAt": "2026-12-26T23:09:18.611414+00:00",
+      "sha256": "7948e9cf0d26a937bd04e02babb375c51c51f4040ff05c5828f11515d676ba73",
+      "certSha256": "db9ace4bfa2a9aea5f873154a5b57a8744f0fde33065b28f2decc76b5e8d980b",
+      "sameSigningKey": true,
+      "signingKeyGroup": "unified",
+      "isR8Slim": true,
+      "abis": [
+        "arm64-v8a"
+      ],
+      "anatomy": {
+        "arm64Bytes": 22381320,
+        "otherAbiBytes": 0,
+        "abiBytes": {
+          "arm64-v8a": 22381320
+        },
+        "libBytes": 22381320,
+        "dexCount": 1,
+        "dexBytes": 2384643,
+        "dexRawBytes": 5814356,
+        "resBytes": 734819,
+        "otherBytes": 134755
+      },
+      "channel": "latest",
+      "title": "ยกเครื่องทั้งระบบ: แก้บัคหนัก ประหยัดแบต เร่งความเร็ว + หดขนาด APK ด้วย R8",
+      "highlights": [
+        "แก้แชร์รูป/ข้อความเข้า Homelab พังบนท่อ Tailscale ในตัว พร้อมย่อรูปอัตโนมัติตาม EXIF (<=2048px)",
+        "แก้ WebView รั่วแรม 80-150 MB เมื่อเปิด-ปิดหน้าตั้งค่า (เปิดแบบ Overlay ไม่รีโหลดหน้าแชท)",
+        "ลดการปลุก CPU เบื้องหลัง: Driving HUD และ Notification Listener เปลี่ยนเป็น event-driven (0 idle wakeup)",
+        "ปรับ Foreground Service รองรับ Android 15/16 (specialUse) กันโดนระบบฆ่าหลังครบ 6 ชม.",
+        "ปลดคอขวด tsbridge (MaxIdleConnsPerHost: 2 -> 32) และรองรับสลับ Wi-Fi/5G ทันที",
+        "ตัดไลบรารี x86_64 ของ Emulator ทิ้ง (เหลือ arm64-v8a) + เปิด R8 Shrinking ลดขนาดจาก 58.86 MB เหลือ 24.45 MB (DEX 4 ไฟล์ -> 1 ไฟล์)",
+        "สายโทร AI ปรับตามตัวตนที่ใช้งานจริงบนเซิร์ฟเวอร์ (ไอ้เท่ง/วาฮิด) อัตโนมัติ + พรีวอร์มสมองไวขึ้น ~5 วิ"
+      ]
+    },
+    {
+      "appId": "homelab",
+      "appName": "Homelab Portal",
+      "packageName": "com.homelab.app",
+      "version": "1.10.1",
+      "versionCode": 22,
+      "minSdk": 26,
+      "targetSdk": 35,
+      "fileName": "Homelab-v1.10.1.apk",
+      "downloadPath": "/downloads/Homelab-v1.10.1.apk",
+      "sizeBytes": 61721625,
+      "updatedAt": "2026-12-26T22:50:57.466483+00:00",
+      "sha256": "88a45c06d586a346dc794ac14745707fdcffd06025416a116985cbb139c48802",
+      "certSha256": "db9ace4bfa2a9aea5f873154a5b57a8744f0fde33065b28f2decc76b5e8d980b",
+      "sameSigningKey": true,
+      "signingKeyGroup": "unified",
+      "isR8Slim": false,
+      "abis": [
+        "arm64-v8a",
+        "armeabi-v7a",
+        "x86",
+        "x86_64"
+      ],
+      "anatomy": {
+        "arm64Bytes": 22378824,
+        "otherAbiBytes": 24065336,
+        "abiBytes": {
+          "arm64-v8a": 22378824,
+          "armeabi-v7a": 7252,
+          "x86": 9284,
+          "x86_64": 24048800
+        },
+        "libBytes": 46444160,
+        "dexCount": 4,
+        "dexBytes": 14001720,
+        "dexRawBytes": 50664180,
+        "resBytes": 1084820,
+        "otherBytes": 190925
+      },
+      "channel": "fallback",
+      "title": "แก้ซิงก์ก้าวเดิน Health Connect ตัดที่ 1,000 แถว & กันนับซ้ำ (รุ่น 4-ABI เต็มล่าสุดก่อน R8)",
+      "highlights": [
+        "เพิ่ม pagination อ่าน Health Connect แบบเรียงจากใหม่สุด ไม่โดนตัดที่ 1,000 แถวเวลาซิงก์ย้อนหลัง 7 วัน",
+        "ใช้ aggregateGroupByPeriod รวมยอดก้าว/แคลอรี/ระยะทางข้ามอุปกรณ์ (มือถือ + REDMI Watch 6) ไม่นับซ้ำ",
+        "อัปโหลดข้อมูลสุขภาพเป็นก้อนละ 1,500 รายการ ซิงก์ทุก 30 นาที และรองรับคำสั่ง health.sync จากเซิร์ฟเวอร์",
+        "รุ่นสุดท้ายก่อนเปิด R8 และตัด x86_64 (ขนาดเต็ม 58.86 MB · เหมาะเก็บเป็นจุดย้อนกลับสำรอง)"
+      ]
+    },
+    {
+      "appId": "homelab",
+      "appName": "Homelab Portal",
+      "packageName": "com.homelab.app",
+      "version": "1.10.0",
+      "versionCode": 21,
+      "minSdk": 26,
+      "targetSdk": 35,
+      "fileName": "Homelab-v1.10.0.apk",
+      "downloadPath": "/downloads/Homelab-v1.10.0.apk",
+      "sizeBytes": 61705245,
+      "updatedAt": "2026-12-26T14:06:25.398475+00:00",
+      "sha256": "2a7130d253526ee467018c2be24b47bc5740852fb0e844443ecb52e1ad6a433e",
+      "certSha256": "db9ace4bfa2a9aea5f873154a5b57a8744f0fde33065b28f2decc76b5e8d980b",
+      "sameSigningKey": true,
+      "signingKeyGroup": "unified",
+      "isR8Slim": false,
+      "abis": [
+        "arm64-v8a",
+        "armeabi-v7a",
+        "x86",
+        "x86_64"
+      ],
+      "anatomy": {
+        "arm64Bytes": 22378824,
+        "otherAbiBytes": 24065336,
+        "abiBytes": {
+          "arm64-v8a": 22378824,
+          "armeabi-v7a": 7252,
+          "x86": 9284,
+          "x86_64": 24048800
+        },
+        "libBytes": 46444160,
+        "dexCount": 4,
+        "dexBytes": 13994702,
+        "dexRawBytes": 50652548,
+        "resBytes": 1084817,
+        "otherBytes": 181566
+      },
+      "channel": "stable",
+      "title": "ประหยัดแบตชุดใหญ่ + ระบบตรวจวัดการชาร์จสด (Charging Diagnostics)",
+      "highlights": [
+        "ลดภาระ tsbridge โพลสถานะเหลือทุก 60 วิ (เดิม 1.2 วิ) และปิดอัปโหลด log ที่ไม่จำเป็น",
+        "เพิ่ม WebViewPowerGate หยุดหน้าเว็บชั่วคราวหลังพับแอป 60 วิ (ยกเว้นขณะโทร/ฟังเสียง) + SSE heartbeat 90 วิ",
+        "เพิ่มหน้าตรวจวัดการชาร์จสด (W / mA / mV, ขีดจำกัดหัวชาร์จ, รอบชาร์จ, ตรวจสายหลวม)",
+        "รองรับคำสั่งตรวจแบตเตอรี่จากเซิร์ฟเวอร์ /api/personal/phone/battery-diag"
+      ]
+    },
+    {
+      "appId": "homelab",
+      "appName": "Homelab Portal",
+      "packageName": "com.homelab.app",
+      "version": "1.9.1",
+      "versionCode": 20,
+      "minSdk": 26,
+      "targetSdk": 35,
+      "fileName": "Homelab-v1.9.1.apk",
+      "downloadPath": "/downloads/Homelab-v1.9.1.apk",
+      "sizeBytes": 61626209,
+      "updatedAt": "2026-12-26T11:58:22.731721+00:00",
+      "sha256": "eea90afdb650492335eb3236d3b12ee2b81691e277bbe6bbe253405519ff6df0",
+      "certSha256": "db9ace4bfa2a9aea5f873154a5b57a8744f0fde33065b28f2decc76b5e8d980b",
+      "sameSigningKey": true,
+      "signingKeyGroup": "unified",
+      "isR8Slim": false,
+      "abis": [
+        "arm64-v8a",
+        "armeabi-v7a",
+        "x86",
+        "x86_64"
+      ],
+      "anatomy": {
+        "arm64Bytes": 22350248,
+        "otherAbiBytes": 24035448,
+        "abiBytes": {
+          "arm64-v8a": 22350248,
+          "armeabi-v7a": 7252,
+          "x86": 9284,
+          "x86_64": 24018912
+        },
+        "libBytes": 46385696,
+        "dexCount": 4,
+        "dexBytes": 13979566,
+        "dexRawBytes": 50608956,
+        "resBytes": 1084811,
+        "otherBytes": 176136
+      },
+      "channel": "stable",
+      "title": "แก้เสียงเตือน 'ถึงบ้าน/ที่ทำงาน' ดังหลอนตอนเปิดแอปใหม่",
+      "highlights": [
+        "แก้บัค Geofence ยิงเสียงเตือนเข้าพื้นที่ซ้ำตอนเปิดแอปขึ้นมาใหม่",
+        "แก้เครื่องชั่ง S400 BLE ส่งค่าน้ำหนักเก่าซ้ำบน heartbeat ว่าง",
+        "ล้างการลงทะเบียน Geofence อย่างสะอาดเมื่อปิด Background Service"
+      ]
+    },
+    {
+      "appId": "homelab",
+      "appName": "Homelab Portal",
+      "packageName": "com.homelab.app",
+      "version": "1.9.0",
+      "versionCode": 19,
+      "minSdk": 26,
+      "targetSdk": 35,
+      "fileName": "Homelab-v1.9.0.apk",
+      "downloadPath": "/downloads/Homelab-v1.9.0.apk",
+      "sizeBytes": 61626209,
+      "updatedAt": "2026-12-26T05:47:55.301028+00:00",
+      "sha256": "66a1e21be87061e770b7d75da65c42b54e169e248c7954b25bec186cf6101919",
+      "certSha256": "db9ace4bfa2a9aea5f873154a5b57a8744f0fde33065b28f2decc76b5e8d980b",
+      "sameSigningKey": true,
+      "signingKeyGroup": "unified",
+      "isR8Slim": false,
+      "abis": [
+        "arm64-v8a",
+        "armeabi-v7a",
+        "x86",
+        "x86_64"
+      ],
+      "anatomy": {
+        "arm64Bytes": 22350248,
+        "otherAbiBytes": 24035448,
+        "abiBytes": {
+          "arm64-v8a": 22350248,
+          "armeabi-v7a": 7252,
+          "x86": 9284,
+          "x86_64": 24018912
+        },
+        "libBytes": 46385696,
+        "dexCount": 4,
+        "dexBytes": 13978637,
+        "dexRawBytes": 50607512,
+        "resBytes": 1084804,
+        "otherBytes": 177072
+      },
+      "channel": "milestone",
+      "title": "Offline Queue, แชร์เข้าแอป, Quick Settings Tiles, เครื่องชั่ง S400 BLE & Driving HUD",
+      "highlights": [
+        "เพิ่ม Offline Queue เก็บคำสั่ง/พิกัดไว้ส่งย้อนหลังเมื่อเน็ตหลุด",
+        "เพิ่ม Share Target แชร์รูป/ลิงก์/ข้อความจากแอปอื่นเข้า Homelab",
+        "เพิ่ม Quick Settings Tiles, App Shortcuts, หน้าต่างลอย Driving HUD และ Geofence",
+        "เพิ่มตัวสแกนเครื่องชั่งน้ำหนัก Xiaomi S400 ผ่าน BLE และสะพานส่งการแจ้งเตือนมือถือเข้าเซิร์ฟเวอร์"
+      ]
+    },
+    {
+      "appId": "homelab",
+      "appName": "Homelab Portal",
+      "packageName": "com.homelab.app",
+      "version": "1.7.4",
+      "versionCode": 18,
+      "minSdk": 26,
+      "targetSdk": 35,
+      "fileName": "Homelab-v1.7.4.apk",
+      "downloadPath": "/downloads/Homelab-v1.7.4.apk",
+      "sizeBytes": 61129052,
+      "updatedAt": "2026-12-25T23:54:33.304730+00:00",
+      "sha256": "8f83fa94b193a98630e0cb51d149125d9e230b04f6b04b2b378baf806233ac8b",
+      "certSha256": "db9ace4bfa2a9aea5f873154a5b57a8744f0fde33065b28f2decc76b5e8d980b",
+      "sameSigningKey": true,
+      "signingKeyGroup": "unified",
+      "isR8Slim": false,
+      "abis": [
+        "arm64-v8a",
+        "armeabi-v7a",
+        "x86",
+        "x86_64"
+      ],
+      "anatomy": {
+        "arm64Bytes": 22350248,
+        "otherAbiBytes": 24035448,
+        "abiBytes": {
+          "arm64-v8a": 22350248,
+          "armeabi-v7a": 7252,
+          "x86": 9284,
+          "x86_64": 24018912
+        },
+        "libBytes": 46385696,
+        "dexCount": 3,
+        "dexBytes": 13646491,
+        "dexRawBytes": 49748932,
+        "resBytes": 921620,
+        "otherBytes": 175245
+      },
+      "channel": "stable",
+      "title": "แก้คีย์บอร์ดไทย Gboard พิมพ์กระโดด/สระเพี้ยนในหน้าแชท WebView",
+      "highlights": [
+        "ปรับการจัดการ IME composition ใน WebView ให้พิมพ์ภาษาไทยบน Gboard ลื่นและไม่ซ้ำตัวอักษร",
+        "เพิ่มความเสถียรพอร์ต loopback proxy และการบันทึกค่าตั้งเสียง STT/TTS ฝั่งเซิร์ฟเวอร์"
+      ]
+    },
+    {
+      "appId": "homelab",
+      "appName": "Homelab Portal",
+      "packageName": "com.homelab.app",
+      "version": "1.7.3",
+      "versionCode": 17,
+      "minSdk": 26,
+      "targetSdk": 35,
+      "fileName": "Homelab-v1.7.3.apk",
+      "downloadPath": "/downloads/Homelab-v1.7.3.apk",
+      "sizeBytes": 61129052,
+      "updatedAt": "2026-12-25T11:29:01.776049+00:00",
+      "sha256": "54d9644f61b5f40e3db5f1153edea6db4e037885313e056f3c923e421a291a87",
+      "certSha256": "db9ace4bfa2a9aea5f873154a5b57a8744f0fde33065b28f2decc76b5e8d980b",
+      "sameSigningKey": true,
+      "signingKeyGroup": "unified",
+      "isR8Slim": false,
+      "abis": [
+        "arm64-v8a",
+        "armeabi-v7a",
+        "x86",
+        "x86_64"
+      ],
+      "anatomy": {
+        "arm64Bytes": 22350248,
+        "otherAbiBytes": 24035448,
+        "abiBytes": {
+          "arm64-v8a": 22350248,
+          "armeabi-v7a": 7252,
+          "x86": 9284,
+          "x86_64": 24018912
+        },
+        "libBytes": 46385696,
+        "dexCount": 3,
+        "dexBytes": 13647096,
+        "dexRawBytes": 49747288,
+        "resBytes": 921624,
+        "otherBytes": 174636
+      },
+      "channel": "stable",
+      "title": "เปิดหน้าจอค้างอัตโนมัติระหว่างพูดสั่งงานด้วยไมค์ใน AI Chat",
+      "highlights": [
+        "เพิ่มสะพาน JSBridge setKeepScreenOn เพื่อไม่ให้จอดับกลางคันขณะกดไมค์พิมพ์ด้วยเสียง"
+      ]
+    },
+    {
+      "appId": "homelab",
+      "appName": "Homelab Portal",
+      "packageName": "com.homelab.app",
+      "version": "1.7.2",
+      "versionCode": 16,
+      "minSdk": 26,
+      "targetSdk": 35,
+      "fileName": "Homelab-v1.7.2.apk",
+      "downloadPath": "/downloads/Homelab-v1.7.2.apk",
+      "sizeBytes": 61129056,
+      "updatedAt": "2026-12-25T11:18:57.434218+00:00",
+      "sha256": "319e3be35ca4901b2b44f68e2b73479dfb8e544ef294bd60870cf86b0bd56146",
+      "certSha256": "db9ace4bfa2a9aea5f873154a5b57a8744f0fde33065b28f2decc76b5e8d980b",
+      "sameSigningKey": true,
+      "signingKeyGroup": "unified",
+      "isR8Slim": false,
+      "abis": [
+        "arm64-v8a",
+        "armeabi-v7a",
+        "x86",
+        "x86_64"
+      ],
+      "anatomy": {
+        "arm64Bytes": 22350248,
+        "otherAbiBytes": 24035448,
+        "abiBytes": {
+          "arm64-v8a": 22350248,
+          "armeabi-v7a": 7252,
+          "x86": 9284,
+          "x86_64": 24018912
+        },
+        "libBytes": 46385696,
+        "dexCount": 3,
+        "dexBytes": 13645214,
+        "dexRawBytes": 49743088,
+        "resBytes": 921621,
+        "otherBytes": 176525
+      },
+      "channel": "stable",
+      "title": "ไอคอนแจ้งเตือนโล่ Homelab ขาว-ดำมาตรฐาน Android + รองรับเส้นทาง /tradebot/",
+      "highlights": [
+        "เพิ่มไอคอน monochrome shield สำหรับแถบสถานะ Android Notification",
+        "แก้เส้นทางเปิด OnePercentBotTrade ผ่าน /tradebot/ ใน WebView"
+      ]
+    },
+    {
+      "appId": "homelab",
+      "appName": "Homelab Portal",
+      "packageName": "com.homelab.app",
+      "version": "1.7.1",
+      "versionCode": 15,
+      "minSdk": 26,
+      "targetSdk": 35,
+      "fileName": "Homelab-v1.7.1.apk",
+      "downloadPath": "/downloads/Homelab-v1.7.1.apk",
+      "sizeBytes": 61128300,
+      "updatedAt": "2026-12-24T09:14:37.297206+00:00",
+      "sha256": "c2af3849d8bd1a83de4ca439d7dd5b84b6351fc2b7a0b7f048aa7daa5bd6b4fa",
+      "certSha256": "db9ace4bfa2a9aea5f873154a5b57a8744f0fde33065b28f2decc76b5e8d980b",
+      "sameSigningKey": true,
+      "signingKeyGroup": "unified",
+      "isR8Slim": false,
+      "abis": [
+        "arm64-v8a",
+        "armeabi-v7a",
+        "x86",
+        "x86_64"
+      ],
+      "anatomy": {
+        "arm64Bytes": 22350248,
+        "otherAbiBytes": 24035448,
+        "abiBytes": {
+          "arm64-v8a": 22350248,
+          "armeabi-v7a": 7252,
+          "x86": 9284,
+          "x86_64": 24018912
+        },
+        "libBytes": 46385696,
+        "dexCount": 3,
+        "dexBytes": 13644877,
+        "dexRawBytes": 49742868,
+        "resBytes": 920962,
+        "otherBytes": 176765
+      },
+      "channel": "stable",
+      "title": "เปลี่ยนปุ่มบน Widget หน้าโฮมเป็นกล้องถ่ายรูปอาหารเข้า Weight Coach",
+      "highlights": [
+        "แตะปุ่มกล้องบน Widget หน้าจอหลักแล้วเปิดหน้า /weight พร้อมกล้องวิเคราะห์แคลอรีทันที"
+      ]
+    },
+    {
+      "appId": "homelab",
+      "appName": "Homelab Portal",
+      "packageName": "com.homelab.app",
+      "version": "1.7.0",
+      "versionCode": 14,
+      "minSdk": 26,
+      "targetSdk": 35,
+      "fileName": "Homelab-v1.7.0.apk",
+      "downloadPath": "/downloads/Homelab-v1.7.0.apk",
+      "sizeBytes": 61128292,
+      "updatedAt": "2026-12-23T06:10:03.711901+00:00",
+      "sha256": "1dfab2cb99a3b28081b7739e1c7d9004a05ae731252c059478140650fe402af0",
+      "certSha256": "db9ace4bfa2a9aea5f873154a5b57a8744f0fde33065b28f2decc76b5e8d980b",
+      "sameSigningKey": true,
+      "signingKeyGroup": "unified",
+      "isR8Slim": false,
+      "abis": [
+        "arm64-v8a",
+        "armeabi-v7a",
+        "x86",
+        "x86_64"
+      ],
+      "anatomy": {
+        "arm64Bytes": 22350248,
+        "otherAbiBytes": 24035448,
+        "abiBytes": {
+          "arm64-v8a": 22350248,
+          "armeabi-v7a": 7252,
+          "x86": 9284,
+          "x86_64": 24018912
+        },
+        "libBytes": 46385696,
+        "dexCount": 3,
+        "dexBytes": 13645055,
+        "dexRawBytes": 49742868,
+        "resBytes": 920953,
+        "otherBytes": 176588
+      },
+      "channel": "milestone",
+      "title": "เปิดกล้องถ่ายรูปตรงจากหน้าเว็บใน WebView (สำหรับ Weight Coach)",
+      "highlights": [
+        "รองรับ <input type='file' accept='image/*' capture> เปิดกล้องถ่ายภาพอาหารส่ง AI วิเคราะห์ได้ทันที",
+        "จัดเก็บภาพชั่วคราวผ่าน FileProvider และล้างแคชอัตโนมัติหลังครบ 1 วัน"
+      ]
+    },
+    {
+      "appId": "homelab",
+      "appName": "Homelab Portal",
+      "packageName": "com.homelab.app",
+      "version": "1.6.1",
+      "versionCode": 13,
+      "minSdk": 26,
+      "targetSdk": 35,
+      "fileName": "Homelab-v1.6.1.apk",
+      "downloadPath": "/downloads/Homelab-v1.6.1.apk",
+      "sizeBytes": 61128248,
+      "updatedAt": "2026-12-21T18:26:37.999319+00:00",
+      "sha256": "090538d6fb3d83140cbc837a47e4a176173430c826d5e061557735f6ae64e9e0",
+      "certSha256": "db9ace4bfa2a9aea5f873154a5b57a8744f0fde33065b28f2decc76b5e8d980b",
+      "sameSigningKey": true,
+      "signingKeyGroup": "unified",
+      "isR8Slim": false,
+      "abis": [
+        "arm64-v8a",
+        "armeabi-v7a",
+        "x86",
+        "x86_64"
+      ],
+      "anatomy": {
+        "arm64Bytes": 22350248,
+        "otherAbiBytes": 24035448,
+        "abiBytes": {
+          "arm64-v8a": 22350248,
+          "armeabi-v7a": 7252,
+          "x86": 9284,
+          "x86_64": 24018912
+        },
+        "libBytes": 46385696,
+        "dexCount": 3,
+        "dexBytes": 13644267,
+        "dexRawBytes": 49739972,
+        "resBytes": 920444,
+        "otherBytes": 177841
+      },
+      "channel": "stable",
+      "title": "สั่งเปิดหน้าแอปต่างๆ ด้วยเสียงระหว่างโทร AI Call",
+      "highlights": [
+        "รองรับเครื่องมือเสียง open_app_page ให้ AI สั่งเปิดหน้าแผนที่/แชท/สุขภาพบนมือถือได้ระหว่างสาย"
+      ]
+    },
+    {
+      "appId": "homelab",
+      "appName": "Homelab Portal",
+      "packageName": "com.homelab.app",
+      "version": "1.6.0",
+      "versionCode": 12,
+      "minSdk": 26,
+      "targetSdk": 35,
+      "fileName": "Homelab-v1.6.0.apk",
+      "downloadPath": "/downloads/Homelab-v1.6.0.apk",
+      "sizeBytes": 61128248,
+      "updatedAt": "2026-12-20T05:11:01.906067+00:00",
+      "sha256": "7a6ab0c4d7a6477fc5ed8893d28ea0f14fe4c995ed538f631a5b68f3dde4827b",
+      "certSha256": "db9ace4bfa2a9aea5f873154a5b57a8744f0fde33065b28f2decc76b5e8d980b",
+      "sameSigningKey": true,
+      "signingKeyGroup": "unified",
+      "isR8Slim": false,
+      "abis": [
+        "arm64-v8a",
+        "armeabi-v7a",
+        "x86",
+        "x86_64"
+      ],
+      "anatomy": {
+        "arm64Bytes": 22350248,
+        "otherAbiBytes": 24035448,
+        "abiBytes": {
+          "arm64-v8a": 22350248,
+          "armeabi-v7a": 7252,
+          "x86": 9284,
+          "x86_64": 24018912
+        },
+        "libBytes": 46385696,
+        "dexCount": 3,
+        "dexBytes": 13643881,
+        "dexRawBytes": 49739016,
+        "resBytes": 920920,
+        "otherBytes": 177751
+      },
+      "channel": "milestone",
+      "title": "โหมดขับรถอัตโนมัติ + พูดเตือนกล้องจับความเร็ว/ด่านตรวจ (Personal Map OS)",
+      "highlights": [
+        "เพิ่ม DrivingModeManager ตรวจจับการขับรถอัตโนมัติและส่งพิกัดทุก 2-4 วินาที",
+        "เพิ่ม VoiceAlertSpeaker อ่านเสียงเตือนกล้องจับความเร็ว/ด่านตรวจผ่านลำโพงรถและบลูทูธ",
+        "รองรับการติดตามพิกัดเบื้องหลัง (Foreground Service Location)"
+      ]
+    },
+    {
+      "appId": "homelab",
+      "appName": "Homelab Portal",
+      "packageName": "com.homelab.app",
+      "version": "1.5.0",
+      "versionCode": 11,
+      "minSdk": 26,
+      "targetSdk": 35,
+      "fileName": "Homelab-v1.5.0.apk",
+      "downloadPath": "/downloads/Homelab-v1.5.0.apk",
+      "sizeBytes": 61111816,
+      "updatedAt": "2026-12-20T02:45:05.045032+00:00",
+      "sha256": "e64eaaa89c2c807330d92df97bcbc3a9dae95d7ad0ce0708d8f14a85fef70132",
+      "certSha256": "db9ace4bfa2a9aea5f873154a5b57a8744f0fde33065b28f2decc76b5e8d980b",
+      "sameSigningKey": true,
+      "signingKeyGroup": "unified",
+      "isR8Slim": false,
+      "abis": [
+        "arm64-v8a",
+        "armeabi-v7a",
+        "x86",
+        "x86_64"
+      ],
+      "anatomy": {
+        "arm64Bytes": 22350248,
+        "otherAbiBytes": 24035448,
+        "abiBytes": {
+          "arm64-v8a": 22350248,
+          "armeabi-v7a": 7252,
+          "x86": 9284,
+          "x86_64": 24018912
+        },
+        "libBytes": 46385696,
+        "dexCount": 3,
+        "dexBytes": 13626694,
+        "dexRawBytes": 49700132,
+        "resBytes": 920917,
+        "otherBytes": 178509
+      },
+      "channel": "milestone",
+      "title": "วัดพิกัด GPS สดตามคำสั่ง (location.now) + เริ่มใช้คีย์เซ็นกลางชุดปัจจุบัน",
+      "highlights": [
+        "รองรับคำสั่งดึงพิกัด GPS สดจากเซิร์ฟเวอร์พร้อมระบบสำรองจากประวัติพิกัด",
+        "เริ่มใช้ Release Keystore กลาง (db9ace4b...) — ทุกเวอร์ชันตั้งแต่ v1.5.0 ขึ้นไปใช้ลายเซ็นเดียวกัน"
+      ]
+    },
+    {
+      "appId": "homelab",
+      "appName": "Homelab Portal",
+      "packageName": "com.homelab.app",
+      "version": "1.4.0",
+      "versionCode": 10,
+      "minSdk": 26,
+      "targetSdk": 35,
+      "fileName": "Homelab-v1.4.0.apk",
+      "downloadPath": "/downloads/Homelab-v1.4.0.apk",
+      "sizeBytes": 61111816,
+      "updatedAt": "2026-12-19T01:47:41.644919+00:00",
+      "sha256": "6e1bde732cabac8307462026c5b9bfc4f6c193ed15062f2ae16544ee2ff0c39b",
+      "certSha256": "5a84adb855e12156d577d6e130a32abf4b5d5e9589fbbbb90f41ca81725bb715",
+      "sameSigningKey": false,
+      "signingKeyGroup": "legacy",
+      "isR8Slim": false,
+      "abis": [
+        "arm64-v8a",
+        "armeabi-v7a",
+        "x86",
+        "x86_64"
+      ],
+      "anatomy": {
+        "arm64Bytes": 22350248,
+        "otherAbiBytes": 24035448,
+        "abiBytes": {
+          "arm64-v8a": 22350248,
+          "armeabi-v7a": 7252,
+          "x86": 9284,
+          "x86_64": 24018912
+        },
+        "libBytes": 46385696,
+        "dexCount": 3,
+        "dexBytes": 13626463,
+        "dexRawBytes": 49698696,
+        "resBytes": 920911,
+        "otherBytes": 178746
+      },
+      "channel": "legacy-key",
+      "title": "แชร์หน้าจอข้ามแอปให้ AI ดูสดระหว่างสายโทร (Screen Share)",
+      "highlights": [
+        "เพิ่ม ScreenCaptureService (MediaProjection) แชร์หน้าจอระหว่างโทร AI Call ทั้งโหมด Lite และ Live",
+        "ส่งเฟรมเฉพาะเมื่อหน้าจอเปลี่ยน ลดการใช้เน็ตและแบต (แอปธนาคารที่ติด FLAG_SECURE จะบังดำอัตโนมัติ)"
+      ]
+    },
+    {
+      "appId": "homelab",
+      "appName": "Homelab Portal",
+      "packageName": "com.homelab.app",
+      "version": "1.3.0",
+      "versionCode": 9,
+      "minSdk": 26,
+      "targetSdk": 35,
+      "fileName": "Homelab-v1.3.0.apk",
+      "downloadPath": "/downloads/Homelab-v1.3.0.apk",
+      "sizeBytes": 61095376,
+      "updatedAt": "2026-12-19T00:26:54.040797+00:00",
+      "sha256": "a06f19084c34065a16b2b82fdd1efd0431111ab2f27e9703f4baa78443caef91",
+      "certSha256": "5a84adb855e12156d577d6e130a32abf4b5d5e9589fbbbb90f41ca81725bb715",
+      "sameSigningKey": false,
+      "signingKeyGroup": "legacy",
+      "isR8Slim": false,
+      "abis": [
+        "arm64-v8a",
+        "armeabi-v7a",
+        "x86",
+        "x86_64"
+      ],
+      "anatomy": {
+        "arm64Bytes": 22350248,
+        "otherAbiBytes": 24035448,
+        "abiBytes": {
+          "arm64-v8a": 22350248,
+          "armeabi-v7a": 7252,
+          "x86": 9284,
+          "x86_64": 24018912
+        },
+        "libBytes": 46385696,
+        "dexCount": 3,
+        "dexBytes": 13617395,
+        "dexRawBytes": 49675380,
+        "resBytes": 920915,
+        "otherBytes": 171370
+      },
+      "channel": "legacy-key",
+      "title": "Phone Bridge: ค้นหารูป/PDF/SMS/รายชื่อ/ปฏิทิน & OCR Index",
+      "highlights": [
+        "เพิ่ม PhoneDataProvider ให้ AI ค้นหารูปภาพ เอกสาร PDF SMS ประวัติโทร รายชื่อ และปฏิทินบนเครื่องเมื่ออนุญาต",
+        "รองรับดัชนีค้นหาข้อความในรูป (FTS5 OCR) และระบบสำรองข้อมูลแบบเข้ารหัส"
+      ]
+    },
+    {
+      "appId": "homelab",
+      "appName": "Homelab Portal",
+      "packageName": "com.homelab.app",
+      "version": "1.2.3",
+      "versionCode": 8,
+      "minSdk": 26,
+      "targetSdk": 35,
+      "fileName": "Homelab-v1.2.3.apk",
+      "downloadPath": "/downloads/Homelab-v1.2.3.apk",
+      "sizeBytes": 61029453,
+      "updatedAt": "2026-12-18T20:36:34.986027+00:00",
+      "sha256": "c495b661e3f5424f59a80174e542a0a8329bcc25a7be2005725cb71b94b5a879",
+      "certSha256": "5a84adb855e12156d577d6e130a32abf4b5d5e9589fbbbb90f41ca81725bb715",
+      "sameSigningKey": false,
+      "signingKeyGroup": "legacy",
+      "isR8Slim": false,
+      "abis": [
+        "arm64-v8a",
+        "armeabi-v7a",
+        "x86",
+        "x86_64"
+      ],
+      "anatomy": {
+        "arm64Bytes": 22350248,
+        "otherAbiBytes": 24035448,
+        "abiBytes": {
+          "arm64-v8a": 22350248,
+          "armeabi-v7a": 7252,
+          "x86": 9284,
+          "x86_64": 24018912
+        },
+        "libBytes": 46385696,
+        "dexCount": 3,
+        "dexBytes": 13549322,
+        "dexRawBytes": 49512660,
+        "resBytes": 920933,
+        "otherBytes": 173502
+      },
+      "channel": "legacy-key",
+      "title": "สั่งวางสายโทร AI Call ด้วยเสียง (hangup_call)",
+      "highlights": [
+        "เพิ่มคำสั่งวางสายด้วยเสียงทำงานร่วมกันทั้งฝั่งเซิร์ฟเวอร์ เว็บ และแอป Android"
+      ]
+    },
+    {
+      "appId": "homelab",
+      "appName": "Homelab Portal",
+      "packageName": "com.homelab.app",
+      "version": "1.2.2",
+      "versionCode": 7,
+      "minSdk": 26,
+      "targetSdk": 35,
+      "fileName": "Homelab-v1.2.2.apk",
+      "downloadPath": "/downloads/Homelab-v1.2.2.apk",
+      "sizeBytes": 61029453,
+      "updatedAt": "2026-12-18T19:42:16.908524+00:00",
+      "sha256": "7c4c634881e9df5004708f46c1651e1d6390980ab577c4be51012db4867857d2",
+      "certSha256": "5a84adb855e12156d577d6e130a32abf4b5d5e9589fbbbb90f41ca81725bb715",
+      "sameSigningKey": false,
+      "signingKeyGroup": "legacy",
+      "isR8Slim": false,
+      "abis": [
+        "arm64-v8a",
+        "armeabi-v7a",
+        "x86",
+        "x86_64"
+      ],
+      "anatomy": {
+        "arm64Bytes": 22350248,
+        "otherAbiBytes": 24035448,
+        "abiBytes": {
+          "arm64-v8a": 22350248,
+          "armeabi-v7a": 7252,
+          "x86": 9284,
+          "x86_64": 24018912
+        },
+        "libBytes": 46385696,
+        "dexCount": 3,
+        "dexBytes": 13545886,
+        "dexRawBytes": 49507624,
+        "resBytes": 920921,
+        "otherBytes": 176950
+      },
+      "channel": "legacy-key",
+      "title": "แก้ปัญหาสายหลุด + ระบบโทรปลุกตามเวลาและเครื่องมือสั่งงานด่วนในสาย",
+      "highlights": [
+        "ปรับปรุงความเสถียรสายโทร AI Call ลดอาการสายตัดกลางคัน",
+        "รองรับการโทรปลุกตามกำหนดเวลาและการสั่งรันงาน AI Chat โดยตรงจากในสาย"
+      ]
+    },
+    {
+      "appId": "homelab",
+      "appName": "Homelab Portal",
+      "packageName": "com.homelab.app",
+      "version": "1.2.1",
+      "versionCode": 6,
+      "minSdk": 26,
+      "targetSdk": 35,
+      "fileName": "Homelab-v1.2.1.apk",
+      "downloadPath": "/downloads/Homelab-v1.2.1.apk",
+      "sizeBytes": 61013069,
+      "updatedAt": "2026-12-18T18:54:12.673952+00:00",
+      "sha256": "532c0a7a79d9fb793d7a5b1aee8a2db70abfcad624d07544b53b1456cec8acde",
+      "certSha256": "5a84adb855e12156d577d6e130a32abf4b5d5e9589fbbbb90f41ca81725bb715",
+      "sameSigningKey": false,
+      "signingKeyGroup": "legacy",
+      "isR8Slim": false,
+      "abis": [
+        "arm64-v8a",
+        "armeabi-v7a",
+        "x86",
+        "x86_64"
+      ],
+      "anatomy": {
+        "arm64Bytes": 22350248,
+        "otherAbiBytes": 24035448,
+        "abiBytes": {
+          "arm64-v8a": 22350248,
+          "armeabi-v7a": 7252,
+          "x86": 9284,
+          "x86_64": 24018912
+        },
+        "libBytes": 46385696,
+        "dexCount": 3,
+        "dexBytes": 13533753,
+        "dexRawBytes": 49483040,
+        "resBytes": 920432,
+        "otherBytes": 173188
+      },
+      "channel": "legacy-key",
+      "title": "ระบบดาวน์โหลดและอัปเดต APK ในตัวแอป (In-App Self-Updater)",
+      "highlights": [
+        "เพิ่ม InAppDownloadManager ดาวน์โหลดไฟล์และ APK ผ่านท่อ Tailscale ในตัวพร้อมเปิดหน้าติดตั้งอัตโนมัติ",
+        "ตรวจหาเวอร์ชันใหม่จาก /api/mobile/app-update อัตโนมัติ"
+      ]
+    },
+    {
+      "appId": "homelab",
+      "appName": "Homelab Portal",
+      "packageName": "com.homelab.app",
+      "version": "1.2.0",
+      "versionCode": 5,
+      "minSdk": 26,
+      "targetSdk": 35,
+      "fileName": "Homelab-v1.2.0.apk",
+      "downloadPath": "/downloads/Homelab-v1.2.0.apk",
+      "sizeBytes": 60996061,
+      "updatedAt": "2026-12-18T18:42:46.558835+00:00",
+      "sha256": "e3d9bcc2a91e6484b3298b0809e3f0e5504bb5ed4e9c6337010c3f0b17197d45",
+      "certSha256": "5a84adb855e12156d577d6e130a32abf4b5d5e9589fbbbb90f41ca81725bb715",
+      "sameSigningKey": false,
+      "signingKeyGroup": "legacy",
+      "isR8Slim": false,
+      "abis": [
+        "arm64-v8a",
+        "armeabi-v7a",
+        "x86",
+        "x86_64"
+      ],
+      "anatomy": {
+        "arm64Bytes": 22350248,
+        "otherAbiBytes": 24035448,
+        "abiBytes": {
+          "arm64-v8a": 22350248,
+          "armeabi-v7a": 7252,
+          "x86": 9284,
+          "x86_64": 24018912
+        },
+        "libBytes": 46385696,
+        "dexCount": 3,
+        "dexBytes": 13507727,
+        "dexRawBytes": 49403524,
+        "resBytes": 920553,
+        "otherBytes": 182085
+      },
+      "channel": "legacy-key",
+      "title": "โทร AI Native, Widget โทรด่วน ~3 วิ, เชื่อม REDMI Watch 6 & สลับ Lite/Live",
+      "highlights": [
+        "เพิ่มระบบโทร AI Call แบบ Native พร้อมหน้าจอสายเรียกเข้า/กำลังสนทนา",
+        "เพิ่ม Home Screen Widget และระบบดักกดโทรออกจาก REDMI Watch 6",
+        "รองรับสลับโหมด Lite/Live ระหว่างคุยได้ทันที"
+      ]
+    },
+    {
+      "appId": "homelab",
+      "appName": "Homelab Portal",
+      "packageName": "com.homelab.app",
+      "version": "1.1.0",
+      "versionCode": 4,
+      "minSdk": 26,
+      "targetSdk": 35,
+      "fileName": "Homelab-v1.1.0.apk",
+      "downloadPath": "/downloads/Homelab-v1.1.0.apk",
+      "sizeBytes": 60891305,
+      "updatedAt": "2026-12-18T17:13:32.127676+00:00",
+      "sha256": "f015326255ad609d4fec0dce276c1b8a6bf848b74311f87822d0015c5a9843e2",
+      "certSha256": "5a84adb855e12156d577d6e130a32abf4b5d5e9589fbbbb90f41ca81725bb715",
+      "sameSigningKey": false,
+      "signingKeyGroup": "legacy",
+      "isR8Slim": false,
+      "abis": [
+        "arm64-v8a",
+        "armeabi-v7a",
+        "x86",
+        "x86_64"
+      ],
+      "anatomy": {
+        "arm64Bytes": 22348904,
+        "otherAbiBytes": 24033752,
+        "abiBytes": {
+          "arm64-v8a": 22348904,
+          "armeabi-v7a": 7252,
+          "x86": 9284,
+          "x86_64": 24017216
+        },
+        "libBytes": 46382656,
+        "dexCount": 3,
+        "dexBytes": 13422928,
+        "dexRawBytes": 49172404,
+        "resBytes": 917042,
+        "otherBytes": 168679
+      },
+      "channel": "legacy-key",
+      "title": "Native Push SSE, Bluetooth Trust (REDMI Watch 6) & Health Connect",
+      "highlights": [
+        "เพิ่ม Native Push Notification ผ่าน SSE ไม่ต้องพึ่ง Firebase",
+        "เพิ่มซิงก์ข้อมูลสุขภาพจาก Android Health Connect (ก้าวเดิน ชีพจร การนอน) เข้า Personal Vault",
+        "เพิ่ม Bluetooth Trust ปลดล็อกสะดวกเมื่อเชื่อมต่อนาฬิกา REDMI Watch 6"
+      ]
+    },
+    {
+      "appId": "homelab",
+      "appName": "Homelab Portal",
+      "packageName": "com.homelab.app",
+      "version": "1.0.2",
+      "versionCode": 3,
+      "minSdk": 26,
+      "targetSdk": 35,
+      "fileName": "Homelab-v1.0.2.apk",
+      "downloadPath": "/downloads/Homelab-v1.0.2.apk",
+      "sizeBytes": 59377205,
+      "updatedAt": "2026-12-18T16:04:40.628807+00:00",
+      "sha256": "bb3055549155577f384cdef8df2603ffa0fa051c0014e1ce557608dca0b131b9",
+      "certSha256": "5a84adb855e12156d577d6e130a32abf4b5d5e9589fbbbb90f41ca81725bb715",
+      "sameSigningKey": false,
+      "signingKeyGroup": "legacy",
+      "isR8Slim": false,
+      "abis": [
+        "arm64-v8a",
+        "armeabi-v7a",
+        "x86",
+        "x86_64"
+      ],
+      "anatomy": {
+        "arm64Bytes": 22348904,
+        "otherAbiBytes": 24033752,
+        "abiBytes": {
+          "arm64-v8a": 22348904,
+          "armeabi-v7a": 7252,
+          "x86": 9284,
+          "x86_64": 24017216
+        },
+        "libBytes": 46382656,
+        "dexCount": 3,
+        "dexBytes": 11904493,
+        "dexRawBytes": 44928260,
+        "resBytes": 916906,
+        "otherBytes": 173150
+      },
+      "channel": "legacy-key",
+      "title": "แถบนำทางล่างอัจฉริยะ + ปรับขนาดหน้าต่าง Modal ใน WebView",
+      "highlights": [
+        "ปรับพฤติกรรมแถบนำทางล่างของแอปให้เข้ากับหน้าต่าง Modal บนมือถือ"
+      ]
+    },
+    {
+      "appId": "homelab",
+      "appName": "Homelab Portal",
+      "packageName": "com.homelab.app",
+      "version": "1.0.1",
+      "versionCode": 2,
+      "minSdk": 26,
+      "targetSdk": 35,
+      "fileName": "Homelab-v1.0.1.apk",
+      "downloadPath": "/downloads/Homelab-v1.0.1.apk",
+      "sizeBytes": 59360821,
+      "updatedAt": "2026-12-18T15:39:26.156603+00:00",
+      "sha256": "845771b53180affcbb22a7195456126f54305c11dfb2d5779af8dbd851ecd963",
+      "certSha256": "5a84adb855e12156d577d6e130a32abf4b5d5e9589fbbbb90f41ca81725bb715",
+      "sameSigningKey": false,
+      "signingKeyGroup": "legacy",
+      "isR8Slim": false,
+      "abis": [
+        "arm64-v8a",
+        "armeabi-v7a",
+        "x86",
+        "x86_64"
+      ],
+      "anatomy": {
+        "arm64Bytes": 22348904,
+        "otherAbiBytes": 24033752,
+        "abiBytes": {
+          "arm64-v8a": 22348904,
+          "armeabi-v7a": 7252,
+          "x86": 9284,
+          "x86_64": 24017216
+        },
+        "libBytes": 46382656,
+        "dexCount": 3,
+        "dexBytes": 11894662,
+        "dexRawBytes": 44903648,
+        "resBytes": 916906,
+        "otherBytes": 166597
+      },
+      "channel": "legacy-key",
+      "title": "แก้บล็อก netlink ของ Tailscale tsnet บน Android 11+ & หน้าตรวจสอบการเชื่อมต่อ",
+      "highlights": [
+        "แก้ปัญหา tsnet ชนสิทธิ์ netlink บน Android 11 ขึ้นไป และแก้ race condition ตอนเปิดแอป",
+        "เพิ่มหน้าสถานะและวินิจฉัยการเชื่อมต่อท่อ Tailscale"
+      ]
+    },
+    {
+      "appId": "homelab",
+      "appName": "Homelab Portal",
+      "packageName": "com.homelab.app",
+      "version": "1.0.0",
+      "versionCode": 1,
+      "minSdk": 26,
+      "targetSdk": 35,
+      "fileName": "Homelab-v1.0.0.apk",
+      "downloadPath": "/downloads/Homelab-v1.0.0.apk",
+      "sizeBytes": 59313373,
+      "updatedAt": "2026-12-18T15:16:47.304538+00:00",
+      "sha256": "0c1ec4dde854d2bfe6596f989d10d2912ac63855388eb77542a71101d2032b3b",
+      "certSha256": "5a84adb855e12156d577d6e130a32abf4b5d5e9589fbbbb90f41ca81725bb715",
+      "sameSigningKey": false,
+      "signingKeyGroup": "legacy",
+      "isR8Slim": false,
+      "abis": [
+        "arm64-v8a",
+        "armeabi-v7a",
+        "x86",
+        "x86_64"
+      ],
+      "anatomy": {
+        "arm64Bytes": 22333992,
+        "otherAbiBytes": 24019096,
+        "abiBytes": {
+          "arm64-v8a": 22333992,
+          "armeabi-v7a": 7252,
+          "x86": 9284,
+          "x86_64": 24002560
+        },
+        "libBytes": 46353088,
+        "dexCount": 3,
+        "dexBytes": 11879146,
+        "dexRawBytes": 44869668,
+        "resBytes": 916847,
+        "otherBytes": 164292
+      },
+      "channel": "legacy-key",
+      "title": "รุ่นแรก: Homelab Android Portal พร้อม Tailscale tsnet ในตัวและสแกนนิ้วล็อกอิน",
+      "highlights": [
+        "ฝัง Tailscale (tsnet) ผ่าน Go bridge (tsbridge.aar) ไม่ชนกับแอป VPN อื่น",
+        "สแกนลายนิ้วมือ/ใบหน้า (BiometricPrompt) + ล็อกอินเข้า Dashboard อัตโนมัติ",
+        "เปิดใช้งาน Dashboard, AI Chat, Chrome Lab และ Terminal เต็มจอ"
+      ]
+    },
+    {
+      "appId": "wattmeter",
+      "appName": "WattMeter",
+      "packageName": "com.homelab.wattmeter",
+      "version": "1.0.0",
+      "versionCode": 1,
+      "minSdk": 26,
+      "targetSdk": 35,
+      "fileName": "WattMeter-v1.0.0.apk",
+      "downloadPath": "/downloads/WattMeter-v1.0.0.apk",
+      "sizeBytes": 643713,
+      "updatedAt": "2026-12-26T15:12:02.069014+00:00",
+      "sha256": "104b6c30083bb237fbe8c3f034c7a77b6912041166538b0b0478c5e21c93d108",
+      "certSha256": "db9ace4bfa2a9aea5f873154a5b57a8744f0fde33065b28f2decc76b5e8d980b",
+      "sameSigningKey": true,
+      "signingKeyGroup": "unified",
+      "isR8Slim": false,
+      "abis": [],
+      "anatomy": {
+        "arm64Bytes": 0,
+        "otherAbiBytes": 0,
+        "abiBytes": {},
+        "libBytes": 0,
+        "dexCount": 1,
+        "dexBytes": 624553,
+        "dexRawBytes": 2065264,
+        "resBytes": 1108,
+        "otherBytes": 18052
+      },
+      "channel": "companion",
+      "title": "WattMeter รุ่นแรก: แอปวัดกำลังไฟชาร์จมือถือแบบ Standalone (W/mA/mV + กราฟ)",
+      "highlights": [
+        "วัดกำลังไฟเข้าแบตเตอรี่แบบเรียลไทม์ (วัตต์, กระแส mA, แรงดัน mV) ไม่ต้องพึ่งเซิร์ฟเวอร์",
+        "สรุปค่ากลาง (Median Verdict) วิเคราะห์คุณภาพหัวชาร์จ/สายชาร์จ พร้อมบันทึกประวัติและกราฟ",
+        "แยกแพ็กเกจ (com.homelab.wattmeter) ติดตั้งคู่กับแอป Homelab ได้เลย ขนาดเบาแค่ ~630 KB"
+      ]
+    }
+  ]
+}

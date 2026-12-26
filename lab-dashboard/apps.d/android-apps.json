@@ -1,0 +1,23 @@
+{
+  "id": "android-apps",
+  "label": "Android APK Releases (คลังแอป Android)",
+  "emoji": "📱",
+  "icon": "auto",
+  "group": "Homelab",
+  "url": "/android-apps.html",
+  "description": "คลังไฟล์ติดตั้ง Android APK ทุกเวอร์ชันของ Homelab (v1.0.0–ล่าสุด) และ WattMeter พร้อมเทียบโครงสร้างไส้ใน APK (arm64/x86_64/DEX), ตรวจ SHA-256 & ลายเซ็น และคู่มือย้อนกลับรุ่นเก่า",
+  "version": "1.0.0",
+  "embed": true,
+  "family": false,
+  "healthCheck": { "url": "/android-releases.json" },
+  "entryPoints": [
+    { "label": "Android APK Vault UI", "url": "/android-apps.html", "type": "ui" },
+    { "label": "Releases Catalog JSON", "url": "/android-releases.json", "type": "api" },
+    { "label": "Live App Update API", "url": "/api/mobile/app-update", "type": "api" }
+  ],
+  "functions": [
+    { "name": "Download Archived APKs", "description": "ดาวน์โหลดไฟล์ APK ย้อนหลังทุกเวอร์ชันพร้อมตรวจลายเซ็น", "endpoint": "/android-apps.html", "method": "GET" },
+    { "name": "APK Anatomy Compare", "description": "เปรียบเทียบขนาด Native arm64, Emulator x86_64 และ DEX ระหว่างเวอร์ชัน", "endpoint": "/android-releases.json", "method": "GET" },
+    { "name": "Live APK Scan", "description": "สแกนไฟล์ APK ล่าสุดบนเซิร์ฟเวอร์แบบเรียลไทม์", "endpoint": "/api/mobile/app-update", "method": "GET" }
+  ]
+}

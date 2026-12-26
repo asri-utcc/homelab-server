@@ -107,6 +107,7 @@ class HomelabBackgroundService : Service() {
         runCatching { DrivingModeManager.stop() }
         runCatching { ScaleBleScanner.stop() }
         runCatching { DrivingHudOverlay.detach() }
+        runCatching { GeofenceManager.clear(applicationContext) }
         runCatching { VoiceAlertSpeaker.shutdown() }
         scope.cancel()
         super.onDestroy()

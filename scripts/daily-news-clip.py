@@ -44,7 +44,7 @@ DEFAULT_BGM = "warm_tech"
 ALLOWED_BGM = {"warm_tech", "story_cinematic", "dawn_ambient", "none"}
 LOW_CREDIT_THB = 10.0
 SUBPROCESS_TIMEOUT_SEC = 3600
-MAX_NOTES_LEN = 1000
+MAX_NOTES_LEN = 1600
 LOG_TAIL_LINES = 15
 
 JOB_ID_RE = re.compile(r"^[a-z0-9-]{6,40}$")
@@ -144,6 +144,24 @@ def load_news_strategy() -> dict[str, Any]:
     }
 
 
+def _truncate_at_boundary(text: str, max_len: int) -> str:
+    """Truncate text without cutting mid-word/mid-sentence, preferring line or clause boundaries."""
+    s = (text or "").strip()
+    if max_len <= 0:
+        return ""
+    if len(s) <= max_len:
+        return s
+    window = s[:max_len]
+    min_cut = max(1, int(max_len * 0.45))
+    best = -1
+    for sep in ("\n", " · ", " / ", ". ", ": ", "; ", " "):
+        idx = window.rfind(sep)
+        if idx >= min_cut:
+            best = max(best, idx)
+    cut = window[:best] if best != -1 else window
+    return cut.rstrip(" \t\r\n·/:;,.-")
+
+
 def build_notes(target_date: date, news_strategy: dict[str, Any] | None = None) -> str:
     thai_date = format_thai_date(target_date)
     iso_date = target_date.isoformat()
@@ -167,15 +185,24 @@ def build_notes(target_date: date, news_strategy: dict[str, Any] | None = None) 
         if x
     ]
     if hints:
-        budget = MAX_NOTES_LEN - len(notes) - 1
-        if budget > 36:
+        prefix = " [แนวทางดึงผู้ชมจากสถิติช่อง: "
+        budget = MAX_NOTES_LEN - len(notes) - len(prefix) - 1
+        if budget > 20:
             joined = " · ".join(hints)
-            suffix = f" [แนวทางดึงผู้ชมจากสถิติช่อง: {joined}]"
-            if len(suffix) > budget:
-                suffix = suffix[: budget - 1].rstrip() + "]"
-            notes = notes + suffix
+            if len(joined) > budget:
+                # Keep whole hints first; only boundary-trim if even the first hint exceeds budget.
+                kept: list[str] = []
+                for h in hints:
+                    cand = " · ".join([*kept, h])
+                    if len(cand) <= budget:
+                        kept.append(h)
+                    else:
+                        break
+                joined = " · ".join(kept) if kept else _truncate_at_boundary(hints[0], budget)
+            if joined:
+                notes = f"{notes}{prefix}{joined}]"
     if len(notes) > MAX_NOTES_LEN:
-        notes = notes[:MAX_NOTES_LEN]
+        notes = _truncate_at_boundary(notes, MAX_NOTES_LEN)
     return notes
 
 
@@ -644,7 +671,8 @@ def build_youtube_metadata(
     if lead_headline:
         short_date = f"{target_date.day} {THAI_MONTHS_SHORT[target_date.month - 1]} {(target_date.year + 543) % 100:02d}"
         prefix = f"ข่าวเช้า {short_date}: "
-        suffix = " (+6 ข่าวเด่น) | ย่อโลกมายำ"
+        extra_count = len(headlines) - 1
+        suffix = f" (+{extra_count} ข่าวเด่น) | ย่อโลกมายำ" if extra_count > 0 else " | ย่อโลกมายำ"
         max_lead = max(12, 100 - len(prefix) - len(suffix))
         trimmed_lead = lead_headline if len(lead_headline) <= max_lead else (lead_headline[: max_lead - 1].rstrip() + "…")
         title = f"{prefix}{trimmed_lead}{suffix}"[:100]

@@ -16,9 +16,8 @@ import {
   LightLeakFlash,
   LightRays,
   ParticleField,
-  THAI_FONT_FAMILY,
 } from '../../components/fx';
-import { ThaiFontLoader } from '../../components/ThaiFontLoader';
+import { ThaiFontLoader, THAI_FONT_FAMILY } from '../../components/ThaiFontLoader';
 
 /* ============================================================================
  * 1. ย่อโลกมายำ — Pop & Magnify Bumper (9:16, 3 วินาที / 90 เฟรม)

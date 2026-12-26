@@ -31,13 +31,21 @@ export interface TimelineScene {
   subtitles?: Array<{
     text: string;
     highlight?: string;
+    startFrame?: number;
+    endFrame?: number;
     startSec?: number;
     endSec?: number;
   }>;
   wordBoundaries?: Array<{
-    word: string;
-    startSec: number;
-    endSec: number;
+    text?: string;
+    word?: string;
+    type?: string;
+    offsetSec?: number;
+    durationSec?: number;
+    offset?: number;
+    duration?: number;
+    startSec?: number;
+    endSec?: number;
   }>;
 }
 
@@ -323,7 +331,9 @@ const SceneContent: React.FC<{
   );
 };
 
-export const ObsidianGuide: React.FC<ObsidianGuideProps> = ({ scenes = [] }) => {
+export const ObsidianGuide: React.FC<ObsidianGuideProps> = ({ fps: fpsProp, scenes = [] }) => {
+  const { fps: videoFps } = useVideoConfig();
+  const fps = fpsProp ?? videoFps ?? 30;
   return (
     <AbsoluteFill style={{ backgroundColor: OBSIDIAN_BG }}>
       <ThaiFontLoader />
@@ -349,8 +359,35 @@ export const ObsidianGuide: React.FC<ObsidianGuideProps> = ({ scenes = [] }) => 
             {/* Bottom Safe Zone Subtitles (>= 280px from bottom) */}
             {scene.subtitles && scene.wordBoundaries && (
               <KaraokeSubtitle
-                cues={scene.subtitles}
-                wordBoundaries={scene.wordBoundaries}
+                cues={scene.subtitles.map((cue, cIdx, arr) => {
+                  const segLen = Math.max(1, Math.floor(dur / Math.max(1, arr.length)));
+                  const startFrame =
+                    cue.startFrame ??
+                    (cue.startSec != null ? Math.round(cue.startSec * fps) : cIdx * segLen);
+                  const endFrame =
+                    cue.endFrame ??
+                    (cue.endSec != null
+                      ? Math.round(cue.endSec * fps)
+                      : Math.min(dur, (cIdx + 1) * segLen));
+                  return {
+                    text: cue.text,
+                    highlight: cue.highlight,
+                    startFrame,
+                    endFrame,
+                  };
+                })}
+                wordBoundaries={scene.wordBoundaries.map((wb) => ({
+                  type: wb.type,
+                  offsetSec: wb.offsetSec ?? wb.startSec,
+                  durationSec:
+                    wb.durationSec ??
+                    (wb.endSec != null && wb.startSec != null
+                      ? Math.max(0.06, wb.endSec - wb.startSec)
+                      : undefined),
+                  offset: wb.offset,
+                  duration: wb.duration,
+                  text: wb.text ?? wb.word ?? '',
+                }))}
                 sceneSpeechStartSec={speechStart}
                 accentColor={GOLD_ACCENT}
                 bottomOffset={280}

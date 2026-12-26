@@ -19,9 +19,8 @@ import {
   LightLeakFlash,
   LightRays,
   ParticleField,
-  THAI_FONT_FAMILY,
 } from '../../components/fx';
-import { ThaiFontLoader } from '../../components/ThaiFontLoader';
+import { ThaiFontLoader, THAI_FONT_FAMILY } from '../../components/ThaiFontLoader';
 
 export interface BonusScene {
   id: string;

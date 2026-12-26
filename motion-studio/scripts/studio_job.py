@@ -1652,7 +1652,7 @@ def build_script_prompt(
         clarity_rules = (
             "\n=== กติกาสำหรับรายการข่าว (สำคัญกว่ากติกาทั่วไป) ===\n"
             "- นี่คือรายการข่าวทีวีที่อธิบายให้ผู้ชมเข้าใจรายละเอียดของข่าวในระดับหนึ่ง ไม่ใช่สไลด์สรุปผู้บริหาร และไม่ใช่สรุปให้นักเรียนท่องจำ: ห้ามมีซีน 'จำง่าย', 'สรุป 3 คำ', takeaway หรือคำคมเด็ดขาด\n"
-            "- โครงเรื่อง: ซีนเปิด (ทักทาย บอกวันที่และเกริ่นหัวข้อเด่น) → ข่าวละ 2 ซีนติดกัน → ซีนปิดสั้นๆ\n"
+            "- โครงเรื่อง: ซีนเปิด (เปิดเข้าข่าวที่กระทบผู้ชมมากที่สุดในประโยคแรกทันที ห้ามทักทายหรือแนะนำรายการ บอกวันที่สั้นๆ แล้วพรีวิวข่าวเด่น) → ข่าวละ 2 ซีนติดกัน → ซีนปิดสั้นๆ\n"
             f"- ความละเอียดของเนื้อหาสำคัญมาก: ความยาว narration รวมทั้งคลิปต้องไม่ต่ำกว่า {min_news_chars} ตัวอักษร และแต่ละซีนของตัวข่าวต้องยาวประมาณ {max(120, per_scene_chars - 15)}–{max_per_scene_chars} ตัวอักษร (พูดต่อเนื่อง 3–4 ประโยคสมบูรณ์ ไม่ตัดสั้นห้วน)\n"
             "- ซีนแรกของแต่ละข่าว: เล่าให้เห็นภาพชัดเจนว่าเกิดอะไรขึ้น ที่ไหน เมื่อไร ใครหรือหน่วยงานใดเกี่ยวข้อง ลำดับเหตุการณ์และตัวเลขสำคัญเป็นอย่างไร\n"
             "- ซีนที่สองของข่าวเดียวกัน: ขยายความเบื้องหลังที่มาที่ไป สาเหตุ ผลกระทบต่อประชาชน เศรษฐกิจ หรือสังคม ท่าทีการรับมือของหน่วยงาน และสิ่งที่ต้องจับตาต่อ\n"
@@ -1838,9 +1838,13 @@ def build_direction_rules(scene_count: int, style_id: str | None = None) -> str:
                 "- ห้ามเว้นว่างและห้ามเขียนคำนามธรรมลอยๆ ที่วาดเป็นวัตถุไม่ได้\n"
             )
         direction_example = (
-            '"direction": {"shot": "...", "beats": ["คำสั้น 1", "คำสั้น 2"], "propBrief": "hero: concrete main object in English", "action": "อธิบายสั้นๆ ว่าซีนนี้เน้นภาพอะไร"}\n'
-            if (wants_prop_brief and sid not in STORY_PROP_STYLES)
-            else '"direction": {"shot": "...", "beats": ["คำสั้น 1", "คำสั้น 2"], "action": "อธิบายสั้นๆ ว่าซีนนี้เน้นภาพอะไร"}\n'
+            '"direction": {"shot": "...", "action": "อธิบายสั้นๆ ว่าซีนนี้เน้นภาพอะไร"}\n'
+            if sid == "look-32"
+            else (
+                '"direction": {"shot": "...", "beats": ["คำสั้น 1", "คำสั้น 2"], "propBrief": "hero: concrete main object in English", "action": "อธิบายสั้นๆ ว่าซีนนี้เน้นภาพอะไร"}\n'
+                if (wants_prop_brief and sid not in STORY_PROP_STYLES)
+                else '"direction": {"shot": "...", "beats": ["คำสั้น 1", "คำสั้น 2"], "action": "อธิบายสั้นๆ ว่าซีนนี้เน้นภาพอะไร"}\n'
+            )
         )
         return (
             f"\n=== การกำกับช็อตประจำสไตล์ ({sid}) ===\n"
@@ -1857,7 +1861,11 @@ def build_direction_rules(scene_count: int, style_id: str | None = None) -> str:
                     else "- ห้ามใช้ช็อตเดียวกันติดกันเด็ดขาด และต้องสลับใช้ช็อตประจำสไตล์ให้หลากหลายที่สุด (ห้ามใช้ช็อตซ้ำกันเลยในคลิปถ้าจำนวนซีนไม่เกินจำนวนช็อต)\n"
                 )
             )
-            + "- กฎทั่วไปบังคับทุกสไตล์: ห้ามใช้ช็อตเดียวกันติดกันโดยไม่จำเป็น, เลือกใช้ช็อตประจำสไตล์ให้หลากหลายที่สุด, และทุกซีนต้องมี \"beats\": [\"คำสั้น 1\", \"คำสั้น 2\", ...] (2–6 คำสั้นๆ คำละไม่เกิน 22 ตัวอักษร) ที่สรุปข้อมูล/ตัวเลขสำคัญให้ขึ้นจอตามจังหวะเล่า\n"
+            + (
+                "- กฎทั่วไปบังคับ: ห้ามใช้ช็อตเดียวกันติดกันโดยไม่จำเป็น และเลือกใช้ช็อตประจำสไตล์ให้หลากหลายที่สุด\n"
+                if sid == "look-32"
+                else "- กฎทั่วไปบังคับทุกสไตล์: ห้ามใช้ช็อตเดียวกันติดกันโดยไม่จำเป็น, เลือกใช้ช็อตประจำสไตล์ให้หลากหลายที่สุด, และทุกซีนต้องมี \"beats\": [\"คำสั้น 1\", \"คำสั้น 2\", ...] (2–6 คำสั้นๆ คำละไม่เกิน 22 ตัวอักษร) ที่สรุปข้อมูล/ตัวเลขสำคัญให้ขึ้นจอตามจังหวะเล่า\n"
+            )
             + (
                 "- ห้ามใช้ช็อต data-* ในสไตล์นี้ ให้ใช้เฉพาะช็อตประจำสไตล์ข้างต้นเท่านั้น\n"
                 if is_pure
@@ -2650,7 +2658,13 @@ def enforce_story_prop_shots(script: dict[str, Any], style_id: str, religious: b
     return notes
 
 
-def run_scene_props_step(job_dir: Path, script: dict[str, Any], request: dict[str, Any]) -> None:
+def run_scene_props_step(
+    job_dir: Path,
+    script: dict[str, Any],
+    request: dict[str, Any],
+    *,
+    save_script: dict[str, Any] | None = None,
+) -> None:
     style_id = str(request.get("styleId") or "").strip().lower()
     is_story_prop = style_id in STORY_PROP_STYLES
     is_generic_prop = style_id in GENERIC_PROP_STYLES
@@ -2670,7 +2684,7 @@ def run_scene_props_step(job_dir: Path, script: dict[str, Any], request: dict[st
         if is_story_prop:
             notes = enforce_story_prop_shots(script, style_id, religious)
         if planned or notes:
-            atomic_write_json(job_dir / "script.json", script)
+            atomic_write_json(job_dir / "script.json", save_script if save_script is not None else script)
         if notes:
             append_log(job_dir, f"[scene-props] shot routing: {'; '.join(notes)}")
 
@@ -2690,7 +2704,7 @@ def run_scene_props_step(job_dir: Path, script: dict[str, Any], request: dict[st
                     dropped.append(str(sc.get("id")))
             if dropped:
                 append_log(job_dir, f"[scene-props] no props drawn for {', '.join(dropped)} → planner picks the shot")
-                atomic_write_json(job_dir / "script.json", script)
+                atomic_write_json(job_dir / "script.json", save_script if save_script is not None else script)
     except Exception as exc:  # noqa: BLE001
         append_log(job_dir, f"[scene-props] skipped: {exc}")
 
@@ -3430,11 +3444,40 @@ def stage_build(
             }
             run_scene_art_step(job_dir, art_script, request)
             run_scene_vector_step(job_dir, art_script, request)
+        news = is_news_request(request)
         if (
-            style_id.lower() in STORY_PROP_STYLES
-            or (not sacred and style_id.lower() in GENERIC_PROP_STYLES)
-        ) and not as_new_version:
-            run_scene_props_step(job_dir, script, request)
+            not news
+            and (
+                style_id.lower() in STORY_PROP_STYLES
+                or (not sacred and style_id.lower() in GENERIC_PROP_STYLES)
+            )
+            and not as_new_version
+        ):
+            props_script = {
+                **script,
+                "scenes": [
+                    s
+                    for s in script.get("scenes") or []
+                    if not (isinstance(s, dict) and (s.get("media") or s.get("flowImage")))
+                ],
+            }
+            if props_script["scenes"]:
+                run_scene_props_step(job_dir, props_script, request, save_script=script)
+                props_by_id = {
+                    str(s.get("id")): s
+                    for s in props_script["scenes"]
+                    if isinstance(s, dict) and s.get("id")
+                }
+                for sc in script.get("scenes") or []:
+                    if not isinstance(sc, dict):
+                        continue
+                    updated = props_by_id.get(str(sc.get("id") or ""))
+                    if updated is None:
+                        continue
+                    if "direction" in updated:
+                        sc["direction"] = updated["direction"]
+                    if "storyProps" in updated:
+                        sc["storyProps"] = updated["storyProps"]
         props_path = build_props(job_dir, script, timeline, request)
 
         delta = credit_ledger.summarize_ledger_slice(ledger_start)

@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { AbsoluteFill, Easing, interpolate, spring, useVideoConfig } from 'remotion';
+import { Easing, interpolate, spring, useVideoConfig } from 'remotion';
 import { PropShadow, StoryProp } from '../../components/storyprops';
 import type { FamilySceneRendererProps } from '../families';
 import { hexToRgba, type StudioScene } from '../types';
@@ -14,6 +14,25 @@ export interface StyleDirectedLayoutProps extends FamilySceneRendererProps {
 }
 
 const ODD_VARIANT_ORIGINS = ['32% 38%', '68% 42%', '36% 62%', '64% 36%'] as const;
+
+/** Styles whose rendered stage surface is light (paper/white) even when preset tokens.bg is dark */
+const LIGHT_SURFACE_STYLE_IDS = new Set([
+  'look-2',
+  'look-5',
+  'look-10',
+  'look-11',
+  'look-24',
+  'look-29',
+  'look-30',
+  'look-31',
+  'look-34',
+  'look-35',
+  'look-39',
+  'look-42',
+  'look-44',
+  'look-45',
+  'look-46',
+]);
 
 export const StyleDirectedLayout: React.FC<StyleDirectedLayoutProps> = ({
   scene,
@@ -142,7 +161,7 @@ export const StyleDirectedLayout: React.FC<StyleDirectedLayoutProps> = ({
   );
 
   const heroProp =
-    !isPureWorld && Array.isArray(scene.storyProps)
+    !isPureWorld && !artNode && !hasVector && Array.isArray(scene.storyProps)
       ? scene.storyProps.find(
           (p) => p && p.role === 'hero' && Array.isArray(p.elements) && p.elements.length > 0,
         )
@@ -150,66 +169,82 @@ export const StyleDirectedLayout: React.FC<StyleDirectedLayoutProps> = ({
 
   const storyPropOverlay = heroProp
     ? (() => {
-        const propSize = Math.round(STAGE_W * 0.42);
+        const cardSize = Math.round(STAGE_W * 0.23);
+        const cardPadding = 14;
+        const svgSize = cardSize - cardPadding * 2;
+        const placeRight = Math.abs(sceneIndex) % 2 === 0;
+        const useLightCard = tokens.isLight || LIGHT_SURFACE_STYLE_IDS.has(normStyleId);
         const enterSpring = spring({
           frame: localFrame,
           fps,
           config: { damping: 14, stiffness: 150, mass: 0.8 },
         });
-        const propScale = interpolate(enterSpring, [0, 1], [0.6, 1]);
-        const propOpacity = interpolate(localFrame, [0, 12], [0, 1], {
+        const propScale = interpolate(enterSpring, [0, 1], [0.65, 1]);
+        const propOpacity = interpolate(localFrame, [0, 10], [0, 1], {
           extrapolateLeft: 'clamp',
           extrapolateRight: 'clamp',
         });
-        const floatY = Math.sin((localFrame / Math.max(1, fps)) * 2.2) * 8;
-        const shadowColor = tokens.isLight ? 'rgba(15, 23, 42, 0.14)' : 'rgba(0, 0, 0, 0.32)';
+        const floatY = Math.sin((localFrame / Math.max(1, fps)) * 2.1) * 5;
+        const cardBg = useLightCard ? 'rgba(255, 255, 255, 0.86)' : 'rgba(11, 16, 30, 0.72)';
+        const cardBorder = useLightCard
+          ? '1.5px solid rgba(15, 23, 42, 0.14)'
+          : '1.5px solid rgba(255, 255, 255, 0.18)';
+        const cardShadow = useLightCard
+          ? '0 14px 36px rgba(15, 23, 42, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.8)'
+          : '0 16px 40px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.12)';
+        const shadowColor = useLightCard ? 'rgba(15, 23, 42, 0.18)' : 'rgba(0, 0, 0, 0.42)';
         return (
-          <AbsoluteFill
+          <div
             style={{
+              position: 'absolute',
+              bottom: 390,
+              ...(placeRight ? { right: 36 } : { left: 36 }),
+              width: cardSize,
+              height: cardSize,
+              padding: cardPadding,
+              boxSizing: 'border-box',
+              borderRadius: 28,
+              background: cardBg,
+              border: cardBorder,
+              boxShadow: cardShadow,
+              backdropFilter: 'blur(12px)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
               zIndex: 10,
               pointerEvents: 'none',
-              justifyContent: 'flex-end',
-              alignItems: 'center',
-              paddingBottom: Math.round(STAGE_H * 0.245),
+              opacity: propOpacity,
+              transform: `translate3d(0, ${floatY.toFixed(2)}px, 0) scale(${propScale.toFixed(4)})`,
+              transformOrigin: placeRight ? '85% 85%' : '15% 85%',
+              willChange: 'transform, opacity',
             }}
           >
-            <div
-              style={{
-                width: propSize,
-                height: propSize,
-                opacity: propOpacity,
-                transform: `translate3d(0, ${floatY.toFixed(2)}px, 0) scale(${propScale.toFixed(4)})`,
-                transformOrigin: '50% 85%',
-                willChange: 'transform, opacity',
-              }}
+            <svg
+              width={svgSize}
+              height={svgSize}
+              viewBox={`0 0 ${svgSize} ${svgSize}`}
+              style={{ overflow: 'visible', display: 'block' }}
             >
-              <svg
-                width={propSize}
-                height={propSize}
-                viewBox={`0 0 ${propSize} ${propSize}`}
-                style={{ overflow: 'visible' }}
-              >
-                <PropShadow
-                  x={propSize / 2}
-                  y={propSize * 0.95}
-                  w={propSize * 0.72}
-                  color={shadowColor}
-                  opacity={0.7}
-                />
-                <StoryProp
-                  prop={heroProp}
-                  x={propSize / 2}
-                  y={propSize * 0.95}
-                  size={propSize}
-                  anchor="ground"
-                  frame={localFrame}
-                  fps={fps}
-                  tokens={tokens}
-                  enter="none"
-                />
-              </svg>
-            </div>
-          </AbsoluteFill>
+              <PropShadow
+                x={svgSize / 2}
+                y={svgSize * 0.94}
+                w={svgSize * 0.72}
+                color={shadowColor}
+                opacity={0.7}
+              />
+              <StoryProp
+                prop={heroProp}
+                x={svgSize / 2}
+                y={svgSize * 0.94}
+                size={svgSize}
+                anchor="ground"
+                frame={localFrame}
+                fps={fps}
+                tokens={tokens}
+                enter="none"
+              />
+            </svg>
+          </div>
         );
       })()
     : null;

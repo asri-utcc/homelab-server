@@ -102,29 +102,33 @@ export const NewsMediaScene: React.FC<{
         overflow: 'hidden',
       }}
     >
-      {/* Top broadcast header bar */}
+      {/* Top broadcast header bar (right clearance leaves room for CornerWatermark at top:130, right:48) */}
       <div
         style={{
           position: 'absolute',
           top: 118,
           left: 40,
-          right: 40,
+          right: 320,
+          maxWidth: 720,
           height: 86,
           display: 'flex',
           alignItems: 'center',
-          justifyContent: 'space-between',
+          justifyContent: 'flex-start',
+          overflow: 'hidden',
           opacity: enter,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, maxWidth: '100%' }}>
           <div
             style={{
+              flexShrink: 0,
+              whiteSpace: 'nowrap',
               background: regionColor,
               color: '#FFFFFF',
               fontWeight: 800,
-              fontSize: 30,
+              fontSize: 28,
               lineHeight: 1.35,
-              padding: '7px 20px',
+              padding: '6px 16px',
               borderRadius: 10,
               boxShadow: '0 8px 24px rgba(0,0,0,0.35)',
             }}
@@ -133,13 +137,18 @@ export const NewsMediaScene: React.FC<{
           </div>
           <div
             style={{
+              minWidth: 0,
+              flexShrink: 1,
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
               color: '#E2E8F0',
               fontWeight: 700,
-              fontSize: 26,
+              fontSize: 24,
               lineHeight: 1.35,
               background: 'rgba(15, 23, 42, 0.78)',
               border: '1px solid rgba(148, 163, 184, 0.25)',
-              padding: '7px 16px',
+              padding: '6px 14px',
               borderRadius: 10,
             }}
           >
@@ -148,22 +157,24 @@ export const NewsMediaScene: React.FC<{
           {showLiveVideoBadge && (
             <div
               style={{
+                flexShrink: 0,
+                whiteSpace: 'nowrap',
                 display: 'flex',
                 alignItems: 'center',
-                gap: 8,
+                gap: 7,
                 color: '#FFFFFF',
                 fontWeight: 700,
-                fontSize: 24,
+                fontSize: 22,
                 background: 'rgba(15, 23, 42, 0.78)',
-                padding: '6px 14px',
+                padding: '5px 12px',
                 borderRadius: 8,
               }}
             >
               <span
                 style={{
-                  width: 12,
-                  height: 12,
-                  borderRadius: 6,
+                  width: 10,
+                  height: 10,
+                  borderRadius: 5,
                   background: '#EF4444',
                   opacity: Math.floor(localFrame / 12) % 2 === 0 ? 1 : 0.3,
                 }}
@@ -171,7 +182,16 @@ export const NewsMediaScene: React.FC<{
               คลิปข่าว
             </div>
           )}
-          <div style={{ color: '#94A3B8', fontSize: 24, fontWeight: 700, marginLeft: 4 }}>
+          <div
+            style={{
+              flexShrink: 0,
+              whiteSpace: 'nowrap',
+              color: '#94A3B8',
+              fontSize: 22,
+              fontWeight: 700,
+              marginLeft: 2,
+            }}
+          >
             {String(sceneIndex + 1).padStart(2, '0')}/{String(totalScenes).padStart(2, '0')}
           </div>
         </div>

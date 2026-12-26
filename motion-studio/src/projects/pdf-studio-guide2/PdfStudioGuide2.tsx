@@ -3,7 +3,7 @@ import { AbsoluteFill, Easing, Img, Sequence, interpolate, spring, staticFile, u
 import { ThaiFontLoader, THAI_FONT_FAMILY } from '../../components/ThaiFontLoader';
 import { FilmGrainVignette, KaraokeSubtitle, LightLeakFlash, ParticleField } from '../../components/fx';
 
-export interface TimelineScene { id: string; title?: string; startSec: number; endSec: number; startFrame: number; durationFrames: number }
+export interface TimelineScene { id: string; title?: string; startSec: number; endSec: number; startFrame: number; endFrame?: number; durationFrames: number }
 export interface PdfStudioGuide2Props {
   fps?: number; totalFrames?: number; scenes?: TimelineScene[];
   cues?: Array<{ text: string; highlight?: string; startFrame: number; endFrame: number }>;
@@ -106,8 +106,9 @@ const DesktopShot: React.FC<{ shot: Shot; sc: TimelineScene; fps: number }> = ({
 const Offload: React.FC<{ sc: TimelineScene; fps: number }> = ({ sc, fps }) => {
   const frame = useCurrentFrame();
   const from = sc.startFrame + 0.45 * sc.durationFrames;
+  const endFrame = sc.endFrame ?? (sc.startFrame + sc.durationFrames);
   const local = frame - from;
-  if (local < -2 || frame > sc.endFrame + 10) return null;
+  if (local < -2 || frame > endFrame + 10) return null;
   const fade = interpolate(local, [0, 10], [0, 1], clamp01);
   const pop = (d: number) => spring({ fps, frame: Math.max(0, local - d), config: { damping: 15, stiffness: 140 } });
   const box = (p: number): React.CSSProperties => ({ opacity: p, transform: `translateY(${interpolate(p, [0, 1], [30, 0])}px) scale(${interpolate(p, [0, 1], [0.92, 1])})` });
@@ -141,7 +142,8 @@ const PS = 1.05, PW = 400 * PS, PH = 860 * PS;
 
 const MobileScene: React.FC<{ sc: TimelineScene; fps: number }> = ({ sc, fps }) => {
   const frame = useCurrentFrame();
-  if (frame < sc.startFrame || frame > sc.endFrame + 10) return null;
+  const endFrame = sc.endFrame ?? (sc.startFrame + sc.durationFrames);
+  if (frame < sc.startFrame || frame > endFrame + 10) return null;
   const at = (f: number) => sc.startFrame + f * sc.durationFrames;
   return (
     <>

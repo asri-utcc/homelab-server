@@ -72,6 +72,9 @@ TOP_STYLE_COUNT = 5
 QUEUE_TARGET_SIZE = 10
 ALL_SLOTS = ("tech", "tazkiyah", "health", "history", "islamic")
 ISLAMIC_SLOTS = frozenset({"islamic", "tazkiyah"})
+GENERAL_SLOTS = frozenset({"tech", "health", "history"})
+CROSS_SLOT_GENERAL_DAYS = 120
+IGNORED_JOB_STATUSES = frozenset({"aborted", "error", "failed", "cancelled"})
 
 DEFAULT_DURATION = 50
 MIN_DURATION = 25
@@ -95,6 +98,24 @@ THAI_STOPWORDS = frozenset({
     "shorts", "short", "how", "why", "what", "the", "and", "for", "with", "from", "into",
 })
 
+_ZERO_WIDTH_RE = re.compile(r"[\u200b-\u200d\ufeff]")
+_THAI_DIGITS_TABLE = str.maketrans("๐๑๒๓๔๕๖๗๘๙", "0123456789")
+_THAI_STOPWORDS_SORTED = sorted(
+    (w for w in THAI_STOPWORDS if re.search(r"[\u0E00-\u0E7F]", w)),
+    key=len,
+    reverse=True,
+)
+_ASCII_STOPWORDS_SORTED = sorted(
+    (w for w in THAI_STOPWORDS if not re.search(r"[\u0E00-\u0E7F]", w)),
+    key=len,
+    reverse=True,
+)
+_THAI_STOPWORDS_RE = re.compile("|".join(re.escape(w) for w in _THAI_STOPWORDS_SORTED))
+_ASCII_STOPWORDS_RE = re.compile(
+    r"\b(?:" + "|".join(re.escape(w) for w in _ASCII_STOPWORDS_SORTED) + r")\b",
+    flags=re.IGNORECASE,
+)
+
 # กลุ่มแนวคิดที่มักถูก AI เขียนวนด้วยถ้อยคำต่างกัน (ถ้าตรงกลุ่มเดียวกัน = ซ้ำทันที)
 CONCEPT_CLUSTER_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("capacitive_touchscreen", (r"capacitive", r"ถุงมือ.{0,20}(ทัช|สัมผัส|หน้าจอ|จอมือถือ|กดไม่ติด|จิ้ม)", r"(ทัชสกรีน|หน้าจอสัมผัส|จอมือถือ).{0,25}(ถุงมือ|เล็บ|ไส้กรอก)")),
@@ -102,7 +123,16 @@ CONCEPT_CLUSTER_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("incognito_browsing", (r"\bincognito\b", r"โหมดไม่ระบุตัวตน", r"private\s+browsing")),
     ("totp_2fa_offline", (r"\btotp\b", r"(2fa|ยืนยันตัวตน).{0,22}(ไม่มีเน็ต|ออฟไลน์|30\s*วิ|สร้างรหัส)", r"two[\s-]*factor.{0,22}(sms|otp|totp)")),
     ("oled_vs_lcd_darkmode", (r"dark\s*mode.{0,20}(oled|lcd|ประหยัดแบต)", r"\boled\b.{0,15}\blcd\b")),
-    ("liion_charge_80", (r"(ชาร์จ|แบต).{0,18}(20[\s-]*80|80[\s-]*100)",)),
+    ("liion_charge_80", (
+        r"(ชาร์จ|แบต).{0,24}(20[\s-]*80|80[\s-]*100)",
+        r"(ชาร์จ|แบต).{0,24}เต็ม\s*100\s*%?",
+        r"(20[\s-]*80|80[\s-]*100).{0,18}(แบต|ชาร์จ)",
+    )),
+    ("adversarial_ai", (
+        r"adversarial\s*(attack|example|patch|ai|ml|noise|image)?",
+        r"(หลอก|ลวง).{0,15}(ai|เอไอ|โมเดล|ระบบจดจำ|กล้อง\s*ai)",
+        r"(ai|เอไอ).{0,18}(โดนหลอก|ถูกหลอก|เห็นภาพเพี้ยน|แยกไม่ออก).{0,18}(พิกเซล|สติกเกอร์|แพตช์|noise|ป้าย)",
+    )),
     ("usb_juice_jacking", (r"juice\s*jacking", r"usb\s*สาธารณะ", r"ช่องชาร์จ.{0,12}สาธารณะ")),
     ("airplane_mode_battery", (r"โหมดเครื่องบิน.{0,20}แบต", r"airplane\s*mode.{0,20}battery")),
     ("brush_no_rinse", (r"แปรงฟัน.{0,25}(ห้ามบ้วน|ไม่บ้วน|ถ่ม|บ้วนน้ำ)", r"(ถ่มไม่บ้วน|บ้วน[\s-]*ห้ามล้าง)")),
@@ -119,16 +149,57 @@ CONCEPT_CLUSTER_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("rosetta_stone", (r"โรเซตตา", r"rosetta\s*stone")),
     ("antikythera_mech", (r"antikythera", r"แอนติคิเทรา")),
     ("roman_concrete", (r"คอนกรีต.{0,15}โรมัน", r"roman\s*concrete")),
-    ("ayatul_kursi", (r"(อายะฮ์|อายะตุล|อายะฮฺ).{0,8}(อัล)?กุร[ซส]ีย์", r"ayatul\s*kursi", r"อัลบะเกาะเราะฮ์\s*255")),
+    ("ayatul_kursi", (r"(อายะฮ|อายะตุล).{0,8}(อัล)?กุร[ซส]ีย์", r"ayatul\s*kursi", r"อัลบะเกาะเราะฮ\s*255")),
     ("tasbih_fatimah", (r"ตัสบีห.{0,12}ฟาฏิมะ", r"33[\s-]*33[\s-]*34", r"ดีกว่ามี(คน|ผู้)รับใช้")),
     ("subhanallah_100_foam", (r"ซุบฮานัลลอฮ.{0,25}(100|ฟองทะเล)",)),
-    ("three_quls_sleep", (r"(สามซูเราะฮ์|3\s*ซูเราะฮ์|อัลอิคลาศ.{0,15}อัลฟะลัก).{0,20}(ก่อนนอน|เป่า|ฝ่ามือ)",)),
-    ("two_last_baqarah", (r"2\s*อายะฮ์สุดท้าย.{0,18}อัลบะเกาะเราะ",)),
-    ("surah_al_mulk", (r"ซูเราะฮ์อัลมุลก์", r"surah\s+al[\s-]*mulk")),
-    ("surah_al_ikhlas", (r"ซูเราะฮ์อัลอิคลาศ", r"กุลฮุวัลลอฮุอะหัด")),
-    ("fajr_2_rakaat", (r"(ซุนนะฮ์|ละหมาด)\s*2\s*ร็อกอะฮ์ก่อนฟัจญร์", r"มากกว่าโลกทั้งใบ")),
+    ("three_quls_sleep", (
+        r"(สามซูเราะฮ|3\s*ซูเราะฮ)",
+        r"(ฝ่ามือ.{0,10}เป่า|เป่า.{0,10}ฝ่ามือ)",
+        r"อัลอิคลาศ.{0,20}อัลฟะลัก",
+    )),
+    ("two_last_baqarah", (r"2\s*อายะฮสุดท้าย.{0,18}อัลบะเกาะเราะ",)),
+    ("surah_al_mulk", (r"ซูเราะฮอัลมุลก์", r"surah\s+al[\s-]*mulk")),
+    ("surah_al_ikhlas", (
+        r"ซูเราะฮอัลอิคลาศ(?!.{0,35}(?:อัลฟะลัก|อันนาส|สามซูเราะฮ|3\s*ซูเราะฮ|เป่า.{0,10}ฝ่ามือ|ฝ่ามือ.{0,10}เป่า))",
+        r"กุลฮุวัลลอฮุอะหัด",
+    )),
+    ("fajr_2_rakaat", (r"(ซุนนะฮ|ละหมาด)\s*2\s*ร็อกอะฮก่อนฟัจญร", r"มากกว่าโลกทั้งใบ")),
     ("last_third_night", (r"หนึ่งในสามสุดท้ายของค่ำคืน",)),
     ("dhuha_360", (r"ละหมาดฎุฮา", r"360\s*ข้อต่อ")),
+    # Tazkiyah / Muhasabah concept clusters
+    ("rushed_prayer", (
+        r"รีบละหมาด",
+        r"(ละหมาด|รุกูอ์|สุญูด).{0,22}(ให้เสร็จ|เคลียร์งาน|ขโมยจาก)",
+        r"(ก้ม)?(รุกูอ์|สุญูด).{0,18}(รีบ|เร่ง)",
+        r"พรมละหมาด.{0,30}(ใจวิ่ง|คิดเรื่องงาน|รีบ)",
+        r"ฏุมะอ์นีนะ|ตุมะอ์นีนะ",
+    )),
+    ("gheebah_disguised", (
+        r"(ฆีบะ|นินทา).{0,25}(คราบ|แฝง|ความเป็นห่วง|เล่าให้ฟัง|หวังดี|ดุอาอ์)",
+        r"(เล่าให้ฟังเฉย|แค่อยากเล่า|เป็นห่วงนะ).{0,25}(นินทา|ฆีบะ|ตำหนิ|ซ้ำเติม)",
+        r"(นินทา|ฆีบะ).{0,20}(แนบเนียน|ไม่รู้ตัว|อ้อม)",
+    )),
+    ("taswif_procrastinate", (
+        r"ตัสวีฟ",
+        r"ผลัดวัน.{0,18}(เตาบะฮ|ความดี|อิบาดะฮ|ละหมาด|เริ่มต้น)",
+        r"(เดี๋ยวค่อยเริ่ม|รอให้พร้อม).{0,25}(เตาบะฮ|ความดี|ศาสนา|ปรับปรุงตัว|ผลัดวัน)",
+    )),
+    ("riya_sumah", (
+        r"ซุมอะ",
+        r"(ริยาอ์|อวด).{0,25}(แนบเนียน|ไม่คิดอะไร|อยากให้คนเห็น|อยากให้คนชม|อยากดูเก่ง|อิบาดะฮ)",
+        r"(ทำความดี|ทำอิบาดะฮ|แชร์.{0,10}อ้อม|คอมเมนต์.{0,12}ศาสนา).{0,28}(อยากให้คน(เห็น|ชม|รู้)|ดูเก่ง|เช็กเหนียต)",
+        r"ไม่คิดอะไร.{0,25}(ทำความดี|อยากให้คนเห็น|อยากให้คนชม)",
+    )),
+    ("phone_vs_quran", (
+        r"(ไม่มีเวลา|ลืม).{0,18}(อัลกุรอาน|กุรอาน|ซิกรุลลอฮ|ซิกร์).{0,30}(มือถือ|หน้าจอ|เลื่อนฟีด|โซเชียล)",
+        r"(มือถือ|หน้าจอ|เลื่อนฟีด).{0,30}(ขโมยเวลา|แย่งเวลา).{0,18}(อัลกุรอาน|กุรอาน|ซิกรุลลอฮ|ละหมาด)",
+        r"ให้สลาม.{0,15}(มือถือ|หน้าจอ)",
+    )),
+    ("social_comparison", (
+        r"(เปรียบเทียบ|เทียบชีวิต).{0,25}(หน้าจอ|โซเชียล|คนอื่น).{0,30}(อิจฉา|หะซัด|ฆิบเฏาะ|นิอ์มะ|ขอบคุณ|ไม่ดีพอ)",
+        r"(ไถหน้าจอ|เลื่อนฟีด|หน้าจอ).{0,25}(ชีวิตตัวเอง|แอบโหวง|ไม่ดีพอ|อิจฉา|หะซัด)",
+        r"หะซัด.{0,10}ฆิบเฏาะ",
+    )),
 )
 
 # หมวดย่อยหมุนเวียนระดับโลก (บังคับกระจายหัวข้อหลากหลายทั่วโลก ไม่วนเรื่องเดิม)
@@ -268,29 +339,19 @@ STYLE_POOLS: dict[str, list[str]] = {
 
 # สไตล์โลกเฉพาะตัว (Pure World / StyleDirector batchS-W): เรนเดอร์เต็มระบบโดยไม่ถูกภาพนิ่ง Google Flow ทับ
 SIGNATURE_STYLES = frozenset({"look-47", "look-48", "look-49", "look-50", "look-51"})
-SIGNATURE_STYLES_BY_SLOT: dict[str, list[str]] = {
-    "tech": ["look-47", "look-49", "look-51"],
-    "health": ["look-47", "look-48", "look-49", "look-51"],
-    "history": ["look-47", "look-48", "look-49", "look-51"],
-    "islamic": ["look-48", "look-49", "look-47", "look-51"],
-    "tazkiyah": ["look-50"],
-}
-SACRED_CLASSIC_STYLES = ("sacred-night", "sacred-dawn", "sacred-sunset")
 # look-50 สงวนให้ tazkiyah; look-32 เป็นธีมข่าวเช้า (พื้นดำ ต้องมีคลิปข่าวจริงประกอบ) ใช้เฉพาะ line-news-v2 / daily-news-clip.py
 GENERAL_EXCLUDED_STYLES = frozenset({"look-50", "look-32"})
-FAVOURITE_STYLE_WEIGHTS: dict[str, float] = {"look-47": 3.0, "look-48": 3.0, "look-49": 3.0, "look-51": 3.0}
+FAVOURITE_STYLE_WEIGHTS: dict[str, float] = {"look-47": 1.8, "look-48": 1.8, "look-49": 1.8, "look-51": 1.8}
+# เหลือเฉพาะกลุ่ม text-heavy จริงๆ ตามตัวเรนเดอร์ (เอา look-30, look-31, look-42, look-43, look-45 ออกแล้ว เพราะมีภาพกราฟิก/องค์ประกอบเด่นชัด)
 LOW_VISUAL_STYLES: frozenset[str] = frozenset({
-    "look-15",  # Text thread (แชตข้อความบนพื้นมืด #131722)
-    "look-25",  # Social post receipt (โพสต์โซเชียลบนพื้นมืด #0F172A)
-    "look-30",  # Ink Wash (ชื่อเรื่องพาดหัวพร้อมหมึกกระจาย)
-    "look-31",  # Paper Desk (เอกสารและโน้ตบนโต๊ะ)
-    "look-37",  # Glow Orb (ลูกแก้วกับข้อความสั้นบนพื้นมืด #0B0E1E)
-    "look-42",  # Magazine Layout and Note (หน้านิตยสารกับโน้ตบนพื้นมืด #0F172A)
-    "look-43",  # Blue Editorial (kinetic-type ตัวอักษรล้วนบนพื้นดำ #121212)
-    "look-45",  # Swiss Grid (kinetic-type ประโยคเด่นตัวอักษรบนพื้นดำ #121212)
+    "look-15",  # Text thread (แชตข้อความสนทนา — family iso-3d, พื้นมืด #131722 เน้นบับเบิลข้อความ)
+    "look-25",  # Social post receipt (การ์ดโพสต์โซเชียลเป็นหลักฐาน — family data-board, พื้นมืด #0F172A เน้นข้อความโพสต์)
+    "look-37",  # Glow Orb (ลูกแก้วเรืองแสงกับข้อความสั้น — family glow-world, พื้นมืด #0B0E1E เน้นตัวอักษร)
 })
 LOW_VISUAL_PENALTY = 0.35
-STYLE_RECENT_DAYS = 10  # ห้ามซ้ำสไตล์ที่ใช้ไปแล้วภายใน N วันล่าสุด (ทุกสล็อตรวม)
+STYLE_RECENT_DAYS_GLOBAL = 4  # กันซ้ำข้ามสล็อตภายในกลุ่มช่องเดียวกัน 4 วันล่าสุด (แยก general กับ religious)
+STYLE_RECENT_DAYS_SLOT = 10   # กันซ้ำในสล็อตเดิม 10 วันล่าสุด
+STYLE_RECENT_DAYS = STYLE_RECENT_DAYS_SLOT  # คง export ชื่อเดิมเพื่อ backward compatibility
 
 SLOT_DEFAULTS: dict[str, dict[str, Any]] = {
     "tech": {
@@ -1250,7 +1311,7 @@ def load_strategy_for_slot(slot: str) -> dict[str, Any]:
     if not raw:
         return {}
 
-    allowed = set(STYLE_POOLS[slot])
+    allowed = set(_eligible_styles_for_slot(slot))
     raw_styles = raw.get("preferredStyles") if isinstance(raw.get("preferredStyles"), list) else []
     preferred_styles = [str(s).strip() for s in raw_styles if str(s).strip() in allowed]
     # Deduplicate preserving order
@@ -1279,66 +1340,84 @@ def load_strategy_for_slot(slot: str) -> dict[str, Any]:
     }
 
 
+def _slot_style_group(slot: str) -> str:
+    """แยกกลุ่มช่องเพื่อไม่ให้ islamic/tazkiyah ไปบล็อกสไตล์ของ tech/health/history และในทางกลับกัน."""
+    return "religious" if (slot or "").strip().lower() in ISLAMIC_SLOTS else "general"
+
+
 def _recent_style_usage(target_date: date, slot: str) -> tuple[set[str], dict[str, str]]:
-    """คืน (สไตล์ที่ใช้ภายใน STYLE_RECENT_DAYS วัน + วันนี้ทุกสล็อต, วันที่ใช้ล่าสุดของแต่ละสไตล์).
-    ไม่นับรายการของ (วันนี้, สล็อตนี้) เอง เพื่อให้รันซ้ำวันเดิมได้สไตล์เดิม"""
+    """คืน (สไตล์ที่อยู่ใน cooldown, วันที่ใช้ล่าสุดของแต่ละสไตล์ในกลุ่มช่องเดียวกัน).
+    - ใช้ STYLE_RECENT_DAYS_SLOT (10 วัน) กับสล็อตเดิม และ STYLE_RECENT_DAYS_GLOBAL (4 วัน) ข้ามสล็อตในกลุ่มเดียวกัน
+    - แยกกลุ่ม general (tech/health/history) กับ religious (islamic/tazkiyah) ไม่ให้บล็อกข้ามกลุ่ม
+    - กรองเฉพาะวันที่รูปแบบ YYYY-MM-DD (กันค่า 'seed' เทียบสตริงมั่ว) และใช้ d > cutoff เพื่อกัน off-by-one
+    - ไม่นับรายการของ (วันนี้, สล็อตนี้) เอง เพื่อให้รันซ้ำวันเดิมได้สไตล์เดิม
+    """
     data = read_json_safe(HISTORY_PATH)
     items = data.get("items") if isinstance(data, dict) else None
     recent: set[str] = set()
     last_used: dict[str, str] = {}
     today = target_date.isoformat()
-    cutoff = (target_date - timedelta(days=STYLE_RECENT_DAYS)).isoformat()
+    cutoff_global = (target_date - timedelta(days=STYLE_RECENT_DAYS_GLOBAL)).isoformat()
+    cutoff_slot = (target_date - timedelta(days=STYLE_RECENT_DAYS_SLOT)).isoformat()
+    target_group = _slot_style_group(slot)
     for it in items if isinstance(items, list) else []:
         if not isinstance(it, dict):
             continue
-        d, sid = str(it.get("date") or ""), str(it.get("styleId") or "")
-        if not sid or not d or d > today or (d == today and it.get("slot") == slot):
+        d = str(it.get("date") or "").strip()
+        sid = str(it.get("styleId") or "").strip()
+        it_slot = str(it.get("slot") or "").strip().lower()
+        if not sid or not DATE_RE.fullmatch(d) or d > today:
+            continue
+        if _slot_style_group(it_slot) != target_group:
+            continue
+        if d == today and it_slot == slot:
             continue
         last_used[sid] = max(last_used.get(sid, ""), d)
-        if d >= cutoff:
+        cutoff = cutoff_slot if it_slot == slot else cutoff_global
+        if d > cutoff:
             recent.add(sid)
     return recent, last_used
 
 
-def _last_used_for_slot(target_date: date, slot: str) -> dict[str, str]:
+def _last_used_for_slot_with_ts(target_date: date, slot: str) -> tuple[dict[str, str], str]:
+    """คืน (แผนที่ styleId -> วันที่ใช้ล่าสุดในสล็อต, styleId ที่ใช้ล่าสุดจริงโดยเทียบ (date, recordedAt))."""
     data = read_json_safe(HISTORY_PATH)
     items = data.get("items") if isinstance(data, dict) else None
     today = target_date.isoformat()
     last_slot: dict[str, str] = {}
+    best_ts: dict[str, tuple[str, str]] = {}
     for it in items if isinstance(items, list) else []:
         if not isinstance(it, dict):
             continue
-        d, sid = str(it.get("date") or ""), str(it.get("styleId") or "")
-        if not sid or not d or d >= today or it.get("slot") != slot:
+        d = str(it.get("date") or "").strip()
+        sid = str(it.get("styleId") or "").strip()
+        if not sid or not DATE_RE.fullmatch(d) or d >= today or it.get("slot") != slot:
             continue
-        last_slot[sid] = max(last_slot.get(sid, ""), d)
+        rec = str(it.get("recordedAt") or "").strip()
+        key = (d, rec)
+        if sid not in best_ts or key > best_ts[sid]:
+            best_ts[sid] = key
+            last_slot[sid] = d
+    latest_sid = max(best_ts.items(), key=lambda kv: kv[1])[0] if best_ts else ""
+    return last_slot, latest_sid
+
+
+def _last_used_for_slot(target_date: date, slot: str) -> dict[str, str]:
+    last_slot, _ = _last_used_for_slot_with_ts(target_date, slot)
     return last_slot
-
-
-def _pick_least_recently_used(
-    candidates: list[str],
-    last_used: dict[str, str],
-    used_today: set[str],
-    rng: random.Random,
-    last_slot: dict[str, str] | None = None,
-) -> str:
-    avail = [c for c in candidates if c not in used_today] or list(candidates)
-    # เรียงลำดับจากไม่เคยใช้ในสล็อตนี้ล่าสุดก่อน แล้วค่อยดูวันใช้ล่าสุดรวมทุกสล็อต
-    slot_map = last_slot or {}
-    best_key = min((slot_map.get(c, ""), last_used.get(c, "")) for c in avail)
-    tied = [c for c in avail if (slot_map.get(c, ""), last_used.get(c, "")) == best_key]
-    return rng.choice(tied)
 
 
 def _today_style_usage(target_date: date, slot: str) -> set[str]:
     data = read_json_safe(HISTORY_PATH)
     items = data.get("items") if isinstance(data, dict) else None
     today = target_date.isoformat()
+    target_group = _slot_style_group(slot)
     used: set[str] = set()
     for it in items if isinstance(items, list) else []:
         if not isinstance(it, dict):
             continue
-        if str(it.get("date") or "") == today and it.get("slot") != slot:
+        it_slot = str(it.get("slot") or "").strip().lower()
+        if str(it.get("date") or "").strip() == today and it_slot != slot and _slot_style_group(it_slot) == target_group:
             sid = str(it.get("styleId") or "").strip()
             if sid:
                 used.add(sid)
@@ -1370,18 +1449,20 @@ SACRED_CATALOG_META: dict[str, dict[str, str]] = {
 
 # กฎจับคู่คำสำคัญในเนื้อหากับสไตล์ภาพ (ใช้เป็นตัวช่วยและระบบสำรองเมื่อ AI ไม่ตอบ)
 CONTENT_STYLE_AFFINITY_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
-    (r"(vs\.?|เทียบ|เปรียบเทียบ|ต่างกัน|ดีกว่า|ก่อน.?หลัง|before|after|vs\b)", ("look-27", "look-23", "look-51", "look-47", "look-45")),
-    (r"(กลไก|ทำงานยังไง|ทำไม.*ถึง|ขั้นตอน|โครงสร้าง|แยกชิ้น|ส่วนประกอบ|วิศวกรรม|เครื่อง|ชิป|แบต|จอ|เซนเซอร์|วงจร|พิมพ์เขียว|กลั่น|กรอง)", ("look-51", "look-46", "look-29", "look-47", "look-21", "look-9", "look-10")),
-    (r"(แอป|มือถือ|สมาร์ตโฟน|ios|android|apple|ui|หน้าจอ|แจ้งเตือน|แชต|โซเชียล|เว็บไซต์|คอม|แล็ปท็อป|ซอฟต์แวร์|รหัส|โค้ด|ai\b|เอไอ)", ("look-39", "look-38", "look-34", "look-35", "look-20", "look-22", "look-15", "look-1")),
-    (r"(สถิติ|เปอร์เซ็นต์|%|อันดับ|ranking|กราฟ|ตัวเลข|กี่|เท่าไหร่|สูงสุด|มากที่สุด|สัดส่วน|ข้อมูล)", ("look-33", "look-24", "look-18", "look-16", "look-45", "look-51")),
-    (r"(คลื่น|สัญญาณ|วิทยุ|เสียง|แสง|เรดาร์|ไฟฟ้า|ควอนตัม|อวกาศ|ดาวเทียม|เรโทร|ยุค\s*80|ยุค\s*90|crt|อนาล็อก)", ("look-41", "look-40", "look-3", "look-1", "look-37", "look-9")),
-    (r"(ประวัติศาสตร์|โบราณ|สงคราม|จักรวรรดิ|กษัตริย์|ยุค|ศตวรรษ|เส้นทาง|แผนที่|เดินเรือ|อารยธรรม|ค้นพบ|ไทม์ไลน์)", ("look-36", "look-6", "look-28", "look-4", "look-30", "look-48", "look-49", "look-51", "look-31")),
-    (r"(เงิน|ราคา|ต้นทุน|แพง|ถูก|เศรษฐกิจ|ธุรกิจ|บิล|ใบเสร็จ|ภาษี|ลงทุน|รายได้)", ("look-11", "look-13", "look-24", "look-12", "look-47", "look-33")),
-    (r"(สุขภาพ|ร่างกาย|สมอง|หัวใจ|เลือด|ความดัน|นอน|อาหาร|กิน|น้ำตาล|ลำไส้|ภูมิคุ้มกัน|กล้ามเนื้อ|ออกกำลัง|หมอ|โรค|ฮอร์โมน)", ("look-51", "look-47", "look-21", "look-18", "look-23", "look-2", "look-5", "look-39", "look-43")),
-    (r"(จิตวิทยา|นิสัย|ความเชื่อ|ความลับ|เบื้องหลัง|ลึกๆ|น้ำแข็ง|เรื่องเล่า|ชีวิต|ข้อคิด|อุปมา|นิทาน|สังคม)", ("look-14", "look-49", "look-48", "look-51", "look-8", "look-5", "look-42", "look-44", "look-31")),
-    (r"(โลก|ประเทศ|ข้ามทวีป|สายเคเบิล|อินเทอร์เน็ต|การบิน|ขนส่ง|ภูมิศาสตร์|ทะเล|มหาสมุทร)", ("look-19", "look-28", "look-4", "look-47", "look-51")),
+    (r"(\bvs\.?\b|เทียบ|เปรียบเทียบ|ต่างกัน|ดีกว่า|ก่อน.?หลัง|before|after)", ("look-27", "look-23", "look-45", "look-24")),
+    (r"(กลไก|ทำงานยังไง|ทำไม[^.!?\n]{1,28}ถึง|ขั้นตอน|โครงสร้าง|แยกชิ้น|ส่วนประกอบ|วิศวกรรม|เครื่อง|ชิป|แบต|(?:หน้าจอ|จอภาพ|จอมือถือ|จอคอม)|เซนเซอร์|วงจร|พิมพ์เขียว|กลั่น|กรอง)", ("look-46", "look-29", "look-51", "look-47", "look-21", "look-9", "look-10")),
+    (r"(แอป|มือถือ|สมาร์ตโฟน|ios|android|apple|\bui\b|หน้าจอ|แจ้งเตือน|โซเชียล|เว็บไซต์|คอม|แล็ปท็อป|ซอฟต์แวร์|รหัส|โค้ด|\bai\b|เอไอ)", ("look-39", "look-38", "look-34", "look-35", "look-20", "look-22", "look-1")),
+    (r"(แชต|สนทนา|ข้อความแชต|ห้องแชต|กรุ๊ปไลน์|\bdm\b)", ("look-15", "look-38", "look-39")),
+    (r"(สถิติ|เปอร์เซ็นต์|%|อันดับ|ranking|กราฟ|ตัวเลข|(?:กี่วัน|กี่ปี|กี่ชั่วโมง|กี่เท่า)|เท่าไหร่|สูงสุด|มากที่สุด|สัดส่วน|ข้อมูล)", ("look-33", "look-24", "look-18", "look-16", "look-45")),
+    (r"(คลื่น|สัญญาณ|วิทยุ|เสียง|แสง|เรดาร์|ไฟฟ้า|ควอนตัม|อวกาศ|ดาวเทียม|เรโทร|ยุค\s*80|ยุค\s*90|crt|อนาล็อก)", ("look-41", "look-40", "look-3", "look-1", "look-9")),
+    (r"(ประวัติศาสตร์|โบราณ|สงคราม|จักรวรรดิ|กษัตริย์|ยุค|ศตวรรษ|เส้นทาง|แผนที่|เดินเรือ|อารยธรรม|ค้นพบ|ไทม์ไลน์)", ("look-36", "look-6", "look-28", "look-4", "look-30", "look-48", "look-49", "look-31")),
+    (r"(เงิน|ราคา|ต้นทุน|แพง|(?:ราคาถูก|ถูกกว่า|ประหยัดเงิน|คุ้มค่า)|เศรษฐกิจ|ธุรกิจ|(?:ใบเสร็จ|ค่าไฟ|ค่าน้ำ|จ่ายบิล|บิลค่า)|ภาษี|ลงทุน|รายได้)", ("look-11", "look-13", "look-24", "look-12", "look-33")),
+    (r"(สุขภาพ|ร่างกาย|สมอง|หัวใจ|เลือด|ความดัน|นอน|(?:กินอาหาร|การกิน|รับประทาน|อาหาร|แคลอรี)|น้ำตาล|ลำไส้|ภูมิคุ้มกัน|กล้ามเนื้อ|ออกกำลัง|หมอ|โรค|ฮอร์โมน)", ("look-21", "look-18", "look-23", "look-51", "look-2", "look-5", "look-39", "look-43")),
+    (r"(จิตวิทยา|นิสัย|ความเชื่อ|ความลับ|เบื้องหลัง|ลึกๆ|น้ำแข็ง|เรื่องเล่า|ชีวิต|ข้อคิด|อุปมา|นิทาน|สังคม)", ("look-14", "look-49", "look-48", "look-8", "look-5", "look-42", "look-44", "look-31", "look-51")),
+    (r"(โลก|ประเทศ|ข้ามทวีป|สายเคเบิล|อินเทอร์เน็ต|การบิน|ขนส่ง|ภูมิศาสตร์|ทะเล|มหาสมุทร)", ("look-19", "look-28", "look-4", "look-47")),
     (r"(วัน|ชั่วโมง|นาที|ปี|อายุ|ระยะเวลา|กี่วัน|ต่อเนื่อง|สะสม|สถิติโลก|รางวัล)", ("look-26", "look-17", "look-36", "look-6")),
-    (r"(ข่าว|พาดหัว|วิจัย|งานวิจัย|รายงาน|เอกสาร|โพสต์|ไวรัล)", ("look-33", "look-24", "look-42", "look-43", "look-51", "look-25")),
+    (r"(ข่าว|พาดหัว|วิจัย|งานวิจัย|รายงาน|เอกสาร)", ("look-33", "look-24", "look-42", "look-43")),
+    (r"(โพสต์|ไวรัล|ทวีต)", ("look-25", "look-42", "look-33")),
 )
 
 
@@ -1466,11 +1547,13 @@ def _score_styles_heuristic(
     topic: str,
     summary: str,
     angle: str = "",
+    preferred_styles: list[str] | None = None,
     recent: set[str] | None = None,
     catalog: dict[str, dict[str, str]] | None = None,
 ) -> tuple[dict[str, float], dict[str, str]]:
     text = f"{topic} {summary} {angle}".strip()
     slot_pool_set = set(STYLE_POOLS.get(slot, []))
+    pref_set = set(preferred_styles or ())
     recent_set = set(recent or ())
     cat = catalog if catalog is not None else _load_style_catalog()
     score: dict[str, float] = {sid: 1.0 for sid in pool}
@@ -1489,12 +1572,16 @@ def _score_styles_heuristic(
         # (ข) ถ้าอยู่ใน STYLE_POOLS[slot] บวก 1.0
         if sid in slot_pool_set:
             score[sid] += 1.0
+        # (ข2) ถ้าอยู่ใน preferred_styles จากกลยุทธ์ช่อง บวก 1.2 จริง (ไม่ใช่แค่ tie-breaker)
+        if sid in pref_set:
+            score[sid] += 1.2
+            reasons.setdefault(sid, "สไตล์ทำผลงานดีในหมวดนี้")
         # (ค) คูณด้วย FAVOURITE_STYLE_WEIGHTS.get(sid, 1.0) ** 0.5 เพื่อลดการผูกขาดของ 47-51
         score[sid] *= FAVOURITE_STYLE_WEIGHTS.get(sid, 1.0) ** 0.5
         # (ง) ถ้าอยู่ใน LOW_VISUAL_STYLES ให้คูณ LOW_VISUAL_PENALTY
         if sid in LOW_VISUAL_STYLES:
             score[sid] *= LOW_VISUAL_PENALTY
-        # (จ) ถ้าเพิ่งใช้ภายใน STYLE_RECENT_DAYS ให้คูณ 0.05
+        # (จ) ถ้าเพิ่งใช้ภายในช่วง cooldown ให้คูณ 0.05
         if sid in recent_set:
             score[sid] *= 0.05
         meta = cat.get(sid) or {}
@@ -1527,7 +1614,10 @@ def _rank_top5_styles_heuristic(
         recent_set, last_used = _recent_style_usage(default_today_bkk(), slot)
     else:
         cutoff = (default_today_bkk() - timedelta(days=STYLE_RECENT_DAYS)).isoformat()
-        recent_set = {sid for sid, d in last_used.items() if isinstance(d, str) and d >= cutoff}
+        recent_set = {
+            sid for sid, d in last_used.items()
+            if isinstance(d, str) and DATE_RE.fullmatch(d) and d > cutoff
+        }
 
     score, all_reasons = _score_styles_heuristic(
         slot=slot,
@@ -1535,6 +1625,7 @@ def _rank_top5_styles_heuristic(
         topic=topic,
         summary=summary,
         angle=angle,
+        preferred_styles=preferred_styles,
         recent=recent_set,
         catalog=catalog,
     )
@@ -1580,6 +1671,7 @@ def _rank_top5_styles_ai(
         desc = (meta.get("summary") or "")[:120]
         catalog_lines.append(f"- {st} | {th} ({en}) [{cat}]: {desc}")
     pref_hint = [st for st in (preferred_styles or []) if st in pool_set][:8]
+    low_vis_list = ", ".join(sorted(LOW_VISUAL_STYLES))
     prompt = (
         f"คุณคือ Creative Director ของโรงงานวิดีโอสั้นแนวตั้ง 9:16 ภาษาไทย (หมวด: {slot})\n"
         f"หัวข้อคลิป: {topic}\n"
@@ -1590,6 +1682,8 @@ def _rank_top5_styles_ai(
         + "\n".join(catalog_lines)
         + f"\n\nภารกิจ: คัดเลือกสไตล์ที่ **เหมาะสมกับเนื้อหาและวิธีเล่าเรื่องของคลิปนี้มากที่สุดจำนวน {count} สไตล์** "
         "(ไม่ซ้ำกัน และควรมีความหลากหลายทางภาพทั้ง 5 แบบ เช่น วาดเส้น/3D/อินโฟกราฟิก/เล่าเรื่อง/เอดิทอเรียล ไม่เลือกสไตล์ที่หน้าตาคล้ายกันหมด)\n"
+        f"ข้อควรระวัง: หลีกเลี่ยงสไตล์กลุ่มเน้นตัวอักษรล้วน/ภาพน้อย ({low_vis_list}) เว้นแต่เนื้อหาหัวข้อนี้ตรงรูปแบบนั้นจริงๆ "
+        "(เช่น เรื่องเล่าผ่านแชตสนทนา -> look-15, ยกโพสต์โซเชียล/ไวรัล -> look-25)\n"
         "ตอบกลับเป็น JSON object เดียวเท่านั้น ห้ามมีข้อความอื่น:\n"
         '{"top5": [{"id": "look-...", "reason": "เหตุผลสั้นๆ 1 วลี"}]}'
     )
@@ -1679,9 +1773,8 @@ def select_style_top5_random(
         if st not in GENERAL_EXCLUDED_STYLES
     ]
     recent, last_used = _recent_style_usage(target_date, slot)
-    last_slot = _last_used_for_slot(target_date, slot)
+    last_slot, latest_for_slot = _last_used_for_slot_with_ts(target_date, slot)
     used_today = _today_style_usage(target_date, slot)
-    latest_for_slot = max(last_slot.items(), key=lambda kv: kv[1])[0] if last_slot else ""
 
     # สำหรับ islamic พูลมี 7 สไตล์ กรองแค่วันนี้ + สไตล์ล่าสุดของสล็อตนี้เพื่อคงตัวเลือก >= 5
     if slot == "islamic":
@@ -1699,6 +1792,7 @@ def select_style_top5_random(
         topic=topic,
         summary=summary,
         angle=angle,
+        preferred_styles=preferred_styles,
         recent=recent_or_today,
         catalog=catalog,
     )
@@ -1946,18 +2040,40 @@ def assert_non_religious(topic: str, notes: str) -> None:
 
 def _normalize_text(text: str) -> str:
     cleaned = re.sub(r"#shorts\b", "", text or "", flags=re.IGNORECASE)
+    cleaned = _ZERO_WIDTH_RE.sub("", cleaned)
+    cleaned = cleaned.translate(_THAI_DIGITS_TABLE)
+    cleaned = re.sub(r"[ๆฯ]", "", cleaned)
+    # รวมรูปตัวสะกดทับศัพท์อาหรับ-ไทยที่มักสลับการันต์/พินทุ
+    cleaned = re.sub(r"ฮ[์ฺ]", "ฮ", cleaned)
+    cleaned = re.sub(r"ห[ฺ์]", "ห", cleaned)
+    cleaned = cleaned.replace("รฺ", "ร")
     cleaned = re.sub(r"[^\w\u0E00-\u0E7F]+", " ", cleaned.lower()).strip()
     return re.sub(r"\s+", " ", cleaned)
 
 
+def _clean_for_concept(text: str) -> str:
+    cleaned = _ZERO_WIDTH_RE.sub("", text or "")
+    cleaned = cleaned.translate(_THAI_DIGITS_TABLE)
+    cleaned = re.sub(r"[ๆฯ]", "", cleaned)
+    cleaned = re.sub(r"ฮ[์ฺ]", "ฮ", cleaned)
+    cleaned = re.sub(r"ห[ฺ์]", "ห", cleaned)
+    cleaned = cleaned.replace("รฺ", "ร")
+    return cleaned.lower()
+
+
 def _extract_concept_keys(text: str) -> set[str]:
-    low = (text or "").lower()
+    low = _clean_for_concept(text)
     keys: set[str] = set()
     for concept_id, patterns in CONCEPT_CLUSTER_RULES:
         for pat in patterns:
             if re.search(pat, low):
                 keys.add(concept_id)
                 break
+    # กัน false positive: หัวข้อสามซูเราะฮ์ก่อนนอน/เป่าฝ่ามือมักกล่าวถึงอัลอิคลาศร่วมกับอัลฟะลัก/อันนาส
+    if "three_quls_sleep" in keys or re.search(
+        r"(สามซูเราะฮ|3\s*ซูเราะฮ|เป่า.{0,10}ฝ่ามือ|ฝ่ามือ.{0,10}เป่า|อัลฟะลัก.{0,18}อันนาส)", low
+    ):
+        keys.discard("surah_al_ikhlas")
     return keys
 
 
@@ -1965,19 +2081,21 @@ def _tokenize_for_similarity(text: str) -> set[str]:
     norm = _normalize_text(text)
     if not norm:
         return set()
+    # ลบ THAI_STOPWORDS ทั้งชุดด้วย regex เรียงจากคำยาวไปสั้นก่อนสร้าง character 3-gram + 4-gram
+    stripped = _ASCII_STOPWORDS_RE.sub(" ", norm)
+    stripped = _THAI_STOPWORDS_RE.sub(" ", stripped)
     tokens: set[str] = set()
-    for part in norm.split():
-        if part in THAI_STOPWORDS or len(part) <= 1:
+    for part in stripped.split():
+        if len(part) <= 1:
             continue
         tokens.add(part)
-        # Add Thai 4-grams (more distinctive than 3-grams) after stripping common Thai prefixes/stopwords
-        if re.search(r"[\u0E00-\u0E7F]", part) and len(part) >= 5:
-            cleaned_part = part
-            for sw in ("ทำไม", "ยังไง", "อย่างไร", "คืออะไร", "ความลับ", "กลไก", "เครื่อง", "โบราณ", "สมัย"):
-                cleaned_part = cleaned_part.replace(sw, "")
-            if len(cleaned_part) >= 4:
-                for i in range(len(cleaned_part) - 3):
-                    tokens.add(cleaned_part[i : i + 4])
+        if re.search(r"[\u0E00-\u0E7F]", part):
+            if len(part) >= 3:
+                for i in range(len(part) - 2):
+                    tokens.add(part[i : i + 3])
+            if len(part) >= 4:
+                for i in range(len(part) - 3):
+                    tokens.add(part[i : i + 4])
     return tokens
 
 
@@ -1986,7 +2104,12 @@ def is_topic_duplicate(
     existing_topics: list[str],
     *,
     candidate_extra: str = "",
+    existing_extras: list[str] | None = None,
 ) -> tuple[bool, str | None]:
+    """ตรวจซ้ำอย่างสมมาตร:
+    - เทียบ exact/substring และ Jaccard/Overlap เฉพาะ topic กับ topic (ไม่เอา summary ปนให้คะแนนเพี้ยน)
+    - แยกตรวจ concept_keys บน topic + summary ของทั้งสองฝั่งต่างหาก
+    """
     cand_norm = _normalize_text(candidate)
     cand_compact = cand_norm.replace(" ", "")
     cand_full = f"{candidate} {candidate_extra}".strip()
@@ -1995,21 +2118,22 @@ def is_topic_duplicate(
     if not cand_norm:
         return True, "empty"
 
-    for past in existing_topics:
+    for idx, past in enumerate(existing_topics):
         past_norm = _normalize_text(past)
         past_compact = past_norm.replace(" ", "")
         if not past_norm:
             continue
-        # 1. Exact / substring containment
+        # 1. Exact / substring containment (topic vs topic)
         if len(cand_compact) >= 6 and len(past_compact) >= 6:
             if cand_compact in past_compact or past_compact in cand_compact:
                 return True, past
-        # 2. Concept-cluster canonical match (catches paraphrased duplicates across wordings)
+        # 2. Concept-cluster canonical match (topic + summary ทั้งสองฝั่ง)
         if cand_concepts:
-            past_concepts = _extract_concept_keys(past)
+            past_extra = existing_extras[idx] if (existing_extras is not None and idx < len(existing_extras)) else ""
+            past_concepts = _extract_concept_keys(f"{past} {past_extra}".strip())
             if cand_concepts & past_concepts:
                 return True, past
-        # 3. Lexical Jaccard + Overlap Coefficient on stopword-stripped tokens & 4-grams
+        # 3. Lexical Jaccard + Overlap Coefficient บน topic-only tokens & Thai 3/4-grams
         past_tokens = _tokenize_for_similarity(past)
         if cand_tokens and past_tokens:
             inter = len(cand_tokens & past_tokens)
@@ -2017,7 +2141,7 @@ def is_topic_duplicate(
             min_len = min(len(cand_tokens), len(past_tokens))
             jaccard = (inter / union) if union > 0 else 0.0
             overlap = (inter / min_len) if min_len > 0 else 0.0
-            if jaccard >= SIMILARITY_THRESHOLD or (min_len >= 4 and overlap >= OVERLAP_SIMILARITY_THRESHOLD):
+            if jaccard >= SIMILARITY_THRESHOLD or (min_len >= 12 and overlap >= OVERLAP_SIMILARITY_THRESHOLD and jaccard >= 0.24):
                 return True, past
     return False, None
 
@@ -2045,46 +2169,162 @@ def load_history_data(*, create_if_missing: bool) -> dict[str, Any]:
     return seeded
 
 
-def collect_exclusion_topics(
+def _infer_job_slot(jname: str, jdata: dict[str, Any], rdata: dict[str, Any] | None = None) -> str | None:
+    """อนุมาน slot จาก job.json / request.json / jobId / contentMode (คืน None สำหรับงานข่าวที่ต้องข้าม)."""
+    rd = rdata if isinstance(rdata, dict) else {}
+    low_name = (jname or "").lower()
+    if low_name.startswith("daily-news-"):
+        return None
+    raw_slot = str(jdata.get("slot") or rd.get("slot") or "").strip().lower()
+    if raw_slot == "news":
+        return None
+    if raw_slot in ALL_SLOTS or raw_slot == "general":
+        return raw_slot
+    m = re.match(r"^daily-(tech|tazkiyah|health|history|islamic)(?:-|$)", low_name)
+    if m:
+        return m.group(1)
+    cm = str(jdata.get("contentMode") or rd.get("contentMode") or "").strip().lower()
+    if cm == "news":
+        return None
+    if cm == "sacred":
+        return "islamic"
+    if cm in ("muhasabah", "tazkiyah"):
+        return "tazkiyah"
+    return "manual_general"
+
+
+def _slot_matches_exclusion(item_slot: str, target_slot: str | None, item_date: str, cutoff_iso: str) -> bool:
+    """ตรวจ cross-slot exclusion:
+    - คู่ islamic <-> tazkiyah เห็นหัวข้อกันและกันทั้งหมด
+    - กลุ่ม general (tech/health/history) เห็นสล็อตตัวเองทั้งหมด และเห็นข้ามสล็อต/manual ในกลุ่มเดียวกันย้อนหลัง cross_slot_general_days วัน
+    """
+    if not target_slot:
+        return True
+    s = (item_slot or "").strip().lower()
+    if not s or s in (target_slot, "general"):
+        return True
+    if target_slot in ISLAMIC_SLOTS:
+        return s in ISLAMIC_SLOTS
+    if s in GENERAL_SLOTS or s == "manual_general":
+        return bool(item_date and DATE_RE.fullmatch(item_date) and item_date >= cutoff_iso)
+    return False
+
+
+def _collect_exclusion_with_extras(
     history_data: dict[str, Any],
     queue_data: dict[str, Any] | None = None,
     *,
     slot: str | None = None,
+    target_date: date | None = None,
     include_queue: bool = True,
     include_auto_dup_rejected: bool = True,
-) -> list[str]:
-    """รวบรวมหัวข้อที่เคยทำ/อยู่ในคิว/ถูกคัดออก (รองรับกรองตาม slot เพื่อไม่ให้ลิสต์ถูกตัดทิ้ง)"""
-    seen: list[str] = []
-    seen_norm: set[str] = set()
+    include_rejected: bool = True,
+    only_rejected: bool = False,
+    one_per_item: bool = False,
+    cross_slot_general_days: int = CROSS_SLOT_GENERAL_DAYS,
+) -> tuple[list[str], list[str]]:
+    """รวบรวม (topics, extras) เรียงเก่า -> ใหม่ เพื่อให้งานตัด [-220:] ได้หัวข้อล่าสุดเสมอ."""
+    ref_date = target_date if target_date is not None else default_today_bkk()
+    cutoff_iso = (ref_date - timedelta(days=max(0, cross_slot_general_days))).isoformat()
 
-    def _add(val: str) -> None:
+    records: list[tuple[tuple[str, str, int], str, str]] = []
+    seen_idx: dict[str, int] = {}
+    seq = 0
+
+    def _add(val: str, extra: str = "", sort_date: str = "", sort_ts: str = "") -> None:
+        nonlocal seq
         s = str(val or "").strip()
         if not s:
             return
         k = _normalize_text(s)
-        if k and k not in seen_norm:
-            seen_norm.add(k)
-            seen.append(s)
+        if not k:
+            return
+        d_key = sort_date if (sort_date and DATE_RE.fullmatch(sort_date)) else ("9999-99-99" if sort_date == "queue" else "0000-00-00")
+        ex = str(extra or "").strip()
+        if k in seen_idx:
+            pos = seen_idx[k]
+            old_sort, old_s, old_ex = records[pos]
+            merged_ex = f"{old_ex} {ex}".strip() if ex and ex not in old_ex else old_ex
+            best_sort = max(old_sort, (d_key, sort_ts, old_sort[2]))
+            records[pos] = (best_sort, old_s, merged_ex)
+            return
+        seen_idx[k] = len(records)
+        records.append(((d_key, sort_ts, seq), s, ex))
+        seq += 1
 
-    for item in history_data.get("items") or []:
-        if not isinstance(item, dict):
-            continue
-        it_slot = str(item.get("slot") or "").strip().lower()
-        if slot and it_slot and it_slot not in (slot, "general"):
-            continue
-        _add(item.get("topic") or "")
-        _add(item.get("ytTitle") or "")
+    if not only_rejected:
+        for item in history_data.get("items") or []:
+            if not isinstance(item, dict):
+                continue
+            it_slot = str(item.get("slot") or "").strip().lower()
+            it_date = str(item.get("date") or "").strip()
+            if not _slot_matches_exclusion(it_slot, slot, it_date, cutoff_iso):
+                continue
+            it_ts = str(item.get("recordedAt") or "").strip()
+            t = str(item.get("topic") or "").strip()
+            yt = str(item.get("ytTitle") or "").strip()
+            if one_per_item:
+                _add(t or yt, "", it_date, it_ts)
+            else:
+                _add(t, "", it_date, it_ts)
+                _add(yt, "", it_date, it_ts)
+
+        if JOBS_DIR.exists():
+            for jdir in sorted(JOBS_DIR.iterdir()):
+                if not jdir.is_dir():
+                    continue
+                jdata = read_json_safe(jdir / "job.json")
+                if not isinstance(jdata, dict):
+                    continue
+                jstatus = str(jdata.get("status") or "").strip().lower()
+                if jstatus in IGNORED_JOB_STATUSES:
+                    continue
+                rdata = read_json_safe(jdir / "request.json")
+                rd = rdata if isinstance(rdata, dict) else {}
+                j_slot = _infer_job_slot(jdir.name, jdata, rd)
+                if j_slot is None:
+                    continue
+                j_date = str(rd.get("storyDate") or jdata.get("createdAt") or rd.get("createdAt") or "")[:10]
+                if not _slot_matches_exclusion(j_slot, slot, j_date, cutoff_iso):
+                    continue
+                j_ts = str(jdata.get("createdAt") or rd.get("createdAt") or "").strip()
+                j_extra = str(rd.get("topicSummary") or "").strip()
+                jt = str(jdata.get("topic") or rd.get("topic") or "").strip()
+                jtitle = str(jdata.get("title") or rd.get("ytTitle") or "").strip()
+                if one_per_item:
+                    _add(jt or jtitle, j_extra, j_date, j_ts)
+                else:
+                    _add(jt, j_extra, j_date, j_ts)
+                    _add(jtitle, "", j_date, j_ts)
 
     qdata = queue_data if isinstance(queue_data, dict) else read_json_safe(QUEUE_PATH)
     if isinstance(qdata, dict):
-        if include_queue:
+        if include_queue and not only_rejected:
             qslots = qdata.get("slots") if isinstance(qdata.get("slots"), dict) else {}
-            target_slots = (slot,) if slot else ALL_SLOTS
+            if not slot:
+                target_slots: tuple[str, ...] = ALL_SLOTS
+            elif slot in ISLAMIC_SLOTS:
+                target_slots = tuple(sorted(ISLAMIC_SLOTS))
+            else:
+                target_slots = tuple(sorted(GENERAL_SLOTS))
             for sname in target_slots:
                 for item in qslots.get(sname) or []:
                     if isinstance(item, dict):
-                        _add(item.get("topic") or "")
-        for bucket in ("used", "rejected"):
+                        _add(
+                            str(item.get("topic") or "").strip(),
+                            str(item.get("summary") or "").strip(),
+                            "queue",
+                            str(item.get("createdAt") or "").strip(),
+                        )
+
+        buckets: tuple[str, ...]
+        if only_rejected:
+            buckets = ("rejected",)
+        elif include_rejected:
+            buckets = ("used", "rejected")
+        else:
+            buckets = ("used",)
+        for bucket in buckets:
             for item in qdata.get(bucket) or []:
                 if not isinstance(item, dict):
                     continue
@@ -2092,25 +2332,48 @@ def collect_exclusion_topics(
                     if str(item.get("rejectedReason") or "").startswith("duplicate:"):
                         continue
                 it_slot = str(item.get("slot") or "").strip().lower()
-                if slot and it_slot and it_slot != slot:
+                b_ts = str(item.get("usedAt") or item.get("rejectedAt") or item.get("createdAt") or "").strip()
+                b_date = b_ts[:10]
+                if not _slot_matches_exclusion(it_slot, slot, b_date, cutoff_iso):
                     continue
-                _add(item.get("topic") or "")
-                _add(item.get("ytTitle") or "")
+                b_extra = str(item.get("summary") or "").strip()
+                bt = str(item.get("topic") or "").strip()
+                byt = str(item.get("ytTitle") or "").strip()
+                if one_per_item:
+                    _add(bt or byt, b_extra, b_date, b_ts)
+                else:
+                    _add(bt, b_extra, b_date, b_ts)
+                    _add(byt, "", b_date, b_ts)
 
-    if JOBS_DIR.exists():
-        for jdir in sorted(JOBS_DIR.iterdir()):
-            if not jdir.is_dir():
-                continue
-            jname = jdir.name.lower()
-            if slot and jname.startswith("daily-") and not jname.startswith(f"daily-{slot}-"):
-                continue
-            if slot and jname.startswith("daily-news-"):
-                continue
-            jdata = read_json_safe(jdir / "job.json")
-            if isinstance(jdata, dict):
-                _add(jdata.get("topic") or "")
-                _add(jdata.get("title") or "")
-    return seen
+    records.sort(key=lambda r: r[0])
+    return [r[1] for r in records], [r[2] for r in records]
+
+
+def collect_exclusion_topics(
+    history_data: dict[str, Any],
+    queue_data: dict[str, Any] | None = None,
+    *,
+    slot: str | None = None,
+    target_date: date | None = None,
+    include_queue: bool = True,
+    include_auto_dup_rejected: bool = True,
+    include_rejected: bool = True,
+    one_per_item: bool = False,
+    cross_slot_general_days: int = CROSS_SLOT_GENERAL_DAYS,
+) -> list[str]:
+    """รวบรวมหัวข้อที่เคยทำ/อยู่ในคิว/ถูกคัดออก เรียงเก่า -> ใหม่ (รองรับ cross-slot และ status filter)."""
+    topics, _ = _collect_exclusion_with_extras(
+        history_data,
+        queue_data,
+        slot=slot,
+        target_date=target_date,
+        include_queue=include_queue,
+        include_auto_dup_rejected=include_auto_dup_rejected,
+        include_rejected=include_rejected,
+        one_per_item=one_per_item,
+        cross_slot_general_days=cross_slot_general_days,
+    )
+    return topics
 
 
 def _strip_html_tags(text: str) -> str:
@@ -2244,7 +2507,7 @@ def scrub_queue_duplicates_locked(
     """กวาดหัวข้อที่ซ้ำกับประวัติที่เคยทำไปแล้ว หรือซ้ำกันเองในคิว ย้ายไปถัง rejected ทันที"""
     removed_report: dict[str, list[dict[str, str]]] = {}
     for slot in slots:
-        base_excl = collect_exclusion_topics(
+        base_excl, base_extras = _collect_exclusion_with_extras(
             history_data,
             queue_data,
             slot=slot,
@@ -2254,11 +2517,17 @@ def scrub_queue_duplicates_locked(
         kept: list[dict[str, Any]] = []
         removed_here: list[dict[str, str]] = []
         seen_in_queue: list[str] = list(base_excl)
+        seen_extras: list[str] = list(base_extras)
 
         for item in queue_data["slots"].get(slot) or []:
             topic = str(item.get("topic") or "").strip()
             summary = str(item.get("summary") or "").strip()
-            dup, matched = is_topic_duplicate(topic, seen_in_queue, candidate_extra=summary)
+            dup, matched = is_topic_duplicate(
+                topic,
+                seen_in_queue,
+                candidate_extra=summary,
+                existing_extras=seen_extras,
+            )
             if dup:
                 rej_entry = {
                     **item,
@@ -2269,7 +2538,8 @@ def scrub_queue_duplicates_locked(
                 removed_here.append({"topic": topic, "matched": str(matched or "")})
             else:
                 kept.append(item)
-                seen_in_queue.append(f"{topic} {summary}".strip())
+                seen_in_queue.append(topic)
+                seen_extras.append(summary)
 
         queue_data["slots"][slot] = kept
         if removed_here:
@@ -2462,11 +2732,20 @@ def _run_agy_batch_topics(
     count: int,
     exclusion_topics: list[str],
     slot_strategy: dict[str, Any] | None = None,
+    *,
+    prompt_exclusion_topics: list[str] | None = None,
+    rejected_topics: list[str] | None = None,
+    existing_extras: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     if count <= 0:
         return []
-    # ส่งประวัติหัวข้อของหมวดนี้ทั้งหมด (สูงสุด 220 รายการ — ไม่ตัดหาง [-80:] แบบเดิมที่ทำให้ AI มองไม่เห็นประวัติ)
-    past_block = "\n".join(f"- {t}" for t in exclusion_topics[:220])
+    # ส่งหัวข้อที่ใหม่ที่สุด 220 รายการ (1 รายการต่อเรื่อง ไม่ให้ rejected กินโควตาหัวข้อที่ทำจริง)
+    prompt_list = prompt_exclusion_topics if prompt_exclusion_topics is not None else exclusion_topics
+    past_block = "\n".join(f"- {t}" for t in prompt_list[-220:])
+    rejected_block = ""
+    if rejected_topics:
+        rej_lines = "\n".join(f"- {t}" for t in rejected_topics[-30:])
+        rejected_block = f"\nหัวข้อที่เคยถูกคัดออกล่าสุด (หลีกเลี่ยงแนวคิดซ้ำ):\n{rej_lines}\n"
     slot_desc = _slot_prompt_desc(slot)
     extra_rule = (
         "2. เนื้อหาอิสลามต้องอ้างอิงเฉพาะหะดีษเศาะฮีหฺ/หะซัน หรือซูเราะฮ์-อายะฮ์ในอัลกุรอานที่ตรวจสอบได้จริงเท่านั้น ห้ามแต่งเลขหะดีษเองเด็ดขาด และใส่ฟิลด์ \"source\" ทุกหัวข้อ"
@@ -2512,8 +2791,9 @@ def _run_agy_batch_topics(
         "4. **กฎเหล็กห้ามซ้ำเชิงความหมาย (No Paraphrasing Duplicates):** ห้ามนำเรื่องเดิมที่เคยทำแล้วหรืออยู่ในรายการด้านล่างมาเปลี่ยนคำพาดหัวหรือเปลี่ยนมุมเล่าเด็ดขาด! ทั้งในชุดที่สร้างใหม่เองก็ห้ามซ้ำประเด็นกันเอง\n"
         f"{subdomain_block}"
         f"{external_block}"
-        "\nรายการหัวข้อที่เคยทำแล้ว / อยู่ในคิว / ถูกคัดออก (ห้ามซ้ำหรือคล้ายเรื่องเหล่านี้โดยเด็ดขาด):\n"
+        "\nรายการหัวข้อที่เคยทำแล้ว / อยู่ในคิว (ห้ามซ้ำหรือคล้ายเรื่องเหล่านี้โดยเด็ดขาด):\n"
         f"{past_block}\n"
+        f"{rejected_block}"
         f"{strategy_hint}\n"
         "ตอบเป็น JSON object เดียวเท่านั้น (ห้ามอธิบายนอก JSON):\n"
         '{"items": [{"topic": "หัวข้อกระชับ", "ytTitle": "ชื่อคลิปน่าคลิกไม่เกิน 90 ตัวอักษร ลงท้าย #Shorts", '
@@ -2529,6 +2809,7 @@ def _run_agy_batch_topics(
 
     collected: list[dict[str, Any]] = []
     local_excl = list(exclusion_topics)
+    local_extras = list(existing_extras) if existing_extras is not None else [""] * len(local_excl)
 
     for model, home in attempts:
         cmd = [
@@ -2573,12 +2854,19 @@ def _run_agy_batch_topics(
                         assert_non_religious(topic, f"{summary} {angle} {source_raw}")
                     except ValueError:
                         continue
-                dup, _ = is_topic_duplicate(topic, local_excl, candidate_extra=f"{summary} {source_raw}")
+                cand_extra = f"{summary} {source_raw}".strip()
+                dup, _ = is_topic_duplicate(
+                    topic,
+                    local_excl,
+                    candidate_extra=cand_extra,
+                    existing_extras=local_extras,
+                )
                 if dup:
                     continue
                 entry = _format_queue_entry(slot, raw, origin=f"agy:{model}")
                 collected.append(entry)
-                local_excl.append(f"{topic} {summary}".strip())
+                local_excl.append(topic)
+                local_extras.append(cand_extra)
                 if len(collected) >= count:
                     return collected
             if len(collected) >= count:
@@ -2601,18 +2889,39 @@ def refill_queue_slot_locked(
     if need <= 0:
         return 0
 
-    exclusion = collect_exclusion_topics(history_data, queue_data, slot=slot, include_queue=True)
+    exclusion, excl_extras = _collect_exclusion_with_extras(history_data, queue_data, slot=slot, include_queue=True)
+    prompt_exclusion = collect_exclusion_topics(
+        history_data, queue_data, slot=slot, include_queue=True, include_rejected=False, one_per_item=True
+    )
+    rejected_topics, _ = _collect_exclusion_with_extras(
+        history_data, queue_data, slot=slot, include_queue=False, only_rejected=True, one_per_item=True
+    )
     added = 0
 
     if use_ai:
         slot_strategy = load_strategy_for_slot(slot)
-        ai_items = _run_agy_batch_topics(slot, need, exclusion, slot_strategy=slot_strategy)
+        ai_items = _run_agy_batch_topics(
+            slot,
+            need,
+            exclusion,
+            slot_strategy=slot_strategy,
+            prompt_exclusion_topics=prompt_exclusion,
+            rejected_topics=rejected_topics,
+            existing_extras=excl_extras,
+        )
         for entry in ai_items:
-            dup, _ = is_topic_duplicate(entry["topic"], exclusion, candidate_extra=entry.get("summary", ""))
+            summary_val = str(entry.get("summary") or "").strip()
+            dup, _ = is_topic_duplicate(
+                entry["topic"],
+                exclusion,
+                candidate_extra=summary_val,
+                existing_extras=excl_extras,
+            )
             if dup:
                 continue
             items.append(entry)
-            exclusion.append(f"{entry['topic']} {entry.get('summary', '')}".strip())
+            exclusion.append(entry["topic"])
+            excl_extras.append(summary_val)
             added += 1
             if len(items) >= target_size:
                 break
@@ -2621,16 +2930,19 @@ def refill_queue_slot_locked(
         for bank_item in FALLBACK_BANK[slot]:
             if len(items) >= target_size:
                 break
+            bank_extra = str(bank_item.get("summary") or bank_item.get("angle") or "").strip()
             dup, _ = is_topic_duplicate(
                 bank_item["topic"],
                 exclusion,
-                candidate_extra=str(bank_item.get("summary") or bank_item.get("angle") or ""),
+                candidate_extra=bank_extra,
+                existing_extras=excl_extras,
             )
             if dup:
                 continue
             entry = _format_queue_entry(slot, bank_item, origin="curated")
             items.append(entry)
-            exclusion.append(f"{entry['topic']} {entry.get('summary', '')}".strip())
+            exclusion.append(entry["topic"])
+            excl_extras.append(str(entry.get("summary") or "").strip())
             added += 1
 
     return added
@@ -2725,9 +3037,18 @@ def pick_fresh_topic(
     target_date: date,
     exclusion_topics: list[str],
     slot_strategy: dict[str, Any] | None = None,
+    *,
+    prompt_exclusion_topics: list[str] | None = None,
+    rejected_topics: list[str] | None = None,
+    existing_extras: list[str] | None = None,
 ) -> dict[str, Any]:
     slot_desc = _slot_prompt_desc(slot)
-    past_block = "\n".join(f"- {t}" for t in exclusion_topics[:220])
+    prompt_list = prompt_exclusion_topics if prompt_exclusion_topics is not None else exclusion_topics
+    past_block = "\n".join(f"- {t}" for t in prompt_list[-220:])
+    rejected_block = ""
+    if rejected_topics:
+        rej_lines = "\n".join(f"- {t}" for t in rejected_topics[-30:])
+        rejected_block = f"\nหัวข้อที่เคยถูกคัดออกล่าสุด (หลีกเลี่ยงแนวคิดซ้ำ):\n{rej_lines}\n"
     chosen_sub = (_pick_diverse_subdomains(slot, 1) or [""])[0]
     ext_seeds = fetch_external_topic_seeds(slot, max_items=12)
     ext_block = (
@@ -2765,6 +3086,7 @@ def pick_fresh_topic(
         f"{safety_line}"
         "3. ห้ามซ้ำหรือเปลี่ยนคำจากหัวข้อเดิมด้านล่างนี้เด็ดขาด:\n"
         f"{past_block}\n"
+        f"{rejected_block}"
         f"{ext_block}"
         f"{strategy_block}\n"
         "ตอบเป็น JSON object เดียวเท่านั้น (ห้ามอธิบายนอก JSON):\n"
@@ -2821,7 +3143,12 @@ def pick_fresh_topic(
                     assert_non_religious(topic, f"{summary} {angle} {source_ref}")
                 except ValueError:
                     continue
-            dup, _ = is_topic_duplicate(topic, exclusion_topics, candidate_extra=f"{summary} {source_ref}")
+            dup, _ = is_topic_duplicate(
+                topic,
+                exclusion_topics,
+                candidate_extra=f"{summary} {source_ref}",
+                existing_extras=existing_extras,
+            )
             if dup:
                 continue
             out = {
@@ -2842,7 +3169,12 @@ def pick_fresh_topic(
 
     # Curated fallback bank (guaranteed fresh daily topic)
     for item in FALLBACK_BANK[slot]:
-        dup, _ = is_topic_duplicate(item["topic"], exclusion_topics, candidate_extra=str(item.get("summary") or item.get("angle") or ""))
+        dup, _ = is_topic_duplicate(
+            item["topic"],
+            exclusion_topics,
+            candidate_extra=str(item.get("summary") or item.get("angle") or ""),
+            existing_extras=existing_extras,
+        )
         if not dup:
             out = {
                 "topic": item["topic"],
@@ -3699,7 +4031,15 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         history_data = load_history_data(create_if_missing=not args.dry_run)
-        exclusion_topics = collect_exclusion_topics(history_data, slot=slot)
+        exclusion_topics, exclusion_extras = _collect_exclusion_with_extras(
+            history_data, slot=slot, target_date=target_date
+        )
+        prompt_exclusion_topics = collect_exclusion_topics(
+            history_data, slot=slot, target_date=target_date, include_rejected=False, one_per_item=True
+        )
+        rejected_topics, _ = _collect_exclusion_with_extras(
+            history_data, slot=slot, target_date=target_date, include_queue=False, only_rejected=True, one_per_item=True
+        )
 
         existing_job = read_json_safe(job_dir / "job.json") if job_dir.exists() else None
         existing_status = (
@@ -3814,7 +4154,15 @@ def main(argv: list[str] | None = None) -> int:
                         sky_mode = str(q_item.get("skyMode")).strip()
                     topic_source = f"queue:{q_item.get('origin') or 'board'}"
                 else:
-                    picked = pick_fresh_topic(slot, target_date, exclusion_topics, slot_strategy=slot_strategy)
+                    picked = pick_fresh_topic(
+                        slot,
+                        target_date,
+                        exclusion_topics,
+                        slot_strategy=slot_strategy,
+                        prompt_exclusion_topics=prompt_exclusion_topics,
+                        rejected_topics=rejected_topics,
+                        existing_extras=exclusion_extras,
+                    )
                     topic = picked["topic"]
                     yt_title = picked["ytTitle"]
                     topic_summary = str(picked.get("summary") or "").strip()
@@ -4120,7 +4468,7 @@ def main(argv: list[str] | None = None) -> int:
                     job_id=job_id,
                     yt_url=str((yt_info or {}).get("url") or ""),
                     fb_url=str((fb_info or {}).get("url") or ""),
-                    refill_with_ai=True,
+                    refill_with_ai=(not args.no_ai),
                 )
                 append_log_line(job_dir, f"Queue updated: {q_res}")
             except Exception as exc:

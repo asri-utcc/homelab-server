@@ -97,6 +97,79 @@ def _load_style_presets() -> dict[str, Any]:
     return {}
 
 
+def _relative_luminance(hx: str) -> float:
+    h = hx.strip().lstrip("#")
+    if len(h) == 3:
+        h = "".join(c * 2 for c in h)
+    r, g, b = (int(h[i : i + 2], 16) / 255.0 for i in (0, 2, 4))
+
+    def _lin(c: float) -> float:
+        return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+
+    return 0.2126 * _lin(r) + 0.7152 * _lin(g) + 0.0722 * _lin(b)
+
+
+def _contrast_ratio(hex1: str, hex2: str) -> float:
+    """Return WCAG 2.1 contrast ratio between two hex colours (1.0 to 21.0)."""
+    if not (_HEX_RE.fullmatch(hex1.strip()) and _HEX_RE.fullmatch(hex2.strip())):
+        return 1.0
+    l1 = _relative_luminance(hex1)
+    l2 = _relative_luminance(hex2)
+    hi, lo = (l1, l2) if l1 >= l2 else (l2, l1)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+# True renderer backgrounds & curated high-contrast accents for look-1..46 (excluding look-32)
+# where studio_style_presets.json differs from the actual TSX renderer or has low-contrast accents.
+STYLE_VISUAL_PALETTE_OVERRIDES: dict[str, dict[str, Any]] = {
+    "look-1": {"bg": "#090C22", "colours": ["#38BDF8", "#FF5FB2", "#3BE3C6", "#F4F7FF"]},
+    "look-2": {"bg": "#E3EDF6", "colours": ["#2B2452", "#DF1690", "#0369A1"]},
+    "look-3": {"bg": "#060D1E", "colours": ["#38E8FF", "#FF4D4F", "#F0F9FF"]},
+    "look-4": {"bg": "#1A0C0E", "colours": ["#FF4D47", "#F59E0B", "#E2E8F0"]},
+    "look-5": {"bg": "#FAF6EE", "colours": ["#1D1B1A", "#E1191F", "#0F766E"]},
+    "look-6": {"bg": "#0B0E14", "colours": ["#EEB86F", "#60A5FA", "#FCFADA"]},
+    "look-7": {"bg": "#121212", "colours": ["#FF4D6D", "#FDE68A", "#FFFFFF"]},
+    "look-8": {"bg": "#131722", "colours": ["#D8C3A5", "#5EEAD4", "#F1F5F9"]},
+    "look-9": {"bg": "#0F172A", "colours": ["#38BDF8", "#FB923C", "#F8FAFC"]},
+    "look-10": {"bg": "#FAF6EE", "colours": ["#1E293B", "#64748B", "#B45309"]},
+    "look-11": {"bg": "#F4F6F8", "colours": ["#059669", "#0F766E", "#0F172A"]},
+    "look-12": {"bg": "#131722", "colours": ["#38BDF8", "#E5B95C", "#E2E8F0"]},
+    "look-13": {"bg": "#0C1322", "colours": ["#38BDF8", "#22C55E", "#F8FAFC"]},
+    "look-14": {"bg": "#074173", "colours": ["#7DD3FC", "#BAE6FD", "#F0F9FF"]},
+    "look-15": {"bg": "#131722", "colours": ["#60A5FA", "#22C55E", "#E2E8F0"]},
+    "look-16": {"bg": "#131722", "colours": ["#E2E8F0", "#94A3B8", "#38BDF8"]},
+    "look-17": {"bg": "#0E1A17", "colours": ["#F59E0B", "#34D399", "#FDE68A"]},
+    "look-18": {"bg": "#131722", "colours": ["#10B981", "#38BDF8", "#F59E0B", "#FFFFFF"]},
+    "look-19": {"bg": "#070D1D", "colours": ["#FB923C", "#38BDF8", "#F8FAFC"]},
+    "look-20": {"bg": "#0B1120", "colours": ["#60A5FA", "#E2E8F0", "#F5F5F7"]},
+    "look-21": {"bg": "#131722", "colours": ["#34D399", "#FB7185", "#EEF2F7"]},
+    "look-22": {"bg": "#0F172A", "colours": ["#34D399", "#38BDF8", "#F8FAFC"]},
+    "look-23": {"bg": "#0F172A", "colours": ["#38BDF8", "#10B981", "#F8FAFC"]},
+    "look-24": {"bg": "#FFFFFF", "colours": ["#111418", "#D94121", "#1D4ED8"]},
+    "look-25": {"bg": "#0F172A", "colours": ["#38BDF8", "#F43F5E", "#FEF08A"]},
+    "look-26": {"bg": "#0D1321", "colours": ["#EF4444", "#F59E0B", "#F8FAFC"]},
+    "look-27": {"bg": "#0B0D12", "colours": ["#3D7BFF", "#FF7A30", "#FFFFFF"]},
+    "look-28": {"bg": "#131722", "colours": ["#60A5FA", "#FF6B4A", "#F7F7F5"]},
+    "look-29": {"bg": "#FAF6EE", "colours": ["#C84B31", "#1E1B18", "#8F5914"]},
+    "look-30": {"bg": "#EEEAE0", "colours": ["#1B1A18", "#B8352A", "#334155"]},
+    "look-31": {"bg": "#FAF6EE", "colours": ["#2D684C", "#B44622", "#1E1B18"]},
+    "look-33": {"bg": "#0A0B0D", "colours": ["#FF5B1F", "#22C55E", "#F4F5F6"]},
+    "look-34": {"bg": "#DFE6EE", "colours": ["#0E1116", "#047857", "#1D4ED8"]},
+    "look-35": {"bg": "#E3EFE9", "colours": ["#1B1C20", "#0F766E", "#1D4ED8"]},
+    "look-36": {"bg": "#0F172A", "colours": ["#38BDF8", "#7DD3FC", "#F8FAFC"]},
+    "look-37": {"bg": "#070304", "colours": ["#F696DE", "#FBF6F8", "#F472B6"]},
+    "look-38": {"bg": "#071622", "colours": ["#FF8A5C", "#9FD8FF", "#F8F9FB"]},
+    "look-39": {"bg": "#EEEEEC", "colours": ["#111113", "#C82820", "#1D4ED8"]},
+    "look-40": {"bg": "#07090F", "colours": ["#FF9A90", "#F05A4A", "#FCFBF8"]},
+    "look-41": {"bg": "#030805", "colours": ["#46FF8C", "#D7FFF3", "#34D399"]},
+    "look-42": {"bg": "#F4F5F7", "colours": ["#1B1E25", "#C42E26", "#242E46"]},
+    "look-43": {"bg": "#2433F0", "colours": ["#F4F5FA", "#FDE047", "#E2E8F0"]},
+    "look-44": {"bg": "#EDEFEE", "colours": ["#3255A4", "#B81D73", "#1F2937"]},
+    "look-45": {"bg": "#F0F0E8", "colours": ["#101010", "#C82818", "#334155"]},
+    "look-46": {"bg": "#ECECE6", "colours": ["#1C4C8F", "#25262B", "#475569"]},
+}
+
+
 def generic_grammar(style_id: str) -> str:
     """Build a palette-locked vector drawing grammar for any style without a bespoke STYLE_ART entry."""
     sid = str(style_id or "").strip().lower()
@@ -122,14 +195,43 @@ def generic_grammar(style_id: str) -> str:
             return val.strip()
         return None
 
-    bg = _pick_hex("bg") or "#0B0E1E"
+    override = STYLE_VISUAL_PALETTE_OVERRIDES.get(sid) or {}
+    override_bg = override.get("bg")
+    bg = override_bg.strip() if isinstance(override_bg, str) and _HEX_RE.fullmatch(override_bg.strip()) else (_pick_hex("bg") or "#0B0E1E")
+
+    raw_colours: list[str] = []
+    if isinstance(override.get("colours"), list):
+        raw_colours.extend(str(c).strip() for c in override["colours"] if isinstance(c, str) and _HEX_RE.fullmatch(c.strip()))
+    else:
+        for key in ("accent", "primary", "accent2", "secondary", "fg", "muted"):
+            hx = _pick_hex(key)
+            if hx:
+                raw_colours.append(hx)
+
     colours: list[str] = []
-    for key in ("accent", "primary", "accent2", "secondary", "fg", "muted"):
-        hx = _pick_hex(key)
-        if hx and hx.lower() != bg.lower() and hx.lower() not in {c.lower() for c in colours}:
+    seen: set[str] = {bg.lower()}
+    for hx in raw_colours:
+        low = hx.lower()
+        if low in seen:
+            continue
+        if _contrast_ratio(bg, hx) >= 3.2:
             colours.append(hx)
-    if not colours:
-        colours = ["#38BDF8", "#818CF8", "#F4F7FF"]
+            seen.add(low)
+
+    if len(colours) < 2:
+        fallbacks = (
+            ("#F8F5EE", "#7DD3FC", "#FBBF24")
+            if _relative_luminance(bg) < 0.35
+            else ("#141923", "#1D4ED8", "#B43424")
+        )
+        for hx in fallbacks:
+            if len(colours) >= 3:
+                break
+            low = hx.lower()
+            if low not in seen and _contrast_ratio(bg, hx) >= 3.2:
+                colours.append(hx)
+                seen.add(low)
+
     return (
         f"Flat vector props matching style {name}: use ONLY these palette colours {', '.join(colours)}, "
         f"background is {bg} so keep strong contrast against it, clean silhouettes, 2-3 detail strokes, "
@@ -241,7 +343,14 @@ def _cache_key(
     max_props: int = MAX_PROPS,
     roles: tuple[str, ...] = ROLES,
 ) -> str:
-    payload: dict[str, Any] = {"v": SPEC_VERSION, "style": style_id, "title": title, **_scene_brief(sc)}
+    grammar_hash = hashlib.sha256(grammar_for(style_id).encode("utf-8")).hexdigest()[:8]
+    payload: dict[str, Any] = {
+        "v": SPEC_VERSION,
+        "style": style_id,
+        "grammarHash": grammar_hash,
+        "title": title,
+        **_scene_brief(sc),
+    }
     norm_roles = tuple(r.strip().lower() for r in roles if str(r).strip().lower() in ROLES) or ROLES
     limit = max(1, int(max_props or MAX_PROPS))
     if limit != MAX_PROPS or norm_roles != ROLES:
@@ -354,6 +463,15 @@ def plan_prop_briefs(
             "- shot: keep the scene's currentShot or pick the best matching shot from Available shots; "
             "vary shots across scenes and never repeat the same shot back-to-back.\n"
         )
+    brief_rule = (
+        "- propBrief (Thai or English, <=220 chars): 1-3 specific, drawable objects taken from the narration, labelled "
+        "'hero:' (main object), optional 'held:' (item the character holds) and 'extra:' (small items that pop in). "
+        "Example: 'hero: OLED smartphone half-black with pixels turning off; held: green battery bar; extra: RGB pixels'.\n"
+        if style_id in PROP_STYLES
+        else "- propBrief (English, <=220 chars): 1 concrete, drawable main object taken from the narration, labelled "
+        "'hero:' (and optional 'extra:'). "
+        "Example: 'hero: glowing silicon microchip wafer with circuit traces; extra: heat arrows, stopwatch'.\n"
+    )
     prompt = (
         "You are the art director of a Thai vertical explainer video. The visual style fixes the world, colours and "
         "drawing technique, but every scene must SHOW what its narration is literally about with concrete objects "
@@ -365,10 +483,8 @@ def plan_prop_briefs(
         "Return ONLY JSON: {\"scenes\": [{\"id\": \"...\", \"shot\": \"...\", \"propBrief\": \"...\"}]} for these ids: "
         f"{json.dumps([sc.get('id') for sc in todo], ensure_ascii=False)}\n"
         "RULES:\n"
-        "- propBrief (Thai, <=200 chars): 1-3 specific, drawable objects taken from the narration, labelled "
-        "'หลัก:' (main object), optional 'ในมือ:' (item the character holds) and 'ประกอบ:' (small items that pop in). "
-        "Example: 'หลัก: สมาร์ตโฟนจอ OLED ครึ่งจอดำ พิกเซลดับทีละจุด; ในมือ: แบตเตอรี่ขีดเขียว; ประกอบ: พิกเซล RGB'.\n"
-        "- Never use generic metaphors (boxes, boats, rain, sprouts, random buildings, lanterns) unless the narration "
+        + brief_rule
+        + "- Never use generic metaphors (boxes, boats, rain, sprouts, random buildings, lanterns) unless the narration "
         "is literally about them.\n"
         + shot_rule
     )
@@ -494,7 +610,7 @@ def scene_props_for(job_dir: Path, scene_id: str, palette: dict[str, str] | None
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Story Props generator (look-47/48/49)")
+    ap = argparse.ArgumentParser(description="Story Props generator (look-1..49, look-51; excludes look-32, look-50)")
     ap.add_argument("--job", required=True)
     ap.add_argument("--only", help="Comma-separated scene IDs")
     ap.add_argument("--no-ai", action="store_true")

@@ -47,6 +47,7 @@ const doctorManager = require('./doctor-manager');
 const googleKeepManager = require('./google-keep-manager');
 const skillsManager = require('./skills-manager');
 const colabVideoManager = require('./colab-video-manager');
+const novelStudioManager = require('./novel-studio-manager');
 const gameSleepManager = require('./game-sleep-manager');
 const pushManager = require('./push-manager');
 const personalDb = require('./personal-db-manager');
@@ -382,6 +383,8 @@ async function pm2Processes() {
         mem: p.monit ? p.monit.memory : 0,
         restarts: p.pm2_env.restart_time,
         script: p.pm2_env.pm_exec_path,
+        // เกมที่ scale-to-zero: stopped = หลับตามปกติ (ตื่นเองเมื่อมีคนเข้า) ไม่ใช่ปัญหา
+        sleeping: p.pm2_env.status === 'stopped' && gameSleepManager.SLEEP_MANAGED_PM2.includes(p.name),
     }));
 }
 
@@ -3036,6 +3039,10 @@ const server = http.createServer(async (req, res) => {
             return;
         }
         if (await colabVideoManager.handleRequest(req, res, url, { readJsonBody, sendJson, serveStatic })) {
+            return;
+        }
+        // ── Novel Studio: นิยายอังกฤษ → แปลไทยแบบเอาอรรถรส → นิยายเสียง → YouTube (novel-studio-manager.js) ──
+        if (await novelStudioManager.handleRequest(req, res, url, { readJsonBody, sendJson, serveStatic })) {
             return;
         }
         if (p === '/lab-browser' || p === '/lab-browser/') {

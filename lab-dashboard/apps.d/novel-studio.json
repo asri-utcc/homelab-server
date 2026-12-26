@@ -1,0 +1,22 @@
+{
+  "id": "novel-studio",
+  "label": "Novel Studio (แปลนิยาย → นิยายเสียง)",
+  "emoji": "📚",
+  "group": "AI & Media",
+  "url": "/novel",
+  "description": "นำเข้านิยายภาษาอังกฤษจากข้อความ/PDF/EPUB/ลิงก์เว็บ แปลไทยแบบเอาอรรถรสด้วย AI (มีอภิธานศัพท์ชื่อตัวละครอัตโนมัติ) ให้ตรวจแก้ก่อน แล้วทำนิยายเสียงด้วย Gemini TTS 30 เสียง / Edge / Vachana ทำวิดีโอปก+เสียงบนเครื่องลูกข่าย และเลือกอัปโหลด YouTube ได้",
+  "version": "1.0.0",
+  "embed": true,
+  "family": false,
+  "healthCheck": { "url": "/api/novel/catalog" },
+  "entryPoints": [
+    { "label": "Novel Studio UI", "url": "/novel", "type": "ui" },
+    { "label": "Status API", "url": "/api/novel/status", "type": "api" },
+    { "label": "Catalog (voices/styles/channels)", "url": "/api/novel/catalog", "type": "api" }
+  ],
+  "functions": [
+    { "name": "นำเข้านิยาย", "description": "ดึงเฉพาะเนื้อเรื่องจากข้อความ PDF EPUB หรือ URL แล้วแบ่งตอนอัตโนมัติ", "endpoint": "/api/novel/projects", "method": "POST" },
+    { "name": "แปล / ทำเสียง / วิดีโอ / อัปโหลด", "description": "สั่งงานเป็นชุดทั้งเรื่องผ่านคิวที่รอดหลังรีสตาร์ท", "endpoint": "/api/novel/projects/:id/batch", "method": "POST" },
+    { "name": "ทดสอบเสียง", "description": "สร้างตัวอย่างเสียงจากข้อความด้วยเสียงที่เลือก", "endpoint": "/api/novel/voice-test", "method": "POST" }
+  ]
+}

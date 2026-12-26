@@ -1,0 +1,837 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Novel Studio · แปลนิยาย → นิยายเสียง — Homelab</title>
+  <link rel="stylesheet" href="/fonts/bio-fonts.css" />
+  <script src="/lab-ux.js?v=20261216-1" defer></script>
+  <style>
+    :root {
+      color-scheme: dark;
+      --canvas: #0a0b10; --bench: #12141c; --well: #191c27; --well-hover: #212535;
+      --border: rgba(255,255,255,.09); --border-strong: rgba(255,255,255,.18);
+      --ink: #eef0f6; --ink-2: #bcc2d0; --muted: #808aa0;
+      --gold: #f5c46a; --gold-soft: rgba(245,196,106,.14);
+      --cyan: #38bdf8; --cyan-soft: rgba(56,189,248,.14);
+      --green: #34d399; --green-soft: rgba(52,211,153,.14);
+      --coral: #fb7185; --coral-soft: rgba(251,113,133,.14);
+      --violet: #a78bfa; --violet-soft: rgba(167,139,250,.14);
+      --sans: "IBM Plex Sans Thai", "Noto Sans Thai", system-ui, sans-serif;
+      --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      --radius: 12px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { min-height: 100%; background: var(--canvas); color: var(--ink); font-family: var(--sans); font-size: 14px; line-height: 1.5; }
+    body { background: radial-gradient(900px 420px at 10% -10%, rgba(245,196,106,.07), transparent 60%), radial-gradient(800px 460px at 95% 0%, rgba(167,139,250,.07), transparent 62%), var(--canvas); }
+    button, input, select, textarea { font-family: inherit; color: inherit; font-size: inherit; }
+    a { color: var(--cyan); }
+    .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+    .muted { color: var(--muted); font-size: 12px; }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .stack { display: flex; flex-direction: column; gap: 8px; }
+    .grow { flex: 1; min-width: 0; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 20px; border-bottom: 1px solid var(--border); background: rgba(18,20,28,.9); backdrop-filter: blur(10px); position: sticky; top: 0; z-index: 20; }
+    .topbar h1 { font-size: 17px; font-weight: 700; display: flex; gap: 8px; align-items: center; }
+    .topbar h1 small { color: var(--muted); font-weight: 400; font-size: 12px; }
+    .chip { padding: 3px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--well); font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+    .chip.on { border-color: rgba(52,211,153,.4); background: var(--green-soft); color: var(--green); }
+    .chip.warn { border-color: rgba(245,196,106,.4); background: var(--gold-soft); color: var(--gold); }
+    .chip.bad { border-color: rgba(251,113,133,.4); background: var(--coral-soft); color: var(--coral); }
+    .chip.info { border-color: rgba(56,189,248,.4); background: var(--cyan-soft); color: var(--cyan); }
+    .chip.vio { border-color: rgba(167,139,250,.4); background: var(--violet-soft); color: var(--violet); }
+    main { display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 16px; padding: 16px 20px 60px; max-width: 1600px; margin: 0 auto; }
+    @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+    .card { background: var(--bench); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; }
+    .card h2 { font-size: 14px; font-weight: 700; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .btn { border: 1px solid var(--border-strong); background: var(--well); padding: 7px 12px; border-radius: 9px; cursor: pointer; font-size: 13px; white-space: nowrap; text-decoration: none; display: inline-flex; gap: 6px; align-items: center; color: var(--ink); }
+    .btn:hover { background: var(--well-hover); }
+    .btn:disabled { opacity: .45; cursor: not-allowed; }
+    .btn.sm { padding: 4px 9px; font-size: 12px; border-radius: 7px; }
+    .btn.primary { background: linear-gradient(135deg, #f59e0b, #d97706); border-color: transparent; color: #1b1203; font-weight: 700; }
+    .btn.blue { background: linear-gradient(135deg, #0ea5e9, #2563eb); border-color: transparent; color: #fff; font-weight: 600; }
+    .btn.green { background: var(--green-soft); border-color: rgba(52,211,153,.45); color: var(--green); }
+    .btn.danger { background: var(--coral-soft); border-color: rgba(251,113,133,.4); color: var(--coral); }
+    .btn.ghost { background: transparent; }
+    input[type=text], input[type=url], input[type=number], select, textarea { width: 100%; background: var(--well); border: 1px solid var(--border-strong); border-radius: 9px; padding: 8px 10px; outline: none; }
+    textarea { resize: vertical; line-height: 1.7; }
+    label.f { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--ink-2); }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    @media (max-width: 700px) { .grid2, .grid3 { grid-template-columns: 1fr; } }
+    .side .proj { padding: 10px 12px; border-radius: 10px; border: 1px solid transparent; cursor: pointer; display: flex; flex-direction: column; gap: 4px; }
+    .side .proj:hover { background: var(--well); }
+    .side .proj.sel { background: var(--well); border-color: rgba(245,196,106,.35); }
+    .side .proj b { font-size: 13px; }
+    .bar { height: 5px; background: var(--well-hover); border-radius: 5px; overflow: hidden; }
+    .bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--gold), #f97316); border-radius: 5px; transition: width .4s; }
+    .tabs { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 1px solid var(--border); margin-bottom: 14px; }
+    .tab { padding: 9px 14px; cursor: pointer; border: none; background: none; color: var(--muted); border-bottom: 2px solid transparent; font-weight: 600; }
+    .tab.on { color: var(--gold); border-bottom-color: var(--gold); }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { font-size: 12px; color: var(--muted); font-weight: 600; }
+    td .t1 { font-weight: 600; }
+    td .t2 { color: var(--muted); font-size: 12px; }
+    .badges { display: flex; gap: 4px; flex-wrap: wrap; }
+    .acts { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+    .editor { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    @media (max-width: 1000px) { .editor { grid-template-columns: 1fr; } }
+    .src-pane { background: var(--well); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; height: 68vh; overflow: auto; white-space: pre-wrap; color: var(--ink-2); line-height: 1.75; font-size: 13.5px; }
+    .th-pane { height: 68vh; font-size: 15px; line-height: 1.9; }
+    .voice-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+    .voice { border: 1px solid var(--border); background: var(--well); border-radius: 10px; padding: 9px 11px; display: flex; flex-direction: column; gap: 6px; }
+    .voice.cur { border-color: rgba(245,196,106,.55); box-shadow: 0 0 0 1px rgba(245,196,106,.25) inset; }
+    .voice audio { width: 100%; height: 30px; }
+    .stars { color: var(--gold); font-size: 11px; letter-spacing: 1px; }
+    .empty { text-align: center; padding: 40px 16px; color: var(--muted); }
+    .hero { padding: 28px 24px; }
+    .hero h2 { font-size: 20px; margin-bottom: 6px; }
+    .flow { display: flex; gap: 6px; flex-wrap: wrap; margin: 14px 0; }
+    .flow span { background: var(--well); border: 1px solid var(--border); padding: 6px 10px; border-radius: 8px; font-size: 12.5px; }
+    .seg { display: inline-flex; background: var(--well); border: 1px solid var(--border-strong); border-radius: 9px; overflow: hidden; }
+    .seg button { border: none; background: none; padding: 7px 12px; cursor: pointer; color: var(--muted); font-weight: 600; }
+    .seg button.on { background: var(--gold-soft); color: var(--gold); }
+    .note { border-left: 3px solid var(--gold); background: var(--gold-soft); padding: 8px 12px; border-radius: 0 8px 8px 0; font-size: 12.5px; color: var(--ink-2); }
+    .note.red { border-color: var(--coral); background: var(--coral-soft); }
+    .note.blue { border-color: var(--cyan); background: var(--cyan-soft); }
+    canvas#coverCanvas { width: 100%; max-width: 640px; aspect-ratio: 16/9; border-radius: 10px; border: 1px solid var(--border); background: #000; }
+    .gl input { padding: 5px 8px; font-size: 13px; }
+    .hidden { display: none !important; }
+    .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #1f2433; border: 1px solid var(--border-strong); padding: 10px 16px; border-radius: 10px; z-index: 99; box-shadow: 0 10px 30px rgba(0,0,0,.5); max-width: 90vw; white-space: pre-wrap; }
+    .toast.bad { border-color: rgba(251,113,133,.6); }
+    dialog { margin: auto; background: var(--bench); color: var(--ink); border: 1px solid var(--border-strong); border-radius: 14px; padding: 18px; width: min(720px, 94vw); }
+    dialog::backdrop { background: rgba(0,0,0,.6); }
+    .jobline { display: grid; grid-template-columns: 1fr 140px auto; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); }
+    .jobline .err { color: var(--coral); font-size: 12px; white-space: pre-wrap; }
+    details summary { cursor: pointer; color: var(--ink-2); font-weight: 600; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <h1>📚 Novel Studio <small>แปลนิยายอังกฤษ → ไทยแบบมีอรรถรส → นิยายเสียง → YouTube</small></h1>
+    <div class="row">
+      <span class="chip" id="queueChip">คิวว่าง</span>
+      <button class="btn sm" id="btnNew">➕ เรื่องใหม่</button>
+      <a class="btn sm ghost" href="/">🏠 Dashboard</a>
+    </div>
+  </div>
+
+  <main>
+    <aside class="stack side">
+      <div class="card">
+        <h2>เรื่องของฉัน <span class="muted" id="projCount"></span></h2>
+        <div class="stack" id="projList"><div class="muted">กำลังโหลด…</div></div>
+      </div>
+    </aside>
+
+    <section id="view"></section>
+  </main>
+
+  <dialog id="dlgImport">
+    <form method="dialog" class="stack" id="importForm" onsubmit="return false">
+      <h2 id="importTitle" style="font-size:16px">➕ เพิ่มนิยายเรื่องใหม่</h2>
+      <div class="seg" id="importMode">
+        <button type="button" data-m="text" class="on">📝 วางข้อความ</button>
+        <button type="button" data-m="file">📄 ไฟล์ PDF / EPUB / TXT</button>
+        <button type="button" data-m="urls">🌐 ลิงก์เว็บ</button>
+      </div>
+      <div data-pane="text"><textarea id="impText" rows="9" placeholder="วางเนื้อหานิยายภาษาอังกฤษตรงนี้ (มีหัว Chapter 1 / Chapter 2 จะแบ่งตอนให้อัตโนมัติ)"></textarea></div>
+      <div data-pane="file" class="hidden stack">
+        <input type="file" id="impFile" accept=".pdf,.epub,.txt,.html,.htm,.md" />
+        <div class="muted">PDF ต้องเป็นแบบมีข้อความ (ถ้าเป็นภาพสแกน ให้ OCR ใน PDF Studio ก่อน) · EPUB แบ่งตอนตามสารบัญ</div>
+      </div>
+      <div data-pane="urls" class="hidden stack">
+        <textarea id="impUrls" rows="5" placeholder="https://.../chapter-1&#10;https://.../chapter-2&#10;(บรรทัดละ 1 ลิงก์ · สูงสุด 60 ลิงก์ · 1 ลิงก์ = 1 ตอน)"></textarea>
+        <div class="muted">ระบบดึงเฉพาะเนื้อเรื่อง ตัดเมนู/โฆษณาทิ้ง · เว็บที่ต้องล็อกอินหรือกันบอทอาจดึงไม่ได้ → ใช้วิธีวางข้อความแทน</div>
+      </div>
+      <div class="grid2" id="impMeta">
+        <label class="f">ชื่อเรื่อง (อังกฤษ/ต้นฉบับ)<input type="text" id="impTitle" placeholder="ปล่อยว่าง = ดึงจากไฟล์/เว็บ" /></label>
+        <label class="f">ชื่อเรื่องภาษาไทย<input type="text" id="impTitleTh" placeholder="เช่น หนึ่งความคิดนิรันดร์" /></label>
+        <label class="f">ผู้แต่งต้นฉบับ<input type="text" id="impAuthor" /></label>
+        <label class="f">สิทธิ์ในการเผยแพร่<select id="impLicense"></select></label>
+        <label class="f">แนวเรื่อง / สไตล์การแปล<select id="impStyle"></select></label>
+        <label class="f">แบ่งตอนอัตโนมัติ<select id="impSplit"><option value="1">แบ่งตามหัวข้อ Chapter</option><option value="0">ไม่แบ่ง (ทั้งหมดเป็น 1 ตอน)</option></select></label>
+      </div>
+      <div class="row" style="justify-content:flex-end">
+        <span class="muted grow" id="impStatus"></span>
+        <button type="button" class="btn" id="impCancel">ยกเลิก</button>
+        <button type="button" class="btn primary" id="impGo">ดึงเนื้อหา & สร้าง</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlgConfirm">
+    <div class="stack">
+      <h2 style="font-size:16px" id="cfTitle">ยืนยัน</h2>
+      <div id="cfBody" class="stack"></div>
+      <div class="row" style="justify-content:flex-end"><button class="btn" id="cfNo">ยกเลิก</button><button class="btn primary" id="cfYes">ยืนยัน</button></div>
+    </div>
+  </dialog>
+
+<script>
+'use strict';
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmtDur = (s) => { s = Math.round(s || 0); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return h ? `${h}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}` : `${m}:${String(x).padStart(2, '0')}`; };
+const KIND_TH = { translate: 'แปล', voice: 'ทำเสียง', video: 'ทำวิดีโอ', upload: 'อัปโหลด' };
+const OK_LICENSE = ['public-domain', 'own', 'licensed'];
+
+const S = { catalog: null, projects: [], jobs: [], pid: null, project: null, tab: 'chapters', edit: { cid: null, dirty: false }, importInto: null, coverBg: null, sampleText: '' };
+
+function toast(msg, bad = false) {
+  const t = document.createElement('div');
+  t.className = 'toast' + (bad ? ' bad' : '');
+  t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), bad ? 7000 : 3200);
+}
+async function api(path, opts = {}) {
+  const res = await fetch(`/api/novel/${path}`, { headers: opts.body ? { 'content-type': 'application/json' } : {}, ...opts, body: opts.body ? JSON.stringify(opts.body) : undefined });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(j.error || `HTTP ${res.status}`);
+  return j;
+}
+function confirmBox(title, html, yesLabel = 'ยืนยัน') {
+  return new Promise((resolve) => {
+    const d = $('#dlgConfirm');
+    $('#cfTitle').textContent = title;
+    $('#cfBody').innerHTML = html;
+    $('#cfYes').textContent = yesLabel;
+    const done = (v) => { d.close(); $('#cfYes').onclick = $('#cfNo').onclick = null; resolve(v); };
+    $('#cfYes').onclick = () => done(true);
+    $('#cfNo').onclick = () => done(false);
+    d.showModal();
+  });
+}
+
+// ── Load ─────────────────────────────────────────────────────────────────
+async function loadCatalog() {
+  S.catalog = await api('catalog');
+  $('#impLicense').innerHTML = S.catalog.licenses.map((l) => `<option value="${l.id}">${esc(l.label)}</option>`).join('');
+  $('#impStyle').innerHTML = S.catalog.styles.map((s) => `<option value="${s.id}">${esc(s.label)}</option>`).join('');
+}
+async function loadStatus() {
+  const st = await api('status');
+  const prevActive = new Set(S.jobs.filter((j) => ['queued', 'running'].includes(j.status)).map((j) => j.id));
+  S.projects = st.projects;
+  S.jobs = st.jobs;
+  renderSide();
+  renderQueueChip();
+  const finished = S.jobs.filter((j) => prevActive.has(j.id) && !['queued', 'running'].includes(j.status));
+  for (const j of finished) {
+    if (j.status === 'done') toast(`✅ ${KIND_TH[j.kind]} ตอนที่ ${j.chapterIdx} เสร็จแล้ว`);
+    else if (j.status === 'error') toast(`❌ ${KIND_TH[j.kind]} ตอนที่ ${j.chapterIdx}: ${j.error}`, true);
+  }
+  if (S.pid && (finished.length || S.jobs.some((j) => j.pid === S.pid && ['queued', 'running'].includes(j.status)))) await loadProject(S.pid, { quiet: true });
+}
+async function loadProject(pid, { quiet = false } = {}) {
+  const j = await api(`projects/${pid}`);
+  S.project = j.project;
+  S.pid = pid;
+  localStorage.setItem('novel.pid', pid);
+  // auto-refresh ห้ามทำลาย <audio> ที่กำลังเล่น หรือ dialog ที่เปิดอยู่
+  const busyUi = $$('#view audio').some((a) => !a.paused) || $$('dialog').some((d) => d.open);
+  if (!quiet || (['chapters', 'queue'].includes(S.tab) && !busyUi)) render();
+  else if (S.tab === 'editor') renderEditorChapterBar();
+}
+
+function renderQueueChip() {
+  const run = S.jobs.filter((j) => j.status === 'running');
+  const q = S.jobs.filter((j) => j.status === 'queued');
+  const c = $('#queueChip');
+  if (!run.length && !q.length) { c.className = 'chip'; c.textContent = 'คิวว่าง'; return; }
+  c.className = 'chip warn';
+  c.textContent = `⏳ ทำอยู่ ${run.length} · รอ ${q.length}` + (run[0] ? ` — ${KIND_TH[run[0].kind]} #${run[0].chapterIdx} ${run[0].progress}%` : '');
+}
+
+function renderSide() {
+  $('#projCount').textContent = S.projects.length ? `${S.projects.length} เรื่อง` : '';
+  const el = $('#projList');
+  if (!S.projects.length) { el.innerHTML = '<div class="muted">ยังไม่มีเรื่อง — กด "➕ เรื่องใหม่"</div>'; return; }
+  el.innerHTML = S.projects.map((p) => {
+    const c = p.counts;
+    const pct = c.total ? Math.round((c.voiced / c.total) * 100) : 0;
+    return `<div class="proj ${p.id === S.pid ? 'sel' : ''}" data-pid="${p.id}">
+      <b>${esc(p.titleTh || p.title)}</b>
+      ${p.titleTh ? `<span class="muted">${esc(p.title)}</span>` : ''}
+      <span class="muted">${c.total} ตอน · แปล ${c.translated} · อนุมัติ ${c.approved} · เสียง ${c.voiced} · YT ${c.uploaded}</span>
+      <div class="bar"><i style="width:${pct}%"></i></div>
+    </div>`;
+  }).join('');
+  $$('.proj', el).forEach((d) => d.onclick = () => { S.tab = 'chapters'; loadProject(d.dataset.pid).catch((e) => toast(e.message, true)); });
+}
+
+// ── Main view ───────────────────────────────────────────────────────────
+function render() {
+  const v = $('#view');
+  if (!S.project) {
+    v.innerHTML = `<div class="card hero">
+      <h2>สร้างนิยายเสียงภาษาไทยจากนิยายภาษาอังกฤษ</h2>
+      <div class="muted">ใส่ข้อความ / PDF / EPUB / ลิงก์เว็บ แล้วระบบจะดึงเฉพาะเนื้อเรื่อง แบ่งตอน แปลแบบเอาอรรถรส ให้มึงตรวจแก้ แล้วค่อยทำเสียง</div>
+      <div class="flow"><span>① นำเข้า</span><span>② AI แปล + สร้างอภิธานศัพท์ชื่อตัวละคร</span><span>③ ตรวจแก้ & อนุมัติ</span><span>④ ทำเสียง (เลือกได้ 36 เสียง)</span><span>⑤ ทำวิดีโอปก+เสียง</span><span>⑥ อัปโหลด YouTube (เลือกเอง)</span></div>
+      <button class="btn primary" onclick="openImport()">➕ เริ่มเรื่องแรก</button>
+    </div>`;
+    return;
+  }
+  const p = S.project;
+  const tabs = [['chapters', '📑 ตอนทั้งหมด'], ['editor', '✍️ ตรวจแปล'], ['glossary', `📖 อภิธานศัพท์ (${p.glossary.length})`], ['voice', '🎙️ ห้องทดลองเสียง'], ['settings', '⚙️ ตั้งค่า · ปก · YouTube'], ['queue', '🧾 คิวงาน']];
+  const lic = S.catalog.licenses.find((l) => l.id === p.license);
+  v.innerHTML = `<div class="card">
+    <div class="row" style="justify-content:space-between;margin-bottom:8px">
+      <div><div style="font-size:18px;font-weight:700">${esc(p.titleTh || p.title)}</div>
+      <div class="muted">${esc(p.title)}${p.author ? ' · ' + esc(p.author) : ''} · ที่มา: ${esc(p.source || '-')}</div></div>
+      <div class="row"><span class="chip ${OK_LICENSE.includes(p.license) ? 'on' : p.license === 'personal' ? 'info' : 'warn'}">${esc(lic ? lic.label : p.license)}</span>
+      <span class="chip vio">${esc((S.catalog.styles.find((s) => s.id === p.settings.style) || {}).label || 'สไตล์กำหนดเอง')}</span>
+      <span class="chip info">🎙️ ${esc(voiceName(p.settings.voice))}</span></div>
+    </div>
+    <div class="tabs">${tabs.map(([id, l]) => `<button class="tab ${S.tab === id ? 'on' : ''}" data-tab="${id}">${l}</button>`).join('')}</div>
+    <div id="tabBody"></div>
+  </div>`;
+  $$('.tab', v).forEach((b) => b.onclick = async () => {
+    if (S.tab === 'editor' && S.edit.dirty && !(await confirmBox('ยังไม่ได้บันทึก', 'คำแปลที่แก้ยังไม่ได้บันทึก จะออกเลยไหม?', 'ออกโดยไม่บันทึก'))) return;
+    S.edit.dirty = false;
+    S.tab = b.dataset.tab; render();
+  });
+  ({ chapters: renderChapters, editor: renderEditor, glossary: renderGlossary, voice: renderVoiceLab, settings: renderSettings, queue: renderQueue })[S.tab]();
+}
+
+function voiceName(id) {
+  const v = (S.catalog.voices || []).find((x) => x.id === id);
+  return v ? `${v.engine === 'gemini' ? 'Gemini ' : ''}${v.name} (${v.gender})` : id;
+}
+
+// ── Chapters tab ───────────────────────────────────────────────────────
+function chapterBadges(c) {
+  const b = [];
+  b.push(`<span class="chip">EN ${c.srcChars.toLocaleString()} ตัว</span>`);
+  if (c.thChars) b.push(`<span class="chip ${c.approved ? 'on' : 'warn'}">${c.approved ? '✔ อนุมัติแล้ว' : '✍️ รอตรวจ'}</span>`);
+  else b.push('<span class="chip">ยังไม่แปล</span>');
+  if (c.audio) b.push(`<span class="chip ${c.audio.thHash === c.thHash ? 'info' : 'warn'}" title="${esc(c.audio.voice)}">🔊 ${fmtDur(c.audio.durationSec)}${c.audio.thHash === c.thHash ? '' : ' (ข้อความแก้หลังทำเสียง)'}</span>`);
+  if (c.video) b.push(`<span class="chip info">🎬 ${c.video.sizeMb} MB</span>`);
+  if (c.youtube) b.push(`<a class="chip on" href="${esc(c.youtube.url)}" target="_blank" rel="noopener">▶ YouTube (${esc(c.youtube.privacy)})</a>`);
+  if (c.error && !c.jobs.length) b.push(`<span class="chip bad" title="${esc(c.error)}">⚠ ${esc(c.error.slice(0, 60))}</span>`);
+  return b.join('');
+}
+function renderChapters() {
+  const p = S.project;
+  const body = $('#tabBody');
+  const c = { untrans: p.chapters.filter((x) => !x.thChars).length, approvedNoAudio: p.chapters.filter((x) => x.approved && (!x.audio || x.audio.thHash !== x.thHash)).length, noVideo: p.chapters.filter((x) => x.audio && !x.video).length, noYt: p.chapters.filter((x) => x.video && !x.youtube).length, review: p.chapters.filter((x) => x.thChars && !x.approved).length };
+  body.innerHTML = `
+    <div class="row" style="margin-bottom:12px">
+      <button class="btn primary" data-batch="translate" ${c.untrans ? '' : 'disabled'}>🌐 แปลตอนที่ยังไม่แปล (${c.untrans})</button>
+      <button class="btn blue" data-batch="voice" ${c.approvedNoAudio ? '' : 'disabled'}>🎙️ ทำเสียงตอนที่อนุมัติแล้ว (${c.approvedNoAudio})</button>
+      <button class="btn" data-batch="video" ${c.noVideo ? '' : 'disabled'}>🎬 ทำวิดีโอ (${c.noVideo})</button>
+      <button class="btn" data-batch="upload" ${c.noYt ? '' : 'disabled'}>📤 อัปโหลด YouTube (${c.noYt})</button>
+      <span class="grow"></span>
+      <button class="btn sm" onclick="openImport(true)">➕ เพิ่มตอน</button>
+    </div>
+    ${c.review ? `<div class="note" style="margin-bottom:10px">มี ${c.review} ตอนแปลเสร็จแล้วรอมึงตรวจ — เปิด "✍️ ตรวจ" แก้ให้พอใจแล้วกดอนุมัติ ระบบถึงจะยอมทำเสียง</div>` : ''}
+    <div style="overflow-x:auto"><table>
+      <thead><tr><th style="width:44px">#</th><th>ตอน</th><th>สถานะ</th><th style="text-align:right">จัดการ</th></tr></thead>
+      <tbody>${p.chapters.map((ch) => {
+        const job = ch.jobs[0];
+        return `<tr data-cid="${ch.id}">
+          <td class="mono">${ch.idx}</td>
+          <td><div class="t1">${esc(ch.titleTh || ch.title)}</div>${ch.titleTh ? `<div class="t2">${esc(ch.title)}</div>` : ''}
+            ${job ? `<div class="muted" style="margin-top:4px">${KIND_TH[job.kind]}: ${esc(job.msg || '')} ${job.progress}%</div><div class="bar"><i style="width:${job.progress}%"></i></div>` : ''}
+            ${ch.audio ? `<audio controls preload="none" src="/api/novel/projects/${p.id}/chapters/${ch.id}/audio" style="height:30px;margin-top:6px;max-width:320px;width:100%"></audio>` : ''}</td>
+          <td><div class="badges">${chapterBadges(ch)}</div></td>
+          <td><div class="acts">
+            ${job ? `<button class="btn sm danger" data-act="cancel" data-job="${job.id}">✖ ยกเลิก</button>` : ''}
+            <button class="btn sm" data-act="edit">✍️ ตรวจ</button>
+            <button class="btn sm" data-act="translate" ${job ? 'disabled' : ''}>${ch.thChars ? '↻ แปลใหม่' : '🌐 แปล'}</button>
+            <button class="btn sm" data-act="voice" ${ch.approved && !job ? '' : 'disabled'}>🎙️ เสียง</button>
+            <button class="btn sm" data-act="video" ${ch.audio && !job ? '' : 'disabled'}>🎬 วิดีโอ</button>
+            <button class="btn sm" data-act="upload" ${ch.video && !ch.youtube && !job ? '' : 'disabled'}>📤 YT</button>
+            ${ch.audio ? `<a class="btn sm" href="/api/novel/projects/${p.id}/chapters/${ch.id}/audio?download=1">⬇ mp3</a>` : ''}
+            ${ch.video ? `<a class="btn sm" href="/api/novel/projects/${p.id}/chapters/${ch.id}/video?download=1">⬇ mp4</a>` : ''}
+            ${ch.thChars ? `<a class="btn sm" href="/api/novel/projects/${p.id}/chapters/${ch.id}/text">⬇ txt</a>` : ''}
+            <button class="btn sm ghost" data-act="del" title="ลบตอน">🗑</button>
+          </div></td></tr>`;
+      }).join('')}</tbody></table></div>`;
+  $$('[data-batch]', body).forEach((b) => b.onclick = () => runBatch(b.dataset.batch, b));
+  $$('tr[data-cid] [data-act]', body).forEach((b) => b.onclick = () => chapterAction(b.closest('tr').dataset.cid, b.dataset.act, b));
+}
+
+async function ensureLicenseAck() {
+  const p = S.project;
+  if (OK_LICENSE.includes(p.license)) return { ok: true };
+  const ok = await confirmBox('⚠️ ยังไม่ได้ยืนยันสิทธิ์เผยแพร่', `<div class="note red">เรื่องนี้ตั้งสิทธิ์ไว้ว่า "<b>${esc((S.catalog.licenses.find((l) => l.id === p.license) || {}).label)}</b>"<br>
+    การอัปโหลดนิยายแปลที่ยังมีลิขสิทธิ์ (เช่นนิยายจีนแปลที่ลิขสิทธิ์ภาษาไทยถูกซื้อไปแล้ว) อาจโดน <b>Copyright Strike</b> / ช่องถูกปิด / ถูกตัดสิทธิ์สร้างรายได้</div>
+    <div class="muted">ถ้าเป็นสาธารณสมบัติ ผลงานตัวเอง หรือได้รับอนุญาตแล้ว ให้ไปตั้งที่ ⚙️ ตั้งค่า → สิทธิ์ในการเผยแพร่ จะไม่ถามอีก</div>`, 'ฉันรับผิดชอบเอง อัปโหลดเลย');
+  return { ok, ack: ok };
+}
+
+async function runBatch(kind, btn) {
+  const body = { kind };
+  if (kind === 'upload') {
+    const a = await ensureLicenseAck();
+    if (!a.ok) return;
+    body.ackLicense = Boolean(a.ack);
+    if (!(await confirmBox('📤 อัปโหลดขึ้น YouTube', `<div>ช่อง: <b>${esc(S.project.settings.ytChannel)}</b> · สถานะ: <b>${esc(S.project.settings.ytPrivacy)}</b></div><div class="muted">ตั้งค่าช่อง/ชื่อคลิป/สถานะได้ที่แท็บ ⚙️ — ช่องใหม่ YouTube จำกัดอัปโหลดประมาณ 10–15 คลิป/วัน</div>`, 'อัปโหลด'))) return;
+  }
+  if (kind === 'video') {
+    try { await prepareChapterCovers(S.project.chapters.filter((c) => c.audio && !c.video)); } catch (e) { return toast(e.message, true); }
+  }
+  try {
+    const r = await (window.LabUX ? LabUX.busy(btn, api(`projects/${S.pid}/batch`, { method: 'POST', body })) : api(`projects/${S.pid}/batch`, { method: 'POST', body }));
+    toast(`เข้าคิว ${r.queued} งาน`);
+    await loadStatus(); await loadProject(S.pid);
+  } catch (e) { toast(e.message, true); }
+}
+
+async function chapterAction(cid, act, btn) {
+  const p = S.project;
+  const ch = p.chapters.find((c) => c.id === cid);
+  try {
+    if (act === 'edit') { S.edit = { cid, dirty: false }; S.tab = 'editor'; return render(); }
+    if (act === 'cancel') { await api(`jobs/${btn.dataset.job}/cancel`, { method: 'POST', body: {} }); toast('สั่งยกเลิกแล้ว'); return loadStatus(); }
+    if (act === 'del') {
+      if (!(await confirmBox('ลบตอนนี้?', `ลบ "ตอนที่ ${ch.idx} ${esc(ch.titleTh || ch.title)}" พร้อมคำแปล เสียง และวิดีโอ`, 'ลบ'))) return;
+      await api(`projects/${p.id}/chapters/${cid}`, { method: 'DELETE' });
+      return loadProject(p.id);
+    }
+    if (act === 'translate' && ch.thChars && !(await confirmBox('แปลใหม่ทั้งตอน?', 'คำแปลเดิม (รวมที่มึงแก้ไว้) จะถูกแทนที่ และต้องอนุมัติใหม่', 'แปลใหม่'))) return;
+    const body = {};
+    if (act === 'upload') { const a = await ensureLicenseAck(); if (!a.ok) return; body.ackLicense = a.ack; }
+    if (act === 'video') await prepareChapterCovers([ch]);
+    await api(`projects/${p.id}/chapters/${cid}/${act}`, { method: 'POST', body });
+    toast(`เข้าคิว: ${KIND_TH[act]} ตอนที่ ${ch.idx}`);
+    await loadStatus(); await loadProject(p.id);
+  } catch (e) { toast(e.message, true); }
+}
+
+// ── Editor tab ──────────────────────────────────────────────────────────
+function renderEditorChapterBar() {
+  const sel = $('#edSel');
+  if (!sel) return;
+  const p = S.project;
+  const cur = sel.value;
+  sel.innerHTML = p.chapters.map((c) => `<option value="${c.id}">${c.idx}. ${esc(c.titleTh || c.title)} ${c.approved ? '✔' : c.thChars ? '✍️' : '—'}</option>`).join('');
+  sel.value = cur;
+}
+async function renderEditor() {
+  const p = S.project;
+  const body = $('#tabBody');
+  if (!p.chapters.length) { body.innerHTML = '<div class="empty">ยังไม่มีตอน</div>'; return; }
+  if (!S.edit.cid || !p.chapters.some((c) => c.id === S.edit.cid)) S.edit.cid = (p.chapters.find((c) => c.thChars && !c.approved) || p.chapters[0]).id;
+  body.innerHTML = `
+    <div class="row" style="margin-bottom:10px">
+      <select id="edSel" style="max-width:420px"></select>
+      <button class="btn sm" id="edPrev">◀</button><button class="btn sm" id="edNext">▶</button>
+      <span class="grow"></span>
+      <span class="muted" id="edInfo"></span>
+    </div>
+    <div class="grid2" style="margin-bottom:10px">
+      <label class="f">ชื่อตอน (ต้นฉบับ)<input type="text" id="edTitle" /></label>
+      <label class="f">ชื่อตอนภาษาไทย (ใช้อ่านเปิดตอน + ชื่อคลิป)<input type="text" id="edTitleTh" /></label>
+    </div>
+    <div class="editor">
+      <div class="stack"><div class="muted">📘 ต้นฉบับภาษาอังกฤษ</div><div class="src-pane" id="edSrc">กำลังโหลด…</div></div>
+      <div class="stack"><div class="row" style="justify-content:space-between"><span class="muted">📗 คำแปลภาษาไทย (แก้ได้เลย)</span><span class="muted mono" id="edCount"></span></div>
+        <textarea class="th-pane" id="edTh" placeholder="ยังไม่ได้แปล — กด 🌐 แปลตอนนี้"></textarea></div>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button class="btn" id="edSave">💾 บันทึก</button>
+      <button class="btn green" id="edApprove">✔ บันทึก & อนุมัติ</button>
+      <button class="btn" id="edUnapprove">↩ ยกเลิกอนุมัติ</button>
+      <button class="btn" id="edListen" title="เลือกข้อความในช่องคำแปลก่อน (ไม่เลือก = ย่อหน้าแรก)">🔊 ฟังส่วนที่เลือก</button>
+      <audio id="edAudio" controls class="hidden" style="height:32px"></audio>
+      <span class="grow"></span>
+      <button class="btn" id="edRetrans">🌐 แปลตอนนี้ / แปลใหม่</button>
+    </div>
+    <div class="muted" style="margin-top:8px">ทิป: ชื่อตัวละครแปลไม่ถูกใจ → แก้ใน 📖 อภิธานศัพท์ แล้วกดแปลใหม่ ระบบจะใช้ชื่อใหม่ทั้งตอน · ฟังส่วนที่เลือกใช้เสียงที่ตั้งไว้ในโปรเจกต์ (${esc(voiceName(p.settings.voice))})</div>`;
+  renderEditorChapterBar();
+  $('#edSel').value = S.edit.cid;
+  const go = async (cid) => {
+    if (S.edit.dirty && !(await confirmBox('ยังไม่ได้บันทึก', 'คำแปลที่แก้ยังไม่ได้บันทึก จะเปลี่ยนตอนเลยไหม?', 'เปลี่ยนตอน'))) { $('#edSel').value = S.edit.cid; return; }
+    S.edit = { cid, dirty: false }; loadEditorChapter();
+  };
+  $('#edSel').onchange = (e) => go(e.target.value);
+  const step = (d) => { const i = p.chapters.findIndex((c) => c.id === S.edit.cid); const n = p.chapters[i + d]; if (n) { $('#edSel').value = n.id; go(n.id); } };
+  $('#edPrev').onclick = () => step(-1);
+  $('#edNext').onclick = () => step(1);
+  $('#edTh').oninput = () => { S.edit.dirty = true; $('#edCount').textContent = `${$('#edTh').value.length.toLocaleString()} ตัวอักษร · ยังไม่บันทึก`; };
+  $('#edSave').onclick = (e) => saveEditor(e.target, null);
+  $('#edApprove').onclick = (e) => saveEditor(e.target, true);
+  $('#edUnapprove').onclick = (e) => saveEditor(e.target, false);
+  $('#edRetrans').onclick = () => chapterAction(S.edit.cid, 'translate');
+  $('#edListen').onclick = async (e) => {
+    const ta = $('#edTh');
+    let text = ta.value.slice(ta.selectionStart, ta.selectionEnd).trim();
+    if (!text) text = (ta.value.split(/\n+/).find((x) => x.trim().length > 20) || '').trim();
+    if (!text) return toast('ยังไม่มีข้อความให้ฟัง', true);
+    try {
+      const r = await (window.LabUX ? LabUX.busy(e.target, api('voice-test', { method: 'POST', body: { voice: p.settings.voice, text: text.slice(0, 900), settings: p.settings } })) : api('voice-test', { method: 'POST', body: { voice: p.settings.voice, text: text.slice(0, 900), settings: p.settings } }));
+      const a = $('#edAudio'); a.classList.remove('hidden'); a.src = r.url; a.play().catch(() => {});
+    } catch (err) { toast(err.message, true); }
+  };
+  loadEditorChapter();
+}
+async function loadEditorChapter() {
+  const p = S.project;
+  try {
+    const d = await api(`projects/${p.id}/chapters/${S.edit.cid}`);
+    $('#edSrc').textContent = d.src;
+    $('#edTh').value = d.th;
+    $('#edTitle').value = d.chapter.title;
+    $('#edTitleTh').value = d.chapter.titleTh || '';
+    $('#edCount').textContent = `${d.th.length.toLocaleString()} ตัวอักษร`;
+    $('#edInfo').innerHTML = `${d.chapter.approved ? '<span class="chip on">✔ อนุมัติแล้ว</span>' : d.chapter.thChars ? '<span class="chip warn">รอตรวจ</span>' : '<span class="chip">ยังไม่แปล</span>'} ${d.chapter.translator ? `<span class="chip">แปลโดย ${esc(d.chapter.translator)}</span>` : ''} ${d.chapter.jobs.length ? `<span class="chip warn">${KIND_TH[d.chapter.jobs[0].kind]} ${d.chapter.jobs[0].progress}%</span>` : ''}`;
+    $('#edUnapprove').disabled = !d.chapter.approved;
+    $('#edTitleTh').oninput = $('#edTitle').oninput = () => { S.edit.dirty = true; };
+  } catch (e) { toast(e.message, true); }
+}
+async function saveEditor(btn, approved) {
+  const body = { th: $('#edTh').value, title: $('#edTitle').value, titleTh: $('#edTitleTh').value };
+  if (approved !== null) body.approved = approved;
+  try {
+    const call = api(`projects/${S.pid}/chapters/${S.edit.cid}`, { method: 'PATCH', body });
+    await (window.LabUX ? LabUX.busy(btn, call) : call);
+    S.edit.dirty = false;
+    toast(approved === true ? '✔ บันทึกและอนุมัติแล้ว' : approved === false ? 'ยกเลิกอนุมัติแล้ว' : '💾 บันทึกแล้ว');
+    await loadProject(S.pid, { quiet: true });
+    if (approved === true) {
+      const i = S.project.chapters.findIndex((c) => c.id === S.edit.cid);
+      const next = S.project.chapters.slice(i + 1).find((c) => c.thChars && !c.approved);
+      if (next && (await confirmBox('ไปตอนถัดไป?', `ตอนที่ ${next.idx} ${esc(next.titleTh || next.title)} รอตรวจอยู่`, 'ไปเลย'))) { S.edit = { cid: next.id, dirty: false }; renderEditor(); return; }
+    }
+    loadEditorChapter();
+  } catch (e) { toast(e.message, true); }
+}
+
+// ── Glossary tab ────────────────────────────────────────────────────────
+function renderGlossary() {
+  const p = S.project;
+  const body = $('#tabBody');
+  const types = { person: 'คน', place: 'สถานที่', org: 'สำนัก/องค์กร', skill: 'วิชา/สกิล', item: 'ของ', rank: 'ยศ/ขั้น', other: 'อื่นๆ' };
+  body.innerHTML = `<div class="note blue" style="margin-bottom:10px">AI สกัดชื่อเฉพาะให้เองทุกครั้งที่แปลตอนใหม่ เพื่อให้ชื่อตัวละคร/สำนัก/วิชา เรียกเหมือนกันทุกตอน — แก้ชื่อไทยตรงนี้แล้วตอนต่อๆ ไปจะใช้ชื่อใหม่ (ตอนที่แปลแล้วต้องกดแปลใหม่)</div>
+    <div class="row" style="margin-bottom:8px"><input type="text" id="glFind" placeholder="ค้นหา…" style="max-width:260px" /><span class="grow"></span><button class="btn sm" id="glAdd">➕ เพิ่มคำ</button><button class="btn sm green" id="glSave">💾 บันทึกอภิธานศัพท์</button></div>
+    <div style="overflow-x:auto"><table class="gl"><thead><tr><th>ต้นฉบับ</th><th>ชื่อไทย</th><th>ประเภท</th><th>หมายเหตุ</th><th>ตอน</th><th></th></tr></thead><tbody id="glBody"></tbody></table></div>`;
+  const rows = p.glossary.map((g) => ({ ...g }));
+  const draw = () => {
+    const q = $('#glFind').value.trim().toLowerCase();
+    $('#glBody').innerHTML = rows.map((g, i) => (q && !`${g.en} ${g.th}`.toLowerCase().includes(q)) ? '' : `<tr data-i="${i}">
+      <td><input type="text" data-k="en" value="${esc(g.en)}" /></td><td><input type="text" data-k="th" value="${esc(g.th)}" /></td>
+      <td><select data-k="type">${Object.entries(types).map(([k, l]) => `<option value="${k}" ${g.type === k ? 'selected' : ''}>${l}</option>`).join('')}</select></td>
+      <td><input type="text" data-k="note" value="${esc(g.note || '')}" /></td><td class="muted mono">${g.fromChapter || ''}</td>
+      <td><button class="btn sm ghost" data-del="${i}">🗑</button></td></tr>`).join('') || '<tr><td colspan="6" class="empty">ยังไม่มีคำ — จะถูกเติมอัตโนมัติตอนแปล</td></tr>';
+    $$('#glBody [data-k]').forEach((inp) => inp.oninput = inp.onchange = () => { rows[inp.closest('tr').dataset.i][inp.dataset.k] = inp.value; });
+    $$('#glBody [data-del]').forEach((b) => b.onclick = () => { rows.splice(Number(b.dataset.del), 1); draw(); });
+  };
+  draw();
+  $('#glFind').oninput = draw;
+  $('#glAdd').onclick = () => { rows.unshift({ en: '', th: '', type: 'person', note: '' }); $('#glFind').value = ''; draw(); $('#glBody input').focus(); };
+  $('#glSave').onclick = async (e) => {
+    try { const call = api(`projects/${S.pid}`, { method: 'PATCH', body: { glossary: rows } }); const r = await (window.LabUX ? LabUX.busy(e.target, call) : call); S.project = r.project; toast(`💾 บันทึก ${r.project.glossary.length} คำแล้ว`); render(); }
+    catch (err) { toast(err.message, true); }
+  };
+}
+
+// ── Voice lab tab ───────────────────────────────────────────────────────
+const SAMPLE_DEFAULT = '“ศิษย์พี่! ช่วยข้าด้วย!” เด็กหนุ่มร้องลั่นทั้งที่ยังไม่มีใครแตะตัวเขาสักนิด เขากอดเสาไว้แน่นราวกับมันคือสมบัติล้ำค่าที่สุดในใต้หล้า ‘ข้าแค่อยากมีชีวิตยืนยาว ผิดตรงไหนกัน!’';
+async function renderVoiceLab() {
+  const p = S.project;
+  const body = $('#tabBody');
+  if (!S.sampleText) {
+    S.sampleText = SAMPLE_DEFAULT;
+    const ch = p.chapters.find((c) => c.thChars);
+    if (ch) { try { const d = await api(`projects/${p.id}/chapters/${ch.id}`); const para = d.th.split(/\n+/).filter((x) => x.trim().length > 60).slice(0, 2).join('\n'); if (para) S.sampleText = para.slice(0, 600); } catch (_) {} }
+  }
+  const s = p.settings;
+  const groups = [['gemini', 'Gemini TTS — ธรรมชาติที่สุด ใส่อารมณ์ได้ (จ่ายเงิน · โควตา ~100 ครั้ง/วัน/โมเดล ใช้ร่วมกับคลิปข่าวรายวัน)'], ['edge', 'Microsoft Edge — ฟรี ชัด แต่แข็งกว่า'], ['vachana', 'VachanaTTS — ฟรี ออฟไลน์ในเครื่อง (กิน CPU homelab)']];
+  body.innerHTML = `
+    <div class="grid2" style="margin-bottom:10px">
+      <label class="f">ข้อความทดสอบ (ใช้ย่อหน้าจากคำแปลจริงให้อัตโนมัติ)<textarea id="vlText" rows="4">${esc(S.sampleText)}</textarea></label>
+      <div class="stack">
+        <div class="grid2">
+          <label class="f">โมเดล Gemini TTS<select id="vlModel">${S.catalog.ttsModels.map((m) => `<option ${m === s.ttsModel ? 'selected' : ''}>${m}</option>`).join('')}</select></label>
+          <label class="f">ความเร็วอ่าน <span class="mono" id="vlSpeedV">${s.speed}×</span><input type="range" id="vlSpeed" min="0.8" max="1.4" step="0.02" value="${s.speed}" /></label>
+        </div>
+        <label class="f">โทนการอ่าน<select id="vlStyle">${S.catalog.ttsStyles.map((x) => `<option ${x === s.ttsStyle ? 'selected' : ''} value="${x}">${x === 'storytelling' ? 'storytelling — นักเล่านิยายเสียง (แนะนำ)' : x}</option>`).join('')}</select></label>
+        <label class="f">คำสั่งผู้กำกับเสียง Gemini (ไม่บังคับ · อังกฤษได้ผลดีสุด)<input type="text" id="vlPrompt" value="${esc(s.ttsPrompt)}" placeholder="เช่น Read like a playful Thai storyteller, exaggerate the comedy" /></label>
+        <div class="row"><button class="btn sm green" id="vlSaveCfg">💾 ใช้ค่านี้กับเรื่องนี้</button><button class="btn sm" id="vlFree">▶ ทดสอบเสียงฟรีทั้งหมด (Edge+Vachana)</button></div>
+      </div>
+    </div>
+    ${groups.map(([eng, label]) => `<h3 style="font-size:13px;margin:14px 0 8px">${label}</h3><div class="voice-grid">${S.catalog.voices.filter((v) => v.engine === eng).map((v) => `
+      <div class="voice ${v.id === s.voice ? 'cur' : ''}" data-v="${v.id}">
+        <div class="row" style="justify-content:space-between"><b>${esc(v.name)}</b><span class="stars">${'★'.repeat(v.quality)}${'☆'.repeat(5 - v.quality)}</span></div>
+        <div class="muted">${esc(v.gender)} · ${esc(v.desc)}</div>
+        <div class="row"><button class="btn sm" data-play>▶ ฟัง</button><button class="btn sm ${v.id === s.voice ? 'green' : ''}" data-use>${v.id === s.voice ? '✔ ใช้อยู่' : 'ใช้เสียงนี้'}</button></div>
+        <audio controls class="hidden"></audio>
+      </div>`).join('')}</div>`).join('')}`;
+  const cfg = () => ({ ...s, ttsModel: $('#vlModel').value, ttsStyle: $('#vlStyle').value, ttsPrompt: $('#vlPrompt').value, speed: Number($('#vlSpeed').value) });
+  $('#vlText').oninput = () => { S.sampleText = $('#vlText').value; };
+  $('#vlSpeed').oninput = () => { $('#vlSpeedV').textContent = `${$('#vlSpeed').value}×`; };
+  const play = async (card, btn) => {
+    try {
+      const call = api('voice-test', { method: 'POST', body: { voice: card.dataset.v, text: $('#vlText').value, settings: cfg() } });
+      const r = await (window.LabUX ? LabUX.busy(btn, call) : call);
+      const a = $('audio', card); a.classList.remove('hidden'); a.src = r.url; a.play().catch(() => {});
+    } catch (e) { toast(`${card.dataset.v}: ${e.message}`, true); }
+  };
+  $$('.voice', body).forEach((card) => {
+    $('[data-play]', card).onclick = (e) => play(card, e.target);
+    $('[data-use]', card).onclick = async () => { await saveSettings({ ...cfg(), voice: card.dataset.v }); toast(`ใช้เสียง ${voiceName(card.dataset.v)} แล้ว`); };
+  });
+  $('#vlSaveCfg').onclick = async () => { await saveSettings(cfg()); toast('💾 บันทึกการตั้งค่าเสียงแล้ว'); };
+  $('#vlFree').onclick = async (e) => {
+    e.target.disabled = true;
+    for (const card of $$('.voice', body).filter((c) => !c.dataset.v.startsWith('gemini:'))) await play(card, $('[data-play]', card));
+    e.target.disabled = false;
+  };
+}
+async function saveSettings(patch) {
+  try { const r = await api(`projects/${S.pid}`, { method: 'PATCH', body: { settings: patch } }); S.project = r.project; render(); }
+  catch (e) { toast(e.message, true); }
+}
+
+// ── Settings / cover / YouTube tab ──────────────────────────────────────
+function renderSettings() {
+  const p = S.project;
+  const s = p.settings;
+  const body = $('#tabBody');
+  const opt = (list, cur) => list.map((x) => `<option value="${x.id}" ${x.id === cur ? 'selected' : ''}>${esc(x.label)}</option>`).join('');
+  body.innerHTML = `
+  <div class="stack" style="gap:14px">
+    <div class="card"><h2>📘 ข้อมูลเรื่อง</h2>
+      <div class="grid2">
+        <label class="f">ชื่อเรื่อง (ต้นฉบับ)<input type="text" id="sTitle" value="${esc(p.title)}" /></label>
+        <label class="f">ชื่อเรื่องภาษาไทย<input type="text" id="sTitleTh" value="${esc(p.titleTh)}" /></label>
+        <label class="f">ผู้แต่งต้นฉบับ<input type="text" id="sAuthor" value="${esc(p.author)}" /></label>
+        <label class="f">สิทธิ์ในการเผยแพร่<select id="sLicense">${opt(S.catalog.licenses, p.license)}</select></label>
+      </div>
+      <label class="f" style="margin-top:8px">เรื่องย่อ / บริบท (AI ใช้ประกอบการแปลทุกตอน — ใส่ตัวละครหลัก โลก ระดับพลัง ช่วยให้แปลแม่นขึ้น)<textarea id="sSynopsis" rows="3">${esc(p.synopsis)}</textarea></label>
+    </div>
+    <div class="card"><h2>🌐 การแปล</h2>
+      <div class="grid2">
+        <label class="f">แนวเรื่อง / สไตล์<select id="sStyle">${opt(S.catalog.styles, s.style)}<option value="custom" ${s.style === 'custom' ? 'selected' : ''}>กำหนดเองทั้งหมด (ใช้คำสั่งด้านล่าง)</option></select></label>
+        <label class="f">AI ที่ใช้แปล<select id="sTranslator">${opt(S.catalog.translators, s.translator)}</select></label>
+      </div>
+      <div class="muted" id="sStyleGuide" style="margin:6px 0"></div>
+      <label class="f">คำสั่งเพิ่มเติมถึงนักแปล (เช่น "พระเอกพูดกวนๆ ลงท้ายด้วย 'ฮ่าๆ' บ่อย", "เรียกนางเอกว่า 'ศิษย์พี่ซ่ง'")<textarea id="sNotes" rows="3">${esc(s.styleNotes)}</textarea></label>
+    </div>
+    <div class="card"><h2>🎙️ การทำเสียง</h2>
+      <div class="grid2">
+        <label class="f">เสียงผู้อ่าน (ไปลองฟังที่ 🎙️ ห้องทดลองเสียง)<select id="sVoice">${S.catalog.voices.map((v) => `<option value="${v.id}" ${v.id === s.voice ? 'selected' : ''}>${esc(voiceName(v.id))} — ${esc(v.cost)}</option>`).join('')}</select></label>
+        <label class="f">ประโยคเปิดตอน ({novel} {n} {title})<input type="text" id="sIntro" value="${esc(s.introTemplate)}" /></label>
+      </div>
+      <label class="f" style="margin-top:8px">ประโยคปิดท้ายทุกตอน (ไม่บังคับ เช่น "ฝากกดติดตามช่อง แล้วพบกันตอนหน้า")<input type="text" id="sOutro" value="${esc(s.outroText)}" /></label>
+      <label class="row" style="margin-top:8px"><input type="checkbox" id="sAutoVoice" ${s.autoVoice ? 'checked' : ''} /> ทำเสียงอัตโนมัติทันทีที่กดอนุมัติคำแปล</label>
+      <label class="row"><input type="checkbox" id="sAutoVideo" ${s.autoVideo ? 'checked' : ''} /> ทำวิดีโออัตโนมัติเมื่อเสียงเสร็จ (ใช้ปกหลักของเรื่อง)</label>
+    </div>
+    <div class="card"><h2>🖼️ ปกคลิป <span class="muted">1280×720 · ใช้ภาพพื้นหลัง + ชื่อเรื่อง/ตอน (ตอนทำวิดีโอจะใส่ชื่อตอนให้ทีละตอน)</span></h2>
+      <div class="row" style="align-items:flex-start;gap:16px">
+        <canvas id="coverCanvas" width="1280" height="720"></canvas>
+        <div class="stack" style="min-width:240px;flex:1">
+          <label class="f">ภาพพื้นหลัง<input type="file" id="cvFile" accept="image/*" /></label>
+          <label class="f">สีตัวอักษรชื่อเรื่อง<input type="color" id="cvColor" value="${esc(localStorage.getItem(`novel.cv.${p.id}`) || '#f5c46a')}" /></label>
+          <label class="f">ป้ายมุมบน<input type="text" id="cvBadge" value="${esc(localStorage.getItem(`novel.cvb.${p.id}`) || 'นิยายเสียง')}" /></label>
+          <button class="btn green" id="cvSave">💾 บันทึกเป็นปกหลัก</button>
+          <span class="muted" id="cvState">${p.hasCover ? '✔ มีปกหลักแล้ว' : 'ยังไม่มีปก — ต้องมีก่อนทำวิดีโอ'}</span>
+        </div>
+      </div>
+    </div>
+    <div class="card"><h2>📤 YouTube</h2>
+      <div class="note red" style="margin-bottom:10px">อัปโหลดเฉพาะเรื่องที่มีสิทธิ์: สาธารณสมบัติ (เช่น Project Gutenberg) ผลงานตัวเอง หรือได้รับอนุญาต — นิยายจีน/เกาหลีดังๆ ส่วนใหญ่มีเจ้าของลิขสิทธิ์ภาษาไทยแล้ว อัปโดยไม่ได้รับอนุญาตเสี่ยงโดนสไตรก์และช่องถูกปิด · ระบบติ๊ก "เนื้อหาสังเคราะห์ (AI)" ให้ทุกคลิปตามนโยบาย YouTube</div>
+      <div class="grid3">
+        <label class="f">ช่อง<select id="sChannel">${S.catalog.channels.map((c) => `<option value="${c.id}" ${c.id === s.ytChannel ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}</select></label>
+        <label class="f">สถานะคลิป<select id="sPrivacy">${[['private', '🔒 ส่วนตัว (ตรวจก่อนเปิด)'], ['unlisted', '🔗 ไม่เป็นสาธารณะ'], ['public', '🌍 สาธารณะ']].map(([k, l]) => `<option value="${k}" ${k === s.ytPrivacy ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        <label class="f">แท็ก (คั่นด้วย ,)<input type="text" id="sTags" value="${esc(s.ytTags)}" /></label>
+      </div>
+      <label class="f" style="margin-top:8px">ชื่อคลิป ({novel} {n} {title} · ไม่เกิน 100 ตัวอักษร)<input type="text" id="sYtTitle" value="${esc(s.ytTitleTemplate)}" /></label>
+      <label class="f" style="margin-top:8px">คำอธิบายคลิป (ระบบเติมชื่อเรื่อง ผู้แต่ง และหมายเหตุ AI ให้ท้ายคำอธิบาย)<textarea id="sYtDesc" rows="3">${esc(s.ytDescription)}</textarea></label>
+      <label class="row" style="margin-top:8px"><input type="checkbox" id="sAutoUpload" ${s.autoUpload ? 'checked' : ''} /> อัปโหลดอัตโนมัติเมื่อวิดีโอเสร็จ (เฉพาะเรื่องที่ยืนยันสิทธิ์แล้ว)</label>
+    </div>
+    <div class="row"><button class="btn primary" id="sSave">💾 บันทึกการตั้งค่าทั้งหมด</button><span class="grow"></span><button class="btn danger" id="sDelete">🗑 ลบเรื่องนี้</button></div>
+  </div>`;
+  const guide = () => { const st = S.catalog.styles.find((x) => x.id === $('#sStyle').value); $('#sStyleGuide').textContent = st ? `แนวทาง: ${st.guide}` : 'ใช้คำสั่งเพิ่มเติมด้านล่างเป็นแนวทางทั้งหมด'; };
+  $('#sStyle').onchange = guide; guide();
+  $('#sSave').onclick = async (e) => {
+    const body = {
+      title: $('#sTitle').value, titleTh: $('#sTitleTh').value, author: $('#sAuthor').value, license: $('#sLicense').value, synopsis: $('#sSynopsis').value,
+      settings: { style: $('#sStyle').value, translator: $('#sTranslator').value, styleNotes: $('#sNotes').value, voice: $('#sVoice').value, introTemplate: $('#sIntro').value, outroText: $('#sOutro').value,
+        autoVoice: $('#sAutoVoice').checked, autoVideo: $('#sAutoVideo').checked, autoUpload: $('#sAutoUpload').checked,
+        ytChannel: $('#sChannel').value, ytPrivacy: $('#sPrivacy').value, ytTags: $('#sTags').value, ytTitleTemplate: $('#sYtTitle').value, ytDescription: $('#sYtDesc').value },
+    };
+    try { const call = api(`projects/${S.pid}`, { method: 'PATCH', body }); const r = await (window.LabUX ? LabUX.busy(e.target, call) : call); S.project = r.project; toast('💾 บันทึกแล้ว'); await loadStatus(); render(); }
+    catch (err) { toast(err.message, true); }
+  };
+  $('#sDelete').onclick = async () => {
+    if (!(await confirmBox('ลบทั้งเรื่อง?', `ลบ "${esc(p.titleTh || p.title)}" ทุกตอน คำแปล เสียง วิดีโอ — กู้คืนไม่ได้ (คลิปที่อัปขึ้น YouTube แล้วไม่ถูกลบ)`, 'ลบถาวร'))) return;
+    try { await api(`projects/${S.pid}`, { method: 'DELETE' }); S.project = null; S.pid = null; localStorage.removeItem('novel.pid'); await loadStatus(); render(); }
+    catch (err) { toast(err.message, true); }
+  };
+  setupCoverEditor();
+}
+
+// Cover drawn in the browser (Thai shaping is perfect here, unlike ffmpeg drawtext)
+function loadImg(src) { return new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = bad; i.src = src; }); }
+async function getCoverBg() {
+  if (S.coverBg && S.coverBg.pid === S.pid) return S.coverBg.img;
+  try { const img = await loadImg(`/api/novel/projects/${S.pid}/cover?kind=background&t=${Date.now()}`); S.coverBg = { pid: S.pid, img }; return img; } catch (_) { return null; }
+}
+function wrapLines(ctx, text, maxW) {
+  const words = String(text).split(/(\s+)/);
+  const lines = []; let cur = '';
+  for (const w of words) {
+    const t = cur + w;
+    if (ctx.measureText(t).width > maxW && cur.trim()) { lines.push(cur.trim()); cur = w.trimStart(); }
+    else cur = t;
+  }
+  if (cur.trim()) lines.push(cur.trim());
+  // Thai without spaces: hard-split by characters
+  return lines.flatMap((l) => { if (ctx.measureText(l).width <= maxW) return [l]; const out = []; let c = ''; for (const ch of [...l]) { if (ctx.measureText(c + ch).width > maxW && c) { out.push(c); c = ch; } else c += ch; } if (c) out.push(c); return out; });
+}
+async function drawCover(canvas, { chapter = null, color, badge } = {}) {
+  await document.fonts.load('700 80px "IBM Plex Sans Thai"').catch(() => {});
+  const p = S.project;
+  const ctx = canvas.getContext('2d');
+  const W = 1280, H = 720;
+  const bg = await getCoverBg();
+  if (bg) {
+    const sc = Math.max(W / bg.width, H / bg.height);
+    ctx.drawImage(bg, (W - bg.width * sc) / 2, (H - bg.height * sc) / 2, bg.width * sc, bg.height * sc);
+  } else {
+    const g = ctx.createLinearGradient(0, 0, W, H); g.addColorStop(0, '#1a1030'); g.addColorStop(1, '#0b1a2e'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  }
+  const shade = ctx.createLinearGradient(0, H * 0.3, 0, H); shade.addColorStop(0, 'rgba(0,0,0,0)'); shade.addColorStop(1, 'rgba(0,0,0,.85)');
+  ctx.fillStyle = shade; ctx.fillRect(0, 0, W, H);
+  if (badge) {
+    ctx.font = '700 34px "IBM Plex Sans Thai", sans-serif';
+    const bw = ctx.measureText(badge).width + 44;
+    ctx.fillStyle = color || '#f5c46a'; ctx.beginPath(); ctx.roundRect(48, 44, bw, 62, 31); ctx.fill();
+    ctx.fillStyle = '#140d02'; ctx.textBaseline = 'middle'; ctx.fillText(badge, 70, 77);
+  }
+  ctx.textBaseline = 'alphabetic';
+  ctx.shadowColor = 'rgba(0,0,0,.8)'; ctx.shadowBlur = 18;
+  let y = H - 70;
+  if (chapter) {
+    ctx.font = '600 50px "IBM Plex Sans Thai", sans-serif'; ctx.fillStyle = '#ffffff';
+    const lines = wrapLines(ctx, `ตอนที่ ${chapter.idx} ${chapter.titleTh || chapter.title}`, W - 120).slice(0, 2);
+    for (const l of lines.reverse()) { ctx.fillText(l, 60, y); y -= 64; }
+    y -= 14;
+  }
+  ctx.font = '700 84px "IBM Plex Sans Thai", sans-serif'; ctx.fillStyle = color || '#f5c46a';
+  const tl = wrapLines(ctx, p.titleTh || p.title, W - 120).slice(0, 2);
+  for (const l of tl.reverse()) { ctx.fillText(l, 60, y); y -= 96; }
+  ctx.shadowBlur = 0;
+}
+function setupCoverEditor() {
+  const cv = $('#coverCanvas');
+  const opts = () => ({ color: $('#cvColor').value, badge: $('#cvBadge').value });
+  const redraw = () => drawCover(cv, { ...opts(), chapter: S.project.chapters[0] || null });
+  redraw();
+  $('#cvColor').oninput = () => { localStorage.setItem(`novel.cv.${S.pid}`, $('#cvColor').value); redraw(); };
+  $('#cvBadge').oninput = () => { localStorage.setItem(`novel.cvb.${S.pid}`, $('#cvBadge').value); redraw(); };
+  $('#cvFile').onchange = async () => {
+    const f = $('#cvFile').files[0]; if (!f) return;
+    const url = URL.createObjectURL(f);
+    try { S.coverBg = { pid: S.pid, img: await loadImg(url), fresh: true }; redraw(); } catch (_) { toast('เปิดภาพไม่ได้', true); }
+  };
+  $('#cvSave').onclick = async (e) => {
+    try {
+      const main = document.createElement('canvas'); main.width = 1280; main.height = 720;
+      await drawCover(main, opts());
+      let baseDataUrl;
+      if (S.coverBg && S.coverBg.fresh) {
+        const b = document.createElement('canvas'); const img = S.coverBg.img; const sc = Math.min(1, 1920 / img.width);
+        b.width = Math.round(img.width * sc); b.height = Math.round(img.height * sc); b.getContext('2d').drawImage(img, 0, 0, b.width, b.height);
+        baseDataUrl = b.toDataURL('image/jpeg', 0.9);
+      }
+      const call = api(`projects/${S.pid}/cover`, { method: 'POST', body: { dataUrl: main.toDataURL('image/png'), baseDataUrl } });
+      await (window.LabUX ? LabUX.busy(e.target, call) : call);
+      if (S.coverBg) S.coverBg.fresh = false;
+      $('#cvState').textContent = '✔ บันทึกปกหลักแล้ว'; toast('🖼️ บันทึกปกแล้ว');
+      await loadProject(S.pid, { quiet: true });
+    } catch (err) { toast(err.message, true); }
+  };
+}
+async function prepareChapterCovers(chapters) {
+  if (!S.project.hasCover) throw new Error('ยังไม่มีปก — ไปที่ ⚙️ ตั้งค่า → ปกคลิป แล้วกดบันทึกปกก่อน');
+  const color = localStorage.getItem(`novel.cv.${S.pid}`) || '#f5c46a';
+  const badge = localStorage.getItem(`novel.cvb.${S.pid}`) || 'นิยายเสียง';
+  const cv = document.createElement('canvas'); cv.width = 1280; cv.height = 720;
+  for (const ch of chapters) {
+    await drawCover(cv, { chapter: ch, color, badge });
+    await api(`projects/${S.pid}/cover`, { method: 'POST', body: { chapterId: ch.id, dataUrl: cv.toDataURL('image/png') } });
+  }
+}
+
+// ── Queue tab ───────────────────────────────────────────────────────────
+function renderQueue() {
+  const body = $('#tabBody');
+  const jobs = S.jobs;
+  body.innerHTML = `<div class="row" style="margin-bottom:8px"><span class="muted grow">งานทั้งหมดทุกเรื่อง · แปลทำทีละ 1 ตอน และ เสียง/วิดีโอ/อัปโหลด ทำทีละ 1 งาน (ขนานกันได้ 2 สาย) · คิวรอดหลังรีสตาร์ท · เสร็จหมดแล้วแจ้ง Telegram</span><button class="btn sm" id="qClear">🧹 ล้างงานที่จบแล้ว</button></div>
+    ${jobs.length ? jobs.map((j) => `<div class="jobline">
+      <div><b>${KIND_TH[j.kind]}</b> · ${esc(j.novel)} ตอนที่ ${j.chapterIdx}
+        <div class="muted">${esc(j.msg || '')} ${j.result ? esc(JSON.stringify(j.result)) : ''} · ${new Date(j.createdAt).toLocaleString('th-TH')}</div>
+        ${j.error ? `<div class="err">${esc(j.error)}</div>` : ''}</div>
+      <div><span class="chip ${j.status === 'done' ? 'on' : j.status === 'error' ? 'bad' : j.status === 'running' ? 'warn' : ''}">${j.status}</span>${['running', 'queued'].includes(j.status) ? `<div class="bar" style="margin-top:6px"><i style="width:${j.progress}%"></i></div>` : ''}</div>
+      <div>${['running', 'queued'].includes(j.status) ? `<button class="btn sm danger" data-cancel="${j.id}">ยกเลิก</button>` : ''}</div>
+    </div>`).join('') : '<div class="empty">ยังไม่มีงาน</div>'}`;
+  $$('[data-cancel]', body).forEach((b) => b.onclick = async () => { try { await api(`jobs/${b.dataset.cancel}/cancel`, { method: 'POST', body: {} }); await loadStatus(); render(); } catch (e) { toast(e.message, true); } });
+  $('#qClear').onclick = async () => { await api('jobs/clear', { method: 'POST', body: {} }); await loadStatus(); render(); };
+}
+
+// ── Import dialog ───────────────────────────────────────────────────────
+let importMode = 'text';
+function openImport(intoCurrent = false) {
+  S.importInto = intoCurrent ? S.pid : null;
+  $('#importTitle').textContent = intoCurrent ? `➕ เพิ่มตอนเข้า "${S.project.titleTh || S.project.title}"` : '➕ เพิ่มนิยายเรื่องใหม่';
+  $('#impMeta').classList.toggle('hidden', intoCurrent);
+  $('#impStatus').textContent = '';
+  $('#dlgImport').showModal();
+}
+window.openImport = openImport;
+$('#btnNew').onclick = () => openImport(false);
+$('#impCancel').onclick = () => $('#dlgImport').close();
+$$('#importMode button').forEach((b) => b.onclick = () => {
+  importMode = b.dataset.m;
+  $$('#importMode button').forEach((x) => x.classList.toggle('on', x === b));
+  $$('[data-pane]').forEach((x) => x.classList.toggle('hidden', x.dataset.pane !== importMode));
+});
+function fileToB64(f) { return new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = bad; r.readAsDataURL(f); }); }
+$('#impGo').onclick = async (e) => {
+  const body = { split: $('#impSplit').value === '1' };
+  if (importMode === 'text') { body.text = $('#impText').value; if (body.text.trim().length < 50) return toast('วางเนื้อหายาวกว่านี้หน่อย', true); }
+  if (importMode === 'urls') { body.urls = $('#impUrls').value; if (!/https?:\/\//.test(body.urls)) return toast('ใส่ลิงก์ก่อน', true); }
+  if (importMode === 'file') {
+    const f = $('#impFile').files[0]; if (!f) return toast('เลือกไฟล์ก่อน', true);
+    if (f.size > 60 * 1024 * 1024) return toast('ไฟล์ใหญ่เกิน 60MB', true);
+    body.file = { name: f.name, dataBase64: await fileToB64(f) };
+  }
+  if (!S.importInto) Object.assign(body, { title: $('#impTitle').value, titleTh: $('#impTitleTh').value, author: $('#impAuthor').value, license: $('#impLicense').value, settings: { style: $('#impStyle').value } });
+  $('#impStatus').textContent = '⏳ กำลังดึงเนื้อหาและแบ่งตอน… (PDF/หลายลิงก์อาจใช้เวลาเป็นนาที)';
+  try {
+    const call = S.importInto ? api(`projects/${S.importInto}/import`, { method: 'POST', body }) : api('projects', { method: 'POST', body });
+    const r = await (window.LabUX ? LabUX.busy(e.target, call) : call);
+    $('#dlgImport').close();
+    $('#impText').value = ''; $('#impUrls').value = ''; $('#impFile').value = '';
+    if (r.errors && r.errors.length) toast(`ดึงไม่ได้บางลิงก์:\n${r.errors.join('\n')}`, true);
+    S.project = r.project; S.pid = r.project.id; S.tab = 'chapters'; S.sampleText = '';
+    toast(S.importInto ? `เพิ่ม ${r.added} ตอนแล้ว` : `สร้างเรื่องแล้ว — ${r.project.chapters.length} ตอน`);
+    await loadStatus(); render();
+  } catch (err) { $('#impStatus').textContent = ''; toast(err.message, true); }
+};
+
+// ── Boot ────────────────────────────────────────────────────────────────
+(async () => {
+  try {
+    await loadCatalog();
+    await loadStatus();
+    const last = localStorage.getItem('novel.pid');
+    const pick = S.projects.find((p) => p.id === last) || S.projects[0];
+    if (pick) await loadProject(pick.id); else render();
+  } catch (e) { $('#view').innerHTML = `<div class="card empty">โหลดไม่สำเร็จ: ${esc(e.message)}</div>`; }
+  setInterval(() => {
+    const active = S.jobs.some((j) => ['queued', 'running'].includes(j.status));
+    if (active || document.visibilityState === 'visible') loadStatus().catch(() => {});
+  }, 4000);
+})();
+window.addEventListener('beforeunload', (e) => { if (S.edit.dirty) { e.preventDefault(); e.returnValue = ''; } });
+</script>
+</body>
+</html>

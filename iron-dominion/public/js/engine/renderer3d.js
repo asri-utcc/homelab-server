@@ -5,14 +5,14 @@ import * as THREE from '../../vendor/three/three.module.min.js';
 import { BUILDINGS, TILE_SIZE } from '../config/catalog.js';
 import { FACTIONS } from '../config/factions.js';
 import { generateMapData } from '../config/maps.js';
-import { MaterialVault, createTerrainAlbedoTexture, fbm } from './textures3d.js';
+import { MaterialVault, createTerrainAlbedoTexture, createGoldenHourEnvTexture, fbm } from './textures3d.js';
 import { buildBuildingMesh, buildUnitMesh } from './models3d.js';
 
 const THEME_ATMOSPHERE = {
-  temperate: { sky: 0x8eb4c8, fog: 0x9ab8be, sun: 0xfff0cc, hemiSky: 0xbfe0ff, hemiGround: 0x4b573b, water: 0x1e6b78, treeA: 0x264d29, treeB: 0x3b6e35 },
-  autumn:    { sky: 0xb98a64, fog: 0xbfa080, sun: 0xffd59e, hemiSky: 0xffdeb8, hemiGround: 0x5c3c28, water: 0x1f5968, treeA: 0x7d3018, treeB: 0xc26525 },
-  desert:    { sky: 0xd9ba8a, fog: 0xd9c29c, sun: 0xffe4b3, hemiSky: 0xffe8c2, hemiGround: 0x7d6142, water: 0x1a7280, treeA: 0x38572b, treeB: 0x537338 },
-  tundra:    { sky: 0x8aa2b5, fog: 0x9ab0c0, sun: 0xeaf4ff, hemiSky: 0xd0e4f5, hemiGround: 0x4c5861, water: 0x1c4a6b, treeA: 0x1e3d3a, treeB: 0x315954 }
+  temperate: { sky: 0x8fb8cf, fog: 0xa8c6cf, sun: 0xffe9c2, hemiSky: 0xc2e2f7, hemiGround: 0x4f5e39, water: 0x1a788a, treeA: 0x1f4d24, treeB: 0x2f692e, treeC: 0x4b8236 },
+  autumn:    { sky: 0xc49a70, fog: 0xccae8c, sun: 0xffd79e, hemiSky: 0xffe0bd, hemiGround: 0x63422b, water: 0x1f6475, treeA: 0x853216, treeB: 0xc4621f, treeC: 0xde9d2c },
+  desert:    { sky: 0xdec08e, fog: 0xdcc6a0, sun: 0xffe5b5, hemiSky: 0xffe9c7, hemiGround: 0x856846, water: 0x1b7e8c, treeA: 0x355e28, treeB: 0x4f7d38, treeC: 0x6b9444 },
+  tundra:    { sky: 0x94b2c7, fog: 0xa8c0cf, sun: 0xebf4ff, hemiSky: 0xd1e6f7, hemiGround: 0x52616b, water: 0x1c5375, treeA: 0x1e453e, treeB: 0x316159, treeC: 0x4b7870 }
 };
 
 function hash2(x, y) {
@@ -53,17 +53,22 @@ export class BattlefieldRenderer {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.14;
+    this.renderer.toneMappingExposure = 1.06;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+    // PMREM Environment Map Generator (makes gold, steel armor, helmets, domes & water gleam!)
+    this.pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.pmrem.compileEquirectangularShader();
+    this._envCache = new Map();
 
     // Scene, Camera & Lighting
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x1b242c);
-    this.scene.fog = new THREE.FogExp2(0x9ab8be, 0.00032);
+    this.scene.background = new THREE.Color(0x9ac6de);
+    this.scene.fog = new THREE.FogExp2(0xb4d4de, 0.00018);
 
-    this.camera3d = new THREE.PerspectiveCamera(42, this.width / Math.max(1, this.height), 20, 4800);
-    this.pitchMode = 0; // 0 = epic 46 deg, 1 = cinematic 36 deg, 2 = tactical 62 deg
-    this.pitchAngles = [0.80, 0.62, 1.08]; // radians from horizon
+    this.camera3d = new THREE.PerspectiveCamera(40, this.width / Math.max(1, this.height), 12, 4800);
+    this.pitchMode = 0; // 0 = heroic 41 deg, 1 = cinematic close-up 25 deg, 2 = tactical 58 deg
+    this.pitchAngles = [0.72, 0.44, 1.02]; // radians from horizon
     this.yawAngle = 0; // radians around Y
     this.targetYaw = 0;
     this.targetPitch = this.pitchAngles[0];
@@ -76,28 +81,30 @@ export class BattlefieldRenderer {
 
     this.vaults = new MaterialVault();
 
-    // Lighting Rig (Golden Hour Imperial Sun + Hemisphere Sky + Rim Fill)
-    this.hemiLight = new THREE.HemisphereLight(0xbfe0ff, 0x4b573b, 0.92);
+    // Lighting Rig (Cinematic Golden-Hour Sun + Balanced Sky Hemisphere + Crisp Shadows)
+    this.hemiLight = new THREE.HemisphereLight(0xc2e2f7, 0x4f5e39, 0.78);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xfff0cc, 2.25);
+    this.sunLight = new THREE.DirectionalLight(0xffe9c2, 2.45);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.width = 2048;
     this.sunLight.shadow.mapSize.height = 2048;
-    this.sunLight.shadow.camera.near = 100;
+    this.sunLight.shadow.camera.near = 80;
     this.sunLight.shadow.camera.far = 2600;
-    const sd = 820;
+    const sd = 760;
     this.sunLight.shadow.camera.left = -sd;
     this.sunLight.shadow.camera.right = sd;
     this.sunLight.shadow.camera.top = sd;
     this.sunLight.shadow.camera.bottom = -sd;
-    this.sunLight.shadow.bias = -0.0006;
+    this.sunLight.shadow.bias = -0.0005;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
-    this.rimLight = new THREE.DirectionalLight(0x7cb6ff, 0.52);
-    this.rimLight.position.set(-400, 320, -450);
+    this.rimLight = new THREE.DirectionalLight(0x9ad0ff, 0.72);
+    this.rimLight.position.set(-420, 340, -450);
     this.scene.add(this.rimLight);
+
+    this._applyEnvMap('temperate');
 
     // Scene Layer Groups
     this.worldGroup = new THREE.Group();
@@ -139,17 +146,17 @@ export class BattlefieldRenderer {
     // Dynamic FX Pools & Cached Geometries/Materials (Zero GPU Leak at 60 FPS!)
     this._fxTempObjects = [];
     this._fxGeo = {
-      dot: new THREE.SphereGeometry(2.6, 6, 6),
-      projSmall: new THREE.SphereGeometry(3.0, 6, 6),
-      projMed: new THREE.SphereGeometry(4.5, 6, 6),
-      projBig: new THREE.SphereGeometry(6.0, 8, 8),
+      dot: new THREE.SphereGeometry(1.75, 6, 6),
+      projSmall: new THREE.SphereGeometry(2.8, 6, 6),
+      projMed: new THREE.SphereGeometry(4.2, 6, 6),
+      projBig: new THREE.SphereGeometry(5.8, 8, 8),
       unitPlane: new THREE.PlaneGeometry(1, 1),
       unitBox: new THREE.BoxGeometry(1, 1, 1),
       unitSphere: new THREE.SphereGeometry(1, 12, 10)
     };
     this._fxMat = {
-      marchDot: new THREE.MeshBasicMaterial({ color: 0x4eff95 }),
-      attackDot: new THREE.MeshBasicMaterial({ color: 0xff6242 }),
+      marchDot: new THREE.MeshBasicMaterial({ color: 0x6bffad, transparent: true, opacity: 0.78 }),
+      attackDot: new THREE.MeshBasicMaterial({ color: 0xff6b4a, transparent: true, opacity: 0.85 }),
       projFlame: new THREE.MeshBasicMaterial({ color: 0xff7b24 }),
       projArty: new THREE.MeshBasicMaterial({ color: 0xffcb57 }),
       projMissile: new THREE.MeshBasicMaterial({ color: 0xff9b4a }),
@@ -232,9 +239,9 @@ export class BattlefieldRenderer {
     const lookX = cam.x + this.width / (2 * cam.zoom) + shakeX;
     const lookZ = cam.y + this.height / (2 * cam.zoom) + shakeZ;
 
-    // Calculate distance from zoom (portrait mobile gets slightly further distance for wider battlefield visibility)
-    const baseDist = this.width < 768 ? 820 : 760;
-    const dist = Math.max(260, Math.min(1850, baseDist / Math.max(0.35, cam.zoom)));
+    // Calculate distance from zoom (allows ultra-crisp close-up zoom down to 135 units to see individual soldiers & horses!)
+    const baseDist = this.width < 768 ? 720 : 620;
+    const dist = Math.max(135, Math.min(1850, baseDist / Math.max(0.35, cam.zoom)));
 
     const horiz = Math.cos(this.currentPitch) * dist;
     const height = Math.sin(this.currentPitch) * dist;
@@ -244,13 +251,24 @@ export class BattlefieldRenderer {
       height,
       lookZ + Math.cos(this.yawAngle) * horiz
     );
-    this.camera3d.lookAt(lookX, 4, lookZ);
+    this.camera3d.lookAt(lookX, 10, lookZ);
     this.camera3d.updateMatrixWorld();
 
     // Keep shadow frustum centered around active camera view for razor-sharp shadows everywhere!
     this.sunLight.position.set(lookX + 380, 560, lookZ + 290);
     this.sunLight.target.position.set(lookX, 0, lookZ);
     this.sunLight.target.updateMatrixWorld();
+  }
+
+  _applyEnvMap(themeName) {
+    if (!this.pmrem) return;
+    if (!this._envCache.has(themeName)) {
+      const eq = createGoldenHourEnvTexture(themeName);
+      const envRT = this.pmrem.fromEquirectangular(eq);
+      eq.dispose();
+      this._envCache.set(themeName, envRT.texture);
+    }
+    this.scene.environment = this._envCache.get(themeName);
   }
 
   screenToWorld(sx, sy, camera) {
@@ -395,14 +413,18 @@ export class BattlefieldRenderer {
       g.add(wMesh);
     }
 
-    // Marching hero & regiments approaching bridge!
-    const hero = buildUnitMesh({ type: 'hero', isHero: true }, '#d94436', '#ff8a6b', this.vaults);
-    hero.position.set(240, 2, 15);
+    // Marching hero & sculpted cavalry/soldiers approaching bridge!
+    const hero = buildUnitMesh({ type: 'hero', isHero: true }, 'siam', '#d99a26', '#ffe27a', this.vaults);
+    hero.position.set(225, 2, 15);
     hero.rotation.y = Math.PI;
     g.add(hero);
-    for (let i = 0; i < 4; i++) {
-      const sq = buildUnitMesh({ type: i % 2 === 0 ? 'rifle' : 'heavy_tank', isHero: false }, '#d94436', '#ff8a6b', this.vaults);
-      sq.position.set(285 + (i % 2) * 45, 2, -45 + i * 38);
+    const cav = buildUnitMesh({ type: 'cavalry', isHero: false }, 'shogun', '#c43354', '#ffb3c6', this.vaults);
+    cav.position.set(275, 2, -25);
+    cav.rotation.y = Math.PI;
+    g.add(cav);
+    for (let i = 0; i < 3; i++) {
+      const sq = buildUnitMesh({ type: i % 2 === 0 ? 'rifle' : 'cavalry', isHero: false }, 'crimson', '#d63e32', '#ff8a6b', this.vaults);
+      sq.position.set(285 + (i % 2) * 45, 2, -55 + i * 48);
       sq.rotation.y = Math.PI;
       g.add(sq);
     }
@@ -470,11 +492,13 @@ export class BattlefieldRenderer {
 
     this.scene.background.setHex(atm.sky);
     this.scene.fog.color.setHex(atm.fog);
-    this.scene.fog.density = 0.00024;
+    this.scene.fog.density = 0.00018;
     this.sunLight.color.setHex(atm.sun);
-    this.sunLight.intensity = 2.25;
+    this.sunLight.intensity = 2.45;
     this.hemiLight.color.setHex(atm.hemiSky);
     this.hemiLight.groundColor.setHex(atm.hemiGround);
+    this.hemiLight.intensity = 0.78;
+    this._applyEnvMap(themeName);
 
     // 1. Displaced Sculpted 3D Terrain Mesh
     const segX = cols * 2;
@@ -669,44 +693,96 @@ export class BattlefieldRenderer {
       }
     }
 
-    // 4. Instanced 3D Multi-Tiered Pine & Cypress Forest (Ultra-fast single draw call per tier!)
+    // 4. Instanced Lush Multi-Canopy Realistic 3D Broadleaf Oak & Cypress Forests (with per-tree sunlit tint variation!)
     this.treeData = treesToPlace;
     const count = treesToPlace.length;
     if (count > 0) {
-      const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4d321d, roughness: 0.92 });
-      const leafAMat = new THREE.MeshStandardMaterial({ color: atm.treeA, roughness: 0.84, flatShading: true });
-      const leafBMat = new THREE.MeshStandardMaterial({ color: atm.treeB, roughness: 0.8, flatShading: true });
+      const trunkMat = new THREE.MeshStandardMaterial({ color: 0x472d19, roughness: 0.94 });
+      const leafAMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88, flatShading: true });
+      const leafBMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.84, flatShading: true });
 
-      const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(1.8, 2.8, 12, 6), trunkMat, count);
-      const tier1 = new THREE.InstancedMesh(new THREE.ConeGeometry(12, 20, 7), leafAMat, count);
-      const tier2 = new THREE.InstancedMesh(new THREE.ConeGeometry(9, 17, 7), leafBMat, count);
-      trunks.castShadow = false;
+      const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(1.5, 3.2, 16, 6), trunkMat, count);
+      // Organic jagged sculpted cypress/oak foliage boughs (zero soccer-ball blobs!)
+      const tier1 = new THREE.InstancedMesh(new THREE.ConeGeometry(13.5, 22, 7), leafAMat, count);
+      const tier2 = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(9.2, 0), leafBMat, count);
+      trunks.castShadow = true;
       tier1.castShadow = true;
       tier1.receiveShadow = true;
       tier2.castShadow = true;
 
       const dummy = new THREE.Object3D();
+      const cA = new THREE.Color(atm.treeA);
+      const cB = new THREE.Color(atm.treeB);
+      const cC = new THREE.Color(atm.treeC || atm.treeB);
+      const tmpColor = new THREE.Color();
+
       for (let i = 0; i < count; i++) {
         const tr = treesToPlace[i];
-        dummy.position.set(tr.x, 6 * tr.scale, tr.z);
-        dummy.scale.setScalar(tr.scale);
+        const elev = this.getTerrainHeight(tr.x, tr.z);
+        dummy.position.set(tr.x, elev + 7 * tr.scale, tr.z);
+        dummy.scale.set(tr.scale, tr.scale, tr.scale);
         dummy.rotation.set(0, tr.phase, 0);
         dummy.updateMatrix();
         trunks.setMatrixAt(i, dummy.matrix);
 
-        dummy.position.set(tr.x, 16 * tr.scale, tr.z);
+        dummy.position.set(tr.x, elev + 18 * tr.scale, tr.z);
+        dummy.scale.set(tr.scale * 1.15, tr.scale * 1.05, tr.scale * 1.12);
+        dummy.rotation.set(0.06, tr.phase, 0);
         dummy.updateMatrix();
         tier1.setMatrixAt(i, dummy.matrix);
 
-        dummy.position.set(tr.x, 26 * tr.scale, tr.z);
+        dummy.position.set(tr.x + Math.cos(tr.phase) * 3.8, elev + 26 * tr.scale, tr.z + Math.sin(tr.phase) * 3.8);
+        dummy.scale.set(tr.scale * 1.08, tr.scale * 0.86, tr.scale * 1.02);
+        dummy.rotation.set(tr.phase * 0.4, tr.phase, 0.2);
         dummy.updateMatrix();
         tier2.setMatrixAt(i, dummy.matrix);
+
+        const mixT = hash2(tr.tx * 17 + i, tr.ty * 31);
+        tmpColor.copy(cA).lerp(cB, mixT);
+        tier1.setColorAt(i, tmpColor);
+        tmpColor.copy(cB).lerp(cC, mixT);
+        tier2.setColorAt(i, tmpColor);
       }
       trunks.instanceMatrix.needsUpdate = true;
       tier1.instanceMatrix.needsUpdate = true;
       tier2.instanceMatrix.needsUpdate = true;
+      if (tier1.instanceColor) tier1.instanceColor.needsUpdate = true;
+      if (tier2.instanceColor) tier2.instanceColor.needsUpdate = true;
       this.worldGroup.add(trunks, tier1, tier2);
       this.treeInstances = { trunks, tier1, tier2, dummy, burntFlags: new Uint8Array(count) };
+    }
+
+    // 4b. Scatter Scenic 3D Meadow Shrubs & Sunlit Wildflower Bushes (Fast Single InstancedMesh!)
+    const shrubs = [];
+    for (let y = 2; y < rows - 2; y++) {
+      for (let x = 2; x < cols - 2; x++) {
+        if ((mapData.grid[y][x] === 0 || mapData.grid[y][x] === 1) && hash2(x * 23, y * 41) > 0.86) {
+          shrubs.push({
+            x: (x + 0.2 + hash2(x, y) * 0.6) * TILE_SIZE,
+            z: (y + 0.2 + hash2(y, x) * 0.6) * TILE_SIZE,
+            s: 0.7 + hash2(x + 7, y + 3) * 0.75
+          });
+        }
+      }
+    }
+    if (shrubs.length > 0) {
+      const shMesh = new THREE.InstancedMesh(
+        new THREE.DodecahedronGeometry(4.2, 0),
+        new THREE.MeshStandardMaterial({ color: atm.treeB, roughness: 0.86, flatShading: true }),
+        shrubs.length
+      );
+      shMesh.receiveShadow = true;
+      const d2 = new THREE.Object3D();
+      for (let i = 0; i < shrubs.length; i++) {
+        const sb = shrubs[i];
+        d2.position.set(sb.x, this.getTerrainHeight(sb.x, sb.z) + 1.8 * sb.s, sb.z);
+        d2.scale.set(sb.s * 1.25, sb.s * 0.68, sb.s * 1.25);
+        d2.rotation.set(0, i * 1.3, 0);
+        d2.updateMatrix();
+        shMesh.setMatrixAt(i, d2.matrix);
+      }
+      shMesh.instanceMatrix.needsUpdate = true;
+      this.worldGroup.add(shMesh);
     }
 
     // 5. Drifting 3D Atmospheric Valley Cloud Mist
@@ -1001,18 +1077,17 @@ export class BattlefieldRenderer {
       let m = this.unitMeshes.get(u.id);
       if (!m) {
         const p = game.players[u.owner];
-        m = buildUnitMesh(u, p.color, p.accent, this.vaults);
+        m = buildUnitMesh(u, p.faction, p.color, p.accent, this.vaults);
         this.dynamicGroup.add(m);
         this.unitMeshes.set(u.id, m);
       }
 
       const elev = this.getTerrainHeight(u.x, u.y);
       const isMoving = u.path && u.path.length > 0;
-      const marchBob = (isMoving && u.domain === 'ground') ? Math.abs(Math.sin(game.time * 11 + u.id)) * 2.2 : 0;
+      const isAttacking = !!u.targetId && (u.fireCd || 0) > 0;
+      const marchBob = (isMoving && u.domain === 'ground') ? Math.abs(Math.sin(game.time * 10 + u.id)) * 1.4 : 0;
       m.position.set(u.x, elev + marchBob, u.y);
       m.rotation.y = -u.angle;
-
-      // Stealth translucency in forest
       m.visible = true;
 
       const ud = m.userData;
@@ -1032,9 +1107,81 @@ export class BattlefieldRenderer {
         const ratio = Math.max(0.05, (u.cargo || 0) / u.carryCapacity);
         ud.cargo.scale.y = 7 * ratio;
       }
+
+      // ── 1. Articulated Human Soldiers Walking Stride & Weapon Swing Animation! ──
       if (ud.soldiers && ud.soldiers.length) {
         for (let i = 0; i < ud.soldiers.length; i++) {
-          ud.soldiers[i].position.y = isMoving ? Math.abs(Math.sin(game.time * 12 + i * 1.4 + u.id)) * 2.4 : 0;
+          const s = ud.soldiers[i];
+          const su = s.userData;
+          const phase = game.time * 11 + i * 1.5 + u.id;
+          if (isMoving) {
+            s.position.y = Math.abs(Math.sin(phase)) * 1.6;
+            if (su.leftLeg) su.leftLeg.rotation.z = Math.sin(phase) * 0.68;
+            if (su.rightLeg) su.rightLeg.rotation.z = -Math.sin(phase) * 0.68;
+            if (su.leftArm) su.leftArm.rotation.z = -Math.sin(phase) * 0.25;
+            if (su.rightArm) su.rightArm.rotation.z = Math.sin(phase) * 0.28;
+            if (su.cape) su.cape.rotation.z = 0.24 + Math.sin(phase * 1.4) * 0.16;
+          } else {
+            s.position.y = 0;
+            if (su.leftLeg) su.leftLeg.rotation.z *= 0.82;
+            if (su.rightLeg) su.rightLeg.rotation.z *= 0.82;
+            if (su.rightArm) {
+              su.rightArm.rotation.z = isAttacking ? Math.sin(game.time * 16 + i) * 0.65 : Math.sin(game.time * 2.2 + i) * 0.05;
+            }
+            if (su.cape) su.cape.rotation.z = 0.18 + Math.sin(game.time * 3.5 + i) * 0.07;
+          }
+        }
+      }
+
+      // ── 2. Sculpted Warhorses 4-Beat Gallop Stride, Neck Bob, Tail Swish & Rider Motion! ──
+      if (ud.horses && ud.horses.length) {
+        for (let i = 0; i < ud.horses.length; i++) {
+          const h = ud.horses[i];
+          const hu = h.userData;
+          const phase = game.time * 13.5 + (hu.phaseOffset || 0) + u.id;
+          if (isMoving) {
+            // Authentic 4-beat galloping stride!
+            hu.legs[0].rotation.z = Math.sin(phase) * 0.72;
+            hu.legs[1].rotation.z = Math.sin(phase + 0.55) * 0.72;
+            hu.legs[2].rotation.z = Math.sin(phase + Math.PI) * 0.68;
+            hu.legs[3].rotation.z = Math.sin(phase + Math.PI + 0.55) * 0.68;
+            hu.horseBody.position.y = Math.abs(Math.sin(phase)) * 2.4;
+            hu.horseBody.rotation.z = Math.sin(phase) * 0.09;
+            hu.neckHead.rotation.z = Math.sin(phase - 0.5) * 0.11;
+            hu.tail.rotation.z = -0.35 + Math.sin(phase * 1.3) * 0.25;
+          } else {
+            // Calm idle breathing & gentle tail swish
+            for (const lg of hu.legs) lg.rotation.z *= 0.84;
+            hu.horseBody.position.y = Math.sin(game.time * 2.5 + i) * 0.35;
+            hu.horseBody.rotation.z *= 0.84;
+            hu.neckHead.rotation.z = Math.sin(game.time * 2.0 + i) * 0.05;
+            hu.tail.rotation.y = Math.sin(game.time * 3.2 + i) * 0.22;
+          }
+          if (hu.rider?.userData?.rightArm) {
+            hu.rider.userData.rightArm.rotation.z = isAttacking ? Math.sin(game.time * 14 + i) * 0.55 : 0;
+          }
+        }
+      }
+
+      // ── 3. Sculpted Royal War Elephants Heavy Stomp, Flapping Ears & Swaying Trunk! ──
+      if (ud.elephants && ud.elephants.length) {
+        for (let i = 0; i < ud.elephants.length; i++) {
+          const el = ud.elephants[i];
+          const eu = el.userData;
+          const phase = game.time * 6.5 + u.id;
+          if (isMoving) {
+            eu.legs[0].rotation.z = Math.sin(phase) * 0.42;
+            eu.legs[3].rotation.z = Math.sin(phase) * 0.42;
+            eu.legs[1].rotation.z = -Math.sin(phase) * 0.42;
+            eu.legs[2].rotation.z = -Math.sin(phase) * 0.42;
+            eu.elephantBody.position.y = Math.abs(Math.sin(phase)) * 1.5;
+          } else {
+            for (const lg of eu.legs) lg.rotation.z *= 0.85;
+            eu.elephantBody.position.y = 0;
+          }
+          eu.earL.rotation.y = 0.4 + Math.sin(game.time * 3.5 + i) * 0.24;
+          eu.earR.rotation.y = -0.4 - Math.sin(game.time * 3.5 + i) * 0.24;
+          eu.trunk.rotation.z = Math.sin(game.time * 3.0 + i) * 0.18 + (isAttacking ? 0.35 : 0);
         }
       }
 
@@ -1367,7 +1514,7 @@ export class BattlefieldRenderer {
     for (const b of game.buildings) {
       if (b.hp <= 0) continue;
       if (b.owner === 2 && !game.fog.isVisibleWorld(b.x, b.y)) continue;
-      const showBar = (b.hp < b.maxHp) || (b.buildProgress < 1) || (game.selectedBuildingId === b.id) || b.type === 'hq' || b.type === 'oil_derrick';
+      const showBar = (b.hp < b.maxHp) || (b.buildProgress < 1 && !b.isWall) || (game.selectedBuildingId === b.id) || b.type === 'hq' || b.type === 'oil_derrick';
       if (!showBar) continue;
 
       const elev = this.getTerrainHeight(b.x, b.y) + (b.type === 'hq' ? 86 : 48);

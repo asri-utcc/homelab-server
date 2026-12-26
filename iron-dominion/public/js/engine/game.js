@@ -130,12 +130,13 @@ export class RTSGame {
     this._createBuilding(1, 'refinery', ps.tx - 1, ps.ty + 3, true);
     this._createBuilding(1, 'barracks', ps.tx + 3, ps.ty - 2, true);
     this._spawnUnit(1, 'harvester', (ps.tx + 0.5) * TILE_SIZE, (ps.ty + 5.6) * TILE_SIZE);
-    // Legendary Warlord Hero + Starting Escort Regiments (instant Three Kingdoms action!)
+    // Legendary Warlord Hero + Starting Escort Regiments (instant 3D Soldiers & Warhorses action!)
     const pHero = this._spawnUnit(1, 'hero', (ps.tx + 4.4) * TILE_SIZE, (ps.ty + 1.2) * TILE_SIZE);
-    this._spawnUnit(1, 'tank', (ps.tx + 5.4) * TILE_SIZE, (ps.ty + 0.2) * TILE_SIZE);
-    this._spawnUnit(1, 'scout', (ps.tx + 5.2) * TILE_SIZE, (ps.ty + 2.4) * TILE_SIZE);
+    this._spawnUnit(1, 'cavalry', (ps.tx + 5.6) * TILE_SIZE, (ps.ty + 0.1) * TILE_SIZE);
+    this._spawnUnit(1, 'scout', (ps.tx + 5.4) * TILE_SIZE, (ps.ty + 2.4) * TILE_SIZE);
     this._spawnUnit(1, 'rifle', (ps.tx + 3.6) * TILE_SIZE, (ps.ty + 2.6) * TILE_SIZE);
-    this._spawnUnit(1, 'rifle', (ps.tx + 3.6) * TILE_SIZE, (ps.ty + 3.6) * TILE_SIZE);
+    this._spawnUnit(1, 'rifle', (ps.tx + 3.6) * TILE_SIZE, (ps.ty + 3.7) * TILE_SIZE);
+    this._spawnUnit(1, 'tank', (ps.tx + 4.8) * TILE_SIZE, (ps.ty - 1.2) * TILE_SIZE);
     if (pHero) this.selectedUnitIds.add(pHero.id);
 
     // Spawn Neutral Oil Derricks
@@ -774,16 +775,29 @@ export class RTSGame {
       this.terrain.igniteArea(wx, wy, 155, hero.owner, 14);
       this._explode(wx, wy, 160, 220, hero.owner, '#ff9d2e', true);
       if (hero.owner === 1) this.notify('🔥 อัคคีผาแดง! ทะเลเพลิงลุกลามตามทิศลม!', 'gold');
-    } else if (skill.id === 'eight_trigrams') {
+    } else if (skill.id === 'eight_trigrams' || skill.id === 'golden_blessing' || skill.id === 'bushido_aura' || skill.id === 'desert_ambush') {
+      const col = skill.id === 'golden_blessing' ? '#ffd659' : (skill.id === 'bushido_aura' ? '#ff6b9d' : (skill.id === 'desert_ambush' ? '#2de2e6' : '#ffd166'));
       for (const u of this.units) {
         if (u.owner === hero.owner && u.hp > 0 && Math.hypot(u.x - hero.x, u.y - hero.y) <= 260) {
           u.hp = Math.min(u.maxHp, u.hp + Math.round(u.maxHp * 0.35));
           u.morale = 100;
-          u.shieldTimer = 6;
+          u.shieldTimer = 7;
         }
       }
-      this._spawnRing(hero.x, hero.y, 260, '#ffd166', 1.0);
-      if (hero.owner === 1) this.notify('☯ ค่ายกลแปดทิศ! ฟื้นพลังและขวัญทัพเต็มเปี่ยม!', 'gold');
+      this._spawnRing(hero.x, hero.y, 260, col, 1.0);
+      if (hero.owner === 1) this.notify(`${skill.icon} ${skill.name}! ฟื้นพลัง ขวัญทัพเต็มเปี่ยม และกางโล่คุ้มกัน!`, 'gold');
+    } else if (skill.id === 'elephant_charge' || skill.id === 'blade_storm' || skill.id === 'crescent_salvo') {
+      const isFire = skill.id === 'crescent_salvo';
+      const col = skill.id === 'elephant_charge' ? '#ffd659' : (skill.id === 'blade_storm' ? '#ff6b9d' : '#ff8a3d');
+      for (let i = 0; i < 5; i++) {
+        const ang = (i / 5) * Math.PI * 2;
+        const ox = i === 0 ? 0 : Math.cos(ang) * 75;
+        const oy = i === 0 ? 0 : Math.sin(ang) * 75;
+        this._explode(wx + ox, wy + oy, 95, 195, hero.owner, col, isFire);
+        if (isFire) this.terrain.igniteArea(wx + ox, wy + oy, 80, hero.owner, 12);
+      }
+      this._spawnRing(wx, wy, 175, col, 0.95);
+      if (hero.owner === 1) this.notify(`${skill.icon} เปิดใช้งาน ${skill.name} ถล่มแนวข้าศึก!`, 'gold');
     }
     return true;
   }
@@ -857,25 +871,34 @@ export class RTSGame {
     this.sound.play('nuke', this.panSound(wx));
     if (owner === 1) this.stats.superweaponsFired++;
 
-    if (sw.id === 'ion_cannon') {
-      this.beams.push({ x1: wx, y1: wy - 700, x2: wx, y2: wy, color: '#7cd4ff', width: 42, life: 1.1, maxLife: 1.1 });
-      this._explode(wx, wy, sw.radius, sw.damage, owner, '#7cd4ff', false);
-      this._spawnRing(wx, wy, sw.radius * 1.2, '#7cd4ff', 1.3);
+    if (sw.id === 'ion_cannon' || sw.id === 'garuda_storm') {
+      const col = sw.color || '#7cd4ff';
+      this.beams.push({ x1: wx, y1: wy - 700, x2: wx, y2: wy, color: col, width: 42, life: 1.1, maxLife: 1.1 });
+      if (sw.id === 'garuda_storm') {
+        for (let i = 0; i < 4; i++) {
+          const ang = (i / 4) * Math.PI * 2;
+          this.beams.push({ x1: wx + Math.cos(ang) * 90, y1: wy - 650, x2: wx + Math.cos(ang) * 90, y2: wy + Math.sin(ang) * 90, color: '#ffe57f', kind: 'lightning', width: 16, life: 0.9, maxLife: 0.9 });
+        }
+      }
+      this._explode(wx, wy, sw.radius, sw.damage, owner, col, false);
+      this._spawnRing(wx, wy, sw.radius * 1.2, col, 1.3);
     } else if (sw.id === 'nuclear_missile') {
       this._explode(wx, wy, sw.radius, sw.damage, owner, '#ff5c33', true);
       this._spawnRing(wx, wy, sw.radius * 1.35, '#ff8a4c', 1.5);
       this.radZones.push({ x: wx, y: wy, radius: sw.radius * 0.85, life: 16, owner });
     } else {
-      // Dragon Firestorm: 6 meteors + sea of fire!
+      // Multi-strike storm (Dragon Firestorm / Divine Wind / Great Bombard)
+      const col = sw.color || '#ff9d2e';
+      const ignites = sw.id === 'dragon_firestorm' || sw.id === 'great_bombard';
       for (let i = 0; i < 6; i++) {
         const ang = (i / 6) * Math.PI * 2;
         const dist = i === 0 ? 0 : 95;
         const mx = wx + Math.cos(ang) * dist;
         const my = wy + Math.sin(ang) * dist;
-        this._explode(mx, my, 125, sw.damage * 0.42, owner, '#ff9d2e', true);
-        this.terrain.igniteArea(mx, my, 110, owner, 16);
+        this._explode(mx, my, 125, sw.damage * 0.42, owner, col, ignites);
+        if (ignites) this.terrain.igniteArea(mx, my, 110, owner, 16);
       }
-      this._spawnRing(wx, wy, sw.radius * 1.25, '#ffd166', 1.4);
+      this._spawnRing(wx, wy, sw.radius * 1.25, col, 1.4);
     }
 
     this.terrain.addCrater(wx, wy, 75);

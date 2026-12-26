@@ -9,8 +9,11 @@ import { InputController } from './input.js';
 
 const PORTRAITS = {
   jade: 'assets/portrait-jade.jpg',
+  siam: 'assets/portrait-siam.jpg',
+  solar: 'assets/portrait-solar.jpg',
   crimson: 'assets/portrait-crimson.jpg',
-  solar: 'assets/portrait-solar.jpg'
+  shogun: 'assets/portrait-shogun.jpg',
+  sultan: 'assets/portrait-sultan.jpg'
 };
 
 const $ = (id) => document.getElementById(id);
@@ -42,8 +45,8 @@ class GameApp {
     };
 
     this.skirmishCfg = {
-      playerFaction: 'jade',
-      enemyFaction: 'crimson',
+      playerFaction: 'siam',
+      enemyFaction: 'shogun',
       mapId: 'twin_bridges',
       difficulty: 'normal',
       startCredits: 2800,
@@ -52,8 +55,8 @@ class GameApp {
     };
 
     this.fortressCfg = {
-      playerFaction: 'crimson',
-      enemyFaction: 'solar',
+      playerFaction: 'siam',
+      enemyFaction: 'crimson',
       mapId: 'highland_fortress',
       totalWaves: 8,
       prepSeconds: 50,
@@ -114,8 +117,8 @@ class GameApp {
         this.sound.play('skill');
         this.startBattle({
           mode: 'skirmish',
-          playerFaction: 'jade',
-          enemyFaction: 'crimson',
+          playerFaction: 'siam',
+          enemyFaction: 'shogun',
           mapId: 'twin_bridges',
           difficulty: 'normal',
           startCredits: 2800,
@@ -128,9 +131,9 @@ class GameApp {
       chip.onclick = () => {
         this.sound.unlock();
         this.sound.play('ui_click');
-        this.skirmishCfg.playerFaction = chip.dataset.quickFaction || 'jade';
+        this.skirmishCfg.playerFaction = chip.dataset.quickFaction || 'siam';
         if (this.skirmishCfg.enemyFaction === this.skirmishCfg.playerFaction) {
-          this.skirmishCfg.enemyFaction = this.skirmishCfg.playerFaction === 'crimson' ? 'jade' : 'crimson';
+          this.skirmishCfg.enemyFaction = this.skirmishCfg.playerFaction === 'shogun' ? 'crimson' : 'shogun';
         }
         this._renderMenus();
         this.showScreen('skirmishScreen');
@@ -165,6 +168,25 @@ class GameApp {
     };
 
     // Top HUD Controls & 3D Camera Controls
+    if ($('btnCamCloseup')) {
+      $('btnCamCloseup').onclick = () => {
+        const isClose = this.game.camera.zoom > 1.75;
+        if (isClose) {
+          this.game.camera.zoom = window.innerWidth < 768 ? 0.85 : 1.15;
+          this.renderer.pitchMode = 0;
+          this.renderer.targetPitch = this.renderer.pitchAngles[0];
+          this.pushAlert('🗺 มุมมองยุทธศาสตร์มาตรฐาน', 'info');
+        } else {
+          this.game.camera.zoom = 2.45;
+          this.renderer.pitchMode = 1;
+          this.renderer.targetPitch = this.renderer.pitchAngles[1];
+          const focus = this.game.getSelectedUnits()[0] || this.game.units.find(u => u.owner === 1 && u.isHero && u.hp > 0);
+          if (focus) this.game.centerCameraOn(focus.x, focus.y, this.renderer.width, this.renderer.height);
+          this.pushAlert('🔍 ซูมใกล้ชิดสมจริง! ชมทหาร ม้าศึก และช้างศึก 3D', 'gold');
+        }
+        this.sound.play('ui_click');
+      };
+    }
     if ($('btnCamPitch')) {
       $('btnCamPitch').onclick = () => {
         const label = this.renderer.cyclePitch();
@@ -445,7 +467,7 @@ class GameApp {
           <img class="fp-portrait" src="${PORTRAITS[f.id] || PORTRAITS.jade}" alt="${f.hero.name}">
           <div>
             <div class="fp-top"><span class="fp-emblem">${f.emblem}</span><b>${f.name}</b></div>
-            <div class="fp-hero-name">👑 ${f.hero.name} • ${f.hero.title}</div>
+            <div class="fp-hero-name">👑 ${f.hero.name} • ${f.civLabel || f.hero.title}</div>
           </div>
         </div>
         <div class="fp-motto">${f.motto}</div>
@@ -496,10 +518,13 @@ class GameApp {
     const portraitSrc = PORTRAITS[opts.playerFaction] || PORTRAITS.jade;
     if ($('hudCommanderImg')) $('hudCommanderImg').src = portraitSrc;
     if ($('rosterHeroImg')) $('rosterHeroImg').src = portraitSrc;
-    // Start slightly zoomed out on narrow phones so player sees whole 3D fortress immediately!
-    this.game.camera.zoom = window.innerWidth < 768 ? 0.72 : 0.96;
+    // Start at heroic medium-close distance so sculpted soldiers, horses & palace details shine immediately!
+    this.game.camera.zoom = window.innerWidth < 768 ? 0.86 : 1.18;
     const hq = this.game.buildings.find(b => b.owner === 1 && b.type === 'hq');
-    if (hq) this.game.centerCameraOn(hq.x, hq.y, this.renderer.width, this.renderer.height);
+    const hero = this.game.units.find(u => u.owner === 1 && u.isHero);
+    const fx = hero && hq ? (hq.x * 0.55 + hero.x * 0.45) : (hq?.x || 300);
+    const fy = hero && hq ? (hq.y * 0.55 + hero.y * 0.45) : (hq?.y || 300);
+    this.game.centerCameraOn(fx, fy, this.renderer.width, this.renderer.height);
     this.renderDrawerItems();
     this.renderContextBar();
     this.syncHud();
@@ -674,7 +699,7 @@ class GameApp {
           const idx = Number(btn.dataset.hsk);
           if ((hero.skillCooldowns[idx] || 0) > 0) return;
           const sk = heroSkills[idx];
-          if (sk.id === 'aegis_shield' || sk.id === 'iron_curtain' || sk.id === 'eight_trigrams') {
+          if (sk.id === 'aegis_shield' || sk.id === 'iron_curtain' || sk.id === 'eight_trigrams' || sk.id === 'golden_blessing' || sk.id === 'bushido_aura' || sk.id === 'desert_ambush') {
             this.game.triggerHeroSkill(hero, idx, hero.x, hero.y);
             this.renderContextBar();
           } else {

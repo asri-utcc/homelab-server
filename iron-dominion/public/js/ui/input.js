@@ -119,7 +119,7 @@ export class InputController {
           const midX = (pts[0].x + pts[1].x) * 0.5;
           const midY = (pts[0].y + pts[1].y) * 0.5;
           const before = this.renderer.screenToWorld(midX, midY, this.game.camera);
-          const nextZoom = Math.max(0.45, Math.min(1.75, this.pinchStartZoom * (dist / this.pinchStartDist)));
+          const nextZoom = Math.max(0.45, Math.min(3.2, this.pinchStartZoom * (dist / this.pinchStartDist)));
           this.game.camera.zoom = nextZoom;
           this.game.camera.x = before.x - midX / nextZoom;
           this.game.camera.y = before.y - midY / nextZoom;
@@ -231,7 +231,7 @@ export class InputController {
       const sy = e.clientY - rect.top;
       const before = this.renderer.screenToWorld(sx, sy, this.game.camera);
       const factor = e.deltaY < 0 ? 1.12 : 0.89;
-      const nextZoom = Math.max(0.45, Math.min(1.75, this.game.camera.zoom * factor));
+      const nextZoom = Math.max(0.45, Math.min(3.2, this.game.camera.zoom * factor));
       this.game.camera.zoom = nextZoom;
       this.game.camera.x = before.x - sx / nextZoom;
       this.game.camera.y = before.y - sy / nextZoom;

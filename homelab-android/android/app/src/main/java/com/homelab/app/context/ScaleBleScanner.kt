@@ -28,10 +28,15 @@ object ScaleBleScanner {
     private val FE95_UUID: ParcelUuid = ParcelUuid.fromString("0000fe95-0000-1000-8000-00805f9b34fb")
     private val HEX_CHARS = "0123456789abcdef".toCharArray()
     private const val DEDUPE_WINDOW_MS = 30_000L
+    private const val HEARTBEAT_WINDOW_MS = 10 * 60_000L
+    private const val SPEAK_COOLDOWN_MS = 5 * 60_000L
 
     private val dedupeLock = Any()
     private var lastHex: String = ""
     private var lastSeenElapsedMs: Long = 0L
+    private var lastHeartbeatElapsedMs: Long = 0L
+    private var lastSpokenWeight: Double? = null
+    private var lastSpokenElapsedMs: Long = 0L
 
     @Volatile
     private var activeScanner: BluetoothLeScanner? = null
@@ -76,14 +81,26 @@ object ScaleBleScanner {
                 } ?: return
                 if (rawData.isEmpty()) return
 
+                val rssi = res.rssi
+                if (rssi <= -120) return
+
                 val hex = rawData.toLowerHex()
+                // MiBeacon frame control bit 0x40 (byte 0) indicates encrypted/plain object payload present
+                val hasObjects = rawData.isNotEmpty() && (rawData[0].toInt() and 0x40) != 0
                 val now = SystemClock.elapsedRealtime()
                 synchronized(dedupeLock) {
-                    if (hex == lastHex && (now - lastSeenElapsedMs) < DEDUPE_WINDOW_MS) {
-                        return
+                    if (hasObjects) {
+                        if (hex == lastHex && (now - lastSeenElapsedMs) < DEDUPE_WINDOW_MS) {
+                            return
+                        }
+                        lastHex = hex
+                        lastSeenElapsedMs = now
+                    } else {
+                        if (lastHeartbeatElapsedMs > 0L && (now - lastHeartbeatElapsedMs) < HEARTBEAT_WINDOW_MS) {
+                            return
+                        }
+                        lastHeartbeatElapsedMs = now
                     }
-                    lastHex = hex
-                    lastSeenElapsedMs = now
                 }
 
                 val deviceMac = try {
@@ -91,13 +108,13 @@ object ScaleBleScanner {
                 } catch (_: SecurityException) {
                     null
                 }?.takeIf { it.isNotBlank() } ?: mac
-                val rssi = res.rssi
 
                 scope.launch {
                     val baseUrl = resolveBaseUrl(appCtx, vault)
                     val response = MobileSyncClient.postScaleBle(appCtx, baseUrl, vault, deviceMac, hex, rssi)
-                    val weight = extractWeight(response)
-                    if (weight != null && vault.voiceAlertsEnabled) {
+                    val savedCount = response?.optInt("saved", 0) ?: 0
+                    val weight = if (savedCount > 0) extractWeight(response) else null
+                    if (weight != null && vault.voiceAlertsEnabled && shouldSpeakWeight(weight)) {
                         val w = formatWeight(weight)
                         runCatching {
                             VoiceAlertSpeaker.speak(appCtx, "น้ำหนัก ${w} กิโลกรัมครับ")
@@ -113,7 +130,7 @@ object ScaleBleScanner {
                 .build()
         )
         val settings = ScanSettings.Builder()
-            .setScanMode(ScanSettings.SCAN_MODE_LOW_POWER)
+            .setScanMode(ScanSettings.SCAN_MODE_BALANCED)
             .build()
 
         try {
@@ -139,6 +156,7 @@ object ScaleBleScanner {
         synchronized(dedupeLock) {
             lastHex = ""
             lastSeenElapsedMs = 0L
+            lastHeartbeatElapsedMs = 0L
         }
         if (scanner != null && callback != null) {
             try {
@@ -164,6 +182,19 @@ object ScaleBleScanner {
             ?.tailscale?.state?.value?.localProxyUrl
             ?.trim()
         return if (!proxy.isNullOrEmpty()) proxy else vault.targetUrl
+    }
+
+    private fun shouldSpeakWeight(weight: Double): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        synchronized(dedupeLock) {
+            val prev = lastSpokenWeight
+            if (prev != null && kotlin.math.abs(prev - weight) < 0.05 && (now - lastSpokenElapsedMs) < SPEAK_COOLDOWN_MS) {
+                return false
+            }
+            lastSpokenWeight = weight
+            lastSpokenElapsedMs = now
+            return true
+        }
     }
 
     private fun extractWeight(resp: org.json.JSONObject?): Double? {

@@ -405,7 +405,7 @@ const SCALE_SECRET_DIR = path.join(GEMINI_DIR, 'secrets');
 const SCALE_MAC = 'E8:4A:54:48:4D:FD';
 const SCALE_DEVICE_IDS = new Set([0x3bd5, 0x48cf, 0x4fc2]); // MJTZC01YM (S400)
 const MIBEACON_UUID = 'fe95';
-const scaleSession = { pending: null, lastCounter: null };
+const scaleSession = { pending: null, lastCounter: null, lastCounterTs: 0 };
 
 function readSecret(name) {
     try { return fs.readFileSync(path.join(SCALE_SECRET_DIR, name), 'utf8').trim(); } catch (_) { return ''; }
@@ -535,12 +535,21 @@ function bodyForRow(row, s = getSettings()) {
     return bc && { ...bc, heartRate: raw.hr || null, ageAssumed: !s.age };
 }
 
+function clearScaleLiveState(st) {
+    const target = st || (kvGet('scale_ble_status') || {});
+    delete target.lastLiveKg;
+    delete target.lastLiveTs;
+    if (!st) kvSet('scale_ble_status', target);
+}
+
 function commitScaleWeight(reason) {
     const p = scaleSession.pending;
     scaleSession.pending = null;
+    clearScaleLiveState();
     if (!p || !p.kg || p.kg < 30 || p.kg > 300) return null;
-    // กันบันทึกซ้ำ: ขึ้นชั่งรอบเดียวกันส่งหลายแพ็กเก็ต
-    const dup = db().prepare("SELECT id FROM wl_weights WHERE source = 'scale_ble' AND ts > ? AND ABS(kg - ?) < 0.25").get(p.ts - 5 * 60000, p.kg);
+    // กันบันทึกซ้ำ: ขึ้นชั่งรอบเดียวกันส่งหลายแพ็กเก็ต (หน้าต่างสมมาตร ±5 นาที)
+    const dup = db().prepare("SELECT id FROM wl_weights WHERE source = 'scale_ble' AND ts BETWEEN ? AND ? AND ABS(kg - ?) < 0.25")
+        .get(p.ts - 5 * 60000, p.ts + 5 * 60000, p.kg);
     if (dup) return null;
     const note = [p.heartRate ? `ชีพจร ${p.heartRate}` : '', p.impedance ? `impedance ${p.impedance}Ω` : '', p.z250 ? `z250 ${p.z250}Ω` : '', `profile ${p.profileId}`, reason]
         .filter(Boolean).join(' · ');
@@ -561,21 +570,28 @@ function ingestScaleAdverts(body = {}) {
     if (body.version) st.bridgeVersion = String(body.version).slice(0, 20);
     const key = readSecret('s400_bindkey.txt');
     const saved = [];
+    let freshLiveKg = null;
     const adverts = Array.isArray(body.adverts) ? body.adverts.slice(0, 200) : [];
     for (const a of adverts) {
         if (String(a.addr || '').toUpperCase() !== SCALE_MAC) continue;
         const sd = a.service_data || {};
         const hex = Object.entries(sd).find(([u]) => String(u).toLowerCase().includes(MIBEACON_UUID));
         if (!hex) continue;
+        const rssi = num(a.rssi);
+        // ข้าม event หายไปจากระยะของ Windows Bleak (rssi=-127) เพื่อไม่ให้ทับค่าจริง
+        if (rssi != null && rssi <= -120) continue;
         const ts = Number.isFinite(Number(a.t)) ? Math.min(now, Math.round(Number(a.t) * 1000)) : now;
         st.scaleSeenTs = ts;
-        st.rssi = num(a.rssi);
+        if (rssi != null) st.rssi = rssi;
         let dec;
         try { dec = decodeMiBeacon(hex[1], SCALE_MAC, key); } catch (err) { st.lastError = err.message; continue; }
         if (!SCALE_DEVICE_IDS.has(dec.deviceId)) continue;
-        // แพ็กเก็ตซ้ำ (counter เดิม) ข้าม — Windows รายงาน advert เดิมหลายครั้ง
-        if (dec.counter === scaleSession.lastCounter && dec.objects.length) continue;
-        if (dec.objects.length) scaleSession.lastCounter = dec.counter;
+        // แพ็กเก็ตซ้ำ (counter เดิมภายใน 10 นาที) ข้าม — Windows รายงาน advert เดิมหลายครั้ง
+        if (dec.objects.length && dec.counter === scaleSession.lastCounter && (ts - (scaleSession.lastCounterTs || 0)) < 10 * 60000) continue;
+        if (dec.objects.length) {
+            scaleSession.lastCounter = dec.counter;
+            scaleSession.lastCounterTs = ts;
+        }
         for (const o of dec.objects) {
             if (o.id !== 0x6e16) continue;
             const r = parseS400Object(o.data);
@@ -587,6 +603,8 @@ function ingestScaleAdverts(body = {}) {
                     heartRate: r.heartRate || (scaleSession.pending && scaleSession.pending.heartRate) || null,
                     impedance: r.impedance || (scaleSession.pending && scaleSession.pending.impedance) || null };
                 st.lastLiveKg = r.kg;
+                st.lastLiveTs = ts;
+                freshLiveKg = r.kg;
             } else if (r.heartRate && scaleSession.pending) {
                 scaleSession.pending.heartRate = r.heartRate;
             }
@@ -594,12 +612,15 @@ function ingestScaleAdverts(body = {}) {
             if (r.stabilized && scaleSession.pending) scaleSession.pending.z250 = r.impedance;
             if (r.stabilized || r.stepOff) {
                 const row = commitScaleWeight(r.stabilized ? 'stable' : 'step-off');
+                clearScaleLiveState(st);
                 if (row) saved.push(row);
             }
         }
     }
+    if (!scaleSession.pending) clearScaleLiveState(st);
     if (st.lastError && saved.length) delete st.lastError;
     kvSet('scale_ble_status', st);
+    saved._liveKg = freshLiveKg;
     return saved;
 }
 
@@ -630,7 +651,9 @@ function ingestScaleBlePayload(body = {}) {
     return {
         ok: true,
         saved: saved.length,
-        weight: latest ? latest.kg : (st.lastLiveKg ?? null),
+        // ส่ง weight เฉพาะตอนบันทึกน้ำหนักใหม่จริงในคำขอนี้เท่านั้น (กันแอปมือถืออ่านออกเสียงค่าเก่าค้าง)
+        weight: latest ? latest.kg : null,
+        liveWeight: saved._liveKg ?? null,
         weights: saved,
         lastError: st.lastError || '',
     };

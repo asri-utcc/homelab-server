@@ -45,6 +45,9 @@ last_payload = {}
 def on_advert(dev, adv):
     if dev.address.upper() != SCALE_MAC:
         return
+    # Skip Windows Bleak synthetic out-of-range disappearance events (rssi=-127)
+    if adv.rssi is not None and adv.rssi <= -120:
+        return
     sd = {str(k): v.hex() for k, v in (adv.service_data or {}).items()}
     if not sd:
         return

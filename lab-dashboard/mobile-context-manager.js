@@ -5,14 +5,31 @@ const path = require('path');
 const crypto = require('crypto');
 
 const ALLOWED_TRANSITIONS = new Set(['enter', 'exit', 'dwell']);
-// Same place + same transition inside this window = GPS jitter / geofence re-registration, not a real trip.
+// Same place + same transition inside this window = GPS jitter / boundary bounce, not a real trip.
 const GEOFENCE_DEDUPE_MS = 10 * 60 * 1000;
+// Two overlapping saved places (e.g. home & work pinned at the same spot) firing within this window only speak once.
+const OVERLAP_WINDOW_MS = 25 * 1000;
+const OVERLAP_DISTANCE_M = 120;
+// Without telemetry proof of leaving, a duplicate same-state transition (enter->enter) is suppressed up to this long
+// (covers app reopen, FGS restart, phone reboot while still at home).
+const SAME_STATE_SUPPRESS_MS = 24 * 60 * 60 * 1000;
 const MAX_GEOFENCE_EVENTS = 2000;
 const MAX_GEOFENCE_RULES = 200;
 const MAX_NOTIFICATIONS = 1000;
 const MAX_NOTIF_FIELD_LEN = 500;
 const MAX_SHARE_TOTAL_BYTES = 15 * 1024 * 1024;
 const SHARE_ID_RE = /^[a-z0-9-]{4,40}$/;
+
+function haversineM(lat1, lng1, lat2, lng2) {
+    const R = 6371000;
+    const toRad = (d) => (d * Math.PI) / 180;
+    const dLat = toRad(lat2 - lat1);
+    const dLng = toRad(lng2 - lng1);
+    const a = Math.min(1, Math.max(0,
+        Math.sin(dLat / 2) ** 2
+        + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2));
+    return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
 
 function readJsonl(filePath) {
     try {
@@ -51,7 +68,27 @@ function extFromMime(mime) {
     return '.bin';
 }
 
-function createMobileContextManager({ dataDir, listPlaces, fetchImpl } = {}) {
+function formatDefaultSpoken(placeName, transition, persona = null) {
+    const pid = persona && persona.id ? String(persona.id) : 'wahid';
+    const rawName = String(placeName || 'สถานที่').trim() || 'สถานที่';
+    if (pid === 'aiteng') {
+        const clean = rawName.replace(/ของนายท่าน$/u, '').replace(/นายท่าน$/u, '').trim() || rawName;
+        if (transition === 'enter') return `ถึง${clean}แล้วโว้ย`;
+        if (transition === 'exit') return `ออกจาก${clean}แล้วนะมึง ขับดีๆ ล่ะ`;
+        return null;
+    }
+    if (transition === 'enter') return `ถึง${rawName}แล้วครับ`;
+    if (transition === 'exit') return `ออกจาก${rawName}แล้วครับ`;
+    return null;
+}
+
+function createMobileContextManager({
+    dataDir,
+    listPlaces,
+    fetchImpl,
+    getPersona,
+    hasLeftPlaceSince,
+} = {}) {
     const dir = dataDir || process.env.MOBILE_CONTEXT_DIR || path.join(__dirname, 'data', 'mobile-context');
     const shareRoot = path.join(dir, 'share');
     fs.mkdirSync(dir, { recursive: true });
@@ -61,6 +98,13 @@ function createMobileContextManager({ dataDir, listPlaces, fetchImpl } = {}) {
     const rulesPath = path.join(dir, 'geofence-rules.json');
     const notifsPath = path.join(dir, 'phone-notifications.jsonl');
     const doFetch = fetchImpl || (typeof fetch === 'function' ? fetch : null);
+
+    function activePersona() {
+        if (typeof getPersona === 'function') {
+            try { return getPersona() || null; } catch (_) { return null; }
+        }
+        return null;
+    }
 
     function listGeofencePlaces() {
         const raw = typeof listPlaces === 'function' ? (listPlaces() || []) : [];
@@ -84,6 +128,28 @@ function createMobileContextManager({ dataDir, listPlaces, fetchImpl } = {}) {
             .filter(Boolean);
     }
 
+    function detectOverlappingPlaces() {
+        const places = listGeofencePlaces();
+        const overlaps = [];
+        for (let i = 0; i < places.length; i += 1) {
+            for (let j = i + 1; j < places.length; j += 1) {
+                const a = places[i];
+                const b = places[j];
+                const distM = Math.round(haversineM(a.lat, a.lng, b.lat, b.lng));
+                const combinedR = Math.max(a.radius_m, b.radius_m, OVERLAP_DISTANCE_M);
+                if (distM < combinedR) {
+                    overlaps.push({
+                        a: { id: a.id, name: a.name, lat: a.lat, lng: a.lng, radius_m: a.radius_m },
+                        b: { id: b.id, name: b.name, lat: b.lat, lng: b.lng, radius_m: b.radius_m },
+                        distanceM: distM,
+                        severity: distM <= 40 ? 'duplicate' : 'overlap',
+                    });
+                }
+            }
+        }
+        return overlaps;
+    }
+
     function getGeofenceRules() {
         try {
             if (!fs.existsSync(rulesPath)) return [];
@@ -105,6 +171,50 @@ function createMobileContextManager({ dataDir, listPlaces, fetchImpl } = {}) {
         return { ok: true, rules: arr };
     }
 
+    function setPlaceMute(placeId, muted = true) {
+        const pid = String(placeId || '').trim();
+        if (!pid) throw new Error('placeId is required');
+        const rules = getGeofenceRules().filter((r) => !(r && r.placeId === pid && r.action === 'mute'));
+        if (muted) {
+            rules.push({ placeId: pid, transition: '*', action: 'mute' });
+        }
+        setGeofenceRules(rules);
+        return { ok: true, placeId: pid, muted: !!muted, rules };
+    }
+
+    function listGeofenceEvents({ limit = 50 } = {}) {
+        const lim = Math.max(1, Math.min(MAX_GEOFENCE_EVENTS, Number(limit) || 50));
+        const rows = readJsonl(eventsPath);
+        return { ok: true, events: rows.slice(-lim).reverse(), total: rows.length };
+    }
+
+    function getGeofenceState() {
+        const rows = readJsonl(eventsPath);
+        const byPlace = {};
+        for (const e of rows) {
+            if (!e || !e.placeId) continue;
+            byPlace[e.placeId] = {
+                placeId: e.placeId,
+                placeName: e.placeName || e.placeId,
+                transition: e.transition,
+                ts: e.ts,
+                suppressed: !!e.suppressed,
+                reason: e.reason || null,
+            };
+        }
+        const rules = getGeofenceRules();
+        const mutedPlaceIds = rules
+            .filter((r) => r && r.action === 'mute' && r.placeId)
+            .map((r) => r.placeId);
+        return {
+            ok: true,
+            states: byPlace,
+            mutedPlaceIds,
+            overlaps: detectOverlappingPlaces(),
+            recentEvents: rows.slice(-20).reverse(),
+        };
+    }
+
     async function recordGeofenceEvent(ev = {}) {
         const transition = String(ev.transition || '').toLowerCase();
         if (!ALLOWED_TRANSITIONS.has(transition)) {
@@ -116,16 +226,68 @@ function createMobileContextManager({ dataDir, listPlaces, fetchImpl } = {}) {
         const lng = Number.isFinite(Number(ev.lng)) ? Number(ev.lng) : null;
         const ts = Number.isFinite(Number(ev.ts)) ? Number(ev.ts) : Date.now();
 
-        const entry = { placeId, placeName, transition, lat, lng, ts };
+        const places = listGeofencePlaces();
+        const placeById = new Map(places.map((p) => [p.id, p]));
+        const curPlace = placeById.get(placeId) || null;
         const events = readJsonl(eventsPath);
-        const repeat = events.some((e) => e && e.placeId === placeId && e.transition === transition
-            && Math.abs(ts - Number(e.ts || 0)) < GEOFENCE_DEDUPE_MS);
-        if (repeat) return { ok: true, spoken: null, suppressed: true };
-        events.push(entry);
-        const trimmed = events.length > MAX_GEOFENCE_EVENTS
-            ? events.slice(events.length - MAX_GEOFENCE_EVENTS)
-            : events;
-        writeJsonl(eventsPath, trimmed);
+
+        // 1) Cooldown: exact same place + same transition inside 10 min (even if a quick exit/enter flickered)
+        const recentSame = events.some((e) => e && e.placeId === placeId && e.transition === transition
+            && !e.suppressed && Math.abs(ts - Number(e.ts || 0)) < GEOFENCE_DEDUPE_MS);
+        if (recentSame) {
+            return { ok: true, spoken: null, suppressed: true, reason: 'cooldown_10m' };
+        }
+
+        // 2) Stateful transition guard: if the last non-suppressed event for this place is ALREADY the same
+        //    transition (e.g. enter -> enter without exit because the app reopened or service restarted),
+        //    suppress unless GPS telemetry proves the phone genuinely left the geofence in between.
+        let lastForPlace = null;
+        for (let i = events.length - 1; i >= 0; i -= 1) {
+            const e = events[i];
+            if (e && e.placeId === placeId && (e.transition === 'enter' || e.transition === 'exit')) {
+                lastForPlace = e;
+                break;
+            }
+        }
+        if (lastForPlace && lastForPlace.transition === transition && (transition === 'enter' || transition === 'exit')) {
+            const elapsed = ts - Number(lastForPlace.ts || 0);
+            let verifiedMoved = false;
+            if (transition === 'enter' && elapsed >= GEOFENCE_DEDUPE_MS && typeof hasLeftPlaceSince === 'function' && curPlace) {
+                try {
+                    verifiedMoved = !!hasLeftPlaceSince(curPlace, Number(lastForPlace.ts || 0), ts);
+                } catch (_) {
+                    verifiedMoved = false;
+                }
+            }
+            if (!verifiedMoved && elapsed < SAME_STATE_SUPPRESS_MS) {
+                return { ok: true, spoken: null, suppressed: true, reason: 'already_in_state' };
+            }
+        }
+
+        // 3) Overlapping-place guard: if another saved place within 120 m just fired the same transition
+        //    within 25 s (e.g. Home & Work pinned at the same spot), record it as suppressed so TTS does not double-speak.
+        let overlapWith = null;
+        const curLat = curPlace ? curPlace.lat : lat;
+        const curLng = curPlace ? curPlace.lng : lng;
+        if (curLat != null && curLng != null) {
+            for (let i = events.length - 1; i >= 0; i -= 1) {
+                const e = events[i];
+                if (!e || e.suppressed) continue;
+                const dt = Math.abs(ts - Number(e.ts || 0));
+                if (dt > OVERLAP_WINDOW_MS) {
+                    if (ts - Number(e.ts || 0) > OVERLAP_WINDOW_MS) break;
+                    continue;
+                }
+                if (e.placeId === placeId || e.transition !== transition) continue;
+                const otherPlace = placeById.get(e.placeId) || null;
+                const oLat = otherPlace ? otherPlace.lat : (Number.isFinite(Number(e.lat)) ? Number(e.lat) : null);
+                const oLng = otherPlace ? otherPlace.lng : (Number.isFinite(Number(e.lng)) ? Number(e.lng) : null);
+                if (oLat != null && oLng != null && haversineM(curLat, curLng, oLat, oLng) <= OVERLAP_DISTANCE_M) {
+                    overlapWith = e.placeName || e.placeId;
+                    break;
+                }
+            }
+        }
 
         const rules = getGeofenceRules();
         const matched = rules.filter((r) => {
@@ -135,9 +297,31 @@ function createMobileContextManager({ dataDir, listPlaces, fetchImpl } = {}) {
             return pidMatch && trMatch;
         });
 
+        const mutedByRule = matched.some((r) => r.action === 'mute' || r.silent === true);
+
+        const entry = {
+            placeId,
+            placeName,
+            transition,
+            lat,
+            lng,
+            ts,
+            ...(overlapWith ? { suppressed: true, reason: 'overlap_place', overlapWith } : {}),
+            ...(!overlapWith && mutedByRule ? { suppressed: true, reason: 'muted_by_rule' } : {}),
+        };
+        events.push(entry);
+        const trimmed = events.length > MAX_GEOFENCE_EVENTS
+            ? events.slice(events.length - MAX_GEOFENCE_EVENTS)
+            : events;
+        writeJsonl(eventsPath, trimmed);
+
+        if (overlapWith) {
+            return { ok: true, spoken: null, suppressed: true, reason: 'overlap_place', overlapWith };
+        }
+
         let spoken = null;
         for (const r of matched) {
-            if (!spoken && r.message) spoken = String(r.message);
+            if (!spoken && r.message && !mutedByRule) spoken = String(r.message);
             if (r.action === 'webhook' && typeof r.url === 'string' && /^https?:\/\//i.test(r.url) && doFetch) {
                 const ctrl = new AbortController();
                 const timer = setTimeout(() => ctrl.abort(), 3000);
@@ -156,9 +340,12 @@ function createMobileContextManager({ dataDir, listPlaces, fetchImpl } = {}) {
             }
         }
 
+        if (mutedByRule) {
+            return { ok: true, spoken: null, suppressed: true, reason: 'muted_by_rule' };
+        }
+
         if (!spoken) {
-            if (transition === 'enter') spoken = `ถึง${placeName}แล้วครับ`;
-            else if (transition === 'exit') spoken = `ออกจาก${placeName}แล้วครับ`;
+            spoken = formatDefaultSpoken(placeName, transition, activePersona());
         }
 
         return { ok: true, spoken };
@@ -276,9 +463,13 @@ function createMobileContextManager({ dataDir, listPlaces, fetchImpl } = {}) {
 
     return {
         listGeofencePlaces,
+        detectOverlappingPlaces,
         recordGeofenceEvent,
         getGeofenceRules,
         setGeofenceRules,
+        setPlaceMute,
+        listGeofenceEvents,
+        getGeofenceState,
         ingestPhoneNotifications,
         listPhoneNotifications,
         saveShare,
@@ -286,4 +477,4 @@ function createMobileContextManager({ dataDir, listPlaces, fetchImpl } = {}) {
     };
 }
 
-module.exports = { createMobileContextManager };
+module.exports = { createMobileContextManager, formatDefaultSpoken };

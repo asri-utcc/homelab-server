@@ -68,22 +68,94 @@ test('geofence rules set/get and event triggers spoken + webhook', async () => {
     }
 });
 
-test('geofence repeat of same place+transition within 10 min is suppressed (no phantom "arrived" voice)', async () => {
+test('geofence stateful guard suppresses phantom repeat enters even hours later unless exited or telemetry moved', async () => {
     const dir = makeTempDir();
     try {
-        const mgr = createMobileContextManager({ dataDir: dir, listPlaces: () => [] });
+        let movedAway = false;
+        const places = [
+            { id: 'home', name: 'บ้าน', lat: 6.38614, lng: 101.51611, radius_m: 150 },
+            { id: 'far_work', name: 'ออฟฟิศไกล', lat: 6.42, lng: 101.55, radius_m: 150 },
+        ];
+        const mgr = createMobileContextManager({
+            dataDir: dir,
+            listPlaces: () => places,
+            hasLeftPlaceSince: () => movedAway,
+        });
         const t0 = 1_000_000_000_000;
-        const first = await mgr.recordGeofenceEvent({ placeId: 'home', placeName: 'บ้าน', transition: 'enter', ts: t0 });
+        const first = await mgr.recordGeofenceEvent({ placeId: 'home', placeName: 'บ้าน', transition: 'enter', lat: 6.38614, lng: 101.51611, ts: t0 });
         assert.equal(first.spoken, 'ถึงบ้านแล้วครับ');
-        const again = await mgr.recordGeofenceEvent({ placeId: 'home', placeName: 'บ้าน', transition: 'enter', ts: t0 + 60_000 });
-        assert.equal(again.ok, true);
-        assert.equal(again.spoken, null);
-        assert.equal(again.suppressed, true);
-        // different place at the same instant is a separate place, and a later real arrival still speaks
-        const other = await mgr.recordGeofenceEvent({ placeId: 'work', placeName: 'ที่ทำงาน', transition: 'enter', ts: t0 + 60_000 });
-        assert.equal(other.spoken, 'ถึงที่ทำงานแล้วครับ');
-        const later = await mgr.recordGeofenceEvent({ placeId: 'home', placeName: 'บ้าน', transition: 'enter', ts: t0 + 11 * 60_000 });
-        assert.equal(later.spoken, 'ถึงบ้านแล้วครับ');
+
+        // Reopen app 1 minute later -> suppressed (cooldown)
+        const again1m = await mgr.recordGeofenceEvent({ placeId: 'home', placeName: 'บ้าน', transition: 'enter', lat: 6.38614, lng: 101.51611, ts: t0 + 60_000 });
+        assert.equal(again1m.suppressed, true);
+        assert.equal(again1m.spoken, null);
+
+        // Reopen app 2 hours later while STILL at home -> suppressed (already_in_state!)
+        const again2h = await mgr.recordGeofenceEvent({ placeId: 'home', placeName: 'บ้าน', transition: 'enter', lat: 6.38614, lng: 101.51611, ts: t0 + 2 * 3600_000 });
+        assert.equal(again2h.suppressed, true);
+        assert.equal(again2h.reason, 'already_in_state');
+        assert.equal(again2h.spoken, null);
+
+        // Separate far place speaks normally
+        const far = await mgr.recordGeofenceEvent({ placeId: 'far_work', placeName: 'ออฟฟิศไกล', transition: 'enter', lat: 6.42, lng: 101.55, ts: t0 + 2 * 3600_000 + 5000 });
+        assert.equal(far.spoken, 'ถึงออฟฟิศไกลแล้วครับ');
+
+        // Real exit then return after >10 min speaks normally
+        const ex = await mgr.recordGeofenceEvent({ placeId: 'home', placeName: 'บ้าน', transition: 'exit', lat: 6.39, lng: 101.52, ts: t0 + 3 * 3600_000 });
+        assert.equal(ex.spoken, 'ออกจากบ้านแล้วครับ');
+        const ret = await mgr.recordGeofenceEvent({ placeId: 'home', placeName: 'บ้าน', transition: 'enter', lat: 6.38614, lng: 101.51611, ts: t0 + 3 * 3600_000 + 15 * 60_000 });
+        assert.equal(ret.spoken, 'ถึงบ้านแล้วครับ');
+
+        // Missed exit broadcast, but telemetry proves phone genuinely left and returned -> speaks!
+        movedAway = true;
+        const retMissedExit = await mgr.recordGeofenceEvent({ placeId: 'home', placeName: 'บ้าน', transition: 'enter', lat: 6.38614, lng: 101.51611, ts: t0 + 5 * 3600_000 });
+        assert.equal(retMissedExit.spoken, 'ถึงบ้านแล้วครับ');
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('overlapping places suppress double announcement, mute rule silences place, and persona voice adapts', async () => {
+    const dir = makeTempDir();
+    try {
+        let persona = { id: 'aiteng', name: 'ไอ้เท่ง' };
+        const places = [
+            { id: 'home', name: 'บ้านของนายท่าน', lat: 6.38614, lng: 101.5161127, radius_m: 150 },
+            { id: 'work', name: 'ที่ทำงานของนายท่าน', lat: 6.3861373, lng: 101.5161246, radius_m: 150 },
+        ];
+        const mgr = createMobileContextManager({
+            dataDir: dir,
+            listPlaces: () => places,
+            getPersona: () => persona,
+        });
+
+        const overlaps = mgr.detectOverlappingPlaces();
+        assert.equal(overlaps.length, 1);
+        assert.equal(overlaps[0].severity, 'duplicate');
+        assert.ok(overlaps[0].distanceM <= 5);
+
+        const t0 = 1_700_000_000_000;
+        const first = await mgr.recordGeofenceEvent({ placeId: 'home', placeName: 'บ้านของนายท่าน', transition: 'enter', lat: 6.38614, lng: 101.5161127, ts: t0 });
+        assert.equal(first.spoken, 'ถึงบ้านแล้วโว้ย');
+
+        // Second overlapping place fires at the exact same instant -> suppressed!
+        const second = await mgr.recordGeofenceEvent({ placeId: 'work', placeName: 'ที่ทำงานของนายท่าน', transition: 'enter', lat: 6.38614, lng: 101.5161127, ts: t0 });
+        assert.equal(second.suppressed, true);
+        assert.equal(second.reason, 'overlap_place');
+        assert.equal(second.spoken, null);
+
+        // Mute home -> exit is silent
+        mgr.setPlaceMute('home', true);
+        const mutedExit = await mgr.recordGeofenceEvent({ placeId: 'home', placeName: 'บ้านของนายท่าน', transition: 'exit', ts: t0 + 30 * 60_000 });
+        assert.equal(mutedExit.suppressed, true);
+        assert.equal(mutedExit.reason, 'muted_by_rule');
+        assert.equal(mutedExit.spoken, null);
+
+        // Unmute and switch back to Wahid
+        mgr.setPlaceMute('home', false);
+        persona = { id: 'wahid', name: 'วาฮิด' };
+        const wahidEnter = await mgr.recordGeofenceEvent({ placeId: 'home', placeName: 'บ้านของนายท่าน', transition: 'enter', ts: t0 + 60 * 60_000 });
+        assert.equal(wahidEnter.spoken, 'ถึงบ้านของนายท่านแล้วครับ');
     } finally {
         fs.rmSync(dir, { recursive: true, force: true });
     }

@@ -32,7 +32,7 @@ object GeofenceManager {
         if (!vault.geofenceEnabled) return
         if (!hasRequiredLocationPermissions(appCtx)) return
 
-        val baseUrl = resolveBaseUrl(appCtx, vault)
+        val baseUrl = MobileSyncClient.resolveReachableBaseUrl(appCtx, vault) ?: return
         val places = MobileSyncClient.fetchGeofencePlaces(baseUrl, vault) ?: return
 
         val defaultRadius = vault.geofenceRadiusM.coerceAtLeast(50)
@@ -91,6 +91,16 @@ object GeofenceManager {
         }
     }
 
+    /** Unregisters OS geofences during service teardown while preserving per-place state across restarts. */
+    fun detach(ctx: Context) {
+        val appCtx = ctx.applicationContext
+        try {
+            val pendingIntent = buildPendingIntent(appCtx)
+            LocationServices.getGeofencingClient(appCtx).removeGeofences(pendingIntent)
+        } catch (_: SecurityException) {
+        }
+    }
+
     fun clear(ctx: Context) {
         val appCtx = ctx.applicationContext
         try {
@@ -126,13 +136,6 @@ object GeofenceManager {
             true
         }
         return hasFine && hasBg
-    }
-
-    private fun resolveBaseUrl(ctx: Context, vault: SecureVault): String {
-        val proxy = (ctx.applicationContext as? HomelabApp)
-            ?.tailscale?.state?.value?.localProxyUrl
-            ?.trim()
-        return if (!proxy.isNullOrEmpty()) proxy else vault.targetUrl
     }
 
     private suspend fun <T> Task<T>.awaitSafely(): T? = suspendCancellableCoroutine { cont ->

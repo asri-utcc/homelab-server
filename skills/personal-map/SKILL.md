@@ -14,9 +14,10 @@ departure planning and live in-car alerts.
 - Web UI: `https://homelab.tail285279.ts.net/map` (tabs: สด / หมุด / เส้นทาง / ทริป / 🔗 แชร์ / ตั้งค่า). Deep link to a
   route scan: `/map?to=<ปลายทาง>`.
 - API (local, no auth needed from homelab): `http://172.17.0.1:8090/api/map/*`
-  (`state`, `pins`, `hazards`, `hazards/here`, `hazards/feedback`, `osm-import`, `trips`, `trips/<id>`,
-  `trips/rebuild`, `live`, `route-scan`, `plan-departure`, `search`, `settings`, `alerts`, `simulate`,
-  `test-alert`, `tool`, `share` GET list · POST create/extend · DELETE `?token=<t|all>`).
+  (`state`, `diagnostics`, `geofence`, `geofence/mute`, `pins`, `hazards`, `hazards/here`, `hazards/feedback`,
+  `osm-import`, `trips`, `trips/analytics`, `trips/<id>` GET/PATCH/DELETE, `trips/rebuild`, `live`, `route-scan`,
+  `plan-departure`, `search`, `settings`, `alerts`, `export` JSON/GPX, `import`, `ai/ask`, `ai/history`,
+  `ai/insights`, `ai/route-brief`, `ai/enrich-trip`, `simulate`, `test-alert`, `tool`, `share` GET/POST/DELETE).
 - Phone ingest: `POST /api/mobile/telemetry` (every 15 min) and `POST /api/mobile/location` (Driving Mode batches
   every ~4 s from Homelab Android ≥ v1.6.0). Every fix runs the alert engine.
 - AI Call tool: `personal_map` (actions below) in `voice-call-manager.js`.

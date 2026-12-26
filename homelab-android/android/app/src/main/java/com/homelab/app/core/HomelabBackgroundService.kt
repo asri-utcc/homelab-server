@@ -9,7 +9,7 @@ import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
-import android.webkit.CookieManager
+import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import com.homelab.app.HomelabApp
 import com.homelab.app.call.CallMode
@@ -18,6 +18,7 @@ import com.homelab.app.call.WahidCallService
 import com.homelab.app.context.DrivingHudOverlay
 import com.homelab.app.context.GeofenceManager
 import com.homelab.app.context.ScaleBleScanner
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -27,15 +28,15 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import okhttp3.OkHttpClient
+import okhttp3.Call
 import okhttp3.Request
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.URLEncoder
-import java.util.concurrent.TimeUnit
 
 data class BgServiceUiState(
     val running: Boolean = false,
@@ -50,17 +51,13 @@ class HomelabBackgroundService : Service() {
     private var sseJob: Job? = null
     private var syncJob: Job? = null
     private var geofenceJob: Job? = null
+    private var netWatchJob: Job? = null
+    @Volatile private var activeSseCall: Call? = null
     @Volatile private var authPausedByCircuitBreaker: Boolean = false
     @Volatile private var consecutiveAuthFails: Int = 0
+    @Volatile private var startedWithLocationFgs: Boolean = false
 
-    private val sseClient = OkHttpClient.Builder()
-        .followRedirects(false)
-        .followSslRedirects(false)
-        .connectTimeout(15, TimeUnit.SECONDS)
-        // Server pings every SSE_HEARTBEAT_SEC; three missed pings = dead stream → reconnect
-        .readTimeout(SSE_HEARTBEAT_SEC * 3L + 30L, TimeUnit.SECONDS)
-        .retryOnConnectionFailure(true)
-        .build()
+    private val sseClient = SharedHttpClient.newSseClient(SSE_HEARTBEAT_SEC * 3L + 30L)
 
     private var powerReceiverRegistered = false
     private val powerReceiver = object : BroadcastReceiver() {
@@ -94,6 +91,11 @@ class HomelabBackgroundService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        // Upgrade FGS type immediately if location permission was granted after service started
+        if (!startedWithLocationFgs && TelemetryCollector.hasLocationPermission(this)) {
+            startForegroundSafely(_status.value.statusLine.ifBlank { "กำลังเชื่อมต่อ Homelab..." })
+        }
+
         // Reset auth circuit breaker whenever user explicitly starts/syncs/updates settings
         if (action == ACTION_START || action == ACTION_SYNC_NOW || action == ACTION_RESET_AUTH) {
             consecutiveAuthFails = 0
@@ -103,26 +105,45 @@ class HomelabBackgroundService : Service() {
         if (app.vault.setupCompleted) {
             app.tailscale.start(app.vault)
         }
-        if (action == ACTION_SYNC_NOW) {
-            scope.launch { performFullSync(forceHealth = true, forcePhotos = false, healthDaysBack = 7L) }
-        }
-        if (action == ACTION_SYNC_PHOTOS) {
-            scope.launch { performFullSync(forceHealth = false, forcePhotos = true) }
+        when (action) {
+            ACTION_SYNC_NOW -> {
+                scope.launch { performFullSync(forceHealth = true, forcePhotos = false, healthDaysBack = 7L) }
+            }
+            ACTION_SYNC_PHOTOS -> {
+                scope.launch { performFullSync(forceHealth = false, forcePhotos = true) }
+            }
+            ACTION_REFRESH_DRIVING_MODE -> {
+                refreshDrivingModeWorker(app)
+            }
+            ACTION_FLUSH_QUEUE -> {
+                scope.launch {
+                    val base = MobileSyncClient.resolveReachableBaseUrl(this@HomelabBackgroundService, app.vault)
+                    if (!base.isNullOrBlank()) {
+                        val flushed = OfflineQueue.flush(this@HomelabBackgroundService, base, app.vault)
+                        if (flushed > 0) {
+                            _status.value = _status.value.copy(lastSyncMessage = "ส่งคิวออฟไลน์แล้ว $flushed รายการ")
+                        }
+                    }
+                }
+            }
         }
         return START_STICKY
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
-        // Android 15 (targetSdk 35) dataSync FGS 6-hour quota safety: stop gracefully instead of RemoteServiceException
+        // Safety net if OS enforces a timeout on fallback dataSync FGS: stop cleanly without RemoteServiceException
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf(startId)
     }
 
     override fun onDestroy() {
         _status.value = BgServiceUiState(running = false, sseConnected = false, statusLine = "ปิดบริการเบื้องหลังแล้ว")
+        runCatching { activeSseCall?.cancel() }
+        activeSseCall = null
         sseJob?.cancel()
         syncJob?.cancel()
         geofenceJob?.cancel()
+        netWatchJob?.cancel()
         ChargeDiagnostics.cancelPlugSession()
         if (powerReceiverRegistered) {
             runCatching { unregisterReceiver(powerReceiver) }
@@ -139,25 +160,51 @@ class HomelabBackgroundService : Service() {
 
     private fun startForegroundSafely(text: String) {
         val notif = NotificationHelper.buildServiceNotification(this, text)
+        val withLocation = TelemetryCollector.hasLocationPermission(this)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            // Android 14/15/16: SPECIAL_USE avoids the 6h/24h dataSync FGS timeout kill on Android 15+!
+            val primaryType = if (withLocation) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+            } else {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            }
+            val ok = runCatching {
+                startForeground(NotificationHelper.SERVICE_NOTIF_ID, notif, primaryType)
+            }.isSuccess
+            if (ok) {
+                startedWithLocationFgs = withLocation
+                return
+            }
+            // Fallback without location if background location FGS start is temporarily restricted
+            val specialOnly = runCatching {
+                startForeground(NotificationHelper.SERVICE_NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            }.isSuccess
+            if (specialOnly) {
+                startedWithLocationFgs = false
+                return
+            }
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            // Add the "location" FGS type when permitted so Driving Mode keeps GPS while the app is in background
-            val withLocation = TelemetryCollector.hasLocationPermission(this)
-            val started = withLocation && runCatching {
+            val startedLoc = withLocation && runCatching {
                 startForeground(
                     NotificationHelper.SERVICE_NOTIF_ID,
                     notif,
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
                 )
             }.isSuccess
-            if (!started) {
-                startForeground(
-                    NotificationHelper.SERVICE_NOTIF_ID,
-                    notif,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-                )
+            if (startedLoc) {
+                startedWithLocationFgs = true
+                return
             }
+            startForeground(
+                NotificationHelper.SERVICE_NOTIF_ID,
+                notif,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            )
+            startedWithLocationFgs = false
         } else {
             startForeground(NotificationHelper.SERVICE_NOTIF_ID, notif)
+            startedWithLocationFgs = withLocation
         }
     }
 
@@ -172,20 +219,30 @@ class HomelabBackgroundService : Service() {
         }
     }
 
+    private fun refreshDrivingModeWorker(app: HomelabApp) {
+        val vault = app.vault
+        if (vault.drivingModeEnabled && vault.telemetrySyncEnabled && DrivingModeManager.hasLocationPermission(this)) {
+            runCatching {
+                DrivingModeManager.start(
+                    context = this,
+                    scope = scope,
+                    vault = vault,
+                    baseUrlProvider = { app.tailscale.state.value.localProxyUrl },
+                    onStatus = { line -> if (line != null) updateServiceNotification(line) else refreshStatusBanner(app) }
+                )
+            }
+        } else {
+            runCatching { DrivingModeManager.stop() }
+            refreshStatusBanner(app)
+        }
+    }
+
     private fun launchWorkers() {
         val app = application as HomelabApp
         val vault = app.vault
 
         // Personal Map Driving Mode: high-frequency GPS while driving (speed camera / checkpoint alerts)
-        runCatching {
-            DrivingModeManager.start(
-                context = this,
-                scope = scope,
-                vault = vault,
-                baseUrlProvider = { app.tailscale.state.value.localProxyUrl },
-                onStatus = { line -> if (line != null) updateServiceNotification(line) else refreshStatusBanner(app) }
-            )
-        }
+        refreshDrivingModeWorker(app)
 
         runCatching { ScaleBleScanner.start(this, scope, vault) }
         if (!powerReceiverRegistered) {
@@ -199,8 +256,30 @@ class HomelabBackgroundService : Service() {
             }
         }
         runCatching { DrivingHudOverlay.attach(this, scope, vault) }
+
+        // React instantly to Wi-Fi <-> 5G / offline <-> online transitions:
+        // cancel stalled SSE socket so it reconnects immediately, and flush offline queue on reconnect.
+        netWatchJob = scope.launch {
+            var lastEpoch = NetworkMonitor.state.value.epoch
+            NetworkMonitor.state.collect { snap ->
+                if (snap.epoch == lastEpoch) return@collect
+                lastEpoch = snap.epoch
+                runCatching { activeSseCall?.cancel() }
+                if (snap.online) {
+                    delay(1200L)
+                    val base = MobileSyncClient.resolveReachableBaseUrl(this@HomelabBackgroundService, vault)
+                    if (!base.isNullOrBlank()) {
+                        runCatching { OfflineQueue.flush(this@HomelabBackgroundService, base, vault) }
+                    }
+                }
+            }
+        }
+
         geofenceJob = scope.launch {
             while (isActive) {
+                if (!NetworkMonitor.state.value.online) {
+                    NetworkMonitor.state.first { it.online }
+                }
                 val tsState = app.tailscale.state.value
                 if (!vault.directMode && (tsState.status != TunnelStatus.CONNECTED || tsState.localProxyUrl.isBlank())) {
                     delay(10_000L)
@@ -212,21 +291,27 @@ class HomelabBackgroundService : Service() {
             }
         }
 
-        // Worker 1: Persistent SSE Notification Listener
+        // Worker 1: Persistent SSE Notification Listener (network-aware, zero-WebView cookie store)
         sseJob = scope.launch {
-            var backoffMs = 3000L
+            var backoffMs = 2500L
             while (isActive) {
+                if (!NetworkMonitor.state.value.online) {
+                    _status.value = _status.value.copy(sseConnected = false)
+                    updateServiceNotification("ออฟไลน์ · รอสัญญาณเน็ตกลับมา")
+                    NetworkMonitor.state.first { it.online }
+                    backoffMs = 1500L
+                }
+
                 val tsState = app.tailscale.state.value
                 if (tsState.status != TunnelStatus.CONNECTED || tsState.localProxyUrl.isBlank()) {
                     _status.value = _status.value.copy(sseConnected = false)
                     updateServiceNotification("รอเชื่อมต่อ Tailscale...")
-                    delay(4000L)
+                    delay(3500L)
                     continue
                 }
 
                 val baseUrl = tsState.localProxyUrl.trimEnd('/')
-                val cm = CookieManager.getInstance()
-                var cookie = cm.getCookie(baseUrl).orEmpty()
+                var cookie = SessionCookieStore.getCookieHeader(baseUrl)
                 if (cookie.isBlank()) {
                     if (authPausedByCircuitBreaker) {
                         updateServiceNotification("หยุดล็อกอินอัตโนมัติชั่วคราว (รหัสผ่านไม่ตรง — กดตั้งค่า)")
@@ -247,7 +332,7 @@ class HomelabBackgroundService : Service() {
                         consecutiveAuthFails = 0
                         authPausedByCircuitBreaker = false
                     }
-                    cookie = cm.getCookie(baseUrl).orEmpty()
+                    cookie = SessionCookieStore.getCookieHeader(baseUrl)
                 }
 
                 val sinceId = app.vault.lastNotifEventId
@@ -265,7 +350,9 @@ class HomelabBackgroundService : Service() {
                         }
                         .build()
 
-                    sseClient.newCall(req).execute().use { resp ->
+                    val call = sseClient.newCall(req)
+                    activeSseCall = call
+                    call.execute().use { resp ->
                         val contentType = resp.header("Content-Type").orEmpty()
                         val isAuthRedirectOrDenied = resp.code == 401 ||
                             resp.code == 403 ||
@@ -277,11 +364,11 @@ class HomelabBackgroundService : Service() {
                                 delay(30_000L)
                                 return@use
                             }
-                            val authRes = AutoAuthClient.ensureSession(baseUrl, app.vault.dashboardPassword)
+                            val authRes = AutoAuthClient.ensureSession(baseUrl, app.vault.dashboardPassword, forceRefresh = true)
                             if (authRes.authenticated) {
                                 consecutiveAuthFails = 0
                                 authPausedByCircuitBreaker = false
-                                delay(2000L)
+                                delay(1500L)
                             } else {
                                 handleBackgroundAuthFailure(authRes.message)
                                 delay(computeAuthBackoffMs())
@@ -295,7 +382,7 @@ class HomelabBackgroundService : Service() {
                             return@use
                         }
 
-                        backoffMs = 3000L
+                        backoffMs = 2500L
                         consecutiveAuthFails = 0
                         authPausedByCircuitBreaker = false
                         _status.value = _status.value.copy(sseConnected = true)
@@ -334,33 +421,56 @@ class HomelabBackgroundService : Service() {
                             }
                         }
                     }
+                } catch (ce: CancellationException) {
+                    throw ce
                 } catch (_: Throwable) {
                     // Reconnect on tunnel / network drop
+                } finally {
+                    activeSseCall = null
                 }
 
                 _status.value = _status.value.copy(sseConnected = false)
-                delay(backoffMs)
-                backoffMs = (backoffMs * 2).coerceAtMost(25000L)
+                if (NetworkMonitor.state.value.online) {
+                    delay(backoffMs)
+                    backoffMs = (backoffMs * 2).coerceAtMost(25000L)
+                }
             }
         }
 
-        // Worker 2: Periodic Phone Telemetry (15m) + Health Connect Sync (30m, 2 days back; 7 days every 6h)
+        // Worker 2: Adaptive Phone Telemetry (15m active / 30m screen-off battery) + Health Connect Sync (30m)
         // Cycle 0 always uses 2 days back so startup immediately delivers today's fresh steps + aggregates.
         syncJob = scope.launch {
             delay(5000L)
             var cycle = 0
+            var lastHealthSyncAtMs = 0L
             while (isActive) {
+                if (!NetworkMonitor.state.value.online) {
+                    NetworkMonitor.state.first { it.online }
+                    delay(2000L)
+                }
                 val tsState = app.tailscale.state.value
                 if (tsState.status == TunnelStatus.CONNECTED && tsState.localProxyUrl.isNotBlank()) {
                     val baseUrl = tsState.localProxyUrl
+                    val now = System.currentTimeMillis()
+                    val needHealth = (cycle == 0) || (now - lastHealthSyncAtMs >= 30L * 60L * 1000L)
+                    if (needHealth) lastHealthSyncAtMs = now
                     performFullSync(
-                        forceHealth = (cycle % 2 == 0),
+                        forceHealth = needHealth,
                         forcePhotos = false,
-                        healthDaysBack = if (cycle > 0 && cycle % 24 == 0) 7L else 2L
+                        healthDaysBack = if (cycle > 0 && cycle % 16 == 0) 7L else 2L
                     )
                     runCatching { OfflineQueue.flush(this@HomelabBackgroundService, baseUrl, vault) }
                     cycle++
-                    delay(15 * 60 * 1000L) // Every 15 minutes
+
+                    val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+                    val screenOn = pm?.isInteractive == true
+                    val charging = PhoneDataProvider.isCharging(this@HomelabBackgroundService)
+                    val intervalMin = when {
+                        vault.batterySaverMode && !charging -> 30L
+                        !screenOn && !charging && !DrivingModeManager.uiState.active -> 30L
+                        else -> 15L
+                    }
+                    delay(intervalMin * 60L * 1000L)
                 } else {
                     delay(20_000L)
                 }
@@ -373,7 +483,8 @@ class HomelabBackgroundService : Service() {
         when (eventName) {
             "hello" -> {
                 val latest = json.optLong("latestId", 0L)
-                if (app.vault.lastNotifEventId <= 0L && latest > 0L) {
+                // Also reset if server sequence rotated/restarted lower than stored watermark
+                if (latest > 0L && (app.vault.lastNotifEventId <= 0L || latest < app.vault.lastNotifEventId)) {
                     app.vault.lastNotifEventId = latest
                 }
             }
@@ -428,7 +539,8 @@ class HomelabBackgroundService : Service() {
                 if (id > 0L) app.vault.lastNotifEventId = id
 
                 val type = json.optString("type", "general")
-                val title = json.optString("title", "วาฮิด Homelab")
+                val fallbackName = app.vault.cachedPersonaName.ifBlank { "Homelab AI" }
+                val title = json.optString("title", fallbackName)
                 val body = json.optString("body", "แตะเพื่อเปิดดูรายละเอียด")
                 val url = json.optString("url", "/gemini")
                 val tag = json.optString("tag", "")
@@ -442,7 +554,7 @@ class HomelabBackgroundService : Service() {
 
                 if (type == "incoming_call") {
                     val callId = extra?.optString("callId").orEmpty().ifBlank { "call_$id" }
-                    val callerName = extra?.optString("callerName").orEmpty().ifBlank { "วาฮิด (Homelab)" }
+                    val callerName = extra?.optString("callerName").orEmpty().ifBlank { fallbackName }
                     val reason = extra?.optString("reason").orEmpty()
                     val summary = extra?.optString("summary").orEmpty().ifBlank { body }
                     val urgency = extra?.optString("urgency").orEmpty().ifBlank { "important" }
@@ -561,10 +673,12 @@ class HomelabBackgroundService : Service() {
         const val ACTION_SYNC_NOW = "com.homelab.app.action.SYNC_NOW"
         const val ACTION_SYNC_PHOTOS = "com.homelab.app.action.SYNC_PHOTOS"
         const val ACTION_RESET_AUTH = "com.homelab.app.action.RESET_AUTH"
+        const val ACTION_REFRESH_DRIVING_MODE = "com.homelab.app.action.REFRESH_DRIVING_MODE"
+        const val ACTION_FLUSH_QUEUE = "com.homelab.app.action.FLUSH_QUEUE"
         const val ACTION_STOP = "com.homelab.app.action.STOP_BG"
 
-        // Was a fixed 20 s server ping; every ping wakes the radio + CPU through the tunnel
-        private const val SSE_HEARTBEAT_SEC = 90
+        // 120s heartbeat (well within server's 300s cap) cuts cellular radio wakeups another 25%
+        private const val SSE_HEARTBEAT_SEC = 120
 
         private val _status = MutableStateFlow(BgServiceUiState())
         val status: StateFlow<BgServiceUiState> = _status.asStateFlow()
@@ -581,6 +695,16 @@ class HomelabBackgroundService : Service() {
 
         fun triggerPhotoIndexSync(context: Context) {
             val intent = Intent(context, HomelabBackgroundService::class.java).setAction(ACTION_SYNC_PHOTOS)
+            runCatching { ContextCompat.startForegroundService(context, intent) }
+        }
+
+        fun refreshDrivingMode(context: Context) {
+            val intent = Intent(context, HomelabBackgroundService::class.java).setAction(ACTION_REFRESH_DRIVING_MODE)
+            runCatching { ContextCompat.startForegroundService(context, intent) }
+        }
+
+        fun flushOfflineQueue(context: Context) {
+            val intent = Intent(context, HomelabBackgroundService::class.java).setAction(ACTION_FLUSH_QUEUE)
             runCatching { ContextCompat.startForegroundService(context, intent) }
         }
 

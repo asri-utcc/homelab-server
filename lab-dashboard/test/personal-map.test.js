@@ -224,6 +224,74 @@ async function run() {
         assert.equal(res.ok, true, JSON.stringify(res));
     });
 
+    await check('filterGpsSpikes drops teleport glitches and trip update/analytics/export/import work', () => {
+        const t0 = Date.parse('2026-12-21T09:00:00+07:00');
+        const spiked = [
+            { ts: t0, lat: BASE.lat, lng: BASE.lng, accuracy_m: 10 },
+            { ts: t0 + 2000, lat: north(5000), lng: BASE.lng, accuracy_m: 15 }, // 9000 km/h teleport glitch
+            { ts: t0 + 4000, lat: north(30), lng: BASE.lng, accuracy_m: 10 },
+        ];
+        const cleaned = map.filterGpsSpikes(spiked);
+        assert.equal(cleaned.length, 2, 'teleport spike filtered');
+
+        // Insert a trip and test metadata edit + analytics + GPX + import
+        db().prepare(`INSERT INTO map_trips (start_ts, end_ts, start_lat, start_lng, end_lat, end_lng, start_label, end_label, distance_km, duration_min, moving_min, max_speed_kmh, avg_speed_kmh, points, polyline_json, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, 'บ้าน', 'ตลาด', 6.4, 15, 11, 52, 25.6, 2, ?, ?)`).run(
+            t0, t0 + 900000, BASE.lat, BASE.lng, north(3000), BASE.lng,
+            JSON.stringify([[BASE.lat, BASE.lng, t0, 20], [north(3000), BASE.lng, t0 + 900000, 30]]), Date.now());
+        const trips = map.listTrips({ days: 3650 });
+        assert.ok(trips.length >= 1);
+        const updated = map.updateTrip(trips[0].id, { title: 'ไปซื้อของตลาด', category: 'errand', tags: ['ตลาด', 'ธุระ'], fuel_cost_thb: 40, notes: 'ซื้อกับข้าว' });
+        assert.equal(updated.title, 'ไปซื้อของตลาด');
+        assert.equal(updated.category, 'errand');
+        assert.deepEqual(updated.tags, ['ตลาด', 'ธุระ']);
+        assert.equal(updated.fuel_cost_thb, 40);
+
+        const gpx = map.exportGpx(updated);
+        assert.match(gpx, /<gpx/);
+        assert.match(gpx, /ไปซื้อของตลาด/);
+
+        const an = map.tripAnalytics({ days: 3650 });
+        assert.ok(an.tripsCount >= 1);
+        assert.ok(an.totalKm >= 6.4);
+        assert.ok(an.drivingScore >= 55 && an.drivingScore <= 100);
+
+        const imp = map.importMapData({
+            places: [{ name: 'ร้านกาแฟทดสอบ', category: 'cafe', lat: north(1000), lng: BASE.lng, notes: 'ลาเต้อร่อย' }],
+            hazards: [{ category: 'speed_camera', name: 'กล้องนำเข้า', lat: north(2000), lng: BASE.lng, maxspeed_kmh: 90 }],
+        });
+        assert.equal(imp.placesAdded, 1);
+        assert.equal(imp.hazardsAdded, 1);
+    });
+
+    await check('AI Map Copilot intent detection, diagnostics, insights, route brief & ask fallback work cleanly', async () => {
+        const { detectRouteIntent } = require('../map-ai-copilot');
+        const i1 = detectRouteIntent('ทางไปนราธิวาสไป-กลับมีด่านตรงไหน');
+        assert.equal(i1.to, 'นราธิวาส');
+        assert.equal(i1.roundTrip, true);
+        const i2 = detectRouteIntent('ไปหาดใหญ่ถึง 17:30 ต้องออกกี่โมง');
+        assert.equal(i2.to, 'หาดใหญ่');
+        assert.equal(i2.arriveBy, '17:30');
+
+        const { mgr } = makeManager();
+        const diag = mgr.getDiagnostics();
+        assert.equal(diag.ok, true);
+        assert.ok(Array.isArray(diag.checks));
+
+        const insights = await mgr.aiCopilot.generateInsights({ days: 30, force: true });
+        assert.equal(insights.ok, true);
+        assert.ok(insights.headline.length > 5);
+        assert.ok(Array.isArray(insights.tips));
+
+        const brief = await mgr.aiCopilot.briefRoute({ from: { lat: BASE.lat, lng: BASE.lng, label: 'A' }, to: { lat: north(5000), lng: BASE.lng, label: 'B' } });
+        assert.equal(brief.ok, true);
+        assert.ok(brief.summary.length > 5);
+
+        const asked = await mgr.aiCopilot.ask({ message: 'สรุปการเดินทางให้หน่อย' });
+        assert.equal(asked.ok, true);
+        assert.ok(asked.reply.length > 5);
+    });
+
     console.log(`\npersonal-map: ${passed} checks passed`);
 }
 

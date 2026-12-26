@@ -25,6 +25,9 @@ const USAGE = `personal-map — แผนที่ส่วนตัวของ
                                                  บันทึกตำแหน่งปัจจุบันเป็นสถานที่
   personal-map near <สถานที่> [--radius กม.]      กล้อง/ด่านรอบเมือง/สถานที่
   personal-map trips [--days N]                  ทริปย้อนหลัง
+  personal-map analytics [--days N]              สถิติการเดินทาง + ค่าน้ำมัน + คะแนนขับ
+  personal-map diagnostics                       ตรวจสุขภาพระบบจับตำแหน่ง & Geofence (หมุดซ้ำ/แอป)
+  personal-map ask "<คำถาม>"                     ถาม AI Map Copilot (เส้นทาง/ทริป/จุดเสี่ยง)
   personal-map alerts [--limit N]                ประวัติการเตือน
   personal-map osm-import [--scope th|south]     นำเข้ากล้อง/ด่านจาก OpenStreetMap
   personal-map share [ชั่วโมง] [--label X] [--trail นาที] [--no-speed]
@@ -65,6 +68,9 @@ async function direct(action, args) {
     const map = require('../personal-map-manager');
     const mgr = map.createPersonalMapManager({});
     if (action === 'live') return mgr.liveSnapshot();
+    if (action === 'diagnostics') return mgr.getDiagnostics();
+    if (action === 'analytics') return { ok: true, ...map.tripAnalytics({ days: args.days || 30 }) };
+    if (action === 'ask') return mgr.aiCopilot.ask({ message: args.message || '' });
     if (action === 'alerts') return { ok: true, alerts: mgr.listAlerts({ limit: args.limit }) };
     if (action === 'osm-import') return map.importOsmHazards({ scope: args.scope || 'th' });
     return mgr.tool(args);
@@ -124,6 +130,16 @@ function printOut(cmd, r) {
             for (const a of r.alerts) console.log(`${a.date} ${a.hhmm} [${a.kind}/${a.action}] ${a.message}`);
             if (!r.alerts.length) console.log('ยังไม่มีการเตือน');
             return;
+        case 'diagnostics':
+            console.log(`🩺 Personal Map Diagnostics (App v${(r.telemetry && r.telemetry.appVersion) || '?'} · Persona: ${(r.activePersona && r.activePersona.name) || '-'})`);
+            for (const c of r.checks || []) console.log(`  ${c.status === 'ok' ? '✅' : c.status === 'warn' ? '⚠️' : 'ℹ️'} ${c.title} — ${c.detail}`);
+            return;
+        case 'analytics':
+            console.log(`📊 สถิติ ${r.days} วัน: ${r.tripsCount} ทริป · ${r.totalKm} กม. · ~฿${r.estFuelThb} ค่าน้ำมัน · สูงสุด ${r.maxSpeedKmh} กม./ชม. · คะแนน ${r.drivingScore}/100`);
+            return;
+        case 'ask':
+            console.log(`${(r.persona && r.persona.emoji) || '🤖'} ${(r.persona && r.persona.name) || 'AI'} (${r.source || ''}):\n${r.reply}`);
+            return;
         case 'share':
             console.log(r.ok ? `🔗 ${r.url}\n   หมดอายุ ${r.expires_th} น.${r.public_ready ? '' : '\n   ⚠️ เปิด Tailscale Funnel ไม่สำเร็จ — คนนอก tailnet ยังเปิดไม่ได้'}` : `❌ ${r.error}`);
             return;
@@ -161,6 +177,9 @@ async function main() {
             break;
         case 'near': r = await call('tool', { action: 'nearby_pins', near: pos.slice(1).join(' ') || 'current', radius_km: opt.radius != null ? Number(opt.radius) : 15 }); break;
         case 'trips': r = await call('tool', { action: 'recent_trips', days: opt.days != null ? Number(opt.days) : 7 }); break;
+        case 'analytics': r = await call('analytics', { days: opt.days != null ? Number(opt.days) : 30 }, { path: `/api/map/trips/analytics?days=${Number(opt.days) || 30}` }); break;
+        case 'diagnostics': r = await call('diagnostics', {}, { path: '/api/map/diagnostics' }); break;
+        case 'ask': r = await call('ask', { message: pos.slice(1).join(' ') }, { path: '/api/map/ai/ask', body: { message: pos.slice(1).join(' ') } }); break;
         case 'alerts': r = await call('alerts', { limit: opt.limit || 20 }, { path: `/api/map/alerts?limit=${Number(opt.limit) || 20}` }); break;
         case 'osm-import': r = await call('osm-import', { scope: opt.scope || 'th' }, { path: '/api/map/osm-import', body: { scope: opt.scope || 'th' } }); break;
         case 'share':

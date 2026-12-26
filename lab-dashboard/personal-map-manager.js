@@ -21,7 +21,19 @@
 
 const personalDb = require('./personal-db-manager');
 const { createMapShare } = require('./map-share-manager');
+const { createMapAiCopilot } = require('./map-ai-copilot');
 const personaManager = require('./persona-manager');
+
+const TRIP_CATEGORIES = {
+    work: { icon: '💼', th: 'ทำงาน' },
+    family: { icon: '👨‍👩‍👧', th: 'ครอบครัว' },
+    errand: { icon: '🛒', th: 'ธุระ/ซื้อของ' },
+    travel: { icon: '🧳', th: 'ท่องเที่ยว/ต่างจังหวัด' },
+    food: { icon: '🍜', th: 'กินข้าว/คาเฟ่' },
+    health: { icon: '🏥', th: 'สุขภาพ/รพ.' },
+    other: { icon: '🚗', th: 'ทั่วไป' },
+};
+const FUEL_BAHT_PER_KM = 3.2;
 
 const {
     ensureDb,
@@ -161,7 +173,28 @@ function db() {
                 value_json TEXT NOT NULL DEFAULT 'null',
                 updated_at INTEGER NOT NULL DEFAULT 0
             );
+
+            CREATE TABLE IF NOT EXISTS map_ai_chat (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                ts INTEGER NOT NULL,
+                role TEXT NOT NULL,
+                text TEXT NOT NULL DEFAULT '',
+                action_json TEXT DEFAULT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_map_ai_chat_ts ON map_ai_chat(ts DESC);
         `);
+        const tripCols = new Set(d.prepare('PRAGMA table_info(map_trips)').all().map((c) => c.name));
+        for (const [col, def] of [
+            ['title', "TEXT NOT NULL DEFAULT ''"],
+            ['category', "TEXT NOT NULL DEFAULT ''"],
+            ['notes', "TEXT NOT NULL DEFAULT ''"],
+            ['tags_json', "TEXT NOT NULL DEFAULT '[]'"],
+            ['fuel_cost_thb', 'REAL DEFAULT NULL'],
+            ['ai_summary', "TEXT NOT NULL DEFAULT ''"],
+            ['via_label', "TEXT NOT NULL DEFAULT ''"],
+        ]) {
+            if (!tripCols.has(col)) d.exec(`ALTER TABLE map_trips ADD COLUMN ${col} ${def}`);
+        }
         tablesReady = true;
     }
     return d;
@@ -752,34 +785,65 @@ async function routeScan({ from = 'current', to, roundTrip = false, fetchImpl = 
 }
 
 // ── Trips (segmentation from phone_telemetry) ────────────────────────────────
+function filterGpsSpikes(pts) {
+    if (pts.length <= 2) return pts;
+    const clean = [pts[0]];
+    for (let i = 1; i < pts.length; i++) {
+        const prev = clean[clean.length - 1];
+        const p = pts[i];
+        const dt = (p.ts - prev.ts) / 1000;
+        if (dt <= 0) {
+            // Identical or out-of-order timestamp: keep the more accurate sample
+            if ((p.accuracy_m ?? 999) < (prev.accuracy_m ?? 999)) clean[clean.length - 1] = p;
+            continue;
+        }
+        const d = haversineMeters(prev.lat, prev.lng, p.lat, p.lng);
+        const impliedKmh = (d / dt) * 3.6;
+        // Teleport glitch guard: jumping >220 km/h within 30 s (or >1.5 km in <=5 s) is a cell/GPS spike
+        if ((dt < 30 && impliedKmh > 220 && d > 120) || (dt <= 5 && d > 1500)) continue;
+        clean.push(p);
+    }
+    return clean;
+}
+
 function segmentTrips(rows, {
-    moveKmh = 6, stopDwellMin = 8, gapMin = 25, minTripKm = 1, nowMs = Date.now(), maxAccuracyM = 200,
+    moveKmh = 6, stopDwellMin = 8, gapMin = 25, minTripKm = 0.7, nowMs = Date.now(), maxAccuracyM = 200,
 } = {}) {
-    const pts = rows.filter((r) => r.lat != null && r.lng != null && (r.accuracy_m == null || r.accuracy_m <= maxAccuracyM))
+    const rawPts = rows.filter((r) => r.lat != null && r.lng != null && (r.accuracy_m == null || r.accuracy_m <= maxAccuracyM))
         .sort((a, b) => a.ts - b.ts);
+    const pts = filterGpsSpikes(rawPts);
     const trips = [];
     let cur = null;
     let ongoing = null;
     const close = (endIdx) => {
         const seg = cur.points.slice(0, endIdx + 1);
         let dist = 0; let moving = 0; let maxSpd = 0;
+        let furthest = null;
+        let maxFromStart = 0;
+        const start = seg[0];
         for (let i = 1; i < seg.length; i++) {
             const d = haversineMeters(seg[i - 1].lat, seg[i - 1].lng, seg[i].lat, seg[i].lng);
             const dt = (seg[i].ts - seg[i - 1].ts) / 1000;
-            dist += d;
             const spd = dt > 0 ? (d / dt) * 3.6 : 0;
-            if (spd >= moveKmh) moving += dt;
+            if (dt > 0 && spd <= 220) dist += d;
+            if (spd >= moveKmh && spd <= 220) moving += dt;
             const chip = seg[i].speed_mps != null ? seg[i].speed_mps * 3.6 : null;
             const v = chip != null ? chip : (dt >= 3 ? spd : 0);
             if (v < 220) maxSpd = Math.max(maxSpd, v);
+            const fromStart = haversineMeters(start.lat, start.lng, seg[i].lat, seg[i].lng);
+            if (fromStart > maxFromStart) {
+                maxFromStart = fromStart;
+                furthest = { lat: seg[i].lat, lng: seg[i].lng, distM: Math.round(fromStart) };
+            }
         }
-        const start = seg[0];
         const end = seg[seg.length - 1];
         const durMin = (end.ts - start.ts) / 60000;
-        if (dist / 1000 >= minTripKm && durMin >= 2) {
+        const movingMin = moving / 60;
+        if (dist / 1000 >= minTripKm && durMin >= 2 && (movingMin >= 0.5 || dist / 1000 >= 1.2)) {
             trips.push({
                 start_ts: start.ts, end_ts: end.ts,
                 start_lat: start.lat, start_lng: start.lng, end_lat: end.lat, end_lng: end.lng,
+                furthest,
                 distance_km: round(dist / 1000, 2),
                 duration_min: round(durMin, 1),
                 moving_min: round(moving / 60, 1),
@@ -826,8 +890,22 @@ function segmentTrips(rows, {
     return { trips, ongoing };
 }
 
+function furthestPointFromStart(startLat, startLng, pathPts = []) {
+    let best = null;
+    let maxD = 0;
+    for (const pt of pathPts) {
+        if (!Array.isArray(pt) || pt.length < 2) continue;
+        const d = haversineMeters(startLat, startLng, pt[0], pt[1]);
+        if (d > maxD) {
+            maxD = d;
+            best = { lat: pt[0], lng: pt[1], distM: Math.round(d) };
+        }
+    }
+    return best;
+}
+
 let tripBuildRunning = false;
-async function rebuildTrips({ full = false, resolveLabels = true, withOsrm = true, fetchImpl = null, nowMs = Date.now() } = {}) {
+async function rebuildTrips({ full = false, resolveLabels = true, withOsrm = true, repairLoops = true, fetchImpl = null, nowMs = Date.now() } = {}) {
     if (tripBuildRunning) return { ok: false, error: 'busy' };
     tripBuildRunning = true;
     try {
@@ -839,12 +917,17 @@ async function rebuildTrips({ full = false, resolveLabels = true, withOsrm = tru
             WHERE lat IS NOT NULL AND lng IS NOT NULL AND ts >= ? ORDER BY ts ASC`).all(since);
         const { trips, ongoing } = segmentTrips(rows, { nowMs });
         let inserted = 0;
+        let repaired = 0;
         let osrmCalls = 0;
         let geoCalls = 0;
         for (const t of trips) {
             if (t.start_ts <= lastEnd) continue;
+            const isLoop = haversineMeters(t.start_lat, t.start_lng, t.end_lat, t.end_lng) < 500
+                && t.furthest && t.furthest.distM >= 400;
             if (resolveLabels && geoCalls < 6) {
-                for (const [la, ln] of [[t.start_lat, t.start_lng], [t.end_lat, t.end_lng]]) {
+                const coordsToGeo = [[t.start_lat, t.start_lng], [t.end_lat, t.end_lng]];
+                if (isLoop && t.furthest) coordsToGeo.push([t.furthest.lat, t.furthest.lng]);
+                for (const [la, ln] of coordsToGeo) {
                     if (!matchSavedPlace(la, ln) && !getCachedGeocode(la, ln)) {
                         geoCalls += 1;
                         await reverseGeocode(la, ln).catch(() => null);
@@ -853,12 +936,16 @@ async function rebuildTrips({ full = false, resolveLabels = true, withOsrm = tru
             }
             const sL = placeLabel(t.start_lat, t.start_lng);
             const eL = placeLabel(t.end_lat, t.end_lng);
+            const viaLabel = isLoop && t.furthest ? placeLabel(t.furthest.lat, t.furthest.lng).label : '';
             let osrmMin = null;
             let osrmKm = null;
-            if (withOsrm && t.distance_km >= 3 && osrmCalls < 5) {
+            if (withOsrm && t.distance_km >= 2 && osrmCalls < 5) {
                 osrmCalls += 1;
                 try {
-                    const r = await osrmRoute([{ lat: t.start_lat, lng: t.start_lng }, { lat: t.end_lat, lng: t.end_lng }], { overview: false, fetchImpl });
+                    const waypoints = isLoop && t.furthest
+                        ? [{ lat: t.start_lat, lng: t.start_lng }, { lat: t.furthest.lat, lng: t.furthest.lng }, { lat: t.end_lat, lng: t.end_lng }]
+                        : [{ lat: t.start_lat, lng: t.start_lng }, { lat: t.end_lat, lng: t.end_lng }];
+                    const r = await osrmRoute(waypoints, { overview: false, fetchImpl });
                     osrmMin = round(r.duration / 60, 1);
                     osrmKm = round(r.distance / 1000, 2);
                 } catch (_) {}
@@ -866,15 +953,46 @@ async function rebuildTrips({ full = false, resolveLabels = true, withOsrm = tru
             const alerts = (d.prepare('SELECT COUNT(*) AS n FROM map_alert_log WHERE ts BETWEEN ? AND ?').get(t.start_ts, t.end_ts) || {}).n || 0;
             const info = d.prepare(`INSERT OR IGNORE INTO map_trips (start_ts, end_ts, start_lat, start_lng, end_lat, end_lng,
                 start_label, end_label, start_place_id, end_place_id, distance_km, duration_min, moving_min, max_speed_kmh,
-                avg_speed_kmh, points, polyline_json, osrm_duration_min, osrm_distance_km, alerts_count, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+                avg_speed_kmh, points, polyline_json, osrm_duration_min, osrm_distance_km, alerts_count, via_label, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
                 .run(t.start_ts, t.end_ts, t.start_lat, t.start_lng, t.end_lat, t.end_lng, sL.label, eL.label, sL.placeId, eL.placeId,
                     t.distance_km, t.duration_min, t.moving_min, t.max_speed_kmh, t.avg_speed_kmh, t.points,
-                    JSON.stringify(simplifyPath(t.path, 8).slice(0, 4000)), osrmMin, osrmKm, alerts, Date.now());
+                    JSON.stringify(simplifyPath(t.path, 8).slice(0, 4000)), osrmMin, osrmKm, alerts, viaLabel, Date.now());
             inserted += Number(info.changes || 0);
         }
+
+        // Repair previously recorded loop trips where OSRM was 0.0 min because start ~= end
+        if (repairLoops && withOsrm && osrmCalls < 6) {
+            const broken = d.prepare(`SELECT id, start_lat, start_lng, end_lat, end_lng, distance_km, polyline_json, via_label
+                FROM map_trips WHERE distance_km >= 2 AND (osrm_duration_min IS NULL OR osrm_duration_min < 1.0)
+                ORDER BY start_ts DESC LIMIT 6`).all();
+            for (const b of broken) {
+                if (osrmCalls >= 6) break;
+                const pathPts = parseJson(b.polyline_json, []);
+                const far = furthestPointFromStart(b.start_lat, b.start_lng, pathPts);
+                if (!far || far.distM < 350) continue;
+                osrmCalls += 1;
+                const isLoop = haversineMeters(b.start_lat, b.start_lng, b.end_lat, b.end_lng) < 500;
+                const waypoints = isLoop
+                    ? [{ lat: b.start_lat, lng: b.start_lng }, { lat: far.lat, lng: far.lng }, { lat: b.end_lat, lng: b.end_lng }]
+                    : [{ lat: b.start_lat, lng: b.start_lng }, { lat: b.end_lat, lng: b.end_lng }];
+                const via = b.via_label || (isLoop ? placeLabel(far.lat, far.lng).label : '');
+                try {
+                    const r = await osrmRoute(waypoints, { overview: false, fetchImpl });
+                    const oMin = round(r.duration / 60, 1);
+                    const oKm = round(r.distance / 1000, 2);
+                    d.prepare('UPDATE map_trips SET osrm_duration_min = ?, osrm_distance_km = ?, via_label = ? WHERE id = ?')
+                        .run(oMin, oKm, via, b.id);
+                    repaired += 1;
+                } catch (_) {
+                    if (via && !b.via_label) {
+                        d.prepare('UPDATE map_trips SET via_label = ? WHERE id = ?').run(via, b.id);
+                    }
+                }
+            }
+        }
         kvSet('trips_built_at', nowMs);
-        return { ok: true, scanned: rows.length, found: trips.length, inserted, ongoing: ongoing ? { start_ts: ongoing.start_ts, points: ongoing.points.length } : null };
+        return { ok: true, scanned: rows.length, found: trips.length, inserted, repaired, ongoing: ongoing ? { start_ts: ongoing.start_ts, points: ongoing.points.length } : null };
     } finally {
         tripBuildRunning = false;
     }
@@ -884,22 +1002,191 @@ function tripRow(r, withPath = false) {
     if (!r) return null;
     const out = { ...r };
     delete out.polyline_json;
+    out.tags = parseJson(r.tags_json, []);
+    delete out.tags_json;
     out.date = bkkDateLabel(r.start_ts);
     out.start_hhmm = bkkHHMM(r.start_ts);
     out.end_hhmm = bkkHHMM(r.end_ts);
+    out.est_fuel_thb = r.fuel_cost_thb != null ? round(r.fuel_cost_thb, 0) : Math.round((Number(r.distance_km) || 0) * FUEL_BAHT_PER_KM);
     if (withPath) out.path = parseJson(r.polyline_json, []);
     return out;
 }
 
-function listTrips({ days = 30, limit = 200, withPath = false } = {}) {
+function listTrips({ days = 30, limit = 200, withPath = false, category = '', query = '' } = {}) {
     const since = Date.now() - clamp(num(days) || 30, 1, 3650) * 86400000;
-    return db().prepare('SELECT * FROM map_trips WHERE start_ts >= ? ORDER BY start_ts DESC LIMIT ?')
+    const rows = db().prepare('SELECT * FROM map_trips WHERE start_ts >= ? ORDER BY start_ts DESC LIMIT ?')
         .all(since, clamp(num(limit) || 200, 1, 2000)).map((r) => tripRow(r, withPath));
+    const cat = String(category || '').trim();
+    const q = String(query || '').trim().toLowerCase();
+    return rows.filter((t) => {
+        if (cat && t.category !== cat) return false;
+        if (q) {
+            const hay = `${t.title || ''} ${t.start_label || ''} ${t.via_label || ''} ${t.end_label || ''} ${t.notes || ''} ${(t.tags || []).join(' ')}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+        }
+        return true;
+    });
 }
 function getTrip(id) { return tripRow(db().prepare('SELECT * FROM map_trips WHERE id = ?').get(Number(id)), true); }
+function updateTrip(id, patch = {}) {
+    const d = db();
+    const tid = Number(id);
+    const ex = d.prepare('SELECT * FROM map_trips WHERE id = ?').get(tid);
+    if (!ex) return null;
+    const title = patch.title !== undefined ? String(patch.title || '').trim().slice(0, 120) : (ex.title || '');
+    const rawCat = patch.category !== undefined ? String(patch.category || '').trim() : (ex.category || '');
+    const category = (!rawCat || TRIP_CATEGORIES[rawCat]) ? rawCat : (ex.category || '');
+    const notes = patch.notes !== undefined ? String(patch.notes || '').trim().slice(0, 1000) : (ex.notes || '');
+    const ai_summary = patch.ai_summary !== undefined ? String(patch.ai_summary || '').trim().slice(0, 500) : (ex.ai_summary || '');
+    const via_label = patch.via_label !== undefined ? String(patch.via_label || '').trim().slice(0, 120) : (ex.via_label || '');
+    let tags = parseJson(ex.tags_json, []);
+    if (patch.tags !== undefined) {
+        const list = Array.isArray(patch.tags) ? patch.tags : String(patch.tags || '').split(',');
+        tags = [...new Set(list.map((x) => String(x || '').trim().slice(0, 30)).filter(Boolean))].slice(0, 10);
+    }
+    let fuel = ex.fuel_cost_thb;
+    if (patch.fuel_cost_thb !== undefined) {
+        fuel = (patch.fuel_cost_thb === '' || patch.fuel_cost_thb === null) ? null : clamp(num(patch.fuel_cost_thb) || 0, 0, 50000);
+    }
+    d.prepare('UPDATE map_trips SET title = ?, category = ?, notes = ?, tags_json = ?, fuel_cost_thb = ?, ai_summary = ?, via_label = ? WHERE id = ?')
+        .run(title, category, notes, JSON.stringify(tags), fuel, ai_summary, via_label, tid);
+    return getTrip(tid);
+}
 function deleteTrip(id) {
     const info = db().prepare('DELETE FROM map_trips WHERE id = ?').run(Number(id));
     return { ok: true, deleted: Number(info.changes || 0) };
+}
+
+function tripAnalytics({ days = 30 } = {}) {
+    const dNum = clamp(num(days) || 30, 1, 3650);
+    const trips = listTrips({ days: dNum, limit: 1000 });
+    let totalKm = 0;
+    let totalDurationMin = 0;
+    let totalMovingMin = 0;
+    let maxSpeedKmh = 0;
+    let alertsCount = 0;
+    let recordedFuelThb = 0;
+    let estFuelThb = 0;
+    const byDayMap = new Map();
+    const byCatMap = new Map();
+    const byPeriod = { morning: 0, afternoon: 0, evening: 0, night: 0 };
+    const placeCounts = new Map();
+
+    for (const t of trips) {
+        totalKm += Number(t.distance_km) || 0;
+        totalDurationMin += Number(t.duration_min) || 0;
+        totalMovingMin += Number(t.moving_min) || 0;
+        maxSpeedKmh = Math.max(maxSpeedKmh, Number(t.max_speed_kmh) || 0);
+        alertsCount += Number(t.alerts_count) || 0;
+        if (t.fuel_cost_thb != null) recordedFuelThb += Number(t.fuel_cost_thb) || 0;
+        estFuelThb += t.fuel_cost_thb != null ? Number(t.fuel_cost_thb) : (Number(t.distance_km) || 0) * FUEL_BAHT_PER_KM;
+
+        const dayEntry = byDayMap.get(t.date) || { date: t.date, km: 0, trips: 0, durationMin: 0 };
+        dayEntry.km = round(dayEntry.km + (Number(t.distance_km) || 0), 2);
+        dayEntry.trips += 1;
+        dayEntry.durationMin = round(dayEntry.durationMin + (Number(t.duration_min) || 0), 1);
+        byDayMap.set(t.date, dayEntry);
+
+        const catKey = t.category || 'other';
+        const catEntry = byCatMap.get(catKey) || { category: catKey, ...(TRIP_CATEGORIES[catKey] || TRIP_CATEGORIES.other), trips: 0, km: 0 };
+        catEntry.trips += 1;
+        catEntry.km = round(catEntry.km + (Number(t.distance_km) || 0), 1);
+        byCatMap.set(catKey, catEntry);
+
+        const hr = new Date(t.start_ts + TZ_MS).getUTCHours();
+        if (hr >= 5 && hr < 12) byPeriod.morning += 1;
+        else if (hr >= 12 && hr < 17) byPeriod.afternoon += 1;
+        else if (hr >= 17 && hr < 21) byPeriod.evening += 1;
+        else byPeriod.night += 1;
+
+        for (const lbl of [t.via_label, t.end_label]) {
+            const clean = String(lbl || '').trim();
+            if (clean) placeCounts.set(clean, (placeCounts.get(clean) || 0) + 1);
+        }
+    }
+
+    const avgSpeedKmh = totalMovingMin > 0 ? round(totalKm / (totalMovingMin / 60), 1) : 0;
+    // Driving safety score (100 base, mild penalty for >110 km/h peaks and high alert density)
+    let score = 96;
+    if (maxSpeedKmh > 110) score -= Math.min(20, Math.round((maxSpeedKmh - 110) * 0.6));
+    if (trips.length > 0 && alertsCount / trips.length > 1.5) score -= Math.min(12, Math.round((alertsCount / trips.length - 1.5) * 4));
+    const drivingScore = clamp(score, 55, 100);
+
+    return {
+        days: dNum,
+        tripsCount: trips.length,
+        totalKm: round(totalKm, 1),
+        totalDurationMin: Math.round(totalDurationMin),
+        totalMovingMin: Math.round(totalMovingMin),
+        avgSpeedKmh,
+        maxSpeedKmh: round(maxSpeedKmh, 1),
+        alertsCount,
+        estFuelThb: Math.round(estFuelThb),
+        recordedFuelThb: Math.round(recordedFuelThb),
+        drivingScore,
+        pace: personalPaceFactor(),
+        byDay: [...byDayMap.values()].sort((a, b) => a.date.localeCompare(b.date)).slice(-30),
+        byCategory: [...byCatMap.values()].sort((a, b) => b.km - a.km),
+        byPeriod,
+        topPlaces: [...placeCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([label, visits]) => ({ label, visits })),
+    };
+}
+
+function exportGpx(trip) {
+    const escXml = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const name = trip.title || `${trip.start_label} → ${trip.end_label}`;
+    const pts = (trip.path || []).map((p) => {
+        const iso = p[2] ? new Date(p[2]).toISOString() : '';
+        return `      <trkpt lat="${p[0]}" lon="${p[1]}">${iso ? `<time>${iso}</time>` : ''}</trkpt>`;
+    }).join('\n');
+    return `<?xml version="1.0" encoding="UTF-8"?>\n`
+        + `<gpx version="1.1" creator="Homelab Personal Map OS" xmlns="http://www.topografix.com/GPX/1/1">\n`
+        + `  <metadata><name>${escXml(name)}</name><time>${new Date(trip.start_ts).toISOString()}</time></metadata>\n`
+        + `  <trk><name>${escXml(name)}</name><desc>${escXml(`${trip.distance_km} km, ${Math.round(trip.duration_min)} min`)}</desc><trkseg>\n${pts}\n    </trkseg></trk>\n`
+        + `</gpx>\n`;
+}
+
+function importMapData(payload = {}) {
+    const out = { ok: true, placesAdded: 0, hazardsAdded: 0, skipped: 0 };
+    if (Array.isArray(payload.places)) {
+        for (const p of payload.places.slice(0, 200)) {
+            if (!p || !p.name || num(p.lat) == null || num(p.lng) == null) { out.skipped += 1; continue; }
+            try {
+                personalDb.upsertSavedPlace({
+                    id: p.id || undefined,
+                    name: String(p.name).slice(0, 100),
+                    category: p.category || 'other',
+                    lat: num(p.lat),
+                    lng: num(p.lng),
+                    radius_m: num(p.radius_m) || 150,
+                    notes: String(p.notes || '').slice(0, 500),
+                });
+                out.placesAdded += 1;
+            } catch (_) { out.skipped += 1; }
+        }
+    }
+    if (Array.isArray(payload.hazards)) {
+        for (const h of payload.hazards.slice(0, 500)) {
+            if (!h || num(h.lat) == null || num(h.lng) == null) { out.skipped += 1; continue; }
+            try {
+                upsertHazard({
+                    id: h.id || undefined,
+                    category: h.category || 'speed_camera',
+                    name: h.name || '',
+                    lat: num(h.lat),
+                    lng: num(h.lng),
+                    heading_deg: h.heading_deg,
+                    maxspeed_kmh: h.maxspeed_kmh,
+                    road_ref: h.road_ref || '',
+                    severity: h.severity || 2,
+                    notes: h.notes || '',
+                    source: h.source || 'import',
+                });
+                out.hazardsAdded += 1;
+            } catch (_) { out.skipped += 1; }
+        }
+    }
+    return out;
 }
 
 function ongoingTrip(nowMs = Date.now()) {
@@ -911,14 +1198,23 @@ function ongoingTrip(nowMs = Date.now()) {
     return segmentTrips(rows, { nowMs }).ongoing;
 }
 
-// Personal pace factor = how much slower than OSRM นายท่าน actually drives (door-to-door)
+// Personal pace factor = how much slower than OSRM the owner actually drives (point-to-point trips)
 function personalPaceFactor() {
-    const rows = db().prepare(`SELECT duration_min, osrm_duration_min FROM map_trips
+    const rows = db().prepare(`SELECT duration_min, moving_min, osrm_duration_min, start_label, end_label, distance_km FROM map_trips
         WHERE osrm_duration_min IS NOT NULL AND osrm_duration_min >= 4 ORDER BY start_ts DESC LIMIT 40`).all();
-    const ratios = rows.map((r) => r.duration_min / r.osrm_duration_min).filter((x) => x > 0.5 && x < 4).sort((a, b) => a - b);
+    const ratios = rows
+        .filter((r) => !(r.start_label && r.start_label === r.end_label && (r.moving_min || 0) < r.duration_min * 0.7))
+        .map((r) => {
+            const effMin = (r.moving_min && r.moving_min >= r.osrm_duration_min * 0.6 && r.start_label === r.end_label)
+                ? r.moving_min
+                : r.duration_min;
+            return effMin / r.osrm_duration_min;
+        })
+        .filter((x) => x > 0.5 && x < 2.8)
+        .sort((a, b) => a - b);
     if (ratios.length < 3) return { factor: 1.15, samples: ratios.length, source: 'default' };
     const med = ratios[Math.floor(ratios.length / 2)];
-    return { factor: round(clamp(med, 0.85, 1.8), 2), samples: ratios.length, source: 'personal_trips' };
+    return { factor: round(clamp(med, 0.85, 1.5), 2), samples: ratios.length, source: 'personal_trips' };
 }
 
 function trafficFactor(ts) {
@@ -1071,7 +1367,7 @@ function buildAlertText(h, { speedKmh, limitKmh, speeding }) {
     };
 }
 
-function createPersonalMapManager({ pushManager = null, getVoiceCall = () => null, fetchImpl = null, logger = console } = {}) {
+function createPersonalMapManager({ pushManager = null, getVoiceCall = () => null, mobileContext = null, fetchImpl = null, logger = console } = {}) {
     const state = {
         driving: false,
         drivingSince: 0,
@@ -1308,7 +1604,10 @@ function createPersonalMapManager({ pushManager = null, getVoiceCall = () => nul
                         if (cams) parts.push(`กล้องจับความเร็ว ${cams} จุด`);
                         const others = near.length - cams - cps.length;
                         if (others) parts.push(`จุดอันตราย ${others} จุด`);
-                        const text = `เข้าเขต${town.name_th}แล้วครับ ในรัศมี ${s.cityBriefingRadiusKm} กิโลเมตรมี${parts.join(' ')} บ่าวจะเตือนก่อนถึงแต่ละจุดครับ`;
+                        const isTeng = personaManager.getActivePersonaId() === 'aiteng';
+                        const text = isTeng
+                            ? `เข้าเขต${town.name_th}แล้วโว้ย ในรัศมี ${s.cityBriefingRadiusKm} กิโลเมตรมี${parts.join(' ')} เดี๋ยวกูคอยเตือนก่อนถึงแต่ละจุดให้!`
+                            : `เข้าเขต${town.name_th}แล้วครับ ในรัศมี ${s.cityBriefingRadiusKm} กิโลเมตรมี${parts.join(' ')} บ่าวจะเตือนก่อนถึงแต่ละจุดครับ`;
                         const entry = { ts: nowMs, kind: 'city_brief', level: 'soft', refId: `city:${key}`, action: 'voice', lat: fix.lat, lng: fix.lng, message: text, speedKmh: motion.speedKmh };
                         if (!dryRun) {
                             entry.result = await dispatch({ action: 'voice', title: `🏙️ เข้าเขต${town.name_th}`, text, tag: `map-city-${town.name_th}` }).catch((e) => ({ ok: false, error: e.message }));
@@ -1327,7 +1626,11 @@ function createPersonalMapManager({ pushManager = null, getVoiceCall = () => nul
             if (pid !== state.lastPlaceId) {
                 if (!dryRun) { state.lastPlaceId = pid; kvSet('last_place', pid); }
                 if (place && place.notes && (dryRun || !recentAlert(`place:${pid}`, 'soft', 360, nowMs))) {
-                    const text = `ถึง${place.name}แล้วครับ นายท่านจดไว้ว่า: ${place.notes}`;
+                    const isTeng = personaManager.getActivePersonaId() === 'aiteng';
+                    const cleanName = isTeng ? place.name.replace(/ของนายท่าน$/u, '').trim() || place.name : place.name;
+                    const text = isTeng
+                        ? `ถึง${cleanName}แล้วโว้ย มึงจดโน้ตไว้ว่า: ${place.notes}`
+                        : `ถึง${place.name}แล้วครับ นายท่านจดไว้ว่า: ${place.notes}`;
                     const entry = { ts: nowMs, kind: 'arrival', level: 'soft', refId: `place:${pid}`, action: 'voice', lat: fix.lat, lng: fix.lng, message: text };
                     if (!dryRun) {
                         entry.result = await dispatch({ action: 'voice', title: `${place.icon || '📍'} ถึง${place.name}แล้ว`, text, tag: `map-place-${pid}` }).catch((e) => ({ ok: false, error: e.message }));
@@ -1513,14 +1816,141 @@ function createPersonalMapManager({ pushManager = null, getVoiceCall = () => nul
         if (!vc || typeof vc.scheduleCall !== 'function') return { ok: false, error: 'ระบบโทรไม่พร้อม' };
         const s = getSettings();
         const remindTs = Math.max(Date.now() + 60000, plan.leaveTs - s.departureReminderLeadMin * 60000);
+        const isTeng = personaManager.getActivePersonaId() === 'aiteng';
+        const message = isTeng
+            ? `เฮ้ย ได้เวลาเตรียมตัวแล้วโว้ย มึงต้องออกเดินทางไป${plan.route.to.label}ตอน ${plan.leaveHHMM} น. ถึงจะทัน ${plan.arriveHHMM} น.${plan.route.hazards.length ? ` ระหว่างทางมีกล้องหรือด่าน ${plan.route.hazards.length} จุดนะมึง` : ''}`
+            : `ได้เวลาเตรียมตัวแล้วครับนายท่าน ควรออกเดินทางไป${plan.route.to.label}เวลา ${plan.leaveHHMM} น. เพื่อถึงภายใน ${plan.arriveHHMM} น.${plan.route.hazards.length ? ` ระหว่างทางมีกล้องหรือด่านตรวจ ${plan.route.hazards.length} จุด` : ''} ครับ`;
         return vc.scheduleCall({
             run_at_iso: bkkIso(remindTs),
             title: `เตรียมออกเดินทางไป${plan.route.to.label}`,
-            message: `ได้เวลาเตรียมตัวแล้วครับนายท่าน ควรออกเดินทางไป${plan.route.to.label}เวลา ${plan.leaveHHMM} น. เพื่อถึงภายใน ${plan.arriveHHMM} น.${plan.route.hazards.length ? ` ระหว่างทางมีกล้องหรือด่านตรวจ ${plan.route.hazards.length} จุด` : ''} ครับ`,
+            message,
             briefing: false,
             source: 'personal-map',
         });
     }
+
+    function getAiChatHistory(limit = 30) {
+        return db().prepare('SELECT id, ts, role, text, action_json FROM map_ai_chat ORDER BY id DESC LIMIT ?')
+            .all(clamp(num(limit) || 30, 1, 100))
+            .reverse()
+            .map((r) => ({ id: r.id, ts: r.ts, hhmm: bkkHHMM(r.ts), role: r.role, text: r.text, mapAction: parseJson(r.action_json, null) }));
+    }
+
+    function saveAiChatMessage(role, text, mapAction = null) {
+        const d = db();
+        d.prepare('INSERT INTO map_ai_chat (ts, role, text, action_json) VALUES (?, ?, ?, ?)')
+            .run(Date.now(), String(role || 'user'), String(text || '').slice(0, 4000), mapAction ? JSON.stringify(mapAction).slice(0, 20000) : null);
+        // Keep last 80 rows
+        d.prepare('DELETE FROM map_ai_chat WHERE id NOT IN (SELECT id FROM map_ai_chat ORDER BY id DESC LIMIT 80)').run();
+    }
+
+    function clearAiChatHistory() {
+        db().exec('DELETE FROM map_ai_chat');
+        return { ok: true };
+    }
+
+    function getDiagnostics() {
+        const d = db();
+        const now = Date.now();
+        const lastTel = d.prepare(`SELECT ts, app_version, device_name, android_version, lat, lng, accuracy_m, speed_mps, battery_pct, location_provider
+            FROM phone_telemetry WHERE app_version != '' ORDER BY ts DESC LIMIT 1`).get() || null;
+        const fx = latestFix();
+        const last24 = d.prepare('SELECT ts, accuracy_m FROM phone_telemetry WHERE lat IS NOT NULL AND ts >= ? ORDER BY ts ASC')
+            .all(now - 24 * 3600000);
+        let highFreq24h = 0;
+        for (let i = 1; i < last24.length; i++) {
+            if (last24[i].ts - last24[i - 1].ts <= 12000) highFreq24h += 1;
+        }
+        const geofence = mobileContext && typeof mobileContext.getGeofenceState === 'function'
+            ? mobileContext.getGeofenceState()
+            : { states: {}, mutedPlaceIds: [], overlaps: [], recentEvents: [] };
+        const persona = personaManager.getActivePersona ? personaManager.getActivePersona() : { id: 'wahid', name: 'วาฮิด', emoji: '🎩' };
+        const osm = kvGet('osm_import', null);
+        const osmAgeDays = osm && osm.at ? round((now - osm.at) / 86400000, 1) : null;
+        const appVer = (lastTel && lastTel.app_version) || '';
+        const verParts = appVer.split('.').map((x) => parseInt(x, 10) || 0);
+        const hasGeofenceFix = verParts.length >= 3 && (verParts[0] > 1 || (verParts[0] === 1 && (verParts[1] > 9 || (verParts[1] === 9 && verParts[2] >= 1))));
+        const fixAgeSec = fx ? Math.round((now - fx.ts) / 1000) : null;
+
+        const checks = [];
+        checks.push({
+            id: 'app_geofence_fix',
+            status: hasGeofenceFix ? 'ok' : (appVer ? 'warn' : 'info'),
+            title: appVer ? `แอป Homelab Android v${appVer}` : 'ยังไม่พบเวอร์ชันแอป',
+            detail: hasGeofenceFix
+                ? 'รองรับ setInitialTrigger(0) + โหมดขับรถ + ระบบกันเสียงพูดซ้ำเมื่อเปิดแอปแล้ว'
+                : 'แนะนำอัปเดตแอป Homelab Android ≥ v1.9.1 (ล่าสุด v1.10.1)',
+        });
+        if (geofence.overlaps && geofence.overlaps.length) {
+            const ov = geofence.overlaps[0];
+            checks.push({
+                id: 'place_overlap',
+                status: 'warn',
+                title: `พบหมุดสถานที่ซ้อนทับ ${geofence.overlaps.length} คู่`,
+                detail: `"${ov.a.name}" กับ "${ov.b.name}" ห่างกันแค่ ${ov.distanceM} ม. — เซิร์ฟเวอร์บล็อกการพูดซ้ำ 2 รอบให้แล้ว แต่แนะนำแยกพิกัดหรือปิดเสียงจุดใดจุดหนึ่ง`,
+            });
+        } else {
+            checks.push({
+                id: 'place_overlap',
+                status: 'ok',
+                title: 'หมุดสถานที่ Geofence ไม่ซ้อนทับ',
+                detail: 'พิกัดสถานที่แต่ละจุดแยกกันชัดเจน ไม่ยิงเตือนซ้อนกัน',
+            });
+        }
+        checks.push({
+            id: 'gps_freshness',
+            status: fixAgeSec == null ? 'warn' : (fixAgeSec <= 1800 ? 'ok' : 'warn'),
+            title: fixAgeSec == null ? 'ยังไม่มีพิกัด GPS' : `GPS อัปเดตล่าสุด ${fixAgeSec < 90 ? `${fixAgeSec} วิ` : `${Math.round(fixAgeSec / 60)} นาที`}ที่แล้ว`,
+            detail: `เก็บพิกัด 24 ชม. ล่าสุด ${last24.length} จุด (โหมดขับรถความถี่สูง ${highFreq24h} จุด) · ความแม่นยำ ±${Math.round((fx && fx.accuracy_m) || 0)} ม.`,
+        });
+        if (lastTel && lastTel.battery_pct != null && lastTel.battery_pct <= 15) {
+            checks.push({
+                id: 'phone_battery',
+                status: 'warn',
+                title: `แบตมือถือเหลือ ${lastTel.battery_pct}%`,
+                detail: 'แบตเหลือน้อย Android อาจจำกัด GPS เบื้องหลังได้ ชาร์จไว้ก่อนออกเดินทาง',
+            });
+        }
+
+        return {
+            ok: true,
+            telemetry: {
+                appVersion: appVer,
+                deviceName: (lastTel && lastTel.device_name) || '',
+                androidVersion: (lastTel && lastTel.android_version) || '',
+                lastFixTs: fx ? fx.ts : null,
+                lastFixAgeSec: fixAgeSec,
+                lastAccuracyM: fx && fx.accuracy_m != null ? Math.round(fx.accuracy_m) : null,
+                batteryPct: lastTel ? lastTel.battery_pct : null,
+                gpsSamples24h: last24.length,
+                highFreqSamples24h: highFreq24h,
+                hasGeofenceFix,
+            },
+            driving: drivingHint(),
+            geofence,
+            osm: { ...(osm || {}), ageDays: osmAgeDays },
+            activePersona: { id: persona.id, name: persona.name, emoji: persona.emoji },
+            checks,
+        };
+    }
+
+    const aiCopilot = createMapAiCopilot({
+        getDiagnostics,
+        getTripAnalytics: tripAnalytics,
+        listTrips,
+        getTrip,
+        updateTrip,
+        listPlaces: listSavedPlaces,
+        listHazards,
+        liveSnapshot,
+        routeScan,
+        planDeparture,
+        getChatHistory: getAiChatHistory,
+        saveChatMessage: saveAiChatMessage,
+        kvGet,
+        kvSet,
+        fetchImpl,
+    });
 
     async function handle(req, res, p, url, { sendJson, readJsonBody }) {
         if (!p.startsWith('/api/map/')) return false;
@@ -1532,24 +1962,52 @@ function createPersonalMapManager({ pushManager = null, getVoiceCall = () => nul
             };
             if (await share.handle(req, res, p, url, { sendJson, readJsonBody })) return true;
             if (req.method === 'GET' && p === '/api/map/state') {
+                const persona = personaManager.getActivePersona ? personaManager.getActivePersona() : { id: 'wahid', name: 'วาฮิด', emoji: '🎩' };
                 sendJson(res, 200, {
                     ok: true,
                     settings: getSettings(),
                     categories: HAZARD_CATEGORIES,
+                    tripCategories: TRIP_CATEGORIES,
                     stats: stats(),
                     driving: drivingHint(),
                     pace: personalPaceFactor(),
+                    activePersona: { id: persona.id, name: persona.name, emoji: persona.emoji },
                 });
+                return true;
+            }
+            if (req.method === 'GET' && p === '/api/map/diagnostics') {
+                sendJson(res, 200, getDiagnostics());
+                return true;
+            }
+            if (req.method === 'GET' && p === '/api/map/geofence') {
+                const st = mobileContext && typeof mobileContext.getGeofenceState === 'function'
+                    ? mobileContext.getGeofenceState()
+                    : { ok: true, states: {}, mutedPlaceIds: [], overlaps: [], recentEvents: [] };
+                sendJson(res, 200, st);
+                return true;
+            }
+            if (req.method === 'POST' && p === '/api/map/geofence/mute') {
+                if (!mobileContext || typeof mobileContext.setPlaceMute !== 'function') {
+                    sendJson(res, 501, { ok: false, error: 'geofence manager unavailable' });
+                    return true;
+                }
+                const b = await body();
+                sendJson(res, 200, mobileContext.setPlaceMute(b.placeId, b.muted !== false));
                 return true;
             }
             if (req.method === 'GET' && p === '/api/map/pins') {
                 const bbox = url.searchParams.get('bbox');
                 let bb = null;
                 if (bbox) { const [south, west, north, east] = bbox.split(',').map(Number); bb = { south, west, north, east }; }
+                const geofenceState = mobileContext && typeof mobileContext.getGeofenceState === 'function'
+                    ? mobileContext.getGeofenceState()
+                    : { mutedPlaceIds: [], overlaps: [] };
                 sendJson(res, 200, {
                     ok: true,
                     hazards: listHazards({ bbox: bb, includeInactive: url.searchParams.get('all') === '1' }),
                     places: listSavedPlaces(),
+                    mutedPlaceIds: geofenceState.mutedPlaceIds || [],
+                    overlaps: geofenceState.overlaps || [],
                 });
                 return true;
             }
@@ -1579,8 +2037,27 @@ function createPersonalMapManager({ pushManager = null, getVoiceCall = () => nul
                 sendJson(res, out.ok ? 200 : 502, out);
                 return true;
             }
+            if (req.method === 'GET' && p === '/api/map/trips/analytics') {
+                sendJson(res, 200, { ok: true, ...tripAnalytics({ days: url.searchParams.get('days') }) });
+                return true;
+            }
+            if (req.method === 'POST' && p === '/api/map/trips/rebuild') {
+                const b = await body();
+                sendJson(res, 200, await rebuildTrips({ full: !!b.full, repairLoops: b.repairLoops !== false, fetchImpl }));
+                return true;
+            }
             if (req.method === 'GET' && p === '/api/map/trips') {
-                sendJson(res, 200, { ok: true, trips: listTrips({ days: url.searchParams.get('days'), limit: url.searchParams.get('limit') }), pace: personalPaceFactor() });
+                sendJson(res, 200, {
+                    ok: true,
+                    trips: listTrips({
+                        days: url.searchParams.get('days'),
+                        limit: url.searchParams.get('limit'),
+                        category: url.searchParams.get('category') || '',
+                        query: url.searchParams.get('q') || '',
+                    }),
+                    pace: personalPaceFactor(),
+                    analytics: tripAnalytics({ days: url.searchParams.get('days') }),
+                });
                 return true;
             }
             if (req.method === 'GET' && p.startsWith('/api/map/trips/')) {
@@ -1588,13 +2065,81 @@ function createPersonalMapManager({ pushManager = null, getVoiceCall = () => nul
                 sendJson(res, t ? 200 : 404, t ? { ok: true, trip: t } : { ok: false, error: 'not found' });
                 return true;
             }
+            if ((req.method === 'PATCH' || req.method === 'PUT' || req.method === 'POST') && p.startsWith('/api/map/trips/')) {
+                const tid = p.split('/').pop();
+                const updated = updateTrip(tid, await body());
+                sendJson(res, updated ? 200 : 404, updated ? { ok: true, trip: updated } : { ok: false, error: 'not found' });
+                return true;
+            }
             if (req.method === 'DELETE' && p.startsWith('/api/map/trips/')) {
                 sendJson(res, 200, deleteTrip(p.split('/').pop()));
                 return true;
             }
-            if (req.method === 'POST' && p === '/api/map/trips/rebuild') {
+            if (req.method === 'GET' && p === '/api/map/export') {
+                const format = String(url.searchParams.get('format') || 'json').toLowerCase();
+                if (format === 'gpx') {
+                    const tid = url.searchParams.get('tripId');
+                    const trip = tid ? getTrip(tid) : null;
+                    if (!trip) { sendJson(res, 404, { ok: false, error: 'trip not found' }); return true; }
+                    const xml = exportGpx(trip);
+                    res.writeHead(200, {
+                        'Content-Type': 'application/gpx+xml; charset=utf-8',
+                        'Content-Disposition': `attachment; filename="trip-${trip.id}-${trip.date}.gpx"`,
+                    });
+                    res.end(xml);
+                    return true;
+                }
+                const data = {
+                    exportedAt: new Date().toISOString(),
+                    version: 2,
+                    places: listSavedPlaces(),
+                    hazards: listHazards({ includeInactive: false }).filter((h) => h.source !== 'osm' || h.user_edited),
+                    trips: listTrips({ days: 3650, limit: 1000 }),
+                };
+                if (url.searchParams.get('download') === '1') {
+                    res.writeHead(200, {
+                        'Content-Type': 'application/json; charset=utf-8',
+                        'Content-Disposition': `attachment; filename="homelab-personal-map-${bkkDateLabel(Date.now())}.json"`,
+                    });
+                    res.end(JSON.stringify(data, null, 2));
+                    return true;
+                }
+                sendJson(res, 200, { ok: true, data });
+                return true;
+            }
+            if (req.method === 'POST' && p === '/api/map/import') {
+                const b = await body(2 * 1024 * 1024);
+                sendJson(res, 200, importMapData(b.data || b));
+                return true;
+            }
+            if (req.method === 'GET' && p === '/api/map/ai/history') {
+                sendJson(res, 200, { ok: true, messages: getAiChatHistory(url.searchParams.get('limit') || 30) });
+                return true;
+            }
+            if (req.method === 'DELETE' && p === '/api/map/ai/history') {
+                sendJson(res, 200, clearAiChatHistory());
+                return true;
+            }
+            if (req.method === 'POST' && p === '/api/map/ai/ask') {
                 const b = await body();
-                sendJson(res, 200, await rebuildTrips({ full: !!b.full, fetchImpl }));
+                sendJson(res, 200, await aiCopilot.ask({ message: b.message || b.q || '' }));
+                return true;
+            }
+            if (req.method === 'POST' && p === '/api/map/ai/insights') {
+                const b = await body();
+                sendJson(res, 200, await aiCopilot.generateInsights({ days: b.days || 30, force: !!b.force }));
+                return true;
+            }
+            if (req.method === 'POST' && p === '/api/map/ai/route-brief') {
+                const b = await body();
+                const out = await aiCopilot.briefRoute({ from: b.from, to: b.to, roundTrip: !!b.roundTrip, legs: b.legs });
+                sendJson(res, out.ok ? 200 : 400, out);
+                return true;
+            }
+            if (req.method === 'POST' && p === '/api/map/ai/enrich-trip') {
+                const b = await body();
+                const out = await aiCopilot.enrichTrip(b.tripId || b.id);
+                sendJson(res, out.ok ? 200 : 404, out);
                 return true;
             }
             if (req.method === 'GET' && p === '/api/map/live') {
@@ -1637,9 +2182,14 @@ function createPersonalMapManager({ pushManager = null, getVoiceCall = () => nul
             if (req.method === 'POST' && p === '/api/map/test-alert') {
                 const b = await body();
                 const action = ACTIONS.includes(b.action) ? b.action : 'voice';
+                const isTeng = personaManager.getActivePersonaId() === 'aiteng';
                 const text = action === 'call'
-                    ? 'ทดสอบระบบเตือนครับนายท่าน อีกประมาณ 1.8 กิโลเมตรข้างหน้ามีกล้องจับความเร็ว จำกัด 90 กรุณาชะลอความเร็วด้วยครับ'
-                    : 'ทดสอบเสียงเตือนครับ ข้างหน้า 2 กิโลเมตรมีด่านตรวจ เตรียมชะลอความเร็วครับ';
+                    ? (isTeng
+                        ? 'เฮ้ยทดสอบโทรเตือนโว้ย ข้างหน้าอีก 1.8 กิโลเมตรมีกล้องจับความเร็ว จำกัด 90 อย่าซิ่งเกินเดี๋ยวโดนใบสั่ง!'
+                        : 'ทดสอบระบบเตือนครับนายท่าน อีกประมาณ 1.8 กิโลเมตรข้างหน้ามีกล้องจับความเร็ว จำกัด 90 กรุณาชะลอความเร็วด้วยครับ')
+                    : (isTeng
+                        ? 'ทดสอบเสียงเตือนโว้ย ข้างหน้า 2 กิโลเมตรมีด่านตรวจ เตรียมชะลอรถไว้ด้วยมึง!'
+                        : 'ทดสอบเสียงเตือนครับ ข้างหน้า 2 กิโลเมตรมีด่านตรวจ เตรียมชะลอความเร็วครับ');
                 const r = await dispatch({ action, title: '🧪 ทดสอบระบบเตือนแผนที่', text, category: action === 'call' ? 'speedCamera' : 'mapAlert', tag: 'map-test' });
                 logAlert({ ts: Date.now(), kind: 'test', level: action === 'call' ? 'call' : 'soft', refId: 'test', action, message: text, result: r });
                 sendJson(res, 200, { ok: true, result: r });
@@ -1688,6 +2238,8 @@ function createPersonalMapManager({ pushManager = null, getVoiceCall = () => nul
         quickAddHere,
         liveSnapshot,
         listAlerts,
+        getDiagnostics,
+        aiCopilot,
         scheduleDepartureReminder,
         start,
         stop,
@@ -1699,6 +2251,7 @@ function createPersonalMapManager({ pushManager = null, getVoiceCall = () => nul
 module.exports = {
     createPersonalMapManager,
     HAZARD_CATEGORIES,
+    TRIP_CATEGORIES,
     DEFAULT_SETTINGS,
     getSettings,
     updateSettings,
@@ -1719,11 +2272,16 @@ module.exports = {
     hazardsAlongRoute,
     findHazardsAhead,
     buildAlertText,
+    filterGpsSpikes,
     segmentTrips,
     rebuildTrips,
     listTrips,
     getTrip,
+    updateTrip,
     deleteTrip,
+    tripAnalytics,
+    exportGpx,
+    importMapData,
     simplifyPath,
     nearestTown,
 };

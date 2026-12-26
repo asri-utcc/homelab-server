@@ -55,13 +55,29 @@ const { createPhoneBridgeManager } = require('./phone-bridge-manager');
 const phoneBridge = createPhoneBridgeManager({ pushManager, personalDb });
 const { createPersonalMapManager } = require('./personal-map-manager');
 const { createMobileContextManager } = require('./mobile-context-manager');
-const mobileContext = createMobileContextManager({ listPlaces: () => personalDb.listSavedPlaces() });
+const mobileContext = createMobileContextManager({
+    listPlaces: () => personalDb.listSavedPlaces(),
+    getPersona: () => personaManager.getActivePersona(),
+    hasLeftPlaceSince: (place, sinceTs, untilTs) => {
+        try {
+            const d = personalDb.ensureDb();
+            const rows = d.prepare(`SELECT lat, lng, accuracy_m FROM phone_telemetry
+                WHERE lat IS NOT NULL AND lng IS NOT NULL AND ts > ? AND ts < ?
+                AND (accuracy_m IS NULL OR accuracy_m <= 80)
+                ORDER BY ts ASC LIMIT 600`).all(sinceTs, untilTs);
+            const leaveM = Math.max(150, Number(place.radius_m) || 150) + 120;
+            return rows.some((r) => personalDb.haversineMeters(place.lat, place.lng, r.lat, r.lng) >= leaveM);
+        } catch (_) {
+            return false;
+        }
+    },
+});
 const pdfStudio = require('./pdf-studio-manager');
 const tailscaleCleanup = require('./tailscale-cleanup');
 // Personal Map OS: hazards/places/trips/route-scan + live speed-camera alerts (calls via voiceCall lazily)
 let voiceCall = null;
 let healthAiCoach = null;
-const personalMap = createPersonalMapManager({ pushManager, getVoiceCall: () => voiceCall });
+const personalMap = createPersonalMapManager({ pushManager, getVoiceCall: () => voiceCall, mobileContext });
 const { createWeightCoachManager } = require('./weight-coach-manager');
 const { createHealthAiCoach } = require('./health-ai-coach');
 const weightCoach = createWeightCoachManager({ pushManager, phoneBridge, getHealthCoach: () => healthAiCoach });
@@ -2598,6 +2614,21 @@ const server = http.createServer(async (req, res) => {
             const rules = Array.isArray(body) ? body : (body && Array.isArray(body.rules) ? body.rules : null);
             try {
                 return sendJson(res, 200, mobileContext.setGeofenceRules(rules));
+            } catch (err) {
+                return sendJson(res, 400, { ok: false, error: err.message });
+            }
+        }
+        if (req.method === 'GET' && p === '/api/mobile/geofence/state') {
+            return sendJson(res, 200, mobileContext.getGeofenceState());
+        }
+        if (req.method === 'GET' && p === '/api/mobile/geofence/events') {
+            const limit = Number(url.searchParams.get('limit') || 50);
+            return sendJson(res, 200, mobileContext.listGeofenceEvents({ limit }));
+        }
+        if (req.method === 'POST' && p === '/api/mobile/geofence/mute') {
+            const body = await readJsonBody(req, 16 * 1024);
+            try {
+                return sendJson(res, 200, mobileContext.setPlaceMute(body && body.placeId, body && body.muted !== false));
             } catch (err) {
                 return sendJson(res, 400, { ok: false, error: err.message });
             }

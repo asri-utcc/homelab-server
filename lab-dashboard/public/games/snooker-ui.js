@@ -36,6 +36,19 @@
 
   const GAME_CATALOG = [
     {
+      id: 'iron-dominion',
+      category: 'club',
+      accent: '#f59e0b',
+      title: 'Iron Dominion 3D — มหาสงคราม 6 อารยธรรม',
+      subtitle: 'เกมสร้างฐานวางแผนสงคราม 3D (Red Alert × สามก๊ก) • 6 อารยธรรม (ศรีอยุธยา/สามก๊ก/โรมัน/โชกุน/สุลต่าน/อัศวินเหล็ก) • ช้างศึก-ม้าศึก-ป้อมปราการภาพสมจริง',
+      icon: '🏰',
+      badge: 'ใหม่ · 3D RTS',
+      status: 'playable',
+      launchUrl: '/war/',
+      statText: 'เซิร์ฟเวอร์ออนไลน์ • 6 อารยธรรม • เซฟบนคลาวด์',
+      tags: ['3D RTS สงคราม', '6 อารยธรรม', 'สร้างฐาน-ป้อม', 'รองรับมือถือ'],
+    },
+    {
       id: 'brick-breaker',
       category: 'arcade',
       accent: '#38bdf8',

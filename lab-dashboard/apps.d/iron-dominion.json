@@ -1,0 +1,26 @@
+{
+  "id": "iron-dominion",
+  "label": "Iron Dominion 3D (มหาสงคราม 6 อารยธรรม)",
+  "emoji": "🏰",
+  "icon": "auto",
+  "group": "Relax & Fun",
+  "url": "/war/",
+  "description": "เกมสร้างฐานและวางแผนสงครามเรียลไทม์ 3D (Red Alert × สามก๊ก) ครบ 6 มหาอารยธรรม (ศรีอยุธยา, มังกรหยก, โรมัน, อัศวินเหล็ก, โชกุนซามูไร, สุลต่าน) กราฟิกภาพสมจริงระดับ AAA เห็นนักรบ-ม้าศึก-ช้างศึก-พระราชวังครบทุกยูนิต รองรับมือถือเต็มจอและเซฟบนคลาวด์",
+  "version": "3.0.0",
+  "embed": false,
+  "family": true,
+  "healthCheck": {
+    "url": "/war/api/health"
+  },
+  "entryPoints": [
+    { "label": "เข้าเล่น Iron Dominion 3D", "url": "/war/", "type": "ui" },
+    { "label": "Game Zone Hub", "url": "/games", "type": "ui" },
+    { "label": "Cloud Saves API", "url": "/war/api/saves", "type": "api" },
+    { "label": "Health API", "url": "/war/api/health", "type": "api" }
+  ],
+  "functions": [
+    { "name": "6 Civilizations 3D RTS", "description": "วางแผนสร้างฐานทัพ ป้อมปราการ กำแพงลากแนว ประตูกล และสั่งกองทัพ 6 อารยธรรมแบบเรียลไทม์", "endpoint": "/war/", "method": "GET" },
+    { "name": "Campaign, Skirmish & Wave Defense", "description": "เล่นยุทธการเนื้อเรื่อง 5 ด่าน, รบอิสระกับ AI และโหมดป้องกันฐานคลื่นศัตรู", "endpoint": "/war/", "method": "GET" },
+    { "name": "Cloud Save & Commander Profile", "description": "บันทึกและโหลดสมรภูมิบนเซิร์ฟเวอร์ Homelab (Auto + 3 ช่อง) พร้อมสถิติแม่ทัพ", "endpoint": "/war/api/saves", "method": "GET" }
+  ]
+}

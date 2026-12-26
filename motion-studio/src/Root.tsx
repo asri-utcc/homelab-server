@@ -120,6 +120,12 @@ import {
   WahidAndroidGuide,
   type WahidAndroidGuideProps,
 } from './projects/wahid-android-guide/WahidAndroidGuide';
+import {
+  DEFAULT_WAHID_BIOOS_PROPS,
+  WahidBioOsGuide,
+  type WahidBioOsGuideProps,
+} from './projects/wahid-bioos-guide/WahidBioOsGuide';
+import { WahidBioOsGuideVertical } from './projects/wahid-bioos-guide/WahidBioOsGuideVertical';
 
 type SolarCompProps = SolarTimelineProps & Record<string, unknown>;
 type StoryCompProps = StorytellingProps & Record<string, unknown>;
@@ -651,6 +657,36 @@ export const RemotionRoot: React.FC = () => {
         defaultProps={DEFAULT_WAHID_ANDROID_PROPS as Partial<WahidAndroidGuideProps> & Record<string, unknown>}
         calculateMetadata={({ props }: { props: Partial<WahidAndroidGuideProps> & Record<string, unknown> }) => ({
           durationInFrames: Math.max(90, props.totalFrames || DEFAULT_WAHID_ANDROID_PROPS.totalFrames),
+          fps: props.fps || 30,
+          width: 1080,
+          height: 1920,
+        })}
+      />
+      <Composition
+        id="WahidBioOsGuide"
+        component={WahidBioOsGuide as React.ComponentType<Partial<WahidBioOsGuideProps> & Record<string, unknown>>}
+        durationInFrames={DEFAULT_WAHID_BIOOS_PROPS.totalFrames}
+        fps={30}
+        width={1920}
+        height={1080}
+        defaultProps={DEFAULT_WAHID_BIOOS_PROPS as Partial<WahidBioOsGuideProps> & Record<string, unknown>}
+        calculateMetadata={({ props }: { props: Partial<WahidBioOsGuideProps> & Record<string, unknown> }) => ({
+          durationInFrames: Math.max(90, props.totalFrames || DEFAULT_WAHID_BIOOS_PROPS.totalFrames || 900),
+          fps: props.fps || 30,
+          width: 1920,
+          height: 1080,
+        })}
+      />
+      <Composition
+        id="WahidBioOsGuideVertical"
+        component={WahidBioOsGuideVertical as React.ComponentType<Partial<WahidBioOsGuideProps> & Record<string, unknown>>}
+        durationInFrames={DEFAULT_WAHID_BIOOS_PROPS.totalFrames}
+        fps={30}
+        width={1080}
+        height={1920}
+        defaultProps={DEFAULT_WAHID_BIOOS_PROPS as Partial<WahidBioOsGuideProps> & Record<string, unknown>}
+        calculateMetadata={({ props }: { props: Partial<WahidBioOsGuideProps> & Record<string, unknown> }) => ({
+          durationInFrames: Math.max(90, props.totalFrames || DEFAULT_WAHID_BIOOS_PROPS.totalFrames || 900),
           fps: props.fps || 30,
           width: 1080,
           height: 1920,

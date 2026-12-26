@@ -181,7 +181,8 @@ function createPhoneBridgeManager({ pushManager, personalDb } = {}) {
         }
 
         const cmdId = `pc_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
-        const safeTimeout = Math.max(4000, Math.min(60000, Number(timeoutMs) || 25000));
+        // battery.diag samples up to 90 s (+20 s reply buffer), so allow up to 120 s
+        const safeTimeout = Math.max(4000, Math.min(120000, Number(timeoutMs) || 25000));
 
         return await new Promise((resolve) => {
             const timer = setTimeout(() => {

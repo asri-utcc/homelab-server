@@ -2056,34 +2056,94 @@
   $('btn-switch-mobile')?.addEventListener('click', goMobileClick);
   $('btn-mobile-banner-back')?.addEventListener('click', goMobileClick);
   $('btn-refresh')?.addEventListener('click', () => { toast('↻ กำลังอัปเดตข้อมูลล่าสุด…'); loadDashboard(); loadTravel(selectedDate); });
+  async function waitNativeHealthSync(maxWaitMs = 9000) {
+    if (!(window.HomelabAndroid && typeof window.HomelabAndroid.triggerSyncNow === 'function')) {
+      return { ok: false, reason: 'no_bridge' };
+    }
+    const readOverview = async () => {
+      try {
+        const r = await fetch('/api/personal/overview', { credentials: 'same-origin', cache: 'no-store' });
+        return r.ok ? await r.json() : null;
+      } catch { return null; }
+    };
+    const before = await readOverview();
+    const beforeSyncAt = Number(before?.counts?.lastHealthSyncAt || 0);
+    const beforeSteps = Number(before?.today?.steps || 0);
+    try { window.HomelabAndroid.triggerSyncNow(); } catch {}
+    const deadline = Date.now() + maxWaitMs;
+    const minWaitUntil = Date.now() + 2400;
+    let latest = before;
+    while (Date.now() < deadline) {
+      await new Promise((res) => setTimeout(res, 1000));
+      const cur = await readOverview();
+      if (cur) {
+        latest = cur;
+        const curSyncAt = Number(cur?.counts?.lastHealthSyncAt || 0);
+        const curSteps = Number(cur?.today?.steps || 0);
+        if ((curSyncAt > beforeSyncAt) || (curSteps !== beforeSteps && Date.now() >= minWaitUntil)) {
+          return { ok: true, updated: true, steps: curSteps, lastHealthSyncAt: curSyncAt };
+        }
+      }
+    }
+    return {
+      ok: true,
+      updated: false,
+      steps: Number(latest?.today?.steps ?? DASH?.weight?.steps ?? 0),
+      lastHealthSyncAt: Number(latest?.counts?.lastHealthSyncAt || beforeSyncAt),
+    };
+  }
   async function triggerLiveHealthSync(btnEl) {
     const prevText = btnEl ? btnEl.textContent : '';
     if (btnEl) { btnEl.disabled = true; btnEl.textContent = '⏳ ซิงก์...'; }
+    const hasNativeBridge = !!(window.HomelabAndroid && typeof window.HomelabAndroid.triggerSyncNow === 'function');
     try {
-      if (window.HomelabAndroid && typeof window.HomelabAndroid.triggerSyncNow === 'function') {
-        window.HomelabAndroid.triggerSyncNow();
+      let res = null;
+      let data = {};
+      try {
+        const ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer = ac ? setTimeout(() => ac.abort(), 14000) : null;
+        res = await fetch('/api/personal/health/sync-now', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ daysBack: 2, caller: hasNativeBridge ? 'android_web' : 'web' }),
+          ...(ac ? { signal: ac.signal } : {}),
+        });
+        if (timer) clearTimeout(timer);
+        data = await res.json().catch(() => ({}));
+      } catch (fetchErr) {
+        res = null;
+        data = { error: fetchErr?.name === 'AbortError' ? 'หมดเวลารอการตอบกลับจากมือถือ' : (fetchErr?.message || 'เชื่อมต่อไม่สำเร็จ') };
       }
-      const res = await fetch('/api/personal/health/sync-now', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ daysBack: 2, caller: 'web' }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok && data.ok) {
-        const steps = data.today && typeof data.today.steps === 'number' ? fmt(data.today.steps) : '—';
-        toast(`✅ ซิงก์ก้าวเดินล่าสุดแล้ว (${steps} ก้าว)`);
+
+      if (res && res.ok && data.ok) {
         await loadDashboard();
+        const steps = typeof DASH?.weight?.steps === 'number'
+          ? fmt(DASH.weight.steps)
+          : (data.today && typeof data.today.steps === 'number' ? fmt(data.today.steps) : '—');
+        toast(`✅ ซิงก์ก้าวเดินล่าสุดแล้ว (${steps} ก้าว)`);
+        return;
+      }
+
+      if (hasNativeBridge) {
+        const nat = await waitNativeHealthSync(9000);
+        await loadDashboard();
+        const steps = typeof DASH?.weight?.steps === 'number' ? fmt(DASH.weight.steps) : fmt(nat.steps || 0);
+        if (data.needsAppUpdate) {
+          toast(`✅ ซิงก์ผ่านแอปแล้ว (${steps} ก้าว) · แนะนำอัปเดต Homelab v1.10.1+`);
+        } else {
+          toast(`✅ ซิงก์ก้าวเดินล่าสุดแล้ว (${steps} ก้าว)`);
+        }
+        return;
+      }
+
+      if (res && res.status === 404) {
+        await loadDashboard();
+        toast('⏳ เซิร์ฟเวอร์กำลังรอคิวรีสตาร์ตเปิดปุ่มซิงก์สด — ลองใหม่อีกสักครู่ หรือกดซิงก์ในแอปมือถือ');
       } else if (data.needsAppUpdate) {
         toast('⚠️ แอปมือถือรุ่นเก่ายังไม่รองรับซิงก์สด — กดอัปเดต Homelab v1.10.1+ ก่อนนะ');
-        if (window.HomelabAndroid && typeof window.HomelabAndroid.triggerSyncNow === 'function') {
-          setTimeout(loadDashboard, 3500);
-        }
       } else {
         toast(data.error ? `⚠️ ${data.error}` : '⚠️ ซิงก์จากมือถือไม่สำเร็จ (ลองเปิดแอป Homelab)');
-        if (window.HomelabAndroid && typeof window.HomelabAndroid.triggerSyncNow === 'function') {
-          setTimeout(loadDashboard, 3500);
-        }
       }
     } catch (err) {
       toast(`⚠️ ${err.message || 'ซิงก์ไม่สำเร็จ'}`);

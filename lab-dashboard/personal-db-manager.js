@@ -1965,7 +1965,7 @@ function computeDailyActivityMap({ days = 30, nowMs = Date.now() } = {}) {
 
             out[baseMetric] = Math.round(finalVal * 10) / 10;
             if (baseMetric === 'steps') {
-                const latestTs = Math.max(slot.maxRawTs || 0, slot.aggEndTs || 0);
+                const latestTs = Math.min(Math.max(slot.maxRawTs || 0, slot.aggEndTs || 0), nowMs);
                 out.lastStepTs = latestTs > 0 ? latestTs : null;
             }
         }
@@ -1995,7 +1995,8 @@ function computeDailyActivityMap({ days = 30, nowMs = Date.now() } = {}) {
     `).get(startOfToday);
 
     const lastHealthSyncAt = (lastHealthSyncRow && lastHealthSyncRow.m) || null;
-    const lastStepSampleTs = (lastStepRow && lastStepRow.max_ts) || null;
+    const rawStepSampleTs = (lastStepRow && lastStepRow.max_ts) || null;
+    const lastStepSampleTs = rawStepSampleTs ? Math.min(rawStepSampleTs, nowMs) : null;
     const lastStepIngestedAt = (lastStepRow && lastStepRow.max_ing) || null;
     const lastStepTodayIngestedAt = Math.max(
         Number((lastStepTodayRow && lastStepTodayRow.max_ing) || 0),

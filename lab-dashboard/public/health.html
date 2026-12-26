@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#06090F">
 <title>Wahid Bio-OS v4.0 — ศูนย์บัญชาการสุขภาพ 3D &amp; AI ลดน้ำหนัก</title>
-<script src="/health-device-mode.js?v=20261226-1"></script>
+<script src="/health-device-mode.js?v=20261226-2"></script>
 <link rel="stylesheet" href="/fonts/bio-fonts.css">
 <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
 <script src="/vendor/leaflet/leaflet.js"></script>
@@ -129,16 +129,36 @@
     border: 1px solid rgba(16, 217, 152, 0.36); font-size: 12.5px;
   }
   html.is-mobile-device .mobile-view-banner { display: flex; }
-  html.is-mobile-device .wrap { padding: 10px 11px calc(108px + env(safe-area-inset-bottom)); }
-  html.is-mobile-device.in-homelab-android .wrap { padding-bottom: calc(146px + env(safe-area-inset-bottom)) !important; }
+  html.is-mobile-device .wrap { padding: 10px 11px calc(98px + env(safe-area-inset-bottom)); }
+  html.is-mobile-device[data-bar-mode="top"] .wrap,
+  html.is-mobile-device.in-homelab-android[data-bar-mode="top"] .wrap { padding-bottom: calc(24px + env(safe-area-inset-bottom)) !important; }
+  html.is-mobile-device[data-bar-mode="float"] .wrap,
+  html.is-mobile-device.in-homelab-android[data-bar-mode="float"] .wrap { padding-bottom: calc(64px + env(safe-area-inset-bottom)) !important; }
+  html.is-mobile-device.in-homelab-android[data-bar-mode="bottom"] .wrap,
+  html.is-mobile-device[data-bar-mode="swap"] .wrap { padding-bottom: calc(98px + env(safe-area-inset-bottom)) !important; }
   html.is-mobile-device .bio-nav {
     position: fixed; top: auto; left: 0; right: 0; bottom: 0; z-index: 70;
     margin: 0; border-radius: 0; border-left: 0; border-right: 0; border-bottom: 0;
     border-top: 1px solid var(--border-strong);
     background: rgba(8, 12, 21, 0.96); backdrop-filter: blur(16px);
     padding: 6px 4px calc(8px + env(safe-area-inset-bottom));
-    gap: 2px; justify-content: space-around; overflow: hidden;
+    gap: 2px; justify-content: space-around; align-items: center; overflow: hidden;
   }
+  /* Single-layer top bar mode on mobile (default in Homelab Android app — eliminates double bottom bar!) */
+  html.is-mobile-device[data-bar-mode="top"] .bio-nav {
+    position: sticky; top: 0; bottom: auto; left: auto; right: auto; z-index: 45;
+    margin: 0 -11px 12px; padding: 5px 5px;
+    border-top: 0; border-bottom: 1px solid var(--border-strong);
+    background: rgba(6, 9, 15, 0.94); backdrop-filter: blur(16px);
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.36);
+    overflow-x: auto; scrollbar-width: none; justify-content: flex-start;
+  }
+  html.is-mobile-device[data-bar-mode="top"] .bio-nav::-webkit-scrollbar { display: none; }
+  html.is-mobile-device[data-bar-mode="top"] .bio-nav button:not(.wb-swap-btn) { min-height: 44px; min-width: 50px; padding: 4px 2px; }
+  html.is-mobile-device[data-bar-mode="top"] .bio-nav .nav-ico { font-size: 15px; }
+  html.is-mobile-device[data-bar-mode="top"] .bio-nav .nav-short { font-size: 9.8px; }
+  /* Floating pill mode — hides full bar so screen stays maximally open */
+  html.is-mobile-device[data-bar-mode="float"] .bio-nav { display: none !important; }
   html.is-mobile-device .bio-nav button {
     flex: 1 1 0; min-width: 0; min-height: 50px; padding: 4px 2px; border-radius: 10px;
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
@@ -148,6 +168,8 @@
   html.is-mobile-device .bio-nav .nav-short { display: block; font-size: 10px; font-weight: 700; }
   html.is-mobile-device .bio-nav .nav-ico { font-size: 17px; line-height: 1; }
   html.is-mobile-device .st-sticky-save { bottom: calc(74px + env(safe-area-inset-bottom)); }
+  html.is-mobile-device[data-bar-mode="top"] .st-sticky-save { bottom: calc(14px + env(safe-area-inset-bottom)); }
+  html.is-mobile-device[data-bar-mode="float"] .st-sticky-save { bottom: calc(60px + env(safe-area-inset-bottom)); }
   html.is-mobile-device #btn-switch-mobile { display: none; }
 
   /* ── 3-Tier Ergonomic Button System (≥40px hit targets, tactile feedback) ── */
@@ -626,7 +648,7 @@
 
   <!-- Mobile Context Switcher Banner (shown only on mobile devices viewing full hub) -->
   <div class="mobile-view-banner" id="mobile-view-banner">
-    <span>📱 <b>โหมดศูนย์เต็มบนมือถือ</b> · ปรับแถบเมนูลงด้านล่างให้กดง่ายแล้ว</span>
+    <span>📱 <b>โหมดศูนย์เต็มบนมือถือ</b> · แตะ <b>⇄</b> เพื่อสลับตำแหน่งแถบเมนูได้</span>
     <a class="btn btn--sm btn--primary" id="btn-mobile-banner-back" href="/weight?view=mobile">📱 กลับโหมดมือถือ</a>
   </div>
 
@@ -1224,5 +1246,14 @@
     </form>
   </div>
 </div>
+<script>
+  if (window.WahidDeviceMode && typeof window.WahidDeviceMode.mountBarSwitcher === 'function') {
+    window.WahidDeviceMode.mountBarSwitcher({
+      nav: '.bio-nav',
+      tabSelector: 'button[data-bio-tab]',
+      mobileOnly: true,
+    });
+  }
+</script>
 </body>
 </html>

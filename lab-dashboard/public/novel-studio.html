@@ -105,6 +105,13 @@
     .jobline { display: grid; grid-template-columns: 1fr 140px auto; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); }
     .jobline .err { color: var(--coral); font-size: 12px; white-space: pre-wrap; }
     details summary { cursor: pointer; color: var(--ink-2); font-weight: 600; }
+    .range input { width: 74px; padding: 6px 8px; }
+    .player { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; background: rgba(18,20,28,.97); border-top: 1px solid var(--border-strong); backdrop-filter: blur(10px); padding: 8px 20px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    .player .pt { min-width: 180px; flex: 1; }
+    .player .pt b { display: block; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .player audio { flex: 2; min-width: 240px; height: 34px; }
+    .player select { width: auto; padding: 5px 8px; }
+    body.has-player main { padding-bottom: 110px; }
   </style>
 </head>
 <body>
@@ -127,6 +134,17 @@
 
     <section id="view"></section>
   </main>
+
+  <div class="player hidden" id="player">
+    <div class="pt"><b id="plTitle">—</b><span class="muted" id="plSub"></span></div>
+    <button class="btn sm" id="plPrev" title="ตอนก่อนหน้า">⏮</button>
+    <button class="btn sm" id="plBack" title="ย้อน 15 วินาที">⟲15</button>
+    <audio id="plAudio" controls preload="metadata"></audio>
+    <button class="btn sm" id="plFwd" title="ข้าม 30 วินาที">30⟳</button>
+    <button class="btn sm" id="plNext" title="ตอนถัดไป">⏭</button>
+    <select id="plRate" title="ความเร็วเล่น"><option value="0.9">0.9×</option><option value="1" selected>1×</option><option value="1.1">1.1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="1.75">1.75×</option><option value="2">2×</option></select>
+    <button class="btn sm ghost" id="plClose" title="ปิดเครื่องเล่น">✖</button>
+  </div>
 
   <dialog id="dlgImport">
     <form method="dialog" class="stack" id="importForm" onsubmit="return false">
@@ -178,7 +196,8 @@ const fmtDur = (s) => { s = Math.round(s || 0); const h = Math.floor(s / 3600), 
 const KIND_TH = { translate: 'แปล', voice: 'ทำเสียง', video: 'ทำวิดีโอ', upload: 'อัปโหลด' };
 const OK_LICENSE = ['public-domain', 'own', 'licensed'];
 
-const S = { catalog: null, projects: [], jobs: [], pid: null, project: null, tab: 'chapters', edit: { cid: null, dirty: false }, importInto: null, coverBg: null, sampleText: '' };
+const S = { catalog: null, projects: [], jobs: [], pid: null, project: null, tab: 'chapters', edit: { cid: null, dirty: false }, importInto: null, coverBg: null, sampleText: '', filter: 'all', showAll: false, range: {} };
+const PAID_TRANSLATE_THB_PER_1K = { 'gemini-api:gemini-2.5-flash': 0.1, 'gemini-api:gemini-2.5-pro': 0.5 };
 
 function toast(msg, bad = false) {
   const t = document.createElement('div');
@@ -225,6 +244,8 @@ async function loadStatus() {
     else if (j.status === 'error') toast(`❌ ${KIND_TH[j.kind]} ตอนที่ ${j.chapterIdx}: ${j.error}`, true);
   }
   if (S.pid && (finished.length || S.jobs.some((j) => j.pid === S.pid && ['queued', 'running'].includes(j.status)))) await loadProject(S.pid, { quiet: true });
+  // แปลตอนที่เปิดอยู่ในแท็บตรวจเสร็จ → โหลดคำแปลใหม่ให้เลย (ถ้ายังไม่ได้แก้อะไรค้างไว้)
+  if (S.tab === 'editor' && !S.edit.dirty && finished.some((j) => j.cid === S.edit.cid && j.kind === 'translate' && j.status === 'done')) loadEditorChapter();
 }
 async function loadProject(pid, { quiet = false } = {}) {
   const j = await api(`projects/${pid}`);
@@ -235,6 +256,7 @@ async function loadProject(pid, { quiet = false } = {}) {
   const busyUi = $$('#view audio').some((a) => !a.paused) || $$('dialog').some((d) => d.open);
   if (!quiet || (['chapters', 'queue'].includes(S.tab) && !busyUi)) render();
   else if (S.tab === 'editor') renderEditorChapterBar();
+  playerSync();
 }
 
 function renderQueueChip() {
@@ -314,32 +336,70 @@ function chapterBadges(c) {
   if (c.error && !c.jobs.length) b.push(`<span class="chip bad" title="${esc(c.error)}">⚠ ${esc(c.error.slice(0, 60))}</span>`);
   return b.join('');
 }
+const FILTERS = [
+  ['all', 'ทุกตอน', () => true],
+  ['untrans', 'ยังไม่แปล', (c) => !c.thChars],
+  ['review', 'รอตรวจ', (c) => c.thChars && !c.approved],
+  ['approved', 'อนุมัติแล้ว', (c) => c.approved],
+  ['noaudio', 'อนุมัติแต่ยังไม่มีเสียง', (c) => c.approved && (!c.audio || c.audio.thHash !== c.thHash)],
+  ['audio', 'มีเสียงแล้ว', (c) => c.audio],
+  ['error', '⚠ มีปัญหา', (c) => c.error && !c.jobs.length],
+];
+function inRange(c) { const r = S.range[S.pid] || {}; return (!r.from || c.idx >= r.from) && (!r.to || c.idx <= r.to); }
+function batchTargets(kind) {
+  const p = S.project;
+  const busy = (c) => c.jobs.some((j) => j.kind === 'translate');
+  return p.chapters.filter((c) => inRange(c) && (
+    kind === 'translate' ? !c.thChars
+      : kind === 'voice' ? c.approved && !busy(c) && (!c.audio || c.audio.thHash !== c.thHash)
+        : kind === 'video' ? c.audio && !c.video && !busy(c)
+          : c.video && !c.youtube));
+}
 function renderChapters() {
   const p = S.project;
   const body = $('#tabBody');
-  const c = { untrans: p.chapters.filter((x) => !x.thChars).length, approvedNoAudio: p.chapters.filter((x) => x.approved && (!x.audio || x.audio.thHash !== x.thHash)).length, noVideo: p.chapters.filter((x) => x.audio && !x.video).length, noYt: p.chapters.filter((x) => x.video && !x.youtube).length, review: p.chapters.filter((x) => x.thChars && !x.approved).length };
+  const n = { translate: batchTargets('translate').length, voice: batchTargets('voice').length, video: batchTargets('video').length, upload: batchTargets('upload').length };
+  const review = p.chapters.filter((x) => x.thChars && !x.approved).length;
+  const errors = p.chapters.filter((x) => x.error && !x.jobs.length).length;
+  const r = S.range[S.pid] || {};
+  const flt = FILTERS.find((f) => f[0] === S.filter) || FILTERS[0];
+  const rows = p.chapters.filter(flt[2]);
+  const LIMIT = 150;
+  const shown = S.showAll ? rows : rows.slice(0, LIMIT);
+  const voiced = p.chapters.filter((c) => c.audio);
+  const saved = JSON.parse(localStorage.getItem(`novel.listen.${p.id}`) || 'null');
+  const savedCh = saved && voiced.find((c) => c.id === saved.cid);
   body.innerHTML = `
+    <div class="row range" style="margin-bottom:8px">
+      <span class="muted">ทำเฉพาะตอนที่</span><input type="number" min="1" id="rgFrom" placeholder="แรก" value="${r.from || ''}" />
+      <span class="muted">ถึง</span><input type="number" min="1" id="rgTo" placeholder="สุดท้าย" value="${r.to || ''}" />
+      <span class="muted">(ปล่อยว่าง = ทุกตอน · คุมโควตา/ค่าใช้จ่ายได้)</span>
+      <span class="grow"></span>
+      ${voiced.length ? `<button class="btn sm green" id="btnListen">🎧 ${savedCh ? `ฟังต่อ ตอนที่ ${savedCh.idx}` : 'ฟังต่อเนื่อง'} (${voiced.length} ตอน)</button>` : ''}
+    </div>
     <div class="row" style="margin-bottom:12px">
-      <button class="btn primary" data-batch="translate" ${c.untrans ? '' : 'disabled'}>🌐 แปลตอนที่ยังไม่แปล (${c.untrans})</button>
-      <button class="btn blue" data-batch="voice" ${c.approvedNoAudio ? '' : 'disabled'}>🎙️ ทำเสียงตอนที่อนุมัติแล้ว (${c.approvedNoAudio})</button>
-      <button class="btn" data-batch="video" ${c.noVideo ? '' : 'disabled'}>🎬 ทำวิดีโอ (${c.noVideo})</button>
-      <button class="btn" data-batch="upload" ${c.noYt ? '' : 'disabled'}>📤 อัปโหลด YouTube (${c.noYt})</button>
+      <button class="btn primary" data-batch="translate" ${n.translate ? '' : 'disabled'}>🌐 แปลตอนที่ยังไม่แปล (${n.translate})</button>
+      <button class="btn blue" data-batch="voice" ${n.voice ? '' : 'disabled'}>🎙️ ทำเสียงตอนที่อนุมัติแล้ว (${n.voice})</button>
+      <button class="btn" data-batch="video" ${n.video ? '' : 'disabled'}>🎬 ทำวิดีโอ (${n.video})</button>
+      <button class="btn" data-batch="upload" ${n.upload ? '' : 'disabled'}>📤 อัปโหลด YouTube (${n.upload})</button>
+      ${errors ? `<button class="btn danger" id="btnRetryAll">↻ ลองงานที่ล้มใหม่ (${errors})</button>` : ''}
       <span class="grow"></span>
       <button class="btn sm" onclick="openImport(true)">➕ เพิ่มตอน</button>
     </div>
-    ${c.review ? `<div class="note" style="margin-bottom:10px">มี ${c.review} ตอนแปลเสร็จแล้วรอมึงตรวจ — เปิด "✍️ ตรวจ" แก้ให้พอใจแล้วกดอนุมัติ ระบบถึงจะยอมทำเสียง</div>` : ''}
+    ${review ? `<div class="note" style="margin-bottom:10px">มี ${review} ตอนแปลเสร็จแล้วรอมึงตรวจ — เปิด "✍️ ตรวจ" แก้ให้พอใจแล้วกดอนุมัติ ระบบถึงจะยอมทำเสียง${p.settings.autoApprove ? '' : ' (หรือเปิด "อนุมัติอัตโนมัติ" ใน ⚙️ ถ้าเชื่อใจ AI)'}</div>` : ''}
+    <div class="row" style="margin-bottom:6px"><div class="seg" id="fltSeg">${FILTERS.map(([id, l, fn]) => `<button type="button" data-f="${id}" class="${S.filter === id ? 'on' : ''}">${l} (${p.chapters.filter(fn).length})</button>`).join('')}</div></div>
     <div style="overflow-x:auto"><table>
       <thead><tr><th style="width:44px">#</th><th>ตอน</th><th>สถานะ</th><th style="text-align:right">จัดการ</th></tr></thead>
-      <tbody>${p.chapters.map((ch) => {
+      <tbody>${shown.map((ch) => {
         const job = ch.jobs[0];
         return `<tr data-cid="${ch.id}">
           <td class="mono">${ch.idx}</td>
           <td><div class="t1">${esc(ch.titleTh || ch.title)}</div>${ch.titleTh ? `<div class="t2">${esc(ch.title)}</div>` : ''}
-            ${job ? `<div class="muted" style="margin-top:4px">${KIND_TH[job.kind]}: ${esc(job.msg || '')} ${job.progress}%</div><div class="bar"><i style="width:${job.progress}%"></i></div>` : ''}
-            ${ch.audio ? `<audio controls preload="none" src="/api/novel/projects/${p.id}/chapters/${ch.id}/audio" style="height:30px;margin-top:6px;max-width:320px;width:100%"></audio>` : ''}</td>
+            ${job ? `<div class="muted" style="margin-top:4px">${KIND_TH[job.kind]}: ${esc(job.msg || '')} ${job.progress}%</div><div class="bar"><i style="width:${job.progress}%"></i></div>` : ''}</td>
           <td><div class="badges">${chapterBadges(ch)}</div></td>
           <td><div class="acts">
             ${job ? `<button class="btn sm danger" data-act="cancel" data-job="${job.id}">✖ ยกเลิก</button>` : ''}
+            ${ch.audio ? `<button class="btn sm green" data-act="listen" title="ฟังตั้งแต่ตอนนี้ต่อเนื่องไปเรื่อยๆ">▶ ฟัง</button>` : ''}
             <button class="btn sm" data-act="edit">✍️ ตรวจ</button>
             <button class="btn sm" data-act="translate" ${job ? 'disabled' : ''}>${ch.thChars ? '↻ แปลใหม่' : '🌐 แปล'}</button>
             <button class="btn sm" data-act="voice" ${ch.approved && !job ? '' : 'disabled'}>🎙️ เสียง</button>
@@ -350,9 +410,82 @@ function renderChapters() {
             ${ch.thChars ? `<a class="btn sm" href="/api/novel/projects/${p.id}/chapters/${ch.id}/text">⬇ txt</a>` : ''}
             <button class="btn sm ghost" data-act="del" title="ลบตอน">🗑</button>
           </div></td></tr>`;
-      }).join('')}</tbody></table></div>`;
+      }).join('') || '<tr><td colspan="4" class="empty">ไม่มีตอนในตัวกรองนี้</td></tr>'}</tbody></table></div>
+    ${rows.length > shown.length ? `<div class="row" style="justify-content:center;margin-top:10px"><button class="btn sm" id="btnShowAll">แสดงทั้งหมด ${rows.length} ตอน (ตอนนี้แสดง ${shown.length})</button></div>` : ''}`;
   $$('[data-batch]', body).forEach((b) => b.onclick = () => runBatch(b.dataset.batch, b));
   $$('tr[data-cid] [data-act]', body).forEach((b) => b.onclick = () => chapterAction(b.closest('tr').dataset.cid, b.dataset.act, b));
+  $$('#fltSeg button', body).forEach((b) => b.onclick = () => { S.filter = b.dataset.f; S.showAll = false; renderChapters(); });
+  const setRange = () => { S.range[S.pid] = { from: Number($('#rgFrom').value) || 0, to: Number($('#rgTo').value) || 0 }; renderChapters(); };
+  $('#rgFrom').onchange = setRange; $('#rgTo').onchange = setRange;
+  if ($('#btnShowAll')) $('#btnShowAll').onclick = () => { S.showAll = true; renderChapters(); };
+  if ($('#btnListen')) $('#btnListen').onclick = () => playerStart(p, savedCh ? savedCh.id : voiced[0].id, savedCh ? saved.t : 0);
+  if ($('#btnRetryAll')) $('#btnRetryAll').onclick = (e) => retryFailed(e.target);
+}
+
+async function retryFailed(btn) {
+  const failed = S.jobs.filter((j) => j.pid === S.pid && j.status === 'error');
+  const latest = new Map();
+  for (const j of failed) if (!latest.has(j.cid)) latest.set(j.cid, j); // S.jobs ใหม่สุดอยู่ก่อน
+  const active = new Set(S.jobs.filter((j) => ['queued', 'running'].includes(j.status)).map((j) => j.cid));
+  const todo = [...latest.values()].filter((j) => !active.has(j.cid) && S.project.chapters.some((c) => c.id === j.cid && c.error));
+  if (!todo.length) return toast('ไม่มีงานที่ล้มให้ลองใหม่ (งานเก่าอาจถูกล้างจากคิวแล้ว — กดปุ่มของตอนนั้นเอง)', true);
+  btn.disabled = true;
+  let ok = 0;
+  for (const j of todo) { try { await api(`jobs/${j.id}/retry`, { method: 'POST', body: {} }); ok++; } catch (e) { toast(`ตอนที่ ${j.chapterIdx}: ${e.message}`, true); } }
+  toast(`เข้าคิวใหม่ ${ok} งาน`);
+  await loadStatus(); await loadProject(S.pid);
+}
+
+function voiceEstimate(chapters) {
+  const p = S.project;
+  const s = p.settings;
+  // คำนวณจากเสียงที่ทำไปแล้วในเรื่องนี้ (ตัวอักษร/วินาที) ถ้ามี ไม่งั้นใช้ค่าเฉลี่ยภาษาไทย ~13 ตัว/วินาที
+  const done = p.chapters.filter((c) => c.audio && c.audio.durationSec > 30);
+  const chars0 = done.reduce((a, c) => a + (c.audio.chars || c.thChars), 0);
+  const sec0 = done.reduce((a, c) => a + c.audio.durationSec * (c.audio.speed || 1), 0);
+  const cps = sec0 > 60 ? chars0 / sec0 : 13;
+  const chars = chapters.reduce((a, c) => a + c.thChars, 0);
+  const rawMin = chars / cps / 60; // ความยาวก่อนปรับความเร็ว (ค่าใช้จ่าย Gemini คิดจากตรงนี้)
+  const minutes = rawMin / (Number(s.speed) || 1);
+  const gemini = s.voice.startsWith('gemini:');
+  const thb = gemini ? rawMin * (s.ttsModel.includes('pro') ? 1.0 : 0.5) : 0;
+  const calls = gemini ? chapters.reduce((a, c) => a + Math.ceil(c.thChars / 700) + 1, 0) : 0;
+  return { minutes, thb, calls, gemini };
+}
+
+async function runBatch(kind, btn) {
+  const targets = batchTargets(kind);
+  const body = { kind, chapterIds: targets.map((c) => c.id) };
+  if (!targets.length) return toast('ไม่มีตอนที่ต้องทำในช่วงนี้', true);
+  const span = `ตอนที่ ${targets[0].idx}${targets.length > 1 ? `–${targets[targets.length - 1].idx}` : ''} (${targets.length} ตอน)`;
+  if (kind === 'upload') {
+    const a = await ensureLicenseAck();
+    if (!a.ok) return;
+    body.ackLicense = Boolean(a.ack);
+    if (!(await confirmBox('📤 อัปโหลดขึ้น YouTube', `<div>${span}</div><div>ช่อง: <b>${esc(S.project.settings.ytChannel)}</b> · สถานะ: <b>${esc(S.project.settings.ytPrivacy)}</b></div><div class="muted">ตั้งค่าช่อง/ชื่อคลิป/สถานะได้ที่แท็บ ⚙️ — ช่องใหม่ YouTube จำกัดอัปโหลดประมาณ 10–15 คลิป/วัน</div>`, 'อัปโหลด'))) return;
+  }
+  if (kind === 'voice') {
+    const e = voiceEstimate(targets);
+    const quotaWarn = e.calls > 80 ? `<div class="note red">ใช้ Gemini TTS ประมาณ <b>${e.calls}</b> ครั้ง — เกินโควตารายวัน (~100 ครั้ง/วัน/โมเดล ใช้ร่วมกับคลิปข่าวรายวัน) ส่วนที่เกินจะล้มและต้องกดทำต่อพรุ่งนี้ แนะนำแบ่งทำทีละ ~5 ตอน/วัน หรือใช้เสียง Edge ที่ฟรี</div>` : '';
+    if (!(await confirmBox('🎙️ ทำเสียง', `<div>${span} · เสียง <b>${esc(voiceName(S.project.settings.voice))}</b></div>
+      <div>ความยาวรวมประมาณ <b>${e.minutes >= 60 ? `${Math.floor(e.minutes / 60)} ชม. ${Math.round(e.minutes % 60)} นาที` : `${Math.max(1, Math.round(e.minutes))} นาที`}</b></div>
+      ${e.gemini ? `<div>ค่าใช้จ่ายประมาณ <b>${e.thb.toFixed(0)} บาท</b> · เรียก Gemini ~${e.calls} ครั้ง</div>${quotaWarn}` : '<div class="muted">เสียงนี้ฟรี</div>'}`, 'เริ่มทำเสียง'))) return;
+  }
+  if (kind === 'translate') {
+    const chars = targets.reduce((a, c) => a + c.srcChars, 0);
+    const rate = PAID_TRANSLATE_THB_PER_1K[S.project.settings.translator];
+    const tr = S.catalog.translators.find((t) => t.id === S.project.settings.translator);
+    if (targets.length > 1 && !(await confirmBox('🌐 แปล', `<div>${span} · ต้นฉบับรวม ${chars.toLocaleString()} ตัวอักษร</div><div>ใช้: <b>${esc(tr ? tr.label : S.project.settings.translator)}</b></div>
+      ${rate ? `<div>ค่าใช้จ่ายประมาณ <b>${Math.max(1, chars / 1000 * rate).toFixed(0)} บาท</b> (จ่ายจากเครดิต Gemini)</div>` : '<div class="muted">ใช้โควตา subscription ไม่เสียเงินเพิ่ม · ประมาณ 1–2 นาทีต่อตอน</div>'}`, 'เริ่มแปล'))) return;
+  }
+  if (kind === 'video') {
+    try { await prepareChapterCovers(targets); } catch (e) { return toast(e.message, true); }
+  }
+  try {
+    const r = await (window.LabUX ? LabUX.busy(btn, api(`projects/${S.pid}/batch`, { method: 'POST', body })) : api(`projects/${S.pid}/batch`, { method: 'POST', body }));
+    toast(`เข้าคิว ${r.queued} งาน`);
+    await loadStatus(); await loadProject(S.pid);
+  } catch (e) { toast(e.message, true); }
 }
 
 async function ensureLicenseAck() {
@@ -364,29 +497,12 @@ async function ensureLicenseAck() {
   return { ok, ack: ok };
 }
 
-async function runBatch(kind, btn) {
-  const body = { kind };
-  if (kind === 'upload') {
-    const a = await ensureLicenseAck();
-    if (!a.ok) return;
-    body.ackLicense = Boolean(a.ack);
-    if (!(await confirmBox('📤 อัปโหลดขึ้น YouTube', `<div>ช่อง: <b>${esc(S.project.settings.ytChannel)}</b> · สถานะ: <b>${esc(S.project.settings.ytPrivacy)}</b></div><div class="muted">ตั้งค่าช่อง/ชื่อคลิป/สถานะได้ที่แท็บ ⚙️ — ช่องใหม่ YouTube จำกัดอัปโหลดประมาณ 10–15 คลิป/วัน</div>`, 'อัปโหลด'))) return;
-  }
-  if (kind === 'video') {
-    try { await prepareChapterCovers(S.project.chapters.filter((c) => c.audio && !c.video)); } catch (e) { return toast(e.message, true); }
-  }
-  try {
-    const r = await (window.LabUX ? LabUX.busy(btn, api(`projects/${S.pid}/batch`, { method: 'POST', body })) : api(`projects/${S.pid}/batch`, { method: 'POST', body }));
-    toast(`เข้าคิว ${r.queued} งาน`);
-    await loadStatus(); await loadProject(S.pid);
-  } catch (e) { toast(e.message, true); }
-}
-
 async function chapterAction(cid, act, btn) {
   const p = S.project;
   const ch = p.chapters.find((c) => c.id === cid);
   try {
     if (act === 'edit') { S.edit = { cid, dirty: false }; S.tab = 'editor'; return render(); }
+    if (act === 'listen') return playerStart(p, cid, 0);
     if (act === 'cancel') { await api(`jobs/${btn.dataset.job}/cancel`, { method: 'POST', body: {} }); toast('สั่งยกเลิกแล้ว'); return loadStatus(); }
     if (act === 'del') {
       if (!(await confirmBox('ลบตอนนี้?', `ลบ "ตอนที่ ${ch.idx} ${esc(ch.titleTh || ch.title)}" พร้อมคำแปล เสียง และวิดีโอ`, 'ลบ'))) return;
@@ -442,7 +558,7 @@ async function renderEditor() {
       <span class="grow"></span>
       <button class="btn" id="edRetrans">🌐 แปลตอนนี้ / แปลใหม่</button>
     </div>
-    <div class="muted" style="margin-top:8px">ทิป: ชื่อตัวละครแปลไม่ถูกใจ → แก้ใน 📖 อภิธานศัพท์ แล้วกดแปลใหม่ ระบบจะใช้ชื่อใหม่ทั้งตอน · ฟังส่วนที่เลือกใช้เสียงที่ตั้งไว้ในโปรเจกต์ (${esc(voiceName(p.settings.voice))})</div>`;
+    <div class="muted" style="margin-top:8px">ทิป: ชื่อตัวละครแปลไม่ถูกใจ → แก้ใน 📖 อภิธานศัพท์ แล้วกดแปลใหม่ ระบบจะใช้ชื่อใหม่ทั้งตอน · ฟังส่วนที่เลือกใช้เสียงที่ตั้งไว้ในโปรเจกต์ (${esc(voiceName(p.settings.voice))}) · Ctrl+S = บันทึก</div>`;
   renderEditorChapterBar();
   $('#edSel').value = S.edit.cid;
   const go = async (cid) => {
@@ -458,6 +574,7 @@ async function renderEditor() {
   $('#edApprove').onclick = (e) => saveEditor(e.target, true);
   $('#edUnapprove').onclick = (e) => saveEditor(e.target, false);
   $('#edRetrans').onclick = () => chapterAction(S.edit.cid, 'translate');
+  $('#edTh').onkeydown = (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); saveEditor($('#edSave'), null); } };
   $('#edListen').onclick = async (e) => {
     const ta = $('#edTh');
     let text = ta.value.slice(ta.selectionStart, ta.selectionEnd).trim();
@@ -525,8 +642,23 @@ function renderGlossary() {
   $('#glFind').oninput = draw;
   $('#glAdd').onclick = () => { rows.unshift({ en: '', th: '', type: 'person', note: '' }); $('#glFind').value = ''; draw(); $('#glBody input').focus(); };
   $('#glSave').onclick = async (e) => {
-    try { const call = api(`projects/${S.pid}`, { method: 'PATCH', body: { glossary: rows } }); const r = await (window.LabUX ? LabUX.busy(e.target, call) : call); S.project = r.project; toast(`💾 บันทึก ${r.project.glossary.length} คำแล้ว`); render(); }
-    catch (err) { toast(err.message, true); }
+    const before = new Map(p.glossary.map((g) => [g.en.trim().toLowerCase(), g.th.trim()]));
+    try {
+      const call = api(`projects/${S.pid}`, { method: 'PATCH', body: { glossary: rows } });
+      const r = await (window.LabUX ? LabUX.busy(e.target, call) : call);
+      S.project = r.project; toast(`💾 บันทึก ${r.project.glossary.length} คำแล้ว`);
+      // ชื่อไทยที่ถูกเปลี่ยน → เสนอแทนที่ในคำแปลที่มีอยู่แล้ว (ไม่ต้องแปลใหม่ทั้งตอน)
+      const renamed = rows.map((g) => ({ from: before.get(String(g.en).trim().toLowerCase()), to: String(g.th).trim() })).filter((x) => x.from && x.to && x.from !== x.to && x.from.length >= 2);
+      const found = [];
+      for (const x of renamed) { try { const d = await api(`projects/${S.pid}/replace`, { method: 'POST', body: { ...x, dryRun: true } }); if (d.hits) found.push({ ...x, ...d }); } catch (_) {} }
+      if (found.length && await confirmBox('แทนที่ชื่อในคำแปลเดิมด้วยไหม?', `<div>เจอชื่อเก่าในตอนที่แปลแล้ว:</div><div class="stack">${found.map((x) => `<div>“${esc(x.from)}” → “<b>${esc(x.to)}</b>” · ${x.hits} ที่ ใน ${x.chapters} ตอน</div>`).join('')}</div>
+        <div class="note" style="margin-top:6px">แทนที่แบบตรงตัวอักษร — ถ้าชื่อเก่าสั้นมากอาจไปโดนคำอื่นที่มีตัวอักษรเดียวกัน ตรวจในแท็บ ✍️ อีกรอบ · ตอนที่ทำเสียงไว้แล้วจะขึ้นว่าข้อความแก้หลังทำเสียง</div>`, 'แทนที่เลย')) {
+        let total = 0;
+        for (const x of found) { const d = await api(`projects/${S.pid}/replace`, { method: 'POST', body: { from: x.from, to: x.to } }); total += d.hits; if (d.project) S.project = d.project; }
+        toast(`แทนที่ชื่อแล้ว ${total} ที่`);
+      }
+      render();
+    } catch (err) { toast(err.message, true); }
   };
 }
 
@@ -619,7 +751,8 @@ function renderSettings() {
         <label class="f">ประโยคเปิดตอน ({novel} {n} {title})<input type="text" id="sIntro" value="${esc(s.introTemplate)}" /></label>
       </div>
       <label class="f" style="margin-top:8px">ประโยคปิดท้ายทุกตอน (ไม่บังคับ เช่น "ฝากกดติดตามช่อง แล้วพบกันตอนหน้า")<input type="text" id="sOutro" value="${esc(s.outroText)}" /></label>
-      <label class="row" style="margin-top:8px"><input type="checkbox" id="sAutoVoice" ${s.autoVoice ? 'checked' : ''} /> ทำเสียงอัตโนมัติทันทีที่กดอนุมัติคำแปล</label>
+      <label class="row" style="margin-top:8px"><input type="checkbox" id="sAutoApprove" ${s.autoApprove ? 'checked' : ''} /> อนุมัติอัตโนมัติเมื่อแปลเสร็จ (ข้ามขั้นตรวจ — ใช้เมื่อเชื่อใจคำแปลแล้วเท่านั้น)</label>
+      <label class="row"><input type="checkbox" id="sAutoVoice" ${s.autoVoice ? 'checked' : ''} /> ทำเสียงอัตโนมัติทันทีที่อนุมัติคำแปล</label>
       <label class="row"><input type="checkbox" id="sAutoVideo" ${s.autoVideo ? 'checked' : ''} /> ทำวิดีโออัตโนมัติเมื่อเสียงเสร็จ (ใช้ปกหลักของเรื่อง)</label>
     </div>
     <div class="card"><h2>🖼️ ปกคลิป <span class="muted">1280×720 · ใช้ภาพพื้นหลัง + ชื่อเรื่อง/ตอน (ตอนทำวิดีโอจะใส่ชื่อตอนให้ทีละตอน)</span></h2>
@@ -627,8 +760,8 @@ function renderSettings() {
         <canvas id="coverCanvas" width="1280" height="720"></canvas>
         <div class="stack" style="min-width:240px;flex:1">
           <label class="f">ภาพพื้นหลัง<input type="file" id="cvFile" accept="image/*" /></label>
-          <label class="f">สีตัวอักษรชื่อเรื่อง<input type="color" id="cvColor" value="${esc(localStorage.getItem(`novel.cv.${p.id}`) || '#f5c46a')}" /></label>
-          <label class="f">ป้ายมุมบน<input type="text" id="cvBadge" value="${esc(localStorage.getItem(`novel.cvb.${p.id}`) || 'นิยายเสียง')}" /></label>
+          <label class="f">สีตัวอักษรชื่อเรื่อง<input type="color" id="cvColor" value="${esc(s.coverColor || localStorage.getItem(`novel.cv.${p.id}`) || '#f5c46a')}" /></label>
+          <label class="f">ป้ายมุมบน<input type="text" id="cvBadge" value="${esc(s.coverBadge != null ? s.coverBadge : (localStorage.getItem(`novel.cvb.${p.id}`) || 'นิยายเสียง'))}" /></label>
           <button class="btn green" id="cvSave">💾 บันทึกเป็นปกหลัก</button>
           <span class="muted" id="cvState">${p.hasCover ? '✔ มีปกหลักแล้ว' : 'ยังไม่มีปก — ต้องมีก่อนทำวิดีโอ'}</span>
         </div>
@@ -653,7 +786,7 @@ function renderSettings() {
     const body = {
       title: $('#sTitle').value, titleTh: $('#sTitleTh').value, author: $('#sAuthor').value, license: $('#sLicense').value, synopsis: $('#sSynopsis').value,
       settings: { style: $('#sStyle').value, translator: $('#sTranslator').value, styleNotes: $('#sNotes').value, voice: $('#sVoice').value, introTemplate: $('#sIntro').value, outroText: $('#sOutro').value,
-        autoVoice: $('#sAutoVoice').checked, autoVideo: $('#sAutoVideo').checked, autoUpload: $('#sAutoUpload').checked,
+        autoApprove: $('#sAutoApprove').checked, autoVoice: $('#sAutoVoice').checked, coverColor: $('#cvColor').value, coverBadge: $('#cvBadge').value, autoVideo: $('#sAutoVideo').checked, autoUpload: $('#sAutoUpload').checked,
         ytChannel: $('#sChannel').value, ytPrivacy: $('#sPrivacy').value, ytTags: $('#sTags').value, ytTitleTemplate: $('#sYtTitle').value, ytDescription: $('#sYtDesc').value },
     };
     try { const call = api(`projects/${S.pid}`, { method: 'PATCH', body }); const r = await (window.LabUX ? LabUX.busy(e.target, call) : call); S.project = r.project; toast('💾 บันทึกแล้ว'); await loadStatus(); render(); }
@@ -743,6 +876,7 @@ function setupCoverEditor() {
       }
       const call = api(`projects/${S.pid}/cover`, { method: 'POST', body: { dataUrl: main.toDataURL('image/png'), baseDataUrl } });
       await (window.LabUX ? LabUX.busy(e.target, call) : call);
+      await api(`projects/${S.pid}`, { method: 'PATCH', body: { settings: { coverColor: $('#cvColor').value, coverBadge: $('#cvBadge').value } } }).catch(() => {});
       if (S.coverBg) S.coverBg.fresh = false;
       $('#cvState').textContent = '✔ บันทึกปกหลักแล้ว'; toast('🖼️ บันทึกปกแล้ว');
       await loadProject(S.pid, { quiet: true });
@@ -751,8 +885,9 @@ function setupCoverEditor() {
 }
 async function prepareChapterCovers(chapters) {
   if (!S.project.hasCover) throw new Error('ยังไม่มีปก — ไปที่ ⚙️ ตั้งค่า → ปกคลิป แล้วกดบันทึกปกก่อน');
-  const color = localStorage.getItem(`novel.cv.${S.pid}`) || '#f5c46a';
-  const badge = localStorage.getItem(`novel.cvb.${S.pid}`) || 'นิยายเสียง';
+  const s = S.project.settings;
+  const color = s.coverColor || localStorage.getItem(`novel.cv.${S.pid}`) || '#f5c46a';
+  const badge = s.coverBadge != null ? s.coverBadge : (localStorage.getItem(`novel.cvb.${S.pid}`) || 'นิยายเสียง');
   const cv = document.createElement('canvas'); cv.width = 1280; cv.height = 720;
   for (const ch of chapters) {
     await drawCover(cv, { chapter: ch, color, badge });
@@ -770,10 +905,76 @@ function renderQueue() {
         <div class="muted">${esc(j.msg || '')} ${j.result ? esc(JSON.stringify(j.result)) : ''} · ${new Date(j.createdAt).toLocaleString('th-TH')}</div>
         ${j.error ? `<div class="err">${esc(j.error)}</div>` : ''}</div>
       <div><span class="chip ${j.status === 'done' ? 'on' : j.status === 'error' ? 'bad' : j.status === 'running' ? 'warn' : ''}">${j.status}</span>${['running', 'queued'].includes(j.status) ? `<div class="bar" style="margin-top:6px"><i style="width:${j.progress}%"></i></div>` : ''}</div>
-      <div>${['running', 'queued'].includes(j.status) ? `<button class="btn sm danger" data-cancel="${j.id}">ยกเลิก</button>` : ''}</div>
+      <div>${['running', 'queued'].includes(j.status) ? `<button class="btn sm danger" data-cancel="${j.id}">ยกเลิก</button>` : ['error', 'cancelled'].includes(j.status) ? `<button class="btn sm" data-retry="${j.id}">↻ ลองใหม่</button>` : ''}</div>
     </div>`).join('') : '<div class="empty">ยังไม่มีงาน</div>'}`;
   $$('[data-cancel]', body).forEach((b) => b.onclick = async () => { try { await api(`jobs/${b.dataset.cancel}/cancel`, { method: 'POST', body: {} }); await loadStatus(); render(); } catch (e) { toast(e.message, true); } });
+  $$('[data-retry]', body).forEach((b) => b.onclick = async () => { try { await api(`jobs/${b.dataset.retry}/retry`, { method: 'POST', body: {} }); toast('เข้าคิวใหม่แล้ว'); await loadStatus(); render(); } catch (e) { toast(e.message, true); } });
   $('#qClear').onclick = async () => { await api('jobs/clear', { method: 'POST', body: {} }); await loadStatus(); render(); };
+}
+
+// ── Continuous listening player (อยู่นอก #view → ตารางรีเฟรชได้โดยเสียงไม่สะดุด) ──
+const PL = { pid: null, novel: '', list: [], cid: null, lastSave: 0 };
+const plAudio = $('#plAudio');
+function playerSync() {
+  if (!PL.pid || !S.project || S.project.id !== PL.pid) return;
+  PL.list = S.project.chapters.filter((c) => c.audio).map((c) => ({ id: c.id, idx: c.idx, title: c.titleTh || c.title, at: c.audio.at }));
+  PL.novel = S.project.titleTh || S.project.title;
+}
+function playerStart(p, cid, t = 0) {
+  PL.pid = p.id;
+  playerSync();
+  if (!PL.list.length) return toast('ยังไม่มีตอนที่ทำเสียงแล้ว', true);
+  playerLoad(cid, t, true);
+}
+function playerLoad(cid, t = 0, autoplay = true) {
+  const ch = PL.list.find((c) => c.id === cid) || PL.list[0];
+  PL.cid = ch.id;
+  $('#player').classList.remove('hidden');
+  document.body.classList.add('has-player');
+  $('#plTitle').textContent = `ตอนที่ ${ch.idx} ${ch.title}`;
+  const i = PL.list.indexOf(ch);
+  $('#plSub').textContent = `${PL.novel} · ${i + 1}/${PL.list.length}`;
+  plAudio.src = `/api/novel/projects/${PL.pid}/chapters/${ch.id}/audio?v=${encodeURIComponent(ch.at || '')}`;
+  plAudio.playbackRate = Number($('#plRate').value) || 1;
+  plAudio.onloadedmetadata = () => { if (t > 5 && t < plAudio.duration - 5) plAudio.currentTime = t; plAudio.playbackRate = Number($('#plRate').value) || 1; };
+  if (autoplay) plAudio.play().catch(() => {});
+  if ('mediaSession' in navigator) {
+    navigator.mediaSession.metadata = new MediaMetadata({ title: `ตอนที่ ${ch.idx} ${ch.title}`, artist: PL.novel, album: 'Novel Studio' });
+  }
+  playerSave(true);
+}
+function playerStep(d) {
+  const i = PL.list.findIndex((c) => c.id === PL.cid);
+  const n = PL.list[i + d];
+  if (n) playerLoad(n.id, 0, true);
+  else if (d > 0) { toast('🎉 ฟังครบทุกตอนที่ทำเสียงไว้แล้ว'); }
+}
+function playerSave(force = false) {
+  if (!PL.pid || !PL.cid) return;
+  if (!force && Date.now() - PL.lastSave < 5000) return;
+  PL.lastSave = Date.now();
+  localStorage.setItem(`novel.listen.${PL.pid}`, JSON.stringify({ cid: PL.cid, t: Math.floor(plAudio.currentTime || 0), at: Date.now() }));
+}
+plAudio.ontimeupdate = () => playerSave();
+plAudio.onpause = () => playerSave(true);
+plAudio.onended = () => { playerSave(true); playerStep(1); };
+$('#plPrev').onclick = () => playerStep(-1);
+$('#plNext').onclick = () => playerStep(1);
+$('#plBack').onclick = () => { plAudio.currentTime = Math.max(0, plAudio.currentTime - 15); };
+$('#plFwd').onclick = () => { plAudio.currentTime = Math.min(plAudio.duration || 0, plAudio.currentTime + 30); };
+$('#plRate').value = localStorage.getItem('novel.rate') || '1';
+$('#plRate').onchange = () => { plAudio.playbackRate = Number($('#plRate').value) || 1; localStorage.setItem('novel.rate', $('#plRate').value); };
+$('#plClose').onclick = () => { playerSave(true); plAudio.pause(); plAudio.removeAttribute('src'); plAudio.load(); PL.pid = null; $('#player').classList.add('hidden'); document.body.classList.remove('has-player'); };
+if ('mediaSession' in navigator) {
+  const ms = navigator.mediaSession;
+  try {
+    ms.setActionHandler('play', () => plAudio.play());
+    ms.setActionHandler('pause', () => plAudio.pause());
+    ms.setActionHandler('previoustrack', () => playerStep(-1));
+    ms.setActionHandler('nexttrack', () => playerStep(1));
+    ms.setActionHandler('seekbackward', () => { plAudio.currentTime = Math.max(0, plAudio.currentTime - 15); });
+    ms.setActionHandler('seekforward', () => { plAudio.currentTime = Math.min(plAudio.duration || 0, plAudio.currentTime + 30); });
+  } catch (_) {}
 }
 
 // ── Import dialog ───────────────────────────────────────────────────────

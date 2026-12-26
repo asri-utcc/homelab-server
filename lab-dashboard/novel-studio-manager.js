@@ -24,6 +24,8 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
+const dns = require('dns');
+const net = require('net');
 
 const HOME = os.homedir();
 const DATA_DIR = process.env.NOVEL_STUDIO_DIR || path.join(HOME, '.gemini', 'novel-studio');
@@ -47,6 +49,9 @@ const CHILD_PATH = [BIN, '/usr/local/bin', '/usr/bin', '/bin', process.env.PATH 
 
 const MAX_IMPORT_BODY = 90 * 1024 * 1024;
 const SEGMENT_CHARS = 4500;
+const MAX_CHAPTER_CHARS = 40000;   // ไฟล์ที่ไม่มีหัว Chapter → ตอนเดียวยาวเป็นแสนตัว: หั่นเป็นส่วนละ ~PART_CHARS
+const PART_CHARS = 20000;
+const OK_LICENSES = ['public-domain', 'own', 'licensed'];
 const AGY_MAX_PROMPT_BYTES = 110 * 1024; // argv ตัวเดียวห้ามเกิน 128KB (MAX_ARG_STRLEN)
 
 let aiRouter = null;
@@ -167,6 +172,9 @@ const DEFAULT_SETTINGS = {
     ytTitleTemplate: '{novel} ตอนที่ {n} {title} | นิยายเสียง',
     ytTags: 'นิยายเสียง,นิยายแปล,audiobook',
     ytDescription: '',
+    coverColor: '#f5c46a',
+    coverBadge: 'นิยายเสียง',
+    autoApprove: false,   // ข้ามขั้นตรวจ: แปลเสร็จแล้วถือว่าอนุมัติทันที (ปิดไว้เป็นค่าเริ่มต้น — การตรวจคำแปลสำคัญ)
     autoVoice: false,     // แปลเสร็จ ≠ อนุมัติ — autoVoice ทำงานหลังกดอนุมัติเท่านั้น
     autoVideo: false,
     autoUpload: false,
@@ -275,6 +283,11 @@ function getProject(pid) {
     if (!p) throw httpError(404, 'ไม่พบเรื่องนี้');
     return p;
 }
+/** งานที่ทำค้างอยู่ตอนผู้ใช้ลบเรื่อง/ตอน — ห้ามเขียนไฟล์กลับลงไปให้โฟลเดอร์โผล่ขึ้นมาใหม่ */
+function assertAlive(p, c) {
+    if (projects.get(p.id) !== p) throw new Error('เรื่องนี้ถูกลบไปแล้ว');
+    if (c && !p.chapters.includes(c)) throw new Error('ตอนนี้ถูกลบไปแล้ว');
+}
 function getChapter(p, cid) {
     const c = p.chapters.find((x) => x.id === cid);
     if (!c) throw httpError(404, 'ไม่พบตอนนี้');
@@ -305,7 +318,9 @@ function sanitizeSettings(input = {}, base = DEFAULT_SETTINGS) {
     if (input.ytTitleTemplate !== undefined) s.ytTitleTemplate = str(input.ytTitleTemplate, 200);
     if (input.ytTags !== undefined) s.ytTags = str(input.ytTags, 400);
     if (input.ytDescription !== undefined) s.ytDescription = str(input.ytDescription, 4500);
-    for (const k of ['autoVoice', 'autoVideo', 'autoUpload']) if (input[k] !== undefined) s[k] = Boolean(input[k]);
+    if (input.coverColor !== undefined && /^#[0-9a-f]{6}$/i.test(String(input.coverColor))) s.coverColor = String(input.coverColor);
+    if (input.coverBadge !== undefined) s.coverBadge = str(input.coverBadge, 40);
+    for (const k of ['autoApprove', 'autoVoice', 'autoVideo', 'autoUpload']) if (input[k] !== undefined) s[k] = Boolean(input[k]);
     return s;
 }
 
@@ -330,10 +345,29 @@ function publicProject(p, { full = false } = {}) {
     return { ...base, synopsis: p.synopsis, settings: p.settings, glossary: p.glossary, chapters: p.chapters.map(publicChapter) };
 }
 
+/** ตอนที่ยาวเกิน MAX_CHAPTER_CHARS (เช่น PDF ไม่มีหัวตอน) → หั่นที่ย่อหน้าเป็น "ส่วนที่ k" ไม่ให้ทำเสียงทีเดียวหลายชั่วโมง */
+function splitLongChapters(chapters) {
+    const out = [];
+    for (const ch of chapters) {
+        const text = String(ch.text || '').trim();
+        if (text.length <= MAX_CHAPTER_CHARS) { out.push(ch); continue; }
+        const parts = [];
+        let cur = '';
+        for (const para of text.split(/\n+/)) {
+            if (cur && cur.length + para.length + 1 > PART_CHARS) { parts.push(cur); cur = ''; }
+            cur = cur ? `${cur}\n${para}` : para;
+        }
+        if (cur.trim()) parts.push(cur);
+        const base = String(ch.title || '').trim();
+        parts.forEach((t, k) => out.push({ title: `${base || 'ตอน'} (ส่วนที่ ${k + 1}/${parts.length})`, text: t }));
+    }
+    return out;
+}
+
 async function addChapters(p, chapters) {
     let idx = p.chapters.reduce((m, c) => Math.max(m, c.idx), 0);
     const added = [];
-    for (const ch of chapters) {
+    for (const ch of splitLongChapters(chapters)) {
         const text = String(ch.text || '').trim();
         if (text.length < 20) continue;
         idx += 1;
@@ -357,6 +391,26 @@ async function runExtractor(args) {
     if (!out) throw httpError(422, `ดึงเนื้อหาไม่สำเร็จ: ${(r.stderr || '').trim().split('\n').slice(-3).join(' ').slice(0, 300) || 'ไม่ทราบสาเหตุ'}`);
     if (!out.ok) throw httpError(422, out.error || 'ดึงเนื้อหาไม่สำเร็จ');
     return out;
+}
+
+// กันการใช้ช่อง "ลิงก์เว็บ" ยิงเข้าบริการภายใน (127.0.0.1 / LAN / Tailscale / Docker) — ดึงได้เฉพาะเว็บสาธารณะ
+function isPrivateIp(ip) {
+    if (net.isIPv4(ip)) {
+        const [a, b] = ip.split('.').map(Number);
+        return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31)
+            || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
+    }
+    const v = ip.toLowerCase();
+    if (v.startsWith('::ffff:')) return isPrivateIp(v.slice(7));
+    return v === '::1' || v === '::' || v.startsWith('fc') || v.startsWith('fd') || v.startsWith('fe80');
+}
+async function assertPublicUrl(u) {
+    let host;
+    try { host = new URL(u).hostname.replace(/^\[|\]$/g, ''); } catch (_) { throw new Error('ลิงก์ไม่ถูกต้อง'); }
+    if (/^localhost$|\.local$|\.internal$|\.ts\.net$/i.test(host)) throw new Error('ไม่อนุญาตลิงก์ภายในเครือข่าย');
+    const addrs = net.isIP(host) ? [{ address: host }] : await dns.promises.lookup(host, { all: true }).catch(() => []);
+    if (!addrs.length) throw new Error('หาโดเมนนี้ไม่เจอ');
+    if (addrs.some((a) => isPrivateIp(a.address))) throw new Error('ไม่อนุญาตลิงก์ภายในเครือข่าย');
 }
 
 /** body: {title?, author?, license?, text?, urls?: string|string[], file?: {name, dataBase64}, split?: bool} */
@@ -387,6 +441,7 @@ async function extractFromBody(body) {
         const errors = [];
         for (const u of urls) {
             try {
+                await assertPublicUrl(u);
                 const out = await runExtractor(['--url', u, ...(split && urls.length === 1 ? [] : ['--no-split'])]);
                 chapters.push(...out.chapters.map((c) => ({ ...c, title: c.title || out.title })));
                 if (!detectedTitle) detectedTitle = out.title;
@@ -622,29 +677,53 @@ async function translateChapter(job) {
     const c = getChapter(p, job.cid);
     const src = await readText(chFile(p.id, c.id, 'src'));
     if (!src.trim()) throw new Error('ไม่มีต้นฉบับ');
-    let usd = 0;
-    setProgress(job, 3, 'สกัดชื่อเฉพาะ/ศัพท์ของตอน…');
-    const g = await extractGlossary(p, c, src, job);
-    usd += g.usd;
-    if (g.titleTh) c.titleTh = g.titleTh;
-    if (g.added) await saveProject(p);
     const segs = splitSegments(src);
+    // checkpoint ต่อช่วง: แปลล้มกลางตอน (agy timeout / โควตา / รีสตาร์ท) → รอบหน้าทำต่อจากช่วงที่ค้าง ไม่เริ่มใหม่ทั้งตอน
+    const ckFile = path.join(pdir(p.id), 'ch', `${c.id}.parts.json`);
+    const ckKey = sha(JSON.stringify([src, p.settings.translator, p.settings.style, p.settings.styleNotes, p.synopsis]));
+    const ck = (!job.opts || !job.opts.fresh) ? loadJson(ckFile, null) : null;
+    const resume = ck && ck.key === ckKey && Array.isArray(ck.parts) ? ck : null;
+    let usd = resume ? Number(resume.usd) || 0 : 0;
+    let glossaryAdded = 0;
+    if (!resume) {
+        setProgress(job, 3, 'สกัดชื่อเฉพาะ/ศัพท์ของตอน…');
+        const g = await extractGlossary(p, c, src, job);
+        usd += g.usd;
+        glossaryAdded = g.added;
+        if (g.titleTh) c.titleTh = g.titleTh;
+        assertAlive(p, c);
+        if (g.added || g.titleTh) await saveProject(p);
+    }
     const context = storyContext(p, c);
-    const outParts = [];
-    let model = '';
-    for (let i = 0; i < segs.length; i++) {
+    const outParts = resume ? resume.parts.slice(0, segs.length) : [];
+    let model = (resume && resume.model) || '';
+    for (let i = outParts.length; i < segs.length; i++) {
         if (job.cancelled) throw new Error('ยกเลิกแล้ว');
-        setProgress(job, 8 + Math.round((i / segs.length) * 84), `แปลช่วง ${i + 1}/${segs.length}…`);
+        setProgress(job, 8 + Math.round((i / segs.length) * 84), `แปลช่วง ${i + 1}/${segs.length}${resume && i === resume.parts.length ? ' (ทำต่อจากที่ค้าง)' : ''}…`);
         const prevTail = outParts.length ? outParts[outParts.length - 1].slice(-700) : '';
         const prompt = translatePrompt(p, c, segs[i], { i, n: segs.length, prevTail, glossary: glossaryFor(p, segs[i]), context });
-        const r = await callTranslator(p.settings, prompt, { job });
-        model = r.model;
-        usd += r.usd || 0;
-        const th = cleanModelText(r.text).replace(/^คำแปล(?:ภาษาไทย)?\s*[:：]\s*/, '');
-        if (th.length < Math.min(80, segs[i].length * 0.2)) throw new Error(`คำแปลช่วง ${i + 1} สั้นผิดปกติ`);
+        let th = '';
+        for (let attempt = 0; attempt < 2 && !th; attempt++) {
+            try {
+                const r = await callTranslator(p.settings, prompt, { job });
+                model = r.model;
+                usd += r.usd || 0;
+                const t = cleanModelText(r.text).replace(/^คำแปล(?:ภาษาไทย)?\s*[:：]\s*/, '');
+                if (t.length < Math.min(80, segs[i].length * 0.2)) throw new Error(`คำแปลช่วง ${i + 1} สั้นผิดปกติ`);
+                if (!/[฀-๿]/.test(t)) throw new Error(`คำแปลช่วง ${i + 1} ไม่มีภาษาไทย`);
+                th = t;
+            } catch (e) {
+                if (job.cancelled || attempt === 1) throw e;
+                setProgress(job, job.progress, `ช่วง ${i + 1} ล้ม (${String(e.message).slice(0, 60)}) — ลองใหม่…`);
+                await new Promise((r) => setTimeout(r, 8000));
+            }
+        }
         outParts.push(th);
+        assertAlive(p, c);
+        await saveJson(ckFile, { key: ckKey, parts: outParts, model, usd, at: nowIso() });
     }
     const thText = outParts.join('\n\n');
+    assertAlive(p, c);
     await writeText(chFile(p.id, c.id, 'th'), thText);
     setProgress(job, 94, 'สรุปตอนไว้ต่อเนื่องตอนถัดไป…');
     try {
@@ -657,21 +736,26 @@ async function translateChapter(job) {
         c.recap = cleanModelText(r.text).slice(0, 1500);
         usd += r.usd || 0;
     } catch (_) { /* สรุปไม่ได้ไม่เป็นไร */ }
+    assertAlive(p, c);
+    const autoApprove = Boolean(p.settings.autoApprove);
     Object.assign(c, {
         thChars: thText.length, thHash: sha(thText), translatedAt: nowIso(), translator: model,
-        approved: false, error: null, costUsd: Number(((c.costUsd || 0) + usd).toFixed(5)),
+        approved: autoApprove, approvedAt: autoApprove ? nowIso() : null, error: null,
+        costUsd: Number(((c.costUsd || 0) + usd).toFixed(5)),
     });
     await saveProject(p);
-    job.result = { segments: segs.length, chars: thText.length, glossaryAdded: g.added, usd: Number(usd.toFixed(4)), model };
+    fsp.unlink(ckFile).catch(() => {});
+    job.result = { segments: segs.length, chars: thText.length, glossaryAdded, usd: Number(usd.toFixed(4)), model, resumed: Boolean(resume), autoApproved: autoApprove };
 }
 
 // ── Voice (TTS) ─────────────────────────────────────────────────────────────
-function fillTemplate(tpl, p, c) {
-    return String(tpl || '')
-        .replace(/\{novel\}/g, p.titleTh || p.title)
+function fillTemplate(tpl, p, c, { multiline = false } = {}) {
+    const t = String(tpl || '')
+        .replace(/\{novel\}/g, () => p.titleTh || p.title)
         .replace(/\{n\}/g, String(c.idx))
-        .replace(/\{title\}/g, c.titleTh || c.title)
-        .replace(/\s+/g, ' ').trim();
+        .replace(/\{title\}/g, () => c.titleTh || c.title);
+    // คำอธิบายคลิปต้องเก็บบรรทัดไว้ — ยุบเฉพาะช่องว่างในบรรทัด
+    return multiline ? t.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim() : t.replace(/\s+/g, ' ').trim();
 }
 
 /** Thai prose → scenes ≤ maxChars at paragraph/space boundaries (Thai has no full stop; spaces mark clauses). */
@@ -740,18 +824,25 @@ async function synthToMp3({ scenes, voice, settings, workDir, outMp3, job = null
     const r = await run(MOTION_STUDIO, args, { timeoutMs: Math.max(600000, scenes.length * 120000), cwd: workDir, job });
     if (poll) clearInterval(poll);
     if (job && job.cancelled) throw new Error('ยกเลิกแล้ว');
-    const summary = parseJsonLoose((r.stdout.trim().split('\n').filter((l) => l.trim().startsWith('{')).pop()) || '') || {};
     const full = path.join(workDir, 'narration_full.wav');
     if (r.code !== 0 || !fs.existsSync(full)) {
         const tail = (r.stderr || '').trim().split('\n').filter((l) => !/^\s*$/.test(l)).slice(-4).join(' | ');
+        if (/daily quota|all models hit/i.test(tail)) {
+            const e = new Error('โควตา Gemini TTS ของวันนี้หมดแล้ว (รีเซ็ตประมาณ 15:00 น.) — ช่วงที่ทำเสร็จแล้วถูกเก็บไว้ กดทำเสียงอีกครั้งหลังรีเซ็ตจะทำต่อจากที่ค้าง หรือเปลี่ยนไปใช้เสียง Edge ที่ฟรี');
+            e.noRetry = true;
+            throw e;
+        }
         throw new Error(`สร้างเสียงไม่สำเร็จ: ${tail.slice(0, 500) || `exit ${r.code}`}`);
     }
-    costThb = Number(summary.costThb || (summary.cost && summary.cost.thb) || summary.totalCostThb || 0) || 0;
+    // summary ของ tts_pipeline พิมพ์เป็น JSON หลายบรรทัด (indent=2) → อ่านค่าใช้จ่ายจาก timeline.json แทน
+    const tl = loadJson(path.join(workDir, 'timeline.json'), {});
+    const tc = tl.ttsCost || {};
+    costThb = Number(tc.clipTotalThb || 0) || 0;
     await fsp.mkdir(path.dirname(outMp3), { recursive: true });
     const enc = await run('/usr/bin/ffmpeg', ['-y', '-v', 'error', '-i', full, '-ac', '1', '-ar', '44100', '-c:a', 'libmp3lame', '-b:a', '128k', '-threads', '2', outMp3],
         { timeoutMs: 600000, nice: true, job });
     if (enc.code !== 0) throw new Error(`แปลงเป็น mp3 ไม่สำเร็จ: ${enc.stderr.slice(-300)}`);
-    return { durationSec: Math.round(await ffprobeDuration(outMp3)), costThb };
+    return { durationSec: Math.round(await ffprobeDuration(outMp3)), costThb, apiCalls: Number(tc.apiCalls || 0) };
 }
 
 async function voiceChapter(job) {
@@ -760,6 +851,7 @@ async function voiceChapter(job) {
     if (!c.approved) throw new Error('ต้องกดอนุมัติคำแปลก่อนทำเสียง');
     const th = await readText(chFile(p.id, c.id, 'th'));
     if (!th.trim()) throw new Error('ยังไม่มีคำแปล');
+    const thHash = sha(th); // hash ของข้อความที่อ่านจริง (ผู้ใช้อาจแก้คำแปลระหว่างทำเสียง)
     const s = p.settings;
     const voice = job.opts && VOICE_IDS.has(job.opts.voice) ? job.opts.voice : s.voice;
     const maxChars = SCENE_MAX_CHARS[engineOf(voice)];
@@ -771,15 +863,29 @@ async function voiceChapter(job) {
     setProgress(job, 2, `เตรียม ${scenes.length} ช่วงเสียง (${voice})…`);
     const workDir = path.join(pdir(p.id), 'tts', c.id);
     const outMp3 = path.join(pdir(p.id), 'audio', `${String(c.idx).padStart(4, '0')}-${c.id}.mp3`);
-    const r = await synthToMp3({
-        scenes, voice, settings: s, workDir, outMp3, job,
-        onProgress: (done, total) => setProgress(job, 3 + Math.round((done / total) * 90), `สร้างเสียง ${done}/${total} ช่วง…`),
-    });
+    // Edge-TTS ฝั่ง Microsoft ล้มเป็นพักๆ ("No audio was received") → ลองซ้ำอัตโนมัติ; ช่วงที่ทำเสร็จแล้วมี cache ไม่เสียซ้ำ
+    let r;
+    for (let attempt = 1; ; attempt++) {
+        try {
+            r = await synthToMp3({
+                scenes, voice, settings: s, workDir, outMp3, job,
+                onProgress: (done, total) => setProgress(job, 3 + Math.round((done / total) * 90), `สร้างเสียง ${done}/${total} ช่วง…${attempt > 1 ? ` (รอบ ${attempt})` : ''}`),
+            });
+            break;
+        } catch (e) {
+            if (job.cancelled || e.noRetry || attempt >= 3) throw e;
+            setProgress(job, job.progress, `บางช่วงล้ม — ลองใหม่รอบ ${attempt + 1}/3…`);
+            await new Promise((ok) => setTimeout(ok, 15000 * attempt));
+        }
+    }
+    assertAlive(p, c);
     if (c.audio && c.audio.file && c.audio.file !== outMp3) fsp.unlink(c.audio.file).catch(() => {});
-    c.audio = { file: outMp3, durationSec: r.durationSec, voice, thHash: c.thHash, costThb: r.costThb, at: nowIso() };
+    c.audio = { file: outMp3, durationSec: r.durationSec, voice, thHash, chars: th.length, speed: Number(s.speed) || 1, costThb: r.costThb, at: nowIso() };
+    if (c.video && c.video.file) fsp.unlink(c.video.file).catch(() => {});
     c.video = null; // เสียงใหม่ → วิดีโอเก่าใช้ไม่ได้
     await saveProject(p);
-    job.result = { durationSec: r.durationSec, scenes: scenes.length, costThb: r.costThb };
+    fsp.rm(workDir, { recursive: true, force: true }).catch(() => {}); // wav ช่วงละหลาย MB — เก็บเฉพาะ mp3
+    job.result = { durationSec: r.durationSec, scenes: scenes.length, costThb: r.costThb, geminiCalls: r.apiCalls };
 }
 
 async function voiceTest(body) {
@@ -811,9 +917,13 @@ async function videoChapter(job) {
     if (!c.audio || !fs.existsSync(c.audio.file)) throw new Error('ยังไม่มีไฟล์เสียง');
     const chapterCover = path.join(pdir(p.id), 'cover', `${c.id}.png`);
     const cover = fs.existsSync(chapterCover) ? chapterCover : p.coverFile;
-    if (!cover || !fs.existsSync(cover)) throw new Error('ยังไม่มีภาพปก — ตั้งปกในแท็บ "ปก & YouTube" ก่อน');
+    if (!cover || !fs.existsSync(cover)) throw new Error('ยังไม่มีภาพปก — ไปที่แท็บ ⚙️ ตั้งค่า → ปกคลิป แล้วกดบันทึกปกก่อน');
     const stage = path.join(TMP_DIR, `vid-${job.id}`);
     await fsp.mkdir(stage, { recursive: true });
+    try { await encodeVideo(job, p, c, cover, stage); } finally { await fsp.rm(stage, { recursive: true, force: true }).catch(() => {}); }
+}
+
+async function encodeVideo(job, p, c, cover, stage) {
     const inCover = path.join(stage, 'cover.png');
     const inAudio = path.join(stage, 'audio.mp3');
     await fsp.copyFile(cover, inCover);
@@ -852,8 +962,8 @@ async function videoChapter(job) {
     }
     const outMp4 = path.join(pdir(p.id), 'video', `${String(c.idx).padStart(4, '0')}-${c.id}.mp4`);
     await fsp.mkdir(path.dirname(outMp4), { recursive: true });
+    assertAlive(p, c);
     await fsp.copyFile(produced, outMp4);
-    await fsp.rm(stage, { recursive: true, force: true }).catch(() => {});
     if (c.video && c.video.file && c.video.file !== outMp4) fsp.unlink(c.video.file).catch(() => {});
     c.video = { file: outMp4, at: nowIso(), sizeMb: Number(((await fsp.stat(outMp4)).size / 1048576).toFixed(1)) };
     await saveProject(p);
@@ -877,18 +987,20 @@ async function uploadChapter(job) {
     const c = getChapter(p, job.cid);
     if (!c.video || !fs.existsSync(c.video.file)) throw new Error('ยังไม่มีวิดีโอ');
     if (c.youtube && c.youtube.id) throw new Error('ตอนนี้อัปโหลดไปแล้ว');
-    if (!['public-domain', 'own', 'licensed'].includes(p.license) && !(job.opts && job.opts.ackLicense)) {
+    if (!OK_LICENSES.includes(p.license) && !(job.opts && job.opts.ackLicense)) {
         throw new Error('ยังไม่ได้ยืนยันสิทธิ์เผยแพร่ของเรื่องนี้');
     }
     const s = p.settings;
-    const title = fillTemplate(s.ytTitleTemplate, p, c).slice(0, 100);
+    // YouTube ปฏิเสธชื่อคลิปที่มี < > และยาวเกิน 100 ตัวอักษร
+    const title = fillTemplate(s.ytTitleTemplate, p, c).replace(/[<>]/g, '').slice(0, 100).trim() || `${p.titleTh || p.title} ตอนที่ ${c.idx}`;
     const desc = [
-        s.ytDescription ? fillTemplate(s.ytDescription, p, c) : '',
+        s.ytDescription ? fillTemplate(s.ytDescription, p, c, { multiline: true }) : '',
         `${p.titleTh || p.title} — ตอนที่ ${c.idx} ${c.titleTh || c.title}`,
         p.author ? `ผู้แต่งต้นฉบับ: ${p.author}` : '',
         'แปลไทยและบรรยายเสียงด้วย AI (ตรวจทานโดยผู้จัดทำ)',
-    ].filter(Boolean).join('\n\n').slice(0, 4900);
-    const args = ['upload', c.video.file, '--title', title, '--description', desc, '--tags', s.ytTags, '--category', '24',
+    ].filter(Boolean).join('\n\n').replace(/[<>]/g, '').slice(0, 4900);
+    const tags = s.ytTags.split(',').map((t) => t.trim().replace(/[<>"]/g, '')).filter(Boolean).join(',');
+    const args = ['upload', c.video.file, '--title', title, '--description', desc, '--tags', tags, '--category', '24',
         '--privacy', (job.opts && job.opts.privacy) || s.ytPrivacy, '--synthetic'];
     if (s.ytChannel && s.ytChannel !== 'default') args.push('--channel', s.ytChannel);
     setProgress(job, 5, `อัปโหลดขึ้นช่อง ${s.ytChannel}…`);
@@ -934,11 +1046,16 @@ function setProgress(job, pct, msg) {
     if (msg) job.msg = msg;
 }
 
+const ACTIVE = (j) => j.status === 'queued' || j.status === 'running';
 function enqueue(pid, cid, kind, opts = {}) {
-    const existing = queue.find((j) => j.cid === cid && j.kind === kind && ['queued', 'running'].includes(j.status));
+    const existing = queue.find((j) => j.cid === cid && j.kind === kind && ACTIVE(j));
     if (existing) return existing;
     const p = getProject(pid);
     const c = getChapter(p, cid);
+    // งานต่างสายทำพร้อมกันได้ → กันไม่ให้ทำเสียง/วิดีโอจากข้อความที่กำลังถูกแปลใหม่ทับอยู่
+    if (kind !== 'translate' && queue.some((j) => j.cid === cid && j.kind === 'translate' && ACTIVE(j))) {
+        throw httpError(409, `ตอนที่ ${c.idx} กำลังแปลอยู่ — รอแปลเสร็จก่อน`);
+    }
     const job = {
         id: newId('j'), pid, cid, kind, chapterIdx: c.idx, novel: p.titleTh || p.title,
         status: 'queued', progress: 0, msg: 'รอคิว', createdAt: nowIso(), startedAt: null, endedAt: null, error: null, result: null, opts,
@@ -991,8 +1108,14 @@ function chainNext(job) {
     try { p = getProject(job.pid); } catch (_) { return; }
     const s = p.settings;
     try {
-        if (job.kind === 'voice' && s.autoVideo) enqueue(p.id, job.cid, 'video');
-        if (job.kind === 'video' && s.autoUpload && ['public-domain', 'own', 'licensed'].includes(p.license)) enqueue(p.id, job.cid, 'upload');
+        const c = getChapter(p, job.cid);
+        if (job.kind === 'translate' && c.approved && s.autoVoice) enqueue(p.id, job.cid, 'voice');
+        if (job.kind === 'voice' && s.autoVideo) {
+            const hasCover = fs.existsSync(path.join(pdir(p.id), 'cover', `${c.id}.png`)) || (p.coverFile && fs.existsSync(p.coverFile));
+            if (hasCover) enqueue(p.id, job.cid, 'video');
+            else { c.error = 'ทำวิดีโออัตโนมัติไม่ได้: ยังไม่มีภาพปก — ตั้งปกในแท็บ ⚙️ ก่อน'; saveProject(p); }
+        }
+        if (job.kind === 'video' && s.autoUpload && OK_LICENSES.includes(p.license)) enqueue(p.id, job.cid, 'upload');
     } catch (_) {}
 }
 
@@ -1005,6 +1128,13 @@ function maybeNotifyIdle() {
     batchStats = { started: 0, done: 0, failed: 0, kinds: {} };
     if (process.env.NODE_TEST_CONTEXT || process.env.NOVEL_STUDIO_NO_NOTIFY) return;
     run('/usr/bin/python3', [NOTIFY_TELEGRAM, msg], { timeoutMs: 30000 }).catch(() => {});
+}
+
+function retryJob(id) {
+    const job = queue.find((j) => j.id === id);
+    if (!job) throw httpError(404, 'ไม่พบงาน');
+    if (ACTIVE(job)) return job;
+    return enqueue(job.pid, job.cid, job.kind, job.opts || {});
 }
 
 function cancelJob(id) {
@@ -1076,6 +1206,7 @@ async function handleRequest(req, res, url, { readJsonBody, sendJson, serveStati
         }
         if (M === 'GET' && route === 'jobs') return sendJson(res, 200, { jobs: queue.slice(-200).reverse().map(publicJob) }), true;
         if (M === 'POST' && seg[0] === 'jobs' && seg[2] === 'cancel' && ID_RE.test(seg[1] || '')) return sendJson(res, 200, { job: publicJob(cancelJob(seg[1])) }), true;
+        if (M === 'POST' && seg[0] === 'jobs' && seg[2] === 'retry' && ID_RE.test(seg[1] || '')) return sendJson(res, 202, { job: publicJob(retryJob(seg[1])) }), true;
         if (M === 'POST' && route === 'jobs/clear') {
             queue = queue.filter((j) => ['queued', 'running'].includes(j.status));
             await saveQueue();
@@ -1152,16 +1283,48 @@ async function handleRequest(req, res, url, { readJsonBody, sendJson, serveStati
             const kind = String(b.kind || '');
             if (!KINDS[kind]) throw httpError(400, 'kind ไม่ถูกต้อง');
             const ids = Array.isArray(b.chapterIds) && b.chapterIds.length ? new Set(b.chapterIds) : null;
-            const eligible = proj.chapters.filter((c) => (!ids || ids.has(c.id)) && (
+            const from = Number(b.from) || 0;
+            const to = Number(b.to) || Infinity;
+            const translating = new Set(queue.filter((j) => j.kind === 'translate' && ACTIVE(j)).map((j) => j.cid));
+            const eligible = proj.chapters.filter((c) => (!ids || ids.has(c.id)) && c.idx >= from && c.idx <= to
+                && (kind === 'translate' || !translating.has(c.id)) && (
                 kind === 'translate' ? (b.force || !c.thChars)
                     : kind === 'voice' ? (c.approved && (b.force || !c.audio || c.audio.thHash !== c.thHash))
                         : kind === 'video' ? (c.audio && (b.force || !c.video))
                             : (c.video && !c.youtube)));
-            if (kind === 'upload' && eligible.length && !['public-domain', 'own', 'licensed'].includes(proj.license) && !b.ackLicense) {
+            if (kind === 'upload' && eligible.length && !OK_LICENSES.includes(proj.license) && !b.ackLicense) {
                 throw httpError(409, 'ยังไม่ได้ยืนยันสิทธิ์เผยแพร่ของเรื่องนี้');
             }
-            const jobs = eligible.sort((a, c2) => a.idx - c2.idx).map((c) => enqueue(proj.id, c.id, kind, { ackLicense: Boolean(b.ackLicense), privacy: PRIVACY.has(b.privacy) ? b.privacy : undefined }));
+            const jobs = eligible.sort((a, c2) => a.idx - c2.idx).map((c) => enqueue(proj.id, c.id, kind, { ackLicense: Boolean(b.ackLicense), privacy: PRIVACY.has(b.privacy) ? b.privacy : undefined, fresh: Boolean(b.force) }));
             return sendJson(res, 202, { queued: jobs.length, jobs: jobs.map(publicJob) }), true;
+        }
+        if (M === 'POST' && rest[0] === 'replace') {
+            // แก้ชื่อตัวละคร/ศัพท์ในคำแปลที่มีอยู่ทุกตอน โดยไม่ต้องแปลใหม่ (เช่นเปลี่ยนชื่อในอภิธานศัพท์)
+            const b = await readJsonBody(req);
+            const from = String(b.from || '').trim();
+            const to = String(b.to == null ? '' : b.to).trim();
+            if (from.length < 2 || from.length > 120 || to.length > 120) throw httpError(400, 'คำที่จะแทนต้องยาว 2–120 ตัวอักษร');
+            if (from === to) throw httpError(400, 'คำเดิมกับคำใหม่เหมือนกัน');
+            const busy = new Set(queue.filter((j) => j.pid === proj.id && j.kind === 'translate' && ACTIVE(j)).map((j) => j.cid));
+            const ids = Array.isArray(b.chapterIds) && b.chapterIds.length ? new Set(b.chapterIds) : null;
+            let chapters = 0;
+            let hits = 0;
+            for (const c of proj.chapters) {
+                if (!c.thChars || busy.has(c.id) || (ids && !ids.has(c.id))) continue;
+                const file = chFile(proj.id, c.id, 'th');
+                const th = await readText(file);
+                const n = th.split(from).length - 1;
+                if (!n) continue;
+                if (b.dryRun) { chapters++; hits += n; continue; }
+                const out = th.split(from).join(to);
+                await writeText(file, out);
+                Object.assign(c, { thChars: out.trim().length, thHash: sha(out), editedAt: nowIso() });
+                if (c.titleTh) c.titleTh = c.titleTh.split(from).join(to);
+                chapters++;
+                hits += n;
+            }
+            if (!b.dryRun && chapters) await saveProject(proj);
+            return sendJson(res, 200, { chapters, hits, dryRun: Boolean(b.dryRun), project: b.dryRun ? undefined : publicProject(proj, { full: true }) }), true;
         }
         if (rest[0] === 'chapters' && ID_RE.test(rest[1] || '')) {
             const c = getChapter(proj, rest[1]);
@@ -1193,7 +1356,9 @@ async function handleRequest(req, res, url, { readJsonBody, sendJson, serveStati
                 }
                 c.error = null;
                 await saveProject(proj);
-                if (c.approved && b.approved && proj.settings.autoVoice && (!c.audio || c.audio.thHash !== c.thHash)) enqueue(proj.id, c.id, 'voice');
+                if (c.approved && b.approved && proj.settings.autoVoice && (!c.audio || c.audio.thHash !== c.thHash)) {
+                    try { enqueue(proj.id, c.id, 'voice'); } catch (_) { /* กำลังแปลใหม่อยู่ — ไม่ต้องทำเสียง */ }
+                }
                 return sendJson(res, 200, { chapter: publicChapter(c) }), true;
             }
             if (M === 'DELETE' && !act) {
@@ -1205,9 +1370,9 @@ async function handleRequest(req, res, url, { readJsonBody, sendJson, serveStati
             }
             if (M === 'POST' && KINDS[act]) {
                 const b = await readJsonBody(req);
-                if (act === 'upload' && !['public-domain', 'own', 'licensed'].includes(proj.license) && !b.ackLicense) throw httpError(409, 'ยังไม่ได้ยืนยันสิทธิ์เผยแพร่ของเรื่องนี้');
+                if (act === 'upload' && !OK_LICENSES.includes(proj.license) && !b.ackLicense) throw httpError(409, 'ยังไม่ได้ยืนยันสิทธิ์เผยแพร่ของเรื่องนี้');
                 if (act === 'voice' && !c.approved) throw httpError(400, 'อนุมัติคำแปลก่อนทำเสียง');
-                const job = enqueue(proj.id, c.id, act, { voice: b.voice, ackLicense: Boolean(b.ackLicense), privacy: PRIVACY.has(b.privacy) ? b.privacy : undefined });
+                const job = enqueue(proj.id, c.id, act, { voice: b.voice, ackLicense: Boolean(b.ackLicense), privacy: PRIVACY.has(b.privacy) ? b.privacy : undefined, fresh: Boolean(b.fresh) });
                 return sendJson(res, 202, { job: publicJob(job) }), true;
             }
             if (M === 'GET' && (act === 'audio' || act === 'video')) {
@@ -1229,7 +1394,8 @@ async function handleRequest(req, res, url, { readJsonBody, sendJson, serveStati
         }
         sendJson(res, 404, { error: 'not found' });
     } catch (e) {
-        sendJson(res, e.status && e.status >= 400 && e.status < 600 ? e.status : 500, { error: e.message });
+        const status = e.status && e.status >= 400 && e.status < 600 ? e.status : /too large/i.test(e.message) ? 413 : /Invalid JSON/i.test(e.message) ? 400 : 500;
+        if (!res.headersSent) sendJson(res, status, { error: status === 413 ? 'ไฟล์/ข้อความใหญ่เกินไป' : e.message });
     }
     return true;
 }
@@ -1244,8 +1410,30 @@ function init() {
     }
     queue = loadJson(QUEUE_FILE, []);
     let resumed = 0;
-    for (const j of queue) if (j.status === 'running') { j.status = 'queued'; j.msg = 'ทำต่อหลังรีสตาร์ท'; resumed++; }
+    for (const j of queue) {
+        if (j.status !== 'running') continue;
+        if (j.kind === 'upload') {
+            // อัปค้างตอนรีสตาร์ท: YouTube อาจรับคลิปไปแล้ว → ห้ามอัปซ้ำอัตโนมัติ (จะได้คลิปซ้ำ 2 อัน)
+            j.status = 'error'; j.msg = 'ผิดพลาด'; j.endedAt = nowIso();
+            j.error = 'อัปโหลดถูกขัดจังหวะเพราะระบบรีสตาร์ท — เช็ค YouTube Studio ก่อนว่าคลิปขึ้นไปแล้วหรือยัง แล้วค่อยกดอัปใหม่';
+            const p = projects.get(j.pid);
+            const c = p && p.chapters.find((x) => x.id === j.cid);
+            if (c) { c.error = `อัปโหลด YouTube: ${j.error}`; saveProject(p); }
+            continue;
+        }
+        j.status = 'queued'; j.msg = 'ทำต่อหลังรีสตาร์ท'; resumed++;
+    }
+    batchStats.started = queue.filter((j) => j.status === 'queued').length;
     if (queue.some((j) => j.status === 'queued')) setTimeout(pump, 5000);
+    if (resumed) saveQueue();
+    // ไฟล์ทดลองเสียง / ไฟล์ชั่วคราวเก่าเกิน 14 วัน → ลบ
+    const cutoff = Date.now() - 14 * 86400000;
+    for (const d of [VOICE_TEST_DIR, TMP_DIR]) {
+        for (const f of fs.readdirSync(d)) {
+            const fp = path.join(d, f);
+            try { if (fs.statSync(fp).mtimeMs < cutoff) fs.rmSync(fp, { recursive: true, force: true }); } catch (_) {}
+        }
+    }
     if (resumed) console.log(`[novel] resumed ${resumed} job(s) after restart`);
 }
 
@@ -1253,5 +1441,5 @@ init();
 
 module.exports = {
     handleRequest,
-    _test: { splitSegments, splitScenes, sanitizeSettings, fillTemplate, spokenClean, parseJsonLoose, translatePrompt, voiceCatalog, extractFromBody, createProject, enqueue, projects, queue: () => queue },
+    _test: { splitLongChapters, isPrivateIp, assertPublicUrl, retryJob, splitSegments, splitScenes, sanitizeSettings, fillTemplate, spokenClean, parseJsonLoose, translatePrompt, voiceCatalog, extractFromBody, createProject, enqueue, projects, queue: () => queue },
 };

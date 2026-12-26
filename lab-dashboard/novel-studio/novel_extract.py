@@ -17,6 +17,10 @@ import warnings
 
 warnings.filterwarnings("ignore")
 
+
+class ExtractError(Exception):
+    """User-facing failure → printed as {"ok":false,"error":...} on stdout (the dashboard reads stdout only)."""
+
 CHAPTER_RE = re.compile(
     r"^\s*(?:(?:chapter|ch\.?|episode|part|book|volume|vol\.?|prologue|epilogue|interlude|side story)\b[^\n]{0,90}"
     r"|第[0-9零一二三四五六七八九十百千]+[章回卷][^\n]{0,60}"
@@ -96,7 +100,7 @@ def from_pdf(path):
         try:
             reader.decrypt("")
         except Exception:
-            raise SystemExit(json.dumps({"ok": False, "error": "PDF ติดรหัสผ่าน"}))
+            raise ExtractError("PDF ติดรหัสผ่าน — ปลดรหัสก่อนแล้วค่อยเอามาใส่")
     pages = []
     for pg in reader.pages:
         try:
@@ -110,7 +114,7 @@ def from_pdf(path):
     except Exception:
         pass
     if len(text.strip()) < 200 and len(reader.pages) > 0:
-        raise SystemExit(json.dumps({"ok": False, "error": "PDF นี้เป็นภาพสแกน (ไม่มีชั้นข้อความ) — ต้อง OCR ก่อน ลองใช้ PDF Studio ทำ OCR แล้วค่อยเอามาใส่"}, ensure_ascii=False))
+        raise ExtractError("PDF นี้เป็นภาพสแกน (ไม่มีชั้นข้อความ) — ต้อง OCR ก่อน ลองใช้ PDF Studio ทำ OCR แล้วค่อยเอามาใส่")
     return title, clean_text(text)
 
 
@@ -225,4 +229,14 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except ExtractError as e:
+        print(json.dumps({"ok": False, "error": str(e)}, ensure_ascii=False))
+        sys.exit(1)
+    except Exception as e:  # network errors, broken EPUB/PDF … → readable message instead of a traceback tail
+        msg = str(e) or type(e).__name__
+        if "HTTP Error 403" in msg or "HTTP Error 429" in msg:
+            msg = f"เว็บไม่ยอมให้ดึง ({msg}) — ลองคัดลอกเนื้อหามาวางแทน"
+        print(json.dumps({"ok": False, "error": f"{type(e).__name__}: {msg}"[:400]}, ensure_ascii=False))
+        sys.exit(1)

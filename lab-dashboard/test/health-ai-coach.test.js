@@ -231,3 +231,128 @@ test('onMealLogged hook triggers late-night & calorie overrun warnings and voice
     assert.equal(logHab.ok, true);
     assert.equal(logHab.done, true);
 });
+
+test('unified flexible settings, presets, pause, quiet hours, custom macros, habits edit & trigger test', async () => {
+    const calls = [];
+    const pushes = [];
+    const mockVoiceCall = {
+        async triggerOutboundCall(payload) {
+            calls.push(payload);
+            return { ok: true, action: 'incoming_call', callId: `vc_flex_${calls.length}` };
+        },
+    };
+    const mockPush = { emitNativeNotification: (p) => { pushes.push(p); return { ok: true }; } };
+    const coach = healthAiMod.createHealthAiCoach({
+        pushManager: mockPush,
+        getVoiceCall: () => mockVoiceCall,
+        telegramSender: () => ({ ok: true }),
+    });
+
+    // 1. Unified GET all-settings bundle
+    const bundle0 = coach.getAllSettingsBundle();
+    assert.equal(bundle0.ok, true);
+    assert.ok(bundle0.presets.length >= 5);
+    assert.ok(bundle0.dietaryStyles.halal_southern);
+    assert.ok(bundle0.sosProtocols['4-4-4-4']);
+
+    // 2. Unified POST all-settings with custom pace, fatPct, fixed water, Phase override, readiness weights, AI & UI prefs
+    const updated = coach.updateAllSettingsBundle({
+        profile: { display_name: 'นายท่าน', sleep_goal_min: 480 },
+        weightSettings: {
+            pace: 'custom',
+            customDeficitKcal: 600,
+            fatPct: 35,
+            fiberGoalG: 35,
+            waterGoalMode: 'fixed',
+            waterGoalMl: 3400,
+            strengthPhaseOverride: 2,
+            workoutRestSec: 75,
+            iftarTime: '18:05',
+            reminders: { waterTimes: ['09:30', '13:30', '17:30'] },
+        },
+        coachSettings: {
+            bedtimeTarget: '23:00',
+            lateBedtimeHm: '00:00',
+            shortSleepMin: 390,
+            drivingSpeedKmh: 25,
+            mirrorCallToTelegram: false,
+            activeDays: [1, 2, 3, 4, 5],
+            readinessWeights: { sleep: 40, circadian: 20, nutrition: 20, movement: 10, hydration: 10 },
+            aiPreferences: {
+                model: 'gemini-2.5-flash-lite',
+                dietaryStyle: 'low_carb_halal',
+                avoidFoods: 'หมู, น้ำตาล, กะทิ',
+                favoriteFoods: 'ปลานึ่ง, อกไก่ย่าง',
+                healthConditions: 'ถนอมข้อเข่า',
+                customInstruction: 'เน้นเมนูหาซื้อง่าย',
+            },
+            uiPreferences: {
+                animationMode: 'subtle',
+                workoutSound: false,
+                sosBreathing: '4-4-4-4',
+                defaultTab: 'settings',
+                autoRefreshSec: 60,
+            },
+            triggers: {
+                morningAccountability: { shortSleepMin: 390 },
+                stepRescue: { minStepPct: 60 },
+                hydrationWatch: { times: ['09:00', '13:00', '17:00'] },
+            },
+        },
+    });
+    assert.equal(updated.weightSettings.pace, 'custom');
+    assert.equal(updated.weightSettings.customDeficitKcal, 600);
+    assert.equal(updated.weightSettings.fatPct, 35);
+    assert.equal(updated.targets.waterMl, 3400);
+    assert.equal(updated.targets.fiber, 35);
+    assert.equal(updated.strength.phaseNumber, 2);
+    assert.equal(updated.strength.restSec, 75);
+    assert.equal(updated.profile.sleep_goal_min, 480);
+    assert.equal(updated.coachSettings.triggers.bedtimeGuard.time, '23:00'); // synced automatically
+    assert.equal(updated.coachSettings.aiPreferences.dietaryStyle, 'low_carb_halal');
+    assert.equal(updated.coachSettings.uiPreferences.sosBreathing, '4-4-4-4');
+    assert.deepEqual(updated.coachSettings.triggers.hydrationWatch.times, ['09:00', '13:00', '17:00']);
+
+    // Verify Craving SOS respects selected breathing protocol (4-4-4-4)
+    const sos = await coach.cravingSos({ craving: 'โรตี' });
+    assert.equal(sos.breathingProtocol.key, '4-4-4-4');
+    assert.equal(sos.breathingProtocol.hold2Sec, 4);
+
+    // 3. Edit habit + reset default habits
+    const h0 = coach.listHabits()[0];
+    const edited = coach.updateHabit(h0.id, { title: 'เข้านอนก่อน 23:30 น.', icon: '🛌', points: 25, targetTime: '23:00' });
+    assert.equal(edited.ok, true);
+    const afterEdit = coach.listHabits().find((x) => x.id === h0.id);
+    assert.equal(afterEdit.title, 'เข้านอนก่อน 23:30 น.');
+    assert.equal(afterEdit.points, 25);
+
+    // 4. Pause mode suppresses automatic interventions, manual test still works
+    coach.setPause({ hours: 24, reason: 'travel' });
+    assert.equal(healthAiMod.isPausedNow(coach.getCoachSettings()), true);
+    const suppressed = await coach.dispatchIntervention({
+        triggerKey: 'stepRescue',
+        channel: 'push',
+        title: 'เตือนเดิน',
+        message: 'เดินกันครับ',
+    });
+    assert.equal(suppressed.status, 'paused');
+
+    const testRes = await coach.testTrigger('hydrationWatch');
+    assert.equal(testRes.ok, true);
+    assert.ok(pushes.length >= 1);
+
+    // Resume pause
+    coach.setPause({ hours: 0 });
+    assert.equal(healthAiMod.isPausedNow(coach.getCoachSettings()), false);
+
+    // 5. Apply 1-click preset & reset settings
+    const applied = coach.applyPreset('sleep_repair');
+    assert.equal(applied.appliedPreset.id, 'sleep_repair');
+    assert.equal(applied.coachSettings.bedtimeTarget, '23:00');
+    assert.equal(applied.coachSettings.readinessWeights.sleep, 30);
+
+    const reset = coach.resetAllSettings('all');
+    assert.equal(reset.resetScope, 'all');
+    assert.equal(reset.coachSettings.tone, 'firm_butler');
+    assert.equal(reset.habits.length, 6);
+});

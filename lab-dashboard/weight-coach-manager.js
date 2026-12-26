@@ -50,6 +50,7 @@ const PACES = {
     gentle: { deficit: 500, th: 'สบายๆ (~0.5 กก./สัปดาห์)' },
     standard: { deficit: 750, th: 'มาตรฐาน (~0.7 กก./สัปดาห์)' },
     fast: { deficit: 1000, th: 'เร่ง (~0.9 กก./สัปดาห์)' },
+    custom: { deficit: 650, th: 'กำหนดขาดดุลเอง (Custom kcal/วัน)' },
 };
 
 const DEFAULT_SETTINGS = {
@@ -61,15 +62,25 @@ const DEFAULT_SETTINGS = {
     goalWeightKg: 80,
     activity: 'light',
     pace: 'standard',
+    customDeficitKcal: 650,
     proteinPerKgGoal: 1.6,
+    fatPct: 28, // % ของแคลอรีรวม (15–45%)
+    fiberGoalG: 30,
     minKcal: 1500,
     manualKcalTarget: null,
-    stepGoalMode: 'auto', // auto = ค่าเฉลี่ยจริง + 500/สัปดาห์ จนถึง stepGoalMax
+    waterGoalMode: 'auto', // 'auto' (น้ำหนัก × waterMlPerKg) | 'fixed' (waterGoalMl)
+    waterGoalMl: 3000,
+    waterMlPerKg: 33,
+    stepGoalMode: 'auto', // auto = ค่าเฉลี่ยจริง + stepAutoIncrement/สัปดาห์ จนถึง stepGoalMax
     stepGoal: 9000,
     stepGoalMax: 11000,
+    stepAutoIncrement: 500,
+    strengthPhaseOverride: 'auto', // 'auto' | 1 | 2 | 3
+    workoutRestSec: 60,
     workoutDays: [1, 3, 5], // 0=อาทิตย์ … 6=เสาร์
     workoutTime: '18:00',
     fastingDays: [], // วันถือศีลอด/IF เช่น [1,4] = จันทร์/พฤหัส
+    iftarTime: '17:40', // เวลาเตือนก่อนละศีลอด
     remindersEnabled: true,
     reminders: {
         weighIn: '07:00',
@@ -79,6 +90,7 @@ const DEFAULT_SETTINGS = {
         eveningSummary: '21:00',
         weeklyReport: '20:00', // อาทิตย์
         water: true,
+        waterTimes: ['11:00', '15:00'],
     },
     voiceReminders: false, // true = ให้มือถืออ่านแจ้งเตือนออกเสียง
 };
@@ -264,15 +276,28 @@ function sanitizeSettings(input = {}, base = getSettings()) {
     if ('goalWeightKg' in input) s.goalWeightKg = clamp(input.goalWeightKg, 30, 300, s.goalWeightKg);
     if ('activity' in input && ACTIVITY_LEVELS[input.activity]) s.activity = input.activity;
     if ('pace' in input && PACES[input.pace]) s.pace = input.pace;
-    if ('proteinPerKgGoal' in input) s.proteinPerKgGoal = clamp(input.proteinPerKgGoal, 1.0, 2.4, s.proteinPerKgGoal);
-    if ('minKcal' in input) s.minKcal = clamp(input.minKcal, 1200, 2500, s.minKcal);
-    if ('manualKcalTarget' in input) s.manualKcalTarget = input.manualKcalTarget === '' || input.manualKcalTarget == null ? null : clamp(input.manualKcalTarget, 1200, 4000, null);
+    if ('customDeficitKcal' in input) s.customDeficitKcal = Math.round(clamp(input.customDeficitKcal, 200, 1200, s.customDeficitKcal || 650));
+    if ('proteinPerKgGoal' in input) s.proteinPerKgGoal = round(clamp(input.proteinPerKgGoal, 1.0, 2.4, s.proteinPerKgGoal), 2);
+    if ('fatPct' in input) s.fatPct = Math.round(clamp(input.fatPct, 15, 45, s.fatPct || 28));
+    if ('fiberGoalG' in input) s.fiberGoalG = Math.round(clamp(input.fiberGoalG, 15, 60, s.fiberGoalG || 30));
+    if ('minKcal' in input) s.minKcal = Math.round(clamp(input.minKcal, 1200, 2500, s.minKcal));
+    if ('manualKcalTarget' in input) s.manualKcalTarget = input.manualKcalTarget === '' || input.manualKcalTarget == null ? null : Math.round(clamp(input.manualKcalTarget, 1200, 4000, null));
+    if ('waterGoalMode' in input) s.waterGoalMode = input.waterGoalMode === 'fixed' ? 'fixed' : 'auto';
+    if ('waterGoalMl' in input) s.waterGoalMl = Math.round(clamp(input.waterGoalMl, 1500, 5000, s.waterGoalMl || 3000) / 50) * 50;
+    if ('waterMlPerKg' in input) s.waterMlPerKg = Math.round(clamp(input.waterMlPerKg, 25, 45, s.waterMlPerKg || 33));
     if ('stepGoalMode' in input) s.stepGoalMode = input.stepGoalMode === 'fixed' ? 'fixed' : 'auto';
     if ('stepGoal' in input) s.stepGoal = Math.round(clamp(input.stepGoal, 2000, 30000, s.stepGoal));
     if ('stepGoalMax' in input) s.stepGoalMax = Math.round(clamp(input.stepGoalMax, 4000, 30000, s.stepGoalMax));
+    if ('stepAutoIncrement' in input) s.stepAutoIncrement = Math.round(clamp(input.stepAutoIncrement, 100, 1500, s.stepAutoIncrement || 500));
+    if ('strengthPhaseOverride' in input) {
+        const v = input.strengthPhaseOverride;
+        s.strengthPhaseOverride = (v === 1 || v === 2 || v === 3 || v === '1' || v === '2' || v === '3') ? Number(v) : 'auto';
+    }
+    if ('workoutRestSec' in input) s.workoutRestSec = Math.round(clamp(input.workoutRestSec, 20, 180, s.workoutRestSec || 60));
     if ('workoutDays' in input) s.workoutDays = dows(input.workoutDays, s.workoutDays);
     if ('workoutTime' in input) s.workoutTime = hm(input.workoutTime, s.workoutTime);
     if ('fastingDays' in input) s.fastingDays = dows(input.fastingDays, s.fastingDays);
+    if ('iftarTime' in input) s.iftarTime = hm(input.iftarTime, s.iftarTime || '17:40') || '17:40';
     if ('remindersEnabled' in input) s.remindersEnabled = !!input.remindersEnabled;
     if ('voiceReminders' in input) s.voiceReminders = !!input.voiceReminders;
     if (input.reminders && typeof input.reminders === 'object') {
@@ -280,6 +305,13 @@ function sanitizeSettings(input = {}, base = getSettings()) {
             if (k in input.reminders) s.reminders[k] = hm(input.reminders[k], s.reminders[k]);
         }
         if ('water' in input.reminders) s.reminders.water = !!input.reminders.water;
+        if ('waterTimes' in input.reminders && Array.isArray(input.reminders.waterTimes)) {
+            const valid = [...new Set(input.reminders.waterTimes.map((x) => String(x || '').trim()).filter((x) => /^\d{2}:\d{2}$/.test(x)))].sort().slice(0, 6);
+            s.reminders.waterTimes = valid.length ? valid : ['11:00', '15:00'];
+        }
+    }
+    if (!Array.isArray(s.reminders.waterTimes) || !s.reminders.waterTimes.length) {
+        s.reminders.waterTimes = [...DEFAULT_SETTINGS.reminders.waterTimes];
     }
     return s;
 }
@@ -287,10 +319,27 @@ function sanitizeSettings(input = {}, base = getSettings()) {
 function updateSettings(input = {}) {
     const s = sanitizeSettings(input);
     kvSet('settings', s);
-    if (s.goalWeightKg && s.heightCm) {
-        try { personalDb.updateProfile({ height_cm: s.heightCm }); } catch (_) {}
-    }
+    try {
+        const profPatch = {};
+        if (s.heightCm) profPatch.height_cm = s.heightCm;
+        if (s.stepGoalMode === 'fixed' && s.stepGoal) profPatch.daily_step_goal = s.stepGoal;
+        if (Object.keys(profPatch).length) personalDb.updateProfile(profPatch);
+    } catch (_) {}
     return s;
+}
+
+function resetSettings() {
+    const cur = getSettings();
+    const fresh = sanitizeSettings({
+        ...DEFAULT_SETTINGS,
+        age: cur.age,
+        heightCm: cur.heightCm,
+        startWeightKg: cur.startWeightKg,
+        startDate: cur.startDate || bkkDate(),
+        goalWeightKg: cur.goalWeightKg,
+    }, DEFAULT_SETTINGS);
+    kvSet('settings', fresh);
+    return fresh;
 }
 
 // ── Weights & trend ──────────────────────────────────────────────────────────
@@ -890,16 +939,22 @@ function computeTargets(s = getSettings(), lw = latestWeight(s)) {
         tdee = formulaTdee * (1 - w) + a * w;
         tdeeSource = 'adaptive';
     }
-    const deficit = Math.min(PACES[s.pace].deficit, tdee * 0.3);
+    const rawDeficit = s.pace === 'custom' ? (Number(s.customDeficitKcal) || 650) : (PACES[s.pace] || PACES.standard).deficit;
+    const deficit = Math.min(rawDeficit, tdee * 0.35);
     let kcal = s.manualKcalTarget || Math.max(s.minKcal, tdee - deficit);
     kcal = Math.round(kcal / 10) * 10;
     const protein = Math.round(Math.min(s.goalWeightKg, kg) * s.proteinPerKgGoal);
-    const fat = Math.round((kcal * 0.28) / 9);
-    const carb = Math.max(80, Math.round((kcal - protein * 4 - fat * 9) / 4));
-    const waterMl = Math.min(3500, Math.round((kg * 33) / 250) * 250);
+    const fatRatio = Math.min(0.45, Math.max(0.15, (Number(s.fatPct) || 28) / 100));
+    const fat = Math.round((kcal * fatRatio) / 9);
+    const carb = Math.max(60, Math.round((kcal - protein * 4 - fat * 9) / 4));
+    const mlPerKg = Math.min(45, Math.max(25, Number(s.waterMlPerKg) || 33));
+    const waterMl = s.waterGoalMode === 'fixed' && s.waterGoalMl
+        ? Math.min(5000, Math.max(1500, Math.round(s.waterGoalMl / 50) * 50))
+        : Math.min(4000, Math.max(1800, Math.round((kg * mlPerKg) / 250) * 250));
+    const fiber = Math.min(60, Math.max(15, Math.round(Number(s.fiberGoalG) || 30)));
     const expectedWeeklyKg = round(((tdee - kcal) * 7) / KCAL_PER_KG, 2);
     return {
-        kcal, protein, fat, carb, fiber: 30, waterMl,
+        kcal, protein, fat, carb, fiber, waterMl,
         bmr: round(bmr), tdee: round(tdee), formulaTdee: round(formulaTdee), tdeeSource, adaptive: adapt,
         deficit: round(tdee - kcal), expectedWeeklyKg, weightUsed: round(kg, 1), ageAssumed: s.age == null,
     };
@@ -911,16 +966,21 @@ function stepGoalFor(s, watch) {
     const vals = [];
     for (let i = 1; i <= 14; i++) { const d = watch[addDays(today, -i)]; if (d && d.steps > 500) vals.push(d.steps); }
     const base = vals.length >= 5 ? vals.reduce((a, b) => a + b, 0) / vals.length : 7000;
+    const inc = Math.max(100, Math.min(1500, Number(s.stepAutoIncrement) || 500));
     const weeks = Math.max(0, Math.floor(daysBetween(s.startDate, today) / 7));
-    const goal = Math.min(s.stepGoalMax, Math.max(6000, base) + 500 + weeks * 500);
+    const goal = Math.min(s.stepGoalMax, Math.max(5500, base) + inc + weeks * inc);
     return Math.round(goal / 500) * 500;
 }
 
 function strengthPlanFor(s, date = bkkDate()) {
     const week = Math.max(1, Math.floor(daysBetween(s.startDate, date) / 7) + 1);
     const cycleWeek = ((week - 1) % 12) + 1;
-    const phase = STRENGTH_PHASES.find((p) => cycleWeek >= p.weeks[0] && cycleWeek <= p.weeks[1]) || STRENGTH_PHASES[0];
-    return { week, cycleWeek, ...phase, isToday: s.workoutDays.includes(bkkDow(dayStartTs(date) + 12 * 3600000)) };
+    const forced = (s.strengthPhaseOverride === 1 || s.strengthPhaseOverride === 2 || s.strengthPhaseOverride === 3) ? s.strengthPhaseOverride : null;
+    const phase = forced
+        ? (STRENGTH_PHASES[forced - 1] || STRENGTH_PHASES[0])
+        : (STRENGTH_PHASES.find((p) => cycleWeek >= p.weeks[0] && cycleWeek <= p.weeks[1]) || STRENGTH_PHASES[0]);
+    const restSec = Math.max(20, Math.min(180, Number(s.workoutRestSec) || 60));
+    return { week, cycleWeek, phaseNumber: forced || (cycleWeek <= 4 ? 1 : cycleWeek <= 8 ? 2 : 3), phaseOverridden: !!forced, restSec, ...phase, isToday: s.workoutDays.includes(bkkDow(dayStartTs(date) + 12 * 3600000)) };
 }
 
 // ── Daily scoring & gamification ────────────────────────────────────────────
@@ -1185,7 +1245,7 @@ function createWeightCoachManager({ pushManager = null, getHealthCoach = () => n
                 notify({ title: '📸 ยังไม่ได้บันทึกมื้อไหนเลยครับ', text: 'ถ่ายรูปก่อนกินทุกครั้ง แค่ 5 วินาที AI คำนวณแคลอรี่ให้เอง', tag: 'wl-meal' });
             });
         }
-        if (fasting && due('17:40', now)) {
+        if (fasting && due(s.iftarTime || '17:40', now)) {
             once('iftar', date, () => notify({
                 title: '🌙 ใกล้เวลาละศีลอดครับ',
                 text: 'เริ่มด้วยน้ำ+อินทผลัม 1–3 ผล แล้วกินโปรตีน/ผักก่อนข้าว ระวังน้ำหวานและของทอด อย่าลืมถ่ายรูปมื้อไว้ครับ',
@@ -1212,13 +1272,16 @@ function createWeightCoachManager({ pushManager = null, getHealthCoach = () => n
                 notify({ title: '🚶 ออกไปเดินกันครับ', text: `วันนี้ ${d.steps.toLocaleString()} ก้าว ขาดอีก ${need.toLocaleString()} ก้าว ≈ เดินเร็ว ${Math.ceil(need / 110)} นาที — เดินหลังมื้อเย็นช่วยคุมน้ำตาลด้วยครับ`, tag: 'wl-steps' });
             });
         }
-        if (r.water && ['11:00', '15:00'].some((h) => due(h, now))) {
-            const slot = now < '15:00' ? 'water1' : 'water2';
-            once(slot, date, () => {
-                const d = today();
-                const expect = d.targets.waterMl * (slot === 'water1' ? 0.3 : 0.6);
-                if (d.water >= expect) return;
-                notify({ title: '💧 ดื่มน้ำหน่อยครับ', text: `วันนี้ดื่มไป ${d.water} / ${d.targets.waterMl} มล. — ความหิวบางทีคือความกระหายครับ`, tag: 'wl-water' });
+        const waterSlots = Array.isArray(r.waterTimes) && r.waterTimes.length ? r.waterTimes : ['11:00', '15:00'];
+        if (r.water) {
+            waterSlots.forEach((slotHm, idx) => {
+                if (!due(slotHm, now)) return;
+                once(`water_${idx}`, date, () => {
+                    const d = today();
+                    const expect = d.targets.waterMl * ((idx + 1) / (waterSlots.length + 1));
+                    if (d.water >= expect) return;
+                    notify({ title: '💧 ดื่มน้ำหน่อยครับ', text: `วันนี้ดื่มไป ${d.water} / ${d.targets.waterMl} มล. — ความหิวบางทีคือความกระหายครับ`, tag: 'wl-water' });
+                });
             });
         }
         if (due(r.dinnerNudge, now)) {
@@ -1456,8 +1519,11 @@ module.exports = {
     createWeightCoachManager,
     DEFAULT_SETTINGS,
     STRENGTH_PHASES,
+    ACTIVITY_LEVELS,
+    PACES,
     getSettings,
     updateSettings,
+    resetSettings,
     sanitizeSettings,
     computeTargets,
     adaptiveTdee,

@@ -189,21 +189,79 @@ const HALAL_SWAPS = [
     { category: 'general', cravingMatch: /.*/, name: 'นมถั่วเหลืองไม่หวาน/เวย์โปรตีน 1 แก้ว หรือ ปลาทูน่าในน้ำแร่ + ผักสด', kcal: 130, protein: 22, savesKcal: 350, why: 'ปิดความหิวด้วยโปรตีนล้วน คุมแคลอรีให้อยู่ในกรอบขาดดุลวันนี้ได้ทันที' },
 ];
 
+const DIETARY_STYLES = {
+    halal_southern: {
+        label: 'ฮาลาลไทย-ใต้ 100% (ไม่มีหมู)',
+        promptNote: 'มุสลิม ภาคใต้ (จ.นราธิวาส) — ต้องแนะนำอาหารฮาลาล 100% (ไก่ ปลา เนื้อ ไข่ ถั่ว ผัก อาหารใต้ฮาลาล) ห้ามมีหมูหรือแอลกอฮอล์เด็ดขาด',
+    },
+    halal_thai: {
+        label: 'ฮาลาลไทยทั่วไป 100% (ไม่มีหมู)',
+        promptNote: 'อาหารฮาลาลไทย 100% (ไก่ ปลา เนื้อ ไข่ เต้าหู้ ผัก) ห้ามมีหมูหรือแอลกอฮอล์เด็ดขาด',
+    },
+    low_carb_halal: {
+        label: 'ฮาลาลคาร์บต่ำ / เน้นโปรตีนและผัก',
+        promptNote: 'อาหารฮาลาลคาร์บต่ำ (Low-Carb Halal, ไม่มีหมู) ลดข้าวและน้ำตาล เน้นโปรตีนลีน ปลา ไก่ ไข่ ผักใบเขียว และไขมันดี',
+    },
+    high_protein_halal: {
+        label: 'ฮาลาลโปรตีนสูง (สร้างกล้ามลดไขมัน)',
+        promptNote: 'อาหารฮาลาลโปรตีนสูง (High-Protein Halal, ไม่มีหมู) เน้นอกไก่ ปลา เนื้อไม่ติดมัน ไข่ โยเกิร์ตกรีก นมโปรตีน',
+    },
+    general_thai: {
+        label: 'อาหารไทยสุขภาพทั่วไป (ตามข้อจำกัด)',
+        promptNote: 'อาหารไทยสุขภาพสมดุล เน้นต้ม นึ่ง ย่าง ลดทอด-หวาน-มัน',
+    },
+};
+
+const SOS_BREATHING_PROTOCOLS = {
+    '4-7-8': { key: '4-7-8', label: '4-7-8 ลดหิวดึก & หลับง่าย', inhaleSec: 4, holdSec: 7, exhaleSec: 8, hold2Sec: 0, rounds: 3 },
+    '4-4-4-4': { key: '4-4-4-4', label: '4-4-4-4 Box Breathing คุมสติ', inhaleSec: 4, holdSec: 4, exhaleSec: 4, hold2Sec: 4, rounds: 4 },
+    '4-2-6': { key: '4-2-6', label: '4-2-6 ผ่อนคลายเร็ว (หายใจสบาย)', inhaleSec: 4, holdSec: 2, exhaleSec: 6, hold2Sec: 0, rounds: 4 },
+};
+
 const DEFAULT_COACH_SETTINGS = {
     enabled: true,
     callsEnabled: true,
     telegramEnabled: true,
+    mirrorCallToTelegram: true,
     tone: 'firm_butler', // 'gentle' | 'firm_butler' | 'strict_coach'
     quietStart: '23:30',
     quietEnd: '06:30',
     bedtimeTarget: '23:30',
+    lateBedtimeHm: '00:30',
+    shortSleepMin: 360,
     minCallCooldownMin: 90,
     drivingGuard: true,
+    drivingSpeedKmh: 20,
+    activeDays: [0, 1, 2, 3, 4, 5, 6],
+    pauseUntil: null,
+    pauseReason: '',
+    readinessWeights: {
+        sleep: 25,
+        circadian: 20,
+        nutrition: 25,
+        movement: 18,
+        hydration: 12,
+    },
+    aiPreferences: {
+        model: 'auto',
+        dietaryStyle: 'halal_southern',
+        avoidFoods: 'หมู, แอลกอฮอล์',
+        favoriteFoods: 'อกไก่ย่างขมิ้น, ปลากะพงนึ่งมะนาว, ไข่ต้ม, ต้มยำปลา',
+        healthConditions: 'ถนอมข้อเข่า',
+        customInstruction: '',
+    },
+    uiPreferences: {
+        animationMode: 'full',
+        workoutSound: true,
+        sosBreathing: '4-7-8',
+        defaultTab: 'command',
+        autoRefreshSec: 45,
+    },
     triggers: {
         bedtimeGuard: { enabled: true, time: '23:30', channel: 'call', allowQuiet: true },
-        morningAccountability: { enabled: true, time: '08:30', channel: 'call' },
+        morningAccountability: { enabled: true, time: '08:30', channel: 'call', shortSleepMin: 330 },
         mealLogRescue: { enabled: true, time: '14:30', channel: 'call' },
-        stepRescue: { enabled: true, time: '17:45', channel: 'call' },
+        stepRescue: { enabled: true, time: '17:45', channel: 'call', minStepPct: 50 },
         workoutCall: { enabled: true, offsetMin: 30, channel: 'call' },
         lateNightEatGuard: { enabled: true, afterHm: '21:00', channel: 'telegram' },
         calorieOverrun: { enabled: true, thresholdPct: 105, channel: 'push' },
@@ -211,6 +269,111 @@ const DEFAULT_COACH_SETTINGS = {
         nightlyDigest: { enabled: true, time: '21:30', channel: 'telegram' },
     },
 };
+
+const COACH_PRESETS = [
+    {
+        id: 'discipline_cut',
+        icon: '🔥',
+        name: 'คุมเข้มลดน้ำหนักจริงจัง',
+        summary: 'ขาดดุล 750 kcal · โปรตีนสูง 1.7 ก./กก. · วาฮิดโทรตามครบทุกจุดสำคัญ',
+        weightPatch: { pace: 'standard', proteinPerKgGoal: 1.7, fatPct: 26, workoutDays: [1, 3, 5], remindersEnabled: true },
+        coachPatch: {
+            enabled: true, callsEnabled: true, telegramEnabled: true, pauseUntil: null, pauseReason: '',
+            tone: 'strict_coach', minCallCooldownMin: 60, bedtimeTarget: '23:15',
+            readinessWeights: { sleep: 22, circadian: 18, nutrition: 30, movement: 20, hydration: 10 },
+            triggers: {
+                bedtimeGuard: { enabled: true, time: '23:15', channel: 'call', allowQuiet: true },
+                morningAccountability: { enabled: true, time: '08:30', channel: 'call', shortSleepMin: 360 },
+                mealLogRescue: { enabled: true, time: '14:00', channel: 'call' },
+                stepRescue: { enabled: true, time: '17:30', channel: 'call', minStepPct: 55 },
+                workoutCall: { enabled: true, offsetMin: 20, channel: 'call' },
+                lateNightEatGuard: { enabled: true, afterHm: '20:30', channel: 'call' },
+                calorieOverrun: { enabled: true, thresholdPct: 102, channel: 'telegram' },
+                hydrationWatch: { enabled: true, times: ['10:00', '13:30', '16:00', '18:30'], channel: 'push' },
+                nightlyDigest: { enabled: true, time: '21:30', channel: 'telegram' },
+            },
+        },
+    },
+    {
+        id: 'sleep_repair',
+        icon: '🌙',
+        name: 'แก้นอนดึก & คุมฮอร์โมนหิว',
+        summary: 'เน้นดึงเวลานอนกลับก่อน 23:30 น. · ปิดครัว 20:00 น. · ถ่วงน้ำหนักการนอน 55%',
+        weightPatch: { pace: 'gentle', proteinPerKgGoal: 1.6, fatPct: 28, remindersEnabled: true },
+        coachPatch: {
+            enabled: true, callsEnabled: true, telegramEnabled: true, pauseUntil: null, pauseReason: '',
+            tone: 'firm_butler', bedtimeTarget: '23:00', quietStart: '23:00', quietEnd: '06:30', lateBedtimeHm: '00:00',
+            readinessWeights: { sleep: 30, circadian: 25, nutrition: 22, movement: 13, hydration: 10 },
+            triggers: {
+                bedtimeGuard: { enabled: true, time: '23:00', channel: 'call', allowQuiet: true },
+                morningAccountability: { enabled: true, time: '08:30', channel: 'telegram', shortSleepMin: 390 },
+                mealLogRescue: { enabled: true, time: '14:30', channel: 'push' },
+                stepRescue: { enabled: true, time: '17:45', channel: 'push', minStepPct: 45 },
+                workoutCall: { enabled: true, offsetMin: 30, channel: 'push' },
+                lateNightEatGuard: { enabled: true, afterHm: '20:00', channel: 'telegram' },
+                calorieOverrun: { enabled: true, thresholdPct: 108, channel: 'push' },
+                hydrationWatch: { enabled: true, times: ['10:30', '14:00', '16:30'], channel: 'push' },
+                nightlyDigest: { enabled: true, time: '21:00', channel: 'telegram' },
+            },
+        },
+    },
+    {
+        id: 'sustainable',
+        icon: '🌱',
+        name: 'สมดุลยั่งยืน (ไม่กดดัน)',
+        summary: 'ขาดดุลสบายๆ 500 kcal · เน้น Push/Telegram โทรเฉพาะเตือนเข้านอน · โทนอบอุ่น',
+        weightPatch: { pace: 'gentle', proteinPerKgGoal: 1.5, fatPct: 30, remindersEnabled: true },
+        coachPatch: {
+            enabled: true, callsEnabled: true, telegramEnabled: true, pauseUntil: null, pauseReason: '',
+            tone: 'gentle', minCallCooldownMin: 180, bedtimeTarget: '23:30',
+            readinessWeights: { sleep: 25, circadian: 20, nutrition: 25, movement: 18, hydration: 12 },
+            triggers: {
+                bedtimeGuard: { enabled: true, time: '23:30', channel: 'call', allowQuiet: true },
+                morningAccountability: { enabled: true, time: '09:00', channel: 'push', shortSleepMin: 330 },
+                mealLogRescue: { enabled: true, time: '15:00', channel: 'push' },
+                stepRescue: { enabled: true, time: '18:00', channel: 'push', minStepPct: 45 },
+                workoutCall: { enabled: true, offsetMin: 45, channel: 'push' },
+                lateNightEatGuard: { enabled: true, afterHm: '21:30', channel: 'push' },
+                calorieOverrun: { enabled: true, thresholdPct: 112, channel: 'push' },
+                hydrationWatch: { enabled: true, times: ['11:00', '15:30'], channel: 'push' },
+                nightlyDigest: { enabled: true, time: '21:30', channel: 'telegram' },
+            },
+        },
+    },
+    {
+        id: 'fasting_mode',
+        icon: '🕌',
+        name: 'โหมดถือศีลอด / IF (จันทร์-พฤหัส)',
+        summary: 'ปรับเวลาเตือนมื้อและน้ำให้เหมาะกับวันถือศีลอด · เปิดเตือนก่อนละศีลอด',
+        weightPatch: { fastingDays: [1, 4], iftarTime: '17:40', pace: 'gentle', proteinPerKgGoal: 1.6, remindersEnabled: true },
+        coachPatch: {
+            enabled: true, callsEnabled: true, telegramEnabled: true, pauseUntil: null, pauseReason: '',
+            tone: 'firm_butler',
+            triggers: {
+                bedtimeGuard: { enabled: true, time: '23:30', channel: 'call', allowQuiet: true },
+                morningAccountability: { enabled: true, time: '09:00', channel: 'push', shortSleepMin: 330 },
+                mealLogRescue: { enabled: false, time: '14:30', channel: 'off' },
+                stepRescue: { enabled: true, time: '17:00', channel: 'push', minStepPct: 40 },
+                workoutCall: { enabled: true, offsetMin: 30, channel: 'push' },
+                lateNightEatGuard: { enabled: true, afterHm: '22:00', channel: 'push' },
+                calorieOverrun: { enabled: true, thresholdPct: 108, channel: 'telegram' },
+                hydrationWatch: { enabled: true, times: ['18:30', '20:30', '22:00'], channel: 'push' },
+                nightlyDigest: { enabled: true, time: '22:00', channel: 'telegram' },
+            },
+        },
+    },
+    {
+        id: 'vacation_pause',
+        icon: '✈️',
+        name: 'พักผ่อน / เดินทาง (พักเตือน 48 ชม.)',
+        summary: 'งดโทรและแจ้งเตือนอัตโนมัติชั่วคราว 48 ชม. และกลับมาเปิดเองอัตโนมัติ',
+        weightPatch: {},
+        coachPatch: {
+            pauseHours: 48,
+            pauseReason: 'travel',
+        },
+    },
+];
 
 // ── SQLite Schema ────────────────────────────────────────────────────────────
 let schemaReady = false;
@@ -304,37 +467,119 @@ function kvSet(key, value) {
 }
 
 // ── Coach Settings ───────────────────────────────────────────────────────────
+function hmToCircadianHour(hm, def = 24.5) {
+    if (!/^\d{2}:\d{2}$/.test(String(hm || ''))) return def;
+    const [h, m] = String(hm).split(':').map(Number);
+    const f = h + m / 60;
+    return f < 14 ? f + 24 : f;
+}
+
 function getCoachSettings() {
     const saved = kvGet('coach_settings', {}) || {};
     const triggers = {};
     for (const [k, defVal] of Object.entries(DEFAULT_COACH_SETTINGS.triggers)) {
         triggers[k] = { ...defVal, ...((saved.triggers && saved.triggers[k]) || {}) };
     }
+    const readinessWeights = { ...DEFAULT_COACH_SETTINGS.readinessWeights, ...(saved.readinessWeights || {}) };
+    const aiPreferences = { ...DEFAULT_COACH_SETTINGS.aiPreferences, ...(saved.aiPreferences || {}) };
+    const uiPreferences = { ...DEFAULT_COACH_SETTINGS.uiPreferences, ...(saved.uiPreferences || {}) };
+    const activeDays = Array.isArray(saved.activeDays)
+        ? [...new Set(saved.activeDays.map(Number).filter((x) => x >= 0 && x <= 6))].sort()
+        : [...DEFAULT_COACH_SETTINGS.activeDays];
     return {
         ...DEFAULT_COACH_SETTINGS,
         ...saved,
+        activeDays,
+        readinessWeights,
+        aiPreferences,
+        uiPreferences,
         triggers,
     };
 }
 
+function isPausedNow(settings = getCoachSettings(), nowMs = Date.now()) {
+    const until = Number(settings && settings.pauseUntil);
+    return Number.isFinite(until) && until > nowMs;
+}
+
 function updateCoachSettings(patch = {}) {
     const cur = getCoachSettings();
-    const next = { ...cur, triggers: { ...cur.triggers } };
+    const next = {
+        ...cur,
+        activeDays: [...cur.activeDays],
+        readinessWeights: { ...cur.readinessWeights },
+        aiPreferences: { ...cur.aiPreferences },
+        uiPreferences: { ...cur.uiPreferences },
+        triggers: { ...cur.triggers },
+    };
     const hmOk = (v, def) => (/^\d{2}:\d{2}$/.test(String(v || '')) ? String(v) : def);
     const chanOk = (v, def) => (['push', 'telegram', 'call', 'off'].includes(v) ? v : def);
+    const clampInt = (v, lo, hi, def) => {
+        const n = Number(v);
+        return Number.isFinite(n) ? Math.max(lo, Math.min(hi, Math.round(n))) : def;
+    };
 
     if ('enabled' in patch) next.enabled = !!patch.enabled;
     if ('callsEnabled' in patch) next.callsEnabled = !!patch.callsEnabled;
     if ('telegramEnabled' in patch) next.telegramEnabled = !!patch.telegramEnabled;
+    if ('mirrorCallToTelegram' in patch) next.mirrorCallToTelegram = !!patch.mirrorCallToTelegram;
     if ('drivingGuard' in patch) next.drivingGuard = !!patch.drivingGuard;
+    if ('drivingSpeedKmh' in patch) next.drivingSpeedKmh = clampInt(patch.drivingSpeedKmh, 10, 80, next.drivingSpeedKmh);
     if ('tone' in patch && ['gentle', 'firm_butler', 'strict_coach'].includes(patch.tone)) next.tone = patch.tone;
     if ('quietStart' in patch) next.quietStart = hmOk(patch.quietStart, next.quietStart);
     if ('quietEnd' in patch) next.quietEnd = hmOk(patch.quietEnd, next.quietEnd);
     if ('bedtimeTarget' in patch) next.bedtimeTarget = hmOk(patch.bedtimeTarget, next.bedtimeTarget);
-    if ('minCallCooldownMin' in patch) {
-        const n = Number(patch.minCallCooldownMin);
-        if (Number.isFinite(n)) next.minCallCooldownMin = Math.max(15, Math.min(480, Math.round(n)));
+    if ('lateBedtimeHm' in patch) next.lateBedtimeHm = hmOk(patch.lateBedtimeHm, next.lateBedtimeHm);
+    if ('shortSleepMin' in patch) next.shortSleepMin = clampInt(patch.shortSleepMin, 240, 540, next.shortSleepMin);
+    if ('minCallCooldownMin' in patch) next.minCallCooldownMin = clampInt(patch.minCallCooldownMin, 15, 480, next.minCallCooldownMin);
+    if ('activeDays' in patch && Array.isArray(patch.activeDays)) {
+        next.activeDays = [...new Set(patch.activeDays.map(Number).filter((x) => x >= 0 && x <= 6))].sort();
     }
+    if ('pauseHours' in patch && Number(patch.pauseHours) > 0) {
+        next.pauseUntil = Date.now() + Math.min(30 * 24, Number(patch.pauseHours)) * 3600000;
+    } else if ('pauseUntil' in patch) {
+        if (patch.pauseUntil === null || patch.pauseUntil === '' || patch.pauseUntil === false) {
+            next.pauseUntil = null;
+        } else {
+            const ts = typeof patch.pauseUntil === 'number' ? patch.pauseUntil : Date.parse(String(patch.pauseUntil));
+            next.pauseUntil = Number.isFinite(ts) ? ts : next.pauseUntil;
+        }
+    }
+    if ('pauseReason' in patch) next.pauseReason = String(patch.pauseReason || '').slice(0, 60);
+    if (!next.pauseUntil) next.pauseReason = '';
+
+    if (patch.readinessWeights && typeof patch.readinessWeights === 'object') {
+        for (const k of ['sleep', 'circadian', 'nutrition', 'movement', 'hydration']) {
+            if (k in patch.readinessWeights) {
+                next.readinessWeights[k] = clampInt(patch.readinessWeights[k], 0, 100, next.readinessWeights[k]);
+            }
+        }
+        const sumW = Object.values(next.readinessWeights).reduce((a, b) => a + b, 0);
+        if (sumW <= 0) next.readinessWeights = { ...DEFAULT_COACH_SETTINGS.readinessWeights };
+    }
+
+    if (patch.aiPreferences && typeof patch.aiPreferences === 'object') {
+        const ap = patch.aiPreferences;
+        if ('model' in ap && (ap.model === 'auto' || AI_MODELS.includes(ap.model))) next.aiPreferences.model = ap.model;
+        if ('dietaryStyle' in ap && DIETARY_STYLES[ap.dietaryStyle]) next.aiPreferences.dietaryStyle = ap.dietaryStyle;
+        if ('avoidFoods' in ap) next.aiPreferences.avoidFoods = String(ap.avoidFoods || '').slice(0, 240);
+        if ('favoriteFoods' in ap) next.aiPreferences.favoriteFoods = String(ap.favoriteFoods || '').slice(0, 240);
+        if ('healthConditions' in ap) next.aiPreferences.healthConditions = String(ap.healthConditions || '').slice(0, 240);
+        if ('customInstruction' in ap) next.aiPreferences.customInstruction = String(ap.customInstruction || '').slice(0, 500);
+    }
+
+    if (patch.uiPreferences && typeof patch.uiPreferences === 'object') {
+        const up = patch.uiPreferences;
+        if ('animationMode' in up && ['full', 'subtle', 'reduced'].includes(up.animationMode)) next.uiPreferences.animationMode = up.animationMode;
+        if ('workoutSound' in up) next.uiPreferences.workoutSound = !!up.workoutSound;
+        if ('sosBreathing' in up && SOS_BREATHING_PROTOCOLS[up.sosBreathing]) next.uiPreferences.sosBreathing = up.sosBreathing;
+        if ('defaultTab' in up && ['command', 'studio', 'body', 'calls', 'settings', 'vault'].includes(up.defaultTab)) next.uiPreferences.defaultTab = up.defaultTab;
+        if ('autoRefreshSec' in up) {
+            const n = Number(up.autoRefreshSec);
+            next.uiPreferences.autoRefreshSec = n === 0 ? 0 : clampInt(n, 15, 300, next.uiPreferences.autoRefreshSec);
+        }
+    }
+
     if (patch.triggers && typeof patch.triggers === 'object') {
         for (const [k, defVal] of Object.entries(DEFAULT_COACH_SETTINGS.triggers)) {
             const p = patch.triggers[k];
@@ -345,22 +590,23 @@ function updateCoachSettings(patch = {}) {
             if ('time' in p && 'time' in defVal) t.time = hmOk(p.time, t.time);
             if ('afterHm' in p && 'afterHm' in defVal) t.afterHm = hmOk(p.afterHm, t.afterHm);
             if ('allowQuiet' in p && 'allowQuiet' in defVal) t.allowQuiet = !!p.allowQuiet;
-            if ('offsetMin' in p && 'offsetMin' in defVal) {
-                const n = Number(p.offsetMin);
-                if (Number.isFinite(n)) t.offsetMin = Math.max(5, Math.min(180, Math.round(n)));
-            }
-            if ('thresholdPct' in p && 'thresholdPct' in defVal) {
-                const n = Number(p.thresholdPct);
-                if (Number.isFinite(n)) t.thresholdPct = Math.max(95, Math.min(150, Math.round(n)));
-            }
+            if ('offsetMin' in p && 'offsetMin' in defVal) t.offsetMin = clampInt(p.offsetMin, 5, 180, t.offsetMin);
+            if ('thresholdPct' in p && 'thresholdPct' in defVal) t.thresholdPct = clampInt(p.thresholdPct, 90, 160, t.thresholdPct);
+            if ('shortSleepMin' in p && 'shortSleepMin' in defVal) t.shortSleepMin = clampInt(p.shortSleepMin, 180, 480, t.shortSleepMin);
+            if ('minStepPct' in p && 'minStepPct' in defVal) t.minStepPct = clampInt(p.minStepPct, 15, 95, t.minStepPct);
             if ('times' in p && Array.isArray(p.times) && 'times' in defVal) {
-                t.times = p.times.filter((x) => /^\d{2}:\d{2}$/.test(String(x))).slice(0, 6);
+                t.times = [...new Set(p.times.map((x) => String(x || '').trim()).filter((x) => /^\d{2}:\d{2}$/.test(x)))].sort().slice(0, 6);
             }
             next.triggers[k] = t;
         }
     }
     kvSet('coach_settings', next);
     return next;
+}
+
+function resetCoachSettings() {
+    kvSet('coach_settings', JSON.parse(JSON.stringify(DEFAULT_COACH_SETTINGS)));
+    return getCoachSettings();
 }
 
 // ── Habits CRUD ──────────────────────────────────────────────────────────────
@@ -442,6 +688,47 @@ function deleteHabit(id) {
     return info.changes > 0;
 }
 
+function updateHabit(id, patch = {}) {
+    const d = db();
+    const cur = d.prepare('SELECT * FROM hc_habits WHERE id = ?').get(Number(id));
+    if (!cur) throw new Error('ไม่พบนิสัยนี้ในระบบครับ');
+    const title = 'title' in patch ? String(patch.title || '').trim().slice(0, 120) : cur.title;
+    if (!title) throw new Error('ชื่อนิสัยต้องไม่ว่างครับ');
+    const icon = 'icon' in patch ? String(patch.icon || '✅').slice(0, 8) : cur.icon;
+    const category = 'category' in patch ? String(patch.category || 'general').slice(0, 24) : cur.category;
+    const triggerCue = 'triggerCue' in patch ? String(patch.triggerCue || '').slice(0, 180) : cur.trigger_cue;
+    const replacement = 'replacement' in patch ? String(patch.replacement || '').slice(0, 240) : cur.replacement;
+    const targetTime = 'targetTime' in patch
+        ? (/^\d{2}:\d{2}$/.test(String(patch.targetTime || '')) ? String(patch.targetTime) : '')
+        : cur.target_time;
+    const points = 'points' in patch ? Math.max(5, Math.min(50, Number(patch.points) || cur.points)) : cur.points;
+    const sortOrder = 'sortOrder' in patch ? Math.max(1, Math.min(999, Number(patch.sortOrder) || cur.sort_order)) : cur.sort_order;
+    const active = 'active' in patch ? (patch.active ? 1 : 0) : cur.active;
+
+    d.prepare(`UPDATE hc_habits
+        SET title = ?, icon = ?, category = ?, trigger_cue = ?, replacement = ?, target_time = ?, points = ?, sort_order = ?, active = ?
+        WHERE id = ?`)
+        .run(title, icon, category, triggerCue, replacement, targetTime, points, sortOrder, active, cur.id);
+    return { ok: true, id: cur.id, habits: listHabits() };
+}
+
+function resetDefaultHabits() {
+    const d = db();
+    const now = Date.now();
+    const upsert = d.prepare(`INSERT INTO hc_habits
+        (key, title, icon, category, trigger_cue, replacement, target_time, points, active, sort_order, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+        ON CONFLICT(key) DO UPDATE SET
+            title = excluded.title, icon = excluded.icon, category = excluded.category,
+            trigger_cue = excluded.trigger_cue, replacement = excluded.replacement,
+            target_time = excluded.target_time, points = excluded.points,
+            active = 1, sort_order = excluded.sort_order`);
+    for (const h of DEFAULT_HABITS) {
+        upsert.run(h.key, h.title, h.icon, h.category, h.trigger_cue, h.replacement, h.target_time, h.points, h.sort_order, now);
+    }
+    return { ok: true, habits: listHabits() };
+}
+
 // ── 14-Day Forensic Analytics (Sleep, Circadian, Food, Activity, Sensors) ────
 function analyzeForensics(date = bkkDate(), overview = null, weightData = null) {
     const d = db();
@@ -500,10 +787,14 @@ function analyzeForensics(date = bkkDate(), overview = null, weightData = null) 
     }
 
     const nightsAll = [...nightsMap.values()].sort((a, b) => b.date.localeCompare(a.date));
+    const cs = getCoachSettings();
+    const lateCut = hmToCircadianHour(cs.lateBedtimeHm || '00:30', 24.5);
+    const veryLateCut = lateCut + 1.5;
+    const shortCutMin = Math.max(240, Math.min(540, Number(cs.shortSleepMin) || 360));
     const nights7d = nightsAll.slice(0, 7).map((n) => {
-        const isLate = n.main.circadianBed >= 24.5; // 00:30 AM or later
-        const isVeryLate = n.main.circadianBed >= 26.0; // 02:00 AM or later
-        const isShort = n.main.durationMin < 360; // < 6h main sleep
+        const isLate = n.main.circadianBed >= lateCut;
+        const isVeryLate = n.main.circadianBed >= veryLateCut;
+        const isShort = n.main.durationMin < shortCutMin;
         return {
             date: n.date,
             bedtimeHm: n.main.bedtimeHm,
@@ -706,12 +997,15 @@ function computeReadinessAndRisks(date, overview, weightData, forensics, habits)
     const hydrationScore = Math.round(Math.max(10, Math.min(100,
         (hourNow < 9 ? 50 : 15) + waterRatio * 60 + habitRatio * 30)));
 
+    const cs = getCoachSettings();
+    const rw = cs.readinessWeights || DEFAULT_COACH_SETTINGS.readinessWeights;
+    const wSum = Math.max(1, (rw.sleep || 0) + (rw.circadian || 0) + (rw.nutrition || 0) + (rw.movement || 0) + (rw.hydration || 0));
     const overall = Math.round(
-        sleepScore * 0.25 +
-        circadianScore * 0.20 +
-        nutritionScore * 0.25 +
-        movementScore * 0.18 +
-        hydrationScore * 0.12
+        (sleepScore * (rw.sleep || 0) +
+        circadianScore * (rw.circadian || 0) +
+        nutritionScore * (rw.nutrition || 0) +
+        movementScore * (rw.movement || 0) +
+        hydrationScore * (rw.hydration || 0)) / wSum
     );
     const grade = overall >= 85 ? 'S' : overall >= 72 ? 'A' : overall >= 58 ? 'B' : overall >= 44 ? 'C' : 'D';
     const status = overall >= 72 ? 'optimal' : overall >= 52 ? 'caution' : 'alert';
@@ -900,12 +1194,16 @@ function parseJsonLoose(text = '') {
     return null;
 }
 
-async function callGeminiJson(prompt, { timeoutMs = 40000, temperature = 0.3 } = {}) {
+async function callGeminiJson(prompt, { timeoutMs = 40000, temperature = 0.3, preferredModel = '' } = {}) {
     if (process.env.HEALTH_AI_OFFLINE === '1') return { ok: false, error: 'offline_test_mode' };
     const key = readGeminiApiKey();
     if (!key) return { ok: false, error: 'ไม่พบ GEMINI_API_KEY' };
+    const pref = preferredModel || (getCoachSettings().aiPreferences || {}).model || 'auto';
+    const models = (pref && pref !== 'auto' && AI_MODELS.includes(pref))
+        ? [pref, ...AI_MODELS.filter((m) => m !== pref)]
+        : AI_MODELS;
     let lastErr = 'AI ไม่ตอบ';
-    for (const model of AI_MODELS) {
+    for (const model of models) {
         try {
             const res = await fetch(`${GEMINI_API}/models/${encodeURIComponent(model)}:generateContent`, {
                 method: 'POST',
@@ -1005,6 +1303,8 @@ function buildFallbackAnalysis(state) {
 // ── Build AI Prompt from Full Context ────────────────────────────────────────
 function buildAiDiagnosisPrompt(state, { focus = '' } = {}) {
     const { profile, weight, forensics, readiness, habits, coachSettings } = state;
+    const aiPref = (coachSettings && coachSettings.aiPreferences) || DEFAULT_COACH_SETTINGS.aiPreferences;
+    const dietInfo = DIETARY_STYLES[aiPref.dietaryStyle] || DIETARY_STYLES.halal_southern;
     const toneGuide = coachSettings.tone === 'strict_coach'
         ? 'น้ำเสียงเข้มงวด ตรงไปตรงมา กระตุ้นวินัยชัดเจน แต่ยังคงความนอบน้อมแบบพ่อบ้านชาย'
         : coachSettings.tone === 'gentle'
@@ -1023,7 +1323,10 @@ function buildAiDiagnosisPrompt(state, { focus = '' } = {}) {
             toGoKg: weight.progress.toGoKg,
             bmi: weight.progress.bmi,
             bmiClass: weight.progress.bmiClass,
-            dietaryNote: 'มุสลิม ภาคใต้ (จ.นราธิวาส) — ต้องแนะนำอาหารฮาลาล 100% ห้ามมีหมูเด็ดขาด',
+            dietaryNote: dietInfo.promptNote,
+            avoidFoods: aiPref.avoidFoods || '',
+            favoriteFoods: aiPref.favoriteFoods || '',
+            healthConditions: aiPref.healthConditions || '',
         },
         bodyComp: (weight.weightLogs && weight.weightLogs[0] && weight.weightLogs[0].body) || null,
         today: {
@@ -1076,7 +1379,9 @@ function buildAiDiagnosisPrompt(state, { focus = '' } = {}) {
         'คุณคือ "วาฮิด (Wahid)" พ่อบ้านชายและโค้ชวิทยาศาสตร์การกีฬา/โภชนาการ/พฤติกรรมศาสตร์ส่วนตัวของนายท่าน',
         'กฎเหล็กตัวตน: เรียกผู้ใช้ว่า "นายท่าน" แทนตัวเองว่า "บ่าว" ใช้คำลงท้ายชายสุภาพ "ครับ / ขอรับ" เท่านั้น ห้ามใช้ "ค่ะ/คะ/นะคะ" เด็ดขาด',
         `สไตล์การสื่อสาร: ${toneGuide}`,
-        'กฎอาหาร: นายท่านเป็นมุสลิมอยู่ภาคใต้ (นราธิวาส) แนะนำเฉพาะอาหารฮาลาล 100% (ไก่ ปลา เนื้อ ไข่ ถั่ว ผัก อาหารใต้ฮาลาล) ห้ามแนะนำเมนูหมูเด็ดขาด',
+        `กฎอาหาร: ${dietInfo.promptNote}${aiPref.avoidFoods ? ` · ห้าม/เลี่ยง: ${aiPref.avoidFoods}` : ''}${aiPref.favoriteFoods ? ` · เมนูที่ชอบ: ${aiPref.favoriteFoods}` : ''}`,
+        aiPref.healthConditions ? `ข้อจำกัดสุขภาพ: ${aiPref.healthConditions}` : '',
+        aiPref.customInstruction ? `คำสั่งพิเศษจากนายท่าน: ${aiPref.customInstruction}` : '',
         'ภารกิจ: วิเคราะห์ข้อมูลจริงด้านล่างอย่างเฉียบคม อ้างอิงตัวเลขจริงของนายท่าน (เวลานอน เมนูที่กินจริง ก้าวเดิน น้ำดื่ม ฯลฯ) เพื่อชี้รากปัญหาพฤติกรรม ตักเตือนอย่างตรงจุด และให้แผนปฏิบัติการลดน้ำหนักที่ทำได้จริงทันที',
         focus ? `ประเด็นที่นายท่านอยากให้โฟกัสเป็นพิเศษ: ${String(focus).slice(0, 300)}` : '',
         `ข้อมูลสุขภาพจริง:\n${JSON.stringify(compactData)}`,
@@ -1126,12 +1431,13 @@ function createHealthAiCoach({
 
     function isUserDrivingNow() {
         try {
+            const minKmh = Math.max(10, Number(getCoachSettings().drivingSpeedKmh) || 20);
             if (personalMap && typeof personalMap.drivingHint === 'function') {
                 const hint = personalMap.drivingHint();
                 if (hint && hint.driving) return true;
             }
             const spd = personalDb.getRealtimeGpsSpeed({ staleSec: 180 });
-            if (spd && spd.ok && spd.speedKmh >= 20) return true;
+            if (spd && spd.ok && spd.speedKmh >= minKmh) return true;
         } catch (_) {}
         return false;
     }
@@ -1206,8 +1512,10 @@ function createHealthAiCoach({
         const fallbackAi = buildFallbackAnalysis({ date, profile: overview.profile || {}, weight, forensics, readiness, risks, habits, coachSettings });
 
         // Enrich current phase exercises with animation guide metadata
-        const phaseNum = weight.strength.cycleWeek <= 4 ? 1 : weight.strength.cycleWeek <= 8 ? 2 : 3;
-        const currentExercises = EXERCISE_GUIDES.filter((g) => g.phase === phaseNum);
+        const phaseNum = weight.strength.phaseNumber || (weight.strength.cycleWeek <= 4 ? 1 : weight.strength.cycleWeek <= 8 ? 2 : 3);
+        const restOverride = Number(weight.settings.workoutRestSec) || null;
+        const allGuides = EXERCISE_GUIDES.map((g) => (restOverride ? { ...g, restSec: restOverride } : g));
+        const currentExercises = allGuides.filter((g) => g.phase === phaseNum);
 
         return {
             ok: true,
@@ -1226,9 +1534,13 @@ function createHealthAiCoach({
             exerciseGuides: {
                 currentPhase: phaseNum,
                 current: currentExercises,
-                all: EXERCISE_GUIDES,
+                all: allGuides,
             },
             coachSettings,
+            pausedNow: isPausedNow(coachSettings),
+            presets: COACH_PRESETS,
+            dietaryStyles: DIETARY_STYLES,
+            sosProtocols: SOS_BREATHING_PROTOCOLS,
             interventions: listInterventions(20),
             chatHistory: listChatMessages(20),
             drivingNow: isUserDrivingNow(),
@@ -1300,10 +1612,13 @@ function createHealthAiCoach({
             .run(now, 'user', text, '{}');
 
         const history = listChatMessages(8).map((m) => `${m.role === 'user' ? 'นายท่าน' : 'วาฮิด'}: ${m.content}`).join('\n');
+        const aiPref = (state.coachSettings && state.coachSettings.aiPreferences) || DEFAULT_COACH_SETTINGS.aiPreferences;
+        const dietInfo = DIETARY_STYLES[aiPref.dietaryStyle] || DIETARY_STYLES.halal_southern;
         const prompt = [
             'คุณคือ "วาฮิด (Wahid)" พ่อบ้านชายและโค้ชลดน้ำหนัก/สุขภาพส่วนตัวของนายท่าน',
             'กฎเหล็ก: เรียก "นายท่าน" แทนตัว "บ่าว" ลงท้าย "ครับ / ขอรับ" เท่านั้น ห้าม "ค่ะ/คะ/นะคะ" เด็ดขาด',
-            'กฎอาหาร: แนะนำเฉพาะอาหารฮาลาล (ภาคใต้/ไทย) ห้ามมีหมูเด็ดขาด',
+            `กฎอาหาร: ${dietInfo.promptNote}${aiPref.avoidFoods ? ` · ห้าม/เลี่ยง: ${aiPref.avoidFoods}` : ''}`,
+            aiPref.customInstruction ? `คำสั่งพิเศษจากนายท่าน: ${aiPref.customInstruction}` : '',
             `บริบทสดวันนี้ (${date} ${bkkHm()}):`,
             `- น้ำหนักแนวโน้ม: ${state.weight.progress.currentKg} กก. → เป้า ${state.weight.progress.goalKg} กก. (เหลือ ${state.weight.progress.toGoKg} กก.)`,
             `- แคลอรีวันนี้: กินแล้ว ${state.weight.eaten.kcal} / ${state.weight.targets.kcal} kcal (เหลือ ${state.weight.remainingKcal} kcal), โปรตีน ${state.weight.eaten.protein}/${state.weight.targets.protein} ก.`,
@@ -1387,6 +1702,9 @@ function createHealthAiCoach({
             status: 'active',
         });
 
+        const sosKey = (state.coachSettings && state.coachSettings.uiPreferences && state.coachSettings.uiPreferences.sosBreathing) || '4-7-8';
+        const breathingProtocol = SOS_BREATHING_PROTOCOLS[sosKey] || SOS_BREATHING_PROTOCOLS['4-7-8'];
+
         return {
             ok: true,
             remainingKcal: rem,
@@ -1394,7 +1712,7 @@ function createHealthAiCoach({
             waterToday: state.weight.water,
             pepTalk: aiPepTalk,
             swaps: swaps.slice(0, 4),
-            breathingProtocol: { inhaleSec: 4, holdSec: 7, exhaleSec: 8, rounds: 3 },
+            breathingProtocol,
         };
     }
 
@@ -1415,8 +1733,18 @@ function createHealthAiCoach({
         if (!manual && !settings.enabled) {
             return { ok: false, status: 'disabled', reason: 'coach_disabled' };
         }
+        if (!manual && isPausedNow(settings)) {
+            return { ok: false, status: 'paused', reason: settings.pauseReason || 'paused', pauseUntil: settings.pauseUntil };
+        }
+        if (!manual && Array.isArray(settings.activeDays) && settings.activeDays.length && !settings.activeDays.includes(bkkDow())) {
+            return { ok: false, status: 'inactive_day' };
+        }
         if (channel === 'off') {
             return { ok: false, status: 'off' };
+        }
+        if (!manual && !bypassQuietHours && isQuietNow(settings)) {
+            const rec = logIntervention({ triggerKey, tier, channel: 'quiet_suppressed', title, message, status: 'deferred_quiet' });
+            return { ok: true, status: 'deferred_quiet', record: rec };
         }
 
         // Driving safety check for automatic phone calls
@@ -1466,7 +1794,7 @@ function createHealthAiCoach({
                     meta: { urgency, bypassQuietHours, quietHours: callRes && callRes.quietHours },
                 });
                 // Also mirror to Telegram if enabled so user sees summary even if missed call
-                if (settings.telegramEnabled) {
+                if (settings.telegramEnabled && settings.mirrorCallToTelegram !== false) {
                     sendTelegramHtml(`📞 <b>${escHtml(title)}</b>\n${escHtml(message)}\n\n🔗 <a href="https://homelab.tail285279.ts.net/health">เปิดศูนย์สุขภาพวาฮิด</a>`).catch(() => {});
                 }
                 return { ok: true, channel: 'call', callRes, record: rec };
@@ -1649,9 +1977,13 @@ function createHealthAiCoach({
     async function tickInterventions(nowMs = Date.now()) {
         const settings = getCoachSettings();
         if (!settings.enabled) return { skipped: 'disabled' };
+        if (isPausedNow(settings, nowMs)) return { skipped: 'paused', pauseUntil: settings.pauseUntil };
         const date = bkkDate(nowMs);
         const nowHm = bkkHm(nowMs);
         const dow = bkkDow(nowMs);
+        if (Array.isArray(settings.activeDays) && settings.activeDays.length && !settings.activeDays.includes(dow)) {
+            return { skipped: 'inactive_day', dow };
+        }
         const tr = settings.triggers;
         const fired = [];
 
@@ -1684,10 +2016,11 @@ function createHealthAiCoach({
             });
         }
 
-        // 2. Morning Accountability Call (if not weighed OR slept < 5.5h)
+        // 2. Morning Accountability Call (if not weighed OR slept < threshold)
         if (tr.morningAccountability && tr.morningAccountability.enabled && isHmInWindow(nowHm, tr.morningAccountability.time, 45)) {
             const st = getState();
-            const shortSleep = st.forensics.sleep.latestNight && st.forensics.sleep.latestNight.mainMin < 330;
+            const minSleep = Number(tr.morningAccountability.shortSleepMin) || 330;
+            const shortSleep = st.forensics.sleep.latestNight && st.forensics.sleep.latestNight.mainMin < minSleep;
             if (!st.weight.weighedToday || shortSleep) {
                 await runOnce('morningAccountability', async () => {
                     const msg = shortSleep
@@ -1723,7 +2056,8 @@ function createHealthAiCoach({
         // 4. Sedentary / Evening Step Rescue Call
         if (tr.stepRescue && tr.stepRescue.enabled && isHmInWindow(nowHm, tr.stepRescue.time, 45)) {
             const st = getState();
-            if (st.weight.steps < st.weight.stepGoal * 0.5) {
+            const minStepRatio = Math.max(0.15, Math.min(0.95, (Number(tr.stepRescue.minStepPct) || 50) / 100));
+            if (st.weight.steps < st.weight.stepGoal * minStepRatio) {
                 const need = st.weight.stepGoal - st.weight.steps;
                 await runOnce('stepRescue', async () => dispatchIntervention({
                     triggerKey: 'stepRescue',
@@ -1786,6 +2120,124 @@ function createHealthAiCoach({
         return { ok: true, checkedAt: nowMs, fired };
     }
 
+    // ── Unified All-in-One Settings Bundle + Presets + Reset + Trigger Test ──
+    function getAllSettingsBundle() {
+        const profile = personalDb.getProfile();
+        const weightSettings = weightCoachMod.getSettings();
+        const coachSettings = getCoachSettings();
+        const today = weightCoachMod.buildToday();
+        return {
+            ok: true,
+            profile,
+            weightSettings,
+            coachSettings,
+            habits: listHabits(),
+            targets: today.targets,
+            stepGoal: today.stepGoal,
+            strength: today.strength,
+            pausedNow: isPausedNow(coachSettings),
+            presets: COACH_PRESETS,
+            dietaryStyles: DIETARY_STYLES,
+            sosProtocols: SOS_BREATHING_PROTOCOLS,
+            activityLevels: weightCoachMod.ACTIVITY_LEVELS,
+            paces: weightCoachMod.PACES,
+        };
+    }
+
+    function updateAllSettingsBundle(payload = {}) {
+        const p = payload && typeof payload === 'object' ? payload : {};
+        if (p.profile && typeof p.profile === 'object') {
+            personalDb.updateProfile(p.profile);
+        }
+        const wPatch = p.weightSettings && typeof p.weightSettings === 'object' ? { ...p.weightSettings } : null;
+        const cPatch = p.coachSettings && typeof p.coachSettings === 'object' ? { ...p.coachSettings } : null;
+
+        if (wPatch) {
+            if (p.profile && p.profile.height_cm && !('heightCm' in wPatch)) {
+                wPatch.heightCm = Number(p.profile.height_cm);
+            }
+            weightCoachMod.updateSettings(wPatch);
+        }
+        if (cPatch) {
+            if ('bedtimeTarget' in cPatch && (!cPatch.triggers || !cPatch.triggers.bedtimeGuard || !('time' in cPatch.triggers.bedtimeGuard))) {
+                cPatch.triggers = { ...(cPatch.triggers || {}), bedtimeGuard: { ...((cPatch.triggers && cPatch.triggers.bedtimeGuard) || {}), time: cPatch.bedtimeTarget } };
+            }
+            updateCoachSettings(cPatch);
+        }
+        if (p.sleepGoalMin != null) {
+            const sm = Math.max(240, Math.min(720, Math.round(Number(p.sleepGoalMin) || 450)));
+            personalDb.updateProfile({ sleep_goal_min: sm });
+        }
+        return getAllSettingsBundle();
+    }
+
+    function applyPreset(presetId) {
+        const preset = COACH_PRESETS.find((x) => x.id === String(presetId || ''));
+        if (!preset) throw new Error('ไม่พบ Preset ที่เลือกครับ');
+        if (preset.weightPatch && Object.keys(preset.weightPatch).length) {
+            weightCoachMod.updateSettings(preset.weightPatch);
+        }
+        if (preset.coachPatch && Object.keys(preset.coachPatch).length) {
+            updateCoachSettings(preset.coachPatch);
+        }
+        return {
+            ...getAllSettingsBundle(),
+            appliedPreset: { id: preset.id, name: preset.name, icon: preset.icon },
+        };
+    }
+
+    function resetAllSettings(scope = 'all') {
+        const sc = String(scope || 'all');
+        if (sc === 'coach' || sc === 'all') resetCoachSettings();
+        if (sc === 'weight' || sc === 'all') weightCoachMod.resetSettings();
+        if (sc === 'habits' || sc === 'all') resetDefaultHabits();
+        return { ...getAllSettingsBundle(), resetScope: sc };
+    }
+
+    function setPause({ hours = 0, until = null, reason = '' } = {}) {
+        if (hours > 0) {
+            updateCoachSettings({ pauseHours: Number(hours), pauseReason: reason || 'rest' });
+        } else if (until) {
+            updateCoachSettings({ pauseUntil: until, pauseReason: reason || 'custom' });
+        } else {
+            updateCoachSettings({ pauseUntil: null, pauseReason: '' });
+        }
+        return getAllSettingsBundle();
+    }
+
+    async function testTrigger(triggerKey) {
+        const settings = getCoachSettings();
+        const cfg = settings.triggers && settings.triggers[triggerKey];
+        if (!cfg) throw new Error('ไม่พบกฎแจ้งเตือนนี้ครับ');
+        const labels = {
+            bedtimeGuard: ['🌙 ทดสอบ: เตือนเข้านอน', 'ได้เวลาวางมือถือและเข้านอนแล้วครับนายท่าน เพื่อให้ร่างกายเผาผลาญไขมันเต็มที่'],
+            morningAccountability: ['☀️ ทดสอบ: เช็กอินเช้า', 'อรุณสวัสดิ์ครับนายท่าน อย่าลืมขึ้นชั่ง S400 และดื่มน้ำ 2 แก้วนะครับ'],
+            mealLogRescue: ['📸 ทดสอบ: กู้บันทึกอาหาร', 'วันนี้ยังไม่มีบันทึกอาหารเลยครับ แตะเพื่อถ่ายรูปหรือพิมพ์มื้อล่าสุด'],
+            stepRescue: ['🚶 ทดสอบ: กู้ก้าวเดินตอนเย็น', 'ก้าวเดินวันนี้ยังต่ำกว่าเป้า ออกไปเดินเร็ว 15–20 นาทีช่วงเย็นกันครับ'],
+            workoutCall: ['🏋️ ทดสอบ: ชวนเล่นเวท', 'ถึงเวลาฝึกเวทถนอมเข่า 20 นาทีแล้วครับ เปิดสตูดิโอแอนิเมชันได้เลย'],
+            lateNightEatGuard: ['🚫 ทดสอบ: เตือนกินดึก', 'มื้อหลังเวลาปิดครัว แนะนำเดินย่อย 15 นาทีและดื่มน้ำอุ่นครับ'],
+            calorieOverrun: ['⚠️ ทดสอบ: แคลอรีเกินเป้า', 'แคลอรีวันนี้แตะเกณฑ์เตือนแล้ว ปิดครัวมื้อที่เหลือด้วยน้ำเปล่าและเดินเพิ่มครับ'],
+            hydrationWatch: ['💧 ทดสอบ: เตือนดื่มน้ำ', 'พักจิบน้ำเปล่า 1 แก้วตอนนี้ช่วยลดความอยากของหวานได้ดีมากครับ'],
+            nightlyDigest: ['📊 ทดสอบ: สรุปรายวัน', 'สรุปคะแนนสุขภาพประจำวันจากพ่อบ้านวาฮิด'],
+        };
+        if (triggerKey === 'nightlyDigest') {
+            return sendTelegramDigest();
+        }
+        const [title, message] = labels[triggerKey] || ['🧪 ทดสอบกฎเตือนวาฮิด', `ทดสอบเงื่อนไข ${triggerKey} สำเร็จครับนายท่าน`];
+        const ch = cfg.channel === 'off' ? 'push' : cfg.channel;
+        return dispatchIntervention({
+            triggerKey: `test_${triggerKey}`,
+            tier: ch === 'call' ? 'call' : 'nudge',
+            channel: ch,
+            title,
+            message,
+            urgency: 'important',
+            bypassQuietHours: true,
+            respectDriving: false,
+            manual: true,
+        });
+    }
+
     // ── HTTP Routes (/api/health-ai/*) ───────────────────────────────────────
     async function handle(req, res, p, url, { sendJson, readJsonBody }) {
         try {
@@ -1793,6 +2245,37 @@ function createHealthAiCoach({
                 res.setHeader('Cache-Control', 'no-store');
                 const date = /^\d{4}-\d{2}-\d{2}$/.test(url.searchParams.get('date') || '') ? url.searchParams.get('date') : bkkDate();
                 sendJson(res, 200, buildDashboard(date));
+                return true;
+            }
+            if (req.method === 'GET' && p === '/api/health-ai/all-settings') {
+                res.setHeader('Cache-Control', 'no-store');
+                sendJson(res, 200, getAllSettingsBundle());
+                return true;
+            }
+            if (req.method === 'POST' && p === '/api/health-ai/all-settings') {
+                const body = await readJsonBody(req, 64 * 1024);
+                sendJson(res, 200, updateAllSettingsBundle(body || {}));
+                return true;
+            }
+            if (req.method === 'POST' && p === '/api/health-ai/presets/apply') {
+                const body = await readJsonBody(req, 16 * 1024);
+                sendJson(res, 200, applyPreset(body && body.presetId));
+                return true;
+            }
+            if (req.method === 'POST' && p === '/api/health-ai/settings/reset') {
+                const body = await readJsonBody(req, 16 * 1024).catch(() => ({}));
+                sendJson(res, 200, resetAllSettings((body && body.scope) || 'all'));
+                return true;
+            }
+            if (req.method === 'POST' && p === '/api/health-ai/pause') {
+                const body = await readJsonBody(req, 16 * 1024).catch(() => ({}));
+                sendJson(res, 200, setPause(body || {}));
+                return true;
+            }
+            if (req.method === 'POST' && p === '/api/health-ai/triggers/test') {
+                const body = await readJsonBody(req, 16 * 1024);
+                const out = await testTrigger(body && body.triggerKey);
+                sendJson(res, 200, out);
                 return true;
             }
             if (req.method === 'POST' && p === '/api/health-ai/analyze') {
@@ -1832,7 +2315,16 @@ function createHealthAiCoach({
                 sendJson(res, 200, toggleHabit(body || {}));
                 return true;
             }
+            if (req.method === 'POST' && p === '/api/health-ai/habits/reset-defaults') {
+                sendJson(res, 200, resetDefaultHabits());
+                return true;
+            }
             let m = p.match(/^\/api\/health-ai\/habits\/(\d+)$/);
+            if (m && req.method === 'POST') {
+                const body = await readJsonBody(req, 16 * 1024);
+                sendJson(res, 200, updateHabit(m[1], body || {}));
+                return true;
+            }
             if (m && req.method === 'DELETE') {
                 sendJson(res, 200, { ok: deleteHabit(m[1]), habits: listHabits() });
                 return true;
@@ -1898,9 +2390,18 @@ function createHealthAiCoach({
         listHabits,
         toggleHabit,
         addHabit,
+        updateHabit,
         deleteHabit,
+        resetDefaultHabits,
         getCoachSettings,
         updateCoachSettings,
+        resetCoachSettings,
+        getAllSettingsBundle,
+        updateAllSettingsBundle,
+        applyPreset,
+        resetAllSettings,
+        setPause,
+        testTrigger,
         listInterventions,
         dispatchIntervention,
         callUserNow,
@@ -1916,12 +2417,17 @@ module.exports = {
     EXERCISE_GUIDES,
     DEFAULT_HABITS,
     DEFAULT_COACH_SETTINGS,
+    COACH_PRESETS,
+    DIETARY_STYLES,
+    SOS_BREATHING_PROTOCOLS,
     HALAL_SWAPS,
     analyzeForensics,
     computeReadinessAndRisks,
     toCircadianHour,
     formatCircadianHm,
+    hmToCircadianHour,
     isHmInWindow,
+    isPausedNow,
     isQuietNow: (settings, nowHm) => {
         const s = (settings && settings.quietStart) || '23:30';
         const e = (settings && settings.quietEnd) || '06:30';

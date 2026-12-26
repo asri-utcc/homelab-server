@@ -8,8 +8,9 @@
 <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
 <script src="/vendor/leaflet/leaflet.js"></script>
 <script src="/lab-ux.js?v=20261216-1" defer></script>
-<script src="/health-animations.js?v=20261226-1"></script>
-<script src="/health-bio-os.js?v=20261226-1" defer></script>
+<script src="/health-animations.js?v=20261226-2"></script>
+<script src="/health-bio-os.js?v=20261226-2" defer></script>
+<script src="/health-settings-studio.js?v=20261226-2" defer></script>
 <style>
   :root {
     --bg: #070B10;
@@ -309,6 +310,193 @@
   .modal-card h3 { margin: 0 0 10px; font-size: 16.5px; display: flex; align-items: center; justify-content: space-between; }
   .toast { display: none; position: fixed; top: 14px; right: 14px; z-index: 9999; background: #0E1520; border: 1px solid rgba(20,212,152,0.5); color: var(--ink); padding: 10px 14px; border-radius: 12px; font-size: 12.5px; box-shadow: 0 12px 30px rgba(0,0,0,0.5); max-width: min(380px, 92vw); }
   .toast.show { display: block; }
+
+  /* ═══ Unified Flexible Settings Studio ═══ */
+  .st-top-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+  .st-search-wrap { position: relative; flex: 1; min-width: 240px; }
+  .st-search-ico { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); font-size: 13px; pointer-events: none; }
+  .st-search-wrap input { padding: 10px 34px 10px 34px; border-radius: 12px; background: var(--surface); border: 1px solid rgba(148,163,184,0.22); }
+  .st-search-wrap input:focus { outline: none; border-color: var(--jade); box-shadow: 0 0 0 3px rgba(20,212,152,0.14); }
+  .st-search-clear { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: 13px; padding: 4px 6px; }
+  .st-pause-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+
+  .st-presets-box { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 13px 15px; margin-bottom: 12px; }
+  .st-presets-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px; margin-bottom: 10px; font-size: 13px; }
+  .st-presets-head .muted { font-size: 11.5px; }
+  .st-presets-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); gap: 8px; }
+  .st-preset-card {
+    text-align: left; padding: 10px 12px; border-radius: 13px; cursor: pointer; font-family: inherit;
+    background: var(--surface-2); border: 1px solid var(--border); color: var(--ink);
+    transition: border-color .15s, background .15s;
+  }
+  .st-preset-card:hover { border-color: rgba(20,212,152,0.52); background: rgba(20,212,152,0.08); }
+  .st-preset-top { display: flex; align-items: center; gap: 6px; font-size: 12.5px; margin-bottom: 4px; }
+  .st-preset-desc { font-size: 11px; color: var(--muted); line-height: 1.45; }
+
+  .st-live-ribbon {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px;
+    padding: 12px 14px; border-radius: 16px; margin-bottom: 12px;
+    background: linear-gradient(135deg, rgba(14,21,32,0.96), rgba(16,30,42,0.94));
+    border: 1px solid rgba(34,211,238,0.34);
+  }
+  .st-ribbon-item { display: flex; flex-direction: column; gap: 2px; padding: 4px 8px; border-left: 2px solid rgba(148,163,184,0.2); }
+  .st-ribbon-item:first-child { border-left: 0; }
+  .st-ribbon-item span { font-size: 11px; color: var(--muted); }
+  .st-ribbon-item b { font-size: 17px; font-weight: 800; }
+  .st-ribbon-item small { font-size: 11px; color: #94A3B8; }
+
+  .st-workspace { display: grid; grid-template-columns: 232px minmax(0, 1fr); gap: 12px; align-items: start; padding-bottom: 64px; }
+  @media (max-width: 860px) {
+    .st-workspace { grid-template-columns: 1fr; }
+    .st-rail { display: flex; overflow-x: auto; gap: 6px; padding: 6px; position: static !important; }
+    .st-rail-btn { flex: 0 0 auto; white-space: nowrap; }
+  }
+  .st-rail {
+    position: sticky; top: 64px; background: var(--surface); border: 1px solid var(--border);
+    border-radius: 16px; padding: 8px; display: flex; flex-direction: column; gap: 4px;
+  }
+  .st-rail-btn {
+    display: flex; align-items: center; gap: 8px; padding: 9px 11px; border-radius: 11px;
+    border: 1px solid transparent; background: transparent; color: var(--muted);
+    font-size: 12.5px; font-weight: 700; cursor: pointer; text-align: left; font-family: inherit;
+    transition: background .14s, color .14s, border-color .14s;
+  }
+  .st-rail-btn:hover { background: rgba(148,163,184,0.08); color: var(--ink); }
+  .st-rail-btn.active { background: rgba(20,212,152,0.14); color: #6EE7B7; border-color: rgba(20,212,152,0.42); }
+  .st-content { min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+
+  .st-card { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 15px 16px; }
+  .st-card-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 13px; }
+  .st-card-head h3 { margin: 0; font-size: 15px; font-weight: 800; color: var(--ink); }
+  .st-card-head p { margin: 3px 0 0; font-size: 12px; color: var(--muted); line-height: 1.45; }
+  .st-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
+  .st-divider { height: 1px; background: var(--border); margin: 14px 0; }
+  .st-chip-group { display: flex; flex-wrap: wrap; gap: 6px; }
+
+  /* Real Toggle Switch */
+  .st-switch-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 10px 12px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border);
+    cursor: pointer;
+  }
+  .st-switch-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .st-switch-text b { font-size: 12.5px; color: var(--ink); }
+  .st-switch-text small { font-size: 11px; color: var(--muted); line-height: 1.35; }
+  .st-switch { position: relative; display: inline-block; width: 42px; height: 24px; flex: none; }
+  .st-switch--sm { width: 36px; height: 20px; }
+  .st-switch input { opacity: 0; width: 0; height: 0; position: absolute; }
+  .st-switch-track {
+    position: absolute; inset: 0; border-radius: 999px; background: rgba(148,163,184,0.28);
+    transition: background .18s;
+  }
+  .st-switch-track::after {
+    content: ""; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px;
+    border-radius: 50%; background: #F1EFEA; transition: transform .18s;
+  }
+  .st-switch--sm .st-switch-track::after { width: 14px; height: 14px; }
+  .st-switch input:checked + .st-switch-track { background: var(--jade); }
+  .st-switch input:checked + .st-switch-track::after { transform: translateX(18px); background: #041510; }
+  .st-switch--sm input:checked + .st-switch-track::after { transform: translateX(16px); }
+
+  /* Slider + Stepper Control */
+  .st-slider-field { padding: 10px 12px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); }
+  .st-slider-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+  .st-slider-head label { font-size: 12px; font-weight: 700; color: var(--ink); }
+  .st-stepper { display: inline-flex; align-items: center; gap: 6px; }
+  .st-stepper strong { font-size: 13px; color: #6EE7B7; min-width: 68px; text-align: center; }
+  .st-step-btn {
+    width: 26px; height: 26px; border-radius: 8px; border: 1px solid var(--border);
+    background: rgba(7,11,16,0.8); color: var(--ink); font-weight: 800; font-size: 14px;
+    cursor: pointer; display: grid; place-items: center;
+  }
+  .st-step-btn:hover { border-color: var(--jade); color: #6EE7B7; }
+  .st-range { width: 100%; accent-color: var(--jade); cursor: pointer; padding: 0; background: transparent; border: 0; }
+  .st-hint { font-size: 11px; color: var(--muted); margin-top: 4px; line-height: 1.4; }
+
+  /* Day-of-Week Pills */
+  .st-day-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+  .st-day-pill {
+    min-width: 44px; padding: 7px 10px; border-radius: 10px; border: 1px solid var(--border);
+    background: var(--surface-2); color: var(--muted); font-size: 12.5px; font-weight: 700;
+    cursor: pointer; font-family: inherit;
+  }
+  .st-day-pill.on { background: rgba(20,212,152,0.18); border-color: var(--jade); color: #6EE7B7; }
+
+  /* Tone Cards */
+  .st-tone-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
+  .st-tone-card {
+    text-align: left; padding: 11px 12px; border-radius: 13px; cursor: pointer; font-family: inherit;
+    background: var(--surface-2); border: 1px solid var(--border); color: var(--ink);
+  }
+  .st-tone-card.active { border-color: var(--jade); background: rgba(20,212,152,0.11); }
+  .st-tone-title { font-size: 13px; font-weight: 800; margin-bottom: 5px; }
+  .st-tone-sample { font-size: 11.5px; color: var(--muted); line-height: 1.45; }
+
+  /* Rich Trigger Cards */
+  .st-triggers-list { display: flex; flex-direction: column; gap: 8px; }
+  .st-trigger-card { padding: 11px 13px; border-radius: 13px; background: var(--surface-2); border: 1px solid var(--border); }
+  .st-trigger-card.is-off { opacity: 0.62; }
+  .st-trigger-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+  .st-trigger-title { display: flex; align-items: flex-start; gap: 10px; flex: 1; min-width: 220px; cursor: pointer; }
+  .st-trigger-title b { display: block; font-size: 13px; color: var(--ink); }
+  .st-trigger-title small { display: block; font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+  .st-trigger-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .st-chan-select { width: auto; min-width: 140px; padding: 6px 9px; font-size: 12px; }
+  .st-trigger-params { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 9px; padding-top: 9px; border-top: 1px dashed rgba(148,163,184,0.16); }
+  .st-inline-field { display: inline-flex; align-items: center; gap: 6px; }
+  .st-inline-field small { font-size: 11.5px; color: var(--muted); }
+  .st-mini-input { width: auto; min-width: 90px; padding: 5px 8px; font-size: 12.5px; }
+  .st-mini-check { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #CBD5E1; cursor: pointer; }
+  .st-mini-check input { width: auto; accent-color: var(--jade); }
+
+  /* Dynamic Time Chips */
+  .st-time-chips-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; }
+  .st-time-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .st-time-chip {
+    display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px;
+    background: rgba(34,211,238,0.14); border: 1px solid rgba(34,211,238,0.38); color: #67E8F9;
+    font-size: 12px; font-weight: 700;
+  }
+  .st-time-chip button { border: 0; background: transparent; color: #FDA4AF; cursor: pointer; font-weight: 800; padding: 0 2px; }
+  .st-add-time-row { display: inline-flex; align-items: center; gap: 6px; }
+
+  /* Readiness Weights Bar */
+  .st-weight-stack { display: flex; height: 12px; border-radius: 999px; overflow: hidden; background: rgba(148,163,184,0.14); }
+  .st-weight-legend { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 7px; font-size: 11.5px; color: var(--muted); }
+  .st-weight-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 4px; vertical-align: middle; }
+  .st-weight-legend b { color: var(--ink); }
+
+  /* Habits Editor */
+  .st-habits-editor-list { display: flex; flex-direction: column; gap: 8px; }
+  .st-habit-item {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+    padding: 10px 12px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border);
+  }
+  .st-habit-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
+  .st-habit-ico { font-size: 16px; }
+  .st-habit-edit-box { padding: 12px; border-radius: 13px; background: rgba(20,212,152,0.06); border: 1px solid rgba(20,212,152,0.42); }
+  .st-icon-picker { display: flex; flex-wrap: wrap; gap: 5px; }
+  .st-ico-btn {
+    width: 32px; height: 32px; border-radius: 9px; border: 1px solid var(--border);
+    background: var(--surface); cursor: pointer; font-size: 16px; display: grid; place-items: center;
+  }
+  .st-ico-btn.on { border-color: var(--jade); background: rgba(20,212,152,0.2); }
+
+  /* Sticky Unsaved Changes Bar */
+  .st-sticky-save {
+    position: fixed; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom)); z-index: 80;
+    transform: translate(-50%, 140%); opacity: 0; pointer-events: none;
+    transition: transform .22s ease, opacity .22s ease;
+    width: min(740px, calc(100vw - 24px));
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 11px 15px; border-radius: 16px;
+    background: rgba(14,21,32,0.97); backdrop-filter: blur(12px);
+    border: 1px solid rgba(20,212,152,0.58);
+    box-shadow: 0 18px 44px rgba(0,0,0,0.65);
+  }
+  .st-sticky-save.show { transform: translate(-50%, 0); opacity: 1; pointer-events: auto; }
+  .st-sticky-info { display: flex; align-items: center; gap: 9px; font-size: 13px; }
+  .st-dirty-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 10px var(--amber); }
 </style>
 </head>
 <body>
@@ -327,6 +515,7 @@
       <span class="pill pill--ok" id="live-readiness-pill">🧬 Readiness —</span>
       <span class="pill" id="last-health-sync">ซิงก์ล่าสุด —</span>
       <button type="button" class="btn btn--coral" id="btn-open-sos">🆘 หิวดึก SOS</button>
+      <button type="button" class="btn" id="btn-open-settings-top" title="เปิดศูนย์ตั้งค่าทั้งหมด">⚙️ ตั้งค่า</button>
       <a class="btn btn--primary" href="/weight">📸 โค้ชมือถือ</a>
       <button type="button" class="btn native-only" id="btn-sync-now">🔄 ซิงก์ทันที</button>
       <button type="button" class="btn native-only" id="btn-hc-perm">🩺 Health Connect</button>
@@ -341,6 +530,7 @@
     <button type="button" data-bio-tab="studio">🏋️ สตูดิโอแอนิเมชัน</button>
     <button type="button" data-bio-tab="body">⚖️ เครื่องชั่ง S400 &amp; ร่างกาย</button>
     <button type="button" data-bio-tab="calls">📞 โทรเตือน &amp; แก้พฤติกรรม</button>
+    <button type="button" data-bio-tab="settings">⚙️ ตั้งค่าทั้งหมด</button>
     <button type="button" data-bio-tab="vault">🗺️ แผนที่ GPS &amp; อุปกรณ์</button>
   </nav>
 
@@ -394,7 +584,7 @@
       <div class="deck">
         <div class="deck-head">
           <h2>🍽️ พลังงาน มาโคร &amp; มื้อวันนี้</h2>
-          <button type="button" class="btn btn--sm btn--primary" id="btn-open-meal-2">＋ บันทึกมื้อ</button>
+          <button type="button" class="btn btn--sm btn--primary" id="btn-open-meal-2">+ บันทึกมื้อ</button>
         </div>
         <div class="nutri-split">
           <div id="cmd-kcal-ring"></div>
@@ -442,7 +632,7 @@
         <div id="habits-list"></div>
         <div style="display:flex;gap:8px;margin-top:8px;">
           <input type="search" id="new-habit-input" placeholder="เพิ่มนิสัยใหม่ เช่น งดชาเย็นหวานตลอดสัปดาห์…" autocomplete="off" data-lpignore="true" readonly onfocus="this.removeAttribute('readonly')">
-          <button type="button" class="btn" id="btn-add-habit">＋ เพิ่ม</button>
+          <button type="button" class="btn" id="btn-add-habit">+ เพิ่ม</button>
         </div>
       </div>
     </div>
@@ -588,7 +778,10 @@
     <div class="deck">
       <div class="deck-head">
         <h2>📞 ศูนย์สั่งการโทรเตือน &amp; ติดตามแก้พฤติกรรมอัตโนมัติ (วาฮิด)</h2>
-        <span class="pill pill--ok">โทรโหมด Lite ฿0/สาย</span>
+        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+          <span class="pill pill--ok">โทรโหมด Lite ฿0/สาย</span>
+          <button type="button" class="btn btn--sm btn--indigo" id="btn-open-adv-calls-settings">⚙️ ปรับแต่งละเอียด (ช่วงงดรบกวน / วันทำงาน / ทดสอบรายกฎ)</button>
+        </div>
       </div>
       <p class="muted" style="font-size:12.5px;margin:0 0 12px;line-height:1.6;">
         วาฮิดจะเฝ้าระวังพฤติกรรมเสี่ยงทุก 5 นาที (นอนดึกเกินเวลา, ลืมบันทึกมื้ออาหาร, ก้าวเดินต่ำกว่าเป้า, กินดึก/เกินแคล, ไม่ยอมเล่นเวท) และเลือกยกระดับจาก <b>แจ้งเตือนแอป → Telegram → โทรเข้ามือถือนายท่านโดยตรง</b> พร้อมป้องกันไม่ให้โทรกวนขณะขับรถครับ
@@ -646,7 +839,16 @@
   </section>
 
   <!-- ══════════════════════════════════════════════════════════════════════ -->
-  <!-- PANE 5: GPS TRAVEL MAP, DEVICES, PROFILE & PHONE KNOWLEDGE VAULT      -->
+  <!-- PANE 5: UNIFIED FLEXIBLE SETTINGS STUDIO                              -->
+  <!-- ══════════════════════════════════════════════════════════════════════ -->
+  <section class="bio-pane" data-bio-pane="settings">
+    <div id="settings-studio-root">
+      <div class="deck" style="text-align:center;padding:28px;">⏳ กำลังโหลดศูนย์ตั้งค่าแบบยืดหยุ่น…</div>
+    </div>
+  </section>
+
+  <!-- ══════════════════════════════════════════════════════════════════════ -->
+  <!-- PANE 6: GPS TRAVEL MAP, DEVICES, PROFILE & PHONE KNOWLEDGE VAULT      -->
   <!-- ══════════════════════════════════════════════════════════════════════ -->
   <section class="bio-pane" data-bio-pane="vault">
     <div class="grid-4" style="margin-bottom:12px;">
@@ -703,7 +905,7 @@
       <div class="saved-places-bar">
         <span class="muted" style="font-size:11.5px;font-weight:700;">⭐ สถานที่ประจำ:</span>
         <div id="saved-places-chips" style="display:flex;flex-wrap:wrap;gap:6px;flex:1;"></div>
-        <button type="button" class="chip-btn" id="btn-add-place">＋ ปักหมุดสถานที่</button>
+        <button type="button" class="chip-btn" id="btn-add-place">+ ปักหมุดสถานที่</button>
       </div>
     </div>
 

@@ -55,6 +55,13 @@
       @media (prefers-reduced-motion: reduce) {
         .wb-anim, .wb-anim * { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
       }
+      html.wb-anim-reduced .wb-anim, html.wb-anim-reduced .wb-anim * {
+        animation-play-state: paused !important; transition-duration: 0.001ms !important;
+      }
+      html.wb-anim-subtle .wb-anim * {
+        animation-timing-function: ease-in-out !important;
+        opacity: 0.94;
+      }
       .wb-twin-wrap { display: flex; flex-direction: column; align-items: center; gap: 10px; }
       .wb-twin-controls { width: 100%; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 12px; background: rgba(7,11,16,0.65); border: 1px solid rgba(148,163,184,0.16); }
       .wb-twin-slider { width: 100%; accent-color: #14D498; cursor: pointer; }
@@ -675,22 +682,32 @@
       </div>`;
   }
 
-  // ── 7. Craving SOS 4-7-8 Animated Breathing Mandala ─────────────────────────
-  function mountCravingBreathing(el, { onComplete = null } = {}) {
+  // ── 7. Craving SOS Configurable Animated Breathing Mandala ──────────────────
+  function mountCravingBreathing(el, { onComplete = null, protocol = null } = {}) {
     injectStyles();
     if (!el) return () => {};
+    const pr = protocol || { key: '4-7-8', inhaleSec: 4, holdSec: 7, exhaleSec: 8, hold2Sec: 0, rounds: 3 };
+    const INH = Math.max(2, Number(pr.inhaleSec) || 4);
+    const HLD = Math.max(0, Number(pr.holdSec) || 0);
+    const EXH = Math.max(2, Number(pr.exhaleSec) || 6);
+    const HLD2 = Math.max(0, Number(pr.hold2Sec) || 0);
+    const CYCLE = INH + HLD + EXH + HLD2;
+    const TOTAL_ROUNDS = Math.max(1, Math.min(8, Number(pr.rounds) || 3));
+    const protoLabel = pr.key || `${INH}-${HLD}-${EXH}${HLD2 ? '-' + HLD2 : ''}`;
+    const totalSec = CYCLE * TOTAL_ROUNDS;
+
     el.innerHTML = `
       <div style="display:flex;flex-direction:column;align-items:center;gap:10px;padding:6px 0;">
         <div style="position:relative;width:190px;height:190px;display:grid;place-items:center;">
           <canvas width="380" height="380" style="width:190px;height:190px;"></canvas>
           <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;pointer-events:none;">
             <b data-phase style="font-size:17px;color:#F1EFEA;">พร้อมหายใจ</b>
-            <span data-count style="font-size:28px;font-weight:800;color:#14D498;font-variant-numeric:tabular-nums;">4</span>
-            <small data-round style="font-size:11px;color:#8E9BAE;">รอบ 1 / 3 · 4-7-8</small>
+            <span data-count style="font-size:28px;font-weight:800;color:#14D498;font-variant-numeric:tabular-nums;">${INH}</span>
+            <small data-round style="font-size:11px;color:#8E9BAE;">รอบ 1 / ${TOTAL_ROUNDS} · ${esc(protoLabel)}</small>
           </div>
         </div>
         <div style="display:flex;gap:8px;">
-          <button type="button" data-toggle style="border:1px solid rgba(20,212,152,0.5);background:rgba(20,212,152,0.16);color:#6EE7B7;border-radius:10px;padding:7px 14px;font-size:12.5px;font-weight:700;cursor:pointer;font-family:inherit;">▶ เริ่มหายใจ 60 วินาที</button>
+          <button type="button" data-toggle style="border:1px solid rgba(20,212,152,0.5);background:rgba(20,212,152,0.16);color:#6EE7B7;border-radius:10px;padding:7px 14px;font-size:12.5px;font-weight:700;cursor:pointer;font-family:inherit;">▶ เริ่มหายใจ ${totalSec} วินาที</button>
         </div>
       </div>`;
 
@@ -704,8 +721,6 @@
     let running = false;
     let raf = null;
     let startTs = 0;
-    const CYCLE = 19; // 4s inhale + 7s hold + 8s exhale
-    const TOTAL_ROUNDS = 3;
 
     function draw(scale, phaseColor, t) {
       ctx.clearRect(0, 0, 380, 380);
@@ -767,28 +782,33 @@
         return;
       }
       const inCycle = elapsed % CYCLE;
-      let scale = 0.2, col = '#14D498', label = 'สูดเข้าลึกๆ', rem = 4;
-      if (inCycle < 4) {
-        scale = 0.15 + (inCycle / 4) * 0.85;
+      let scale = 0.2, col = '#14D498', label = 'สูดเข้าลึกๆ', rem = INH;
+      if (inCycle < INH) {
+        scale = 0.15 + (inCycle / INH) * 0.85;
         col = '#14D498';
         label = 'สูดเข้าช้าๆ';
-        rem = Math.ceil(4 - inCycle);
-      } else if (inCycle < 11) {
+        rem = Math.ceil(INH - inCycle);
+      } else if (inCycle < INH + HLD) {
         scale = 1.0 + Math.sin(inCycle * 3) * 0.03;
         col = '#7C83FD';
         label = 'กลั้นนิ่งไว้';
-        rem = Math.ceil(11 - inCycle);
-      } else {
-        const p = (inCycle - 11) / 8;
+        rem = Math.ceil(INH + HLD - inCycle);
+      } else if (inCycle < INH + HLD + EXH) {
+        const p = (inCycle - INH - HLD) / EXH;
         scale = 1.0 - p * 0.85;
         col = '#22D3EE';
         label = 'ผ่อนออกยาวๆ';
-        rem = Math.ceil(19 - inCycle);
+        rem = Math.ceil(INH + HLD + EXH - inCycle);
+      } else {
+        scale = 0.16;
+        col = '#F5A623';
+        label = 'พักนิ่งก่อนรอบใหม่';
+        rem = Math.ceil(CYCLE - inCycle);
       }
       phaseEl.textContent = label;
       countEl.textContent = String(rem);
       countEl.style.color = col;
-      roundEl.textContent = `รอบ ${roundIdx} / ${TOTAL_ROUNDS} · 4-7-8`;
+      roundEl.textContent = `รอบ ${roundIdx} / ${TOTAL_ROUNDS} · ${protoLabel}`;
       draw(scale, col, elapsed);
       raf = requestAnimationFrame(tick);
     }
@@ -818,8 +838,18 @@
     };
   }
 
+  function setAnimationMode(mode = 'full') {
+    if (typeof document === 'undefined') return;
+    injectStyles();
+    const root = document.documentElement;
+    root.classList.remove('wb-anim-subtle', 'wb-anim-reduced');
+    if (mode === 'reduced') root.classList.add('wb-anim-reduced');
+    else if (mode === 'subtle') root.classList.add('wb-anim-subtle');
+  }
+
   global.WahidBioAnim = {
     injectStyles,
+    setAnimationMode,
     renderWahidOrb,
     renderBioTwin,
     renderCircadianDial,

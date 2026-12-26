@@ -67,29 +67,39 @@
   // ── App State ─────────────────────────────────────────────────────────────
   let DASH = null;
   let activeTab = 'command';
-  let activePhaseView = 1;
+  let activePhaseView = 0;
   let selectedExIdx = 0;
   let workoutPlayer = { active: false, exIdx: 0, setNum: 1, mode: 'work', timerSec: 0, interval: null, sound: true };
   let stopBreathingFn = null;
   let mealDraft = null;
+  let autoRefreshTimer = null;
+  let initialTabApplied = false;
 
   // ── Workspace Tab Switcher ────────────────────────────────────────────────
   function switchTab(tab) {
-    const valid = ['command', 'studio', 'body', 'calls', 'vault'];
+    const valid = ['command', 'studio', 'body', 'calls', 'settings', 'vault'];
     if (!valid.includes(tab)) tab = 'command';
     activeTab = tab;
     document.querySelectorAll('[data-bio-tab]').forEach((b) => b.classList.toggle('active', b.dataset.bioTab === tab));
     document.querySelectorAll('[data-bio-pane]').forEach((p) => p.classList.toggle('active', p.dataset.bioPane === tab));
     history.replaceState(null, '', `#${tab}`);
+    if (tab === 'settings' && window.WahidSettingsStudio) {
+      window.WahidSettingsStudio.load();
+    }
     if (tab === 'vault' && travelMap) {
       setTimeout(() => { travelMap.invalidateSize(); fitMapToTravel(false); }, 80);
     }
   }
   document.querySelectorAll('[data-bio-tab]').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.bioTab)));
+  $('btn-open-settings-top')?.addEventListener('click', () => switchTab('settings'));
+  $('btn-open-adv-calls-settings')?.addEventListener('click', () => {
+    if (window.WahidSettingsStudio) window.WahidSettingsStudio.openSection('calls');
+    else switchTab('settings');
+  });
 
   // ── WebAudio Soft Coaching Chime ──────────────────────────────────────────
-  function beep(freq = 660, ms = 140) {
-    if (!workoutPlayer.sound) return;
+  function beep(freq = 660, ms = 140, forceSound = false) {
+    if (!forceSound && !workoutPlayer.sound) return;
     try {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
@@ -108,12 +118,38 @@
     } catch (_) {}
   }
 
+  function applyUiPreferences(cs) {
+    const up = (cs && cs.uiPreferences) || {};
+    if (window.WahidBioAnim && typeof window.WahidBioAnim.setAnimationMode === 'function') {
+      window.WahidBioAnim.setAnimationMode(up.animationMode || 'full');
+    }
+    workoutPlayer.sound = up.workoutSound !== false;
+    const sec = up.autoRefreshSec === 0 ? 0 : Math.max(15, Number(up.autoRefreshSec) || 45);
+    if (autoRefreshTimer) { clearInterval(autoRefreshTimer); autoRefreshTimer = null; }
+    if (sec > 0) {
+      autoRefreshTimer = setInterval(() => {
+        if (activeTab === 'settings' && window.WahidSettingsStudio?.isDirty?.()) return;
+        loadDashboard();
+      }, sec * 1000);
+    }
+    if (!initialTabApplied) {
+      initialTabApplied = true;
+      const hashTab = (location.hash || '').replace('#', '').trim();
+      if (hashTab) switchTab(hashTab);
+      else if (up.defaultTab && up.defaultTab !== 'command') switchTab(up.defaultTab);
+    }
+  }
+
   // ── Load Full Unified Bio-OS Dashboard ────────────────────────────────────
   async function loadDashboard() {
     try {
       DASH = await api('/api/health-ai/dashboard');
       if (!activePhaseView && DASH.exerciseGuides) activePhaseView = DASH.exerciseGuides.currentPhase || 1;
+      applyUiPreferences(DASH.coachSettings);
       renderAll();
+      if (activeTab === 'settings' && window.WahidSettingsStudio && !window.WahidSettingsStudio.isDirty()) {
+        window.WahidSettingsStudio.load();
+      }
     } catch (err) {
       toast('❌ โหลดข้อมูล Bio-OS ไม่สำเร็จ: ' + err.message);
     }
@@ -825,8 +861,11 @@
     if (!modal) return;
     modal.classList.add('open');
     if (stopBreathingFn) stopBreathingFn();
+    const sosKey = DASH?.coachSettings?.uiPreferences?.sosBreathing || '4-7-8';
+    const proto = (DASH?.sosProtocols && DASH.sosProtocols[sosKey]) || null;
     stopBreathingFn = WahidBioAnim.mountCravingBreathing($('sos-breath-stage'), {
-      onComplete: () => { toast('✨ หายใจครบ 3 รอบแล้วครับ! ความอยากอาหารจะลดลงชัดเจน'); },
+      protocol: proto,
+      onComplete: () => { toast('✨ หายใจครบทุกรอบแล้วครับ! ความอยากอาหารจะลดลงชัดเจน'); },
     });
     await fetchSosAdvice('');
   }
@@ -1253,10 +1292,19 @@
     }
   });
 
+  // Expose bridge for Settings Studio & companion tools
+  window.WahidBioOS = {
+    reload: loadDashboard,
+    toast,
+    api,
+    beep,
+    switchTab,
+    getDash: () => DASH,
+  };
+
   // Boot
   const hashTab = (location.hash || '').replace('#', '').trim();
-  if (hashTab) switchTab(hashTab);
+  if (hashTab) { initialTabApplied = true; switchTab(hashTab); }
   loadDashboard();
   loadTravel(selectedDate, { forceFit: true });
-  setInterval(() => { loadDashboard(); }, 45000);
 })();

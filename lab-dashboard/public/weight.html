@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#06090e">
 <title>โค้ชลดน้ำหนัก — วาฮิด Homelab</title>
 <script src="/lab-ux.js?v=20261216-1" defer></script>
-<script src="/health-animations.js?v=20261226-1"></script>
+<script src="/health-animations.js?v=20261226-2"></script>
 <style>
   :root {
     --bg: #06090e; --surface: #0d1421; --surface-2: #131e31; --border: rgba(148,163,184,0.16);
@@ -249,36 +249,90 @@
   <section class="sec" id="sec-plan">
     <div class="card" id="planCard"></div>
     <div class="card warn" id="ageWarn" style="display:none">⚠️ ยังไม่รู้อายุของนายท่าน (วันเกิดในโปรไฟล์ไม่ถูกต้อง) ระบบใช้ 35 ปีไปก่อน — กรุณากรอกอายุด้านล่างเพื่อให้แคลอรี่แม่นขึ้นครับ</div>
+
+    <div class="card" id="presetCard">
+      <h3>⚡ สูตรตั้งค่าด่วน 1 คลิก <a href="/health#settings" style="margin-left:auto;font-size:11.5px;color:var(--cyan);text-decoration:none;font-weight:700">ตั้งค่าขั้นสูงทั้งหมด ↗</a></h3>
+      <div class="chips" id="wPresets" style="margin-bottom:8px"></div>
+      <div class="row" id="wPauseRow"></div>
+    </div>
+
     <div class="card">
-      <h3>👤 ข้อมูลร่างกาย & เป้าหมาย</h3>
+      <h3>👤 ข้อมูลร่างกาย &amp; เป้าหมาย <small id="liveCalcBadge" style="color:var(--emerald)">คำนวณสด</small></h3>
       <div class="grid3">
-        <div><label class="f">อายุ</label><input id="s-age" type="number" inputmode="numeric"></div>
-        <div><label class="f">เพศ</label><select id="s-sex"><option value="male">ชาย</option><option value="female">หญิง</option></select></div>
-        <div><label class="f">ส่วนสูง ซม.</label><input id="s-heightCm" type="number" inputmode="decimal"></div>
-        <div><label class="f">น้ำหนักเริ่ม</label><input id="s-startWeightKg" type="number" inputmode="decimal" step="0.1"></div>
-        <div><label class="f">เป้าหมาย กก.</label><input id="s-goalWeightKg" type="number" inputmode="decimal" step="0.1"></div>
+        <div><label class="f">อายุ</label><input id="s-age" type="number" inputmode="numeric" oninput="previewPlanLive()"></div>
+        <div><label class="f">เพศ</label><select id="s-sex" onchange="previewPlanLive()"><option value="male">ชาย</option><option value="female">หญิง</option></select></div>
+        <div><label class="f">ส่วนสูง ซม.</label><input id="s-heightCm" type="number" inputmode="decimal" oninput="previewPlanLive()"></div>
+        <div><label class="f">น้ำหนักเริ่ม</label><input id="s-startWeightKg" type="number" inputmode="decimal" step="0.1" oninput="previewPlanLive()"></div>
+        <div><label class="f">เป้าหมาย กก.</label><input id="s-goalWeightKg" type="number" inputmode="decimal" step="0.1" oninput="previewPlanLive()"></div>
         <div><label class="f">วันเริ่มโปรแกรม</label><input id="s-startDate" type="date"></div>
       </div>
-      <label class="f">กิจกรรมประจำวัน</label><select id="s-activity"></select>
-      <label class="f">ความเร็วในการลด</label><select id="s-pace"></select>
+      <label class="f">กิจกรรมประจำวัน</label><select id="s-activity" onchange="previewPlanLive()"></select>
+      <label class="f">ความเร็วในการลด</label><select id="s-pace" onchange="toggleCustomPace();previewPlanLive()"></select>
+      <div id="wCustomDeficitRow" style="display:none;margin-top:6px">
+        <label class="f">กำหนดพลังงานขาดดุลเอง (200–1,200 kcal/วัน)</label>
+        <input id="s-customDeficitKcal" type="number" min="200" max="1200" step="25" oninput="previewPlanLive()">
+      </div>
       <div class="grid3">
-        <div><label class="f">โปรตีน ก./กก.เป้า</label><input id="s-proteinPerKgGoal" type="number" step="0.1"></div>
-        <div><label class="f">แคลต่ำสุด/วัน</label><input id="s-minKcal" type="number"></div>
-        <div><label class="f">กำหนดแคลเอง</label><input id="s-manualKcalTarget" type="number" placeholder="อัตโนมัติ"></div>
+        <div><label class="f">โปรตีน ก./กก.เป้า</label><input id="s-proteinPerKgGoal" type="number" step="0.1" oninput="previewPlanLive()"></div>
+        <div><label class="f">ไขมัน (%)</label><input id="s-fatPct" type="number" min="15" max="45" oninput="previewPlanLive()"></div>
+        <div><label class="f">ใยอาหาร (ก.)</label><input id="s-fiberGoalG" type="number" min="15" max="60" oninput="previewPlanLive()"></div>
+        <div><label class="f">แคลต่ำสุด/วัน</label><input id="s-minKcal" type="number" oninput="previewPlanLive()"></div>
+        <div><label class="f">กำหนดแคลเอง</label><input id="s-manualKcalTarget" type="number" placeholder="อัตโนมัติ" oninput="previewPlanLive()"></div>
+        <div><label class="f">เป้าน้ำดื่ม</label><select id="s-waterGoalMode" onchange="toggleWaterMode();previewPlanLive()"><option value="auto">อัตโนมัติ</option><option value="fixed">กำหนดเอง</option></select></div>
+      </div>
+      <div id="wFixedWaterRow" style="display:none;margin-top:6px">
+        <label class="f">กำหนดเป้าน้ำดื่ม (มล./วัน)</label>
+        <input id="s-waterGoalMl" type="number" min="1500" max="5000" step="100" oninput="previewPlanLive()">
       </div>
     </div>
+
     <div class="card">
-      <h3>🏃 ออกกำลังกาย</h3>
+      <h3>🤖 AI โค้ช &amp; โทรเตือนด่วน (วาฮิด)</h3>
+      <div class="grid2" style="margin-bottom:6px">
+        <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer"><input type="checkbox" id="c-enabled" style="width:16px;height:16px;flex:none;accent-color:var(--emerald)"><span>เปิด AI อัตโนมัติ</span></label>
+        <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer"><input type="checkbox" id="c-callsEnabled" style="width:16px;height:16px;flex:none;accent-color:var(--rose)"><span>อนุญาตโทรเตือน</span></label>
+        <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer"><input type="checkbox" id="c-telegramEnabled" style="width:16px;height:16px;flex:none;accent-color:var(--cyan)"><span>ส่งเข้า Telegram</span></label>
+        <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer"><input type="checkbox" id="c-drivingGuard" style="width:16px;height:16px;flex:none;accent-color:var(--amber)"><span>งดโทรขณะขับรถ</span></label>
+      </div>
+      <div class="grid2">
+        <div><label class="f">บุคลิกวาฮิด</label>
+          <select id="c-tone">
+            <option value="firm_butler">🎩 พ่อบ้านเข้มงวดห่วงใย</option>
+            <option value="strict_coach">🔥 โค้ชเข้มวินัย</option>
+            <option value="gentle">🌱 อบอุ่นให้กำลังใจ</option>
+          </select>
+        </div>
+        <div><label class="f">เป้าเวลาเข้านอน</label><input id="c-bedtimeTarget" type="time"></div>
+        <div><label class="f">สไตล์อาหาร AI</label><select id="c-dietaryStyle"></select></div>
+        <div><label class="f">โหมดแอนิเมชัน</label>
+          <select id="c-animationMode" onchange="window.WahidBioAnim && WahidBioAnim.setAnimationMode(this.value)">
+            <option value="full">✨ เต็มรูปแบบ</option>
+            <option value="subtle">🌿 นุ่มนวล</option>
+            <option value="reduced">🧘 ลดการเคลื่อนไหว</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>🏃 ออกกำลังกาย &amp; ถือศีลอด</h3>
       <label class="f">วันเล่นเวท</label><div class="days" id="d-workoutDays"></div>
       <div class="grid3">
         <div><label class="f">เวลาเตือนเวท</label><input id="s-workoutTime" type="time"></div>
+        <div><label class="f">ระดับ Phase เวท</label><select id="s-strengthPhaseOverride"><option value="auto">อัตโนมัติ</option><option value="1">Phase 1</option><option value="2">Phase 2</option><option value="3">Phase 3</option></select></div>
+        <div><label class="f">พักเซ็ต (วิ)</label><input id="s-workoutRestSec" type="number" min="20" max="180" step="5"></div>
         <div><label class="f">เป้าก้าว</label><select id="s-stepGoalMode"><option value="auto">อัตโนมัติ</option><option value="fixed">กำหนดเอง</option></select></div>
         <div><label class="f">ก้าว/วัน</label><input id="s-stepGoal" type="number"></div>
+        <div><label class="f">เพดานก้าวสูงสุด</label><input id="s-stepGoalMax" type="number"></div>
       </div>
       <label class="f">วันถือศีลอด / IF (ปรับการเตือนมื้อกลางวัน + เตือนก่อนละศีลอด)</label><div class="days" id="d-fastingDays"></div>
+      <div class="grid2" style="margin-top:6px">
+        <div><label class="f">เวลาเตือนก่อนละศีลอด</label><input id="s-iftarTime" type="time"></div>
+      </div>
     </div>
+
     <div class="card">
-      <h3>🔔 การแจ้งเตือน</h3>
+      <h3>🔔 การแจ้งเตือนมือถือ</h3>
       <div class="row" style="margin-bottom:6px"><label class="row"><input type="checkbox" id="s-remindersEnabled" style="width:auto"> เปิดการแจ้งเตือนทั้งหมด</label></div>
       <div class="row" style="margin-bottom:6px"><label class="row"><input type="checkbox" id="s-voiceReminders" style="width:auto"> ให้มือถืออ่านออกเสียง</label></div>
       <div class="grid3">
@@ -289,8 +343,14 @@
         <div><label class="f">สรุปวัน</label><input id="r-eveningSummary" type="time"></div>
         <div><label class="f">รายงานวันอาทิตย์</label><input id="r-weeklyReport" type="time"></div>
       </div>
-      <div class="row" style="margin-top:8px"><label class="row"><input type="checkbox" id="r-water" style="width:auto"> เตือนดื่มน้ำ (11:00, 15:00 ถ้ายังดื่มน้อย)</label></div>
-      <div class="row" style="margin-top:10px"><button class="btn pri" style="flex:1" onclick="saveSettings()">💾 บันทึกการตั้งค่า</button><button class="btn" onclick="testNotify()">🧪 ทดสอบเตือน</button></div>
+      <div class="row" style="margin-top:8px"><label class="row"><input type="checkbox" id="r-water" style="width:auto"> เตือนดื่มน้ำ (ปรับเวลาละเอียดได้ที่หน้าตั้งค่าขั้นสูง)</label></div>
+      <div class="row" style="margin-top:10px">
+        <button class="btn pri" style="flex:1" onclick="saveSettings()">💾 บันทึกการตั้งค่าทั้งหมด</button>
+        <button class="btn" onclick="testNotify()">🧪 ทดสอบ</button>
+      </div>
+      <div style="margin-top:8px">
+        <a class="btn ghost" href="/health#settings" style="display:block;text-align:center;text-decoration:none">⚙️ เปิดศูนย์ตั้งค่าขั้นสูง (กฎ 9 ข้อ · ช่วงงดรบกวน · แก้ไขนิสัย · Export JSON)</a>
+      </div>
     </div>
     <div class="card muted" style="line-height:1.6">
       ⚕️ โปรแกรมนี้ออกแบบสำหรับผู้ใหญ่สุขภาพทั่วไป ถ้ามีเบาหวาน/ความดัน/โรคหัวใจ/ใช้ยาลดน้ำตาล หรือกำลังจะกลับไปใช้ยาลดน้ำหนัก ควรปรึกษาแพทย์เรื่องเป้าแคลอรี่ด้วยครับ
@@ -424,14 +484,16 @@ async function wahidCallCoach() {
 async function openWeightSos() {
   openSheet(`<h2>🆘 หยุดหิวดึก / อยากของหวาน</h2>
     <div id="wSosBreath"></div>
-    <div class="muted" id="wSosPep" style="line-height:1.55;margin:8px 0">หายใจตามวงแหวน 4-7-8 สัก 3 รอบแล้วดื่มน้ำเปล่า 1 แก้วครับนายท่าน</div>
+    <div class="muted" id="wSosPep" style="line-height:1.55;margin:8px 0">หายใจตามวงแหวนสัก 3 รอบแล้วดื่มน้ำเปล่า 1 แก้วครับนายท่าน</div>
     <div id="wSosSwaps"></div>
     <div class="row" style="margin-top:10px">
       <button class="btn pri" style="flex:1" onclick="water(300);closeSheet()">💧 ดื่มน้ำ +300 มล.</button>
       <button class="btn" style="background:rgba(244,63,94,0.2);color:#fda4af" onclick="closeSheet();wahidCallCoach()">📞 ให้วาฮิดโทรเบรก</button>
     </div>`);
   if (stopSosBreath) stopSosBreath();
-  if (window.WahidBioAnim) stopSosBreath = WahidBioAnim.mountCravingBreathing($('wSosBreath'));
+  const sosKey = AI_DASH?.coachSettings?.uiPreferences?.sosBreathing || '4-7-8';
+  const proto = (AI_DASH?.sosProtocols && AI_DASH.sosProtocols[sosKey]) || null;
+  if (window.WahidBioAnim) stopSosBreath = WahidBioAnim.mountCravingBreathing($('wSosBreath'), { protocol: proto });
   try {
     const r = await api('/api/health-ai/craving-sos', { method: 'POST', body: {} });
     if ($('wSosPep')) $('wSosPep').textContent = r.pepTalk;
@@ -591,21 +653,104 @@ function tickEx(i, on) {
   if (done.size === D.strength.exercises.length && !D.workouts.some((w) => w.kind === 'strength')) logWorkout('strength', 25);
 }
 
+function toggleCustomPace() {
+  const el = $('wCustomDeficitRow');
+  if (el) el.style.display = $('s-pace').value === 'custom' ? '' : 'none';
+}
+function toggleWaterMode() {
+  const el = $('wFixedWaterRow');
+  if (el) el.style.display = $('s-waterGoalMode').value === 'fixed' ? '' : 'none';
+}
+function previewPlanLive() {
+  if (!D) return;
+  const curW = D.targets.weightUsed || Number($('s-startWeightKg').value) || 100;
+  const h = Number($('s-heightCm').value) || 172;
+  const age = Number($('s-age').value) || 35;
+  const sex = $('s-sex').value;
+  const bmr = 10 * curW + 6.25 * h - 5 * age + (sex === 'female' ? -161 : 5);
+  const actMap = { sedentary: 1.2, light: 1.375, moderate: 1.55, active: 1.725 };
+  const tdee = bmr * (actMap[$('s-activity').value] || 1.375);
+  const pace = $('s-pace').value;
+  const pDef = pace === 'custom' ? (Number($('s-customDeficitKcal').value) || 650) : ({ gentle: 500, standard: 750, fast: 1000 }[pace] || 750);
+  const def = Math.min(pDef, tdee * 0.35);
+  const minK = Number($('s-minKcal').value) || 1500;
+  const man = $('s-manualKcalTarget').value ? Number($('s-manualKcalTarget').value) : null;
+  const kcal = Math.round((man || Math.max(minK, tdee - def)) / 10) * 10;
+  const goalW = Number($('s-goalWeightKg').value) || 80;
+  const prot = Math.round(Math.min(goalW, curW) * (Number($('s-proteinPerKgGoal').value) || 1.6));
+  const fPct = Math.min(45, Math.max(15, Number($('s-fatPct').value) || 28));
+  const fat = Math.round((kcal * (fPct / 100)) / 9);
+  const carb = Math.max(60, Math.round((kcal - prot * 4 - fat * 9) / 4));
+  const fiber = Number($('s-fiberGoalG').value) || 30;
+  const waterMl = $('s-waterGoalMode').value === 'fixed' ? (Number($('s-waterGoalMl').value) || 3000) : Math.min(4000, Math.round((curW * 33) / 250) * 250);
+  const wk = Math.round((((tdee - kcal) * 7) / 7700) * 100) / 100;
+  $('planCard').innerHTML = `<h3>🎯 แผนของนายท่าน <small style="color:var(--emerald)">พรีวิวสดก่อนบันทึก</small></h3>
+    <div class="kpis"><div class="kpi"><b>${fmt(kcal)}</b><span>kcal/วัน</span></div><div class="kpi"><b>${prot} ก.</b><span>โปรตีน/วัน</span></div><div class="kpi"><b>−${wk}</b><span>กก./สัปดาห์</span></div></div>
+    <div class="muted" style="margin-top:8px;line-height:1.6">BMR ${fmt(Math.round(bmr))} · TDEE ≈ <b>${fmt(Math.round(tdee))}</b> kcal → ขาดดุล ${fmt(Math.round(tdee - kcal))} kcal/วัน<br>
+    คาร์บ ${carb} ก. · ไขมัน ${fat} ก. (${fPct}%) · ใยอาหาร ${fiber} ก. · น้ำ ${fmt(waterMl)} มล.</div>`;
+}
+async function applyMobilePreset(id) {
+  try {
+    const out = await api('/api/health-ai/presets/apply', { method: 'POST', body: { presetId: id } });
+    toast(`⚡ ใช้สูตร "${out.appliedPreset?.icon || ''} ${out.appliedPreset?.name || id}" เรียบร้อยครับ!`);
+    load();
+  } catch (e) { toast('ใช้สูตรไม่สำเร็จ: ' + e.message); }
+}
+async function toggleMobilePause(hours) {
+  try {
+    await api('/api/health-ai/pause', { method: 'POST', body: { hours, reason: hours >= 72 ? 'travel' : 'rest' } });
+    toast(hours > 0 ? `⏸ พักเตือนอัตโนมัติ ${hours} ชม. แล้วครับ` : '▶ กลับมาเปิดระบบเตือนแล้วครับ!');
+    load();
+  } catch (e) { toast(e.message); }
+}
+
 function renderPlan() {
   const t = D.targets, s = D.settings;
+  const cs = (AI_DASH && AI_DASH.coachSettings) || {};
+  if (window.WahidBioAnim && cs.uiPreferences && cs.uiPreferences.animationMode) {
+    WahidBioAnim.setAnimationMode(cs.uiPreferences.animationMode);
+  }
   const src = t.tdeeSource === 'adaptive'
     ? `ปรับจากข้อมูลจริง ${t.adaptive.loggedDays} วัน (กินเฉลี่ย ${fmt(t.adaptive.avgIntake)} kcal, น้ำหนักแนวโน้ม ${t.adaptive.trendDeltaKg} กก. ใน ${t.adaptive.spanDays} วัน)`
     : 'จากสูตร Mifflin-St Jeor — หลังบันทึกอาหาร + ชั่งน้ำหนักครบ ~2–4 สัปดาห์ ระบบจะคำนวณจากร่างกายจริงของนายท่านแทน';
   $('planCard').innerHTML = `<h3>🎯 แผนของนายท่าน</h3>
     <div class="kpis"><div class="kpi"><b>${fmt(t.kcal)}</b><span>kcal/วัน</span></div><div class="kpi"><b>${t.protein} ก.</b><span>โปรตีน/วัน</span></div><div class="kpi"><b>−${t.expectedWeeklyKg}</b><span>กก./สัปดาห์ (คาด)</span></div></div>
     <div class="muted" style="margin-top:8px;line-height:1.6">BMR ${fmt(t.bmr)} · ใช้พลังงานต่อวัน (TDEE) ≈ <b>${fmt(t.tdee)}</b> kcal → ขาดดุล ${fmt(t.deficit)} kcal/วัน<br>${src}<br>
-    คาร์บ ${t.carb} ก. · ไขมัน ${t.fat} ก. · ใยอาหาร ${t.fiber} ก. · น้ำ ${fmt(t.waterMl)} มล.</div>`;
+    คาร์บ ${t.carb} ก. · ไขมัน ${t.fat} ก. (${s.fatPct || 28}%) · ใยอาหาร ${t.fiber} ก. · น้ำ ${fmt(t.waterMl)} มล.</div>`;
   $('ageWarn').style.display = t.ageAssumed ? '' : 'none';
+
+  // Presets & Pause
+  if ($('wPresets') && AI_DASH && Array.isArray(AI_DASH.presets)) {
+    $('wPresets').innerHTML = AI_DASH.presets.map((pr) => `<button class="chip" onclick="applyMobilePreset('${esc(pr.id)}')">${pr.icon} ${esc(pr.name)}</button>`).join('');
+  }
+  if ($('wPauseRow')) {
+    const paused = AI_DASH && AI_DASH.pausedNow;
+    $('wPauseRow').innerHTML = paused
+      ? `<span class="muted" style="color:var(--amber)">⏸ กำลังพักการเตือนชั่วคราว</span><button class="btn sm pri" onclick="toggleMobilePause(0)">▶ เปิดกลับทันที</button>`
+      : `<button class="btn sm" onclick="toggleMobilePause(24)">⏸ พักเตือน 24 ชม.</button><button class="btn sm" onclick="toggleMobilePause(72)">✈️ พัก 3 วัน</button>`;
+  }
+
   $('s-activity').innerHTML = Object.entries(D.activityLevels).map(([k, v]) => `<option value="${k}">${esc(v.th)}</option>`).join('');
   $('s-pace').innerHTML = Object.entries(D.paces).map(([k, v]) => `<option value="${k}">${esc(v.th)}</option>`).join('');
-  for (const k of ['age', 'sex', 'heightCm', 'startWeightKg', 'goalWeightKg', 'startDate', 'activity', 'pace', 'proteinPerKgGoal', 'minKcal', 'manualKcalTarget', 'workoutTime', 'stepGoalMode', 'stepGoal']) {
-    $(`s-${k}`).value = s[k] ?? '';
+  for (const k of ['age', 'sex', 'heightCm', 'startWeightKg', 'goalWeightKg', 'startDate', 'activity', 'pace', 'customDeficitKcal', 'proteinPerKgGoal', 'fatPct', 'fiberGoalG', 'minKcal', 'manualKcalTarget', 'waterGoalMode', 'waterGoalMl', 'workoutTime', 'strengthPhaseOverride', 'workoutRestSec', 'stepGoalMode', 'stepGoal', 'stepGoalMax', 'iftarTime']) {
+    if ($(`s-${k}`)) $(`s-${k}`).value = s[k] ?? '';
   }
+  toggleCustomPace();
+  toggleWaterMode();
+
+  // AI Quick Settings
+  if ($('c-enabled')) $('c-enabled').checked = cs.enabled !== false;
+  if ($('c-callsEnabled')) $('c-callsEnabled').checked = cs.callsEnabled !== false;
+  if ($('c-telegramEnabled')) $('c-telegramEnabled').checked = cs.telegramEnabled !== false;
+  if ($('c-drivingGuard')) $('c-drivingGuard').checked = cs.drivingGuard !== false;
+  if ($('c-tone')) $('c-tone').value = cs.tone || 'firm_butler';
+  if ($('c-bedtimeTarget')) $('c-bedtimeTarget').value = cs.bedtimeTarget || '23:30';
+  if ($('c-dietaryStyle') && AI_DASH && AI_DASH.dietaryStyles) {
+    $('c-dietaryStyle').innerHTML = Object.entries(AI_DASH.dietaryStyles).map(([k, v]) => `<option value="${k}">${esc(v.label)}</option>`).join('');
+    $('c-dietaryStyle').value = (cs.aiPreferences && cs.aiPreferences.dietaryStyle) || 'halal_southern';
+  }
+  if ($('c-animationMode')) $('c-animationMode').value = (cs.uiPreferences && cs.uiPreferences.animationMode) || 'full';
+
   $('s-remindersEnabled').checked = s.remindersEnabled; $('s-voiceReminders').checked = s.voiceReminders;
   for (const k of ['weighIn', 'mealNudge', 'stepsNudge', 'dinnerNudge', 'eveningSummary', 'weeklyReport']) $(`r-${k}`).value = s.reminders[k] || '';
   $('r-water').checked = !!s.reminders.water;
@@ -615,16 +760,34 @@ function renderPlan() {
 }
 const daysOf = (id) => [...$(id).querySelectorAll('button.on')].map((b) => Number(b.dataset.i));
 async function saveSettings() {
-  const v = (k) => $(`s-${k}`).value;
-  const body = {
+  const v = (k) => ($(`s-${k}`) ? $(`s-${k}`).value : undefined);
+  const weightSettings = {
     age: v('age'), sex: v('sex'), heightCm: v('heightCm'), startWeightKg: v('startWeightKg'), goalWeightKg: v('goalWeightKg'), startDate: v('startDate'),
-    activity: v('activity'), pace: v('pace'), proteinPerKgGoal: v('proteinPerKgGoal'), minKcal: v('minKcal'), manualKcalTarget: v('manualKcalTarget'),
-    workoutTime: v('workoutTime'), stepGoalMode: v('stepGoalMode'), stepGoal: v('stepGoal'),
-    workoutDays: daysOf('d-workoutDays'), fastingDays: daysOf('d-fastingDays'),
+    activity: v('activity'), pace: v('pace'), customDeficitKcal: v('customDeficitKcal'),
+    proteinPerKgGoal: v('proteinPerKgGoal'), fatPct: v('fatPct'), fiberGoalG: v('fiberGoalG'),
+    minKcal: v('minKcal'), manualKcalTarget: v('manualKcalTarget'),
+    waterGoalMode: v('waterGoalMode'), waterGoalMl: v('waterGoalMl'),
+    workoutTime: v('workoutTime'), strengthPhaseOverride: v('strengthPhaseOverride'), workoutRestSec: v('workoutRestSec'),
+    stepGoalMode: v('stepGoalMode'), stepGoal: v('stepGoal'), stepGoalMax: v('stepGoalMax'),
+    workoutDays: daysOf('d-workoutDays'), fastingDays: daysOf('d-fastingDays'), iftarTime: v('iftarTime'),
     remindersEnabled: $('s-remindersEnabled').checked, voiceReminders: $('s-voiceReminders').checked,
     reminders: Object.fromEntries(['weighIn', 'mealNudge', 'stepsNudge', 'dinnerNudge', 'eveningSummary', 'weeklyReport'].map((k) => [k, $(`r-${k}`).value]).concat([['water', $('r-water').checked]])),
   };
-  try { await api('/api/weight/settings', { method: 'POST', body }); toast('บันทึกการตั้งค่าแล้วครับ'); load(); }
+  const coachSettings = {
+    enabled: $('c-enabled')?.checked,
+    callsEnabled: $('c-callsEnabled')?.checked,
+    telegramEnabled: $('c-telegramEnabled')?.checked,
+    drivingGuard: $('c-drivingGuard')?.checked,
+    tone: $('c-tone')?.value,
+    bedtimeTarget: $('c-bedtimeTarget')?.value,
+    aiPreferences: { dietaryStyle: $('c-dietaryStyle')?.value },
+    uiPreferences: { animationMode: $('c-animationMode')?.value },
+  };
+  try {
+    await api('/api/health-ai/all-settings', { method: 'POST', body: { weightSettings, coachSettings } });
+    toast('💾 บันทึกการตั้งค่าทั้งหมดแล้วครับนายท่าน');
+    load();
+  }
   catch (e) { toast('บันทึกไม่สำเร็จ: ' + e.message); }
 }
 async function testNotify() { try { await api('/api/weight/test-notify', { method: 'POST', body: {} }); toast('ส่งแจ้งเตือนทดสอบแล้ว'); } catch (e) { toast(e.message); } }

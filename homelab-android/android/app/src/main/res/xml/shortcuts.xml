@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="chat"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_chat">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.homelab.app"
+            android:targetClass="com.homelab.app.MainActivity">
+            <extra android:name="homelab_open_path" android:value="/gemini" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="weight_snap"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_weight_snap">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.homelab.app"
+            android:targetClass="com.homelab.app.MainActivity">
+            <extra android:name="homelab_open_path" android:value="/weight?snap=1" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="map"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_map">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.homelab.app"
+            android:targetClass="com.homelab.app.MainActivity">
+            <extra android:name="homelab_open_path" android:value="/map" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="keep"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_keep">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.homelab.app"
+            android:targetClass="com.homelab.app.MainActivity">
+            <extra android:name="homelab_open_path" android:value="/keep" />
+        </intent>
+    </shortcut>
+</shortcuts>

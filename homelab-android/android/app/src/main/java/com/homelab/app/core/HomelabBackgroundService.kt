@@ -13,6 +13,9 @@ import com.homelab.app.HomelabApp
 import com.homelab.app.call.CallMode
 import com.homelab.app.call.IncomingCallPayload
 import com.homelab.app.call.WahidCallService
+import com.homelab.app.context.DrivingHudOverlay
+import com.homelab.app.context.GeofenceManager
+import com.homelab.app.context.ScaleBleScanner
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -44,6 +47,7 @@ class HomelabBackgroundService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var sseJob: Job? = null
     private var syncJob: Job? = null
+    private var geofenceJob: Job? = null
     @Volatile private var authPausedByCircuitBreaker: Boolean = false
     @Volatile private var consecutiveAuthFails: Int = 0
 
@@ -99,7 +103,10 @@ class HomelabBackgroundService : Service() {
         _status.value = BgServiceUiState(running = false, sseConnected = false, statusLine = "ปิดบริการเบื้องหลังแล้ว")
         sseJob?.cancel()
         syncJob?.cancel()
+        geofenceJob?.cancel()
         runCatching { DrivingModeManager.stop() }
+        runCatching { ScaleBleScanner.stop() }
+        runCatching { DrivingHudOverlay.detach() }
         runCatching { VoiceAlertSpeaker.shutdown() }
         scope.cancel()
         super.onDestroy()
@@ -142,16 +149,32 @@ class HomelabBackgroundService : Service() {
 
     private fun launchWorkers() {
         val app = application as HomelabApp
+        val vault = app.vault
 
         // Personal Map Driving Mode: high-frequency GPS while driving (speed camera / checkpoint alerts)
         runCatching {
             DrivingModeManager.start(
                 context = this,
                 scope = scope,
-                vault = app.vault,
+                vault = vault,
                 baseUrlProvider = { app.tailscale.state.value.localProxyUrl },
                 onStatus = { line -> if (line != null) updateServiceNotification(line) else refreshStatusBanner(app) }
             )
+        }
+
+        runCatching { ScaleBleScanner.start(this, scope, vault) }
+        runCatching { DrivingHudOverlay.attach(this, scope, vault) }
+        geofenceJob = scope.launch {
+            while (isActive) {
+                val tsState = app.tailscale.state.value
+                if (!vault.directMode && (tsState.status != TunnelStatus.CONNECTED || tsState.localProxyUrl.isBlank())) {
+                    delay(10_000L)
+                    continue
+                }
+                runCatching { GeofenceManager.refresh(this@HomelabBackgroundService, vault) }
+                val hours = vault.geofenceRefreshHours.coerceAtLeast(1).toLong()
+                delay(hours * 60L * 60L * 1000L)
+            }
         }
 
         // Worker 1: Persistent SSE Notification Listener
@@ -293,7 +316,9 @@ class HomelabBackgroundService : Service() {
             while (isActive) {
                 val tsState = app.tailscale.state.value
                 if (tsState.status == TunnelStatus.CONNECTED && tsState.localProxyUrl.isNotBlank()) {
+                    val baseUrl = tsState.localProxyUrl
                     performFullSync(forceHealth = (cycle % 2 == 0), forcePhotos = false)
+                    runCatching { OfflineQueue.flush(this@HomelabBackgroundService, baseUrl, vault) }
                     cycle++
                     delay(15 * 60 * 1000L) // Every 15 minutes
                 } else {

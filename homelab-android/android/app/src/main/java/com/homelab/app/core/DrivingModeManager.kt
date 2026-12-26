@@ -175,12 +175,27 @@ object DrivingModeManager {
     @Synchronized
     fun stop() {
         val ctx = appCtx ?: return
-        exit()
+        if (active) {
+            active = false
+            val lmActive = ctx.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+            runCatching { lmActive?.removeUpdates(gpsListener) }
+            senderJob?.cancel()
+            senderJob = null
+            uiState = uiState.copy(active = false, reason = "")
+            onStatus(null)
+        }
         probeJob?.cancel()
         probeJob = null
         val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
         runCatching { lm?.removeUpdates(passiveListener) }
         runCatching { ctx.unregisterReceiver(btReceiver) }
+        val remaining: List<Fix> = synchronized(buffer) {
+            if (buffer.isEmpty()) emptyList()
+            else buffer.toList().also { buffer.clear() }
+        }
+        if (remaining.isNotEmpty() && vault?.offlineQueueEnabled != false) {
+            OfflineQueue.enqueue(ctx, "/api/mobile/location", buildBatchBody(remaining))
+        }
         appCtx = null
     }
 
@@ -230,6 +245,7 @@ object DrivingModeManager {
         if (!active) return
         if (!fromGps && loc.provider == LocationManager.GPS_PROVIDER) return // already delivered by our own listener
         if (loc.hasAccuracy() && loc.accuracy > 50f) return // cell/Wi-Fi fixes would fake speed & heading
+        var dropped: List<Fix> = emptyList()
         synchronized(buffer) {
             buffer.addLast(
                 Fix(
@@ -243,7 +259,18 @@ object DrivingModeManager {
                     provider = loc.provider.orEmpty()
                 )
             )
-            while (buffer.size > MAX_BUFFER) buffer.removeFirst()
+            if (buffer.size > MAX_BUFFER) {
+                val overflow = ArrayList<Fix>(buffer.size - MAX_BUFFER)
+                while (buffer.size > MAX_BUFFER) {
+                    overflow.add(buffer.removeFirst())
+                }
+                dropped = overflow
+            }
+        }
+        if (dropped.isNotEmpty() && vault?.offlineQueueEnabled != false) {
+            appCtx?.let { ctx ->
+                OfflineQueue.enqueue(ctx, "/api/mobile/location", buildBatchBody(dropped))
+            }
         }
         uiState = uiState.copy(lastSpeedKmh = kmh?.toInt())
     }
@@ -297,6 +324,35 @@ object DrivingModeManager {
         if (idleMs > (exitMin + 10) * 60_000L && !carBtConnected) exit()
     }
 
+    private fun buildBatchBody(batch: List<Fix>): String {
+        val ctx = appCtx
+        val v = vault
+        return JSONObject().apply {
+            put(
+                "deviceId",
+                runCatching {
+                    ctx?.let { Settings.Secure.getString(it.contentResolver, Settings.Secure.ANDROID_ID) }
+                }.getOrNull().orEmpty().ifBlank { "android-primary" }
+            )
+            ctx?.let { batteryPct(it) }?.let { put("batteryPct", it) }
+            if (carBtConnected && v != null) put("connectedBluetooth", JSONArray(v.carBluetoothNames))
+            put("fixes", JSONArray().apply {
+                batch.forEach { f ->
+                    put(JSONObject().apply {
+                        put("ts", f.ts)
+                        put("lat", f.lat)
+                        put("lng", f.lng)
+                        f.acc?.let { put("accuracyM", it.toDouble()) }
+                        f.speed?.let { put("speedMps", it.toDouble()) }
+                        f.bearing?.let { put("bearing", it.toDouble()) }
+                        f.alt?.let { put("altitudeM", it) }
+                        put("provider", f.provider)
+                    })
+                }
+            })
+        }.toString()
+    }
+
     private suspend fun flush() {
         val ctx = appCtx ?: return
         val v = vault ?: return
@@ -308,34 +364,15 @@ object DrivingModeManager {
                 List(n) { buffer.removeFirst() }
             }
             if (batch.isEmpty()) return
-            val body = JSONObject().apply {
-                put("deviceId", runCatching { Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ANDROID_ID) }.getOrNull().orEmpty().ifBlank { "android-primary" })
-                batteryPct(ctx)?.let { put("batteryPct", it) }
-                if (carBtConnected) put("connectedBluetooth", JSONArray(v.carBluetoothNames))
-                put("fixes", JSONArray().apply {
-                    batch.forEach { f ->
-                        put(JSONObject().apply {
-                            put("ts", f.ts)
-                            put("lat", f.lat)
-                            put("lng", f.lng)
-                            f.acc?.let { put("accuracyM", it.toDouble()) }
-                            f.speed?.let { put("speedMps", it.toDouble()) }
-                            f.bearing?.let { put("bearing", it.toDouble()) }
-                            f.alt?.let { put("altitudeM", it) }
-                            put("provider", f.provider)
-                        })
-                    }
-                })
-            }
-            val (ok, res) = MobileSyncClient.postLocationBatch(base, body.toString(), v)
+            val bodyJson = buildBatchBody(batch)
+            val (ok, res) = MobileSyncClient.postLocationBatch(base, bodyJson, v)
             if (ok) {
                 uiState = uiState.copy(sent = uiState.sent + batch.size, lastError = "")
                 runCatching { onServerHint(JSONObject(res).optJSONObject("driving")) }
+                OfflineQueue.flush(ctx, base, v)
             } else {
-                // Keep fixes for the next attempt (tunnel hiccups are common on the road)
-                synchronized(buffer) {
-                    batch.asReversed().forEach { buffer.addFirst(it) }
-                    while (buffer.size > MAX_BUFFER) buffer.removeFirst()
+                if (v.offlineQueueEnabled) {
+                    OfflineQueue.enqueue(ctx, "/api/mobile/location", bodyJson)
                 }
                 uiState = uiState.copy(lastError = res.take(80))
             }

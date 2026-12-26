@@ -603,6 +603,39 @@ function ingestScaleAdverts(body = {}) {
     return saved;
 }
 
+/** รับ payload แบบมือถือ {mac, serviceData:{fe95:hex}, rssi, ts, source} → แปลงเข้า ingestScaleAdverts */
+function ingestScaleBlePayload(body = {}) {
+    const mac = String(body.mac || SCALE_MAC).trim().toUpperCase();
+    const sdRaw = body.serviceData || body.service_data || {};
+    const fe95 = typeof sdRaw === 'string'
+        ? sdRaw
+        : (sdRaw.fe95 || sdRaw.FE95 || sdRaw['0000fe95-0000-1000-8000-00805f9b34fb'] || '');
+    if (!fe95 || typeof fe95 !== 'string') {
+        return { ok: false, error: 'missing fe95 serviceData', saved: 0 };
+    }
+    const tsMs = Number.isFinite(Number(body.ts)) ? Number(body.ts) : Date.now();
+    const tSec = tsMs > 1e12 ? tsMs / 1000 : tsMs;
+    const saved = ingestScaleAdverts({
+        host: String(body.source || 'android').slice(0, 60),
+        version: String(body.version || 'mobile').slice(0, 20),
+        adverts: [{
+            addr: mac,
+            rssi: num(body.rssi),
+            t: tSec,
+            service_data: { [MIBEACON_UUID]: fe95 },
+        }],
+    });
+    const st = kvGet('scale_ble_status') || {};
+    const latest = saved.length ? saved[saved.length - 1] : null;
+    return {
+        ok: true,
+        saved: saved.length,
+        weight: latest ? latest.kg : (st.lastLiveKg ?? null),
+        weights: saved,
+        lastError: st.lastError || '',
+    };
+}
+
 /** ถ้าไม่ได้รับแพ็กเก็ต "นิ่งแล้ว" (สัญญาณหลุด) ให้บันทึกค่าล่าสุดหลังเงียบไป 90 วินาที */
 function flushScalePending(now = Date.now()) {
     const p = scaleSession.pending;
@@ -1516,7 +1549,7 @@ function createWeightCoachManager({ pushManager = null, getHealthCoach = () => n
         timer = null;
     }
 
-    return { handle, start, stop, tick, brief, notify, tool };
+    return { handle, start, stop, tick, brief, notify, tool, ingestScaleBlePayload };
 }
 
 module.exports = {
@@ -1541,6 +1574,7 @@ module.exports = {
     parseS400Object,
     bodyComposition,
     ingestScaleAdverts,
+    ingestScaleBlePayload,
     flushScalePending,
     addMeal,
     updateMeal,

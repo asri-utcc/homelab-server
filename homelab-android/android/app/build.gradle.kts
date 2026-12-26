@@ -25,8 +25,8 @@ android {
         applicationId = "com.homelab.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 18
-        versionName = "1.7.4"
+        versionCode = 19
+        versionName = "1.9.0"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -102,5 +102,6 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
 
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.google.android.gms:play-services-location:21.3.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 }

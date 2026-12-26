@@ -8,6 +8,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
@@ -89,12 +90,113 @@ object MobileSyncClient {
         }
     }
 
+    suspend fun postQueued(
+        baseUrl: String,
+        path: String,
+        bodyJson: String,
+        vault: SecureVault
+    ): Pair<Boolean, String> = postJsonAuthorized(baseUrl, path, bodyJson, vault)
+
+    suspend fun postOrQueue(
+        context: Context,
+        baseUrl: String,
+        path: String,
+        bodyJson: String,
+        vault: SecureVault
+    ): Pair<Boolean, String> {
+        val res = postJsonAuthorized(baseUrl, path, bodyJson, vault)
+        if (!res.first && vault.offlineQueueEnabled) {
+            OfflineQueue.enqueue(context, path, bodyJson)
+        }
+        return res
+    }
+
+    suspend fun fetchGeofencePlaces(
+        baseUrl: String,
+        vault: SecureVault
+    ): JSONArray? {
+        val (ok, res) = postJsonAuthorized(baseUrl, "/api/mobile/geofence/places", "{}", vault)
+        if (!ok) return null
+        return runCatching { JSONObject(res).optJSONArray("places") }.getOrNull()
+    }
+
+    suspend fun postGeofenceEvent(
+        context: Context,
+        baseUrl: String,
+        vault: SecureVault,
+        body: JSONObject
+    ): JSONObject? {
+        val (ok, res) = postOrQueue(context, baseUrl, "/api/mobile/geofence/event", body.toString(), vault)
+        if (!ok) return null
+        return runCatching { JSONObject(res) }.getOrNull()
+    }
+
+    suspend fun postPhoneNotifications(
+        context: Context,
+        baseUrl: String,
+        vault: SecureVault,
+        items: JSONArray
+    ): Boolean {
+        val body = JSONObject().put("items", items).toString()
+        val (ok, _) = postOrQueue(context, baseUrl, "/api/mobile/phone-notifications", body, vault)
+        return ok
+    }
+
+    suspend fun postScaleBle(
+        context: Context,
+        baseUrl: String,
+        vault: SecureVault,
+        mac: String,
+        serviceDataHex: String,
+        rssi: Int
+    ): JSONObject? {
+        val body = JSONObject().apply {
+            put("mac", mac)
+            put("serviceData", JSONObject().put("fe95", serviceDataHex))
+            put("rssi", rssi)
+            put("ts", System.currentTimeMillis())
+            put("source", "android")
+        }.toString()
+        val (ok, res) = postOrQueue(context, baseUrl, "/api/mobile/scale-ble", body, vault)
+        if (!ok) return null
+        return runCatching { JSONObject(res) }.getOrNull()
+    }
+
+    suspend fun uploadShare(
+        baseUrl: String,
+        vault: SecureVault,
+        text: String,
+        images: List<Triple<String, String, String>>
+    ): String? {
+        val imagesArray = JSONArray().apply {
+            images.forEach { (name, mime, b64) ->
+                put(
+                    JSONObject().apply {
+                        put("name", name)
+                        put("mime", mime)
+                        put("b64", b64)
+                    }
+                )
+            }
+        }
+        val body = JSONObject().apply {
+            put("text", text)
+            put("images", imagesArray)
+        }.toString()
+        val (ok, res) = postJsonAuthorized(baseUrl, "/api/mobile/share", body, vault)
+        if (!ok) return null
+        return runCatching {
+            JSONObject(res).optString("id").takeIf { it.isNotBlank() }
+        }.getOrNull()
+    }
+
     suspend fun syncTelemetry(context: Context, baseUrl: String, vault: SecureVault): SyncOutcome {
         val payload = TelemetryCollector.collect(context, vault)
-        val (ok, res) = postJsonAuthorized(baseUrl, "/api/mobile/telemetry", payload.toString(), vault)
+        val (ok, res) = postOrQueue(context, baseUrl, "/api/mobile/telemetry", payload.toString(), vault)
         if (ok) {
             vault.lastTelemetrySyncAt = System.currentTimeMillis()
             runCatching { DrivingModeManager.onServerHint(JSONObject(res).optJSONObject("driving")) }
+            OfflineQueue.flush(context, baseUrl, vault)
         }
         return SyncOutcome(ok = ok, count = if (ok) 1 else 0, message = if (ok) "Telemetry synced" else res)
     }

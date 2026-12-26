@@ -3,4 +3,8 @@
     <string name="app_name">Homelab</string>
     <string name="widget_wahid_desc">ปุ่มโทรด่วนหาวาฮิด (รับสายใน ~3 วินาที สลับโหมดฟรี/Live ได้)</string>
     <string name="tile_wahid_label">โทรหาวาฮิด</string>
+    <string name="shortcut_chat">แชทวาฮิด</string>
+    <string name="shortcut_weight_snap">ถ่ายอาหาร</string>
+    <string name="shortcut_map">แผนที่</string>
+    <string name="shortcut_keep">โน้ต</string>
 </resources>

@@ -1,11 +1,20 @@
 package com.homelab.app.ui
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -16,9 +25,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import com.homelab.app.BuildConfig
 import com.homelab.app.core.*
 
@@ -85,6 +96,52 @@ fun SettingsScreen(
     var allowCalendar by remember { mutableStateOf(vault.allowCalendarAccess) }
     var photoAutoIndex by remember { mutableStateOf(vault.photoAutoIndexEnabled) }
     var excludedBuckets by remember { mutableStateOf(vault.photoExcludedBuckets) }
+    var offlineQueueEnabled by remember { mutableStateOf(vault.offlineQueueEnabled) }
+    var offlineQueueMaxItemsText by remember { mutableStateOf(vault.offlineQueueMaxItems.toString()) }
+    var shareTargetPath by remember { mutableStateOf(vault.shareTargetPath) }
+    var quickTilePath by remember { mutableStateOf(vault.quickTilePath) }
+    var drivingHudEnabled by remember { mutableStateOf(vault.drivingHudEnabled) }
+    var drivingHudAutoShow by remember { mutableStateOf(vault.drivingHudAutoShow) }
+    var drivingHudOpacity by remember { mutableFloatStateOf(vault.drivingHudOpacity.coerceIn(0.3f, 1.0f)) }
+    var geofenceEnabled by remember { mutableStateOf(vault.geofenceEnabled) }
+    var geofenceRadiusText by remember { mutableStateOf(vault.geofenceRadiusM.toString()) }
+    var geofenceVoiceEnabled by remember { mutableStateOf(vault.geofenceVoiceEnabled) }
+    var geofenceRefreshHoursText by remember { mutableStateOf(vault.geofenceRefreshHours.toString()) }
+    var scaleBleEnabled by remember { mutableStateOf(vault.scaleBleEnabled) }
+    var scaleBleMac by remember { mutableStateOf(vault.scaleBleMac) }
+    var notificationMirrorEnabled by remember { mutableStateOf(vault.notificationMirrorEnabled) }
+    var notificationMirrorPackagesText by remember {
+        mutableStateOf(vault.notificationMirrorPackages.joinToString(","))
+    }
+    var notificationMirrorRedactOtp by remember { mutableStateOf(vault.notificationMirrorRedactOtp) }
+    var offlineQueueCount by remember(permissionsRevision) { mutableIntStateOf(OfflineQueue.size(context)) }
+    var v19PermTick by remember { mutableIntStateOf(0) }
+
+    val bgLocationPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        v19PermTick++
+    }
+    val bleAndFinePermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        v19PermTick++
+        val fineGranted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.ACCESS_FINE_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED
+        if (fineGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val bgGranted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.ACCESS_BACKGROUND_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!bgGranted) {
+                bgLocationPermLauncher.launch(arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION))
+            }
+        }
+    }
+
     var showLogDialog by remember { mutableStateOf(false) }
     var debugText by remember { mutableStateOf("") }
     var btRefreshTick by remember { mutableIntStateOf(0) }
@@ -1115,6 +1172,397 @@ fun SettingsScreen(
             }
         }
 
+        // ฟีเจอร์ใหม่ v1.9 Card
+        Surface(
+            color = LabColors.Surface,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, LabColors.Cyan.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "✨ ฟีเจอร์ใหม่ v1.9",
+                    color = LabColors.Cyan,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("เก็บคิวออฟไลน์ลงเครื่อง", color = LabColors.TextPrimary, fontSize = 13.5.sp)
+                        Text(
+                            "บันทึกพิกัดและข้อมูลที่ส่งไม่สำเร็จลงไฟล์ แล้วส่งซ้ำเมื่อออนไลน์",
+                            color = LabColors.TextSecondary,
+                            fontSize = 11.sp
+                        )
+                    }
+                    Switch(
+                        checked = offlineQueueEnabled,
+                        onCheckedChange = {
+                            offlineQueueEnabled = it
+                            vault.offlineQueueEnabled = it
+                        }
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        "คิวออฟไลน์: $offlineQueueCount รายการ",
+                        color = LabColors.TextPrimary,
+                        fontSize = 13.sp
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            OfflineQueue.clear(context)
+                            offlineQueueCount = OfflineQueue.size(context)
+                        }
+                    ) {
+                        Text("ล้างคิว", fontSize = 12.sp)
+                    }
+                }
+
+                OutlinedTextField(
+                    value = offlineQueueMaxItemsText,
+                    onValueChange = { offlineQueueMaxItemsText = it.filter(Char::isDigit) },
+                    label = { Text("จำนวนคิวออฟไลน์สูงสุด (รายการ)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                OutlinedTextField(
+                    value = shareTargetPath,
+                    onValueChange = { shareTargetPath = it },
+                    label = { Text("หน้าปลายทางเมื่อแชร์เข้าแอป") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                OutlinedTextField(
+                    value = quickTilePath,
+                    onValueChange = { quickTilePath = it },
+                    label = { Text("หน้าทางลัดปุ่มด่วนแถบแจ้งเตือน") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("เปิดหน้าต่างลอยบอกความเร็วขณะขับรถ", color = LabColors.TextPrimary, fontSize = 13.5.sp)
+                        Text(
+                            "แสดงความเร็วและระยะเตือนกล้องหรือด่านทับบนหน้าจอ",
+                            color = LabColors.TextSecondary,
+                            fontSize = 11.sp
+                        )
+                    }
+                    Switch(
+                        checked = drivingHudEnabled,
+                        onCheckedChange = {
+                            drivingHudEnabled = it
+                            vault.drivingHudEnabled = it
+                        }
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("แสดงหน้าต่างลอยอัตโนมัติเมื่อออกรถ", color = LabColors.TextPrimary, fontSize = 13.5.sp)
+                        Text(
+                            "เปิดหน้าต่างลอยเองเมื่อเข้าโหมดขับรถ และซ่อนเมื่อจอดนิ่ง",
+                            color = LabColors.TextSecondary,
+                            fontSize = 11.sp
+                        )
+                    }
+                    Switch(
+                        checked = drivingHudAutoShow,
+                        onCheckedChange = {
+                            drivingHudAutoShow = it
+                            vault.drivingHudAutoShow = it
+                        }
+                    )
+                }
+
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        "ความทึบหน้าต่างลอยขณะขับรถ: ${(drivingHudOpacity * 100).toInt()}%",
+                        color = LabColors.TextPrimary,
+                        fontSize = 13.sp
+                    )
+                    Slider(
+                        value = drivingHudOpacity,
+                        onValueChange = { drivingHudOpacity = it },
+                        onValueChangeFinished = {
+                            vault.drivingHudOpacity = drivingHudOpacity.coerceIn(0.3f, 1.0f)
+                        },
+                        valueRange = 0.3f..1.0f,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("เปิดรั้วพิกัดสถานที่สำคัญ", color = LabColors.TextPrimary, fontSize = 13.5.sp)
+                        Text(
+                            "ตรวจจับการเข้าและออกจากสถานที่ที่บันทึกไว้ในแผนที่ส่วนตัว",
+                            color = LabColors.TextSecondary,
+                            fontSize = 11.sp
+                        )
+                    }
+                    Switch(
+                        checked = geofenceEnabled,
+                        onCheckedChange = {
+                            geofenceEnabled = it
+                            vault.geofenceEnabled = it
+                        }
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("พูดแจ้งเตือนเมื่อเข้าหรือออกสถานที่", color = LabColors.TextPrimary, fontSize = 13.5.sp)
+                        Text(
+                            "ให้วาฮิดพูดต้อนรับหรือแจ้งเตือนด้วยเสียงภาษาไทย",
+                            color = LabColors.TextSecondary,
+                            fontSize = 11.sp
+                        )
+                    }
+                    Switch(
+                        checked = geofenceVoiceEnabled,
+                        onCheckedChange = {
+                            geofenceVoiceEnabled = it
+                            vault.geofenceVoiceEnabled = it
+                        }
+                    )
+                }
+
+                OutlinedTextField(
+                    value = geofenceRadiusText,
+                    onValueChange = { geofenceRadiusText = it.filter(Char::isDigit) },
+                    label = { Text("รัศมีตรวจจับสถานที่ (เมตร)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                OutlinedTextField(
+                    value = geofenceRefreshHoursText,
+                    onValueChange = { geofenceRefreshHoursText = it.filter(Char::isDigit) },
+                    label = { Text("รอบอัปเดตรายชื่อสถานที่ (ชั่วโมง)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("รับค่าน้ำหนักจากเครื่องชั่งอัตโนมัติ", color = LabColors.TextPrimary, fontSize = 13.5.sp)
+                        Text(
+                            "สแกนสัญญาณบลูทูธพลังงานต่ำจากเครื่องชั่งน้ำหนักในบ้าน",
+                            color = LabColors.TextSecondary,
+                            fontSize = 11.sp
+                        )
+                    }
+                    Switch(
+                        checked = scaleBleEnabled,
+                        onCheckedChange = {
+                            scaleBleEnabled = it
+                            vault.scaleBleEnabled = it
+                        }
+                    )
+                }
+
+                OutlinedTextField(
+                    value = scaleBleMac,
+                    onValueChange = { scaleBleMac = it },
+                    label = { Text("รหัสอุปกรณ์บลูทูธเครื่องชั่งน้ำหนัก") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("ส่งต่อการแจ้งเตือนแอปแชทให้วาฮิด", color = LabColors.TextPrimary, fontSize = 13.5.sp)
+                        Text(
+                            "เปิดเมื่ออนุญาตให้ซิงก์ข้อความแจ้งเตือนจากแอปที่ระบุไว้เท่านั้น",
+                            color = LabColors.TextSecondary,
+                            fontSize = 11.sp
+                        )
+                    }
+                    Switch(
+                        checked = notificationMirrorEnabled,
+                        onCheckedChange = {
+                            notificationMirrorEnabled = it
+                            vault.notificationMirrorEnabled = it
+                        }
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("ซ่อนรหัสยืนยันตัวตนในแจ้งเตือน", color = LabColors.TextPrimary, fontSize = 13.5.sp)
+                        Text(
+                            "ปิดบังรหัสตัวเลขชั่วคราวก่อนส่งข้อมูลขึ้นเซิร์ฟเวอร์",
+                            color = LabColors.TextSecondary,
+                            fontSize = 11.sp
+                        )
+                    }
+                    Switch(
+                        checked = notificationMirrorRedactOtp,
+                        onCheckedChange = {
+                            notificationMirrorRedactOtp = it
+                            vault.notificationMirrorRedactOtp = it
+                        }
+                    )
+                }
+
+                OutlinedTextField(
+                    value = notificationMirrorPackagesText,
+                    onValueChange = { notificationMirrorPackagesText = it },
+                    label = { Text("รายชื่อแพ็กเกจแอปที่ซิงก์แจ้งเตือน (คั่นด้วยจุลภาค)") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                val overlayAllowed = remember(permissionsRevision, v19PermTick) {
+                    Settings.canDrawOverlays(context)
+                }
+                val notifListenerAllowed = remember(permissionsRevision, v19PermTick) {
+                    runCatching {
+                        Settings.Secure.getString(
+                            context.contentResolver,
+                            "enabled_notification_listeners"
+                        )?.contains(context.packageName) == true
+                    }.getOrDefault(false)
+                }
+                val bleAllowed = remember(permissionsRevision, v19PermTick) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.BLUETOOTH_SCAN
+                        ) == PackageManager.PERMISSION_GRANTED
+                    } else {
+                        true
+                    }
+                }
+                val bgLocAllowed = remember(permissionsRevision, v19PermTick) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.ACCESS_BACKGROUND_LOCATION
+                        ) == PackageManager.PERMISSION_GRANTED
+                    } else {
+                        TelemetryCollector.hasLocationPermission(context)
+                    }
+                }
+
+                Text(
+                    "สถานะสิทธิ์: แสดงทับแอป ${if (overlayAllowed) "อนุญาตแล้ว" else "ยังไม่อนุญาต"} · " +
+                        "อ่านแจ้งเตือน ${if (notifListenerAllowed) "อนุญาตแล้ว" else "ยังไม่อนุญาต"} · " +
+                        "บลูทูธ/ตำแหน่งเบื้องหลัง ${if (bleAllowed && bgLocAllowed) "อนุญาตครบ" else "รอสิทธิ์"}",
+                    color = LabColors.TextSecondary,
+                    fontSize = 11.sp
+                )
+
+                OutlinedButton(
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(
+                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                    Uri.parse("package:" + context.packageName)
+                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("อนุญาตแสดงทับแอป", fontSize = 12.sp)
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("อนุญาตอ่านแจ้งเตือน", fontSize = 12.sp)
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        val fineGrantedNow = ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.ACCESS_FINE_LOCATION
+                        ) == PackageManager.PERMISSION_GRANTED
+                        val bleGrantedNow = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.BLUETOOTH_SCAN
+                            ) == PackageManager.PERMISSION_GRANTED
+                        } else {
+                            true
+                        }
+                        if (fineGrantedNow && bleGrantedNow && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            bgLocationPermLauncher.launch(arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION))
+                        } else {
+                            val reqPerms = buildList {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                    add(Manifest.permission.BLUETOOTH_SCAN)
+                                }
+                                add(Manifest.permission.ACCESS_FINE_LOCATION)
+                                add(Manifest.permission.ACCESS_COARSE_LOCATION)
+                            }
+                            bleAndFinePermLauncher.launch(reqPerms.toTypedArray())
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("อนุญาต BLE/ตำแหน่งเบื้องหลัง", fontSize = 12.sp)
+                }
+            }
+        }
+
         Button(
             onClick = {
                 vault.targetUrl = targetUrl
@@ -1145,6 +1593,25 @@ fun SettingsScreen(
                 vault.allowCalendarAccess = allowCalendar
                 vault.photoAutoIndexEnabled = photoAutoIndex
                 vault.photoExcludedBuckets = excludedBuckets
+                vault.offlineQueueEnabled = offlineQueueEnabled
+                vault.offlineQueueMaxItems = offlineQueueMaxItemsText.toIntOrNull()?.coerceAtLeast(1) ?: 5000
+                vault.shareTargetPath = shareTargetPath
+                vault.quickTilePath = quickTilePath
+                vault.drivingHudEnabled = drivingHudEnabled
+                vault.drivingHudAutoShow = drivingHudAutoShow
+                vault.drivingHudOpacity = drivingHudOpacity.coerceIn(0.3f, 1.0f)
+                vault.geofenceEnabled = geofenceEnabled
+                vault.geofenceRadiusM = geofenceRadiusText.toIntOrNull()?.coerceAtLeast(20) ?: 150
+                vault.geofenceVoiceEnabled = geofenceVoiceEnabled
+                vault.geofenceRefreshHours = geofenceRefreshHoursText.toIntOrNull()?.coerceAtLeast(1) ?: 6
+                vault.scaleBleEnabled = scaleBleEnabled
+                vault.scaleBleMac = scaleBleMac
+                vault.notificationMirrorEnabled = notificationMirrorEnabled
+                vault.notificationMirrorPackages = notificationMirrorPackagesText
+                    .split(',')
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                vault.notificationMirrorRedactOtp = notificationMirrorRedactOtp
                 onSaveAndReconnect()
             },
             colors = ButtonDefaults.buttonColors(containerColor = LabColors.Cyan, contentColor = LabColors.Background),

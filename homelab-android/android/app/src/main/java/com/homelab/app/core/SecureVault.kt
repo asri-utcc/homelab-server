@@ -226,6 +226,88 @@ class SecureVault(context: Context) {
         get() = prefs.getLong(KEY_LAST_PHOTO_INDEX_AT, 0L)
         set(value) = prefs.edit().putLong(KEY_LAST_PHOTO_INDEX_AT, value).apply()
 
+    // v1.9.0 Context, Offline Queue, Share/Tile, HUD, Geofence, Scale BLE & Notification Mirror
+    var offlineQueueEnabled: Boolean
+        get() = prefs.getBoolean(KEY_OFFLINE_QUEUE_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_OFFLINE_QUEUE_ENABLED, value).apply()
+
+    var offlineQueueMaxItems: Int
+        get() = prefs.getInt(KEY_OFFLINE_QUEUE_MAX_ITEMS, 5000)
+        set(value) = prefs.edit().putInt(KEY_OFFLINE_QUEUE_MAX_ITEMS, value).apply()
+
+    var shareTargetPath: String
+        get() = prefs.getString(KEY_SHARE_TARGET_PATH, "/gemini")?.trim().orEmpty().ifBlank { "/gemini" }
+        set(value) {
+            val clean = value.trim().ifBlank { "/gemini" }
+            prefs.edit().putString(KEY_SHARE_TARGET_PATH, if (clean.startsWith("/")) clean else "/$clean").apply()
+        }
+
+    var quickTilePath: String
+        get() = prefs.getString(KEY_QUICK_TILE_PATH, "/map")?.trim().orEmpty().ifBlank { "/map" }
+        set(value) {
+            val clean = value.trim().ifBlank { "/map" }
+            prefs.edit().putString(KEY_QUICK_TILE_PATH, if (clean.startsWith("/")) clean else "/$clean").apply()
+        }
+
+    var drivingHudEnabled: Boolean
+        get() = prefs.getBoolean(KEY_DRIVING_HUD_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_DRIVING_HUD_ENABLED, value).apply()
+
+    var drivingHudAutoShow: Boolean
+        get() = prefs.getBoolean(KEY_DRIVING_HUD_AUTO_SHOW, true)
+        set(value) = prefs.edit().putBoolean(KEY_DRIVING_HUD_AUTO_SHOW, value).apply()
+
+    var drivingHudOpacity: Float
+        get() = prefs.getFloat(KEY_DRIVING_HUD_OPACITY, 0.85f)
+        set(value) = prefs.edit().putFloat(KEY_DRIVING_HUD_OPACITY, value).apply()
+
+    var geofenceEnabled: Boolean
+        get() = prefs.getBoolean(KEY_GEOFENCE_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_GEOFENCE_ENABLED, value).apply()
+
+    var geofenceRadiusM: Int
+        get() = prefs.getInt(KEY_GEOFENCE_RADIUS_M, 150)
+        set(value) = prefs.edit().putInt(KEY_GEOFENCE_RADIUS_M, value).apply()
+
+    var geofenceVoiceEnabled: Boolean
+        get() = prefs.getBoolean(KEY_GEOFENCE_VOICE_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_GEOFENCE_VOICE_ENABLED, value).apply()
+
+    var geofenceRefreshHours: Int
+        get() = prefs.getInt(KEY_GEOFENCE_REFRESH_HOURS, 6)
+        set(value) = prefs.edit().putInt(KEY_GEOFENCE_REFRESH_HOURS, value).apply()
+
+    var scaleBleEnabled: Boolean
+        get() = prefs.getBoolean(KEY_SCALE_BLE_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_SCALE_BLE_ENABLED, value).apply()
+
+    var scaleBleMac: String
+        get() = prefs.getString(KEY_SCALE_BLE_MAC, DEFAULT_SCALE_BLE_MAC)?.trim().orEmpty()
+            .ifBlank { DEFAULT_SCALE_BLE_MAC }
+        set(value) = prefs.edit().putString(
+            KEY_SCALE_BLE_MAC,
+            value.trim().uppercase().ifBlank { DEFAULT_SCALE_BLE_MAC }
+        ).apply()
+
+    var notificationMirrorEnabled: Boolean
+        get() = prefs.getBoolean(KEY_NOTIFICATION_MIRROR_ENABLED, false)
+        set(value) = prefs.edit().putBoolean(KEY_NOTIFICATION_MIRROR_ENABLED, value).apply()
+
+    var notificationMirrorPackages: List<String>
+        get() = prefs.getString(KEY_NOTIFICATION_MIRROR_PACKAGES, DEFAULT_NOTIFICATION_MIRROR_PACKAGES)
+            .orEmpty()
+            .split(',')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        set(value) = prefs.edit().putString(
+            KEY_NOTIFICATION_MIRROR_PACKAGES,
+            value.map { it.trim() }.filter { it.isNotEmpty() }.joinToString(",")
+        ).apply()
+
+    var notificationMirrorRedactOtp: Boolean
+        get() = prefs.getBoolean(KEY_NOTIFICATION_MIRROR_REDACT_OTP, true)
+        set(value) = prefs.edit().putBoolean(KEY_NOTIFICATION_MIRROR_REDACT_OTP, value).apply()
+
     fun clearSecrets() {
         prefs.edit()
             .remove(KEY_DASH_PASSWORD)
@@ -270,10 +352,29 @@ class SecureVault(context: Context) {
         private const val KEY_PHOTO_AUTO_INDEX = "phone_photo_auto_index"
         private const val KEY_PHOTO_EXCLUDED_BUCKETS = "phone_photo_excluded_buckets"
         private const val KEY_LAST_PHOTO_INDEX_AT = "phone_last_photo_index_at"
+        private const val KEY_OFFLINE_QUEUE_ENABLED = "offline_queue_enabled"
+        private const val KEY_OFFLINE_QUEUE_MAX_ITEMS = "offline_queue_max_items"
+        private const val KEY_SHARE_TARGET_PATH = "share_target_path"
+        private const val KEY_QUICK_TILE_PATH = "quick_tile_path"
+        private const val KEY_DRIVING_HUD_ENABLED = "driving_hud_enabled"
+        private const val KEY_DRIVING_HUD_AUTO_SHOW = "driving_hud_auto_show"
+        private const val KEY_DRIVING_HUD_OPACITY = "driving_hud_opacity"
+        private const val KEY_GEOFENCE_ENABLED = "geofence_enabled"
+        private const val KEY_GEOFENCE_RADIUS_M = "geofence_radius_m"
+        private const val KEY_GEOFENCE_VOICE_ENABLED = "geofence_voice_enabled"
+        private const val KEY_GEOFENCE_REFRESH_HOURS = "geofence_refresh_hours"
+        private const val KEY_SCALE_BLE_ENABLED = "scale_ble_enabled"
+        private const val KEY_SCALE_BLE_MAC = "scale_ble_mac"
+        private const val KEY_NOTIFICATION_MIRROR_ENABLED = "notification_mirror_enabled"
+        private const val KEY_NOTIFICATION_MIRROR_PACKAGES = "notification_mirror_packages"
+        private const val KEY_NOTIFICATION_MIRROR_REDACT_OTP = "notification_mirror_redact_otp"
 
         const val DEFAULT_TARGET_URL = "https://homelab.tail285279.ts.net"
         const val DEFAULT_WATCH_DIAL_LITE = "9990001"
         const val DEFAULT_WATCH_DIAL_LIVE = "9990002"
+        private const val DEFAULT_SCALE_BLE_MAC = "E8:4A:54:48:4D:FD"
+        private const val DEFAULT_NOTIFICATION_MIRROR_PACKAGES =
+            "jp.naver.line.android,com.facebook.orca,com.whatsapp,org.telegram.messenger"
 
         fun normalizeDialDigits(input: String): String {
             return input.filter { it.isDigit() }

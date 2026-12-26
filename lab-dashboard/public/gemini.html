@@ -15297,5 +15297,39 @@ window.addEventListener('DOMContentLoaded', function () {
 </script>
 <script src="/launcher-bar.js?v=20261212-perf1" defer></script>
 <script src="/lab-ux.js?v=20261216-1" defer></script>
+<script>
+window.addEventListener('DOMContentLoaded', async function () {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const shareId = params.get('share');
+    const prefill = params.get('prefill');
+    if (!shareId && !prefill) return;
+    const input = document.getElementById('prompt-input');
+    if (!input) return;
+    if (shareId) {
+      const res = await fetch('/api/mobile/share/' + encodeURIComponent(shareId));
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.ok) {
+          const lines = [];
+          if (data.text) lines.push(data.text);
+          if (Array.isArray(data.files)) {
+            for (const f of data.files) lines.push('[ไฟล์แนบ] ' + f);
+          }
+          input.value = lines.join('\n');
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+      }
+    } else if (prefill) {
+      input.value = prefill;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    params.delete('share');
+    params.delete('prefill');
+    const qs = params.toString();
+    history.replaceState(null, '', window.location.pathname + (qs ? '?' + qs : '') + window.location.hash);
+  } catch (_) {}
+});
+</script>
 </body>
 </html>

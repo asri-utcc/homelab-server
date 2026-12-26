@@ -335,6 +335,13 @@ function createOverviewManager(deps = {}) {
             try {
                 const res = await deps.videoStudioManager.listJobs(50);
                 const jobs = Array.isArray(res && res.jobs) ? res.jobs : [];
+                // `<id>-retryN` = ซากรอบที่ล้มซึ่งระบบ retry เปลี่ยนชื่อเก็บไว้ ถ้ารอบหลัก `<id>` สำเร็จ/กำลังรันแล้ว ไม่ต้องโชว์เป็นปัญหา
+                const recoveredBase = new Set();
+                for (const j of jobs) {
+                    if (!j || !j.id) continue;
+                    const st = String(j.status || '').toLowerCase();
+                    if (j.alive || ACTIVE_VIDEO_STATUSES.has(st) || st === 'done') recoveredBase.add(j.id);
+                }
                 for (const j of jobs) {
                     if (!j || !j.id) continue;
                     const status = String(j.status || '').toLowerCase();
@@ -388,7 +395,9 @@ function createOverviewManager(deps = {}) {
                         });
                     } else if (status === 'error' || status === 'failed') {
                         const updatedMs = parseTimestampMs(j.updatedAt || j.createdAt);
-                        if (nowFn() - updatedMs <= 24 * 60 * 60 * 1000 && !seenJobIds.has(`err:${j.id}`)) {
+                        const retryBase = String(j.id).replace(/-retry\d+$/, '');
+                        const superseded = retryBase !== j.id && recoveredBase.has(retryBase);
+                        if (!superseded && nowFn() - updatedMs <= 24 * 60 * 60 * 1000 && !seenJobIds.has(`err:${j.id}`)) {
                             seenJobIds.add(`err:${j.id}`);
                             failedJobs.push({
                                 id: j.id,

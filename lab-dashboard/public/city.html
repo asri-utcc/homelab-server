@@ -1473,7 +1473,7 @@ async function refreshOverview() {
     for (const b of Object.values(buildings)) {
       if (!b.pm2 || b.id === 'home') continue;
       const p = pm2Status(b.pm2);
-      if (p) setStatus(b.id, p.status === 'online' ? 'ok' : 'down', p.status !== 'online' ? `PM2 ${p.status}` : '');
+      if (p) setStatus(b.id, (p.status === 'online' || p.sleeping) ? 'ok' : 'down', (p.status !== 'online' && !p.sleeping) ? `PM2 ${p.status}` : '');
     }
     const down = (re) => svcItem(re).filter(x => !x.up);
     const rDown = down(/wireguard|emqx|mqtt/i);

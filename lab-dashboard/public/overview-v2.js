@@ -453,7 +453,7 @@
         const svcItems = Array.isArray(s && s.services && s.services.items) ? s.services.items : [];
         const downServices = svcItems.filter((x) => x && !x.up);
         const pm2Items = Array.isArray(s && s.pm2 && s.pm2.items) ? s.pm2.items : [];
-        const downPm2 = pm2Items.filter((p) => p && p.status !== 'online');
+        const downPm2 = pm2Items.filter((p) => p && p.status !== 'online' && !p.sleeping);
         const dockerItems = Array.isArray(s && s.docker && s.docker.items) ? s.docker.items : [];
         const stoppedDocker = dockerItems.filter((c) => c && c.state !== 'running');
 

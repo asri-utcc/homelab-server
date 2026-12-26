@@ -3976,7 +3976,7 @@ async function refreshOverview(forceCard = false) {
     // สถานะสำนักจาก PM2
     for (const b of Object.values(buildings)) {
       if (!b.pm2 || b.id === 'home') continue;
-      const p = pm2Of(b.pm2); if (p) setStatus(b.id, p.status === 'online' ? 'ok' : 'down', p.status !== 'online' ? `PM2 ${p.status}` : '');
+      const p = pm2Of(b.pm2); if (p) setStatus(b.id, (p.status === 'online' || p.sleeping) ? 'ok' : 'down', (p.status !== 'online' && !p.sleeping) ? `PM2 ${p.status}` : '');
     }
     const dn = (re) => svc(re).filter((x) => !x.up);
     const rD = dn(/wireguard|emqx|mqtt/i); setStatus('radio', rD.length ? 'down' : 'ok', rD.map((x) => x.name).join(', ') + ' ไม่ตอบ');

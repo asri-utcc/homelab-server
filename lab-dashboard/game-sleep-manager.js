@@ -366,6 +366,7 @@ function startWatcher() {
 }
 
 module.exports = {
+  SLEEP_MANAGED_PM2: GAME_SERVICES.map((g) => g.pm2Name),
   handleRequest,
   startWatcher,
   getStatusList,

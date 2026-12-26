@@ -4,14 +4,24 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#06090F">
-<title>Wahid Bio-OS v3.0 — ศูนย์บัญชาการสุขภาพ &amp; AI ลดน้ำหนัก</title>
+<title>Wahid Bio-OS v4.0 — ศูนย์บัญชาการสุขภาพ 3D &amp; AI ลดน้ำหนัก</title>
 <script src="/health-device-mode.js?v=20261226-1"></script>
 <link rel="stylesheet" href="/fonts/bio-fonts.css">
 <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
 <script src="/vendor/leaflet/leaflet.js"></script>
+<script type="importmap">
+{
+  "imports": {
+    "three": "/vendor/three/three.module.js",
+    "three/addons/": "/vendor/three/addons/"
+  }
+}
+</script>
 <script src="/lab-ux.js?v=20261216-1" defer></script>
 <script src="/health-animations.js?v=20261226-3"></script>
-<script src="/health-bio-os.js?v=20261226-4" defer></script>
+<script src="/health-gamify.js?v=20261226-5"></script>
+<script type="module" src="/health-avatar-3d.js?v=20261226-5"></script>
+<script src="/health-bio-os.js?v=20261226-5" defer></script>
 <script src="/health-settings-studio.js?v=20261226-3" defer></script>
 <style>
   :root {
@@ -595,13 +605,14 @@
     <div class="brand">
       <div id="wahid-orb"></div>
       <div class="brand-text">
-        <h1><span id="page-title">Wahid Bio-OS</span> <span class="ver-badge">v3.0 Science AI</span></h1>
+        <h1><span id="page-title">Wahid Bio-OS</span> <span class="ver-badge">v4.0 · 3D Avatar + RPG</span></h1>
         <p id="page-sub">กำลังเชื่อมฐานข้อมูล REDMI Watch 6 + Xiaomi S400 + เครื่องยนต์ลดน้ำหนัก AI…</p>
       </div>
     </div>
     <div class="actions">
       <span class="pill" id="last-health-sync" style="display:none;"></span>
       <span class="pill pill--ok" id="live-readiness-pill">Readiness —</span>
+      <button type="button" class="btn btn--indigo" id="btn-open-avatar-studio">🧬 อวาตาร์ 3D ของผม</button>
       <button type="button" class="btn btn--primary" id="btn-open-meal">📸 บันทึกอาหาร</button>
       <button type="button" class="btn btn--coral" id="btn-open-sos">🆘 หิวดึก SOS</button>
       <a class="btn" id="btn-switch-mobile" href="/weight?view=mobile">📱 โหมดมือถือ</a>
@@ -633,7 +644,10 @@
   <!-- PANE 1: COMMAND & GLOBAL EVIDENCE-BASED AI COACH                      -->
   <!-- ══════════════════════════════════════════════════════════════════════ -->
   <section class="bio-pane active" data-bio-pane="command">
-    <!-- Asymmetric Hero Stage: Photorealistic Bio-Twin + Editorial AI Cockpit -->
+    <!-- Interactive RPG Gamification Arena (Streak Flame + Level XP + Visceral Boss HP + Daily Quests) -->
+    <div id="gamify-arena-host" style="margin-bottom:14px;"></div>
+
+    <!-- Asymmetric Hero Stage: Interactive 3D Personal Bio-Twin + Editorial AI Cockpit -->
     <div class="hero-stage">
       <div id="bio-twin-stage"></div>
       <div>
@@ -837,6 +851,7 @@
         <div id="studio-hero-anim"></div>
         <div>
           <div id="studio-hero-info"></div>
+          <div id="studio-workout-game-host"></div>
           <div class="player-bar">
             <div>
               <div class="muted" style="font-size:11.5px;">ตัวช่วยจับเวลาฝึกสด</div>

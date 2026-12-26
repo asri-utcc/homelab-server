@@ -4,11 +4,21 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#06090e">
-<title>โค้ชลดน้ำหนัก — วาฮิด Bio-OS (โหมดมือถือ)</title>
+<title>โค้ชลดน้ำหนัก — วาฮิด Bio-OS v4.0 (โหมดมือถือ)</title>
 <script src="/health-device-mode.js?v=20261226-1"></script>
 <link rel="stylesheet" href="/fonts/bio-fonts.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "/vendor/three/three.module.js",
+    "three/addons/": "/vendor/three/addons/"
+  }
+}
+</script>
 <script src="/lab-ux.js?v=20261216-1" defer></script>
 <script src="/health-animations.js?v=20261226-3"></script>
+<script src="/health-gamify.js?v=20261226-5"></script>
+<script type="module" src="/health-avatar-3d.js?v=20261226-5"></script>
 <style>
   :root {
     --bg: #06090F; --surface: #0C121D; --surface-2: #121B2B; --border: rgba(148,163,184,0.15);
@@ -186,6 +196,7 @@
   <!-- ── วันนี้ ── -->
   <section class="sec active" id="sec-today">
     <div class="banner" id="banner"></div>
+    <div id="mobileGamifyHost" style="margin-bottom:10px;"></div>
     <div class="card" id="aiCoachStrip" style="border-color:rgba(16,185,129,0.38);background:linear-gradient(135deg,rgba(16,185,129,0.10),rgba(13,20,33,0.96));display:none"></div>
     <div class="card">
       <div class="hero">
@@ -249,9 +260,12 @@
   <!-- ── Bio-OS AI & แอนิเมชัน ── -->
   <section class="sec" id="sec-bio">
     <div class="card" style="padding:12px;">
-      <div class="row" style="justify-content:space-between;margin-bottom:8px;">
-        <h3 style="margin:0;">🧬 หุ่นจำลอง Bio-Twin &amp; คลื่นหัวใจ ECG</h3>
-        <span class="mode-badge" id="bioReadinessBadge">Readiness —</span>
+      <div class="row" style="justify-content:space-between;margin-bottom:8px;flex-wrap:wrap;gap:6px;">
+        <h3 style="margin:0;">🧬 อวาตาร์ 3D Bio-Twin ของนายท่าน</h3>
+        <div class="row" style="gap:5px;">
+          <button type="button" class="btn sm cy" style="min-height:28px;padding:3px 9px;font-size:11.5px;" onclick="openMobileAvatarStudio()">📸 ปรับตัว 3D</button>
+          <span class="mode-badge" id="bioReadinessBadge">Readiness —</span>
+        </div>
       </div>
       <div id="mobileBioTwin"></div>
     </div>
@@ -691,21 +705,62 @@ function renderBioCanvases() {
   const latestBody = (D.weightLogs || []).find((x) => x.body)?.body || null;
   const ov = AI_DASH && AI_DASH.overview;
   const f = AI_DASH && AI_DASH.forensics;
+  const av = (AI_DASH && AI_DASH.avatar) || {};
   const latestHr = ov?.today?.heartRate?.latest || latestBody?.heartRate || f?.sensors?.hrHistoricalAvg || 76;
   if ($('mobileBioTwin')) {
-    WahidBioAnim.renderBioTwin($('mobileBioTwin'), {
-      currentKg: p.currentKg,
-      startKg: p.startKg,
-      goalKg: p.goalKg,
-      heightCm: D.settings.heightCm,
-      fatPct: latestBody ? latestBody.fatPct : null,
-      muscleKg: latestBody ? latestBody.muscleKg : null,
-      visceralFat: latestBody ? latestBody.visceralFat : null,
-      heartRate: latestHr,
-      targetWeeklyKg: D.targets.expectedWeeklyKg,
-      science: AI_DASH ? AI_DASH.science : null,
-      sleep: (f && f.sleep) || {},
-    });
+    if (window._mobBioMode !== '2d' && window.WahidAvatar3D) {
+      const host = $('mobileBioTwin');
+      if (!host.querySelector('#mob-bio-3d-wrap')) {
+        const minS = Math.min(p.goalKg, p.currentKg - 1);
+        const maxS = Math.max(p.currentKg, p.startKg);
+        host.innerHTML = `
+          <div class="row" style="justify-content:space-between;margin-bottom:7px;gap:6px;">
+            <div class="row" style="gap:5px;">
+              <button type="button" class="btn sm pri" style="min-height:26px;padding:3px 9px;font-size:11px;" onclick="window._mobBioMode='3d';renderBioCanvases()">🧬 3D ตัวผม</button>
+              <button type="button" class="btn sm ghost" style="min-height:26px;padding:3px 9px;font-size:11px;" onclick="window._mobBioMode='2d';if(window._mobBio3d){window._mobBio3d.cleanup();window._mobBio3d=null;}renderBioCanvases()">🫀 ECG 2D</button>
+            </div>
+            <span style="font-size:11.5px;color:#6EE7B7;font-weight:700;" id="mob3dKgLbl">${p.currentKg.toFixed(1)} กก.</span>
+          </div>
+          <div id="mob-bio-3d-wrap"></div>
+          <div style="margin-top:8px;">
+            <input type="range" id="mob3dSlider" min="${minS}" max="${maxS}" step="0.5" value="${p.currentKg}" style="width:100%;accent-color:#10D998;">
+            <div class="row" style="justify-content:space-between;font-size:11px;color:var(--muted);">
+              <span style="color:var(--emerald);font-weight:700;">🏆 เป้า ${p.goalKg} กก.</span>
+              <span>ลากจำลองหุ่น 3D ได้เลย</span>
+              <span>เริ่ม ${maxS.toFixed(1)} กก.</span>
+            </div>
+          </div>`;
+        window._mobBio3d = window.WahidAvatar3D.mountAvatarStage($('mob-bio-3d-wrap'), {
+          glbUrl: av.glbUrl, dna: av.dna, currentKg: p.currentKg, goalKg: p.goalKg, startKg: p.startKg,
+          height: 310, compact: true, animKey: 'idle', badge: '🧬 3D Bio-Twin (หมุนได้)',
+        });
+        $('mob3dSlider')?.addEventListener('input', (e) => {
+          const kg = Number(e.target.value);
+          if ($('mob3dKgLbl')) $('mob3dKgLbl').textContent = `${kg.toFixed(1)} กก.`;
+          window._mobBio3d?.setWeightKg(kg, p.goalKg, p.startKg);
+        });
+      } else {
+        window._mobBio3d?.applyDna(av.dna);
+      }
+    } else {
+      $('mobileBioTwin').innerHTML = `<div class="row" style="gap:5px;margin-bottom:7px;">
+        <button type="button" class="btn sm ghost" style="min-height:26px;padding:3px 9px;font-size:11px;" onclick="window._mobBioMode='3d';renderBioCanvases()">🧬 สลับเป็น 3D ตัวผม</button>
+        <button type="button" class="btn sm pri" style="min-height:26px;padding:3px 9px;font-size:11px;">🫀 สแกน ECG 2D</button>
+      </div><div id="mobBio2dInner"></div>`;
+      WahidBioAnim.renderBioTwin($('mobBio2dInner'), {
+        currentKg: p.currentKg,
+        startKg: p.startKg,
+        goalKg: p.goalKg,
+        heightCm: D.settings.heightCm,
+        fatPct: latestBody ? latestBody.fatPct : null,
+        muscleKg: latestBody ? latestBody.muscleKg : null,
+        visceralFat: latestBody ? latestBody.visceralFat : null,
+        heartRate: latestHr,
+        targetWeeklyKg: D.targets.expectedWeeklyKg,
+        science: AI_DASH ? AI_DASH.science : null,
+        sleep: (f && f.sleep) || {},
+      });
+    }
   }
   if ($('mobileCircadian') && f && f.sleep) {
     WahidBioAnim.renderCircadianDial($('mobileCircadian'), {
@@ -798,10 +853,37 @@ function renderBioTab() {
 async function toggleMobileHabit(habitId, done) {
   try {
     await api('/api/health-ai/habits/toggle', { method: 'POST', body: { habitId, done } });
+    if (done && window.WahidGamify) {
+      window.WahidGamify.playSfx('combo');
+      window.WahidGamify.haptic(20);
+      window.WahidGamify.floatPopup($('mobileHabitsList'), '+20 XP · ⚔️ −50 DMG!', '#10D998');
+      window._mobBio3d?.triggerCelebration();
+    }
     toast(done ? '✅ ยอดเยี่ยมครับนายท่าน บันทึกนิสัยแล้ว!' : 'ยกเลิกการติ๊กนิสัยแล้วครับ');
     load();
   } catch (e) { toast('อัปเดตนิสัยไม่สำเร็จ: ' + e.message); }
 }
+
+function openMobileAvatarStudio() {
+  if (!window.WahidGamify || !D) return;
+  const p = D.progress || {};
+  window.WahidGamify.openAvatarStudioModal({
+    avatarProfile: (AI_DASH && AI_DASH.avatar) || {},
+    currentKg: p.currentKg || 103.2,
+    goalKg: p.goalKg || 80.0,
+    startKg: p.startKg || 104.0,
+    onUpdated: (newProf) => {
+      if (AI_DASH) AI_DASH.avatar = newProf;
+      if (window._mobBio3d) { window._mobBio3d.loadModel(newProf.glbUrl); window._mobBio3d.applyDna(newProf.dna); }
+      if (window._mobEx3d) { window._mobEx3d.loadModel(newProf.glbUrl); window._mobEx3d.applyDna(newProf.dna); }
+      load();
+    },
+  });
+}
+window.addEventListener('wahid-avatar3d-ready', () => {
+  if ($('sec-bio')?.classList.contains('active')) renderBioCanvases();
+  if ($('sec-move')?.classList.contains('active')) renderMove();
+});
 
 async function runMobileDeepAnalyze() {
   const btn = $('btnMobAnalyze');
@@ -857,6 +939,12 @@ async function sendMobileChat(quickText) {
 }
 
 function renderAiCoachStrip() {
+  if ($('mobileGamifyHost') && window.WahidGamify && AI_DASH && AI_DASH.gamify) {
+    window.WahidGamify.renderGamifyArena($('mobileGamifyHost'), AI_DASH.gamify, {
+      compact: true,
+      onClaimed: () => load(),
+    });
+  }
   const box = $('aiCoachStrip');
   if (!box || !AI_DASH) return;
   const r = AI_DASH.readiness || { score: 0, grade: '—' };
@@ -1062,10 +1150,52 @@ function renderMove() {
   const guides = (AI_DASH && AI_DASH.exerciseGuides && AI_DASH.exerciseGuides.current) || [];
   if (activeMoveEx >= s.exercises.length) activeMoveEx = 0;
   const gCur = guides[activeMoveEx];
-  if ($('exAnimHero') && window.WahidBioAnim && gCur) {
-    $('exAnimHero').innerHTML = `<div id="mobileExCanvasStage"></div><div class="muted" style="margin-top:8px;line-height:1.55">🦵 <b>${esc(gCur.name)}</b> — ${esc(gCur.kneeSafe)}</div>`;
-    if (WahidBioAnim.mountExerciseStage) {
-      WahidBioAnim.mountExerciseStage($('mobileExCanvasStage'), gCur.animKey, { badge: `ท่า ${activeMoveEx + 1}/${s.exercises.length} · ${s.sets}×${gCur.reps}`, tempo: gCur.tempo, interactive: true, showBreathHud: true });
+  if ($('exAnimHero') && gCur) {
+    const av = (AI_DASH && AI_DASH.avatar) || {};
+    const prog = D.progress || {};
+    if (window._mobExGame) { try { window._mobExGame.destroy(); } catch (_) {} window._mobExGame = null; }
+    if (window._mobMoveMode !== '2d' && window.WahidAvatar3D) {
+      if (!$('exAnimHero').querySelector('#mob-ex-3d-stage')) {
+        $('exAnimHero').innerHTML = `
+          <div class="row" style="justify-content:space-between;margin-bottom:7px;gap:6px;">
+            <div class="row" style="gap:5px;">
+              <button type="button" class="btn sm pri" style="min-height:26px;padding:3px 9px;font-size:11px;" onclick="window._mobMoveMode='3d';renderMove()">🧬 3D ตัวผม</button>
+              <button type="button" class="btn sm ghost" style="min-height:26px;padding:3px 9px;font-size:11px;" onclick="window._mobMoveMode='2d';if(window._mobEx3d){window._mobEx3d.cleanup();window._mobEx3d=null;}renderMove()">📐 2D</button>
+            </div>
+            <button type="button" class="btn sm cy" style="min-height:26px;padding:3px 9px;font-size:11px;" onclick="openMobileAvatarStudio()">📸 ปรับ 3D</button>
+          </div>
+          <div id="mob-ex-3d-stage"></div>
+          <div id="mob-ex-game-bar"></div>
+          <div class="muted" id="mob-ex-caption" style="margin-top:8px;line-height:1.55"></div>`;
+        window._mobEx3d = window.WahidAvatar3D.mountAvatarStage($('mob-ex-3d-stage'), {
+          glbUrl: av.glbUrl, dna: av.dna, currentKg: prog.currentKg || 103.2, goalKg: prog.goalKg || 80.0, startKg: prog.startKg || 104.0,
+          height: 295, compact: true, animKey: gCur.animKey, badge: `ท่า ${activeMoveEx + 1}/${s.exercises.length} · ${s.sets}×${gCur.reps}`,
+        });
+      } else {
+        window._mobEx3d?.setExercise(gCur.animKey, `ท่า ${activeMoveEx + 1}/${s.exercises.length} · ${s.sets}×${gCur.reps}`);
+      }
+      if ($('mob-ex-caption')) $('mob-ex-caption').innerHTML = `🦵 <b>${esc(gCur.name)}</b> — ${esc(gCur.kneeSafe)}`;
+      if (window.WahidGamify && $('mob-ex-game-bar')) {
+        window._mobExGame = window.WahidGamify.mountWorkoutGameBar($('mob-ex-game-bar'), {
+          exercise: gCur,
+          onCelebrate: () => window._mobEx3d?.triggerCelebration(),
+          onSetCompleted: () => load(),
+          onWaterSip: () => load(),
+        });
+      }
+    } else if (window.WahidBioAnim) {
+      $('exAnimHero').innerHTML = `
+        <div class="row" style="gap:5px;margin-bottom:7px;">
+          <button type="button" class="btn sm ghost" style="min-height:26px;padding:3px 9px;font-size:11px;" onclick="window._mobMoveMode='3d';renderMove()">🧬 สลับเป็น 3D ตัวผม</button>
+          <button type="button" class="btn sm pri" style="min-height:26px;padding:3px 9px;font-size:11px;">📐 2D</button>
+        </div>
+        <div id="mobileExCanvasStage"></div><div id="mob-ex-game-bar"></div><div class="muted" style="margin-top:8px;line-height:1.55">🦵 <b>${esc(gCur.name)}</b> — ${esc(gCur.kneeSafe)}</div>`;
+      if (WahidBioAnim.mountExerciseStage) {
+        WahidBioAnim.mountExerciseStage($('mobileExCanvasStage'), gCur.animKey, { badge: `ท่า ${activeMoveEx + 1}/${s.exercises.length} · ${s.sets}×${gCur.reps}`, tempo: gCur.tempo, interactive: true, showBreathHud: true });
+      }
+      if (window.WahidGamify && $('mob-ex-game-bar')) {
+        window._mobExGame = window.WahidGamify.mountWorkoutGameBar($('mob-ex-game-bar'), { exercise: gCur, onSetCompleted: () => load(), onWaterSip: () => load() });
+      }
     }
   }
   $('exList').innerHTML = s.exercises.map((x, i) => `<div class="ex" style="${i === activeMoveEx ? 'background:rgba(16,185,129,0.08);border-radius:10px;padding:9px 8px;' : ''}">
@@ -1227,7 +1357,17 @@ async function saveSettings() {
 async function testNotify() { try { await api('/api/weight/test-notify', { method: 'POST', body: {} }); toast('ส่งแจ้งเตือนทดสอบแล้ว'); } catch (e) { toast(e.message); } }
 
 // ── Actions ──
-async function water(ml) { try { await api('/api/weight/water', { method: 'POST', body: { ml } }); load(); } catch (e) { toast(e.message); } }
+async function water(ml) {
+  try {
+    await api('/api/weight/water', { method: 'POST', body: { ml } });
+    if (window.WahidGamify) {
+      window.WahidGamify.playSfx('water');
+      window.WahidGamify.haptic(18);
+      window.WahidGamify.floatPopup($('waterGlass'), `💧 +${ml} มล. · +10 XP!`, '#38BDF8');
+    }
+    load();
+  } catch (e) { toast(e.message); }
+}
 async function delWeight(id, kg) {
   if (!confirm(`ลบน้ำหนัก ${kg} กก. นี้ใช่ไหมครับ?\n(ถ้ามาจากเครื่องชั่ง จะไม่ถูกดึงกลับมาอีก)`)) return;
   try { await api(`/api/weight/weights/${id}`, { method: 'DELETE' }); toast('ลบแล้วครับ'); load(); } catch (e) { toast(e.message); }

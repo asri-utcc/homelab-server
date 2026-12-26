@@ -69,11 +69,171 @@
   let activeTab = 'command';
   let activePhaseView = 0;
   let selectedExIdx = 0;
+  let bioTwinMode = '3d'; // '3d' | '2d'
+  let studioMode = '3d';  // '3d' | '2d'
+  let bio3dStage = null;
+  let studio3dStage = null;
+  let workoutGameCtrl = null;
+  let bio3dSimRaf = null;
   let workoutPlayer = { active: false, exIdx: 0, setNum: 1, mode: 'work', timerSec: 0, interval: null, sound: true };
   let stopBreathingFn = null;
   let mealDraft = null;
   let autoRefreshTimer = null;
   let initialTabApplied = false;
+
+  function openMyAvatarStudio() {
+    if (!window.WahidGamify || !DASH) return;
+    const p = DASH.weight?.progress || {};
+    window.WahidGamify.openAvatarStudioModal({
+      avatarProfile: DASH.avatar || {},
+      currentKg: p.currentKg || 103.2,
+      goalKg: p.goalKg || 80.0,
+      startKg: p.startKg || 104.0,
+      onUpdated: (newProf) => {
+        if (DASH) DASH.avatar = newProf;
+        if (bio3dStage) {
+          bio3dStage.loadModel(newProf.glbUrl, newProf.isCustomGlb ? `🎭 ${newProf.customGlbLabel}` : '🧬 3D Bio-Twin ส่วนตัว');
+          bio3dStage.applyDna(newProf.dna);
+        }
+        if (studio3dStage) {
+          studio3dStage.loadModel(newProf.glbUrl);
+          studio3dStage.applyDna(newProf.dna);
+        }
+        loadDashboard();
+      },
+    });
+  }
+  $('btn-open-avatar-studio')?.addEventListener('click', openMyAvatarStudio);
+
+  window.addEventListener('wahid-avatar3d-ready', () => {
+    if (!DASH) return;
+    if (bioTwinMode === '3d' && !bio3dStage) renderBioTwinHero();
+    if (studioMode === '3d' && activeTab === 'studio' && !studio3dStage) renderStudioTab();
+  });
+
+  function renderBioTwinHero() {
+    const host = $('bio-twin-stage');
+    if (!host || !DASH) return;
+    const { weight: w, overview: ov, forensics: f, avatar: av } = DASH;
+    const latestBody = (w.weightLogs || []).find((x) => x.body)?.body || null;
+    const latestHr = ov?.today?.heartRate?.latest || latestBody?.heartRate || f?.sensors?.hrHistoricalAvg || 76;
+    const currentKg = Number(w.progress.currentKg || 103.2);
+    const goalKg = Number(w.progress.goalKg || 80.0);
+    const startKg = Number(w.progress.startKg || Math.max(currentKg, 104));
+    const heightCm = Number(w.settings.heightCm || 172);
+
+    if (bio3dSimRaf) { cancelAnimationFrame(bio3dSimRaf); bio3dSimRaf = null; }
+
+    if (bioTwinMode === '3d' && window.WahidAvatar3D) {
+      const minSlider = Math.min(goalKg, currentKg - 1);
+      const maxSlider = Math.max(currentKg, startKg);
+      if (bio3dStage) { try { bio3dStage.cleanup(); } catch (_) {} bio3dStage = null; }
+      host.innerHTML = `
+        <div style="display:flex;flex-direction:column;gap:10px;padding:12px;border-radius:20px;background:linear-gradient(155deg,rgba(12,18,29,0.96),rgba(10,24,32,0.92));border:1px solid rgba(16,217,152,0.28);">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
+            <div style="display:flex;gap:5px;">
+              <button type="button" class="chip-btn active" data-bt-mode="3d" style="padding:4px 10px;font-size:11.5px;">🧬 3D ตัวผม</button>
+              <button type="button" class="chip-btn" data-bt-mode="2d" style="padding:4px 10px;font-size:11.5px;">🫀 สแกน ECG</button>
+            </div>
+            <div style="display:flex;gap:5px;flex-wrap:wrap;">
+              ${av?.futurePortraitUrl ? `<button type="button" class="chip-btn" id="bt-view-future" style="padding:4px 9px;font-size:11.5px;border-color:rgba(245,176,65,0.45);color:#FDE68A;">✨ ภาพร่าง ${goalKg} กก.</button>` : ''}
+              <button type="button" class="chip-btn" id="bt-customize-3d" style="padding:4px 10px;font-size:11.5px;border-color:rgba(56,189,248,0.45);color:#BAE6FD;">📸 อัปโหลดรูป / ปรับ 3D</button>
+            </div>
+          </div>
+          <div id="bio-twin-3d-canvas"></div>
+          <div style="padding:10px 12px;border-radius:14px;background:rgba(7,12,22,0.72);border:1px solid rgba(148,163,184,0.14);">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;margin-bottom:6px;">
+              <span>จำลองสัดส่วน 3D: <strong id="bt3d-kg-val" style="color:#6EE7B7;font-size:13.5px;">${currentKg.toFixed(1)} กก.</strong> <span class="muted" id="bt3d-bmi-val">(BMI ${(currentKg / ((heightCm / 100) ** 2)).toFixed(1)})</span></span>
+              <button type="button" class="btn btn--sm btn--primary" id="bt3d-play-sim" style="padding:4px 10px;min-height:28px;font-size:11.5px;">▶ จำลองสู่ ${goalKg} กก.</button>
+            </div>
+            <input type="range" id="bt3d-weight-slider" min="${minSlider}" max="${maxSlider}" step="0.5" value="${currentKg}" style="width:100%;accent-color:#10D998;cursor:pointer;">
+            <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-top:4px;">
+              <span style="color:#10D998;font-weight:700;">🏆 เป้า ${goalKg} กก.</span>
+              <span id="bt3d-knee-val">ลดแรงกดเข่าได้อีก −${Math.round(Math.max(0, currentKg - goalKg) * 40) / 10} กก./ก้าว</span>
+              <span>เริ่ม ${maxSlider.toFixed(1)} กก.</span>
+            </div>
+          </div>
+        </div>`;
+
+      bio3dStage = window.WahidAvatar3D.mountAvatarStage($('bio-twin-3d-canvas'), {
+        glbUrl: av?.glbUrl,
+        dna: av?.dna,
+        currentKg,
+        goalKg,
+        startKg,
+        height: 360,
+        animKey: 'idle',
+        badge: av?.isCustomGlb ? `🎭 ${av.customGlbLabel || '3D Avatar ส่วนตัว'}` : '🧬 3D Bio-Twin (หมุน 360°)',
+      });
+
+      const slider = $('bt3d-weight-slider');
+      const syncSlider = (kg) => {
+        const bmi = kg / ((heightCm / 100) ** 2);
+        const knee = Math.round(Math.max(0, startKg - kg) * 40) / 10;
+        if ($('bt3d-kg-val')) $('bt3d-kg-val').textContent = `${kg.toFixed(1)} กก.`;
+        if ($('bt3d-bmi-val')) $('bt3d-bmi-val').textContent = `(BMI ${bmi.toFixed(1)})`;
+        if ($('bt3d-knee-val')) $('bt3d-knee-val').textContent = `เข่าเบาลง −${knee} กก./ก้าว`;
+        bio3dStage?.setWeightKg(kg, goalKg, startKg);
+      };
+      slider?.addEventListener('input', () => syncSlider(Number(slider.value)));
+      $('bt3d-play-sim')?.addEventListener('click', () => {
+        if (bio3dSimRaf) { cancelAnimationFrame(bio3dSimRaf); bio3dSimRaf = null; }
+        const from = Number(slider.value);
+        const to = Math.abs(from - goalKg) < 0.8 ? currentKg : goalKg;
+        const t0 = performance.now();
+        const dur = 2400;
+        if (window.WahidGamify) window.WahidGamify.playSfx('combo');
+        const step = (now) => {
+          const u = Math.min(1, (now - t0) / dur);
+          const e = u * u * (3 - 2 * u);
+          const kg = from + (to - from) * e;
+          if (slider) slider.value = kg.toFixed(1);
+          syncSlider(kg);
+          if (u < 1) bio3dSimRaf = requestAnimationFrame(step);
+          else {
+            bio3dSimRaf = null;
+            if (to <= goalKg + 0.5) bio3dStage?.triggerCelebration();
+          }
+        };
+        bio3dSimRaf = requestAnimationFrame(step);
+      });
+      host.querySelectorAll('[data-bt-mode]').forEach((b) => b.addEventListener('click', () => {
+        bioTwinMode = b.dataset.btMode;
+        renderBioTwinHero();
+      }));
+      $('bt-customize-3d')?.addEventListener('click', openMyAvatarStudio);
+      $('bt-view-future')?.addEventListener('click', openMyAvatarStudio);
+      return;
+    }
+
+    // 2D Holographic ECG Scanner Mode (also clean fallback)
+    if (bio3dStage) { try { bio3dStage.cleanup(); } catch (_) {} bio3dStage = null; }
+    host.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:8px;flex-wrap:wrap;">
+      <div style="display:flex;gap:5px;">
+        <button type="button" class="chip-btn" data-bt-mode="3d" style="padding:4px 10px;font-size:11.5px;">🧬 3D ตัวผม</button>
+        <button type="button" class="chip-btn active" data-bt-mode="2d" style="padding:4px 10px;font-size:11.5px;">🫀 สแกน ECG</button>
+      </div>
+      <button type="button" class="chip-btn" id="bt-customize-2d" style="padding:4px 10px;font-size:11.5px;border-color:rgba(56,189,248,0.45);color:#BAE6FD;">📸 อัปโหลดรูป / ปรับ 3D</button>
+    </div><div id="bio-twin-2d-inner"></div>`;
+    host.querySelectorAll('[data-bt-mode]').forEach((b) => b.addEventListener('click', () => {
+      bioTwinMode = b.dataset.btMode;
+      renderBioTwinHero();
+    }));
+    $('bt-customize-2d')?.addEventListener('click', openMyAvatarStudio);
+    WahidBioAnim.renderBioTwin($('bio-twin-2d-inner'), {
+      currentKg,
+      startKg,
+      goalKg,
+      heightCm,
+      fatPct: latestBody ? latestBody.fatPct : null,
+      muscleKg: latestBody ? latestBody.muscleKg : null,
+      visceralFat: latestBody ? latestBody.visceralFat : null,
+      heartRate: latestHr,
+      targetWeeklyKg: w.targets.expectedWeeklyKg,
+      science: DASH.science || null,
+      sleep: f.sleep || {},
+    });
+  }
 
   // ── Workspace Tab Switcher ────────────────────────────────────────────────
   function switchTab(tab) {
@@ -83,6 +243,9 @@
     document.querySelectorAll('[data-bio-tab]').forEach((b) => b.classList.toggle('active', b.dataset.bioTab === tab));
     document.querySelectorAll('[data-bio-pane]').forEach((p) => p.classList.toggle('active', p.dataset.bioPane === tab));
     history.replaceState(null, '', `#${tab}`);
+    if (tab === 'studio') {
+      setTimeout(() => { if (DASH) renderStudioTab(); }, 30);
+    }
     if (tab === 'settings' && window.WahidSettingsStudio) {
       window.WahidSettingsStudio.load();
     }
@@ -212,20 +375,18 @@
     // 1. Wahid AI Orb
     WahidBioAnim.renderWahidOrb($('wahid-orb'), { status: r.status, thinking: false, size: 52 });
 
-    // 2. Bio-Twin Volumetric Interactive Anatomical Scanner + Live ECG
-    WahidBioAnim.renderBioTwin($('bio-twin-stage'), {
-      currentKg: w.progress.currentKg,
-      startKg: w.progress.startKg,
-      goalKg: w.progress.goalKg,
-      heightCm: w.settings.heightCm,
-      fatPct: latestBody ? latestBody.fatPct : null,
-      muscleKg: latestBody ? latestBody.muscleKg : null,
-      visceralFat: latestBody ? latestBody.visceralFat : null,
-      heartRate: latestHr,
-      targetWeeklyKg: w.targets.expectedWeeklyKg,
-      science: DASH.science || null,
-      sleep: f.sleep || {},
-    });
+    // 1b. Interactive RPG Gamification Arena (Streak Flame + Level/XP + Visceral Boss HP + Daily Quests)
+    if (window.WahidGamify && DASH.gamify && $('gamify-arena-host')) {
+      window.WahidGamify.renderGamifyArena($('gamify-arena-host'), DASH.gamify, {
+        onClaimed: () => {
+          bio3dStage?.triggerCelebration();
+          loadDashboard();
+        },
+      });
+    }
+
+    // 2. Bio-Twin 3D Personal Avatar OR Holographic ECG Scanner
+    renderBioTwinHero();
 
     // 2b. Borderless Global Science Telemetry Rail
     renderScienceRail();
@@ -379,6 +540,12 @@
       b.addEventListener('click', async () => {
         try {
           const out = await api('/api/health-ai/habits/toggle', { method: 'POST', body: { habitId: Number(b.dataset.toggleHabit) } });
+          if (out.done && window.WahidGamify) {
+            window.WahidGamify.playSfx('combo');
+            window.WahidGamify.haptic(20);
+            window.WahidGamify.floatPopup(b, '+20 XP · ⚔️ −50 DMG!', '#10D998');
+            bio3dStage?.triggerCelebration();
+          }
           toast(out.done ? `✅ เยี่ยมมากครับ! ทำนิสัย "${out.title}" สำเร็จแล้ว` : `↩ ยกเลิกติ๊ก "${out.title}"`);
           loadDashboard();
         } catch (err) { toast('❌ ' + err.message); }
@@ -428,18 +595,81 @@
     if (selectedExIdx >= list.length) selectedExIdx = 0;
     const cur = list[selectedExIdx];
 
-    // Hero Animated Exercise Stage (Interactive Articulated Biomechanics Canvas!)
-    if (WahidBioAnim.mountExerciseStage) {
-      WahidBioAnim.mountExerciseStage($('studio-hero-anim'), cur.animKey, {
-        badge: `ท่าที่ ${selectedExIdx + 1}/${list.length} · ${cur.sets} เซ็ต × ${cur.reps}`,
-        tempo: cur.tempo,
-        interactive: true,
-        showBreathHud: true,
-      });
-    } else {
-      $('studio-hero-anim').innerHTML = WahidBioAnim.renderExerciseSvg(cur.animKey, {
-        badge: `ท่าที่ ${selectedExIdx + 1}/${list.length} · ${cur.sets} เซ็ต × ${cur.reps}`,
-        tempo: cur.tempo,
+    // Hero Animated Exercise Stage: Interactive 3D Personal Avatar (ALL 18 Exercises!) OR 2D Biomechanics
+    const heroBox = $('studio-hero-anim');
+    const av = DASH.avatar || {};
+    const prog = w.progress || {};
+    if (studio3dStage && studioMode !== '3d') { try { studio3dStage.cleanup(); } catch (_) {} studio3dStage = null; }
+
+    if (studioMode === '3d' && window.WahidAvatar3D && heroBox) {
+      if (!heroBox.querySelector('#studio-3d-host')) {
+        heroBox.innerHTML = `
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px;flex-wrap:wrap;">
+            <div style="display:flex;gap:5px;">
+              <button type="button" class="chip-btn active" data-st-mode="3d" style="padding:4px 10px;font-size:11.5px;">🧬 อวาตาร์ 3D ตัวผม</button>
+              <button type="button" class="chip-btn" data-st-mode="2d" style="padding:4px 10px;font-size:11.5px;">📐 2D ชีวกลศาสตร์</button>
+            </div>
+            <button type="button" class="chip-btn" id="st-customize-3d" style="padding:4px 10px;font-size:11.5px;border-color:rgba(56,189,248,0.45);color:#BAE6FD;">📸 ปรับรูป/ชุด 3D</button>
+          </div>
+          <div id="studio-3d-host"></div>`;
+        heroBox.querySelectorAll('[data-st-mode]').forEach((b) => b.addEventListener('click', () => {
+          studioMode = b.dataset.stMode;
+          if (studio3dStage) { try { studio3dStage.cleanup(); } catch (_) {} studio3dStage = null; }
+          renderStudioTab();
+        }));
+        $('st-customize-3d')?.addEventListener('click', openMyAvatarStudio);
+        studio3dStage = window.WahidAvatar3D.mountAvatarStage($('studio-3d-host'), {
+          glbUrl: av.glbUrl,
+          dna: av.dna,
+          currentKg: prog.currentKg || 103.2,
+          goalKg: prog.goalKg || 80.0,
+          startKg: prog.startKg || 104.0,
+          height: 360,
+          animKey: cur.animKey,
+          badge: `ท่าที่ ${selectedExIdx + 1}/${list.length} · ${cur.sets}×${cur.reps}`,
+        });
+      } else {
+        studio3dStage?.setExercise(cur.animKey, `ท่าที่ ${selectedExIdx + 1}/${list.length} · ${cur.sets}×${cur.reps}`);
+      }
+    } else if (heroBox) {
+      heroBox.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px;flex-wrap:wrap;">
+          <div style="display:flex;gap:5px;">
+            <button type="button" class="chip-btn" data-st-mode="3d" style="padding:4px 10px;font-size:11.5px;">🧬 อวาตาร์ 3D ตัวผม</button>
+            <button type="button" class="chip-btn active" data-st-mode="2d" style="padding:4px 10px;font-size:11.5px;">📐 2D ชีวกลศาสตร์</button>
+          </div>
+          <button type="button" class="chip-btn" id="st-customize-2d" style="padding:4px 10px;font-size:11.5px;border-color:rgba(56,189,248,0.45);color:#BAE6FD;">📸 ปรับรูป/ชุด 3D</button>
+        </div>
+        <div id="studio-2d-inner"></div>`;
+      heroBox.querySelectorAll('[data-st-mode]').forEach((b) => b.addEventListener('click', () => {
+        studioMode = b.dataset.stMode;
+        renderStudioTab();
+      }));
+      $('st-customize-2d')?.addEventListener('click', openMyAvatarStudio);
+      if (WahidBioAnim.mountExerciseStage) {
+        WahidBioAnim.mountExerciseStage($('studio-2d-inner'), cur.animKey, {
+          badge: `ท่าที่ ${selectedExIdx + 1}/${list.length} · ${cur.sets} เซ็ต × ${cur.reps}`,
+          tempo: cur.tempo,
+          interactive: true,
+          showBreathHud: true,
+        });
+      }
+    }
+
+    // Mount Interactive Guided Workout Game Console right beside the 3D Avatar!
+    if (workoutGameCtrl) { try { workoutGameCtrl.destroy(); } catch (_) {} workoutGameCtrl = null; }
+    if (window.WahidGamify && $('studio-workout-game-host')) {
+      workoutGameCtrl = window.WahidGamify.mountWorkoutGameBar($('studio-workout-game-host'), {
+        exercise: cur,
+        onCelebrate: () => studio3dStage?.triggerCelebration(),
+        onSetCompleted: (j) => {
+          if (DASH && j.gamify) DASH.gamify = j.gamify;
+          if ($('gamify-arena-host') && j.gamify) window.WahidGamify.renderGamifyArena($('gamify-arena-host'), j.gamify);
+        },
+        onWaterSip: () => loadDashboard(),
+        onExerciseCompleted: () => {
+          toast(`🏆 จบท่า "${cur.name}" ครบทุกเซ็ตแล้วครับ! ไปท่าถัดไปได้เลย`);
+        },
       });
     }
     $('studio-hero-info').innerHTML = `
@@ -874,15 +1104,20 @@
     if (action === 'add_water') return addWaterMl(250);
   }
 
-  async function addWaterMl(ml) {
+  async function addWaterMl(ml, anchorEl = null) {
     try {
       const r = await api('/api/weight/water', { method: 'POST', body: { ml } });
+      if (window.WahidGamify) {
+        window.WahidGamify.playSfx('water');
+        window.WahidGamify.haptic(18);
+        window.WahidGamify.floatPopup(anchorEl || $('cmd-water-vessel'), `💧 +${ml} มล. · +10 XP!`, '#38BDF8');
+      }
       toast(`💧 บันทึกน้ำแล้ว (รวมวันนี้ ${fmt(r.water)} มล.)`);
       loadDashboard();
     } catch (err) { toast('❌ ' + err.message); }
   }
   document.querySelectorAll('[data-water-ml]').forEach((b) => {
-    b.addEventListener('click', () => addWaterMl(Number(b.dataset.waterMl)));
+    b.addEventListener('click', (e) => addWaterMl(Number(b.dataset.waterMl), e.currentTarget));
   });
 
   // ── v3.0 Global Science Rail, 5-Mode AI Protocols & If-Then Armor ────────

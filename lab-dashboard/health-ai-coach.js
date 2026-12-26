@@ -20,6 +20,7 @@ const { execFile } = require('child_process');
 const personalDb = require('./personal-db-manager');
 const weightCoachMod = require('./weight-coach-manager');
 const healthScience = require('./health-science-engine');
+const { createHealthAvatarGamify } = require('./health-avatar-gamify');
 
 const GEMINI_DIR = process.env.HOMELAB_DATA_DIR
     || (fs.existsSync('/home/dev/.gemini') ? '/home/dev/.gemini' : path.join(require('os').homedir(), '.gemini'));
@@ -1489,6 +1490,7 @@ function createHealthAiCoach({
     logger = console,
 } = {}) {
     let timer = null;
+    const avatarGamify = createHealthAvatarGamify({ logger });
 
     function sendTelegramHtml(html) {
         if (typeof telegramSender === 'function') {
@@ -1606,10 +1608,12 @@ function createHealthAiCoach({
         const restOverride = Number(weight.settings.workoutRestSec) || null;
         const allGuides = EXERCISE_GUIDES.map((g) => (restOverride ? { ...g, restSec: restOverride } : g));
         const currentExercises = allGuides.filter((g) => g.phase === phaseNum);
+        const gamify = avatarGamify.buildGamifyState({ weight, habits, forensics }, date);
+        const avatar = avatarGamify.getAvatarProfile();
 
         return {
             ok: true,
-            version: '3.0',
+            version: '4.0',
             date,
             generatedAt: Date.now(),
             profile: overview.profile,
@@ -1622,6 +1626,8 @@ function createHealthAiCoach({
             science,
             habits,
             ifThenPlans,
+            avatar,
+            gamify,
             aiAnalysis: cachedAi || fallbackAi,
             aiAnalysisIsFreshToday: !!(cachedAi && cachedAi.date === date && !cachedAi.isFallback),
             exerciseGuides: {
@@ -2446,6 +2452,20 @@ function createHealthAiCoach({
     // ── HTTP Routes (/api/health-ai/*) ───────────────────────────────────────
     async function handle(req, res, p, url, { sendJson, readJsonBody }) {
         try {
+            if (p.startsWith('/api/health-ai/avatar') || p.startsWith('/api/health-ai/gamify')) {
+                const handled = await avatarGamify.handle(req, res, p, url, {
+                    sendJson,
+                    readJsonBody,
+                    getDashboardSummary: () => {
+                        const ov = personalDb.buildOverview();
+                        const w = weightCoachMod.buildToday(bkkDate());
+                        const hb = listHabits(bkkDate());
+                        const fr = analyzeForensics(bkkDate(), ov, w);
+                        return { weight: w, habits: hb, forensics: fr };
+                    },
+                });
+                if (handled) return true;
+            }
             if (req.method === 'GET' && p === '/api/health-ai/dashboard') {
                 res.setHeader('Cache-Control', 'no-store');
                 const date = /^\d{4}-\d{2}-\d{2}$/.test(url.searchParams.get('date') || '') ? url.searchParams.get('date') : bkkDate();
@@ -2655,6 +2675,7 @@ function createHealthAiCoach({
         onMealLogged,
         onWeightLogged,
         tickInterventions,
+        avatarGamify,
     };
 }
 

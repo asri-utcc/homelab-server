@@ -362,7 +362,7 @@ test('Bio-OS v3.0 global science bundle, If-Then plans, and 5 AI coaching protoc
     const dash = coach.buildDashboard();
 
     // 1. Global Science Bundle checks
-    assert.equal(dash.version, '3.0');
+    assert.equal(dash.version, '4.0');
     assert.ok(dash.science);
     assert.ok(dash.science.hallModel.projections.continuousCurve.length >= 6);
     assert.ok(dash.science.hallModel.projections.matadorCurve.length >= 6);

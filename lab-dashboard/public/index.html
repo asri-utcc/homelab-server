@@ -1540,6 +1540,14 @@ if (/HomelabAndroid/i.test(navigator.userAgent || '')) document.documentElement.
 
       <div class="settings-shell">
         <nav class="settings-nav" id="settings-nav" aria-label="หมวดหมู่การตั้งค่า">
+          <button type="button" class="settings-nav__item" data-settings-tab="persona">
+            <span class="settings-nav__icon">🎭</span>
+            <span class="settings-nav__text">
+              <strong>ตัวตนผู้ช่วย (Personas)</strong>
+              <small>สลับวาฮิด / ไอ้เท่ง &amp; เพิ่มตัวตนใหม่</small>
+            </span>
+            <span class="badge badge--ok settings-nav__badge" id="nav-persona-badge">วาฮิด</span>
+          </button>
           <button type="button" class="settings-nav__item is-active" data-settings-tab="brain">
             <span class="settings-nav__icon">🧠</span>
             <span class="settings-nav__text">
@@ -1586,6 +1594,17 @@ if (/HomelabAndroid/i.test(navigator.userAgent || '')) document.documentElement.
         </nav>
 
         <div class="settings-panels" id="settings-panels">
+          <!-- Group 0: AI Personas Switcher & Studio -->
+          <div class="settings-group" data-settings-group="persona">
+            <div class="settings-group-head">
+              <div>
+                <h3>🎭 ตัวตนผู้ช่วย AI (Persona Studio)</h3>
+                <p>สลับบุคลิกผู้ช่วย (วาฮิด · ไอ้เท่ง · หรือสร้างตัวตนใหม่) พร้อมซิงก์เสียงพูดและโหมดโทรปลุก/เตือนทั้งระบบ</p>
+              </div>
+            </div>
+            <div id="dash-persona-studio-mount"></div>
+          </div>
+
           <!-- Group 1: Central Brain AI & Quota Control -->
           <div class="settings-group is-active" data-settings-group="brain">
             <div class="settings-group-head">
@@ -2571,6 +2590,7 @@ if (/HomelabAndroid/i.test(navigator.userAgent || '')) document.documentElement.
 </nav>
 
 <script src="/prefs-sync.js?v=20261226-prefs1" defer></script>
+<script src="/persona-studio.js?v=20261226-p1" defer></script>
 <script src="/ai-think-sounds.js?v=20261212-perf1" defer></script>
 <script src="/warp-fx.js?v=20261212-perf1" defer></script>
 <script src="/push-client.js?v=20261212-perf1" defer></script>

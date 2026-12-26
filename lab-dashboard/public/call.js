@@ -21,8 +21,17 @@
   };
 
   let cfg = null;
+  const DEFAULT_PERSONA = {
+    id: 'wahid', name: 'วาฮิด', emoji: '🎩', accent: '#00e5ff',
+    callerName: 'วาฮิด (Homelab)', userTitle: 'นายท่าน', selfPronoun: 'บ่าว',
+    voice: { liveVoice: 'Charon', liteVoice: 'vachana:th_m_1', speed: 1.0 },
+    greetingCall: 'สวัสดีขอรับ นายท่าน มีสิ่งใดให้บ่าววาฮิดรับใช้ครับ',
+    switchAckCall: 'ขอรับ นายท่าน บ่าววาฮิดกลับมารับสายแล้วครับ',
+  };
+  const personaBc = (typeof BroadcastChannel !== 'undefined') ? new BroadcastChannel('homelab-persona') : null;
   const st = {
     inCall: false, mode: prefs.mode, muted: false, startedAt: 0, liveSegmentStartedAt: 0, costThb: 0,
+    persona: { ...DEFAULT_PERSONA }, personas: [DEFAULT_PERSONA], switchingPersona: false,
     usage: { textIn: 0, audioIn: 0, videoIn: 0, textOut: 0, audioOut: 0 }, turnUsage: null,
     video: false, videoKind: '', facing: 'user', camStream: null, screenStream: null, frameTimer: null, shareAskTimer: null,
     micStream: null, wakeLock: null, taskTimer: null, tickTimer: null, announced: new Set(),
@@ -67,13 +76,117 @@
     const thb = st.costThb + liveThb;
     $('costNow').textContent = `฿${thb.toFixed(thb < 1 ? 3 : 2)}`;
   }
+  function activePersona() { return st.persona || DEFAULT_PERSONA; }
+  function renderPersonaPills() {
+    const box = $('personaPills');
+    if (box) {
+      box.innerHTML = '';
+      for (const p of (st.personas || [])) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `persona-pill${p.id === activePersona().id ? ' on' : ''}`;
+        if (p.accent) btn.style.setProperty('--p-accent', p.accent);
+        btn.textContent = `${p.emoji || '🎭'} ${p.name}`;
+        btn.title = p.shortTitle || p.name;
+        btn.onclick = () => {
+          if (p.id !== activePersona().id) hotSwitchPersona(p.id, 'แตะเลือกหน้าจอ');
+        };
+        box.appendChild(btn);
+      }
+    }
+    const sel = $('optPersona');
+    if (sel) {
+      sel.innerHTML = (st.personas || []).map((p) =>
+        `<option value="${p.id}"${p.id === activePersona().id ? ' selected' : ''}>${p.emoji || '🎭'} ${p.name} — ${p.shortTitle || ''}</option>`
+      ).join('');
+    }
+  }
+  function applyPersonaUI(p, { syncVoice = false } = {}) {
+    if (!p || !p.id) return;
+    st.persona = Object.assign({}, DEFAULT_PERSONA, p, { voice: Object.assign({}, DEFAULT_PERSONA.voice, p.voice || {}) });
+    const cur = st.persona;
+    const whoEl = $('whoName') || document.querySelector('.who');
+    if (whoEl) whoEl.textContent = `${cur.emoji || ''} ${cur.name}`.trim();
+    document.title = `📞 AI Call · ${cur.name}`;
+    const btnScreen = $('btnScreen');
+    if (btnScreen) btnScreen.title = `แชร์หน้าจอให้${cur.name}ดู`;
+    const shareAsk = $('shareAsk');
+    if (shareAsk) shareAsk.textContent = `🖥️ แตะเพื่อแชร์หน้าจอให้${cur.name}ดู`;
+    if (cur.accent) document.documentElement.style.setProperty('--persona-accent', cur.accent);
+    if ('mediaSession' in navigator && navigator.mediaSession.metadata) {
+      try { navigator.mediaSession.metadata.title = `สายกับ${cur.name}`; } catch (_) {}
+    }
+    if (syncVoice && cur.voice) {
+      if (cur.voice.liveVoice) prefs.liveVoice = cur.voice.liveVoice;
+      if (cur.voice.liteVoice) prefs.liteVoice = cur.voice.liteVoice;
+      if (typeof cur.voice.speed === 'number' && Number.isFinite(cur.voice.speed)) prefs.liteSpeed = cur.voice.speed;
+      savePrefs();
+      if ($('optLiveVoice') && cur.voice.liveVoice) $('optLiveVoice').value = cur.voice.liveVoice;
+      if ($('optLiteVoice') && cur.voice.liteVoice) $('optLiteVoice').value = cur.voice.liteVoice;
+      if ($('optLiteSpeed') && cur.voice.speed) {
+        const closest = ['0.9', '1', '1.1', '1.2'].reduce((a, b) => (Math.abs(Number(b) - cur.voice.speed) < Math.abs(Number(a) - cur.voice.speed) ? b : a));
+        $('optLiteSpeed').value = closest;
+      }
+    }
+    renderPersonaPills();
+  }
+  async function hotSwitchPersona(targetOrObj, reason = '', { alreadySwitched = false } = {}) {
+    if (st.switchingPersona) return;
+    st.switchingPersona = true;
+    try {
+      let newP = (targetOrObj && typeof targetOrObj === 'object') ? targetOrObj : null;
+      if (!alreadySwitched) {
+        const id = newP ? newP.id : String(targetOrObj || '').trim();
+        const res = await api('/api/personas/active', { id, syncVoice: true, source: 'call-ui' });
+        if (!res || !res.ok || !res.active) throw new Error((res && res.error) || 'สลับตัวตนไม่สำเร็จ');
+        newP = res.active;
+        if (Array.isArray(res.personas)) st.personas = res.personas;
+      }
+      applyPersonaUI(newP, { syncVoice: true });
+      try { if (personaBc) personaBc.postMessage({ type: 'persona-changed', persona: newP }); } catch (_) {}
+      addCap('sys', `🎭 สลับตัวตนเป็น ${newP.emoji || ''} ${newP.name}${reason ? ` (${reason})` : ''}`);
+      toast(`${newP.emoji || '🎭'} สลับเป็น "${newP.name}" แล้ว`, 2800);
+
+      if (st.inCall && st.mode === 'live') {
+        flushLiveTurnHistory();
+        const handoffContext = buildHandoffContext(st.history);
+        const historySnapshot = st.history.slice(-12);
+        await reportAndResetLiveUsage();
+        stopLive();
+        st.liveSegmentStartedAt = Date.now();
+        await startLive(`[ระบบ] เพิ่งสลับตัวตนผู้ช่วยกลางสายมาเป็น "${newP.name}" แล้ว ให้${newP.name}ทักทายรับช่วงต่อทันทีตามบุคลิกของตัวเองสั้นๆ 1 ประโยค`, {
+          handoffContext,
+          history: historySnapshot,
+          callbackSummary: st.activeCallSummary,
+        });
+      } else if (st.inCall && st.mode === 'lite' && !alreadySwitched) {
+        stopSpeaking();
+        const ack = newP.switchAckCall || newP.greetingCall || `สลับเป็น ${newP.name} แล้ว`;
+        addCap('ai', ack);
+        speakLite(ack);
+      }
+    } catch (err) {
+      toast('สลับตัวตนไม่สำเร็จ: ' + err.message, 4000);
+    } finally {
+      st.switchingPersona = false;
+    }
+  }
+  if (personaBc) {
+    personaBc.onmessage = (ev) => {
+      if (ev && ev.data && ev.data.type === 'persona-changed' && ev.data.persona) {
+        applyPersonaUI(ev.data.persona, { syncVoice: true });
+      }
+    };
+  }
+
   function buildHandoffContext(hist = st.history) {
     if (!Array.isArray(hist) || !hist.length) return '';
+    const p = activePersona();
     const lines = [];
     for (const h of hist.slice(-12)) {
       const t = String((h && h.text) || '').trim();
       if (!t) continue;
-      lines.push(`${h.role === 'model' ? 'วาฮิด' : 'นายท่าน'}: ${t.slice(0, 400)}`);
+      lines.push(`${h.role === 'model' ? p.name : p.userTitle}: ${t.slice(0, 400)}`);
     }
     const joined = lines.join('\n');
     return joined.length > 3000 ? joined.slice(0, 2999) + '…' : joined;
@@ -187,7 +300,7 @@
   async function wake() {
     try { if ('wakeLock' in navigator && !st.wakeLock) { st.wakeLock = await navigator.wakeLock.request('screen'); st.wakeLock.addEventListener('release', () => { st.wakeLock = null; }); } } catch (_) {}
     if ('mediaSession' in navigator) {
-      navigator.mediaSession.metadata = new MediaMetadata({ title: 'สายกับวาฮิด', artist: 'Homelab AI Call', artwork: [{ src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' }] });
+      navigator.mediaSession.metadata = new MediaMetadata({ title: `สายกับ${activePersona().name}`, artist: 'Homelab AI Call', artwork: [{ src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' }] });
       try { navigator.mediaSession.setActionHandler('hangup', () => hangup()); } catch (_) {}
     }
   }
@@ -419,7 +532,7 @@
     if (st.aiSpeaking === on) return;
     st.aiSpeaking = on;
     if (st.worklet) st.worklet.port.postMessage({ gate: on && prefs.gate });
-    if (st.inCall && st.mode === 'live') setStatus(on ? '🔊 วาฮิดกำลังพูด… (พูดแทรกได้เลย)' : '🎧 กำลังฟัง…');
+    if (st.inCall && st.mode === 'live') setStatus(on ? `🔊 ${activePersona().name}กำลังพูด… (พูดแทรกได้เลย)` : '🎧 กำลังฟัง…');
   }
 
   async function connectLive({ greet = null, handoffContext = '', history = null, callbackSummary = '' } = {}) {
@@ -584,6 +697,7 @@
   async function handleLiveTools(calls) {
     const responses = [];
     let pendingSwitch = null;
+    let pendingPersona = null;
     let pendingHangup = null;
     for (const c of calls) {
       if (c.name !== 'hangup_call') { st.liveTurnHadOtherTool = true; clearPendingHangup(); }
@@ -611,6 +725,9 @@
       if (c.name === 'switch_call_mode' && result && result.ok && result.switched && (result.target_mode === 'live' || result.target_mode === 'lite')) {
         pendingSwitch = { target: result.target_mode, reason: (c.args && c.args.reason) || 'สั่งด้วยเสียง' };
       }
+      if (c.name === 'switch_persona' && result && result.ok && result.switched && result.persona) {
+        pendingPersona = result.persona;
+      }
       if (c.name === 'hangup_call' && result && result.ok && result.hangup !== false) {
         pendingHangup = { reason: result.reason || (c.args && c.args.reason) || 'สั่งด้วยเสียง' };
       }
@@ -619,6 +736,14 @@
     if (st.ws && st.ws.readyState === 1) st.ws.send(JSON.stringify({ toolResponse: { functionResponses: responses } }));
     if (pendingHangup && st.inCall && st.mode === 'live') {
       armLiveHangup(pendingHangup.reason);
+      return;
+    }
+    if (pendingPersona && st.inCall && st.mode === 'live') {
+      setTimeout(() => {
+        if (st.inCall && st.mode === 'live') {
+          hotSwitchPersona(pendingPersona, 'สั่งด้วยเสียง', { alreadySwitched: true });
+        }
+      }, 280);
       return;
     }
     if (pendingSwitch && pendingSwitch.target !== st.mode) {
@@ -640,6 +765,8 @@
     list_scheduled_calls: 'ดูรายการโทรปลุก',
     cancel_scheduled_call: 'ยกเลิกโทรปลุก',
     switch_call_mode: 'สลับโหมดสาย',
+    switch_persona: 'สลับตัวตนผู้ช่วย',
+    list_personas: 'ดูรายชื่อตัวตนผู้ช่วย',
     hangup_call: 'วางสายโทรศัพท์',
     open_app_page: 'เปิดหน้าในแอป',
     run_lab_task: 'ส่งคำสั่งตรงเข้าห้องแชท AI',
@@ -712,7 +839,7 @@
       speakLite(speakText);
     } else if (greet) await liteTurn(greet, { system: true });
     else {
-      const hello = 'สวัสดีขอรับ นายท่าน มีสิ่งใดให้บ่าววาฮิดรับใช้ครับ';
+      const hello = activePersona().greetingCall || 'สวัสดีขอรับ นายท่าน มีสิ่งใดให้บ่าววาฮิดรับใช้ครับ';
       addCap('ai', hello);
       speakLite(hello);
     }
@@ -1117,6 +1244,11 @@
       st.history = st.history.slice(-16);
       addCap('ai', j.reply);
       const shouldHangup = !!(j.hangup || (Array.isArray(j.tools) && j.tools.some((t) => t && t.name === 'hangup_call' && t.result && t.result.hangup !== false)));
+      if (j.switchPersona && j.switchPersona.id) {
+        applyPersonaUI(j.switchPersona, { syncVoice: true });
+        try { if (personaBc) personaBc.postMessage({ type: 'persona-changed', persona: j.switchPersona }); } catch (_) {}
+        addCap('sys', `🎭 สลับตัวตนเป็น ${j.switchPersona.emoji || ''} ${j.switchPersona.name} แล้ว`);
+      }
       if (shouldHangup && st.inCall) {
         addCap('sys', '📴 กำลังวางสายตามคำสั่ง…');
         speakLite(j.reply, { onDone: () => { if (st.inCall) hangup(); } });
@@ -1157,7 +1289,7 @@
       if (typeof onDone === 'function') { onDone(); return; }
       return listen();
     }
-    st.speaking = true; setStatus('🔊 วาฮิดกำลังพูด… (แตะวงกลมเพื่อพูดแทรก)');
+    st.speaking = true; setStatus(`🔊 ${activePersona().name}กำลังพูด… (แตะวงกลมเพื่อพูดแทรก)`);
     const useDevice = prefs.liteVoice === 'device';
     const spd = Math.max(0.75, Math.min(1.6, Number(prefs.liteSpeed) || 1.0));
     const fetchAudio = (it) => it.audio || (it.audio = fetch('/api/tts', {
@@ -1363,14 +1495,21 @@
       } catch (_) {}
     } else if (st.activeCallSummary) {
       addCap('sys', `📞 ${st.activeCallSummary}`);
-      greet = `[ระบบ] นายท่านรับสายที่วาฮิดโทรหา เรื่อง: ${st.activeCallSummary} ทักทายแล้วรายงานให้นายท่านฟังสั้นๆ`;
+      const p = activePersona();
+      greet = p.id === 'aiteng'
+        ? `[ระบบ] เพื่อนรับสายที่ไอ้เท่งโทรปลุก/เตือนแล้ว เรื่อง: ${st.activeCallSummary} — เปิดปากด่าปลุกหรือด่าจิกให้ตรงตามเรื่องที่ตั้งเตือนไว้แบบเพื่อนซี้ปากร้ายทันที (ห้ามสุภาพ ห้ามพูดครับ/นายท่าน) แล้วสรุปสิ่งที่ต้องทำสั้นๆ`
+        : `[ระบบ] ${p.userTitle}รับสายที่${p.name}โทรหา เรื่อง: ${st.activeCallSummary} ทักทายแล้วรายงานให้ฟังสั้นๆ`;
     }
     if (cb || urlSummary || params.get('callId') || params.get('autoAnswer') || params.get('mode')) {
       history.replaceState(null, '', '/call');
     }
     try {
       if (st.mode === 'live') {
-        await startLive(greet || '[ระบบ] นายท่านเพิ่งต่อสายเข้ามา ทักทายแบบพ่อบ้านชายสั้นๆ ไม่เกินหนึ่งประโยค', {
+        const p = activePersona();
+        const defGreet = p.id === 'aiteng'
+          ? '[ระบบ] เพื่อนเพิ่งต่อสายเข้ามา ทักทายแบบไอ้เท่งเพื่อนซี้ปากร้ายกวนตีนสั้นๆ 1 ประโยค (ห้ามพูดครับ/นายท่าน)'
+          : `[ระบบ] ${p.userTitle}เพิ่งต่อสายเข้ามา ทักทายตามสไตล์ของ${p.name}สั้นๆ ไม่เกินหนึ่งประโยค`;
+        await startLive(greet || defGreet, {
           callbackSummary: st.activeCallSummary,
         });
       } else {
@@ -1504,9 +1643,20 @@
     if (st.inCall) warmAgyBrain();
   });
 
+  if ($('optPersona')) {
+    $('optPersona').addEventListener('change', () => {
+      const targetId = $('optPersona').value;
+      if (targetId && targetId !== activePersona().id) {
+        hotSwitchPersona(targetId, 'ตั้งค่าในสาย');
+      }
+    });
+  }
+
   async function loadConfig() {
     try {
       cfg = await api('/api/voice/config');
+      if (Array.isArray(cfg.personas) && cfg.personas.length) st.personas = cfg.personas;
+      if (cfg.persona) applyPersonaUI(cfg.persona, { syncVoice: false });
       // คืนค่าตั้งค่าการโทรทั้งหมดจากเซิร์ฟเวอร์ (กันหายตอนเปิดปิด/อัปเดตแอป Android)
       if (cfg.prefs && typeof cfg.prefs === 'object') {
         const sp = cfg.prefs;

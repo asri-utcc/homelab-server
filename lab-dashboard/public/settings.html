@@ -175,6 +175,7 @@
   </header>
 
   <nav class="tabs" role="tablist">
+    <button type="button" class="tab-btn" data-tab="persona">🎭 ตัวตนผู้ช่วย <span class="badge badge--ok" id="tab-persona-badge">วาฮิด</span></button>
     <button type="button" class="tab-btn is-active" data-tab="brain">🧠 สมองกลาง AI &amp; โควตา <span class="badge badge--ok" id="tab-brain-badge">≥85</span></button>
     <button type="button" class="tab-btn" data-tab="ai">🤖 โมเดล &amp; ความจำ AI</button>
     <button type="button" class="tab-btn" data-tab="voice">🎙️ เสียง &amp; หน้าจอ</button>
@@ -513,6 +514,11 @@
     </section>
   </div>
 
+  <!-- Tab 0: AI Personas -->
+  <div class="tab-panel" data-panel="persona">
+    <div id="persona-studio-mount"></div>
+  </div>
+
   <!-- Tab 4: Telegram & Tools -->
   <div class="tab-panel" data-panel="tools">
     <section class="card">
@@ -531,6 +537,7 @@
 
 <script src="/prefs-sync.js?v=20261226-prefs1"></script>
 <script src="/ai-think-sounds.js?v=20261121-think"></script>
+<script src="/persona-studio.js?v=20261226-p1"></script>
 <script>
 (function () {
   const toastEl = document.getElementById('toast');
@@ -551,8 +558,26 @@
     localStorage.setItem('standalone_settings_tab', name);
   };
   tabBtns.forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+  const hashTab = String(location.hash || '').replace(/^#/, '').trim();
   const savedTab = localStorage.getItem('standalone_settings_tab');
-  if (savedTab && tabBtns.some((b) => b.dataset.tab === savedTab)) switchTab(savedTab);
+  if (hashTab && tabBtns.some((b) => b.dataset.tab === hashTab)) switchTab(hashTab);
+  else if (savedTab && tabBtns.some((b) => b.dataset.tab === savedTab)) switchTab(savedTab);
+
+  // Mount Persona Studio
+  const personaBadge = document.getElementById('tab-persona-badge');
+  const updatePersonaBadge = (p) => {
+    if (personaBadge && p) personaBadge.textContent = `${p.emoji || ''} ${p.name}`.trim();
+  };
+  if (window.PersonaStudio) {
+    window.PersonaStudio.mount(document.getElementById('persona-studio-mount'), {
+      notify: (msg) => showToast(msg),
+      onSwitch: (p) => {
+        updatePersonaBadge(p);
+        if (selVoice && p && p.voice && p.voice.ttsVoice) selVoice.value = p.voice.ttsVoice;
+      }
+    }).then(() => updatePersonaBadge(window.PersonaStudio.getActive())).catch(() => {});
+  }
+  window.addEventListener('homelab:persona-changed', (ev) => updatePersonaBadge(ev.detail));
 
   // Central Brain controller
   (function initBrain() {
@@ -1049,9 +1074,11 @@
     if (testAudio) { try { testAudio.pause(); } catch (_) {} }
     showToast('🔊 กำลังสร้างเสียงทดสอบ...');
     try {
+      const activeP = window.PersonaStudio && window.PersonaStudio.getActive ? window.PersonaStudio.getActive() : null;
+      const testText = (activeP && activeP.testTtsPhrase) || 'สวัสดีขอรับ นายท่าน บ่าววาฮิดพร้อมรับใช้และดูแลงานทุกอย่างให้นายท่านแล้วครับ';
       const res = await fetch('/api/tts', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: 'สวัสดีขอรับ นายท่าน บ่าววาฮิดพร้อมรับใช้และดูแลงานทุกอย่างให้นายท่านแล้วครับ', voice: selVoice.value, style: selVoiceStyle ? selVoiceStyle.value : (localStorage.getItem('core_tts_style') || 'natural') })
+        body: JSON.stringify({ text: testText, voice: selVoice.value, style: selVoiceStyle ? selVoiceStyle.value : (localStorage.getItem('core_tts_style') || 'natural') })
       });
       if (!res.ok) throw new Error('TTS failed');
       const blob = await res.blob();

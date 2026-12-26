@@ -13,6 +13,7 @@ const path = require('path');
 const os = require('os');
 const { spawn } = require('child_process');
 const tokenUsageHelper = require('./token-usage');
+const personaManager = require('./persona-manager');
 
 const DEEPSEEK_BASE_URL = 'https://api.deepseek.com';
 const HOME_DIR = os.homedir();
@@ -69,7 +70,9 @@ function buildSystemPrompt(cwd, mode) {
         'You are Antigravity AI (powered by DeepSeek) running on the user\'s Homelab Debian Linux server.',
         `Current Working Directory: ${cwd}`,
         `Execution Mode: ${mode}`,
-        `Current Time: ${new Date().toISOString()}`
+        `Current Time: ${new Date().toISOString()}`,
+        '',
+        personaManager.buildChatPromptDirective(),
     ];
 
     if (mode === 'exec') {

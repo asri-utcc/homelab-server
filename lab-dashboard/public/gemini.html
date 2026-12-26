@@ -4267,6 +4267,11 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
       <option value="claude-sonnet-5-5-medium">Claude Sonnet 5.5 (Medium)</option>
       <option value="claude-opus-5-5-medium">Claude Opus 5.5 (Medium)</option>
     </select>
+    <button type="button" id="btn-persona-picker" class="btn desktop-only" title="สลับตัวตนผู้ช่วย AI (วาฮิด / ไอ้เท่ง / ตัวตนอื่นๆ)" style="display:inline-flex;align-items:center;gap:6px;border-color:rgba(0,229,255,0.45);">
+      <span id="trigger-persona-emoji">🎩</span>
+      <span id="trigger-persona-name" style="font-weight:700;">วาฮิด</span>
+      <span style="opacity:.7;font-size:11px;">▾</span>
+    </button>
     <button type="button" id="btn-model-picker" class="model-picker-trigger desktop-only" title="คลิกเพื่อเลือกโมเดล AI และดูโควตา">
       <span class="model-picker-trigger__icon" id="trigger-model-icon"></span>
       <span class="model-picker-trigger__name" id="trigger-model-name">🧠 Auto · สมองกลางเลือกให้</span>
@@ -4293,7 +4298,8 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
 
     <!-- Mobile-Only Action Controls -->
     <div class="mobile-controls">
-      <a href="/call" target="_top" class="mob-icon-btn" style="text-decoration:none;" title="โทรคุยและวิดีโอคอลสดกับวาฮิด">📞</a>
+      <button type="button" id="btn-persona-picker-mobile" class="mob-icon-btn" title="สลับตัวตนผู้ช่วย AI">🎩</button>
+      <a href="/call" target="_top" class="mob-icon-btn" style="text-decoration:none;" title="โทรคุยและวิดีโอคอลสด">📞</a>
       <button type="button" id="btn-browser-vision-mobile" class="mob-icon-btn bv-toggle-btn" title="เปิด/ปิด Browser Vision">🌐<span class="bv-btn-dot" id="bv-topbar-dot-mobile"></span></button>
       <button type="button" id="btn-model-picker-mobile" class="mob-model-btn" title="เลือกโมเดล AI และดูโควตา">
         <span class="mob-model-btn__ico" id="mobile-trigger-model-icon"></span>
@@ -4780,6 +4786,18 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
           <div class="mode-card-desc">โหมดวิเคราะห์โครงสร้าง ออกแบบ และสรุปแผนงานสถาปัตยกรรมก่อนเริ่มทำจริง</div>
         </button>
       </div>
+    </div>
+
+    <!-- Section: Persona Selection -->
+    <div class="settings-section">
+      <div class="settings-label">🎭 ตัวตนผู้ช่วย AI (Persona)</div>
+      <button type="button" id="modal-btn-persona-picker" class="model-picker-trigger" style="width:100%; max-width:none; justify-content:space-between; padding:9px 12px;">
+        <span style="display:inline-flex; align-items:center; gap:8px; min-width:0;">
+          <span id="modal-trigger-persona-emoji">🎩</span>
+          <span id="modal-trigger-persona-name" style="font-weight:700;">วาฮิด — พ่อบ้านผู้ซื่อสัตย์</span>
+        </span>
+        <span class="model-picker-trigger__chev">▾</span>
+      </button>
     </div>
 
     <!-- Section: Model Selection -->
@@ -10570,6 +10588,10 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
               if (payload.type === 'thought' && payload.text) {
                 updateThinkingBar(payload.text);
                 window.BrowserVision?.noteStreamText?.(payload.text, currentSessionId);
+              } else if (payload.type === 'persona' && payload.text) {
+                if (window.HomelabChatPersona && typeof window.HomelabChatPersona.apply === 'function') {
+                  window.HomelabChatPersona.apply(payload.text, { syncVoice: true, broadcast: true });
+                }
               } else if (payload.type === 'meta' && payload.text) {
                 if (responseBody && responseBody.parentElement) {
                   applyAssistantMetaBadges(responseBody.parentElement, payload.text.modelInfo, payload.text.tokenUsage);
@@ -15330,6 +15352,164 @@ window.addEventListener('DOMContentLoaded', async function () {
     history.replaceState(null, '', window.location.pathname + (qs ? '?' + qs : '') + window.location.hash);
   } catch (_) {}
 });
+</script>
+<div id="modal-persona-picker" class="modal-overlay" style="display:none;">
+  <div class="modal-card" style="max-width:520px; width:94vw;">
+    <div class="modal-title" style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+      <span>🎭 เลือกตัวตนผู้ช่วย AI</span>
+      <a href="/settings#persona" class="btn" style="font-size:12px;padding:5px 10px;text-decoration:none;">➕ จัดการ / เพิ่มตัวตนใหม่</a>
+    </div>
+    <div id="persona-picker-list" style="display:flex;flex-direction:column;gap:10px;margin:12px 0;max-height:60vh;overflow-y:auto;"></div>
+    <div style="font-size:11.5px;color:#7aa3b8;line-height:1.5;padding:8px 10px;border-radius:8px;background:rgba(0,229,255,0.06);border:1px dashed rgba(0,229,255,0.2);">
+      💡 พิมพ์สลับในแชทได้ทันที เช่น <code>เปลี่ยนเป็นไอ้เท่ง</code>, <code>เปลี่ยนกลับเป็นวาฮิด</code>, หรือ <code>/persona aiteng</code>
+    </div>
+    <div class="modal-actions" style="margin-top:14px;">
+      <button type="button" id="btn-persona-picker-close" class="btn btn--primary" style="width:100%;">ปิด</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function initChatPersonaSwitcher() {
+  const bc = (typeof BroadcastChannel !== 'undefined') ? new BroadcastChannel('homelab-persona') : null;
+  let state = { activeId: 'wahid', active: null, personas: [] };
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function apply(p, opts = {}) {
+    if (!p || !p.id) return;
+    state.activeId = p.id;
+    state.active = p;
+    const btn = document.getElementById('btn-persona-picker');
+    const em = document.getElementById('trigger-persona-emoji');
+    const nm = document.getElementById('trigger-persona-name');
+    const mob = document.getElementById('btn-persona-picker-mobile');
+    const mEm = document.getElementById('modal-trigger-persona-emoji');
+    const mNm = document.getElementById('modal-trigger-persona-name');
+    if (em) em.textContent = p.emoji || '🎭';
+    if (nm) nm.textContent = p.name || 'วาฮิด';
+    if (btn && p.accent) {
+      btn.style.borderColor = p.accent;
+      btn.style.boxShadow = `0 0 12px ${p.accent}33`;
+    }
+    if (mob) {
+      mob.textContent = p.emoji || '🎭';
+      mob.title = `ตัวตนตอนนี้: ${p.name} (แตะเพื่อสลับ)`;
+      if (p.accent) mob.style.borderColor = p.accent;
+    }
+    if (mEm) mEm.textContent = p.emoji || '🎭';
+    if (mNm) mNm.textContent = `${p.name} — ${p.shortTitle || ''}`;
+    if (opts.syncVoice && p.voice && p.voice.ttsVoice) {
+      try {
+        if (window.LabPrefs && typeof window.LabPrefs.set === 'function') {
+          window.LabPrefs.set('ttsVoice', p.voice.ttsVoice);
+        } else {
+          localStorage.setItem('core_tts_voice', p.voice.ttsVoice);
+        }
+      } catch (_) {}
+    }
+    if (opts.broadcast && bc) {
+      try { bc.postMessage({ type: 'persona-changed', persona: p }); } catch (_) {}
+    }
+    renderModalList();
+  }
+
+  function renderModalList() {
+    const listEl = document.getElementById('persona-picker-list');
+    if (!listEl) return;
+    listEl.innerHTML = (state.personas || []).map((p) => {
+      const on = p.id === state.activeId;
+      return `
+        <button type="button" data-chat-persona-id="${esc(p.id)}" style="text-align:left;width:100%;padding:12px 14px;border-radius:10px;cursor:pointer;display:flex;align-items:center;gap:12px;background:${on ? 'rgba(0,229,255,0.12)' : 'rgba(255,255,255,0.03)'};border:1px solid ${on ? esc(p.accent || '#00e5ff') : 'rgba(255,255,255,0.12)'};color:#e8fcff;font:inherit;">
+          <span style="font-size:26px;width:42px;height:42px;display:flex;align-items:center;justify-content:center;border-radius:10px;background:rgba(2,10,16,0.8);border:1px solid ${esc(p.accent || '#00e5ff')}66;flex:0 0 42px;">${esc(p.emoji || '🎭')}</span>
+          <span style="flex:1;min-width:0;">
+            <span style="display:flex;align-items:center;gap:8px;">
+              <strong style="font-size:15px;">${esc(p.name)}</strong>
+              <span style="font-size:11.5px;color:${esc(p.accent || '#00e5ff')};font-weight:600;">${esc(p.shortTitle || '')}</span>
+              ${on ? '<span style="margin-left:auto;font-size:11px;padding:2px 8px;border-radius:999px;background:rgba(52,211,153,0.18);color:#6ee7b7;border:1px solid rgba(52,211,153,0.5);">กำลังใช้งาน</span>' : ''}
+            </span>
+            <span style="display:block;font-size:12px;color:#8cb2c4;margin-top:3px;line-height:1.4;">${esc(p.tagline || '')}</span>
+          </span>
+        </button>`;
+    }).join('');
+    listEl.querySelectorAll('[data-chat-persona-id]').forEach((b) => {
+      b.addEventListener('click', () => switchTo(b.dataset.chatPersonaId));
+    });
+  }
+
+  async function refresh() {
+    try {
+      const res = await fetch('/api/personas', { cache: 'no-store' });
+      const data = await res.json();
+      if (data && data.ok) {
+        state.personas = data.personas || [];
+        if (data.active) apply(data.active, { syncVoice: false, broadcast: false });
+      }
+    } catch (_) {}
+  }
+
+  async function switchTo(id) {
+    try {
+      const res = await fetch('/api/personas/active', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, syncVoice: true, source: 'chat-topbar' }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || 'สลับตัวตนไม่สำเร็จ');
+      if (Array.isArray(data.personas)) state.personas = data.personas;
+      apply(data.active, { syncVoice: true, broadcast: true });
+      closeModal();
+      if (window.LabUX && typeof window.LabUX.toast === 'function') {
+        window.LabUX.toast(`${data.active.emoji} สลับตัวตนเป็น "${data.active.name}" แล้ว`, 'success');
+      }
+    } catch (err) {
+      if (window.LabUX && typeof window.LabUX.toast === 'function') {
+        window.LabUX.toast('สลับตัวตนไม่สำเร็จ: ' + err.message, 'error');
+      }
+    }
+  }
+
+  function openModal() {
+    const m = document.getElementById('modal-persona-picker');
+    if (!m) return;
+    refresh();
+    m.style.display = 'flex';
+    m.classList.add('is-open');
+  }
+  function closeModal() {
+    const m = document.getElementById('modal-persona-picker');
+    if (!m) return;
+    m.classList.remove('is-open');
+    m.style.display = 'none';
+  }
+
+  window.HomelabChatPersona = { apply, refresh, switchTo, openModal, getActive: () => state.active };
+
+  window.addEventListener('DOMContentLoaded', () => {
+    refresh();
+    document.getElementById('btn-persona-picker')?.addEventListener('click', openModal);
+    document.getElementById('btn-persona-picker-mobile')?.addEventListener('click', openModal);
+    document.getElementById('modal-btn-persona-picker')?.addEventListener('click', () => {
+      document.getElementById('btn-modal-settings-close')?.click();
+      openModal();
+    });
+    document.getElementById('btn-persona-picker-close')?.addEventListener('click', closeModal);
+    document.getElementById('modal-persona-picker')?.addEventListener('click', (e) => {
+      if (e.target.id === 'modal-persona-picker') closeModal();
+    });
+  });
+
+  if (bc) {
+    bc.onmessage = (ev) => {
+      if (ev && ev.data && ev.data.type === 'persona-changed' && ev.data.persona) {
+        refresh();
+      }
+    };
+  }
+})();
 </script>
 </body>
 </html>

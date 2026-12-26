@@ -31,6 +31,7 @@ const { URL } = require('url');
 const crypto = require('crypto');
 const wgManager = require('./wireguard-manager');
 const geminiManager = require('./gemini-manager');
+const personaManager = require('./persona-manager');
 const audit = require('./audit-logger');
 const aiRouter = require('./ai-router');
 const { createVoiceCallManager } = require('./voice-call-manager');
@@ -2412,6 +2413,80 @@ const server = http.createServer(async (req, res) => {
             }
         }
 
+        // ── AI Persona Manager (/api/personas/*) — multi-persona switcher ────
+        if (p === '/api/personas' && req.method === 'GET') {
+            return sendJson(res, 200, {
+                ok: true,
+                activeId: personaManager.getActivePersonaId(),
+                active: personaManager.getActivePersona(),
+                personas: personaManager.listPersonas(),
+                voices: personaManager.getVoicesCatalog(),
+            });
+        }
+        if (p === '/api/personas/active' && req.method === 'POST') {
+            try {
+                const body = await readJsonBody(req, 16 * 1024) || {};
+                const idOrQuery = body.id || body.persona || body.name || '';
+                const out = await personaManager.setActivePersona(idOrQuery, {
+                    syncVoice: body.syncVoice !== false,
+                    syncAgents: body.syncAgents !== false,
+                    source: body.source || 'api',
+                });
+                return sendJson(res, 200, {
+                    ok: true,
+                    activeId: out.persona.id,
+                    active: out.persona,
+                    previousId: out.previousId,
+                    personas: personaManager.listPersonas(),
+                });
+            } catch (err) {
+                return sendJson(res, err.statusCode || 400, { ok: false, error: err.message });
+            }
+        }
+        if (p === '/api/personas' && req.method === 'POST') {
+            try {
+                const body = await readJsonBody(req, 64 * 1024) || {};
+                const saved = await personaManager.savePersona(body);
+                return sendJson(res, 200, {
+                    ok: true,
+                    persona: saved,
+                    activeId: personaManager.getActivePersonaId(),
+                    active: personaManager.getActivePersona(),
+                    personas: personaManager.listPersonas(),
+                });
+            } catch (err) {
+                return sendJson(res, err.statusCode || 400, { ok: false, error: err.message });
+            }
+        }
+        const personaResetMatch = p.match(/^\/api\/personas\/([a-zA-Z0-9_-]+)\/reset$/);
+        if (personaResetMatch && req.method === 'POST') {
+            try {
+                const fresh = await personaManager.resetBuiltinPersona(personaResetMatch[1]);
+                return sendJson(res, 200, {
+                    ok: true,
+                    persona: fresh,
+                    activeId: personaManager.getActivePersonaId(),
+                    active: personaManager.getActivePersona(),
+                    personas: personaManager.listPersonas(),
+                });
+            } catch (err) {
+                return sendJson(res, err.statusCode || 400, { ok: false, error: err.message });
+            }
+        }
+        const personaItemMatch = p.match(/^\/api\/personas\/([a-zA-Z0-9_-]+)$/);
+        if (personaItemMatch && req.method === 'DELETE') {
+            try {
+                const out = await personaManager.deletePersona(personaItemMatch[1]);
+                return sendJson(res, 200, {
+                    ...out,
+                    active: personaManager.getActivePersona(),
+                    personas: personaManager.listPersonas(),
+                });
+            } catch (err) {
+                return sendJson(res, err.statusCode || 400, { ok: false, error: err.message });
+            }
+        }
+
         // ── AI Call: โทร/วิดีโอคอลสั่งงาน AI ด้วยเสียง (voice-call-manager.js) ──
         if (p.startsWith('/api/voice/') && await voiceCall.handle(req, res, p, url, { sendJson, readJsonBody })) return;
         // ── Personal Map OS: แผนที่ส่วนตัว (หมุด/กล้อง/ด่าน/ทริป/สแกนเส้นทาง/วางแผนออกเดินทาง) ──
@@ -4625,6 +4700,71 @@ const server = http.createServer(async (req, res) => {
             const prompt = (body.prompt || '').trim() || (images.length > 0 ? 'ช่วยดูและวิเคราะห์รูปภาพที่แนบมานี้หน่อย' : '');
             if (!prompt) {
                 return sendJson(res, 400, { error: 'Prompt cannot be empty' });
+            }
+
+            // Instant chat persona switch / list command interception
+            const personaCmd = images.length === 0 ? personaManager.detectChatPersonaSwitch(prompt) : null;
+            if (personaCmd && personaCmd.matched) {
+                if (personaCmd.action === 'list') {
+                    const replyText = personaManager.formatPersonaListMarkdown();
+                    geminiManager.recordInstantTurn(body.sessionId || null, prompt, replyText);
+                    await runGeminiSse(res, body.sessionId || null, (onChunk, onDone) => {
+                        onChunk('persona', personaManager.getActivePersona());
+                        onChunk('stdout', replyText);
+                        onDone(0, null);
+                    });
+                    return;
+                }
+                if (personaCmd.action === 'not_found') {
+                    const replyText = `ไม่พบตัวตน **"${personaCmd.query}"** ในระบบ\n\n${personaManager.formatPersonaListMarkdown()}`;
+                    geminiManager.recordInstantTurn(body.sessionId || null, prompt, replyText);
+                    await runGeminiSse(res, body.sessionId || null, (onChunk, onDone) => {
+                        onChunk('stdout', replyText);
+                        onDone(0, null);
+                    });
+                    return;
+                }
+                if (personaCmd.action === 'switch' && personaCmd.persona) {
+                    const switched = await personaManager.setActivePersona(personaCmd.persona.id, {
+                        syncVoice: true,
+                        syncAgents: true,
+                        source: 'chat',
+                    });
+                    const newP = switched.persona;
+                    if (!personaCmd.remainder) {
+                        const replyText = newP.switchAckChat || `${newP.emoji} สลับตัวตนเป็น **${newP.name}** เรียบร้อยแล้ว`;
+                        geminiManager.recordInstantTurn(body.sessionId || null, prompt, replyText);
+                        await runGeminiSse(res, body.sessionId || null, (onChunk, onDone) => {
+                            onChunk('persona', newP);
+                            onChunk('stdout', replyText);
+                            onDone(0, null);
+                        });
+                        return;
+                    }
+                    // Switched AND user included a follow-up instruction in the same message
+                    const switchBanner = `> ${newP.emoji} **สลับตัวตนเป็น "${newP.name}" (${newP.shortTitle}) แล้ว**\n\n`;
+                    await runGeminiSse(res, body.sessionId || null, (onChunk, onDone) => {
+                        onChunk('persona', newP);
+                        return geminiManager.executePrompt(
+                            {
+                                sessionId: body.sessionId || null,
+                                jobId: body.jobId,
+                                prompt: personaCmd.remainder,
+                                images,
+                                mode: body.mode || 'chat',
+                                cwd: body.cwd,
+                                model: body.model,
+                                agyAccount: /^g\d{1,2}$/.test(String(body.agyAccount || '')) ? String(body.agyAccount) : null,
+                                resetSession: Boolean(body.resetSession),
+                                browserVision: body.browserVision === true,
+                                routeBanner: switchBanner,
+                            },
+                            onChunk,
+                            onDone
+                        );
+                    });
+                    return;
+                }
             }
 
             await runGeminiSse(res, body.sessionId || null, (onChunk, onDone) =>

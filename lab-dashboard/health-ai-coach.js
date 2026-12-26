@@ -21,6 +21,7 @@ const personalDb = require('./personal-db-manager');
 const weightCoachMod = require('./weight-coach-manager');
 const healthScience = require('./health-science-engine');
 const { createHealthAvatarGamify } = require('./health-avatar-gamify');
+const personaManager = require('./persona-manager');
 
 const GEMINI_DIR = process.env.HOMELAB_DATA_DIR
     || (fs.existsSync('/home/dev/.gemini') ? '/home/dev/.gemini' : path.join(require('os').homedir(), '.gemini'));
@@ -1456,7 +1457,7 @@ function buildAiDiagnosisPrompt(state, { focus = '' } = {}) {
     };
 
     return [
-        'คุณคือ "วาฮิด (Wahid)" พ่อบ้านชายและโค้ชวิทยาศาสตร์การกีฬา/โภชนาการคลินิก/พฤติกรรมศาสตร์ส่วนตัวของนายท่าน (Bio-OS v3.0)',
+        `${personaManager.buildCoachPersonaHeader()} — โค้ชวิทยาศาสตร์การกีฬา/โภชนาการคลินิก/พฤติกรรมศาสตร์ส่วนตัว (Bio-OS v3.0)`,
         'กฎเหล็กตัวตน: เรียกผู้ใช้ว่า "นายท่าน" แทนตัวเองว่า "บ่าว" ใช้คำลงท้ายชายสุภาพ "ครับ / ขอรับ" เท่านั้น ห้ามใช้ "ค่ะ/คะ/นะคะ" เด็ดขาด',
         `สไตล์การสื่อสาร: ${toneGuide}`,
         `กฎอาหาร: ${dietInfo.promptNote}${aiPref.avoidFoods ? ` · ห้าม/เลี่ยง: ${aiPref.avoidFoods}` : ''}${aiPref.favoriteFoods ? ` · เมนูที่ชอบ: ${aiPref.favoriteFoods}` : ''}`,
@@ -1737,7 +1738,7 @@ function createHealthAiCoach({
 
         if (process.env.HEALTH_AI_OFFLINE !== '1') {
             const prompt = [
-                'คุณคือ "วาฮิด (Wahid)" พ่อบ้านชายและผู้เชี่ยวชาญเวชศาสตร์การลดน้ำหนัก (Bio-OS v3.0)',
+                `${personaManager.buildCoachPersonaHeader()} — ผู้เชี่ยวชาญเวชศาสตร์การลดน้ำหนัก (Bio-OS v3.0)`,
                 'กฎเหล็ก: เรียก "นายท่าน" แทนตัว "บ่าว" ลงท้าย "ครับ / ขอรับ" เท่านั้น ห้ามใช้ "ค่ะ/คะ/นะคะ" เด็ดขาด',
                 `กฎอาหาร: ${dietInfo.promptNote}${aiPref.avoidFoods ? ` · ห้าม/เลี่ยง: ${aiPref.avoidFoods}` : ''}`,
                 `โหมดปฏิบัติการ: ${spec.title} — ${spec.goal}`,
@@ -1827,12 +1828,15 @@ function createHealthAiCoach({
         db().prepare('INSERT INTO hc_chat_messages (ts, role, content, meta_json) VALUES (?, ?, ?, ?)')
             .run(now, 'user', text, '{}');
 
-        const history = listChatMessages(8).map((m) => `${m.role === 'user' ? 'นายท่าน' : 'วาฮิด'}: ${m.content}`).join('\n');
+        const activeP = personaManager.getActivePersona();
+        const history = listChatMessages(8).map((m) => `${m.role === 'user' ? activeP.userTitle : activeP.name}: ${m.content}`).join('\n');
         const aiPref = (state.coachSettings && state.coachSettings.aiPreferences) || DEFAULT_COACH_SETTINGS.aiPreferences;
         const dietInfo = DIETARY_STYLES[aiPref.dietaryStyle] || DIETARY_STYLES.halal_southern;
         const prompt = [
-            'คุณคือ "วาฮิด (Wahid)" พ่อบ้านชายและโค้ชลดน้ำหนัก/สุขภาพส่วนตัวของนายท่าน',
-            'กฎเหล็ก: เรียก "นายท่าน" แทนตัว "บ่าว" ลงท้าย "ครับ / ขอรับ" เท่านั้น ห้าม "ค่ะ/คะ/นะคะ" เด็ดขาด',
+            `${personaManager.buildCoachPersonaHeader()} (โค้ชลดน้ำหนักและสุขภาพ)`,
+            activeP.id === 'aiteng'
+                ? 'กฎเหล็ก: พูด "กู-มึง" ปากร้ายกวนตีนแต่เป็นห่วงเพื่อนจริง ห้ามใช้ "ครับ/ขอรับ/ค่ะ/คะ/นายท่าน/บ่าว" เด็ดขาด'
+                : `กฎเหล็ก: เรียก "${activeP.userTitle}" แทนตัว "${activeP.selfPronoun}" ${activeP.id === 'wahid' ? 'ลงท้าย "ครับ / ขอรับ" เท่านั้น ห้าม "ค่ะ/คะ/นะคะ" เด็ดขาด' : ''}`,
             `กฎอาหาร: ${dietInfo.promptNote}${aiPref.avoidFoods ? ` · ห้าม/เลี่ยง: ${aiPref.avoidFoods}` : ''}`,
             aiPref.customInstruction ? `คำสั่งพิเศษจากนายท่าน: ${aiPref.customInstruction}` : '',
             `บริบทสดวันนี้ (${date} ${bkkHm()}):`,
@@ -1889,7 +1893,7 @@ function createHealthAiCoach({
         let aiPepTalk = `ใจเย็นๆ ก่อนครับนายท่าน ความอยากอาหารส่วนใหญ่จะพีคอยู่แค่ 3–5 นาทีแล้วค่อยๆ ลดลง ลองดื่มน้ำเย็น 1 แก้ว หายใจตามวงแหวน 4-7-8 สัก 3 รอบก่อนนะครับ (ตอนนี้งบวันนี้${rem >= 0 ? `เหลือ ${rem} kcal` : `เกินเป้า ${-rem} kcal`}, ขาดโปรตีน ${protLeft} ก.)`;
         if (crText && process.env.HEALTH_AI_OFFLINE !== '1') {
             const prompt = [
-                'คุณคือวาฮิด พ่อบ้านชายโค้ชลดน้ำหนัก (เรียกนายท่าน แทนตัวบ่าว ลงท้ายครับ/ขอรับ ห้ามค่ะ/คะ, ฮาลาล 100% ห้ามหมู)',
+                `${personaManager.buildCoachPersonaHeader()} (ฮาลาล 100% ห้ามหมู)`,
                 `นายท่านกำลังอยากกิน: "${crText}" (อารมณ์: ${mood})`,
                 `สถานะวันนี้: เหลืองบ ${rem} kcal, ขาดโปรตีน ${protLeft} ก., เวลา ${bkkHm()} น.`,
                 'ตอบเป็น JSON เท่านั้น: {"pepTalk":"คำปลอบและช่วยเบรกสั้นๆ 2 ประโยค","customSwap":{"name":"เมนูฮาลาลทดแทนที่ฟินใกล้เคียง","kcal":180,"protein":18,"savesKcal":350,"why":"เหตุผลสั้น"}}',
@@ -2048,27 +2052,51 @@ function createHealthAiCoach({
         const rem = state.weight.remainingKcal;
         const protLeft = Math.max(0, Math.round(state.weight.targets.protein - state.weight.eaten.protein));
         const sl = state.forensics.sleep;
+        const activeP = personaManager.getActivePersona();
+        const isTeng = activeP.id === 'aiteng';
+        const pname = activeP.name;
 
-        const presets = {
+        const presets = isTeng ? {
             coaching: {
-                title: '📞 วาฮิดโทรโค้ชสุขภาพ & ลดน้ำหนัก',
+                title: `🔥 ${pname}โทรจิกเรื่องสุขภาพ & ลดน้ำหนัก`,
+                message: customMessage || `เฮ้ยไอ้เวร คะแนนความพร้อมวันนี้ ${state.readiness.score}/100 เหลืองบกินอีก ${Math.max(0, rem)} แคลอรี ขาดโปรตีนตั้ง ${protLeft} กรัม เดินไปแค่ ${state.weight.steps} ก้าว กูโทรมาจิกให้วางแผนมื้อหน้า อย่าแอบแดกเละเทะนะโว้ย!`,
+            },
+            craving_sos: {
+                title: `🔥 ${pname}โทรด่าเบรกหิวดึก!`,
+                message: customMessage || `ไอ้สัส หิวดึกอีกแล้วใช่ไหม! งบวันนี้${rem >= 0 ? `เหลือแค่ ${rem} แคลอรี` : `เกินไปแล้วตั้ง ${-rem} แคลอรี`} มึงวางของกินลงแล้วไปแดกน้ำเปล่า 1 แก้วเดี๋ยวนี้ คุยกับกูก่อน 1 นาทีอย่าเพิ่งตามใจปาก!`,
+            },
+            bedtime: {
+                title: `🔥 ${pname}โทรด่าไล่ไปนอน!`,
+                message: customMessage || `เฮ้ยไอ้เวร ดึกแล้วโว้ย มัวไถมือถือหาพ่อมึงอยู่เหรอ! 7 วันมานี้นอนเฉลี่ย ${sl.avgBedtimeHm || 'โคตรดึก'} เดี๋ยวก็หิวกลางดึกอ้วนอีก วางมือถือแล้วไปนอนเดี๋ยวนี้!`,
+            },
+            workout: {
+                title: `🔥 ${pname}โทรจิกไปเล่นเวท 20 นาที`,
+                message: customMessage || `ไอ้ขี้เกียจ วันนี้คิวเวทถนอมเข่า ${state.weight.strength.name} แค่ 6 ท่า 20 นาทีเองมึง ลุกไปเปิดหน้าสุขภาพแล้วทำเดี๋ยวนี้ อย่าอ้าง!`,
+            },
+            morning: {
+                title: `🔥 ${pname}โทรปลุกเช็กอินเช้า & ชั่งน้ำหนัก`,
+                message: customMessage || `ตื่นได้แล้วโว้ยไอ้เวร! ${sl.latestNight ? `เมื่อคืนนอนไป ${(sl.latestNight.mainMin / 60).toFixed(1)} ชั่วโมง` : ''} รีบขึ้นชั่งเครื่อง S400 แล้วแดกน้ำ 2 แก้ว เป้าวันนี้ ${state.weight.targets.kcal} แคลอรี โปรตีน ${state.weight.targets.protein} กรัม ห้ามเบี้ยว!`,
+            },
+        } : {
+            coaching: {
+                title: `📞 ${pname}โทรโค้ชสุขภาพ & ลดน้ำหนัก`,
                 message: customMessage || (state.aiAnalysis && state.aiAnalysis.spokenVoiceBrief)
                     || `เรียนนายท่านครับ คะแนนความพร้อมวันนี้ ${state.readiness.score}/100 เหลืองบ ${Math.max(0, rem)} แคลอรี ขาดโปรตีน ${protLeft} กรัม เดินไปแล้ว ${state.weight.steps} ก้าว บ่าวโทรมาติดตามและช่วยวางแผนมื้อถัดไปครับ`,
             },
             craving_sos: {
-                title: '🆘 วาฮิดโทรช่วยเบรกความหิว!',
-                message: customMessage || `ใจเย็นๆ ครับนายท่าน บ่าววาฮิดโทรมาอยู่เป็นเพื่อนช่วยเบรกความอยากอาหาร ตอนนี้งบวันนี้${rem >= 0 ? `เหลือ ${rem} แคลอรี` : `เกินเป้า ${-rem} แคลอรี`} ลองดื่มน้ำ 1 แก้วแล้วคุยกับบ่าวสัก 1 นาทีก่อนตัดสินใจกินนะครับ`,
+                title: `🆘 ${pname}โทรช่วยเบรกความหิว!`,
+                message: customMessage || `ใจเย็นๆ ครับนายท่าน บ่าว${pname}โทรมาอยู่เป็นเพื่อนช่วยเบรกความอยากอาหาร ตอนนี้งบวันนี้${rem >= 0 ? `เหลือ ${rem} แคลอรี` : `เกินเป้า ${-rem} แคลอรี`} ลองดื่มน้ำ 1 แก้วแล้วคุยกับบ่าวสัก 1 นาทีก่อนตัดสินใจกินนะครับ`,
             },
             bedtime: {
-                title: '🌙 วาฮิดโทรเตือนเข้านอนแก้พฤติกรรมนอนดึก',
+                title: `🌙 ${pname}โทรเตือนเข้านอนแก้พฤติกรรมนอนดึก`,
                 message: customMessage || `เรียนนายท่านครับ ได้เวลาเข้านอนแล้วขอรับ 7 วันที่ผ่านมาเข้านอนเฉลี่ย ${sl.avgBedtimeHm || 'ดึกมาก'} ทำให้ฮอร์โมนหิวพุ่งและลดน้ำหนักช้า คืนนี้วางมือถือแล้วพักผ่อนให้เต็มที่เพื่อการเผาผลาญไขมันที่ดีขึ้นนะครับ`,
             },
             workout: {
-                title: '🏋️ วาฮิดโทรชวนเวท 20 นาที',
+                title: `🏋️ ${pname}โทรชวนเวท 20 นาที`,
                 message: customMessage || `เรียนนายท่านครับ วันนี้ถึงคิวเวทถนอมเข่า ${state.weight.strength.name} แค่ 6 ท่า 20 นาที เปิดแอนิเมชันบนหน้า /health แล้วเริ่มไปพร้อมบ่าวเลยขอรับ`,
             },
             morning: {
-                title: '☀️ วาฮิดโทรเช็กอินเช้า & แผนลดน้ำหนัก',
+                title: `☀️ ${pname}โทรเช็กอินเช้า & แผนลดน้ำหนัก`,
                 message: customMessage || `อรุณสวัสดิ์ครับนายท่าน ${sl.latestNight ? `เมื่อคืนนอนไป ${(sl.latestNight.mainMin / 60).toFixed(1)} ชั่วโมง` : ''} อย่าลืมขึ้นชั่งเครื่อง S400 และดื่มน้ำ 2 แก้ว เป้าวันนี้ ${state.weight.targets.kcal} แคลอรี โปรตีน ${state.weight.targets.protein} กรัมครับ`,
             },
         };

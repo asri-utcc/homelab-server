@@ -34,6 +34,7 @@ const audit = require('./audit-logger');
 const autoResumeUtils = require('./auto-resume-utils');
 const pushManager = require('./push-manager');
 const jobReaper = require('./job-reaper');
+const personaManager = require('./persona-manager');
 
 const HOME_DIR = os.homedir();
 const AGY_BIN = process.env.AGY_BIN || path.join(HOME_DIR, '.local/bin/agy');
@@ -2558,9 +2559,10 @@ function executePrompt({ sessionId = null, jobId = null, prompt, images = [], mo
         .map((img) => (typeof img === 'string' ? img : img && img.path))
         .filter((p) => p && fs.existsSync(p));
 
-    // bvHint and routerDirective go to the CLI/agent only — history keeps the user's own prompt
+    // bvHint, personaDirective, and routerDirective go to the CLI/agent only — history keeps the user's own prompt
     const bvHint = buildBrowserVisionHint(sid, browserVision);
-    const directedPrompt = [bvHint, routerDirective, prompt].filter(Boolean).join('\n\n');
+    const personaDirective = personaManager.buildChatPromptDirective();
+    const directedPrompt = [personaDirective, bvHint, routerDirective, prompt].filter(Boolean).join('\n\n');
     const isImgPath = (p) => IMAGE_EXTS.has(path.extname(p).slice(1).toLowerCase());
     const attachImgs = imagePaths.filter(isImgPath);
     const attachFiles = imagePaths.filter((p) => !isImgPath(p));
@@ -5542,7 +5544,33 @@ setInterval(() => {
 aiRouter.setQuotaProvider(getQuotaSummary);
 aiRouter.setProviderQuotaProvider(getProviderQuotas);
 
+// Sync client TTS voice preference whenever active persona switches
+personaManager.emitter.on('change', ({ persona, syncVoice }) => {
+    if (!syncVoice || !persona || !persona.voice) return;
+    const patch = {};
+    if (persona.voice.ttsVoice) patch.ttsVoice = persona.voice.ttsVoice;
+    if (Object.keys(patch).length) {
+        updateClientPrefs(patch).catch(() => {});
+    }
+});
+
+function recordInstantTurn(sessionId, userPrompt, assistantText) {
+    const sid = resolveSessionId(sessionId);
+    const now = Date.now();
+    const history = loadSessionMessagesSync(sid);
+    history.push({ role: 'user', content: String(userPrompt || ''), timestamp: now });
+    history.push({ role: 'assistant', content: String(assistantText || ''), timestamp: now + 1 });
+    saveSessionMessagesSync(sid, history);
+    const sessMeta = getSessionMetaSync(sid);
+    if (sessMeta) {
+        sessMeta.updatedAt = now + 1;
+        saveSessionsIndexSync();
+    }
+    return sid;
+}
+
 module.exports = {
+    recordInstantTurn,
     abortIfStalled,
     _formatSessionHistoryBridge: formatSessionHistoryBridge,
     _buildHandoffTranscript: buildHandoffTranscript,

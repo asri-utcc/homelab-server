@@ -3611,6 +3611,21 @@ function loadSettingsView() {
         if (typeof toast === 'function') toast(msg);
     };
 
+    const personaMount = document.getElementById('dash-persona-studio-mount');
+    const personaNavBadge = document.getElementById('nav-persona-badge');
+    const updateDashPersonaBadge = (p) => {
+        if (personaNavBadge && p) personaNavBadge.textContent = `${p.emoji || ''} ${p.name}`.trim();
+    };
+    if (personaMount && window.PersonaStudio) {
+        window.PersonaStudio.mount(personaMount, {
+            notify,
+            onSwitch: (p) => {
+                updateDashPersonaBadge(p);
+                if (selVoice && p && p.voice && p.voice.ttsVoice) selVoice.value = p.voice.ttsVoice;
+            },
+        }).then(() => updateDashPersonaBadge(window.PersonaStudio.getActive())).catch(() => {});
+    }
+
     const readPref = (k, fb) => (window.LabPrefs ? window.LabPrefs.get(k, fb) : (localStorage.getItem(k) ?? fb));
     const writePref = (k, v) => {
         if (window.LabPrefs) window.LabPrefs.set(k, v);
@@ -3722,10 +3737,12 @@ function loadSettingsView() {
             if (testAudio) { try { testAudio.pause(); } catch (_) {} }
             notify('🔊 กำลังสร้างเสียงทดสอบ...');
             try {
+                const activeP = window.PersonaStudio && window.PersonaStudio.getActive ? window.PersonaStudio.getActive() : null;
+                const testText = (activeP && activeP.testTtsPhrase) || 'สวัสดีขอรับ นายท่าน บ่าววาฮิดพร้อมรับใช้และดูแลงานทุกอย่างให้นายท่านแล้วครับ';
                 const res = await fetch('/api/tts', {
                     method: 'POST', headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
-                        text: 'สวัสดีขอรับ นายท่าน บ่าววาฮิดพร้อมรับใช้และดูแลงานทุกอย่างให้นายท่านแล้วครับ',
+                        text: testText,
                         voice: selVoice.value,
                         style: selVoiceStyle ? selVoiceStyle.value : (localStorage.getItem('core_tts_style') || 'natural')
                     })

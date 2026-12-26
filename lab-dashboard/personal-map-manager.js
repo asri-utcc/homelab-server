@@ -21,6 +21,7 @@
 
 const personalDb = require('./personal-db-manager');
 const { createMapShare } = require('./map-share-manager');
+const personaManager = require('./persona-manager');
 
 const {
     ensureDb,
@@ -1036,28 +1037,37 @@ function roadRefLabel(h) {
 function buildAlertText(h, { speedKmh, limitKmh, speeding }) {
     const where = `${h.name ? ` (${h.name})` : ''}${roadRefLabel(h) ? ` บน${roadRefLabel(h)}` : ''}`;
     const dist = fmtKm(h.distance_m);
+    const isTeng = personaManager.getActivePersonaId() === 'aiteng';
     if (h.group === 'camera') {
         if (speeding) {
             return {
-                title: `📸 กล้องจับความเร็วข้างหน้า ${dist}`,
-                text: `นายท่านครับ อีกประมาณ ${dist}ข้างหน้ามี${h.category_th}${where} จำกัดความเร็ว ${limitKmh} กิโลเมตรต่อชั่วโมง ตอนนี้นายท่านขับ ${Math.round(speedKmh)} กรุณาชะลอความเร็วด้วยครับ`,
+                title: isTeng ? `🔥 กล้องจับความเร็วข้างหน้า ${dist} — เหยียบเบรกไอ้เวร!` : `📸 กล้องจับความเร็วข้างหน้า ${dist}`,
+                text: isTeng
+                    ? `เฮ้ยไอ้สัส ข้างหน้าอีก ${dist} มี${h.category_th}${where} จำกัดแค่ ${limitKmh} มึงซิ่งมาตั้ง ${Math.round(speedKmh)} เหยียบเบรกเดี๋ยวนี้เลย เดี๋ยวโดนใบสั่งอีกนะโว้ย!`
+                    : `นายท่านครับ อีกประมาณ ${dist}ข้างหน้ามี${h.category_th}${where} จำกัดความเร็ว ${limitKmh} กิโลเมตรต่อชั่วโมง ตอนนี้นายท่านขับ ${Math.round(speedKmh)} กรุณาชะลอความเร็วด้วยครับ`,
             };
         }
         return {
             title: `📸 ${h.category_th}ข้างหน้า ${dist}`,
-            text: `ข้างหน้า ${dist}มี${h.category_th}${where} จำกัด ${limitKmh} ตอนนี้ ${Math.round(speedKmh)} ยังอยู่ในเกณฑ์ครับ`,
+            text: isTeng
+                ? `ข้างหน้า ${dist} มี${h.category_th}${where} จำกัด ${limitKmh} ตอนนี้มึงขับ ${Math.round(speedKmh)} ถือว่ายังรอด อย่าเพิ่งซ่า!`
+                : `ข้างหน้า ${dist}มี${h.category_th}${where} จำกัด ${limitKmh} ตอนนี้ ${Math.round(speedKmh)} ยังอยู่ในเกณฑ์ครับ`,
         };
     }
     if (h.group === 'checkpoint') {
         const strict = h.severity >= 3 ? 'เข้มงวด' : '';
         return {
             title: `${h.icon} ${h.category_th}${strict}ข้างหน้า ${dist}`,
-            text: `ข้างหน้า ${dist}มี${h.category_th}${strict}${where} เตรียมชะลอความเร็ว เปิดไฟในรถ และเตรียมเอกสารให้พร้อมครับ${h.notes ? ` หมายเหตุ ${h.notes.slice(0, 80)}` : ''}`,
+            text: isTeng
+                ? `เฮ้ย ข้างหน้า ${dist} มี${h.category_th}${strict}${where} ชะลอรถ เปิดไฟในเก๋ง เตรียมเอกสารให้เรียบร้อย อย่าทำตัวมีพิรุธนะมึง!${h.notes ? ` โน้ตไว้ว่า ${h.notes.slice(0, 80)}` : ''}`
+                : `ข้างหน้า ${dist}มี${h.category_th}${strict}${where} เตรียมชะลอความเร็ว เปิดไฟในรถ และเตรียมเอกสารให้พร้อมครับ${h.notes ? ` หมายเหตุ ${h.notes.slice(0, 80)}` : ''}`,
         };
     }
     return {
         title: `⚠️ ${h.name || h.category_th}ข้างหน้า ${dist}`,
-        text: `ระวังครับ ข้างหน้า ${dist}มี${h.name || h.category_th}${roadRefLabel(h) ? ` บน${roadRefLabel(h)}` : ''}${h.notes ? ` ${h.notes.slice(0, 80)}` : ''}`,
+        text: isTeng
+            ? `ระวังโว้ย ข้างหน้า ${dist} มี${h.name || h.category_th}${roadRefLabel(h) ? ` บน${roadRefLabel(h)}` : ''}${h.notes ? ` ${h.notes.slice(0, 80)}` : ''} ขับดีๆ หน่อยมึง!`
+            : `ระวังครับ ข้างหน้า ${dist}มี${h.name || h.category_th}${roadRefLabel(h) ? ` บน${roadRefLabel(h)}` : ''}${h.notes ? ` ${h.notes.slice(0, 80)}` : ''}`,
     };
 }
 

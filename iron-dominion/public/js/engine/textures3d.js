@@ -510,7 +510,117 @@ export function createTerrainAlbedoTexture(mapData, themeName = 'temperate') {
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
+
+  // Asynchronously upgrade terrain canvas with real photorealistic seamless PBR ground textures!
+  _blendPhotorealisticGround(c, ctx, tex, mapData, themeName, scale);
+
   return { canvas: c, ctx, texture: tex, scale };
+}
+
+const _groundImgCache = new Map();
+function _loadImgCached(url) {
+  if (_groundImgCache.has(url)) return _groundImgCache.get(url);
+  const p = new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = url;
+  });
+  _groundImgCache.set(url, p);
+  return p;
+}
+
+function _sampleImagePixels(img, size = 256) {
+  if (!img) return null;
+  const oc = makeCanvas(size, size);
+  const octx = oc.getContext('2d');
+  octx.drawImage(img, 0, 0, size, size);
+  return { data: octx.getImageData(0, 0, size, size).data, size };
+}
+
+async function _blendPhotorealisticGround(canvas, ctx, tex, mapData, themeName, scale) {
+  const [grassImg, dirtImg, rockImg, sandImg] = await Promise.all([
+    _loadImgCached('assets/terrain/tex_grass_albedo.webp'),
+    _loadImgCached('assets/terrain/tex_dirt_albedo.webp'),
+    _loadImgCached('assets/terrain/tex_rock_albedo.webp'),
+    _loadImgCached('assets/terrain/tex_sand_albedo.webp')
+  ]);
+  const gPix = _sampleImagePixels(grassImg, 256);
+  const dPix = _sampleImagePixels(dirtImg, 256);
+  const rPix = _sampleImagePixels(rockImg, 256);
+  const sPix = _sampleImagePixels(sandImg, 256);
+  if (!gPix && !dPix && !rPix && !sPix) return;
+
+  const w = canvas.width;
+  const h = canvas.height;
+  const cols = mapData.cols;
+  const rows = mapData.rows;
+  const imgData = ctx.getImageData(0, 0, w, h);
+  const out = imgData.data;
+
+  const sampleTile = (tx, ty) => {
+    const cx = Math.max(0, Math.min(cols - 1, tx));
+    const cy = Math.max(0, Math.min(rows - 1, ty));
+    return mapData.grid[cy][cx];
+  };
+  const pStart = mapData.def.playerStart;
+  const eStart = mapData.def.enemyStart;
+
+  for (let py = 0; py < h; py++) {
+    const fy = py / scale;
+    const rawTy = Math.floor(fy);
+    const tyWrap = (py * 2) & 255;
+    for (let px = 0; px < w; px++) {
+      const fx = px / scale;
+      const rawTx = Math.floor(fx);
+      const t = sampleTile(rawTx, rawTy);
+      if (t === 3 || t === 4) continue; // Keep water & bridges untouched
+
+      const txWrap = (px * 2) & 255;
+      const tidx = (tyWrap * 256 + txWrap) * 4;
+
+      let src = gPix;
+      let strength = 0.62;
+      if (t === 6) {
+        src = dPix || rPix;
+        strength = 0.72;
+      } else if (t === 5) {
+        src = rPix || dPix;
+        strength = 0.74;
+      } else if (t === 1) {
+        src = (themeName === 'desert') ? (sPix || rPix) : (rPix && ((px + py) & 1) ? gPix : gPix);
+        src = themeName === 'desert' ? (sPix || gPix) : (gPix || rPix);
+        strength = 0.56;
+      } else if (themeName === 'desert') {
+        src = sPix || dPix;
+        strength = 0.68;
+      } else if (t === 2) {
+        src = gPix;
+        strength = 0.50;
+      }
+
+      // Cobblestone plaza blending around HQs
+      const dP = Math.hypot(fx - pStart.tx, fy - pStart.ty);
+      const dE = eStart ? Math.hypot(fx - eStart.tx, fy - eStart.ty) : 99;
+      if (Math.min(dP, dE) < 4.4 && dPix) {
+        src = dPix;
+        strength = 0.64;
+      }
+
+      if (!src) continue;
+      const idx = (py * w + px) * 4;
+      // Soft overlay-tinted blend preserves biome lighting & river shoreline while adding real photographic micro-detail!
+      const sr = src.data[tidx];
+      const sg = src.data[tidx + 1];
+      const sb = src.data[tidx + 2];
+      out[idx]     = Math.max(0, Math.min(255, out[idx]     * (1 - strength) + sr * strength));
+      out[idx + 1] = Math.max(0, Math.min(255, out[idx + 1] * (1 - strength) + sg * strength));
+      out[idx + 2] = Math.max(0, Math.min(255, out[idx + 2] * (1 - strength) + sb * strength));
+    }
+  }
+  ctx.putImageData(imgData, 0, 0);
+  tex.needsUpdate = true;
 }
 
 export class MaterialVault {

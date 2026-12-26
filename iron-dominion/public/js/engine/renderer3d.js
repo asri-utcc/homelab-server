@@ -7,6 +7,13 @@ import { FACTIONS } from '../config/factions.js';
 import { generateMapData } from '../config/maps.js';
 import { MaterialVault, createTerrainAlbedoTexture, createGoldenHourEnvTexture, fbm } from './textures3d.js';
 import { buildBuildingMesh, buildUnitMesh } from './models3d.js';
+import {
+  SpriteVault,
+  buildRealisticBuilding,
+  buildRealisticUnit,
+  buildRealisticProp,
+  orientBillboard
+} from './sprites3d.js';
 
 const THEME_ATMOSPHERE = {
   temperate: { sky: 0x8fb8cf, fog: 0xa8c6cf, sun: 0xffe9c2, hemiSky: 0xc2e2f7, hemiGround: 0x4f5e39, water: 0x1a788a, treeA: 0x1f4d24, treeB: 0x2f692e, treeC: 0x4b8236 },
@@ -80,6 +87,10 @@ export class BattlefieldRenderer {
     this._projVec = new THREE.Vector3();
 
     this.vaults = new MaterialVault();
+    this.spriteVault = new SpriteVault();
+    this.spriteVault.preloadAll();
+    this.propBillboards = [];
+    this.treeBillboards = [];
 
     // Lighting Rig (Cinematic Golden-Hour Sun + Balanced Sky Hemisphere + Crisp Shadows)
     this.hemiLight = new THREE.HemisphereLight(0xc2e2f7, 0x4f5e39, 0.78);
@@ -330,6 +341,9 @@ export class BattlefieldRenderer {
     const rad = 520 + Math.sin(t * 0.22) * 35;
     this.camera3d.position.set(Math.sin(ang) * rad + 40, 290 + Math.sin(t * 0.18) * 18, Math.cos(ang) * rad + 30);
     this.camera3d.lookAt(-20, 20, -10);
+    for (const bCard of this._showcaseBillboards || []) {
+      orientBillboard(bCard, ang, 0.55, 0.22);
+    }
     this.sunLight.position.set(360, 420, 260);
     this.sunLight.target.position.set(0, 0, 0);
 
@@ -384,49 +398,52 @@ export class BattlefieldRenderer {
 
     // Grand Imperial Fortress Citadel in the center!
     this._showcaseFlags = [];
-    const hq = buildBuildingMesh({ type: 'hq', w: 3, h: 3, owner: 1 }, 'jade', '#2ca372', this.vaults);
+    this._showcaseBillboards = [];
+    const hq = buildRealisticBuilding({ type: 'hq', w: 3, h: 3, owner: 1 }, 'siam', '#d99a26', this.spriteVault, this.vaults);
     hq.position.set(-20, 10, -20);
     g.add(hq);
     this._showcaseFlags.push(...(hq.userData.flags || []));
+    this._showcaseBillboards.push(hq.userData.card);
 
     const bSpecs = [
-      { type: 'barracks', w: 2, h: 2, x: -120, z: 50, f: 'jade', c: '#2ca372' },
-      { type: 'factory', w: 3, h: 2, x: 70, z: -95, f: 'jade', c: '#2ca372' },
-      { type: 'flame_tower', w: 1, h: 1, x: 78, z: 48, f: 'jade', c: '#2ca372' },
-      { type: 'flame_tower', w: 1, h: 1, x: 78, z: -38, f: 'jade', c: '#2ca372' },
-      { type: 'gate', w: 2, h: 1, x: 85, z: 6, f: 'jade', c: '#2ca372' },
-      { type: 'radar', w: 2, h: 2, x: -125, z: -90, f: 'jade', c: '#2ca372' }
+      { type: 'barracks', w: 2, h: 2, x: -135, z: 58, f: 'siam', c: '#d99a26' },
+      { type: 'factory', w: 3, h: 2, x: 78, z: -102, f: 'siam', c: '#d99a26' },
+      { type: 'naga_cannon', w: 1, h: 1, x: 86, z: 54, f: 'siam', c: '#d99a26' },
+      { type: 'naga_cannon', w: 1, h: 1, x: 86, z: -42, f: 'siam', c: '#d99a26' },
+      { type: 'gate', w: 2, h: 1, x: 94, z: 6, f: 'siam', c: '#d99a26' },
+      { type: 'radar', w: 2, h: 2, x: -130, z: -96, f: 'siam', c: '#d99a26' }
     ];
     for (const s of bSpecs) {
-      const m = buildBuildingMesh({ type: s.type, w: s.w, h: s.h, owner: 1 }, s.f, s.c, this.vaults);
+      const m = buildRealisticBuilding({ type: s.type, w: s.w, h: s.h, owner: 1 }, s.f, s.c, this.spriteVault, this.vaults);
       m.position.set(s.x, 10, s.z);
-      if (s.type === 'gate') m.rotation.y = Math.PI / 2;
       g.add(m);
       this._showcaseFlags.push(...(m.userData.flags || []));
+      if (m.userData.card) this._showcaseBillboards.push(m.userData.card);
     }
 
     // Perimeter fortress walls
     for (let i = -3; i <= 3; i++) {
       if (Math.abs(i) <= 1) continue;
-      const wMesh = buildBuildingMesh({ type: 'wall', w: 1, h: 1, owner: 1 }, 'jade', '#2ca372', this.vaults);
-      wMesh.position.set(92, 10, i * TILE_SIZE);
+      const wMesh = buildRealisticBuilding({ type: 'wall', w: 1, h: 1, owner: 1 }, 'siam', '#d99a26', this.spriteVault, this.vaults);
+      wMesh.position.set(96, 10, i * TILE_SIZE);
       g.add(wMesh);
+      if (wMesh.userData.card) this._showcaseBillboards.push(wMesh.userData.card);
     }
 
-    // Marching hero & sculpted cavalry/soldiers approaching bridge!
-    const hero = buildUnitMesh({ type: 'hero', isHero: true }, 'siam', '#d99a26', '#ffe27a', this.vaults);
-    hero.position.set(225, 2, 15);
-    hero.rotation.y = Math.PI;
+    // Marching hero & photorealistic cavalry/soldiers approaching bridge!
+    const hero = buildRealisticUnit({ type: 'hero', isHero: true }, 'siam', '#d99a26', '#ffe27a', this.spriteVault, this.vaults);
+    hero.position.set(220, 2, 16);
     g.add(hero);
-    const cav = buildUnitMesh({ type: 'cavalry', isHero: false }, 'shogun', '#c43354', '#ffb3c6', this.vaults);
+    for (const mem of hero.userData.members || []) this._showcaseBillboards.push(mem.card);
+    const cav = buildRealisticUnit({ type: 'samurai_cavalry', isHero: false }, 'shogun', '#c43354', '#ffb3c6', this.spriteVault, this.vaults);
     cav.position.set(275, 2, -25);
-    cav.rotation.y = Math.PI;
     g.add(cav);
-    for (let i = 0; i < 3; i++) {
-      const sq = buildUnitMesh({ type: i % 2 === 0 ? 'rifle' : 'cavalry', isHero: false }, 'crimson', '#d63e32', '#ff8a6b', this.vaults);
-      sq.position.set(285 + (i % 2) * 45, 2, -55 + i * 48);
-      sq.rotation.y = Math.PI;
+    for (const mem of cav.userData.members || []) this._showcaseBillboards.push(mem.card);
+    for (let i = 0; i < 2; i++) {
+      const sq = buildRealisticUnit({ type: i % 2 === 0 ? 'rifle' : 'cavalry', isHero: false }, 'crimson', '#d63e32', '#ff8a6b', this.spriteVault, this.vaults);
+      sq.position.set(285 + i * 42, 2, -55 + i * 75);
       g.add(sq);
+      for (const mem of sq.userData.members || []) this._showcaseBillboards.push(mem.card);
     }
 
     // Mountain backdrop crags & mist
@@ -474,6 +491,8 @@ export class BattlefieldRenderer {
     this.selectRings.clear();
     this.mistClouds = [];
     this.treeData = [];
+    this.propBillboards = [];
+    this.treeBillboards = [];
   }
 
   _buildBattlefieldWorld(game) {
@@ -556,28 +575,22 @@ export class BattlefieldRenderer {
     terrainMesh.receiveShadow = true;
     this.worldGroup.add(terrainMesh);
 
-    // Scatter scenic 3D boulders along highland edges & riverbanks for natural realism!
-    const boulderGeo = new THREE.DodecahedronGeometry(1, 0);
-    const boulderMat = new THREE.MeshStandardMaterial({ color: 0x6d6a62, roughness: 0.92, flatShading: true });
+    // Scatter scenic photorealistic mossy mountain boulders along highland edges & riverbanks!
     for (let y = 1; y < rows - 1; y++) {
       for (let x = 1; x < cols - 1; x++) {
         const t = mapData.grid[y][x];
         if (t === 1 || t === 0) {
           const edge = (t === 1 && (mapData.grid[y + 1][x] !== 1 || mapData.grid[y][x + 1] !== 1)) ||
                        (t === 0 && (mapData.grid[y][x + 1] === 3 || mapData.grid[y][x - 1] === 3));
-          if (edge && hash2(x * 13, y * 17) > 0.68) {
-            const bld = new THREE.Mesh(boulderGeo, boulderMat);
-            const sx = 6 + hash2(x, y + 3) * 9;
-            const sy = 4 + hash2(x + 5, y) * 6;
-            const sz = 6 + hash2(x + 9, y + 2) * 8;
-            bld.scale.set(sx, sy, sz);
-            const wx = (x + 0.5) * TILE_SIZE + (hash2(x, y) - 0.5) * 24;
-            const wz = (y + 0.5) * TILE_SIZE + (hash2(y, x) - 0.5) * 24;
-            bld.position.set(wx, this.getTerrainHeight(wx, wz) + sy * 0.35, wz);
-            bld.rotation.set(hash2(x, 1), hash2(y, 2), hash2(x, y));
-            bld.castShadow = true;
-            bld.receiveShadow = true;
+          if (edge && hash2(x * 13, y * 17) > 0.78) {
+            const sz = 24 + hash2(x, y + 3) * 18;
+            const bld = buildRealisticProp('env_rock', sz, sz * 0.85, this.spriteVault, 0.88);
+            const wx = (x + 0.5) * TILE_SIZE + (hash2(x, y) - 0.5) * 20;
+            const wz = (y + 0.5) * TILE_SIZE + (hash2(y, x) - 0.5) * 20;
+            bld.position.set(wx, this.getTerrainHeight(wx, wz), wz);
+            if (hash2(x + 1, y + 2) > 0.5) bld.userData.card.scale.x *= -1;
             this.worldGroup.add(bld);
+            this.propBillboards.push(bld.userData.card);
           }
         }
       }
@@ -693,96 +706,42 @@ export class BattlefieldRenderer {
       }
     }
 
-    // 4. Instanced Lush Multi-Canopy Realistic 3D Broadleaf Oak & Cypress Forests (with per-tree sunlit tint variation!)
+    // 4. Photorealistic Lush Forest Trees (Oak, Pine, Autumn & Shogun Sakura — swaying gently in the wind!)
     this.treeData = treesToPlace;
-    const count = treesToPlace.length;
-    if (count > 0) {
-      const trunkMat = new THREE.MeshStandardMaterial({ color: 0x472d19, roughness: 0.94 });
-      const leafAMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88, flatShading: true });
-      const leafBMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.84, flatShading: true });
-
-      const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(1.5, 3.2, 16, 6), trunkMat, count);
-      // Organic jagged sculpted cypress/oak foliage boughs (zero soccer-ball blobs!)
-      const tier1 = new THREE.InstancedMesh(new THREE.ConeGeometry(13.5, 22, 7), leafAMat, count);
-      const tier2 = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(9.2, 0), leafBMat, count);
-      trunks.castShadow = true;
-      tier1.castShadow = true;
-      tier1.receiveShadow = true;
-      tier2.castShadow = true;
-
-      const dummy = new THREE.Object3D();
-      const cA = new THREE.Color(atm.treeA);
-      const cB = new THREE.Color(atm.treeB);
-      const cC = new THREE.Color(atm.treeC || atm.treeB);
-      const tmpColor = new THREE.Color();
-
-      for (let i = 0; i < count; i++) {
-        const tr = treesToPlace[i];
-        const elev = this.getTerrainHeight(tr.x, tr.z);
-        dummy.position.set(tr.x, elev + 7 * tr.scale, tr.z);
-        dummy.scale.set(tr.scale, tr.scale, tr.scale);
-        dummy.rotation.set(0, tr.phase, 0);
-        dummy.updateMatrix();
-        trunks.setMatrixAt(i, dummy.matrix);
-
-        dummy.position.set(tr.x, elev + 18 * tr.scale, tr.z);
-        dummy.scale.set(tr.scale * 1.15, tr.scale * 1.05, tr.scale * 1.12);
-        dummy.rotation.set(0.06, tr.phase, 0);
-        dummy.updateMatrix();
-        tier1.setMatrixAt(i, dummy.matrix);
-
-        dummy.position.set(tr.x + Math.cos(tr.phase) * 3.8, elev + 26 * tr.scale, tr.z + Math.sin(tr.phase) * 3.8);
-        dummy.scale.set(tr.scale * 1.08, tr.scale * 0.86, tr.scale * 1.02);
-        dummy.rotation.set(tr.phase * 0.4, tr.phase, 0.2);
-        dummy.updateMatrix();
-        tier2.setMatrixAt(i, dummy.matrix);
-
-        const mixT = hash2(tr.tx * 17 + i, tr.ty * 31);
-        tmpColor.copy(cA).lerp(cB, mixT);
-        tier1.setColorAt(i, tmpColor);
-        tmpColor.copy(cB).lerp(cC, mixT);
-        tier2.setColorAt(i, tmpColor);
+    this.treeInstances = null;
+    this.treeBillboards = [];
+    const pFac = game.players?.[1]?.faction;
+    const eFac = game.players?.[2]?.faction;
+    const hasShogun = (pFac === 'shogun' || eFac === 'shogun');
+    for (let i = 0; i < treesToPlace.length; i++) {
+      const tr = treesToPlace[i];
+      const r = hash2(tr.tx * 17 + i, tr.ty * 31);
+      let tKey = 'env_tree_oak';
+      if (themeName === 'autumn') {
+        tKey = r < 0.65 ? 'env_tree_autumn' : (r < 0.88 ? 'env_tree_pine' : 'env_tree_oak');
+      } else if (themeName === 'tundra') {
+        tKey = 'env_tree_pine';
+      } else {
+        if (hasShogun && r > 0.82) tKey = 'env_tree_sakura';
+        else if (r > 0.48) tKey = 'env_tree_pine';
+        else tKey = 'env_tree_oak';
       }
-      trunks.instanceMatrix.needsUpdate = true;
-      tier1.instanceMatrix.needsUpdate = true;
-      tier2.instanceMatrix.needsUpdate = true;
-      if (tier1.instanceColor) tier1.instanceColor.needsUpdate = true;
-      if (tier2.instanceColor) tier2.instanceColor.needsUpdate = true;
-      this.worldGroup.add(trunks, tier1, tier2);
-      this.treeInstances = { trunks, tier1, tier2, dummy, burntFlags: new Uint8Array(count) };
-    }
-
-    // 4b. Scatter Scenic 3D Meadow Shrubs & Sunlit Wildflower Bushes (Fast Single InstancedMesh!)
-    const shrubs = [];
-    for (let y = 2; y < rows - 2; y++) {
-      for (let x = 2; x < cols - 2; x++) {
-        if ((mapData.grid[y][x] === 0 || mapData.grid[y][x] === 1) && hash2(x * 23, y * 41) > 0.86) {
-          shrubs.push({
-            x: (x + 0.2 + hash2(x, y) * 0.6) * TILE_SIZE,
-            z: (y + 0.2 + hash2(y, x) * 0.6) * TILE_SIZE,
-            s: 0.7 + hash2(x + 7, y + 3) * 0.75
-          });
-        }
-      }
-    }
-    if (shrubs.length > 0) {
-      const shMesh = new THREE.InstancedMesh(
-        new THREE.DodecahedronGeometry(4.2, 0),
-        new THREE.MeshStandardMaterial({ color: atm.treeB, roughness: 0.86, flatShading: true }),
-        shrubs.length
-      );
-      shMesh.receiveShadow = true;
-      const d2 = new THREE.Object3D();
-      for (let i = 0; i < shrubs.length; i++) {
-        const sb = shrubs[i];
-        d2.position.set(sb.x, this.getTerrainHeight(sb.x, sb.z) + 1.8 * sb.s, sb.z);
-        d2.scale.set(sb.s * 1.25, sb.s * 0.68, sb.s * 1.25);
-        d2.rotation.set(0, i * 1.3, 0);
-        d2.updateMatrix();
-        shMesh.setMatrixAt(i, d2.matrix);
-      }
-      shMesh.instanceMatrix.needsUpdate = true;
-      this.worldGroup.add(shMesh);
+      const tw = (tKey === 'env_tree_pine' ? 46 : 56) * tr.scale;
+      const th = (tKey === 'env_tree_pine' ? 68 : 62) * tr.scale;
+      const prop = buildRealisticProp(tKey, tw, th, this.spriteVault, 0.78);
+      const elev = this.getTerrainHeight(tr.x, tr.z);
+      prop.position.set(tr.x, elev, tr.z);
+      const flip = hash2(tr.tx, tr.ty + i) > 0.5 ? 1 : -1;
+      prop.userData.card.scale.x = tw * flip;
+      this.worldGroup.add(prop);
+      this.treeBillboards.push({
+        tx: tr.tx,
+        ty: tr.ty,
+        group: prop,
+        card: prop.userData.card,
+        phase: tr.phase,
+        burnt: false
+      });
     }
 
     // 5. Drifting 3D Atmospheric Valley Cloud Mist
@@ -826,22 +785,11 @@ export class BattlefieldRenderer {
       aliveKeys.add(key);
       let mesh = this.oreMeshes.get(key);
       if (!mesh) {
-        const g = new THREE.Group();
         const isGem = o.type === 'gem';
-        const mat = isGem ? this.vaults.glowCyan : this.vaults.gold;
-        const subMat = isGem ? new THREE.MeshStandardMaterial({ color: 0xc26bff, emissive: 0x7b2cff, emissiveIntensity: 0.9, roughness: 0.2 }) : this.vaults.bronze;
-        for (let i = 0; i < 4; i++) {
-          const ang = (i / 4) * Math.PI * 2 + o.tx;
-          const spire = new THREE.Mesh(
-            isGem ? new THREE.OctahedronGeometry(7, 0) : new THREE.DodecahedronGeometry(6.5, 0),
-            i % 2 === 0 ? mat : subMat
-          );
-          spire.position.set(Math.cos(ang) * 9, isGem ? 8 : 5, Math.sin(ang) * 9);
-          spire.scale.set(1, isGem ? 1.7 : 0.9, 1);
-          spire.rotation.set(0.2 * i, ang, 0.15);
-          spire.castShadow = true;
-          g.add(spire);
-        }
+        const key = isGem ? 'env_ore_crystal' : 'env_ore_gold';
+        const sz = isGem ? 44 : 42;
+        const g = buildRealisticProp(key, sz, sz * 0.92, this.spriteVault, 0.88);
+        if (hash2(o.tx, o.ty) > 0.5) g.userData.card.scale.x *= -1;
         const wx = (o.tx + 0.5) * TILE_SIZE;
         const wz = (o.ty + 0.5) * TILE_SIZE;
         g.position.set(wx, this.getTerrainHeight(wx, wz), wz);
@@ -849,7 +797,10 @@ export class BattlefieldRenderer {
         this.oreMeshes.set(key, g);
         mesh = g;
       }
-      const ratio = Math.max(0.28, o.amount / o.maxAmount);
+      if (mesh.userData?.card) {
+        orientBillboard(mesh.userData.card, this.yawAngle, this.currentPitch, 0.2);
+      }
+      const ratio = Math.max(0.35, o.amount / o.maxAmount);
       mesh.scale.setScalar(ratio);
     }
     for (const [key, m] of this.oreMeshes.entries()) {
@@ -921,30 +872,20 @@ export class BattlefieldRenderer {
   }
 
   _syncBurntTrees(game) {
-    if (!this.treeInstances) return;
-    const { trunks, tier1, tier2, dummy, burntFlags } = this.treeInstances;
-    let dirty = false;
-    for (let i = 0; i < this.treeData.length; i++) {
-      if (burntFlags[i]) continue;
-      const tr = this.treeData[i];
-      if (game.terrain.burnt[tr.ty * this.terrainCols + tr.tx]) {
-        burntFlags[i] = 1;
-        dummy.position.set(tr.x, -50, tr.z);
-        dummy.scale.setScalar(0.01);
-        dummy.updateMatrix();
-        tier1.setMatrixAt(i, dummy.matrix);
-        tier2.setMatrixAt(i, dummy.matrix);
-        dummy.position.set(tr.x, 3, tr.z);
-        dummy.scale.set(tr.scale * 0.7, tr.scale * 0.45, tr.scale * 0.7);
-        dummy.updateMatrix();
-        trunks.setMatrixAt(i, dummy.matrix);
-        dirty = true;
-      }
+    // Orient all photorealistic trees & mountain boulders toward camera + gentle wind sway!
+    for (const bCard of this.propBillboards) {
+      orientBillboard(bCard, this.yawAngle, this.currentPitch, 0.2);
     }
-    if (dirty) {
-      trunks.instanceMatrix.needsUpdate = true;
-      tier1.instanceMatrix.needsUpdate = true;
-      tier2.instanceMatrix.needsUpdate = true;
+    const t = game.time;
+    for (const tb of this.treeBillboards) {
+      if (!tb.burnt && game.terrain.burnt[tb.ty * this.terrainCols + tb.tx]) {
+        tb.burnt = true;
+        tb.group.visible = false;
+      }
+      if (!tb.burnt) {
+        orientBillboard(tb.card, this.yawAngle, this.currentPitch, 0.2);
+        tb.card.rotation.z = Math.sin(t * 1.8 + tb.phase) * 0.025;
+      }
     }
   }
 
@@ -1021,35 +962,34 @@ export class BattlefieldRenderer {
       }
 
       if (!m) {
-        m = buildBuildingMesh(b, fId, fColor, this.vaults);
+        m = buildRealisticBuilding(b, fId, fColor, this.spriteVault, this.vaults);
         const elev = this.getTerrainHeight(b.x, b.y);
         m.position.set(b.x, elev, b.y);
         this.dynamicGroup.add(m);
         this.buildingMeshes.set(b.id, m);
       }
 
-      // Construction rising animation!
-      const prog = Math.max(0.18, b.buildProgress);
-      m.scale.set(1, prog, 1);
-
-      // Animate turret aiming, sliding gates, flags, flames, spinners
+      // Construction rising animation & camera-aligned photorealistic billboard!
+      const prog = Math.max(0.22, b.buildProgress);
       const ud = m.userData;
-      if (ud.turret && b.turretAngle !== undefined) {
-        ud.turret.rotation.y = -b.turretAngle;
+      if (ud.isRealisticSprite && ud.card) {
+        orientBillboard(ud.card, this.yawAngle, this.currentPitch, 0.22);
+        ud.card.scale.set(ud.baseScaleX, ud.baseScaleY * prog, 1);
+        // Subtle tint for under-construction or heavy battle damage
+        if (b.buildProgress < 1) {
+          ud.cardMat.color.setHex(0xe8dca8);
+        } else if (b.hp < b.maxHp * 0.45) {
+          const flash = 0.8 + Math.sin(game.time * 8 + b.id) * 0.12;
+          ud.cardMat.color.setRGB(1.0, flash * 0.82, flash * 0.78);
+        } else {
+          ud.cardMat.color.setHex(0xffffff);
+        }
+      } else {
+        m.scale.set(1, prog, 1);
       }
-      if (ud.gateDoor) {
-        const targetY = b.gateOpen ? -14 : 12;
-        ud.gateDoor.position.y += (targetY - ud.gateDoor.position.y) * 0.2;
-      }
+
       for (const fl of ud.flags || []) {
         fl.rotation.y = Math.sin(game.time * 4.2 + b.id) * 0.28 + game.terrain.windAngle * 0.3;
-      }
-      for (const fm of ud.flames || []) {
-        const s = 0.85 + Math.sin(game.time * 12 + b.id) * 0.22;
-        fm.scale.set(3.8 * s, 5.5 * s, 3.8 * s);
-      }
-      for (const sp of ud.spinners || []) {
-        sp.rotation.y += 0.025;
       }
 
       // Selection ring beneath selected building
@@ -1077,7 +1017,7 @@ export class BattlefieldRenderer {
       let m = this.unitMeshes.get(u.id);
       if (!m) {
         const p = game.players[u.owner];
-        m = buildUnitMesh(u, p.faction, p.color, p.accent, this.vaults);
+        m = buildRealisticUnit(u, p.faction, p.color, p.accent, this.spriteVault, this.vaults);
         this.dynamicGroup.add(m);
         this.unitMeshes.set(u.id, m);
       }
@@ -1085,104 +1025,73 @@ export class BattlefieldRenderer {
       const elev = this.getTerrainHeight(u.x, u.y);
       const isMoving = u.path && u.path.length > 0;
       const isAttacking = !!u.targetId && (u.fireCd || 0) > 0;
-      const marchBob = (isMoving && u.domain === 'ground') ? Math.abs(Math.sin(game.time * 10 + u.id)) * 1.4 : 0;
-      m.position.set(u.x, elev + marchBob, u.y);
-      m.rotation.y = -u.angle;
+      m.position.set(u.x, elev, u.y);
       m.visible = true;
 
       const ud = m.userData;
-      if (ud.turret) {
-        ud.turret.rotation.y = -(u.turretAngle - u.angle);
-      }
-      if (ud.rotor) {
-        ud.rotor.rotation.y = game.time * 24;
-      }
       if (ud.flag) {
         ud.flag.rotation.y = Math.sin(game.time * 6 + u.id) * 0.35;
       }
       if (ud.aura) {
         ud.aura.rotation.z = game.time * 0.8;
       }
-      if (ud.cargo && u.carryCapacity) {
-        const ratio = Math.max(0.05, (u.cargo || 0) / u.carryCapacity);
-        ud.cargo.scale.y = 7 * ratio;
-      }
 
-      // ── 1. Articulated Human Soldiers Walking Stride & Weapon Swing Animation! ──
-      if (ud.soldiers && ud.soldiers.length) {
-        for (let i = 0; i < ud.soldiers.length; i++) {
-          const s = ud.soldiers[i];
-          const su = s.userData;
-          const phase = game.time * 11 + i * 1.5 + u.id;
-          if (isMoving) {
-            s.position.y = Math.abs(Math.sin(phase)) * 1.6;
-            if (su.leftLeg) su.leftLeg.rotation.z = Math.sin(phase) * 0.68;
-            if (su.rightLeg) su.rightLeg.rotation.z = -Math.sin(phase) * 0.68;
-            if (su.leftArm) su.leftArm.rotation.z = -Math.sin(phase) * 0.25;
-            if (su.rightArm) su.rightArm.rotation.z = Math.sin(phase) * 0.28;
-            if (su.cape) su.cape.rotation.z = 0.24 + Math.sin(phase * 1.4) * 0.16;
-          } else {
-            s.position.y = 0;
-            if (su.leftLeg) su.leftLeg.rotation.z *= 0.82;
-            if (su.rightLeg) su.rightLeg.rotation.z *= 0.82;
-            if (su.rightArm) {
-              su.rightArm.rotation.z = isAttacking ? Math.sin(game.time * 16 + i) * 0.65 : Math.sin(game.time * 2.2 + i) * 0.05;
+      // Photorealistic Multi-Member Sprite Animation (Individual Soldiers, Galloping Horses, Royal War Elephant, Choppers, Tanks!)
+      if (ud.isRealisticSprite && ud.members) {
+        // Project heading onto screen-right vector so every figure faces the direction it marches/fights!
+        const dirX = Math.cos(u.angle);
+        const dirZ = Math.sin(u.angle);
+        const camRightX = Math.cos(this.yawAngle);
+        const camRightZ = -Math.sin(this.yawAngle);
+        const screenDot = dirX * camRightX + dirZ * camRightZ;
+        if (Math.abs(screenDot) > 0.14) {
+          ud.facingSign = screenDot >= 0 ? 1 : -1;
+        }
+
+        // Detect fresh weapon shot for crisp recoil kickback!
+        if ((u.fireCd || 0) > ud.lastFireCd + 0.1) {
+          ud.recoil = 1.0;
+        }
+        ud.lastFireCd = u.fireCd || 0;
+        ud.recoil *= 0.84;
+
+        for (let i = 0; i < ud.members.length; i++) {
+          const mem = ud.members[i];
+          const phase = game.time * (ud.mode === 'cavalry' ? 12.5 : (ud.mode === 'infantry' ? 10.5 : (ud.mode === 'elephant' ? 5.8 : 7.0))) + mem.phase + u.id;
+          orientBillboard(mem.card, this.yawAngle, this.currentPitch, 0.16);
+
+          let bobY = 0;
+          let tiltZ = 0;
+          if (ud.mode === 'air') {
+            bobY = Math.sin(game.time * 3.4 + u.id) * 3.5;
+            tiltZ = isMoving ? -ud.facingSign * 0.08 : Math.sin(game.time * 1.9 + u.id) * 0.03;
+            if (mem.rotor) mem.rotor.rotation.y = game.time * 28;
+          } else if (isMoving) {
+            if (ud.mode === 'infantry') {
+              bobY = Math.abs(Math.sin(phase)) * 2.4;
+              tiltZ = Math.sin(phase) * 0.075;
+            } else if (ud.mode === 'cavalry' || ud.mode === 'hero') {
+              bobY = Math.abs(Math.sin(phase)) * 4.2;
+              tiltZ = Math.sin(phase) * 0.1;
+            } else if (ud.mode === 'elephant') {
+              bobY = Math.abs(Math.sin(phase)) * 2.2;
+              tiltZ = Math.sin(phase) * 0.045;
+            } else {
+              bobY = Math.abs(Math.sin(phase * 1.8)) * 0.8;
             }
-            if (su.cape) su.cape.rotation.z = 0.18 + Math.sin(game.time * 3.5 + i) * 0.07;
+          } else if (isAttacking) {
+            tiltZ = ud.facingSign * ud.recoil * 0.09;
+            bobY = ud.recoil * 1.8;
           }
-        }
-      }
 
-      // ── 2. Sculpted Warhorses 4-Beat Gallop Stride, Neck Bob, Tail Swish & Rider Motion! ──
-      if (ud.horses && ud.horses.length) {
-        for (let i = 0; i < ud.horses.length; i++) {
-          const h = ud.horses[i];
-          const hu = h.userData;
-          const phase = game.time * 13.5 + (hu.phaseOffset || 0) + u.id;
-          if (isMoving) {
-            // Authentic 4-beat galloping stride!
-            hu.legs[0].rotation.z = Math.sin(phase) * 0.72;
-            hu.legs[1].rotation.z = Math.sin(phase + 0.55) * 0.72;
-            hu.legs[2].rotation.z = Math.sin(phase + Math.PI) * 0.68;
-            hu.legs[3].rotation.z = Math.sin(phase + Math.PI + 0.55) * 0.68;
-            hu.horseBody.position.y = Math.abs(Math.sin(phase)) * 2.4;
-            hu.horseBody.rotation.z = Math.sin(phase) * 0.09;
-            hu.neckHead.rotation.z = Math.sin(phase - 0.5) * 0.11;
-            hu.tail.rotation.z = -0.35 + Math.sin(phase * 1.3) * 0.25;
-          } else {
-            // Calm idle breathing & gentle tail swish
-            for (const lg of hu.legs) lg.rotation.z *= 0.84;
-            hu.horseBody.position.y = Math.sin(game.time * 2.5 + i) * 0.35;
-            hu.horseBody.rotation.z *= 0.84;
-            hu.neckHead.rotation.z = Math.sin(game.time * 2.0 + i) * 0.05;
-            hu.tail.rotation.y = Math.sin(game.time * 3.2 + i) * 0.22;
-          }
-          if (hu.rider?.userData?.rightArm) {
-            hu.rider.userData.rightArm.rotation.z = isAttacking ? Math.sin(game.time * 14 + i) * 0.55 : 0;
-          }
+          mem.card.position.y = mem.alt - 1.5 + bobY;
+          mem.card.rotation.z = tiltZ;
+          const recoilScale = 1 + ud.recoil * 0.05;
+          mem.card.scale.set(ud.facingSign * mem.baseW * recoilScale, mem.baseH * recoilScale, 1);
         }
-      }
 
-      // ── 3. Sculpted Royal War Elephants Heavy Stomp, Flapping Ears & Swaying Trunk! ──
-      if (ud.elephants && ud.elephants.length) {
-        for (let i = 0; i < ud.elephants.length; i++) {
-          const el = ud.elephants[i];
-          const eu = el.userData;
-          const phase = game.time * 6.5 + u.id;
-          if (isMoving) {
-            eu.legs[0].rotation.z = Math.sin(phase) * 0.42;
-            eu.legs[3].rotation.z = Math.sin(phase) * 0.42;
-            eu.legs[1].rotation.z = -Math.sin(phase) * 0.42;
-            eu.legs[2].rotation.z = -Math.sin(phase) * 0.42;
-            eu.elephantBody.position.y = Math.abs(Math.sin(phase)) * 1.5;
-          } else {
-            for (const lg of eu.legs) lg.rotation.z *= 0.85;
-            eu.elephantBody.position.y = 0;
-          }
-          eu.earL.rotation.y = 0.4 + Math.sin(game.time * 3.5 + i) * 0.24;
-          eu.earR.rotation.y = -0.4 - Math.sin(game.time * 3.5 + i) * 0.24;
-          eu.trunk.rotation.z = Math.sin(game.time * 3.0 + i) * 0.18 + (isAttacking ? 0.35 : 0);
-        }
+        // Stealth transparency in forest
+        ud.cardMat.opacity = u.stealthed ? 0.45 : 1.0;
       }
 
       // Shield / Iron Curtain bubble
@@ -1517,7 +1426,7 @@ export class BattlefieldRenderer {
       const showBar = (b.hp < b.maxHp) || (b.buildProgress < 1 && !b.isWall) || (game.selectedBuildingId === b.id) || b.type === 'hq' || b.type === 'oil_derrick';
       if (!showBar) continue;
 
-      const elev = this.getTerrainHeight(b.x, b.y) + (b.type === 'hq' ? 86 : 48);
+      const elev = this.getTerrainHeight(b.x, b.y) + (b.type === 'hq' ? 148 : (b.type === 'superweapon' ? 132 : 82));
       const sc = this.worldToScreen(b.x, b.y, game.camera, elev);
       if (!sc.visible || sc.x < -60 || sc.x > this.width + 60 || sc.y < -40 || sc.y > this.height + 40) continue;
 
@@ -1569,7 +1478,8 @@ export class BattlefieldRenderer {
       const isSel = game.selectedUnitIds.has(u.id);
       if (!isSel && u.hp >= u.maxHp && !u.isHero && (u.vetRank || 0) === 0) continue;
 
-      const elev = this.getTerrainHeight(u.x, u.y) + (u.domain === 'air' ? 68 : (u.isHero ? 58 : 34));
+      const heroLift = (u.isHero && game.players[u.owner]?.faction === 'siam') ? 86 : (u.isHero ? 68 : 42);
+      const elev = this.getTerrainHeight(u.x, u.y) + (u.domain === 'air' ? 96 : heroLift);
       const sc = this.worldToScreen(u.x, u.y, game.camera, elev);
       if (!sc.visible || sc.x < -50 || sc.x > this.width + 50 || sc.y < -40 || sc.y > this.height + 40) continue;
 

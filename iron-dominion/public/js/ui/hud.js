@@ -5,6 +5,7 @@ import { MAPS, CAMPAIGN_MISSIONS } from '../config/maps.js';
 import { SoundEngine } from '../engine/audio.js';
 import { RTSGame } from '../engine/game.js';
 import { BattlefieldRenderer } from '../engine/renderer3d.js';
+import { getBuildingIconUrl, getUnitIconUrl } from '../engine/sprites3d.js';
 import { InputController } from './input.js';
 
 const PORTRAITS = {
@@ -583,9 +584,10 @@ class GameApp {
         const unlocked = this.game.hasPrerequisites(1, b.req);
         const canAfford = p.credits >= b.cost;
         const card = document.createElement('button');
+        const iconUrl = getBuildingIconUrl(b.id, p.faction);
         card.className = `cmd-card ${!unlocked ? 'locked' : ''} ${this.uiState.placingBuilding === b.id ? 'active' : ''}`;
         card.innerHTML = `
-          <div class="cc-icon">${b.icon}</div>
+          <div class="cc-art"><img class="cc-thumb" src="${iconUrl}" alt="${b.short}" loading="lazy"></div>
           <div class="cc-name">${b.short}</div>
           <div class="cc-cost ${canAfford ? '' : 'poor'}">$${b.cost}</div>
           ${b.power ? `<div class="cc-pwr ${b.power > 0 ? 'pos' : 'neg'}">${b.power > 0 ? '+' : ''}${b.power}⚡</div>` : ''}
@@ -605,9 +607,10 @@ class GameApp {
           .filter(b => b.owner === 1)
           .reduce((s, b) => s + b.queue.filter(q => q === u.id).length, 0);
         const card = document.createElement('button');
+        const iconUrl = getUnitIconUrl(u.id, p.faction, !!u.isHero);
         card.className = `cmd-card ${!unlocked ? 'locked' : ''}`;
         card.innerHTML = `
-          <div class="cc-icon">${u.icon}</div>
+          <div class="cc-art"><img class="cc-thumb" src="${iconUrl}" alt="${u.short}" loading="lazy"></div>
           <div class="cc-name">${u.short}</div>
           <div class="cc-cost ${canAfford ? '' : 'poor'}">$${cost}</div>
           ${queued > 0 ? `<div class="cc-queue">${queued}</div>` : ''}
@@ -715,11 +718,14 @@ class GameApp {
     if (selBldg && selBldg.owner === 1) {
       bar.classList.remove('hidden');
       const def = BUILDINGS[selBldg.type];
+      const p = this.game.players[1];
+      const bThumb = getBuildingIconUrl(selBldg.type, p?.faction || 'siam');
       const canUpg = (def.isTurret || def.canUpgradeTier) && selBldg.level < 3 && selBldg.buildProgress >= 1;
       const upgCost = Math.round((def.cost * 0.65) * selBldg.level);
       bar.innerHTML = `
         <div class="ctx-group">
-          <span class="ctx-badge">${def.icon} ${selBldg.name} ${selBldg.level > 1 ? '★'.repeat(selBldg.level) : ''}</span>
+          <img class="ctx-thumb" src="${bThumb}" alt="${selBldg.name}">
+          <span class="ctx-badge">${selBldg.name} ${selBldg.level > 1 ? '★'.repeat(selBldg.level) : ''}</span>
           <span class="ctx-hp">HP ${Math.ceil(selBldg.hp)}/${selBldg.maxHp}</span>
         </div>
         <div class="ctx-group">

@@ -52,6 +52,8 @@ const personalDb = require('./personal-db-manager');
 const { createPhoneBridgeManager } = require('./phone-bridge-manager');
 const phoneBridge = createPhoneBridgeManager({ pushManager, personalDb });
 const { createPersonalMapManager } = require('./personal-map-manager');
+const { createMobileContextManager } = require('./mobile-context-manager');
+const mobileContext = createMobileContextManager({ listPlaces: () => personalDb.listSavedPlaces() });
 const pdfStudio = require('./pdf-studio-manager');
 const tailscaleCleanup = require('./tailscale-cleanup');
 // Personal Map OS: hazards/places/trips/route-scan + live speed-camera alerts (calls via voiceCall lazily)
@@ -2499,6 +2501,61 @@ const server = http.createServer(async (req, res) => {
         if (req.method === 'POST' && p === '/api/mobile/photos/sync') {
             const body = await readJsonBody(req, 8 * 1024 * 1024);
             return sendJson(res, 200, await phoneBridge.handlePhotoSyncBatch(body || {}));
+        }
+        if ((req.method === 'POST' || req.method === 'GET') && p === '/api/mobile/geofence/places') {
+            if (req.method === 'POST') await readJsonBody(req, 64 * 1024);
+            return sendJson(res, 200, { ok: true, places: mobileContext.listGeofencePlaces() });
+        }
+        if (req.method === 'POST' && p === '/api/mobile/geofence/event') {
+            const body = await readJsonBody(req, 64 * 1024);
+            const out = await mobileContext.recordGeofenceEvent(body || {});
+            return sendJson(res, out.ok ? 200 : 400, out);
+        }
+        if (req.method === 'GET' && p === '/api/mobile/geofence/rules') {
+            return sendJson(res, 200, { ok: true, rules: mobileContext.getGeofenceRules() });
+        }
+        if (req.method === 'PUT' && p === '/api/mobile/geofence/rules') {
+            const body = await readJsonBody(req, 64 * 1024);
+            const rules = Array.isArray(body) ? body : (body && Array.isArray(body.rules) ? body.rules : null);
+            try {
+                return sendJson(res, 200, mobileContext.setGeofenceRules(rules));
+            } catch (err) {
+                return sendJson(res, 400, { ok: false, error: err.message });
+            }
+        }
+        if (req.method === 'POST' && p === '/api/mobile/phone-notifications') {
+            const body = await readJsonBody(req, 512 * 1024);
+            return sendJson(res, 200, mobileContext.ingestPhoneNotifications(body || {}));
+        }
+        if (req.method === 'GET' && p === '/api/mobile/phone-notifications') {
+            const limit = Number(url.searchParams.get('limit') || 50);
+            const since = Number(url.searchParams.get('since') || 0);
+            return sendJson(res, 200, mobileContext.listPhoneNotifications({ limit, since }));
+        }
+        if (req.method === 'POST' && p === '/api/mobile/share') {
+            const body = await readJsonBody(req, 20 * 1024 * 1024);
+            const out = mobileContext.saveShare(body || {});
+            return sendJson(res, out.ok ? 200 : 400, out);
+        }
+        if (req.method === 'GET' && p.startsWith('/api/mobile/share/')) {
+            let shareId = '';
+            try {
+                shareId = decodeURIComponent(p.slice('/api/mobile/share/'.length));
+            } catch (_) {
+                return sendJson(res, 400, { ok: false, error: 'Invalid share id' });
+            }
+            const out = mobileContext.getShare(shareId);
+            return sendJson(res, out.ok ? 200 : 404, out);
+        }
+        if (req.method === 'POST' && p === '/api/mobile/scale-ble') {
+            const body = await readJsonBody(req, 64 * 1024);
+            const out = weightCoach.ingestScaleBlePayload(body || {});
+            if (out && Array.isArray(out.weights)) {
+                for (const w of out.weights) {
+                    weightCoach.notify({ title: `⚖️ เครื่องชั่งบันทึกแล้ว ${w.kg} กก.`, text: `รับน้ำหนักจากเครื่องชั่งอัตโนมัติแล้วครับนายท่าน (${w.kg} กก.)`, tag: 'wl-scale' });
+                }
+            }
+            return sendJson(res, out && out.ok ? 200 : 400, out);
         }
         if (req.method === 'GET' && p === '/api/mobile/app-update') {
             const dlDir = path.join(PUBLIC_DIR, 'downloads');

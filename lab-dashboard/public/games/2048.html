@@ -374,6 +374,7 @@
       background: linear-gradient(160deg, rgba(13, 74, 43, 0.25), rgba(10, 15, 24, 0.96));
       border: 1px solid rgba(245, 196, 81, 0.24);
       box-shadow: var(--gz-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+      touch-action: none;
     }
 
     .board {
@@ -771,6 +772,17 @@
       .gz-topbar {
         padding: 8px 12px;
         flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      .gz-brand__icon {
+        width: 32px;
+        height: 32px;
+        font-size: 11.5px;
+      }
+
+      .gz-brand__title {
+        font-size: 15px;
       }
 
       .gz-brand__sub {
@@ -780,16 +792,21 @@
       .gz-topbar__actions {
         width: 100%;
         justify-content: space-between;
+        gap: 6px;
       }
 
       .gz-btn {
         font-size: 12px;
-        padding: 7px 10px;
+        padding: 6px 9px;
       }
 
       .zen-main {
-        padding: 12px 12px 26px;
-        gap: 10px;
+        padding: 10px 12px 22px;
+        gap: 9px;
+      }
+
+      .zen-title-card {
+        display: none;
       }
 
       .zen-header {
@@ -798,6 +815,15 @@
 
       .zen-scores {
         width: 100%;
+        gap: 8px;
+      }
+
+      .score-box {
+        padding: 8px 12px;
+      }
+
+      .score-box__value {
+        font-size: 20px;
       }
 
       .zen-stats-strip {
@@ -806,16 +832,41 @@
       }
 
       .stat-pill {
-        flex-direction: column;
-        align-items: flex-start;
-        gap: 2px;
-        padding: 7px 9px;
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        gap: 4px;
+        padding: 6px 9px;
+        font-size: 11.5px;
+      }
+
+      .board-shell {
+        padding: 8px;
+        border-radius: 16px;
       }
 
       .controls-panel {
-        grid-template-columns: 1fr;
-        justify-items: center;
-        text-align: center;
+        grid-template-columns: 1fr auto;
+        justify-items: start;
+        text-align: left;
+        padding: 10px 12px;
+        gap: 10px;
+      }
+
+      .controls-guide .kbd-row {
+        display: none;
+      }
+
+      .dpad {
+        grid-template-columns: repeat(3, 40px);
+        grid-template-rows: repeat(2, 38px);
+        gap: 5px;
+      }
+
+      .dpad-btn {
+        width: 40px;
+        height: 38px;
+        font-size: 15px;
       }
     }
   </style>
@@ -891,8 +942,8 @@
     <section class="controls-panel" aria-label="ปุ่มควบคุมเสริม">
       <div class="controls-guide">
         <strong>วิธีควบคุม</strong>
-        <div>คีย์บอร์ด: <span class="kbd">↑</span> <span class="kbd">↓</span> <span class="kbd">←</span> <span class="kbd">→</span> หรือ <span class="kbd">W</span> <span class="kbd">A</span> <span class="kbd">S</span> <span class="kbd">D</span></div>
-        <div>มือถือ: ปัดนิ้วบนกระดาน หรือกดปุ่มลูกศรด้านข้างเพื่อเล่นมือเดียว</div>
+        <div class="kbd-row">คีย์บอร์ด: <span class="kbd">↑</span> <span class="kbd">↓</span> <span class="kbd">←</span> <span class="kbd">→</span> หรือ <span class="kbd">W</span> <span class="kbd">A</span> <span class="kbd">S</span> <span class="kbd">D</span></div>
+        <div>ปัดนิ้วบนกระดาน หรือกดปุ่มลูกศรด้านข้างเพื่อเล่นมือเดียว</div>
       </div>
       <div class="dpad" aria-label="ปุ่มลูกศรมือเดียว">
         <button type="button" class="dpad-btn dpad-btn--up" data-dir="up" aria-label="เลื่อนขึ้น">▲</button>

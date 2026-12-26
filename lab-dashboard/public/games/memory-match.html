@@ -283,8 +283,14 @@
     }
 
     .zen-stat--combo.is-hot {
-      border-color: rgba(245, 196, 81, 0.55);
-      background: linear-gradient(135deg, rgba(245, 196, 81, 0.14), rgba(14, 20, 30, 0.94));
+      border-color: rgba(245, 196, 81, 0.65);
+      background: linear-gradient(135deg, rgba(245, 196, 81, 0.18), rgba(13, 74, 43, 0.45));
+      box-shadow: 0 0 18px rgba(245, 196, 81, 0.18), inset 0 0 12px rgba(52, 211, 153, 0.12);
+    }
+
+    .zen-stat--combo.is-hot .zen-stat__value {
+      color: var(--gz-gold-bright);
+      text-shadow: 0 0 12px rgba(245, 196, 81, 0.45);
     }
 
     .zen-stat__label {
@@ -327,19 +333,28 @@
     }
 
     .zen-combo-toast {
-      min-height: 22px;
+      min-height: 24px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 2px 11px;
+      border-radius: 999px;
+      background: linear-gradient(135deg, rgba(245, 196, 81, 0.18), rgba(16, 185, 129, 0.16));
+      border: 1px solid rgba(245, 196, 81, 0.45);
+      box-shadow: 0 4px 14px rgba(245, 196, 81, 0.16);
       font-size: 12.5px;
       font-weight: 700;
       color: var(--gz-gold-bright);
       letter-spacing: 0.2px;
       opacity: 0;
-      transform: translateY(4px);
-      transition: opacity 0.2s ease, transform 0.2s ease;
+      transform: translateY(4px) scale(0.95);
+      transition: opacity 0.2s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+      pointer-events: none;
     }
 
     .zen-combo-toast.is-visible {
       opacity: 1;
-      transform: translateY(0);
+      transform: translateY(0) scale(1);
     }
 
     /* Board Container */
@@ -350,6 +365,7 @@
       padding: 18px;
       box-shadow: var(--gz-shadow);
       display: flex;
+      flex-direction: column;
       justify-content: center;
       align-items: center;
     }
@@ -379,6 +395,7 @@
 
     /* 3D Card */
     .zen-card {
+      display: block;
       position: relative;
       width: 100%;
       aspect-ratio: 1 / 1.08;
@@ -389,6 +406,7 @@
       perspective: 900px;
       user-select: none;
       -webkit-user-select: none;
+      touch-action: manipulation;
     }
 
     .zen-card:focus-visible {
@@ -398,7 +416,9 @@
     }
 
     .zen-card__inner {
-      position: relative;
+      display: block;
+      position: absolute;
+      inset: 0;
       width: 100%;
       height: 100%;
       transform-style: preserve-3d;
@@ -414,6 +434,8 @@
     .zen-card__face {
       position: absolute;
       inset: 0;
+      width: 100%;
+      height: 100%;
       border-radius: 14px;
       backface-visibility: hidden;
       -webkit-backface-visibility: hidden;
@@ -426,64 +448,105 @@
     /* Card Back (Face Down) */
     .zen-card__back {
       background:
-        radial-gradient(circle at 50% 35%, rgba(52, 211, 153, 0.16), transparent 65%),
-        linear-gradient(145deg, #0f2920 0%, #091813 55%, #071018 100%);
-      border: 1px solid rgba(245, 196, 81, 0.3);
+        radial-gradient(circle at 50% 35%, rgba(52, 211, 153, 0.2), transparent 62%),
+        radial-gradient(circle at 50% 100%, rgba(245, 196, 81, 0.12), transparent 55%),
+        linear-gradient(145deg, #123528 0%, #0a1d17 52%, #071018 100%);
+      border: 1.5px solid rgba(245, 196, 81, 0.44);
       box-shadow:
-        inset 0 0 0 1px rgba(52, 211, 153, 0.1),
-        0 8px 18px rgba(0, 0, 0, 0.42);
+        inset 0 0 0 1px rgba(52, 211, 153, 0.18),
+        inset 0 1px 0 rgba(255, 255, 255, 0.14),
+        0 8px 18px rgba(0, 0, 0, 0.46);
       transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
     }
 
     .zen-card__back::before {
       content: '';
       position: absolute;
-      inset: 7px;
+      inset: 6px;
       border-radius: 9px;
-      border: 1px dashed rgba(245, 196, 81, 0.22);
+      border: 1px solid rgba(245, 196, 81, 0.28);
+      box-shadow: inset 0 0 0 1px rgba(52, 211, 153, 0.12);
+      pointer-events: none;
+    }
+
+    .zen-card__back::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(
+        130deg,
+        rgba(255, 255, 255, 0.14) 0%,
+        rgba(255, 255, 255, 0.03) 34%,
+        transparent 52%
+      );
       pointer-events: none;
     }
 
     .zen-card__crest {
-      font-size: 22px;
-      color: rgba(245, 196, 81, 0.55);
-      text-shadow: 0 0 12px rgba(245, 196, 81, 0.25);
-      transition: transform 0.22s ease, color 0.22s ease;
+      position: relative;
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      font-size: 20px;
+      line-height: 1;
+      color: var(--gz-gold-bright);
+      background: radial-gradient(circle, rgba(245, 196, 81, 0.2) 0%, rgba(16, 185, 129, 0.08) 70%, transparent 100%);
+      border: 1px solid rgba(245, 196, 81, 0.4);
+      box-shadow: 0 0 14px rgba(245, 196, 81, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+      text-shadow: 0 0 10px rgba(245, 196, 81, 0.55);
+      transition: transform 0.22s ease, color 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease;
     }
 
     .zen-card:not(.is-flipped):not(.is-matched):hover .zen-card__back {
-      border-color: rgba(245, 196, 81, 0.65);
+      border-color: rgba(245, 196, 81, 0.78);
       box-shadow:
-        inset 0 0 14px rgba(245, 196, 81, 0.12),
-        0 10px 22px rgba(0, 0, 0, 0.55);
+        inset 0 0 16px rgba(245, 196, 81, 0.16),
+        inset 0 1px 0 rgba(255, 255, 255, 0.22),
+        0 10px 22px rgba(0, 0, 0, 0.58);
       transform: translateY(-2px);
     }
 
     .zen-card:not(.is-flipped):not(.is-matched):hover .zen-card__crest {
-      color: var(--gz-gold);
-      transform: scale(1.1);
+      color: #fffbeb;
+      border-color: rgba(253, 230, 138, 0.75);
+      box-shadow: 0 0 18px rgba(245, 196, 81, 0.45);
+      transform: scale(1.08);
     }
 
     /* Card Front (Face Up) */
     .zen-card__front {
       transform: rotateY(180deg);
       background:
-        radial-gradient(circle at 50% 25%, rgba(245, 196, 81, 0.12), transparent 65%),
-        linear-gradient(155deg, #162131 0%, #0d1420 100%);
-      border: 1px solid rgba(148, 163, 184, 0.34);
-      box-shadow: 0 10px 22px rgba(0, 0, 0, 0.45);
+        radial-gradient(circle at 50% 24%, rgba(245, 196, 81, 0.16), transparent 64%),
+        linear-gradient(155deg, #1b2a3e 0%, #0e1624 100%);
+      border: 1.5px solid rgba(245, 196, 81, 0.42);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.16),
+        0 10px 24px rgba(0, 0, 0, 0.48);
       flex-direction: column;
       gap: 4px;
     }
 
-    .zen-card__emoji {
-      font-size: clamp(28px, 5vw, 44px);
-      line-height: 1;
-      filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.35));
-      transition: transform 0.28s ease;
+    .zen-card__front::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(135deg, rgba(255, 255, 255, 0.12) 0%, transparent 45%);
+      pointer-events: none;
     }
 
-    /* Matched Golden Glow */
+    .zen-card__emoji {
+      position: relative;
+      z-index: 1;
+      font-size: clamp(28px, 5vw, 44px);
+      line-height: 1;
+      filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.42));
+      transition: transform 0.28s ease, filter 0.28s ease;
+    }
+
+    /* Matched Golden & Emerald Glow */
     .zen-card.is-matched {
       cursor: default;
     }
@@ -491,16 +554,37 @@
     .zen-card.is-matched .zen-card__front {
       border-color: var(--gz-gold);
       background:
-        radial-gradient(circle at 50% 35%, rgba(245, 196, 81, 0.24), transparent 72%),
-        linear-gradient(155deg, rgba(13, 74, 43, 0.72), rgba(17, 25, 38, 0.96));
+        radial-gradient(circle at 50% 34%, rgba(245, 196, 81, 0.3), transparent 68%),
+        radial-gradient(circle at 50% 85%, rgba(52, 211, 153, 0.24), transparent 65%),
+        linear-gradient(155deg, rgba(16, 92, 54, 0.85), rgba(15, 24, 38, 0.96));
       box-shadow:
-        0 0 22px rgba(245, 196, 81, 0.38),
-        inset 0 0 14px rgba(245, 196, 81, 0.18);
-      animation: zenMatchPulse 0.65s ease;
+        0 0 22px rgba(245, 196, 81, 0.42),
+        0 0 12px rgba(52, 211, 153, 0.28),
+        inset 0 0 16px rgba(245, 196, 81, 0.22);
+      animation: zenMatchPulse 0.68s ease;
+    }
+
+    .zen-card.is-matched .zen-card__front::after {
+      content: '';
+      position: absolute;
+      top: -40%;
+      left: -60%;
+      width: 55%;
+      height: 180%;
+      background: linear-gradient(90deg, transparent, rgba(253, 230, 138, 0.36), transparent);
+      transform: rotate(24deg);
+      animation: zenMatchShimmer 0.78s ease forwards;
+      pointer-events: none;
     }
 
     .zen-card.is-matched .zen-card__emoji {
-      transform: scale(1.06);
+      transform: scale(1.08);
+      filter: drop-shadow(0 0 12px rgba(245, 196, 81, 0.5));
+    }
+
+    @keyframes zenMatchShimmer {
+      0% { left: -65%; opacity: 0.9; }
+      100% { left: 130%; opacity: 0; }
     }
 
     /* Mismatch gentle shake */
@@ -659,52 +743,123 @@
 
     @media (max-width: 600px) {
       .gz-topbar {
-        padding: 10px 12px;
-        flex-wrap: wrap;
+        padding: 6px 10px;
+        flex-wrap: nowrap;
+        gap: 6px;
+      }
+
+      .gz-brand {
+        gap: 7px;
+      }
+
+      .gz-brand__icon {
+        width: 30px;
+        height: 30px;
+        font-size: 16px;
+        border-radius: 8px;
       }
 
       .gz-brand__title {
-        font-size: 15px;
+        font-size: 13px;
+      }
+
+      .gz-brand__sub {
+        display: none;
       }
 
       .gz-topbar__actions {
-        width: 100%;
-        justify-content: space-between;
+        width: auto;
+        flex-wrap: nowrap;
+        flex-shrink: 0;
+        gap: 5px;
       }
 
-      .gz-btn {
-        font-size: 12px;
-        padding: 7px 10px;
+      .gz-topbar .gz-btn {
+        font-size: 11px;
+        padding: 5px 8px;
+        min-height: 34px;
+        border-radius: 8px;
+        gap: 4px;
       }
 
       .zen-main {
-        padding: 12px 10px 28px;
-        gap: 10px;
+        padding: 8px 10px 18px;
+        gap: 8px;
       }
 
       .zen-panel {
-        padding: 12px;
+        padding: 8px 10px;
+        border-radius: 12px;
+      }
+
+      .zen-controls {
+        gap: 7px;
+      }
+
+      .zen-control-group {
+        gap: 4px;
+      }
+
+      .zen-label {
+        font-size: 11px;
+      }
+
+      .zen-segmented {
+        gap: 5px;
+      }
+
+      .zen-chip {
+        font-size: 11px;
+        padding: 5px 6px;
+        min-height: 32px;
+        border-radius: 8px;
       }
 
       .zen-hud {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 8px;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 6px;
       }
 
       .zen-stat {
-        padding: 8px 10px;
+        padding: 6px 4px;
+        border-radius: 10px;
+        gap: 1px;
+        align-items: center;
+        text-align: center;
+      }
+
+      .zen-stat__label {
+        font-size: 10px;
+        white-space: nowrap;
+      }
+
+      .zen-hide-mobile {
+        display: none;
       }
 
       .zen-stat__value {
-        font-size: 17px;
+        font-size: 15px;
+      }
+
+      .zen-meta-strip {
+        font-size: 11px;
+        gap: 4px 10px;
+        padding: 0 2px;
+      }
+
+      .zen-combo-toast {
+        min-height: 20px;
+        font-size: 11px;
+        padding: 1px 8px;
       }
 
       .zen-board-wrap {
-        padding: 12px 10px;
+        padding: 10px 8px;
+        border-radius: 14px;
       }
 
       .zen-board {
-        gap: 8px;
+        gap: 7px;
       }
 
       .zen-card__emoji {
@@ -712,7 +867,9 @@
       }
 
       .zen-card__crest {
-        font-size: 18px;
+        width: 30px;
+        height: 30px;
+        font-size: 15px;
       }
     }
 
@@ -723,6 +880,7 @@
         transition-duration: 0.08s;
       }
       .zen-card.is-matched .zen-card__front,
+      .zen-card.is-matched .zen-card__front::after,
       .zen-card.is-mismatch .zen-card__inner {
         animation: none;
       }
@@ -753,17 +911,17 @@
         <div class="zen-control-group">
           <span class="zen-label">🧩 ขนาดกระดาน</span>
           <div class="zen-segmented" role="group" aria-label="เลือกขนาดกระดาน" id="difficulty-group">
-            <button type="button" class="zen-chip" data-difficulty="easy">สบายๆ (4×3)</button>
-            <button type="button" class="zen-chip is-active" data-difficulty="medium">มาตรฐาน (4×4)</button>
-            <button type="button" class="zen-chip" data-difficulty="hard">ท้าทาย (6×4)</button>
+            <button type="button" class="zen-chip" data-difficulty="easy" aria-pressed="false">สบายๆ (4×3)</button>
+            <button type="button" class="zen-chip is-active" data-difficulty="medium" aria-pressed="true">มาตรฐาน (4×4)</button>
+            <button type="button" class="zen-chip" data-difficulty="hard" aria-pressed="false">ท้าทาย (6×4)</button>
           </div>
         </div>
         <div class="zen-control-group">
           <span class="zen-label">🎨 ธีมการ์ด</span>
           <div class="zen-segmented" role="group" aria-label="เลือกธีมการ์ด" id="theme-group">
-            <button type="button" class="zen-chip is-active" data-theme="zen">🌿 สวนเซนและธรรมชาติ</button>
-            <button type="button" class="zen-chip" data-theme="cafe">☕ คาเฟ่และของว่าง</button>
-            <button type="button" class="zen-chip" data-theme="space">🌌 ดาราศาสตร์และอวกาศ</button>
+            <button type="button" class="zen-chip is-active" data-theme="zen" aria-pressed="true">🌿 สวนเซนและธรรมชาติ</button>
+            <button type="button" class="zen-chip" data-theme="cafe" aria-pressed="false">☕ คาเฟ่และของว่าง</button>
+            <button type="button" class="zen-chip" data-theme="space" aria-pressed="false">🌌 ดาราศาสตร์และอวกาศ</button>
           </div>
         </div>
       </div>
@@ -771,11 +929,11 @@
 
     <section class="zen-hud" aria-label="สถิติการเล่นปัจจุบัน">
       <div class="zen-stat">
-        <span class="zen-stat__label">ตาที่เปิด (Moves)</span>
+        <span class="zen-stat__label">ตาที่เปิด<span class="zen-hide-mobile"> (Moves)</span></span>
         <span class="zen-stat__value" id="stat-moves">0</span>
       </div>
       <div class="zen-stat">
-        <span class="zen-stat__label">เวลา (Time)</span>
+        <span class="zen-stat__label">เวลา<span class="zen-hide-mobile"> (Time)</span></span>
         <span class="zen-stat__value" id="stat-time">00:00</span>
       </div>
       <div class="zen-stat zen-stat--emerald">
@@ -783,7 +941,7 @@
         <span class="zen-stat__value" id="stat-pairs">0 / 8</span>
       </div>
       <div class="zen-stat zen-stat--gold zen-stat--combo" id="stat-combo-box">
-        <span class="zen-stat__label">คอมโบต่อเนื่อง</span>
+        <span class="zen-stat__label">คอมโบ<span class="zen-hide-mobile">ต่อเนื่อง</span></span>
         <span class="zen-stat__value" id="stat-combo">0x</span>
       </div>
     </section>
@@ -867,6 +1025,7 @@
         combo: 0,
         maxCombo: 0,
         locked: false,
+        won: false,
         started: false,
         elapsedSec: 0,
         timerId: null,
@@ -958,6 +1117,39 @@
         }
       }
 
+      function getGameShell() {
+        return window.HomelabGameShell || window.GameShell || null;
+      }
+
+      function triggerHaptic(type) {
+        var shell = getGameShell();
+        if (shell && typeof shell.haptic === 'function') {
+          shell.haptic(type);
+        }
+      }
+
+      function triggerBurst(el, opts) {
+        var shell = getGameShell();
+        if (shell && typeof shell.burstElement === 'function' && el) {
+          shell.burstElement(el, opts);
+        }
+      }
+
+      function triggerCelebrate() {
+        var shell = getGameShell();
+        if (!shell) return;
+        if (typeof shell.celebrate === 'function') {
+          shell.celebrate();
+        } else {
+          if (typeof shell.confetti === 'function') {
+            shell.confetti();
+          }
+          if (typeof shell.haptic === 'function') {
+            shell.haptic('win');
+          }
+        }
+      }
+
       function createDefaultStats() {
         return {
           gamesWon: 0,
@@ -969,6 +1161,14 @@
         };
       }
 
+      function isValidNonNegInt(val) {
+        return typeof val === 'number' && Number.isFinite(val) && val >= 0;
+      }
+
+      function isValidPosInt(val) {
+        return typeof val === 'number' && Number.isFinite(val) && val > 0;
+      }
+
       function loadStats() {
         try {
           var raw = window.localStorage.getItem(STATS_KEY);
@@ -977,11 +1177,11 @@
           if (!parsed || typeof parsed !== 'object') return createDefaultStats();
           var best = parsed.bestMoves && typeof parsed.bestMoves === 'object' ? parsed.bestMoves : {};
           return {
-            gamesWon: typeof parsed.gamesWon === 'number' && parsed.gamesWon >= 0 ? Math.floor(parsed.gamesWon) : 0,
+            gamesWon: isValidNonNegInt(parsed.gamesWon) ? Math.floor(parsed.gamesWon) : 0,
             bestMoves: {
-              easy: typeof best.easy === 'number' && best.easy > 0 ? Math.floor(best.easy) : null,
-              medium: typeof best.medium === 'number' && best.medium > 0 ? Math.floor(best.medium) : null,
-              hard: typeof best.hard === 'number' && best.hard > 0 ? Math.floor(best.hard) : null
+              easy: isValidPosInt(best.easy) ? Math.floor(best.easy) : null,
+              medium: isValidPosInt(best.medium) ? Math.floor(best.medium) : null,
+              hard: isValidPosInt(best.hard) ? Math.floor(best.hard) : null
             }
           };
         } catch (err) {
@@ -1140,12 +1340,15 @@
       }
 
       function handleCardClick(index) {
-        if (state.locked) return;
+        if (state.locked || state.won || state.flippedIndices.length >= 2) return;
+        if (index < 0 || index >= state.cards.length) return;
+        if (state.flippedIndices.indexOf(index) !== -1) return;
         var card = state.cards[index];
         if (!card || card.flipped || card.matched) return;
 
         startTimerIfNeeded();
         playFlipSound();
+        triggerHaptic('tap');
 
         card.flipped = true;
         state.flippedIndices.push(index);
@@ -1192,8 +1395,21 @@
           }
 
           playMatchSound(state.combo);
-          if (state.combo >= 2) {
-            showComboToast('✨ คอมโบ ' + state.combo + 'x ต่อเนื่อง!');
+          triggerHaptic(state.combo >= 2 ? 'combo' : 'success');
+          var burstOpts = {
+            count: state.combo >= 2 ? 18 : 12,
+            speed: 4.8,
+            size: 6,
+            ringRadius: 52,
+            colors: ['#f5c451', '#34d399', '#fde68a']
+          };
+          triggerBurst(elA, burstOpts);
+          triggerBurst(elB, burstOpts);
+
+          if (state.combo >= 3) {
+            showComboToast('🔥 คอมโบ ' + state.combo + 'x สุดยอด!');
+          } else if (state.combo === 2) {
+            showComboToast('✨ คอมโบ 2x ต่อเนื่อง!');
           } else {
             showComboToast('');
           }
@@ -1213,6 +1429,7 @@
 
           scheduleTimeout(function () {
             playMismatchSound();
+            triggerHaptic('error');
           }, 160);
 
           scheduleTimeout(function () {
@@ -1247,6 +1464,8 @@
       }
 
       function handleWin() {
+        if (state.won) return;
+        state.won = true;
         stopTimer();
         var pairs = DIFFICULTIES[state.difficulty].pairs;
         var stars = computeStars(state.moves, pairs);
@@ -1262,6 +1481,7 @@
 
         scheduleTimeout(function () {
           playVictorySound();
+          triggerCelebrate();
           openVictoryModal(stars, isNewRecord);
         }, 420);
       }
@@ -1309,6 +1529,7 @@
         state.combo = 0;
         state.maxCombo = 0;
         state.locked = false;
+        state.won = false;
         state.started = false;
         state.elapsedSec = 0;
         showComboToast('');
@@ -1318,26 +1539,33 @@
 
       function setDifficulty(diff) {
         if (!DIFFICULTIES[diff] || state.difficulty === diff) return;
+        triggerHaptic('tap');
         state.difficulty = diff;
         for (var i = 0; i < dom.diffButtons.length; i++) {
           var btn = dom.diffButtons[i];
-          btn.classList.toggle('is-active', btn.dataset.difficulty === diff);
+          var active = btn.dataset.difficulty === diff;
+          btn.classList.toggle('is-active', active);
+          btn.setAttribute('aria-pressed', active ? 'true' : 'false');
         }
         startNewGame();
       }
 
       function setTheme(theme) {
         if (!THEMES[theme] || state.theme === theme) return;
+        triggerHaptic('tap');
         state.theme = theme;
         for (var i = 0; i < dom.themeButtons.length; i++) {
           var btn = dom.themeButtons[i];
-          btn.classList.toggle('is-active', btn.dataset.theme === theme);
+          var active = btn.dataset.theme === theme;
+          btn.classList.toggle('is-active', active);
+          btn.setAttribute('aria-pressed', active ? 'true' : 'false');
         }
         startNewGame();
       }
 
       function toggleSound() {
         state.soundEnabled = !state.soundEnabled;
+        triggerHaptic('tap');
         dom.btnSound.setAttribute('aria-pressed', state.soundEnabled ? 'true' : 'false');
         dom.btnSound.textContent = state.soundEnabled ? '🔊 เสียง: เปิด' : '🔇 เสียง: ปิด';
         if (state.soundEnabled) {
@@ -1354,10 +1582,19 @@
         handleCardClick(idx);
       });
 
-      dom.btnRestart.addEventListener('click', startNewGame);
+      dom.btnRestart.addEventListener('click', function () {
+        triggerHaptic('tap');
+        startNewGame();
+      });
       dom.btnSound.addEventListener('click', toggleSound);
-      dom.btnModalAgain.addEventListener('click', startNewGame);
-      dom.btnModalClose.addEventListener('click', closeVictoryModal);
+      dom.btnModalAgain.addEventListener('click', function () {
+        triggerHaptic('tap');
+        startNewGame();
+      });
+      dom.btnModalClose.addEventListener('click', function () {
+        triggerHaptic('tap');
+        closeVictoryModal();
+      });
 
       dom.modal.addEventListener('click', function (e) {
         if (e.target === dom.modal) {

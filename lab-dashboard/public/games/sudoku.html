@@ -23,9 +23,9 @@
       --danger: #f87171;
       --danger-soft: rgba(248, 113, 113, 0.18);
       --cell-bg: rgba(15, 23, 36, 0.92);
-      --cell-peer: rgba(52, 211, 153, 0.08);
-      --cell-same: rgba(245, 196, 81, 0.19);
-      --cell-selected: rgba(245, 196, 81, 0.3);
+      --cell-peer: rgba(56, 189, 248, 0.1);
+      --cell-same: rgba(245, 196, 81, 0.22);
+      --cell-selected: rgba(245, 196, 81, 0.34);
       --shadow: 0 18px 45px rgba(0, 0, 0, 0.55);
     }
 
@@ -74,7 +74,14 @@
       display: flex;
       align-items: center;
       gap: 10px;
+      flex: 1 1 auto;
       min-width: 0;
+      overflow: hidden;
+    }
+
+    .brand > div {
+      min-width: 0;
+      overflow: hidden;
     }
 
     .brand__icon {
@@ -103,12 +110,16 @@
       font-size: 11px;
       color: var(--gold);
       opacity: 0.92;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     .topbar__actions {
       display: flex;
       align-items: center;
       flex-wrap: wrap;
+      flex-shrink: 0;
       gap: 8px;
     }
 
@@ -201,6 +212,7 @@
       font-weight: 600;
       cursor: pointer;
       transition: all 0.15s ease;
+      touch-action: manipulation;
     }
 
     .diff-pill:hover {
@@ -312,6 +324,7 @@
 
     .cell.is-same {
       background: var(--cell-same);
+      box-shadow: inset 0 0 0 1px rgba(245, 196, 81, 0.36);
     }
 
     .cell.is-selected {
@@ -326,13 +339,33 @@
     }
 
     .cell.is-pop {
-      animation: cellPop 0.22s ease;
+      animation: cellPop 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .cell.is-unit-complete {
+      animation: unitShimmer 0.62s ease both;
     }
 
     @keyframes cellPop {
-      0% { transform: scale(0.86); }
-      60% { transform: scale(1.08); }
+      0% { transform: scale(0.84); }
+      55% { transform: scale(1.1); background: rgba(52, 211, 153, 0.24); }
       100% { transform: scale(1); }
+    }
+
+    @keyframes unitShimmer {
+      0% { background: rgba(52, 211, 153, 0.34); transform: scale(0.96); }
+      45% { background: rgba(245, 196, 81, 0.32); transform: scale(1.04); box-shadow: inset 0 0 0 1px rgba(245, 196, 81, 0.55); }
+      100% { transform: scale(1); }
+    }
+
+    @keyframes numDonePulse {
+      0% { transform: scale(1); }
+      45% { transform: scale(1.08); border-color: var(--emerald); }
+      100% { transform: scale(1); }
+    }
+
+    .num-btn.is-pulse {
+      animation: numDonePulse 0.42s ease;
     }
 
     .notes-grid {
@@ -527,19 +560,32 @@
 
     .toast {
       position: fixed;
-      bottom: 22px;
+      top: calc(max(10px, env(safe-area-inset-top, 0px)) + 58px);
       left: 50%;
-      transform: translateX(-50%);
+      transform: translate(-50%, -8px);
       z-index: 80;
+      max-width: calc(100vw - 24px);
       padding: 8px 16px;
       border-radius: 999px;
       background: rgba(7, 10, 16, 0.94);
-      border: 1px solid var(--gold);
+      border: 1px solid rgba(245, 196, 81, 0.85);
       color: var(--gold);
       font-size: 13px;
       font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
       box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
       pointer-events: none;
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity 0.22s ease, transform 0.22s ease, visibility 0.22s ease;
+    }
+
+    .toast.is-visible {
+      opacity: 1;
+      visibility: visible;
+      transform: translate(-50%, 0);
     }
 
     .modal {
@@ -634,10 +680,115 @@
       .kbd-hint { display: none; }
     }
 
-    @media (max-width: 540px) {
-      .topbar { padding: 8px 12px; }
-      .brand__title { font-size: 14px; }
-      .btn { font-size: 12px; padding: 6px 10px; }
+    @media (max-width: 560px) {
+      .topbar {
+        flex-wrap: wrap;
+        gap: 8px;
+        padding: 8px 12px;
+      }
+      .brand {
+        flex: 1 1 100%;
+      }
+      .brand__icon {
+        width: 32px;
+        height: 32px;
+        font-size: 17px;
+        border-radius: 9px;
+      }
+      .brand__title { font-size: 14.5px; }
+      .brand__sub { display: none; }
+      .topbar__actions {
+        width: 100%;
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 6px;
+      }
+      .topbar__actions .btn {
+        width: 100%;
+        font-size: 12px;
+        padding: 6px 8px;
+        white-space: nowrap;
+      }
+      .toast {
+        top: calc(max(10px, env(safe-area-inset-top, 0px)) + 96px);
+        font-size: 12px;
+        padding: 7px 14px;
+      }
+      .main {
+        padding: 10px 10px 26px;
+      }
+      .control-strip {
+        padding: 8px 10px;
+        gap: 8px;
+        margin-bottom: 10px;
+        border-radius: 12px;
+      }
+      .diff-group {
+        width: 100%;
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 5px;
+      }
+      .diff-pill {
+        padding: 6px 4px;
+        font-size: 11.5px;
+        text-align: center;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .metrics {
+        width: 100%;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: 12px;
+        padding-top: 6px;
+        border-top: 1px solid var(--border-soft);
+      }
+      .stage-grid {
+        gap: 10px;
+      }
+      .board-card {
+        padding: 6px;
+        border-radius: 14px;
+      }
+      .cell {
+        font-size: clamp(19px, 5.4vw, 26px);
+      }
+      .note-digit {
+        font-size: clamp(8px, 2.2vw, 11px);
+      }
+      .panel-box {
+        padding: 10px;
+        border-radius: 14px;
+      }
+      .panel-title {
+        margin-bottom: 8px;
+        font-size: 12.5px;
+      }
+      .tool-row {
+        gap: 6px;
+        margin-bottom: 10px;
+      }
+      .tool-btn {
+        padding: 7px 4px;
+        min-height: 52px;
+        font-size: 11.5px;
+        border-radius: 10px;
+      }
+      .tool-btn__icon { font-size: 17px; }
+      .tool-btn__sub { font-size: 9.5px; }
+      .numpad {
+        grid-template-columns: repeat(9, minmax(0, 1fr));
+        gap: 4px;
+      }
+      .num-btn {
+        padding: 7px 2px;
+        font-size: 18px;
+        border-radius: 9px;
+      }
+      .num-btn__rem { font-size: 9.5px; }
+      .rem-prefix { display: none; }
     }
   </style>
 </head>
@@ -736,7 +887,7 @@
     </section>
   </main>
 
-  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <div id="win-modal" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal__backdrop"></div>
@@ -770,6 +921,25 @@
       hard:   { label: 'ท้าทาย',    clues: 28 },
       expert: { label: 'ปรมาจารย์', clues: 24 },
     };
+
+    // -------------------------------------------------------------------------
+    // HomelabGameShell / GameShell Bridge
+    // -------------------------------------------------------------------------
+    function getShell() {
+      return window.HomelabGameShell || window.GameShell || null;
+    }
+
+    function triggerHaptic(type) {
+      try { getShell()?.haptic?.(type); } catch (_) {}
+    }
+
+    function triggerCelebrate() {
+      try { getShell()?.celebrate?.(); } catch (_) {}
+    }
+
+    function triggerBurstElement(el, opts) {
+      try { getShell()?.burstElement?.(el, opts); } catch (_) {}
+    }
 
     // -------------------------------------------------------------------------
     // Soft Web Audio
@@ -812,6 +982,11 @@
       hint() {
         this.tone(587.33, 0.14, 0.1, 'sine', 0);
         this.tone(880, 0.18, 0.1, 'sine', 0.08);
+      },
+      unitComplete() {
+        [523.25, 659.25, 783.99].forEach((f, i) => {
+          this.tone(f, 0.18, 0.09, 'sine', i * 0.055);
+        });
       },
       win() {
         [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
@@ -971,29 +1146,109 @@
       } catch (_) {}
     }
 
+    function isValidIntRange(val, min, max) {
+      return Number.isInteger(val) && val >= min && val <= max;
+    }
+
+    function isValidSolvedBoard(board) {
+      if (!Array.isArray(board) || board.length !== 81) return false;
+      for (let i = 0; i < 81; i++) {
+        if (!isValidIntRange(board[i], 1, 9)) return false;
+      }
+      for (let u = 0; u < 9; u++) {
+        const rowMask = new Set();
+        const colMask = new Set();
+        const boxMask = new Set();
+        const br = Math.floor(u / 3) * 3;
+        const bc = (u % 3) * 3;
+        for (let k = 0; k < 9; k++) {
+          rowMask.add(board[u * 9 + k]);
+          colMask.add(board[k * 9 + u]);
+          boxMask.add(board[(br + Math.floor(k / 3)) * 9 + (bc + (k % 3))]);
+        }
+        if (rowMask.size !== 9 || colMask.size !== 9 || boxMask.size !== 9) return false;
+      }
+      return true;
+    }
+
+    function clearSavedState() {
+      try { localStorage.removeItem(STATE_KEY); } catch (_) {}
+    }
+
     function loadSavedState() {
       try {
         const raw = localStorage.getItem(STATE_KEY);
         if (!raw) return false;
         const d = JSON.parse(raw);
-        if (!Array.isArray(d.puzzle) || d.puzzle.length !== 81 || !Array.isArray(d.board) || d.board.length !== 81 || !Array.isArray(d.solution) || d.solution.length !== 81) {
+        if (!d || typeof d !== 'object') {
+          clearSavedState();
           return false;
         }
+
+        const givenArr = Array.isArray(d.puzzle) ? d.puzzle : (Array.isArray(d.given) ? d.given : null);
+        if (!Array.isArray(d.solution) || d.solution.length !== 81 ||
+            !Array.isArray(d.board) || d.board.length !== 81 ||
+            !givenArr || givenArr.length !== 81) {
+          clearSavedState();
+          return false;
+        }
+
+        if (!isValidSolvedBoard(d.solution)) {
+          clearSavedState();
+          return false;
+        }
+
+        let clueCount = 0;
+        for (let i = 0; i < 81; i++) {
+          const g = givenArr[i];
+          const b = d.board[i];
+          if (!isValidIntRange(g, 0, 9) || !isValidIntRange(b, 0, 9)) {
+            clearSavedState();
+            return false;
+          }
+          if (g !== 0) {
+            if (g !== d.solution[i] || b !== g) {
+              clearSavedState();
+              return false;
+            }
+            clueCount++;
+          }
+        }
+        if (clueCount === 0 || clueCount >= 81) {
+          clearSavedState();
+          return false;
+        }
+
+        const cleanNotes = Array.from({ length: 81 }, (_, i) => {
+          if (givenArr[i] !== 0 || d.board[i] !== 0) return [];
+          if (!Array.isArray(d.notes) || !Array.isArray(d.notes[i])) return [];
+          const uniq = new Set();
+          for (const n of d.notes[i]) {
+            if (isValidIntRange(n, 1, 9)) uniq.add(n);
+          }
+          return Array.from(uniq).sort((a, b) => a - b);
+        });
+
+        const cleanHints = Array.from({ length: 81 }, (_, i) => (
+          Array.isArray(d.hintsUsed) && Boolean(d.hintsUsed[i]) && givenArr[i] === 0 && d.board[i] === d.solution[i]
+        ));
+
         state.diff = DIFF_CONFIG[d.diff] ? d.diff : 'easy';
-        state.puzzle = d.puzzle;
-        state.solution = d.solution;
-        state.board = d.board;
-        state.notes = Array.isArray(d.notes) && d.notes.length === 81 ? d.notes : Array.from({ length: 81 }, () => []);
-        state.hintsUsed = Array.isArray(d.hintsUsed) && d.hintsUsed.length === 81 ? d.hintsUsed : new Array(81).fill(false);
+        state.puzzle = givenArr.slice();
+        state.solution = d.solution.slice();
+        state.board = d.board.slice();
+        state.notes = cleanNotes;
+        state.hintsUsed = cleanHints;
         state.autoCheck = d.autoCheck !== false;
         state.hideTimer = Boolean(d.hideTimer);
-        state.mistakes = Number(d.mistakes) || 0;
-        state.seconds = Number(d.seconds) || 0;
+        state.mistakes = Math.max(0, Math.floor(Number(d.mistakes) || 0));
+        state.seconds = Math.max(0, Math.floor(Number(d.seconds) || 0));
         state.completed = Boolean(d.completed);
-        state.selected = -1;
+        state.selected = givenArr.indexOf(0);
         state.history = [];
         return true;
       } catch (_) {
+        clearSavedState();
         return false;
       }
     }
@@ -1030,6 +1285,8 @@
 
     const cellEls = [];
     const numBtns = [];
+    const activeCellPop = new Map(); // idx -> timeoutId
+    const activeUnitFlash = new Map(); // idx -> { delayMs, timeoutId }
 
     function formatTime(sec) {
       const m = Math.floor(sec / 60);
@@ -1039,9 +1296,103 @@
 
     function showToast(msg) {
       dom.toast.textContent = msg;
-      dom.toast.classList.remove('hidden');
+      dom.toast.classList.add('is-visible');
       clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => dom.toast.classList.add('hidden'), 2200);
+      toastTimer = setTimeout(() => dom.toast.classList.remove('is-visible'), 2200);
+    }
+
+    function scheduleCellPop(idx) {
+      if (idx < 0 || idx >= 81) return;
+      if (activeCellPop.has(idx)) clearTimeout(activeCellPop.get(idx));
+      const el = cellEls[idx];
+      el.classList.remove('is-pop');
+      void el.offsetWidth;
+      el.classList.add('is-pop');
+      const tid = setTimeout(() => {
+        activeCellPop.delete(idx);
+        el.classList.remove('is-pop');
+      }, 260);
+      activeCellPop.set(idx, tid);
+    }
+
+    function scheduleUnitWave(indices) {
+      indices.forEach((cellIdx, step) => {
+        if (activeUnitFlash.has(cellIdx)) clearTimeout(activeUnitFlash.get(cellIdx).timeoutId);
+        const delayMs = step * 24;
+        const el = cellEls[cellIdx];
+        el.classList.remove('is-unit-complete');
+        el.style.animationDelay = '';
+        void el.offsetWidth;
+        el.style.animationDelay = `${delayMs}ms`;
+        el.classList.add('is-unit-complete');
+        const timeoutId = setTimeout(() => {
+          activeUnitFlash.delete(cellIdx);
+          el.classList.remove('is-unit-complete');
+          el.style.animationDelay = '';
+        }, 680 + delayMs);
+        activeUnitFlash.set(cellIdx, { delayMs, timeoutId });
+      });
+    }
+
+    function isUnitComplete(indices) {
+      if (state.autoCheck) {
+        return indices.every((i) => state.board[i] !== 0 && state.board[i] === state.solution[i]);
+      }
+      const seen = new Set();
+      for (const i of indices) {
+        const v = state.board[i];
+        if (v < 1 || v > 9 || seen.has(v)) return false;
+        seen.add(v);
+      }
+      return seen.size === 9;
+    }
+
+    function getUnitIndicesForCell(idx) {
+      const r = Math.floor(idx / 9);
+      const c = idx % 9;
+      const br = Math.floor(r / 3) * 3;
+      const bc = Math.floor(c / 3) * 3;
+      const row = [];
+      const col = [];
+      const box = [];
+      for (let i = 0; i < 9; i++) {
+        row.push(r * 9 + i);
+        col.push(i * 9 + c);
+        box.push((br + Math.floor(i / 3)) * 9 + (bc + (i % 3)));
+      }
+      return [row, col, box];
+    }
+
+    function triggerPlacementEffects(idx, prevCompletedUnits, placedNum) {
+      scheduleCellPop(idx);
+      const units = getUnitIndicesForCell(idx);
+      const waveSet = new Set();
+      units.forEach((unit, uIdx) => {
+        if (!prevCompletedUnits[uIdx] && isUnitComplete(unit)) {
+          for (const ci of unit) waveSet.add(ci);
+        }
+      });
+      if (waveSet.size > 0) {
+        const ordered = Array.from(waveSet);
+        scheduleUnitWave(ordered);
+        sound.unitComplete();
+        triggerHaptic('combo');
+        triggerBurstElement(cellEls[idx], { count: 14, speed: 4.4, ringRadius: 48 });
+      }
+      if (placedNum >= 1 && placedNum <= 9) {
+        let count = 0;
+        for (let i = 0; i < 81; i++) {
+          if (state.board[i] === placedNum && (!state.autoCheck || state.board[i] === state.solution[i])) {
+            count++;
+          }
+        }
+        if (count === 9 && numBtns[placedNum - 1]) {
+          const btn = numBtns[placedNum - 1].btn;
+          btn.classList.remove('is-pulse');
+          void btn.offsetWidth;
+          btn.classList.add('is-pulse');
+        }
+      }
     }
 
     function buildGridDOM() {
@@ -1074,12 +1425,18 @@
         digitSpan.textContent = String(n);
         const remSpan = document.createElement('span');
         remSpan.className = 'num-btn__rem';
-        remSpan.textContent = 'เหลือ 9';
+        const remPrefix = document.createElement('span');
+        remPrefix.className = 'rem-prefix';
+        remPrefix.textContent = 'เหลือ ';
+        const remVal = document.createElement('span');
+        remVal.textContent = '9';
+        remSpan.appendChild(remPrefix);
+        remSpan.appendChild(remVal);
         btn.appendChild(digitSpan);
         btn.appendChild(remSpan);
         btn.addEventListener('click', () => inputDigit(n));
         dom.numpad.appendChild(btn);
-        numBtns.push({ btn, remSpan });
+        numBtns.push({ btn, remPrefix, remVal });
       }
     }
 
@@ -1094,8 +1451,8 @@
       }, 1000);
     }
 
-    function startNewGame(diffKey) {
-      const diff = diffKey || state.diff;
+    function startNewGame(diffKey, opts = {}) {
+      const diff = DIFF_CONFIG[diffKey] ? diffKey : state.diff;
       const { puzzle, solution } = generatePuzzle(diff);
       state.diff = diff;
       state.puzzle = puzzle;
@@ -1108,15 +1465,23 @@
       state.seconds = 0;
       state.completed = false;
       state.history = [];
+      activeCellPop.forEach((tid) => clearTimeout(tid));
+      activeCellPop.clear();
+      activeUnitFlash.forEach((info) => clearTimeout(info.timeoutId));
+      activeUnitFlash.clear();
       dom.winModal.classList.add('hidden');
       saveState();
       renderAll();
       startTimer();
-      showToast(`เริ่มกระดานใหม่ (${DIFF_CONFIG[diff].label})`);
+      if (!opts.silent) {
+        triggerHaptic('tap');
+        showToast(`เริ่มกระดานใหม่ (${DIFF_CONFIG[diff].label})`);
+      }
     }
 
     function selectCell(idx) {
       state.selected = idx;
+      triggerHaptic('tap');
       renderBoard();
     }
 
@@ -1124,6 +1489,7 @@
       state.history.push({
         idx,
         prevVal: state.board[idx],
+        prevHint: Boolean(state.hintsUsed[idx]),
         prevNotes: state.notes[idx].slice(),
         allNotes: state.notes.map((a) => a.slice())
       });
@@ -1159,6 +1525,7 @@
       if (state.notesMode) {
         pushHistory(idx);
         state.board[idx] = 0;
+        state.hintsUsed[idx] = false;
         const arr = state.notes[idx];
         const pos = arr.indexOf(num);
         if (pos === -1) {
@@ -1168,43 +1535,59 @@
           arr.splice(pos, 1);
         }
         sound.note();
+        triggerHaptic('tap');
         saveState();
         renderAll();
         return;
       }
 
       if (state.board[idx] === num) return;
+      const prevCompletedUnits = getUnitIndicesForCell(idx).map((unit) => isUnitComplete(unit));
       pushHistory(idx);
       state.board[idx] = num;
       state.notes[idx] = [];
+      state.hintsUsed[idx] = false;
 
       const isCorrect = state.solution[idx] === num;
+      let shouldPopAndCheckUnits = false;
       if (state.autoCheck && !isCorrect) {
         state.mistakes++;
         sound.error();
+        triggerHaptic('error');
         showToast('เลขนี้ยังไม่ตรงกับตำแหน่งครับ ลองดูใหม่อีกทีนะ');
       } else {
         clearPeerNotes(idx, num);
         sound.place(num);
-        cellEls[idx].classList.remove('is-pop');
-        void cellEls[idx].offsetWidth;
-        cellEls[idx].classList.add('is-pop');
+        triggerHaptic('place');
+        shouldPopAndCheckUnits = true;
       }
 
       saveState();
       renderAll();
+      if (shouldPopAndCheckUnits) {
+        triggerPlacementEffects(idx, prevCompletedUnits, num);
+      }
       checkWin();
     }
 
     function eraseCell() {
       if (state.completed) return;
       const idx = state.selected;
-      if (idx < 0 || state.puzzle[idx] !== 0) return;
+      if (idx < 0 || idx >= 81) {
+        showToast('แตะเลือกช่องว่างบนกระดานก่อนครับ');
+        return;
+      }
+      if (state.puzzle[idx] !== 0) {
+        showToast('ช่องนี้เป็นเลขตั้งต้น ลบไม่ได้ครับ');
+        return;
+      }
       if (state.board[idx] === 0 && state.notes[idx].length === 0) return;
       pushHistory(idx);
       state.board[idx] = 0;
       state.notes[idx] = [];
+      state.hintsUsed[idx] = false;
       sound.erase();
+      triggerHaptic('soft');
       saveState();
       renderAll();
     }
@@ -1216,9 +1599,11 @@
       }
       const last = state.history.pop();
       state.board[last.idx] = last.prevVal;
+      state.hintsUsed[last.idx] = Boolean(last.prevHint);
       state.notes = last.allNotes;
       state.selected = last.idx;
       sound.erase();
+      triggerHaptic('soft');
       saveState();
       renderAll();
     }
@@ -1230,22 +1615,35 @@
         target = state.board.findIndex((v, i) => v !== state.solution[i]);
       }
       if (target === -1) return;
+      const prevCompletedUnits = getUnitIndicesForCell(target).map((unit) => isUnitComplete(unit));
       pushHistory(target);
-      state.board[target] = state.solution[target];
+      const ans = state.solution[target];
+      state.board[target] = ans;
       state.notes[target] = [];
       state.hintsUsed[target] = true;
       state.selected = target;
-      clearPeerNotes(target, state.solution[target]);
+      clearPeerNotes(target, ans);
       sound.hint();
-      showToast(`💡 เติมเลข ${state.solution[target]} ให้แล้วครับ`);
+      triggerHaptic('success');
+      showToast(`💡 เติมเลข ${ans} ให้แล้วครับ`);
       saveState();
       renderAll();
+      triggerPlacementEffects(target, prevCompletedUnits, ans);
       checkWin();
     }
 
     function checkWin() {
+      let hasEmpty = false;
+      let allMatch = true;
       for (let i = 0; i < 81; i++) {
-        if (state.board[i] !== state.solution[i]) return;
+        if (state.board[i] === 0) hasEmpty = true;
+        if (state.board[i] !== state.solution[i]) allMatch = false;
+      }
+      if (!allMatch) {
+        if (!hasEmpty && !state.autoCheck) {
+          showToast('เติมครบทุกช่องแล้ว แต่ยังมีบางช่องไม่ตรงครับ ลองตรวจดูนะ');
+        }
+        return;
       }
       state.completed = true;
       stats.solved++;
@@ -1256,7 +1654,7 @@
       saveStats();
       saveState();
       sound.win();
-      window.GameShell?.celebrate?.();
+      triggerCelebrate();
 
       dom.winDiff.textContent = DIFF_CONFIG[state.diff].label;
       dom.winTime.textContent = formatTime(state.seconds);
@@ -1301,6 +1699,13 @@
         if (!isGiven && val !== 0 && state.autoCheck && val !== state.solution[i]) {
           el.classList.add('is-error');
         }
+        if (activeCellPop.has(i)) el.classList.add('is-pop');
+        if (activeUnitFlash.has(i)) {
+          el.classList.add('is-unit-complete');
+          el.style.animationDelay = `${activeUnitFlash.get(i).delayMs}ms`;
+        } else if (el.style.animationDelay) {
+          el.style.animationDelay = '';
+        }
 
         if (val !== 0) {
           el.textContent = String(val);
@@ -1335,7 +1740,8 @@
       for (let n = 1; n <= 9; n++) {
         const rem = Math.max(0, 9 - counts[n]);
         const item = numBtns[n - 1];
-        item.remSpan.textContent = rem === 0 ? 'ครบ ✓' : `เหลือ ${rem}`;
+        item.remPrefix.textContent = rem === 0 ? 'ครบ ' : 'เหลือ ';
+        item.remVal.textContent = rem === 0 ? '✓' : String(rem);
         item.btn.classList.toggle('is-done', rem === 0);
       }
     }
@@ -1384,23 +1790,27 @@
 
     dom.btnNotes.addEventListener('click', () => {
       state.notesMode = !state.notesMode;
+      triggerHaptic('tap');
       renderControls();
     });
 
     dom.btnSound.addEventListener('click', () => {
       sound.enabled = !sound.enabled;
       localStorage.setItem(SOUND_KEY, sound.enabled ? '1' : '0');
+      triggerHaptic('tap');
       renderControls();
     });
 
     dom.chkAutoCheck.addEventListener('change', () => {
       state.autoCheck = dom.chkAutoCheck.checked;
+      triggerHaptic('tap');
       saveState();
       renderAll();
     });
 
     dom.chkHideTimer.addEventListener('change', () => {
       state.hideTimer = dom.chkHideTimer.checked;
+      triggerHaptic('tap');
       saveState();
       renderControls();
     });
@@ -1417,6 +1827,7 @@
         eraseCell();
       } else if (key === 'n' || key === 'N') {
         state.notesMode = !state.notesMode;
+        triggerHaptic('tap');
         renderControls();
       } else if (key === 'z' || key === 'Z') {
         undoMove();
@@ -1435,6 +1846,8 @@
       }
     });
 
+    window.addEventListener('pagehide', saveState);
+
     // Init
     buildGridDOM();
     buildNumpadDOM();
@@ -1442,7 +1855,7 @@
       renderAll();
       startTimer();
     } else {
-      startNewGame('easy');
+      startNewGame('easy', { silent: true });
     }
   })();
   </script>

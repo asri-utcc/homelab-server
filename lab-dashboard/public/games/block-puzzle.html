@@ -59,6 +59,7 @@
       padding: 10px 18px;
       background: rgba(7, 10, 16, 0.88);
       backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
       border-bottom: 1px solid var(--border);
     }
 
@@ -67,6 +68,12 @@
       align-items: center;
       gap: 10px;
       min-width: 0;
+      flex: 1 1 auto;
+    }
+
+    .brand > div {
+      min-width: 0;
+      overflow: hidden;
     }
 
     .brand__icon {
@@ -81,10 +88,31 @@
       border: 1px solid var(--border);
     }
 
-    .brand__title { margin: 0; font-size: 16px; font-weight: 700; }
-    .brand__sub { display: block; font-size: 11px; color: var(--gold); opacity: 0.9; }
+    .brand__title {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .brand__sub {
+      display: block;
+      font-size: 11px;
+      color: var(--gold);
+      opacity: 0.9;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
 
-    .topbar__actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .topbar__actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: nowrap;
+      flex-shrink: 0;
+    }
 
     .btn {
       appearance: none;
@@ -261,11 +289,11 @@
       position: fixed;
       z-index: 120;
       pointer-events: none;
-      transform: translate(-50%, -85%);
+      transform: translate(-50%, -50%);
       display: grid;
       gap: 4px;
-      opacity: 0.92;
-      filter: drop-shadow(0 12px 24px rgba(0, 0, 0, 0.65));
+      opacity: 0.94;
+      filter: drop-shadow(0 12px 24px rgba(0, 0, 0, 0.68));
     }
 
     .drag-ghost-cell {
@@ -327,6 +355,54 @@
     .modal__title { margin: 6px 0 8px; color: var(--gold); font-size: 22px; }
     .modal__desc { margin: 0 0 16px; color: #cbd5e1; font-size: 14px; }
     .modal__actions { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; }
+
+    @media (max-width: 560px) {
+      .topbar {
+        padding: 8px 12px;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .brand {
+        width: 100%;
+      }
+      .brand__icon {
+        width: 34px;
+        height: 34px;
+        font-size: 18px;
+      }
+      .brand__title { font-size: 15px; }
+      .topbar__actions {
+        width: 100%;
+        justify-content: space-between;
+        gap: 6px;
+      }
+      .btn {
+        font-size: 12px;
+        padding: 7px 10px;
+        flex: 1 1 auto;
+        justify-content: center;
+      }
+      .main {
+        padding: 12px 12px 24px;
+        gap: 10px;
+      }
+      .score-box {
+        padding: 8px 6px;
+      }
+      .score-box strong {
+        font-size: 19px;
+      }
+      .board-shell {
+        padding: 9px;
+      }
+      .tray-slot {
+        min-height: 98px;
+        padding: 8px;
+      }
+      .hint-text {
+        font-size: 11.5px;
+      }
+    }
   </style>
 </head>
 <body>
@@ -631,6 +707,8 @@
 
       const clearedCount = fullRows.length + fullCols.length;
       if (clearedCount > 0) {
+        renderBoard();
+        renderTray();
         const toClear = new Set();
         fullRows.forEach((r) => { for (let c = 0; c < 8; c++) toClear.add(r * 8 + c); });
         fullCols.forEach((c) => { for (let r = 0; r < 8; r++) toClear.add(r * 8 + c); });
@@ -853,7 +931,7 @@
           const piece = tray[i];
           if (!piece) return;
           if (Math.hypot(e.clientX - startX, e.clientY - startY) > 8) moved = true;
-          const offsetY = e.pointerType === 'touch' ? -48 : -16;
+          const offsetY = e.pointerType === 'touch' ? -72 : 0;
           dom.dragGhost.style.left = `${e.clientX}px`;
           dom.dragGhost.style.top = `${e.clientY + offsetY}px`;
           previewPos = getBoardCellFromPoint(e.clientX, e.clientY + offsetY, piece);

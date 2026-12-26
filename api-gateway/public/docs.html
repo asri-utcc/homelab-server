@@ -236,7 +236,7 @@ ol li, ul li { margin:4px 0; }
 
 <section id="tools">
 <h2>Function calling / Agent</h2>
-<p>รองรับเฉพาะโมเดล <b>DeepSeek</b> (🛠️) — ใช้ <code>tools</code> และ <code>tool_choice</code> แบบ OpenAI ได้ตามปกติ · โมเดลอื่นจะตัด <code>tools</code> ทิ้งและตอบเป็นข้อความธรรมดา</p>
+<p>รองรับบนโมเดลที่มีป้าย 🛠️ (เช่น <b>DeepSeek</b> และ <b>Dynamic Upstreams</b> ที่รองรับ tools เช่น Gemini Web Proxy / OpenRouter / Ollama) — ใช้ได้ทั้ง OpenAI (<code>/v1/chat/completions</code>) และ Anthropic (<code>/v1/messages</code>) · โมเดลที่ไม่รองรับจะตัด <code>tools</code> ทิ้งและตอบเป็นข้อความธรรมดา</p>
 <pre><code class="ex" data-ex="tools"></code></pre>
 </section>
 
@@ -244,14 +244,15 @@ ol li, ul li { margin:4px 0; }
 <h2>Endpoints</h2>
 <div class="tablewrap"><table>
 <tr><th>Method</th><th>Path</th><th>ต้องใช้ key</th><th>คำอธิบาย</th></tr>
-<tr><td>POST</td><td><code>/v1/chat/completions</code></td><td>✅</td><td>แชทแบบ OpenAI (stream ได้)</td></tr>
-<tr><td>POST</td><td><code>/v1/messages</code></td><td>✅</td><td>แชทแบบ Anthropic (header <code>x-api-key</code> หรือ Bearer)</td></tr>
+<tr><td>POST</td><td><code>/v1/chat/completions</code></td><td>✅</td><td>แชทแบบ OpenAI (stream, reasoning_content, tools, <code>x-gateway-session</code>)</td></tr>
+<tr><td>POST</td><td><code>/v1/messages</code></td><td>✅</td><td>แชทแบบ Anthropic (header <code>x-api-key</code> หรือ Bearer · รองรับ stream &amp; tools)</td></tr>
 <tr><td>GET</td><td><code>/v1/models</code></td><td>✅</td><td>โมเดลที่ key นี้ใช้ได้ + effort + ความสามารถ</td></tr>
+<tr><td>GET</td><td><code>/v1/models/:id</code></td><td>✅</td><td>ข้อมูลโมเดลเดี่ยว (รองรับ Alias และ Smart Name Resolution)</td></tr>
 <tr><td>GET</td><td><code>/v1/usage</code></td><td>✅</td><td>ยอดใช้วันนี้/เดือนนี้, limit, วันหมดอายุ (เวลาไทย)</td></tr>
-<tr><td>GET</td><td><code>/v1/catalog</code></td><td>—</td><td>รายชื่อโมเดลทั้งหมด + สถานะพร้อมใช้</td></tr>
-<tr><td>GET</td><td><code>/health</code></td><td>—</td><td>ตรวจว่าเซิร์ฟเวอร์ทำงาน + คิวงาน</td></tr>
+<tr><td>GET</td><td><code>/v1/catalog</code></td><td>—</td><td>รายชื่อโมเดลทั้งหมด + สถานะพร้อมใช้ + รายการ Aliases</td></tr>
+<tr><td>GET</td><td><code>/health</code> / <code>/ready</code></td><td>—</td><td>ตรวจว่าเซิร์ฟเวอร์ทำงาน + คิวงาน + สถานะ Circuit Breakers</td></tr>
 </table></div>
-<p>ส่ง key ได้ 2 แบบ: <code>Authorization: Bearer hlab_sk_…</code> หรือ <code>x-api-key: hlab_sk_…</code></p>
+<p>ส่ง key ได้ 2 แบบ: <code>Authorization: Bearer hlab_sk_…</code> หรือ <code>x-api-key: hlab_sk_…</code> · ทุกคำขอส่งกลับ header <code>x-request-id</code> เพื่อใช้ตรวจสอบย้อนหลังได้</p>
 </section>
 
 <section id="limits">

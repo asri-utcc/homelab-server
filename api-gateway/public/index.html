@@ -3,41 +3,56 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>🔑 AI Gateway · Homelab</title>
+<title>🔑 AI Gateway v2 · Homelab</title>
 <style>
-:root { --bg:#0b1020; --card:#131a2e; --line:#243052; --text:#e6ebf5; --mute:#8b97b5; --acc:#38bdf8; --ok:#34d399; --warn:#fbbf24; --bad:#f87171; --chip:#1c2540; }
+:root { --bg:#0b1020; --card:#131a2e; --card2:#0f1629; --line:#243052; --text:#e6ebf5; --mute:#8b97b5; --acc:#38bdf8; --ok:#34d399; --warn:#fbbf24; --bad:#f87171; --chip:#1c2540; --purp:#a78bfa; }
 * { box-sizing:border-box; }
 body { margin:0; font:14px/1.5 system-ui, "Noto Sans Thai", sans-serif; background:var(--bg); color:var(--text); }
-header { display:flex; align-items:center; gap:12px; padding:14px 20px; border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--bg); z-index:5; flex-wrap:wrap; }
-header h1 { font-size:18px; margin:0; }
+header { display:flex; align-items:center; gap:10px; padding:12px 20px; border-bottom:1px solid var(--line); position:sticky; top:0; background:rgba(11,16,32,.94); backdrop-filter:blur(8px); z-index:10; flex-wrap:wrap; }
+header h1 { font-size:17px; margin:0; display:flex; align-items:center; gap:6px; }
+header h1 .ver { font-size:11px; padding:1px 6px; border-radius:999px; background:#0e3a52; color:var(--acc); font-weight:600; }
 header a { color:var(--mute); text-decoration:none; font-size:13px; }
-main { max-width:1200px; margin:0 auto; padding:16px; display:grid; gap:16px; }
+header a:hover { color:var(--acc); }
+main { max-width:1240px; margin:0 auto; padding:16px; display:grid; gap:16px; }
 .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; }
-.card h2 { margin:0 0 12px; font-size:15px; display:flex; align-items:center; gap:8px; }
+.card h2 { margin:0 0 12px; font-size:15px; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
-.grid2 { display:grid; grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); gap:16px; }
-button { background:var(--chip); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:7px 12px; cursor:pointer; font:inherit; }
-button:hover { border-color:var(--acc); }
+.grid2 { display:grid; grid-template-columns:repeat(auto-fit, minmax(340px, 1fr)); gap:16px; }
+.kpi-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(160px, 1fr)); gap:10px; }
+.kpi { background:var(--card2); border:1px solid var(--line); border-radius:10px; padding:10px 12px; }
+.kpi .lbl { font-size:11px; color:var(--mute); text-transform:uppercase; letter-spacing:.03em; }
+.kpi .val { font-size:20px; font-weight:700; margin-top:2px; font-variant-numeric:tabular-nums; }
+.kpi .sub { font-size:11px; color:var(--mute); margin-top:2px; }
+button { background:var(--chip); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:7px 12px; cursor:pointer; font:inherit; transition:border-color .15s, background .15s; }
+button:hover:not(:disabled) { border-color:var(--acc); }
+button:disabled { opacity:.5; cursor:not-allowed; }
 button.primary { background:var(--acc); color:#04121f; border-color:var(--acc); font-weight:600; }
 button.danger { color:var(--bad); }
 button.on { background:#0e3a52; border-color:var(--acc); color:#fff; font-weight:600; }
-button.small { padding:3px 8px; font-size:12px; }
+button.small { padding:3px 9px; font-size:12px; }
 input, select, textarea { background:#0d1428; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:7px 9px; font:inherit; }
+input:focus, select:focus, textarea:focus { outline:none; border-color:var(--acc); }
 input[type=number] { width:110px; }
+textarea { width:100%; resize:vertical; }
 label { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--mute); }
 label.inline { flex-direction:row; align-items:center; gap:6px; color:var(--text); font-size:13px; }
 table { width:100%; border-collapse:collapse; font-size:13px; }
 th, td { text-align:left; padding:7px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
-th { color:var(--mute); font-weight:500; }
-.chip { display:inline-block; background:var(--chip); border-radius:999px; padding:1px 8px; margin:1px 2px; font-size:12px; }
+th { color:var(--mute); font-weight:500; white-space:nowrap; }
+.chip { display:inline-block; background:var(--chip); border-radius:999px; padding:1px 8px; margin:1px 2px; font-size:11.5px; }
+.chip.ok-bg { background:rgba(52,211,153,.15); color:var(--ok); }
+.chip.bad-bg { background:rgba(248,113,113,.15); color:var(--bad); }
+.chip.warn-bg { background:rgba(251,191,36,.15); color:var(--warn); }
+.chip.acc-bg { background:rgba(56,189,248,.15); color:var(--acc); }
+.chip.purp-bg { background:rgba(167,139,250,.15); color:var(--purp); }
 .ok { color:var(--ok); } .warn { color:var(--warn); } .bad { color:var(--bad); } .mute { color:var(--mute); }
 code, .mono { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:12px; }
 .bar { height:8px; background:#0d1428; border-radius:4px; overflow:hidden; min-width:80px; }
 .bar > i { display:block; height:100%; background:var(--acc); }
-.modal { position:fixed; inset:0; background:rgba(0,0,0,.6); display:none; align-items:flex-start; justify-content:center; padding:40px 12px; overflow:auto; z-index:20; }
+.modal { position:fixed; inset:0; background:rgba(0,0,0,.68); display:none; align-items:flex-start; justify-content:center; padding:32px 12px; overflow:auto; z-index:25; }
 .modal.show { display:flex; }
-.modal .card { width:min(760px, 100%); }
-.models { display:flex; flex-direction:column; gap:10px; max-height:46vh; overflow:auto; padding-right:4px; }
+.modal .card { width:min(780px, 100%); box-shadow:0 20px 60px rgba(0,0,0,.6); }
+.models { display:flex; flex-direction:column; gap:10px; max-height:44vh; overflow:auto; padding-right:4px; }
 .mgroup { border:1px solid var(--line); border-radius:10px; padding:8px 10px; }
 .mgroup-h { display:flex; gap:8px; align-items:baseline; flex-wrap:wrap; margin-bottom:6px; }
 .mgroup-h b { font-size:14px; }
@@ -49,9 +64,10 @@ code, .mono { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-s
 .st-ok { color:var(--ok); } .st-limited { color:var(--warn); } .st-unavailable { color:var(--bad); }
 .alert { border:1px solid var(--warn); background:#2a2210; color:#fde68a; padding:8px 10px; border-radius:8px; font-size:13px; }
 .alert.bad { border-color:var(--bad); background:#2a1212; color:#fecaca; }
-pre { background:#0d1428; border:1px solid var(--line); border-radius:8px; padding:10px; overflow:auto; font-size:12px; white-space:pre-wrap; word-break:break-all; }
+.alert.ok { border-color:var(--ok); background:#072c1f; color:#a7f3d0; }
+pre { background:#0d1428; border:1px solid var(--line); border-radius:8px; padding:10px; overflow:auto; font-size:12px; white-space:pre-wrap; word-break:break-word; }
 .secret { font-size:15px; padding:10px; background:#062a1c; border:1px solid var(--ok); border-radius:8px; word-break:break-all; }
-.toast { position:fixed; bottom:20px; right:20px; background:var(--card); border:1px solid var(--acc); padding:10px 14px; border-radius:10px; display:none; z-index:30; }
+.toast { position:fixed; bottom:20px; right:20px; background:var(--card); border:1px solid var(--acc); padding:10px 14px; border-radius:10px; display:none; z-index:40; box-shadow:0 8px 30px rgba(0,0,0,.5); }
 .q-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:12px; }
 .q-box { background:#0d1428; border:1px solid var(--line); border-radius:10px; padding:10px 12px; }
 .q-box-h { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; font-size:13px; }
@@ -77,28 +93,41 @@ pre { background:#0d1428; border:1px solid var(--line); border-radius:8px; paddi
 .q-pace { font-size:11px; color:var(--mute); margin-top:5px; }
 .q-pace.warn { color:#fde68a; }
 .q-pace.bad { color:#fecaca; }
-.gw-tabs { display:flex; gap:6px; align-items:center; }
-.gw-tab { background:var(--chip); color:var(--mute); border:1px solid var(--line); border-radius:8px; padding:5px 12px; font-size:13px; cursor:pointer; }
+.gw-tabs { display:flex; gap:5px; align-items:center; flex-wrap:wrap; }
+.gw-tab { background:var(--chip); color:var(--mute); border:1px solid var(--line); border-radius:8px; padding:5px 11px; font-size:13px; cursor:pointer; }
 .gw-tab:hover { color:var(--text); border-color:var(--acc); }
 .gw-tab.on { background:#0e3a52; border-color:var(--acc); color:#fff; font-weight:600; }
 .docs-pane { width:100%; height:calc(100vh - 61px); }
 .docs-frame { width:100%; height:100%; border:0; display:block; background:var(--bg); }
+.tab-pane { display:none; }
+.tab-pane.active { display:block; }
+.pg-out { background:#0d1428; border:1px solid var(--line); border-radius:10px; padding:12px; min-height:110px; white-space:pre-wrap; word-break:break-word; font-size:13.5px; }
+.up-card { background:var(--card2); border:1px solid var(--line); border-radius:10px; padding:12px; display:flex; flex-direction:column; gap:6px; }
+.up-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:12px; }
 </style>
 </head>
 <body>
 <header>
-  <h1>🔑 AI Gateway</h1>
+  <h1>🔑 AI Gateway <span class="ver">v2 Dynamic</span></h1>
   <div class="gw-tabs" role="tablist">
-    <button type="button" class="gw-tab on" data-gw-tab="manage">🔑 จัดการ Key &amp; โควตา</button>
-    <button type="button" class="gw-tab" data-gw-tab="docs">📖 คู่มือการใช้งาน</button>
+    <button type="button" class="gw-tab on" data-gw-tab="overview">🔑 ภาพรวม &amp; Keys</button>
+    <button type="button" class="gw-tab" data-gw-tab="models">🧭 โมเดล &amp; Upstreams</button>
+    <button type="button" class="gw-tab" data-gw-tab="playground">🧪 Playground &amp; สุขภาพ</button>
+    <button type="button" class="gw-tab" data-gw-tab="logs">🧾 ประวัติ &amp; สถิติ</button>
+    <button type="button" class="gw-tab" data-gw-tab="settings">⚙️ ตั้งค่า</button>
+    <button type="button" class="gw-tab" data-gw-tab="docs">📖 คู่มือ</button>
   </div>
   <span style="flex:1"></span>
-  <a id="portalLink" href="#" target="_blank" rel="noopener">🌐 หน้าเว็บสาธารณะ</a>
-  <a id="docsLink" href="#" target="_blank" rel="noopener">↗ เปิดคู่มือ (/docs)</a>
+  <a id="portalLink" href="#" target="_blank" rel="noopener">🌐 หน้าสาธารณะ</a>
+  <a id="docsLink" href="#" target="_blank" rel="noopener">↗ /docs</a>
   <a href="/">← Lab Dashboard</a>
 </header>
-<div id="tab-manage">
+
+<!-- TAB 1: OVERVIEW & KEYS -->
+<div id="tab-overview" class="tab-pane active">
 <main>
+  <div class="kpi-grid" id="kpiStrip"></div>
+
   <section class="card">
     <h2>🌐 การเข้าถึงจากภายนอก</h2>
     <div class="row">
@@ -115,98 +144,220 @@ pre { background:#0d1428; border:1px solid var(--line); border-radius:8px; paddi
   </section>
 
   <section class="card">
-    <h2>🛡️ สำรองโควตาให้เจ้าของ</h2>
-    <div class="row">
-      <input type="range" id="reserve" min="0" max="90" step="5" style="flex:1; max-width:420px">
-      <b id="reserveVal" style="width:48px"></b>
-      <button id="saveReserve" class="primary small">บันทึก</button>
-    </div>
-    <p class="mute" style="margin:8px 0 0">ถ้าโควตา subscription (Gemini 5h · Claude 5h/Weekly) เหลือน้อยกว่านี้ key จะได้ 429 <code>quota_reserved</code> และเก็บส่วนที่เหลือไว้ให้แชท/cron ของคุณ · กำหนดแยกราย key ได้</p>
-  </section>
-
-  <section class="card">
-    <h2>📊 โควตาตอนนี้ <button class="small" id="refreshQuota">รีเฟรช</button></h2>
+    <h2>📊 โควตาตอนนี้ <button class="small" id="refreshQuota">รีเฟรช</button> <span id="quotaStaleBadge"></span></h2>
     <div id="quota"></div>
-  </section>
-
-  <section class="card" id="modelsCard">
-    <h2>🧭 โมเดลในระบบ (อัปเดตอัตโนมัติ) <span style="flex:1"></span>
-      <button class="small" id="mdRefresh">รีเฟรช</button>
-      <button class="small" id="mdScan" title="สั่ง lab-dashboard สแกน agy models ใหม่ทุกบัญชี (ปกติสแกนเองทุก 6 ชม.)">🔍 สแกนโมเดลใหม่</button>
-    </h2>
-    <div id="mdSummary" class="row" style="margin-bottom:8px"></div>
-    <div style="overflow:auto"><table id="mdTable"></table></div>
-    <p class="mute" style="margin:8px 0 0">รายการนี้ดึงจาก Model Registry ของ lab-dashboard (สแกน <code>agy models</code> ทุกบัญชี) — โมเดลใหม่ที่ผ่านเกณฑ์จะถูกปล่อยให้อัตโนมัติ · รุ่นที่หายไปจะถูกถอดจากเส้นทางจริงและแจ้ง Telegram · key แบบ <code>*</code> และ <code>auto</code> เห็นโมเดลใหม่ทันที ส่วน key ที่ติ๊กเฉพาะรุ่นจะไม่ถูกขยายสิทธิ์ · ปุ่ม “ปิด/บังคับเปิด” คือ override ของเจ้าของ</p>
   </section>
 
   <section class="card">
     <h2>🔑 API Keys <span style="flex:1"></span><button class="primary" id="newKey">+ สร้าง Key</button></h2>
     <div style="overflow:auto"><table id="keys"></table></div>
   </section>
+</main>
+</div>
+
+<!-- TAB 2: MODELS, UPSTREAMS, ALIASES, PRICING -->
+<div id="tab-models" class="tab-pane">
+<main>
+  <section class="card">
+    <h2>🔌 Dynamic OpenAI-Compatible Upstreams <span style="flex:1"></span>
+      <button class="primary small" id="newUpstream">+ เพิ่ม Upstream</button>
+    </h2>
+    <p class="mute" style="margin:0 0 10px">เชื่อมต่อผู้ให้บริการหรือ Proxy ใหม่ (เช่น Gemini Web Proxy, Ollama, OpenRouter, Groq, OpenAI, vLLM) แบบ Dynamic — ดึงรายชื่อโมเดลอัตโนมัติผ่าน <code>/models</code> รองรับ Vision &amp; Function Calling โดยไม่ต้องแก้โค้ด</p>
+    <div class="row" style="margin-bottom:10px" id="presetBar"></div>
+    <div class="up-grid" id="upstreamList"></div>
+  </section>
 
   <div class="grid2">
     <section class="card">
-      <h2>📈 การใช้งาน 7 วัน (ตามโมเดล)</h2>
-      <div style="overflow:auto"><table id="byModel"></table></div>
-    </section>
-    <section class="card">
-      <h2>⚙️ ตั้งค่าระบบ</h2>
-      <div class="row">
-        <label>CLI พร้อมกัน (RAM)<input type="number" id="cMaxCli" min="1" max="6"></label>
-        <label>DeepSeek พร้อมกัน<input type="number" id="cMaxPaid" min="1" max="20"></label>
-        <label>รอคิวสูงสุด (วิ)<input type="number" id="cQueue" min="5" max="300"></label>
-        <label>Timeout งาน (วิ)<input type="number" id="cJob" min="30" max="900"></label>
-        <label>DeepSeek ยอดขั้นต่ำ ($)<input type="number" id="cMinBal" min="0" step="0.5"></label>
-        <label>USD→THB<input type="number" id="cUsdThb" min="1" step="0.1"></label>
+      <h2>🔀 Dynamic Model Aliases</h2>
+      <p class="mute" style="margin:0 0 10px">แมปชื่อโมเดลที่ลูกค้า/แอปส่งมา (เช่น <code>gpt-4o</code>, <code>gemini-flash</code>, <code>claude-3.5-sonnet</code>) ไปยังโมเดลจริงที่พร้อมใช้แบบไม่ติด 404</p>
+      <div class="row" style="margin-bottom:10px">
+        <input id="alFrom" placeholder="ชื่อเดิม / Alias (เช่น gpt-4o)" autocomplete="off" data-lpignore="true" style="flex:1; min-width:140px">
+        <span class="mute">→</span>
+        <input id="alTo" placeholder="ปลายทาง (เช่น auto, gemini-hydrogen)" list="modelDatalist" autocomplete="off" data-lpignore="true" style="flex:1; min-width:140px">
+        <button class="primary small" id="alAdd">เพิ่ม / อัปเดต</button>
       </div>
-      <div class="row" style="margin-top:10px"><button class="primary small" id="saveCfg">บันทึกตั้งค่า</button><span id="queueInfo" class="mute"></span></div>
+      <div class="row" style="margin-bottom:10px">
+        <span class="mute" style="font-size:12px">เพิ่มด่วน:</span>
+        <button class="small" data-al-preset="gpt-4o=auto">gpt-4o → auto</button>
+        <button class="small" data-al-preset="gpt-4o-mini=auto-cheap">gpt-4o-mini → auto-cheap</button>
+        <button class="small" data-al-preset="gemini-flash=gemini-hydrogen">gemini-flash → hydrogen</button>
+      </div>
+      <div style="overflow:auto"><table id="aliasTable"></table></div>
+    </section>
+
+    <section class="card">
+      <h2>💰 ตารางราคาโมเดล (Dynamic Pricing · USD / 1M tok)</h2>
+      <p class="mute" style="margin:0 0 10px">เพิ่มหรือปรับราคาโมเดลจ่ายเงินตัวไหนก็ได้ (ใช้คำนวณงบ ฿/เดือนของ key · หากไม่ตั้งไว้ระบบจะใช้ราคาจาก Model Registry/Upstream อัตโนมัติ)</p>
+      <div class="row" style="margin-bottom:10px">
+        <input id="prModel" placeholder="ชื่อโมเดล (เช่น deepseek-flash)" list="modelDatalist" autocomplete="off" data-lpignore="true" style="flex:1; min-width:140px">
+        <input type="number" id="prIn" step="0.01" min="0" placeholder="In $" style="width:90px">
+        <input type="number" id="prOut" step="0.01" min="0" placeholder="Out $" style="width:90px">
+        <button class="primary small" id="prAdd">บันทึก</button>
+      </div>
+      <div style="overflow:auto"><table id="priceTable"></table></div>
     </section>
   </div>
 
+  <section class="card" id="modelsCard">
+    <h2>🧭 โมเดลทั้งหมดในระบบ (Auto-Synced) <span style="flex:1"></span>
+      <input type="search" id="mdFilter" placeholder="ค้นหาโมเดล..." autocomplete="off" data-lpignore="true" style="width:190px; padding:4px 9px">
+      <button class="small" id="mdRefresh">รีเฟรชทั้งหมด</button>
+      <button class="small" id="mdScan" title="สั่ง lab-dashboard สแกน agy models ใหม่ทุกบัญชี">🔍 สแกน agy ใหม่</button>
+    </h2>
+    <div id="mdSummary" class="row" style="margin-bottom:8px"></div>
+    <div style="overflow:auto"><table id="mdTable"></table></div>
+  </section>
+</main>
+</div>
+
+<!-- TAB 3: PLAYGROUND & HEALTH -->
+<div id="tab-playground" class="tab-pane">
+<main>
   <section class="card">
-    <h2>🧾 คำขอล่าสุด</h2>
+    <h2>🧪 Live Playground (ทดสอบยิงโมเดล / Alias / Upstream สดๆ)</h2>
+    <div class="row" style="margin-bottom:10px">
+      <label style="flex:1; min-width:200px">โมเดล (หรือพิมพ์ Alias / Raw ID)
+        <input id="pgModel" list="modelDatalist" value="auto-cheap" autocomplete="off" data-lpignore="true">
+      </label>
+      <label>Effort
+        <select id="pgEffort">
+          <option value="">(ค่าเริ่มต้นของรุ่น)</option>
+          <option value="low">low</option>
+          <option value="medium">medium</option>
+          <option value="high">high</option>
+          <option value="xhigh">xhigh</option>
+        </select>
+      </label>
+      <label>Max Tokens
+        <input type="number" id="pgMaxTok" value="512" min="16" max="8192">
+      </label>
+    </div>
+    <label style="margin-bottom:8px">System Prompt (ไม่บังคับ)
+      <input id="pgSystem" placeholder="เช่น ตอบเป็นภาษาไทย กระชับ 1-2 ประโยค" autocomplete="off" data-lpignore="true">
+    </label>
+    <label style="margin-bottom:10px">ข้อความทดสอบ
+      <textarea id="pgPrompt" rows="3" placeholder="พิมพ์ข้อความเพื่อทดสอบการตอบกลับ, ความเร็ว, และ failover...">สวัสดี แนะนำตัวสั้นๆ 1 ประโยค</textarea>
+    </label>
+    <div class="row" style="margin-bottom:10px">
+      <button class="primary" id="pgRun">▶ ส่งทดสอบ</button>
+      <span id="pgMeta" class="mute"></span>
+    </div>
+    <div id="pgOut" class="pg-out mute">ผลลัพธ์จะแสดงที่นี่…</div>
+  </section>
+
+  <section class="card">
+    <h2>🩺 สุขภาพระบบ &amp; Smart Circuit Breakers <span style="flex:1"></span>
+      <button class="small" id="hcRefresh">รีเฟรช</button>
+      <button class="small danger" id="hcResetAll">♻️ รีเซ็ต Circuit ทั้งหมด</button>
+    </h2>
+    <div class="kpi-grid" id="healthKpis" style="margin-bottom:12px"></div>
+    <div style="overflow:auto"><table id="circuitTable"></table></div>
+    <p class="mute" style="margin:8px 0 0">เมื่อ target หรือ pool ใดพังติดกันครบเกณฑ์หรือติด 429/Quota ระบบจะเปิด Circuit (<code>OPEN</code>) เพื่อข้ามไปตัวสำรองทันทีใน 0ms และลองใหม่แบบ <code>HALF_OPEN</code> อัตโนมัติหลังหมด cooldown</p>
+  </section>
+</main>
+</div>
+
+<!-- TAB 4: LOGS & ANALYTICS -->
+<div id="tab-logs" class="tab-pane">
+<main>
+  <section class="card">
+    <h2>📈 สถิติการใช้งาน <span style="flex:1"></span>
+      <select id="statDays"><option value="7">7 วันล่าสุด</option><option value="30">30 วันล่าสุด</option></select>
+    </h2>
+    <div class="kpi-grid" id="statKpis" style="margin-bottom:12px"></div>
+    <div style="overflow:auto"><table id="byModel"></table></div>
+  </section>
+
+  <section class="card">
+    <h2>🧾 ประวัติคำขอล่าสุด <span style="flex:1"></span>
+      <select id="logKey"><option value="">ทุก Key</option></select>
+      <select id="logStatus"><option value="all">ทุกสถานะ</option><option value="ok">เฉพาะสำเร็จ (ok)</option><option value="error">เฉพาะผิดพลาด (error)</option></select>
+      <input type="search" id="logQ" placeholder="ค้นหา โมเดล / error / IP..." autocomplete="off" data-lpignore="true" style="width:200px">
+      <button class="small" id="logApply">กรอง</button>
+    </h2>
     <div style="overflow:auto"><table id="logs"></table></div>
   </section>
 </main>
 </div>
-<div id="tab-docs" class="docs-pane" style="display:none">
+
+<!-- TAB 5: SETTINGS -->
+<div id="tab-settings" class="tab-pane">
+<main>
+  <section class="card">
+    <h2>🛡️ สำรองโควตาให้เจ้าของ</h2>
+    <div class="row">
+      <input type="range" id="reserve" min="0" max="90" step="5" style="flex:1; max-width:420px">
+      <b id="reserveVal" style="width:48px"></b>
+      <button id="saveReserve" class="primary small">บันทึก</button>
+    </div>
+    <p class="mute" style="margin:8px 0 0">ถ้าโควตา subscription (Gemini 5h · Claude 5h/Weekly) เหลือน้อยกว่านี้ key ภายนอกจะได้ 429 <code>quota_reserved</code> · กำหนดแยกราย key ได้</p>
+  </section>
+
+  <section class="card">
+    <h2>⚙️ การทำงาน, คิว, ความเสถียร &amp; Circuit Breaker</h2>
+    <div class="row">
+      <label>CLI พร้อมกัน (RAM)<input type="number" id="cMaxCli" min="1" max="6"></label>
+      <label>DeepSeek พร้อมกัน<input type="number" id="cMaxPaid" min="1" max="20"></label>
+      <label>Upstreams พร้อมกัน<input type="number" id="cMaxUp" min="1" max="30"></label>
+      <label>รอคิวสูงสุด (วิ)<input type="number" id="cQueue" min="5" max="300"></label>
+      <label>Timeout งาน (วิ)<input type="number" id="cJob" min="30" max="900"></label>
+      <label>DeepSeek ยอดขั้นต่ำ ($)<input type="number" id="cMinBal" min="0" step="0.5"></label>
+      <label>USD→THB<input type="number" id="cUsdThb" min="1" step="0.1"></label>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <label>Circuit พังติดกัน (ครั้ง)<input type="number" id="cCbFail" min="1" max="20"></label>
+      <label>Cooldown ปกติ (วิ)<input type="number" id="cCbCool" min="15" max="1800"></label>
+      <label>Cooldown โควตา (วิ)<input type="number" id="cCbQuota" min="30" max="3600"></label>
+      <label class="inline" style="margin-top:14px"><input type="checkbox" id="cSmartFb"> เปิด Smart Model Name Normalization (แปลงชื่อมาตรฐาน เช่น <code>claude-3-5-sonnet-*</code>, <code>deepseek-chat</code>, raw target id อัตโนมัติ)</label>
+    </div>
+    <div class="row" style="margin-top:14px"><button class="primary" id="saveCfg">บันทึกตั้งค่าทั้งหมด</button><span id="queueInfo" class="mute"></span></div>
+  </section>
+</main>
+</div>
+
+<!-- TAB 6: DOCS -->
+<div id="tab-docs" class="tab-pane docs-pane">
   <iframe id="docsFrame" class="docs-frame" title="คู่มือ AI Gateway"></iframe>
 </div>
 
+<datalist id="modelDatalist"></datalist>
+
+<!-- KEY MODAL -->
 <div class="modal" id="keyModal"><div class="card">
   <h2 id="kmTitle">สร้าง API Key</h2>
   <div class="row" style="margin-bottom:10px">
     <span class="mute">Preset:</span>
     <button class="small" data-preset="iot">🟢 IoT / ประหยัด</button>
     <button class="small" data-preset="dev">🔵 Dev tool</button>
-    <button class="small" data-preset="guest">🟣 แขก (DeepSeek)</button>
-    <button class="small" data-preset="full">🔴 Full</button>
+    <button class="small" data-preset="guest">🟣 แขก (จ่ายเงิน)</button>
+    <button class="small" data-preset="full">🔴 Full (*)</button>
   </div>
   <div class="row">
-    <label style="flex:1">ชื่อ<input id="kName" placeholder="เช่น ESP32 ห้องนอน, n8n, เพื่อน-A"></label>
+    <label style="flex:1">ชื่อ<input id="kName" placeholder="เช่น ESP32 ห้องนอน, n8n, เพื่อน-A" autocomplete="off" data-lpignore="true"></label>
     <label>ผู้ใช้<select id="kAudience"><option value="owner">ของฉันเอง</option><option value="shared">คนภายนอก</option></select></label>
   </div>
-  <div id="kSharedWarn" class="alert" style="margin-top:8px; display:none">⚠️ แพ็กเกจ Google Antigravity / Claude Pro เป็นแบบใช้ส่วนตัว การให้คนอื่นใช้มักผิดเงื่อนไขผู้ให้บริการ และบัญชีอาจโดนระงับ · ถ้าจะให้คนอื่นใช้ ทางที่ปลอดภัยคือให้ใช้ DeepSeek (preset แขก)</div>
-  <p class="mute" style="margin:10px 0 4px">โมเดลที่อนุญาต — <b>auto</b> จะเลือกเฉพาะในชุดที่ติ๊ก (ถ้าติ๊กแค่ auto = เลือกได้ทุกตัว) · 📷 รับรูป · 🛠️ function calling · 💲 จ่ายเงิน · กรอบฟ้า = effort ค่าเริ่มต้น · ผู้ใช้ขอ effort ได้ด้วย <code>model:high</code> หรือ <code>reasoning_effort</code> แต่ไม่เกิน “Effort สูงสุด” ด้านล่าง</p>
+  <div id="kSharedWarn" class="alert" style="margin-top:8px; display:none">⚠️ แพ็กเกจ Google Antigravity / Claude Pro เป็นแบบใช้ส่วนตัว การให้คนอื่นใช้มักผิดเงื่อนไขผู้ให้บริการ · ถ้าจะให้คนอื่นใช้ แนะนำให้ใช้ DeepSeek หรือ Upstream จ่ายตามใช้</div>
+  <p class="mute" style="margin:10px 0 4px">โมเดลที่อนุญาต — <b>*</b> ใช้ได้ทุกโมเดลรวมรุ่นใหม่ในอนาคต · 📷 รับรูป · 🛠️ function calling · 💲 จ่ายเงิน · 🔌 Upstream</p>
   <div class="models" id="kModels"></div>
   <div class="row" style="margin-top:10px">
-    <label class="inline"><input type="checkbox" id="kPaid"> อนุญาตโมเดลจ่ายเงิน (DeepSeek)</label>
-    <label>Effort สูงสุดที่ key นี้ขอได้<select id="kEffort"><option value="low">low — คิดน้อย ตอบเร็ว ประหยัด</option><option value="medium" selected>medium — สมดุล</option><option value="high">high — คิดละเอียด ช้าลง</option><option value="xhigh">xhigh — คิดลึกสุด กินโควตามาก</option></select></label>
-    <label>สำรองโควตา (%) — ว่าง = ค่าระบบ<input type="number" id="kReserve" min="0" max="95" placeholder="ค่าระบบ"></label>
+    <label class="inline"><input type="checkbox" id="kPaid"> อนุญาตโมเดลจ่ายเงิน (DeepSeek / Paid Upstreams)</label>
+    <label>Effort สูงสุด<select id="kEffort"><option value="low">low</option><option value="medium" selected>medium</option><option value="high">high</option><option value="xhigh">xhigh</option></select></label>
+    <label>สำรองโควตา (%)<input type="number" id="kReserve" min="0" max="95" placeholder="ค่าระบบ"></label>
   </div>
   <div class="row" style="margin-top:10px">
     <label>req/นาที<input type="number" id="kRpm"></label>
     <label>req/วัน<input type="number" id="kPerDay"></label>
     <label>tokens/วัน<input type="number" id="kTok"></label>
-    <label>งบ DeepSeek ฿/เดือน<input type="number" id="kThb"></label>
+    <label>งบ ฿/เดือน<input type="number" id="kThb"></label>
     <label>พร้อมกัน<input type="number" id="kConc"></label>
   </div>
   <div class="row" style="margin-top:10px">
-    <label>เครือข่าย<select id="kNetwork"><option value="any">ทุกที่ (ตามโหมดที่เปิด)</option><option value="tailnet">เฉพาะ Tailnet/LAN</option></select></label>
-    <label style="flex:1">IP ที่อนุญาต (CIDR, คั่นด้วย ,)<input id="kIps" placeholder="ว่าง = ทุก IP"></label>
+    <label>เครือข่าย<select id="kNetwork"><option value="any">ทุกที่</option><option value="tailnet">เฉพาะ Tailnet/LAN</option></select></label>
+    <label style="flex:1">IP ที่อนุญาต (CIDR, คั่นด้วย ,)<input id="kIps" placeholder="ว่าง = ทุก IP" autocomplete="off" data-lpignore="true"></label>
   </div>
   <div class="row" style="margin-top:10px; align-items:flex-end">
-    <label><span>หมดอายุ (วันที่ + เวลา · <b>เวลาไทย UTC+7</b>)</span><input type="datetime-local" id="kExpires" step="60"></label>
+    <label><span>หมดอายุ (<b>เวลาไทย UTC+7</b>)</span><input type="datetime-local" id="kExpires" step="60"></label>
     <button class="small" data-exp-add="3600000">+1 ชม.</button>
     <button class="small" data-exp-add="86400000">+1 วัน</button>
     <button class="small" data-exp-add="604800000">+7 วัน</button>
@@ -214,12 +365,50 @@ pre { background:#0d1428; border:1px solid var(--line); border-radius:8px; paddi
     <button class="small" data-exp-add="0">ไม่หมดอายุ</button>
     <span id="kExpHint" class="mute"></span>
   </div>
-  <label style="margin-top:10px">โน้ต<input id="kNote"></label>
+  <label style="margin-top:10px">โน้ต<input id="kNote" autocomplete="off" data-lpignore="true"></label>
   <div class="row" style="margin-top:14px; justify-content:flex-end">
     <button id="kCancel">ยกเลิก</button><button class="primary" id="kSave">สร้าง Key</button>
   </div>
 </div></div>
 
+<!-- UPSTREAM MODAL -->
+<div class="modal" id="upModal"><div class="card">
+  <h2 id="umTitle">เพิ่ม Dynamic Upstream</h2>
+  <div class="row">
+    <label style="width:180px">ID (a-z, 0-9, -)<input id="uId" placeholder="เช่น gemini-web, ollama" autocomplete="off" data-lpignore="true"></label>
+    <label style="flex:1">ชื่อแสดงผล<input id="uName" placeholder="เช่น Gemini Web Proxy (Local)" autocomplete="off" data-lpignore="true"></label>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <label style="flex:1">Base URL (ลงท้าย /v1 ตามมาตรฐาน OpenAI)<input id="uBaseUrl" placeholder="http://127.0.0.1:8091/v1" autocomplete="off" data-lpignore="true"></label>
+    <label style="width:140px">Prefix ชื่อโมเดล<input id="uPrefix" placeholder="ว่าง = ไม่เติม" autocomplete="off" data-lpignore="true"></label>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <label style="flex:1">API Key (เว้นว่างถ้าไม่ใช้หรือใช้ค่าเดิม)<input type="password" id="uApiKey" placeholder="sk-..." autocomplete="new-password" data-lpignore="true"></label>
+    <label style="flex:1">หรือชื่อ Env Var (ใน ~/.gemini/.env)<input id="uApiKeyEnv" placeholder="เช่น OPENROUTER_API_KEY" autocomplete="off" data-lpignore="true"></label>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <label class="inline"><input type="checkbox" id="uEnabled" checked> เปิดใช้งาน</label>
+    <label class="inline"><input type="checkbox" id="uAuto" checked> ดึงโมเดลอัตโนมัติ (<code>GET /models</code>)</label>
+    <label class="inline"><input type="checkbox" id="uPaid"> โมเดลจ่ายเงิน (ต้องเปิด allowPaid)</label>
+    <label class="inline"><input type="checkbox" id="uCheap"> รวมใน <code>auto-cheap</code></label>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <label>Vision<select id="uVision"><option value="auto">อัตโนมัติ</option><option value="true">รองรับทุกรุ่น</option><option value="false">ไม่รองรับ</option></select></label>
+    <label>Tools<select id="uTools"><option value="auto">อัตโนมัติ</option><option value="true">รองรับทุกรุ่น</option><option value="false">ไม่รองรับ</option></select></label>
+    <label>Priority (น้อย = ก่อน)<input type="number" id="uPriority" value="50" min="0" max="999"></label>
+    <label>ราคา In ($/1M)<input type="number" id="uPin" value="0" step="0.01" min="0"></label>
+    <label>ราคา Out ($/1M)<input type="number" id="uPout" value="0" step="0.01" min="0"></label>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <label style="flex:1">Static Models เพิ่มเติม (คั่นด้วย , หรือขึ้นบรรทัดใหม่)<textarea id="uModels" rows="2" placeholder="เว้นว่างถ้าใช้ Auto-Discover อย่างเดียว"></textarea></label>
+    <label style="flex:1">ยกเว้นโมเดล (Glob คั่นด้วย , เช่น *embed*, *whisper*)<textarea id="uExclude" rows="2" placeholder="ไม่บังคับ"></textarea></label>
+  </div>
+  <div class="row" style="margin-top:14px; justify-content:flex-end">
+    <button id="uCancel">ยกเลิก</button><button class="primary" id="uSave">บันทึก Upstream</button>
+  </div>
+</div></div>
+
+<!-- SECRET MODAL -->
 <div class="modal" id="secretModal"><div class="card">
   <h2>✅ API Key พร้อมใช้</h2>
   <div class="alert">คัดลอกเก็บไว้ตอนนี้ — ระบบเก็บแค่ hash จะไม่แสดง key นี้อีก</div>
@@ -236,10 +425,12 @@ pre { background:#0d1428; border:1px solid var(--line); border-radius:8px; paddi
 <script>
 const API = 'admin/api/';
 let state = null;
-let editingId = null;
+let editingKeyId = null;
+let editingUpId = null;
+let activeTab = 'overview';
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-function toast(msg) { const t = $('#toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(() => { t.style.display = 'none'; }, 3000); }
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(() => { t.style.display = 'none'; }, 3200); }
 async function call(path, method = 'GET', body) {
   const r = await fetch(API + path, { method, headers: { 'content-type': 'application/json', 'x-gateway-admin': '1' }, body: body ? JSON.stringify(body) : undefined, credentials: 'same-origin' });
   const j = await r.json().catch(() => ({ ok: false, error: 'bad response' }));
@@ -252,34 +443,73 @@ function docsUrl() { const e = state.exposure; return (e.mode !== 'off' && e.url
 function baseUrl() { const e = state.exposure; return (e.mode !== 'off' && e.url) ? e.url + '/v1' : 'http://172.17.0.1:8097/v1'; }
 function copy(text) { navigator.clipboard.writeText(text).then(() => toast('คัดลอกแล้ว')); }
 const fmt = (n) => Number(n || 0).toLocaleString('en-US');
-// เวลาไทยเสมอ ไม่ขึ้นกับ timezone ของเบราว์เซอร์ · ส่งค่าเป็น "YYYY-MM-DD HH:mm" แล้ว server ตีความเป็นเวลาไทย
 const TH = 7 * 3600 * 1000;
 const toThaiInput = (ts) => new Date(ts + TH).toISOString().slice(0, 16);
 const thaiText = (ts) => new Date(ts).toLocaleString('th-TH', { timeZone: 'Asia/Bangkok', dateStyle: 'medium', timeStyle: 'short' }) + ' น.';
+const ago = (ts) => { if (!ts) return '—'; const s = Math.max(0, (Date.now() - ts) / 1000); if (s < 60) return Math.round(s) + ' วิ'; if (s < 3600) return Math.round(s / 60) + ' น.'; if (s < 86400) return Math.round(s / 3600) + ' ชม.'; return Math.round(s / 86400) + ' วัน'; };
+const fmtUptime = (sec) => { const d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60); return (d ? d + 'd ' : '') + (h ? h + 'h ' : '') + m + 'm'; };
+const AGO_ISO = (iso) => (iso ? ago(Date.parse(iso)) : '—');
+
 function expHint() {
   const v = $('#kExpires').value;
   if (!v) { $('#kExpHint').textContent = 'ไม่หมดอายุ'; return; }
   const ts = Date.parse(v + ':00+07:00');
   const left = ts - Date.now();
-  $('#kExpHint').innerHTML = left <= 0 ? '<span class="bad">เวลานี้ผ่านไปแล้ว — key จะใช้ไม่ได้ทันที</span>' : `หมดอายุ ${thaiText(ts)} (อีก ${ago(Date.now() - left).replace(/^/, '')})`;
+  $('#kExpHint').innerHTML = left <= 0 ? '<span class="bad">เวลานี้ผ่านไปแล้ว</span>' : `หมดอายุ ${thaiText(ts)}`;
 }
-const ago = (ts) => { if (!ts) return '—'; const s = (Date.now() - ts) / 1000; if (s < 60) return Math.round(s) + ' วิ'; if (s < 3600) return Math.round(s / 60) + ' น.'; if (s < 86400) return Math.round(s / 3600) + ' ชม.'; return Math.round(s / 86400) + ' วัน'; };
 
 function render() {
+  if (!state) return;
   const e = state.exposure;
+  const c = state.config;
+  const h = state.health || {};
+  const r = state.registry || { counts: {} };
+  const ups = c.customUpstreams || [];
+  const enabledUps = ups.filter((u) => u.enabled).length;
+
+  // KPI strip
+  $('#kpiStrip').innerHTML = `
+    <div class="kpi"><div class="lbl">โมเดลพร้อมปล่อย</div><div class="val ok">${r.counts.exposed || 0}</div><div class="sub">ออฟไลน์ ${r.counts.offline || 0} · จาก Upstream ${r.counts.upstream || 0}</div></div>
+    <div class="kpi"><div class="lbl">Dynamic Upstreams</div><div class="val">${enabledUps}/${ups.length}</div><div class="sub">Aliases: ${Object.keys(c.modelAliases || {}).length} รายการ</div></div>
+    <div class="kpi"><div class="lbl">Circuit Breakers</div><div class="val ${h.openCount ? 'bad' : 'ok'}">${h.openCount ? h.openCount + ' OPEN' : 'ปกติ'}</div><div class="sub">ติดตาม ${h.total || 0} targets</div></div>
+    <div class="kpi"><div class="lbl">คิวทำงานสด</div><div class="val">${(state.queue.cli || 0) + (state.queue.paid || 0) + (state.queue.upstream || 0)}</div><div class="sub">CLI ${state.queue.cli} · Paid ${state.queue.paid} · Up ${state.queue.upstream || 0}</div></div>
+    <div class="kpi"><div class="lbl">Uptime / RAM</div><div class="val">${fmtUptime(h.uptimeSec || 0)}</div><div class="sub">RSS ${(h.memoryMb && h.memoryMb.rss) || 0} MB · สำรอง ${c.reservePct}%</div></div>
+  `;
+
+  // Exposure
   document.querySelectorAll('[data-exp]').forEach((b) => b.classList.toggle('on', b.dataset.exp === e.mode));
   $('#expInfo').textContent = e.mode === 'off' ? 'ใช้ได้เฉพาะในเครื่อง/คอนเทนเนอร์' : e.mode === 'tailnet' ? 'อุปกรณ์ใน Tailscale เท่านั้น' : 'เปิดสู่อินเทอร์เน็ตผ่าน Tailscale Funnel';
   $('#expWarn').style.display = e.mode === 'public' ? 'block' : 'none';
   $('#baseUrl').textContent = baseUrl();
   $('#portalLink').href = portalUrl();
   $('#docsLink').href = docsUrl();
-  const c = state.config;
+
+  // Settings
   $('#reserve').value = c.reservePct; $('#reserveVal').textContent = c.reservePct + '%';
-  $('#cMaxCli').value = c.maxConcurrentCli; $('#cMaxPaid').value = c.maxConcurrentPaid; $('#cQueue').value = c.queueTimeoutSec;
-  $('#cJob').value = c.jobTimeoutSec; $('#cMinBal').value = c.deepseekMinBalanceUsd; $('#cUsdThb').value = c.usdThb;
-  $('#queueInfo').textContent = `คิวตอนนี้: CLI ${state.queue.cli} ทำงาน / ${state.queue.cliWaiting} รอ · DeepSeek ${state.queue.paid}`;
-  // quota
+  $('#cMaxCli').value = c.maxConcurrentCli; $('#cMaxPaid').value = c.maxConcurrentPaid; $('#cMaxUp').value = c.maxConcurrentUpstream || 8;
+  $('#cQueue').value = c.queueTimeoutSec; $('#cJob').value = c.jobTimeoutSec;
+  $('#cMinBal').value = c.deepseekMinBalanceUsd; $('#cUsdThb').value = c.usdThb;
+  const cb = c.circuitBreaker || { failureThreshold: 3, cooldownSec: 120, quotaCooldownSec: 180 };
+  $('#cCbFail').value = cb.failureThreshold; $('#cCbCool').value = cb.cooldownSec; $('#cCbQuota').value = cb.quotaCooldownSec;
+  $('#cSmartFb').checked = c.smartModelFallback !== false;
+  $('#queueInfo').textContent = `คิวตอนนี้: CLI ${state.queue.cli}/${c.maxConcurrentCli} (รอ ${state.queue.cliWaiting}) · Paid ${state.queue.paid} · Upstream ${state.queue.upstream || 0}`;
+
+  // Datalist for aliases / pricing / playground
+  $('#modelDatalist').innerHTML = state.models.filter((m) => !m.offline).map((m) => `<option value="${esc(m.id)}">${esc(m.label)}</option>`).join('');
+
+  renderQuota();
+  renderKeys();
+  renderUpstreams();
+  renderAliases();
+  renderPrices();
+  renderModels();
+  renderHealth();
+}
+
+function renderQuota() {
+  const c = state.config;
   const q = state.quota || { agy: {} };
+  $('#quotaStaleBadge').innerHTML = q.stale ? '<span class="chip warn-bg">ใช้โควตาแคชชั่วคราว (dashboard ไม่ตอบ)</span>' : '';
   const pctColor = (v) => v < c.reservePct ? 'var(--bad)' : v < 50 ? 'var(--warn)' : 'var(--ok)';
   const fmtCd = (iso) => {
     if (!iso) return '';
@@ -302,11 +532,8 @@ function render() {
     const perDay = daysRem > 0.2 ? (remPct / daysRem) : remPct;
     const currentDayIndex = Math.min(7, Math.max(1, Math.ceil(elapsed) || 1));
     let cls = '', text = `เหลือ ${daysRem.toFixed(1)} วัน · ใช้ได้ ~${perDay.toFixed(0)}%/วัน`;
-    if (delta > 20 || (safePct >= 90 && daysRem >= 1.5) || safePct >= 98) {
-      cls = 'bad'; text = `⚡ ใช้เกินเกณฑ์ (+${Math.max(0, Math.round(delta))}%) · เหลือ ${daysRem.toFixed(1)} วัน`;
-    } else if (delta > 5 || (safePct >= 75 && daysRem >= 2)) {
-      cls = 'warn'; text = `▲ เร่งตัว (+${Math.round(delta)}%) · แนะนำ ~${perDay.toFixed(0)}%/วัน`;
-    }
+    if (delta > 20 || (safePct >= 90 && daysRem >= 1.5) || safePct >= 98) { cls = 'bad'; text = `⚡ ใช้เกินเกณฑ์ (+${Math.max(0, Math.round(delta))}%) · เหลือ ${daysRem.toFixed(1)} วัน`; }
+    else if (delta > 5 || (safePct >= 75 && daysRem >= 2)) { cls = 'warn'; text = `▲ เร่งตัว (+${Math.round(delta)}%) · แนะนำ ~${perDay.toFixed(0)}%/วัน`; }
     return { currentDayIndex, cls, text };
   };
   const rack7 = (usedPct, currentDayIndex) => {
@@ -316,21 +543,17 @@ function render() {
     for (let i = 0; i < 7; i++) {
       const d = i + 1, lo = i * slot, hi = (i + 1) * slot;
       const fill = safePct >= hi ? 100 : safePct > lo ? Math.round(((safePct - lo) / slot) * 100) : 0;
-      const isToday = d === currentDayIndex;
-      const isOver = d > currentDayIndex && fill > 0;
+      const isToday = d === currentDayIndex, isOver = d > currentDayIndex && fill > 0;
       const cls = ['segment-cell', fill > 0 ? 'has-usage' : '', isToday ? 'is-today' : '', isOver ? 'is-over-budget' : ''].filter(Boolean).join(' ');
-      cells += `<div class="${cls}" title="วันที่ ${d}/7${isToday ? ' (วันนี้)' : ''} · ใช้ส่วนนี้ ${fill}%"><div class="segment-fill" style="height:${fill}%"></div><span class="day-tag">D${d}</span>${isToday ? '<span class="today-pointer">▼ วันนี้</span>' : ''}</div>`;
+      cells += `<div class="${cls}" title="วันที่ ${d}/7 · ใช้ ${fill}%"><div class="segment-fill" style="height:${fill}%"></div><span class="day-tag">D${d}</span>${isToday ? '<span class="today-pointer">▼ วันนี้</span>' : ''}</div>`;
     }
     return `<div class="weekly-rack"><div class="segment-grid">${cells}</div></div>`;
   };
-  const winBar = (lbl, pct, resetIso) => {
-    if (pct === null || pct === undefined) return '';
-    return `<div class="q-win"><span class="q-win-lbl">${lbl}</span><div class="bar" style="flex:1"><i style="width:${pct}%; background:${pctColor(pct)}"></i></div><span class="q-win-val" style="color:${pctColor(pct)}">${pct}%</span>${resetIso ? `<span class="q-reset">${fmtCd(resetIso)}</span>` : ''}</div>`;
-  };
+  const winBar = (lbl, pct, resetIso) => (pct === null || pct === undefined) ? '' :
+    `<div class="q-win"><span class="q-win-lbl">${lbl}</span><div class="bar" style="flex:1"><i style="width:${pct}%; background:${pctColor(pct)}"></i></div><span class="q-win-val" style="color:${pctColor(pct)}">${pct}%</span>${resetIso ? `<span class="q-reset">${fmtCd(resetIso)}</span>` : ''}</div>`;
   const renderPool = (title, det, fallbackPct) => {
     if (det && det.unavailable) return `<div class="q-pool"><div class="q-pool-h"><b>${title}</b><span class="mute">ไม่มีในบัญชีนี้</span></div></div>`;
-    const fh = det && det.fiveHour;
-    const wk = det && det.weekly;
+    const fh = det && det.fiveHour, wk = det && det.weekly;
     let body = '';
     if (fh && Number.isFinite(fh.remainingPct)) body += winBar('5 ชม.', fh.remainingPct, fh.resetTime);
     else if (!wk && Number.isFinite(fallbackPct)) body += winBar('โควตา', fallbackPct, det && det.resetTime);
@@ -338,8 +561,7 @@ function render() {
       const used = Number.isFinite(wk.usedPct) ? wk.usedPct : Math.max(0, 100 - wk.remainingPct);
       const pace = weeklyPace(used, wk.resetTime);
       body += `<div class="q-win"><span class="q-win-lbl">สัปดาห์</span><span style="color:${pctColor(wk.remainingPct)}; font-weight:700">เหลือ ${wk.remainingPct}%</span><span class="mute">(ใช้ ${Math.round(used)}%)</span><span style="flex:1"></span>${wk.resetTime ? `<span class="q-reset">${fmtCd(wk.resetTime)}</span>` : ''}</div>`;
-      body += rack7(used, pace.currentDayIndex);
-      body += `<div class="q-pace ${pace.cls}">${pace.text}</div>`;
+      body += rack7(used, pace.currentDayIndex) + `<div class="q-pace ${pace.cls}">${pace.text}</div>`;
     }
     if (!body) body = '<span class="mute">—</span>';
     return `<div class="q-pool"><div class="q-pool-h"><b>${title}</b></div>${body}</div>`;
@@ -348,20 +570,21 @@ function render() {
   for (const [id, a] of Object.entries(q.agy || {})) {
     const pd = a.poolDetails || {};
     qh += `<div class="q-box"><div class="q-box-h"><b>💎 ${esc(a.label)}</b><span class="mute">${esc(id)} · ${a.ok ? '<span class="ok">ออนไลน์</span>' : '<span class="bad">ดึงไม่ได้</span>'}</span></div>`;
-    qh += renderPool('Gemini (Hydrogen / Flash / Neon)', pd.gemini, a.pools && a.pools.gemini);
+    qh += renderPool('Gemini (Hydrogen / Carbon / Neon / Helium)', pd.gemini, a.pools && a.pools.gemini);
     qh += renderPool('Claude / GPT', pd.claude, a.pools && a.pools.claude);
     if (pd.argon && !pd.argon.unavailable) qh += renderPool('Argon', pd.argon, a.pools && a.pools.argon);
     qh += '</div>';
   }
   const cp = q.claudeProDetail || {};
-  qh += `<div class="q-box"><div class="q-box-h"><b>🟠 Claude Pro & 🐋 DeepSeek</b></div>`;
+  qh += `<div class="q-box"><div class="q-box-h"><b>🟠 Claude Pro &amp; 🐋 DeepSeek</b></div>`;
   qh += renderPool('Claude Pro (OAuth)', { fiveHour: cp.fiveHour, weekly: cp.weekly }, q.claudePro);
-  const dsThb = (q.deepseekUsd !== null && q.deepseekUsd !== undefined) ? ` (≈ ฿${(q.deepseekUsd * (c.usdThb || 35)).toFixed(0)})` : '';
-  qh += `<div class="q-pool"><div class="q-pool-h"><b>DeepSeek API (จ่ายตามใช้)</b><span>${q.deepseekUsd === null || q.deepseekUsd === undefined ? '<span class="mute">—</span>' : `<b class="${q.deepseekUsd <= c.deepseekMinBalanceUsd ? 'bad' : 'ok'}">$${q.deepseekUsd.toFixed(2)}</b><span class="mute">${dsThb}</span>`}</span></div></div>`;
-  qh += '</div></div>';
-  qh += `<p class="mute" style="margin:8px 0 0">แถบแดง = ต่ำกว่าค่าสำรอง ${c.reservePct}% (key ภายนอกใช้ไม่ได้) · ปล้อง <code>D1–D7</code> แสดงการใช้โควตารายสัปดาห์เทียบกับตำแหน่งวันนี้ (สีแดง = ใช้ล้ำโควตาวันถัดไป)</p>`;
+  const dsThb = (q.deepseekUsd !== null && q.deepseekUsd !== undefined) ? ` (≈ ฿${(q.deepseekUsd * (c.usdThb || 33)).toFixed(0)})` : '';
+  qh += `<div class="q-pool"><div class="q-pool-h"><b>DeepSeek API</b><span>${q.deepseekUsd === null || q.deepseekUsd === undefined ? '<span class="mute">—</span>' : `<b class="${q.deepseekUsd <= c.deepseekMinBalanceUsd ? 'bad' : 'ok'}">$${q.deepseekUsd.toFixed(2)}</b><span class="mute">${dsThb}</span>`}</span></div></div></div></div>`;
   $('#quota').innerHTML = qh;
-  // keys
+}
+
+function renderKeys() {
+  const c = state.config;
   let kh = '<tr><th>Key</th><th>ผู้ใช้</th><th>โมเดล</th><th>วันนี้</th><th>เดือนนี้</th><th>ใช้ล่าสุด</th><th></th></tr>';
   if (!state.keys.length) kh += '<tr><td colspan="7" class="mute">ยังไม่มี key — กด “+ สร้าง Key”</td></tr>';
   for (const k of state.keys) {
@@ -369,90 +592,206 @@ function render() {
     const expired = k.expiresAt && k.expiresAt < Date.now();
     kh += `<tr>
       <td><b>${k.enabled && !expired ? '🟢' : '⚪'} ${esc(k.name)}</b><br><code>${esc(k.prefix)}…</code> <span class="mute">${k.id}</span>${k.note ? `<br><span class="mute">${esc(k.note)}</span>` : ''}${k.expiresAt ? `<br><span class="${expired ? 'bad' : 'mute'}">${expired ? '⛔ หมดอายุแล้ว' : '⏰ หมดอายุ'} ${thaiText(k.expiresAt)}</span>` : ''}</td>
-      <td>${k.audience === 'shared' ? '👥 ภายนอก' : '🏠 ของฉัน'}${k.subscriptionWarning ? '<br><span class="warn" title="ให้คนภายนอกใช้ subscription">⚠️ subscription</span>' : ''}<br><span class="mute">${k.network === 'tailnet' ? 'tailnet เท่านั้น' : 'ทุกเครือข่าย'}</span></td>
-      <td>${k.models.map((m) => `<span class="chip">${esc(m)}</span>`).join('')}${k.allowPaid ? '<span class="chip warn">+DeepSeek</span>' : ''}<br><span class="mute">effort ≤ ${k.maxEffort} · สำรอง ${k.reservePct ?? c.reservePct}%</span></td>
+      <td>${k.audience === 'shared' ? '👥 ภายนอก' : '🏠 ของฉัน'}${k.subscriptionWarning ? '<br><span class="warn">⚠️ subscription</span>' : ''}<br><span class="mute">${k.network === 'tailnet' ? 'tailnet เท่านั้น' : 'ทุกเครือข่าย'}</span></td>
+      <td>${k.models.map((m) => `<span class="chip">${esc(m)}</span>`).join('')}${k.allowPaid ? '<span class="chip warn-bg">+จ่ายเงิน</span>' : ''}<br><span class="mute">effort ≤ ${k.maxEffort} · สำรอง ${k.reservePct ?? c.reservePct}%</span></td>
       <td>${fmt(u.reqToday)}/${fmt(L.reqPerDay)} req<br>${fmt(u.tokensToday)}/${fmt(L.tokensPerDay)} tok</td>
       <td>${fmt(u.reqMonth)} req<br>฿${u.paidThbMonth}/${L.paidThbPerMonth}</td>
       <td>${ago(k.lastUsedAt)}</td>
       <td style="white-space:nowrap">
         <button class="small" data-act="edit" data-id="${k.id}">แก้ไข</button>
         <button class="small" data-act="toggle" data-id="${k.id}">${k.enabled ? 'ปิด' : 'เปิด'}</button>
-        <button class="small" data-act="rotate" data-id="${k.id}">หมุน key</button>
+        <button class="small" data-act="rotate" data-id="${k.id}">หมุน</button>
         <button class="small danger" data-act="delete" data-id="${k.id}">ลบ</button>
       </td></tr>`;
   }
   $('#keys').innerHTML = kh;
-  renderModels();
+  // populate log key filter
+  const curVal = $('#logKey').value;
+  $('#logKey').innerHTML = '<option value="">ทุก Key</option>' + state.keys.map((k) => `<option value="${esc(k.id)}">${esc(k.name)}</option>`).join('');
+  $('#logKey').value = curVal;
 }
 
-const AGO_ISO = (iso) => (iso ? ago(Date.parse(iso)) : '—');
+function renderUpstreams() {
+  const presets = state.upstreamPresets || [];
+  $('#presetBar').innerHTML = '<span class="mute" style="font-size:12px">เชื่อมต่อด่วน (Preset):</span>' +
+    presets.map((p) => `<button class="small" data-up-preset="${esc(p.id)}" title="${esc(p.desc || '')}">+ ${esc(p.name)}</button>`).join('');
+  const ups = state.config.customUpstreams || [];
+  if (!ups.length) {
+    $('#upstreamList').innerHTML = '<div class="mute">ยังไม่ได้เชื่อมต่อ Dynamic Upstream — กด Preset ด้านบน (เช่น Gemini Web Proxy, Ollama, OpenRouter) เพื่อเชื่อมต่อได้ทันที</div>';
+    return;
+  }
+  $('#upstreamList').innerHTML = ups.map((u) => {
+    const rt = u.runtime;
+    const badge = !u.enabled ? '<span class="chip">ปิดอยู่</span>'
+      : rt && rt.ok ? `<span class="chip ok-bg">● ออนไลน์ (${rt.latencyMs || 0}ms · ${(rt.models || []).length} รุ่น)</span>`
+      : rt && rt.error ? `<span class="chip bad-bg">● ${esc(rt.error)}</span>`
+      : '<span class="chip warn-bg">● รอซิงก์</span>';
+    return `<div class="up-card">
+      <div class="row" style="justify-content:space-between"><b>🔌 ${esc(u.name)} <code class="mute">${esc(u.id)}</code></b>${badge}</div>
+      <div class="mono mute" style="word-break:break-all">${esc(u.baseUrl)}</div>
+      <div class="row" style="font-size:12px">
+        ${u.paid ? '<span class="chip warn-bg">💲 จ่ายเงิน</span>' : '<span class="chip ok-bg">ฟรี/Local</span>'}
+        ${u.autoDiscover ? '<span class="chip acc-bg">Auto-Discover</span>' : '<span class="chip">Manual</span>'}
+        ${u.includeInAutoCheap ? '<span class="chip purp-bg">auto-cheap</span>' : ''}
+        ${u.prefix ? `<span class="chip">prefix: ${esc(u.prefix)}</span>` : ''}
+        <span class="mute">Key: ${esc(u.apiKeySource)}</span>
+      </div>
+      <div class="row" style="margin-top:4px">
+        <button class="small" data-up-act="test" data-id="${esc(u.id)}">🧪 ทดสอบ</button>
+        <button class="small" data-up-act="toggle" data-id="${esc(u.id)}">${u.enabled ? 'ปิด' : 'เปิด'}</button>
+        <button class="small" data-up-act="edit" data-id="${esc(u.id)}">แก้ไข</button>
+        <button class="small danger" data-up-act="delete" data-id="${esc(u.id)}">ลบ</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function renderAliases() {
+  const aliases = state.config.modelAliases || {};
+  const entries = Object.entries(aliases);
+  let h = '<tr><th>ชื่อ Alias ที่ลูกค้าส่ง</th><th>ปลายทางจริง</th><th></th></tr>';
+  if (!entries.length) h += '<tr><td colspan="3" class="mute">ยังไม่มี Alias ที่กำหนดเอง (ระบบยังมี Smart Normalization อัตโนมัติอยู่แล้ว)</td></tr>';
+  for (const [k, v] of entries) {
+    h += `<tr><td><code>${esc(k)}</code></td><td><code>${esc(v)}</code></td><td><button class="small danger" data-al-del="${esc(k)}">ลบ</button></td></tr>`;
+  }
+  $('#aliasTable').innerHTML = h;
+}
+
+function renderPrices() {
+  const prices = state.config.prices || {};
+  const disc = state.discoveredPricing || {};
+  const allKeys = [...new Set([...Object.keys(prices), ...Object.keys(disc)])].sort();
+  let h = '<tr><th>โมเดล</th><th>In ($/1M)</th><th>Out ($/1M)</th><th>ที่มา</th><th></th></tr>';
+  if (!allKeys.length) h += '<tr><td colspan="5" class="mute">ยังไม่มีตารางราคา</td></tr>';
+  for (const m of allKeys) {
+    const custom = prices[m];
+    const p = custom || disc[m];
+    h += `<tr><td><code>${esc(m)}</code></td><td>$${Number(p.in || 0).toFixed(3)}</td><td>$${Number(p.out || 0).toFixed(3)}</td>
+      <td>${custom ? '<span class="chip acc-bg">กำหนดเอง</span>' : '<span class="chip">อัตโนมัติ</span>'}</td>
+      <td>${custom ? `<button class="small danger" data-pr-del="${esc(m)}">ลบ</button>` : `<button class="small" data-pr-edit="${esc(m)}" data-in="${p.in}" data-out="${p.out}">แก้</button>`}</td></tr>`;
+  }
+  $('#priceTable').innerHTML = h;
+}
+
 function renderModels() {
   const r = state.registry;
   if (!r) return;
-  const SRC = { registry: ['ok', '● ซิงก์สด'], cache: ['warn', '● ใช้ cache เดิม (dashboard ไม่ตอบ)'], base: ['bad', '● ใช้แม่แบบตั้งต้น (ยังไม่เคยซิงก์)'] };
+  const qFilter = ($('#mdFilter').value || '').trim().toLowerCase();
+  const SRC = { registry: ['ok', '● ซิงก์สด'], cache: ['warn', '● ใช้ cache เดิม'], base: ['bad', '● ใช้แม่แบบตั้งต้น'] };
   const src = SRC[r.source] || SRC.base;
   $('#mdSummary').innerHTML = `<span class="chip"><b class="ok">${r.counts.exposed}</b> ปล่อยได้</span>
-    <span class="chip"><b class="bad">${r.counts.offline}</b> ใช้ไม่ได้ตอนนี้</span>
+    <span class="chip"><b class="purp">${r.counts.upstream || 0}</b> จาก Upstreams</span>
+    <span class="chip"><b class="bad">${r.counts.offline}</b> ใช้ไม่ได้</span>
     <span class="chip"><b class="mute">${r.counts.hidden}</b> ไม่ปล่อย</span>
     <span class="${src[0]}" style="font-size:12px">${src[1]}</span>
-    <span class="mute" style="font-size:12px">สแกนล่าสุด ${AGO_ISO(r.lastScanAt)} ที่แล้ว${r.lastScanOk === false ? ' · <span class="bad">สแกนล้มเหลว</span>' : ''}${r.stale ? ' · <span class="warn">ข้อมูลเก่าเกิน 48 ชม.</span>' : ''}</span>`;
+    <span class="mute" style="font-size:12px">สแกนล่าสุด ${AGO_ISO(r.lastScanAt)} ที่แล้ว</span>`;
   const ST = { exposed: ['ok', '● ปล่อยได้'], offline: ['bad', '● ใช้ไม่ได้'], hidden: ['mute', '● ไม่ปล่อย'] };
-  let h = '<tr><th>โมเดล (public id)</th><th>ที่มา</th><th>สถานะ</th><th>Effort</th><th>บัญชี</th><th>คะแนน / ราคา</th><th></th></tr>';
-  for (const m of r.inventory) {
+  let h = '<tr><th>โมเดล (public id)</th><th>ที่มา</th><th>สถานะ</th><th>Effort</th><th>บัญชี / Upstream</th><th>คะแนน / ราคา</th><th></th></tr>';
+  const list = r.inventory.filter((m) => !qFilter || m.id.toLowerCase().includes(qFilter) || m.label.toLowerCase().includes(qFilter) || m.engines.join(' ').toLowerCase().includes(qFilter));
+  for (const m of list) {
     const st = ST[m.state];
     const act = (mode, text, cls = '') => `<button class="small ${cls}" data-md="${esc(m.id)}" data-mode="${mode}">${text}</button>`;
-    const btn = m.override === 'off' ? act('auto', '✅ คืนค่าอัตโนมัติ')
-      : m.override === 'on' ? act('auto', 'ยกเลิกบังคับเปิด') + (m.state === 'exposed' ? ' ' + act('off', '⛔ ปิด', 'danger') : '')
+    const btn = m.override === 'off' ? act('auto', '✅ คืนค่า')
+      : m.override === 'on' ? act('auto', 'ยกเลิกบังคับ') + (m.state === 'exposed' ? ' ' + act('off', '⛔ ปิด', 'danger') : '')
       : m.state === 'exposed' ? act('off', '⛔ ปิด', 'danger')
       : m.reason === 'non-chat' ? act('on', 'บังคับเปิด') : '';
-    const qs = m.q ? `โค้ด ${m.q.code} · วิเคราะห์ ${m.q.analysis} · แชท ${m.q.chat}` : '—';
-    h += `<tr style="${m.state === 'exposed' ? '' : 'opacity:.75'}">
-      <td><code>${esc(m.id)}</code>${m.discovered ? ' <span class="chip warn">🆕 ค้นพบอัตโนมัติ</span>' : ''}${m.paid ? ' 💲' : ''}${m.override === 'on' ? ' <span class="chip">บังคับเปิด</span>' : ''}<br><span class="mute">${esc(m.label)}</span></td>
+    const qs = m.q ? `โค้ด ${m.q.code} · แชท ${m.q.chat}` : (m.pricing ? `$${m.pricing.in}/$${m.pricing.out}` : '—');
+    h += `<tr style="${m.state === 'exposed' ? '' : 'opacity:.7'}">
+      <td><code>${esc(m.id)}</code>${m.upstream ? ' <span class="chip purp-bg">🔌 Upstream</span>' : (m.discovered ? ' <span class="chip warn-bg">🆕 ใหม่</span>' : '')}${m.paid ? ' 💲' : ''}<br><span class="mute">${esc(m.label)}</span></td>
       <td>${m.engines.map((e) => `<span class="chip">${esc(e)}</span>`).join('') || '—'}</td>
-      <td><span class="${st[0]}">${st[1]}</span>${m.reasonText ? `<br><span class="mute" style="font-size:12px">${esc(m.reasonText)}</span>` : ''}${m.registryStatus ? `<br><span class="mute" style="font-size:11px">registry: ${esc(m.registryStatus.join(', '))}</span>` : ''}</td>
+      <td><span class="${st[0]}">${st[1]}</span>${m.reasonText ? `<br><span class="mute" style="font-size:11.5px">${esc(m.reasonText)}</span>` : ''}</td>
       <td>${m.efforts.map((e) => `<span class="chip">${e}</span>`).join('') || '<span class="mute">—</span>'}</td>
       <td>${m.accounts.map((a) => `<span class="chip">${esc(a)}</span>`).join('') || '<span class="mute">—</span>'}</td>
-      <td class="mute" style="font-size:12px">${qs}${m.cost !== null ? `<br>cost ≈ ${m.cost}` : ''}</td>
+      <td class="mute" style="font-size:12px">${qs}</td>
       <td style="white-space:nowrap">${btn}</td></tr>`;
   }
   $('#mdTable').innerHTML = h;
 }
 
-async function load() {
-  state = await call('state');
-  render();
-  const [u, l] = await Promise.all([call('usage?days=7'), call('logs?limit=60')]);
-  let mh = '<tr><th>โมเดล (จริง)</th><th>engine</th><th>req</th><th>tokens</th><th>฿</th></tr>';
-  if (!u.byModel.length) mh += '<tr><td colspan="5" class="mute">ยังไม่มีการใช้งาน</td></tr>';
-  for (const r of u.byModel) mh += `<tr><td>${esc(r.target)}</td><td>${esc(r.engine)}</td><td>${fmt(r.req)}</td><td>${fmt(r.tok)}</td><td>${(r.thb || 0).toFixed(2)}</td></tr>`;
+function renderHealth() {
+  const h = state.health;
+  if (!h) return;
+  $('#healthKpis').innerHTML = `
+    <div class="kpi"><div class="lbl">Uptime</div><div class="val">${fmtUptime(h.uptimeSec || 0)}</div></div>
+    <div class="kpi"><div class="lbl">RAM (RSS / Heap)</div><div class="val">${(h.memoryMb && h.memoryMb.rss) || 0} MB</div><div class="sub">Heap ${(h.memoryMb && h.memoryMb.heapUsed) || 0} MB</div></div>
+    <div class="kpi"><div class="lbl">Circuits OPEN</div><div class="val ${h.openCount ? 'bad' : 'ok'}">${h.openCount || 0}</div><div class="sub">ทั้งหมด ${h.total || 0} targets</div></div>
+    <div class="kpi"><div class="lbl">Sessions / Banned IPs</div><div class="val">${h.activeSessions || 0} / ${h.bannedIps || 0}</div><div class="sub">Active CLI children: ${h.activeChildren || 0}</div></div>
+  `;
+  const list = h.circuits || [];
+  let ch = '<tr><th>Target / Pool</th><th>สถานะ</th><th>สำเร็จ / พัง</th><th>Latency p50 / p95</th><th>Cooldown / Error ล่าสุด</th><th></th></tr>';
+  if (!list.length) ch += '<tr><td colspan="6" class="mute">ยังไม่มีสถิติ Circuit Breaker (จะเริ่มบันทึกทันทีเมื่อมีคำขอวิ่งผ่าน)</td></tr>';
+  for (const c of list) {
+    const stCls = c.state === 'OPEN' ? 'bad-bg' : c.state === 'HALF_OPEN' ? 'warn-bg' : 'ok-bg';
+    ch += `<tr>
+      <td><code>${esc(c.key)}</code></td>
+      <td><span class="chip ${stCls}">${esc(c.state)}</span></td>
+      <td><span class="ok">${c.okCount}</span> / <span class="${c.errCount ? 'bad' : 'mute'}">${c.errCount}</span></td>
+      <td>${c.p50Ms != null ? `${fmt(c.p50Ms)} / ${fmt(c.p95Ms)} ms` : '—'}</td>
+      <td class="mute" style="font-size:12px">${c.retryAfterSec ? `<b class="bad">รอ ${c.retryAfterSec}s</b> · ` : ''}${esc(c.lastError || '—')}</td>
+      <td>${c.state !== 'CLOSED' || c.errCount ? `<button class="small" data-cb-reset="${esc(c.key)}">รีเซ็ต</button>` : ''}</td>
+    </tr>`;
+  }
+  $('#circuitTable').innerHTML = ch;
+}
+
+async function loadAnalyticsAndLogs() {
+  const days = $('#statDays').value || 7;
+  const params = new URLSearchParams({ limit: '100' });
+  if ($('#logKey').value) params.set('keyId', $('#logKey').value);
+  if ($('#logStatus').value && $('#logStatus').value !== 'all') params.set('status', $('#logStatus').value);
+  if ($('#logQ').value.trim()) params.set('q', $('#logQ').value.trim());
+  const [u, l] = await Promise.all([call(`usage?days=${days}`), call(`logs?${params}`)]);
+  const ov = u.overall || {};
+  const rate = ov.total ? Math.round((ov.ok_total / ov.total) * 1000) / 10 : 100;
+  $('#statKpis').innerHTML = `
+    <div class="kpi"><div class="lbl">คำขอทั้งหมด (${days} วัน)</div><div class="val">${fmt(ov.total || 0)}</div><div class="sub">สำเร็จ ${fmt(ov.ok_total || 0)}</div></div>
+    <div class="kpi"><div class="lbl">อัตราความสำเร็จ</div><div class="val ${rate < 90 ? 'warn' : 'ok'}">${rate}%</div></div>
+    <div class="kpi"><div class="lbl">ความเร็วเฉลี่ย</div><div class="val">${ov.avg_ms ? fmt(ov.avg_ms) + ' ms' : '—'}</div></div>
+    <div class="kpi"><div class="lbl">Tokens / ค่าใช้จ่าย</div><div class="val">${fmt(ov.tok || 0)}</div><div class="sub">฿${Number(ov.thb || 0).toFixed(2)}</div></div>
+  `;
+  let mh = '<tr><th>โมเดล (จริง)</th><th>engine</th><th>req (ok/err)</th><th>avg ms</th><th>tokens</th><th>฿</th></tr>';
+  if (!u.byModel.length) mh += '<tr><td colspan="6" class="mute">ยังไม่มีการใช้งาน</td></tr>';
+  for (const r of u.byModel) {
+    mh += `<tr><td><code>${esc(r.target)}</code></td><td>${esc(r.engine)}</td><td>${fmt(r.req)} (<span class="ok">${fmt(r.ok_req)}</span>/<span class="${r.err_req ? 'bad' : 'mute'}">${fmt(r.err_req)}</span>)</td><td>${r.avg_ms ? fmt(r.avg_ms) : '—'}</td><td>${fmt(r.tok)}</td><td>${(r.thb || 0).toFixed(2)}</td></tr>`;
+  }
   $('#byModel').innerHTML = mh;
-  const names = Object.fromEntries(state.keys.map((k) => [k.id, k.name]));
+  const names = Object.fromEntries((state.keys || []).map((k) => [k.id, k.name]));
   let lh = '<tr><th>เวลา</th><th>key</th><th>ขอ</th><th>ใช้จริง</th><th>สถานะ</th><th>tok in/out</th><th>ms</th><th>IP</th></tr>';
-  for (const r of l.entries) lh += `<tr><td>${new Date(r.ts).toLocaleString('th-TH')}</td><td>${esc(names[r.key_id] || r.key_id)}</td><td>${esc(r.model)}</td><td><code>${esc(r.engine)}/${esc(r.target)}</code> <span class="mute">${esc(r.account || '')}</span></td><td class="${r.status === 'ok' ? 'ok' : 'bad'}" title="${esc(r.error || '')}">${esc(r.status)}${r.error ? ' ⓘ' : ''}</td><td>${fmt(r.in_tok)}/${fmt(r.out_tok)}</td><td>${fmt(r.ms)}</td><td>${esc(r.ip)}</td></tr>`;
+  if (!l.entries.length) lh += '<tr><td colspan="8" class="mute">ไม่พบรายการที่ตรงเงื่อนไข</td></tr>';
+  for (const r of l.entries) {
+    lh += `<tr><td>${new Date(r.ts).toLocaleString('th-TH')}</td><td>${esc(names[r.key_id] || r.key_id)}</td><td>${esc(r.model)}</td>
+      <td><code>${esc(r.engine)}/${esc(r.target)}</code> <span class="mute">${esc(r.account || '')}</span></td>
+      <td class="${r.status === 'ok' ? 'ok' : 'bad'}">${esc(r.status)}${r.error ? `<br><span class="mute" style="font-size:11px">${esc(r.error.slice(0, 120))}</span>` : ''}</td>
+      <td>${fmt(r.in_tok)}/${fmt(r.out_tok)}</td><td>${fmt(r.ms)}</td><td>${esc(r.ip)}</td></tr>`;
+  }
   $('#logs').innerHTML = lh;
 }
 
-// ── key modal ──
+async function load() {
+  state = await call('state');
+  render();
+  if (activeTab === 'logs') await loadAnalyticsAndLogs();
+}
+
+// ── Key Modal ──
 const PRESETS = {
   iot: { models: ['auto-cheap'], allowPaid: false, maxEffort: 'low', limits: { rpm: 10, reqPerDay: 300, tokensPerDay: 150000, paidThbPerMonth: 0, maxConcurrent: 1 } },
   dev: { models: ['auto', 'claude-sonnet', 'gemini-hydrogen', 'gemini-neon'], allowPaid: false, maxEffort: 'high', limits: { rpm: 30, reqPerDay: 1500, tokensPerDay: 2000000, paidThbPerMonth: 0, maxConcurrent: 2 } },
   guest: { audience: 'shared', models: ['deepseek-flash', 'deepseek-v4-pro'], allowPaid: true, maxEffort: 'medium', limits: { rpm: 10, reqPerDay: 200, tokensPerDay: 300000, paidThbPerMonth: 50, maxConcurrent: 1 } },
   full: { models: ['*'], allowPaid: true, maxEffort: 'xhigh', limits: { rpm: 60, reqPerDay: 5000, tokensPerDay: 5000000, paidThbPerMonth: 300, maxConcurrent: 3 } }
 };
-function fillForm(k) {
+function fillKeyForm(k) {
   $('#kName').value = k.name || ''; $('#kAudience').value = k.audience || 'owner'; $('#kNote').value = k.note || '';
   const set = new Set(k.models || ['auto']);
   document.querySelectorAll('#kModels input').forEach((i) => { i.checked = set.has(i.value); });
-  $('#kPaid').checked = Boolean(k.allowPaid); $('#kEffort').value = k.maxEffort || 'medium';
-  $('#kReserve').value = k.reservePct ?? '';
+  $('#kPaid').checked = Boolean(k.allowPaid); $('#kEffort').value = k.maxEffort || 'medium'; $('#kReserve').value = k.reservePct ?? '';
   const L = { ...state.defaults, ...(k.limits || {}) };
   $('#kRpm').value = L.rpm; $('#kPerDay').value = L.reqPerDay; $('#kTok').value = L.tokensPerDay; $('#kThb').value = L.paidThbPerMonth; $('#kConc').value = L.maxConcurrent;
   $('#kNetwork').value = k.network || 'any'; $('#kIps').value = (k.ipAllowlist || []).join(', ');
   $('#kExpires').value = k.expiresAt ? toThaiInput(k.expiresAt) : '';
-  expHint();
-  sharedWarn();
+  expHint(); sharedWarn();
 }
-function readForm() {
+function readKeyForm() {
   const models = [...document.querySelectorAll('#kModels input:checked')].map((i) => i.value);
   return {
     name: $('#kName').value, audience: $('#kAudience').value, note: $('#kNote').value, models,
@@ -467,33 +806,57 @@ function sharedWarn() {
   $('#kSharedWarn').style.display = $('#kAudience').value === 'shared' && sub ? 'block' : 'none';
 }
 function openKeyModal(k) {
-  editingId = k ? k.id : null;
+  editingKeyId = k ? k.id : null;
   $('#kmTitle').textContent = k ? `แก้ไข Key: ${k.name}` : 'สร้าง API Key';
   $('#kSave').textContent = k ? 'บันทึก' : 'สร้าง Key';
   const ST = { ok: ['st-ok', '● พร้อม'], limited: ['st-limited', '● ติดสำรอง'], unavailable: ['st-unavailable', '● หมด'], unknown: ['mute', '● ?'] };
   const stOf = (m) => (m.offline ? ['st-unavailable', '● ออฟไลน์'] : (ST[m.status] || ST.unknown));
-  let mh = `<div class="mgroup"><label class="inline"><input type="checkbox" value="*"> <b>* ทั้งหมด</b> <span class="mute">— ใช้ได้ทุกโมเดล (รวมโมเดลที่เพิ่มในอนาคต · DeepSeek ต้องติ๊ก “อนุญาตโมเดลจ่ายเงิน” ด้วย)</span></label></div>`;
+  let mh = `<div class="mgroup"><label class="inline"><input type="checkbox" value="*"> <b>* ทั้งหมด</b> <span class="mute">— ใช้ได้ทุกโมเดลรวมโมเดลใหม่และ Upstreams ในอนาคต</span></label></div>`;
   for (const g of state.groups) {
     const ms = state.models.filter((m) => m.group === g.id);
     if (!ms.length) continue;
-    mh += `<div class="mgroup"><div class="mgroup-h"><b>${esc(g.label)}</b><span>${esc(g.via)} · ${esc(g.billing)}</span></div>`;
+    mh += `<div class="mgroup"><div class="mgroup-h"><b>${esc(g.label)}</b><span>${esc(g.via)}</span></div>`;
     for (const m of ms) {
       const st = stOf(m);
-      const eff = m.efforts.length ? m.efforts.map((e) => `<span class="chip ${e === m.defaultEffort ? 'def' : ''}" title="${esc(state.effortInfo[e] || '')}">${e}</span>`).join('') : '<span class="mute">ไม่มี effort</span>';
-      mh += `<label class="mrow" style="color:var(--text)">
-        <input type="checkbox" value="${m.id}">
-        <span><code>${esc(m.id)}</code>${m.vision ? ' 📷' : ''}${m.tools ? ' 🛠️' : ''}${m.paid ? ' 💲' : ''}${m.discovered ? ' 🆕' : ''}<br><b style="font-weight:500">${esc(m.label)}</b></span>
-        <span class="mute">${esc(m.desc)}${m.reason ? `<br><span class="bad">${esc(m.reason)}</span>` : ''}<br>ผ่าน: ${esc(m.via)}<br><span class="eff">effort: ${eff}</span></span>
-        <span class="${st[0]}" style="white-space:nowrap; font-size:12px">${st[1]}</span>
-      </label>`;
+      const eff = m.efforts.length ? m.efforts.map((e) => `<span class="chip ${e === m.defaultEffort ? 'def' : ''}">${e}</span>`).join('') : '<span class="mute">—</span>';
+      mh += `<label class="mrow" style="color:var(--text)"><input type="checkbox" value="${esc(m.id)}">
+        <span><code>${esc(m.id)}</code>${m.vision ? ' 📷' : ''}${m.tools ? ' 🛠️' : ''}${m.paid ? ' 💲' : ''}${m.upstream ? ' 🔌' : ''}<br><b style="font-weight:500">${esc(m.label)}</b></span>
+        <span class="mute">${esc(m.desc)}<br>ผ่าน: ${esc(m.via)} · effort: ${eff}</span>
+        <span class="${st[0]}" style="white-space:nowrap; font-size:12px">${st[1]}</span></label>`;
     }
     mh += '</div>';
   }
   $('#kModels').innerHTML = mh;
   document.querySelectorAll('#kModels input').forEach((i) => i.addEventListener('change', sharedWarn));
-  fillForm(k || { ...PRESETS.iot, name: '' });
+  fillKeyForm(k || { ...PRESETS.iot, name: '' });
   $('#keyModal').classList.add('show');
 }
+
+// ── Upstream Modal ──
+function openUpstreamModal(u) {
+  editingUpId = (u && u._existing) ? u.id : null;
+  $('#umTitle').textContent = editingUpId ? `แก้ไข Upstream: ${u.name}` : 'เพิ่ม Dynamic Upstream';
+  $('#uId').value = (u && u.id) || ''; $('#uId').disabled = Boolean(editingUpId);
+  $('#uName').value = (u && u.name) || '';
+  $('#uBaseUrl').value = (u && u.baseUrl) || '';
+  $('#uPrefix').value = (u && u.prefix) || '';
+  $('#uApiKey').value = '';
+  $('#uApiKey').placeholder = (u && u.apiKeyMasked) ? `เก็บไว้แล้ว (${u.apiKeyMasked}) — พิมพ์ใหม่เพื่อเปลี่ยน` : 'sk-... (เว้นว่างถ้าไม่ใช้)';
+  $('#uApiKeyEnv').value = (u && u.apiKeyEnv) || '';
+  $('#uEnabled').checked = u ? u.enabled !== false : true;
+  $('#uAuto').checked = u ? u.autoDiscover !== false : true;
+  $('#uPaid').checked = Boolean(u && u.paid);
+  $('#uCheap').checked = Boolean(u && u.includeInAutoCheap);
+  $('#uVision').value = String((u && u.vision) ?? 'auto');
+  $('#uTools').value = String((u && u.tools) ?? 'auto');
+  $('#uPriority').value = (u && u.priority) ?? 50;
+  $('#uPin').value = (u && u.defaultPricing && u.defaultPricing.in) || 0;
+  $('#uPout').value = (u && u.defaultPricing && u.defaultPricing.out) || 0;
+  $('#uModels').value = ((u && u.models) || []).join(', ');
+  $('#uExclude').value = ((u && u.excludeModels) || []).join(', ');
+  $('#upModal').classList.add('show');
+}
+
 function examples(secret) {
   const b = baseUrl();
   return `# curl (OpenAI format)
@@ -507,78 +870,194 @@ client = OpenAI(base_url="${b}", api_key="${secret}")
 r = client.chat.completions.create(model="auto", messages=[{"role": "user", "content": "สวัสดี"}])
 print(r.choices[0].message.content)
 
-# Anthropic format: POST ${b}/messages  (header x-api-key)
-# หน้าต้อนรับหลัก: ${portalUrl()} · คู่มือฉบับเต็มสำหรับส่งให้ผู้ใช้: ${docsUrl()}
-# Open WebUI / n8n / Cursor / Continue: เลือก "OpenAI compatible" แล้วใส่ Base URL + Key ด้านบน
-# ดูโมเดลที่ key นี้ใช้ได้: GET ${b}/models · ดูโควตาตัวเอง: GET ${b}/usage
-# ระบุ effort: "gemini-neon:high" หรือ "reasoning_effort": "high" · ประหยัดสุด: "auto-cheap"`;
+# Anthropic format: POST ${b}/messages (header x-api-key · รองรับ tools แล้ว)
+# คู่มือ: ${docsUrl()} · โมเดลที่ใช้ได้: GET ${b}/models`;
 }
-function showSecret(secret) {
-  $('#secretVal').textContent = secret;
-  $('#examples').textContent = examples(secret);
-  $('#secretModal').classList.add('show');
-}
+function showSecret(secret) { $('#secretVal').textContent = secret; $('#examples').textContent = examples(secret); $('#secretModal').classList.add('show'); }
 
+// ── Events ──
 document.addEventListener('click', async (ev) => {
   const t = ev.target.closest('button');
   if (!t) return;
   try {
     if (t.dataset.exp) {
-      if (t.dataset.exp === 'public' && !confirm('เปิด AI Gateway สู่อินเทอร์เน็ต (Tailscale Funnel)?\nทุกคนเรียก URL ได้ แต่ต้องมี API key')) return;
+      if (t.dataset.exp === 'public' && !confirm('เปิด AI Gateway สู่อินเทอร์เน็ต (Tailscale Funnel)?')) return;
       t.disabled = true; toast('กำลังเปลี่ยนโหมด…');
       const r = await call('exposure', 'POST', { mode: t.dataset.exp }).catch((e) => ({ ok: false, error: e.message }));
-      t.disabled = false;
-      toast(r.ok ? `โหมด: ${r.mode}` : `ไม่สำเร็จ: ${r.error || ''}`);
-      if (!r.ok && t.dataset.exp === 'public') alert('เปิด Funnel ไม่สำเร็จ — อาจต้องเปิดสิทธิ์ funnel ใน Tailscale admin (Access controls → nodeAttrs "funnel")\n\n' + (r.error || JSON.stringify(r.steps || [])));
+      t.disabled = false; toast(r.ok ? `โหมด: ${r.mode}` : `ไม่สำเร็จ: ${r.error || ''}`);
       return load();
     }
-    const id = t.dataset.id;
     if (t.dataset.preset) {
-      const cur = readForm();
-      fillForm({ ...cur, audience: 'owner', ...PRESETS[t.dataset.preset], name: cur.name, note: cur.note });
+      const cur = readKeyForm();
+      fillKeyForm({ ...cur, audience: 'owner', ...PRESETS[t.dataset.preset], name: cur.name, note: cur.note });
       return;
     }
+    const id = t.dataset.id;
     if (t.dataset.act === 'edit') return openKeyModal(state.keys.find((k) => k.id === id));
     if (t.dataset.act === 'toggle') { const k = state.keys.find((x) => x.id === id); await call('keys/' + id, 'PATCH', { enabled: !k.enabled }); return load(); }
-    if (t.dataset.act === 'rotate') { if (!confirm('หมุน key ใหม่? key เดิมจะใช้ไม่ได้ทันที')) return; const r = await call(`keys/${id}/rotate`, 'POST', {}); showSecret(r.secret); return load(); }
+    if (t.dataset.act === 'rotate') { if (!confirm('หมุน key ใหม่?')) return; const r = await call(`keys/${id}/rotate`, 'POST', {}); showSecret(r.secret); return load(); }
     if (t.dataset.act === 'delete') { if (!confirm('ลบ key นี้ถาวร?')) return; await call('keys/' + id, 'DELETE'); return load(); }
+
+    if (t.dataset.upPreset) {
+      const p = (state.upstreamPresets || []).find((x) => x.id === t.dataset.upPreset);
+      if (p) openUpstreamModal({ ...p, enabled: true });
+      return;
+    }
+    if (t.dataset.upAct === 'edit') {
+      const u = (state.config.customUpstreams || []).find((x) => x.id === id);
+      if (u) openUpstreamModal({ ...u, _existing: true });
+      return;
+    }
+    if (t.dataset.upAct === 'toggle') {
+      const u = (state.config.customUpstreams || []).find((x) => x.id === id);
+      state = await call('upstreams/' + id, 'PATCH', { enabled: !u.enabled });
+      render(); toast('อัปเดตสถานะ Upstream แล้ว');
+      return;
+    }
+    if (t.dataset.upAct === 'test') {
+      t.disabled = true; toast('กำลังทดสอบการเชื่อมต่อ…');
+      const r = await call(`upstreams/${id}/test`, 'POST', {});
+      t.disabled = false;
+      toast(r.ok ? `✅ เชื่อมต่อสำเร็จ (${r.latencyMs}ms · พบ ${r.modelCount} โมเดล)` : `❌ ไม่สำเร็จ: ${r.error}`);
+      return load();
+    }
+    if (t.dataset.upAct === 'delete') {
+      if (!confirm(`ลบ Upstream "${id}"?`)) return;
+      state = await call('upstreams/' + id, 'DELETE');
+      render(); toast('ลบ Upstream แล้ว');
+      return;
+    }
+    if (t.dataset.alPreset) {
+      const [alias, target] = t.dataset.alPreset.split('=');
+      state = await call('aliases', 'POST', { alias, target });
+      render(); toast(`เพิ่ม Alias ${alias} → ${target}`);
+      return;
+    }
+    if (t.dataset.alDel) {
+      state = await call('aliases', 'POST', { alias: t.dataset.alDel, delete: true });
+      render(); toast('ลบ Alias แล้ว');
+      return;
+    }
+    if (t.dataset.prDel) {
+      state = await call('prices', 'POST', { model: t.dataset.prDel, delete: true });
+      render(); toast('ลบราคาที่กำหนดเองแล้ว');
+      return;
+    }
+    if (t.dataset.prEdit) {
+      $('#prModel').value = t.dataset.prEdit; $('#prIn').value = t.dataset.in; $('#prOut').value = t.dataset.out;
+      $('#prModel').focus();
+      return;
+    }
+    if (t.dataset.cbReset) {
+      await call('circuits/reset', 'POST', { key: t.dataset.cbReset });
+      toast('รีเซ็ต Circuit แล้ว'); return load();
+    }
   } catch (e) { toast('ผิดพลาด: ' + e.message); }
 });
+
 $('#newKey').onclick = () => openKeyModal(null);
+$('#kCancel').onclick = () => $('#keyModal').classList.remove('show');
+$('#kAudience').onchange = sharedWarn;
 $('#kExpires').addEventListener('input', expHint);
 document.querySelectorAll('[data-exp-add]').forEach((b) => b.addEventListener('click', (ev) => {
   ev.stopPropagation();
   const add = +b.dataset.expAdd;
   if (!add) { $('#kExpires').value = ''; return expHint(); }
   const cur = $('#kExpires').value ? Date.parse($('#kExpires').value + ':00+07:00') : Date.now();
-  $('#kExpires').value = toThaiInput(Math.max(cur, Date.now()) + add);
-  expHint();
+  $('#kExpires').value = toThaiInput(Math.max(cur, Date.now()) + add); expHint();
 }));
-$('#kCancel').onclick = () => $('#keyModal').classList.remove('show');
-$('#kAudience').onchange = sharedWarn;
 $('#kSave').onclick = async () => {
   try {
-    const body = readForm();
-    if (editingId) { await call('keys/' + editingId, 'PATCH', body); toast('บันทึกแล้ว'); }
+    const body = readKeyForm();
+    if (editingKeyId) { await call('keys/' + editingKeyId, 'PATCH', body); toast('บันทึกแล้ว'); }
     else { const r = await call('keys', 'POST', body); showSecret(r.secret); }
-    $('#keyModal').classList.remove('show');
-    load();
+    $('#keyModal').classList.remove('show'); load();
   } catch (e) { toast('ผิดพลาด: ' + e.message); }
 };
+
+$('#newUpstream').onclick = () => openUpstreamModal(null);
+$('#uCancel').onclick = () => $('#upModal').classList.remove('show');
+$('#uSave').onclick = async () => {
+  try {
+    const parseTri = (v) => (v === 'true' ? true : v === 'false' ? false : 'auto');
+    const body = {
+      id: $('#uId').value.trim(), name: $('#uName').value.trim(), baseUrl: $('#uBaseUrl').value.trim(),
+      prefix: $('#uPrefix').value.trim(), apiKey: $('#uApiKey').value.trim(), apiKeyEnv: $('#uApiKeyEnv').value.trim(),
+      enabled: $('#uEnabled').checked, autoDiscover: $('#uAuto').checked, paid: $('#uPaid').checked,
+      includeInAutoCheap: $('#uCheap').checked, vision: parseTri($('#uVision').value), tools: parseTri($('#uTools').value),
+      priority: +$('#uPriority').value, defaultPricing: { in: +$('#uPin').value || 0, out: +$('#uPout').value || 0 },
+      models: $('#uModels').value, excludeModels: $('#uExclude').value
+    };
+    state = editingUpId ? await call('upstreams/' + editingUpId, 'PATCH', body) : await call('upstreams', 'POST', body);
+    $('#upModal').classList.remove('show');
+    render(); toast('บันทึก Dynamic Upstream แล้ว');
+  } catch (e) { toast('ผิดพลาด: ' + e.message); }
+};
+
+$('#alAdd').onclick = async () => {
+  try {
+    const alias = $('#alFrom').value.trim(), target = $('#alTo').value.trim();
+    if (!alias || !target) return toast('กรุณากรอกทั้งชื่อ Alias และปลายทาง');
+    state = await call('aliases', 'POST', { alias, target });
+    $('#alFrom').value = ''; $('#alTo').value = '';
+    render(); toast('บันทึก Alias แล้ว');
+  } catch (e) { toast('ผิดพลาด: ' + e.message); }
+};
+$('#prAdd').onclick = async () => {
+  try {
+    const model = $('#prModel').value.trim();
+    if (!model) return toast('กรุณาระบุชื่อโมเดล');
+    state = await call('prices', 'POST', { model, in: +$('#prIn').value || 0, out: +$('#prOut').value || 0 });
+    $('#prModel').value = ''; $('#prIn').value = ''; $('#prOut').value = '';
+    render(); toast('บันทึกราคาแล้ว');
+  } catch (e) { toast('ผิดพลาด: ' + e.message); }
+};
+
+$('#pgRun').onclick = async () => {
+  const btn = $('#pgRun');
+  btn.disabled = true;
+  $('#pgOut').textContent = 'กำลังยิงคำขอไปยัง Gateway…';
+  $('#pgMeta').textContent = '';
+  try {
+    const r = await call('playground', 'POST', {
+      model: $('#pgModel').value.trim() || 'auto',
+      effort: $('#pgEffort').value || null,
+      max_tokens: +$('#pgMaxTok').value || 512,
+      system: $('#pgSystem').value.trim(),
+      prompt: $('#pgPrompt').value.trim()
+    });
+    const resolved = r.resolvedFrom ? ` (alias ${r.resolvedFrom} → ${r.publicId})` : '';
+    $('#pgMeta').innerHTML = `<span class="ok">● ${esc(r.target)} @ ${esc(r.account)}</span>${resolved} · ${fmt(r.ms)} ms · ${r.usage.in}/${r.usage.out} tok${r.failovers ? ` · failover ${r.failovers}x` : ''}${r.costThb ? ` · ฿${r.costThb}` : ''}`;
+    $('#pgOut').textContent = (r.reasoning ? `[Reasoning]\n${r.reasoning}\n\n[Answer]\n` : '') + (r.text || '(empty)');
+    load();
+  } catch (e) {
+    $('#pgMeta').innerHTML = `<span class="bad">❌ ล้มเหลว</span>`;
+    $('#pgOut').textContent = e.message;
+  } finally { btn.disabled = false; }
+};
+
+$('#hcRefresh').onclick = () => load().then(() => toast('อัปเดตสถานะแล้ว'));
+$('#hcResetAll').onclick = async () => { await call('circuits/reset', 'POST', { key: '*' }); toast('รีเซ็ต Circuit ทั้งหมดแล้ว'); load(); };
 $('#copySecret').onclick = () => copy($('#secretVal').textContent);
 $('#secretClose').onclick = () => $('#secretModal').classList.remove('show');
 $('#copyBase').onclick = () => copy(baseUrl());
 $('#reserve').oninput = () => { $('#reserveVal').textContent = $('#reserve').value + '%'; };
 $('#saveReserve').onclick = async () => { await call('config', 'POST', { reservePct: +$('#reserve').value }); toast('บันทึกค่าสำรองแล้ว'); load(); };
 $('#saveCfg').onclick = async () => {
-  await call('config', 'POST', { maxConcurrentCli: +$('#cMaxCli').value, maxConcurrentPaid: +$('#cMaxPaid').value, queueTimeoutSec: +$('#cQueue').value, jobTimeoutSec: +$('#cJob').value, deepseekMinBalanceUsd: +$('#cMinBal').value, usdThb: +$('#cUsdThb').value });
-  toast('บันทึกแล้ว'); load();
+  await call('config', 'POST', {
+    maxConcurrentCli: +$('#cMaxCli').value, maxConcurrentPaid: +$('#cMaxPaid').value, maxConcurrentUpstream: +$('#cMaxUp').value,
+    queueTimeoutSec: +$('#cQueue').value, jobTimeoutSec: +$('#cJob').value, deepseekMinBalanceUsd: +$('#cMinBal').value, usdThb: +$('#cUsdThb').value,
+    smartModelFallback: $('#cSmartFb').checked,
+    circuitBreaker: { failureThreshold: +$('#cCbFail').value, cooldownSec: +$('#cCbCool').value, quotaCooldownSec: +$('#cCbQuota').value }
+  });
+  toast('บันทึกตั้งค่าแล้ว'); load();
 };
-$('#mdRefresh').onclick = async () => { toast('กำลังซิงก์รายการโมเดล…'); state = await call('models/refresh', 'POST', {}); render(); };
+$('#mdFilter').addEventListener('input', renderModels);
+$('#mdRefresh').onclick = async () => { toast('กำลังซิงก์รายการโมเดลและ Upstreams…'); state = await call('models/refresh', 'POST', {}); render(); toast('ซิงก์เรียบร้อย'); };
 $('#mdScan').onclick = async () => {
-  if (!confirm('สั่ง lab-dashboard สแกน agy models ใหม่ทุกบัญชีตอนนี้? (ใช้เวลาสักครู่)')) return;
+  if (!confirm('สั่ง lab-dashboard สแกน agy models ใหม่ทุกบัญชี?')) return;
   toast('กำลังสแกนโมเดลใหม่…');
-  try { state = await call('models/refresh', 'POST', { scan: true }); render(); toast(state.scanned ? 'สแกนเสร็จแล้ว' : 'สแกนไม่สำเร็จ — แสดงข้อมูลล่าสุดเท่าที่มี'); } catch (e) { toast('ผิดพลาด: ' + e.message); }
+  try { state = await call('models/refresh', 'POST', { scan: true }); render(); toast(state.scanned ? 'สแกนเสร็จแล้ว' : 'สแกนไม่สำเร็จ'); } catch (e) { toast('ผิดพลาด: ' + e.message); }
 };
 $('#mdTable').addEventListener('click', async (ev) => {
   const b = ev.target.closest('[data-md]');
@@ -586,23 +1065,33 @@ $('#mdTable').addEventListener('click', async (ev) => {
   try { state = await call('models/override', 'POST', { id: b.dataset.md, mode: b.dataset.mode }); render(); toast('บันทึกแล้ว'); } catch (e) { toast('ผิดพลาด: ' + e.message); }
 });
 $('#refreshQuota').onclick = async () => { toast('กำลังดึงโควตา…'); state = await call('quota/refresh', 'POST', {}); render(); };
+$('#logApply').onclick = () => loadAnalyticsAndLogs();
+$('#statDays').onchange = () => loadAnalyticsAndLogs();
+$('#logKey').onchange = () => loadAnalyticsAndLogs();
+$('#logStatus').onchange = () => loadAnalyticsAndLogs();
+$('#logQ').addEventListener('keydown', (e) => { if (e.key === 'Enter') loadAnalyticsAndLogs(); });
+
 function setTab(tab) {
-  const isDocs = tab === 'docs';
+  if (!['overview', 'models', 'playground', 'logs', 'settings', 'docs'].includes(tab)) tab = 'overview';
+  activeTab = tab;
   document.querySelectorAll('[data-gw-tab]').forEach((b) => b.classList.toggle('on', b.dataset.gwTab === tab));
-  $('#tab-manage').style.display = isDocs ? 'none' : 'block';
-  $('#tab-docs').style.display = isDocs ? 'block' : 'none';
-  if (isDocs) {
+  document.querySelectorAll('.tab-pane').forEach((p) => p.classList.toggle('active', p.id === 'tab-' + tab));
+  if (tab === 'docs') {
     const f = $('#docsFrame');
     const apiOrigin = (state && state.exposure && state.exposure.mode !== 'off' && state.exposure.url) ? state.exposure.url : `${location.protocol}//${location.hostname}:8443`;
     const want = `docs.html?api=${encodeURIComponent(apiOrigin)}`;
     if (!f.getAttribute('src')) f.setAttribute('src', want);
+  } else if (tab === 'logs' && state) {
+    loadAnalyticsAndLogs().catch(() => {});
   }
-  if ((location.hash === '#docs') !== isDocs) history.replaceState(null, '', isDocs ? '#docs' : '#');
+  const hash = tab === 'overview' ? '#' : '#' + tab;
+  if (location.hash !== hash) history.replaceState(null, '', hash);
 }
 document.querySelectorAll('[data-gw-tab]').forEach((b) => { b.onclick = () => setTab(b.dataset.gwTab); });
-if (location.hash === '#docs') setTab('docs');
+const initHash = location.hash.replace('#', '');
+if (initHash) setTab(initHash);
 load().catch((e) => toast('โหลดไม่สำเร็จ: ' + e.message));
-setInterval(() => load().catch(() => {}), 30000);
+setInterval(() => { if (!document.hidden) load().catch(() => {}); }, 30000);
 </script>
 </body>
 </html>

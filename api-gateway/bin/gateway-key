@@ -1,15 +1,21 @@
 #!/usr/bin/env node
 'use strict';
 /**
- * gateway-key — จัดการ API key ของ Homelab AI Gateway จาก terminal
- *   gateway-key create <name> [--models auto,gemini-flash|*] [--shared] [--paid] [--rpm 20] [--per-day 1000]
- *                      [--tokens-per-day 500000] [--thb-month 100] [--effort medium] [--reserve 30] [--tailnet] [--ip 1.2.3.4/32] [--expires "2026-12-31 18:30" (เวลาไทย)]
- *   gateway-key list | show <id> | disable <id> | enable <id> | rotate <id> | delete <id>
- *   gateway-key config [reservePct=30 maxConcurrentCli=2 ...]
+ * gateway-key — จัดการ API key, Dynamic Upstreams, Aliases และสถานะของ Homelab AI Gateway จาก terminal
+ *
+ *   gateway-key create <name> [--models auto,gemini-hydrogen|*] [--shared] [--paid] [--rpm 20] [--per-day 1000]
+ *                      [--tokens-per-day 500000] [--thb-month 100] [--effort medium] [--reserve 30] [--tailnet] [--ip 1.2.3.4/32] [--expires "2026-12-31 18:30"]
+ *   gateway-key list | show <id> | update <id> [flags] | disable <id> | enable <id> | rotate <id> | delete <id>
+ *   gateway-key config [reservePct=30 maxConcurrentCli=2 smartModelFallback=true ...]
+ *   gateway-key upstream list | add <id> <baseUrl> [--name ...] [--paid] [--prefix ...] [--api-key-env ...] [--cheap] | remove <id>
+ *   gateway-key alias list | set <alias> <target> | remove <alias>
+ *   gateway-key health
  */
 process.removeAllListeners('warning');
 const path = require('path');
+const http = require('http');
 const store = require(path.join(__dirname, '../lib/store'));
+const upstreamsLib = require(path.join(__dirname, '../lib/upstreams'));
 
 const [cmd, ...rest] = process.argv.slice(2);
 const flags = {};
@@ -75,6 +81,55 @@ case 'config': {
     out(Object.keys(patch).length ? store.setConfig(patch) : store.getConfig());
     break;
 }
+case 'upstream': {
+    const sub = pos[0] || 'list';
+    const c = store.getConfig();
+    const cur = c.customUpstreams || [];
+    if (sub === 'list') {
+        out(cur.map((u) => upstreamsLib.publicView(u)));
+    } else if (sub === 'add') {
+        if (!pos[1] || !pos[2]) die('usage: gateway-key upstream add <id> <baseUrl> [--name ...] [--paid] [--prefix ...] [--api-key ...] [--api-key-env ...] [--cheap]');
+        const id = pos[1].toLowerCase();
+        const existing = cur.find((u) => u.id === id) || null;
+        const san = upstreamsLib.sanitizeUpstream({
+            id, baseUrl: pos[2], name: flags.name || id,
+            paid: Boolean(flags.paid), prefix: flags.prefix || '',
+            apiKey: flags['api-key'] || '', apiKeyEnv: flags['api-key-env'] || '',
+            includeInAutoCheap: Boolean(flags.cheap), enabled: true, autoDiscover: !flags['no-discover']
+        }, existing);
+        const next = existing ? cur.map((u) => (u.id === id ? san : u)) : [...cur, san];
+        store.setConfig({ customUpstreams: next });
+        out({ ok: true, upstream: upstreamsLib.publicView(san) });
+    } else if (sub === 'remove' || sub === 'delete') {
+        if (!pos[1]) die('usage: gateway-key upstream remove <id>');
+        const next = cur.filter((u) => u.id !== pos[1].toLowerCase());
+        store.setConfig({ customUpstreams: next });
+        out({ ok: true, remaining: next.length });
+    } else die('usage: gateway-key upstream list|add|remove');
+    break;
+}
+case 'alias': {
+    const sub = pos[0] || 'list';
+    const cur = { ...(store.getConfig().modelAliases || {}) };
+    if (sub === 'list') out(cur);
+    else if (sub === 'set') {
+        if (!pos[1] || !pos[2]) die('usage: gateway-key alias set <alias> <target>');
+        cur[pos[1].toLowerCase()] = pos[2].toLowerCase();
+        out(store.setConfig({ modelAliases: cur }).modelAliases);
+    } else if (sub === 'remove' || sub === 'delete') {
+        if (!pos[1]) die('usage: gateway-key alias remove <alias>');
+        delete cur[pos[1].toLowerCase()];
+        out(store.setConfig({ modelAliases: cur }).modelAliases);
+    } else die('usage: gateway-key alias list|set|remove');
+    break;
+}
+case 'health': {
+    const port = process.env.GATEWAY_PORT || '8097';
+    http.get(`http://127.0.0.1:${port}/health`, { timeout: 5000 }, (res) => {
+        let b = ''; res.on('data', (c) => { b += c; }); res.on('end', () => console.log(b));
+    }).on('error', (e) => die('gateway unreachable: ' + e.message));
+    break;
+}
 default:
-    console.log('usage: gateway-key create|list|show|update|disable|enable|rotate|delete|config  (ดูหัวไฟล์สำหรับ flags)');
+    console.log('usage: gateway-key create|list|show|update|disable|enable|rotate|delete|config|upstream|alias|health');
 }

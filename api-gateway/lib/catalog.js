@@ -1,17 +1,20 @@
 'use strict';
 /**
- * แคตตาล็อกโมเดลที่เปิดผ่าน API + ตรวจโควตา/สำรองโควตา
+ * แคตตาล็อกโมเดลที่เปิดผ่าน API + ตรวจโควตา/สำรองโควตา + Smart Alias Resolution + Resilient Quota Cache
  *
- * public id (ที่ลูกค้าเรียก) → รายการ target ตามลำดับ (ตัวแรกที่ผ่านโควตาจะถูกใช้ ตัวถัดไปเป็น fallback)
- *   engine 'agy'    : Google Antigravity CLI (บัญชี g1, g2, ...) · pool gemini / claude / argon
- *   engine 'claude' : Claude Code CLI (Claude Pro)
- *   engine 'deepseek': DeepSeek API (จ่ายตามใช้ → ต้องเปิด allowPaid)
+ * public id (ที่ลูกค้าเรียก) → รายการ target ตามลำดับ (ตัวแรกที่ผ่านโควตา & circuit breaker จะถูกใช้ ตัวถัดไปเป็น fallback)
+ *   engine 'agy'           : Google Antigravity CLI (บัญชี g1, g2, ...) · pool gemini / claude / argon
+ *   engine 'claude'        : Claude Code CLI (Claude Pro)
+ *   engine 'deepseek'      : DeepSeek API (จ่ายตามใช้ → ต้องเปิด allowPaid)
+ *   engine 'openai-compat' : Dynamic OpenAI-Compatible Upstreams (Gemini Web Proxy, Ollama, OpenRouter, Groq, OpenAI ฯลฯ)
  */
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const http = require('http');
 const registryLib = require('./registry');
+const upstreamsLib = require('./upstreams');
+const health = require('./health');
 
 const HOME = os.homedir();
 const PROFILES_DIR = path.join(HOME, '.agy-profiles');
@@ -20,9 +23,10 @@ const DASHBOARD = process.env.GATEWAY_DASHBOARD_URL || 'http://172.17.0.1:8090';
 const EFFORT_ORDER = ['low', 'medium', 'high', 'xhigh'];
 const DATA_DIR = process.env.GATEWAY_DATA_DIR || path.join(HOME, '.gemini/api-gateway');
 const REGISTRY_CACHE_FILE = path.join(DATA_DIR, 'registry-cache.json');
+const QUOTA_CACHE_FILE = path.join(DATA_DIR, 'quota-cache.json');
 
 // ── แม่แบบโมเดล (เขียนมือ) — เป็นแค่ "ค่าเริ่มต้น/คำอธิบาย/ลำดับ fallback" ──
-// รายการโมเดลจริงที่ปล่อยได้ ณ ตอนนี้ถูกคำนวณใหม่จาก Model Registry (ดู refreshModels) ไม่ใช่ตัว fix ตามนี้
+// รายการโมเดลจริงที่ปล่อยได้ ณ ตอนนี้ถูกคำนวณใหม่จาก Model Registry + Dynamic Upstreams ไม่ใช่ตัว fix ตามนี้
 const BASE_MODELS = {
     'gemini-neon':     { label: 'Gemini 4 Neon',     owned_by: 'google',    targets: [{ engine: 'agy', prefix: 'gemini-4-neon-', efforts: ['low', 'medium', 'high', 'xhigh'], dflt: 'medium', pool: 'gemini' }] },
     'gemini-hydrogen': { label: 'Gemini 4 Hydrogen', owned_by: 'google',    targets: [{ engine: 'agy', prefix: 'gemini-4-hydrogen-', efforts: ['low', 'medium', 'high', 'xhigh'], dflt: 'low', pool: 'gemini' }] },
@@ -34,19 +38,19 @@ const BASE_MODELS = {
         { engine: 'agy', prefix: 'claude-sonnet-5-5-', efforts: ['low', 'medium', 'high'], dflt: 'medium', pool: 'claude' },
         { engine: 'claude', cliModel: 'sonnet', efforts: ['low', 'medium', 'high', 'xhigh'], dflt: 'medium', pool: 'claude-pro' }] },
     'claude-haiku':    { label: 'Claude Haiku 5.5',  owned_by: 'anthropic', targets: [{ engine: 'claude', cliModel: 'haiku', efforts: ['low', 'medium', 'high'], dflt: 'low', pool: 'claude-pro', vision: true }] },
-    'deepseek-v4-pro': { label: 'DeepSeek V4 Pro',   owned_by: 'deepseek',  paid: true, targets: [{ engine: 'deepseek', model: 'deepseek-v4-pro', pool: 'deepseek' }] },
-    'deepseek-flash':  { label: 'DeepSeek V4.1 Flash', owned_by: 'deepseek', paid: true, targets: [{ engine: 'deepseek', model: 'deepseek-flash', pool: 'deepseek', vision: true }] }
+    'deepseek-v4-pro': { label: 'DeepSeek V4 Pro',   owned_by: 'deepseek',  paid: true, targets: [{ engine: 'deepseek', model: 'deepseek-v4-pro', pool: 'deepseek', tools: true }] },
+    'deepseek-flash':  { label: 'DeepSeek V4.1 Flash', owned_by: 'deepseek', paid: true, targets: [{ engine: 'deepseek', model: 'deepseek-flash', pool: 'deepseek', vision: true, tools: true }] }
 };
-// Claude Code รับรูปได้ทุกรุ่น (ผ่าน stream-json input)
 for (const id of ['claude-opus', 'claude-sonnet']) BASE_MODELS[id].targets[1].vision = true;
 
-// ── ข้อมูลอธิบายโมเดล (ใช้ในหน้าคู่มือสาธารณะ + หน้า admin) ──
+// ── ข้อมูลอธิบายโมเดล ──
 const GROUPS = [
     { id: 'auto', label: '🧠 อัตโนมัติ', via: 'AI Router ของ Homelab เลือกโมเดลให้ตามความยากของงาน', billing: 'ใช้โควตาที่เหลือ (ฟรีก่อน)' },
     { id: 'gemini', label: '🔷 Google Gemini', via: 'Google Antigravity subscription (หลายบัญชี สลับให้อัตโนมัติ)', billing: 'subscription · โควตารอบ 5 ชม.' },
     { id: 'claude', label: '🟠 Anthropic Claude', via: 'pool "Claude & GPT" ใน Google Antigravity → สำรองด้วย Claude Pro subscription', billing: 'subscription · โควตารอบ 5 ชม. + รายสัปดาห์' },
     { id: 'openai', label: '⚪ OpenAI (open-weight)', via: 'pool "Claude & GPT" ใน Google Antigravity', billing: 'subscription' },
     { id: 'deepseek', label: '🐋 DeepSeek', via: 'DeepSeek API (จ่ายเงินตามการใช้จริง)', billing: '💲 จ่ายตามใช้ · key ต้องเปิดสิทธิ์ "โมเดลจ่ายเงิน"' },
+    { id: 'upstream', label: '🔌 Dynamic Upstreams', via: 'ผู้ให้บริการ OpenAI-compatible ที่เชื่อมต่อแบบ Dynamic (Gemini Web Proxy / Ollama / OpenRouter ฯลฯ)', billing: 'ตามการตั้งค่าของแต่ละ Upstream' },
     { id: 'other', label: '🧩 โมเดลอื่น (ค้นพบอัตโนมัติ)', via: 'โมเดลใหม่ที่ Model Registry ค้นพบและอนุมัติแล้ว', billing: 'ตามผู้ให้บริการต้นทาง' }
 ];
 const BASE_INFO = {
@@ -68,12 +72,34 @@ const EFFORT_INFO = {
     xhigh: 'คิดลึกที่สุด สำหรับงานยากจริงๆ (ช้าและใช้โควตามาก)'
 };
 
+function targetToolsSupported(t) {
+    if (!t) return false;
+    if (t.engine === 'deepseek') return true;
+    if (t.engine === 'openai-compat') return Boolean(t.tools);
+    return false;
+}
+
+function targetViaLabel(t) {
+    if (t.engine === 'agy') return `Google Antigravity (pool ${t.pool})`;
+    if (t.engine === 'claude') return 'Claude Pro (Claude Code)';
+    if (t.engine === 'deepseek') return 'DeepSeek API';
+    if (t.engine === 'openai-compat') return `Upstream: ${t.upstreamName || t.upstreamId}`;
+    return t.engine;
+}
+
 /** รายละเอียดโมเดลทั้งหมด + สถานะพร้อมใช้ (ไม่เปิดเผยชื่อบัญชี/อีเมล/ตัวเลขโควตาจริง) */
 function describeModels({ quota = null, reservePct = 30, minBalanceUsd = 1, includeOffline = false } = {}) {
     const status = (id) => {
         if (OFFLINE[id]) return 'unavailable';
-        if (!quota) return 'unknown';
         if (VIRTUAL[id]) return 'ok';
+        const def = MODELS[id];
+        if (!def) return 'unknown';
+        // ถ้าเป็น upstream ล้วน → เช็ก circuit breaker แทน quota
+        if (def.targets.every((t) => t.engine === 'openai-compat')) {
+            const cands = candidatesForPublic(id, { quota, reservePct, minBalanceUsd, maxEffort: 'xhigh', isOwner: false }).usable;
+            return health.filterAndRank(cands).ready.length ? 'ok' : 'limited';
+        }
+        if (!quota) return 'unknown';
         const r = candidatesForPublic(id, { quota, reservePct, minBalanceUsd, maxEffort: 'xhigh', isOwner: false });
         if (r.usable.length) return 'ok';
         if (r.blocked.some((b) => b.why === 'reserved')) return 'limited';
@@ -93,13 +119,14 @@ function describeModels({ quota = null, reservePct = 30, minBalanceUsd = 1, incl
             label: def ? def.label : VIRTUAL[id].label,
             group: info.group || 'auto',
             provider: def ? def.owned_by : 'homelab',
-            via: def ? (targets.length ? targets.map((t) => (t.engine === 'agy' ? `Google Antigravity (pool ${t.pool})` : t.engine === 'claude' ? 'Claude Pro (Claude Code)' : 'DeepSeek API')).join(' → ') : 'ไม่มีเส้นทางที่ใช้ได้') : 'AI Router',
+            via: def ? (targets.length ? targets.map(targetViaLabel).join(' → ') : 'ไม่มีเส้นทางที่ใช้ได้') : 'AI Router',
             paid: Boolean(def && def.paid),
             vision: Boolean(def && targets.some((t) => t.vision)),
-            tools: Boolean(def && targets.length && targets.every((t) => t.engine === 'deepseek')),
+            tools: Boolean(def && targets.some(targetToolsSupported)),
             efforts: def ? efforts : EFFORT_ORDER.slice(),
             defaultEffort: def && targets[0] && targets[0].dflt ? targets[0].dflt : null,
             discovered: Boolean(def && def.discovered),
+            upstream: Boolean(def && def.upstream),
             offline: Boolean(off),
             reason: off ? off.reasonText : null,
             desc: info.desc || '',
@@ -114,21 +141,21 @@ const VIRTUAL = {
     auto: { label: 'Auto (AI Router เลือกให้ · ประหยัดสุดก่อน)' },
     'auto-cheap': { label: 'Auto Cheap (Hydrogen / Carbon / Haiku)' }
 };
-// ลำดับ auto-cheap ตั้งต้น (ตัวที่ไม่มีในระบบตอนนี้จะถูกข้ามอัตโนมัติ + เติมโมเดลใหม่ที่ถูกให้เอง)
 const AUTO_CHEAP_BASE = ['gemini-hydrogen:low', 'gemini-carbon:low', 'claude-haiku:low', 'deepseek-flash'];
-// ตระกูลใน ai-router.js → public id (ค่าตั้งต้น · จะถูกเติม/แทนที่จาก registry)
 const BASE_FAMILY_TO_PUBLIC = {
     'claude-opus': 'claude-opus', 'claude-sonnet': 'claude-sonnet',
     'gemini-neon': 'gemini-neon', 'gemini-hydrogen': 'gemini-hydrogen', 'gemini-carbon': 'gemini-carbon',
     'claude-code-opus': 'claude-opus', 'claude-code-sonnet': 'claude-sonnet', 'claude-code-haiku': 'claude-haiku'
 };
 
-// ── สถานะสด: ถูกแก้ "ใน place" ทุกครั้งที่ registry เปลี่ยน เพื่อให้ require ที่ไหนก็เห็นค่าล่าสุดเสมอ ──
-const MODELS = {};           // โมเดลที่ปล่อยได้ตอนนี้ (มี target ที่รันได้)
+// ── สถานะสด (แก้ใน place) ──
+const MODELS = {};
 const MODEL_INFO = {};
-const OFFLINE = {};          // โมเดลที่เคยมีแต่ตอนนี้ใช้ไม่ได้ (missing/disabled) — แสดงสถานะ "ใช้ไม่ได้"
+const OFFLINE = {};
 const AUTO_CHEAP_ORDER = [];
 const FAMILY_TO_PUBLIC = {};
+const RAW_MODEL_TO_PUBLIC = {};
+const DISCOVERED_PRICING = {};
 
 function replaceContents(target, source) {
     if (Array.isArray(target)) { target.length = 0; target.push(...source); return; }
@@ -137,16 +164,17 @@ function replaceContents(target, source) {
 }
 
 const live = {
-    registry: null, overrides: {}, source: 'base', ok: false, error: null,
+    registry: null, overrides: {}, upstreams: [], source: 'base', ok: false, error: null,
     fetchedAt: 0, checkedAt: 0, pending: null, inventory: [], onChange: null, notifyReady: false
 };
 
 function nameToId(n) { return String(n).split(':')[0]; }
 
 function rebuild({ silent = false } = {}) {
+    const upstreamModels = upstreamsLib.buildUpstreamEntries(live.upstreams);
     const b = registryLib.buildModels({
         baseModels: BASE_MODELS, baseInfo: BASE_INFO, registry: live.registry,
-        overrides: live.overrides, baseCheapOrder: AUTO_CHEAP_BASE
+        upstreamModels, overrides: live.overrides, baseCheapOrder: AUTO_CHEAP_BASE
     });
     const before = new Set(Object.keys(MODELS));
     const hadBefore = before.size > 0;
@@ -159,6 +187,8 @@ function rebuild({ silent = false } = {}) {
     replaceContents(OFFLINE, b.offline);
     replaceContents(AUTO_CHEAP_ORDER, b.cheapOrder);
     replaceContents(FAMILY_TO_PUBLIC, { ...BASE_FAMILY_TO_PUBLIC, ...b.familyToPublic });
+    replaceContents(RAW_MODEL_TO_PUBLIC, b.rawModelToPublic);
+    replaceContents(DISCOVERED_PRICING, b.discoveredPricing);
     live.inventory = b.inventory;
     const after = new Set(Object.keys(MODELS));
     const added = [...after].filter((x) => !before.has(x));
@@ -188,6 +218,22 @@ function writeRegistryCache(registry) {
     } catch (_) { /* best effort */ }
 }
 
+function readQuotaCache() {
+    try {
+        const c = JSON.parse(fs.readFileSync(QUOTA_CACHE_FILE, 'utf8'));
+        if (c && c.data && c.savedAt && Date.now() - c.savedAt < 30 * 60 * 1000) return c;
+    } catch (_) { /* ignore */ }
+    return null;
+}
+function writeQuotaCache(data) {
+    try {
+        fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
+        const tmp = `${QUOTA_CACHE_FILE}.tmp`;
+        fs.writeFileSync(tmp, JSON.stringify({ savedAt: Date.now(), data }), { mode: 0o600 });
+        fs.renameSync(tmp, QUOTA_CACHE_FILE);
+    } catch (_) { /* best effort */ }
+}
+
 const REGISTRY_TTL_MS = 60 * 1000;
 const REGISTRY_RETRY_MS = 15 * 1000;
 const REGISTRY_STALE_MS = 48 * 3600 * 1000;
@@ -198,7 +244,6 @@ function sanitizeOverrides(o) {
     return out;
 }
 
-/** ตั้ง override ของเจ้าของ (on/off) แล้วคำนวณรายการใหม่ทันทีจาก registry ที่มีอยู่ */
 function setOverrides(overrides) {
     const next = sanitizeOverrides(overrides);
     if (JSON.stringify(next) === JSON.stringify(live.overrides)) return;
@@ -206,13 +251,34 @@ function setOverrides(overrides) {
     rebuild({ silent: true });
 }
 
-/** ดึง Model Registry จาก lab-dashboard แล้วคำนวณ "โมเดลที่ปล่อยได้" ใหม่ (ล้มเหลว = ใช้ของเดิม / cache บนดิสก์ / แม่แบบ) */
+function setUpstreams(upstreams) {
+    const next = Array.isArray(upstreams) ? upstreams : [];
+    const same = JSON.stringify(next) === JSON.stringify(live.upstreams);
+    live.upstreams = next;
+    if (!same) rebuild({ silent: true });
+}
+
+async function refreshUpstreams({ force = false } = {}) {
+    await upstreamsLib.refreshAll(live.upstreams, { force });
+    rebuild({ silent: !live.notifyReady });
+    return upstreamsLib.getRuntimeStates();
+}
+
+/** ดึง Model Registry จาก lab-dashboard + Dynamic Upstreams แล้วคำนวณ "โมเดลที่ปล่อยได้" ใหม่ */
 async function refreshModels({ force = false } = {}) {
     const ttl = live.ok ? REGISTRY_TTL_MS : REGISTRY_RETRY_MS;
-    if (!force && live.checkedAt && Date.now() - live.checkedAt < ttl) return modelStatus();
+    if (!force && live.checkedAt && Date.now() - live.checkedAt < ttl) {
+        if (live.upstreams.some((u) => u.enabled)) {
+            upstreamsLib.refreshAll(live.upstreams, { force: false }).then(() => rebuild({ silent: true })).catch(() => {});
+        }
+        return modelStatus();
+    }
     if (live.pending) return live.pending;
     live.pending = (async () => {
-        const r = await getJson(`${DASHBOARD}/api/model-registry`, 15000);
+        const [r] = await Promise.all([
+            getJson(`${DASHBOARD}/api/model-registry`, 15000),
+            live.upstreams.some((u) => u.enabled) ? upstreamsLib.refreshAll(live.upstreams, { force }).catch(() => {}) : Promise.resolve()
+        ]);
         live.checkedAt = Date.now();
         if (r && r.ok && r.models && Object.keys(r.models).length) {
             live.registry = { models: r.models, customFamilies: r.customFamilies || [], lastScanAt: r.lastScanAt || null, lastScanOk: Boolean(r.lastScanOk) };
@@ -234,7 +300,6 @@ async function refreshModels({ force = false } = {}) {
     return live.pending;
 }
 
-/** เรียกก่อนใช้ MODELS ในคำขอจริง: มีข้อมูลเดิมอยู่แล้วจะไม่รอ (refresh เบื้องหลัง) */
 async function ensureModels() {
     const p = refreshModels();
     if (live.checkedAt) return;
@@ -252,7 +317,8 @@ function modelStatus() {
         counts: {
             exposed: inv.filter((x) => x.state === 'exposed').length,
             offline: inv.filter((x) => x.state === 'offline').length,
-            hidden: inv.filter((x) => x.state === 'hidden').length
+            hidden: inv.filter((x) => x.state === 'hidden').length,
+            upstream: inv.filter((x) => x.upstream && x.state === 'exposed').length
         },
         inventory: inv
     };
@@ -260,7 +326,7 @@ function modelStatus() {
 
 function setOnChange(fn) { live.onChange = fn; }
 
-rebuild({ silent: true }); // ตั้งต้นจากแม่แบบ ระหว่างรอ registry รอบแรก
+rebuild({ silent: true });
 
 function allModelIds() {
     return [...Object.keys(VIRTUAL), ...Object.keys(MODELS)];
@@ -269,8 +335,72 @@ function allModelIds() {
 /** "gemini-neon:high" → { id, effort } */
 function parseModelName(name) {
     const raw = String(name || '').trim().toLowerCase();
-    const [id, effort] = raw.split(':');
-    return { id, effort: EFFORT_ORDER.includes(effort) ? effort : null };
+    const idx = raw.lastIndexOf(':');
+    if (idx > 0) {
+        const maybeEff = raw.slice(idx + 1);
+        if (EFFORT_ORDER.includes(maybeEff)) return { id: raw.slice(0, idx), effort: maybeEff };
+    }
+    return { id: raw, effort: null };
+}
+
+/**
+ * Smart Model Resolution (Dynamic Alias + Raw Target + Industry Name Normalization):
+ *   1. Exact match ใน MODELS / VIRTUAL / OFFLINE
+ *   2. User-configured alias ใน config.modelAliases (เช่น "gpt-4o" → "auto")
+ *   3. Raw upstream model id (เช่น "gemini-4-neon-high" → "gemini-neon:high")
+ *   4. Smart normalization (ถ้าเปิด smartFallback):
+ *      - claude-*-opus* → claude-opus, claude-*-sonnet* → claude-sonnet, claude-*-haiku* → claude-haiku
+ *      - deepseek-chat → deepseek-flash, deepseek-reasoner → deepseek-v4-pro
+ *      - gemini-*-pro* → gemini-neon, gemini-*-flash* → gemini-hydrogen
+ */
+function resolveModelName(rawName, { aliases = {}, smartFallback = true } = {}) {
+    const parsed = parseModelName(rawName || 'auto');
+    const id = parsed.id || 'auto';
+    let effort = parsed.effort;
+    const exists = (m) => Boolean(MODELS[m] || VIRTUAL[m] || OFFLINE[m]);
+
+    // 1. Exact
+    if (exists(id)) return { id, effort, resolvedFrom: null, via: 'exact' };
+
+    // 2. User-configured alias (รองรับ chain สูงสุด 3 ขั้นกันลูป)
+    let cur = id;
+    let hopped = false;
+    for (let i = 0; i < 3; i += 1) {
+        const target = aliases && (aliases[cur] || aliases[`${cur}:${effort || ''}`]);
+        if (!target) break;
+        const p2 = parseModelName(target);
+        cur = p2.id;
+        if (!effort && p2.effort) effort = p2.effort;
+        hopped = true;
+        if (exists(cur)) return { id: cur, effort, resolvedFrom: id, via: 'alias' };
+    }
+    if (hopped && exists(cur)) return { id: cur, effort, resolvedFrom: id, via: 'alias' };
+
+    // 3. Raw upstream target id (เช่น "gemini-4-neon-high")
+    const rawMatch = RAW_MODEL_TO_PUBLIC[id];
+    if (rawMatch && exists(rawMatch.id)) {
+        return { id: rawMatch.id, effort: effort || rawMatch.effort || null, resolvedFrom: id, via: 'raw-target' };
+    }
+
+    // 4. Smart normalization สำหรับชื่อรุ่นมาตรฐานจาก SDK/แอปภายนอก
+    if (smartFallback) {
+        const rules = [
+            [/^claude[-._0-9a-z]*opus/i, 'claude-opus'],
+            [/^claude[-._0-9a-z]*sonnet/i, 'claude-sonnet'],
+            [/^claude[-._0-9a-z]*haiku/i, 'claude-haiku'],
+            [/^deepseek-chat$/i, 'deepseek-flash'],
+            [/^deepseek-reasoner$/i, 'deepseek-v4-pro'],
+            [/^gemini-[0-9.]+-pro/i, 'gemini-neon'],
+            [/^gemini-[0-9.]+-flash/i, 'gemini-hydrogen']
+        ];
+        for (const [re, target] of rules) {
+            if (re.test(id) && MODELS[target]) {
+                return { id: target, effort, resolvedFrom: id, via: 'smart-fallback' };
+            }
+        }
+    }
+
+    return { id, effort, resolvedFrom: null, via: 'unresolved' };
 }
 
 function clampEffort(target, wanted, maxEffort) {
@@ -296,7 +426,6 @@ function keyAllows(key, publicId) {
 /** โมเดลจริงที่ "auto" ของ key นี้เลือกได้ */
 function autoPoolFor(key) {
     const m = key.models || [];
-    // key ที่ระบุโมเดลเฉพาะ (แม้ตอนนี้บางตัวใช้ไม่ได้) ต้องไม่ขยายสิทธิ์ auto ไปทุกโมเดล
     const known = m.filter((x) => MODELS[x] || OFFLINE[x]);
     const ids = (m.includes('*') || !known.length) ? Object.keys(MODELS) : known.filter((x) => MODELS[x]);
     return new Set(ids.filter((id) => !MODELS[id].paid || key.allowPaid));
@@ -320,7 +449,7 @@ function listAgyAccounts() {
     return accounts.map((a) => ({ ...a, tokenFile: path.join(a.home, TOKEN_REL), ready: fs.existsSync(path.join(a.home, TOKEN_REL)) }));
 }
 
-// ── quota (จาก lab-dashboard) ───────────────────────────
+// ── quota (จาก lab-dashboard พร้อม Stale-While-Revalidate + Disk Cache) ──
 function getJson(url, timeoutMs = 45000) {
     return new Promise((resolve) => {
         const req = http.get(url, { timeout: timeoutMs }, (res) => {
@@ -352,14 +481,20 @@ function postJson(url, payload, timeoutMs = 60000) {
 }
 
 const QUOTA_TTL_MS = 90 * 1000;
+const QUOTA_STALE_MAX_MS = 30 * 60 * 1000;
 let quotaCache = { at: 0, data: null, pending: null };
+
+// โหลด quota snapshot ล่าสุดจากดิสก์ (ถ้ามีและยังไม่เก่าเกิน 30 นาที) เพื่อให้บูต/รีสตาร์ทพร้อมใช้ทันที
+const initialQuota = readQuotaCache();
+if (initialQuota && initialQuota.data) {
+    quotaCache = { at: 0, data: { ...initialQuota.data, stale: true }, pending: null };
+}
 
 function poolPct(pool) {
     if (!pool) return null;
     const five = pool.fiveHour && Number.isFinite(pool.fiveHour.remainingPct) ? pool.fiveHour.remainingPct : null;
     const week = pool.weekly && Number.isFinite(pool.weekly.remainingPct) ? pool.weekly.remainingPct : null;
     if (pool.id === 'gemini') {
-        // Gemini pool: ดู 5h เป็นหลัก (weekly ใช้แค่กรณีหมดจริง)
         if (week !== null && week <= 1) return 0;
         return five !== null ? five : (Number.isFinite(pool.remainingPct) ? pool.remainingPct : null);
     }
@@ -370,13 +505,15 @@ function poolPct(pool) {
 
 async function fetchQuota() {
     const accounts = listAgyAccounts().filter((a) => a.ready);
-    const out = { at: Date.now(), agy: {}, claudePro: null, claudeProDetail: null, deepseekUsd: null };
-    const results = await Promise.all(accounts.map((a) => getJson(`${DASHBOARD}/api/gemini/quota?account=${a.id}`)));
+    const out = { at: Date.now(), agy: {}, claudePro: null, claudeProDetail: null, deepseekUsd: null, stale: false };
+    const results = await Promise.all(accounts.map((a) => getJson(`${DASHBOARD}/api/gemini/quota?account=${a.id}`, 15000)));
+    let anyOk = false;
     accounts.forEach((a, i) => {
         const q = results[i];
         const pools = {};
         const poolDetails = {};
         if (q && q.ok) {
+            anyOk = true;
             for (const p of q.pools || []) {
                 pools[p.id] = poolPct(p);
                 poolDetails[p.id] = {
@@ -401,20 +538,31 @@ async function fetchQuota() {
         }
         out.agy[a.id] = { label: a.label, ok: Boolean(q && q.ok), pools, poolDetails };
     });
-    return out;
+    return { data: out, anyOk };
 }
 
 async function getQuota({ force = false } = {}) {
-    if (!force && quotaCache.data && Date.now() - quotaCache.at < QUOTA_TTL_MS) return quotaCache.data;
+    if (!force && quotaCache.data && !quotaCache.data.stale && Date.now() - quotaCache.at < QUOTA_TTL_MS) return quotaCache.data;
     if (quotaCache.pending) return quotaCache.pending;
-    quotaCache.pending = fetchQuota().then((d) => {
-        quotaCache = { at: Date.now(), data: d, pending: null };
-        return d;
+    quotaCache.pending = fetchQuota().then(({ data, anyOk }) => {
+        if (anyOk) {
+            quotaCache = { at: Date.now(), data, pending: null };
+            writeQuotaCache(data);
+            return data;
+        }
+        // Stale-While-Revalidate: ถ้า lab-dashboard ตอบไม่ได้ชั่วคราว คงโควตาล่าสุดที่เคยดึงได้ไว้ (ไม่เกิน 30 นาที) แทนที่จะทำให้ Gateway ล่มตาม!
+        const prev = quotaCache.data;
+        if (prev && prev.at && Date.now() - prev.at < QUOTA_STALE_MAX_MS) {
+            const staleData = { ...prev, stale: true };
+            quotaCache = { at: Date.now() - QUOTA_TTL_MS + 15000, data: staleData, pending: null };
+            return staleData;
+        }
+        quotaCache = { at: Date.now() - QUOTA_TTL_MS + 15000, data, pending: null };
+        return data;
     }).catch(() => { quotaCache.pending = null; return quotaCache.data; });
     return quotaCache.pending;
 }
 
-/** ลดโควตาใน cache ทันทีหลังใช้ (กันยิงรัวระหว่างรอ refresh) */
 function invalidateQuota() { quotaCache.at = 0; }
 
 /**
@@ -426,32 +574,50 @@ function expandTarget(publicId, target, { effort, maxEffort, quota, reservePct, 
     const blocked = [];
     const eff = clampEffort(target, effort, maxEffort);
     const reserve = reservePct || 0;
+    const optimisticOwner = Boolean(isOwner && reserve === 0);
+
     if (target.engine === 'agy') {
         const model = target.model || (target.variants && target.variants[eff]) || `${target.prefix}${eff}`;
         const have = target.accountsByModel && target.accountsByModel[model];
         for (const acc of listAgyAccounts().filter((a) => a.ready)) {
-            if (have && have.length && !have.includes(acc.id)) continue; // บัญชีนี้ไม่มีโมเดลรุ่นนี้ (ตาม registry)
-            const q = quota && quota.agy[acc.id];
+            if (have && have.length && !have.includes(acc.id)) continue;
+            const q = quota && quota.agy && quota.agy[acc.id];
             const pct = q && q.ok ? (q.pools[target.pool] ?? null) : null;
-            const cand = { publicId, engine: 'agy', model, effort: eff, account: acc.id, accountHome: acc.home, tokenFile: acc.tokenFile, pool: target.pool, remainingPct: pct, vision: false };
-            if (pct === null) blocked.push({ ...cand, why: 'quota-unknown' });
-            else if (pct <= 0) blocked.push({ ...cand, why: 'quota-empty' });
+            const cand = { publicId, engine: 'agy', model, effort: eff, account: acc.id, accountHome: acc.home, tokenFile: acc.tokenFile, pool: target.pool, remainingPct: pct, vision: false, tools: false };
+            if (pct === null) {
+                if (optimisticOwner) usable.push({ ...cand, remainingPct: 50, optimistic: true });
+                else blocked.push({ ...cand, why: 'quota-unknown' });
+            } else if (pct <= 0) blocked.push({ ...cand, why: 'quota-empty' });
             else if (pct < reserve) blocked.push({ ...cand, why: 'reserved' });
             else usable.push(cand);
         }
-        usable.sort((a, b) => b.remainingPct - a.remainingPct); // กระจายโหลด: บัญชีที่เหลือมากก่อน
+        usable.sort((a, b) => (b.remainingPct ?? 0) - (a.remainingPct ?? 0));
     } else if (target.engine === 'claude') {
         const pct = quota ? quota.claudePro : null;
-        const cand = { publicId, engine: 'claude', model: target.cliModel, effort: eff, account: 'claude-pro', pool: 'claude-pro', remainingPct: pct, vision: true };
-        if (pct === null || pct === undefined) blocked.push({ ...cand, why: 'quota-unknown' });
-        else if (pct <= 0) blocked.push({ ...cand, why: 'quota-empty' });
+        const cand = { publicId, engine: 'claude', model: target.cliModel, effort: eff, account: 'claude-pro', pool: 'claude-pro', remainingPct: pct, vision: true, tools: false };
+        if (pct === null || pct === undefined) {
+            if (optimisticOwner) usable.push({ ...cand, remainingPct: 50, optimistic: true });
+            else blocked.push({ ...cand, why: 'quota-unknown' });
+        } else if (pct <= 0) blocked.push({ ...cand, why: 'quota-empty' });
         else if (pct < reserve) blocked.push({ ...cand, why: 'reserved' });
         else usable.push(cand);
     } else if (target.engine === 'deepseek') {
         const bal = quota ? quota.deepseekUsd : null;
-        const cand = { publicId, engine: 'deepseek', model: target.model, effort: null, account: 'deepseek', pool: 'deepseek', remainingPct: null, balanceUsd: bal, vision: Boolean(target.vision), paid: true };
+        const cand = { publicId, engine: 'deepseek', model: target.model, effort: null, account: 'deepseek', pool: 'deepseek', remainingPct: null, balanceUsd: bal, vision: Boolean(target.vision), tools: true, paid: true, pricing: target.pricing || null };
         if (bal !== null && bal <= (isOwner ? 0 : minBalanceUsd)) blocked.push({ ...cand, why: 'balance-low' });
         else usable.push(cand);
+    } else if (target.engine === 'openai-compat') {
+        const up = live.upstreams.find((u) => u.id === target.upstreamId);
+        const apiKey = up ? upstreamsLib.resolveApiKey(up) : '';
+        const cand = {
+            publicId, engine: 'openai-compat',
+            upstreamId: target.upstreamId, upstreamName: target.upstreamName,
+            baseUrl: target.baseUrl, apiKey, extraHeaders: target.extraHeaders || {},
+            model: target.model, effort: null, account: target.upstreamId, pool: target.pool,
+            remainingPct: null, vision: Boolean(target.vision), tools: Boolean(target.tools),
+            paid: Boolean(target.paid), pricing: target.pricing || null
+        };
+        usable.push(cand);
     }
     return { usable, blocked };
 }
@@ -471,7 +637,7 @@ function candidatesForPublic(publicId, opts) {
 
 /** ถาม AI Router ของ lab-dashboard แล้วแปลง candidate → ตัวเลือกของ gateway */
 async function routerCandidates(prompt, { key, quota, maxEffort, reservePct, minBalanceUsd, isOwner, hasImages }) {
-    const r = await postJson(`${DASHBOARD}/api/ai-router/route`, { prompt: String(prompt).slice(0, 4000), hasImages, source: 'api-gateway' }, 60000);
+    const r = await postJson(`${DASHBOARD}/api/ai-router/route`, { prompt: String(prompt).slice(0, 4000), hasImages, source: 'api-gateway' }, 20000);
     const pool = autoPoolFor(key);
     const out = [];
     const seen = new Set();
@@ -488,7 +654,7 @@ async function routerCandidates(prompt, { key, quota, maxEffort, reservePct, min
         for (const t of targets) {
             const { usable } = expandTarget(publicId, t, { effort, maxEffort, quota, reservePct, minBalanceUsd, isOwner });
             for (const u of usable) {
-                if (c.account && u.engine === 'agy' && c.account !== u.account) continue; // router เลือกบัญชีมาแล้ว
+                if (c.account && u.engine === 'agy' && c.account !== u.account) continue;
                 const sig = `${u.engine}|${u.model}|${u.account}`;
                 if (seen.has(sig)) continue;
                 seen.add(sig);
@@ -512,9 +678,9 @@ function autoCheapCandidates(key, opts) {
 
 module.exports = {
     GROUPS, MODEL_INFO, EFFORT_INFO, describeModels,
-    MODELS, OFFLINE, BASE_MODELS, VIRTUAL, EFFORT_ORDER, FAMILY_TO_PUBLIC, AUTO_CHEAP_ORDER, DASHBOARD,
-    refreshModels, ensureModels, modelStatus, setOverrides, setOnChange, rebuildModels: rebuild,
-    allModelIds, parseModelName, clampEffort, keyAllows, autoPoolFor, visibleModels,
+    MODELS, OFFLINE, BASE_MODELS, VIRTUAL, EFFORT_ORDER, FAMILY_TO_PUBLIC, RAW_MODEL_TO_PUBLIC, DISCOVERED_PRICING, AUTO_CHEAP_ORDER, DASHBOARD,
+    refreshModels, refreshUpstreams, ensureModels, modelStatus, setOverrides, setUpstreams, setOnChange, rebuildModels: rebuild,
+    allModelIds, parseModelName, resolveModelName, clampEffort, keyAllows, autoPoolFor, visibleModels,
     listAgyAccounts, getQuota, invalidateQuota, poolPct, expandTarget, candidatesForPublic, routerCandidates, autoCheapCandidates,
     getJson, postJson
 };

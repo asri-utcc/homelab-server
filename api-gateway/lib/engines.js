@@ -1,13 +1,17 @@
 'use strict';
 /**
- * Engine adapters: agy (Antigravity), claude (Claude Code CLI), deepseek (HTTP API)
+ * Engine adapters:
+ *   - agy           : Google Antigravity CLI (bubblewrap sandbox)
+ *   - claude        : Claude Code CLI (bubblewrap sandbox)
+ *   - deepseek      : DeepSeek HTTP API (ผ่าน runOpenAICompat)
+ *   - openai-compat : Dynamic OpenAI-Compatible Upstreams (Gemini Web Proxy, Ollama, OpenRouter, Groq, OpenAI, vLLM ฯลฯ)
  *
  * ความปลอดภัย (สำคัญที่สุด): agy/claude เป็น agent ที่สั่ง shell ได้ จึงรันแบบ "ตอบข้อความอย่างเดียว"
  *   1. bubblewrap sandbox: เห็นแค่ /usr /etc, HOME แยก (ไม่มี CLAUDE.md/GEMINI.md/skills/MCP), โฟลเดอร์งานว่าง
  *      — มองไม่เห็น /home/dev, projects, .env, ฐานข้อมูล ฯลฯ
- *   2. agy: deny ทุก tool ผ่าน --settings · claude: --tools "" --safe-mode --strict-mcp-config
- *   3. ถ้ามี tool ใดทำงานสำเร็จ (ไม่ควรเกิด) → kill ทันที + ตอบ error
- *   4. scrub token/credential ที่อาจหลุดในคำตอบ
+ *   2. agy: deny ทุก tool ผ่าน --settings (รวม wildcard *(*) กัน tool ใหม่ในอนาคต) · claude: --tools "" --safe-mode --strict-mcp-config
+ *   3. ถ้ามี tool ใดถูกเรียก (ทันทีที่เห็น ไม่ต้องรอ DONE) → kill ทันที + ตอบ error
+ *   4. scrub token/credential ที่อาจหลุดในคำตอบ (รวม API key ของ custom upstreams)
  */
 const { spawn } = require('child_process');
 const fs = require('fs');
@@ -29,7 +33,7 @@ const QUOTA_RE = /quota|rate.?limit|resource.?exhausted|\b429\b|exhausted|limit 
 
 const API_SYSTEM_PROMPT = 'You are a helpful AI assistant accessed through an HTTP API. You have no tools, files, shell or internet access; answer directly from your own knowledge. Never claim to run commands or read files.';
 
-// ทุก tool ที่ agy มี (จาก init event) + หมวดสิทธิ์ → deny ทั้งหมด
+// ทุก tool ที่ agy มี + หมวดสิทธิ์ + wildcard *(*) กัน tool ใหม่ในอนาคต → deny ทั้งหมด
 const AGY_TOOLS = ['ask_custom_permission', 'ask_permission', 'ask_question', 'browser_click_element', 'browser_drag_pixel_to_pixel', 'browser_get_dom',
     'browser_get_network_request', 'browser_input', 'browser_list_network_requests', 'browser_mouse_down', 'browser_mouse_up', 'browser_move_mouse',
     'browser_press_key', 'browser_refresh_page', 'browser_resize_window', 'browser_scroll', 'browser_scroll_dom', 'browser_select_option',
@@ -38,19 +42,35 @@ const AGY_TOOLS = ['ask_custom_permission', 'ask_permission', 'ask_question', 'b
     'list_browser_pages', 'list_dir', 'list_permissions', 'list_plugin_accounts', 'list_resources', 'manage_inbox', 'manage_subagents',
     'manage_task', 'multi_replace_file_content', 'notebook_edit', 'notebook_execution', 'open_browser_url', 'read_browser_page', 'read_resource',
     'read_url_content', 'replace_file_content', 'run_command', 'run_workflow', 'schedule', 'search_marketplace', 'search_web', 'sed_file',
-    'send_command_input', 'send_message', 'view_file', 'read_file', 'write_to_file', 'edit_file', 'create_file', 'delete_file'];
-const AGY_DENY = [...AGY_TOOLS.map((t) => `${t}(*)`), 'command(*)', 'read(*)', 'write(*)', 'edit(*)', 'url(*)', 'browser(*)', 'mcp(*)'];
-const AGY_SAFE_STEPS = new Set(['user_input', 'agent_response', 'finish', 'planner_response', 'system']);
+    'send_command_input', 'send_message', 'swarm', 'view_file', 'read_file', 'write_file', 'write_to_file', 'edit_file', 'create_file', 'delete_file'];
+const AGY_DENY = [...AGY_TOOLS.map((t) => `${t}(*)`), 'command(*)', 'read(*)', 'write(*)', 'edit(*)', 'url(*)', 'browser(*)', 'mcp(*)', '*(*)'];
+const AGY_SAFE_STEPS = new Set(['user_input', 'agent_response', 'finish', 'planner_response', 'system', 'thinking', 'thought']);
+
+// ── active child tracking (สำหรับ graceful shutdown) ──
+const activeChildren = new Set();
+function killAllChildren() {
+    let n = 0;
+    for (const ch of activeChildren) {
+        try { ch.kill('SIGKILL'); n += 1; } catch (_) { /* gone */ }
+    }
+    activeChildren.clear();
+    return n;
+}
 
 // ── secret scrubbing ────────────────────────────────────
 let secretCache = { at: 0, list: [] };
+let extraSecrets = [];
+function setExtraSecrets(list) {
+    extraSecrets = (Array.isArray(list) ? list : []).filter((s) => typeof s === 'string' && s.length >= 12);
+    secretCache.at = 0;
+}
 function collectSecrets() {
     if (Date.now() - secretCache.at < 5 * 60 * 1000) return secretCache.list;
     const files = [CLAUDE_CREDS, path.join(HOME, '.gemini/antigravity-cli/antigravity-oauth-token')];
     try {
         for (const d of fs.readdirSync(path.join(HOME, '.agy-profiles'))) files.push(path.join(HOME, '.agy-profiles', d, '.gemini/antigravity-cli/antigravity-oauth-token'));
     } catch (_) { /* none */ }
-    const list = new Set();
+    const list = new Set(extraSecrets);
     for (const f of files) {
         try {
             const raw = fs.readFileSync(f, 'utf8');
@@ -58,12 +78,14 @@ function collectSecrets() {
         } catch (_) { /* ignore */ }
     }
     if (process.env.DEEPSEEK_API_KEY) list.add(process.env.DEEPSEEK_API_KEY);
+    const dk = deepseekKey();
+    if (dk) list.add(dk);
     secretCache = { at: Date.now(), list: [...list] };
     return secretCache.list;
 }
 function scrub(text) {
     let out = String(text || '');
-    for (const s of collectSecrets()) if (out.includes(s)) out = out.split(s).join('[REDACTED]');
+    for (const s of collectSecrets()) if (s && out.includes(s)) out = out.split(s).join('[REDACTED]');
     return out;
 }
 
@@ -143,6 +165,7 @@ function bwrapArgs({ home, binds, exe, exeInSandbox, workDir }) {
 function runSandboxed({ args, stdinData, onLine, signal, timeoutMs }) {
     return new Promise((resolve, reject) => {
         const child = spawn(BWRAP, args, { stdio: ['pipe', 'pipe', 'pipe'] });
+        activeChildren.add(child);
         let buf = '';
         let stderr = '';
         let killedReason = null;
@@ -175,8 +198,13 @@ function runSandboxed({ args, stdinData, onLine, signal, timeoutMs }) {
         });
         child.stderr.setEncoding('utf8');
         child.stderr.on('data', (c) => { if (stderr.length < 20000) stderr += c; });
-        child.on('error', (e) => { clearTimeout(timer); reject(new EngineError('spawn failed: ' + e.message)); });
+        child.on('error', (e) => {
+            activeChildren.delete(child);
+            clearTimeout(timer);
+            reject(new EngineError('spawn failed: ' + e.message));
+        });
         child.on('close', (code) => {
+            activeChildren.delete(child);
             clearTimeout(timer);
             if (signal) signal.removeEventListener('abort', onAbort);
             resolve({ code, stderr, killedReason });
@@ -201,7 +229,6 @@ async function runAgy(cand, req, { onDelta, signal, timeoutMs, agyConversationId
     const jsonSchema = req.response_format && req.response_format.type === 'json_schema' && req.response_format.json_schema && req.response_format.json_schema.schema;
     let prompt;
     if (agyConversationId) {
-        // ต่อเนื่องใน conversation เดิม → ส่งเฉพาะข้อความล่าสุดของ user (ลดขนาด prompt + ประหยัดเวลา)
         let lastUser = '';
         for (let i = req.messages.length - 1; i >= 0; i -= 1) {
             if (req.messages[i].role === 'user') { lastUser = contentToText(req.messages[i].content).trim(); break; }
@@ -228,8 +255,9 @@ async function runAgy(cand, req, { onDelta, signal, timeoutMs, agyConversationId
                 if (cid) conversationId = cid;
             } else if (ev.event === 'step_update' && ev.step_update) {
                 const s = ev.step_update;
+                // บล็อกทันทีเมื่อเห็นความพยายามเรียก tool (ไม่ต้องรอ state === 'DONE'!)
                 if (s.step_type === 'tool' || (s.tool_name && !AGY_SAFE_STEPS.has(s.step_type))) {
-                    if (s.state === 'DONE') return 'tool-executed'; // ไม่ควรเกิด — deny ทุกตัวแล้ว
+                    return 'tool-executed';
                 }
                 if (s.step_type === 'agent_response' && s.text_delta) {
                     const d = scrub(s.text_delta);
@@ -318,7 +346,7 @@ async function runClaude(cand, req, { onDelta, signal, timeoutMs }) {
     return { text, usage, finish };
 }
 
-// ── deepseek ────────────────────────────────────────────
+// ── Generic OpenAI-Compatible HTTP Engine (DeepSeek + Dynamic Upstreams) ──
 function deepseekKey() {
     if (process.env.DEEPSEEK_API_KEY) return process.env.DEEPSEEK_API_KEY.trim();
     try {
@@ -329,34 +357,107 @@ function deepseekKey() {
     return '';
 }
 
-const DS_PASSTHROUGH = ['temperature', 'top_p', 'max_tokens', 'stop', 'presence_penalty', 'frequency_penalty', 'response_format', 'tools', 'tool_choice', 'logprobs', 'top_logprobs'];
+const OPENAI_PASSTHROUGH = [
+    'temperature', 'top_p', 'max_tokens', 'max_completion_tokens', 'stop',
+    'presence_penalty', 'frequency_penalty', 'response_format', 'tools', 'tool_choice',
+    'parallel_tool_calls', 'logprobs', 'top_logprobs', 'seed', 'reasoning_effort'
+];
 
-async function runDeepseek(cand, req, { onDelta, onRawChunk, signal, timeoutMs }) {
-    const apiKey = deepseekKey();
-    if (!apiKey) throw new EngineError('DeepSeek API key not configured', { status: 503, retryable: true });
-    const body = { model: cand.model, messages: req.messages, stream: true, stream_options: { include_usage: true } };
-    for (const k of DS_PASSTHROUGH) if (req[k] !== undefined) body[k] = req[k];
+async function runOpenAICompat(cand, req, { onDelta, onRawChunk, signal, timeoutMs }) {
+    const isDeepseek = cand.engine === 'deepseek';
+    const baseUrl = String(cand.baseUrl || DEEPSEEK_BASE_URL).replace(/\/+$/, '');
+    const apiKey = isDeepseek ? deepseekKey() : (cand.apiKey || '');
+    if (isDeepseek && !apiKey) throw new EngineError('DeepSeek API key not configured', { status: 503, retryable: true });
+
+    const label = isDeepseek ? 'deepseek' : (cand.upstreamId || cand.account || 'upstream');
+    const buildBody = (withStreamOpts) => {
+        const body = { model: cand.model, messages: req.messages, stream: true };
+        if (withStreamOpts) body.stream_options = { include_usage: true };
+        for (const k of OPENAI_PASSTHROUGH) {
+            if (req[k] !== undefined) body[k] = req[k];
+        }
+        // compat: ถ้าลูกค้าส่ง max_completion_tokens มาแต่ไม่ส่ง max_tokens → map ไป max_tokens สำหรับ upstream เก่า
+        if (body.max_completion_tokens && !body.max_tokens) body.max_tokens = body.max_completion_tokens;
+        if (isDeepseek) delete body.max_completion_tokens;
+        return body;
+    };
+
+    const headers = { 'content-type': 'application/json', ...(cand.extraHeaders || {}) };
+    if (apiKey) headers.authorization = `Bearer ${apiKey}`;
+
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     const onAbort = () => ctrl.abort();
     if (signal) signal.addEventListener('abort', onAbort, { once: true });
+
+    const doFetch = async (withStreamOpts) => {
+        try {
+            return await fetch(`${baseUrl}/chat/completions`, {
+                method: 'POST', signal: ctrl.signal, headers,
+                body: JSON.stringify(buildBody(withStreamOpts))
+            });
+        } catch (e) {
+            throw new EngineError(`${label} fetch failed: ${e.message}`, { retryable: true, status: signal && signal.aborted ? 499 : 502 });
+        }
+    };
+
     let res;
     try {
-        res = await fetch(`${DEEPSEEK_BASE_URL}/chat/completions`, {
-            method: 'POST', signal: ctrl.signal,
-            headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
-            body: JSON.stringify(body)
-        });
+        res = await doFetch(true);
+        // บาง OpenAI-compat server (เช่น proxy เก่า) ปฏิเสธ stream_options ด้วย 400/422 → retry ครั้งเดียวโดยไม่ส่ง
+        if ((res.status === 400 || res.status === 422) && !isDeepseek) {
+            const errTxt = await res.text().catch(() => '');
+            if (/stream_options|unknown field|extra inputs/i.test(errTxt)) {
+                res = await doFetch(false);
+            } else {
+                clearTimeout(timer);
+                if (signal) signal.removeEventListener('abort', onAbort);
+                throw new EngineError(`${label} ${res.status}: ${errTxt.slice(0, 300)}`, { status: 400, retryable: false });
+            }
+        }
     } catch (e) {
         clearTimeout(timer);
-        throw new EngineError('deepseek fetch failed: ' + e.message, { retryable: true, status: signal && signal.aborted ? 499 : 502 });
+        if (signal) signal.removeEventListener('abort', onAbort);
+        throw e;
     }
+
     if (!res.ok) {
         clearTimeout(timer);
+        if (signal) signal.removeEventListener('abort', onAbort);
         const t = await res.text().catch(() => '');
-        throw new EngineError(`deepseek ${res.status}: ${t.slice(0, 300)}`, { quota: res.status === 402 || res.status === 429, retryable: res.status >= 500 || res.status === 429 || res.status === 402, status: res.status === 400 ? 400 : 502 });
+        const isQuota = res.status === 402 || res.status === 429 || QUOTA_RE.test(t);
+        const retryable = res.status >= 500 || res.status === 429 || res.status === 402 || res.status === 408;
+        throw new EngineError(`${label} ${res.status}: ${t.slice(0, 300)}`, { quota: isQuota, retryable, status: res.status === 400 ? 400 : 502 });
     }
+
+    // กรณีบาง upstream ตอบกลับเป็น JSON ปกติแทน SSE แม้ขอ stream: true
+    const ct = String(res.headers.get('content-type') || '').toLowerCase();
+    if (ct.includes('application/json')) {
+        try {
+            const j = await res.json();
+            const ch = j.choices && j.choices[0];
+            const msg = (ch && ch.message) || {};
+            const text = scrub(msg.content || '');
+            const reasoning = scrub(msg.reasoning_content || '');
+            if (reasoning) onRawChunk && onRawChunk({ reasoning_content: reasoning });
+            if (text) onDelta && onDelta(text);
+            const toolCalls = Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
+            if (toolCalls.length) onRawChunk && onRawChunk({ tool_calls: toolCalls });
+            const u = j.usage || {};
+            return {
+                text, reasoning,
+                usage: { in: u.prompt_tokens || 0, out: u.completion_tokens || 0 },
+                finish: (ch && ch.finish_reason) || (toolCalls.length ? 'tool_calls' : 'stop'),
+                toolCalls
+            };
+        } finally {
+            clearTimeout(timer);
+            if (signal) signal.removeEventListener('abort', onAbort);
+        }
+    }
+
     let text = '';
+    let reasoning = '';
     let usage = { in: 0, out: 0 };
     let finish = 'stop';
     const toolCalls = [];
@@ -374,15 +475,23 @@ async function runDeepseek(cand, req, { onDelta, onRawChunk, signal, timeoutMs }
                 if (data === '[DONE]') continue;
                 let j;
                 try { j = JSON.parse(data); } catch (_) { continue; }
+                if (j.error && j.error.message && !text && !toolCalls.length) {
+                    throw new EngineError(`${label} stream error: ${String(j.error.message).slice(0, 300)}`, { quota: QUOTA_RE.test(j.error.message), retryable: true });
+                }
                 if (j.usage) usage = { in: j.usage.prompt_tokens || 0, out: j.usage.completion_tokens || 0 };
                 const ch = j.choices && j.choices[0];
                 if (!ch) continue;
                 if (ch.finish_reason) finish = ch.finish_reason;
                 const delta = ch.delta || {};
+                if (delta.reasoning_content) {
+                    const rChunk = scrub(delta.reasoning_content);
+                    reasoning += rChunk;
+                    onRawChunk && onRawChunk({ reasoning_content: rChunk });
+                }
                 if (delta.tool_calls) {
                     for (const tc of delta.tool_calls) {
                         const i = tc.index || 0;
-                        toolCalls[i] = toolCalls[i] || { id: tc.id, type: 'function', function: { name: '', arguments: '' } };
+                        toolCalls[i] = toolCalls[i] || { id: tc.id || `call_${i}`, type: 'function', function: { name: '', arguments: '' } };
                         if (tc.id) toolCalls[i].id = tc.id;
                         if (tc.function && tc.function.name) toolCalls[i].function.name += tc.function.name;
                         if (tc.function && tc.function.arguments) toolCalls[i].function.arguments += tc.function.arguments;
@@ -390,24 +499,36 @@ async function runDeepseek(cand, req, { onDelta, onRawChunk, signal, timeoutMs }
                     onRawChunk && onRawChunk({ tool_calls: delta.tool_calls });
                 }
                 if (delta.content) {
-                    text += delta.content;
-                    onDelta && onDelta(delta.content);
+                    const cChunk = scrub(delta.content);
+                    text += cChunk;
+                    onDelta && onDelta(cChunk);
                 }
             }
         }
     } catch (e) {
-        if (!text) throw new EngineError('deepseek stream failed: ' + e.message, { retryable: true, status: signal && signal.aborted ? 499 : 502 });
+        if (e instanceof EngineError) throw e;
+        if (!text && !toolCalls.length) throw new EngineError(`${label} stream failed: ${e.message}`, { retryable: true, status: signal && signal.aborted ? 499 : 502 });
     } finally {
         clearTimeout(timer);
         if (signal) signal.removeEventListener('abort', onAbort);
     }
-    return { text, usage, finish, toolCalls: toolCalls.filter(Boolean) };
+    // ถ้า upstream ไม่คืน usage → ประมาณค่า tokens ให้ไม่เป็น 0
+    if (!usage.in && !usage.out) {
+        const inChars = (req.messages || []).reduce((n, m) => n + contentToText(m.content).length, 0);
+        usage = { in: Math.max(1, Math.ceil(inChars / 4)), out: Math.max(1, Math.ceil((text.length + reasoning.length) / 4)) };
+    }
+    return { text, reasoning, usage, finish, toolCalls: toolCalls.filter(Boolean) };
+}
+
+function runDeepseek(cand, req, opts) {
+    return runOpenAICompat({ ...cand, engine: 'deepseek', baseUrl: DEEPSEEK_BASE_URL }, req, opts);
 }
 
 function run(cand, req, opts) {
     if (cand.engine === 'agy') return runAgy(cand, req, opts);
     if (cand.engine === 'claude') return runClaude(cand, req, opts);
     if (cand.engine === 'deepseek') return runDeepseek(cand, req, opts);
+    if (cand.engine === 'openai-compat') return runOpenAICompat(cand, req, opts);
     return Promise.reject(new EngineError('unknown engine ' + cand.engine));
 }
 
@@ -436,4 +557,9 @@ async function cleanupSandbox(maxAgeMs = 60 * 60 * 1000) {
     }
 }
 
-module.exports = { run, runAgy, runClaude, runDeepseek, EngineError, flattenMessages, extractImages, contentToText, scrub, cleanupSandbox, deepseekKey, AGY_DENY, QUOTA_RE, bwrapArgs };
+module.exports = {
+    run, runAgy, runClaude, runDeepseek, runOpenAICompat,
+    EngineError, flattenMessages, extractImages, contentToText,
+    scrub, setExtraSecrets, cleanupSandbox, killAllChildren, activeChildren,
+    deepseekKey, AGY_DENY, QUOTA_RE, bwrapArgs
+};

@@ -238,3 +238,184 @@ test('selectCandidates: offline model returns 503 with alternative suggestions',
         if (savedFlash) catalog.MODELS['gemini-flash'] = savedFlash;
     }
 });
+
+
+// ── v2 Dynamic & Resilience tests ───────────────────────
+const health = require('../lib/health');
+const upstreamsLib = require('../lib/upstreams');
+
+test('health: circuit breaker opens on consecutive failures & quota error, tracks latency, resets cleanly', () => {
+    health.reset('*');
+    const candA = { engine: 'agy', model: 'gemini-4-hydrogen-low', account: 'g1', pool: 'gemini' };
+    const candB = { engine: 'agy', model: 'gemini-4-hydrogen-low', account: 'g2', pool: 'gemini' };
+    health.recordSuccess(candB, 120);
+    health.recordSuccess(candB, 280);
+    // 3 non-quota failures open target circuit
+    health.recordFailure(candA, { message: 'boom' }, { failureThreshold: 3, cooldownSec: 60 });
+    health.recordFailure(candA, { message: 'boom' }, { failureThreshold: 3, cooldownSec: 60 });
+    assert.strictEqual(health.isAvailable(candA).allowed, true);
+    health.recordFailure(candA, { message: 'boom' }, { failureThreshold: 3, cooldownSec: 60 });
+    assert.strictEqual(health.isAvailable(candA).allowed, false);
+    const ranked = health.filterAndRank([candA, candB]);
+    assert.deepStrictEqual(ranked.ready.map((c) => c.account), ['g2']);
+    assert.strictEqual(ranked.skipped.length, 1);
+    // Quota error opens pool immediately on 1st failure
+    health.recordFailure(candB, { message: '429 quota', quota: true }, { failureThreshold: 3, quotaCooldownSec: 120 });
+    assert.strictEqual(health.isAvailable(candB).allowed, false);
+    const snap = health.snapshot();
+    assert.ok(snap.openCount >= 2);
+    health.reset('*');
+    assert.strictEqual(health.isAvailable(candA).allowed, true);
+    assert.strictEqual(health.isAvailable(candB).allowed, true);
+});
+
+test('dynamic pricing: unlocked for arbitrary new models and deletion via null', () => {
+    const c1 = store.setConfig({ prices: { 'or-llama-4': { in: 0.25, out: 0.75 } } });
+    assert.deepStrictEqual(c1.prices['or-llama-4'], { in: 0.25, out: 0.75 });
+    assert.ok(c1.prices['deepseek-flash']);
+    const c2 = store.setConfig({ prices: { 'or-llama-4': null } });
+    assert.strictEqual(c2.prices['or-llama-4'], undefined);
+});
+
+test('smart model resolution: aliases, raw upstream target ids, and industry name normalization', () => {
+    const rAlias = catalog.resolveModelName('gpt-4o', { aliases: { 'gpt-4o': 'auto' }, smartFallback: true });
+    assert.strictEqual(rAlias.id, 'auto');
+    assert.strictEqual(rAlias.via, 'alias');
+
+    const rRaw = catalog.resolveModelName('gemini-4-neon-high', { aliases: {}, smartFallback: true });
+    assert.strictEqual(rRaw.id, 'gemini-neon');
+    assert.strictEqual(rRaw.effort, 'high');
+    assert.strictEqual(rRaw.via, 'raw-target');
+
+    const rSmart1 = catalog.resolveModelName('claude-3-5-sonnet-20241022', { aliases: {}, smartFallback: true });
+    assert.strictEqual(rSmart1.id, 'claude-sonnet');
+    assert.strictEqual(rSmart1.via, 'smart-fallback');
+
+    const rSmart2 = catalog.resolveModelName('deepseek-chat', { aliases: {}, smartFallback: true });
+    assert.strictEqual(rSmart2.id, 'deepseek-flash');
+});
+
+test('anthropic conversion preserves tools, tool_choice, tool_use, tool_result and session_id', () => {
+    const o = anthropicToOpenAI({
+        model: 'auto',
+        session_id: 'sess-42',
+        tools: [{ name: 'get_weather', description: 'weather', input_schema: { type: 'object', properties: { city: { type: 'string' } } } }],
+        tool_choice: { type: 'tool', name: 'get_weather' },
+        messages: [
+            { role: 'user', content: 'weather?' },
+            { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_1', name: 'get_weather', input: { city: 'BKK' } }] },
+            { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: '32C' }] }
+        ]
+    });
+    assert.strictEqual(o.session_id, 'sess-42');
+    assert.strictEqual(o.tools[0].function.name, 'get_weather');
+    assert.deepStrictEqual(o.tool_choice, { type: 'function', function: { name: 'get_weather' } });
+    assert.strictEqual(o.messages[1].tool_calls[0].id, 'toolu_1');
+    assert.strictEqual(o.messages[2].role, 'tool');
+    assert.strictEqual(o.messages[2].tool_call_id, 'toolu_1');
+});
+
+test('AGY_DENY includes wildcard *(*) to block future unknown tools', () => {
+    assert.ok(engines.AGY_DENY.includes('*(*)'));
+});
+
+test('dynamic OpenAI-compat upstream: auto-discovery, OpenAI chat + streaming + tools, GET /v1/models/:id, and Anthropic tool_use', async () => {
+    const http = require('http');
+    const { handlePublic } = require('../server');
+    health.reset('*');
+
+    // Mock upstream OpenAI-compatible server
+    const upSrv = http.createServer((req, res) => {
+        if (req.url === '/v1/models' && req.method === 'GET') {
+            res.writeHead(200, { 'content-type': 'application/json' });
+            return res.end(JSON.stringify({
+                object: 'list',
+                data: [
+                    { id: 'mock-fast', owned_by: 'mock', supports_vision: true, supports_tools: true }
+                ]
+            }));
+        }
+        if (req.url === '/v1/chat/completions' && req.method === 'POST') {
+            let raw = '';
+            req.on('data', (c) => { raw += c; });
+            req.on('end', () => {
+                const body = JSON.parse(raw || '{}');
+                res.writeHead(200, { 'content-type': 'text/event-stream' });
+                if (body.tools && body.tools.length) {
+                    res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: 'call_abc', type: 'function', function: { name: body.tools[0].function.name, arguments: '{"city":"Bangkok"}' } }] }, finish_reason: 'tool_calls' }] })}\n\n`);
+                } else {
+                    res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { reasoning_content: 'thinking...', content: 'hello from mock' }, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 5 } })}\n\n`);
+                }
+                res.write('data: [DONE]\n\n');
+                res.end();
+            });
+            return;
+        }
+        res.writeHead(404); res.end();
+    });
+    await new Promise((r) => upSrv.listen(0, '127.0.0.1', r));
+    const upPort = upSrv.address().port;
+
+    // Register dynamic upstream in store + refresh
+    const up = upstreamsLib.sanitizeUpstream({
+        id: 'mock-up', name: 'Mock Upstream', baseUrl: `http://127.0.0.1:${upPort}/v1`,
+        enabled: true, autoDiscover: true, paid: false, prefix: 'm-', includeInAutoCheap: true
+    });
+    store.setConfig({ customUpstreams: [up], modelAliases: { 'my-custom-alias': 'm-mock-fast' } });
+    catalog.setUpstreams([up]);
+    await catalog.refreshUpstreams({ force: true });
+    assert.ok(catalog.MODELS['m-mock-fast'], 'discovered model should be in catalog.MODELS');
+
+    const { secret } = store.createKey({ name: 'up-tester', models: ['*'], allowPaid: false });
+    const gwSrv = http.createServer((req, res) => handlePublic(req, res));
+    await new Promise((r) => gwSrv.listen(0, '127.0.0.1', r));
+    const gwPort = gwSrv.address().port;
+
+    const reqJson = (method, p, body, headers = {}) => new Promise((resolve, reject) => {
+        const data = body ? Buffer.from(JSON.stringify(body)) : null;
+        const r = http.request({
+            hostname: '127.0.0.1', port: gwPort, path: p, method,
+            headers: { authorization: `Bearer ${secret}`, ...(data ? { 'content-type': 'application/json', 'content-length': data.length } : {}), ...headers }
+        }, (resp) => {
+            let b = ''; resp.on('data', (c) => { b += c; });
+            resp.on('end', () => resolve({ status: resp.statusCode, headers: resp.headers, json: JSON.parse(b) }));
+        });
+        r.on('error', reject);
+        if (data) r.end(data); else r.end();
+    });
+
+    try {
+        // 1. GET /v1/models/:id via alias
+        const m1 = await reqJson('GET', '/v1/models/my-custom-alias');
+        assert.strictEqual(m1.status, 200);
+        assert.strictEqual(m1.json.id, 'm-mock-fast');
+        assert.strictEqual(m1.json.function_calling, true);
+        assert.strictEqual(m1.json.vision, true);
+
+        // 2. POST /v1/chat/completions via alias → reasoning_content + text + headers
+        const c1 = await reqJson('POST', '/v1/chat/completions', { model: 'my-custom-alias', messages: [{ role: 'user', content: 'hi' }] });
+        assert.strictEqual(c1.status, 200);
+        assert.strictEqual(c1.json.choices[0].message.content, 'hello from mock');
+        assert.strictEqual(c1.json.choices[0].message.reasoning_content, 'thinking...');
+        assert.strictEqual(c1.headers['x-gateway-resolved-model'], 'm-mock-fast');
+        assert.ok(c1.headers['x-request-id']);
+
+        // 3. POST /v1/messages (Anthropic) with tool calling on dynamic upstream
+        const a1 = await reqJson('POST', '/v1/messages', {
+            model: 'm-mock-fast',
+            max_tokens: 128,
+            tools: [{ name: 'get_weather', description: 'w', input_schema: { type: 'object', properties: { city: { type: 'string' } } } }],
+            messages: [{ role: 'user', content: 'weather in BKK?' }]
+        }, { 'x-api-key': secret });
+        assert.strictEqual(a1.status, 200);
+        assert.strictEqual(a1.json.stop_reason, 'tool_use');
+        assert.strictEqual(a1.json.content[0].type, 'tool_use');
+        assert.strictEqual(a1.json.content[0].name, 'get_weather');
+        assert.deepStrictEqual(a1.json.content[0].input, { city: 'Bangkok' });
+    } finally {
+        store.setConfig({ customUpstreams: [], modelAliases: {} });
+        catalog.setUpstreams([]);
+        await new Promise((r) => gwSrv.close(r));
+        await new Promise((r) => upSrv.close(r));
+    }
+});

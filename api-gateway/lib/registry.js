@@ -1,14 +1,13 @@
 'use strict';
 /**
- * 🧭 Dynamic model catalog builder — แปลง Model Registry ของ lab-dashboard (`/api/model-registry`)
- * เป็นรายการโมเดลที่ gateway "ปล่อยได้จริง" ณ ตอนนี้ (pure function ไม่มี I/O → เทสต์ง่าย)
+ * 🧭 Dynamic model catalog builder — ผสาน Model Registry ของ lab-dashboard (`/api/model-registry`)
+ * + Dynamic OpenAI-Compatible Upstreams (`lib/upstreams.js`) เป็นรายการโมเดลที่ gateway "ปล่อยได้จริง"
+ * (pure function ไม่มี I/O → เทสต์ง่าย)
  *
- * แหล่งความจริง = registry ที่ dashboard สแกน `agy models` จากทุกบัญชีเป็นระยะ:
- *   - โมเดลใหม่ที่ค้นพบ + ผ่านเกณฑ์ (status active)  → ปล่อยให้อัตโนมัติ (ชื่อ public id = ชื่อ family)
- *   - โมเดลที่หายจาก agy (missing) / ถูกปิดใน registry (disabled) → ถอดออกจากเส้นทางจริง แสดงเป็น "ใช้ไม่ได้"
- *   - โมเดลรอพิจารณา (pending) / ถูกปฏิเสธ (rejected) → ไม่ปล่อย (ดูได้ในหน้า admin)
- *   - โมเดลที่ไม่ใช่แชท (orchestrator, image, embedding ...) → ไม่ปล่อยโดยค่าเริ่มต้น เจ้าของบังคับเปิดได้ (override = on)
- *   - เจ้าของสั่ง override: on (บังคับปล่อย) / off (ไม่ปล่อย) / auto (ตามระบบ — ค่าเริ่มต้น)
+ * แหล่งความจริง:
+ *   1. Model Registry ของ lab-dashboard (`agy`, `claude-code`, `deepseek`)
+ *   2. Dynamic Custom Upstreams (Ollama, Gemini Web Proxy, OpenRouter, Groq, OpenAI, vLLM ฯลฯ)
+ *   3. Owner overrides: on (บังคับปล่อย) / off (ไม่ปล่อย) / auto (ตามระบบ)
  */
 
 const EFFORT_ORDER = ['low', 'medium', 'high', 'xhigh'];
@@ -26,7 +25,8 @@ const REASON_TEXT = {
     pending: 'ค้นพบใหม่ รอตรวจสอบ/อนุมัติใน Model Registry',
     'non-chat': 'ไม่ใช่โมเดลแชททั่วไป (เช่น orchestrator/image) — ปิดไว้ตามค่าเริ่มต้น',
     'admin-off': 'เจ้าของสั่งปิดไม่ปล่อย',
-    'no-account': 'ไม่มีบัญชีที่พร้อมใช้รุ่นนี้'
+    'no-account': 'ไม่มีบัญชีที่พร้อมใช้รุ่นนี้',
+    'upstream-down': 'Upstream ปลายทางเชื่อมต่อไม่ได้ในขณะนี้'
 };
 
 function publicIdOf(entry) {
@@ -55,15 +55,20 @@ function cleanLabel(name, fallback) {
     return s || fallback;
 }
 
-function inferOwner(id) {
-    if (/^(gemini|gemma)/.test(id)) return 'google';
-    if (/^claude/.test(id)) return 'anthropic';
-    if (/^(gpt|o\d)/.test(id)) return 'openai';
-    if (/^deepseek/.test(id)) return 'deepseek';
-    return 'unknown';
+function inferOwner(id, fallback = 'unknown') {
+    const s = String(id || '').toLowerCase();
+    if (/^(gemini|gemma)/.test(s)) return 'google';
+    if (/^claude/.test(s)) return 'anthropic';
+    if (/^(gpt|o\d)/.test(s)) return 'openai';
+    if (/^deepseek/.test(s)) return 'deepseek';
+    if (/^llama|meta/.test(s)) return 'meta';
+    if (/^qwen/.test(s)) return 'alibaba';
+    if (/^mistral|mixtral|pixtral/.test(s)) return 'mistral';
+    return fallback;
 }
 
 function groupFor(targets, paid) {
+    if (targets.some((t) => t.engine === 'openai-compat')) return 'upstream';
     if (paid) return 'deepseek';
     const pool = targets[0] && targets[0].pool;
     if (pool === 'gemini' || pool === 'argon') return 'gemini';
@@ -79,6 +84,16 @@ function bestForFromQ(q) {
     if (code >= 85) return 'โค้ด, วิเคราะห์เอกสาร, แชททั่วไป';
     if (chat >= 78) return 'แชททั่วไป, ถาม-ตอบ, สรุป';
     return 'งานเบาทั่วไป';
+}
+
+function extractPricing(entries) {
+    for (const e of entries) {
+        const p = e && e.research && e.research.pricing;
+        if (p && Number.isFinite(Number(p.inputUsdPer1M)) && Number.isFinite(Number(p.outputUsdPer1M))) {
+            return { in: Number(p.inputUsdPer1M), out: Number(p.outputUsdPer1M) };
+        }
+    }
+    return null;
 }
 
 /** จัดกลุ่ม entry ของ registry ตาม public id */
@@ -125,7 +140,6 @@ function buildTargets(entries, baseDef) {
     if (cc.length) {
         const bt = baseTarget('claude');
         const fam = String(cc[0].family || cc[0].id);
-        // ระดับ effort ของ Claude CLI ตรวจจาก registry ไม่ได้แน่นอน → ถ้ามีแม่แบบให้ยึดตามนั้น (กัน haiku ได้ xhigh ที่ใช้ไม่ได้จริง)
         const efforts = sortEfforts(cc.map((e) => variantOf(e.id)).filter(Boolean));
         const effs = bt.efforts || (efforts.length ? efforts : ['low', 'medium', 'high']);
         targets.push({
@@ -136,7 +150,12 @@ function buildTargets(entries, baseDef) {
 
     for (const e of entries.filter((x) => x.engine === 'deepseek')) {
         const bt = baseTarget('deepseek');
-        targets.push({ engine: 'deepseek', model: e.id, pool: 'deepseek', vision: Boolean(bt.vision) });
+        const pricing = extractPricing([e]);
+        const vision = Boolean(bt.vision || (e.capabilities && e.capabilities.vision));
+        targets.push({
+            engine: 'deepseek', model: e.id, pool: 'deepseek', vision, tools: true,
+            ...(pricing ? { pricing } : {})
+        });
     }
     return targets;
 }
@@ -146,15 +165,18 @@ function buildTargets(entries, baseDef) {
  * @param {object} p.baseModels  แม่แบบโมเดลที่เขียนมือ (label/desc/ลำดับ fallback)
  * @param {object} p.baseInfo    แม่แบบคำอธิบาย
  * @param {object|null} p.registry  ผลจาก /api/model-registry (null = ยังไม่รู้ → ใช้ base ทั้งหมด)
+ * @param {Array} p.upstreamModels  รายการจาก upstreamsLib.buildUpstreamEntries(upstreams)
  * @param {object} p.overrides   { [publicId]: 'on' | 'off' }
  * @param {string[]} p.baseCheapOrder
  */
-function buildModels({ baseModels, baseInfo, registry, overrides = {}, baseCheapOrder = [] }) {
+function buildModels({ baseModels, baseInfo, registry, upstreamModels = [], overrides = {}, baseCheapOrder = [] }) {
     const models = {};
     const info = {};
     const offline = {};
     const inventory = [];
     const familyToPublic = {};
+    const rawModelToPublic = {}; // map raw upstream id (เช่น "gemini-4-neon-high") → { id: "gemini-neon", effort: "high" }
+    const discoveredPricing = {}; // { [modelId]: { in, out } }
     const hasRegistry = Boolean(registry && registry.models && Object.keys(registry.models).length);
 
     const grouped = hasRegistry ? groupEntries(registry.models) : new Map();
@@ -175,13 +197,13 @@ function buildModels({ baseModels, baseInfo, registry, overrides = {}, baseCheap
         const q = (ref && ref.suggested && ref.suggested.q) || null;
         const costs = entries.map((e) => e.suggested && Number(e.suggested.cost)).filter((n) => Number.isFinite(n) && n > 0);
         const cost = costs.length ? Math.min(...costs) : null;
+        const regPrice = extractPricing(entries);
+        if (regPrice) discoveredPricing[pid] = regPrice;
 
-        // ตัดสินใจว่า "ปล่อยได้ไหม"
         let targets;
         let state; // exposed | offline | hidden
         let reason = null;
         if (!entries.length) {
-            // registry ไม่รู้จัก → ไม่บล็อก (เหมือน isModelUsable ของ router) ใช้ base เดิม
             targets = baseDef ? baseDef.targets : [];
             state = targets.length ? 'exposed' : 'hidden';
         } else if (usable.length) {
@@ -214,7 +236,19 @@ function buildModels({ baseModels, baseInfo, registry, overrides = {}, baseCheap
         if (state === 'exposed') {
             models[pid] = def;
             info[pid] = meta;
-            for (const e of usable) if (e.engine !== 'deepseek') familyToPublic[e.family || e.id] = pid;
+            for (const e of usable) {
+                if (e.engine !== 'deepseek') familyToPublic[e.family || e.id] = pid;
+                const v = variantOf(e.id);
+                rawModelToPublic[String(e.id).toLowerCase()] = { id: pid, effort: v };
+            }
+            // map จาก targets ด้วย (กรณีใช้ base โดยยังไม่มี registry)
+            for (const t of targets) {
+                if (t.prefix && Array.isArray(t.efforts)) {
+                    for (const ef of t.efforts) rawModelToPublic[`${t.prefix}${ef}`.toLowerCase()] = { id: pid, effort: ef };
+                } else if (t.model) {
+                    rawModelToPublic[String(t.model).toLowerCase()] = { id: pid, effort: null };
+                }
+            }
         } else if (state === 'offline') {
             offline[pid] = { ...def, reason, reasonText: REASON_TEXT[reason], targets: [] };
             info[pid] = meta;
@@ -228,24 +262,108 @@ function buildModels({ baseModels, baseInfo, registry, overrides = {}, baseCheap
             engines: [...new Set((state === 'exposed' ? targets : entries).map((t) => (t.engine === 'claude-code' ? 'claude' : t.engine)))],
             efforts: sortEfforts(targets.flatMap((t) => t.efforts || [])),
             accounts, paid, group: meta.group,
-            q: q || null, cost, firstSeen: first ? first.firstSeen : null, lastSeen
+            q: q || null, cost, pricing: regPrice,
+            firstSeen: first ? first.firstSeen : null, lastSeen
         });
     }
 
-    // ── auto-cheap แบบ dynamic: ตามลำดับ base ที่ยังออนไลน์ + โมเดลใหม่ที่ราคาถูก (ไม่จ่ายเงิน) ก่อนตัวจ่ายเงิน ──
+    // ── ผสานโมเดลจาก Dynamic OpenAI-Compatible Upstreams ──
+    const upByPid = new Map();
+    for (const um of upstreamModels || []) {
+        if (!um || !um.publicId || !um.upstream) continue;
+        const pid = String(um.publicId).toLowerCase();
+        if (!PUBLIC_ID_RE.test(pid) || RESERVED_IDS.has(pid)) continue;
+        if (!upByPid.has(pid)) upByPid.set(pid, []);
+        upByPid.get(pid).push(um);
+    }
+
+    const upstreamCheapExtras = [];
+    for (const [pid, items] of upByPid.entries()) {
+        items.sort((a, b) => (a.upstream.priority ?? 50) - (b.upstream.priority ?? 50));
+        const ov = overrides[pid] === 'on' || overrides[pid] === 'off' ? overrides[pid] : 'auto';
+        const upTargets = items.map((it) => ({
+            engine: 'openai-compat',
+            upstreamId: it.upstream.id,
+            upstreamName: it.upstream.name,
+            baseUrl: it.upstream.baseUrl,
+            model: it.upstreamModel,
+            pool: `upstream:${it.upstream.id}`,
+            paid: Boolean(it.upstream.paid),
+            vision: Boolean(it.vision),
+            tools: Boolean(it.tools),
+            pricing: it.pricing || it.upstream.defaultPricing || { in: 0, out: 0 },
+            extraHeaders: it.upstream.extraHeaders || {}
+        }));
+
+        if (models[pid]) {
+            // ถ้ามี public id นี้อยู่แล้ว (เช่น ชื่อเดียวกับโมเดลใน registry) → เพิ่มเป็น fallback target ต่อท้าย
+            models[pid].targets = [...models[pid].targets, ...upTargets];
+            const invItem = inventory.find((x) => x.id === pid);
+            if (invItem) {
+                for (const t of upTargets) {
+                    if (!invItem.engines.includes(`upstream:${t.upstreamId}`)) invItem.engines.push(`upstream:${t.upstreamId}`);
+                }
+            }
+            continue;
+        }
+
+        const primary = items[0];
+        const state = ov === 'off' ? 'hidden' : 'exposed';
+        const reason = ov === 'off' ? 'admin-off' : null;
+        const paid = upTargets.every((t) => t.paid);
+        const provider = inferOwner(pid, primary.ownedBy || primary.upstream.id);
+        const label = cleanLabel(primary.label, pid);
+        const pricing = primary.pricing && (primary.pricing.in > 0 || primary.pricing.out > 0) ? primary.pricing : null;
+        if (pricing) discoveredPricing[pid] = pricing;
+
+        const meta = {
+            group: 'upstream',
+            desc: `${label} · ผ่าน Dynamic Upstream "${primary.upstream.name}"${primary.vision ? ' (รองรับรูป)' : ''}${primary.tools ? ' (รองรับ tools)' : ''}`,
+            bestFor: primary.tools ? 'แชท, Agent / Function calling' : 'แชททั่วไป, เชื่อมต่อจาก Upstream ภายนอก',
+            speed: 'ขึ้นกับ Upstream'
+        };
+
+        if (state === 'exposed') {
+            models[pid] = { label, owned_by: provider, paid, discovered: true, upstream: true, targets: upTargets };
+            info[pid] = meta;
+            for (const t of upTargets) {
+                rawModelToPublic[String(t.model).toLowerCase()] = { id: pid, effort: null };
+            }
+            if (items.some((it) => it.upstream.includeInAutoCheap) && !paid) {
+                upstreamCheapExtras.push(pid);
+            }
+        }
+
+        inventory.push({
+            id: pid, label, provider, discovered: true, upstream: true,
+            state, reason, reasonText: reason ? REASON_TEXT[reason] : null,
+            override: ov, nonChat: false,
+            registryStatus: ['upstream'],
+            engines: [...new Set(upTargets.map((t) => `upstream:${t.upstreamId}`))],
+            efforts: [],
+            accounts: [...new Set(upTargets.map((t) => t.upstreamId))],
+            paid, group: 'upstream',
+            q: null, cost: null, pricing,
+            firstSeen: null, lastSeen: null
+        });
+    }
+
+    // ── auto-cheap แบบ dynamic: ตามลำดับ base ที่ยังออนไลน์ + โมเดลใหม่ที่ราคาถูก (ไม่จ่ายเงิน) + upstream ที่เลือกให้เข้า auto-cheap ก่อนตัวจ่ายเงิน ──
     const nameId = (n) => String(n).split(':')[0];
     const cheap = baseCheapOrder.filter((n) => models[nameId(n)]);
     const seen = new Set(cheap.map(nameId));
     const extras = inventory
-        .filter((x) => x.state === 'exposed' && x.discovered && !x.paid && !seen.has(x.id) && x.cost !== null && x.cost <= CHEAP_MAX_COST)
+        .filter((x) => x.state === 'exposed' && x.discovered && !x.upstream && !x.paid && !seen.has(x.id) && x.cost !== null && x.cost <= CHEAP_MAX_COST)
         .sort((a, b) => a.cost - b.cost)
         .map((x) => (models[x.id].targets[0].efforts && models[x.id].targets[0].efforts.includes('low') ? `${x.id}:low` : x.id));
+    for (const id of extras.map(nameId)) seen.add(id);
+    const upExtras = upstreamCheapExtras.filter((id) => !seen.has(id));
     const freeTail = cheap.filter((n) => !models[nameId(n)].paid);
     const paidTail = cheap.filter((n) => models[nameId(n)].paid);
-    const cheapOrder = [...freeTail, ...extras, ...paidTail];
+    const cheapOrder = [...freeTail, ...extras, ...upExtras, ...paidTail];
 
     inventory.sort((a, b) => ({ exposed: 0, offline: 1, hidden: 2 }[a.state] - { exposed: 0, offline: 1, hidden: 2 }[b.state]) || a.id.localeCompare(b.id));
-    return { models, info, offline, inventory, familyToPublic, cheapOrder, hasRegistry };
+    return { models, info, offline, inventory, familyToPublic, rawModelToPublic, discoveredPricing, cheapOrder, hasRegistry };
 }
 
 module.exports = { buildModels, publicIdOf, variantOf, REASON_TEXT, NON_CHAT_RE, CHEAP_MAX_COST };

@@ -26,15 +26,27 @@
     applyNoPtr();
   }
 
+  // Activate keep-awake & strict overscroll lock only on individual game pages (not the scrollable /games hub)
+  const isGamePage = /\/games\/.+\.html/i.test(window.location.pathname);
+
   // Inject shared Android-friendly CSS (safe areas, no text selection, crisp touch, glass polish)
   const SHELL_CSS = `
     html, body {
-      overscroll-behavior: none;
       -webkit-tap-highlight-color: transparent;
       -webkit-touch-callout: none;
+    }
+    ${isGamePage ? `
+    html, body {
+      overscroll-behavior: none;
       user-select: none;
       -webkit-user-select: none;
     }
+    ` : `
+    html, body {
+      overscroll-behavior-y: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+    `}
     input, textarea, select {
       user-select: auto;
       -webkit-user-select: auto;
@@ -99,8 +111,6 @@
     }
   }
 
-  // Activate keep-awake on game pages (not on hub unless explicitly requested)
-  const isGamePage = /\/games\/.+\.html/i.test(window.location.pathname);
   if (isGamePage) {
     setKeepAwake(true);
     document.addEventListener('visibilitychange', () => {

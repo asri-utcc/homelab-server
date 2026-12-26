@@ -19,18 +19,25 @@
   box-sizing: border-box;
 }
 
-html,
+html {
+  margin: 0;
+  padding: 0;
+  background: var(--gz-bg);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
 body {
   margin: 0;
   padding: 0;
   min-height: 100%;
   max-width: 100%;
-  overflow-x: hidden;
+  overflow-x: clip;
   background: var(--gz-bg);
   color: var(--gz-text);
   font-family: 'Noto Sans Thai', system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
-  touch-action: pan-y;
+  touch-action: auto;
 }
 
 /* Keep the game table and mobile controls clear of global dashboard floating search FAB */

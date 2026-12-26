@@ -3,184 +3,31 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>Zen Block 8×8 — ต่อบล็อกคลายเครียด | Homelab Game Zone</title>
+  <meta name="theme-color" content="#0d0c2b">
+  <title>Block Candy 8×8 — Homelab Game Zone</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;500;600;700;800&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/games/gz-theme.css?v=3">
   <style>
     :root {
-      --bg: #070a10;
-      --surface: rgba(14, 20, 30, 0.9);
-      --border: rgba(245, 196, 81, 0.22);
-      --border-soft: rgba(148, 163, 184, 0.16);
-      --gold: #f5c451;
-      --emerald: #34d399;
-      --text: #f1f5f9;
-      --muted: #94a3b8;
-      --shadow: 0 18px 45px rgba(0, 0, 0, 0.55);
+      --acc: #f472b6;
+      --acc-2: #fb923c;
+      --acc-rgb: 244, 114, 182;
+      --acc-ink: #ffffff;
     }
 
-    * { box-sizing: border-box; }
-
-    html, body {
-      margin: 0;
-      padding: 0;
-      min-height: 100%;
-      background: var(--bg);
-      color: var(--text);
-      font-family: 'Noto Sans Thai', system-ui, -apple-system, sans-serif;
-      -webkit-font-smoothing: antialiased;
-      overflow-x: hidden;
-      touch-action: pan-y;
-    }
-
-    #lab-sticky-search, .lab-sticky-search { display: none !important; }
-    .hidden { display: none !important; }
-
-    .ambient {
-      position: fixed;
-      inset: 0;
-      pointer-events: none;
-      z-index: 0;
-      background:
-        radial-gradient(ellipse 65% 45% at 50% 0%, rgba(13, 74, 43, 0.36), transparent 70%),
-        radial-gradient(circle at 15% 22%, rgba(245, 196, 81, 0.08), transparent 45%),
-        radial-gradient(circle at 85% 80%, rgba(16, 185, 129, 0.08), transparent 45%);
-    }
-
-    .topbar {
-      position: sticky;
-      top: 0;
-      z-index: 30;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      padding: 10px 18px;
-      background: rgba(7, 10, 16, 0.88);
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
-      border-bottom: 1px solid var(--border);
-    }
-
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      min-width: 0;
-      flex: 1 1 auto;
-    }
-
-    .brand > div {
-      min-width: 0;
-      overflow: hidden;
-    }
-
-    .brand__icon {
-      width: 38px;
-      height: 38px;
-      flex-shrink: 0;
-      display: grid;
-      place-items: center;
-      border-radius: 10px;
-      font-size: 20px;
-      background: linear-gradient(135deg, rgba(245, 196, 81, 0.22), rgba(13, 74, 43, 0.5));
-      border: 1px solid var(--border);
-    }
-
-    .brand__title {
-      margin: 0;
-      font-size: 16px;
-      font-weight: 700;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    .brand__sub {
-      display: block;
-      font-size: 11px;
-      color: var(--gold);
-      opacity: 0.9;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .topbar__actions {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: nowrap;
-      flex-shrink: 0;
-    }
-
-    .btn {
-      appearance: none;
-      border: 1px solid var(--border-soft);
-      background: rgba(255, 255, 255, 0.05);
-      color: var(--text);
-      font-family: inherit;
-      font-size: 13px;
-      font-weight: 600;
-      padding: 7px 12px;
-      border-radius: 10px;
-      cursor: pointer;
-      text-decoration: none;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      transition: transform 0.14s ease, background 0.15s ease, border-color 0.15s ease;
-      touch-action: manipulation;
-    }
-
-    .btn:hover { background: rgba(255, 255, 255, 0.11); border-color: rgba(245, 196, 81, 0.42); transform: translateY(-1px); }
-
-    .btn--gold {
-      background: linear-gradient(135deg, #f5c451, #d49724);
-      color: #111827;
-      border-color: rgba(254, 240, 138, 0.5);
-    }
-
-    .main {
-      position: relative;
-      z-index: 1;
-      max-width: 560px;
-      margin: 0 auto;
-      padding: 16px 14px 36px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 14px;
-    }
-
-    .score-strip {
-      width: 100%;
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 10px;
-    }
-
-    .score-box {
-      padding: 10px 12px;
-      border-radius: 14px;
-      background: var(--surface);
-      border: 1px solid var(--border-soft);
-      text-align: center;
-      box-shadow: var(--shadow);
-    }
-
-    .score-box--gold { border-color: var(--border); }
-    .score-box span { display: block; font-size: 11px; color: var(--muted); }
-    .score-box strong { font-family: 'JetBrains Mono', monospace; font-size: 22px; color: var(--gold); }
+    html, body { touch-action: manipulation; }
 
     .board-shell {
       position: relative;
-      width: min(440px, 100%);
-      padding: 12px;
-      border-radius: 18px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      box-shadow: var(--shadow);
+      width: min(100%, max(280px, calc(100dvh - 350px)));
+      margin: 0 auto;
+      padding: 10px;
+      border-radius: 24px;
+      background: linear-gradient(160deg, #2a2466, #161340);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      box-shadow: 0 24px 50px rgba(3, 2, 20, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.12);
     }
 
     .board-grid {
@@ -194,39 +41,37 @@
     }
 
     .bcell {
-      border-radius: 7px;
-      background: rgba(255, 255, 255, 0.045);
-      border: 1px solid rgba(148, 163, 184, 0.1);
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.05);
+      box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.3);
       transition: transform 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
     }
 
     .bcell.is-filled {
-      border-color: rgba(255, 255, 255, 0.25);
-      box-shadow: inset 0 2px 4px rgba(255, 255, 255, 0.28), inset 0 -2px 5px rgba(0, 0, 0, 0.35);
+      box-shadow: inset 0 -4px 0 rgba(0, 0, 0, 0.22), inset 0 2px 0 rgba(255, 255, 255, 0.42), 0 2px 6px rgba(0, 0, 0, 0.3);
     }
 
     .bcell.is-preview-ok {
-      background: rgba(245, 196, 81, 0.36) !important;
-      border-color: rgba(245, 196, 81, 0.85) !important;
-      transform: scale(0.95);
+      background: rgba(var(--acc-rgb), 0.42) !important;
+      box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.7) !important;
+      transform: scale(0.94);
     }
 
     .bcell.is-preview-clear {
-      box-shadow: 0 0 12px rgba(52, 211, 153, 0.7), inset 0 0 0 2px #34d399 !important;
+      box-shadow: 0 0 14px rgba(253, 224, 71, 0.75), inset 0 0 0 2px #fde047 !important;
     }
 
-    .bcell.is-clearing {
-      animation: clearFlash 0.32s ease forwards;
-    }
+    .bcell.is-clearing { animation: clearFlash 0.32s ease forwards; }
 
     @keyframes clearFlash {
-      0% { transform: scale(1.06); filter: brightness(1.6); }
-      100% { transform: scale(0.35); opacity: 0; }
+      0% { transform: scale(1.08); filter: brightness(1.8); }
+      100% { transform: scale(0.3) rotate(12deg); opacity: 0; }
     }
 
-    /* Piece Tray */
+    /* Piece tray */
     .tray {
-      width: min(440px, 100%);
+      width: min(100%, 460px);
+      margin: 0 auto;
       display: grid;
       grid-template-columns: repeat(3, 1fr);
       gap: 10px;
@@ -235,54 +80,37 @@
     .tray-slot {
       min-height: 112px;
       padding: 10px;
-      border-radius: 16px;
-      background: var(--surface);
-      border: 1px solid var(--border-soft);
+      border-radius: 20px;
+      background: linear-gradient(160deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.025));
+      border: 1px solid var(--line);
+      box-shadow: var(--hl);
       display: flex;
       align-items: center;
       justify-content: center;
       cursor: pointer;
-      transition: border-color 0.16s ease, transform 0.15s ease, background 0.16s ease;
+      transition: border-color 0.16s ease, transform 0.15s ease, background 0.16s ease, opacity 0.2s ease;
       touch-action: none;
       user-select: none;
+      -webkit-user-select: none;
     }
 
-    .tray-slot:hover:not(.is-empty) {
-      border-color: rgba(245, 196, 81, 0.5);
-      transform: translateY(-2px);
-    }
+    .tray-slot:active:not(.is-empty) { transform: scale(0.96); }
 
     .tray-slot.is-selected {
-      border-color: var(--gold);
-      background: rgba(245, 196, 81, 0.12);
-      box-shadow: 0 0 0 1px rgba(245, 196, 81, 0.45);
+      border-color: rgba(var(--acc-rgb), 0.8);
+      background: linear-gradient(160deg, rgba(var(--acc-rgb), 0.3), rgba(var(--acc-rgb), 0.08));
+      box-shadow: 0 0 0 2px rgba(var(--acc-rgb), 0.35), 0 10px 24px rgba(var(--acc-rgb), 0.25);
     }
 
-    .tray-slot.is-empty {
-      opacity: 0.32;
-      cursor: default;
-    }
+    .tray-slot.is-empty { opacity: 0.28; cursor: default; }
+    .tray-slot.is-unplaceable { opacity: 0.4; filter: grayscale(0.7); }
 
-    .tray-slot.is-unplaceable {
-      opacity: 0.42;
-      filter: grayscale(0.5);
-    }
+    .piece-mini { display: grid; gap: 3px; pointer-events: none; }
 
-    .piece-mini {
-      display: grid;
-      gap: 3px;
-      pointer-events: none;
-    }
-
-    .piece-mini-cell {
-      width: 17px;
-      height: 17px;
-      border-radius: 4px;
-    }
+    .piece-mini-cell { width: 17px; height: 17px; border-radius: 5px; }
 
     .piece-mini-cell.is-on {
-      border: 1px solid rgba(255, 255, 255, 0.3);
-      box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.3);
+      box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.45);
     }
 
     .drag-ghost {
@@ -292,19 +120,13 @@
       transform: translate(-50%, -50%);
       display: grid;
       gap: 4px;
-      opacity: 0.94;
-      filter: drop-shadow(0 12px 24px rgba(0, 0, 0, 0.68));
+      opacity: 0.95;
+      filter: drop-shadow(0 14px 22px rgba(0, 0, 0, 0.6));
     }
 
     .drag-ghost-cell {
-      border-radius: 6px;
-    }
-
-    .hint-text {
-      font-size: 12px;
-      color: var(--muted);
-      text-align: center;
-      margin: 0;
+      border-radius: 7px;
+      box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.22), inset 0 2px 0 rgba(255, 255, 255, 0.45);
     }
 
     .combo-banner {
@@ -313,131 +135,55 @@
       left: 50%;
       transform: translate(-50%, -50%);
       z-index: 25;
-      padding: 8px 18px;
+      padding: 10px 22px;
       border-radius: 999px;
-      background: rgba(7, 10, 16, 0.92);
-      border: 1px solid var(--gold);
-      color: var(--gold);
-      font-size: 16px;
-      font-weight: 800;
+      background: var(--acc-grad);
+      color: #fff;
+      font-family: var(--gz-display);
+      font-size: 20px;
+      font-weight: 700;
+      white-space: nowrap;
       pointer-events: none;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.65);
+      text-shadow: 0 2px 0 rgba(0, 0, 0, 0.2);
+      box-shadow: 0 12px 34px rgba(var(--acc-rgb), 0.55);
+      animation: comboIn 0.35s cubic-bezier(0.2, 1.4, 0.4, 1);
     }
 
-    .modal {
-      position: fixed;
-      inset: 0;
-      z-index: 90;
-      display: grid;
-      place-items: center;
-      padding: 16px;
+    @keyframes comboIn {
+      from { transform: translate(-50%, -50%) scale(0.5); opacity: 0; }
+      to { transform: translate(-50%, -50%) scale(1); opacity: 1; }
     }
 
-    .modal__backdrop {
-      position: absolute;
-      inset: 0;
-      background: rgba(2, 6, 12, 0.78);
-      backdrop-filter: blur(6px);
-    }
-
-    .modal__card {
-      position: relative;
-      z-index: 1;
-      width: min(400px, 100%);
-      padding: 24px 20px;
-      border-radius: 18px;
-      background: #0d1422;
-      border: 1px solid var(--border);
-      text-align: center;
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.75);
-    }
-
-    .modal__title { margin: 6px 0 8px; color: var(--gold); font-size: 22px; }
-    .modal__desc { margin: 0 0 16px; color: #cbd5e1; font-size: 14px; }
-    .modal__actions { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; }
-
-    @media (max-width: 560px) {
-      .topbar {
-        padding: 8px 12px;
-        flex-wrap: wrap;
-        gap: 8px;
-      }
-      .brand {
-        width: 100%;
-      }
-      .brand__icon {
-        width: 34px;
-        height: 34px;
-        font-size: 18px;
-      }
-      .brand__title { font-size: 15px; }
-      .topbar__actions {
-        width: 100%;
-        justify-content: space-between;
-        gap: 6px;
-      }
-      .btn {
-        font-size: 12px;
-        padding: 7px 10px;
-        flex: 1 1 auto;
-        justify-content: center;
-      }
-      .main {
-        padding: 12px 12px 24px;
-        gap: 10px;
-      }
-      .score-box {
-        padding: 8px 6px;
-      }
-      .score-box strong {
-        font-size: 19px;
-      }
-      .board-shell {
-        padding: 9px;
-      }
-      .tray-slot {
-        min-height: 98px;
-        padding: 8px;
-      }
-      .hint-text {
-        font-size: 11.5px;
-      }
+    @media (max-width: 380px) {
+      .tray-slot { min-height: 96px; padding: 6px; }
+      .piece-mini-cell { width: 15px; height: 15px; }
     }
   </style>
 </head>
 <body>
-  <div class="ambient" aria-hidden="true"></div>
+  <div class="gz-ambient" aria-hidden="true"></div>
 
-  <header class="topbar">
-    <div class="brand">
-      <div class="brand__icon" aria-hidden="true">🧱</div>
+  <header class="gz-appbar">
+    <a href="/games" class="gz-iconbtn" aria-label="กลับคลังเกม" title="กลับคลังเกม">←</a>
+    <div class="gz-appbar__title">
+      <span class="gz-logo" aria-hidden="true">🧱</span>
       <div>
-        <h1 class="brand__title">Zen Block 8×8 — ต่อบล็อกคลายเครียด</h1>
-        <span class="brand__sub">Homelab Game Zone · ไม่จับเวลา เล่นเพลินๆ</span>
+        <h1>Block Candy 8×8</h1>
+        <small>ต่อบล็อกเคลียร์แถว · ไม่จับเวลา</small>
       </div>
     </div>
-    <div class="topbar__actions">
-      <a href="/games" class="btn">← คลังเกม</a>
-      <button type="button" id="btn-sound" class="btn">🔊 เสียง: เปิด</button>
-      <button type="button" id="btn-new" class="btn btn--gold">🔄 เริ่มใหม่</button>
+    <div class="gz-appbar__actions">
+      <button type="button" id="btn-sound" class="gz-iconbtn" aria-label="เปิด/ปิดเสียง" title="เปิด/ปิดเสียง">🔊</button>
+      <button type="button" id="btn-new" class="gz-iconbtn" aria-label="เริ่มเกมใหม่" title="เริ่มเกมใหม่">🔄</button>
     </div>
   </header>
 
-  <main class="main">
-    <div class="score-strip">
-      <div class="score-box score-box--gold">
-        <span>คะแนนปัจจุบัน</span>
-        <strong id="val-score">0</strong>
-      </div>
-      <div class="score-box">
-        <span>สถิติสูงสุด</span>
-        <strong id="val-best">0</strong>
-      </div>
-      <div class="score-box">
-        <span>แถวที่เคลียร์</span>
-        <strong id="val-lines">0</strong>
-      </div>
-    </div>
+  <main class="gz-page">
+    <section class="gz-hud" aria-label="คะแนน">
+      <div class="gz-stat gz-stat--acc"><span>คะแนน</span><strong id="val-score">0</strong></div>
+      <div class="gz-stat"><span>🏆 สูงสุด</span><strong id="val-best">0</strong></div>
+      <div class="gz-stat"><span>แถวที่เคลียร์</span><strong id="val-lines">0</strong></div>
+    </section>
 
     <div class="board-shell">
       <div id="board-grid" class="board-grid" aria-label="กระดานต่อบล็อก 8 คูณ 8"></div>
@@ -446,22 +192,19 @@
 
     <div id="piece-tray" class="tray" aria-label="ตัวต่อบล็อก"></div>
 
-    <p class="hint-text">
-      💡 <strong>วิธีเล่น:</strong> ลากชิ้นบล็อกไปวางบนกระดาน 8×8 (หรือแตะเลือกชิ้นบล็อกแล้วแตะช่องที่ต้องการวาง) เติมให้เต็มแถวแนวนอนหรือแนวตั้งเพื่อเคลียร์และเก็บคะแนน
-    </p>
+    <p class="gz-hint">ลากชิ้นบล็อกไปวางบนกระดาน หรือ<strong>แตะเลือกชิ้น แล้วแตะช่อง</strong>ที่จะวาง · เติมแถวแนวนอน/แนวตั้งให้เต็มเพื่อเคลียร์ ยิ่งเคลียร์พร้อมกันหลายแถวยิ่งได้คอมโบ</p>
   </main>
 
   <div id="drag-ghost" class="drag-ghost hidden"></div>
 
-  <div id="over-modal" class="modal hidden" role="dialog" aria-modal="true">
-    <div class="modal__backdrop"></div>
-    <div class="modal__card">
-      <div style="font-size:44px">✨</div>
-      <h2 class="modal__title">วางบล็อกต่อไม่ได้แล้ว!</h2>
-      <p id="over-desc" class="modal__desc">ทำคะแนนได้ยอดเยี่ยมมากครับ</p>
-      <div class="modal__actions">
-        <button type="button" id="btn-over-new" class="btn btn--gold">🔄 เล่นรอบใหม่</button>
-        <a href="/games" class="btn">🏛️ กลับคลังเกม</a>
+  <div id="over-modal" class="gz-sheet hidden" role="dialog" aria-modal="true" aria-labelledby="over-title">
+    <div class="gz-sheet__card">
+      <div class="gz-sheet__icon" aria-hidden="true">✨</div>
+      <h2 class="gz-sheet__title" id="over-title">วางบล็อกต่อไม่ได้แล้ว!</h2>
+      <p id="over-desc" class="gz-sheet__desc">ทำคะแนนได้ยอดเยี่ยมมาก</p>
+      <div class="gz-sheet__actions">
+        <button type="button" id="btn-over-new" class="gz-btn gz-btn--primary">🔄 เล่นรอบใหม่</button>
+        <a href="/games" class="gz-btn">🏛️ คลังเกม</a>
       </div>
     </div>
   </div>
@@ -474,13 +217,13 @@
     const SOUND_KEY = 'homelab_snooker_sound_v1';
 
     const PALETTE = [
-      'linear-gradient(135deg, #f5c451, #d49724)', // gold
-      'linear-gradient(135deg, #34d399, #059669)', // emerald
-      'linear-gradient(135deg, #60a5fa, #2563eb)', // sapphire
-      'linear-gradient(135deg, #c084fc, #7c3aed)', // amethyst
-      'linear-gradient(135deg, #fb923c, #ea580c)', // amber
-      'linear-gradient(135deg, #f472b6, #db2777)', // rose
-      'linear-gradient(135deg, #2dd4bf, #0d9488)', // teal
+      'linear-gradient(145deg, #fda4af, #e11d48)', // rose
+      'linear-gradient(145deg, #fdba74, #ea580c)', // tangerine
+      'linear-gradient(145deg, #fde68a, #eab308)', // lemon
+      'linear-gradient(145deg, #86efac, #16a34a)', // mint
+      'linear-gradient(145deg, #67e8f9, #0891b2)', // aqua
+      'linear-gradient(145deg, #a5b4fc, #4f46e5)', // indigo
+      'linear-gradient(145deg, #f0abfc, #c026d3)', // orchid
     ];
 
     const SHAPES = [
@@ -825,7 +568,7 @@
       dom.valScore.textContent = String(score);
       dom.valBest.textContent = String(stats.bestScore);
       dom.valLines.textContent = String(linesCleared);
-      dom.btnSound.textContent = sound.enabled ? '🔊 เสียง: เปิด' : '🔇 เสียง: ปิด';
+      dom.btnSound.textContent = sound.enabled ? '🔊' : '🔇';
       renderBoard();
       renderTray();
     }
@@ -860,7 +603,7 @@
           d.style.height = `${sz}px`;
           if (piece.shape[r][c]) {
             d.style.background = piece.color;
-            d.style.border = '1px solid rgba(255,255,255,0.35)';
+            d.style.border = '0';
           }
           dom.dragGhost.appendChild(d);
         }
@@ -988,7 +731,7 @@
     startNewGame();
   })();
   </script>
-  <script src="/games/android-game-shell.js?v=1"></script>
+  <script src="/games/android-game-shell.js?v=3"></script>
   <script src="/lab-ux.js?v=20261216-1" defer></script>
 </body>
 </html>

@@ -3,314 +3,92 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>Neon Brick Breaker — ตีบล็อกนีออน | Homelab Game Zone</title>
+  <meta name="theme-color" content="#0d0c2b">
+  <title>Neon Brick Breaker — Homelab Game Zone</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
-  <script src="/games/android-game-shell.js?v=1"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;500;600;700;800&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/games/gz-theme.css?v=3">
+  <script src="/games/android-game-shell.js?v=3"></script>
   <style>
     :root {
-      --bg: #070a10;
-      --surface: rgba(14, 20, 32, 0.9);
-      --surface-2: rgba(20, 29, 46, 0.95);
-      --border: rgba(34, 211, 238, 0.24);
-      --border-gold: rgba(245, 196, 81, 0.26);
-      --border-soft: rgba(148, 163, 184, 0.16);
+      --acc: #22d3ee;
+      --acc-2: #a855f7;
+      --acc-rgb: 34, 211, 238;
+      --acc-ink: #ffffff;
       --cyan: #22d3ee;
-      --emerald: #34d399;
-      --gold: #f5c451;
-      --magenta: #f472b6;
-      --violet: #a78bfa;
-      --danger: #fb7185;
-      --text: #f1f5f9;
-      --muted: #94a3b8;
-      --shadow: 0 18px 46px rgba(0, 0, 0, 0.6);
+      --emerald: #4ade80;
+      --gold: #fbbf24;
     }
 
-    * {
-      box-sizing: border-box;
-      -webkit-tap-highlight-color: transparent;
-    }
-
-    html, body {
-      margin: 0;
-      padding: 0;
-      height: 100%;
-      width: 100%;
-      background: var(--bg);
-      color: var(--text);
-      font-family: 'Noto Sans Thai', system-ui, -apple-system, sans-serif;
-      -webkit-font-smoothing: antialiased;
-      overflow: hidden;
-      overscroll-behavior: none;
-      touch-action: none;
-    }
-
-    #lab-sticky-search,
-    .lab-sticky-search {
-      display: none !important;
-    }
-
-    .hidden {
-      display: none !important;
-    }
-
-    .ambient {
-      position: fixed;
-      inset: 0;
-      pointer-events: none;
-      z-index: 0;
-      background:
-        radial-gradient(ellipse 68% 44% at 50% 0%, rgba(34, 211, 238, 0.13), transparent 70%),
-        radial-gradient(circle at 14% 28%, rgba(244, 114, 182, 0.09), transparent 46%),
-        radial-gradient(circle at 86% 78%, rgba(52, 211, 153, 0.09), transparent 46%),
-        radial-gradient(circle at 50% 95%, rgba(245, 196, 81, 0.06), transparent 45%);
-    }
+    html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+    body { min-height: 0; }
 
     .app {
       position: relative;
       z-index: 1;
       display: flex;
       flex-direction: column;
+      height: 100vh;
       height: 100dvh;
       width: 100%;
       overflow: hidden;
     }
 
-    .topbar {
-      flex-shrink: 0;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding: 8px 14px;
-      background: rgba(7, 10, 16, 0.88);
-      backdrop-filter: blur(14px);
-      border-bottom: 1px solid var(--border);
-    }
-
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 9px;
-      min-width: 0;
-    }
-
-    .brand__icon {
-      width: 34px;
-      height: 34px;
-      flex-shrink: 0;
-      display: grid;
-      place-items: center;
-      border-radius: 10px;
-      font-size: 18px;
-      background: linear-gradient(135deg, rgba(34, 211, 238, 0.24), rgba(244, 114, 182, 0.22));
-      border: 1px solid var(--border);
-      box-shadow: 0 0 16px rgba(34, 211, 238, 0.18);
-    }
-
-    .brand__text {
-      min-width: 0;
-    }
-
-    .brand__title {
-      margin: 0;
-      font-size: 14px;
-      font-weight: 800;
-      letter-spacing: 0.15px;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .brand__sub {
-      display: block;
-      font-size: 10.5px;
-      color: var(--cyan);
-      opacity: 0.92;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .topbar__actions {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      flex-shrink: 0;
-    }
-
-    .btn {
-      appearance: none;
-      border: 1px solid var(--border-soft);
-      background: rgba(255, 255, 255, 0.06);
-      color: var(--text);
-      font-family: inherit;
-      font-size: 12px;
-      font-weight: 700;
-      padding: 6px 10px;
-      border-radius: 10px;
-      cursor: pointer;
-      text-decoration: none;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 5px;
-      transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
-      touch-action: manipulation;
-      white-space: nowrap;
-    }
-
-    .btn:hover {
-      background: rgba(255, 255, 255, 0.12);
-      border-color: rgba(34, 211, 238, 0.45);
-    }
-
-    .btn:active {
-      transform: scale(0.96);
-    }
-
-    .btn--icon {
-      min-width: 34px;
-      padding: 6px 8px;
-      font-size: 14px;
-    }
-
-    .btn--cyan {
-      background: linear-gradient(135deg, #22d3ee, #06b6d4);
-      color: #04131c;
-      border-color: rgba(165, 243, 252, 0.65);
-      box-shadow: 0 6px 20px rgba(34, 211, 238, 0.25);
-    }
-
-    .btn--gold {
-      background: linear-gradient(135deg, #f5c451, #d99b1e);
-      color: #111827;
-      border-color: rgba(254, 240, 138, 0.6);
-      box-shadow: 0 6px 20px rgba(245, 196, 81, 0.22);
-    }
-
     .stage-wrap {
       flex: 1 1 auto;
       min-height: 0;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
       width: 100%;
-      max-width: 540px;
+      max-width: 560px;
       margin: 0 auto;
-      padding: 8px 10px calc(8px + env(safe-area-inset-bottom, 0px));
-      gap: 6px;
-    }
-
-    .hud {
-      flex-shrink: 0;
-      width: 100%;
-      display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 6px;
-    }
-
-    .hud-card {
-      background: var(--surface);
-      border: 1px solid var(--border-soft);
-      border-radius: 11px;
-      padding: 5px 8px;
+      padding: 10px max(10px, var(--safe-l)) calc(10px + var(--safe-b));
       display: flex;
       flex-direction: column;
-      justify-content: center;
-      min-width: 0;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+      gap: 8px;
     }
 
-    .hud-card--accent {
-      border-color: rgba(34, 211, 238, 0.28);
-    }
-
-    .hud-card__label {
-      font-size: 9.5px;
-      font-weight: 600;
-      color: var(--muted);
-      line-height: 1.1;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .hud-card__val {
-      font-family: 'JetBrains Mono', 'Noto Sans Thai', monospace;
-      font-size: 14px;
-      font-weight: 800;
-      line-height: 1.25;
-      color: var(--text);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .hud-card__val--gold { color: var(--gold); }
-    .hud-card__val--cyan { color: var(--cyan); }
-    .hud-card__val--hearts {
-      font-family: 'Noto Sans Thai', sans-serif;
-      font-size: 13px;
-      letter-spacing: 1px;
-    }
+    .gz-hud { --hud-cols: 4; gap: 6px; flex-shrink: 0; }
+    .gz-hud .gz-stat { padding: 6px 6px 7px; }
+    .gz-hud .gz-stat > strong { font-size: 19px; }
+    #hudLives { font-size: 14px; letter-spacing: -1px; line-height: 1.75; }
 
     .status-bar {
       flex-shrink: 0;
-      width: 100%;
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      min-height: 24px;
-      padding: 0 2px;
+      min-height: 26px;
     }
 
     .stage-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 3px 9px;
+      padding: 3px 11px;
       border-radius: 999px;
-      font-size: 11px;
+      font-size: 12px;
       font-weight: 700;
-      background: rgba(34, 211, 238, 0.12);
-      border: 1px solid rgba(34, 211, 238, 0.26);
-      color: #a5f3fc;
+      color: #fff;
+      background: linear-gradient(135deg, rgba(34, 211, 238, 0.3), rgba(168, 85, 247, 0.3));
+      border: 1px solid rgba(168, 85, 247, 0.45);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      max-width: 58%;
     }
 
-    .power-pills {
-      display: flex;
-      align-items: center;
-      justify-content: flex-end;
-      gap: 5px;
-      flex: 1 1 auto;
-      min-width: 0;
-      overflow: hidden;
-    }
+    .power-pills { display: flex; gap: 5px; flex-wrap: wrap; justify-content: flex-end; }
 
     .pwr-chip {
-      display: inline-flex;
-      align-items: center;
-      gap: 3px;
-      padding: 2px 7px;
+      padding: 2px 8px;
       border-radius: 999px;
-      font-family: 'JetBrains Mono', sans-serif;
       font-size: 10.5px;
-      font-weight: 800;
+      font-weight: 700;
       border: 1px solid transparent;
       white-space: nowrap;
     }
 
-    .pwr-chip--W { background: rgba(34, 211, 238, 0.16); border-color: rgba(34, 211, 238, 0.45); color: #67e8f9; }
-    .pwr-chip--L { background: rgba(245, 196, 81, 0.16); border-color: rgba(245, 196, 81, 0.45); color: #fde68a; }
-    .pwr-chip--S { background: rgba(52, 211, 153, 0.16); border-color: rgba(52, 211, 153, 0.45); color: #6ee7b7; }
-    .pwr-chip--C { background: rgba(244, 114, 182, 0.18); border-color: rgba(244, 114, 182, 0.45); color: #f9a8d4; }
+    .pwr-chip--W { background: rgba(34, 211, 238, 0.16); border-color: rgba(34, 211, 238, 0.5); color: #67e8f9; }
+    .pwr-chip--L { background: rgba(251, 191, 36, 0.16); border-color: rgba(251, 191, 36, 0.5); color: #fde68a; }
+    .pwr-chip--S { background: rgba(74, 222, 128, 0.16); border-color: rgba(74, 222, 128, 0.5); color: #86efac; }
+    .pwr-chip--C { background: rgba(244, 114, 182, 0.18); border-color: rgba(244, 114, 182, 0.5); color: #f9a8d4; }
 
     .board-frame {
       flex: 1 1 auto;
@@ -327,92 +105,60 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      border-radius: 16px;
-      background: linear-gradient(180deg, rgba(11, 16, 26, 0.96), rgba(7, 10, 16, 0.99));
-      border: 1px solid rgba(34, 211, 238, 0.25);
-      box-shadow:
-        0 0 0 1px rgba(244, 114, 182, 0.08),
-        0 18px 42px rgba(0, 0, 0, 0.65),
-        inset 0 0 28px rgba(34, 211, 238, 0.06);
+      border-radius: 20px;
+      background: #0b0925;
+      box-shadow: 0 0 0 2px rgba(168, 85, 247, 0.45), 0 0 0 5px rgba(34, 211, 238, 0.12), 0 20px 44px rgba(3, 2, 20, 0.65), 0 0 40px rgba(168, 85, 247, 0.2);
       overflow: hidden;
       touch-action: none;
     }
 
-    #gameCanvas {
-      display: block;
-      touch-action: none;
-      cursor: crosshair;
-    }
+    #gameCanvas { display: block; touch-action: none; cursor: crosshair; }
 
     .touch-zone {
       flex-shrink: 0;
       width: 100%;
-      min-height: 62px;
+      min-height: 66px;
       padding: 8px 12px;
-      border-radius: 14px;
-      background: linear-gradient(180deg, rgba(15, 23, 38, 0.92), rgba(10, 15, 26, 0.96));
-      border: 1px solid rgba(34, 211, 238, 0.24);
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 8px 24px rgba(0, 0, 0, 0.35);
+      border-radius: var(--r-lg);
+      background: linear-gradient(160deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.025));
+      border: 1px solid var(--line);
+      box-shadow: var(--hl);
       display: flex;
       flex-direction: column;
-      align-items: center;
       justify-content: center;
-      gap: 5px;
-      position: relative;
+      gap: 6px;
       touch-action: none;
       user-select: none;
+      -webkit-user-select: none;
       cursor: grab;
     }
 
-    .touch-zone:active {
-      border-color: rgba(34, 211, 238, 0.55);
-      background: linear-gradient(180deg, rgba(20, 32, 52, 0.95), rgba(12, 18, 30, 0.98));
-      cursor: grabbing;
-    }
+    .touch-zone:active { border-color: rgba(var(--acc-rgb), 0.55); cursor: grabbing; }
 
-    .touch-zone__top {
-      width: 100%;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-    }
-
-    .touch-zone__hint {
-      font-size: 11.5px;
-      font-weight: 600;
-      color: #cbd5e1;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
+    .touch-zone__top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .touch-zone__hint { font-size: 12px; font-weight: 600; color: var(--ink-2); }
 
     .drag-mode-btn {
       appearance: none;
-      border: 1px solid rgba(34, 211, 238, 0.3);
-      background: rgba(34, 211, 238, 0.1);
-      color: #a5f3fc;
-      font-family: inherit;
-      font-size: 10.5px;
-      font-weight: 700;
-      padding: 3px 8px;
+      flex-shrink: 0;
+      padding: 4px 10px;
       border-radius: 999px;
+      font: 700 11px/1.2 var(--gz-font);
+      color: #fff;
+      background: rgba(168, 85, 247, 0.25);
+      border: 1px solid rgba(168, 85, 247, 0.55);
       cursor: pointer;
       touch-action: manipulation;
       white-space: nowrap;
     }
 
-    .drag-mode-btn:hover {
-      background: rgba(34, 211, 238, 0.2);
-    }
-
     .touch-track {
-      width: 100%;
-      height: 8px;
-      border-radius: 999px;
-      background: rgba(148, 163, 184, 0.14);
-      border: 1px solid rgba(34, 211, 238, 0.18);
       position: relative;
+      width: 100%;
+      height: 10px;
+      border-radius: 999px;
+      background: rgba(0, 0, 0, 0.35);
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
       overflow: hidden;
     }
 
@@ -423,11 +169,12 @@
       width: 22%;
       left: 39%;
       border-radius: 999px;
-      background: linear-gradient(90deg, var(--cyan), var(--emerald));
-      box-shadow: 0 0 12px rgba(34, 211, 238, 0.65);
+      background: var(--acc-grad);
+      box-shadow: 0 0 12px rgba(168, 85, 247, 0.7);
       transition: width 0.15s ease;
     }
 
+    /* In-canvas overlay */
     .overlay {
       position: absolute;
       inset: 0;
@@ -436,8 +183,7 @@
       align-items: center;
       justify-content: center;
       padding: 12px;
-      background: rgba(7, 10, 16, 0.78);
-      backdrop-filter: blur(8px);
+      background: rgba(7, 6, 26, 0.72);
     }
 
     .modal-card {
@@ -445,202 +191,109 @@
       max-width: 340px;
       max-height: 100%;
       overflow-y: auto;
-      background: linear-gradient(165deg, rgba(17, 25, 40, 0.97), rgba(9, 13, 22, 0.98));
-      border: 1px solid rgba(34, 211, 238, 0.34);
-      border-radius: 18px;
       padding: 18px 16px;
+      border-radius: 22px;
       text-align: center;
-      box-shadow: 0 22px 60px rgba(0, 0, 0, 0.72), 0 0 32px rgba(34, 211, 238, 0.14);
+      background: radial-gradient(120% 60% at 50% 0%, rgba(168, 85, 247, 0.32), transparent 65%), linear-gradient(180deg, #1a1846, #100f2e);
+      border: 1px solid var(--line-2);
+      box-shadow: var(--shadow-2);
     }
 
     .modal-card__badge {
       display: inline-flex;
       align-items: center;
       gap: 5px;
-      padding: 3px 10px;
+      margin-bottom: 8px;
+      padding: 3px 11px;
       border-radius: 999px;
       font-size: 11px;
       font-weight: 700;
-      background: rgba(34, 211, 238, 0.15);
-      border: 1px solid rgba(34, 211, 238, 0.35);
-      color: #67e8f9;
-      margin-bottom: 8px;
+      color: #fff;
+      background: var(--acc-grad);
     }
 
-    .modal-card__badge--gold {
-      background: rgba(245, 196, 81, 0.16);
-      border-color: rgba(245, 196, 81, 0.42);
-      color: #fde68a;
-    }
+    .modal-card__badge--gold { background: linear-gradient(135deg, #fbbf24, #f97316); color: #2a1203; }
+    .modal-card__badge--danger { background: linear-gradient(135deg, #fb7185, #e11d48); }
 
-    .modal-card__badge--danger {
-      background: rgba(251, 113, 133, 0.16);
-      border-color: rgba(251, 113, 133, 0.42);
-      color: #fda4af;
-    }
+    .modal-card__title { margin: 0 0 6px; font-family: var(--gz-display); font-size: 24px; font-weight: 700; }
+    .modal-card__desc { margin: 0 0 12px; font-size: 13px; line-height: 1.55; color: var(--ink-2); }
 
-    .modal-card__title {
-      margin: 0 0 6px;
-      font-size: 20px;
-      font-weight: 800;
-      color: var(--text);
-    }
-
-    .modal-card__desc {
-      margin: 0 0 12px;
-      font-size: 12.5px;
-      line-height: 1.5;
-      color: var(--muted);
-    }
-
-    .legend-grid {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 6px;
-      margin-bottom: 12px;
-      text-align: left;
-    }
+    .legend-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-bottom: 12px; text-align: left; }
 
     .legend-item {
       display: flex;
       align-items: center;
       gap: 7px;
-      padding: 5px 8px;
-      border-radius: 10px;
-      background: rgba(255, 255, 255, 0.04);
-      border: 1px solid rgba(148, 163, 184, 0.12);
-      font-size: 11px;
-      color: #e2e8f0;
+      padding: 6px 8px;
+      border-radius: 12px;
+      background: var(--glass);
+      border: 1px solid var(--line);
+      font-size: 11.5px;
+      color: var(--ink-2);
     }
 
     .legend-pill {
-      width: 22px;
-      height: 16px;
+      width: 24px;
+      height: 18px;
+      flex-shrink: 0;
       border-radius: 999px;
       display: grid;
       place-items: center;
-      font-family: 'JetBrains Mono', sans-serif;
-      font-size: 10px;
-      font-weight: 800;
-      flex-shrink: 0;
+      font: 800 10px/1 var(--gz-display);
     }
 
-    .stats-row {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 6px;
-      margin-bottom: 14px;
-    }
+    .stats-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 14px; }
 
     .stat-box {
-      padding: 7px 6px;
-      border-radius: 10px;
-      background: rgba(255, 255, 255, 0.04);
-      border: 1px solid rgba(148, 163, 184, 0.14);
+      padding: 7px 4px;
+      border-radius: 12px;
+      background: var(--glass);
+      border: 1px solid var(--line);
     }
 
-    .stat-box__label {
-      font-size: 10px;
-      color: var(--muted);
-    }
+    .stat-box__label { font-size: 10.5px; color: var(--ink-3); }
+    .stat-box__val { font-family: var(--gz-display); font-size: 18px; font-weight: 700; color: #fff; }
 
-    .stat-box__val {
-      font-family: 'JetBrains Mono', sans-serif;
-      font-size: 15px;
-      font-weight: 800;
-      color: var(--gold);
-      margin-top: 2px;
-    }
+    .modal-actions { display: flex; gap: 8px; }
+    .modal-actions .gz-btn { flex: 1; min-height: 48px; }
 
-    .modal-actions {
-      display: flex;
-      gap: 8px;
-      justify-content: center;
-      flex-wrap: wrap;
-    }
-
-    .modal-actions .btn {
-      flex: 1 1 auto;
-      padding: 9px 14px;
-      font-size: 13px;
-    }
-
-    @media (max-width: 420px) {
-      .topbar {
-        padding: 7px 10px;
-      }
-      .brand__icon {
-        width: 32px;
-        height: 32px;
-        font-size: 16px;
-      }
-      .brand__title {
-        font-size: 13px;
-      }
-      .brand__sub {
-        font-size: 10px;
-      }
-      .stage-wrap {
-        padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
-        gap: 5px;
-      }
-      .hud-card {
-        padding: 4px 6px;
-      }
-      .hud-card__val {
-        font-size: 13px;
-      }
-      .touch-zone {
-        min-height: 58px;
-        padding: 7px 10px;
-      }
-    }
+    .touch-zone__hint-desktop { display: none; }
 
     @media (min-width: 768px) {
-      .touch-zone__hint-desktop {
-        display: inline;
-      }
+      .touch-zone__hint-desktop { display: inline; }
+    }
+
+    @media (max-height: 640px) {
+      .gz-hud .gz-stat > span { display: none; }
+      .touch-zone { min-height: 54px; padding: 6px 10px; }
     }
   </style>
 </head>
 <body data-lux-noptr="1">
-  <div class="ambient" aria-hidden="true"></div>
+  <div class="gz-ambient" aria-hidden="true"></div>
 
   <div class="app">
-    <header class="topbar">
-      <div class="brand">
-        <div class="brand__icon" aria-hidden="true">🧱</div>
-        <div class="brand__text">
-          <h1 class="brand__title">Neon Brick Breaker</h1>
-          <span class="brand__sub">ตีบล็อกนีออน • Arcade Physics</span>
+    <header class="gz-appbar">
+      <a href="/games" class="gz-iconbtn" id="btnBack" aria-label="กลับคลังเกม" title="กลับคลังเกม">←</a>
+      <div class="gz-appbar__title">
+        <span class="gz-logo" aria-hidden="true">🌌</span>
+        <div>
+          <h1>Neon Brick Breaker</h1>
+          <small>ตีบล็อกนีออน · 6 ด่าน</small>
         </div>
       </div>
-
-      <div class="topbar__actions">
-        <button type="button" class="btn btn--icon" id="btnSound" aria-label="เปิดหรือปิดเสียง" title="เปิด/ปิดเสียง">🔊</button>
-        <button type="button" class="btn" id="btnPause" aria-label="พักเกม">⏸ พัก</button>
-        <a href="/games" class="btn" id="btnBack">← คลังเกม</a>
+      <div class="gz-appbar__actions">
+        <button type="button" class="gz-iconbtn" id="btnSound" aria-label="เปิดหรือปิดเสียง" title="เปิด/ปิดเสียง">🔊</button>
+        <button type="button" class="gz-iconbtn" id="btnPause" aria-label="พักเกม" title="พักเกม">⏸</button>
       </div>
     </header>
 
     <main class="stage-wrap">
-      <section class="hud" aria-label="ข้อมูลการเล่น">
-        <div class="hud-card hud-card--accent">
-          <span class="hud-card__label">คะแนน</span>
-          <span class="hud-card__val hud-card__val--cyan" id="hudScore">0</span>
-        </div>
-        <div class="hud-card">
-          <span class="hud-card__label">สถิติสูงสุด</span>
-          <span class="hud-card__val hud-card__val--gold" id="hudBest">0</span>
-        </div>
-        <div class="hud-card">
-          <span class="hud-card__label">ด่าน</span>
-          <span class="hud-card__val" id="hudLevel">1</span>
-        </div>
-        <div class="hud-card">
-          <span class="hud-card__label">พลังชีวิต</span>
-          <span class="hud-card__val hud-card__val--hearts" id="hudLives">❤️❤️❤️</span>
-        </div>
+      <section class="gz-hud" aria-label="ข้อมูลการเล่น">
+        <div class="gz-stat gz-stat--acc"><span>คะแนน</span><strong id="hudScore">0</strong></div>
+        <div class="gz-stat"><span>สูงสุด</span><strong id="hudBest">0</strong></div>
+        <div class="gz-stat"><span>ด่าน</span><strong id="hudLevel">1</strong></div>
+        <div class="gz-stat"><span>ชีวิต</span><strong id="hudLives">❤️❤️❤️</strong></div>
       </section>
 
       <div class="status-bar">
@@ -652,7 +305,6 @@
         <div class="canvas-shell" id="canvasShell">
           <canvas id="gameCanvas" aria-label="กระดานเกม Neon Brick Breaker"></canvas>
 
-          <!-- Overlay Modal (Start / Pause / Stage Clear / Game Over) -->
           <div class="overlay" id="overlayModal">
             <div class="modal-card">
               <div class="modal-card__badge" id="modalBadge">⚡ ARCADE NEON</div>
@@ -660,50 +312,23 @@
               <p class="modal-card__desc" id="modalDesc">ทำลายบล็อกทั้งหมด 6 รูปแบบ เก็บไอเทมเสริมพลัง และทำคอมโบให้ต่อเนื่อง!</p>
 
               <div class="legend-grid" id="modalLegend">
-                <div class="legend-item">
-                  <span class="legend-pill" style="background:rgba(34,211,238,0.22);border:1px solid #22d3ee;color:#67e8f9;">W</span>
-                  <span>ขยายไม้พาย</span>
-                </div>
-                <div class="legend-item">
-                  <span class="legend-pill" style="background:rgba(244,114,182,0.22);border:1px solid #f472b6;color:#f9a8d4;">M</span>
-                  <span>ลูกแก้ว 3 ลูก</span>
-                </div>
-                <div class="legend-item">
-                  <span class="legend-pill" style="background:rgba(245,196,81,0.22);border:1px solid #f5c451;color:#fde68a;">L</span>
-                  <span>ปืนเลเซอร์คู่</span>
-                </div>
-                <div class="legend-item">
-                  <span class="legend-pill" style="background:rgba(52,211,153,0.22);border:1px solid #34d399;color:#6ee7b7;">S</span>
-                  <span>สโลว์โมชัน</span>
-                </div>
-                <div class="legend-item">
-                  <span class="legend-pill" style="background:rgba(251,113,133,0.22);border:1px solid #fb7185;color:#fda4af;">+</span>
-                  <span>เพิ่มชีวิต +1</span>
-                </div>
-                <div class="legend-item">
-                  <span class="legend-pill" style="background:rgba(249,115,22,0.24);border:1px solid #fb923c;color:#fed7aa;">💥</span>
-                  <span>ระเบิดรอบ 3×3</span>
-                </div>
+                <div class="legend-item"><span class="legend-pill" style="background:rgba(34,211,238,0.22);border:1px solid #22d3ee;color:#67e8f9;">W</span><span>ขยายไม้พาย</span></div>
+                <div class="legend-item"><span class="legend-pill" style="background:rgba(244,114,182,0.22);border:1px solid #f472b6;color:#f9a8d4;">M</span><span>ลูกแก้ว 3 ลูก</span></div>
+                <div class="legend-item"><span class="legend-pill" style="background:rgba(251,191,36,0.22);border:1px solid #fbbf24;color:#fde68a;">L</span><span>ปืนเลเซอร์คู่</span></div>
+                <div class="legend-item"><span class="legend-pill" style="background:rgba(74,222,128,0.22);border:1px solid #4ade80;color:#86efac;">S</span><span>สโลว์โมชัน</span></div>
+                <div class="legend-item"><span class="legend-pill" style="background:rgba(251,113,133,0.22);border:1px solid #fb7185;color:#fda4af;">+</span><span>เพิ่มชีวิต +1</span></div>
+                <div class="legend-item"><span class="legend-pill" style="background:rgba(249,115,22,0.24);border:1px solid #fb923c;color:#fed7aa;">💥</span><span>ระเบิดรอบ 3×3</span></div>
               </div>
 
               <div class="stats-row" id="modalStats">
-                <div class="stat-box">
-                  <div class="stat-box__label">สูงสุด</div>
-                  <div class="stat-box__val" id="statBest">0</div>
-                </div>
-                <div class="stat-box">
-                  <div class="stat-box__label">ด่านสูงสุด</div>
-                  <div class="stat-box__val" id="statMaxLevel">1</div>
-                </div>
-                <div class="stat-box">
-                  <div class="stat-box__label">เล่นแล้ว</div>
-                  <div class="stat-box__val" id="statGames">0</div>
-                </div>
+                <div class="stat-box"><div class="stat-box__label">สูงสุด</div><div class="stat-box__val" id="statBest">0</div></div>
+                <div class="stat-box"><div class="stat-box__label">ด่านสูงสุด</div><div class="stat-box__val" id="statMaxLevel">1</div></div>
+                <div class="stat-box"><div class="stat-box__label">เล่นแล้ว</div><div class="stat-box__val" id="statGames">0</div></div>
               </div>
 
               <div class="modal-actions">
-                <button type="button" class="btn btn--cyan" id="btnPrimary">▶ เริ่มเล่นเลย</button>
-                <button type="button" class="btn hidden" id="btnSecondary">🔄 เล่นใหม่</button>
+                <button type="button" class="gz-btn gz-btn--primary" id="btnPrimary">▶ เริ่มเล่นเลย</button>
+                <button type="button" class="gz-btn hidden" id="btnSecondary">🔄 เล่นใหม่</button>
               </div>
             </div>
           </div>
@@ -712,7 +337,7 @@
 
       <div class="touch-zone" id="touchZone" aria-label="แถบควบคุมไม้พาย">
         <div class="touch-zone__top">
-          <span class="touch-zone__hint" id="touchHint">👆 ลากนิ้วบังคับไม้พาย • แตะปล่อยลูกแก้ว</span>
+          <span class="touch-zone__hint" id="touchHint">👆 ลากนิ้วตรงนี้บังคับไม้พาย · แตะปล่อยลูก</span>
           <button type="button" class="drag-mode-btn" id="btnDragMode">โหมด: สัมพัทธ์</button>
         </div>
         <div class="touch-track" aria-hidden="true">
@@ -751,8 +376,8 @@
 
     const BRICK_PALETTE = {
       1: { fill: '#0891b2', glow: '#22d3ee', top: '#a5f3fc', name: 'Cyan' },
-      2: { fill: '#059669', glow: '#34d399', top: '#a7f3d0', name: 'Emerald' },
-      3: { fill: '#d97706', glow: '#f5c451', top: '#fef08a', name: 'Gold' },
+      2: { fill: '#15803d', glow: '#4ade80', top: '#bbf7d0', name: 'Mint' },
+      3: { fill: '#c2410c', glow: '#fbbf24', top: '#fef08a', name: 'Amber' },
       4: { fill: '#db2777', glow: '#f472b6', top: '#fbcfe8', name: 'Magenta' },
       5: { fill: '#7c3aed', glow: '#a78bfa', top: '#ddd6fe', name: 'Violet' },
     };
@@ -1068,6 +693,7 @@
     };
 
     // DPR Canvas Sizing
+    let bgGradCache = null;
     let cssW = 360;
     let cssH = 450;
     let dpr = 1;
@@ -1107,7 +733,7 @@
     function updateDragModeUI() {
       dom.btnDragMode.textContent = dragMode === 'relative' ? 'โหมด: สัมพัทธ์' : 'โหมด: ตามนิ้ว';
       dom.touchHint.textContent = dragMode === 'relative'
-        ? '👆 ลากนิ้วบังคับไม้พาย (ไม่บังจอ) • แตะปล่อยลูกแก้ว'
+        ? '👆 ลากนิ้วตรงนี้บังคับไม้พาย · แตะปล่อยลูก'
         : '👆 แตะหรือลากตรงตำแหน่งไม้พาย • แตะปล่อยลูกแก้ว';
     }
 
@@ -1922,8 +1548,14 @@
       const scaleY = cssH / LOGICAL_H;
       ctx.setTransform(dpr * scaleX, 0, 0, dpr * scaleY, 0, 0);
 
-      // Background
-      ctx.fillStyle = '#070a10';
+      // Background (aurora indigo)
+      if (!bgGradCache) {
+        bgGradCache = ctx.createLinearGradient(0, 0, 0, LOGICAL_H);
+        bgGradCache.addColorStop(0, '#1a1650');
+        bgGradCache.addColorStop(0.55, '#0e0c2e');
+        bgGradCache.addColorStop(1, '#07061a');
+      }
+      ctx.fillStyle = bgGradCache;
       ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
 
       ctx.save();
@@ -1934,7 +1566,7 @@
       }
 
       // Subtle cyber grid
-      ctx.strokeStyle = 'rgba(34, 211, 238, 0.045)';
+      ctx.strokeStyle = 'rgba(167, 139, 250, 0.075)';
       ctx.lineWidth = 1;
       for (let gx = 40; gx < LOGICAL_W; gx += 40) {
         ctx.beginPath();
@@ -1951,7 +1583,7 @@
 
       // Slow motion aura
       if (state.timers.slow > 0) {
-        ctx.fillStyle = 'rgba(52, 211, 153, 0.045)';
+        ctx.fillStyle = 'rgba(74, 222, 128, 0.05)';
         ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
       }
 
@@ -2085,7 +1717,7 @@
 
         ctx.shadowBlur = 0;
         ctx.fillStyle = '#ffffff';
-        ctx.font = '800 11.5px "JetBrains Mono", sans-serif';
+        ctx.font = '800 11.5px "Kanit", sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(meta.glyph, p.x, p.y + 0.5);
@@ -2107,17 +1739,17 @@
       ctx.save();
       const px = state.paddle.x - state.paddle.w / 2;
       const paddleColor = state.timers.laser > 0
-        ? '#f5c451'
+        ? '#fbbf24'
         : state.timers.wide > 0
-        ? '#34d399'
+        ? '#4ade80'
         : '#22d3ee';
       ctx.shadowColor = paddleColor;
       ctx.shadowBlur = 16;
       roundRectPath(ctx, px, PADDLE_Y, state.paddle.w, PADDLE_H, 7);
       const pGrad = ctx.createLinearGradient(px, PADDLE_Y, px + state.paddle.w, PADDLE_Y);
-      pGrad.addColorStop(0, '#0891b2');
+      pGrad.addColorStop(0, '#a855f7');
       pGrad.addColorStop(0.5, paddleColor);
-      pGrad.addColorStop(1, '#0891b2');
+      pGrad.addColorStop(1, '#a855f7');
       ctx.fillStyle = pGrad;
       ctx.fill();
 
@@ -2174,7 +1806,7 @@
         );
         bGrad.addColorStop(0, '#ffffff');
         bGrad.addColorStop(0.55, state.timers.slow > 0 ? '#6ee7b7' : '#67e8f9');
-        bGrad.addColorStop(1, state.timers.slow > 0 ? '#059669' : '#0284c7');
+        bGrad.addColorStop(1, state.timers.slow > 0 ? '#16a34a' : '#7c3aed');
         ctx.fillStyle = bGrad;
         ctx.beginPath();
         ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI * 2);
@@ -2198,7 +1830,7 @@
         ctx.save();
         ctx.globalAlpha = clamp(pop.life, 0, 1);
         ctx.fillStyle = pop.color;
-        ctx.font = `800 ${pop.size}px "JetBrains Mono", "Noto Sans Thai", sans-serif`;
+        ctx.font = `800 ${pop.size}px "Kanit", "Noto Sans Thai", sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';

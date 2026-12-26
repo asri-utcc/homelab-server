@@ -1,0 +1,1076 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0d0c2b">
+  <title>Unblock Jam — ถอดรหัสรถติด · Homelab Game Zone</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;500;600;700;800&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/games/gz-theme.css?v=3">
+  <style>
+    :root {
+      --acc: #fb7185;
+      --acc-2: #f59e0b;
+      --acc-rgb: 251, 113, 133;
+      --acc-ink: #ffffff;
+    }
+
+    html, body { touch-action: manipulation; }
+
+    .screen { display: flex; flex-direction: column; gap: 12px; }
+
+    /* ---------- Select ---------- */
+    .garage {
+      position: relative;
+      overflow: hidden;
+      padding: 16px;
+      border-radius: var(--r-xl);
+      background:
+        radial-gradient(100% 90% at 100% 0%, rgba(251, 146, 60, 0.32), transparent 60%),
+        linear-gradient(150deg, #3a1d4f, #1b1645);
+      border: 1px solid var(--line-2);
+      box-shadow: var(--shadow-1), var(--hl);
+    }
+
+    .garage::after {
+      content: '🚗';
+      position: absolute;
+      right: 10px;
+      top: 4px;
+      font-size: 50px;
+      opacity: 0.16;
+      transform: scaleX(-1) rotate(-6deg);
+      pointer-events: none;
+    }
+
+    .garage h2 { margin: 0 0 4px; font-family: var(--gz-display); font-size: 22px; font-weight: 700; }
+    .garage p { margin: 0 0 12px; font-size: 13px; color: var(--ink-2); line-height: 1.6; max-width: 92%; }
+    .garage .gz-hud { --hud-cols: 3; }
+
+    #tier-tabs > button { padding: 0 8px; font-size: 12.5px; }
+
+    .tier-head { display: flex; align-items: baseline; justify-content: space-between; margin: 2px 2px -4px; }
+    .tier-head h3 { margin: 0; font-family: var(--gz-display); font-size: 17px; font-weight: 600; }
+    .tier-head span { font-size: 12px; color: var(--ink-3); }
+
+    .level-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+
+    .lvl {
+      appearance: none;
+      position: relative;
+      aspect-ratio: 1 / 1.08;
+      padding: 4px 2px;
+      border-radius: 14px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 1px;
+      color: var(--ink);
+      font-family: inherit;
+      background: linear-gradient(160deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.025));
+      border: 1px solid var(--line);
+      box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.2), var(--hl);
+      cursor: pointer;
+      transition: transform 0.12s ease;
+    }
+
+    .lvl:active { transform: scale(0.93); }
+    .lvl__n { font-family: var(--gz-display); font-size: 19px; font-weight: 700; line-height: 1.05; }
+    .lvl__stars { font-size: 9.5px; letter-spacing: -1px; color: #fde68a; min-height: 12px; }
+    .lvl__m { font-size: 9.5px; color: var(--ink-3); }
+    .lvl.is-done { background: linear-gradient(160deg, rgba(251, 146, 60, 0.3), rgba(251, 113, 133, 0.12)); border-color: rgba(251, 146, 60, 0.55); }
+    .lvl.is-next { box-shadow: 0 0 0 2px #fde68a, 0 0 16px rgba(253, 230, 138, 0.45); }
+
+    /* ---------- Play ---------- */
+    .play-hud { --hud-cols: 3; gap: 6px; }
+    .play-hud .gz-stat { padding: 6px 6px 7px; }
+    .play-hud .gz-stat > strong { font-size: 19px; }
+    #val-moves.is-over { color: #fda4af; }
+
+    .lot-frame {
+      position: relative;
+      left: -10px;
+      width: min(calc(100% - 26px), max(280px, calc(100dvh - 300px)));
+      margin: 0 auto;
+      padding: 10px;
+      border-radius: 26px;
+      background: linear-gradient(150deg, #3b3570, #221d52);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 24px 50px rgba(3, 2, 20, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.15);
+    }
+
+    .lot {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 1;
+      border-radius: 16px;
+      background:
+        linear-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1px) 0 0 / calc(100% / 6) calc(100% / 6),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.07) 1px, transparent 1px) 0 0 / calc(100% / 6) calc(100% / 6),
+        radial-gradient(circle at 50% 40%, #2b2750, #1a1738);
+      box-shadow: inset 0 4px 16px rgba(0, 0, 0, 0.5);
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .exit-lane {
+      position: absolute;
+      right: -10px;
+      top: calc(10px + 2 * (100% - 20px) / 6);
+      height: calc((100% - 20px) / 6);
+      width: 14px;
+      display: grid;
+      place-items: center;
+      background: #1a1738;
+      border-radius: 0 6px 6px 0;
+      z-index: 1;
+    }
+
+    .exit-tag {
+      position: absolute;
+      right: -6px;
+      top: calc(10px + 2 * (100% - 20px) / 6 + (100% - 20px) / 12);
+      transform: translate(100%, -50%);
+      padding: 3px 7px;
+      border-radius: 8px;
+      font: 700 10px/1 var(--gz-display);
+      letter-spacing: 0.5px;
+      color: #1a0b02;
+      background: linear-gradient(135deg, #fde68a, #f59e0b);
+      box-shadow: 0 0 14px rgba(253, 230, 138, 0.5);
+      animation: exitPulse 1.6s ease-in-out infinite;
+      z-index: 2;
+    }
+
+    @media (max-width: 520px) {
+      .exit-tag { transform: translate(100%, -50%); writing-mode: vertical-rl; padding: 6px 3px; }
+    }
+
+    @keyframes exitPulse {
+      0%, 100% { box-shadow: 0 0 6px rgba(253, 230, 138, 0.35); }
+      50% { box-shadow: 0 0 18px rgba(253, 230, 138, 0.8); }
+    }
+
+    .veh {
+      position: absolute;
+      left: calc(var(--x) * 100% / 6);
+      top: calc(var(--y) * 100% / 6);
+      width: calc(var(--w) * 100% / 6);
+      height: calc(var(--h) * 100% / 6);
+      padding: 1.1%;
+      cursor: grab;
+      touch-action: none;
+      z-index: 2;
+      transition: left 0.2s cubic-bezier(0.2, 0.9, 0.3, 1), top 0.2s cubic-bezier(0.2, 0.9, 0.3, 1);
+    }
+
+    .veh.is-drag { transition: none; z-index: 5; cursor: grabbing; }
+    .veh.is-drag .veh__body { box-shadow: inset 0 -4px 0 rgba(0, 0, 0, 0.25), inset 0 2px 0 rgba(255, 255, 255, 0.4), 0 12px 20px rgba(0, 0, 0, 0.55); }
+
+    .veh__body {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      border-radius: 13px;
+      background: linear-gradient(var(--shade-dir, 180deg), var(--c1), var(--c2));
+      box-shadow: inset 0 -4px 0 rgba(0, 0, 0, 0.25), inset 0 2px 0 rgba(255, 255, 255, 0.4), 0 6px 10px rgba(0, 0, 0, 0.45);
+      overflow: hidden;
+    }
+
+    .veh.is-v .veh__body { --shade-dir: 90deg; }
+
+    /* windows: front (::before) and rear (::after) */
+    .veh__body::before,
+    .veh__body::after {
+      content: '';
+      position: absolute;
+      background: linear-gradient(135deg, rgba(30, 41, 80, 0.9), rgba(15, 23, 42, 0.95));
+      box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.35);
+    }
+
+    .veh.is-h .veh__body::before { right: 15%; top: 15%; bottom: 15%; width: calc(var(--unit) * 0.2); border-radius: 6px 10px 10px 6px; }
+    .veh.is-h .veh__body::after { left: 9%; top: 19%; bottom: 19%; width: calc(var(--unit) * 0.13); border-radius: 8px 4px 4px 8px; }
+    .veh.is-v .veh__body::before { bottom: 15%; left: 15%; right: 15%; height: calc(var(--unit) * 0.2); border-radius: 6px 6px 10px 10px; }
+    .veh.is-v .veh__body::after { top: 9%; left: 19%; right: 19%; height: calc(var(--unit) * 0.13); border-radius: 8px 8px 4px 4px; }
+
+    .veh__roof {
+      position: absolute;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.22);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4);
+    }
+
+    .veh.is-h .veh__roof { top: 22%; bottom: 22%; left: 26%; right: calc(15% + var(--unit) * 0.25); }
+    .veh.is-v .veh__roof { left: 22%; right: 22%; top: 26%; bottom: calc(15% + var(--unit) * 0.25); }
+
+    /* trucks: cargo box instead of roof + rear window */
+    .veh.is-truck .veh__body::after { display: none; }
+    .veh.is-truck.is-h .veh__roof { left: 5%; top: 9%; bottom: 9%; right: calc(15% + var(--unit) * 0.32); border-radius: 6px; background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.28) 0 2px, rgba(255, 255, 255, 0.16) 2px 9px); }
+    .veh.is-truck.is-v .veh__roof { top: 5%; left: 9%; right: 9%; bottom: calc(15% + var(--unit) * 0.32); border-radius: 6px; background: repeating-linear-gradient(180deg, rgba(255, 255, 255, 0.28) 0 2px, rgba(255, 255, 255, 0.16) 2px 9px); }
+
+    /* hero car */
+    .veh.is-hero .veh__body { box-shadow: inset 0 -4px 0 rgba(0, 0, 0, 0.25), inset 0 2px 0 rgba(255, 255, 255, 0.45), 0 0 18px rgba(248, 113, 113, 0.55), 0 6px 10px rgba(0, 0, 0, 0.45); }
+    .veh.is-hero .veh__roof { background: linear-gradient(180deg, transparent 38%, rgba(255, 255, 255, 0.85) 38% 62%, transparent 62%), rgba(255, 255, 255, 0.2); }
+
+    .veh.is-hint .veh__body { animation: hintPulse 0.9s ease-in-out 3; }
+    .veh.is-bump .veh__body { animation: bump 0.28s ease; }
+
+    @keyframes hintPulse {
+      0%, 100% { filter: none; }
+      50% { filter: brightness(1.5) drop-shadow(0 0 10px #fde68a); }
+    }
+
+    @keyframes bump {
+      0%, 100% { transform: none; }
+      30% { transform: translateX(-3%); }
+      70% { transform: translateX(3%); }
+    }
+
+    .ghost {
+      position: absolute;
+      left: calc(var(--x) * 100% / 6);
+      top: calc(var(--y) * 100% / 6);
+      width: calc(var(--w) * 100% / 6);
+      height: calc(var(--h) * 100% / 6);
+      padding: 1.1%;
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    .ghost > div {
+      width: 100%;
+      height: 100%;
+      border-radius: 13px;
+      border: 2.5px dashed #fde68a;
+      background: rgba(253, 230, 138, 0.12);
+      animation: ghostIn 0.3s ease;
+    }
+
+    @keyframes ghostIn { from { opacity: 0; transform: scale(0.9); } to { opacity: 1; transform: none; } }
+
+    .veh.is-exit { transition: left 0.55s cubic-bezier(0.5, 0, 0.9, 0.5), opacity 0.55s ease; opacity: 0; }
+
+    .tools { --dock-cols: 5; }
+    .tools .gz-tool { min-height: 58px; }
+
+    .win-moves { font-family: var(--gz-display); font-size: 15px; color: var(--ink-2); margin: -6px 0 12px; }
+    .win-moves b { color: #fff; }
+
+    @media (min-width: 760px) {
+      .gz-page { max-width: 640px; }
+      .level-grid { grid-template-columns: repeat(10, minmax(0, 1fr)); }
+    }
+  </style>
+</head>
+<body data-lux-noptr="1">
+  <div class="gz-ambient" aria-hidden="true"></div>
+
+  <header class="gz-appbar">
+    <a href="/games" class="gz-iconbtn" aria-label="กลับคลังเกม" title="กลับคลังเกม">←</a>
+    <div class="gz-appbar__title">
+      <span class="gz-logo" aria-hidden="true">🚗</span>
+      <div>
+        <h1>Unblock Jam</h1>
+        <small id="appbar-sub">ถอดรหัสรถติด · 120 ด่าน</small>
+      </div>
+    </div>
+    <div class="gz-appbar__actions">
+      <button type="button" class="gz-iconbtn" id="btn-sound" aria-pressed="true" aria-label="เปิด/ปิดเสียง" title="เปิด/ปิดเสียง">🔊</button>
+    </div>
+  </header>
+
+  <main class="gz-page">
+    <!-- Level select -->
+    <section id="screen-select" class="screen">
+      <div class="garage">
+        <h2>พารถแดงออกจากลานจอด 🚦</h2>
+        <p>ลากรถให้เลื่อนตามแนวของมัน (ห้ามเลี้ยว) เปิดทางให้ <b>รถสีแดง</b> วิ่งออกประตู EXIT ด้านขวา — ทุกด่านพิสูจน์ด้วย AI แล้วว่าจำนวนตาเป้าหมายคือน้อยที่สุดจริง</p>
+        <div class="gz-hud">
+          <div class="gz-stat gz-stat--acc"><span>⭐ ดาวรวม</span><strong id="sum-stars">0</strong></div>
+          <div class="gz-stat"><span>ผ่านแล้ว</span><strong id="sum-cleared">0/120</strong></div>
+          <div class="gz-stat"><span>ตาเยอะสุดที่ผ่าน</span><strong id="sum-hardest">-</strong></div>
+        </div>
+      </div>
+
+      <button type="button" class="gz-btn gz-btn--primary gz-btn--lg" id="btn-continue">▶ เล่นต่อ</button>
+
+      <div class="gz-seg" id="tier-tabs" role="tablist" aria-label="ระดับความยาก"></div>
+      <div class="tier-head"><h3 id="tier-title">มือใหม่</h3><span id="tier-meta"></span></div>
+      <div class="level-grid" id="level-grid"></div>
+      <p class="gz-hint">⭐⭐⭐ = จบด้วยจำนวนตาเท่าเป้าหมายและไม่ใช้คำใบ้ · ตัวเลขเล็กใต้ด่าน = จำนวนตาน้อยที่สุด</p>
+    </section>
+
+    <!-- Play -->
+    <section id="screen-play" class="screen hidden">
+      <section class="gz-hud play-hud" aria-label="สถานะด่าน">
+        <div class="gz-stat gz-stat--acc"><span id="lbl-level">มือใหม่</span><strong id="val-level">1</strong></div>
+        <div class="gz-stat"><span>ตาที่เดิน</span><strong id="val-moves">0</strong></div>
+        <div class="gz-stat"><span>🎯 เป้าหมาย</span><strong id="val-target">0</strong></div>
+      </section>
+
+      <div class="lot-frame" id="lot-frame">
+        <div class="exit-lane" aria-hidden="true"></div>
+        <div class="exit-tag" aria-hidden="true">EXIT ➜</div>
+        <div class="lot" id="lot" role="application" aria-label="ลานจอดรถ 6 คูณ 6"></div>
+      </div>
+
+      <div class="gz-dock tools">
+        <button type="button" class="gz-tool" id="btn-levels"><span class="gz-tool__icon">📚</span><span>ด่าน</span></button>
+        <button type="button" class="gz-tool" id="btn-undo" disabled><span class="gz-tool__icon">↩️</span><span>ย้อน</span></button>
+        <button type="button" class="gz-tool" id="btn-reset"><span class="gz-tool__icon">🔄</span><span>เริ่มใหม่</span></button>
+        <button type="button" class="gz-tool" id="btn-hint"><span class="gz-tool__icon">💡</span><span>คำใบ้</span><span class="gz-tool__badge hidden" id="hint-badge">0</span></button>
+        <button type="button" class="gz-tool" id="btn-solve"><span class="gz-tool__icon">🎬</span><span>ดูเฉลย</span></button>
+      </div>
+
+      <p class="gz-hint">ลากรถตามแนวยาวของมัน · รถแดงถึงประตูขวา = ผ่านด่าน · คำใบ้จะชี้ "ตาถัดไปที่ดีที่สุด" จาก AI</p>
+    </section>
+  </main>
+
+  <div id="toast" class="gz-toast hidden" role="status" aria-live="polite"></div>
+
+  <div id="win-sheet" class="gz-sheet hidden" role="dialog" aria-modal="true" aria-labelledby="win-title">
+    <div class="gz-sheet__card">
+      <div class="gz-sheet__icon" aria-hidden="true">🏁</div>
+      <div class="gz-stars" id="win-stars"><span>⭐</span><span>⭐</span><span>⭐</span></div>
+      <h2 class="gz-sheet__title" id="win-title">ผ่านด่าน!</h2>
+      <p class="win-moves" id="win-moves"></p>
+      <p class="gz-sheet__desc" id="win-desc"></p>
+      <div class="gz-sheet__actions">
+        <button type="button" class="gz-btn" id="btn-win-retry">🔄 เล่นใหม่</button>
+        <button type="button" class="gz-btn gz-btn--primary" id="btn-win-next">ด่านถัดไป ▶</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/games/unblock-core.js?v=1"></script>
+  <script src="/games/unblock-levels.js?v=1"></script>
+  <script>
+  (function () {
+    'use strict';
+
+    const UC = window.UnblockCore;
+    const TIERS = window.UnblockLevels || [];
+    const STATS_KEY = 'homelab_unblock_stats_v1';
+    const STATE_KEY = 'homelab_unblock_state_v1';
+    const PREFS_KEY = 'homelab_unblock_prefs_v1';
+    const TIER_ICON = { beginner: '🌱', intermediate: '🚕', advanced: '🚚', expert: '🔥', legend: '👑' };
+    const CAR_COLORS = [
+      ['#67e8f9', '#0891b2'], ['#c4b5fd', '#7c3aed'], ['#fde68a', '#d97706'], ['#bef264', '#4d7c0f'],
+      ['#7dd3fc', '#0369a1'], ['#f9a8d4', '#db2777'], ['#5eead4', '#0f766e'], ['#fdba74', '#c2410c'],
+      ['#a5b4fc', '#4338ca'], ['#86efac', '#15803d'], ['#fcd34d', '#b45309'], ['#cbd5e1', '#475569'],
+      ['#f0abfc', '#a21caf'], ['#93c5fd', '#1d4ed8'],
+    ];
+    const HERO = ['#fca5a5', '#dc2626'];
+    const shell = () => window.GameShell || null;
+    const $ = (id) => document.getElementById(id);
+
+    const el = {
+      screenSelect: $('screen-select'),
+      screenPlay: $('screen-play'),
+      appbarSub: $('appbar-sub'),
+      btnSound: $('btn-sound'),
+      sumStars: $('sum-stars'),
+      sumCleared: $('sum-cleared'),
+      sumHardest: $('sum-hardest'),
+      btnContinue: $('btn-continue'),
+      tierTabs: $('tier-tabs'),
+      tierTitle: $('tier-title'),
+      tierMeta: $('tier-meta'),
+      levelGrid: $('level-grid'),
+      lblLevel: $('lbl-level'),
+      valLevel: $('val-level'),
+      valMoves: $('val-moves'),
+      valTarget: $('val-target'),
+      lot: $('lot'),
+      btnLevels: $('btn-levels'),
+      btnUndo: $('btn-undo'),
+      btnReset: $('btn-reset'),
+      btnHint: $('btn-hint'),
+      hintBadge: $('hint-badge'),
+      btnSolve: $('btn-solve'),
+      toast: $('toast'),
+      winSheet: $('win-sheet'),
+      winStars: $('win-stars'),
+      winTitle: $('win-title'),
+      winMoves: $('win-moves'),
+      winDesc: $('win-desc'),
+      btnWinRetry: $('btn-win-retry'),
+      btnWinNext: $('btn-win-next'),
+    };
+
+    function readJson(key, fallback) {
+      try {
+        const raw = localStorage.getItem(key);
+        return raw ? JSON.parse(raw) : fallback;
+      } catch (_) {
+        return fallback;
+      }
+    }
+
+    function writeJson(key, val) {
+      try { localStorage.setItem(key, JSON.stringify(val)); } catch (_) {}
+    }
+
+    const stats = Object.assign({ levels: {}, stars: 0, tier: 0 }, readJson(STATS_KEY, {}));
+    const prefs = Object.assign({ sound: true }, readJson(PREFS_KEY, {}));
+    const levelKey = (t, i) => `${TIERS[t].id}-${i}`;
+
+    function saveStats() {
+      let total = 0;
+      Object.keys(stats.levels).forEach((k) => { total += stats.levels[k].stars || 0; });
+      stats.stars = total;
+      writeJson(STATS_KEY, stats);
+    }
+
+    // ---------------- Sound ----------------
+    let audioCtx = null;
+    function tone(freq, dur, vol, type, delay, slideTo) {
+      if (!prefs.sound) return;
+      try {
+        if (!audioCtx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (!AC) return;
+          audioCtx = new AC();
+        }
+        if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+        const t = audioCtx.currentTime + (delay || 0);
+        const o = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        o.type = type || 'sine';
+        o.frequency.setValueAtTime(freq, t);
+        if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(vol || 0.05, t + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        o.connect(g).connect(audioCtx.destination);
+        o.start(t);
+        o.stop(t + dur + 0.03);
+      } catch (_) {}
+    }
+
+    const sfx = {
+      slide: (d) => tone(220 + d * 40, 0.12, 0.035, 'triangle', 0, 160 + d * 30),
+      bump: () => tone(110, 0.1, 0.05, 'square', 0, 80),
+      hint: () => { tone(880, 0.1, 0.035); tone(1318.5, 0.16, 0.03, 'sine', 0.08); },
+      win: () => {
+        tone(523.25, 0.12, 0.05, 'square'); tone(523.25, 0.12, 0.05, 'square', 0.16);
+        [659.25, 783.99, 1046.5].forEach((f, i) => tone(f, 0.3, 0.045, 'sine', 0.38 + i * 0.1));
+      },
+    };
+
+    function toast(msg, ms) {
+      el.toast.textContent = msg;
+      el.toast.classList.remove('hidden');
+      el.toast.style.animation = 'none';
+      void el.toast.offsetWidth;
+      el.toast.style.animation = '';
+      clearTimeout(toast._t);
+      toast._t = setTimeout(() => el.toast.classList.add('hidden'), ms || 2300);
+    }
+
+    // ---------------- State ----------------
+    let tierIdx = Math.min(stats.tier || 0, TIERS.length - 1);
+    let play = null; // { t, i, puzzle, state, optimal, moves, hints, history, won, solving }
+    let vehEls = [];
+    let ghostEl = null;
+    let busy = false;
+
+    function firstUnsolved() {
+      for (let t = 0; t < TIERS.length; t++) {
+        for (let i = 0; i < TIERS[t].levels.length; i++) {
+          if (!stats.levels[levelKey(t, i)]) return { t, i };
+        }
+      }
+      return { t: TIERS.length - 1, i: TIERS[TIERS.length - 1].levels.length - 1 };
+    }
+
+    function savePlay() {
+      if (!play || play.won) {
+        writeJson(STATE_KEY, null);
+        return;
+      }
+      writeJson(STATE_KEY, {
+        t: play.t,
+        i: play.i,
+        state: play.state,
+        moves: play.moves,
+        hints: play.hints,
+        history: play.history.slice(-300),
+        board: TIERS[play.t].levels[play.i][0],
+      });
+    }
+
+    function loadPlay() {
+      const s = readJson(STATE_KEY, null);
+      if (!s || !TIERS[s.t] || !TIERS[s.t].levels[s.i]) return null;
+      if (TIERS[s.t].levels[s.i][0] !== s.board) return null;
+      return s;
+    }
+
+    // ---------------- Select screen ----------------
+    function renderSummary() {
+      let cleared = 0;
+      let hardest = 0;
+      const total = TIERS.reduce((sum, t) => sum + t.levels.length, 0);
+      TIERS.forEach((t, ti) => t.levels.forEach((lv, i) => {
+        if (stats.levels[levelKey(ti, i)]) {
+          cleared++;
+          hardest = Math.max(hardest, lv[1]);
+        }
+      }));
+      saveStats();
+      el.sumStars.textContent = `${stats.stars}/${total * 3}`;
+      el.sumCleared.textContent = `${cleared}/${total}`;
+      el.sumHardest.textContent = hardest ? `${hardest} ตา` : '-';
+      const nx = firstUnsolved();
+      el.btnContinue.textContent = cleared === 0
+        ? '▶ เริ่มด่านแรก'
+        : `▶ เล่นต่อ · ${TIERS[nx.t].name} ด่าน ${nx.i + 1}`;
+    }
+
+    function renderTabs() {
+      el.tierTabs.textContent = '';
+      TIERS.forEach((t, ti) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.setAttribute('role', 'tab');
+        b.className = ti === tierIdx ? 'is-active' : '';
+        b.setAttribute('aria-selected', ti === tierIdx ? 'true' : 'false');
+        b.textContent = `${TIER_ICON[t.id] || ''} ${t.name}`;
+        b.addEventListener('click', () => {
+          tierIdx = ti;
+          stats.tier = ti;
+          saveStats();
+          renderTabs();
+          renderLevels();
+          shell()?.haptic?.('tap');
+        });
+        el.tierTabs.appendChild(b);
+      });
+    }
+
+    function renderLevels() {
+      const tier = TIERS[tierIdx];
+      el.tierTitle.textContent = `${TIER_ICON[tier.id] || ''} ${tier.name}`;
+      const lo = tier.levels[0][1];
+      const hi = tier.levels[tier.levels.length - 1][1];
+      let done = 0;
+      tier.levels.forEach((_, i) => { if (stats.levels[levelKey(tierIdx, i)]) done++; });
+      el.tierMeta.textContent = `${lo}–${hi} ตา · ผ่าน ${done}/${tier.levels.length}`;
+      el.levelGrid.textContent = '';
+      const nx = firstUnsolved();
+      tier.levels.forEach((lv, i) => {
+        const rec = stats.levels[levelKey(tierIdx, i)];
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'lvl' + (rec ? ' is-done' : '') + (nx.t === tierIdx && nx.i === i ? ' is-next' : '');
+        const n = document.createElement('span');
+        n.className = 'lvl__n';
+        n.textContent = String(i + 1);
+        const st = document.createElement('span');
+        st.className = 'lvl__stars';
+        st.textContent = rec ? '★'.repeat(rec.stars) + '☆'.repeat(3 - rec.stars) : '';
+        const m = document.createElement('span');
+        m.className = 'lvl__m';
+        m.textContent = `${lv[1]} ตา`;
+        b.append(n, st, m);
+        b.addEventListener('click', () => startLevel(tierIdx, i));
+        el.levelGrid.appendChild(b);
+      });
+    }
+
+    function showSelect() {
+      stopSolving();
+      el.screenPlay.classList.add('hidden');
+      el.screenSelect.classList.remove('hidden');
+      el.appbarSub.textContent = 'ถอดรหัสรถติด · 120 ด่าน';
+      renderSummary();
+      renderTabs();
+      renderLevels();
+      window.scrollTo(0, 0);
+    }
+
+    // ---------------- Play ----------------
+    function startLevel(t, i, restore) {
+      const [board, optimal] = TIERS[t].levels[i];
+      const puzzle = UC.parse(board);
+      play = {
+        t,
+        i,
+        puzzle,
+        state: restore ? restore.state.slice() : puzzle.start.slice(),
+        optimal,
+        moves: restore ? restore.moves : 0,
+        hints: restore ? restore.hints : 0,
+        history: restore ? restore.history.slice() : [],
+        won: false,
+        solving: false,
+      };
+      tierIdx = t;
+      stats.tier = t;
+      el.winSheet.classList.add('hidden');
+      el.screenSelect.classList.add('hidden');
+      el.screenPlay.classList.remove('hidden');
+      el.appbarSub.textContent = `${TIERS[t].name} · ด่าน ${i + 1}/${TIERS[t].levels.length}`;
+      buildLot();
+      renderHud();
+      savePlay();
+      window.scrollTo(0, 0);
+    }
+
+    function buildLot() {
+      el.lot.textContent = '';
+      vehEls = [];
+      ghostEl = null;
+      const unit = el.lot.clientWidth / 6 || 56;
+      play.puzzle.vehicles.forEach((v, idx) => {
+        const d = document.createElement('div');
+        d.className = `veh ${v.horiz ? 'is-h' : 'is-v'}${v.len >= 3 ? ' is-truck' : ''}${idx === 0 ? ' is-hero' : ''}`;
+        const colors = idx === 0 ? HERO : CAR_COLORS[(idx - 1) % CAR_COLORS.length];
+        d.style.setProperty('--c1', colors[0]);
+        d.style.setProperty('--c2', colors[1]);
+        d.style.setProperty('--w', v.horiz ? v.len : 1);
+        d.style.setProperty('--h', v.horiz ? 1 : v.len);
+        d.style.setProperty('--unit', unit + 'px');
+        d.dataset.idx = String(idx);
+        d.setAttribute('aria-label', idx === 0 ? 'รถสีแดง (รถเป้าหมาย)' : `รถคันที่ ${idx}`);
+        const body = document.createElement('div');
+        body.className = 'veh__body';
+        const roof = document.createElement('span');
+        roof.className = 'veh__roof';
+        body.appendChild(roof);
+        d.appendChild(body);
+        el.lot.appendChild(d);
+        vehEls.push(d);
+      });
+      placeAll();
+    }
+
+    function placeVeh(i) {
+      const v = play.puzzle.vehicles[i];
+      const d = vehEls[i];
+      d.style.setProperty('--x', v.horiz ? play.state[i] : v.fixed);
+      d.style.setProperty('--y', v.horiz ? v.fixed : play.state[i]);
+    }
+
+    function placeAll() {
+      play.puzzle.vehicles.forEach((_, i) => placeVeh(i));
+    }
+
+    function refreshUnit() {
+      const unit = el.lot.clientWidth / 6;
+      if (unit > 0) vehEls.forEach((d) => d.style.setProperty('--unit', unit + 'px'));
+    }
+
+    function renderHud() {
+      const tier = TIERS[play.t];
+      el.lblLevel.textContent = `${TIER_ICON[tier.id] || ''} ${tier.name}`;
+      el.valLevel.textContent = `${play.i + 1}/${tier.levels.length}`;
+      el.valMoves.textContent = String(play.moves);
+      el.valMoves.classList.toggle('is-over', play.moves > play.optimal);
+      el.valTarget.textContent = String(play.optimal);
+      el.btnUndo.disabled = !play.history.length || play.won || play.solving;
+      el.btnReset.disabled = play.won || play.solving;
+      el.btnHint.disabled = play.won || play.solving;
+      el.btnSolve.disabled = play.won;
+      el.hintBadge.textContent = String(play.hints);
+      el.hintBadge.classList.toggle('hidden', play.hints === 0);
+      el.btnSound.textContent = prefs.sound ? '🔊' : '🔇';
+      el.btnSound.setAttribute('aria-pressed', prefs.sound ? 'true' : 'false');
+    }
+
+    function clearGhost() {
+      if (ghostEl) ghostEl.remove();
+      ghostEl = null;
+      vehEls.forEach((d) => d.classList.remove('is-hint'));
+    }
+
+    function commitMove(i, to, opts) {
+      const from = play.state[i];
+      if (from === to) return;
+      play.state[i] = to;
+      play.moves++;
+      play.history.push({ v: i, from, to });
+      placeVeh(i);
+      clearGhost();
+      sfx.slide(Math.abs(to - from));
+      shell()?.haptic?.('place');
+      renderHud();
+      if (UC.isSolved(play.puzzle, play.state)) {
+        onWin(opts && opts.bySolver);
+      } else {
+        savePlay();
+      }
+    }
+
+    // ---------------- Drag ----------------
+    let drag = null;
+
+    function onPointerDown(e) {
+      if (!play || play.won || play.solving || busy) return;
+      const vEl = e.target.closest('.veh');
+      if (!vEl) return;
+      e.preventDefault();
+      const i = Number(vEl.dataset.idx);
+      const v = play.puzzle.vehicles[i];
+      const [lo, hi] = UC.slideRange(play.puzzle, play.state, i);
+      const unit = el.lot.clientWidth / 6;
+      drag = {
+        i,
+        v,
+        el: vEl,
+        lo,
+        hi,
+        start: play.state[i],
+        unit,
+        px: e.clientX,
+        py: e.clientY,
+        offset: 0,
+        pointerId: e.pointerId,
+      };
+      try { vEl.setPointerCapture(e.pointerId); } catch (_) {}
+      vEl.classList.add('is-drag');
+      if (lo === hi) {
+        vEl.classList.remove('is-bump');
+        void vEl.offsetWidth;
+        vEl.classList.add('is-bump');
+        sfx.bump();
+        shell()?.haptic?.('error');
+      }
+    }
+
+    function onPointerMove(e) {
+      if (!drag || e.pointerId !== drag.pointerId) return;
+      e.preventDefault();
+      const delta = drag.v.horiz ? e.clientX - drag.px : e.clientY - drag.py;
+      let off = delta / drag.unit;
+      off = Math.max(drag.lo - drag.start, Math.min(drag.hi - drag.start, off));
+      drag.offset = off;
+      const px = off * drag.unit;
+      drag.el.style.transform = drag.v.horiz ? `translate3d(${px}px,0,0)` : `translate3d(0,${px}px,0)`;
+    }
+
+    function onPointerUp(e) {
+      if (!drag || (e && e.pointerId !== drag.pointerId)) return;
+      const d = drag;
+      drag = null;
+      const to = d.start + Math.round(d.offset);
+      d.el.classList.remove('is-drag');
+      d.el.style.transform = '';
+      if (to !== d.start) commitMove(d.i, to);
+    }
+
+    // ---------------- Undo / reset / hint / solve ----------------
+    function undo() {
+      if (!play || !play.history.length || play.won || play.solving) return;
+      const m = play.history.pop();
+      play.state[m.v] = m.from;
+      play.moves = Math.max(0, play.moves - 1);
+      placeVeh(m.v);
+      clearGhost();
+      sfx.slide(1);
+      shell()?.haptic?.('tap');
+      renderHud();
+      savePlay();
+    }
+
+    function reset() {
+      if (!play || play.won || play.solving) return;
+      play.state = play.puzzle.start.slice();
+      play.moves = 0;
+      play.history = [];
+      placeAll();
+      clearGhost();
+      renderHud();
+      savePlay();
+      toast('เริ่มด่านใหม่ (คำใบ้ที่ใช้ไปยังนับอยู่)');
+    }
+
+    function solveFromHere() {
+      return UC.solve(play.puzzle, play.state, 600000);
+    }
+
+    // BFS runs in a Web Worker so the board never freezes on slow phones (sync fallback)
+    let solverWorker = null;
+    let solverSeq = 0;
+    const solverWaiters = new Map();
+    function getSolver() {
+      if (solverWorker === false) return null;
+      if (solverWorker) return solverWorker;
+      try {
+        const coreUrl = new URL('/games/unblock-core.js?v=1', window.location.href).href;
+        const src = `importScripts(${JSON.stringify(coreUrl)});
+          onmessage = function (e) {
+            var d = e.data;
+            var pz = UnblockCore.parse(d.board);
+            postMessage({ id: d.id, path: UnblockCore.solve(pz, d.state, 600000) });
+          };`;
+        solverWorker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+        solverWorker.onmessage = (e) => {
+          const w = solverWaiters.get(e.data.id);
+          if (w) {
+            solverWaiters.delete(e.data.id);
+            w(e.data.path);
+          }
+        };
+        solverWorker.onerror = () => {
+          solverWorker = false;
+          solverWaiters.forEach((w) => w(undefined));
+          solverWaiters.clear();
+        };
+      } catch (_) {
+        solverWorker = false;
+      }
+      return solverWorker || null;
+    }
+
+    function solveAsync() {
+      const snapshot = { board: TIERS[play.t].levels[play.i][0], state: play.state.slice() };
+      const w = getSolver();
+      if (!w) return Promise.resolve(solveFromHere());
+      return new Promise((resolve) => {
+        const id = ++solverSeq;
+        const timer = setTimeout(() => {
+          if (solverWaiters.delete(id)) resolve(solveFromHere());
+        }, 8000);
+        solverWaiters.set(id, (path) => {
+          clearTimeout(timer);
+          resolve(path === undefined ? solveFromHere() : path);
+        });
+        w.postMessage({ id, board: snapshot.board, state: snapshot.state });
+      });
+    }
+
+    function hint() {
+      if (!play || play.won || play.solving || busy) return;
+      busy = true;
+      toast('🧠 AI กำลังคิด...', 1500);
+      const asked = play;
+      const askedMoves = play.history.length;
+      solveAsync().then((path) => {
+        busy = false;
+        if (play !== asked || play.won || play.history.length !== askedMoves) return;
+        if (!path || !path.length) return;
+        const m = path[0];
+        play.hints++;
+        renderHud();
+        savePlay();
+        clearGhost();
+        const v = play.puzzle.vehicles[m.v];
+        const g = document.createElement('div');
+        g.className = 'ghost';
+        g.style.setProperty('--x', v.horiz ? m.to : v.fixed);
+        g.style.setProperty('--y', v.horiz ? v.fixed : m.to);
+        g.style.setProperty('--w', v.horiz ? v.len : 1);
+        g.style.setProperty('--h', v.horiz ? 1 : v.len);
+        g.appendChild(document.createElement('div'));
+        el.lot.appendChild(g);
+        ghostEl = g;
+        vehEls[m.v].classList.add('is-hint');
+        const dir = v.horiz ? (m.to > m.from ? 'ขวา' : 'ซ้าย') : (m.to > m.from ? 'ลง' : 'ขึ้น');
+        toast(`💡 เลื่อนรถ${m.v === 0 ? 'แดง' : 'ที่กระพริบ'}ไปทาง${dir} ${Math.abs(m.to - m.from)} ช่อง · เหลืออีก ${path.length} ตาถึงทางออก`, 3200);
+        sfx.hint();
+        shell()?.haptic?.('soft');
+      });
+    }
+
+    let solveTimer = 0;
+    let solveArmed = false;
+    let solveArmTimer = 0;
+    function disarmSolve() {
+      solveArmed = false;
+      clearTimeout(solveArmTimer);
+      el.btnSolve.querySelector('span:last-child').textContent = 'ดูเฉลย';
+      el.btnSolve.classList.remove('is-on');
+    }
+
+    function stopSolving() {
+      if (solveTimer) clearTimeout(solveTimer);
+      solveTimer = 0;
+      if (play) play.solving = false;
+      disarmSolve();
+    }
+
+    function playSolution() {
+      if (!play || play.won) return;
+      if (play.solving) {
+        stopSolving();
+        renderHud();
+        toast('หยุดเฉลยแล้ว');
+        return;
+      }
+      if (busy) return;
+      // two-tap confirm (native confirm() is unreliable inside Android WebView)
+      if (!solveArmed) {
+        solveArmed = true;
+        el.btnSolve.querySelector('span:last-child').textContent = 'แตะยืนยัน';
+        el.btnSolve.classList.add('is-on');
+        toast('แตะ 🎬 อีกครั้งเพื่อดูเฉลย (ด่านนี้จะไม่ได้ดาว)', 2800);
+        clearTimeout(solveArmTimer);
+        solveArmTimer = setTimeout(disarmSolve, 3000);
+        return;
+      }
+      disarmSolve();
+      busy = true;
+      const asked = play;
+      solveAsync().then((path) => {
+        busy = false;
+        if (play !== asked || play.won || !path) return;
+        runSolution(path);
+      });
+    }
+
+    function runSolution(path) {
+      play.solving = true;
+      play.usedSolver = true;
+      clearGhost();
+      renderHud();
+      el.btnSolve.disabled = false;
+      let k = 0;
+      const step = () => {
+        if (!play || !play.solving) return;
+        const m = path[k++];
+        commitMove(m.v, m.to, { bySolver: true });
+        if (k < path.length && !play.won) solveTimer = setTimeout(step, 620);
+        else play.solving = false;
+        renderHud();
+      };
+      solveTimer = setTimeout(step, 250);
+    }
+
+    // ---------------- Win ----------------
+    function starsFor() {
+      if (play.usedSolver) return 0;
+      const okMoves = play.moves <= play.optimal;
+      if (okMoves && play.hints === 0) return 3;
+      if (play.moves <= Math.ceil(play.optimal * 1.4) + 2 && play.hints <= 2) return 2;
+      return 1;
+    }
+
+    function onWin() {
+      play.won = true;
+      stopSolving();
+      const stars = starsFor();
+      const hero = vehEls[0];
+      hero.classList.add('is-exit');
+      hero.style.setProperty('--x', 8);
+      sfx.win();
+      renderHud();
+      writeJson(STATE_KEY, null);
+
+      const key = levelKey(play.t, play.i);
+      const prev = stats.levels[key];
+      if (stars > 0) {
+        stats.levels[key] = {
+          stars: Math.max(stars, prev ? prev.stars : 0),
+          best: prev && prev.best ? Math.min(prev.best, play.moves) : play.moves,
+        };
+        saveStats();
+        shell()?.celebrate?.();
+      }
+
+      setTimeout(() => {
+        Array.from(el.winStars.children).forEach((s, i) => s.classList.toggle('is-on', i < stars));
+        el.winTitle.textContent = stars === 0 ? 'ดูเฉลยจบแล้ว' : stars === 3 ? 'สมบูรณ์แบบ! 🏆' : 'ผ่านด่าน! 🏁';
+        el.winMoves.innerHTML = '';
+        const span = document.createElement('span');
+        span.append('เดินไป ');
+        const b1 = document.createElement('b');
+        b1.textContent = String(play.moves);
+        span.append(b1, ' ตา · เป้าหมาย ');
+        const b2 = document.createElement('b');
+        b2.textContent = String(play.optimal);
+        span.append(b2, ' ตา');
+        if (play.hints) span.append(` · ใช้คำใบ้ ${play.hints}`);
+        el.winMoves.appendChild(span);
+        el.winDesc.textContent = stars === 3
+          ? 'เดินเท่าจำนวนตาที่น้อยที่สุดเป๊ะ ไม่ใช้คำใบ้ — สมองระดับนักวางแผน!'
+          : stars === 2
+            ? `ลองเดินให้เหลือ ${play.optimal} ตาโดยไม่ใช้คำใบ้เพื่อคว้า 3 ดาว`
+            : stars === 1
+              ? 'ผ่านแล้ว! ลองวางแผนล่วงหน้าหลายตาเพื่อลดจำนวนการเดิน'
+              : 'ลองเล่นเองอีกรอบเพื่อเก็บดาวนะ';
+        const isLast = play.i >= TIERS[play.t].levels.length - 1 && play.t >= TIERS.length - 1;
+        el.btnWinNext.textContent = isLast ? '📚 เลือกด่าน' : 'ด่านถัดไป ▶';
+        el.winSheet.classList.remove('hidden');
+      }, 700);
+    }
+
+    function nextLevel() {
+      el.winSheet.classList.add('hidden');
+      let t = play.t;
+      let i = play.i + 1;
+      if (i >= TIERS[t].levels.length) {
+        t++;
+        i = 0;
+      }
+      if (t >= TIERS.length) {
+        showSelect();
+        return;
+      }
+      startLevel(t, i);
+    }
+
+    // ---------------- Events ----------------
+    el.lot.addEventListener('pointerdown', onPointerDown);
+    el.lot.addEventListener('pointermove', onPointerMove);
+    el.lot.addEventListener('pointerup', onPointerUp);
+    el.lot.addEventListener('pointercancel', onPointerUp);
+    el.lot.addEventListener('lostpointercapture', onPointerUp);
+    el.lot.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    el.btnLevels.addEventListener('click', () => {
+      savePlay();
+      showSelect();
+    });
+    el.btnUndo.addEventListener('click', undo);
+    el.btnReset.addEventListener('click', reset);
+    el.btnHint.addEventListener('click', hint);
+    el.btnSolve.addEventListener('click', playSolution);
+    el.btnContinue.addEventListener('click', () => {
+      const saved = loadPlay();
+      const nx = firstUnsolved();
+      if (saved && saved.t === nx.t && saved.i === nx.i) startLevel(saved.t, saved.i, saved);
+      else startLevel(nx.t, nx.i);
+    });
+    el.btnWinRetry.addEventListener('click', () => startLevel(play.t, play.i));
+    el.btnWinNext.addEventListener('click', nextLevel);
+    el.btnSound.addEventListener('click', () => {
+      prefs.sound = !prefs.sound;
+      writeJson(PREFS_KEY, prefs);
+      el.btnSound.textContent = prefs.sound ? '🔊' : '🔇';
+      el.btnSound.setAttribute('aria-pressed', prefs.sound ? 'true' : 'false');
+      if (prefs.sound) sfx.hint();
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (!play || el.screenPlay.classList.contains('hidden')) return;
+      if (e.code === 'KeyZ' || ((e.ctrlKey || e.metaKey) && e.key === 'z')) { e.preventDefault(); undo(); }
+      else if (e.code === 'KeyH') { e.preventDefault(); hint(); }
+      else if (e.code === 'KeyR') { e.preventDefault(); reset(); }
+    });
+
+    window.addEventListener('resize', refreshUnit, { passive: true });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) savePlay(); });
+
+    // test hook for automated QA
+    window.__unblock = {
+      get play() { return play; },
+      move: (i, to) => commitMove(i, to),
+      solution: () => (play ? solveFromHere() : null),
+    };
+
+    // ---------------- Boot ----------------
+    const saved = loadPlay();
+    if (saved) startLevel(saved.t, saved.i, saved);
+    else showSelect();
+  })();
+  </script>
+  <script src="/games/android-game-shell.js?v=3"></script>
+  <script src="/lab-ux.js?v=20261216-1" defer></script>
+</body>
+</html>

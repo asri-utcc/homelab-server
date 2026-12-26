@@ -3,377 +3,64 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>Zen 2048 — Homelab Game Zone</title>
+  <meta name="theme-color" content="#0d0c2b">
+  <title>2048 Sunset — Homelab Game Zone</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;500;600;700;800&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/games/gz-theme.css?v=3">
   <style>
     :root {
-      --gz-bg: #070a10;
-      --gz-surface: rgba(14, 20, 30, 0.88);
-      --gz-surface-2: rgba(20, 29, 43, 0.94);
-      --gz-border: rgba(245, 196, 81, 0.18);
-      --gz-border-soft: rgba(148, 163, 184, 0.16);
-      --gz-gold: #f5c451;
-      --gz-gold-soft: rgba(245, 196, 81, 0.14);
-      --gz-emerald: #0d4a2b;
-      --gz-emerald-bright: #34d399;
-      --gz-text: #f1f5f9;
-      --gz-muted: #94a3b8;
-      --gz-danger: #f87171;
-      --gz-radius: 14px;
-      --gz-shadow: 0 18px 45px rgba(0, 0, 0, 0.52);
-      --board-gap: clamp(8px, 2.2vw, 12px);
+      --acc: #fbbf24;
+      --acc-2: #f97316;
+      --acc-rgb: 251, 146, 60;
+      --acc-ink: #2a1203;
+      --board-gap: clamp(7px, 2.2vw, 11px);
     }
 
-    * {
-      box-sizing: border-box;
-    }
+    html, body { touch-action: manipulation; }
 
-    html,
-    body {
-      margin: 0;
-      padding: 0;
-      min-height: 100%;
-      max-width: 100%;
-      overflow-x: hidden;
-      background: var(--gz-bg);
-      color: var(--gz-text);
-      font-family: 'Noto Sans Thai', system-ui, -apple-system, sans-serif;
-      -webkit-font-smoothing: antialiased;
-      touch-action: manipulation;
-    }
-
-    /* Hide global dashboard sticky search FAB on game pages */
-    #lab-sticky-search,
-    .lab-sticky-search {
-      display: none !important;
-    }
-
-    .hidden {
-      display: none !important;
-    }
-
-    .gz-ambient {
-      position: fixed;
-      inset: 0;
-      pointer-events: none;
-      z-index: 0;
-      background:
-        radial-gradient(ellipse 65% 45% at 50% 0%, rgba(13, 74, 43, 0.36), transparent 70%),
-        radial-gradient(circle at 12% 18%, rgba(245, 196, 81, 0.09), transparent 45%),
-        radial-gradient(circle at 88% 82%, rgba(16, 185, 129, 0.09), transparent 45%);
-    }
-
-    /* Topbar */
-    .gz-topbar {
-      position: sticky;
-      top: 0;
-      z-index: 30;
+    .meta-row {
       display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      padding: 10px 18px;
-      background: rgba(7, 10, 16, 0.88);
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
-      border-bottom: 1px solid var(--gz-border);
-    }
-
-    .gz-brand {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      min-width: 0;
-    }
-
-    .gz-brand__icon {
-      width: 38px;
-      height: 38px;
-      flex-shrink: 0;
-      display: grid;
-      place-items: center;
-      border-radius: 10px;
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 13px;
-      font-weight: 800;
-      color: var(--gz-gold);
-      background: linear-gradient(135deg, rgba(245, 196, 81, 0.22), rgba(13, 74, 43, 0.55));
-      border: 1px solid rgba(245, 196, 81, 0.35);
-      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
-    }
-
-    .gz-brand__title {
-      margin: 0;
-      font-size: 16px;
-      font-weight: 700;
-      letter-spacing: 0.2px;
-      color: var(--gz-text);
-      line-height: 1.2;
-    }
-
-    .gz-brand__sub {
-      display: block;
-      font-size: 11px;
-      color: var(--gz-gold);
-      opacity: 0.9;
-    }
-
-    .gz-topbar__actions {
-      display: flex;
-      align-items: center;
+      justify-content: center;
       flex-wrap: wrap;
-      justify-content: flex-end;
-      gap: 8px;
-    }
-
-    .gz-btn {
-      appearance: none;
-      border: 1px solid var(--gz-border-soft);
-      background: rgba(255, 255, 255, 0.05);
-      color: var(--gz-text);
-      font-family: inherit;
-      font-size: 13px;
-      font-weight: 600;
-      padding: 8px 13px;
-      border-radius: 10px;
-      cursor: pointer;
-      text-decoration: none;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
       gap: 6px;
-      white-space: nowrap;
-      transition: transform 0.14s ease, background 0.16s ease, border-color 0.16s ease, opacity 0.16s ease;
     }
 
-    .gz-btn:hover:not(:disabled) {
-      background: rgba(255, 255, 255, 0.11);
-      border-color: rgba(245, 196, 81, 0.42);
-      transform: translateY(-1px);
-    }
+    .meta-row b { color: var(--ink); font-weight: 700; }
+    #stat-mode.is-endless { color: #fde68a; }
 
-    .gz-btn:active:not(:disabled) {
-      transform: translateY(0);
-    }
-
-    .gz-btn:disabled {
-      opacity: 0.42;
-      cursor: not-allowed;
-    }
-
-    .gz-btn--gold {
-      background: linear-gradient(135deg, #f5c451, #d49724);
-      color: #111827;
-      border-color: rgba(254, 240, 138, 0.5);
-      box-shadow: 0 4px 16px rgba(245, 196, 81, 0.25);
-    }
-
-    .gz-btn--gold:hover:not(:disabled) {
-      background: linear-gradient(135deg, #fcd36a, #e2a42f);
-      border-color: rgba(254, 240, 138, 0.72);
-    }
-
-    .gz-btn--emerald {
-      background: rgba(16, 185, 129, 0.16);
-      border-color: rgba(52, 211, 153, 0.44);
-      color: #6ee7b7;
-    }
-
-    .gz-btn--emerald:hover:not(:disabled) {
-      background: rgba(16, 185, 129, 0.25);
-      border-color: rgba(52, 211, 153, 0.65);
-    }
-
-    .undo-badge {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      min-width: 18px;
-      height: 18px;
-      padding: 0 5px;
-      border-radius: 999px;
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 11px;
-      font-weight: 700;
-      background: rgba(245, 196, 81, 0.18);
-      color: var(--gz-gold);
-      border: 1px solid rgba(245, 196, 81, 0.3);
-    }
-
-    /* Main Layout */
-    .zen-main {
-      position: relative;
-      z-index: 1;
-      max-width: 520px;
-      margin: 0 auto;
-      padding: 18px 16px 34px;
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
-    }
-
-    /* Intro & Score Header */
-    .zen-header {
-      display: flex;
-      align-items: stretch;
-      justify-content: space-between;
-      gap: 12px;
-      flex-wrap: wrap;
-    }
-
-    .zen-title-card {
-      flex: 1 1 190px;
-      padding: 14px 16px;
-      border-radius: var(--gz-radius);
-      background: linear-gradient(155deg, rgba(13, 74, 43, 0.32), rgba(14, 20, 30, 0.9));
-      border: 1px solid var(--gz-border);
-      box-shadow: var(--gz-shadow);
-      display: flex;
-      flex-direction: column;
-      justify-content: center;
-    }
-
-    .zen-title-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      width: fit-content;
-      padding: 2px 9px;
-      border-radius: 999px;
-      font-size: 11px;
-      font-weight: 600;
-      color: var(--gz-gold);
-      background: var(--gz-gold-soft);
-      border: 1px solid rgba(245, 196, 81, 0.28);
-      margin-bottom: 6px;
-    }
-
-    .zen-title-heading {
-      margin: 0;
-      font-size: 22px;
-      font-weight: 800;
-      letter-spacing: 0.3px;
-      color: var(--gz-text);
-    }
-
-    .zen-title-sub {
-      margin: 4px 0 0;
-      font-size: 12px;
-      color: var(--gz-muted);
-      line-height: 1.45;
-    }
-
-    .zen-scores {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(96px, 1fr));
-      gap: 10px;
-      flex: 0 0 auto;
-    }
-
-    .score-box {
-      position: relative;
-      padding: 10px 14px;
-      border-radius: var(--gz-radius);
-      background: var(--gz-surface);
-      border: 1px solid var(--gz-border);
-      box-shadow: var(--gz-shadow);
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      text-align: center;
-      min-width: 104px;
-    }
-
-    .score-box__label {
-      font-size: 11px;
-      font-weight: 600;
-      color: var(--gz-muted);
-      margin-bottom: 4px;
-    }
-
-    .score-box__value {
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 22px;
-      font-weight: 800;
-      color: var(--gz-text);
-      line-height: 1.1;
-    }
-
-    .score-box--best .score-box__value {
-      color: var(--gz-gold);
-    }
+    #score-box { overflow: visible; }
 
     .score-delta {
       position: absolute;
-      top: 6px;
-      right: 10px;
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 12px;
+      top: -6px;
+      right: 8px;
+      font-family: var(--gz-display);
+      font-size: 15px;
       font-weight: 700;
-      color: var(--gz-emerald-bright);
+      color: #fde68a;
+      text-shadow: 0 2px 8px rgba(249, 115, 22, 0.7);
       pointer-events: none;
-      animation: scoreFloat 0.65s ease-out forwards;
+      animation: scoreFloat 0.7s ease-out forwards;
     }
 
     @keyframes scoreFloat {
-      0% {
-        opacity: 0;
-        transform: translateY(4px) scale(0.9);
-      }
-      20% {
-        opacity: 1;
-        transform: translateY(0) scale(1);
-      }
-      100% {
-        opacity: 0;
-        transform: translateY(-18px) scale(0.95);
-      }
+      0% { opacity: 0; transform: translateY(6px) scale(0.85); }
+      20% { opacity: 1; transform: translateY(0) scale(1.05); }
+      100% { opacity: 0; transform: translateY(-22px) scale(0.95); }
     }
 
-    /* Mini Stats Bar */
-    .zen-stats-strip {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 8px;
-    }
-
-    .stat-pill {
-      padding: 8px 10px;
-      border-radius: 12px;
-      background: rgba(14, 20, 30, 0.78);
-      border: 1px solid var(--gz-border-soft);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px;
-      font-size: 12px;
-    }
-
-    .stat-pill span {
-      color: var(--gz-muted);
-    }
-
-    .stat-pill strong {
-      font-family: 'JetBrains Mono', monospace;
-      color: var(--gz-text);
-      font-weight: 700;
-    }
-
-    .stat-pill strong.is-endless {
-      color: var(--gz-emerald-bright);
-    }
-
-    /* Game Board */
+    /* Board */
     .board-shell {
       position: relative;
-      padding: 10px;
-      border-radius: 20px;
-      background: linear-gradient(160deg, rgba(13, 74, 43, 0.25), rgba(10, 15, 24, 0.96));
-      border: 1px solid rgba(245, 196, 81, 0.24);
-      box-shadow: var(--gz-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+      width: min(100%, max(270px, calc(100dvh - 330px)));
+      margin: 2px auto 0;
+      padding: 9px;
+      border-radius: 26px;
+      background: linear-gradient(160deg, #2b2468, #171443);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      box-shadow: 0 24px 50px rgba(3, 2, 20, 0.6), 0 0 0 1px rgba(var(--acc-rgb), 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.12);
       touch-action: none;
     }
 
@@ -381,15 +68,18 @@
       position: relative;
       width: 100%;
       aspect-ratio: 1 / 1;
-      border-radius: 14px;
-      background: #0a1119;
-      border: 1px solid rgba(52, 211, 153, 0.14);
+      border-radius: 19px;
+      background: #100e33;
+      box-shadow: inset 0 4px 14px rgba(0, 0, 0, 0.45);
       padding: var(--board-gap);
       touch-action: none;
       user-select: none;
       -webkit-user-select: none;
       overflow: hidden;
+      outline: none;
     }
+
+    .board:focus-visible { box-shadow: inset 0 4px 14px rgba(0, 0, 0, 0.45), 0 0 0 2px rgba(var(--acc-rgb), 0.7); }
 
     .board-bg {
       display: grid;
@@ -401,10 +91,9 @@
     }
 
     .board-cell {
-      border-radius: 10px;
-      background: rgba(255, 255, 255, 0.035);
-      border: 1px solid rgba(148, 163, 184, 0.08);
-      box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.32);
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.045);
+      box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.04);
     }
 
     .board-tiles {
@@ -420,515 +109,181 @@
       left: 0;
       width: var(--cell-size);
       height: var(--cell-size);
-      transform: translate3d(
-        calc(var(--col, 0) * (100% + var(--board-gap))),
-        calc(var(--row, 0) * (100% + var(--board-gap))),
-        0
-      );
-      transition: transform 130ms cubic-bezier(0.22, 1, 0.36, 1);
+      transform: translate3d(calc(var(--col, 0) * (100% + var(--board-gap))), calc(var(--row, 0) * (100% + var(--board-gap))), 0);
+      transition: transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
       will-change: transform;
       z-index: 2;
     }
 
-    .tile--merged-source {
-      z-index: 1;
-    }
+    .tile--merged-source { z-index: 1; }
 
     .tile-inner {
+      --t1: #3a3482;
+      --t2: #2c2766;
+      --tink: #e4e1ff;
+      --tglow: transparent;
       width: 100%;
       height: 100%;
-      border-radius: 10px;
+      border-radius: 14px;
       display: flex;
       align-items: center;
       justify-content: center;
-      font-family: 'JetBrains Mono', monospace;
-      font-weight: 800;
-      letter-spacing: -0.02em;
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      box-shadow: 0 6px 14px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.16);
-      font-size: clamp(22px, 6.8vw, 34px);
+      font-family: var(--gz-display);
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      font-variant-numeric: tabular-nums;
+      font-size: clamp(24px, 8vw, 40px);
+      color: var(--tink);
+      background: linear-gradient(155deg, var(--t1), var(--t2));
+      box-shadow: inset 0 -5px 0 rgba(0, 0, 0, 0.22), inset 0 2px 0 rgba(255, 255, 255, 0.28), 0 6px 14px rgba(0, 0, 0, 0.35), 0 0 22px var(--tglow);
+      text-shadow: 0 2px 0 rgba(0, 0, 0, 0.18);
     }
 
-    .tile--len-3 .tile-inner {
-      font-size: clamp(19px, 5.8vw, 29px);
-    }
+    .tile--len-3 .tile-inner { font-size: clamp(21px, 6.6vw, 33px); }
+    .tile--len-4 .tile-inner { font-size: clamp(17px, 5.2vw, 26px); }
+    .tile--len-5 .tile-inner { font-size: clamp(13px, 4.1vw, 20px); }
 
-    .tile--len-4 .tile-inner {
-      font-size: clamp(15px, 4.7vw, 23px);
-    }
-
-    .tile--len-5 .tile-inner {
-      font-size: clamp(12px, 3.8vw, 19px);
-    }
-
-    .tile--new .tile-inner {
-      animation: tileAppear 170ms cubic-bezier(0.22, 1, 0.36, 1);
-    }
-
-    .tile--merged .tile-inner {
-      animation: tilePop 210ms cubic-bezier(0.22, 1, 0.36, 1);
-    }
+    .tile--new .tile-inner { animation: tileAppear 180ms cubic-bezier(0.22, 1, 0.36, 1); }
+    .tile--merged .tile-inner { animation: tilePop 220ms cubic-bezier(0.22, 1, 0.36, 1); }
 
     @keyframes tileAppear {
-      0% {
-        opacity: 0;
-        transform: scale(0.45);
-      }
-      100% {
-        opacity: 1;
-        transform: scale(1);
-      }
+      0% { opacity: 0; transform: scale(0.4); }
+      100% { opacity: 1; transform: scale(1); }
     }
 
     @keyframes tilePop {
-      0% {
-        transform: scale(0.86);
-      }
-      55% {
-        transform: scale(1.1);
-      }
-      100% {
-        transform: scale(1);
-      }
+      0% { transform: scale(0.84); }
+      55% { transform: scale(1.13); }
+      100% { transform: scale(1); }
     }
 
-    /* Luxury Emerald & Gold Tile Palette */
-    .tile--v2 .tile-inner {
-      background: linear-gradient(145deg, #162332, #0f1924);
-      color: #cbd5e1;
-      border-color: rgba(148, 163, 184, 0.22);
-    }
-
-    .tile--v4 .tile-inner {
-      background: linear-gradient(145deg, #123128, #0c221b);
-      color: #a7f3d0;
-      border-color: rgba(52, 211, 153, 0.26);
-    }
-
-    .tile--v8 .tile-inner {
-      background: linear-gradient(145deg, #155e42, #0d402c);
-      color: #ecfdf5;
-      border-color: rgba(52, 211, 153, 0.45);
-    }
-
-    .tile--v16 .tile-inner {
-      background: linear-gradient(145deg, #1a7a52, #105538);
-      color: #ffffff;
-      border-color: rgba(110, 231, 183, 0.5);
-    }
-
-    .tile--v32 .tile-inner {
-      background: linear-gradient(145deg, #8b5a1e, #633d12);
-      color: #fef3c7;
-      border-color: rgba(245, 196, 81, 0.42);
-    }
-
-    .tile--v64 .tile-inner {
-      background: linear-gradient(145deg, #9b3922, #6f2414);
-      color: #fff7ed;
-      border-color: rgba(251, 146, 60, 0.48);
-    }
-
-    .tile--v128 .tile-inner {
-      background: linear-gradient(145deg, #c69128, #8e6215);
-      color: #fffbeb;
-      border-color: rgba(253, 224, 71, 0.55);
-      box-shadow: 0 6px 18px rgba(212, 151, 36, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.25);
-    }
-
-    .tile--v256 .tile-inner {
-      background: linear-gradient(145deg, #dda832, #a87616);
-      color: #111827;
-      border-color: rgba(254, 240, 138, 0.65);
-      box-shadow: 0 6px 20px rgba(245, 196, 81, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.35);
-    }
-
-    .tile--v512 .tile-inner {
-      background: linear-gradient(145deg, #edc148, #be881b);
-      color: #111827;
-      border-color: rgba(254, 249, 195, 0.72);
-      box-shadow: 0 8px 22px rgba(245, 196, 81, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.4);
-    }
-
-    .tile--v1024 .tile-inner {
-      background: linear-gradient(145deg, #f5c451, #10b981);
-      color: #071014;
-      border-color: rgba(254, 249, 195, 0.8);
-      box-shadow: 0 8px 24px rgba(52, 211, 153, 0.35), 0 0 18px rgba(245, 196, 81, 0.35);
-    }
-
+    /* Sunset Candy palette */
+    .tile--v2 .tile-inner { --t1: #3d3790; --t2: #2e2a70; --tink: #dcd8ff; }
+    .tile--v4 .tile-inner { --t1: #5146b0; --t2: #3b3390; --tink: #f1efff; }
+    .tile--v8 .tile-inner { --t1: #fdba4a; --t2: #f59e0b; --tink: #3b1d02; }
+    .tile--v16 .tile-inner { --t1: #fb923c; --t2: #ea580c; --tink: #fff; }
+    .tile--v32 .tile-inner { --t1: #fb7185; --t2: #e11d48; --tink: #fff; }
+    .tile--v64 .tile-inner { --t1: #f43f5e; --t2: #be123c; --tink: #fff; --tglow: rgba(244, 63, 94, 0.35); }
+    .tile--v128 .tile-inner { --t1: #fde047; --t2: #eab308; --tink: #422006; --tglow: rgba(250, 204, 21, 0.4); }
+    .tile--v256 .tile-inner { --t1: #bef264; --t2: #65a30d; --tink: #1a2e05; --tglow: rgba(163, 230, 53, 0.4); }
+    .tile--v512 .tile-inner { --t1: #67e8f9; --t2: #0891b2; --tink: #062a33; --tglow: rgba(34, 211, 238, 0.45); }
+    .tile--v1024 .tile-inner { --t1: #a78bfa; --t2: #7c3aed; --tink: #fff; --tglow: rgba(139, 92, 246, 0.55); }
     .tile--v2048 .tile-inner {
-      background: linear-gradient(135deg, #fef08a 0%, #f5c451 45%, #d97706 100%);
-      color: #0b1118;
-      border-color: #fef9c3;
-      box-shadow: 0 0 28px rgba(245, 196, 81, 0.62), inset 0 1px 2px rgba(255, 255, 255, 0.6);
+      --tink: #3b0a2a;
+      --tglow: rgba(244, 114, 182, 0.7);
+      background: linear-gradient(120deg, #fde68a, #f9a8d4, #c4b5fd, #fde68a);
+      background-size: 300% 100%;
+      animation: shimmer 3s linear infinite;
     }
-
     .tile--vsuper .tile-inner {
-      background: linear-gradient(135deg, #6ee7b7 0%, #10b981 42%, #f5c451 100%);
-      color: #061014;
-      border-color: #d1fae5;
-      box-shadow: 0 0 28px rgba(52, 211, 153, 0.55), 0 0 16px rgba(245, 196, 81, 0.45);
+      --tink: #fff;
+      --tglow: rgba(255, 255, 255, 0.45);
+      background: linear-gradient(120deg, #1e1b4b, #831843, #1e1b4b);
+      background-size: 300% 100%;
+      animation: shimmer 4s linear infinite;
+      outline: 2px solid rgba(253, 230, 138, 0.8);
+      outline-offset: -2px;
     }
 
-    /* One-hand D-pad & Controls Help */
-    .controls-panel {
+    .tile--merged.tile--v2048 .tile-inner,
+    .tile--merged.tile--vsuper .tile-inner { animation: tilePop 220ms cubic-bezier(0.22, 1, 0.36, 1), shimmer 3s linear infinite; }
+
+    @keyframes shimmer {
+      0% { background-position: 0% 50%; }
+      100% { background-position: 300% 50%; }
+    }
+
+    /* Controls */
+    .ctl {
       display: grid;
-      grid-template-columns: 1fr auto;
+      grid-template-columns: minmax(0, 1fr) auto;
       align-items: center;
-      gap: 14px;
-      padding: 12px 16px;
-      border-radius: var(--gz-radius);
-      background: var(--gz-surface);
-      border: 1px solid var(--gz-border-soft);
-      box-shadow: var(--gz-shadow);
+      gap: 12px;
     }
 
-    .controls-guide {
-      font-size: 12px;
-      color: var(--gz-muted);
-      line-height: 1.6;
+    .ctl__tools {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      align-self: stretch;
     }
 
-    .controls-guide strong {
-      color: var(--gz-text);
-      display: block;
-      margin-bottom: 2px;
-      font-size: 13px;
-    }
-
-    .kbd {
-      display: inline-block;
-      padding: 1px 6px;
-      border-radius: 6px;
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 11px;
-      color: var(--gz-gold);
-      background: rgba(245, 196, 81, 0.1);
-      border: 1px solid rgba(245, 196, 81, 0.25);
-    }
+    .ctl__tools .gz-tool { min-height: 100%; }
 
     .dpad {
       display: grid;
-      grid-template-columns: repeat(3, 44px);
-      grid-template-rows: repeat(2, 42px);
+      grid-template-columns: repeat(3, 46px);
+      grid-template-rows: repeat(2, 44px);
       gap: 6px;
-      justify-items: center;
-      align-items: center;
     }
 
     .dpad-btn {
-      width: 44px;
-      height: 42px;
-      border-radius: 10px;
-      border: 1px solid rgba(245, 196, 81, 0.26);
-      background: linear-gradient(155deg, rgba(16, 185, 129, 0.14), rgba(14, 20, 30, 0.92));
-      color: var(--gz-gold);
+      appearance: none;
+      border-radius: 14px;
+      border: 1px solid var(--line);
+      background: linear-gradient(160deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.03));
+      box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.25), var(--hl);
+      color: #fed7aa;
       font-size: 16px;
-      font-weight: 700;
       display: grid;
       place-items: center;
       cursor: pointer;
-      user-select: none;
-      -webkit-tap-highlight-color: transparent;
-      transition: transform 0.1s ease, background 0.15s ease, border-color 0.15s ease;
+      transition: transform 0.1s ease, background 0.15s ease;
     }
 
-    .dpad-btn:hover {
-      background: linear-gradient(155deg, rgba(16, 185, 129, 0.26), rgba(20, 29, 43, 0.96));
-      border-color: rgba(245, 196, 81, 0.55);
-    }
+    .dpad-btn:active { transform: scale(0.9); background: rgba(var(--acc-rgb), 0.3); }
+    .dpad-btn--up { grid-column: 2; grid-row: 1; }
+    .dpad-btn--left { grid-column: 1; grid-row: 2; }
+    .dpad-btn--down { grid-column: 2; grid-row: 2; }
+    .dpad-btn--right { grid-column: 3; grid-row: 2; }
 
-    .dpad-btn:active {
-      transform: scale(0.93);
-      background: rgba(245, 196, 81, 0.22);
-    }
+    .gz-sheet__stats .gz-stat > strong { font-size: 22px; }
 
-    .dpad-btn--up {
-      grid-column: 2;
-      grid-row: 1;
-    }
-
-    .dpad-btn--left {
-      grid-column: 1;
-      grid-row: 2;
-    }
-
-    .dpad-btn--down {
-      grid-column: 2;
-      grid-row: 2;
-    }
-
-    .dpad-btn--right {
-      grid-column: 3;
-      grid-row: 2;
-    }
-
-    /* Overlay Modal inside Board or Viewport */
-    .zen-modal-backdrop {
-      position: fixed;
-      inset: 0;
-      z-index: 60;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 18px;
-      background: rgba(4, 7, 12, 0.78);
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
-    }
-
-    .zen-modal {
-      width: 100%;
-      max-width: 400px;
-      padding: 24px 22px;
-      border-radius: 18px;
-      background: linear-gradient(160deg, rgba(14, 34, 27, 0.96), rgba(11, 16, 26, 0.98));
-      border: 1px solid rgba(245, 196, 81, 0.38);
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
-      text-align: center;
-      animation: modalIn 190ms ease-out;
-    }
-
-    @keyframes modalIn {
-      0% {
-        opacity: 0;
-        transform: scale(0.92) translateY(8px);
-      }
-      100% {
-        opacity: 1;
-        transform: scale(1) translateY(0);
-      }
-    }
-
-    .zen-modal__icon {
-      width: 56px;
-      height: 56px;
-      margin: 0 auto 12px;
-      border-radius: 16px;
-      display: grid;
-      place-items: center;
-      font-size: 28px;
-      background: linear-gradient(135deg, rgba(245, 196, 81, 0.25), rgba(16, 185, 129, 0.25));
-      border: 1px solid rgba(245, 196, 81, 0.4);
-    }
-
-    .zen-modal__title {
-      margin: 0 0 8px;
-      font-size: 21px;
-      font-weight: 800;
-      color: var(--gz-gold);
-    }
-
-    .zen-modal__desc {
-      margin: 0 0 16px;
-      font-size: 14px;
-      line-height: 1.6;
-      color: var(--gz-text);
-      opacity: 0.9;
-    }
-
-    .zen-modal__summary {
-      display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 10px;
-      margin-bottom: 18px;
-    }
-
-    .zen-modal__stat {
-      padding: 10px;
-      border-radius: 12px;
-      background: rgba(255, 255, 255, 0.04);
-      border: 1px solid var(--gz-border-soft);
-    }
-
-    .zen-modal__stat span {
-      display: block;
-      font-size: 11px;
-      color: var(--gz-muted);
-      margin-bottom: 2px;
-    }
-
-    .zen-modal__stat strong {
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 18px;
-      color: var(--gz-gold);
-    }
-
-    .zen-modal__actions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 10px;
-      justify-content: center;
-    }
-
-    .zen-modal__actions .gz-btn {
-      flex: 1 1 140px;
-      padding: 10px 14px;
-    }
-
-    /* Responsive adjustments */
-    @media (max-width: 560px) {
-      .gz-topbar {
-        padding: 8px 12px;
-        flex-wrap: wrap;
-        gap: 8px;
-      }
-
-      .gz-brand__icon {
-        width: 32px;
-        height: 32px;
-        font-size: 11.5px;
-      }
-
-      .gz-brand__title {
-        font-size: 15px;
-      }
-
-      .gz-brand__sub {
-        display: none;
-      }
-
-      .gz-topbar__actions {
-        width: 100%;
-        justify-content: space-between;
-        gap: 6px;
-      }
-
-      .gz-btn {
-        font-size: 12px;
-        padding: 6px 9px;
-      }
-
-      .zen-main {
-        padding: 10px 12px 22px;
-        gap: 9px;
-      }
-
-      .zen-title-card {
-        display: none;
-      }
-
-      .zen-header {
-        flex-direction: column;
-      }
-
-      .zen-scores {
-        width: 100%;
-        gap: 8px;
-      }
-
-      .score-box {
-        padding: 8px 12px;
-      }
-
-      .score-box__value {
-        font-size: 20px;
-      }
-
-      .zen-stats-strip {
-        grid-template-columns: repeat(3, 1fr);
-        gap: 6px;
-      }
-
-      .stat-pill {
-        flex-direction: row;
-        align-items: center;
-        justify-content: space-between;
-        gap: 4px;
-        padding: 6px 9px;
-        font-size: 11.5px;
-      }
-
-      .board-shell {
-        padding: 8px;
-        border-radius: 16px;
-      }
-
-      .controls-panel {
-        grid-template-columns: 1fr auto;
-        justify-items: start;
-        text-align: left;
-        padding: 10px 12px;
-        gap: 10px;
-      }
-
-      .controls-guide .kbd-row {
-        display: none;
-      }
-
-      .dpad {
-        grid-template-columns: repeat(3, 40px);
-        grid-template-rows: repeat(2, 38px);
-        gap: 5px;
-      }
-
-      .dpad-btn {
-        width: 40px;
-        height: 38px;
-        font-size: 15px;
-      }
+    @media (max-width: 380px) {
+      .dpad { grid-template-columns: repeat(3, 40px); grid-template-rows: repeat(2, 40px); gap: 5px; }
     }
   </style>
 </head>
 <body>
   <div class="gz-ambient" aria-hidden="true"></div>
 
-  <header class="gz-topbar">
-    <div class="gz-brand">
-      <span class="gz-brand__icon" aria-hidden="true">2048</span>
+  <header class="gz-appbar">
+    <a href="/games" class="gz-iconbtn" aria-label="กลับคลังเกม" title="กลับคลังเกม">←</a>
+    <div class="gz-appbar__title">
+      <span class="gz-logo" aria-hidden="true">✨</span>
       <div>
-        <h1 class="gz-brand__title">Zen 2048</h1>
-        <span class="gz-brand__sub">Homelab Game Zone · ผ่อนคลายสไตล์ลักซ์ชัวรี</span>
+        <h1>2048 Sunset</h1>
+        <small>รวมเลขให้ถึง 2048 · ย้อนได้ 5 ตา</small>
       </div>
     </div>
-    <nav class="gz-topbar__actions" aria-label="การควบคุมเกม">
-      <a href="/games" class="gz-btn">← คลังเกม</a>
-      <button type="button" id="btn-sound" class="gz-btn" aria-pressed="true">🔊 เสียง: เปิด</button>
-      <button type="button" id="btn-undo" class="gz-btn" disabled>
-        <span>↩️ ย้อนกลับ</span>
-        <span id="undo-count" class="undo-badge">0</span>
-      </button>
-      <button type="button" id="btn-restart" class="gz-btn gz-btn--gold">🔄 เริ่มใหม่</button>
-    </nav>
+    <div class="gz-appbar__actions">
+      <button type="button" id="btn-sound" class="gz-iconbtn" aria-pressed="true" aria-label="เปิด/ปิดเสียง" title="เปิด/ปิดเสียง">🔊</button>
+    </div>
   </header>
 
-  <main class="zen-main">
-    <section class="zen-header" aria-label="ข้อมูลเกมและคะแนน">
-      <div class="zen-title-card">
-        <span class="zen-title-badge">🌿 โหมดสมาธิ · ย้อนได้ 5 ตา</span>
-        <h2 class="zen-title-heading">รวมเลขสู่ 2048</h2>
-        <p class="zen-title-sub">ปัดหรือเลื่อนแผ่นตัวเลขที่เหมือนกันเข้าด้วยกัน ฟังโน้ตดนตรีผ่อนคลายตามจังหวะ</p>
+  <main class="gz-page">
+    <section class="gz-hud" aria-label="คะแนน">
+      <div class="gz-stat gz-stat--acc" id="score-box">
+        <span>คะแนน</span>
+        <strong id="score-value">0</strong>
       </div>
-      <div class="zen-scores">
-        <div class="score-box" id="score-box">
-          <span class="score-box__label">คะแนน</span>
-          <strong class="score-box__value" id="score-value">0</strong>
-        </div>
-        <div class="score-box score-box--best">
-          <span class="score-box__label">สูงสุด</span>
-          <strong class="score-box__value" id="best-value">0</strong>
-        </div>
+      <div class="gz-stat">
+        <span>🏆 สูงสุด</span>
+        <strong id="best-value">0</strong>
       </div>
-    </section>
-
-    <section class="zen-stats-strip" aria-label="สถิติการเล่น">
-      <div class="stat-pill">
-        <span>แผ่นสูงสุด</span>
+      <div class="gz-stat">
+        <span>แผ่นใหญ่สุด</span>
         <strong id="stat-max-tile">2</strong>
       </div>
-      <div class="stat-pill">
-        <span>เล่นแล้ว</span>
-        <strong id="stat-games-played">1 เกม</strong>
-      </div>
-      <div class="stat-pill">
-        <span>โหมด</span>
-        <strong id="stat-mode">ปกติ</strong>
-      </div>
     </section>
 
+    <div class="meta-row" aria-label="สถิติการเล่น">
+      <span class="gz-chip">🎮 เล่นแล้ว <b id="stat-games-played">1 เกม</b></span>
+      <span class="gz-chip">โหมด <b id="stat-mode">ปกติ</b></span>
+    </div>
+
     <section class="board-shell" aria-label="กระดานเกม 2048">
-      <div id="game-board" class="board" tabindex="0" role="application" aria-label="กระดานเกม Zen 2048 ขนาด 4 คูณ 4">
+      <div id="game-board" class="board" tabindex="0" role="application" aria-label="กระดานเกม 2048 ขนาด 4 คูณ 4">
         <div class="board-bg" aria-hidden="true">
           <div class="board-cell"></div><div class="board-cell"></div><div class="board-cell"></div><div class="board-cell"></div>
           <div class="board-cell"></div><div class="board-cell"></div><div class="board-cell"></div><div class="board-cell"></div>
@@ -939,38 +294,46 @@
       </div>
     </section>
 
-    <section class="controls-panel" aria-label="ปุ่มควบคุมเสริม">
-      <div class="controls-guide">
-        <strong>วิธีควบคุม</strong>
-        <div class="kbd-row">คีย์บอร์ด: <span class="kbd">↑</span> <span class="kbd">↓</span> <span class="kbd">←</span> <span class="kbd">→</span> หรือ <span class="kbd">W</span> <span class="kbd">A</span> <span class="kbd">S</span> <span class="kbd">D</span></div>
-        <div>ปัดนิ้วบนกระดาน หรือกดปุ่มลูกศรด้านข้างเพื่อเล่นมือเดียว</div>
+    <section class="ctl" aria-label="ปุ่มควบคุม">
+      <div class="ctl__tools">
+        <button type="button" id="btn-undo" class="gz-tool" disabled>
+          <span class="gz-tool__icon" aria-hidden="true">↩️</span>
+          <span>ย้อนกลับ</span>
+          <span id="undo-count" class="gz-tool__badge">0</span>
+        </button>
+        <button type="button" id="btn-restart" class="gz-tool">
+          <span class="gz-tool__icon" aria-hidden="true">🔄</span>
+          <span>เกมใหม่</span>
+        </button>
       </div>
-      <div class="dpad" aria-label="ปุ่มลูกศรมือเดียว">
+      <div class="dpad" aria-label="ปุ่มลูกศรเล่นมือเดียว">
         <button type="button" class="dpad-btn dpad-btn--up" data-dir="up" aria-label="เลื่อนขึ้น">▲</button>
         <button type="button" class="dpad-btn dpad-btn--left" data-dir="left" aria-label="เลื่อนซ้าย">◀</button>
         <button type="button" class="dpad-btn dpad-btn--down" data-dir="down" aria-label="เลื่อนลง">▼</button>
         <button type="button" class="dpad-btn dpad-btn--right" data-dir="right" aria-label="เลื่อนขวา">▶</button>
       </div>
     </section>
+
+    <p class="gz-hint">ปัดนิ้วบนกระดานเพื่อเลื่อน · คีย์บอร์ด <strong>← ↑ → ↓</strong> หรือ <strong>WASD</strong> · <strong>Z</strong> = ย้อนกลับ</p>
   </main>
 
-  <!-- Modal Overlay (2048 Victory / Game Over) -->
-  <div id="game-modal" class="zen-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
-    <div class="zen-modal">
-      <div class="zen-modal__icon" id="modal-icon" aria-hidden="true">✨</div>
-      <h3 class="zen-modal__title" id="modal-title">ยินดีด้วย!</h3>
-      <p class="zen-modal__desc" id="modal-desc"></p>
-      <div class="zen-modal__summary">
-        <div class="zen-modal__stat">
+  <!-- Result sheet (2048 victory / game over) -->
+  <div id="game-modal" class="gz-sheet hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="gz-sheet__card">
+      <div class="gz-sheet__icon" id="modal-icon" aria-hidden="true">✨</div>
+      <h3 class="gz-sheet__title" id="modal-title">ยินดีด้วย!</h3>
+      <p class="gz-sheet__desc" id="modal-desc"></p>
+      <div class="gz-sheet__stats">
+        <div class="gz-stat gz-stat--acc">
           <span>คะแนนรอบนี้</span>
           <strong id="modal-score">0</strong>
         </div>
-        <div class="zen-modal__stat">
+        <div class="gz-stat">
           <span>แผ่นสูงสุด</span>
           <strong id="modal-max-tile">2</strong>
         </div>
       </div>
-      <div class="zen-modal__actions" id="modal-actions"></div>
+      <div class="gz-sheet__actions" id="modal-actions"></div>
     </div>
   </div>
 
@@ -1619,7 +982,7 @@
         els.undoCount.textContent = String(undoAvail);
         els.btnUndo.disabled = undoAvail === 0;
 
-        els.btnSound.textContent = state.soundEnabled ? '🔊 เสียง: เปิด' : '🔇 เสียง: ปิด';
+        els.btnSound.textContent = state.soundEnabled ? '🔊' : '🔇';
         els.btnSound.setAttribute('aria-pressed', state.soundEnabled ? 'true' : 'false');
       }
 
@@ -1836,7 +1199,7 @@
       init();
     })();
   </script>
-  <script src="/games/android-game-shell.js?v=1"></script>
+  <script src="/games/android-game-shell.js?v=3"></script>
   <script src="/lab-ux.js?v=20261216-1" defer></script>
 </body>
 </html>

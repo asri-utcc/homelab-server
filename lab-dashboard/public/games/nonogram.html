@@ -1,0 +1,1455 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0d0c2b">
+  <title>Pixel Logic — ภาพปริศนา · Homelab Game Zone</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;500;600;700;800&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/games/gz-theme.css?v=3">
+  <style>
+    :root {
+      --acc: #e879f9;
+      --acc-2: #8b5cf6;
+      --acc-rgb: 232, 121, 249;
+      --acc-ink: #ffffff;
+      --cell: 28px;
+      --rcw: 60px;
+      --cch: 60px;
+      --clue-fs: 13px;
+    }
+
+    html, body { touch-action: manipulation; }
+
+    .screen { display: flex; flex-direction: column; gap: 12px; }
+
+    /* ---------- Select screen ---------- */
+    .intro {
+      padding: 16px;
+      border-radius: var(--r-xl);
+      background:
+        radial-gradient(100% 90% at 100% 0%, rgba(232, 121, 249, 0.3), transparent 60%),
+        linear-gradient(150deg, #2b1f6e, #181446);
+      border: 1px solid var(--line-2);
+      box-shadow: var(--shadow-1), var(--hl);
+    }
+
+    .intro h2 { margin: 0 0 4px; font-family: var(--gz-display); font-size: 22px; font-weight: 700; }
+    .intro p { margin: 0; font-size: 13px; line-height: 1.6; color: var(--ink-2); }
+
+    .how {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      align-items: center;
+      gap: 12px;
+      margin-top: 12px;
+      padding: 10px;
+      border-radius: var(--r-md);
+      background: rgba(0, 0, 0, 0.22);
+    }
+
+    .how__demo { display: grid; grid-template-columns: 30px repeat(4, 16px); grid-template-rows: 16px repeat(2, 16px); gap: 2px; font: 600 10px/16px var(--gz-display); text-align: center; color: var(--ink-2); }
+    .how__demo i { border-radius: 3px; background: rgba(255, 255, 255, 0.08); }
+    .how__demo i.f { background: var(--acc-grad); }
+    .how__demo i.x { background: rgba(255, 255, 255, 0.04); color: var(--ink-3); font-style: normal; font-size: 9px; }
+    .how__text { font-size: 12px; line-height: 1.55; color: var(--ink-2); }
+    .how__text b { color: #f5d0fe; }
+
+    .size-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+
+    .size-card {
+      appearance: none;
+      position: relative;
+      padding: 14px 12px 12px;
+      border-radius: var(--r-lg);
+      text-align: left;
+      color: var(--ink);
+      font-family: inherit;
+      background: linear-gradient(160deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.025));
+      border: 1px solid var(--line);
+      box-shadow: var(--hl);
+      cursor: pointer;
+      transition: transform 0.12s ease, border-color 0.15s ease;
+    }
+
+    .size-card:active { transform: scale(0.97); }
+    .size-card__size { font-family: var(--gz-display); font-size: 26px; font-weight: 700; line-height: 1.1; }
+    .size-card__lvl { display: block; margin-top: 2px; font-size: 12.5px; font-weight: 700; color: #f5d0fe; }
+    .size-card__meta { display: block; margin-top: 4px; font-size: 11px; color: var(--ink-3); }
+    .size-card__dots { position: absolute; top: 12px; right: 12px; letter-spacing: 1px; font-size: 11px; color: #f0abfc; }
+
+    .album { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px; }
+
+    .album-item {
+      appearance: none;
+      padding: 8px 8px 9px;
+      border-radius: var(--r-md);
+      color: var(--ink);
+      font-family: inherit;
+      background: linear-gradient(160deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.02));
+      border: 1px solid var(--line);
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 5px;
+      transition: transform 0.12s ease;
+    }
+
+    .album-item:active { transform: scale(0.95); }
+    .album-item canvas { width: 100%; aspect-ratio: 1; border-radius: 10px; background: #100e33; image-rendering: pixelated; }
+    .album-item__name { font-size: 11.5px; font-weight: 600; line-height: 1.2; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+    .album-item__meta { font-size: 10.5px; color: var(--ink-3); }
+    .album-item.is-solved { border-color: rgba(var(--acc-rgb), 0.45); }
+    .album-item.is-solved .album-item__meta { color: #f5d0fe; }
+
+    .resume-card {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 14px;
+      border-radius: var(--r-lg);
+      background: linear-gradient(135deg, rgba(var(--acc-rgb), 0.25), rgba(139, 92, 246, 0.15));
+      border: 1px solid rgba(var(--acc-rgb), 0.5);
+    }
+
+    .resume-card__text { flex: 1; min-width: 0; font-size: 13px; }
+    .resume-card__text b { display: block; font-family: var(--gz-display); font-size: 15px; }
+
+    /* ---------- Play screen ---------- */
+    .play-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .play-head .gz-hud { flex: 1; --hud-cols: 3; gap: 6px; }
+    .play-head .gz-stat { padding: 6px 6px 7px; }
+    .play-head .gz-stat > strong { font-size: 18px; }
+
+    .board-wrap {
+      position: relative;
+      display: flex;
+      justify-content: center;
+      padding: 8px;
+      border-radius: var(--r-lg);
+      background: linear-gradient(160deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.02));
+      border: 1px solid var(--line);
+      box-shadow: var(--shadow-1), var(--hl);
+    }
+
+    .nono {
+      display: grid;
+      gap: 1px;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+
+    .nono__corner {
+      border-radius: 10px 0 0 0;
+      display: grid;
+      place-items: center;
+      font: 600 11px/1.2 var(--gz-display);
+      color: var(--ink-3);
+      text-align: center;
+    }
+
+    .clue {
+      display: flex;
+      gap: 2px;
+      font-family: var(--gz-display);
+      font-size: var(--clue-fs);
+      font-weight: 600;
+      color: #ede9fe;
+      background: rgba(255, 255, 255, 0.04);
+      transition: background 0.15s ease, color 0.2s ease;
+    }
+
+    .clue--col { flex-direction: column; justify-content: flex-end; align-items: center; padding-bottom: 3px; line-height: 1.12; border-radius: 6px 6px 0 0; }
+    .clue--row { justify-content: flex-end; align-items: center; padding-right: 5px; gap: 0.42em; border-radius: 6px 0 0 6px; }
+    .clue span { font-variant-numeric: tabular-nums; }
+    .clue.is-done { color: rgba(237, 233, 254, 0.3); }
+    .clue.is-cur { background: rgba(var(--acc-rgb), 0.22); color: #fff; }
+    .clue.is-done.is-cur { color: rgba(255, 255, 255, 0.5); }
+    .clue.is-err { color: #fda4af; }
+
+    .cell {
+      position: relative;
+      width: var(--cell);
+      height: var(--cell);
+      background: #1d1a4d;
+      border-radius: 3px;
+      transition: background 0.08s ease;
+    }
+
+    .cell.v5 { margin-right: 2px; }
+    .cell.h5 { margin-bottom: 2px; }
+    .cell.cur-line { background: #2a2566; }
+
+    .cell.is-fill {
+      background: linear-gradient(150deg, #f0abfc, #a855f7);
+      box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+    }
+
+    .cell.is-cross::before,
+    .cell.is-cross::after {
+      content: '';
+      position: absolute;
+      left: 22%;
+      right: 22%;
+      top: 50%;
+      height: 2px;
+      margin-top: -1px;
+      border-radius: 2px;
+      background: rgba(196, 181, 253, 0.55);
+      transform: rotate(45deg);
+    }
+
+    .cell.is-cross::after { transform: rotate(-45deg); }
+
+    .cell.is-hint { animation: hintGlow 1.4s ease; z-index: 2; }
+    .cell.is-wrong { animation: wrongFlash 0.9s ease; z-index: 2; }
+
+    @keyframes hintGlow {
+      0%, 60% { box-shadow: 0 0 0 3px #fde68a, 0 0 18px #fde68a; }
+      100% { box-shadow: none; }
+    }
+
+    @keyframes wrongFlash {
+      0%, 60% { box-shadow: 0 0 0 3px #fb7185, 0 0 16px #fb7185; }
+      100% { box-shadow: none; }
+    }
+
+    .nono.is-solved .cell { background: transparent; box-shadow: none; transition: background 0.5s ease; }
+    .nono.is-solved .cell.is-cross::before, .nono.is-solved .cell.is-cross::after { display: none; }
+    .nono.is-solved .clue { color: rgba(255, 255, 255, 0.18); }
+
+    .stroke-badge {
+      position: fixed;
+      z-index: 60;
+      min-width: 30px;
+      height: 30px;
+      padding: 0 8px;
+      border-radius: 999px;
+      display: grid;
+      place-items: center;
+      font: 700 15px/1 var(--gz-display);
+      color: #fff;
+      background: var(--acc-grad);
+      box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
+      pointer-events: none;
+      transform: translate(-50%, -100%);
+    }
+
+    /* Tools */
+    .tools { display: grid; grid-template-columns: 1.6fr 1fr 1fr 1fr; gap: 8px; }
+
+    .mode-toggle {
+      position: relative;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      padding: 4px;
+      border-radius: var(--r-md);
+      background: rgba(0, 0, 0, 0.3);
+      border: 1px solid var(--line);
+    }
+
+    .mode-toggle button {
+      appearance: none;
+      position: relative;
+      z-index: 1;
+      border: 0;
+      border-radius: 12px;
+      background: transparent;
+      color: var(--ink-2);
+      font: 600 12px/1.15 var(--gz-font);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      cursor: pointer;
+    }
+
+    .mode-toggle button[aria-pressed='true'] { color: #fff; }
+    .mode-toggle__icon { width: 20px; height: 20px; border-radius: 5px; display: grid; place-items: center; font-size: 14px; }
+    .mode-toggle__icon--fill { background: linear-gradient(150deg, #f0abfc, #a855f7); }
+    .mode-toggle__icon--cross { background: #1d1a4d; color: #c4b5fd; font-weight: 700; }
+
+    .mode-toggle__thumb {
+      position: absolute;
+      top: 4px;
+      bottom: 4px;
+      left: 4px;
+      width: calc(50% - 4px);
+      border-radius: 12px;
+      background: rgba(var(--acc-rgb), 0.28);
+      border: 1px solid rgba(var(--acc-rgb), 0.6);
+      transition: transform 0.2s cubic-bezier(0.2, 0.9, 0.3, 1.1);
+    }
+
+    .mode-toggle.is-cross .mode-toggle__thumb { transform: translateX(100%); }
+
+    .settings-row { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+
+    .chip-toggle {
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 34px;
+      padding: 0 12px;
+      border-radius: 999px;
+      font: 600 12px/1 var(--gz-font);
+      color: var(--ink-2);
+      background: var(--glass);
+      border: 1px solid var(--line);
+      cursor: pointer;
+    }
+
+    .chip-toggle[aria-pressed='true'] { color: #fff; background: rgba(var(--acc-rgb), 0.2); border-color: rgba(var(--acc-rgb), 0.55); }
+    .chip-toggle .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-3); }
+    .chip-toggle[aria-pressed='true'] .dot { background: #f0abfc; box-shadow: 0 0 8px #f0abfc; }
+
+    .reveal {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      font-family: var(--gz-display);
+      font-size: 18px;
+      font-weight: 600;
+    }
+
+    .win-pic { display: block; margin: 0 auto 12px; width: 132px; height: 132px; border-radius: 18px; background: #100e33; image-rendering: pixelated; box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45); }
+
+    @media (max-width: 400px) {
+      #screen-play { margin: 0 -4px; }
+      .board-wrap { padding: 4px; border-radius: 16px; }
+    }
+
+    @media (min-width: 760px) {
+      .gz-page { max-width: 720px; }
+      .size-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    }
+  </style>
+</head>
+<body data-lux-noptr="1">
+  <div class="gz-ambient" aria-hidden="true"></div>
+
+  <header class="gz-appbar">
+    <a href="/games" class="gz-iconbtn" id="btn-back" aria-label="กลับคลังเกม" title="กลับคลังเกม">←</a>
+    <div class="gz-appbar__title">
+      <span class="gz-logo" aria-hidden="true">🎨</span>
+      <div>
+        <h1>Pixel Logic</h1>
+        <small id="appbar-sub">ภาพปริศนาตัวเลข · ตรรกะล้วน</small>
+      </div>
+    </div>
+    <div class="gz-appbar__actions">
+      <button type="button" class="gz-iconbtn" id="btn-sound" aria-pressed="true" aria-label="เปิด/ปิดเสียง" title="เปิด/ปิดเสียง">🔊</button>
+      <button type="button" class="gz-iconbtn hidden" id="btn-menu" aria-label="เลือกภาพ" title="เลือกภาพ/ขนาด">📚</button>
+    </div>
+  </header>
+
+  <main class="gz-page">
+    <!-- Select screen -->
+    <section id="screen-select" class="screen">
+      <div class="intro">
+        <h2>ระบายช่อง เผยภาพลับ 🎨</h2>
+        <p>ตัวเลขข้างแถว/บนคอลัมน์ คือความยาวของ "ช่องระบายต่อเนื่อง" ตามลำดับ ระหว่างกลุ่มต้องมีช่องว่างอย่างน้อย 1 ช่อง — ทุกภาพการันตีว่าไขได้ด้วยตรรกะล้วน ไม่ต้องเดา</p>
+        <div class="how" aria-hidden="true">
+          <div class="how__demo">
+            <span></span><span>2</span><span>1</span><span>2</span><span>1</span>
+            <span>3</span><i class="f"></i><i class="f"></i><i class="f"></i><i class="x">✕</i>
+            <span>1&nbsp;2</span><i class="f"></i><i class="x">✕</i><i class="f"></i><i class="f"></i>
+          </div>
+          <div class="how__text">แถวที่บอก <b>3</b> = ระบายติดกัน 3 ช่อง · แถว <b>1 2</b> = ระบาย 1 ช่อง เว้น แล้วระบายอีก 2 ช่อง · ใช้ <b>✕</b> มาร์กช่องที่มั่นใจว่าว่าง</div>
+        </div>
+      </div>
+
+      <div id="resume-slot"></div>
+
+      <div class="gz-seg" id="tab-group" role="tablist" aria-label="โหมด">
+        <button type="button" data-tab="random" class="is-active" role="tab">🎲 สุ่มไม่จำกัด</button>
+        <button type="button" data-tab="album" role="tab">🖼️ อัลบั้มภาพ</button>
+      </div>
+
+      <div id="tab-random" class="size-grid">
+        <button type="button" class="size-card" data-size="5"><span class="size-card__dots">●○○○</span><span class="size-card__size">5×5</span><span class="size-card__lvl">มือใหม่</span><span class="size-card__meta" data-meta="5">อุ่นเครื่อง 1–2 นาที</span></button>
+        <button type="button" class="size-card" data-size="8"><span class="size-card__dots">●●○○</span><span class="size-card__size">8×8</span><span class="size-card__lvl">ฝึกฝน</span><span class="size-card__meta" data-meta="8">เริ่มต้องคิดข้ามแถว</span></button>
+        <button type="button" class="size-card" data-size="10"><span class="size-card__dots">●●●○</span><span class="size-card__size">10×10</span><span class="size-card__lvl">ท้าทาย</span><span class="size-card__meta" data-meta="10">ไล่ตรรกะหลายชั้น</span></button>
+        <button type="button" class="size-card" data-size="15"><span class="size-card__dots">●●●●</span><span class="size-card__size">15×15</span><span class="size-card__lvl">เซียนตรรกะ</span><span class="size-card__meta" data-meta="15">โหดจริง ใช้สมาธิสูง</span></button>
+      </div>
+
+      <div id="tab-album" class="album hidden"></div>
+    </section>
+
+    <!-- Play screen -->
+    <section id="screen-play" class="screen hidden">
+      <div class="play-head">
+        <section class="gz-hud" aria-label="สถานะ">
+          <div class="gz-stat gz-stat--acc"><span id="lbl-puzzle">ภาพปริศนา</span><strong id="val-size">10×10</strong></div>
+          <div class="gz-stat"><span>⏱️ เวลา</span><strong id="val-time">00:00</strong></div>
+          <div class="gz-stat"><span id="lbl-third">💡 คำใบ้</span><strong id="val-third">0</strong></div>
+        </section>
+      </div>
+
+      <div class="board-wrap" id="board-wrap">
+        <div class="nono" id="nono" role="grid" aria-label="กระดานภาพปริศนา"></div>
+      </div>
+
+      <div class="reveal hidden" id="reveal"></div>
+
+      <div class="tools">
+        <div class="mode-toggle" id="mode-toggle" role="group" aria-label="โหมดปากกา">
+          <span class="mode-toggle__thumb" aria-hidden="true"></span>
+          <button type="button" id="btn-mode-fill" aria-pressed="true"><span class="mode-toggle__icon mode-toggle__icon--fill"></span>ระบาย</button>
+          <button type="button" id="btn-mode-cross" aria-pressed="false"><span class="mode-toggle__icon mode-toggle__icon--cross">✕</span>กากบาท</button>
+        </div>
+        <button type="button" class="gz-tool" id="btn-undo" disabled><span class="gz-tool__icon">↩️</span><span>ย้อน</span></button>
+        <button type="button" class="gz-tool" id="btn-redo" disabled><span class="gz-tool__icon">↪️</span><span>ทำซ้ำ</span></button>
+        <button type="button" class="gz-tool" id="btn-hint"><span class="gz-tool__icon">💡</span><span>คำใบ้</span></button>
+      </div>
+
+      <div class="settings-row">
+        <button type="button" class="chip-toggle" id="opt-autocross" aria-pressed="true"><span class="dot"></span>✕ อัตโนมัติเมื่อแถวครบ</button>
+        <button type="button" class="chip-toggle" id="opt-check" aria-pressed="false"><span class="dot"></span>ตรวจทันทีเมื่อระบายผิด</button>
+        <button type="button" class="chip-toggle" id="btn-restart"><span>🔄</span>ล้างกระดาน</button>
+      </div>
+
+      <p class="gz-hint">แตะเพื่อระบาย · <strong>ลากนิ้ว</strong>ระบายทั้งแนว (มีตัวนับช่องให้) · ลากเริ่มจากช่องที่ระบายแล้วเพื่อลบ · คอมพิวเตอร์: คลิกขวา = ✕ · Z ย้อน · H คำใบ้</p>
+    </section>
+  </main>
+
+  <div id="stroke-badge" class="stroke-badge hidden"></div>
+  <div id="toast" class="gz-toast hidden" role="status" aria-live="polite"></div>
+
+  <div id="win-sheet" class="gz-sheet hidden" role="dialog" aria-modal="true" aria-labelledby="win-title">
+    <div class="gz-sheet__card">
+      <div class="gz-sheet__icon" id="win-icon" aria-hidden="true">🎨</div>
+      <div class="gz-stars" id="win-stars"><span>⭐</span><span>⭐</span><span>⭐</span></div>
+      <h2 class="gz-sheet__title" id="win-title">เผยภาพสำเร็จ!</h2>
+      <canvas class="win-pic" id="win-pic" width="15" height="15"></canvas>
+      <p class="gz-sheet__desc" id="win-desc"></p>
+      <div class="gz-sheet__stats">
+        <div class="gz-stat gz-stat--acc"><span>เวลา</span><strong id="win-time">00:00</strong></div>
+        <div class="gz-stat"><span>คำใบ้</span><strong id="win-hints">0</strong></div>
+        <div class="gz-stat"><span>ระบายผิด</span><strong id="win-mistakes">0</strong></div>
+      </div>
+      <div class="gz-sheet__actions">
+        <button type="button" class="gz-btn" id="btn-win-menu">📚 เลือกภาพ</button>
+        <button type="button" class="gz-btn gz-btn--primary" id="btn-win-next">🎲 ภาพถัดไป</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/games/nonogram-core.js?v=1"></script>
+  <script src="/games/nonogram-pictures.js?v=1"></script>
+  <script>
+  (function () {
+    'use strict';
+
+    const NC = window.NonogramCore;
+    const PICS = window.NonogramPictures || [];
+    const STATS_KEY = 'homelab_nonogram_stats_v1';
+    const STATE_KEY = 'homelab_nonogram_state_v1';
+    const PREFS_KEY = 'homelab_nonogram_prefs_v1';
+    const SIZE_LABEL = { 5: 'มือใหม่', 8: 'ฝึกฝน', 10: 'ท้าทาย', 15: 'เซียนตรรกะ' };
+    const RANDOM_HUES = [[300, 270], [190, 250], [330, 20], [150, 200], [40, 330]];
+    const shell = () => window.GameShell || null;
+
+    const $ = (id) => document.getElementById(id);
+    const el = {
+      screenSelect: $('screen-select'),
+      screenPlay: $('screen-play'),
+      tabGroup: $('tab-group'),
+      tabRandom: $('tab-random'),
+      tabAlbum: $('tab-album'),
+      resumeSlot: $('resume-slot'),
+      btnMenu: $('btn-menu'),
+      btnSound: $('btn-sound'),
+      appbarSub: $('appbar-sub'),
+      lblPuzzle: $('lbl-puzzle'),
+      valSize: $('val-size'),
+      valTime: $('val-time'),
+      lblThird: $('lbl-third'),
+      valThird: $('val-third'),
+      boardWrap: $('board-wrap'),
+      nono: $('nono'),
+      reveal: $('reveal'),
+      modeToggle: $('mode-toggle'),
+      btnModeFill: $('btn-mode-fill'),
+      btnModeCross: $('btn-mode-cross'),
+      btnUndo: $('btn-undo'),
+      btnRedo: $('btn-redo'),
+      btnHint: $('btn-hint'),
+      optAutoCross: $('opt-autocross'),
+      optCheck: $('opt-check'),
+      btnRestart: $('btn-restart'),
+      strokeBadge: $('stroke-badge'),
+      toast: $('toast'),
+      winSheet: $('win-sheet'),
+      winIcon: $('win-icon'),
+      winStars: $('win-stars'),
+      winTitle: $('win-title'),
+      winPic: $('win-pic'),
+      winDesc: $('win-desc'),
+      winTime: $('win-time'),
+      winHints: $('win-hints'),
+      winMistakes: $('win-mistakes'),
+      btnWinMenu: $('btn-win-menu'),
+      btnWinNext: $('btn-win-next'),
+    };
+
+    // ---------------- Persistence ----------------
+    function readJson(key, fallback) {
+      try {
+        const raw = localStorage.getItem(key);
+        return raw ? JSON.parse(raw) : fallback;
+      } catch (_) {
+        return fallback;
+      }
+    }
+
+    function writeJson(key, val) {
+      try { localStorage.setItem(key, JSON.stringify(val)); } catch (_) {}
+    }
+
+    const stats = Object.assign({ solved: 0, album: {}, random: {}, best: {} }, readJson(STATS_KEY, {}));
+    const prefs = Object.assign({ sound: true, autoCross: true, check: false }, readJson(PREFS_KEY, {}));
+    const saveStats = () => writeJson(STATS_KEY, stats);
+    const savePrefs = () => writeJson(PREFS_KEY, prefs);
+
+    // ---------------- Sound ----------------
+    let audioCtx = null;
+    function tone(freq, dur, vol, type, delay) {
+      if (!prefs.sound) return;
+      try {
+        if (!audioCtx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (!AC) return;
+          audioCtx = new AC();
+        }
+        if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+        const t = audioCtx.currentTime + (delay || 0);
+        const o = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        o.type = type || 'sine';
+        o.frequency.setValueAtTime(freq, t);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(vol || 0.05, t + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        o.connect(g).connect(audioCtx.destination);
+        o.start(t);
+        o.stop(t + dur + 0.02);
+      } catch (_) {}
+    }
+
+    const PENTA = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.5];
+    const sfx = {
+      fill: (n) => tone(PENTA[Math.min(n, PENTA.length - 1)], 0.09, 0.035, 'triangle'),
+      cross: () => tone(330, 0.05, 0.025, 'square'),
+      line: () => { tone(659.25, 0.16, 0.04); tone(987.77, 0.2, 0.035, 'sine', 0.06); },
+      wrong: () => { tone(196, 0.16, 0.05, 'sawtooth'); },
+      hint: () => { tone(880, 0.12, 0.035); tone(1174.66, 0.16, 0.03, 'sine', 0.08); },
+      win: () => [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => tone(f, 0.32, 0.045, 'sine', i * 0.09)),
+    };
+
+    function toast(msg) {
+      el.toast.textContent = msg;
+      el.toast.classList.remove('hidden');
+      el.toast.style.animation = 'none';
+      void el.toast.offsetWidth;
+      el.toast.style.animation = '';
+      clearTimeout(toast._t);
+      toast._t = setTimeout(() => el.toast.classList.add('hidden'), 2200);
+    }
+
+    // ---------------- Game state ----------------
+    let game = null; // { source, id, size, seed, solution, colors, name, emoji, grid, clues, elapsed, hints, mistakes, won }
+    let mode = 'fill';
+    let undoStack = [];
+    let redoStack = [];
+    let cellEls = [];
+    let rowClueEls = [];
+    let colClueEls = [];
+    let timerId = 0;
+    let lastTick = 0;
+    let paused = false;
+
+    function fmt(sec) {
+      const m = Math.floor(sec / 60);
+      const s = Math.floor(sec % 60);
+      return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
+
+    function pictureById(id) {
+      return PICS.find((p) => p.id === id) || null;
+    }
+
+    function solutionToRows(sol) {
+      return sol.map((r) => r.map((v) => (v ? '#' : '.')).join(''));
+    }
+
+    function newGameFromPicture(pic) {
+      const solution = NC.parsePicture(pic.rows);
+      startGame({
+        source: 'album',
+        id: pic.id,
+        size: pic.size,
+        solution,
+        rows: pic.rows,
+        colors: pic.colors,
+        name: pic.name,
+        emoji: pic.emoji,
+      });
+    }
+
+    function newRandomGame(size) {
+      const seed = (Math.random() * 0xffffffff) >>> 0;
+      const candidates = size >= 15 ? 6 : size >= 10 ? 8 : 5;
+      const res = NC.generate(size, seed, { candidates });
+      if (!res) {
+        toast('สุ่มภาพไม่สำเร็จ ลองใหม่อีกครั้ง');
+        return;
+      }
+      startGame({
+        source: 'random',
+        id: 'r' + seed,
+        size,
+        seed,
+        solution: res.solution,
+        rows: solutionToRows(res.solution),
+        colors: null,
+        name: `ภาพลับ ${size}×${size}`,
+        emoji: '🎲',
+        hueIdx: seed % RANDOM_HUES.length,
+      });
+    }
+
+    function startGame(def) {
+      const n = def.size;
+      game = Object.assign({}, def, {
+        grid: Array.from({ length: n }, () => new Array(n).fill(0)),
+        clues: NC.cluesFromSolution(def.solution),
+        elapsed: 0,
+        hints: 0,
+        mistakes: 0,
+        won: false,
+      });
+      undoStack = [];
+      redoStack = [];
+      saveGame();
+      showPlay();
+    }
+
+    function saveGame() {
+      if (!game) return;
+      writeJson(STATE_KEY, {
+        source: game.source,
+        id: game.id,
+        size: game.size,
+        seed: game.seed,
+        rows: game.rows,
+        colors: game.colors,
+        name: game.name,
+        emoji: game.emoji,
+        hueIdx: game.hueIdx,
+        grid: game.grid,
+        elapsed: Math.floor(game.elapsed),
+        hints: game.hints,
+        mistakes: game.mistakes,
+        won: game.won,
+      });
+    }
+
+    function loadSavedGame() {
+      const s = readJson(STATE_KEY, null);
+      if (!s || !Array.isArray(s.rows) || !Array.isArray(s.grid) || s.won) return null;
+      const n = s.rows.length;
+      if (!n || s.grid.length !== n) return null;
+      const solution = NC.parsePicture(s.rows);
+      return Object.assign({}, s, {
+        size: n,
+        solution,
+        clues: NC.cluesFromSolution(solution),
+        elapsed: Number(s.elapsed) || 0,
+        hints: Number(s.hints) || 0,
+        mistakes: Number(s.mistakes) || 0,
+        won: false,
+      });
+    }
+
+    // ---------------- Screens ----------------
+    function showSelect() {
+      stopTimer();
+      el.screenPlay.classList.add('hidden');
+      el.screenSelect.classList.remove('hidden');
+      el.btnMenu.classList.add('hidden');
+      el.appbarSub.textContent = 'ภาพปริศนาตัวเลข · ตรรกะล้วน';
+      renderResume();
+      renderSizeMeta();
+      renderAlbum();
+      window.scrollTo(0, 0);
+    }
+
+    function showPlay() {
+      el.screenSelect.classList.add('hidden');
+      el.screenPlay.classList.remove('hidden');
+      el.btnMenu.classList.remove('hidden');
+      el.reveal.classList.add('hidden');
+      el.appbarSub.textContent = game.source === 'album'
+        ? `อัลบั้ม · ${game.size}×${game.size}`
+        : `สุ่ม · ${SIZE_LABEL[game.size] || ''}`;
+      buildBoard();
+      renderAll();
+      startTimer();
+      window.scrollTo(0, 0);
+    }
+
+    function renderResume() {
+      el.resumeSlot.textContent = '';
+      const s = loadSavedGame();
+      if (!s) return;
+      let filled = 0;
+      s.grid.forEach((row) => row.forEach((v) => { if (v === 1) filled++; }));
+      const card = document.createElement('div');
+      card.className = 'resume-card';
+      const text = document.createElement('div');
+      text.className = 'resume-card__text';
+      const b = document.createElement('b');
+      b.textContent = `เล่นต่อ: ${s.source === 'album' ? s.name : `ภาพลับ ${s.size}×${s.size}`}`;
+      const sm = document.createElement('span');
+      sm.textContent = `ระบายแล้ว ${filled} ช่อง · ${fmt(s.elapsed)}`;
+      text.append(b, sm);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'gz-btn gz-btn--primary gz-btn--sm';
+      btn.textContent = '▶ ต่อ';
+      btn.addEventListener('click', () => {
+        game = s;
+        undoStack = [];
+        redoStack = [];
+        showPlay();
+      });
+      card.append(text, btn);
+      el.resumeSlot.appendChild(card);
+    }
+
+    function renderSizeMeta() {
+      el.tabRandom.querySelectorAll('[data-meta]').forEach((m) => {
+        const sz = m.dataset.meta;
+        const n = (stats.random && stats.random[sz]) || 0;
+        const best = stats.best && stats.best[sz];
+        if (n > 0) m.textContent = `ไขแล้ว ${n} ภาพ${best ? ` · ดีสุด ${fmt(best)}` : ''}`;
+      });
+    }
+
+    function drawPicture(canvas, rows, colors, hidden) {
+      const n = rows.length;
+      canvas.width = n;
+      canvas.height = n;
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, n, n);
+      for (let r = 0; r < n; r++) {
+        for (let c = 0; c < n; c++) {
+          const ch = rows[r][c];
+          if (hidden) {
+            ctx.fillStyle = (r + c) % 2 ? 'rgba(255,255,255,0.05)' : 'rgba(255,255,255,0.09)';
+            ctx.fillRect(c, r, 1, 1);
+          } else if (ch !== '.') {
+            ctx.fillStyle = colorFor(ch, r, c, n, colors);
+            ctx.fillRect(c, r, 1, 1);
+          }
+        }
+      }
+    }
+
+    function colorFor(ch, r, c, n, colors, hueIdx) {
+      if (colors && colors[ch]) return colors[ch];
+      const hues = RANDOM_HUES[(hueIdx || 0) % RANDOM_HUES.length];
+      const t = (r + c) / Math.max(1, 2 * (n - 1));
+      const h = hues[0] + (hues[1] - hues[0]) * t;
+      return `hsl(${h.toFixed(0)}, 85%, ${62 - t * 10}%)`;
+    }
+
+    function renderAlbum() {
+      el.tabAlbum.textContent = '';
+      PICS.forEach((pic) => {
+        const solved = stats.album && stats.album[pic.id];
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `album-item${solved ? ' is-solved' : ''}`;
+        const cv = document.createElement('canvas');
+        drawPicture(cv, pic.rows, pic.colors, !solved);
+        const name = document.createElement('span');
+        name.className = 'album-item__name';
+        name.textContent = solved ? `${pic.emoji} ${pic.name}` : '❔ ภาพปริศนา';
+        const meta = document.createElement('span');
+        meta.className = 'album-item__meta';
+        meta.textContent = solved
+          ? `${pic.size}×${pic.size} · ${'⭐'.repeat(solved.stars || 1)}`
+          : `${pic.size}×${pic.size} · ${SIZE_LABEL[pic.size] || ''}`;
+        btn.append(cv, name, meta);
+        btn.addEventListener('click', () => {
+          shell()?.haptic?.('tap');
+          newGameFromPicture(pic);
+        });
+        el.tabAlbum.appendChild(btn);
+      });
+    }
+
+    // ---------------- Board ----------------
+    function buildBoard() {
+      const n = game.size;
+      const nono = el.nono;
+      nono.textContent = '';
+      nono.classList.remove('is-solved');
+      cellEls = [];
+      rowClueEls = [];
+      colClueEls = [];
+
+      const corner = document.createElement('div');
+      corner.className = 'nono__corner';
+      corner.textContent = `${n}×${n}`;
+      nono.appendChild(corner);
+
+      for (let c = 0; c < n; c++) {
+        const cl = document.createElement('div');
+        cl.className = 'clue clue--col';
+        const nums = game.clues.cols[c].length ? game.clues.cols[c] : [0];
+        nums.forEach((v) => {
+          const s = document.createElement('span');
+          s.textContent = String(v);
+          cl.appendChild(s);
+        });
+        if (c % 5 === 4 && c !== n - 1) cl.style.marginRight = '2px';
+        nono.appendChild(cl);
+        colClueEls.push(cl);
+      }
+
+      for (let r = 0; r < n; r++) {
+        const rl = document.createElement('div');
+        rl.className = 'clue clue--row';
+        const nums = game.clues.rows[r].length ? game.clues.rows[r] : [0];
+        nums.forEach((v) => {
+          const s = document.createElement('span');
+          s.textContent = String(v);
+          rl.appendChild(s);
+        });
+        if (r % 5 === 4 && r !== n - 1) rl.style.marginBottom = '2px';
+        nono.appendChild(rl);
+        rowClueEls.push(rl);
+        const rowEls = [];
+        for (let c = 0; c < n; c++) {
+          const cell = document.createElement('div');
+          let cls = 'cell';
+          if (c % 5 === 4 && c !== n - 1) cls += ' v5';
+          if (r % 5 === 4 && r !== n - 1) cls += ' h5';
+          cell.className = cls;
+          nono.appendChild(cell);
+          rowEls.push(cell);
+        }
+        cellEls.push(rowEls);
+      }
+      layoutBoard();
+    }
+
+    function layoutBoard() {
+      if (!game) return;
+      const n = game.size;
+      const maxRow = Math.max(1, ...game.clues.rows.map((x) => x.length));
+      const maxCol = Math.max(1, ...game.clues.cols.map((x) => x.length));
+      const twoDigit = game.clues.rows.some((r) => r.some((v) => v >= 10)) ? 1.25 : 1;
+      const cs = getComputedStyle(el.boardWrap);
+      const wrapW = el.boardWrap.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 2;
+      const availH = Math.max(250, window.innerHeight - 330);
+      const sep = Math.floor((n - 1) / 5) * 2;
+      // pick the largest cell whose real footprint (clues included) fits the box
+      let pick = null;
+      for (let cell = n <= 5 ? 52 : 40; cell >= 13; cell--) {
+        const fs = Math.max(10, Math.min(17, Math.round(cell * 0.5)));
+        const rcw = Math.ceil(maxRow * fs * 0.95 * twoDigit + 10);
+        const cch = Math.ceil(maxCol * fs * 1.12 + 8);
+        const w = rcw + n * cell + n + sep;
+        const h = cch + n * cell + n + sep;
+        pick = { cell, fs, rcw, cch };
+        if (w <= wrapW && h <= availH) break;
+      }
+      const root = el.nono.style;
+      root.setProperty('--cell', pick.cell + 'px');
+      root.setProperty('--clue-fs', pick.fs + 'px');
+      el.nono.style.gridTemplateColumns = `${pick.rcw}px repeat(${n}, auto)`;
+      el.nono.style.gridTemplateRows = `${pick.cch}px repeat(${n}, auto)`;
+    }
+
+    function lineState(arr) {
+      // arr of player states -> clue of filled cells
+      return NC.clueOf(arr.map((v) => (v === 1 ? 1 : 0)));
+    }
+
+    function sameClue(a, b) {
+      if (a.length !== b.length) return false;
+      for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+      return true;
+    }
+
+    function rowArr(r) { return game.grid[r]; }
+    function colArr(c) { return game.grid.map((row) => row[c]); }
+
+    function renderCell(r, c) {
+      const v = game.grid[r][c];
+      const e = cellEls[r][c];
+      e.classList.toggle('is-fill', v === 1);
+      e.classList.toggle('is-cross', v === 2);
+    }
+
+    function renderClues() {
+      const n = game.size;
+      for (let r = 0; r < n; r++) {
+        const done = sameClue(lineState(rowArr(r)), game.clues.rows[r]);
+        rowClueEls[r].classList.toggle('is-done', done);
+      }
+      for (let c = 0; c < n; c++) {
+        const done = sameClue(lineState(colArr(c)), game.clues.cols[c]);
+        colClueEls[c].classList.toggle('is-done', done);
+      }
+    }
+
+    function renderHud() {
+      el.lblPuzzle.textContent = game.source === 'album' ? 'อัลบั้ม' : SIZE_LABEL[game.size] || 'สุ่ม';
+      el.valSize.textContent = `${game.size}×${game.size}`;
+      el.valTime.textContent = fmt(game.elapsed);
+      if (prefs.check) {
+        el.lblThird.textContent = '❌ ผิด / 💡';
+        el.valThird.textContent = `${game.mistakes} / ${game.hints}`;
+      } else {
+        el.lblThird.textContent = '💡 คำใบ้';
+        el.valThird.textContent = String(game.hints);
+      }
+      el.btnUndo.disabled = undoStack.length === 0 || game.won;
+      el.btnRedo.disabled = redoStack.length === 0 || game.won;
+      el.btnHint.disabled = game.won;
+      el.btnModeFill.setAttribute('aria-pressed', mode === 'fill' ? 'true' : 'false');
+      el.btnModeCross.setAttribute('aria-pressed', mode === 'cross' ? 'true' : 'false');
+      el.modeToggle.classList.toggle('is-cross', mode === 'cross');
+      el.optAutoCross.setAttribute('aria-pressed', prefs.autoCross ? 'true' : 'false');
+      el.optCheck.setAttribute('aria-pressed', prefs.check ? 'true' : 'false');
+      el.btnSound.textContent = prefs.sound ? '🔊' : '🔇';
+      el.btnSound.setAttribute('aria-pressed', prefs.sound ? 'true' : 'false');
+    }
+
+    function renderAll() {
+      const n = game.size;
+      for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) renderCell(r, c);
+      renderClues();
+      renderHud();
+    }
+
+    // ---------------- Timer ----------------
+    function startTimer() {
+      stopTimer();
+      lastTick = performance.now();
+      timerId = setInterval(() => {
+        const now = performance.now();
+        const dt = (now - lastTick) / 1000;
+        lastTick = now;
+        if (!game || game.won || paused || document.hidden) return;
+        game.elapsed += Math.min(dt, 2);
+        el.valTime.textContent = fmt(game.elapsed);
+        if (Math.floor(game.elapsed) % 5 === 0) saveGame();
+      }, 500);
+    }
+
+    function stopTimer() {
+      if (timerId) clearInterval(timerId);
+      timerId = 0;
+    }
+
+    // ---------------- Editing ----------------
+    let stroke = null; // { action, from, axis, startR, startC, changes: Map(key -> {r,c,from,to}), lastR, lastC }
+
+    function setCell(r, c, to, changes) {
+      const from = game.grid[r][c];
+      if (from === to) return false;
+      const key = r * 64 + c;
+      if (!changes.has(key)) changes.set(key, { r, c, from, to });
+      else changes.get(key).to = to;
+      game.grid[r][c] = to;
+      renderCell(r, c);
+      return true;
+    }
+
+    function applyAction(r, c) {
+      const cur = game.grid[r][c];
+      const act = stroke.action;
+      let to = cur;
+      if (act === 'fill' && cur === 0) to = 1;
+      else if (act === 'cross' && cur === 0) to = 2;
+      else if (act === 'unfill' && cur === 1) to = 0;
+      else if (act === 'uncross' && cur === 2) to = 0;
+      if (to === cur) return;
+
+      if (prefs.check && (to === 1 || to === 2)) {
+        const truth = game.solution[r][c];
+        const wrong = (to === 1 && truth !== 1) || (to === 2 && truth === 1);
+        if (wrong) {
+          game.mistakes++;
+          const fixTo = truth === 1 ? 1 : 2;
+          setCell(r, c, fixTo, stroke.changes);
+          flashCell(r, c, 'is-wrong');
+          sfx.wrong();
+          shell()?.haptic?.('error');
+          stroke.blocked = true;
+          renderHud();
+          return;
+        }
+      }
+      setCell(r, c, to, stroke.changes);
+      if (to === 1) {
+        stroke.count++;
+        sfx.fill(stroke.count - 1);
+        shell()?.haptic?.('tap');
+      } else if (to === 2) {
+        stroke.count++;
+        sfx.cross();
+      } else {
+        stroke.count++;
+      }
+    }
+
+    function cellFromPoint(x, y) {
+      const n = game.size;
+      const first = cellEls[0][0].getBoundingClientRect();
+      const last = cellEls[n - 1][n - 1].getBoundingClientRect();
+      const pitchX = n > 1 ? (last.left - first.left) / (n - 1) : first.width;
+      const pitchY = n > 1 ? (last.top - first.top) / (n - 1) : first.height;
+      const c = Math.floor((x - first.left + (pitchX - first.width) / 2) / pitchX);
+      const r = Math.floor((y - first.top + (pitchY - first.height) / 2) / pitchY);
+      return { r, c, inside: r >= 0 && c >= 0 && r < n && c < n };
+    }
+
+    function highlightLines(r, c) {
+      rowClueEls.forEach((e, i) => e.classList.toggle('is-cur', i === r));
+      colClueEls.forEach((e, i) => e.classList.toggle('is-cur', i === c));
+    }
+
+    function showBadge(x, y, count) {
+      if (!stroke || count < 2) {
+        el.strokeBadge.classList.add('hidden');
+        return;
+      }
+      el.strokeBadge.textContent = String(count);
+      el.strokeBadge.style.left = `${x}px`;
+      el.strokeBadge.style.top = `${y - 34}px`;
+      el.strokeBadge.classList.remove('hidden');
+    }
+
+    function onPointerDown(e) {
+      if (!game || game.won) return;
+      if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 2) return;
+      const pos = cellFromPoint(e.clientX, e.clientY);
+      if (!pos.inside) return;
+      e.preventDefault();
+      const useCross = mode === 'cross' || (e.pointerType === 'mouse' && e.button === 2);
+      const cur = game.grid[pos.r][pos.c];
+      let action;
+      if (useCross) action = cur === 2 ? 'uncross' : 'cross';
+      else action = cur === 1 ? 'unfill' : 'fill';
+      if (action === 'cross' && cur === 1) return;
+      if (action === 'fill' && cur === 2) action = 'uncross';
+      stroke = {
+        action,
+        axis: null,
+        startR: pos.r,
+        startC: pos.c,
+        lastR: pos.r,
+        lastC: pos.c,
+        changes: new Map(),
+        count: 0,
+        pointerId: e.pointerId,
+        blocked: false,
+      };
+      try { el.nono.setPointerCapture(e.pointerId); } catch (_) {}
+      applyAction(pos.r, pos.c);
+      highlightLines(pos.r, pos.c);
+    }
+
+    function onPointerMove(e) {
+      if (!stroke || e.pointerId !== stroke.pointerId) return;
+      e.preventDefault();
+      if (stroke.blocked) return;
+      const n = game.size;
+      const pos = cellFromPoint(e.clientX, e.clientY);
+      let r = Math.max(0, Math.min(n - 1, pos.r));
+      let c = Math.max(0, Math.min(n - 1, pos.c));
+      if (!stroke.axis) {
+        if (r === stroke.startR && c === stroke.startC) return;
+        stroke.axis = Math.abs(r - stroke.startR) >= Math.abs(c - stroke.startC) ? 'col' : 'row';
+      }
+      if (stroke.axis === 'row') r = stroke.startR;
+      else c = stroke.startC;
+      if (r === stroke.lastR && c === stroke.lastC) return;
+      // walk every cell between the previous point and this one so fast swipes never skip
+      const dr = Math.sign(r - stroke.lastR);
+      const dc = Math.sign(c - stroke.lastC);
+      let rr = stroke.lastR;
+      let cc = stroke.lastC;
+      while (rr !== r || cc !== c) {
+        rr += dr;
+        cc += dc;
+        applyAction(rr, cc);
+        if (stroke.blocked) break;
+      }
+      stroke.lastR = r;
+      stroke.lastC = c;
+      highlightLines(r, c);
+      const span = stroke.axis === 'row' ? Math.abs(c - stroke.startC) + 1 : Math.abs(r - stroke.startR) + 1;
+      showBadge(e.clientX, e.clientY, span);
+    }
+
+    function onPointerUp(e) {
+      if (!stroke || (e && e.pointerId !== stroke.pointerId)) return;
+      const changes = stroke.changes;
+      stroke = null;
+      el.strokeBadge.classList.add('hidden');
+      highlightLines(-1, -1);
+      if (changes.size === 0) return;
+      finishEdit(changes);
+    }
+
+    function finishEdit(changes) {
+      const touchedRows = new Set();
+      const touchedCols = new Set();
+      changes.forEach((ch) => {
+        touchedRows.add(ch.r);
+        touchedCols.add(ch.c);
+      });
+      // line completion feedback + auto-cross
+      let completedLine = false;
+      touchedRows.forEach((r) => {
+        if (sameClue(lineState(rowArr(r)), game.clues.rows[r])) {
+          completedLine = true;
+          if (prefs.autoCross) for (let c = 0; c < game.size; c++) if (game.grid[r][c] === 0) setCell(r, c, 2, changes);
+        }
+      });
+      touchedCols.forEach((c) => {
+        if (sameClue(lineState(colArr(c)), game.clues.cols[c])) {
+          completedLine = true;
+          if (prefs.autoCross) for (let r = 0; r < game.size; r++) if (game.grid[r][c] === 0) setCell(r, c, 2, changes);
+        }
+      });
+      undoStack.push(Array.from(changes.values()));
+      if (undoStack.length > 400) undoStack.shift();
+      redoStack = [];
+      renderClues();
+      renderHud();
+      if (checkWin()) return;
+      if (completedLine) {
+        sfx.line();
+        shell()?.haptic?.('soft');
+      }
+      saveGame();
+    }
+
+    function undo() {
+      if (!undoStack.length || game.won) return;
+      const batch = undoStack.pop();
+      for (let i = batch.length - 1; i >= 0; i--) {
+        const ch = batch[i];
+        game.grid[ch.r][ch.c] = ch.from;
+        renderCell(ch.r, ch.c);
+      }
+      redoStack.push(batch);
+      renderClues();
+      renderHud();
+      saveGame();
+      shell()?.haptic?.('tap');
+    }
+
+    function redo() {
+      if (!redoStack.length || game.won) return;
+      const batch = redoStack.pop();
+      batch.forEach((ch) => {
+        game.grid[ch.r][ch.c] = ch.to;
+        renderCell(ch.r, ch.c);
+      });
+      undoStack.push(batch);
+      renderClues();
+      renderHud();
+      if (!checkWin()) saveGame();
+    }
+
+    function flashCell(r, c, cls) {
+      const e = cellEls[r] && cellEls[r][c];
+      if (!e) return;
+      e.classList.remove(cls);
+      void e.offsetWidth;
+      e.classList.add(cls);
+      setTimeout(() => e.classList.remove(cls), 1500);
+    }
+
+    function hint() {
+      if (!game || game.won) return;
+      const h = NC.findHint(game.clues, game.solution, game.grid);
+      if (!h) return;
+      game.hints++;
+      if (h.type === 'wrong') {
+        const changes = new Map();
+        setCell(h.r, h.c, 0, changes);
+        undoStack.push(Array.from(changes.values()));
+        redoStack = [];
+        flashCell(h.r, h.c, 'is-wrong');
+        sfx.wrong();
+        shell()?.haptic?.('error');
+        toast(`ช่องแถว ${h.r + 1} คอลัมน์ ${h.c + 1} มาร์กผิด — ลบให้แล้ว`);
+        renderClues();
+        renderHud();
+        saveGame();
+        return;
+      }
+      const changes = new Map();
+      setCell(h.r, h.c, h.value === 1 ? 1 : 2, changes);
+      flashCell(h.r, h.c, 'is-hint');
+      highlightLines(h.r, h.c);
+      setTimeout(() => { if (!stroke) highlightLines(-1, -1); }, 1400);
+      sfx.hint();
+      shell()?.haptic?.('soft');
+      toast(h.value === 1
+        ? `💡 แถว ${h.r + 1} · คอลัมน์ ${h.c + 1} ต้องระบายแน่นอน`
+        : `💡 แถว ${h.r + 1} · คอลัมน์ ${h.c + 1} ต้องว่างแน่นอน`);
+      finishEdit(changes);
+    }
+
+    function restartBoard() {
+      if (!game || game.won) return;
+      const changes = new Map();
+      for (let r = 0; r < game.size; r++) {
+        for (let c = 0; c < game.size; c++) {
+          if (game.grid[r][c] !== 0) setCell(r, c, 0, changes);
+        }
+      }
+      if (!changes.size) return;
+      undoStack.push(Array.from(changes.values()));
+      redoStack = [];
+      renderClues();
+      renderHud();
+      saveGame();
+      toast('ล้างกระดานแล้ว (กดย้อนเพื่อเอาคืนได้)');
+    }
+
+    // ---------------- Win ----------------
+    function checkWin() {
+      const n = game.size;
+      for (let r = 0; r < n; r++) {
+        for (let c = 0; c < n; c++) {
+          const filled = game.grid[r][c] === 1;
+          if (filled !== (game.solution[r][c] === 1)) return false;
+        }
+      }
+      onWin();
+      return true;
+    }
+
+    function starsFor() {
+      const slips = game.hints + game.mistakes;
+      if (slips === 0) return 3;
+      if (slips <= Math.max(2, Math.round(game.size / 4))) return 2;
+      return 1;
+    }
+
+    function onWin() {
+      game.won = true;
+      stopTimer();
+      const n = game.size;
+      const stars = starsFor();
+      // color reveal
+      el.nono.classList.add('is-solved');
+      for (let r = 0; r < n; r++) {
+        for (let c = 0; c < n; c++) {
+          const e = cellEls[r][c];
+          if (game.solution[r][c] === 1) {
+            const ch = game.rows[r][c];
+            e.style.background = colorFor(ch, r, c, n, game.colors, game.hueIdx);
+            e.style.transitionDelay = `${(r + c) * 18}ms`;
+          }
+        }
+      }
+      el.reveal.textContent = `${game.emoji} ${game.source === 'album' ? game.name : 'ภาพลับสำเร็จ!'}`;
+      el.reveal.classList.remove('hidden');
+      renderHud();
+      sfx.win();
+      shell()?.celebrate?.();
+
+      stats.solved = (stats.solved || 0) + 1;
+      const sec = Math.max(1, Math.floor(game.elapsed));
+      if (game.source === 'album') {
+        const prev = stats.album[game.id];
+        stats.album[game.id] = {
+          stars: Math.max(stars, prev ? prev.stars || 0 : 0),
+          time: prev && prev.time ? Math.min(prev.time, sec) : sec,
+        };
+      } else {
+        stats.random[game.size] = (stats.random[game.size] || 0) + 1;
+      }
+      if (!stats.best[game.size] || sec < stats.best[game.size]) stats.best[game.size] = sec;
+      saveStats();
+      writeJson(STATE_KEY, null);
+
+      setTimeout(() => {
+        el.winIcon.textContent = game.emoji || '🎨';
+        el.winTitle.textContent = game.source === 'album' ? `เผยภาพ "${game.name}" สำเร็จ!` : 'ไขภาพลับสำเร็จ!';
+        Array.from(el.winStars.children).forEach((s, i) => s.classList.toggle('is-on', i < stars));
+        drawPictureColored(el.winPic);
+        el.winDesc.textContent = stars === 3
+          ? 'ไร้คำใบ้ ไร้ที่ผิด — ตรรกะคมกริบระดับเซียน!'
+          : stars === 2
+            ? 'เยี่ยมมาก! ลองอีกรอบแบบไม่ใช้คำใบ้เพื่อเก็บ 3 ดาว'
+            : 'สำเร็จแล้ว! ฝึกไล่ตรรกะทีละแถวจะเร็วขึ้นเรื่อยๆ';
+        el.winTime.textContent = fmt(sec);
+        el.winHints.textContent = String(game.hints);
+        el.winMistakes.textContent = prefs.check ? String(game.mistakes) : '—';
+        el.btnWinNext.textContent = game.source === 'album' ? '🖼️ ภาพถัดไป' : `🎲 สุ่ม ${n}×${n} ใหม่`;
+        el.winSheet.classList.remove('hidden');
+      }, 900);
+    }
+
+    function drawPictureColored(canvas) {
+      const n = game.size;
+      canvas.width = n;
+      canvas.height = n;
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, n, n);
+      for (let r = 0; r < n; r++) {
+        for (let c = 0; c < n; c++) {
+          if (game.solution[r][c] !== 1) continue;
+          ctx.fillStyle = colorFor(game.rows[r][c], r, c, n, game.colors, game.hueIdx);
+          ctx.fillRect(c, r, 1, 1);
+        }
+      }
+    }
+
+    function nextPuzzle() {
+      el.winSheet.classList.add('hidden');
+      if (game && game.source === 'album') {
+        const idx = PICS.findIndex((p) => p.id === game.id);
+        let next = null;
+        for (let i = 1; i <= PICS.length; i++) {
+          const p = PICS[(idx + i) % PICS.length];
+          if (!stats.album[p.id]) { next = p; break; }
+        }
+        newGameFromPicture(next || PICS[(idx + 1) % PICS.length]);
+      } else {
+        newRandomGame(game ? game.size : 10);
+      }
+    }
+
+    // ---------------- Events ----------------
+    el.nono.addEventListener('pointerdown', onPointerDown);
+    el.nono.addEventListener('pointermove', onPointerMove);
+    el.nono.addEventListener('pointerup', onPointerUp);
+    el.nono.addEventListener('pointercancel', onPointerUp);
+    el.nono.addEventListener('lostpointercapture', onPointerUp);
+    el.nono.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    el.btnModeFill.addEventListener('click', () => { mode = 'fill'; renderHud(); shell()?.haptic?.('tap'); });
+    el.btnModeCross.addEventListener('click', () => { mode = 'cross'; renderHud(); shell()?.haptic?.('tap'); });
+    el.btnUndo.addEventListener('click', undo);
+    el.btnRedo.addEventListener('click', redo);
+    el.btnHint.addEventListener('click', hint);
+    el.btnRestart.addEventListener('click', restartBoard);
+    el.optAutoCross.addEventListener('click', () => { prefs.autoCross = !prefs.autoCross; savePrefs(); renderHud(); });
+    el.optCheck.addEventListener('click', () => {
+      prefs.check = !prefs.check;
+      savePrefs();
+      renderHud();
+      toast(prefs.check ? 'เปิดตรวจทันที: ระบายผิดจะถูกแก้และนับเป็นความผิด' : 'ปิดตรวจทันที: โหมดตรรกะบริสุทธิ์');
+    });
+    el.btnSound.addEventListener('click', () => {
+      prefs.sound = !prefs.sound;
+      savePrefs();
+      el.btnSound.textContent = prefs.sound ? '🔊' : '🔇';
+      el.btnSound.setAttribute('aria-pressed', prefs.sound ? 'true' : 'false');
+      if (prefs.sound) sfx.hint();
+    });
+    el.btnMenu.addEventListener('click', () => {
+      if (game && !game.won) saveGame();
+      showSelect();
+    });
+    el.btnWinMenu.addEventListener('click', () => {
+      el.winSheet.classList.add('hidden');
+      showSelect();
+    });
+    el.btnWinNext.addEventListener('click', nextPuzzle);
+
+    el.tabGroup.addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-tab]');
+      if (!b) return;
+      el.tabGroup.querySelectorAll('button').forEach((x) => x.classList.toggle('is-active', x === b));
+      el.tabRandom.classList.toggle('hidden', b.dataset.tab !== 'random');
+      el.tabAlbum.classList.toggle('hidden', b.dataset.tab !== 'album');
+    });
+
+    el.tabRandom.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-size]');
+      if (!b) return;
+      shell()?.haptic?.('tap');
+      newRandomGame(Number(b.dataset.size));
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (!game || el.screenPlay.classList.contains('hidden')) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) {
+        if ((e.key === 'z' || e.key === 'Z') && !e.shiftKey) { e.preventDefault(); undo(); }
+        return;
+      }
+      if (e.code === 'KeyZ') { e.preventDefault(); undo(); }
+      else if (e.code === 'KeyY') { e.preventDefault(); redo(); }
+      else if (e.code === 'KeyH') { e.preventDefault(); hint(); }
+      else if (e.code === 'KeyX') { mode = mode === 'fill' ? 'cross' : 'fill'; renderHud(); }
+    });
+
+    let resizeRaf = 0;
+    window.addEventListener('resize', () => {
+      cancelAnimationFrame(resizeRaf);
+      resizeRaf = requestAnimationFrame(layoutBoard);
+    }, { passive: true });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && game && !game.won) saveGame();
+      lastTick = performance.now();
+    });
+
+    // ---------------- Boot ----------------
+    function boot() {
+      const saved = loadSavedGame();
+      if (saved) {
+        game = saved;
+        showPlay();
+      } else {
+        showSelect();
+      }
+    }
+
+    // test hook for automated QA
+    window.__pixelLogic = {
+      get game() { return game; },
+      solveAll() {
+        if (!game) return;
+        const changes = new Map();
+        for (let r = 0; r < game.size; r++) for (let c = 0; c < game.size; c++) setCell(r, c, game.solution[r][c] ? 1 : 2, changes);
+        finishEdit(changes);
+      },
+    };
+
+    boot();
+  })();
+  </script>
+  <script src="/games/android-game-shell.js?v=3"></script>
+  <script src="/lab-ux.js?v=20261216-1" defer></script>
+</body>
+</html>

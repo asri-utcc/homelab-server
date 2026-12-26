@@ -3,62 +3,56 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>Homelab Game Zone — โซนเกมผ่อนคลาย</title>
+  <title>Homelab Game Zone — เกมคลายเครียด &amp; ฝึกสมอง</title>
+  <meta name="theme-color" content="#0d0c2b">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/games/games.css?v=7">
-  <script src="/games/android-game-shell.js?v=2"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;500;600;700;800&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/games/gz-theme.css?v=3">
+  <link rel="stylesheet" href="/games/games.css?v=10">
+  <script src="/games/android-game-shell.js?v=3"></script>
 </head>
 <body>
   <div class="gz-ambient" aria-hidden="true"></div>
 
-  <header class="gz-topbar">
-    <div class="gz-topbar__left">
-      <div class="gz-brand">
-        <span class="gz-brand__icon" aria-hidden="true">🎱</span>
-        <div>
-          <h1 class="gz-brand__title">Homelab Game Zone</h1>
-          <span class="gz-brand__sub">Luxury Club &amp; Relax Lounge</span>
-        </div>
+  <header class="gz-appbar">
+    <a href="/" class="gz-iconbtn hub-only" aria-label="กลับแดชบอร์ด" title="กลับแดชบอร์ด">⌂</a>
+    <button type="button" id="btn-back-hub" class="gz-iconbtn hidden" aria-label="กลับคลังเกม" title="กลับคลังเกม">←</button>
+    <div class="gz-appbar__title">
+      <span class="gz-logo" aria-hidden="true">🎮</span>
+      <div>
+        <h1>Homelab Game Zone</h1>
+        <small>เกมคลายเครียด · เกมจังหวะ · ปริศนาฝึกสมอง</small>
       </div>
     </div>
-    <div class="gz-topbar__actions">
-      <a href="/" class="gz-btn gz-btn--ghost">← แดชบอร์ด</a>
-      <button type="button" id="btn-back-hub" class="gz-btn gz-btn--ghost hidden">🏛️ คลังเกม</button>
-      <button type="button" id="btn-rules-modal" class="gz-btn gz-btn--ghost">📖 กติกา &amp; วิธีเล่น</button>
-      <button type="button" id="btn-sound-toggle" class="gz-btn gz-btn--ghost" aria-pressed="true">🔊 เสียง: เปิด</button>
-      <button type="button" id="btn-fit-table" class="gz-btn gz-btn--emerald" aria-pressed="false">🔍 ขยายโต๊ะพอดีจอ</button>
-      <button type="button" id="btn-fullscreen" class="gz-btn gz-btn--gold">⛶ เต็มจอ</button>
+    <div class="gz-appbar__actions">
+      <button type="button" id="btn-rules-modal" class="gz-iconbtn snooker-only" aria-label="กติกาและวิธีเล่น" title="กติกา &amp; วิธีเล่น">📖</button>
+      <button type="button" id="btn-sound-toggle" class="gz-iconbtn snooker-only" aria-pressed="true" aria-label="เปิด/ปิดเสียง" title="เปิด/ปิดเสียง">🔊</button>
+      <button type="button" id="btn-fit-table" class="gz-iconbtn snooker-only" aria-pressed="false" aria-label="ขยายโต๊ะพอดีจอ" title="ขยายโต๊ะพอดีจอ">🔍</button>
+      <button type="button" id="btn-fullscreen" class="gz-iconbtn snooker-only" aria-label="เต็มจอ" title="เต็มจอ">⛶</button>
     </div>
   </header>
 
   <main class="gz-main">
     <!-- Lobby / Game Hub View -->
     <section id="game-hub-view" class="gz-hub">
-      <div class="gz-hero">
-        <div class="gz-hero__top-badges">
-          <span class="gz-hero__badge">✨ Homelab Luxury Arcade &amp; Relax Lounge</span>
-          <span class="gz-android-badge">📱 รองรับ Android App &amp; สั่น Haptics</span>
-        </div>
-        <h2 class="gz-hero__title">คลังเกมผ่อนคลายและอาร์เคดระดับคลับ</h2>
-        <p class="gz-hero__desc">ครบทุกแนวทั้งแอ็กชัน จังหวะ ปริศนา เกมกระดาน สนุ๊กเกอร์ และ RPG — ลื่นไหล 60fps บนคอม มือถือ และแอป Homelab Android</p>
-        <div id="hub-stats-summary" class="gz-stats-bar">
-          <div class="gz-stat-pill"><span>🏆 High Break</span><strong>0</strong></div>
-          <div class="gz-stat-pill"><span>🎯 เฟรมที่ชนะ</span><strong>0</strong></div>
-          <div class="gz-stat-pill"><span>🎮 เกมที่พร้อมเล่น</span><strong>10 เกม</strong></div>
-        </div>
+      <div class="hub-hero">
+        <span class="gz-chip gz-chip--acc">✨ อัปเดตใหม่ · เพิ่ม 2 เกมฝึกสมอง</span>
+        <h2>วันนี้เล่นอะไรดี?</h2>
+        <p>รวมเกมแอ็กชัน จังหวะ ปริศนาคลายเครียด และเกมลับสมองระดับหนัก — ลื่นทั้งบนคอม มือถือ และแอป Homelab Android</p>
+        <div id="hub-stats-summary" class="hub-stats"></div>
       </div>
 
-      <div id="hub-filter-bar" class="gz-filter-bar" role="tablist" aria-label="หมวดหมู่เกม"></div>
+      <div class="hub-section-title"><h3>🧠 แนะนำ · ท้าทายสมอง</h3><span>ปัดดูเพิ่ม →</span></div>
+      <div id="hub-featured" class="hub-featured" aria-label="เกมแนะนำ"></div>
+
+      <div id="hub-filter-bar" class="gz-seg hub-filter" role="tablist" aria-label="หมวดหมู่เกม"></div>
 
       <div id="game-catalog-grid" class="gz-catalog-grid">
-        <div class="gz-card gz-card--loading">
-          <div class="gz-card__icon">🎱</div>
-          <div class="gz-card__body">
-            <h3>Championship Snooker</h3>
-            <p>กำลังเตรียมโต๊ะสนุ๊กและระบบฟิสิกส์...</p>
-          </div>
+        <div class="gz-card--loading">
+          <div class="gz-card__icon">🎮</div>
+          <h3>กำลังโหลดคลังเกม...</h3>
+          <p>เตรียมเกมทั้งหมดให้พร้อมเล่น</p>
         </div>
       </div>
     </section>
@@ -258,7 +252,7 @@
   </div>
 
   <script src="/games/snooker-engine.js?v=6"></script>
-  <script src="/games/snooker-ui.js?v=8"></script>
+  <script src="/games/snooker-ui.js?v=10"></script>
 <script src="/lab-ux.js?v=20261216-1" defer></script>
 </body>
 </html>

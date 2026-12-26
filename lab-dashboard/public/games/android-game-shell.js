@@ -84,7 +84,7 @@
       letter-spacing: 0.2px;
     }
     @media (max-width: 640px) {
-      button, .btn, .gz-btn {
+      .btn, .gz-btn {
         min-height: 38px;
       }
     }

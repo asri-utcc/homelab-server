@@ -3,348 +3,140 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>Orbit Pulse — จังหวะวงโคจร | Homelab Game Zone</title>
+  <meta name="theme-color" content="#0d0c2b">
+  <title>Orbit Pulse — Homelab Game Zone</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
-  <script src="/games/android-game-shell.js?v=1"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;500;600;700;800&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/games/gz-theme.css?v=3">
+  <script src="/games/android-game-shell.js?v=3"></script>
   <script src="/lab-ux.js?v=20261216-1" defer></script>
   <style>
     :root {
-      --bg: #050811;
-      --surface: rgba(11, 17, 32, 0.78);
-      --surface-strong: rgba(13, 21, 40, 0.94);
+      --acc: #2dd4bf;
+      --acc-2: #8b5cf6;
+      --acc-rgb: 45, 212, 191;
+      --acc-ink: #ffffff;
       --teal: #2dd4bf;
-      --gold: #f5c451;
+      --gold: #fbbf24;
       --violet: #a78bfa;
-      --rose: #fb7185;
-      --text: #f1f5f9;
-      --muted: #94a3b8;
-      --border: rgba(45, 212, 191, 0.22);
-      --border-soft: rgba(148, 163, 184, 0.16);
-      --shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
     }
 
-    * {
-      box-sizing: border-box;
-      -webkit-tap-highlight-color: transparent;
-    }
-
-    html, body {
-      margin: 0;
-      padding: 0;
-      width: 100%;
-      height: 100%;
-      min-height: 100dvh;
-      background: var(--bg);
-      color: var(--text);
-      font-family: 'Noto Sans Thai', system-ui, -apple-system, sans-serif;
-      -webkit-font-smoothing: antialiased;
-      overflow: hidden;
-      overscroll-behavior: none;
-      user-select: none;
-      -webkit-user-select: none;
-    }
-
-    #lab-sticky-search, .lab-sticky-search {
-      display: none !important;
-    }
-
-    .hidden {
-      display: none !important;
-    }
+    html, body { height: 100%; overflow: hidden; overscroll-behavior: none; user-select: none; -webkit-user-select: none; }
+    body { min-height: 0; }
 
     .app {
       position: relative;
+      z-index: 1;
       display: flex;
       flex-direction: column;
-      width: 100%;
+      height: 100vh;
       height: 100dvh;
-      max-width: 760px;
+      width: 100%;
+      max-width: 620px;
       margin: 0 auto;
-      background:
-        radial-gradient(circle at 50% 42%, rgba(45, 212, 191, 0.08), transparent 62%),
-        radial-gradient(circle at 20% 15%, rgba(167, 139, 250, 0.08), transparent 45%),
-        radial-gradient(circle at 82% 84%, rgba(245, 196, 81, 0.06), transparent 45%),
-        var(--bg);
-    }
-
-    /* Topbar */
-    .topbar {
-      position: relative;
-      z-index: 20;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding: 10px 14px;
-      background: rgba(5, 8, 17, 0.84);
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
-      border-bottom: 1px solid var(--border-soft);
-      flex-shrink: 0;
-    }
-
-    .topbar__left {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      min-width: 0;
-    }
-
-    .btn {
-      appearance: none;
-      border: 1px solid var(--border-soft);
-      background: rgba(255, 255, 255, 0.05);
-      color: var(--text);
-      font-family: inherit;
-      font-size: 13px;
-      font-weight: 600;
-      padding: 7px 11px;
-      border-radius: 10px;
-      cursor: pointer;
-      text-decoration: none;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 5px;
-      white-space: nowrap;
-      transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
-      touch-action: manipulation;
-    }
-
-    .btn:hover {
-      background: rgba(255, 255, 255, 0.1);
-      border-color: rgba(45, 212, 191, 0.45);
-    }
-
-    .btn:active {
-      transform: scale(0.96);
-    }
-
-    .btn--icon {
-      padding: 7px 10px;
-      min-width: 38px;
-    }
-
-    .btn--primary {
-      background: linear-gradient(135deg, var(--teal), #0d9488);
-      color: #031512;
-      border-color: rgba(45, 212, 191, 0.65);
-      font-weight: 700;
-      box-shadow: 0 6px 20px rgba(45, 212, 191, 0.25);
-    }
-
-    .btn--primary:hover {
-      background: linear-gradient(135deg, #5eead4, var(--teal));
-    }
-
-    .btn--gold {
-      background: linear-gradient(135deg, var(--gold), #d97706);
-      color: #1c1202;
-      border-color: rgba(245, 196, 81, 0.65);
-      font-weight: 700;
-    }
-
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      min-width: 0;
-    }
-
-    .brand__orb {
-      width: 12px;
-      height: 12px;
-      border-radius: 50%;
-      background: radial-gradient(circle at 35% 35%, #fff, var(--teal));
-      box-shadow: 0 0 12px var(--teal), 0 0 22px rgba(45, 212, 191, 0.45);
-      flex-shrink: 0;
-      animation: orbPulse 2.4s ease-in-out infinite;
-    }
-
-    @keyframes orbPulse {
-      0%, 100% { transform: scale(1); opacity: 0.9; }
-      50% { transform: scale(1.22); opacity: 1; }
-    }
-
-    .brand__title {
-      font-size: 15px;
-      font-weight: 800;
-      letter-spacing: 0.2px;
-      white-space: nowrap;
       overflow: hidden;
-      text-overflow: ellipsis;
     }
 
-    .brand__sub {
-      font-size: 11px;
-      color: var(--teal);
-      font-weight: 500;
-      display: none;
-    }
-
-    @media (min-width: 520px) {
-      .brand__sub { display: inline; margin-left: 6px; opacity: 0.85; }
-    }
-
-    .topbar__right {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      flex-shrink: 0;
-    }
-
-    /* Controls & HUD */
     .hud-wrap {
       position: relative;
       z-index: 15;
-      padding: 10px 14px 4px;
+      flex-shrink: 0;
+      padding: 10px max(12px, var(--safe-l)) 4px;
       display: flex;
       flex-direction: column;
       gap: 8px;
-      flex-shrink: 0;
     }
 
-    .mode-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-    }
-
-    .mode-switch {
-      display: inline-flex;
-      padding: 3px;
-      border-radius: 12px;
-      background: rgba(15, 23, 42, 0.88);
-      border: 1px solid var(--border-soft);
-      gap: 3px;
-    }
-
-    .mode-btn {
-      appearance: none;
-      border: none;
-      background: transparent;
-      color: var(--muted);
-      font-family: inherit;
-      font-size: 12px;
-      font-weight: 700;
-      padding: 6px 12px;
-      border-radius: 9px;
-      cursor: pointer;
-      transition: all 0.16s ease;
-      touch-action: manipulation;
-    }
-
-    .mode-btn.is-active[data-mode="arcade"] {
-      background: linear-gradient(135deg, rgba(45, 212, 191, 0.22), rgba(167, 139, 250, 0.22));
-      color: var(--text);
-      box-shadow: inset 0 0 0 1px rgba(45, 212, 191, 0.42);
-    }
-
-    .mode-btn.is-active[data-mode="zen"] {
-      background: linear-gradient(135deg, rgba(167, 139, 250, 0.25), rgba(45, 212, 191, 0.18));
-      color: #e9d5ff;
-      box-shadow: inset 0 0 0 1px rgba(167, 139, 250, 0.45);
-    }
+    .mode-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .mode-switch.gz-seg { flex: 0 1 auto; }
+    .mode-switch.gz-seg > button { min-height: 36px; padding: 0 12px; }
 
     .lives-box {
       display: flex;
       align-items: center;
-      gap: 6px;
-      padding: 5px 10px;
-      border-radius: 11px;
-      background: rgba(15, 23, 42, 0.72);
-      border: 1px solid var(--border-soft);
+      gap: 7px;
+      padding: 7px 12px;
+      border-radius: 14px;
+      background: var(--glass);
+      border: 1px solid var(--line);
       font-size: 12px;
-      color: var(--muted);
+      color: var(--ink-3);
+      white-space: nowrap;
     }
 
-    .lives-pips {
-      display: flex;
-      align-items: center;
-      gap: 5px;
-    }
+    .lives-pips { display: flex; gap: 5px; }
 
     .life-pip {
-      width: 11px;
-      height: 11px;
+      width: 12px;
+      height: 12px;
       border-radius: 50%;
       background: radial-gradient(circle at 35% 35%, #fff, var(--teal));
-      box-shadow: 0 0 10px rgba(45, 212, 191, 0.8);
-      transition: transform 0.25s ease, opacity 0.25s ease, background 0.25s ease;
+      box-shadow: 0 0 10px rgba(45, 212, 191, 0.85);
+      transition: transform 0.25s ease, opacity 0.25s ease;
     }
 
-    .life-pip.is-lost {
-      background: rgba(148, 163, 184, 0.2);
-      box-shadow: none;
-      transform: scale(0.75);
-      opacity: 0.45;
-    }
+    .life-pip.is-lost { background: rgba(255, 255, 255, 0.15); box-shadow: none; transform: scale(0.72); opacity: 0.5; }
 
     .zen-badge {
-      padding: 5px 10px;
-      border-radius: 11px;
-      background: rgba(167, 139, 250, 0.14);
-      border: 1px solid rgba(167, 139, 250, 0.35);
-      color: #ddd6fe;
+      padding: 7px 12px;
+      border-radius: 14px;
       font-size: 12px;
       font-weight: 600;
+      color: #ede9fe;
+      background: rgba(139, 92, 246, 0.2);
+      border: 1px solid rgba(139, 92, 246, 0.45);
+      white-space: nowrap;
     }
 
-    .stats-grid {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 8px;
-    }
+    .stats-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 
     .stat-card {
       position: relative;
-      padding: 7px 10px;
-      border-radius: 12px;
-      background: var(--surface);
-      border: 1px solid var(--border-soft);
+      min-width: 0;
+      padding: 7px 10px 8px;
+      border-radius: var(--r-md);
+      background: linear-gradient(160deg, rgba(255, 255, 255, 0.075), rgba(255, 255, 255, 0.025));
+      border: 1px solid var(--line);
+      box-shadow: var(--hl);
       display: flex;
       flex-direction: column;
-      gap: 2px;
+      gap: 1px;
       overflow: hidden;
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
     }
 
     .stat-card--fever {
-      border-color: rgba(245, 196, 81, 0.45);
-      box-shadow: 0 0 18px rgba(245, 196, 81, 0.14);
+      border-color: rgba(251, 191, 36, 0.6);
+      box-shadow: 0 0 20px rgba(251, 191, 36, 0.22), var(--hl);
     }
 
     .stat-card__label {
-      font-size: 11px;
-      color: var(--muted);
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--ink-3);
     }
+
+    #hudFeverStep, #hudLevel { font-family: var(--gz-display); font-weight: 600; color: var(--teal); }
 
     .stat-card__value {
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 19px;
-      font-weight: 800;
+      font-family: var(--gz-display);
+      font-size: 22px;
+      font-weight: 700;
       line-height: 1.15;
-      color: var(--text);
+      font-variant-numeric: tabular-nums;
+      color: var(--ink);
     }
 
-    .stat-card__value--teal { color: var(--teal); }
-    .stat-card__value--gold { color: var(--gold); }
-    .stat-card__value--violet { color: var(--violet); }
+    .stat-card__value--teal { color: #5eead4; }
+    .stat-card__value--gold { color: #fde68a; }
+    .stat-card__value--violet { color: #c4b5fd; }
 
-    .fever-bar {
-      width: 100%;
-      height: 4px;
-      border-radius: 999px;
-      background: rgba(148, 163, 184, 0.16);
-      overflow: hidden;
-      margin-top: 2px;
-    }
+    .fever-bar { width: 100%; height: 5px; margin-top: 3px; border-radius: 999px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
 
     .fever-bar__fill {
       height: 100%;
@@ -355,226 +147,130 @@
     }
 
     .fever-pill {
-      display: inline-flex;
-      align-items: center;
-      padding: 1px 6px;
+      padding: 0 6px;
       border-radius: 999px;
-      font-size: 10px;
+      font-size: 9.5px;
       font-weight: 800;
       background: linear-gradient(90deg, var(--gold), #fb7185, var(--violet));
-      color: #090d16;
-      letter-spacing: 0.3px;
+      color: #120a2a;
       animation: feverBlink 0.9s ease-in-out infinite alternate;
     }
 
     @keyframes feverBlink {
       from { filter: brightness(1); transform: scale(1); }
-      to { filter: brightness(1.18); transform: scale(1.04); }
+      to { filter: brightness(1.2); transform: scale(1.05); }
     }
 
-    /* Game Canvas Stage */
     .stage {
       position: relative;
       flex: 1;
       min-height: 0;
       width: 100%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
       touch-action: none;
       cursor: pointer;
       overflow: hidden;
     }
 
-    #orbitCanvas {
-      display: block;
-      width: 100%;
-      height: 100%;
-      touch-action: none;
-    }
+    #orbitCanvas { display: block; width: 100%; height: 100%; touch-action: none; }
 
     .stage__hint {
       position: absolute;
       bottom: 10px;
       left: 50%;
       transform: translateX(-50%);
-      padding: 5px 12px;
+      max-width: calc(100% - 24px);
+      padding: 6px 14px;
       border-radius: 999px;
-      background: rgba(5, 8, 17, 0.72);
-      border: 1px solid rgba(148, 163, 184, 0.16);
-      font-size: 11px;
-      color: var(--muted);
-      pointer-events: none;
+      font-size: 12px;
+      color: var(--ink-2);
+      background: rgba(10, 9, 34, 0.75);
+      border: 1px solid var(--line);
       white-space: nowrap;
-      backdrop-filter: blur(8px);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      pointer-events: none;
       transition: opacity 0.3s ease;
     }
 
-    /* Footer */
     .footer-bar {
-      position: relative;
-      z-index: 15;
+      flex-shrink: 0;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
-      padding: 8px 14px max(10px, env(safe-area-inset-bottom, 10px));
-      background: rgba(5, 8, 17, 0.85);
-      border-top: 1px solid var(--border-soft);
-      font-size: 11.5px;
-      color: var(--muted);
-      flex-shrink: 0;
-    }
-
-    .footer-stats {
-      display: flex;
-      align-items: center;
       gap: 10px;
-      flex-wrap: wrap;
+      padding: 8px max(14px, var(--safe-l)) calc(8px + var(--safe-b));
+      font-size: 11.5px;
+      color: var(--ink-3);
+      border-top: 1px solid var(--line);
+      background: rgba(8, 7, 30, 0.6);
     }
 
-    .footer-stats strong {
-      font-family: 'JetBrains Mono', monospace;
-      color: var(--text);
-      font-weight: 700;
-    }
+    .footer-stats { display: flex; gap: 12px; flex-wrap: wrap; }
+    .footer-stats strong { font-family: var(--gz-display); color: var(--ink); font-weight: 600; }
 
-    /* Modal Overlay */
-    .modal-backdrop {
-      position: fixed;
-      inset: 0;
-      z-index: 60;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 18px;
-      background: rgba(3, 5, 12, 0.78);
-      backdrop-filter: blur(10px);
-      -webkit-backdrop-filter: blur(10px);
-      animation: fadeIn 0.2s ease;
-    }
-
-    @keyframes fadeIn {
-      from { opacity: 0; }
-      to { opacity: 1; }
-    }
-
-    .modal-card {
-      width: min(390px, 100%);
-      padding: 22px 20px;
-      border-radius: 20px;
-      background: var(--surface-strong);
-      border: 1px solid rgba(45, 212, 191, 0.35);
-      box-shadow: var(--shadow), 0 0 40px rgba(45, 212, 191, 0.12);
-      text-align: center;
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
-    }
-
+    /* Game over sheet */
     .modal-card__badge {
-      align-self: center;
+      display: inline-block;
+      margin-bottom: 10px;
       padding: 4px 12px;
       border-radius: 999px;
       font-size: 12px;
       font-weight: 700;
-      background: rgba(245, 196, 81, 0.16);
-      color: var(--gold);
-      border: 1px solid rgba(245, 196, 81, 0.42);
+      color: #2a1203;
+      background: linear-gradient(135deg, #fde68a, #fb923c);
     }
 
-    .modal-card h2 {
-      margin: 0;
-      font-size: 22px;
-      font-weight: 800;
-      background: linear-gradient(135deg, #fff, var(--teal));
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-    }
-
-    .modal-card__sub {
-      margin: -6px 0 0;
-      font-size: 13px;
-      color: var(--muted);
-    }
-
-    .modal-metrics {
-      display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 8px;
-    }
+    .modal-metrics { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 16px; }
 
     .metric-tile {
-      padding: 10px 8px;
-      border-radius: 12px;
-      background: rgba(255, 255, 255, 0.04);
-      border: 1px solid var(--border-soft);
+      padding: 9px 8px;
+      border-radius: var(--r-md);
+      background: var(--glass);
+      border: 1px solid var(--line);
     }
 
-    .metric-tile span {
-      display: block;
-      font-size: 11px;
-      color: var(--muted);
-      margin-bottom: 2px;
-    }
+    .metric-tile span { display: block; font-size: 11px; color: var(--ink-3); }
+    .metric-tile strong { font-family: var(--gz-display); font-size: 22px; font-weight: 700; }
+    .metric-tile strong.is-gold { color: #fde68a; }
+    .metric-tile strong.is-teal { color: #5eead4; }
 
-    .metric-tile strong {
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 19px;
-      color: var(--text);
-    }
-
-    .metric-tile strong.is-gold { color: var(--gold); }
-    .metric-tile strong.is-teal { color: var(--teal); }
-
-    .modal-actions {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      margin-top: 2px;
-    }
-
-    .modal-actions .btn {
-      padding: 11px 14px;
-      font-size: 14px;
-      border-radius: 12px;
-    }
+    .modal-actions { display: flex; flex-direction: column; gap: 8px; }
+    .modal-actions .gz-btn { width: 100%; min-height: 48px; }
 
     @media (max-width: 400px) {
-      .topbar { padding: 8px 10px; }
-      .hud-wrap { padding: 8px 10px 2px; gap: 6px; }
-      .stat-card { padding: 6px 8px; }
-      .stat-card__value { font-size: 17px; }
-      .mode-btn { padding: 5px 10px; font-size: 11.5px; }
-      .btn { padding: 6px 9px; font-size: 12px; }
+      .mode-switch.gz-seg > button { padding: 0 9px; font-size: 12px; }
+      .lives-box > span:first-child { display: none; }
+      .stat-card__value { font-size: 19px; }
     }
   </style>
 </head>
 <body>
+  <div class="gz-ambient" aria-hidden="true"></div>
   <div class="app">
-    <header class="topbar">
-      <div class="topbar__left">
-        <a href="/games" class="btn" aria-label="กลับคลังเกม">← คลังเกม</a>
-        <div class="brand">
-          <span class="brand__orb" aria-hidden="true"></span>
-          <span class="brand__title">Orbit Pulse <span class="brand__sub">จังหวะวงโคจร</span></span>
+    <header class="gz-appbar">
+      <a href="/games" class="gz-iconbtn" aria-label="กลับคลังเกม" title="กลับคลังเกม">←</a>
+      <div class="gz-appbar__title">
+        <span class="gz-logo" aria-hidden="true">🪐</span>
+        <div>
+          <h1>Orbit Pulse</h1>
+          <small>จังหวะวงโคจร · เล่นมือเดียว</small>
         </div>
       </div>
-      <div class="topbar__right">
-        <button id="btnSound" class="btn btn--icon" type="button" title="เปิด/ปิดเสียง" aria-label="เปิดหรือปิดเสียง">🔊 เสียง</button>
-        <button id="btnReset" class="btn btn--icon" type="button" title="เริ่มรอบใหม่" aria-label="เริ่มรอบใหม่">↻</button>
+      <div class="gz-appbar__actions">
+        <button id="btnSound" class="gz-iconbtn" type="button" title="เปิด/ปิดเสียง" aria-label="เปิดหรือปิดเสียง">🔊</button>
+        <button id="btnReset" class="gz-iconbtn" type="button" title="เริ่มรอบใหม่" aria-label="เริ่มรอบใหม่">↻</button>
       </div>
     </header>
 
     <section class="hud-wrap" aria-label="ข้อมูลเกม">
       <div class="mode-row">
-        <div class="mode-switch" role="tablist" aria-label="เลือกโหมดการเล่น">
-          <button id="btnModeArcade" class="mode-btn is-active" data-mode="arcade" type="button" role="tab" aria-selected="true">⚡ Arcade ท้าทาย</button>
-          <button id="btnModeZen" class="mode-btn" data-mode="zen" type="button" role="tab" aria-selected="false">🌿 Zen ผ่อนคลาย</button>
+        <div class="mode-switch gz-seg" role="tablist" aria-label="เลือกโหมดการเล่น">
+          <button id="btnModeArcade" class="mode-btn is-active" data-mode="arcade" type="button" role="tab" aria-selected="true">⚡ Arcade</button>
+          <button id="btnModeZen" class="mode-btn" data-mode="zen" type="button" role="tab" aria-selected="false">🌿 Zen</button>
         </div>
 
         <div id="livesBox" class="lives-box" aria-label="พลังชีวิต">
-          <span>พลังชีวิต</span>
+          <span>ชีวิต</span>
           <div class="lives-pips" id="livesPips">
             <span class="life-pip"></span>
             <span class="life-pip"></span>
@@ -582,7 +278,7 @@
           </div>
         </div>
 
-        <div id="zenBadge" class="zen-badge hidden">โหมดไร้ขีดจำกัด • ผ่อนคลาย</div>
+        <div id="zenBadge" class="zen-badge hidden">∞ ไร้ขีดจำกัด</div>
       </div>
 
       <div class="stats-grid">
@@ -597,7 +293,7 @@
         <div class="stat-card" id="comboCard">
           <span class="stat-card__label">
             <span>คอมโบ</span>
-            <span id="hudFeverStep" style="font-family:'JetBrains Mono',monospace;">0/8</span>
+            <span id="hudFeverStep">0/8</span>
           </span>
           <strong id="hudCombo" class="stat-card__value stat-card__value--violet">0</strong>
           <div class="fever-bar" aria-hidden="true">
@@ -608,7 +304,7 @@
         <div class="stat-card">
           <span class="stat-card__label">
             <span>สูงสุด</span>
-            <span id="hudLevel" style="color:var(--teal);font-weight:700;">Lv.1</span>
+            <span id="hudLevel">Lv.1</span>
           </span>
           <strong id="hudBest" class="stat-card__value stat-card__value--gold">0</strong>
         </div>
@@ -617,47 +313,35 @@
 
     <main id="stage" class="stage" aria-label="พื้นที่เล่นเกม แตะเพื่อจับจังหวะ">
       <canvas id="orbitCanvas"></canvas>
-      <div id="stageHint" class="stage__hint">แตะตรงไหนก็ได้บนวงโคจร • หรือกด Space / Enter</div>
+      <div id="stageHint" class="stage__hint">แตะตรงไหนก็ได้ตอนดาวเข้าโซนเรืองแสง · หรือกด Space</div>
     </main>
 
     <footer class="footer-bar">
       <div class="footer-stats">
-        <span>คอมโบสูงสุด: <strong id="footMaxCombo">0</strong></span>
-        <span>เล่นแล้ว: <strong id="footGames">0</strong> รอบ</span>
+        <span>คอมโบสูงสุด <strong id="footMaxCombo">0</strong></span>
+        <span>เล่นแล้ว <strong id="footGames">0</strong> รอบ</span>
       </div>
       <span id="footAccuracy">แม่นยำ: —</span>
     </footer>
   </div>
 
-  <!-- Game Over Modal (Arcade Mode) -->
-  <div id="gameOverModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="overTitle">
-    <div class="modal-card">
+  <div id="gameOverModal" class="gz-sheet hidden" role="dialog" aria-modal="true" aria-labelledby="overTitle">
+    <div class="gz-sheet__card">
+      <div class="gz-sheet__icon" aria-hidden="true">🪐</div>
       <div id="overRecordBadge" class="modal-card__badge hidden">🏆 ทำลายสถิติใหม่!</div>
-      <h2 id="overTitle">จบการโคจร</h2>
-      <p id="overSub" class="modal-card__sub">จังหวะดีมาก! ลองอีกครั้งเพื่อทำลายสถิติ</p>
+      <h2 id="overTitle" class="gz-sheet__title">จบการโคจร</h2>
+      <p id="overSub" class="gz-sheet__desc">จังหวะดีมาก! ลองอีกครั้งเพื่อทำลายสถิติ</p>
 
       <div class="modal-metrics">
-        <div class="metric-tile">
-          <span>คะแนนรอบนี้</span>
-          <strong id="overScore" class="is-teal">0</strong>
-        </div>
-        <div class="metric-tile">
-          <span>สถิติสูงสุด</span>
-          <strong id="overBest" class="is-gold">0</strong>
-        </div>
-        <div class="metric-tile">
-          <span>คอมโบสูงสุดรอบนี้</span>
-          <strong id="overCombo">0</strong>
-        </div>
-        <div class="metric-tile">
-          <span>ความแม่นยำ</span>
-          <strong id="overAccuracy">0%</strong>
-        </div>
+        <div class="metric-tile"><span>คะแนนรอบนี้</span><strong id="overScore" class="is-teal">0</strong></div>
+        <div class="metric-tile"><span>สถิติสูงสุด</span><strong id="overBest" class="is-gold">0</strong></div>
+        <div class="metric-tile"><span>คอมโบสูงสุด</span><strong id="overCombo">0</strong></div>
+        <div class="metric-tile"><span>ความแม่นยำ</span><strong id="overAccuracy">0%</strong></div>
       </div>
 
       <div class="modal-actions">
-        <button id="btnPlayAgain" class="btn btn--primary" type="button">เล่นอีกครั้ง (Space / Enter)</button>
-        <button id="btnSwitchZen" class="btn" type="button">🌿 ลองโหมด Zen ผ่อนคลาย</button>
+        <button id="btnPlayAgain" class="gz-btn gz-btn--primary" type="button">▶ เล่นอีกครั้ง</button>
+        <button id="btnSwitchZen" class="gz-btn" type="button">🌿 ลองโหมด Zen ผ่อนคลาย</button>
       </div>
     </div>
   </div>
@@ -672,9 +356,9 @@
 
     // Color Palette
     const COLORS = {
-      bg: '#050811',
+      bg: '#0b0a24',
       teal: '#2dd4bf',
-      gold: '#f5c451',
+      gold: '#fbbf24',
       violet: '#a78bfa',
       rose: '#fb7185',
       text: '#f1f5f9',
@@ -1060,7 +744,7 @@
         el.footAccuracy.textContent = 'แม่นยำ: —';
       }
 
-      el.btnSound.textContent = synth.enabled ? '🔊 เสียง' : '🔇 ปิดเสียง';
+      el.btnSound.textContent = synth.enabled ? '🔊' : '🔇';
     }
 
     function spawnBurst(x, y, color, count, isBig = false) {
@@ -1344,12 +1028,22 @@
       }
     }
 
+    let bgGradCache = null;
+    let bgGradH = 0;
+
     function draw() {
       const { width, height, cx, cy, radius } = view;
       ctx.clearRect(0, 0, width, height);
 
-      // Deep space background fill
-      ctx.fillStyle = COLORS.bg;
+      // Deep space background fill (indigo aurora gradient, cached per height)
+      if (!bgGradCache || bgGradH !== height) {
+        bgGradCache = ctx.createLinearGradient(0, 0, 0, height);
+        bgGradCache.addColorStop(0, '#16134a');
+        bgGradCache.addColorStop(0.6, '#0b0a24');
+        bgGradCache.addColorStop(1, '#06061a');
+        bgGradH = height;
+      }
+      ctx.fillStyle = bgGradCache;
       ctx.fillRect(0, 0, width, height);
 
       // Ambient radial nebula behind orbit
@@ -1574,7 +1268,7 @@
         ctx.fillText(state.mode === 'zen' ? 'โหมด Zen ผ่อนคลาย' : 'ตรงกลางทอง = x2', cx, cy + 12);
       } else {
         ctx.fillStyle = state.feverActive ? COLORS.gold : COLORS.text;
-        ctx.font = '800 28px "JetBrains Mono", monospace';
+        ctx.font = '700 30px "Kanit", "Noto Sans Thai", sans-serif';
         ctx.fillText(String(state.score), cx, cy - 6);
 
         ctx.fillStyle = state.feverActive ? COLORS.gold : COLORS.muted;

@@ -137,7 +137,7 @@ class MainActivity : Activity() {
             val med = o.optDouble("median")
             val t = tv(13f, Meter.verdict(med).second).apply {
                 setPadding(0, dp(8), 0, dp(8))
-                text = "${label(o)}\nมัธยฐาน %.1f W · พีค %.1f · ${o.optString("plug")} · ${o.optInt("lvStart")}→${o.optInt("lvEnd")}%% · ${o.optLong("durSec")} วิ · จอติด ${o.optInt("screenPct")}%%\nหัวเจรจา: ${o.optInt("negMv") / 1000.0}V/${o.optInt("negMa") / 1000.0}A".format(med, o.optDouble("peak"))
+                text = "${label(o)}\nมัธยฐาน ${"%.1f".format(med)} W · พีค ${"%.1f".format(o.optDouble("peak"))} · ${o.optString("plug")} · ${o.optInt("lvStart")}→${o.optInt("lvEnd")}% · ${o.optLong("durSec")} วิ · จอติด ${o.optInt("screenPct")}%\nหัวเจรจา: ${o.optInt("negMv") / 1000.0}V/${o.optInt("negMa") / 1000.0}A"
                 setOnClickListener { viewing = o }
                 setOnLongClickListener { editDialog(o); true }
             }

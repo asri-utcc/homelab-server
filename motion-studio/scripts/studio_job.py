@@ -1820,7 +1820,7 @@ def build_direction_rules(scene_count: int, style_id: str | None = None) -> str:
                 "- ใส่ \"beats\": [\"คำสั้น1\", \"คำสั้น2\", \"คำสั้น3\"] (2–3 ป้ายสั้นๆ) ใน direction สำหรับทุกซีนเพื่อให้ป้ายลายมือและช่องการ์ตูนขึ้นตรงจังหวะคำพูด\n"
                 "- ซับไตเติลแต่ละท่อนสั้นกระชับ 16–26 ตัวอักษรไทย วางใต้การ์ดกระดาษพร้อมขีดเส้นใต้คำสำคัญด้วยหมึกส้มอิฐ\n"
             )
-        wants_prop_brief = sid.startswith("look-") and sid != "look-50" and not sid.startswith("sacred-")
+        wants_prop_brief = (sid in STORY_PROP_STYLES or sid in GENERIC_PROP_STYLES) and sid not in {"look-32", "look-50"} and not sid.startswith("sacred-")
         if sid in STORY_PROP_STYLES:
             extra_style_rules += (
                 "- **วาดวัตถุใหม่ตามเนื้อหา (บังคับทุกซีน):** สไตล์นี้กำหนดแค่โลก/โทนสี/วิธีวาด แต่วัตถุในภาพต้องมาจากเรื่องที่เล่าจริง "
@@ -1868,7 +1868,7 @@ def build_direction_rules(scene_count: int, style_id: str | None = None) -> str:
             + extra_style_rules
         )
 
-    wants_prop_brief = sid.startswith("look-") and sid != "look-50" and not sid.startswith("sacred-")
+    wants_prop_brief = (sid in STORY_PROP_STYLES or sid in GENERIC_PROP_STYLES) and sid not in {"look-32", "look-50"} and not sid.startswith("sacred-")
     fallback_prop_rule = (
         '- ทุกซีนต้องใส่ "propBrief" ใน direction เป็นภาษาอังกฤษสั้นๆ (ไม่เกิน 220 ตัวอักษร) ระบุวัตถุหลักที่เป็นรูปธรรมที่ควรวาดขึ้นจอให้ตรงกับเนื้อหาซีนนั้น '
         '(เช่น "propBrief": "hero: open mechanical watch gears; extra: lightning bolt, magnifying glass")\n'

@@ -1,0 +1,470 @@
+{
+ "bld_barracks": {
+  "kind": "building",
+  "w": 390,
+  "h": 286,
+  "ax": 194.5,
+  "ay": 190.9,
+  "baseW": 383.0,
+  "shPad": 20.0
+ },
+ "bld_factory": {
+  "kind": "building",
+  "w": 518,
+  "h": 373,
+  "ax": 258.5,
+  "ay": 248.3,
+  "baseW": 511.0,
+  "shPad": 20.0
+ },
+ "bld_flame_tower": {
+  "kind": "building",
+  "w": 265,
+  "h": 390,
+  "ax": 132.0,
+  "ay": 293.1,
+  "baseW": 258.0,
+  "shPad": 20.0
+ },
+ "bld_gate": {
+  "kind": "building",
+  "w": 390,
+  "h": 388,
+  "ax": 194.5,
+  "ay": 307.8,
+  "baseW": 383.0,
+  "shPad": 20.0
+ },
+ "bld_helipad": {
+  "kind": "building",
+  "w": 390,
+  "h": 257,
+  "ax": 194.5,
+  "ay": 155.0,
+  "baseW": 383.0,
+  "shPad": 20.0
+ },
+ "bld_howitzer": {
+  "kind": "building",
+  "w": 390,
+  "h": 247,
+  "ax": 194.5,
+  "ay": 147.4,
+  "baseW": 383.0,
+  "shPad": 20.0
+ },
+ "bld_hq_crimson": {
+  "kind": "building",
+  "w": 518,
+  "h": 407,
+  "ax": 259.0,
+  "ay": 274.0,
+  "baseW": 508.0,
+  "shPad": 20.0
+ },
+ "bld_hq_jade": {
+  "kind": "building",
+  "w": 518,
+  "h": 312,
+  "ax": 257.5,
+  "ay": 208.5,
+  "baseW": 507.0,
+  "shPad": 20.0
+ },
+ "bld_hq_shogun": {
+  "kind": "building",
+  "w": 518,
+  "h": 405,
+  "ax": 258.5,
+  "ay": 297.5,
+  "baseW": 511.0,
+  "shPad": 20.0
+ },
+ "bld_hq_siam": {
+  "kind": "building",
+  "w": 518,
+  "h": 492,
+  "ax": 258.5,
+  "ay": 353.4,
+  "baseW": 511.0,
+  "shPad": 20.0
+ },
+ "bld_hq_solar": {
+  "kind": "building",
+  "w": 518,
+  "h": 347,
+  "ax": 258.5,
+  "ay": 224.4,
+  "baseW": 511.0,
+  "shPad": 20.0
+ },
+ "bld_hq_sultan": {
+  "kind": "building",
+  "w": 518,
+  "h": 390,
+  "ax": 258.5,
+  "ay": 256.2,
+  "baseW": 511.0,
+  "shPad": 20.0
+ },
+ "bld_naga_cannon": {
+  "kind": "building",
+  "w": 390,
+  "h": 368,
+  "ax": 194.5,
+  "ay": 265.0,
+  "baseW": 383.0,
+  "shPad": 20.0
+ },
+ "bld_oil_derrick": {
+  "kind": "building",
+  "w": 390,
+  "h": 357,
+  "ax": 194.5,
+  "ay": 273.8,
+  "baseW": 383.0,
+  "shPad": 20.0
+ },
+ "bld_pillbox": {
+  "kind": "building",
+  "w": 390,
+  "h": 314,
+  "ax": 194.5,
+  "ay": 216.3,
+  "baseW": 383.0,
+  "shPad": 20.0
+ },
+ "bld_power": {
+  "kind": "building",
+  "w": 390,
+  "h": 383,
+  "ax": 194.5,
+  "ay": 261.0,
+  "baseW": 383.0,
+  "shPad": 20.0
+ },
+ "bld_prism_tower": {
+  "kind": "building",
+  "w": 228,
+  "h": 390,
+  "ax": 113.5,
+  "ay": 329.0,
+  "baseW": 221.0,
+  "shPad": 20.0
+ },
+ "bld_radar": {
+  "kind": "building",
+  "w": 390,
+  "h": 359,
+  "ax": 194.5,
+  "ay": 259.8,
+  "baseW": 383.0,
+  "shPad": 20.0
+ },
+ "bld_reactor": {
+  "kind": "building",
+  "w": 390,
+  "h": 250,
+  "ax": 194.5,
+  "ay": 152.6,
+  "baseW": 383.0,
+  "shPad": 20.0
+ },
+ "bld_refinery": {
+  "kind": "building",
+  "w": 518,
+  "h": 387,
+  "ax": 258.5,
+  "ay": 248.2,
+  "baseW": 511.0,
+  "shPad": 20.0
+ },
+ "bld_sam_turret": {
+  "kind": "building",
+  "w": 390,
+  "h": 364,
+  "ax": 194.5,
+  "ay": 251.4,
+  "baseW": 383.0,
+  "shPad": 20.0
+ },
+ "bld_shogun_tower": {
+  "kind": "building",
+  "w": 310,
+  "h": 390,
+  "ax": 154.5,
+  "ay": 315.8,
+  "baseW": 303.0,
+  "shPad": 20.0
+ },
+ "bld_siphon_tower": {
+  "kind": "building",
+  "w": 376,
+  "h": 381,
+  "ax": 187.5,
+  "ay": 286.0,
+  "baseW": 369.0,
+  "shPad": 20.0
+ },
+ "bld_superweapon": {
+  "kind": "building",
+  "w": 480,
+  "h": 412,
+  "ax": 239.5,
+  "ay": 290.5,
+  "baseW": 473.0,
+  "shPad": 20.0
+ },
+ "bld_tech_center": {
+  "kind": "building",
+  "w": 518,
+  "h": 384,
+  "ax": 258.5,
+  "ay": 249.9,
+  "baseW": 511.0,
+  "shPad": 20.0
+ },
+ "bld_tesla_coil": {
+  "kind": "building",
+  "w": 229,
+  "h": 390,
+  "ax": 114.0,
+  "ay": 326.2,
+  "baseW": 222.0,
+  "shPad": 20.0
+ },
+ "bld_wall": {
+  "kind": "building",
+  "w": 390,
+  "h": 374,
+  "ax": 193.0,
+  "ay": 265.6,
+  "baseW": 380.0,
+  "shPad": 20.0
+ },
+ "env_ore_crystal": {
+  "kind": "prop",
+  "w": 378,
+  "h": 369,
+  "ax": 188.5,
+  "ay": 276.4,
+  "baseW": 371.0,
+  "shPad": 20.0
+ },
+ "env_ore_gold": {
+  "kind": "prop",
+  "w": 390,
+  "h": 278,
+  "ax": 194.5,
+  "ay": 173.9,
+  "baseW": 383.0,
+  "shPad": 20.0
+ },
+ "env_rock": {
+  "kind": "prop",
+  "w": 390,
+  "h": 268,
+  "ax": 194.5,
+  "ay": 183.2,
+  "baseW": 383.0,
+  "shPad": 20.0
+ },
+ "env_tree_autumn": {
+  "kind": "tree",
+  "w": 402,
+  "h": 395,
+  "ax": 200.1,
+  "ay": 383.2,
+  "baseW": 395.0,
+  "shPad": 20.0
+ },
+ "env_tree_oak": {
+  "kind": "tree",
+  "w": 457,
+  "h": 517,
+  "ax": 312.3,
+  "ay": 502.8,
+  "baseW": 450.0,
+  "shPad": 20.0
+ },
+ "env_tree_pine": {
+  "kind": "tree",
+  "w": 264,
+  "h": 518,
+  "ax": 125.8,
+  "ay": 503.8,
+  "baseW": 257.0,
+  "shPad": 20.0
+ },
+ "env_tree_sakura": {
+  "kind": "tree",
+  "w": 518,
+  "h": 450,
+  "ax": 264.5,
+  "ay": 437.1,
+  "baseW": 511.0,
+  "shPad": 20.0
+ },
+ "unit_apocalypse_tank": {
+  "kind": "unit",
+  "w": 390,
+  "h": 276,
+  "ax": 216.5,
+  "ay": 266.6,
+  "baseW": 383.0,
+  "shPad": 20.0
+ },
+ "unit_artillery": {
+  "kind": "unit",
+  "w": 390,
+  "h": 285,
+  "ax": 191.1,
+  "ay": 275.4,
+  "baseW": 383.0,
+  "shPad": 20.0
+ },
+ "unit_cavalry": {
+  "kind": "unit",
+  "w": 390,
+  "h": 383,
+  "ax": 228.3,
+  "ay": 371.5,
+  "baseW": 383.0,
+  "shPad": 20.0
+ },
+ "unit_chopper": {
+  "kind": "unit",
+  "w": 390,
+  "h": 243,
+  "ax": 261.4,
+  "ay": 234.3,
+  "baseW": 383.0,
+  "shPad": 20.0
+ },
+ "unit_commando": {
+  "kind": "unit",
+  "w": 272,
+  "h": 390,
+  "ax": 88.5,
+  "ay": 378.3,
+  "baseW": 265.0,
+  "shPad": 20.0
+ },
+ "unit_engineer": {
+  "kind": "unit",
+  "w": 205,
+  "h": 390,
+  "ax": 101.4,
+  "ay": 378.3,
+  "baseW": 198.0,
+  "shPad": 20.0
+ },
+ "unit_harvester": {
+  "kind": "unit",
+  "w": 390,
+  "h": 313,
+  "ax": 282.9,
+  "ay": 302.9,
+  "baseW": 383.0,
+  "shPad": 20.0
+ },
+ "unit_heavy_tank": {
+  "kind": "unit",
+  "w": 390,
+  "h": 251,
+  "ax": 212.3,
+  "ay": 242.1,
+  "baseW": 383.0,
+  "shPad": 20.0
+ },
+ "unit_hero_horse": {
+  "kind": "unit",
+  "w": 454,
+  "h": 393,
+  "ax": 302.3,
+  "ay": 381.3,
+  "baseW": 447.0,
+  "shPad": 20.0
+ },
+ "unit_mamluk_cavalry": {
+  "kind": "unit",
+  "w": 351,
+  "h": 390,
+  "ax": 134.6,
+  "ay": 378.3,
+  "baseW": 344.0,
+  "shPad": 20.0
+ },
+ "unit_prism_tank": {
+  "kind": "unit",
+  "w": 390,
+  "h": 281,
+  "ax": 196.7,
+  "ay": 271.5,
+  "baseW": 383.0,
+  "shPad": 20.0
+ },
+ "unit_rifle": {
+  "kind": "unit",
+  "w": 288,
+  "h": 390,
+  "ax": 114.2,
+  "ay": 378.3,
+  "baseW": 281.0,
+  "shPad": 20.0
+ },
+ "unit_rocket": {
+  "kind": "unit",
+  "w": 269,
+  "h": 390,
+  "ax": 123.3,
+  "ay": 378.3,
+  "baseW": 262.0,
+  "shPad": 20.0
+ },
+ "unit_samurai_cavalry": {
+  "kind": "unit",
+  "w": 385,
+  "h": 390,
+  "ax": 226.4,
+  "ay": 378.3,
+  "baseW": 378.0,
+  "shPad": 20.0
+ },
+ "unit_scout": {
+  "kind": "unit",
+  "w": 357,
+  "h": 390,
+  "ax": 227.9,
+  "ay": 378.3,
+  "baseW": 350.0,
+  "shPad": 20.0
+ },
+ "unit_tank": {
+  "kind": "unit",
+  "w": 390,
+  "h": 224,
+  "ax": 195.4,
+  "ay": 215.6,
+  "baseW": 383.0,
+  "shPad": 20.0
+ },
+ "unit_war_elephant": {
+  "kind": "unit",
+  "w": 481,
+  "h": 518,
+  "ax": 281.8,
+  "ay": 503.8,
+  "baseW": 474.0,
+  "shPad": 20.0
+ },
+ "unit_zhuge_rocket": {
+  "kind": "unit",
+  "w": 390,
+  "h": 332,
+  "ax": 204.1,
+  "ay": 321.5,
+  "baseW": 383.0,
+  "shPad": 20.0
+ }
+}

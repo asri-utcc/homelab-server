@@ -4,8 +4,8 @@ import { FACTIONS, TECH_UPGRADES, TACTICAL_POWERS, FORMATIONS } from '../config/
 import { MAPS, CAMPAIGN_MISSIONS } from '../config/maps.js';
 import { SoundEngine } from '../engine/audio.js';
 import { RTSGame } from '../engine/game.js';
-import { BattlefieldRenderer, detectDeviceGraphicsTier, GRAPHICS_TIERS } from '../engine/renderer3d.js';
-import { getBuildingIconUrl, getUnitIconUrl } from '../engine/sprites3d.js';
+import { BattlefieldRenderer, detectDeviceGraphicsTier, GRAPHICS_TIERS } from '../engine/isoRenderer.js';
+import { getBuildingIconUrl, getUnitIconUrl } from '../engine/spriteKeys.js';
 import { InputController } from './input.js';
 
 const PORTRAITS = {
@@ -485,14 +485,14 @@ class GameApp {
   }
 
   _actionCamCloseup() {
-    const isClose = this.game.camera.zoom > 1.75;
+    const isClose = this.game.camera.zoom > 1.4;
     if (isClose) {
-      this.game.camera.zoom = this.isMobileViewport() ? 0.82 : 1.1;
+      this.game.camera.zoom = this.isMobileViewport() ? 0.8 : 1.2;
       this.renderer.pitchMode = 0;
       this.renderer.targetPitch = this.renderer.pitchAngles[0];
       this.pushAlert('🗺 มุมมองยุทธศาสตร์กว้าง', 'info');
     } else {
-      this.game.camera.zoom = 2.25;
+      this.game.camera.zoom = this.isMobileViewport() ? 1.7 : 2.1;
       this.renderer.pitchMode = 1;
       this.renderer.targetPitch = this.renderer.pitchAngles[1];
       const focus = this.game.getSelectedUnits()[0] || this.game.units.find(u => u.owner === 1 && u.isHero && u.hp > 0);
@@ -502,14 +502,21 @@ class GameApp {
     this.sound.play('ui_click');
   }
 
+  // The isometric view is locked to the angle the art was painted at, so these
+  // buttons jump the camera to the capital / the commander instead of tilting it.
   _actionCamPitch() {
-    const label = this.renderer.cyclePitch();
+    const hq = this.game.buildings.find(b => b.owner === 1 && b.type === 'hq' && b.hp > 0);
+    if (hq) this.game.centerCameraOn(hq.x, hq.y, this.renderer.width, this.renderer.height);
     this.sound.play('ui_click');
-    this.pushAlert(`🎥 มุมกล้อง: ${label}`, 'info');
+    this.pushAlert('🏯 กลับสู่เมืองหลวง', 'info');
   }
 
   _actionCamRotate() {
-    this.renderer.rotateCamera(Math.PI / 4);
+    const hero = this.game.units.find(u => u.owner === 1 && u.isHero && u.hp > 0);
+    if (hero) {
+      this.game.centerCameraOn(hero.x, hero.y, this.renderer.width, this.renderer.height);
+      this.pushAlert('👑 ติดตามแม่ทัพ', 'gold');
+    }
     this.sound.play('ui_click');
   }
 
@@ -1124,7 +1131,7 @@ class GameApp {
     document.querySelectorAll('.drawer-tab').forEach(t => t.classList.toggle('active', t.dataset.tab === 'base'));
 
     // Balanced Camera Zoom so Palaces & proportioned Units look awesome!
-    this.game.camera.zoom = isMobile ? 0.78 : 1.08;
+    this.game.camera.zoom = isMobile ? 0.8 : 1.2;
     const hq = this.game.buildings.find(b => b.owner === 1 && b.type === 'hq');
     const hero = this.game.units.find(u => u.owner === 1 && u.isHero);
     const fx = hero && hq ? (hq.x * 0.65 + hero.x * 0.35) : (hq?.x || 300);
@@ -1276,8 +1283,8 @@ class GameApp {
     } else if (tab === 'camera') {
       const items = [
         { ico: '🔍', name: 'ซูมใกล้/กว้าง', sub: 'สลับระยะ', act: () => this._actionCamCloseup() },
-        { ico: '🎥', name: 'มุมกล้อง 3D', sub: 'ต่ำ/กลาง/สูง', act: () => this._actionCamPitch() },
-        { ico: '↻', name: 'หมุน 45°', sub: 'รอบเมือง', act: () => this._actionCamRotate() },
+        { ico: '🏯', name: 'เมืองหลวง', sub: 'กลับฐานทัพ', act: () => this._actionCamPitch() },
+        { ico: '👑', name: 'แม่ทัพ', sub: 'ติดตามแม่ทัพ', act: () => this._actionCamRotate() },
         { ico: '🗺️', name: 'แผนที่ย่อ', sub: this.uiState.minimapOpen ? 'เปิดอยู่' : 'ปิดอยู่', active: this.uiState.minimapOpen, act: () => { this._setMinimapOpen(!this.uiState.minimapOpen); this.renderDrawerItems(); } },
         { ico: '🎨', name: 'โหมดภาพ', sub: this.renderer.tier.shortLabel, act: () => { this.setGraphicsMode(this.renderer.activeTierId === 'pc' ? 'mobile' : 'pc'); this.renderDrawerItems(); } },
         { ico: this.sound.muted ? '🔇' : '🔊', name: 'เสียง', sub: this.sound.muted ? 'ปิด' : 'เปิด', act: () => { this._actionToggleMute(); this.renderDrawerItems(); } }

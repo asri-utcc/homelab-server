@@ -11,11 +11,12 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Noto+Sans+Thai:wght@400;600;700&family=Noto+Serif+Thai:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=v7-wizard-mobile2">
+  <link rel="stylesheet" href="css/style.css?v=v8-iso">
 </head>
 <body>
   <!-- Fullscreen Realistic 3D WebGL Battlefield Canvas -->
   <canvas id="gameCanvas"></canvas>
+  <div id="worldVignette" aria-hidden="true"></div>
 
   <!-- ══ 1. IMPERIAL 3D TITLE SCREEN ═══════════════════════════════════════ -->
   <section id="titleScreen" class="screen title-screen">
@@ -196,8 +197,8 @@
         <button id="btnPauseToggle" class="icon-btn" title="หยุดพักวางแผน / เล่นต่อ (Space)">⏸</button>
         <button id="btnSpeed" class="icon-btn desktop-only" title="ปรับจังหวะเกม">0.75×</button>
         <button id="btnCamCloseup" class="icon-btn desktop-only" title="ซูมใกล้ชิด">🔍</button>
-        <button id="btnCamPitch" class="icon-btn desktop-only" title="สลับมุมกล้อง 3D">🎥</button>
-        <button id="btnCamRotate" class="icon-btn desktop-only" title="หมุนมุมมอง 45°">↻</button>
+        <button id="btnCamPitch" class="icon-btn desktop-only" title="กลับเมืองหลวง (H)">🏯</button>
+        <button id="btnCamRotate" class="icon-btn desktop-only" title="ติดตามแม่ทัพ">👑</button>
         <button id="btnTechTree" class="icon-btn desktop-only" title="สำนักวิจัย">🔬</button>
         <button id="btnMute" class="icon-btn desktop-only" title="เปิด/ปิดเสียง">🔊</button>
         <button id="btnToggleMinimap" class="icon-btn mobile-only" title="เปิด/ปิดแผนที่ย่อ">🗺️</button>
@@ -365,6 +366,6 @@
     </div>
   </div>
 
-  <script type="module" src="js/ui/hud.js?v=v7-wizard-mobile2"></script>
+  <script type="module" src="js/ui/hud.js?v=v8-iso"></script>
 </body>
 </html>

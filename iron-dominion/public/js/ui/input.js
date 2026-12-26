@@ -38,6 +38,7 @@ export class InputController {
       const sx = e.clientX - rect.left;
       const sy = e.clientY - rect.top;
       this.pointers.set(e.pointerId, { x: sx, y: sy });
+      this._tapScreen = { x: sx, y: sy };
 
       // Pinch zoom start (2 fingers)
       if (this.pointers.size === 2) {
@@ -118,11 +119,8 @@ export class InputController {
         if (this.pinchStartDist > 10) {
           const midX = (pts[0].x + pts[1].x) * 0.5;
           const midY = (pts[0].y + pts[1].y) * 0.5;
-          const before = this.renderer.screenToWorld(midX, midY, this.game.camera);
-          const nextZoom = Math.max(0.45, Math.min(3.2, this.pinchStartZoom * (dist / this.pinchStartDist)));
-          this.game.camera.zoom = nextZoom;
-          this.game.camera.x = before.x - midX / nextZoom;
-          this.game.camera.y = before.y - midY / nextZoom;
+          const nextZoom = Math.max(0.42, Math.min(2.8, this.pinchStartZoom * (dist / this.pinchStartDist)));
+          this.renderer.zoomAt(this.game.camera, midX, midY, nextZoom);
           this.game.clampCamera(this.renderer.width, this.renderer.height);
         }
         return;
@@ -157,15 +155,8 @@ export class InputController {
       if (shouldBoxSelect && this.dragStart.button === 0) {
         this.uiState.boxSelect = { x1: this.dragStart.sx, y1: this.dragStart.sy, x2: sx, y2: sy };
       } else {
-        // Camera Pan aligned with 3D yaw angle (1-finger touch drag or middle/right mouse drag)
-        const sdx = (sx - this.dragStart.sx) / this.game.camera.zoom;
-        const sdy = (sy - this.dragStart.sy) / this.game.camera.zoom;
-        const yaw = this.renderer.yawAngle || 0;
-        const cYaw = Math.cos(yaw), sYaw = Math.sin(yaw);
-        const wdx = sdx * cYaw + sdy * sYaw;
-        const wdy = -sdx * sYaw + sdy * cYaw;
-        this.game.camera.x = this.dragStart.camX - wdx;
-        this.game.camera.y = this.dragStart.camY - wdy;
+        // Camera pan: the land stays under the finger / cursor (isometric ground mapping)
+        this.renderer.panByScreen(this.game.camera, this.dragStart.camX, this.dragStart.camY, sx - this.dragStart.sx, sy - this.dragStart.sy);
         this.game.clampCamera(this.renderer.width, this.renderer.height);
       }
     });
@@ -202,9 +193,7 @@ export class InputController {
       // Finish Box-select
       if (this.uiState.boxSelect) {
         const b = this.uiState.boxSelect;
-        const p1 = this.renderer.screenToWorld(Math.min(b.x1, b.x2), Math.min(b.y1, b.y2), this.game.camera);
-        const p2 = this.renderer.screenToWorld(Math.max(b.x1, b.x2), Math.max(b.y1, b.y2), this.game.camera);
-        this._selectUnitsInRect(p1.x, p1.y, p2.x, p2.y);
+        this._selectUnitsInScreenRect(Math.min(b.x1, b.x2), Math.min(b.y1, b.y2), Math.max(b.x1, b.x2), Math.max(b.y1, b.y2));
         this.uiState.boxSelect = null;
         this.uiState.boxSelectMode = false;
         this.callbacks.onSelectionChange?.();
@@ -229,18 +218,16 @@ export class InputController {
       const rect = c.getBoundingClientRect();
       const sx = e.clientX - rect.left;
       const sy = e.clientY - rect.top;
-      const before = this.renderer.screenToWorld(sx, sy, this.game.camera);
       const factor = e.deltaY < 0 ? 1.12 : 0.89;
-      const nextZoom = Math.max(0.45, Math.min(3.2, this.game.camera.zoom * factor));
-      this.game.camera.zoom = nextZoom;
-      this.game.camera.x = before.x - sx / nextZoom;
-      this.game.camera.y = before.y - sy / nextZoom;
+      const nextZoom = Math.max(0.42, Math.min(2.8, this.game.camera.zoom * factor));
+      this.renderer.zoomAt(this.game.camera, sx, sy, nextZoom);
       this.game.clampCamera(this.renderer.width, this.renderer.height);
     }, { passive: false });
   }
 
   _handleTap(wx, wy, sx, sy) {
     const g = this.game;
+    this._tapScreen = { x: sx, y: sy };
 
     // Repair / Sell quick tools
     if (this.uiState.toolMode === 'repair' || this.uiState.toolMode === 'sell') {
@@ -383,6 +370,10 @@ export class InputController {
   }
 
   _pickUnitAt(wx, wy, ownerFilter) {
+    if (this._tapScreen && this.renderer.pickUnitAt) {
+      const hit = this.renderer.pickUnitAt(this._tapScreen.x, this._tapScreen.y, this.game, ownerFilter);
+      if (hit) return hit;
+    }
     let best = null, bestD = 26;
     for (const u of this.game.units) {
       if (u.hp <= 0) continue;
@@ -395,6 +386,10 @@ export class InputController {
   }
 
   _pickBuildingAt(wx, wy, ownerFilter) {
+    if (this._tapScreen && this.renderer.pickBuildingAt) {
+      const hit = this.renderer.pickBuildingAt(this._tapScreen.x, this._tapScreen.y, this.game, ownerFilter);
+      if (hit) return hit;
+    }
     const tx = Math.floor(wx / TILE_SIZE);
     const ty = Math.floor(wy / TILE_SIZE);
     const b = this.game.pathfinder.occ[ty * this.game.mapData.cols + tx];
@@ -404,7 +399,7 @@ export class InputController {
     return b;
   }
 
-  _selectUnitsInRect(x1, y1, x2, y2) {
+  _selectUnitsInScreenRect(x1, y1, x2, y2) {
     const g = this.game;
     g.selectedBuildingId = null;
     g.selectedUnitIds.clear();
@@ -412,7 +407,8 @@ export class InputController {
     const allFound = [];
     for (const u of g.units) {
       if (u.owner !== 1 || u.hp <= 0) continue;
-      if (u.x >= x1 && u.x <= x2 && u.y >= y1 && u.y <= y2) {
+      const p = this.renderer.worldToScreen(u.x, u.y, g.camera, this.renderer.getTerrainHeight(u.x, u.y) + 10);
+      if (p.x >= x1 - 6 && p.x <= x2 + 6 && p.y >= y1 - 6 && p.y <= y2 + 6) {
         allFound.push(u);
         if (!u.isHarvester) combatFirst.push(u);
       }
@@ -430,7 +426,10 @@ export class InputController {
       const rect = this.miniCanvas.getBoundingClientRect();
       const nx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
       const ny = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
-      this.game.centerCameraOn(nx * this.game.terrain.width, ny * this.game.terrain.height, this.renderer.width, this.renderer.height);
+      const w = this.renderer.minimapToWorld
+        ? this.renderer.minimapToWorld(nx, ny, this.game)
+        : { x: nx * this.game.terrain.width, y: ny * this.game.terrain.height };
+      if (w) this.game.centerCameraOn(w.x, w.y, this.renderer.width, this.renderer.height);
     };
     this.miniCanvas.addEventListener('pointerdown', (e) => {
       e.stopPropagation();
@@ -471,9 +470,7 @@ export class InputController {
       } else if (e.code === 'KeyH') {
         const hq = this.game.buildings.find(b => b.owner === 1 && b.type === 'hq');
         if (hq) this.game.centerCameraOn(hq.x, hq.y, this.renderer.width, this.renderer.height);
-      } else if (e.code === 'KeyQ' && this.renderer.rotateCamera) this.renderer.rotateCamera(-Math.PI / 4);
-      else if (e.code === 'KeyE' && this.renderer.rotateCamera) this.renderer.rotateCamera(Math.PI / 4);
-      else if (e.code === 'Digit1') this.game.setFormation('standard');
+      } else if (e.code === 'Digit1') this.game.setFormation('standard');
       else if (e.code === 'Digit2') this.game.setFormation('wedge');
       else if (e.code === 'Digit3') this.game.setFormation('phalanx');
       else if (e.code === 'Digit4') this.game.setFormation('dispersed');
@@ -490,10 +487,9 @@ export class InputController {
     if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) sx -= spd;
     if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) sx += spd;
     if (sx !== 0 || sy !== 0) {
-      const yaw = this.renderer.yawAngle || 0;
-      const cYaw = Math.cos(yaw), sYaw = Math.sin(yaw);
-      this.game.camera.x += sx * cYaw + sy * sYaw;
-      this.game.camera.y += -sx * sYaw + sy * cYaw;
+      const cam = this.game.camera;
+      // keys move the view in screen directions; convert screen px -> ground
+      this.renderer.panByScreen(cam, cam.x, cam.y, -sx * cam.zoom, -sy * cam.zoom);
       this.game.clampCamera(this.renderer.width, this.renderer.height);
     }
   }

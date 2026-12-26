@@ -219,11 +219,14 @@ export class RTSGame {
 
   clampCamera(viewW = window.innerWidth, viewH = window.innerHeight) {
     if (!this.terrain) return;
+    // Keep the view centre on the battlefield (works for the rotated isometric view)
     const visW = viewW / this.camera.zoom;
     const visH = viewH / this.camera.zoom;
-    const margin = 120;
-    this.camera.x = Math.max(-margin, Math.min(Math.max(-margin, this.terrain.width - visW + margin), this.camera.x));
-    this.camera.y = Math.max(-margin, Math.min(Math.max(-margin, this.terrain.height - visH + margin), this.camera.y));
+    const margin = TILE_SIZE * 1.5;
+    const cx = Math.max(margin, Math.min(this.terrain.width - margin, this.camera.x + visW / 2));
+    const cy = Math.max(margin, Math.min(this.terrain.height - margin, this.camera.y + visH / 2));
+    this.camera.x = cx - visW / 2;
+    this.camera.y = cy - visH / 2;
   }
 
   notify(text, tone = 'info', wx = null, wy = null) {

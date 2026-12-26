@@ -53,6 +53,17 @@ html, body {
   z-index: 1;
 }
 
+/* Soft cinematic lens falloff + warm sky light over the isometric battlefield */
+#worldVignette {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, rgba(255, 220, 160, 0.07) 0%, rgba(255, 220, 160, 0) 32%),
+    radial-gradient(ellipse 85% 80% at 50% 48%, rgba(0, 0, 0, 0) 58%, rgba(10, 8, 6, 0.42) 100%);
+}
+
 /* ── SCREENS & TITLE BACKDROP ───────────────────────────────────────────── */
 .screen {
   position: fixed;

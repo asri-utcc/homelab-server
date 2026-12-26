@@ -14,13 +14,14 @@ const DEFAULT_OPTS = {
     failureThreshold: 3,
     cooldownSec: 120,
     quotaCooldownSec: 180,
-    maxCooldownSec: 900
+    maxCooldownSec: 900,
+    probeTimeoutSec: 120
 };
 
 const MAX_KEYS = 500;
 const LATENCY_WINDOW = 40;
 
-const circuits = new Map(); // key → { state, fails, openUntil, cooldownMs, lastError, lastErrAt, lastOkAt, okCount, errCount, latencies[], halfOpenProbe }
+const circuits = new Map(); // key → { state, fails, openUntil, cooldownMs, lastError, lastErrAt, lastOkAt, okCount, errCount, latencies[], halfOpenProbe, halfOpenAt, halfOpenTimeoutMs }
 
 function targetKey(cand) {
     if (!cand) return 'unknown';
@@ -47,7 +48,8 @@ function getOrCreate(k) {
         c = {
             key: k, state: 'CLOSED', fails: 0, openUntil: 0, cooldownMs: 0,
             lastError: null, lastErrAt: 0, lastOkAt: 0,
-            okCount: 0, errCount: 0, latencies: [], halfOpenProbe: false
+            okCount: 0, errCount: 0, latencies: [],
+            halfOpenProbe: false, halfOpenAt: 0, halfOpenTimeoutMs: DEFAULT_OPTS.probeTimeoutSec * 1000
         };
         circuits.set(k, c);
     }
@@ -68,12 +70,21 @@ function checkKey(k, now = Date.now()) {
         if (now >= c.openUntil) {
             c.state = 'HALF_OPEN';
             c.halfOpenProbe = false;
+            c.halfOpenAt = 0;
             return { allowed: true, state: 'HALF_OPEN' };
         }
         return { allowed: false, state: 'OPEN', retryAfterMs: c.openUntil - now, reason: c.lastError };
     }
-    // HALF_OPEN: ปล่อยให้ลองทีละ 1 probe
-    if (c.halfOpenProbe) return { allowed: false, state: 'HALF_OPEN', retryAfterMs: 3000, reason: 'probing' };
+    // HALF_OPEN: ปล่อยให้ลองทีละ 1 probe พร้อม stale guard ปลดล็อกอัตโนมัติถ้า probe ค้างเกิน timeout
+    if (c.halfOpenProbe) {
+        const timeoutMs = c.halfOpenTimeoutMs || (DEFAULT_OPTS.probeTimeoutSec * 1000);
+        if (c.halfOpenAt && now - c.halfOpenAt > timeoutMs) {
+            c.halfOpenProbe = false;
+            c.halfOpenAt = 0;
+            return { allowed: true, state: 'HALF_OPEN' };
+        }
+        return { allowed: false, state: 'HALF_OPEN', retryAfterMs: 3000, reason: 'probing' };
+    }
     return { allowed: true, state: 'HALF_OPEN' };
 }
 
@@ -91,11 +102,30 @@ function isAvailable(cand, now = Date.now()) {
 }
 
 /** จองสิทธิ์ half-open probe ก่อนยิงจริง */
-function markProbeStart(cand) {
+function markProbeStart(cand, probeTimeoutMs = DEFAULT_OPTS.probeTimeoutSec * 1000, now = Date.now()) {
+    const timeoutMs = Number.isFinite(Number(probeTimeoutMs)) && Number(probeTimeoutMs) > 0
+        ? Number(probeTimeoutMs)
+        : DEFAULT_OPTS.probeTimeoutSec * 1000;
     for (const k of [poolKey(cand), targetKey(cand)]) {
         if (!k) continue;
         const c = circuits.get(k);
-        if (c && c.state === 'HALF_OPEN') c.halfOpenProbe = true;
+        if (c && c.state === 'HALF_OPEN') {
+            c.halfOpenProbe = true;
+            c.halfOpenAt = now;
+            c.halfOpenTimeoutMs = timeoutMs;
+        }
+    }
+}
+
+/** คืนสิทธิ์ half-open probe บนทั้ง pool และ target */
+function releaseProbe(cand) {
+    for (const k of [poolKey(cand), targetKey(cand)]) {
+        if (!k) continue;
+        const c = circuits.get(k);
+        if (c) {
+            c.halfOpenProbe = false;
+            c.halfOpenAt = 0;
+        }
     }
 }
 
@@ -109,6 +139,7 @@ function recordSuccess(cand, ms = 0) {
         c.openUntil = 0;
         c.cooldownMs = 0;
         c.halfOpenProbe = false;
+        c.halfOpenAt = 0;
         c.lastOkAt = now;
         c.okCount += 1;
         if (Number.isFinite(ms) && ms > 0) {
@@ -118,11 +149,12 @@ function recordSuccess(cand, ms = 0) {
     }
 }
 
-function recordFailure(cand, err, cfgOpts = {}) {
+function recordFailure(cand, err, cfgOpts = {}, now = Date.now()) {
     const opts = { ...DEFAULT_OPTS, ...(cfgOpts || {}) };
-    const now = Date.now();
     const isQuota = Boolean(err && err.quota);
     const status = err && err.status;
+    // คืนสิทธิ์ HALF_OPEN probe เสมอก่อนตัดสินใจ (รวมเคส 499/400 และ non-quota ที่อาจไม่ได้เรียก apply บน poolKey)
+    releaseProbe(cand);
     // client abort (499) หรือ bad request จากฝั่งลูกค้า (400) ไม่ถือว่า upstream พัง
     if (status === 499 || status === 400) return;
 
@@ -131,12 +163,16 @@ function recordFailure(cand, err, cfgOpts = {}) {
         if (!k) return;
         const c = getOrCreate(k);
         c.halfOpenProbe = false;
+        c.halfOpenAt = 0;
         c.errCount += 1;
         c.fails += 1;
         c.lastError = msg;
         c.lastErrAt = now;
-        if (immediateOpen || c.fails >= opts.failureThreshold || c.state === 'HALF_OPEN') {
-            const prev = c.cooldownMs || 0;
+        // ถ้ากำลัง OPEN อยู่แล้วและยังไม่หมด cooldown (เช่น request ที่วิ่งขนานมาพังทีหลัง) → นับสถิติอย่างเดียว ไม่เบิ้ล cooldown
+        if (c.state === 'OPEN' && now < c.openUntil) return;
+        const wasHalfOpen = c.state === 'HALF_OPEN' || (c.state === 'OPEN' && now >= c.openUntil);
+        if (immediateOpen || c.fails >= opts.failureThreshold || wasHalfOpen) {
+            const prev = wasHalfOpen ? (c.cooldownMs || 0) : 0;
             const nextMs = prev ? Math.min(opts.maxCooldownSec * 1000, prev * 2) : baseSec * 1000;
             c.state = 'OPEN';
             c.cooldownMs = nextMs;
@@ -213,6 +249,6 @@ function snapshot(now = Date.now()) {
 }
 
 module.exports = {
-    DEFAULT_OPTS, targetKey, poolKey, isAvailable, markProbeStart,
+    DEFAULT_OPTS, targetKey, poolKey, isAvailable, markProbeStart, releaseProbe,
     recordSuccess, recordFailure, filterAndRank, reset, snapshot
 };

@@ -402,7 +402,7 @@ async function execute(key, sel, reqBody, ip, hooks, signal) {
         const reuseConvId = (existingSess && cand.engine === 'agy' && cand.account === existingSess.account && cand.model === existingSess.model)
             ? existingSess.conversationId
             : null;
-        health.markProbeStart(cand);
+        health.markProbeStart(cand, c.jobTimeoutSec * 1000);
         // ตัด tools เฉพาะเมื่อ candidate นี้ไม่รองรับ tools
         const bodyForCand = (reqBody.tools && !cand.tools)
             ? (() => { const b = { ...reqBody }; delete b.tools; delete b.tool_choice; delete b.parallel_tool_calls; return b; })()

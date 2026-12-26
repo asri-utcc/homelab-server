@@ -419,3 +419,79 @@ test('dynamic OpenAI-compat upstream: auto-discovery, OpenAI chat + streaming + 
         await new Promise((r) => upSrv.close(r));
     }
 });
+
+
+test('health: HALF_OPEN probe aborted with 499/400 releases lock immediately and stale probe auto-recovers after timeout', () => {
+    health.reset('*');
+    const cand = { engine: 'openai-compat', upstreamId: 'gemini-web', account: 'gemini-web', model: 'gemini-web-auto', pool: 'upstream:gemini-web' };
+    const t0 = 1_700_000_000_000;
+    // Open circuit on both target and pool (quota error)
+    health.recordFailure(cand, { message: '429 rate limit', quota: true }, { quotaCooldownSec: 60 }, t0);
+    assert.strictEqual(health.isAvailable(cand, t0 + 10_000).allowed, false);
+
+    // After cooldown expires -> HALF_OPEN
+    const tHalf = t0 + 61_000;
+    const st1 = health.isAvailable(cand, tHalf);
+    assert.strictEqual(st1.allowed, true);
+    assert.strictEqual(st1.state, 'HALF_OPEN');
+
+    // Start probe -> concurrent caller sees probing
+    health.markProbeStart(cand, 120_000, tHalf);
+    const blocked = health.isAvailable(cand, tHalf + 1000);
+    assert.strictEqual(blocked.allowed, false);
+    assert.strictEqual(blocked.reason, 'probing');
+
+    // Probe aborted by client (499) -> must release halfOpenProbe on both pool & target
+    health.recordFailure(cand, { message: 'client aborted', status: 499 }, { quotaCooldownSec: 60 }, tHalf + 2000);
+    const after499 = health.isAvailable(cand, tHalf + 2500);
+    assert.strictEqual(after499.allowed, true);
+    assert.strictEqual(after499.state, 'HALF_OPEN');
+
+    // Probe gets 400 bad request -> must also release lock immediately
+    health.markProbeStart(cand, 120_000, tHalf + 3000);
+    assert.strictEqual(health.isAvailable(cand, tHalf + 3500).allowed, false);
+    health.recordFailure(cand, { message: 'bad request', status: 400 }, { quotaCooldownSec: 60 }, tHalf + 4000);
+    assert.strictEqual(health.isAvailable(cand, tHalf + 4500).allowed, true);
+
+    // Stale guard: if a probe hangs / never reports back, auto-release after timeout
+    health.markProbeStart(cand, 120_000, tHalf + 5000);
+    assert.strictEqual(health.isAvailable(cand, tHalf + 60_000).allowed, false);
+    const afterStale = health.isAvailable(cand, tHalf + 5000 + 121_000);
+    assert.strictEqual(afterStale.allowed, true);
+    assert.strictEqual(afterStale.state, 'HALF_OPEN');
+    health.reset('*');
+});
+
+test('health: concurrent failures while OPEN do not escalate cooldown; escalation happens only on HALF_OPEN failure', () => {
+    health.reset('*');
+    const cand = { engine: 'agy', model: 'gemini-4-hydrogen-low', account: 'g1', pool: 'gemini' };
+    const opts = { failureThreshold: 3, cooldownSec: 120, maxCooldownSec: 900 };
+    const t0 = 1_700_000_000_000;
+
+    // 3 failures -> CLOSED -> OPEN with 120s cooldown
+    health.recordFailure(cand, { message: 'err1' }, opts, t0);
+    health.recordFailure(cand, { message: 'err2' }, opts, t0 + 100);
+    health.recordFailure(cand, { message: 'err3' }, opts, t0 + 200);
+    const snap1 = health.snapshot(t0 + 200).circuits.find((c) => c.key === health.targetKey(cand));
+    assert.strictEqual(snap1.state, 'OPEN');
+    assert.strictEqual(snap1.openUntil, t0 + 200 + 120_000);
+
+    // Concurrent in-flight failures #4, #5, #6 while still OPEN -> must NOT double cooldown or extend openUntil
+    health.recordFailure(cand, { message: 'err4' }, opts, t0 + 500);
+    health.recordFailure(cand, { message: 'err5' }, opts, t0 + 800);
+    health.recordFailure(cand, { message: 'err6' }, opts, t0 + 1200);
+    const snap2 = health.snapshot(t0 + 1200).circuits.find((c) => c.key === health.targetKey(cand));
+    assert.strictEqual(snap2.state, 'OPEN');
+    assert.strictEqual(snap2.errCount, 6);
+    assert.strictEqual(snap2.openUntil, t0 + 200 + 120_000);
+
+    // After 120s cooldown -> HALF_OPEN -> if probe fails, escalate once to 240s
+    const tHalf = t0 + 200 + 121_000;
+    assert.strictEqual(health.isAvailable(cand, tHalf).state, 'HALF_OPEN');
+    health.markProbeStart(cand, 120_000, tHalf);
+    health.recordFailure(cand, { message: 'probe failed' }, opts, tHalf + 1000);
+    const snap3 = health.snapshot(tHalf + 1000).circuits.find((c) => c.key === health.targetKey(cand));
+    assert.strictEqual(snap3.state, 'OPEN');
+    assert.strictEqual(snap3.openUntil, tHalf + 1000 + 240_000);
+    health.reset('*');
+});

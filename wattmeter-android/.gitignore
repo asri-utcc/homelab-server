@@ -1,0 +1,14 @@
+# Build outputs & local secrets
+*.apk
+*.aab
+*.aar
+*.jks
+*.keystore
+signing.properties
+android/signing.properties
+android/local.properties
+android/.gradle/
+android/build/
+android/app/build/
+android/app/libs/
+android/.idea/

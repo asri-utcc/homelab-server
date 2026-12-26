@@ -40,3 +40,6 @@ brightspeak-academy/data/
 # Negotiation Studio pre-generated TTS audio cache (55 MB, served locally)
 lab-dashboard/public/games/negotiation/audio/*.mp3
 !lab-dashboard/public/pdf-studio/core.js
+
+# Android APK build artifacts (served from runtime public/downloads)
+lab-dashboard/public/downloads/*.apk

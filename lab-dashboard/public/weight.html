@@ -19,6 +19,7 @@
 <script src="/health-animations.js?v=20261226-3"></script>
 <script src="/health-gamify.js?v=20261226-6"></script>
 <script type="module" src="/health-avatar-3d.js?v=20261226-6"></script>
+<script src="/health-guide-modal.js?v=20261226-1" defer></script>
 <style>
   :root {
     --bg: #06090F; --surface: #0C121D; --surface-2: #121B2B; --border: rgba(148,163,184,0.15);
@@ -50,6 +51,11 @@
   .head p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
   .head a { margin-left: auto; color: #6EE7B7; text-decoration: none; font-size: 12px; font-weight: 700; white-space: nowrap; flex: none;
     padding: 6px 12px; border-radius: 999px; background: rgba(16,217,152,0.12); border: 1px solid rgba(16,217,152,0.35); }
+  .head .head-actions { margin-left: auto; display: flex; align-items: center; gap: 6px; flex: none; }
+  .head .head-actions a { margin-left: 0; }
+  .head .guide-ico-btn { width: 33px; height: 33px; padding: 0; border-radius: 999px; flex: none; display: grid; place-items: center;
+    font-size: 15px; line-height: 1; cursor: pointer; background: rgba(56,189,248,0.14); border: 1px solid rgba(56,189,248,0.42); color: #7DD3FC; }
+  .head .guide-ico-btn:active { transform: scale(0.94); }
   .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; gap: 3px; padding: 7px 6px calc(9px + env(safe-area-inset-bottom));
     background: rgba(8,12,21,0.96); backdrop-filter: blur(14px); border-top: 1px solid var(--border); justify-content: center; align-items: center; }
   .tab { flex: 1; min-width: 0; max-width: 112px; min-height: 52px; border: 0; background: transparent; color: var(--muted); border-radius: 12px;
@@ -219,7 +225,10 @@
       <h1>โค้ชลดน้ำหนัก <span class="mode-badge" id="mobileModeBadge">📱 โหมดมือถือ</span></h1>
       <p id="subtitle" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">กำลังโหลด…</p>
     </div>
-    <a id="btnFullHub" href="/health?view=desktop">🧬 ศูนย์เต็ม</a>
+    <div class="head-actions">
+      <button type="button" class="guide-ico-btn" id="btnGuideVideoMob" data-open-guide-video aria-label="ดูวิดีโอคู่มือ" title="วิดีโอคู่มือการใช้งาน (9 บท · 4:47 นาที)">🎬</button>
+      <a id="btnFullHub" href="/health?view=desktop">🧬 ศูนย์เต็ม</a>
+    </div>
   </div>
   <div class="native-bar" id="nativeQuickBar">
     <button type="button" class="btn sm cy" style="flex:1;" onclick="triggerNativeSync()">🔄 ซิงก์นาฬิกา</button>
@@ -510,6 +519,13 @@
           <button type="button" data-bar-pref="float" onclick="setBarModePref('float')">🫧 ลอย</button>
           <button type="button" data-bar-pref="bottom" onclick="setBarModePref('bottom')">⬇️ ล่าง</button>
         </div>
+      </div>
+      <div style="margin-top:12px;padding-top:11px;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+        <div style="min-width:0;">
+          <b style="font-size:12.5px;">🎬 วิดีโอคู่มือการใช้งานระบบ</b>
+          <div class="muted" style="font-size:11.5px;">สอนละเอียดครบ 9 บท · 4:47 นาที (ข้ามบทได้ทันที)</div>
+        </div>
+        <button type="button" class="btn sm cy" data-open-guide-video>▶️ เปิดดูคู่มือ</button>
       </div>
     </div>
 

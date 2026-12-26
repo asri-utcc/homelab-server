@@ -65,6 +65,10 @@ const HAZARD_CATEGORIES = {
 
 const DEFAULT_SETTINGS = {
     alertsEnabled: true,
+    checkpointAlertsEnabled: true,
+    checkpointSnoozeUntil: 0,
+    cameraAlertsEnabled: true,
+    hazardAlertsEnabled: true,
     cameraLookaheadM: 2000,
     checkpointLookaheadM: 3000,
     hazardLookaheadM: 1000,
@@ -77,6 +81,9 @@ const DEFAULT_SETTINGS = {
     strictCheckpointAction: 'voice', // severity 3 checkpoints
     hazardAction: 'voice',
     cooldownMin: 15,
+    voiceMinGapSec: 90, // anti-spam gap between consecutive non-call spoken alerts (great for earphones/motorcycle)
+    smartLookahead: true, // scale checkpoint lookahead down at city/motorcycle speeds (<45 km/h -> <=1.2km)
+    checkpointRoadCheck: true, // confirm checkpoint is actually on the active road via OSRM
     maxFixAgeSec: 120,
     useRoadCheck: true,
     cityBriefing: true,
@@ -297,7 +304,7 @@ function sanitizeSettings(patch = {}, base = DEFAULT_SETTINGS) {
     const numKeys = {
         cameraLookaheadM: [300, 6000], checkpointLookaheadM: [300, 10000], hazardLookaheadM: [200, 5000],
         defaultLimitKmh: [30, 160], speedToleranceKmh: [-20, 30], minAlertSpeedKmh: [0, 80],
-        cooldownMin: [1, 240], maxFixAgeSec: [20, 900], cityBriefingRadiusKm: [2, 40],
+        cooldownMin: [1, 240], voiceMinGapSec: [0, 600], maxFixAgeSec: [20, 900], cityBriefingRadiusKm: [2, 40],
         drivingSpeedKmh: [5, 60], drivingIntervalSec: [2, 30], drivingExitMin: [1, 30],
         osmAutoRefreshDays: [0, 90], departureBufferMin: [0, 120], departureReminderLeadMin: [0, 120],
         checkpointDelayMin: [0, 15],
@@ -305,7 +312,14 @@ function sanitizeSettings(patch = {}, base = DEFAULT_SETTINGS) {
     for (const [k, [lo, hi]] of Object.entries(numKeys)) {
         if (p[k] !== undefined && num(p[k]) != null) out[k] = clamp(num(p[k]), lo, hi);
     }
-    for (const k of ['alertsEnabled', 'useRoadCheck', 'cityBriefing', 'arrivalReminders']) {
+    if (p.checkpointSnoozeUntil !== undefined) {
+        const sn = num(p.checkpointSnoozeUntil);
+        out.checkpointSnoozeUntil = sn != null && sn > 0 ? Math.round(sn) : 0;
+    }
+    for (const k of [
+        'alertsEnabled', 'checkpointAlertsEnabled', 'cameraAlertsEnabled', 'hazardAlertsEnabled',
+        'smartLookahead', 'checkpointRoadCheck', 'useRoadCheck', 'cityBriefing', 'arrivalReminders',
+    ]) {
         if (p[k] !== undefined) out[k] = !!p[k];
     }
     for (const k of ['cameraAction', 'cameraSafeAction', 'checkpointAction', 'strictCheckpointAction', 'hazardAction']) {
@@ -326,6 +340,52 @@ function updateSettings(patch = {}) {
     const next = sanitizeSettings(patch, getSettings());
     kvSet('settings', next);
     return next;
+}
+function computeAlertStatus(s = getSettings(), nowMs = Date.now()) {
+    const snoozeUntil = Number(s.checkpointSnoozeUntil) || 0;
+    const snoozed = snoozeUntil > nowMs;
+    const snoozeMinLeft = snoozed ? Math.ceil((snoozeUntil - nowMs) / 60000) : 0;
+    const checkpointActionOn = s.checkpointAction !== 'none' || s.strictCheckpointAction !== 'none';
+    const cameraActionOn = s.cameraAction !== 'none' || s.cameraSafeAction !== 'none';
+    const hazardActionOn = s.hazardAction !== 'none';
+    return {
+        alertsEnabled: !!s.alertsEnabled,
+        checkpointEnabled: !!s.checkpointAlertsEnabled,
+        checkpointSnoozed: snoozed,
+        checkpointSnoozeUntil: snoozed ? snoozeUntil : 0,
+        checkpointSnoozeMinLeft: snoozeMinLeft,
+        checkpointSnoozeUntilHHMM: snoozed ? bkkHHMM(snoozeUntil) : '',
+        checkpointActive: !!s.alertsEnabled && !!s.checkpointAlertsEnabled && !snoozed && checkpointActionOn,
+        cameraEnabled: !!s.cameraAlertsEnabled,
+        cameraActive: !!s.alertsEnabled && !!s.cameraAlertsEnabled && cameraActionOn,
+        hazardEnabled: !!s.hazardAlertsEnabled,
+        hazardActive: !!s.alertsEnabled && !!s.hazardAlertsEnabled && hazardActionOn,
+        voiceMinGapSec: s.voiceMinGapSec,
+        smartLookahead: !!s.smartLookahead,
+    };
+}
+function applyQuickAlertToggle(input = {}, nowMs = Date.now()) {
+    const patch = {};
+    if (input.alertsEnabled !== undefined) patch.alertsEnabled = !!input.alertsEnabled;
+    if (input.checkpointAlertsEnabled !== undefined) {
+        patch.checkpointAlertsEnabled = !!input.checkpointAlertsEnabled;
+        patch.checkpointSnoozeUntil = 0; // explicit ON/OFF clears any active snooze timer
+    }
+    if (input.checkpointSnoozeMin !== undefined && input.checkpointSnoozeMin !== null && input.checkpointSnoozeMin !== '') {
+        const mins = clamp(Math.round(Number(input.checkpointSnoozeMin) || 0), 0, 1440);
+        if (mins > 0) {
+            patch.checkpointAlertsEnabled = true;
+            patch.checkpointSnoozeUntil = nowMs + mins * 60000;
+        } else {
+            patch.checkpointSnoozeUntil = 0;
+            if (patch.checkpointAlertsEnabled === undefined) patch.checkpointAlertsEnabled = true;
+        }
+    }
+    if (input.cameraAlertsEnabled !== undefined) patch.cameraAlertsEnabled = !!input.cameraAlertsEnabled;
+    if (input.hazardAlertsEnabled !== undefined) patch.hazardAlertsEnabled = !!input.hazardAlertsEnabled;
+    const settings = updateSettings(patch);
+    const alertStatus = computeAlertStatus(settings, nowMs);
+    return { ok: true, settings, alertStatus };
 }
 
 // ── Hazards CRUD ─────────────────────────────────────────────────────────────
@@ -961,10 +1021,13 @@ async function rebuildTrips({ full = false, resolveLabels = true, withOsrm = tru
             inserted += Number(info.changes || 0);
         }
 
-        // Repair previously recorded loop trips where OSRM was 0.0 min because start ~= end
+        // Repair previously recorded loop trips where OSRM was 0.0 min or severely undercounted because start ~= end
         if (repairLoops && withOsrm && osrmCalls < 6) {
             const broken = d.prepare(`SELECT id, start_lat, start_lng, end_lat, end_lng, distance_km, polyline_json, via_label
-                FROM map_trips WHERE distance_km >= 2 AND (osrm_duration_min IS NULL OR osrm_duration_min < 1.0)
+                FROM map_trips WHERE distance_km >= 2 AND (
+                    osrm_duration_min IS NULL OR osrm_duration_min < 1.0
+                    OR (osrm_distance_km IS NOT NULL AND osrm_distance_km < distance_km * 0.55)
+                )
                 ORDER BY start_ts DESC LIMIT 6`).all();
             for (const b of broken) {
                 if (osrmCalls >= 6) break;
@@ -972,7 +1035,7 @@ async function rebuildTrips({ full = false, resolveLabels = true, withOsrm = tru
                 const far = furthestPointFromStart(b.start_lat, b.start_lng, pathPts);
                 if (!far || far.distM < 350) continue;
                 osrmCalls += 1;
-                const isLoop = haversineMeters(b.start_lat, b.start_lng, b.end_lat, b.end_lng) < 500;
+                const isLoop = haversineMeters(b.start_lat, b.start_lng, b.end_lat, b.end_lng) < 900;
                 const waypoints = isLoop
                     ? [{ lat: b.start_lat, lng: b.start_lng }, { lat: far.lat, lng: far.lng }, { lat: b.end_lat, lng: b.end_lng }]
                     : [{ lat: b.start_lat, lng: b.start_lng }, { lat: b.end_lat, lng: b.end_lng }];
@@ -1296,13 +1359,21 @@ async function planDeparture({ from = 'current', to, arriveBy, bufferMin = null,
 }
 
 // ── Alert engine ─────────────────────────────────────────────────────────────
-function hazardLookahead(h, s) {
+function hazardLookahead(h, s, speedKmh = null) {
     if (h.group === 'camera') return s.cameraLookaheadM;
-    if (h.group === 'checkpoint') return s.checkpointLookaheadM;
+    if (h.group === 'checkpoint') {
+        const base = s.checkpointLookaheadM;
+        // Speed-adaptive lookahead prevents 2.5-3 km distant highway checkpoints from spamming town/motorcycle rides
+        if (s.smartLookahead && speedKmh != null && Number.isFinite(speedKmh)) {
+            if (speedKmh < 45) return Math.min(base, 1200);
+            if (speedKmh < 70) return Math.min(base, 2000);
+        }
+        return base;
+    }
     return s.hazardLookaheadM;
 }
 
-function findHazardsAhead({ lat, lng, bearing, settings = getSettings(), hazards = null } = {}) {
+function findHazardsAhead({ lat, lng, bearing, speedKmh = null, settings = getSettings(), hazards = null } = {}) {
     if (lat == null || lng == null || bearing == null) return [];
     const maxLook = Math.max(settings.cameraLookaheadM, settings.checkpointLookaheadM, settings.hazardLookaheadM);
     const dLat = maxLook / 110540 + 0.002;
@@ -1313,7 +1384,7 @@ function findHazardsAhead({ lat, lng, bearing, settings = getSettings(), hazards
     for (const h of pool) {
         if (!h.active || !h.alert) continue;
         const dist = haversineMeters(lat, lng, h.lat, h.lng);
-        if (dist > hazardLookahead(h, settings) || dist < 60) continue;
+        if (dist > hazardLookahead(h, settings, speedKmh) || dist < 60) continue;
         const bTo = calculateBearingDeg(lat, lng, h.lat, h.lng);
         if (bTo == null) continue;
         const rel = angleDiff(bTo, bearing);
@@ -1355,8 +1426,8 @@ function buildAlertText(h, { speedKmh, limitKmh, speeding }) {
         return {
             title: `${h.icon} ${h.category_th}${strict}ข้างหน้า ${dist}`,
             text: isTeng
-                ? `เฮ้ย ข้างหน้า ${dist} มี${h.category_th}${strict}${where} ชะลอรถ เปิดไฟในเก๋ง เตรียมเอกสารให้เรียบร้อย อย่าทำตัวมีพิรุธนะมึง!${h.notes ? ` โน้ตไว้ว่า ${h.notes.slice(0, 80)}` : ''}`
-                : `ข้างหน้า ${dist}มี${h.category_th}${strict}${where} เตรียมชะลอความเร็ว เปิดไฟในรถ และเตรียมเอกสารให้พร้อมครับ${h.notes ? ` หมายเหตุ ${h.notes.slice(0, 80)}` : ''}`,
+                ? `เฮ้ย ข้างหน้า ${dist} มี${h.category_th}${strict}${where} ชะลอรถ เตรียมเอกสารให้เรียบร้อยนะมึง!${h.notes ? ` โน้ตไว้ว่า ${h.notes.slice(0, 80)}` : ''}`
+                : `ข้างหน้า ${dist}มี${h.category_th}${strict}${where} เตรียมชะลอความเร็ว และเตรียมเอกสารให้พร้อมครับ${h.notes ? ` หมายเหตุ ${h.notes.slice(0, 80)}` : ''}`,
         };
     }
     return {
@@ -1375,6 +1446,7 @@ function createPersonalMapManager({ pushManager = null, getVoiceCall = () => nul
         drivingReason: '',
         lastFix: null,
         lastCallTs: 0,
+        lastVoiceAlertTs: 0,
         lastCityKey: kvGet('last_city', null),
         lastPlaceId: kvGet('last_place', null),
         roadCheckCache: new Map(),
@@ -1400,6 +1472,19 @@ function createPersonalMapManager({ pushManager = null, getVoiceCall = () => nul
         if (!r.length) return null;
         if (level === 'call') return r.find((x) => x.level === 'call') || null;
         return r[0];
+    }
+
+    function recentGlobalVoiceAlert(gapSec, nowMs) {
+        if (!gapSec || gapSec <= 0) return false;
+        const cutoff = nowMs - gapSec * 1000;
+        if (state.lastVoiceAlertTs > cutoff) return true;
+        const row = db().prepare("SELECT ts FROM map_alert_log WHERE action = 'voice' AND kind IN ('checkpoint','camera','hazard','city_brief') AND ts >= ? ORDER BY ts DESC LIMIT 1")
+            .get(cutoff);
+        if (row && row.ts) {
+            state.lastVoiceAlertTs = Math.max(state.lastVoiceAlertTs, Number(row.ts));
+            return true;
+        }
+        return false;
     }
 
     function logAlert(entry) {
@@ -1536,12 +1621,19 @@ function createPersonalMapManager({ pushManager = null, getVoiceCall = () => nul
         const moving = motion.speedKmh != null && motion.speedKmh >= s.minAlertSpeedKmh;
 
         // 1) Hazards ahead
+        const alertStatus = computeAlertStatus(s, nowMs);
+        result.alertStatus = alertStatus;
         if (moving && motion.bearing != null) {
-            const ahead = findHazardsAhead({ lat: fix.lat, lng: fix.lng, bearing: motion.bearing, settings: s });
+            const ahead = findHazardsAhead({ lat: fix.lat, lng: fix.lng, bearing: motion.bearing, speedKmh: motion.speedKmh, settings: s });
             result.ahead = ahead.slice(0, 5).map((h) => ({ id: h.id, category: h.category, name: h.name, distance_m: h.distance_m }));
-            let handled = 0;
+            let softHandled = 0;
+            let callHandled = 0;
             for (const h of ahead) {
-                if (handled >= 2) break;
+                if (softHandled >= 1 && callHandled >= 1) break;
+                // Honour per-category quick switches & checkpoint timed snooze
+                if (h.group === 'checkpoint' && (!s.checkpointAlertsEnabled || alertStatus.checkpointSnoozed)) continue;
+                if (h.group === 'camera' && !s.cameraAlertsEnabled) continue;
+                if (h.group === 'hazard' && !s.hazardAlertsEnabled) continue;
                 const limit = h.maxspeed_kmh || s.defaultLimitKmh;
                 const speeding = h.group === 'camera' && motion.speedKmh > limit + s.speedToleranceKmh;
                 let action;
@@ -1551,14 +1643,23 @@ function createPersonalMapManager({ pushManager = null, getVoiceCall = () => nul
                 else action = s.hazardAction;
                 if (action === 'call') level = 'call';
                 if (action === 'none') continue;
+                if (level === 'call' && callHandled >= 1) continue;
+                if (level !== 'call' && softHandled >= 1) continue;
                 if (!dryRun && recentAlert(h.id, level, s.cooldownMin, nowMs)) continue;
                 if (level === 'call' && !dryRun && nowMs - state.lastCallTs < 90000) {
                     // Another call is already ringing — speak instead, once
                     action = 'voice';
                     level = 'soft';
-                    if (recentAlert(h.id, level, s.cooldownMin, nowMs)) continue;
+                    if (softHandled >= 1 || recentAlert(h.id, level, s.cooldownMin, nowMs)) continue;
                 }
-                if (s.useRoadCheck && (h.group === 'camera' || level === 'call') && !dryRun) {
+                // Global earphone/motorcycle anti-spam gap for non-critical spoken alerts
+                if (level !== 'call' && action === 'voice' && !dryRun && recentGlobalVoiceAlert(s.voiceMinGapSec, nowMs)) {
+                    continue;
+                }
+                const needRoadCheck = s.useRoadCheck && !dryRun && (
+                    h.group === 'camera' || level === 'call' || (h.group === 'checkpoint' && s.checkpointRoadCheck)
+                );
+                if (needRoadCheck) {
                     const onRoad = await confirmOnRoad(fix, h, motion.bearing);
                     if (!onRoad) continue;
                 }
@@ -1569,6 +1670,7 @@ function createPersonalMapManager({ pushManager = null, getVoiceCall = () => nul
                 };
                 if (!dryRun) {
                     if (level === 'call') state.lastCallTs = nowMs;
+                    if (level !== 'call' && action === 'voice') state.lastVoiceAlertTs = nowMs;
                     entry.result = await dispatch({
                         action,
                         title: msg.title,
@@ -1581,7 +1683,8 @@ function createPersonalMapManager({ pushManager = null, getVoiceCall = () => nul
                     entry.id = logAlert(entry);
                 }
                 result.actions.push({ ...entry, title: msg.title, speeding });
-                handled += 1;
+                if (level === 'call') callHandled += 1;
+                else softHandled += 1;
             }
         }
 
@@ -1592,9 +1695,15 @@ function createPersonalMapManager({ pushManager = null, getVoiceCall = () => nul
             if (key && key !== state.lastCityKey) {
                 const prevKey = state.lastCityKey;
                 if (!dryRun) { state.lastCityKey = key; kvSet('last_city', key); }
-                if (prevKey && (dryRun || !recentAlert(`city:${key}`, 'soft', 240, nowMs))) {
+                if (prevKey && (dryRun || (!recentAlert(`city:${key}`, 'soft', 240, nowMs) && !recentGlobalVoiceAlert(Math.min(45, s.voiceMinGapSec || 0), nowMs)))) {
                     const radius = s.cityBriefingRadiusKm * 1000;
-                    const near = listHazards({}).filter((h) => h.alert && haversineMeters(town.lat, town.lng, h.lat, h.lng) <= radius);
+                    const near = listHazards({}).filter((h) => {
+                        if (!h.alert) return false;
+                        if (h.group === 'checkpoint' && !alertStatus.checkpointActive) return false;
+                        if (h.group === 'camera' && !alertStatus.cameraActive) return false;
+                        if (h.group === 'hazard' && !alertStatus.hazardActive) return false;
+                        return haversineMeters(town.lat, town.lng, h.lat, h.lng) <= radius;
+                    });
                     if (near.length) {
                         const cams = near.filter((h) => h.group === 'camera').length;
                         const cps = near.filter((h) => h.group === 'checkpoint');
@@ -1610,6 +1719,7 @@ function createPersonalMapManager({ pushManager = null, getVoiceCall = () => nul
                             : `เข้าเขต${town.name_th}แล้วครับ ในรัศมี ${s.cityBriefingRadiusKm} กิโลเมตรมี${parts.join(' ')} บ่าวจะเตือนก่อนถึงแต่ละจุดครับ`;
                         const entry = { ts: nowMs, kind: 'city_brief', level: 'soft', refId: `city:${key}`, action: 'voice', lat: fix.lat, lng: fix.lng, message: text, speedKmh: motion.speedKmh };
                         if (!dryRun) {
+                            state.lastVoiceAlertTs = nowMs;
                             entry.result = await dispatch({ action: 'voice', title: `🏙️ เข้าเขต${town.name_th}`, text, tag: `map-city-${town.name_th}` }).catch((e) => ({ ok: false, error: e.message }));
                             entry.id = logAlert(entry);
                         }
@@ -1702,15 +1812,17 @@ function createPersonalMapManager({ pushManager = null, getVoiceCall = () => nul
 
     function liveSnapshot() {
         const fx = latestFix();
-        if (!fx) return { ok: true, fix: null, driving: drivingHint() };
+        const alertStatus = computeAlertStatus();
+        if (!fx) return { ok: true, fix: null, driving: drivingHint(), alertStatus };
         const motion = deriveMotion({ ts: fx.ts, lat: fx.lat, lng: fx.lng, speedMps: fx.speed_mps, bearing: fx.bearing });
-        const ahead = motion.bearing != null ? findHazardsAhead({ lat: fx.lat, lng: fx.lng, bearing: motion.bearing }) : [];
+        const ahead = motion.bearing != null ? findHazardsAhead({ lat: fx.lat, lng: fx.lng, bearing: motion.bearing, speedKmh: motion.speedKmh }) : [];
         const place = placeLabel(fx.lat, fx.lng);
         return {
             ok: true,
             fix: { ...fx, ageSec: Math.round((Date.now() - fx.ts) / 1000), label: place.label },
             motion: { ...motion, direction_th: motion.bearing != null ? bearingToCardinal(motion.bearing).th : null },
             driving: drivingHint(),
+            alertStatus,
             ahead: ahead.slice(0, 6),
             ongoingTrip: ongoingTrip(),
         };
@@ -1806,8 +1918,45 @@ function createPersonalMapManager({ pushManager = null, getVoiceCall = () => nul
                 const r = await share.revoke(args.token || 'all');
                 return { ok: true, revoked: r.revoked, message: r.revoked ? `ยกเลิกลิงก์แชร์ตำแหน่งแล้ว ${r.revoked} ลิงก์ครับ` : 'ไม่มีลิงก์ที่ต้องยกเลิกครับ' };
             }
+            case 'set_alerts': {
+                const target = String(args.target || 'checkpoint').toLowerCase();
+                const patch = {};
+                if (args.snooze_min != null && Number(args.snooze_min) > 0) {
+                    patch.checkpointSnoozeMin = Number(args.snooze_min);
+                } else if (target === 'all') {
+                    patch.alertsEnabled = args.enabled !== false;
+                } else if (target === 'camera') {
+                    patch.cameraAlertsEnabled = args.enabled !== false;
+                } else if (target === 'hazard') {
+                    patch.hazardAlertsEnabled = args.enabled !== false;
+                } else {
+                    patch.checkpointAlertsEnabled = args.enabled !== false;
+                }
+                const out = applyQuickAlertToggle(patch);
+                const st = out.alertStatus;
+                const isTeng = personaManager.getActivePersonaId() === 'aiteng';
+                let msg = '';
+                if (patch.checkpointSnoozeMin) {
+                    msg = isTeng
+                        ? `พักเสียงเตือนด่านตรวจให้แล้ว ${patch.checkpointSnoozeMin} นาที (ถึง ${st.checkpointSnoozeUntilHHMM} น.) ขี่มอเตอร์ไซค์สบายหูได้เลยมึง!`
+                        : `พักการแจ้งเตือนด่านตรวจไว้ ${patch.checkpointSnoozeMin} นาที (ถึง ${st.checkpointSnoozeUntilHHMM} น.) แล้วครับ`;
+                } else if (target === 'all') {
+                    msg = st.alertsEnabled
+                        ? (isTeng ? 'เปิดระบบเตือนขับรถทั้งหมดให้แล้วโว้ย!' : 'เปิดระบบแจ้งเตือนขณะขับรถทั้งหมดแล้วครับ')
+                        : (isTeng ? 'ปิดระบบเตือนขับรถทั้งหมดให้แล้ว เงียบสนิทแน่นอน!' : 'ปิดระบบแจ้งเตือนขณะขับรถทั้งหมดแล้วครับ');
+                } else if (target === 'camera') {
+                    msg = st.cameraEnabled
+                        ? (isTeng ? 'เปิดเตือนกล้องจับความเร็วให้แล้ว!' : 'เปิดแจ้งเตือนกล้องจับความเร็วแล้วครับ')
+                        : (isTeng ? 'ปิดเตือนกล้องจับความเร็วให้แล้ว!' : 'ปิดแจ้งเตือนกล้องจับความเร็วแล้วครับ');
+                } else {
+                    msg = st.checkpointEnabled
+                        ? (isTeng ? 'เปิดแจ้งเตือนด่านตรวจให้แล้วนะมึง!' : 'เปิดการแจ้งเตือนด่านตรวจแล้วครับ')
+                        : (isTeng ? 'ปิดแจ้งเตือนด่านตรวจให้แล้ว ขับมอเตอร์ไซค์สบายหูเลยมึง!' : 'ปิดการแจ้งเตือนด่านตรวจแล้วครับ');
+                }
+                return { ok: true, alertStatus: st, settings: out.settings, message: msg };
+            }
             default:
-                return { ok: false, error: 'action ต้องเป็น hazards_ahead | route_hazards | plan_departure | add_hazard_here | save_place_here | recent_trips | nearby_pins | share_location | list_shares | revoke_share' };
+                return { ok: false, error: 'action ต้องเป็น hazards_ahead | route_hazards | plan_departure | add_hazard_here | save_place_here | recent_trips | nearby_pins | share_location | list_shares | revoke_share | set_alerts' };
         }
     }
 
@@ -1945,6 +2094,8 @@ function createPersonalMapManager({ pushManager = null, getVoiceCall = () => nul
         liveSnapshot,
         routeScan,
         planDeparture,
+        applyQuickAlertToggle,
+        getAlertStatus: computeAlertStatus,
         getChatHistory: getAiChatHistory,
         saveChatMessage: saveAiChatMessage,
         kvGet,
@@ -1963,9 +2114,11 @@ function createPersonalMapManager({ pushManager = null, getVoiceCall = () => nul
             if (await share.handle(req, res, p, url, { sendJson, readJsonBody })) return true;
             if (req.method === 'GET' && p === '/api/map/state') {
                 const persona = personaManager.getActivePersona ? personaManager.getActivePersona() : { id: 'wahid', name: 'วาฮิด', emoji: '🎩' };
+                const s = getSettings();
                 sendJson(res, 200, {
                     ok: true,
-                    settings: getSettings(),
+                    settings: s,
+                    alertStatus: computeAlertStatus(s),
                     categories: HAZARD_CATEGORIES,
                     tripCategories: TRIP_CATEGORIES,
                     stats: stats(),
@@ -1973,6 +2126,11 @@ function createPersonalMapManager({ pushManager = null, getVoiceCall = () => nul
                     pace: personalPaceFactor(),
                     activePersona: { id: persona.id, name: persona.name, emoji: persona.emoji },
                 });
+                return true;
+            }
+            if (req.method === 'POST' && p === '/api/map/alerts/quick') {
+                const b = await body();
+                sendJson(res, 200, applyQuickAlertToggle(b));
                 return true;
             }
             if (req.method === 'GET' && p === '/api/map/diagnostics') {
@@ -2165,8 +2323,13 @@ function createPersonalMapManager({ pushManager = null, getVoiceCall = () => nul
                 return true;
             }
             if (p === '/api/map/settings') {
-                if (req.method === 'POST') { sendJson(res, 200, { ok: true, settings: updateSettings(await body()) }); return true; }
-                sendJson(res, 200, { ok: true, settings: getSettings() });
+                if (req.method === 'POST') {
+                    const next = updateSettings(await body());
+                    sendJson(res, 200, { ok: true, settings: next, alertStatus: computeAlertStatus(next) });
+                    return true;
+                }
+                const cur = getSettings();
+                sendJson(res, 200, { ok: true, settings: cur, alertStatus: computeAlertStatus(cur) });
                 return true;
             }
             if (req.method === 'GET' && p === '/api/map/alerts') {
@@ -2256,6 +2419,8 @@ module.exports = {
     getSettings,
     updateSettings,
     sanitizeSettings,
+    computeAlertStatus,
+    applyQuickAlertToggle,
     listHazards,
     getHazard,
     upsertHazard,

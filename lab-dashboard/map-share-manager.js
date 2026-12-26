@@ -22,7 +22,7 @@ const { execFile } = require('child_process');
 
 const personalDb = require('./personal-db-manager');
 
-const { ensureDb, haversineMeters, getCachedGeocode, loadThaiPlaces, bearingToCardinal } = personalDb;
+const { ensureDb, haversineMeters, calculateBearingDeg, getCachedGeocode, loadThaiPlaces, bearingToCardinal } = personalDb;
 
 const SHARE_PORT = parseInt(process.env.MAP_SHARE_PORT || '8191', 10);
 const FUNNEL_PORT = parseInt(process.env.MAP_SHARE_FUNNEL_PORT || '10000', 10);
@@ -189,9 +189,11 @@ function publicView(token, { nowMs = Date.now(), countView = false } = {}) {
     if (speedKmh == null || bearing == null) {
         const prev = db().prepare(`SELECT ts, lat, lng FROM phone_telemetry WHERE lat IS NOT NULL AND ts < ? AND ts >= ?
             ORDER BY ts DESC LIMIT 1`).get(fx.ts, fx.ts - 5 * 60000);
-        if (prev && speedKmh == null) {
+        if (prev) {
+            const distM = haversineMeters(prev.lat, prev.lng, fx.lat, fx.lng);
             const dt = (fx.ts - prev.ts) / 1000;
-            if (dt > 0) speedKmh = (haversineMeters(prev.lat, prev.lng, fx.lat, fx.lng) / dt) * 3.6;
+            if (speedKmh == null && dt > 0) speedKmh = (distM / dt) * 3.6;
+            if (bearing == null && distM >= 15) bearing = calculateBearingDeg(prev.lat, prev.lng, fx.lat, fx.lng);
         }
     }
     if (ageSec > 600) speedKmh = null; // พิกัดเก่า ความเร็วไม่มีความหมาย

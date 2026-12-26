@@ -27,7 +27,8 @@ const USAGE = `personal-map — แผนที่ส่วนตัวของ
   personal-map trips [--days N]                  ทริปย้อนหลัง
   personal-map analytics [--days N]              สถิติการเดินทาง + ค่าน้ำมัน + คะแนนขับ
   personal-map diagnostics                       ตรวจสุขภาพระบบจับตำแหน่ง & Geofence (หมุดซ้ำ/แอป)
-  personal-map ask "<คำถาม>"                     ถาม AI Map Copilot (เส้นทาง/ทริป/จุดเสี่ยง)
+  personal-map ask "<คำถาม>"                     ถาม AI Map Copilot (เส้นทาง/ทริป/จุดเสี่ยง/สั่งเปิด-ปิดด่าน)
+  personal-map checkpoint <on|off|snooze> [นาที] เปิด/ปิด/พักเสียงแจ้งเตือนด่านตรวจทันที (เช่น snooze 60)
   personal-map alerts [--limit N]                ประวัติการเตือน
   personal-map osm-import [--scope th|south]     นำเข้ากล้อง/ด่านจาก OpenStreetMap
   personal-map share [ชั่วโมง] [--label X] [--trail นาที] [--no-speed]
@@ -126,6 +127,7 @@ function printOut(cmd, r) {
             for (const t of r.trips) console.log(`${t.date} ${t.start}-${t.end} · ${t.from} → ${t.to} · ${t.km} กม. ${t.min} นาที · สูงสุด ${Math.round(t.max_kmh || 0)} กม./ชม.`);
             if (!r.trips.length) console.log('ยังไม่มีทริปในช่วงนี้');
             return;
+        case 'checkpoint': console.log(`✅ ${r.message || JSON.stringify(r.alertStatus)}`); return;
         case 'alerts':
             for (const a of r.alerts) console.log(`${a.date} ${a.hhmm} [${a.kind}/${a.action}] ${a.message}`);
             if (!r.alerts.length) console.log('ยังไม่มีการเตือน');
@@ -180,6 +182,24 @@ async function main() {
         case 'analytics': r = await call('analytics', { days: opt.days != null ? Number(opt.days) : 30 }, { path: `/api/map/trips/analytics?days=${Number(opt.days) || 30}` }); break;
         case 'diagnostics': r = await call('diagnostics', {}, { path: '/api/map/diagnostics' }); break;
         case 'ask': r = await call('ask', { message: pos.slice(1).join(' ') }, { path: '/api/map/ai/ask', body: { message: pos.slice(1).join(' ') } }); break;
+        case 'checkpoint': {
+            const mode = String(pos[1] || '').toLowerCase();
+            if (mode === 'off' || mode === '0' || mode === 'mute') {
+                r = await call('tool', { action: 'set_alerts', target: 'checkpoint', enabled: false });
+            } else if (mode === 'on' || mode === '1' || mode === 'unmute') {
+                r = await call('tool', { action: 'set_alerts', target: 'checkpoint', enabled: true });
+            } else if (mode === 'snooze' || mode === 'pause') {
+                const mins = Number(pos[2] || opt.min || 60);
+                r = await call('tool', { action: 'set_alerts', target: 'checkpoint', snooze_min: mins });
+            } else {
+                r = await call('live', {}, { path: '/api/map/state' });
+                if (r && r.alertStatus) {
+                    const st = r.alertStatus;
+                    r = { ok: true, alertStatus: st, message: `เตือนด่านตรวจ: ${st.checkpointActive ? 'เปิด' : st.checkpointSnoozed ? `พักถึง ${st.checkpointSnoozeUntilHHMM} น.` : 'ปิด'} · เตือนกล้อง: ${st.cameraActive ? 'เปิด' : 'ปิด'}` };
+                }
+            }
+            break;
+        }
         case 'alerts': r = await call('alerts', { limit: opt.limit || 20 }, { path: `/api/map/alerts?limit=${Number(opt.limit) || 20}` }); break;
         case 'osm-import': r = await call('osm-import', { scope: opt.scope || 'th' }, { path: '/api/map/osm-import', body: { scope: opt.scope || 'th' } }); break;
         case 'share':

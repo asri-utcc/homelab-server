@@ -421,11 +421,14 @@ const TOOL_DECLS = [
     },
     {
         name: 'personal_map',
-        description: 'แผนที่ส่วนตัวของนายท่าน: กล้องจับความเร็ว/ด่านตรวจข้างหน้า, สแกนกล้อง/ด่านตลอดเส้นทางขาไป-ขากลับ (ตามถนนจริง OSRM), คำนวณเวลาที่ควรออกเดินทางให้ถึงตามเวลา (+ตั้งโทรเตือน), ปักหมุดกล้อง/ด่าน/สถานที่ ณ ตำแหน่งปัจจุบัน, ดูทริปย้อนหลัง, จุดเสี่ยงรอบเมือง, สร้าง/ยกเลิกลิงก์แชร์ตำแหน่งสดแบบหมดอายุเองให้ครอบครัว',
+        description: 'แผนที่ส่วนตัวของนายท่าน: กล้องจับความเร็ว/ด่านตรวจข้างหน้า, เปิด/ปิดหรือพักการแจ้งเตือนด่านตรวจ/กล้อง, สแกนกล้อง/ด่านตลอดเส้นทางขาไป-ขากลับ (ตามถนนจริง OSRM), คำนวณเวลาที่ควรออกเดินทางให้ถึงตามเวลา (+ตั้งโทรเตือน), ปักหมุดกล้อง/ด่าน/สถานที่ ณ ตำแหน่งปัจจุบัน, ดูทริปย้อนหลัง, จุดเสี่ยงรอบเมือง, สร้าง/ยกเลิกลิงก์แชร์ตำแหน่งสดแบบหมดอายุเองให้ครอบครัว',
         parameters: {
             type: 'OBJECT',
             properties: {
-                action: { type: 'STRING', enum: ['hazards_ahead', 'route_hazards', 'plan_departure', 'add_hazard_here', 'save_place_here', 'recent_trips', 'nearby_pins', 'share_location', 'list_shares', 'revoke_share'], description: 'สิ่งที่ต้องการ' },
+                action: { type: 'STRING', enum: ['hazards_ahead', 'route_hazards', 'plan_departure', 'add_hazard_here', 'save_place_here', 'recent_trips', 'nearby_pins', 'share_location', 'list_shares', 'revoke_share', 'set_alerts'], description: 'สิ่งที่ต้องการ' },
+                target: { type: 'STRING', enum: ['checkpoint', 'camera', 'hazard', 'all'], description: 'ประเภทการแจ้งเตือนที่ต้องการเปิด/ปิด (set_alerts ค่าเริ่มต้น checkpoint)' },
+                enabled: { type: 'BOOLEAN', description: 'true=เปิด, false=ปิด (set_alerts)' },
+                snooze_min: { type: 'INTEGER', description: 'พักเตือนด่านตรวจชั่วคราวกี่นาที เช่น 30, 60, 120 (set_alerts)' },
                 from: { type: 'STRING', description: 'ต้นทาง (ค่าเริ่มต้น = ตำแหน่งปัจจุบัน) เช่น "นราธิวาส", "บ้าน", ชื่อหมุดที่บันทึกไว้' },
                 to: { type: 'STRING', description: 'ปลายทาง เช่น "นราธิวาส", "ยะลา", "บ้านน้า", "หาดใหญ่"' },
                 round_trip: { type: 'BOOLEAN', description: 'สแกนขากลับด้วย (route_hazards)' },

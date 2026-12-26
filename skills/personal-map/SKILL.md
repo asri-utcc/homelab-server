@@ -16,7 +16,7 @@ departure planning and live in-car alerts.
 - API (local, no auth needed from homelab): `http://172.17.0.1:8090/api/map/*`
   (`state`, `diagnostics`, `geofence`, `geofence/mute`, `pins`, `hazards`, `hazards/here`, `hazards/feedback`,
   `osm-import`, `trips`, `trips/analytics`, `trips/<id>` GET/PATCH/DELETE, `trips/rebuild`, `live`, `route-scan`,
-  `plan-departure`, `search`, `settings`, `alerts`, `export` JSON/GPX, `import`, `ai/ask`, `ai/history`,
+  `plan-departure`, `search`, `settings`, `alerts`, `alerts/quick`, `export` JSON/GPX, `import`, `ai/ask`, `ai/history`,
   `ai/insights`, `ai/route-brief`, `ai/enrich-trip`, `simulate`, `test-alert`, `tool`, `share` GET/POST/DELETE).
 - Phone ingest: `POST /api/mobile/telemetry` (every 15 min) and `POST /api/mobile/location` (Driving Mode batches
   every ~4 s from Homelab Android ≥ v1.6.0). Every fix runs the alert engine.
@@ -33,6 +33,7 @@ departure planning and live in-car alerts.
 | บันทึกตำแหน่งนี้เป็นสถานที่ | `timeout 30 personal-map place "บ้านน้า" --category family --notes "ซื้อของฝาก"` |
 | จุดเสี่ยงรอบเมือง | `timeout 60 personal-map near "นราธิวาส" --radius 15` |
 | ทริปย้อนหลัง | `timeout 30 personal-map trips --days 7` |
+| เปิด/ปิด/พักเตือนด่านตรวจ | `timeout 30 personal-map checkpoint on\|off\|snooze 60` |
 | ประวัติการเตือน | `timeout 30 personal-map alerts` |
 | อัปเดตข้อมูล OSM | `timeout 150 personal-map osm-import` |
 | แชร์ตำแหน่งสดให้ครอบครัว (ลิงก์หมดอายุเอง) | `timeout 60 personal-map share 2 --label "กำลังกลับบ้าน" [--trail 30] [--no-speed]` |
@@ -43,17 +44,13 @@ text (Nominatim fallback). Always mention the km-mark (`กม. X`) and name/are
 when a route had none. Pin settings or bulk edits → point นายท่าน to `/map`.
 
 ## How live alerts work (explain when asked)
-1. Each new GPS fix → `findHazardsAhead`: active pins within 2 km (cameras) / 3 km (checkpoints) inside ±40° of the
-   travel direction, matching the camera's enforced direction (`heading_deg`).
-2. Cameras are confirmed with OSRM (route distance ≤ 1.5× straight line) so cameras on a parallel road are ignored.
-3. Speed > limit (pin `maxspeed_kmh` or default 90) + tolerance → **phone call** (`triggerOutboundCall`, urgency
-   critical, category `speedCamera`, bypasses quiet hours). Within the limit → short spoken warning (native
-   notification with `extra.speak`, read aloud by the Android app). Checkpoints → spoken warning.
-4. Cooldown 15 min per pin; soft warning can escalate once to a call if นายท่าน then speeds up.
-5. Entering a city (tier ≤ 2 within 7 km) → spoken summary of checkpoints/cameras within 12 km. Arriving at a saved
-   place with notes → spoken reminder of the notes.
-6. Driving Mode: server hint `driving.active` in telemetry responses; the app switches to GPS every 2 s when speed
-   ≥ 20 km/h, the car Bluetooth (names set in `/map` → ⚙️) connects, or the server says so; exits after 5 min idle.
+1. Each new GPS fix → `findHazardsAhead`: active pins within 2 km (cameras) / up to 3 km (checkpoints; speed-adaptive `smartLookahead` caps to 1.2 km when riding `<45 km/h` in town and 2 km `<70 km/h`) inside ±40° of the travel direction, matching the camera's enforced direction (`heading_deg`).
+2. Both cameras AND checkpoints are confirmed with OSRM (`useRoadCheck` + `checkpointRoadCheck`, route distance ≤ 1.5× straight line) so points on parallel/side roads are ignored.
+3. Speed > limit (pin `maxspeed_kmh` or default 90) + tolerance → **phone call** (`triggerOutboundCall`, urgency critical, category `speedCamera`, bypasses quiet hours). Within the limit → short spoken warning (native notification with `extra.speak`, read aloud by the Android app). Checkpoints → spoken warning (can be toggled ON/OFF or snoozed 30m/1h/2h in 1 tap from `/map` HUD/Live tab, AI Copilot, CLI, or Voice Call `set_alerts`).
+4. Cooldown 15 min per pin + global anti-spam `voiceMinGapSec` (default 90 s, max 1 soft voice alert per GPS fix) so earphones never get spammed 2–3 times in a row; soft camera warning can escalate once to a call if speeding up.
+5. Entering a city (tier ≤ 2 within 7 km) → spoken summary of active (non-muted) checkpoints/cameras within 12 km. Arriving at a saved place with notes → spoken reminder of the notes.
+6. Driving Mode: server hint `driving.active` in telemetry responses; the app switches to GPS every 2 s when speed ≥ 20 km/h, the car Bluetooth (names set in `/map` → ⚙️) connects, or the server says so; exits after 5 min idle.
+7. Built-in 9:16 mobile video guide: embedded directly in `/map` (`🎬 คู่มือ` button → `/media/personal-map-guide-mobile.mp4` via `public/map-guide-modal.js`).
 
 ## Notes / limits
 - OSM data for Thailand: ~340 points (mostly military/police checkpoints, few cameras) — auto-refresh weekly; pins

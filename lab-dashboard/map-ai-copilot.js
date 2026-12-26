@@ -147,6 +147,31 @@ function detectRouteIntent(message) {
     return { to, arriveBy, roundTrip };
 }
 
+// Detect quick control intents like "ปิดเตือนด่าน", "เปิดเตือนด่าน", "พักเตือนด่าน 1 ชม."
+function detectControlIntent(message) {
+    const msg = String(message || '').trim();
+    if (!msg) return null;
+    const isCheckpoint = /ด่าน|ด่านตรวจ|ด่านตำรวจ/.test(msg);
+    const isCamera = /กล้อง/.test(msg);
+    const isAll = /เตือนทั้งหมด|แจ้งเตือนทั้งหมด|เตือนขับรถ|ระบบเตือน/.test(msg);
+    if (!isCheckpoint && !isCamera && !isAll) return null;
+
+    // Snooze pattern: "พักเตือนด่าน 30 นาที" / "ปิดเตือนด่าน 1 ชม." / "ปิดด่าน 2 ชั่วโมง"
+    const mSnooze = msg.match(/(?:พัก|หยุด|(?<!เ)ปิด|เงียบ)[^0-9]{0,20}(\d{1,3})\s*(นาที|ชม\.?|ชั่วโมง)/);
+    if (mSnooze && isCheckpoint) {
+        const n = Number(mSnooze[1]);
+        const mins = /ชม|ชั่วโมง/.test(mSnooze[2]) ? n * 60 : n;
+        if (mins > 0) return { type: 'snooze_checkpoint', minutes: Math.min(1440, mins) };
+    }
+    const wantOff = /(?:(?<!เ)ปิด|หยุด|เงียบ|งด|ไม่ต้องเตือน|เลิกเตือน|ไม่เอาเตือน)/.test(msg);
+    const wantOn = /(?:เปิด|เริ่มเตือน|กลับมาเตือน|เอาเตือน)/.test(msg);
+    if (wantOff === wantOn) return null; // ambiguous or pure question (e.g. "มีด่านไหม")
+    if (isCheckpoint && !isCamera && !isAll) return { type: 'toggle', target: 'checkpoint', enabled: wantOn };
+    if (isCamera && !isCheckpoint && !isAll) return { type: 'toggle', target: 'camera', enabled: wantOn };
+    if (isAll) return { type: 'toggle', target: 'all', enabled: wantOn };
+    return null;
+}
+
 function createMapAiCopilot({
     getDiagnostics,
     getTripAnalytics,
@@ -158,6 +183,8 @@ function createMapAiCopilot({
     liveSnapshot,
     routeScan,
     planDeparture,
+    applyQuickAlertToggle,
+    getAlertStatus,
     getChatHistory,
     saveChatMessage,
     kvGet,
@@ -362,6 +389,54 @@ function createMapAiCopilot({
         const places = listPlaces();
         const trips = listTrips({ days: 30, limit: 12 });
 
+        // 0) Direct control intents: toggle/snooze checkpoint or camera alerts right from AI chat!
+        const ctrl = detectControlIntent(q);
+        if (ctrl && typeof applyQuickAlertToggle === 'function') {
+            let out = null;
+            if (ctrl.type === 'snooze_checkpoint') {
+                out = applyQuickAlertToggle({ checkpointSnoozeMin: ctrl.minutes });
+            } else if (ctrl.target === 'checkpoint') {
+                out = applyQuickAlertToggle({ checkpointAlertsEnabled: ctrl.enabled });
+            } else if (ctrl.target === 'camera') {
+                out = applyQuickAlertToggle({ cameraAlertsEnabled: ctrl.enabled });
+            } else if (ctrl.target === 'all') {
+                out = applyQuickAlertToggle({ alertsEnabled: ctrl.enabled });
+            }
+            if (out && out.ok) {
+                const st = out.alertStatus;
+                let reply = '';
+                if (ctrl.type === 'snooze_checkpoint') {
+                    reply = isTeng
+                        ? `จัดให้แล้วโว้ย! กูพักเสียงเตือนด่านตรวจให้ ${ctrl.minutes} นาที (ถึง ${st.checkpointSnoozeUntilHHMM} น.) ขี่รถสบายหูได้เลย เดี๋ยวครบเวลามันเปิดคืนให้เอง!`
+                        : `พักการแจ้งเตือนด่านตรวจให้แล้ว ${ctrl.minutes} นาที (ถึงเวลา ${st.checkpointSnoozeUntilHHMM} น.) ครับ`;
+                } else if (ctrl.target === 'checkpoint') {
+                    reply = ctrl.enabled
+                        ? (isTeng ? 'เปิดเสียงแจ้งเตือนด่านตรวจให้แล้วนะมึง (ระบบกันเตือนรัว + เช็กถนนจริง OSRM ทำงานพร้อมกัน!)' : 'เปิดการแจ้งเตือนด่านตรวจเรียบร้อยแล้วครับ')
+                        : (isTeng ? 'ปิดแจ้งเตือนด่านตรวจให้แล้วโว้ย! ขี่มอเตอร์ไซค์ใส่หูฟังสบายหูได้เลย ส่วนเตือนกล้องจับความเร็วยังเปิดดูแลให้เหมือนเดิมนะมึง' : 'ปิดการแจ้งเตือนด่านตรวจเรียบร้อยแล้วครับ ส่วนเตือนกล้องจับความเร็วยังคงทำงานตามปกติครับ');
+                } else if (ctrl.target === 'camera') {
+                    reply = ctrl.enabled
+                        ? (isTeng ? 'เปิดแจ้งเตือนกล้องจับความเร็วให้แล้วโว้ย!' : 'เปิดการแจ้งเตือนกล้องจับความเร็วแล้วครับ')
+                        : (isTeng ? 'ปิดแจ้งเตือนกล้องจับความเร็วให้แล้ว ระวังเท้าขวาตัวเองด้วยนะมึง!' : 'ปิดการแจ้งเตือนกล้องจับความเร็วแล้วครับ');
+                } else {
+                    reply = ctrl.enabled
+                        ? (isTeng ? 'เปิดระบบเตือนขับรถทั้งหมดให้แล้วโว้ย!' : 'เปิดระบบแจ้งเตือนขณะขับรถทั้งหมดแล้วครับ')
+                        : (isTeng ? 'ปิดระบบเตือนขับรถทั้งหมดให้แล้ว เงียบกริบแน่นอน!' : 'ปิดระบบแจ้งเตือนขณะขับรถทั้งหมดแล้วครับ');
+                }
+                const mapAction = { type: 'settings_updated', settings: out.settings, alertStatus: st };
+                if (typeof saveChatMessage === 'function') {
+                    saveChatMessage('user', q);
+                    saveChatMessage('assistant', reply, mapAction);
+                }
+                return {
+                    ok: true,
+                    reply,
+                    source: 'map-control',
+                    persona: { id: persona.id, name: persona.name, emoji: persona.emoji },
+                    mapAction,
+                };
+            }
+        }
+
         // Execute live route / departure tools when user asks about going somewhere
         let mapAction = null;
         let toolContext = null;
@@ -394,6 +469,7 @@ function createMapAiCopilot({
                 driving: live.driving && live.driving.active,
                 ahead: (live.ahead || []).map((h) => `${h.category_th} ${h.name || ''} (${h.distance_m}m)`),
             } : null,
+            alertStatus: typeof getAlertStatus === 'function' ? getAlertStatus() : (live.alertStatus || null),
             diagnostics: {
                 appVersion: diag.telemetry && diag.telemetry.appVersion,
                 overlaps: (diag.geofence && diag.geofence.overlaps) || [],
@@ -467,7 +543,8 @@ function createMapAiCopilot({
         enrichTrip,
         ask,
         detectRouteIntent,
+        detectControlIntent,
     };
 }
 
-module.exports = { createMapAiCopilot, detectRouteIntent };
+module.exports = { createMapAiCopilot, detectRouteIntent, detectControlIntent };

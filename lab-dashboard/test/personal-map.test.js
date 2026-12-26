@@ -104,7 +104,7 @@ async function run() {
         assert.equal(calls.length, 1);
         assert.equal(calls[0].urgency, 'critical');
         assert.equal(calls[0].category, 'speedCamera');
-        assert.match(calls[0].summary, /ชะลอ/);
+        assert.match(calls[0].summary, /ชะลอ|เหยียบเบรก/);
         assert.ok(!r.actions.some((a) => a.refId === sideCam.id), 'parallel road camera filtered by OSRM check');
         const cpAction = r.actions.find((a) => a.refId === cp.id);
         assert.equal(cpAction.action, 'voice');
@@ -290,6 +290,74 @@ async function run() {
         const asked = await mgr.aiCopilot.ask({ message: 'สรุปการเดินทางให้หน่อย' });
         assert.equal(asked.ok, true);
         assert.ok(asked.reply.length > 5);
+    });
+
+    await check('checkpoint quick toggle, snooze, anti-spam voice gap, smartLookahead & AI control intent work', async () => {
+        db().exec('DELETE FROM map_alert_log');
+        // Add two nearby checkpoints along the same road (both within 1100 m)
+        const cpA = map.upsertHazard({ category: 'checkpoint', name: 'ด่าน A', lat: north(350), lng: BASE.lng });
+        const cpB = map.upsertHazard({ category: 'checkpoint', name: 'ด่าน B', lat: north(900), lng: BASE.lng });
+        const cpFar = map.upsertHazard({ category: 'checkpoint', name: 'ด่านไกล 2.1กม', lat: north(2100), lng: BASE.lng });
+        const cpSide = map.upsertHazard({ category: 'checkpoint', name: 'ด่านถนนคู่ขนาน', lat: north(500), lng: BASE.lng + 0.004 });
+
+        // Smart lookahead: at motorcycle town speed 30 km/h (<45), 2.1 km checkpoint is NOT in lookahead (<=1200m)
+        const aheadSlow = map.findHazardsAhead({ lat: BASE.lat, lng: BASE.lng, bearing: 0, speedKmh: 30 });
+        assert.ok(aheadSlow.some((h) => h.id === cpA.id), '350m checkpoint included at 30 km/h');
+        assert.ok(!aheadSlow.some((h) => h.id === cpFar.id), '2100m checkpoint excluded at 30 km/h');
+        const aheadFast = map.findHazardsAhead({ lat: BASE.lat, lng: BASE.lng, bearing: 0, speedKmh: 85 });
+        assert.ok(aheadFast.some((h) => h.id === cpFar.id), '2100m checkpoint included at 85 km/h');
+
+        // Anti-spam: 2 checkpoints ahead in the same fix only speak ONCE (not 2x in the same second!)
+        const { mgr, natives } = makeManager();
+        const t0 = Date.now();
+        const r1 = await mgr.evaluateFix({ ts: t0, lat: BASE.lat, lng: BASE.lng, speedKmh: 32, bearing: 0, simulated: true }, { nowMs: t0, force: true });
+        const voiceActions1 = r1.actions.filter((a) => a.action === 'voice');
+        assert.equal(voiceActions1.length, 1, 'at most 1 voice alert per fix');
+        assert.equal(voiceActions1[0].refId, cpA.id, 'nearest checkpoint speaks first');
+        assert.ok(!r1.actions.some((a) => a.refId === cpSide.id), 'parallel-road checkpoint dropped by OSRM road check');
+
+        // 30 seconds later (inside 90s voiceMinGapSec): second checkpoint cpB is suppressed!
+        const r2 = await mgr.evaluateFix({ ts: t0 + 30000, lat: north(200), lng: BASE.lng, speedKmh: 32, bearing: 0, simulated: true }, { nowMs: t0 + 30000, force: true });
+        assert.equal(r2.actions.length, 0, 'second checkpoint inside 90s gap does not spam earphones');
+
+        // 100 seconds later (past 90s voiceMinGapSec): cpB can now speak cleanly
+        const r3 = await mgr.evaluateFix({ ts: t0 + 100000, lat: north(350), lng: BASE.lng, speedKmh: 32, bearing: 0, simulated: true }, { nowMs: t0 + 100000, force: true });
+        assert.equal(r3.actions.filter((a) => a.refId === cpB.id).length, 1, 'cpB speaks after voiceMinGapSec passes');
+
+        // Quick toggle OFF silences checkpoints completely while keeping cameras enabled
+        const offRes = map.applyQuickAlertToggle({ checkpointAlertsEnabled: false }, t0 + 200000);
+        assert.equal(offRes.alertStatus.checkpointActive, false);
+        assert.equal(offRes.alertStatus.cameraActive, true);
+        db().exec('DELETE FROM map_alert_log');
+        const rOff = await mgr.evaluateFix({ ts: t0 + 300000, lat: BASE.lat, lng: BASE.lng, speedKmh: 32, bearing: 0, simulated: true }, { nowMs: t0 + 300000, force: true });
+        assert.equal(rOff.actions.filter((a) => a.kind === 'checkpoint').length, 0, 'no checkpoint alerts when toggled OFF');
+
+        // Timed snooze for 60 min silences checkpoints until snooze expires
+        const snRes = map.applyQuickAlertToggle({ checkpointSnoozeMin: 60 }, t0 + 300000);
+        assert.equal(snRes.alertStatus.checkpointSnoozed, true);
+        assert.equal(snRes.alertStatus.checkpointActive, false);
+        assert.equal(snRes.alertStatus.checkpointSnoozeMinLeft, 60);
+        const rSnooze = await mgr.evaluateFix({ ts: t0 + 310000, lat: BASE.lat, lng: BASE.lng, speedKmh: 32, bearing: 0, simulated: true }, { nowMs: t0 + 310000, force: true });
+        assert.equal(rSnooze.actions.filter((a) => a.kind === 'checkpoint').length, 0, 'no checkpoint alerts during snooze');
+
+        // AI Map Copilot direct control intent
+        const { detectControlIntent } = require('../map-ai-copilot');
+        assert.deepEqual(detectControlIntent('ปิดเตือนด่าน'), { type: 'toggle', target: 'checkpoint', enabled: false });
+        assert.deepEqual(detectControlIntent('เปิดเตือนด่านตรวจ'), { type: 'toggle', target: 'checkpoint', enabled: true });
+        assert.deepEqual(detectControlIntent('พักเตือนด่าน 1 ชม.'), { type: 'snooze_checkpoint', minutes: 60 });
+        assert.equal(detectControlIntent('ทางไปนราธิวาสมีด่านไหม'), null, 'question must not trigger toggle');
+
+        const aiCtrl = await mgr.aiCopilot.ask({ message: 'ปิดแจ้งเตือนด่านตรวจให้หน่อย' });
+        assert.equal(aiCtrl.ok, true);
+        assert.equal(aiCtrl.source, 'map-control');
+        assert.equal(aiCtrl.mapAction.type, 'settings_updated');
+        assert.equal(aiCtrl.mapAction.alertStatus.checkpointActive, false);
+
+        // Tool action set_alerts
+        const toolOn = await mgr.tool({ action: 'set_alerts', target: 'checkpoint', enabled: true });
+        assert.equal(toolOn.ok, true);
+        assert.equal(toolOn.alertStatus.checkpointActive, true);
+        assert.ok(natives.length >= 2);
     });
 
     console.log(`\npersonal-map: ${passed} checks passed`);

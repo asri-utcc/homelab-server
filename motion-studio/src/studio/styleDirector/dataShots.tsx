@@ -1159,10 +1159,22 @@ function normalizeSteps(scene: StudioScene): StudioStepItem[] {
       return { step: String(idx + 1).padStart(2, '0'), title: b };
     });
   }
-  return [
-    { step: '01', title: t.title || 'เริ่มต้นระบบ', detail: t.subtitle || undefined },
-    { step: '02', title: t.subtitle || 'ดำเนินการตามลำดับ', detail: 'ทำงานอัตโนมัติและตรวจสอบผลลัพธ์' },
+  const beats = Array.isArray(scene.direction?.beats)
+    ? scene.direction.beats.map((b) => String(b || '').trim()).filter(Boolean)
+    : [];
+  if (beats.length >= 2) {
+    return beats.slice(0, 4).map((b, idx) => ({
+      step: String(idx + 1).padStart(2, '0'),
+      title: b,
+    }));
+  }
+  const fallback: StudioStepItem[] = [
+    { step: '01', title: t.title || 'ประเด็นหลัก', detail: beats[0] || undefined },
   ];
+  if (t.subtitle && t.subtitle !== t.title) {
+    fallback.push({ step: '02', title: t.subtitle });
+  }
+  return fallback;
 }
 
 const DataStepsShot: React.FC<StyleShotArgs> = (props) => {

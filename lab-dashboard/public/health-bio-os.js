@@ -74,6 +74,7 @@
   let bio3dStage = null;
   let studio3dStage = null;
   let workoutGameCtrl = null;
+  let studioGameExKey = '';
   let bio3dSimRaf = null;
   let workoutPlayer = { active: false, exIdx: 0, setNum: 1, mode: 'work', timerSec: 0, interval: null, sound: true };
   let stopBreathingFn = null;
@@ -239,12 +240,21 @@
   function switchTab(tab) {
     const valid = ['command', 'studio', 'body', 'calls', 'settings', 'vault'];
     if (!valid.includes(tab)) tab = 'command';
+    const prevTab = activeTab;
     activeTab = tab;
     document.querySelectorAll('[data-bio-tab]').forEach((b) => b.classList.toggle('active', b.dataset.bioTab === tab));
     document.querySelectorAll('[data-bio-pane]').forEach((p) => p.classList.toggle('active', p.dataset.bioPane === tab));
     history.replaceState(null, '', `#${tab}`);
     if (tab === 'studio') {
-      setTimeout(() => { if (DASH) renderStudioTab(); }, 30);
+      window.WahidWakeLock?.acquire('desktop_studio_tab', 'สตูดิโอออกกำลังกาย');
+      setTimeout(() => { if (DASH) renderStudioTab(false); }, 30);
+    } else {
+      window.WahidWakeLock?.release('desktop_studio_tab');
+      if (!workoutGameCtrl?.isTimerRunning?.()) window.WahidWakeLock?.release('workout_game');
+      if (workoutPlayer.mode !== 'rest') window.WahidWakeLock?.release('desktop_workout_player');
+    }
+    if (prevTab === 'vault' && tab !== 'vault') {
+      stopPlayback();
     }
     if (tab === 'settings' && window.WahidSettingsStudio) {
       window.WahidSettingsStudio.load();
@@ -621,7 +631,7 @@
   // ═══════════════════════════════════════════════════════════════════════════
   // TAB 2: ANIMATED EXERCISE STUDIO & ACTIVITY
   // ═══════════════════════════════════════════════════════════════════════════
-  function renderStudioTab() {
+  function renderStudioTab(forceGameRemount = false) {
     const { weight: w, exerciseGuides: eg, overview: ov } = DASH;
     const phases = [
       { id: 1, label: 'Phase 1 · วางฐาน (สัปดาห์ 1–4)' },
@@ -636,7 +646,7 @@
         activePhaseView = Number(b.dataset.pickPhase);
         selectedExIdx = 0;
         stopWorkoutTimer();
-        renderStudioTab();
+        renderStudioTab(true);
       });
     });
 
@@ -707,20 +717,25 @@
     }
 
     // Mount Interactive Guided Workout Game Console right beside the 3D Avatar!
-    if (workoutGameCtrl) { try { workoutGameCtrl.destroy(); } catch (_) {} workoutGameCtrl = null; }
-    if (window.WahidGamify && $('studio-workout-game-host')) {
-      workoutGameCtrl = window.WahidGamify.mountWorkoutGameBar($('studio-workout-game-host'), {
-        exercise: cur,
-        onCelebrate: () => studio3dStage?.triggerCelebration(),
-        onSetCompleted: (j) => {
-          if (DASH && j.gamify) DASH.gamify = j.gamify;
-          if ($('gamify-arena-host') && j.gamify) window.WahidGamify.renderGamifyArena($('gamify-arena-host'), j.gamify);
-        },
-        onWaterSip: () => loadDashboard(),
-        onExerciseCompleted: () => {
-          toast(`🏆 จบท่า "${cur.name}" ครบทุกเซ็ตแล้วครับ! ไปท่าถัดไปได้เลย`);
-        },
-      });
+    // Preserve active rep/rest countdown across 45s auto-refresh if user stays on the same exercise
+    const keepRunningGame = !forceGameRemount && workoutGameCtrl && studioGameExKey === cur.animKey && workoutGameCtrl.isActive?.();
+    if (!keepRunningGame) {
+      if (workoutGameCtrl) { try { workoutGameCtrl.destroy(); } catch (_) {} workoutGameCtrl = null; }
+      studioGameExKey = cur.animKey;
+      if (window.WahidGamify && $('studio-workout-game-host')) {
+        workoutGameCtrl = window.WahidGamify.mountWorkoutGameBar($('studio-workout-game-host'), {
+          exercise: cur,
+          onCelebrate: () => studio3dStage?.triggerCelebration(),
+          onSetCompleted: (j) => {
+            if (DASH && j.gamify) DASH.gamify = j.gamify;
+            if ($('gamify-arena-host') && j.gamify) window.WahidGamify.renderGamifyArena($('gamify-arena-host'), j.gamify);
+          },
+          onWaterSip: () => loadDashboard(),
+          onExerciseCompleted: () => {
+            toast(`🏆 จบท่า "${cur.name}" ครบทุกเซ็ตแล้วครับ! ไปท่าถัดไปได้เลย`);
+          },
+        });
+      }
     }
     $('studio-hero-info').innerHTML = `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
@@ -750,7 +765,7 @@
         selectedExIdx = Number(card.dataset.selectEx);
         workoutPlayer.exIdx = selectedExIdx;
         workoutPlayer.setNum = 1;
-        renderStudioTab();
+        renderStudioTab(true);
       });
     });
 
@@ -1016,6 +1031,7 @@
     workoutPlayer.interval = null;
     workoutPlayer.active = false;
     workoutPlayer.mode = 'work';
+    window.WahidWakeLock?.release('desktop_workout_player');
   }
 
   $('btn-player-start')?.addEventListener('click', () => {
@@ -1024,6 +1040,7 @@
     if (!cur) return;
     workoutPlayer.active = true;
     workoutPlayer.mode = 'work';
+    window.WahidWakeLock?.acquire('desktop_workout_player', 'จับเวลาออกกำลังกาย');
     beep(740, 140);
     updateWorkoutPlayerHud(cur, list);
     toast(`🔥 เริ่มเซ็ตที่ ${workoutPlayer.setNum}: ${cur.name}`);
@@ -1037,6 +1054,7 @@
     workoutPlayer.active = true;
     workoutPlayer.mode = 'rest';
     workoutPlayer.timerSec = cur.restSec || 60;
+    window.WahidWakeLock?.acquire('desktop_workout_player', 'นับถอยหลังพักเซ็ต');
     beep(520, 120);
     updateWorkoutPlayerHud(cur, list);
     workoutPlayer.interval = setInterval(() => {
@@ -1052,7 +1070,7 @@
           selectedExIdx += 1;
           workoutPlayer.setNum = 1;
           toast(`✅ ครบทุกเซ็ต! ไปท่าถัดไป: ${list[selectedExIdx].name}`);
-          renderStudioTab();
+          renderStudioTab(true);
           return;
         } else {
           toast('🏆 ครบทุกท่าแล้วครับ! กดปุ่มบันทึกเวทได้เลย');
@@ -1068,7 +1086,7 @@
     stopWorkoutTimer();
     selectedExIdx = (selectedExIdx + 1) % list.length;
     workoutPlayer.setNum = 1;
-    renderStudioTab();
+    renderStudioTab(true);
   });
 
   $('btn-log-strength-done')?.addEventListener('click', async () => {
@@ -1601,6 +1619,7 @@
     const modal = $('sos-modal');
     if (!modal) return;
     modal.classList.add('open');
+    window.WahidWakeLock?.acquire('desktop_sos_modal', 'หิวดึก SOS');
     if (stopBreathingFn) stopBreathingFn();
     const sosKey = DASH?.coachSettings?.uiPreferences?.sosBreathing || '4-7-8';
     const proto = (DASH?.sosProtocols && DASH.sosProtocols[sosKey]) || null;
@@ -1612,6 +1631,7 @@
   }
   function closeCravingSos() {
     if (stopBreathingFn) { stopBreathingFn(); stopBreathingFn = null; }
+    window.WahidWakeLock?.release('desktop_sos_modal');
     $('sos-modal')?.classList.remove('open');
   }
   async function fetchSosAdvice(craving) {
@@ -1737,6 +1757,7 @@
   function stopPlayback() {
     if (playTimer) { clearInterval(playTimer); playTimer = null; }
     if (playMarker && travelMap) { travelMap.removeLayer(playMarker); playMarker = null; }
+    window.WahidWakeLock?.release('desktop_map_playback');
     $('map-play-hud')?.classList.remove('show');
     if ($('btn-map-play')) $('btn-map-play').textContent = '▶ เล่นเส้นทาง';
   }
@@ -1744,6 +1765,7 @@
     if (!travelData || !travelData.points || travelData.points.length < 2) return toast('ℹ️ วันนี้มีพิกัดน้อยกว่า 2 จุดครับ');
     if (playTimer) { stopPlayback(); return; }
     initTravelMap();
+    window.WahidWakeLock?.acquire('desktop_map_playback', 'เล่นเส้นทาง GPS');
     const pts = travelData.points;
     let idx = 0;
     const icon = L.divIcon({ className: '', html: '<div class="gps-pin-play"></div>', iconSize: [22, 22], iconAnchor: [11, 11] });
@@ -1756,7 +1778,12 @@
       travelMap.panTo([p.lat, p.lng], { animate: true, duration: 0.45 });
       $('map-play-text').textContent = `▶ จุด ${idx + 1}/${pts.length} · ${fmtTimeHM(p.ts)} น.${p.speed_kmh != null ? ` · ${p.speed_kmh} กม./ชม.` : ''} · 🔋${p.battery_pct ?? '—'}%`;
       idx += 1;
-      if (idx >= pts.length) { clearInterval(playTimer); playTimer = null; $('btn-map-play').textContent = '▶ เล่นอีกครั้ง'; }
+      if (idx >= pts.length) {
+        clearInterval(playTimer);
+        playTimer = null;
+        window.WahidWakeLock?.release('desktop_map_playback');
+        $('btn-map-play').textContent = '▶ เล่นอีกครั้ง';
+      }
     };
     stepFn();
     playTimer = setInterval(stepFn, Math.max(220, Math.min(850, Math.round(9000 / pts.length))));

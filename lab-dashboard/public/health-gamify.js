@@ -510,19 +510,43 @@
       restTimer: null,
     };
 
+    function isActive() {
+      return Boolean(g.autoPace || g.restLeft > 0 || g.repsDone > 0 || g.setNum > 1);
+    }
+
+    function isTimerRunning() {
+      return Boolean(g.autoPace || g.restLeft > 0);
+    }
+
+    function syncWakeLock() {
+      if (isTimerRunning()) {
+        global.WahidWakeLock?.acquire('workout_game', 'กำลังฝึกเวท / พักเซ็ต');
+      } else {
+        global.WahidWakeLock?.release('workout_game');
+      }
+    }
+
     function clearTimers() {
       if (g.autoTimer) { clearInterval(g.autoTimer); g.autoTimer = null; }
       if (g.restTimer) { clearInterval(g.restTimer); g.restTimer = null; }
+      global.WahidWakeLock?.release('workout_game');
     }
 
     function render() {
+      syncWakeLock();
       const pct = Math.min(100, Math.round((g.repsDone / Math.max(1, targetReps)) * 100));
       const inRest = g.restLeft > 0;
+      const awakeBadge = global.WahidWakeLock
+        ? global.WahidWakeLock.renderPillHtml({ label: '☀️ จอไม่ดับ' })
+        : '';
       containerEl.innerHTML = `
         <div class="wg-game-box">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
             <div>
-              <span style="font-size:11px;font-weight:800;color:#6EE7B7;">🎮 โหมดฝึกจริงตามอวาตาร์ 3D</span>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <span style="font-size:11px;font-weight:800;color:#6EE7B7;">🎮 โหมดฝึกจริงตามอวาตาร์ 3D</span>
+                ${awakeBadge}
+              </div>
               <div style="font-size:13.5px;font-weight:800;color:#F4F2EC;">เซ็ต ${g.setNum}/${totalSets} · ทำไปแล้ว ${g.repsDone}/${targetReps} ครั้ง</div>
             </div>
             <div style="display:flex;align-items:center;gap:6px;">
@@ -641,7 +665,7 @@
     }
 
     render();
-    return { destroy: clearTimers };
+    return { destroy: clearTimers, isActive, isTimerRunning };
   }
 
   // ── Personal 3D Avatar Studio Modal (Photo -> AI 3D DNA + Blender + Future 80kg + GLB Import) ──
@@ -818,6 +842,7 @@
     function closeModal() {
       if (pollTimer) clearInterval(pollTimer);
       if (previewStage) previewStage.cleanup();
+      global.WahidWakeLock?.release('avatar_build');
       bg.remove();
     }
     bg.querySelector('#was_close').addEventListener('click', closeModal);
@@ -995,6 +1020,7 @@
         const j = await res.json();
         if (!j.ok) throw new Error(j.error || 'สั่งงานไม่สำเร็จ');
         if (pollTimer) clearInterval(pollTimer);
+        global.WahidWakeLock?.acquire('avatar_build', 'ปั้นอวาตาร์ 3D');
         pollTimer = setInterval(async () => {
           try {
             const pr = await fetch('/api/health-ai/avatar/build-status', { credentials: 'same-origin' });
@@ -1004,6 +1030,7 @@
             stEl.textContent = `🧬 [${jb.progress || 0}%] ${jb.message || 'กำลังปั้นหุ่น 3D…'}`;
             if (jb.status === 'completed') {
               clearInterval(pollTimer); pollTimer = null;
+              global.WahidWakeLock?.release('avatar_build');
               stEl.style.color = '#6EE7B7';
               prof = pj.avatar;
               previewStage?.loadModel(prof.glbUrl, '🧬 AI Blender 3D (เฉพาะตัว)');
@@ -1013,6 +1040,7 @@
               if (typeof onUpdated === 'function') onUpdated(prof);
             } else if (jb.status === 'failed') {
               clearInterval(pollTimer); pollTimer = null;
+              global.WahidWakeLock?.release('avatar_build');
               stEl.style.color = '#FDE68A';
             }
           } catch (_) {}

@@ -341,6 +341,10 @@
     videoEl.addEventListener('timeupdate', syncActiveChapter);
     videoEl.addEventListener('seeked', syncActiveChapter);
     videoEl.addEventListener('loadedmetadata', syncActiveChapter);
+    videoEl.addEventListener('play', () => window.WahidWakeLock?.acquire('guide_video', 'วิดีโอคู่มือ Bio-OS'));
+    videoEl.addEventListener('playing', () => window.WahidWakeLock?.acquire('guide_video', 'วิดีโอคู่มือ Bio-OS'));
+    videoEl.addEventListener('pause', () => window.WahidWakeLock?.release('guide_video'));
+    videoEl.addEventListener('ended', () => window.WahidWakeLock?.release('guide_video'));
 
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && overlay && overlay.classList.contains('open')) {
@@ -479,6 +483,7 @@
     if (!overlay) return;
     overlay.classList.remove('open');
     document.body.style.overflow = '';
+    window.WahidWakeLock?.release('guide_video');
     if (videoEl) {
       try { videoEl.pause(); } catch (_) { /* ignore */ }
     }

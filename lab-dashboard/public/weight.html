@@ -16,10 +16,11 @@
 }
 </script>
 <script src="/lab-ux.js?v=20261216-1" defer></script>
-<script src="/health-animations.js?v=20261226-3"></script>
-<script src="/health-gamify.js?v=20261226-6"></script>
+<script src="/health-wakelock.js?v=20261227-1"></script>
+<script src="/health-animations.js?v=20261227-1"></script>
+<script src="/health-gamify.js?v=20261227-1"></script>
 <script type="module" src="/health-avatar-3d.js?v=20261226-6"></script>
-<script src="/health-guide-modal.js?v=20261227-2" defer></script>
+<script src="/health-guide-modal.js?v=20261227-3" defer></script>
 <style>
   :root {
     --bg: #06090F; --surface: #0C121D; --surface-2: #121B2B; --border: rgba(148,163,184,0.15);
@@ -685,11 +686,17 @@ function showTab(name) {
   document.querySelectorAll('.sec').forEach((s) => s.classList.toggle('active', s.id === `sec-${name}`));
   const nq = $('nativeQuickBar');
   if (nq) nq.classList.toggle('hidden-on-tab', name !== 'today' && name !== 'plan');
+  if (name === 'move') {
+    window.WahidWakeLock?.acquire('mobile_workout_tab', 'ออกกำลังกาย 3D');
+  } else {
+    window.WahidWakeLock?.release('mobile_workout_tab');
+    if (!window._mobExGame?.isTimerRunning?.()) window.WahidWakeLock?.release('workout_game');
+  }
   window.scrollTo(0, 0);
   if (D) {
     if (name === 'bio') setTimeout(renderBioCanvases, 30);
     if (name === 'weight') setTimeout(renderWeightChart, 30);
-    if (name === 'move') setTimeout(renderMove, 30);
+    if (name === 'move') setTimeout(() => renderMove(false), 30);
   }
 }
 document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => { showTab(b.dataset.sec); history.replaceState(null, '', `#${b.dataset.sec}`); }));
@@ -1357,6 +1364,7 @@ async function wahidCallCoach() {
 }
 
 async function openWeightSos() {
+  window.WahidWakeLock?.acquire('mobile_sos_sheet', 'หิวดึก SOS');
   openSheet(`<h2>🆘 หยุดหิวดึก / อยากของหวาน</h2>
     <div id="wSosBreath"></div>
     <div class="muted" id="wSosPep" style="line-height:1.55;margin:8px 0">หายใจตามวงแหวนสัก 3 รอบแล้วดื่มน้ำเปล่า 1 แก้วครับนายท่าน</div>
@@ -1551,7 +1559,7 @@ function chartSvg(pts, goal) {
 }
 
 const doneKey = () => `wl-ex-${D.date}`;
-function renderMove() {
+function renderMove(forceRemount = false) {
   const s = D.strength;
   const eg = AI_DASH && AI_DASH.exerciseGuides;
   const curPhaseNum = eg?.currentPhase || s.phaseNumber || 1;
@@ -1559,7 +1567,7 @@ function renderMove() {
   if ($('mobPhasePills') && eg && Array.isArray(eg.all)) {
     const phMeta = [[1, 'Phase 1 · ฐาน'], [2, 'Phase 2 · ปริมาณ'], [3, 'Phase 3 · แกร่ง']];
     $('mobPhasePills').innerHTML = phMeta.map(([id, lbl]) =>
-      `<button type="button" class="${activeMovePhase === id ? 'on' : ''}" onclick="activeMovePhase=${id};activeMoveEx=0;renderMove()">${lbl}${curPhaseNum === id ? ' ★' : ''}</button>`
+      `<button type="button" class="${activeMovePhase === id ? 'on' : ''}" onclick="activeMovePhase=${id};activeMoveEx=0;renderMove(true)">${lbl}${curPhaseNum === id ? ' ★' : ''}</button>`
     ).join('');
   }
   const guides = (eg && Array.isArray(eg.all) && eg.all.some((x) => x.phase === activeMovePhase))
@@ -1576,14 +1584,15 @@ function renderMove() {
   if ($('exAnimHero') && gCur) {
     const av = (AI_DASH && AI_DASH.avatar) || {};
     const prog = D.progress || {};
-    if (window._mobExGame) { try { window._mobExGame.destroy(); } catch (_) {} window._mobExGame = null; }
+    const keepMobGame = !forceRemount && window._mobExGame && window._mobExGameKey === gCur.animKey && window._mobExGame.isActive?.();
+    if (!keepMobGame && window._mobExGame) { try { window._mobExGame.destroy(); } catch (_) {} window._mobExGame = null; }
     if (window._mobMoveMode !== '2d' && window.WahidAvatar3D) {
       if (!$('exAnimHero').querySelector('#mob-ex-3d-stage')) {
         $('exAnimHero').innerHTML = `
           <div class="row" style="justify-content:space-between;margin-bottom:7px;gap:6px;">
             <div class="row" style="gap:5px;">
-              <button type="button" class="btn sm pri" style="min-height:26px;padding:3px 9px;font-size:11px;" onclick="window._mobMoveMode='3d';renderMove()">🧬 3D ตัวผม</button>
-              <button type="button" class="btn sm ghost" style="min-height:26px;padding:3px 9px;font-size:11px;" onclick="window._mobMoveMode='2d';if(window._mobEx3d){window._mobEx3d.cleanup();window._mobEx3d=null;}renderMove()">📐 2D</button>
+              <button type="button" class="btn sm pri" style="min-height:26px;padding:3px 9px;font-size:11px;" onclick="window._mobMoveMode='3d';renderMove(true)">🧬 3D ตัวผม</button>
+              <button type="button" class="btn sm ghost" style="min-height:26px;padding:3px 9px;font-size:11px;" onclick="window._mobMoveMode='2d';if(window._mobEx3d){window._mobEx3d.cleanup();window._mobEx3d=null;}renderMove(true)">📐 2D</button>
             </div>
             <button type="button" class="btn sm cy" style="min-height:26px;padding:3px 9px;font-size:11px;" onclick="openMobileAvatarStudio()">📸 ปรับ 3D</button>
           </div>
@@ -1598,7 +1607,8 @@ function renderMove() {
         window._mobEx3d?.setExercise(gCur.animKey, `ท่า ${activeMoveEx + 1}/${displayExList.length} · ${gCur.sets || s.sets}×${gCur.reps}`);
       }
       if ($('mob-ex-caption')) $('mob-ex-caption').innerHTML = `🦵 <b>${esc(gCur.name)}</b> — ${esc(gCur.kneeSafe)}`;
-      if (window.WahidGamify && $('mob-ex-game-bar')) {
+      if (!keepMobGame && window.WahidGamify && $('mob-ex-game-bar')) {
+        window._mobExGameKey = gCur.animKey;
         window._mobExGame = window.WahidGamify.mountWorkoutGameBar($('mob-ex-game-bar'), {
           exercise: gCur,
           onCelebrate: () => window._mobEx3d?.triggerCelebration(),
@@ -1607,23 +1617,26 @@ function renderMove() {
         });
       }
     } else if (window.WahidBioAnim) {
-      $('exAnimHero').innerHTML = `
-        <div class="row" style="gap:5px;margin-bottom:7px;">
-          <button type="button" class="btn sm ghost" style="min-height:26px;padding:3px 9px;font-size:11px;" onclick="window._mobMoveMode='3d';renderMove()">🧬 สลับเป็น 3D ตัวผม</button>
-          <button type="button" class="btn sm pri" style="min-height:26px;padding:3px 9px;font-size:11px;">📐 2D</button>
-        </div>
-        <div id="mobileExCanvasStage"></div><div id="mob-ex-game-bar"></div><div class="muted" style="margin-top:8px;line-height:1.55">🦵 <b>${esc(gCur.name)}</b> — ${esc(gCur.kneeSafe)}</div>`;
-      if (WahidBioAnim.mountExerciseStage) {
-        WahidBioAnim.mountExerciseStage($('mobileExCanvasStage'), gCur.animKey, { badge: `ท่า ${activeMoveEx + 1}/${displayExList.length} · ${gCur.sets || s.sets}×${gCur.reps}`, tempo: gCur.tempo, interactive: true, showBreathHud: true });
-      }
-      if (window.WahidGamify && $('mob-ex-game-bar')) {
-        window._mobExGame = window.WahidGamify.mountWorkoutGameBar($('mob-ex-game-bar'), { exercise: gCur, onSetCompleted: () => load(), onWaterSip: () => load() });
+      if (!keepMobGame || !$('mobileExCanvasStage')) {
+        $('exAnimHero').innerHTML = `
+          <div class="row" style="gap:5px;margin-bottom:7px;">
+            <button type="button" class="btn sm ghost" style="min-height:26px;padding:3px 9px;font-size:11px;" onclick="window._mobMoveMode='3d';renderMove(true)">🧬 สลับเป็น 3D ตัวผม</button>
+            <button type="button" class="btn sm pri" style="min-height:26px;padding:3px 9px;font-size:11px;">📐 2D</button>
+          </div>
+          <div id="mobileExCanvasStage"></div><div id="mob-ex-game-bar"></div><div class="muted" style="margin-top:8px;line-height:1.55">🦵 <b>${esc(gCur.name)}</b> — ${esc(gCur.kneeSafe)}</div>`;
+        if (WahidBioAnim.mountExerciseStage) {
+          WahidBioAnim.mountExerciseStage($('mobileExCanvasStage'), gCur.animKey, { badge: `ท่า ${activeMoveEx + 1}/${displayExList.length} · ${gCur.sets || s.sets}×${gCur.reps}`, tempo: gCur.tempo, interactive: true, showBreathHud: true });
+        }
+        if (window.WahidGamify && $('mob-ex-game-bar')) {
+          window._mobExGameKey = gCur.animKey;
+          window._mobExGame = window.WahidGamify.mountWorkoutGameBar($('mob-ex-game-bar'), { exercise: gCur, onSetCompleted: () => load(), onWaterSip: () => load() });
+        }
       }
     }
   }
   $('exList').innerHTML = displayExList.map((x, i) => `<div class="ex" style="${i === activeMoveEx ? 'background:rgba(16,185,129,0.08);border-radius:10px;padding:9px 8px;' : ''}">
     <input type="checkbox" ${isCurrentPhase && (done.includes(i) || doneStr) ? 'checked' : ''} ${isCurrentPhase ? '' : 'disabled'} onchange="tickEx(${i}, this.checked)">
-    <div style="flex:1;cursor:pointer" onclick="activeMoveEx=${i};renderMove()"><b>${esc(x.name)}</b> — ${s.sets} × ${esc(x.reps)} <span style="color:var(--cyan);font-size:11px">🎬 ดูท่า</span><span class="muted">${esc(x.tip)}</span></div></div>`).join('');
+    <div style="flex:1;cursor:pointer" onclick="activeMoveEx=${i};renderMove(true)"><b>${esc(x.name)}</b> — ${s.sets} × ${esc(x.reps)} <span style="color:var(--cyan);font-size:11px">🎬 ดูท่า</span><span class="muted">${esc(x.tip)}</span></div></div>`).join('');
   $('strDone').disabled = doneStr; $('strDone').textContent = doneStr ? '✅ บันทึกแล้ววันนี้' : '✅ ทำครบแล้ว บันทึกเลย';
   const KIND = { strength: '🏋️ เวท', walk: '🚶 เดิน', cardio: '🚴 คาร์ดิโอ', sport: '⚽ กีฬา', other: '✨ อื่นๆ' };
   $('woToday').innerHTML = D.workouts.map((w) => `<div class="row" style="justify-content:space-between;padding:4px 0">${KIND[w.kind] || w.kind} ${w.minutes ? `${w.minutes} นาที` : ''}
@@ -1840,13 +1853,20 @@ async function pickPhoto(camera) {
     try {
       camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 } }, audio: false });
       const v = $('camVideo'); v.srcObject = camStream; $('cam').classList.add('show');
+      window.WahidWakeLock?.acquire('mobile_food_camera', 'กล้องถ่ายอาหาร');
       await v.play().catch(() => {});
       return;
     } catch (e) { stopCam(); if (e && e.name === 'NotAllowedError') toast('ยังไม่ได้อนุญาตกล้อง — ใช้กล้องของเครื่องแทนครับ'); }
   }
   const el = $(camera ? 'fileCam' : 'fileGal'); el.value = ''; el.click();
 }
-function stopCam() { if (camStream) camStream.getTracks().forEach((t) => t.stop()); camStream = null; const v = $('camVideo'); if (v) v.srcObject = null; }
+function stopCam() {
+  if (camStream) camStream.getTracks().forEach((t) => t.stop());
+  camStream = null;
+  window.WahidWakeLock?.release('mobile_food_camera');
+  const v = $('camVideo');
+  if (v) v.srcObject = null;
+}
 function closeCam() { stopCam(); $('cam').classList.remove('show'); }
 function snapCam() {
   const v = $('camVideo');
@@ -1870,7 +1890,13 @@ async function shrink(file, max = 1280) {
 }
 
 function openSheet(html) { $('sheet').innerHTML = html; $('sheet').classList.add('show'); $('sheetBg').classList.add('show'); }
-function closeSheet() { if (stopSosBreath) { stopSosBreath(); stopSosBreath = null; } $('sheet').classList.remove('show'); $('sheetBg').classList.remove('show'); draft = null; }
+function closeSheet() {
+  if (stopSosBreath) { stopSosBreath(); stopSosBreath = null; }
+  window.WahidWakeLock?.release('mobile_sos_sheet');
+  $('sheet').classList.remove('show');
+  $('sheetBg').classList.remove('show');
+  draft = null;
+}
 
 async function analyzePhoto(file) {
   let dataUrl;

@@ -1997,6 +1997,13 @@
     let running = false;
     let startTs = 0;
 
+    // Keep screen awake automatically while SOS breathing / Urge Surfing is open
+    global.WahidWakeLock?.acquire('sos_breathing', 'หิวดึก SOS หายใจตาม');
+
+    const awakePillHtml = global.WahidWakeLock
+      ? global.WahidWakeLock.renderPillHtml({ label: '☀️ จอเปิดค้างอัตโนมัติ (ไม่ดับระหว่างหายใจ)' })
+      : '';
+
     el.innerHTML = `
       <div class="wb-anim" style="display:flex;flex-direction:column;align-items:center;gap:10px;padding:4px 0;">
         <div class="wb-sos-tabs">
@@ -2012,6 +2019,7 @@
           </div>
         </div>
         <button type="button" data-toggle class="wb-sim-btn" style="padding:8px 18px;font-size:13px;">▶ เริ่มหายใจ ${totalSec} วินาที</button>
+        ${awakePillHtml}
       </div>`;
 
     const canvas = el.querySelector('canvas');
@@ -2149,6 +2157,7 @@
             countEl.textContent = '✓';
             roundEl.textContent = 'ดื่มน้ำเปล่า 1 แก้วเพื่อปิดเกมครับ';
             btn.textContent = '↺ โต้คลื่นอีกรอบ';
+            try { navigator.vibrate?.([28, 40, 28]); } catch (_) {}
             if (typeof onComplete === 'function') onComplete();
           }
         }
@@ -2170,6 +2179,7 @@
         roundEl.textContent = 'ความหิวลดลงแล้ว — ดื่มน้ำ 1 แก้วครับ';
         btn.textContent = '↺ หายใจอีกรอบ';
         drawBreathScene(ctx, w, h, animT, 0.55, '#10D998');
+        try { navigator.vibrate?.([28, 40, 28]); } catch (_) {}
         if (typeof onComplete === 'function') onComplete();
         return;
       }
@@ -2236,10 +2246,15 @@
       }
       running = true;
       startTs = performance.now();
+      global.WahidWakeLock?.acquire('sos_breathing', 'หิวดึก SOS หายใจตาม');
       btn.textContent = '⏹ หยุดชั่วคราว';
     });
 
-    const stopFn = () => { running = false; loop.stop(); };
+    const stopFn = () => {
+      running = false;
+      loop.stop();
+      global.WahidWakeLock?.release('sos_breathing');
+    };
     registerCleanup(el, stopFn);
     return stopFn;
   }

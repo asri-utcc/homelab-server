@@ -4267,11 +4267,6 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
       <option value="claude-sonnet-5-5-medium">Claude Sonnet 5.5 (Medium)</option>
       <option value="claude-opus-5-5-medium">Claude Opus 5.5 (Medium)</option>
     </select>
-    <button type="button" id="btn-persona-picker" class="btn desktop-only" title="สลับตัวตนผู้ช่วย AI (วาฮิด / ไอ้เท่ง / ตัวตนอื่นๆ)" style="display:inline-flex;align-items:center;gap:6px;border-color:rgba(0,229,255,0.45);">
-      <span id="trigger-persona-emoji">🎩</span>
-      <span id="trigger-persona-name" style="font-weight:700;">วาฮิด</span>
-      <span style="opacity:.7;font-size:11px;">▾</span>
-    </button>
     <button type="button" id="btn-model-picker" class="model-picker-trigger desktop-only" title="คลิกเพื่อเลือกโมเดล AI และดูโควตา">
       <span class="model-picker-trigger__icon" id="trigger-model-icon"></span>
       <span class="model-picker-trigger__name" id="trigger-model-name">🧠 Auto · สมองกลางเลือกให้</span>
@@ -4298,7 +4293,6 @@ html.in-homelab-android .mobile-bottom-nav { display: none !important; }
 
     <!-- Mobile-Only Action Controls -->
     <div class="mobile-controls">
-      <button type="button" id="btn-persona-picker-mobile" class="mob-icon-btn" title="สลับตัวตนผู้ช่วย AI">🎩</button>
       <a href="/call" target="_top" class="mob-icon-btn" style="text-decoration:none;" title="โทรคุยและวิดีโอคอลสด">📞</a>
       <button type="button" id="btn-browser-vision-mobile" class="mob-icon-btn bv-toggle-btn" title="เปิด/ปิด Browser Vision">🌐<span class="bv-btn-dot" id="bv-topbar-dot-mobile"></span></button>
       <button type="button" id="btn-model-picker-mobile" class="mob-model-btn" title="เลือกโมเดล AI และดูโควตา">
@@ -15382,23 +15376,8 @@ window.addEventListener('DOMContentLoaded', async function () {
     if (!p || !p.id) return;
     state.activeId = p.id;
     state.active = p;
-    const btn = document.getElementById('btn-persona-picker');
-    const em = document.getElementById('trigger-persona-emoji');
-    const nm = document.getElementById('trigger-persona-name');
-    const mob = document.getElementById('btn-persona-picker-mobile');
     const mEm = document.getElementById('modal-trigger-persona-emoji');
     const mNm = document.getElementById('modal-trigger-persona-name');
-    if (em) em.textContent = p.emoji || '🎭';
-    if (nm) nm.textContent = p.name || 'วาฮิด';
-    if (btn && p.accent) {
-      btn.style.borderColor = p.accent;
-      btn.style.boxShadow = `0 0 12px ${p.accent}33`;
-    }
-    if (mob) {
-      mob.textContent = p.emoji || '🎭';
-      mob.title = `ตัวตนตอนนี้: ${p.name} (แตะเพื่อสลับ)`;
-      if (p.accent) mob.style.borderColor = p.accent;
-    }
     if (mEm) mEm.textContent = p.emoji || '🎭';
     if (mNm) mNm.textContent = `${p.name} — ${p.shortTitle || ''}`;
     if (opts.syncVoice && p.voice && p.voice.ttsVoice) {
@@ -15490,8 +15469,6 @@ window.addEventListener('DOMContentLoaded', async function () {
 
   window.addEventListener('DOMContentLoaded', () => {
     refresh();
-    document.getElementById('btn-persona-picker')?.addEventListener('click', openModal);
-    document.getElementById('btn-persona-picker-mobile')?.addEventListener('click', openModal);
     document.getElementById('modal-btn-persona-picker')?.addEventListener('click', () => {
       document.getElementById('btn-modal-settings-close')?.click();
       openModal();

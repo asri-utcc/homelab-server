@@ -28,11 +28,56 @@ function hash2(x, y) {
   return ((n ^ (n >> 16)) >>> 0) / 4294967295;
 }
 
+export function detectDeviceGraphicsTier() {
+  const coarse = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+  const narrow = typeof window !== 'undefined' && window.innerWidth <= 860;
+  const touchUa = typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+  return (coarse || narrow || touchUa) ? 'mobile' : 'pc';
+}
+
+export const GRAPHICS_TIERS = {
+  pc: {
+    id: 'pc',
+    label: 'PC คมชัดสูง (Ultra HD)',
+    shortLabel: '🖥️ PC HD',
+    maxDpr: 2.0,
+    shadows: true,
+    shadowSize: 2048,
+    terrainScale: 20,
+    terrainSubdiv: 2,
+    treeDensity: 1.0,
+    cloudCount: 12,
+    anisotropy: 8,
+    minimapEvery: 1,
+    fogEvery: 2
+  },
+  mobile: {
+    id: 'mobile',
+    label: 'มือถือ ลื่นไหลประหยัดพลังงาน',
+    shortLabel: '📱 Mobile Lite',
+    maxDpr: 1.15,
+    shadows: false,
+    shadowSize: 512,
+    terrainScale: 10,
+    terrainSubdiv: 1,
+    treeDensity: 0.55,
+    cloudCount: 4,
+    anisotropy: 2,
+    minimapEvery: 4,
+    fogEvery: 6
+  }
+};
+
 export class BattlefieldRenderer {
-  constructor(canvas, minimapCanvas, overlayCanvas = null) {
+  constructor(canvas, minimapCanvas, overlayCanvas = null, graphicsMode = 'auto') {
     this.canvas = canvas;
     this.miniCanvas = minimapCanvas;
     this.miniCtx = minimapCanvas ? minimapCanvas.getContext('2d') : null;
+
+    this.graphicsMode = graphicsMode || 'auto'; // 'auto' | 'pc' | 'mobile'
+    this.activeTierId = this.graphicsMode === 'auto' ? detectDeviceGraphicsTier() : this.graphicsMode;
+    this.tier = GRAPHICS_TIERS[this.activeTierId] || GRAPHICS_TIERS.pc;
+    this._frameCount = 0;
 
     // Dedicated crisp 2D screen-space HUD overlay (unit banners, floating texts, box select)
     if (!overlayCanvas) {
@@ -44,20 +89,20 @@ export class BattlefieldRenderer {
     this.overlayCanvas = overlayCanvas;
     this.ctx = overlayCanvas.getContext('2d');
 
-    this.dpr = Math.min(window.devicePixelRatio || 1, 1.75);
+    this.dpr = Math.min(window.devicePixelRatio || 1, this.tier.maxDpr);
     this.width = window.innerWidth;
     this.height = window.innerHeight;
 
-    // Three.js WebGL Renderer
+    // Three.js WebGL Renderer (adaptive PC Ultra vs Mobile Lite!)
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.canvas,
-      antialias: true,
-      powerPreference: 'high-performance',
+      antialias: this.activeTierId === 'pc',
+      powerPreference: this.activeTierId === 'pc' ? 'high-performance' : 'default',
       alpha: false
     });
     this.renderer.setPixelRatio(this.dpr);
     this.renderer.setSize(this.width, this.height, false);
-    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.enabled = this.tier.shadows;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.06;
@@ -87,7 +132,7 @@ export class BattlefieldRenderer {
     this._projVec = new THREE.Vector3();
 
     this.vaults = new MaterialVault();
-    this.spriteVault = new SpriteVault();
+    this.spriteVault = new SpriteVault(this.tier.anisotropy);
     this.spriteVault.preloadAll();
     this.propBillboards = [];
     this.treeBillboards = [];
@@ -97,9 +142,9 @@ export class BattlefieldRenderer {
     this.scene.add(this.hemiLight);
 
     this.sunLight = new THREE.DirectionalLight(0xffe9c2, 2.45);
-    this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.width = 2048;
-    this.sunLight.shadow.mapSize.height = 2048;
+    this.sunLight.castShadow = this.tier.shadows;
+    this.sunLight.shadow.mapSize.width = this.tier.shadowSize;
+    this.sunLight.shadow.mapSize.height = this.tier.shadowSize;
     this.sunLight.shadow.camera.near = 80;
     this.sunLight.shadow.camera.far = 2600;
     const sd = 760;
@@ -194,8 +239,40 @@ export class BattlefieldRenderer {
     this.resize();
   }
 
+  setGraphicsMode(mode = 'auto') {
+    this.graphicsMode = ['auto', 'pc', 'mobile'].includes(mode) ? mode : 'auto';
+    const nextTierId = this.graphicsMode === 'auto' ? detectDeviceGraphicsTier() : this.graphicsMode;
+    const changed = nextTierId !== this.activeTierId;
+    this.activeTierId = nextTierId;
+    this.tier = GRAPHICS_TIERS[nextTierId] || GRAPHICS_TIERS.pc;
+
+    this.renderer.shadowMap.enabled = this.tier.shadows;
+    this.sunLight.castShadow = this.tier.shadows;
+    this.sunLight.shadow.mapSize.width = this.tier.shadowSize;
+    this.sunLight.shadow.mapSize.height = this.tier.shadowSize;
+    if (this.sunLight.shadow.map) {
+      this.sunLight.shadow.map.dispose();
+      this.sunLight.shadow.map = null;
+    }
+    this.spriteVault.setAnisotropy(this.tier.anisotropy);
+    this.resize();
+    if (changed) {
+      this._builtMapKey = null; // Rebuild terrain mesh/trees cleanly at new resolution tier!
+    }
+    return this.tier;
+  }
+
   resize() {
-    this.dpr = Math.min(window.devicePixelRatio || 1, 1.75);
+    if (this.graphicsMode === 'auto') {
+      const autoId = detectDeviceGraphicsTier();
+      if (autoId !== this.activeTierId) {
+        this.activeTierId = autoId;
+        this.tier = GRAPHICS_TIERS[autoId];
+        this.renderer.shadowMap.enabled = this.tier.shadows;
+        this.sunLight.castShadow = this.tier.shadows;
+      }
+    }
+    this.dpr = Math.min(window.devicePixelRatio || 1, this.tier.maxDpr);
     this.width = window.innerWidth;
     this.height = window.innerHeight;
     this.renderer.setPixelRatio(this.dpr);
@@ -519,9 +596,9 @@ export class BattlefieldRenderer {
     this.hemiLight.intensity = 0.78;
     this._applyEnvMap(themeName);
 
-    // 1. Displaced Sculpted 3D Terrain Mesh
-    const segX = cols * 2;
-    const segY = rows * 2;
+    // 1. Displaced Sculpted 3D Terrain Mesh (PC=2x subdiv HD, Mobile=1x Lite)
+    const segX = cols * this.tier.terrainSubdiv;
+    const segY = rows * this.tier.terrainSubdiv;
     const tGeo = new THREE.PlaneGeometry(W, H, segX, segY);
     tGeo.rotateX(-Math.PI / 2);
     tGeo.translate(W * 0.5, 0, H * 0.5);
@@ -562,12 +639,12 @@ export class BattlefieldRenderer {
     }
     tGeo.computeVertexNormals();
 
-    const baked = createTerrainAlbedoTexture(mapData, themeName);
+    const baked = createTerrainAlbedoTexture(mapData, themeName, this.tier.terrainScale);
     this._terrainAlbedo = baked;
     const terrainMat = new THREE.MeshStandardMaterial({
       map: baked.texture,
-      bumpMap: baked.texture,
-      bumpScale: 2.2,
+      bumpMap: this.activeTierId === 'pc' ? baked.texture : null,
+      bumpScale: this.activeTierId === 'pc' ? 2.2 : 0,
       roughness: 0.85,
       metalness: 0.05
     });
@@ -714,6 +791,7 @@ export class BattlefieldRenderer {
     const eFac = game.players?.[2]?.faction;
     const hasShogun = (pFac === 'shogun' || eFac === 'shogun');
     for (let i = 0; i < treesToPlace.length; i++) {
+      if (this.tier.treeDensity < 1 && hash2(i, 91) > this.tier.treeDensity) continue;
       const tr = treesToPlace[i];
       const r = hash2(tr.tx * 17 + i, tr.ty * 31);
       let tKey = 'env_tree_oak';
@@ -745,7 +823,8 @@ export class BattlefieldRenderer {
     }
 
     // 5. Drifting 3D Atmospheric Valley Cloud Mist
-    for (let i = 0; i < 12; i++) {
+    const cloudTotal = this.tier.cloudCount || 12;
+    for (let i = 0; i < cloudTotal; i++) {
       const cloud = new THREE.Mesh(
         new THREE.PlaneGeometry(320 + (i % 3) * 110, 220 + (i % 2) * 80),
         new THREE.MeshBasicMaterial({ map: this.vaults.mistTex, transparent: true, opacity: 0.24, depthWrite: false })
@@ -842,8 +921,11 @@ export class BattlefieldRenderer {
       c.position.x += 0.016 * c.userData.speed;
       if (c.position.x > W + 240) c.position.x = -240;
     }
+    this._frameCount++;
     this._syncBurntTrees(game);
-    this._updateFogPlane(game);
+    if (this._frameCount % this.tier.fogEvery === 0) {
+      this._updateFogPlane(game);
+    }
 
     // 3. Sync Ore, Crates, Buildings, Units & Fires
     this._syncOreMeshes(game);
@@ -867,8 +949,13 @@ export class BattlefieldRenderer {
     // 6. Render Crisp Screen-Space 2D Tactical Overlay (Troop Badges, HP/Morale, Floating Texts, Box Select)
     this._render2DOverlay(game, uiState);
 
-    // 7. Render Gold-Framed Tactical Minimap with Live Camera View Frustum
-    if (this.miniCtx) this._renderMinimap(game);
+    // 7. Render Gold-Framed Tactical Minimap with Live Camera View Frustum (throttled on mobile / skipped if hidden)
+    if (this.miniCtx && (this._frameCount % this.tier.minimapEvery === 0)) {
+      const wrap = this.miniCanvas?.parentElement;
+      if (!wrap || !wrap.classList.contains('mini-closed')) {
+        this._renderMinimap(game);
+      }
+    }
   }
 
   _syncBurntTrees(game) {
@@ -1419,96 +1506,98 @@ export class BattlefieldRenderer {
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, this.width, this.height);
 
-    // 1. Building Health / Construction / Level Badges
+    // 1. Building Health / Construction / Level Badges (sleek & unobtrusive!)
+    const isMobileView = this.width <= 768;
     for (const b of game.buildings) {
       if (b.hp <= 0) continue;
       if (b.owner === 2 && !game.fog.isVisibleWorld(b.x, b.y)) continue;
-      const showBar = (b.hp < b.maxHp) || (b.buildProgress < 1 && !b.isWall) || (game.selectedBuildingId === b.id) || b.type === 'hq' || b.type === 'oil_derrick';
+      const isSelB = game.selectedBuildingId === b.id;
+      const showBar = (b.hp < b.maxHp) || (b.buildProgress < 1 && !b.isWall) || isSelB || (b.type === 'hq' && !isMobileView) || b.type === 'oil_derrick';
       if (!showBar) continue;
 
-      const elev = this.getTerrainHeight(b.x, b.y) + (b.type === 'hq' ? 148 : (b.type === 'superweapon' ? 132 : 82));
+      const elev = this.getTerrainHeight(b.x, b.y) + (b.type === 'hq' ? 168 : (b.type === 'superweapon' ? 148 : 90));
       const sc = this.worldToScreen(b.x, b.y, game.camera, elev);
       if (!sc.visible || sc.x < -60 || sc.x > this.width + 60 || sc.y < -40 || sc.y > this.height + 40) continue;
 
       const p = game.players[b.owner];
-      const barW = b.type === 'hq' ? 66 : 44;
+      const barW = b.type === 'hq' ? (isMobileView ? 48 : 62) : (isMobileView ? 34 : 42);
       const bx = sc.x - barW * 0.5;
       const by = sc.y;
 
-      if (b.type === 'hq' || game.selectedBuildingId === b.id) {
-        ctx.font = '700 11px "Noto Sans Thai", sans-serif';
+      if (isSelB || (b.type === 'hq' && !isMobileView)) {
+        ctx.font = `700 ${isMobileView ? 10 : 11}px "Noto Sans Thai", sans-serif`;
         ctx.textAlign = 'center';
         const label = `${b.name}${b.level > 1 ? ' ' + '★'.repeat(b.level) : ''}`;
-        const tw = ctx.measureText(label).width + 14;
-        ctx.fillStyle = 'rgba(14, 12, 10, 0.78)';
-        ctx.strokeStyle = b.owner === 1 ? 'rgba(214, 173, 88, 0.7)' : 'rgba(217, 68, 54, 0.7)';
+        const tw = ctx.measureText(label).width + 12;
+        ctx.fillStyle = 'rgba(14, 12, 10, 0.72)';
+        ctx.strokeStyle = b.owner === 1 ? 'rgba(214, 173, 88, 0.65)' : 'rgba(217, 68, 54, 0.65)';
         ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.roundRect(sc.x - tw * 0.5, by - 20, tw, 16, 4);
+        ctx.roundRect(sc.x - tw * 0.5, by - 18, tw, 15, 4);
         ctx.fill();
         ctx.stroke();
         ctx.fillStyle = '#f4e6c8';
-        ctx.fillText(label, sc.x, by - 8);
+        ctx.fillText(label, sc.x, by - 7);
       }
 
       // HP Bar
-      ctx.fillStyle = 'rgba(10, 10, 12, 0.8)';
-      ctx.fillRect(bx - 1, by - 1, barW + 2, 7);
+      ctx.fillStyle = 'rgba(10, 10, 12, 0.78)';
+      ctx.fillRect(bx - 1, by - 1, barW + 2, 6);
       const pct = Math.max(0, b.hp / b.maxHp);
       ctx.fillStyle = b.owner === 1 ? (pct > 0.4 ? '#4ee088' : '#ff6b4a') : (b.owner === 0 ? '#d6ad58' : '#eb4d42');
-      ctx.fillRect(bx, by, barW * pct, 5);
+      ctx.fillRect(bx, by, barW * pct, 4);
 
       // Build progress bar
       if (b.buildProgress < 1) {
         ctx.fillStyle = '#ffd166';
-        ctx.fillRect(bx, by + 6, barW * b.buildProgress, 3);
+        ctx.fillRect(bx, by + 5, barW * b.buildProgress, 2.5);
       }
       if (b.owner === 1 && p?.lowPower && BUILDINGS[b.type]?.needsPower) {
-        ctx.font = 'bold 13px sans-serif';
+        ctx.font = 'bold 12px sans-serif';
         ctx.fillStyle = '#ff6242';
         ctx.textAlign = 'center';
-        ctx.fillText('⚡ ไฟตก!', sc.x, by - 4);
+        ctx.fillText('⚡ ไฟตก', sc.x, by - 4);
       }
     }
 
-    // 2. Unit Squad Badges (Three Kingdoms style Hero Crowns + Crisp HP/Morale)
+    // 2. Unit Squad Badges (proportional lift, sleek hero banner!)
     for (const u of game.units) {
       if (u.hp <= 0) continue;
       if (u.owner === 2 && (!game.fog.isVisibleWorld(u.x, u.y) || u.stealthed)) continue;
       const isSel = game.selectedUnitIds.has(u.id);
       if (!isSel && u.hp >= u.maxHp && !u.isHero && (u.vetRank || 0) === 0) continue;
 
-      const heroLift = (u.isHero && game.players[u.owner]?.faction === 'siam') ? 86 : (u.isHero ? 68 : 42);
-      const elev = this.getTerrainHeight(u.x, u.y) + (u.domain === 'air' ? 96 : heroLift);
+      const heroLift = (u.isHero && game.players[u.owner]?.faction === 'siam') ? 60 : (u.isHero ? 44 : 28);
+      const elev = this.getTerrainHeight(u.x, u.y) + (u.domain === 'air' ? 82 : heroLift);
       const sc = this.worldToScreen(u.x, u.y, game.camera, elev);
       if (!sc.visible || sc.x < -50 || sc.x > this.width + 50 || sc.y < -40 || sc.y > this.height + 40) continue;
 
-      const bw = u.isHero ? 56 : 34;
+      const bw = u.isHero ? (isMobileView ? 40 : 48) : (isMobileView ? 24 : 30);
       const bx = sc.x - bw * 0.5;
       const by = sc.y;
 
-      if (u.isHero) {
+      if (u.isHero && (isSel || !isMobileView)) {
         const p = game.players[u.owner];
         const heroName = FACTIONS[p.faction]?.hero?.name || 'แม่ทัพ';
-        ctx.font = '700 11px "Noto Sans Thai", sans-serif';
+        ctx.font = `700 ${isMobileView ? 9.5 : 10.5}px "Noto Sans Thai", sans-serif`;
         ctx.textAlign = 'center';
-        const tw = ctx.measureText('👑 ' + heroName).width + 14;
-        ctx.fillStyle = 'rgba(20, 14, 10, 0.85)';
-        ctx.strokeStyle = '#f4d78d';
-        ctx.lineWidth = 1.2;
+        const tw = ctx.measureText('👑 ' + heroName).width + 10;
+        ctx.fillStyle = 'rgba(20, 14, 10, 0.8)';
+        ctx.strokeStyle = 'rgba(244, 215, 141, 0.85)';
+        ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.roundRect(sc.x - tw * 0.5, by - 21, tw, 17, 4);
+        ctx.roundRect(sc.x - tw * 0.5, by - 18, tw, 15, 4);
         ctx.fill();
         ctx.stroke();
         ctx.fillStyle = '#f9e3a8';
-        ctx.fillText('👑 ' + heroName, sc.x, by - 8);
+        ctx.fillText('👑 ' + heroName, sc.x, by - 7);
       }
 
-      ctx.fillStyle = 'rgba(10, 10, 12, 0.8)';
-      ctx.fillRect(bx - 1, by - 1, bw + 2, 6);
+      ctx.fillStyle = 'rgba(10, 10, 12, 0.78)';
+      ctx.fillRect(bx - 1, by - 1, bw + 2, 5);
       const pct = Math.max(0, u.hp / u.maxHp);
       ctx.fillStyle = u.owner === 1 ? (pct > 0.35 ? '#49e083' : '#ff6b4a') : '#ef4c42';
-      ctx.fillRect(bx, by, bw * pct, 4);
+      ctx.fillRect(bx, by, bw * pct, 3.5);
 
       if (u.morale < 60) {
         ctx.fillStyle = '#f4c44e';

@@ -334,7 +334,7 @@ export function createTargetRingTexture(colorHex = '#49e083', dashed = true) {
 }
 
 // ── Sunlit Photorealistic Terrain Albedo (Vibrant AoE4 / Total War Palette + Cobblestone Plazas & Foam Shores!) ──
-export function createTerrainAlbedoTexture(mapData, themeName = 'temperate') {
+export function createTerrainAlbedoTexture(mapData, themeName = 'temperate', tileScale = 18) {
   const PALETTES = {
     temperate: {
       grassA: [82, 114, 54], grassB: [58, 86, 42], grassC: [116, 136, 66],
@@ -369,7 +369,7 @@ export function createTerrainAlbedoTexture(mapData, themeName = 'temperate') {
   const pal = PALETTES[themeName] || PALETTES.temperate;
   const cols = mapData.cols;
   const rows = mapData.rows;
-  const scale = 18; // Higher crispness per tile
+  const scale = Math.max(8, Math.min(24, Number(tileScale) || 18)); // PC=20 High-Def, Mobile=10 Lite
   const w = cols * scale;
   const h = rows * scale;
   const c = makeCanvas(w, h);

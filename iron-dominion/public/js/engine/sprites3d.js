@@ -82,158 +82,159 @@ export function getTerrainTextureUrl(name) {
 }
 
 // Building display height & footprint tuning (world units, TILE_SIZE = 44)
+// True RTS architectural hierarchy: Palaces & Factories clearly tower over cavalry & infantry!
 const BUILDING_SCALE = {
-  hq:            { w: 162, h: 162, yOff: -6, shadow: 1.15 },
-  superweapon:   { w: 152, h: 152, yOff: -5, shadow: 1.12 },
-  factory:       { w: 146, h: 122, yOff: -4, shadow: 1.12 },
-  refinery:      { w: 144, h: 124, yOff: -4, shadow: 1.10 },
-  tech_center:   { w: 142, h: 132, yOff: -4, shadow: 1.10 },
-  barracks:      { w: 108, h: 104, yOff: -4, shadow: 1.08 },
-  power:         { w: 104, h: 108, yOff: -4, shadow: 1.05 },
-  reactor:       { w: 108, h: 112, yOff: -4, shadow: 1.08 },
-  radar:         { w: 100, h: 118, yOff: -4, shadow: 1.02 },
-  helipad:       { w: 108, h: 92,  yOff: -3, shadow: 1.06 },
-  oil_derrick:   { w: 102, h: 132, yOff: -4, shadow: 1.02 },
-  howitzer:      { w: 102, h: 96,  yOff: -3, shadow: 1.05 },
-  gate:          { w: 98,  h: 74,  yOff: -3, shadow: 1.05 },
-  wall:          { w: 54,  h: 48,  yOff: -2, shadow: 0.96 },
-  pillbox:       { w: 56,  h: 52,  yOff: -2, shadow: 0.98 },
-  sam_turret:    { w: 58,  h: 60,  yOff: -2, shadow: 0.98 },
-  prism_tower:   { w: 62,  h: 92,  yOff: -2, shadow: 0.95 },
-  tesla_coil:    { w: 64,  h: 92,  yOff: -2, shadow: 0.95 },
-  flame_tower:   { w: 64,  h: 92,  yOff: -2, shadow: 0.95 },
-  naga_cannon:   { w: 64,  h: 74,  yOff: -2, shadow: 0.98 },
-  shogun_tower:  { w: 64,  h: 88,  yOff: -2, shadow: 0.95 },
-  siphon_tower:  { w: 62,  h: 90,  yOff: -2, shadow: 0.95 }
+  hq:            { w: 198, h: 198, yOff: -8, shadow: 1.18 },
+  superweapon:   { w: 174, h: 174, yOff: -6, shadow: 1.14 },
+  factory:       { w: 162, h: 138, yOff: -5, shadow: 1.12 },
+  refinery:      { w: 160, h: 138, yOff: -5, shadow: 1.12 },
+  tech_center:   { w: 158, h: 146, yOff: -5, shadow: 1.12 },
+  barracks:      { w: 124, h: 118, yOff: -4, shadow: 1.08 },
+  power:         { w: 118, h: 122, yOff: -4, shadow: 1.06 },
+  reactor:       { w: 124, h: 128, yOff: -4, shadow: 1.08 },
+  radar:         { w: 112, h: 130, yOff: -4, shadow: 1.04 },
+  helipad:       { w: 120, h: 102, yOff: -3, shadow: 1.06 },
+  oil_derrick:   { w: 112, h: 142, yOff: -4, shadow: 1.04 },
+  howitzer:      { w: 112, h: 106, yOff: -3, shadow: 1.05 },
+  gate:          { w: 104, h: 80,  yOff: -3, shadow: 1.06 },
+  wall:          { w: 58,  h: 52,  yOff: -2, shadow: 0.96 },
+  pillbox:       { w: 62,  h: 58,  yOff: -2, shadow: 0.98 },
+  sam_turret:    { w: 64,  h: 66,  yOff: -2, shadow: 0.98 },
+  prism_tower:   { w: 68,  h: 98,  yOff: -2, shadow: 0.96 },
+  tesla_coil:    { w: 70,  h: 98,  yOff: -2, shadow: 0.96 },
+  flame_tower:   { w: 70,  h: 98,  yOff: -2, shadow: 0.96 },
+  naga_cannon:   { w: 70,  h: 82,  yOff: -2, shadow: 0.98 },
+  shogun_tower:  { w: 70,  h: 96,  yOff: -2, shadow: 0.96 },
+  siphon_tower:  { w: 68,  h: 96,  yOff: -2, shadow: 0.96 }
 };
 
-// Unit squad configurations (real individual people, horses, elephants & war machines!)
+// Unit squad configurations — realistically proportioned vs palaces, barracks & towers!
 const UNIT_CONFIG = {
   rifle: {
     mode: 'infantry',
-    w: 24, h: 28,
+    w: 16, h: 19,
     members: [
-      { x: 0, z: -10, s: 1.0 },
-      { x: -12, z: 2, s: 0.97 },
-      { x: 12, z: 2, s: 0.98 },
-      { x: 0, z: 11, s: 0.96 }
+      { x: 0, z: -7, s: 1.0 },
+      { x: -8, z: 1, s: 0.97 },
+      { x: 8, z: 1, s: 0.98 },
+      { x: 0, z: 8, s: 0.96 }
     ]
   },
   rocket: {
     mode: 'infantry',
-    w: 26, h: 30,
+    w: 17, h: 20,
     members: [
-      { x: -10, z: -6, s: 1.0 },
-      { x: 10, z: -4, s: 0.98 },
-      { x: 0, z: 9, s: 1.0 }
+      { x: -7, z: -4, s: 1.0 },
+      { x: 7, z: -3, s: 0.98 },
+      { x: 0, z: 7, s: 1.0 }
     ]
   },
   commando: {
     mode: 'infantry',
-    w: 28, h: 32,
+    w: 19, h: 22,
     members: [
-      { x: -9, z: -4, s: 1.02 },
-      { x: 9, z: 5, s: 0.98 }
+      { x: -6, z: -3, s: 1.02 },
+      { x: 6, z: 4, s: 0.98 }
     ]
   },
   engineer: {
     mode: 'infantry',
-    w: 27, h: 30,
+    w: 18, h: 20,
     members: [
-      { x: -7, z: -3, s: 1.0 },
-      { x: 8, z: 5, s: 0.96 }
+      { x: -5, z: -2, s: 1.0 },
+      { x: 5, z: 4, s: 0.96 }
     ]
   },
   cavalry: {
     mode: 'cavalry',
-    w: 42, h: 42,
+    w: 25, h: 25,
     members: [
-      { x: 0, z: -13, s: 1.04 },
-      { x: -16, z: 9, s: 0.97 },
-      { x: 16, z: 9, s: 0.98 }
+      { x: 0, z: -9, s: 1.04 },
+      { x: -11, z: 6, s: 0.97 },
+      { x: 11, z: 6, s: 0.98 }
     ]
   },
   scout: {
     mode: 'cavalry',
-    w: 40, h: 40,
+    w: 24, h: 24,
     members: [
-      { x: 0, z: -12, s: 1.02 },
-      { x: -15, z: 8, s: 0.96 },
-      { x: 15, z: 8, s: 0.97 }
+      { x: 0, z: -8, s: 1.02 },
+      { x: -10, z: 6, s: 0.96 },
+      { x: 10, z: 6, s: 0.97 }
     ]
   },
   samurai_cavalry: {
     mode: 'cavalry',
-    w: 44, h: 44,
+    w: 26, h: 26,
     members: [
-      { x: 0, z: -14, s: 1.05 },
-      { x: -17, z: 10, s: 0.98 },
-      { x: 17, z: 10, s: 0.98 }
+      { x: 0, z: -9, s: 1.05 },
+      { x: -11, z: 7, s: 0.98 },
+      { x: 11, z: 7, s: 0.98 }
     ]
   },
   mamluk_cavalry: {
     mode: 'cavalry',
-    w: 43, h: 43,
+    w: 26, h: 26,
     members: [
-      { x: 0, z: -13, s: 1.05 },
-      { x: -16, z: 9, s: 0.98 },
-      { x: 16, z: 9, s: 0.98 }
+      { x: 0, z: -9, s: 1.05 },
+      { x: -11, z: 7, s: 0.98 },
+      { x: 11, z: 7, s: 0.98 }
     ]
   },
   war_elephant: {
     mode: 'elephant',
-    w: 76, h: 76,
+    w: 48, h: 48,
     members: [{ x: 0, z: 0, s: 1.0 }]
   },
   hero_elephant: {
     mode: 'elephant',
-    w: 88, h: 88,
+    w: 56, h: 56,
     members: [{ x: 0, z: 0, s: 1.0 }]
   },
   hero_horse: {
     mode: 'hero',
-    w: 64, h: 64,
+    w: 38, h: 38,
     members: [{ x: 0, z: 0, s: 1.0 }]
   },
   harvester: {
     mode: 'vehicle',
-    w: 58, h: 52,
+    w: 42, h: 38,
     members: [{ x: 0, z: 0, s: 1.0 }]
   },
   tank: {
     mode: 'vehicle',
-    w: 54, h: 48,
+    w: 38, h: 34,
     members: [{ x: 0, z: 0, s: 1.0 }]
   },
   heavy_tank: {
     mode: 'vehicle',
-    w: 64, h: 56,
+    w: 45, h: 40,
     members: [{ x: 0, z: 0, s: 1.0 }]
   },
   artillery: {
     mode: 'vehicle',
-    w: 58, h: 54,
+    w: 42, h: 38,
     members: [{ x: 0, z: 0, s: 1.0 }]
   },
   prism_tank: {
     mode: 'vehicle',
-    w: 58, h: 54,
+    w: 42, h: 38,
     members: [{ x: 0, z: 0, s: 1.0 }]
   },
   apocalypse_tank: {
     mode: 'vehicle',
-    w: 72, h: 64,
+    w: 50, h: 44,
     members: [{ x: 0, z: 0, s: 1.0 }]
   },
   zhuge_rocket: {
     mode: 'vehicle',
-    w: 60, h: 56,
+    w: 43, h: 40,
     members: [{ x: 0, z: 0, s: 1.0 }]
   },
   chopper: {
     mode: 'air',
-    w: 68, h: 54,
-    altitude: 56,
+    w: 48, h: 38,
+    altitude: 50,
     members: [{ x: 0, z: 0, s: 1.0 }]
   }
 };
@@ -305,8 +306,9 @@ function makeRotorBlurTexture() {
 }
 
 export class SpriteVault {
-  constructor() {
+  constructor(anisotropy = 8) {
     this.loader = new THREE.TextureLoader();
+    this.anisotropy = anisotropy;
     this.textures = new Map();
     this.materials = new Map();
     this.teamRings = new Map();
@@ -337,11 +339,19 @@ export class SpriteVault {
       loaded.needsUpdate = true;
     });
     tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 8;
+    tex.anisotropy = this.anisotropy || 4;
     tex.minFilter = THREE.LinearMipmapLinearFilter;
     tex.magFilter = THREE.LinearFilter;
     this.textures.set(key, tex);
     return tex;
+  }
+
+  setAnisotropy(val) {
+    this.anisotropy = val;
+    for (const tex of this.textures.values()) {
+      tex.anisotropy = val;
+      tex.needsUpdate = true;
+    }
   }
 
   // Create a per-instance cloneable MeshBasicMaterial (pre-lit studio photography looks best without double-darkening!)
@@ -467,10 +477,10 @@ export function buildRealisticUnit(u, factionId, factionColor, accentColor, spri
   const cfg = UNIT_CONFIG[cfgKey] || UNIT_CONFIG.rifle;
 
   // 1. Subtle Team Ground Ring (clear friend/enemy affiliation in combat)
-  const ringDiam = cfg.mode === 'elephant' ? 68
-    : (cfg.mode === 'hero' ? 54
-      : (cfg.mode === 'cavalry' ? 56
-        : (cfg.mode === 'infantry' ? 40 : 52)));
+  const ringDiam = cfg.mode === 'elephant' ? 46
+    : (cfg.mode === 'hero' ? 34
+      : (cfg.mode === 'cavalry' ? 38
+        : (cfg.mode === 'infantry' ? 28 : 38)));
   const teamRing = new THREE.Mesh(spriteVault.flatGeo, spriteVault.getTeamRingMat(factionColor));
   teamRing.scale.set(ringDiam, 1, ringDiam);
   teamRing.position.set(0, 1.1, 0);
@@ -481,9 +491,9 @@ export function buildRealisticUnit(u, factionId, factionColor, accentColor, spri
   if (isHero) {
     aura = new THREE.Mesh(
       spriteVault.flatGeo,
-      new THREE.MeshBasicMaterial({ map: matVault.selectRingTex, transparent: true, opacity: 0.78, depthWrite: false })
+      new THREE.MeshBasicMaterial({ map: matVault.selectRingTex, transparent: true, opacity: 0.72, depthWrite: false })
     );
-    const ad = factionId === 'siam' ? 90 : 72;
+    const ad = factionId === 'siam' ? 60 : 48;
     aura.scale.set(ad, 1, ad);
     aura.position.set(0, 1.5, 0);
     root.add(aura);
@@ -518,7 +528,7 @@ export function buildRealisticUnit(u, factionId, factionColor, accentColor, spri
     let rotor = null;
     if (cfg.mode === 'air') {
       rotor = new THREE.Mesh(spriteVault.flatGeo, spriteVault.rotorMat);
-      rotor.scale.set(58, 1, 58);
+      rotor.scale.set(42, 1, 42);
       rotor.position.set(0, alt + ch * 0.78, 0);
       holder.add(rotor);
     }

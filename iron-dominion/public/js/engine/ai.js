@@ -3,20 +3,21 @@ import { BUILDINGS, UNITS, TILE_SIZE } from '../config/catalog.js';
 import { FACTIONS } from '../config/factions.js';
 
 const DIFF_CFG = {
-  easy:      { thinkInterval: 3.6, incomeMult: 0.85, attackSize: 5,  maxUnits: 16, buildSuper: false, harass: false },
-  normal:    { thinkInterval: 2.3, incomeMult: 1.05, attackSize: 8,  maxUnits: 26, buildSuper: true,  harass: true  },
-  hard:      { thinkInterval: 1.5, incomeMult: 1.28, attackSize: 11, maxUnits: 36, buildSuper: true,  harass: true  },
-  commander: { thinkInterval: 1.0, incomeMult: 1.55, attackSize: 14, maxUnits: 46, buildSuper: true,  harass: true  }
+  relaxed:   { thinkInterval: 4.5, incomeMult: 0.72, attackSize: 4,  maxUnits: 12, buildSuper: false, harass: false, waveGap: 68 },
+  easy:      { thinkInterval: 3.6, incomeMult: 0.85, attackSize: 5,  maxUnits: 16, buildSuper: false, harass: false, waveGap: 52 },
+  normal:    { thinkInterval: 2.4, incomeMult: 1.02, attackSize: 8,  maxUnits: 24, buildSuper: true,  harass: true,  waveGap: 42 },
+  hard:      { thinkInterval: 1.5, incomeMult: 1.25, attackSize: 11, maxUnits: 34, buildSuper: true,  harass: true,  waveGap: 32 },
+  commander: { thinkInterval: 1.0, incomeMult: 1.50, attackSize: 14, maxUnits: 44, buildSuper: true,  harass: true,  waveGap: 25 }
 };
 
 export class StrategicAI {
-  constructor(game, owner = 2, difficulty = 'normal') {
+  constructor(game, owner = 2, difficulty = 'relaxed') {
     this.game = game;
     this.owner = owner;
     this.difficulty = difficulty;
     this.cfg = DIFF_CFG[difficulty] || DIFF_CFG.normal;
-    this.thinkTimer = 1.5;
-    this.attackCooldown = 25;
+    this.thinkTimer = 2.5;
+    this.attackCooldown = Math.max(32, (this.cfg.waveGap || 42));
     this.waveCount = 0;
   }
 
@@ -78,15 +79,18 @@ export class StrategicAI {
       }
     }
 
-    // 6. Launch Coordinated Combined-Arms Attacks
-    if (this.attackCooldown <= 0 && combatUnits.length >= this.cfg.attackSize) {
+    // 6. Launch Coordinated Combined-Arms Attacks (strictly waits until Peace Period ends!)
+    if ((g.peaceTimer || 0) <= 0 && this.attackCooldown <= 0 && combatUnits.length >= this.cfg.attackSize) {
       this._launchAttack(combatUnits, hq);
-      this.attackCooldown = Math.max(22, 42 - this.waveCount * 2);
+      const baseGap = this.cfg.waveGap || 42;
+      this.attackCooldown = Math.max(24, baseGap - this.waveCount * 2);
       this.waveCount++;
     }
 
-    // 7. Hero Skills & Superweapons
-    this._manageSuperAndHero(myUnits, p, faction);
+    // 7. Hero Skills & Superweapons (no offensive superweapons during peace!)
+    if ((g.peaceTimer || 0) <= 0) {
+      this._manageSuperAndHero(myUnits, p, faction);
+    }
   }
 
   _countType(buildings, type) {
@@ -234,13 +238,17 @@ export class StrategicAI {
       || playerBuildings.find(b => b.type === 'hq')
       || playerBuildings[0];
 
-    // Send 75% of combat force, keep 25% to guard base
-    const squad = combatUnits.slice(0, Math.ceil(combatUnits.length * 0.78));
+    // Send 70% of combat force, keep 30% to guard base (gentler in relaxed mode)
+    const ratio = this.difficulty === 'relaxed' ? 0.58 : 0.74;
+    const squad = combatUnits.slice(0, Math.max(2, Math.ceil(combatUnits.length * ratio)));
     // Pick formation tactically
     const form = this.waveCount % 3 === 1 ? 'wedge' : (this.waveCount % 3 === 2 ? 'dispersed' : 'standard');
     for (const u of squad) {
       u.formation = form;
       g.commandUnitAttackMove(u, target.x + (Math.random() - 0.5) * 90, target.y + (Math.random() - 0.5) * 90);
+    }
+    if (squad[0]) {
+      g.notify(`🔔 ทัพข้าศึก (${squad.length} กอง) กำลังเคลื่อนพลมาประลองยุทธ์!`, 'warn', squad[0].x, squad[0].y);
     }
   }
 

@@ -23,17 +23,21 @@ export class RTSGame {
     this.options = {
       mode: 'skirmish', // 'campaign' | 'skirmish' | 'defense'
       mapId: 'twin_bridges',
-      playerFaction: 'solar',
-      enemyFaction: 'crimson',
-      difficulty: 'normal',
-      startCredits: 2400,
-      enemyStartCredits: 2000,
+      playerFaction: 'siam',
+      enemyFaction: 'shogun',
+      difficulty: 'relaxed',
+      pace: 'chill', // 'chill' (0.75x) | 'normal' (1.0x) | 'fast' (1.25x)
+      peaceSeconds: 180, // Peaceful city-building window before enemy attacks!
+      startCredits: 3200,
+      enemyStartCredits: 2200,
       fogOfWar: true,
       superweapons: true,
       missionId: null,
       totalWaves: 8,
-      prepSeconds: 45
+      prepSeconds: 60
     };
+    this.peaceTimer = 0;
+    this._peaceNotified = false;
 
     this.mapData = null;
     this.terrain = null;
@@ -91,7 +95,10 @@ export class RTSGame {
     this.time = 0;
     this.winner = null;
     this.paused = false;
-    this.speedMult = 1;
+    const paceSpeed = { chill: 0.75, normal: 1.0, fast: 1.25 };
+    this.speedMult = paceSpeed[this.options.pace] || 1.0;
+    this.peaceTimer = this.options.mode === 'defense' ? 0 : Math.max(0, Number(this.options.peaceSeconds ?? 180));
+    this._peaceNotified = this.peaceTimer <= 0;
     this.running = true;
 
     this.buildings = [];
@@ -137,7 +144,10 @@ export class RTSGame {
     this._spawnUnit(1, 'rifle', (ps.tx + 3.6) * TILE_SIZE, (ps.ty + 2.6) * TILE_SIZE);
     this._spawnUnit(1, 'rifle', (ps.tx + 3.6) * TILE_SIZE, (ps.ty + 3.7) * TILE_SIZE);
     this._spawnUnit(1, 'tank', (ps.tx + 4.8) * TILE_SIZE, (ps.ty - 1.2) * TILE_SIZE);
-    if (pHero) this.selectedUnitIds.add(pHero.id);
+    // Keep battlefield unobstructed at frame 0 on mobile; auto-select Hero only on spacious desktop
+    if (pHero && typeof window !== 'undefined' && window.innerWidth > 768) {
+      this.selectedUnitIds.add(pHero.id);
+    }
 
     // Spawn Neutral Oil Derricks
     for (const d of this.mapData.oilDerricks) {
@@ -164,6 +174,10 @@ export class RTSGame {
       this._spawnUnit(2, 'tank', (es.tx - 3) * TILE_SIZE, (es.ty + 1.2) * TILE_SIZE);
 
       this.ai = new StrategicAI(this, 2, this.options.difficulty);
+      if (this.peaceTimer > 0) {
+        const mins = Math.round(this.peaceTimer / 60);
+        this.notify(`🕊️ ช่วงสงบศึกสร้างเมือง ${mins > 0 ? mins + ' นาที' : this.peaceTimer + ' วินาที'} — สร้างฐานและวางป้อมได้ตามสบายครับ`, 'gold');
+      }
     }
 
     this.pathfinder.rebuildOccupancy(this.buildings);
@@ -915,6 +929,13 @@ export class RTSGame {
     if (!this.running || this.paused || this.winner) return;
     const dt = Math.min(rawDt, 0.05) * this.speedMult;
     this.time += dt;
+    if (this.peaceTimer > 0) {
+      this.peaceTimer = Math.max(0, this.peaceTimer - dt);
+      if (this.peaceTimer === 0 && !this._peaceNotified) {
+        this._peaceNotified = true;
+        this.notify('📯 ช่วงสงบศึกสิ้นสุดแล้ว — กองทัพทั้งสองฝ่ายพร้อมประลองยุทธ์!', 'gold');
+      }
+    }
     if (this.camera.shake > 0) this.camera.shake = Math.max(0, this.camera.shake - dt * 36);
 
     // Spatial hash rebuild
@@ -969,8 +990,8 @@ export class RTSGame {
       const p = this.players[owner];
       if (!p || p.defeated) continue;
 
-      // Passive HQ & Oil Derrick income
-      let passive = 0;
+      // Passive HQ & Oil Derrick income (+ cozy royal treasury bonus in Chill / Relaxed mode!)
+      let passive = (owner === 1 && (this.options.pace === 'chill' || this.options.difficulty === 'relaxed')) ? 9 : 0;
       let hasSuper = false;
       for (const b of this.buildings) {
         if (b.owner !== owner || b.hp <= 0 || b.buildProgress < 1) continue;

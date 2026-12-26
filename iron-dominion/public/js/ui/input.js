@@ -441,7 +441,10 @@ export class InputController {
     this.miniCanvas.addEventListener('pointermove', (e) => {
       if (dragging) jump(e);
     });
-    this.miniCanvas.addEventListener('pointerup', () => { dragging = false; });
+    this.miniCanvas.addEventListener('pointerup', () => {
+      dragging = false;
+      this.callbacks.onMinimapTap?.();
+    });
   }
 
   _bindKeyboard() {
@@ -460,9 +463,12 @@ export class InputController {
       } else if (e.code === 'KeyA' && this.game.selectedUnitIds.size > 0) {
         this.uiState.attackMoveMode = true;
         this.callbacks.onSelectionChange?.();
-      } else if (e.code === 'KeyS') {
+      } else if (e.code === 'KeyX') {
         for (const u of this.game.getSelectedUnits()) { u.path = []; u.targetId = null; u.attackMoveTarget = null; }
       } else if (e.code === 'Space') {
+        e.preventDefault();
+        this.callbacks.onTogglePause?.();
+      } else if (e.code === 'KeyH') {
         const hq = this.game.buildings.find(b => b.owner === 1 && b.type === 'hq');
         if (hq) this.game.centerCameraOn(hq.x, hq.y, this.renderer.width, this.renderer.height);
       } else if (e.code === 'KeyQ' && this.renderer.rotateCamera) this.renderer.rotateCamera(-Math.PI / 4);

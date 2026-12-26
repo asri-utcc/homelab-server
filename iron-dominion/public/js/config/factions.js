@@ -12,7 +12,7 @@ export const FACTIONS = {
     color: '#239e6d',
     accent: '#ffd166',
     dark: '#144d36',
-    emblem: '龍',
+    emblem: '🐉',
     bonuses: {
       rangeMult: 1.05,
       powerMult: 1.05,
@@ -71,7 +71,7 @@ export const FACTIONS = {
     color: '#d99a26',
     accent: '#ffe27a',
     dark: '#6e450a',
-    emblem: 'ช',
+    emblem: '🐘',
     bonuses: {
       rangeMult: 1.04,
       powerMult: 1.08,
@@ -248,7 +248,7 @@ export const FACTIONS = {
     color: '#c43354',
     accent: '#ffb3c6',
     dark: '#571124',
-    emblem: '武',
+    emblem: '⛩️',
     bonuses: {
       rangeMult: 1.08,
       powerMult: 1.06,

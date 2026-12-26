@@ -1,10 +1,10 @@
-// Complete Tactical HUD, Menus, Campaign/Skirmish/Fortress Setup, Build Drawer, Inspector, Tech Tree & Cloud Saves
+// Adaptive Tactical HUD, Step-by-Step Setup Wizard, PC HD vs Mobile Lite Graphics Manager & Cloud Saves
 import { BUILDINGS, UNITS, TILE_SIZE } from '../config/catalog.js';
 import { FACTIONS, TECH_UPGRADES, TACTICAL_POWERS, FORMATIONS } from '../config/factions.js';
 import { MAPS, CAMPAIGN_MISSIONS } from '../config/maps.js';
 import { SoundEngine } from '../engine/audio.js';
 import { RTSGame } from '../engine/game.js';
-import { BattlefieldRenderer } from '../engine/renderer3d.js';
+import { BattlefieldRenderer, detectDeviceGraphicsTier, GRAPHICS_TIERS } from '../engine/renderer3d.js';
 import { getBuildingIconUrl, getUnitIconUrl } from '../engine/sprites3d.js';
 import { InputController } from './input.js';
 
@@ -17,11 +17,43 @@ const PORTRAITS = {
   sultan: 'assets/portrait-sultan.jpg'
 };
 
+const GFX_STORAGE_KEY = 'iron_dominion_gfx_mode_v1';
+
+const PACE_LABELS = {
+  chill: '🌿 ผ่อนคลาย (0.75×)',
+  normal: '⚖️ ปกติ (1×)',
+  fast: '🔥 เข้มข้น (1.25×)'
+};
+
+const DIFF_LABELS = {
+  relaxed: '🌿 ผ่อนคลาย',
+  easy: '😊 ง่าย',
+  normal: '⚔️ ปกติ',
+  hard: '🛡️ ยาก',
+  commander: '👑 จอมทัพ'
+};
+
+const MODE_LABELS = {
+  skirmish: '⚔️ รบอิสระ',
+  campaign: '📜 เนื้อเรื่อง',
+  defense: '🏰 ป้องกันป้อม'
+};
+
 const $ = (id) => document.getElementById(id);
 
 class GameApp {
   constructor() {
     this.sound = new SoundEngine();
+
+    let savedGfx = 'auto';
+    try {
+      const v = localStorage.getItem(GFX_STORAGE_KEY);
+      if (['auto', 'pc', 'mobile'].includes(v)) savedGfx = v;
+    } catch { /* ignore */ }
+
+    this.graphicsMode = savedGfx;
+    this.isMobileViewport = () => window.innerWidth <= 768;
+
     this.uiState = {
       placingBuilding: null,
       ghostTile: null,
@@ -31,10 +63,11 @@ class GameApp {
       boxSelectMode: false,
       attackMoveMode: false,
       rallyMode: false,
-      toolMode: null, // 'repair' | 'sell' | null
+      toolMode: null,
       pointerWorld: null,
-      activeTab: 'base', // 'base' | 'defense' | 'units' | 'powers'
-      drawerOpen: true
+      activeTab: 'base',
+      drawerOpen: !this.isMobileViewport(),
+      minimapOpen: !this.isMobileViewport()
     };
 
     this.profile = {
@@ -45,23 +78,22 @@ class GameApp {
       stats: { wins: 0, losses: 0, unitsDestroyed: 0, buildingsDestroyed: 0, superweaponsFired: 0 }
     };
 
-    this.skirmishCfg = {
+    // Unified Setup Wizard State (defaults to fun, relaxed, non-rushed!)
+    this.wiz = {
+      step: 1,
+      mode: 'skirmish',        // 'skirmish' | 'campaign' | 'defense'
+      missionId: 1,
       playerFaction: 'siam',
       enemyFaction: 'shogun',
       mapId: 'twin_bridges',
-      difficulty: 'normal',
-      startCredits: 2800,
+      pace: 'chill',           // 'chill' | 'normal' | 'fast'
+      peaceSeconds: 180,       // 3 min peaceful city building default!
+      difficulty: 'relaxed',   // 'relaxed' | 'easy' | 'normal' | 'hard' | 'commander'
+      startCredits: 3200,
+      totalWaves: 8,
+      prepSeconds: 75,
       fogOfWar: true,
       superweapons: true
-    };
-
-    this.fortressCfg = {
-      playerFaction: 'siam',
-      enemyFaction: 'crimson',
-      mapId: 'highland_fortress',
-      totalWaves: 8,
-      prepSeconds: 50,
-      startCredits: 3800
     };
 
     this.game = new RTSGame(this.sound, {
@@ -70,20 +102,26 @@ class GameApp {
       onGameOver: (winner, stats) => this.handleGameOver(winner, stats)
     });
 
-    this.renderer = new BattlefieldRenderer($('gameCanvas'), $('minimapCanvas'));
+    this.renderer = new BattlefieldRenderer($('gameCanvas'), $('minimapCanvas'), null, this.graphicsMode);
     this.input = new InputController($('gameCanvas'), $('minimapCanvas'), this.game, this.renderer, this.uiState, {
       cancelMode: () => this.cancelActiveMode(),
-      onSelectionChange: () => this.renderContextBar()
+      onSelectionChange: () => this.renderContextBar(),
+      onTogglePause: () => this.toggleTacticalPause(),
+      onMinimapTap: () => {
+        if (this.isMobileViewport()) this._setMinimapOpen(false);
+      }
     });
 
     this._lastFrame = performance.now();
     this._bindStaticUI();
+    this._syncGraphicsUi();
     this._loadProfile();
     this._renderMenus();
     this._loop();
 
     window.addEventListener('resize', () => {
       this.renderer.resize();
+      this._syncGraphicsUi();
       this.game.clampCamera(this.renderer.width, this.renderer.height);
     });
   }
@@ -110,8 +148,123 @@ class GameApp {
     } catch { /* ignore */ }
   }
 
+  setGraphicsMode(mode) {
+    this.graphicsMode = ['auto', 'pc', 'mobile'].includes(mode) ? mode : 'auto';
+    try { localStorage.setItem(GFX_STORAGE_KEY, this.graphicsMode); } catch { /* ignore */ }
+    const tier = this.renderer.setGraphicsMode(this.graphicsMode);
+    this._syncGraphicsUi();
+    if (this.game.running) {
+      this.pushAlert(`🎨 โหมดภาพ: ${tier.label}`, 'info');
+    }
+  }
+
+  _syncGraphicsUi() {
+    const activeTier = this.renderer.tier || GRAPHICS_TIERS.pc;
+    const badge = $('btnTitleGfxBadge');
+    if (badge) {
+      badge.textContent = this.graphicsMode === 'auto'
+        ? `${activeTier.shortLabel} (อัตโนมัติ)`
+        : activeTier.shortLabel;
+    }
+    document.querySelectorAll('[data-set-gfx]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.setGfx === this.graphicsMode);
+    });
+    const hint = $('pauseGfxInfo');
+    if (hint) {
+      const autoNote = this.graphicsMode === 'auto' ? ` (ตรวจพบอุปกรณ์: ${detectDeviceGraphicsTier() === 'mobile' ? 'มือถือ' : 'PC'})` : '';
+      hint.textContent = `กำลังใช้: ${activeTier.label}${autoNote} • DPR สูงสุด ${activeTier.maxDpr}× • เงา 3D: ${activeTier.shadows ? 'เปิด (2K)' : 'โหมดประหยัด (Contact Shadow)'}`;
+    }
+  }
+
+  _syncSpeedUi() {
+    const spd = this.game.speedMult;
+    if ($('btnSpeed')) $('btnSpeed').textContent = `${spd}×`;
+    document.querySelectorAll('[data-set-speed]').forEach(btn => {
+      btn.classList.toggle('active', Math.abs(Number(btn.dataset.setSpeed) - spd) < 0.05);
+    });
+  }
+
+  _setDrawerOpen(open) {
+    this.uiState.drawerOpen = !!open;
+    const el = $('buildDrawer');
+    if (el) el.classList.toggle('collapsed', !this.uiState.drawerOpen);
+    const btn = $('btnToggleDrawer');
+    if (btn) btn.textContent = this.uiState.drawerOpen ? '▼' : '▲';
+  }
+
+  _setMinimapOpen(open) {
+    this.uiState.minimapOpen = !!open;
+    const wrap = $('minimapWrap');
+    if (wrap) wrap.classList.toggle('mini-closed', !this.uiState.minimapOpen);
+    const btn = $('btnToggleMinimap');
+    if (btn) btn.classList.toggle('active', this.uiState.minimapOpen);
+  }
+
+  toggleTacticalPause(forceState = null) {
+    if (!this.game.running || this.game.winner) return;
+    this.game.paused = forceState === null ? !this.game.paused : !!forceState;
+    const btn = $('btnPauseToggle');
+    if (btn) {
+      btn.textContent = this.game.paused ? '▶' : '⏸';
+      btn.classList.toggle('active', this.game.paused);
+    }
+    const banner = $('pauseBanner');
+    if (banner) banner.classList.toggle('hidden', !this.game.paused);
+    this.sound.play('ui_click');
+  }
+
   _bindStaticUI() {
-    // Menu Navigation
+    // Title Screen Graphics Quick Cycle
+    if ($('btnTitleGfxBadge')) {
+      $('btnTitleGfxBadge').onclick = () => {
+        const order = ['auto', 'pc', 'mobile'];
+        const next = order[(order.indexOf(this.graphicsMode) + 1) % order.length];
+        this.setGraphicsMode(next);
+        this.sound.play('ui_click');
+      };
+    }
+
+    // Open Step-by-Step Setup Wizard
+    if ($('btnOpenWizard')) {
+      $('btnOpenWizard').onclick = () => { this.sound.unlock(); this.sound.play('ui_click'); this.openWizard(1); };
+    }
+    if ($('btnOpenSkirmish')) {
+      $('btnOpenSkirmish').onclick = () => {
+        this.sound.unlock(); this.sound.play('ui_click');
+        this.wiz.mode = 'skirmish';
+        this.openWizard(2);
+      };
+    }
+    if ($('btnOpenCampaign')) {
+      $('btnOpenCampaign').onclick = () => {
+        this.sound.unlock(); this.sound.play('ui_click');
+        this.wiz.mode = 'campaign';
+        this.openWizard(2);
+      };
+    }
+    if ($('btnOpenFortress')) {
+      $('btnOpenFortress').onclick = () => {
+        this.sound.unlock(); this.sound.play('ui_click');
+        this.wiz.mode = 'defense';
+        this.openWizard(2);
+      };
+    }
+
+    // Clicking a Warlord Medallion opens Wizard pre-filled with that Civ!
+    document.querySelectorAll('.warlord-chip').forEach(chip => {
+      chip.onclick = () => {
+        this.sound.unlock();
+        this.sound.play('ui_click');
+        this.wiz.mode = 'skirmish';
+        this.wiz.playerFaction = chip.dataset.quickFaction || 'siam';
+        if (this.wiz.enemyFaction === this.wiz.playerFaction) {
+          this.wiz.enemyFaction = this.wiz.playerFaction === 'shogun' ? 'crimson' : 'shogun';
+        }
+        this.openWizard(3);
+      };
+    });
+
+    // Instant Chill Quick Play
     if ($('btnQuickPlay')) {
       $('btnQuickPlay').onclick = () => {
         this.sound.unlock();
@@ -121,197 +274,141 @@ class GameApp {
           playerFaction: 'siam',
           enemyFaction: 'shogun',
           mapId: 'twin_bridges',
-          difficulty: 'normal',
-          startCredits: 2800,
+          difficulty: 'relaxed',
+          pace: 'chill',
+          peaceSeconds: 180,
+          startCredits: 3200,
           fogOfWar: true,
           superweapons: true
         });
       };
     }
-    document.querySelectorAll('.warlord-chip').forEach(chip => {
-      chip.onclick = () => {
-        this.sound.unlock();
-        this.sound.play('ui_click');
-        this.skirmishCfg.playerFaction = chip.dataset.quickFaction || 'siam';
-        if (this.skirmishCfg.enemyFaction === this.skirmishCfg.playerFaction) {
-          this.skirmishCfg.enemyFaction = this.skirmishCfg.playerFaction === 'shogun' ? 'crimson' : 'shogun';
-        }
-        this._renderMenus();
-        this.showScreen('skirmishScreen');
-      };
-    });
-    $('btnOpenCampaign').onclick = () => { this.sound.unlock(); this.sound.play('ui_click'); this.showScreen('campaignScreen'); };
-    $('btnOpenSkirmish').onclick = () => { this.sound.unlock(); this.sound.play('ui_click'); this.showScreen('skirmishScreen'); };
-    $('btnOpenFortress').onclick = () => { this.sound.unlock(); this.sound.play('ui_click'); this.showScreen('fortressScreen'); };
+
     $('btnOpenSaves').onclick = () => { this.sound.unlock(); this.sound.play('ui_click'); this.openSavesModal(false); };
     $('btnOpenGuideTitle').onclick = () => { this.sound.unlock(); this.sound.play('ui_click'); this.openModal('guideModal'); };
 
-    document.querySelectorAll('[data-back-title]').forEach(btn => {
-      btn.onclick = () => { this.sound.play('ui_click'); this.showScreen('titleScreen'); };
-    });
-
-    $('btnLaunchSkirmish').onclick = () => {
-      this.sound.unlock();
-      this.sound.play('skill');
-      this.startBattle({ mode: 'skirmish', ...this.skirmishCfg });
-    };
-
-    $('btnLaunchFortress').onclick = () => {
-      this.sound.unlock();
-      this.sound.play('skill');
-      this.startBattle({
-        mode: 'defense',
-        ...this.fortressCfg,
-        difficulty: 'normal',
-        fogOfWar: false,
-        superweapons: true
-      });
-    };
-
-    // Top HUD Controls & 3D Camera Controls
-    if ($('btnCamCloseup')) {
-      $('btnCamCloseup').onclick = () => {
-        const isClose = this.game.camera.zoom > 1.75;
-        if (isClose) {
-          this.game.camera.zoom = window.innerWidth < 768 ? 0.85 : 1.15;
-          this.renderer.pitchMode = 0;
-          this.renderer.targetPitch = this.renderer.pitchAngles[0];
-          this.pushAlert('🗺 มุมมองยุทธศาสตร์มาตรฐาน', 'info');
-        } else {
-          this.game.camera.zoom = 2.45;
-          this.renderer.pitchMode = 1;
-          this.renderer.targetPitch = this.renderer.pitchAngles[1];
-          const focus = this.game.getSelectedUnits()[0] || this.game.units.find(u => u.owner === 1 && u.isHero && u.hp > 0);
-          if (focus) this.game.centerCameraOn(focus.x, focus.y, this.renderer.width, this.renderer.height);
-          this.pushAlert('🔍 ซูมใกล้ชิดสมจริง! ชมทหาร ม้าศึก และช้างศึก 3D', 'gold');
-        }
-        this.sound.play('ui_click');
-      };
-    }
-    if ($('btnCamPitch')) {
-      $('btnCamPitch').onclick = () => {
-        const label = this.renderer.cyclePitch();
-        this.sound.play('ui_click');
-        this.pushAlert(`🎥 มุมกล้อง 3D: ${label}`, 'info');
-      };
-    }
-    if ($('btnCamRotate')) {
-      $('btnCamRotate').onclick = () => {
-        this.renderer.rotateCamera(Math.PI / 4);
-        this.sound.play('ui_click');
-      };
-    }
-    if ($('btnCommanderAvatar')) {
-      $('btnCommanderAvatar').onclick = () => $('btnJumpHero')?.click();
-    }
-    $('btnMute').onclick = () => {
-      this.sound.unlock();
-      this.sound.muted = !this.sound.muted;
-      $('btnMute').textContent = this.sound.muted ? '🔇' : '🔊';
-    };
-    $('btnSpeed').onclick = () => {
-      const next = this.game.speedMult === 1 ? 1.5 : (this.game.speedMult === 1.5 ? 2 : 1);
-      this.game.speedMult = next;
-      $('btnSpeed').textContent = `${next}×`;
+    // Wizard Controls
+    $('btnCloseWizard').onclick = () => { this.sound.play('ui_click'); $('setupWizardModal').classList.add('hidden'); };
+    $('btnWizPrev').onclick = () => {
       this.sound.play('ui_click');
+      if (this.wiz.step > 1) {
+        this.wiz.step--;
+        this._renderWizard();
+      }
     };
-    $('btnTechTree').onclick = () => { this.sound.play('ui_click'); this.openTechModal(); };
+    $('btnWizNext').onclick = () => {
+      if (this.wiz.step < 5) {
+        this.sound.play('ui_click');
+        this.wiz.step++;
+        this._renderWizard();
+      } else {
+        this.sound.unlock();
+        this.sound.play('skill');
+        this._launchFromWizard();
+      }
+    };
+
+    // Top HUD Controls
+    if ($('btnPauseToggle')) $('btnPauseToggle').onclick = () => this.toggleTacticalPause();
+    if ($('btnResumeInline')) $('btnResumeInline').onclick = () => this.toggleTacticalPause(false);
+
+    if ($('btnToggleMinimap')) {
+      $('btnToggleMinimap').onclick = () => {
+        this.sound.play('ui_click');
+        this._setMinimapOpen(!this.uiState.minimapOpen);
+      };
+    }
+    if ($('btnCloseMinimap')) {
+      $('btnCloseMinimap').onclick = () => {
+        this.sound.play('ui_click');
+        this._setMinimapOpen(false);
+      };
+    }
+
+    if ($('btnCamCloseup')) $('btnCamCloseup').onclick = () => this._actionCamCloseup();
+    if ($('btnCamPitch')) $('btnCamPitch').onclick = () => this._actionCamPitch();
+    if ($('btnCamRotate')) $('btnCamRotate').onclick = () => this._actionCamRotate();
+    if ($('btnCommanderAvatar')) $('btnCommanderAvatar').onclick = () => this._actionJumpHero();
+
+    if ($('btnMute')) {
+      $('btnMute').onclick = () => this._actionToggleMute();
+    }
+    if ($('btnSpeed')) {
+      $('btnSpeed').onclick = () => {
+        const speeds = [0.75, 1, 1.25, 1.5];
+        const idx = speeds.findIndex(s => Math.abs(s - this.game.speedMult) < 0.05);
+        this.game.speedMult = speeds[(idx + 1) % speeds.length];
+        this._syncSpeedUi();
+        this.sound.play('ui_click');
+      };
+    }
+    if ($('btnTechTree')) $('btnTechTree').onclick = () => { this.sound.play('ui_click'); this.openTechModal(); };
     $('btnPauseMenu').onclick = () => {
       this.sound.play('ui_click');
       this.game.paused = true;
+      this._syncGraphicsUi();
+      this._syncSpeedUi();
+      if ($('btnMuteFromPause')) $('btnMuteFromPause').textContent = this.sound.muted ? '🔇 เสียง: ปิด' : '🔊 เสียง: เปิด';
       this.openModal('pauseModal');
     };
 
-    // Defense Skip Prep button
-    $('btnSkipPrep').onclick = () => {
-      this.game.skipPrepPhase();
-      this.syncHud();
-    };
+    // Pause Modal Settings Controls
+    document.querySelectorAll('[data-set-speed]').forEach(btn => {
+      btn.onclick = () => {
+        this.game.speedMult = Number(btn.dataset.setSpeed) || 1;
+        this._syncSpeedUi();
+        this.sound.play('ui_click');
+      };
+    });
+    document.querySelectorAll('[data-set-gfx]').forEach(btn => {
+      btn.onclick = () => {
+        this.setGraphicsMode(btn.dataset.setGfx);
+        this.sound.play('ui_click');
+      };
+    });
+    if ($('btnTechFromPause')) $('btnTechFromPause').onclick = () => { this.closeAllModals(); this.openTechModal(); };
+    if ($('btnMuteFromPause')) $('btnMuteFromPause').onclick = () => this._actionToggleMute();
 
-    // Quick Tactical Left Dock (Mobile & Desktop)
-    $('btnToggleBox').onclick = () => {
-      this.cancelActiveMode();
-      this.uiState.boxSelectMode = !this.uiState.boxSelectMode;
-      this.renderContextBar();
-      this.sound.play('ui_click');
-      if (this.uiState.boxSelectMode) this.pushAlert('▢ ลากนิ้วบนแผนที่เพื่อครอบเลือกกองทัพ', 'info');
-    };
-    $('btnSelectArmy').onclick = () => {
-      this.cancelActiveMode();
-      this.game.selectedBuildingId = null;
-      this.game.selectedUnitIds.clear();
-      for (const u of this.game.units) {
-        if (u.owner === 1 && u.hp > 0 && !u.isHarvester) this.game.selectedUnitIds.add(u.id);
-      }
-      this.sound.play('ui_click');
-      this.renderContextBar();
-      this.pushAlert(`⚔ เลือกกองทัพรบทั้งหมด (${this.game.selectedUnitIds.size} หน่วย)`, 'info');
-    };
-    $('btnJumpHQ').onclick = () => {
-      const hq = this.game.buildings.find(b => b.owner === 1 && b.type === 'hq');
-      if (hq) {
-        this.game.centerCameraOn(hq.x, hq.y, this.renderer.width, this.renderer.height);
-        this.game.selectedUnitIds.clear();
-        this.game.selectedBuildingId = hq.id;
-        this.renderContextBar();
-      }
-    };
-    $('btnJumpHero').onclick = () => {
-      const hero = this.game.units.find(u => u.owner === 1 && u.isHero && u.hp > 0);
-      if (hero) {
-        this.game.centerCameraOn(hero.x, hero.y, this.renderer.width, this.renderer.height);
-        this.game.selectedBuildingId = null;
-        this.game.selectedUnitIds.clear();
-        this.game.selectedUnitIds.add(hero.id);
-        this.renderContextBar();
-      } else {
-        this.pushAlert('ยังไม่ได้สร้างรถบัญชาการแม่ทัพ (สร้างได้ที่โรงรถถังหลังมีเรดาร์)', 'warn');
-      }
-    };
-    $('btnQuickFortify').onclick = () => {
-      this.game.deployQuickFortress(1);
-      this.syncHud();
-    };
-    $('btnToolRepair').onclick = () => {
-      const next = this.uiState.toolMode === 'repair' ? null : 'repair';
-      this.cancelActiveMode();
-      this.uiState.toolMode = next;
-      this.renderContextBar();
-      if (next) this.pushAlert('🔧 แตะสิ่งก่อสร้างที่เสียหายเพื่อสั่งซ่อมแซม', 'info');
-    };
-    $('btnToolSell').onclick = () => {
-      const next = this.uiState.toolMode === 'sell' ? null : 'sell';
-      this.cancelActiveMode();
-      this.uiState.toolMode = next;
-      this.renderContextBar();
-      if (next) this.pushAlert('💰 แตะสิ่งก่อสร้างเพื่อรื้อถอนคืนเงิน 60%', 'warn');
-    };
+    // Defense Skip Prep
+    $('btnSkipPrep').onclick = () => { this.game.skipPrepPhase(); this.syncHud(); };
 
-    // Drawer toggle & tabs
+    // Desktop Left Rail Shortcuts
+    if ($('btnToggleBox')) $('btnToggleBox').onclick = () => this._actionToggleBox();
+    if ($('btnSelectArmy')) $('btnSelectArmy').onclick = () => this._actionSelectArmy();
+    if ($('btnJumpHQ')) $('btnJumpHQ').onclick = () => this._actionJumpHQ();
+    if ($('btnJumpHero')) $('btnJumpHero').onclick = () => this._actionJumpHero();
+    if ($('btnQuickFortify')) $('btnQuickFortify').onclick = () => this._actionQuickFortify();
+    if ($('btnToolRepair')) $('btnToolRepair').onclick = () => this._actionToolMode('repair');
+    if ($('btnToolSell')) $('btnToolSell').onclick = () => this._actionToolMode('sell');
+
+    // Bottom Drawer Toggle & Tabs
     $('btnToggleDrawer').onclick = () => {
-      this.uiState.drawerOpen = !this.uiState.drawerOpen;
-      $('buildDrawer').classList.toggle('collapsed', !this.uiState.drawerOpen);
-      $('btnToggleDrawer').textContent = this.uiState.drawerOpen ? '▼ ซ่อนแผง' : '▲ สร้าง/ทัพ';
+      this._setDrawerOpen(!this.uiState.drawerOpen);
+      this.sound.play('ui_click');
     };
     document.querySelectorAll('.drawer-tab').forEach(tab => {
       tab.onclick = () => {
+        const sameTab = this.uiState.activeTab === tab.dataset.tab;
+        if (sameTab && this.uiState.drawerOpen && this.isMobileViewport()) {
+          // Tapping active tab on mobile cleanly collapses drawer for unobstructed view!
+          this._setDrawerOpen(false);
+          this.sound.play('ui_click');
+          return;
+        }
         this.uiState.activeTab = tab.dataset.tab;
-        this.uiState.drawerOpen = true;
-        $('buildDrawer').classList.remove('collapsed');
-        $('btnToggleDrawer').textContent = '▼ ซ่อนแผง';
+        this._setDrawerOpen(true);
         document.querySelectorAll('.drawer-tab').forEach(t => t.classList.toggle('active', t === tab));
         this.renderDrawerItems();
         this.sound.play('ui_click');
       };
     });
 
-    // Mobile Placement Confirm/Cancel Floating Bar
+    // Placement Confirm / Cancel
     $('btnConfirmPlace').onclick = () => {
       if (this.uiState.placingBuilding && this.uiState.ghostTile) {
         const ok = this.game.placeBuilding(1, this.uiState.placingBuilding, this.uiState.ghostTile.tx, this.uiState.ghostTile.ty);
         if (ok) {
           this.syncHud();
-          // Keep turret/wall selected for rapid fortification, cancel base buildings
           const def = BUILDINGS[this.uiState.placingBuilding];
           if (def.category === 'base') this.cancelActiveMode();
         }
@@ -319,7 +416,7 @@ class GameApp {
     };
     $('btnCancelPlace').onclick = () => this.cancelActiveMode();
 
-    // Superweapon Launch Banner Button
+    // Superweapon Launch
     $('btnFireSuperweapon').onclick = () => {
       const p = this.game.players[1];
       if (!p || !p.superweaponReady) return;
@@ -327,11 +424,11 @@ class GameApp {
       this.cancelActiveMode();
       this.uiState.targetingPower = { kind: 'superweapon', name: sw.name, radius: sw.radius };
       this.renderContextBar();
-      this.pushAlert(`☢ แตะจุดเป้าหมายบนแผนที่เพื่อยิง ${sw.name}!`, 'gold');
+      this.pushAlert(`☢ แตะจุดเป้าหมายเพื่อยิง ${sw.name}!`, 'gold');
     };
 
-    // Pause Modal buttons
-    $('btnResumeGame').onclick = () => { this.closeAllModals(); this.game.paused = false; };
+    // Pause Modal Main Buttons
+    $('btnResumeGame').onclick = () => { this.closeAllModals(); this.toggleTacticalPause(false); };
     $('btnSaveGameModal').onclick = () => { this.closeAllModals(); this.openSavesModal(true); };
     $('btnGuideInGame').onclick = () => { this.closeAllModals(); this.openModal('guideModal'); };
     $('btnQuitToTitle').onclick = () => {
@@ -342,15 +439,14 @@ class GameApp {
       this._renderMenus();
     };
 
-    // Close modals
     document.querySelectorAll('[data-close-modal]').forEach(btn => {
       btn.onclick = () => {
         this.closeAllModals();
-        if (this.game.running && !this.game.winner) this.game.paused = false;
+        if (this.game.running && !this.game.winner) this.toggleTacticalPause(false);
       };
     });
 
-    // Game Over Modal buttons
+    // Game Over Modal
     $('btnVictoryRematch').onclick = () => {
       this.closeAllModals();
       this.startBattle({ ...this.game.options });
@@ -371,9 +467,591 @@ class GameApp {
     };
   }
 
+  // ═══════════════════════════════════════════════════════════════════════════
+  // REUSABLE TACTICAL & CAMERA ACTIONS (USED BY BOTH PC RAIL & MOBILE DRAWER)
+  // ═══════════════════════════════════════════════════════════════════════════
+  _actionToggleMute() {
+    this.sound.unlock();
+    this.sound.muted = !this.sound.muted;
+    if ($('btnMute')) $('btnMute').textContent = this.sound.muted ? '🔇' : '🔊';
+    if ($('btnMuteFromPause')) $('btnMuteFromPause').textContent = this.sound.muted ? '🔇 เสียง: ปิด' : '🔊 เสียง: เปิด';
+  }
+
+  _actionCamCloseup() {
+    const isClose = this.game.camera.zoom > 1.75;
+    if (isClose) {
+      this.game.camera.zoom = this.isMobileViewport() ? 0.82 : 1.1;
+      this.renderer.pitchMode = 0;
+      this.renderer.targetPitch = this.renderer.pitchAngles[0];
+      this.pushAlert('🗺 มุมมองยุทธศาสตร์กว้าง', 'info');
+    } else {
+      this.game.camera.zoom = 2.25;
+      this.renderer.pitchMode = 1;
+      this.renderer.targetPitch = this.renderer.pitchAngles[1];
+      const focus = this.game.getSelectedUnits()[0] || this.game.units.find(u => u.owner === 1 && u.isHero && u.hp > 0);
+      if (focus) this.game.centerCameraOn(focus.x, focus.y, this.renderer.width, this.renderer.height);
+      this.pushAlert('🔍 ซูมใกล้ชิดชมกองทัพ 3D', 'gold');
+    }
+    this.sound.play('ui_click');
+  }
+
+  _actionCamPitch() {
+    const label = this.renderer.cyclePitch();
+    this.sound.play('ui_click');
+    this.pushAlert(`🎥 มุมกล้อง: ${label}`, 'info');
+  }
+
+  _actionCamRotate() {
+    this.renderer.rotateCamera(Math.PI / 4);
+    this.sound.play('ui_click');
+  }
+
+  _actionToggleBox() {
+    this.cancelActiveMode();
+    this.uiState.boxSelectMode = !this.uiState.boxSelectMode;
+    this.renderContextBar();
+    this.sound.play('ui_click');
+    if (this.uiState.boxSelectMode) {
+      if (this.isMobileViewport()) this._setDrawerOpen(false);
+      this.pushAlert('▢ ลากนิ้วบนแผนที่เพื่อครอบเลือกกองทัพ', 'info');
+    }
+  }
+
+  _actionSelectArmy() {
+    this.cancelActiveMode();
+    this.game.selectedBuildingId = null;
+    this.game.selectedUnitIds.clear();
+    for (const u of this.game.units) {
+      if (u.owner === 1 && u.hp > 0 && !u.isHarvester) this.game.selectedUnitIds.add(u.id);
+    }
+    this.sound.play('ui_click');
+    if (this.isMobileViewport()) this._setDrawerOpen(false);
+    this.renderContextBar();
+    this.pushAlert(`⚔ เลือกกองทัพทั้งหมด (${this.game.selectedUnitIds.size} กอง)`, 'info');
+  }
+
+  _actionJumpHQ() {
+    const hq = this.game.buildings.find(b => b.owner === 1 && b.type === 'hq');
+    if (hq) {
+      this.game.centerCameraOn(hq.x, hq.y, this.renderer.width, this.renderer.height);
+      this.game.selectedUnitIds.clear();
+      this.game.selectedBuildingId = hq.id;
+      this.renderContextBar();
+    }
+    this.sound.play('ui_click');
+  }
+
+  _actionJumpHero() {
+    const hero = this.game.units.find(u => u.owner === 1 && u.isHero && u.hp > 0);
+    if (hero) {
+      this.game.centerCameraOn(hero.x, hero.y, this.renderer.width, this.renderer.height);
+      this.game.selectedBuildingId = null;
+      this.game.selectedUnitIds.clear();
+      this.game.selectedUnitIds.add(hero.id);
+      if (this.isMobileViewport()) this._setDrawerOpen(false);
+      this.renderContextBar();
+    } else {
+      this.pushAlert('ยังไม่ได้สร้างแม่ทัพ (เกณฑ์ได้ที่โรงรถถังหลังมีเรดาร์)', 'warn');
+    }
+    this.sound.play('ui_click');
+  }
+
+  _actionQuickFortify() {
+    this.game.deployQuickFortress(1);
+    if (this.isMobileViewport()) this._setDrawerOpen(false);
+    this.syncHud();
+  }
+
+  _actionToolMode(mode) {
+    const next = this.uiState.toolMode === mode ? null : mode;
+    this.cancelActiveMode();
+    this.uiState.toolMode = next;
+    if (next && this.isMobileViewport()) this._setDrawerOpen(false);
+    this.renderContextBar();
+    if (next === 'repair') this.pushAlert('🔧 แตะสิ่งก่อสร้างที่เสียหายเพื่อสั่งซ่อม', 'info');
+    if (next === 'sell') this.pushAlert('💰 แตะสิ่งก่อสร้างเพื่อรื้อถอนคืนเงิน 60%', 'warn');
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // STEP-BY-STEP MODAL SETUP WIZARD (With Persistent Selection Summary Strip!)
+  // ═══════════════════════════════════════════════════════════════════════════
+  openWizard(startStep = 1) {
+    this.wiz.step = Math.max(1, Math.min(5, startStep));
+    this._renderWizard();
+    $('setupWizardModal').classList.remove('hidden');
+  }
+
+  _getWizardStepsMeta() {
+    const w = this.wiz;
+    const pf = FACTIONS[w.playerFaction];
+    const ef = FACTIONS[w.enemyFaction];
+    const m = MAPS[w.mapId];
+    const mission = CAMPAIGN_MISSIONS.find(x => x.id === w.missionId) || CAMPAIGN_MISSIONS[0];
+
+    if (w.mode === 'campaign') {
+      return [
+        { step: 1, key: 'โหมด', val: MODE_LABELS.campaign, title: 'เลือกโหมดการเล่น' },
+        { step: 2, key: 'ด่าน', val: mission.code, title: 'เลือกยุทธการเนื้อเรื่อง (5 ด่าน)' },
+        { step: 3, key: 'แผนรบ', val: `${FACTIONS[mission.playerFaction].emblem} vs ${FACTIONS[mission.enemyFaction].emblem}`, title: 'รายละเอียดภารกิจ & คำแนะนำ' },
+        { step: 4, key: 'จังหวะ & ภาพ', val: `${PACE_LABELS[w.pace].split(' ')[0]} · ${this.renderer.tier.shortLabel}`, title: 'ปรับจังหวะเกม & โหมดกราฟิก' },
+        { step: 5, key: 'ออกศึก', val: 'พร้อมรบ', title: 'สรุปทัพก่อนเข้าสมรภูมิ' }
+      ];
+    }
+    if (w.mode === 'defense') {
+      return [
+        { step: 1, key: 'โหมด', val: MODE_LABELS.defense, title: 'เลือกโหมดการเล่น' },
+        { step: 2, key: 'ฝ่ายเรา', val: `${pf.emblem} ${pf.name}`, title: 'เลือกอารยธรรมฝ่ายคุณ' },
+        { step: 3, key: 'ระลอก', val: `${w.totalWaves} ระลอก`, title: 'ตั้งค่าระลอกศึกและเวลาเตรียมป้อม' },
+        { step: 4, key: 'สมรภูมิ', val: `${m.name}`, title: 'เลือกสมรภูมิ จังหวะเกม & กราฟิก' },
+        { step: 5, key: 'ออกศึก', val: 'พร้อมรบ', title: 'สรุปป้อมปราการก่อนเริ่ม' }
+      ];
+    }
+    return [
+      { step: 1, key: 'โหมด', val: MODE_LABELS.skirmish, title: 'เลือกโหมดการเล่น' },
+      { step: 2, key: 'ฝ่ายเรา', val: `${pf.emblem} ${pf.name}`, title: 'เลือกอารยธรรมฝ่ายคุณ' },
+      { step: 3, key: 'ข้าศึก', val: `${ef.emblem} ${ef.name}`, title: 'เลือกอารยธรรมฝ่ายข้าศึก (AI)' },
+      { step: 4, key: 'ตั้งค่า', val: `${m.name} · ${PACE_LABELS[w.pace].split(' ')[0]}`, title: 'สมรภูมิ จังหวะผ่อนคลาย & กราฟิก' },
+      { step: 5, key: 'ออกศึก', val: 'พร้อมรบ', title: 'ตรวจทัพและเริ่มศึก 3D' }
+    ];
+  }
+
+  _renderWizard() {
+    const w = this.wiz;
+    const steps = this._getWizardStepsMeta();
+    const cur = steps[w.step - 1];
+
+    $('wizStepKicker').textContent = `ขั้นตอนที่ ${w.step} จาก 5`;
+    $('wizTitle').textContent = cur.title;
+    $('wizProgressFill').style.width = `${(w.step / 5) * 100}%`;
+
+    // Persistent clickable selection summary strip!
+    const strip = $('wizSummaryStrip');
+    strip.innerHTML = '';
+    for (const st of steps) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      const stateCls = st.step === w.step ? 'active' : (st.step < w.step ? 'done' : '');
+      btn.className = `wiz-crumb ${stateCls}`;
+      btn.innerHTML = `<span class="wc-k">${st.step}.${st.key}:</span> <span class="wc-v">${st.val}</span>`;
+      btn.onclick = () => {
+        this.wiz.step = st.step;
+        this.sound.play('ui_click');
+        this._renderWizard();
+      };
+      strip.appendChild(btn);
+      if (st.step === w.step) {
+        requestAnimationFrame(() => btn.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' }));
+      }
+    }
+
+    // Step Dots
+    $('wizStepDots').innerHTML = steps.map(st =>
+      `<span class="wiz-dot ${st.step === w.step ? 'active' : (st.step < w.step ? 'done' : '')}"></span>`
+    ).join('');
+
+    // Footer buttons
+    $('btnWizPrev').disabled = w.step === 1;
+    const nextBtn = $('btnWizNext');
+    if (w.step === 5) {
+      nextBtn.textContent = '⚔️ ยกทัพออกศึกทันที!';
+      nextBtn.className = 'btn-imperial-sm';
+    } else {
+      nextBtn.textContent = 'ถัดไป →';
+      nextBtn.className = 'btn-imperial-sm';
+    }
+
+    // Render focused single-step body
+    const body = $('wizBody');
+    body.scrollTop = 0;
+
+    if (w.step === 1) this._renderWizStep1(body);
+    else if (w.step === 2) this._renderWizStep2(body);
+    else if (w.step === 3) this._renderWizStep3(body);
+    else if (w.step === 4) this._renderWizStep4(body);
+    else this._renderWizStep5(body);
+  }
+
+  _renderWizStep1(body) {
+    const modes = [
+      {
+        id: 'skirmish', ico: '⚔️', title: 'ศึกปะทะอิสระ (Skirmish)',
+        desc: 'เลือกอารยธรรมของเราและข้าศึกเองได้ครบ 6 ชาติ มีช่วงสงบศึกให้สร้างเมืองสบายๆ ก่อนปะทะ',
+        tag: '🌿 แนะนำ · เล่นผ่อนคลาย'
+      },
+      {
+        id: 'defense', ico: '🏰', title: 'ออกแบบป้อมปราการ',
+        desc: 'งบหลวงเยอะ เน้นออกแบบกำแพง ประตูกล และหอป้อมรับศึกเป็นระลอกๆ สนุกเพลินมาก',
+        tag: '🧱 สายสร้างฐาน'
+      },
+      {
+        id: 'campaign', ico: '📜', title: 'ยุทธการเนื้อเรื่อง (5 ด่าน)',
+        desc: 'ตะลุย 5 สมรภูมิประวัติศาสตร์ทีละด่าน พร้อมคำแนะนำยุทธวิธีและปรับความเร็วได้',
+        tag: '🏆 สะสมความสำเร็จ'
+      }
+    ];
+    body.innerHTML = `
+      <p class="wiz-step-hint">เลือกสไตล์การเล่นที่นายท่านอยากสนุกในรอบนี้ได้เลยครับ แถบด้านบนจะสรุปทุกอย่างที่เลือกไว้ให้เห็นตลอดเวลา</p>
+      <div class="wiz-mode-grid">
+        ${modes.map(m => `
+          <button type="button" class="wiz-mode-card ${this.wiz.mode === m.id ? 'active' : ''}" data-wmode="${m.id}">
+            <div class="wmc-ico">${m.ico}</div>
+            <div>
+              <div class="wmc-title">${m.title}</div>
+              <div class="wmc-desc">${m.desc}</div>
+            </div>
+            <span class="wmc-tag">${m.tag}</span>
+          </button>
+        `).join('')}
+      </div>
+    `;
+    body.querySelectorAll('[data-wmode]').forEach(btn => {
+      btn.onclick = () => {
+        this.wiz.mode = btn.dataset.wmode;
+        this.sound.play('ui_click');
+        this._renderWizard();
+      };
+    });
+  }
+
+  _renderCivSelector(body, selectedId, hintText, allowRandom, onSelect) {
+    const f = FACTIONS[selectedId] || FACTIONS.siam;
+    body.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
+        <p class="wiz-step-hint" style="margin:0;">${hintText}</p>
+        ${allowRandom ? `<button type="button" class="btn-obsidian-gold btn-xs" id="btnWizRandCiv">🎲 สุ่มอารยธรรม</button>` : ''}
+      </div>
+      <div class="wiz-civ-grid">
+        ${Object.values(FACTIONS).map(fac => `
+          <button type="button" class="wiz-civ-card ${fac.id === selectedId ? 'active' : ''}" style="--fc:${fac.color}" data-wciv="${fac.id}">
+            <img class="wcc-avatar" src="${PORTRAITS[fac.id] || PORTRAITS.siam}" alt="${fac.name}">
+            <div class="wcc-meta">
+              <span class="wcc-name">${fac.emblem} ${fac.name}</span>
+              <span class="wcc-sub">${fac.civLabel || fac.hero.title}</span>
+            </div>
+          </button>
+        `).join('')}
+      </div>
+      <div class="wiz-spotlight">
+        <div class="wiz-spot-head">
+          <img src="${PORTRAITS[f.id] || PORTRAITS.siam}" alt="${f.hero.name}">
+          <div>
+            <b>${f.emblem} ${f.name} — 👑 ${f.hero.name}</b>
+            <small>${f.motto}</small>
+          </div>
+        </div>
+        <ul class="wiz-spot-traits">${f.traits.map(t => `<li>${t}</li>`).join('')}</ul>
+      </div>
+    `;
+    body.querySelectorAll('[data-wciv]').forEach(btn => {
+      btn.onclick = () => {
+        this.sound.play('ui_click');
+        onSelect(btn.dataset.wciv);
+        this._renderWizard();
+      };
+    });
+    if ($('btnWizRandCiv')) {
+      $('btnWizRandCiv').onclick = () => {
+        const pool = Object.keys(FACTIONS).filter(id => id !== this.wiz.playerFaction);
+        const pick = pool[Math.floor(Math.random() * pool.length)] || 'shogun';
+        this.sound.play('ui_click');
+        onSelect(pick);
+        this._renderWizard();
+      };
+    }
+  }
+
+  _renderWizStep2(body) {
+    if (this.wiz.mode === 'campaign') {
+      const doneList = this.profile.completedMissions || [];
+      body.innerHTML = `
+        <p class="wiz-step-hint">เลือกยุทธการเนื้อเรื่องที่ต้องการออกรบ (สามารถเล่นซ้ำหรือข้ามไปด่านใดก็ได้ครับ)</p>
+        <div class="wiz-mission-list">
+          ${CAMPAIGN_MISSIONS.map(m => {
+            const done = doneList.includes(m.id);
+            const pf = FACTIONS[m.playerFaction];
+            const ef = FACTIONS[m.enemyFaction];
+            return `
+              <button type="button" class="wiz-mission-item ${this.wiz.missionId === m.id ? 'active' : ''}" data-wmis="${m.id}">
+                <div class="wmi-top">
+                  <span class="wmi-code">${m.code} • ${MAPS[m.mapId].name}</span>
+                  <span class="wmi-done">${done ? '★ พิชิตแล้ว' : (m.mode === 'defense' ? '🏰 ป้องกันฐาน' : '⚔️ ยุทธการหลัก')}</span>
+                </div>
+                <h4>${m.title}</h4>
+                <p>${pf.emblem} ${pf.name} ปะทะ ${ef.emblem} ${ef.name} — ${m.subtitle}</p>
+              </button>
+            `;
+          }).join('')}
+        </div>
+      `;
+      body.querySelectorAll('[data-wmis]').forEach(btn => {
+        btn.onclick = () => {
+          this.wiz.missionId = Number(btn.dataset.wmis);
+          this.sound.play('ui_click');
+          this._renderWizard();
+        };
+      });
+      return;
+    }
+
+    this._renderCivSelector(
+      body,
+      this.wiz.playerFaction,
+      'เลือกมหาอารยธรรมที่นายท่านต้องการบัญชาการ — แต่ละชาติมีพระราชวัง ยูนิต และป้อมเฉพาะไม่ซ้ำกัน',
+      false,
+      (fid) => {
+        this.wiz.playerFaction = fid;
+        if (this.wiz.enemyFaction === fid) {
+          this.wiz.enemyFaction = fid === 'shogun' ? 'crimson' : 'shogun';
+        }
+      }
+    );
+  }
+
+  _renderWizStep3(body) {
+    if (this.wiz.mode === 'campaign') {
+      const m = CAMPAIGN_MISSIONS.find(x => x.id === this.wiz.missionId) || CAMPAIGN_MISSIONS[0];
+      const pf = FACTIONS[m.playerFaction];
+      const ef = FACTIONS[m.enemyFaction];
+      body.innerHTML = `
+        <div class="wiz-vs-card">
+          <div class="wiz-vs-side">
+            <img src="${PORTRAITS[pf.id]}" alt="${pf.name}">
+            <b>${pf.emblem} ${pf.name}</b>
+            <span>ฝ่ายนายท่าน</span>
+          </div>
+          <div class="wiz-vs-badge">VS</div>
+          <div class="wiz-vs-side">
+            <img src="${PORTRAITS[ef.id]}" alt="${ef.name}">
+            <b>${ef.emblem} ${ef.name}</b>
+            <span>ฝ่ายข้าศึก</span>
+          </div>
+        </div>
+        <div class="wiz-group">
+          <div class="wiz-group-title">📜 พระราชโองการภารกิจ: ${m.title}</div>
+          <p class="wiz-step-hint" style="margin-bottom:8px;">${m.briefing}</p>
+          <ul class="wiz-spot-traits">${(m.tips || []).map(t => `<li>${t}</li>`).join('')}</ul>
+        </div>
+      `;
+      return;
+    }
+
+    if (this.wiz.mode === 'defense') {
+      body.innerHTML = `
+        <p class="wiz-step-hint">ปรับจำนวนระลอกและเวลาเตรียมสร้างป้อมปราการให้พอดีกับสไตล์ที่อยากเล่นครับ</p>
+        <div class="wiz-group">
+          <div class="wiz-group-title">🌊 จำนวนระลอกศึก</div>
+          <div class="pill-row">
+            ${[
+              { v: 6, l: '🌿 6 ระลอก (ผ่อนคลาย)' },
+              { v: 8, l: '🏰 8 ระลอก (มาตรฐาน)' },
+              { v: 12, l: '⚔️ 12 ระลอก (ยืดเยื้อ)' },
+              { v: 15, l: '👑 15 ระลอก (ไร้พ่าย)' }
+            ].map(o => `<button type="button" class="pill-btn ${this.wiz.totalWaves === o.v ? 'active' : ''}" data-wwaves="${o.v}">${o.l}</button>`).join('')}
+          </div>
+        </div>
+        <div class="wiz-group">
+          <div class="wiz-group-title">🕊️ เวลาเตรียมออกแบบฐานก่อนระลอกแรก</div>
+          <div class="pill-row">
+            ${[
+              { v: 45, l: '45 วินาที' },
+              { v: 75, l: '75 วินาที (สบายๆ)' },
+              { v: 120, l: '2 นาที (สร้างเต็มที่)' }
+            ].map(o => `<button type="button" class="pill-btn ${this.wiz.prepSeconds === o.v ? 'active' : ''}" data-wprep="${o.v}">${o.l}</button>`).join('')}
+          </div>
+        </div>
+      `;
+      body.querySelectorAll('[data-wwaves]').forEach(btn => {
+        btn.onclick = () => { this.wiz.totalWaves = Number(btn.dataset.wwaves); this.sound.play('ui_click'); this._renderWizard(); };
+      });
+      body.querySelectorAll('[data-wprep]').forEach(btn => {
+        btn.onclick = () => { this.wiz.prepSeconds = Number(btn.dataset.wprep); this.sound.play('ui_click'); this._renderWizard(); };
+      });
+      return;
+    }
+
+    this._renderCivSelector(
+      body,
+      this.wiz.enemyFaction,
+      'เลือกอารยธรรมคู่แข่ง (AI) ที่จะมาประลองยุทธ์กับอาณาจักรของนายท่าน',
+      true,
+      (fid) => { this.wiz.enemyFaction = fid; }
+    );
+  }
+
+  _renderWizStep4(body) {
+    const w = this.wiz;
+    const isCampaign = w.mode === 'campaign';
+    const isDefense = w.mode === 'defense';
+    const detected = detectDeviceGraphicsTier() === 'mobile' ? 'มือถือ' : 'PC';
+
+    body.innerHTML = `
+      ${!isCampaign ? `
+        <div class="wiz-group">
+          <div class="wiz-group-title">🗺️ สมรภูมิสามมิติ</div>
+          <div class="map-grid">
+            ${Object.values(MAPS).map(m => `
+              <button type="button" class="map-pick ${w.mapId === m.id ? 'active' : ''}" data-wmap="${m.id}">
+                <b>${m.name}</b>
+                <small>${m.desc}</small>
+              </button>
+            `).join('')}
+          </div>
+        </div>
+      ` : ''}
+
+      <div class="wiz-group">
+        <div class="wiz-group-title">🌿 จังหวะความเร็วเกม (ปรับได้ตลอดเวลาระหว่างเล่น)</div>
+        <div class="pill-row">
+          ${[
+            { id: 'chill', l: '🌿 ผ่อนคลาย 0.75× (แนะนำ)' },
+            { id: 'normal', l: '⚖️ ปกติ 1.0×' },
+            { id: 'fast', l: '🔥 เข้มข้น 1.25×' }
+          ].map(o => `<button type="button" class="pill-btn ${w.pace === o.id ? 'active' : ''}" data-wpace="${o.id}">${o.l}</button>`).join('')}
+        </div>
+      </div>
+
+      ${!isDefense ? `
+        <div class="wiz-group">
+          <div class="wiz-group-title">🕊️ ช่วงสงบศึกสร้างเมือง (ศัตรูยังไม่บุกในช่วงนี้)</div>
+          <div class="pill-row">
+            ${[
+              { v: 300, l: '🕊️ 5 นาที (สร้างเมืองเพลินๆ)' },
+              { v: 180, l: '🕊️ 3 นาที (แนะนำ)' },
+              { v: 90, l: '⏱️ 1.5 นาที' },
+              { v: 0, l: '⚔️ ลุยทันที' }
+            ].map(o => `<button type="button" class="pill-btn ${w.peaceSeconds === o.v ? 'active' : ''}" data-wpeace="${o.v}">${o.l}</button>`).join('')}
+          </div>
+        </div>
+      ` : ''}
+
+      ${!isCampaign && !isDefense ? `
+        <div class="wiz-group">
+          <div class="wiz-group-title">🧠 ระดับ AI ข้าศึก &amp; คลังหลวงเริ่มต้น</div>
+          <div class="pill-row" style="margin-bottom:8px;">
+            ${Object.entries(DIFF_LABELS).map(([id, label]) => `
+              <button type="button" class="pill-btn ${w.difficulty === id ? 'active' : ''}" data-wdiff="${id}">${label}</button>
+            `).join('')}
+          </div>
+          <div class="pill-row">
+            ${[
+              { v: 2400, l: '$2,400' },
+              { v: 3200, l: '$3,200 (สบาย)' },
+              { v: 5000, l: '$5,000 (มั่งคั่ง)' },
+              { v: 8500, l: '$8,500 (มหาเศรษฐี)' }
+            ].map(o => `<button type="button" class="pill-btn ${w.startCredits === o.v ? 'active' : ''}" data-wcred="${o.v}">${o.l}</button>`).join('')}
+          </div>
+        </div>
+      ` : ''}
+
+      <div class="wiz-group">
+        <div class="wiz-group-title">🎨 โหมดกราฟิกและความละเอียด (PC คมชัดสูง vs มือถือลื่นไหล)</div>
+        <div class="pill-row">
+          <button type="button" class="pill-btn ${this.graphicsMode === 'auto' ? 'active' : ''}" data-wgfx="auto">✨ อัตโนมัติ (${detected})</button>
+          <button type="button" class="pill-btn ${this.graphicsMode === 'pc' ? 'active' : ''}" data-wgfx="pc">🖥️ PC คมชัดสูง (2K Shadows)</button>
+          <button type="button" class="pill-btn ${this.graphicsMode === 'mobile' ? 'active' : ''}" data-wgfx="mobile">📱 มือถือ ลื่นไหล (Lite)</button>
+        </div>
+      </div>
+
+      ${!isCampaign ? `
+        <div class="wiz-group">
+          <div class="pill-row" style="gap:16px;">
+            <label class="chk-label"><input type="checkbox" id="wizChkFog" ${w.fogOfWar ? 'checked' : ''}> หมอกสงคราม (Fog of War)</label>
+            <label class="chk-label"><input type="checkbox" id="wizChkSuper" ${w.superweapons ? 'checked' : ''}> อาวุธมหาประลัย</label>
+          </div>
+        </div>
+      ` : ''}
+    `;
+
+    body.querySelectorAll('[data-wmap]').forEach(b => { b.onclick = () => { w.mapId = b.dataset.wmap; this.sound.play('ui_click'); this._renderWizard(); }; });
+    body.querySelectorAll('[data-wpace]').forEach(b => { b.onclick = () => { w.pace = b.dataset.wpace; this.sound.play('ui_click'); this._renderWizard(); }; });
+    body.querySelectorAll('[data-wpeace]').forEach(b => { b.onclick = () => { w.peaceSeconds = Number(b.dataset.wpeace); this.sound.play('ui_click'); this._renderWizard(); }; });
+    body.querySelectorAll('[data-wdiff]').forEach(b => { b.onclick = () => { w.difficulty = b.dataset.wdiff; this.sound.play('ui_click'); this._renderWizard(); }; });
+    body.querySelectorAll('[data-wcred]').forEach(b => { b.onclick = () => { w.startCredits = Number(b.dataset.wcred); this.sound.play('ui_click'); this._renderWizard(); }; });
+    body.querySelectorAll('[data-wgfx]').forEach(b => { b.onclick = () => { this.setGraphicsMode(b.dataset.wgfx); this.sound.play('ui_click'); this._renderWizard(); }; });
+    if ($('wizChkFog')) $('wizChkFog').onchange = (e) => { w.fogOfWar = e.target.checked; };
+    if ($('wizChkSuper')) $('wizChkSuper').onchange = (e) => { w.superweapons = e.target.checked; };
+  }
+
+  _renderWizStep5(body) {
+    const w = this.wiz;
+    const isCampaign = w.mode === 'campaign';
+    const m = isCampaign ? (CAMPAIGN_MISSIONS.find(x => x.id === w.missionId) || CAMPAIGN_MISSIONS[0]) : null;
+    const pf = FACTIONS[isCampaign ? m.playerFaction : w.playerFaction];
+    const ef = FACTIONS[isCampaign ? m.enemyFaction : (w.mode === 'defense' ? 'crimson' : w.enemyFaction)];
+    const mapObj = MAPS[isCampaign ? m.mapId : w.mapId];
+    const peaceText = w.mode === 'defense'
+      ? `เตรียมฐาน ${w.prepSeconds} วินาที`
+      : (w.peaceSeconds > 0 ? `🕊️ ${Math.round(w.peaceSeconds / 60 * 10) / 10} นาที` : 'ลุยทันที');
+
+    body.innerHTML = `
+      <div class="wiz-vs-card">
+        <div class="wiz-vs-side">
+          <img src="${PORTRAITS[pf.id]}" alt="${pf.name}">
+          <b>${pf.emblem} ${pf.name}</b>
+          <span>👑 ${pf.hero.name}</span>
+        </div>
+        <div class="wiz-vs-badge">VS</div>
+        <div class="wiz-vs-side">
+          <img src="${PORTRAITS[ef.id]}" alt="${ef.name}">
+          <b>${ef.emblem} ${ef.name}</b>
+          <span>${w.mode === 'defense' ? `กองทัพบุก ${w.totalWaves} ระลอก` : `AI (${DIFF_LABELS[isCampaign ? m.difficulty : w.difficulty] || 'ปกติ'})`}</span>
+        </div>
+      </div>
+      <div class="wiz-review-grid">
+        <div class="wiz-rev-item"><span>โหมดการเล่น</span><b>${MODE_LABELS[w.mode]}${isCampaign ? ` (${m.code})` : ''}</b></div>
+        <div class="wiz-rev-item"><span>สมรภูมิ 3D</span><b>${mapObj.name}</b></div>
+        <div class="wiz-rev-item"><span>จังหวะเกม</span><b>${PACE_LABELS[w.pace]}</b></div>
+        <div class="wiz-rev-item"><span>ช่วงสงบศึก / เตรียมฐาน</span><b>${peaceText}</b></div>
+        <div class="wiz-rev-item"><span>คลังหลวงเริ่มต้น</span><b>$${(isCampaign ? m.startCredits : (w.mode === 'defense' ? 4200 : w.startCredits)).toLocaleString()}</b></div>
+        <div class="wiz-rev-item"><span>โหมดภาพและประสิทธิภาพ</span><b>${this.renderer.tier.shortLabel}</b></div>
+      </div>
+    `;
+  }
+
+  _launchFromWizard() {
+    const w = this.wiz;
+    $('setupWizardModal').classList.add('hidden');
+    if (w.mode === 'campaign') {
+      const m = CAMPAIGN_MISSIONS.find(x => x.id === w.missionId) || CAMPAIGN_MISSIONS[0];
+      this.startMission(m);
+      return;
+    }
+    if (w.mode === 'defense') {
+      this.startBattle({
+        mode: 'defense',
+        playerFaction: w.playerFaction,
+        enemyFaction: 'crimson',
+        mapId: w.mapId,
+        pace: w.pace,
+        difficulty: 'relaxed',
+        totalWaves: w.totalWaves,
+        prepSeconds: w.prepSeconds,
+        startCredits: 4200,
+        fogOfWar: false,
+        superweapons: w.superweapons
+      });
+      return;
+    }
+    this.startBattle({
+      mode: 'skirmish',
+      playerFaction: w.playerFaction,
+      enemyFaction: w.enemyFaction,
+      mapId: w.mapId,
+      difficulty: w.difficulty,
+      pace: w.pace,
+      peaceSeconds: w.peaceSeconds,
+      startCredits: w.startCredits,
+      fogOfWar: w.fogOfWar,
+      superweapons: w.superweapons
+    });
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // SCREENS & MATCH LIFECYCLE
+  // ═══════════════════════════════════════════════════════════════════════════
   showScreen(screenId) {
-    ['titleScreen', 'campaignScreen', 'skirmishScreen', 'fortressScreen', 'hudOverlay'].forEach(id => {
-      $(id).classList.toggle('hidden', id !== screenId);
+    ['titleScreen', 'hudOverlay'].forEach(id => {
+      if ($(id)) $(id).classList.toggle('hidden', id !== screenId);
     });
   }
 
@@ -382,113 +1060,19 @@ class GameApp {
   }
 
   closeAllModals() {
-    ['techModal', 'pauseModal', 'savesModal', 'guideModal', 'gameOverModal'].forEach(id => $(id).classList.add('hidden'));
+    ['setupWizardModal', 'techModal', 'pauseModal', 'savesModal', 'guideModal', 'gameOverModal'].forEach(id => {
+      if ($(id)) $(id).classList.add('hidden');
+    });
   }
 
   _renderMenus() {
-    // Title Career Banner
     const st = this.profile.stats || {};
     $('careerSummary').innerHTML = `
       <span>🏆 ชัยชนะ <b>${st.wins || 0}</b></span>
       <span>⚔ ทำลายทัพ <b>${st.unitsDestroyed || 0}</b></span>
-      <span>🏰 ป้องกันสูงสุด <b>ระลอก ${this.profile.bestDefenseWave || 0}</b></span>
-      <span>📜 ด่านเนื้อเรื่อง <b>${(this.profile.completedMissions || []).length}/${CAMPAIGN_MISSIONS.length}</b></span>
+      <span>🏰 สูงสุด <b>ระลอก ${this.profile.bestDefenseWave || 0}</b></span>
+      <span>📜 เนื้อเรื่อง <b>${(this.profile.completedMissions || []).length}/${CAMPAIGN_MISSIONS.length}</b></span>
     `;
-
-    // Campaign Missions List
-    const cList = $('campaignList');
-    cList.innerHTML = '';
-    for (const m of CAMPAIGN_MISSIONS) {
-      const done = (this.profile.completedMissions || []).includes(m.id);
-      const pf = FACTIONS[m.playerFaction];
-      const ef = FACTIONS[m.enemyFaction];
-      const card = document.createElement('div');
-      card.className = `mission-card ${done ? 'completed' : ''}`;
-      card.innerHTML = `
-        <div class="mission-head">
-          <span class="mission-code">${m.code}</span>
-          <span class="mission-badge">${done ? '★ พิชิตแล้ว' : (m.mode === 'defense' ? 'โหมดป้องกัน' : 'ยุทธการหลัก')}</span>
-        </div>
-        <h3>${m.title}</h3>
-        <p class="mission-sub">${m.subtitle}</p>
-        <div class="mission-meta">
-          <span style="color:${pf.accent}">${pf.emblem} ${pf.name}</span>
-          <span>VS</span>
-          <span style="color:${ef.accent}">${ef.emblem} ${ef.name}</span>
-          <span>• ${MAPS[m.mapId].name}</span>
-        </div>
-        <p class="mission-brief">${m.briefing}</p>
-        <button class="btn-brass btn-sm">▶ เริ่มยุทธการ ${m.code}</button>
-      `;
-      card.querySelector('button').onclick = () => {
-        this.sound.unlock();
-        this.sound.play('skill');
-        this.startMission(m);
-      };
-      cList.appendChild(card);
-    }
-
-    // Skirmish & Fortress Faction/Map pickers
-    this._renderFactionPicker('skirmishPlayerFactions', this.skirmishCfg.playerFaction, (fid) => { this.skirmishCfg.playerFaction = fid; this._renderMenus(); });
-    this._renderFactionPicker('skirmishEnemyFactions', this.skirmishCfg.enemyFaction, (fid) => { this.skirmishCfg.enemyFaction = fid; this._renderMenus(); });
-    this._renderMapPicker('skirmishMapPicker', this.skirmishCfg.mapId, (mid) => { this.skirmishCfg.mapId = mid; this._renderMenus(); });
-
-    this._renderFactionPicker('fortressPlayerFactions', this.fortressCfg.playerFaction, (fid) => { this.fortressCfg.playerFaction = fid; this._renderMenus(); });
-    this._renderMapPicker('fortressMapPicker', this.fortressCfg.mapId, (mid) => { this.fortressCfg.mapId = mid; this._renderMenus(); });
-
-    // Skirmish Option Buttons
-    document.querySelectorAll('[data-diff]').forEach(btn => {
-      btn.classList.toggle('active', btn.dataset.diff === this.skirmishCfg.difficulty);
-      btn.onclick = () => { this.skirmishCfg.difficulty = btn.dataset.diff; this._renderMenus(); this.sound.play('ui_click'); };
-    });
-    document.querySelectorAll('[data-credits]').forEach(btn => {
-      btn.classList.toggle('active', Number(btn.dataset.credits) === this.skirmishCfg.startCredits);
-      btn.onclick = () => { this.skirmishCfg.startCredits = Number(btn.dataset.credits); this._renderMenus(); this.sound.play('ui_click'); };
-    });
-    document.querySelectorAll('[data-waves]').forEach(btn => {
-      btn.classList.toggle('active', Number(btn.dataset.waves) === this.fortressCfg.totalWaves);
-      btn.onclick = () => { this.fortressCfg.totalWaves = Number(btn.dataset.waves); this._renderMenus(); this.sound.play('ui_click'); };
-    });
-
-    $('chkFog').checked = this.skirmishCfg.fogOfWar;
-    $('chkFog').onchange = (e) => { this.skirmishCfg.fogOfWar = e.target.checked; };
-    $('chkSuper').checked = this.skirmishCfg.superweapons;
-    $('chkSuper').onchange = (e) => { this.skirmishCfg.superweapons = e.target.checked; };
-  }
-
-  _renderFactionPicker(elId, activeId, onPick) {
-    const wrap = $(elId);
-    wrap.innerHTML = '';
-    for (const f of Object.values(FACTIONS)) {
-      const btn = document.createElement('button');
-      btn.className = `faction-pick ${f.id === activeId ? 'active' : ''}`;
-      btn.style.setProperty('--fc', f.color);
-      btn.innerHTML = `
-        <div class="fp-header">
-          <img class="fp-portrait" src="${PORTRAITS[f.id] || PORTRAITS.jade}" alt="${f.hero.name}">
-          <div>
-            <div class="fp-top"><span class="fp-emblem">${f.emblem}</span><b>${f.name}</b></div>
-            <div class="fp-hero-name">👑 ${f.hero.name} • ${f.civLabel || f.hero.title}</div>
-          </div>
-        </div>
-        <div class="fp-motto">${f.motto}</div>
-        <ul class="fp-traits">${f.traits.map(t => `<li>${t}</li>`).join('')}</ul>
-      `;
-      btn.onclick = () => { this.sound.play('ui_click'); onPick(f.id); };
-      wrap.appendChild(btn);
-    }
-  }
-
-  _renderMapPicker(elId, activeId, onPick) {
-    const wrap = $(elId);
-    wrap.innerHTML = '';
-    for (const m of Object.values(MAPS)) {
-      const btn = document.createElement('button');
-      btn.className = `map-pick ${m.id === activeId ? 'active' : ''}`;
-      btn.innerHTML = `<b>${m.name}</b><small>${m.desc}</small>`;
-      btn.onclick = () => { this.sound.play('ui_click'); onPick(m.id); };
-      wrap.appendChild(btn);
-    }
   }
 
   startMission(m) {
@@ -499,12 +1083,14 @@ class GameApp {
       playerFaction: m.playerFaction,
       enemyFaction: m.enemyFaction,
       difficulty: m.difficulty,
+      pace: this.wiz.pace || 'chill',
+      peaceSeconds: this.wiz.peaceSeconds ?? 120,
       startCredits: m.startCredits,
       enemyStartCredits: m.enemyStartCredits || 1800,
       fogOfWar: m.fogOfWar,
       superweapons: m.superweapons,
       totalWaves: m.totalWaves || 8,
-      prepSeconds: m.prepSeconds || 45
+      prepSeconds: m.prepSeconds || 60
     });
     this.pushAlert(`📜 ${m.code}: ${m.title} — ${m.tips[0]}`, 'gold');
   }
@@ -515,17 +1101,29 @@ class GameApp {
     this.showScreen('hudOverlay');
     this.renderer.resetCameraAngle();
     this.game.startMatch(opts);
-    // Sync Commander Warlord portraits on top-left badge & right roster!
-    const portraitSrc = PORTRAITS[opts.playerFaction] || PORTRAITS.jade;
+
+    // Sync Portraits & Pause/Speed UI
+    const portraitSrc = PORTRAITS[opts.playerFaction] || PORTRAITS.siam;
     if ($('hudCommanderImg')) $('hudCommanderImg').src = portraitSrc;
     if ($('rosterHeroImg')) $('rosterHeroImg').src = portraitSrc;
-    // Start at heroic medium-close distance so sculpted soldiers, horses & palace details shine immediately!
-    this.game.camera.zoom = window.innerWidth < 768 ? 0.86 : 1.18;
+    this.toggleTacticalPause(false);
+    this._syncSpeedUi();
+
+    // Adaptive Layout Defaults: Mobile starts clean & unobstructed (drawer collapsed + minimap closed!)
+    const isMobile = this.isMobileViewport();
+    this._setDrawerOpen(!isMobile);
+    this._setMinimapOpen(!isMobile);
+    this.uiState.activeTab = 'base';
+    document.querySelectorAll('.drawer-tab').forEach(t => t.classList.toggle('active', t.dataset.tab === 'base'));
+
+    // Balanced Camera Zoom so Palaces & proportioned Units look awesome!
+    this.game.camera.zoom = isMobile ? 0.78 : 1.08;
     const hq = this.game.buildings.find(b => b.owner === 1 && b.type === 'hq');
     const hero = this.game.units.find(u => u.owner === 1 && u.isHero);
-    const fx = hero && hq ? (hq.x * 0.55 + hero.x * 0.45) : (hq?.x || 300);
-    const fy = hero && hq ? (hq.y * 0.55 + hero.y * 0.45) : (hq?.y || 300);
+    const fx = hero && hq ? (hq.x * 0.65 + hero.x * 0.35) : (hq?.x || 300);
+    const fy = hero && hq ? (hq.y * 0.65 + hero.y * 0.35) : (hq?.y || 300);
     this.game.centerCameraOn(fx, fy, this.renderer.width, this.renderer.height);
+
     this.renderDrawerItems();
     this.renderContextBar();
     this.syncHud();
@@ -554,20 +1152,25 @@ class GameApp {
     }
     this.cancelActiveMode();
     this.uiState.placingBuilding = bType;
-    // Place default ghost near center of current viewport for instant mobile confirmation!
+    // Auto-collapse drawer on mobile so user has full view of map while placing!
+    if (this.isMobileViewport()) this._setDrawerOpen(false);
+
     const center = this.renderer.screenToWorld(this.renderer.width * 0.5, this.renderer.height * 0.45, this.game.camera);
     this.uiState.ghostTile = {
       tx: Math.floor(center.x / TILE_SIZE - def.w * 0.5),
       ty: Math.floor(center.y / TILE_SIZE - def.h * 0.5)
     };
     $('placeLabel').textContent = def.draggableLine
-      ? `🧱 ลากนิ้วบนแผนที่เพื่อสร้าง ${def.name} ($${def.cost}/ช่อง)`
-      : `🏗 วางตำแหน่ง ${def.name} ($${def.cost}) แล้วแตะยืนยัน`;
+      ? `🧱 ลากนิ้ววาง ${def.short} ($${def.cost}/ช่อง)`
+      : `🏗 ${def.short} ($${def.cost})`;
     $('btnConfirmPlace').classList.toggle('hidden', !!def.draggableLine);
     $('placeConfirmBar').classList.remove('hidden');
     this.sound.play('ui_click');
   }
 
+  // ═══════════════════════════════════════════════════════════════════════════
+  // BOTTOM DRAWER & SINGLE-ROW CONTEXT RIBBON
+  // ═══════════════════════════════════════════════════════════════════════════
   renderDrawerItems() {
     const grid = $('drawerGrid');
     const p = this.game.players[1];
@@ -602,7 +1205,6 @@ class GameApp {
         const unlocked = this.game.hasPrerequisites(1, u.req);
         const cost = Math.round(u.cost * FACTIONS[p.faction].bonuses.costMult);
         const canAfford = p.credits >= cost;
-        // Count queued
         const queued = this.game.buildings
           .filter(b => b.owner === 1)
           .reduce((s, b) => s + b.queue.filter(q => q === u.id).length, 0);
@@ -638,10 +1240,46 @@ class GameApp {
           if (!unlocked) { this.pushAlert(`ต้องสร้าง ${BUILDINGS[pw.reqBuilding]?.name} ก่อน!`, 'warn'); return; }
           if (cd > 0) return;
           this.cancelActiveMode();
+          if (this.isMobileViewport()) this._setDrawerOpen(false);
           this.uiState.targetingPower = { kind: 'tactical', id: pw.id, name: pw.name, radius: pw.radius };
           this.pushAlert(`${pw.icon} แตะบนแผนที่เพื่อใช้ "${pw.name}"`, 'gold');
           this.renderContextBar();
         };
+        grid.appendChild(card);
+      }
+    } else if (tab === 'quick') {
+      // Mobile Quick Tactical Actions (replaces left blocking vertical rail!)
+      const items = [
+        { ico: '👑', name: 'แม่ทัพ', sub: 'เลือก/ซูม', act: () => this._actionJumpHero() },
+        { ico: '⚔️', name: 'ทั้งทัพ', sub: 'เลือกหมด', act: () => this._actionSelectArmy() },
+        { ico: '▢', name: 'ครอบทัพ', sub: 'ลากกรอบ', active: this.uiState.boxSelectMode, act: () => this._actionToggleBox() },
+        { ico: '🏛️', name: 'เมืองหลวง', sub: 'กลับฐาน', act: () => this._actionJumpHQ() },
+        { ico: '🏰', name: 'วางป้อมด่วน', sub: 'สร้างอัตโนมัติ', act: () => this._actionQuickFortify() },
+        { ico: '🔧', name: 'ซ่อมแซม', sub: 'แตะตึก', active: this.uiState.toolMode === 'repair', act: () => this._actionToolMode('repair') },
+        { ico: '💰', name: 'รื้อถอน', sub: 'คืน 60%', active: this.uiState.toolMode === 'sell', act: () => this._actionToolMode('sell') },
+        { ico: '🔬', name: 'วิจัย', sub: 'อัปเกรด', act: () => this.openTechModal() }
+      ];
+      for (const it of items) {
+        const card = document.createElement('button');
+        card.className = `cmd-card ${it.active ? 'active' : ''}`;
+        card.innerHTML = `<div class="cc-icon">${it.ico}</div><div class="cc-name">${it.name}</div><div class="cc-cost">${it.sub}</div>`;
+        card.onclick = it.act;
+        grid.appendChild(card);
+      }
+    } else if (tab === 'camera') {
+      const items = [
+        { ico: '🔍', name: 'ซูมใกล้/กว้าง', sub: 'สลับระยะ', act: () => this._actionCamCloseup() },
+        { ico: '🎥', name: 'มุมกล้อง 3D', sub: 'ต่ำ/กลาง/สูง', act: () => this._actionCamPitch() },
+        { ico: '↻', name: 'หมุน 45°', sub: 'รอบเมือง', act: () => this._actionCamRotate() },
+        { ico: '🗺️', name: 'แผนที่ย่อ', sub: this.uiState.minimapOpen ? 'เปิดอยู่' : 'ปิดอยู่', active: this.uiState.minimapOpen, act: () => { this._setMinimapOpen(!this.uiState.minimapOpen); this.renderDrawerItems(); } },
+        { ico: '🎨', name: 'โหมดภาพ', sub: this.renderer.tier.shortLabel, act: () => { this.setGraphicsMode(this.renderer.activeTierId === 'pc' ? 'mobile' : 'pc'); this.renderDrawerItems(); } },
+        { ico: this.sound.muted ? '🔇' : '🔊', name: 'เสียง', sub: this.sound.muted ? 'ปิด' : 'เปิด', act: () => { this._actionToggleMute(); this.renderDrawerItems(); } }
+      ];
+      for (const it of items) {
+        const card = document.createElement('button');
+        card.className = `cmd-card ${it.active ? 'active' : ''}`;
+        card.innerHTML = `<div class="cc-icon">${it.ico}</div><div class="cc-name">${it.name}</div><div class="cc-cost">${it.sub}</div>`;
+        card.onclick = it.act;
         grid.appendChild(card);
       }
     }
@@ -649,9 +1287,9 @@ class GameApp {
 
   renderContextBar() {
     const bar = $('contextBar');
-    $('btnToggleBox').classList.toggle('active', this.uiState.boxSelectMode);
-    $('btnToolRepair').classList.toggle('active', this.uiState.toolMode === 'repair');
-    $('btnToolSell').classList.toggle('active', this.uiState.toolMode === 'sell');
+    if ($('btnToggleBox')) $('btnToggleBox').classList.toggle('active', this.uiState.boxSelectMode);
+    if ($('btnToolRepair')) $('btnToolRepair').classList.toggle('active', this.uiState.toolMode === 'repair');
+    if ($('btnToolSell')) $('btnToolSell').classList.toggle('active', this.uiState.toolMode === 'sell');
 
     const selUnits = this.game.getSelectedUnits();
     const selBldg = this.game.getSelectedBuilding();
@@ -659,8 +1297,8 @@ class GameApp {
     if (this.uiState.targetingPower) {
       bar.classList.remove('hidden');
       bar.innerHTML = `
-        <div class="ctx-title">🎯 เลือกจุดเป้าหมาย: <b>${this.uiState.targetingPower.name}</b></div>
-        <button class="btn-danger btn-xs" id="ctxCancelTarget">✕ ยกเลิก</button>
+        <span class="ctx-badge">🎯 ${this.uiState.targetingPower.name}</span>
+        <button class="ctx-btn danger" id="ctxCancelTarget">✕ ยกเลิก</button>
       `;
       $('ctxCancelTarget').onclick = () => this.cancelActiveMode();
       return;
@@ -674,16 +1312,19 @@ class GameApp {
 
       bar.innerHTML = `
         <div class="ctx-group">
-          <span class="ctx-badge">⚔ ${selUnits.length} หน่วย</span>
+          <span class="ctx-badge">⚔ ${selUnits.length}</span>
           <button class="ctx-btn ${this.uiState.attackMoveMode ? 'active' : ''}" id="ctxAMove">⚔ บุกตี</button>
           <button class="ctx-btn" id="ctxStop">⏹ หยุด</button>
+          <button class="ctx-btn" id="ctxClearSel" title="ยกเลิกการเลือก">✕</button>
         </div>
+        <span class="ctx-sep"></span>
         <div class="ctx-group">
           ${FORMATIONS.map(f => `
             <button class="ctx-btn ${this.game.activeFormation === f.id ? 'active' : ''}" data-form="${f.id}" title="${f.desc}">${f.icon} ${f.short}</button>
           `).join('')}
         </div>
         ${hero ? `
+          <span class="ctx-sep"></span>
           <div class="ctx-group">
             ${heroSkills.map((sk, idx) => {
               const cd = Math.ceil(hero.skillCooldowns[idx] || 0);
@@ -694,6 +1335,7 @@ class GameApp {
       `;
       $('ctxAMove').onclick = () => { this.uiState.attackMoveMode = !this.uiState.attackMoveMode; this.renderContextBar(); };
       $('ctxStop').onclick = () => { for (const u of selUnits) { u.path = []; u.targetId = null; u.attackMoveTarget = null; } };
+      $('ctxClearSel').onclick = () => { this.game.selectedUnitIds.clear(); this.renderContextBar(); };
       bar.querySelectorAll('[data-form]').forEach(btn => {
         btn.onclick = () => { this.game.setFormation(btn.dataset.form); this.renderContextBar(); };
       });
@@ -702,7 +1344,7 @@ class GameApp {
           const idx = Number(btn.dataset.hsk);
           if ((hero.skillCooldowns[idx] || 0) > 0) return;
           const sk = heroSkills[idx];
-          if (sk.id === 'aegis_shield' || sk.id === 'iron_curtain' || sk.id === 'eight_trigrams' || sk.id === 'golden_blessing' || sk.id === 'bushido_aura' || sk.id === 'desert_ambush') {
+          if (['aegis_shield', 'iron_curtain', 'eight_trigrams', 'golden_blessing', 'bushido_aura', 'desert_ambush'].includes(sk.id)) {
             this.game.triggerHeroSkill(hero, idx, hero.x, hero.y);
             this.renderContextBar();
           } else {
@@ -725,20 +1367,23 @@ class GameApp {
       bar.innerHTML = `
         <div class="ctx-group">
           <img class="ctx-thumb" src="${bThumb}" alt="${selBldg.name}">
-          <span class="ctx-badge">${selBldg.name} ${selBldg.level > 1 ? '★'.repeat(selBldg.level) : ''}</span>
-          <span class="ctx-hp">HP ${Math.ceil(selBldg.hp)}/${selBldg.maxHp}</span>
+          <span class="ctx-badge">${def.short || selBldg.name} ${selBldg.level > 1 ? '★'.repeat(selBldg.level) : ''}</span>
+          <span class="ctx-hp">${Math.ceil(selBldg.hp)}/${selBldg.maxHp}</span>
         </div>
+        <span class="ctx-sep"></span>
         <div class="ctx-group">
-          ${canUpg ? `<button class="ctx-btn gold" id="ctxUpg">⬆ อัปเกรด Lv.${selBldg.level + 1} ($${upgCost})</button>` : ''}
-          ${def.produces ? `<button class="ctx-btn ${this.uiState.rallyMode ? 'active' : ''}" id="ctxRally">🚩 จุดรวมพล</button>` : ''}
-          ${selBldg.hp < selBldg.maxHp ? `<button class="ctx-btn ${selBldg.repairing ? 'active' : ''}" id="ctxRepair">🔧 ${selBldg.repairing ? 'กำลังซ่อม' : 'ซ่อมแซม'}</button>` : ''}
-          ${selBldg.type !== 'hq' ? `<button class="ctx-btn danger" id="ctxSell">💰 รื้อถอน</button>` : ''}
+          ${canUpg ? `<button class="ctx-btn gold" id="ctxUpg">⬆ Lv.${selBldg.level + 1} ($${upgCost})</button>` : ''}
+          ${def.produces ? `<button class="ctx-btn ${this.uiState.rallyMode ? 'active' : ''}" id="ctxRally">🚩 รวมพล</button>` : ''}
+          ${selBldg.hp < selBldg.maxHp ? `<button class="ctx-btn ${selBldg.repairing ? 'active' : ''}" id="ctxRepair">🔧 ${selBldg.repairing ? 'กำลังซ่อม' : 'ซ่อม'}</button>` : ''}
+          ${selBldg.type !== 'hq' ? `<button class="ctx-btn danger" id="ctxSell">💰 รื้อ</button>` : ''}
+          <button class="ctx-btn" id="ctxCloseBldg">✕</button>
         </div>
       `;
       if ($('ctxUpg')) $('ctxUpg').onclick = () => { this.game.upgradeBuilding(selBldg); this.renderContextBar(); };
       if ($('ctxRally')) $('ctxRally').onclick = () => { this.uiState.rallyMode = true; this.pushAlert('🚩 แตะจุดบนแผนที่เพื่อตั้งจุดรวมพล', 'info'); this.renderContextBar(); };
       if ($('ctxRepair')) $('ctxRepair').onclick = () => { selBldg.repairing = !selBldg.repairing; this.renderContextBar(); };
       if ($('ctxSell')) $('ctxSell').onclick = () => { this.game.sellBuilding(selBldg); this.renderContextBar(); };
+      if ($('ctxCloseBldg')) $('ctxCloseBldg').onclick = () => { this.game.selectedBuildingId = null; this.renderContextBar(); };
       return;
     }
 
@@ -751,22 +1396,35 @@ class GameApp {
     if (!p) return;
 
     $('hudCredits').textContent = `$${Math.floor(p.credits).toLocaleString()}`;
+    const pwrNet = p.powerProduced - p.powerConsumed;
     const pwrEl = $('hudPower');
-    pwrEl.textContent = `⚡ ${p.powerProduced - p.powerConsumed >= 0 ? '+' : ''}${p.powerProduced - p.powerConsumed} (${p.powerProduced}/${p.powerConsumed})`;
+    pwrEl.textContent = `⚡${pwrNet >= 0 ? '+' : ''}${pwrNet}`;
+    pwrEl.title = `พลังงาน ${p.powerProduced}/${p.powerConsumed}`;
     pwrEl.classList.toggle('low', p.lowPower);
 
     const myUnits = this.game.units.filter(u => u.owner === 1 && u.hp > 0).length;
     $('hudArmy').textContent = `⚔ ${myUnits}`;
     $('hudTier').textContent = `T${this.game.getTechTier(1)}`;
 
-    // Wind arrow (Three Kingdoms Fire Tactics!)
-    const deg = Math.round((this.game.terrain.windAngle * 180) / Math.PI);
-    $('windArrow').style.transform = `rotate(${deg}deg)`;
+    // Peace Countdown Pill
+    const peaceEl = $('hudPeace');
+    if (peaceEl) {
+      if (this.game.peaceTimer > 0) {
+        const pm = Math.floor(this.game.peaceTimer / 60);
+        const ps = Math.floor(this.game.peaceTimer % 60);
+        peaceEl.textContent = `🕊️ ${pm}:${String(ps).padStart(2, '0')}`;
+        peaceEl.classList.remove('hidden');
+      } else {
+        peaceEl.classList.add('hidden');
+      }
+    }
 
-    // Clock
+    const deg = Math.round((this.game.terrain.windAngle * 180) / Math.PI);
+    if ($('windArrow')) $('windArrow').style.transform = `rotate(${deg}deg)`;
+
     const mins = Math.floor(this.game.time / 60);
     const secs = Math.floor(this.game.time % 60);
-    $('hudClock').textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+    if ($('hudClock')) $('hudClock').textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 
     // Defense Wave Banner
     const waveBar = $('defenseWaveBar');
@@ -775,10 +1433,10 @@ class GameApp {
       const ds = this.game.defenseState;
       const enemiesLeft = this.game.units.filter(u => u.owner === 2 && u.hp > 0).length;
       if (ds.inWave) {
-        $('waveText').textContent = `🚨 ระลอกที่ ${ds.wave}/${ds.totalWaves} • ศัตรูเหลือ ${enemiesLeft} หน่วย`;
+        $('waveText').textContent = `🚨 ระลอก ${ds.wave}/${ds.totalWaves} • เหลือ ${enemiesLeft}`;
         $('btnSkipPrep').classList.add('hidden');
       } else {
-        $('waveText').textContent = `🏰 เตรียมฐานรับระลอก ${ds.wave + 1}/${ds.totalWaves} ใน ${Math.ceil(ds.prepTimer)} วินาที`;
+        $('waveText').textContent = `🏰 เตรียมฐานรับระลอก ${ds.wave + 1}/${ds.totalWaves} (${Math.ceil(ds.prepTimer)}วิ)`;
         $('btnSkipPrep').classList.remove('hidden');
       }
     } else {
@@ -802,8 +1460,7 @@ class GameApp {
       swBtn.classList.add('hidden');
     }
 
-    // Refresh drawer affordability & queues smoothly
-    this.renderDrawerItems();
+    if (this.uiState.drawerOpen) this.renderDrawerItems();
     if (this.game.selectedUnitIds.size > 0 || this.game.selectedBuildingId) {
       this.renderContextBar();
     }
@@ -902,6 +1559,8 @@ class GameApp {
             this.closeAllModals();
             this.showScreen('hudOverlay');
             this.game.importState(data.state);
+            this._setDrawerOpen(!this.isMobileViewport());
+            this._setMinimapOpen(!this.isMobileViewport());
             this.renderDrawerItems();
             this.renderContextBar();
             this.syncHud();
@@ -922,8 +1581,8 @@ class GameApp {
       item.onclick = () => this.game.centerCameraOn(wx, wy, this.renderer.width, this.renderer.height);
     }
     feed.prepend(item);
-    while (feed.children.length > 3) feed.lastChild.remove();
-    setTimeout(() => { item.classList.add('fade'); setTimeout(() => item.remove(), 400); }, 4500);
+    while (feed.children.length > (this.isMobileViewport() ? 2 : 3)) feed.lastChild.remove();
+    setTimeout(() => { item.classList.add('fade'); setTimeout(() => item.remove(), 400); }, 4200);
   }
 
   handleGameOver(winner, stats) {
@@ -932,8 +1591,8 @@ class GameApp {
     $('goTitle').textContent = isWin ? '🏆 ชัยชนะแห่งจอมทัพ!' : '💀 ฐานบัญชาการถูกทำลาย';
     $('goTitle').className = isWin ? 'go-win' : 'go-loss';
     $('goSubtitle').textContent = isWin
-      ? 'ศัตรูถูกพิชิตโดยสมบูรณ์ แผ่นดินตกอยู่ภายใต้บัญชาการของนายท่าน!'
-      : 'กองทัพข้าศึกเจาะแนวป้องกันสำเร็จ ปรับแผนผังฐานที่มั่นแล้วกลับมาล้างแค้น!';
+      ? 'ศัตรูถูกพิชิตโดยสมบูรณ์ อาณาจักรของนายท่านมั่นคงเกรียงไกร!'
+      : 'กองทัพข้าศึกเจาะแนวป้องกันสำเร็จ ปรับแผนผังฐานแล้วกลับมาแก้มือกันใหม่ครับ!';
 
     const mins = Math.floor(this.game.time / 60);
     const secs = Math.floor(this.game.time % 60);
@@ -950,7 +1609,6 @@ class GameApp {
     $('btnVictoryNext').classList.toggle('hidden', !hasNext);
     this.openModal('gameOverModal');
 
-    // Update Cloud Career Profile
     const nextCompleted = [...(this.profile.completedMissions || [])];
     if (isWin && this.game.options.missionId && !nextCompleted.includes(this.game.options.missionId)) {
       nextCompleted.push(this.game.options.missionId);

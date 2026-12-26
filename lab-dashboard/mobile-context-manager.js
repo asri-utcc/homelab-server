@@ -5,6 +5,8 @@ const path = require('path');
 const crypto = require('crypto');
 
 const ALLOWED_TRANSITIONS = new Set(['enter', 'exit', 'dwell']);
+// Same place + same transition inside this window = GPS jitter / geofence re-registration, not a real trip.
+const GEOFENCE_DEDUPE_MS = 10 * 60 * 1000;
 const MAX_GEOFENCE_EVENTS = 2000;
 const MAX_GEOFENCE_RULES = 200;
 const MAX_NOTIFICATIONS = 1000;
@@ -116,6 +118,9 @@ function createMobileContextManager({ dataDir, listPlaces, fetchImpl } = {}) {
 
         const entry = { placeId, placeName, transition, lat, lng, ts };
         const events = readJsonl(eventsPath);
+        const repeat = events.some((e) => e && e.placeId === placeId && e.transition === transition
+            && Math.abs(ts - Number(e.ts || 0)) < GEOFENCE_DEDUPE_MS);
+        if (repeat) return { ok: true, spoken: null, suppressed: true };
         events.push(entry);
         const trimmed = events.length > MAX_GEOFENCE_EVENTS
             ? events.slice(events.length - MAX_GEOFENCE_EVENTS)

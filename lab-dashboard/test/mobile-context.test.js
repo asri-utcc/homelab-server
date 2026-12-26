@@ -68,6 +68,27 @@ test('geofence rules set/get and event triggers spoken + webhook', async () => {
     }
 });
 
+test('geofence repeat of same place+transition within 10 min is suppressed (no phantom "arrived" voice)', async () => {
+    const dir = makeTempDir();
+    try {
+        const mgr = createMobileContextManager({ dataDir: dir, listPlaces: () => [] });
+        const t0 = 1_000_000_000_000;
+        const first = await mgr.recordGeofenceEvent({ placeId: 'home', placeName: 'บ้าน', transition: 'enter', ts: t0 });
+        assert.equal(first.spoken, 'ถึงบ้านแล้วครับ');
+        const again = await mgr.recordGeofenceEvent({ placeId: 'home', placeName: 'บ้าน', transition: 'enter', ts: t0 + 60_000 });
+        assert.equal(again.ok, true);
+        assert.equal(again.spoken, null);
+        assert.equal(again.suppressed, true);
+        // different place at the same instant is a separate place, and a later real arrival still speaks
+        const other = await mgr.recordGeofenceEvent({ placeId: 'work', placeName: 'ที่ทำงาน', transition: 'enter', ts: t0 + 60_000 });
+        assert.equal(other.spoken, 'ถึงที่ทำงานแล้วครับ');
+        const later = await mgr.recordGeofenceEvent({ placeId: 'home', placeName: 'บ้าน', transition: 'enter', ts: t0 + 11 * 60_000 });
+        assert.equal(later.spoken, 'ถึงบ้านแล้วครับ');
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
 test('phone notifications dedupe by key+ts and list respects limit/since', () => {
     const dir = makeTempDir();
     try {

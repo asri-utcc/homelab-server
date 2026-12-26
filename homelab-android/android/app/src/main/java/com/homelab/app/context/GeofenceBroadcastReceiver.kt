@@ -40,6 +40,7 @@ class GeofenceBroadcastReceiver : BroadcastReceiver() {
                 if (!vault.geofenceEnabled) return@launch
 
                 val prefs = appCtx.getSharedPreferences(GeofenceManager.PREFS_NAME, Context.MODE_PRIVATE)
+                val statePrefs = appCtx.getSharedPreferences(GeofenceManager.STATE_PREFS_NAME, Context.MODE_PRIVATE)
                 val loc = event.triggeringLocation
                 val ts = System.currentTimeMillis()
                 val baseUrl = resolveBaseUrl(appCtx, vault)
@@ -50,6 +51,12 @@ class GeofenceBroadcastReceiver : BroadcastReceiver() {
                         ?.trim()
                         ?.takeIf { it.isNotEmpty() }
                         ?: placeId
+
+                    // Already inside/outside this fence (re-registration, boundary jitter) -> not a real trip.
+                    val stateKey = "$placeId.last"
+                    val last = statePrefs.getString(stateKey, null)
+                    statePrefs.edit().putString(stateKey, transition).apply()
+                    if (last == transition) continue
 
                     val body = JSONObject().apply {
                         put("placeId", placeId)
@@ -64,7 +71,8 @@ class GeofenceBroadcastReceiver : BroadcastReceiver() {
 
                     val response = MobileSyncClient.postGeofenceEvent(appCtx, baseUrl, vault, body)
 
-                    if (vault.geofenceVoiceEnabled) {
+                    val suppressed = response?.optBoolean("suppressed", false) == true
+                    if (vault.geofenceVoiceEnabled && !suppressed) {
                         val serverSpoken = if (response != null && !response.isNull("spoken")) {
                             response.optString("spoken").trim()
                         } else {

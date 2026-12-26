@@ -21,6 +21,8 @@ import kotlin.coroutines.resume
 object GeofenceManager {
 
     const val PREFS_NAME = "geofence_places"
+    // Last transition seen per place; wiped whenever the fences are torn down.
+    const val STATE_PREFS_NAME = "geofence_state"
     private const val PENDING_INTENT_REQ_CODE = 7301
     private const val MAX_GEOFENCES = 90
 
@@ -78,7 +80,9 @@ object GeofenceManager {
             client.removeGeofences(pendingIntent).awaitSafely()
             if (geofences.isNotEmpty()) {
                 val request = GeofencingRequest.Builder()
-                    .setInitialTrigger(GeofencingRequest.INITIAL_TRIGGER_ENTER)
+                    // 0 = no synthetic ENTER when (re)registering while already inside a fence.
+                    // INITIAL_TRIGGER_ENTER made every app/service restart announce "arrived home/work".
+                    .setInitialTrigger(0)
                     .addGeofences(geofences)
                     .build()
                 client.addGeofences(request, pendingIntent).awaitSafely()
@@ -93,6 +97,7 @@ object GeofenceManager {
             val pendingIntent = buildPendingIntent(appCtx)
             LocationServices.getGeofencingClient(appCtx).removeGeofences(pendingIntent)
             appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().clear().apply()
+            appCtx.getSharedPreferences(STATE_PREFS_NAME, Context.MODE_PRIVATE).edit().clear().apply()
         } catch (_: SecurityException) {
         }
     }

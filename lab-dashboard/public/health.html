@@ -3,1685 +3,827 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#06090e">
-<title>Personal Vault & Health — วาฮิด Homelab</title>
+<meta name="theme-color" content="#070B10">
+<title>Wahid Bio-OS — ศูนย์บัญชาการสุขภาพ &amp; AI ลดน้ำหนัก</title>
 <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
 <script src="/vendor/leaflet/leaflet.js"></script>
 <script src="/lab-ux.js?v=20261216-1" defer></script>
+<script src="/health-animations.js?v=20261226-1"></script>
+<script src="/health-bio-os.js?v=20261226-1" defer></script>
 <style>
   :root {
-    --bg: #06090e;
-    --surface: #0d1421;
-    --surface-2: #131e31;
+    --bg: #070B10;
+    --surface: #0E1520;
+    --surface-2: #151F2E;
     --border: rgba(148, 163, 184, 0.16);
-    --ink: #e2e8f0;
-    --muted: #94a3b8;
-    --cyan: #22d3ee;
-    --emerald: #10b981;
-    --rose: #f43f5e;
-    --amber: #f59e0b;
-    --violet: #a78bfa;
+    --ink: #F1EFEA;
+    --muted: #8E9BAE;
+    --jade: #14D498;
+    --cyan: #22D3EE;
+    --amber: #F5A623;
+    --coral: #F2546B;
+    --indigo: #7C83FD;
   }
   * { box-sizing: border-box; }
   html, body {
     margin: 0; padding: 0;
-    background: radial-gradient(1200px 600px at 10% -10%, rgba(34,211,238,0.10), transparent 60%),
-                radial-gradient(900px 500px at 90% 0%, rgba(16,185,129,0.08), transparent 55%),
-                var(--bg);
+    background:
+      radial-gradient(1100px 560px at 8% -10%, rgba(20, 212, 152, 0.11), transparent 62%),
+      radial-gradient(880px 500px at 94% 0%, rgba(124, 131, 253, 0.09), transparent 58%),
+      var(--bg);
     color: var(--ink);
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans Thai", Roboto, sans-serif;
+    font-family: "IBM Plex Sans Thai", "Noto Sans Thai", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     min-height: 100vh;
     -webkit-font-smoothing: antialiased;
+    font-variant-numeric: tabular-nums;
   }
-  .wrap { max-width: 1120px; margin: 0 auto; padding: 16px 14px 36px; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 14px 14px calc(48px + env(safe-area-inset-bottom)); }
+  .muted { color: var(--muted); }
+
+  /* Top Command Header */
   .topbar {
     display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-    gap: 12px; margin-bottom: 18px;
-    padding: 14px 16px; border-radius: 18px;
-    background: linear-gradient(135deg, rgba(13,20,33,0.95), rgba(19,30,49,0.92));
-    border: 1px solid rgba(34,211,238,0.24);
-    box-shadow: 0 12px 32px rgba(0,0,0,0.35);
+    gap: 12px; padding: 14px 18px; border-radius: 20px; margin-bottom: 12px;
+    background: linear-gradient(135deg, rgba(14,21,32,0.96), rgba(21,31,46,0.92));
+    border: 1px solid rgba(20,212,152,0.24);
+    box-shadow: 0 14px 36px rgba(0,0,0,0.42);
   }
-  .brand { display: flex; align-items: center; gap: 12px; }
-  .brand-ico {
-    width: 44px; height: 44px; border-radius: 14px;
-    display: grid; place-items: center; font-size: 22px;
-    background: linear-gradient(135deg, rgba(244,63,94,0.22), rgba(34,211,238,0.22));
-    border: 1px solid rgba(244,63,94,0.4);
+  .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .brand h1 { margin: 0; font-size: 18px; font-weight: 800; letter-spacing: -0.2px; }
+  .brand p { margin: 3px 0 0; font-size: 12.5px; color: var(--muted); }
+  .actions { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
+
+  /* Workspace Navigation Bar */
+  .bio-nav {
+    position: sticky; top: 8px; z-index: 40;
+    display: flex; gap: 6px; overflow-x: auto; padding: 6px; margin-bottom: 14px;
+    border-radius: 16px; background: rgba(14,21,32,0.92); backdrop-filter: blur(12px);
+    border: 1px solid var(--border); box-shadow: 0 8px 24px rgba(0,0,0,0.35);
   }
-  .brand h1 { margin: 0; font-size: 18px; letter-spacing: 0.2px; }
-  .brand p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
-  .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .bio-nav button {
+    flex: 1 0 auto; border: 1px solid transparent; background: transparent; color: var(--muted);
+    padding: 9px 14px; border-radius: 11px; font-size: 13px; font-weight: 700; cursor: pointer;
+    font-family: inherit; white-space: nowrap; transition: background .15s, color .15s, border-color .15s;
+  }
+  .bio-nav button:hover { color: var(--ink); background: rgba(148,163,184,0.08); }
+  .bio-nav button.active {
+    background: rgba(20,212,152,0.16); color: #6EE7B7; border-color: rgba(20,212,152,0.42);
+  }
+  .bio-pane { display: none; }
+  .bio-pane.active { display: block; }
+
+  /* Buttons & Pills */
   .btn {
     border: 1px solid var(--border); background: var(--surface-2); color: var(--ink);
-    padding: 8px 13px; border-radius: 11px; font-size: 12.5px; font-weight: 600;
+    padding: 8px 13px; border-radius: 11px; font-size: 12.5px; font-weight: 700;
     cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
-    text-decoration: none; transition: transform .12s, border-color .15s, background .15s;
+    text-decoration: none; font-family: inherit; transition: border-color .15s, background .15s;
   }
-  .btn:active { transform: scale(0.97); }
-  .btn--primary { background: linear-gradient(135deg, #06b6d4, #0891b2); border-color: rgba(34,211,238,0.5); color: #04131a; }
-  .btn--emerald { background: rgba(16,185,129,0.16); border-color: rgba(16,185,129,0.42); color: #6ee7b7; }
-  .btn--rose { background: rgba(244,63,94,0.14); border-color: rgba(244,63,94,0.38); color: #fda4af; }
-  .toast {
-    display: none; position: fixed; top: 14px; right: 14px; z-index: 9999;
-    background: #0f1b2e; border: 1px solid rgba(34,211,238,0.45);
-    color: var(--ink); padding: 10px 14px; border-radius: 12px; font-size: 12.5px;
-    box-shadow: 0 12px 30px rgba(0,0,0,0.5); max-width: min(360px, 90vw);
-  }
-  .toast.show { display: block; }
-  .grid { display: grid; gap: 12px; }
-  .grid-4 { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
-  .grid-2 { grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
-  .section-title {
-    margin: 20px 0 10px; font-size: 13px; font-weight: 700; letter-spacing: 0.6px;
-    text-transform: uppercase; color: var(--cyan); display: flex; align-items: center; justify-content: space-between;
-  }
-  .card {
-    background: var(--surface); border: 1px solid var(--border);
-    border-radius: 16px; padding: 14px 16px;
-    box-shadow: 0 6px 20px rgba(0,0,0,0.22);
-  }
-  .metric-head { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--muted); }
-  .metric-val { font-size: 28px; font-weight: 800; margin: 6px 0 4px; letter-spacing: -0.5px; }
-  .metric-sub { font-size: 12px; color: var(--muted); line-height: 1.45; }
-  .bar-track { height: 7px; border-radius: 999px; background: rgba(148,163,184,0.16); overflow: hidden; margin-top: 8px; }
-  .bar-fill { height: 100%; border-radius: 999px; transition: width .4s ease; }
+  .btn:hover { border-color: rgba(20,212,152,0.45); }
+  .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+  .btn--sm { padding: 5px 10px; font-size: 11.5px; border-radius: 9px; }
+  .btn--primary { background: linear-gradient(135deg, #14D498, #0EA5A4); border-color: rgba(20,212,152,0.6); color: #041510; }
+  .btn--coral { background: rgba(242,84,107,0.16); border-color: rgba(242,84,107,0.48); color: #FDA4AF; }
+  .btn--amber { background: rgba(245,166,35,0.15); border-color: rgba(245,166,35,0.45); color: #FCD34D; }
+  .btn--indigo { background: rgba(124,131,253,0.16); border-color: rgba(124,131,253,0.45); color: #C7D2FE; }
   .pill {
-    display: inline-flex; align-items: center; gap: 5px;
-    padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 600;
-    border: 1px solid var(--border); background: var(--surface-2); color: var(--muted);
+    display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px;
+    font-size: 11px; font-weight: 700; border: 1px solid var(--border); background: var(--surface-2); color: var(--muted);
   }
-  .pill--ok { border-color: rgba(16,185,129,0.45); background: rgba(16,185,129,0.14); color: #6ee7b7; }
-  .pill--warn { border-color: rgba(245,158,11,0.45); background: rgba(245,158,11,0.14); color: #fcd34d; }
-  .pill--cyan { border-color: rgba(34,211,238,0.45); background: rgba(34,211,238,0.12); color: #67e8f9; }
-  .device-list { display: flex; flex-direction: column; gap: 10px; }
-  .dev-row {
-    display: flex; align-items: center; justify-content: space-between; gap: 10px;
-    padding: 11px 12px; border-radius: 13px; background: var(--surface-2); border: 1px solid var(--border);
-  }
-  .dev-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
-  .dev-ico { width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; font-size: 18px; background: rgba(34,211,238,0.12); flex-shrink: 0; }
-  .dev-name { font-size: 13.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .dev-meta { font-size: 11.5px; color: var(--muted); }
-  .kv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 8px; margin-top: 10px; }
-  .kv { padding: 9px 10px; border-radius: 11px; background: var(--surface-2); border: 1px solid var(--border); }
-  .kv-k { font-size: 11px; color: var(--muted); }
-  .kv-v { font-size: 14px; font-weight: 700; margin-top: 3px; }
-  .chart-bars { display: flex; align-items: flex-end; gap: 8px; height: 120px; padding-top: 12px; }
-  .chart-col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 5px; height: 100%; justify-content: flex-end; }
-  .chart-bar { width: 100%; max-width: 34px; border-radius: 8px 8px 3px 3px; min-height: 4px; transition: height .35s ease; }
-  .chart-num { font-size: 10.5px; color: var(--ink); font-weight: 600; }
-  .chart-day { font-size: 10.5px; color: var(--muted); }
-  .stages { display: flex; height: 12px; border-radius: 999px; overflow: hidden; background: rgba(148,163,184,0.15); margin: 10px 0 8px; }
-  .stage-legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 11.5px; color: var(--muted); }
-  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
-  .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
-  .field label { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 4px; }
-  .field input, .field textarea {
-    width: 100%; padding: 9px 11px; border-radius: 10px;
-    background: var(--surface-2); border: 1px solid var(--border);
-    color: var(--ink); font-size: 13px; font-family: inherit;
-  }
-  .gps-item {
-    display: flex; justify-content: space-between; align-items: center; gap: 8px;
-    padding: 8px 10px; border-radius: 10px; background: var(--surface-2); font-size: 12px;
-  }
-  .guide-box {
-    padding: 12px 14px; border-radius: 13px;
-    background: rgba(34,211,238,0.07); border: 1px solid rgba(34,211,238,0.24);
-    font-size: 12.5px; line-height: 1.6; color: #cbd5e1;
-  }
-  .guide-box strong { color: var(--cyan); }
+  .pill--ok { border-color: rgba(20,212,152,0.45); background: rgba(20,212,152,0.14); color: #6EE7B7; }
+  .pill--warn { border-color: rgba(245,166,35,0.48); background: rgba(245,166,35,0.14); color: #FCD34D; }
+  .pill--coral { border-color: rgba(242,84,107,0.5); background: rgba(242,84,107,0.15); color: #FDA4AF; }
+  .pill--cyan { border-color: rgba(34,211,238,0.42); background: rgba(34,211,238,0.12); color: #67E8F9; }
   .native-only { display: none; }
   .is-native .native-only { display: inline-flex; }
 
-  /* ── GPS Travel Map & Daily Timeline ───────────────────────────────────── */
-  .travel-shell {
-    background: var(--surface);
-    border: 1px solid rgba(34,211,238,0.22);
-    border-radius: 18px;
-    padding: 14px 16px;
-    box-shadow: 0 10px 28px rgba(0,0,0,0.3);
+  /* Instrument Panels & Layouts */
+  .hero-stage {
+    display: grid; grid-template-columns: minmax(290px, 360px) minmax(0, 1fr); gap: 14px;
+    padding: 16px; border-radius: 22px; margin-bottom: 14px;
+    background: linear-gradient(145deg, rgba(14,21,32,0.96), rgba(11,18,28,0.94));
+    border: 1px solid rgba(20,212,152,0.22);
+    box-shadow: 0 14px 40px rgba(0,0,0,0.4);
   }
-  .travel-toolbar {
-    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-    gap: 10px; margin-bottom: 12px;
+  @media (max-width: 860px) { .hero-stage { grid-template-columns: 1fr; } }
+  .deck {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 18px; padding: 15px 16px; margin-bottom: 12px;
   }
-  .travel-date-group, .travel-ctrl-group {
-    display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  .deck-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    margin-bottom: 11px; flex-wrap: wrap;
   }
-  .travel-date-input {
-    background: var(--surface-2); color: var(--ink);
-    border: 1px solid var(--border); border-radius: 10px;
-    padding: 6px 10px; font-size: 12.5px; font-family: inherit;
-    color-scheme: dark;
+  .deck-head h2 { margin: 0; font-size: 15px; font-weight: 800; color: var(--ink); display: flex; align-items: center; gap: 7px; }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; }
+  .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 10px; }
+
+  /* Hero Right: Readiness + Mission + Quick Action Strip */
+  .ai-top-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+  .ai-headline { font-size: 16px; font-weight: 800; line-height: 1.4; color: var(--ink); }
+  .readiness-split { display: grid; grid-template-columns: 110px 1fr; gap: 14px; align-items: center; padding: 12px; border-radius: 14px; background: rgba(7,11,16,0.58); border: 1px solid var(--border); margin-bottom: 12px; }
+  .readiness-big { text-align: center; }
+  .readiness-big b { display: block; font-size: 40px; font-weight: 900; line-height: 1; color: var(--jade); }
+  .readiness-big span { font-size: 12px; color: var(--muted); }
+  .subbar-row { margin-bottom: 7px; }
+  .subbar-row:last-child { margin-bottom: 0; }
+  .subbar-head { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted); margin-bottom: 3px; }
+  .subbar-head b { color: var(--ink); }
+  .bar-track { height: 7px; border-radius: 999px; background: rgba(148,163,184,0.16); overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 999px; transition: width .45s ease; }
+
+  .mission-box {
+    padding: 12px 14px; border-radius: 14px; margin-bottom: 10px;
+    background: linear-gradient(135deg, rgba(20,212,152,0.14), rgba(34,211,238,0.08));
+    border: 1px solid rgba(20,212,152,0.38);
   }
-  .chip-btn {
-    border: 1px solid var(--border); background: var(--surface-2); color: var(--muted);
-    padding: 6px 10px; border-radius: 9px; font-size: 12px; font-weight: 600;
-    cursor: pointer; transition: all .15s;
+  .mission-eyebrow { font-size: 11.5px; font-weight: 700; color: #6EE7B7; }
+  .mission-title { font-size: 16px; font-weight: 800; margin: 3px 0; color: var(--ink); }
+  .mission-desc { font-size: 12.5px; color: #CBD5E1; line-height: 1.5; }
+
+  .warn-box {
+    padding: 11px 13px; border-radius: 13px; margin-bottom: 12px;
+    background: rgba(245,166,35,0.08); border: 1px solid rgba(245,166,35,0.32);
   }
-  .chip-btn:hover { color: var(--ink); border-color: rgba(34,211,238,0.35); }
-  .chip-btn.active {
-    background: rgba(34,211,238,0.16); color: #67e8f9;
-    border-color: rgba(34,211,238,0.5);
+  .warn-head { font-size: 12px; font-weight: 800; color: #FCD34D; margin-bottom: 4px; }
+  .warn-body { font-size: 12.5px; line-height: 1.55; color: #E2E8F0; }
+
+  .quick-strip { display: flex; flex-wrap: wrap; gap: 8px; }
+
+  /* Risk Radar Cards */
+  .risk-card {
+    padding: 12px 13px; border-radius: 14px; background: var(--surface-2);
+    border: 1px solid var(--border); display: flex; flex-direction: column; gap: 6px;
   }
-  .travel-kpis {
-    display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-    gap: 8px; margin-bottom: 12px;
+  .risk-card.risk-crit { border-color: rgba(242,84,107,0.52); background: rgba(242,84,107,0.08); }
+  .risk-card.risk-warn { border-color: rgba(245,166,35,0.42); background: rgba(245,166,35,0.06); }
+  .risk-card.risk-ok { border-color: rgba(20,212,152,0.45); background: rgba(20,212,152,0.08); }
+  .risk-top { display: flex; align-items: center; gap: 7px; font-size: 13px; }
+  .risk-metric { font-size: 12px; font-weight: 700; color: #E2E8F0; }
+  .risk-why { font-size: 11.5px; color: var(--muted); line-height: 1.45; flex: 1; }
+
+  /* Nutrition + Water + Habits */
+  .nutri-split { display: grid; grid-template-columns: 134px 1fr; gap: 14px; align-items: center; }
+  @media (max-width: 520px) { .nutri-split { grid-template-columns: 1fr; justify-items: center; } }
+  .water-split { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .mini-meal {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    padding: 7px 0; border-top: 1px solid var(--border); font-size: 12.5px;
   }
-  .travel-kpi {
-    background: var(--surface-2); border: 1px solid var(--border);
-    border-radius: 12px; padding: 9px 12px;
+  .mini-meal:first-child { border-top: 0; }
+
+  .habit-row {
+    display: flex; align-items: flex-start; gap: 10px; padding: 9px 11px;
+    border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border);
+    margin-bottom: 7px; transition: border-color .15s, background .15s;
   }
-  .travel-kpi-k { font-size: 11px; color: var(--muted); }
-  .travel-kpi-v { font-size: 16px; font-weight: 800; margin-top: 2px; color: var(--ink); }
-  .travel-kpi-s { font-size: 11px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .travel-split {
-    display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(290px, 1fr);
-    gap: 12px; align-items: stretch;
+  .habit-row.done { border-color: rgba(20,212,152,0.45); background: rgba(20,212,152,0.09); }
+  .habit-check {
+    width: 24px; height: 24px; border-radius: 8px; flex: none; margin-top: 1px;
+    border: 2px solid rgba(148,163,184,0.45); background: transparent; color: #041510;
+    font-weight: 900; font-size: 14px; cursor: pointer; display: grid; place-items: center;
   }
-  @media (max-width: 860px) {
-    .travel-split { grid-template-columns: 1fr; }
+  .habit-row.done .habit-check { background: var(--jade); border-color: var(--jade); }
+  .habit-body { flex: 1; min-width: 0; }
+  .habit-title { font-size: 13px; font-weight: 700; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .habit-sub { font-size: 11.5px; color: var(--muted); margin-top: 3px; line-height: 1.45; }
+
+  /* AI Root Causes, Meal Recs & Chat */
+  .cause-row { padding: 10px 12px; border-radius: 12px; background: var(--surface-2); border-left: 3px solid var(--amber); margin-bottom: 8px; }
+  .cause-title { font-size: 13px; font-weight: 800; color: var(--ink); }
+  .cause-ev { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
+  .cause-fix { font-size: 12px; color: #6EE7B7; margin-top: 5px; font-weight: 600; }
+
+  .meal-rec-card { padding: 10px 12px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); margin-bottom: 8px; }
+  .meal-rec-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; }
+  .meal-rec-name { font-size: 13.5px; font-weight: 700; margin: 4px 0 2px; color: var(--ink); }
+
+  .chat-box { max-height: 280px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 13px; background: rgba(7,11,16,0.7); border: 1px solid var(--border); margin-bottom: 9px; }
+  .chat-msg { padding: 9px 11px; border-radius: 12px; font-size: 12.5px; line-height: 1.55; max-width: 92%; }
+  .chat-msg.assistant { background: var(--surface-2); border: 1px solid rgba(20,212,152,0.22); align-self: flex-start; }
+  .chat-msg.user { background: rgba(34,211,238,0.14); border: 1px solid rgba(34,211,238,0.34); align-self: flex-end; }
+  .chat-input-row { display: flex; gap: 8px; }
+
+  /* Exercise Animation Studio */
+  .studio-hero { display: grid; grid-template-columns: minmax(280px, 1.15fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+  @media (max-width: 820px) { .studio-hero { grid-template-columns: 1fr; } }
+  .studio-cues { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; line-height: 1.55; color: #CBD5E1; margin-top: 8px; }
+  .player-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    padding: 12px 14px; border-radius: 14px; margin-top: 12px;
+    background: rgba(7,11,16,0.72); border: 1px solid rgba(20,212,152,0.3);
   }
-  .map-stage {
-    position: relative; border-radius: 14px; overflow: hidden;
-    border: 1px solid var(--border); background: #09101c;
-    min-height: 430px;
-  }
-  @media (max-width: 860px) {
-    .map-stage { min-height: 320px; }
-  }
-  #travel-map { width: 100%; height: 100%; min-height: 430px; background: #09101c; }
-  @media (max-width: 860px) {
-    #travel-map { min-height: 320px; }
-  }
-  .map-hud {
-    position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 600;
-    display: none; align-items: center; justify-content: space-between; gap: 10px;
-    padding: 8px 12px; border-radius: 11px;
-    background: rgba(9,16,28,0.9); backdrop-filter: blur(8px);
-    border: 1px solid rgba(34,211,238,0.4); font-size: 12px;
-  }
-  .map-hud.show { display: flex; }
-  .timeline-panel {
-    display: flex; flex-direction: column;
-    background: var(--surface-2); border: 1px solid var(--border);
-    border-radius: 14px; overflow: hidden; max-height: 430px;
-  }
-  .timeline-tabs {
-    display: flex; border-bottom: 1px solid var(--border);
-    background: rgba(6,9,14,0.45); padding: 6px; gap: 6px;
-  }
-  .timeline-tabs button { flex: 1; }
-  .timeline-scroll {
-    flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px;
-  }
-  .stop-card {
-    display: flex; gap: 10px; align-items: flex-start;
-    padding: 10px 11px; border-radius: 12px;
-    background: rgba(13,20,33,0.88); border: 1px solid var(--border);
+  .player-timer { font-size: 26px; font-weight: 900; color: var(--jade); }
+  .ex-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+  .ex-tile {
+    padding: 10px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--border);
     cursor: pointer; transition: border-color .15s, background .15s;
   }
-  .stop-card:hover, .stop-card.active {
-    border-color: rgba(34,211,238,0.55); background: rgba(34,211,238,0.08);
+  .ex-tile.active { border-color: var(--jade); background: rgba(20,212,152,0.09); }
+  .ex-tile-title { font-size: 13px; font-weight: 700; margin-top: 8px; }
+
+  /* S400 Body Composition Matrix */
+  .comp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 8px; }
+  .comp-tile { padding: 10px 12px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); }
+  .comp-tile.tone-ok { border-color: rgba(20,212,152,0.4); }
+  .comp-tile.tone-warn { border-color: rgba(245,166,35,0.45); }
+  .comp-tile.tone-crit { border-color: rgba(242,84,107,0.55); background: rgba(242,84,107,0.08); }
+  .comp-k { font-size: 11px; color: var(--muted); }
+  .comp-v { font-size: 19px; font-weight: 800; margin-top: 3px; }
+  .comp-v small { font-size: 11.5px; color: var(--muted); font-weight: 600; }
+
+  /* Proactive Calls Matrix */
+  .trigger-row {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 10px 12px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border);
+    margin-bottom: 8px; font-size: 12.5px;
   }
-  .stop-num {
-    width: 26px; height: 26px; border-radius: 50%; flex-shrink: 0;
-    display: grid; place-items: center; font-size: 12px; font-weight: 800;
-    background: rgba(245,158,11,0.2); color: #fcd34d; border: 1px solid rgba(245,158,11,0.55);
+  .int-row { padding: 10px 12px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); margin-bottom: 8px; }
+
+  /* Forms & Inputs */
+  input, select, textarea {
+    background: rgba(7,11,16,0.85); color: var(--ink); border: 1px solid var(--border);
+    border-radius: 10px; padding: 8px 11px; font-size: 13px; font-family: inherit; width: 100%;
+    color-scheme: dark;
   }
-  .stop-num.live {
-    background: rgba(16,185,129,0.22); color: #6ee7b7; border-color: rgba(16,185,129,0.65);
+  .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+  .field label { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 4px; }
+  .kv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 8px; }
+  .kv { padding: 10px 11px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); }
+  .kv-k { font-size: 11px; color: var(--muted); }
+  .kv-v { font-size: 16px; font-weight: 800; margin-top: 3px; }
+
+  /* Charts */
+  .chart-bars { display: flex; align-items: flex-end; gap: 8px; height: 118px; padding-top: 12px; }
+  .chart-col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 5px; height: 100%; justify-content: flex-end; }
+  .chart-bar { width: 100%; max-width: 34px; border-radius: 8px 8px 3px 3px; min-height: 4px; }
+  .chart-num { font-size: 10.5px; font-weight: 700; }
+  .chart-day { font-size: 10.5px; color: var(--muted); }
+
+  /* GPS Map & Vault Tab */
+  .chip-btn {
+    border: 1px solid var(--border); background: var(--surface-2); color: var(--muted);
+    padding: 6px 10px; border-radius: 9px; font-size: 12px; font-weight: 600; cursor: pointer; font-family: inherit;
   }
-  .stop-body { min-width: 0; flex: 1; }
-  .stop-place { font-size: 13px; font-weight: 700; color: var(--ink); line-height: 1.35; }
-  .stop-time { font-size: 11.5px; color: #67e8f9; margin-top: 2px; font-weight: 600; }
-  .stop-meta { font-size: 11px; color: var(--muted); margin-top: 3px; line-height: 1.45; }
-  .seg-bridge {
-    display: flex; align-items: center; gap: 8px;
-    margin: -2px 0 -2px 12px; padding: 5px 10px;
-    border-left: 2px dashed rgba(34,211,238,0.45);
-    font-size: 11.5px; color: #93c5fd;
-  }
-  .raw-pt-row {
-    display: flex; justify-content: space-between; align-items: center; gap: 8px;
-    padding: 8px 10px; border-radius: 10px;
-    background: rgba(13,20,33,0.78); border: 1px solid var(--border);
-    font-size: 11.5px; cursor: pointer;
-  }
-  .raw-pt-row:hover { border-color: rgba(34,211,238,0.45); }
-  .travel-empty {
-    padding: 28px 16px; text-align: center; color: var(--muted); font-size: 12.5px; line-height: 1.65;
-  }
-  /* Leaflet dark theme polish */
-  .leaflet-popup-content-wrapper, .leaflet-popup-tip {
-    background: #0f1b2e !important; color: #e2e8f0 !important;
-    border: 1px solid rgba(34,211,238,0.35); box-shadow: 0 10px 28px rgba(0,0,0,0.55) !important;
-  }
-  .leaflet-popup-content { margin: 10px 12px !important; font-size: 12.5px; line-height: 1.5; }
-  .leaflet-control-attribution {
-    background: rgba(6,9,14,0.72) !important; color: #94a3b8 !important; font-size: 10px !important;
-  }
-  .leaflet-control-attribution a { color: #67e8f9 !important; }
-  .leaflet-bar a {
-    background: #0d1421 !important; color: #e2e8f0 !important; border-color: rgba(148,163,184,0.22) !important;
-  }
-  .map-dark-tiles .leaflet-tile-pane {
-    filter: invert(100%) hue-rotate(180deg) brightness(90%) contrast(92%) saturate(80%);
-  }
-  .gps-pin-stop {
-    width: 28px; height: 28px; border-radius: 50%;
-    background: #0d1421; color: #fcd34d; border: 2px solid #f59e0b;
-    display: grid; place-items: center; font-weight: 800; font-size: 12px;
-    box-shadow: 0 3px 12px rgba(0,0,0,0.55);
-  }
-  .gps-pin-live {
-    width: 18px; height: 18px; border-radius: 50%;
-    background: #10b981; border: 3px solid #ecfdf5;
-    box-shadow: 0 0 0 0 rgba(16,185,129,0.75);
-    animation: gpsPulse 2s infinite;
-  }
-  .gps-pin-play {
-    width: 22px; height: 22px; border-radius: 50%;
-    background: #22d3ee; border: 3px solid #04131a;
-    box-shadow: 0 0 16px rgba(34,211,238,0.85);
-  }
-  .gps-pin-saved {
-    padding: 2px 7px; border-radius: 999px;
-    background: rgba(15,23,42,0.92); color: #f8fafc;
-    border: 1.5px solid rgba(167,139,250,0.85);
-    font-size: 11px; font-weight: 700; white-space: nowrap;
-    box-shadow: 0 3px 10px rgba(0,0,0,0.5);
-  }
-  .saved-places-bar {
-    display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
-    padding: 9px 14px; border-top: 1px solid var(--border);
-    background: rgba(9,14,24,0.85);
-  }
-  .place-chip {
-    display: inline-flex; align-items: center; gap: 6px;
-    padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 600;
-    background: rgba(167,139,250,0.12); color: #ddd6fe;
-    border: 1px solid rgba(167,139,250,0.35); cursor: pointer;
-  }
-  .place-chip:hover { border-color: rgba(167,139,250,0.8); }
-  .place-chip .del-x {
-    margin-left: 2px; color: #fca5a5; font-weight: 800; padding: 0 3px; border-radius: 4px;
-  }
-  .place-chip .del-x:hover { background: rgba(244,63,94,0.22); }
-  .stop-save-btn {
-    margin-top: 5px; display: inline-flex; align-items: center; gap: 4px;
-    padding: 3px 8px; border-radius: 7px; font-size: 10.5px; font-weight: 700;
-    background: rgba(167,139,250,0.14); color: #ddd6fe;
-    border: 1px solid rgba(167,139,250,0.35); cursor: pointer;
-  }
-  .stop-save-btn:hover { background: rgba(167,139,250,0.28); }
-  .modal-backdrop {
-    position: fixed; inset: 0; z-index: 9500;
-    background: rgba(2,6,14,0.75); backdrop-filter: blur(4px);
-    display: none; align-items: center; justify-content: center; padding: 16px;
-  }
+  .chip-btn.active { background: rgba(20,212,152,0.16); color: #6EE7B7; border-color: rgba(20,212,152,0.48); }
+  .travel-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+  .travel-split { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(280px, 1fr); gap: 12px; }
+  @media (max-width: 860px) { .travel-split { grid-template-columns: 1fr; } }
+  .map-stage { position: relative; border-radius: 14px; overflow: hidden; border: 1px solid var(--border); min-height: 390px; }
+  #travel-map { width: 100%; height: 100%; min-height: 390px; background: #09101c; }
+  .map-dark-tiles .leaflet-tile-pane { filter: invert(100%) hue-rotate(180deg) brightness(90%) contrast(92%) saturate(80%); }
+  .map-hud { position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 600; display: none; align-items: center; justify-content: space-between; padding: 8px 12px; border-radius: 11px; background: rgba(7,11,16,0.92); border: 1px solid rgba(20,212,152,0.4); font-size: 12px; }
+  .map-hud.show { display: flex; }
+  .timeline-panel { display: flex; flex-direction: column; background: var(--surface-2); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; max-height: 390px; }
+  .timeline-tabs { display: flex; padding: 6px; gap: 6px; border-bottom: 1px solid var(--border); }
+  .timeline-tabs button { flex: 1; }
+  .timeline-scroll { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+  .stop-card { display: flex; gap: 10px; padding: 9px 10px; border-radius: 11px; background: rgba(7,11,16,0.7); border: 1px solid var(--border); cursor: pointer; }
+  .stop-num { width: 24px; height: 24px; border-radius: 50%; flex: none; display: grid; place-items: center; font-size: 11px; font-weight: 800; background: rgba(245,166,35,0.2); color: #FCD34D; }
+  .stop-num.live { background: rgba(20,212,152,0.22); color: #6EE7B7; }
+  .stop-place { font-size: 12.5px; font-weight: 700; }
+  .stop-time { font-size: 11px; color: var(--cyan); margin-top: 2px; }
+  .stop-save-btn { margin-top: 4px; border: 1px solid rgba(124,131,253,0.4); background: rgba(124,131,253,0.14); color: #C7D2FE; border-radius: 7px; padding: 2px 8px; font-size: 10.5px; cursor: pointer; }
+  .seg-bridge { margin-left: 12px; padding: 4px 10px; border-left: 2px dashed rgba(34,211,238,0.4); font-size: 11px; color: #93C5FD; }
+  .raw-pt-row { display: flex; justify-content: space-between; align-items: center; padding: 7px 9px; border-radius: 9px; background: rgba(7,11,16,0.65); font-size: 11.5px; }
+  .travel-empty { padding: 24px; text-align: center; color: var(--muted); font-size: 12.5px; }
+  .saved-places-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 10px; margin-top: 10px; border-top: 1px solid var(--border); }
+  .place-chip { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; font-size: 11.5px; background: rgba(124,131,253,0.14); color: #DDD6FE; border: 1px solid rgba(124,131,253,0.35); }
+  .place-chip .del-x { color: #FDA4AF; cursor: pointer; font-weight: 800; }
+  .gps-pin-stop { width: 26px; height: 26px; border-radius: 50%; background: #0E1520; color: #FCD34D; border: 2px solid #F5A623; display: grid; place-items: center; font-weight: 800; font-size: 11px; }
+  .gps-pin-live { width: 16px; height: 16px; border-radius: 50%; background: #14D498; border: 3px solid #ECFDF5; }
+  .gps-pin-play { width: 20px; height: 20px; border-radius: 50%; background: #22D3EE; border: 3px solid #041510; }
+  .gps-pin-saved { padding: 2px 7px; border-radius: 999px; background: rgba(14,21,32,0.92); color: #F1EFEA; border: 1.5px solid #7C83FD; font-size: 11px; font-weight: 700; white-space: nowrap; }
+  .dev-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); margin-bottom: 8px; }
+  .dev-left { display: flex; align-items: center; gap: 10px; }
+  .dev-ico { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: rgba(20,212,152,0.12); font-size: 18px; }
+  .dev-name { font-size: 13px; font-weight: 700; }
+  .dev-meta { font-size: 11px; color: var(--muted); }
+  .phone-item { padding: 9px 11px; border-radius: 11px; background: var(--surface-2); border: 1px solid var(--border); font-size: 12px; margin-bottom: 6px; }
+
+  /* Modals & Toast */
+  .modal-backdrop { position: fixed; inset: 0; z-index: 9500; background: rgba(2,6,14,0.8); backdrop-filter: blur(6px); display: none; align-items: center; justify-content: center; padding: 14px; }
   .modal-backdrop.open { display: flex; }
-  .modal-card {
-    width: 100%; max-width: 440px; border-radius: 18px;
-    background: #0d1421; border: 1px solid rgba(34,211,238,0.35);
-    padding: 18px; box-shadow: 0 18px 50px rgba(0,0,0,0.65);
-  }
-  .modal-card h3 { margin: 0 0 10px; font-size: 16px; color: var(--ink); }
-  .modal-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-  .modal-field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
-  .modal-field label { font-size: 11.5px; color: var(--muted); }
-  .modal-field input, .modal-field select {
-    padding: 8px 10px; border-radius: 9px; border: 1px solid var(--border);
-    background: rgba(6,9,14,0.9); color: var(--ink); font-size: 13px; font-family: inherit;
-  }
-  .phone-search-row {
-    display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px;
-  }
-  .phone-search-row input, .phone-search-row select {
-    padding: 8px 11px; border-radius: 10px; border: 1px solid var(--border);
-    background: rgba(6,9,14,0.9); color: var(--ink); font-size: 12.5px; font-family: inherit;
-  }
-  .phone-result-list {
-    display: flex; flex-direction: column; gap: 8px; max-height: 360px; overflow-y: auto;
-  }
-  .phone-item {
-    padding: 10px 12px; border-radius: 12px;
-    background: rgba(6,9,14,0.72); border: 1px solid var(--border);
-    font-size: 12px; line-height: 1.5;
-  }
-  .phone-item-head {
-    display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px;
-  }
-  .phone-badge-num {
-    display: inline-block; padding: 2px 7px; border-radius: 6px;
-    background: rgba(16,185,129,0.16); color: #6ee7b7; border: 1px solid rgba(16,185,129,0.4);
-    font-weight: 700; font-size: 11.5px; margin-right: 4px;
-  }
-  @keyframes gpsPulse {
-    0% { box-shadow: 0 0 0 0 rgba(16,185,129,0.75); }
-    70% { box-shadow: 0 0 0 14px rgba(16,185,129,0); }
-    100% { box-shadow: 0 0 0 0 rgba(16,185,129,0); }
-  }
+  .modal-card { width: 100%; max-width: 480px; max-height: 92vh; overflow-y: auto; border-radius: 20px; background: #0E1520; border: 1px solid rgba(20,212,152,0.38); padding: 18px; box-shadow: 0 20px 60px rgba(0,0,0,0.7); }
+  .modal-card h3 { margin: 0 0 10px; font-size: 16.5px; display: flex; align-items: center; justify-content: space-between; }
+  .toast { display: none; position: fixed; top: 14px; right: 14px; z-index: 9999; background: #0E1520; border: 1px solid rgba(20,212,152,0.5); color: var(--ink); padding: 10px 14px; border-radius: 12px; font-size: 12.5px; box-shadow: 0 12px 30px rgba(0,0,0,0.5); max-width: min(380px, 92vw); }
+  .toast.show { display: block; }
 </style>
 </head>
 <body>
 <div class="toast" id="toast"></div>
 <div class="wrap">
-  <div class="topbar">
+  <!-- Topbar -->
+  <header class="topbar">
     <div class="brand">
-      <div class="brand-ico">❤️</div>
+      <div id="wahid-orb"></div>
       <div>
-        <h1 id="page-title">Personal Vault &amp; Health</h1>
-        <p id="page-sub">กำลังโหลดฐานข้อมูลส่วนบุคคลของนายท่าน…</p>
+        <h1 id="page-title">Wahid Bio-OS · ศูนย์บัญชาการสุขภาพ</h1>
+        <p id="page-sub">กำลังเชื่อมฐานข้อมูล REDMI Watch 6 + Xiaomi S400 + โค้ช AI ลดน้ำหนัก…</p>
       </div>
     </div>
     <div class="actions">
-      <a class="btn btn--emerald" href="/weight">🥗 โค้ชลดน้ำหนัก</a>
-      <button class="btn btn--primary native-only" id="btn-sync-now">🔄 ซิงก์มือถือ &amp; สุขภาพทันที</button>
-      <button class="btn btn--emerald native-only" id="btn-hc-perm">🩺 เชื่อม Health Connect</button>
-      <button class="btn" id="btn-test-notify">🔔 ทดสอบแจ้งเตือน</button>
-      <button class="btn" id="btn-refresh">↻ รีเฟรช</button>
+      <span class="pill pill--ok" id="live-readiness-pill">🧬 Readiness —</span>
+      <span class="pill" id="last-health-sync">ซิงก์ล่าสุด —</span>
+      <button type="button" class="btn btn--coral" id="btn-open-sos">🆘 หิวดึก SOS</button>
+      <a class="btn btn--primary" href="/weight">📸 โค้ชมือถือ</a>
+      <button type="button" class="btn native-only" id="btn-sync-now">🔄 ซิงก์ทันที</button>
+      <button type="button" class="btn native-only" id="btn-hc-perm">🩺 Health Connect</button>
+      <button type="button" class="btn" id="btn-refresh">↻</button>
       <a class="btn" href="/">← หน้าหลัก</a>
     </div>
-  </div>
+  </header>
 
-  <!-- Health Summary Today -->
-  <div class="section-title">
-    <span>🩺 สรุปสุขภาพวันนี้ (REDMI Watch 6 / Health Connect)</span>
-    <span class="pill" id="last-health-sync">ยังไม่เคยซิงก์</span>
-  </div>
-  <div class="grid grid-4" id="health-cards">
-    <div class="card">
-      <div class="metric-head"><span>👟 ก้าวเดินวันนี้</span><span id="steps-pct">0%</span></div>
-      <div class="metric-val" id="m-steps">—</div>
-      <div class="metric-sub" id="m-steps-sub">เป้าหมาย — ก้าว</div>
-      <div class="bar-track"><div class="bar-fill" id="bar-steps" style="width:0%;background:linear-gradient(90deg,#22d3ee,#10b981);"></div></div>
-    </div>
-    <div class="card">
-      <div class="metric-head"><span>❤️ อัตราการเต้นหัวใจ</span><span id="hr-range">—</span></div>
-      <div class="metric-val" style="color:var(--rose);" id="m-hr">—</div>
-      <div class="metric-sub" id="m-hr-sub">Resting HR: — · SpO2: —</div>
-    </div>
-    <div class="card">
-      <div class="metric-head"><span>🌙 การนอนหลับล่าสุด</span><span id="sleep-goal">—</span></div>
-      <div class="metric-val" style="color:var(--violet);" id="m-sleep">—</div>
-      <div class="stages" id="sleep-stages-bar"></div>
-      <div class="stage-legend" id="sleep-stages-legend">รอข้อมูลการนอนจาก Mi Fitness → Health Connect</div>
-    </div>
-    <div class="card">
-      <div class="metric-head"><span>🔥 พลังงาน &amp; ไบโอเมตริกซ์</span><span class="pill pill--cyan">Ring Ready</span></div>
-      <div class="metric-val" style="color:var(--amber);" id="m-cal">—</div>
-      <div class="metric-sub" id="m-bio-sub">HRV: — · อุณหภูมิผิว: —</div>
-    </div>
-  </div>
+  <!-- Sticky Workspace Tabs -->
+  <nav class="bio-nav" aria-label="หมวดระบบสุขภาพ">
+    <button type="button" class="active" data-bio-tab="command">🧬 ศูนย์บัญชาการ AI</button>
+    <button type="button" data-bio-tab="studio">🏋️ สตูดิโอแอนิเมชัน</button>
+    <button type="button" data-bio-tab="body">⚖️ เครื่องชั่ง S400 &amp; ร่างกาย</button>
+    <button type="button" data-bio-tab="calls">📞 โทรเตือน &amp; แก้พฤติกรรม</button>
+    <button type="button" data-bio-tab="vault">🗺️ แผนที่ GPS &amp; อุปกรณ์</button>
+  </nav>
 
-  <!-- Interactive GPS Map & Daily Travel Tracker -->
-  <div class="section-title" id="travel-section">
-    <span>🗺️ แผนที่ GPS &amp; เส้นทางการเดินทางรายวัน</span>
-    <span class="pill pill--cyan" id="travel-date-pill">กำลังโหลดพิกัด…</span>
-  </div>
-  <div class="travel-shell">
-    <div class="travel-toolbar">
-      <div class="travel-date-group">
-        <button class="chip-btn" id="btn-day-prev" title="วันก่อนหน้า">◀</button>
-        <input type="date" class="travel-date-input" id="travel-date-picker" aria-label="เลือกวันที่เดินทาง">
-        <button class="chip-btn" id="btn-day-next" title="วันถัดไป">▶</button>
-        <button class="chip-btn active" id="btn-day-today">วันนี้</button>
-        <button class="chip-btn" id="btn-day-yesterday">เมื่อวาน</button>
-        <div id="travel-avail-dates" style="display:flex;flex-wrap:wrap;gap:5px;"></div>
-      </div>
-      <div class="travel-ctrl-group">
-        <button class="chip-btn active" data-layer="dark">🌙 มืด</button>
-        <button class="chip-btn" data-layer="street">🛣️ ถนน</button>
-        <button class="chip-btn" data-layer="sat">🛰️ ดาวเทียม</button>
-        <button class="chip-btn" id="btn-map-fit">🗺️ พอดีเส้นทาง</button>
-        <button class="chip-btn" id="btn-map-latest">🎯 ล่าสุด</button>
-        <button class="chip-btn" id="btn-map-play">▶ เล่นเส้นทาง</button>
-      </div>
-    </div>
-
-    <div class="travel-kpis">
-      <div class="travel-kpi">
-        <div class="travel-kpi-k">🛣️ ระยะทางรวมวันนี้</div>
-        <div class="travel-kpi-v" id="tk-dist">—</div>
-        <div class="travel-kpi-s" id="tk-dist-sub">ความเร็วสูงสุด —</div>
-      </div>
-      <div class="travel-kpi">
-        <div class="travel-kpi-k">📌 จุดแวะพัก / สถานที่</div>
-        <div class="travel-kpi-v" id="tk-stops">—</div>
-        <div class="travel-kpi-s" id="tk-points-sub">พิกัดที่บันทึก — จุด</div>
-      </div>
-      <div class="travel-kpi">
-        <div class="travel-kpi-k">⏱️ เวลาเดินทาง &amp; ช่วงเวลา</div>
-        <div class="travel-kpi-v" id="tk-moving">—</div>
-        <div class="travel-kpi-s" id="tk-span-sub">—</div>
-      </div>
-      <div class="travel-kpi">
-        <div class="travel-kpi-k">📍 ตำแหน่งล่าสุด</div>
-        <div class="travel-kpi-v" style="font-size:13.5px;line-height:1.35;" id="tk-latest-place">—</div>
-        <div class="travel-kpi-s" id="tk-latest-meta">—</div>
-      </div>
-    </div>
-
-    <div class="travel-split">
-      <div class="map-stage">
-        <div id="travel-map"></div>
-        <div class="map-hud" id="map-play-hud">
-          <span id="map-play-text">กำลังเล่นเส้นทาง…</span>
-          <button class="chip-btn" id="btn-map-stop-play">⏹ หยุด</button>
+  <!-- ══════════════════════════════════════════════════════════════════════ -->
+  <!-- PANE 1: COMMAND & AI BEHAVIORAL COACH                                 -->
+  <!-- ══════════════════════════════════════════════════════════════════════ -->
+  <section class="bio-pane active" data-bio-pane="command">
+    <!-- Hero Bio-Telemetry Stage -->
+    <div class="hero-stage">
+      <div id="bio-twin-stage"></div>
+      <div>
+        <div class="ai-top-bar">
+          <div style="flex:1;">
+            <div class="ai-headline" id="ai-headline">กำลังวิเคราะห์ข้อมูลสุขภาพทั้งระบบ…</div>
+            <div class="muted" style="font-size:11.5px;margin-top:3px;" id="ai-meta-line">—</div>
+          </div>
+          <button type="button" class="btn btn--primary" id="btn-run-ai-analyze">🤖 วิเคราะห์ลึกด้วย AI</button>
         </div>
-      </div>
-      <div class="timeline-panel">
-        <div class="timeline-tabs">
-          <button class="chip-btn active" id="tab-stops">📍 ไทม์ไลน์จุดแวะพัก</button>
-          <button class="chip-btn" id="tab-raw">🛰️ พิกัดทั้งหมด</button>
+
+        <div class="readiness-split">
+          <div class="readiness-big">
+            <b id="readiness-score-num">—</b>
+            <span id="readiness-grade">ความพร้อมวันนี้</span>
+          </div>
+          <div id="readiness-subbars"></div>
         </div>
-        <div class="timeline-scroll" id="travel-timeline-list">
-          <div class="travel-empty">กำลังโหลดเส้นทางการเดินทาง…</div>
-        </div>
-      </div>
-    </div>
-    <div class="saved-places-bar" id="saved-places-bar">
-      <span style="font-size:11.5px;color:var(--muted);font-weight:700;">⭐ สถานที่ประจำ:</span>
-      <div id="saved-places-chips" style="display:flex;flex-wrap:wrap;gap:6px;flex:1;"></div>
-      <button class="chip-btn" id="btn-add-place">＋ ปักหมุดสถานที่ประจำ</button>
-    </div>
-  </div>
 
-  <!-- Phone Telemetry + Devices -->
-  <div class="section-title">
-    <span>📱 โทรศัพท์ พิกัด GPS &amp; อุปกรณ์สวมใส่ (Bluetooth Trust)</span>
-    <span class="pill" id="push-status-pill">Push: กำลังตรวจ</span>
-  </div>
-  <div class="grid grid-2">
-    <div class="card">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-        <strong style="font-size:14.5px;">📡 สถานะมือถือ &amp; พิกัดล่าสุด</strong>
-        <span class="pill" id="tele-age">ยังไม่มีข้อมูล</span>
-      </div>
-      <div class="kv-grid" id="phone-vitals"></div>
-      <div style="margin-top:12px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
-        <div style="font-size:12px;color:var(--muted);" id="gps-summary">📍 ยังไม่มีพิกัด GPS</div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          <button class="btn" id="btn-jump-map" style="padding:6px 11px;font-size:12px;">🎯 ดูบนแผนที่</button>
-          <a class="btn btn--emerald" id="btn-maps" href="#" target="_blank" style="display:none;padding:6px 11px;font-size:12px;">🗺️ เปิด Google Maps</a>
-        </div>
-      </div>
-      <div id="gps-trail" style="margin-top:10px;display:flex;flex-direction:column;gap:6px;"></div>
-    </div>
+        <div class="mission-box" id="next-mission-box"></div>
+        <div class="warn-box" id="ai-tough-love"></div>
 
-    <div class="card">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
-        <strong style="font-size:14.5px;">⌚ อุปกรณ์ที่ลงทะเบียน &amp; Bluetooth Trust</strong>
-        <button class="btn native-only" id="btn-app-settings" style="padding:5px 10px;font-size:11.5px;">⚙️ ตั้งค่าในแอป</button>
-      </div>
-      <div class="device-list" id="device-list"></div>
-      <div class="guide-box" style="margin-top:12px;">
-        <strong>วิธีเชื่อม REDMI Watch 6 (Mi Fitness) เข้า Homelab:</strong><br>
-        1) เปิดแอป <b>Mi Fitness</b> → แท็บ <b>โปรไฟล์</b> → <b>ข้อมูลบุคคลที่สาม (Third-party data)</b> → เปิดซิงก์ <b>Health Connect</b><br>
-        2) ในแอป Homelab กดปุ่ม <b>🩺 เชื่อม Health Connect</b> เพื่ออนุญาตอ่านชีพจร/ก้าวเดิน/การนอน/SpO2<br>
-        3) เปิด <b>Bluetooth Device Trust</b> ในตั้งค่าแอป แล้วเลือก <b>REDMI Watch 6</b> เพื่อปลดล็อกอัตโนมัติโดยไม่ต้องสแกนนิ้ว
-      </div>
-    </div>
-  </div>
-
-  <!-- 7-day Trends & Workouts -->
-  <div class="section-title">
-    <span>📊 แนวโน้มสุขภาพ 7 วันย้อนหลัง &amp; การออกกำลังกาย</span>
-  </div>
-  <div class="grid grid-2">
-    <div class="card">
-      <strong style="font-size:14px;">👟 ก้าวเดินรายวัน (7 วัน)</strong>
-      <div class="chart-bars" id="chart-steps"></div>
-    </div>
-    <div class="card">
-      <strong style="font-size:14px;">🌙 ชั่วโมงการนอน &amp; 🏃 การออกกำลังกายล่าสุด</strong>
-      <div class="chart-bars" id="chart-sleep" style="height:95px;"></div>
-      <div id="workouts-list" style="margin-top:10px;display:flex;flex-direction:column;gap:6px;"></div>
-    </div>
-  </div>
-
-  <!-- Master Profile Editor -->
-  <div class="section-title">
-    <span>👤 ข้อมูลส่วนตัวนายท่าน (Personal Vault DB)</span>
-    <span class="pill" id="db-stats-pill">SQLite</span>
-  </div>
-  <div class="card">
-    <form id="profile-form">
-      <div class="form-grid">
-        <div class="field"><label>ชื่อเรียก</label><input name="display_name" placeholder="นายท่าน"></div>
-        <div class="field"><label>วันเกิด (YYYY-MM-DD)</label><input name="birth_date" placeholder="1990-01-01"></div>
-        <div class="field"><label>ส่วนสูง (ซม.)</label><input name="height_cm" type="number" step="0.5" placeholder="172"></div>
-        <div class="field"><label>น้ำหนัก (กก.)</label><input name="weight_kg" type="number" step="0.1" placeholder="68.5"></div>
-        <div class="field"><label>กรุ๊ปเลือด</label><input name="blood_type" placeholder="O / A / B / AB"></div>
-        <div class="field"><label>เป้าก้าวเดิน/วัน</label><input name="daily_step_goal" type="number" placeholder="8000"></div>
-        <div class="field"><label>เป้านอนหลับ (นาที/คืน)</label><input name="sleep_goal_min" type="number" placeholder="450"></div>
-        <div class="field"><label>ผู้ติดต่อฉุกเฉิน</label><input name="emergency_contact" placeholder="ชื่อ / เบอร์โทร"></div>
-      </div>
-      <div class="field" style="margin-top:10px;">
-        <label>บันทึกสุขภาพส่วนตัว / โรคประจำตัว / ยาที่ใช้ (วาฮิดใช้อ้างอิงเมื่อให้คำแนะนำ)</label>
-        <textarea name="health_notes" rows="2" placeholder="เช่น แพ้ยา..., เป้าหมายลดน้ำหนัก..."></textarea>
-      </div>
-      <div style="margin-top:12px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
-        <span style="font-size:12px;color:var(--muted);" id="bmi-line">BMI: —</span>
-        <button type="submit" class="btn btn--primary">💾 บันทึกข้อมูลส่วนตัวลง SQLite</button>
-      </div>
-    </form>
-  </div>
-  <!-- Phone Knowledge, Photo Memory Index & Encrypted Backup -->
-  <div class="section-title" id="phone-vault-section">
-    <span>📸 คลังความจำรูปภาพ &amp; ค้นหาข้อมูลบนมือถือ (Phone Bridge + OCR Index)</span>
-    <span class="pill" id="phone-bridge-pill">Phone Bridge: กำลังตรวจ</span>
-  </div>
-  <div class="grid grid-2">
-    <div class="card">
-      <div class="metric-head">
-        <span>🔍 ค้นหารูปถ่าย / PDF / SMS / รายชื่อ / ประวัติสาย</span>
-        <span class="pill pill--cyan" id="photo-index-pill">Index: 0 รูป</span>
-      </div>
-      <div class="phone-search-row">
-        <select id="phone-src-select" aria-label="แหล่งข้อมูลบนมือถือ">
-          <option value="photos">📸 รูปภาพ (Index + มือถือสด + Vision)</option>
-          <option value="index">🗂️ ดัชนี OCR รูปภาพ (ค้นเร็วออฟไลน์)</option>
-          <option value="files">📄 ไฟล์ &amp; PDF ในเครื่อง</option>
-          <option value="sms">💬 ข้อความ SMS</option>
-          <option value="contacts">👤 รายชื่อผู้ติดต่อ</option>
-          <option value="calls">📞 ประวัติการโทร</option>
-          <option value="calendar">📅 ปฏิทินนัดหมาย</option>
-        </select>
-        <input type="search" id="phone-query-input" placeholder="เช่น บัตรจอดรถ, เบอร์โทร, สลิป, รหัส Wi-Fi…" autocomplete="off" data-lpignore="true" readonly onfocus="this.removeAttribute('readonly')" style="flex:1;min-width:170px;">
-        <input type="date" id="phone-date-input" aria-label="วันที่ค้นหา" title="ระบุวันที่ถ้าทราบ (ไม่บังคับ)">
-        <button class="btn btn--primary" id="btn-phone-search">ค้นหา</button>
-      </div>
-      <div class="phone-result-list" id="phone-search-results">
-        <div style="font-size:12px;color:var(--muted);padding:8px 0;">
-          พิมพ์คำค้นหาหรือเลือกวันที่เพื่อค้นหาจากดัชนี OCR หรือดึงข้อมูลสดจากแอป Homelab v1.3.0 บนมือถือ (สามารถสั่งวาฮิดทางแชทหรือโทรสั่งได้ด้วยเช่นกันครับ)
+        <div class="quick-strip">
+          <button type="button" class="btn btn--primary" id="btn-open-meal">📸 บันทึกอาหาร (รูป/พิมพ์)</button>
+          <button type="button" class="btn btn--coral" data-call-now="coaching">📞 ให้วาฮิดโทรโค้ชเดี๋ยวนี้</button>
+          <button type="button" class="btn btn--amber" data-water-ml="250">💧 ดื่มน้ำ +250 มล.</button>
+          <button type="button" class="btn btn--indigo" onclick="document.querySelector('[data-bio-tab=studio]').click()">🏋️ เริ่มเวทแอนิเมชัน</button>
         </div>
       </div>
     </div>
 
-    <div class="card">
-      <div class="metric-head">
-        <span>🛡️ บันทึกการเข้าถึงข้อมูลมือถือ &amp; สำรองข้อมูลเข้ารหัส</span>
-        <span class="pill" id="backup-status-pill">Backup: —</span>
+    <!-- Live Behavioral Risk Radars -->
+    <div class="deck">
+      <div class="deck-head">
+        <h2>🚨 เรดาร์ตรวจจับจุดรั่วพฤติกรรมแบบเรียลไทม์</h2>
+        <span class="pill pill--cyan">วิเคราะห์จากข้อมูลจริง 14 วัน</span>
       </div>
-      <div id="backup-detail-line" style="font-size:11.5px;color:var(--muted);margin-bottom:10px;">
-        กำลังตรวจสถานะ Encrypted Daily Backup ของ personal-vault.db…
+      <div class="grid-3" id="risk-radar-grid"></div>
+    </div>
+
+    <!-- Nutrition + Liquid Hydration + Circadian Dial -->
+    <div class="grid-2">
+      <div class="deck">
+        <div class="deck-head">
+          <h2>🍽️ พลังงาน มาโคร &amp; มื้อวันนี้</h2>
+          <button type="button" class="btn btn--sm btn--primary" id="btn-open-meal-2">＋ บันทึกมื้อ</button>
+        </div>
+        <div class="nutri-split">
+          <div id="cmd-kcal-ring"></div>
+          <div id="cmd-macros" style="width:100%;"></div>
+        </div>
+        <div id="cmd-meals-list" style="margin-top:12px;"></div>
       </div>
-      <div class="phone-result-list" id="phone-audit-list" style="max-height:270px;">
-        <div style="font-size:12px;color:var(--muted);">ยังไม่มีประวัติการดึงข้อมูลจากมือถือ</div>
+
+      <div class="deck">
+        <div class="deck-head">
+          <h2>🕰️ วงจรการนอนกับฮอร์โมนหิว (Circadian Clock)</h2>
+          <span class="pill pill--warn">REDMI Watch 6</span>
+        </div>
+        <div id="circadian-dial-box"></div>
       </div>
     </div>
-  </div>
 
-</div>
-
-<!-- Saved Place Modal -->
-<div class="modal-backdrop" id="place-modal">
-  <div class="modal-card">
-    <h3>⭐ บันทึกสถานที่ประจำ (Geofence)</h3>
-    <form id="place-form" autocomplete="off">
-      <div class="modal-field">
-        <label>ชื่อสถานที่ (เช่น บ้าน, ที่ทำงาน, มัสยิด, สนามบิน)</label>
-        <input type="text" name="name" required placeholder="ระบุชื่อสถานที่" autocomplete="off" data-lpignore="true" readonly onfocus="this.removeAttribute('readonly')">
+    <div class="grid-2">
+      <!-- Animated Liquid Hydration + Habit Contracts -->
+      <div class="deck">
+        <div class="deck-head">
+          <h2>💧 น้ำดื่มวันนี้ (แอนิเมชันระดับน้ำ)</h2>
+          <span class="pill pill--cyan" id="cmd-water-label">0 / 3,000 มล.</span>
+        </div>
+        <div class="water-split">
+          <div id="cmd-water-vessel"></div>
+          <div style="flex:1;min-width:180px;">
+            <p class="muted" style="font-size:12.5px;margin:0 0 10px;line-height:1.55;">
+              ดื่มน้ำเปล่า 1 แก้วก่อนมื้ออาหารช่วยลดแคลอรีได้จริง และตัดอาการ "หิวหลอก" ระหว่างวันครับนายท่าน
+            </p>
+            <div style="display:flex;gap:7px;flex-wrap:wrap;">
+              <button type="button" class="btn btn--primary" data-water-ml="250">+1 แก้ว (250)</button>
+              <button type="button" class="btn" data-water-ml="500">+1 ขวด (500)</button>
+              <button type="button" class="btn btn--sm" data-water-ml="-250">−250</button>
+            </div>
+          </div>
+        </div>
       </div>
-      <div class="modal-grid">
-        <div class="modal-field">
-          <label>หมวดหมู่</label>
-          <select name="category">
-            <option value="home">🏠 บ้าน (home)</option>
-            <option value="work">🏢 ที่ทำงาน/ร้าน (work)</option>
-            <option value="mosque">🕌 มัสยิด (mosque)</option>
-            <option value="airport">✈️ สนามบิน (airport)</option>
-            <option value="cafe">☕ ร้านกาแฟ (cafe)</option>
-            <option value="shop">🛍️ ห้าง/ตลาด (shop)</option>
-            <option value="family">👨‍👩‍👧 ครอบครัว (family)</option>
-            <option value="parking">🅿️ ลานจอดรถ (parking)</option>
-            <option value="other">📍 อื่นๆ (other)</option>
+
+      <div class="deck">
+        <div class="deck-head">
+          <h2>✅ พันธสัญญาแก้พฤติกรรมรายวัน</h2>
+          <span class="pill pill--ok" id="habits-summary-pill">0 / 6</span>
+        </div>
+        <div id="habits-list"></div>
+        <div style="display:flex;gap:8px;margin-top:8px;">
+          <input type="search" id="new-habit-input" placeholder="เพิ่มนิสัยใหม่ เช่น งดชาเย็นหวานตลอดสัปดาห์…" autocomplete="off" data-lpignore="true" readonly onfocus="this.removeAttribute('readonly')">
+          <button type="button" class="btn" id="btn-add-habit">＋ เพิ่ม</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- AI Root Cause Forensics + Halal Meal Plan + Coach Chat -->
+    <div class="grid-2">
+      <div class="deck">
+        <div class="deck-head">
+          <h2>🔬 รากปัญหาพฤติกรรม &amp; เมนูฮาลาลแนะนำวันนี้</h2>
+        </div>
+        <div id="ai-root-causes"></div>
+        <h3 style="margin:14px 0 8px;font-size:13.5px;color:#6EE7B7;">🍛 แผนอาหารฮาลาลไทย-ใต้ให้ตรงงบวันนี้</h3>
+        <div id="ai-halal-plan"></div>
+      </div>
+
+      <div class="deck">
+        <div class="deck-head">
+          <h2>💬 คุยกับพ่อบ้านวาฮิด (AI โค้ชสุขภาพ)</h2>
+          <span class="pill pill--ok">รู้จักข้อมูลสดครบทุกเซ็นเซอร์</span>
+        </div>
+        <div class="chat-box" id="coach-chat-log"></div>
+        <div id="coach-quick-replies" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
+          <button type="button" class="chip-btn" data-quick-ask="มื้อเย็นนี้กินอะไรดีให้ไม่เกินงบและโปรตีนครบ?">🍛 มื้อเย็นกินอะไรดี</button>
+          <button type="button" class="chip-btn" data-quick-ask="ทำไมช่วงนี้ผมนอนดึกแล้วหิวหนัก จัดแผนแก้ให้หน่อย">🌙 แก้นอนดึกหิวหนัก</button>
+          <button type="button" class="chip-btn" data-quick-ask="วิเคราะห์ให้หน่อยว่าอีกกี่เดือนจะลงถึง 80 กก. ถ้าทำตามแผน">📉 อีกกี่เดือนถึง 80 กก.</button>
+        </div>
+        <div class="chat-input-row">
+          <input type="search" id="coach-chat-input" placeholder="ถามวาฮิดได้เลย เช่น ข้าวหมกไก่กินยังไงให้ไม่อ้วน?…" autocomplete="off" data-lpignore="true" readonly onfocus="this.removeAttribute('readonly')">
+          <button type="button" class="btn btn--primary" id="btn-coach-send">ส่ง</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══════════════════════════════════════════════════════════════════════ -->
+  <!-- PANE 2: ANIMATED EXERCISE & ACTIVITY STUDIO                           -->
+  <!-- ══════════════════════════════════════════════════════════════════════ -->
+  <section class="bio-pane" data-bio-pane="studio">
+    <div class="deck">
+      <div class="deck-head">
+        <h2>🏋️ สตูดิโอฝึกเวทแอนิเมชันที่บ้าน (ถนอมข้อเข่า 12 สัปดาห์)</h2>
+        <div id="studio-phase-pills" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+      </div>
+      <div class="studio-hero">
+        <div id="studio-hero-anim"></div>
+        <div>
+          <div id="studio-hero-info"></div>
+          <div class="player-bar">
+            <div>
+              <div class="muted" style="font-size:11px;">ตัวช่วยจับเวลาฝึกสด</div>
+              <div style="font-size:13px;font-weight:700;" id="player-status-text">พร้อมเริ่มฝึก</div>
+            </div>
+            <div class="player-timer" id="player-timer-num">60s</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="btn btn--primary btn--sm" id="btn-player-start">▶ เริ่มเซ็ต</button>
+              <button type="button" class="btn btn--amber btn--sm" id="btn-player-rest">⏱ นับถอยหลังพัก</button>
+              <button type="button" class="btn btn--sm" id="btn-player-next">ท่าถัดไป ⏭</button>
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">
+            <button type="button" class="btn btn--primary" id="btn-log-strength-done" style="flex:1;justify-content:center;">✅ ทำเวทครบแล้ว บันทึก (+20 แต้ม)</button>
+            <button type="button" class="btn btn--coral" data-call-now="workout">📞 ให้วาฮิดโทรปลุกไฟ</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="deck">
+      <div class="deck-head">
+        <h2>🎬 ท่าฝึกทั้งหมดใน Phase นี้ (แตะเพื่อดูแอนิเมชันขยายใหญ่)</h2>
+      </div>
+      <div class="ex-grid" id="studio-ex-grid"></div>
+    </div>
+
+    <div class="grid-2">
+      <div class="deck">
+        <div class="deck-head">
+          <h2>🚶 ก้าวเดินวันนี้ &amp; บันทึกเดินเร็ว</h2>
+          <span class="pill pill--ok" id="studio-steps-val">—</span>
+        </div>
+        <div class="bar-track" style="height:10px;margin-bottom:8px;"><div class="bar-fill" id="studio-steps-bar" style="width:0%;background:linear-gradient(90deg,#14D498,#22D3EE);"></div></div>
+        <div class="muted" style="font-size:12px;margin-bottom:12px;" id="studio-steps-sub">—</div>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <input type="number" id="walk-mins-input" value="20" min="5" max="180" style="width:90px;">
+          <span class="muted" style="font-size:12px;">นาที</span>
+          <button type="button" class="btn btn--primary" id="btn-log-walk-done" style="flex:1;justify-content:center;">🚶 บันทึกเดินเร็ว/คาร์ดิโอ</button>
+        </div>
+      </div>
+
+      <div class="deck">
+        <div class="deck-head"><h2>📊 แนวโน้มก้าวเดิน 7 วัน (REDMI Watch 6)</h2></div>
+        <div class="chart-bars" id="studio-steps-chart"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══════════════════════════════════════════════════════════════════════ -->
+  <!-- PANE 3: BODY COMPOSITION & XIAOMI S400 SCALE LAB                      -->
+  <!-- ══════════════════════════════════════════════════════════════════════ -->
+  <section class="bio-pane" data-bio-pane="body">
+    <div class="deck">
+      <div class="deck-head">
+        <h2>🏁 เส้นทางลดน้ำหนักสู่เป้าหมาย</h2>
+      </div>
+      <div id="journey-track-stage"></div>
+    </div>
+
+    <div class="deck" id="s400-status-box"></div>
+
+    <div class="deck">
+      <div class="deck-head">
+        <h2>🧬 องค์ประกอบร่างกาย 12 ค่า (Xiaomi S400 Impedance)</h2>
+        <span class="pill pill--cyan">สูตรเฟิร์มแวร์ Xiaomi Home</span>
+      </div>
+      <div class="comp-grid" id="s400-body-matrix"></div>
+    </div>
+
+    <div class="grid-2">
+      <div class="deck">
+        <div class="deck-head"><h2>📈 กราฟแนวโน้มน้ำหนักจริง (EWMA)</h2></div>
+        <div id="body-weight-chart"></div>
+        <h3 style="margin:12px 0 8px;font-size:13px;color:var(--jade);">🔮 จำลองน้ำหนักล่วงหน้า (ถ้าเดินตามเป้าขาดดุล)</h3>
+        <div class="kv-grid" id="trajectory-grid"></div>
+      </div>
+
+      <div class="deck">
+        <div class="deck-head"><h2>⚖️ บันทึกน้ำหนัก &amp; รอบเอว</h2></div>
+        <div class="form-grid" style="margin-bottom:10px;">
+          <div class="field"><label>น้ำหนัก (กก.)</label><input id="body-w-kg" type="number" step="0.1" placeholder="เช่น 102.8" autocomplete="off"></div>
+          <div class="field"><label>รอบเอว (ซม. — ไม่บังคับ)</label><input id="body-w-waist" type="number" step="0.5" placeholder="เช่น 106" autocomplete="off"></div>
+        </div>
+        <button type="button" class="btn btn--primary" id="btn-body-save-weight" style="width:100%;justify-content:center;margin-bottom:14px;">💾 บันทึกน้ำหนัก (+10 แต้ม)</button>
+        <h3 style="margin:0 0 8px;font-size:13px;color:var(--muted);">🗂️ ประวัติการชั่งล่าสุด</h3>
+        <div id="body-weight-hist"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══════════════════════════════════════════════════════════════════════ -->
+  <!-- PANE 4: PROACTIVE CALLS & BEHAVIORAL ESCALATION                       -->
+  <!-- ══════════════════════════════════════════════════════════════════════ -->
+  <section class="bio-pane" data-bio-pane="calls">
+    <div class="deck">
+      <div class="deck-head">
+        <h2>📞 ศูนย์สั่งการโทรเตือน &amp; ติดตามแก้พฤติกรรมอัตโนมัติ (วาฮิด)</h2>
+        <span class="pill pill--ok">โทรโหมด Lite ฿0/สาย</span>
+      </div>
+      <p class="muted" style="font-size:12.5px;margin:0 0 12px;line-height:1.6;">
+        วาฮิดจะเฝ้าระวังพฤติกรรมเสี่ยงทุก 5 นาที (นอนดึกเกินเวลา, ลืมบันทึกมื้ออาหาร, ก้าวเดินต่ำกว่าเป้า, กินดึก/เกินแคล, ไม่ยอมเล่นเวท) และเลือกยกระดับจาก <b>แจ้งเตือนแอป → Telegram → โทรเข้ามือถือนายท่านโดยตรง</b> พร้อมป้องกันไม่ให้โทรกวนขณะขับรถครับ
+      </p>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;">
+        <button type="button" class="btn btn--coral" data-call-now="coaching">📞 ให้วาฮิดโทรโค้ชทันที</button>
+        <button type="button" class="btn btn--amber" data-call-now="bedtime">🌙 ทดสอบโทรเตือนเข้านอน</button>
+        <button type="button" class="btn btn--indigo" data-call-now="morning">☀️ ทดสอบโทรเช็กอินเช้า</button>
+        <button type="button" class="btn btn--primary" id="btn-send-tg-digest">✈️ ส่งสรุปรายวันเข้า Telegram</button>
+      </div>
+
+      <div class="form-grid" style="margin-bottom:12px;">
+        <label style="display:flex;align-items:center;gap:8px;padding:10px;border-radius:11px;background:var(--surface-2);border:1px solid var(--border);cursor:pointer;">
+          <input type="checkbox" id="cs-enabled" style="width:auto;accent-color:var(--jade);"> <b>เปิดระบบ AI ติดตามอัตโนมัติ</b>
+        </label>
+        <label style="display:flex;align-items:center;gap:8px;padding:10px;border-radius:11px;background:var(--surface-2);border:1px solid var(--border);cursor:pointer;">
+          <input type="checkbox" id="cs-callsEnabled" style="width:auto;accent-color:var(--coral);"> <b>อนุญาตให้วาฮิดโทรเข้ามือถือ</b>
+        </label>
+        <label style="display:flex;align-items:center;gap:8px;padding:10px;border-radius:11px;background:var(--surface-2);border:1px solid var(--border);cursor:pointer;">
+          <input type="checkbox" id="cs-telegramEnabled" style="width:auto;accent-color:var(--cyan);"> <b>ส่งคำเตือน/สรุปเข้า Telegram</b>
+        </label>
+        <label style="display:flex;align-items:center;gap:8px;padding:10px;border-radius:11px;background:var(--surface-2);border:1px solid var(--border);cursor:pointer;">
+          <input type="checkbox" id="cs-drivingGuard" style="width:auto;accent-color:var(--amber);"> <b>งดโทรกวนอัตโนมัติขณะขับรถ</b>
+        </label>
+      </div>
+
+      <div class="form-grid" style="margin-bottom:14px;">
+        <div class="field">
+          <label>บุคลิกคำตักเตือนของวาฮิด</label>
+          <select id="cs-tone">
+            <option value="firm_butler">🎩 พ่อบ้านเข้มงวดห่วงใย (แนะนำ)</option>
+            <option value="strict_coach">🔥 โค้ชสายตรงไปตรงมา เข้มวินัย</option>
+            <option value="gentle">🌱 อบอุ่นให้กำลังใจ ค่อยเป็นค่อยไป</option>
           </select>
         </div>
-        <div class="modal-field">
-          <label>รัศมีตรวจจับ (เมตร)</label>
-          <input type="number" name="radius_m" min="30" max="5000" value="180" autocomplete="off">
+        <div class="field">
+          <label>เป้าหมายเวลานอน (Bedtime Guard)</label>
+          <input type="time" id="cs-bedtimeTarget">
+        </div>
+        <div class="field">
+          <label>เว้นระยะห่างระหว่างสายอัตโนมัติ (นาที)</label>
+          <input type="number" id="cs-cooldown" min="15" max="480" value="90">
         </div>
       </div>
-      <div class="modal-grid">
-        <div class="modal-field">
-          <label>ละติจูด (Lat)</label>
-          <input type="number" step="any" name="lat" required autocomplete="off">
+
+      <h3 style="margin:0 0 8px;font-size:13.5px;color:var(--cyan);">⚙️ ตารางเงื่อนไขการตักเตือนและโทรติดตาม</h3>
+      <div id="triggers-matrix"></div>
+      <button type="button" class="btn btn--primary" id="btn-save-coach-settings" style="width:100%;justify-content:center;margin-top:8px;">💾 บันทึกการตั้งค่าระบบโทรเตือนและแก้พฤติกรรม</button>
+    </div>
+
+    <div class="deck">
+      <div class="deck-head"><h2>📋 ประวัติการตักเตือนและสายโทรติดตามล่าสุด</h2></div>
+      <div id="interventions-log"></div>
+    </div>
+  </section>
+
+  <!-- ══════════════════════════════════════════════════════════════════════ -->
+  <!-- PANE 5: GPS TRAVEL MAP, DEVICES, PROFILE & PHONE KNOWLEDGE VAULT      -->
+  <!-- ══════════════════════════════════════════════════════════════════════ -->
+  <section class="bio-pane" data-bio-pane="vault">
+    <div class="grid-4" style="margin-bottom:12px;">
+      <div class="kv"><div class="kv-k">👟 ก้าวเดินวันนี้</div><div class="kv-v" id="v-steps">—</div></div>
+      <div class="kv"><div class="kv-k">❤️ ชีพจรล่าสุด</div><div class="kv-v" style="color:var(--coral);" id="v-hr">—</div></div>
+      <div class="kv"><div class="kv-k">🌙 การนอนล่าสุด</div><div class="kv-v" style="color:var(--indigo);" id="v-sleep">—</div></div>
+      <div class="kv"><div class="kv-k">🔥 แคลอรีใช้งาน</div><div class="kv-v" style="color:var(--amber);" id="v-cal">—</div></div>
+    </div>
+
+    <div class="deck">
+      <div class="deck-head">
+        <h2>🗺️ แผนที่ GPS &amp; เส้นทางการเดินทางรายวัน</h2>
+        <span class="pill pill--cyan" id="travel-date-pill">กำลังโหลด…</span>
+      </div>
+      <div class="travel-toolbar">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+          <button type="button" class="chip-btn" id="btn-day-prev">◀</button>
+          <input type="date" id="travel-date-picker" style="width:auto;">
+          <button type="button" class="chip-btn" id="btn-day-next">▶</button>
+          <button type="button" class="chip-btn active" id="btn-day-today">วันนี้</button>
+          <button type="button" class="chip-btn" id="btn-day-yesterday">เมื่อวาน</button>
         </div>
-        <div class="modal-field">
-          <label>ลองจิจูด (Lng)</label>
-          <input type="number" step="any" name="lng" required autocomplete="off">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="chip-btn active" data-layer="dark">🌙 มืด</button>
+          <button type="button" class="chip-btn" data-layer="street">🛣️ ถนน</button>
+          <button type="button" class="chip-btn" data-layer="sat">🛰️ ดาวเทียม</button>
+          <button type="button" class="chip-btn" id="btn-map-fit">🗺️ พอดี</button>
+          <button type="button" class="chip-btn" id="btn-map-latest">🎯 ล่าสุด</button>
+          <button type="button" class="chip-btn" id="btn-map-play">▶ เล่นเส้นทาง</button>
         </div>
       </div>
-      <div class="modal-field">
-        <label>หมายเหตุ (ไม่บังคับ)</label>
-        <input type="text" name="notes" placeholder="เช่น Wi-Fi บ้าน หรือจุดจอดประจำ" autocomplete="off" data-lpignore="true" readonly onfocus="this.removeAttribute('readonly')">
+      <div class="grid-4" style="margin-bottom:10px;">
+        <div class="kv"><div class="kv-k">🛣️ ระยะทาง</div><div class="kv-v" id="tk-dist">—</div></div>
+        <div class="kv"><div class="kv-k">📌 จุดแวะพัก</div><div class="kv-v" id="tk-stops">—</div></div>
+        <div class="kv"><div class="kv-k">⏱️ เวลาเดินทาง</div><div class="kv-v" id="tk-moving">—</div></div>
+        <div class="kv"><div class="kv-k">📍 ตำแหน่งล่าสุด</div><div class="kv-v" style="font-size:13px;" id="tk-latest-place">—</div></div>
       </div>
-      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
-        <button type="button" class="btn" id="btn-place-cancel">ยกเลิก</button>
-        <button type="submit" class="btn btn--primary">💾 บันทึกสถานที่</button>
+      <div class="travel-split">
+        <div class="map-stage">
+          <div id="travel-map"></div>
+          <div class="map-hud" id="map-play-hud">
+            <span id="map-play-text">กำลังเล่นเส้นทาง…</span>
+            <button type="button" class="chip-btn" id="btn-map-stop-play">⏹ หยุด</button>
+          </div>
+        </div>
+        <div class="timeline-panel">
+          <div class="timeline-tabs">
+            <button type="button" class="chip-btn active" id="tab-stops">📍 จุดแวะพัก</button>
+            <button type="button" class="chip-btn" id="tab-raw">🛰️ พิกัดทั้งหมด</button>
+          </div>
+          <div class="timeline-scroll" id="travel-timeline-list"></div>
+        </div>
       </div>
-    </form>
+      <div class="saved-places-bar">
+        <span class="muted" style="font-size:11.5px;font-weight:700;">⭐ สถานที่ประจำ:</span>
+        <div id="saved-places-chips" style="display:flex;flex-wrap:wrap;gap:6px;flex:1;"></div>
+        <button type="button" class="chip-btn" id="btn-add-place">＋ ปักหมุดสถานที่</button>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="deck">
+        <div class="deck-head">
+          <h2>📱 สถานะมือถือ</h2>
+          <span class="pill pill--ok" id="tele-age">—</span>
+        </div>
+        <div class="kv-grid" id="phone-vitals"></div>
+      </div>
+      <div class="deck">
+        <div class="deck-head">
+          <h2>⌚ อุปกรณ์สวมใส่ &amp; Bluetooth Trust</h2>
+          <button type="button" class="btn btn--sm native-only" id="btn-app-settings">⚙️ ตั้งค่าในแอป</button>
+        </div>
+        <div id="device-list"></div>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="deck">
+        <div class="deck-head"><h2>👤 ข้อมูลส่วนตัวนายท่าน (Personal Vault)</h2></div>
+        <form id="profile-form" autocomplete="off">
+          <div class="form-grid">
+            <div class="field"><label>ชื่อเรียก</label><input name="display_name" autocomplete="off"></div>
+            <div class="field"><label>วันเกิด (YYYY-MM-DD)</label><input name="birth_date" autocomplete="off"></div>
+            <div class="field"><label>ส่วนสูง (ซม.)</label><input name="height_cm" type="number" step="0.5"></div>
+            <div class="field"><label>น้ำหนัก (กก.)</label><input name="weight_kg" type="number" step="0.1"></div>
+            <div class="field"><label>กรุ๊ปเลือด</label><input name="blood_type" autocomplete="off"></div>
+            <div class="field"><label>เป้าก้าวเดิน/วัน</label><input name="daily_step_goal" type="number"></div>
+            <div class="field"><label>เป้านอน (นาที)</label><input name="sleep_goal_min" type="number"></div>
+            <div class="field"><label>ผู้ติดต่อฉุกเฉิน</label><input name="emergency_contact" autocomplete="off"></div>
+          </div>
+          <div class="field" style="margin-top:8px;"><label>บันทึกสุขภาพส่วนตัว</label><textarea name="health_notes" rows="2"></textarea></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;">
+            <span class="muted" style="font-size:12px;" id="bmi-line"></span>
+            <button type="submit" class="btn btn--primary">💾 บันทึกโปรไฟล์</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="deck">
+        <div class="deck-head"><h2>📸 คลังความจำรูปถ่าย &amp; ค้นหาข้อมูลมือถือ</h2></div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;">
+          <select id="phone-src-select" style="width:auto;min-width:150px;">
+            <option value="photos">📸 รูปภาพ + Vision</option>
+            <option value="index">🗂️ ดัชนี OCR ออฟไลน์</option>
+            <option value="files">📄 ไฟล์ &amp; PDF</option>
+            <option value="sms">💬 SMS</option>
+            <option value="contacts">👤 รายชื่อ</option>
+            <option value="calls">📞 ประวัติสาย</option>
+            <option value="calendar">📅 ปฏิทิน</option>
+          </select>
+          <input type="search" id="phone-query-input" placeholder="ค้นหา…" autocomplete="off" data-lpignore="true" readonly onfocus="this.removeAttribute('readonly')" style="flex:1;min-width:140px;">
+          <input type="date" id="phone-date-input" style="width:auto;">
+          <button type="button" class="btn btn--primary" id="btn-phone-search">ค้นหา</button>
+        </div>
+        <div id="phone-search-results" style="max-height:240px;overflow-y:auto;"></div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- ═══ Craving SOS Animated Breathing Modal ═══ -->
+<div class="modal-backdrop" id="sos-modal">
+  <div class="modal-card">
+    <h3><span>🆘 โหมดหยุดหิวดึก / อยากของหวาน</span><button type="button" class="btn btn--sm" id="btn-close-sos">✕</button></h3>
+    <div id="sos-breath-stage"></div>
+    <div class="warn-box" style="margin-top:8px;">
+      <div class="warn-head">🎩 วาฮิดช่วยเบรก</div>
+      <div class="warn-body" id="sos-peptalk">หายใจตามวงแหวน 4-7-8 สัก 3 รอบแล้วดื่มน้ำ 1 แก้วครับนายท่าน</div>
+    </div>
+    <div style="display:flex;gap:6px;margin:10px 0;">
+      <input type="search" id="sos-craving-input" placeholder="กำลังอยากกินอะไร? เช่น ชาเย็น, ทุเรียน, โรตี…" autocomplete="off" data-lpignore="true" readonly onfocus="this.removeAttribute('readonly')">
+      <button type="button" class="btn btn--primary" id="btn-sos-find-swap">หาของแทน</button>
+    </div>
+    <div id="sos-swaps-box"></div>
+    <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;">
+      <button type="button" class="btn btn--primary" id="btn-sos-water" style="flex:1;justify-content:center;">💧 ดื่มน้ำ +300 มล. แล้ว</button>
+      <button type="button" class="btn btn--coral" id="btn-sos-call" style="flex:1;justify-content:center;">📞 ให้วาฮิดโทรช่วยเบรกเลย!</button>
+    </div>
   </div>
 </div>
 
-<script>
-(function() {
-  const isNative = Boolean(window.HomelabAndroid) || /HomelabAndroid/i.test(navigator.userAgent || '');
-  if (isNative) document.documentElement.classList.add('is-native');
+<!-- ═══ Quick Food Photo/Text AI Logger Modal ═══ -->
+<div class="modal-backdrop" id="meal-modal">
+  <div class="modal-card">
+    <h3><span>📸 บันทึกอาหารด้วย AI (รูปหรือข้อความ)</span><button type="button" class="btn btn--sm" id="btn-close-meal">✕</button></h3>
+    <div style="display:flex;gap:8px;margin-bottom:10px;">
+      <label class="btn btn--primary" style="flex:1;justify-content:center;cursor:pointer;">
+        📸 ถ่ายรูป / เลือกรูปอาหาร
+        <input type="file" id="meal-photo-file" accept="image/*" capture="environment" hidden>
+      </label>
+      <a class="btn" href="/weight?snap=1">เปิดกล้องเต็มจอ</a>
+    </div>
+    <div style="display:flex;gap:6px;margin-bottom:10px;">
+      <input type="search" id="meal-text-input" placeholder="หรือพิมพ์ เช่น ข้าวหมกไก่ครึ่งจาน + ชาชักไม่หวาน" autocomplete="off" data-lpignore="true" readonly onfocus="this.removeAttribute('readonly')">
+      <button type="button" class="btn btn--primary" id="btn-meal-estimate-text">คำนวณ</button>
+    </div>
+    <div id="meal-review-box"></div>
+  </div>
+</div>
 
-  function toast(msg) {
-    const el = document.getElementById('toast');
-    el.textContent = msg;
-    el.classList.add('show');
-    clearTimeout(toast._t);
-    toast._t = setTimeout(() => el.classList.remove('show'), 3600);
-  }
-
-  function esc(s) {
-    return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  }
-
-  function relTime(ts) {
-    if (!ts) return 'ยังไม่เคยซิงก์';
-    const sec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
-    if (sec < 60) return `${sec} วิที่แล้ว`;
-    if (sec < 3600) return `${Math.floor(sec/60)} นาทีที่แล้ว`;
-    if (sec < 86400) return `${Math.floor(sec/3600)} ชม.ที่แล้ว`;
-    return `${Math.floor(sec/86400)} วันที่แล้ว`;
-  }
-
-  function fmtMin(m) {
-    if (!m && m !== 0) return '—';
-    const h = Math.floor(m / 60);
-    const r = Math.round(m % 60);
-    return h > 0 ? `${h} ชม. ${r} น.` : `${r} น.`;
-  }
-
-  function fmtTimeHM(ts) {
-    if (!ts) return '—';
-    return new Date(ts).toLocaleTimeString('th-TH', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit', hour12: false });
-  }
-
-  function bangkokDateStr(offsetDays = 0) {
-    const d = new Date(Date.now() + 7 * 3600 * 1000 + offsetDays * 86400 * 1000);
-    return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
-  }
-
-  function shiftDateStr(ymd, deltaDays) {
-    const m = String(ymd || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
-    if (!m) return bangkokDateStr(deltaDays);
-    const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + deltaDays));
-    return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
-  }
-
-  // ── GPS Travel Map & Timeline Engine ────────────────────────────────────
-  let travelMap = null;
-  let tileLayers = null;
-  let activeTileKey = 'dark';
-  let routeGroup = null;
-  let stopMarkers = [];
-  let pointMarkers = [];
-  let playMarker = null;
-  let playTimer = null;
-  let travelData = null;
-  let selectedDate = bangkokDateStr(0);
-  let activeTimelineTab = 'stops';
-  let lastRenderedPointSig = '';
-  const geocodeMemo = new Map();
-
-  function initTravelMap() {
-    if (travelMap || typeof window.L === 'undefined') return;
-    travelMap = L.map('travel-map', {
-      center: [13.7367, 100.5231],
-      zoom: 12,
-      zoomControl: true,
-      preferCanvas: true,
-    });
-    tileLayers = {
-      dark: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19,
-        attribution: '&copy; OpenStreetMap contributors',
-      }),
-      street: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19,
-        attribution: '&copy; OpenStreetMap contributors',
-      }),
-      sat: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
-        maxZoom: 19,
-        attribution: '&copy; Esri World Imagery',
-      }),
-    };
-    tileLayers.dark.addTo(travelMap);
-    document.getElementById('travel-map').classList.add('map-dark-tiles');
-    routeGroup = L.layerGroup().addTo(travelMap);
-  }
-
-  function setMapLayer(key) {
-    if (!travelMap || !tileLayers || !tileLayers[key]) return;
-    if (tileLayers[activeTileKey]) travelMap.removeLayer(tileLayers[activeTileKey]);
-    activeTileKey = key;
-    tileLayers[key].addTo(travelMap);
-    document.getElementById('travel-map').classList.toggle('map-dark-tiles', key === 'dark');
-    document.querySelectorAll('[data-layer]').forEach(b => b.classList.toggle('active', b.dataset.layer === key));
-  }
-
-  function stopPlayback() {
-    if (playTimer) { clearInterval(playTimer); playTimer = null; }
-    if (playMarker && travelMap) { travelMap.removeLayer(playMarker); playMarker = null; }
-    document.getElementById('map-play-hud').classList.remove('show');
-    const btn = document.getElementById('btn-map-play');
-    if (btn) btn.textContent = '▶ เล่นเส้นทาง';
-  }
-
-  function startPlayback() {
-    if (!travelData || !travelData.points || travelData.points.length < 2) {
-      toast('ℹ️ วันนี้มีพิกัดน้อยกว่า 2 จุด ยังไม่สามารถเล่นเส้นทางย้อนหลังได้ครับ');
-      return;
-    }
-    if (playTimer) { stopPlayback(); return; }
-    initTravelMap();
-    const pts = travelData.points;
-    let idx = 0;
-    const icon = L.divIcon({ className: '', html: '<div class="gps-pin-play"></div>', iconSize: [22, 22], iconAnchor: [11, 11] });
-    playMarker = L.marker([pts[0].lat, pts[0].lng], { icon, zIndexOffset: 1000 }).addTo(travelMap);
-    const hud = document.getElementById('map-play-hud');
-    const hudText = document.getElementById('map-play-text');
-    hud.classList.add('show');
-    document.getElementById('btn-map-play').textContent = '⏸ หยุดเล่น';
-
-    const stepFn = () => {
-      const p = pts[idx];
-      playMarker.setLatLng([p.lat, p.lng]);
-      travelMap.panTo([p.lat, p.lng], { animate: true, duration: 0.45 });
-      const spd = p.speed_kmh != null ? ` · ${p.speed_kmh} กม./ชม.` : '';
-      const wifi = p.wifi_ssid ? ` · 📶 ${p.wifi_ssid}` : '';
-      hudText.textContent = `▶ จุด ${idx + 1}/${pts.length} · ${fmtTimeHM(p.ts)} น.${spd} · 🔋${p.battery_pct ?? '—'}%${wifi}`;
-      idx += 1;
-      if (idx >= pts.length) {
-        clearInterval(playTimer);
-        playTimer = null;
-        document.getElementById('btn-map-play').textContent = '▶ เล่นอีกครั้ง';
-      }
-    };
-    stepFn();
-    const intervalMs = Math.max(220, Math.min(850, Math.round(9000 / pts.length)));
-    playTimer = setInterval(stepFn, intervalMs);
-  }
-
-  async function resolveStopPlaceNames(stops) {
-    for (const s of stops) {
-      if (s.placeName) continue;
-      const key = `${s.lat.toFixed(3)},${s.lng.toFixed(3)}`;
-      if (geocodeMemo.has(key)) {
-        s.placeName = geocodeMemo.get(key);
-        continue;
-      }
-      try {
-        const res = await fetch(`/api/personal/geocode?lat=${encodeURIComponent(s.lat)}&lng=${encodeURIComponent(s.lng)}`, { credentials: 'same-origin' });
-        const g = await res.json();
-        if (g && g.ok && g.label) {
-          geocodeMemo.set(key, g.label);
-          s.placeName = g.label;
-          updatePlaceLabelInDom(s.index, g.label);
-        }
-      } catch (_) {}
-    }
-  }
-
-  function updatePlaceLabelInDom(stopIndex, label) {
-    const el = document.querySelector(`[data-stop-place="${stopIndex}"]`);
-    if (el) el.textContent = label;
-    if (travelData && travelData.stops && travelData.stops.length && travelData.stops[travelData.stops.length - 1].index === stopIndex) {
-      const topEl = document.getElementById('tk-latest-place');
-      if (topEl) topEl.textContent = label;
-    }
-    const markerObj = stopMarkers.find(m => m.stopIndex === stopIndex);
-    if (markerObj && markerObj.stop) {
-      markerObj.stop.placeName = label;
-      markerObj.marker.setPopupContent(buildStopPopupHtml(markerObj.stop));
-    }
-  }
-
-  function buildStopPopupHtml(s) {
-    const place = s.placeName || (s.wifiSsid ? `Wi-Fi: ${s.wifiSsid}` : `${s.lat.toFixed(5)}, ${s.lng.toFixed(5)}`);
-    const timeRange = s.arrivedAt === s.departedAt
-      ? `${fmtTimeHM(s.arrivedAt)} น.`
-      : `${fmtTimeHM(s.arrivedAt)} – ${fmtTimeHM(s.departedAt)} น. (${fmtMin(s.durationMin)})`;
-    const bat = s.batteryStart != null && s.batteryEnd != null
-      ? (s.batteryStart === s.batteryEnd ? `${s.batteryEnd}%` : `${s.batteryStart}% → ${s.batteryEnd}%`)
-      : '—';
-    return `
-      <div style="min-width:190px;">
-        <div style="font-weight:800;color:#67e8f9;margin-bottom:3px;">${s.isCurrent ? '🟢 ตำแหน่งล่าสุด · ' : ''}จุดที่ ${s.index}: ${esc(place)}</div>
-        <div>🕒 ${esc(timeRange)}</div>
-        ${s.wifiSsid ? `<div>📶 Wi-Fi: <b>${esc(s.wifiSsid)}</b></div>` : ''}
-        <div>🔋 แบต: ${esc(bat)} · บันทึก ${s.pointCount} จุด</div>
-        <div style="color:#94a3b8;font-size:11px;margin-top:2px;">${s.lat.toFixed(5)}, ${s.lng.toFixed(5)}${s.accuracyMinM != null ? ` (±${s.accuracyMinM}m)` : ''}</div>
-        <div style="margin-top:6px;">
-          <a href="https://maps.google.com/?q=${s.lat},${s.lng}" target="_blank" style="color:#6ee7b7;font-weight:700;text-decoration:none;">🗺️ เปิดใน Google Maps ↗</a>
-        </div>
+<!-- ═══ Saved Place Modal ═══ -->
+<div class="modal-backdrop" id="place-modal">
+  <div class="modal-card">
+    <h3><span>⭐ ปักหมุดสถานที่ประจำ</span><button type="button" class="btn btn--sm" id="btn-place-cancel">✕</button></h3>
+    <form id="place-form" autocomplete="off">
+      <div class="field" style="margin-bottom:8px;"><label>ชื่อสถานที่</label><input name="name" required autocomplete="off" data-lpignore="true" readonly onfocus="this.removeAttribute('readonly')"></div>
+      <div class="form-grid" style="margin-bottom:8px;">
+        <div class="field"><label>หมวดหมู่</label><select name="category"><option value="home">🏠 บ้าน</option><option value="work">🏢 ที่ทำงาน</option><option value="mosque">🕌 มัสยิด</option><option value="shop">🛍️ ตลาด/ร้าน</option><option value="family">👨‍👩‍👧 ครอบครัว</option><option value="other">📍 อื่นๆ</option></select></div>
+        <div class="field"><label>รัศมี (ม.)</label><input name="radius_m" type="number" value="180"></div>
+        <div class="field"><label>Lat</label><input name="lat" type="number" step="any" required></div>
+        <div class="field"><label>Lng</label><input name="lng" type="number" step="any" required></div>
       </div>
-    `;
-  }
-
-  function fitMapToTravel(animate = true) {
-    if (!travelMap || !travelData) return;
-    const pts = travelData.points || [];
-    if (!pts.length) {
-      const lp = travelData.summary && travelData.summary.latestPoint;
-      if (lp && lp.lat != null && lp.lng != null) {
-        travelMap.setView([lp.lat, lp.lng], 15, { animate });
-      }
-      return;
-    }
-    if (pts.length === 1) {
-      travelMap.setView([pts[0].lat, pts[0].lng], 16, { animate });
-      return;
-    }
-    const bounds = L.latLngBounds(pts.map(p => [p.lat, p.lng]));
-    if (bounds.getNorthEast().distanceTo(bounds.getSouthWest()) < 80) {
-      travelMap.setView(bounds.getCenter(), 16, { animate });
-    } else {
-      travelMap.fitBounds(bounds, { padding: [36, 36], maxZoom: 17, animate });
-    }
-  }
-
-  function focusLatestPoint() {
-    if (!travelMap || !travelData) return;
-    const lp = travelData.summary && travelData.summary.latestPoint;
-    if (lp && lp.lat != null && lp.lng != null) {
-      travelMap.setView([lp.lat, lp.lng], 16, { animate: true });
-      const lastStop = stopMarkers[stopMarkers.length - 1];
-      if (lastStop) lastStop.marker.openPopup();
-    } else {
-      toast('📍 ยังไม่มีพิกัดล่าสุดในฐานข้อมูลครับ');
-    }
-  }
-
-  function renderTimelineList() {
-    const el = document.getElementById('travel-timeline-list');
-    if (!travelData) return;
-    const stops = travelData.stops || [];
-    const segs = travelData.segments || [];
-    const pts = travelData.points || [];
-
-    if (!pts.length) {
-      el.innerHTML = `
-        <div class="travel-empty">
-          📭 <b>ยังไม่มีบันทึกพิกัด GPS ในวันที่ ${esc(travelData.date)}</b><br>
-          เลือกวันที่อื่นที่มีข้อมูลด้านบน หรือเปิดแอป Homelab บนมือถือแล้วอนุญาตสิทธิ์ตำแหน่ง (Location Always) เพื่อให้บันทึกเส้นทางอัตโนมัติครับ
-        </div>
-      `;
-      return;
-    }
-
-    if (activeTimelineTab === 'stops') {
-      const parts = [];
-      stops.forEach((s, idx) => {
-        const place = s.placeName || (s.wifiSsid ? s.wifiSsid : `${s.lat.toFixed(5)}, ${s.lng.toFixed(5)}`);
-        const timeRange = s.arrivedAt === s.departedAt
-          ? `${fmtTimeHM(s.arrivedAt)} น.`
-          : `${fmtTimeHM(s.arrivedAt)} – ${fmtTimeHM(s.departedAt)} น.`;
-        const durBadge = s.durationMin > 0 ? ` · อยู่นาน ${fmtMin(s.durationMin)}` : '';
-        const batTxt = s.batteryStart != null && s.batteryEnd != null
-          ? (s.batteryStart === s.batteryEnd ? `🔋 ${s.batteryEnd}%` : `🔋 ${s.batteryStart}%→${s.batteryEnd}%`)
-          : '';
-        parts.push(`
-          <div class="stop-card" data-focus-stop="${s.index}">
-            <div class="stop-num ${s.isCurrent ? 'live' : ''}">${s.index}</div>
-            <div class="stop-body">
-              <div class="stop-place" data-stop-place="${s.index}">${esc(place)}</div>
-              <div class="stop-time">${s.isCurrent ? '🟢 ปัจจุบัน · ' : ''}${esc(timeRange)}${esc(durBadge)}</div>
-              <div class="stop-meta">
-                ${s.wifiSsid ? `📶 ${esc(s.wifiSsid)} · ` : (s.networkType ? `📡 ${esc(s.networkType)} · ` : '')}${batTxt ? batTxt + ' · ' : ''}${s.pointCount} จุด
-              </div>
-              ${s.savedPlace ? '' : `<button type="button" class="stop-save-btn" data-save-stop="${s.index}">⭐ บันทึกเป็นสถานที่ประจำ</button>`}
-            </div>
-          </div>
-        `);
-        const seg = segs[idx];
-        if (seg) {
-          parts.push(`
-            <div class="seg-bridge">
-              🚗 เดินทาง <b>${seg.distanceKm.toFixed(2)} กม.</b> · ${fmtMin(seg.durationMin)}${seg.avgSpeedKmh > 0 ? ` · เฉลี่ย ${seg.avgSpeedKmh} กม./ชม.` : ''}
-            </div>
-          `);
-        }
-      });
-      el.innerHTML = parts.join('');
-      el.querySelectorAll('[data-save-stop]').forEach(btn => {
-        btn.addEventListener('click', (ev) => {
-          ev.stopPropagation();
-          const idx = Number(btn.dataset.saveStop);
-          const stop = stops.find(x => x.index === idx);
-          if (stop) openPlaceModal({ lat: stop.lat, lng: stop.lng, name: stop.placeName || stop.wifiSsid || '' });
-        });
-      });
-      el.querySelectorAll('[data-focus-stop]').forEach(card => {
-        card.addEventListener('click', () => {
-          const idx = Number(card.dataset.focusStop);
-          el.querySelectorAll('.stop-card').forEach(c => c.classList.remove('active'));
-          card.classList.add('active');
-          const found = stopMarkers.find(m => m.stopIndex === idx);
-          if (found && travelMap) {
-            travelMap.setView(found.marker.getLatLng(), Math.max(travelMap.getZoom(), 16), { animate: true });
-            found.marker.openPopup();
-          }
-        });
-      });
-    } else {
-      const reversed = [...pts].reverse();
-      el.innerHTML = reversed.map((p, rIdx) => {
-        const origIdx = pts.length - 1 - rIdx;
-        return `
-          <div class="raw-pt-row" data-focus-pt="${origIdx}">
-            <div>
-              <div style="font-weight:700;color:var(--ink);">🕒 ${fmtTimeHM(p.ts)} น. · ${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}</div>
-              <div style="color:var(--muted);margin-top:2px;">±${Math.round(p.accuracy_m || 0)}m · ${esc(p.wifi_ssid || p.network_type || '—')}${p.speed_kmh ? ` · ${p.speed_kmh} กม./ชม.` : ''}</div>
-            </div>
-            <span class="pill">🔋 ${p.battery_pct ?? '—'}%</span>
-          </div>
-        `;
-      }).join('');
-      el.querySelectorAll('[data-focus-pt]').forEach(row => {
-        row.addEventListener('click', () => {
-          const pt = pts[Number(row.dataset.focusPt)];
-          if (pt && travelMap) {
-            travelMap.setView([pt.lat, pt.lng], 17, { animate: true });
-            L.popup()
-              .setLatLng([pt.lat, pt.lng])
-              .setContent(`<b>🕒 ${fmtTimeHM(pt.ts)} น.</b><br>${pt.lat.toFixed(5)}, ${pt.lng.toFixed(5)} (±${Math.round(pt.accuracy_m || 0)}m)<br>🔋 ${pt.battery_pct ?? '—'}% · ${esc(pt.wifi_ssid || pt.network_type || '')}`)
-              .openOn(travelMap);
-          }
-        });
-      });
-    }
-  }
-
-  function renderTravelMap(d, { forceFit = false } = {}) {
-    initTravelMap();
-    travelData = d;
-    const sum = d.summary || {};
-    const pts = d.points || [];
-    const stops = d.stops || [];
-
-    // Update date controls
-    const todayStr = bangkokDateStr(0);
-    const yestStr = bangkokDateStr(-1);
-    const picker = document.getElementById('travel-date-picker');
-    if (picker) picker.value = d.date;
-    document.getElementById('btn-day-today').classList.toggle('active', d.date === todayStr);
-    document.getElementById('btn-day-yesterday').classList.toggle('active', d.date === yestStr);
-    document.getElementById('travel-date-pill').textContent = `${d.date} · ${pts.length} พิกัด · ${stops.length} จุดแวะ`;
-
-    const availWrap = document.getElementById('travel-avail-dates');
-    const avail = (d.availableDates || []).filter(x => x.date !== todayStr && x.date !== yestStr).slice(0, 5);
-    availWrap.innerHTML = avail.map(x => `
-      <button class="chip-btn ${x.date === d.date ? 'active' : ''}" data-pick-date="${esc(x.date)}">${esc(x.date.slice(5))} (${x.count})</button>
-    `).join('');
-    availWrap.querySelectorAll('[data-pick-date]').forEach(btn => {
-      btn.addEventListener('click', () => loadTravel(btn.dataset.pickDate, { forceFit: true }));
-    });
-
-    // Update 4 Travel KPIs
-    document.getElementById('tk-dist').textContent = `${(sum.totalDistanceKm || 0).toFixed(2)} กม.`;
-    const curSpd = sum.currentSpeed;
-    const curSpdTxt = curSpd && curSpd.ok
-      ? `ปัจจุบัน ${curSpd.speedKmh.toFixed(1)} กม./ชม. (${curSpd.motionLabelTh || '—'})`
-      : '';
-    const maxSpdTxt = sum.maxSpeedKmh > 0 ? `สูงสุด ${sum.maxSpeedKmh} กม./ชม.` : 'อยู่กับที่ / ยังไม่มีการเคลื่อนที่';
-    document.getElementById('tk-dist-sub').textContent = curSpdTxt ? `${curSpdTxt} · ${maxSpdTxt}` : maxSpdTxt;
-    document.getElementById('tk-stops').textContent = `${sum.totalStops || 0} แห่ง`;
-    document.getElementById('tk-points-sub').textContent = `บันทึกพิกัด ${sum.totalPoints || 0} จุด`;
-    document.getElementById('tk-moving').textContent = sum.totalMovingMin > 0 ? fmtMin(sum.totalMovingMin) : 'อยู่กับที่';
-    document.getElementById('tk-span-sub').textContent = (sum.firstTs && sum.lastTs)
-      ? `ช่วง ${fmtTimeHM(sum.firstTs)} – ${fmtTimeHM(sum.lastTs)} น.`
-      : 'ยังไม่มีช่วงเวลาในวันนี้';
-
-    const lastStop = stops[stops.length - 1];
-    const lp = sum.latestPoint;
-    if (lastStop) {
-      document.getElementById('tk-latest-place').textContent = lastStop.placeName || lastStop.wifiSsid || `${lastStop.lat.toFixed(4)}, ${lastStop.lng.toFixed(4)}`;
-      document.getElementById('tk-latest-meta').textContent = `${lastStop.wifiSsid ? '📶 ' + lastStop.wifiSsid + ' · ' : ''}อัปเดต ${relTime(lastStop.departedAt)}`;
-    } else if (lp && lp.lat != null) {
-      document.getElementById('tk-latest-place').textContent = `${lp.lat.toFixed(4)}, ${lp.lng.toFixed(4)}`;
-      document.getElementById('tk-latest-meta').textContent = `พิกัดล่าสุด ${relTime(lp.ts)}`;
-    } else {
-      document.getElementById('tk-latest-place').textContent = 'ยังไม่มีพิกัด';
-      document.getElementById('tk-latest-meta').textContent = 'รอซิงก์จากแอป Android';
-    }
-
-    // Draw markers & polyline on Leaflet map
-    const sig = `${d.date}:${pts.length}:${pts.length ? pts[pts.length - 1].ts : 0}`;
-    const changed = sig !== lastRenderedPointSig;
-    lastRenderedPointSig = sig;
-
-    if (travelMap && routeGroup) {
-      routeGroup.clearLayers();
-      stopMarkers = [];
-      pointMarkers = [];
-
-      if (pts.length >= 2) {
-        const latlngs = pts.map(p => [p.lat, p.lng]);
-        // Outer glow + inner route line
-        L.polyline(latlngs, { color: '#22d3ee', weight: 7, opacity: 0.22, lineCap: 'round', lineJoin: 'round' }).addTo(routeGroup);
-        L.polyline(latlngs, { color: '#22d3ee', weight: 3.5, opacity: 0.92, lineCap: 'round', lineJoin: 'round' }).addTo(routeGroup);
-        // Subtle waypoint dots
-        const step = Math.max(1, Math.floor(pts.length / 80));
-        for (let i = 0; i < pts.length; i += step) {
-          const p = pts[i];
-          const dot = L.circleMarker([p.lat, p.lng], {
-            radius: 3.2, color: '#04131a', weight: 1, fillColor: '#67e8f9', fillOpacity: 0.9,
-          }).bindTooltip(`${fmtTimeHM(p.ts)} น.${p.speed_kmh ? ` · ${p.speed_kmh} กม./ชม.` : ''}`, { direction: 'top' });
-          dot.addTo(routeGroup);
-          pointMarkers.push(dot);
-        }
-      }
-
-      // Accuracy circle & pulsing live beacon for latest point
-      if (lp && lp.lat != null && lp.lng != null) {
-        if (lp.accuracy_m && lp.accuracy_m > 5 && lp.accuracy_m <= 1500) {
-          L.circle([lp.lat, lp.lng], {
-            radius: lp.accuracy_m,
-            color: '#10b981',
-            weight: 1,
-            fillColor: '#10b981',
-            fillOpacity: 0.12,
-          }).addTo(routeGroup);
-        }
-        const liveIcon = L.divIcon({ className: '', html: '<div class="gps-pin-live"></div>', iconSize: [18, 18], iconAnchor: [9, 9] });
-        L.marker([lp.lat, lp.lng], { icon: liveIcon, zIndexOffset: 700 })
-          .bindTooltip(`🟢 ล่าสุด ${fmtTimeHM(lp.ts)} น.`, { direction: 'top' })
-          .addTo(routeGroup);
-      }
-
-      // Saved places pins & geofence circles
-      const savedPlaces = d.savedPlaces || [];
-      renderSavedPlacesChips(savedPlaces);
-      for (const sp of savedPlaces) {
-        L.circle([sp.lat, sp.lng], {
-          radius: Number(sp.radius_m) || 150,
-          color: '#a78bfa',
-          weight: 1.2,
-          dashArray: '4 4',
-          fillColor: '#a78bfa',
-          fillOpacity: 0.08,
-        }).addTo(routeGroup);
-        const spIcon = L.divIcon({
-          className: '',
-          html: `<div class="gps-pin-saved">${esc(sp.icon || '📍')} ${esc(sp.name)}</div>`,
-          iconSize: [110, 22],
-          iconAnchor: [55, 11],
-        });
-        L.marker([sp.lat, sp.lng], { icon: spIcon, zIndexOffset: 420 })
-          .bindPopup(`<b>${esc(sp.icon || '📍')} ${esc(sp.name)}</b><br>รัศมี ${sp.radius_m || 150} ม.${sp.notes ? '<br>' + esc(sp.notes) : ''}`)
-          .addTo(routeGroup);
-      }
-
-      // Stop markers
-      for (const s of stops) {
-        const pinHtml = `<div class="gps-pin-stop" style="${s.isCurrent ? 'border-color:#10b981;color:#6ee7b7;' : ''}">${s.index}</div>`;
-        const icon = L.divIcon({ className: '', html: pinHtml, iconSize: [28, 28], iconAnchor: [14, 14] });
-        const mk = L.marker([s.lat, s.lng], { icon, zIndexOffset: s.isCurrent ? 650 : 500 })
-          .bindPopup(buildStopPopupHtml(s))
-          .addTo(routeGroup);
-        stopMarkers.push({ stopIndex: s.index, stop: s, marker: mk });
-      }
-
-      if (forceFit || changed) {
-        setTimeout(() => {
-          travelMap.invalidateSize();
-          fitMapToTravel(false);
-        }, 60);
-      }
-    }
-
-    renderTimelineList();
-    if (stops.length) resolveStopPlaceNames(stops);
-  }
-
-  async function loadTravel(dateStr = selectedDate, { forceFit = false } = {}) {
-    selectedDate = dateStr || bangkokDateStr(0);
-    stopPlayback();
-    try {
-      const res = await fetch(`/api/personal/travel?date=${encodeURIComponent(selectedDate)}`, {
-        cache: 'no-store', credentials: 'same-origin',
-      });
-      const data = await res.json();
-      if (!data.ok) throw new Error(data.error || 'โหลดเส้นทางไม่สำเร็จ');
-      renderTravelMap(data, { forceFit });
-    } catch (err) {
-      document.getElementById('travel-date-pill').textContent = 'โหลดแผนที่ไม่สำเร็จ';
-      document.getElementById('travel-timeline-list').innerHTML = `<div class="travel-empty">⚠️ ${esc(err.message)}</div>`;
-    }
-  }
-
-  // Bind travel controls
-  document.getElementById('travel-date-picker').addEventListener('change', (e) => {
-    if (e.target.value) loadTravel(e.target.value, { forceFit: true });
-  });
-  document.getElementById('btn-day-prev').addEventListener('click', () => loadTravel(shiftDateStr(selectedDate, -1), { forceFit: true }));
-  document.getElementById('btn-day-next').addEventListener('click', () => loadTravel(shiftDateStr(selectedDate, 1), { forceFit: true }));
-  document.getElementById('btn-day-today').addEventListener('click', () => loadTravel(bangkokDateStr(0), { forceFit: true }));
-  document.getElementById('btn-day-yesterday').addEventListener('click', () => loadTravel(bangkokDateStr(-1), { forceFit: true }));
-  document.querySelectorAll('[data-layer]').forEach(btn => {
-    btn.addEventListener('click', () => setMapLayer(btn.dataset.layer));
-  });
-  document.getElementById('btn-map-fit').addEventListener('click', () => fitMapToTravel(true));
-  document.getElementById('btn-map-latest').addEventListener('click', () => focusLatestPoint());
-  document.getElementById('btn-map-play').addEventListener('click', () => startPlayback());
-  document.getElementById('btn-map-stop-play').addEventListener('click', () => stopPlayback());
-  document.getElementById('tab-stops').addEventListener('click', () => {
-    activeTimelineTab = 'stops';
-    document.getElementById('tab-stops').classList.add('active');
-    document.getElementById('tab-raw').classList.remove('active');
-    renderTimelineList();
-  });
-  document.getElementById('tab-raw').addEventListener('click', () => {
-    activeTimelineTab = 'raw';
-    document.getElementById('tab-raw').classList.add('active');
-    document.getElementById('tab-stops').classList.remove('active');
-    renderTimelineList();
-  });
-  document.getElementById('btn-jump-map').addEventListener('click', () => {
-    document.getElementById('travel-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
-    setTimeout(focusLatestPoint, 350);
-  });
-
-  async function loadOverview() {
-    try {
-      const res = await fetch('/api/personal/overview', { cache: 'no-store', credentials: 'same-origin' });
-      const data = await res.json();
-      if (!data.ok) throw new Error(data.error || 'โหลดข้อมูลไม่สำเร็จ');
-      render(data);
-    } catch (err) {
-      toast('❌ โหลดข้อมูลไม่สำเร็จ: ' + err.message);
-    }
-  }
-
-  function render(d) {
-    const p = d.profile || {};
-    const t = d.today || {};
-    const tele = d.latestTelemetry;
-
-    document.getElementById('page-title').textContent = `Personal Vault · ${p.display_name || 'นายท่าน'}`;
-    document.getElementById('page-sub').textContent = `SQLite Vault · Telemetry ${d.counts.telemetryRows} รายการ · สุขภาพ ${d.counts.healthRows} รายการ`;
-    document.getElementById('db-stats-pill').textContent = `SQLite · ${d.counts.healthRows + d.counts.telemetryRows} rows`;
-    document.getElementById('last-health-sync').textContent = d.counts.lastHealthSyncAt
-      ? `ซิงก์ล่าสุด ${relTime(d.counts.lastHealthSyncAt)}`
-      : 'รอซิงก์จาก Health Connect';
-
-    const pushClients = (d.nativePush && d.nativePush.activeClients) || 0;
-    const pushPill = document.getElementById('push-status-pill');
-    pushPill.textContent = pushClients > 0 ? `🟢 Native Push เชื่อมต่อ (${pushClients})` : '⚪ Native Push รอเชื่อมต่อ';
-    pushPill.className = 'pill ' + (pushClients > 0 ? 'pill--ok' : 'pill--warn');
-
-    // Steps
-    const goal = t.stepGoal || 8000;
-    const pct = Math.min(100, Math.round(((t.steps || 0) / goal) * 100));
-    document.getElementById('m-steps').textContent = (t.steps || 0).toLocaleString();
-    document.getElementById('steps-pct').textContent = `${pct}%`;
-    document.getElementById('m-steps-sub').textContent = `เป้าหมาย ${goal.toLocaleString()} ก้าว · ระยะทาง ${((t.distanceMeters || 0)/1000).toFixed(2)} กม.`;
-    document.getElementById('bar-steps').style.width = `${pct}%`;
-
-    // Heart rate
-    const hr = t.heartRate || {};
-    document.getElementById('m-hr').textContent = hr.latest ? `${hr.latest} bpm` : '—';
-    document.getElementById('hr-range').textContent = hr.min && hr.max ? `${hr.min}–${hr.max} bpm` : 'วันนี้';
-    document.getElementById('m-hr-sub').textContent =
-      `เฉลี่ย: ${hr.avg ?? '—'} · Resting: ${t.restingHr ? t.restingHr.value + ' bpm' : '—'} · SpO2: ${t.spo2 ? t.spo2.value + '%' : '—'}`;
-
-    // Sleep
-    const sl = t.sleep;
-    document.getElementById('sleep-goal').textContent = `เป้า ${fmtMin(t.sleepGoalMin || 450)}`;
-    document.getElementById('m-sleep').textContent = sl ? fmtMin(sl.duration_min) : '—';
-    const sbar = document.getElementById('sleep-stages-bar');
-    const sleg = document.getElementById('sleep-stages-legend');
-    if (sl && sl.stages) {
-      const deep = sl.stages.deep_min || 0;
-      const rem = sl.stages.rem_min || 0;
-      const light = sl.stages.light_min || 0;
-      const awake = sl.stages.awake_min || 0;
-      const sum = Math.max(1, deep + rem + light + awake);
-      sbar.innerHTML = [
-        { v: deep, c: '#6366f1' },
-        { v: rem, c: '#22d3ee' },
-        { v: light, c: '#38bdf8' },
-        { v: awake, c: '#f59e0b' },
-      ].filter(x => x.v > 0).map(x => `<div style="width:${(x.v/sum*100).toFixed(1)}%;background:${x.c};"></div>`).join('');
-      sleg.innerHTML =
-        `<span><i class="dot" style="background:#6366f1"></i>หลับลึก ${deep}น.</span>` +
-        `<span><i class="dot" style="background:#22d3ee"></i>REM ${rem}น.</span>` +
-        `<span><i class="dot" style="background:#38bdf8"></i>หลับตื้น ${light}น.</span>` +
-        `<span><i class="dot" style="background:#f59e0b"></i>ตื่น ${awake}น.</span>`;
-    } else {
-      sbar.innerHTML = '';
-      sleg.textContent = sl ? `แหล่งข้อมูล: ${sl.source_app || 'Health Connect'}` : 'รอข้อมูลการนอนจาก Mi Fitness → Health Connect';
-    }
-
-    // Calories + Ring-ready metrics
-    document.getElementById('m-cal').textContent = (t.activeCalories || t.totalCalories) ? `${(t.activeCalories || t.totalCalories).toLocaleString()} kcal` : '—';
-    document.getElementById('m-bio-sub').textContent =
-      `HRV: ${t.hrvRmssd ? t.hrvRmssd.value + ' ms' : '—'} · ผิวหนัง: ${t.skinTempC ? t.skinTempC.value + '°C' : 'รอเซ็นเซอร์แหวน'}`;
-
-    // Phone Telemetry
-    const pv = document.getElementById('phone-vitals');
-    if (tele) {
-      document.getElementById('tele-age').textContent = `อัปเดต ${relTime(tele.ts)}`;
-      document.getElementById('tele-age').className = 'pill pill--ok';
-      const batTxt = tele.battery_pct != null
-        ? `${tele.battery_pct}% ${tele.is_charging ? '⚡ ' + (tele.charge_type || 'ชาร์จ') : ''}`
-        : '—';
-      const ramTxt = (tele.ram_used_mb && tele.ram_total_mb)
-        ? `${(tele.ram_used_mb/1024).toFixed(1)} / ${(tele.ram_total_mb/1024).toFixed(1)} GB`
-        : '—';
-      const stoTxt = (tele.storage_free_gb != null && tele.storage_total_gb != null)
-        ? `ว่าง ${tele.storage_free_gb.toFixed(1)} / ${tele.storage_total_gb.toFixed(0)} GB`
-        : '—';
-      const curSpd = tele.current_speed;
-      const spdTxt = curSpd && curSpd.ok
-        ? `${curSpd.speedKmh.toFixed(1)} กม./ชม. (${curSpd.motionLabelTh || '—'})`
-        : '—';
-      pv.innerHTML = `
-        <div class="kv"><div class="kv-k">🔋 แบตเตอรี่</div><div class="kv-v">${esc(batTxt)}</div></div>
-        <div class="kv"><div class="kv-k">🚀 ความเร็วปัจจุบัน</div><div class="kv-v">${esc(spdTxt)}</div></div>
-        <div class="kv"><div class="kv-k">📶 เครือข่าย</div><div class="kv-v">${esc(tele.network_type || '—')}${tele.wifi_ssid ? ' · ' + esc(tele.wifi_ssid) : ''}</div></div>
-        <div class="kv"><div class="kv-k">🧠 RAM</div><div class="kv-v">${esc(ramTxt)}</div></div>
-        <div class="kv"><div class="kv-k">💾 พื้นที่เก็บข้อมูล</div><div class="kv-v">${esc(stoTxt)}</div></div>
-        <div class="kv"><div class="kv-k">📱 รุ่นอุปกรณ์</div><div class="kv-v">${esc(tele.device_name || 'Android')}${tele.battery_temp_c != null ? ' · ' + tele.battery_temp_c.toFixed(1) + '°C' : ''}</div></div>
-      `;
-      const gps = tele.latest_gps;
-      const mapsBtn = document.getElementById('btn-maps');
-      if (gps && gps.lat != null && gps.lng != null) {
-        const gpsSpdSuffix = curSpd && curSpd.ok ? ` · 🚀 ${curSpd.speedKmh.toFixed(1)} กม./ชม.` : '';
-        document.getElementById('gps-summary').textContent =
-          `📍 ${gps.lat.toFixed(5)}, ${gps.lng.toFixed(5)} (±${Math.round(gps.accuracy_m || 0)}m${gpsSpdSuffix} · ${relTime(gps.ts)})`;
-        mapsBtn.href = `https://maps.google.com/?q=${gps.lat},${gps.lng}`;
-        mapsBtn.style.display = 'inline-flex';
-      } else {
-        document.getElementById('gps-summary').textContent = '📍 ยังไม่มีพิกัด GPS (อนุญาตสิทธิ์ตำแหน่งในแอป Android)';
-        mapsBtn.style.display = 'none';
-      }
-    } else {
-      pv.innerHTML = '<div style="font-size:12.5px;color:var(--muted);padding:8px 0;">ยังไม่มีข้อมูลจากมือถือ — ติดตั้งแอป Homelab v1.1.0 แล้วเปิดใช้งานเพื่อส่งข้อมูลอัตโนมัติ</div>';
-    }
-
-    const trailEl = document.getElementById('gps-trail');
-    const trail = (d.gpsTrail || []).slice(0, 5);
-    trailEl.innerHTML = trail.map(g => `
-      <div class="gps-item">
-        <span>📍 ${g.lat.toFixed(5)}, ${g.lng.toFixed(5)} <span style="color:var(--muted)">(±${Math.round(g.accuracy_m||0)}m)</span></span>
-        <span style="color:var(--muted)">🔋 ${g.battery_pct ?? '—'}% · ${relTime(g.ts)}</span>
-      </div>
-    `).join('');
-
-    // Devices
-    const devEl = document.getElementById('device-list');
-    const devices = d.devices || [];
-    const ringExists = devices.some(x => x.device_type === 'ring');
-    devEl.innerHTML = devices.map(dev => {
-      const ico = dev.device_type === 'watch' ? '⌚' : dev.device_type === 'ring' ? '💍' : dev.device_type === 'phone' ? '📱' : '🔗';
-      const badges = [];
-      if (dev.connected) badges.push('<span class="pill pill--ok">เชื่อมต่ออยู่</span>');
-      else badges.push('<span class="pill">ออฟไลน์</span>');
-      if (dev.is_trusted_auth) badges.push('<span class="pill pill--cyan">🔐 Trust Auto-Login</span>');
-      if (dev.battery_pct != null) badges.push(`<span class="pill">🔋 ${dev.battery_pct}%</span>`);
-      return `
-        <div class="dev-row">
-          <div class="dev-left">
-            <div class="dev-ico">${ico}</div>
-            <div style="min-width:0;">
-              <div class="dev-name">${esc(dev.name)}</div>
-              <div class="dev-meta">${esc(dev.brand || dev.ecosystem || '')}${dev.mac_address ? ' · ' + esc(dev.mac_address) : ''}${dev.last_seen_at ? ' · ' + relTime(dev.last_seen_at) : ''}</div>
-            </div>
-          </div>
-          <div style="display:flex;flex-wrap:wrap;gap:5px;justify-content:flex-end;">${badges.join('')}</div>
-        </div>
-      `;
-    }).join('') + (!ringExists ? `
-      <div class="dev-row" style="border-style:dashed;opacity:0.75;">
-        <div class="dev-left">
-          <div class="dev-ico">💍</div>
-          <div>
-            <div class="dev-name">Smart Ring Slot (พร้อมรองรับในอนาคต)</div>
-            <div class="dev-meta">รองรับ Sleep Stages, HRV, Skin Temp และ Bluetooth Trust อัตโนมัติผ่าน Health Connect</div>
-          </div>
-        </div>
-        <span class="pill">Standby</span>
-      </div>
-    ` : '');
-
-    // 7-day charts
-    const trends = d.trends7d || [];
-    const maxSteps = Math.max(goal, ...trends.map(x => x.steps || 0), 1000);
-    document.getElementById('chart-steps').innerHTML = trends.map(x => {
-      const h = Math.max(5, Math.round(((x.steps || 0) / maxSteps) * 100));
-      return `
-        <div class="chart-col">
-          <div class="chart-num">${x.steps ? (x.steps >= 1000 ? (x.steps/1000).toFixed(1)+'k' : x.steps) : '0'}</div>
-          <div class="chart-bar" style="height:${h}%;background:linear-gradient(180deg,#22d3ee,#0891b2);"></div>
-          <div class="chart-day">${x.date.slice(5)}</div>
-        </div>
-      `;
-    }).join('');
-
-    const maxSleep = Math.max(540, ...trends.map(x => x.sleep_min || 0));
-    document.getElementById('chart-sleep').innerHTML = trends.map(x => {
-      const h = Math.max(5, Math.round(((x.sleep_min || 0) / maxSleep) * 100));
-      const hrs = x.sleep_min ? (x.sleep_min / 60).toFixed(1) + 'h' : '—';
-      return `
-        <div class="chart-col">
-          <div class="chart-num">${hrs}</div>
-          <div class="chart-bar" style="height:${h}%;background:linear-gradient(180deg,#a78bfa,#6366f1);"></div>
-          <div class="chart-day">${x.date.slice(5)}</div>
-        </div>
-      `;
-    }).join('');
-
-    const wEl = document.getElementById('workouts-list');
-    const workouts = (d.workouts || []).slice(0, 5);
-    wEl.innerHTML = workouts.length ? workouts.map(w => `
-      <div class="gps-item">
-        <span>🏃 <b>${esc(w.title)}</b> · ${w.duration_min} นาที</span>
-        <span style="color:var(--muted)">${relTime(w.ts)}</span>
-      </div>
-    `).join('') : '<div style="font-size:12px;color:var(--muted);">ยังไม่มีบันทึกการออกกำลังกายใน 7 วันล่าสุด</div>';
-
-    // Profile form
-    const form = document.getElementById('profile-form');
-    for (const k of ['display_name','birth_date','height_cm','weight_kg','blood_type','daily_step_goal','sleep_goal_min','emergency_contact','health_notes']) {
-      if (form.elements[k] && document.activeElement !== form.elements[k]) {
-        form.elements[k].value = p[k] ?? '';
-      }
-    }
-    document.getElementById('bmi-line').textContent = p.bmi
-      ? `BMI ปัจจุบัน: ${p.bmi} (${p.bmi < 18.5 ? 'น้ำหนักน้อย' : p.bmi < 23 ? 'สมส่วน' : p.bmi < 25 ? 'ท้วม' : 'น้ำหนักเกิน'})`
-      : 'กรอกส่วนสูงและน้ำหนักเพื่อคำนวณ BMI อัตโนมัติ';
-
-    // Phone Bridge, Photo Index & Encrypted Backup status
-    const pb = d.phoneBridge || {};
-    const pbPill = document.getElementById('phone-bridge-pill');
-    if (pbPill) {
-      pbPill.textContent = pb.phoneOnline ? `🟢 มือถือออนไลน์ (${pb.activeClients || 1})` : '⚪ มือถือออฟไลน์ (ใช้ดัชนี OCR ได้)';
-      pbPill.className = 'pill ' + (pb.phoneOnline ? 'pill--ok' : '');
-    }
-    const pi = pb.photoIndex || {};
-    const piPill = document.getElementById('photo-index-pill');
-    if (piPill) {
-      piPill.textContent = `Index: ${pi.indexed || 0}/${pi.total || 0} รูป${pi.withPhones ? ` · ☎️ ${pi.withPhones}` : ''}`;
-    }
-    const bk = pb.backup || {};
-    const bkPill = document.getElementById('backup-status-pill');
-    const bkDetail = document.getElementById('backup-detail-line');
-    if (bkPill && bkDetail) {
-      if (bk.exists && bk.ok !== false) {
-        bkPill.textContent = '🔒 เข้ารหัสแล้ว';
-        bkPill.className = 'pill pill--ok';
-        bkDetail.textContent = `สำรองล่าสุด: ${bk.timestamp || '—'} · ขนาด ${bk.sizeHuman || '—'}${bk.gdriveCopied ? ' · ☁️ ซิงก์ Google Drive แล้ว' : ' · เก็บในเครื่อง'}`;
-      } else {
-        bkPill.textContent = 'รอสำรองครั้งแรก';
-        bkPill.className = 'pill';
-        bkDetail.textContent = 'ระบบ Encrypted Backup (AES-256) ตั้งเวลาทำงานทุกวัน 03:30 น.';
-      }
-    }
-    if (Array.isArray(d.savedPlaces)) renderSavedPlacesChips(d.savedPlaces);
-  }
-
-  // ── Saved Places Modal & CRUD ───────────────────────────────────────────
-  function renderSavedPlacesChips(places = []) {
-    const wrap = document.getElementById('saved-places-chips');
-    if (!wrap) return;
-    if (!places.length) {
-      wrap.innerHTML = '<span style="font-size:11.5px;color:var(--muted);">ยังไม่มีสถานที่ประจำ — กดปุ่ม ⭐ บนจุดแวะพักหรือปุ่มด้านขวาเพื่อปักหมุด</span>';
-      return;
-    }
-    wrap.innerHTML = places.map(sp => `
-      <span class="place-chip" data-pan-place="${esc(sp.id)}" data-lat="${sp.lat}" data-lng="${sp.lng}">
-        <span>${esc(sp.icon || '📍')} ${esc(sp.name)}</span>
-        <span class="del-x" data-del-place="${esc(sp.id)}" title="ลบสถานที่นี้">×</span>
-      </span>
-    `).join('');
-    wrap.querySelectorAll('[data-pan-place]').forEach(chip => {
-      chip.addEventListener('click', (ev) => {
-        if (ev.target && ev.target.dataset && ev.target.dataset.delPlace) return;
-        const lat = Number(chip.dataset.lat);
-        const lng = Number(chip.dataset.lng);
-        if (travelMap && Number.isFinite(lat) && Number.isFinite(lng)) {
-          travelMap.setView([lat, lng], 16, { animate: true });
-        }
-      });
-    });
-    wrap.querySelectorAll('[data-del-place]').forEach(del => {
-      del.addEventListener('click', async (ev) => {
-        ev.stopPropagation();
-        const id = del.dataset.delPlace;
-        try {
-          const res = await fetch(`/api/personal/places?id=${encodeURIComponent(id)}`, { method: 'DELETE', credentials: 'same-origin' });
-          const data = await res.json();
-          if (!data.ok) throw new Error(data.error || 'ลบไม่สำเร็จ');
-          toast('🗑️ ลบสถานที่ประจำแล้วครับ');
-          loadTravel(selectedDate, { forceFit: false });
-          loadOverview();
-        } catch (err) { toast('❌ ' + err.message); }
-      });
-    });
-  }
-
-  function openPlaceModal({ lat = '', lng = '', name = '' } = {}) {
-    const modal = document.getElementById('place-modal');
-    const f = document.getElementById('place-form');
-    if (!modal || !f) return;
-    f.reset();
-    f.elements.name.value = name || '';
-    f.elements.lat.value = lat !== '' ? Number(lat).toFixed(6) : '';
-    f.elements.lng.value = lng !== '' ? Number(lng).toFixed(6) : '';
-    f.elements.radius_m.value = 180;
-    modal.classList.add('open');
-  }
-
-  document.getElementById('btn-add-place')?.addEventListener('click', () => {
-    const lp = travelData && travelData.summary && travelData.summary.latestPoint;
-    openPlaceModal({ lat: lp ? lp.lat : 6.3530, lng: lp ? lp.lng : 101.5137, name: '' });
-  });
-  document.getElementById('btn-place-cancel')?.addEventListener('click', () => {
-    document.getElementById('place-modal')?.classList.remove('open');
-  });
-  document.getElementById('place-modal')?.addEventListener('click', (ev) => {
-    if (ev.target && ev.target.id === 'place-modal') ev.target.classList.remove('open');
-  });
-  document.getElementById('place-form')?.addEventListener('submit', async (ev) => {
-    ev.preventDefault();
-    const body = Object.fromEntries(new FormData(ev.target).entries());
-    try {
-      const res = await fetch('/api/personal/places', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin', body: JSON.stringify(body),
-      });
-      const data = await res.json();
-      if (!data.ok) throw new Error(data.error || 'บันทึกไม่สำเร็จ');
-      document.getElementById('place-modal')?.classList.remove('open');
-      toast(`⭐ บันทึก "${data.place.icon} ${data.place.name}" เรียบร้อยแล้วครับ`);
-      loadTravel(selectedDate, { forceFit: false });
-      loadOverview();
-    } catch (err) { toast('❌ ' + err.message); }
-  });
-
-  // ── Phone Knowledge & Photo Memory Search ───────────────────────────────
-  async function loadPhoneAudit() {
-    try {
-      const res = await fetch('/api/personal/phone/audit?limit=15', { cache: 'no-store', credentials: 'same-origin' });
-      const data = await res.json();
-      const el = document.getElementById('phone-audit-list');
-      if (!el || !data.ok) return;
-      const items = data.items || [];
-      el.innerHTML = items.length ? items.map(a => `
-        <div class="phone-item">
-          <div class="phone-item-head">
-            <span><b>${esc(a.source)}</b> · ${esc(a.action)} <span style="color:var(--muted);">(${esc(a.caller)})</span></span>
-            <span class="pill ${a.status === 'ok' ? 'pill--ok' : ''}">${esc(a.status)} · ${a.resultCount} รายการ</span>
-          </div>
-          <div style="color:var(--muted);font-size:11px;">${relTime(a.ts)} · ${a.durationMs}ms</div>
-        </div>
-      `).join('') : '<div style="font-size:12px;color:var(--muted);">ยังไม่มีประวัติการดึงข้อมูลจากมือถือ</div>';
-    } catch (_) {}
-  }
-
-  async function runPhoneSearch() {
-    const src = document.getElementById('phone-src-select')?.value || 'photos';
-    const q = (document.getElementById('phone-query-input')?.value || '').trim();
-    const date = (document.getElementById('phone-date-input')?.value || '').trim();
-    const outEl = document.getElementById('phone-search-results');
-    if (!outEl) return;
-    outEl.innerHTML = '<div style="font-size:12px;color:var(--cyan);padding:8px 0;">⏳ กำลังค้นหาข้อมูล…</div>';
-
-    try {
-      let data;
-      if (src === 'index') {
-        const sp = new URLSearchParams({ q, limit: '20' });
-        if (date) { sp.set('dateFrom', date); sp.set('dateTo', date); }
-        const r = await fetch(`/api/personal/phone/photos/index?${sp.toString()}`, { credentials: 'same-origin' });
-        data = await r.json();
-        const items = data.items || [];
-        outEl.innerHTML = items.length ? items.map(renderIndexedPhotoCard).join('') : '<div style="font-size:12px;color:var(--muted);">ไม่พบข้อมูลในดัชนี OCR ที่ตรงกันครับ</div>';
-      } else if (src === 'photos') {
-        const r = await fetch('/api/personal/phone/photos/search', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
-          body: JSON.stringify({ query: q, date, autoInspect: true, maxInspect: 2, caller: 'web' }),
-        });
-        data = await r.json();
-        const blocks = [];
-        for (const p of (data.inspectedPhotos || [])) {
-          blocks.push(`
-            <div class="phone-item" style="border-color:rgba(16,185,129,0.45);">
-              <div class="phone-item-head">
-                <b>🔎 ${esc(p.displayName || p.mediaId)}</b>
-                <span class="pill pill--ok">AI Vision อ่านแล้ว</span>
-              </div>
-              <div style="color:var(--ink);margin-bottom:4px;">${esc(p.answer || p.summary)}</div>
-              ${(p.phoneNumbers || []).map(n => `<span class="phone-badge-num">☎️ ${esc(n)}</span>`).join('')}
-              ${p.previewUrl ? `<div style="margin-top:6px;"><a href="${esc(p.previewUrl)}" target="_blank" style="color:var(--cyan);font-size:11.5px;">🖼️ เปิดดูรูปภาพเต็ม</a></div>` : ''}
-            </div>
-          `);
-        }
-        for (const p of (data.indexedMatches || [])) {
-          if ((data.inspectedPhotos || []).some(x => x.mediaId === p.mediaId)) continue;
-          blocks.push(renderIndexedPhotoCard(p));
-        }
-        if (data.liveError && !blocks.length) {
-          blocks.push(`<div class="phone-item">⚠️ ${esc(data.liveError)}</div>`);
-        }
-        outEl.innerHTML = blocks.length ? blocks.join('') : '<div style="font-size:12px;color:var(--muted);">ไม่พบรูปภาพที่ตรงกับคำค้นหาครับ</div>';
-      } else {
-        const r = await fetch('/api/personal/phone/search', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
-          body: JSON.stringify({ source: src, query: q, date, limit: 20, caller: 'web' }),
-        });
-        data = await r.json();
-        if (!data.ok) {
-          outEl.innerHTML = `<div class="phone-item">⚠️ ${esc(data.error || 'ค้นหาไม่สำเร็จ')}</div>`;
-        } else {
-          const items = (data.data && data.data.items) || [];
-          outEl.innerHTML = items.length ? items.map(it => `
-            <div class="phone-item">
-              <div class="phone-item-head">
-                <b>${esc(it.title || it.displayName || it.name || it.address || it.number || 'รายการ')}</b>
-                <span style="color:var(--muted);font-size:11px;">${it.date ? relTime(it.date) : (it.startAt ? relTime(it.startAt) : '')}</span>
-              </div>
-              <div style="color:var(--muted);">${esc(it.body || it.phones?.join(', ') || it.type || it.path || it.location || '')}</div>
-            </div>
-          `).join('') : '<div style="font-size:12px;color:var(--muted);">ไม่พบรายการที่ตรงกันครับ</div>';
-        }
-      }
-      loadPhoneAudit();
-    } catch (err) {
-      outEl.innerHTML = `<div class="phone-item">❌ ${esc(err.message)}</div>`;
-    }
-  }
-
-  function renderIndexedPhotoCard(p) {
-    return `
-      <div class="phone-item">
-        <div class="phone-item-head">
-          <b>📸 ${esc(p.displayName || p.mediaId)}</b>
-          <span class="pill">${esc(p.dateYmd || '')} · ${esc(p.bucketName || '')}</span>
-        </div>
-        <div style="color:var(--ink);margin-bottom:4px;">${esc(p.summaryText || (p.ocrText || '').slice(0, 180) || 'รอทำ OCR Index')}</div>
-        ${(p.phoneNumbers || []).map(n => `<span class="phone-badge-num">☎️ ${esc(n)}</span>`).join('')}
-        ${p.placeLabel ? `<div style="color:var(--muted);font-size:11px;margin-top:3px;">📍 ${esc(p.placeLabel)}</div>` : ''}
-      </div>
-    `;
-  }
-
-  document.getElementById('btn-phone-search')?.addEventListener('click', runPhoneSearch);
-  document.getElementById('phone-query-input')?.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); runPhoneSearch(); }
-  });
-
-  document.getElementById('profile-form').addEventListener('submit', async (ev) => {
-    ev.preventDefault();
-    const fd = new FormData(ev.target);
-    const body = Object.fromEntries(fd.entries());
-    try {
-      const res = await fetch('/api/personal/profile', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin', body: JSON.stringify(body),
-      });
-      const data = await res.json();
-      if (!data.ok) throw new Error(data.error || 'บันทึกไม่สำเร็จ');
-      toast('💾 บันทึกข้อมูลส่วนตัวลง SQLite เรียบร้อยขอรับ');
-      loadOverview();
-    } catch (err) {
-      toast('❌ ' + err.message);
-    }
-  });
-
-  document.getElementById('btn-refresh').addEventListener('click', () => { toast('↻ กำลังโหลดข้อมูลล่าสุด…'); loadOverview(); loadTravel(selectedDate, { forceFit: false }); });
-  document.getElementById('btn-test-notify').addEventListener('click', async () => {
-    try {
-      const res = await fetch('/api/push/test', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin', body: JSON.stringify({ channel: 'all' }),
-      });
-      const r = await res.json();
-      const n = r.results && r.results.native ? r.results.native.deliveredLive : 0;
-      toast(`🔔 ส่งทดสอบแล้ว (แอป Android: ${n} เครื่อง · Telegram: ${r.results?.telegram?.ok ? 'OK' : '—'})`);
-    } catch (e) { toast('❌ ' + e.message); }
-  });
-
-  document.getElementById('btn-sync-now')?.addEventListener('click', () => {
-    if (window.HomelabAndroid && typeof window.HomelabAndroid.triggerSyncNow === 'function') {
-      window.HomelabAndroid.triggerSyncNow();
-      toast('🔄 สั่งซิงก์มือถือ + Health Connect ทันทีแล้วขอรับ');
-      setTimeout(loadOverview, 3500);
-    }
-  });
-  document.getElementById('btn-hc-perm')?.addEventListener('click', () => {
-    if (window.HomelabAndroid && typeof window.HomelabAndroid.requestHealthConnectPermissions === 'function') {
-      window.HomelabAndroid.requestHealthConnectPermissions();
-    }
-  });
-  document.getElementById('btn-app-settings')?.addEventListener('click', () => {
-    if (window.HomelabAndroid && typeof window.HomelabAndroid.openAppSettings === 'function') {
-      window.HomelabAndroid.openAppSettings();
-    }
-  });
-
-  loadOverview();
-  loadTravel(selectedDate, { forceFit: true });
-  loadPhoneAudit();
-  setInterval(() => {
-    loadOverview();
-    loadPhoneAudit();
-    if (!playTimer && selectedDate === bangkokDateStr(0)) {
-      loadTravel(selectedDate, { forceFit: false });
-    }
-  }, 30000);
-})();
-</script>
+      <div class="field" style="margin-bottom:10px;"><label>หมายเหตุ</label><input name="notes" autocomplete="off"></div>
+      <button type="submit" class="btn btn--primary" style="width:100%;justify-content:center;">💾 บันทึกสถานที่</button>
+    </form>
+  </div>
+</div>
 </body>
 </html>

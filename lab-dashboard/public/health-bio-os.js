@@ -1,0 +1,1262 @@
+/* health-bio-os.js — Wahid Bio-OS Unified Health, Weight & AI Behavioral Coach Controller */
+(function () {
+  'use strict';
+
+  const isNative = Boolean(window.HomelabAndroid) || /HomelabAndroid/i.test(navigator.userAgent || '');
+  if (isNative) document.documentElement.classList.add('is-native');
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fmt = (n, d = 0) => (n == null || !isFinite(n) ? '—' : Number(n).toLocaleString('th-TH', { maximumFractionDigits: d, minimumFractionDigits: 0 }));
+
+  function toast(msg, ms = 3400) {
+    if (window.LabUX && typeof window.LabUX.toast === 'function') {
+      window.LabUX.toast(msg, { duration: ms });
+      return;
+    }
+    const el = $('toast');
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => el.classList.remove('show'), ms);
+  }
+
+  async function api(url, opts = {}) {
+    const res = await fetch(url, {
+      credentials: 'same-origin',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
+      ...opts,
+      body: opts.body && typeof opts.body !== 'string' ? JSON.stringify(opts.body) : opts.body,
+    });
+    const j = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
+    if (!res.ok || j.ok === false) throw new Error(j.error || `HTTP ${res.status}`);
+    return j;
+  }
+
+  function relTime(ts) {
+    if (!ts) return 'ยังไม่เคยซิงก์';
+    const sec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+    if (sec < 60) return `${sec} วิที่แล้ว`;
+    if (sec < 3600) return `${Math.floor(sec / 60)} นาทีที่แล้ว`;
+    if (sec < 86400) return `${Math.floor(sec / 3600)} ชม.ที่แล้ว`;
+    return `${Math.floor(sec / 86400)} วันที่แล้ว`;
+  }
+  function fmtMin(m) {
+    if (m == null || !isFinite(m)) return '—';
+    const h = Math.floor(m / 60);
+    const r = Math.round(m % 60);
+    return h > 0 ? `${h} ชม. ${r} น.` : `${r} น.`;
+  }
+  function fmtTimeHM(ts) {
+    if (!ts) return '—';
+    return new Date(ts).toLocaleTimeString('th-TH', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit', hour12: false });
+  }
+  function bangkokDateStr(offsetDays = 0) {
+    const d = new Date(Date.now() + 7 * 3600 * 1000 + offsetDays * 86400 * 1000);
+    return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+  }
+  function shiftDateStr(ymd, deltaDays) {
+    const m = String(ymd || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return bangkokDateStr(deltaDays);
+    const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + deltaDays));
+    return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+  }
+
+  // ── App State ─────────────────────────────────────────────────────────────
+  let DASH = null;
+  let activeTab = 'command';
+  let activePhaseView = 1;
+  let selectedExIdx = 0;
+  let workoutPlayer = { active: false, exIdx: 0, setNum: 1, mode: 'work', timerSec: 0, interval: null, sound: true };
+  let stopBreathingFn = null;
+  let mealDraft = null;
+
+  // ── Workspace Tab Switcher ────────────────────────────────────────────────
+  function switchTab(tab) {
+    const valid = ['command', 'studio', 'body', 'calls', 'vault'];
+    if (!valid.includes(tab)) tab = 'command';
+    activeTab = tab;
+    document.querySelectorAll('[data-bio-tab]').forEach((b) => b.classList.toggle('active', b.dataset.bioTab === tab));
+    document.querySelectorAll('[data-bio-pane]').forEach((p) => p.classList.toggle('active', p.dataset.bioPane === tab));
+    history.replaceState(null, '', `#${tab}`);
+    if (tab === 'vault' && travelMap) {
+      setTimeout(() => { travelMap.invalidateSize(); fitMapToTravel(false); }, 80);
+    }
+  }
+  document.querySelectorAll('[data-bio-tab]').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.bioTab)));
+
+  // ── WebAudio Soft Coaching Chime ──────────────────────────────────────────
+  function beep(freq = 660, ms = 140) {
+    if (!workoutPlayer.sound) return;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      const ac = new AC();
+      const osc = ac.createOscillator();
+      const g = ac.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      g.gain.setValueAtTime(0.08, ac.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + ms / 1000);
+      osc.connect(g);
+      g.connect(ac.destination);
+      osc.start();
+      osc.stop(ac.currentTime + ms / 1000 + 0.02);
+      setTimeout(() => ac.close().catch(() => {}), ms + 80);
+    } catch (_) {}
+  }
+
+  // ── Load Full Unified Bio-OS Dashboard ────────────────────────────────────
+  async function loadDashboard() {
+    try {
+      DASH = await api('/api/health-ai/dashboard');
+      if (!activePhaseView && DASH.exerciseGuides) activePhaseView = DASH.exerciseGuides.currentPhase || 1;
+      renderAll();
+    } catch (err) {
+      toast('❌ โหลดข้อมูล Bio-OS ไม่สำเร็จ: ' + err.message);
+    }
+  }
+
+  function renderAll() {
+    if (!DASH) return;
+    renderTopbar();
+    renderCommandTab();
+    renderStudioTab();
+    renderBodyTab();
+    renderCallsTab();
+    renderVaultTab(DASH.overview);
+  }
+
+  function renderTopbar() {
+    const p = DASH.profile || {};
+    const w = DASH.weight;
+    const r = DASH.readiness;
+    $('page-title').textContent = `Wahid Bio-OS · ${p.display_name || 'นายท่าน'}`;
+    $('page-sub').textContent = `น้ำหนัก ${w.progress.currentKg} → ${w.progress.goalKg} กก. · ความพร้อม ${r.score}/100 (เกรด ${r.grade}) · งบเหลือ ${fmt(Math.max(0, w.remainingKcal))} kcal`;
+    const badge = $('live-readiness-pill');
+    if (badge) {
+      badge.textContent = `🧬 Readiness ${r.score}/100 · เกรด ${r.grade}`;
+      badge.className = 'pill ' + (r.status === 'optimal' ? 'pill--ok' : r.status === 'caution' ? 'pill--warn' : 'pill--coral');
+    }
+    const syncPill = $('last-health-sync');
+    if (syncPill && DASH.overview && DASH.overview.counts) {
+      syncPill.textContent = DASH.overview.counts.lastHealthSyncAt
+        ? `ซิงก์นาฬิกา ${relTime(DASH.overview.counts.lastHealthSyncAt)}`
+        : 'รอซิงก์ Health Connect';
+    }
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // TAB 1: COMMAND & AI COACH
+  // ═══════════════════════════════════════════════════════════════════════════
+  function renderCommandTab() {
+    const { weight: w, forensics: f, readiness: r, risks, habits, aiAnalysis: ai, overview: ov } = DASH;
+    const latestBody = (w.weightLogs || []).find((x) => x.body)?.body || null;
+    const latestHr = ov?.today?.heartRate?.latest || latestBody?.heartRate || f.sensors.hrHistoricalAvg || 76;
+
+    // 1. Wahid AI Orb
+    WahidBioAnim.renderWahidOrb($('wahid-orb'), { status: r.status, thinking: false, size: 58 });
+
+    // 2. Bio-Twin Interactive Holographic Scanner
+    WahidBioAnim.renderBioTwin($('bio-twin-stage'), {
+      currentKg: w.progress.currentKg,
+      startKg: w.progress.startKg,
+      goalKg: w.progress.goalKg,
+      heightCm: w.settings.heightCm,
+      fatPct: latestBody ? latestBody.fatPct : null,
+      muscleKg: latestBody ? latestBody.muscleKg : null,
+      visceralFat: latestBody ? latestBody.visceralFat : null,
+      heartRate: latestHr,
+      targetWeeklyKg: w.targets.expectedWeeklyKg,
+    });
+
+    // 3. Readiness Score & 5 Sub-Bars
+    const subLabels = [
+      ['sleep', '🌙 การนอนหลับ', '#7C83FD'],
+      ['circadian', '🕰️ เวลานอน (Circadian)', '#22D3EE'],
+      ['nutrition', '🍽️ โภชนาการ & โปรตีน', '#14D498'],
+      ['movement', '🚶 ก้าวเดิน & เวท', '#F5A623'],
+      ['hydration', '💧 น้ำดื่ม & นิสัย', '#38BDF8'],
+    ];
+    $('readiness-score-num').textContent = String(r.score);
+    $('readiness-grade').textContent = `เกรด ${r.grade}`;
+    $('readiness-subbars').innerHTML = subLabels.map(([k, lbl, col]) => {
+      const v = r.subScores[k] ?? 0;
+      return `<div class="subbar-row">
+        <div class="subbar-head"><span>${lbl}</span><b>${v}%</b></div>
+        <div class="bar-track"><div class="bar-fill" style="width:${v}%;background:${col};"></div></div>
+      </div>`;
+    }).join('');
+
+    // 4. AI Headline & Next-30-Min Mission
+    $('ai-headline').textContent = ai.headline || 'กำลังวิเคราะห์พฤติกรรมสุขภาพของนายท่าน…';
+    $('ai-meta-line').textContent = ai.isFallback
+      ? 'วิเคราะห์ทันทีจากฐานข้อมูลจริง — กด "วิเคราะห์ลึกด้วย AI" เพื่อให้ Gemini 2.5 Flash ออกแผนเฉพาะวันนี้'
+      : `วิเคราะห์โดย ${ai.model || 'Gemini AI'} · ${relTime(ai.ts)}`;
+    const na = ai.nextActionNow || { title: 'ดื่มน้ำ 1 แก้ว', detail: '', durationMin: 5 };
+    $('next-mission-box').innerHTML = `
+      <div class="mission-eyebrow">🎯 ภารกิจสำคัญที่สุดใน ${na.durationMin || 15} นาทีนี้</div>
+      <div class="mission-title">${esc(na.title)}</div>
+      <div class="mission-desc">${esc(na.detail)}</div>
+    `;
+
+    // 5. Tough-Love Butler Warning
+    $('ai-tough-love').innerHTML = `
+      <div class="warn-head">🎩 คำตักเตือนจากพ่อบ้านวาฮิด</div>
+      <div class="warn-body">${esc(ai.toughLoveWarning || '')}</div>
+    `;
+
+    // 6. Behavioral Risk Radar Strip
+    $('risk-radar-grid').innerHTML = (risks || []).map((rk) => {
+      const cls = rk.severity === 'critical' ? 'risk-crit' : rk.severity === 'warn' ? 'risk-warn' : rk.severity === 'ok' ? 'risk-ok' : 'risk-info';
+      return `<div class="risk-card ${cls}">
+        <div class="risk-top"><span class="risk-ico">${rk.icon}</span><b>${esc(rk.title)}</b></div>
+        <div class="risk-metric">${esc(rk.metric)}</div>
+        <div class="risk-why">${esc(rk.why)}</div>
+        <button type="button" class="btn btn--sm" data-risk-action="${esc(rk.actionType)}">${esc(rk.actionLabel)}</button>
+      </div>`;
+    }).join('');
+    $('risk-radar-grid').querySelectorAll('[data-risk-action]').forEach((btn) => {
+      btn.addEventListener('click', () => handleAction(btn.dataset.riskAction));
+    });
+
+    // 7. Calorie Orbital Ring + Macros + Today's Meals
+    const over = w.eaten.kcal > w.targets.kcal;
+    const pct = Math.min(1, w.eaten.kcal / Math.max(1, w.targets.kcal));
+    const rad = 52, circ = 2 * Math.PI * rad;
+    $('cmd-kcal-ring').innerHTML = `
+      <svg width="128" height="128" viewBox="0 0 128 128">
+        <circle cx="64" cy="64" r="${rad}" fill="none" stroke="rgba(148,163,184,0.16)" stroke-width="11"/>
+        <circle cx="64" cy="64" r="${rad}" fill="none" stroke="${over ? '#F2546B' : '#14D498'}" stroke-width="11" stroke-linecap="round"
+          transform="rotate(-90 64 64)" stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${(circ * (1 - pct)).toFixed(1)}" style="transition:stroke-dashoffset .5s ease;"/>
+        <text x="64" y="60" text-anchor="middle" font-size="22" font-weight="800" fill="${over ? '#F2546B' : '#F1EFEA'}">${fmt(Math.abs(w.remainingKcal))}</text>
+        <text x="64" y="76" text-anchor="middle" font-size="10.5" fill="#8E9BAE">${over ? 'kcal เกินเป้า' : 'kcal เหลือ'}</text>
+        <text x="64" y="91" text-anchor="middle" font-size="9.5" fill="#64748B">${fmt(w.eaten.kcal)}/${fmt(w.targets.kcal)}</text>
+      </svg>`;
+    const macroBar = (lbl, val, tgt, col) => `
+      <div class="subbar-row">
+        <div class="subbar-head"><span>${lbl}</span><b>${fmt(val)} / ${fmt(tgt)} ก.</b></div>
+        <div class="bar-track"><div class="bar-fill" style="width:${Math.min(100, (val / Math.max(1, tgt)) * 100)}%;background:${col};"></div></div>
+      </div>`;
+    $('cmd-macros').innerHTML =
+      macroBar('🥩 โปรตีน', w.eaten.protein, w.targets.protein, '#14D498') +
+      macroBar('🍚 คาร์บ', w.eaten.carb, w.targets.carb, '#F5A623') +
+      macroBar('🧈 ไขมัน', w.eaten.fat, w.targets.fat, '#7C83FD');
+
+    $('cmd-meals-list').innerHTML = w.meals.length
+      ? w.meals.map((m) => `<div class="mini-meal">
+          <span>${m.icon} <b>${esc(m.title)}</b> <small class="muted">${m.time} · P${fmt(m.protein)}</small></span>
+          <b>${fmt(m.kcal)} kcal</b>
+        </div>`).join('')
+      : '<div class="muted" style="font-size:12px;">ยังไม่มีบันทึกอาหารวันนี้ — กด "📸 ถ่ายรูปอาหาร" หรือ "⌨️ พิมพ์เมนู" ได้เลยครับ</div>';
+
+    // 8. Animated Liquid Hydration Glass
+    WahidBioAnim.renderLiquidWater($('cmd-water-vessel'), { ml: w.water, targetMl: w.targets.waterMl });
+    $('cmd-water-label').textContent = `${fmt(w.water)} / ${fmt(w.targets.waterMl)} มล.`;
+
+    // 9. Circadian Sleep vs Hunger Dial
+    WahidBioAnim.renderCircadianDial($('circadian-dial-box'), f.sleep);
+
+    // 10. Root Causes + Halal Meal Recommendations from AI
+    $('ai-root-causes').innerHTML = (ai.rootCauses || []).map((rc) => `
+      <div class="cause-row">
+        <div class="cause-title">🔍 ${esc(rc.title)}</div>
+        <div class="cause-ev">${esc(rc.evidence)}</div>
+        <div class="cause-fix">👉 ${esc(rc.fix)}</div>
+      </div>`).join('') || '<div class="muted">กดวิเคราะห์ด้วย AI เพื่อดูรายละเอียดเชิงลึกครับ</div>';
+
+    $('ai-halal-plan').innerHTML = (ai.mealPlanToday || []).map((mp) => `
+      <div class="meal-rec-card">
+        <div class="meal-rec-top"><b>${esc(mp.slot)}</b><span class="pill pill--ok">${fmt(mp.kcal)} kcal · โปรตีน ${fmt(mp.protein)} ก.</span></div>
+        <div class="meal-rec-name">${esc(mp.menu)}</div>
+        <div class="muted" style="font-size:11.5px;">${esc(mp.why)}</div>
+      </div>`).join('');
+
+    // 11. Habit Contracts
+    renderHabitsList(habits);
+
+    // 12. Coach Chat History
+    renderChatMessages(DASH.chatHistory || []);
+  }
+
+  function renderHabitsList(habits = []) {
+    const doneCnt = habits.filter((h) => h.doneToday).length;
+    $('habits-summary-pill').textContent = `${doneCnt} / ${habits.length} สำเร็จวันนี้`;
+    $('habits-list').innerHTML = habits.map((h) => `
+      <div class="habit-row ${h.doneToday ? 'done' : ''}">
+        <button type="button" class="habit-check" data-toggle-habit="${h.id}" aria-label="ทำสำเร็จ">${h.doneToday ? '✓' : ''}</button>
+        <div class="habit-body">
+          <div class="habit-title">${esc(h.icon)} ${esc(h.title)} ${h.streak > 0 ? `<span class="pill pill--ok">🔥 ${h.streak} วัน</span>` : ''}</div>
+          ${h.replacement ? `<div class="habit-sub"><b>วิธีแทนที่:</b> ${esc(h.replacement)}</div>` : ''}
+        </div>
+        <span class="muted" style="font-size:11px;white-space:nowrap;">+${h.points} แต้ม</span>
+      </div>`).join('');
+    $('habits-list').querySelectorAll('[data-toggle-habit]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        try {
+          const out = await api('/api/health-ai/habits/toggle', { method: 'POST', body: { habitId: Number(b.dataset.toggleHabit) } });
+          toast(out.done ? `✅ เยี่ยมมากครับ! ทำนิสัย "${out.title}" สำเร็จแล้ว` : `↩ ยกเลิกติ๊ก "${out.title}"`);
+          loadDashboard();
+        } catch (err) { toast('❌ ' + err.message); }
+      });
+    });
+  }
+
+  function renderChatMessages(msgs = []) {
+    const box = $('coach-chat-log');
+    if (!box) return;
+    if (!msgs.length) {
+      box.innerHTML = `<div class="chat-msg assistant"><b>🎩 วาฮิด:</b> สวัสดีครับนายท่าน ถามบ่าวได้เลยครับ เช่น "มื้อเย็นนี้กินอะไรดีให้ไม่เกินงบ?", "ทำไมน้ำหนักยังนิ่ง?", หรือ "คืนนี้จัดเวลานอนยังไงดี?"</div>`;
+      return;
+    }
+    box.innerHTML = msgs.map((m) => `
+      <div class="chat-msg ${m.role === 'user' ? 'user' : 'assistant'}">
+        <b>${m.role === 'user' ? '👤 นายท่าน' : '🎩 วาฮิด'}</b> <small class="muted">${esc(m.time || '')}</small>
+        <div style="margin-top:3px;white-space:pre-wrap;">${esc(m.content)}</div>
+      </div>`).join('');
+    box.scrollTop = box.scrollHeight;
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // TAB 2: ANIMATED EXERCISE STUDIO & ACTIVITY
+  // ═══════════════════════════════════════════════════════════════════════════
+  function renderStudioTab() {
+    const { weight: w, exerciseGuides: eg, overview: ov } = DASH;
+    const phases = [
+      { id: 1, label: 'Phase 1 · วางฐาน (สัปดาห์ 1–4)' },
+      { id: 2, label: 'Phase 2 · เพิ่มปริมาณ (สัปดาห์ 5–8)' },
+      { id: 3, label: 'Phase 3 · ความแข็งแรง (สัปดาห์ 9–12)' },
+    ];
+    $('studio-phase-pills').innerHTML = phases.map((p) =>
+      `<button type="button" class="chip-btn ${activePhaseView === p.id ? 'active' : ''}" data-pick-phase="${p.id}">${p.label}${eg.currentPhase === p.id ? ' ★' : ''}</button>`
+    ).join('');
+    $('studio-phase-pills').querySelectorAll('[data-pick-phase]').forEach((b) => {
+      b.addEventListener('click', () => {
+        activePhaseView = Number(b.dataset.pickPhase);
+        selectedExIdx = 0;
+        stopWorkoutTimer();
+        renderStudioTab();
+      });
+    });
+
+    const list = (eg.all || []).filter((x) => x.phase === activePhaseView);
+    if (!list.length) return;
+    if (selectedExIdx >= list.length) selectedExIdx = 0;
+    const cur = list[selectedExIdx];
+
+    // Hero Animated Exercise Stage
+    $('studio-hero-anim').innerHTML = WahidBioAnim.renderExerciseSvg(cur.animKey, {
+      badge: `ท่าที่ ${selectedExIdx + 1}/${list.length} · ${cur.sets} เซ็ต × ${cur.reps}`,
+      tempo: cur.tempo,
+    });
+    $('studio-hero-info').innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+        <h3 style="margin:0;font-size:17px;color:var(--ink);">${esc(cur.name)}</h3>
+        <span class="pill pill--ok">🔥 ~${cur.kcalPerSet * cur.sets} kcal</span>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;margin:8px 0;">
+        ${(cur.muscles || []).map((m) => `<span class="pill pill--cyan">💪 ${esc(m)}</span>`).join('')}
+      </div>
+      <div class="studio-cues">
+        <div><b>🦵 ความปลอดภัยข้อเข่า:</b> ${esc(cur.kneeSafe)}</div>
+        <div><b>🌬️ การหายใจ:</b> ${esc(cur.breath)}</div>
+        <div><b>⚠️ ข้อควรระวัง:</b> ${esc(cur.mistake)}</div>
+      </div>`;
+
+    updateWorkoutPlayerHud(cur, list);
+
+    // Exercise Selector Cards with Mini Live Animations
+    $('studio-ex-grid').innerHTML = list.map((ex, i) => `
+      <div class="ex-tile ${i === selectedExIdx ? 'active' : ''}" data-select-ex="${i}">
+        ${WahidBioAnim.renderExerciseSvg(ex.animKey, { badge: `${i + 1}. ${ex.sets}×${ex.reps}` })}
+        <div class="ex-tile-title">${esc(ex.name)}</div>
+        <div class="muted" style="font-size:11px;">${esc(ex.tempo)}</div>
+      </div>`).join('');
+    $('studio-ex-grid').querySelectorAll('[data-select-ex]').forEach((card) => {
+      card.addEventListener('click', () => {
+        selectedExIdx = Number(card.dataset.selectEx);
+        workoutPlayer.exIdx = selectedExIdx;
+        workoutPlayer.setNum = 1;
+        renderStudioTab();
+      });
+    });
+
+    // Walking Stride & 7-day Watch Charts
+    const stepPct = Math.min(100, Math.round((w.steps / Math.max(1, w.stepGoal)) * 100));
+    $('studio-steps-val').textContent = `${fmt(w.steps)} / ${fmt(w.stepGoal)} ก้าว (${stepPct}%)`;
+    $('studio-steps-bar').style.width = `${stepPct}%`;
+    const need = Math.max(0, w.stepGoal - w.steps);
+    $('studio-steps-sub').textContent = need > 0
+      ? `ขาดอีก ${fmt(need)} ก้าว ≈ เดินเร็ว ${Math.ceil(need / 110)} นาที · เฉลี่ย 7 วัน ${fmt(DASH.forensics.movement.recent7dAvgSteps)} ก้าว`
+      : '🎉 ถึงเป้าก้าวเดินวันนี้แล้วครับนายท่าน!';
+
+    const trends = (ov && ov.trends7d) || [];
+    const maxS = Math.max(w.stepGoal || 8000, ...trends.map((x) => x.steps || 0), 1000);
+    $('studio-steps-chart').innerHTML = trends.map((x) => {
+      const h = Math.max(6, Math.round(((x.steps || 0) / maxS) * 100));
+      return `<div class="chart-col"><div class="chart-num">${x.steps >= 1000 ? (x.steps / 1000).toFixed(1) + 'k' : (x.steps || 0)}</div>
+        <div class="chart-bar" style="height:${h}%;background:linear-gradient(180deg,#14D498,#0891B2);"></div>
+        <div class="chart-day">${x.date.slice(5)}</div></div>`;
+    }).join('');
+  }
+
+  function updateWorkoutPlayerHud(cur, list) {
+    const st = $('player-status-text');
+    const tm = $('player-timer-num');
+    if (!st || !tm) return;
+    if (!workoutPlayer.active) {
+      st.textContent = `พร้อมเริ่ม: เซ็ต ${workoutPlayer.setNum}/${cur.sets} · พักระหว่างเซ็ต ${cur.restSec} วิ`;
+      tm.textContent = `${cur.restSec}s`;
+    } else if (workoutPlayer.mode === 'rest') {
+      st.textContent = `😮‍💨 พักหายใจ — เตรียมเซ็ตถัดไป (${cur.name})`;
+      tm.textContent = `${workoutPlayer.timerSec}s`;
+    } else {
+      st.textContent = `🔥 กำลังฝึกเซ็ต ${workoutPlayer.setNum}/${cur.sets} — ทำตามจังหวะแอนิเมชัน`;
+      tm.textContent = `เซ็ต ${workoutPlayer.setNum}/${cur.sets}`;
+    }
+  }
+
+  function stopWorkoutTimer() {
+    if (workoutPlayer.interval) clearInterval(workoutPlayer.interval);
+    workoutPlayer.interval = null;
+    workoutPlayer.active = false;
+    workoutPlayer.mode = 'work';
+  }
+
+  $('btn-player-start')?.addEventListener('click', () => {
+    const list = (DASH?.exerciseGuides?.all || []).filter((x) => x.phase === activePhaseView);
+    const cur = list[selectedExIdx];
+    if (!cur) return;
+    workoutPlayer.active = true;
+    workoutPlayer.mode = 'work';
+    beep(740, 140);
+    updateWorkoutPlayerHud(cur, list);
+    toast(`🔥 เริ่มเซ็ตที่ ${workoutPlayer.setNum}: ${cur.name}`);
+  });
+
+  $('btn-player-rest')?.addEventListener('click', () => {
+    const list = (DASH?.exerciseGuides?.all || []).filter((x) => x.phase === activePhaseView);
+    const cur = list[selectedExIdx];
+    if (!cur) return;
+    stopWorkoutTimer();
+    workoutPlayer.active = true;
+    workoutPlayer.mode = 'rest';
+    workoutPlayer.timerSec = cur.restSec || 60;
+    beep(520, 120);
+    updateWorkoutPlayerHud(cur, list);
+    workoutPlayer.interval = setInterval(() => {
+      workoutPlayer.timerSec -= 1;
+      if (workoutPlayer.timerSec <= 3 && workoutPlayer.timerSec > 0) beep(620, 90);
+      if (workoutPlayer.timerSec <= 0) {
+        stopWorkoutTimer();
+        beep(880, 260);
+        if (workoutPlayer.setNum < cur.sets) {
+          workoutPlayer.setNum += 1;
+          toast(`🔔 หมดเวลาพัก! เริ่มเซ็ตที่ ${workoutPlayer.setNum}/${cur.sets} ได้เลยครับ`);
+        } else if (selectedExIdx + 1 < list.length) {
+          selectedExIdx += 1;
+          workoutPlayer.setNum = 1;
+          toast(`✅ ครบทุกเซ็ต! ไปท่าถัดไป: ${list[selectedExIdx].name}`);
+          renderStudioTab();
+          return;
+        } else {
+          toast('🏆 ครบทุกท่าแล้วครับ! กดปุ่มบันทึกเวทได้เลย');
+        }
+      }
+      updateWorkoutPlayerHud(cur, list);
+    }, 1000);
+  });
+
+  $('btn-player-next')?.addEventListener('click', () => {
+    const list = (DASH?.exerciseGuides?.all || []).filter((x) => x.phase === activePhaseView);
+    if (!list.length) return;
+    stopWorkoutTimer();
+    selectedExIdx = (selectedExIdx + 1) % list.length;
+    workoutPlayer.setNum = 1;
+    renderStudioTab();
+  });
+
+  $('btn-log-strength-done')?.addEventListener('click', async () => {
+    try {
+      await api('/api/weight/workouts', { method: 'POST', body: { kind: 'strength', minutes: 25, note: `Phase ${activePhaseView} Animated Studio` } });
+      beep(880, 200);
+      toast('🏆 บันทึกการฝึกเวทวันนี้เรียบร้อย (+20 แต้ม) ยอดเยี่ยมมากครับนายท่าน!');
+      loadDashboard();
+    } catch (err) { toast('❌ ' + err.message); }
+  });
+
+  $('btn-log-walk-done')?.addEventListener('click', async () => {
+    const mins = Number($('walk-mins-input')?.value || 20);
+    try {
+      await api('/api/weight/workouts', { method: 'POST', body: { kind: 'walk', minutes: mins, note: 'เดินเร็วเผาผลาญไขมัน' } });
+      toast(`🚶 บันทึกการเดิน ${mins} นาทีเรียบร้อยแล้วครับ!`);
+      loadDashboard();
+    } catch (err) { toast('❌ ' + err.message); }
+  });
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // TAB 3: BODY & XIAOMI S400 SCALE LAB
+  // ═══════════════════════════════════════════════════════════════════════════
+  function renderBodyTab() {
+    const { weight: w, trajectory: tr } = DASH;
+    const p = w.progress;
+    WahidBioAnim.renderJourneyTrack($('journey-track-stage'), {
+      startKg: p.startKg, currentKg: p.currentKg, goalKg: p.goalKg,
+    });
+
+    // S400 BLE Status
+    const ble = (w.scale && w.scale.ble) || {};
+    $('s400-status-box').innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+        <b>⚖️ เครื่องชั่งอัจฉริยะ Xiaomi S400 (BLE Bridge)</b>
+        <span class="pill ${ble.bridgeOnline ? 'pill--ok' : 'pill--warn'}">${ble.bridgeOnline ? '● ตัวรับออนไลน์' : '● ตัวรับออฟไลน์'}</span>
+      </div>
+      <div class="muted" style="margin-top:6px;font-size:12px;">
+        ${ble.lastWeight ? `ล่าสุดจากเครื่องชั่ง: <b style="color:var(--ink);">${ble.lastWeight.kg} กก.</b> (${relTime(ble.lastWeight.ts)})` : 'ขึ้นชั่งเท้าเปล่าให้ค่าไหลเข้าอัตโนมัติ'}
+        · Host: ${esc(ble.bridgeHost || 'asridaytrade')}
+        ${ble.rssi != null ? ` · สัญญาณ ${ble.rssi} dBm${ble.rssi < -90 ? ' (⚠️ อ่อน — ควรวางใกล้ตัวรับ)' : ''}` : ''}
+      </div>`;
+
+    // 12-Metric Body Composition Matrix
+    const latestWithBody = (w.weightLogs || []).find((x) => x.body);
+    if (latestWithBody && latestWithBody.body) {
+      const b = latestWithBody.body;
+      const items = [
+        ['ไขมันในร่างกาย', b.fatPct, '%', b.fatPct >= 25 ? 'warn' : 'ok'],
+        ['มวลไขมัน', b.fatKg, 'กก.', ''],
+        ['มวลกล้ามเนื้อ', b.muscleKg, 'กก.', 'ok'],
+        ['กล้ามเนื้อลาย', b.skeletalMuscleKg, 'กก.', ''],
+        ['ไขมันในช่องท้อง', b.visceralFat, 'ระดับ', b.visceralFat >= 13 ? 'crit' : b.visceralFat >= 10 ? 'warn' : 'ok'],
+        ['น้ำในร่างกาย', b.waterPct, '%', ''],
+        ['โปรตีนร่างกาย', b.proteinPct, '%', ''],
+        ['มวลกระดูก', b.boneKg, 'กก.', ''],
+        ['น้ำหนักไร้ไขมัน (LBM)', b.leanKg, 'กก.', ''],
+        ['เผาผลาญพื้นฐาน (BMR)', b.bmr, 'kcal', 'ok'],
+        ['อายุร่างกาย', b.bodyAge, 'ปี', ''],
+        ['น้ำหนักอุดมคติ', b.idealKg, 'กก.', 'ok'],
+      ].filter((x) => x[1] != null);
+      $('s400-body-matrix').innerHTML = items.map(([k, v, u, tone]) => `
+        <div class="comp-tile ${tone ? 'tone-' + tone : ''}">
+          <div class="comp-k">${k}</div>
+          <div class="comp-v">${v} <small>${u}</small></div>
+        </div>`).join('') + (!b.z250 ? `<div class="muted" style="grid-column:1/-1;font-size:11.5px;margin-top:4px;">💡 รอบล่าสุดได้ค่า z50 (${b.z50}Ω) — ยืนนิ่งบนเครื่องชั่งเพิ่มอีก 5 วินาทีจนหน้าจอแสดงครบเพื่อรับค่า z250 ครบทั้ง 12 ช่องครับ</div>` : '');
+    } else {
+      $('s400-body-matrix').innerHTML = '<div class="muted" style="grid-column:1/-1;font-size:12px;">ยืนเท้าเปล่าบนเครื่องชั่ง Xiaomi S400 เพื่อสแกนองค์ประกอบร่างกายทั้ง 12 ค่าอัตโนมัติครับ</div>';
+    }
+
+    // Trajectory Forecast
+    $('trajectory-grid').innerHTML = (tr.milestonesSim || []).map((m) => `
+      <div class="kv">
+        <div class="kv-k">อีก ${m.days} วัน (${m.date.slice(5)})</div>
+        <div class="kv-v" style="color:var(--jade);">${m.optimalKg} กก.</div>
+        <div class="muted" style="font-size:11px;">แบบช้า: ${m.gentleKg} กก.</div>
+      </div>`).join('');
+
+    // Weight SVG Chart
+    $('body-weight-chart').innerHTML = buildWeightChartSvg(w.weights || [], p.goalKg);
+
+    // Weight History
+    $('body-weight-hist').innerHTML = (w.weightLogs || []).slice(0, 15).map((r) => `
+      <div class="mini-meal">
+        <span><b>${r.kg} กก.</b> ${r.waist_cm ? `· เอว ${r.waist_cm} ซม.` : ''} <small class="muted">${new Date(r.ts).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · ${r.source === 'scale_ble' ? '⚖️ S400' : '✍️ เอง'}</small></span>
+        <button type="button" class="btn btn--sm" data-del-weight="${r.id}">ลบ</button>
+      </div>`).join('') || '<div class="muted">ยังไม่มีประวัติชั่งน้ำหนัก</div>';
+    $('body-weight-hist').querySelectorAll('[data-del-weight]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        try {
+          await api(`/api/weight/weights/${b.dataset.delWeight}`, { method: 'DELETE' });
+          toast('🗑️ ลบบันทึกน้ำหนักแล้วครับ');
+          loadDashboard();
+        } catch (err) { toast('❌ ' + err.message); }
+      });
+    });
+  }
+
+  function buildWeightChartSvg(pts, goal) {
+    if (!pts.length) return '<div class="muted">บันทึกน้ำหนักอย่างน้อย 1 ครั้งเพื่อเริ่มกราฟครับ</div>';
+    const W = 560, H = 200, L = 38, R = 12, T = 14, B = 24;
+    const vals = pts.flatMap((p) => [p.kg, p.trend]).concat([goal]);
+    let lo = Math.floor(Math.min(...vals) - 1), hi = Math.ceil(Math.max(...vals) + 1);
+    if (hi - lo > 30) lo = Math.floor(Math.min(...pts.map((p) => p.kg)) - 2);
+    const t0 = new Date(pts[0].date).getTime();
+    const t1 = Math.max(t0 + 86400000, new Date(pts[pts.length - 1].date).getTime());
+    const x = (d) => L + ((new Date(d).getTime() - t0) / (t1 - t0)) * (W - L - R);
+    const y = (v) => T + (1 - (v - lo) / Math.max(1, hi - lo)) * (H - T - B);
+    const grid = [];
+    const step = Math.max(1, Math.round((hi - lo) / 5));
+    for (let v = Math.ceil(lo); v <= hi; v += step) {
+      grid.push(`<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="rgba(148,163,184,0.12)"/><text x="${L - 6}" y="${y(v) + 4}" fill="#64748B" font-size="10" text-anchor="end">${v}</text>`);
+    }
+    const goalLine = goal >= lo ? `<line x1="${L}" x2="${W - R}" y1="${y(goal)}" y2="${y(goal)}" stroke="#F5A623" stroke-dasharray="5 4"/><text x="${W - R}" y="${y(goal) - 4}" fill="#F5A623" font-size="10" text-anchor="end">เป้า ${goal} กก.</text>` : '';
+    const trend = pts.map((p, i) => `${i ? 'L' : 'M'}${x(p.date).toFixed(1)},${y(p.trend).toFixed(1)}`).join(' ');
+    const dots = pts.map((p) => `<circle cx="${x(p.date).toFixed(1)}" cy="${y(p.kg).toFixed(1)}" r="3.4" fill="${p.kg > p.trend ? '#F2546B' : '#14D498'}"/>`).join('');
+    return `<svg viewBox="0 0 ${W} ${H}" width="100%">${grid.join('')}${goalLine}<path d="${trend}" fill="none" stroke="#14D498" stroke-width="2.6" stroke-linecap="round"/>${dots}</svg>`;
+  }
+
+  $('btn-body-save-weight')?.addEventListener('click', async () => {
+    const kg = $('body-w-kg')?.value;
+    const waistCm = $('body-w-waist')?.value || null;
+    if (!kg) return toast('กรอกน้ำหนักก่อนครับ');
+    try {
+      await api('/api/weight/weights', { method: 'POST', body: { kg, waistCm } });
+      $('body-w-kg').value = '';
+      $('body-w-waist').value = '';
+      toast('⚖️ บันทึกน้ำหนักเรียบร้อย (+10 แต้ม)!');
+      loadDashboard();
+    } catch (err) { toast('❌ ' + err.message); }
+  });
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // TAB 4: PROACTIVE CALLS & BEHAVIOR INTERVENTION ENGINE
+  // ═══════════════════════════════════════════════════════════════════════════
+  function renderCallsTab() {
+    const s = DASH.coachSettings;
+    $('cs-enabled').checked = !!s.enabled;
+    $('cs-callsEnabled').checked = !!s.callsEnabled;
+    $('cs-telegramEnabled').checked = !!s.telegramEnabled;
+    $('cs-drivingGuard').checked = !!s.drivingGuard;
+    $('cs-tone').value = s.tone || 'firm_butler';
+    $('cs-bedtimeTarget').value = s.bedtimeTarget || '23:30';
+    $('cs-cooldown').value = s.minCallCooldownMin || 90;
+
+    const triggerMeta = [
+      ['bedtimeGuard', '🌙 โทรเตือนเข้านอน (แก้พฤติกรรมนอนตี 2–4)', 'time'],
+      ['morningAccountability', '☀️ เช็กอินเช้า (ถ้านอนน้อย <5.5 ชม. หรือยังไม่ชั่ง S400)', 'time'],
+      ['mealLogRescue', '📸 กู้บันทึกอาหาร (ถ้าเลยบ่ายแล้วยัง 0 มื้อ)', 'time'],
+      ['stepRescue', '🚶 กู้ก้าวเดินตอนเย็น (ถ้าเดินไม่ถึงครึ่งเป้า)', 'time'],
+      ['workoutCall', '🏋️ โทรชวนเล่นเวท (ถ้าเลยเวลานัดวันเล่นเวท)', 'offsetMin'],
+      ['lateNightEatGuard', '🚫 เตือนกินดึกทันที (เมื่อบันทึกมื้อหลังเวลา)', 'afterHm'],
+      ['calorieOverrun', '⚠️ เตือนแคลอรีเกินเป้า (% ของเป้าวัน)', 'thresholdPct'],
+      ['nightlyDigest', '📊 ส่งรายงานคะแนนรายวันเข้า Telegram', 'time'],
+    ];
+
+    $('triggers-matrix').innerHTML = triggerMeta.map(([key, label, paramKey]) => {
+      const cfg = (s.triggers && s.triggers[key]) || {};
+      const val = cfg[paramKey] ?? '';
+      const inputHtml = paramKey === 'time' || paramKey === 'afterHm'
+        ? `<input type="time" data-tr-param="${key}:${paramKey}" value="${esc(val)}" style="width:110px;">`
+        : `<input type="number" data-tr-param="${key}:${paramKey}" value="${esc(val)}" style="width:82px;">`;
+      return `<div class="trigger-row">
+        <label style="display:flex;align-items:center;gap:8px;flex:1;min-width:210px;cursor:pointer;">
+          <input type="checkbox" data-tr-en="${key}" ${cfg.enabled ? 'checked' : ''} style="width:auto;accent-color:var(--jade);">
+          <span>${label}</span>
+        </label>
+        <div style="display:flex;align-items:center;gap:6px;">
+          ${inputHtml}
+          <select data-tr-ch="${key}" style="width:128px;">
+            <option value="call" ${cfg.channel === 'call' ? 'selected' : ''}>📞 โทรหาเลย</option>
+            <option value="telegram" ${cfg.channel === 'telegram' ? 'selected' : ''}>✈️ Telegram+Push</option>
+            <option value="push" ${cfg.channel === 'push' ? 'selected' : ''}>🔔 แจ้งเตือนแอป</option>
+            <option value="off" ${cfg.channel === 'off' ? 'selected' : ''}>ปิด</option>
+          </select>
+        </div>
+      </div>`;
+    }).join('');
+
+    // Intervention History Log
+    const items = DASH.interventions || [];
+    $('interventions-log').innerHTML = items.length ? items.map((it) => `
+      <div class="int-row">
+        <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;">
+          <b>${esc(it.title)}</b>
+          <span class="pill ${it.channel === 'call' ? 'pill--coral' : it.channel === 'telegram' ? 'pill--cyan' : 'pill--ok'}">${esc(it.channel.toUpperCase())} · ${esc(it.status)}</span>
+        </div>
+        <div class="muted" style="font-size:12px;margin-top:3px;">${esc(it.message)}</div>
+        <div class="muted" style="font-size:10.5px;margin-top:3px;">🕒 ${esc(it.date)} ${esc(it.time)} น. · trigger: ${esc(it.triggerKey)}</div>
+      </div>`).join('')
+      : '<div class="muted" style="font-size:12px;">ยังไม่มีประวัติการตักเตือนหรือโทรติดตาม — ลองกดปุ่มทดสอบด้านบนได้เลยครับ</div>';
+  }
+
+  $('btn-save-coach-settings')?.addEventListener('click', async () => {
+    const triggers = {};
+    document.querySelectorAll('[data-tr-en]').forEach((el) => {
+      const k = el.dataset.trEn;
+      triggers[k] = triggers[k] || {};
+      triggers[k].enabled = el.checked;
+    });
+    document.querySelectorAll('[data-tr-ch]').forEach((el) => {
+      const k = el.dataset.trCh;
+      triggers[k] = triggers[k] || {};
+      triggers[k].channel = el.value;
+    });
+    document.querySelectorAll('[data-tr-param]').forEach((el) => {
+      const [k, pk] = el.dataset.trParam.split(':');
+      triggers[k] = triggers[k] || {};
+      triggers[k][pk] = el.type === 'number' ? Number(el.value) : el.value;
+    });
+    const body = {
+      enabled: $('cs-enabled').checked,
+      callsEnabled: $('cs-callsEnabled').checked,
+      telegramEnabled: $('cs-telegramEnabled').checked,
+      drivingGuard: $('cs-drivingGuard').checked,
+      tone: $('cs-tone').value,
+      bedtimeTarget: $('cs-bedtimeTarget').value,
+      minCallCooldownMin: Number($('cs-cooldown').value || 90),
+      triggers,
+    };
+    try {
+      await api('/api/health-ai/settings', { method: 'POST', body });
+      toast('💾 บันทึกกฎโทรเตือนและแก้พฤติกรรมแล้วครับนายท่าน');
+      loadDashboard();
+    } catch (err) { toast('❌ ' + err.message); }
+  });
+
+  async function triggerCallNow(reason) {
+    try {
+      toast('📞 กำลังสั่งวาฮิดโทรเข้ามือถือนายท่าน…');
+      const r = await api('/api/health-ai/call-now', { method: 'POST', body: { reason } });
+      const act = r.callRes && r.callRes.action ? r.callRes.action : r.channel;
+      toast(`📞 ส่งคำสั่งสายเรียบร้อย (${act}) — ตรวจสอบที่มือถือได้เลยครับ!`);
+      loadDashboard();
+    } catch (err) { toast('❌ โทรไม่สำเร็จ: ' + err.message); }
+  }
+
+  document.querySelectorAll('[data-call-now]').forEach((b) => {
+    b.addEventListener('click', () => triggerCallNow(b.dataset.callNow));
+  });
+
+  $('btn-send-tg-digest')?.addEventListener('click', async () => {
+    try {
+      toast('✈️ กำลังส่งรายงานสุขภาพเข้า Telegram…');
+      await api('/api/health-ai/telegram-digest', { method: 'POST', body: {} });
+      toast('✅ ส่งรายงานสรุปเข้า Telegram เรียบร้อยแล้วครับ!');
+      loadDashboard();
+    } catch (err) { toast('❌ ' + err.message); }
+  });
+
+  // ── Shared Action Router ──────────────────────────────────────────────────
+  async function handleAction(action) {
+    if (action === 'open_sos') return openCravingSos();
+    if (action === 'open_studio') return switchTab('studio');
+    if (action === 'open_body') return switchTab('body');
+    if (action === 'open_calls') return switchTab('calls');
+    if (action === 'open_meal') return openMealModal();
+    if (action === 'call_now') return triggerCallNow('coaching');
+    if (action === 'add_water') return addWaterMl(250);
+  }
+
+  async function addWaterMl(ml) {
+    try {
+      const r = await api('/api/weight/water', { method: 'POST', body: { ml } });
+      toast(`💧 บันทึกน้ำแล้ว (รวมวันนี้ ${fmt(r.water)} มล.)`);
+      loadDashboard();
+    } catch (err) { toast('❌ ' + err.message); }
+  }
+  document.querySelectorAll('[data-water-ml]').forEach((b) => {
+    b.addEventListener('click', () => addWaterMl(Number(b.dataset.waterMl)));
+  });
+
+  // ── Run Deep AI Behavioral Analysis ───────────────────────────────────────
+  async function runDeepAiAnalysis() {
+    const btn = $('btn-run-ai-analyze');
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ AI กำลังวิเคราะห์ 14 วัน…'; }
+    WahidBioAnim.renderWahidOrb($('wahid-orb'), { status: 'optimal', thinking: true, size: 58 });
+    try {
+      const out = await api('/api/health-ai/analyze', { method: 'POST', body: { force: true } });
+      toast(`🧬 วิเคราะห์เสร็จสิ้น (${out.model || 'AI'})!`);
+      await loadDashboard();
+    } catch (err) {
+      toast('❌ วิเคราะห์ไม่สำเร็จ: ' + err.message);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = '🤖 วิเคราะห์ลึกด้วย AI'; }
+    }
+  }
+  $('btn-run-ai-analyze')?.addEventListener('click', runDeepAiAnalysis);
+
+  // ── Interactive AI Coach Chat ─────────────────────────────────────────────
+  async function sendCoachChat(textOverride = '') {
+    const inp = $('coach-chat-input');
+    const msg = (textOverride || (inp && inp.value) || '').trim();
+    if (!msg) return;
+    if (inp && !textOverride) inp.value = '';
+    const sendBtn = $('btn-coach-send');
+    if (sendBtn) sendBtn.disabled = true;
+    const log = $('coach-chat-log');
+    if (log) {
+      log.innerHTML += `<div class="chat-msg user"><b>👤 นายท่าน</b><div style="margin-top:3px;">${esc(msg)}</div></div>
+        <div class="chat-msg assistant" id="chat-typing"><b>🎩 วาฮิด</b><div style="margin-top:3px;">กำลังประมวลผลข้อมูลสุขภาพล่าสุด…</div></div>`;
+      log.scrollTop = log.scrollHeight;
+    }
+    try {
+      const out = await api('/api/health-ai/chat', { method: 'POST', body: { message: msg } });
+      renderChatMessages(out.messages || []);
+      if (Array.isArray(out.quickReplies) && $('coach-quick-replies')) {
+        $('coach-quick-replies').innerHTML = out.quickReplies.map((q) =>
+          `<button type="button" class="chip-btn" data-quick-ask="${esc(q)}">${esc(q)}</button>`
+        ).join('');
+        bindQuickAsk();
+      }
+    } catch (err) {
+      $('chat-typing')?.remove();
+      toast('❌ ' + err.message);
+    } finally {
+      if (sendBtn) sendBtn.disabled = false;
+    }
+  }
+  function bindQuickAsk() {
+    document.querySelectorAll('[data-quick-ask]').forEach((b) => {
+      b.addEventListener('click', () => sendCoachChat(b.dataset.quickAsk));
+    });
+  }
+  bindQuickAsk();
+  $('btn-coach-send')?.addEventListener('click', () => sendCoachChat());
+  $('coach-chat-input')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); sendCoachChat(); }
+  });
+
+  // ── Add Custom Habit ──────────────────────────────────────────────────────
+  $('btn-add-habit')?.addEventListener('click', async () => {
+    const inp = $('new-habit-input');
+    const title = (inp && inp.value || '').trim();
+    if (!title) return toast('พิมพ์ชื่อนิสัยใหม่ก่อนครับ');
+    try {
+      await api('/api/health-ai/habits', { method: 'POST', body: { title, icon: '🎯' } });
+      inp.value = '';
+      toast('✨ เพิ่มพันธสัญญานิสัยใหม่แล้วครับ');
+      loadDashboard();
+    } catch (err) { toast('❌ ' + err.message); }
+  });
+
+  // ── Craving SOS Animated Breathing Modal ──────────────────────────────────
+  async function openCravingSos() {
+    const modal = $('sos-modal');
+    if (!modal) return;
+    modal.classList.add('open');
+    if (stopBreathingFn) stopBreathingFn();
+    stopBreathingFn = WahidBioAnim.mountCravingBreathing($('sos-breath-stage'), {
+      onComplete: () => { toast('✨ หายใจครบ 3 รอบแล้วครับ! ความอยากอาหารจะลดลงชัดเจน'); },
+    });
+    await fetchSosAdvice('');
+  }
+  function closeCravingSos() {
+    if (stopBreathingFn) { stopBreathingFn(); stopBreathingFn = null; }
+    $('sos-modal')?.classList.remove('open');
+  }
+  async function fetchSosAdvice(craving) {
+    $('sos-swaps-box').innerHTML = '<div class="muted">⏳ วาฮิดกำลังจัดเมนูฮาลาลแคลต่ำทดแทนให้…</div>';
+    try {
+      const r = await api('/api/health-ai/craving-sos', { method: 'POST', body: { craving } });
+      $('sos-peptalk').textContent = r.pepTalk;
+      $('sos-swaps-box').innerHTML = (r.swaps || []).map((s) => `
+        <div class="meal-rec-card">
+          <div class="meal-rec-top"><b>${esc(s.name)}</b><span class="pill pill--ok">${fmt(s.kcal)} kcal · ประหยัด ${fmt(s.savesKcal)}</span></div>
+          <div class="muted" style="font-size:11.5px;">โปรตีน ${fmt(s.protein)} ก. — ${esc(s.why)}</div>
+        </div>`).join('');
+    } catch (err) {
+      $('sos-swaps-box').innerHTML = `<div class="muted">⚠️ ${esc(err.message)}</div>`;
+    }
+  }
+  $('btn-open-sos')?.addEventListener('click', openCravingSos);
+  $('btn-close-sos')?.addEventListener('click', closeCravingSos);
+  $('sos-modal')?.addEventListener('click', (e) => { if (e.target.id === 'sos-modal') closeCravingSos(); });
+  $('btn-sos-find-swap')?.addEventListener('click', () => fetchSosAdvice($('sos-craving-input')?.value || ''));
+  $('btn-sos-water')?.addEventListener('click', () => addWaterMl(300));
+  $('btn-sos-call')?.addEventListener('click', () => { closeCravingSos(); triggerCallNow('craving_sos'); });
+
+  // ── Quick Meal Logger Modal (Text or Photo AI inside /health) ─────────────
+  function openMealModal() {
+    $('meal-modal')?.classList.add('open');
+    $('meal-review-box').innerHTML = '';
+    mealDraft = null;
+  }
+  function closeMealModal() { $('meal-modal')?.classList.remove('open'); mealDraft = null; }
+  $('btn-open-meal')?.addEventListener('click', openMealModal);
+  $('btn-open-meal-2')?.addEventListener('click', openMealModal);
+  $('btn-close-meal')?.addEventListener('click', closeMealModal);
+  $('meal-modal')?.addEventListener('click', (e) => { if (e.target.id === 'meal-modal') closeMealModal(); });
+
+  async function shrinkPhoto(file, max = 1280) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = bad; i.src = url; });
+      const sc = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.naturalWidth * sc);
+      c.height = Math.round(img.naturalHeight * sc);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      return c.toDataURL('image/jpeg', 0.82);
+    } finally { URL.revokeObjectURL(url); }
+  }
+
+  $('meal-photo-file')?.addEventListener('change', async (ev) => {
+    const f = ev.target.files && ev.target.files[0];
+    if (!f) return;
+    $('meal-review-box').innerHTML = '<div class="muted">⏳ กำลังให้ AI Vision วิเคราะห์รูปอาหาร…</div>';
+    try {
+      const dataUrl = await shrinkPhoto(f);
+      const r = await api('/api/weight/estimate', { method: 'POST', body: { image: dataUrl, mimeType: 'image/jpeg' } });
+      renderMealDraft(r, 'photo');
+    } catch (err) { $('meal-review-box').innerHTML = `<div class="muted">❌ ${esc(err.message)}</div>`; }
+  });
+
+  $('btn-meal-estimate-text')?.addEventListener('click', async () => {
+    const text = ($('meal-text-input')?.value || '').trim();
+    if (!text) return toast('พิมพ์ชื่ออาหารก่อนครับ');
+    $('meal-review-box').innerHTML = '<div class="muted">⏳ AI กำลังคำนวณแคลอรีและมาโคร…</div>';
+    try {
+      const r = await api('/api/weight/estimate', { method: 'POST', body: { text } });
+      renderMealDraft(r, 'text');
+    } catch (err) { $('meal-review-box').innerHTML = `<div class="muted">❌ ${esc(err.message)}</div>`; }
+  });
+
+  function renderMealDraft(r, source) {
+    mealDraft = { ...r, source };
+    const tot = r.totals || {};
+    $('meal-review-box').innerHTML = `
+      <div class="meal-rec-card" style="border-color:rgba(20,212,152,0.45);">
+        <div class="meal-rec-top"><b>${esc(r.title)}</b><span class="pill pill--ok">${fmt(tot.kcal)} kcal</span></div>
+        <div class="muted" style="font-size:12px;">โปรตีน ${fmt(tot.protein)} ก. · คาร์บ ${fmt(tot.carb)} ก. · ไขมัน ${fmt(tot.fat)} ก.</div>
+        ${r.tip ? `<div style="font-size:12px;color:#6EE7B7;margin-top:6px;">💡 ${esc(r.tip)}</div>` : ''}
+        <button type="button" class="btn btn--primary" id="btn-confirm-meal-save" style="width:100%;margin-top:10px;justify-content:center;">💾 บันทึกมื้อนี้เลย</button>
+      </div>`;
+    $('btn-confirm-meal-save')?.addEventListener('click', async () => {
+      try {
+        await api('/api/weight/meals', {
+          method: 'POST',
+          body: { title: mealDraft.title, items: mealDraft.items, photo: mealDraft.photo || '', source: mealDraft.source, aiModel: mealDraft.model, confidence: mealDraft.confidence },
+        });
+        closeMealModal();
+        toast('🍽️ บันทึกอาหารเรียบร้อย (+5 แต้ม)!');
+        loadDashboard();
+      } catch (err) { toast('❌ ' + err.message); }
+    });
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // TAB 5: DEVICES, GPS TRAVEL MAP, PROFILE & PHONE VAULT (100% preserved)
+  // ═══════════════════════════════════════════════════════════════════════════
+  let travelMap = null, tileLayers = null, activeTileKey = 'dark', routeGroup = null;
+  let stopMarkers = [], playMarker = null, playTimer = null, travelData = null;
+  let selectedDate = bangkokDateStr(0), activeTimelineTab = 'stops', lastRenderedPointSig = '';
+  const geocodeMemo = new Map();
+
+  function initTravelMap() {
+    if (travelMap || typeof window.L === 'undefined' || !$('travel-map')) return;
+    travelMap = L.map('travel-map', { center: [6.3530, 101.5137], zoom: 12, zoomControl: true, preferCanvas: true });
+    tileLayers = {
+      dark: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }),
+      street: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }),
+      sat: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: '&copy; Esri' }),
+    };
+    tileLayers.dark.addTo(travelMap);
+    $('travel-map').classList.add('map-dark-tiles');
+    routeGroup = L.layerGroup().addTo(travelMap);
+  }
+  function setMapLayer(key) {
+    if (!travelMap || !tileLayers || !tileLayers[key]) return;
+    if (tileLayers[activeTileKey]) travelMap.removeLayer(tileLayers[activeTileKey]);
+    activeTileKey = key;
+    tileLayers[key].addTo(travelMap);
+    $('travel-map').classList.toggle('map-dark-tiles', key === 'dark');
+    document.querySelectorAll('[data-layer]').forEach((b) => b.classList.toggle('active', b.dataset.layer === key));
+  }
+  function stopPlayback() {
+    if (playTimer) { clearInterval(playTimer); playTimer = null; }
+    if (playMarker && travelMap) { travelMap.removeLayer(playMarker); playMarker = null; }
+    $('map-play-hud')?.classList.remove('show');
+    if ($('btn-map-play')) $('btn-map-play').textContent = '▶ เล่นเส้นทาง';
+  }
+  function startPlayback() {
+    if (!travelData || !travelData.points || travelData.points.length < 2) return toast('ℹ️ วันนี้มีพิกัดน้อยกว่า 2 จุดครับ');
+    if (playTimer) { stopPlayback(); return; }
+    initTravelMap();
+    const pts = travelData.points;
+    let idx = 0;
+    const icon = L.divIcon({ className: '', html: '<div class="gps-pin-play"></div>', iconSize: [22, 22], iconAnchor: [11, 11] });
+    playMarker = L.marker([pts[0].lat, pts[0].lng], { icon, zIndexOffset: 1000 }).addTo(travelMap);
+    $('map-play-hud')?.classList.add('show');
+    $('btn-map-play').textContent = '⏸ หยุดเล่น';
+    const stepFn = () => {
+      const p = pts[idx];
+      playMarker.setLatLng([p.lat, p.lng]);
+      travelMap.panTo([p.lat, p.lng], { animate: true, duration: 0.45 });
+      $('map-play-text').textContent = `▶ จุด ${idx + 1}/${pts.length} · ${fmtTimeHM(p.ts)} น.${p.speed_kmh != null ? ` · ${p.speed_kmh} กม./ชม.` : ''} · 🔋${p.battery_pct ?? '—'}%`;
+      idx += 1;
+      if (idx >= pts.length) { clearInterval(playTimer); playTimer = null; $('btn-map-play').textContent = '▶ เล่นอีกครั้ง'; }
+    };
+    stepFn();
+    playTimer = setInterval(stepFn, Math.max(220, Math.min(850, Math.round(9000 / pts.length))));
+  }
+  function buildStopPopupHtml(s) {
+    const place = s.placeName || (s.wifiSsid ? `Wi-Fi: ${s.wifiSsid}` : `${s.lat.toFixed(5)}, ${s.lng.toFixed(5)}`);
+    const timeRange = s.arrivedAt === s.departedAt ? `${fmtTimeHM(s.arrivedAt)} น.` : `${fmtTimeHM(s.arrivedAt)} – ${fmtTimeHM(s.departedAt)} น. (${fmtMin(s.durationMin)})`;
+    return `<div style="min-width:190px;"><div style="font-weight:800;color:#67e8f9;margin-bottom:3px;">จุดที่ ${s.index}: ${esc(place)}</div><div>🕒 ${esc(timeRange)}</div><div>${s.lat.toFixed(5)}, ${s.lng.toFixed(5)}</div><div style="margin-top:6px;"><a href="https://maps.google.com/?q=${s.lat},${s.lng}" target="_blank" style="color:#6ee7b7;font-weight:700;text-decoration:none;">🗺️ เปิด Google Maps ↗</a></div></div>`;
+  }
+  function fitMapToTravel(animate = true) {
+    if (!travelMap || !travelData) return;
+    const pts = travelData.points || [];
+    if (!pts.length) {
+      const lp = travelData.summary && travelData.summary.latestPoint;
+      if (lp && lp.lat != null) travelMap.setView([lp.lat, lp.lng], 15, { animate });
+      return;
+    }
+    if (pts.length === 1) { travelMap.setView([pts[0].lat, pts[0].lng], 16, { animate }); return; }
+    const b = L.latLngBounds(pts.map((p) => [p.lat, p.lng]));
+    if (b.getNorthEast().distanceTo(b.getSouthWest()) < 80) travelMap.setView(b.getCenter(), 16, { animate });
+    else travelMap.fitBounds(b, { padding: [36, 36], maxZoom: 17, animate });
+  }
+  function focusLatestPoint() {
+    const lp = travelData?.summary?.latestPoint;
+    if (travelMap && lp && lp.lat != null) {
+      travelMap.setView([lp.lat, lp.lng], 16, { animate: true });
+      const last = stopMarkers[stopMarkers.length - 1];
+      if (last) last.marker.openPopup();
+    }
+  }
+  async function resolveStopPlaceNames(stops) {
+    for (const s of stops) {
+      if (s.placeName) continue;
+      const key = `${s.lat.toFixed(3)},${s.lng.toFixed(3)}`;
+      if (geocodeMemo.has(key)) { s.placeName = geocodeMemo.get(key); continue; }
+      try {
+        const g = await api(`/api/personal/geocode?lat=${encodeURIComponent(s.lat)}&lng=${encodeURIComponent(s.lng)}`);
+        if (g.label) {
+          geocodeMemo.set(key, g.label);
+          s.placeName = g.label;
+          const el = document.querySelector(`[data-stop-place="${s.index}"]`);
+          if (el) el.textContent = g.label;
+        }
+      } catch (_) {}
+    }
+  }
+  function renderTimelineList() {
+    const el = $('travel-timeline-list');
+    if (!el || !travelData) return;
+    const stops = travelData.stops || [], segs = travelData.segments || [], pts = travelData.points || [];
+    if (!pts.length) { el.innerHTML = `<div class="travel-empty">📭 ยังไม่มีบันทึกพิกัด GPS ในวันที่ ${esc(travelData.date)}</div>`; return; }
+    if (activeTimelineTab === 'stops') {
+      const parts = [];
+      stops.forEach((s, idx) => {
+        const place = s.placeName || s.wifiSsid || `${s.lat.toFixed(5)}, ${s.lng.toFixed(5)}`;
+        parts.push(`<div class="stop-card" data-focus-stop="${s.index}">
+          <div class="stop-num ${s.isCurrent ? 'live' : ''}">${s.index}</div>
+          <div class="stop-body">
+            <div class="stop-place" data-stop-place="${s.index}">${esc(place)}</div>
+            <div class="stop-time">${fmtTimeHM(s.arrivedAt)} – ${fmtTimeHM(s.departedAt)} น. ${s.durationMin > 0 ? `(${fmtMin(s.durationMin)})` : ''}</div>
+            ${s.savedPlace ? '' : `<button type="button" class="stop-save-btn" data-save-stop="${s.index}">⭐ ปักเป็นสถานที่ประจำ</button>`}
+          </div></div>`);
+        if (segs[idx]) parts.push(`<div class="seg-bridge">🚗 เดินทาง <b>${segs[idx].distanceKm.toFixed(2)} กม.</b> · ${fmtMin(segs[idx].durationMin)}</div>`);
+      });
+      el.innerHTML = parts.join('');
+      el.querySelectorAll('[data-save-stop]').forEach((btn) => btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const st = stops.find((x) => x.index === Number(btn.dataset.saveStop));
+        if (st) openPlaceModal({ lat: st.lat, lng: st.lng, name: st.placeName || st.wifiSsid || '' });
+      }));
+      el.querySelectorAll('[data-focus-stop]').forEach((card) => card.addEventListener('click', () => {
+        const found = stopMarkers.find((m) => m.stopIndex === Number(card.dataset.focusStop));
+        if (found && travelMap) { travelMap.setView(found.marker.getLatLng(), Math.max(travelMap.getZoom(), 16), { animate: true }); found.marker.openPopup(); }
+      }));
+    } else {
+      el.innerHTML = [...pts].reverse().map((p) => `<div class="raw-pt-row">
+        <div><b>🕒 ${fmtTimeHM(p.ts)} น.</b> · ${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}</div>
+        <span class="pill">🔋 ${p.battery_pct ?? '—'}%</span></div>`).join('');
+    }
+  }
+  async function loadTravel(dateStr = selectedDate, { forceFit = false } = {}) {
+    selectedDate = dateStr || bangkokDateStr(0);
+    stopPlayback();
+    try {
+      const d = await api(`/api/personal/travel?date=${encodeURIComponent(selectedDate)}`);
+      initTravelMap();
+      travelData = d;
+      const sum = d.summary || {}, pts = d.points || [], stops = d.stops || [];
+      if ($('travel-date-picker')) $('travel-date-picker').value = d.date;
+      $('travel-date-pill').textContent = `${d.date} · ${pts.length} พิกัด · ${stops.length} จุดแวะ`;
+      $('tk-dist').textContent = `${(sum.totalDistanceKm || 0).toFixed(2)} กม.`;
+      $('tk-stops').textContent = `${sum.totalStops || 0} แห่ง`;
+      $('tk-moving').textContent = sum.totalMovingMin > 0 ? fmtMin(sum.totalMovingMin) : 'อยู่กับที่';
+      const lp = sum.latestPoint;
+      const lastStop = stops[stops.length - 1];
+      $('tk-latest-place').textContent = lastStop ? (lastStop.placeName || lastStop.wifiSsid || `${lastStop.lat.toFixed(4)}, ${lastStop.lng.toFixed(4)}`) : (lp ? `${lp.lat.toFixed(4)}, ${lp.lng.toFixed(4)}` : 'ยังไม่มีพิกัด');
+
+      const sig = `${d.date}:${pts.length}:${pts.length ? pts[pts.length - 1].ts : 0}`;
+      const changed = sig !== lastRenderedPointSig;
+      lastRenderedPointSig = sig;
+      if (travelMap && routeGroup) {
+        routeGroup.clearLayers();
+        stopMarkers = [];
+        if (pts.length >= 2) {
+          const ll = pts.map((p) => [p.lat, p.lng]);
+          L.polyline(ll, { color: '#14D498', weight: 6, opacity: 0.24 }).addTo(routeGroup);
+          L.polyline(ll, { color: '#22D3EE', weight: 3, opacity: 0.92 }).addTo(routeGroup);
+        }
+        if (lp && lp.lat != null) {
+          const liveIcon = L.divIcon({ className: '', html: '<div class="gps-pin-live"></div>', iconSize: [18, 18], iconAnchor: [9, 9] });
+          L.marker([lp.lat, lp.lng], { icon: liveIcon, zIndexOffset: 700 }).addTo(routeGroup);
+        }
+        renderSavedPlacesChips(d.savedPlaces || []);
+        for (const sp of (d.savedPlaces || [])) {
+          L.circle([sp.lat, sp.lng], { radius: Number(sp.radius_m) || 150, color: '#7C83FD', weight: 1.2, dashArray: '4 4', fillOpacity: 0.08 }).addTo(routeGroup);
+          const spIcon = L.divIcon({ className: '', html: `<div class="gps-pin-saved">${esc(sp.icon || '📍')} ${esc(sp.name)}</div>`, iconSize: [110, 22], iconAnchor: [55, 11] });
+          L.marker([sp.lat, sp.lng], { icon: spIcon, zIndexOffset: 420 }).addTo(routeGroup);
+        }
+        for (const s of stops) {
+          const icon = L.divIcon({ className: '', html: `<div class="gps-pin-stop">${s.index}</div>`, iconSize: [28, 28], iconAnchor: [14, 14] });
+          const mk = L.marker([s.lat, s.lng], { icon, zIndexOffset: 500 }).bindPopup(buildStopPopupHtml(s)).addTo(routeGroup);
+          stopMarkers.push({ stopIndex: s.index, stop: s, marker: mk });
+        }
+        if (forceFit || changed) setTimeout(() => { travelMap.invalidateSize(); fitMapToTravel(false); }, 60);
+      }
+      renderTimelineList();
+      if (stops.length) resolveStopPlaceNames(stops);
+    } catch (_) {}
+  }
+
+  function renderSavedPlacesChips(places = []) {
+    const wrap = $('saved-places-chips');
+    if (!wrap) return;
+    wrap.innerHTML = places.length ? places.map((sp) => `
+      <span class="place-chip" data-lat="${sp.lat}" data-lng="${sp.lng}">
+        <span>${esc(sp.icon || '📍')} ${esc(sp.name)}</span>
+        <span class="del-x" data-del-place="${esc(sp.id)}">×</span>
+      </span>`).join('') : '<span class="muted" style="font-size:11.5px;">ยังไม่มีสถานที่ประจำ</span>';
+    wrap.querySelectorAll('[data-del-place]').forEach((x) => x.addEventListener('click', async (ev) => {
+      ev.stopPropagation();
+      try { await api(`/api/personal/places?id=${encodeURIComponent(x.dataset.delPlace)}`, { method: 'DELETE' }); toast('🗑️ ลบสถานที่ประจำแล้ว'); loadTravel(selectedDate); } catch (e) { toast('❌ ' + e.message); }
+    }));
+  }
+
+  function openPlaceModal({ lat = '', lng = '', name = '' } = {}) {
+    const f = $('place-form');
+    if (!f) return;
+    f.reset();
+    f.elements.name.value = name || '';
+    f.elements.lat.value = lat !== '' ? Number(lat).toFixed(6) : '';
+    f.elements.lng.value = lng !== '' ? Number(lng).toFixed(6) : '';
+    f.elements.radius_m.value = 180;
+    $('place-modal')?.classList.add('open');
+  }
+
+  function renderVaultTab(ov) {
+    if (!ov) return;
+    const p = ov.profile || {}, t = ov.today || {}, tele = ov.latestTelemetry;
+    const hr = t.heartRate || {};
+    $('v-steps').textContent = fmt(t.steps || 0);
+    $('v-hr').textContent = hr.latest ? `${hr.latest} bpm` : '—';
+    $('v-sleep').textContent = t.sleep ? fmtMin(t.sleep.duration_min) : '—';
+    $('v-cal').textContent = (t.activeCalories || t.totalCalories) ? `${fmt(t.activeCalories || t.totalCalories)} kcal` : '—';
+
+    const pv = $('phone-vitals');
+    if (pv && tele) {
+      $('tele-age').textContent = `อัปเดต ${relTime(tele.ts)}`;
+      pv.innerHTML = `
+        <div class="kv"><div class="kv-k">🔋 แบตเตอรี่</div><div class="kv-v">${tele.battery_pct ?? '—'}% ${tele.is_charging ? '⚡' : ''}</div></div>
+        <div class="kv"><div class="kv-k">📶 เครือข่าย</div><div class="kv-v">${esc(tele.network_type || '—')}${tele.wifi_ssid ? ' · ' + esc(tele.wifi_ssid) : ''}</div></div>
+        <div class="kv"><div class="kv-k">🧠 RAM</div><div class="kv-v">${tele.ram_used_mb && tele.ram_total_mb ? `${(tele.ram_used_mb / 1024).toFixed(1)}/${(tele.ram_total_mb / 1024).toFixed(1)} GB` : '—'}</div></div>
+        <div class="kv"><div class="kv-k">💾 พื้นที่ว่าง</div><div class="kv-v">${tele.storage_free_gb != null ? `${tele.storage_free_gb.toFixed(1)} GB` : '—'}</div></div>`;
+    }
+
+    const devEl = $('device-list');
+    if (devEl) {
+      devEl.innerHTML = (ov.devices || []).map((dev) => {
+        const ico = dev.device_type === 'watch' ? '⌚' : dev.device_type === 'ring' ? '💍' : '📱';
+        return `<div class="dev-row"><div class="dev-left"><div class="dev-ico">${ico}</div><div>
+          <div class="dev-name">${esc(dev.name)}</div>
+          <div class="dev-meta">${esc(dev.brand || dev.ecosystem || '')}${dev.last_seen_at ? ' · ' + relTime(dev.last_seen_at) : ''}</div>
+        </div></div><span class="pill ${dev.connected ? 'pill--ok' : ''}">${dev.connected ? 'ออนไลน์' : 'ออฟไลน์'}</span></div>`;
+      }).join('');
+    }
+
+    const form = $('profile-form');
+    if (form) {
+      for (const k of ['display_name', 'birth_date', 'height_cm', 'weight_kg', 'blood_type', 'daily_step_goal', 'sleep_goal_min', 'emergency_contact', 'health_notes']) {
+        if (form.elements[k] && document.activeElement !== form.elements[k]) form.elements[k].value = p[k] ?? '';
+      }
+      $('bmi-line').textContent = p.bmi ? `BMI ปัจจุบัน: ${p.bmi}` : '';
+    }
+  }
+
+  // Bind Vault Controls
+  $('travel-date-picker')?.addEventListener('change', (e) => { if (e.target.value) loadTravel(e.target.value, { forceFit: true }); });
+  $('btn-day-prev')?.addEventListener('click', () => loadTravel(shiftDateStr(selectedDate, -1), { forceFit: true }));
+  $('btn-day-next')?.addEventListener('click', () => loadTravel(shiftDateStr(selectedDate, 1), { forceFit: true }));
+  $('btn-day-today')?.addEventListener('click', () => loadTravel(bangkokDateStr(0), { forceFit: true }));
+  $('btn-day-yesterday')?.addEventListener('click', () => loadTravel(bangkokDateStr(-1), { forceFit: true }));
+  document.querySelectorAll('[data-layer]').forEach((b) => b.addEventListener('click', () => setMapLayer(b.dataset.layer)));
+  $('btn-map-fit')?.addEventListener('click', () => fitMapToTravel(true));
+  $('btn-map-latest')?.addEventListener('click', focusLatestPoint);
+  $('btn-map-play')?.addEventListener('click', startPlayback);
+  $('btn-map-stop-play')?.addEventListener('click', stopPlayback);
+  $('tab-stops')?.addEventListener('click', () => { activeTimelineTab = 'stops'; $('tab-stops').classList.add('active'); $('tab-raw').classList.remove('active'); renderTimelineList(); });
+  $('tab-raw')?.addEventListener('click', () => { activeTimelineTab = 'raw'; $('tab-raw').classList.add('active'); $('tab-stops').classList.remove('active'); renderTimelineList(); });
+  $('btn-add-place')?.addEventListener('click', () => {
+    const lp = travelData?.summary?.latestPoint;
+    openPlaceModal({ lat: lp ? lp.lat : 6.3530, lng: lp ? lp.lng : 101.5137 });
+  });
+  $('btn-place-cancel')?.addEventListener('click', () => $('place-modal')?.classList.remove('open'));
+  $('place-form')?.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    try {
+      await api('/api/personal/places', { method: 'POST', body: Object.fromEntries(new FormData(ev.target).entries()) });
+      $('place-modal')?.classList.remove('open');
+      toast('⭐ บันทึกสถานที่ประจำเรียบร้อยแล้วครับ');
+      loadTravel(selectedDate);
+    } catch (err) { toast('❌ ' + err.message); }
+  });
+
+  $('profile-form')?.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    try {
+      await api('/api/personal/profile', { method: 'POST', body: Object.fromEntries(new FormData(ev.target).entries()) });
+      toast('💾 บันทึกข้อมูลส่วนตัวลง SQLite เรียบร้อยขอรับ');
+      loadDashboard();
+    } catch (err) { toast('❌ ' + err.message); }
+  });
+
+  // Phone OCR Search
+  async function runPhoneSearch() {
+    const src = $('phone-src-select')?.value || 'photos';
+    const q = ($('phone-query-input')?.value || '').trim();
+    const date = ($('phone-date-input')?.value || '').trim();
+    const outEl = $('phone-search-results');
+    if (!outEl) return;
+    outEl.innerHTML = '<div class="muted">⏳ กำลังค้นหา…</div>';
+    try {
+      if (src === 'index') {
+        const sp = new URLSearchParams({ q, limit: '20' });
+        if (date) { sp.set('dateFrom', date); sp.set('dateTo', date); }
+        const data = await api(`/api/personal/phone/photos/index?${sp.toString()}`);
+        outEl.innerHTML = (data.items || []).map((p) => `<div class="phone-item"><b>📸 ${esc(p.displayName || p.mediaId)}</b><div class="muted">${esc(p.summaryText || (p.ocrText || '').slice(0, 160))}</div></div>`).join('') || '<div class="muted">ไม่พบรายการ</div>';
+      } else if (src === 'photos') {
+        const data = await api('/api/personal/phone/photos/search', { method: 'POST', body: { query: q, date, autoInspect: true, maxInspect: 2, caller: 'web' } });
+        const list = [...(data.inspectedPhotos || []), ...(data.indexedMatches || [])].slice(0, 10);
+        outEl.innerHTML = list.map((p) => `<div class="phone-item"><b>🔎 ${esc(p.displayName || p.mediaId)}</b><div class="muted">${esc(p.answer || p.summary || p.summaryText || '')}</div></div>`).join('') || '<div class="muted">ไม่พบรูปที่ตรงกัน</div>';
+      } else {
+        const data = await api('/api/personal/phone/search', { method: 'POST', body: { source: src, query: q, date, limit: 20, caller: 'web' } });
+        const items = (data.data && data.data.items) || [];
+        outEl.innerHTML = items.map((it) => `<div class="phone-item"><b>${esc(it.title || it.displayName || it.name || 'รายการ')}</b><div class="muted">${esc(it.body || it.path || '')}</div></div>`).join('') || '<div class="muted">ไม่พบรายการ</div>';
+      }
+    } catch (err) { outEl.innerHTML = `<div class="muted">❌ ${esc(err.message)}</div>`; }
+  }
+  $('btn-phone-search')?.addEventListener('click', runPhoneSearch);
+
+  // Native & Global Topbar Buttons
+  $('btn-refresh')?.addEventListener('click', () => { toast('↻ กำลังอัปเดตข้อมูลล่าสุด…'); loadDashboard(); loadTravel(selectedDate); });
+  $('btn-sync-now')?.addEventListener('click', () => {
+    if (window.HomelabAndroid && typeof window.HomelabAndroid.triggerSyncNow === 'function') {
+      window.HomelabAndroid.triggerSyncNow();
+      toast('🔄 สั่งซิงก์มือถือ + Health Connect ทันทีแล้วขอรับ');
+      setTimeout(loadDashboard, 3500);
+    }
+  });
+  $('btn-hc-perm')?.addEventListener('click', () => {
+    if (window.HomelabAndroid && typeof window.HomelabAndroid.requestHealthConnectPermissions === 'function') {
+      window.HomelabAndroid.requestHealthConnectPermissions();
+    }
+  });
+  $('btn-app-settings')?.addEventListener('click', () => {
+    if (window.HomelabAndroid && typeof window.HomelabAndroid.openAppSettings === 'function') {
+      window.HomelabAndroid.openAppSettings();
+    }
+  });
+
+  // Boot
+  const hashTab = (location.hash || '').replace('#', '').trim();
+  if (hashTab) switchTab(hashTab);
+  loadDashboard();
+  loadTravel(selectedDate, { forceFit: true });
+  setInterval(() => { loadDashboard(); }, 45000);
+})();

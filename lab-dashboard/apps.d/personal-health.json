@@ -1,25 +1,28 @@
 {
   "id": "personal-health",
-  "label": "Personal Vault & Health (สุขภาพ & มือถือ)",
-  "emoji": "❤️",
+  "label": "Wahid Bio-OS (ศูนย์สุขภาพ & AI ลดน้ำหนัก)",
+  "emoji": "🧬",
   "icon": "auto",
   "group": "Personal & Smart Home",
   "url": "/health",
-  "description": "ฐานข้อมูลส่วนบุคคลของนายท่าน: พิกัด GPS, แบตเตอรี่และสถานะมือถือ, ความปลอดภัย Bluetooth Trust (REDMI Watch 6), ข้อมูลสุขภาพจาก Mi Fitness / Health Connect และรองรับเซ็นเซอร์แหวนอัจฉริยะในอนาคต",
-  "version": "1.0.0",
+  "description": "ศูนย์บัญชาการสุขภาพและลดน้ำหนักอัจฉริยะของนายท่าน: รวมข้อมูล REDMI Watch 6, เครื่องชั่ง Xiaomi S400, อาหาร-แคลอรี, การนอนหลับ, ชีพจร, GPS, โค้ช AI วิเคราะห์พฤติกรรมและตักเตือน, ระบบโทรเตือนเชิงรุก, แอนิเมชัน Bio-Twin & ท่าออกกำลังกายถนอมเข่า และคลังความจำมือถือ",
+  "version": "2.0.0",
   "embed": false,
   "family": false,
   "healthCheck": {
-    "url": "/api/personal/overview"
+    "url": "/api/health-ai/dashboard"
   },
   "entryPoints": [
-    { "label": "Personal Health & Telemetry Dashboard", "url": "/health", "type": "ui" },
+    { "label": "Wahid Bio-OS Health Command Center", "url": "/health", "type": "ui" },
+    { "label": "AI Health Coach Dashboard API", "url": "/api/health-ai/dashboard", "type": "api" },
     { "label": "Personal Overview API", "url": "/api/personal/overview", "type": "api" }
   ],
   "functions": [
+    { "name": "AI Behavioral Diagnosis", "description": "วิเคราะห์พฤติกรรม 14 วัน (การนอนดึก, มื้อแคลสูง, ก้าวเดินตก, น้ำดื่ม) พร้อมคำตักเตือนและแผนฮาลาลเฉพาะบุคคล", "endpoint": "/api/health-ai/analyze", "method": "POST" },
+    { "name": "Proactive Coaching Calls", "description": "ระบบโทรเตือนเชิงรุกผ่านวาฮิด (เตือนเข้านอน 23:30, เช็กอินเช้า, กู้บันทึกมื้อ, ชวนเดิน/เวท, เบรกหิวดึก SOS)", "endpoint": "/api/health-ai/call-now", "method": "POST" },
+    { "name": "Interactive AI Coach Chat", "description": "แชทปรึกษาวาฮิดพร้อมบริบทสุขภาพสดครบทุกเซ็นเซอร์", "endpoint": "/api/health-ai/chat", "method": "POST" },
+    { "name": "Craving SOS Rescue", "description": "โหมดหายใจ 4-7-8 พร้อมเมนูฮาลาลแคลต่ำทดแทนทันที", "endpoint": "/api/health-ai/craving-sos", "method": "POST" },
     { "name": "Phone Telemetry & GPS", "description": "เก็บพิกัด GPS แบตเตอรี่ แรม พื้นที่เก็บข้อมูล เครือข่าย และอุปกรณ์ Bluetooth ลง SQLite", "endpoint": "/api/mobile/telemetry", "method": "POST" },
-    { "name": "Health Connect Sync", "description": "รับข้อมูลก้าวเดิน ชีพจร การนอนหลับ SpO2 แคลอรี การออกกำลังกาย จาก REDMI Watch 6 และอุปกรณ์อนาคต", "endpoint": "/api/mobile/health/sync", "method": "POST" },
-    { "name": "Personal Overview", "description": "สรุปสุขภาพวันนี้ กราฟ 7 วัน อุปกรณ์สวมใส่ และประวัติพิกัด", "endpoint": "/api/personal/overview", "method": "GET" },
-    { "name": "Daily GPS Travel Map", "description": "แผนที่ GPS เส้นทางการเดินทาง จุดแวะพักรายวัน และแปลงพิกัดเป็นชื่อสถานที่", "endpoint": "/api/personal/travel", "method": "GET" }
+    { "name": "Health Connect Sync", "description": "รับข้อมูลก้าวเดิน ชีพจร การนอนหลับ SpO2 แคลอรี การออกกำลังกาย จาก REDMI Watch 6", "endpoint": "/api/mobile/health/sync", "method": "POST" }
   ]
 }

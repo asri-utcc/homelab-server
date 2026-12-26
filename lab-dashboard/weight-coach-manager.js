@@ -1114,8 +1114,14 @@ function weeklyReport(endDate = bkkDate()) {
 }
 
 // ── Manager (routes + reminders) ─────────────────────────────────────────────
-function createWeightCoachManager({ pushManager = null, logger = console } = {}) {
+function createWeightCoachManager({ pushManager = null, getHealthCoach = () => null, logger = console } = {}) {
     let timer = null;
+    const fireMealHook = (meal) => {
+        try { const hc = getHealthCoach && getHealthCoach(); if (hc && typeof hc.onMealLogged === 'function') hc.onMealLogged(meal); } catch (_) {}
+    };
+    const fireWeightHook = (w) => {
+        try { const hc = getHealthCoach && getHealthCoach(); if (hc && typeof hc.onWeightLogged === 'function') hc.onWeightLogged(w); } catch (_) {}
+    };
 
     function notify({ title, text, tag, speak = false }) {
         const s = getSettings();
@@ -1285,7 +1291,9 @@ function createWeightCoachManager({ pushManager = null, logger = console } = {})
             }
             if (req.method === 'POST' && p === '/api/weight/meals') {
                 const body = await readJsonBody(req, 64 * 1024);
-                sendJson(res, 200, { ok: true, meal: addMeal(body || {}) });
+                const meal = addMeal(body || {});
+                fireMealHook(meal);
+                sendJson(res, 200, { ok: true, meal });
                 return true;
             }
             let m = p.match(/^\/api\/weight\/meals\/(\d+)$/);
@@ -1311,13 +1319,16 @@ function createWeightCoachManager({ pushManager = null, logger = console } = {})
                 const saved = ingestScaleAdverts(body || {});
                 for (const w of saved) {
                     notify({ title: `⚖️ เครื่องชั่งบันทึกแล้ว ${w.kg} กก.`, text: `รับน้ำหนักจากเครื่องชั่งอัตโนมัติแล้วครับนายท่าน (${w.kg} กก.)`, tag: 'wl-scale' });
+                    fireWeightHook(w);
                 }
                 sendJson(res, 200, { ok: true, saved: saved.length });
                 return true;
             }
             if (req.method === 'POST' && p === '/api/weight/weights') {
                 const body = await readJsonBody(req, 8 * 1024);
-                sendJson(res, 200, { ok: true, weight: addWeight(body || {}) });
+                const weight = addWeight(body || {});
+                fireWeightHook(weight);
+                sendJson(res, 200, { ok: true, weight });
                 return true;
             }
             m = p.match(/^\/api\/weight\/weights\/(\d+)$/);
@@ -1370,15 +1381,18 @@ function createWeightCoachManager({ pushManager = null, logger = console } = {})
     /** เครื่องมือเสียง/แชทของวาฮิด: weight_coach */
     async function tool(args = {}) {
         const action = String(args.action || 'status');
+        const hc = getHealthCoach && getHealthCoach();
         if (action === 'log_meal') {
             const est = await estimateFromText({ text: args.text || '' });
             if (!est.ok) return { ok: false, error: est.error };
             const meal = addMeal({ title: est.title, items: est.items, mealType: args.meal_type, source: 'voice', aiModel: est.model, confidence: est.confidence });
+            fireMealHook(meal);
             const b = brief();
             return { ok: true, saved: `${meal.title} ${meal.kcal} kcal โปรตีน ${meal.protein} ก.`, remainingKcal: b.remainingKcal, proteinLeft: Math.max(0, Math.round(b.proteinTarget - b.proteinEaten)), tip: est.tip };
         }
         if (action === 'log_weight') {
             const w = addWeight({ kg: args.kg });
+            fireWeightHook(w);
             const b = brief();
             return { ok: true, saved: `${w.kg} กก.`, trendKg: b.currentKg, lostKg: b.lostKg, goalKg: b.goalKg, eta: b.eta };
         }
@@ -1391,6 +1405,31 @@ function createWeightCoachManager({ pushManager = null, logger = console } = {})
             const p = strengthPlanFor(getSettings());
             return { ok: true, week: p.week, phase: p.name, sets: p.sets, isWorkoutDay: p.isToday, exercises: p.exercises.map((x) => `${x.name} ${p.sets}×${x.reps}`) };
         }
+        if (action === 'ai_coach' && hc && typeof hc.buildDashboard === 'function') {
+            const dash = hc.buildDashboard();
+            return {
+                ok: true,
+                readinessScore: dash.readiness.score,
+                grade: dash.readiness.grade,
+                topRisks: dash.risks.slice(0, 3).map((r) => `${r.title}: ${r.metric}`),
+                headline: dash.aiAnalysis && dash.aiAnalysis.headline,
+                nextActionNow: dash.aiAnalysis && dash.aiAnalysis.nextActionNow,
+                toughLoveWarning: dash.aiAnalysis && dash.aiAnalysis.toughLoveWarning,
+                sleepAvgBedtime: dash.forensics.sleep.avgBedtimeHm,
+                sleepDebtHours7d: dash.forensics.sleep.sleepDebtHours7d,
+                ...brief(),
+            };
+        }
+        if (action === 'craving_sos' && hc && typeof hc.cravingSos === 'function') {
+            return await hc.cravingSos({ craving: args.craving || args.text || '' });
+        }
+        if (action === 'habits' && hc && typeof hc.listHabits === 'function') {
+            const hs = hc.listHabits();
+            return { ok: true, done: hs.filter((x) => x.doneToday).length, total: hs.length, habits: hs.map((x) => ({ key: x.key, title: x.title, done: x.doneToday, streak: x.streak })) };
+        }
+        if (action === 'log_habit' && hc && typeof hc.toggleHabit === 'function') {
+            return hc.toggleHabit({ habitKey: args.habit_key || args.text || '', done: true });
+        }
         return { ok: true, ...brief(), tip: tipOfDay() };
     }
 
@@ -1399,7 +1438,7 @@ function createWeightCoachManager({ pushManager = null, logger = console } = {})
         const run = () => { try { tick(); } catch (err) { logger.error('[WeightCoach] tick failed:', err.message); } };
         const first = setTimeout(() => { run(); cleanupOrphanPhotos(); }, 60000);
         timer = setInterval(run, 5 * 60000);
-        timer._flush = setInterval(() => { try { const w = flushScalePending(); if (w) notify({ title: `⚖️ เครื่องชั่งบันทึกแล้ว ${w.kg} กก.`, text: `รับน้ำหนักจากเครื่องชั่งอัตโนมัติแล้วครับนายท่าน (${w.kg} กก.)`, tag: 'wl-scale' }); } catch (_) {} }, 30000);
+        timer._flush = setInterval(() => { try { const w = flushScalePending(); if (w) { notify({ title: `⚖️ เครื่องชั่งบันทึกแล้ว ${w.kg} กก.`, text: `รับน้ำหนักจากเครื่องชั่งอัตโนมัติแล้วครับนายท่าน (${w.kg} กก.)`, tag: 'wl-scale' }); fireWeightHook(w); } } catch (_) {} }, 30000);
         timer._flush.unref && timer._flush.unref();
         first.unref && first.unref();
         timer.unref && timer.unref();

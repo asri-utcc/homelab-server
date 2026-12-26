@@ -6,6 +6,7 @@
 <meta name="theme-color" content="#06090e">
 <title>โค้ชลดน้ำหนัก — วาฮิด Homelab</title>
 <script src="/lab-ux.js?v=20261216-1" defer></script>
+<script src="/health-animations.js?v=20261226-1"></script>
 <style>
   :root {
     --bg: #06090e; --surface: #0d1421; --surface-2: #131e31; --border: rgba(148,163,184,0.16);
@@ -128,12 +129,13 @@
   <div class="head">
     <div class="ico">🥗</div>
     <div><h1>โค้ชลดน้ำหนัก</h1><p id="subtitle">กำลังโหลด…</p></div>
-    <a href="/health">❤️ สุขภาพ</a>
+    <a href="/health">🧬 Bio-OS</a>
   </div>
 
   <!-- ── วันนี้ ── -->
   <section class="sec active" id="sec-today">
     <div class="banner" id="banner"></div>
+    <div class="card" id="aiCoachStrip" style="border-color:rgba(16,185,129,0.38);background:linear-gradient(135deg,rgba(16,185,129,0.10),rgba(13,20,33,0.96));display:none"></div>
     <div class="card">
       <div class="hero">
         <div class="ring" id="ring"></div>
@@ -167,9 +169,14 @@
     <div class="grid2">
       <div class="card">
         <h3>💧 น้ำ</h3>
-        <div style="font-size:20px;font-weight:800" id="water"></div>
-        <div class="bar" style="margin:6px 0 8px"><i id="b-water" style="background:var(--cyan)"></i></div>
-        <div class="row"><button class="btn sm cy" onclick="water(250)">+1 แก้ว</button><button class="btn sm" onclick="water(500)">+500</button><button class="btn sm ghost" onclick="water(-250)">−</button></div>
+        <div class="row" style="align-items:center;gap:10px;margin-bottom:8px">
+          <div id="waterGlass"></div>
+          <div style="flex:1;min-width:90px">
+            <div style="font-size:16px;font-weight:800" id="water"></div>
+            <div class="bar" style="margin:6px 0 8px"><i id="b-water" style="background:var(--cyan)"></i></div>
+            <div class="row"><button class="btn sm cy" onclick="water(250)">+250</button><button class="btn sm" onclick="water(500)">+500</button><button class="btn sm ghost" onclick="water(-250)">−</button></div>
+          </div>
+        </div>
       </div>
       <div class="card">
         <h3>🚶 ก้าวเดิน</h3>
@@ -216,7 +223,8 @@
   <section class="sec" id="sec-move">
     <div class="card">
       <h3 id="strTitle">🏋️ เวทที่บ้านวันนี้</h3>
-      <div class="muted" id="strNote" style="margin-bottom:6px"></div>
+      <div class="muted" id="strNote" style="margin-bottom:8px"></div>
+      <div id="exAnimHero" style="margin-bottom:10px"></div>
       <div id="exList"></div>
       <button class="btn pri" style="width:100%;margin-top:8px" id="strDone" onclick="logWorkout('strength', 25)">✅ ทำครบแล้ว บันทึกเลย</button>
     </div>
@@ -310,7 +318,10 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const fmt = (n, d = 0) => (n == null || !isFinite(n) ? '–' : Number(n).toLocaleString('th-TH', { maximumFractionDigits: d, minimumFractionDigits: 0 }));
 const DOW = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'];
 let D = null;
+let AI_DASH = null;
 let draft = null;
+let activeMoveEx = 0;
+let stopSosBreath = null;
 
 async function api(path, opts = {}) {
   const res = await fetch(path, { credentials: 'same-origin', headers: { 'content-type': 'application/json' }, ...opts,
@@ -332,7 +343,11 @@ document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () 
 if (location.hash) showTab(location.hash.slice(1));
 
 async function load() {
-  try { D = await api('/api/weight/today'); render(); }
+  try {
+    const [wt, ai] = await Promise.all([api('/api/weight/today'), api('/api/health-ai/dashboard').catch(() => null)]);
+    D = wt; AI_DASH = ai;
+    render();
+  }
   catch (e) { $('subtitle').textContent = 'โหลดไม่สำเร็จ: ' + e.message; }
 }
 
@@ -368,12 +383,62 @@ function render() {
     : '<div class="muted">ยังไม่มีบันทึก — กด 📸 ก่อนกินทุกครั้งนะครับ</div>';
 
   $('water').textContent = `${fmt(D.water)} / ${fmt(t.waterMl)} มล.`; setBar('b-water', D.water, t.waterMl);
+  if (window.WahidBioAnim && $('waterGlass')) WahidBioAnim.renderLiquidWater($('waterGlass'), { ml: D.water, targetMl: t.waterMl, compact: true });
+  renderAiCoachStrip();
   $('steps').textContent = `${fmt(D.steps)} / ${fmt(D.stepGoal)}`; setBar('b-steps', D.steps, D.stepGoal);
   const need = D.stepGoal - D.steps;
   $('stepsNote').textContent = need > 0 ? `ขาด ${fmt(need)} ก้าว ≈ เดินเร็ว ${Math.ceil(need / 110)} นาที` : 'ถึงเป้าแล้ว 🎉';
   $('tip').textContent = D.tip;
 
   renderWeight(); renderMove(); renderPlan();
+}
+
+function renderAiCoachStrip() {
+  const box = $('aiCoachStrip');
+  if (!box || !AI_DASH) return;
+  const r = AI_DASH.readiness || { score: 0, grade: '—' };
+  const topRisk = (AI_DASH.risks || [])[0];
+  const mission = AI_DASH.aiAnalysis && AI_DASH.aiAnalysis.nextActionNow;
+  box.style.display = '';
+  box.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:6px">
+      <b style="font-size:13.5px;color:#6ee7b7">🧬 วาฮิด AI Coach · Readiness ${r.score}/100 (เกรด ${esc(r.grade)})</b>
+      <a href="/health" style="font-size:11.5px;color:var(--cyan);text-decoration:none;font-weight:700">ศูนย์เต็ม ↗</a>
+    </div>
+    ${topRisk ? `<div style="font-size:12px;margin-bottom:6px;line-height:1.45">${topRisk.icon} <b>${esc(topRisk.title)}</b> — <span class="muted">${esc(topRisk.metric)}</span></div>` : ''}
+    ${mission ? `<div class="muted" style="font-size:12px;margin-bottom:8px">🎯 ถัดไป: <b style="color:var(--ink)">${esc(mission.title)}</b></div>` : ''}
+    <div class="row">
+      <button class="btn sm" style="background:rgba(244,63,94,0.18);border-color:rgba(244,63,94,0.45);color:#fda4af" onclick="openWeightSos()">🆘 หิวดึก SOS</button>
+      <button class="btn sm cy" onclick="wahidCallCoach()">📞 วาฮิดโทรโค้ช</button>
+      <a class="btn sm" href="/health#calls" style="text-decoration:none">⚙️ กฎโทรเตือน</a>
+    </div>`;
+}
+
+async function wahidCallCoach() {
+  toast('📞 กำลังให้วาฮิดโทรหาครับ…');
+  try {
+    await api('/api/health-ai/call-now', { method: 'POST', body: { reason: 'coaching' } });
+    toast('📞 สั่งวาฮิดโทรเข้ามือถือแล้วครับ!');
+  } catch (e) { toast('โทรไม่สำเร็จ: ' + e.message); }
+}
+
+async function openWeightSos() {
+  openSheet(`<h2>🆘 หยุดหิวดึก / อยากของหวาน</h2>
+    <div id="wSosBreath"></div>
+    <div class="muted" id="wSosPep" style="line-height:1.55;margin:8px 0">หายใจตามวงแหวน 4-7-8 สัก 3 รอบแล้วดื่มน้ำเปล่า 1 แก้วครับนายท่าน</div>
+    <div id="wSosSwaps"></div>
+    <div class="row" style="margin-top:10px">
+      <button class="btn pri" style="flex:1" onclick="water(300);closeSheet()">💧 ดื่มน้ำ +300 มล.</button>
+      <button class="btn" style="background:rgba(244,63,94,0.2);color:#fda4af" onclick="closeSheet();wahidCallCoach()">📞 ให้วาฮิดโทรเบรก</button>
+    </div>`);
+  if (stopSosBreath) stopSosBreath();
+  if (window.WahidBioAnim) stopSosBreath = WahidBioAnim.mountCravingBreathing($('wSosBreath'));
+  try {
+    const r = await api('/api/health-ai/craving-sos', { method: 'POST', body: {} });
+    if ($('wSosPep')) $('wSosPep').textContent = r.pepTalk;
+    if ($('wSosSwaps')) $('wSosSwaps').innerHTML = (r.swaps || []).slice(0, 3).map((s) =>
+      `<div class="card" style="margin-bottom:6px"><b>${esc(s.name)}</b> <small class="muted">(${s.kcal} kcal · โปรตีน ${s.protein} ก.)</small><div class="muted">${esc(s.why)}</div></div>`
+    ).join('');
+  } catch (_) {}
 }
 
 function ago(ts) { const m = Math.round((Date.now() - ts) / 60000); return m < 60 ? `${Math.max(1, m)} นาทีที่แล้ว` : m < 1440 ? `${Math.round(m / 60)} ชม.ที่แล้ว` : `${Math.round(m / 1440)} วันที่แล้ว`; }
@@ -500,8 +565,16 @@ function renderMove() {
   const doneStr = D.workouts.some((w) => w.kind === 'strength');
   $('strNote').innerHTML = `${s.isToday ? '<b style="color:var(--emerald)">วันนี้เป็นวันเล่นเวท</b>' : 'วันนี้เป็นวันพัก — เดินให้ถึงเป้าก้าวก็พอ (หรือเล่นเพิ่มได้)'} · ${s.sets} เซ็ต พัก ${esc(s.rest)} · ${esc(s.note)}`;
   const done = JSON.parse(localStorage.getItem(doneKey()) || '[]');
-  $('exList').innerHTML = s.exercises.map((x, i) => `<label class="ex"><input type="checkbox" ${done.includes(i) || doneStr ? 'checked' : ''} onchange="tickEx(${i}, this.checked)">
-    <div><b>${esc(x.name)}</b> — ${s.sets} × ${esc(x.reps)}<span class="muted">${esc(x.tip)}</span></div></label>`).join('');
+  const guides = (AI_DASH && AI_DASH.exerciseGuides && AI_DASH.exerciseGuides.current) || [];
+  if (activeMoveEx >= s.exercises.length) activeMoveEx = 0;
+  const gCur = guides[activeMoveEx];
+  if ($('exAnimHero') && window.WahidBioAnim && gCur) {
+    $('exAnimHero').innerHTML = WahidBioAnim.renderExerciseSvg(gCur.animKey, { badge: `ท่า ${activeMoveEx + 1}/${s.exercises.length} · ${s.sets}×${gCur.reps}`, tempo: gCur.tempo })
+      + `<div class="muted" style="margin-top:6px;line-height:1.5">🦵 <b>${esc(gCur.name)}</b> — ${esc(gCur.kneeSafe)}</div>`;
+  }
+  $('exList').innerHTML = s.exercises.map((x, i) => `<div class="ex" style="${i === activeMoveEx ? 'background:rgba(16,185,129,0.08);border-radius:10px;padding:9px 8px;' : ''}">
+    <input type="checkbox" ${done.includes(i) || doneStr ? 'checked' : ''} onchange="tickEx(${i}, this.checked)">
+    <div style="flex:1;cursor:pointer" onclick="activeMoveEx=${i};renderMove()"><b>${esc(x.name)}</b> — ${s.sets} × ${esc(x.reps)} <span style="color:var(--cyan);font-size:11px">🎬 ดูท่า</span><span class="muted">${esc(x.tip)}</span></div></div>`).join('');
   $('strDone').disabled = doneStr; $('strDone').textContent = doneStr ? '✅ บันทึกแล้ววันนี้' : '✅ ทำครบแล้ว บันทึกเลย';
   const KIND = { strength: '🏋️ เวท', walk: '🚶 เดิน', cardio: '🚴 คาร์ดิโอ', sport: '⚽ กีฬา', other: '✨ อื่นๆ' };
   $('woToday').innerHTML = D.workouts.map((w) => `<div class="row" style="justify-content:space-between;padding:4px 0">${KIND[w.kind] || w.kind} ${w.minutes ? `${w.minutes} นาที` : ''}
@@ -619,7 +692,7 @@ async function shrink(file, max = 1280) {
 }
 
 function openSheet(html) { $('sheet').innerHTML = html; $('sheet').classList.add('show'); $('sheetBg').classList.add('show'); }
-function closeSheet() { $('sheet').classList.remove('show'); $('sheetBg').classList.remove('show'); draft = null; }
+function closeSheet() { if (stopSosBreath) { stopSosBreath(); stopSosBreath = null; } $('sheet').classList.remove('show'); $('sheetBg').classList.remove('show'); draft = null; }
 
 async function analyzePhoto(file) {
   let dataUrl;

@@ -55,10 +55,13 @@ const pdfStudio = require('./pdf-studio-manager');
 const tailscaleCleanup = require('./tailscale-cleanup');
 // Personal Map OS: hazards/places/trips/route-scan + live speed-camera alerts (calls via voiceCall lazily)
 let voiceCall = null;
+let healthAiCoach = null;
 const personalMap = createPersonalMapManager({ pushManager, getVoiceCall: () => voiceCall });
 const { createWeightCoachManager } = require('./weight-coach-manager');
-const weightCoach = createWeightCoachManager({ pushManager });
-voiceCall = createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneBridge, agentHubManager, personalMap, weightCoach, autoModelId: aiRouter.AUTO_MODEL_ID });
+const { createHealthAiCoach } = require('./health-ai-coach');
+const weightCoach = createWeightCoachManager({ pushManager, getHealthCoach: () => healthAiCoach });
+healthAiCoach = createHealthAiCoach({ pushManager, weightCoach, getVoiceCall: () => voiceCall, personalMap });
+voiceCall = createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneBridge, agentHubManager, personalMap, weightCoach, healthAiCoach, autoModelId: aiRouter.AUTO_MODEL_ID });
 const { createOverviewManager } = require('./overview-manager');
 const {
     createDashboardHubManager,
@@ -2401,7 +2404,8 @@ const server = http.createServer(async (req, res) => {
         // ── Personal Map OS: แผนที่ส่วนตัว (หมุด/กล้อง/ด่าน/ทริป/สแกนเส้นทาง/วางแผนออกเดินทาง) ──
         if (p.startsWith('/api/map/') && await personalMap.handle(req, res, p, url, { sendJson, readJsonBody })) return;
         if (p.startsWith('/api/pdf-studio/') && await pdfStudio.handle(req, res, p, url, { sendJson, readJsonBody, agentHub: agentHubManager })) return;
-        // ── Weight Coach: โปรแกรมลดน้ำหนัก (ถ่ายรูปอาหาร → AI คำนวณแคล, น้ำหนัก, ออกกำลังกาย, แจ้งเตือน) ──
+        // ── Weight Coach & Wahid Bio-Coach AI Engine ──
+        if (p.startsWith('/api/health-ai/') && await healthAiCoach.handle(req, res, p, url, { sendJson, readJsonBody })) return;
         if (p.startsWith('/api/weight/') && await weightCoach.handle(req, res, p, url, { sendJson, readJsonBody })) return;
         if (p === '/weight' || p === '/weight/') return await serveStatic(req, res, '/weight.html');
         if (p === '/map' || p === '/map/') return await serveStatic(req, res, '/map.html');
@@ -4852,6 +4856,9 @@ server.listen(PORT, HOST, () => {
         }
         if (weightCoach && typeof weightCoach.start === 'function') {
             weightCoach.start();
+        }
+        if (healthAiCoach && typeof healthAiCoach.start === 'function') {
+            healthAiCoach.start();
         }
     } catch (e) {
         log('Notice: Video Factory pump/scheduler startup skipped:', e.message);

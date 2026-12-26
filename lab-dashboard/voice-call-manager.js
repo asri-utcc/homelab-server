@@ -49,6 +49,8 @@ const TRIGGER_CATEGORY_MAP = {
     energyanomaly: 'energyAnomaly',
     health: 'healthAnomaly',
     healthanomaly: 'healthAnomaly',
+    healthcoach: 'healthAnomaly',
+    weightcoach: 'healthAnomaly',
     server: 'serverCritical',
     servercritical: 'serverCritical',
     crypto: 'cryptoAlert',
@@ -201,7 +203,7 @@ const SYSTEM_PROMPT = [
     '   - ตรวจสถานะเครื่อง CPU/RAM/Disk → เรียก get_lab_status',
     '   - ตรวจค่าไฟ PZEM → เรียก get_energy',
     '   - ตรวจความเร็วเดินทางปัจจุบัน (km/h) / ทิศทาง / ถนน / ถนนเส้นนี้วิ่งไปโผล่ที่เมืองไหน / พิกัด GPS สด → เรียก search_phone_data(source="location") ทันที (จะปิงพิกัดสดจากมือถือ คำนวณ Haversine km/h, ทิศเข็มทิศ, ชื่อถนน และตามเส้นทางถนนจริงจาก OSRM ว่าถนนเส้นนี้วิ่งไปโผล่ที่เมืองไหน พร้อม fallback อัตโนมัติ และให้รายงานเป็นประโยคธรรมชาติ เช่น "ความเร็ว 90 กม./ชม. บนทางหลวงหมายเลข 410 เส้นทางถนนเส้นนี้วิ่งไปโผล่ที่เบตง อีก 44 กม. ประมาณ 30 นาทีครับ")',
-    '   - ลดน้ำหนัก/อาหาร/แคลอรี่ → เรียก weight_coach: "วันนี้กินไปกี่แคล/เหลือกินได้เท่าไหร่" (action="status"), "เมื่อกี้กินข้าวมันไก่" (action="log_meal" text=สิ่งที่กิน), "ชั่งได้ 102.5" (action="log_weight" kg), "ดื่มน้ำไปแก้วนึง" (action="log_water"), "เล่นเวทเสร็จแล้ว/เดินมา 30 นาที" (action="log_workout"), "วันนี้เล่นท่าอะไร" (action="workout_plan") — ตอบสั้น ให้กำลังใจ ไม่ตำหนิเมื่อกินเกิน',
+    '   - ลดน้ำหนัก/อาหาร/แคลอรี่/โค้ช AI → เรียก weight_coach: "วันนี้กินไปกี่แคล/เหลือกินได้เท่าไหร่" (action="status"), "วิเคราะห์สุขภาพ/พฤติกรรม/ตักเตือนหน่อย" (action="ai_coach"), "หิวดึก/อยากกินขนมช่วยเบรกหน่อย" (action="craving_sos" craving=สิ่งที่อยาก), "เมื่อกี้กินข้าวหมกไก่" (action="log_meal" text=สิ่งที่กิน), "ชั่งได้ 102.5" (action="log_weight" kg), "ดื่มน้ำไปแก้วนึง" (action="log_water"), "เล่นเวทเสร็จแล้ว/เดินมา 30 นาที" (action="log_workout"), "วันนี้เล่นท่าอะไร" (action="workout_plan"), "เช็กนิสัยวันนี้" (action="habits" หรือ "log_habit") — ตอบสั้น กระชับ แนะนำเฉพาะอาหารฮาลาล ไม่ตำหนิแต่ตักเตือนอย่างห่วงใยครับ',
     '   - แผนที่ส่วนตัว (Personal Map) → เรียก personal_map ทันที: ข้างหน้ามีกล้อง/ด่านไหม (action="hazards_ahead"), เส้นทางไป/กลับจากเมืองไหนมีกล้องจับความเร็วหรือด่านตรวจตรงไหน (action="route_hazards" ใส่ to และ round_trip=true ถ้าถามขากลับด้วย), ต้องออกกี่โมงถึงจะไปถึงตามเวลา (action="plan_departure" ใส่ to + arrive_by "HH:MM" และ remind=true ถ้านายท่านอยากให้โทรเตือนตอนต้องออก), "จำจุดนี้ไว้ มีกล้อง/มีด่าน" (action="add_hazard_here" category=speed_camera|checkpoint|police_check|red_light_camera|hazard), "บันทึกตรงนี้เป็นบ้านญาติ/ร้านประจำ" (action="save_place_here"), ทริปย้อนหลัง (action="recent_trips"), จุดเสี่ยงรอบเมือง (action="nearby_pins" near=ชื่อเมือง), "แชร์ตำแหน่งให้ภรรยา/ครอบครัว 2 ชั่วโมง" (action="share_location" hours + label — ได้ลิงก์ที่หมดอายุเอง, ระบบส่งลิงก์เป็นแจ้งเตือนเข้ามือถือให้แล้ว และดู/คัดลอกได้ที่หน้า /map แท็บ 🔗 — ห้ามอ่าน URL ออกเสียง บอกแค่เวลาหมดอายุ), ยกเลิกแชร์ (action="revoke_share" token="all") — รายงานเป็นประโยคพูดสั้นๆ บอกระยะ กม. และชื่อจุด',
     '   - ตรวจสุขภาพ/แบตมือถือ/พิกัดล่าสุด/นาฬิกา → เรียก get_health_summary',
     '   - ค้นความจำส่วนตัว (MEMORY.md) / โน้ต Google Keep → เรียก search_notes',
@@ -394,12 +396,14 @@ const TOOL_DECLS = [
     },
     {
         name: 'weight_coach',
-        description: 'โค้ชลดน้ำหนักของนายท่าน: สรุปวันนี้ (แคลที่กิน/เหลือ, โปรตีน, ก้าวเดิน, น้ำ, น้ำหนักแนวโน้ม, วันที่คาดว่าถึงเป้า), บันทึกอาหารจากคำพูด (AI คำนวณแคล), บันทึกน้ำหนัก/น้ำ/การออกกำลังกาย, ดูท่าเวทวันนี้',
+        description: 'โค้ชลดน้ำหนักและ AI วิเคราะห์พฤติกรรมของนายท่าน: สรุปวันนี้, วิเคราะห์จุดเสี่ยงพฤติกรรม (ai_coach), โหมดหิวดึก SOS แนะนำเมนูฮาลาลทดแทน (craving_sos), บันทึกอาหาร/น้ำหนัก/น้ำ/การออกกำลัง/นิสัย (log_habit), ดูท่าเวทวันนี้',
         parameters: {
             type: 'OBJECT',
             properties: {
-                action: { type: 'STRING', enum: ['status', 'log_meal', 'log_weight', 'log_water', 'log_workout', 'workout_plan'], description: 'สิ่งที่ต้องการ' },
-                text: { type: 'STRING', description: 'สิ่งที่กิน (log_meal) เช่น "ข้าวมันไก่ 1 จาน กับชาเย็น"' },
+                action: { type: 'STRING', enum: ['status', 'ai_coach', 'craving_sos', 'log_meal', 'log_weight', 'log_water', 'log_workout', 'workout_plan', 'habits', 'log_habit'], description: 'สิ่งที่ต้องการ' },
+                text: { type: 'STRING', description: 'สิ่งที่กิน (log_meal) หรือข้อมูลประกอบ' },
+                craving: { type: 'STRING', description: 'สิ่งที่อยากกิน (craving_sos) เช่น "ชาเย็น" หรือ "ข้าวเหนียวทุเรียน"' },
+                habit_key: { type: 'STRING', description: 'คีย์นิสัยที่ทำสำเร็จ (log_habit) เช่น sleep_before_0030, water_before_meal, protein_first, walk_after_dinner' },
                 meal_type: { type: 'STRING', enum: ['breakfast', 'lunch', 'dinner', 'snack', 'drink'], description: 'มื้อ (ไม่ใส่ = เดาจากเวลา)' },
                 kg: { type: 'NUMBER', description: 'น้ำหนัก กก. (log_weight)' },
                 ml: { type: 'INTEGER', description: 'ปริมาณน้ำ มล. (log_water) ค่าเริ่มต้น 250' },
@@ -987,7 +991,7 @@ function computePrayerTimesBangkok(lat = 6.3530, lng = 101.5137, nowDate = new D
     };
 }
 
-function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneBridge = null, agentHubManager = null, personalMap = null, weightCoach = null, autoModelId = 'auto' } = {}) {
+function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneBridge = null, agentHubManager = null, personalMap = null, weightCoach = null, healthAiCoach = null, autoModelId = 'auto' } = {}) {
     const callLog = createVoiceCallLog();
     let tasks = [];
     try { tasks = JSON.parse(fs.readFileSync(TASKS_FILE, 'utf8')); } catch (_) {}
@@ -1229,6 +1233,20 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneB
                 lastSeenAt: fmtThaiTime(d.last_seen_at),
             })) : [],
             counts: ov.counts || null,
+            weightCoach: (weightCoach && typeof weightCoach.brief === 'function') ? (() => { try { return weightCoach.brief(); } catch (_) { return null; } })() : null,
+            aiCoach: (healthAiCoach && typeof healthAiCoach.buildDashboard === 'function') ? (() => {
+                try {
+                    const d = healthAiCoach.buildDashboard();
+                    return {
+                        readinessScore: d.readiness.score,
+                        grade: d.readiness.grade,
+                        avgBedtimeHm: d.forensics.sleep.avgBedtimeHm,
+                        sleepDebtHours7d: d.forensics.sleep.sleepDebtHours7d,
+                        topRisk: d.risks[0] ? `${d.risks[0].title} (${d.risks[0].metric})` : null,
+                        nextActionNow: d.aiAnalysis && d.aiAnalysis.nextActionNow ? d.aiAnalysis.nextActionNow.title : null,
+                    };
+                } catch (_) { return null; }
+            })() : null,
         };
         healthCache = { at: Date.now(), value: val };
         return val;
@@ -1668,12 +1686,19 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneB
         ]);
 
         const parts = [];
-        // 1) Sleep & Health
-        if (healthRes && healthRes.ok && healthRes.today && healthRes.today.sleep && Number(healthRes.today.sleep.duration_min) > 0) {
-            const mins = healthRes.today.sleep.duration_min;
+        // 1) Sleep, Weight & Health Coach
+        if (healthRes && healthRes.ok && healthRes.today && healthRes.today.sleep && Number(healthRes.today.sleep.duration_min || healthRes.today.sleep.durationMin) > 0) {
+            const mins = healthRes.today.sleep.duration_min || healthRes.today.sleep.durationMin;
             const h = Math.floor(mins / 60);
             const m = mins % 60;
             parts.push(`เมื่อคืนนอนไป ${h} ชั่วโมง ${m} นาที`);
+        }
+        if (healthRes && healthRes.ok && healthRes.weightCoach) {
+            const wc = healthRes.weightCoach;
+            parts.push(`น้ำหนักแนวโน้ม ${wc.currentKg} กก. เป้าวันนี้ ${wc.targetKcal} แคลอรี โปรตีน ${wc.proteinTarget} กรัม`);
+        }
+        if (healthRes && healthRes.ok && healthRes.aiCoach && healthRes.aiCoach.nextActionNow) {
+            parts.push(`ภารกิจสุขภาพแรกวันนี้: ${healthRes.aiCoach.nextActionNow}`);
         }
         // 2) Weather & Prayer
         if (wpRes && wpRes.ok) {

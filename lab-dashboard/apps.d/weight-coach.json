@@ -1,24 +1,24 @@
 {
   "id": "weight-coach",
-  "label": "Weight Coach (โค้ชลดน้ำหนัก)",
+  "label": "Weight Coach (โค้ชลดน้ำหนักมือถือ)",
   "emoji": "🥗",
   "icon": "auto",
   "group": "Personal & Smart Home",
   "url": "/weight",
-  "description": "โปรแกรมลดน้ำหนักของนายท่าน: ถ่ายรูปอาหารให้ AI คำนวณแคลอรี่/โปรตีน, เป้าแคลอรี่ที่ปรับตามน้ำหนักจริง (Adaptive TDEE), กราฟน้ำหนัก+แนวโน้ม+วันถึงเป้า, โปรแกรมเวทที่บ้าน 12 สัปดาห์, เป้าก้าวเดินจากนาฬิกา, แต้ม/สตรีค/เหรียญ และแจ้งเตือนเข้ามือถือ",
-  "version": "1.0.0",
+  "description": "โค้ชลดน้ำหนักฉบับพกพา: ถ่ายรูปอาหารให้ AI คำนวณแคล/โปรตีน, เชื่อมเครื่องชั่ง Xiaomi S400 BLE 12 ค่า, โค้ช AI เตือนพฤติกรรม+โทรเตือน, โหมดหิวดึก SOS แอนิเมชันหายใจ, แก้วน้ำแอนิเมชัน และสตูดิโอท่าเวทถนอมเข่าแอนิเมชัน 12 สัปดาห์",
+  "version": "2.0.0",
   "embed": false,
   "family": false,
   "healthCheck": { "url": "/api/weight/settings" },
   "entryPoints": [
-    { "label": "Weight Coach", "url": "/weight", "type": "ui" },
+    { "label": "Weight Coach Mobile", "url": "/weight", "type": "ui" },
+    { "label": "Wahid Bio-OS Full Hub", "url": "/health", "type": "ui" },
     { "label": "Today API", "url": "/api/weight/today", "type": "api" }
   ],
   "functions": [
-    { "name": "AI Food Estimate", "description": "รูปหรือข้อความอาหาร → รายการ/กรัม/kcal/โปรตีน (Gemini Vision, รู้จักอาหารไทย)", "endpoint": "/api/weight/estimate", "method": "POST" },
-    { "name": "Meal Log", "description": "บันทึก/แก้ไข/ลบมื้ออาหาร", "endpoint": "/api/weight/meals", "method": "POST" },
-    { "name": "Weight Log", "description": "บันทึกน้ำหนัก/รอบเอว (รับจาก Health Connect อัตโนมัติด้วย)", "endpoint": "/api/weight/weights", "method": "POST" },
-    { "name": "Workout Log", "description": "บันทึกการออกกำลังกาย", "endpoint": "/api/weight/workouts", "method": "POST" },
-    { "name": "Weekly Report", "description": "สรุปสัปดาห์: วันบันทึก, อยู่ในเป้า, ออกกำลัง, แนวโน้มน้ำหนัก", "endpoint": "/api/weight/weekly", "method": "GET" }
+    { "name": "AI Food Estimate", "description": "รูปหรือข้อความอาหาร → รายการ/กรัม/kcal/โปรตีน (Gemini Vision, รู้จักอาหารไทย/ใต้)", "endpoint": "/api/weight/estimate", "method": "POST" },
+    { "name": "Meal Log", "description": "บันทึก/แก้ไข/ลบมื้ออาหาร พร้อมตรวจเตือนมื้อดึก/เกินเป้าอัตโนมัติ", "endpoint": "/api/weight/meals", "method": "POST" },
+    { "name": "Weight & S400 Scale", "description": "บันทึกน้ำหนัก/รอบเอว + รับค่า BLE impedance 12 องค์ประกอบจาก Xiaomi S400", "endpoint": "/api/weight/weights", "method": "POST" },
+    { "name": "AI Behavioral Coach & Calls", "description": "วิเคราะห์พฤติกรรม, โหมดหิวดึก SOS และให้วาฮิดโทรโค้ชทันที", "endpoint": "/api/health-ai/dashboard", "method": "GET" }
   ]
 }

@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#06090e">
-<title>โค้ชลดน้ำหนัก — วาฮิด Homelab</title>
+<title>โค้ชลดน้ำหนัก — วาฮิด Bio-OS (โหมดมือถือ)</title>
+<script src="/health-device-mode.js?v=20261226-1"></script>
 <link rel="stylesheet" href="/fonts/bio-fonts.css">
 <script src="/lab-ux.js?v=20261216-1" defer></script>
 <script src="/health-animations.js?v=20261226-3"></script>
@@ -31,12 +32,47 @@
   .head p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
   .head a { margin-left: auto; color: #6EE7B7; text-decoration: none; font-size: 12px; font-weight: 700; white-space: nowrap; flex: none;
     padding: 6px 12px; border-radius: 999px; background: rgba(16,217,152,0.12); border: 1px solid rgba(16,217,152,0.35); }
-  .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; gap: 4px; padding: 8px 10px calc(10px + env(safe-area-inset-bottom));
+  .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; gap: 3px; padding: 7px 6px calc(9px + env(safe-area-inset-bottom));
     background: rgba(8,12,21,0.96); backdrop-filter: blur(14px); border-top: 1px solid var(--border); justify-content: center; }
-  .tab { flex: 1; max-width: 140px; min-height: 50px; border: 0; background: transparent; color: var(--muted); border-radius: 12px;
-    padding: 6px 2px; font-size: 11.5px; font-weight: 700; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-family: inherit; }
-  .tab b { font-size: 19px; }
+  .tab { flex: 1; max-width: 112px; min-height: 52px; border: 0; background: transparent; color: var(--muted); border-radius: 12px;
+    padding: 5px 2px; font-size: 11px; font-weight: 700; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-family: inherit; white-space: nowrap; }
+  .tab b { font-size: 18px; line-height: 1.1; }
   .tab.active { color: var(--emerald); background: rgba(16,217,152,0.13); }
+  .native-bar { display: none; gap: 8px; margin-bottom: 10px; }
+  html.is-native .native-bar, html.in-homelab-android .native-bar { display: flex; }
+  .mode-badge { display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; font-weight: 700; padding: 2px 7px; border-radius: 999px;
+    background: rgba(16,217,152,0.14); color: #6EE7B7; border: 1px solid rgba(16,217,152,0.32); vertical-align: middle; }
+  .mode-seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
+  .mode-seg button { min-height: 44px; padding: 7px 6px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface);
+    color: var(--muted); font-size: 12px; font-weight: 700; cursor: pointer; font-family: inherit; line-height: 1.25; }
+  .mode-seg button.on { background: rgba(16,217,152,0.16); border-color: var(--emerald); color: #6EE7B7; }
+  .bio-proto-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .bio-proto-btn { text-align: left; padding: 11px; border-radius: 13px; border: 1px solid var(--border); background: var(--surface);
+    color: var(--ink); cursor: pointer; font-family: inherit; display: flex; flex-direction: column; gap: 3px; min-height: 68px; }
+  .bio-proto-btn:active { transform: scale(0.98); border-color: var(--emerald); }
+  .bio-proto-btn b { font-size: 12.5px; }
+  .bio-proto-btn small { font-size: 11px; color: var(--muted); line-height: 1.35; }
+  .subbar-m { margin-bottom: 7px; }
+  .subbar-m:last-child { margin-bottom: 0; }
+  .subbar-m .t { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-bottom: 3px; }
+  .subbar-m .t b { color: var(--ink); font-family: var(--font-display); }
+  .habit-m { display: flex; align-items: flex-start; gap: 10px; padding: 9px 10px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); margin-bottom: 7px; }
+  .habit-m.done { border-color: rgba(16,217,152,0.45); background: rgba(16,217,152,0.08); }
+  .habit-m button.chk { width: 26px; height: 26px; border-radius: 8px; flex: none; border: 2px solid rgba(148,163,184,0.45); background: transparent;
+    color: #031A12; font-weight: 900; font-size: 14px; cursor: pointer; display: grid; place-items: center; }
+  .habit-m.done button.chk { background: var(--emerald); border-color: var(--emerald); }
+  .chat-m-log { max-height: 240px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 13px; background: var(--surface); border: 1px solid var(--border); margin-bottom: 8px; }
+  .chat-m-msg { padding: 8px 11px; border-radius: 12px; font-size: 12.5px; line-height: 1.55; max-width: 92%; }
+  .chat-m-msg.assistant { background: var(--surface-2); border: 1px solid rgba(16,217,152,0.22); align-self: flex-start; }
+  .chat-m-msg.user { background: rgba(56,189,248,0.16); border: 1px solid rgba(56,189,248,0.34); align-self: flex-end; }
+  .risk-m { padding: 9px 11px; border-radius: 12px; background: var(--surface); border-left: 3px solid var(--amber); margin-bottom: 7px; font-size: 12.5px; }
+  .risk-m.crit { border-left-color: var(--rose); background: rgba(244,79,109,0.07); }
+  .risk-m.ok { border-left-color: var(--emerald); background: rgba(16,217,152,0.07); }
+  .hub-links { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 7px; }
+  .hub-link { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; text-align: center;
+    padding: 10px 6px; border-radius: 13px; background: var(--surface); border: 1px solid var(--border); color: var(--ink);
+    text-decoration: none; font-size: 11.5px; font-weight: 700; min-height: 58px; }
+  .hub-link b { font-size: 18px; }
   .sec { display: none; }
   .sec.active { display: block; }
   .card { background: var(--surface-2); border: 1px solid var(--border); border-radius: 18px; padding: 14px 15px; margin-bottom: 12px; }
@@ -122,8 +158,8 @@
   .preview { width: 100%; max-height: 220px; object-fit: cover; border-radius: 14px; margin-bottom: 8px; }
   .spinner { display: inline-block; width: 16px; height: 16px; border: 2px solid rgba(255,255,255,0.25); border-top-color: var(--cyan); border-radius: 50%; animation: sp 0.8s linear infinite; vertical-align: middle; }
   @keyframes sp { to { transform: rotate(360deg); } }
-  .toast { position: fixed; left: 50%; bottom: 86px; transform: translateX(-50%); background: #0f2a20; border: 1px solid var(--emerald); color: #d1fae5;
-    padding: 9px 14px; border-radius: 12px; font-size: 13px; z-index: 80; display: none; max-width: 90vw; text-align: center; }
+  .toast { position: fixed; left: 50%; bottom: 82px; transform: translateX(-50%); background: rgba(12,24,20,0.96); border: 1px solid rgba(16,217,152,0.55); color: #d1fae5;
+    padding: 9px 14px; border-radius: 13px; font-size: 12.5px; font-weight: 600; z-index: 80; display: none; width: max-content; max-width: calc(100vw - 24px); text-align: center; box-shadow: 0 12px 30px rgba(0,0,0,0.55); }
   .warn { border-color: rgba(245,158,11,0.45); background: rgba(245,158,11,0.08); }
   .days { display: flex; gap: 4px; }
   .days button { flex: 1; padding: 7px 0; border-radius: 9px; border: 1px solid var(--border); background: var(--surface); color: var(--muted); font-weight: 700; cursor: pointer; }
@@ -135,8 +171,16 @@
 <div class="wrap">
   <div class="head">
     <div class="ico">🥗</div>
-    <div><h1>โค้ชลดน้ำหนัก</h1><p id="subtitle">กำลังโหลด…</p></div>
-    <a href="/health">🧬 Bio-OS</a>
+    <div style="min-width:0;flex:1;">
+      <h1>โค้ชลดน้ำหนัก <span class="mode-badge" id="mobileModeBadge">📱 โหมดมือถือ</span></h1>
+      <p id="subtitle" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">กำลังโหลด…</p>
+    </div>
+    <a id="btnFullHub" href="/health?view=desktop">🧬 ศูนย์เต็ม</a>
+  </div>
+  <div class="native-bar" id="nativeQuickBar">
+    <button type="button" class="btn sm cy" style="flex:1;" onclick="triggerNativeSync()">🔄 ซิงก์นาฬิกา</button>
+    <button type="button" class="btn sm" style="flex:1;" onclick="requestNativeHc()">🩺 Health Connect</button>
+    <button type="button" class="btn sm ghost" onclick="openNativeAppSettings()">⚙️</button>
   </div>
 
   <!-- ── วันนี้ ── -->
@@ -202,6 +246,92 @@
     <div class="card"><h3>💡 เคล็ดลับวันนี้</h3><div class="tip" id="tip"></div></div>
   </section>
 
+  <!-- ── Bio-OS AI & แอนิเมชัน ── -->
+  <section class="sec" id="sec-bio">
+    <div class="card" style="padding:12px;">
+      <div class="row" style="justify-content:space-between;margin-bottom:8px;">
+        <h3 style="margin:0;">🧬 หุ่นจำลอง Bio-Twin &amp; คลื่นหัวใจ ECG</h3>
+        <span class="mode-badge" id="bioReadinessBadge">Readiness —</span>
+      </div>
+      <div id="mobileBioTwin"></div>
+    </div>
+
+    <div class="card" id="bioReadinessCard">
+      <h3>📊 ความพร้อมระบบเผาผลาญ (Metabolic Readiness) <small id="bioAiGrade"></small></h3>
+      <div id="bioHeadline" style="font-size:13.5px;font-weight:700;line-height:1.5;margin-bottom:8px;">กำลังเชื่อมต่อเครื่องยนต์ Bio-OS AI…</div>
+      <div id="bioSubbars" style="margin-bottom:10px;"></div>
+      <div id="bioMission" style="display:none;padding:10px 12px;border-radius:12px;background:rgba(16,217,152,0.10);border:1px solid rgba(16,217,152,0.32);margin-bottom:8px;font-size:12.5px;line-height:1.5;"></div>
+      <div id="bioWarn" style="display:none;padding:10px 12px;border-radius:12px;background:rgba(245,176,65,0.09);border:1px solid rgba(245,176,65,0.32);margin-bottom:10px;font-size:12.5px;line-height:1.5;"></div>
+      <div class="row" style="gap:6px;">
+        <button type="button" class="btn sm pri" style="flex:1;" id="btnMobAnalyze" onclick="runMobileDeepAnalyze()">🤖 วิเคราะห์ลึกด้วย AI</button>
+        <button type="button" class="btn sm" style="background:rgba(244,79,109,0.16);border-color:rgba(244,79,109,0.45);color:#fda4af" onclick="openWeightSos()">🆘 หิวดึก SOS</button>
+        <button type="button" class="btn sm cy" onclick="wahidCallCoach()">📞 โทร</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>🧠 ศูนย์ปฏิบัติการ AI เฉพาะทาง <small>แตะ 1 ครั้ง</small></h3>
+      <div class="bio-proto-grid">
+        <button type="button" class="bio-proto-btn" onclick="openMobileProtocol('meal_architect', '🥗 สถาปนิกมื้อ GLP-1 ฮาลาล')">
+          <b>🥗 จัดมื้อ GLP-1 ฮาลาล</b>
+          <small>คำนวณตามงบแคล+โปรตีน + ลำดับการกิน</small>
+        </button>
+        <button type="button" class="bio-proto-btn" onclick="openMobileProtocol('lapse_recovery', '🛡️ กู้คืน 72 ชม. หลังหลุดกิน')">
+          <b>🛡️ กู้หลังหลุดกิน 72 ชม.</b>
+          <small>ปรับสมดุล CBT-OB ไม่อดลงโทษ</small>
+        </button>
+        <button type="button" class="bio-proto-btn" onclick="openMobileProtocol('plateau_breaker', '🔬 ทะลุจุดตัน & MATADOR')">
+          <b>🔬 ทะลุจุดตัน MATADOR</b>
+          <small>ตรวจ Metabolic Adaptation &amp; Refeed</small>
+        </button>
+        <button type="button" class="bio-proto-btn" onclick="openMobileProtocol('sleep_reset', '🌙 รีเซ็ตเวลานอน 7 วัน')">
+          <b>🌙 รีเซ็ตเวลานอน 7 วัน</b>
+          <small>ดึงเวลานอนลดฮอร์โมนหิว Ghrelin</small>
+        </button>
+      </div>
+    </div>
+
+    <div class="card" id="bioRisksCard" style="display:none;">
+      <h3>🚨 เรดาร์จุดรั่วพฤติกรรม 14 วัน</h3>
+      <div id="bioRisksList"></div>
+    </div>
+
+    <div class="card" id="bioCircadianCard">
+      <h3>🕰️ นาฬิกาชีวภาพ &amp; กราฟฮอร์โมน 24 ชม.</h3>
+      <div id="mobileCircadian"></div>
+    </div>
+
+    <div class="card" id="bioHabitsCard">
+      <h3>✅ พันธสัญญานิสัยรายวัน <small id="bioHabitsPill">0/0</small></h3>
+      <div id="mobileHabitsList"></div>
+    </div>
+
+    <div class="card">
+      <h3>💬 คุยกับพ่อบ้านวาฮิด (AI โค้ชสุขภาพ)</h3>
+      <div class="chat-m-log" id="mobChatLog">
+        <div class="chat-m-msg assistant">🎩 สวัสดีครับนายท่าน ถามเรื่องเมนูฮาลาล แคลอรี การนอน หรือเวทได้เลยครับ บ่าวเห็นข้อมูลจริงจากนาฬิกาและเครื่องชั่งครบแล้ว</div>
+      </div>
+      <div class="chips" style="margin-bottom:8px;">
+        <button type="button" class="chip" onclick="sendMobileChat('มื้อเย็นนี้กินอะไรดีให้ไม่เกินงบและอิ่มนาน?')">🍛 มื้อเย็นอิ่มนาน</button>
+        <button type="button" class="chip" onclick="sendMobileChat('ทำไมช่วงนี้หิวดึกบ่อย แก้ยังไงดี?')">🌙 แก้หิวดึก</button>
+        <button type="button" class="chip" onclick="sendMobileChat('สรุปจุดที่ต้องแก้ด่วนที่สุดวันนี้ 1 ข้อ')">🎯 แก้ด่วนวันนี้</button>
+      </div>
+      <div class="row" style="flex-wrap:nowrap;">
+        <input id="mobChatInput" placeholder="ถามวาฮิดได้เลย…" onkeydown="if(event.key==='Enter')sendMobileChat()">
+        <button type="button" class="btn sm pri" id="mobChatSend" onclick="sendMobileChat()">ส่ง</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>🧭 เครื่องมือขั้นสูงในศูนย์ Bio-OS เต็ม</h3>
+      <div class="hub-links">
+        <a class="hub-link" href="/health?view=desktop#calls"><b>📞</b>โทรเตือน &amp; If-Then</a>
+        <a class="hub-link" href="/health?view=desktop#vault"><b>🗺️</b>แผนที่ GPS &amp; อุปกรณ์</a>
+        <a class="hub-link" href="/health?view=desktop#settings"><b>⚙️</b>ตั้งค่า 8 หมวด</a>
+      </div>
+    </div>
+  </section>
+
   <!-- ── น้ำหนัก ── -->
   <section class="sec" id="sec-weight">
     <div class="card" id="scaleCard"></div>
@@ -264,9 +394,19 @@
     <div class="card warn" id="ageWarn" style="display:none">⚠️ ยังไม่รู้อายุของนายท่าน (วันเกิดในโปรไฟล์ไม่ถูกต้อง) ระบบใช้ 35 ปีไปก่อน — กรุณากรอกอายุด้านล่างเพื่อให้แคลอรี่แม่นขึ้นครับ</div>
 
     <div class="card" id="presetCard">
-      <h3>⚡ สูตรตั้งค่าด่วน 1 คลิก <a href="/health#settings" style="margin-left:auto;font-size:11.5px;color:var(--cyan);text-decoration:none;font-weight:700">ตั้งค่าขั้นสูงทั้งหมด ↗</a></h3>
+      <h3>⚡ สูตรตั้งค่าด่วน 1 คลิก <a href="/health?view=desktop#settings" style="margin-left:auto;font-size:11.5px;color:var(--cyan);text-decoration:none;font-weight:700">ตั้งค่าขั้นสูงทั้งหมด ↗</a></h3>
       <div class="chips" id="wPresets" style="margin-bottom:8px"></div>
       <div class="row" id="wPauseRow"></div>
+    </div>
+
+    <div class="card" id="displayModeCard">
+      <h3>📱 โหมดการแสดงผล (มือถือ / คอมพิวเตอร์) <small id="deviceDetectStatus" style="color:var(--emerald)">อัตโนมัติ</small></h3>
+      <div class="muted" id="deviceDetectDesc" style="line-height:1.5;">ระบบตรวจจับอุปกรณ์ให้อัตโนมัติ: เปิดบนมือถือเข้าโหมดมือถือ, เปิดบนคอมพิวเตอร์เข้าศูนย์เต็ม Bio-OS ครับนายท่าน</div>
+      <div class="mode-seg" id="displayModeSeg">
+        <button type="button" data-view-pref="auto" onclick="setDisplayPref('auto')">🤖 อัตโนมัติ<br><span style="font-size:10px;opacity:.8;">แนะนำ</span></button>
+        <button type="button" data-view-pref="mobile" onclick="setDisplayPref('mobile')">📱 มือถือเสมอ<br><span style="font-size:10px;opacity:.8;">หน้านี้</span></button>
+        <button type="button" data-view-pref="desktop" onclick="setDisplayPref('desktop')">🖥️ ศูนย์เต็มเสมอ<br><span style="font-size:10px;opacity:.8;">/health</span></button>
+      </div>
     </div>
 
     <div class="card">
@@ -362,7 +502,7 @@
         <button class="btn" onclick="testNotify()">🧪 ทดสอบ</button>
       </div>
       <div style="margin-top:8px">
-        <a class="btn ghost" href="/health#settings" style="display:block;text-align:center;text-decoration:none">⚙️ เปิดศูนย์ตั้งค่าขั้นสูง (กฎ 9 ข้อ · ช่วงงดรบกวน · แก้ไขนิสัย · Export JSON)</a>
+        <a class="btn ghost" href="/health?view=desktop#settings" style="display:block;text-align:center;text-decoration:none">⚙️ เปิดศูนย์ตั้งค่าขั้นสูง (กฎ 9 ข้อ · ช่วงงดรบกวน · แก้ไขนิสัย · Export JSON)</a>
       </div>
     </div>
     <div class="card muted" style="line-height:1.6">
@@ -374,6 +514,7 @@
 
 <nav class="tabs">
   <button class="tab active" data-sec="today"><b>🍽️</b>วันนี้</button>
+  <button class="tab" data-sec="bio"><b>🧬</b>Bio-OS</button>
   <button class="tab" data-sec="weight"><b>⚖️</b>น้ำหนัก</button>
   <button class="tab" data-sec="move"><b>🏋️</b>ออกกำลัง</button>
   <button class="tab" data-sec="plan"><b>🎯</b>แผน</button>
@@ -411,9 +552,87 @@ function showTab(name) {
   document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x === b));
   document.querySelectorAll('.sec').forEach((s) => s.classList.toggle('active', s.id === `sec-${name}`));
   window.scrollTo(0, 0);
+  if (D) {
+    if (name === 'bio') setTimeout(renderBioCanvases, 30);
+    if (name === 'weight') setTimeout(renderWeightChart, 30);
+    if (name === 'move') setTimeout(renderMove, 30);
+  }
 }
 document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => { showTab(b.dataset.sec); history.replaceState(null, '', `#${b.dataset.sec}`); }));
 if (location.hash) showTab(location.hash.slice(1));
+
+function initDeviceModeUi() {
+  const dm = window.WahidDeviceMode;
+  if (!dm) return;
+  const info = dm.getInfo();
+  const badge = $('mobileModeBadge');
+  if (badge) {
+    if (info.isNativeAndroid) badge.textContent = '📱 แอป Android';
+    else if (info.isMobile) badge.textContent = info.pref === 'auto' ? '📱 มือถืออัตโนมัติ' : '📱 โหมดมือถือ';
+    else badge.textContent = '📱 พรีวิวมือถือ';
+  }
+  const fullBtn = $('btnFullHub');
+  if (fullBtn) {
+    fullBtn.href = '/health?view=desktop';
+    fullBtn.textContent = info.isDesktop ? '🖥️ ศูนย์เต็ม' : '🧬 ศูนย์เต็ม';
+  }
+  const st = $('deviceDetectStatus');
+  if (st) {
+    const devLbl = info.isNativeAndroid ? 'แอป Homelab Android' : (info.isMobile ? 'มือถือ' : 'คอมพิวเตอร์');
+    const prefLbl = info.pref === 'auto' ? 'อัตโนมัติ' : (info.pref === 'mobile' ? 'มือถือเสมอ' : 'ศูนย์เต็มเสมอ');
+    st.textContent = `${devLbl} · ${prefLbl}`;
+  }
+  const desc = $('deviceDetectDesc');
+  if (desc) {
+    desc.textContent = info.isMobile
+      ? 'ตรวจพบว่านายท่านเปิดบนมือถือ ระบบจึงปรับเข้าโหมดมือถือให้อัตโนมัติครับ — เลือกปรับถาวรด้านล่างได้ทุกเมื่อ'
+      : 'ตรวจพบว่านายท่านเปิดบนคอมพิวเตอร์ (กำลังดูโหมดมือถือ) — กด "🖥️ ศูนย์เต็ม" ด้านบนเพื่อกลับหน้า Bio-OS เต็มได้ทันทีครับ';
+  }
+  document.querySelectorAll('#displayModeSeg button').forEach((btn) => {
+    btn.classList.toggle('on', btn.dataset.viewPref === info.pref);
+  });
+  if (dm.consumeAutoSwitchToast()) {
+    setTimeout(() => toast('📱 ตรวจพบมือถือ — ปรับเป็นโหมดมือถือให้อัตโนมัติแล้วครับนายท่าน', 3600), 350);
+  }
+}
+
+function setDisplayPref(pref) {
+  const dm = window.WahidDeviceMode;
+  if (!dm) return;
+  dm.setPref(pref);
+  initDeviceModeUi();
+  if (pref === 'desktop') {
+    toast('🖥️ ตั้งค่าเปิดศูนย์เต็ม Bio-OS เสมอ — กำลังสลับหน้าครับ…', 1800);
+    setTimeout(() => dm.navigateToDesktop(), 350);
+  } else if (pref === 'auto') {
+    toast('🤖 ตั้งเป็นโหมดอัตโนมัติแล้วครับ (มือถือ → โหมดมือถือ · คอมฯ → ศูนย์เต็ม)');
+  } else {
+    toast('📱 ตั้งค่าเปิดโหมดมือถือเสมอเรียบร้อยครับ');
+  }
+}
+
+function triggerNativeSync() {
+  if (window.HomelabAndroid && typeof window.HomelabAndroid.triggerSyncNow === 'function') {
+    window.HomelabAndroid.triggerSyncNow();
+    toast('🔄 สั่งซิงก์ข้อมูลนาฬิกาและสุขภาพแล้วครับ — รอสักครู่…');
+    setTimeout(load, 12000);
+  } else {
+    load();
+    toast('🔄 อัปเดตข้อมูลล่าสุดแล้วครับ');
+  }
+}
+function requestNativeHc() {
+  if (window.HomelabAndroid && typeof window.HomelabAndroid.requestHealthConnectPermissions === 'function') {
+    window.HomelabAndroid.requestHealthConnectPermissions();
+  } else {
+    toast('ฟีเจอร์นี้ใช้งานได้บนแอป Homelab Android ครับ');
+  }
+}
+function openNativeAppSettings() {
+  if (window.HomelabAndroid && typeof window.HomelabAndroid.openAppSettings === 'function') {
+    window.HomelabAndroid.openAppSettings();
+  }
+}
 
 async function load() {
   try {
@@ -463,7 +682,178 @@ function render() {
   $('stepsNote').textContent = need > 0 ? `ขาด ${fmt(need)} ก้าว ≈ เดินเร็ว ${Math.ceil(need / 110)} นาที` : 'ถึงเป้าแล้ว 🎉';
   $('tip').textContent = D.tip;
 
-  renderWeight(); renderMove(); renderPlan();
+  renderBioTab(); renderWeight(); renderMove(); renderPlan();
+}
+
+function renderBioCanvases() {
+  if (!D || !window.WahidBioAnim) return;
+  const p = D.progress;
+  const latestBody = (D.weightLogs || []).find((x) => x.body)?.body || null;
+  const ov = AI_DASH && AI_DASH.overview;
+  const f = AI_DASH && AI_DASH.forensics;
+  const latestHr = ov?.today?.heartRate?.latest || latestBody?.heartRate || f?.sensors?.hrHistoricalAvg || 76;
+  if ($('mobileBioTwin')) {
+    WahidBioAnim.renderBioTwin($('mobileBioTwin'), {
+      currentKg: p.currentKg,
+      startKg: p.startKg,
+      goalKg: p.goalKg,
+      heightCm: D.settings.heightCm,
+      fatPct: latestBody ? latestBody.fatPct : null,
+      muscleKg: latestBody ? latestBody.muscleKg : null,
+      visceralFat: latestBody ? latestBody.visceralFat : null,
+      heartRate: latestHr,
+      targetWeeklyKg: D.targets.expectedWeeklyKg,
+      science: AI_DASH ? AI_DASH.science : null,
+      sleep: (f && f.sleep) || {},
+    });
+  }
+  if ($('mobileCircadian') && f && f.sleep) {
+    WahidBioAnim.renderCircadianDial($('mobileCircadian'), {
+      avgBedMin: f.sleep.avgBedMin,
+      avgWakeMin: f.sleep.avgWakeMin,
+      bedtimeTarget: AI_DASH?.coachSettings?.bedtimeTarget || '23:30',
+      lastNightMin: f.sleep.lastNightMin,
+      nights: f.sleep.nights || [],
+      science: AI_DASH ? AI_DASH.science : null,
+    });
+  } else if ($('mobileCircadian') && !AI_DASH) {
+    $('mobileCircadian').innerHTML = '<div class="muted" style="padding:8px 0;">กำลังรอข้อมูลนาฬิกา REDMI Watch 6 จากเครื่องยนต์ Bio-OS AI…</div>';
+  }
+}
+
+function renderBioTab() {
+  if (!D) return;
+  const isBioActive = $('sec-bio')?.classList.contains('active');
+  if (isBioActive) renderBioCanvases();
+
+  if (!AI_DASH) {
+    if ($('bioReadinessBadge')) $('bioReadinessBadge').textContent = 'รออุ่นเครื่อง AI';
+    if ($('bioHeadline')) $('bioHeadline').textContent = 'ข้อมูลพื้นฐานน้ำหนักและแคลอรีพร้อมใช้งาน — ระบบ Bio-OS AI กำลังรอเชื่อมต่อเซิร์ฟเวอร์รุ่นล่าสุดครับนายท่าน';
+    if ($('bioSubbars')) $('bioSubbars').innerHTML = '';
+    if ($('mobileHabitsList')) $('mobileHabitsList').innerHTML = '<div class="muted">พันธสัญญานิสัยจะปรากฏทันทีเมื่อเชื่อมต่อ Bio-OS AI สำเร็จครับ</div>';
+    return;
+  }
+
+  const r = AI_DASH.readiness || { score: 0, grade: '—', breakdown: {} };
+  const ai = AI_DASH.aiAnalysis || {};
+  const risks = AI_DASH.risks || [];
+  const habits = AI_DASH.habits || [];
+
+  if ($('bioReadinessBadge')) $('bioReadinessBadge').textContent = `Readiness ${r.score}/100`;
+  if ($('bioAiGrade')) $('bioAiGrade').textContent = `เกรด ${r.grade}`;
+  if ($('bioHeadline')) $('bioHeadline').textContent = ai.headline || `คะแนนความพร้อมวันนี้ ${r.score}/100 (เกรด ${r.grade})`;
+
+  const subLabels = [
+    ['sleep', '🌙 การนอนหลับ', '#8B85FF'],
+    ['circadian', '🕰️ เวลานอน Circadian', '#38BDF8'],
+    ['nutrition', '🍽️ โภชนาการ & โปรตีน', '#10D998'],
+    ['activity', '🚶 ก้าวเดิน & เวท', '#F5B041'],
+    ['hydration', '💧 น้ำดื่ม', '#38BDF8'],
+  ];
+  if ($('bioSubbars')) {
+    $('bioSubbars').innerHTML = subLabels.map(([k, lbl, col]) => {
+      const val = Math.round((r.breakdown && r.breakdown[k]) || 0);
+      return `<div class="subbar-m"><div class="t"><span>${lbl}</span><b>${val}%</b></div><div class="bar"><i style="width:${val}%;background:${col}"></i></div></div>`;
+    }).join('');
+  }
+
+  const mBox = $('bioMission');
+  if (mBox) {
+    if (ai.nextActionNow && ai.nextActionNow.title) {
+      mBox.style.display = '';
+      mBox.innerHTML = `<div style="font-size:11.5px;color:#6EE7B7;font-weight:700;">🎯 ภารกิจสำคัญอันดับ 1 ตอนนี้</div><b>${esc(ai.nextActionNow.title)}</b>${ai.nextActionNow.why ? `<div class="muted" style="margin-top:2px;">${esc(ai.nextActionNow.why)}</div>` : ''}`;
+    } else mBox.style.display = 'none';
+  }
+  const wBox = $('bioWarn');
+  if (wBox) {
+    if (ai.toughLoveMessage) {
+      wBox.style.display = '';
+      wBox.innerHTML = `<div style="font-size:11.5px;color:#FDE68A;font-weight:700;">🎩 คำตักเตือนจากวาฮิด</div><div>${esc(ai.toughLoveMessage)}</div>`;
+    } else wBox.style.display = 'none';
+  }
+
+  if ($('bioRisksCard') && $('bioRisksList')) {
+    $('bioRisksCard').style.display = risks.length ? '' : 'none';
+    $('bioRisksList').innerHTML = risks.slice(0, 4).map((rk) => `
+      <div class="risk-m ${rk.severity === 'critical' ? 'crit' : rk.severity === 'ok' ? 'ok' : ''}">
+        <div><b>${rk.icon || '⚠️'} ${esc(rk.title)}</b> · <span style="color:var(--cyan)">${esc(rk.metric || '')}</span></div>
+        <div class="muted" style="margin-top:2px;">${esc(rk.why || '')}</div>
+      </div>`).join('');
+  }
+
+  if ($('mobileHabitsList')) {
+    const doneCnt = habits.filter((h) => h.done).length;
+    if ($('bioHabitsPill')) $('bioHabitsPill').textContent = `${doneCnt} / ${habits.length}`;
+    $('mobileHabitsList').innerHTML = habits.length ? habits.map((h) => `
+      <div class="habit-m ${h.done ? 'done' : ''}">
+        <button type="button" class="chk" onclick="toggleMobileHabit('${esc(h.id)}', ${h.done ? 'false' : 'true'})" aria-label="สลับนิสัย">${h.done ? '✓' : ''}</button>
+        <div style="flex:1;min-width:0;">
+          <div style="font-size:13px;font-weight:700;">${esc(h.icon || '✅')} ${esc(h.title)} ${h.streak ? `<span class="mode-badge" style="margin-left:4px;">🔥 ${h.streak}</span>` : ''}</div>
+          ${h.replacement ? `<div class="muted" style="font-size:11.5px;margin-top:2px;">${esc(h.replacement)}</div>` : ''}
+        </div>
+      </div>`).join('') : '<div class="muted">ยังไม่มีพันธสัญญานิสัย</div>';
+  }
+}
+
+async function toggleMobileHabit(habitId, done) {
+  try {
+    await api('/api/health-ai/habits/toggle', { method: 'POST', body: { habitId, done } });
+    toast(done ? '✅ ยอดเยี่ยมครับนายท่าน บันทึกนิสัยแล้ว!' : 'ยกเลิกการติ๊กนิสัยแล้วครับ');
+    load();
+  } catch (e) { toast('อัปเดตนิสัยไม่สำเร็จ: ' + e.message); }
+}
+
+async function runMobileDeepAnalyze() {
+  const btn = $('btnMobAnalyze');
+  if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> กำลังวิเคราะห์…'; }
+  try {
+    await api('/api/health-ai/analyze', { method: 'POST', body: { force: true } });
+    toast('🤖 วาฮิดวิเคราะห์ข้อมูลล่าสุด 14 วันเรียบร้อยครับ!');
+    await load();
+    renderBioCanvases();
+  } catch (e) {
+    toast('วิเคราะห์ AI ไม่สำเร็จ: ' + e.message);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '🤖 วิเคราะห์ลึกด้วย AI'; }
+  }
+}
+
+async function openMobileProtocol(mode, heading) {
+  openSheet(`<h2>${esc(heading)}</h2><div class="muted"><span class="spinner"></span> วาฮิดกำลังประมวลผลด้วยงานวิจัยและข้อมูลจริงของนายท่าน…</div>`);
+  try {
+    const r = await api('/api/health-ai/ai-protocol', { method: 'POST', body: { mode } });
+    const p = r.protocol || {};
+    openSheet(`<h2>${esc(p.title || heading)}</h2>
+      <div style="font-size:13.5px;line-height:1.58;margin-bottom:10px;">${esc(p.verdict || '')}</div>
+      ${p.scienceNote ? `<div class="card" style="border-color:rgba(56,189,248,0.35);font-size:12.5px;color:#CBD5E1;">🔬 ${esc(p.scienceNote)}</div>` : ''}
+      ${(p.steps || []).map((st, idx) => `<div style="padding:7px 0;font-size:13px;border-top:1px solid var(--border);"><b style="color:var(--emerald)">${idx + 1}.</b> ${esc(st)}</div>`).join('')}
+      ${p.halalRescueMenu ? `<div class="card" style="margin-top:10px;border-color:rgba(16,217,152,0.4);background:rgba(16,217,152,0.08);font-size:13px;">🍛 <b>เมนูฮาลาลแนะนำ:</b> ${esc(p.halalRescueMenu)}</div>` : ''}
+      <button class="btn pri" style="width:100%;margin-top:8px;" onclick="closeSheet()">รับทราบครับ</button>`);
+  } catch (e) {
+    openSheet(`<h2>ไม่สามารถคำนวณได้</h2><div class="muted">${esc(e.message)}</div><button class="btn" style="margin-top:10px;width:100%;" onclick="closeSheet()">ปิด</button>`);
+  }
+}
+
+async function sendMobileChat(quickText) {
+  const inp = $('mobChatInput');
+  const msg = (quickText || (inp && inp.value) || '').trim();
+  if (!msg) return;
+  if (inp && !quickText) inp.value = '';
+  const log = $('mobChatLog');
+  if (log) {
+    log.insertAdjacentHTML('beforeend', `<div class="chat-m-msg user">${esc(msg)}</div>`);
+    log.insertAdjacentHTML('beforeend', `<div class="chat-m-msg assistant" id="mobChatTyping"><span class="spinner"></span> วาฮิดกำลังตรวจสอบข้อมูล…</div>`);
+    log.scrollTop = log.scrollHeight;
+  }
+  try {
+    const r = await api('/api/health-ai/chat', { method: 'POST', body: { message: msg } });
+    const typ = $('mobChatTyping');
+    if (typ) { typ.removeAttribute('id'); typ.textContent = r.reply || 'เรียบร้อยครับนายท่าน'; }
+  } catch (e) {
+    const typ = $('mobChatTyping');
+    if (typ) { typ.removeAttribute('id'); typ.textContent = 'ขออภัยครับนายท่าน: ' + e.message; }
+  }
+  if (log) log.scrollTop = log.scrollHeight;
 }
 
 function renderAiCoachStrip() {
@@ -477,9 +867,9 @@ function renderAiCoachStrip() {
     $('stepsZoneBadge').textContent = `Zone 2 · ${sc.zone2Neat.zone2BpmRange}`;
   }
   box.style.display = '';
-  box.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:8px">
-      <b style="font-size:14px;color:#6EE7B7">🧬 วาฮิด Bio-OS v3.0 · Readiness ${r.score}/100 (${esc(r.grade)})</b>
-      <a href="/health" style="font-size:12px;color:var(--cyan);text-decoration:none;font-weight:700">ศูนย์เต็ม ↗</a>
+  box.innerHTML = `<div class="row" style="justify-content:space-between;flex-wrap:nowrap;gap:6px;margin-bottom:8px">
+      <b style="font-size:13px;color:#6EE7B7;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">🧬 Bio-OS · Readiness ${r.score}/100 (${esc(r.grade)})</b>
+      <button type="button" class="btn sm ghost" style="padding:3px 9px;min-height:28px;font-size:11.5px;flex:none;color:var(--cyan);border-color:rgba(56,189,248,0.35);" onclick="showTab('bio');history.replaceState(null,'','#bio')">Bio-OS ↗</button>
     </div>
     ${sc ? `<div class="grid3" style="margin-bottom:8px;">
       <div class="kpi"><b style="color:#6EE7B7;font-size:15px;">${sc.glp1.score}/100</b><span>GLP-1 อิ่ม</span></div>
@@ -496,19 +886,7 @@ function renderAiCoachStrip() {
 }
 
 async function openMobileAiMeal() {
-  openSheet(`<h2>🥗 สถาปนิกมื้อ GLP-1 ฮาลาล (AI)</h2><div class="muted"><span class="spinner"></span> วาฮิดกำลังออกแบบมื้อถัดไปตามงบและโปรตีนที่เหลือ…</div>`);
-  try {
-    const r = await api('/api/health-ai/ai-protocol', { method: 'POST', body: { mode: 'meal_architect' } });
-    const p = r.protocol || {};
-    openSheet(`<h2>${esc(p.title || '🥗 แผนมื้อฮาลาลจากวาฮิด')}</h2>
-      <div style="font-size:13.5px;line-height:1.55;margin-bottom:10px;">${esc(p.verdict || '')}</div>
-      ${p.scienceNote ? `<div class="card" style="border-color:rgba(56,189,248,0.35);font-size:12.5px;color:#CBD5E1;">🔬 ${esc(p.scienceNote)}</div>` : ''}
-      ${(p.steps || []).map((st, idx) => `<div style="padding:6px 0;font-size:13px;border-top:1px solid var(--border);"><b style="color:var(--emerald)">${idx + 1}.</b> ${esc(st)}</div>`).join('')}
-      ${p.halalRescueMenu ? `<div class="card" style="margin-top:10px;border-color:rgba(16,217,152,0.4);background:rgba(16,217,152,0.08);font-size:13px;">🍛 <b>เมนูแนะนำ:</b> ${esc(p.halalRescueMenu)}</div>` : ''}
-      <button class="btn pri" style="width:100%;margin-top:8px;" onclick="closeSheet()">รับทราบครับ</button>`);
-  } catch (e) {
-    openSheet(`<h2>ไม่สามารถคำนวณได้</h2><div class="muted">${esc(e.message)}</div><button class="btn" style="margin-top:10px;width:100%;" onclick="closeSheet()">ปิด</button>`);
-  }
+  return openMobileProtocol('meal_architect', '🥗 สถาปนิกมื้อ GLP-1 ฮาลาล (AI)');
 }
 
 async function wahidCallCoach() {
@@ -628,7 +1006,7 @@ function renderWeight() {
   $('b-goal').style.width = `${p.pct}%`;
   $('goalNote').textContent = `${p.startKg} → ${p.goalKg} กก. · สำเร็จแล้ว ${p.pct}%${p.ratePerWeek == null ? ' · ชั่งต่อเนื่อง 1–2 สัปดาห์เพื่อดูอัตราลดจริง' : ''}`;
   $('milestones').innerHTML = p.milestones.map((m) => `<div class="${m.reached ? 'on' : ''}">${m.icon} ${esc(m.label)}</div>`).join('');
-  $('chart').innerHTML = chartSvg(D.weights, p.goalKg);
+  renderWeightChart();
   const trendBy = Object.fromEntries(D.weights.map((w) => [w.date, w.trend]));
   const hist = (D.weightLogs || [...D.weights].reverse().map((w) => ({ ts: new Date(w.date).getTime(), date: w.date, kg: w.kg, waist_cm: w.waist }))).slice(0, 20);
   $('wHist').innerHTML = hist.length ? hist.map((w) => `<div class="row" style="justify-content:space-between;align-items:center;padding:5px 0;border-top:1px solid var(--border)">
@@ -636,6 +1014,22 @@ function renderWeight() {
       <span style="text-align:right"><b>${w.kg}</b> กก.${w.waist_cm ? ` · เอว ${w.waist_cm}` : ''}<br><span class="muted">${w.body ? `ไขมัน ${w.body.fatPct}%${w.body.muscleKg ? ` · กล้าม ${w.body.muscleKg}` : ''} · ` : ''}${trendBy[w.date] != null ? `แนวโน้ม ${trendBy[w.date]}` : ''}</span></span>
       ${w.id ? `<button class="btn ghost" style="padding:4px 10px" onclick="delWeight(${w.id}, ${w.kg})">ลบ</button>` : ''}</div>`).join('')
     : '<div class="muted">ยังไม่มีบันทึก</div>';
+}
+
+function renderWeightChart() {
+  if (!D || !$('chart')) return;
+  const p = D.progress;
+  const hall = AI_DASH && AI_DASH.science && AI_DASH.science.hallModel;
+  const isWeightActive = $('sec-weight')?.classList.contains('active');
+  if (isWeightActive && hall && window.WahidBioAnim && typeof WahidBioAnim.renderHallTrajectoryCanvas === 'function') {
+    WahidBioAnim.renderHallTrajectoryCanvas($('chart'), {
+      weights: D.weights || [],
+      goalKg: p.goalKg,
+      hallModel: hall,
+    });
+  } else {
+    $('chart').innerHTML = chartSvg(D.weights, p.goalKg);
+  }
 }
 
 function chartSvg(pts, goal) {
@@ -983,6 +1377,7 @@ function editMeal(id) {
 }
 async function deleteMeal(id) { if (!confirm('ลบมื้อนี้?')) return; await api(`/api/weight/meals/${id}`, { method: 'DELETE' }).catch(() => {}); closeSheet(); load(); }
 
+initDeviceModeUi();
 load();
 document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
 // ปุ่มกล้องบน Widget หน้าจอโฮม → /weight?snap=1 เปิดกล้องถ่ายอาหารทันที

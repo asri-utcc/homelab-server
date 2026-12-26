@@ -27,7 +27,7 @@
     { id: 'sleep', icon: '🌙', label: 'การนอน & คะแนน', keywords: 'นอน circadian readiness น้ำหนัก คะแนน เข้านอน ดึก ชั่วโมง เป้านอน' },
     { id: 'fitness', icon: '🏋️', label: 'เวท ก้าวเดิน & ถือศีลอด', keywords: 'เวท ออกกำลังกาย phase พัก ก้าวเดิน ถือศีลอด if ละศีลอด iftar แจ้งเตือนมือถือ อ่านออกเสียง' },
     { id: 'habits', icon: '✅', label: 'พันธสัญญานิสัย', keywords: 'นิสัย habit สตรีค แต้ม เพิ่ม แก้ไข ลบ กู้คืน' },
-    { id: 'experience', icon: '🎨', label: 'แอนิเมชัน เสียง & โปรไฟล์', keywords: 'แอนิเมชัน motion เสียง หายใจ sos 4-7-8 box แท็บ รีเฟรช โปรไฟล์ ชื่อ วันเกิด กรุ๊ปเลือด ฉุกเฉิน' },
+    { id: 'experience', icon: '🎨', label: 'แอนิเมชัน เสียง & โปรไฟล์', keywords: 'แอนิเมชัน motion เสียง หายใจ sos 4-7-8 box แท็บ รีเฟรช โปรไฟล์ ชื่อ วันเกิด กรุ๊ปเลือด ฉุกเฉิน มือถือ คอมพิวเตอร์ อุปกรณ์ โหมด แสดงผล อัตโนมัติ' },
     { id: 'backup', icon: '💾', label: 'สำรอง นำเข้า & รีเซ็ต', keywords: 'สำรอง export import json รีเซ็ต ค่าเริ่มต้น คืนค่า' },
   ];
 
@@ -819,6 +819,27 @@
         </div>
       </div>
 
+      ${(() => {
+        const dm = window.WahidDeviceMode;
+        const info = dm ? dm.getInfo() : { isMobile: false, isNativeAndroid: false, pref: 'auto' };
+        const devLabel = info.isNativeAndroid ? 'แอป Homelab Android (มือถือ)' : (info.isMobile ? 'มือถือ (Mobile)' : 'คอมพิวเตอร์ (Desktop)');
+        return `
+      <div class="st-card" data-search="มือถือ คอมพิวเตอร์ อุปกรณ์ โหมด แสดงผล อัตโนมัติ mobile desktop">
+        <div class="st-card-head">
+          <div>
+            <h3>📱 โหมดการแสดงผลอัตโนมัติ (มือถือ / คอมพิวเตอร์)</h3>
+            <p>อุปกรณ์ปัจจุบันที่ตรวจพบ: <b style="color:#6EE7B7;">${esc(devLabel)}</b> — เมื่อเลือก “อัตโนมัติ” ระบบจะสลับเข้าโหมดมือถือให้อัตโนมัติทุกครั้งที่นายท่านเปิดจากมือถือครับ</p>
+          </div>
+        </div>
+        <div class="st-chip-group" style="margin-bottom:8px;">
+          <button type="button" class="chip-btn ${info.pref === 'auto' ? 'active' : ''}" data-device-pref="auto">🤖 อัตโนมัติตามอุปกรณ์ (แนะนำ)</button>
+          <button type="button" class="chip-btn ${info.pref === 'mobile' ? 'active' : ''}" data-device-pref="mobile">📱 โหมดมือถือเสมอ (/weight)</button>
+          <button type="button" class="chip-btn ${info.pref === 'desktop' ? 'active' : ''}" data-device-pref="desktop">🖥️ ศูนย์เต็มเสมอ (/health)</button>
+        </div>
+        <div class="st-hint">บันทึกไว้ในอุปกรณ์นี้ทันที ไม่ต้องกดปุ่มบันทึกด้านล่าง — แตะ “📱 โหมดมือถือเสมอ” จะสลับเข้าโหมดมือถือทันที</div>
+      </div>`;
+      })()}
+
       <div class="st-card" data-search="โปรไฟล์ ชื่อ วันเกิด กรุ๊ปเลือด ฉุกเฉิน บันทึกสุขภาพ">
         <div class="st-card-head">
           <div>
@@ -1252,6 +1273,25 @@
     // Test Beep Sound
     document.getElementById('st-test-beep')?.addEventListener('click', () => {
       host()?.beep?.(780, 180, true);
+    });
+
+    // Device Display Mode Preference (Auto / Mobile / Desktop)
+    pane.querySelectorAll('[data-device-pref]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const pref = btn.dataset.devicePref;
+        const dm = window.WahidDeviceMode;
+        if (!dm) return;
+        dm.setPref(pref);
+        pane.querySelectorAll('[data-device-pref]').forEach((x) => x.classList.toggle('active', x === btn));
+        if (pref === 'mobile') {
+          toast('📱 ตั้งค่าเปิดโหมดมือถือเสมอ — กำลังสลับเข้าโหมดมือถือครับ…');
+          setTimeout(() => dm.navigateToMobile(), 300);
+        } else if (pref === 'auto') {
+          toast('🤖 ตั้งเป็นโหมดอัตโนมัติตามอุปกรณ์แล้วครับ (มือถือ → โหมดมือถือ · คอมฯ → ศูนย์เต็ม)');
+        } else {
+          toast('🖥️ ตั้งค่าเปิดศูนย์เต็ม Bio-OS เสมอเรียบร้อยครับ');
+        }
+      });
     });
 
     // Habits Inline Edit / Create / Delete / Reset

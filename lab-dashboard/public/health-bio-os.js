@@ -152,6 +152,23 @@
       }
     } catch (err) {
       toast('❌ โหลดข้อมูล Bio-OS ไม่สำเร็จ: ' + err.message);
+      if ($('ai-headline')) {
+        $('ai-headline').textContent = 'กำลังรอเซิร์ฟเวอร์อัปเดตเครื่องยนต์ Bio-OS AI รุ่นล่าสุด…';
+      }
+      if ($('ai-meta-line')) {
+        $('ai-meta-line').innerHTML = `รายละเอียด: ${esc(err.message)} · <a href="/weight?view=mobile" style="color:#6EE7B7;font-weight:700;">สลับไปโหมดมือถือ (/weight)</a> หรือกดปุ่ม ↻ เพื่อลองใหม่`;
+      }
+      // Best-effort fallback for basic personal overview & weight summary
+      try {
+        const [ov, wt] = await Promise.all([
+          api('/api/personal/overview').catch(() => null),
+          api('/api/weight/today').catch(() => null),
+        ]);
+        if (wt && $('page-sub')) {
+          $('page-sub').textContent = `น้ำหนัก ${wt.progress.currentKg} → ${wt.progress.goalKg} กก. · งบเหลือ ${fmt(Math.max(0, wt.remainingKcal))} kcal`;
+        }
+        if (ov) renderVaultTab(ov);
+      } catch (_) {}
     }
   }
 
@@ -1481,6 +1498,14 @@
   $('btn-phone-search')?.addEventListener('click', runPhoneSearch);
 
   // Native & Global Topbar Buttons
+  const goMobileClick = (ev) => {
+    if (window.WahidDeviceMode) {
+      ev.preventDefault();
+      window.WahidDeviceMode.navigateToMobile();
+    }
+  };
+  $('btn-switch-mobile')?.addEventListener('click', goMobileClick);
+  $('btn-mobile-banner-back')?.addEventListener('click', goMobileClick);
   $('btn-refresh')?.addEventListener('click', () => { toast('↻ กำลังอัปเดตข้อมูลล่าสุด…'); loadDashboard(); loadTravel(selectedDate); });
   $('btn-sync-now')?.addEventListener('click', () => {
     if (window.HomelabAndroid && typeof window.HomelabAndroid.triggerSyncNow === 'function') {

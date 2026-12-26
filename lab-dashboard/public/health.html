@@ -5,13 +5,14 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#06090F">
 <title>Wahid Bio-OS v3.0 — ศูนย์บัญชาการสุขภาพ &amp; AI ลดน้ำหนัก</title>
+<script src="/health-device-mode.js?v=20261226-1"></script>
 <link rel="stylesheet" href="/fonts/bio-fonts.css">
 <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
 <script src="/vendor/leaflet/leaflet.js"></script>
 <script src="/lab-ux.js?v=20261216-1" defer></script>
 <script src="/health-animations.js?v=20261226-3"></script>
-<script src="/health-bio-os.js?v=20261226-3" defer></script>
-<script src="/health-settings-studio.js?v=20261226-2" defer></script>
+<script src="/health-bio-os.js?v=20261226-4" defer></script>
+<script src="/health-settings-studio.js?v=20261226-3" defer></script>
 <style>
   :root {
     --bg: #06090F;
@@ -106,8 +107,38 @@
     background: rgba(16, 217, 152, 0.15); color: #6EE7B7;
     border-color: rgba(16, 217, 152, 0.42); font-weight: 700;
   }
+  .bio-nav .nav-short { display: none; }
   .bio-pane { display: none; }
   .bio-pane.active { display: block; }
+
+  /* ── Mobile-Adaptive Mode on /health (when opened explicitly on phone or #settings/#calls/#vault) ── */
+  .mobile-view-banner {
+    display: none; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    padding: 9px 13px; margin-bottom: 12px; border-radius: 14px;
+    background: linear-gradient(135deg, rgba(16, 217, 152, 0.14), rgba(56, 189, 248, 0.10));
+    border: 1px solid rgba(16, 217, 152, 0.36); font-size: 12.5px;
+  }
+  html.is-mobile-device .mobile-view-banner { display: flex; }
+  html.is-mobile-device .wrap { padding: 10px 11px calc(108px + env(safe-area-inset-bottom)); }
+  html.is-mobile-device.in-homelab-android .wrap { padding-bottom: calc(146px + env(safe-area-inset-bottom)) !important; }
+  html.is-mobile-device .bio-nav {
+    position: fixed; top: auto; left: 0; right: 0; bottom: 0; z-index: 70;
+    margin: 0; border-radius: 0; border-left: 0; border-right: 0; border-bottom: 0;
+    border-top: 1px solid var(--border-strong);
+    background: rgba(8, 12, 21, 0.96); backdrop-filter: blur(16px);
+    padding: 6px 4px calc(8px + env(safe-area-inset-bottom));
+    gap: 2px; justify-content: space-around; overflow: hidden;
+  }
+  html.is-mobile-device .bio-nav button {
+    flex: 1 1 0; min-width: 0; min-height: 50px; padding: 4px 2px; border-radius: 10px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    font-size: 10.5px; line-height: 1.15;
+  }
+  html.is-mobile-device .bio-nav .nav-full { display: none; }
+  html.is-mobile-device .bio-nav .nav-short { display: block; font-size: 10px; font-weight: 700; }
+  html.is-mobile-device .bio-nav .nav-ico { font-size: 17px; line-height: 1; }
+  html.is-mobile-device .st-sticky-save { bottom: calc(74px + env(safe-area-inset-bottom)); }
+  html.is-mobile-device #btn-switch-mobile { display: none; }
 
   /* ── 3-Tier Ergonomic Button System (≥40px hit targets, tactile feedback) ── */
   .btn {
@@ -573,7 +604,7 @@
       <span class="pill pill--ok" id="live-readiness-pill">Readiness —</span>
       <button type="button" class="btn btn--primary" id="btn-open-meal">📸 บันทึกอาหาร</button>
       <button type="button" class="btn btn--coral" id="btn-open-sos">🆘 หิวดึก SOS</button>
-      <a class="btn" href="/weight">📱 โหมดมือถือ</a>
+      <a class="btn" id="btn-switch-mobile" href="/weight?view=mobile">📱 โหมดมือถือ</a>
       <button type="button" class="btn native-only" id="btn-sync-now">🔄 ซิงก์</button>
       <button type="button" class="btn native-only" id="btn-hc-perm">🩺 Health Connect</button>
       <button type="button" class="btn btn--icon btn--ghost" id="btn-open-settings-top" title="ตั้งค่าทั้งหมด">⚙️</button>
@@ -582,14 +613,20 @@
     </div>
   </header>
 
+  <!-- Mobile Context Switcher Banner (shown only on mobile devices viewing full hub) -->
+  <div class="mobile-view-banner" id="mobile-view-banner">
+    <span>📱 <b>โหมดศูนย์เต็มบนมือถือ</b> · ปรับแถบเมนูลงด้านล่างให้กดง่ายแล้ว</span>
+    <a class="btn btn--sm btn--primary" id="btn-mobile-banner-back" href="/weight?view=mobile">📱 กลับโหมดมือถือ</a>
+  </div>
+
   <!-- Sticky Segmented Workspace Navigation -->
   <nav class="bio-nav" aria-label="หมวดระบบสุขภาพ">
-    <button type="button" class="active" data-bio-tab="command">🧬 ศูนย์ AI &amp; วิทยาศาสตร์</button>
-    <button type="button" data-bio-tab="studio">🏋️ สตูดิโอท่าเวท</button>
-    <button type="button" data-bio-tab="body">⚖️ S400 &amp; พยากรณ์ Hall</button>
-    <button type="button" data-bio-tab="calls">📞 โทรเตือน &amp; If-Then</button>
-    <button type="button" data-bio-tab="settings">⚙️ ตั้งค่าทั้งหมด</button>
-    <button type="button" data-bio-tab="vault">🗺️ แผนที่ GPS &amp; อุปกรณ์</button>
+    <button type="button" class="active" data-bio-tab="command"><span class="nav-ico">🧬</span><span class="nav-full"> ศูนย์ AI &amp; วิทยาศาสตร์</span><span class="nav-short">ศูนย์ AI</span></button>
+    <button type="button" data-bio-tab="studio"><span class="nav-ico">🏋️</span><span class="nav-full"> สตูดิโอท่าเวท</span><span class="nav-short">ท่าเวท</span></button>
+    <button type="button" data-bio-tab="body"><span class="nav-ico">⚖️</span><span class="nav-full"> S400 &amp; พยากรณ์ Hall</span><span class="nav-short">S400</span></button>
+    <button type="button" data-bio-tab="calls"><span class="nav-ico">📞</span><span class="nav-full"> โทรเตือน &amp; If-Then</span><span class="nav-short">โทรเตือน</span></button>
+    <button type="button" data-bio-tab="settings"><span class="nav-ico">⚙️</span><span class="nav-full"> ตั้งค่าทั้งหมด</span><span class="nav-short">ตั้งค่า</span></button>
+    <button type="button" data-bio-tab="vault"><span class="nav-ico">🗺️</span><span class="nav-full"> แผนที่ GPS &amp; อุปกรณ์</span><span class="nav-short">แผนที่</span></button>
   </nav>
 
   <!-- ══════════════════════════════════════════════════════════════════════ -->

@@ -278,7 +278,7 @@
         if (data.active && data.active.voice && data.active.voice.ttsVoice) {
             try {
                 if (window.LabPrefs && typeof window.LabPrefs.set === 'function') {
-                    window.LabPrefs.set('ttsVoice', data.active.voice.ttsVoice);
+                    window.LabPrefs.set('core_tts_voice', data.active.voice.ttsVoice);
                 } else {
                     localStorage.setItem('core_tts_voice', data.active.voice.ttsVoice);
                 }

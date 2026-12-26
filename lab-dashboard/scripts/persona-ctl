@@ -10,12 +10,14 @@
 const http = require('http');
 const personaManager = require('/home/dev/projects/lab-dashboard/persona-manager');
 
-const API_BASE = process.env.LAB_DASHBOARD_URL || 'http://127.0.0.1:8090';
+const API_BASES = process.env.LAB_DASHBOARD_URL
+    ? [process.env.LAB_DASHBOARD_URL]
+    : ['http://172.17.0.1:8090', 'http://127.0.0.1:8090'];
 
 function postLocal(urlPath, body) {
-    return new Promise((resolve) => {
+    const tryOne = (base) => new Promise((resolve) => {
         const data = JSON.stringify(body || {});
-        const req = http.request(`${API_BASE}${urlPath}`, {
+        const req = http.request(`${base}${urlPath}`, {
             method: 'POST',
             headers: {
                 'content-type': 'application/json',
@@ -38,6 +40,13 @@ function postLocal(urlPath, body) {
         req.write(data);
         req.end();
     });
+    return (async () => {
+        for (const base of API_BASES) {
+            const r = await tryOne(base);
+            if (r.ok) return r;
+        }
+        return { ok: false };
+    })();
 }
 
 async function main() {

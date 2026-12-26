@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const vm = require('vm');
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'persona-test-'));
 const tmpPersonas = path.join(tmpDir, 'personas.json');
@@ -124,6 +125,74 @@ test('voice call detects persona switch intent and builds aiteng wakeup scolding
     });
     assert.match(wake, /กินยาความดัน/);
     assert.doesNotMatch(wake, /นายท่าน|ขอรับ/);
+});
+
+test('findPersonaByQuery rejects single-char queries to prevent false positive matches', () => {
+    for (const q of ['ก', 't', 'ป', 'ง', 'a', 'ว']) {
+        assert.equal(pm.findPersonaByQuery(q), null, `expected null for "${q}"`);
+    }
+    const slashOne = pm.detectChatPersonaSwitch('/persona ก');
+    assert.equal(slashOne.matched, true);
+    assert.equal(slashOne.action, 'not_found');
+
+    assert.equal(pm.findPersonaByQuery('เท่ง').id, 'aiteng');
+    assert.equal(pm.findPersonaByQuery('teng').id, 'aiteng');
+    assert.equal(pm.findPersonaByQuery('วาฮิด').id, 'wahid');
+});
+
+test('client LabPrefs sync updates localStorage.core_tts_voice when switching persona', async () => {
+    const store = new Map();
+    const localStorage = {
+        getItem: (k) => (store.has(k) ? store.get(k) : null),
+        setItem: (k, v) => { store.set(k, String(v)); },
+        removeItem: (k) => { store.delete(k); },
+    };
+    const aiteng = pm.getPersona('aiteng');
+    const sandbox = {
+        window: {},
+        document: {
+            head: { appendChild: () => {} },
+            createElement: () => ({ id: '', textContent: '' }),
+            addEventListener: () => {},
+        },
+        localStorage,
+        console,
+        setTimeout,
+        clearTimeout,
+        CustomEvent: function CustomEvent(t, d) { this.type = t; this.detail = d && d.detail; },
+        fetch: async (url) => {
+            if (url === '/api/personas/active') {
+                return {
+                    ok: true,
+                    json: async () => ({ ok: true, activeId: 'aiteng', active: aiteng, personas: pm.listPersonas() }),
+                };
+            }
+            return { ok: true, json: async () => ({ ok: true, prefs: {} }) };
+        },
+    };
+    sandbox.window = sandbox;
+    sandbox.window.dispatchEvent = () => {};
+    sandbox.window.addEventListener = () => {};
+
+    const prefsCode = fs.readFileSync(path.join(__dirname, '..', 'public', 'prefs-sync.js'), 'utf8');
+    const studioCode = fs.readFileSync(path.join(__dirname, '..', 'public', 'persona-studio.js'), 'utf8');
+    vm.runInNewContext(prefsCode, sandbox);
+    vm.runInNewContext(studioCode, sandbox);
+
+    await sandbox.window.PersonaStudio.switchPersona('aiteng');
+    assert.equal(localStorage.getItem('core_tts_voice'), 'vachana:th_m_2');
+
+    // Verify gemini.html also uses core_tts_voice rather than ttsVoice
+    const geminiHtml = fs.readFileSync(path.join(__dirname, '..', 'public', 'gemini.html'), 'utf8');
+    assert.match(geminiHtml, /LabPrefs\.set\('core_tts_voice',\s*p\.voice\.ttsVoice\)/);
+    assert.doesNotMatch(geminiHtml, /LabPrefs\.set\('ttsVoice'/);
+});
+
+test('health-ai-coach prompts contain no conflicting Wahid hardcodes when active persona is aiteng', async () => {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'health-ai-coach.js'), 'utf8');
+    assert.doesNotMatch(src, /สำหรับวาฮิดโทรไปพูดให้นายท่านฟัง/);
+    assert.doesNotMatch(src, /คำตอบภาษาไทยสุภาพแบบพ่อบ้านวาฮิด/);
+    assert.doesNotMatch(src, /คำตักเตือนแบบพ่อบ้านที่ห่วงใยนายท่านจริงๆ/);
 });
 
 test.after(() => {

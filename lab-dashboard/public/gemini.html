@@ -15404,7 +15404,7 @@ window.addEventListener('DOMContentLoaded', async function () {
     if (opts.syncVoice && p.voice && p.voice.ttsVoice) {
       try {
         if (window.LabPrefs && typeof window.LabPrefs.set === 'function') {
-          window.LabPrefs.set('ttsVoice', p.voice.ttsVoice);
+          window.LabPrefs.set('core_tts_voice', p.voice.ttsVoice);
         } else {
           localStorage.setItem('core_tts_voice', p.voice.ttsVoice);
         }

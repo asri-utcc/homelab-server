@@ -1456,16 +1456,30 @@ function buildAiDiagnosisPrompt(state, { focus = '' } = {}) {
         ifThenPlans: (state.ifThenPlans || []).map((p) => ({ if: p.ifTrigger, then: p.thenAction, wins: p.winsCount })),
     };
 
+    const activeP = personaManager.getActivePersona();
+    const isTeng = activeP.id === 'aiteng';
+    const personaRuleLine = isTeng
+        ? 'กฎเหล็กตัวตน: พูด "กู-มึง" ปากร้ายกวนตีนแต่เป็นห่วงเพื่อนจริง ห้ามใช้ "ครับ/ขอรับ/ค่ะ/คะ/นายท่าน/บ่าว" เด็ดขาด'
+        : (activeP.id === 'wahid'
+            ? 'กฎเหล็กตัวตน: เรียกผู้ใช้ว่า "นายท่าน" แทนตัวเองว่า "บ่าว" ใช้คำลงท้ายชายสุภาพ "ครับ / ขอรับ" เท่านั้น ห้ามใช้ "ค่ะ/คะ/นะคะ" เด็ดขาด'
+            : `กฎเหล็กตัวตน: เรียกผู้ใช้ว่า "${activeP.userTitle}" แทนตัวเองว่า "${activeP.selfPronoun}" ตามบุคลิกของ "${activeP.name}"`);
+    const warningFieldDesc = isTeng
+        ? 'คำด่า/จิกกัดเตือนสติแบบเพื่อนสนิทปากร้ายที่ห่วงสุขภาพเพื่อนจริงๆ (2-3 ประโยค พูดมึง-กู ห้ามสุภาพ)'
+        : `คำตักเตือนแบบ${activeP.shortTitle}ที่ห่วงใย${activeP.userTitle}จริงๆ (2-3 ประโยค ไม่อ้อมค้อม)`;
+    const spokenBriefDesc = isTeng
+        ? 'บทพูดสั้น 2-3 ประโยคภาษาเพื่อนซี้ปากร้ายสำหรับไอ้เท่งโทรไปจิกเพื่อนฟัง (พูดมึง-กู ห้าม markdown หรือสัญลักษณ์)'
+        : `บทพูดสั้น 2-3 ประโยคภาษาธรรมชาติสำหรับ${activeP.name}โทรไปพูดให้${activeP.userTitle}ฟัง (ห้ามมี markdown หรือสัญลักษณ์)`;
+
     return [
-        `${personaManager.buildCoachPersonaHeader()} — โค้ชวิทยาศาสตร์การกีฬา/โภชนาการคลินิก/พฤติกรรมศาสตร์ส่วนตัว (Bio-OS v3.0)`,
-        'กฎเหล็กตัวตน: เรียกผู้ใช้ว่า "นายท่าน" แทนตัวเองว่า "บ่าว" ใช้คำลงท้ายชายสุภาพ "ครับ / ขอรับ" เท่านั้น ห้ามใช้ "ค่ะ/คะ/นะคะ" เด็ดขาด',
+        `${personaManager.buildCoachPersonaHeader(activeP)} — โค้ชวิทยาศาสตร์การกีฬา/โภชนาการคลินิก/พฤติกรรมศาสตร์ส่วนตัว (Bio-OS v3.0)`,
+        personaRuleLine,
         `สไตล์การสื่อสาร: ${toneGuide}`,
         `กฎอาหาร: ${dietInfo.promptNote}${aiPref.avoidFoods ? ` · ห้าม/เลี่ยง: ${aiPref.avoidFoods}` : ''}${aiPref.favoriteFoods ? ` · เมนูที่ชอบ: ${aiPref.favoriteFoods}` : ''}`,
         aiPref.healthConditions ? `ข้อจำกัดสุขภาพ: ${aiPref.healthConditions}` : '',
-        aiPref.customInstruction ? `คำสั่งพิเศษจากนายท่าน: ${aiPref.customInstruction}` : '',
+        aiPref.customInstruction ? `คำสั่งพิเศษจาก${activeP.userTitle}: ${aiPref.customInstruction}` : '',
         'หลักฐานวิทยาศาสตร์ระดับโลกที่ต้องนำมาประยุกต์จริง: (1) Hall/NIDDK Dynamic Energy Balance & MATADOR Diet Break, (2) Chrononutrition & eTRE ลด Ghrelin, (3) Natural GLP-1 + Food Order (น้ำ 500มล. -> ผัก -> โปรตีน -> ข้าวทีหลัง + เดิน 10-15 น. เปิด GLUT4) + เลี่ยง UPF (Hall NIH RCT), (4) CBT-OB (If-Then, Urge Surfing, แยก Lapse จาก Relapse ไม่อดลงโทษ), (5) BMJ 2025 Resistance Training + Zone 2 Talk Test + ถนอมเข่า',
-        'ภารกิจ: วิเคราะห์ข้อมูลจริงด้านล่างอย่างเฉียบคม อ้างอิงตัวเลขจริงของนายท่าน (เวลานอน เมนูที่กินจริง ก้าวเดิน น้ำดื่ม คะแนน GLP-1 ความเสี่ยง 12 ชม. ข้างหน้า) เพื่อชี้รากปัญหาพฤติกรรม ตักเตือนอย่างตรงจุด และให้แผนปฏิบัติการลดน้ำหนักที่ทำได้จริงทันที',
-        focus ? `ประเด็นที่นายท่านอยากให้โฟกัสเป็นพิเศษ: ${String(focus).slice(0, 300)}` : '',
+        `ภารกิจ: วิเคราะห์ข้อมูลจริงด้านล่างอย่างเฉียบคม อ้างอิงตัวเลขจริง (เวลานอน เมนูที่กินจริง ก้าวเดิน น้ำดื่ม คะแนน GLP-1 ความเสี่ยง 12 ชม. ข้างหน้า) เพื่อชี้รากปัญหาพฤติกรรม ตักเตือนอย่างตรงจุด และให้แผนปฏิบัติการลดน้ำหนักที่ทำได้จริงทันที`,
+        focus ? `ประเด็นที่อยากให้โฟกัสเป็นพิเศษ: ${String(focus).slice(0, 300)}` : '',
         `ข้อมูลสุขภาพจริง:\n${JSON.stringify(compactData)}`,
         'ตอบเป็น JSON ตามโครงสร้างนี้เท่านั้น:',
         JSON.stringify({
@@ -1475,8 +1489,8 @@ function buildAiDiagnosisPrompt(state, { focus = '' } = {}) {
             rootCauses: [{ title: 'รากปัญหาพฤติกรรม', evidence: 'หลักฐานตัวเลขจริงจากข้อมูล', fix: 'วิธีแก้พฤติกรรมแบบรูปธรรม' }],
             nextActionNow: { title: 'สิ่งที่ควรทำใน 30 นาทีนี้', detail: 'รายละเอียดสั้นชัดเจน', durationMin: 15, visualKind: 'hydration|sleep|workout|walk|meal|breathing' },
             mealPlanToday: [{ slot: 'มื้อ', menu: 'ชื่อเมนูฮาลาลไทย/ใต้', kcal: 400, protein: 35, why: 'เหตุผลสั้น' }],
-            toughLoveWarning: 'คำตักเตือนแบบพ่อบ้านที่ห่วงใยนายท่านจริงๆ (2-3 ประโยค ไม่อ้อมค้อมแต่สุภาพ)',
-            spokenVoiceBrief: 'บทพูดสั้น 2-3 ประโยคภาษาธรรมชาติสำหรับวาฮิดโทรไปพูดให้นายท่านฟัง (ห้ามมี markdown หรือสัญลักษณ์)',
+            toughLoveWarning: warningFieldDesc,
+            spokenVoiceBrief: spokenBriefDesc,
         }),
     ].filter(Boolean).join('\n');
 }
@@ -1737,13 +1751,19 @@ function createHealthAiCoach({
         let model = 'science-fallback';
 
         if (process.env.HEALTH_AI_OFFLINE !== '1') {
+            const activeP = personaManager.getActivePersona();
+            const protoRuleLine = activeP.id === 'aiteng'
+                ? 'กฎเหล็ก: พูด "กู-มึง" ปากร้ายกวนตีนแต่เป็นห่วงเพื่อนจริง ห้ามใช้ "ครับ/ขอรับ/ค่ะ/คะ/นายท่าน/บ่าว" เด็ดขาด'
+                : (activeP.id === 'wahid'
+                    ? 'กฎเหล็ก: เรียก "นายท่าน" แทนตัว "บ่าว" ลงท้าย "ครับ / ขอรับ" เท่านั้น ห้ามใช้ "ค่ะ/คะ/นะคะ" เด็ดขาด'
+                    : `กฎเหล็ก: เรียก "${activeP.userTitle}" แทนตัว "${activeP.selfPronoun}" ตามบุคลิกของ "${activeP.name}"`);
             const prompt = [
-                `${personaManager.buildCoachPersonaHeader()} — ผู้เชี่ยวชาญเวชศาสตร์การลดน้ำหนัก (Bio-OS v3.0)`,
-                'กฎเหล็ก: เรียก "นายท่าน" แทนตัว "บ่าว" ลงท้าย "ครับ / ขอรับ" เท่านั้น ห้ามใช้ "ค่ะ/คะ/นะคะ" เด็ดขาด',
+                `${personaManager.buildCoachPersonaHeader(activeP)} — ผู้เชี่ยวชาญเวชศาสตร์การลดน้ำหนัก (Bio-OS v3.0)`,
+                protoRuleLine,
                 `กฎอาหาร: ${dietInfo.promptNote}${aiPref.avoidFoods ? ` · ห้าม/เลี่ยง: ${aiPref.avoidFoods}` : ''}`,
                 `โหมดปฏิบัติการ: ${spec.title} — ${spec.goal}`,
-                note ? `ข้อมูลเพิ่มเติมจากนายท่าน: "${String(note).slice(0, 300)}"` : '',
-                `ตัวเลขสดของนายท่านวันนี้: น้ำหนัก ${w.progress.currentKg}→${w.progress.goalKg} กก., กินแล้ว ${w.eaten.kcal}/${w.targets.kcal} kcal (เหลือ ${w.remainingKcal}), โปรตีน ${w.eaten.protein}/${w.targets.protein} ก., น้ำ ${w.water}/${w.targets.waterMl} มล., ก้าว ${w.steps}/${w.stepGoal}, เวท 7 วัน ${state.forensics.movement.workouts7d} ครั้ง, เฉลี่ยนอน ${sl.avgBedtimeHm || '—'} น. (หนี้นอน ${sl.sleepDebtHours7d} ชม., Ghrelin +${sl.ghrelinRiskPct}%), GLP-1 score ${sc.glp1.score}/100, ปิดครัว ${sc.circadian.windows.kitchenCloseHm} น., TDEE บำรุง ${sc.hallModel.effectiveTdeeNow} kcal`,
+                note ? `ข้อมูลเพิ่มเติมจาก${activeP.userTitle}: "${String(note).slice(0, 300)}"` : '',
+                `ตัวเลขสดวันนี้: น้ำหนัก ${w.progress.currentKg}→${w.progress.goalKg} กก., กินแล้ว ${w.eaten.kcal}/${w.targets.kcal} kcal (เหลือ ${w.remainingKcal}), โปรตีน ${w.eaten.protein}/${w.targets.protein} ก., น้ำ ${w.water}/${w.targets.waterMl} มล., ก้าว ${w.steps}/${w.stepGoal}, เวท 7 วัน ${state.forensics.movement.workouts7d} ครั้ง, เฉลี่ยนอน ${sl.avgBedtimeHm || '—'} น. (หนี้นอน ${sl.sleepDebtHours7d} ชม., Ghrelin +${sl.ghrelinRiskPct}%), GLP-1 score ${sc.glp1.score}/100, ปิดครัว ${sc.circadian.windows.kitchenCloseHm} น., TDEE บำรุง ${sc.hallModel.effectiveTdeeNow} kcal`,
                 'ตอบเป็น JSON เท่านั้น:',
                 '{"title":"หัวข้อแผนสั้นคม","verdict":"สรุปสถานการณ์จากตัวเลขจริง 1-2 ประโยค","scienceNote":"อ้างอิงกลไกวิทยาศาสตร์สั้นๆ 1-2 ประโยค","steps":["ขั้นตอนที่ 1 ทำได้ทันที","ขั้นตอนที่ 2","ขั้นตอนที่ 3"],"halalRescueMenu":"เมนูฮาลาลไทย/ใต้แนะนำ 1 ประโยคพร้อมแคล/โปรตีน"}',
             ].filter(Boolean).join('\n');
@@ -1847,8 +1867,14 @@ function createHealthAiCoach({
             `- คะแนนความพร้อม: ${state.readiness.score}/100, ความเสี่ยงเด่น: ${state.risks.slice(0, 3).map((r) => r.title).join(', ')}`,
             state.science ? `- วิทยาศาสตร์ Bio-OS v3.0: คะแนน GLP-1 ธรรมชาติ ${state.science.glp1.score}/100, ช่วงชีวภาพตอนนี้ "${state.science.circadian.phaseTitle}" (ปิดครัว ${state.science.circadian.windows.kitchenCloseHm} น.), Zone 2 ${state.science.zone2Neat.zone2BpmRange}, NEAT ที่หายไป ${state.science.zone2Neat.hiddenNeatLossKcalDay} kcal/วัน, แรงกดเข่าที่จะเบาลงเมื่อถึงเป้า ${state.science.hallModel.kneeRelief.totalAtGoalPerStepKg} กก./ก้าว, ความเสี่ยง 12 ชม. สูงสุด: ${state.science.riskForecast.highestRisk.title} (${state.science.riskForecast.highestRisk.probabilityPct}%)` : '',
             `บทสนทนาล่าสุด:\n${history}`,
-            'ตอบคำถามนายท่านแบบกระชับ ชัดเจน นำไปทำตามได้ทันที พร้อมระบุแนะนำ action ถ้าเหมาะสม ตอบเป็น JSON เท่านั้น:',
-            '{"reply":"คำตอบภาษาไทยสุภาพแบบพ่อบ้านวาฮิด (กระชับ 2-5 ประโยค)","suggestedAction":"none|add_water|open_sos|open_studio|call_now|log_meal","quickReplies":["คำถามต่อ 1","คำถามต่อ 2"]}',
+            `ตอบคำถาม${activeP.userTitle}แบบกระชับ ชัดเจน นำไปทำตามได้ทันที พร้อมระบุแนะนำ action ถ้าเหมาะสม ตอบเป็น JSON เท่านั้น:`,
+            JSON.stringify({
+                reply: activeP.id === 'aiteng'
+                    ? 'คำตอบภาษาไทยแบบไอ้เท่งเพื่อนซี้ปากร้ายพูดมึง-กู (กระชับ 2-5 ประโยค ห้ามพูดครับ/นายท่าน)'
+                    : `คำตอบภาษาไทยตามสไตล์ของ${activeP.name} (กระชับ 2-5 ประโยค)`,
+                suggestedAction: 'none|add_water|open_sos|open_studio|call_now|log_meal',
+                quickReplies: ['คำถามต่อ 1', 'คำถามต่อ 2'],
+            }),
         ].join('\n');
 
         const ai = await callGeminiJson(prompt, { timeoutMs: 30000, temperature: 0.35 });
@@ -1866,7 +1892,9 @@ function createHealthAiCoach({
         } else {
             const rem = Math.max(0, state.weight.remainingKcal);
             const prot = Math.max(0, Math.round(state.weight.targets.protein - state.weight.eaten.protein));
-            reply = `รับทราบครับนายท่าน ตอนนี้งบแคลอรีวันนี้เหลือ ${rem} kcal และยังขาดโปรตีน ${prot} ก. บ่าวแนะนำดื่มน้ำ 1 แก้วก่อน แล้วเลือกมื้อฮาลาลโปรตีนสูง เช่น อกไก่ย่าง/ปลานึ่ง/ไข่ต้มกับข้าวครึ่งทัพพี พร้อมเดินย่อย 15 นาทีหลังมื้อครับ`;
+            reply = activeP.id === 'aiteng'
+                ? `เออๆ ฟังนะไอ้เวร ตอนนี้งบแคลอรีวันนี้เหลือ ${rem} kcal ขาดโปรตีนอีกตั้ง ${prot} ก. ไปแดกน้ำก่อน 1 แก้ว แล้วหาอะไรฮาลาลโปรตีนสูงกินอย่างอกไก่ย่าง/ปลานึ่ง/ไข่ต้มกับข้าวครึ่งทัพพี เสร็จแล้วไปเดินย่อย 15 นาทีด้วย อย่าขี้เกียจ!`
+                : `รับทราบครับนายท่าน ตอนนี้งบแคลอรีวันนี้เหลือ ${rem} kcal และยังขาดโปรตีน ${prot} ก. บ่าวแนะนำดื่มน้ำ 1 แก้วก่อน แล้วเลือกมื้อฮาลาลโปรตีนสูง เช่น อกไก่ย่าง/ปลานึ่ง/ไข่ต้มกับข้าวครึ่งทัพพี พร้อมเดินย่อย 15 นาทีหลังมื้อครับ`;
         }
 
         const ts2 = Date.now();

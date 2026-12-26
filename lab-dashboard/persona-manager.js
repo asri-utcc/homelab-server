@@ -137,6 +137,7 @@ const BUILTIN_PERSONAS = [
 
 const emitter = new EventEmitter();
 let storeCache = null;
+let storeMtimeMs = 0;
 let writeChain = Promise.resolve();
 
 function clone(obj) {
@@ -238,11 +239,19 @@ function sanitizePersona(input = {}, existing = null) {
 }
 
 function ensureStoreSync() {
-    if (storeCache) return storeCache;
+    if (storeCache) {
+        try {
+            const st = fs.statSync(PERSONAS_FILE);
+            if (st.mtimeMs <= storeMtimeMs) return storeCache;
+        } catch (_) {
+            return storeCache;
+        }
+    }
     let parsed = null;
     try {
         if (fs.existsSync(PERSONAS_FILE)) {
             parsed = JSON.parse(fs.readFileSync(PERSONAS_FILE, 'utf8'));
+            storeMtimeMs = fs.statSync(PERSONAS_FILE).mtimeMs;
         }
     } catch (_) {}
 
@@ -291,6 +300,7 @@ function ensureStoreSync() {
         try {
             fs.mkdirSync(path.dirname(PERSONAS_FILE), { recursive: true });
             fs.writeFileSync(PERSONAS_FILE, JSON.stringify(storeCache, null, 2), { mode: 0o600 });
+            storeMtimeMs = fs.statSync(PERSONAS_FILE).mtimeMs;
         } catch (_) {}
     }
     return storeCache;
@@ -298,6 +308,7 @@ function ensureStoreSync() {
 
 function reloadFromDiskSync() {
     storeCache = null;
+    storeMtimeMs = 0;
     return ensureStoreSync();
 }
 
@@ -308,6 +319,7 @@ function persistStore() {
         const tmp = `${PERSONAS_FILE}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 6)}.tmp`;
         await fsp.writeFile(tmp, JSON.stringify(snap, null, 2), { mode: 0o600 });
         await fsp.rename(tmp, PERSONAS_FILE);
+        try { storeMtimeMs = fs.statSync(PERSONAS_FILE).mtimeMs; } catch (_) {}
         return snap;
     };
     const run = writeChain.then(write, write);
@@ -378,7 +390,7 @@ function findPersonaByQuery(query) {
         for (const c of candidates) {
             const cl = String(c).toLowerCase();
             if (cl.length < 2) continue;
-            if ((q.includes(cl) || cl.includes(q)) && cl.length > bestLen) {
+            if ((q.includes(cl) || (q.length >= 2 && cl.includes(q))) && cl.length > bestLen) {
                 best = p;
                 bestLen = cl.length;
             }

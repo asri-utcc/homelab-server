@@ -37,6 +37,7 @@ import com.homelab.app.core.HealthConnectManager
 import com.homelab.app.core.HomelabBackgroundService
 import com.homelab.app.core.InAppDownloadManager
 import com.homelab.app.core.NotificationHelper
+import com.homelab.app.core.WebViewPowerGate
 import com.homelab.app.core.PhoneDataProvider
 import com.homelab.app.core.TunnelStatus
 import com.homelab.app.ui.*
@@ -178,6 +179,16 @@ class MainActivity : FragmentActivity() {
         } else {
             Toast.makeText(this, "ยังไม่ได้อนุญาตสิทธิ์อ่านข้อมูลจาก Health Connect", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        WebViewPowerGate.onAppVisible()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) WebViewPowerGate.onAppHidden()
     }
 
     override fun onResume() {

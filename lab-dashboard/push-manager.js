@@ -78,6 +78,8 @@ function persistNativeEventsTrimmed() {
     } catch (_) {}
 }
 
+const NATIVE_HEARTBEAT_TICK_MS = 20000;
+
 function ensureNativeHeartbeat() {
     if (nativeClients.size === 0) {
         if (nativeHeartbeatTimer) {
@@ -88,15 +90,19 @@ function ensureNativeHeartbeat() {
     }
     if (!nativeHeartbeatTimer) {
         nativeHeartbeatTimer = setInterval(() => {
-            for (const res of Array.from(nativeClients.keys())) {
+            const now = Date.now();
+            for (const [res, meta] of Array.from(nativeClients.entries())) {
+                // Each client picks its own ping interval (?hb=); every ping wakes the phone's radio
+                if (meta && meta.hbMs && now - (meta.lastPingAt || 0) < meta.hbMs - 1000) continue;
                 try {
-                    res.write(`: ping ${Date.now()}\n\n`);
+                    res.write(`: ping ${now}\n\n`);
+                    if (meta) meta.lastPingAt = now;
                 } catch (_) {
                     nativeClients.delete(res);
                 }
             }
             if (nativeClients.size === 0) ensureNativeHeartbeat();
-        }, 20000);
+        }, NATIVE_HEARTBEAT_TICK_MS);
         if (typeof nativeHeartbeatTimer.unref === 'function') nativeHeartbeatTimer.unref();
     }
 }
@@ -185,7 +191,7 @@ function getNativeStats() {
     };
 }
 
-function handleNativeNotificationStream(req, res, { since = 0, device = '' } = {}) {
+function handleNativeNotificationStream(req, res, { since = 0, device = '', hbSec = 0 } = {}) {
     loadNativeEventsSync();
     if (nativeClients.size >= MAX_NATIVE_CLIENTS) {
         const oldest = nativeClients.keys().next().value;
@@ -205,7 +211,9 @@ function handleNativeNotificationStream(req, res, { since = 0, device = '' } = {
     res.write(`event: hello\ndata: ${JSON.stringify({ ok: true, latestId: nativeSeq, serverTime: Date.now() })}\n\n`);
 
     const devName = String(device || req.headers['user-agent'] || 'HomelabAndroid').slice(0, 80);
-    nativeClients.set(res, { device: devName, connectedAt: Date.now() });
+    const hb = Number(hbSec) || 0;
+    const hbMs = hb > 0 ? Math.min(Math.max(hb, 15), 300) * 1000 : NATIVE_HEARTBEAT_TICK_MS;
+    nativeClients.set(res, { device: devName, connectedAt: Date.now(), hbMs, lastPingAt: Date.now() });
     ensureNativeHeartbeat();
 
     // Deliver any missed recent events if client passed since > 0 (cap at last 10 to avoid flood)

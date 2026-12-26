@@ -107,18 +107,24 @@ object PhoneDataProvider {
         return perms.toTypedArray()
     }
 
-    fun isWifiAndCharging(context: Context): Boolean {
+    fun isOnWifi(context: Context): Boolean {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         val net = cm?.activeNetwork
         val caps = if (net != null) cm.getNetworkCapabilities(net) else null
-        val onWifi = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
-        val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        val status = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
-        val charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
-        return onWifi && charging
+        return caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
     }
 
+    fun isCharging(context: Context): Boolean {
+        val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val status = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+        return status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+    }
+
+    fun isWifiAndCharging(context: Context): Boolean = isOnWifi(context) && isCharging(context)
+
     fun handleCommand(context: Context, vault: SecureVault, action: String, params: JSONObject): PhoneCmdResult {
+        // Hardware-only battery/charger readout (no personal data) — allowed even with Phone Bridge off
+        if (action == "battery.diag") return batteryDiag(context, params)
         if (!vault.phoneBridgeEnabled) {
             return PhoneCmdResult(
                 ok = false,
@@ -781,6 +787,23 @@ object PhoneDataProvider {
 
     // ── 6. Calendar ──────────────────────────────────────────────────────────
     // Live GPS fix on demand (fresh fix with 4.5s timeout, falls back to last known).
+    private fun batteryDiag(context: Context, params: JSONObject): PhoneCmdResult {
+        val seconds = params.optInt("seconds", 20).coerceIn(2, 90)
+        val intervalMs = 2000L
+        val summary = kotlinx.coroutines.runBlocking {
+            ChargeDiagnostics.sample(context, (seconds * 1000L / intervalMs).toInt().coerceAtLeast(1), intervalMs)
+        }
+        val data = JSONObject().apply {
+            put("live", summary)
+            put("now", ChargeDiagnostics.snapshot(context).json)
+            put("plug", ChargeDiagnostics.plugStats())
+            put("os", ChargeDiagnostics.osInfo())
+            ChargeDiagnostics.lastSessionJson()?.let { put("lastPlugSession", it) }
+            if (params.optBoolean("sysfs", true)) put("sysfs", ChargeDiagnostics.readSysfs())
+        }
+        return PhoneCmdResult(ok = true, data = data)
+    }
+
     private fun locationNow(context: Context): PhoneCmdResult {
         val ctx = context.applicationContext
         if (!TelemetryCollector.hasLocationPermission(ctx)) {

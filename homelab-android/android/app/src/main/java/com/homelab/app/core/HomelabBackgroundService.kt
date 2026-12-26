@@ -2,8 +2,10 @@ package com.homelab.app.core
 
 import android.app.NotificationManager
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
@@ -55,9 +57,26 @@ class HomelabBackgroundService : Service() {
         .followRedirects(false)
         .followSslRedirects(false)
         .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(0, TimeUnit.SECONDS) // Infinite read timeout for SSE stream
+        // Server pings every SSE_HEARTBEAT_SEC; three missed pings = dead stream → reconnect
+        .readTimeout(SSE_HEARTBEAT_SEC * 3L + 30L, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
         .build()
+
+    private var powerReceiverRegistered = false
+    private val powerReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                Intent.ACTION_POWER_CONNECTED -> {
+                    ChargeDiagnostics.recordPlugEvent(true)
+                    ChargeDiagnostics.startPlugSession(this@HomelabBackgroundService, scope) {
+                        scope.launch { uploadChargeSession() }
+                    }
+                }
+                // Keep any running session: an unplug mid-sample is itself evidence (loose port/cable)
+                Intent.ACTION_POWER_DISCONNECTED -> ChargeDiagnostics.recordPlugEvent(false)
+            }
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -104,6 +123,11 @@ class HomelabBackgroundService : Service() {
         sseJob?.cancel()
         syncJob?.cancel()
         geofenceJob?.cancel()
+        ChargeDiagnostics.cancelPlugSession()
+        if (powerReceiverRegistered) {
+            runCatching { unregisterReceiver(powerReceiver) }
+            powerReceiverRegistered = false
+        }
         runCatching { DrivingModeManager.stop() }
         runCatching { ScaleBleScanner.stop() }
         runCatching { DrivingHudOverlay.detach() }
@@ -164,6 +188,16 @@ class HomelabBackgroundService : Service() {
         }
 
         runCatching { ScaleBleScanner.start(this, scope, vault) }
+        if (!powerReceiverRegistered) {
+            runCatching {
+                val filter = IntentFilter().apply {
+                    addAction(Intent.ACTION_POWER_CONNECTED)
+                    addAction(Intent.ACTION_POWER_DISCONNECTED)
+                }
+                ContextCompat.registerReceiver(this, powerReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+                powerReceiverRegistered = true
+            }
+        }
         runCatching { DrivingHudOverlay.attach(this, scope, vault) }
         geofenceJob = scope.launch {
             while (isActive) {
@@ -218,7 +252,7 @@ class HomelabBackgroundService : Service() {
 
                 val sinceId = app.vault.lastNotifEventId
                 val encodedDevice = URLEncoder.encode(app.vault.deviceHostname, "UTF-8")
-                val streamUrl = "$baseUrl/api/mobile/notifications/stream?since=$sinceId&device=$encodedDevice"
+                val streamUrl = "$baseUrl/api/mobile/notifications/stream?since=$sinceId&device=$encodedDevice&hb=$SSE_HEARTBEAT_SEC"
 
                 try {
                     val req = Request.Builder()
@@ -310,7 +344,7 @@ class HomelabBackgroundService : Service() {
             }
         }
 
-        // Worker 2: Periodic Phone Telemetry (15m) + Health Connect Sync (30m)
+        // Worker 2: Periodic Phone Telemetry (15m) + Health Connect Sync (1h, 2 days back; 7 days every 6h)
         syncJob = scope.launch {
             delay(5000L)
             var cycle = 0
@@ -318,7 +352,11 @@ class HomelabBackgroundService : Service() {
                 val tsState = app.tailscale.state.value
                 if (tsState.status == TunnelStatus.CONNECTED && tsState.localProxyUrl.isNotBlank()) {
                     val baseUrl = tsState.localProxyUrl
-                    performFullSync(forceHealth = (cycle % 2 == 0), forcePhotos = false)
+                    performFullSync(
+                        forceHealth = (cycle % 4 == 0),
+                        forcePhotos = false,
+                        healthDaysBack = if (cycle % 24 == 0) 7L else 2L
+                    )
                     runCatching { OfflineQueue.flush(this@HomelabBackgroundService, baseUrl, vault) }
                     cycle++
                     delay(15 * 60 * 1000L) // Every 15 minutes
@@ -434,7 +472,16 @@ class HomelabBackgroundService : Service() {
         }
     }
 
-    private suspend fun performFullSync(forceHealth: Boolean, forcePhotos: Boolean = false) {
+    private suspend fun uploadChargeSession() {
+        val app = application as HomelabApp
+        val tsState = app.tailscale.state.value
+        if (!app.vault.telemetrySyncEnabled) return
+        if (tsState.status != TunnelStatus.CONNECTED || tsState.localProxyUrl.isBlank()) return
+        // The session rides along in telemetry `extra.chargeSession`
+        MobileSyncClient.syncTelemetry(this, tsState.localProxyUrl, app.vault)
+    }
+
+    private suspend fun performFullSync(forceHealth: Boolean, forcePhotos: Boolean = false, healthDaysBack: Long = 7L) {
         val app = application as HomelabApp
         val tsState = app.tailscale.state.value
         if (tsState.status != TunnelStatus.CONNECTED || tsState.localProxyUrl.isBlank()) return
@@ -446,7 +493,7 @@ class HomelabBackgroundService : Service() {
             bits.add(if (tRes.ok) "Telemetry OK" else "Telemetry err")
         }
         if (forceHealth && app.vault.healthSyncEnabled) {
-            val hRes = MobileSyncClient.syncHealth(this, baseUrl, app.vault, daysBack = 7)
+            val hRes = MobileSyncClient.syncHealth(this, baseUrl, app.vault, daysBack = healthDaysBack)
             if (hRes.ok) bits.add("Health ${hRes.count} recs")
         }
         val shouldSyncPhotos = forcePhotos || (
@@ -454,7 +501,9 @@ class HomelabBackgroundService : Service() {
                 app.vault.allowPhotosAccess &&
                 app.vault.photoAutoIndexEnabled &&
                 PhoneDataProvider.hasPhotosPermission(this) &&
-                (System.currentTimeMillis() - app.vault.lastPhotoIndexSyncAt > 60 * 60 * 1000L)
+                // Hourly while charging, every 6 h on battery
+                (System.currentTimeMillis() - app.vault.lastPhotoIndexSyncAt >
+                    (if (PhoneDataProvider.isCharging(this)) 1L else 6L) * 60 * 60 * 1000L)
             )
         if (shouldSyncPhotos) {
             val includeThumbs = forcePhotos || PhoneDataProvider.isWifiAndCharging(this)
@@ -480,6 +529,9 @@ class HomelabBackgroundService : Service() {
         const val ACTION_SYNC_PHOTOS = "com.homelab.app.action.SYNC_PHOTOS"
         const val ACTION_RESET_AUTH = "com.homelab.app.action.RESET_AUTH"
         const val ACTION_STOP = "com.homelab.app.action.STOP_BG"
+
+        // Was a fixed 20 s server ping; every ping wakes the radio + CPU through the tunnel
+        private const val SSE_HEARTBEAT_SEC = 90
 
         private val _status = MutableStateFlow(BgServiceUiState())
         val status: StateFlow<BgServiceUiState> = _status.asStateFlow()

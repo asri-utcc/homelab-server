@@ -21,6 +21,7 @@ import (
 
 	_ "tailscale.com/feature/androidbin"
 	"tailscale.com/ipn"
+	"tailscale.com/logtail"
 	"tailscale.com/net/netmon"
 	"tailscale.com/tsnet"
 )
@@ -262,6 +263,9 @@ func Start(stateDir string, hostname string, authKey string, targetURL string, l
 	_ = os.Setenv("XDG_CONFIG_HOME", stateDir)
 	_ = os.Setenv("XDG_CACHE_HOME", stateDir)
 	_ = os.Setenv("TMPDIR", filepath.Join(stateDir, "tmp"))
+	// Battery/data: skip uploading tsnet debug logs to Tailscale's log server (local ring buffer still kept).
+	_ = os.Setenv("TS_NO_LOGS_NO_SUPPORT", "true")
+	logtail.Disable()
 	_ = os.MkdirAll(filepath.Join(stateDir, "tmp"), 0700)
 
 	gen := activeGen.Add(1)
@@ -463,6 +467,14 @@ func runTailscaleLifecycle(ctx context.Context, gen uint64, s *tsnet.Server, sDo
 	lastAuthURL := ""
 	needsLoginSince := time.Time{}
 
+	// Battery: polling lc.Status every 1.2 s for the whole app lifetime kept the CPU busy (~72k wakeups/day).
+	// Poll fast only while logging in / connecting.
+	const statusPollFast = 1200 * time.Millisecond
+	const statusPollConnected = 60 * time.Second
+	ticker := time.NewTicker(statusPollFast)
+	defer ticker.Stop()
+	pollSlow := false
+
 	handleRunning := func() {
 		stCtx, stCancel := context.WithTimeout(ctx, 5*time.Second)
 		st, err := lc.Status(stCtx)
@@ -472,6 +484,9 @@ func runTailscaleLifecycle(ctx context.Context, gen uint64, s *tsnet.Server, sDo
 		}
 		ip := st.TailscaleIPs[0].String()
 		if ip != "" && lastState != "connected" {
+			// Connected: state changes still arrive on busCh, so the status poll only needs to be a slow safety net.
+			ticker.Reset(statusPollConnected)
+			pollSlow = true
 			lastState = "connected"
 			lastAuthURL = ""
 			consecutiveErrMsgs = 0
@@ -481,10 +496,12 @@ func runTailscaleLifecycle(ctx context.Context, gen uint64, s *tsnet.Server, sDo
 		}
 	}
 
-	ticker := time.NewTicker(1200 * time.Millisecond)
-	defer ticker.Stop()
-
 	for {
+		// Dropped out of "connected" (key expiry, re-login): go back to fast polling so login retries stay snappy.
+		if lastState != "connected" && pollSlow {
+			pollSlow = false
+			ticker.Reset(statusPollFast)
+		}
 		select {
 		case <-ctx.Done():
 			return

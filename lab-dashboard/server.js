@@ -2544,7 +2544,8 @@ const server = http.createServer(async (req, res) => {
         if (req.method === 'GET' && p === '/api/mobile/notifications/stream') {
             const since = Number(url.searchParams.get('since') || 0);
             const device = url.searchParams.get('device') || '';
-            return pushManager.handleNativeNotificationStream(req, res, { since, device });
+            const hbSec = Number(url.searchParams.get('hb') || 0);
+            return pushManager.handleNativeNotificationStream(req, res, { since, device, hbSec });
         }
         if (req.method === 'GET' && p === '/api/mobile/notifications') {
             const since = Number(url.searchParams.get('since') || 0);
@@ -2770,6 +2771,17 @@ const server = http.createServer(async (req, res) => {
         if (req.method === 'GET' && p === '/api/personal/phone/status') {
             res.setHeader('Cache-Control', 'no-store');
             return sendJson(res, 200, phoneBridge.getStatus());
+        }
+        if (req.method === 'POST' && p === '/api/personal/phone/battery-diag') {
+            // Live charger diagnostics from the Android app (real W, negotiated V×A, plug flapping, sysfs)
+            const body = await readJsonBody(req, 16 * 1024).catch(() => ({}));
+            const seconds = Math.min(Math.max(Number((body && body.seconds) || 20), 2), 90);
+            const out = await phoneBridge.callPhone('battery.diag', { seconds, sysfs: !(body && body.sysfs === false) }, {
+                timeoutMs: (seconds + 20) * 1000,
+                caller: (body && body.caller) || 'web',
+                source: 'battery',
+            });
+            return sendJson(res, out && out.ok ? 200 : 502, out);
         }
         if (req.method === 'GET' && p === '/api/personal/phone/audit') {
             const limit = Number(url.searchParams.get('limit') || 40);

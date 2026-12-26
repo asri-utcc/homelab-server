@@ -56,6 +56,9 @@ object DrivingModeManager {
 
     private const val GPS_INTERVAL_MS = 2000L
     private const val PROBE_INTERVAL_MS = 150_000L
+    private const val PROBE_STILL_MS = 300_000L      // after 2 probes in the same spot
+    private const val PROBE_ON_WIFI_MS = 600_000L    // on Wi-Fi you're almost always parked; still catches car hotspots
+    private const val STILL_RADIUS_M = 150f
     private const val MAX_BUFFER = 400
 
     @Volatile var uiState = DrivingUiState()
@@ -80,6 +83,7 @@ object DrivingModeManager {
     @Volatile private var exitMin = 5
     @Volatile private var lastMoveAt = 0L
     private var lastProbe: Location? = null
+    @Volatile private var stillProbes = 0
 
     private val gpsListener = object : LocationListener {
         override fun onLocationChanged(location: Location) = onLocation(location, true)
@@ -167,7 +171,7 @@ object DrivingModeManager {
                 }
                 if (!active) runCatching { probe() }
                 checkExit()
-                delay(if (active) 30_000L else PROBE_INTERVAL_MS)
+                delay(if (active) 30_000L else nextProbeDelayMs(ctx))
             }
         }
     }
@@ -216,11 +220,20 @@ object DrivingModeManager {
         }
     }
 
+    /** Battery: back off while parked; car Bluetooth, passive fixes and the server hint still enter instantly. */
+    private fun nextProbeDelayMs(ctx: Context): Long = when {
+        carBtConnected -> PROBE_INTERVAL_MS
+        PhoneDataProvider.isOnWifi(ctx) -> PROBE_ON_WIFI_MS
+        stillProbes >= 2 -> PROBE_STILL_MS
+        else -> PROBE_INTERVAL_MS
+    }
+
     private suspend fun probe() {
         val ctx = appCtx ?: return
         val loc = TelemetryCollector.getBestLocation(ctx) ?: return
         val prev = lastProbe
         lastProbe = loc
+        stillProbes = if (prev != null && prev.distanceTo(loc) < STILL_RADIUS_M) stillProbes + 1 else 0
         var kmh: Float? = if (loc.hasSpeed()) loc.speed * 3.6f else null
         if ((kmh == null || kmh < speedThresholdKmh) && prev != null) {
             val dt = (loc.time - prev.time) / 1000f

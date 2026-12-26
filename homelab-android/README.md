@@ -39,6 +39,14 @@ Never compile Go NDK / Gradle builds directly on `homelab`. Offload to any onlin
   --out-dir /home/dev/.gemini/outputs/offload/homelab-apk --json
 ```
 
+## Battery Saver + Charging Diagnostics (v1.10.0)
+
+- **Battery:** tsbridge polls `lc.Status` every 60 s once connected (was 1.2 s forever) and no longer uploads tsnet logs; native SSE asks for `?hb=90` pings (server default stays 20 s for old builds) with a 300 s read timeout; the portal WebView is paused 60 s after the app leaves the screen (`WebViewPowerGate`, skipped during calls/audio); driving probe backs off to 5 min when parked and 10 min on Wi-Fi; scale BLE scan uses `SCAN_MODE_LOW_POWER`; Health Connect sync is hourly (2 days back, 7 days every 6 h); photo auto-index is hourly only while charging (6 h otherwise).
+- **Charging diagnostics (`core/ChargeDiagnostics.kt`):** real watts into the battery (`CURRENT_NOW` × voltage), the charger-negotiated limit (hidden `max_charging_current/voltage` extras), charging policy/cycle count (API 34), plug flapping (disconnect→reconnect < 10 s), HyperOS build, best-effort `/sys/class/power_supply` reads.
+  - Every plug-in: 20 s warm-up, then 60 s sampling → uploaded as telemetry `extra.chargeSession` (every telemetry row also carries `extra.charge`, `extra.plug`, `extra.os`).
+  - Settings → **🔌 ตรวจการชาร์จสด** shows live W / mA / mV and a 60 s "measure & send" button.
+  - Server on demand: `POST /api/personal/phone/battery-diag {"seconds":20}` → phone command `battery.diag` (allowed even with Phone Bridge off; no personal data).
+
 ## Screen Share in Wahid Calls (v1.4.0)
 - In-call **"แชร์จอ"** button, the **"แชร์จอให้วาฮิดดู"** notification action, or the voice tool `request_screen_share` ("ดูจอผมหน่อย") opens Android's MediaProjection consent.
 - `ScreenCaptureService` (FGS `mediaProjection`) grabs ≤1 fps, ≤768 px JPEG q55, **memory only**. It publishes a frame only when the screen changes.

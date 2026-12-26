@@ -180,6 +180,18 @@ object TelemetryCollector {
         }
         obj.put("connectedBluetooth", btArr)
 
+        // Charging diagnostics (real watts, charger-negotiated limits, plug flapping, OS build)
+        runCatching {
+            val extra = JSONObject()
+            val snap = ChargeDiagnostics.snapshot(ctx).json
+            snap.remove("ts")
+            extra.put("charge", snap)
+            extra.put("plug", ChargeDiagnostics.plugStats())
+            extra.put("os", ChargeDiagnostics.osInfo())
+            ChargeDiagnostics.takeUnsentSession()?.let { extra.put("chargeSession", it) }
+            obj.put("extra", extra)
+        }
+
         return obj
     }
 

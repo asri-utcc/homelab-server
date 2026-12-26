@@ -532,6 +532,8 @@ fun SettingsScreen(
             }
         }
 
+        ChargeDiagCard()
+
         // 3. Notifications, Telemetry & Health Connect Card
         Surface(
             color = LabColors.Surface,

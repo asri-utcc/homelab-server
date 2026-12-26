@@ -130,7 +130,8 @@ object ScaleBleScanner {
                 .build()
         )
         val settings = ScanSettings.Builder()
-            .setScanMode(ScanSettings.SCAN_MODE_BALANCED)
+            // Battery: this scan runs 24/7. LOW_POWER (0.5 s window every 5 s) relies on the scale advertising repeatedly after a weigh-in
+            .setScanMode(ScanSettings.SCAN_MODE_LOW_POWER)
             .build()
 
         try {

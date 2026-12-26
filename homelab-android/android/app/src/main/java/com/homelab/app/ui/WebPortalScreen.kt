@@ -48,6 +48,7 @@ import com.homelab.app.core.NotificationHelper
 import com.homelab.app.core.SecureVault
 import com.homelab.app.core.TunnelStatus
 import com.homelab.app.core.TunnelUiState
+import com.homelab.app.core.WebViewPowerGate
 import kotlinx.coroutines.delay
 
 private const val ANDROID_BRIDGE_JS = """
@@ -180,6 +181,13 @@ fun WebPortalScreen(
             wv?.keepScreenOn = false
             activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
+    }
+
+    // Pause page JS shortly after the app leaves the screen (battery); see WebViewPowerGate
+    DisposableEffect(webViewRef) {
+        val wv = webViewRef
+        if (wv != null) WebViewPowerGate.attach(wv)
+        onDispose { if (wv != null) WebViewPowerGate.detach(wv) }
     }
 
     val downloadState by InAppDownloadManager.downloadState.collectAsState()

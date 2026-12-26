@@ -126,6 +126,16 @@ import {
   type WahidBioOsGuideProps,
 } from './projects/wahid-bioos-guide/WahidBioOsGuide';
 import { WahidBioOsGuideVertical } from './projects/wahid-bioos-guide/WahidBioOsGuideVertical';
+import {
+  DEFAULT_PERSONAL_MAP_GUIDE_PROPS,
+  PersonalMapGuideVertical,
+  type PersonalMapGuideProps,
+} from './projects/personal-map-guide/PersonalMapGuideVertical';
+import {
+  DEFAULT_KHAIDEE_GUIDE_PROPS,
+  KhaideeFamilyGuide,
+  type KhaideeFamilyGuideProps,
+} from './projects/khaidee-family-guide/KhaideeFamilyGuide';
 
 type SolarCompProps = SolarTimelineProps & Record<string, unknown>;
 type StoryCompProps = StorytellingProps & Record<string, unknown>;
@@ -687,6 +697,36 @@ export const RemotionRoot: React.FC = () => {
         defaultProps={DEFAULT_WAHID_BIOOS_PROPS as Partial<WahidBioOsGuideProps> & Record<string, unknown>}
         calculateMetadata={({ props }: { props: Partial<WahidBioOsGuideProps> & Record<string, unknown> }) => ({
           durationInFrames: Math.max(90, props.totalFrames || DEFAULT_WAHID_BIOOS_PROPS.totalFrames || 900),
+          fps: props.fps || 30,
+          width: 1080,
+          height: 1920,
+        })}
+      />
+      <Composition
+        id="KhaideeFamilyGuide"
+        component={KhaideeFamilyGuide as React.ComponentType<Partial<KhaideeFamilyGuideProps> & Record<string, unknown>>}
+        durationInFrames={DEFAULT_KHAIDEE_GUIDE_PROPS.totalFrames}
+        fps={30}
+        width={1080}
+        height={1920}
+        defaultProps={DEFAULT_KHAIDEE_GUIDE_PROPS as Partial<KhaideeFamilyGuideProps> & Record<string, unknown>}
+        calculateMetadata={({ props }: { props: Partial<KhaideeFamilyGuideProps> & Record<string, unknown> }) => ({
+          durationInFrames: Math.max(90, props.totalFrames || DEFAULT_KHAIDEE_GUIDE_PROPS.totalFrames || 900),
+          fps: props.fps || 30,
+          width: 1080,
+          height: 1920,
+        })}
+      />
+      <Composition
+        id="PersonalMapGuideVertical"
+        component={PersonalMapGuideVertical as React.ComponentType<Partial<PersonalMapGuideProps> & Record<string, unknown>>}
+        durationInFrames={DEFAULT_PERSONAL_MAP_GUIDE_PROPS.totalFrames}
+        fps={30}
+        width={1080}
+        height={1920}
+        defaultProps={DEFAULT_PERSONAL_MAP_GUIDE_PROPS as Partial<PersonalMapGuideProps> & Record<string, unknown>}
+        calculateMetadata={({ props }: { props: Partial<PersonalMapGuideProps> & Record<string, unknown> }) => ({
+          durationInFrames: Math.max(90, props.totalFrames || DEFAULT_PERSONAL_MAP_GUIDE_PROPS.totalFrames || 900),
           fps: props.fps || 30,
           width: 1080,
           height: 1920,

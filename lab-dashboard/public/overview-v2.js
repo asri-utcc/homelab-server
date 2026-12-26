@@ -1856,18 +1856,19 @@
                 }
             } else if (ui.infraTab === 'pm2') {
                 bodyEl.innerHTML = `<div class="ov2-infra-list">${(pm2.items || []).map((p) => {
-                    const ok = p.status === 'online';
+                    const sleeping = Boolean(p.sleeping);
+                    const ok = p.status === 'online' || sleeping;
                     const canRestart = ['pm2-ui', 'onepercentbot'].includes(p.name);
                     const busy = ui.restartingKey === `pm2:${p.name}`;
                     return `
                         <div class="ov2-infra-row${ok ? '' : ' is-down'}">
                             <div class="ov2-infra-name-wrap">
-                                <span class="ov2-node-dot${ok ? ' is-online' : ''}"></span>
+                                <span class="ov2-node-dot${ok && !sleeping ? ' is-online' : ''}"></span>
                                 <span class="ov2-infra-name ov2-mono">${esc(p.name)}</span>
                             </div>
                             <span class="ov2-infra-stat">CPU ${Number(p.cpu || 0).toFixed(1)}%</span>
                             <span class="ov2-infra-stat ov2-infra-stat--hide-sm">${fmtMb(p.mem || 0)}</span>
-                            <span>${canRestart ? `<button type="button" class="ov2-btn ov2-btn--xs" data-restart-kind="pm2" data-restart-name="${esc(p.name)}" ${busy ? 'disabled' : ''}>${busy ? '...' : 'รีสตาร์ท'}</button>` : `<span class="ov3-badge" data-tone="${ok ? 'ok' : 'err'}">${ok ? 'online' : esc(p.status)}</span>`}</span>
+                            <span>${canRestart ? `<button type="button" class="ov2-btn ov2-btn--xs" data-restart-kind="pm2" data-restart-name="${esc(p.name)}" ${busy ? 'disabled' : ''}>${busy ? '...' : 'รีสตาร์ท'}</button>` : `<span class="ov3-badge" data-tone="${sleeping ? 'neutral' : (ok ? 'ok' : 'err')}">${sleeping ? 'sleeping' : (ok ? 'online' : esc(p.status))}</span>`}</span>
                         </div>
                     `;
                 }).join('') || '<div class="ov3-empty">ไม่พบข้อมูล PM2</div>'}</div>`;

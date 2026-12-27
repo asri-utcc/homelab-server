@@ -1,0 +1,20 @@
+{
+  "id": "hand-connect",
+  "label": "HandConnect (สายใยนีออนสองมือ)",
+  "emoji": "🖐️",
+  "icon": "auto",
+  "group": "AI & Media",
+  "url": "/hand-connect.html",
+  "description": "ติดตามมือผ่านเว็บแคมด้วย MediaPipe บนเครื่องผู้ใช้ แล้วยืดเส้นนีออนระหว่างปลายนิ้วสองมือ พร้อมประกายไฟ ท่าจีบนิ้ว/กำมือ โหมดใยแมงมุมและพิณที่ดีดได้มีเสียง และอัดคลิปดาวน์โหลดได้ทันที",
+  "version": "1.0.0",
+  "embed": false,
+  "family": false,
+  "entryPoints": [
+    { "label": "HandConnect UI", "url": "/hand-connect.html", "type": "ui" }
+  ],
+  "functions": [
+    { "name": "สายนีออนปลายนิ้ว", "description": "เชื่อมปลายนิ้วทั้ง 5 ของสองมือด้วยเส้นเรืองแสงที่สั่นได้", "endpoint": "/hand-connect.html", "method": "GET" },
+    { "name": "โหมดพิณ", "description": "เอานิ้วชี้/กลางลากผ่านเส้นเพื่อดีดโน้ต pentatonic", "endpoint": "/hand-connect.html?mode=harp", "method": "GET" },
+    { "name": "อัดคลิป", "description": "อัดภาพกล้อง+เอฟเฟกต์เป็น MP4/WebM บนเบราว์เซอร์", "endpoint": "/hand-connect.html", "method": "GET" }
+  ]
+}

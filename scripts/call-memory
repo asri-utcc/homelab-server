@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""call-memory — อ่าน/ค้นความจำการคุยโทรศัพท์กับผู้ช่วย AI (สรุปรายสายจาก lab-dashboard voice-call-memory.js)
+
+  call-memory                  สรุป 10 สายล่าสุด
+  call-memory -n 30            สรุป 30 สายล่าสุด
+  call-memory วิ่ง ละหมาด       ค้นคำในสรุป + บทสนทนาดิบ (แสดงประโยคจริงพร้อมเวลา)
+  call-memory --days 7 ปลุก     จำกัดช่วงย้อนหลัง
+  call-memory --session ID     บทสนทนาเต็มของสายนั้น
+  call-memory --json ...       ผลลัพธ์ JSON
+"""
+import argparse, glob, json, os, sys
+from datetime import datetime, timedelta, timezone
+
+BASE = os.path.expanduser('~/.gemini/voice-call')
+MEM = os.path.join(BASE, 'call-memory.json')
+TR = os.path.join(BASE, 'transcripts')
+BKK = timezone(timedelta(hours=7))
+
+
+def when(iso):
+    try:
+        return datetime.fromisoformat(iso.replace('Z', '+00:00')).astimezone(BKK).strftime('%Y-%m-%d %H:%M')
+    except Exception:
+        return iso or ''
+
+
+def transcripts(days):
+    since = (datetime.now(BKK) - timedelta(days=days)).strftime('%Y-%m-%d')
+    for f in sorted(glob.glob(os.path.join(TR, '*.jsonl'))):
+        if os.path.basename(f)[:10] < since:
+            continue
+        with open(f, encoding='utf-8') as fh:
+            for line in fh:
+                try:
+                    yield json.loads(line)
+                except Exception:
+                    pass
+
+
+def main():
+    ap = argparse.ArgumentParser(description='Voice call memory', formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
+    ap.add_argument('query', nargs='*')
+    ap.add_argument('-n', type=int, default=10)
+    ap.add_argument('--days', type=int, default=90)
+    ap.add_argument('--session')
+    ap.add_argument('--json', action='store_true')
+    a = ap.parse_args()
+
+    if a.session:
+        rows = [r for r in transcripts(a.days) if r.get('session') == a.session]
+        if a.json:
+            print(json.dumps(rows, ensure_ascii=False, indent=1)); return
+        for r in rows:
+            who = {'user': 'USER', 'model': 'AI', 'tool': 'TOOL'}.get(r.get('role'), r.get('role'))
+            extra = f" {r.get('tool')} {r.get('args', '')}" if r.get('role') == 'tool' else ''
+            print(f"[{when(r.get('at'))}] {who}: {r.get('text', '')}{extra}")
+        return
+
+    try:
+        mem = json.load(open(MEM, encoding='utf-8')).get('sessions', {})
+    except FileNotFoundError:
+        mem = {}
+    since = (datetime.now(timezone.utc) - timedelta(days=a.days)).isoformat()
+    calls = sorted((r for r in mem.values() if r.get('startedAt', '') >= since), key=lambda r: r.get('startedAt', ''), reverse=True)
+    words = [w.lower() for w in a.query if w.strip()]
+    quotes = []
+    if words:
+        hay = lambda r: ' '.join([r.get('title', ''), r.get('summary', '')] + r.get('topics', []) + r.get('actions', []) + r.get('followUps', [])).lower()
+        hit_sessions = set()
+        for r in transcripts(a.days):
+            if r.get('role') in ('user', 'model') and any(w in str(r.get('text', '')).lower() for w in words):
+                quotes.append(r); hit_sessions.add(r.get('session'))
+        calls = [r for r in calls if any(w in hay(r) for w in words) or r.get('session') in hit_sessions]
+    calls = calls[:a.n]
+    if a.json:
+        print(json.dumps({'calls': calls, 'quotes': quotes[-40:]}, ensure_ascii=False, indent=1)); return
+    if not calls and not quotes:
+        print('ไม่พบสายที่ตรงเงื่อนไข' if words else 'ยังไม่มีความจำสายโทร (lab-dashboard สรุปทุก ~2 นาทีหลังวางสาย)'); return
+    for r in calls:
+        print(f"■ {when(r.get('startedAt'))} · {r.get('title', '')} ({r.get('mode')}/{r.get('source')}, ~{r.get('durationMin')} นาที) [{r.get('session')}]")
+        print(f"  {r.get('summary', '')}")
+        if r.get('actions'): print(f"  สั่ง/ทำ: {'; '.join(r['actions'])}")
+        if r.get('followUps'): print(f"  ค้าง: {'; '.join(r['followUps'])}")
+    if quotes:
+        print('\n— ประโยคจริงที่ตรงคำค้น —')
+        for q in quotes[-20:]:
+            print(f"[{when(q.get('at'))}] {'USER' if q.get('role') == 'user' else 'AI'}: {q.get('text', '')[:240]}")
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except BrokenPipeError:
+        sys.exit(0)

@@ -14,6 +14,7 @@ const path = require('path');
 const http = require('http');
 const { execFile, spawn } = require('child_process');
 const { createVoiceCallLog } = require('./voice-call-log');
+const { createVoiceCallMemory } = require('./voice-call-memory');
 const personaManager = require('./persona-manager');
 
 const DATA_DIR = path.join(os.homedir(), '.gemini', 'voice-call');
@@ -205,6 +206,7 @@ const VOICE_TOOL_RULES = [
     '   - แผนที่ส่วนตัว (Personal Map) → เรียก personal_map ทันที: ข้างหน้ามีกล้อง/ด่านไหม (action="hazards_ahead"), เส้นทางไป/กลับจากเมืองไหนมีกล้องจับความเร็วหรือด่านตรวจตรงไหน (action="route_hazards" ใส่ to และ round_trip=true ถ้าถามขากลับด้วย), ต้องออกกี่โมงถึงจะไปถึงตามเวลา (action="plan_departure" ใส่ to + arrive_by "HH:MM" และ remind=true ถ้าอยากให้โทรเตือนตอนต้องออก), "จำจุดนี้ไว้ มีกล้อง/มีด่าน" (action="add_hazard_here" category=speed_camera|checkpoint|police_check|red_light_camera|hazard), "บันทึกตรงนี้เป็นบ้านญาติ/ร้านประจำ" (action="save_place_here"), ทริปย้อนหลัง (action="recent_trips"), จุดเสี่ยงรอบเมือง (action="nearby_pins" near=ชื่อเมือง), "แชร์ตำแหน่งให้ภรรยา/ครอบครัว 2 ชั่วโมง" (action="share_location" hours + label — ได้ลิงก์ที่หมดอายุเอง, ระบบส่งลิงก์เป็นแจ้งเตือนเข้ามือถือให้แล้ว และดู/คัดลอกได้ที่หน้า /map แท็บ 🔗 — ห้ามอ่าน URL ออกเสียง บอกแค่เวลาหมดอายุ), ยกเลิกแชร์ (action="revoke_share" token="all") — รายงานเป็นประโยคพูดสั้นๆ บอกระยะ กม. และชื่อจุด',
     '   - ตรวจสุขภาพ/แบตมือถือ/พิกัดล่าสุด/นาฬิกา → เรียก get_health_summary',
     '   - ค้นความจำส่วนตัว (MEMORY.md) / โน้ต Google Keep → เรียก search_notes',
+    '   - ถามว่าเคยคุย/เคยสั่งอะไรทางโทรศัพท์ ("เมื่อวานคุยอะไรกัน", "ครั้งก่อนสั่งอะไรไว้", "เคยพูดเรื่อง X ไหม") → เรียก recall_calls (ใส่ query คำสำคัญ หรือเว้นว่างดูล่าสุด) แล้วตอบพร้อมวันเวลา — [ความจำการคุยโทรศัพท์ครั้งก่อนๆ] ในคำสั่งระบบคือสรุปจริง ใช้อ้างอิงต่อเนื่องได้เลย ห้ามแต่งเรื่องที่ไม่มีในบันทึก',
     '   - จดโน้ต / เพิ่มรายการซื้อของ / จัดการ Google Keep → เรียก manage_keep ทันที',
     '   - สั่งเปิด-ปิดไฟ / แอร์ / ปลั๊ก IoT หรือเช็กสถานะอุปกรณ์บ้าน → เรียก control_iot ทันที',
     '   - เช็กสภาพอากาศ (ตอบสั้นกระชับ 4 ข้อ: อุณหภูมิ, ฝนตกไหม, ประมาณกี่โมง, โอกาสกี่%) และเวลาละหมาด 5 เวลาตามพิกัด GPS ปัจจุบัน → เรียก get_weather_prayer ทันที',
@@ -488,6 +490,17 @@ const TOOL_DECLS = [
                 persona: { type: 'STRING', description: 'ชื่อหรือรหัสตัวตนปลายทาง เช่น "ไอ้เท่ง", "aiteng", "วาฮิด", "wahid"' },
             },
             required: ['persona'],
+        },
+    },
+    {
+        name: 'recall_calls',
+        description: 'ค้นความจำการคุยโทรศัพท์ย้อนหลัง (สรุปรายสาย + ประโยคจริงพร้อมวันเวลา เก็บ 90 วัน) — ใช้เมื่อถามว่าเคยคุย/เคยสั่งอะไรไว้ตอนไหน',
+        parameters: {
+            type: 'OBJECT',
+            properties: {
+                query: { type: 'STRING', description: 'คำสำคัญที่จะค้น (เว้นว่าง = ดูสายล่าสุด)' },
+                days: { type: 'NUMBER', description: 'ย้อนหลังกี่วัน (ค่าเริ่มต้น 30, สูงสุด 90)' },
+            },
         },
     },
     {
@@ -847,6 +860,7 @@ const TOOL_INTENT_RE = new RegExp([
     'อีเมล', 'อีเมล์', 'เมล(?:ล่าสุด|ใหม่|เข้า)', 'e-?mail', 'gmail', 'otp', 'ตั๋ว',
     'สถานะ', 'เซิร์ฟเวอร์', 'เซิฟเวอร์', 'homelab', 'โฮมแล็บ', 'cpu', 'ซีพียู', '\\bram\\b', 'แรม', 'ดิสก์', 'pm2', 'docker', 'ด็อกเกอร์', 'ลูกข่าย', 'บริการ', 'ล่ม',
     'เปิดไฟ', 'ปิดไฟ', 'แอร์', 'ปลั๊ก', 'พัดลม', '\\biot\\b', 'อุปกรณ์',
+    'เคยคุย', 'คุยอะไร', 'คุยกันเรื่อง', 'เคยสั่ง', 'สั่งอะไรไว้', 'ครั้งก่อน', 'สายก่อน', 'คราวก่อน', 'เคยพูด', 'เคยบอก',
     'โน้ต', 'โน๊ต', '\\bkeep\\b', 'จดไว้', 'จดว่า', 'รายการซื้อ', 'จำไว้', 'บันทึกว่า', 'ความจำ',
     'แผนที่', 'ด่าน', 'กล้องจับ', 'กล้องตรวจ', 'ความเร็ว', 'กี่กิโล', 'ถนน', 'เส้นทาง', 'ออกกี่โมง', 'ทิศทาง', 'ถึงกี่โมง',
     'สุขภาพ', 'การนอน', 'นอนกี่', 'ก้าวเดิน', 'กี่ก้าว', 'หัวใจ', 'ชีพจร', 'แบตมือถือ', 'แบตเตอรี่', 'พิกัด', 'อยู่ที่ไหน', 'นาฬิกา',
@@ -1034,6 +1048,42 @@ function computePrayerTimesBangkok(lat = 6.3530, lng = 101.5137, nowDate = new D
 
 function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneBridge = null, agentHubManager = null, personalMap = null, weightCoach = null, healthAiCoach = null, autoModelId = 'auto' } = {}) {
     const callLog = createVoiceCallLog();
+    // สรุปความจำรายสาย (flash-lite, JSON) — ป้อนกลับเข้าคำสั่งระบบของสายใหม่ทุกสาย + ให้ทีม AI อ่านผ่าน CALL-MEMORY.md
+    const callMemory = createVoiceCallMemory({
+        callLog,
+        dir: path.dirname(callLog.dir), // ข้าง transcripts/ — เทสที่ตั้ง VOICE_CALL_LOG_DIR จะไม่เขียนทับความจำจริง
+        names: () => { const p = personaManager.getActivePersona(); return { user: p.userTitle || 'นายท่าน', ai: 'ผู้ช่วย' }; },
+        summarize: process.env.VOICE_CALL_TEST === '1' ? null : async (transcript, meta) => {
+            const j = await gfetch(`models/${LITE_MODELS[0]}:generateContent`, {
+                systemInstruction: { parts: [{ text: 'สรุปบทสนทนาโทรศัพท์ระหว่างนายท่านกับผู้ช่วย AI เป็นภาษาไทย เพื่อใช้เป็นความจำระยะยาว เน้นข้อเท็จจริงที่นายท่านบอก คำสั่งที่สั่ง ผลลัพธ์ที่ได้ และเรื่องที่ยังค้าง ห้ามแต่งเติมสิ่งที่ไม่มีในบทสนทนา ไม่ต้องใส่คำหยาบหรือบุคลิกตัวละคร' }] },
+                contents: [{ role: 'user', parts: [{ text: `สายเริ่ม ${meta.when} (โหมด ${meta.mode}, ${meta.source})\n\n${transcript}` }] }],
+                generationConfig: {
+                    temperature: 0.2,
+                    maxOutputTokens: 700,
+                    responseMimeType: 'application/json',
+                    responseSchema: {
+                        type: 'OBJECT',
+                        properties: {
+                            title: { type: 'STRING', description: 'หัวข้อสั้น ไม่เกิน 8 คำ' },
+                            summary: { type: 'STRING', description: 'สรุปใจความ 1-3 ประโยค' },
+                            topics: { type: 'ARRAY', items: { type: 'STRING' } },
+                            actions: { type: 'ARRAY', items: { type: 'STRING' }, description: 'สิ่งที่นายท่านสั่ง/ระบบทำไปแล้ว' },
+                            followUps: { type: 'ARRAY', items: { type: 'STRING' }, description: 'เรื่องที่ยังค้างหรือต้องตามต่อ' },
+                        },
+                        required: ['title', 'summary'],
+                    },
+                },
+            }, 30000);
+            const u = bucketUsage(j.usageMetadata || {});
+            logUsage({ mode: 'memory', model: LITE_MODELS[0], seconds: 0, usage: u, usd: costUsd(LITE_MODELS[0], u), turns: 1 }).catch(() => {});
+            const parts = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
+            return JSON.parse(parts.filter((x) => x.text && !x.thought).map((x) => x.text).join('') || '{}');
+        },
+    });
+    function callMemoryContext(excludeSession = '') {
+        const digest = callMemory.recentDigest({ excludeSession: String(excludeSession || '') });
+        return digest ? `[ความจำการคุยโทรศัพท์ครั้งก่อนๆ (สรุปจริงจากบันทึก ใหม่สุดก่อน) — ใช้อ้างอิงต่อเนื่องได้ ถ้าต้องการรายละเอียดเรียก recall_calls]\n${digest}` : '';
+    }
     let tasks = [];
     try { tasks = JSON.parse(fs.readFileSync(TASKS_FILE, 'utf8')); } catch (_) {}
     if (!Array.isArray(tasks)) tasks = [];
@@ -1881,6 +1931,7 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneB
 
     function startScheduler() {
         callLog.start();
+        callMemory.start();
         if (schedulerTimer) return;
         tickScheduler().catch(() => {});
         schedulerTimer = setInterval(() => { tickScheduler().catch(() => {}); }, 15000);
@@ -1889,6 +1940,7 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneB
 
     function stopScheduler() {
         callLog.stop();
+        callMemory.stop();
         if (schedulerTimer) { clearInterval(schedulerTimer); schedulerTimer = null; }
     }
 
@@ -2396,6 +2448,7 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneB
                 case 'check_emails': return await checkEmails(args || {});
                 case 'check_services': return await checkServices(args || {});
                 case 'search_notes': return await searchNotes(args || {});
+                case 'recall_calls': return await callMemory.recall({ query: (args || {}).query, days: (args || {}).days });
                 case 'schedule_call': return await scheduleCall(args || {});
                 case 'list_scheduled_calls': return listSchedules();
                 case 'cancel_scheduled_call': return await cancelSchedule(args || {});
@@ -2451,6 +2504,8 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneB
             getDynamicSystemPrompt(activePersona),
             `วันเวลาปัจจุบัน: ${bangkokNowContext()}`,
         ];
+        const pastCalls = callMemoryContext();
+        if (pastCalls) parts.push(pastCalls);
         if (callbackSummary) {
             parts.push(`[บริบทสายเรียกเข้าจาก${activePersona.name}]\n${clip(String(callbackSummary).trim(), 900)}`);
         }
@@ -2520,7 +2575,8 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneB
         const p = personaManager.getActivePersona();
         const tools = TOOL_DECLS.map((t) => `- ${t.name}: ${String(t.description || '').replace(/\s+/g, ' ').slice(0, 90)}`).join('\n');
         const past = history.slice(-12).map((h) => `${h.role === 'model' ? p.name : p.userTitle}: ${String(h.text || '').slice(0, 400)}`).join('\n');
-        return personaManager.buildAgyVoicePrimer(tools, past, AGY_TOOL_SIGNAL, p);
+        const pastCalls = callMemoryContext();
+        return personaManager.buildAgyVoicePrimer(pastCalls ? `${tools}\n${pastCalls}` : tools, past, AGY_TOOL_SIGNAL, p);
     }
 
     function ensureAgyReady(callSessionId, model, history = []) {
@@ -2744,7 +2800,7 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneB
                 for (let round = 0; round < 5; round++) {
                     const activePersonaNow = personaManager.getActivePersona();
                     const reqBody = {
-                        systemInstruction: { parts: [{ text: `${getDynamicSystemPrompt(activePersonaNow)}\nวันเวลาปัจจุบัน: ${bangkokNowContext()}` }] },
+                        systemInstruction: { parts: [{ text: [getDynamicSystemPrompt(activePersonaNow), `วันเวลาปัจจุบัน: ${bangkokNowContext()}`, callMemoryContext(callSessionId)].filter(Boolean).join('\n') }] },
                         contents,
                         tools: [{ functionDeclarations: TOOL_DECLS }],
                         generationConfig: { temperature: activePersonaNow.id === 'aiteng' ? 0.7 : 0.4, maxOutputTokens: 450 },
@@ -3074,6 +3130,18 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneB
                 }
                 return true;
             }
+            if (req.method === 'GET' && p === '/api/voice/call-memory') {
+                const q = String(url.searchParams.get('q') || '').trim();
+                sendJson(res, 200, q
+                    ? await callMemory.recall({ query: q, days: url.searchParams.get('days') || 90, limit: 20 })
+                    : { ok: true, calls: callMemory.list({ limit: Math.min(200, Number(url.searchParams.get('limit')) || 50) }) });
+                return true;
+            }
+            if (req.method === 'POST' && p === '/api/voice/call-memory/summarize') {
+                const body = await readJsonBody(req, 4 * 1024) || {};
+                sendJson(res, 200, await callMemory.summarizePending({ force: body.force === true, limit: Math.min(50, Number(body.limit) || 10), session: String(body.session || '') }));
+                return true;
+            }
             if (req.method === 'POST' && p === '/api/voice/transcript') {
                 // โหมด Live: ถอดเสียงเกิดฝั่งไคลเอนต์ จึงส่งมาบันทึกเป็นชุด (turns: [{role,text}])
                 const body = await readJsonBody(req, 64 * 1024) || {};
@@ -3136,6 +3204,7 @@ function createVoiceCallManager({ geminiManager, pushManager, personalDb, phoneB
         startScheduler,
         stopScheduler,
         callLog,
+        callMemory,
         _tickScheduler: tickScheduler,
         _liveSetup: liveSetup,
         _tasks: () => tasks,

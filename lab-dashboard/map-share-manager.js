@@ -230,24 +230,54 @@ function ts(args, timeout = 20000) {
     });
 }
 
+const SHARE_PREFIX = '/share';
+
+function isShareProxyTarget(handler) {
+    const proxy = String((handler && handler.Proxy) || '');
+    return proxy.includes(`127.0.0.1:${SHARE_PORT}`) || proxy.includes(`localhost:${SHARE_PORT}`);
+}
+
 async function funnelStatus() {
     const r = await ts(['serve', 'status', '--json']);
     let j = {};
     try { j = JSON.parse(r.stdout || '{}'); } catch (_) { /* empty */ }
     const key = `${PUBLIC_HOST}:${FUNNEL_PORT}`;
-    return { ok: r.ok, served: Boolean(j.Web && j.Web[key]), public: Boolean(j.AllowFunnel && j.AllowFunnel[key]), port: FUNNEL_PORT };
+    const handlers = (j.Web && j.Web[key] && j.Web[key].Handlers) || {};
+    const shareHandler = handlers[SHARE_PREFIX] || (isShareProxyTarget(handlers['/']) ? handlers['/'] : null);
+    const hasSharePath = Boolean(handlers[SHARE_PREFIX] && isShareProxyTarget(handlers[SHARE_PREFIX]));
+    const hasLegacyRoot = Boolean(handlers['/'] && isShareProxyTarget(handlers['/']));
+    const hasOtherHandlers = Object.entries(handlers).some(([p, h]) => !(p === SHARE_PREFIX && isShareProxyTarget(h)) && !(p === '/' && isShareProxyTarget(h)));
+    const funnelAllowed = Boolean(j.AllowFunnel && j.AllowFunnel[key]);
+    return {
+        ok: r.ok,
+        served: Boolean(shareHandler),
+        public: Boolean(shareHandler && funnelAllowed),
+        port: FUNNEL_PORT,
+        hasSharePath,
+        hasLegacyRoot,
+        hasOtherHandlers,
+    };
 }
 
 async function setFunnel(on) {
     if (process.env.MAP_SHARE_NO_FUNNEL === '1') return { ok: true, skipped: true, public: on };
     if (on) {
-        const r = await ts(['funnel', '--bg', `--https=${FUNNEL_PORT}`, `http://127.0.0.1:${SHARE_PORT}`]);
+        // Mount ONLY /share so co-hosted services on / (e.g. khaidee on :10000) are never overwritten.
+        const r = await ts(['funnel', '--bg', `--https=${FUNNEL_PORT}`, `--set-path=${SHARE_PREFIX}`, `http://127.0.0.1:${SHARE_PORT}${SHARE_PREFIX}`]);
         const st = await funnelStatus();
         return { ok: r.ok && st.public, ...st, error: r.ok ? null : r.stderr.slice(0, 300) };
     }
-    await ts(['funnel', `--https=${FUNNEL_PORT}`, 'off']);
-    const st = await funnelStatus();
-    if (st.served) await ts(['serve', `--https=${FUNNEL_PORT}`, 'off']);
+    const before = await funnelStatus();
+    if (before.hasSharePath) {
+        await ts(['serve', `--https=${FUNNEL_PORT}`, `--set-path=${SHARE_PREFIX}`, 'off']);
+    }
+    if (before.hasLegacyRoot) {
+        await ts(['serve', `--https=${FUNNEL_PORT}`, '--set-path=/', 'off']);
+    }
+    // Never disable the port-level Funnel if another service (e.g. khaidee) is mounted on this port.
+    if (!before.hasOtherHandlers && (before.hasSharePath || before.hasLegacyRoot)) {
+        await ts(['funnel', `--https=${FUNNEL_PORT}`, 'off']);
+    }
     return { ok: true, ...(await funnelStatus()) };
 }
 

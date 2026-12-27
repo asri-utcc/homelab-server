@@ -132,6 +132,11 @@ import {
   type PersonalMapGuideProps,
 } from './projects/personal-map-guide/PersonalMapGuideVertical';
 import {
+  HandControlGuide,
+  DEFAULT_HAND_GUIDE_PROPS,
+  type HandControlGuideProps,
+} from './projects/hand-control-guide/HandControlGuide';
+import {
   DEFAULT_KHAIDEE_GUIDE_PROPS,
   KhaideeFamilyGuide,
   type KhaideeFamilyGuideProps,
@@ -730,6 +735,21 @@ export const RemotionRoot: React.FC = () => {
           fps: props.fps || 30,
           width: 1080,
           height: 1920,
+        })}
+      />
+      <Composition
+        id="HandControlGuide"
+        component={HandControlGuide as React.ComponentType<Partial<HandControlGuideProps> & Record<string, unknown>>}
+        durationInFrames={DEFAULT_HAND_GUIDE_PROPS.totalFrames}
+        fps={30}
+        width={1920}
+        height={1080}
+        defaultProps={DEFAULT_HAND_GUIDE_PROPS as Partial<HandControlGuideProps> & Record<string, unknown>}
+        calculateMetadata={({ props }: { props: Partial<HandControlGuideProps> & Record<string, unknown> }) => ({
+          durationInFrames: Math.max(90, props.totalFrames || DEFAULT_HAND_GUIDE_PROPS.totalFrames || 900),
+          fps: props.fps || 30,
+          width: 1920,
+          height: 1080,
         })}
       />
     </>

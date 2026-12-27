@@ -848,6 +848,7 @@
           <button type="button" class="btn btn--sm" id="btn-node-rename">🏷️ ตั้งชื่อเครื่อง</button>
           <button type="button" class="btn btn--sm" id="btn-node-ping">📡 Ping ทดสอบ</button>
           <button type="button" class="btn btn--sm" id="btn-node-update">⬆️ สั่ง Self-Update (.exe)</button>
+          <button type="button" class="btn btn--sm" id="btn-node-hand" title="ควบคุม PC ด้วยมือผ่านเว็บแคม (agent v1.5.0+)">🖐 Hand Control</button>
         </div>
       </div>
 
@@ -1552,6 +1553,22 @@ $('#btn-node-update').addEventListener('click', async () => {
     showToast(`✅ อัปเดต ${hubState.selectedNodeId} สำเร็จ!`);
   } catch (err) {
     showToast('อัปเดตไม่สำเร็จ: ' + err.message);
+  }
+});
+
+$('#btn-node-hand').addEventListener('click', async () => {
+  try {
+    const st = await runNodeCommand('hand.status', {}, 10000);
+    const data = (st && st.data) || st || {};
+    if (data.running) {
+      await runNodeCommand('hand.stop', {}, 10000);
+      showToast(`🖐 ปิด Hand Control บน ${hubState.selectedNodeId} แล้ว`);
+    } else {
+      await runNodeCommand('hand.start', { arm: true }, 10000);
+      showToast(`🖐 เปิด Hand Control บน ${hubState.selectedNodeId} แล้ว (หยุดฉุกเฉิน Ctrl+Alt+H)`);
+    }
+  } catch (err) {
+    showToast('Hand Control ไม่สำเร็จ: ' + err.message + (String(err.message).includes('unknown action') ? ' — ต้องอัปเดต agent เป็น v1.5.0 ก่อน' : ''));
   }
 });
 

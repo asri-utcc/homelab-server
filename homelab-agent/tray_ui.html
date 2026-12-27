@@ -647,6 +647,19 @@
     </div>
   </section>
 
+  <!-- Hand Control -->
+  <section class="card" id="hand-card">
+    <div class="card__head">
+      <div class="card__title">🖐 Hand Control — ควบคุม PC ด้วยมือ</div>
+      <div class="card__sub" id="hand-sub">ปิดอยู่</div>
+    </div>
+    <div class="drop-meta" id="hand-meta">ใช้เว็บแคมจับมือ: แบมือเลื่อนเมาส์ · จีบนิ้ว = คลิก/ลาก · ชูสองนิ้ว = เลื่อนหน้า · กำมือ = ล็อก · ปุ่มฉุกเฉิน Ctrl+Alt+H</div>
+    <div class="pc-tools-row">
+      <button type="button" class="btn btn--sm btn--primary" id="btn-hand-toggle">🖐 เปิด Hand Control</button>
+      <button type="button" class="btn btn--sm" id="btn-hand-arm" disabled>⏸️ หยุดมือชั่วคราว</button>
+    </div>
+  </section>
+
   <!-- Master Hub Verification Card -->
   <section class="card">
     <div class="card__head">
@@ -868,6 +881,7 @@ function renderStatus(snap) {
   // Render Master Hub Self-Check
   renderVerify(snap.lastSelfCheck);
   renderDesktopPanel(snap.desktop);
+  renderHandPanel(snap.desktop && snap.desktop.handControl);
 
   // Active Jobs
   const active = Array.isArray(snap.activeJobs) ? snap.activeJobs : [];
@@ -922,6 +936,54 @@ function renderStatus(snap) {
 
   renderTabContent(snap);
 }
+
+function renderHandPanel(hc) {
+  if (!hc) return;
+  const sub = $('#hand-sub'), tog = $('#btn-hand-toggle'), arm = $('#btn-hand-arm');
+  if (!hc.supported) {
+    sub.textContent = 'รองรับเฉพาะ Windows';
+    tog.disabled = true; arm.disabled = true;
+    return;
+  }
+  if (hc.running) {
+    sub.textContent = hc.armed ? `● ควบคุมอยู่ · ${Math.round(hc.fps || 0)} FPS · ${hc.hands || 0} มือ` : '❚❚ หยุดชั่วคราว (กล้องยังเปิด)';
+    tog.textContent = '✖ ปิด Hand Control';
+    tog.className = 'btn btn--sm btn--danger';
+    arm.disabled = false;
+    arm.textContent = hc.armed ? '⏸️ หยุดมือชั่วคราว' : '▶️ ให้มือควบคุมต่อ';
+  } else {
+    sub.textContent = 'ปิดอยู่';
+    tog.textContent = '🖐 เปิด Hand Control';
+    tog.className = 'btn btn--sm btn--primary';
+    arm.disabled = true;
+    arm.textContent = '⏸️ หยุดมือชั่วคราว';
+  }
+  const extra = [];
+  if (hc.lastAction) extra.push('คำสั่งล่าสุด: ' + hc.lastAction);
+  if (hc.lastError) extra.push('⚠ ' + hc.lastError);
+  if (extra.length) $('#hand-meta').textContent = extra.join(' · ');
+}
+
+$('#btn-hand-toggle').addEventListener('click', async () => {
+  const running = lastSnap && lastSnap.desktop && lastSnap.desktop.handControl && lastSnap.desktop.handControl.running;
+  try {
+    await apiPost(running ? '/api/hand/stop' : '/api/hand/start', running ? {} : { arm: true });
+    showToast(running ? '✖ ปิด Hand Control แล้ว' : '🖐 กำลังเปิดกล้อง… ยกมือขึ้นหน้ากล้องได้เลย');
+    fetchStatus();
+  } catch (err) {
+    showToast('❌ ' + err.message);
+  }
+});
+
+$('#btn-hand-arm').addEventListener('click', async () => {
+  try {
+    const data = await apiPost('/api/hand/arm');
+    showToast(data.armed ? '▶️ มือกลับมาควบคุมแล้ว' : '⏸️ หยุดมือชั่วคราวแล้ว');
+    fetchStatus();
+  } catch (err) {
+    showToast('❌ ' + err.message);
+  }
+});
 
 function renderDesktopPanel(desk) {
   if (!desk) return;

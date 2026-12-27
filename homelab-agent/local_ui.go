@@ -104,6 +104,8 @@ func buildLocalUIMux(onQuit func()) *http.ServeMux {
 		_, _ = w.Write(trayUIHTML)
 	})
 
+	registerHandRoutes(mux)
+
 	mux.HandleFunc("/api/status", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			writeLocalJSON(w, http.StatusMethodNotAllowed, map[string]interface{}{"ok": false, "error": "method not allowed"})

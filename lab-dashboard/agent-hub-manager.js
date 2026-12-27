@@ -90,7 +90,7 @@ let hubConfig = {
     token: '',
     previousTokens: [],
     hubUrls: DEFAULT_HUB_URLS,
-    agentVersion: '1.4.3',
+    agentVersion: '1.5.0',
     createdAt: new Date().toISOString(),
 };
 

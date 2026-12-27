@@ -7,6 +7,7 @@ any connected Windows / Linux / macOS worker node (e.g. asridaytrade, servergigi
 Usage:
   agent-ctl status
   agent-ctl nodes
+  agent-ctl hand <node> on|off|arm|disarm|status   # gesture mouse (Windows agent v1.5.0+)
   agent-ctl exec <nodeId> "<command>" [--shell powershell|cmd|bash] [--cwd <dir>] [--timeout <sec>]
   agent-ctl sysinfo <nodeId>
   agent-ctl ls <nodeId> [path]
@@ -249,6 +250,11 @@ def main() -> int:
     p_rename.add_argument("alias", nargs="?", default="", help="Human-friendly display alias")
     p_rename.add_argument("--notes", default=None, help="Project paths or notes")
     p_rename.add_argument("--clear", action="store_true", help="Clear alias")
+
+    p_hand = sub.add_parser("hand", help="Hand Control (gesture mouse) on a Windows node: on | off | arm | disarm | status")
+    p_hand.add_argument("node")
+    p_hand.add_argument("op", choices=["on", "off", "arm", "disarm", "status"])
+    p_hand.add_argument("--no-arm", action="store_true", help="with 'on': open the camera window but keep control paused")
 
     p_upd = sub.add_parser("update", help="Trigger self-update on a remote node")
     p_upd.add_argument("node")
@@ -618,6 +624,18 @@ def main() -> int:
             return 1
         res = hub_request("PATCH", f"/api/agent-hub/nodes/{urllib.parse.quote(target_id)}", body, timeout=15)
         print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0 if res.get("ok") else 1
+
+    if args.cmd == "hand":
+        action, payload = {
+            "on": ("hand.start", {"arm": not args.no_arm}),
+            "off": ("hand.stop", {}),
+            "arm": ("hand.arm", {"armed": True}),
+            "disarm": ("hand.arm", {"armed": False}),
+            "status": ("hand.status", {}),
+        }[args.op]
+        res = run_node_cmd(args.node, action, payload, timeout_sec=20)
+        print(json.dumps(res, indent=2, ensure_ascii=False))
         return 0 if res.get("ok") else 1
 
     if args.cmd == "update":

@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Homelab Hand Control</title>
+<style>
+  :root { --bg:#0b0f17; --panel:#121826; --line:#1f2a3d; --txt:#e6edf7; --mut:#8b9ab3; --cy:#22d3ee; --mg:#e879f9; --ok:#34d399; --warn:#fbbf24; --bad:#f87171; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--txt); font:13px/1.4 "Segoe UI", system-ui, sans-serif; overflow:hidden; }
+  #app { display:flex; flex-direction:column; height:100%; }
+  .bar { display:flex; align-items:center; gap:6px; padding:6px 8px; background:var(--panel); border-bottom:1px solid var(--line); }
+  .bar .grow { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--mut); font-size:12px; }
+  .pill { padding:2px 8px; border-radius:999px; font-weight:600; font-size:12px; background:#334155; white-space:nowrap; }
+  .pill.on { background:#065f46; color:#a7f3d0; } .pill.off { background:#78350f; color:#fde68a; } .pill.err { background:#7f1d1d; color:#fecaca; }
+  button, select, input { font:inherit; color:inherit; }
+  button { background:#1e293b; border:1px solid var(--line); border-radius:7px; padding:4px 9px; cursor:pointer; }
+  button:hover { background:#273449; } button.primary { background:#0e7490; border-color:#0891b2; } button.warn { background:#92400e; border-color:#b45309; }
+  #stage { position:relative; flex:1; min-height:0; background:#000; }
+  #view { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; }
+  #overlay-msg { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; text-align:center; padding:16px; color:var(--mut); pointer-events:none; }
+  #hud { position:absolute; left:6px; bottom:6px; right:6px; display:flex; gap:6px; flex-wrap:wrap; pointer-events:none; }
+  #hud span:empty { display:none; }
+  #hud span { background:rgba(15,23,42,.78); border:1px solid var(--line); border-radius:6px; padding:1px 6px; font-size:11.5px; }
+  #panel { display:none; position:absolute; inset:0; background:var(--bg); overflow:auto; padding:10px 12px 40px; z-index:5; }
+  #panel.show { display:block; }
+  #panel h3 { margin:12px 0 6px; font-size:13px; color:var(--cy); }
+  .row { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:4px 0; border-bottom:1px dashed #1b2436; }
+  .row label { flex:1; } .row select, .row input[type=range] { width:150px; } .row .val { width:38px; text-align:right; color:var(--mut); font-size:11px; }
+  select { background:#0f172a; border:1px solid var(--line); border-radius:6px; padding:2px 4px; }
+  .help td { padding:3px 4px; vertical-align:top; border-bottom:1px solid #1b2436; } .help td:first-child { white-space:nowrap; font-size:16px; }
+  .note { color:var(--mut); font-size:11.5px; margin:6px 0; }
+  #flash { position:absolute; inset:0; pointer-events:none; border:3px solid transparent; transition:border-color .12s; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="bar">
+    <span class="pill" id="arm-pill">…</span>
+    <span class="grow" id="status-line">กำลังเริ่ม…</span>
+    <button id="btn-arm" class="primary" title="เปิด/หยุดการควบคุม (Ctrl+Alt+H)">⏸</button>
+    <button id="btn-panel" title="ตั้งค่า / วิธีใช้">⚙</button>
+  </div>
+  <div id="stage">
+    <canvas id="view"></canvas>
+    <div id="flash"></div>
+    <div id="overlay-msg">กำลังโหลดโมเดลจับมือ…</div>
+    <div id="hud"><span id="hud-mode">—</span><span id="hud-fps">0 FPS</span><span id="hud-gesture"></span></div>
+    <div id="panel">
+      <h3>✋ วิธีใช้ (มือขวาคุมเมาส์ มือซ้ายสั่งงาน — สลับได้ด้านล่าง)</h3>
+      <table class="help">
+        <tr><td>🖐</td><td><b>แบมือ/ชี้</b> เคลื่อนมือในกรอบสีฟ้า = เลื่อนเมาส์ (เคอร์เซอร์ตามกลางฝ่ามือ)</td></tr>
+        <tr><td>👌</td><td><b>จีบโป้ง+ชี้</b> = คลิกซ้าย · จีบสองครั้งเร็วๆ = ดับเบิลคลิก · จีบค้างแล้วลาก = ลากวาง</td></tr>
+        <tr><td>🤏</td><td><b>จีบโป้ง+นิ้วกลาง</b> = คลิกขวา</td></tr>
+        <tr><td>✌</td><td><b>ชูสองนิ้ว</b> แล้วยกขึ้น/ลง (ซ้าย/ขวา) = เลื่อนหน้าจอ</td></tr>
+        <tr><td>✊</td><td><b>กำมือ</b> = ล็อกเคอร์เซอร์ไว้ (ยกมือไปตั้งหลักใหม่ได้)</td></tr>
+        <tr><td>👋</td><td><b>อีกมือ แบแล้วปัด</b> ซ้าย/ขวา/ขึ้น/ลง = คำสั่งด้านล่าง</td></tr>
+        <tr><td>👍</td><td><b>อีกมือ ยกนิ้วโป้งค้าง</b> · <b>✌ อีกมือชูสองนิ้วค้าง</b> = คำสั่งด้านล่าง</td></tr>
+        <tr><td>🎚</td><td><b>อีกมือ จีบแล้วยกขึ้น/ลง</b> = หมุนปุ่ม (เสียง/ซูม/เลื่อน)</td></tr>
+        <tr><td>🙌</td><td><b>แบสองมือค้าง 1.5 วิ</b> = เปิด/หยุดการควบคุม · ปุ่มฉุกเฉิน <b>Ctrl+Alt+H</b></td></tr>
+      </table>
+      <p class="note">กล้องประมวลผลในเครื่องนี้เท่านั้น ภาพไม่ถูกส่งออก · หน้าต่างของโปรแกรมที่รันแบบ Administrator, หน้าจอ UAC และหน้าล็อกจอจะไม่รับคำสั่งจากมือ (ข้อจำกัดความปลอดภัยของ Windows)</p>
+
+      <h3>🖱 เคอร์เซอร์</h3>
+      <div class="row"><label>มือที่คุมเมาส์</label><select data-k="cursorHand"><option value="right">มือขวา</option><option value="left">มือซ้าย</option><option value="any">มือไหนก็ได้</option></select></div>
+      <div class="row"><label>โหมดชี้</label><select data-k="pointerMode"><option value="adaptive">Adaptive (แม่น+เร็ว)</option><option value="absolute">Absolute (ตรงตำแหน่ง)</option><option value="relative">Relative (แบบทัชแพด)</option></select></div>
+      <div class="row"><label>กรองสั่น (ต่ำ = นิ่ง, สูง = ไว)</label><input type="range" data-k="minCutoff" min="0.2" max="3" step="0.1"><span class="val"></span></div>
+      <div class="row"><label>ความไว (ลดหน่วงตอนขยับเร็ว)</label><input type="range" data-k="beta" min="0" max="40" step="1"><span class="val"></span></div>
+      <div class="row"><label>ขนาดกรอบควบคุม</label><input type="range" data-k="zoneSize" min="0.3" max="0.95" step="0.05"><span class="val"></span></div>
+      <div class="row"><label>จอที่ควบคุม</label><select data-k="screen"><option value="all">ทุกจอ</option><option value="primary">จอหลักจอเดียว</option></select></div>
+      <div class="row"><label>📐 กำหนดกรอบเอง (ขยับมือไปทั่วๆ 4 วิ)</label><button id="btn-calib">เริ่ม</button></div>
+
+      <h3>👆 คลิก</h3>
+      <div class="row"><label>ความไวการจีบ</label><input type="range" data-k="pinchOn" min="0.18" max="0.5" step="0.01"><span class="val"></span></div>
+      <div class="row"><label>จีบนิ้วกลาง = คลิกขวา</label><input type="checkbox" data-k="rightClick"></div>
+      <div class="row"><label>คลิกด้วยการค้างนิ่ง (Dwell)</label><input type="checkbox" data-k="dwellClick"></div>
+      <div class="row"><label>เวลาค้างก่อนคลิก (ms)</label><input type="range" data-k="dwellMs" min="400" max="2000" step="100"><span class="val"></span></div>
+
+      <h3>📜 เลื่อนหน้า</h3>
+      <div class="row"><label>ชูสองนิ้ว = เลื่อน</label><input type="checkbox" data-k="scrollEnabled"></div>
+      <div class="row"><label>ความเร็วเลื่อน</label><input type="range" data-k="scrollSpeed" min="0.2" max="3" step="0.1"><span class="val"></span></div>
+      <div class="row"><label>กลับทิศ</label><input type="checkbox" data-k="invertScroll"></div>
+
+      <h3>⚡ คำสั่งจากอีกมือ</h3>
+      <div class="row"><label>เปิดใช้การปัดมือ</label><input type="checkbox" data-k="swipes"></div>
+      <div class="row"><label>👈 ปัดซ้าย</label><select data-act="swipeLeft"></select></div>
+      <div class="row"><label>👉 ปัดขวา</label><select data-act="swipeRight"></select></div>
+      <div class="row"><label>👆 ปัดขึ้น</label><select data-act="swipeUp"></select></div>
+      <div class="row"><label>👇 ปัดลง</label><select data-act="swipeDown"></select></div>
+      <div class="row"><label>👍 ยกนิ้วโป้งค้าง</label><select data-act="thumbsUp"></select></div>
+      <div class="row"><label>✌ ชูสองนิ้วค้าง</label><select data-act="peace"></select></div>
+      <div class="row"><label>🎚 จีบแล้วยกขึ้นลง</label><select data-act="otherPinch"><option value="volume">ปรับเสียง</option><option value="zoom">ซูม</option><option value="scroll">เลื่อนหน้า</option><option value="none">ไม่ใช้</option></select></div>
+      <div class="row"><label>🙌 แบสองมือค้าง = เปิด/หยุด</label><input type="checkbox" data-k="armGesture"></div>
+
+      <h3>🪟 หน้าต่าง &amp; ระบบ</h3>
+      <div class="row"><label>แสดงภาพกล้อง</label><input type="checkbox" data-k="showVideo"></div>
+      <div class="row"><label>หน้าต่างอยู่บนสุดเสมอ</label><input type="checkbox" data-k="pinOnTop"></div>
+      <div class="row"><label>เปิดอัตโนมัติตอนเปิดเครื่อง</label><input type="checkbox" data-k="autoStart"></div>
+      <div class="row"><label>…และเริ่มควบคุมทันที</label><input type="checkbox" data-k="autoArm"></div>
+      <div class="row"><label>สลับซ้าย/ขวา (ถ้ากล้องกลับด้านมาแล้ว)</label><input type="checkbox" data-k="swapHandedness"></div>
+      <div class="row"><label>กล้อง</label><select id="cam-select"></select></div>
+      <div class="row"><label>คืนค่าเริ่มต้น</label><button id="btn-reset">รีเซ็ต</button></div>
+      <p class="note">Homelab Agent v__AGENT_VERSION__ · ตั้งค่าเก็บไว้ในเครื่องนี้ (hand-control.json)</p>
+      <button id="btn-close-panel" class="primary" style="width:100%;margin-top:8px">✔ เสร็จ</button>
+    </div>
+  </div>
+</div>
+<script src="/hand/engine.js"></script>
+<script type="module">
+const TOKEN = '__HAND_TOKEN__';
+const MP_VER = '0.10.14';
+const MP_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VER}/vision_bundle.mjs`;
+const WASM = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VER}/wasm`;
+const MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+
+const ACTIONS = [
+  ['none', '— ไม่ใช้ —'], ['back', '⬅ ย้อนกลับ (Back)'], ['forward', '➡ ไปข้างหน้า'], ['taskview', '🗂 Task View (Win+Tab)'],
+  ['desktop', '🖥 แสดงเดสก์ท็อป (Win+D)'], ['alttab', '🔀 สลับหน้าต่าง (Alt+Tab)'], ['next_tab', '⏭ แท็บถัดไป'], ['prev_tab', '⏮ แท็บก่อนหน้า'],
+  ['playpause', '⏯ เล่น/หยุดเพลง'], ['next_track', '⏭ เพลงถัดไป'], ['prev_track', '⏮ เพลงก่อน'], ['mute', '🔇 ปิดเสียง'],
+  ['vol_up', '🔊 เพิ่มเสียง'], ['vol_down', '🔉 ลดเสียง'], ['zoom_in', '🔍 ซูมเข้า'], ['zoom_out', '🔎 ซูมออก'],
+  ['osk', '⌨ คีย์บอร์ดบนจอ'], ['dictation', '🎙 พิมพ์ด้วยเสียง (Win+H)'], ['screenshot', '✂ แคปหน้าจอ'], ['escape', '⎋ Esc'],
+  ['enter', '↵ Enter'], ['copy', '📋 Copy'], ['paste', '📥 Paste'], ['undo', '↶ Undo'], ['minimize', '🗕 ย่อหน้าต่าง'], ['maximize', '🗖 ขยายหน้าต่าง'],
+  ['start_menu', '⊞ Start'], ['desktop_left', '◀ เดสก์ท็อปเสมือนซ้าย'], ['desktop_right', '▶ เดสก์ท็อปเสมือนขวา'], ['page_up', 'Page Up'], ['page_down', 'Page Down'], ['close_tab', '✖ ปิดแท็บ'],
+];
+const PAGE_DEFAULTS = { zoneSize: 0.6, screen: 'all', showVideo: true, pinOnTop: true, autoStart: false, autoArm: false, camId: '' };
+
+const $ = (s) => document.querySelector(s);
+const canvas = $('#view'), ctx = canvas.getContext('2d');
+const video = document.createElement('video');
+video.muted = true; video.playsInline = true;
+
+let settings = { ...PAGE_DEFAULTS };
+let engine = null, landmarker = null, stream = null;
+let armed = false, agentOk = true, stopped = false;
+let fps = 0, lastFrameT = 0, lastVideoTime = -1;
+let lastOut = null, calib = null, qaHold = false;
+
+function engineSettings() {
+  const z = settings.zoneSize || 0.6, cx = 0.5, cy = 0.42;
+  const zone = settings.zone || { x0: cx - z / 2, x1: cx + z / 2, y0: Math.max(0.02, cy - z * 0.43), y1: Math.min(0.98, cy + z * 0.43) };
+  return { ...settings, zone, pinchOff: (settings.pinchOn || 0.32) + 0.14 };
+}
+
+// ---------- agent link: ordered, move-coalescing sender ----------
+let queue = [], inFlight = false, lastSendT = 0;
+function enqueue(events) {
+  for (const e of events) {
+    const last = queue[queue.length - 1];
+    if (e.t === 'move' && last && last.t === 'move') queue[queue.length - 1] = e; else queue.push(e);
+  }
+  flush();
+}
+async function flush(force) {
+  if (inFlight) return;
+  if (!queue.length && !force) return;
+  inFlight = true;
+  const events = queue.splice(0, 64);
+  lastSendT = performance.now();
+  try {
+    const res = await fetch('/api/hand/input', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Hand-Token': TOKEN },
+      body: JSON.stringify({ events, meta: { fps: Math.round(fps), hands: lastOut ? lastOut.hands : 0, gesture: lastOut ? lastOut.gesture : '', mode: lastOut ? lastOut.mode : '' } }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (data.reload) { location.reload(); return; }
+    agentOk = res.ok || res.status === 400;
+    if (data.stop) { shutdown('ปิด Hand Control แล้ว'); return; }
+    if (typeof data.armed === 'boolean' && data.armed !== armed) setArmedLocal(data.armed);
+    if (data.cursor && engine) engine.syncCursor(data.cursor.x, data.cursor.y);
+    if (data.error) $('#hud-gesture').textContent = '⚠ ' + data.error;
+  } catch (_) {
+    agentOk = false;
+  } finally {
+    inFlight = false;
+    renderStatus();
+    if (queue.length) flush();
+  }
+}
+setInterval(() => { if (!stopped && performance.now() - lastSendT > 900) flush(true); }, 500);
+
+async function api(path, body) {
+  const res = await fetch(path, { method: body === undefined ? 'GET' : 'POST', headers: { 'Content-Type': 'application/json', 'X-Hand-Token': TOKEN }, body: body === undefined ? undefined : JSON.stringify(body) });
+  return res.json();
+}
+
+function setArmedLocal(v) {
+  armed = v;
+  if (!v && engine) enqueue(engine.reset());
+  renderStatus();
+}
+async function setArmed(v) {
+  setArmedLocal(v);
+  try { const st = await api('/api/hand/arm', { armed: v }); if (typeof st.armed === 'boolean') setArmedLocal(st.armed); } catch (_) {}
+}
+
+function renderStatus() {
+  const pill = $('#arm-pill');
+  if (!agentOk) { pill.className = 'pill err'; pill.textContent = 'Agent ไม่ตอบ'; }
+  else if (armed) { pill.className = 'pill on'; pill.textContent = '● ควบคุมอยู่'; }
+  else { pill.className = 'pill off'; pill.textContent = '❚❚ หยุดอยู่'; }
+  $('#btn-arm').textContent = armed ? '⏸' : '▶';
+  $('#btn-arm').className = armed ? 'warn' : 'primary';
+}
+
+// ---------- settings ----------
+let saveTimer = null;
+function saveSettings() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => api('/api/hand/settings', settings).catch(() => {}), 400);
+  if (engine) engine.setSettings(engineSettings());
+}
+function fillActionSelects() {
+  document.querySelectorAll('select[data-act]').forEach((sel) => {
+    if (sel.dataset.act === 'otherPinch') return;
+    sel.innerHTML = ACTIONS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
+  });
+}
+function bindSettingsUI() {
+  const eff = engineSettings();
+  const merged = HandEngine.merge(HandEngine.DEFAULTS, eff);
+  document.querySelectorAll('[data-k]').forEach((el) => {
+    const k = el.dataset.k;
+    const v = k in settings ? settings[k] : merged[k];
+    if (el.type === 'checkbox') el.checked = !!v; else el.value = v;
+    const out = el.nextElementSibling && el.nextElementSibling.classList.contains('val') ? el.nextElementSibling : null;
+    const show = () => { if (out) out.textContent = el.value; };
+    show();
+    el.oninput = el.onchange = () => {
+      settings[k] = el.type === 'checkbox' ? el.checked : (el.type === 'range' ? parseFloat(el.value) : el.value);
+      if (k === 'zoneSize') delete settings.zone;
+      show(); saveSettings();
+    };
+  });
+  document.querySelectorAll('[data-act]').forEach((el) => {
+    const k = el.dataset.act;
+    el.value = (settings.actions && settings.actions[k]) || merged.actions[k];
+    el.onchange = () => { settings.actions = { ...(settings.actions || {}), [k]: el.value }; saveSettings(); };
+  });
+}
+
+$('#btn-panel').onclick = () => $('#panel').classList.toggle('show');
+$('#btn-close-panel').onclick = () => $('#panel').classList.remove('show');
+$('#btn-arm').onclick = () => setArmed(!armed);
+$('#btn-reset').onclick = () => { settings = { ...PAGE_DEFAULTS }; bindSettingsUI(); saveSettings(); };
+$('#btn-calib').onclick = () => {
+  calib = { until: performance.now() + 4000, x0: 1, y0: 1, x1: 0, y1: 0, n: 0 };
+  $('#panel').classList.remove('show');
+};
+$('#cam-select').onchange = (e) => { settings.camId = e.target.value; saveSettings(); startCamera(); };
+
+// ---------- camera + model ----------
+async function startCamera() {
+  if (stream) stream.getTracks().forEach((t) => t.stop());
+  const video0 = { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 60, max: 60 } };
+  if (settings.camId) video0.deviceId = { exact: settings.camId };
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: video0, audio: false });
+  } catch (err) {
+    if (settings.camId) { settings.camId = ''; return startCamera(); }
+    throw err;
+  }
+  video.srcObject = stream;
+  await video.play();
+  const devs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+  const cur = stream.getVideoTracks()[0].getSettings().deviceId;
+  $('#cam-select').innerHTML = devs.map((d, i) => `<option value="${d.deviceId}" ${d.deviceId === cur ? 'selected' : ''}>${d.label || 'กล้อง ' + (i + 1)}</option>`).join('');
+}
+
+async function loadModel() {
+  const { FilesetResolver, HandLandmarker } = await import(MP_URL);
+  const fileset = await FilesetResolver.forVisionTasks(WASM);
+  const opts = (delegate) => ({ baseOptions: { modelAssetPath: MODEL, delegate }, runningMode: 'VIDEO', numHands: 2,
+    minHandDetectionConfidence: 0.6, minHandPresenceConfidence: 0.6, minTrackingConfidence: 0.5 });
+  try { return await HandLandmarker.createFromOptions(fileset, opts('GPU')); }
+  catch (_) { return await HandLandmarker.createFromOptions(fileset, opts('CPU')); }
+}
+
+// setTimeout loop instead of requestAnimationFrame: rAF pauses when the window is covered or
+// minimized, and control must keep working while the user is in another app.
+function loop() {
+  if (stopped) return;
+  const now = performance.now();
+  if (!qaHold && video.readyState >= 2 && video.currentTime !== lastVideoTime) {
+    lastVideoTime = video.currentTime;
+    const res = landmarker.detectForVideo(video, now);
+    const hd = res.handedness || res.handednesses || [];
+    processHands((res.landmarks || []).map((lm, i) => ({ landmarks: lm, label: hd[i] && hd[i][0] ? hd[i][0].categoryName : '' })), now);
+  }
+  setTimeout(loop, 4);
+}
+
+function processHands(hands, now) {
+  const out = engine.update(hands, now, { armed });
+  lastOut = out;
+  for (const l of out.local) if (l.t === 'toggleArm') setArmed(!armed);
+  if (armed && out.events.length) {
+    enqueue(out.events);
+    if (out.events.some((e) => e.t === 'down')) flash('#22d3ee');
+    if (out.events.some((e) => e.t === 'action')) flash('#e879f9');
+  }
+  if (calib) runCalib(out, now);
+  const dt = now - lastFrameT; lastFrameT = now;
+  if (dt > 0 && dt < 1000) fps = fps * 0.9 + (1000 / dt) * 0.1;
+  draw(out);
+  return out;
+}
+
+// QA hook: feed landmark frames through the same path as the camera (headless boxes run ~1 FPS).
+window.__hand = { hold: (v) => { qaHold = !!v; }, feed: (hands, now) => processHands(hands, now ?? performance.now()), state: () => ({ armed, agentOk, stopped, queued: queue.length, ready: !!landmarker }) };
+
+function runCalib(out, now) {
+  const h = out.cursorHand;
+  if (h) {
+    calib.x0 = Math.min(calib.x0, h.palm.x); calib.x1 = Math.max(calib.x1, h.palm.x);
+    calib.y0 = Math.min(calib.y0, h.palm.y); calib.y1 = Math.max(calib.y1, h.palm.y); calib.n++;
+  }
+  if (now >= calib.until) {
+    if (calib.n > 20 && calib.x1 - calib.x0 > 0.12 && calib.y1 - calib.y0 > 0.1) {
+      const px = (calib.x1 - calib.x0) * 0.06, py = (calib.y1 - calib.y0) * 0.06; // keep the edges reachable
+      settings.zone = { x0: calib.x0 + px, x1: calib.x1 - px, y0: calib.y0 + py, y1: calib.y1 - py };
+      saveSettings();
+      $('#hud-gesture').textContent = '📐 ตั้งกรอบใหม่แล้ว';
+    } else {
+      $('#hud-gesture').textContent = '📐 มือขยับน้อยไป ลองใหม่';
+    }
+    calib = null;
+  }
+}
+
+let flashTimer = null;
+function flash(color) {
+  const f = $('#flash'); f.style.borderColor = color;
+  clearTimeout(flashTimer); flashTimer = setTimeout(() => { f.style.borderColor = 'transparent'; }, 130);
+}
+
+const BONES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+const MODE_TH = { move: '🖐 เลื่อนเมาส์', click: '👌 คลิก', rightclick: '🤏 คลิกขวา', drag: '✊ ลาก', scroll: '✌ เลื่อนหน้า', clutch: '✊ ล็อกเคอร์เซอร์', enter: '… จับมือ', idle: 'ไม่เห็นมือ', paused: '❚❚ หยุดอยู่', 'arm-hold': '🙌 ค้างไว้…' };
+function draw(out) {
+  const W = video.videoWidth || 640, H = video.videoHeight || 480;
+  if (canvas.width !== W) { canvas.width = W; canvas.height = H; }
+  ctx.save();
+  if (settings.showVideo !== false) { ctx.translate(W, 0); ctx.scale(-1, 1); ctx.drawImage(video, 0, 0, W, H); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.fillRect(0, 0, W, H); }
+  else { ctx.fillStyle = '#05070c'; ctx.fillRect(0, 0, W, H); }
+  ctx.restore();
+  const z = engineSettings().zone;
+  ctx.strokeStyle = armed ? 'rgba(34,211,238,.8)' : 'rgba(251,191,36,.7)'; ctx.setLineDash([10, 8]); ctx.lineWidth = 3;
+  ctx.strokeRect(z.x0 * W, z.y0 * H, (z.x1 - z.x0) * W, (z.y1 - z.y0) * H); ctx.setLineDash([]);
+  if (calib) { ctx.fillStyle = 'rgba(232,121,249,.15)'; ctx.fillRect(0, 0, W, H); }
+  const drawHand = (h, color) => {
+    if (!h) return;
+    ctx.strokeStyle = color; ctx.lineWidth = 4; ctx.beginPath();
+    for (const [a, b] of BONES) { ctx.moveTo(h.pts[a].x * W, h.pts[a].y * H); ctx.lineTo(h.pts[b].x * W, h.pts[b].y * H); }
+    ctx.stroke();
+    ctx.fillStyle = '#fff';
+    for (const p of h.pts) { ctx.beginPath(); ctx.arc(p.x * W, p.y * H, 4, 0, Math.PI * 2); ctx.fill(); }
+    ctx.fillStyle = color; ctx.beginPath(); ctx.arc(h.palm.x * W, h.palm.y * H, 10, 0, Math.PI * 2); ctx.fill();
+  };
+  drawHand(out.otherHand, '#e879f9');
+  drawHand(out.cursorHand, '#22d3ee');
+  if (out.cursorHand) {
+    const p = out.cursorHand.pinch, on = (settings.pinchOn || 0.32);
+    ctx.fillStyle = 'rgba(15,23,42,.8)'; ctx.fillRect(W - 30, 20, 14, H - 40);
+    const fill = Math.max(0, Math.min(1, 1 - p / 1.2));
+    ctx.fillStyle = p < on ? '#34d399' : '#22d3ee'; ctx.fillRect(W - 30, 20 + (H - 40) * (1 - fill), 14, (H - 40) * fill);
+    ctx.fillStyle = '#fbbf24'; ctx.fillRect(W - 34, 20 + (H - 40) * (on / 1.2), 22, 3);
+  }
+  if (out.armProgress > 0) {
+    ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 10; ctx.beginPath();
+    ctx.arc(W / 2, H / 2, 60, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * out.armProgress); ctx.stroke();
+  }
+  $('#hud-mode').textContent = calib ? '📐 ขยับมือไปทั่วกรอบที่สบาย…' : (MODE_TH[out.mode] || out.mode);
+  $('#hud-fps').textContent = `${Math.round(fps)} FPS · ${out.hands} มือ`;
+  if (out.gesture) $('#hud-gesture').textContent = '⚡ ' + out.gesture;
+  $('#status-line').textContent = out.cursorHand ? `เมาส์: มือ${out.cursorHand.side === 'left' ? 'ซ้าย' : 'ขวา'} · ${out.cursorHand.pose}` : 'ยกมือขึ้นในกรอบสีฟ้า';
+}
+
+function shutdown(msg) {
+  stopped = true;
+  if (stream) stream.getTracks().forEach((t) => t.stop());
+  $('#overlay-msg').textContent = msg;
+  $('#overlay-msg').style.display = 'flex';
+  setTimeout(() => window.close(), 300);
+}
+
+async function main() {
+  fillActionSelects();
+  try { const r = await api('/api/hand/settings'); if (r && r.settings && typeof r.settings === 'object') settings = { ...PAGE_DEFAULTS, ...r.settings }; } catch (_) {}
+  engine = HandEngine.createEngine(engineSettings());
+  bindSettingsUI();
+  try { const st = await api('/api/hand/status'); armed = !!st.armed; } catch (_) { agentOk = false; }
+  renderStatus();
+  try {
+    $('#overlay-msg').textContent = 'กำลังเปิดกล้อง…';
+    await startCamera();
+    $('#overlay-msg').textContent = 'กำลังโหลดโมเดลจับมือ (ครั้งแรกอาจนาน 5–20 วิ)…';
+    landmarker = await loadModel();
+  } catch (err) {
+    $('#overlay-msg').textContent = '❌ ' + (err && err.name === 'NotAllowedError' ? 'ไม่ได้รับอนุญาตให้ใช้กล้อง' : (err && err.message) || err);
+    return;
+  }
+  $('#overlay-msg').style.display = 'none';
+  loop();
+}
+window.addEventListener('beforeunload', () => {
+  const ev = engine ? engine.reset() : [];
+  fetch('/api/hand/input', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', 'X-Hand-Token': TOKEN }, body: JSON.stringify({ events: [...ev, { t: 'release' }] }) }).catch(() => {});
+});
+main();
+</script>
+</body>
+</html>

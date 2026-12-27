@@ -101,6 +101,8 @@ const (
 	menuIDClipboardPull       = 1022
 	menuIDToggleNotifications = 1023
 	menuIDToggleOpenOnStartup = 1024
+	menuIDHandToggle          = 1030
+	menuIDHandArm             = 1031
 )
 
 type winPoint struct {
@@ -479,6 +481,17 @@ func (t *trayController) showContextMenu() {
 	appendMenuItem(hMenu, mfString, menuIDOpenKeep, "📝 Google Keep")
 	appendMenuItem(hMenu, mfString, menuIDOpenBrowser, "🌐 Lab Browser")
 	appendMenuItem(hMenu, mfSeparator, 0, "")
+	handSt := handCtl.Status()
+	if running, _ := handSt["running"].(bool); running {
+		appendMenuItem(hMenu, mfString, menuIDHandToggle, "🖐 ปิด Hand Control (ควบคุมด้วยมือ)")
+		if armed, _ := handSt["armed"].(bool); armed {
+			appendMenuItem(hMenu, mfString, menuIDHandArm, "⏸️ หยุดมือชั่วคราว (Ctrl+Alt+H)")
+		} else {
+			appendMenuItem(hMenu, mfString, menuIDHandArm, "▶️ ให้มือควบคุมต่อ (Ctrl+Alt+H)")
+		}
+	} else {
+		appendMenuItem(hMenu, mfString, menuIDHandToggle, "🖐 เปิด Hand Control — ควบคุม PC ด้วยมือ (Ctrl+Alt+H)")
+	}
 	appendMenuItem(hMenu, mfString, menuIDOpenDropFolder, "📥 เปิดโฟลเดอร์ Homelab Drop")
 	appendMenuItem(hMenu, mfString, menuIDClipboardPush, "📋 ส่ง Clipboard ไปยัง Homelab")
 	appendMenuItem(hMenu, mfString, menuIDClipboardPull, "📲 ดึง Clipboard จาก Homelab")
@@ -575,6 +588,19 @@ func (t *trayController) handleMenuCommand(id uint16) {
 		go openWebApp(dashboardWebURL("/keep"))
 	case menuIDOpenBrowser:
 		go openWebApp(dashboardWebURL("/lab-browser"))
+	case menuIDHandToggle:
+		go func() {
+			if running, _ := handCtl.Status()["running"].(bool); running {
+				handCtl.Stop()
+			} else {
+				_, _ = handCtl.Start(true)
+			}
+		}()
+	case menuIDHandArm:
+		go func() {
+			armed, _ := handCtl.Status()["armed"].(bool)
+			handCtl.SetArmed(!armed)
+		}()
 	case menuIDOpenDropFolder:
 		go func() {
 			dir := resolveDropFolderPath(runtimeState.DesktopPrefs())
@@ -674,6 +700,9 @@ func trayWndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 	case wmTrayRefresh:
 		winTray.updateIcon(false)
 		return 0
+	case wmHotkey:
+		go handCtl.HotkeyToggle()
+		return 0
 	case wmTrayQuit:
 		winTray.removeIcon()
 		procDestroyWindow.Call(hwnd)
@@ -734,6 +763,10 @@ func startSystemTray(stopCh <-chan struct{}, onQuit func()) {
 		winTray.mu.Unlock()
 
 		winTray.addIcon()
+		if !registerHandHotkey(hwnd) {
+			runtimeState.RecordEvent("warn", "🖐 ลงทะเบียนปุ่มลัด Ctrl+Alt+H ไม่ได้ (โปรแกรมอื่นใช้อยู่)")
+		}
+		defer unregisterHandHotkey(hwnd)
 		runtimeState.SetOnChange(func() {
 			winTray.RequestRefresh()
 		})

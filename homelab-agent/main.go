@@ -34,7 +34,7 @@ import (
 )
 
 var (
-	AgentVersion   = "1.4.3"
+	AgentVersion   = "1.5.0"
 	DefaultHubURLs = "https://homelab.tail285279.ts.net,http://100.93.214.79,http://100.93.214.79:8090,http://192.168.1.123,https://192.168.1.123"
 	DefaultToken   = ""
 )
@@ -959,6 +959,9 @@ func executeCommand(cmd AgentCommand) (map[string]interface{}, error) {
 		}
 		runtimeState.RecordEvent("info", fmt.Sprintf("📋 รับ Clipboard จาก Homelab (%d bytes)", len(text)))
 		return map[string]interface{}{"ok": true, "size": len(text)}, nil
+
+	case "hand.start", "hand.stop", "hand.arm", "hand.status":
+		return executeHandCommand(cmd.Action, cmd.Payload)
 
 	case "app.open":
 		relPath := strings.TrimSpace(getString(cmd.Payload, "path", "/"))
@@ -4274,6 +4277,7 @@ func main() {
 	go pollLoop(stopCh)
 	startDropFolderWatcher(stopCh)
 	startNotificationListener(stopCh)
+	go handCtl.MaybeAutoStart(stopCh)
 
 	hbTicker := time.NewTicker(5 * time.Second)
 	specTicker := time.NewTicker(2 * time.Minute)
@@ -4286,6 +4290,7 @@ func main() {
 		select {
 		case <-stopCh:
 			fmt.Printf("[%s] Homelab Agent shutting down...\n", time.Now().Format(time.RFC3339))
+			handCtl.releaseAll()
 			stopSystemTray()
 			if uiSrv != nil {
 				uiSrv.Close()

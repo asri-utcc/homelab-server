@@ -1437,6 +1437,7 @@ func (s *agentRuntimeState) BuildLocalStatusSnapshot() map[string]interface{} {
 			"droppedFiles":   dropped,
 			"lastClipboard":  lastClipCopy,
 			"shortcuts":      desktopAppShortcuts,
+			"handControl":    handCtl.Status(),
 		},
 	}
 }

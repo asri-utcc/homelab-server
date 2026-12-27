@@ -120,6 +120,11 @@
   - **Clipboard Bridge**: ส่ง/ดึงข้อความ Clipboard ระหว่าง PC กับ Homelab (`/api/agent-hub/agent/clipboard`) ด้วย Win32 API เนทีฟ (`clipboard_windows.go`) ทั้งจากเมนู Tray, Status App และคำสั่ง `clipboard.get`/`clipboard.set`
   - **นโยบายรับงาน**: ทุกโหนด (รวมถึง `asridaytrade`) ทำงานตามปกติไม่หยุดอัตโนมัติช่วงเวลาเทรด แต่มีปุ่ม Pause/Resume แบบกดเองใน Tray และ Status App ตลอดเวลา
 
+- **Phase 4 — Hand Control ควบคุม PC ด้วยมือ (v1.5.0)**:
+  - เว็บแคม + MediaPipe ในหน้าต่าง Edge แยกโปรไฟล์ → ท่าทางมือ → `SendInput` (เมาส์, คลิก, ลาก, scroll และคำสั่งคีย์ลัด 30+ แบบ) เปิด/ปิดจาก Tray, Status App, `Ctrl+Alt+H` และ `agent-ctl hand <node> on|off|arm|disarm|status`
+  - รายละเอียด สถาปัตยกรรม ความปลอดภัย และแผนทำบน Android อยู่ใน [`HAND_CONTROL.md`](HAND_CONTROL.md)
+  - Build บน worker ด้วย `build_agent_win.ps1` (ติดตั้ง Go แบบพกพาลง `LAB_CACHE_DIR` เอง, cache key `go-agent-v1`)
+
 ## Troubleshooting: app window shows `ERR_FAILED` (fixed in v1.4.1/1.4.2)
 
 - **Cause:** Edge/Chrome with Secure DNS (DoH) resolve `homelab.tail285279.ts.net` via public DNS, which returns the Tailscale

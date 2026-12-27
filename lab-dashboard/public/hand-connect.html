@@ -72,6 +72,7 @@
     <p>ยกสองมือขึ้นหน้ากล้อง แล้วเส้นนีออนจะยืดระหว่างปลายนิ้วทั้งสองข้าง ประมวลผลบนเครื่องมึงเองทั้งหมด ไม่มีภาพถูกส่งออกไปไหน</p>
     <button id="start">▶ เปิดกล้อง</button>
     <div id="status"></div>
+    <p style="opacity:.7;font-size:13px;margin-top:14px">🖐 อยากใช้มือคุมคอมทั้งเครื่อง (เลื่อนเมาส์ คลิก เลื่อนหน้า สั่งงาน)? เปิด <b>Hand Control</b> จากไอคอน Homelab Agent ที่มุมจอ Windows หรือกด <b>Ctrl+Alt+H</b></p>
   </div>
 </div>
 
@@ -171,13 +172,22 @@ function detect(now) {
   const r = videoRect();
   const fresh = (res.landmarks || []).map((lm) => ({ pts: lm.map((p) => toScreen(p, r)) }));
   fresh.sort((a, b) => a.pts[0].x - b.pts[0].x); // stable order: left-on-screen first
-  // match to previous hands by wrist distance and lerp to kill jitter
+  // match to previous hands by wrist distance, then One Euro-style smoothing per point:
+  // a heavy filter while the hand is still (no shimmer) that opens up as it moves (no lag).
   const next = fresh.map((h) => {
+    h.t = now;
     let best = null, bd = Infinity;
     for (const o of hands) { const d = dist(o.pts[0], h.pts[0]); if (d < bd) { bd = d; best = o; } }
     if (best && bd < canvas.width * 0.25) {
-      const k = 0.55;
-      h.pts = h.pts.map((p, i) => ({ x: best.pts[i].x + (p.x - best.pts[i].x) * k, y: best.pts[i].y + (p.y - best.pts[i].y) * k }));
+      const dt = Math.max(0.004, (now - (best.t || now - 33)) / 1000);
+      const size = handSize(best);
+      h.pts = h.pts.map((p, i) => {
+        const q = best.pts[i];
+        const speed = dist(p, q) / size / dt;            // hand-sizes per second
+        const cutoff = 1.2 + 1.8 * speed;                // Hz
+        const a = 1 / (1 + 1 / (2 * Math.PI * cutoff * dt));
+        return { x: q.x + (p.x - q.x) * a, y: q.y + (p.y - q.y) * a };
+      });
       h.vel = dist(best.pts[8], h.pts[8]);
     } else h.vel = 0;
     return h;

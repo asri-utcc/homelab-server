@@ -1,17 +1,17 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-26T23:49:16.328980+00:00",
+  "generatedAt": "2026-12-28T03:06:48.351236+00:00",
   "currentCertPrefix": "db9ace4bfa2a9aea",
-  "latestHomelabVersion": "1.11.1",
+  "latestHomelabVersion": "1.11.2",
   "recommendedFallbackVersion": "1.10.1",
-  "totalCount": 25,
-  "totalBytes": 1392824071,
+  "totalCount": 26,
+  "totalBytes": 1418476116,
   "apps": [
     {
       "id": "homelab",
       "name": "Homelab Portal",
       "packageName": "com.homelab.app",
-      "count": 24
+      "count": 25
     },
     {
       "id": "wattmeter",
@@ -21,6 +21,49 @@
     }
   ],
   "releases": [
+    {
+      "appId": "homelab",
+      "appName": "Homelab Portal",
+      "packageName": "com.homelab.app",
+      "version": "1.11.2",
+      "versionCode": 25,
+      "minSdk": 26,
+      "targetSdk": 35,
+      "fileName": "Homelab-v1.11.2.apk",
+      "downloadPath": "/downloads/Homelab-v1.11.2.apk",
+      "sizeBytes": 25652045,
+      "updatedAt": "2026-12-28T03:06:43.881631+00:00",
+      "sha256": "7506ab5ff377c1bde6c8c6ee53f4d89c955e4e6f8ed90900af5a6b6db770d732",
+      "certSha256": "db9ace4bfa2a9aea5f873154a5b57a8744f0fde33065b28f2decc76b5e8d980b",
+      "sameSigningKey": true,
+      "signingKeyGroup": "unified",
+      "isR8Slim": true,
+      "abis": [
+        "arm64-v8a"
+      ],
+      "anatomy": {
+        "arm64Bytes": 22381320,
+        "otherAbiBytes": 0,
+        "abiBytes": {
+          "arm64-v8a": 22381320
+        },
+        "libBytes": 22381320,
+        "dexCount": 1,
+        "dexBytes": 2391522,
+        "dexRawBytes": 5827848,
+        "resBytes": 734949,
+        "otherBytes": 144254
+      },
+      "channel": "latest",
+      "title": "แก้ตัวรับเครื่องชั่ง Xiaomi S400 BLE บนมือถือไม่ทำงาน/หลับหลัง 30 นาที + โหมดเร่งสแกน 60 วิ",
+      "highlights": [
+        "เพิ่ม android:usesPermissionFlags=\"neverForLocation\" ให้ BLUETOOTH_SCAN ปลดล็อกไม่ให้ Android 12–16 บล็อกการสแกนเครื่องชั่งเมื่อปิด/จำกัดตำแหน่งเบื้องหลัง",
+        "เพิ่ม Watchdog รีเฟรชการสแกนทุก 12 นาที + ปลุกสแกนตอนเปิดจอ (แก้ปัญหา Android 15/16 ลดระดับเป็น opportunistic หลัง 30 นาทีจนเงียบสนิท)",
+        "ใช้ Dual Hardware ScanFilter (MAC + MiBeacon 0xFE95) และปรับเป็น SCAN_MODE_BALANCED (รับสัญญาณไวขึ้น 2.5 เท่า) + รองรับ onBatchScanResults / onScanFailed กู้คืนอัตโนมัติ",
+        "แก้บัค ScaleBleScanner ไม่ยอมเริ่มสแกนใหม่หลังเพิ่งกดอนุญาตสิทธิ์หรือเปิดสวิตช์ในตั้งค่า และแก้ปุ่มขอสิทธิ์บลูทูธให้ขอทั้ง BLUETOOTH_CONNECT + BLUETOOTH_SCAN",
+        "เพิ่มโหมด ⚡ เร่งสแกนเครื่องชั่ง S400 (LOW_LATENCY 60 วิ) ทั้งในตั้งค่าแอป, ปุ่มบนหน้า /weight & /health (JSBridge) และคำสั่งระยะไกล scale.boost + ส่งสถานะสแกนเนอร์สดเข้า Telemetry"
+      ]
+    },
     {
       "appId": "homelab",
       "appName": "Homelab Portal",
@@ -54,7 +97,7 @@
         "resBytes": 734813,
         "otherBytes": 134286
       },
-      "channel": "latest",
+      "channel": "stable",
       "title": "แก้ด่วนหน้าจอดำ & กดแท็บไม่ติดใน v1.11.0 (ย้าย WebView cleanup ไป AndroidView.onRelease) + ปิดเสียงบี๊บซ้ำตอนเตือนด่าน",
       "highlights": [
         "แก้บัคจอดำ/กดแท็บล่างไม่ติดจาก Compose DisposableEffect(webViewRef) ทำลาย WebView หลังสร้าง 1 มิลลิวินาที — ย้ายการทำลาย WebView ไปไว้ใน AndroidView.onRelease เท่านั้น",

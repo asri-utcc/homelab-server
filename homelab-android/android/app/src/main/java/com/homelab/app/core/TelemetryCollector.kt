@@ -22,6 +22,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import com.homelab.app.BuildConfig
+import com.homelab.app.context.ScaleBleScanner
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
@@ -189,6 +190,7 @@ object TelemetryCollector {
             extra.put("charge", snap)
             extra.put("plug", ChargeDiagnostics.plugStats())
             extra.put("os", ChargeDiagnostics.osInfo())
+            extra.put("scaleBle", ScaleBleScanner.statusJson(ctx, vault))
             ChargeDiagnostics.takeUnsentSession()?.let { extra.put("chargeSession", it) }
             obj.put("extra", extra)
         }

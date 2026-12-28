@@ -1126,18 +1126,58 @@
       if ($('body-knee-note')) $('body-knee-note').textContent = `🦵 ${hm.kneeRelief.summary}`;
     }
 
-    // S400 BLE Status
+    // S400 BLE Status (PC Bridge + Mobile Scanner)
     const ble = (w.scale && w.scale.ble) || {};
+    const pcRec = (ble.receivers || []).find((r) => r.host && r.host.toLowerCase() !== 'android') || null;
+    const ps = ble.phoneScanner || null;
+    const pcOnline = pcRec ? pcRec.online : ble.bridgeOnline;
+    const pcDegraded = pcRec ? pcRec.degraded : ble.bridgeDegraded;
+    const phoneScanning = !!(ps && !ps.legacyApp && ps.scanning);
+    const anyOnline = !!(pcOnline || phoneScanning);
+    const pillCls = (anyOnline && !pcDegraded) ? 'pill--ok' : 'pill--warn';
+    const pillTxt = pcDegraded ? '● ตัวรับ PC ค้าง' : anyOnline ? '● พร้อมรับค่าน้ำหนัก' : '● ตัวรับออฟไลน์';
+    const phoneTxt = ps
+      ? (ps.legacyApp
+        ? `📱 มือถือ v${esc(ps.appVersion || '?')}: ควรอัปเดตเป็น v1.11.2 (แก้สแกน BLE หลับ)`
+        : `📱 มือถือ (${esc(ps.scanMode || 'balanced')}): ${ps.scanning ? '● กำลังสแกน' : !ps.permissionGranted ? '⚠️ ขาดสิทธิ์ BLE' : '● หยุดสแกน'}${ps.lastSeenAt ? ` · พบล่าสุด ${relTime(ps.lastSeenAt)}${ps.lastRssi != null ? ` (${ps.lastRssi} dBm)` : ''}` : ''}`)
+      : '';
     $('s400-status-box').innerHTML = `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
         <b>⚖️ เครื่องชั่งอัจฉริยะ Xiaomi S400 (BLE Bridge)</b>
-        <span class="pill ${ble.bridgeOnline ? 'pill--ok' : 'pill--warn'}">${ble.bridgeOnline ? '● ตัวรับออนไลน์' : '● ตัวรับออฟไลน์'}</span>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <span class="pill ${pillCls}">${pillTxt}</span>
+          <button type="button" class="btn btn--sm" id="btn-s400-boost">⚡ เร่งสแกนบนมือถือ (60 วิ)</button>
+        </div>
       </div>
       <div class="muted" style="margin-top:6px;font-size:12px;">
-        ${ble.lastWeight ? `ล่าสุดจากเครื่องชั่ง: <b style="color:var(--ink);">${ble.lastWeight.kg} กก.</b> (${relTime(ble.lastWeight.ts)})` : 'ขึ้นชั่งเท้าเปล่าให้ค่าไหลเข้าอัตโนมัติ'}
-        · Host: ${esc(ble.bridgeHost || 'asridaytrade')}
+        ${ble.lastWeight ? `ล่าสุดจากเครื่องชั่ง: <b style="color:var(--ink);">${ble.lastWeight.kg} กก.</b> (${relTime(ble.lastWeight.ts)})` : 'ขึ้นชั่งเท้าเปล่าให้ค่าไหลเข้าอัตโนมัติ (ปิดแอป Xiaomi Home ไว้ระหว่างชั่ง)'}
+        · 💻 ${esc((pcRec && pcRec.host) || ble.bridgeHost || 'AsriDayTrade')}${pcRec && pcRec.mode ? ` (${esc(pcRec.mode)})` : ''}
         ${ble.rssi != null ? ` · สัญญาณ ${ble.rssi} dBm${ble.rssi < -90 ? ' (⚠️ อ่อน — ควรวางใกล้ตัวรับ)' : ''}` : ''}
-      </div>`;
+      </div>
+      ${phoneTxt ? `<div class="muted" style="margin-top:4px;font-size:12px;">${phoneTxt}</div>` : ''}
+      ${ble.missedWeighIns > 0 ? `<div style="margin-top:4px;font-size:12px;color:var(--amber);">⚠️ เครื่องชั่งนับรอบเพิ่ม ${ble.missedWeighIns} ครั้งแต่จับแพ็กเก็ตน้ำหนักไม่ทัน — แนะนำปิดแอป Xiaomi Home ระหว่างชั่ง หรือกดปุ่มเร่งสแกนบนมือถือ</div>` : ''}`;
+    const boostBtn = $('btn-s400-boost');
+    if (boostBtn) {
+      boostBtn.addEventListener('click', async () => {
+        boostBtn.disabled = true;
+        boostBtn.textContent = '⚡ กำลังสั่งสแกน…';
+        try {
+          const A = window.HomelabAndroid;
+          if (A && typeof A.boostScaleScan === 'function') {
+            A.boostScaleScan(60);
+            toast('⚡ เปิดโหมดสแกนแรง 60 วิบนมือถือแล้ว — ขึ้นชั่งได้เลย!');
+          } else {
+            const res = await api('/api/personal/scale/boost', { method: 'POST', body: JSON.stringify({ seconds: 60 }) });
+            toast(res && res.ok ? '⚡ สั่งมือถือเร่งสแกน S400 60 วิแล้ว — ขึ้นชั่งได้เลย!' : `⚠️ ${(res && res.error) || 'สั่งไม่สำเร็จ'}`);
+          }
+        } catch (err) {
+          toast(`⚠️ ${err.message || 'สั่งเร่งสแกนไม่สำเร็จ'}`);
+        } finally {
+          boostBtn.disabled = false;
+          boostBtn.textContent = '⚡ เร่งสแกนบนมือถือ (60 วิ)';
+        }
+      });
+    }
 
     // WHtR Clinical Waist-to-Height Ratio Card
     const bm = DASH.bodyMetrics || null;

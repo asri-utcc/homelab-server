@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.homelab.app.BuildConfig
+import com.homelab.app.context.ScaleBleScanner
 import com.homelab.app.core.*
 import kotlinx.coroutines.launch
 
@@ -128,6 +129,7 @@ fun SettingsScreen(
     var notificationMirrorRedactOtp by remember { mutableStateOf(vault.notificationMirrorRedactOtp) }
     val offlineQueueCount by OfflineQueue.pendingCount.collectAsState()
     val drivingUiState by DrivingModeManager.uiStateFlow.collectAsState()
+    val scaleBleUi by ScaleBleScanner.statusFlow.collectAsState()
     var latencyMs by remember { mutableStateOf<Long?>(null) }
     var measuringLatency by remember { mutableStateOf(false) }
     var v19PermTick by remember { mutableIntStateOf(0) }
@@ -151,6 +153,7 @@ fun SettingsScreen(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { grants ->
         v19PermTick++
+        HomelabBackgroundService.refreshScaleBle(context)
         val fineGranted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
             ContextCompat.checkSelfPermission(
                 context,
@@ -1534,8 +1537,42 @@ fun SettingsScreen(
                         onCheckedChange = {
                             scaleBleEnabled = it
                             vault.scaleBleEnabled = it
+                            HomelabBackgroundService.refreshScaleBle(context)
                         }
                     )
+                }
+
+                val scaleStatusText = when {
+                    !scaleBleEnabled -> "ปิดอยู่"
+                    !ScaleBleScanner.hasBleScanPermission(context) -> "⚠️ ยังไม่ได้รับสิทธิ์สแกนบลูทูธ (BLUETOOTH_SCAN)"
+                    !scaleBleUi.bluetoothOn -> "⚠️ บลูทูธปิดอยู่"
+                    scaleBleUi.scanning -> buildString {
+                        append("🟢 กำลังสแกน (${scaleBleUi.scanMode}) · รีเฟรช ${scaleBleUi.refreshCount} รอบ")
+                        if (scaleBleUi.lastSeenAt > 0L) {
+                            val secAgo = ((System.currentTimeMillis() - scaleBleUi.lastSeenAt) / 1000L).coerceAtLeast(0L)
+                            append(" · พบเครื่องชั่ง ${secAgo} วิก่อน")
+                            scaleBleUi.lastRssi?.let { append(" (${it} dBm)") }
+                        } else {
+                            append(" · ยังไม่พบสัญญาณเครื่องชั่ง")
+                        }
+                    }
+                    else -> "🟡 หยุดสแกน (${scaleBleUi.scanMode})"
+                }
+                Text(
+                    scaleStatusText,
+                    color = if (scaleBleUi.scanning) LabColors.Emerald else LabColors.Amber,
+                    fontSize = 11.sp
+                )
+
+                OutlinedButton(
+                    onClick = {
+                        vault.scaleBleEnabled = scaleBleEnabled
+                        vault.scaleBleMac = scaleBleMac
+                        HomelabBackgroundService.boostScaleScan(context, 60)
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("⚡ เร่งสแกนเครื่องชั่ง S400 ตอนนี้ (60 วิ)", fontSize = 12.sp)
                 }
 
                 OutlinedTextField(

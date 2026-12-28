@@ -47,7 +47,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.homelab.app.BuildConfig
+import com.homelab.app.context.ScaleBleScanner
 import com.homelab.app.core.BgServiceUiState
+import com.homelab.app.core.HomelabBackgroundService
 import com.homelab.app.core.DownloadStatus
 import com.homelab.app.core.DownloadUiState
 import com.homelab.app.core.InAppDownloadManager
@@ -86,7 +88,9 @@ private fun Context.findActivity(): Activity? {
 
 private class HomelabJsBridge(
     private val context: Context,
+    private val vault: SecureVault,
     private val onRequestNotificationPermission: () -> Unit,
+    private val onRequestBluetoothPermission: () -> Unit,
     private val onRequestHealthConnect: () -> Unit,
     private val onTriggerSyncNow: () -> Unit,
     private val onOpenSettings: () -> Unit,
@@ -107,6 +111,20 @@ private class HomelabJsBridge(
     fun requestNotificationPermission() {
         runOnMain { onRequestNotificationPermission() }
     }
+
+    @JavascriptInterface
+    fun requestBluetoothPermission() {
+        runOnMain { onRequestBluetoothPermission() }
+    }
+
+    @JavascriptInterface
+    fun boostScaleScan(seconds: Int) {
+        val sec = if (seconds in 10..180) seconds else 60
+        HomelabBackgroundService.boostScaleScan(context, sec)
+    }
+
+    @JavascriptInterface
+    fun getScaleBleStatus(): String = ScaleBleScanner.statusJson(context, vault).toString()
 
     @JavascriptInterface
     fun requestHealthConnectPermissions() {
@@ -198,6 +216,7 @@ fun WebPortalScreen(
     onWebPermissionRequest: (PermissionRequest) -> Unit,
     onOpenSettings: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
+    onRequestBluetoothPermission: () -> Unit,
     onRequestHealthConnect: () -> Unit,
     onTriggerSyncNow: () -> Unit,
     onStartNativeCall: (String) -> Unit
@@ -368,7 +387,9 @@ fun WebPortalScreen(
                         addJavascriptInterface(
                             HomelabJsBridge(
                                 context = ctx.applicationContext,
+                                vault = vault,
                                 onRequestNotificationPermission = onRequestNotificationPermission,
+                                onRequestBluetoothPermission = onRequestBluetoothPermission,
                                 onRequestHealthConnect = onRequestHealthConnect,
                                 onTriggerSyncNow = onTriggerSyncNow,
                                 onOpenSettings = onOpenSettings,

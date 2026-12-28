@@ -2662,7 +2662,8 @@ const server = http.createServer(async (req, res) => {
             const out = weightCoach.ingestScaleBlePayload(body || {});
             if (out && Array.isArray(out.weights)) {
                 for (const w of out.weights) {
-                    weightCoach.notify({ title: `⚖️ เครื่องชั่งบันทึกแล้ว ${w.kg} กก.`, text: `รับน้ำหนักจากเครื่องชั่งอัตโนมัติแล้วครับนายท่าน (${w.kg} กก.)`, tag: 'wl-scale' });
+                    weightCoach.notify({ title: `⚖️ เครื่องชั่งบันทึกแล้ว ${w.kg} กก.`, text: `บันทึกน้ำหนัก ${w.kg} กก. จากเครื่องชั่ง Xiaomi S400 ผ่านมือถืออัตโนมัติแล้ว`, tag: 'wl-scale' });
+                    if (typeof weightCoach.fireWeightHook === 'function') weightCoach.fireWeightHook(w);
                 }
             }
             return sendJson(res, out && out.ok ? 200 : 400, out);
@@ -2837,6 +2838,27 @@ const server = http.createServer(async (req, res) => {
                 today: overview.today,
                 error: needsAppUpdate
                     ? 'แอป Homelab บนมือถือยังเป็นรุ่นเก่า — กรุณาอัปเดตเป็น v1.10.1 ขึ้นไปเพื่อรองรับการซิงก์ก้าวเดินสดและแก้บั๊ก 1,000 แถว'
+                    : (out && !out.ok ? out.error : undefined),
+            });
+        }
+        if (req.method === 'POST' && p === '/api/personal/scale/boost') {
+            // Trigger 60s high-sensitivity BLE scan on the connected Homelab Android app (v1.11.2+)
+            const body = await readJsonBody(req, 8 * 1024).catch(() => ({}));
+            const rawSec = Number(body && body.seconds);
+            const seconds = Number.isFinite(rawSec) && rawSec >= 10 ? Math.min(Math.round(rawSec), 180) : 60;
+            const out = await phoneBridge.callPhone('scale.boost', { seconds }, {
+                timeoutMs: 15000,
+                caller: (body && body.caller) || 'web',
+                source: 'scale',
+            });
+            const needsAppUpdate = !!(out && !out.ok && /ไม่รู้จักคำสั่ง\s+scale\.boost/i.test(String(out.error || '')));
+            return sendJson(res, out && out.ok ? 200 : (needsAppUpdate ? 426 : 502), {
+                ok: !!(out && out.ok),
+                needsAppUpdate,
+                phone: out,
+                ble: weightCoach.scaleBleStatus ? weightCoach.scaleBleStatus() : null,
+                error: needsAppUpdate
+                    ? 'แอป Homelab บนมือถือยังเป็นรุ่นเก่า — กรุณาอัปเดตเป็น v1.11.2 ขึ้นไปเพื่อเปิดสแกนเครื่องชั่ง S400 แบบไม่หลับ + ปุ่มเร่งสแกนสด'
                     : (out && !out.ok ? out.error : undefined),
             });
         }

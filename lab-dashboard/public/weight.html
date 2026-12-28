@@ -1391,13 +1391,59 @@ function renderScale() {
   const sc = D.scale || {};
   const sync = sc.lastHealthSyncTs ? `มือถือส่งข้อมูลสุขภาพล่าสุด ${ago(sc.lastHealthSyncTs)}` : 'ยังไม่เคยได้ข้อมูลสุขภาพจากมือถือ';
   const ble = sc.ble || {};
-  if (ble.bridgeSeenTs) {
+  const A = window.HomelabAndroid;
+  const hasNativeBoost = !!(A && typeof A.boostScaleScan === 'function');
+  const hasNativeStatus = !!(A && typeof A.getScaleBleStatus === 'function');
+  let nativeSt = null;
+  if (hasNativeStatus) { try { nativeSt = JSON.parse(A.getScaleBleStatus() || 'null'); } catch (_) {} }
+  const ps = nativeSt || ble.phoneScanner || null;
+
+  if (ble.bridgeSeenTs || ps) {
     const lw = ble.lastWeight;
     const weak = ble.rssi != null && ble.rssi < -90;
-    $('scaleCard').innerHTML = `<h3>🔗 เครื่องชั่ง Xiaomi S400 (บลูทูธ) <small style="color:${ble.bridgeOnline ? 'var(--emerald)' : 'var(--amber)'}">${ble.bridgeOnline ? '● ตัวรับออนไลน์' : '● ตัวรับออฟไลน์'}</small></h3>
-      <div>${lw ? `ค่าล่าสุด <b>${lw.kg} กก.</b> · ${new Date(lw.ts).toLocaleString('th-TH', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : 'ยังไม่เคยรับน้ำหนักจากเครื่องชั่ง — ขึ้นชั่งได้เลย ค่าจะเข้ามาเองใน 1–2 นาที'}</div>
-      <div class="muted">ตัวรับ ${esc(ble.bridgeHost || 'asridaytrade')} · ติดต่อล่าสุด ${ago(ble.bridgeSeenTs)}${ble.scaleSeenTs ? ` · เห็นเครื่องชั่ง ${ago(ble.scaleSeenTs)} (สัญญาณ ${ble.rssi} dBm${weak ? ' — อ่อน ควรวางใกล้กันกว่านี้' : ''})` : ''}</div>
-      ${ble.lastError ? `<div class="muted" style="color:var(--amber)">⚠️ ${esc(ble.lastError)}</div>` : ''}`;
+    const pcRec = (ble.receivers || []).find((r) => r.host && r.host.toLowerCase() !== 'android') || null;
+    const pcOnline = pcRec ? pcRec.online : ble.bridgeOnline;
+    const pcDegraded = pcRec ? pcRec.degraded : ble.bridgeDegraded;
+    const phoneActive = ps && !ps.legacyApp && ps.scanning;
+    const anyOnline = !!(pcOnline || phoneActive);
+    const badgeColor = (anyOnline && !pcDegraded) ? 'var(--emerald)' : 'var(--amber)';
+    const badgeText = pcDegraded ? '● ตัวรับ PC ค้าง/ไม่พบสัญญาณ' : anyOnline ? '● พร้อมรับค่าน้ำหนัก' : '● ตัวรับออฟไลน์';
+
+    let phoneLine = '';
+    if (ps) {
+      if (ps.legacyApp) {
+        phoneLine = `📱 มือถือ (v${esc(ps.appVersion || '?')}): <span style="color:var(--amber)">รุ่นเก่า — อัปเดตเป็น v1.11.2 เพื่อสแกน S400 ไม่หลับ</span>`;
+      } else if (!ps.enabled) {
+        phoneLine = `📱 มือถือ: ปิดสวิตช์สแกนเครื่องชั่งไว้ในตั้งค่าแอป`;
+      } else if (!ps.permissionGranted) {
+        phoneLine = `📱 มือถือ: <span style="color:var(--amber)">ยังไม่ได้รับสิทธิ์ BLUETOOTH_SCAN</span>`;
+      } else if (!ps.bluetoothOn) {
+        phoneLine = `📱 มือถือ: <span style="color:var(--amber)">บลูทูธปิดอยู่</span>`;
+      } else {
+        const seenTxt = ps.lastSeenAt ? ` · พบเครื่องชั่ง ${ago(ps.lastSeenAt)}${ps.lastRssi != null ? ` (${ps.lastRssi} dBm)` : ''}` : ' · ยังไม่พบสัญญาณ';
+        phoneLine = `📱 มือถือ (${esc(ps.scanMode || 'balanced')}): ${ps.scanning ? '<span style="color:var(--emerald)">● กำลังสแกน</span>' : '<span style="color:var(--amber)">● หยุดสแกน</span>'}${seenTxt}`;
+      }
+    }
+    const pcHost = (pcRec && pcRec.host) || ble.bridgeHost || 'AsriDayTrade';
+    const pcRssi = (pcRec && pcRec.rssi != null) ? pcRec.rssi : ble.rssi;
+    const pcSeen = (pcRec && pcRec.scaleSeenTs) || ble.scaleSeenTs;
+    const pcLine = ble.bridgeSeenTs
+      ? `💻 ${esc(pcHost)}${pcRec && pcRec.mode ? ` (${esc(pcRec.mode)})` : ''}: ${pcOnline ? 'ออนไลน์' : 'ออฟไลน์'}${pcSeen ? ` · เห็นเครื่องชั่ง ${ago(pcSeen)}${pcRssi != null ? ` (${pcRssi} dBm${pcRssi < -90 ? ' อ่อน' : ''})` : ''}` : ''}`
+      : '';
+    const missWarn = ble.missedWeighIns > 0
+      ? `<div class="muted" style="color:var(--amber);margin-top:4px">⚠️ เครื่องชั่งนับรอบเพิ่ม ${ble.missedWeighIns} ครั้งแต่จับแพ็กเก็ตน้ำหนักไม่ทัน — <b>ปิดแอป Xiaomi Home ไว้ตอนชั่ง</b> แล้วกดปุ่มเร่งสแกนด้านล่างก่อนขึ้นชั่ง</div>`
+      : '';
+    $('scaleCard').innerHTML = `<h3>🔗 เครื่องชั่ง Xiaomi S400 (บลูทูธ) <small style="color:${badgeColor}">${badgeText}</small></h3>
+      <div>${lw ? `ค่าล่าสุด <b>${lw.kg} กก.</b> · ${new Date(lw.ts).toLocaleString('th-TH', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : 'ขึ้นชั่งเท้าเปล่าได้เลย ค่าจะไหลเข้าอัตโนมัติใน 15–35 วินาที'}</div>
+      ${phoneLine ? `<div class="muted" style="margin-top:3px">${phoneLine}</div>` : ''}
+      ${pcLine ? `<div class="muted" style="margin-top:2px">${pcLine}${weak && !phoneActive ? ' — สัญญาณอ่อน' : ''}</div>` : ''}
+      ${missWarn}
+      ${ble.lastError ? `<div class="muted" style="color:var(--amber);margin-top:3px">⚠️ ${esc(ble.lastError)}</div>` : ''}
+      <div class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap">
+        <button class="btn" id="btnBoostScale" onclick="boostScaleScan()">⚡ เร่งสแกนเครื่องชั่ง (60 วิ)</button>
+        ${ps && !ps.legacyApp && !ps.permissionGranted && A && typeof A.requestBluetoothPermission === 'function' ? '<button class="btn ghost" onclick="window.HomelabAndroid.requestBluetoothPermission()">🔓 อนุญาตสแกน BLE</button>' : ''}
+      </div>
+      <div class="muted" style="margin-top:4px;font-size:11px">💡 เคล็ดลับ: ปิดแอป Xiaomi Home ระหว่างชั่ง (ถ้าเปิดไว้แอปจะแย่งจับบลูทูธ) · ขึ้นชั่งเท้าเปล่าจนตัวเลขนิ่ง</div>`;
     return;
   }
   if (sc.connected) {
@@ -1417,13 +1463,36 @@ function renderScale() {
       <div class="muted" style="margin-top:6px">ระหว่างนี้พิมพ์น้ำหนักด้านล่างได้ตามปกติ — พอเชื่อมแล้วค่าจะไหลเข้าเองทุกครั้งที่ขึ้นชั่ง</div>
       <div class="row" style="margin-top:8px" id="scaleBtns"></div>`;
   }
-  const A = window.HomelabAndroid;
   const b = [];
   if (A && typeof A.requestHealthConnectPermissions === 'function') b.push('<button class="btn" onclick="window.HomelabAndroid.requestHealthConnectPermissions()">🩺 อนุญาต Health Connect</button>');
   if (A && typeof A.triggerSyncNow === 'function') b.push('<button class="btn ghost" onclick="scaleSync()">🔄 ซิงก์ทันที</button>');
   if ($('scaleBtns')) $('scaleBtns').innerHTML = b.join('');
 }
 function scaleSync() { try { window.HomelabAndroid.triggerSyncNow(); } catch (_) {} toast('กำลังซิงก์… รอ ~20 วินาที'); setTimeout(load, 20000); }
+async function boostScaleScan() {
+  const btn = $('btnBoostScale');
+  const A = window.HomelabAndroid;
+  if (btn) { btn.disabled = true; btn.textContent = '⚡ กำลังเร่งสแกน 60 วิ…'; }
+  try {
+    if (A && typeof A.boostScaleScan === 'function') {
+      A.boostScaleScan(60);
+      toast('⚡ เปิดโหมดสแกนแรง 60 วิบนมือถือแล้ว — ขึ้นชั่ง S400 ได้เลย!');
+      setTimeout(() => { load(); if (btn) { btn.disabled = false; btn.textContent = '⚡ เร่งสแกนเครื่องชั่ง (60 วิ)'; } }, 8000);
+      return;
+    }
+    const r = await api('/api/personal/scale/boost', { method: 'POST', body: JSON.stringify({ seconds: 60 }) });
+    if (r && r.ok) {
+      toast('⚡ สั่งมือถือเร่งสแกน S400 60 วิแล้ว — ขึ้นชั่งได้เลย!');
+      setTimeout(load, 8000);
+    } else {
+      toast('⚠️ ' + ((r && r.error) || 'สั่งเร่งสแกนไม่สำเร็จ'));
+    }
+  } catch (e) {
+    toast('⚠️ ' + (e.message || 'สั่งเร่งสแกนไม่สำเร็จ'));
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '⚡ เร่งสแกนเครื่องชั่ง (60 วิ)'; }
+  }
+}
 function renderBody() {
   const logs = D.weightLogs || [];
   const i = logs.findIndex((w) => w.body);

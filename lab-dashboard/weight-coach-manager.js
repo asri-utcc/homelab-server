@@ -565,9 +565,30 @@ function commitScaleWeight(reason) {
 function ingestScaleAdverts(body = {}) {
     const st = kvGet('scale_ble_status') || {};
     const now = Date.now();
+    const host = String(body.host || st.bridgeHost || 'unknown').slice(0, 60);
+    const version = body.version ? String(body.version).slice(0, 20) : '';
     st.bridgeSeenTs = now;
-    if (body.host) st.bridgeHost = String(body.host).slice(0, 60);
-    if (body.version) st.bridgeVersion = String(body.version).slice(0, 20);
+    if (body.host) st.bridgeHost = host;
+    if (version) st.bridgeVersion = version;
+    if (!st.receivers || typeof st.receivers !== 'object') st.receivers = {};
+    const rec = st.receivers[host] && typeof st.receivers[host] === 'object' ? st.receivers[host] : {};
+    rec.host = host;
+    rec.seenTs = now;
+    if (version) rec.version = version;
+    if (body.stats && typeof body.stats === 'object') {
+        rec.stats = {
+            mode: String(body.stats.mode || '').slice(0, 16),
+            totalBleSeen: num(body.stats.totalBleSeen, 0),
+            scaleIdleSeen: num(body.stats.scaleIdleSeen, 0),
+            scaleDataSeen: num(body.stats.scaleDataSeen, 0),
+            scannerRestarts: num(body.stats.scannerRestarts, 0),
+            lastAnyBleTs: num(body.stats.lastAnyBleTs, 0) || null,
+            silentCycles: num(body.stats.silentCycles, 0),
+            degraded: !!body.stats.degraded,
+        };
+    }
+    st.receivers[host] = rec;
+
     const key = readSecret('s400_bindkey.txt');
     const saved = [];
     let freshLiveKg = null;
@@ -582,22 +603,51 @@ function ingestScaleAdverts(body = {}) {
         if (rssi != null && rssi <= -120) continue;
         const ts = Number.isFinite(Number(a.t)) ? Math.min(now, Math.round(Number(a.t) * 1000)) : now;
         st.scaleSeenTs = ts;
-        if (rssi != null) st.rssi = rssi;
+        rec.scaleSeenTs = ts;
+        if (rssi != null) {
+            st.rssi = rssi;
+            rec.rssi = rssi;
+        }
         let dec;
         try { dec = decodeMiBeacon(hex[1], SCALE_MAC, key); } catch (err) { st.lastError = err.message; continue; }
         if (!SCALE_DEVICE_IDS.has(dec.deviceId)) continue;
-        // แพ็กเก็ตซ้ำ (counter เดิมภายใน 10 นาที) ข้าม — Windows รายงาน advert เดิมหลายครั้ง
-        if (dec.objects.length && dec.counter === scaleSession.lastCounter && (ts - (scaleSession.lastCounterTs || 0)) < 10 * 60000) continue;
-        if (dec.objects.length) {
-            scaleSession.lastCounter = dec.counter;
-            scaleSession.lastCounterTs = ts;
+
+        if (!dec.objects.length) {
+            // แพ็กเก็ตว่าง (idle beacon): ถ้าเพิ่งชั่งค้างอยู่ >=15 วิแล้วเครื่องกลับเข้าโหมด idle → บันทึกทันทีไม่ต้องรอ timeout
+            if (scaleSession.pending && (ts - scaleSession.pending.ts) >= 15000) {
+                const row = commitScaleWeight('idle-end');
+                clearScaleLiveState(st);
+                if (row) saved.push(row);
+            }
+            // ตรวจ counter กระโดดข้าม (เช่น 0x0e -> 0x10 โดยไม่ได้ 0x0f) = เครื่องชั่งส่งแพ็กเก็ตน้ำหนักไปแล้วแต่ตัวรับจับไม่ทัน
+            if (Number.isInteger(st.lastSeenCounter) && dec.counter !== st.lastSeenCounter) {
+                const diff = (dec.counter - st.lastSeenCounter + 256) % 256;
+                const hadDataSince = !!(st.lastPacketTs && st.lastSeenCounterTs && st.lastPacketTs >= st.lastSeenCounterTs);
+                if (diff >= 2 && diff <= 24 && !hadDataSince) {
+                    st.missedWeighIns = (st.missedWeighIns || 0) + Math.floor(diff / 2);
+                    st.lastMissedWeighTs = ts;
+                }
+            }
+            st.lastSeenCounter = dec.counter;
+            st.lastSeenCounterTs = ts;
+            continue;
         }
+
+        // แพ็กเก็ตซ้ำ (counter เดิมภายใน 10 นาที) ข้าม — Windows/Android รายงาน advert เดิมหลายครั้ง
+        if (dec.counter === scaleSession.lastCounter && (ts - (scaleSession.lastCounterTs || 0)) < 10 * 60000) continue;
+        scaleSession.lastCounter = dec.counter;
+        scaleSession.lastCounterTs = ts;
+        st.lastSeenCounter = dec.counter;
+        st.lastSeenCounterTs = ts;
+
         for (const o of dec.objects) {
             if (o.id !== 0x6e16) continue;
             const r = parseS400Object(o.data);
             if (!r) continue;
             st.packets = (st.packets || 0) + 1;
             st.lastPacketTs = ts;
+            rec.dataPackets = (rec.dataPackets || 0) + 1;
+            rec.lastDataTs = ts;
             if (r.kg) {
                 scaleSession.pending = { ...(scaleSession.pending || {}), ts, kg: r.kg, profileId: r.profileId,
                     heartRate: r.heartRate || (scaleSession.pending && scaleSession.pending.heartRate) || null,
@@ -618,7 +668,11 @@ function ingestScaleAdverts(body = {}) {
         }
     }
     if (!scaleSession.pending) clearScaleLiveState(st);
-    if (st.lastError && saved.length) delete st.lastError;
+    if (saved.length) {
+        if (st.lastError) delete st.lastError;
+        st.missedWeighIns = 0;
+        delete st.lastMissedWeighTs;
+    }
     kvSet('scale_ble_status', st);
     saved._liveKg = freshLiveKg;
     return saved;
@@ -659,25 +713,74 @@ function ingestScaleBlePayload(body = {}) {
     };
 }
 
-/** ถ้าไม่ได้รับแพ็กเก็ต "นิ่งแล้ว" (สัญญาณหลุด) ให้บันทึกค่าล่าสุดหลังเงียบไป 90 วินาที */
+/** ถ้าไม่ได้รับแพ็กเก็ต "นิ่งแล้ว" (ใส่ถุงเท้า/สัญญาณหลุด) ให้บันทึกค่าล่าสุดหลังเงียบไป 35 วินาที */
 function flushScalePending(now = Date.now()) {
     const p = scaleSession.pending;
-    if (p && now - p.ts > 90000) return commitScaleWeight('timeout');
+    if (p && now - p.ts > 35000) return commitScaleWeight('timeout');
     return null;
+}
+
+function latestPhoneScaleScanner() {
+    try {
+        const row = db().prepare("SELECT ts, app_version, extra_json FROM phone_telemetry ORDER BY ts DESC LIMIT 1").get();
+        if (!row) return null;
+        const extra = row.extra_json ? JSON.parse(row.extra_json) : null;
+        if (!extra || !extra.scaleBle || typeof extra.scaleBle !== 'object') {
+            return {
+                reportedTs: row.ts,
+                appVersion: row.app_version || '',
+                legacyApp: true,
+            };
+        }
+        return {
+            reportedTs: row.ts,
+            appVersion: row.app_version || '',
+            legacyApp: false,
+            ...extra.scaleBle,
+        };
+    } catch (_) {
+        return null;
+    }
 }
 
 function scaleBleStatus() {
     const st = kvGet('scale_ble_status') || {};
     const now = Date.now();
+    const rawReceivers = st.receivers && typeof st.receivers === 'object' ? Object.values(st.receivers) : [];
+    const receivers = rawReceivers.map((r) => {
+        const online = !!r.seenTs && (now - r.seenTs) < 3 * 60000;
+        const stats = r.stats && typeof r.stats === 'object' ? r.stats : null;
+        return {
+            host: r.host || '',
+            version: r.version || '',
+            online,
+            seenTs: r.seenTs || null,
+            scaleSeenTs: r.scaleSeenTs || null,
+            rssi: r.rssi ?? null,
+            dataPackets: r.dataPackets || 0,
+            lastDataTs: r.lastDataTs || null,
+            mode: stats ? stats.mode || '' : '',
+            totalBleSeen: stats ? stats.totalBleSeen : null,
+            degraded: !!(stats && stats.degraded),
+            silentCycles: stats ? stats.silentCycles || 0 : 0,
+        };
+    }).sort((a, b) => (Number(b.online) - Number(a.online)) || ((b.seenTs || 0) - (a.seenTs || 0)));
+    const bridgeDegraded = receivers.some((r) => r.online && r.degraded);
     return {
         bridgeOnline: !!st.bridgeSeenTs && now - st.bridgeSeenTs < 3 * 60000,
         bridgeSeenTs: st.bridgeSeenTs || null,
         bridgeHost: st.bridgeHost || '',
+        bridgeVersion: st.bridgeVersion || '',
+        bridgeDegraded,
         scaleSeenTs: st.scaleSeenTs || null,
         rssi: st.rssi ?? null,
         lastPacketTs: st.lastPacketTs || null,
         lastWeight: kvGet('scale_ble_last_weight') || null,
         lastError: st.lastError || '',
+        missedWeighIns: st.missedWeighIns || 0,
+        lastMissedWeighTs: st.lastMissedWeighTs || null,
+        receivers,
+        phoneScanner: latestPhoneScaleScanner(),
     };
 }
 
@@ -1485,7 +1588,7 @@ function createWeightCoachManager({ pushManager = null, phoneBridge = null, getH
                 const body = await readJsonBody(req, 256 * 1024);
                 const saved = ingestScaleAdverts(body || {});
                 for (const w of saved) {
-                    notify({ title: `⚖️ เครื่องชั่งบันทึกแล้ว ${w.kg} กก.`, text: `รับน้ำหนักจากเครื่องชั่งอัตโนมัติแล้วครับนายท่าน (${w.kg} กก.)`, tag: 'wl-scale' });
+                    notify({ title: `⚖️ เครื่องชั่งบันทึกแล้ว ${w.kg} กก.`, text: `บันทึกน้ำหนัก ${w.kg} กก. จากเครื่องชั่ง Xiaomi S400 อัตโนมัติแล้ว`, tag: 'wl-scale' });
                     fireWeightHook(w);
                 }
                 sendJson(res, 200, { ok: true, saved: saved.length });
@@ -1605,7 +1708,7 @@ function createWeightCoachManager({ pushManager = null, phoneBridge = null, getH
         const run = () => { try { tick(); } catch (err) { logger.error('[WeightCoach] tick failed:', err.message); } };
         const first = setTimeout(() => { run(); cleanupOrphanPhotos(); }, 60000);
         timer = setInterval(run, 5 * 60000);
-        timer._flush = setInterval(() => { try { const w = flushScalePending(); if (w) { notify({ title: `⚖️ เครื่องชั่งบันทึกแล้ว ${w.kg} กก.`, text: `รับน้ำหนักจากเครื่องชั่งอัตโนมัติแล้วครับนายท่าน (${w.kg} กก.)`, tag: 'wl-scale' }); fireWeightHook(w); } } catch (_) {} }, 30000);
+        timer._flush = setInterval(() => { try { const w = flushScalePending(); if (w) { notify({ title: `⚖️ เครื่องชั่งบันทึกแล้ว ${w.kg} กก.`, text: `บันทึกน้ำหนัก ${w.kg} กก. จากเครื่องชั่ง Xiaomi S400 อัตโนมัติแล้ว`, tag: 'wl-scale' }); fireWeightHook(w); } } catch (_) {} }, 10000);
         timer._flush.unref && timer._flush.unref();
         first.unref && first.unref();
         timer.unref && timer.unref();
@@ -1616,7 +1719,7 @@ function createWeightCoachManager({ pushManager = null, phoneBridge = null, getH
         timer = null;
     }
 
-    return { handle, start, stop, tick, brief, notify, tool, ingestScaleBlePayload };
+    return { handle, start, stop, tick, brief, notify, tool, ingestScaleBlePayload, fireWeightHook, scaleBleStatus };
 }
 
 module.exports = {

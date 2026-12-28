@@ -29,9 +29,20 @@ CURRENT_CERT_PREFIX = "db9ace4bfa2a9aea"
 
 # Curated accurate Thai release notes mapped by (appId, versionName)
 RELEASE_NOTES = {
+    ("homelab", "1.11.2"): {
+        "title": "แก้ตัวรับเครื่องชั่ง Xiaomi S400 BLE บนมือถือไม่ทำงาน/หลับหลัง 30 นาที + โหมดเร่งสแกน 60 วิ",
+        "channel": "latest",
+        "highlights": [
+            "เพิ่ม android:usesPermissionFlags=\"neverForLocation\" ให้ BLUETOOTH_SCAN ปลดล็อกไม่ให้ Android 12–16 บล็อกการสแกนเครื่องชั่งเมื่อปิด/จำกัดตำแหน่งเบื้องหลัง",
+            "เพิ่ม Watchdog รีเฟรชการสแกนทุก 12 นาที + ปลุกสแกนตอนเปิดจอ (แก้ปัญหา Android 15/16 ลดระดับเป็น opportunistic หลัง 30 นาทีจนเงียบสนิท)",
+            "ใช้ Dual Hardware ScanFilter (MAC + MiBeacon 0xFE95) และปรับเป็น SCAN_MODE_BALANCED (รับสัญญาณไวขึ้น 2.5 เท่า) + รองรับ onBatchScanResults / onScanFailed กู้คืนอัตโนมัติ",
+            "แก้บัค ScaleBleScanner ไม่ยอมเริ่มสแกนใหม่หลังเพิ่งกดอนุญาตสิทธิ์หรือเปิดสวิตช์ในตั้งค่า และแก้ปุ่มขอสิทธิ์บลูทูธให้ขอทั้ง BLUETOOTH_CONNECT + BLUETOOTH_SCAN",
+            "เพิ่มโหมด ⚡ เร่งสแกนเครื่องชั่ง S400 (LOW_LATENCY 60 วิ) ทั้งในตั้งค่าแอป, ปุ่มบนหน้า /weight & /health (JSBridge) และคำสั่งระยะไกล scale.boost + ส่งสถานะสแกนเนอร์สดเข้า Telemetry",
+        ],
+    },
     ("homelab", "1.11.1"): {
         "title": "แก้ด่วนหน้าจอดำ & กดแท็บไม่ติดใน v1.11.0 (ย้าย WebView cleanup ไป AndroidView.onRelease) + ปิดเสียงบี๊บซ้ำตอนเตือนด่าน",
-        "channel": "latest",
+        "channel": "stable",
         "highlights": [
             "แก้บัคจอดำ/กดแท็บล่างไม่ติดจาก Compose DisposableEffect(webViewRef) ทำลาย WebView หลังสร้าง 1 มิลลิวินาที — ย้ายการทำลาย WebView ไปไว้ใน AndroidView.onRelease เท่านั้น",
             "ซ่อน WebView container (View.INVISIBLE) ระหว่างเปิดหน้าตั้งค่า Overlay กันทัช/คีย์บอร์ดทะลุ แต่คงหน้าแชทและสถานะเดิม 100% (ปิดตั้งค่ากลับทันที 0ms)",

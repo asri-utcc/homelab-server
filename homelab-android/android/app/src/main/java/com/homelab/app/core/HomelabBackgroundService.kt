@@ -105,6 +105,10 @@ class HomelabBackgroundService : Service() {
         if (app.vault.setupCompleted) {
             app.tailscale.start(app.vault)
         }
+        // Always ensure ScaleBleScanner picks up newly granted BLUETOOTH_SCAN permissions or settings edits
+        if (action == ACTION_START || action == ACTION_SYNC_NOW || action == ACTION_RESET_AUTH) {
+            runCatching { ScaleBleScanner.ensureRunning(this, scope, app.vault) }
+        }
         when (action) {
             ACTION_SYNC_NOW -> {
                 scope.launch { performFullSync(forceHealth = true, forcePhotos = false, healthDaysBack = 7L) }
@@ -114,6 +118,13 @@ class HomelabBackgroundService : Service() {
             }
             ACTION_REFRESH_DRIVING_MODE -> {
                 refreshDrivingModeWorker(app)
+            }
+            ACTION_REFRESH_SCALE_BLE -> {
+                runCatching { ScaleBleScanner.ensureRunning(this, scope, app.vault, forceRestart = true) }
+            }
+            ACTION_BOOST_SCALE_SCAN -> {
+                val secs = intent?.getIntExtra(EXTRA_BOOST_SECONDS, 60) ?: 60
+                runCatching { ScaleBleScanner.boostScan(this, scope, app.vault, secs) }
             }
             ACTION_FLUSH_QUEUE -> {
                 scope.launch {
@@ -526,6 +537,33 @@ class HomelabBackgroundService : Service() {
                                     error = if (hRes.ok) null else hRes.message
                                 )
                             }
+                        } else if (action == "scale.boost") {
+                            val secs = params.optInt("seconds", 60).coerceIn(10, 180)
+                            ScaleBleScanner.boostScan(this@HomelabBackgroundService, scope, app.vault, secs)
+                            val stJson = ScaleBleScanner.statusJson(this@HomelabBackgroundService, app.vault)
+                            val permOk = stJson.optBoolean("permissionGranted", false)
+                            val btOk = stJson.optBoolean("bluetoothOn", false)
+                            val enabledOk = stJson.optBoolean("enabled", false)
+                            val ok = enabledOk && permOk && btOk && stJson.optBoolean("scanning", false)
+                            val errMsg = when {
+                                !enabledOk -> "ผู้ใช้ปิดสวิตช์สแกนเครื่องชั่ง S400 ในตั้งค่าแอป"
+                                !permOk -> "ยังไม่ได้รับสิทธิ์ BLUETOOTH_SCAN บนมือถือ (เปิดตั้งค่าแอป -> อนุญาต BLE)"
+                                !btOk -> "บลูทูธบนมือถือปิดอยู่"
+                                !ok -> "เริ่มสแกน BLE ไม่สำเร็จ (${stJson.optString("scanMode")})"
+                                else -> null
+                            }
+                            PhoneCmdResult(
+                                ok = ok,
+                                data = stJson,
+                                error = errMsg,
+                                permissionDenied = !permOk,
+                                disabledByUser = !enabledOk
+                            )
+                        } else if (action == "scale.status") {
+                            PhoneCmdResult(
+                                ok = true,
+                                data = ScaleBleScanner.statusJson(this@HomelabBackgroundService, app.vault)
+                            )
                         } else {
                             PhoneDataProvider.handleCommand(this@HomelabBackgroundService, app.vault, action, params)
                         }
@@ -676,6 +714,9 @@ class HomelabBackgroundService : Service() {
         const val ACTION_SYNC_PHOTOS = "com.homelab.app.action.SYNC_PHOTOS"
         const val ACTION_RESET_AUTH = "com.homelab.app.action.RESET_AUTH"
         const val ACTION_REFRESH_DRIVING_MODE = "com.homelab.app.action.REFRESH_DRIVING_MODE"
+        const val ACTION_REFRESH_SCALE_BLE = "com.homelab.app.action.REFRESH_SCALE_BLE"
+        const val ACTION_BOOST_SCALE_SCAN = "com.homelab.app.action.BOOST_SCALE_SCAN"
+        const val EXTRA_BOOST_SECONDS = "boost_seconds"
         const val ACTION_FLUSH_QUEUE = "com.homelab.app.action.FLUSH_QUEUE"
         const val ACTION_STOP = "com.homelab.app.action.STOP_BG"
 
@@ -702,6 +743,18 @@ class HomelabBackgroundService : Service() {
 
         fun refreshDrivingMode(context: Context) {
             val intent = Intent(context, HomelabBackgroundService::class.java).setAction(ACTION_REFRESH_DRIVING_MODE)
+            runCatching { ContextCompat.startForegroundService(context, intent) }
+        }
+
+        fun refreshScaleBle(context: Context) {
+            val intent = Intent(context, HomelabBackgroundService::class.java).setAction(ACTION_REFRESH_SCALE_BLE)
+            runCatching { ContextCompat.startForegroundService(context, intent) }
+        }
+
+        fun boostScaleScan(context: Context, seconds: Int = 60) {
+            val intent = Intent(context, HomelabBackgroundService::class.java)
+                .setAction(ACTION_BOOST_SCALE_SCAN)
+                .putExtra(EXTRA_BOOST_SECONDS, seconds.coerceIn(10, 180))
             runCatching { ContextCompat.startForegroundService(context, intent) }
         }
 

@@ -158,3 +158,56 @@ test('real S400 packet reports liveWeight only (not weight) until committed, the
     assert.equal(postOut.saved, 0);
     assert.equal(postOut.weight, null);
 });
+
+test('tracks multiple receivers separately, detects missed counter jumps, and commits on idle-end (>=15s)', () => {
+    const baseTs = Date.now() - 10 * 60000;
+    // AsriDayTrade v1.2 sends passive heartbeat with stats + idle counter 0x10
+    const idle10 = '1059d53b10fd4d48544ae8';
+    const idle12 = '1059d53b12fd4d48544ae8';
+    weightCoach.ingestScaleAdverts({
+        host: 'AsriDayTrade',
+        version: '1.2',
+        stats: { mode: 'passive', totalBleSeen: 12, scaleIdleSeen: 2, scaleDataSeen: 0, scannerRestarts: 0, silentCycles: 0, degraded: false },
+        adverts: [{ addr: SCALE_MAC, rssi: -92, t: baseTs / 1000, service_data: { fe95: idle10 } }],
+    });
+    // Next idle advert jumps counter 0x10 -> 0x12 (skipped 0x11 weight packet!)
+    weightCoach.ingestScaleAdverts({
+        host: 'AsriDayTrade',
+        version: '1.2',
+        stats: { mode: 'passive', totalBleSeen: 15, scaleIdleSeen: 3, scaleDataSeen: 0, scannerRestarts: 1, silentCycles: 3, degraded: true },
+        adverts: [{ addr: SCALE_MAC, rssi: -95, t: (baseTs + 60000) / 1000, service_data: { fe95: idle12 } }],
+    });
+    const st1 = weightCoach.scaleBleStatus();
+    assert.equal(st1.missedWeighIns >= 1, true, 'counter jump +2 without data should flag missedWeighIns');
+    assert.equal(st1.bridgeDegraded, true, 'degraded bridge stats should surface bridgeDegraded=true');
+
+    // Now Android captures weight packet (counter 0x13) and 20s later idle beacon (0x14) commits immediately via idle-end
+    const liveHex = buildS400Packet({ counter: 0x13, kg: 102.6, impedance: 370 });
+    const out1 = weightCoach.ingestScaleBlePayload({
+        mac: SCALE_MAC,
+        serviceData: { fe95: liveHex },
+        rssi: -64,
+        ts: baseTs + 120000,
+        source: 'android',
+    });
+    assert.equal(out1.saved, 0);
+    assert.equal(out1.liveWeight, 102.6);
+
+    const idle14 = '1059d53b14fd4d48544ae8';
+    const out2 = weightCoach.ingestScaleBlePayload({
+        mac: SCALE_MAC,
+        serviceData: { fe95: idle14 },
+        rssi: -64,
+        ts: baseTs + 140000, // +20s >= 15s
+        source: 'android',
+    });
+    assert.equal(out2.saved, 1, 'idle beacon >=15s after pending weight should commit immediately');
+    assert.equal(out2.weight, 102.6);
+
+    const st2 = weightCoach.scaleBleStatus();
+    assert.equal(st2.missedWeighIns, 0, 'successful commit clears missedWeighIns');
+    assert.equal(st2.receivers.length >= 2, true, 'both AsriDayTrade and android receivers tracked');
+    const hosts = st2.receivers.map((r) => r.host);
+    assert.equal(hosts.includes('AsriDayTrade'), true);
+    assert.equal(hosts.includes('android'), true);
+});

@@ -258,7 +258,12 @@ class MainActivity : FragmentActivity() {
 
     fun requestBluetoothPermissionOnly() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            runtimePermissionLauncher.launch(arrayOf(Manifest.permission.BLUETOOTH_CONNECT))
+            runtimePermissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.BLUETOOTH_CONNECT,
+                    Manifest.permission.BLUETOOTH_SCAN
+                )
+            )
         }
     }
 
@@ -625,6 +630,7 @@ class MainActivity : FragmentActivity() {
                                 onWebPermissionRequest = { req -> handleWebPermission(req) },
                                 onOpenSettings = { showSettings = true },
                                 onRequestNotificationPermission = { requestNotificationPermissionOnly() },
+                                onRequestBluetoothPermission = { requestBluetoothPermissionOnly() },
                                 onRequestHealthConnect = { requestHealthConnectAccess() },
                                 onTriggerSyncNow = {
                                     HomelabBackgroundService.start(this@MainActivity)

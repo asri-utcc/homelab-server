@@ -514,7 +514,25 @@
   .modal-backdrop { position: fixed; inset: 0; z-index: 9500; background: rgba(2, 6, 14, 0.82); backdrop-filter: blur(8px); display: none; align-items: center; justify-content: center; padding: 14px; }
   .modal-backdrop.open { display: flex; }
   .modal-card { width: 100%; max-width: 500px; max-height: 92vh; overflow-y: auto; border-radius: 22px; background: #0C121D; border: 1px solid rgba(16, 217, 152, 0.34); padding: 20px; box-shadow: 0 24px 68px rgba(0, 0, 0, 0.72); }
+  #meal-modal .modal-card { max-width: 580px; }
   .modal-card h3 { margin: 0 0 12px; font-size: 17px; display: flex; align-items: center; justify-content: space-between; }
+  .m-item-card { border-top: 1px solid var(--border); padding: 8px 0; }
+  .m-item-card:first-child { border-top: 0; }
+  .m-item-top { display: flex; gap: 6px; align-items: center; }
+  .m-item-top input { flex: 1; padding: 6px 8px; font-size: 13px; font-weight: 600; }
+  .m-item-sub { display: flex; gap: 6px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
+  .m-qty-box { display: inline-flex; align-items: center; gap: 3px; background: rgba(15,23,42,0.75); border: 1px solid var(--border); border-radius: 9px; padding: 2px 5px; }
+  .m-qty-box button { width: 24px; height: 24px; border-radius: 7px; border: 0; background: rgba(148,163,184,0.18); color: var(--ink); font-weight: 800; font-size: 14px; cursor: pointer; }
+  .m-qty-box button:hover { background: rgba(16,217,152,0.3); }
+  .m-qty-box input.m-qty { width: 44px; padding: 3px 2px; border: 0; background: transparent; color: #6EE7B7; font-weight: 700; text-align: center; font-size: 12.5px; }
+  .m-qty-box input.m-unit { width: 62px; padding: 3px 4px; border: 0; background: transparent; color: var(--muted); font-size: 11.5px; }
+  .m-num { display: inline-flex; align-items: center; gap: 3px; background: rgba(15,23,42,0.75); border: 1px solid var(--border); border-radius: 9px; padding: 2px 6px; font-size: 11px; color: var(--muted); }
+  .m-num input { width: 52px; padding: 3px 2px; border: 0; background: transparent; color: var(--ink); font-weight: 700; text-align: right; font-size: 12.5px; }
+  .m-assump-box { background: rgba(56,189,248,0.08); border: 1px solid rgba(56,189,248,0.3); border-radius: 11px; padding: 8px 10px; margin: 8px 0; font-size: 11.5px; line-height: 1.5; color: #CBD5E1; }
+  .m-warn-box { background: rgba(245,176,65,0.1); border: 1px solid rgba(245,176,65,0.38); border-radius: 11px; padding: 7px 10px; margin: 6px 0; font-size: 11.5px; color: #FDE68A; }
+  .m-tag-src { display: inline-flex; align-items: center; font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px; background: rgba(16,217,152,0.14); border: 1px solid rgba(16,217,152,0.4); color: #6EE7B7; white-space: nowrap; }
+  .m-tag-src.time { background: rgba(148,163,184,0.12); border-color: var(--border); color: var(--muted); }
+  .m-tag-assump { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 999px; background: rgba(245,176,65,0.16); color: #FDE68A; border: 1px solid rgba(245,176,65,0.35); }
   .toast { display: none; position: fixed; top: 16px; right: 16px; z-index: 9999; background: #0C121D; border: 1px solid rgba(16, 217, 152, 0.55); color: var(--ink); padding: 11px 16px; border-radius: 13px; font-size: 13px; font-weight: 600; box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55); max-width: min(390px, 92vw); }
   .toast.show { display: block; }
 
@@ -1249,17 +1267,28 @@
 <!-- ═══ Quick Food Photo/Text AI Logger Modal ═══ -->
 <div class="modal-backdrop" id="meal-modal">
   <div class="modal-card">
-    <h3><span>📸 บันทึกอาหารด้วย AI (รูปหรือข้อความ)</span><button type="button" class="btn btn--sm btn--ghost" id="btn-close-meal">✕</button></h3>
-    <div style="display:flex;gap:8px;margin-bottom:10px;">
-      <label class="btn btn--primary" style="flex:1;cursor:pointer;">
-        📸 ถ่ายรูป / เลือกรูปอาหาร
-        <input type="file" id="meal-photo-file" accept="image/*" capture="environment" hidden>
-      </label>
-      <a class="btn" href="/weight?snap=1">เปิดกล้องเต็มจอ</a>
-    </div>
-    <div style="display:flex;gap:6px;margin-bottom:10px;">
-      <input type="search" id="meal-text-input" placeholder="หรือพิมพ์ เช่น ข้าวหมกไก่ครึ่งจาน + ชาชักไม่หวาน" autocomplete="off" data-lpignore="true" readonly onfocus="this.removeAttribute('readonly')">
-      <button type="button" class="btn btn--primary" id="btn-meal-estimate-text">คำนวณ</button>
+    <h3><span id="meal-modal-title">📸 บันทึกอาหารด้วย AI (รูปหรือข้อความ)</span><button type="button" class="btn btn--sm btn--ghost" id="btn-close-meal">✕</button></h3>
+    <div id="meal-input-panel">
+      <div style="display:flex;gap:8px;margin-bottom:10px;">
+        <label class="btn btn--primary" style="flex:1;cursor:pointer;">
+          📸 ถ่ายรูป / เลือกรูปอาหาร
+          <input type="file" id="meal-photo-file" accept="image/*" capture="environment" hidden>
+        </label>
+        <a class="btn" href="/weight?snap=1">เปิดกล้องเต็มจอ</a>
+      </div>
+      <div style="display:flex;gap:6px;margin-bottom:6px;flex-wrap:wrap;align-items:center;">
+        <select id="meal-pre-type" style="width:auto;min-width:155px;">
+          <option value="">🤖 จับมื้อจากข้อความ</option>
+          <option value="breakfast">🌅 มื้อเช้า</option>
+          <option value="lunch">☀️ มื้อกลางวัน</option>
+          <option value="dinner">🌙 มื้อเย็น</option>
+          <option value="snack">🍪 ของว่าง</option>
+          <option value="drink">🥤 เครื่องดื่ม</option>
+        </select>
+        <input type="search" id="meal-text-input" placeholder="เช่น มื้อเช้า ขนมปังทานมข้นหวาน 1 แผ่น" autocomplete="off" data-lpignore="true" readonly onfocus="this.removeAttribute('readonly')" style="flex:1;min-width:180px;">
+        <button type="button" class="btn btn--primary" id="btn-meal-estimate-text">คำนวณ</button>
+      </div>
+      <div class="muted" style="font-size:11px;margin-bottom:10px;">💡 ระบุมื้อและจำนวนชัดๆ (เช่น "มื้อเช้า ขนมปังทานมข้น 1 แผ่น", "ข้าวครึ่งจาน") AI จะคำนวณตามจำนวนจริงและแยกให้ปรับทีละชิ้นได้</div>
     </div>
     <div id="meal-review-box"></div>
   </div>

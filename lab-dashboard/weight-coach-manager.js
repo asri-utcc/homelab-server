@@ -804,26 +804,129 @@ function weightSeries({ days = 365 } = {}) {
 }
 
 // ── Meals ────────────────────────────────────────────────────────────────────
-function guessMealType(ts = Date.now()) {
-    const h = Number(bkkHm(ts).slice(0, 2));
-    if (h >= 5 && h < 10) return 'breakfast';
-    if (h >= 11 && h < 14) return 'lunch';
-    if (h >= 17 && h < 21) return 'dinner';
+const MAIN_DISH_RE = /(ข้าว|ก๋วยเตี๋ยว|บะหมี่|มาม่า|เส้นใหญ่|เส้นเล็ก|เส้นหมี่|วุ้นเส้น|สปาเก็ตตี้|พาสต้า|กะเพรา|ผัดไทย|ผัดซีอิ๊ว|ราดหน้า|ข้าวมัน|ข้าวหมก|ข้าวผัด|ข้าวต้ม|โจ๊ก|แกง|ต้มยำ|สเต็ก|เบอร์เกอร์|พิซซ่า|ซุปเนื้อ|สุกี้|ชาบู|ข้าวยำ|นาซิ|โรตีแกง)/i;
+const DRINK_WORD_RE = /(ชาเย็น|ชาไทย|ชานม|ชาเขียว|ชาชัก|ชาดำ|กาแฟ|อเมริกาโน่|ลาเต้|คาปู|มอคค่า|เอสเพรสโซ่|มัทฉะ|โกโก้|ไมโล|โอวัลติน|น้ำหวาน|น้ำอัดลม|โค้ก|เป๊ปซี่|น้ำผลไม้|น้ำส้ม|น้ำมะพร้าว|น้ำอ้อย|สมูทตี้|น้ำปั่น|นมสด|นมจืด|นมถั่วเหลือง|นมอัลมอนด์|โยเกิร์ตพร้อมดื่ม|เครื่องดื่ม|กาแฟเย็น|กาแฟร้อน|ชาร้อน|น้ำเต้าหู้)/i;
+const SOLID_FOOD_RE = /(ขนมปัง|ปาท่องโก๋|ข้าว|ก๋วยเตี๋ยว|มาม่า|บะหมี่|ไข่|ไก่|เนื้อ|ปลา|กุ้ง|หมึก|เป็ด|แพะ|แฮม|ไส้กรอก|โรตี|สลัด|ผัก|ผลไม้|ทุเรียน|มะม่วง|กล้วย|แอปเปิ้ล|เค้ก|คุกกี้|ขนม|ซาลาเปา|ติ่มซำ|หมูปิ้ง|ลูกชิ้น|เกี๊ยว|แซนด์วิช|เบอร์เกอร์|พิซซ่า|เฟรนช์ฟรายส์|ถั่ว|อัลมอนด์|โยเกิร์ตถ้วย|ข้าวโอ๊ต|กราโนล่า|โจ๊ก|ต้มเลือด|ส้มตำ|ลาบ|ยำ|แกง|ผัด|ทอด|ย่าง|อบ|นึ่ง|ต้ม)/i;
+
+function isDrinkOnlyText(text = '') {
+    const cleaned = String(text || '')
+        .replace(/นมข้น(?:หวาน|จืด)?/g, '')
+        .replace(/น้ำจิ้ม|น้ำซุป|น้ำแกง|น้ำปลา|น้ำมัน|น้ำตาล|น้ำผึ้ง|น้ำเชื่อม|น้ำพริก|น้ำราด|น้ำกะทิ/g, '')
+        .trim();
+    if (!cleaned) return false;
+    return DRINK_WORD_RE.test(cleaned) && !SOLID_FOOD_RE.test(cleaned);
+}
+
+/** ตรวจจับประเภทมื้อจากข้อความที่ผู้ใช้พิมพ์/พูด (แม่นกว่าการเดาจากเวลาเมื่อผู้ใช้ระบุชัด) */
+function detectMealTypeFromText(text = '') {
+    const t = String(text || '').trim();
+    if (!t) return null;
+    // ลำดับสำคัญ: ถ้าผู้ใช้ระบุมื้อชัด ("มื้อเช้า...", "ตอนเที่ยง...", "มื้อเย็น...", "ของว่าง...") ให้ยึดตามนั้น 100%
+    if (/(มื้อเช้า|อาหารเช้า|ข้าวเช้า|ตอนเช้า|ช่วงเช้า|กินเช้า|ซุโฮร|ซาฮูร|ซะฮูร|suhoor|sahur|\bbreakfast\b)/i.test(t)) {
+        return 'breakfast';
+    }
+    if (/(มื้อกลางวัน|มื้อเที่ยง|อาหารกลางวัน|ข้าวเที่ยง|ข้าวกลางวัน|ตอนเที่ยง|ช่วงเที่ยง|กินเที่ยง|\blunch\b)/i.test(t)) {
+        return 'lunch';
+    }
+    if (/(มื้อเย็น|มื้อค่ำ|อาหารเย็น|ข้าวเย็น|ตอนเย็น|ตอนค่ำ|ช่วงเย็น|กินเย็น|ละศีลอด|อิฟตาร์|แกะบวช|\biftar\b|\bdinner\b|\bsupper\b)/i.test(t)) {
+        return 'dinner';
+    }
+    if (/(ของว่าง|มื้อว่าง|กินเล่น|ทานเล่น|รองท้อง|อาหารว่าง|ขนมว่าง|ขนมขบเคี้ยว|ขนมกรุบกรอบ|ขนมถุง|\bsnack\b)/i.test(t)) {
+        return 'snack';
+    }
+    if (/(มื้อดึก|ตอนดึก|หิวดึก|ก่อนนอน)/i.test(t)) {
+        return MAIN_DISH_RE.test(t) ? 'dinner' : 'snack';
+    }
+    if (isDrinkOnlyText(t)) {
+        return 'drink';
+    }
+    return null;
+}
+
+function isDrinkOnlyItems(items = [], title = '') {
+    if (!Array.isArray(items) || !items.length) return isDrinkOnlyText(title);
+    const nonCondiment = items.filter((it) => !/^(น้ำตาล|น้ำผึ้ง|น้ำเชื่อม|นมข้น|ครีมเทียม|ไข่มุก|วิปครีม|น้ำแข็ง)/i.test(String(it.name || '').trim()));
+    const target = nonCondiment.length ? nonCondiment : items;
+    return target.every((it) => isDrinkOnlyText(it.name || ''));
+}
+
+function guessMealType(ts = Date.now(), items = [], title = '') {
+    if (isDrinkOnlyItems(items, title)) return 'drink';
+    const hm = bkkHm(ts);
+    const h = Number(hm.slice(0, 2));
+    const m = Number(hm.slice(3, 5));
+    const mins = h * 60 + m;
+    const totKcal = Array.isArray(items) ? items.reduce((a, it) => a + (Number(it.kcal) || 0), 0) : 0;
+    const combinedText = `${title || ''} ${(items || []).map((i) => i.name || '').join(' ')}`;
+    const isMainDish = MAIN_DISH_RE.test(combinedText) || totKcal >= 380;
+
+    if (mins >= 5 * 60 && mins < 10 * 60 + 30) return 'breakfast';
+    if (mins >= 10 * 60 + 30 && mins < 11 * 60) return isMainDish ? 'lunch' : 'breakfast';
+    if (mins >= 11 * 60 && mins < 14 * 60 + 30) return 'lunch';
+    if (mins >= 14 * 60 + 30 && mins < 17 * 60) return isMainDish ? 'lunch' : 'snack';
+    if (mins >= 17 * 60 && mins < 21 * 60 + 30) return 'dinner';
+    if (mins >= 21 * 60 + 30 && mins < 24 * 60) return (MAIN_DISH_RE.test(combinedText) || totKcal >= 450) ? 'dinner' : 'snack';
     return 'snack';
+}
+
+function parseQtyUnit(portion = '') {
+    const s = String(portion || '').trim();
+    if (!s) return { qty: null, unit: '' };
+    // รองรับ "1/2 จาน", "1.5 ช้อนโต๊ะ", "2 แผ่น", "ครึ่งจาน"
+    if (/^ครึ่ง\s*([^\d\s()]+)/.test(s)) {
+        const m = s.match(/^ครึ่ง\s*([^\d\s()]+)/);
+        return { qty: 0.5, unit: (m && m[1]) || '' };
+    }
+    const frac = s.match(/^(\d+)\s*\/\s*(\d+)\s*([^\d()]+)?/);
+    if (frac && Number(frac[2]) > 0) {
+        return { qty: round(Number(frac[1]) / Number(frac[2]), 2), unit: String(frac[3] || '').trim().slice(0, 24) };
+    }
+    const numUnit = s.match(/^(\d+(?:\.\d+)?)\s*(?:[-–]\s*(\d+(?:\.\d+)?))?\s*([^\d()]+)?/);
+    if (numUnit) {
+        const a = Number(numUnit[1]);
+        const b = numUnit[2] ? Number(numUnit[2]) : null;
+        const q = b != null ? round((a + b) / 2, 2) : round(a, 2);
+        return { qty: q > 0 ? q : null, unit: String(numUnit[3] || '').trim().slice(0, 24) };
+    }
+    return { qty: null, unit: s.slice(0, 24) };
+}
+
+function formatQty(q) {
+    if (q == null || !Number.isFinite(Number(q))) return '';
+    const r = Math.round(Number(q) * 100) / 100;
+    return Number.isInteger(r) ? String(r) : String(r);
 }
 
 function normalizeItems(items) {
     if (!Array.isArray(items)) return [];
-    return items.slice(0, 20).map((it) => ({
-        name: String(it.name || it.food || '').slice(0, 80) || 'อาหาร',
-        portion: String(it.portion || '').slice(0, 60),
-        grams: round(num(it.grams, null)),
-        kcal: Math.max(0, round(num(it.kcal, 0))),
-        protein: Math.max(0, round(num(it.protein ?? it.protein_g, 0), 1)),
-        carb: Math.max(0, round(num(it.carb ?? it.carbs ?? it.carb_g, 0), 1)),
-        fat: Math.max(0, round(num(it.fat ?? it.fat_g, 0), 1)),
-        fiber: Math.max(0, round(num(it.fiber ?? it.fiber_g, 0), 1)),
-    }));
+    return items.slice(0, 20).map((it) => {
+        const rawQty = num(it.qty ?? it.quantity, null);
+        const rawUnit = String(it.unit || '').trim().slice(0, 24);
+        let portion = String(it.portion || '').trim().slice(0, 60);
+        let qty = rawQty != null && rawQty > 0 ? round(rawQty, 2) : null;
+        let unit = rawUnit;
+        if (qty == null || !unit) {
+            const parsed = parseQtyUnit(portion);
+            if (qty == null && parsed.qty != null) qty = parsed.qty;
+            if (!unit && parsed.unit) unit = parsed.unit;
+        }
+        if (!portion && qty != null) {
+            portion = `${formatQty(qty)}${unit ? ` ${unit}` : ''}`.trim();
+        }
+        return {
+            name: String(it.name || it.food || '').slice(0, 80) || 'อาหาร',
+            qty,
+            unit,
+            portion,
+            grams: round(num(it.grams, null)),
+            kcal: Math.max(0, round(num(it.kcal, 0))),
+            protein: Math.max(0, round(num(it.protein ?? it.protein_g, 0), 1)),
+            carb: Math.max(0, round(num(it.carb ?? it.carbs ?? it.carb_g, 0), 1)),
+            fat: Math.max(0, round(num(it.fat ?? it.fat_g, 0), 1)),
+            fiber: Math.max(0, round(num(it.fiber ?? it.fiber_g, 0), 1)),
+            assumed: Boolean(it.assumed),
+        };
+    });
 }
 
 function sumItems(items) {
@@ -834,7 +937,7 @@ function sumItems(items) {
 
 function mealRow(r) {
     let items = [];
-    try { items = JSON.parse(r.items_json || '[]'); } catch (_) {}
+    try { items = normalizeItems(JSON.parse(r.items_json || '[]')); } catch (_) {}
     return {
         id: r.id, ts: r.ts, date: r.date, time: bkkHm(r.ts), mealType: r.meal_type,
         mealTh: (MEAL_TYPES[r.meal_type] || MEAL_TYPES.snack).th, icon: (MEAL_TYPES[r.meal_type] || MEAL_TYPES.snack).icon,
@@ -851,8 +954,10 @@ function addMeal(input = {}) {
         kcal: num(input.kcal, 0), protein: num(input.protein, 0), carb: num(input.carb, 0), fat: num(input.fat, 0), fiber: num(input.fiber, 0),
     };
     if (!(tot.kcal >= 0 && tot.kcal < 6000)) throw new Error('แคลอรี่ไม่ถูกต้อง');
-    const mealType = MEAL_TYPES[input.mealType] ? input.mealType : guessMealType(ts);
     const title = String(input.title || items.map((i) => i.name).join(', ') || 'อาหาร').slice(0, 160);
+    const mealType = MEAL_TYPES[input.mealType]
+        ? input.mealType
+        : (detectMealTypeFromText(input.rawText || title) || guessMealType(ts, items, title));
     const photo = typeof input.photo === 'string' && /^[\w-]+\.jpg$/.test(input.photo) ? input.photo : '';
     const info = db().prepare(`INSERT INTO wl_meals (ts, date, meal_type, title, items_json, kcal, protein_g, carb_g, fat_g, fiber_g, photo, source, ai_model, confidence, note)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
@@ -922,15 +1027,53 @@ function parseJsonLoose(text = '') {
     return null;
 }
 
-const FOOD_PROMPT = [
-    'คุณคือนักกำหนดอาหาร (dietitian) ผู้เชี่ยวชาญอาหารไทย อาหารใต้ อาหารมุสลิม และอาหารร้านสะดวกซื้อในไทย',
-    'ประเมินอาหารให้แม่นที่สุด: แยกทุกรายการ (ข้าว กับข้าว น้ำจิ้ม/น้ำแกง น้ำมัน เครื่องดื่ม) ประเมินน้ำหนักเป็นกรัมจากขนาดภาชนะ',
-    '(จานข้าวไทยมาตรฐาน ~ 23 ซม., ข้าวสวย 1 ทัพพี ≈ 55 กรัม ≈ 70 kcal, ข้าวราด 1 จาน ≈ 180–250 กรัม)',
-    'อย่าลืมน้ำมันที่ใช้ผัด/ทอด และน้ำตาลในเครื่องดื่ม ถ้ามองไม่ชัดให้ประเมินแบบร้านอาหารทั่วไปในไทย',
-    'ประเมินระดับความแปรรูป (UPF: whole_food|moderate|ultra_processed), คะแนนความอิ่มนาน satietyScore (1-100 ตามโปรตีน+ใยอาหาร) และลำดับการกิน (foodOrderTip: กินผัก/โปรตีนก่อนข้าวเพื่อลดน้ำตาลพุ่งและกระตุ้น GLP-1 ธรรมชาติ)',
-    'ตอบเป็น JSON เท่านั้น:',
-    '{"title":"ชื่อมื้อสั้นๆ","items":[{"name":"ชื่ออาหาร","portion":"เช่น 1 จาน / 2 ทัพพี","grams":0,"kcal":0,"protein":0,"carb":0,"fat":0,"fiber":0}],',
-    '"confidence":0.0,"isFood":true,"upfLevel":"whole_food|moderate|ultra_processed","satietyScore":70,"foodOrderTip":"ลำดับการกินสั้น 1 ประโยค (ครับ)","tip":"คำแนะนำสั้น 1 ประโยค ภาษาสุภาพผู้ชาย (ครับ) ว่าจะปรับมื้อนี้ให้ลดแคลอรี่/เพิ่มโปรตีนได้อย่างไร"}',
+const THAI_FOOD_REFERENCE = [
+    'ตารางอ้างอิงโภชนาการไทย/ฮาลาลมาตรฐาน (ยึดเป็นฐานเทียบ ห้ามมั่วเกินจริง):',
+    '- ขนมปังขาว/โฮลวีตแผ่นมาตรฐาน (ฟาร์มเฮ้าส์/7-11): 1 แผ่น (~25–30g) = 70–80 kcal (P2.5 C14 F1) | ขนมปังแผ่นหนา/ปิ้งร้าน: 1 แผ่นหนา (~45–50g) = 120–135 kcal',
+    '- นมข้นหวาน: 1 ช้อนชา (5g) = 16 kcal (C3 F0.5) | 1 ช้อนโต๊ะ (15g) = 50 kcal (P0.8 C8.5 F1.3) — ทาบาง 1 แผ่น ≈ 1 ช้อนโต๊ะ (50 kcal), ราดชุ่ม ≈ 2 ช้อนโต๊ะ (100 kcal)',
+    '- เนย/มาการีน: 1 ช้อนชา (5g) = 35 kcal (F4) — ห้ามใส่ถ้าผู้ใช้ไม่ได้ระบุว่าทาเนย!',
+    '- ข้าวสวย: 1 ทัพพี (55–60g) = 75–80 kcal (P1.5 C17 F0.2) | 1 จานปกติ (150–180g) = 200–240 kcal | ข้าวเหนียว 1 ห่อเล็ก (100g) = 230 kcal',
+    '- ไข่ต้ม/ไข่ลวก 1 ฟอง (50g) = 72 kcal (P6 C0.5 F5) | ไข่ดาว/ไข่เจียว 1 ฟอง (รวมน้ำมันทอดแล้ว) = 120–155 kcal (P6 C1 F10–14) — ห้ามเพิ่มแถวน้ำมันทอดไข่ซ้ำ!',
+    '- อกไก่สุก 100g = 165 kcal (P31 F3.6) | น่อง/สะโพกไก่ย่าง 1 ชิ้น (100g) = 190–220 kcal | ไก่/เนื้อย่าง 1 ไม้เล็ก (30g) = 65–80 kcal',
+    '- เนื้อวัวสุกไม่ติดมัน 100g = 200 kcal (P26 F10) | เนื้อเปื่อย/ติดมัน 100g = 250–270 kcal (P24 F17) | แฮมไก่/เนื้อ 1 แผ่นบาง (20g) = 28–35 kcal (P3.5 F1.2)',
+    '- บะหมี่กึ่งสำเร็จรูปไทย 1 ซอง (60g) = 270 kcal | มาม่าเกาหลี 1 ห่อ (120–130g) = 500–530 kcal (P10 C80 F16)',
+    '- เส้นก๋วยเตี๋ยวเปล่าลวก (เส้นใหญ่/เส้นเล็ก) 150g = 210–230 kcal (P3 C46 F1.5) — ถ้าแยกรายการเนื้อ+ไข่+น้ำมันแล้ว ห้ามใช้ค่าคั่วไก่/ผัดซีอิ๊วทั้งจานมาใส่ในแถวเส้นเด็ดขาด!',
+    '- น้ำมันพืช 1 ช้อนชา (4.5g) = 40 kcal (F4.5) | 1 ช้อนโต๊ะ (13.5g) = 120 kcal (F13.5) — ใส่แถวน้ำมันเฉพาะเมนูผัด/ทอดที่รายการหลักยังไม่รวมน้ำมันเท่านั้น',
+    '- เครื่องดื่มไทย (16–22 oz): ชานม/กาแฟเย็นหวานปกติ = 250–320 kcal | หวานน้อย = 150–200 kcal | ไม่หวาน/อเมริกาโน่ = 10–15 kcal (ถ้าใส่ "น้ำผึ้งแทนน้ำตาล" ห้ามคิดน้ำตาลซ้ำ)',
+    '- ปาท่องโก๋ 1 ตัวกลาง (20g) = 75–85 kcal | โรตีธรรมดา 1 แผ่น = 330 kcal | โรตีนมข้น = 420 kcal | ข้าวหมกไก่ 1 จานมาตรฐาน = 520–600 kcal',
+].join('\n');
+
+const FOOD_JSON_SCHEMA_NOTE = [
+    'กฎการคำนวณที่ห้ามละเมิด:',
+    '1. ZERO DOUBLE-COUNTING: ห้ามคิดแคลอรี่ซ้ำเด็ดขาด! ถ้าแยกวัตถุดิบ (เช่น เส้นเปล่า + ไก่ + ไข่ + น้ำมันผัด) แถวเส้น/ข้าว/เนื้อต้องเป็นค่า "เปล่า" เท่านั้น หรือถ้ารวมน้ำมันไว้ในไข่ดาว/กับข้าวแล้ว ห้ามเพิ่มแถวน้ำมันซ้ำอีก',
+    '2. ATWATER MATH CHECK: ในทุกรายการ kcal ต้องสอดคล้องกับ (protein*4 + carb*4 + fat*9) โดยคลาดเคลื่อนไม่เกิน ±10% และ kcal รวมต้องเท่ากับผลรวมทุก item',
+    '3. MEAL TYPE DETECTION: อ่านข้อความ/คำใบ้ให้ชัดว่าผู้ใช้บอกมื้อไหน ("มื้อเช้า/ตอนเช้า/ซุโฮร" → breakfast, "มื้อเที่ยง/กลางวัน" → lunch, "มื้อเย็น/ค่ำ/ละศีลอด" → dinner, "ของว่าง/กินเล่น" → snack, เครื่องดื่มอย่างเดียว → drink) ถ้าไม่ได้บอกให้ใส่ null',
+    '4. HONEST CONFIDENCE & ASSUMPTIONS: ให้คะแนน confidence ตามจริง (0.85–0.95 เมื่อระบุปริมาณ/หน่วยชัด, 0.70–0.84 เมื่อระบุจำนวนแต่ต้องเดาขนาด/ท็อปปิ้ง, 0.50–0.69 เมื่อไม่ระบุปริมาณเลย) พร้อมระบุรายการใน assumptions ว่าเดาอะไรบ้างเพื่อความโปร่งใส',
+    '5. ตอบเป็น JSON เท่านั้นตามโครงสร้างนี้:',
+    '{"title":"ชื่อมื้อสั้นๆ พร้อมระบุจำนวนหลักถ้ามี เช่น ขนมปังทานมข้นหวาน (1 แผ่น)","mealType":"breakfast|lunch|dinner|snack|drink|null","items":[{"name":"ชื่อวัตถุดิบ/อาหาร","qty":1,"unit":"แผ่น/ชิ้น/ฟอง/ทัพพี/ช้อนโต๊ะ/จาน/ซอง/แก้ว","portion":"เช่น 1 แผ่น","grams":30,"kcal":80,"protein":2.5,"carb":15,"fat":1,"fiber":0.8,"assumed":false}],',
+    '"assumptions":["อธิบายสั้นๆ ว่าตีความปริมาณไหนเป็นเท่าไร เช่น ขนมปังแผ่นมาตรฐาน 1 แผ่น (~30 ก.)"],"confidence":0.82,"isFood":true,"upfLevel":"whole_food|moderate|ultra_processed","satietyScore":70,"foodOrderTip":"ลำดับการกินสั้น 1 ประโยค","tip":"คำแนะนำสั้น 1 ประโยค ว่าจะปรับมื้อนี้ให้ลดแคลอรี่/เพิ่มโปรตีนได้อย่างไร"}',
+].join('\n');
+
+const FOOD_PROMPT_TEXT = [
+    'คุณคือนักกำหนดอาหาร (Registered Dietitian) ผู้เชี่ยวชาญอาหารไทย อาหารใต้ อาหารฮาลาล และอาหารร้านสะดวกซื้อในไทย',
+    'ภารกิจ: คำนวณแคลอรี่และมาโครจากข้อความที่ผู้ใช้พิมพ์ให้แม่นยำและซื่อสัตย์ต่อปริมาณจริงมากที่สุด',
+    'กฎเหล็กสำหรับข้อความ (STRICT PORTION FIDELITY):',
+    '- ยึดจำนวนที่ผู้ใช้พิมพ์ 100%! เช่น "ขนมปังทานมข้นหวาน 1 ชิ้น" = ขนมปัง 1 แผ่น (qty: 1, unit: "แผ่น", ~30g) + นมข้นหวานทา 1 แผ่น (~1 ช้อนโต๊ะ 15g) เท่านั้น! ห้ามตีความเป็น 1 ชุด (2 แผ่น) หรือ 1 จานร้านขนมปังปิ้งเด็ดขาด',
+    '- ห้ามมโน/แถมวัตถุดิบที่ผู้ใช้ไม่ได้บอก! (เช่น ไม่ได้บอกว่าทาเนย ไม่ได้บอกลูกชิ้น ไม่ได้บอกไข่ดาว ห้ามใส่มาเอง ยกเว้นส่วนประกอบที่ติดมากับชื่อเมนูโดยธรรมชาติ เช่น ผัดกะเพรามีน้ำมันผัด, ข้าวหมกมีข้าว+เนื้อ)',
+    '- ถ้าผู้ใช้ไม่ได้ระบุจำนวน (เช่น พิมพ์แค่ "ปาท่องโก๋" หรือ "ไก่ย่าง") ให้ประเมินขนาด 1 เสิร์ฟปกติแบบพอดี ไม่เวอร์ และตั้ง "assumed": true พร้อมบอกชัดใน assumptions ว่าเดาจำนวนเป็นเท่าไร',
+    '- ยึดบริบทฮาลาล (ไม่ใช้หมู เว้นแต่ผู้ใช้ระบุเอง)',
+    THAI_FOOD_REFERENCE,
+    FOOD_JSON_SCHEMA_NOTE,
+].join('\n');
+
+const FOOD_PROMPT_PHOTO = [
+    'คุณคือนักกำหนดอาหาร (Registered Dietitian) ผู้เชี่ยวชาญอาหารไทย อาหารใต้ อาหารฮาลาล และอาหารร้านสะดวกซื้อในไทย',
+    'ภารกิจ: วิเคราะห์รูปอาหาร แยกทุกรายการที่มองเห็นจริง ประเมินจำนวน (qty + unit) และน้ำหนักเป็นกรัมจากขนาดภาชนะ (จานข้าวไทยมาตรฐาน ~23 ซม.)',
+    '- ถ้านายท่านให้คำใบ้ (hint) มาด้วย ให้ยึดคำใบ้นั้นเหนือการเดาจากรูป 100%',
+    '- ประเมินน้ำมันที่ใช้ผัด/ทอดและน้ำตาลในเครื่องดื่มอย่างสมจริงแต่ห้ามคิดซ้ำซ้อนกับรายการหลัก',
+    '- ประเมินระดับความแปรรูป (upfLevel), คะแนนความอิ่ม (satietyScore 1–100) และลำดับการกิน (foodOrderTip)',
+    THAI_FOOD_REFERENCE,
+    FOOD_JSON_SCHEMA_NOTE,
 ].join('\n');
 
 async function callGemini(parts, { timeoutMs = 40000 } = {}) {
@@ -939,19 +1082,25 @@ async function callGemini(parts, { timeoutMs = 40000 } = {}) {
     let lastErr = 'AI ไม่ตอบ';
     for (const model of VISION_MODELS) {
         try {
+            const genCfg = { temperature: 0.15, maxOutputTokens: 3072, responseMimeType: 'application/json' };
+            if (/^gemini-2\.5-/.test(model)) {
+                genCfg.thinkingConfig = { thinkingBudget: 512 };
+            }
             const res = await fetch(`${GEMINI_API}/models/${encodeURIComponent(model)}:generateContent`, {
                 method: 'POST',
                 headers: { 'x-goog-api-key': key, 'content-type': 'application/json' },
                 body: JSON.stringify({
                     contents: [{ role: 'user', parts }],
-                    generationConfig: { temperature: 0.2, maxOutputTokens: 2048, responseMimeType: 'application/json' },
+                    generationConfig: genCfg,
                 }),
                 signal: AbortSignal.timeout(timeoutMs),
             });
             const j = await res.json().catch(() => ({}));
             if (!res.ok) { lastErr = (j.error && j.error.message) || `HTTP ${res.status}`; continue; }
             const cand = j.candidates && j.candidates[0];
-            const text = cand && cand.content && Array.isArray(cand.content.parts) ? cand.content.parts.map((p) => p.text || '').join('') : '';
+            const text = cand && cand.content && Array.isArray(cand.content.parts)
+                ? cand.content.parts.filter((p) => !p.thought).map((p) => p.text || '').join('')
+                : '';
             const parsed = parseJsonLoose(text);
             if (parsed) return { ok: true, model, parsed };
             lastErr = 'AI ตอบไม่เป็น JSON';
@@ -960,27 +1109,141 @@ async function callGemini(parts, { timeoutMs = 40000 } = {}) {
     return { ok: false, error: lastErr };
 }
 
+/** ตรวจความสมเหตุสมผลทางคณิตศาสตร์ (Atwater 4/4/9) และดักจับการคิดน้ำมัน/น้ำตาล/เนื้อซ้ำซ้อน */
+function validateEstimateItems(items, { rawText = '' } = {}) {
+    const warnings = [];
+    let out = items.map((it) => ({ ...it }));
+
+    // 1. ตรวจ Atwater consistency ต่อรายการ
+    for (const it of out) {
+        const isPureOil = /^น้ำมัน/i.test(it.name) && !/หอย|พริก|งาผสม/i.test(it.name);
+        if (isPureOil && it.grams > 0) {
+            const oilKcal = Math.round(it.grams * 9);
+            if (Math.abs(it.kcal - oilKcal) > 15) {
+                it.fat = round(it.grams, 1);
+                it.protein = 0;
+                it.carb = 0;
+                it.kcal = oilKcal;
+            }
+        }
+        const atwater = it.protein * 4 + it.carb * 4 + it.fat * 9;
+        if (it.kcal === 0 && atwater >= 10) {
+            it.kcal = Math.round(atwater);
+        } else if (it.kcal > 0 && atwater > 10) {
+            const diff = Math.abs(it.kcal - atwater);
+            const rel = diff / Math.max(it.kcal, atwater);
+            if (rel > 0.30 && diff > 35) {
+                // แคลอรีไม่สัมพันธ์กับมาโคร — ปรับเข้าหา Atwater เพื่อไม่ให้ตัวเลขลอย
+                const oldKcal = it.kcal;
+                it.kcal = Math.round(atwater);
+                warnings.push(`ปรับแคลอรี "${it.name}" จาก ${oldKcal} → ${it.kcal} kcal ให้ตรงกับมาโคร (P${it.protein}/C${it.carb}/F${it.fat})`);
+            }
+        }
+    }
+
+    // 2. ตรวจการคิด "น้ำมันทอดไข่/ย่าง" ซ้ำ เมื่อในมื้อไม่มีเมนูผัด/ทอดดิบ และไข่ดาว/ของทอดรวมไขมันไปแล้ว
+    const oilIdx = out.findIndex((it) => /^น้ำมัน/i.test(it.name));
+    if (oilIdx >= 0 && out.length >= 2) {
+        const others = out.filter((_, idx) => idx !== oilIdx);
+        const hasStirFryDish = others.some((it) => /(ผัด|กะเพรา|คั่ว|ทอดมัน|ข้าวผัด|หมี่ผัด)/i.test(it.name));
+        const hasFriedEggWithFat = others.some((it) => /(ไข่ดาว|ไข่เจียว)/i.test(it.name) && it.fat >= 7);
+        const oilItem = out[oilIdx];
+        if (!hasStirFryDish && hasFriedEggWithFat && /ไข่|ย่าง/i.test(oilItem.name)) {
+            out.splice(oilIdx, 1);
+            warnings.push(`ตัด "${oilItem.name}" (${oilItem.kcal} kcal) ออกเพื่อไม่ให้นับน้ำมันทอดไข่ซ้ำซ้อน`);
+        }
+    }
+
+    // 3. เตือนกรณีเส้น/ข้าวเปล่ารวมโปรตีนสูงผิดปกติทั้งที่มีเนื้อแยกอีกแถว
+    const hasSeparateProtein = out.some((it) => /(เนื้อ|ไก่|กุ้ง|ปลา|หมู|แฮม|ไข่|เป็ด|ลูกชิ้น|เต้าหู้)/i.test(it.name) && !/(เส้น|ข้าว)/i.test(it.name));
+    if (hasSeparateProtein) {
+        for (const it of out) {
+            if (/^(เส้นใหญ่|เส้นเล็ก|เส้นหมี่|วุ้นเส้น|ข้าวสวย|ข้าวเหนียว)/i.test(it.name) && it.protein >= 14) {
+                warnings.push(`ตรวจสอบ "${it.name}" (${it.kcal} kcal) — โปรตีน ${it.protein} ก. สูงกว่าเส้น/ข้าวเปล่า อาจรวมเนื้อไว้แล้ว`);
+            }
+        }
+    }
+
+    // 4. เตือนกรณี "แทนน้ำตาล" แต่มีทั้งเครื่องดื่มคาร์บสูง + แถวน้ำผึ้ง/น้ำเชื่อมแยกอีกแถวต่างหาก
+    if (/แทนน้ำตาล|ไม่ใส่น้ำตาล/i.test(rawText) && out.length >= 2) {
+        const hasSweetDrink = out.some((it) => DRINK_WORD_RE.test(it.name) && it.carb >= 20);
+        const hasExtraSweetener = out.some((it) => !DRINK_WORD_RE.test(it.name) && /^(น้ำผึ้ง|น้ำเชื่อม|น้ำตาล|ไซรัป)/i.test(String(it.name || '').trim()));
+        if (hasSweetDrink && hasExtraSweetener) {
+            warnings.push('ตรวจสอบความหวานของเครื่องดื่ม — มีคาร์บในเครื่องดื่มและแถวน้ำผึ้ง/สารให้ความหวานแยกกัน ระวังนับน้ำตาลซ้ำ');
+        }
+    }
+
+    return { items: out, warnings };
+}
+
 function shapeEstimate(ai, extra = {}) {
     const p = ai.parsed || {};
-    const items = normalizeItems(p.items);
+    const rawText = String(extra.rawText || '').trim();
+    const explicitMealType = MEAL_TYPES[extra.explicitMealType] ? extra.explicitMealType : null;
+    const normalized = normalizeItems(p.items);
+    const { items, warnings } = validateEstimateItems(normalized, { rawText });
     const tot = sumItems(items);
+    const title = String(p.title || items.map((i) => i.name).join(', ')).slice(0, 160);
+
+    // ตัดสินประเภทมื้ออาหารตามลำดับความน่าเชื่อถือ: ผู้ใช้เลือกเอง > จับได้จากคำในข้อความ > AI ระบุ > เดาจากเวลา+ลักษณะอาหาร
+    const textMealType = detectMealTypeFromText(rawText);
+    const aiMealType = MEAL_TYPES[p.mealType] ? p.mealType : null;
+    let mealType;
+    let mealTypeSource;
+    if (explicitMealType) {
+        mealType = explicitMealType;
+        mealTypeSource = 'user';
+    } else if (textMealType) {
+        mealType = textMealType;
+        mealTypeSource = 'text';
+    } else if (aiMealType) {
+        mealType = aiMealType;
+        mealTypeSource = 'ai';
+    } else {
+        mealType = guessMealType(Date.now(), items, title);
+        mealTypeSource = 'time';
+    }
+
+    const assumptions = Array.isArray(p.assumptions)
+        ? p.assumptions.map((x) => String(x || '').trim()).filter(Boolean).slice(0, 5)
+        : [];
+    const hasAssumedItem = items.some((it) => it.assumed);
+    let confidence = num(p.confidence, 0.78);
+    if (confidence != null) {
+        confidence = Math.max(0.3, Math.min(0.96, round(confidence, 2)));
+        // ไม่ให้มั่นใจ 95% ลอยๆ ถ้ามีการเดาปริมาณหรือมีคำเตือน
+        if (hasAssumedItem && confidence > 0.80) confidence = 0.76;
+        if (warnings.length && confidence > 0.82) confidence = 0.78;
+    }
+
+    const mtMeta = MEAL_TYPES[mealType] || MEAL_TYPES.snack;
+    const restExtra = { ...extra };
+    delete restExtra.rawText;
+    delete restExtra.explicitMealType;
+
     return {
         ok: true,
         isFood: p.isFood !== false,
-        title: String(p.title || items.map((i) => i.name).join(', ')).slice(0, 160),
+        title,
+        mealType,
+        mealTypeSource,
+        mealTh: mtMeta.th,
+        mealIcon: mtMeta.icon,
         items,
         totals: { kcal: round(tot.kcal), protein: round(tot.protein, 1), carb: round(tot.carb, 1), fat: round(tot.fat, 1), fiber: round(tot.fiber, 1) },
-        confidence: num(p.confidence),
+        assumptions,
+        warnings,
+        confidence,
         upfLevel: ['whole_food', 'moderate', 'ultra_processed'].includes(p.upfLevel) ? p.upfLevel : 'moderate',
         satietyScore: num(p.satietyScore, null),
         foodOrderTip: String(p.foodOrderTip || '').slice(0, 260),
         tip: String(p.tip || '').slice(0, 300),
         model: ai.model,
-        ...extra,
+        ...restExtra,
     };
 }
 
-async function estimateFromPhoto({ image, mimeType = 'image/jpeg', hint = '' } = {}) {
+async function estimateFromPhoto({ image, mimeType = 'image/jpeg', hint = '', mealType = '' } = {}) {
     const b64 = String(image || '').replace(/^data:[^;]+;base64,/, '').trim();
     if (!b64) return { ok: false, error: 'ไม่พบรูป' };
     const buf = Buffer.from(b64, 'base64');
@@ -990,23 +1253,28 @@ async function estimateFromPhoto({ image, mimeType = 'image/jpeg', hint = '' } =
     await fsp.mkdir(PHOTO_DIR, { recursive: true });
     const photo = `${bkkDate()}_${crypto.randomBytes(6).toString('hex')}.jpg`;
     await fsp.writeFile(path.join(PHOTO_DIR, photo), buf);
+    const hintText = String(hint || '').trim().slice(0, 300);
     const ai = await callGemini([
-        { text: `${FOOD_PROMPT}${hint ? `\nข้อมูลเพิ่มเติมจากนายท่าน: "${String(hint).slice(0, 300)}"` : ''}` },
+        { text: `${FOOD_PROMPT_PHOTO}${hintText ? `\nข้อมูลเพิ่มเติมจากผู้ใช้ (ยึดตามนี้ 100%): "${hintText}"` : ''}` },
         { inlineData: { mimeType: /^image\/(jpeg|png|webp)$/.test(mimeType) ? mimeType : 'image/jpeg', data: b64 } },
     ]);
     if (!ai.ok) {
         await fsp.unlink(path.join(PHOTO_DIR, photo)).catch(() => {});
         return { ok: false, error: ai.error };
     }
-    return shapeEstimate(ai, { photo });
+    return shapeEstimate(ai, { photo, rawText: hintText, explicitMealType: mealType });
 }
 
-async function estimateFromText({ text = '' } = {}) {
+async function estimateFromText({ text = '', hint = '', mealType = '' } = {}) {
     const t = String(text || '').trim().slice(0, 600);
+    const h = String(hint || '').trim().slice(0, 300);
     if (!t) return { ok: false, error: 'กรุณาพิมพ์ว่ากินอะไร' };
-    const ai = await callGemini([{ text: `${FOOD_PROMPT}\nสิ่งที่นายท่านกิน (ข้อความ): "${t}"` }], { timeoutMs: 30000 });
+    const combined = h ? `${t} (รายละเอียดเพิ่มเติม/แก้ไข: ${h})` : t;
+    const ai = await callGemini([{
+        text: `${FOOD_PROMPT_TEXT}\nเวลาปัจจุบันที่บันทึก: ${bkkHm()} น. (ใช้เป็นบริบทเฉพาะกรณีผู้ใช้ไม่ได้ระบุมื้อในข้อความ)\nสิ่งที่ผู้ใช้พิมพ์: "${t}"${h ? `\nรายละเอียดเพิ่มเติม/แก้ไขจากผู้ใช้ (ยึดตามนี้ 100%): "${h}"` : ''}`,
+    }], { timeoutMs: 35000 });
     if (!ai.ok) return { ok: false, error: ai.error };
-    return shapeEstimate(ai);
+    return shapeEstimate(ai, { rawText: combined, explicitMealType: mealType, inputText: t });
 }
 
 function cleanupOrphanPhotos() {
@@ -1653,12 +1921,13 @@ function createWeightCoachManager({ pushManager = null, phoneBridge = null, getH
         const action = String(args.action || 'status');
         const hc = getHealthCoach && getHealthCoach();
         if (action === 'log_meal') {
-            const est = await estimateFromText({ text: args.text || '' });
+            const est = await estimateFromText({ text: args.text || '', mealType: args.meal_type || '' });
             if (!est.ok) return { ok: false, error: est.error };
-            const meal = addMeal({ title: est.title, items: est.items, mealType: args.meal_type, source: 'voice', aiModel: est.model, confidence: est.confidence });
+            const meal = addMeal({ title: est.title, items: est.items, mealType: args.meal_type || est.mealType, source: 'voice', aiModel: est.model, confidence: est.confidence });
             fireMealHook(meal);
             const b = brief();
-            return { ok: true, saved: `${meal.title} ${meal.kcal} kcal โปรตีน ${meal.protein} ก.`, remainingKcal: b.remainingKcal, proteinLeft: Math.max(0, Math.round(b.proteinTarget - b.proteinEaten)), tip: est.tip };
+            const itemNote = est.items.map((i) => `${i.name}${i.portion ? ` (${i.portion})` : ''} ${i.kcal}kcal`).join(', ');
+            return { ok: true, saved: `${meal.icon} ${meal.mealTh}: ${meal.title} ${meal.kcal} kcal โปรตีน ${meal.protein} ก.`, breakdown: itemNote, mealType: meal.mealType, remainingKcal: b.remainingKcal, proteinLeft: Math.max(0, Math.round(b.proteinTarget - b.proteinEaten)), tip: est.tip };
         }
         if (action === 'log_weight') {
             const w = addWeight({ kg: args.kg });
@@ -1756,5 +2025,9 @@ module.exports = {
     weeklyReport,
     estimateFromPhoto,
     estimateFromText,
+    detectMealTypeFromText,
+    guessMealType,
+    validateEstimateItems,
+    parseQtyUnit,
     bkkDate,
 };

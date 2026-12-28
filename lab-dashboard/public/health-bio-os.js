@@ -500,7 +500,9 @@
     }
 
     $('cmd-meals-list').innerHTML = w.meals.length
-      ? w.meals.map((m) => `<div class="mini-meal" style="align-items:center;gap:10px;">
+      ? w.meals.map((m) => {
+          const portionLine = (m.items || []).slice(0, 3).map((it) => `${it.name}${it.portion ? ` (${it.portion})` : ''}`).join(' · ');
+          return `<div class="mini-meal" style="align-items:center;gap:10px;">
           <div style="display:flex;align-items:center;gap:9px;min-width:0;flex:1;">
             ${m.photoUrl
               ? `<a href="${esc(m.photoUrl)}" target="_blank" rel="noopener" title="เปิดรูปอาหารขนาดเต็ม" style="flex:none;"><img src="${esc(m.photoUrl)}" alt="" loading="lazy" style="width:42px;height:42px;border-radius:9px;object-fit:cover;border:1px solid var(--border);display:block;"></a>`
@@ -508,14 +510,23 @@
             <div style="min-width:0;flex:1;">
               <div style="font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(m.title)}</div>
               <small class="muted">${esc(m.mealTh || '')} ${m.time} · P${fmt(m.protein)} C${fmt(m.carb)} F${fmt(m.fat)}</small>
+              ${portionLine ? `<div class="muted" style="font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px;">${esc(portionLine)}</div>` : ''}
             </div>
           </div>
-          <div style="display:flex;align-items:center;gap:8px;flex:none;">
+          <div style="display:flex;align-items:center;gap:6px;flex:none;">
             <b style="color:var(--jade);font-size:13px;">${fmt(m.kcal)} kcal</b>
+            <button type="button" class="btn btn--sm btn--ghost" data-edit-meal="${m.id}" title="แก้ไขมื้อนี้" style="padding:3px 7px;color:#7DD3FC;">แก้</button>
             <button type="button" class="btn btn--sm btn--ghost" data-del-meal="${m.id}" title="ลบมื้อนี้" style="padding:3px 7px;color:#FDA4AF;">ลบ</button>
           </div>
-        </div>`).join('')
+        </div>`;
+        }).join('')
       : '<div class="muted" style="font-size:12px;">ยังไม่มีบันทึกอาหารวันนี้ — กด "📸 ถ่ายรูปอาหาร" หรือ "⌨️ พิมพ์เมนู" ได้เลยครับ</div>';
+    $('cmd-meals-list').querySelectorAll('[data-edit-meal]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const meal = (w.meals || []).find((x) => String(x.id) === String(btn.dataset.editMeal));
+        if (meal) openEditMealModal(meal);
+      });
+    });
     $('cmd-meals-list').querySelectorAll('[data-del-meal]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         if (!confirm('ต้องการลบรายการอาหารมื้อนี้ใช่ไหมครับ?')) return;
@@ -1700,10 +1711,44 @@
   $('btn-sos-call')?.addEventListener('click', () => { closeCravingSos(); triggerCallNow('craving_sos'); });
 
   // ── Quick Meal Logger Modal (Text or Photo AI inside /health) ─────────────
+  let lastDesktopPhotoDataUrl = '';
+  let lastDesktopFoodText = '';
+  const MEAL_TYPE_MAP = {
+    breakfast: { th: 'มื้อเช้า', icon: '🌅' },
+    lunch: { th: 'มื้อกลางวัน', icon: '☀️' },
+    dinner: { th: 'มื้อเย็น', icon: '🌙' },
+    snack: { th: 'ของว่าง', icon: '🍪' },
+    drink: { th: 'เครื่องดื่ม', icon: '🥤' },
+  };
+  function desktopGuessMealType() {
+    const h = new Date().getHours();
+    return h >= 5 && h < 10 ? 'breakfast' : h >= 11 && h < 14 ? 'lunch' : h >= 17 && h < 21 ? 'dinner' : 'snack';
+  }
+  function desktopFmtQty(q) {
+    if (q == null || !Number.isFinite(Number(q))) return '';
+    const r = Math.round(Number(q) * 100) / 100;
+    return Number.isInteger(r) ? String(r) : String(r);
+  }
   function openMealModal() {
+    if ($('meal-modal-title')) $('meal-modal-title').textContent = '📸 บันทึกอาหารด้วย AI (รูปหรือข้อความ)';
+    if ($('meal-input-panel')) $('meal-input-panel').style.display = '';
+    if ($('meal-pre-type')) $('meal-pre-type').value = '';
     $('meal-modal')?.classList.add('open');
     $('meal-review-box').innerHTML = '';
     mealDraft = null;
+    lastDesktopPhotoDataUrl = '';
+    lastDesktopFoodText = '';
+  }
+  function openEditMealModal(meal) {
+    if ($('meal-modal-title')) $('meal-modal-title').textContent = '✏️ แก้ไขรายการอาหารและปริมาณ';
+    if ($('meal-input-panel')) $('meal-input-panel').style.display = 'none';
+    $('meal-modal')?.classList.add('open');
+    lastDesktopPhotoDataUrl = '';
+    lastDesktopFoodText = '';
+    const items = (meal.items && meal.items.length)
+      ? meal.items
+      : [{ name: meal.title, qty: 1, unit: 'จาน', portion: '1 จาน', grams: null, kcal: meal.kcal, protein: meal.protein, carb: meal.carb, fat: meal.fat, fiber: meal.fiber || 0 }];
+    renderMealDraft({ title: meal.title, mealType: meal.mealType, items, confidence: meal.confidence, photo: '' }, meal.source || 'manual', meal);
   }
   function closeMealModal() { $('meal-modal')?.classList.remove('open'); mealDraft = null; }
   $('btn-open-meal')?.addEventListener('click', openMealModal);
@@ -1730,41 +1775,248 @@
     $('meal-review-box').innerHTML = '<div class="muted">⏳ กำลังให้ AI Vision วิเคราะห์รูปอาหาร…</div>';
     try {
       const dataUrl = await shrinkPhoto(f);
-      const r = await api('/api/weight/estimate', { method: 'POST', body: { image: dataUrl, mimeType: 'image/jpeg' } });
+      lastDesktopPhotoDataUrl = dataUrl;
+      lastDesktopFoodText = '';
+      const preType = $('meal-pre-type')?.value || '';
+      const r = await api('/api/weight/estimate', { method: 'POST', body: { image: dataUrl, mimeType: 'image/jpeg', ...(preType ? { mealType: preType } : {}) } });
       renderMealDraft(r, 'photo');
     } catch (err) { $('meal-review-box').innerHTML = `<div class="muted">❌ ${esc(err.message)}</div>`; }
   });
 
-  $('btn-meal-estimate-text')?.addEventListener('click', async () => {
+  async function runDesktopTextEstimate() {
     const text = ($('meal-text-input')?.value || '').trim();
     if (!text) return toast('พิมพ์ชื่ออาหารก่อนครับ');
-    $('meal-review-box').innerHTML = '<div class="muted">⏳ AI กำลังคำนวณแคลอรีและมาโคร…</div>';
+    lastDesktopFoodText = text;
+    lastDesktopPhotoDataUrl = '';
+    const preType = $('meal-pre-type')?.value || '';
+    $('meal-review-box').innerHTML = '<div class="muted">⏳ AI กำลังแยกปริมาณและคำนวณแคลอรี…</div>';
     try {
-      const r = await api('/api/weight/estimate', { method: 'POST', body: { text } });
+      const r = await api('/api/weight/estimate', { method: 'POST', body: preType ? { text, mealType: preType } : { text } });
       renderMealDraft(r, 'text');
     } catch (err) { $('meal-review-box').innerHTML = `<div class="muted">❌ ${esc(err.message)}</div>`; }
-  });
+  }
+  $('btn-meal-estimate-text')?.addEventListener('click', runDesktopTextEstimate);
+  $('meal-text-input')?.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); runDesktopTextEstimate(); } });
 
-  function renderMealDraft(r, source) {
-    mealDraft = { ...r, source };
-    const tot = r.totals || {};
-    const upfLabel = r.upfLevel === 'whole_food' ? '🌿 อาหารธรรมชาติ' : r.upfLevel === 'ultra_processed' ? '⚠️ เสี่ยง UPF' : '🍽️ ปานกลาง';
+  function renderMealDraft(r, source, existing = null) {
+    const resolvedMealType = existing ? existing.mealType : ((r && r.mealType) || desktopGuessMealType());
+    mealDraft = {
+      id: existing ? existing.id : null,
+      title: r.title || '',
+      mealType: resolvedMealType,
+      mealTypeSource: existing ? '' : (r.mealTypeSource || ''),
+      photo: r.photo || '',
+      source: existing ? existing.source : source,
+      model: r.model || '',
+      confidence: r.confidence,
+      upfLevel: r.upfLevel || 'moderate',
+      satietyScore: r.satietyScore ?? null,
+      foodOrderTip: r.foodOrderTip || '',
+      tip: r.tip || '',
+      assumptions: Array.isArray(r.assumptions) ? r.assumptions : [],
+      warnings: Array.isArray(r.warnings) ? r.warnings : [],
+      scale: 1,
+      items: (r.items || []).map((x) => ({
+        ...x,
+        qty: x.qty != null && Number(x.qty) > 0 ? Number(x.qty) : 1,
+        unit: x.unit || x.portion || 'ชิ้น',
+        grams: x.grams != null ? Number(x.grams) : null,
+        kcal: Number(x.kcal || 0),
+        protein: Number(x.protein || 0),
+        carb: Number(x.carb || 0),
+        fat: Number(x.fat || 0),
+        fiber: Number(x.fiber || 0),
+        assumed: Boolean(x.assumed),
+      })),
+    };
+
+    const srcBadge = mealDraft.mealTypeSource === 'text' ? '<span class="m-tag-src">✨ จับจากข้อความ</span>'
+      : mealDraft.mealTypeSource === 'user' ? '<span class="m-tag-src">✅ ตามที่เลือก</span>'
+      : mealDraft.mealTypeSource === 'ai' ? '<span class="m-tag-src">🤖 AI จับมื้อ</span>'
+      : mealDraft.mealTypeSource === 'time' ? '<span class="m-tag-src time">🕒 เดาจากเวลา</span>' : '';
+    const typeOpts = Object.entries(MEAL_TYPE_MAP).map(([k, v]) => `<option value="${k}" ${k === mealDraft.mealType ? 'selected' : ''}>${v.icon} ${v.th}</option>`).join('');
+    const canReAnalyze = !existing && Boolean(lastDesktopPhotoDataUrl || lastDesktopFoodText);
+
     $('meal-review-box').innerHTML = `
-      <div class="meal-rec-card" style="border-color:rgba(16,217,152,0.45);">
-        <div class="meal-rec-top"><b>${esc(r.title)}</b><span class="pill pill--ok">${fmt(tot.kcal)} kcal</span></div>
-        <div class="muted" style="font-size:12.5px;">โปรตีน ${fmt(tot.protein)} ก. · คาร์บ ${fmt(tot.carb)} ก. · ไขมัน ${fmt(tot.fat)} ก. · ${upfLabel}${r.satietyScore ? ` · อิ่ม ${r.satietyScore}/100` : ''}</div>
-        ${r.foodOrderTip ? `<div style="font-size:12px;color:#7DD3FC;margin-top:6px;">🥗 <b>ลำดับการกิน:</b> ${esc(r.foodOrderTip)}</div>` : ''}
-        ${r.tip ? `<div style="font-size:12px;color:#6EE7B7;margin-top:5px;">💡 ${esc(r.tip)}</div>` : ''}
-        <button type="button" class="btn btn--primary" id="btn-confirm-meal-save" style="width:100%;margin-top:10px;">💾 บันทึกมื้อนี้เลย</button>
+      <div class="meal-rec-card" style="border-color:rgba(16,217,152,0.45);margin-bottom:0;">
+        ${canReAnalyze ? `<div style="display:flex;gap:6px;margin-bottom:8px;">
+          <input id="dm-rehint" placeholder='บอกเพิ่ม/แก้ให้ AI คำนวณใหม่ เช่น "แผ่นหนา 2 แผ่น / ทาเนยด้วย"' style="flex:1;font-size:12.5px;">
+          <button type="button" class="btn btn--sm" id="btn-dm-recalc">🔄 คำนวณใหม่</button>
+        </div>` : ''}
+        <div style="display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap;align-items:center;">
+          <input id="dm-title" value="${esc(mealDraft.title)}" placeholder="ชื่อมื้อ" style="flex:1;min-width:170px;font-weight:700;">
+          <select id="dm-type" style="width:auto;">${typeOpts}</select>
+          ${srcBadge}
+        </div>
+        ${mealDraft.assumptions.length ? `<div class="m-assump-box"><b style="color:#7DD3FC;">🔎 AI ตีความปริมาณดังนี้ (ปรับจำนวนแต่ละชิ้นได้ด้านล่าง):</b><br>${mealDraft.assumptions.map((a) => `• ${esc(a)}`).join('<br>')}</div>` : ''}
+        ${mealDraft.warnings.length ? `<div class="m-warn-box">⚠️ ${mealDraft.warnings.map((w) => esc(w)).join('<br>⚠️ ')}</div>` : ''}
+        <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;margin:6px 0 8px;">
+          <span class="muted" style="font-size:11px;">สัดส่วนทั้งมื้อ:</span>
+          ${[0.5, 0.75, 1, 1.25, 1.5, 2].map((s) => `<button type="button" class="chip-btn ${s === 1 ? 'active' : ''}" data-dm-scale="${s}" style="font-size:11px;padding:3px 8px;">${s === 1 ? 'ทั้งหมด' : '×' + s}</button>`).join('')}
+          ${mealDraft.confidence != null ? `<span class="muted" style="font-size:11px;margin-left:auto;">มั่นใจ ${Math.round(mealDraft.confidence * 100)}%</span>` : ''}
+        </div>
+        <div id="dm-items"></div>
+        <button type="button" class="btn btn--sm btn--ghost" id="btn-dm-add-item" style="margin-top:6px;">+ เพิ่มรายการ</button>
+        <div id="dm-totals" style="margin-top:8px;padding:8px 10px;border-radius:10px;background:rgba(16,217,152,0.08);border:1px solid rgba(16,217,152,0.28);font-size:12.5px;"></div>
+        ${mealDraft.foodOrderTip ? `<div style="font-size:12px;color:#7DD3FC;margin-top:6px;">🥗 <b>ลำดับการกิน:</b> ${esc(mealDraft.foodOrderTip)}</div>` : ''}
+        ${mealDraft.tip ? `<div style="font-size:12px;color:#6EE7B7;margin-top:5px;">💡 ${esc(mealDraft.tip)}</div>` : ''}
+        <div style="display:flex;gap:8px;margin-top:10px;">
+          <button type="button" class="btn btn--primary" id="btn-confirm-meal-save" style="flex:1;">💾 ${existing ? 'บันทึกการแก้ไข' : 'บันทึกมื้อนี้เลย'}</button>
+          <button type="button" class="btn btn--ghost" id="btn-cancel-meal-draft">ยกเลิก</button>
+        </div>
       </div>`;
-    $('btn-confirm-meal-save')?.addEventListener('click', async () => {
-      try {
-        await api('/api/weight/meals', {
-          method: 'POST',
-          body: { title: mealDraft.title, items: mealDraft.items, photo: mealDraft.photo || '', source: mealDraft.source, aiModel: mealDraft.model, confidence: mealDraft.confidence },
+
+    const paintDraftItems = () => {
+      const sc = mealDraft.scale;
+      $('dm-items').innerHTML = mealDraft.items.map((it, i) => {
+        const gDisp = it.grams ? Math.round(it.grams * sc) : null;
+        return `<div class="m-item-card" data-idx="${i}">
+          <div class="m-item-top">
+            <input data-f="name" value="${esc(it.name)}" placeholder="ชื่ออาหาร">
+            ${it.assumed ? '<span class="m-tag-assump">เดาปริมาณ</span>' : ''}
+            <button type="button" class="btn btn--sm btn--ghost" data-act="del" style="color:#FDA4AF;padding:2px 7px;">✕</button>
+          </div>
+          <div class="m-item-sub">
+            <div class="m-qty-box" title="ปรับจำนวน แคลอรีและกรัมจะปรับตามอัตโนมัติ">
+              <button type="button" data-act="minus">−</button>
+              <input class="m-qty" data-f="qty" type="number" step="0.25" min="0.25" value="${desktopFmtQty((it.qty || 1) * sc)}">
+              <button type="button" data-act="plus">+</button>
+              <input class="m-unit" data-f="unit" value="${esc(it.unit || 'ชิ้น')}" placeholder="หน่วย">
+            </div>
+            ${gDisp ? `<span class="muted" style="font-size:11px;">≈${gDisp} ก.</span>` : ''}
+            <div class="m-num" style="margin-left:auto;">
+              <input data-f="kcal" type="number" value="${Math.round(it.kcal * sc)}"><span>kcal</span>
+            </div>
+            <div class="m-num">
+              <span style="color:var(--jade)">P</span><input data-f="protein" type="number" step="0.5" style="width:42px;" value="${Math.round(it.protein * sc * 10) / 10}">
+            </div>
+          </div>
+        </div>`;
+      }).join('');
+
+      const tot = mealDraft.items.reduce((a, it) => ({
+        kcal: a.kcal + it.kcal * sc,
+        protein: a.protein + it.protein * sc,
+        carb: a.carb + (it.carb || 0) * sc,
+        fat: a.fat + (it.fat || 0) * sc,
+      }), { kcal: 0, protein: 0, carb: 0, fat: 0 });
+      const upfLabel = mealDraft.upfLevel === 'whole_food' ? '🌿 อาหารธรรมชาติ' : mealDraft.upfLevel === 'ultra_processed' ? '⚠️ เสี่ยง UPF' : '🍽️ ปานกลาง';
+      $('dm-totals').innerHTML = `<b style="font-size:15px;color:var(--jade);">${fmt(tot.kcal)} kcal</b> · โปรตีน ${fmt(tot.protein)} ก. · คาร์บ ${fmt(tot.carb)} ก. · ไขมัน ${fmt(tot.fat)} ก. · ${upfLabel}${mealDraft.satietyScore ? ` · อิ่ม ${mealDraft.satietyScore}/100` : ''}`;
+
+      const scaleByQty = (idx, nextQty) => {
+        const it = mealDraft.items[idx];
+        const q = Number(nextQty);
+        if (!it || !Number.isFinite(q) || q <= 0) return;
+        const oldQ = it.qty > 0 ? it.qty : 1;
+        const ratio = q / oldQ;
+        it.qty = Math.round(q * 100) / 100;
+        it.kcal = Math.round(it.kcal * ratio * 10) / 10;
+        it.protein = Math.round(it.protein * ratio * 10) / 10;
+        it.carb = Math.round((it.carb || 0) * ratio * 10) / 10;
+        it.fat = Math.round((it.fat || 0) * ratio * 10) / 10;
+        it.fiber = Math.round((it.fiber || 0) * ratio * 10) / 10;
+        if (it.grams > 0) it.grams = Math.max(1, Math.round(it.grams * ratio));
+        it.portion = `${desktopFmtQty(it.qty)} ${it.unit || ''}`.trim();
+        it.assumed = false;
+        paintDraftItems();
+      };
+
+      $('dm-items').querySelectorAll('.m-item-card').forEach((row) => {
+        const idx = Number(row.dataset.idx);
+        row.querySelector('[data-act="del"]')?.addEventListener('click', () => { mealDraft.items.splice(idx, 1); paintDraftItems(); });
+        row.querySelector('[data-act="minus"]')?.addEventListener('click', () => {
+          const cur = mealDraft.items[idx].qty || 1;
+          const step = cur <= 1.5 || !Number.isInteger(cur) ? 0.5 : 1;
+          scaleByQty(idx, Math.max(0.25, Math.round((cur - step) * 100) / 100));
         });
+        row.querySelector('[data-act="plus"]')?.addEventListener('click', () => {
+          const cur = mealDraft.items[idx].qty || 1;
+          const step = cur < 2 ? 0.5 : 1;
+          scaleByQty(idx, Math.round((cur + step) * 100) / 100);
+        });
+        row.querySelector('[data-f="name"]')?.addEventListener('change', (e) => { mealDraft.items[idx].name = e.target.value; });
+        row.querySelector('[data-f="unit"]')?.addEventListener('change', (e) => {
+          mealDraft.items[idx].unit = e.target.value.trim();
+          mealDraft.items[idx].portion = `${desktopFmtQty(mealDraft.items[idx].qty || 1)} ${mealDraft.items[idx].unit}`.trim();
+        });
+        row.querySelector('[data-f="qty"]')?.addEventListener('change', (e) => { scaleByQty(idx, Number(e.target.value) / mealDraft.scale); });
+        row.querySelector('[data-f="kcal"]')?.addEventListener('change', (e) => {
+          const it = mealDraft.items[idx];
+          const next = Math.max(0, Number(e.target.value || 0) / mealDraft.scale);
+          if (it.kcal > 0 && next > 0) {
+            const ratio = next / it.kcal;
+            it.carb = Math.round((it.carb || 0) * ratio * 10) / 10;
+            it.fat = Math.round((it.fat || 0) * ratio * 10) / 10;
+            if (it.grams) it.grams = Math.max(1, Math.round(it.grams * ratio));
+          }
+          it.kcal = next;
+          paintDraftItems();
+        });
+        row.querySelector('[data-f="protein"]')?.addEventListener('change', (e) => {
+          mealDraft.items[idx].protein = Math.max(0, Number(e.target.value || 0) / mealDraft.scale);
+          paintDraftItems();
+        });
+      });
+    };
+
+    paintDraftItems();
+
+    $('meal-review-box').querySelectorAll('[data-dm-scale]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        mealDraft.scale = Number(btn.dataset.dmScale) || 1;
+        $('meal-review-box').querySelectorAll('[data-dm-scale]').forEach((b) => b.classList.toggle('active', b === btn));
+        paintDraftItems();
+      });
+    });
+    $('btn-dm-add-item')?.addEventListener('click', () => {
+      mealDraft.items.push({ name: '', qty: 1, unit: 'ชิ้น', portion: '1 ชิ้น', grams: null, kcal: 0, protein: 0, carb: 0, fat: 0, fiber: 0, assumed: false });
+      paintDraftItems();
+    });
+    $('btn-dm-recalc')?.addEventListener('click', async () => {
+      const hint = ($('dm-rehint')?.value || '').trim();
+      if (!hint) return toast('กรอกรายละเอียดเพิ่มเติมก่อนครับ');
+      const curType = $('dm-type')?.value || '';
+      $('meal-review-box').innerHTML = `<div class="muted">⏳ กำลังให้ AI คำนวณใหม่ตามคำใบ้ "${esc(hint)}"…</div>`;
+      try {
+        const body = lastDesktopPhotoDataUrl
+          ? { image: lastDesktopPhotoDataUrl, mimeType: 'image/jpeg', hint, mealType: curType }
+          : { text: lastDesktopFoodText, hint, mealType: curType };
+        const nr = await api('/api/weight/estimate', { method: 'POST', body });
+        renderMealDraft(nr, lastDesktopPhotoDataUrl ? 'photo' : 'text');
+      } catch (err) { toast('❌ คำนวณใหม่ไม่สำเร็จ: ' + err.message); }
+    });
+    $('btn-cancel-meal-draft')?.addEventListener('click', closeMealModal);
+    $('btn-confirm-meal-save')?.addEventListener('click', async () => {
+      const sc = mealDraft.scale;
+      const items = mealDraft.items.filter((it) => it.name || it.kcal).map((it) => {
+        const scaledQty = it.qty != null ? Math.round(it.qty * sc * 100) / 100 : null;
+        return {
+          ...it,
+          qty: scaledQty,
+          portion: scaledQty != null && it.unit ? `${desktopFmtQty(scaledQty)} ${it.unit}`.trim() : it.portion,
+          grams: it.grams ? Math.round(it.grams * sc) : null,
+          kcal: it.kcal * sc,
+          protein: it.protein * sc,
+          carb: (it.carb || 0) * sc,
+          fat: (it.fat || 0) * sc,
+          fiber: (it.fiber || 0) * sc,
+        };
+      });
+      if (!items.length) return toast('ยังไม่มีรายการอาหารครับ');
+      const payload = {
+        title: $('dm-title')?.value || mealDraft.title,
+        mealType: $('dm-type')?.value || mealDraft.mealType,
+        items,
+        photo: mealDraft.photo || '',
+        source: mealDraft.source,
+        aiModel: mealDraft.model,
+        confidence: mealDraft.confidence,
+      };
+      try {
+        const isEdit = Boolean(mealDraft.id);
+        await api(isEdit ? `/api/weight/meals/${mealDraft.id}` : '/api/weight/meals', { method: 'POST', body: payload });
         closeMealModal();
-        toast('🍽️ บันทึกอาหารเรียบร้อย (+5 แต้ม)!');
+        toast(isEdit ? '✏️ บันทึกการแก้ไขมื้ออาหารแล้วครับ!' : '🍽️ บันทึกอาหารเรียบร้อย (+5 แต้ม)!');
         loadDashboard();
       } catch (err) { toast('❌ ' + err.message); }
     });

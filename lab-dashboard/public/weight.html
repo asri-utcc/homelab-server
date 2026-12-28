@@ -206,6 +206,26 @@
   .item { display: grid; grid-template-columns: 1fr 70px 62px 26px; gap: 6px; align-items: center; padding: 6px 0; border-top: 1px solid var(--border); }
   .item input { padding: 6px; font-size: 13px; }
   .item .x { background: none; border: 0; color: var(--rose); font-size: 16px; cursor: pointer; }
+  .item-card { border-top: 1px solid var(--border); padding: 8px 0; }
+  .item-card:first-child { border-top: 0; }
+  .item-top { display: flex; gap: 6px; align-items: center; }
+  .item-top input { flex: 1; padding: 6px 8px; font-size: 13px; font-weight: 600; }
+  .item-top .x { background: none; border: 0; color: var(--rose); font-size: 16px; cursor: pointer; padding: 4px 6px; flex: none; }
+  .item-sub { display: flex; gap: 5px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
+  .qty-box { display: inline-flex; align-items: center; gap: 2px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 9px; padding: 2px 3px; }
+  .qty-box button { width: 22px; height: 24px; border-radius: 7px; border: 0; background: rgba(148,163,184,0.16); color: var(--ink); font-weight: 800; font-size: 13px; cursor: pointer; line-height: 1; }
+  .qty-box button:active { background: rgba(16,217,152,0.35); }
+  .qty-box input.qty-in { width: 34px; padding: 3px 1px; text-align: center; font-size: 12px; font-weight: 700; border: 0; background: transparent; color: #6EE7B7; }
+  .qty-box input.unit-in { width: 48px; padding: 3px 3px; font-size: 11px; border: 0; background: transparent; color: var(--muted); }
+  .num-mini { display: inline-flex; align-items: center; gap: 2px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 9px; padding: 2px 5px; font-size: 10.5px; color: var(--muted); }
+  .num-mini input { width: 38px; padding: 3px 1px; border: 0; background: transparent; font-size: 12px; font-weight: 700; color: var(--ink); text-align: right; }
+  .tag-src { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px; background: rgba(16,217,152,0.14); border: 1px solid rgba(16,217,152,0.38); color: #6EE7B7; white-space: nowrap; }
+  .tag-src.time { background: rgba(148,163,184,0.12); border-color: var(--border); color: var(--muted); }
+  .tag-assump { display: inline-block; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 999px; background: rgba(245,176,65,0.16); color: #FDE68A; border: 1px solid rgba(245,176,65,0.35); }
+  .assump-box { background: rgba(56,189,248,0.08); border: 1px solid rgba(56,189,248,0.28); border-radius: 12px; padding: 8px 10px; margin: 8px 0; font-size: 11.5px; line-height: 1.5; color: #CBD5E1; }
+  .assump-box b { color: #7DD3FC; }
+  .warn-mini { background: rgba(245,176,65,0.1); border: 1px solid rgba(245,176,65,0.38); border-radius: 11px; padding: 7px 10px; margin: 6px 0; font-size: 11.5px; line-height: 1.45; color: #FDE68A; }
+  .meal-items-sub { display: block; font-size: 11px; color: #94A3B8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
   .preview { width: 100%; max-height: 220px; object-fit: cover; border-radius: 14px; margin-bottom: 8px; }
   .spinner { display: inline-block; width: 16px; height: 16px; border: 2px solid rgba(255,255,255,0.25); border-top-color: var(--cyan); border-radius: 50%; animation: sp 0.8s linear infinite; vertical-align: middle; }
   @keyframes sp { to { transform: rotate(360deg); } }
@@ -833,10 +853,13 @@ function render() {
   $('freqCard').style.display = D.frequent.length ? '' : 'none';
   $('freq').innerHTML = D.frequent.map((m, i) => `<button class="chip" onclick="relog(${i})">${esc(m.title)} · ${fmt(m.kcal)}</button>`).join('');
   $('mealCount').textContent = `${D.meals.length} รายการ`;
-  $('meals').innerHTML = D.meals.length ? D.meals.map((m) => `<div class="meal" onclick="editMeal(${m.id})">
+  $('meals').innerHTML = D.meals.length ? D.meals.map((m) => {
+    const portionLine = (m.items || []).slice(0, 3).map((it) => `${it.name}${it.portion ? ` (${it.portion})` : ''}`).join(' · ');
+    return `<div class="meal" onclick="editMeal(${m.id})">
       ${m.photoUrl ? `<img src="${m.photoUrl}" loading="lazy" alt="">` : `<div class="ph">${m.icon}</div>`}
-      <div class="info"><b>${esc(m.title)}</b><span class="muted">${m.icon} ${m.mealTh} · ${m.time} · P ${fmt(m.protein)} C ${fmt(m.carb)} F ${fmt(m.fat)}</span></div>
-      <div class="kc">${fmt(m.kcal)}<small>kcal</small></div></div>`).join('')
+      <div class="info"><b>${esc(m.title)}</b><span class="muted">${m.icon} ${m.mealTh} · ${m.time} · P ${fmt(m.protein)} C ${fmt(m.carb)} F ${fmt(m.fat)}</span>${portionLine ? `<span class="meal-items-sub">${esc(portionLine)}</span>` : ''}</div>
+      <div class="kc">${fmt(m.kcal)}<small>kcal</small></div></div>`;
+  }).join('')
     : '<div class="muted">ยังไม่มีบันทึก — กด 📸 ก่อนกินทุกครั้งนะครับ</div>';
 
   $('water').textContent = `${fmt(D.water)} / ${fmt(t.waterMl)} มล.`; setBar('b-water', D.water, t.waterMl);
@@ -2064,10 +2087,14 @@ function closeSheet() {
   draft = null;
 }
 
+let lastFoodText = '';
+let selectedTextMealType = '';
+
 async function analyzePhoto(file) {
   let dataUrl;
   try { dataUrl = await shrink(file); } catch (_) { return toast('อ่านรูปไม่ได้ครับ'); }
   lastPhotoDataUrl = dataUrl;
+  lastFoodText = '';
   openSheet(`<h2>📸 กำลังวิเคราะห์อาหาร…</h2><img class="preview" src="${dataUrl}"><div class="muted"><span class="spinner"></span> AI กำลังแยกรายการและประเมินแคลอรี่ (5–15 วินาที)</div>`);
   try {
     const r = await api('/api/weight/estimate', { method: 'POST', body: { image: dataUrl, mimeType: 'image/jpeg' } });
@@ -2079,74 +2106,228 @@ async function analyzePhoto(file) {
 
 async function reAnalyzeWithHint() {
   const hint = ($('reHintInput')?.value || '').trim();
-  if (!hint || !lastPhotoDataUrl) return toast('กรอกรายละเอียดเพิ่มเติมก่อนครับ');
-  openSheet(`<h2>🔄 กำลังวิเคราะห์ใหม่พร้อมคำใบ้…</h2><img class="preview" src="${lastPhotoDataUrl}"><div class="muted"><span class="spinner"></span> AI กำลังคำนวณใหม่จากคำใบ้ "${esc(hint)}"…</div>`);
-  try {
-    const r = await api('/api/weight/estimate', { method: 'POST', body: { image: lastPhotoDataUrl, mimeType: 'image/jpeg', hint } });
-    showReview(r, lastPhotoDataUrl);
-  } catch (e) {
-    toast('วิเคราะห์ซ้ำไม่สำเร็จ: ' + e.message);
+  const curMealType = $('dType')?.value || '';
+  if (!hint) return toast('กรอกรายละเอียดเพิ่มเติมก่อนครับ');
+  if (lastPhotoDataUrl) {
+    openSheet(`<h2>🔄 กำลังวิเคราะห์รูปใหม่พร้อมคำใบ้…</h2><img class="preview" src="${lastPhotoDataUrl}"><div class="muted"><span class="spinner"></span> AI กำลังคำนวณใหม่จากคำใบ้ "${esc(hint)}"…</div>`);
+    try {
+      const r = await api('/api/weight/estimate', { method: 'POST', body: { image: lastPhotoDataUrl, mimeType: 'image/jpeg', hint, mealType: curMealType } });
+      showReview(r, lastPhotoDataUrl);
+    } catch (e) {
+      toast('วิเคราะห์ซ้ำไม่สำเร็จ: ' + e.message);
+    }
+    return;
   }
+  if (lastFoodText) {
+    openSheet(`<h2>🔄 กำลังคำนวณใหม่พร้อมรายละเอียดเพิ่ม…</h2><div class="muted"><span class="spinner"></span> เมนู: "${esc(lastFoodText)}" + "${esc(hint)}"…</div>`);
+    try {
+      const r = await api('/api/weight/estimate', { method: 'POST', body: { text: lastFoodText, hint, mealType: curMealType } });
+      showReview(r, '');
+    } catch (e) {
+      toast('คำนวณใหม่ไม่สำเร็จ: ' + e.message);
+    }
+    return;
+  }
+  toast('ไม่มีข้อมูลเดิมสำหรับคำนวณใหม่ครับ');
+}
+
+function selectTextMealType(k, el) {
+  selectedTextMealType = k;
+  el.parentNode.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c === el));
 }
 
 function openText() {
-  openSheet(`<h2>⌨️ วันนี้กินอะไรครับ</h2><textarea id="foodText" rows="3" placeholder="เช่น ข้าวผัดกะเพราหมูสับ ไข่ดาว + ชาเย็นหวานน้อย"></textarea>
-    <div class="row" style="margin-top:10px"><button class="btn pri" style="flex:1" id="txtBtn" onclick="analyzeText()">ให้ AI คำนวณ</button><button class="btn ghost" onclick="manualEntry()">กรอกเอง</button></div>`);
+  selectedTextMealType = '';
+  const mtChips = [['', '🤖 จับจากข้อความ']].concat(Object.entries((D && D.mealTypes) || { breakfast: { icon: '🌅', th: 'มื้อเช้า' }, lunch: { icon: '☀️', th: 'มื้อกลางวัน' }, dinner: { icon: '🌙', th: 'มื้อเย็น' }, snack: { icon: '🍪', th: 'ของว่าง' }, drink: { icon: '🥤', th: 'เครื่องดื่ม' } }).map(([k, v]) => [k, `${v.icon} ${v.th}`]));
+  openSheet(`<h2>⌨️ วันนี้กินอะไร</h2>
+    <div class="muted" style="margin-bottom:5px;font-size:11.5px;">เลือกมื้อล่วงหน้า หรือพิมพ์บอกมื้อในข้อความได้เลย (เช่น "มื้อเช้า...")</div>
+    <div class="chips" style="margin-bottom:8px;">${mtChips.map(([k, lbl], idx) => `<button type="button" class="chip ${idx === 0 ? 'on' : ''}" onclick="selectTextMealType('${k}', this)">${lbl}</button>`).join('')}</div>
+    <textarea id="foodText" rows="3" placeholder="เช่น มื้อเช้า ขนมปังทานมข้นหวาน 1 แผ่น&#10;หรือ มื้อเที่ยง ข้าวกะเพราเนื้อสับไข่ดาว ข้าวครึ่งจาน"></textarea>
+    <div class="muted" style="margin-top:5px;font-size:11px;">💡 ยิ่งบอกจำนวนชัด (เช่น 1 แผ่น, 2 ฟอง, ครึ่งจาน, หวานน้อย) ยิ่งคำนวณแม่นและไม่เหมารวมเป็นทั้งจาน</div>
+    <div class="row" style="margin-top:10px"><button class="btn pri" style="flex:1" id="txtBtn" onclick="analyzeText()">🤖 ให้ AI คำนวณ</button><button class="btn ghost" onclick="manualEntry()">กรอกเอง</button></div>`);
   setTimeout(() => $('foodText') && $('foodText').focus(), 80);
 }
 async function analyzeText() {
   const text = $('foodText').value.trim();
   if (!text) return;
-  $('txtBtn').disabled = true; $('txtBtn').innerHTML = '<span class="spinner"></span> กำลังคำนวณ…';
-  try { const r = await api('/api/weight/estimate', { method: 'POST', body: { text } }); showReview(r, ''); }
-  catch (e) { toast(e.message); $('txtBtn').disabled = false; $('txtBtn').textContent = 'ให้ AI คำนวณ'; }
+  lastFoodText = text;
+  lastPhotoDataUrl = '';
+  $('txtBtn').disabled = true; $('txtBtn').innerHTML = '<span class="spinner"></span> กำลังคำนวณอย่างละเอียด…';
+  try {
+    const body = selectedTextMealType ? { text, mealType: selectedTextMealType } : { text };
+    const r = await api('/api/weight/estimate', { method: 'POST', body });
+    showReview(r, '');
+  } catch (e) {
+    toast(e.message); $('txtBtn').disabled = false; $('txtBtn').textContent = '🤖 ให้ AI คำนวณ';
+  }
 }
-function manualEntry() { showReview({ title: '', items: [{ name: '', kcal: 0, protein: 0, carb: 0, fat: 0 }], tip: '' }, ''); }
+function manualEntry() { lastFoodText = ''; lastPhotoDataUrl = ''; showReview({ title: '', items: [{ name: '', qty: 1, unit: 'จาน', portion: '1 จาน', grams: null, kcal: 0, protein: 0, carb: 0, fat: 0 }], tip: '' }, ''); }
 
 function guessType() { const h = new Date().getHours(); return h >= 5 && h < 10 ? 'breakfast' : h >= 11 && h < 14 ? 'lunch' : h >= 17 && h < 21 ? 'dinner' : 'snack'; }
 
+function mealTypeSourceBadge(src) {
+  if (src === 'text') return '<span class="tag-src">✨ จับจากข้อความ</span>';
+  if (src === 'user') return '<span class="tag-src">✅ ตามที่เลือก</span>';
+  if (src === 'ai') return '<span class="tag-src">🤖 AI จับมื้อ</span>';
+  if (src === 'time') return '<span class="tag-src time">🕒 เดาจากเวลา</span>';
+  return '';
+}
+
 function showReview(r, preview, existing = null) {
-  draft = { photo: r.photo || '', items: (r.items || []).map((x) => ({ ...x })), title: r.title || '', confidence: r.confidence, model: r.model, source: preview ? 'photo' : (r.model ? 'text' : 'manual'),
-    mealType: existing ? existing.mealType : guessType(), id: existing ? existing.id : null, scale: 1 };
+  const resolvedMealType = existing ? existing.mealType : ((r && r.mealType) || guessType());
+  draft = {
+    photo: r.photo || '',
+    items: (r.items || []).map((x) => ({
+      ...x,
+      qty: x.qty != null && Number(x.qty) > 0 ? Number(x.qty) : null,
+      unit: x.unit || '',
+      grams: x.grams != null ? Number(x.grams) : null,
+      kcal: Number(x.kcal || 0),
+      protein: Number(x.protein || 0),
+      carb: Number(x.carb || 0),
+      fat: Number(x.fat || 0),
+      fiber: Number(x.fiber || 0),
+      assumed: Boolean(x.assumed),
+    })),
+    title: r.title || '',
+    confidence: r.confidence,
+    model: r.model,
+    source: existing ? existing.source : (preview ? 'photo' : (r.model ? 'text' : 'manual')),
+    mealType: resolvedMealType,
+    mealTypeSource: existing ? '' : (r.mealTypeSource || ''),
+    id: existing ? existing.id : null,
+    scale: 1,
+  };
   const types = Object.entries(D.mealTypes).map(([k, v]) => `<option value="${k}" ${k === draft.mealType ? 'selected' : ''}>${v.icon} ${v.th}</option>`).join('');
-  openSheet(`<h2>${existing ? '✏️ แก้ไขมื้อ' : '🍽️ ตรวจสอบก่อนบันทึก'}</h2>
+  const canReAnalyze = !existing && Boolean((preview && lastPhotoDataUrl) || (!preview && lastFoodText));
+  const hintPlaceholder = preview
+    ? 'บอกเพิ่ม เช่น "ข้าวครึ่งจาน / ไม่ใส่น้ำตาล"'
+    : 'แก้/บอกเพิ่ม เช่น "เป็นแผ่นหนา 2 แผ่น / ทาเนยด้วย"';
+  const assumptions = Array.isArray(r.assumptions) ? r.assumptions : [];
+  const warnings = Array.isArray(r.warnings) ? r.warnings : [];
+  openSheet(`<h2>${existing ? '✏️ แก้ไขมื้อ' : '🍽️ ตรวจสอบปริมาณและแคลอรีก่อนบันทึก'}</h2>
     ${preview ? `<img class="preview" src="${preview}">` : ''}
-    ${preview && !existing && lastPhotoDataUrl ? `<div class="row" style="margin-bottom:8px;flex-wrap:nowrap;"><input id="reHintInput" placeholder='บอกเพิ่ม เช่น "ข้าวครึ่งจาน / ไม่ใส่น้ำตาล"'><button type="button" class="btn sm cy" style="flex:none;" onclick="reAnalyzeWithHint()">🔄 คำนวณใหม่</button></div>` : ''}
-    ${r.isFood === false ? '<div class="card warn">AI คิดว่ารูปนี้อาจไม่ใช่อาหาร — ตรวจสอบรายการด้านล่างครับ</div>' : ''}
+    ${canReAnalyze ? `<div class="row" style="margin-bottom:8px;flex-wrap:nowrap;"><input id="reHintInput" placeholder='${hintPlaceholder}'><button type="button" class="btn sm cy" style="flex:none;" onclick="reAnalyzeWithHint()">🔄 คำนวณใหม่</button></div>` : ''}
+    ${r.isFood === false ? '<div class="card warn">AI คิดว่ารูปนี้อาจไม่ใช่อาหาร — ตรวจสอบรายการด้านล่าง</div>' : ''}
     <input id="dTitle" value="${esc(draft.title)}" placeholder="ชื่อมื้อ">
-    <div class="row" style="margin:8px 0"><select id="dType" style="flex:1">${types}</select>
-      ${draft.confidence != null ? `<span class="muted">ความมั่นใจ AI ${Math.round(draft.confidence * 100)}%</span>` : ''}</div>
-    <div class="muted">กินจริงเท่าไหร่ของที่เห็น?</div>
-    <div class="chips" style="margin:6px 0">${[0.5, 0.75, 1, 1.25, 1.5, 2].map((s) => `<button class="chip ${s === 1 ? 'on' : ''}" onclick="setScale(${s}, this)">${s === 1 ? 'ทั้งหมด' : '×' + s}</button>`).join('')}</div>
-    <div class="item muted" style="border:0"><span>รายการ</span><span>kcal</span><span>โปรตีน</span><span></span></div>
+    <div class="row" style="margin:8px 0;align-items:center;"><select id="dType" style="flex:1">${types}</select>
+      ${mealTypeSourceBadge(draft.mealTypeSource)}
+      ${draft.confidence != null ? `<span class="muted" style="font-size:11.5px;">มั่นใจ ${Math.round(draft.confidence * 100)}%</span>` : ''}</div>
+    ${assumptions.length ? `<div class="assump-box"><b>🔎 AI ตีความปริมาณดังนี้ (ปรับจำนวนแต่ละชิ้นได้ด้านล่าง):</b><br>${assumptions.map((a) => `• ${esc(a)}`).join('<br>')}</div>` : ''}
+    ${warnings.length ? `<div class="warn-mini">⚠️ ${warnings.map((w) => esc(w)).join('<br>⚠️ ')}</div>` : ''}
+    <div class="muted" style="font-size:11.5px;">สัดส่วนทั้งมื้อ (ถ้าแบ่งกินกับคนอื่น):</div>
+    <div class="chips" style="margin:6px 0">${[0.5, 0.75, 1, 1.25, 1.5, 2].map((s) => `<button type="button" class="chip ${s === 1 ? 'on' : ''}" onclick="setScale(${s}, this)">${s === 1 ? 'ทั้งหมด' : '×' + s}</button>`).join('')}</div>
     <div id="dItems"></div>
-    <button class="btn sm ghost" onclick="addItem()">+ เพิ่มรายการ</button>
+    <button type="button" class="btn sm ghost" style="margin-top:6px" onclick="addItem()">+ เพิ่มรายการ</button>
     <div class="card" style="margin-top:8px" id="dTotal"></div>
     ${r.foodOrderTip ? `<div class="tip" style="margin-bottom:6px;color:#7DD3FC">🥗 <b>ลำดับการกิน (GLP-1):</b> ${esc(r.foodOrderTip)}</div>` : ''}
     ${r.tip ? `<div class="tip" style="margin-bottom:10px">💡 ${esc(r.tip)}</div>` : ''}
-    <div class="row"><button class="btn pri" style="flex:1" onclick="saveDraft()">💾 บันทึกมื้อนี้</button>
-      ${existing ? `<button class="btn" style="color:var(--rose)" onclick="deleteMeal(${existing.id})">ลบ</button>` : ''}<button class="btn ghost" onclick="closeSheet()">ยกเลิก</button></div>`);
+    <div class="row"><button type="button" class="btn pri" style="flex:1" onclick="saveDraft()">💾 บันทึกมื้อนี้</button>
+      ${existing ? `<button type="button" class="btn" style="color:var(--rose)" onclick="deleteMeal(${existing.id})">ลบ</button>` : ''}<button type="button" class="btn ghost" onclick="closeSheet()">ยกเลิก</button></div>`);
   renderItems();
 }
+
+function fmtQtyDisp(q) {
+  if (q == null || !Number.isFinite(Number(q))) return '';
+  const r = Math.round(Number(q) * 100) / 100;
+  return Number.isInteger(r) ? String(r) : String(r);
+}
+
+function scaleItemByQty(i, newQty) {
+  const it = draft.items[i];
+  const next = Number(newQty);
+  if (!it || !Number.isFinite(next) || next <= 0) return;
+  const oldQty = it.qty != null && it.qty > 0 ? it.qty : 1;
+  const ratio = next / oldQty;
+  it.qty = Math.round(next * 100) / 100;
+  it.kcal = Math.round(it.kcal * ratio * 10) / 10;
+  it.protein = Math.round(it.protein * ratio * 10) / 10;
+  it.carb = Math.round((it.carb || 0) * ratio * 10) / 10;
+  it.fat = Math.round((it.fat || 0) * ratio * 10) / 10;
+  it.fiber = Math.round((it.fiber || 0) * ratio * 10) / 10;
+  if (it.grams != null && it.grams > 0) it.grams = Math.max(1, Math.round(it.grams * ratio));
+  it.portion = `${fmtQtyDisp(it.qty)}${it.unit ? ` ${it.unit}` : ''}`.trim();
+  it.assumed = false;
+  renderItems();
+}
+
+function stepItemQty(i, dir) {
+  const it = draft.items[i];
+  if (!it) return;
+  const cur = it.qty != null && it.qty > 0 ? it.qty : 1;
+  const step = cur <= 1.5 || !Number.isInteger(cur) ? 0.5 : 1;
+  const next = dir > 0 ? (cur < 1 ? cur + 0.5 : cur + (cur < 2 ? 0.5 : 1)) : Math.max(0.25, cur - step);
+  scaleItemByQty(i, Math.round(next * 100) / 100);
+}
+
 function renderItems() {
-  $('dItems').innerHTML = draft.items.map((it, i) => `<div class="item">
-    <div><input value="${esc(it.name)}" onchange="draft.items[${i}].name=this.value" placeholder="ชื่ออาหาร">${it.portion ? `<span class="muted">${esc(it.portion)}${it.grams ? ` · ${it.grams} ก.` : ''}</span>` : ''}</div>
-    <input type="number" inputmode="numeric" value="${Math.round(it.kcal * draft.scale)}" onchange="setItem(${i},'kcal',this.value)">
-    <input type="number" inputmode="decimal" value="${Math.round(it.protein * draft.scale)}" onchange="setItem(${i},'protein',this.value)">
-    <button class="x" onclick="draft.items.splice(${i},1);renderItems()">✕</button></div>`).join('');
+  $('dItems').innerHTML = draft.items.map((it, i) => {
+    const qtyVal = it.qty != null && it.qty > 0 ? it.qty : 1;
+    const gDisp = it.grams ? Math.round(it.grams * draft.scale) : null;
+    return `<div class="item-card">
+      <div class="item-top">
+        <input value="${esc(it.name)}" onchange="draft.items[${i}].name=this.value" placeholder="ชื่ออาหาร">
+        ${it.assumed ? '<span class="tag-assump">เดาปริมาณ</span>' : ''}
+        <button type="button" class="x" onclick="draft.items.splice(${i},1);renderItems()">✕</button>
+      </div>
+      <div class="item-sub">
+        <div class="qty-box" title="ปรับจำนวนรายการนี้ แคลอรีและกรัมจะปรับตามอัตโนมัติ">
+          <button type="button" onclick="stepItemQty(${i},-1)">−</button>
+          <input class="qty-in" type="number" step="0.25" min="0.25" inputmode="decimal" value="${fmtQtyDisp(qtyVal * draft.scale)}" onchange="scaleItemByQty(${i}, Number(this.value)/draft.scale)">
+          <button type="button" onclick="stepItemQty(${i},1)">+</button>
+          <input class="unit-in" value="${esc(it.unit || it.portion || 'ชิ้น')}" onchange="draft.items[${i}].unit=this.value.trim();draft.items[${i}].portion=(fmtQtyDisp(draft.items[${i}].qty||1)+' '+this.value.trim()).trim();" placeholder="หน่วย">
+        </div>
+        ${gDisp ? `<span class="muted" style="font-size:11px;">≈${gDisp} ก.</span>` : ''}
+        <div class="num-mini" style="margin-left:auto;">
+          <input type="number" inputmode="numeric" value="${Math.round(it.kcal * draft.scale)}" onchange="setItem(${i},'kcal',this.value)">
+          <span>kcal</span>
+        </div>
+        <div class="num-mini">
+          <span style="color:var(--emerald)">P</span>
+          <input type="number" style="width:32px" inputmode="decimal" value="${Math.round(it.protein * draft.scale * 10) / 10}" onchange="setItem(${i},'protein',this.value)">
+        </div>
+      </div>
+    </div>`;
+  }).join('');
   const tot = draft.items.reduce((a, it) => ({ kcal: a.kcal + it.kcal, p: a.p + it.protein, c: a.c + (it.carb || 0), f: a.f + (it.fat || 0) }), { kcal: 0, p: 0, c: 0, f: 0 });
   const k = tot.kcal * draft.scale;
   const after = D.remainingKcal + (draft.id ? (D.meals.find((m) => m.id === draft.id) || {}).kcal || 0 : 0) - k;
   $('dTotal').innerHTML = `<b style="font-size:18px">${fmt(k)} kcal</b> · โปรตีน ${fmt(tot.p * draft.scale)} ก. · คาร์บ ${fmt(tot.c * draft.scale)} · ไขมัน ${fmt(tot.f * draft.scale)}
-    <div class="muted">${after >= 0 ? `หลังมื้อนี้ยังเหลือ ${fmt(after)} kcal วันนี้` : `มื้อนี้จะทำให้เกินเป้าวันนี้ ${fmt(-after)} kcal — ลองกินข้าวครึ่งเดียวหรือเหลือน้ำแกงไว้ครับ`}</div>`;
+    <div class="muted">${after >= 0 ? `หลังมื้อนี้ยังเหลือ ${fmt(after)} kcal วันนี้` : `มื้อนี้จะทำให้เกินเป้าวันนี้ ${fmt(-after)} kcal — ลองลดปริมาณหรือปรับจำนวนด้านบนได้ครับ`}</div>`;
 }
-function setItem(i, key, v) { draft.items[i][key] = Number(v || 0) / draft.scale; if (key === 'kcal' && !draft.items[i].protein) draft.items[i].protein = 0; renderItems(); }
+function setItem(i, key, v) {
+  const it = draft.items[i];
+  const nextVal = Math.max(0, Number(v || 0) / draft.scale);
+  if (key === 'kcal' && it.kcal > 0 && nextVal > 0) {
+    const ratio = nextVal / it.kcal;
+    it.carb = Math.round((it.carb || 0) * ratio * 10) / 10;
+    it.fat = Math.round((it.fat || 0) * ratio * 10) / 10;
+    it.fiber = Math.round((it.fiber || 0) * ratio * 10) / 10;
+    if (it.grams) it.grams = Math.max(1, Math.round(it.grams * ratio));
+  }
+  it[key] = nextVal;
+  if (key === 'kcal' && !it.protein) it.protein = 0;
+  renderItems();
+}
 function setScale(s, el) { draft.scale = s; el.parentNode.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c === el)); renderItems(); }
-function addItem() { draft.items.push({ name: '', kcal: 0, protein: 0, carb: 0, fat: 0 }); renderItems(); }
+function addItem() { draft.items.push({ name: '', qty: 1, unit: 'ชิ้น', portion: '1 ชิ้น', grams: null, kcal: 0, protein: 0, carb: 0, fat: 0, fiber: 0, assumed: false }); renderItems(); }
 async function saveDraft() {
   const sc = draft.scale;
-  const items = draft.items.filter((it) => it.name || it.kcal).map((it) => ({ ...it, kcal: it.kcal * sc, protein: it.protein * sc, carb: (it.carb || 0) * sc, fat: (it.fat || 0) * sc, fiber: (it.fiber || 0) * sc,
-    grams: it.grams ? Math.round(it.grams * sc) : null, portion: sc === 1 ? it.portion : `${it.portion || ''} (×${sc})`.trim() }));
+  const items = draft.items.filter((it) => it.name || it.kcal).map((it) => {
+    const scaledQty = it.qty != null ? Math.round(it.qty * sc * 100) / 100 : null;
+    const basePortion = scaledQty != null && it.unit ? `${fmtQtyDisp(scaledQty)} ${it.unit}`.trim() : (sc === 1 ? it.portion : `${it.portion || ''} (×${sc})`.trim());
+    return {
+      ...it,
+      qty: scaledQty,
+      kcal: it.kcal * sc,
+      protein: it.protein * sc,
+      carb: (it.carb || 0) * sc,
+      fat: (it.fat || 0) * sc,
+      fiber: (it.fiber || 0) * sc,
+      grams: it.grams ? Math.round(it.grams * sc) : null,
+      portion: basePortion,
+    };
+  });
   if (!items.length) return toast('ยังไม่มีรายการอาหาร');
   const body = { title: $('dTitle').value, mealType: $('dType').value, items, photo: draft.photo, source: draft.source, aiModel: draft.model, confidence: draft.confidence };
   try {

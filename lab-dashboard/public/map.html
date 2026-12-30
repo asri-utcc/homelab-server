@@ -10,7 +10,7 @@
 <link rel="stylesheet" href="/vendor/maplibre/maplibre-gl.css">
 <script src="/vendor/maplibre/maplibre-gl.js"></script>
 <script type="importmap">{"imports":{"three":"/vendor/three/three.module.js"}}</script>
-<script src="/map-3d-engine.js?v=20261230-2"></script>
+<script src="/map-3d-engine.js?v=20261230-8"></script>
 <script src="/lab-ux.js?v=20261216-1" defer></script>
 <script src="/map-guide-modal.js?v=20261227-1" defer></script>
 <style>
@@ -99,9 +99,10 @@
   .b3d-swatch { width: 20px; height: 20px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; }
   .b3d-swatch.active { border-color: #fff; transform: scale(1.14); }
   .hud-3d-select {
+    pointer-events: auto; flex: 0 0 auto; min-width: 132px;
     background: rgba(10, 17, 29, 0.90); color: var(--ink); border: 1px solid var(--line-hi);
     border-radius: 999px; padding: 4px 10px; font-size: 11.5px; font-weight: 700; cursor: pointer;
-    outline: none; max-width: 170px;
+    outline: none; max-width: 185px;
   }
   /* ── Turn-by-Turn 3D Cockpit Navigation Banner ───────────────────────── */
   .nav3d-banner {
@@ -543,6 +544,7 @@
   <button type="button" class="hud-3d-chip" id="b3d-orbit" title="หมุนชมเมือง 360°">🔄 หมุน</button>
   <button type="button" class="hud-3d-chip" id="b3d-radius" title="แสดงขอบเขตรัศมี 3 กม. รอบบ้าน">⭕ 3 กม.</button>
   <button type="button" class="hud-3d-chip" id="b3d-rueso" title="บินกลับมาบ้านรือเสาะ">🏠 บ้าน</button>
+  <button type="button" class="hud-3d-chip" id="b3d-place-new" title="จิ้มจุดว่างบนแผนที่ 3D เพื่อสร้างตึก/บ้านใหม่เอง">🏗️ สร้างตึก</button>
   <button type="button" class="hud-3d-chip" id="b3d-demo" title="ขับรถ 3D นำทางจำลองผ่านตัวเมืองรือเสาะ">🚗 ขับจำลอง</button>
 </div>
 

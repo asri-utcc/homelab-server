@@ -1,8 +1,10 @@
-/* Personal Map OS — Three.js Real 3D Architectural City Layer
- * Renders ALL 2,584 Rueso buildings with pitched hip/gable/thai/dome roofs,
- * procedural textured Thai facades + glowing night windows, shophouse awnings,
- * tropical trees, Blender-crafted Hero GLB landmarks, and a 3D Navigation SUV.
- * Runs in <15 WebGL draw calls at 60 FPS inside MapLibre GL Custom Layer.
+/* Personal Map OS — Three.js Real 3D Architectural City Layer v2 (Phase 3.5 + Phase 4)
+ * - Solid DoubleSide pitched hip/gable/thai/dome roofs with white overhanging fascia & ridge caps
+ * - True 2026 Google Satellite sampled roof colors (`properties.rc`) for every building in Rueso
+ * - High-res 1024x512 procedural Thai architectural facade atlas + warm glowing night windows
+ * - Blender-crafted Hero GLB landmarks (incl. accurate User Red-Roof Home + Attached House v2)
+ * - Phase 4 Dynamic Regional 3D Tile Streaming across Southern Thailand (Narathiwat, Yala, Pattani,
+ *   Sungai Kolok, Hat Yai) with LRU tile memory management for smooth mobile 60 FPS!
  */
 import * as THREE from 'three';
 import { GLTFLoader } from '/vendor/three/addons/loaders/GLTFLoader.js';
@@ -10,7 +12,6 @@ import { GLTFLoader } from '/vendor/three/addons/loaders/GLTFLoader.js';
 const ORIGIN_LNG = 101.5161127;
 const ORIGIN_LAT = 6.38614;
 
-// Deterministic hash from building ID string
 function hashStr(s) {
   let h = 2166136261 >>> 0;
   for (let i = 0; i < s.length; i++) {
@@ -25,9 +26,9 @@ function hexToRgb01(hex) {
   return [c.r, c.g, c.b];
 }
 
-// ── Procedural Canvas Textures (Zero external images, instant load) ─────────
+// ── High-Detail 1024x512 Procedural Thai Architectural Facade Atlas ─────────
 function createFacadeAtlas() {
-  const W = 512, H = 256;
+  const W = 1024, H = 512;
   const colCanvas = document.createElement('canvas');
   colCanvas.width = W; colCanvas.height = H;
   const ctx = colCanvas.getContext('2d');
@@ -38,117 +39,167 @@ function createFacadeAtlas() {
   ectx.fillStyle = '#000000';
   ectx.fillRect(0, 0, W, H);
 
-  // 4 horizontal style bands (each 128px wide, representing ~6m wide x 2 floors tall)
-  // Band 0 (0..128): Thai House (plaster + sliding glass windows)
-  // Band 1 (128..256): Thai Shophouse (ground storefront + upper balcony windows)
-  // Band 2 (256..384): Civic / School / Hospital (vertical columns + wide windows)
-  // Band 3 (384..512): Mosque / Heritage (clean arches + emerald trim)
-
+  // 4 style bands (each 256px wide x 512px tall = ~7m wide x 2 floors tall)
   const bands = [
-    { x: 0, base: '#eceae2', trim: '#d5d0c4', winFrame: '#334155', winGlass: '#4c7596', glow: '#ffd07a', style: 'house' },
-    { x: 128, base: '#e5e7eb', trim: '#cbd5e1', winFrame: '#1e293b', winGlass: '#3b6a8c', glow: '#ffdf8e', style: 'shophouse' },
-    { x: 256, base: '#f1f5f9', trim: '#cbd5e1', winFrame: '#475569', winGlass: '#4f8cb0', glow: '#bfe8ff', style: 'civic' },
-    { x: 384, base: '#f7f5ee', trim: '#10b981', winFrame: '#0f766e', winGlass: '#2e6f68', glow: '#ffe08a', style: 'mosque' }
+    { x: 0, base: '#f3efe6', shadow: '#dfd8ca', trim: '#ffffff', frame: '#2a2d34', glass: '#3e6889', glow: '#ffd480', style: 'house' },
+    { x: 256, base: '#eceef2', shadow: '#d2d8e2', trim: '#f8fafc', frame: '#1e293b', glass: '#366080', glow: '#ffe194', style: 'shophouse' },
+    { x: 512, base: '#f4f6f9', shadow: '#d8e0ea', trim: '#ffffff', frame: '#3b4a5e', glass: '#467fa5', glow: '#c8ecff', style: 'civic' },
+    { x: 768, base: '#f9f7f0', shadow: '#e4dfd1', trim: '#10b981', frame: '#0f766e', glass: '#296860', glow: '#ffe290', style: 'mosque' }
   ];
 
   for (const b of bands) {
+    // Base plaster with subtle vertical ambient occlusion gradient per floor
     ctx.fillStyle = b.base;
-    ctx.fillRect(b.x, 0, 128, H);
+    ctx.fillRect(b.x, 0, 256, H);
 
-    // Subtle horizontal plaster texture & floor slabs
+    for (const fy of [0, 256]) {
+      const g = ctx.createLinearGradient(0, fy, 0, fy + 256);
+      g.addColorStop(0, 'rgba(0,0,0,0.11)');
+      g.addColorStop(0.14, 'rgba(0,0,0,0.0)');
+      g.addColorStop(0.88, 'rgba(0,0,0,0.0)');
+      g.addColorStop(1, 'rgba(0,0,0,0.09)');
+      ctx.fillStyle = g;
+      ctx.fillRect(b.x, fy, 256, 256);
+    }
+
+    // Architectural concrete floor slabs & cornice ledges
     ctx.fillStyle = b.trim;
-    ctx.fillRect(b.x, 0, 128, 8);
-    ctx.fillRect(b.x, 124, 128, 9);
-    ctx.fillRect(b.x, 246, 128, 10);
+    ctx.fillRect(b.x, 0, 256, 14);
+    ctx.fillRect(b.x, 248, 256, 16);
+    ctx.fillRect(b.x, 496, 256, 16);
+    ctx.fillStyle = b.shadow;
+    ctx.fillRect(b.x, 14, 256, 6);
+    ctx.fillRect(b.x, 264, 256, 6);
+
+    // Subtle corner pilasters
+    ctx.fillStyle = b.trim;
+    ctx.fillRect(b.x, 0, 10, H);
+    ctx.fillRect(b.x + 246, 0, 10, H);
 
     if (b.style === 'house') {
-      // 2 floors, 2 windows per band
-      for (const fy of [24, 150]) {
-        for (const wx of [16, 72]) {
-          // Window recess & frame
-          ctx.fillStyle = b.winFrame;
-          ctx.fillRect(b.x + wx - 2, fy - 2, 44, 62);
-          ctx.fillStyle = b.winGlass;
-          ctx.fillRect(b.x + wx + 2, fy + 2, 36, 54);
-          // Glass mullion cross
-          ctx.fillStyle = b.winFrame;
-          ctx.fillRect(b.x + wx + 19, fy + 2, 2, 54);
-          ctx.fillRect(b.x + wx + 2, fy + 34, 36, 2);
-          // Sill
+      // Lower wainscot band on ground floor
+      ctx.fillStyle = b.shadow;
+      ctx.fillRect(b.x + 10, 430, 236, 66);
+      // 2 floors x 2 realistic Thai sliding glass windows with white rain-hoods & sills
+      for (const fy of [52, 304]) {
+        for (const wx of [30, 142]) {
+          // Rain drip hood + shadow
           ctx.fillStyle = '#ffffff';
-          ctx.fillRect(b.x + wx - 4, fy + 58, 48, 4);
-          // Warm interior glow (varying brightness per pane)
-          ectx.fillStyle = (wx === 16 || fy === 150) ? b.glow : '#443318';
-          ectx.fillRect(b.x + wx + 3, fy + 3, 15, 30);
-          ectx.fillRect(b.x + wx + 22, fy + 3, 15, 30);
+          ctx.fillRect(b.x + wx - 8, fy - 12, 98, 10);
+          ctx.fillStyle = 'rgba(0,0,0,0.18)';
+          ctx.fillRect(b.x + wx - 6, fy - 2, 94, 6);
+          // Bronze aluminum frame
+          ctx.fillStyle = b.frame;
+          ctx.fillRect(b.x + wx - 3, fy + 2, 88, 114);
+          // Reflective glass panes
+          const gg = ctx.createLinearGradient(0, fy, 0, fy + 114);
+          gg.addColorStop(0, '#2a4c68');
+          gg.addColorStop(0.5, b.glass);
+          gg.addColorStop(1, '#5d8eb0');
+          ctx.fillStyle = gg;
+          ctx.fillRect(b.x + wx + 3, fy + 8, 76, 102);
+          // Mullions
+          ctx.fillStyle = b.frame;
+          ctx.fillRect(b.x + wx + 39, fy + 8, 4, 102);
+          ctx.fillRect(b.x + wx + 3, fy + 70, 76, 3);
+          // White window sill
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(b.x + wx - 7, fy + 116, 96, 8);
+          // Warm interior night glow (varied per room so city looks alive!)
+          const lit = (wx === 30 || fy === 304);
+          ectx.fillStyle = lit ? b.glow : '#3a2b14';
+          ectx.fillRect(b.x + wx + 6, fy + 12, 30, 54);
+          ectx.fillRect(b.x + wx + 45, fy + 12, 30, 54);
+          ectx.fillStyle = lit ? '#e5aa52' : '#261b0c';
+          ectx.fillRect(b.x + wx + 6, fy + 76, 30, 30);
+          ectx.fillRect(b.x + wx + 45, fy + 76, 30, 30);
         }
       }
     } else if (b.style === 'shophouse') {
-      // Upper floor: Thai balcony railing + twin glass doors
-      ctx.fillStyle = '#64748b';
-      ctx.fillRect(b.x + 6, 14, 116, 102);
-      ctx.fillStyle = b.winGlass;
-      ctx.fillRect(b.x + 14, 22, 44, 72);
-      ctx.fillRect(b.x + 70, 22, 44, 72);
-      // Balcony vertical bars
+      // Upper floor: Thai shophouse balcony + twin glass doors + railing
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillRect(b.x + 14, 30, 228, 206);
+      ctx.fillStyle = b.frame;
+      ctx.fillRect(b.x + 26, 44, 92, 146);
+      ctx.fillRect(b.x + 138, 44, 92, 146);
+      ctx.fillStyle = b.glass;
+      ctx.fillRect(b.x + 32, 50, 80, 134);
+      ctx.fillRect(b.x + 144, 50, 80, 134);
+      // Balcony steel rail
       ctx.fillStyle = '#1e293b';
-      ctx.fillRect(b.x + 6, 86, 116, 4);
-      for (let rx = 10; rx < 120; rx += 10) ctx.fillRect(b.x + rx, 86, 2, 30);
+      ctx.fillRect(b.x + 14, 168, 228, 7);
+      for (let rx = 20; rx < 238; rx += 16) ctx.fillRect(b.x + rx, 172, 4, 64);
       ectx.fillStyle = b.glow;
-      ectx.fillRect(b.x + 16, 24, 40, 56);
-      ectx.fillRect(b.x + 72, 24, 40, 56);
+      ectx.fillRect(b.x + 34, 52, 76, 110);
+      ectx.fillRect(b.x + 146, 52, 76, 110);
 
-      // Ground floor: Bright Thai shopfront / shutter
-      ctx.fillStyle = '#334155';
-      ctx.fillRect(b.x + 8, 140, 112, 106);
-      ctx.fillStyle = '#6fa2be';
-      ctx.fillRect(b.x + 14, 152, 100, 88);
-      // Shop signage stripe
-      ctx.fillStyle = '#f59e0b';
-      ctx.fillRect(b.x + 8, 134, 112, 14);
-      ectx.fillStyle = '#fff0b8';
-      ectx.fillRect(b.x + 16, 154, 96, 82);
+      // Ground floor: Bright Thai shopfront + sign fascia
+      ctx.fillStyle = '#0f766e';
+      ctx.fillRect(b.x + 14, 272, 228, 30);
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(b.x + 28, 282, 120, 10);
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(b.x + 18, 308, 220, 184);
+      ctx.fillStyle = '#6da2c2';
+      ctx.fillRect(b.x + 28, 320, 200, 164);
+      // Glass vertical dividers
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(b.x + 94, 320, 5, 164);
+      ctx.fillRect(b.x + 162, 320, 5, 164);
+      ectx.fillStyle = '#fff1be';
+      ectx.fillRect(b.x + 32, 324, 58, 156);
+      ectx.fillRect(b.x + 102, 324, 56, 156);
+      ectx.fillRect(b.x + 170, 324, 54, 156);
     } else if (b.style === 'civic') {
-      // Vertical concrete pilasters + horizontal ribbon windows
-      for (const fy of [26, 152]) {
-        ctx.fillStyle = b.winFrame;
-        ctx.fillRect(b.x + 10, fy, 108, 60);
-        ctx.fillStyle = b.winGlass;
-        ctx.fillRect(b.x + 14, fy + 4, 100, 52);
-        // Pilasters
+      // School / Hospital / Civic wide ribbon windows + vertical columns
+      for (const fy of [52, 304]) {
+        ctx.fillStyle = b.frame;
+        ctx.fillRect(b.x + 20, fy, 216, 118);
+        ctx.fillStyle = b.glass;
+        ctx.fillRect(b.x + 28, fy + 8, 200, 102);
+        // Center column
         ctx.fillStyle = b.base;
-        ctx.fillRect(b.x + 60, fy - 4, 8, 68);
+        ctx.fillRect(b.x + 120, fy - 8, 16, 134);
+        // Window mullions
+        ctx.fillStyle = b.frame;
+        ctx.fillRect(b.x + 74, fy + 8, 4, 102);
+        ctx.fillRect(b.x + 178, fy + 8, 4, 102);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(b.x + 16, fy + 118, 224, 8);
         ectx.fillStyle = b.glow;
-        ectx.fillRect(b.x + 16, fy + 6, 42, 46);
-        ectx.fillRect(b.x + 70, fy + 6, 42, 46);
+        ectx.fillRect(b.x + 30, fy + 12, 86, 94);
+        ectx.fillRect(b.x + 140, fy + 12, 86, 94);
       }
     } else if (b.style === 'mosque') {
-      // Emerald ornamental band + arched windows
+      // Emerald Islamic trim + pointed arch windows
       ctx.fillStyle = '#0d9488';
-      ctx.fillRect(b.x, 120, 128, 14);
-      for (const fy of [26, 154]) {
-        for (const wx of [22, 76]) {
-          ctx.fillStyle = b.winFrame;
+      ctx.fillRect(b.x, 240, 256, 28);
+      ctx.fillStyle = '#eab308';
+      ctx.fillRect(b.x, 236, 256, 5);
+      ctx.fillRect(b.x, 268, 256, 5);
+      for (const fy of [52, 308]) {
+        for (const wx of [44, 152]) {
+          ctx.fillStyle = b.frame;
           ctx.beginPath();
-          ctx.arc(b.x + wx + 16, fy + 16, 17, Math.PI, 0);
-          ctx.lineTo(b.x + wx + 33, fy + 70);
-          ctx.lineTo(b.x + wx - 1, fy + 70);
+          ctx.arc(b.x + wx + 30, fy + 32, 34, Math.PI, 0);
+          ctx.lineTo(b.x + wx + 64, fy + 136);
+          ctx.lineTo(b.x + wx - 4, fy + 136);
           ctx.closePath();
           ctx.fill();
 
-          ctx.fillStyle = b.winGlass;
+          ctx.fillStyle = b.glass;
           ctx.beginPath();
-          ctx.arc(b.x + wx + 16, fy + 17, 13, Math.PI, 0);
-          ctx.lineTo(b.x + wx + 29, fy + 66);
-          ctx.lineTo(b.x + wx + 3, fy + 66);
+          ctx.arc(b.x + wx + 30, fy + 34, 26, Math.PI, 0);
+          ctx.lineTo(b.x + wx + 56, fy + 128);
+          ctx.lineTo(b.x + wx + 4, fy + 128);
           ctx.closePath();
           ctx.fill();
 
           ectx.fillStyle = b.glow;
           ectx.beginPath();
-          ectx.arc(b.x + wx + 16, fy + 17, 12, Math.PI, 0);
-          ectx.lineTo(b.x + wx + 28, fy + 65);
-          ectx.lineTo(b.x + wx + 4, fy + 65);
+          ectx.arc(b.x + wx + 30, fy + 34, 24, Math.PI, 0);
+          ectx.lineTo(b.x + wx + 54, fy + 126);
+          ectx.lineTo(b.x + wx + 6, fy + 126);
           ectx.closePath();
           ectx.fill();
         }
@@ -174,23 +225,23 @@ function createRoofTileTexture() {
   const c = document.createElement('canvas');
   c.width = S; c.height = S;
   const ctx = c.getContext('2d');
-  ctx.fillStyle = '#dcdcdc';
+  ctx.fillStyle = '#e5e5e5';
   ctx.fillRect(0, 0, S, S);
 
-  // Horizontal overlapping Thai roof tile courses
+  // Overlapping Thai CPAC Monier / terracotta tile courses
   for (let y = 0; y < S; y += 16) {
     const grad = ctx.createLinearGradient(0, y, 0, y + 16);
     grad.addColorStop(0, '#ffffff');
-    grad.addColorStop(0.75, '#dadada');
-    grad.addColorStop(1, '#9c9c9c');
+    grad.addColorStop(0.7, '#dedede');
+    grad.addColorStop(1, '#929292');
     ctx.fillStyle = grad;
     ctx.fillRect(0, y, S, 16);
   }
-  // Vertical corrugated ridges
+  // Vertical rib flutes
   for (let x = 0; x < S; x += 12) {
-    ctx.fillStyle = 'rgba(0,0,0,0.12)';
+    ctx.fillStyle = 'rgba(0,0,0,0.16)';
     ctx.fillRect(x, 0, 3, S);
-    ctx.fillStyle = 'rgba(255,255,255,0.16)';
+    ctx.fillStyle = 'rgba(255,255,255,0.20)';
     ctx.fillRect(x + 3, 0, 3, S);
   }
 
@@ -202,7 +253,7 @@ function createRoofTileTexture() {
   return tex;
 }
 
-// ── Fast Dynamic Geometry Batcher (Flat Typed Arrays -> Single Draw Call) ───
+// ── Fast Dynamic Geometry Batcher (Flat Typed Arrays -> Minimal Draw Calls) ─
 class MeshBatcher {
   constructor(withUV = true) {
     this.withUV = withUV;
@@ -227,24 +278,38 @@ class MeshBatcher {
     if (this.withUV) this.uv.push(ua, va, ub, vb, uc, vc);
   }
 
+  // Ensures roof / upward surface normal always points +Y (fixes shading & lighting!)
+  addUpwardTri(ax, ay, az, bx, by, bz, cx, cy, cz, r, g, b, ua = 0, va = 0, ub = 0, vb = 0, uc = 0, vc = 0) {
+    const e1x = bx - ax, e1y = by - ay, e1z = bz - az;
+    const e2x = cx - ax, e2y = cy - ay, e2z = cz - az;
+    const ny = e1z * e2x - e1x * e2z;
+    if (ny < 0) {
+      this.addTri(ax, ay, az, cx, cy, cz, bx, by, bz, r, g, b, ua, va, uc, vc, ub, vb);
+    } else {
+      this.addTri(ax, ay, az, bx, by, bz, cx, cy, cz, r, g, b, ua, va, ub, vb, uc, vc);
+    }
+  }
+
   addQuad(ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz, r, g, b, u0 = 0, v0 = 0, u1 = 1, v1 = 1) {
     this.addTri(ax, ay, az, bx, by, bz, cx, cy, cz, r, g, b, u0, v0, u1, v0, u1, v1);
     this.addTri(ax, ay, az, cx, cy, cz, dx, dy, dz, r, g, b, u0, v0, u1, v1, u0, v1);
   }
 
-  // Axis-aligned or oriented box centered at (cx, y0..y1, cz) aligned to (ux, uz) and (vx, vz)
+  addUpwardQuad(ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz, r, g, b, u0 = 0, v0 = 0, u1 = 1, v1 = 1) {
+    this.addUpwardTri(ax, ay, az, bx, by, bz, cx, cy, cz, r, g, b, u0, v0, u1, v0, u1, v1);
+    this.addUpwardTri(ax, ay, az, cx, cy, cz, dx, dy, dz, r, g, b, u0, v0, u1, v1, u0, v1);
+  }
+
   addOrientedBox(cx, cz, y0, y1, halfL, halfW, ux, uz, vx, vz, r, g, b) {
     const p0x = cx - halfL * ux - halfW * vx, p0z = cz - halfL * uz - halfW * vz;
     const p1x = cx + halfL * ux - halfW * vx, p1z = cz + halfL * uz - halfW * vz;
     const p2x = cx + halfL * ux + halfW * vx, p2z = cz + halfL * uz + halfW * vz;
     const p3x = cx - halfL * ux + halfW * vx, p3z = cz - halfL * uz + halfW * vz;
-    // Top face (+Y normal)
-    this.addQuad(p0x, y1, p0z, p1x, y1, p1z, p2x, y1, p2z, p3x, y1, p3z, r, g, b);
-    // 4 outward sides (u x v = +Y => p0->p1 has outward -v => p1->p0->p0_top->p1_top)
-    this.addQuad(p1x, y0, p1z, p0x, y0, p0z, p0x, y1, p0z, p1x, y1, p1z, r * 0.9, g * 0.9, b * 0.9);
-    this.addQuad(p2x, y0, p2z, p1x, y0, p1z, p1x, y1, p1z, p2x, y1, p2z, r * 0.85, g * 0.85, b * 0.85);
-    this.addQuad(p3x, y0, p3z, p2x, y0, p2z, p2x, y1, p2z, p3x, y1, p3z, r * 0.9, g * 0.9, b * 0.9);
-    this.addQuad(p0x, y0, p0z, p3x, y0, p3z, p3x, y1, p3z, p0x, y1, p0z, r * 0.85, g * 0.85, b * 0.85);
+    this.addUpwardQuad(p0x, y1, p0z, p1x, y1, p1z, p2x, y1, p2z, p3x, y1, p3z, r, g, b);
+    this.addQuad(p1x, y0, p1z, p0x, y0, p0z, p0x, y1, p0z, p1x, y1, p1z, r * 0.90, g * 0.90, b * 0.90);
+    this.addQuad(p2x, y0, p2z, p1x, y0, p1z, p1x, y1, p1z, p2x, y1, p2z, r * 0.84, g * 0.84, b * 0.84);
+    this.addQuad(p3x, y0, p3z, p2x, y0, p2z, p2x, y1, p2z, p3x, y1, p3z, r * 0.90, g * 0.90, b * 0.90);
+    this.addQuad(p0x, y0, p0z, p3x, y0, p3z, p3x, y1, p3z, p0x, y1, p0z, r * 0.84, g * 0.84, b * 0.84);
   }
 
   addDome(cx, cz, yBase, radius, height, segs, rings, r, g, b) {
@@ -263,9 +328,9 @@ class MeshBatcher {
         const dx = cx + Math.cos(t0) * r1, dz = cz + Math.sin(t0) * r1;
         const ex = cx + Math.cos(t1) * r1, ez = cz + Math.sin(t1) * r1;
         if (ri === rings - 1) {
-          this.addTri(bx, y0, bz, ax, y0, az, cx, y1, cz, r, g, b);
+          this.addUpwardTri(bx, y0, bz, ax, y0, az, cx, y1, cz, r, g, b);
         } else {
-          this.addQuad(bx, y0, bz, ax, y0, az, dx, y1, dz, ex, y1, ez, r, g, b);
+          this.addUpwardQuad(bx, y0, bz, ax, y0, az, dx, y1, dz, ex, y1, ez, r, g, b);
         }
       }
     }
@@ -297,7 +362,6 @@ class MeshBatcher {
   }
 }
 
-// Ensure 2D polygon in (x=East, z=South) has outward-facing walls under MapLibre's S(s,-s,s)*RotX(+90) matrix
 function ensureOutwardRing(pts) {
   let area2 = 0;
   for (let i = 0; i < pts.length; i++) {
@@ -307,7 +371,80 @@ function ensureOutwardRing(pts) {
   return area2 > 0 ? pts.slice().reverse() : pts;
 }
 
-// Compute Oriented Bounding Box (OBB) aligned with the building's longest edge
+function polygonArea2D(pts) {
+  let a = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i], q = pts[(i + 1) % pts.length];
+    a += p[0] * q[1] - q[0] * p[1];
+  }
+  return Math.abs(a) * 0.5;
+}
+
+// Fast 2D ear-clipping triangulation for L-shaped / U-shaped / complex building roofs (no floating wings!)
+function triangulatePolygon2D(pts) {
+  const n = pts.length;
+  if (n < 3) return [];
+  if (n === 3) return [[0, 1, 2]];
+  // Ensure CCW winding in (x, z)
+  let signedA = 0;
+  for (let i = 0; i < n; i++) {
+    const a = pts[i], b = pts[(i + 1) % n];
+    signedA += a[0] * b[1] - b[0] * a[1];
+  }
+  const idx = Array.from({ length: n }, (_, i) => i);
+  if (signedA < 0) idx.reverse();
+
+  const cross = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  const ptInTri = (p, a, b, c) => {
+    const c1 = cross(a, b, p), c2 = cross(b, c, p), c3 = cross(c, a, p);
+    return (c1 >= -1e-6 && c2 >= -1e-6 && c3 >= -1e-6);
+  };
+
+  const tris = [];
+  let guard = n * n;
+  while (idx.length > 3 && guard-- > 0) {
+    let clipped = false;
+    const m = idx.length;
+    for (let i = 0; i < m; i++) {
+      const i0 = idx[(i + m - 1) % m], i1 = idx[i], i2 = idx[(i + 1) % m];
+      const a = pts[i0], b = pts[i1], c = pts[i2];
+      if (cross(a, b, c) <= 1e-6) continue;
+      let anyInside = false;
+      for (let j = 0; j < m; j++) {
+        const k = idx[j];
+        if (k === i0 || k === i1 || k === i2) continue;
+        if (ptInTri(pts[k], a, b, c)) { anyInside = true; break; }
+      }
+      if (!anyInside) {
+        tris.push([i0, i1, i2]);
+        idx.splice(i, 1);
+        clipped = true;
+        break;
+      }
+    }
+    if (!clipped) break;
+  }
+  if (idx.length === 3) tris.push([idx[0], idx[1], idx[2]]);
+  return tris;
+}
+
+function addExactPolygonRoof(roofs, details, ring, eaveY, rc, dc) {
+  const [rr, rg, rb] = rc;
+  const tris = triangulatePolygon2D(ring);
+  const fCol = [0.95, 0.95, 0.94];
+  const py = eaveY + 0.45;
+  // Exact-footprint roof deck (never overhangs empty L-shape notch!)
+  for (const [i0, i1, i2] of tris) {
+    const a = ring[i0], b = ring[i1], c = ring[i2];
+    roofs.addUpwardTri(a[0], py, a[1], b[0], py, b[1], c[0], py, c[1], rr, rg, rb, a[0] * 0.25, a[1] * 0.25, b[0] * 0.25, b[1] * 0.25, c[0] * 0.25, c[1] * 0.25);
+  }
+  // Crisp white fascia + raised roof border along exact polygon perimeter
+  for (let k = 0; k < ring.length; k++) {
+    const a = ring[k], b = ring[(k + 1) % ring.length];
+    details.addQuad(a[0], eaveY - 0.14, a[1], b[0], eaveY - 0.14, b[1], b[0], py + 0.18, b[1], a[0], py + 0.18, a[1], fCol[0], fCol[1], fCol[2]);
+  }
+}
+
 function computeOBB(pts) {
   let bestLen = 0, ux = 1, uz = 0;
   for (let i = 0; i < pts.length; i++) {
@@ -320,9 +457,6 @@ function computeOBB(pts) {
       uz = dz / len;
     }
   }
-  // Right-handed perpendicular in X-Z so (u x v) points +Y => vx = -uz, vz = ux? Check:
-  // (ux, 0, uz) x (-uz, 0, ux) = (0, -(ux*ux + uz*uz), 0) = -Y
-  // So use vx = uz, vz = -ux => (ux, 0, uz) x (uz, 0, -ux) = (0, +1, 0) = +Y!
   const vx = uz, vz = -ux;
   let minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity;
   for (const [x, z] of pts) {
@@ -339,7 +473,6 @@ function computeOBB(pts) {
   const cz = midU * uz + midV * vz;
   let halfL = (maxU - minU) * 0.5;
   let halfW = (maxV - minV) * 0.5;
-  // Ensure halfL >= halfW (ridge runs along u)
   if (halfW > halfL) {
     const tmp = halfL; halfL = halfW; halfW = tmp;
     return { cx, cz, halfL, halfW, ux: vx, uz: vz, vx: -ux, vz: -uz };
@@ -347,32 +480,32 @@ function computeOBB(pts) {
   return { cx, cz, halfL, halfW, ux, uz, vx, vz };
 }
 
-// ── Natural Southern Thai / Rueso Architectural Palettes ────────────────────
 const WALL_PALETTES = {
-  house: ['#f4efe6', '#efe5d8', '#e8ece6', '#f2e8df', '#e6edf2', '#f5f0e4'],
-  small: ['#ece7dc', '#e5dfd2', '#e2e8ec', '#efe3d5'],
-  shophouse: ['#f1ede4', '#e6edf2', '#f4e6d8', '#e5ece8', '#ede7f2', '#f3ecd8'],
-  civic: ['#f4f6f8', '#eef3f7', '#f3efe6'],
+  house: ['#f6f2ea', '#f2eadf', '#ecf0eb', '#f5ede4', '#ebf1f6', '#f7f3e8'],
+  small: ['#f0ebe1', '#e9e3d7', '#e7edf1', '#f2e8dc'],
+  shophouse: ['#f3f0e8', '#e9eff4', '#f6eadc', '#e9f0ec', '#f0ebf4', '#f5efdc'],
+  civic: ['#f5f7fa', '#eff4f8', '#f5f1e9'],
   hospital: ['#f8fafc'],
-  market: ['#f5eedc'],
-  mosque: ['#f8f7f2'],
-  work: ['#e2edf8'],
-  home: ['#f6efe2']
+  market: ['#f6f0df'],
+  mosque: ['#f9f8f3'],
+  work: ['#e5eff9'],
+  home: ['#f7f1e5']
 };
 
 const ROOF_PALETTES = {
-  house: ['#b84a32', '#9e3e2c', '#3c5a7a', '#7c4b37', '#2f6b5d', '#4b5563', '#c25938'],
-  small: ['#8f4a36', '#4c5f72', '#6b7280', '#7a523c'],
-  shophouse: ['#475569', '#526071', '#64748b', '#3f4f63'],
-  civic: ['#2d4e73', '#8c3329', '#1e5b54', '#3b4d66'],
-  hospital: ['#1e4970'],
-  market: ['#1e688c'],
-  mosque: ['#0e8a62'],
+  house: ['#b84232', '#9e3b2c', '#3c5e82', '#7d4a36', '#2b6e5e', '#525d6b', '#c45338'],
+  small: ['#924836', '#4d6175', '#6b7280', '#7a523c'],
+  shophouse: ['#4c5b6e', '#58677a', '#64748b', '#415165'],
+  civic: ['#2c5178', '#96342a', '#1d6159', '#3f536e'],
+  hospital: ['#1e4d78'],
+  market: ['#1e6b92'],
+  mosque: ['#0e8f65'],
   work: ['#2563eb'],
-  home: ['#c24d32']
+  home: ['#b83932']
 };
 
 const AWNING_PALETTES = ['#ea580c', '#0d9488', '#2563eb', '#dc2626', '#d97706', '#059669'];
+const TCODE_MAP = { h: 'house', s: 'shophouse', c: 'civic', m: 'mosque', p: 'hospital', k: 'small' };
 
 function defaultRoofFor(type, h, hash) {
   if (type === 'mosque') return 'dome';
@@ -387,16 +520,12 @@ function facadeBandFor(type) {
   if (type === 'shophouse') return 1;
   if (type === 'civic' || type === 'hospital' || type === 'work' || type === 'market') return 2;
   if (type === 'mosque') return 3;
-  return 0; // house / small / home
+  return 0;
 }
 
-// ── Main Exported Factory for MapLibre Custom Layer ─────────────────────────
-export function createRuesoCity3DLayer({ map, onModelsStatus }) {
+export function createRuesoCity3DLayer({ map, onModelsStatus, onRegionalUpdate }) {
   const originMerc = maplibregl.MercatorCoordinate.fromLngLat([ORIGIN_LNG, ORIGIN_LAT], 0);
   const meterScale = originMerc.meterInMercatorCoordinateUnits();
-  // Official MapLibre GL Three.js transform: S(s, -s, s) * RotX(+90 deg)
-  // Three.js (x=East, y=Up, z=South) -> Mercator (ox + x*s, oy + z*s, oz + y*s)
-  // Keeps gl_FrontFacing === true for all CCW meshes (GLBs, pitched roofs, walls)!
   const rotX = new THREE.Matrix4().makeRotationAxis(new THREE.Vector3(1, 0, 0), Math.PI / 2);
   const baseModelMatrix = new THREE.Matrix4()
     .makeTranslation(originMerc.x, originMerc.y, originMerc.z)
@@ -415,17 +544,17 @@ export function createRuesoCity3DLayer({ map, onModelsStatus }) {
   const scene = new THREE.Scene();
   const camera = new THREE.Camera();
 
-  // Dynamic Lighting (Day / Night / Satellite)
-  const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x334155, 0.95);
+  // Warm Natural Lighting
+  const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x3b4859, 1.05);
   scene.add(hemiLight);
-  const sunLight = new THREE.DirectionalLight(0xfff7ed, 1.35);
-  sunLight.position.set(160, 260, -140);
+  const sunLight = new THREE.DirectionalLight(0xfff8ed, 1.48);
+  sunLight.position.set(170, 290, -150);
   scene.add(sunLight);
-  const fillLight = new THREE.DirectionalLight(0x93c5fd, 0.45);
-  fillLight.position.set(-140, 120, 180);
+  const fillLight = new THREE.DirectionalLight(0xa5d8ff, 0.52);
+  fillLight.position.set(-150, 140, 190);
   scene.add(fillLight);
 
-  // Materials
+  // Materials — DoubleSide prevents MapLibre negative-Y scale matrix from ever culling roofs/walls!
   const { map: facadeMap, emissiveMap: facadeEmissive } = createFacadeAtlas();
   const roofTex = createRoofTileTexture();
 
@@ -433,54 +562,66 @@ export function createRuesoCity3DLayer({ map, onModelsStatus }) {
     map: facadeMap,
     emissive: new THREE.Color(0xffd27d),
     emissiveMap: facadeEmissive,
-    emissiveIntensity: 0.72,
+    emissiveIntensity: 0.58,
     vertexColors: true,
-    roughness: 0.78,
-    metalness: 0.05
+    roughness: 0.76,
+    metalness: 0.04,
+    side: THREE.DoubleSide
   });
 
   const roofMat = new THREE.MeshStandardMaterial({
     map: roofTex,
     vertexColors: true,
-    roughness: 0.56,
-    metalness: 0.08
+    roughness: 0.48,
+    metalness: 0.08,
+    side: THREE.DoubleSide
   });
 
   const detailMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
-    roughness: 0.52,
-    metalness: 0.14
+    roughness: 0.50,
+    metalness: 0.12,
+    side: THREE.DoubleSide
   });
 
   const treeMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
-    roughness: 0.85,
-    metalness: 0.0
+    roughness: 0.84,
+    metalness: 0.0,
+    side: THREE.DoubleSide
   });
 
   const cityGroup = new THREE.Group();
+  const regionalGroup = new THREE.Group();
   const heroGroup = new THREE.Group();
   const customModelsGroup = new THREE.Group();
   const routeGroup = new THREE.Group();
   const carGroup = new THREE.Group();
   const highlightGroup = new THREE.Group();
-  scene.add(cityGroup, heroGroup, customModelsGroup, routeGroup, carGroup, highlightGroup);
+  scene.add(cityGroup, regionalGroup, heroGroup, customModelsGroup, routeGroup, carGroup, highlightGroup);
 
-  let cityMeshes = [];
   let gltfLoader = new GLTFLoader();
   let glbCache = new Map();
   let heroManifest = null;
   let hiddenIdsByHero = new Set();
+  let heroExclusionZones = []; // [{ lng, lat, radiusM }]
   let carLoaded = false;
   let carLngLat = [ORIGIN_LNG, ORIGIN_LAT];
   let carBearing = 0;
   let visible = true;
-  let terrainEnabled = true;
+  let terrainEnabled = false;
   let currentMode = 'sat';
   let lastBuildingsGeo = null;
   let lastPoisData = null;
   let lastOverrides = {};
   let selectedId = '';
+
+  // Phase 4 Regional 3D Tile Streaming State
+  let regionalIndex = null;
+  let regionalIndexTried = false;
+  const regionalTileGroups = new Map(); // tileKey -> { group, count, lastUsed }
+  const regionalTileLoading = new Set();
+  const MAX_ACTIVE_REGIONAL_TILES = 16;
 
   function getGroundY(lng, lat) {
     if (!terrainEnabled || !map || typeof map.queryTerrainElevation !== 'function') return 0;
@@ -495,38 +636,37 @@ export function createRuesoCity3DLayer({ map, onModelsStatus }) {
   function applyLighting(mode) {
     currentMode = mode || 'sat';
     if (currentMode === 'dark') {
-      hemiLight.color.setHex(0x64748b);
+      hemiLight.color.setHex(0x7c93b2);
       hemiLight.groundColor.setHex(0x0f172a);
-      hemiLight.intensity = 0.72;
+      hemiLight.intensity = 0.78;
       sunLight.color.setHex(0x93c5fd);
-      sunLight.intensity = 0.68;
+      sunLight.intensity = 0.72;
       fillLight.color.setHex(0x38bdf8);
-      fillLight.intensity = 0.35;
-      wallMat.emissiveIntensity = 1.05;
+      fillLight.intensity = 0.38;
+      wallMat.emissiveIntensity = 1.12;
     } else if (currentMode === 'street') {
       hemiLight.color.setHex(0xf0f9ff);
       hemiLight.groundColor.setHex(0x64748b);
-      hemiLight.intensity = 1.05;
+      hemiLight.intensity = 1.12;
       sunLight.color.setHex(0xfffbeb);
-      sunLight.intensity = 1.45;
+      sunLight.intensity = 1.50;
       fillLight.color.setHex(0xbae6fd);
-      fillLight.intensity = 0.42;
-      wallMat.emissiveIntensity = 0.08;
+      fillLight.intensity = 0.48;
+      wallMat.emissiveIntensity = 0.06;
     } else {
-      // Satellite
       hemiLight.color.setHex(0xe0f2fe);
-      hemiLight.groundColor.setHex(0x334155);
-      hemiLight.intensity = 0.95;
-      sunLight.color.setHex(0xfff7ed);
-      sunLight.intensity = 1.38;
-      fillLight.color.setHex(0x93c5fd);
-      fillLight.intensity = 0.45;
-      wallMat.emissiveIntensity = 0.42;
+      hemiLight.groundColor.setHex(0x3b4859);
+      hemiLight.intensity = 1.05;
+      sunLight.color.setHex(0xfff8ed);
+      sunLight.intensity = 1.48;
+      fillLight.color.setHex(0xa5d8ff);
+      fillLight.intensity = 0.50;
+      wallMat.emissiveIntensity = 0.36;
     }
     if (map) map.triggerRepaint();
   }
 
-  function clearGroup(grp) {
+  function disposeGroup(grp) {
     while (grp.children.length) {
       const ch = grp.children[0];
       grp.remove(ch);
@@ -534,15 +674,15 @@ export function createRuesoCity3DLayer({ map, onModelsStatus }) {
     }
   }
 
-  // ── Add Pitched Roof Geometry (Hip / Gable / Flat-Parapet / Thai / Dome) ──
+  // ── Solid Pitched Roof + White Overhanging Eave Fascia + Ridge Cap ────────
   function addRoofGeometry(roofs, details, obb, eaveY, roofType, hTotal, rc, dc, hash) {
     const { cx, cz, halfL, halfW, ux, uz, vx, vz } = obb;
     const [rr, rg, rb] = rc;
     const [dr, dg, db] = dc;
-    const ov = roofType === 'flat' ? 0.15 : 0.55; // overhanging eaves!
-    const L = Math.max(1.5, halfL + ov);
-    const W = Math.max(1.5, halfW + ov);
-    const roofH = Math.min(5.2, Math.max(1.3, W * 0.48));
+    const ov = roofType === 'flat' ? 0.16 : 0.65; // generous Thai overhanging eaves!
+    const L = Math.max(1.6, halfL + ov);
+    const W = Math.max(1.6, halfW + ov);
+    const roofH = Math.min(5.0, Math.max(1.45, W * 0.46));
 
     const pt = (u, v) => [cx + u * ux + v * vx, cz + u * uz + v * vz];
     const [p0x, p0z] = pt(-L, -W);
@@ -551,131 +691,229 @@ export function createRuesoCity3DLayer({ map, onModelsStatus }) {
     const [p3x, p3z] = pt(-L, W);
 
     if (roofType === 'flat') {
-      // Flat roof slab + raised parapet border + rooftop water tank/AC box + front shophouse awning
-      const py = eaveY + 0.65;
-      roofs.addQuad(p0x, eaveY + 0.1, p0z, p1x, eaveY + 0.1, p1z, p2x, eaveY + 0.1, p2z, p3x, eaveY + 0.1, p3z, rr, rg, rb, 0, 0, L * 0.3, W * 0.3);
-      // 4 Parapet rim beams
-      const ptRim = 0.35;
+      const py = eaveY + 0.68;
+      roofs.addUpwardQuad(p0x, eaveY + 0.1, p0z, p1x, eaveY + 0.1, p1z, p2x, eaveY + 0.1, p2z, p3x, eaveY + 0.1, p3z, rr, rg, rb, 0, 0, L * 0.3, W * 0.3);
+      const ptRim = 0.32;
       details.addOrientedBox(cx - (W - ptRim) * vx, cz - (W - ptRim) * vz, eaveY, py, L, ptRim, ux, uz, vx, vz, dr, dg, db);
       details.addOrientedBox(cx + (W - ptRim) * vx, cz + (W - ptRim) * vz, eaveY, py, L, ptRim, ux, uz, vx, vz, dr, dg, db);
       details.addOrientedBox(cx - (L - ptRim) * ux, cz - (L - ptRim) * uz, eaveY, py, ptRim, W, ux, uz, vx, vz, dr, dg, db);
       details.addOrientedBox(cx + (L - ptRim) * ux, cz + (L - ptRim) * uz, eaveY, py, ptRim, W, ux, uz, vx, vz, dr, dg, db);
-      // Rooftop AC unit / Thai water tank
       if (L > 3.5 && W > 2.5) {
-        details.addOrientedBox(cx + 0.3 * L * ux, cz + 0.3 * L * uz, eaveY + 0.1, eaveY + 1.35, 0.9, 0.9, ux, uz, vx, vz, 0.55, 0.65, 0.78);
+        details.addOrientedBox(cx + 0.3 * L * ux, cz + 0.3 * L * uz, eaveY + 0.1, eaveY + 1.35, 0.85, 0.85, ux, uz, vx, vz, 0.35, 0.56, 0.78);
       }
-      // Colorful projecting street awning at ~3.2m height along front edge
       if (hTotal >= 5.0 && L >= 4.0) {
         const awnCol = hexToRgb01(AWNING_PALETTES[hash % AWNING_PALETTES.length]);
-        const ayTop = Math.min(eaveY - 0.8, 3.5);
-        const ayBot = ayTop - 0.65;
-        const aOut = W + 1.35;
+        const ayTop = Math.min(eaveY - 0.8, 3.55);
+        const ayBot = ayTop - 0.68;
+        const aOut = W + 1.38;
         const [a0x, a0z] = pt(-L * 0.92, W - 0.1);
         const [a1x, a1z] = pt(L * 0.92, W - 0.1);
         const [a2x, a2z] = pt(L * 0.92, aOut);
         const [a3x, a3z] = pt(-L * 0.92, aOut);
-        details.addQuad(a0x, ayTop, a0z, a1x, ayTop, a1z, a2x, ayBot, a2z, a3x, ayBot, a3z, awnCol[0], awnCol[1], awnCol[2]);
+        details.addUpwardQuad(a0x, ayTop, a0z, a1x, ayTop, a1z, a2x, ayBot, a2z, a3x, ayBot, a3z, awnCol[0], awnCol[1], awnCol[2]);
       }
       return;
     }
 
     if (roofType === 'dome') {
-      // Mosque flat cornice + emerald/gold central dome + spire!
-      roofs.addQuad(p0x, eaveY, p0z, p1x, eaveY, p1z, p2x, eaveY, p2z, p3x, eaveY, p3z, rr * 0.75, rg * 0.75, rb * 0.75, 0, 0, 2, 2);
+      roofs.addUpwardQuad(p0x, eaveY, p0z, p1x, eaveY, p1z, p2x, eaveY, p2z, p3x, eaveY, p3z, rr * 0.78, rg * 0.78, rb * 0.78, 0, 0, 2, 2);
       const domeR = Math.min(L, W) * 0.62;
-      const domeH = domeR * 1.15;
+      const domeH = domeR * 1.18;
       details.addDome(cx, cz, eaveY, domeR, domeH, 14, 6, rr, rg, rb);
-      // Golden finial spire
-      details.addCone(cx, cz, eaveY + domeH - 0.1, eaveY + domeH + Math.max(1.4, domeR * 0.45), 0.22, 0.03, 6, 0.94, 0.74, 0.22);
+      details.addCone(cx, cz, eaveY + domeH - 0.1, eaveY + domeH + Math.max(1.5, domeR * 0.48), 0.22, 0.03, 6, 0.95, 0.76, 0.22);
       return;
     }
 
+    // Crisp white overhanging fascia trim board around pitched roof base!
+    const fy0 = eaveY - 0.16, fy1 = eaveY + 0.10;
+    const fCol = [0.95, 0.95, 0.94];
+    details.addQuad(p0x, fy0, p0z, p1x, fy0, p1z, p1x, fy1, p1z, p0x, fy1, p0z, fCol[0], fCol[1], fCol[2]);
+    details.addQuad(p1x, fy0, p1z, p2x, fy0, p2z, p2x, fy1, p2z, p1x, fy1, p1z, fCol[0] * 0.92, fCol[1] * 0.92, fCol[2] * 0.92);
+    details.addQuad(p2x, fy0, p2z, p3x, fy0, p3z, p3x, fy1, p3z, p2x, fy1, p2z, fCol[0], fCol[1], fCol[2]);
+    details.addQuad(p3x, fy0, p3z, p0x, fy0, p0z, p0x, fy1, p0z, p3x, fy1, p3z, fCol[0] * 0.92, fCol[1] * 0.92, fCol[2] * 0.92);
+    // Solid eave soffit underside so roofs NEVER look hollow from below!
+    details.addQuad(p0x, eaveY - 0.04, p0z, p3x, eaveY - 0.04, p3z, p2x, eaveY - 0.04, p2z, p1x, eaveY - 0.04, p1z, 0.72, 0.70, 0.68);
+
     if (roofType === 'gable') {
-      // Pitched Gable Roof (หลังคาจั่ว)
       const [r0x, r0z] = pt(-L, 0);
       const [r1x, r1z] = pt(L, 0);
       const topY = eaveY + roofH;
       const uTile = Math.max(1, L * 0.45);
       const vTile = Math.max(1, Math.hypot(W, roofH) * 0.55);
-      // 2 sloped roof planes
-      roofs.addQuad(p0x, eaveY, p0z, p1x, eaveY, p1z, r1x, topY, r1z, r0x, topY, r0z, rr, rg, rb, 0, 0, uTile, vTile);
-      roofs.addQuad(p2x, eaveY, p2z, p3x, eaveY, p3z, r0x, topY, r0z, r1x, topY, r1z, rr * 0.92, rg * 0.92, rb * 0.92, 0, 0, uTile, vTile);
-      // 2 gable end wall triangles
+      roofs.addUpwardQuad(p0x, eaveY, p0z, p1x, eaveY, p1z, r1x, topY, r1z, r0x, topY, r0z, rr, rg, rb, 0, 0, uTile, vTile);
+      roofs.addUpwardQuad(p2x, eaveY, p2z, p3x, eaveY, p3z, r0x, topY, r0z, r1x, topY, r1z, rr * 0.90, rg * 0.90, rb * 0.90, 0, 0, uTile, vTile);
+      // Gable end wall triangles
       details.addTri(p1x, eaveY, p1z, p2x, eaveY, p2z, r1x, topY, r1z, dr, dg, db);
-      details.addTri(p3x, eaveY, p3z, p0x, eaveY, p0z, r0x, topY, r0z, dr * 0.95, dg * 0.95, db * 0.95);
+      details.addTri(p3x, eaveY, p3z, p0x, eaveY, p0z, r0x, topY, r0z, dr * 0.94, dg * 0.94, db * 0.94);
+      // White ridge cap beam
+      details.addOrientedBox(cx, cz, topY - 0.06, topY + 0.14, L, 0.16, ux, uz, vx, vz, fCol[0], fCol[1], fCol[2]);
       return;
     }
 
     // Hip Roof (หลังคาปั้นหยา) or Thai 2-tier stepped hip roof ('thai')
-    const ridgeHalf = Math.max(0.25, L - W * 0.72);
+    const ridgeHalf = Math.max(0.3, L - W * 0.68);
     const [r0x, r0z] = pt(-ridgeHalf, 0);
     const [r1x, r1z] = pt(ridgeHalf, 0);
     const topY = eaveY + roofH;
     const uTile = Math.max(1, L * 0.45);
     const vTile = Math.max(1, Math.hypot(W, roofH) * 0.55);
 
-    // 4 sloped hip planes
-    roofs.addQuad(p0x, eaveY, p0z, p1x, eaveY, p1z, r1x, topY, r1z, r0x, topY, r0z, rr, rg, rb, 0, 0, uTile, vTile);
-    roofs.addQuad(p2x, eaveY, p2z, p3x, eaveY, p3z, r0x, topY, r0z, r1x, topY, r1z, rr * 0.92, rg * 0.92, rb * 0.92, 0, 0, uTile, vTile);
-    roofs.addTri(p1x, eaveY, p1z, p2x, eaveY, p2z, r1x, topY, r1z, rr * 0.86, rg * 0.86, rb * 0.86, 0, 0, vTile, 0, vTile * 0.5, vTile);
-    roofs.addTri(p3x, eaveY, p3z, p0x, eaveY, p0z, r0x, topY, r0z, rr * 0.86, rg * 0.86, rb * 0.86, 0, 0, vTile, 0, vTile * 0.5, vTile);
+    roofs.addUpwardQuad(p0x, eaveY, p0z, p1x, eaveY, p1z, r1x, topY, r1z, r0x, topY, r0z, rr, rg, rb, 0, 0, uTile, vTile);
+    roofs.addUpwardQuad(p2x, eaveY, p2z, p3x, eaveY, p3z, r0x, topY, r0z, r1x, topY, r1z, rr * 0.90, rg * 0.90, rb * 0.90, 0, 0, uTile, vTile);
+    roofs.addUpwardTri(p1x, eaveY, p1z, p2x, eaveY, p2z, r1x, topY, r1z, rr * 0.85, rg * 0.85, rb * 0.85, 0, 0, vTile, 0, vTile * 0.5, vTile);
+    roofs.addUpwardTri(p3x, eaveY, p3z, p0x, eaveY, p0z, r0x, topY, r0z, rr * 0.85, rg * 0.85, rb * 0.85, 0, 0, vTile, 0, vTile * 0.5, vTile);
+    // White ridge cap
+    details.addOrientedBox(cx, cz, topY - 0.05, topY + 0.14, ridgeHalf + 0.12, 0.16, ux, uz, vx, vz, fCol[0], fCol[1], fCol[2]);
 
     if (roofType === 'thai' && L > 5 && W > 3) {
-      // Upper stepped tier (หลังคาไทยซ้อนชั้น)
       const L2 = L * 0.62, W2 = W * 0.52;
       const y2 = eaveY + roofH * 0.68;
       const top2 = y2 + roofH * 0.58;
-      const r2 = Math.max(0.2, L2 - W2 * 0.68);
+      const r2 = Math.max(0.25, L2 - W2 * 0.68);
       const [q0x, q0z] = pt(-L2, -W2), [q1x, q1z] = pt(L2, -W2);
       const [q2x, q2z] = pt(L2, W2), [q3x, q3z] = pt(-L2, W2);
       const [t0x, t0z] = pt(-r2, 0), [t1x, t1z] = pt(r2, 0);
-      roofs.addQuad(q0x, y2, q0z, q1x, y2, q1z, t1x, top2, t1z, t0x, top2, t0z, rr * 1.05, rg * 1.05, rb * 1.05, 0, 0, uTile * 0.6, vTile * 0.5);
-      roofs.addQuad(q2x, y2, q2z, q3x, y2, q3z, t0x, top2, t0z, t1x, top2, t1z, rr * 0.96, rg * 0.96, rb * 0.96, 0, 0, uTile * 0.6, vTile * 0.5);
-      roofs.addTri(q1x, y2, q1z, q2x, y2, q2z, t1x, top2, t1z, rr * 0.9, rg * 0.9, rb * 0.9, 0, 0, 1, 0, 0.5, 1);
-      roofs.addTri(q3x, y2, q3z, q0x, y2, q0z, t0x, top2, t0z, rr * 0.9, rg * 0.9, rb * 0.9, 0, 0, 1, 0, 0.5, 1);
+      roofs.addUpwardQuad(q0x, y2, q0z, q1x, y2, q1z, t1x, top2, t1z, t0x, top2, t0z, rr * 1.05, rg * 1.05, rb * 1.05, 0, 0, uTile * 0.6, vTile * 0.5);
+      roofs.addUpwardQuad(q2x, y2, q2z, q3x, y2, q3z, t0x, top2, t0z, t1x, top2, t1z, rr * 0.94, rg * 0.94, rb * 0.94, 0, 0, uTile * 0.6, vTile * 0.5);
+      roofs.addUpwardTri(q1x, y2, q1z, q2x, y2, q2z, t1x, top2, t1z, rr * 0.88, rg * 0.88, rb * 0.88, 0, 0, 1, 0, 0.5, 1);
+      roofs.addUpwardTri(q3x, y2, q3z, q0x, y2, q0z, t0x, top2, t0z, rr * 0.88, rg * 0.88, rb * 0.88, 0, 0, 1, 0, 0.5, 1);
+      details.addOrientedBox(cx, cz, top2 - 0.04, top2 + 0.14, r2 + 0.1, 0.14, ux, uz, vx, vz, fCol[0], fCol[1], fCol[2]);
     }
   }
 
   function addTreeToBatch(trees, x, z, baseY, scale, hash) {
     const trunkH = 2.0 * scale;
     const crownR = 1.65 * scale;
-    const crownH = 2.4 * scale;
-    trees.addCone(x, z, baseY - 0.5, baseY + trunkH, 0.25 * scale, 0.16 * scale, 5, 0.36, 0.24, 0.15);
-    const greenVar = (hash % 3 === 0) ? [0.14, 0.44, 0.18] : (hash % 3 === 1 ? [0.18, 0.50, 0.22] : [0.11, 0.38, 0.17]);
-    trees.addDome(x, z, baseY + trunkH * 0.72, crownR, crownH, 7, 3, greenVar[0], greenVar[1], greenVar[2]);
-    trees.addDome(x + 0.35 * scale, z - 0.25 * scale, baseY + trunkH * 1.15, crownR * 0.72, crownH * 0.72, 6, 3, greenVar[0] * 1.15, greenVar[1] * 1.12, greenVar[2] * 1.05);
+    const crownH = 2.35 * scale;
+    trees.addCone(x, z, baseY - 0.5, baseY + trunkH, 0.24 * scale, 0.15 * scale, 5, 0.34, 0.22, 0.13);
+    const greenVar = (hash % 3 === 0) ? [0.13, 0.46, 0.18] : (hash % 3 === 1 ? [0.18, 0.52, 0.22] : [0.11, 0.40, 0.17]);
+    trees.addDome(x, z, baseY + trunkH * 0.70, crownR, crownH, 7, 3, greenVar[0], greenVar[1], greenVar[2]);
+    trees.addDome(x + 0.45 * scale, z - 0.32 * scale, baseY + trunkH * 1.05, crownR * 0.74, crownH * 0.74, 6, 3, greenVar[0] * 1.18, greenVar[1] * 1.14, greenVar[2] * 1.06);
+    trees.addDome(x - 0.40 * scale, z + 0.34 * scale, baseY + trunkH * 0.92, crownR * 0.68, crownH * 0.68, 6, 3, greenVar[0] * 0.92, greenVar[1] * 0.96, greenVar[2] * 0.95);
   }
 
-  // ── Rebuild Entire 2,584-Building Real Architectural City (<45ms) ─────────
+  // Reusable architectural building builder for both Rueso Core & Phase 4 Regional Tiles
+  function appendBuildingToBatches(walls, roofs, details, trees, rawRing, center, id, type, totalH, satRoofHex, ov = {}, addTrees = true) {
+    if (!rawRing || rawRing.length < 4) return;
+    const hash = hashStr(String(id));
+    const roofType = ov.roof || defaultRoofFor(type, totalH, hash);
+    const baseY = getGroundY(center[0], center[1]);
+
+    const pts = [];
+    for (let k = 0; k < rawRing.length - 1; k++) {
+      pts.push(lngLatToLocal(rawRing[k][0], rawRing[k][1]));
+    }
+    const ring = ensureOutwardRing(pts);
+    const obb = computeOBB(ring);
+
+    const wallH = (roofType === 'flat' || roofType === 'dome')
+      ? totalH
+      : Math.max(2.9, totalH * 0.72);
+    const yBot = baseY - 2.2;
+    const yTop = baseY + wallH;
+
+    const wallPal = WALL_PALETTES[type] || WALL_PALETTES.house;
+    const roofPal = ROOF_PALETTES[type] || ROOF_PALETTES.house;
+    const wallHex = ov.wallColor || ov.c || wallPal[hash % wallPal.length];
+    // Priority: User override roofColor -> True 2026 Satellite roof color (p.rc) -> Natural Thai palette!
+    const roofHex = ov.roofColor || (ov.c ? ov.c : (satRoofHex || roofPal[(hash >>> 3) % roofPal.length]));
+    const [wr, wg, wb] = hexToRgb01(wallHex);
+    const [rr, rg, rb] = hexToRgb01(roofHex);
+
+    const band = facadeBandFor(type);
+    const uMin = band * 0.25 + 0.004;
+    const uMax = (band + 1) * 0.25 - 0.004;
+    const vFloors = Math.max(0.5, wallH / 6.2);
+
+    for (let k = 0; k < ring.length; k++) {
+      const a = ring[k];
+      const b = ring[(k + 1) % ring.length];
+      const segLen = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (segLen < 0.3) continue;
+      const bays = Math.max(1, Math.min(12, Math.round(segLen / 6.8)));
+      for (let bi = 0; bi < bays; bi++) {
+        const t0 = bi / bays, t1 = (bi + 1) / bays;
+        const ax = a[0] + (b[0] - a[0]) * t0, az = a[1] + (b[1] - a[1]) * t0;
+        const bx = a[0] + (b[0] - a[0]) * t1, bz = a[1] + (b[1] - a[1]) * t1;
+        walls.addQuad(ax, yBot, az, bx, yBot, bz, bx, yTop, bz, ax, yTop, az, wr, wg, wb, uMin, vFloors, uMax, 0);
+      }
+    }
+
+    // Subtle concrete ground plinth foundation (only for near-rectangular footprints)
+    const polyArea = polygonArea2D(ring);
+    const obbArea = Math.max(1, 4 * obb.halfL * obb.halfW);
+    const rectRatio = polyArea / obbArea;
+
+    if (rectRatio >= 0.78 && obb.halfL < 28 && obb.halfW < 24) {
+      details.addOrientedBox(obb.cx, obb.cz, baseY - 0.4, baseY + 0.35, obb.halfL + 0.25, obb.halfW + 0.25, obb.ux, obb.uz, obb.vx, obb.vz, 0.56, 0.55, 0.53);
+    }
+
+    if (rectRatio < 0.78 && roofType !== 'dome') {
+      // L-shaped / U-shaped / complex building: fit roof EXACTLY to polygon so zero wings float over empty air!
+      addExactPolygonRoof(roofs, details, ring, yTop, [rr, rg, rb], [wr, wg, wb]);
+    } else {
+      addRoofGeometry(roofs, details, obb, yTop, roofType, totalH, [rr, rg, rb], [wr, wg, wb], hash);
+    }
+
+    if (addTrees && (type === 'house' || type === 'civic' || type === 'mosque') && (hash % 6 === 0) && obb.halfL < 22) {
+      const side = (hash % 2 === 0) ? 1 : -1;
+      const tx = obb.cx + side * (obb.halfW + 3.4) * obb.vx + 1.5 * obb.ux;
+      const tz = obb.cz + side * (obb.halfW + 3.4) * obb.vz + 1.5 * obb.uz;
+      addTreeToBatch(trees, tx, tz, baseY, 0.85 + ((hash % 5) * 0.12), hash);
+    }
+  }
+
+  function makeGroupFromBatches(walls, roofs, details, trees, prefix) {
+    const grp = new THREE.Group();
+    const add = (batch, mat, name) => {
+      if (!batch.pos.length) return;
+      const mesh = new THREE.Mesh(batch.toGeometry(), mat);
+      mesh.name = `${prefix}-${name}`;
+      mesh.frustumCulled = false;
+      grp.add(mesh);
+    };
+    add(walls, wallMat, 'walls');
+    add(roofs, roofMat, 'roofs');
+    add(details, detailMat, 'details');
+    add(trees, treeMat, 'trees');
+    return grp;
+  }
+
+  // ── Rebuild Rueso Core Architectural City (<65ms) ─────────────────────────
   function rebuildCity(buildingsGeo, poisData, overrides = {}) {
     if (!buildingsGeo || !buildingsGeo.features) return;
     lastBuildingsGeo = buildingsGeo;
     lastPoisData = poisData || lastPoisData;
     lastOverrides = overrides || {};
 
-    clearGroup(cityGroup);
-    cityMeshes = [];
+    disposeGroup(cityGroup);
 
     const walls = new MeshBatcher(true);
     const roofs = new MeshBatcher(true);
     const details = new MeshBatcher(false);
     const trees = new MeshBatcher(false);
 
-    // Collect custom GLB overrides so we skip procedural mesh underneath them too
     const customModelEntries = [];
     const customHiddenIds = new Set();
     for (const [bid, ov] of Object.entries(lastOverrides)) {
       if (ov && ov.modelUrl) {
         customHiddenIds.add(bid);
-        const feat = buildingsGeo.features.find((f) => f.properties.id === bid);
-        if (feat) {
-          let c = feat.properties.c;
-          if (typeof c === 'string') try { c = JSON.parse(c); } catch (_) {}
+        let lng = null, lat = null;
+        if (ov.customGeom) {
+          lng = ov.customGeom.lng; lat = ov.customGeom.lat;
+        } else {
+          const feat = buildingsGeo.features.find((f) => f.properties.id === bid);
+          if (feat) {
+            let c = feat.properties.c;
+            if (typeof c === 'string') try { c = JSON.parse(c); } catch (_) {}
+            lng = c[0]; lat = c[1];
+          }
+        }
+        if (lng != null && lat != null) {
           customModelEntries.push({
             id: bid,
             url: ov.modelUrl,
-            lng: c[0],
-            lat: c[1],
+            lng, lat,
             scale: Number(ov.modelScale || 1.0),
             rotateDeg: Number(ov.modelRot || 0)
           });
@@ -692,74 +930,24 @@ export function createRuesoCity3DLayer({ map, onModelsStatus }) {
 
       const ov = lastOverrides[id] || {};
       const type = ov.type || p.t || 'house';
-      const totalH = Math.max(3.2, Number(ov.h !== undefined ? ov.h : p.h) || 6.0);
-      const hash = hashStr(String(id));
-      const roofType = ov.roof || defaultRoofFor(type, totalH, hash);
-
+      const totalH = Math.max(3.2, Number(ov.h !== undefined ? ov.h : p.h) || 5.8);
       const rawRing = f.geometry && f.geometry.coordinates && f.geometry.coordinates[0];
       if (!rawRing || rawRing.length < 4) continue;
 
       let center = p.c;
       if (typeof center === 'string') try { center = JSON.parse(center); } catch (_) { center = rawRing[0]; }
-      const baseY = getGroundY(center[0], center[1]);
-
-      // Convert ring to local meters (drop duplicate closing point)
-      const pts = [];
-      for (let k = 0; k < rawRing.length - 1; k++) {
-        pts.push(lngLatToLocal(rawRing[k][0], rawRing[k][1]));
+      // Skip any duplicate Overture/MS polygon sitting directly inside a Hero GLB landmark footprint!
+      let insideHero = false;
+      for (const z of heroExclusionZones) {
+        const dx = (center[0] - z.lng) * 110600;
+        const dy = (center[1] - z.lat) * 110540;
+        if (dx * dx + dy * dy <= z.radiusM * z.radiusM) { insideHero = true; break; }
       }
-      const ring = ensureOutwardRing(pts);
-      const obb = computeOBB(ring);
-
-      // Wall height vs Roof height split
-      const wallH = (roofType === 'flat' || roofType === 'dome')
-        ? totalH
-        : Math.max(2.8, totalH * 0.74);
-      const yBot = baseY - 2.2; // anchor into terrain so nothing ever floats!
-      const yTop = baseY + wallH;
-
-      // Pick authentic wall & roof colors
-      const wallPal = WALL_PALETTES[type] || WALL_PALETTES.house;
-      const roofPal = ROOF_PALETTES[type] || ROOF_PALETTES.house;
-      const wallHex = ov.wallColor || ov.c || wallPal[hash % wallPal.length];
-      const roofHex = ov.roofColor || (ov.c ? ov.c : roofPal[(hash >>> 3) % roofPal.length]);
-      const [wr, wg, wb] = hexToRgb01(wallHex);
-      const [rr, rg, rb] = hexToRgb01(roofHex);
-
-      // Facade UV band (0..3 -> each 0.25 of atlas width)
-      const band = facadeBandFor(type);
-      const uMin = band * 0.25 + 0.004;
-      const uMax = (band + 1) * 0.25 - 0.004;
-      const vFloors = Math.max(0.5, wallH / 6.2); // 1 texture height = 2 floors (~6.2m)
-
-      for (let k = 0; k < ring.length; k++) {
-        const a = ring[k];
-        const b = ring[(k + 1) % ring.length];
-        const segLen = Math.hypot(b[0] - a[0], b[1] - a[1]);
-        if (segLen < 0.3) continue;
-        // Subdivide long walls into ~6.5m bays so windows never stretch!
-        const bays = Math.max(1, Math.min(12, Math.round(segLen / 6.5)));
-        for (let bi = 0; bi < bays; bi++) {
-          const t0 = bi / bays, t1 = (bi + 1) / bays;
-          const ax = a[0] + (b[0] - a[0]) * t0, az = a[1] + (b[1] - a[1]) * t0;
-          const bx = a[0] + (b[0] - a[0]) * t1, bz = a[1] + (b[1] - a[1]) * t1;
-          walls.addQuad(ax, yBot, az, bx, yBot, bz, bx, yTop, bz, ax, yTop, az, wr, wg, wb, uMin, vFloors, uMax, 0);
-        }
-      }
-
-      // Add real 3D pitched roof / dome / shophouse parapet+awning
-      addRoofGeometry(roofs, details, obb, yTop, roofType, totalH, [rr, rg, rb], [wr, wg, wb], hash);
-
-      // Scatter occasional yard trees beside standalone houses (keeps Rueso lush & tropical!)
-      if ((type === 'house' || type === 'civic' || type === 'mosque') && (hash % 7 === 0) && obb.halfL < 22) {
-        const side = (hash % 2 === 0) ? 1 : -1;
-        const tx = obb.cx + side * (obb.halfW + 3.2) * obb.vx + 1.5 * obb.ux;
-        const tz = obb.cz + side * (obb.halfW + 3.2) * obb.vz + 1.5 * obb.uz;
-        addTreeToBatch(trees, tx, tz, baseY, 0.85 + ((hash % 5) * 0.12), hash);
-      }
+      if (insideHero) continue;
+      appendBuildingToBatches(walls, roofs, details, trees, rawRing, center, id, type, totalH, p.rc || '', ov, true);
     }
 
-    // Extra lush tropical tree clusters around parks & schools from POIs
+    // Lush tropical tree clusters around parks, schools, mosques
     if (lastPoisData && Array.isArray(lastPoisData.pois)) {
       for (const poi of lastPoisData.pois) {
         if (!['park', 'playground', 'school', 'mosque', 'hospital'].includes(poi.cat)) continue;
@@ -776,26 +964,124 @@ export function createRuesoCity3DLayer({ map, onModelsStatus }) {
       }
     }
 
-    const addBatchMesh = (batch, mat, name) => {
-      if (!batch.pos.length) return;
-      const mesh = new THREE.Mesh(batch.toGeometry(), mat);
-      mesh.name = name;
-      mesh.frustumCulled = false;
-      cityGroup.add(mesh);
-      cityMeshes.push(mesh);
-    };
-
-    addBatchMesh(walls, wallMat, 'rueso-walls');
-    addBatchMesh(roofs, roofMat, 'rueso-roofs');
-    addBatchMesh(details, detailMat, 'rueso-details');
-    addBatchMesh(trees, treeMat, 'rueso-trees');
+    const built = makeGroupFromBatches(walls, roofs, details, trees, 'rueso');
+    while (built.children.length) cityGroup.add(built.children[0]);
 
     syncCustomUserModels(customModelEntries);
     updateSelectionHighlight(selectedId);
     if (map) map.triggerRepaint();
   }
 
-  // ── Load GLB Helper with Caching ──────────────────────────────────────────
+  // ── Phase 4: Dynamic Southern Thailand Regional 3D Tile Streaming ─────────
+  async function ensureRegionalIndex() {
+    if (regionalIndex || regionalIndexTried) return regionalIndex;
+    regionalIndexTried = true;
+    try {
+      const r = await fetch('/data/tiles3d/index.json?v=1');
+      if (r.ok) {
+        regionalIndex = await r.json();
+        if (onRegionalUpdate) onRegionalUpdate(getStats());
+      }
+    } catch (_) {}
+    return regionalIndex;
+  }
+
+  async function loadRegionalTile(key) {
+    if (regionalTileGroups.has(key) || regionalTileLoading.has(key)) return;
+    regionalTileLoading.add(key);
+    try {
+      const r = await fetch(`/data/tiles3d/t_${key}.json`);
+      if (!r.ok) return;
+      const data = await r.json();
+      const blds = data && data.b;
+      if (!Array.isArray(blds) || !blds.length) return;
+
+      const walls = new MeshBatcher(true);
+      const roofs = new MeshBatcher(true);
+      const details = new MeshBatcher(false);
+      const trees = new MeshBatcher(false);
+
+      for (let i = 0; i < blds.length; i++) {
+        const [ring, h, tcode, clng, clat] = blds[i];
+        const btype = TCODE_MAP[tcode] || 'house';
+        appendBuildingToBatches(walls, roofs, details, trees, ring, [clng, clat], `r_${key}_${i}`, btype, h || 6.0, '', {}, i % 3 === 0);
+      }
+      const grp = makeGroupFromBatches(walls, roofs, details, trees, `reg-${key}`);
+      regionalGroup.add(grp);
+      regionalTileGroups.set(key, { group: grp, count: blds.length, lastUsed: Date.now() });
+
+      // LRU eviction if > MAX_ACTIVE_REGIONAL_TILES
+      if (regionalTileGroups.size > MAX_ACTIVE_REGIONAL_TILES) {
+        const entries = Array.from(regionalTileGroups.entries()).sort((a, b) => a[1].lastUsed - b[1].lastUsed);
+        while (regionalTileGroups.size > MAX_ACTIVE_REGIONAL_TILES && entries.length) {
+          const [oldKey, rec] = entries.shift();
+          regionalGroup.remove(rec.group);
+          disposeGroup(rec.group);
+          regionalTileGroups.delete(oldKey);
+        }
+      }
+      if (onRegionalUpdate) onRegionalUpdate(getStats());
+      if (map) map.triggerRepaint();
+    } catch (_) {
+    } finally {
+      regionalTileLoading.delete(key);
+    }
+  }
+
+  async function updateRegionalTiles() {
+    if (!map || !visible) return;
+    if (map.getZoom() < 13.6) return;
+    const idx = await ensureRegionalIndex();
+    if (!idx || !idx.tiles) return;
+
+    const tileDeg = idx.tileDeg || 0.03;
+    const b = map.getBounds();
+    const minIx = Math.floor(b.getWest() / tileDeg);
+    const maxIx = Math.floor(b.getEast() / tileDeg);
+    const minIy = Math.floor(b.getSouth() / tileDeg);
+    const maxIy = Math.floor(b.getNorth() / tileDeg);
+
+    // Prioritize tiles closest to map center
+    const c = map.getCenter();
+    const cIx = c.lng / tileDeg;
+    const cIy = c.lat / tileDeg;
+    const wanted = [];
+    for (let ix = minIx; ix <= maxIx; ix++) {
+      for (let iy = minIy; iy <= maxIy; iy++) {
+        const key = `${ix}_${iy}`;
+        if (idx.tiles[key]) {
+          const d2 = (ix + 0.5 - cIx) ** 2 + (iy + 0.5 - cIy) ** 2;
+          wanted.push({ key, d2 });
+        }
+      }
+    }
+    wanted.sort((a, b) => a.d2 - b.d2);
+    const top = wanted.slice(0, 9);
+    const now = Date.now();
+    for (const w of top) {
+      const existing = regionalTileGroups.get(w.key);
+      if (existing) {
+        existing.lastUsed = now;
+      } else {
+        loadRegionalTile(w.key);
+      }
+    }
+  }
+
+  function getStats() {
+    let regLoaded = 0;
+    for (const rec of regionalTileGroups.values()) regLoaded += rec.count;
+    return {
+      coreCount: lastBuildingsGeo ? lastBuildingsGeo.features.length : 0,
+      regionalLoaded: regLoaded,
+      activeTiles: regionalTileGroups.size,
+      totalRegionalCatalog: regionalIndex ? regionalIndex.totalBuildings : 0,
+      heroCount: heroGroup.children.length,
+      carLoaded
+    };
+  }
+
+  // ── Load GLB Helper ───────────────────────────────────────────────────────
   function loadGLB(url) {
     if (glbCache.has(url)) return glbCache.get(url);
     const p = new Promise((resolve, reject) => {
@@ -811,13 +1097,19 @@ export function createRuesoCity3DLayer({ map, onModelsStatus }) {
       const clone = template.clone(true);
       const [lx, lz] = lngLatToLocal(item.lng, item.lat);
       const baseY = getGroundY(item.lng, item.lat) + (item.altitude || 0);
-      clone.position.set(lx, baseY - 0.15, lz);
+      clone.position.set(lx, baseY - 0.12, lz);
       clone.rotation.set(0, -((item.rotateDeg || 0) * Math.PI) / 180, 0);
       const s = item.scale || 1.0;
       clone.scale.set(s, s, s);
       clone.userData = { item };
       clone.traverse((o) => {
-        if (o.isMesh) o.frustumCulled = false;
+        if (o.isMesh) {
+          o.frustumCulled = false;
+          if (o.material) {
+            if (Array.isArray(o.material)) o.material.forEach((m) => { m.side = THREE.DoubleSide; });
+            else o.material.side = THREE.DoubleSide;
+          }
+        }
       });
       group.add(clone);
       if (map) map.triggerRepaint();
@@ -830,31 +1122,37 @@ export function createRuesoCity3DLayer({ map, onModelsStatus }) {
 
   async function loadHeroManifest() {
     try {
-      const res = await fetch('/data/rueso-3d-models.json');
+      const res = await fetch('/data/rueso-3d-models.json?v=5');
       heroManifest = await res.json();
       hiddenIdsByHero.clear();
+      heroExclusionZones = [];
       const models = heroManifest.models || [];
       for (const m of models) {
         if (Array.isArray(m.replacesIds)) m.replacesIds.forEach((id) => hiddenIdsByHero.add(id));
+        if (m.hideRadiusM && m.lng && m.lat) {
+          heroExclusionZones.push({ lng: m.lng, lat: m.lat, radiusM: Number(m.hideRadiusM) });
+        }
       }
-      // Rebuild city so hero footprints are cleanly swapped out
       if (lastBuildingsGeo) rebuildCity(lastBuildingsGeo, lastPoisData, lastOverrides);
 
-      clearGroup(heroGroup);
+      disposeGroup(heroGroup);
       let loadedCount = 0;
       await Promise.all(models.map(async (m) => {
         if (await placeModelInto(heroGroup, m)) loadedCount++;
       }));
 
-      // Load 3D Navigation Car
       if (heroManifest.carModel && heroManifest.carModel.url && !carLoaded) {
         try {
           const carScene = await loadGLB(heroManifest.carModel.url);
           const car = carScene.clone(true);
           const cs = heroManifest.carModel.scale || 2.15;
           car.scale.set(cs, cs, cs);
-          car.traverse((o) => { if (o.isMesh) o.frustumCulled = false; });
-          // Subtle glowing cyan navigation halo ring underneath the 3D SUV
+          car.traverse((o) => {
+            if (o.isMesh) {
+              o.frustumCulled = false;
+              if (o.material) o.material.side = THREE.DoubleSide;
+            }
+          });
           const ringGeo = new THREE.RingGeometry(2.6, 3.4, 28);
           ringGeo.rotateX(-Math.PI / 2);
           const ringMat = new THREE.MeshBasicMaterial({ color: 0x00d4b8, transparent: true, opacity: 0.78, side: THREE.DoubleSide });
@@ -862,7 +1160,7 @@ export function createRuesoCity3DLayer({ map, onModelsStatus }) {
           ringMesh.position.y = 0.22;
           ringMesh.frustumCulled = false;
 
-          clearGroup(carGroup);
+          disposeGroup(carGroup);
           carGroup.add(car, ringMesh);
           carLoaded = true;
           updateCar(carLngLat[0], carLngLat[1], carBearing);
@@ -878,7 +1176,7 @@ export function createRuesoCity3DLayer({ map, onModelsStatus }) {
   }
 
   async function syncCustomUserModels(entries) {
-    clearGroup(customModelsGroup);
+    disposeGroup(customModelsGroup);
     if (!entries || !entries.length) return;
     await Promise.all(entries.map((e) => placeModelInto(customModelsGroup, e)));
   }
@@ -886,11 +1184,11 @@ export function createRuesoCity3DLayer({ map, onModelsStatus }) {
   function refreshHeroElevations() {
     for (const ch of heroGroup.children) {
       const it = ch.userData && ch.userData.item;
-      if (it) ch.position.y = getGroundY(it.lng, it.lat) + (it.altitude || 0) - 0.15;
+      if (it) ch.position.y = getGroundY(it.lng, it.lat) + (it.altitude || 0) - 0.12;
     }
     for (const ch of customModelsGroup.children) {
       const it = ch.userData && ch.userData.item;
-      if (it) ch.position.y = getGroundY(it.lng, it.lat) + (it.altitude || 0) - 0.15;
+      if (it) ch.position.y = getGroundY(it.lng, it.lat) + (it.altitude || 0) - 0.12;
     }
     updateCar(carLngLat[0], carLngLat[1], carBearing);
   }
@@ -902,14 +1200,13 @@ export function createRuesoCity3DLayer({ map, onModelsStatus }) {
     const [lx, lz] = lngLatToLocal(carLngLat[0], carLngLat[1]);
     const baseY = getGroundY(carLngLat[0], carLngLat[1]);
     carGroup.position.set(lx, baseY + 0.12, lz);
-    // In (X=East, Y=Up, Z=South), glTF car forward (-Z = North) rotates to compass brg via rotY = -brg!
     carGroup.rotation.set(0, -(carBearing * Math.PI) / 180, 0);
     if (map) map.triggerRepaint();
   }
 
   function updateSelectionHighlight(id) {
     selectedId = id || '';
-    clearGroup(highlightGroup);
+    disposeGroup(highlightGroup);
     if (!selectedId || !lastBuildingsGeo) {
       if (map) map.triggerRepaint();
       return;
@@ -924,7 +1221,7 @@ export function createRuesoCity3DLayer({ map, onModelsStatus }) {
     const baseY = getGroundY(center[0], center[1]);
     const pts = ring.map(([lng, lat]) => {
       const [x, z] = lngLatToLocal(lng, lat);
-      return new THREE.Vector3(x, baseY + h + 2.2, z);
+      return new THREE.Vector3(x, baseY + h + 2.5, z);
     });
     const geo = new THREE.BufferGeometry().setFromPoints(pts);
     const mat = new THREE.LineBasicMaterial({ color: 0xfde047, linewidth: 2 });
@@ -932,12 +1229,11 @@ export function createRuesoCity3DLayer({ map, onModelsStatus }) {
     loop.frustumCulled = false;
     highlightGroup.add(loop);
 
-    // Floating golden beacon diamond above selected building
     const [cx, cz] = lngLatToLocal(center[0], center[1]);
     const beaconGeo = new THREE.OctahedronGeometry(1.6, 0);
     const beaconMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
     const beacon = new THREE.Mesh(beaconGeo, beaconMat);
-    beacon.position.set(cx, baseY + h + 5.8, cz);
+    beacon.position.set(cx, baseY + h + 6.0, cz);
     beacon.frustumCulled = false;
     highlightGroup.add(beacon);
     if (map) map.triggerRepaint();
@@ -949,7 +1245,6 @@ export function createRuesoCity3DLayer({ map, onModelsStatus }) {
     type: 'custom',
     renderingMode: '3d',
     onAdd(_map, gl) {
-      // Reuse the SAME WebGLRenderer across MapLibre setStyle() switches so all GPU buffers/textures stay valid!
       if (!renderer) {
         renderer = new THREE.WebGLRenderer({
           canvas: _map.getCanvas(),
@@ -962,21 +1257,26 @@ export function createRuesoCity3DLayer({ map, onModelsStatus }) {
       if (!heroLoaded) {
         heroLoaded = true;
         loadHeroManifest();
+        ensureRegionalIndex().then(() => updateRegionalTiles());
       }
     },
     render(gl, matrix) {
       if (!renderer || !visible) return;
       camera.projectionMatrix = new THREE.Matrix4().fromArray(matrix).multiply(baseModelMatrix);
       renderer.resetState();
+      // Clear stale MapLibre fill-extrusion depth buffer so invisible 0.01-opacity click boxes
+      // NEVER punch holes through our 3D pitched roofs or Blender GLB houses!
+      if (!terrainEnabled) {
+        gl.depthMask(true);
+        gl.clear(gl.DEPTH_BUFFER_BIT);
+      }
       renderer.render(scene, camera);
     },
-    onRemove() {
-      // Intentionally preserve renderer & GPU meshes across basemap style switches!
-    }
+    onRemove() {}
   };
 
   function setRouteCoords(coordsList) {
-    clearGroup(routeGroup);
+    disposeGroup(routeGroup);
     if (!Array.isArray(coordsList) || !coordsList.length) {
       if (map) map.triggerRepaint();
       return;
@@ -996,10 +1296,10 @@ export function createRuesoCity3DLayer({ map, onModelsStatus }) {
         const nx = (-dz / len) * halfW;
         const nz = (dx / len) * halfW;
         const y = getGroundY(coords[i][0], coords[i][1]) + 0.35;
-        batch.addQuad(ax - nx, y, az - nz, ax + nx, y, az + nz, bx + nx, y, bz + nz, bx - nx, y, bz - nz, col[0], col[1], col[2]);
+        batch.addUpwardQuad(ax - nx, y, az - nz, ax + nx, y, az + nz, bx + nx, y, bz + nz, bx - nx, y, bz - nz, col[0], col[1], col[2]);
       }
       if (batch.pos.length) {
-        const mat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.85, side: THREE.DoubleSide });
+        const mat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.88, side: THREE.DoubleSide });
         const mesh = new THREE.Mesh(batch.toGeometry(), mat);
         mesh.frustumCulled = false;
         routeGroup.add(mesh);
@@ -1016,6 +1316,8 @@ export function createRuesoCity3DLayer({ map, onModelsStatus }) {
     setRouteCoords,
     updateSelectionHighlight,
     refreshHeroElevations,
+    updateRegionalTiles,
+    getStats,
     setVisible(v) {
       visible = !!v;
       if (map) map.triggerRepaint();

@@ -18,17 +18,23 @@ window.initPersonalMap3D = function initPersonalMap3D(ctx) {
     toast
   } = ctx;
 
-  const HOME = { lng: 101.51621, lat: 6.386065 };
+  const HOME = { lng: 101.516136, lat: 6.386220 };
+  const GPS_HOME = { lng: 101.5161127, lat: 6.38614 };
   const WORK = { lng: 101.517558, lat: 6.393277 };
   const STATION = { lng: 101.515111, lat: 6.394152 };
 
   const LANDMARKS = [
-    { id: 'home', label: '🏠 บ้านของมึง (3D Villa)', lng: 101.51621, lat: 6.386065, zoom: 18.2, pitch: 66, bearing: 18 },
-    { id: 'mosque', label: '🕌 มัสยิดยุมอียะห์ (3D Dome)', lng: 101.517933, lat: 6.395828, zoom: 18.0, pitch: 64, bearing: -25 },
-    { id: 'station', label: '🚂 สถานีรถไฟรือเสาะ (3D)', lng: 101.515111, lat: 6.394152, zoom: 17.8, pitch: 62, bearing: 35 },
-    { id: 'market', label: '🛒 ตลาดสดรือเสาะ (3D)', lng: 101.51784, lat: 6.392403, zoom: 17.9, pitch: 64, bearing: -40 },
-    { id: 'hospital', label: '🏥 รพ.รือเสาะ (3D)', lng: 101.509404, lat: 6.377004, zoom: 17.8, pitch: 62, bearing: 15 },
-    { id: 'town', label: '🏙️ ภาพรวมเมืองรือเสาะ', lng: 101.5168, lat: 6.3920, zoom: 16.2, pitch: 60, bearing: 12 }
+    { id: 'home', label: '🏠 บ้านของมึง (หลังคาแดง + บ้านติดกัน)', lng: 101.516136, lat: 6.386200, zoom: 18.6, pitch: 62, bearing: -16 },
+    { id: 'mosque', label: '🕌 มัสยิดยุมอียะห์ (3D Dome)', lng: 101.517933, lat: 6.395828, zoom: 18.1, pitch: 64, bearing: -25 },
+    { id: 'station', label: '🚂 สถานีรถไฟรือเสาะ (3D)', lng: 101.515111, lat: 6.394152, zoom: 17.9, pitch: 62, bearing: 35 },
+    { id: 'market', label: '🛒 ตลาดสดรือเสาะ (3D)', lng: 101.51784, lat: 6.392403, zoom: 18.0, pitch: 64, bearing: -40 },
+    { id: 'hospital', label: '🏥 รพ.รือเสาะ (3D)', lng: 101.509404, lat: 6.377004, zoom: 17.9, pitch: 62, bearing: 15 },
+    { id: 'town', label: '🏙️ ภาพรวมเมืองรือเสาะ', lng: 101.5168, lat: 6.3920, zoom: 16.2, pitch: 60, bearing: 12 },
+    { id: 'yala', label: '🌆 ตัวเมืองยะลา (เฟส 4 ภาคใต้)', lng: 101.2810, lat: 6.5415, zoom: 16.6, pitch: 62, bearing: 15 },
+    { id: 'narathiwat', label: '🌆 ตัวเมืองนราธิวาส (เฟส 4 ภาคใต้)', lng: 101.8240, lat: 6.4255, zoom: 16.6, pitch: 62, bearing: -20 },
+    { id: 'pattani', label: '🌆 ตัวเมืองปัตตานี (เฟส 4 ภาคใต้)', lng: 101.2505, lat: 6.8685, zoom: 16.6, pitch: 62, bearing: 10 },
+    { id: 'kolok', label: '🌆 สุไหงโก-ลก (เฟส 4 ภาคใต้)', lng: 101.9665, lat: 6.0295, zoom: 16.6, pitch: 62, bearing: 20 },
+    { id: 'hatyai', label: '🌆 ตัวเมืองหาดใหญ่ (เฟส 4 ภาคใต้)', lng: 100.4745, lat: 7.0085, zoom: 16.6, pitch: 64, bearing: 10 }
   ];
 
   const WALL_SWATCHES = ['', '#f4efe6', '#efe5d8', '#e6edf2', '#f2e8df', '#fef3c7', '#dbeafe', '#d1fae5', '#cbd5e1'];
@@ -51,8 +57,9 @@ window.initPersonalMap3D = function initPersonalMap3D(ctx) {
   let orbitRaf = null;
   let demoActive = false;
   let demoRaf = null;
+  let placeBuildingMode = false;
   let carMarker = null;
-  let lastLive = { lng: HOME.lng, lat: HOME.lat, speed: 0, bearing: 0 };
+  let lastLive = { lng: GPS_HOME.lng, lat: GPS_HOME.lat, speed: 0, bearing: 0 };
 
   let city3d = null;
   let cityModulePromise = null;
@@ -164,16 +171,16 @@ window.initPersonalMap3D = function initPersonalMap3D(ctx) {
       sources: {
         esri: {
           type: 'raster',
-          tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+          tiles: ['https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}'],
           tileSize: 256,
-          maxzoom: 17,
-          attribution: 'Esri · OSM · Rueso 3D City'
+          maxzoom: 20,
+          attribution: 'Satellite 2026 · Overture · Rueso & South 3D'
         },
         labels: {
           type: 'raster',
-          tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}'],
+          tiles: ['https://mt1.google.com/vt/lyrs=h&x={x}&y={y}&z={z}'],
           tileSize: 256,
-          maxzoom: 17
+          maxzoom: 19
         },
         osm: {
           type: 'raster',
@@ -205,10 +212,26 @@ window.initPersonalMap3D = function initPersonalMap3D(ctx) {
     };
   }
 
+  function makeRectRing(centerLng, centerLat, wM, dM, rotDeg) {
+    const cosLat = Math.cos(centerLat * Math.PI / 180);
+    const rad = (rotDeg || 0) * Math.PI / 180;
+    const ux = Math.cos(rad), uy = Math.sin(rad);
+    const vx = -uy, vy = ux;
+    const hl = (wM || 12) * 0.5, hw = (dM || 9) * 0.5;
+    return [[-hl, -hw], [hl, -hw], [hl, hw], [-hl, hw], [-hl, -hw]].map(([u, v]) => [
+      +(centerLng + (u * ux + v * vx) / (111320 * cosLat)).toFixed(6),
+      +(centerLat + (u * uy + v * vy) / 110540).toFixed(6)
+    ]);
+  }
+
   function applyOverrides(geo) {
     if (!geo) return geo;
+    // Remove previously injected custom buildings before re-injecting from overrides
+    geo.features = geo.features.filter((f) => !f.properties._isCustom);
+    const existingIds = new Set();
     for (const f of geo.features) {
       const p = f.properties;
+      existingIds.add(p.id);
       if (p._origH === undefined) p._origH = p.h;
       if (p._origN === undefined) p._origN = p.n || '';
       if (p._origT === undefined) p._origT = p.t || 'house';
@@ -225,6 +248,28 @@ window.initPersonalMap3D = function initPersonalMap3D(ctx) {
         p.t = p._origT;
         delete p.customColor;
       }
+    }
+    // Inject custom user-placed 3D buildings (City Builder "สร้างตึกใหม่")
+    for (const [id, ov] of Object.entries(overrides)) {
+      if (!ov || !ov.customGeom || existingIds.has(id)) continue;
+      const g = ov.customGeom;
+      const ring = makeRectRing(g.lng, g.lat, g.w || 12, g.d || 9, g.rot || 0);
+      geo.features.push({
+        type: 'Feature',
+        geometry: { type: 'Polygon', coordinates: [ring] },
+        properties: {
+          id,
+          _isCustom: true,
+          n: ov.n || 'อาคารสร้างใหม่',
+          t: ov.type || 'house',
+          h: Number(ov.h || 6.5),
+          a: Math.round((g.w || 12) * (g.d || 9)),
+          d: Math.round(haversineM(GPS_HOME.lat, GPS_HOME.lng, g.lat, g.lng)),
+          c: [g.lng, g.lat],
+          rc: ov.roofColor || '#b84232',
+          ...(ov.wallColor ? { customColor: ov.wallColor } : {})
+        }
+      });
     }
     return geo;
   }
@@ -303,10 +348,26 @@ window.initPersonalMap3D = function initPersonalMap3D(ctx) {
     }
   }
 
+  function updateCountBadge() {
+    const badge = $('b3d-count-badge');
+    if (!badge) return;
+    const st = city3d && city3d.getStats ? city3d.getStats() : null;
+    const core = buildingsGeo ? buildingsGeo.features.length : 0;
+    const reg = st ? st.regionalLoaded : 0;
+    const hero = st ? st.heroCount : 0;
+    if (reg > 0) {
+      badge.textContent = `🏘️ ${(core + reg).toLocaleString()} ตึก · เฟส 4 (${st.activeTiles} โซน)`;
+    } else if (st && st.totalRegionalCatalog > 0) {
+      badge.textContent = `🏘️ ${core.toLocaleString()} ตึก + ${(st.totalRegionalCatalog / 1000).toFixed(0)}k ภาคใต้ · ${hero} โมเดล`;
+    } else {
+      badge.textContent = `🏘️ ${core.toLocaleString()} ตึก${hero ? ` · ${hero} โมเดล` : ''}`;
+    }
+  }
+
   async function ensureCityLayerAttached() {
     if (!m3d || !styleReady) return;
     if (!cityModulePromise) {
-      cityModulePromise = import('/map-3d-city.js?v=20261230-5').catch((e) => {
+      cityModulePromise = import('/map-3d-city.js?v=20261230-8').catch((e) => {
         console.warn('[map-3d-engine] Three.js city layer failed to import:', e);
         cityModulePromise = null;
         return null;
@@ -317,16 +378,13 @@ window.initPersonalMap3D = function initPersonalMap3D(ctx) {
     if (!city3d) {
       city3d = mod.createRuesoCity3DLayer({
         map: m3d,
-        onModelsStatus: ({ count, carLoaded }) => {
-          const badge = $('b3d-count-badge');
-          if (badge && buildingsGeo) {
-            badge.textContent = `🏘️ ${buildingsGeo.features.length.toLocaleString()} ตึก · ${count} โมเดล`;
-          }
+        onModelsStatus: ({ carLoaded }) => {
+          updateCountBadge();
           if (carLoaded && carMarker) {
-            // Hide 2D CSS car dot when real 3D SUV GLB is active!
             carMarker.getElement().style.opacity = realCityOn ? '0' : '1';
           }
-        }
+        },
+        onRegionalUpdate: () => updateCountBadge()
       });
     }
     if (!m3d.getLayer('rueso-city-3d-layer')) {
@@ -348,11 +406,13 @@ window.initPersonalMap3D = function initPersonalMap3D(ctx) {
   function updateFlatBoxOpacity() {
     if (!m3d || !styleReady) return;
     if (m3d.getLayer('rueso-buildings-3d')) {
-      const flatOp = realCityOn ? 0.01 : (currentMode === 'sat' ? 0.78 : (currentMode === 'street' ? 0.90 : 0.94));
+      const flatOp = realCityOn ? 0.005 : (currentMode === 'sat' ? 0.78 : (currentMode === 'street' ? 0.90 : 0.94));
       m3d.setPaintProperty('rueso-buildings-3d', 'fill-extrusion-opacity', flatOp);
+      // Flatten invisible click-proxy layer to 0.1m when Real 3D City is active so it NEVER occludes 3D roofs/GLBs even with 3D terrain enabled!
+      m3d.setPaintProperty('rueso-buildings-3d', 'fill-extrusion-height', realCityOn ? 0.1 : ['get', 'h']);
     }
     if (m3d.getLayer('rueso-building-selected')) {
-      m3d.setPaintProperty('rueso-building-selected', 'fill-extrusion-opacity', realCityOn ? 0.25 : 0.96);
+      m3d.setPaintProperty('rueso-building-selected', 'fill-extrusion-opacity', realCityOn ? 0.0 : 0.96);
     }
     if (carMarker && city3d && city3d.hasCarModel()) {
       carMarker.getElement().style.opacity = realCityOn ? '0' : '1';
@@ -689,13 +749,12 @@ window.initPersonalMap3D = function initPersonalMap3D(ctx) {
     dataLoading = true;
     try {
       const [bRes, pRes] = await Promise.all([
-        fetch('/data/rueso-3d-buildings.json'),
-        fetch('/data/rueso-3d-pois.json')
+        fetch('/data/rueso-3d-buildings.json?v=4'),
+        fetch('/data/rueso-3d-pois.json?v=4')
       ]);
       buildingsGeo = await bRes.json();
       poisData = await pRes.json();
-      const badge = $('b3d-count-badge');
-      if (badge) badge.textContent = `🏘️ ${buildingsGeo.features.length.toLocaleString()} ตึก`;
+      updateCountBadge();
       if (m3d && styleReady) addCustomLayers();
       syncServerOverrides();
       loadVaultModelsForPicker();
@@ -747,7 +806,40 @@ window.initPersonalMap3D = function initPersonalMap3D(ctx) {
       stopOrbit();
       if (isFollow()) setFollow(false);
     });
-    m3d.on('click', (e) => {
+    m3d.on('moveend', () => {
+      if (city3d && city3d.updateRegionalTiles) city3d.updateRegionalTiles();
+    });
+    m3d.on('click', async (e) => {
+      if (placeBuildingMode) {
+        placeBuildingMode = false;
+        const pb = $('b3d-place-new');
+        if (pb) pb.classList.remove('active');
+        m3d.getCanvas().style.cursor = '';
+        const id = 'custom_' + Date.now().toString(36);
+        const ov = {
+          n: 'บ้าน/อาคารสร้างใหม่',
+          type: 'house',
+          roof: 'hip',
+          h: 6.5,
+          wallColor: '#f6f2ea',
+          roofColor: '#b83932',
+          customGeom: { lng: +e.lngLat.lng.toFixed(6), lat: +e.lngLat.lat.toFixed(6), w: 12, d: 9, rot: 0 }
+        };
+        await persistBuildingOverride(id, ov);
+        if (buildingsGeo) {
+          applyOverrides(buildingsGeo);
+          if (m3d.getSource('rueso-buildings')) m3d.getSource('rueso-buildings').setData(buildingsGeo);
+          if (city3d) city3d.rebuildCity(buildingsGeo, poisData, overrides);
+          const created = buildingsGeo.features.find((f) => f.properties.id === id);
+          if (created) {
+            selectedFeature = created;
+            if (city3d) city3d.updateSelectionHighlight(id);
+            openInspector(created);
+          }
+        }
+        toast('🏗️ วางตึก 3D ใหม่แล้ว! ปรับชื่อ/ความสูง/สีหลังคาได้เลย', 2800);
+        return;
+      }
       if (isAddMode() && onAddClick) {
         onAddClick(e.lngLat.lat, e.lngLat.lng);
       }
@@ -1219,8 +1311,17 @@ window.initPersonalMap3D = function initPersonalMap3D(ctx) {
     $('b3d-rueso').onclick = () => {
       if (!m3d) return;
       stopOrbit(); stopDemoDrive(); setFollow(false);
-      m3d.flyTo({ center: [HOME.lng, HOME.lat], zoom: 18.0, pitch: 65, bearing: 18, duration: 950 });
+      m3d.flyTo({ center: [HOME.lng, HOME.lat], zoom: 18.6, pitch: 62, bearing: -16, duration: 950 });
     };
+    const placeBtn = $('b3d-place-new');
+    if (placeBtn) {
+      placeBtn.onclick = () => {
+        placeBuildingMode = !placeBuildingMode;
+        placeBtn.classList.toggle('active', placeBuildingMode);
+        if (m3d) m3d.getCanvas().style.cursor = placeBuildingMode ? 'crosshair' : '';
+        toast(placeBuildingMode ? '🏗️ แตะจุดว่างบนแผนที่ 3D เพื่อสร้างบ้าน/ตึกใหม่ได้เลย!' : 'ยกเลิกโหมดสร้างตึกใหม่', 2600);
+      };
+    }
     $('b3d-demo').onclick = toggleDemoDrive;
     $('b3d-close').onclick = closeInspector;
 
@@ -1250,6 +1351,7 @@ window.initPersonalMap3D = function initPersonalMap3D(ctx) {
       const type = $('b3d-edit-type') ? $('b3d-edit-type').value : selectedFeature.properties.t;
       const roof = $('b3d-edit-roof') ? $('b3d-edit-roof').value : '';
       const modelUrl = $('b3d-edit-model') ? $('b3d-edit-model').value : '';
+      const existingOv = overrides[id] || {};
       const ov = {
         h,
         ...(n ? { n } : {}),
@@ -1257,7 +1359,8 @@ window.initPersonalMap3D = function initPersonalMap3D(ctx) {
         ...(roof ? { roof } : {}),
         ...(selectedWallColor ? { wallColor: selectedWallColor, c: selectedWallColor } : {}),
         ...(selectedRoofColor ? { roofColor: selectedRoofColor } : {}),
-        ...(modelUrl ? { modelUrl } : {})
+        ...(modelUrl ? { modelUrl } : {}),
+        ...(existingOv.customGeom ? { customGeom: existingOv.customGeom } : {})
       };
       await persistBuildingOverride(id, ov);
       applyOverrides(buildingsGeo);

@@ -201,9 +201,14 @@ function db() {
                 model_url TEXT NOT NULL DEFAULT '',
                 model_scale REAL NOT NULL DEFAULT 1.0,
                 model_rot REAL NOT NULL DEFAULT 0.0,
+                geom_json TEXT NOT NULL DEFAULT '',
                 updated_at INTEGER NOT NULL DEFAULT 0
             );
         `);
+        const b3dCols = new Set(d.prepare('PRAGMA table_info(map_3d_buildings)').all().map((c) => c.name));
+        if (!b3dCols.has('geom_json')) {
+            try { d.exec("ALTER TABLE map_3d_buildings ADD COLUMN geom_json TEXT NOT NULL DEFAULT ''"); } catch (_) {}
+        }
         const tripCols = new Set(d.prepare('PRAGMA table_info(map_trips)').all().map((c) => c.name));
         for (const [col, def] of [
             ['title', "TEXT NOT NULL DEFAULT ''"],
@@ -745,10 +750,30 @@ function sanitizeModelUrl(v) {
     return '';
 }
 
+function sanitizeGeomJson(v) {
+    if (!v) return '';
+    try {
+        const obj = typeof v === 'string' ? JSON.parse(v) : v;
+        if (!obj || typeof obj !== 'object') return '';
+        const lng = Number(obj.lng), lat = Number(obj.lat);
+        const w = Math.max(3, Math.min(80, Number(obj.w || 12)));
+        const d = Math.max(3, Math.min(80, Number(obj.d || 9)));
+        const rot = ((Number(obj.rot || 0) || 0) % 360 + 360) % 360;
+        if (!Number.isFinite(lng) || !Number.isFinite(lat)) return '';
+        return JSON.stringify({ lng: +lng.toFixed(6), lat: +lat.toFixed(6), w: +w.toFixed(1), d: +d.toFixed(1), rot: +rot.toFixed(1) });
+    } catch (_) {
+        return '';
+    }
+}
+
 function list3dBuildings() {
     const rows = db().prepare('SELECT * FROM map_3d_buildings ORDER BY updated_at DESC').all();
     const out = {};
     for (const r of rows) {
+        let customGeom = null;
+        if (r.geom_json) {
+            try { customGeom = JSON.parse(r.geom_json); } catch (_) {}
+        }
         out[r.id] = {
             ...(r.name ? { n: r.name } : {}),
             ...(r.building_type ? { type: r.building_type } : {}),
@@ -757,6 +782,7 @@ function list3dBuildings() {
             ...(r.wall_color ? { wallColor: r.wall_color, c: r.wall_color } : {}),
             ...(r.roof_color ? { roofColor: r.roof_color } : {}),
             ...(r.model_url ? { modelUrl: r.model_url } : {}),
+            ...(customGeom ? { customGeom } : {}),
             modelScale: r.model_scale ?? 1.0,
             modelRot: r.model_rot ?? 0.0,
             updatedAt: r.updated_at,
@@ -777,16 +803,18 @@ function upsert3dBuilding(payload = {}) {
     const modelUrl = sanitizeModelUrl(payload.modelUrl);
     const modelScale = Math.max(0.1, Math.min(10, Number(payload.modelScale || 1.0) || 1.0));
     const modelRot = ((Number(payload.modelRot || 0) || 0) % 360 + 360) % 360;
+    const geomJson = sanitizeGeomJson(payload.customGeom || payload.geom_json);
     const now = Date.now();
     db().prepare(`INSERT INTO map_3d_buildings
-        (id, name, building_type, roof_type, height_m, wall_color, roof_color, model_url, model_scale, model_rot, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        (id, name, building_type, roof_type, height_m, wall_color, roof_color, model_url, model_scale, model_rot, geom_json, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
             name=excluded.name, building_type=excluded.building_type, roof_type=excluded.roof_type,
             height_m=excluded.height_m, wall_color=excluded.wall_color, roof_color=excluded.roof_color,
             model_url=excluded.model_url, model_scale=excluded.model_scale, model_rot=excluded.model_rot,
+            geom_json=CASE WHEN excluded.geom_json != '' THEN excluded.geom_json ELSE map_3d_buildings.geom_json END,
             updated_at=excluded.updated_at`)
-        .run(id, name, btype, rtype, Number.isFinite(hVal) ? hVal : null, wallColor, roofColor, modelUrl, modelScale, modelRot, now);
+        .run(id, name, btype, rtype, Number.isFinite(hVal) ? hVal : null, wallColor, roofColor, modelUrl, modelScale, modelRot, geomJson, now);
     return { ok: true, id, updatedAt: now };
 }
 

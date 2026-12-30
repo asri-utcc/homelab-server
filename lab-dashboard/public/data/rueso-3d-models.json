@@ -1,6 +1,6 @@
 {
-  "version": 2,
-  "region": "Rueso, Narathiwat (3km radius)",
+  "version": 4,
+  "region": "Rueso, Narathiwat + Southern Thailand Phase 4",
   "center": [101.5161127, 6.38614],
   "carModel": {
     "url": "/data/models/rueso_3d_car.glb",
@@ -9,16 +9,17 @@
   },
   "models": [
     {
-      "id": "home-villa-v1",
-      "name": "บ้านของมึง (Home Villa)",
-      "url": "/data/models/rueso_home_villa.glb",
+      "id": "home-villa-v2",
+      "name": "บ้านของมึง (หลังคาแดง + บ้านติดกัน)",
+      "url": "/data/models/rueso_home_villa.glb?v=2",
       "vaultId": "rueso-home-villa-d49067",
-      "lng": 101.51621,
-      "lat": 6.386065,
+      "lng": 101.516145,
+      "lat": 6.386226,
       "altitude": 0,
-      "rotateDeg": 176,
-      "scale": 1.15,
-      "replacesIds": ["b_2490", "b_668"]
+      "rotateDeg": -33,
+      "scale": 1.0,
+      "replacesIds": ["home_main_red", "home_attached_east"],
+      "hideRadiusM": 11
     },
     {
       "id": "mosque-jamiyah-v1",
@@ -30,7 +31,8 @@
       "altitude": 0,
       "rotateDeg": 75,
       "scale": 1.05,
-      "replacesIds": ["b_148"]
+      "replacesIds": ["b_148"],
+      "hideRadiusM": 18
     },
     {
       "id": "railway-station-v1",
@@ -42,7 +44,8 @@
       "altitude": 0,
       "rotateDeg": 124,
       "scale": 1.25,
-      "replacesIds": ["b_537"]
+      "replacesIds": ["b_537"],
+      "hideRadiusM": 20
     },
     {
       "id": "hospital-rueso-v1",
@@ -54,7 +57,8 @@
       "altitude": 0,
       "rotateDeg": 15,
       "scale": 1.15,
-      "replacesIds": ["b_1778"]
+      "replacesIds": ["b_1778"],
+      "hideRadiusM": 20
     },
     {
       "id": "fresh-market-v1",
@@ -66,7 +70,8 @@
       "altitude": 0,
       "rotateDeg": -141,
       "scale": 1.35,
-      "replacesIds": ["b_2345"]
+      "replacesIds": ["b_2345"],
+      "hideRadiusM": 20
     }
   ]
 }

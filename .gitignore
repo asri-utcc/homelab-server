@@ -43,3 +43,6 @@ lab-dashboard/public/games/negotiation/audio/*.mp3
 
 # Android APK build artifacts (served from runtime public/downloads)
 lab-dashboard/public/downloads/*.apk
+
+# Phase 4 Southern Thailand 3D tile shards (32 MB, regenerated via scripts/build_overture_south_3d.py)
+lab-dashboard/public/data/tiles3d/t_*.json

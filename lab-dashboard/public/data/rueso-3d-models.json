@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "region": "Rueso, Narathiwat (3km radius)",
+  "center": [101.5161127, 6.38614],
+  "models": [],
+  "_schema_example": {
+    "id": "home-v1",
+    "name": "บ้านของมึง",
+    "url": "/data/models/home.glb",
+    "lng": 101.5161127,
+    "lat": 6.38614,
+    "altitude": 0,
+    "rotateDeg": 0,
+    "scale": 1.0
+  }
+}
